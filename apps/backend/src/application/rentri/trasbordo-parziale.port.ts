@@ -37,13 +37,7 @@ export abstract class ITrasbordoParzialeRepository {
     origine: OrigineTrasbordoParziale
   ): Promise<void>
   /** L'origine del FIR, se e' un figlio di trasbordo parziale. */
-  abstract leggiOrigine(
-    tenantId: string,
-    firId: string
-  ): Promise<OrigineTrasbordoParziale | null>
+  abstract leggiOrigine(tenantId: string, firId: string): Promise<OrigineTrasbordoParziale | null>
   /** I figli di un FIR d'origine, dal piu' vecchio. */
-  abstract elencaFigli(
-    tenantId: string,
-    origineFirId: string
-  ): Promise<FiglioTrasbordoParziale[]>
+  abstract elencaFigli(tenantId: string, origineFirId: string): Promise<FiglioTrasbordoParziale[]>
 }

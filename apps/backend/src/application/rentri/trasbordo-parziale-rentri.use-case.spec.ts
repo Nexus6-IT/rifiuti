@@ -172,7 +172,8 @@ describe('TrasbordoParzialeRentriUseCase', () => {
     const sync = {
       execute: jest.fn(async (..._a: unknown[]) => {
         chiamate.push('SYNC')
-        if (o.syncFallisce) return { success: false, error: 'RENTRI non raggiungibile', attempts: 1 }
+        if (o.syncFallisce)
+          return { success: false, error: 'RENTRI non raggiungibile', attempts: 1 }
         figlio.markRENTRISynced(NUMERO_FIGLIO)
         return { success: true, protocolNumber: NUMERO_FIGLIO, attempts: 1 }
       }),
@@ -347,7 +348,9 @@ describe('TrasbordoParzialeRentriUseCase', () => {
     it('con un figlio gia dichiarato la quantita residua scala: 1000 - 400 - 100 = 500', async () => {
       const a = ambiente({
         quantitaFiglio: 100,
-        figliEsistenti: [{ firId: 'fir-vecchio', quantita: 400, numero: 'BCDFGH00060ZH', creato: 1 }],
+        figliEsistenti: [
+          { firId: 'fir-vecchio', quantita: 400, numero: 'BCDFGH00060ZH', creato: 1 },
+        ],
         trasbordiEnte: [
           { numero_fir: 'BCDFGH00060ZH', quantita_residua: { valore: 600, unita_misura: 'kg' } },
         ],
@@ -411,7 +414,9 @@ describe('TrasbordoParzialeRentriUseCase', () => {
 
     it('la quantita trasbordata non puo superare quanto resta dopo i trasbordi precedenti', async () => {
       const a = ambiente({
-        figliEsistenti: [{ firId: 'fir-vecchio', quantita: 800, numero: 'BCDFGH00060ZH', creato: 1 }],
+        figliEsistenti: [
+          { firId: 'fir-vecchio', quantita: 800, numero: 'BCDFGH00060ZH', creato: 1 },
+        ],
         trasbordiEnte: [{ numero_fir: 'BCDFGH00060ZH' }],
       })
       await expect(a.useCase.invia(comando({ quantitaTrasbordata: 200 }))).rejects.toMatchObject({
@@ -510,7 +515,9 @@ describe('TrasbordoParzialeRentriUseCase', () => {
     })
 
     it("l'ente risponde con errore di validazione nell'esito: stessa cosa", async () => {
-      const a = ambiente({ esitoPost: { errore: true, validazione: [{ x: 1 }], transazioneId: 't' } })
+      const a = ambiente({
+        esitoPost: { errore: true, validazione: [{ x: 1 }], transazioneId: 't' },
+      })
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({
         metadata: { rule: 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' },
       })
@@ -561,7 +568,9 @@ describe('TrasbordoParzialeRentriUseCase', () => {
 
     it('un figlio non ancora dichiarato sull origine blocca un nuovo trasbordo (si riprende quello)', async () => {
       const a = ambiente({
-        figliEsistenti: [{ firId: 'fir-vecchio', quantita: 400, numero: 'BCDFGH00060ZH', creato: 1 }],
+        figliEsistenti: [
+          { firId: 'fir-vecchio', quantita: 400, numero: 'BCDFGH00060ZH', creato: 1 },
+        ],
         trasbordiEnte: [],
       })
       await expect(a.useCase.invia(comando({ quantitaTrasbordata: 100 }))).rejects.toMatchObject({
@@ -591,7 +600,13 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       })
       return a
     }
-    const cmd = () => ({ firId: ORIGINE_ID, tenantId: TENANT, figlioFirId: FIGLIO_ID, utenteId: 'u1', firmatario: 'mario@azienda.it' })
+    const cmd = () => ({
+      firId: ORIGINE_ID,
+      tenantId: TENANT,
+      figlioFirId: FIGLIO_ID,
+      utenteId: 'u1',
+      firmatario: 'mario@azienda.it',
+    })
 
     it('figlio ancora in bozza (scorta ricaricata): emette, trasmette e dichiara', async () => {
       const a = conFiglioLegato()
@@ -611,7 +626,11 @@ describe('TrasbordoParzialeRentriUseCase', () => {
     it('l ente mostra gia il trasbordo del figlio: nessun secondo POST, ACCETTATA riconciliata', async () => {
       const a = conFiglioLegato({
         trasbordiEnte: [
-          { numero_fir: NUMERO_FIGLIO, quantita_residua: { valore: 600, unita_misura: 'kg' }, dati_firma: null },
+          {
+            numero_fir: NUMERO_FIGLIO,
+            quantita_residua: { valore: 600, unita_misura: 'kg' },
+            dati_firma: null,
+          },
         ],
       })
       a.figlio.emetti('FIR-F', { firmatario: 'X', timestamp: new Date(), certificato: 'c' })
@@ -620,7 +639,9 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       await a.useCase.riprendi(cmd())
 
       expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
-      const accettata = (await a.eventi.elenca(TENANT, ORIGINE_ID)).find(e => e.esito === 'ACCETTATA')
+      const accettata = (await a.eventi.elenca(TENANT, ORIGINE_ID)).find(
+        e => e.esito === 'ACCETTATA'
+      )
       expect(accettata?.dettaglioEnte).toMatch(/riconciliata/)
     })
 
@@ -639,7 +660,10 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         statoFormularioDopo: null,
         utenteId: 'u1',
       })
-      a.client.leggiFormulario.mockResolvedValue({ stato_formulario: 'InserimentoAccettazione', dati_trasbordi_parziali: [] })
+      a.client.leggiFormulario.mockResolvedValue({
+        stato_formulario: 'InserimentoAccettazione',
+        dati_trasbordi_parziali: [],
+      })
 
       await expect(a.useCase.riprendi(cmd())).rejects.toMatchObject({
         metadata: { rule: 'TRASBORDO_PARZIALE_IN_VERIFICA' },

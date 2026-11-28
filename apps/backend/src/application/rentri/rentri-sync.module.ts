@@ -76,7 +76,10 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
 import { RentriTrasbordoParzialeController } from '../../api/rentri/rentri-trasbordo-parziale.controller'
 import { SignaturesModule } from '../signatures/signatures.module'
 import { DigitalSignatureService } from '../signatures/digital-signature.service'
-import { FIR_REPOSITORY, FIRRepository as CryptoFIRRepository } from '../../domain/fir/fir.repository'
+import {
+  FIR_REPOSITORY,
+  FIRRepository as CryptoFIRRepository,
+} from '../../domain/fir/fir.repository'
 import { CreateFIRUseCase } from '../fir/use-cases/create-fir.use-case'
 import { EmettiFIRUseCase } from '../fir/use-cases/emetti-fir.use-case'
 import { CERPrismaRepository } from '../../infrastructure/persistence/cer-prisma.repository'

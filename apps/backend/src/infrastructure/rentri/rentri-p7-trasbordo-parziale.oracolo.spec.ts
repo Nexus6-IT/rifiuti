@@ -197,7 +197,11 @@ describe('P7 — trasbordo parziale contro la fake RENTRI (in-process)', () => {
       tenantId,
       rifiuto: { cerCode: '150101', quantita: 100 },
       produttore: { ragioneSociale: 'Produttore Uno SRL', partitaIva: '12345678901' },
-      trasportatore: { ragioneSociale: 'Trasporti di prova SRL', partitaIva: '', codiceFiscale: CF },
+      trasportatore: {
+        ragioneSociale: 'Trasporti di prova SRL',
+        partitaIva: '',
+        codiceFiscale: CF,
+      },
     })
     fir.emetti('FIR-ORACOLO-P7-000001', {
       firmatario: 'Produttore di prova SRL',
@@ -357,12 +361,19 @@ describe('P7 — trasbordo parziale contro la fake RENTRI (in-process)', () => {
             produttore: null,
             trasbordoParzialeOrigine: {
               numeroFirOrigine: legame!.origineNumero,
-              produttoreOriginario: { denominazione: 'Produttore Uno SRL', codiceFiscale: '12345678901' },
+              produttoreOriginario: {
+                denominazione: 'Produttore Uno SRL',
+                codiceFiscale: '12345678901',
+              },
               causale: legame!.causale,
             },
             destinatario: REGISTRO('Destinatario Due SPA'),
             trasportatori: [
-              { ragioneSociale: 'Trasporti Verdi Srl', partitaIVA: CF_NUOVO, numeroIscrizione: 'MI/7490' },
+              {
+                ragioneSociale: 'Trasporti Verdi Srl',
+                partitaIVA: CF_NUOVO,
+                numeroIscrizione: 'MI/7490',
+              },
             ],
             rifiuto: { cerCode: '150101', wastePhysicalState: 'SOLIDO', wasteDescription: 'Carta' },
             quantita: { valore: figlio.rifiuto.quantita.valore, unitaMisura: 'kg', rinfusa: true },
@@ -403,7 +414,17 @@ describe('P7 — trasbordo parziale contro la fake RENTRI (in-process)', () => {
       sync as any,
       { perTenant: jest.fn().mockResolvedValue({ numIscrSito: 'OP1234ABC000001-AB0001' }) } as any
     )
-    return { origine, firRepository, client, sessioni, trasbordi, eventi, useCase, creaFiglio, sync }
+    return {
+      origine,
+      firRepository,
+      client,
+      sessioni,
+      trasbordi,
+      eventi,
+      useCase,
+      creaFiglio,
+      sync,
+    }
   }
 
   const COMANDO = (firId: string, tenantId: string) => ({
@@ -520,7 +541,9 @@ describe('P7 — trasbordo parziale contro la fake RENTRI (in-process)', () => {
       expect((await a.client.leggiStato(tenantId, numeroFir)).stato_formulario).toBe(
         'InserimentoAccettazione'
       )
-      expect(((await dettaglio(a.client, tenantId, numeroFir)) as any).dati_trasbordi_parziali ?? []).toEqual([])
+      expect(
+        ((await dettaglio(a.client, tenantId, numeroFir)) as any).dati_trasbordi_parziali ?? []
+      ).toEqual([])
       expect(await storico(a.eventi, tenantId, a.origine.id)).toEqual([
         ['TrasbordoParziale', 'INVIATA'],
         ['TrasbordoParziale', 'RIFIUTATA'],

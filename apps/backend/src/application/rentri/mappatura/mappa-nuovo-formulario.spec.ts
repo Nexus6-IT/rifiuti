@@ -223,7 +223,10 @@ describe('mappaNuovoFormulario', () => {
       expect('produttore' in corpo.dati_partenza).toBe(false)
       expect(corpo.dati_partenza.trasbordo_parziale_origine).toEqual({
         numero_fir_origine: 'BCDFGH00020ZD',
-        produttore_originario: { denominazione: 'Produttore Uno SRL', codice_fiscale: '12345678901' },
+        produttore_originario: {
+          denominazione: 'Produttore Uno SRL',
+          codice_fiscale: '12345678901',
+        },
         causale: 'Guasto al mezzo',
       })
       expect(validaNuovoFormulario(corpo)).toBeNull()

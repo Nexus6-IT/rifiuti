@@ -418,11 +418,7 @@ export class TrasbordoParzialeRentriUseCase {
    * Ripresa di una prenotazione `TRASBORDO_PARZIALE_INVIO`: MAI una firma da riprendere con il ciclo comune. Viva =
    * invio in corso (409); appesa (processo morto) si chiude: l'utente riparte da «Riprova» del figlio rimasto a meta'.
    */
-  async riprendiPrenotazione(
-    tenantId: string,
-    firId: string,
-    sessioneId: string
-  ): Promise<void> {
+  async riprendiPrenotazione(tenantId: string, firId: string, sessioneId: string): Promise<void> {
     await this.leggiOrigine(firId, tenantId)
     const prenotazione = await this.sessioni.trovaPerId(tenantId, sessioneId)
     if (
@@ -466,7 +462,8 @@ export class TrasbordoParzialeRentriUseCase {
   }> {
     const fir = await this.firRepository.findById(firId)
     if (!fir) throw DomainException.notFound('FIR', firId)
-    if (fir.tenantId !== tenantId) throw new DomainException('Unauthorized access to FIR', 'UNAUTHORIZED')
+    if (fir.tenantId !== tenantId)
+      throw new DomainException('Unauthorized access to FIR', 'UNAUTHORIZED')
 
     const origine = await this.trasbordi.leggiOrigine(tenantId, firId)
     const figli = await this.trasbordi.elencaFigli(tenantId, firId)
@@ -481,7 +478,11 @@ export class TrasbordoParzialeRentriUseCase {
     )
     return {
       origine: origine
-        ? { firId: origine.origineFirId, numeroFir: origine.origineNumero, causale: origine.causale }
+        ? {
+            firId: origine.origineFirId,
+            numeroFir: origine.origineNumero,
+            causale: origine.causale,
+          }
         : null,
       figli: figli.map(f => ({
         firId: f.firId,
@@ -537,7 +538,11 @@ export class TrasbordoParzialeRentriUseCase {
         throw DomainException.businessRuleViolation(
           'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO',
           `Il formulario figlio del trasbordo (id ${figlioId}) non è stato trasmesso all’ente` +
-            (esito.error ? `: ${esito.error}` : esito.giaInCorso ? ': trasmissione già in corso' : '') +
+            (esito.error
+              ? `: ${esito.error}`
+              : esito.giaInCorso
+                ? ': trasmissione già in corso'
+                : '') +
             ". L'origine non è stata toccata: usa «Riprova» sul figlio, senza crearne un altro."
         )
       }
@@ -742,7 +747,12 @@ export class TrasbordoParzialeRentriUseCase {
       )
     }
 
-    const statoDopo = await this.rileggiStatoEApplica(origine, tenantId, numeroOrigine, correlationId)
+    const statoDopo = await this.rileggiStatoEApplica(
+      origine,
+      tenantId,
+      numeroOrigine,
+      correlationId
+    )
     await this.registraEvento({
       tenantId,
       firId: origine.id,
@@ -835,7 +845,9 @@ export class TrasbordoParzialeRentriUseCase {
     )
     if (giaChiuso) return
     const ultimo = storico.find(
-      e => e.operazione === OPERAZIONE_INVIO && stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
+      e =>
+        e.operazione === OPERAZIONE_INVIO &&
+        stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
     )
     await this.registraEvento({
       tenantId,
@@ -1090,7 +1102,12 @@ export class TrasbordoParzialeRentriUseCase {
   private async firmaDopoInvio(
     comando: Pick<
       ComandoTrasbordoParziale,
-      'firId' | 'tenantId' | 'utenteId' | 'correlationId' | 'attesaMassimaMs' | 'intervalloPollingMs'
+      | 'firId'
+      | 'tenantId'
+      | 'utenteId'
+      | 'correlationId'
+      | 'attesaMassimaMs'
+      | 'intervalloPollingMs'
     >
   ): Promise<EsitoFirmaTrasbordoParziale> {
     try {
@@ -1224,7 +1241,11 @@ export class TrasbordoParzialeRentriUseCase {
   }
 
   /** L'origine rifiuta: il figlio resta, con l'avviso «trasbordo non dichiarato». */
-  private rifiutato(numeroOrigine: string, numeroFiglio: string, dettaglio: string): DomainException {
+  private rifiutato(
+    numeroOrigine: string,
+    numeroFiglio: string,
+    dettaglio: string
+  ): DomainException {
     return DomainException.businessRuleViolation(
       'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO',
       `L'ente ha rifiutato il trasbordo parziale del formulario ${numeroOrigine}` +
@@ -1303,7 +1324,10 @@ function trasbordiDelDettaglio(dati: unknown[] | null | undefined): TrasbordoDel
     if (!voce || typeof voce !== 'object') continue
     const { numero_fir, dati_firma } = voce as Record<string, unknown>
     if (typeof numero_fir !== 'string' || numero_fir.trim() === '') continue
-    risultato.push({ numeroFir: numero_fir, firmato: dati_firma !== null && dati_firma !== undefined })
+    risultato.push({
+      numeroFir: numero_fir,
+      firmato: dati_firma !== null && dati_firma !== undefined,
+    })
   }
   return risultato
 }

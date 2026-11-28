@@ -140,7 +140,9 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
     if (tenantId) {
       await owner.fIRSignature.deleteMany({ where: { fir: { tenantId } } })
       // I figli prima delle origini (la chiave esterna del legame e' NO ACTION).
-      await owner.fIR.deleteMany({ where: { tenantId, rentriTrasbordoOrigineFirId: { not: null } } })
+      await owner.fIR.deleteMany({
+        where: { tenantId, rentriTrasbordoOrigineFirId: { not: null } },
+      })
       await owner.fIR.deleteMany({ where: { tenantId } })
       await owner.fIR.deleteMany({ where: { tenantId: altroTenantId } })
       await owner.user.deleteMany({ where: { tenantId: { in: [tenantId, altroTenantId] } } })
@@ -186,7 +188,8 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
     let numeriFiglio = 0
     const client = {
       inviaTrasbordoParziale: jest.fn(async () => {
-        if (opzioni.postRifiutata) throw new RentriApiError(400, 'Dati non validi', 'quantita', false)
+        if (opzioni.postRifiutata)
+          throw new RentriApiError(400, 'Dati non validi', 'quantita', false)
         return { errore: false, validazione: [], transazioneId: 'tr-tp-pg' }
       }),
       leggiStato: jest
@@ -275,15 +278,18 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
   })
 
   const figliDi = (firId: string) =>
-    owner.fIR.findMany({ where: { rentriTrasbordoOrigineFirId: firId }, orderBy: { createdAt: 'asc' } })
+    owner.fIR.findMany({
+      where: { rentriTrasbordoOrigineFirId: firId },
+      orderBy: { createdAt: 'asc' },
+    })
 
   it('percorso riuscito: figlio emesso e legato nel database, documento firmato dell origine invariato', async () => {
     const origine = await firOrigine()
     const prima = await documentoFirmabile(origine.id)
     const rigaPrima = (await owner.fIR.findUnique({ where: { id: origine.id } }))!
-    expect((await nelTenant(() => verifica.execute({ firId: origine.id, tenantId }))).allValid).toBe(
-      true
-    )
+    expect(
+      (await nelTenant(() => verifica.execute({ firId: origine.id, tenantId }))).allValid
+    ).toBe(true)
     const h = useCase()
 
     const esito = await nelTenant(() => h.build().invia(COMANDO(origine.id)))
@@ -323,17 +329,17 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
     // Solo il salvataggio dello stato RENTRI riletto puo' muovere la versione (di uno): il dichiarare il trasbordo no.
     expect(rigaDopo.versione - rigaPrima.versione).toBeLessThanOrEqual(1)
     expect(rigaDopo.rentriTrasbordoOrigineFirId).toBeNull()
-    expect((await nelTenant(() => verifica.execute({ firId: origine.id, tenantId }))).allValid).toBe(
-      true
-    )
+    expect(
+      (await nelTenant(() => verifica.execute({ firId: origine.id, tenantId }))).allValid
+    ).toBe(true)
   })
 
   it('l ente rifiuta: il figlio resta (emesso e legato) e «Riprova» lo porta a termine senza crearne un secondo', async () => {
     const origine = await firOrigine()
     const rifiuta = useCase({ postRifiutata: true })
-    await expect(
-      nelTenant(() => rifiuta.build().invia(COMANDO(origine.id)))
-    ).rejects.toMatchObject({ metadata: { rule: 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' } })
+    await expect(nelTenant(() => rifiuta.build().invia(COMANDO(origine.id)))).rejects.toMatchObject(
+      { metadata: { rule: 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' } }
+    )
 
     const dopoRifiuto = await figliDi(origine.id)
     expect(dopoRifiuto).toHaveLength(1)
@@ -402,9 +408,9 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
           })
         )
       ).rejects.toThrow(/gia legato|già legato|inesistente/i)
-      expect((await nelTenant(() => trasbordi.leggiOrigine(tenantId, figlioId)))?.origineFirId).toBe(
-        a.id
-      )
+      expect(
+        (await nelTenant(() => trasbordi.leggiOrigine(tenantId, figlioId)))?.origineFirId
+      ).toBe(a.id)
     })
 
     it('un FIR non figlio non ha origine; un FIR senza figli ne ha zero', async () => {

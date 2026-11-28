@@ -1163,9 +1163,7 @@ describe('POST / : formulario figlio di un trasbordo parziale (FIR in viaggio, P
   const figlio = (conProduttore = false): Record<string, unknown> => ({
     num_iscr_sito: 'OP1234ABC000001-AB0001',
     dati_partenza: {
-      ...(conProduttore
-        ? { produttore: { num_iscr_sito: 'OP1234ABC000009-AB0009' } }
-        : {}),
+      ...(conProduttore ? { produttore: { num_iscr_sito: 'OP1234ABC000009-AB0009' } } : {}),
       destinatario: { num_iscr_sito: 'OP1234ABC000002-AB0002' },
       trasportatori: [{ num_iscr_sito: 'OP1234ABC000003-AB0003', tipo_trasporto: 'Terrestre' }],
       rifiuto: {

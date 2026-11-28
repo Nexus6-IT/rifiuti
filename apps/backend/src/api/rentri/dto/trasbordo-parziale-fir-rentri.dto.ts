@@ -21,7 +21,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
  * dai dialog di quantita' e trasporto, come per ogni FIR.
  */
 export class TrasbordoParzialeFirRentriDto {
-  @ApiProperty({ description: 'Id del trasportatore che prende in carico la parte, dall’anagrafica.' })
+  @ApiProperty({
+    description: 'Id del trasportatore che prende in carico la parte, dall’anagrafica.',
+  })
   @IsUUID('all', { message: 'Indica il trasportatore che prende in carico la parte trasbordata.' })
   trasportatoreId: string
 

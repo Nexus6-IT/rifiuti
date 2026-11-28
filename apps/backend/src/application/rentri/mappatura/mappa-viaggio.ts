@@ -306,7 +306,10 @@ export function mappaTrasbordoParziale(input: TrasbordoParzialeInput): Trasbordo
   return {
     numero_fir: numero,
     trasportatore,
-    quantita_residua: traduciQuantita(input.quantitaResidua.valore, input.quantitaResidua.unitaMisura),
+    quantita_residua: traduciQuantita(
+      input.quantitaResidua.valore,
+      input.quantitaResidua.unitaMisura
+    ),
     causale,
   }
 }

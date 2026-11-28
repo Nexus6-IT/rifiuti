@@ -241,7 +241,8 @@ export class RentriTrasbordoParzialeController {
   @Get(':id/trasbordi-parziali')
   @ApiOperation({
     summary: 'Legami del FIR con i trasbordi parziali',
-    description: 'Origine (se il FIR e un figlio) e figli (se e un origine), con lo stato della dichiarazione.',
+    description:
+      'Origine (se il FIR e un figlio) e figli (se e un origine), con lo stato della dichiarazione.',
   })
   @ApiResponse({ status: 200, description: 'Legami del FIR' })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })

@@ -28,11 +28,7 @@ export function validaNuovoFormulario(corpo: unknown): string | null {
   const motivoSchema = validaSchemaNuovoFormulario(corpo)
   if (motivoSchema) return motivoSchema
   const partenza = (corpo as { dati_partenza?: Record<string, unknown> } | null)?.dati_partenza
-  if (
-    partenza &&
-    partenza.trasbordo_parziale_origine != null &&
-    partenza.produttore != null
-  ) {
+  if (partenza && partenza.trasbordo_parziale_origine != null && partenza.produttore != null) {
     return "Con 'dati_partenza.trasbordo_parziale_origine' valorizzato la proprieta' 'dati_partenza.produttore' non deve essere valorizzata."
   }
   return null

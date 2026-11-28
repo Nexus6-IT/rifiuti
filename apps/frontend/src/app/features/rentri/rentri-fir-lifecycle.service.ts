@@ -142,6 +142,53 @@ export interface EsitoVerificaTrasbordoTotale {
   trattaLocaleCreata?: boolean
 }
 
+/**
+ * Corpo di `POST /rentri/fir/:id/trasbordo-parziale` (FIR in viaggio, P7). Il soggetto che invia e' sempre l'azienda
+ * selezionata. I dati di trasporto e di colli del FIGLIO sono facoltativi: con tutti nasce pronto per la firma.
+ */
+export interface DatiTrasbordoParziale {
+  /** Il trasportatore che prende in carico la parte trasbordata, dall'anagrafica dell'azienda. */
+  trasportatoreId: string
+  /** Quantita' che passa al figlio, nell'unita' del FIR d'origine (al massimo 2 decimali). */
+  quantitaTrasbordata: number
+  causale: string
+  rinfusa?: boolean
+  numeroColli?: number
+  verificatoInPartenza?: boolean
+  targaAutomezzo?: string
+  conducenteNome?: string
+  conducenteCognome?: string
+  targaRimorchio?: string
+  percorso?: string
+}
+
+/** Esito di `POST /rentri/fir/:id/trasbordo-parziale` e della ripresa («Riprova») del figlio. */
+export interface EsitoTrasbordoParziale {
+  operazione: 'TrasbordoParziale'
+  /** Il formulario figlio nato dal trasbordo, con il numero che l'ente gli ha dato. */
+  figlio: { firId: string; numeroFir: string }
+  /** Stato dell'ORIGINE riletto dall'ente (`FirmaTrasbordoParziale`); null se la rilettura non e' riuscita. */
+  statoFormulario: string | null
+  /** La firma e' del trasportatore che dichiara il trasbordo: parte da qui, o resta `DA_COMPLETARE`. */
+  firma: EsitoFirmaRemota | { esito: 'DA_COMPLETARE'; codice?: string; avviso: string }
+}
+
+/** Legami di un FIR con i trasbordi parziali (`GET /rentri/fir/:id/trasbordi-parziali`). */
+export interface LegamiTrasbordoParziale {
+  /** Se il FIR e' il figlio di un trasbordo parziale: il FIR d'origine e la causale. */
+  origine: { firId: string; numeroFir: string; causale: string } | null
+  /** Se il FIR e' un'origine: i suoi figli, con il segno di quelli ancora non dichiarati all'ente. */
+  figli: {
+    firId: string
+    numeroProgressivo: string | null
+    numeroFir: string | null
+    quantita: number
+    unitaMisura: string
+    causale: string
+    dichiarato: boolean | null
+  }[]
+}
+
 /** Esito di `POST /rentri/fir/:id/reset` e `/rollback-firma`. */
 export interface EsitoRollbackOReset {
   operazione: 'RollbackFirma' | 'Reset'
@@ -372,6 +419,48 @@ export class RentriFirLifecycleService {
       `${this.API_URL}/${firId}/firma-trasbordo-totale`,
       payload
     )
+  }
+
+  /**
+   * «Trasbordo parziale» (FIR in viaggio, P7): crea il formulario figlio (con un numero vidimato dalla scorta), lo
+   * trasmette e solo poi lo dichiara sull'origine; poi chiede la firma del trasportatore.
+   */
+  dichiaraTrasbordoParziale(
+    firId: string,
+    dati: DatiTrasbordoParziale
+  ): Observable<EsitoTrasbordoParziale> {
+    return this.http.post<EsitoTrasbordoParziale>(
+      `${this.API_URL}/${firId}/trasbordo-parziale`,
+      dati
+    )
+  }
+
+  /** «Riprova» su un figlio rimasto a meta': porta avanti LO STESSO figlio, mai un secondo. */
+  riprendiTrasbordoParziale(
+    firId: string,
+    figlioId: string,
+    payload: { correlationId?: string } = {}
+  ): Observable<EsitoTrasbordoParziale> {
+    return this.http.post<EsitoTrasbordoParziale>(
+      `${this.API_URL}/${firId}/trasbordo-parziale/${figlioId}/riprendi`,
+      payload
+    )
+  }
+
+  /** «Firma il trasbordo parziale»: del trasportatore che lo ha dichiarato (lo verifica il backend). */
+  firmaTrasbordoParziale(
+    firId: string,
+    payload: { nuovaSessione?: boolean } = {}
+  ): Observable<EsitoFirmaRemota> {
+    return this.http.post<EsitoFirmaRemota>(
+      `${this.API_URL}/${firId}/firma-trasbordo-parziale`,
+      payload
+    )
+  }
+
+  /** Origine e figli di trasbordo parziale del FIR: sola lettura, nessuna chiamata all'ente. */
+  legamiTrasbordoParziale(firId: string): Observable<LegamiTrasbordoParziale> {
+    return this.http.get<LegamiTrasbordoParziale>(`${this.API_URL}/${firId}/trasbordi-parziali`)
   }
 
   /** Sessione di firma in attesa (banner): sola lettura, nessuna chiamata all'ente. */

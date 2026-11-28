@@ -97,6 +97,18 @@ export class FirDetailPage {
   readonly trasbordoErrore: Locator
   readonly trasbordoInAttesa: Locator
   readonly firmaTrasbordoTotaleBanner: Locator
+  readonly dichiaraTrasbordoParziale: Locator
+  readonly parzialeDialog: Locator
+  readonly parzialeTrasportatore: Locator
+  readonly parzialeQuantita: Locator
+  readonly parzialeCausale: Locator
+  readonly parzialeRinfusa: Locator
+  readonly parzialeConferma: Locator
+  readonly parzialeErrore: Locator
+  readonly parzialeLegami: Locator
+  readonly parzialeNonDichiarato: Locator
+  readonly parzialeRiprova: Locator
+  readonly firmaTrasbordoParzialeBanner: Locator
   readonly indicaQuantita: Locator
   readonly indicaTrasporto: Locator
   readonly quantitaDialog: Locator
@@ -227,6 +239,22 @@ export class FirDetailPage {
     this.trasbordoErrore = page.getByTestId('fir-detail-rentri-trasbordo-errore')
     this.trasbordoInAttesa = page.getByTestId('fir-detail-trasbordo-totale-in-attesa')
     this.firmaTrasbordoTotaleBanner = page.getByTestId('fir-detail-firma-trasbordo-totale-banner')
+    this.dichiaraTrasbordoParziale = page.getByTestId(
+      'fir-detail-rentri-dichiara-trasbordo-parziale'
+    )
+    this.parzialeDialog = page.getByTestId('fir-detail-rentri-parziale-dialog')
+    this.parzialeTrasportatore = page.getByTestId('fir-detail-rentri-parziale-trasportatore')
+    this.parzialeQuantita = page.getByTestId('fir-detail-rentri-parziale-quantita')
+    this.parzialeCausale = page.getByTestId('fir-detail-rentri-parziale-causale')
+    this.parzialeRinfusa = page.getByTestId('fir-detail-rentri-parziale-rinfusa')
+    this.parzialeConferma = page.getByTestId('fir-detail-rentri-parziale-confirm')
+    this.parzialeErrore = page.getByTestId('fir-detail-rentri-parziale-errore')
+    this.parzialeLegami = page.getByTestId('fir-detail-trasbordo-parziale-legami')
+    this.parzialeNonDichiarato = page.getByTestId('fir-detail-trasbordo-parziale-non-dichiarato')
+    this.parzialeRiprova = page.getByTestId('fir-detail-trasbordo-parziale-riprova')
+    this.firmaTrasbordoParzialeBanner = page.getByTestId(
+      'fir-detail-firma-trasbordo-parziale-banner'
+    )
     this.indicaQuantita = page.getByTestId('fir-detail-rentri-indica-quantita')
     this.indicaTrasporto = page.getByTestId('fir-detail-rentri-indica-trasporto')
     this.quantitaDialog = page.getByTestId('fir-detail-rentri-quantita-dialog')

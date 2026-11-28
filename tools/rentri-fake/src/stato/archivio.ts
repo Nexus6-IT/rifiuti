@@ -959,7 +959,9 @@ export class Archivio {
         if (ultimaFirmata) ultimaFirmata.dati_firma = null
       }
       if (ultima.pending?.tipo === 'TrasbordoParziale') {
-        const firmati = (formulario.dati_trasbordi_parziali ?? []).filter(x => x.dati_firma !== null)
+        const firmati = (formulario.dati_trasbordi_parziali ?? []).filter(
+          x => x.dati_firma !== null
+        )
         const ultimoFirmato = firmati[firmati.length - 1]
         if (ultimoFirmato) ultimoFirmato.dati_firma = null
       }

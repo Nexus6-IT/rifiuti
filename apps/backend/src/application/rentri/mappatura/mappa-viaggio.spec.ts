@@ -10,12 +10,9 @@ import { ValoreNonTraducibilePerRentriError } from './mappa-rifiuto'
 // Il giudice e' il validatore del finto RENTRI, generato dal contratto (v. mappa-nuovo-formulario.spec).
 const ORACOLO = '../../../../../../tools/rentri-fake/src/dominio/operazioni-viaggio'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const {
-  validaQuantita,
-  validaTrasportoTerrestre,
-  validaTrasbordoTotale,
-  validaTrasbordoParziale,
-} = require(ORACOLO)
+const oracolo = require(ORACOLO)
+const { validaQuantita, validaTrasportoTerrestre, validaTrasbordoTotale, validaTrasbordoParziale } =
+  oracolo
 
 describe('mappaQuantitaRifiuto (POST /{numero_fir}/quantita)', () => {
   it("con i colli: quantita' convertita, colli come testo, niente rinfusa", () => {
@@ -254,7 +251,11 @@ describe('mappaTrasbordoParziale (POST /{numero_fir}/trasbordo-parziale)', () =>
   it("senza Albo il campo non c'e'; il codice fiscale ripiega sul CF se manca la P.IVA", () => {
     const corpo = mappaTrasbordoParziale({
       ...base,
-      trasportatore: { ragioneSociale: 'Mario Rossi', partitaIva: '', codiceFiscale: 'RSSMRA80A01H501U' },
+      trasportatore: {
+        ragioneSociale: 'Mario Rossi',
+        partitaIva: '',
+        codiceFiscale: 'RSSMRA80A01H501U',
+      },
     }) as { trasportatore: Record<string, unknown> }
     expect(corpo.trasportatore).toEqual({
       denominazione: 'Mario Rossi',
