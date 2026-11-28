@@ -918,6 +918,24 @@ describe('RENTRIApiClient', () => {
       expect(mockHttpService.post.mock.calls[0][0]).toContain('/BCDFGH00001ZH/trasbordo-totale')
     })
 
+    it('inviaTrasbordoParziale (non idempotente): 5xx = una sola POST e esito incerto, mai ritentata', async () => {
+      mockHttpService.post.mockReturnValue(throwError(() => ({ response: { status: 503 } })))
+
+      const errore = await client
+        .inviaTrasbordoParziale('tenant-1', 'BCDFGH00001ZH', {
+          numero_fir: 'BCDFGH00031ZD',
+          trasportatore: { denominazione: 'Trasporti Verdi Srl', codice_fiscale: '01234567890' },
+          quantita_residua: { valore: 400, unita_misura: 'kg' },
+          causale: 'Guasto al mezzo',
+        })
+        .catch((e: unknown) => e)
+
+      expect(errore).toBeInstanceOf(TrasmissioneRentriIncertaError)
+      expect((errore as Error).message).toContain('trasbordo parziale')
+      expect(mockHttpService.post).toHaveBeenCalledTimes(1)
+      expect(mockHttpService.post.mock.calls[0][0]).toContain('/BCDFGH00001ZH/trasbordo-parziale')
+    })
+
     it('timeout senza risposta: TrasmissioneRentriIncertaError NESSUNA_RISPOSTA', async () => {
       mockHttpService.post.mockReturnValue(throwError(() => ({ code: 'ECONNABORTED' })))
 
@@ -1119,6 +1137,22 @@ describe('RENTRIApiClient', () => {
             conducente: { nome: 'Luca', cognome: 'Bianchi' },
             targa_automezzo: 'FG456HI',
           },
+        })
+        .catch((e: unknown) => e)
+
+      expect(errore).toBeInstanceOf(TrasmissioneRentriIncertaError)
+      expect((errore as TrasmissioneRentriIncertaError).causa).toBe('RISPOSTA_SENZA_TRANSAZIONE')
+    })
+
+    it('inviaTrasbordoParziale: 202 senza transazione_id = esito incerto (RISPOSTA_SENZA_TRANSAZIONE)', async () => {
+      mockHttpService.post.mockReturnValue(of(risposta(202, {})))
+
+      const errore = await client
+        .inviaTrasbordoParziale('tenant-1', 'BCDFGH00001ZH', {
+          numero_fir: 'BCDFGH00031ZD',
+          trasportatore: { denominazione: 'Trasporti Verdi Srl', codice_fiscale: '01234567890' },
+          quantita_residua: { valore: 400, unita_misura: 'kg' },
+          causale: 'Guasto al mezzo',
         })
         .catch((e: unknown) => e)
 

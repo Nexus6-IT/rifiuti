@@ -270,6 +270,19 @@ describe('traduciErroreRentri', () => {
     expect(risultato.azione).toBe('RIPROVA')
   })
 
+  it('firma rifiutata (FIRMA_RENTRI_RIFIUTATA, TRASBORDO_PARZIALE): nomina il trasbordo parziale, propone «Riprova»', () => {
+    const risultato = traduciErroreRentri({
+      errorCode: 'FIRMA_RENTRI_RIFIUTATA',
+      errorMessage:
+        "L'ente ha rifiutato la firma del formulario 123: l'operazione TRASBORDO_PARZIALE NON è stata completata. Dettaglio della validazione RENTRI: []",
+    })
+
+    expect(risultato.messaggio).toBe(
+      "La firma del trasbordo parziale non si è completata sull'ente: puoi riprovare."
+    )
+    expect(risultato.azione).toBe('RIPROVA')
+  })
+
   it('firma rifiutata (FIRMA_RENTRI_RIFIUTATA) senza operazione riconoscibile: fallback generico, mai un crash', () => {
     const risultato = traduciErroreRentri({
       errorCode: 'FIRMA_RENTRI_RIFIUTATA',

@@ -762,11 +762,43 @@ export class RENTRIApiClient {
     return this.postAsincronaConCorpo(tenantId, numeroFir, 'trasbordo-totale', corpo, opzioni)
   }
 
-  /** POST asincrona con corpo di dominio + attesa dell'esito (`quantita`, `trasporto`, `annotazione`, `sosta-tecnica`, `trasbordo-totale`). */
+  /**
+   * `POST /{numero_fir}/trasbordo-parziale` (FIR in viaggio P7): dichiara sul formulario d'ORIGINE il trasbordo
+   * parziale verso il formulario figlio (`numero_fir` del corpo). **ASYNC (NONBLOCK_PULL)** e NON idempotente
+   * (aggiunge un elemento a `dati_trasbordi_parziali`): niente ritentativo cieco su 5xx o nessuna risposta,
+   * esito incerto. Esito restituito COSI' COM'E'.
+   */
+  async inviaTrasbordoParziale(
+    tenantId: string,
+    numeroFirOrigine: string,
+    corpo: {
+      numero_fir: string
+      trasportatore: Record<string, unknown>
+      quantita_residua: Record<string, unknown>
+      causale: string
+    },
+    opzioni?: OpzioniPollingEsito
+  ): Promise<EsitoFormulario> {
+    return this.postAsincronaConCorpo(
+      tenantId,
+      numeroFirOrigine,
+      'trasbordo-parziale',
+      corpo,
+      opzioni
+    )
+  }
+
+  /** POST asincrona con corpo di dominio + attesa dell'esito (`quantita`, `trasporto`, `annotazione`, `sosta-tecnica`, `trasbordo-totale`, `trasbordo-parziale`). */
   private async postAsincronaConCorpo(
     tenantId: string,
     numeroFir: string,
-    operazione: 'quantita' | 'trasporto' | 'annotazione' | 'sosta-tecnica' | 'trasbordo-totale',
+    operazione:
+      | 'quantita'
+      | 'trasporto'
+      | 'annotazione'
+      | 'sosta-tecnica'
+      | 'trasbordo-totale'
+      | 'trasbordo-parziale',
     corpo: Record<string, unknown>,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
@@ -780,7 +812,9 @@ export class RENTRIApiClient {
           ? 'sosta tecnica'
           : operazione === 'trasbordo-totale'
             ? 'trasbordo totale'
-            : undefined
+            : operazione === 'trasbordo-parziale'
+              ? 'trasbordo parziale'
+              : undefined
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(

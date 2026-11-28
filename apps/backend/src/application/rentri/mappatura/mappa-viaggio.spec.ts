@@ -2,6 +2,7 @@ import {
   mappaQuantitaRifiuto,
   mappaDatiTrasportoTerrestre,
   mappaTrasbordoTotale,
+  mappaTrasbordoParziale,
 } from './mappa-viaggio'
 import { DatoMancantePerRentriError } from './mappa-parti'
 import { ValoreNonTraducibilePerRentriError } from './mappa-rifiuto'
@@ -9,7 +10,12 @@ import { ValoreNonTraducibilePerRentriError } from './mappa-rifiuto'
 // Il giudice e' il validatore del finto RENTRI, generato dal contratto (v. mappa-nuovo-formulario.spec).
 const ORACOLO = '../../../../../../tools/rentri-fake/src/dominio/operazioni-viaggio'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { validaQuantita, validaTrasportoTerrestre, validaTrasbordoTotale } = require(ORACOLO)
+const {
+  validaQuantita,
+  validaTrasportoTerrestre,
+  validaTrasbordoTotale,
+  validaTrasbordoParziale,
+} = require(ORACOLO)
 
 describe('mappaQuantitaRifiuto (POST /{numero_fir}/quantita)', () => {
   it("con i colli: quantita' convertita, colli come testo, niente rinfusa", () => {
@@ -210,5 +216,74 @@ describe('mappaTrasbordoTotale (POST /{numero_fir}/trasbordo-totale)', () => {
         trasportatore: { ...base.trasportatore, numeroIscrizioneAlbo: 'boh' },
       })
     ).toThrow(DatoMancantePerRentriError)
+  })
+})
+
+describe('mappaTrasbordoParziale (POST /{numero_fir}/trasbordo-parziale)', () => {
+  const base = {
+    numeroFirFiglio: 'BCDFGH00031ZD',
+    trasportatore: {
+      ragioneSociale: ' Trasporti Verdi Srl ',
+      partitaIva: '01234567890',
+      numeroIscrizioneAlbo: 'MI/7490',
+    },
+    quantitaResidua: { valore: 0.4, unitaMisura: 't' },
+    causale: '  Guasto al mezzo  ',
+  }
+
+  it('numero del figlio, trasportatore, quantita residua e causale: valido per il contratto', () => {
+    const corpo = mappaTrasbordoParziale(base)
+    expect(corpo).toEqual({
+      numero_fir: 'BCDFGH00031ZD',
+      trasportatore: {
+        denominazione: 'Trasporti Verdi Srl',
+        codice_fiscale: '01234567890',
+        numero_iscrizione_albo: 'MI/007490',
+      },
+      quantita_residua: { valore: 400, unita_misura: 'kg' },
+      causale: 'Guasto al mezzo',
+    })
+    expect(validaTrasbordoParziale(corpo)).toBeNull()
+  })
+
+  it('il trasportatore non porta il tipo di trasporto (il modello del trasbordo parziale non lo ha)', () => {
+    const corpo = mappaTrasbordoParziale(base) as { trasportatore: Record<string, unknown> }
+    expect('tipo_trasporto' in corpo.trasportatore).toBe(false)
+  })
+
+  it("senza Albo il campo non c'e'; il codice fiscale ripiega sul CF se manca la P.IVA", () => {
+    const corpo = mappaTrasbordoParziale({
+      ...base,
+      trasportatore: { ragioneSociale: 'Mario Rossi', partitaIva: '', codiceFiscale: 'RSSMRA80A01H501U' },
+    }) as { trasportatore: Record<string, unknown> }
+    expect(corpo.trasportatore).toEqual({
+      denominazione: 'Mario Rossi',
+      codice_fiscale: 'RSSMRA80A01H501U',
+    })
+    expect(validaTrasbordoParziale(corpo)).toBeNull()
+  })
+
+  it('numero del figlio non conforme: rifiutato, mai aggiustato', () => {
+    expect(() => mappaTrasbordoParziale({ ...base, numeroFirFiglio: 'FIR-2026-000001' })).toThrow(
+      DatoMancantePerRentriError
+    )
+    expect(() => mappaTrasbordoParziale({ ...base, numeroFirFiglio: '  ' })).toThrow(/numero_fir/)
+  })
+
+  it('causale vuota o oltre 1000 caratteri: rifiutata', () => {
+    expect(() => mappaTrasbordoParziale({ ...base, causale: '   ' })).toThrow(/causale/)
+    expect(() => mappaTrasbordoParziale({ ...base, causale: 'x'.repeat(1001) })).toThrow(/causale/)
+  })
+
+  it('quantita residua zero o non traducibile: rifiutata', () => {
+    expect(() =>
+      mappaTrasbordoParziale({ ...base, quantitaResidua: { valore: 0, unitaMisura: 'kg' } })
+    ).toThrow(ValoreNonTraducibilePerRentriError)
+  })
+
+  it('numero_fir con separatori ammessi dal contratto passa cosi com e', () => {
+    const corpo = mappaTrasbordoParziale({ ...base, numeroFirFiglio: 'BCDFGH 00031 ZD' })
+    expect((corpo as { numero_fir: string }).numero_fir).toBe('BCDFGH 00031 ZD')
+    expect(validaTrasbordoParziale(corpo)).toBeNull()
   })
 })

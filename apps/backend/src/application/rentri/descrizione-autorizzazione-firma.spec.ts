@@ -102,4 +102,12 @@ describe('descrizioneAutorizzazioneFirma', () => {
     )
     expect(testo).not.toContain('_')
   })
+
+  it('trasbordo parziale: il testo sul telefono dice che si firma come trasportatore (niente underscore)', () => {
+    const testo = descrizioneAutorizzazioneFirma('BCDFGH00001JK', 'TRASBORDO_PARZIALE')
+    expect(testo).toBe(
+      'Firma del formulario BCDFGH00001JK - firma del trasbordo parziale come trasportatore'
+    )
+    expect(testo).not.toContain('_')
+  })
 })

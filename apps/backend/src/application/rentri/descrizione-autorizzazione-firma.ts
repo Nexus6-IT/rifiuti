@@ -26,6 +26,9 @@ const TESTO_SOSTA_TECNICA = 'firma della sosta tecnica come trasportatore'
 /** Firma del trasbordo totale (FIR in viaggio P6): la firma e' del NUOVO trasportatore che prende in carico il rifiuto. */
 const TESTO_TRASBORDO_TOTALE = 'firma del trasbordo totale come nuovo trasportatore'
 
+/** Firma del trasbordo parziale (FIR in viaggio P7): la firma e' del trasportatore che effettua il trasbordo. */
+const TESTO_TRASBORDO_PARZIALE = 'firma del trasbordo parziale come trasportatore'
+
 /**
  * `Firma del formulario <numero> - operazione <tipo>`, con ogni carattere
  * fuori dal pattern del contratto sostituito da `-`.
@@ -42,7 +45,9 @@ export function descrizioneAutorizzazioneFirma(numeroFir: string, tipoOperazione
       ? `Firma del formulario ${String(numeroFir)} - ${TESTO_SOSTA_TECNICA}`
       : String(tipoOperazione) === 'TRASBORDO_TOTALE'
         ? `Firma del formulario ${String(numeroFir)} - ${TESTO_TRASBORDO_TOTALE}`
-        : `Firma del formulario ${String(numeroFir)} - operazione ${String(tipoOperazione)}`
+        : String(tipoOperazione) === 'TRASBORDO_PARZIALE'
+          ? `Firma del formulario ${String(numeroFir)} - ${TESTO_TRASBORDO_PARZIALE}`
+          : `Firma del formulario ${String(numeroFir)} - operazione ${String(tipoOperazione)}`
 
   // Per code point, non per unità UTF-16: un carattere fuori dal BMP (emoji)
   // vale un solo `-`, e dopo la sostituzione ogni carattere è nel BMP, quindi

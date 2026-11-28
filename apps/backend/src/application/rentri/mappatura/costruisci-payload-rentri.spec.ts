@@ -273,6 +273,56 @@ describe('CostruisciPayloadRentri', () => {
     await expect(servizio.costruisci(firFinto() as never, 'tenant-1')).rejects.toThrow(/registro/i)
   })
 
+  describe('figlio di un trasbordo parziale (FIR in viaggio P7)', () => {
+    const servizioFiglio = (origine: unknown) => {
+      const trasbordi = { leggiOrigine: jest.fn(async () => origine) }
+      const servizio = new CostruisciPayloadRentri(
+        prismaFinto() as never,
+        unitaLocale as never,
+        logger() as never,
+        datiViaggio,
+        undefined,
+        trasbordi as never
+      )
+      return { servizio, trasbordi }
+    }
+
+    it('con l origine: niente produttore, trasbordo_parziale_origine col produttore originario, contratto OK', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { validaNuovoFormulario } = require(ORACOLO)
+      const { servizio, trasbordi } = servizioFiglio({
+        origineFirId: 'fir-origine',
+        origineNumero: 'BCDFGH00020ZD',
+        causale: 'Guasto al mezzo',
+      })
+
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as {
+        dati_partenza: Record<string, unknown>
+      }
+
+      expect(trasbordi.leggiOrigine).toHaveBeenCalledWith('tenant-1', 'fir-1')
+      expect('produttore' in corpo.dati_partenza).toBe(false)
+      expect(corpo.dati_partenza.trasbordo_parziale_origine).toEqual({
+        numero_fir_origine: 'BCDFGH00020ZD',
+        produttore_originario: {
+          denominazione: 'Impresa Uno SRL',
+          codice_fiscale: '12345678903',
+        },
+        causale: 'Guasto al mezzo',
+      })
+      expect(validaNuovoFormulario(corpo)).toBeNull()
+    })
+
+    it('senza origine il corpo e quello di sempre (produttore presente, nessuna chiave nuova)', async () => {
+      const { servizio } = servizioFiglio(null)
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as {
+        dati_partenza: Record<string, unknown>
+      }
+      expect('produttore' in corpo.dati_partenza).toBe(true)
+      expect('trasbordo_parziale_origine' in corpo.dati_partenza).toBe(false)
+    })
+  })
+
   describe('numero vidimato della scorta', () => {
     const servizioConScorta = (consumato: { numeroFir: string; numIscrSito?: string } | null) => {
       const scorta = { trovaConsumatoDaFir: jest.fn(async () => consumato) }

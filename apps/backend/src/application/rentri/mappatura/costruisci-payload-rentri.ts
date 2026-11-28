@@ -5,6 +5,7 @@ import { LoggerService } from '../../../core/logger/logger.service'
 import { FIR, ParteFIR, TipoTratta } from '../../../domain/fir/aggregates/fir.aggregate'
 import { IDatiViaggioFirRepository } from '../dati-viaggio-fir.port'
 import { RentriScortaRepository } from '../../../infrastructure/persistence/rentri-scorta.repository'
+import { ITrasbordoParzialeRepository } from '../trasbordo-parziale.port'
 import { RisolutoreComuneIstat } from './risolutore-comune-istat'
 import { mappaNuovoFormulario } from './mappa-nuovo-formulario'
 import { DatoMancantePerRentriError, TipoTrasporto } from './mappa-parti'
@@ -34,7 +35,9 @@ export class CostruisciPayloadRentri {
     private readonly logger: LoggerService,
     private readonly datiViaggio: IDatiViaggioFirRepository,
     /** Scorta vidimata: il numero consumato all'emissione entra nel corpo di creazione. */
-    private readonly scorta?: RentriScortaRepository
+    private readonly scorta?: RentriScortaRepository,
+    /** FIR in viaggio P7: se il FIR e' il figlio di un trasbordo parziale, il corpo porta l'origine e non il produttore. */
+    private readonly trasbordi?: ITrasbordoParzialeRepository
   ) {
     this.logger.setContext('CostruisciPayloadRentri')
     this.risolutoreComune = new RisolutoreComuneIstat(this.prisma)
@@ -61,6 +64,9 @@ export class CostruisciPayloadRentri {
     }
 
     const produttore = await this.leggiRegistro('produttore', fir.produttore, tenantId)
+    // Figlio di un trasbordo parziale: `trasbordo_parziale_origine` e il produttore originario al posto di
+    // `produttore` (regola del contratto). Il produttore del figlio e' quello copiato dall'origine alla creazione.
+    const origine = await this.trasbordi?.leggiOrigine(tenantId, fir.id)
     const destinatario = await this.leggiRegistro('destinatario', fir.destinatario, tenantId)
     const trasportatore = await this.leggiRegistro('trasportatore', fir.trasportatore, tenantId)
 
@@ -110,11 +116,23 @@ export class CostruisciPayloadRentri {
                 dataOraInizioTrasporto: viaggio.dataTrasporto,
               }
             : null,
-        produttore: {
-          ragioneSociale: produttore.ragioneSociale,
-          partitaIVA: produttore.partitaIVA,
-          indirizzo: indirizzoDi(produttore),
-        },
+        produttore: origine
+          ? null
+          : {
+              ragioneSociale: produttore.ragioneSociale,
+              partitaIVA: produttore.partitaIVA,
+              indirizzo: indirizzoDi(produttore),
+            },
+        trasbordoParzialeOrigine: origine
+          ? {
+              numeroFirOrigine: origine.origineNumero,
+              produttoreOriginario: {
+                denominazione: produttore.ragioneSociale,
+                codiceFiscale: produttore.partitaIVA,
+              },
+              causale: origine.causale,
+            }
+          : null,
         destinatario: {
           ragioneSociale: destinatario.ragioneSociale,
           partitaIVA: destinatario.partitaIVA,
