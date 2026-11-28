@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs'
 import { ButtonModule } from 'primeng/button'
 import { TagModule } from 'primeng/tag'
 import { TooltipModule } from 'primeng/tooltip'
+import { AvvisiTelefonoComponent } from '../avvisi-telefono.component'
 import { environment } from '../../../../environments/environment'
 
 interface Notification {
@@ -25,7 +26,7 @@ interface Notification {
 @Component({
   selector: 'app-notifications-page',
   standalone: true,
-  imports: [CommonModule, ButtonModule, TagModule, TooltipModule],
+  imports: [CommonModule, ButtonModule, TagModule, TooltipModule, AvvisiTelefonoComponent],
   template: `
     <div class="page">
       <header class="page-header">
@@ -50,6 +51,8 @@ interface Notification {
           ></p-button>
         </div>
       </header>
+
+      <app-avvisi-telefono></app-avvisi-telefono>
 
       <section *ngIf="errore()" class="surface-card" role="alert" data-testid="notifiche-errore">
         <div class="empty-state">

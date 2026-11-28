@@ -4906,6 +4906,8 @@ model SottoscrizionePush {
   tenantId      String    @map("tenant_id") @db.Uuid
   utenteId      String    @map("utente_id") @db.Uuid
   endpoint      String
+  /// `campo` = app degli autisti, `ufficio` = amministratore sul telefono (P8). Decide quale avviso riceve il dispositivo.
+  canale        String    @default("campo")
   creataIl      DateTime  @default(now()) @map("creata_il") @db.Timestamptz(3)
   ultimoInvioIl DateTime? @map("ultimo_invio_il") @db.Timestamptz(3)
 
@@ -4922,6 +4924,8 @@ model PreferenzaPush {
   tenantId       String   @map("tenant_id") @db.Uuid
   utenteId       String   @map("utente_id") @db.Uuid
   giroModificato Boolean  @default(true) @map("giro_modificato")
+  /// Avvisi d'ufficio (P8): esiti «da riconciliare» e voci critiche del cruscotto.
+  avvisiUfficio  Boolean  @default(true) @map("avvisi_ufficio")
   aggiornataIl   DateTime @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)

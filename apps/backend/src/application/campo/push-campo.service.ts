@@ -35,7 +35,16 @@ export interface RichiestaPush {
   endpoint: string
   authorization: string
   ttl: number
+  /** Chiave di sostituzione del servizio push (`Topic`): un avviso nuovo rimpiazza quello non letto. */
+  topic?: string
 }
+
+/** Chi riceve l'avviso: l'app degli autisti o il frontend d'ufficio installato sul telefono (P8). */
+export type CanalePush = 'campo' | 'ufficio'
+export const CANALI_PUSH: readonly CanalePush[] = ['campo', 'ufficio']
+
+/** Motivi degli avvisi d'ufficio (P8). Il testo mostrato dal telefono e' generico: nessun dato nel push. */
+export type MotivoAvvisoUfficio = 'DA_RICONCILIARE' | 'VOCE_CRITICA'
 
 /** Porta di uscita verso il servizio push del browser (sostituibile nei test). */
 export interface InvioPush {
@@ -45,7 +54,7 @@ export const INVIO_PUSH = Symbol('INVIO_PUSH')
 
 /** Invio reale: POST senza corpo, senza redirect, con timeout. */
 export const invioPushHttp: InvioPush = {
-  async invia({ endpoint, authorization, ttl }) {
+  async invia({ endpoint, authorization, ttl, topic }) {
     const r = await fetch(endpoint, {
       method: 'POST',
       redirect: 'error',
@@ -55,7 +64,7 @@ export const invioPushHttp: InvioPush = {
         TTL: String(ttl),
         Urgency: 'normal',
         // Un avviso sostituisce quello non ancora consegnato dello stesso tipo.
-        Topic: 'giro',
+        Topic: topic ?? 'giro',
         'Content-Length': '0',
       },
     })
@@ -67,6 +76,7 @@ export const invioPushHttp: InvioPush = {
 
 export interface PreferenzePush {
   giroModificato: boolean
+  avvisiUfficio: boolean
 }
 
 export interface EsitoInvioPush {
@@ -118,7 +128,12 @@ export class PushCampoService {
    * L'unicita' e' per azienda (e la RLS nasconde le altre): un endpoint di un'altra azienda e' un
    * dispositivo nuovo e non rivela nulla. Insert condizionale (ON CONFLICT DO NOTHING), senza gare.
    */
-  async sottoscrivi(tenantId: string, utenteId: string, endpoint: string): Promise<void> {
+  async sottoscrivi(
+    tenantId: string,
+    utenteId: string,
+    endpoint: string,
+    canale: CanalePush = 'campo'
+  ): Promise<void> {
     if (!this.disponibile()) throw new PushNonDisponibileError()
     if (!endpointPushAmmesso(endpoint) || endpoint.length > 2000) {
       throw new PushEndpointNonAmmessoError()
@@ -126,14 +141,14 @@ export class PushCampoService {
     await nelContestoTenant(tenantId, () =>
       this.prisma.$transaction(async tx => {
         const nuova = await tx.sottoscrizionePush.createMany({
-          data: [{ tenantId, utenteId, endpoint }],
+          data: [{ tenantId, utenteId, endpoint, canale }],
           skipDuplicates: true,
         })
         if (nuova.count === 0) {
           // Gia' presente: ok solo se e' mia. creataIl aggiornata: il tetto non deve toglierla subito.
           const mia = await tx.sottoscrizionePush.updateMany({
             where: { tenantId, utenteId, endpoint },
-            data: { creataIl: new Date() },
+            data: { creataIl: new Date(), canale },
           })
           if (mia.count === 0) throw new PushEndpointDiAltroUtenteError()
         }
@@ -202,24 +217,32 @@ export class PushCampoService {
         tx.preferenzaPush.findUnique({ where: { tenantId_utenteId: { tenantId, utenteId } } })
       )
     )
-    return { giroModificato: riga?.giroModificato ?? true }
+    return {
+      giroModificato: riga?.giroModificato ?? true,
+      avvisiUfficio: riga?.avvisiUfficio ?? true,
+    }
   }
 
   async impostaPreferenze(
     tenantId: string,
     utenteId: string,
-    valori: PreferenzePush
+    valori: Partial<PreferenzePush>
   ): Promise<PreferenzePush> {
+    // Solo i campi indicati cambiano: chi spegne gli avvisi d'ufficio non tocca quelli del giro.
+    const cambi = {
+      ...(valori.giroModificato !== undefined && { giroModificato: valori.giroModificato }),
+      ...(valori.avvisiUfficio !== undefined && { avvisiUfficio: valori.avvisiUfficio }),
+    }
     const riga = await nelContestoTenant(tenantId, () =>
       this.prisma.$transaction(tx =>
         tx.preferenzaPush.upsert({
           where: { tenantId_utenteId: { tenantId, utenteId } },
-          create: { tenantId, utenteId, giroModificato: valori.giroModificato },
-          update: { giroModificato: valori.giroModificato, aggiornataIl: new Date() },
+          create: { tenantId, utenteId, ...cambi },
+          update: { ...cambi, aggiornataIl: new Date() },
         })
       )
     )
-    return { giroModificato: riga.giroModificato }
+    return { giroModificato: riga.giroModificato, avvisiUfficio: riga.avvisiUfficio }
   }
 
   // --- invio --------------------------------------------------------------------------------
@@ -231,15 +254,38 @@ export class PushCampoService {
    * transazione), aggiornamento dell'esito (transazione breve).
    */
   async notificaGiroModificato(tenantId: string, autistaIds: string[]): Promise<EsitoInvioPush> {
+    const unici = [...new Set(autistaIds)]
+    if (unici.length === 0) return { inviate: 0, rimosse: 0, fallite: 0 }
+    return this.spedisci(tenantId, 'giro', () => this.destinatari(tenantId, unici))
+  }
+
+  /**
+   * Avvisa gli amministratori dell'azienda (ruolo ADMIN) con il frontend d'ufficio installato sul
+   * telefono (canale `ufficio`) e con l'avviso acceso. Stessa regola: mai un errore verso il
+   * chiamante, nessun dato nel push (il telefono mostra un testo generico e l'utente apre l'app).
+   */
+  async notificaUfficio(tenantId: string, motivo: MotivoAvvisoUfficio): Promise<EsitoInvioPush> {
+    return this.spedisci(
+      tenantId,
+      motivo === 'DA_RICONCILIARE' ? 'ufficio-riconciliare' : 'ufficio-critiche',
+      () => this.destinatariUfficio(tenantId)
+    )
+  }
+
+  /** Tre fasi: lettura dei destinatari (transazione breve), invio in rete, aggiornamento dell'esito. */
+  private async spedisci(
+    tenantId: string,
+    topic: string,
+    trova: () => Promise<Array<{ id: string; endpoint: string }>>
+  ): Promise<EsitoInvioPush> {
     const esito: EsitoInvioPush = { inviate: 0, rimosse: 0, fallite: 0 }
     const chiavi = this.chiaviVapid()
-    const unici = [...new Set(autistaIds)]
-    if (!chiavi || unici.length === 0) return esito
+    if (!chiavi) return esito
     try {
       await nelContestoTenant(tenantId, async () => {
-        const sottoscrizioni = await this.destinatari(tenantId, unici)
+        const sottoscrizioni = await trova()
         if (sottoscrizioni.length === 0) return
-        const esiti = await Promise.all(sottoscrizioni.map(s => this.inviaUna(chiavi, s)))
+        const esiti = await Promise.all(sottoscrizioni.map(s => this.inviaUna(chiavi, s, topic)))
         const daTogliere: string[] = []
         const inviati: string[] = []
         esiti.forEach((e, i) => {
@@ -267,6 +313,25 @@ export class PushCampoService {
     return esito
   }
 
+  /** Dispositivi `ufficio` degli ADMIN dell'azienda, escluso chi ha spento gli avvisi. */
+  private destinatariUfficio(tenantId: string): Promise<Array<{ id: string; endpoint: string }>> {
+    return this.prisma.$transaction(async tx => {
+      const spenti = await tx.preferenzaPush.findMany({
+        where: { tenantId, avvisiUfficio: false },
+        select: { utenteId: true },
+      })
+      return tx.sottoscrizionePush.findMany({
+        where: {
+          tenantId,
+          canale: 'ufficio',
+          utente: { role: 'ADMIN' },
+          utenteId: { notIn: spenti.map(p => p.utenteId) },
+        },
+        select: { id: true, endpoint: true },
+      })
+    })
+  }
+
   /** Dispositivi degli autisti attivi e collegati a un utente, esclusi chi ha spento l'avviso. */
   private destinatari(
     tenantId: string,
@@ -285,7 +350,11 @@ export class PushCampoService {
       })
       const esclusi = new Set(spenti.map(p => p.utenteId))
       return tx.sottoscrizionePush.findMany({
-        where: { tenantId, utenteId: { in: utenti.filter(u => !esclusi.has(u)) } },
+        where: {
+          tenantId,
+          canale: 'campo',
+          utenteId: { in: utenti.filter(u => !esclusi.has(u)) },
+        },
         select: { id: true, endpoint: true },
       })
     })
@@ -293,7 +362,8 @@ export class PushCampoService {
 
   private async inviaUna(
     chiavi: ChiaviVapidCaricate,
-    s: { endpoint: string }
+    s: { endpoint: string },
+    topic: string
   ): Promise<'INVIATA' | 'RIMOSSA' | 'FALLITA'> {
     // Un endpoint gia' in tabella ma non (piu') ammesso non si chiama mai.
     if (!endpointPushAmmesso(s.endpoint)) return 'FALLITA'
@@ -302,6 +372,7 @@ export class PushCampoService {
         endpoint: s.endpoint,
         authorization: creaIntestazioneVapid(chiavi, s.endpoint),
         ttl: TTL_SECONDI,
+        topic,
       })
       if (status === 404 || status === 410) return 'RIMOSSA'
       return status >= 200 && status < 300 ? 'INVIATA' : 'FALLITA'

@@ -14,7 +14,8 @@
  * L'indirizzo del cliente non si conserva (solo la forma mascherata) e non finisce nei log.
  */
 import { createHash } from 'crypto'
-import { Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+import { NOTIFICA_UFFICIO, type NotificaUfficioPorta } from './notifica-ufficio.porta'
 import { Prisma } from '@prisma/client'
 import { EmailService } from '../../infrastructure/email/email.service'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -137,7 +138,8 @@ export class RicevuteRitiroService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly repo: RitiriRepository,
-    private readonly email: EmailService
+    private readonly email: EmailService,
+    @Optional() @Inject(NOTIFICA_UFFICIO) private readonly notificaUfficio?: NotificaUfficioPorta
   ) {}
 
   /** L'app mostra il campo email solo se l'invio e' acceso e il servizio posta spedisce davvero. */
@@ -175,6 +177,11 @@ export class RicevuteRitiroService {
       }
     })
     if (risultato.nuova === null) return risultato.risposta
+    if (risultato.risposta.esito === 'DA_RICONCILIARE') {
+      void this.notificaUfficio
+        ?.notificaUfficio(tenantId, 'DA_RICONCILIARE')
+        ?.catch(() => undefined)
+    }
     // Nessuna email per una ricevuta da riconciliare: il ritiro non e' (piu') quello dell'autista.
     if (ric.emailCliente === null || risultato.risposta.esito === 'DA_RICONCILIARE') {
       return risultato.risposta

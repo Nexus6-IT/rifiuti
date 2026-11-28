@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common'
 import { DashboardController } from './dashboard.controller'
 import { AttenzioneController } from './attenzione.controller'
 import { AndamentoController } from './andamento.controller'
+import { CampoModule } from '../../campo/campo.module'
+import { AvvisiCriticiUfficioService } from '../../application/campo/avvisi-critici-ufficio.service'
 import { ModuliAttiviModule } from '../../application/admin/moduli-attivi.module'
 import { AnalyticsModule } from '../../application/analytics/analytics.module'
 import { RaccogliAttenzioneUseCase } from '../../application/dashboard/raccogli-attenzione.use-case'
@@ -38,13 +40,14 @@ import { RentriScortaRepository } from '../../infrastructure/persistence/rentri-
  * "Nest can't resolve dependencies of RentriScortaRepository").
  */
 @Module({
-  imports: [AnalyticsModule, PrismaModule, ModuliAttiviModule],
+  imports: [AnalyticsModule, PrismaModule, ModuliAttiviModule, CampoModule],
   controllers: [DashboardController, AttenzioneController, AndamentoController],
   providers: [
     RaccogliAttenzioneUseCase,
     RaccogliIndicatoriAzioneUseCase,
     RaccogliAndamentoMensileUseCase,
     RentriScortaRepository,
+    AvvisiCriticiUfficioService,
   ],
 })
 export class DashboardModule {}

@@ -77,13 +77,17 @@ describe('Ricevute di ritiro P6 — Postgres reale, ruolo wasteflow_app', () => 
   })
   const registra = (a: AziendaCampo, utente: string, r: ReturnType<typeof ricevuta>) =>
     nelTenant(a.t, () => servizio.registra(a.t, utente, r))
+  /** Avvisi d'ufficio (P8) chiesti dal servizio: «azienda:motivo». */
+  const avvisiUfficio: string[] = []
   const righe = (a: AziendaCampo) =>
     owner.ricevutaRitiro.findMany({ where: { tenantId: a.t }, orderBy: { ricevutoIl: 'asc' } })
 
   beforeAll(async () => {
     app = creaPrismaServiceApplicativo()
     await app.onModuleInit()
-    servizio = new RicevuteRitiroService(app, new RitiriRepository(), posta)
+    servizio = new RicevuteRitiroService(app, new RitiriRepository(), posta, {
+      notificaUfficio: async (tenantId, motivo) => void avvisiUfficio.push(`${tenantId}:${motivo}`),
+    })
     const [r] = await app.$queryRaw<{ u: string }[]>`SELECT current_user AS u`
     expect(r.u).toBe('wasteflow_app')
   })
@@ -222,6 +226,20 @@ describe('Ricevute di ritiro P6 — Postgres reale, ruolo wasteflow_app', () => 
     expect(s).toEqual(p)
     expect(s.esito).toBe('DA_RICONCILIARE')
     expect(await righe(a)).toHaveLength(1)
+  })
+
+  it('P8: una ricevuta nuova da riconciliare avvisa l ufficio una volta; la registrata e il reinvio no', async () => {
+    const a = await azienda()
+    avvisiUfficio.length = 0
+    const buono = await creaRitiroCampo(owner, a, a.autista1)
+    await registra(a, a.utente1, ricevuta(buono))
+    expect(avvisiUfficio).toEqual([])
+    const altrui = await creaRitiroCampo(owner, a, a.autista2)
+    const r = ricevuta(altrui)
+    await registra(a, a.utente1, r)
+    expect(avvisiUfficio).toEqual([`${a.t}:DA_RICONCILIARE`])
+    await registra(a, a.utente1, r)
+    expect(avvisiUfficio).toHaveLength(1)
   })
 
   it('ricevuta DA_RICONCILIARE: l’email al cliente non parte mai, anche con l’invio acceso', async () => {

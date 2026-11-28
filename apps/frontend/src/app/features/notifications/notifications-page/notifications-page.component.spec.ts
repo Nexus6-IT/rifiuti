@@ -1,7 +1,10 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { MessageService } from 'primeng/api'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { environment } from '../../../../environments/environment'
+import { PORTA_PUSH_UFFICIO } from '../../../core/services/push-ufficio.service'
+import { portaFinta } from '../../../core/services/push-ufficio.testing'
 import { NotificationsPageComponent } from './notifications-page.component'
 
 /** Task 15: la pagina Notifiche — un solo h1, nessun arancio fuori dal primario, stati veri. */
@@ -30,7 +33,12 @@ describe('NotificationsPageComponent (stile)', () => {
   const monta = async (risposta: unknown[] | 'errore') => {
     TestBed.configureTestingModule({
       imports: [NotificationsPageComponent, HttpClientTestingModule],
-      providers: [provideNoopAnimations()],
+      providers: [
+        provideNoopAnimations(),
+        MessageService,
+        // Browser senza push: la scheda «Avvisi sul telefono» non fa richieste.
+        { provide: PORTA_PUSH_UFFICIO, useValue: portaFinta({ supportato: false }) },
+      ],
     })
     fixture = TestBed.createComponent(NotificationsPageComponent)
     http = TestBed.inject(HttpTestingController)
@@ -107,7 +115,11 @@ describe('NotificationsPageComponent (stile)', () => {
   it('durante il caricamento non mostra «Nessuna notifica»', async () => {
     TestBed.configureTestingModule({
       imports: [NotificationsPageComponent, HttpClientTestingModule],
-      providers: [provideNoopAnimations()],
+      providers: [
+        provideNoopAnimations(),
+        MessageService,
+        { provide: PORTA_PUSH_UFFICIO, useValue: portaFinta({ supportato: false }) },
+      ],
     })
     fixture = TestBed.createComponent(NotificationsPageComponent)
     http = TestBed.inject(HttpTestingController)
