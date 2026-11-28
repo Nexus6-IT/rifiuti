@@ -18,7 +18,16 @@ export function statoInizialeDa(richiesta: Record<string, unknown>): string {
   const partenza = richiesta.dati_partenza as { rifiuto?: { quantita?: unknown } } | undefined
   const haQuantita = partenza?.rifiuto?.quantita !== undefined
   const haTrasporto = richiesta.dati_trasporto_partenza !== undefined
-  if (haQuantita && haTrasporto) return 'FirmaProduttoreTrasportatoreIniziale'
+  // Formulario figlio di un trasbordo parziale: il produttore e' quello originario, firma solo il trasportatore
+  // (contratto: stato `FirmaTrasportatoreIniziale (per formulario da trasbordo parziale)`).
+  const daTrasbordoParziale =
+    (richiesta.dati_partenza as { trasbordo_parziale_origine?: unknown } | undefined)
+      ?.trasbordo_parziale_origine != null
+  if (haQuantita && haTrasporto) {
+    return daTrasbordoParziale
+      ? 'FirmaTrasportatoreIniziale'
+      : 'FirmaProduttoreTrasportatoreIniziale'
+  }
   if (haQuantita) return 'InserimentoTrasportoIniziale'
   if (haTrasporto) return 'InserimentoQuantita'
   return 'InserimentoQuantita'
@@ -95,6 +104,7 @@ export interface Formulario {
     | { tipo: 'Annotazione'; corpo: Record<string, unknown>; statoPrecedente: string }
     | { tipo: 'SostaTecnica'; corpo: Record<string, unknown>; statoPrecedente: string }
     | { tipo: 'TrasbordoTotale'; corpo: Record<string, unknown>; statoPrecedente: string }
+    | { tipo: 'TrasbordoParziale'; corpo: Record<string, unknown>; statoPrecedente: string }
   /**
    * Ultima firma apposta con successo e non ancora annullata: serve a
    * `rollback-firma` (formulari.yaml riga 2079) per tornare allo stato di
@@ -133,6 +143,15 @@ export interface Formulario {
       dati_firma_trasportatore: { data_firma: string } | null
     }
   }
+  /**
+   * Trasbordi parziali (`DettaglioFormulario.dati_trasbordi_parziali`, `DatiTrasbordoParzialeResultModel[]`): UN
+   * ELENCO (se ne possono fare piu'). Ogni trasbordo accettato entra con `dati_firma: null`; la firma (del
+   * trasportatore che lo effettua) lo valorizza, il `reset` toglie quello non firmato, il `rollback-firma` lo
+   * riporta a non firmato.
+   */
+  dati_trasbordi_parziali?: (Record<string, unknown> & {
+    dati_firma: { data_firma: string } | null
+  })[]
   ultimaFirma?: {
     statoPrecedente: string
     /** Assente per le firme di partenza (P3): non c'era un'operazione in attesa da ripristinare. */
@@ -802,6 +821,22 @@ export class Archivio {
       return
     }
 
+    // Trasbordo parziale (FIR in viaggio, P7): stessa macchina della sosta tecnica, la firma e' del trasportatore
+    // che effettua il trasbordo (`FirmaTrasbordoParziale`). Ipotesi dedotta dai nomi degli stati (FEDELTA.md §8.6).
+    if (contesto.operazione === 'TrasbordoParziale') {
+      formulario.pendingOperazione = {
+        tipo: 'TrasbordoParziale',
+        corpo: contesto.corpo ?? {},
+        statoPrecedente: formulario.stato,
+      }
+      formulario.stato = 'FirmaTrasbordoParziale'
+      formulario.dati_trasbordi_parziali = [
+        ...(formulario.dati_trasbordi_parziali ?? []),
+        { ...(contesto.corpo ?? {}), dati_firma: null },
+      ]
+      return
+    }
+
     if (contesto.operazione === 'NoteAnnullamento') {
       const note = contesto.corpo?.note
       if (typeof note === 'string') {
@@ -853,6 +888,15 @@ export class Archivio {
         return
       }
 
+      if (pendente.tipo === 'TrasbordoParziale') {
+        formulario.ultimaFirma = { statoPrecedente: formulario.stato, pending: pendente }
+        formulario.stato = pendente.statoPrecedente
+        formulario.pendingOperazione = undefined
+        const daFirmare = ultimoTrasbordoParzialeNonFirmato(formulario)
+        if (daFirmare) daFirmare.dati_firma = { data_firma: new Date().toISOString() }
+        return
+      }
+
       if (pendente.tipo === 'TrasbordoTotale') {
         formulario.ultimaFirma = { statoPrecedente: formulario.stato, pending: pendente }
         formulario.stato = pendente.statoPrecedente
@@ -887,6 +931,12 @@ export class Archivio {
       if (pendente.tipo === 'TrasbordoTotale') {
         formulario.dati_trasbordo_totale = undefined
       }
+      if (pendente.tipo === 'TrasbordoParziale') {
+        const daTogliere = ultimoTrasbordoParzialeNonFirmato(formulario)
+        formulario.dati_trasbordi_parziali = formulario.dati_trasbordi_parziali?.filter(
+          x => x !== daTogliere
+        )
+      }
       return
     }
 
@@ -908,6 +958,11 @@ export class Archivio {
         const ultimaFirmata = firmate[firmate.length - 1]
         if (ultimaFirmata) ultimaFirmata.dati_firma = null
       }
+      if (ultima.pending?.tipo === 'TrasbordoParziale') {
+        const firmati = (formulario.dati_trasbordi_parziali ?? []).filter(x => x.dati_firma !== null)
+        const ultimoFirmato = firmati[firmati.length - 1]
+        if (ultimoFirmato) ultimoFirmato.dati_firma = null
+      }
       if (ultima.pending?.tipo === 'TrasbordoTotale' && formulario.dati_trasbordo_totale) {
         formulario.dati_trasbordo_totale.presa_in_carico.dati_firma_trasportatore = null
       }
@@ -926,8 +981,8 @@ export class Archivio {
       return
     }
 
-    // Trasbordo parziale, nuovo destinatario: la fake registra il ciclo (202, esito) ma non applica ancora alcuna
-    // transizione; la aggiungono i pezzi che ne hanno bisogno (piano FIR in viaggio, P7-P8).
+    // Nuovo destinatario: la fake registra il ciclo (202, esito) ma non applica ancora alcuna transizione; la
+    // aggiunge il pezzo che ne ha bisogno (piano FIR in viaggio, P8).
 
     if (contesto.operazione === 'Allegato') {
       const payload = esito.esito
@@ -1318,6 +1373,13 @@ function ultimaAnnotazioneNonFirmata(
   formulario: Formulario
 ): NonNullable<Formulario['dati_annotazioni']>[number] | undefined {
   return [...(formulario.dati_annotazioni ?? [])].reverse().find(a => a.dati_firma === null)
+}
+
+/** L'ultimo trasbordo parziale ancora senza firma (al massimo uno: `FirmaTrasbordoParziale` blocca i successivi). */
+function ultimoTrasbordoParzialeNonFirmato(
+  formulario: Formulario
+): NonNullable<Formulario['dati_trasbordi_parziali']>[number] | undefined {
+  return [...(formulario.dati_trasbordi_parziali ?? [])].reverse().find(x => x.dati_firma === null)
 }
 
 /** L'ultima sosta tecnica ancora senza firma (al massimo una: `FirmaSostaTecnica` blocca le successive). */

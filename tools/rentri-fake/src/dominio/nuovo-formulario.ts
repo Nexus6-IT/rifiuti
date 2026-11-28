@@ -14,7 +14,26 @@ import { creaValidatoreContratto } from './validatore-contratto'
  *
  * Restituisce il motivo del rifiuto, oppure `null` se il corpo e' accettabile.
  */
-export const validaNuovoFormulario = creaValidatoreContratto(
+const validaSchemaNuovoFormulario = creaValidatoreContratto(
   SCHEMA_NUOVO_FORMULARIO,
   DEFINIZIONI_NUOVO_FORMULARIO
 )
+
+/**
+ * Regola scritta nella descrizione di `DatiPartenzaModel.trasbordo_parziale_origine` (non esprimibile nello
+ * schema): «Se il dato viene valorizzato, la proprieta' "produttore" non deve essere valorizzata». Il produttore
+ * del formulario figlio e' quello originario, indicato dentro `trasbordo_parziale_origine`.
+ */
+export function validaNuovoFormulario(corpo: unknown): string | null {
+  const motivoSchema = validaSchemaNuovoFormulario(corpo)
+  if (motivoSchema) return motivoSchema
+  const partenza = (corpo as { dati_partenza?: Record<string, unknown> } | null)?.dati_partenza
+  if (
+    partenza &&
+    partenza.trasbordo_parziale_origine != null &&
+    partenza.produttore != null
+  ) {
+    return "Con 'dati_partenza.trasbordo_parziale_origine' valorizzato la proprieta' 'dati_partenza.produttore' non deve essere valorizzata."
+  }
+  return null
+}

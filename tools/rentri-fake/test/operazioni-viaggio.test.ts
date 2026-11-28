@@ -1015,6 +1015,208 @@ describe('Trasbordo totale: FirmaTrasbordoTotale e ritorno allo stato di prima (
   })
 })
 
+describe('Trasbordo parziale: FirmaTrasbordoParziale e ritorno allo stato di prima (FIR in viaggio, P7)', () => {
+  const CORPO = corpoTrasbordoParzialeValido()
+  const FIRMA = { certificato: 'c', token: 't', firma: 'f' }
+
+  async function completa(
+    app: ReturnType<typeof creaApp>,
+    segmento: string,
+    corpo: Record<string, unknown>,
+    errore = false
+  ): Promise<void> {
+    const avvio = await app.inject({
+      method: 'POST',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}/${segmento}`,
+      headers: await intestazioniAutenticate(),
+      payload: corpo,
+    })
+    expect(avvio.statusCode).toBe(202)
+    const esito = await app.inject({
+      method: 'POST',
+      url: '/__controllo/completa-transazione',
+      payload: { transazione_id: avvio.json().transazione_id, errore },
+    })
+    expect(esito.statusCode).toBe(200)
+  }
+
+  async function stato(app: ReturnType<typeof creaApp>): Promise<string> {
+    const risposta = await app.inject({
+      method: 'GET',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}/stato`,
+      headers: await intestazioniAutenticate(),
+    })
+    return risposta.json().stato_formulario as string
+  }
+
+  async function dettaglio(app: ReturnType<typeof creaApp>): Promise<Record<string, unknown>> {
+    const risposta = await app.inject({
+      method: 'GET',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}`,
+      headers: await intestazioniAutenticate(),
+    })
+    return risposta.json()
+  }
+
+  async function azioni(app: ReturnType<typeof creaApp>): Promise<string[]> {
+    const risposta = await app.inject({
+      method: 'GET',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}/azioni?identificativo_soggetto=01234567890`,
+      headers: await intestazioniAutenticate(),
+    })
+    return risposta.json().azioni as string[]
+  }
+
+  it.each(['InserimentoAccettazione', 'InserimentoTrasportoSuccessivo'])(
+    'da %s: trasbordo -> FirmaTrasbordoParziale -> firma -> stato di prima',
+    async partenza => {
+      const app = creaApp()
+      await seminaFormulario(app, partenza)
+
+      await completa(app, 'trasbordo-parziale', CORPO)
+      expect(await stato(app)).toBe('FirmaTrasbordoParziale')
+      expect(await azioni(app)).toContain('AcquisizioneFirmaTrasbordoParziale')
+
+      await completa(app, 'acquisizione-firma', FIRMA)
+      expect(await stato(app)).toBe(partenza)
+    }
+  )
+
+  it('il dettaglio espone dati_trasbordi_parziali: non firmato, poi firmato', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'InserimentoAccettazione')
+
+    await completa(app, 'trasbordo-parziale', CORPO)
+    expect((await dettaglio(app)).dati_trasbordi_parziali).toEqual([{ ...CORPO, dati_firma: null }])
+
+    await completa(app, 'acquisizione-firma', FIRMA)
+    expect((await dettaglio(app)).dati_trasbordi_parziali).toEqual([
+      { ...CORPO, dati_firma: expect.objectContaining({ data_firma: expect.any(String) }) },
+    ])
+  })
+
+  it('i trasbordi parziali sono un elenco: dopo il primo se ne puo fare un altro', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'InserimentoAccettazione')
+    await completa(app, 'trasbordo-parziale', CORPO)
+    await completa(app, 'acquisizione-firma', FIRMA)
+
+    expect(await azioni(app)).toContain('TrasbordoParziale')
+    await completa(app, 'trasbordo-parziale', { ...CORPO, numero_fir: 'BCDFGH00022ZD' })
+
+    expect(
+      ((await dettaglio(app)).dati_trasbordi_parziali as { numero_fir: string }[]).map(
+        t => t.numero_fir
+      )
+    ).toEqual([CORPO.numero_fir, 'BCDFGH00022ZD'])
+  })
+
+  it('il reset in FirmaTrasbordoParziale toglie il trasbordo non firmato e torna allo stato di prima', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'InserimentoAccettazione')
+    await completa(app, 'trasbordo-parziale', CORPO)
+
+    await completa(app, 'reset', {})
+
+    expect(await stato(app)).toBe('InserimentoAccettazione')
+    expect((await dettaglio(app)).dati_trasbordi_parziali ?? []).toEqual([])
+  })
+
+  it("un trasbordo rifiutato dall'ente non lascia traccia; una firma rifiutata lascia FirmaTrasbordoParziale", async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'InserimentoAccettazione')
+
+    await completa(app, 'trasbordo-parziale', CORPO, true)
+    expect(await stato(app)).toBe('InserimentoAccettazione')
+    expect((await dettaglio(app)).dati_trasbordi_parziali ?? []).toEqual([])
+
+    await completa(app, 'trasbordo-parziale', CORPO)
+    await completa(app, 'acquisizione-firma', FIRMA, true)
+    expect(await stato(app)).toBe('FirmaTrasbordoParziale')
+  })
+
+  it('il rollback-firma riporta il trasbordo a non firmato e a FirmaTrasbordoParziale', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'InserimentoAccettazione')
+    await completa(app, 'trasbordo-parziale', CORPO)
+    await completa(app, 'acquisizione-firma', FIRMA)
+
+    await completa(app, 'rollback-firma', {})
+
+    expect(await stato(app)).toBe('FirmaTrasbordoParziale')
+    expect(
+      ((await dettaglio(app)).dati_trasbordi_parziali as { dati_firma: unknown }[])[0].dati_firma
+    ).toBeNull()
+  })
+})
+
+describe('POST / : formulario figlio di un trasbordo parziale (FIR in viaggio, P7)', () => {
+  const ORIGINE = {
+    numero_fir_origine: 'BCDFGH00020ZD',
+    produttore_originario: {
+      codice_fiscale: '01234567890',
+      denominazione: 'Produttore Originario Srl',
+    },
+    causale: 'Guasto al mezzo',
+  }
+
+  const figlio = (conProduttore = false): Record<string, unknown> => ({
+    num_iscr_sito: 'OP1234ABC000001-AB0001',
+    dati_partenza: {
+      ...(conProduttore
+        ? { produttore: { num_iscr_sito: 'OP1234ABC000009-AB0009' } }
+        : {}),
+      destinatario: { num_iscr_sito: 'OP1234ABC000002-AB0002' },
+      trasportatori: [{ num_iscr_sito: 'OP1234ABC000003-AB0003', tipo_trasporto: 'Terrestre' }],
+      rifiuto: {
+        codice_eer: '150106',
+        provenienza: 'S',
+        stato_fisico: 'S',
+        ...corpoQuantitaValido(),
+      },
+      trasbordo_parziale_origine: ORIGINE,
+    },
+    dati_trasporto_partenza: corpoTrasportoTerrestreValido(),
+  })
+
+  async function invia(corpo: Record<string, unknown>) {
+    const app = creaApp()
+    const risposta = await app.inject({
+      method: 'POST',
+      url: `${PREFISSO}/`,
+      headers: await intestazioniAutenticate(),
+      payload: corpo,
+    })
+    return { app, risposta }
+  }
+
+  it('con trasbordo_parziale_origine il produttore NON deve esserci: 400 se c e', async () => {
+    const { risposta } = await invia(figlio(true))
+    expect(risposta.statusCode).toBe(400)
+    expect(risposta.json().detail).toContain('produttore')
+  })
+
+  it('senza produttore e con quantita e trasporto nasce in FirmaTrasportatoreIniziale (solo il trasportatore firma)', async () => {
+    const { app, risposta } = await invia(figlio())
+    expect(risposta.statusCode).toBe(202)
+    await app.inject({
+      method: 'POST',
+      url: '/__controllo/completa-transazione',
+      payload: {
+        transazione_id: risposta.json().transazione_id,
+        errore: false,
+        esito: { numero_fir: 'BCDFGH00030ZD' },
+      },
+    })
+    const stato = await app.inject({
+      method: 'GET',
+      url: `${PREFISSO}/BCDFGH00030ZD/stato`,
+      headers: await intestazioniAutenticate(),
+    })
+    expect(stato.json().stato_formulario).toBe('FirmaTrasportatoreIniziale')
+  })
+})
+
 describe('POST / : stato iniziale dedotto da quantita e trasporto di partenza (FIR in viaggio, P2)', () => {
   async function crea(corpo: Record<string, unknown>): Promise<string> {
     const app = creaApp()

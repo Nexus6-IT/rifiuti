@@ -757,6 +757,39 @@ Da chiedere alla demo: se dopo la firma lo stato e' davvero quello di prima o `I
 sostituisce; se il dettaglio mostra il trasbordo non ancora firmato con gli stessi dati inviati; come cambia
 `/azioni` per il vecchio trasportatore dopo il trasbordo.
 
+### 8.6 Trasbordo parziale (2026-11-28, FIR in viaggio, P7)
+
+`trasbordo-parziale` completato con successo: il formulario d'origine passa a `FirmaTrasbordoParziale` e la
+fake ricorda lo stato di prima (`pendingOperazione` di tipo `TrasbordoParziale`); `acquisizione-firma` completata
+lo riporta a quello stato (`InserimentoAccettazione` o `InserimentoTrasportoSuccessivo`, i soli in cui il
+contratto ammette l'operazione); `reset` in `FirmaTrasbordoParziale` toglie il trasbordo non firmato;
+`rollback-firma` lo riporta a non firmato. Il corpo e' validato con `DatiTrasbordoParzialeModel`.
+
+Nel dettaglio (`GET /{numero_fir}`): `dati_trasbordi_parziali` (`DatiTrasbordoParzialeResultModel[]`), un
+**ELENCO** (il contratto lo mette al plurale, a differenza del trasbordo totale): il trasbordo accettato entra
+con `dati_firma: null`, la firma lo valorizza. Dopo la firma `/azioni` ripropone `TrasbordoParziale` (se ne
+possono fare piu' d'uno). La fake rimanda il corpo cosi' com'e' (non valorizza `trasportatore_id` ne' risolve
+`trasportatore` in `DatiTrasportatoreModel`).
+
+Chi firma: la descrizione dello stato (`FirmaTrasbordoParziale`) dice «firma del trasportatore che effettua il
+trasbordo parziale», cioe' chi dichiara il trasbordo e ha in carico il rifiuto (diverso dal trasbordo totale, dove
+firma il NUOVO trasportatore). La fake non distingue i soggetti.
+
+Formulario figlio: `POST /` con `dati_partenza.trasbordo_parziale_origine` valorizzato. Regola scritta nella
+descrizione del contratto e non esprimibile nello schema: con l'origine il `produttore` NON deve esserci (la fake
+risponde 400); il produttore e' quello originario, dentro `trasbordo_parziale_origine`. Con quantita' e trasporto
+di partenza il figlio nasce in `FirmaTrasportatoreIniziale` (stato che il contratto indica «per formulario da
+trasbordo parziale»: firma solo il trasportatore), non in `FirmaProduttoreTrasportatoreIniziale`.
+
+Divergenze permissive (da verificare alla demo): la fake NON controlla che il `numero_fir` del trasbordo
+(il figlio) esista, ne' che `numero_fir_origine` del figlio esista e coincida; non verifica che la quantita'
+residua sia minore di quella d'origine; non modella «copia gia' restituita con accettazione totale -> non
+consentita».
+
+Da chiedere alla demo: se l'ente esige che il figlio esista PRIMA della dichiarazione sull'origine (l'ordine di
+WasteFlow: figlio, poi trasbordo) o se lo crea lui; chi firma davvero; lo stato dell'origine dopo la firma; se
+`quantita_residua` aggiorna la quantita' dell'origine nel dettaglio.
+
 ## 9. Registri dell'operatore (2026-11-19, piano `2026-11-18-registro-eregi.md`, E1)
 
 Rotte aggiunte a `anagrafiche` (`routes/anagrafiche-registri.ts`, stato in
