@@ -1,10 +1,12 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core'
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core'
+import { HttpErrorResponse } from '@angular/common/http'
 import { CommonModule } from '@angular/common'
 import { ButtonModule } from 'primeng/button'
 import {
   PushUfficioService,
   type StatoAvvisiTelefono,
 } from '../../core/services/push-ufficio.service'
+import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 
 /** Testo per ogni stato: cosa succede e, se serve, cosa fare. */
@@ -30,46 +32,48 @@ export const TESTO_STATO: Record<StatoAvvisiTelefono, string> = {
   imports: [CommonModule, ButtonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section
-      class="surface-card avvisi"
-      aria-labelledby="avvisi-titolo"
-      data-testid="avvisi-telefono"
-    >
-      <div class="avvisi__testo">
-        <h2 id="avvisi-titolo" class="avvisi__titolo">Avvisi sul telefono</h2>
-        <p class="avvisi__descrizione" data-testid="avvisi-stato">{{ testo() }}</p>
-      </div>
-      <div class="avvisi__azioni">
-        @if (push.stato() === 'spento') {
-          <p-button
-            label="Attiva avvisi"
-            icon="pi pi-bell"
-            [loading]="push.occupato()"
-            (onClick)="attiva()"
-            data-testid="avvisi-attiva"
-          ></p-button>
-        }
-        @if (push.stato() === 'acceso') {
-          <p-button
-            label="Disattiva su questo telefono"
-            icon="pi pi-bell-slash"
-            [outlined]="true"
-            [loading]="push.occupato()"
-            (onClick)="disattiva()"
-            data-testid="avvisi-disattiva"
-          ></p-button>
-          <label class="avvisi__interruttore">
-            <input
-              type="checkbox"
-              [checked]="avvisiUfficio()"
-              (change)="cambiaAvvisi($any($event.target).checked)"
-              data-testid="avvisi-ufficio"
-            />
-            Esiti da riconciliare e voci critiche
-          </label>
-        }
-      </div>
-    </section>
+    @if (visibile()) {
+      <section
+        class="surface-card avvisi"
+        aria-labelledby="avvisi-titolo"
+        data-testid="avvisi-telefono"
+      >
+        <div class="avvisi__testo">
+          <h2 id="avvisi-titolo" class="avvisi__titolo">Avvisi sul telefono</h2>
+          <p class="avvisi__descrizione" data-testid="avvisi-stato">{{ testo() }}</p>
+        </div>
+        <div class="avvisi__azioni">
+          @if (push.stato() === 'spento') {
+            <p-button
+              label="Attiva avvisi"
+              icon="pi pi-bell"
+              [loading]="push.occupato()"
+              (onClick)="attiva()"
+              data-testid="avvisi-attiva"
+            ></p-button>
+          }
+          @if (push.stato() === 'acceso') {
+            <p-button
+              label="Disattiva su questo telefono"
+              icon="pi pi-bell-slash"
+              [outlined]="true"
+              [loading]="push.occupato()"
+              (onClick)="disattiva()"
+              data-testid="avvisi-disattiva"
+            ></p-button>
+            <label class="avvisi__interruttore">
+              <input
+                type="checkbox"
+                [checked]="avvisiUfficio()"
+                (change)="cambiaAvvisi($any($event.target).checked)"
+                data-testid="avvisi-ufficio"
+              />
+              Esiti da riconciliare e voci critiche
+            </label>
+          }
+        </div>
+      </section>
+    }
   `,
   styles: [
     `
@@ -123,13 +127,17 @@ export const TESTO_STATO: Record<StatoAvvisiTelefono, string> = {
 export class AvvisiTelefonoComponent implements OnInit {
   protected readonly push = inject(PushUfficioService)
   private readonly toast = inject(ToastService)
+  private readonly auth = inject(AuthService)
   protected readonly avvisiUfficio = signal(true)
+  /** Gli avvisi d'ufficio sono solo per gli amministratori (decisione 29/11): agli altri ruoli la scheda non compare. */
+  protected readonly visibile = computed(() => this.auth.currentUser()?.role === 'ADMIN')
 
   protected testo(): string {
     return TESTO_STATO[this.push.stato()]
   }
 
   async ngOnInit(): Promise<void> {
+    if (!this.visibile()) return
     const stato = await this.push.aggiorna()
     if (stato === 'acceso') this.leggiPreferenze()
   }
@@ -138,8 +146,13 @@ export class AvvisiTelefonoComponent implements OnInit {
     try {
       const stato = await this.push.attiva()
       if (stato === 'acceso') this.leggiPreferenze()
-    } catch {
-      this.toast.error('Non è stato possibile attivare gli avvisi su questo telefono. Riprova.')
+    } catch (err) {
+      const status = err instanceof HttpErrorResponse ? err.status : 0
+      this.toast.error(
+        status === 409
+          ? 'Questo telefono è già collegato a un altro utente o a un’altra app: toglilo da lì (logout) e riprova.'
+          : 'Non è stato possibile attivare gli avvisi su questo telefono. Riprova.'
+      )
     }
   }
 

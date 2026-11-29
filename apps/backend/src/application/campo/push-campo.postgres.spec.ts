@@ -24,6 +24,7 @@ import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-p
 import { creaAziendaCampo, type AziendaCampo } from '../../test-support/campo-di-test'
 import {
   AutistaNonTrovatoError,
+  PushEndpointDiAltroCanaleError,
   PushEndpointDiAltroUtenteError,
   PushEndpointNonAmmessoError,
   PushNonDisponibileError,
@@ -379,16 +380,35 @@ describe('Web push P7 — Postgres reale, ruolo wasteflow_app', () => {
         })
       ).id
 
-    it('il canale si registra; un endpoint gia mio cambia canale, il campo resta il predefinito', async () => {
+    it('il canale si registra (campo e il predefinito); lo stesso canale e idempotente', async () => {
       const a = await azienda()
       const s = servizio()
       const e = ep('u')
       await s.sottoscrivi(a.t, a.admin, e)
       expect((await righe(a))[0].canale).toBe('campo')
-      await s.sottoscrivi(a.t, a.admin, e, 'ufficio')
+      await s.sottoscrivi(a.t, a.admin, e)
+      const e2 = ep('u2')
+      await s.sottoscrivi(a.t, a.admin, e2, 'ufficio')
+      await s.sottoscrivi(a.t, a.admin, e2, 'ufficio')
+      expect((await righe(a)).map(r => r.canale)).toEqual(['campo', 'ufficio'])
+    })
+
+    it('il canale di una riga esistente non cambia mai: 409 ENDPOINT_PUSH_DI_ALTRO_CANALE (nei due sensi)', async () => {
+      const a = await azienda()
+      const s = servizio()
+      const eU = ep('uff')
+      const eC = ep('cam')
+      await s.sottoscrivi(a.t, a.admin, eU, 'ufficio')
+      await s.sottoscrivi(a.t, a.admin, eC, 'campo')
+      await expect(s.sottoscrivi(a.t, a.admin, eU, 'campo')).rejects.toBeInstanceOf(
+        PushEndpointDiAltroCanaleError
+      )
+      await expect(s.sottoscrivi(a.t, a.admin, eC, 'ufficio')).rejects.toBeInstanceOf(
+        PushEndpointDiAltroCanaleError
+      )
       const r = await righe(a)
-      expect(r).toHaveLength(1)
-      expect(r[0].canale).toBe('ufficio')
+      expect(r.find(x => x.endpoint === eU)?.canale).toBe('ufficio')
+      expect(r.find(x => x.endpoint === eC)?.canale).toBe('campo')
     })
 
     it('avvisa solo gli ADMIN col canale ufficio e l avviso acceso, con topic proprio', async () => {

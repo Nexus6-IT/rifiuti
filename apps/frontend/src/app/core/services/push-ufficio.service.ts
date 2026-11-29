@@ -38,12 +38,27 @@ function daBase64Url(valore: string): Uint8Array {
   return out
 }
 
+/**
+ * Ambito DEDICATO del worker d'ufficio: non coincide con nessuna pagina (il worker non intercetta
+ * nulla, serve solo al push) e quindi non e' mai quello che `navigator.serviceWorker.ready` da' alla
+ * pagina, ne' a `/` ne' all'app campo sotto `/campo/` (il worker campo ha il suo ambito).
+ */
+export const SCOPE_SW_UFFICIO = '/sw-ufficio/'
+
 async function registrazione(): Promise<ServiceWorkerRegistration> {
-  const esistente = await navigator.serviceWorker.getRegistration('/')
-  if (esistente?.active?.scriptURL.endsWith(SW_UFFICIO)) return esistente
-  await navigator.serviceWorker.register(SW_UFFICIO, { scope: '/' })
-  // `ready` risolve per la registrazione che controlla la pagina: qui la radice.
-  return navigator.serviceWorker.ready
+  const reg =
+    (await navigator.serviceWorker.getRegistration(SCOPE_SW_UFFICIO)) ??
+    (await navigator.serviceWorker.register(SW_UFFICIO, { scope: SCOPE_SW_UFFICIO }))
+  if (reg.active) return reg
+  const lavoratore = reg.installing ?? reg.waiting
+  if (!lavoratore) return reg
+  await new Promise<void>(resolve => {
+    lavoratore.addEventListener('statechange', () => {
+      if (lavoratore.state === 'activated') resolve()
+    })
+    if (lavoratore.state === 'activated') resolve()
+  })
+  return reg
 }
 
 export const portaPushUfficioBrowser: PortaPushUfficio = {
@@ -86,7 +101,7 @@ export const portaPushUfficioBrowser: PortaPushUfficio = {
     return nuova.endpoint
   },
   async annullaLocale() {
-    const reg = await navigator.serviceWorker.getRegistration('/')
+    const reg = await navigator.serviceWorker.getRegistration(SCOPE_SW_UFFICIO)
     await (await reg?.pushManager.getSubscription())?.unsubscribe()
   },
 }

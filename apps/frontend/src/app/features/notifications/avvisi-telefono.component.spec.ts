@@ -1,6 +1,8 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { TestBed } from '@angular/core/testing'
+import { signal } from '@angular/core'
 import { MessageService } from 'primeng/api'
+import { AuthService } from '../../core/services/auth.service'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { environment } from '../../../environments/environment'
 import {
@@ -16,12 +18,13 @@ const attendi = () => new Promise(r => setTimeout(r, 0))
 describe('AvvisiTelefonoComponent', () => {
   let http: HttpTestingController
 
-  const monta = (porta = portaFinta()) => {
+  const monta = (porta = portaFinta(), role = 'ADMIN') => {
     TestBed.configureTestingModule({
       imports: [AvvisiTelefonoComponent, HttpClientTestingModule],
       providers: [
         provideNoopAnimations(),
         MessageService,
+        { provide: AuthService, useValue: { currentUser: signal({ role }) } },
         { provide: PORTA_PUSH_UFFICIO, useValue: porta },
       ],
     })
@@ -84,6 +87,16 @@ describe('AvvisiTelefonoComponent', () => {
     const r = http.expectOne(`${base}/preferenze`)
     expect(r.request.body).toEqual({ avvisiUfficio: false })
     r.flush({ giroModificato: true, avvisiUfficio: false })
+  })
+
+  it('agli altri ruoli (OPERATOR, VIEWER, SUPER_ADMIN) la scheda non compare e non fa richieste', async () => {
+    for (const ruolo of ['OPERATOR', 'VIEWER', 'SUPER_ADMIN']) {
+      TestBed.resetTestingModule()
+      const { fixture, el } = monta(portaFinta({ permesso: 'granted' }), ruolo)
+      await risolvi(fixture)
+      expect(el.querySelector('[data-testid="avvisi-telefono"]')).toBeNull()
+      http.verify() // nessuna GET /push/configurazione
+    }
   })
 
   it('negato: spiega come riattivare le notifiche', async () => {

@@ -10,7 +10,7 @@
 --
 -- ROLLBACK (solo prima dell'uso): ALTER TABLE preferenze_push DROP COLUMN avvisi_ufficio;
 -- ALTER TABLE sottoscrizioni_push DROP COLUMN canale; poi
--- `npx prisma migrate resolve --rolled-back 20261128100000_push_ufficio`.
+-- `npx prisma migrate resolve --rolled-back 20261128150000_push_ufficio`.
 
 SET LOCAL lock_timeout = '5s';
 

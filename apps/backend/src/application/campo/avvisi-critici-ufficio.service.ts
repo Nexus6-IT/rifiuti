@@ -62,6 +62,9 @@ export class AvvisiCriticiUfficioService {
   async haVociCritiche(tenantId: string): Promise<boolean> {
     return TenantContext.run({ tenantId }, async () => {
       const moduli = new Set(await this.moduli.moduliAttivi(tenantId))
+      // Gli avvisi d'ufficio sono del modulo campo: senza, le rotte /push rispondono 403 e
+      // l'amministratore non potrebbe piu' spegnerli (decisione 29/11).
+      if (!moduli.has('campo')) return false
       const [a, i] = await Promise.all([
         this.attenzione.raccogli(tenantId, moduli),
         this.indicatori.raccogli(tenantId, moduli),

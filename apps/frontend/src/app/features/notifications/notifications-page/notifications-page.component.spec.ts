@@ -1,6 +1,8 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { signal } from '@angular/core'
 import { MessageService } from 'primeng/api'
+import { AuthService } from '../../../core/services/auth.service'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { environment } from '../../../../environments/environment'
 import { PORTA_PUSH_UFFICIO } from '../../../core/services/push-ufficio.service'
@@ -36,6 +38,7 @@ describe('NotificationsPageComponent (stile)', () => {
       providers: [
         provideNoopAnimations(),
         MessageService,
+        { provide: AuthService, useValue: { currentUser: signal({ role: 'VIEWER' }) } },
         // Browser senza push: la scheda «Avvisi sul telefono» non fa richieste.
         { provide: PORTA_PUSH_UFFICIO, useValue: portaFinta({ supportato: false }) },
       ],
@@ -118,6 +121,7 @@ describe('NotificationsPageComponent (stile)', () => {
       providers: [
         provideNoopAnimations(),
         MessageService,
+        { provide: AuthService, useValue: { currentUser: signal({ role: 'VIEWER' }) } },
         { provide: PORTA_PUSH_UFFICIO, useValue: portaFinta({ supportato: false }) },
       ],
     })

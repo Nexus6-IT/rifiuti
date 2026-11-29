@@ -10,6 +10,7 @@ import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import {
   AutistaNonTrovatoError,
+  PushEndpointDiAltroCanaleError,
   PushEndpointDiAltroUtenteError,
   PushEndpointNonAmmessoError,
   PushNonDisponibileError,
@@ -145,12 +146,18 @@ export class PushCampoService {
           skipDuplicates: true,
         })
         if (nuova.count === 0) {
-          // Gia' presente: ok solo se e' mia. creataIl aggiornata: il tetto non deve toglierla subito.
-          const mia = await tx.sottoscrizionePush.updateMany({
+          // Gia' presente: ok solo se e' mia E dello stesso canale (il canale non cambia mai).
+          const mia = await tx.sottoscrizionePush.findFirst({
             where: { tenantId, utenteId, endpoint },
-            data: { creataIl: new Date(), canale },
+            select: { id: true, canale: true },
           })
-          if (mia.count === 0) throw new PushEndpointDiAltroUtenteError()
+          if (!mia) throw new PushEndpointDiAltroUtenteError()
+          if (mia.canale !== canale) throw new PushEndpointDiAltroCanaleError()
+          // creataIl aggiornata: il tetto non deve toglierla subito.
+          await tx.sottoscrizionePush.update({
+            where: { id: mia.id },
+            data: { creataIl: new Date() },
+          })
         }
         // Tetto per utente: restano le piu' recenti.
         const sue = await tx.sottoscrizionePush.findMany({

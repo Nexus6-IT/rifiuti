@@ -13,6 +13,8 @@ function crea(opts: {
   aziende: string[]
   voci: Record<string, VoceAttenzione[]>
   guasta?: string
+  /** Moduli attivi per azienda (predefinito: campo attivo). */
+  moduli?: Record<string, string[]>
 }) {
   const inviati: Array<[string, string]> = []
   const sistema = {
@@ -20,7 +22,7 @@ function crea(opts: {
       findMany: jest.fn(async () => opts.aziende.map(tenantId => ({ tenantId }))),
     },
   }
-  const moduli = { moduliAttivi: jest.fn(async () => ['campo']) }
+  const moduli = { moduliAttivi: jest.fn(async (t: string) => opts.moduli?.[t] ?? ['campo']) }
   // Il tenant e' nel contesto (TenantContext), ma qui i finti lo leggono dall'argomento.
   const attenzione = {
     raccogli: jest.fn(async (t: string) => {
@@ -80,6 +82,16 @@ describe('AvvisiCriticiUfficioService (avviso mattutino delle voci critiche)', (
     expect(await servizio.avvisaVociCritiche()).toEqual({ aziende: 0, avvisate: 0 })
     expect(sistema.sottoscrizionePush.findMany).not.toHaveBeenCalled()
     expect(inviati).toEqual([])
+  })
+
+  it('salta le aziende senza il modulo campo, senza nemmeno calcolare le voci', async () => {
+    const { servizio, inviati } = crea({
+      aziende: ['a', 'b'],
+      voci: { a: [voce('critico')], b: [voce('critico')] },
+      moduli: { a: ['fir'] },
+    })
+    expect(await servizio.avvisaVociCritiche()).toEqual({ aziende: 2, avvisate: 1 })
+    expect(inviati).toEqual([['b', 'VOCE_CRITICA']])
   })
 
   it('il job e registrato col cron delle 07:30 di Roma', () => {

@@ -75,6 +75,19 @@ export class PushEndpointDiAltroUtenteError extends DomainError {
   }
 }
 
+/**
+ * 409 `ENDPOINT_PUSH_DI_ALTRO_CANALE` (P8): il dispositivo e' gia' registrato dallo stesso utente ma
+ * per l'altra app (campo/ufficio). Il canale di una riga esistente non cambia mai: una registrazione
+ * del service worker sbagliato non deve togliere gli avvisi all'altra app.
+ */
+export class PushEndpointDiAltroCanaleError extends DomainError {
+  readonly code = 'ENDPOINT_PUSH_DI_ALTRO_CANALE'
+  constructor() {
+    super('Le notifiche di questo dispositivo sono gia attive per un altra app.')
+    this.name = 'PushEndpointDiAltroCanaleError'
+  }
+}
+
 /** 409 `RICEVUTA_DI_ALTRO_UTENTE`: l'identificativo della ricevuta e' gia' stato usato da un altro autista. */
 export class RicevutaDiAltroUtenteError extends DomainError {
   readonly code = 'RICEVUTA_DI_ALTRO_UTENTE'
