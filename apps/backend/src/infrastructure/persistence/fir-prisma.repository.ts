@@ -316,6 +316,9 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
       FROM firs
       WHERE tenant_id::text = ANY(${[...tenantAmmessi]}::text[])
         AND NOT bloccato_invio
+        -- FIR in viaggio P7: il figlio di un trasbordo parziale lo trasmette solo l'operazione del trasbordo
+        -- («Riprova»), in sequenza con la dichiarazione sull'origine: il recupero automatico lo salta.
+        AND rentri_trasbordo_origine_fir_id IS NULL
         AND ((
           rentri_sync_status = 'SYNCING'::rentri_sync_status
           AND (rentri_sync_avviato_at IS NULL OR rentri_sync_avviato_at < ${sogliaStallo})
@@ -402,6 +405,16 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
       tenant: { connect: { id: tenantId } },
       producerUser: { connect: { id: producerUserId } },
       ...(ritiroId ? { ritiro: { connect: { id_tenantId: { id: ritiroId, tenantId } } } } : {}),
+      // FIR in viaggio P7: il legame con l'origine nasce con il figlio (stessa transaction), mai in update.
+      ...(fir.trasbordoOrigine
+        ? {
+            trasbordoOrigine: {
+              connect: { id_tenantId: { id: fir.trasbordoOrigine.origineFirId, tenantId } },
+            },
+            rentriTrasbordoOrigineNumero: fir.trasbordoOrigine.origineNumero,
+            rentriTrasbordoCausale: fir.trasbordoOrigine.causale,
+          }
+        : {}),
     }
     if (transportersCreate.length > 0) {
       createData.transportersAggiuntivi = { create: transportersCreate }

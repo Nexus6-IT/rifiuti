@@ -79,6 +79,16 @@ export function tipoPrenotazioneInvioTrasbordoParziale(): string {
  */
 export const FINESTRA_RICONCILIAZIONE_TRASBORDO_PARZIALE_MS = DURATA_MASSIMA_FASE_ENTE_MS
 
+/**
+ * La prenotazione protegge TUTTO il flusso: /azioni, letture dell'ente, emissione, trasmissione del figlio (POST +
+ * polling), POST asincrono del trasbordo e stato riletto: circa tre fasi con l'ente, non una. Una scadenza piu' corta
+ * farebbe trattare come «morta» una prenotazione ancora viva.
+ */
+const DURATA_PRENOTAZIONE_TRASBORDO_MS = Math.max(
+  DURATA_AVVIO_SESSIONE_MS,
+  3 * DURATA_MASSIMA_FASE_ENTE_MS
+)
+
 const OPERAZIONE_INVIO = 'TrasbordoParziale'
 const OPERAZIONE_FIRMA = 'AcquisizioneFirmaTrasbordoParziale'
 /** Operazioni dello storico dopo le quali un trasbordo ACCETTATO precedente non e' piu' «in sospeso». */
@@ -213,9 +223,6 @@ export class TrasbordoParzialeRentriUseCase {
       throw DomainException.notFound('Trasportatore', comando.trasportatoreId)
     }
     const causale = this.validaCausale(comando.causale)
-    const figliEsistenti = await this.trasbordi.elencaFigli(tenantId, firId)
-    const gia = figliEsistenti.reduce((somma, f) => somma + f.quantita, 0)
-    this.validaQuantita(origine, comando.quantitaTrasbordata, gia)
     if (!(await this.sorgenteNumeroVidimato.perTenant(tenantId))) {
       throw DomainException.businessRuleViolation(
         'TRASBORDO_PARZIALE_SENZA_NUMERO_VIDIMATO',
@@ -228,6 +235,11 @@ export class TrasbordoParzialeRentriUseCase {
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
     let risultato: { figlio: FIR; statoDopo: StatoFormulario | null }
     try {
+      // I figli si leggono DOPO la prenotazione (sotto il lock): un invio concorrente non puo' cambiarli fra la
+      // lettura e la creazione. Gli annullati non contano (v. `elencaFigli`).
+      const figliEsistenti = await this.trasbordi.elencaFigli(tenantId, firId)
+      const gia = figliEsistenti.reduce((somma, f) => somma + f.quantita, 0)
+      this.validaQuantita(origine, comando.quantitaTrasbordata, gia)
       await this.verificaAzioniPerInvio(origine, tenantId, correlationId)
       await this.verificaNessunFiglioPendente(origine, tenantId, figliEsistenti)
       const figlio = await this.creaFiglioLegato(origine, comando, causale)
@@ -532,7 +544,22 @@ export class TrasbordoParzialeRentriUseCase {
 
     // Trasmissione all'ente con `trasbordo_parziale_origine`: senza il numero del figlio non si dichiara nulla.
     if (!figlio.rentriNumeroFir) {
-      const esito = await this.sync.execute(figlioId, tenantId, correlationId)
+      let esito: { error?: string; giaInCorso?: boolean }
+      try {
+        esito = await this.sync.execute(figlioId, tenantId, correlationId)
+      } catch (errore) {
+        // Il figlio non e' trasmissibile ora (proposta IBRIDA da confermare, trasmissione ferma, creazione incerta):
+        // mai un 400 tecnico, ma il 409 che dice cosa fare.
+        if (errore instanceof DomainException && errore.metadata?.rule === 'CANNOT_SYNC_FIR') {
+          throw DomainException.businessRuleViolation(
+            'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO',
+            `Il formulario figlio del trasbordo (id ${figlioId}) non si può trasmettere ora: ` +
+              `${errore.metadata?.details ?? 'la trasmissione è ferma'}. Se è in attesa di conferma del legame, confermalo dal suo dettaglio; ` +
+              "se la trasmissione è ferma, risolvi il problema e riprova. L'origine non è stata toccata e non si crea un altro formulario."
+          )
+        }
+        throw errore
+      }
       figlio = await this.rileggi(figlioId, tenantId)
       if (!figlio.rentriNumeroFir) {
         throw DomainException.businessRuleViolation(
@@ -586,7 +613,10 @@ export class TrasbordoParzialeRentriUseCase {
       origine.produttore?.sedeId,
       origine.destinatario?.sedeId,
       undefined,
-      comando.datiViaggio
+      comando.datiViaggio,
+      // Il legame con l'origine si scrive NELLA STESSA transaction della creazione del figlio (nessun FIR figlio
+      // non legato, nemmeno se il processo muore subito dopo), prima di qualunque chiamata all'ente.
+      { origineFirId: origine.id, origineNumero: origine.rentriNumeroFir as string, causale }
     )
     const creato = await this.creaFiglio.execute(comandoCreazione)
     if (creato.isFailure) {
@@ -596,32 +626,6 @@ export class TrasbordoParzialeRentriUseCase {
       )
     }
     const figlio = creato.value
-
-    try {
-      await this.trasbordi.collega(comando.tenantId, figlio.id, {
-        origineFirId: origine.id,
-        origineNumero: origine.rentriNumeroFir as string,
-        causale,
-      })
-    } catch (errore) {
-      // Senza il legame il figlio sembrerebbe un FIR ordinario (con il produttore nel corpo): non deve esistere.
-      this.logger.error(
-        'Legame del figlio con l’origine del trasbordo parziale non scritto: figlio annullato',
-        errore instanceof Error ? errore : new Error(String(errore)),
-        { firId: origine.id, figlioId: figlio.id, tenantId: comando.tenantId }
-      )
-      try {
-        figlio.annulla('Trasbordo parziale non avviato: legame con il FIR d’origine non scritto')
-        await this.firRepository.save(figlio)
-      } catch (annullo) {
-        this.logger.error(
-          'Annullamento del figlio non legato non riuscito',
-          annullo instanceof Error ? annullo : new Error(String(annullo)),
-          { figlioId: figlio.id }
-        )
-      }
-      throw errore
-    }
     return figlio
   }
 
@@ -1172,7 +1176,7 @@ export class TrasbordoParzialeRentriUseCase {
         tenantId,
         firId,
         tipoOperazione: TIPO_PRENOTAZIONE_INVIO,
-        scadenza: new Date(Date.now() + DURATA_AVVIO_SESSIONE_MS),
+        scadenza: new Date(Date.now() + DURATA_PRENOTAZIONE_TRASBORDO_MS),
         utenteId: utenteId ?? null,
       })
     } catch (errore) {

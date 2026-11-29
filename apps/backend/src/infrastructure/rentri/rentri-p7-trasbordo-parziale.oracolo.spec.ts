@@ -334,6 +334,10 @@ describe('P7 — trasbordo parziale contro la fake RENTRI (in-process)', () => {
           tipoTrattaPrincipale: TipoTratta.TERRESTRE,
         })
         await firRepository.save(figlio)
+        // Come il repository vero: il legame nasce con la creazione.
+        if (c.trasbordoOrigine) {
+          trasbordi.legami.set(figlio.id, { tenantId, ...c.trasbordoOrigine })
+        }
         return Result.ok<FIR>(figlio)
       }),
     }

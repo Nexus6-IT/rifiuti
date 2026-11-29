@@ -221,6 +221,7 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
           tenantId: c.tenantId,
           creatoDaUserId: userId,
           tipoTrattaPrincipale: TipoTratta.TERRESTRE,
+          trasbordoOrigine: c.trasbordoOrigine,
           produttore: { ragioneSociale: 'Produttore Originario Srl', partitaIva: '33333333335' },
           trasportatore: {
             ragioneSociale: anagrafica.ragioneSociale,
@@ -368,6 +369,120 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
     expect(riprova.creaFiglio.execute).not.toHaveBeenCalled()
     expect(riprova.sync.execute).not.toHaveBeenCalled()
     expect(await figliDi(origine.id)).toHaveLength(1)
+  })
+
+  describe('legame nella stessa transaction, figli annullati, recupero automatico', () => {
+    const figlioDi = async (origine: { id: string; numero: string }): Promise<string> => {
+      const figlio = FIR.create({
+        produttoreId: '11111111-1111-4111-8111-111111111111',
+        rifiuto: { cerCode: '150101', quantita: 2 },
+        trasportatoreId: '22222222-2222-4222-8222-222222222222',
+        destinatarioId: '33333333-3333-4333-8333-333333333333',
+        tenantId,
+        creatoDaUserId: userId,
+        tipoTrattaPrincipale: TipoTratta.TERRESTRE,
+        trasbordoOrigine: {
+          origineFirId: origine.id,
+          origineNumero: origine.numero,
+          causale: 'Guasto',
+        },
+      })
+      await nelTenant(() => repo.save(figlio))
+      return figlio.id
+    }
+
+    it('il FIR figlio si salva GIA legato (colonne scritte dalla creazione), senza una seconda scrittura', async () => {
+      const origine = await firOrigine()
+      const id = await figlioDi(origine)
+      const riga = (await owner.fIR.findUnique({ where: { id } }))!
+      expect(riga).toMatchObject({
+        rentriTrasbordoOrigineFirId: origine.id,
+        rentriTrasbordoOrigineNumero: origine.numero,
+        rentriTrasbordoCausale: 'Guasto',
+      })
+      // Un aggiornamento successivo (transizione di stato) non tocca il legame.
+      const letto = (await nelTenant(() => repo.findById(id)))!
+      await nelTenant(() => repo.save(letto))
+      expect((await owner.fIR.findUnique({ where: { id } }))!.rentriTrasbordoOrigineFirId).toBe(
+        origine.id
+      )
+    })
+
+    it('un figlio con origine di un altra azienda non si crea (FK composta): nessuna riga', async () => {
+      const estraneo = FIR.create({
+        produttoreId: '11111111-1111-4111-8111-111111111111',
+        rifiuto: { cerCode: '150101', quantita: 1 },
+        trasportatoreId: '22222222-2222-4222-8222-222222222222',
+        destinatarioId: '33333333-3333-4333-8333-333333333333',
+        tenantId: altroTenantId,
+        creatoDaUserId: altroUserId,
+      })
+      await nelTenant(() => repo.save(estraneo), altroTenantId)
+      const figlio = FIR.create({
+        produttoreId: '11111111-1111-4111-8111-111111111111',
+        rifiuto: { cerCode: '150101', quantita: 1 },
+        trasportatoreId: '22222222-2222-4222-8222-222222222222',
+        destinatarioId: '33333333-3333-4333-8333-333333333333',
+        tenantId,
+        creatoDaUserId: userId,
+        trasbordoOrigine: {
+          origineFirId: estraneo.id,
+          origineNumero: 'BCDFGH00001ZD',
+          causale: 'c',
+        },
+      })
+      await expect(nelTenant(() => repo.save(figlio))).rejects.toThrow()
+      expect(await owner.fIR.findUnique({ where: { id: figlio.id } })).toBeNull()
+    })
+
+    it('elencaFigli non mostra i figli ANNULLATI (non bloccano e non contano nel residuo)', async () => {
+      const origine = await firOrigine()
+      const vivo = await figlioDi(origine)
+      const annullato = await figlioDi(origine)
+      await owner.fIR.update({ where: { id: annullato }, data: { status: 'CANCELLED' } })
+
+      const figli = await nelTenant(() => trasbordi.elencaFigli(tenantId, origine.id))
+
+      expect(figli.map(f => f.firId)).toEqual([vivo])
+    })
+
+    it('il recupero automatico delle trasmissioni PENDING salta i figli di trasbordo parziale e prende i FIR ordinari', async () => {
+      const origine = await firOrigine()
+      const figlioId = await figlioDi(origine)
+      const ordinario = FIR.create({
+        produttoreId: '11111111-1111-4111-8111-111111111111',
+        rifiuto: { cerCode: '150101', quantita: 1 },
+        trasportatoreId: '22222222-2222-4222-8222-222222222222',
+        destinatarioId: '33333333-3333-4333-8333-333333333333',
+        tenantId,
+        creatoDaUserId: userId,
+      })
+      await nelTenant(() => repo.save(ordinario))
+      for (const id of [figlioId, ordinario.id]) {
+        const r = await nelTenant(() =>
+          emetti.execute(new EmettiFIRCommand(id, userId, 'Mario Rossi'))
+        )
+        if (!r.isSuccess) throw new Error(String(r.error))
+        await owner.$executeRaw`UPDATE firs SET updated_at = '2026-10-22T08:00:00Z'::timestamptz, rentri_sync_status = 'PENDING' WHERE id = ${id}::uuid`
+      }
+      await owner.tenant.update({
+        where: { id: tenantId },
+        data: { rentriModalitaLegame: 'AUTOMATICA', subscriptionStatus: 'ACTIVE' },
+      })
+
+      const sospese = await nelTenant(() =>
+        repo.elencaTrasmissioniRentriSospese(
+          new Date('2026-11-01T00:00:00Z'),
+          1000,
+          new Date('2026-10-01T00:00:00Z'),
+          [tenantId]
+        )
+      )
+
+      const ids = sospese.map(e => e.firId)
+      expect(ids).toContain(ordinario.id)
+      expect(ids).not.toContain(figlioId)
+    })
   })
 
   describe('legame figlio -> origine e isolamento fra aziende', () => {

@@ -8,6 +8,8 @@ import {
 export class TrasbordoParzialeInMemoria extends ITrasbordoParzialeRepository {
   readonly legami = new Map<string, OrigineTrasbordoParziale & { tenantId: string }>()
   readonly figli = new Map<string, FiglioTrasbordoParziale>()
+  /** Figli annullati: come il repository Prisma, `elencaFigli` non li mostra. */
+  readonly annullati = new Set<string>()
   /** Per far fallire la scrittura del legame. */
   falliscoCollega: Error | null = null
 
@@ -33,7 +35,10 @@ export class TrasbordoParzialeInMemoria extends ITrasbordoParzialeRepository {
 
   async elencaFigli(tenantId: string, origineFirId: string): Promise<FiglioTrasbordoParziale[]> {
     return [...this.legami.entries()]
-      .filter(([, l]) => l.tenantId === tenantId && l.origineFirId === origineFirId)
+      .filter(
+        ([firId, l]) =>
+          l.tenantId === tenantId && l.origineFirId === origineFirId && !this.annullati.has(firId)
+      )
       .map(
         ([firId, l]) =>
           this.figli.get(firId) ?? {

@@ -4,6 +4,8 @@ import { TrasmissioneRentriIncertaError } from '../../infrastructure/rentri/rent
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
+import { DomainException } from '../../domain/shared/domain-exception'
+import { DURATA_MASSIMA_FASE_ENTE_MS } from './completa-operazione-con-firma.use-case'
 import { TrasbordoParzialeInMemoria } from './trasbordo-parziale.in-memoria'
 import {
   TrasbordoParzialeRentriUseCase,
@@ -151,12 +153,19 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       leggiStatoTransazione: jest.fn().mockResolvedValue({ stato: 'NON_TROVATA' }),
     }
     const creaFiglio = {
-      execute: jest.fn(async (..._a: unknown[]) => {
-        chiamate.push('CREA')
-        if (o.creaFallisce) return Result.fail<FIR>('anagrafica mancante', 'ANAGRAFICA_MANCANTE')
-        // il legame deve esistere PRIMA di emettere: lo verifica un test dedicato
-        return Result.ok<FIR>(figlio)
-      }),
+      execute: jest.fn(
+        async (c: {
+          trasbordoOrigine?: { origineFirId: string; origineNumero: string; causale: string }
+        }) => {
+          chiamate.push('CREA')
+          if (o.creaFallisce) return Result.fail<FIR>('anagrafica mancante', 'ANAGRAFICA_MANCANTE')
+          // Come il repository vero: il legame nasce CON la creazione (stessa transaction), non dopo.
+          if (c.trasbordoOrigine) {
+            trasbordi.legami.set(FIGLIO_ID, { tenantId: TENANT, ...c.trasbordoOrigine })
+          }
+          return Result.ok<FIR>(figlio)
+        }
+      ),
     }
     const emettiFiglio = {
       execute: jest.fn(async (..._a: unknown[]) => {
@@ -470,13 +479,15 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       expect(await esiti(a)).toEqual([])
     })
 
-    it('il legame non si scrive: il figlio appena creato si annulla, mai emesso, nessun POST', async () => {
+    it('il legame viaggia dentro il comando di creazione (stessa transaction): origine, numero e causale', async () => {
       const a = ambiente()
-      a.trasbordi.falliscoCollega = new Error('db giu')
-      await expect(a.useCase.invia(comando())).rejects.toThrow()
-      expect(a.emettiFiglio.execute).not.toHaveBeenCalled()
-      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
-      expect(a.figlio.stato).toBe('ANNULLATO')
+      await a.useCase.invia(comando())
+      const cmd = a.creaFiglio.execute.mock.calls[0][0] as any
+      expect(cmd.trasbordoOrigine).toEqual({
+        origineFirId: ORIGINE_ID,
+        origineNumero: NUMERO_ORIGINE,
+        causale: 'Guasto al mezzo',
+      })
     })
 
     it('scorta esaurita all emissione: 409, il figlio resta legato in bozza, nessun POST', async () => {
@@ -495,6 +506,74 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         metadata: { rule: 'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO' },
       })
       expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('figli annullati e trasmissione non possibile', () => {
+    it('un figlio ANNULLATO non blocca un nuovo trasbordo e non entra nel residuo', async () => {
+      const a = ambiente({
+        quantitaFiglio: 100,
+        figliEsistenti: [{ firId: 'fir-annullato', quantita: 300, numero: null, creato: 1 }],
+      })
+      a.trasbordi.annullati.add('fir-annullato')
+
+      await a.useCase.invia(comando({ quantitaTrasbordata: 100 }))
+
+      // 1000 - 100 (l'annullato non conta): 900, non 600.
+      expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledWith(
+        TENANT,
+        NUMERO_ORIGINE,
+        expect.objectContaining({ quantita_residua: { valore: 900, unita_misura: 'kg' } })
+      )
+    })
+
+    it('la quantita trasbordata si valida sui soli figli vivi (un annullato da 900 non la limita)', async () => {
+      const a = ambiente({
+        figliEsistenti: [{ firId: 'fir-annullato', quantita: 900, numero: null, creato: 1 }],
+      })
+      a.trasbordi.annullati.add('fir-annullato')
+      await expect(a.useCase.invia(comando({ quantitaTrasbordata: 400 }))).resolves.toBeDefined()
+    })
+
+    it('un figlio VIVO senza numero (non annullato) blocca ancora: si riprende quello', async () => {
+      const a = ambiente({
+        figliEsistenti: [{ firId: 'fir-vivo', quantita: 100, numero: null, creato: 1 }],
+        trasbordiEnte: [],
+      })
+      await expect(a.useCase.invia(comando({ quantitaTrasbordata: 50 }))).rejects.toMatchObject({
+        metadata: { rule: 'TRASBORDO_PARZIALE_FIGLIO_NON_DICHIARATO' },
+      })
+    })
+
+    it('CANNOT_SYNC_FIR (proposta IBRIDA da confermare, trasmissione ferma): 409 leggibile, mai un 400 tecnico, nessun POST', async () => {
+      const a = ambiente()
+      a.sync.execute.mockRejectedValueOnce(
+        DomainException.businessRuleViolation('CANNOT_SYNC_FIR', 'in attesa di conferma del legame')
+      )
+      const errore = await a.useCase.invia(comando()).catch(e => e)
+      expect(errore.metadata.rule).toBe('TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO')
+      expect(errore.metadata.details).toContain('in attesa di conferma del legame')
+      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+
+    it('un altro errore della trasmissione non viene mascherato', async () => {
+      const a = ambiente()
+      a.sync.execute.mockRejectedValueOnce(new Error('db giu'))
+      await expect(a.useCase.invia(comando())).rejects.toThrow('db giu')
+    })
+  })
+
+  describe('prenotazione', () => {
+    it('dura piu di una sola fase con l ente (copre tutto il flusso) e i figli si leggono dopo averla presa', async () => {
+      const a = ambiente()
+      const prenota = jest.spyOn(a.sessioni, 'prenota')
+      const elenca = jest.spyOn(a.trasbordi, 'elencaFigli')
+
+      await a.useCase.invia(comando())
+
+      const scadenza = (prenota.mock.calls[0][0] as { scadenza: Date }).scadenza.getTime()
+      expect(scadenza - Date.now()).toBeGreaterThan(2 * DURATA_MASSIMA_FASE_ENTE_MS)
+      expect(prenota.mock.invocationCallOrder[0]).toBeLessThan(elenca.mock.invocationCallOrder[0])
     })
   })
 

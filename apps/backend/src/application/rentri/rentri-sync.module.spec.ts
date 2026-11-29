@@ -152,6 +152,20 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(TrasbordoParzialeRentriUseCase)).toBeDefined()
     expect(moduleRef.get(ITrasbordoParzialeRepository)).toBeDefined()
     expect(moduleRef.get(RentriTrasbordoParzialeController)).toBeDefined()
+    // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
+    // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
+    // per un figlio nulla viene accodato.
+    const trasmetti = moduleRef.get(TrasmettiFIRSecondoModalitaUseCase)
+    const leggiOrigine = jest
+      .spyOn(moduleRef.get(ITrasbordoParzialeRepository), 'leggiOrigine')
+      .mockResolvedValue({ origineFirId: 'o', origineNumero: 'BCDFGH00020ZD', causale: 'c' })
+    const accoda = jest.spyOn(moduleRef.get(RENTRISyncQueue), 'addSyncJob')
+    expect(await trasmetti.eseguiSeAutomatica({ firId: 'figlio', tenantId: 't' })).toEqual({
+      avviata: false,
+      motivo: 'FIGLIO_TRASBORDO_PARZIALE',
+    })
+    expect(leggiOrigine).toHaveBeenCalledWith('t', 'figlio')
+    expect(accoda).not.toHaveBeenCalled()
     expect(moduleRef.get(IDatiViaggioFirRepository)).toBeDefined()
     expect(moduleRef.get(IEventiFirRentriRepository)).toBeDefined()
 

@@ -287,14 +287,17 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         rentriSyncQueue: RENTRISyncQueue,
         firRepo: FIRPrismaRepository,
         logger: LoggerService,
-        moduli: ModuliAttiviService
+        moduli: ModuliAttiviService,
+        trasbordi: ITrasbordoParzialeRepository
       ) =>
         new TrasmettiFIRSecondoModalitaUseCase(
           modalitaLegameService,
           rentriSyncQueue,
           firRepo,
           logger,
-          moduli
+          moduli,
+          // P7: il figlio di un trasbordo parziale non si trasmette da solo all'emissione.
+          trasbordi
         ),
       inject: [
         RentriModalitaLegameService,
@@ -302,6 +305,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         FIRPrismaRepository,
         LoggerService,
         ModuliAttiviService,
+        ITrasbordoParzialeRepository,
       ],
     },
     {

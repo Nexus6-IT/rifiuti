@@ -66,7 +66,9 @@ export class TrasbordoParzialePrismaRepository extends ITrasbordoParzialeReposit
 
   async elencaFigli(tenantId: string, origineFirId: string): Promise<FiglioTrasbordoParziale[]> {
     const righe = await this.prisma.fIR.findMany({
-      where: { tenantId, rentriTrasbordoOrigineFirId: origineFirId },
+      // Un figlio ANNULLATO (mai trasmesso: un FIR legato non si annulla in locale) non conta: non blocca nuovi
+      // trasbordi e la sua quantita' non entra nel residuo.
+      where: { tenantId, rentriTrasbordoOrigineFirId: origineFirId, status: { not: 'CANCELLED' } },
       orderBy: { createdAt: 'asc' },
       select: {
         id: true,

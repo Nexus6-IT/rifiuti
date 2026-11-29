@@ -7,6 +7,7 @@ import {
   TipoTratta,
   TipoOperazioneRifiuto,
   ProvenienzaRifiuto,
+  OrigineTrasbordoFIR,
 } from '../../../domain/fir/aggregates/fir.aggregate'
 
 /** Trasportatore aggiuntivo (tratta intermodale) richiesto alla creazione del FIR. */
@@ -67,6 +68,8 @@ export class CreateFIRCommand {
     /** 4.7: ritiro programmato di origine (campo C9). */
     public readonly ritiroId?: string,
     /** FIR in viaggio P2: dati di quantita' e trasporto noti alla creazione. */
-    public readonly datiViaggio?: DatiViaggioInput
+    public readonly datiViaggio?: DatiViaggioInput,
+    /** FIR in viaggio P7: il FIR nasce da un trasbordo parziale (legame scritto con la creazione). */
+    public readonly trasbordoOrigine?: OrigineTrasbordoFIR
   ) {}
 }
