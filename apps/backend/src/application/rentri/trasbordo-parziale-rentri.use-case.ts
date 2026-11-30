@@ -236,9 +236,11 @@ export class TrasbordoParzialeRentriUseCase {
     let risultato: { figlio: FIR; statoDopo: StatoFormulario | null }
     try {
       // I figli si leggono DOPO la prenotazione (sotto il lock): un invio concorrente non puo' cambiarli fra la
-      // lettura e la creazione. Gli annullati non contano (v. `elencaFigli`).
-      const figliEsistenti = await this.trasbordi.elencaFigli(tenantId, firId)
-      const gia = figliEsistenti.reduce((somma, f) => somma + f.quantita, 0)
+      // lettura e la creazione. Un annullato non blocca nulla, e conta nel residuo solo se l'ente lo ha ricevuto
+      // come trasbordo dichiarato (v. `quantitaGiaTrasbordata`).
+      const tuttiFigli = await this.trasbordi.elencaFigli(tenantId, firId)
+      const figliEsistenti = tuttiFigli.filter(f => !f.annullato)
+      const gia = await this.quantitaGiaTrasbordata(origine, tenantId, tuttiFigli)
       this.validaQuantita(origine, comando.quantitaTrasbordata, gia)
       await this.verificaAzioniPerInvio(origine, tenantId, correlationId)
       await this.verificaNessunFiglioPendente(origine, tenantId, figliEsistenti)
@@ -284,6 +286,14 @@ export class TrasbordoParzialeRentriUseCase {
     const figlio = await this.firRepository.findById(comando.figlioFirId)
     if (!figlio || figlio.tenantId !== tenantId) {
       throw DomainException.notFound('FIR figlio del trasbordo parziale', comando.figlioFirId)
+    }
+    const figliDellOrigine = await this.trasbordi.elencaFigli(tenantId, firId)
+    if (figliDellOrigine.find(f => f.firId === figlio.id)?.annullato) {
+      throw DomainException.businessRuleViolation(
+        'TRASBORDO_PARZIALE_FIGLIO_ANNULLATO',
+        `Il formulario figlio del trasbordo (id ${figlio.id}) è annullato e non si può riprendere. ` +
+          "Per passare quella parte di carico dichiara un nuovo trasbordo parziale. L'ente non è stato contattato."
+      )
     }
 
     const prenotazione = await this.prenotaInvio(tenantId, firId, utenteId)
@@ -496,15 +506,19 @@ export class TrasbordoParzialeRentriUseCase {
             causale: origine.causale,
           }
         : null,
-      figli: figli.map(f => ({
-        firId: f.firId,
-        numeroProgressivo: f.numeroProgressivo,
-        numeroFir: f.numeroFirRentri,
-        quantita: f.quantita,
-        unitaMisura: f.unitaMisura,
-        causale: f.causale,
-        dichiarato: f.numeroFirRentri ? accettati.has(normalizzaNumero(f.numeroFirRentri)) : false,
-      })),
+      figli: figli
+        .filter(f => !f.annullato)
+        .map(f => ({
+          firId: f.firId,
+          numeroProgressivo: f.numeroProgressivo,
+          numeroFir: f.numeroFirRentri,
+          quantita: f.quantita,
+          unitaMisura: f.unitaMisura,
+          causale: f.causale,
+          dichiarato: f.numeroFirRentri
+            ? accettati.has(normalizzaNumero(f.numeroFirRentri))
+            : false,
+        })),
     }
   }
 
@@ -787,7 +801,11 @@ export class TrasbordoParzialeRentriUseCase {
     const snapshot = snapshotTratta(nuovo, 0, TipoTratta.TERRESTRE)
 
     const figli = await this.trasbordi.elencaFigli(origine.tenantId as string, origine.id)
-    const altri = figli.filter(f => f.firId !== figlio.id).reduce((s, f) => s + f.quantita, 0)
+    const altri = await this.quantitaGiaTrasbordata(
+      origine,
+      origine.tenantId as string,
+      figli.filter(f => f.firId !== figlio.id)
+    )
     const residuo = arrotonda2(
       origine.rifiuto.quantita.valore - altri - figlio.rifiuto.quantita.valore
     )
@@ -950,6 +968,36 @@ export class TrasbordoParzialeRentriUseCase {
         "L'ente non consente ora il trasbordo parziale su questo formulario: nessuna operazione è stata inviata e nessun formulario figlio è stato creato."
       )
     }
+  }
+
+  /**
+   * Quantita' gia' trasbordata dall'origine. I figli vivi contano sempre; un figlio ANNULLATO conta solo se
+   * l'ente lo ha ricevuto come trasbordo dichiarato (il suo numero e' fra i `dati_trasbordi_parziali` del
+   * dettaglio): annullarlo all'ente dopo la dichiarazione non restituisce quella parte all'origine, e la
+   * `quantita_residua` inviata deve restare coerente con i trasbordi gia' dichiarati. Un annullato mai dichiarato
+   * non conta (e il dettaglio si legge solo se serve).
+   */
+  private async quantitaGiaTrasbordata(
+    origine: FIR,
+    tenantId: string,
+    figli: { quantita: number; annullato: boolean; numeroFirRentri: string | null }[]
+  ): Promise<number> {
+    const annullatiConNumero = figli.filter(f => f.annullato && f.numeroFirRentri)
+    let dichiarati: TrasbordoDellEnte[] = []
+    if (annullatiConNumero.length > 0) {
+      const dettaglio = await this.rentriApiClient.leggiFormulario(
+        tenantId,
+        origine.rentriNumeroFir as string
+      )
+      dichiarati = trasbordiDelDettaglio(dettaglio.dati_trasbordi_parziali)
+    }
+    return figli.reduce((somma, f) => {
+      if (!f.annullato) return somma + f.quantita
+      const dichiarato =
+        !!f.numeroFirRentri &&
+        dichiarati.some(d => stessoNumeroFir(d.numeroFir, f.numeroFirRentri as string))
+      return dichiarato ? somma + f.quantita : somma
+    }, 0)
   }
 
   /** Un figlio non ancora dichiarato sull'origine blocca un nuovo trasbordo: si porta avanti quello. */

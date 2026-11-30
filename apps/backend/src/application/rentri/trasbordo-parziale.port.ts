@@ -24,6 +24,8 @@ export interface FiglioTrasbordoParziale {
   quantita: number
   unitaMisura: string
   causale: string
+  /** FIR figlio annullato (da noi o presso l'ente). Non blocca nuovi trasbordi; conta nel residuo solo se l'ente lo aveva ricevuto. */
+  annullato: boolean
 }
 
 export abstract class ITrasbordoParzialeRepository {
@@ -39,8 +41,8 @@ export abstract class ITrasbordoParzialeRepository {
   /** L'origine del FIR, se e' un figlio di trasbordo parziale. */
   abstract leggiOrigine(tenantId: string, firId: string): Promise<OrigineTrasbordoParziale | null>
   /**
-   * I figli VIVI di un FIR d'origine, dal piu' vecchio: quelli annullati non compaiono (non bloccano nuovi trasbordi
-   * e non contano nella quantita' residua).
+   * TUTTI i figli di un FIR d'origine, dal piu' vecchio, annullati compresi (con il flag `annullato`): se un
+   * annullato conti nella quantita' residua dipende da cio' che l'ente ha ricevuto, non da questo repository.
    */
   abstract elencaFigli(tenantId: string, origineFirId: string): Promise<FiglioTrasbordoParziale[]>
 }

@@ -435,7 +435,7 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
       expect(await owner.fIR.findUnique({ where: { id: figlio.id } })).toBeNull()
     })
 
-    it('elencaFigli non mostra i figli ANNULLATI (non bloccano e non contano nel residuo)', async () => {
+    it('elencaFigli mostra anche i figli ANNULLATI, con il flag: il chiamante decide se contano nel residuo', async () => {
       const origine = await firOrigine()
       const vivo = await figlioDi(origine)
       const annullato = await figlioDi(origine)
@@ -443,7 +443,10 @@ describe('FIR in viaggio P7 — trasbordo parziale con repository reale (Postgre
 
       const figli = await nelTenant(() => trasbordi.elencaFigli(tenantId, origine.id))
 
-      expect(figli.map(f => f.firId)).toEqual([vivo])
+      expect(figli.map(f => [f.firId, f.annullato])).toEqual([
+        [vivo, false],
+        [annullato, true],
+      ])
     })
 
     it('il recupero automatico delle trasmissioni PENDING salta i figli di trasbordo parziale e prende i FIR ordinari', async () => {

@@ -527,6 +527,57 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       )
     })
 
+    it('un figlio annullato DOPO la dichiarazione presso l ente resta nel residuo (numero fra i dichiarati dell ente)', async () => {
+      const a = ambiente({
+        quantitaFiglio: 100,
+        figliEsistenti: [
+          { firId: 'fir-annullato', quantita: 300, numero: 'BCDFGH00050ZH', creato: 1 },
+        ],
+        trasbordiEnte: [{ numero_fir: 'BCDFGH00050ZH', dati_firma: { data_firma: '2026-11-28' } }],
+      })
+      a.trasbordi.annullati.add('fir-annullato')
+
+      await a.useCase.invia(comando({ quantitaTrasbordata: 100 }))
+
+      // 1000 - 300 (annullato ma dichiarato) - 100: 600, non 900.
+      expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledWith(
+        TENANT,
+        NUMERO_ORIGINE,
+        expect.objectContaining({ quantita_residua: { valore: 600, unita_misura: 'kg' } })
+      )
+    })
+
+    it('un annullato dichiarato conta anche nella validazione della quantita (900 dichiarati: 400 non ci stanno)', async () => {
+      const a = ambiente({
+        figliEsistenti: [
+          { firId: 'fir-annullato', quantita: 900, numero: 'BCDFGH00050ZH', creato: 1 },
+        ],
+        trasbordiEnte: [{ numero_fir: 'BCDFGH00050ZH', dati_firma: { data_firma: '2026-11-28' } }],
+      })
+      a.trasbordi.annullati.add('fir-annullato')
+      await expect(a.useCase.invia(comando({ quantitaTrasbordata: 400 }))).rejects.toMatchObject({
+        metadata: { rule: 'TRASBORDO_PARZIALE_NON_VALIDO' },
+      })
+    })
+
+    it('riprendi su un figlio ANNULLATO: 409 esplicito, nessuna chiamata all ente', async () => {
+      const a = ambiente({
+        figliEsistenti: [{ firId: FIGLIO_ID, quantita: 400, numero: null, creato: 1 }],
+      })
+      a.trasbordi.annullati.add(FIGLIO_ID)
+      const errore = await a.useCase
+        .riprendi({
+          firId: ORIGINE_ID,
+          figlioFirId: FIGLIO_ID,
+          tenantId: TENANT,
+          firmatario: 'Mario Rossi',
+        } as never)
+        .catch(e => e)
+      expect(errore.metadata.rule).toBe('TRASBORDO_PARZIALE_FIGLIO_ANNULLATO')
+      expect(a.sync.execute).not.toHaveBeenCalled()
+      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+
     it('la quantita trasbordata si valida sui soli figli vivi (un annullato da 900 non la limita)', async () => {
       const a = ambiente({
         figliEsistenti: [{ firId: 'fir-annullato', quantita: 900, numero: null, creato: 1 }],

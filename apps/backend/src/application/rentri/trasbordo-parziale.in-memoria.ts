@@ -7,8 +7,8 @@ import {
 /** Doppio in memoria per i test degli use case (stessa semantica del repository Prisma). */
 export class TrasbordoParzialeInMemoria extends ITrasbordoParzialeRepository {
   readonly legami = new Map<string, OrigineTrasbordoParziale & { tenantId: string }>()
-  readonly figli = new Map<string, FiglioTrasbordoParziale>()
-  /** Figli annullati: come il repository Prisma, `elencaFigli` non li mostra. */
+  readonly figli = new Map<string, Omit<FiglioTrasbordoParziale, 'annullato'>>()
+  /** Figli annullati: `elencaFigli` li mostra con `annullato: true`. */
   readonly annullati = new Set<string>()
   /** Per far fallire la scrittura del legame. */
   falliscoCollega: Error | null = null
@@ -35,21 +35,18 @@ export class TrasbordoParzialeInMemoria extends ITrasbordoParzialeRepository {
 
   async elencaFigli(tenantId: string, origineFirId: string): Promise<FiglioTrasbordoParziale[]> {
     return [...this.legami.entries()]
-      .filter(
-        ([firId, l]) =>
-          l.tenantId === tenantId && l.origineFirId === origineFirId && !this.annullati.has(firId)
-      )
-      .map(
-        ([firId, l]) =>
-          this.figli.get(firId) ?? {
-            firId,
-            numeroProgressivo: null,
-            numeroFirRentri: null,
-            statoFormularioRentri: null,
-            quantita: 0,
-            unitaMisura: 'kg',
-            causale: l.causale,
-          }
-      )
+      .filter(([, l]) => l.tenantId === tenantId && l.origineFirId === origineFirId)
+      .map(([firId, l]) => ({
+        ...(this.figli.get(firId) ?? {
+          firId,
+          numeroProgressivo: null,
+          numeroFirRentri: null,
+          statoFormularioRentri: null,
+          quantita: 0,
+          unitaMisura: 'kg',
+          causale: l.causale,
+        }),
+        annullato: this.annullati.has(firId),
+      }))
   }
 }
