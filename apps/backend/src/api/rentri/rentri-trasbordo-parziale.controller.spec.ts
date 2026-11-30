@@ -102,6 +102,7 @@ describe('RentriTrasbordoParzialeController', () => {
       'TRASBORDO_PARZIALE_FIGLIO_NON_DICHIARATO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO',
       'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO',
+      'TRASBORDO_PARZIALE_FIGLIO_ANNULLATO',
       'TRASBORDO_PARZIALE_ESITO_INCERTO',
       'SESSIONE_FIRMA_IN_CORSO',
     ])('%s: 409 con codice stabile e messaggio per l utente', async codice => {
