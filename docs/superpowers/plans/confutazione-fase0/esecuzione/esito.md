@@ -1,16 +1,16 @@
 # Confutazione dopo l'esecuzione (D, C, A Task 1-5) — esito
 
-Data: 2026-10-22. Un giro, due agenti per piano: uno sul codice, uno sul documento e sulla fedeltà a WinWaste.
-Rapporti: `D-codice.md`, `D-documento-winwaste.md`, `C-codice.md`, `C-documento-winwaste.md`, `A-codice.md`, `A-documento-winwaste.md` (questa cartella).
+Data: 2026-10-22. Un giro, due agenti per piano: uno sul codice, uno sul documento e sulla fedeltà al gestionale precedente.
+Rapporti: `D-codice.md`, `D-documento-legacy.md`, `C-codice.md`, `C-documento-legacy.md`, `A-codice.md`, `A-documento-legacy.md` (questa cartella).
 
 | Rapporto | Critiche | Importanti | Altre |
 |---|---|---|---|
 | D codice | 1 | 6 | 11 |
-| D documento/WinWaste | 0 | 6 | 4 |
+| D documento/gestionale precedente | 0 | 6 | 4 |
 | C codice | 0 | 3 | 7 |
-| C documento/WinWaste | 0 | 3 | 8 |
+| C documento/gestionale precedente | 0 | 3 | 8 |
 | A codice | 0 | 6 | 8 |
-| A documento/WinWaste | 1 | 12 | 5 |
+| A documento/gestionale precedente | 1 | 12 | 5 |
 
 Verificati di persona dal controller: D-C-01 (restore.sh: DROP prima di ogni verifica, psql senza `ON_ERROR_STOP`, `migrate deploy` con errore ignorato), D-C-04 (fattore 10^12 per la dimensione del DB oltre il limite dell'aritmetica di bash), A-W-01/A-C-02 (placeholder `es. 38.11.00` nella maschera azienda, `mudAlfa(...,6)` tronca a `38.11.`), A-C-06 (`ConsultantTenantAssociation.roleId` esiste, il MUD usa solo `req.user.role`).
 
@@ -51,18 +51,18 @@ Verificati di persona dal controller: D-C-01 (restore.sh: DROP prima di ogni ver
 - A-W-13: il CF della propria azienda come destinatario si accetta con conferma esplicita.
 
 ## 3. Decisioni per Graziano
-- C-W-01 peso a destino; C-W-02 numerazione per chi arriva da WinWaste a metà anno; C-W-03 più movimenti dallo stesso FIR; A-W-10 stato "MUD non dovuto". Poste con AskUserQuestion il 2026-10-22.
+- C-W-01 peso a destino; C-W-02 numerazione per chi arriva dal gestionale precedente a metà anno; C-W-03 più movimenti dallo stesso FIR; A-W-10 stato "MUD non dovuto". Poste con AskUserQuestion il 2026-10-22.
 - D-W-04 conservazione dei backup oltre 30 giorni (copia dell'anno chiuso) e D-W-06 backup di Keycloak: da decidere insieme al piano infrastruttura, follow-up.
 
 ## 4. Follow-up nella PR
 Tutte le obiezioni medie e minori non elencate sopra, con il loro id, restano nella sezione "Fuori ambito" della PR.
 
 ## Decisioni di Graziano (2026-10-22)
-- **C-W-01 peso a destino:** dipende dal verso, come RENTRI e WinWaste. Lo SCARICO del produttore riporta la quantità di partenza e il peso verificato a destino resta sul FIR come esito. Il CARICO del destinatario riporta il peso a destino.
+- **C-W-01 peso a destino:** dipende dal verso, come RENTRI e gestionale precedente. Lo SCARICO del produttore riporta la quantità di partenza e il peso verificato a destino resta sul FIR come esito. Il CARICO del destinatario riporta il peso a destino.
 - **C-W-02 numerazione:** progressivo iniziale configurabile per azienda e anno, impostato una sola volta e tracciato nel log.
-- **C-W-03 più movimenti dallo stesso FIR:** "vedi cosa fa WinWaste e adegua". Ricostruzione in corso (`C-W-03-winwaste.md`).
-- **A-W-10 MUD non dovuto:** flag per azienda, come il flag MUD S/N di WinWaste. Lo imposta un amministratore; per quell'azienda non partono promemoria né scadenze.
-- **C-W-03, applicazione** (sulla base di `C-W-03-winwaste.md`). WinWaste produce più movimenti dello stesso verso da un FIR solo per i gestori: le quote dei produttori percentuali e gli spurghi multiluogo. Sui doppioni dà solo un avviso. In Fase 0 si adegua lo schema e non si costruiscono ancora i flussi dei gestori:
+- **C-W-03 più movimenti dallo stesso FIR:** "vedi cosa fa gestionale precedente e adegua". Ricostruzione in corso (`C-W-03-legacy.md`).
+- **A-W-10 MUD non dovuto:** flag per azienda, come il flag MUD S/N del gestionale precedente. Lo imposta un amministratore; per quell'azienda non partono promemoria né scadenze.
+- **C-W-03, applicazione** (sulla base di `C-W-03-legacy.md`). il gestionale precedente produce più movimenti dello stesso verso da un FIR solo per i gestori: le quote dei produttori percentuali e gli spurghi multiluogo. Sui doppioni dà solo un avviso. In Fase 0 si adegua lo schema e non si costruiscono ancora i flussi dei gestori:
   - colonna `ricopia_chiave`, default `''`, aggiunta al vincolo unico;
   - per i produttori il comportamento resta invariato;
   - il MUD deduplica dentro la stessa chiave.

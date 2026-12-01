@@ -21,10 +21,10 @@ un'azienda alla volta nel suo contesto.
 **Tech stack.** NestJS, Prisma 5.22, PostgreSQL 16 con RLS FORCE, `@nestjs/schedule`, fake RENTRI
 in-process (`tools/rentri-fake`), Angular + PrimeNG, Playwright.
 
-**Spec.** `/home/graziano/Progetti/winwaste/docs/roadmap-fase2-parita-registro.md` §F2-9, §2
+**Spec.** `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fase2-parita-registro.md` §F2-9, §2
 (ordine), §3 (RLS, regole 1-3 e 7), §4 (decisione "rettifica su anno trasmesso"), §5; contratto
-`docs/contracts/rentri/dati-registri.yaml` (v1.0.20260909-1089); WinWaste
-`/home/graziano/Progetti/winwaste/docs/rentri.md` §5 e `rentri/03-aggancio-a-winwaste.md` §3.1, §4.
+`docs/contracts/rentri/dati-registri.yaml` (v1.0.20260909-1089); gestionale precedente
+`/home/graziano/Progetti/legacy-analisi/docs/rentri.md` §5 e `rentri/03-aggancio-a-legacy.md` §3.1, §4.
 
 ---
 
@@ -74,11 +74,11 @@ risposta è diversa.
   della rettifica porta l'avviso. *Impatto se no:* il job non adotta le correzioni (una query in meno).
 - **Q9. Riferimenti ai carichi negli scarichi (`riferimento_operazione`).** **Raccomandazione
   (D6):** si compilano col FIFO di F2-6, comprese le origini delle giacenze iniziali (F2-2) come
-  "relazioni iniziali"; sono una proposta del programma, come in WinWaste (`relaz`). *Impatto se
+  "relazioni iniziali"; sono una proposta del programma, come nel gestionale precedente (`relaz`). *Impatto se
   RENTRI non li vuole dai produttori o li vuole solo abbinati a mano:* si spegne la funzione del
   Task 4 (campo facoltativo nel contratto) senza toccare il resto.
 - **Q10. Unità diverse da kg.** **Raccomandazione:** t → kg ×1000; litri → `l`; m³ → `l` ×1000
-  (conversione di volume pura, nessun peso specifico, come WinWaste per il FIR); ogni altra unità →
+  (conversione di volume pura, nessun peso specifico, come il gestionale precedente per il FIR); ogni altra unità →
   `NON_TRASMISSIBILE`. *Impatto se m³ va rifiutato:* una riga nella tabella di D5.
 
 ---
@@ -192,7 +192,7 @@ termina con `SogliaDepositoTemporaneo`. Forma della RLS: `20261028100000_giacenz
 riferimento `giacenze-iniziali-dialog.component.ts`. E2E RENTRI con la fake:
 `e2e/tests/rentri/scorta-blocchi.spec.ts`, `fake-disponibile.spec.ts`.
 
-**WinWaste (da non ripetere).** `rentri.md` §5 e `rentri/03` §4: (1) polling della vidimazione con
+**gestionale precedente (da non ripetere).** `rentri.md` §5 e `rentri/03` §4: (1) polling della vidimazione con
 `Task.Delay` non atteso; (2) esiti non letti (`303` di `/status` preso per successo); (3) un errore
 tecnico nella lettura dell'esito trattato come rifiuto → si azzerano `GUIDTRANS` e flag di invio →
 **ritrasmissione**; (4) del FIR si conserva solo una nota testuale; (5) payload completi (registri,
@@ -377,7 +377,7 @@ FIR, CF, targhe) copiati a un servizio del fornitore e il registro in chiaro a Z
   resta `ATTESA_ESITO`, si riprova); polling esaurito = `EsitoRentriNonDisponibileError`. La verifica
   D11 applica lo stesso esito; per una `INCERTA` senza `transazione_id` rilegge prima l'ultima
   transazione del registro (POST orfana) e solo dopo cerca per numero. Mai `TRASMESSA` senza conferma
-  (difetto WinWaste 2).
+  (difetto gestionale precedente 2).
 - **D10. Ciclo d'invio** (`TrasmettiLottoRegistroUseCase`, Task 8), stesso schema del FIR (piano B):
   1. **Prenotazione** in transazione nel contesto dell'azienda, sotto
      `pg_advisory_xact_lock(hashtext('rentri-registro|' || registro_id))`: se il registro ha righe
@@ -394,11 +394,11 @@ FIR, CF, targhe) copiati a un servizio del fornitore e il registro in chiaro a Z
      `ultimo_errore` = titolo del problema (404: "Registro non trovato su RENTRI: controllare
      l'identificativo"). `TenantSenzaCertificatoRentriError` → righe tornano `DA_TRASMETTERE`, il
      registro si salta.
-  3. **Polling** con `attendiEsito` (attende davvero, difetto WinWaste 1). Esito → `applicaEsito`
+  3. **Polling** con `attendiEsito` (attende davvero, difetto gestionale precedente 1). Esito → `applicaEsito`
      (D9); `TRASMESSA` imposta `bloccato_invio = true`, `motivo_blocco = 'Trasmessa a RENTRI'`,
      `identificativo_rentri`, `trasmesso_il`. **Errore tecnico nel polling** (tentativi finiti, 5xx,
      403) → la riga **resta `ATTESA_ESITO`** con `ultimo_errore`, mai `DA_TRASMETTERE` (difetto
-     WinWaste 3); `TransazioneRentriNonTrovataError` → `INCERTA`.
+     gestionale precedente 3); `TransazioneRentriNonTrovataError` → `INCERTA`.
   4. **Ripresa** (`riprendiAttese`): per ogni `transazione_id` in `ATTESA_ESITO` rilegge l'esito
      (nessuna POST); dopo 7 giorni senza esito si fa un'ultima lettura: esito definitivo → applicato, altrimenti → `INCERTA`. Le `IN_INVIO` con `prenotato_il` più
      vecchio di `SOGLIA_STALLO_RENTRI_MS` e senza `transazione_id` → `INCERTA` (POST forse partita).
@@ -429,7 +429,7 @@ FIR, CF, targhe) copiati a un servizio del fornitore e il registro in chiaro a Z
   - `togliDallaCoda(tenantId, utenteId, movimentoId)`: cancella la riga solo se `DA_TRASMETTERE`
     (`deleteMany({ where: { id, tenantId, stato: 'DA_TRASMETTERE' } })` con id esatto); altrimenti 409.
   - `dichiaraGiaSuRentri(tenantId, utenteId, registroId, anno, daProgressivo, aProgressivo, motivo)`
-    (ADMIN): per chi arriva da un altro programma che ha già trasmesso (WinWaste, Fase 3): righe
+    (ADMIN): per chi arriva da un altro programma che ha già trasmesso (gestionale precedente, Fase 3): righe
     `GIA_SU_RENTRI`/`DICHIARATA`, bloccate, `motivo_blocco` = motivo; solo su movimenti senza riga o
     `RIFIUTATA`/`NON_TRASMISSIBILE`; intervallo massimo 10.000.
   - Ogni azione scrive `activityLog` nella stessa transazione (`RENTRI_REGISTRO_ACCODATI`,
@@ -460,7 +460,7 @@ FIR, CF, targhe) copiati a un servizio del fornitore e il registro in chiaro a Z
   la prenotazione di D10.1.
 - **D15. Riservatezza.** Il corpo inviato **non si salva** e **non si logga** (né in `activityLog`,
   né in `RENTRISyncLog`, né nei log: solo id, conteggi, `transazione_id`, stato). Nessun servizio
-  terzo: solo RENTRI (difetto WinWaste 5). Messaggi all'utente senza CF, P.IVA, id di tenant.
+  terzo: solo RENTRI (difetto gestionale precedente 5). Messaggi all'utente senza CF, P.IVA, id di tenant.
 
 **Deviazioni dalla roadmap (motivate).**
 - **M1.** La roadmap chiede `@@unique([id, tenantId])` su `WasteMovement`. Non serve: la FK composta
@@ -640,7 +640,7 @@ export interface EsitoMovimentiRentri { errore: boolean; validazione: MessaggioR
   ritentare è sicuro); `"400 e 404: RentriApiError non ritentabile"`; `"la POST acquisisce e rilascia
   il permesso del rate limiter anche in errore"`; `"status 404 della transazione:
   TransazioneRentriNonTrovataError"`; `"attendiEsitoMovimenti attende l'intervallo fra due /status"`
-  (fake timers: due chiamate a `/status` distanziate da `intervalloMs`, difetto WinWaste 1);
+  (fake timers: due chiamate a `/status` distanziate da `intervalloMs`, difetto gestionale precedente 1);
   `"303 senza /result leggibile non è un successo"`.
 - [ ] Implementare: `inviaMovimenti` come `creaFormulario` (`rentri-api.client.ts:157-175`):
   rate limiter, nessun ritentativo su 5xx/risposta assente, riuso di
@@ -920,7 +920,7 @@ la tabella, la colonna "RENTRI", la selezione multipla per "Trasmetti", il toast
   → tag "Trasmessa"; checkbox della riga disabilitata. Si esegue una volta a mano con lo stack di
   test se la RAM lo permette, altrimenti lint e segnalazione nel rapporto.
 - [ ] Note di rilascio in `ops/README.md`: nessun invio parte dopo il deploy (nessuna riga); per
-  attivarlo serve l'identificativo dal portale; chi arriva da WinWaste deve prima "Dichiarare già
+  attivarlo serve l'identificativo dal portale; chi arriva dal gestionale precedente deve prima "Dichiarare già
   trasmesse" le annotazioni inviate dall'altro programma; controllo post-deploy `SELECT stato,
   count(*) FROM movimenti_trasmissione_rentri GROUP BY 1` (atteso vuoto) e log del job.
 - [ ] Verifica finale: `npm run test:cov`, `tsc`, eslint backend globale 0 errori, `npm run
@@ -937,11 +937,11 @@ restano in serie (vincolo RAM e un solo database).
 
 - Respingimento nell'`esito` (`DatiRespingimentoModel`), materiali (`M`), intermediari (`TR`),
   carico-e-scarico (`T*aT`): gestori, Fase 4.
-- Firma e conservazione dell'XML del registro (`validaRegistro`, catena di digest di WinWaste): pezzo
+- Firma e conservazione dell'XML del registro (`validaRegistro`, catena di digest del gestionale precedente): pezzo
   a sé.
 - Variante `/soggetto-delegato/...` (consulente che trasmette per conto dei clienti): Fase 4,
   insieme ai gruppi.
 - Callback `X-ReplyTo` (servirebbe un endpoint pubblico).
-- Import delle registrazioni da RENTRI (WinWaste `FrmImportRenRegistrazioni`): Fase 3.
+- Import delle registrazioni da RENTRI (gestionale precedente `FrmImportRenRegistrazioni`): Fase 3.
 - Scadenze di trasmissione (Q2) e controllo dell'obbligo per categoria (Q1).
 - Abbinamento manuale carichi-scarichi (4.6): sostituirà la proposta FIFO di D6.

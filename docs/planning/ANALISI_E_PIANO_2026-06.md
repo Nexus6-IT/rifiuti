@@ -77,7 +77,7 @@ La doc `documentazione/02_analisi_competitiva.md` resta valida nelle strutture, 
 
 | Competitor | Posizionamento | Nota 2026 |
 |---|---|---|
-| **WinWaste** (NICA / Zucchetti) | Leader enterprise, 2.500+ clienti, filiera completa | Brand fortissimo, ecosistema Zucchetti/Digital HUB. UX tradizionale, no mobile-first, pricing opaco. |
+| **gestionale concorrente** (NICA / Zucchetti) | Leader enterprise, 2.500+ clienti, filiera completa | Brand fortissimo, ecosistema Zucchetti/Digital HUB. UX tradizionale, no mobile-first, pricing opaco. |
 | **Rifiutoo** (Sfridoo) | Challenger cloud per produttori iniziali + consulenti, 2.000+ clienti | **Ora nello Zucchetti Store** e integrato in ecosistema Magia Srl → **consolidamento con Zucchetti**. Pricing a *movimenti* (Essential 70/200 mov/anno, Custom Pro), pagamento annuale anticipato, entry tier mono-azienda/utente/device. È il rivale più vicino al target "micro-PMI semplice". |
 | **Ambiente.it / ECOS** (Terranova) | Leader utility/TARI, 12M+ utenti TARI | Enterprise, overkill per micro. |
 | **TeamSystem TS Waste** | Modulo rifiuti nell'ecosistema TeamSystem | Forza distributiva + cross-sell su base ERP esistente. |
@@ -165,7 +165,7 @@ Orizzonte realistico, con la consapevolezza che **non si arriva al 16/09/2026 co
 **Deliverable**: MVP funzionante e deployato in staging, FIR digitale end-to-end contro l'ambiente RENTRI di test.
 
 ### FASE 2 — Differenziazione (Mesi 3-6)
-**Obiettivo: 2-3 motivi reali per scegliere WasteFlow invece di Rifiutoo/WinWaste.**
+**Obiettivo: 2-3 motivi reali per scegliere WasteFlow invece di Rifiutoo/gestionale concorrente.**
 - [ ] **AI CER Assistant**: da descrizione rifiuto → codice CER suggerito (LLM + retrieval sul catalogo 842 CER già presente). Quick win ad alto impatto percepito.
 - [ ] **Compliance calendar intelligente**: scadenze personalizzate per azienda + alert proattivi (registri, MUD, autorizzazioni trasportatori).
 - [ ] **App autisti PWA mobile-first** (offline-capable): firma FIR in campo, GPS proximity, sync. Sfrutta il modulo task-assignment già impostato. PWA prima di nativa (costo/beneficio).
@@ -186,7 +186,7 @@ Orizzonte realistico, con la consapevolezza che **non si arriva al 16/09/2026 co
 - **Posizionamento per il consulente**: "Gestisci tutti i tuoi clienti rifiuti da un'unica piattaforma, con isolamento garantito per società e una dashboard che ti dà la visione d'insieme." Questa è anche la leva di pricing: piano-consulente con costo per società gestita, non per singola licenza.
 - **Tattica**: free tier per consulenti con pochi clienti, onboarding white-glove, content/SEO ("FIR digitale obbligatorio dal 16 settembre 2026: come adeguarsi"), webinar con associazioni di categoria.
 - **Espansione**: dalle aziende-clienti dei consulenti → micro-PMI self-service.
-- **Non** competere frontalmente sugli enterprise/utility (WinWaste/ECOS): perdente in partenza.
+- **Non** competere frontalmente sugli enterprise/utility (gestionale concorrente/ECOS): perdente in partenza.
 
 ### 4.2 Pricing (ipotesi da validare)
 - Allineato/inferiore a Rifiutoo ma con **pagamento mensile** (Rifiutoo è solo annuale anticipato = punto debole sfruttabile).

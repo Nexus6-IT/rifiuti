@@ -9,8 +9,8 @@
 **Tech Stack:** NestJS 10, `@sentry/node` 10, Jest 29 + ts-jest, Docker Compose v2, bash, PostgreSQL 16 (`postgres:16-alpine`), Gitea Actions (`appleboy/ssh-action@v1`), msmtp sul VPS.
 
 **Spec:**
-- `C:\Progetti\winwaste\docs\confronto-con-rifiuti.md` §4 punto 8, §7 Fase 0 ("Bugsink collegato; backup verificato")
-- `C:\Progetti\winwaste\docs\confronto-rifiuti\04-piattaforma-e-migrazione.md` §1.9 Backup, §1.10 Osservabilità, §1.11 Aggiornamenti, §1.12 Fuso orario, §6 raccomandazioni R1 (solo log `max-size`), R2, R3, R4(c)
+- `C:\Progetti\legacy-analisi\docs\confronto-con-rifiuti.md` §4 punto 8, §7 Fase 0 ("Bugsink collegato; backup verificato")
+- `C:\Progetti\legacy-analisi\docs\confronto-rifiuti\04-piattaforma-e-migrazione.md` §1.9 Backup, §1.10 Osservabilità, §1.11 Aggiornamenti, §1.12 Fuso orario, §6 raccomandazioni R1 (solo log `max-size`), R2, R3, R4(c)
 - Pattern infrastrutturali di Graziano (`C:\Users\manzo\.claude\CLAUDE.md`): Bugsink (DSN con chiave a 32 hex senza trattini, `http://<chiave>@bugsink:8000/<id>`), backup Fast Selling (dump accettato solo dopo un restore di prova in un DB temporaneo, mail se fallisce), lezione Gitea del 16/09 (dump troncato ma gzip valido, marcatore `PostgreSQL database dump complete`, `set -e` che salta la pulizia), log json-file (`max-size: "50m"`, `max-file: "3"`, mai logrotate/copytruncate).
 - Esito dei giri di revisione: `docs/superpowers/plans/confutazione-fase0/giro-1-esito.md`, `docs/superpowers/plans/confutazione-fase0/giro-2-esito.md`, `docs/superpowers/plans/confutazione-fase0/giro-3-esito.md`; decisioni aperte consolidate in `docs/superpowers/plans/confutazione-fase0/decisioni-per-graziano.md`
 

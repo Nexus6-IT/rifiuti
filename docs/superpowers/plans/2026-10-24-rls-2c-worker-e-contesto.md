@@ -18,7 +18,7 @@
 **Tech Stack:** NestJS 10, BullMQ, Prisma 5.22, PostgreSQL 16, Jest.
 
 **Spec:**
-- Decisioni di Graziano del 2026-10-23 e 2026-10-24 (`C:\Progetti\winwaste\docs\confronto-con-rifiuti.md`, ultime sezioni).
+- Decisioni di Graziano del 2026-10-23 e 2026-10-24 (`C:\Progetti\legacy-analisi\docs\confronto-con-rifiuti.md`, ultime sezioni).
 - Sezione "Cosa resta" di `apps/backend/src/infrastructure/persistence/README-tenant-transazione.md`.
 - Analisi del 2026-10-24, sezioni 3 e 8:
   - punto 9 sul codice fire-and-forget;

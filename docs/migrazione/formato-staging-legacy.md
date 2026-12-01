@@ -1,7 +1,7 @@
-# Formato di staging WinWaste (`winwaste-staging/1`)
+# Formato di staging gestionale precedente (`legacy-staging/1`)
 
-Lo staging e' la **frontiera fra estrazione e trasformazione** dell'import da WinWaste.NET
-(Fase 3). L'estrattore (`tools/import-winwaste`) legge da SQL Server e scrive questo formato;
+Lo staging e' la **frontiera fra estrazione e trasformazione** dell'import dal gestionale precedente
+(Fase 3). L'estrattore (`tools/import-legacy`) legge da SQL Server e scrive questo formato;
 l'analizzatore (`npm run migrazione:analizza`) e, dal blocco 2, il caricatore lo leggono.
 Il database dell'applicazione non vede mai i valori grezzi.
 
@@ -13,10 +13,10 @@ manifest e impronte. Nel database vanno solo i lotti (`lotti_import`) e, in 3.6,
 - Sulla **workstation** di chi estrae, mai sul VPS condiviso e mai nel repository.
 - Una cartella per archivio, col nome del database d'origine: `WW<ditta 4 cifre><anno 4 cifre>`
   (esempio `WW00012026` = ditta 0001, anno 2026).
-- `.gitignore` blocca `**/staging-winwaste/**` e `*.bak`; un test verifica che i pattern
+- `.gitignore` blocca `**/staging-legacy/**` e `*.bak`; un test verifica che i pattern
   funzionino e che la fixture sintetica NON sia ignorata. Consiglio: tenere gli staging in una
-  cartella `staging-winwaste/` fuori dal repo.
-- Le fixture sintetiche dei test stanno in `apps/backend/test/fixtures/winwaste/`
+  cartella `staging-legacy/` fuori dal repo.
+- Le fixture sintetiche dei test stanno in `apps/backend/test/fixtures/legacy/`
   (generate da `genera-fixture.ts`, deterministiche).
 
 ## Contenuto della cartella
@@ -39,7 +39,7 @@ WW00012026/
 ```
 
 Le prime sette sono il catalogo del blocco 1; le altre 17 sono state aggiunte dal pezzo I1
-(stesso formato `winwaste-staging/1`, un file per tabella). `RENesportazioni` si estrae **senza**
+(stesso formato `legacy-staging/1`, un file per tabella). `RENesportazioni` si estrae **senza**
 la colonna `DOCUMENTO` (il file XML inviato a RENTRI). `MUDAZ` e `MUDTERZI` sono nel catalogo
 ma stanno nel database MUD (`ww<azienda>MU<aa>`): l'estrazione di `WW<ditta><anno>` le salta,
 le estrarra' il pezzo I11.
@@ -52,12 +52,12 @@ ammessa (l'analizzatore lo dice nel rapporto); una tabella in piu' produce l'avv
 
 ```json
 {
-  "formato": "winwaste-staging/1",
+  "formato": "legacy-staging/1",
   "ditta": "0001",
   "anno": 2026,
   "databaseOrigine": "WW00012026",
   "estrattoIl": "2026-11-14T00:00:00.000Z",
-  "estrattore": { "nome": "import-winwaste", "versione": "1" },
+  "estrattore": { "nome": "import-legacy", "versione": "1" },
   "origine": {
     "versioneSqlServer": "16.0.4135.4",
     "collation": "Latin1_General_CI_AS",
@@ -85,8 +85,8 @@ ammessa (l'analizzatore lo dice nel rapporto); una tabella in piu' produce l'avv
 - `origine` (facoltativo, dal pezzo I1; assente negli staging del blocco 1): versione di SQL Server
   (`SERVERPROPERTY('ProductVersion')`), collation del database e `improntaSchema`, lo SHA-256 delle
   righe `tabella|colonna|tipo` effettivamente estratte nell'ordine del catalogo. Due archivi con lo
-  stesso schema hanno la stessa impronta; una versione di WinWaste con colonne diverse la cambia.
-  La versione di WinWaste NON si legge dal database (`VER` e' il lock ottimistico di riga): l'impronta
+  stesso schema hanno la stessa impronta; una versione del gestionale precedente con colonne diverse la cambia.
+  La versione del gestionale precedente NON si legge dal database (`VER` e' il lock ottimistico di riga): l'impronta
   dello schema la sostituisce, in attesa del primo `.bak` reale.
 - L'**impronta del manifest** (SHA-256 di `manifest.json`) e' il `hash_staging` che finira' in
   `lotti_import`.
@@ -123,14 +123,14 @@ Ogni riga e' un **array JSON** di valori nell'ordine di `colonne`:
 |---|---|
 | `CARTELLA_NON_VALIDA` | la cartella non esiste o non e' una cartella |
 | `MANIFEST_ASSENTE` / `MANIFEST_NON_VALIDO` | manifest mancante, non JSON o con campi errati |
-| `FORMATO_SCONOSCIUTO` | `formato` diverso da `winwaste-staging/1` |
+| `FORMATO_SCONOSCIUTO` | `formato` diverso da `legacy-staging/1` |
 | `ARCHIVIO_INCOERENTE` | ditta, anno, database d'origine e nome cartella non coincidono |
 | `FILE_ASSENTE` | un file dichiarato non c'e' |
 | `HASH_NON_CORRISPONDE` | l'impronta del file e' diversa da `sha256` |
 | `RIGHE_NON_CORRISPONDENTI` | le righe lette sono diverse da `righe` |
 
 Sono **avvisi**, non errori: `COLONNA_MANCANTE` (colonna documentata assente dal manifest),
-`COLONNA_NON_DOCUMENTATA` (colonna in piu': le versioni di WinWaste cambiano lo schema),
+`COLONNA_NON_DOCUMENTATA` (colonna in piu': le versioni del gestionale precedente cambiano lo schema),
 `TABELLA_NON_DOCUMENTATA`.
 
 La lettura (`leggi`) e' in streaming. Una riga illeggibile diventa uno **scarto** con il
@@ -140,7 +140,7 @@ numero di riga e la lettura prosegue: `RIGA_JSON_MALFORMATA`, `RIGA_NON_ARRAY`,
 ## Fonte delle colonne
 
 Schema reale ricavato il 14/11/2026 dai database modello dell'installer
-(`docs/schema-db-winwaste.md` del progetto WinWaste: 157 tabelle, nessuna foreign key, quasi
+(`docs/schema-db-legacy.md` del progetto gestionale precedente: 157 tabelle, nessuna foreign key, quasi
 tutto `varchar` con default `''`). Differenze che contano per chi legge lo staging:
 
 - `MOVIMENTI` e `FORMULARI` hanno le stesse 101 colonne ma tipi diversi: `STATO` varchar(5)
@@ -176,7 +176,7 @@ colonne del database di un cliente (che puo' avere tipi piu' larghi, vedi sopra)
 
 ## Estrazione da SQL Server
 
-`tools/import-winwaste` (README proprio) legge da un SQL Server con un login di **sola
+`tools/import-legacy` (README proprio) legge da un SQL Server con un login di **sola
 lettura** (rifiuta chi puo' scrivere) e scrive questo formato. Il nucleo senza driver sta in
 `apps/backend/src/application/migrazione/estrazione/` ed e' sempre testato; il driver `mssql`
 sta solo nel tool. La prova contro un SQL Server vero e' opt-in (`WASTEFLOW_TEST_MSSQL=1`).

@@ -3,7 +3,7 @@
 Redatto il 2026-11-18 sera. Base: `origin/master` @ `e9a61ae5` (letto con `git show`, sola lettura).
 Contratto: `docs/contracts/rentri/formulari.yaml` del repo (OpenAPI scaricato da `demoapi.rentri.gov.it`, versioni 1.0.20260707–20260909). Le righe del contratto citate sotto sono quelle del file su master.
 
-Fonti WinWaste: `~/Progetti/winwaste/docs/rentri/02-endpoint-e-flussi.md` (WW-02), `03-aggancio-a-winwaste.md` (WW-03), `04-confronto-con-rifiuti.md` (WW-04). Piani precedenti: `docs/superpowers/plans/2026-07-26-r3-ciclo-completo.md` (R3, che rimanda queste operazioni a un «R3-bis» mai scritto), `docs/audits/rentri-divario-2026-09-10.md`.
+Fonti gestionale precedente: `~/Progetti/legacy-analisi/docs/rentri/02-endpoint-e-flussi.md` (WW-02), `03-aggancio-a-legacy.md` (WW-03), `04-confronto-con-rifiuti.md` (WW-04). Piani precedenti: `docs/superpowers/plans/2026-07-26-r3-ciclo-completo.md` (R3, che rimanda queste operazioni a un «R3-bis» mai scritto), `docs/audits/rentri-divario-2026-09-10.md`.
 
 ---
 
@@ -74,9 +74,9 @@ Legenda: **FATTO** = raggiungibile da HTTP o da un job; **PARZIALE**; **SOLO CLI
 
 ---
 
-## 3. Comportamento WinWaste da replicare
+## 3. Comportamento gestionale precedente da replicare
 
-| Funzione | WinWaste | Riferimento |
+| Funzione | gestionale precedente | Riferimento |
 |---|---|---|
 | Quantità | `WW_AggiungiQuantita` → `POST /{fir}/quantita` `{quantita{valore,unita_misura}, verificato_in_partenza, numero_colli, rinfusa}`. I m³ vengono moltiplicati per 1000 e inviati in litri | WW-02 §1.7 e §2b.3; WW-03 §3.2 (riga `netto`/`volu`+`um`) |
 | Trasporto | `WW_AggiungiDatiTrasportoTerreste`: targhe e percorso in maiuscolo → `POST /{fir}/trasporto`. Nome e cognome del conducente si separano sull'**ultimo spazio** della descrizione autista. Data locale → UTC | WW-02 §2b.3; WW-03 §3.2 (riga `autist`/`mez`/`rim`) |
@@ -92,14 +92,14 @@ Legenda: **FATTO** = raggiungibile da HTTP o da un job; **PARZIALE**; **SOLO CLI
 | Trasmissione pericolosi | `WW_TrasmettiFir_04`: prima `estrai` dall'xFIR, poi `POST trasmissioni/operatore/{sito}`. Risposta sincrona `{identificativo}`. Elenco e annullamento | WW-02 §2b.10; form `InviaXFIR` «Trasmissione xFIR (art. 15 c.3 DM 59/2023) e quarta copia» (WW-03 §1.2) |
 | Dove salva | Non salva la transazione del FIR. Rilegge lo stato ogni volta. Tiene una cache in `XRENTRIFORMULARI` (con `QUARTACOPIA`, `INVIATORENTRI`) e `XRENTRIFIRTRASMESSI` (id della trasmissione, `XSEANNULLATO`) | WW-03 §4.1-4.2 |
 
-**Difetti di WinWaste da non copiare** (WW-02 §5, WW-03 §6)
+**Difetti del gestionale precedente da non copiare** (WW-02 §5, WW-03 §6)
 - `WW_AttendiEsitoFir` non legge `/result`.
 - Path di conferma della copia digitale in maiuscolo.
 - Ogni invio di quarta copia e di trasmissione parte anche verso `service.nica.it` (call-home).
 - `SettaRentriFIR` costruisce un SQL senza virgole (`InviaXFIR.cs:3323`).
 - Nessun salvataggio del `transazione_id`.
 
-**Differenze volute rispetto a WinWaste**
+**Differenze volute rispetto al gestionale precedente**
 - Ogni operazione del viaggio si registra in uno storico locale con la transazione e l'esito.
 - La disponibilità di un'operazione la decide sempre `/azioni`, mai una deduzione locale.
 
@@ -189,7 +189,7 @@ Tutte le FK sono composte `(fir_id, tenant_id)`, come `FIRAllegatoRentri`. Ogni 
 - `t` → kg (×1000), m³ → litri (×1000). Oggi il dominio ha `kg/litri/t` (`domain/fir/value-objects/quantita.ts`), il contratto solo `kg/l` (WW-04 §3 riga 13).
 - Massimo 4 decimali (`QuantitaKgModel`). Arrotondamento esplicito, nessun troncamento silenzioso.
 - Date in ISO 8601 UTC.
-- Nome e cognome del conducente in campi separati, **non** spezzati sull'ultimo spazio come fa WinWaste: è ambiguo con i cognomi composti.
+- Nome e cognome del conducente in campi separati, **non** spezzati sull'ultimo spazio come fa gestionale precedente: è ambiguo con i cognomi composti.
 
 **Controller**: estende `rentri-fir-lifecycle.controller.ts` (`rentri/fir/:id/...`). Rotte nuove:
 - `POST quantita`, `POST trasporto`, `POST firma-partenza`.
@@ -328,7 +328,7 @@ Regole comuni a ogni pezzo:
 
 ### P10 — Quarta copia digitale (M)
 - **T0** Migration `fir_copie_rentri` + RLS (catalogo 92).
-- **T1** Destinatario: `CaricaQuartaCopiaUseCase` = ultimo xFIR (P9) → `copia-digitale/caricamento/{numero_fir}`. Precondizioni del contratto (r. 3731): FIR `Accettato`/`RespintoAccettatoParzialmente`, unità locale R/D/centro di raccolta, tenant destinatario. Un 400 «già caricata» → cerca la copia esistente (come WinWaste) e la registra, senza errore.
+- **T1** Destinatario: `CaricaQuartaCopiaUseCase` = ultimo xFIR (P9) → `copia-digitale/caricamento/{numero_fir}`. Precondizioni del contratto (r. 3731): FIR `Accettato`/`RespintoAccettatoParzialmente`, unità locale R/D/centro di raccolta, tenant destinatario. Un 400 «già caricata» → cerca la copia esistente (come il gestionale precedente) e la registra, senza errore.
 - **T2** Produttore/trasportatore: elenco `copia-digitale/conferma/{cf}` + `PUT copia-digitale/conferma/{sito}/{id}?ruolo=`, uno per ogni ruolo in cui il CF compare.
 - **T3** Riconciliazione: copie da confermare segnalate (nessuna conferma automatica). Rotte, FE («Restituisci la copia» / «Conferma la copia ricevuta»), E2E.
 
@@ -362,8 +362,8 @@ Regole comuni a ogni pezzo:
    - risposta di `copia-digitale/caricamento` per un FIR nato nell'AVI;
    - obbligo di trasmissione per un FIR pericoloso già nell'AVI (vedi punto 3);
    - path di stato dedicati.
-3. **Trasmissione dei pericolosi per FIR già nell'area di interscambio.** Non è chiaro se l'obbligo valga anche per FIR creati con `POST /`, i cui dati l'ente ha già. WinWaste trasmette comunque (form `InviaXFIR`). Fonti secondarie indicano che produttori, trasportatori e destinatari trasmettono i dati dei FIR digitali dei pericolosi, e che le sanzioni risulterebbero sospese; date e termini sono cambiati più volte ([Orizzonte Scuola](https://www.orizzontescuola.it/rentri-fir-digitale-obbligatorio-dal-16-settembre-2026-cosa-devono-fare-le-scuole-9-guide/), [Assolombarda](https://www.assolombarda.it/servizi/ambiente/documenti/presentazione-fir-digitale-albo-nazionale-gestori-ambientali), [CCIAA Bologna](https://www.bo.camcom.gov.it/sites/default/files/ambiente/20241022%20slide%20registr_fir_servizi_supporto.pdf)). Il termine dell'avviso P12 va preso dal D.M. 59/2023 e dai decreti direttoriali, non da queste fonti.
-4. **Quarta copia per FIR nati nell'AVI.** Stessa incertezza: il contratto la descrive come «chiusura del ciclo di vita mediante invio dell'xFIR». P10 segue WinWaste e prevede la conferma sulla demo.
+3. **Trasmissione dei pericolosi per FIR già nell'area di interscambio.** Non è chiaro se l'obbligo valga anche per FIR creati con `POST /`, i cui dati l'ente ha già. gestionale precedente trasmette comunque (form `InviaXFIR`). Fonti secondarie indicano che produttori, trasportatori e destinatari trasmettono i dati dei FIR digitali dei pericolosi, e che le sanzioni risulterebbero sospese; date e termini sono cambiati più volte ([Orizzonte Scuola](https://www.orizzontescuola.it/rentri-fir-digitale-obbligatorio-dal-16-settembre-2026-cosa-devono-fare-le-scuole-9-guide/), [Assolombarda](https://www.assolombarda.it/servizi/ambiente/documenti/presentazione-fir-digitale-albo-nazionale-gestori-ambientali), [CCIAA Bologna](https://www.bo.camcom.gov.it/sites/default/files/ambiente/20241022%20slide%20registr_fir_servizi_supporto.pdf)). Il termine dell'avviso P12 va preso dal D.M. 59/2023 e dai decreti direttoriali, non da queste fonti.
+4. **Quarta copia per FIR nati nell'AVI.** Stessa incertezza: il contratto la descrive come «chiusura del ciclo di vita mediante invio dell'xFIR». P10 segue gestionale precedente e prevede la conferma sulla demo.
 5. **Doppio ciclo di vita locale/ente.** P3 e P8 toccano il collegamento fra azioni locali (`emetti`, `presaInCarico`, CONSEGNATO) e stato ente. Rischio di regressione sul flusso cartaceo e sui FIR non legati: test di non regressione obbligatori in P3 e P8.
 6. **Trasbordo parziale bloccato** dal collegamento scorta → emissione, che oggi non esiste. Se il Piano B pezzo 7 non entra prima, P7 slitta. Gli altri pezzi no.
 7. **Firma in attesa con l'utente lontano dal telefono.** P1 la rende riprendibile, ma una sessione che scade richiede di ripartire. Il FE deve dirlo chiaramente.
@@ -383,13 +383,13 @@ Ognuna ha l'opzione consigliata per prima.
 
 **D2 — Quantità e trasporto: quando si inviano?**
 - (Consigliata) Alla creazione se sono già noti, poi `/quantita` e `/trasporto` per completare o correggere.
-- Sempre dopo la creazione, con i due endpoint (come i passi separati di WinWaste).
+- Sempre dopo la creazione, con i due endpoint (come i passi separati del gestionale precedente).
 - Solo alla creazione: un FIR senza quantità non si trasmette.
 
 **D3 — Conducente: come si registra?**
 - (Consigliata) Nome e cognome come testo sulla tratta del FIR, precompilati dall'ultima tratta dello stesso automezzo.
-- Anagrafica degli autisti per trasportatore (come la tabella `autisti` di WinWaste), con scelta da elenco.
-- Un campo unico «conducente», spezzato sull'ultimo spazio come WinWaste.
+- Anagrafica degli autisti per trasportatore (come la tabella `autisti` del gestionale precedente), con scelta da elenco.
+- Un campo unico «conducente», spezzato sull'ultimo spazio come il gestionale precedente.
 
 **D4 — Invio a dispositivo (`invia-a-dispositivo`).**
 - (Consigliata) Non ora: si resta sulla firma remota `ca-rentri` decisa in R3, e P13 si fa dopo la prova demo.
@@ -414,7 +414,7 @@ Ognuna ha l'opzione consigliata per prima.
 **D8 — Copie cartacee (P11).**
 - (Consigliata) Ultimo pezzo della catena, dopo la quarta copia.
 - Insieme alla quarta copia, nello stesso pezzo.
-- Non farle: in WinWaste non hanno un flusso.
+- Non farle: nel gestionale precedente non hanno un flusso.
 
 ---
 

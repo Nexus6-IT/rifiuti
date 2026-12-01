@@ -7,7 +7,7 @@
 > Postgres, e2e) restano **uno alla volta** sulla macchina (16 GB di RAM): il parallelo è fra branch,
 > non fra processi. Vedi «Ordine e PR» in fondo.
 
-**Obiettivo.** Produrre dai movimenti del registro quattro comunicazioni che WinWaste genera e
+**Obiettivo.** Produrre dai movimenti del registro quattro comunicazioni che il gestionale precedente genera e
 WasteFlow non ha ancora:
 
 - **4.9c CONOU** (oli minerali usati): file `Movi.txt`, testo a larghezza fissa, 299 caratteri per
@@ -26,9 +26,9 @@ e «dati modificati dopo l'invio» come in 4.9a.
 **Decisione di Graziano (14/11).** Si costruiscono 4.9c, 4.9d, 4.9e e 4.9f adesso, senza un file
 reale e senza la specifica ufficiale. Quindi:
 
-1. ogni export ricavato da WinWaste è marcato **nell'interfaccia e nel manifest** come «tracciato
-   ricavato da WinWaste, da confermare con un file reale»;
-2. i difetti di WinWaste (es. COBAT, `tlegrap`/`tnolegrap` del trasportatore) **si correggono**, non
+1. ogni export ricavato dal gestionale precedente è marcato **nell'interfaccia e nel manifest** come «tracciato
+   ricavato dal gestionale precedente, da confermare con un file reale»;
+2. i difetti del gestionale precedente (es. COBAT, `tlegrap`/`tnolegrap` del trasportatore) **si correggono**, non
    si copiano, con una nota nel codice e nel manifest;
 3. le inferenze (code page, nome file, unità di misura, progressivi) diventano **costanti o
    parametri isolati e documentati**, ognuno con un test che lo nomina;
@@ -40,7 +40,7 @@ reale e senza la specifica ufficiale. Quindi:
 
 - **Dominio puro** (`domain/comunicazioni/`): un modulo per tracciato (`conou/`, `cobat/`, `orr/`) più
   `orso/` esteso; un modulo comune `fisso/` per i campi a larghezza fissa e la codifica Windows-1252;
-  `regioni-istat.ts` (codice numerico e lettera di WinWaste). Ogni tracciato implementa
+  `regioni-istat.ts` (codice numerico e lettera del gestionale precedente). Ogni tracciato implementa
   `TracciatoComunicazione` e si registra in `registro-tracciati.ts`.
 - **Tre tabelle laterali nuove, con RLS** (PR A, unica migration): dati del tracciato per movimento,
   dati per le comunicazioni delle sedi delle ditte (controparti), configurazione delle comunicazioni
@@ -58,27 +58,27 @@ reale e senza la specifica ufficiale. Quindi:
 
 ## Fonti
 
-- Tracciati ricavati dal decompilato di WinWaste il 14/11 (alta confidenza su layout e regole, marcate
+- Tracciati ricavati dal decompilato del gestionale precedente il 14/11 (alta confidenza su layout e regole, marcate
   **[codice]**; le altre **[inferenza]**):
-  - `/home/graziano/Progetti/winwaste/docs/comunicazioni-conou.md` (CONOU 2023, 25 campi di cui uno
+  - `/home/graziano/Progetti/legacy-analisi/docs/comunicazioni-conou.md` (CONOU 2023, 25 campi di cui uno
     di riserva non scritto, 299 caratteri);
-  - `/home/graziano/Progetti/winwaste/docs/comunicazioni-cobat.md` (struct `cob` 1409 + coda 219);
-  - `/home/graziano/Progetti/winwaste/docs/orso-dettagliata.md` (`I`/`C`/`Inew`, `c8` = codice ARPA,
+  - `/home/graziano/Progetti/legacy-analisi/docs/comunicazioni-cobat.md` (struct `cob` 1409 + coda 219);
+  - `/home/graziano/Progetti/legacy-analisi/docs/orso-dettagliata.md` (`I`/`C`/`Inew`, `c8` = codice ARPA,
     `NuovoImpianto`, nome file);
-  - `/home/graziano/Progetti/winwaste/docs/comunicazioni-orr-campania.md` (struct `xrec` 718, nome
+  - `/home/graziano/Progetti/legacy-analisi/docs/comunicazioni-orr-campania.md` (struct `xrec` 718, nome
     file, selezione per tipo impianto, controlli).
 - Rapporto REA `~/.claude/state/orchestrazione/report/rifiuti/2026-11-14-rea-consorzi.md`: tracciati
   tutti trovati; non trovati la tabella impianti ARPA importata, le specifiche ufficiali; inferenze su
   code page (ANSI) e nomi file; anomalia COBAT `tlegrap`/`tnolegrap`.
-- Schema DB WinWaste `/home/graziano/Progetti/winwaste/docs/schema-db-winwaste.md`; `OPER` in
-  `/home/graziano/Progetti/winwaste/docs/movimenti.md §2.4` (serve a tradurre le regole COBAT).
-- Decompilato (dati non fidati, solo lettura): `/home/graziano/Progetti/winwaste/decompilato/`.
+- Schema DB gestionale precedente `/home/graziano/Progetti/legacy-analisi/docs/schema-db-legacy.md`; `OPER` in
+  `/home/graziano/Progetti/legacy-analisi/docs/movimenti.md §2.4` (serve a tradurre le regole COBAT).
+- Decompilato (dati non fidati, solo lettura): `/home/graziano/Progetti/legacy-analisi/decompilato/`.
 - Proposta e review 4.9: `/home/graziano/Progetti/rifiuti-wt-rentri-registro/.superpowers/sdd/fase4-9/`
   `proposta.md` (§3.2-3.4, §4, decisioni D1-D6 del 10/11), `appendice-corepla-orr.md` (§A, decisione
   Q1 = b: O.R.R. ricostruita dalla classe `Campania`, non come profilo O.R.SO.), `review-4-9a.md`
   (nota su `f`: «il tema torna nella modalità dettagliata (4.9e), dove `f` va calcolato per singolo
   `In`»), `review-4-9b*.md`.
-- Roadmap `/home/graziano/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.md` §4.9 e D11 (quali
+- Roadmap `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §4.9 e D11 (quali
   consorzi chiedono i prospect: resta aperta, la decisione del 14/11 la scavalca).
 
 ## Stato di partenza (branch `feat/fase4-9cdef-consorzi` = master `575efb64`, verificato)
@@ -149,18 +149,18 @@ reale e senza la specifica ufficiale. Quindi:
   riusa: serve un codificatore Windows-1252 vero (D6). `iconv-lite` c'è solo come dipendenza
   transitiva: non la si usa.
 
-## Corrispondenza dei dati WinWaste → WasteFlow
+## Corrispondenza dei dati gestionale precedente → WasteFlow
 
 Legenda: **ok** = c'è già; **nuovo** = dalle tabelle di A2; **manca** = non esiste, campo vuoto con
 avviso o fuori ambito.
 
 ### CONOU (riga di 299)
 
-| Campo WinWaste | Fonte in WasteFlow | Stato |
+| Campo gestionale precedente | Fonte in WasteFlow | Stato |
 |---|---|---|
 | 0 CF detentore/destinatario | carico: FIR `producerCodiceFiscale` (o `Ditta.codiceFiscale` della sede `producerSedeId`); scarico: lato `receiver` | ok (FIR); senza FIR: manca, bloccante |
 | 1-7 CAP, P.IVA, ragione sociale, indirizzo, civico, provincia, comune | `SedeDitta` della sede del FIR, `Ditta` | ok |
-| 8 ATECO (`NN.NN.NN`; `0000` se privato) | `anagrafica_comunicazioni_sede.codice_ateco` della sede controparte | **nuovo**, bloccante se manca (come WinWaste) |
+| 8 ATECO (`NN.NN.NN`; `0000` se privato) | `anagrafica_comunicazioni_sede.codice_ateco` della sede controparte | **nuovo**, bloccante se manca (come il gestionale precedente) |
 | 9 ISTAT 9 = `0` + regione 2 cifre + comune 6 | `IstatComune` risolto da comune+provincia, oppure `codice_istat_comune` della tabella nuova; regione da `IstatProvincia.regione` → `regioni-istat.ts` | ok + **nuovo** (forzatura) |
 | 11 codice deposito (3-10 car.) | `configurazione_comunicazione_sede` (CONOU, `codiceDeposito`) | **nuovo**, bloccante |
 | 12 data registrazione | `movementDate` (giorno di Roma) | ok |
@@ -170,7 +170,7 @@ avviso o fuori ambito.
 | 18 targa | `FIR.carrierVehiclePlate`, spazi tolti, ≤ 8 | ok |
 | 19 CER | `cerCode` (sole cifre) | ok |
 | 20 percentuale olio ×100 | `dati_tracciato_movimento` CONOU (`percentualeOlio`) o predefinito per CER della sede | **nuovo** |
-| 21 protocollo registro | numero progressivo del movimento nel registro (`progressiveNumber`) | ok [inferenza: in WinWaste è `PROT1`] |
+| 21 protocollo registro | numero progressivo del movimento nel registro (`progressiveNumber`) | ok [inferenza: nel gestionale precedente è `PROT1`] |
 | 22 quantità kg con segno | `kg` del lettore, negata per scarico interno | ok |
 | 23 prodotto `A B C E G` | dati del movimento, o predefinito per CER, o unico ammesso dalla tabella CER → prodotti (`OLIOtiporif`) | **nuovo** |
 | 24 causale `B E U M D L` | derivata (carico → `E`, scarico → `U`) con forzatura nei dati del movimento | ok + **nuovo** |
@@ -180,7 +180,7 @@ avviso o fuori ambito.
 | Campo | Fonte | Stato |
 |---|---|---|
 | `dtreg`, `dtfor`, `dtcon` | `movementDate`, `FIR.transportDate`, `FIR.actualArrivalDate` (vuota → `dtreg`) | ok |
-| `progdta` (6) | **inferenza isolata** (D9, domanda Q1): WinWaste smette al 2025 | parametro |
+| `progdta` (6) | **inferenza isolata** (D9, domanda Q1): gestionale precedente smette al 2025 | parametro |
 | `codazi` (16) | CF (o P.IVA) del soggetto esterno, precedenza destinatario > trasportatore > produttore | ok |
 | `tipmov`, `causa` | funzioni pure da verso, ruolo MUD, operazione R/D, trasportatore esterno (D10) con forzatura | ok + **nuovo** |
 | `targa` | `FIR.carrierVehiclePlate` | ok |
@@ -214,11 +214,11 @@ avviso o fuori ambito.
 | E destinatario + autorizzazione (data, numero) + tipo impianto | FIR receiver, `Destinatario.numeroAutorizzazione`; data dalla tabella nuova; se il destinatario siamo noi: `AutorizzazioneImpianto` scelta nella configurazione della sede | ok + **nuovo** |
 | attività per movimento (`STO`, `SMA`, `REC`, `FRA`, `ROT`, `AUT`) | tipo impianto della sede (configurazione) + operazione R/D; `FRA`/`ROT`/`AUT` per movimento nei dati del tracciato | **nuovo** |
 
-## Difetti e stranezze di WinWaste da NON copiare
+## Difetti e stranezze del gestionale precedente da NON copiare
 
 1. **COBAT, trasportatore:** `tlegrap`/`tnolegrap` riempiti con descrizione e ISTAT dell'unità locale
    invece di cognome e nome (`ComuCou:2388-2389`). Si scrivono cognome e nome del legale rappresentante
-   come per gli altri blocchi (vuoti se non noti). Nota nel codice (`// Differenza voluta da WinWaste`)
+   come per gli altri blocchi (vuoti se non noti). Nota nel codice (`// Differenza voluta dal gestionale precedente`)
    e nel manifest.
 2. **COBAT, progressivo:** la formula `base + movimenti.cod` è definita solo fino al 2025 («ERRORE 245»
    dopo) e non è unica oltre 100 000 movimenti (`Debugger.Break` inerte). Non si copia: D9 e Q1.
@@ -239,7 +239,7 @@ avviso o fuori ambito.
 
 ## Inferenze isolate (costanti o parametri)
 
-Ogni voce ha un nome, un file, un commento `// INFERENZA (WinWaste, 14/11): …` e un test che la nomina,
+Ogni voce ha un nome, un file, un commento `// INFERENZA (gestionale precedente, 14/11): …` e un test che la nomina,
 così all'arrivo di un file reale si cambia in un punto solo.
 
 | Nome | File | Valore | Base |
@@ -249,10 +249,10 @@ così all'arrivo di un file reale si cambia in un punto solo.
 | `NOME_FILE_CONOU` | `conou/costanti.ts` | `Movi.txt` | `ComuCou_Load:1672` |
 | `NOME_FILE_COBAT` | `cobat/costanti.ts` | `Movcob.txt` | `ComuCou_Load:1665` |
 | `nomeFileOrr()` | `orr/nome-file.ts` | `<prov><ul4><mese2><aa><attività>.txt` | `Campania:nomefile`; esempio solo ricostruito |
-| `codiceUnitaLocaleOrr()` | `orr/nome-file.ts` | `progressivoMud` a 4 cifre | WinWaste usa la parte dopo il punto del codice `ul`: in WasteFlow non esiste |
+| `codiceUnitaLocaleOrr()` | `orr/nome-file.ts` | `progressivoMud` a 4 cifre | il gestionale precedente usa la parte dopo il punto del codice `ul`: in WasteFlow non esiste |
 | `MOLTIPLICATORE_QUANTITA_ORR` | `orr/costanti.ts` | `1000` (kg → g) | `b2 = netto × 1000`, unità non verificata |
-| `progressivoCobat()` | `cobat/progressivo.ts` | D9 | formula WinWaste ferma al 2025 |
-| `REGIONE_LETTERA` | `regioni-istat.ts` | `A01 B02 C07 D03 E04 F05 G06 I08 L11 M09 N10 O12 P15 Q13 R14 S16 T17 U18 V19 Z20` | tabella `PROVINCE.REG` di WinWaste |
+| `progressivoCobat()` | `cobat/progressivo.ts` | D9 | formula il gestionale precedente ferma al 2025 |
+| `REGIONE_LETTERA` | `regioni-istat.ts` | `A01 B02 C07 D03 E04 F05 G06 I08 L11 M09 N10 O12 P15 Q13 R14 S16 T17 U18 V19 Z20` | tabella `PROVINCE.REG` del gestionale precedente |
 | `PERCENTUALE_OLIO_MASSIMA` | `conou/costanti.ts` | `9999` (4 cifre ×100) | il vecchio tracciato fermava a 8499; il 2023 non ha limite nel codice |
 | `CODA_COBAT_DOPO_2009` | `cobat/costanti.ts` | 185 spazi + 32 + CRLF | anni ≤ 2009 fuori ambito |
 | `ATECO_PRIVATO_CONOU` | `conou/costanti.ts` | `0000` | `tipaz='P'` |
@@ -284,7 +284,7 @@ così all'arrivo di un file reale si cambia in un punto solo.
   - COBAT: `campagnaPredefinita` (codice 2, descrizione 30), `pgfPerCer`;
   - ORSO: `modalita` (`NORMALE` | `DETTAGLIATA`, predefinita `NORMALE`);
   - ORR: `tipoImpianto` (`STO`, `SMA`, `REC`, `R/S`, `AUT`, `ROT`, `FRA`), `autorizzazioneImpiantoId`,
-    `atecoProduttoreMancanteComeZero` (l'`atec00` di WinWaste), `usaAutorizzazioniPredefinite` (`sino`).
+    `atecoProduttoreMancanteComeZero` (l'`atec00` del gestionale precedente), `usaAutorizzazioniPredefinite` (`sino`).
 - **D5. Una sola migration additiva**, nella PR A, per le tre tabelle (B, C, D non toccano lo schema):
   `20261114130000_comunicazioni_tracciati`. RLS ENABLE + FORCE, policy `isolamento_azienda` e
   `sola_lettura`, conteggio `rls-catalogo` 84 → 87, modelli in `prisma-rls.extension.ts`.
@@ -294,20 +294,20 @@ così all'arrivo di un file reale si cambia in un punto solo.
   è un avviso **bloccante** con movimento e campo. Nessuna dipendenza nuova. Il contenuto resta salvato
   come testo in `comunicazioni_consorzi.contenuto`; si codifica allo scaricamento.
 - **D7. Il contratto dei tracciati si estende in modo additivo:** `TracciatoComunicazione` riceve
-  `codifica: 'utf-8' | 'windows-1252'` e `affidabilita: 'UFFICIALE' | 'RICAVATO_WINWASTE'` più
+  `codifica: 'utf-8' | 'windows-1252'` e `affidabilita: 'UFFICIALE' | 'RICAVATO_LEGACY'` più
   `notaAffidabilita: string`. O.R.SO. normale = `UFFICIALE`; dettagliata = `UFFICIALE` (XSD ufficiale)
-  con nota «identificazione dei soggetti ricavata da WinWaste»; CONOU, COBAT, O.R.R. =
-  `RICAVATO_WINWASTE`. Versioni: `Movi2023-ww1`, `Movcob-ww1`, `xrec718-ww1` (il suffisso `ww` dice che
-  vengono da WinWaste; la conferma su file reale produrrà `-1` senza `ww`).
+  con nota «identificazione dei soggetti ricavata dal gestionale precedente»; CONOU, COBAT, O.R.R. =
+  `RICAVATO_LEGACY`. Versioni: `Movi2023-ww1`, `Movcob-ww1`, `xrec718-ww1` (il suffisso `ww` dice che
+  vengono dal gestionale precedente; la conferma su file reale produrrà `-1` senza `ww`).
 - **D8. Marcatura «da confermare» in tre punti:** (a) banner fisso nella scheda del tracciato e
   etichetta nello storico; (b) **manifest** scaricabile accanto al file (`GET :id/manifest`, testo UTF-8:
   tracciato, versione, affidabilità, nota, hash, periodo, sede, numero record, avvisi non bloccanti,
-  differenze volute da WinWaste, inferenze usate); (c) campo `affidabilita` nella `ComunicazioneVista`.
+  differenze volute dal gestionale precedente, inferenze usate); (c) campo `affidabilita` nella `ComunicazioneVista`.
   **Nel file non si scrive nulla di estraneo** (un commento romperebbe un tracciato a larghezza fissa).
 - **D9. COBAT, progressivo** (`progdta`, 6 cifre): proposta Q1 = progressivo del movimento nel registro
   (`progressiveNumber`), unico per anno e registro; se due registri della stessa sede entrano nello
   stesso file, numerazione 1..n nell'ordine del file; oltre 999 999 avviso bloccante. Funzione isolata.
-- **D10. COBAT, `tipmov` e `causa` tradotti dalle `OPER` di WinWaste** (`movimenti.md §2.4`) in termini
+- **D10. COBAT, `tipmov` e `causa` tradotti dalle `OPER` del gestionale precedente** (`movimenti.md §2.4`) in termini
   WasteFlow, funzione pura con tabella esplicita e forzatura per movimento:
   - carico, ruolo `PRODOTTO` → `2` (WW 10, 22);
   - carico, ruolo `RICEVUTO_DA_TERZI` → `3`, oppure `6` se il trasportatore non siamo noi (WW 20);
@@ -321,11 +321,11 @@ così all'arrivo di un file reale si cambia in un punto solo.
   «Trasportatore siamo noi» = CF o P.IVA del vettore del FIR uguale a quelli del `Tenant`.
 - **D11. CONOU, causale e segno:** carico → `E`, scarico → `U`; `B`, `M`, `L`, `D` solo per forzatura
   nei dati del movimento; `scaricoInterno: true` nega la quantità. La sostituzione «bonifica» di
-  WinWaste (detentore → comune di raccolta) si fa solo con forzatura esplicita (`causale = 'B'` +
+  gestionale precedente (detentore → comune di raccolta) si fa solo con forzatura esplicita (`causale = 'B'` +
   `comuneRaccolta` ISTAT + indirizzo), mai dedotta.
 - **D12. O.R.SO. dettagliata come modalità della stessa comunicazione O.R.SO.** (stesso consorzio
   `ORSO`, stesso XSD), tracciato `ImpiantoMesi` con versione `1-dettagliata`; la modalità si sceglie
-  nella configurazione della sede (D4) e l'anteprima la mostra. Resta **annuale** come 4.9a (WinWaste
+  nella configurazione della sede (D4) e l'anteprima la mostra. Resta **annuale** come 4.9a (gestionale precedente
   lavora a mesi interi; O.R.SO. accetta l'anno con i mesi come nodi). Soggetti:
   - conferitore/destinatario = sede del FIR (`producerSedeId` per i carichi, `receiverSedeId` per gli
     scarichi); senza sede sul FIR → avviso bloccante `SOGGETTO_NON_IDENTIFICATO` con i movimenti;
@@ -334,17 +334,17 @@ così all'arrivo di un file reale si cambia in un punto solo.
   - `Extra` non si scrive in modalità dettagliata [da verificare sulla guida v2.5 al task E1].
 - **D13. O.R.R., un file per (sede, attività)**: una riga di `comunicazioni_consorzi` per file
   (consorzio `ORR`, tracciato `xrec718-<attività>`), così idempotenza, hash, storico e «segna inviata»
-  restano per file. Solo **mesi interi** (dal giorno 1 all'ultimo giorno), stesso anno, come WinWaste.
+  restano per file. Solo **mesi interi** (dal giorno 1 all'ultimo giorno), stesso anno, come il gestionale precedente.
   Solo sedi in Campania (provincia ISTAT 061-065); per il file `T` almeno produttore o destinatario in
   Campania. Le attività `FRA`/`ROT`/`AUT` per movimento vengono dai dati del tracciato ORR. L'esplosione
   dell'autodemolitore in più record (`calcolapedan`) è fuori ambito: avviso bloccante su `AUT`.
-- **D14. Bloccanti come WinWaste:** se un solo movimento ha un errore bloccante non si genera il file;
+- **D14. Bloccanti come il gestionale precedente:** se un solo movimento ha un errore bloccante non si genera il file;
   l'anteprima elenca gli errori per movimento con un link alla correzione (movimento, anagrafica della
   sede ditta, configurazione della sede).
 - **D15. Golden file sintetici e indipendenti:** per ogni tracciato `__fixtures__/<tracciato>-sintetico.txt`
   scritto a mano (o da uno script in `__fixtures__/genera-golden.md` che descrive i valori campo per
   campo, mai lanciando il serializzatore) e `__fixtures__/<tracciato>-campi.json` con (campo, offset,
-  lunghezza) copiati dai documenti WinWaste. Tre test per tracciato: (1) il serializzatore produce il
+  lunghezza) copiati dai documenti gestionale precedente. Tre test per tracciato: (1) il serializzatore produce il
   golden byte per byte dopo la codifica; (2) tagliando il golden con gli offset del JSON si ottengono i
   valori attesi; (3) la tabella di layout del serializzatore coincide con il JSON. Così uno sbaglio
   del serializzatore e uno del documento non si coprono a vicenda.
@@ -427,10 +427,10 @@ costante di «Inferenze isolate» o una funzione nominata, mai il resto.
 4. **Larghezza fissa:** ogni riga/record ha la lunghezza esatta **in byte dopo la codifica**; un testo
    lungo si tronca, un carattere fuori code page blocca → test A1, B2, B4, D2.
 5. **Golden:** tre test per tracciato (D15); nessun golden rigenerato dal serializzatore.
-6. **Difetti non copiati:** test che nominano il difetto WinWaste (COBAT trasportatore, progressivo).
+6. **Difetti non copiati:** test che nominano il difetto gestionale precedente (COBAT trasportatore, progressivo).
 7. **Hash e «modificata dopo l'invio»:** cambiare un dato del tracciato, un'anagrafica o una
    configurazione cambia l'hash; rigenerare senza modifiche restituisce la stessa comunicazione.
-8. **Affidabilità visibile:** vista, manifest e interfaccia dicono «ricavato da WinWaste, da confermare».
+8. **Affidabilità visibile:** vista, manifest e interfaccia dicono «ricavato dal gestionale precedente, da confermare».
 
 ---
 
@@ -465,7 +465,7 @@ costante di «Inferenze isolate» o una funzione nominata, mai il resto.
   - `codificaCp1252(testo): Buffer` e `nonRappresentabili(testo): string[]`: tutto Latin-1 più i 27 di
     0x80-0x9F (`€ ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ Ž ‘ ’ “ ” • – — ˜ ™ š › œ ž Ÿ`); 0x81, 0x8D, 0x8F, 0x90, 0x9D non
     mappati. Un test con `€` (0x80) e `’` (0x92) che **fallirebbe** con `latin1`.
-  - `regioni-istat.ts`: nome regione → codice `01..20` e lettera WinWaste (`REGIONE_LETTERA`);
+  - `regioni-istat.ts`: nome regione → codice `01..20` e lettera gestionale precedente (`REGIONE_LETTERA`);
     `istatNoveConou(regione, comune6)` = `0` + 2 + 6.
   - `TracciatoComunicazione`: `codifica`, `affidabilita`, `notaAffidabilita`; O.R.SO. normale
     `utf-8`/`UFFICIALE`.
@@ -600,7 +600,7 @@ due implementatori in parallelo (jest mirato, niente Postgres).
 - [ ] Golden: tre righe sintetiche (entrata, uscita, scarico interno con quantità negativa e nome
   accentato); i tre test di D15.
 - [ ] Tracciato registrato: `CONOU`, `Movi2023-ww1`, `txt`, `text/plain; charset=windows-1252`,
-  `windows-1252`, `RICAVATO_WINWASTE`.
+  `windows-1252`, `RICAVATO_LEGACY`.
 
 **Fatto quando:** spec verdi; il golden non è prodotto dal serializzatore (lo dice `genera-golden.md`).
 
@@ -609,7 +609,7 @@ due implementatori in parallelo (jest mirato, niente Postgres).
 **File:** `domain/comunicazioni/cobat/costanti.ts`, `cobat/derivazioni.ts` + spec, `cobat/progressivo.ts`
 + spec.
 
-- [ ] `tipoMovimentoCobat` e `causaCobat` (D10) con la tabella WinWaste → WasteFlow nel commento.
+- [ ] `tipoMovimentoCobat` e `causaCobat` (D10) con la tabella gestionale precedente → WasteFlow nel commento.
 - [ ] `soggettoCodazi(parti)` con precedenza esplicita (Difetti §3).
 - [ ] `quantitaCobat(kg, quantita, unita)` → `quam3`, `quaton` (14, 7 decimali, punto, a destra).
 - [ ] `progressivoCobat` (D9) con test «2026 funziona» e «oltre 999 999 → errore».
@@ -625,8 +625,8 @@ due implementatori in parallelo (jest mirato, niente Postgres).
   coda 185 spazi + campagna 2 + descrizione 30 + CRLF; nessun separatore fra record. Anni ≤ 2009
   rifiutati con errore.
 - [ ] **Difetto corretto:** test `il trasportatore porta cognome e nome, non descrizione e ISTAT
-  (WinWaste ComuCou:2388)`.
-- [ ] `validaDati`: regione presente per ogni blocco valorizzato (come WinWaste: senza regione si
+  (gestionale precedente ComuCou:2388)`.
+- [ ] `validaDati`: regione presente per ogni blocco valorizzato (come il gestionale precedente: senza regione si
   ferma tutto), `codazi` non vuoto, date, CER.
 - [ ] Golden: due record (carico da terzi con trasportatore esterno → `tipmov 6`; scarico → `4`).
 - [ ] Tracciato `COBAT`, `Movcob-ww1`, come CONOU.
@@ -639,7 +639,7 @@ due implementatori in parallelo (jest mirato, niente Postgres).
 postgres, `preparatore-cobat.ts` + spec, `comunicazioni.module.ts`.
 
 - [ ] Selezione D1 (marcati 4.9b, una lettura delle regole per comunicazione); periodo da/a nello
-  stesso anno (CONOU, come WinWaste), libero per COBAT entro un anno; sede obbligatoria.
+  stesso anno (CONOU, come il gestionale precedente), libero per COBAT entro un anno; sede obbligatoria.
 - [ ] Composizione dei dati della riga/record dal lettore A5 e dalle regole B1/B3; avvisi bloccanti
   per movimento e campo (D14); avvisi informativi (`targa1`, autista, intermediario vuoti).
 - [ ] COBAT: esclusione dei movimenti in cui tutte le parti siamo noi (avviso informativo).
@@ -653,7 +653,7 @@ postgres, `preparatore-cobat.ts` + spec, `comunicazioni.module.ts`.
 **Dipende da B5.** **File:** `api/comunicazioni/comunicazioni.controller.ts` (`GET conou/anteprima`,
 `POST conou`, `GET cobat/anteprima`, `POST cobat`) + DTO + spec HTTP; frontend
 `features/comunicazioni/` (schede CONOU e COBAT: sede, periodo, anteprima con righe e avvisi, link alle
-correzioni, genera, scarica file e manifest, segna inviata; banner «Tracciato ricavato da WinWaste, da
+correzioni, genera, scarica file e manifest, segna inviata; banner «Tracciato ricavato dal gestionale precedente, da
 confermare con un file reale») + spec Karma.
 
 - [ ] Banner e etichetta nello storico guidati da `affidabilita`, non da testo fisso per consorzio.
@@ -667,7 +667,7 @@ confermare con un file reale») + spec Karma.
 
 - [ ] Registro con un carico CER `130205*` da FIR e uno scarico; anagrafica e configurazione compilate da
   interfaccia; anteprima senza bloccanti; scarico del file: lunghezza riga 299 byte, CRLF, byte 0xE0 per
-  `à`; manifest con «ricavato da WinWaste»; segna inviata; modifica della percentuale → «modificata dopo
+  `à`; manifest con «ricavato dal gestionale precedente»; segna inviata; modifica della percentuale → «modificata dopo
   l'invio». Stesso giro per COBAT con `160601*`. Nessun 403 con il modulo, 403 senza.
 
 **Fatto quando:** e2e verde in CI.
@@ -686,10 +686,10 @@ e `comunicazioni-orso.service.ts`, che B e D non toccano.
 
 - [ ] Rileggere `ImportazioneMesiImpianti.pdf` v2.5 per la modalità dettagliata (presenza di `Extra`,
   significato di `s` per `C`, `FormaSocietaria`, `Tipo` indirizzo) e annotarlo nel rapporto; ogni
-  divergenza dal documento WinWaste va nel commento `// Guida v2.5 pag. N`.
+  divergenza dal documento il gestionale precedente va nel commento `// Guida v2.5 pag. N`.
 - [ ] `NuovoImpianto` con `id`, `RagioneSociale`, `CodfisPIVA`, `IndirizzoSL?`, `IndirizzoUL`
   (`Provincia`/`Comune` 3 cifre; esteri: provincia `000`, comune = codice ISO numerico, tabella `ISOS` di
-  WinWaste copiata solo per i paesi presenti in `istat_nazioni`), `Civico` ≤ 5.
+  gestionale precedente copiata solo per i paesi presenti in `istat_nazioni`), `Civico` ≤ 5.
 - [ ] Validazione XSD con `xmllint-wasm` di un file dettagliato con `I`, `C`, `Inew` e due `NuovoImpianto`;
   ogni `s` di un `Inew` ha il suo `NuovoImpianto` e viceversa.
 
@@ -714,7 +714,7 @@ additivi: soggetto per movimento, `SOGGETTO_NON_IDENTIFICATO`).
 `comunicazioni-orso.service.ts` (modalità dalla configurazione della sede, D12) + spec.
 
 - [ ] Sede del FIR → `I`/`C`/`Inew` con i dati di A4 (`risolviIstat`, `codice_orso`, `e_comune`); errori
-  bloccanti come WinWaste (CF non di 11 o 16, ISTAT non di 6 cifre) con movimento e sede.
+  bloccanti come il gestionale precedente (CF non di 11 o 16, ISTAT non di 6 cifre) con movimento e sede.
 - [ ] Hash e idempotenza separati per modalità (versione `1-dettagliata`); passare da normale a
   dettagliata non tocca le comunicazioni già generate.
 
@@ -724,7 +724,7 @@ additivi: soggetto per movimento, `SOGGETTO_NON_IDENTIFICATO`).
 
 **Dipende da C3.** **File:** frontend `features/comunicazioni/` (scelta della modalità nella
 configurazione della sede; anteprima con colonna «soggetto» e avvisi; nota «identificazione dei soggetti
-ricavata da WinWaste»), `anagrafica-sede.component.ts` (codice ARPA e «è un comune» già presenti da A6:
+ricavata dal gestionale precedente»), `anagrafica-sede.component.ts` (codice ARPA e «è un comune» già presenti da A6:
 solo la spiegazione), e2e `e2e/tests/comunicazioni/orso-dettagliata.spec.ts`.
 
 **Fatto quando:** Karma ed e2e verdi; XML scaricato valido contro l'XSD nell'e2e.
@@ -813,10 +813,10 @@ file `N…T.txt` e `N…S.txt` da 718 byte per riga).
   primo uso darà molti bloccanti. Mitigazione: anteprima con link alla correzione; `risolviIstat` per
   nome copre la maggior parte dei casi.
 - **R3. Movimenti senza FIR o con FIR storici** senza sede: niente controparte strutturata. Bloccanti per
-  CONOU/O.R.R./O.R.SO. dettagliata; forzature per movimento solo dove WinWaste le ammette.
+  CONOU/O.R.R./O.R.SO. dettagliata; forzature per movimento solo dove gestionale precedente le ammette.
 - **R4. O.R.R. forse superata:** dal 2017 la Campania usa O.R.So. (appendice §A.1). Se l'ORGR non accetta
   più il `.txt`, D è lavoro solo per clienti che lo chiedono: va confermato prima di investire in D4.
-- **R5. COBAT progressivo e `tipmov`:** traduzioni nostre (D9, D10), non WinWaste: il primo file reale
+- **R5. COBAT progressivo e `tipmov`:** traduzioni nostre (D9, D10), non gestionale precedente: il primo file reale
   può smentirle. Isolate in due funzioni.
 - **R6. Code page:** se i portali volessero UTF-8, cambia una costante; il contenuto salvato è già testo.
 - **R7. Interferenza con 4.9b:** la tabella nuova evita di trasformare marcature da regola in manuali;
@@ -839,7 +839,7 @@ file `N…T.txt` e `N…S.txt` da 718 byte per riga).
 - Lettera di trasmissione O.R.R. stampabile (Q3) ed export Excel di controllo (l'anteprima la sostituisce).
 - Autodemolitori con più record da pedana (`calcolapedan`).
 - Invio telematico (web service O.R.SO., portali CONOU/COBAT): solo file da scaricare (D5 della 4.9).
-- Configurazioni `ConfCou`/`ConfCob` di WinWaste (lette ma non usate nel record).
+- Configurazioni `ConfCou`/`ConfCob` del gestionale precedente (lette ma non usate nel record).
 - Modifica di `regole_consorzio` o del classificatore 4.9b; Corepla (4.9g).
 - Compilazione automatica di ATECO/ISTAT delle controparti da servizi esterni.
 
@@ -847,7 +847,7 @@ file `N…T.txt` e `N…S.txt` da 718 byte per riga).
 
 **Decisioni di Graziano (14/11):** Q1-Q6 confermate come proposte (progressivo COBAT = progressivo del registro; segna inviata con conferma esplicita nel manifest; lettera O.R.R. fuori; ARPA a mano; CONOU predefiniti per CER con correzione; nessun file con un bloccante).
 
-1. **Q1 — Progressivo COBAT dal 2026** (la formula di WinWaste si ferma al 2025). Proposta: numero
+1. **Q1 — Progressivo COBAT dal 2026** (la formula del gestionale precedente si ferma al 2025). Proposta: numero
    progressivo del movimento nel registro, 6 cifre, isolato in `progressivoCobat()`; alternativa:
    contatore 1..n per file.
 2. **Q2 — «Segna inviata» sui tracciati ricavati.** Proposta: ammessa, con una conferma esplicita «Ho
@@ -859,6 +859,6 @@ file `N…T.txt` e `N…S.txt` da 718 byte per riga).
    ditta, senza import dell'elenco Access; import CSV dopo, se un cliente lo chiede.
 5. **Q5 — Dati CONOU per movimento.** Proposta: predefiniti per CER nella configurazione della sede
    (prodotto e percentuale) più correzione sul singolo movimento; alternativa: sempre a mano su ogni
-   movimento, come la marcatura di WinWaste.
-6. **Q6 — Bloccanti.** Proposta: come WinWaste, nessun file se c'è anche un solo errore bloccante;
+   movimento, come la marcatura del gestionale precedente.
+6. **Q6 — Bloccanti.** Proposta: come il gestionale precedente, nessun file se c'è anche un solo errore bloccante;
    alternativa: file con i soli movimenti corretti più l'elenco degli esclusi nel manifest.

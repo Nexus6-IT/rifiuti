@@ -734,7 +734,7 @@ sequenceDiagram
 **ERP Target MVP:**
 1. **Fatture in Cloud** (top choice PMI): REST API, webhook
 2. **TeamSystem**: SOAP/REST, export CSV
-3. **Zucchetti**: Digital Hub API (se cliente ha già WinWaste)
+3. **Zucchetti**: Digital Hub API (se cliente ha già gestionale concorrente)
 
 **Funzionalità:**
 - **Export**: FIR → Riga fattura automatica (per trasportatori)

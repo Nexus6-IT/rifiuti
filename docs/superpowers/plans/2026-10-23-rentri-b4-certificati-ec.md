@@ -19,16 +19,16 @@ Oggi il caricamento si ferma subito: node-forge non legge né la chiave né il c
 **Tech Stack:** NestJS backend (Jest), Node `crypto`, node-forge (solo per il contenitore PKCS#12), jose, Fastify fake (`tools/rentri-fake`), openssl solo per lo script delle fixture.
 
 **Spec:**
-- `C:\Progetti\winwaste\docs\rentri\04-confronto-con-rifiuti.md`:
+- `C:\Progetti\legacy-analisi\docs\rentri\04-confronto-con-rifiuti.md`:
   - §2 punto (a);
   - tabella riga 32;
   - riga "Upload `.p12`" (B1, verificato su node-forge 1.3.1: su un `.p12` P-256 `key presente: false, cert presente: false`);
   - riga `alg` (B4: va dedotto dalla chiave).
-- `C:\Progetti\winwaste\docs\rentri\01-autenticazione-e-firma.md` righe 40-86 e 144-153: WinWaste sceglie `ES256` quando la chiave è ECC, firma in formato P1363 e firma l'XML con `ecdsa-sha256`.
+- `C:\Progetti\legacy-analisi\docs\rentri\01-autenticazione-e-firma.md` righe 40-86 e 144-153: il gestionale precedente sceglie `ES256` quando la chiave è ECC, firma in formato P1363 e firma l'XML con `ecdsa-sha256`.
 
 ## Decisioni (predefinite del controller, da riportare a Graziano)
 
-1. **Il simulatore accetta ES256 oltre a RS256** per il JWT self-issued e per `Agid-JWT-Signature`. Oggi `tools/rentri-fake/src/auth/jwt-verifier.ts:44` ammette solo RS256 citando ModI ID_AUTH_REST_02, ma WinWaste in produzione usa ES256 con certificati EC. Il commento del simulatore va corretto: citerà la prova da WinWaste e dirà che la regola AgID va verificata sull'ambiente demo.
+1. **Il simulatore accetta ES256 oltre a RS256** per il JWT self-issued e per `Agid-JWT-Signature`. Oggi `tools/rentri-fake/src/auth/jwt-verifier.ts:44` ammette solo RS256 citando ModI ID_AUTH_REST_02, ma gestionale precedente in produzione usa ES256 con certificati EC. Il commento del simulatore va corretto: citerà la prova dal gestionale precedente e dirà che la regola AgID va verificata sull'ambiente demo.
 2. **L'algoritmo si ricava dalla chiave:** EC P-256 → `ES256`, RSA → `RS256`. Altre curve o altri tipi vengono rifiutati al caricamento con "Tipo di chiave non supportato da RENTRI: <tipo/curva>". Il campo `algorithm` del DTO diventa facoltativo e solo di controllo: se c'è e non coincide, si risponde 400. Il selettore dell'algoritmo sparisce dal frontend, e l'algoritmo ricavato si mostra in sola lettura.
 3. **Fixture versionate.** Sono dati di prova, non segreti, e stanno in `tools/rentri-fake/test/fixture/ec/`:
    - una CA di prova RSA (chiave e certificato);

@@ -1,4 +1,4 @@
-# Fase 3 blocco 2: import da WinWaste dopo la PR A — piano
+# Fase 3 blocco 2: import dal gestionale precedente dopo la PR A — piano
 
 Data: 2026-11-18. Stato: proposta, da approvare (domande al §7).
 Codice letto: `origin/master` @ `e9a61ae5` di `rifiuti` (sola lettura, nessun branch creato).
@@ -13,7 +13,7 @@ Precede: piano del blocco 1 `docs/superpowers/plans/2026-11-14-fase3-import-pian
 
 ## 1. Obiettivo e perimetro
 
-**Obiettivo.** Portare in WasteFlow i dati di un cliente WinWaste partendo dalla PR A (staging,
+**Obiettivo.** Portare in WasteFlow i dati di un cliente gestionale precedente partendo dalla PR A (staging,
 parser, motore di caricamento, blocco all'invio), fino allo sblocco controllato dell'invio a
 RENTRI. Il risultato è una procedura ripetibile, idempotente, per un tenant alla volta, che il
 cliente può verificare e firmare.
@@ -26,7 +26,7 @@ cliente può verificare e firmare.
 | Pacchetto di caricamento e CLI di caricamento sul server | 3.2-3.5 | I2 |
 | Protezione del registro dalla cancellazione a cascata (Q7 del 14/11) | §9 punto 11 | I3 |
 | Aziende, sedi, anagrafiche, autorizzazioni, automezzi | 3.3 | I4 |
-| FIR dell'anno: cartacei e vidimati da WinWaste, digitali riacquisiti da RENTRI | 3.5 | I5 |
+| FIR dell'anno: cartacei e vidimati dal gestionale precedente, digitali riacquisiti da RENTRI | 3.5 | I5 |
 | Giacenze iniziali al taglio | 3.4 | I6 |
 | Registro dell'anno in corso (solo con taglio a metà anno) | 3.4 | I7 |
 | Riconciliazione: rapporto di destinazione e sei confronti | 3.6 | I8 |
@@ -37,9 +37,9 @@ cliente può verificare e firmare.
 
 **No.**
 
-- Eseguire binari WinWaste (nostri o del cliente sulla nostra macchina). Si lavora solo da `.bak` o
+- Eseguire binari gestionale precedente (nostri o del cliente sulla nostra macchina). Si lavora solo da `.bak` o
   da una lettura in sola lettura del suo SQL Server. Il `.mdf` modello dell'installer si **attacca**,
-  non si esegue (come già fa il test opt-in di `tools/import-winwaste`).
+  non si esegue (come già fa il test opt-in di `tools/import-legacy`).
 - Passare da `WWREM` o dal canale di backup verso Nica.
 - Certificati RENTRI e password in `LISTINI`/`VERSIS` (si ricaricano in WasteFlow).
 - Serie vidimate `WWQRCODE` (restano all'elenco dei vidimati RENTRI).
@@ -47,7 +47,7 @@ cliente può verificare e firmare.
 - Importare gli anni precedenti come movimenti vivi (falserebbe giacenze e numerazione).
 - `RELAZ` come abbinamenti: si ricalcola col FIFO di 4.6 e si mostrano le differenze
   (raccomandazione D9 del piano 4.6, `docs/superpowers/plans/2026-10-31-fase4-6-abbinamento.md:87-90`).
-- La dimensione «magazzino» di WinWaste come dato vivo (D12: si riconcilia per registro, vedi Q8).
+- La dimensione «magazzino» del gestionale precedente come dato vivo (D12: si riconcilia per registro, vedi Q8).
 
 **Vincoli ereditati (non si ridiscutono).** Import per tenant col ruolo applicativo, solo `INSERT`
 con `ON CONFLICT (tenant_id, import_source, legacy_key) WHERE import_source IS NOT NULL DO NOTHING`,
@@ -110,7 +110,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione.
 - `src/domain/migrazione/chiavi-legacy.ts:46-100`: `chiaveMovimento`, `chiaveDitta`,
   `chiaveSoggetto`, `chiaveSede`. Nessuna chiave per contratti, elenchi, righe, registrazioni RENTRI.
 - `src/application/migrazione/estrazione/estrai-staging.ts` (nucleo senza driver, rifiuta un login
-  che scrive, oscura `VERSIS.C1..C5`) e `tools/import-winwaste/` (driver `mssql`, test opt-in con
+  che scrive, oscura `VERSIS.C1..C5`) e `tools/import-legacy/` (driver `mssql`, test opt-in con
   attach dei `.mdf` modello in un container usa e getta).
 - `src/cli/migrazione-analizza.ts` + `package.json:29` (`ts-node`): unica CLI. **Nessuna CLI di
   caricamento**, nessuna trasformazione verso i modelli di WasteFlow.
@@ -123,7 +123,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione.
   (giacenza dello scarico), `:343` (numerazione): controlli dell'inserimento corrente, da **non**
   riusare per l'import (roadmap §4, regole fisse).
 - `src/application/registro/verifica-catena-registro.service.ts:5,49-54`: un numero mancante è un
-  `BUCO`. I protocolli WinWaste possono avere buchi: oggi la verifica li segnalerebbe come alterazione.
+  `BUCO`. I protocolli gestionale precedente possono avere buchi: oggi la verifica li segnalerebbe come alterazione.
 - `prisma/schema.prisma:926-942` `RegistroProgressivoIniziale`; `:945-952`
   `GiacenzaInizialeProvenienza.IMPORTAZIONE` («riservato alla Fase 3»); `:963-990`
   `GiacenzaIniziale` (unico per registro, CER, stato fisico, unità; `origini` con anno e protocollo).
@@ -137,7 +137,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione.
 **Fatturazione (Fase 4).** `prisma/schema.prisma:3450` `Cliente`, `:3507` `ContrattoCliente`,
 `:3716` `Addebito`, `:3817` `ElencoAddebiti`, `:3877` `RigaAddebito`, `:4464`
 `MarcatoreAddebitoFatturato` (richiede un `documentoId` reale: non rappresenta un «fatturato in
-WinWaste»), `:4130` `ImpostazioneFatturazione.fatturazioneDa` (letta da
+gestionale precedente»), `:4130` `ImpostazioneFatturazione.fatturazioneDa` (letta da
 `src/application/fatturazione/selezione-fatturazione.ts:412` e da `conferma-legame.service.ts:416`).
 
 **RENTRI.** `src/infrastructure/rentri/rentri-registri.client.ts:187,239,257` letture
@@ -154,24 +154,24 @@ pagina dei lotti); `apps/frontend/src/app/app.routes.ts:340-350` rotte `admin/*`
 
 ---
 
-## 3. Comportamento WinWaste da replicare (e da leggere)
+## 3. Comportamento gestionale precedente da replicare (e da leggere)
 
-| Tema | Come lo fa WinWaste | Fonte |
+| Tema | Come lo fa gestionale precedente | Fonte |
 |---|---|---|
-| Database | Uno per ditta e anno `WW<ditta4><anno4>`; MUD in `ww<az>MU<aa>`; amministrazione in `adminwwnet` (contiene utenti e credenziali: **non si chiede**) | `schema-db-winwaste.md §1`; `mud.md §3` |
-| Backup | L'agente di WinWaste fa `BACKUP DATABASE ... WITH INIT, COMPRESSION` **completo + differenziale** in `%TEMP%\Winwaste\Backup` (`WWREM.cs:52214-52267`, letto, non eseguito). Un nostro backup completo non `COPY_ONLY` spezzerebbe la sua catena di differenziali | `decompilato/WWREM/WWREM/WWREM.cs:52122-52267` |
-| Integrità | Nessuna FK, nessun indice oltre alle PK; anagrafiche senza PK (`UNITA LOCALI`, `SEDI LEGALI`, `AUTORIZZAZIONI`, `AUTOMEZZI`) | `schema-db-winwaste.md §1, §3` |
-| Anagrafiche | `CLIFOR` (`PRECOD` C/F + `COD` 6), `SEDI LEGALI`, `UNITA LOCALI` (`PRECOD` = soggetto, `COD` 4); nei movimenti la controparte è `soggetto.unità` (11 caratteri); il ruolo P/T/S/I viene da autorizzazioni e campi `PROD/TRAS/SMAL/INTE` | `schema-db-winwaste.md §2.2`; `funzionalita.md §3.1` |
-| Registro dopo il RENTRI | Il progressivo non vive più in `PROT1..4`: `StampaRegRentri` consolida i `MOVIMENTI` in `RENregistrazioni` (PK `REGISTRO+PROTOCOLLO`, legame `CODMOVIMENTO+ANNOMOVIMENTO`); **un movimento può dare più registrazioni** (es. `OPER 12` → `DT`/C + `aT`/K); `XSEINVIATO`, `IDRENTRI` | `rentri/03-aggancio-a-winwaste.md §3.1`; `movimenti.md §3.3` |
+| Database | Uno per ditta e anno `WW<ditta4><anno4>`; MUD in `ww<az>MU<aa>`; amministrazione in `adminlegacy` (contiene utenti e credenziali: **non si chiede**) | `schema-db-legacy.md §1`; `mud.md §3` |
+| Backup | L'agente del gestionale precedente fa `BACKUP DATABASE ... WITH INIT, COMPRESSION` **completo + differenziale** in `%TEMP%\gestionale precedente\Backup` (`WWREM.cs:52214-52267`, letto, non eseguito). Un nostro backup completo non `COPY_ONLY` spezzerebbe la sua catena di differenziali | `decompilato/WWREM/WWREM/WWREM.cs:52122-52267` |
+| Integrità | Nessuna FK, nessun indice oltre alle PK; anagrafiche senza PK (`UNITA LOCALI`, `SEDI LEGALI`, `AUTORIZZAZIONI`, `AUTOMEZZI`) | `schema-db-legacy.md §1, §3` |
+| Anagrafiche | `CLIFOR` (`PRECOD` C/F + `COD` 6), `SEDI LEGALI`, `UNITA LOCALI` (`PRECOD` = soggetto, `COD` 4); nei movimenti la controparte è `soggetto.unità` (11 caratteri); il ruolo P/T/S/I viene da autorizzazioni e campi `PROD/TRAS/SMAL/INTE` | `schema-db-legacy.md §2.2`; `funzionalita.md §3.1` |
+| Registro dopo il RENTRI | Il progressivo non vive più in `PROT1..4`: `StampaRegRentri` consolida i `MOVIMENTI` in `RENregistrazioni` (PK `REGISTRO+PROTOCOLLO`, legame `CODMOVIMENTO+ANNOMOVIMENTO`); **un movimento può dare più registrazioni** (es. `OPER 12` → `DT`/C + `aT`/K); `XSEINVIATO`, `IDRENTRI` | `rentri/03-aggancio-a-legacy.md §3.1`; `movimenti.md §3.3` |
 | Giacenza | Calcolata (`KGNUM - GIASCAR`, `RELAZ`), a volte disallineata; correttore con soglia 0,001 kg | `giacenze.md §6-7`; `movimenti.md §2.6` |
 | FIR | `FORMULARI` (101 colonne), `C7` `''`/`R`/`9`/`A`/portale; dei digitali solo `C6='INVIATO A RENTRI DA …'`; `XRENTRIFIRTRASMESSI.IDRENTRI` | `formulari.md §2`; `rentri.md §5.4` |
-| Contratti | `CONTRATTI` (32), `ELENCHIADDEB` (14), `ADDEBCON` (63, `SCA1..12`/`GIAF1..12`), `ADDEBITI` (sei listini) | `schema-db-winwaste.md §2.4`; `contratti.md §3`; `fatturazione.md §4` |
+| Contratti | `CONTRATTI` (32), `ELENCHIADDEB` (14), `ADDEBCON` (63, `SCA1..12`/`GIAF1..12`), `ADDEBITI` (sei listini) | `schema-db-legacy.md §2.4`; `contratti.md §3`; `fatturazione.md §4` |
 | MUD | `MUDAZ`/`MUDTERZI` (`M1..M46`), correzioni manuali non rielaborabili | `mud.md §3` |
 | Riconciliazione | Non esiste | `04-piattaforma-e-migrazione.md §4.5` |
 
 Decisioni già prese che toccano l'import: codice di rinnovo `O` convertito in `S` (3.8), tabelle a
 scaglioni con fascia `D/W` seguita da `A/X` segnalate e rifiutate, scaglioni corretti rispetto a
-WinWaste (`rifiuti-decisioni-31-10.md`); D9 ricalcolo FIFO (piano 4.6).
+gestionale precedente (`rifiuti-decisioni-31-10.md`); D9 ricalcolo FIFO (piano 4.6).
 
 ---
 
@@ -182,11 +182,11 @@ WinWaste (`rifiuti-decisioni-31-10.md`); D9 ricalcolo FIFO (piano 4.6).
 ```mermaid
 flowchart LR
   subgraph Cliente
-    A[SQL Server WinWaste] -->|script COPY_ONLY + CHECKSUM| B[".bak cifrati con age"]
+    A[SQL Server gestionale precedente] -->|script COPY_ONLY + CHECKSUM| B[".bak cifrati con age"]
   end
   subgraph Workstation["Workstation (mai il VPS condiviso)"]
     B --> C[container mssql usa e getta: RESTORE]
-    C -->|tools/import-winwaste estrai, login sola lettura| D[staging JSONL + manifest]
+    C -->|tools/import-legacy estrai, login sola lettura| D[staging JSONL + manifest]
     D --> E[migrazione:analizza → rapporto sorgente]
     D --> F[migrazione:prepara + mappa-import.json]
     F --> G[pacchetto/ per ambito + rapporto scarti]
@@ -211,10 +211,10 @@ Raccomandazione (Q2): **backup `COPY_ONLY` fatto dall'IT del cliente**, con uno 
 che forniamo noi e che il cliente legge prima di eseguirlo.
 
 - Database richiesti: solo gli archivi `WW<ditta><anno>` degli anni necessari (anno del taglio più
-  gli anni dell'archivio, Q7) e i `ww<az>MU<aa>` dei MUD storici. **Non** `adminwwnet` (utenti,
+  gli anni dell'archivio, Q7) e i `ww<az>MU<aa>` dei MUD storici. **Non** `adminlegacy` (utenti,
   credenziali), **non** `WWQRCODE`, **non** `modelli`.
 - Comando: `BACKUP DATABASE [..] TO DISK = N'..' WITH COPY_ONLY, CHECKSUM, COMPRESSION, INIT`
-  (`COPY_ONLY` non sposta la base dei differenziali dell'agente WinWaste; `CHECKSUM` fa verificare
+  (`COPY_ONLY` non sposta la base dei differenziali dell'agente gestionale precedente; `CHECKSUM` fa verificare
   le pagine; `COMPRESSION` se l'edizione lo consente, altrimenti senza). Poi `RESTORE VERIFYONLY`
   sul posto e `Get-FileHash -Algorithm SHA256`, con l'elenco delle impronte in un file a parte.
 - Trasferimento: il cliente cifra con la nostra chiave pubblica age (`age -r`), oppure carica su un
@@ -229,7 +229,7 @@ che forniamo noi e che il cliente legge prima di eseguirlo.
 - Alternative (Q2): estrattore eseguito presso il cliente con un login di sola lettura (esce solo
   lo staging già filtrato; serve Node sul loro PC o una nostra sessione remota); copia di
   `.mdf`/`.ldf` a servizio fermo (fermo dell'applicazione, rischio di file incoerenti). Un `.bak`
-  prodotto dal backup di WinWaste va bene solo se è un completo: un differenziale da solo non si
+  prodotto dal backup del gestionale precedente va bene solo se è un completo: un differenziale da solo non si
   ripristina.
 
 ### 4.3 Modello dati (migration, tutte additive)
@@ -255,7 +255,7 @@ Ogni migration: commento «Cosa fa / Ripristino a mano / Da migration fallita (P
 ### 4.4 Pacchetto, mappa e CLI (I2)
 
 - **Mappa di import** `mappa-import.json` (scritta dall'operatore, versionata col pacchetto,
-  impronta nel lotto): ditta WinWaste → tenant; registri WinWaste (`REG`/`REGISTRO`) e magazzini →
+  impronta nel lotto): ditta gestionale precedente → tenant; registri gestionale precedente (`REG`/`REGISTRO`) e magazzini →
   `registroId`; unità locali dell'azienda → sede/`RentriUnitaLocale`; `OPER`/`CAUS` → causale F2-5
   (le corrispondenze `dedotta` di `oper.ts` vanno confermate una per una); data di taglio; agganci
   a ditte già presenti in WasteFlow (P.IVA uguale: si usa l'id esistente, non si inserisce). La mappa
@@ -273,7 +273,7 @@ Ogni migration: commento «Cosa fa / Ripristino a mano / Da migration fallita (P
 - **Lotto a fasi.** `inserisciABlocchi` riceve `concludi?: boolean` (default `true`, compatibile);
   un orchestratore `caricaAmbito` esegue le fasi (es. ditte → sedi → ruoli) sullo stesso lotto e
   chiama `completa` alla fine. Le FK fra record importati si risolvono dentro il blocco con
-  `SELECT id ... WHERE tenant_id = $1 AND import_source = 'WINWASTE' AND legacy_key = ANY($2)`.
+  `SELECT id ... WHERE tenant_id = $1 AND import_source = 'LEGACY' AND legacy_key = ANY($2)`.
 - **Prova generale.** Stessa CLI contro un PostgreSQL locale creato dalle migration, con un tenant
   di prova: i dati restano sulla workstation. Il rapporto di destinazione della prova va al cliente
   insieme al rapporto sorgente.
@@ -340,7 +340,7 @@ stateDiagram-v2
   stato, rapporto con i sei confronti, campione, verbale, pulsanti «Sblocca» e «Annulla» con
   conferma a due passaggi. Le pagine del registro e del FIR mostrano già lo stato «Importata, da
   riconciliare» (Task 8 del blocco 1).
-- Pagina «Archivio WinWaste» (I11) per ADMIN e OPERATOR dell'azienda, sola lettura: anni, ricerca per
+- Pagina «Archivio gestionale precedente» (I11) per ADMIN e OPERATOR dell'azienda, sola lettura: anni, ricerca per
   CER, data, protocollo, controparte; download del pacchetto d'archivio e dei MUD storici.
 
 ### 4.8 Job
@@ -394,14 +394,14 @@ Taglie: S ≤ 1 giorno, M 2-5 giorni, L oltre una settimana.
 
 ### I1 — Consegna dei dati ed estrazione estesa (M, nessuna migration)
 
-File: `tools/import-winwaste/consegna/` (`backup-copy-only.sql`, `LEGGIMI-cliente.md`,
+File: `tools/import-legacy/consegna/` (`backup-copy-only.sql`, `LEGGIMI-cliente.md`,
 `ripristina.sh`), `src/application/migrazione/staging/colonne-documentate.ts`, parser nuovi in
 `staging/parser/`, `docs/migrazione/consegna-dati-cliente.md`.
 
 - **T0** Linea di base: suite intera, `migrate diff` (due scarti preesistenti noti), elenco delle
-  tabelle da aggiungere con fonte in `schema-db-winwaste.md §4-6`.
+  tabelle da aggiungere con fonte in `schema-db-legacy.md §4-6`.
 - **T1** Script `sqlcmd` parametrico (database ammessi per pattern `WW[0-9]{8}` e `ww[0-9]{4}MU[0-9]{2}`,
-  rifiuta `adminwwnet`): test che lo script contiene `COPY_ONLY`, `CHECKSUM`, nessun `RESTORE`,
+  rifiuta `adminlegacy`): test che lo script contiene `COPY_ONLY`, `CHECKSUM`, nessun `RESTORE`,
   `DROP`, `ALTER`, `sp_configure`, `xp_cmdshell` (test testuale in Jest).
 - **T2** `ripristina.sh`: container su `127.0.0.1`, password in file 0600, `RESTORE FILELISTONLY` +
   `WITH MOVE`, login `db_datareader`, pulizia a fine uso. Test opt-in (`WASTEFLOW_TEST_MSSQL=1`):
@@ -412,7 +412,7 @@ File: `tools/import-winwaste/consegna/` (`backup-copy-only.sql`, `LEGGIMI-client
   `DOCUMENTO`), `XRENTRIFORMULARI`, `XRENTRIFIRTRASMESSI`, `CONTRATTI`, `ELENCHIADDEB`, `ADDEBCON`,
   `ADDEBITI`, `CONDIZIONI DI PAGAMENTO`, `MUDAZ`, `MUDTERZI`. Test: colonne e ordine uguali al
   catalogo del `.mdf` modello (fixture generata dal test opt-in e committata).
-- **T4** Manifest: versione WinWaste (da `VER` o tabella di configurazione), collation, versione di
+- **T4** Manifest: versione gestionale precedente (da `VER` o tabella di configurazione), collation, versione di
   SQL Server, elenco dei database ricevuti con impronte. Test del lettore sui campi nuovi.
 - **T5** Parser minimi delle tabelle nuove (chiavi, duplicati senza PK → scarto
   `CHIAVE_DUPLICATA`), fixture sintetiche con la sezione di documentazione in testa.
@@ -592,10 +592,10 @@ Decisione Q7 del 14/11: «pezzo a sé prima del primo cliente migrato».
 - **T1** `CONTRATTI` → `clienti` (da ditte di I4) e `contratti_cliente`; rinnovo `O` → `S`; stato
   secondo Q9.
 - **T2** `ELENCHIADDEB` e `ADDEBCON` → elenchi e righe con scaglioni `SCA1..12`/`GIAF1..12`; tabelle
-  `D/W` seguite da `A/X` rifiutate e segnalate; differenze volute dagli scaglioni di WinWaste
+  `D/W` seguite da `A/X` rifiutate e segnalate; differenze volute dagli scaglioni del gestionale precedente
   scritte nel rapporto.
 - **T3** Fatturato pregresso: `fatturazioneDa` = giorno dopo il taglio. **T0** verifica che
-  `fatturazioneDa` escluda anche canoni e scadenze fisse già fatturati in WinWaste; se no, serve un
+  `fatturazioneDa` escluda anche canoni e scadenze fisse già fatturati nel gestionale precedente; se no, serve un
   marcatore «fatturato fuori WasteFlow» (migration additiva, decisione da chiedere).
 - **T4** Test: una prima elaborazione dopo l'import non rifattura il pregresso.
 
@@ -606,13 +606,13 @@ Decisione Q7 del 14/11: «pezzo a sé prima del primo cliente migrato».
 - **Ritrasmissione a RENTRI.** Rete a tre livelli già in master (trigger, vincolo differito, guardie).
   Rischio nuovo: lo sblocco. Mitigazione: funzione unica, flag di transazione, audit, test
   end-to-end, interruttore di emergenza.
-- **Un movimento WinWaste non è una registrazione RENTRI.** Dopo il 2025 il registro legale è
+- **Un movimento gestionale precedente non è una registrazione RENTRI.** Dopo il 2025 il registro legale è
   `RENregistrazioni` (più registrazioni per movimento). Importare da `MOVIMENTI` rischia numerazioni
   e causali diverse da quelle già sull'ente (Q3).
 - **Taglio a metà anno.** Pezzo L, numerazione continua, buchi, correzioni in volo. Il taglio a inizio
   anno lo evita (Q1); il prossimo 1/1 è fra sei settimane.
 - **Catena di backup del cliente.** Un backup completo non `COPY_ONLY` sposta la base dei
-  differenziali dell'agente WinWaste: lo script lo impone.
+  differenziali dell'agente gestionale precedente: lo script lo impone.
 - **Versione di SQL Server** del cliente più nuova del container: il ripristino fallisce; il runbook
   sceglie l'immagine.
 - **Dati personali e conservazione.** `.bak` con contabilità e anagrafiche complete: minimizzazione
@@ -648,7 +648,7 @@ Decisione Q7 del 14/11: «pezzo a sé prima del primo cliente migrato».
 
 **Q3. Fonte del registro dell'anno in corso (solo se Q1 ≠ 1).**
 1. **`RENregistrazioni` (registro cronologico già consolidato, protocolli e `IDRENTRI`), con il
-   cliente che consolida in WinWaste tutti i movimenti fino al taglio prima del backup.** (consigliata)
+   cliente che consolida nel gestionale precedente tutti i movimenti fino al taglio prima del backup.** (consigliata)
 2. `MOVIMENTI` con la mappatura `OPER` → causali e i protocolli ricostruiti.
 
 **Q4. Movimenti importati che non risultano su RENTRI, allo sblocco.**
@@ -671,22 +671,22 @@ Decisione Q7 del 14/11: «pezzo a sé prima del primo cliente migrato».
 1. **Archivio in sola consultazione in WasteFlow più pacchetto d'export con impronte consegnato al
    cliente; anni: gli ultimi 5.** (consigliata)
 2. Solo pacchetto consegnato, niente in WasteFlow.
-3. WinWaste resta in sola lettura presso il cliente; nessun archivio da noi.
+3. gestionale precedente resta in sola lettura presso il cliente; nessun archivio da noi.
 
-**Q8. Magazzini di WinWaste (D12).**
+**Q8. Magazzini del gestionale precedente (D12).**
 1. **Si riconcilia per registro; i magazzini entrano solo nella mappa (magazzino → registro) e nel
    rapporto.** (consigliata)
 2. Pezzo della Fase 4 per la dimensione magazzino, prima del primo gestore migrato.
 
 **Q9. Stato dei contratti importati (I12b).**
-1. **Stato di WinWaste (attivo, sospeso, chiuso) con `fatturazioneDa` = giorno dopo il taglio.** (consigliata)
+1. **Stato del gestionale precedente (attivo, sospeso, chiuso) con `fatturazioneDa` = giorno dopo il taglio.** (consigliata)
 2. Tutti in `BOZZA`, attivati a mano dal cliente dopo il controllo.
 
 ---
 
 ## Decisioni di Graziano (18/11)
 
-Import WinWaste (I1-I12b):
+Import gestionale precedente (I1-I12b):
 
 - Taglio a inizio anno (I7 rinviato).
 - `.bak` COPY_ONLY fatto dall'IT del cliente con il nostro script, cifrato con age, ripristinato in un container usa e getta.
@@ -695,5 +695,5 @@ Import WinWaste (I1-I12b):
 - Annullo del lotto solo se nulla dipende da esso.
 - Anni precedenti: sola consultazione ed export, ultimi 5.
 - Riconciliazione per registro.
-- Contratti con stato WinWaste e `fatturazioneDa` = giorno dopo il taglio.
+- Contratti con stato gestionale precedente e `fatturazioneDa` = giorno dopo il taglio.
 - Ordine: FIR (I5) prima del registro.

@@ -1,6 +1,6 @@
-# Confutazione in esecuzione, piano A (MUD): documento e fedeltà a WinWaste
+# Confutazione in esecuzione, piano A (MUD): documento e fedeltà al gestionale precedente
 
-Data: 2026-10-22. Oggetto: `docs/superpowers/plans/2026-10-21-fase0-a-mud.md` (Task 1-5 eseguiti fino a `085b15a`, Task 6-10 da eseguire). Riferimenti: `winwaste/docs/mud.md`, `confronto-con-rifiuti.md`, `confronto-rifiuti/03-adempimenti-integrazioni.md`, tracciato `docs/20250129_TracciatiRecord_MUD_V604-24-rev01.pdf` (estratto con `pdftotext -layout` e convertito in UTF-8, righe citate come `TR:n` di quell'estratto: possono differire di poche righe da quelle della Decisione 3, ottenute senza `-layout`), codice del worktree in sola lettura. Esclusi i punti già accolti o decisi nei giri 1-3 e in `decisioni-per-graziano.md`, salvo prove nuove (indicate come tali).
+Data: 2026-10-22. Oggetto: `docs/superpowers/plans/2026-10-21-fase0-a-mud.md` (Task 1-5 eseguiti fino a `085b15a`, Task 6-10 da eseguire). Riferimenti: `legacy-analisi/docs/mud.md`, `confronto-con-rifiuti.md`, `confronto-rifiuti/03-adempimenti-integrazioni.md`, tracciato `docs/20250129_TracciatiRecord_MUD_V604-24-rev01.pdf` (estratto con `pdftotext -layout` e convertito in UTF-8, righe citate come `TR:n` di quell'estratto: possono differire di poche righe da quelle della Decisione 3, ottenute senza `-layout`), codice del worktree in sola lettura. Esclusi i punti già accolti o decisi nei giri 1-3 e in `decisioni-per-graziano.md`, salvo prove nuove (indicate come tali).
 
 Severità: **Critica** = il file presentato contiene un dato sbagliato senza che nessuno lo dica; **Importante** = dichiarazione incompleta o incoerente, blocco senza rimedio, o traccia che non dimostra ciò che promette; **Minore** = usabilità o chiarezza.
 
@@ -10,7 +10,7 @@ Severità: **Critica** = il file presentato contiene un dato sbagliato senza che
 
 - **Dove:** Decisione 17, catalogo del Task 3 (`DICHIARANTE_SENZA_ATECO`), Task 4 (`mud-aggregazione.service.ts:419`), export (`mud-tracciato-v604-base.ts:330`).
 - **Affermazione del piano:** l'anagrafica del dichiarante blocca solo se l'ATECO manca; per il resto il file è conforme.
-- **Conseguenza:** la maschera dell'azienda propone come esempio `38.11.00` (`tenant-admin.component.ts:406`, `placeholder="es. 38.11.00"`), il DTO accetta 1-10 caratteri (`update-tenant.dto.ts:44`), e l'export scrive `mudAlfa(atecoCode, 6)`, che taglia a 6 caratteri: nel file finisce `38.11.`. Chi ha seguito l'esempio della maschera presenta ogni anno un MUD con un codice di attività inesistente, e il controllo del piano lo considera valido. Il tracciato vuole il codice ISTAT a 6 cifre della tabella "Ateco 2007 – aggiornamento 2022" (`TR:94`, `TR:842`). WinWaste ferma l'elaborazione su un ATECO non valido (`mud.md` §6, `erroateco`).
+- **Conseguenza:** la maschera dell'azienda propone come esempio `38.11.00` (`tenant-admin.component.ts:406`, `placeholder="es. 38.11.00"`), il DTO accetta 1-10 caratteri (`update-tenant.dto.ts:44`), e l'export scrive `mudAlfa(atecoCode, 6)`, che taglia a 6 caratteri: nel file finisce `38.11.`. Chi ha seguito l'esempio della maschera presenta ogni anno un MUD con un codice di attività inesistente, e il controllo del piano lo considera valido. Il tracciato vuole il codice ISTAT a 6 cifre della tabella "Ateco 2007 – aggiornamento 2022" (`TR:94`, `TR:842`). il gestionale precedente ferma l'elaborazione su un ATECO non valido (`mud.md` §6, `erroateco`).
 - **Evidenza:** lo spec del Task 4 usa proprio `atecoCode: '38.11.00'` come anagrafica "buona" (`mud-aggregazione.service.spec.ts:86`, `:747`); `toMudAscii` non toglie i punti (`mud-format.util.ts:33-42`).
 - **Correzione proposta (ondata finale, prima del merge):** normalizzare l'ATECO togliendo punti e spazi in un solo punto, usato da aggregazione ed export; nuovo bloccante correggibile `DICHIARANTE_ATECO_NON_VALIDO` se dopo la normalizzazione non sono 6 cifre, con il messaggio di `DOVE_CORREGGERE_AZIENDA`; test di conformità che con `38.11.00` il record AA contiene `381100`. La validazione contro la tabella dell'anno resta il follow-up già deciso.
 
@@ -47,7 +47,7 @@ Severità: **Critica** = il file presentato contiene un dato sbagliato senza che
 
 - **Dove:** catalogo `giacenzeNonCalcolate` (avviso senza kg, quindi "informativo", chiuso di default: Decisione 19), `riepilogaAvvisi` (`mud-controlli.ts:392`), Task 6 e 9; DG-27.
 - **Affermazione del piano:** gli avvisi che riducono il dichiarato vengono prima e restano aperti; quelli informativi sono chiusi.
-- **Conseguenza:** (a) l'omissione più pesante del file (tutti i rifiuti in deposito a fine anno, che il BA chiede divisi fra recupero e smaltimento, `TR:2067-2076`) finisce fra gli informativi, chiusa; e se è l'unico avviso la frase di testa è "Il file dichiara le stesse quantità del registro: gli avvisi sono informativi", falsa per chiunque abbia rifiuti in deposito. (b) `GIACENZE_NON_CALCOLATE` compare in **ogni** MUD con almeno una riga (`mud-aggregazione.service.ts:397`), quindi non esiste un export "senza avvisi": la regola DG-27 ("senza avvisi resta scaricabile da tutti") non si applica mai, e nessun `OPERATOR` scarica più un MUD (prova nuova su DG-27: la conseguenza descritta è più stretta di quella reale). WinWaste calcola la giacenza (`mud.md` §4.3-4.4).
+- **Conseguenza:** (a) l'omissione più pesante del file (tutti i rifiuti in deposito a fine anno, che il BA chiede divisi fra recupero e smaltimento, `TR:2067-2076`) finisce fra gli informativi, chiusa; e se è l'unico avviso la frase di testa è "Il file dichiara le stesse quantità del registro: gli avvisi sono informativi", falsa per chiunque abbia rifiuti in deposito. (b) `GIACENZE_NON_CALCOLATE` compare in **ogni** MUD con almeno una riga (`mud-aggregazione.service.ts:397`), quindi non esiste un export "senza avvisi": la regola DG-27 ("senza avvisi resta scaricabile da tutti") non si applica mai, e nessun `OPERATOR` scarica più un MUD (prova nuova su DG-27: la conseguenza descritta è più stretta di quella reale). il gestionale precedente calcola la giacenza (`mud.md` §4.3-4.4).
 - **Correzione proposta (piano, Task 6 e 9; una funzione nell'ondata finale):** senza toccare DG-32 (il campo resta a zero), quantificare l'avviso con il saldo del registro al 31/12 per CER (carichi meno scarichi in kg fino a fine anno, con il modulo unità del piano C), "secondo il registro, X kg in deposito al 31/12 non dichiarati". Con kg > 0 l'avviso conta fra quelli che riducono il dichiarato ed è aperto; la frase "stesse quantità" compare solo con saldo zero. Correggere la descrizione di DG-27 o decidere se l'avviso delle giacenze, da solo, debba richiedere un amministratore.
 
 ### A-W-07 — Importante — Scarico senza alcun destinatario: avviso informativo, mentre un nome senza CF blocca
@@ -61,7 +61,7 @@ Severità: **Critica** = il file presentato contiene un dato sbagliato senza che
 
 - **Dove:** Task 4 (`aggiungiDestinatario`, `mud-aggregazione.service.ts:516-524`); catalogo `SCARICO_SENZA_FIR`; Decisione 3; follow-up "CF del trasportatore (TE) nelle integrazioni".
 - **Affermazione del piano:** il TE viene dal FIR collegato; il CF del soggetto è obbligatorio nel record BB (Decisione 3), che vale per RT/DR/TE (`TR:2238-2239`).
-- **Conseguenza:** (a) con il trasporto in proprio (art. 212 c. 8, citato dalla Decisione 3) il FIR ha il produttore come trasportatore e il file allega un modulo TE "rifiuti trasportati da terzi" con il CF del dichiarante stesso; (b) un trasportatore senza partita IVA sul FIR esce con CF vuoto, senza bloccante né avviso, contro la regola della Decisione 3; (c) uno scarico senza FIR non produce nessun TE e l'avviso `SCARICO_SENZA_FIR` parla solo del DR. WinWaste ricava i trasportatori dai movimenti (`Select tras,smal,sum(kgnum)`, `mud.md` §4.3), quindi anche senza formulario.
+- **Conseguenza:** (a) con il trasporto in proprio (art. 212 c. 8, citato dalla Decisione 3) il FIR ha il produttore come trasportatore e il file allega un modulo TE "rifiuti trasportati da terzi" con il CF del dichiarante stesso; (b) un trasportatore senza partita IVA sul FIR esce con CF vuoto, senza bloccante né avviso, contro la regola della Decisione 3; (c) uno scarico senza FIR non produce nessun TE e l'avviso `SCARICO_SENZA_FIR` parla solo del DR. gestionale precedente ricava i trasportatori dai movimenti (`Select tras,smal,sum(kgnum)`, `mud.md` §4.3), quindi anche senza formulario.
 - **Correzione proposta (ondata finale + piano Task 10):** escludere dal TE il trasportatore con il CF del dichiarante (la valorizzazione di "rifiuto trasportato dal dichiarante" per un produttore va chiesta a un consulente, **inferenza media**); avviso `TRASPORTATORE_SENZA_CF` ora, con l'integrazione del CF del TE anticipata dal follow-up al Task 10 (stessa voce dei destinatari); aggiungere al testo di `SCARICO_SENZA_FIR` "e manca il modulo TE del trasportatore".
 
 ### A-W-09 — Importante — Il promemoria parla di "Completamento 0%" e di sezioni inesistenti, e il link non porta da nessuna parte
@@ -75,7 +75,7 @@ Severità: **Critica** = il file presentato contiene un dato sbagliato senza che
 
 - **Dove:** Task 7 (promemoria a tutti i tenant `ACTIVE`/`TRIAL`), Task 8 (solo `SUBMITTED`).
 - **Affermazione del piano:** il promemoria si ferma solo con la segnatura della presentazione.
-- **Conseguenza:** non tutti i produttori devono presentare il MUD (art. 189 c. 3: per i rifiuti non pericolosi solo i produttori di cui all'art. 184 c. 3 lett. c, d, g con più di dieci dipendenti; i non pericolosi da costruzione e demolizione, lett. b, non sono obbligati; **inferenza alta**, da far confermare a un consulente). Chi non è obbligato riceve ogni anno i promemoria e vede il MUD "da fare", senza un modo per chiuderlo. WinWaste ha il flag "MUD S/N" per unità locale e soggetto (`mud.md` §4.7). Il tenant ha già `numeroAddetti` (`mud-export.service.ts:158`). Inoltre la Comunicazione rifiuti semplificata si presenta via PEC e non col file telematico (`TR:56-57`), e WinWaste lo dice all'utente (`mud.md` §6): il piano non lo nomina.
+- **Conseguenza:** non tutti i produttori devono presentare il MUD (art. 189 c. 3: per i rifiuti non pericolosi solo i produttori di cui all'art. 184 c. 3 lett. c, d, g con più di dieci dipendenti; i non pericolosi da costruzione e demolizione, lett. b, non sono obbligati; **inferenza alta**, da far confermare a un consulente). Chi non è obbligato riceve ogni anno i promemoria e vede il MUD "da fare", senza un modo per chiuderlo. il gestionale precedente ha il flag "MUD S/N" per unità locale e soggetto (`mud.md` §4.7). Il tenant ha già `numeroAddetti` (`mud-export.service.ts:158`). Inoltre la Comunicazione rifiuti semplificata si presenta via PEC e non col file telematico (`TR:56-57`), e gestionale precedente lo dice all'utente (`mud.md` §6): il piano non lo nomina.
 - **Correzione proposta:** decisione per Graziano. Predefinito suggerito: nel Task 8 un'azione "Segna come non dovuto" (status `ARCHIVED` con motivo, stessa traccia e stessi ruoli della segnatura), saltata dal Task 7; una riga fissa nella pagina sulla Comunicazione semplificata.
 
 ### A-W-11 — Importante — Stato fisico sempre "solido non polverulento", anche per i liquidi convertiti col peso specifico (prova nuova)
@@ -90,8 +90,8 @@ Severità: **Critica** = il file presentato contiene un dato sbagliato senza che
 
 - **Dove:** Decisione 13 e catalogo `profiloNonSupportato` ("i moduli RT, RE e MG che un impianto o un intermediario deve compilare"); Fuori ambito.
 - **Affermazione del piano:** RE è un modulo dei gestori.
-- **Conseguenza:** RE è il modulo del **produttore** per i rifiuti prodotti fuori dall'unità locale (cantieri, manutenzioni): il BA ha "Rifiuto prodotto fuori dell'unità locale" con il numero di moduli RE (`TR:2031-2041`). WinWaste lo calcola dai movimenti con comune e attività (`comu <> '' and tipa <> 'X'`, `mud.md` §4.3). Il piano mette tutto in "prodotto nell'unità locale" senza dirlo, e l'unico testo che nomina RE manda fuori strada. Riguarda edilizia, impiantistica e manutentori, cioè proprio l'esempio del Review Focus (17 04 05).
-- **Correzione proposta:** testo del catalogo corretto ("RT e MG che un impianto o un intermediario deve compilare"; RE citato a parte); follow-up esplicito "prodotto fuori unità locale (RE)" con il campo sul movimento, e nella nota di migrazione (Fase 3) l'obbligo di conservare `comu`/`tipa` dei movimenti WinWaste. Un avviso automatico non è possibile senza il dato: basta una riga fissa nella pagina MUD.
+- **Conseguenza:** RE è il modulo del **produttore** per i rifiuti prodotti fuori dall'unità locale (cantieri, manutenzioni): il BA ha "Rifiuto prodotto fuori dell'unità locale" con il numero di moduli RE (`TR:2031-2041`). gestionale precedente lo calcola dai movimenti con comune e attività (`comu <> '' and tipa <> 'X'`, `mud.md` §4.3). Il piano mette tutto in "prodotto nell'unità locale" senza dirlo, e l'unico testo che nomina RE manda fuori strada. Riguarda edilizia, impiantistica e manutentori, cioè proprio l'esempio del Review Focus (17 04 05).
+- **Correzione proposta:** testo del catalogo corretto ("RT e MG che un impianto o un intermediario deve compilare"; RE citato a parte); follow-up esplicito "prodotto fuori unità locale (RE)" con il campo sul movimento, e nella nota di migrazione (Fase 3) l'obbligo di conservare `comu`/`tipa` dei movimenti gestionale precedente. Un avviso automatico non è possibile senza il dato: basta una riga fissa nella pagina MUD.
 
 ### A-W-13 — Importante — Il CF della propria azienda rifiutato anche quando il destinatario è un proprio impianto
 
@@ -108,13 +108,13 @@ Severità: **Critica** = il file presentato contiene un dato sbagliato senza che
 ### A-W-15 — Minore — Il PDF di riepilogo può essere archiviato come se fosse il MUD
 
 - **Dove:** Task 6 (`buildMUDContent`).
-- **Conseguenza:** chi viene da WinWaste è abituato a stampare e archiviare i moduli del MUD (stampa e PDF dei modelli, `mud.md` §1.2, §5 punto 4). Il PDF del piano è un riepilogo per CER senza DR, TE e anagrafica.
+- **Conseguenza:** chi viene dal gestionale precedente è abituato a stampare e archiviare i moduli del MUD (stampa e PDF dei modelli, `mud.md` §1.2, §5 punto 4). Il PDF del piano è un riepilogo per CER senza DR, TE e anagrafica.
 - **Correzione proposta (piano, Task 6):** in testa al PDF "Riepilogo interno: non è il modello MUD. La dichiarazione è il file telematico firmato e inviato su mudtelematico.it", con un test.
 
 ### A-W-16 — Minore — Scadenze del registro senza fonte; promemoria verso un anno che l'export non supporta
 
 - **Dove:** Task 7, Decisione 12.
-- **Conseguenza:** le date 28/06/2025 e 03/07/2026 non hanno la fonte (Gazzetta Ufficiale del DPCM) nel codice: non sono verificabili e la prossima andrà ricostruita da capo. Con il ripiego al 30 aprile per un anno senza tracciato il promemoria manda l'utente a una pagina il cui export risponde 404 "anno non supportato" (lo stesso problema di `bloccamud` in WinWaste, `mud.md` §2.1).
+- **Conseguenza:** le date 28/06/2025 e 03/07/2026 non hanno la fonte (Gazzetta Ufficiale del DPCM) nel codice: non sono verificabili e la prossima andrà ricostruita da capo. Con il ripiego al 30 aprile per un anno senza tracciato il promemoria manda l'utente a una pagina il cui export risponde 404 "anno non supportato" (lo stesso problema di `bloccamud` nel gestionale precedente, `mud.md` §2.1).
 - **Correzione proposta (piano, Task 7):** campo `fonteScadenza` (riferimento al DPCM) accanto a `scadenzaPresentazione`; con `fonte: 'ORDINARIA'` il promemoria aggiunge "il tracciato dell'anno non è ancora disponibile nell'applicazione".
 
 ### A-W-17 — Minore — La segnatura non conserva gli estremi della ricevuta
@@ -131,15 +131,15 @@ Severità: **Critica** = il file presentato contiene un dato sbagliato senza che
 
 ## Cosa regge
 
-- **Fonte = registro, data del movimento, anno italiano** (Decisioni 1 e 8): è la regola giusta e corregge il difetto 4 di WinWaste (`mud.md` §8.4, nessun filtro su `dtuk`).
-- **Causali mappate nel codice** e non dal testo (Decisione 4): evita il difetto 8 di WinWaste (cali e rettifiche riconosciuti dalla descrizione).
-- **Nessuna correzione dei dati sorgente**: il controllo non modifica i movimenti, al contrario di `RICOSISTATFUORIUL` di WinWaste (`mud.md` §8.3); le integrazioni stanno nel `reportData` dell'anno.
-- **Unità e soglia delle tonnellate** (Task 1, Decisioni 6-7): conformi al tracciato (kg o t accanto a ogni quantità), formato indipendente dalla cultura (difetto 2 di WinWaste evitato), controllo di lunghezza in `generate()` come le eccezioni di `Esportazione`.
-- **Stati del FIR, doppi storici, conferma quantitativa con traccia** (Decisioni 14, 19, 20): più rigorosi di WinWaste, che non filtra annullati e bozze (`mud.md` §8.5).
+- **Fonte = registro, data del movimento, anno italiano** (Decisioni 1 e 8): è la regola giusta e corregge il difetto 4 del gestionale precedente (`mud.md` §8.4, nessun filtro su `dtuk`).
+- **Causali mappate nel codice** e non dal testo (Decisione 4): evita il difetto 8 del gestionale precedente (cali e rettifiche riconosciuti dalla descrizione).
+- **Nessuna correzione dei dati sorgente**: il controllo non modifica i movimenti, al contrario di `RICOSISTATFUORIUL` del gestionale precedente (`mud.md` §8.3); le integrazioni stanno nel `reportData` dell'anno.
+- **Unità e soglia delle tonnellate** (Task 1, Decisioni 6-7): conformi al tracciato (kg o t accanto a ogni quantità), formato indipendente dalla cultura (difetto 2 del gestionale precedente evitato), controllo di lunghezza in `generate()` come le eccezioni di `Esportazione`.
+- **Stati del FIR, doppi storici, conferma quantitativa con traccia** (Decisioni 14, 19, 20): più rigorosi del gestionale precedente, che non filtra annullati e bozze (`mud.md` §8.5).
 - **Scadenza come dato del tracciato** (Task 7): toglie l'equivalente dell'anno scritto nel codice (`mud.md` §8.6), con ripiego che non lascia i clienti senza promemoria.
-- **Segnatura con storico e annullamento che conserva la traccia** (Task 8): risolve il marcatore incoerente `(FIle)`/`(File)` di WinWaste (§8.10), a patto di legarla al file esportato (A-W-03).
-- **Etichetta "Anno dei dati (MUD anno+1)"** (Task 9): coincide con `Labmud = "MUD " + (anno+1)` di WinWaste.
-- **Controllo del CF con carattere di controllo e della partita IVA** (Task 10): allinea il piano a `okfisc`/`okpiva` di WinWaste, con le eccezioni di A-W-05 e A-W-13.
+- **Segnatura con storico e annullamento che conserva la traccia** (Task 8): risolve il marcatore incoerente `(FIle)`/`(File)` del gestionale precedente (§8.10), a patto di legarla al file esportato (A-W-03).
+- **Etichetta "Anno dei dati (MUD anno+1)"** (Task 9): coincide con `Labmud = "MUD " + (anno+1)` del gestionale precedente.
+- **Controllo del CF con carattere di controllo e della partita IVA** (Task 10): allinea il piano a `okfisc`/`okpiva` del gestionale precedente, con le eccezioni di A-W-05 e A-W-13.
 
 ## Conteggi
 

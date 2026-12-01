@@ -27,7 +27,7 @@ L'obiettivo non è solo vendere un software, ma vendere **tranquillità e confor
 - **Stato Attuale:** Confusione e urgenza. Molte aziende non sono pronte e cercano attivamente soluzioni.
 
 ### 2.2. Analisi Competitor
-- **Player Enterprise (Es. Zucchetti/Winwaste, TeamSystem):**
+- **Player Enterprise (Es. Zucchetti/gestionale concorrente, TeamSystem):**
     - **Punti di Forza:** Brand consolidato, pacchetti software estesi, forza vendita strutturata.
     - **Punti di Debolezza:** Complessità, costi elevati, implementazioni lente, interfacce spesso datate.
 - **Player Verticali (Es. Rifiuti Guru, Rifiutoo, Ecosolve):**

@@ -116,5 +116,5 @@ self-service, PMI e PA: non oggi.
 4. Commerciale: listino + incasso; enforcement scadenza/limiti.
 
 > Fonti normative e di mercato citate nei report dei singoli agenti (DM 59/2023, art.190/193 D.Lgs 152/2006,
-> rentri.gov.it, Unioncamere; competitor Winwaste/Soger/QuiRifiutiPro/Rifiutoo). Concorda con
+> rentri.gov.it, Unioncamere; competitor gestionale concorrente/Soger/QuiRifiutiPro/Rifiutoo). Concorda con
 > `docs/planning/COMPETITOR_FEATURE_GAP_ANALYSIS_2026-06.md`.

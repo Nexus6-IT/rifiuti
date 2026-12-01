@@ -81,7 +81,7 @@
 ### 1.2 Stato Documentazione
 
 **Eccellente:** Documentazione strategica già completa e di alto livello:
-- ✅ Analisi competitiva dettagliata (WinWaste, Rifiutoo, Ambiente.it, QuiRifiutiPro, PrometeoRifiuti)
+- ✅ Analisi competitiva dettagliata (gestionale concorrente, Rifiutoo, Ambiente.it, QuiRifiutiPro, PrometeoRifiuti)
 - ✅ User personas (5 personas: Marco Produttore, Elena Consulente, Luca Trasportatore, Giovanni Impianto, Sara Corporate)
 - ✅ User stories e requisiti funzionali (MoSCoW prioritization)
 - ✅ Architettura sistema (C4 model, ADR, stack tecnologico)
@@ -100,7 +100,7 @@
 
 ### 2.1 Matrice Comparativa Estesa
 
-| **Feature / Capability** | **WinWaste (Leader)** | **Rifiutoo (Challenger)** | **Ambiente.it ECOS** | **QuiRifiutiPro** | **PrometeoRifiuti** | **WasteFlow (Noi)** | **Priorità** |
+| **Feature / Capability** | **gestionale concorrente (Leader)** | **Rifiutoo (Challenger)** | **Ambiente.it ECOS** | **QuiRifiutiPro** | **PrometeoRifiuti** | **WasteFlow (Noi)** | **Priorità** |
 |--------------------------|----------------------|--------------------------|---------------------|------------------|-------------------|------------------|-------------|
 | **COMPLIANCE CORE** |
 | FIR Digitale | ✓✓✓ | ✓✓ | ✓✓✓ | ✓✓ | ✓✓ | ✓✓✓ MVP | P0 |
@@ -240,7 +240,7 @@
 **GAP 4: Pricing Trasparente & Self-Service (ACQUISIZIONE SCALABILE)**
 
 **Problema Competitor:**
-- WinWaste, Ambiente.it, PrometeoRifiuti: nessun prezzo pubblico, richiesta preventivo
+- gestionale concorrente, Ambiente.it, PrometeoRifiuti: nessun prezzo pubblico, richiesta preventivo
 - Sales cycle lungo (2-4 settimane), friction alta
 - PMI spaventate da "se devi chiedere, non te lo puoi permettere"
 
@@ -290,14 +290,14 @@
                         │         INNOVAZIONE
                         │         (AI, Mobile, Marketplace)
                         │
-          PrometeoRif.  │      WinWaste
+          PrometeoRif.  │      gestionale concorrente
                         │      Ambiente.it ECOS
                         │
                         ▼
 ```
 
 **Positioning Statement:**
-- **WinWaste/Ambiente.it:** Leader enterprise, feature-rich MA complessi e costosi
+- **gestionale concorrente/Ambiente.it:** Leader enterprise, feature-rich MA complessi e costosi
 - **Rifiutoo/QuiRifiutiPro:** Semplici e accessibili MA limitati su innovazione
 - **WasteFlow:** Sweet spot "Facile + Innovativo" = **Blue Ocean**
 
@@ -615,7 +615,7 @@
 
 | Competitor | Tier Entry | Tier Mid | Tier Enterprise | Trasparenza |
 |------------|-----------|----------|-----------------|-------------|
-| **WinWaste** | N/A | N/A | Custom (stimato €300-800/mese) | ❌ Nessuna |
+| **gestionale concorrente** | N/A | N/A | Custom (stimato €300-800/mese) | ❌ Nessuna |
 | **Rifiutoo** | ~€30/mese | ~€80/mese | Custom | ✓ Parziale (contattare) |
 | **Ambiente.it ECOS** | N/A | N/A | Custom (stimato €500-2000/mese) | ❌ Nessuna |
 | **QuiRifiutiPro** | ~€25/mese | ~€60/mese | ~€150/mese | ✓ Listino online |
@@ -1392,8 +1392,8 @@
 
 **M13-M24 (Enterprise):**
 10. **Zucchetti Partnership (P2 - INTEGRATION / COMPETITION)**
-    - Context: Zucchetti owner WinWaste (competitor), MA anche ERP diffuso PMI
-    - Strategy: "Coopetition" - integrazione ERP, evitare conflitto WinWaste
+    - Context: Zucchetti owner gestionale concorrente (competitor), MA anche ERP diffuso PMI
+    - Strategy: "Coopetition" - integrazione ERP, evitare conflitto gestionale concorrente
     - Deal: Integration via Digital Hub API, no co-marketing
     - Risk: Competitor intelligence, possibile blocco
     - Mitigation: Contract NDA strict, start integration prima di disclosure
@@ -1502,7 +1502,7 @@
 **RISCHIO #5: Competitor Reaction (Probabilità: MEDIA, Impatto: ALTO)**
 
 **Scenario:**
-- WinWaste/Zucchetti vedono nostra traction → lanciano mobile app o abbassano prezzi
+- gestionale concorrente/Zucchetti vedono nostra traction → lanciano mobile app o abbassano prezzi
 - Market leader con risorse 10x superiori → squeeze pricing o acquisizione clienti aggressiva
 
 **Mitigazione:**
@@ -1611,7 +1611,7 @@
 **Investor Profile:**
 - Seed fund Italia (P101, Cdp Venture Capital, LVenture, Italian Angels for Growth)
 - Angel investors con esperienza SaaS/B2B
-- Strategic corporate (Zucchetti Corporate Ventures? - risk conflict WinWaste)
+- Strategic corporate (Zucchetti Corporate Ventures? - risk conflict gestionale concorrente)
 
 **Use of Funds:**
 - Product development: €250K (mobile app, AI features, API)
@@ -1693,7 +1693,7 @@
 - Timing perfetto: RENTRI obbligatorio 2026 → 150.000 aziende devono digitalizzarsi NOW
 
 **Gap Competitivo Chiaro:**
-- Leader (WinWaste, ECOS) sono enterprise-focused, complessi, costosi
+- Leader (gestionale concorrente, ECOS) sono enterprise-focused, complessi, costosi
 - Challenger (Rifiutoo, QuiRifiutiPro) sono semplici MA limitati su innovazione
 - **Blue Ocean:** "Facile + Innovativo" = AI + Mobile + Marketplace
 

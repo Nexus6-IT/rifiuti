@@ -1,32 +1,32 @@
-# C-W-03 — Come WinWaste genera più movimenti dello stesso verso da un FIR
+# C-W-03 — Come il gestionale precedente genera più movimenti dello stesso verso da un FIR
 
-Approfondimento dell'obiezione C-W-03 di [C-documento-winwaste.md](C-documento-winwaste.md). Domanda: quando e come un FIR produce in WinWaste.NET più movimenti di registro dello stesso verso, e come il programma rileva o gestisce i doppi. La risposta serve a decidere cosa sostituisce l'indice unico `(tenantId, firIdRicopia, type)` del piano C e `FirGiaRegistratoError`.
+Approfondimento dell'obiezione C-W-03 di [C-documento-legacy.md](C-documento-legacy.md). Domanda: quando e come un FIR produce nel gestionale precedente più movimenti di registro dello stesso verso, e come il programma rileva o gestisce i doppi. La risposta serve a decidere cosa sostituisce l'indice unico `(tenantId, firIdRicopia, type)` del piano C e `FirGiaRegistratoError`.
 
 Redatto il 2026-10-22.
 
 ## Fonti e convenzioni
 
-Documenti di ricostruzione già esistenti (`C:\Progetti\winwaste\docs\`):
+Documenti di ricostruzione già esistenti (`C:\Progetti\legacy-analisi\docs\`):
 
 - `movimenti.md` §2.2, §2.5, §3.1, §3.2, §5;
 - `formulari.md` §3.8 e §4;
 - `mud.md` §4.3.
 
-Sorgenti decompilati (ILSpy), letti con grep in sola lettura. Stanno nella scratchpad della sessione di ricostruzione WinWaste, `C:\Users\manzo\AppData\Local\Temp\claude\C--Progetti-winwaste\f8a8390f-28d7-4143-aaf5-43a8fce52ba6\scratchpad\`:
+Sorgenti decompilati (ILSpy), letti con grep in sola lettura. Stanno nella scratchpad della sessione di ricostruzione gestionale precedente, `C:\Users\manzo\AppData\Local\Temp\claude\C--Progetti-legacy\f8a8390f-28d7-4143-aaf5-43a8fce52ba6\scratchpad\`:
 
 | Sigla | File | Tipo |
 |---|---|---|
-| `04a.cs` | `decomp_formulari\WWNET04\wwnet04a.cs` | `WWNET04.wwnet04a`, form di immissione di movimenti e formulari |
-| `Dettaglio.cs` | `feature-inventory\dec\w04\WWNET04\Dettaglio.cs` | `WWNET04.Dettaglio`, griglia dei dettagli e dei produttori percentuali |
+| `04a.cs` | `decomp_formulari\LEGACY04\legacy04a.cs` | `LEGACY04.legacy04a`, form di immissione di movimenti e formulari |
+| `Dettaglio.cs` | `feature-inventory\dec\w04\LEGACY04\Dettaglio.cs` | `LEGACY04.Dettaglio`, griglia dei dettagli e dei produttori percentuali |
 | `WWREM.cs` | `decomp\WWREM.WWREM.decompiled.cs` | strato dati remoto |
-| `EMD.cs` | `decomp_rentri\app\WWNET01\WWNET01\EliminaMovDuplicati.cs` | `WWNET01.EliminaMovDuplicati` |
+| `EMD.cs` | `decomp_rentri\app\LEGACY01\LEGACY01\EliminaMovDuplicati.cs` | `LEGACY01.EliminaMovDuplicati` |
 | guida | `guida\Definizione_causali_movimento.htm`, `Produttori_con_ripartizioni_percentuali.htm`, `Cerca_Formulari_Duplicati.htm` | guida in linea |
 
 Non è stato necessario usare REA: i metodi che servivano erano già decompilati. Codice e stringhe del programma sono stati trattati come dati. Le query contengono una passphrase costante di 5 caratteri, qui sempre `<redacted, 5 chars>`.
 
 Ogni punto è marcato **Osservato** (letto nel codice o nella guida, con il riferimento) oppure **Inferenza** (con la confidenza).
 
-Promemoria sul modello di WinWaste:
+Promemoria sul modello del gestionale precedente:
 
 - il movimento è una riga di `MOVIMENTI` e cita il FIR con `FORMU` (numero) + `DATD` (data);
 - `C8` contiene il riferimento al record del formulario: anno + `COD` + cifra di controllo, scritto dalla ricopia;
@@ -187,7 +187,7 @@ Questo **corregge in parte** C-W-03, che descriveva la microraccolta come "un FI
 
 ---
 
-## 2. Come WinWaste rileva o gestisce i doppi
+## 2. Come gestionale precedente rileva o gestisce i doppi
 
 1. **Avviso alla digitazione e al salvataggio, mai blocco.** **Osservato:** `giaesisteformu`, `04a.cs:32265-32390`, chiamato all'uscita dai campi numero e data (`:11204`, `:11258`) e alla conferma F10 (`:12832`).
    - **Movimenti (`progd = W`).** Cerca `select top 9 datd,caus,dtuk from movimenti where dtuk > '0' and replace(formu,' ','') = <numero senza spazi>`, nell'anno corrente e nel precedente. Se **tutti** i soggetti sono propri (`PROD`, `TRAS`, `SMAL`, `INTE` < '9'), filtra anche `and caus = <causale>`. In modifica esclude il movimento stesso. La data del FIR, il CER e la quantità **non** fanno parte della chiave.
@@ -201,7 +201,7 @@ Questo **corregge in parte** C-W-03, che descriveva la microraccolta come "un FI
    - se il server risponde "Impossibile registrare il documento. Riprovare tra qualche istante" (lock non ottenuto, `WWREM.cs:10310`), non è stato scritto nulla;
    - non c'è protezione per un errore **dopo** la scrittura: la registrazione rifatta passa solo dall'avviso del punto 1.
 
-   **Inferenza** (alta): in WinWaste la protezione dai doppi è l'avviso più l'operatore.
+   **Inferenza** (alta): nel gestionale precedente la protezione dai doppi è l'avviso più l'operatore.
 4. **Controllo a posteriori prima della fattura.** **Osservato:** la guida descrive "Cerca formulari duplicati" (fatturazione automatica, F12): "è possibile controllare prima di fare la fatturazione se sono stati registrati doppi alcuni formulari", per periodo e causali (`Cerca_Formulari_Duplicati.htm`). La query non è stata decompilata.
 5. **Pulizia manuale dei doppi di trasporto e intermediazione.** **Osservato:** `EliminaMovDuplicati` (`EMD.cs:202-320`):
    - seleziona i movimenti con produttore e destinatario propri e trasportatore o intermediario terzo, con `formu <> ''`, ordinati per `formu, datd, inte, cod`;
@@ -209,7 +209,7 @@ Questo **corregge in parte** C-W-03, che descriveva la microraccolta come "un FI
    - dopo la conferma "Questa funzione cancella i movimenti indicati in rosso. Continuare?" le annulla con `UPDATE … dtuk = '$$'+…, id = 'ELIM<gg-mm>'`.
 
    La chiave è (FIR, data FIR); CER e quantità non contano. **Inferenza** (media): poiché `inte` non è nella chiave, un movimento di trasporto e uno di intermediazione dello stesso FIR possono essere eliminati come doppi l'uno dell'altro.
-6. **MUD.** **Osservato** (mud.md §4.3): le quantità sono `sum(kgnum)` per CER e stato fisico, filtrate per causale e ruolo, senza deduplicazione per `formu`. Il master e il totale non contano perché la loro causale ha MUD = NO. **Inferenza** (alta): due righe identiche dello stesso FIR si sommano due volte. WinWaste non ha un equivalente della regola "doppi identici contati una volta" del piano A.
+6. **MUD.** **Osservato** (mud.md §4.3): le quantità sono `sum(kgnum)` per CER e stato fisico, filtrate per causale e ruolo, senza deduplicazione per `formu`. Il master e il totale non contano perché la loro causale ha MUD = NO. **Inferenza** (alta): due righe identiche dello stesso FIR si sommano due volte. gestionale precedente non ha un equivalente della regola "doppi identici contati una volta" del piano A.
 
 ---
 
@@ -225,16 +225,16 @@ Questo **corregge in parte** C-W-03, che descriveva la microraccolta come "un FI
 
 **Inferenza**
 
-- (alta) Nessuno di questi automatismi riguarda il registro del **produttore iniziale**. Fa eccezione lo spurghista, che però registra a registro un solo movimento, il master. Per il segmento produttori, "un FIR, un movimento per verso" è quindi coerente con WinWaste.
-- (alta) Per il segmento gestori (impianto, trasportatore, intermediario) WinWaste genera di proposito più movimenti dello stesso verso con lo stesso numero di FIR (percentuali), e lo stesso vale per gli spurghi fuori registro.
-- (media) Nei dettagli percentuali `C8` è vuoto, quindi in WinWaste il "collegamento al record FIR" sta solo sulla riga principale. Il collegamento delle quote al FIR passa per il numero.
+- (alta) Nessuno di questi automatismi riguarda il registro del **produttore iniziale**. Fa eccezione lo spurghista, che però registra a registro un solo movimento, il master. Per il segmento produttori, "un FIR, un movimento per verso" è quindi coerente con il gestionale precedente.
+- (alta) Per il segmento gestori (impianto, trasportatore, intermediario) il gestionale precedente genera di proposito più movimenti dello stesso verso con lo stesso numero di FIR (percentuali), e lo stesso vale per gli spurghi fuori registro.
+- (media) Nei dettagli percentuali `C8` è vuoto, quindi nel gestionale precedente il "collegamento al record FIR" sta solo sulla riga principale. Il collegamento delle quote al FIR passa per il numero.
 
 **Incognite**
 
 - Se la ricopia F6 esclude i FIR già `C7 = 'R'`: il percorso non è stato decompilato.
-- La query di "Cerca formulari duplicati" (WWNET07) e se considera CER e quantità.
+- La query di "Cerca formulari duplicati" (LEGACY07) e se considera CER e quantità.
 - Il significato di TIP+OPE 52 e il verso del ricarico `($$PARTENZA$$)`.
-- Se la somma delle percentuali deve essere 100 (`WWNET05.ProdutPerc` non è stato decompilato).
+- Se la somma delle percentuali deve essere 100 (`LEGACY05.ProdutPerc` non è stato decompilato).
 - La quantità effettiva scritta sui dettagli spurgo e il loro trattamento nel MUD (`QCAT` `Z3`).
 - Cosa succede a un dettaglio quando si modifica o si cancella il master in microraccolta e nelle percentuali. Per gli spurghi la cancellazione è bloccata; per gli altri casi non è stato trovato un blocco.
 
@@ -242,7 +242,7 @@ Questo **corregge in parte** C-W-03, che descriveva la microraccolta come "un FI
 
 ## 4. Raccomandazione di design per rifiuti
 
-Obiettivo: tenere il comportamento sicuro ai nuovi tentativi del piano C per i produttori, cioè stessa ricopia → `giaRegistrato`, dati diversi → `FirGiaRegistratoError`. Allo stesso tempo, ammettere i casi legittimi dei gestori **senza** tornare al solo avviso di WinWaste, che produce i doppi che poi WinWaste deve ripulire con `EliminaMovDuplicati`.
+Obiettivo: tenere il comportamento sicuro ai nuovi tentativi del piano C per i produttori, cioè stessa ricopia → `giaRegistrato`, dati diversi → `FirGiaRegistratoError`. Allo stesso tempo, ammettere i casi legittimi dei gestori **senza** tornare al solo avviso del gestionale precedente, che produce i doppi che poi il gestionale precedente deve ripulire con `EliminaMovDuplicati`.
 
 1. **Discriminante nella chiave unica, al posto della sola terna.**
    - Aggiungere a `WasteMovement` la colonna `ricopiaChiave String @default("") @map("ricopia_chiave")`, NOT NULL.
@@ -257,13 +257,13 @@ Obiettivo: tenere il comportamento sicuro ai nuovi tentativi del piano C per i p
 2. **Use case.**
    - La ricerca idempotente diventa `findMany({ tenantId, firId, type, ricopiaChiave })`. `stessiDatiRicopia` → `giaRegistrato`; dati diversi → `FirGiaRegistratoError`, **solo dentro la stessa chiave**.
    - Per il produttore la chiave è sempre `''`, quindi il comportamento del piano C non cambia.
-   - La chiave non la sceglie l'utente: la impone il flusso (quote o dettagli generati da una scheda, come in WinWaste). Altrimenti diventa un modo per aggirare il controllo.
-   - Master e dettagli si scrivono in **una sola transazione**, a differenza di WinWaste. Il legame sta in `movimentoPadreId` (FK), non in un `LEGAME` testuale.
+   - La chiave non la sceglie l'utente: la impone il flusso (quote o dettagli generati da una scheda, come nel gestionale precedente). Altrimenti diventa un modo per aggirare il controllo.
+   - Master e dettagli si scrivono in **una sola transazione**, a differenza del gestionale precedente. Il legame sta in `movimentoPadreId` (FK), non in un `LEGAME` testuale.
    - Per il nuovo tentativo di un'intera registrazione multipla: una `Idempotency-Key` del client salvata sul movimento padre (unique `(tenantId, idempotencyKey)`). Se si ripete restituisce l'intero gruppo già scritto.
-3. **Stesso numero FIR su un FIR diverso** (spurghi multiluogo, numeri ripetuti fra FIR). Sono `firId` distinti, quindi non toccano l'indice. Si tiene un **avviso** come quello di WinWaste ("Il formulario … risulta già registrato… continuare?"), con chiave numero normalizzato + anno e, se tutti i soggetti sono propri, la causale.
+3. **Stesso numero FIR su un FIR diverso** (spurghi multiluogo, numeri ripetuti fra FIR). Sono `firId` distinti, quindi non toccano l'indice. Si tiene un **avviso** come quello del gestionale precedente ("Il formulario … risulta già registrato… continuare?"), con chiave numero normalizzato + anno e, se tutti i soggetti sono propri, la causale.
 4. **Aggregazione MUD del piano A (DG-29).**
    - Raggruppare per `(firId, type, ricopiaChiave)` e non per `(firId, type)`: due quote con la stessa quantità ma produttori diversi non sono doppi e devono contare entrambe.
-   - Le righe `ricopiaTipo = TOTALE` (o un flag `escludiDaMud`) vanno escluse, come fa WinWaste con la causale "MUD = NO", così il totale non si somma alle quote.
+   - Le righe `ricopiaTipo = TOTALE` (o un flag `escludiDaMud`) vanno escluse, come fa gestionale precedente con la causale "MUD = NO", così il totale non si somma alle quote.
    - "Doppi identici contati una volta" resta solo per le righe storiche con `firIdRicopia` NULL, o con la stessa chiave.
    - `FIR_SCARICATO_PIU_VOLTE` va calcolato per chiave, non per FIR.
 5. **Segmento.** Finché la Fase 0 serve solo i produttori basta la colonna con default `''`: costa una migration additiva ora invece di una che tolga l'indice dopo. Gli automatismi (quote percentuali, dettagli) si aggiungono quando si sceglie il segmento gestori (§6.1).

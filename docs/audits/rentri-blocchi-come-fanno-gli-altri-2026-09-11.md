@@ -32,12 +32,12 @@ Fonte: portale.estarweb.it/estar_graph/images/rentri/manuale_rentri_estarweb.pdf
 
 Il manuale è **testualmente identico** a quello di Ecotraccia (stesso impaginato, stesse schermate placeholder "ECO-MANAGEMENT SRL", stesso flusso), a parte il nome del prodotto (ESTARWEB al posto di ECOTRACCIA) e il logo. Tutte le osservazioni sopra su Ecotraccia valgono paro paro per Estarweb. Questo indica che i due sono probabilmente white-label dello stesso motore software, con la stessa scelta di design per il blocco virtuale (priorità + riserva giornaliera + menu a tendina se più blocchi disponibili). Fonte separata trovata ma non ancora letta: `manuale_xfir_estarweb.pdf` e `manuale_estar_vivifir.pdf` — i tentativi di estrazione testo hanno fallito (PDF non testuale ai tool disponibili) e non è stato ripetuto un secondo tentativo entro il tempo della ricerca: **di questi due documenti non abbiamo estratto contenuto utile**.
 
-### WinWaste (Zucchetti Ambiente)
+### gestionale concorrente (Zucchetti Ambiente)
 
-Fonti: `winwaste.net/vivifir-cose-e-come-funziona/`, `winwaste.net/f-a-q/`, video YouTube "WinWaste - Vi.VI.FIR. Vidimazione Virtuale Formulari".
+Fonti: (fonte omessa), (fonte omessa), video YouTube "gestionale concorrente - Vi.VI.FIR. Vidimazione Virtuale Formulari".
 
 - Confermato dal riassunto motore di ricerca (non fonte primaria diretta, va preso con cautela): "Non ci sono limiti al numero di formulari che il 'blocco' può contenere e nessuna data di scadenza è impostata per il 'blocco'" — coerente con quanto già sappiamo.
-- Un dettaglio operativo specifico emerso: **"Nella configurazione VIVIFIR di winwaste, incollare il nuovo ID Secret e la data di scadenza"** — suggerisce che WinWaste usa credenziali applicative (ID/secret) con scadenza propria per l'interoperabilità, distinte dal blocco stesso. Non siamo riusciti a leggere il testo integrale della pagina/FAQ con i tool di fetch disponibili (hanno restituito solo un riassunto), quindi **questo dettaglio non è verificato al 100% sul testo originale** — va preso come indicazione, non come citazione esatta.
+- Un dettaglio operativo specifico emerso: **"Nella configurazione VIVIFIR di gestionale concorrente, incollare il nuovo ID Secret e la data di scadenza"** — suggerisce che gestionale concorrente usa credenziali applicative (ID/secret) con scadenza propria per l'interoperabilità, distinte dal blocco stesso. Non siamo riusciti a leggere il testo integrale della pagina/FAQ con i tool di fetch disponibili (hanno restituito solo un riassunto), quindi **questo dettaglio non è verificato al 100% sul testo originale** — va preso come indicazione, non come citazione esatta.
 - La FAQ page (`f-a-q/`) non ha restituito, tramite il tool di lettura disponibile, contenuto specifico su gestione blocchi multipli, blocco assente, o blocchi disattivati: **non trovato**.
 
 ### Ecocerved / EcoDeskWeb (motore usato da varie CCIAA/consorzi)
@@ -95,7 +95,7 @@ Di questi fornitori non abbiamo trovato documentazione pubblica: è un risultato
 
 - Il concetto esplicito di "contenitore/cartella" per spiegare il blocco all'utente (EcoDeskWeb) — non ripreso da altri.
 - Il parametro "riserva giornaliera" per pre-vidimare formulari ogni sera (Ecotraccia/Estarweb) — non trovato altrove, ma probabilmente presente anche in altri fornitori white-label dello stesso motore, dato che i due manuali sono identici.
-- Menzione di credenziali con scadenza propria ("ID Secret e data di scadenza") distinte dal blocco, in WinWaste — indicazione non confermata sul testo originale.
+- Menzione di credenziali con scadenza propria ("ID Secret e data di scadenza") distinte dal blocco, nel gestionale concorrente — indicazione non confermata sul testo originale.
 
 ## Attriti documentati
 

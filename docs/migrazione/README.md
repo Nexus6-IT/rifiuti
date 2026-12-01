@@ -1,7 +1,7 @@
-# Runbook dell'import WinWaste: dal pacchetto al database
+# Runbook dell'import gestionale precedente: dal pacchetto al database
 
 Percorso completo (pezzo I2). Prima: consegna dei dati e staging (`consegna-dati-cliente.md`,
-`formato-staging-winwaste.md`). Qui: staging -> pacchetto -> caricamento. Formati in
+`formato-staging-legacy.md`). Qui: staging -> pacchetto -> caricamento. Formati in
 `formato-pacchetto.md`.
 
 Regola generale: i file con dati del cliente stanno solo su disco cifrato (LUKS), con permessi 0600,
@@ -24,16 +24,16 @@ una le corrispondenze `OPER` -> causale `dedotta` (`confermata: true`).
    va in `mappa.tenantId`; `--verifica` esce 2 con `TENANT_INESISTENTE` se l'azienda non c'e'.**
    Le ditte con P.IVA gia' in azienda si dichiarano in `agganci` (altrimenti `--verifica` segnala la collisione).
 3. Preparare il pacchetto:
-   `npm run migrazione:prepara -- ~/staging-winwaste/WW00012026 --mappa mappa-import.json --destinazione ~/pacchetti-winwaste`
-4. Verifica: `DATABASE_URL=<url del ruolo wasteflow_app> npm run migrazione:carica -- --tenant <uuid> --pacchetto ~/pacchetti-winwaste/WW00012026 --ambito ANAGRAFICHE --verifica`
+   `npm run migrazione:prepara -- ~/staging-legacy/WW00012026 --mappa mappa-import.json --destinazione ~/pacchetti-legacy`
+4. Verifica: `DATABASE_URL=<url del ruolo wasteflow_app> npm run migrazione:carica -- --tenant <uuid> --pacchetto ~/pacchetti-legacy/WW00012026 --ambito ANAGRAFICHE --verifica`
    (uscita 2 = ci sono bloccanti: leggere i codici, correggere mappa o dati, ripetere).
    Il rapporto di preparazione elenca anche scarti (`scarto <tabella> <codice>: n`), duplicati (chiavi
-   WinWaste) e avvisi (`avviso ...`: scelte dedotte da controllare, vedi `formato-pacchetto.md` §I4):
+   gestionale precedente) e avvisi (`avviso ...`: scelte dedotte da controllare, vedi `formato-pacchetto.md` §I4):
    vanno letti con l'operatore prima di caricare. Il pacchetto di I4 contiene ditte, sedi, ruoli
    (produttori, trasportatori, destinatari) e automezzi.
    FIR (I5): dopo ANAGRAFICHE, stesso comando con `--ambito FIR --operatore <uuid utente dell'azienda>`.
    I FIR in viaggio senza peso a destino BLOCCANO il caricamento (`FIR_IN_VIAGGIO_SENZA_PESO`, uscita 2, con
-   elenco numero + chiave CLIFOR): completarli in WinWaste prima dell'estrazione e rifare staging e pacchetto.
+   elenco numero + chiave CLIFOR): completarli nel gestionale precedente prima dell'estrazione e rifare staging e pacchetto.
    I FIR digitali non si caricano: il rapporto di `prepara` li elenca (`fir-digitale <numero> <idRentri>`) e si
    riacquisiscono da RENTRI con `migrazione:riacquisisci-fir` (prima in simulazione, poi `--esegui`;
    sola lettura sull'ente, con limite di frequenza: vedi `formato-pacchetto.md`).
@@ -50,7 +50,7 @@ una le corrispondenze `OPER` -> causale `dedotta` (`confermata: true`).
 ## 3. Copia cifrata sul server
 
 ```
-age -r <chiave-pubblica-del-server> -o WW00012026.tar.age <(tar -C ~/pacchetti-winwaste -c WW00012026)
+age -r <chiave-pubblica-del-server> -o WW00012026.tar.age <(tar -C ~/pacchetti-legacy -c WW00012026)
 scp WW00012026.tar.age <server>:...
 ```
 Sul server: decifrare in una cartella 0700 su disco cifrato, `tar -x`. Controllare le impronte: il

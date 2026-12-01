@@ -43,18 +43,18 @@ Task 0), dipendenza esterna unica `golang.org/x/sys` (servizio Windows e DPAPI).
   4.8a, la riempie 4.8b», `chiave_idempotenza`), D3-D5 (trigger, privilegi, impronta), D9
   (idempotenza «e domani la coda dell'agente 4.8b»), «Fuori ambito» (driver, rotte senza utente,
   `firma_agente`, fonti STRUMENTO e FILE, simulatore `SIMULATA`, coda offline).
-- Roadmap `/home/graziano/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.md` §4.8b
+- Roadmap `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §4.8b
   (eseguibile unico firmato, driver a plugin, HTTPS in uscita, coda locale, solo pesi stabili,
   pesata firmata; nuovo progetto `tools/agente-pesa` più endpoint d'ingresso), §9 punto 8 (riga
   728: «rotte senza utente. Si risolve il tenant da un identificativo (… token dell'agente) con una
   funzione mirata del ruolo di sistema, poi si imposta il contesto e si procede»), §9 punto 10
   (immutabilità anche togliendo UPDATE ai ruoli), D10 (indicatore e cliente pilota da trovare).
-- Rapporto `/home/graziano/Progetti/winwaste/docs/confronto-rifiuti/03-adempimenti-integrazioni.md`
+- Rapporto `/home/graziano/Progetti/legacy-analisi/docs/confronto-rifiuti/03-adempimenti-integrazioni.md`
   §3.2 (peso acquisito non si modifica; alibi, strumento e ora **dello strumento** su ogni pesata;
   instabile o fuori portata non è un peso), §3.3 (opzione O1: agente locale, driver a plugin,
   HTTPS in uscita, coda locale, firma della pesata con chiave dell'agente; modello con
   `firmaAgente`), §5 riga 192 (simulatore `fonte=SIMULATA`, mai su un tenant di produzione).
-- WinWaste `/home/graziano/Progetti/winwaste/docs/pese.md` §2 (37 tipi di bilancia, seriale con
+- gestionale precedente `/home/graziano/Progetti/legacy-analisi/docs/pese.md` §2 (37 tipi di bilancia, seriale con
   `PurgeComm` a ogni scrittura, TCP con buffer letto per intero, formati `$MP`/`PID`/`ST,GS`,
   bilancia generica senza checksum) e §8 (difetti 1-15, mappati in «Difetti da non ripetere»).
 - Codice reale verificato su `3ab9392d` (sotto, «Stato di partenza»).
@@ -162,9 +162,9 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
 - Workstation: `docker` presente (`/usr/bin/docker`), Go **non** installato, nessuna immagine
   `golang` in locale. Fedora con SELinux: un bind mount richiede `--security-opt label=disable`.
 
-## Difetti di WinWaste da non ripetere (`pese.md §8`)
+## Difetti del gestionale precedente da non ripetere (`pese.md §8`)
 
-| # | Difetto WinWaste | Come lo evita 4.8b | Dove |
+| # | Difetto gestionale precedente | Come lo evita 4.8b | Dove |
 |---|---|---|---|
 | 1 | Peso modificabile dopo l'acquisizione | Lettura e pesata immutabili (trigger + privilegi); la pesata copia la lettura e il trigger `pesate_da_lettura` impone che i valori coincidano | B3 |
 | 2 | Peso manuale senza permesso né log | Invariato da 4.8a (fonte MANUALE distinta); la fonte STRUMENTO richiede una lettura firmata | B7 |
@@ -1050,7 +1050,7 @@ file condivisi), mai in parallelo a un task backend.
 
 ## Rischi
 
-- **R1. Windows sul PC della pesa** spesso vecchio (Windows 7 nelle installazioni WinWaste): Go
+- **R1. Windows sul PC della pesa** spesso vecchio (Windows 7 nelle installazioni gestionale precedente): Go
   moderno non lo supporta (Q4). Da chiedere al pilota prima di tutto.
 - **R2. Parti solo Windows non provate in CI** (servizio, DPAPI, `icacls`): compilano in CI, si provano
   a mano (Task F4). Tenerle sottili: la logica sta nei pacchetti provati su Linux.

@@ -7,10 +7,10 @@
 > Il piano è scritto con le **opzioni consigliate** delle "Domande per Graziano" in fondo; dove una
 > risposta diversa cambia un task, la domanda lo dice. Nessun task parte prima delle risposte.
 
-**Obiettivo.** Dare al contratto cliente di 4.1 il suo **listino**, uguale a WinWaste.NET
-(`WWNET03.ELENCHIaddeb`, `WWNET03.ADDEBCON`, `WWNET03.frmaddebiti`): uno o più **elenchi di
+**Obiettivo.** Dare al contratto cliente di 4.1 il suo **listino**, uguale al gestionale precedente
+(`LEGACY03.ELENCHIaddeb`, `LEGACY03.ADDEBCON`, `LEGACY03.frmaddebiti`): uno o più **elenchi di
 addebiti** per contratto (`[ELENCHIADDEB]`), ciascuno con le sue **righe di addebito**
-(`[ADDEBCON]`) di tutte le famiglie che WinWaste ammette per i clienti (CER, variabili `V`, fissi
+(`[ADDEBCON]`) di tutte le famiglie che il gestionale precedente ammette per i clienti (CER, variabili `V`, fissi
 `F` con scadenze, quantità dai movimenti `T…`, conteggi `N…`, minimi `M…`, acconti e detrazioni
 `$A`/`$D`/`$R`), con prezzo normale o **prezzo speciale a scaglioni** (7 fasce, tipi A-E e varianti
 condizionate X-H), sconto e provvigione a cascata, condizioni, "applica a", minimo fatturabile,
@@ -33,13 +33,13 @@ su `clienti`) e **elenchi e righe** (`elenchi_addebiti`, `allegati_elenco_addebi
 traduzione errori Prisma), `controllaRiferimenti` (letture `FOR SHARE`), `contaUsi` batch,
 `primoCodiceLibero`, `decimali.ts`, `nelContestoTenant`. Frontend: pagina `/clienti/addebiti`
 (archivio), due schede nuove in `/clienti/tabelle`, pagina `/contratti-clienti/:id/listino` (elenchi
-a sinistra, tavola delle righe come la `tavola` di WinWaste a destra), dialog della riga a sezioni.
+a sinistra, tavola delle righe come la `tavola` del gestionale precedente a destra), dialog della riga a sezioni.
 
 **Tech stack.** NestJS 10 + Prisma 5.22 + PostgreSQL 16 (RLS FORCE); Angular 17 + PrimeNG 17.18;
 jest, Karma, Playwright (solo in CI).
 
-**Spec.** `/home/graziano/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.2; 4.3-4.4
-solo per sapere cosa **non** fare), §4 (3.8), §10. Come lo fa WinWaste: `contratti.md` §3
+**Spec.** `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.2; 4.3-4.4
+solo per sapere cosa **non** fare), §4 (3.8), §10. Come lo fa gestionale precedente: `contratti.md` §3
 (`[ELENCHIADDEB]`, `[ADDEBCON]`), §6-§7; `fatturazione.md` §4 (colonne lette dalla fatturazione,
 `speciale`, minimi, acconti, provvigioni), §6, §8; `movimenti.md` §3.5. Forma e convenzioni:
 `docs/superpowers/plans/2026-11-01-fase4-1-contratto-cliente.md` (decisioni D3-D30, vincoli globali,
@@ -129,16 +129,16 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
   l'esenzione o non imponibilità di alcuni servizi: per questo il codice IVA è un'anagrafica
   dell'azienda e non un numero sulla riga (D3).
 - **Provvigioni dell'agente** (art. 1748 c.c.): la base (imponibile scontato o lordo) è un patto
-  contrattuale: si porta il `TPROV` S/L di WinWaste (E8). Il calcolo delle provvigioni maturate è
+  contrattuale: si porta il `TPROV` S/L del gestionale precedente (E8). Il calcolo delle provvigioni maturate è
   di 4.4.
 - **Adeguamento ISTAT**: clausola contrattuale (indice FOI o altro concordato; per gli appalti
-  pubblici revisione dei prezzi, art. 60 D.Lgs. 36/2023). WinWaste non scarica indici: l'operatore
+  pubblici revisione dei prezzi, art. 60 D.Lgs. 36/2023). gestionale precedente non scarica indici: l'operatore
   digita le percentuali per mese di inizio del contratto (E24). Si fa uguale.
 - **Arrotondamento**: importi a 2 decimali, metà per eccesso in valore assoluto (`Format("0.00")` di
   VB.NET sui `decimal`, E9); la FatturaPA tollera 1 centesimo fra `PrezzoTotale` e il prodotto.
 - Punti dubbi risolti nelle Decisioni: `SOMMA` ha due significati (minimo o condizioni) → due campi
-  (D9, `fatturazione.md` §8 p. 8); i marcatori di fatturazione stanno nella riga in WinWaste → qui
-  no (D15); ISTAT di WinWaste ignora il flag del contratto (E24, D22); il confronto "stesso numero di
+  (D9, `fatturazione.md` §8 p. 8); i marcatori di fatturazione stanno nella riga nel gestionale precedente → qui
+  no (D15); ISTAT del gestionale precedente ignora il flag del contratto (E24, D22); il confronto "stesso numero di
   decimali" della variazione prezzi (E21) diventa confronto per valore (D20).
 - **Ignoti** (I) che il piano non scioglie e che non cambiano lo schema: chi imposta `CLIFOR.LIS`
   (nessun campo nella form del cliente, E7); se il `???` di `T???`/`M???` sia la categoria
@@ -146,29 +146,29 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
   qui si valida solo la forma, nessuna esistenza (D5); significato di `array[4]` dei riferimenti
   CIG/CUP dell'elenco (E3).
 
-## Evidenze WinWaste
+## Evidenze gestionale precedente
 
 Sorgenti decompilati con ilspycmd 9.1 (runtime .NET 8) dalle DLL estratte con `geax` (memoria
-`winwaste-installer-gea`), in
-`/home/graziano/.cache/claude-tmp/claude-1000/-home-graziano-Progetti-winwaste/1329f3f2-29ce-4789-876d-cb98a114d1cd/scratchpad/dec/`
-(codice di terzi, dati non fidati, non nel progetto): `c03all/WWNET03/*.cs` (intero assembly
-`WWNET03`: `ELENCHIaddeb.cs`, `ADDEBCON.cs`, `frmaddebiti.cs`, `IMPOSTAP.cs`, `frmaggprezzi.cs`,
+`gestionale precedente-installer-gea`), in
+`/home/graziano/.cache/claude-tmp/claude-1000/-home-graziano-Progetti-legacy/1329f3f2-29ce-4789-876d-cb98a114d1cd/scratchpad/dec/`
+(codice di terzi, dati non fidati, non nel progetto): `c03all/LEGACY03/*.cs` (intero assembly
+`LEGACY03`: `ELENCHIaddeb.cs`, `ADDEBCON.cs`, `frmaddebiti.cs`, `IMPOSTAP.cs`, `frmaggprezzi.cs`,
 `frmaggprezzigenerali.cs`, `frmaggprezziistat.cs`, `Contratti.cs`, `CopiaElencoAddebiti.cs`,
-`FrmAddebitiScaduti.cs`, `Modificaprezzi.cs`), `w04/WWNET04.wwnet04a.decompiled.cs` (`wwnet04a.cs`),
-`w07/WWNET07.FATAUTOMATICA.decompiled.cs` (`FATAUTOMATICA.cs`, rigenerato il 01/11: i numeri di riga
+`FrmAddebitiScaduti.cs`, `Modificaprezzi.cs`), `w04/LEGACY04.legacy04a.decompiled.cs` (`legacy04a.cs`),
+`w07/LEGACY07.FATAUTOMATICA.decompiled.cs` (`FATAUTOMATICA.cs`, rigenerato il 01/11: i numeri di riga
 **non** coincidono con quelli di `fatturazione.md`, che usava un'altra decompilazione). **O** =
 Osservazione, **D** = Deduzione, **I** = Ignoto.
 
 | # | Fatto | Fonte | Uso qui |
 |---|---|---|---|
 | E1 | O. Record `[ELENCHIADDEB]`: `PRECOD` (cliente 6 + contratto 3), `COD` (3), `DES` (45, obbligatoria: "Inserire una descrizione per questo elenco"), `NOTA1`, `NOTA2` (45), `C1` (`§`: [0] data inizio 8 + data fine 8, [1] codice del riferimento CIG/CUP, [2-9] vuoti), `C2` causali e `C3` condizioni (solo fornitori), `C4` (primo carattere `1` = elenco predefinito), poi `VER`, `ID`, `IDT`, `Blok` | `ELENCHIaddeb.cs:1258,1280,2989,3038-3061`; `Visualizza` `:2895-2966`; `contratti.md` §3 | D8, M1 |
-| E2 | O. Validità dell'elenco: date entrambe o nessuna ("Indicare sia data inizio che fine, altrimenti lasciare vuote entrambe le date."), fine non prima dell'inizio; "Lista non scaduti" mostra gli elenchi con fine vuota o ≥ oggi; l'elenco **predefinito** è uno per contratto (salvare un predefinito toglie il flag agli altri dello stesso contratto); il movimento propone l'elenco se il contratto ne ha uno solo, e per l'unità locale con elenco `0` prende il predefinito | `ELENCHIaddeb.cs:2177`, `:2994`, `:3547-3611`, `:3054-3059`; `wwnet04a.cs:12818-12858`, `:12949` | D8 |
+| E2 | O. Validità dell'elenco: date entrambe o nessuna ("Indicare sia data inizio che fine, altrimenti lasciare vuote entrambe le date."), fine non prima dell'inizio; "Lista non scaduti" mostra gli elenchi con fine vuota o ≥ oggi; l'elenco **predefinito** è uno per contratto (salvare un predefinito toglie il flag agli altri dello stesso contratto); il movimento propone l'elenco se il contratto ne ha uno solo, e per l'unità locale con elenco `0` prende il predefinito | `ELENCHIaddeb.cs:2177`, `:2994`, `:3547-3611`, `:3054-3059`; `legacy04a.cs:12818-12858`, `:12949` | D8 |
 | E3 | O. L'elenco ha un riferimento "Riferimento e/o CIG, CUP" scelto da una lista per cliente (`ListaCIGeCUP`, righe di `listini`): mostra `[codice] <array[4]> <numero> DEL <data> CIG=… CUP=…`. I. Il contenuto di `array[4]` | `ELENCHIaddeb.cs:1643`, `:3361-3415` | D8 (CIG, CUP, documento PA propri dell'elenco) |
-| E4 | O. Due PDF per elenco (`ELENCO…_<cli>_<contr>_<elenco>.pdf` e `…X.pdf` in `wwnet.box`), "Allega file pdf", "Rimuovi alleg.", "Apri" | `ELENCHIaddeb.cs:2061-2062`, `:4573-4606` | D8, D29 |
+| E4 | O. Due PDF per elenco (`ELENCO…_<cli>_<contr>_<elenco>.pdf` e `…X.pdf` in `legacy.box`), "Allega file pdf", "Rimuovi alleg.", "Apri" | `ELENCHIaddeb.cs:2061-2062`, `:4573-4606` | D8, D29 |
 | E5 | O. Tipi di addebito per i clienti: `V` (quantità in immissione documento), `F` (fisso periodico), `TS`/`TP`/`TR`/`TQ`/`TT`/`TF` (peso netto per tipologia o festivi, "del presente elenco"), `T???` (categoria `???`), `NM`/`NP`/`NG`/`NR` (conteggi), `MF`/`MW`/`M???` (minimi), `$A` acconto, `$D` detrazione, `$R` anticipo; più la riga `CER`. Nel contratto allegato le `T…` dicono "in elenco <principale>.<elenco>" | `ADDEBCON.cs:6318-6338`, `:6341-6355`; `frmaddebiti.cs:2219-2239` | D5 |
 | E6 | O. Record `[ADDEBCON]` scritto da `Registra`, 58 campi in quest'ordine: `COD` (0 = nuova), `CLIE`, `CONTR`, `ELENCO`, `ADDEB` (CER di 6 cifre o codice addebito di 5), `RIFER`, `TIPO`, `DES` (codice di 3 della descrizione condivisa), `QTA`, `UM`, `PREZZO`, `SCONTO`, `IVA`, `PROVV`, `TPROV`, `TIPOLOG` (CER: tipologia; altrimenti "tipo ricavo", solo regola 11), `SF`, `RECUP`, `CATQ` (per `F`: periodo scadenze), `CATEG`, `CONTROP`, `CCR`, `SPECIAL` (7 × 5 campi `§`), `INTEND`, `SCA1-12`, `GIAF1-12`, `CONDIZ`, `FACC`, `FDET`, `SOMMA` (condizioni se prezzo `S`, altrimenti minimo), `DATAC`, `CFATT`, `C1` (stima annua kg; regola 05: scadenza e blocco), `C2` (CER di proposta / addebiti proposti), `C3` (appunti, 135), `C4` (`§`: [0] nota uso interno, [1] periodo extra, [2] `XX` minimo per categoria); in modifica conserva `GIAF1-12`, `FACC`, `FDET`, `CFATT` già scritti | `ADDEBCON.cs:9053-9330` (`:9059`, `:9120`, `:9132`, `:9186`, `:9200`, `:9212`, `:9216`, `:9233-9263`, `:9268-9283`, `:9293`) | M2 |
-| E7 | O. Scelta di un addebito d'archivio nella riga: descrizione, UM, IVA, tipo, categoria, contropartita, CCR dall'archivio; prezzo, sconto e provvigione dal **listino del cliente** `CLIFOR.LIS` (1-6); senza listino si usa il listino 1 solo se gli altri cinque sono vuoti, altrimenti nessun prezzo; la provvigione e il suo tipo si sostituiscono con quelli del cliente (`CLIFOR.C4` §1 e §2, se > 0) anche sulle righe CER. I. La form `CLIFOR` decompilata non mostra il campo `LIS` (lo legge solo per pulizie) | `ADDEBCON.cs:9502-9617` (`:9504-9535`, `:9549-9563`), `:5625-5640`; `WWNET32.CLIFOR` `:6597-6622` | D6, D7 |
-| E8 | O. Archivio `[ADDEBITI]` ("Archivio addebiti", menu "Definizione Generale Addebiti"): `COD` (5), `DES` (45, obbligatoria), `GRUPPO` (obbligatorio: "Inserire il gruppo di appartenenza di questo addebito"), `UM`, `IVA` (codice in `[ESENZIONI]`, "Codice con iva indetraibile non ammesso"), sei listini `P`/`S`/`A` (prezzo 10, sconto 8, provvigione 8), `TIPO`, `CAT`, `TPROV` (1 = su scontato, 2 = su lordo), `CONTROP`, `CCR`, `CAT1`, `CAT2` (statistiche), articolo di magazzino (`CODART`, `LARTIC`), due appunti, flag "Proponi … autodemolitori", `C4` (`§`: [0] nota uso interno, [12] tipo ricavo regola 11); tipo `T…` vuole UM `KG` o `TON` | `frmaddebiti.cs:1260-2125`, `:2683-2773`, `:2775-2799`, `:2801-2831`, `:2584-2591`; stringhe di `WWNET00.DLL` | D6, M3 |
+| E7 | O. Scelta di un addebito d'archivio nella riga: descrizione, UM, IVA, tipo, categoria, contropartita, CCR dall'archivio; prezzo, sconto e provvigione dal **listino del cliente** `CLIFOR.LIS` (1-6); senza listino si usa il listino 1 solo se gli altri cinque sono vuoti, altrimenti nessun prezzo; la provvigione e il suo tipo si sostituiscono con quelli del cliente (`CLIFOR.C4` §1 e §2, se > 0) anche sulle righe CER. I. La form `CLIFOR` decompilata non mostra il campo `LIS` (lo legge solo per pulizie) | `ADDEBCON.cs:9502-9617` (`:9504-9535`, `:9549-9563`), `:5625-5640`; `LEGACY32.CLIFOR` `:6597-6622` | D6, D7 |
+| E8 | O. Archivio `[ADDEBITI]` ("Archivio addebiti", menu "Definizione Generale Addebiti"): `COD` (5), `DES` (45, obbligatoria), `GRUPPO` (obbligatorio: "Inserire il gruppo di appartenenza di questo addebito"), `UM`, `IVA` (codice in `[ESENZIONI]`, "Codice con iva indetraibile non ammesso"), sei listini `P`/`S`/`A` (prezzo 10, sconto 8, provvigione 8), `TIPO`, `CAT`, `TPROV` (1 = su scontato, 2 = su lordo), `CONTROP`, `CCR`, `CAT1`, `CAT2` (statistiche), articolo di magazzino (`CODART`, `LARTIC`), due appunti, flag "Proponi … autodemolitori", `C4` (`§`: [0] nota uso interno, [12] tipo ricavo regola 11); tipo `T…` vuole UM `KG` o `TON` | `frmaddebiti.cs:1260-2125`, `:2683-2773`, `:2775-2799`, `:2801-2831`, `:2584-2591`; stringhe di `LEGACY00.DLL` | D6, M3 |
 | E9 | O. Importo di una riga in fattura: `arrot(quantità × prezzo)`; sconto = `scontodec(importo, sconto)` (cascata: ogni percentuale sul residuo, somma arrotondata); netto = importo − sconto; provvigione = `scontodec(base, PROVV)` con base = importo se `TPROV = L`, altrimenti netto; `arrot` = `Format(…, "0.00")`. Contropartita mancante → quella di configurazione | `FATAUTOMATICA.cs:16941-16963`, `:14606-14652` | D13 |
 | E10 | O. Sconto e provvigione a cascata: al massimo tre termini separati da `+`, nessun termine vuoto, virgola né iniziale né finale, una sola virgola per termine, ciascuno ≤ 99,99 | `IMPOSTAP.cs:568-608`; `ADDEBCON.cs:7254-7298` | D10 |
 | E11 | O. Regole della riga al salvataggio: minimo non con prezzo `S`; UM obbligatoria; `%`/`#` solo per `$D`; `K/M`, `K/L` solo con quantità `A`; quantità `P`/`L` → `KG`/`TON` (anche `GR` per i clienti con `P`); `V` → `LT`/`MC`; prezzo obbligatorio "anche se zero"; IVA obbligatoria; provvigione → tipo obbligatorio, mai per `$D`/`$R`; sconto mai per `$…` e `M…` | `ADDEBCON.cs:8725-8818` | D10 |
@@ -187,7 +187,7 @@ Osservazione, **D** = Deduzione, **I** = Ignoto.
 | E24 | O. Adeguamento ISTAT (doppio clic su "Tipo di aggiornamento", solo clienti): griglia dei mesi di inizio dei contratti (`substring(datai,1,6)`), escluso l'anno dell'archivio e, a scelta, anche il precedente; una percentuale per mese, < 100, **non crescente** nel tempo ("I valori delle percentuali non sono in ordine decrescente."); applica a prezzi > 0 non speciali e alle fasce delle righe dei tipi scelti, per **tutti** i contratti iniziati in quel mese: il campo "Incr. ISTAT" del contratto **non** è letto; risultato ≤ 0 → errore; non atomico | `frmaggprezzi.cs:3956-4005`; `frmaggprezziistat.cs:162-176`, `:197-266`, `:368-460`, `:505-527` | D22 |
 | E25 | O. Incolla un elenco da un altro cliente o contratto: **sostituisce** le righe dell'elenco corrente (conferma), non su sé stesso, non ricopia `M…`, `$…` e `N…` con conguaglio (avviso), e non ricopia i marcatori; varianti CNA (regola 03), "Applica ad altri clienti" (F11), "Copia addebiti"/"Incolla addebiti ricopiati" (F9/F7), "Incolla da contratto temporaneo" (F12), "Sposta qui addebiti di altri contratti" (regola 12) | `ELENCHIaddeb.cs:1928-1934`, `:3932-4040`, `:4269-4336`, `:4357-4373`, `:2847-2871`; `CopiaElencoAddebiti.cs:446-745` | D18 |
 | E26 | O. Funzioni nascoste o per installazione nella riga: "A tutti" (Ctrl+PgDn: inserisce la riga in ogni elenco che non ha l'addebito), "Righe di rimando" e "Qualsiasi CER" (regola 11), dati proposti NICA, scadenza bloccante (regola 05, `FrmAddebitiScaduti`), ricerca avanzata | `ADDEBCON.cs:10040-10046`, `:9380-9400`, `:7855-7900`, `:10702-10708`, `:4849`; `FrmAddebitiScaduti.cs:259-277` | D30 |
-| E27 | O. Riga `V` proposta al movimento solo se il CER del movimento è fra quelli di `C2` (`\CER RIF\`, `\CER Tutti i rif.\`, `\CER Rif. vuoto\`); riga `CER` con `C2` = elenco di codici `V` da proporre con quel CER; la riga del movimento si trova per (`ELENCO`, `ADDEB`, `RIFER`): "Rifiuto non trovato in contratto" | `ADDEBCON.cs:7805-7900`; `wwnet04a.cs:14802-14880` | D9 (dati), 4.3 (uso) |
+| E27 | O. Riga `V` proposta al movimento solo se il CER del movimento è fra quelli di `C2` (`\CER RIF\`, `\CER Tutti i rif.\`, `\CER Rif. vuoto\`); riga `CER` con `C2` = elenco di codici `V` da proporre con quel CER; la riga del movimento si trova per (`ELENCO`, `ADDEB`, `RIFER`): "Rifiuto non trovato in contratto" | `ADDEBCON.cs:7805-7900`; `legacy04a.cs:14802-14880` | D9 (dati), 4.3 (uso) |
 | E28 | O. "F6 Aggiorna prezzi movimenti" (`Soglia` con `xisprezzi` → `Modificaprezzi`): riporta prezzi CER e `V` dell'elenco nei movimenti, anche non fatturati; "F8 Applica costi ai movimenti" (fornitori) | `ELENCHIaddeb.cs:2066-2078`, `:2080-2104`; `Modificaprezzi.cs:788-983` | Fuori ambito (4.3) |
 | E29 | O. Categorie di addebito, gruppi, centri di costo/ricavo, categorie statistiche e descrizioni condivise stanno in una tabella `Categorie` con colonne per uso (`ADDCAT`, `GRUP`, `CCR`, `CAT1`, `CAT2`, `DEP`); il nuovo codice proposto è il primo libero 001-999 | `ADDEBCON.cs:9721-9760`; `frmaddebiti.cs:2903-3009`; `ELENCHIaddeb.cs:2254-2270` | D4 |
 | E30 | O. Il movimento salva prezzo e sconto nel suo `FOGLIO`: cambiare il listino non cambia i movimenti già registrati (salvo F6) | `fatturazione.md` §4.2 | D16 (listino modificabile su contratto attivo) |
@@ -198,7 +198,7 @@ Osservazione, **D** = Deduzione, **I** = Ignoto.
 
 ## Decisioni (vincolanti)
 
-**D1. Perimetro (Q1, Q2).** Si porta il listino di WinWaste **per i contratti cliente**: dati completi
+**D1. Perimetro (Q1, Q2).** Si porta il listino del gestionale precedente **per i contratti cliente**: dati completi
 di elenchi, righe di **tutte** le famiglie (E5), archivio, tabelle, azioni di massa. Si portano anche
 le **regole pure della singola riga** che non hanno bisogno dei movimenti: importo, sconto e
 provvigione (D13), prezzo speciale a scaglioni con tutte le varianti (D12), scadenze dei fissi nel
@@ -206,7 +206,7 @@ periodo (D14), variazione di prezzo e ISTAT (D20-D22). Restano a 4.4 le regole c
 movimenti o su più righe della fattura: "applica a" B-E (somme di periodo, progressivi, conguagli,
 giorni), condizionati fra righe (`1C`), `T…`/`N…`/`M…`, `$A`/`$D`/`$R`, minimo di documento e per
 categoria, IVA e contropartite. `specialegamma` (`K/M`, `K/L`, prezzo per densità, E14) non si porta
-nel motore: le righe con quelle UM si salvano e si validano come WinWaste, il calcolo arriva con
+nel motore: le righe con quelle UM si salvano e si validano come il gestionale precedente, il calcolo arriva con
 4.4 se un cliente reale le usa (3.8 lo misura). Motivo: senza movimenti le somme non hanno dati di
 prova veri, e scritte qui sarebbero indovinate; le regole di riga invece si provano con gli esempi
 di `fatturazione.md` §4.5.
@@ -216,7 +216,7 @@ di `fatturazione.md` §4.5.
 (`prezzi_listino_addebito`), `ElencoAddebiti` (`elenchi_addebiti`), `AllegatoElencoAddebiti`
 (`allegati_elenco_addebiti`), `RigaAddebito` (`righe_addebito`), `ScaglioneRigaAddebito`
 (`scaglioni_riga_addebito`), `ScadenzaRigaAddebito` (`scadenze_riga_addebito`). Colonne tipizzate,
-mai `Json` (roadmap §4.2). Le liste fisse di WinWaste (`SPECIAL`, `SCA1-12`, sei listini) diventano
+mai `Json` (roadmap §4.2). Le liste fisse del gestionale precedente (`SPECIAL`, `SCA1-12`, sei listini) diventano
 tabelle figlie con `ordine`/`numero` e `unique`, sostituite **in blocco** alla scrittura del padre,
 come i periodi della 4.1 (D10).
 
@@ -226,13 +226,13 @@ VarChar(60) obbligatoria, `aliquota` Decimal(5,2) 0-100 obbligatoria (API string
 `^\d{1,3}(\.\d{1,2})?$`), `natura` VarChar(4)? fra N1, N2.1, N2.2, N3.1-N3.6, N4, N5, N6.1-N6.9, N7,
 **obbligatoria con aliquota 0 e vietata altrimenti** ("Con aliquota zero indica la natura
 dell'operazione (N1-N7)." / "La natura si indica solo con aliquota zero."), `attivo`, `versione`.
-Solo vendite: il codice di IVA indetraibile di WinWaste (E8) non ha posto. Messaggi: codice →
+Solo vendite: il codice di IVA indetraibile del gestionale precedente (E8) non ha posto. Messaggi: codice →
 "Il codice IVA ha da 1 a 3 lettere o cifre."; aliquota → "L'aliquota deve essere un numero da 0 a
 100 con al massimo due decimali.". Scelto sull'archivio e sulla riga. 4.4 lo leggerà per
 `AliquotaIVA` e `Natura`.
 
 **D4. Codifiche di addebito.** Una tabella `codifiche_addebito` per gli usi della `Categorie` di
-WinWaste che servono qui (E29): `genere` enum `GRUPPO` | `CATEGORIA` | `CATEGORIA_STATISTICA_1` |
+gestionale precedente che servono qui (E29): `genere` enum `GRUPPO` | `CATEGORIA` | `CATEGORIA_STATISTICA_1` |
 `CATEGORIA_STATISTICA_2` | `CENTRO_RICAVO`; `codice` VarChar(3) unico per `(tenant, genere)`,
 `descrizione` VarChar(45) obbligatoria, `attiva`, `versione`. Creazione in linea come 4.1 D26
 (`POST` senza codice → primo libero 001-999 con `primoCodiceLibero`, nuovo tentativo su P2002). Le
@@ -257,7 +257,7 @@ dell'addebito."); `unitaMisura` VarChar(3) obbligatoria (`^[A-Z0-9/%#]{1,3}$` ma
 addebiti di tipo T l'unità di misura è KG o TON."); `categoriaId`?, `centroRicavoId`?,
 `categoriaStatistica1Id`?, `categoriaStatistica2Id`? (codifiche del genere giusto, attive);
 `tipoProvvigione` enum `SCONTATO` | `LORDO` (default `SCONTATO`); `notaUsoInterno` VarChar(45)?;
-`appunti` Text? (i due "appunti" F9 di WinWaste in un campo); `attivo`, `versione`. **Sei listini**
+`appunti` Text? (i due "appunti" F9 del gestionale precedente in un campo); `attivo`, `versione`. **Sei listini**
 nella figlia `prezzi_listino_addebito` (`numero` 1-6, `prezzo` Decimal(14,6)?, `sconto` e
 `provvigione` VarChar(20)? a cascata D10), scritti in blocco con l'addebito. Contropartita: 4.4 (D30).
 Funzione pura `prezzoProposto(listini, listinoCliente)` porta E7: listino del cliente se indicato;
@@ -285,14 +285,14 @@ contratto; `dataDocumentoPa` solo con `idDocumentoPa`), `versione`. Funzione pur
 `elencoProposto(elenchi, data)` (uno solo valido → quello; altrimenti il predefinito valido;
 altrimenti nessuno), che 4.3 userà. Due allegati PDF per elenco (posizioni 1 e 2) con lo stesso
 modello di 4.1 D29. Eliminazione **fisica** dell'elenco con righe, fasce, scadenze e allegati a
-cascata (WinWaste `delrec`), ammessa se il contratto è modificabile (D16); da 4.3 la FK dei movimenti
+cascata (gestionale precedente `delrec`), ammessa se il contratto è modificabile (D16); da 4.3 la FK dei movimenti
 la bloccherà.
 
 **D9. Riga di addebito: campi** (M2 per la provenienza). Comuni: `elencoId`, `tipo` (D5),
 `cerCode` VarChar(10)? (solo `CER`, nella forma del catalogo), `addebitoId`? (solo non `CER`,
 archivio attivo), `riferimento` VarChar(8)? (`?` = qualsiasi riferimento non indicato; vuoto =
 riferimento vuoto), `descrizione` VarChar(45)? (proposta dall'archivio o dal catalogo CER; la
-descrizione condivisa per codice `DEP` di WinWaste non si porta: un testo cambiato in un posto che
+descrizione condivisa per codice `DEP` del gestionale precedente non si porta: un testo cambiato in un posto che
 cambia altri contratti è un effetto a distanza, e 3.8 risolverà i codici in testo),
 `unitaMisura` VarChar(3), `codiceIvaId`, `prezzo` Decimal(14,6)? con `prezzoSpeciale` Boolean
 (`PREZZO = S`), `sconto` VarChar(20)?, `provvigione` VarChar(20)?, `tipoProvvigione`?,
@@ -373,7 +373,7 @@ quantitaCondizionati? })` → `{ righe: { descrizione, quantita, prezzo, sconto,
 condizioneVerificata: boolean } | { errore }`, porta di `speciale` (E14) con le descrizioni "Per q.tà
 fino a …", "Per q.tà oltre … e fino a …", ": imp.fisso". Test con l'esempio di `fatturazione.md`
 §4.5 (6.000 kg: `A` → 470,00, `D` → 300,00) e un caso per tipo e variante.
-**Differenza voluta da WinWaste (decisione di Graziano del 02/11, Task 16a):** `E` e `H`
+**Differenza voluta dal gestionale precedente (decisione di Graziano del 02/11, Task 16a):** `E` e `H`
 azzerano le fasce precedenti come `D`, e con la quantità precedente `B`/`C`/`D` non ripagano la
 parte già fatturata: la stessa quantità non si fattura mai due volte (R29-R31 dell'addendum).
 
@@ -386,7 +386,7 @@ lordo, volume, umVolume })` (porta di `xqta`) e `oreDecimali("h,mm")` (`cvore`).
 decimali con aritmetica esatta (`Prisma.Decimal`/decimal.js già nel progetto), mai `number`.
 
 **D14. Scadenze dei fissi** (E19). Figlia `scadenze_riga_addebito`: `ordine` 1-12, `giorno`,
-`mese`, `anno` SMALLINT? (null = ogni anno, il `??` di WinWaste). Regole pure: data valida (29/02
+`mese`, `anno` SMALLINT? (null = ogni anno, il `??` del gestionale precedente). Regole pure: data valida (29/02
 solo con anno bisestile o anno vuoto: "Scadenza <n>: data non valida."), scadenze non ripetute,
 ordinate; `periodoScadenze` fra `MP BA BP TA TP QA QP SA SP AA AP DA DP XA XD YC`; con `XA`/`XD`/`YC`
 `periodoExtraDal`/`Al` obbligatori ("Per una scadenza extra indica il periodo dal … al …."), negli
@@ -395,19 +395,19 @@ quadrimestrale, semestrale; con anno vuoto la prima data deve cadere nel primo p
 messaggi di E19 riscritti: "Con scadenze mensili e anno vuoto la prima data va in gennaio." ecc.);
 `periodoCompetenza(scadenza, periodoScadenze, anno)` ("Dal 01-mm-aaaa al <fine mese>", anticipato o
 posticipato); `scadenzeNelPeriodo(scadenze, dal, al, contratto)` (dentro le date del contratto e
-dell'intervallo) che 4.4 userà. Il servizio **non** rifiuta scadenze fuori dal contratto (WinWaste lo
+dell'intervallo) che 4.4 userà. Il servizio **non** rifiuta scadenze fuori dal contratto (gestionale precedente lo
 fa solo con la regola 11): la vista le segna "non fatturabile quest'anno".
 
 **D15. Marcatori di fatturazione fuori dalla riga.** `GIAF1-12`, `FACC`, `FDET`, `CFATT` (e il
-residuo di `$D` con `#` che WinWaste scala in `PREZZO`, `fatturazione.md` §3.4 p. 3) **non** sono
+residuo di `$D` con `#` che gestionale precedente scala in `PREZZO`, `fatturazione.md` §3.4 p. 3) **non** sono
 colonne del listino: li scriverà 4.4 in una tabella sua, chiave (riga, scadenza/fase, fattura).
-Motivi: (a) WinWaste li deve preservare a mano a ogni modifica della riga (E6, `:9268-9283`); (b) la
+Motivi: (a) gestionale precedente li deve preservare a mano a ogni modifica della riga (E6, `:9268-9283`); (b) la
 fatturazione scriverebbe sulle righe e farebbe 409 agli operatori che le stanno modificando; (c)
 l'annullo della fattura li toglie per riferimento (`fatturazione.md` §3.6), più semplice su una
 tabella propria. Conseguenza: la copia di un elenco (D18) non ha marcatori da escludere.
 
 **D16. Stato del contratto e listino.** Elenchi e righe si creano, modificano ed eliminano con il
-contratto in `BOZZA`, `ATTIVO`, `SOSPESO`, `SOSPESO_MOVIMENTI` (WinWaste cambia i prezzi dei
+contratto in `BOZZA`, `ATTIVO`, `SOSPESO`, `SOSPESO_MOVIMENTI` (gestionale precedente cambia i prezzi dei
 contratti in corso; i movimenti già registrati hanno il loro prezzo, E30, e 4.3 lo congela); con
 `ANNULLATO` → 409 `LISTINO_NON_MODIFICABILE` "Il listino di un contratto annullato non si
 modifica."; contratto eliminato → 404 su tutte le rotte. Le scritture del listino **non** cambiano
@@ -438,7 +438,7 @@ di `id` (niente deadlock), un audit. Varianti CNA, F11, temporanei, regola 12: D
 su **tutte** le righe del contratto **senza** prezzo speciale; `POST /contratti-clienti/:id/sconti
 { scontoAttuale, scontoNuovo }` sostituisce lo sconto nelle righe non speciali che hanno esattamente
 quello (formula normalizzata: `"10 + 5"` = `"10+5"`). Risposta `{ aggiornate, speciali }` (le
-speciali vanno sistemate a mano, come l'avviso di WinWaste). Regole: D10 sulle formule, D16 sullo
+speciali vanno sistemate a mano, come l'avviso del gestionale precedente). Regole: D10 sulle formule, D16 sullo
 stato, mai per `$D`/`$R` la provvigione (escluse e contate). Una transazione con `versione + 1` su
 ogni riga toccata; un audit.
 
@@ -461,7 +461,7 @@ fasce delle righe speciali (zero e vuoti restano). Anteprima: `{ totale, righe: 
 cliente (codice), contratto (numero), elenco, addebito/CER, prima, dopo], errori, impronta }`.
 Applicazione: **una** transazione, `SELECT … FOR UPDATE` delle righe, ricalcolo, confronto
 dell'impronta (diversa → 409 `VARIAZIONE_SUPERATA` "I prezzi sono cambiati dopo l'anteprima: rifai
-l'anteprima."), `UPDATE` con `versione + 1`, un audit con filtri e conteggio. Rispetto a WinWaste:
+l'anteprima."), `UPDATE` con `versione + 1`, un audit con filtri e conteggio. Rispetto al gestionale precedente:
 atomica (E21 "non conclusa completamente" non può succedere), anteprima obbligatoria (al posto
 dell'avviso di copia di sicurezza), export CSV dell'anteprima al posto di Excel (Task 29). Massimo
 10.000 righe per variazione (400 "La variazione tocca troppe righe: restringi i filtri.").
@@ -469,7 +469,7 @@ dell'avviso di copia di sicurezza), export CSV dell'anteprima al posto di Excel 
 **D21. Variazione prezzi dell'archivio** (E22). Stesso schema su `/addebiti/variazioni-prezzi/
 anteprima` e `/addebiti/variazioni-prezzi`, con filtri addebiti, categorie, tipi e **listini
 1-6**; aggiorna `prezzi_listino_addebito` (e `codiceIvaId` dell'addebito per la sostituzione IVA).
-Non tocca i contratti (come WinWaste: l'archivio propone, le righe hanno i loro prezzi).
+Non tocca i contratti (come il gestionale precedente: l'archivio propone, le righe hanno i loro prezzi).
 
 **D22. Adeguamento ISTAT (Q5).** `GET /variazioni-prezzi/istat/mesi?ancheAnnoPrecedente=` → i mesi
 (anno, mese) di inizio dei contratti **con `incrementoIstat = true`**, non annullati né eliminati,
@@ -479,7 +479,7 @@ mese, percentuale }], tipi: TipoAddebito[], impronta }`: percentuale > 0 e < 100
 deve essere maggiore di 0 e minore di 100."), non crescente in ordine di tempo ("Le percentuali
 devono essere decrescenti dai mesi più vecchi ai più recenti."), almeno un tipo ("Scegli almeno un
 tipo di addebito."); applica a prezzi > 0 non speciali e alle fasce, come D20 (una transazione,
-impronta, audit). **Differenza voluta da WinWaste**: WinWaste applica a tutti i contratti del mese e
+impronta, audit). **Differenza voluta dal gestionale precedente**: il gestionale precedente applica a tutti i contratti del mese e
 il flag "Incr. ISTAT" non serve a niente; qui il flag di 4.1 decide (era stato portato per questo).
 
 **D23. Lock ottimistico ed errori.** `versione INTEGER NOT NULL DEFAULT 1` (CHECK ≥ 1) su
@@ -561,7 +561,7 @@ del contratto: azione "Listino" nella lista dei contratti clienti e nel dialog d
 (pulsante, non sezione: il dialog della 4.1 è già lungo), rotta `contratti-clienti/:id/listino`:
 intestazione col contratto (numero, cliente, stato, allegato a …), a sinistra gli elenchi (codice,
 descrizione, validità, predefinito, "Nuovo elenco", "Solo validi oggi"), a destra la tavola delle
-righe con le colonne della `tavola` di WinWaste (`riempitavola`, `ELENCHIaddeb.cs:2204-2378`): tipo,
+righe con le colonne della `tavola` del gestionale precedente (`riempitavola`, `ELENCHIaddeb.cs:2204-2378`): tipo,
 CER/addebito, riferimento, descrizione, UM, quantità, prezzo (o "speciale"), sconto, IVA,
 provvigione, condizione, minimo, categoria, appunti; doppio clic o pulsante apre il dialog della
 riga; totale dei fissi annuali ("Totale fissi", `TOTFISSI`). Dialog della riga a schede: Dati,
@@ -578,7 +578,7 @@ ISTAT". Sola lettura (VIEWER o contratto annullato): niente pulsanti di scrittur
 master dopo il merge della 4.2a. Ognuna col suo ripristino a mano e il suo paragrafo in
 `ops/README.md`; la seconda dipende dalla prima.
 
-**D30. Esclusioni di WinWaste (motivate).** Regole per installazione `ControlloRegole` 01 (scheda
+**D30. Esclusioni del gestionale precedente (motivate).** Regole per installazione `ControlloRegole` 01 (scheda
 rifiuto obbligatoria), 03 (CNA), 05 (scadenza bloccante dell'addebito, `FrmAddebitiScaduti`), 11
 (NICA: righe di rimando, "qualsiasi CER", tipo ricavo, prezzo 0, applica a F/G/H, ordinamenti), 12
 (sposta addebiti), 4.1 E17; funzioni NICA (proposta dati, "Aggiungi $", "Correzione", NOTA3,
@@ -591,11 +591,11 @@ diventerà una colonna additiva di `addebiti` e `righe_addebito` in 4.4); `CATQ`
 (D9); colonne tecniche `COD` intero, `VER` (→ `versione`), `ID` (→ audit), `IDT`, `BLOK`,
 `IMPORT`.
 
-### Mappa campo per campo (perimetro "tutto come WinWaste")
+### Mappa campo per campo (perimetro "tutto come il gestionale precedente")
 
 **M1. `[ELENCHIADDEB]`** (E1)
 
-| WinWaste | Contenuto | WasteFlow (`elenchi_addebiti` salvo indicazione) |
+| gestionale precedente | Contenuto | WasteFlow (`elenchi_addebiti` salvo indicazione) |
 |---|---|---|
 | `PRECOD` | cliente + contratto | `contratto_id` → `contratti_cliente` (il cliente è quello del contratto) |
 | `COD` | codice (3) | `codice` VarChar(3), unico per contratto |
@@ -614,7 +614,7 @@ diventerà una colonna additiva di `addebiti` e `righe_addebito` in 4.4); `CATQ`
 
 **M2. `[ADDEBCON]`** (E6; 58 campi applicativi + 5 tecnici)
 
-| # | WinWaste | Contenuto | WasteFlow (`righe_addebito` salvo indicazione) |
+| # | gestionale precedente | Contenuto | WasteFlow (`righe_addebito` salvo indicazione) |
 |---|---|---|---|
 | 0 | `COD` | identità (0 = nuova) | `id` uuid |
 | 1-3 | `CLIE`, `CONTR`, `ELENCO` | chiave dell'elenco | `elenco_id` → `elenchi_addebiti` |
@@ -656,7 +656,7 @@ diventerà una colonna additiva di `addebiti` e `righe_addebito` in 4.4); `CATQ`
 
 **M3. `[ADDEBITI]`** (E8; nomi dalle posizioni di `Registra`, I per 32-35)
 
-| # | WinWaste | Contenuto | WasteFlow (`addebiti` salvo indicazione) |
+| # | gestionale precedente | Contenuto | WasteFlow (`addebiti` salvo indicazione) |
 |---|---|---|---|
 | 0 | `COD` | codice (5) | `codice` VarChar(5) |
 | 1 | `DES` | descrizione (45) | `descrizione` |
@@ -810,7 +810,7 @@ Le situazioni più probabili in uso reale, ognuna col suo test:
 10. **Listino di un contratto annullato** → sola lettura in API (409) e in UI (niente pulsanti) →
     Task 20, 21, 29.
 11. **Scadenza 29/02 senza anno e calendario trimestrale con anno vuoto** → il 29/02 è valido; il
-    trimestrale da marzo è valido (come WinWaste), da aprile in poi (primo mese > 3) → 400 col
+    trimestrale da marzo è valido (come il gestionale precedente), da aprile in poi (primo mese > 3) → 400 col
     messaggio di E19 → Task 18.
 
 ---
@@ -1239,7 +1239,7 @@ export function scadenzeNelPeriodo(s: readonly Scadenza[], dal: string, al: stri
 - [ ] **Step 1: test:** 29/02 con anno vuoto valido, con 2025 no, con 2024 sì; 31/04 no; doppione
   rifiutato; `XA` senza periodo extra → messaggio; trimestrale da 15/02/?? → 15/02, 15/05, 15/08,
   15/11; trimestrale da 15/04/?? → errore di E19; mensile da 31/01/2026 → 31/01, 28/02, 31/03 …
-  (forma come `forma` di WinWaste: fine mese se il giorno manca); `periodoCompetenza` `TA` su
+  (forma come `forma` del gestionale precedente: fine mese se il giorno manca); `periodoCompetenza` `TA` su
   01/04 → 01/04-30/06, `TP` su 30/06 → 01/04-30/06; `scadenzeNelPeriodo` esclude quelle fuori dal
   contratto e fuori dall'intervallo, l'anno vuoto vale per ogni anno dell'intervallo.
 - [ ] **Step 2-4** e **Step 5: commit** `feat(listino): scadenze degli addebiti fissi e calendario automatico (E19)`.
@@ -1622,16 +1622,16 @@ la prima opzione di ciascuna.
      grande).
 2. **Q2 — Quali famiglie di addebito si possono creare dalla prima uscita?** (cambia Task 2, 17, 21,
    27-28)
-   - **Tutte quelle di WinWaste per i clienti (consigliata)**: CER, V, F con scadenze, T…, N…, M…,
-     $A/$D/$R, prezzo speciale con tutti i tipi: "uguale a WinWaste", e 3.8 importa ogni riga.
+   - **Tutte quelle del gestionale precedente per i clienti (consigliata)**: CER, V, F con scadenze, T…, N…, M…,
+     $A/$D/$R, prezzo speciale con tutti i tipi: "uguale al gestionale precedente", e 3.8 importa ogni riga.
    - **Il caso comune**, come diceva la roadmap: CER, V, F, MW e scaglioni semplici (A e D); le altre
      dopo un'estrazione di `ADDEBCON` reale (meno lavoro ora, ma l'import 3.8 lascerà righe fuori).
 3. **Q3 — Archivio addebiti: quanti listini e il listino del cliente?** (cambia Task 5, 7, 11, 14)
-   - **Sei listini come WinWaste, con listino e provvigione predefinita sul cliente (consigliata)**:
+   - **Sei listini come il gestionale precedente, con listino e provvigione predefinita sul cliente (consigliata)**:
      tre colonne additive su `clienti` (unico `ALTER` del pezzo, nullable, senza riscrittura).
    - **Sei listini senza listino sul cliente**: la riga propone sempre il listino 1 (nessun `ALTER`;
      chi usa listini diversi per cliente sceglie a mano).
-   - **Un solo prezzo d'archivio**: niente tabella dei listini (−1 tabella; i listini 2-6 di WinWaste
+   - **Un solo prezzo d'archivio**: niente tabella dei listini (−1 tabella; i listini 2-6 del gestionale precedente
      si perdono all'import).
 4. **Q4 — Consegna** (cambia la sezione "Consegna" e il Task 15)
    - **Due PR, 4.2a archivio e motore puro, 4.2b elenchi e righe (consigliata)**: come la 4.1, una
@@ -1642,16 +1642,16 @@ la prima opzione di ciascuna.
 5. **Q5 — Adeguamento ISTAT: quali contratti?** (cambia D22 e Task 24)
    - **Solo i contratti con "Incremento ISTAT" spuntato (consigliata)**: il flag portato in 4.1
      serve a questo.
-   - **Come WinWaste**: tutti i contratti iniziati nel mese scelto, il flag resta informativo.
+   - **Come gestionale precedente**: tutti i contratti iniziati nel mese scelto, il flag resta informativo.
 6. **Q6 — Codici IVA** (cambia D3, Task 1, 7, 8, 12)
    - **Tabella dei codici IVA dell'azienda ora, con aliquota e natura (consigliata)**: la riga ha l'IVA
-     obbligatoria come in WinWaste e 4.4 la trova pronta.
+     obbligatoria come nel gestionale precedente e 4.4 la trova pronta.
    - **Solo l'aliquota numerica sulla riga** (niente tabella; esenzioni e reverse charge rimandati a
      4.4 con una migration di trasformazione).
 
 ## Risposte di Graziano (01/11/2026)
 
-Tutte le opzioni consigliate: Q1 regole della singola riga ora, somme in 4.4; Q2 tutte le famiglie di addebito di WinWaste per i clienti; Q3 sei listini, con listino e provvigione predefinita sul cliente (unico `ALTER` del pezzo); Q4 due PR, 4.2a (Task 0-15) e 4.2b (Task 16-30); Q5 ISTAT solo sui contratti con "Incr. ISTAT" acceso (scelta fatta dopo aver visto che WinWaste applica a tutti i contratti del mese e ignora il flag); Q6 tabella dei codici IVA per azienda con aliquota e natura.
+Tutte le opzioni consigliate: Q1 regole della singola riga ora, somme in 4.4; Q2 tutte le famiglie di addebito del gestionale precedente per i clienti; Q3 sei listini, con listino e provvigione predefinita sul cliente (unico `ALTER` del pezzo); Q4 due PR, 4.2a (Task 0-15) e 4.2b (Task 16-30); Q5 ISTAT solo sui contratti con "Incr. ISTAT" acceso (scelta fatta dopo aver visto che il gestionale precedente applica a tutti i contratti del mese e ignora il flag); Q6 tabella dei codici IVA per azienda con aliquota e natura.
 
 ## Addendum 4.2b (02/11/2026)
 
@@ -1667,7 +1667,7 @@ task sono già state corrette nel testo).
 
 ### Decisione di Graziano (02/11)
 
-I due casi di `speciale` di WinWaste che fatturano due volte la stessa quantità si **correggono**,
+I due casi di `speciale` del gestionale precedente che fatturano due volte la stessa quantità si **correggono**,
 come differenza voluta e dichiarata:
 1. la `E` (e la sua variante `H`) azzera le fasce precedenti come la `D`;
 2. con la quantità precedente (prezzo "da data", `applicaA = PROGRESSIVO_DA_DATA`) `B`, `C` e `D`
@@ -1685,7 +1685,7 @@ DOPPIA EREDITATA (R20)", `:239-252`; azzeramento solo per `BDYW` a `:306`; quant
 
 **Interfaces:** nessuna nuova. Cambia la semantica (R29, R30):
 
-| Caso | WinWaste (oggi in WasteFlow) | WasteFlow dopo il 16a |
+| Caso | gestionale precedente (oggi in WasteFlow) | WasteFlow dopo il 16a |
 |---|---|---|
 | `E`/`H` raggiunta | tutta la quantità al prezzo della 7, **più** le righe delle fasce precedenti | tutta la quantità al prezzo della 7, le fasce precedenti azzerate (come `D`/`W`) |
 | `D`/`E` con quantità precedente | la quantità **totale** (precedente + nuova) al prezzo della fascia più alta | la sola quantità **nuova** al prezzo della fascia più alta raggiunta dal totale |
@@ -1715,10 +1715,10 @@ DOPPIA EREDITATA (R20)", `:239-252`; azzeramento solo per `BDYW` a `:306`; quant
 - [ ] **Step 3: codice.** `'BDEYWH'.includes(tipo)` per l'azzeramento; con `daData`, per `D`/`E` la
   quantità è `q − precedente`, per `B`/`C` il fisso vale solo se `precedente ≤ soglia inferiore`
   della fascia (fascia 1: `precedente = 0`). Il paragrafo JSDoc R20 diventa **"DIFFERENZA VOLUTA DA
-  WINWASTE (decisione del 02/11)"**: cosa fa WinWaste (con le righe di `FATAUTOMATICA.cs`
+  LEGACY (decisione del 02/11)"**: cosa fa gestionale precedente (con le righe di `FATAUTOMATICA.cs`
   17230-17290 già citate), cosa fa WasteFlow, perché (la stessa quantità non si fattura mai due
   volte), e che 3.8 deve segnalarlo nel rapporto d'import (le tabelle `…E` e quelle "da data" con
-  `B`/`C`/`D` fatturano meno che in WinWaste). Nessun riferimento a R20 come "fedele".
+  `B`/`C`/`D` fatturano meno che nel gestionale precedente). Nessun riferimento a R20 come "fedele".
 - [ ] **Step 4:** `npx jest -w 2 src/domain/listino`, `tsc`, eslint del file (sotto `flock`).
 - [ ] **Step 5: commit** `fix(listino): prezzo speciale senza doppia fatturazione per E/H e quantità precedente (differenza voluta)`.
 - **R31 (Q7, in attesa di Graziano):** con l'opzione consigliata il 16a aggiunge a
@@ -1889,12 +1889,12 @@ Da porre con AskUserQuestion prima dell'ondata 1 (Q7 cambia il 16a, Q8 un test d
 Task 21). Il piano procede con l'opzione consigliata.
 
 - **Q7** (R31) — Tabella con una fascia `D`/`W` seguita da una fascia `A`/`X` raggiunta (fattura due
-  volte la quantità della fascia alta): **rifiutarla in validazione, con le righe WinWaste così
-  segnalate da 3.8 (consigliata)** / tenerla come WinWaste, dichiarata.
+  volte la quantità della fascia alta): **rifiutarla in validazione, con le righe gestionale precedente così
+  segnalate da 3.8 (consigliata)** / tenerla come il gestionale precedente, dichiarata.
 - **Q8** (R30) — `B` con quantità precedente: **fisso solo la prima volta che la fascia più alta è
   raggiunta (consigliata)** / differenza fra il fisso della fascia raggiunta ora e quello già
   fatturato (zero se negativa).
 - **Q9** (R56) — Proposta del prezzo dall'archivio (marcata "da riferire" nel ledger della 4.2a):
-  **solo se il listino ha un prezzo, differenza voluta di R6 (consigliata)** / come WinWaste (niente
+  **solo se il listino ha un prezzo, differenza voluta di R6 (consigliata)** / come il gestionale precedente (niente
   proposta se il listino ha un qualunque campo; col listino del cliente sconto e provvigione anche
   a prezzo vuoto). Se Graziano ha già risposto, vale la risposta.

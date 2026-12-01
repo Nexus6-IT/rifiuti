@@ -9,9 +9,9 @@
 registro, CER, stato fisico, unità e data) che entra in ogni saldo (blocco dello
 scarico, pagina giacenze, MUD al 31/12, anomalie) senza essere un movimento: non
 consuma progressivi, non è "prodotto" né "ricevuto" nel MUD. Chi arriva da
-WinWaste o da carta non deve più registrare un `ALTRO_CARICO` fittizio.
+gestionale precedente o da carta non deve più registrare un `ALTRO_CARICO` fittizio.
 
-**Fonti.** Roadmap `C:\Progetti\winwaste\docs\roadmap-fase2-parita-registro.md`
+**Fonti.** Roadmap `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md`
 §F2-2 e §3 (RLS delle tabelle nuove); decisione 2026-10-24 "tabella propria, con
 anno e protocollo d'origine quando noti"; `giacenze.md` §2.5 (le
 `RenRelazioniIniziali` di RENTRI legano uno scarico ai carichi, anno e
@@ -297,8 +297,8 @@ lo cita).
 
 - Trasmissione delle aperture come relazioni iniziali a RENTRI (F2-9).
 - Calcolo del deposito temporaneo sul carico più vecchio con residuo (F2-6).
-- Riporto automatico di fine anno e giacenze per classe R13/D15 (WinWaste
+- Riporto automatico di fine anno e giacenze per classe R13/D15 (gestionale precedente
   `[GIACENZE RIFIUTI]`): non previsti dalla roadmap per ora.
 - Avviso speculare di G8 su un `ALTRO_CARICO` registrato dopo un'apertura.
 - Conversione guidata degli `ALTRO_CARICO` già usati come apertura.
-- Import da WinWaste (`provenienza = IMPORTAZIONE`, Fase 3).
+- Import dal gestionale precedente (`provenienza = IMPORTAZIONE`, Fase 3).

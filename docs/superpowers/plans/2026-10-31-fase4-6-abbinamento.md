@@ -21,10 +21,10 @@ registro (`chiaveLockGiacenza`).
 **Tech stack.** NestJS + Prisma 5.22 + PostgreSQL 16 con RLS FORCE; Angular + PrimeNG; jest,
 Karma.
 
-**Spec.** `/home/graziano/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.md` §4.6 (con §1,
-§6, §7 D9, §9); WinWaste: `/home/graziano/Progetti/winwaste/docs/giacenze.md` §2.2, §3, §6, §7 e
-`/home/graziano/Progetti/winwaste/docs/movimenti.md` §2.4-2.6, §3.6; confronto:
-`/home/graziano/Progetti/winwaste/docs/confronto-rifiuti/01-registro-fir-giacenze.md` (G2, riga 10
+**Spec.** `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §4.6 (con §1,
+§6, §7 D9, §9); gestionale precedente: `/home/graziano/Progetti/legacy-analisi/docs/giacenze.md` §2.2, §3, §6, §7 e
+`/home/graziano/Progetti/legacy-analisi/docs/movimenti.md` §2.4-2.6, §3.6; confronto:
+`/home/graziano/Progetti/legacy-analisi/docs/confronto-rifiuti/01-registro-fir-giacenze.md` (G2, riga 10
 della tabella delle priorità) e `04-piattaforma-e-migrazione.md` §5 righe 318 e 346.
 
 ---
@@ -37,11 +37,11 @@ risposta è diversa.
 1. **Residuo per carico: colonna persistita o calcolato dalle righe?** La roadmap dice "residuo e
    età per carico persistiti". **Raccomandazione: si persistono le righe di abbinamento, il
    residuo si calcola** (`quantità vigente − Σ righe`). Un accumulatore tipo `GIASCAR` è
-   proprio la fonte delle derive di WinWaste (`giacenze.md` §6, §7 punti 6-7: tre utility di
+   proprio la fonte delle derive del gestionale precedente (`giacenze.md` §6, §7 punti 6-7: tre utility di
    riparazione). *Se si vuole la colonna:* +1 tabella `saldi_carico` aggiornata da ogni writer
    (5 punti), un controllo di coerenza e una riparazione; +1 task, rischio di deriva.
    **DA CONFERMARE CON GRAZIANO.**
-2. **Abbinamento obbligatorio alla registrazione?** WinWaste rifiuta lo scarico da giacenza
+2. **Abbinamento obbligatorio alla registrazione?** il gestionale precedente rifiuta lo scarico da giacenza
    senza relazione ("manca relazione di carico/scarico", `movimenti.md` §2.4). **Raccomandazione:
    non bloccante.** Alla registrazione dello scarico il FIFO si applica da solo e si persiste;
    se non copre tutto, lo scarico resta `PARZIALE` o `NON_ABBINATO` con un avviso e si completa
@@ -50,7 +50,7 @@ risposta è diversa.
    R13/D15, i retry della ricopia vanno ripensati, e serve una scelta della relazione nella
    form di registrazione (+2 task, rischio sui flussi RENTRI). **DA CONFERMARE CON GRAZIANO.**
 3. **Classe dello scarico (R13 o D15) senza campo dedicato.** **Raccomandazione:** la classe si
-   deduce dall'operazione dello scarico come fa WinWaste (`giacenze.md` §3.1: prima lettera di
+   deduce dall'operazione dello scarico come fa gestionale precedente (`giacenze.md` §3.1: prima lettera di
    `MODA`): `operationCode` che inizia per `R` → R13, per `D` → D15; se manca, l'operazione della
    causale (`AVVIO_RECUPERO` = R, `AVVIO_SMALTIMENTO` = D); se manca anche quella e nel registro
    il CER ha una sola classe, quella; altrimenti nessun abbinamento automatico (solo manuale).
@@ -69,7 +69,7 @@ risposta è diversa.
 6. **Rettifica o annullamento di un carico già abbinato.** **Raccomandazione: bloccati con 409**
    se rendono incoerenti gli abbinamenti (quantità sotto l'abbinato, data dopo uno scarico che
    lo usa, CER, famiglia di unità o classe diversi; annullamento con righe), con l'elenco dei
-   numeri degli scarichi da riabbinare. È la regola di WinWaste (`MovimentoScaricato`,
+   numeri degli scarichi da riabbinare. È la regola del gestionale precedente (`MovimentoScaricato`,
    `movimenti.md` §3.6). *Se invece si vuole riabbinare da soli gli scarichi colpiti:* la
    correzione del carico rilancia il FIFO sugli scarichi automatici e marca "da rivedere" i
    manuali (+1 task, avvisi più complessi). **DA CONFERMARE CON GRAZIANO.**
@@ -112,7 +112,7 @@ registro non ha relazione fra scarico e carichi.
   aperture prima dei movimenti, `ordine`, `riferimento.id`.
 - `calcolaFifo(eventi)` `:149-205`: lavora in millesimi; uno scarico non coperto diventa
   **debito** e il primo carico **successivo** lo salda registrando l'abbinamento
-  (`:160-168`). Per un abbinamento vero questo è sbagliato: WinWaste abbina solo carichi con
+  (`:160-168`). Per un abbinamento vero questo è sbagliato: gestionale precedente abbina solo carichi con
   `dtuk <= data dello scarico` (`giacenze.md` §3.1 punto 2). Commento `:20-27` (M13) e `:42-44`:
   la funzione è prevista come proposta di 4.6.
 - `famigliaFifo` `:211-214`, `quantitaFifo` `:217-219`, `millesimiFifo` `:102-104`.
@@ -201,7 +201,7 @@ modello di suite Postgres `src/application/giacenze/giacenze.service.postgres.sp
 `fe/features/registro/registro.service.ts` `listRegistri()`. `registro.component.ts` (2401
 righe) **non si tocca**.
 
-## Come funziona WinWaste e cosa si fa meglio
+## Come funziona gestionale precedente e cosa si fa meglio
 
 - `RELAZ`: segmenti di 34 caratteri `C`/`P`/`G` + codice + classe + kg + m³ (`giacenze.md`
   §2.2); `GIASCAR` accumulatore sul carico; `STATO` con `$` a esaurimento. Qui: **righe**, mai
@@ -932,7 +932,7 @@ concorrenza passa dalla registrazione vera.) Nessun parallelismo interno (RAM, f
 - **Import di `RELAZ`** (Fase 3, 3.4): mappatura dei segmenti `C`/`P`/`G` in righe di
   confronto per `confrontaAbbinamenti`; decisione D9 (domanda 9).
 - **Invio a RENTRI** dei riferimenti dello scarico ai carichi e delle relazioni sulle giacenze
-  iniziali (WinWaste `RenRelazioniIniziali`, `giacenze.md` §2.5): con F2-9.
+  iniziali (gestionale precedente `RenRelazioniIniziali`, `giacenze.md` §2.5): con F2-9.
 - **Limiti dell'autorizzazione** dello stoccaggio (tempo massimo R13/D15, quantità massima) e
   magazzini/posizioni (D12 della roadmap).
 - **Volume (m³) dei segmenti** e pesi specifici: si abbina nella famiglia dell'unità.
