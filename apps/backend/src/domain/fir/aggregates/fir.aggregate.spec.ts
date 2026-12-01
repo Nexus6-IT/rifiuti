@@ -1093,6 +1093,27 @@ describe('FIR Aggregate', () => {
         expect(fir.stato).toBe(FIRStato.CONSEGNATO)
       })
 
+      it.each<StatoFormulario>([
+        'FirmaDestinatarioSuccessivo',
+        'FirmaAccettazioneSuccessiva',
+        'InserimentoAccettazione',
+      ])(
+        "non regressivo: dopo l'Accettato finale una lettura fuori ordine di '%s' non riapre il FIR",
+        obsoleto => {
+          const fir = respinto()
+          fir.applyRentriStato('FirmaDestinatarioSuccessivo')
+          fir.applyRentriStato('InserimentoAccettazione')
+          fir.applyRentriStato('FirmaAccettazioneSuccessiva')
+          fir.applyRentriStato('Accettato')
+          expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+
+          fir.applyRentriStato(obsoleto)
+
+          expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+          expect(fir.rentriStatoFormulario).toBe(obsoleto)
+        }
+      )
+
       it('non regressivo: un Accettato non si riapre per una lettura obsoleta di FirmaAccettazione', () => {
         const fir = respinto()
 

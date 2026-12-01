@@ -18,16 +18,19 @@ nel dettaglio e hanno una scelta di progetto.
    non idempotente (aggiunge una voce): niente ritentativo cieco, esito incerto = «Verifica con l'ente», che crea
    lo snapshot una sola volta. La chiave di idempotenza e' la riga INVIATA dello storico (`evento_invio_id`,
    unica per FIR), non il contenuto: lo stesso destinatario puo' legittimamente tornare piu' volte.
-3. **Riconciliazione per conteggio e identita'.** Un invio senza esito e' «presente» se l'ente mostra PIU'
-   destinatari successivi di quelli registrati qui (non annullati) e l'ULTIMO ha lo stesso CF (o sito iscritto)
-   dell'inviato. Se ne mostra di piu' ma l'ultimo e' diverso, non si adotta nulla.
+3. **Riconciliazione per contenuto.** Un invio senza esito e' «presente» se l'ULTIMA voce dell'ente ha lo stesso
+   CF (o sito iscritto) dell'inviato e: la transazione risulta COMPLETATA senza errore, oppure l'ente mostra PIU'
+   voci di quelle registrate qui (non annullate). Transazione COMPLETATA con errore = RIFIUTATA subito. Se l'ente
+   ha una voce in piu' ma l'ultima e' di un altro, l'invio si chiude `ALTRO_DESTINATARIO` (RIFIUTATA): mai un 409
+   permanente che blocchi invio e firma.
 4. **Un reset non cancella.** Il reset presso l'ente di un destinatario non ancora firmato (stato prima:
-   `FirmaDestinatarioSuccessivo`) segna `annullato_il` sull'ultimo destinatario non annullato: resta come traccia e
+   `FirmaDestinatarioSuccessivo`) segna `annullato_il` sull'ultimo destinatario non annullato, ma SOLO se quello in
+   attesa e' nostro (ultimo invio accettato senza firma, reset o rollback dopo di esso: mai uno gia' firmato): resta come traccia e
    il prossimo invio prende l'ordine dopo. Per questo la tabella non ha DELETE per i ruoli applicativi.
 5. **Stato del FIR.** `RespintoAccettatoParzialmente` resta CONSEGNATO, ma `FIR.applyRentriStato` riapre il FIR a
    IN_TRANSITO quando l'ente passa a `FirmaDestinatarioSuccessivo` o `FirmaAccettazioneSuccessiva`, o a
-   `InserimentoAccettazione` subito dopo un respingimento noto. Sono stati che esistono solo dopo un
-   respingimento: una lettura obsoleta di un qualunque altro stato non riapre mai un FIR CONSEGNATO. Un esito
+   `InserimentoAccettazione`, ma SOLO se l'ultimo stato noto dell'ente e' `RespintoAccettatoParzialmente`: una lettura
+   fuori ordine dopo un `Accettato` non riapre mai un FIR CONSEGNATO. Un esito
    finale (`Accettato`, o un nuovo respingimento) lo richiude.
 6. **Firma e accettazione.** La firma dei dati la chiede solo chi ha `AcquisizioneFirmaDestinatarioSuccessivo` in
    `/azioni` per il proprio CF: chi puo' firmare lo decide l'ente, non una deduzione locale. L'accettazione del nuovo

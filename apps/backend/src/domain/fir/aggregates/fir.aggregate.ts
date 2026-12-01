@@ -1317,12 +1317,14 @@ export class FIR extends AggregateRoot {
     // solo finche' nessuno indica un nuovo destinatario. Quando l'ente passa ai suoi stati, il FIR e' di nuovo
     // in transito fino a un esito finale. Si riapre SOLO da CONSEGNATO e SOLO con stati che esistono unicamente
     // dopo un respingimento: una lettura obsoleta di un qualunque altro stato non lo riapre mai.
+    // Si riapre solo se l'ultimo stato noto dell'ente e' proprio il respingimento: dopo un `Accettato` (o senza
+    // respingimento noto) una lettura fuori ordine di uno di questi stati non riapre mai il FIR.
     const riapreConDestinatarioSuccessivo =
       this._stato === FIRStato.CONSEGNATO &&
+      statoRentriPrecedente === 'RespintoAccettatoParzialmente' &&
       (nuovoStato === 'FirmaDestinatarioSuccessivo' ||
         nuovoStato === 'FirmaAccettazioneSuccessiva' ||
-        (nuovoStato === 'InserimentoAccettazione' &&
-          statoRentriPrecedente === 'RespintoAccettatoParzialmente'))
+        nuovoStato === 'InserimentoAccettazione')
     if (!statoInternoEraTerminale || eTerminale(statoDerivato) || riapreConDestinatarioSuccessivo) {
       this._stato = statoDerivato
     }

@@ -583,6 +583,7 @@ export class NuovoDestinatarioRentriUseCase {
     const inviato = identitaDaCorpo(pendente.payload)
 
     let statoTransazioneNoto = false
+    let completataSenzaErrore = false
     if (pendente.transazioneId) {
       const transazione = await this.rentriApiClient.leggiStatoTransazione(
         tenantId,
@@ -593,6 +594,22 @@ export class NuovoDestinatarioRentriUseCase {
           "L'ultimo nuovo destinatario inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
         )
       }
+      if (transazione.stato === 'COMPLETATA' && transazione.esito.errore) {
+        // L'ente ha concluso la transazione RIFIUTANDO: nessun destinatario, senza guardare il dettaglio.
+        await this.registraEvento({
+          tenantId,
+          firId: fir.id,
+          operazione: OPERAZIONE_INVIO,
+          payload: pendente.payload,
+          transazioneId: pendente.transazioneId,
+          utenteId: pendente.utenteId,
+          esito: 'RIFIUTATA',
+          dettaglioEnte: `riconciliata: transazione conclusa dall'ente con errore: ${JSON.stringify(transazione.esito.validazione)}`,
+          statoFormularioDopo: null,
+        })
+        return { esito: 'ASSENTE' }
+      }
+      completataSenzaErrore = transazione.stato === 'COMPLETATA'
       statoTransazioneNoto = true
     }
 
@@ -612,8 +629,10 @@ export class NuovoDestinatarioRentriUseCase {
       giaRegistrato ||
       (inviato !== null &&
         ultimo !== null &&
-        dellEnte.length > registrati.length &&
-        stessaIdentita(ultimo, inviato))
+        stessaIdentita(ultimo, inviato) &&
+        // Transazione conclusa senza errore: basta il contenuto dell'ultima voce. Altrimenti si chiede anche che
+        // l'ente ne mostri piu' di quelle registrate qui (un destinatario ripetuto non va scambiato per il nostro).
+        (completataSenzaErrore || dellEnte.length > registrati.length))
 
     const base = {
       tenantId,
@@ -668,13 +687,6 @@ export class NuovoDestinatarioRentriUseCase {
       )
     }
     const altro = dellEnte.length > registrati.length
-    if (statoTransazioneNoto && altro) {
-      // La transazione e' conclusa e l'ente mostra un destinatario che non e' il nostro: non si adotta nulla e
-      // non si reinvia.
-      throw this.inVerifica(
-        "L'ente mostra un nuovo destinatario diverso da quello inviato dalla tua azienda: controlla il formulario sul portale RENTRI."
-      )
-    }
     await this.registraEvento({
       ...base,
       esito: 'RIFIUTATA',

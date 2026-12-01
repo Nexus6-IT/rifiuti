@@ -546,6 +546,74 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(await esitiInvio(a)).toEqual(['INVIATA', 'ACCETTATA'])
     })
 
+    it('M1: transazione COMPLETATA con errore: RIFIUTATA subito, senza leggere il dettaglio ne bloccare con IN_VERIFICA', async () => {
+      const a = await conInvioIncerto({ successive: [] })
+      for (const r of a.eventi.righe) if (r.esito === 'INCERTA') r.transazioneId = 'tr-1'
+      a.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: true, validazione: [{ campo: 'x' }], transazioneId: 'tr-1' },
+      })
+
+      const r = await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
+
+      expect(r.esito).toBe('ASSENTE')
+      expect(a.destinatari.righe).toEqual([])
+      expect((await esitiInvio(a)).slice(-1)).toEqual(['RIFIUTATA'])
+    })
+
+    it('M1: transazione COMPLETATA senza errore e ultima voce dell ente con la stessa identita: PRESENTE anche con il conteggio sfasato', async () => {
+      const a = await conInvioIncerto({
+        successive: [
+          { destinatario: { codice_fiscale: '09876543210' }, accettazione: null, dati_firma: null },
+          { destinatario: { codice_fiscale: '09876543211' }, accettazione: null, dati_firma: null },
+          { destinatario: CORPO, accettazione: null, dati_firma: null },
+        ],
+      })
+      for (const r of a.eventi.righe) if (r.esito === 'INCERTA') r.transazioneId = 'tr-1'
+      a.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: false, validazione: [], transazioneId: 'tr-1' },
+      })
+      // WasteFlow ne ha registrato solo uno (gli altri due li ha indicati un altro soggetto).
+      await a.destinatari.aggiungi(TENANT, FIR_ID, {
+        destinatarioId: null,
+        sedeId: null,
+        denominazione: 'Vecchio',
+        codiceFiscale: '09876543210',
+        numIscrSito: null,
+        indirizzo: null,
+        corpo: {},
+        eventoInvioId: 'evento-vecchio',
+      })
+
+      const r = await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
+
+      expect(r.esito).toBe('PRESENTE')
+      expect(a.destinatari.righe).toHaveLength(2)
+    })
+
+    it('M1: transazione conclusa e ultima voce dell ente di un altro: si chiude ALTRO_DESTINATARIO (nessun 409 permanente) e un nuovo invio non e piu bloccato', async () => {
+      const a = await conInvioIncerto({
+        successive: [
+          { destinatario: { codice_fiscale: '09876543210' }, accettazione: null, dati_firma: null },
+        ],
+      })
+      for (const r of a.eventi.righe) if (r.esito === 'INCERTA') r.transazioneId = 'tr-1'
+      a.client.leggiStatoTransazione.mockResolvedValue({
+        stato: 'COMPLETATA',
+        esito: { errore: false, validazione: [], transazioneId: 'tr-1' },
+      })
+
+      const r = await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })
+
+      expect(r.esito).toBe('ALTRO_DESTINATARIO')
+      expect(a.destinatari.righe).toEqual([])
+      expect((await esitiInvio(a)).slice(-1)).toEqual(['RIFIUTATA'])
+      expect((await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).esito).toBe(
+        'NIENTE_DA_VERIFICARE'
+      )
+    })
+
     it('transazione ancora in elaborazione: IN_VERIFICA, nessuna lettura del dettaglio', async () => {
       const a = await conInvioIncerto()
       for (const r of a.eventi.righe) if (r.esito === 'INCERTA') r.transazioneId = 'tr-1'

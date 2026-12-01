@@ -141,7 +141,13 @@ export class RollbackEResetFirRentriUseCase {
     // FIR in viaggio P8: se l'ente era in attesa della firma di un nuovo destinatario, il reset lo ha tolto (torna
     // `RespintoAccettatoParzialmente`): la copia locale lo segna annullato, mai cancellato. Best effort: l'ente
     // ha gia' eseguito, un errore locale non deve mascherare l'esito.
-    if (operazione === 'Reset' && statoPrima === 'FirmaDestinatarioSuccessivo') {
+    // Solo se quello in attesa di firma e' NOSTRO (ultimo invio accettato senza firma, reset o rollback dopo di
+    // esso): se lo ha indicato un altro soggetto, il nostro precedente e' gia' firmato e non si tocca.
+    if (
+      operazione === 'Reset' &&
+      statoPrima === 'FirmaDestinatarioSuccessivo' &&
+      (await this.nostroDestinatarioInAttesaDiFirma(tenantId, firId))
+    ) {
       try {
         await this.destinatariSuccessivi?.annullaUltimo(tenantId, firId)
       } catch (errore) {
@@ -187,5 +193,25 @@ export class RollbackEResetFirRentriUseCase {
       statoFormulario: statoEnte.stato_formulario,
       ...(sessioneAnnullataId && { sessioneAnnullataId }),
     }
+  }
+
+  /** Dallo storico (dal piu' recente): l'ultimo `NuovoDestinatario` ACCETTATO viene prima di ogni firma, reset o rollback. */
+  private async nostroDestinatarioInAttesaDiFirma(
+    tenantId: string,
+    firId: string
+  ): Promise<boolean> {
+    if (!this.destinatariSuccessivi) return false
+    for (const e of await this.eventi.elenca(tenantId, firId)) {
+      if (e.esito !== 'ACCETTATA') continue
+      if (e.operazione === 'NuovoDestinatario') return true
+      if (
+        e.operazione === 'AcquisizioneFirmaDestinatarioSuccessivo' ||
+        e.operazione === 'Reset' ||
+        e.operazione === 'RollbackFirma'
+      ) {
+        return false
+      }
+    }
+    return false
   }
 }
