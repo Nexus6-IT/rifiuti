@@ -14,6 +14,12 @@ import { PushCampoService } from './push-campo.service'
 /** Ogni giorno alle 07:30 (ora di Roma). Espressione usata anche dal registro dei job (`JOB_SCHEDULATI`). */
 export const CRON_AVVISI_CRITICI_UFFICIO = '30 7 * * *'
 
+/** Esito di un giro: aziende con un telefono d'ufficio e aziende avvisate. */
+export interface EsitoAvvisiCritici {
+  aziende: number
+  avvisate: number
+}
+
 @Injectable()
 export class AvvisiCriticiUfficioService {
   private readonly logger = new Logger(AvvisiCriticiUfficioService.name)
@@ -27,8 +33,8 @@ export class AvvisiCriticiUfficioService {
   ) {}
 
   @Cron(CRON_AVVISI_CRITICI_UFFICIO, { timeZone: 'Europe/Rome' })
-  async avvisaVociCritiche(): Promise<{ aziende: number; avvisate: number }> {
-    const esito = { aziende: 0, avvisate: 0 }
+  async avvisaVociCritiche(): Promise<EsitoAvvisiCritici> {
+    const esito: EsitoAvvisiCritici = { aziende: 0, avvisate: 0 }
     if (!this.push.disponibile()) return esito
     try {
       // Sistema: scansione di tutte le aziende con un telefono d'ufficio, senza un'azienda nota.
