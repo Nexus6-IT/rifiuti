@@ -104,6 +104,10 @@ const ATTENZIONE = {
 }
 
 const MOCK: Array<[RegExp, unknown]> = [
+  // Profilo: all'avvio l'app lo rilegge e SOVRASCRIVE l'utente ricavato dal token. Senza questa
+  // voce arriverebbe la lista vuota di ripiego (nessun `role`) e la scheda «Avvisi sul telefono»,
+  // riservata agli ADMIN, non comparirebbe.
+  [/\/auth\/profile$/, { id: 'u1', email: 'admin@example.test', role: 'ADMIN' }],
   [/\/me\/features$/, { features: ['campo', 'fir', 'ritiri'] }],
   [/\/me\/tenants$/, []],
   [/\/notifications\/unread-count$/, { count: 0 }],
