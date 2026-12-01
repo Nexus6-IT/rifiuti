@@ -9,6 +9,7 @@ import { EsitiCampoController } from '../api/campo/esiti-campo.controller'
 import { AllegatiCampoService } from '../application/campo/allegati-campo.service'
 import { AutistiService } from '../application/campo/autisti.service'
 import { EventiCampoService } from '../application/campo/eventi-campo.service'
+import { NOTIFICA_UFFICIO } from '../application/campo/notifica-ufficio.porta'
 import { PushCampoService } from '../application/campo/push-campo.service'
 import { GiroService } from '../application/campo/giro.service'
 import { RicevuteRitiroService } from '../application/campo/ricevute-ritiro.service'
@@ -26,6 +27,7 @@ import { RitiriRepository } from '../infrastructure/persistence/ritiri.repositor
     RicevuteRitiroService,
     AllegatiCampoService,
     PushCampoService,
+    { provide: NOTIFICA_UFFICIO, useExisting: PushCampoService },
     RitiriRepository,
     EmailService,
   ],

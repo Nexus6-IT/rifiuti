@@ -24,6 +24,7 @@ import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-p
 import { creaAziendaCampo, type AziendaCampo } from '../../test-support/campo-di-test'
 import {
   AutistaNonTrovatoError,
+  PushEndpointDiAltroCanaleError,
   PushEndpointDiAltroUtenteError,
   PushEndpointNonAmmessoError,
   PushNonDisponibileError,
@@ -338,14 +339,150 @@ describe('Web push P7 — Postgres reale, ruolo wasteflow_app', () => {
     it('predefinito acceso; si spegne e si riaccende per utente, senza toccare gli altri', async () => {
       const a = await azienda()
       const s = servizio()
-      expect(await s.preferenze(a.t, a.utente1)).toEqual({ giroModificato: true })
+      expect(await s.preferenze(a.t, a.utente1)).toEqual({
+        giroModificato: true,
+        avvisiUfficio: true,
+      })
       expect(await s.impostaPreferenze(a.t, a.utente1, { giroModificato: false })).toEqual({
         giroModificato: false,
+        avvisiUfficio: true,
       })
-      expect(await s.preferenze(a.t, a.utente1)).toEqual({ giroModificato: false })
-      expect(await s.preferenze(a.t, a.utente2)).toEqual({ giroModificato: true })
+      expect(await s.preferenze(a.t, a.utente1)).toEqual({
+        giroModificato: false,
+        avvisiUfficio: true,
+      })
+      expect(await s.preferenze(a.t, a.utente2)).toEqual({
+        giroModificato: true,
+        avvisiUfficio: true,
+      })
       await s.impostaPreferenze(a.t, a.utente1, { giroModificato: true })
-      expect(await s.preferenze(a.t, a.utente1)).toEqual({ giroModificato: true })
+      expect(await s.preferenze(a.t, a.utente1)).toEqual({
+        giroModificato: true,
+        avvisiUfficio: true,
+      })
+    })
+  })
+
+  describe('avvisi d ufficio (P8)', () => {
+    /** Aggiunge un secondo ADMIN alla stessa azienda. */
+    const secondoAdmin = async (a: AziendaCampo): Promise<string> =>
+      (
+        await owner.user.create({
+          data: {
+            tenantId: a.t,
+            keycloakId: `kc-adm2-${crypto.randomUUID()}`,
+            fiscalCode: crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase(),
+            firstName: 'Admin',
+            lastName: 'Due',
+            email: `adm2-${crypto.randomUUID()}@example.test`,
+            role: 'ADMIN',
+          },
+        })
+      ).id
+
+    it('il canale si registra (campo e il predefinito); lo stesso canale e idempotente', async () => {
+      const a = await azienda()
+      const s = servizio()
+      const e = ep('u')
+      await s.sottoscrivi(a.t, a.admin, e)
+      expect((await righe(a))[0].canale).toBe('campo')
+      await s.sottoscrivi(a.t, a.admin, e)
+      const e2 = ep('u2')
+      await s.sottoscrivi(a.t, a.admin, e2, 'ufficio')
+      await s.sottoscrivi(a.t, a.admin, e2, 'ufficio')
+      expect((await righe(a)).map(r => r.canale)).toEqual(['campo', 'ufficio'])
+    })
+
+    it('il canale di una riga esistente non cambia mai: 409 ENDPOINT_PUSH_DI_ALTRO_CANALE (nei due sensi)', async () => {
+      const a = await azienda()
+      const s = servizio()
+      const eU = ep('uff')
+      const eC = ep('cam')
+      await s.sottoscrivi(a.t, a.admin, eU, 'ufficio')
+      await s.sottoscrivi(a.t, a.admin, eC, 'campo')
+      await expect(s.sottoscrivi(a.t, a.admin, eU, 'campo')).rejects.toBeInstanceOf(
+        PushEndpointDiAltroCanaleError
+      )
+      await expect(s.sottoscrivi(a.t, a.admin, eC, 'ufficio')).rejects.toBeInstanceOf(
+        PushEndpointDiAltroCanaleError
+      )
+      const r = await righe(a)
+      expect(r.find(x => x.endpoint === eU)?.canale).toBe('ufficio')
+      expect(r.find(x => x.endpoint === eC)?.canale).toBe('campo')
+    })
+
+    it('avvisa solo gli ADMIN col canale ufficio e l avviso acceso, con topic proprio', async () => {
+      const a = await azienda()
+      const admin2 = await secondoAdmin(a)
+      const { invio, richieste } = invioFinto()
+      const s = servizio(invio)
+      const eAdmin = ep('adm')
+      const eSpento = ep('spento')
+      const eCampoAdmin = ep('campoadm')
+      const eAutista = ep('aut')
+      await s.sottoscrivi(a.t, a.admin, eAdmin, 'ufficio')
+      await s.sottoscrivi(a.t, admin2, eSpento, 'ufficio')
+      await s.impostaPreferenze(a.t, admin2, { avvisiUfficio: false })
+      await s.sottoscrivi(a.t, a.admin, eCampoAdmin, 'campo')
+      await s.sottoscrivi(a.t, a.utente1, eAutista, 'ufficio')
+      const esito = await nelTenant(a.t, () => s.notificaUfficio(a.t, 'DA_RICONCILIARE'))
+      expect(esito).toEqual({ inviate: 1, rimosse: 0, fallite: 0 })
+      expect(richieste.map(r => r.endpoint)).toEqual([eAdmin])
+      expect(richieste[0].topic).toBe('ufficio-riconciliare')
+      await nelTenant(a.t, () => s.notificaUfficio(a.t, 'VOCE_CRITICA'))
+      expect(richieste[1].topic).toBe('ufficio-critiche')
+    })
+
+    it('l avviso del giro non arriva ai telefoni d ufficio dello stesso utente', async () => {
+      const a = await azienda()
+      const { invio, richieste } = invioFinto()
+      const s = servizio(invio)
+      await s.sottoscrivi(a.t, a.utente1, ep('uff'), 'ufficio')
+      await nelTenant(a.t, () => s.notificaGiroModificato(a.t, [a.autista1]))
+      expect(richieste).toHaveLength(0)
+    })
+
+    it('non esce dall azienda e a funzione spenta non fa nulla', async () => {
+      const a = await azienda()
+      const b = await azienda()
+      const { invio, richieste } = invioFinto()
+      const s = servizio(invio)
+      await s.sottoscrivi(b.t, b.admin, ep('altra'), 'ufficio')
+      expect(await nelTenant(a.t, () => s.notificaUfficio(a.t, 'DA_RICONCILIARE'))).toEqual({
+        inviate: 0,
+        rimosse: 0,
+        fallite: 0,
+      })
+      expect(richieste).toHaveLength(0)
+      const spento = servizio(invio, false)
+      expect(await spento.notificaUfficio(b.t, 'VOCE_CRITICA')).toEqual({
+        inviate: 0,
+        rimosse: 0,
+        fallite: 0,
+      })
+      expect(richieste).toHaveLength(0)
+    })
+
+    it('le preferenze cambiano solo i campi indicati', async () => {
+      const a = await azienda()
+      const s = servizio()
+      expect(await s.impostaPreferenze(a.t, a.admin, { avvisiUfficio: false })).toEqual({
+        giroModificato: true,
+        avvisiUfficio: false,
+      })
+      expect(await s.impostaPreferenze(a.t, a.admin, { giroModificato: false })).toEqual({
+        giroModificato: false,
+        avvisiUfficio: false,
+      })
+    })
+
+    it('un canale non ammesso viene rifiutato dal database', async () => {
+      const a = await azienda()
+      await expect(
+        owner.sottoscrizionePush.create({
+          data: { tenantId: a.t, utenteId: a.admin, endpoint: ep('x'), canale: 'altro' },
+        })
+      ).rejects.toThrow()
     })
   })
 
@@ -364,7 +501,7 @@ describe('Web push P7 — Postgres reale, ruolo wasteflow_app', () => {
       expect(esito).toEqual({ inviate: 2, rimosse: 0, fallite: 0 })
       expect(richieste.map(r => r.endpoint).sort()).toEqual([e1, e1b].sort())
       for (const r of richieste) {
-        expect(Object.keys(r).sort()).toEqual(['authorization', 'endpoint', 'ttl'])
+        expect(Object.keys(r).sort()).toEqual(['authorization', 'endpoint', 'topic', 'ttl'])
         expect(r.authorization).toMatch(/^vapid t=.+, k=.+$/)
         expect(JSON.stringify(r)).not.toContain(a.autista1)
         expect(JSON.stringify(r)).not.toContain(a.utente1)

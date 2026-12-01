@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -48,7 +49,9 @@ export class PushController {
   @ApiResponse({ status: 409, description: 'ENDPOINT_PUSH_DI_ALTRO_UTENTE' })
   async sottoscrivi(@Req() req: any, @Body() dto: PushEndpointDto): Promise<void> {
     const tenantId = requireRequestTenantId(req)
-    await comeHttpCampo(() => this.push.sottoscrivi(tenantId, req.user.id, dto.endpoint))
+    await comeHttpCampo(() =>
+      this.push.sottoscrivi(tenantId, req.user.id, dto.endpoint, dto.canale ?? 'campo')
+    )
   }
 
   /** POST e non DELETE con corpo: alcuni proxy scartano il corpo di un DELETE. Idempotente. */
@@ -71,6 +74,9 @@ export class PushController {
   @ApiOperation({ summary: 'Cambia le mie preferenze di notifica' })
   impostaPreferenze(@Req() req: any, @Body() dto: PushPreferenzeDto) {
     const tenantId = requireRequestTenantId(req)
+    if (dto.giroModificato === undefined && dto.avvisiUfficio === undefined) {
+      throw new BadRequestException('Indica almeno una preferenza da cambiare.')
+    }
     return comeHttpCampo(() => this.push.impostaPreferenze(tenantId, req.user.id, dto))
   }
 }
