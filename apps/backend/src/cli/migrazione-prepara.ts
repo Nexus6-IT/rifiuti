@@ -107,7 +107,7 @@ export async function eseguiCli(argv: readonly string[], uscita: UscitaCli): Pro
     if (rapporto.firSenzaPeso.length > 0)
       uscita.scrivi(
         `ATTENZIONE: ${rapporto.firSenzaPeso.length} FIR in viaggio senza peso a destino bloccano il caricamento: ` +
-          'completare i FIR in WinWaste prima dell estrazione e rifare lo staging e il pacchetto'
+          'completare i FIR nel gestionale precedente prima dell estrazione e rifare lo staging e il pacchetto'
       )
     return 0
   } catch (e) {

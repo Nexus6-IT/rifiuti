@@ -42,7 +42,13 @@ describe('ProgressivoInizialeService', () => {
 
   describe('imposta', () => {
     it('rifiuta un anno passato con 400 e non apre la transaction', async () => {
-      const errore = service.imposta(TENANT, ANNO - 1, 812, 'Migrazione da WinWaste', USER)
+      const errore = service.imposta(
+        TENANT,
+        ANNO - 1,
+        812,
+        'Migrazione dal gestionale precedente',
+        USER
+      )
       await expect(errore).rejects.toBeInstanceOf(BadRequestException)
       await expect(errore).rejects.toThrow(
         "Il progressivo iniziale si imposta solo per l'anno in corso o per il prossimo."
@@ -52,7 +58,7 @@ describe('ProgressivoInizialeService', () => {
 
     it('rifiuta un anno oltre il prossimo', async () => {
       await expect(
-        service.imposta(TENANT, ANNO + 2, 812, 'Migrazione da WinWaste', USER)
+        service.imposta(TENANT, ANNO + 2, 812, 'Migrazione dal gestionale precedente', USER)
       ).rejects.toBeInstanceOf(BadRequestException)
     })
 
@@ -131,7 +137,7 @@ describe('ProgressivoInizialeService', () => {
     })
 
     it("salva la riga e scrive il log dell'attività", async () => {
-      await service.imposta(TENANT, ANNO, 812, 'Migrazione da WinWaste', USER)
+      await service.imposta(TENANT, ANNO, 812, 'Migrazione dal gestionale precedente', USER)
 
       expect(tx.registroProgressivoIniziale.create).toHaveBeenCalledWith({
         data: {
@@ -139,7 +145,7 @@ describe('ProgressivoInizialeService', () => {
           registroId: REGISTRO,
           anno: ANNO,
           primoProgressivo: 812,
-          motivo: 'Migrazione da WinWaste',
+          motivo: 'Migrazione dal gestionale precedente',
           impostatoDa: USER,
         },
       })
@@ -148,11 +154,11 @@ describe('ProgressivoInizialeService', () => {
           tenantId: TENANT,
           userId: USER,
           action: 'REGISTRO_PROGRESSIVO_INIZIALE',
-          description: `Progressivo iniziale del registro ${ANNO} impostato a 812: Migrazione da WinWaste`,
+          description: `Progressivo iniziale del registro ${ANNO} impostato a 812: Migrazione dal gestionale precedente`,
           metadata: {
             anno: ANNO,
             primoProgressivo: 812,
-            motivo: 'Migrazione da WinWaste',
+            motivo: 'Migrazione dal gestionale precedente',
             registroId: REGISTRO,
           },
         },

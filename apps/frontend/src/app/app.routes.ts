@@ -397,7 +397,7 @@ export const routes: Routes = [
           ),
       },
       {
-        // Riconciliazione dell'import WinWaste (I8): governa l'import di tutte le aziende, quindi
+        // Riconciliazione dell'import gestionale precedente (I8): governa l'import di tutte le aziende, quindi
         // solo SUPER_ADMIN; l'enforcement reale e' sul backend (riconciliazione-import.controller.ts).
         path: 'admin/riconciliazione-import',
         canActivate: [superAdminGuard],

@@ -41,7 +41,7 @@ describe('ComunicazioniTracciatiComponent', () => {
         periodo: { da: '', a: '' },
         tracciato: 't',
         versione: 'v',
-        affidabilita: 'RICAVATO_WINWASTE',
+        affidabilita: 'RICAVATO_LEGACY',
         notaAffidabilita: 'n',
         numeroRecord: 0,
         numeroMovimenti: 0,

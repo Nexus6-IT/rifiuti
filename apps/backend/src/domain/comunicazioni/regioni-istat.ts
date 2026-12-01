@@ -1,6 +1,6 @@
 /**
  * Regioni italiane: nome (come in `istat_province.regione`), codice ISTAT a 2 cifre e lettera di
- * WinWaste (`PROVINCE.REG`, usata nei tracciati CONOU e COBAT).
+ * gestionale precedente (`PROVINCE.REG`, usata nei tracciati CONOU e COBAT).
  */
 interface Regione {
   readonly nome: string
@@ -8,7 +8,7 @@ interface Regione {
   readonly lettera: string
 }
 
-// INFERENZA (WinWaste, 14/11): le lettere vengono dalla mappa `calcolaIstatRegioni` di WinWaste
+// INFERENZA (gestionale precedente, 14/11): le lettere vengono dalla mappa `calcolaIstatRegioni` del gestionale precedente
 // (`A01 B02 C07 D03 E04 F05 G06 I08 L11 M09 N10 O12 P15 Q13 R14 S16 T17 U18 V19 Z20`).
 export const REGIONI: readonly Regione[] = [
   { nome: 'Piemonte', codice: '01', lettera: 'A' },
@@ -33,7 +33,7 @@ export const REGIONI: readonly Regione[] = [
   { nome: 'Sardegna', codice: '20', lettera: 'Z' },
 ]
 
-/** Lettera di WinWaste per codice regione ISTAT a 2 cifre. */
+/** Lettera del gestionale precedente per codice regione ISTAT a 2 cifre. */
 export const REGIONE_LETTERA: Readonly<Record<string, string>> = Object.fromEntries(
   REGIONI.map(r => [r.codice, r.lettera])
 )
@@ -52,7 +52,7 @@ export function codiceRegione(nome: string): string | null {
   return perNome(nome)?.codice ?? null
 }
 
-/** Lettera di WinWaste dal nome della regione, o `null` se sconosciuta. */
+/** Lettera del gestionale precedente dal nome della regione, o `null` se sconosciuta. */
 export function letteraRegione(nome: string): string | null {
   return perNome(nome)?.lettera ?? null
 }

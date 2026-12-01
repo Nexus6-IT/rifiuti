@@ -1,11 +1,11 @@
 /**
- * Riconciliazione dell'import WinWaste (I8): rapporto, campione a mano, differenze, verbale e chiusura.
+ * Riconciliazione dell'import gestionale precedente (I8): rapporto, campione a mano, differenze, verbale e chiusura.
  * Solo SUPER_ADMIN: l'import si governa dalla piattaforma, azienda per azienda. L'azienda si indica
  * sempre (`tenantId`) e ogni operazione gira nel suo contesto con il client applicativo (RLS): il
  * SUPER_ADMIN non legge ne' scrive nulla fuori da quell'azienda.
  *
  * Prefix globale `api/v1` applicato dall'app (NON ripetuto qui). Il rapporto lo genera la CLI
- * `migrazione:riconcilia` (il rapporto sorgente WinWaste non sta sul server).
+ * `migrazione:riconcilia` (il rapporto sorgente gestionale precedente non sta sul server).
  */
 import {
   BadRequestException,

@@ -139,7 +139,7 @@ export function validaRigaConou(r: RigaConou): string[] {
 }
 
 /**
- * Tracciato CONOU 2023 ricavato da WinWaste (D7): una riga di 299 caratteri per movimento, CRLF,
+ * Tracciato CONOU 2023 ricavato dal gestionale precedente (D7): una riga di 299 caratteri per movimento, CRLF,
  * nessuna intestazione ne' totale. Il contenuto resta testo; si codifica allo scaricamento.
  */
 export const TracciatoConou: TracciatoComunicazione<DatiFileConou> = {
@@ -148,9 +148,9 @@ export const TracciatoConou: TracciatoComunicazione<DatiFileConou> = {
   estensione: 'txt',
   contentType: CONTENT_TYPE_CONOU,
   codifica: CODIFICA_CONOU,
-  affidabilita: 'RICAVATO_WINWASTE',
+  affidabilita: 'RICAVATO_LEGACY',
   notaAffidabilita:
-    'Tracciato ricavato da WinWaste, da confermare con un file reale accettato dal CONOU.',
+    'Tracciato ricavato dal gestionale precedente, da confermare con un file reale accettato dal CONOU.',
   validaDati(dati) {
     const errori: string[] = []
     if (dati.righe.length === 0) errori.push('Nessun movimento da comunicare')

@@ -29,7 +29,7 @@ function esatto(v: string): { n: bigint; scala: number } | null {
 }
 
 /**
- * Totale annuo dei fissi (`TOTFISSI`, WinWaste `ELENCHIaddeb.cs`): solo le righe `F` e le scadenze
+ * Totale annuo dei fissi (`TOTFISSI`, gestionale precedente `ELENCHIaddeb.cs`): solo le righe `F` e le scadenze
  * "ogni anno" (anno vuoto); somma ESATTA di quantità (vuota = 1, zero = non fatturare) x prezzo
  * (mancante = 0) x numero di scadenze, arrotondata UNA volta sola a due decimali, mezzo in su.
  * Aritmetica intera sulle stringhe, nessun troncamento né float. Copia del dominio (Task 17).

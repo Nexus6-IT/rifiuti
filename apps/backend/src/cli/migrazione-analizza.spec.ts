@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { eseguiCli, UscitaCli } from './migrazione-analizza'
 
-const FIXTURE = join(__dirname, '../../test/fixtures/winwaste/WW00012026')
+const FIXTURE = join(__dirname, '../../test/fixtures/legacy/WW00012026')
 
 describe('CLI migrazione:analizza', () => {
   let radice: string
@@ -63,7 +63,7 @@ describe('CLI migrazione:analizza', () => {
     expect(err.join('\n')).toContain('HASH_NON_CORRISPONDE')
     err.length = 0
     expect(await eseguiCli([join(radice, 'non-esiste')], uscita)).toBe(2)
-    expect(await readFile(join(FIXTURE, 'manifest.json'), 'utf8')).toContain('winwaste-staging/1')
+    expect(await readFile(join(FIXTURE, 'manifest.json'), 'utf8')).toContain('legacy-staging/1')
   })
 
   it('esce con 2 se manca una colonna indispensabile al parser', async () => {

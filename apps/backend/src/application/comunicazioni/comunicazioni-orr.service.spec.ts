@@ -17,7 +17,7 @@ const anteprimaDi = (
     periodo: { da: '2026-05-01', a: '2026-05-31' },
     tracciato: `xrec718-${attivita}`,
     versione: 'xrec718-ww1',
-    affidabilita: 'RICAVATO_WINWASTE',
+    affidabilita: 'RICAVATO_LEGACY',
     notaAffidabilita: 'n',
     numeroRecord: o.record ?? 0,
     numeroMovimenti: o.record ?? 0,

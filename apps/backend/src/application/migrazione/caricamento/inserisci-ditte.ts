@@ -19,7 +19,7 @@ export const inserisciDitte: InserisciBlocco<RecordDitta> = async (
          "import_source", "legacy_key", "lotto_import_id", "updated_at")
       VALUES
         (${contesto.tenantId}::uuid, ${r.ragioneSociale}, ${r.partitaIva}, ${r.codiceFiscale},
-         'WINWASTE', ${r.legacyKey}, ${contesto.lottoId}::uuid, now())
+         'LEGACY', ${r.legacyKey}, ${contesto.lottoId}::uuid, now())
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
       RETURNING "id"`

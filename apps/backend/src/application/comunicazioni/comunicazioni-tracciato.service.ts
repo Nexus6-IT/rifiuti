@@ -165,7 +165,7 @@ export class ComunicazioniTracciatoService implements ComunicazioniTracciatoPort
       modificataDopoInvio:
         stato === 'INVIATA' && hashAttuale !== null && hashAttuale !== r.hashDati,
       // Un tracciato non piu' registrato si tratta con la massima cautela.
-      affidabilita: t?.affidabilita ?? 'RICAVATO_WINWASTE',
+      affidabilita: t?.affidabilita ?? 'RICAVATO_LEGACY',
       notaAffidabilita: t?.notaAffidabilita ?? 'Tracciato non piu’ disponibile nel registro.',
     }
   }
@@ -564,7 +564,7 @@ export class ComunicazioniTracciatoService implements ComunicazioniTracciatoPort
       consorzio: r.consorzio,
       tracciato: r.tracciato,
       versione: r.versione,
-      affidabilita: t?.affidabilita ?? 'RICAVATO_WINWASTE',
+      affidabilita: t?.affidabilita ?? 'RICAVATO_LEGACY',
       notaAffidabilita: t?.notaAffidabilita ?? 'Tracciato non piu’ disponibile nel registro.',
       codifica: t?.codifica ?? 'utf-8',
       nomeFile: r.nomeFile,
@@ -580,7 +580,7 @@ export class ComunicazioniTracciatoService implements ComunicazioniTracciatoPort
       ...(r.inviataDa ? { inviataDa: r.inviataDa } : {}),
       modificataDopoInvio: stato === 'INVIATA' && attuale !== null && !invariati,
       avvisi,
-      differenzeDaWinWaste: [...(p?.differenzeDaWinWaste ?? [])],
+      differenzeDaLegacy: [...(p?.differenzeDaLegacy ?? [])],
       inferenze: [...(p?.inferenze ?? [])],
     })
     return { nomeFile: `${r.nomeFile}.manifest.txt`, testo }
@@ -598,11 +598,11 @@ export class ComunicazioniTracciatoService implements ComunicazioniTracciatoPort
     })
     if (!r) throw new ComunicazioneNonTrovataError()
     const t = this.tracciatoDiRiga(r)
-    // Un tracciato ricavato da WinWaste non si segna inviato senza la conferma esplicita (Q2). Se e'
+    // Un tracciato ricavato dal gestionale precedente non si segna inviato senza la conferma esplicita (Q2). Se e'
     // gia' inviato la richiesta e' idempotente e non serve.
     if (
       r.stato === 'GENERATA' &&
-      (t?.affidabilita ?? 'RICAVATO_WINWASTE') === 'RICAVATO_WINWASTE' &&
+      (t?.affidabilita ?? 'RICAVATO_LEGACY') === 'RICAVATO_LEGACY' &&
       !confermaVerifica
     ) {
       throw new ConfermaVerificaRichiestaError()

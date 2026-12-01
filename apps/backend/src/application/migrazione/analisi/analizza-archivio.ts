@@ -6,7 +6,7 @@ import {
   RecordRegistroRifiuti,
   RecordRenRegistrazione,
   RecordVersis,
-} from '../../../domain/migrazione/winwaste/record'
+} from '../../../domain/migrazione/legacy/record'
 import { StagingAperto } from '../staging/lettore-staging'
 import { parsaCausaliRifiuti } from '../staging/parser/causali-rifiuti'
 import { parsaFormulari } from '../staging/parser/formulari'
@@ -32,7 +32,7 @@ import {
 } from './rapporto-sorgente'
 
 /**
- * Analizzatore dello staging WinWaste: legge, decodifica e produce il lato
+ * Analizzatore dello staging gestionale precedente: legge, decodifica e produce il lato
  * "sorgente" dei confronti di riconciliazione (rapporto 04 §4.5, confronti
  * 1-5). NON apre il database e non importa Prisma ne NestJS (spec
  * `senza-database.spec.ts`). Gli scarti non sono un errore: finiscono nel

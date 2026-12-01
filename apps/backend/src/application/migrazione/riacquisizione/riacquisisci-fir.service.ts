@@ -1,5 +1,5 @@
 /**
- * Riacquisizione dei FIR DIGITALI da RENTRI (pezzo I5, T3; Q5 del 14/11). I FIR digitali di WinWaste
+ * Riacquisizione dei FIR DIGITALI da RENTRI (pezzo I5, T3; Q5 del 14/11). I FIR digitali del gestionale precedente
  * NON si copiano: il pacchetto ne porta solo l'elenco (fase `fir-digitali`: numero RENTRI + IDRENTRI)
  * e questo servizio li rilegge dall'ente con `AcquisisciFormularioRENTRIUseCase`, scelta `NUOVO`.
  *

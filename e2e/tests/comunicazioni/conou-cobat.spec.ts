@@ -20,7 +20,7 @@ import { conPrefissoUnico } from '../../utils/run-id'
  * scrivono col client del proprietario; la configurazione della sede si compila dall'interfaccia.
  * Poi: anteprima senza bloccanti, genera, scarica il file (riga di 299 byte con CRLF per il CONOU,
  * record di 1628 byte per il COBAT, byte 0xE0 per `à`), scarica il manifest («ricavato da
- * WinWaste»), «segna inviata» con la conferma di verifica, e una modifica dei dati dopo l'invio
+ * gestionale precedente»), «segna inviata» con la conferma di verifica, e una modifica dei dati dopo l'invio
  * («modificata dopo l'invio»). Senza il modulo: la pagina non si apre e nessuna chiamata da' 403.
  *
  * Pulizia per id esatti, con warning se un dato immutabile (movimenti) non si puo' cancellare.
@@ -357,7 +357,7 @@ test.describe('Comunicazioni CONOU e COBAT', () => {
 
     await apriTracciato(page, 'CONOU')
     await expect(page.getByTestId('tracciato-banner')).toContainText(
-      'Tracciato ricavato da WinWaste, da confermare con un file reale',
+      'Tracciato ricavato dal gestionale precedente, da confermare con un file reale',
       { timeout: ATTESA_SERVER }
     )
     await expect(page.getByTestId('tracciato-riepilogo')).toContainText('2 record da 2 movimenti')

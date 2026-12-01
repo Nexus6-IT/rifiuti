@@ -106,8 +106,8 @@ export interface PreparatoreTracciato<D = unknown, C = unknown> {
   readonly configurazione: ConsorzioConfigurabile | null
   /** Dati del tracciato per movimento da leggere (CONOU, COBAT, ORR), se serve. */
   readonly datiTracciato?: TracciatoDati
-  /** Differenze volute rispetto a WinWaste, per il manifest. */
-  readonly differenzeDaWinWaste: readonly string[]
+  /** Differenze volute rispetto al gestionale precedente, per il manifest. */
+  readonly differenzeDaLegacy: readonly string[]
   /** Inferenze usate, per il manifest. */
   readonly inferenze: readonly string[]
   /** Errori di richiesta (periodo, parametri): lista vuota se valida. */
@@ -178,7 +178,7 @@ export interface ComunicazioniTracciatoPort {
   consorzioDi(tenantId: string, id: string): Promise<string>
   manifest(tenantId: string, id: string): Promise<{ nomeFile: string; testo: string }>
   /**
-   * Segna la comunicazione come inviata. Per i tracciati ricavati da WinWaste serve
+   * Segna la comunicazione come inviata. Per i tracciati ricavati dal gestionale precedente serve
    * `confermaVerifica = true` («Ho verificato che il consorzio accetta questo file»).
    */
   segnaInviata(
@@ -197,11 +197,11 @@ export class RichiestaComunicazioneNonValidaError extends Error {
   }
 }
 
-/** Per un tracciato ricavato da WinWaste serve la conferma esplicita: risponde 400. */
+/** Per un tracciato ricavato dal gestionale precedente serve la conferma esplicita: risponde 400. */
 export class ConfermaVerificaRichiestaError extends Error {
   constructor() {
     super(
-      'Il tracciato e’ ricavato da WinWaste e non e’ stato verificato con il consorzio: conferma di aver verificato che il consorzio accetta questo file.'
+      'Il tracciato e’ ricavato dal gestionale precedente e non e’ stato verificato con il consorzio: conferma di aver verificato che il consorzio accetta questo file.'
     )
     this.name = 'ConfermaVerificaRichiestaError'
   }

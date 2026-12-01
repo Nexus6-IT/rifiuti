@@ -21,7 +21,7 @@ import { ErroreSenzaDati } from './errori'
 import { OperatoreAssenteError } from './inserisci-fir'
 import type { ContestoBlocco, InserisciBlocco, Tx } from './tipi'
 
-export const NOTA_GIACENZA_IMPORTATA = 'Importata da WinWaste: giacenza al taglio'
+export const NOTA_GIACENZA_IMPORTATA = 'Importata dal gestionale precedente: giacenza al taglio'
 
 export class GiacenzaGiaPresenteError extends ErroreSenzaDati {
   constructor() {
@@ -64,7 +64,7 @@ export async function famiglieOccupate(
         AND regexp_replace("cer_code", '[^0-9]', '', 'g') = ${cifre(r.cerCode)}
         AND "stato_fisico" IS NOT DISTINCT FROM ${r.statoFisico}
         AND (upper(btrim("unita")) = ANY(${[...ALIAS_KG, ...ALIAS_T]}::text[]) OR btrim("unita") = '')
-        AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ${r.legacyKey})`
+        AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ${r.legacyKey})`
     if (Number(x.n) > 0) n++
   }
   return n
@@ -88,7 +88,7 @@ export const inserisciGiacenze: InserisciBlocco<RecordGiacenza> = async (
     // Gia' importata con questa chiave: saltata (la riesecuzione non confronta ne' riscrive).
     const [gia] = await tx.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*)::bigint AS n FROM "giacenze_iniziali"
-      WHERE "tenant_id" = ${c.tenantId}::uuid AND "import_source" = 'WINWASTE'
+      WHERE "tenant_id" = ${c.tenantId}::uuid AND "import_source" = 'LEGACY'
         AND "legacy_key" = ${r.legacyKey}`
     if (Number(gia.n) > 0) continue
     if ((await famiglieOccupate(tx, c.tenantId, [r])) > 0) throw new GiacenzaGiaPresenteError()
@@ -101,7 +101,7 @@ export const inserisciGiacenze: InserisciBlocco<RecordGiacenza> = async (
         (${c.tenantId}::uuid, ${r.registroId}::uuid, ${cer}, ${r.statoFisico}, ${r.quantita}::numeric,
          ${r.unita}, ${r.dataRiferimento}::date, ${JSON.stringify(r.origini)}::jsonb,
          'IMPORTAZIONE'::"giacenza_iniziale_provenienza", ${NOTA_GIACENZA_IMPORTATA},
-         ${operatore}::uuid, now(), 'WINWASTE', ${r.legacyKey}, ${c.lottoId}::uuid)
+         ${operatore}::uuid, now(), 'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid)
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
       RETURNING "id"`

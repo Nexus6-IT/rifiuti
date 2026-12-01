@@ -1,4 +1,4 @@
-import { IMPORT_SOURCES, IMPORT_SOURCE_WINWASTE, provenienzaValida } from './provenienza'
+import { IMPORT_SOURCES, IMPORT_SOURCE_LEGACY, provenienzaValida } from './provenienza'
 
 const LOTTO = '11111111-1111-4111-8111-111111111111'
 
@@ -13,7 +13,7 @@ describe('provenienzaValida (tutti o nessuno)', () => {
   it('tutte e tre valide: valida', () => {
     expect(
       provenienzaValida({
-        importSource: IMPORT_SOURCE_WINWASTE,
+        importSource: IMPORT_SOURCE_LEGACY,
         legacyKey: '0001|2026|MOVIMENTI|1',
         lottoImportId: LOTTO,
       })
@@ -21,17 +21,17 @@ describe('provenienzaValida (tutti o nessuno)', () => {
   })
 
   it.each([
-    [{ importSource: 'WINWASTE', legacyKey: null, lottoImportId: null }],
+    [{ importSource: 'LEGACY', legacyKey: null, lottoImportId: null }],
     [{ importSource: null, legacyKey: '0001|2026|MOVIMENTI|1', lottoImportId: null }],
     [{ importSource: null, legacyKey: null, lottoImportId: LOTTO }],
-    [{ importSource: 'WINWASTE', legacyKey: '0001|2026|MOVIMENTI|1', lottoImportId: null }],
+    [{ importSource: 'LEGACY', legacyKey: '0001|2026|MOVIMENTI|1', lottoImportId: null }],
     [{ importSource: 'ALTRO', legacyKey: '0001|2026|MOVIMENTI|1', lottoImportId: LOTTO }],
-    [{ importSource: 'WINWASTE', legacyKey: 'senza-forma', lottoImportId: LOTTO }],
+    [{ importSource: 'LEGACY', legacyKey: 'senza-forma', lottoImportId: LOTTO }],
   ])('parziale o malformata: non valida %j', p => {
     expect(provenienzaValida(p)).toBe(false)
   })
 
-  it('elenco delle origini: solo WINWASTE', () => {
-    expect([...IMPORT_SOURCES]).toEqual(['WINWASTE'])
+  it('elenco delle origini: solo LEGACY', () => {
+    expect([...IMPORT_SOURCES]).toEqual(['LEGACY'])
   })
 })

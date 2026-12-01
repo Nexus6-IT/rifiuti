@@ -20,7 +20,7 @@ import { CodiceAvvisoGiacenze, preparaGiacenze } from './prepara-giacenze'
 import type {
   CaricoAltraUl,
   DifferenzaGiascar,
-} from '../../../domain/migrazione/winwaste/giacenze-taglio'
+} from '../../../domain/migrazione/legacy/giacenze-taglio'
 import {
   CodiceAvvisoPrepara,
   CodiceScartoPrepara,

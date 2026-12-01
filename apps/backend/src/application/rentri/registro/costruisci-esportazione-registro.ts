@@ -5,7 +5,7 @@
  * rivalida il documento firmato. Qualunque anomalia e' un {@link EsportazioneRegistroNonValidaError}
  * e NESSUN file viene prodotto: il chiamante non salva nulla.
  *
- * La catena dei digest (ipotesi da WinWaste, R1 del piano, da provare sul demo RENTRI):
+ * La catena dei digest (ipotesi dal gestionale precedente, R1 del piano, da provare sul demo RENTRI):
  *  - `Ref[0]` = `DigestValue` del `Reference URI="#eREGI-CS-0"` dell'eREGI + `DataRichiesta`, letti
  *    dall'eREGI stesso (testo verbatim, mai da una colonna ricostruita);
  *  - `Ref[i]` (i >= 1) = `DigestValue` del `Reference URI=""` della i-esima esportazione precedente

@@ -3,11 +3,11 @@ import { PROGRESSIVO_COBAT_MASSIMO } from './costanti'
 /**
  * Progressivo COBAT (`progdta`, 6 cifre), D9 / decisione Q1 di Graziano (14/11).
  *
- * Difetto di WinWaste NON copiato: la formula `base + movimenti.cod` e' definita solo fino al 2025
+ * Difetto del gestionale precedente NON copiato: la formula `base + movimenti.cod` e' definita solo fino al 2025
  * («ERRORE 245» dopo) e non e' unica oltre 100 000 movimenti. Qui il progressivo e' il numero
  * progressivo del movimento nel registro, unico per anno e registro.
  *
- * INFERENZA (WinWaste, 14/11): la numerazione attesa dal COBAT non e' documentata; questa funzione e'
+ * INFERENZA (gestionale precedente, 14/11): la numerazione attesa dal COBAT non e' documentata; questa funzione e'
  * l'unico punto da cambiare quando arrivera' un file reale.
  */
 export function progressivoCobat(progressivoRegistro: number, anno: number): string {

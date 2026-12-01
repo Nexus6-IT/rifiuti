@@ -38,7 +38,7 @@ import {
   Indirizzo,
   normalizzaTarga,
   separaSoggettoUnita,
-} from '../../../domain/migrazione/winwaste/anagrafica'
+} from '../../../domain/migrazione/legacy/anagrafica'
 import { ElementoLettura, StagingAperto } from '../staging/lettore-staging'
 import { PacchettoError } from './errori-pacchetto'
 import { MappaImport, partitaIvaItalianaValida } from './mappa-import'
@@ -103,7 +103,7 @@ export interface SoggettoTenuto {
 }
 
 /**
- * Indice per riagganciare un riferimento WinWaste (`soggetto.unita'`) alle ditte, ai ruoli e alle
+ * Indice per riagganciare un riferimento gestionale precedente (`soggetto.unita'`) alle ditte, ai ruoli e alle
  * sedi del pacchetto: lo usano i FIR (I5) e, dopo, il registro (I7), con la STESSA regola di `prepara`.
  */
 export interface IndiceAnagrafiche {
@@ -309,7 +309,7 @@ export async function preparaAnagrafiche(
     const ind = indirizzoDi(c)
     if (dittaKey && ind && !legaleDaSediLegali.has(dittaKey)) legaleDaSediLegali.set(dittaKey, ind)
   }
-  /** La chiave sede usa il soggetto WinWaste della RIGA (`prec`/`cod`), mai quello della riga tenuta. */
+  /** La chiave sede usa il soggetto gestionale precedente della RIGA (`prec`/`cod`), mai quello della riga tenuta. */
   const aggiungiSede = (
     t: Tenuto,
     legacyKey: string,

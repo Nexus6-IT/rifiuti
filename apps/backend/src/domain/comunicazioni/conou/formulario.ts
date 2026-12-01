@@ -1,6 +1,6 @@
 /**
  * Serie, numero e anno del formulario CONOU (campi 13-15) dal numero del FIR. Porta di
- * `ComuCou:calcolaformu` (WinWaste): la serie sono le lettere maiuscole iniziali, il numero il
+ * `ComuCou:calcolaformu` (gestionale precedente): la serie sono le lettere maiuscole iniziali, il numero il
  * resto fino alla `/`, l'anno quello dopo la `/`.
  */
 export interface FormularioScomposto {
@@ -29,7 +29,7 @@ export function scomponiNumeroFir(numeroFir: string | null | undefined): Formula
 
   if (anno.length === 2) anno = `20${anno}`
   if (anno !== '' && !(/^\d{4}$/.test(anno) && +anno >= 2020 && +anno <= 2099)) {
-    // Anno non riconoscibile: vuoto, e il numero e' tutto il resto (come WinWaste).
+    // Anno non riconoscibile: vuoto, e il numero e' tutto il resto (come il gestionale precedente).
     anno = ''
     numero = dopo
   }

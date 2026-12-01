@@ -3,7 +3,7 @@
  *   [--esegui] [--pausa-ms N] [--massimo N]`
  *
  * Riacquisisce da RENTRI i FIR DIGITALI elencati nel pacchetto (fase `fir-digitali`), che non si
- * copiano da WinWaste (Q5 del 14/11). SOLA LETTURA verso l'ente: mai `creaFormulario`, mai
+ * copiano dal gestionale precedente (Q5 del 14/11). SOLA LETTURA verso l'ente: mai `creaFormulario`, mai
  * `acquisisciVisibilita`. Un FIR riacquisito nasce senza provenienza e non bloccato.
  *
  * Senza `--esegui` e' una SIMULAZIONE: non si contatta RENTRI e non si scrive nulla. Limite di

@@ -43,8 +43,8 @@ export interface DatiManifest {
   modificataDopoInvio: boolean
   /** Avvisi non bloccanti (i bloccanti impediscono di generare il file). */
   avvisi: AvvisoManifest[]
-  /** Cose che WinWaste fa e WasteFlow ha scelto di non copiare. */
-  differenzeDaWinWaste: string[]
+  /** Cose che il gestionale precedente fa e WasteFlow ha scelto di non copiare. */
+  differenzeDaLegacy: string[]
   /** Valori assunti senza una specifica o un file reale: ognuno e' una costante da ri-verificare. */
   inferenze: string[]
 }
@@ -56,13 +56,13 @@ function elenco(titolo: string, voci: readonly string[], vuoto: string): string[
 }
 
 export function costruisciManifest(d: DatiManifest): string {
-  const ricavato = d.affidabilita === 'RICAVATO_WINWASTE'
+  const ricavato = d.affidabilita === 'RICAVATO_LEGACY'
   const righe: string[] = [
     `MANIFEST COMUNICAZIONE ${d.consorzio}`,
     RIGA,
     ...(ricavato
       ? [
-          'ATTENZIONE: tracciato ricavato da WinWaste, da confermare con un file reale.',
+          'ATTENZIONE: tracciato ricavato dal gestionale precedente, da confermare con un file reale.',
           'Non esiste una specifica ufficiale verificata: prima di caricare il file sul portale',
           'controlla che il consorzio lo accetti.',
           '',
@@ -88,7 +88,7 @@ export function costruisciManifest(d: DatiManifest): string {
     d.stato === 'INVIATA'
       ? `Stato:            INVIATA il ${d.inviataIl ?? '?'}${d.inviataDa ? ` (segnata da ${d.inviataDa})` : ''}${
           ricavato
-            ? '; per un tracciato ricavato da WinWaste il servizio la accetta solo con la conferma «Ho verificato che il consorzio accetta questo file»'
+            ? '; per un tracciato ricavato dal gestionale precedente il servizio la accetta solo con la conferma «Ho verificato che il consorzio accetta questo file»'
             : ''
         }`
       : 'Stato:            GENERATA (non ancora segnata come inviata)',
@@ -105,7 +105,11 @@ export function costruisciManifest(d: DatiManifest): string {
       ),
       'nessuno'
     ),
-    ...elenco('Differenze volute rispetto a WinWaste:', d.differenzeDaWinWaste, 'nessuna'),
+    ...elenco(
+      'Differenze volute rispetto al gestionale precedente:',
+      d.differenzeDaLegacy,
+      'nessuna'
+    ),
     ...elenco('Inferenze usate (da ri-verificare con un file reale):', d.inferenze, 'nessuna'),
     '',
   ]

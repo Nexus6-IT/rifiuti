@@ -131,10 +131,10 @@ describe('DettaglioTrasmissioneRentriService — Postgres reale', () => {
     const lotto = await owner.lottoImport.create({
       data: {
         tenantId: s.tenantId,
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         archivio: 'WW00012026',
         ambito: 'REGISTRO',
-        formatoStaging: 'winwaste-staging/1',
+        formatoStaging: 'legacy-staging/1',
         hashStaging: 'd'.repeat(64),
       },
     })
@@ -153,7 +153,7 @@ describe('DettaglioTrasmissioneRentriService — Postgres reale', () => {
           registrationDate: new Date('2026-03-01T10:00:00Z'),
           causale: 'PRODUZIONE_INTERNA',
           quantity: 10,
-          importSource: 'WINWASTE',
+          importSource: 'LEGACY',
           legacyKey: '0001|2026|MOVIMENTI|1',
           lottoImportId: lotto.id,
         },

@@ -7,7 +7,7 @@ import { scriviStaging, TabellaDaScrivere } from '../staging/scrittore-staging'
 import { analizzaArchivio } from './analizza-archivio'
 import { rapportoInMarkdown } from './rapporto-sorgente'
 
-const FIXTURE = join(__dirname, '../../../../test/fixtures/winwaste/WW00012026')
+const FIXTURE = join(__dirname, '../../../../test/fixtures/legacy/WW00012026')
 const META = { ditta: '0001', anno: 2026, estrattoIl: '2026-11-14T00:00:00.000Z' }
 
 describe('analizzaArchivio sulla fixture WW00012026', () => {

@@ -62,10 +62,10 @@ describe('Fase 3 (3.1): motore di caricamento a blocchi — Postgres reale, ruol
     ambito: 'ANAGRAFICHE' | 'REGISTRO' = 'ANAGRAFICHE'
   ) =>
     lotti.avvia(tenantId, {
-      importSource: 'WINWASTE',
+      importSource: 'LEGACY',
       archivio,
       ambito,
-      formatoStaging: 'winwaste-staging/1',
+      formatoStaging: 'legacy-staging/1',
       hashStaging: 'e'.repeat(64),
     })
 
@@ -259,7 +259,7 @@ describe('Fase 3 (3.1): motore di caricamento a blocchi — Postgres reale, ruol
     expect((await owner.lottoImport.findUniqueOrThrow({ where: { id: lotto.id } })).stato).toBe(
       'FALLITO'
     )
-    expect(await owner.ditta.count({ where: { tenantId: b, importSource: 'WINWASTE' } })).toBe(0)
+    expect(await owner.ditta.count({ where: { tenantId: b, importSource: 'LEGACY' } })).toBe(0)
   })
 
   it("due avvia concorrenti sullo stesso archivio e ambito: uno solo IN_CORSO, l'altro errore tipato", async () => {
@@ -300,7 +300,7 @@ describe('Fase 3 (3.1): motore di caricamento a blocchi — Postgres reale, ruol
             cerCode: '15 01 01',
             quantity: 10,
             unit: 'KG',
-            importSource: 'WINWASTE',
+            importSource: 'LEGACY',
             legacyKey: `0001|2026|MOVIMENTI|${p}`,
             lottoImportId: ctx.lottoId,
           } as never,

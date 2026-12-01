@@ -1,10 +1,10 @@
-import { decodificaOper } from '../../../../domain/migrazione/winwaste/oper'
-import { RecordCausaleRifiuti } from '../../../../domain/migrazione/winwaste/record'
+import { decodificaOper } from '../../../../domain/migrazione/legacy/oper'
+import { RecordCausaleRifiuti } from '../../../../domain/migrazione/legacy/record'
 import { EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
  * Parser di `[CAUSALI RIFIUTI]` (`docs/movimenti.md` §2.3, schema reale in
- * `docs/schema-db-winwaste.md` §6: 20 colonne). `OPER` di un movimento =
+ * `docs/schema-db-legacy.md` §6: 20 colonne). `OPER` di un movimento =
  * `TIP` + `OPE` della causale (§2.4).
  * Scarti: `COD_VUOTO`, `COD_DUPLICATO`, `OPER_SCONOSCIUTO`.
  */

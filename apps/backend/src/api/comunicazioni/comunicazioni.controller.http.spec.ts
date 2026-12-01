@@ -59,11 +59,11 @@ describe('ComunicazioniController - catena HTTP', () => {
       anteprima: jest.fn().mockResolvedValue({
         numeroRecord: 2,
         bloccanti: false,
-        affidabilita: 'RICAVATO_WINWASTE',
+        affidabilita: 'RICAVATO_LEGACY',
       }),
       genera: jest
         .fn()
-        .mockResolvedValue({ id: ID, stato: 'GENERATA', affidabilita: 'RICAVATO_WINWASTE' }),
+        .mockResolvedValue({ id: ID, stato: 'GENERATA', affidabilita: 'RICAVATO_LEGACY' }),
       elenca: jest.fn().mockResolvedValue([]),
       consorzioDi: jest.fn().mockResolvedValue('ORSO'),
       segnaInviata: jest.fn().mockResolvedValue({ id: ID, stato: 'INVIATA' }),
@@ -313,7 +313,7 @@ describe('ComunicazioniController - catena HTTP', () => {
       })
       expect(r.body).toMatchObject({
         numeroRecord: 2,
-        affidabilita: 'RICAVATO_WINWASTE',
+        affidabilita: 'RICAVATO_LEGACY',
         puoGenerare: true,
       })
       ruolo = 'VIEWER'

@@ -5,8 +5,8 @@ import {
   prodottoPredefinito,
 } from './prodotti-per-cer'
 
-describe('prodotti CONOU per CER (OLIOtiporif di WinWaste)', () => {
-  it('contiene i CER della tabella di WinWaste (65 voci contate nel decompilato; il documento dice 64)', () => {
+describe('prodotti CONOU per CER (OLIOtiporif del gestionale precedente)', () => {
+  it('contiene i CER della tabella del gestionale precedente (65 voci contate nel decompilato; il documento dice 64)', () => {
     expect(NUMERO_CER_TABELLA_CONOU).toBe(65)
   })
 

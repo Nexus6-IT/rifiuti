@@ -1,7 +1,7 @@
 import { createPrivateKey } from 'node:crypto'
 
 /**
- * La chiave del certificato non è RSA né EC P-256: RENTRI (come WinWaste in
+ * La chiave del certificato non è RSA né EC P-256: RENTRI (come il gestionale precedente in
  * produzione) usa solo RS256 ed ES256, quindi qualunque altro tipo o curva
  * viene rifiutato al caricamento invece di fallire alla prima firma.
  */

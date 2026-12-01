@@ -245,7 +245,7 @@ describe('applicaScaglioni', () => {
     const importo = (t: Scaglione[], q: string, prec: string): Prisma.Decimal =>
       importoDi(applicaScaglioni(t, q, 'KG', { quantitaPrecedente: prec }))
     // Riferimento: la fattura unica sul totale SENZA quantita' precedente (il percorso "porta" di
-    // WinWaste), cosi' la proprieta' lega i due percorsi e non il percorso a se' stesso.
+    // gestionale precedente), cosi' la proprieta' lega i due percorsi e non il percorso a se' stesso.
     const importoUnico = (t: Scaglione[], q: string): Prisma.Decimal =>
       importoDi(applicaScaglioni(t, q, 'KG'))
     for (const [nome, t] of Object.entries(tabelle)) {

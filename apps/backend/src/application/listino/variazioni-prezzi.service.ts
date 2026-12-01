@@ -11,7 +11,7 @@
 // Perimetro: righe di contratti non annullati e non eliminati dell'azienda, sempre. Le righe a
 // prezzo speciale cambiano nelle fasce (zero e vuoti restano), le altre in `prezzo` (o nel
 // `minimo_fatturabile` con `soloMinimi`). ISTAT: solo i contratti col flag `incrementoIstat`
-// (Q5), scelti per mese di inizio; il flag e' la differenza voluta da WinWaste.
+// (Q5), scelti per mese di inizio; il flag e' la differenza voluta dal gestionale precedente.
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import {

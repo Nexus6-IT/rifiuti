@@ -3,7 +3,7 @@
  *   [--lotti <uuid>[,<uuid>...]] [--rapporto <uuid radice>] [--giacenze-attese <file.json>]
  *   [--seme <testo>] [--campione <N>] [--operatore <uuid utente>]`
  *
- * Riconciliazione di un import (I8): confronta il rapporto sorgente WinWaste (`migrazione:analizza`) con
+ * Riconciliazione di un import (I8): confronta il rapporto sorgente gestionale precedente (`migrazione:analizza`) con
  * i lotti caricati e produce un rapporto VERSIONATO con i confronti 1-5 e il campione a mano (6).
  * Gira sul server dentro l'immagine del backend, col SOLO client applicativo (RLS), un'azienda alla
  * volta. Sola lettura sui lotti: scrive solo le tre tabelle di riconciliazione.
@@ -126,7 +126,7 @@ export function validaRapportoSorgente(json: unknown): SorgenteRiconciliazione {
   const ok =
     r !== null &&
     typeof r === 'object' &&
-    r.formato === 'winwaste-rapporto-sorgente/1' &&
+    r.formato === 'legacy-rapporto-sorgente/1' &&
     typeof r.archivio === 'string' &&
     /^WW\d{8}$/.test(r.archivio) &&
     array(r.confronto1?.movimentiPerOper) &&

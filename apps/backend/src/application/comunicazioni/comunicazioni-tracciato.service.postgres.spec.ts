@@ -68,7 +68,7 @@ const TracciatoFinto: TracciatoComunicazione<DatiFinti> = {
   estensione: 'txt',
   contentType: 'text/plain; charset=windows-1252',
   codifica: 'windows-1252',
-  affidabilita: 'RICAVATO_WINWASTE',
+  affidabilita: 'RICAVATO_LEGACY',
   notaAffidabilita: 'Tracciato finto di prova.',
   validaDati: d => (d.righe.some(r => r.prodotto === '?') ? ['prodotto mancante'] : []),
   // La prima riga porta un € e una à: devono diventare 0x80 e 0xE0 allo scaricamento.
@@ -85,7 +85,7 @@ const PreparatoreFinto: PreparatoreTracciato<DatiFinti, { codiceDeposito?: strin
   selezione: { tipo: 'MARCATI', consorzio: 'CONOU' },
   configurazione: 'CONOU',
   datiTracciato: 'CONOU',
-  differenzeDaWinWaste: ['differenza di prova'],
+  differenzeDaLegacy: ['differenza di prova'],
   inferenze: ['INFERENZA_DI_PROVA = 1'],
   validaRichiesta: r => (r.parametri?.rifiuta ? ['parametro rifiutato'] : []),
   async prepara(ctx) {
@@ -209,7 +209,7 @@ describe('Comunicazione a tracciato (servizio generico) — Postgres reale, ruol
       consorzio: 'CONOU',
       tracciato: 'Finto',
       versione: 'Finto-ww1',
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
       numeroRecord: 2,
       numeroMovimenti: 2,
       bloccanti: false,
@@ -243,7 +243,7 @@ describe('Comunicazione a tracciato (servizio generico) — Postgres reale, ruol
       periodoA: '2026-05-31',
       nomeFile: 'finto_2026-05-01.txt',
       generataDa: az.utenteId,
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
       modificataDopoInvio: false,
     })
     const g2 = await nel(az, () => servizio.genera(az.tenantId, az.utenteId, richiesta(az)))
@@ -390,7 +390,7 @@ describe('Comunicazione a tracciato (servizio generico) — Postgres reale, ruol
     expect(elenco[0]).toMatchObject({
       id: g.id,
       modificataDopoInvio: true,
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
     })
     // Senza sede e periodo nel filtro l'hash non si ricalcola.
     const senzaFiltro = await nel(az, () => servizio.elenca(az.tenantId, { consorzio: 'CONOU' }))
@@ -404,7 +404,9 @@ describe('Comunicazione a tracciato (servizio generico) — Postgres reale, ruol
     const g = await nel(az, () => servizio.genera(az.tenantId, az.utenteId, richiesta(az)))
     const man = await nel(az, () => servizio.manifest(az.tenantId, g.id))
     expect(man.nomeFile).toBe('finto_2026-05-01.txt.manifest.txt')
-    expect(man.testo).toContain('tracciato ricavato da WinWaste, da confermare con un file reale')
+    expect(man.testo).toContain(
+      'tracciato ricavato dal gestionale precedente, da confermare con un file reale'
+    )
     expect(man.testo).toContain(`Hash dei dati:    ${g.hashDati}`)
     expect(man.testo).toContain('Record nel file:  1')
     expect(man.testo).toContain('SENZA_FIR')

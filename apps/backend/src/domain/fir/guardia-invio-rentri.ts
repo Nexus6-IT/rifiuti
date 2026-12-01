@@ -1,6 +1,6 @@
 /**
  * Fase 3 (3.1), D4/Q5: guardia unica per il blocco all'invio a RENTRI dei FIR importati da un altro
- * programma (WinWaste). Vale per TUTTE le scritture verso RENTRI su quel FIR (creazione del
+ * programma (gestionale precedente). Vale per TUTTE le scritture verso RENTRI su quel FIR (creazione del
  * formulario, accettazione, annullamento, firma, allegati, rilascio, aggancio come bersaglio): uno
  * stesso punto d'ingresso, chiamato PRIMA di ogni I/O, cosi' un FIR importato non genera mai una
  * POST finche' non e' riconciliato (3.6). Il test d'architettura `scritture-rentri-guardate.spec.ts`

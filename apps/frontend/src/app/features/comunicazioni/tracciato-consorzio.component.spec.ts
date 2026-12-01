@@ -27,7 +27,7 @@ const vista = (o: Partial<ComunicazioneTracciatoVista> = {}): ComunicazioneTracc
   generataIl: '2026-06-02T10:00:00Z',
   generataDa: 'u1',
   modificataDopoInvio: false,
-  affidabilita: 'RICAVATO_WINWASTE',
+  affidabilita: 'RICAVATO_LEGACY',
   notaAffidabilita: 'Nota di prova.',
   ...o,
 })
@@ -38,7 +38,7 @@ const anteprima = (o: Partial<AnteprimaTracciato> = {}): AnteprimaTracciato => (
   periodo: { da: '2026-05-01', a: '2026-05-31' },
   tracciato: 'Movi2023',
   versione: 'Movi2023-ww1',
-  affidabilita: 'RICAVATO_WINWASTE',
+  affidabilita: 'RICAVATO_LEGACY',
   notaAffidabilita: 'Nota di prova.',
   numeroRecord: 3,
   numeroMovimenti: 3,
@@ -113,10 +113,10 @@ describe('TracciatoConsorzioComponent', () => {
     expect(q('tracciato-riepilogo')?.textContent).toContain('3 record da 3 movimenti')
   })
 
-  it('mostra il banner «ricavato da WinWaste» se l affidabilita lo dice, per CONOU e per COBAT', () => {
+  it('mostra il banner «ricavato dal gestionale precedente» se l affidabilita lo dice, per CONOU e per COBAT', () => {
     setup({ consorzio: 'COBAT', anteprima: anteprima({ consorzio: 'COBAT' }) })
     expect(q('tracciato-banner')?.textContent).toContain(
-      'Tracciato ricavato da WinWaste, da confermare con un file reale'
+      'Tracciato ricavato dal gestionale precedente, da confermare con un file reale'
     )
     expect(q('tracciato-banner')?.textContent).toContain('Nota di prova.')
   })
@@ -196,7 +196,7 @@ describe('TracciatoConsorzioComponent', () => {
     setup({ storico: [vista()] })
     const conferma = fixture.debugElement.injector.get(ConfirmationService)
     spyOn(conferma, 'confirm').and.callFake(c => {
-      expect(c.message).toContain('da WinWaste')
+      expect(c.message).toContain('dal gestionale precedente')
       expect(c.acceptLabel).toContain('Ho verificato che il consorzio accetta questo file')
       c.accept?.()
       return conferma

@@ -2,7 +2,7 @@
  * Dialog delle giacenze iniziali del registro (aperture).
  *
  * Una giacenza iniziale non è un movimento: non consuma progressivi e non è "prodotta" né
- * "ricevuta" nel MUD, ma entra in ogni saldo. Serve a chi arriva da WinWaste o dalla carta
+ * "ricevuta" nel MUD, ma entra in ogni saldo. Serve a chi arriva dal gestionale precedente o dalla carta
  * e non deve più registrare un "Altro carico" fittizio.
  *
  * Il ruolo e la modificabilità li decide il backend (`puoImpostare`, `modificabile`): il

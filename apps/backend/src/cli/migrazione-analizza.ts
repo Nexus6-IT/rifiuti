@@ -8,7 +8,7 @@ import { StagingError } from '../application/migrazione/staging/manifest'
 /**
  * `npm run migrazione:analizza -- <cartella-staging> [--forza]`
  *
- * Legge lo staging WinWaste, lo decodifica e scrive accanto ad esso
+ * Legge lo staging gestionale precedente, lo decodifica e scrive accanto ad esso
  * `rapporto-sorgente.json` e `rapporto-sorgente.md`. NON apre il database,
  * non importa Prisma ne NestJS. Gli scarti non sono un errore di esecuzione.
  *

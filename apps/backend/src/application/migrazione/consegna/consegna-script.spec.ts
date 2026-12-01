@@ -15,12 +15,12 @@ import { tmpdir } from 'os'
 import { basename, join } from 'path'
 
 /**
- * Prova degli script per la consegna dei dati del cliente (`tools/import-winwaste/consegna/`).
+ * Prova degli script per la consegna dei dati del cliente (`tools/import-legacy/consegna/`).
  * Non serve SQL Server: lo script T-SQL si controlla come testo, `ripristina.sh` si esegue con un
  * `docker` finto che registra le chiamate. La prova vera (container SQL Server, `.bak` del `.mdf`
  * modello) e' opt-in: `docs/migrazione/consegna-dati-cliente.md` §Prove.
  */
-const DIR = join(__dirname, '../../../../../../tools/import-winwaste/consegna')
+const DIR = join(__dirname, '../../../../../../tools/import-legacy/consegna')
 const SQL = readFileSync(join(DIR, 'backup-copy-only.sql'), 'utf8')
 const SH = join(DIR, 'ripristina.sh')
 
@@ -53,10 +53,10 @@ describe('backup-copy-only.sql (gira dal cliente: deve poter solo leggere e copi
     expect(SQL.toUpperCase()).not.toContain(parola.toUpperCase())
   })
 
-  it('ammette solo WW<ditta 4><anno 4> e ww<ditta 4>MU<aa 2> e rifiuta adminwwnet', () => {
+  it('ammette solo WW<ditta 4><anno 4> e ww<ditta 4>MU<aa 2> e rifiuta i database di amministrazione (admin*)', () => {
     expect(SQL).toContain('WW[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]')
     expect(SQL).toContain('ww[0-9][0-9][0-9][0-9]MU[0-9][0-9]')
-    expect(SQL.toLowerCase()).toContain('adminwwnet')
+    expect(SQL.toLowerCase()).toContain('admin%')
     expect(SQL).toMatch(/THROW|RAISERROR/)
   })
 
@@ -139,8 +139,8 @@ exit 0
     expect(esegui([]).status).toBe(64)
   })
 
-  it('rifiuta un nome file che non e di un database WinWaste ammesso', () => {
-    const adm = join(tmp, 'adminwwnet_COPYONLY_202611180900.bak')
+  it('rifiuta un nome file che non e di un database gestionale precedente ammesso', () => {
+    const adm = join(tmp, 'admin_COPYONLY_202611180900.bak')
     writeFileSync(adm, 'x')
     const r = esegui([adm])
     expect(r.status).toBe(64)

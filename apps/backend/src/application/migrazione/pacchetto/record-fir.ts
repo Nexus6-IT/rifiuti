@@ -8,7 +8,7 @@
  * presente in WasteFlow, di cui il pacchetto non ha i dati). Una parte «propria» e' un'unita' locale
  * dell'azienda stessa (VERSIS `X...`), legata a una sede dalla mappa.
  */
-import { dataValida } from '../../../domain/migrazione/winwaste/risultato'
+import { dataValida } from '../../../domain/migrazione/legacy/risultato'
 import { PacchettoError } from './errori-pacchetto'
 import { MappaImport } from './mappa-import'
 import { riferimentoDitta } from './record-anagrafiche'
@@ -65,7 +65,7 @@ export interface RecordFirDigitale {
 
 /**
  * FIR in viaggio senza peso a destino al taglio (fase `fir-senza-peso`, solo elenco): BLOCCANTE in
- * `--verifica` e in `carica` finche' non viene completato in WinWaste e il pacchetto rifatto. Solo
+ * `--verifica` e in `carica` finche' non viene completato nel gestionale precedente e il pacchetto rifatto. Solo
  * identificativi: numero del FIR e chiave CLIFOR del produttore, nessun dato personale.
  */
 export interface RecordFirSenzaPeso {

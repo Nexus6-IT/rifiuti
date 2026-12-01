@@ -7,7 +7,7 @@
  * Le parti si legano per CHIAVE LEGACY, non per id: il server risolve gli id dentro il blocco.
  * Una ditta gia' presente in WasteFlow (aggancio della mappa) porta il suo `dittaId`.
  */
-import { dataValida } from '../../../domain/migrazione/winwaste/risultato'
+import { dataValida } from '../../../domain/migrazione/legacy/risultato'
 import { PacchettoError } from './errori-pacchetto'
 import { MappaImport } from './mappa-import'
 

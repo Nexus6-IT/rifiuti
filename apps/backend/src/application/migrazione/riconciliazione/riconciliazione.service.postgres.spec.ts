@@ -624,7 +624,7 @@ describe('Riconciliazione dell import — Postgres reale, ruolo wasteflow_app', 
 
     it('un movimento in piu o in meno nel registro e una differenza che blocca la chiusura', async () => {
       const { az, lottoId } = await conMovimenti(3)
-      const sorgente = sorgenteMovimenti(4, 0) // WinWaste dichiara 4 carichi, qui ce ne sono 3
+      const sorgente = sorgenteMovimenti(4, 0) // il gestionale precedente dichiara 4 carichi, qui ce ne sono 3
       const { rapporto } = await riconcilia.genera({
         tenantId: az.tenantId,
         lottiIds: [lottoId],

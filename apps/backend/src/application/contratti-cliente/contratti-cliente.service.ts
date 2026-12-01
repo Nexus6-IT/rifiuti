@@ -1124,7 +1124,7 @@ export class ContrattiClienteService {
    * dell'azienda, attivi (e sospesi se richiesto), con fine entro `scadutiEntro`. Un solo
    * `UPDATE` nella transazione col contesto azienda (la RLS vale anche per il raw; il `WHERE`
    * ripete comunque `tenant_id`), un solo audit col conteggio e i filtri; nessun audit se zero.
-   * Il 29/02 diventa 28/02 perche' lo fa `interval '1 year'` di Postgres (WinWaste sbagliava).
+   * Il 29/02 diventa 28/02 perche' lo fa `interval '1 year'` di Postgres (gestionale precedente sbagliava).
    */
   async prorogaScadenze(
     tenantId: string,

@@ -1,12 +1,12 @@
-import { RecordTabellaEstesa } from '../../../../domain/migrazione/winwaste/record'
+import { RecordTabellaEstesa } from '../../../../domain/migrazione/legacy/record'
 import { EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
- * Parser minimi delle tabelle del catalogo esteso (pezzo I1 dell'import WinWaste):
+ * Parser minimi delle tabelle del catalogo esteso (pezzo I1 dell'import gestionale precedente):
  * `CLIFOR`, `SEDI LEGALI`, `UNITA LOCALI`, `AUTORIZZAZIONI`, `AUTOMEZZI`, `AUTISTI`,
  * `MAGAZZINI RIFIUTI`, `NUMERAZIONI`, `RENrelazioniIniziali`, `RENesportazioni`,
  * `XRENTRIFORMULARI`, `XRENTRIFIRTRASMESSI`, `CONTRATTI`, `ELENCHIADDEB`, `ADDEBCON`,
- * `ADDEBITI`, `CONDIZIONI DI PAGAMENTO`. Colonne e chiavi: `docs/schema-db-winwaste.md` §2.2,
+ * `ADDEBITI`, `CONDIZIONI DI PAGAMENTO`. Colonne e chiavi: `docs/schema-db-legacy.md` §2.2,
  * §2.4, §2.5 e §6 (catalogo del database modello).
  *
  * Non decodificano nulla: verificano la chiave logica e ripuliscono gli spazi. Molte di queste

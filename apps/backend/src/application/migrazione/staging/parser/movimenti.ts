@@ -1,13 +1,13 @@
-import { decodificaDecimaleSql } from '../../../../domain/migrazione/winwaste/numero-it'
-import { confrontaConNumerici } from '../../../../domain/migrazione/winwaste/quantita'
-import { RecordMovimento } from '../../../../domain/migrazione/winwaste/record'
-import { decodificaRegistri } from '../../../../domain/migrazione/winwaste/registri'
+import { decodificaDecimaleSql } from '../../../../domain/migrazione/legacy/numero-it'
+import { confrontaConNumerici } from '../../../../domain/migrazione/legacy/quantita'
+import { RecordMovimento } from '../../../../domain/migrazione/legacy/record'
+import { decodificaRegistri } from '../../../../domain/migrazione/legacy/registri'
 import { COLONNE_CORPO_RICHIESTE, decodificaCorpo } from './corpo'
 import { Anomalia, ContestoParser, EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
  * Parser di `MOVIMENTI` (`docs/movimenti.md` §2.2, schema reale in
- * `docs/schema-db-winwaste.md` §6): registro di carico e scarico.
+ * `docs/schema-db-legacy.md` §6): registro di carico e scarico.
  *
  * Scarti: `COD_NON_VALIDO`, `COD_DUPLICATO`, `DTUK_NON_VALIDA`, `OPER_SCONOSCIUTO`,
  * `NUMERO_IT`, `UM_SCONOSCIUTA`, `CER_FORMATO`, `RELAZ_*`, `RELAZIONE_MANCANTE`.

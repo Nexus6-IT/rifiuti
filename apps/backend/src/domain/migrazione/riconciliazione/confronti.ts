@@ -178,13 +178,13 @@ export function confronto1(i: IngressiConfronti): ConfrontoRiconciliazione {
     voci.push(
       voce(
         'movimenti-carico',
-        'Movimenti attivi di carico: WinWaste contro WasteFlow',
+        'Movimenti attivi di carico: gestionale precedente contro WasteFlow',
         carichi,
         d.movimentiPerVerso.CARICO
       ),
       voce(
         'movimenti-scarico',
-        'Movimenti attivi di scarico: WinWaste contro WasteFlow',
+        'Movimenti attivi di scarico: gestionale precedente contro WasteFlow',
         scarichi,
         d.movimentiPerVerso.SCARICO
       )
@@ -194,7 +194,7 @@ export function confronto1(i: IngressiConfronti): ConfrontoRiconciliazione {
     voci.push(
       voce(
         'fir',
-        'Formulari: WinWaste contro WasteFlow (i FIR digitali si riacquisiscono da RENTRI)',
+        'Formulari: gestionale precedente contro WasteFlow (i FIR digitali si riacquisiscono da RENTRI)',
         s.confronto1.formulariPerStato.reduce((n, f) => n + f.conteggio, 0),
         d.firImportati
       )
@@ -230,7 +230,12 @@ export function confronto2(i: IngressiConfronti): ConfrontoRiconciliazione {
   const voci: VoceConfronto[] = []
   if (senzaAnno > 0)
     voci.push(
-      voce('senza-anno', 'Movimenti WinWaste senza data (non confrontabili per anno)', senzaAnno, 0)
+      voce(
+        'senza-anno',
+        'Movimenti gestionale precedente senza data (non confrontabili per anno)',
+        senzaAnno,
+        0
+      )
     )
   for (const k of [...new Set([...attesi.keys(), ...trovati.keys()])].sort()) {
     const a = attesi.get(k)
@@ -324,7 +329,7 @@ export function confronto4(i: IngressiConfronti): ConfrontoRiconciliazione {
   voci.push(
     voce(
       'collisioni',
-      `Numeri doppi nel registro (${duplicatiSorgente} segnalati in WinWaste, 0 ammessi qui)`,
+      `Numeri doppi nel registro (${duplicatiSorgente} segnalati nel gestionale precedente, 0 ammessi qui)`,
       0,
       d.collisioniNumerazione
     )
@@ -347,7 +352,7 @@ export function confronto5(i: IngressiConfronti): ConfrontoRiconciliazione {
     voci.push(
       voce(
         'con-identificativo',
-        'Registrazioni con identificativo RENTRI: WinWaste contro righe da riconciliare',
+        'Registrazioni con identificativo RENTRI: gestionale precedente contro righe da riconciliare',
         ren.conIdRentri,
         d.rentri.conIdentificativo
       )

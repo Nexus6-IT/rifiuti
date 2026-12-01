@@ -196,7 +196,7 @@ describe('Pezzo I6 T2-T4: giacenze iniziali al taglio — Postgres reale, ruolo 
     for (const r of righe) {
       expect(r).toMatchObject({
         provenienza: 'IMPORTAZIONE',
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         unita: 'KG',
         impostatoDa: az.operatoreId,
         note: NOTA_GIACENZA_IMPORTATA,
@@ -274,7 +274,7 @@ describe('Pezzo I6 T2-T4: giacenze iniziali al taglio — Postgres reale, ruolo 
         { prisma: app, lotti, logger },
         az.tenantId,
         {
-          importSource: 'WINWASTE',
+          importSource: 'LEGACY',
           archivio: 'WW00012026',
           ambito: 'GIACENZE',
           formatoStaging: 'wasteflow-pacchetto/1',

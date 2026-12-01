@@ -1,14 +1,14 @@
 # XSD del registro RENTRI: origine e impronte
 
 Copiati il 2026-11-20 senza altre modifiche che il fine riga (originali CRLF, in git LF) da
-`winwaste/docs/rentri/xsd/` (copia locale del 2026-10-21 degli schemi che WinWaste spedisce come
+`legacy-analisi/docs/rentri/xsd/` (copia locale del 2026-10-21 degli schemi che gestionale precedente spedisce come
 risorse `002_RENTRI-*-1.0.DLL`). **Non sono stati riconfrontati con la fonte RENTRI**: nessun
 download da Internet. Riconfrontarli con quelli pubblicati sul portale RENTRI prima della produzione.
 La riscrittura dello `schemaLocation` di xmldsig sul file locale avviene in memoria in
 `valida-xml-registro.ts` (il file su disco resta quello originale, cosi' il `sha256` si riconfronta).
 
 Il `sha256` dei quattro `rentri-*` e' calcolato sul contenuto con fine riga LF (`tr -d '\r'`).
-Sugli originali CRLF (WinWaste) erano: common `def8de09...487c`, enum `e150451c...6c51`,
+Sugli originali CRLF (gestionale precedente) erano: common `def8de09...487c`, enum `e150451c...6c51`,
 movimenti `2ac4882c...ac0`, registri `f2b061bb...2193d` (abbreviati, solo per riconoscerli).
 
 | File | Versione (dal commento nel file) | sha256 |

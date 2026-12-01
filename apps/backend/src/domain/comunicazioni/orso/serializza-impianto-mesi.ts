@@ -18,7 +18,7 @@ const RE_ID = /^[0-9]{1,9}$/
 const RE_CODFIS_PIVA = /^[A-Za-z0-9]{11,16}$/
 const RE_ISTAT3 = /^[0-9]{3}$/
 const RE_CAP = /^[0-9]{5}$/
-/** Guida v2.5 / WinWaste (`createNodoImpianto`): il civico è troncato a 5 caratteri. */
+/** Guida v2.5 / gestionale precedente (`createNodoImpianto`): il civico è troncato a 5 caratteri. */
 const MAX_CIVICO = 5
 const TIPI_IN = new Set(['C', 'I', 'Inew', 'Tot', 'Extra'])
 const TIPI_OUT = new Set(['I', 'Inew', 'Tot'])
@@ -240,7 +240,7 @@ export const TracciatoOrsoImpiantoMesi: TracciatoComunicazione<ImpiantoMesiDati>
 
 /**
  * O.R.SO. modalità dettagliata (4.9e): stesso XSD, stessa serializzazione, con `In`/`Out` per
- * soggetto e i nodi `NuovoImpianto`. L'XSD è ufficiale; il modo in cui WinWaste identifica i
+ * soggetto e i nodi `NuovoImpianto`. L'XSD è ufficiale; il modo in cui gestionale precedente identifica i
  * soggetti (`I`/`C`/`Inew`) non è verificato con il portale.
  */
 export const TracciatoOrsoImpiantoMesiDettagliata: TracciatoComunicazione<ImpiantoMesiDati> = {
@@ -251,7 +251,7 @@ export const TracciatoOrsoImpiantoMesiDettagliata: TracciatoComunicazione<Impian
   codifica: 'utf-8',
   affidabilita: 'UFFICIALE',
   notaAffidabilita:
-    'Tracciato ufficiale O.R.SO. (XSD ImpiantoMesi), modalità dettagliata: identificazione dei soggetti ricavata da WinWaste, da confermare con un file reale.',
+    'Tracciato ufficiale O.R.SO. (XSD ImpiantoMesi), modalità dettagliata: identificazione dei soggetti ricavata dal gestionale precedente, da confermare con un file reale.',
   validaDati: validaImpiantoMesi,
   serializza: serializzaImpiantoMesi,
 }

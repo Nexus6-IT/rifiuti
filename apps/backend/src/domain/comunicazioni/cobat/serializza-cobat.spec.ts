@@ -195,7 +195,7 @@ describe('TracciatoCobat: golden sintetico (D15)', () => {
     expect(campo(rec1, 'quaton')).toBe('1.2500000')
     expect(campo(rec1, 'pdescr')).toBe('AUTORICAMBI VERDI SNC')
     expect(campo(rec1, 'xcodatt')).toBe('452010')
-    // Difetto di WinWaste corretto: cognome e nome, non descrizione e ISTAT dell'unita' locale.
+    // Difetto del gestionale precedente corretto: cognome e nome, non descrizione e ISTAT dell'unita' locale.
     expect(campo(rec1, 'tlegrap')).toBe('NERI')
     expect(campo(rec1, 'tnolegrap')).toBe('ANNA')
     expect(campo(rec1, 'tdescr')).toBe('Trasporti Rapidi di Città')
@@ -210,7 +210,7 @@ describe('TracciatoCobat: golden sintetico (D15)', () => {
     expect(golden.includes(0xe0)).toBe(true)
   })
 
-  it('3. la tabella di layout coincide con il JSON copiato dal documento WinWaste', () => {
+  it('3. la tabella di layout coincide con il JSON copiato dal documento gestionale precedente', () => {
     expect(
       LAYOUT_COBAT.map(c => ({ campo: c.nome, offset: c.offset + 1, lunghezza: c.lunghezza }))
     ).toEqual(campi)
@@ -224,7 +224,7 @@ describe('TracciatoCobat: forma del file', () => {
       versione: 'Movcob-ww1',
       estensione: 'txt',
       codifica: 'windows-1252',
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
     })
   })
   it('i blocchi iniziano agli offset del documento (p 179, x 415, t 584, s 820, y 1056, c 1225)', () => {
@@ -259,8 +259,8 @@ describe('TracciatoCobat: forma del file', () => {
   })
 })
 
-describe('difetto di WinWaste corretto', () => {
-  it('il trasportatore porta cognome e nome, non descrizione e ISTAT (WinWaste ComuCou:2388)', () => {
+describe('difetto del gestionale precedente corretto', () => {
+  it('il trasportatore porta cognome e nome, non descrizione e ISTAT (gestionale precedente ComuCou:2388)', () => {
     const rec = serializzaRecordCobat(base)
     const t = LAYOUT_COBAT.find(c => c.nome === 'tlegrap')!
     const n = LAYOUT_COBAT.find(c => c.nome === 'tnolegrap')!
@@ -288,7 +288,7 @@ describe('validaDati', () => {
   ] as Array<[Partial<RecordCobat>, string]>)('%j -> %s', (patch, atteso) => {
     expect(errori(patch).join('|')).toContain(atteso)
   })
-  it('senza regione di un blocco valorizzato si ferma (come WinWaste)', () => {
+  it('senza regione di un blocco valorizzato si ferma (come il gestionale precedente)', () => {
     const senza = {
       ...base,
       produttore: {

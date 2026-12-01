@@ -116,7 +116,7 @@ const testoQuantita = (v: Decimale): string => (v.isZero() ? '0' : v.toFixed())
 /**
  * Quantita' proposta da un movimento: porta fedele di `xqta` (FATAUTOMATICA.cs:16989). I pesi
  * del movimento sono in kg, il volume in litri (`umVolume: 'L'`) o metri cubi (`'M'`).
- * Come in WinWaste la conversione c'e' solo nei casi previsti e negli altri la quantita' passa
+ * Come nel gestionale precedente la conversione c'e' solo nei casi previsti e negli altri la quantita' passa
  * invariata:
  * - peso: diviso 1000 solo con `TON`; con `KG`, `GR` o qualsiasi altra unita' resta com'e'
  *   (`GR` non e' convertito: ne' il peso in grammi ne' il caso `PESO_LORDO` + `GR` sono validati

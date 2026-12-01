@@ -130,7 +130,7 @@ function facoltativo(valore: string, campo: string, massimo: number): string | u
 
 /**
  * Mappa i dati del trasporto terrestre. Conducente (nome e cognome in campi separati, mai spezzati
- * sull'ultimo spazio) obbligatorio; targhe in maiuscolo (come WinWaste), con almeno una delle due:
+ * sull'ultimo spazio) obbligatorio; targhe in maiuscolo (come il gestionale precedente), con almeno una delle due:
  * il contratto vuole la targa dell'automezzo «se non si indica una targa per il rimorchio».
  */
 export function mappaDatiTrasportoTerrestre(

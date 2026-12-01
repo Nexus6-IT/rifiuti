@@ -233,7 +233,7 @@ describe('PreparatoreCobat', () => {
       comune: 'N',
     })
     expect(r.produttore?.unitaLocale).toMatchObject({ codiceAttivita: '452010' })
-    // Difetto di WinWaste corretto: cognome e nome del legale rappresentante del trasportatore.
+    // Difetto del gestionale precedente corretto: cognome e nome del legale rappresentante del trasportatore.
     expect(r.trasportatore?.sedeLegale).toMatchObject({
       descrizione: 'TRASPORTI RAPIDI SRL',
       legaleRappresentanteCognome: 'VERDI',

@@ -122,7 +122,7 @@ test.describe('Comunicazioni O.R.SO. dettagliata', () => {
     expect(corpo.avvisi.map(a => a.codice)).toContain('SOGGETTO_NON_IDENTIFICATO')
 
     await expect(page.getByTestId('comunicazioni-nota-dettagliata')).toContainText(
-      'ricavata da WinWaste',
+      'ricavata dal gestionale precedente',
       { timeout: ATTESA_SERVER }
     )
     await expect(page.getByTestId('comunicazioni-avvisi')).toContainText(

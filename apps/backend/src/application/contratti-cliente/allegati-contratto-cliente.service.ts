@@ -1,5 +1,5 @@
 // Allegati PDF del contratto cliente (4.1b, Task 19, D29): al massimo due per contratto
-// (posizione 1 e 2, i due file di WinWaste), conservati nel database come gli allegati delle pese.
+// (posizione 1 e 2, i due file del gestionale precedente), conservati nel database come gli allegati delle pese.
 // Il tipo lo decidono i magic bytes (mai il nome o il tipo dichiarato dal client) e qui e' ammesso
 // solo il PDF. Il contratto lo legge il servizio da se' (R28): deve essere dell'azienda e non
 // eliminato; un contratto annullato accetta allegati. L'audit non porta mai il nome del file.

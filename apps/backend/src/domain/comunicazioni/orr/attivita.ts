@@ -5,7 +5,7 @@ import { PROVINCE_CAMPANIA, type AttivitaOrr } from './costanti'
 /**
  * Regole O.R.R. pure (D13): a quali attivita' appartiene un movimento, tipo detentore, tipo impianto
  * del destinatario, appartenenza alla Campania. Ricavate da `Campania:elabcampania` e `riempiStruttura`
- * di WinWaste (`docs/comunicazioni-orr-campania.md` §3 e §5).
+ * del gestionale precedente (`docs/comunicazioni-orr-campania.md` §3 e §5).
  */
 
 export interface MovimentoPerAttivita {
@@ -67,7 +67,7 @@ function attivitaDiImpianto(
 /**
  * Attivita' del movimento (D13): `TRA` se la sede e' il trasportatore del FIR e/o una fra
  * `STO SMA REC FRA ROT AUT` se il rifiuto e' ricevuto da terzi.
- * Il flag `FRA`/`ROT`/`AUT` del movimento (dati del tracciato, i `§F §R §A` di WinWaste) ha la
+ * Il flag `FRA`/`ROT`/`AUT` del movimento (dati del tracciato, i `§F §R §A` del gestionale precedente) ha la
  * precedenza sul tipo impianto. Un movimento puo' stare in piu' file (trasporto e impianto).
  */
 export function attivitaDelMovimento(

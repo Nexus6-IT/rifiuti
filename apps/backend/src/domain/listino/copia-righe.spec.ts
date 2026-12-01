@@ -112,7 +112,7 @@ describe('scegliRigheDaCopiare (D18, R45)', () => {
   })
 })
 
-describe('conguagli come `nocop` di WinWaste (ELENCHIaddeb.cs:4338-4355)', () => {
+describe('conguagli come `nocop` del gestionale precedente (ELENCHIaddeb.cs:4338-4355)', () => {
   it.each(['PROGRESSIVO_DA_DATA', 'CONGUAGLIO_365', 'GIORNO'])(
     'una riga N con %s è esclusa e contata',
     applicaA => {

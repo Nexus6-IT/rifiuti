@@ -156,7 +156,7 @@ describe('Pezzo I4 T3/T4/T5: carica anagrafiche — Postgres reale, ruolo wastef
     expect(await eseguiCli(argomenti(t, p), primo.u, servizio)).toBe(0)
     // il produttore sulla ditta agganciata e' nuovo (la ditta non aveva ruoli): entra
     expect(primo.out.join('\n')).toContain(`lette: ${totale}; inserite: ${totale}; saltate: 0`)
-    const dove = { tenantId: t, importSource: 'WINWASTE' }
+    const dove = { tenantId: t, importSource: 'LEGACY' }
     expect(await owner.ditta.count({ where: dove })).toBe(6)
     expect(await owner.sedeDitta.count({ where: dove })).toBe(9)
     expect(await owner.produttore.count({ where: dove })).toBe(2)

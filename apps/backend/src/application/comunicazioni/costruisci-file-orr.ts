@@ -299,7 +299,7 @@ export function costruisciFileOrr(
   let tipoImpiantoMancante = false
 
   for (const m of ordinati) {
-    // Causale non rilevante per il MUD (ruolo ESCLUSO): fuori da ogni file, come in WinWaste.
+    // Causale non rilevante per il MUD (ruolo ESCLUSO): fuori da ogni file, come nel gestionale precedente.
     if (m.ruolo === 'ESCLUSO') continue
     const fir = m.firId ? ctx.dettagli.fir.get(m.firId) : undefined
     const jsonDati = ctx.dettagli.datiTracciato.get(chiaveDati(m))
@@ -535,7 +535,7 @@ export function costruisciFileOrr(
       detentore = {
         ...produttore.soggetto,
         ateco: ateco ?? '',
-        // INFERENZA (WinWaste, 14/11): `STO` solo se il produttore e' un nostro impianto di stoccaggio.
+        // INFERENZA (gestionale precedente, 14/11): `STO` solo se il produttore e' un nostro impianto di stoccaggio.
         tipo: tipoDetentore(produttoreNoi ? cfg.tipoImpianto : undefined),
       }
     }

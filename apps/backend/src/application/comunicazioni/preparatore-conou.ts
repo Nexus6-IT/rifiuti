@@ -40,10 +40,10 @@ import {
 const PERCENTUALE_OLIO_MANCANTE_MAX = PERCENTUALE_OLIO_MASSIMA / 100
 
 const DIFFERENZE = [
-  'OLIOtiporif (tabella CER -> prodotti) in WinWaste e` definita e mai usata: qui valida il prodotto e propone il predefinito.',
-  'ISTAT del comune di lunghezza 3: WinWaste lo esporta lo stesso su conferma, qui e` un errore bloccante (nessun file con errori noti).',
-  'La sostituzione «bonifica» (detentore -> comune di raccolta) non e` dedotta dal movimento: solo con causale B e comune di raccolta indicati esplicitamente. Come WinWaste cambia CAP, indirizzo, civico, provincia, comune e ISTAT; CF, partita IVA, ragione sociale e ATECO restano quelli del detentore.',
-  'Valori vuoti: campo di spazi (WinWaste scrive uno spazio e poi riempie, stesso risultato).',
+  'OLIOtiporif (tabella CER -> prodotti) nel gestionale precedente e` definita e mai usata: qui valida il prodotto e propone il predefinito.',
+  'ISTAT del comune di lunghezza 3: gestionale precedente lo esporta lo stesso su conferma, qui e` un errore bloccante (nessun file con errori noti).',
+  'La sostituzione «bonifica» (detentore -> comune di raccolta) non e` dedotta dal movimento: solo con causale B e comune di raccolta indicati esplicitamente. Come gestionale precedente cambia CAP, indirizzo, civico, provincia, comune e ISTAT; CF, partita IVA, ragione sociale e ATECO restano quelli del detentore.',
+  'Valori vuoti: campo di spazi (il gestionale precedente scrive uno spazio e poi riempie, stesso risultato).',
 ]
 
 const INFERENZE = [
@@ -51,10 +51,10 @@ const INFERENZE = [
   'NOME_FILE_CONOU = Movi.txt.',
   'PERCENTUALE_OLIO_MASSIMA = 9999 (percentuale x 100 su 4 cifre).',
   'ATECO_PRIVATO_CONOU = 0000 per un privato (persona fisica senza partita IVA).',
-  'Protocollo del registro = numero progressivo del movimento nel registro (in WinWaste PROT1).',
-  'Serie, numero e anno del formulario ricavati dal numero del FIR come calcolaformu di WinWaste.',
+  'Protocollo del registro = numero progressivo del movimento nel registro (nel gestionale precedente PROT1).',
+  'Serie, numero e anno del formulario ricavati dal numero del FIR come calcolaformu del gestionale precedente.',
   'Causale: carico = E, scarico = U; B, M, L, D solo per forzatura sul movimento.',
-  'Prodotti ammessi per CER (OLIOtiporif): lettere di WinWaste, non verificate sul manuale CONOU.',
+  'Prodotti ammessi per CER (OLIOtiporif): lettere del gestionale precedente, non verificate sul manuale CONOU.',
   'ISTAT a 9 cifre = 0 + regione (2) + comune (6); regione dalla provincia dell’ISTAT.',
 ]
 
@@ -71,7 +71,7 @@ export class PreparatoreConou implements PreparatoreTracciato<DatiFileConou, Con
   readonly selezione = { tipo: 'MARCATI', consorzio: 'CONOU' } as const
   readonly configurazione = 'CONOU' as const
   readonly datiTracciato = 'CONOU' as const
-  readonly differenzeDaWinWaste = DIFFERENZE
+  readonly differenzeDaLegacy = DIFFERENZE
   readonly inferenze = INFERENZE
 
   constructor(private readonly prisma: PrismaService) {}
@@ -80,7 +80,7 @@ export class PreparatoreConou implements PreparatoreTracciato<DatiFileConou, Con
     return 'Movi2023'
   }
 
-  /** Come in WinWaste il periodo sta nello stesso anno. */
+  /** Come nel gestionale precedente il periodo sta nello stesso anno. */
   validaRichiesta(r: RichiestaComunicazione): string[] {
     return r.da.slice(0, 4) === r.a.slice(0, 4)
       ? []
@@ -224,7 +224,7 @@ export class PreparatoreConou implements PreparatoreTracciato<DatiFileConou, Con
       } else if (prodotto.fuoriTabella) {
         info(
           'PRODOTTO_FUORI_TABELLA',
-          'Il prodotto scelto non e` fra quelli ammessi per il CER nella tabella ricavata da WinWaste.'
+          'Il prodotto scelto non e` fra quelli ammessi per il CER nella tabella ricavata dal gestionale precedente.'
         )
       }
       const x100 = percentualeConou(percentualeOlioEffettiva(m.cer, d, config))
@@ -251,7 +251,7 @@ export class PreparatoreConou implements PreparatoreTracciato<DatiFileConou, Con
         cfDetentore: cf,
         cap: raccolta && comuneRaccolta?.cap ? comuneRaccolta.cap : (sede?.cap ?? ''),
         partitaIva: piva,
-        // Come WinWaste (ComuCou:3248-3268): la bonifica non cambia la ragione sociale.
+        // Come gestionale precedente (ComuCou:3248-3268): la bonifica non cambia la ragione sociale.
         ragioneSociale: sede?.ditta.ragioneSociale ?? '',
         indirizzo: raccolta?.indirizzo ?? sede?.via ?? '',
         civico: raccolta ? (raccolta.civico ?? '-') : (sede?.civico ?? ''),

@@ -102,7 +102,7 @@ export function percentualeConou(percentuale: number | null): number | null {
 
 /**
  * ATECO (campo 8) nel formato `NN.NN.NN`; per un privato `0000` (`tipaz = 'P'`).
- * `null` se mancante o non valido (bloccante, come in WinWaste).
+ * `null` se mancante o non valido (bloccante, come nel gestionale precedente).
  */
 export function atecoConou(ateco: string | null | undefined, privato: boolean): string | null {
   if (privato) return ATECO_PRIVATO_CONOU

@@ -130,7 +130,7 @@ export const STILI_CODIFICA_DIALOG = `
 export const IMPORT_CODIFICA_DIALOG = [CommonModule, ButtonModule, DialogModule, InputTextModule]
 
 /**
- * Nuova codifica o modifica. Modalità `rapida` (aggiunta in linea, come F4 di WinWaste): solo la
+ * Nuova codifica o modifica. Modalità `rapida` (aggiunta in linea, come F4 del gestionale precedente): solo la
  * descrizione, Invio salva e il codice lo assegna il server. Nella modalità normale il codice è
  * proposto da `prossimoCodice`; se lasciato vuoto o ancora quello proposto lo assegna il server e
  * il toast mostra il codice definitivo.

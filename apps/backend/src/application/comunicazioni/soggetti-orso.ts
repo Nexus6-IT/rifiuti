@@ -13,7 +13,7 @@ import {
  * `Inew` (nuovo impianto, descritto per esteso). Sola lettura, nessuna query: i dati arrivano da
  * `leggiDettagliTracciato`; solo l'ISTAT di una sede passa da `risolviIstat` (una volta per sede).
  *
- * Tracciato ricavato dal decompilato di WinWaste (`RIEPILPERIOD:soggetto`), da confermare con un
+ * Tracciato ricavato dal decompilato del gestionale precedente (`RIEPILPERIOD:soggetto`), da confermare con un
  * file reale: i codici ARPA si inseriscono a mano nell'anagrafica della sede (Q4).
  */
 
@@ -61,7 +61,7 @@ const RE_ISTAT6 = /^[0-9]{6}$/
 const RE_SOLO_CIFRE = /^[0-9]+$/
 const RE_CODICE_ARPA = /^[0-9]{1,9}$/
 const RE_CAP = /^[0-9]{1,5}$/
-/** WinWaste (`createNodoImpianto`): civico troncato a 5 caratteri; l'XSD ne ammette 10. */
+/** gestionale precedente (`createNodoImpianto`): civico troncato a 5 caratteri; l'XSD ne ammette 10. */
 const MAX_CIVICO = 5
 const MAX_RAGIONE_SOCIALE = 255
 const MAX_NOME_VIA = 100
@@ -75,7 +75,7 @@ const MOTIVI_ISTAT: Record<string, string> = {
 const compatta = (t: string | null | undefined) => (t ?? '').trim().replace(/\s+/g, ' ')
 
 /**
- * Codice fiscale o partita IVA per `CodfisPIVA` (11-16 caratteri). Come WinWaste: un codice di sole
+ * Codice fiscale o partita IVA per `CodfisPIVA` (11-16 caratteri). Come gestionale precedente: un codice di sole
  * cifre si porta a 11 con zeri a sinistra; altrimenti serve un codice fiscale di 16 caratteri.
  * Il codice fiscale ha la precedenza sulla partita IVA.
  */
@@ -99,7 +99,7 @@ function indirizzo(sede: SedeDettaglio, istat6: string): IndirizzoDati {
   return {
     ...(nome !== '' ? { nome } : {}),
     ...(civico !== '' ? { civico } : {}),
-    // CAP a 5 cifre con zeri a sinistra (come WinWaste); se non è numerico non si scrive.
+    // CAP a 5 cifre con zeri a sinistra (come il gestionale precedente); se non è numerico non si scrive.
     ...(RE_CAP.test(cap) ? { cap: cap.padStart(5, '0') } : {}),
     provincia: istat6.slice(0, 3),
     comune: istat6.slice(3),

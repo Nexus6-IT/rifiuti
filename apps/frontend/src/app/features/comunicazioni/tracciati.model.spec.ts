@@ -16,7 +16,7 @@ const avviso = (o: Partial<AvvisoTracciato> = {}): AvvisoTracciato => ({
 
 describe('tracciati.model', () => {
   it('daConfermare dipende dall affidabilita, non dal consorzio', () => {
-    expect(daConfermare({ affidabilita: 'RICAVATO_WINWASTE' })).toBeTrue()
+    expect(daConfermare({ affidabilita: 'RICAVATO_LEGACY' })).toBeTrue()
     expect(daConfermare({ affidabilita: 'UFFICIALE' })).toBeFalse()
     expect(daConfermare(null)).toBeFalse()
     expect(daConfermare({})).toBeFalse()

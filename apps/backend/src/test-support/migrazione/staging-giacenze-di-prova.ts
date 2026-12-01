@@ -1,7 +1,7 @@
 /**
  * Solo per i test (I6): MOVIMENTI e GIACENZE RIFIUTI sintetici da aggiungere allo staging delle
  * anagrafiche di prova. Nessun dato reale; nessun `.bak` disponibile: le colonne e le forme dei
- * campi vengono da `docs/movimenti.md` §2.2, `docs/giacenze.md` §2.2-2.3 e `docs/schema-db-winwaste.md`.
+ * campi vengono da `docs/movimenti.md` §2.2, `docs/giacenze.md` §2.2-2.3 e `docs/schema-db-legacy.md`.
  * Forme PRESUNTE: magazzino del carico `MAG1` (T, X) o `MAG2` (R/D), magazzino dei segmenti G/P =
  * `MAG1` dello scarico, `SF` di `[GIACENZE RIFIUTI]` = `FISI` dei movimenti.
  *
