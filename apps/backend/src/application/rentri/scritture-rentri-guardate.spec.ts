@@ -35,6 +35,8 @@ const SCRITTURE = [
   'inviaSostaTecnica',
   // FIR in viaggio P6: trasbordo totale.
   'inviaTrasbordoTotale',
+  // FIR in viaggio P8: nuovo destinatario dopo un respingimento.
+  'inviaNuovoDestinatario',
   'caricaAllegato',
   'eliminaAllegato',
   'rilasciaVisibilita',
@@ -80,6 +82,7 @@ const ATTESI = [
   'application/rentri/completa-operazione-con-firma.use-case.ts',
   'application/rentri/gestisci-allegati-fir.use-case.ts',
   'application/rentri/invia-dati-viaggio-fir-rentri.use-case.ts',
+  'application/rentri/nuovo-destinatario-rentri.use-case.ts',
   'application/rentri/rilascia-formulario-rentri.use-case.ts',
   'application/rentri/rollback-e-reset-fir-rentri.use-case.ts',
   'application/rentri/sosta-tecnica-rentri.use-case.ts',

@@ -9,6 +9,7 @@ import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
 import { IEventiFirRentriRepository } from './eventi-fir-rentri.port'
 import { registraEventoFirRentri } from './registra-evento-fir-rentri'
 import { ISessioniFirmaRentriRepository } from './sessioni-firma-rentri.port'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
 
 export type OperazioneRollbackOReset = 'RollbackFirma' | 'Reset'
 
@@ -57,7 +58,9 @@ export class RollbackEResetFirRentriUseCase {
     private readonly rentriApiClient: RENTRIApiClient,
     private readonly sessioni: ISessioniFirmaRentriRepository,
     private readonly logger: LoggerService,
-    private readonly eventi: IEventiFirRentriRepository
+    private readonly eventi: IEventiFirRentriRepository,
+    /** FIR in viaggio P8: un reset in `FirmaDestinatarioSuccessivo` toglie l'ultimo destinatario non firmato. */
+    private readonly destinatariSuccessivi?: IDestinatariSuccessiviRepository
   ) {
     this.logger.setContext('RollbackEResetFirRentriUseCase')
   }
@@ -86,7 +89,7 @@ export class RollbackEResetFirRentriUseCase {
 
     // --- 2. Precondizione da /azioni ---
 
-    const { azioni } = await this.getAzioniDisponibiliUseCase.execute(
+    const { azioni, stato: statoPrima } = await this.getAzioniDisponibiliUseCase.execute(
       firId,
       tenantId,
       correlationId
@@ -133,6 +136,21 @@ export class RollbackEResetFirRentriUseCase {
     if (aperta) {
       await this.sessioni.chiudi(tenantId, aperta.id, 'ANNULLATA', `Chiusa da ${operazione}`)
       sessioneAnnullataId = aperta.id
+    }
+
+    // FIR in viaggio P8: se l'ente era in attesa della firma di un nuovo destinatario, il reset lo ha tolto (torna
+    // `RespintoAccettatoParzialmente`): la copia locale lo segna annullato, mai cancellato. Best effort: l'ente
+    // ha gia' eseguito, un errore locale non deve mascherare l'esito.
+    if (operazione === 'Reset' && statoPrima === 'FirmaDestinatarioSuccessivo') {
+      try {
+        await this.destinatariSuccessivi?.annullaUltimo(tenantId, firId)
+      } catch (errore) {
+        this.logger.warn('Destinatario successivo non segnato annullato dopo il reset', {
+          firId,
+          tenantId,
+          causa: errore instanceof Error ? errore.message : String(errore),
+        })
+      }
     }
 
     // Stato riletto dall'ente, mai dedotto.

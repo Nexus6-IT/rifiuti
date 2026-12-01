@@ -50,6 +50,9 @@ import { AppModule } from '../../app.module'
 import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-case'
 import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
 import { RentriTrasbordoParzialeController } from '../../api/rentri/rentri-trasbordo-parziale.controller'
+import { NuovoDestinatarioRentriUseCase } from './nuovo-destinatario-rentri.use-case'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
+import { RentriNuovoDestinatarioController } from '../../api/rentri/rentri-nuovo-destinatario.controller'
 
 /**
  * DI smoke test per RentriSyncModule (R0 Task 4).
@@ -152,6 +155,10 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(TrasbordoParzialeRentriUseCase)).toBeDefined()
     expect(moduleRef.get(ITrasbordoParzialeRepository)).toBeDefined()
     expect(moduleRef.get(RentriTrasbordoParzialeController)).toBeDefined()
+    // FIR in viaggio P8: nuovo destinatario dopo un respingimento.
+    expect(moduleRef.get(NuovoDestinatarioRentriUseCase)).toBeDefined()
+    expect(moduleRef.get(IDestinatariSuccessiviRepository)).toBeDefined()
+    expect(moduleRef.get(RentriNuovoDestinatarioController)).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
     // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
     // per un figlio nulla viene accodato.

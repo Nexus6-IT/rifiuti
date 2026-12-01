@@ -105,6 +105,7 @@ export interface Formulario {
     | { tipo: 'SostaTecnica'; corpo: Record<string, unknown>; statoPrecedente: string }
     | { tipo: 'TrasbordoTotale'; corpo: Record<string, unknown>; statoPrecedente: string }
     | { tipo: 'TrasbordoParziale'; corpo: Record<string, unknown>; statoPrecedente: string }
+    | { tipo: 'NuovoDestinatario'; corpo: Record<string, unknown>; statoPrecedente: string }
   /**
    * Ultima firma apposta con successo e non ancora annullata: serve a
    * `rollback-firma` (formulari.yaml riga 2079) per tornare allo stato di
@@ -152,6 +153,18 @@ export interface Formulario {
   dati_trasbordi_parziali?: (Record<string, unknown> & {
     dati_firma: { data_firma: string } | null
   })[]
+  /**
+   * Destinazioni successive (`DettaglioFormulario.dati_destinazioni_successive`,
+   * `DatiDestinazioniSuccessiveResultModel[]`, FIR in viaggio P8): UN ELENCO, una voce per ogni nuovo destinatario
+   * indicato dopo un respingimento. Ogni voce entra con `dati_firma: null` e `accettazione: null`; la firma la
+   * valorizza, l'accettazione successiva valorizza `accettazione`, il `reset` toglie la voce non firmata, il
+   * `rollback-firma` la riporta a non firmata. Ipotesi dedotta dai nomi degli stati (FEDELTA.md §8.7).
+   */
+  dati_destinazioni_successive?: {
+    destinatario: Record<string, unknown>
+    accettazione: Record<string, unknown> | null
+    dati_firma: { data_firma: string } | null
+  }[]
   ultimaFirma?: {
     statoPrecedente: string
     /** Assente per le firme di partenza (P3): non c'era un'operazione in attesa da ripristinare. */
@@ -747,7 +760,12 @@ export class Archivio {
         corpo: contesto.corpo ?? {},
         statoPrecedente: formulario.stato,
       }
-      formulario.stato = 'FirmaAccettazione'
+      // Dopo un nuovo destinatario FIRMATO l'accettazione e' quella del destinatario successivo.
+      formulario.stato = (formulario.dati_destinazioni_successive ?? []).some(
+        x => x.dati_firma !== null
+      )
+        ? 'FirmaAccettazioneSuccessiva'
+        : 'FirmaAccettazione'
       return
     }
 
@@ -837,6 +855,23 @@ export class Archivio {
       return
     }
 
+    // Nuovo destinatario (FIR in viaggio, P8): dopo un respingimento i dati del nuovo destinatario attendono la
+    // firma (`FirmaDestinatarioSuccessivo`); firmati, il nuovo destinatario puo' accettare (`InserimentoAccettazione`).
+    // Ipotesi dedotta dai nomi degli stati (FEDELTA.md §8.7, da verificare sulla demo).
+    if (contesto.operazione === 'NuovoDestinatario') {
+      formulario.pendingOperazione = {
+        tipo: 'NuovoDestinatario',
+        corpo: contesto.corpo ?? {},
+        statoPrecedente: formulario.stato,
+      }
+      formulario.stato = 'FirmaDestinatarioSuccessivo'
+      formulario.dati_destinazioni_successive = [
+        ...(formulario.dati_destinazioni_successive ?? []),
+        { destinatario: { ...(contesto.corpo ?? {}) }, accettazione: null, dati_firma: null },
+      ]
+      return
+    }
+
     if (contesto.operazione === 'NoteAnnullamento') {
       const note = contesto.corpo?.note
       if (typeof note === 'string') {
@@ -859,8 +894,21 @@ export class Archivio {
       if (pendente.tipo === 'Accettazione') {
         formulario.ultimaFirma = { statoPrecedente: formulario.stato, pending: pendente }
         const tipoAccettazione = pendente.corpo.tipo_accettazione
+        if (formulario.stato === 'FirmaAccettazioneSuccessiva') {
+          const ultima = ultimaDestinazioneFirmata(formulario)
+          if (ultima) ultima.accettazione = { ...pendente.corpo }
+        }
         formulario.stato = tipoAccettazione === 'A' ? 'Accettato' : 'RespintoAccettatoParzialmente'
         formulario.pendingOperazione = undefined
+        return
+      }
+
+      if (pendente.tipo === 'NuovoDestinatario') {
+        formulario.ultimaFirma = { statoPrecedente: formulario.stato, pending: pendente }
+        formulario.stato = 'InserimentoAccettazione'
+        formulario.pendingOperazione = undefined
+        const daFirmare = ultimaDestinazioneNonFirmata(formulario)
+        if (daFirmare) daFirmare.dati_firma = { data_firma: new Date().toISOString() }
         return
       }
 
@@ -931,6 +979,12 @@ export class Archivio {
       if (pendente.tipo === 'TrasbordoTotale') {
         formulario.dati_trasbordo_totale = undefined
       }
+      if (pendente.tipo === 'NuovoDestinatario') {
+        const daTogliere = ultimaDestinazioneNonFirmata(formulario)
+        formulario.dati_destinazioni_successive = formulario.dati_destinazioni_successive?.filter(
+          x => x !== daTogliere
+        )
+      }
       if (pendente.tipo === 'TrasbordoParziale') {
         const daTogliere = ultimoTrasbordoParzialeNonFirmato(formulario)
         formulario.dati_trasbordi_parziali = formulario.dati_trasbordi_parziali?.filter(
@@ -968,6 +1022,19 @@ export class Archivio {
       if (ultima.pending?.tipo === 'TrasbordoTotale' && formulario.dati_trasbordo_totale) {
         formulario.dati_trasbordo_totale.presa_in_carico.dati_firma_trasportatore = null
       }
+      if (ultima.pending?.tipo === 'NuovoDestinatario') {
+        const firmata = ultimaDestinazioneFirmata(formulario)
+        if (firmata) firmata.dati_firma = null
+      }
+      if (
+        ultima.pending?.tipo === 'Accettazione' &&
+        ultima.statoPrecedente === 'FirmaAccettazioneSuccessiva'
+      ) {
+        const conAccettazione = [...(formulario.dati_destinazioni_successive ?? [])]
+          .reverse()
+          .find(x => x.accettazione !== null)
+        if (conAccettazione) conAccettazione.accettazione = null
+      }
       return
     }
 
@@ -982,9 +1049,6 @@ export class Archivio {
       formulario.stato = TRANSIZIONE_TRASPORTO[formulario.stato] ?? formulario.stato
       return
     }
-
-    // Nuovo destinatario: la fake registra il ciclo (202, esito) ma non applica ancora alcuna transizione; la
-    // aggiunge il pezzo che ne ha bisogno (piano FIR in viaggio, P8).
 
     if (contesto.operazione === 'Allegato') {
       const payload = esito.esito
@@ -1389,4 +1453,20 @@ function ultimaSostaNonFirmata(
   formulario: Formulario
 ): NonNullable<Formulario['dati_soste_tecniche']>[number] | undefined {
   return [...(formulario.dati_soste_tecniche ?? [])].reverse().find(x => x.dati_firma === null)
+}
+
+function ultimaDestinazioneNonFirmata(
+  formulario: Formulario
+): NonNullable<Formulario['dati_destinazioni_successive']>[number] | undefined {
+  return [...(formulario.dati_destinazioni_successive ?? [])]
+    .reverse()
+    .find(x => x.dati_firma === null)
+}
+
+function ultimaDestinazioneFirmata(
+  formulario: Formulario
+): NonNullable<Formulario['dati_destinazioni_successive']>[number] | undefined {
+  return [...(formulario.dati_destinazioni_successive ?? [])]
+    .reverse()
+    .find(x => x.dati_firma !== null)
 }

@@ -165,6 +165,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'FirSessioneFirmaRentri',
   // Storico delle operazioni del viaggio RENTRI (FIR in viaggio, P2).
   'FirEventoRentri',
+  // Destinatario successivo dopo un respingimento (FIR in viaggio, P8).
+  'FirDestinatarioSuccessivo',
   // Comunicazioni a consorzi e osservatori (4.9a, T0).
   'ComunicazioneConsorzio',
   'ComunicazioneConsorzioMovimento',

@@ -788,7 +788,26 @@ export class RENTRIApiClient {
     )
   }
 
-  /** POST asincrona con corpo di dominio + attesa dell'esito (`quantita`, `trasporto`, `annotazione`, `sosta-tecnica`, `trasbordo-totale`, `trasbordo-parziale`). */
+  /**
+   * Indica il nuovo destinatario di un rifiuto respinto o accettato parzialmente (`POST /{numero_fir}/destinatario`,
+   * `Operazione` `NuovoDestinatario`, stato `RespintoAccettatoParzialmente`). Corpo: `oneOf` fra
+   * `DatiDestinatarioFormularioModel` (denominazione, codice fiscale, indirizzo) e
+   * `DatiDestinatarioFormularioSitoModel` (`num_iscr_sito`). Si firma poi con
+   * `AcquisizioneFirmaDestinatarioSuccessivo` (stato `FirmaDestinatarioSuccessivo`).
+   *
+   * **ASYNC (NONBLOCK_PULL)** e NON idempotente (aggiunge una destinazione successiva): niente ritentativo cieco su
+   * 5xx o nessuna risposta, esito incerto. Esito restituito COSI' COM'E'.
+   */
+  async inviaNuovoDestinatario(
+    tenantId: string,
+    numeroFir: string,
+    corpo: Record<string, unknown>,
+    opzioni?: OpzioniPollingEsito
+  ): Promise<EsitoFormulario> {
+    return this.postAsincronaConCorpo(tenantId, numeroFir, 'destinatario', corpo, opzioni)
+  }
+
+  /** POST asincrona con corpo di dominio + attesa dell'esito (`quantita`, `trasporto`, `annotazione`, `sosta-tecnica`, `trasbordo-totale`, `trasbordo-parziale`, `destinatario`). */
   private async postAsincronaConCorpo(
     tenantId: string,
     numeroFir: string,
@@ -798,7 +817,8 @@ export class RENTRIApiClient {
       | 'annotazione'
       | 'sosta-tecnica'
       | 'trasbordo-totale'
-      | 'trasbordo-parziale',
+      | 'trasbordo-parziale'
+      | 'destinatario',
     corpo: Record<string, unknown>,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
@@ -814,7 +834,9 @@ export class RENTRIApiClient {
             ? 'trasbordo totale'
             : operazione === 'trasbordo-parziale'
               ? 'trasbordo parziale'
-              : undefined
+              : operazione === 'destinatario'
+                ? 'nuovo destinatario'
+                : undefined
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(

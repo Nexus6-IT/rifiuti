@@ -86,6 +86,8 @@ export type StatoFormulario =
  * - `Accettato` / `RespintoAccettatoParzialmente` → CONSEGNATO: l'operazione
  *   presso l'ente si è conclusa con un esito finale (accettato o respinto),
  *   il documento non ha più adempimenti pendenti lato ciclo di vita WasteFlow.
+ *   Un respingimento resta CONSEGNATO solo finché nessuno indica un destinatario
+ *   successivo: v. l'eccezione in `applyRentriStato` (FIR in viaggio, P8).
  * - `Annullato` → ANNULLATO.
  * - tutti gli altri 19 stati (compreso `Indeterminato`, incoerenza dati non
  *   ancora un esito) → IN_TRANSITO: il FIR è "in lavorazione presso l'ente",
@@ -1310,7 +1312,18 @@ export class FIR extends AggregateRoot {
     // divergenti che questo disegno esiste per impedire. Fra l'ipotesi "è una
     // risposta vecchia" e "l'ente ha davvero cambiato esito", su uno stato
     // terminale comanda l'ente.
-    if (!statoInternoEraTerminale || eTerminale(statoDerivato)) {
+    //
+    // Eccezione voluta (FIR in viaggio, P8): un respingimento (`RespintoAccettatoParzialmente`) vale CONSEGNATO
+    // solo finche' nessuno indica un nuovo destinatario. Quando l'ente passa ai suoi stati, il FIR e' di nuovo
+    // in transito fino a un esito finale. Si riapre SOLO da CONSEGNATO e SOLO con stati che esistono unicamente
+    // dopo un respingimento: una lettura obsoleta di un qualunque altro stato non lo riapre mai.
+    const riapreConDestinatarioSuccessivo =
+      this._stato === FIRStato.CONSEGNATO &&
+      (nuovoStato === 'FirmaDestinatarioSuccessivo' ||
+        nuovoStato === 'FirmaAccettazioneSuccessiva' ||
+        (nuovoStato === 'InserimentoAccettazione' &&
+          statoRentriPrecedente === 'RespintoAccettatoParzialmente'))
+    if (!statoInternoEraTerminale || eTerminale(statoDerivato) || riapreConDestinatarioSuccessivo) {
       this._stato = statoDerivato
     }
 

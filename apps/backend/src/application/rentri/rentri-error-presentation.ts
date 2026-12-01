@@ -222,7 +222,9 @@ export function traduciErroreRentri(input: RentriErroreInput): RentriErrorePrese
                     ? "La firma del trasbordo totale non si è completata sull'ente: puoi riprovare."
                     : operazione === 'TRASBORDO_PARZIALE'
                       ? "La firma del trasbordo parziale non si è completata sull'ente: puoi riprovare."
-                      : "L'operazione non si è completata sull'ente: puoi riprovare."
+                      : operazione === 'DESTINATARIO_SUCCESSIVO'
+                        ? "La firma del nuovo destinatario non si è completata sull'ente: puoi riprovare."
+                        : "L'operazione non si è completata sull'ente: puoi riprovare."
       return {
         messaggio,
         azione: 'RIPROVA',
@@ -311,6 +313,7 @@ function estraiTipoOperazioneFirma(
   | 'SOSTA_TECNICA'
   | 'TRASBORDO_TOTALE'
   | 'TRASBORDO_PARZIALE'
+  | 'DESTINATARIO_SUCCESSIVO'
   | undefined {
   if (!errorMessage) {
     return undefined
@@ -325,7 +328,8 @@ function estraiTipoOperazioneFirma(
     tipo === 'ANNOTAZIONE' ||
     tipo === 'SOSTA_TECNICA' ||
     tipo === 'TRASBORDO_TOTALE' ||
-    tipo === 'TRASBORDO_PARZIALE'
+    tipo === 'TRASBORDO_PARZIALE' ||
+    tipo === 'DESTINATARIO_SUCCESSIVO'
     ? tipo
     : undefined
 }

@@ -28,6 +28,11 @@ import {
   tipoPrenotazioneInvioTrasbordoParziale,
 } from './trasbordo-parziale-rentri.use-case'
 import {
+  NuovoDestinatarioRentriUseCase,
+  tipoOperazioneNuovoDestinatario,
+  tipoPrenotazioneInvioNuovoDestinatario,
+} from './nuovo-destinatario-rentri.use-case'
+import {
   FirmaPartenzaRentriUseCase,
   operazionePartenzaDaTipo,
 } from './firma-partenza-rentri.use-case'
@@ -78,7 +83,8 @@ export class GestisciSessioneFirmaRentriUseCase {
     private readonly annotazione: AnnotazioneRentriUseCase,
     private readonly sostaTecnica: SostaTecnicaRentriUseCase,
     private readonly trasbordoTotale: TrasbordoTotaleRentriUseCase,
-    private readonly trasbordoParziale: TrasbordoParzialeRentriUseCase
+    private readonly trasbordoParziale: TrasbordoParzialeRentriUseCase,
+    private readonly nuovoDestinatario: NuovoDestinatarioRentriUseCase
   ) {
     this.logger.setContext('GestisciSessioneFirmaRentriUseCase')
   }
@@ -98,7 +104,8 @@ export class GestisciSessioneFirmaRentriUseCase {
       ultima.tipoOperazione === tipoPrenotazioneInvioAnnotazione() ||
       ultima.tipoOperazione === tipoPrenotazioneInvioSostaTecnica() ||
       ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoTotale() ||
-      ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoParziale()
+      ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoParziale() ||
+      ultima.tipoOperazione === tipoPrenotazioneInvioNuovoDestinatario()
     ) {
       return null
     }
@@ -218,6 +225,17 @@ export class GestisciSessioneFirmaRentriUseCase {
       return this.trasbordoParziale.firma({ firId, tenantId, utenteId, correlationId })
     }
 
+    // Prenotazione dell'invio di un nuovo destinatario: stessa regola (mai il ciclo comune).
+    if (sessione.tipoOperazione === tipoPrenotazioneInvioNuovoDestinatario()) {
+      return this.nuovoDestinatario.riprendiInvio({
+        firId,
+        tenantId,
+        sessioneId: sessione.id,
+        utenteId,
+        correlationId,
+      })
+    }
+
     // Firma di partenza: passa dal suo use case, cosi' lo storico registra l'esito della ripresa e una nuova
     // richiesta ricontrolla `/azioni` prima di una nuova `authorize`.
     const operazionePartenza = operazionePartenzaDaTipo(sessione.tipoOperazione)
@@ -271,6 +289,17 @@ export class GestisciSessioneFirmaRentriUseCase {
     // trasbordo presso l'ente prima di una `authorize`).
     if (sessione.tipoOperazione === tipoOperazioneTrasbordoParziale()) {
       return this.trasbordoParziale.firma({
+        firId,
+        tenantId,
+        utenteId,
+        nuovaSessione: comando.nuovaSessione,
+        correlationId,
+      })
+    }
+
+    // Nuovo destinatario: firma dei suoi dati, stessa strada (`/azioni` e riconciliazione prima di una `authorize`).
+    if (sessione.tipoOperazione === tipoOperazioneNuovoDestinatario()) {
+      return this.nuovoDestinatario.firma({
         firId,
         tenantId,
         utenteId,

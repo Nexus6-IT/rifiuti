@@ -790,6 +790,43 @@ Da chiedere alla demo: se l'ente esige che il figlio esista PRIMA della dichiara
 WasteFlow: figlio, poi trasbordo) o se lo crea lui; chi firma davvero; lo stato dell'origine dopo la firma; se
 `quantita_residua` aggiorna la quantita' dell'origine nel dettaglio.
 
+### 8.7 Nuovo destinatario (2026-12-01, FIR in viaggio, P8)
+
+`destinatario` completato con successo da `RespintoAccettatoParzialmente`: il formulario passa a
+`FirmaDestinatarioSuccessivo` e la fake ricorda lo stato di prima (`pendingOperazione` di tipo
+`NuovoDestinatario`); `acquisizione-firma` completata porta a `InserimentoAccettazione` (il nuovo destinatario
+puo' accettare); `reset` in `FirmaDestinatarioSuccessivo` toglie il destinatario non firmato e torna a
+`RespintoAccettatoParzialmente`; `rollback-firma` lo riporta a non firmato e a `FirmaDestinatarioSuccessivo`.
+Il corpo e' un `oneOf` validato con `DatiDestinatarioFormularioModel` e `DatiDestinatarioFormularioSitoModel`
+(entrambe le forme, mai tutte e due).
+
+Accettazione successiva: con almeno un destinatario successivo FIRMATO, `accettazione` porta a
+`FirmaAccettazioneSuccessiva` (non `FirmaAccettazione`); la firma chiude a `Accettato`, oppure a
+`RespintoAccettatoParzialmente` se il nuovo destinatario respinge a sua volta: in quel caso `NuovoDestinatario` e'
+di nuovo proposto e il dettaglio conserva TUTTI i destinatari successivi. Una `accettazione` senza destinatari
+successivi resta in `FirmaAccettazione` (nessuna regressione).
+
+Nel dettaglio (`GET /{numero_fir}`): `dati_destinazioni_successive` (`DatiDestinazioniSuccessiveResultModel[]`), un
+**ELENCO**, una voce per ogni nuovo destinatario: `{ destinatario, accettazione, dati_firma }`. `destinatario` e'
+il corpo cosi' com'e' (la fake non lo arricchisce come `DatiDestinatarioSuccessivoResultModel`), `accettazione`
+resta `null` finche' il nuovo destinatario non ha accettato e firmato, `dati_firma` e' quello dei DATI del
+destinatario (non dell'accettazione). **Il campo `dati_firma` non e' nel contratto**: e' una scorciatoia della fake
+per sapere quale voce e' firmata, come per le soste tecniche.
+
+Chi firma: la descrizione dello stato (`FirmaDestinatarioSuccessivo`) dice «firma dei dati del nuovo destinatario
+inseriti da parte del trasportatore che ha in carico il rifiuto»; chi puo' invece indicarlo e' «un'utenza con
+visibilita' sul produttore o sul trasportatore che ha in carico il rifiuto». La fake non distingue i soggetti: in
+WasteFlow chi puo' firmare lo decide `/azioni`.
+
+Divergenze permissive (da verificare alla demo): non e' modellata la regola «in caso esista una copia del FIR
+digitale gia' restituita con accettazione totale, l'operazione non e' consentita»; il destinatario successivo puo'
+coincidere con quello di partenza o con uno precedente; `FirmaAccettazioneSuccessiva` e' dedotta dal NOME dello
+stato.
+
+Da chiedere alla demo: lo stato dopo la firma dei dati del nuovo destinatario (qui `InserimentoAccettazione`, ipotesi
+dedotta); chi firma davvero quando a indicarlo e' il produttore; se la firma dei dati e quella dell'accettazione
+successiva siano due firme distinte (qui si'); cosa mostra il dettaglio per un destinatario successivo.
+
 ## 9. Registri dell'operatore (2026-11-19, piano `2026-11-18-registro-eregi.md`, E1)
 
 Rotte aggiunte a `anagrafiche` (`routes/anagrafiche-registri.ts`, stato in

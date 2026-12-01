@@ -142,6 +142,7 @@ model Tenant {
   allegatiCampo         AllegatoCampo[]
   sessioniFirmaRentri   FirSessioneFirmaRentri[]
   eventiFirRentri       FirEventoRentri[]
+  destinatariSuccessiviFir FirDestinatarioSuccessivo[]
   accessiPesa           AccessoPesa[]
   pesate                Pesata[]
   rettifichePeso        RettificaPeso[]
@@ -603,6 +604,7 @@ model FIR {
   allegatiRentri FIRAllegatoRentri[]
   sessioniFirmaRentri FirSessioneFirmaRentri[]
   eventiRentri        FirEventoRentri[]
+  destinatariSuccessivi FirDestinatarioSuccessivo[]
 
   /// FIR in viaggio P7: origine di questo FIR (se e' figlio di un trasbordo parziale) e figli che ne derivano.
   trasbordoOrigine FIR?  @relation("TrasbordoParziale", fields: [rentriTrasbordoOrigineFirId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_trasbordo_origine_fkey")
@@ -5536,4 +5538,36 @@ model FirEventoRentri {
   @@unique([id, tenantId], map: "fir_eventi_rentri_id_tenant_id_key")
   @@index([tenantId, firId, createdAt], map: "fir_eventi_rentri_fir_idx")
   @@map("fir_eventi_rentri")
+}
+
+/// Destinatario SUCCESSIVO di un FIR RENTRI respinto o accettato parzialmente (FIR in viaggio, P8): snapshot di cio'
+/// che l'ente ha accettato con `POST /{numero_fir}/destinatario`. NON sostituisce il destinatario del FIR (che resta
+/// quello firmato all'emissione): il FIR ne conserva piu' di uno, in ordine. Nasce SOLO dopo l'esito positivo
+/// dell'ente. `eventoInvioId` (la riga dello storico dell'invio) rende idempotente la scrittura; `annullatoIl`
+/// segna un destinatario tolto dall'ente con un reset prima della firma.
+model FirDestinatarioSuccessivo {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  firId          String    @map("fir_id") @db.Uuid
+  ordine         Int
+  /// Anagrafica di provenienza (riferimento morbido: lo snapshot sopravvive all'anagrafica).
+  destinatarioId String?   @map("destinatario_id") @db.Uuid
+  sedeId         String?   @map("sede_id") @db.Uuid
+  denominazione  String    @db.VarChar(255)
+  codiceFiscale  String?   @map("codice_fiscale") @db.VarChar(20)
+  numIscrSito    String?   @map("num_iscr_sito") @db.VarChar(30)
+  indirizzo      String?   @db.VarChar(500)
+  /// Corpo di dominio inviato all'ente (mai dati di firma).
+  corpo          Json
+  eventoInvioId  String    @map("evento_invio_id") @db.Uuid
+  annullatoIl    DateTime? @map("annullato_il") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fir    FIR    @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_destinatari_successivi_fir_fkey")
+
+  @@unique([firId, tenantId, ordine], map: "fir_destinatari_successivi_ordine_key")
+  @@unique([firId, tenantId, eventoInvioId], map: "fir_destinatari_successivi_evento_key")
+  @@index([tenantId, firId], map: "fir_destinatari_successivi_fir_idx")
+  @@map("fir_destinatari_successivi")
 }

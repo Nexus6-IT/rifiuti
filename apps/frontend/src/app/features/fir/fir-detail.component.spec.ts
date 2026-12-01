@@ -17,7 +17,7 @@ import { FIR, FIRStato } from '../../shared/models/fir.model'
 import { ConfirmationService, MessageService } from 'primeng/api'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { RegistryService } from '../registry/registry.service'
-import { PaginatedResponse, Trasportatore } from '../../shared/models/registry.model'
+import { Destinatario, PaginatedResponse, Trasportatore } from '../../shared/models/registry.model'
 
 /**
  * TDD per la pagina di dettaglio del formulario FIR (R1 Task 4).
@@ -112,6 +112,10 @@ describe('FirDetailComponent', () => {
       'riprendiTrasbordoParziale',
       'firmaTrasbordoParziale',
       'legamiTrasbordoParziale',
+      'indicaNuovoDestinatario',
+      'verificaNuovoDestinatario',
+      'firmaNuovoDestinatario',
+      'destinatariSuccessivi',
       'eventi',
       'ultimoTrasporto',
     ])
@@ -121,6 +125,8 @@ describe('FirDetailComponent', () => {
     rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
       of({ origine: null, figli: [] })
     )
+    // FIR in viaggio P8: default senza destinatari successivi.
+    rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(of({ destinatari: [] }))
     rentriFirLifecycleService.ultimoTrasporto.and.returnValue(of({ trasporto: null }))
     rentriFirLifecycleService.elencaAllegati.and.returnValue(of([]))
     // FIR in viaggio P1: default senza firma in attesa (nessun banner).
@@ -133,7 +139,22 @@ describe('FirDetailComponent', () => {
     rentriFirLifecycleService.azioniDisponibili.and.returnValue(
       of({ stato: 'Emesso', versione: 1, azioni: [] })
     )
-    registryService = jasmine.createSpyObj('RegistryService', ['getTrasportatori'])
+    registryService = jasmine.createSpyObj('RegistryService', [
+      'getTrasportatori',
+      'getDestinatari',
+    ])
+    registryService.getDestinatari.and.returnValue(
+      of({
+        items: [
+          { id: 'de-1', ragioneSociale: 'Recuperi Nord Srl', partitaIVA: '01234567890' },
+          { id: 'de-2', ragioneSociale: 'Smaltimenti Sud Spa', partitaIVA: '09876543210' },
+        ],
+        total: 2,
+        page: 1,
+        limit: 100,
+        totalPages: 1,
+      } as unknown as PaginatedResponse<Destinatario>)
+    )
     registryService.getTrasportatori.and.returnValue(
       of({
         items: [
@@ -3742,6 +3763,290 @@ describe('FirDetailComponent', () => {
       )
     })
   })
+  describe('Nuovo destinatario (FIR in viaggio P8)', () => {
+    const firLegato: FIR = {
+      ...baseFIR,
+      rentriSyncStatus: 'SYNCED',
+      rentriNumeroFir: 'RENTRI-000889',
+    }
+    const azioni = (...operazioni: string[]) =>
+      of({
+        stato: 'RespintoAccettatoParzialmente',
+        versione: 1,
+        azioni: operazioni.map(operazione => ({ operazione, verbo: operazione })),
+      })
+    const el = (): HTMLElement => fixture.nativeElement
+    const INDICA = '[data-testid="fir-detail-rentri-indica-nuovo-destinatario"]'
+    const BANNER_FIRMA = '[data-testid="fir-detail-firma-destinatario-successivo-banner"]'
+    const BANNER_VERIFICA = '[data-testid="fir-detail-destinatario-successivo-verifica"]'
+    const LISTA = '[data-testid="fir-detail-destinatari-successivi"]'
+    let messageService: MessageService
+
+    const eventoDestinatario = (esito: EventoFirRentri['esito']): EventoFirRentri => ({
+      id: 'ev-nd',
+      operazione: 'NuovoDestinatario',
+      esito,
+      payload: { codice_fiscale: '01234567890', denominazione: 'Recuperi Nord Srl' },
+      dettaglioEnte: null,
+      statoFormularioDopo: null,
+      utenteId: 'u1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    })
+
+    function preparaFirLegato(role: string, fir: FIR, ...operazioni: string[]): void {
+      setup({ role })
+      firService.getFIRById.and.returnValue(of(fir))
+      rentriFirLifecycleService.azioniDisponibili.and.returnValue(azioni(...operazioni))
+      messageService = fixture.debugElement.injector.get(MessageService)
+    }
+
+    it("il pulsante «Nuovo destinatario» nasce SOLO dall'azione NuovoDestinatario dell'ente", () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario', 'Annotazione')
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeTruthy()
+      expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+    })
+
+    it('senza NuovoDestinatario fra le azioni (rifiuto accettato per intero) non compare', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'Annotazione')
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeFalsy()
+    })
+
+    it('un FIR non legato (cartaceo) non lo vede', () => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(baseFIR))
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeFalsy()
+    })
+
+    it('un VIEWER non lo vede', () => {
+      preparaFirLegato('VIEWER', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeFalsy()
+    })
+
+    it('apertura del dialog: carica i destinatari dell anagrafica', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+
+      component.apriDialogNuovoDestinatario(firLegato)
+
+      expect(registryService.getDestinatari).toHaveBeenCalledWith(1, 100)
+      expect(component['destinatarioOpzioni']().map(d => d.id)).toEqual(['de-1', 'de-2'])
+      expect(component['destinatarioDialogVisible']()).toBeTrue()
+      expect(component.nuovoDestinatarioValido()).toBeFalse()
+    })
+
+    it('conferma: invia il destinatario scelto, chiude il dialog e ricarica', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        of({
+          operazione: 'NuovoDestinatario',
+          statoFormulario: 'FirmaDestinatarioSuccessivo',
+          destinatarioLocaleCreato: true,
+          destinatario: { denominazione: 'Recuperi Nord Srl', codiceFiscale: '01234567890' },
+        })
+      )
+      const aggiunge = spyOn(messageService, 'add')
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-1'
+
+      component.confermaNuovoDestinatario()
+
+      expect(rentriFirLifecycleService.indicaNuovoDestinatario).toHaveBeenCalledWith('fir-1', {
+        destinatarioId: 'de-1',
+      })
+      expect(component['destinatarioDialogVisible']()).toBeFalse()
+      expect(aggiunge).toHaveBeenCalledWith(
+        jasmine.objectContaining({
+          severity: 'success',
+          summary: 'Nuovo destinatario inviato a RENTRI',
+        })
+      )
+    })
+
+    it('copia locale non salvata: avviso (warn), l ente ha comunque registrato', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        of({
+          operazione: 'NuovoDestinatario',
+          statoFormulario: null,
+          destinatarioLocaleCreato: false,
+          destinatario: { denominazione: 'X', codiceFiscale: '1' },
+        })
+      )
+      const aggiunge = spyOn(messageService, 'add')
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-2'
+      component.confermaNuovoDestinatario()
+      expect(aggiunge).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'warn' }))
+    })
+
+    it('errore dell ente: il messaggio resta nel dialog e la scelta non si perde', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        throwError(() => ({
+          error: { codice: 'NUOVO_DESTINATARIO_RENTRI_RIFIUTATO', message: "L'ente ha rifiutato." },
+        }))
+      )
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-1'
+
+      component.confermaNuovoDestinatario()
+
+      expect(component['destinatarioDialogVisible']()).toBeTrue()
+      expect(component['destinatarioErrore']()).toContain("L'ente ha rifiutato")
+      expect(component['ndDestinatarioId']).toBe('de-1')
+    })
+
+    it('esito incerto: il dialog si chiude, avviso di verifica, nessun secondo invio', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        throwError(() => ({
+          error: {
+            codice: 'NUOVO_DESTINATARIO_ESITO_INCERTO',
+            message: 'Non sappiamo se l’ente ha registrato il nuovo destinatario.',
+          },
+        }))
+      )
+      const aggiunge = spyOn(messageService, 'add')
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-1'
+
+      component.confermaNuovoDestinatario()
+
+      expect(component['destinatarioDialogVisible']()).toBeFalse()
+      expect(aggiunge).toHaveBeenCalledWith(
+        jasmine.objectContaining({
+          severity: 'warn',
+          summary: 'Esito del nuovo destinatario da verificare',
+        })
+      )
+      expect(rentriFirLifecycleService.indicaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('banner di firma: nasce SOLO se l ente propone la firma per questa azienda; il pulsante firma', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaDestinatarioSuccessivo')
+      rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(
+        of({
+          destinatari: [
+            {
+              ordine: 1,
+              denominazione: 'Recuperi Nord Srl',
+              codiceFiscale: '01234567890',
+              numIscrSito: null,
+              indirizzo: null,
+              annullato: false,
+              creatoIl: '2026-12-01T10:00:00.000Z',
+            },
+          ],
+        })
+      )
+      rentriFirLifecycleService.firmaNuovoDestinatario.and.returnValue(
+        of({ esito: 'COMPLETATA', statoFormulario: 'InserimentoAccettazione' } as any)
+      )
+      fixture.detectChanges()
+
+      const banner = el().querySelector(BANNER_FIRMA)
+      expect(banner).toBeTruthy()
+      expect(banner?.textContent).toContain('Recuperi Nord Srl')
+      ;(
+        el().querySelector(
+          '[data-testid="fir-detail-firma-destinatario-successivo"] button'
+        ) as HTMLButtonElement | null
+      )?.click()
+      expect(rentriFirLifecycleService.firmaNuovoDestinatario).toHaveBeenCalledWith('fir-1')
+    })
+
+    it('senza la firma fra le azioni il banner non c e (la decide l ente, non la UI)', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'Annotazione')
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+    })
+
+    it('«Verifica con l ente» compare con l ultimo invio senza esito e chiude con PRESENTE', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.eventi.and.returnValue(
+        of({ eventi: [eventoDestinatario('INCERTA')] })
+      )
+      rentriFirLifecycleService.verificaNuovoDestinatario.and.returnValue(
+        of({ operazione: 'NuovoDestinatario', esito: 'PRESENTE', destinatarioLocaleCreato: true })
+      )
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_VERIFICA)).toBeTruthy()
+
+      const aggiunge = spyOn(messageService, 'add')
+      component.verificaNuovoDestinatario(firLegato)
+
+      expect(rentriFirLifecycleService.verificaNuovoDestinatario).toHaveBeenCalledWith('fir-1')
+      expect(aggiunge).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'success' }))
+    })
+
+    it('con l invio gia accettato o rifiutato non c e nulla da verificare', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.eventi.and.returnValue(
+        of({ eventi: [eventoDestinatario('ACCETTATA')] })
+      )
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_VERIFICA)).toBeFalsy()
+    })
+
+    it('elenco: il destinatario di partenza resta e i successivi si mostrano in ordine, gli annullati come traccia', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(
+        of({
+          destinatari: [
+            {
+              ordine: 1,
+              denominazione: 'Primo Srl',
+              codiceFiscale: '01234567890',
+              numIscrSito: null,
+              indirizzo: 'Via Roma 1',
+              annullato: true,
+              creatoIl: '2026-12-01T10:00:00.000Z',
+            },
+            {
+              ordine: 2,
+              denominazione: 'Secondo Srl',
+              codiceFiscale: '09876543210',
+              numIscrSito: null,
+              indirizzo: null,
+              annullato: false,
+              creatoIl: '2026-12-01T11:00:00.000Z',
+            },
+          ],
+        })
+      )
+      fixture.detectChanges()
+
+      const sezione = el().querySelector(LISTA)
+      expect(sezione?.textContent).toContain('Impianto SRL')
+      expect(sezione?.textContent).toContain('Primo Srl')
+      expect(sezione?.textContent).toContain('annullato prima della firma')
+      expect(sezione?.textContent).toContain('Secondo Srl')
+    })
+
+    it('senza destinatari successivi la sezione non c e', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      fixture.detectChanges()
+      expect(el().querySelector(LISTA)).toBeFalsy()
+    })
+
+    it('lo storico nomina il nuovo destinatario e la sua firma', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      fixture.detectChanges()
+      expect(component.etichettaEvento('NuovoDestinatario')).toBe('Nuovo destinatario indicato')
+      expect(component.etichettaEvento('AcquisizioneFirmaDestinatarioSuccessivo')).toBe(
+        'Nuovo destinatario firmato'
+      )
+    })
+  })
+
   describe('Trasbordo parziale (FIR in viaggio P7)', () => {
     const firLegato: FIR = {
       ...baseFIR,

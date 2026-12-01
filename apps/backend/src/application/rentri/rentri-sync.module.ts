@@ -87,6 +87,14 @@ import { ProduttorePrismaRepository } from '../../infrastructure/persistence/pro
 import { DestinatarioPrismaRepository } from '../../infrastructure/persistence/destinatario-prisma.repository'
 import { TrasbordoParzialePrismaRepository } from '../../infrastructure/persistence/trasbordo-parziale.repository'
 import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
+import { DestinatariSuccessiviPrismaRepository } from '../../infrastructure/persistence/destinatari-successivi.repository'
+import { NuovoDestinatarioRentriUseCase } from './nuovo-destinatario-rentri.use-case'
+import {
+  IRisolviDestinatarioSuccessivo,
+  RisolviDestinatarioSuccessivo,
+} from './mappatura/risolvi-destinatario-successivo'
+import { RentriNuovoDestinatarioController } from '../../api/rentri/rentri-nuovo-destinatario.controller'
 import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-case'
 
 /**
@@ -224,6 +232,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RentriCredentialController,
     // FIR in viaggio P7: trasbordo parziale (crea il figlio, lo trasmette, lo dichiara sull'origine).
     RentriTrasbordoParzialeController,
+    // FIR in viaggio P8: nuovo destinatario dopo un respingimento (invio, firma, verifica, elenco).
+    RentriNuovoDestinatarioController,
   ],
   providers: [
     FIRPrismaRepository,
@@ -232,6 +242,13 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     { provide: IEventiFirRentriRepository, useClass: EventiFirRentriRepository },
     // FIR in viaggio P7: legame figlio -> origine del trasbordo parziale (colonne `rentri_trasbordo_origine_*`).
     { provide: ITrasbordoParzialeRepository, useClass: TrasbordoParzialePrismaRepository },
+    // FIR in viaggio P8: destinatari successivi di un respingimento (snapshot dopo l'esito dell'ente) e risoluzione
+    // del destinatario scelto dal registro.
+    {
+      provide: IDestinatariSuccessiviRepository,
+      useClass: DestinatariSuccessiviPrismaRepository,
+    },
+    { provide: IRisolviDestinatarioSuccessivo, useClass: RisolviDestinatarioSuccessivo },
     // Costruisce il corpo di POST /formulari dal FIR: legge le anagrafiche
     // dai registri, l'unita' locale del tenant e risolve il codice comune.
     CostruisciPayloadRentri,
@@ -485,7 +502,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         rentriApiClient: RENTRIApiClient,
         sessioni: ISessioniFirmaRentriRepository,
         logger: LoggerService,
-        eventi: IEventiFirRentriRepository
+        eventi: IEventiFirRentriRepository,
+        destinatari: IDestinatariSuccessiviRepository
       ) =>
         new RollbackEResetFirRentriUseCase(
           firRepo,
@@ -493,7 +511,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           rentriApiClient,
           sessioni,
           logger,
-          eventi
+          eventi,
+          destinatari
         ),
       inject: [
         FIRPrismaRepository,
@@ -502,6 +521,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         ISessioniFirmaRentriRepository,
         LoggerService,
         IEventiFirRentriRepository,
+        IDestinatariSuccessiviRepository,
       ],
     },
     // FIR in viaggio P3: firme di partenza (rotta dedicata e legame con «Emetti» / «Presa in carico»).
@@ -799,6 +819,49 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         SorgenteNumeroVidimato,
       ],
     },
+    // FIR in viaggio P8: nuovo destinatario dopo un respingimento (invio dal produttore o dal trasportatore in carico).
+    {
+      provide: NuovoDestinatarioRentriUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        getAzioni: GetAzioniDisponibiliUseCase,
+        rentriApiClient: RENTRIApiClient,
+        completa: CompletaOperazioneConFirmaUseCase,
+        eventi: IEventiFirRentriRepository,
+        logger: LoggerService,
+        sessioni: ISessioniFirmaRentriRepository,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        risolvi: IRisolviDestinatarioSuccessivo,
+        destinatari: IDestinatariSuccessiviRepository
+      ) =>
+        new NuovoDestinatarioRentriUseCase(
+          firRepo,
+          getAzioni,
+          rentriApiClient,
+          completa,
+          eventi,
+          logger,
+          sessioni,
+          moduli,
+          prisma,
+          risolvi,
+          destinatari
+        ),
+      inject: [
+        FIRPrismaRepository,
+        GetAzioniDisponibiliUseCase,
+        RENTRIApiClient,
+        CompletaOperazioneConFirmaUseCase,
+        IEventiFirRentriRepository,
+        LoggerService,
+        ISessioniFirmaRentriRepository,
+        ModuliAttiviService,
+        PrismaService,
+        IRisolviDestinatarioSuccessivo,
+        IDestinatariSuccessiviRepository,
+      ],
+    },
     {
       provide: GestisciSessioneFirmaRentriUseCase,
       useFactory: (
@@ -810,7 +873,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         annotazione: AnnotazioneRentriUseCase,
         sostaTecnica: SostaTecnicaRentriUseCase,
         trasbordoTotale: TrasbordoTotaleRentriUseCase,
-        trasbordoParziale: TrasbordoParzialeRentriUseCase
+        trasbordoParziale: TrasbordoParzialeRentriUseCase,
+        nuovoDestinatario: NuovoDestinatarioRentriUseCase
       ) =>
         new GestisciSessioneFirmaRentriUseCase(
           firRepo,
@@ -821,7 +885,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           annotazione,
           sostaTecnica,
           trasbordoTotale,
-          trasbordoParziale
+          trasbordoParziale,
+          nuovoDestinatario
         ),
       inject: [
         FIRPrismaRepository,
@@ -833,6 +898,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         SostaTecnicaRentriUseCase,
         TrasbordoTotaleRentriUseCase,
         TrasbordoParzialeRentriUseCase,
+        NuovoDestinatarioRentriUseCase,
       ],
     },
     // R3 Task 4 — prima operazione di scrittura reale del ciclo: accettazione

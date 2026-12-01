@@ -42,11 +42,12 @@ import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { AuthService } from '../../core/services/auth.service'
 import { RentriFormulariService } from '../rentri/rentri-formulari.service'
 import { RegistryService } from '../registry/registry.service'
-import { Trasportatore } from '../../shared/models/registry.model'
+import { Destinatario, Trasportatore } from '../../shared/models/registry.model'
 import {
   RentriFirLifecycleService,
   AllegatoFirRentri,
   AzioneRentri,
+  DestinatarioSuccessivoFir,
   EsitoFirmaRemota,
   EventoFirRentri,
   LegamiTrasbordoParziale,
@@ -535,6 +536,51 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </div>
               </div>
             }
+            @if (canFirmareDestinatarioSuccessivo(f)) {
+              <div
+                class="firma-in-attesa"
+                role="status"
+                data-testid="fir-detail-firma-destinatario-successivo-banner"
+              >
+                <p class="firma-in-attesa__testo">
+                  <i class="pi pi-pencil" aria-hidden="true"></i>
+                  Firma RENTRI da completare: il nuovo destinatario {{ destinatarioDaFirmare() }} è
+                  stato registrato presso l'ente ma i suoi dati non sono ancora firmati. Il
+                  destinatario di partenza resta quello del formulario.
+                </p>
+                <div class="row-actions">
+                  <p-button
+                    label="Firma il nuovo destinatario"
+                    icon="pi pi-pencil"
+                    [loading]="firmaInCorso()"
+                    (onClick)="firmaNuovoDestinatario(f)"
+                    data-testid="fir-detail-firma-destinatario-successivo"
+                  />
+                </div>
+              </div>
+            }
+            @if (canVerificareNuovoDestinatario(f)) {
+              <div
+                class="firma-in-attesa"
+                role="status"
+                data-testid="fir-detail-destinatario-successivo-verifica"
+              >
+                <p class="firma-in-attesa__testo">
+                  <i class="pi pi-info-circle" aria-hidden="true"></i>
+                  L'esito dell'invio del nuovo destinatario non è arrivato. WasteFlow non lo reinvia
+                  da solo: controlla con l'ente se il destinatario è stato registrato.
+                </p>
+                <div class="row-actions">
+                  <p-button
+                    label="Verifica con l'ente"
+                    icon="pi pi-refresh"
+                    [loading]="verificaDestinatarioInCorso()"
+                    (onClick)="verificaNuovoDestinatario(f)"
+                    data-testid="fir-detail-destinatario-successivo-verifica-btn"
+                  />
+                </div>
+              </div>
+            }
             @if (canFirmareTrasbordoParziale(f)) {
               <div
                 class="firma-in-attesa"
@@ -873,6 +919,18 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   "
                 />
               }
+              @if (canIndicareNuovoDestinatario(f)) {
+                <p-button
+                  label="Nuovo destinatario"
+                  icon="pi pi-truck"
+                  [outlined]="true"
+                  (onClick)="apriDialogNuovoDestinatario(f)"
+                  data-testid="fir-detail-rentri-indica-nuovo-destinatario"
+                  [attr.aria-label]="
+                    'Indica il nuovo destinatario del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+              }
               @if (canDichiararTrasbordoParziale(f)) {
                 <p-button
                   label="Trasbordo parziale"
@@ -1010,6 +1068,40 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </li>
               }
             </ul>
+          </section>
+        }
+
+        <!-- Destinatari successivi (FIR in viaggio, P8): il destinatario di partenza resta, il FIR li conserva tutti -->
+        @if (destinatariSuccessivi().length > 0) {
+          <section
+            class="surface-card detail-section"
+            aria-label="Destinatari successivi"
+            data-testid="fir-detail-destinatari-successivi"
+          >
+            <h2 class="section-title">Destinatari successivi</h2>
+            <p class="text-tertiary">
+              Dopo un respingimento il formulario può avere altri destinatari. Quello di partenza
+              ({{ f.destinatario?.ragioneSociale }}) resta registrato com'era.
+            </p>
+            <ol>
+              @for (d of destinatariSuccessivi(); track d.ordine) {
+                <li
+                  [attr.data-testid]="'fir-detail-destinatario-successivo-' + d.ordine"
+                  [class.text-tertiary]="d.annullato"
+                >
+                  {{ d.denominazione }}
+                  @if (d.codiceFiscale) {
+                    ({{ d.codiceFiscale }})
+                  }
+                  @if (d.indirizzo) {
+                    , {{ d.indirizzo }}
+                  }
+                  @if (d.annullato) {
+                    <strong> — annullato prima della firma</strong>
+                  }
+                </li>
+              }
+            </ol>
           </section>
         }
 
@@ -1438,6 +1530,70 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           [loading]="trasbordoInCorso()"
           (onClick)="confermaTrasbordoTotale()"
           data-testid="fir-detail-rentri-trasbordo-confirm"
+        />
+      </ng-template>
+    </p-dialog>
+
+    <!-- Nuovo destinatario (FIR in viaggio, P8) -->
+    <p-dialog
+      header="Nuovo destinatario del rifiuto"
+      [(visible)]="destinatarioDialogVisible"
+      [modal]="true"
+      [style]="{ width: '34rem' }"
+      data-testid="fir-detail-rentri-destinatario-dialog"
+    >
+      <div class="accettazione-form">
+        <p class="text-tertiary">
+          Il rifiuto è stato respinto o accettato solo in parte: indica a quale altro destinatario
+          va consegnato. Il destinatario di partenza resta registrato; il nuovo si aggiunge al
+          formulario solo dopo l'esito positivo dell'ente e i suoi dati vanno firmati.
+        </p>
+        <div class="form-field">
+          <label for="nd-destinatario">Nuovo destinatario *</label>
+          <p-dropdown
+            inputId="nd-destinatario"
+            [options]="destinatarioOpzioni()"
+            optionLabel="ragioneSociale"
+            optionValue="id"
+            placeholder="Seleziona un destinatario"
+            [filter]="true"
+            filterBy="ragioneSociale"
+            [(ngModel)]="ndDestinatarioId"
+            data-testid="fir-detail-rentri-destinatario-scelta"
+          ></p-dropdown>
+          @if (destinatarioOpzioniTotale() > destinatarioOpzioni().length) {
+            <small class="text-tertiary" data-testid="fir-detail-rentri-destinatario-troncato">
+              Mostrati i primi {{ destinatarioOpzioni().length }} destinatari su
+              {{ destinatarioOpzioniTotale() }}.
+            </small>
+          }
+          <small class="text-tertiary"
+            >Dati e indirizzo (sede predefinita) si leggono dall'anagrafica.</small
+          >
+        </div>
+        @if (destinatarioErrore()) {
+          <small
+            class="form-error"
+            role="alert"
+            data-testid="fir-detail-rentri-destinatario-errore"
+            >{{ destinatarioErrore() }}</small
+          >
+        }
+      </div>
+      <ng-template pTemplate="footer">
+        <p-button
+          label="Annulla"
+          severity="secondary"
+          [text]="true"
+          (onClick)="destinatarioDialogVisible.set(false)"
+          data-testid="fir-detail-rentri-destinatario-cancel"
+        />
+        <p-button
+          label="Invia a RENTRI"
+          [disabled]="!nuovoDestinatarioValido()"
+          [loading]="destinatarioInCorso()"
+          (onClick)="confermaNuovoDestinatario()"
+          data-testid="fir-detail-rentri-destinatario-confirm"
         />
       </ng-template>
     </p-dialog>
@@ -2174,6 +2330,17 @@ export class FirDetailComponent implements OnInit {
   /** `datetime-local` (ora locale, senza fuso): all'ente parte l'istante in UTC. */
   protected tbInizio = ''
 
+  // --- Nuovo destinatario (FIR in viaggio, P8) ---
+  protected readonly destinatarioDialogVisible = signal(false)
+  protected readonly destinatarioInCorso = signal(false)
+  protected readonly verificaDestinatarioInCorso = signal(false)
+  protected readonly destinatarioErrore = signal<string | null>(null)
+  protected readonly destinatarioOpzioni = signal<Destinatario[]>([])
+  protected readonly destinatarioOpzioniTotale = signal(0)
+  /** Destinatari successivi del FIR (sola lettura, nessuna chiamata all'ente). */
+  protected readonly destinatariSuccessivi = signal<DestinatarioSuccessivoFir[]>([])
+  protected ndDestinatarioId: string | null = null
+
   // --- Trasbordo parziale (FIR in viaggio, P7) ---
   protected readonly parzialeDialogVisible = signal(false)
   protected readonly parzialeInCorso = signal(false)
@@ -2397,6 +2564,15 @@ export class FirDetailComponent implements OnInit {
           })
         } else {
           this.legamiTrasbordo.set(null)
+        }
+        // Destinatari successivi (P8): il destinatario di partenza resta, il FIR li conserva tutti (silenzioso se fallisce).
+        if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
+          this.rentriFirLifecycleService.destinatariSuccessivi(fir.id).subscribe({
+            next: r => this.destinatariSuccessivi.set(r.destinatari),
+            error: () => this.destinatariSuccessivi.set([]),
+          })
+        } else {
+          this.destinatariSuccessivi.set([])
         }
         if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
           this.rentriFirLifecycleService.azioniDisponibili(fir.id).subscribe({
@@ -2632,6 +2808,9 @@ export class FirDetailComponent implements OnInit {
       this.canFirmareTrasbordoTotale(fir) ||
       this.trasbordoInAttesaDelNuovo(fir) ||
       this.canVerificareTrasbordoTotale(fir) ||
+      this.canIndicareNuovoDestinatario(fir) ||
+      this.canFirmareDestinatarioSuccessivo(fir) ||
+      this.canVerificareNuovoDestinatario(fir) ||
       this.canDichiararTrasbordoParziale(fir) ||
       this.canFirmareTrasbordoParziale(fir) ||
       this.canAnnullareRentri(fir) ||
@@ -3343,6 +3522,187 @@ export class FirDetailComponent implements OnInit {
     })
   }
 
+  // --- Nuovo destinatario (FIR in viaggio, P8) ---
+
+  /** Il pulsante nasce SOLO da `/azioni` (`NuovoDestinatario`), per un FIR legato, un ruolo abilitato e senza una firma gia' in attesa. */
+  canIndicareNuovoDestinatario(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.haOperazioneRentri('NuovoDestinatario') &&
+      !this.sessioneFirma()
+    )
+  }
+
+  /** La firma la propone l'ente per il CF dell'azienda (`/azioni`): chi puo' firmare lo decide lui, non la UI. */
+  canFirmareDestinatarioSuccessivo(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.haOperazioneRentri('AcquisizioneFirmaDestinatarioSuccessivo') &&
+      !this.sessioneFirma()
+    )
+  }
+
+  /** Il destinatario in attesa di firma (l'ultimo non annullato), per il testo del banner. */
+  protected destinatarioDaFirmare(): string {
+    const d = [...this.destinatariSuccessivi()].reverse().find(x => !x.annullato)
+    return d ? `«${d.denominazione}»` : ''
+  }
+
+  /** «Verifica con l'ente» c'e' finche' l'ultimo invio nostro e' senza esito, qualunque cosa proponga `/azioni`. */
+  canVerificareNuovoDestinatario(fir: FIR): boolean {
+    return !!fir.rentriNumeroFir && this.canManageRENTRI() && this.destinatarioDaVerificare()
+  }
+
+  /** L'esito dell'ultimo invio e' ignoto (INVIATA/INCERTA): come il backend, si guarda l'ultimo `NuovoDestinatario`. */
+  protected destinatarioDaVerificare(): boolean {
+    for (const e of this.eventi()) {
+      if (e.operazione === 'NuovoDestinatario')
+        return e.esito === 'INVIATA' || e.esito === 'INCERTA'
+    }
+    return false
+  }
+
+  apriDialogNuovoDestinatario(_fir: FIR): void {
+    this.ndDestinatarioId = null
+    this.destinatarioErrore.set(null)
+    this.destinatarioOpzioni.set([])
+    this.destinatarioOpzioniTotale.set(0)
+    this.destinatarioDialogVisible.set(true)
+    // Il nuovo destinatario si sceglie dal registro dell'azienda (dati e indirizzo letti dal backend).
+    this.registryService.getDestinatari(1, 100).subscribe({
+      next: r => {
+        this.destinatarioOpzioni.set(r.items)
+        this.destinatarioOpzioniTotale.set(r.total ?? r.items.length)
+      },
+      error: () =>
+        this.destinatarioErrore.set(
+          "Impossibile caricare l'elenco dei destinatari dall'anagrafica: chiudi e riprova."
+        ),
+    })
+  }
+
+  nuovoDestinatarioValido(): boolean {
+    return (
+      !!this.ndDestinatarioId &&
+      this.destinatarioOpzioni().some(d => d.id === this.ndDestinatarioId)
+    )
+  }
+
+  confermaNuovoDestinatario(): void {
+    const fir = this.fir()
+    if (!fir || !this.nuovoDestinatarioValido() || this.destinatarioInCorso()) return
+    this.destinatarioInCorso.set(true)
+    this.destinatarioErrore.set(null)
+    this.rentriFirLifecycleService
+      .indicaNuovoDestinatario(fir.id, { destinatarioId: this.ndDestinatarioId as string })
+      .subscribe({
+        next: esito => {
+          this.destinatarioInCorso.set(false)
+          this.destinatarioDialogVisible.set(false)
+          this.messageService.add({
+            severity: esito.destinatarioLocaleCreato ? 'success' : 'warn',
+            summary: 'Nuovo destinatario inviato a RENTRI',
+            detail: esito.destinatarioLocaleCreato
+              ? `L'ente ha registrato «${esito.destinatario.denominazione}»: ora vanno firmati i suoi dati.`
+              : "L'ente ha registrato il nuovo destinatario, ma qui non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
+          })
+          this.reload()
+        },
+        error: err => {
+          this.destinatarioInCorso.set(false)
+          if (this.codiceErrore(err) === 'NUOVO_DESTINATARIO_ESITO_INCERTO') {
+            // Esito ignoto: niente secondo invio a caldo; la verifica con l'ente si chiede dal pulsante.
+            this.destinatarioDialogVisible.set(false)
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Esito del nuovo destinatario da verificare',
+              detail: this.extractError(err, "L'esito del nuovo destinatario non è noto."),
+              life: 12000,
+            })
+            this.reload()
+            return
+          }
+          // Il messaggio resta nel dialog: la scelta fatta non si perde.
+          this.destinatarioErrore.set(
+            this.extractError(err, "Errore nell'invio del nuovo destinatario a RENTRI")
+          )
+          this.reload()
+        },
+      })
+  }
+
+  verificaNuovoDestinatario(fir: FIR): void {
+    if (this.verificaDestinatarioInCorso()) return
+    this.verificaDestinatarioInCorso.set(true)
+    this.rentriFirLifecycleService.verificaNuovoDestinatario(fir.id).subscribe({
+      next: esito => {
+        this.verificaDestinatarioInCorso.set(false)
+        const messaggi = {
+          PRESENTE:
+            esito.destinatarioLocaleCreato === false
+              ? {
+                  severity: 'warn',
+                  detail:
+                    "L'ente ha registrato il nuovo destinatario, ma qui non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
+                }
+              : {
+                  severity: 'success',
+                  detail:
+                    "L'ente ha registrato il nuovo destinatario: è stato aggiunto al formulario.",
+                },
+          ASSENTE: {
+            severity: 'warn',
+            detail:
+              "L'ente non mostra nessun nuovo destinatario: l'invio è chiuso come non riuscito e puoi indicarlo di nuovo.",
+          },
+          ALTRO_DESTINATARIO: {
+            severity: 'warn',
+            detail:
+              "L'ente non mostra il destinatario inviato dalla tua azienda: l'invio è chiuso come non riuscito. Controlla il formulario sul portale RENTRI prima di indicarlo di nuovo.",
+          },
+          NIENTE_DA_VERIFICARE: {
+            severity: 'info',
+            detail: 'Non c’è nessun invio da verificare.',
+          },
+        } as const
+        this.messageService.add({ summary: 'Verifica con l’ente', ...messaggi[esito.esito] })
+        this.reload()
+      },
+      error: err => {
+        this.verificaDestinatarioInCorso.set(false)
+        this.messageService.add({
+          severity: 'warn',
+          summary: 'Verifica con l’ente non conclusa',
+          detail: this.extractError(err, 'Impossibile verificare il nuovo destinatario con l’ente'),
+          life: 10000,
+        })
+        this.reload()
+      },
+    })
+  }
+
+  firmaNuovoDestinatario(fir: FIR): void {
+    this.firmaInCorso.set(true)
+    this.rentriFirLifecycleService.firmaNuovoDestinatario(fir.id).subscribe({
+      next: esito => {
+        this.firmaInCorso.set(false)
+        this.mostraEsitoFirma(esito)
+        this.reload()
+      },
+      error: err => {
+        this.firmaInCorso.set(false)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile firmare il nuovo destinatario su RENTRI'),
+        })
+        this.reload()
+      },
+    })
+  }
+
   // --- Trasbordo parziale (FIR in viaggio, P7) ---
 
   /** Il pulsante nasce SOLO da `/azioni` (`TrasbordoParziale`), per un FIR legato, un ruolo abilitato e senza una firma gia' in attesa. */
@@ -3882,6 +4242,10 @@ export class FirDetailComponent implements OnInit {
         return 'Trasbordo totale dichiarato'
       case 'AcquisizioneFirmaTrasbordoTotale':
         return 'Trasbordo totale firmato'
+      case 'NuovoDestinatario':
+        return 'Nuovo destinatario indicato'
+      case 'AcquisizioneFirmaDestinatarioSuccessivo':
+        return 'Nuovo destinatario firmato'
       default:
         return operazione
     }

@@ -41,6 +41,10 @@ describe('GestisciSessioneFirmaRentriUseCase', () => {
       firma: jest.fn().mockResolvedValue({ esito: 'IN_ATTESA', handle: 'h-tp' }),
       riprendiPrenotazione: jest.fn().mockResolvedValue(undefined),
     }
+    const nuovoDestinatario = {
+      firma: jest.fn().mockResolvedValue({ esito: 'IN_ATTESA', handle: 'h-nd' }),
+      riprendiInvio: jest.fn().mockResolvedValue({ esito: 'IN_ATTESA', handle: 'h-nd' }),
+    }
     const useCase = new GestisciSessioneFirmaRentriUseCase(
       { findById: jest.fn().mockResolvedValue(fir) } as any,
       sessioni,
@@ -50,7 +54,8 @@ describe('GestisciSessioneFirmaRentriUseCase', () => {
       annotazione as any,
       sostaTecnica as any,
       trasbordoTotale as any,
-      trasbordoParziale as any
+      trasbordoParziale as any,
+      nuovoDestinatario as any
     )
     const sessione = await sessioni.apriInAttesa({
       tenantId: TENANT,
@@ -72,6 +77,7 @@ describe('GestisciSessioneFirmaRentriUseCase', () => {
       sostaTecnica,
       trasbordoTotale,
       trasbordoParziale,
+      nuovoDestinatario,
     }
   }
 
@@ -464,6 +470,50 @@ describe('GestisciSessioneFirmaRentriUseCase', () => {
       expect(esito).toEqual({ esito: 'IN_ATTESA', handle: 'h-tt-inv' })
     })
   })
+  describe('nuovo destinatario (FIR in viaggio P8)', () => {
+    it('riprendi su DESTINATARIO_SUCCESSIVO passa da NuovoDestinatarioRentriUseCase.firma, non dal ciclo comune', async () => {
+      const { useCase, completa, nuovoDestinatario, sessione } =
+        await ambiente('DESTINATARIO_SUCCESSIVO')
+
+      const esito = await useCase.riprendi({
+        firId: 'fir-1',
+        tenantId: TENANT,
+        sessioneId: sessione.id,
+        utenteId: 'u1',
+        correlationId: 'c1',
+      })
+
+      expect(nuovoDestinatario.firma).toHaveBeenCalledWith({
+        firId: 'fir-1',
+        tenantId: TENANT,
+        utenteId: 'u1',
+        nuovaSessione: undefined,
+        correlationId: 'c1',
+      })
+      expect(completa.execute).not.toHaveBeenCalled()
+      expect(esito).toEqual({ esito: 'IN_ATTESA', handle: 'h-nd' })
+    })
+
+    it('la prenotazione dell invio (NUOVO_DESTINATARIO_INVIO) non e un banner e si riprende da riprendiInvio', async () => {
+      const { useCase, completa, nuovoDestinatario, sessione } = await ambiente(
+        'NUOVO_DESTINATARIO_INVIO'
+      )
+      expect(await useCase.inAttesa('fir-1', TENANT)).toBeNull()
+
+      await useCase.riprendi({
+        firId: 'fir-1',
+        tenantId: TENANT,
+        sessioneId: sessione.id,
+        utenteId: 'u1',
+      })
+
+      expect(nuovoDestinatario.riprendiInvio).toHaveBeenCalledWith(
+        expect.objectContaining({ sessioneId: sessione.id })
+      )
+      expect(completa.execute).not.toHaveBeenCalled()
+    })
+  })
+
   describe('trasbordo parziale (FIR in viaggio P7)', () => {
     it('riprendi su TRASBORDO_PARZIALE passa da TrasbordoParzialeRentriUseCase.firma, non dal ciclo comune', async () => {
       const { useCase, completa, trasbordoTotale, trasbordoParziale, sessione } =

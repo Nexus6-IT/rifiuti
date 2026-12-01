@@ -142,6 +142,14 @@ describe('tabelle figlie: tenant_id coerente col padre (Postgres reale)', () => 
           await tx.$executeRawUnsafe(
             `ALTER TABLE "fir_eventi_rentri" DROP CONSTRAINT "fir_eventi_rentri_fir_fkey"`
           )
+          // E i destinatari successivi di un respingimento (FIR in viaggio P8).
+          await tx.$executeRawUnsafe(
+            `ALTER TABLE "fir_destinatari_successivi" DROP CONSTRAINT "fir_destinatari_successivi_fir_fkey"`
+          )
+          // E il legame figlio -> origine del trasbordo parziale (FIR in viaggio P7, FK su `firs` stessa).
+          await tx.$executeRawUnsafe(
+            `ALTER TABLE "firs" DROP CONSTRAINT "firs_trasbordo_origine_fkey"`
+          )
           await tx.$executeRawUnsafe(`DROP INDEX "firs_id_tenant_id_key"`)
           await tx.$executeRawUnsafe(`DROP INDEX "autorizzazioni_impianto_id_tenant_id_key"`)
 

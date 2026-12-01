@@ -97,7 +97,9 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // 105 dalla riconciliazione dell'import (I8): `rapporti_riconciliazione`, `campioni_riconciliazione` e
     // `verbali_riconciliazione`, provate per nome in
     // `application/migrazione/riconciliazione/riconciliazione.schema.postgres.spec.ts`.
-    expect(righe.length).toBe(105)
+    // 106 dal FIR in viaggio (P8): `fir_destinatari_successivi`, provata in
+    // `application/rentri/destinatari-successivi.postgres.spec.ts`.
+    expect(righe.length).toBe(106)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

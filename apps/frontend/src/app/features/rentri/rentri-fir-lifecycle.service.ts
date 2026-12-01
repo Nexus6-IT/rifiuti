@@ -142,6 +142,44 @@ export interface EsitoVerificaTrasbordoTotale {
   trattaLocaleCreata?: boolean
 }
 
+/** Corpo di `POST /rentri/fir/:id/destinatario-successivo` (FIR in viaggio, P8): il nuovo destinatario dal registro. */
+export interface DatiNuovoDestinatario {
+  destinatarioId: string
+  /** Sede del destinatario, se diversa da quella predefinita del registro. */
+  sedeId?: string
+}
+
+/** Esito di `POST /rentri/fir/:id/destinatario-successivo`: la firma si chiede a parte (banner o pulsante). */
+export interface EsitoNuovoDestinatario {
+  operazione: 'NuovoDestinatario'
+  /** Stato riletto dall'ente dopo l'invio (`FirmaDestinatarioSuccessivo`); null se la rilettura non e' riuscita. */
+  statoFormulario: string | null
+  /** `false` se l'ente ha accettato ma la copia locale del destinatario non si e' potuta salvare qui. */
+  destinatarioLocaleCreato: boolean
+  destinatario: { denominazione: string; codiceFiscale: string }
+}
+
+/** Esito di `POST /rentri/fir/:id/destinatario-successivo/verifica` («Verifica con l'ente»). */
+export interface EsitoVerificaNuovoDestinatario {
+  operazione: 'NuovoDestinatario'
+  /** `PRESENTE`: l'ente ha il destinatario; `ASSENTE`: non risulta e l'invio e' chiuso; altrimenti nulla da verificare. */
+  esito: 'PRESENTE' | 'ASSENTE' | 'ALTRO_DESTINATARIO' | 'NIENTE_DA_VERIFICARE'
+  /** Solo con `PRESENTE`: `false` se la copia locale non si e' potuta salvare. */
+  destinatarioLocaleCreato?: boolean
+}
+
+/** Un destinatario successivo del FIR (il destinatario di partenza non e' qui). */
+export interface DestinatarioSuccessivoFir {
+  ordine: number
+  denominazione: string
+  codiceFiscale: string | null
+  numIscrSito: string | null
+  indirizzo: string | null
+  /** Tolto dall'ente prima della firma: resta come traccia. */
+  annullato: boolean
+  creatoIl: string
+}
+
 /**
  * Corpo di `POST /rentri/fir/:id/trasbordo-parziale` (FIR in viaggio, P7). Il soggetto che invia e' sempre l'azienda
  * selezionata. I dati di trasporto e di colli del FIGLIO sono facoltativi: con tutti nasce pronto per la firma.
@@ -455,6 +493,50 @@ export class RentriFirLifecycleService {
     return this.http.post<EsitoFirmaRemota>(
       `${this.API_URL}/${firId}/firma-trasbordo-parziale`,
       payload
+    )
+  }
+
+  /**
+   * «Nuovo destinatario» (FIR in viaggio, P8): dopo un respingimento il produttore o il trasportatore che ha in
+   * carico il rifiuto indica un nuovo destinatario dal registro. Il soggetto che invia e' sempre l'azienda
+   * selezionata (lo mette il backend).
+   */
+  indicaNuovoDestinatario(
+    firId: string,
+    dati: DatiNuovoDestinatario
+  ): Observable<EsitoNuovoDestinatario> {
+    return this.http.post<EsitoNuovoDestinatario>(
+      `${this.API_URL}/${firId}/destinatario-successivo`,
+      dati
+    )
+  }
+
+  /** «Verifica con l'ente»: chiude un invio di nuovo destinatario rimasto senza esito. Nessun nuovo invio, nessuna firma. */
+  verificaNuovoDestinatario(
+    firId: string,
+    payload: { correlationId?: string } = {}
+  ): Observable<EsitoVerificaNuovoDestinatario> {
+    return this.http.post<EsitoVerificaNuovoDestinatario>(
+      `${this.API_URL}/${firId}/destinatario-successivo/verifica`,
+      payload
+    )
+  }
+
+  /** «Firma il nuovo destinatario»: lo decide l'ente con `/azioni` (lo verifica il backend prima della richiesta). */
+  firmaNuovoDestinatario(
+    firId: string,
+    payload: { nuovaSessione?: boolean } = {}
+  ): Observable<EsitoFirmaRemota> {
+    return this.http.post<EsitoFirmaRemota>(
+      `${this.API_URL}/${firId}/firma-destinatario-successivo`,
+      payload
+    )
+  }
+
+  /** Destinatari successivi del FIR (il destinatario di partenza resta quello del FIR): sola lettura. */
+  destinatariSuccessivi(firId: string): Observable<{ destinatari: DestinatarioSuccessivoFir[] }> {
+    return this.http.get<{ destinatari: DestinatarioSuccessivoFir[] }>(
+      `${this.API_URL}/${firId}/destinatari-successivi`
     )
   }
 
