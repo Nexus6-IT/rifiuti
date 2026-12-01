@@ -60,10 +60,13 @@ export interface OpzioniPercorso {
 export async function preparaPercorsoSdi(
   owner: PrismaClient,
   creati: Creato[],
-  o: OpzioniPercorso
+  o: OpzioniPercorso,
+  /** Chiamata appena creata l'azienda: permette la pulizia anche se la preparazione poi fallisce. */
+  siCreata?: (azienda: AziendaDiTest) => void
 ): Promise<PercorsoSdi> {
   const periodo = periodoDiProva()
   const azienda = await creaAziendaDiTest(owner, o.titolo, 'ENTERPRISE')
+  siCreata?.(azienda)
   const tok = {
     admin: await tokenAzienda(azienda, 'admin'),
     operator: await tokenAzienda(azienda, 'operator'),
@@ -197,29 +200,62 @@ export async function consegnaNotifica(
   expect(r.status, `webhook ${n.tipo}`).toBe(200)
 }
 
+export interface TrasmissioneDb {
+  stato: string
+  id_provider: string | null
+}
+
+/** Trasmissioni del documento dalla piu' vecchia alla piu' recente (client del proprietario, senza RLS). */
+export function trasmissioniDi(
+  owner: PrismaClient,
+  documentoId: string
+): Promise<TrasmissioneDb[]> {
+  return owner.$queryRawUnsafe<TrasmissioneDb[]>(
+    `SELECT stato::text, id_provider FROM trasmissioni_sdi WHERE documento_id = $1::uuid ORDER BY created_at ASC`,
+    documentoId
+  )
+}
+
+/** Notifiche registrate per il documento, in ordine di registrazione. */
+export function notificheDi(
+  owner: PrismaClient,
+  documentoId: string
+): Promise<{ tipo: string; esito_committente: string | null; codici_errore: string[] }[]> {
+  return owner.$queryRawUnsafe(
+    `SELECT n.tipo, n.esito_committente, n.codici_errore
+       FROM notifiche_sdi n JOIN trasmissioni_sdi t ON t.id = n.trasmissione_id
+      WHERE t.documento_id = $1::uuid ORDER BY n.created_at ASC, n.id ASC`,
+    documentoId
+  )
+}
+
 /**
- * Attende (sondando l'API leggera, mai ricaricando la pagina: il throttler per IP risponderebbe 429
- * e la UI resterebbe senza permessi) che l'ultima trasmissione del documento arrivi a uno degli stati.
+ * Attende che l'ultima trasmissione del documento arrivi a uno degli stati, leggendo dal database con
+ * il client del proprietario: nessuna richiesta HTTP, quindi nessun contributo al throttler per IP
+ * (100/min condivisi con i browser degli altri worker, che sui 429 non riprovano).
  */
 export async function attendiStatoSdi(
-  token: string,
+  owner: PrismaClient,
   documentoId: string,
   stati: string[],
   timeoutMs = 120_000
 ): Promise<void> {
   const fine = Date.now() + timeoutMs
-  let ultimo = ''
+  let ultimo = '(nessuna)'
   while (Date.now() < fine) {
-    const r = await ok<{ trasmissioni: { stato: string }[] }>(
-      'GET',
-      `/documenti-fattura/${documentoId}/sdi`,
-      token
-    )
-    ultimo = r.trasmissioni[0]?.stato ?? '(nessuna)'
+    const t = await trasmissioniDi(owner, documentoId)
+    ultimo = t[t.length - 1]?.stato ?? '(nessuna)'
     if (stati.includes(ultimo)) return
-    await new Promise(res => setTimeout(res, 3_000))
+    await new Promise(res => setTimeout(res, 2_000))
   }
   throw new Error(
     `trasmissione di ${documentoId} non arrivata a ${stati.join('|')} (ultimo: ${ultimo})`
   )
+}
+
+/** Parte progressiva di un numero documento (ultimo gruppo di cifre di `numeroTesto`). */
+export function progressivo(numeroTesto: string): number {
+  const m = /(\d+)\D*$/.exec(numeroTesto)
+  if (!m) throw new Error(`numero documento senza progressivo: «${numeroTesto}»`)
+  return Number(m[1])
 }

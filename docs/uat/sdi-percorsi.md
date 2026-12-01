@@ -22,7 +22,7 @@ Passi: 1. dalla lista documenti selezionare il documento e «Invia allo SDI», c
 job d'invio. 3. consegnare la ricevuta di consegna (RC) sul webhook.
 Risultato atteso: il documento diventa emesso al momento dell'accodamento; il badge passa a «Inviata»,
 poi a «Consegnata»; nel dettaglio la cronologia mostra «Ricevuta di consegna» ed esito fiscale
-«Fattura emessa». Una trasmissione sola, `id_provider` del fake.
+«Fattura emessa». Una trasmissione sola (contata sul database), `id_provider` del fake.
 Pulizia: vedi sopra.
 Automazione: `percorsi-completi.spec.ts` › «1. definitiva -> invio -> ricevuta di consegna».
 
@@ -30,7 +30,7 @@ Automazione: `percorsi-completi.spec.ts` › «1. definitiva -> invio -> ricevut
 Precondizioni: cliente con codice univoco ufficio di 6 caratteri; configurazione con firma dal provider.
 Passi: 1. verificare che il documento sia FPA12. 2. inviarlo dalla lista. 3. consegnare RC e poi NE EC01.
 Risultato atteso: stato finale «Accettata» (l'esito del committente vince sulla consegna), esito
-fiscale «Fattura emessa», cronologia con «Ricevuta di consegna» e «Esito del committente — Accettata».
+fiscale «Fattura emessa», cronologia con «Ricevuta di consegna» e «Esito del committente — Accettata»; sul database le notifiche sono RC e NE con esito EC01.
 Senza la firma dal provider l'invio di una FPA12 è saltato con `FIRMA_NON_DISPONIBILE` (coperto dai
 test Postgres di `invio-sdi.service`).
 Automazione: `percorsi-completi.spec.ts` › «2. fattura alla PA (FPA12) -> RC + esito committente EC01».
