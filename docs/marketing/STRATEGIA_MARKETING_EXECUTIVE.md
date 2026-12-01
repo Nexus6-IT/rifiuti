@@ -73,7 +73,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 
 | Competitor | Quota Mercato | Pricing | Gap Identificato |
 |-----------|---------------|---------|------------------|
-| **gestionale concorrente (Zucchetti)** | 35% leader | Non pubblico (stimato 200-500€/mese) | No app mobile, UX complessa, lock-in ecosystem Zucchetti |
+| **gestionale concorrente** | 35% leader | Non pubblico (stimato 200-500€/mese) | No app mobile, UX complessa, lock-in di ecosistema |
 | **Rifiutoo (Sfridoo)** | 15% challenger | Trasparente (79-199€/mese) | Solo produttori iniziali, analytics limitati, no marketplace |
 | **Ambiente.it ECOS** | 20% utility/grandi | Enterprise (>500€/mese) | Sovradimensionato per micro-PMI, tempi implementazione lunghi |
 | **QuiRifiutiPro (Buffetti)** | 8% PMI | 49-149€/mese | Funzionalità base, innovazione limitata, no mobile nativo |

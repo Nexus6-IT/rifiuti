@@ -3,7 +3,7 @@
 **Data**: 2026-11-03
 **Stato**: design da approvare, da pianificare
 **Base**: master `01790cf`, worktree `rifiuti-wt-rentri-registro`
-**Origine**: roadmap `legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §4.3 (con §4.4, §4.5, §9) e dossier `.superpowers/sdd/2026-11-03-seguiti-4-2b/dossier-4-3.md`.
+**Origine**: roadmap `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §4.3 (con §4.4, §4.5, §9) e dossier `.superpowers/sdd/2026-11-03-seguiti-4-2b/dossier-4-3.md`.
 
 Convenzioni del documento. «Decisione di Graziano» = presa il 03/11/2026, vincolante. «Scelta dell'orchestratore» = scelta di progetto da confermare in revisione. I riferimenti `file:riga` sono verificati su `01790cf`. `schema` = `apps/backend/prisma/schema.prisma`; i percorsi `src/...` sono sotto `apps/backend/`.
 
@@ -39,7 +39,7 @@ Perché ora: la 4.1 (cliente e contratto) e la 4.2 (listino con elenchi e righe)
 - Nessun «cliente di riferimento X» del gestionale precedente (decisione 6).
 - Nessun campo «riferimento rifiuto» (`RIFER`) sul registro o sul FIR. Si usano le righe con riferimento vuoto o `?` (decisione 12) e la scelta manuale della riga.
 - Nessun lordo e nessun volume dal registro: il movimento ha solo `quantity` e `unit`. Lordo da pesate è 4.8a.
-- Nessuna importazione del marcatore «fatturato» dalle installazioni gestionale precedente: è la 3.8. La 4.3 prevede solo lo stato.
+- Nessuna importazione del marcatore «fatturato» dalle installazioni del gestionale precedente: è la 3.8. La 4.3 prevede solo lo stato.
 - Nessuna sovrascrittura del flag `fatturabile` di una causale di sistema da parte dell'azienda (decisione 14).
 - Nessuna modifica alle regole di giacenza, abbinamento carichi-scarichi, RENTRI, MUD.
 
@@ -331,7 +331,7 @@ Altrimenti non nasce nessuna riga. La proposta si ricalcola anche su richiesta (
 2. Se il FIR non porta a un cliente, o il movimento non ha FIR: nessuna proposta di cliente. Motivo `SENZA_CLIENTE`, e l'avviso `CLIENTE_NON_DA_FIR` se il FIR c'era. L'utente sceglie.
 3. L'utente può sempre cambiare il cliente proposto; la scelta ha `fonte_cliente = UTENTE`.
 
-Non si inventano regole produttore-contro-detentore: gestionale precedente non le documenta (dossier §1.3, §7).
+Non si inventano regole produttore-contro-detentore: il gestionale precedente non le documenta (dossier §1.3, §7).
 
 ### 6.3 Contratto, elenco, riga
 

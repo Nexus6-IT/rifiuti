@@ -49,7 +49,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
         <div class="page-header__titles">
           <h1 class="page-title">Riconciliazione import</h1>
           <p class="page-subtitle">
-            Confronto fra l'archivio gestionale precedente e quanto caricato in WasteFlow. Il
+            Confronto fra l'archivio del gestionale precedente e quanto caricato in WasteFlow. Il
             rapporto si genera con
             <code>migrazione:riconcilia</code>; qui si controllano i confronti, si accettano le
             differenze con un motivo, si da l'esito al campione, si carica il verbale firmato e si

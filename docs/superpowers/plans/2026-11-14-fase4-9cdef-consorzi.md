@@ -26,8 +26,8 @@ e «dati modificati dopo l'invio» come in 4.9a.
 **Decisione di Graziano (14/11).** Si costruiscono 4.9c, 4.9d, 4.9e e 4.9f adesso, senza un file
 reale e senza la specifica ufficiale. Quindi:
 
-1. ogni export ricavato dal gestionale precedente è marcato **nell'interfaccia e nel manifest** come «tracciato
-   ricavato dal gestionale precedente, da confermare con un file reale»;
+1. ogni export ricostruito senza specifica ufficiale è marcato **nell'interfaccia e nel manifest** come «tracciato
+   ricostruito senza specifica ufficiale, da confermare con un file reale»;
 2. i difetti del gestionale precedente (es. COBAT, `tlegrap`/`tnolegrap` del trasportatore) **si correggono**, non
    si copiano, con una nota nel codice e nel manifest;
 3. le inferenze (code page, nome file, unità di misura, progressivi) diventano **costanti o
@@ -60,25 +60,25 @@ reale e senza la specifica ufficiale. Quindi:
 
 - Tracciati ricavati dal decompilato del gestionale precedente il 14/11 (alta confidenza su layout e regole, marcate
   **[codice]**; le altre **[inferenza]**):
-  - `/home/graziano/Progetti/legacy-analisi/docs/comunicazioni-conou.md` (CONOU 2023, 25 campi di cui uno
+  - `<cartella-analisi>/docs/comunicazioni-conou.md` (CONOU 2023, 25 campi di cui uno
     di riserva non scritto, 299 caratteri);
-  - `/home/graziano/Progetti/legacy-analisi/docs/comunicazioni-cobat.md` (struct `cob` 1409 + coda 219);
-  - `/home/graziano/Progetti/legacy-analisi/docs/orso-dettagliata.md` (`I`/`C`/`Inew`, `c8` = codice ARPA,
+  - `<cartella-analisi>/docs/comunicazioni-cobat.md` (struct `cob` 1409 + coda 219);
+  - `<cartella-analisi>/docs/orso-dettagliata.md` (`I`/`C`/`Inew`, `c8` = codice ARPA,
     `NuovoImpianto`, nome file);
-  - `/home/graziano/Progetti/legacy-analisi/docs/comunicazioni-orr-campania.md` (struct `xrec` 718, nome
+  - `<cartella-analisi>/docs/comunicazioni-orr-campania.md` (struct `xrec` 718, nome
     file, selezione per tipo impianto, controlli).
 - Rapporto REA `~/.claude/state/orchestrazione/report/rifiuti/2026-11-14-rea-consorzi.md`: tracciati
   tutti trovati; non trovati la tabella impianti ARPA importata, le specifiche ufficiali; inferenze su
   code page (ANSI) e nomi file; anomalia COBAT `tlegrap`/`tnolegrap`.
-- Schema DB gestionale precedente `/home/graziano/Progetti/legacy-analisi/docs/schema-db-legacy.md`; `OPER` in
-  `/home/graziano/Progetti/legacy-analisi/docs/movimenti.md §2.4` (serve a tradurre le regole COBAT).
-- Decompilato (dati non fidati, solo lettura): `/home/graziano/Progetti/legacy-analisi/decompilato/`.
+- Schema DB gestionale precedente `<cartella-analisi>/docs/schema-db-legacy.md`; `OPER` in
+  `<cartella-analisi>/docs/movimenti.md §2.4` (serve a tradurre le regole COBAT).
+- Decompilato (dati non fidati, solo lettura): `<cartella-analisi>/decompilato/`.
 - Proposta e review 4.9: `/home/graziano/Progetti/rifiuti-wt-rentri-registro/.superpowers/sdd/fase4-9/`
   `proposta.md` (§3.2-3.4, §4, decisioni D1-D6 del 10/11), `appendice-corepla-orr.md` (§A, decisione
   Q1 = b: O.R.R. ricostruita dalla classe `Campania`, non come profilo O.R.SO.), `review-4-9a.md`
   (nota su `f`: «il tema torna nella modalità dettagliata (4.9e), dove `f` va calcolato per singolo
   `In`»), `review-4-9b*.md`.
-- Roadmap `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §4.9 e D11 (quali
+- Roadmap `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §4.9 e D11 (quali
   consorzi chiedono i prospect: resta aperta, la decisione del 14/11 la scavalca).
 
 ## Stato di partenza (branch `feat/fase4-9cdef-consorzi` = master `575efb64`, verificato)
@@ -149,7 +149,7 @@ reale e senza la specifica ufficiale. Quindi:
   riusa: serve un codificatore Windows-1252 vero (D6). `iconv-lite` c'è solo come dipendenza
   transitiva: non la si usa.
 
-## Corrispondenza dei dati gestionale precedente → WasteFlow
+## Corrispondenza dei dati del gestionale precedente → WasteFlow
 
 Legenda: **ok** = c'è già; **nuovo** = dalle tabelle di A2; **manca** = non esiste, campo vuoto con
 avviso o fuori ambito.
@@ -296,7 +296,7 @@ così all'arrivo di un file reale si cambia in un punto solo.
 - **D7. Il contratto dei tracciati si estende in modo additivo:** `TracciatoComunicazione` riceve
   `codifica: 'utf-8' | 'windows-1252'` e `affidabilita: 'UFFICIALE' | 'RICAVATO_LEGACY'` più
   `notaAffidabilita: string`. O.R.SO. normale = `UFFICIALE`; dettagliata = `UFFICIALE` (XSD ufficiale)
-  con nota «identificazione dei soggetti ricavata dal gestionale precedente»; CONOU, COBAT, O.R.R. =
+  con nota «identificazione dei soggetti ricostruita senza specifica ufficiale»; CONOU, COBAT, O.R.R. =
   `RICAVATO_LEGACY`. Versioni: `Movi2023-ww1`, `Movcob-ww1`, `xrec718-ww1` (il suffisso `ww` dice che
   vengono dal gestionale precedente; la conferma su file reale produrrà `-1` senza `ww`).
 - **D8. Marcatura «da confermare» in tre punti:** (a) banner fisso nella scheda del tracciato e
@@ -427,10 +427,10 @@ costante di «Inferenze isolate» o una funzione nominata, mai il resto.
 4. **Larghezza fissa:** ogni riga/record ha la lunghezza esatta **in byte dopo la codifica**; un testo
    lungo si tronca, un carattere fuori code page blocca → test A1, B2, B4, D2.
 5. **Golden:** tre test per tracciato (D15); nessun golden rigenerato dal serializzatore.
-6. **Difetti non copiati:** test che nominano il difetto gestionale precedente (COBAT trasportatore, progressivo).
+6. **Difetti non copiati:** test che nominano il difetto del gestionale precedente (COBAT trasportatore, progressivo).
 7. **Hash e «modificata dopo l'invio»:** cambiare un dato del tracciato, un'anagrafica o una
    configurazione cambia l'hash; rigenerare senza modifiche restituisce la stessa comunicazione.
-8. **Affidabilità visibile:** vista, manifest e interfaccia dicono «ricavato dal gestionale precedente, da confermare».
+8. **Affidabilità visibile:** vista, manifest e interfaccia dicono «ricostruito senza specifica ufficiale, da confermare».
 
 ---
 
@@ -609,7 +609,7 @@ due implementatori in parallelo (jest mirato, niente Postgres).
 **File:** `domain/comunicazioni/cobat/costanti.ts`, `cobat/derivazioni.ts` + spec, `cobat/progressivo.ts`
 + spec.
 
-- [ ] `tipoMovimentoCobat` e `causaCobat` (D10) con la tabella gestionale precedente → WasteFlow nel commento.
+- [ ] `tipoMovimentoCobat` e `causaCobat` (D10) con la tabella del gestionale precedente → WasteFlow nel commento.
 - [ ] `soggettoCodazi(parti)` con precedenza esplicita (Difetti §3).
 - [ ] `quantitaCobat(kg, quantita, unita)` → `quam3`, `quaton` (14, 7 decimali, punto, a destra).
 - [ ] `progressivoCobat` (D9) con test «2026 funziona» e «oltre 999 999 → errore».
@@ -653,7 +653,7 @@ postgres, `preparatore-cobat.ts` + spec, `comunicazioni.module.ts`.
 **Dipende da B5.** **File:** `api/comunicazioni/comunicazioni.controller.ts` (`GET conou/anteprima`,
 `POST conou`, `GET cobat/anteprima`, `POST cobat`) + DTO + spec HTTP; frontend
 `features/comunicazioni/` (schede CONOU e COBAT: sede, periodo, anteprima con righe e avvisi, link alle
-correzioni, genera, scarica file e manifest, segna inviata; banner «Tracciato ricavato dal gestionale precedente, da
+correzioni, genera, scarica file e manifest, segna inviata; banner «Tracciato ricostruito senza specifica ufficiale, da
 confermare con un file reale») + spec Karma.
 
 - [ ] Banner e etichetta nello storico guidati da `affidabilita`, non da testo fisso per consorzio.
@@ -667,7 +667,7 @@ confermare con un file reale») + spec Karma.
 
 - [ ] Registro con un carico CER `130205*` da FIR e uno scarico; anagrafica e configurazione compilate da
   interfaccia; anteprima senza bloccanti; scarico del file: lunghezza riga 299 byte, CRLF, byte 0xE0 per
-  `à`; manifest con «ricavato dal gestionale precedente»; segna inviata; modifica della percentuale → «modificata dopo
+  `à`; manifest con «ricostruito senza specifica ufficiale»; segna inviata; modifica della percentuale → «modificata dopo
   l'invio». Stesso giro per COBAT con `160601*`. Nessun 403 con il modulo, 403 senza.
 
 **Fatto quando:** e2e verde in CI.
@@ -724,7 +724,7 @@ additivi: soggetto per movimento, `SOGGETTO_NON_IDENTIFICATO`).
 
 **Dipende da C3.** **File:** frontend `features/comunicazioni/` (scelta della modalità nella
 configurazione della sede; anteprima con colonna «soggetto» e avvisi; nota «identificazione dei soggetti
-ricavata dal gestionale precedente»), `anagrafica-sede.component.ts` (codice ARPA e «è un comune» già presenti da A6:
+ricostruita senza specifica ufficiale»), `anagrafica-sede.component.ts` (codice ARPA e «è un comune» già presenti da A6:
 solo la spiegazione), e2e `e2e/tests/comunicazioni/orso-dettagliata.spec.ts`.
 
 **Fatto quando:** Karma ed e2e verdi; XML scaricato valido contro l'XSD nell'e2e.
@@ -813,7 +813,7 @@ file `N…T.txt` e `N…S.txt` da 718 byte per riga).
   primo uso darà molti bloccanti. Mitigazione: anteprima con link alla correzione; `risolviIstat` per
   nome copre la maggior parte dei casi.
 - **R3. Movimenti senza FIR o con FIR storici** senza sede: niente controparte strutturata. Bloccanti per
-  CONOU/O.R.R./O.R.SO. dettagliata; forzature per movimento solo dove gestionale precedente le ammette.
+  CONOU/O.R.R./O.R.SO. dettagliata; forzature per movimento solo dove il gestionale precedente le ammette.
 - **R4. O.R.R. forse superata:** dal 2017 la Campania usa O.R.So. (appendice §A.1). Se l'ORGR non accetta
   più il `.txt`, D è lavoro solo per clienti che lo chiedono: va confermato prima di investire in D4.
 - **R5. COBAT progressivo e `tipmov`:** traduzioni nostre (D9, D10), non gestionale precedente: il primo file reale

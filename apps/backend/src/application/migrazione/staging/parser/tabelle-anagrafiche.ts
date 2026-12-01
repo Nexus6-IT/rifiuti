@@ -2,7 +2,7 @@ import { RecordTabellaEstesa } from '../../../../domain/migrazione/legacy/record
 import { EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
- * Parser minimi delle tabelle del catalogo esteso (pezzo I1 dell'import gestionale precedente):
+ * Parser minimi delle tabelle del catalogo esteso (pezzo I1 dell'import dal gestionale precedente):
  * `CLIFOR`, `SEDI LEGALI`, `UNITA LOCALI`, `AUTORIZZAZIONI`, `AUTOMEZZI`, `AUTISTI`,
  * `MAGAZZINI RIFIUTI`, `NUMERAZIONI`, `RENrelazioniIniziali`, `RENesportazioni`,
  * `XRENTRIFORMULARI`, `XRENTRIFIRTRASMESSI`, `CONTRATTI`, `ELENCHIADDEB`, `ADDEBCON`,

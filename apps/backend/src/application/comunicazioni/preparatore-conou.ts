@@ -41,8 +41,8 @@ const PERCENTUALE_OLIO_MANCANTE_MAX = PERCENTUALE_OLIO_MASSIMA / 100
 
 const DIFFERENZE = [
   'OLIOtiporif (tabella CER -> prodotti) nel gestionale precedente e` definita e mai usata: qui valida il prodotto e propone il predefinito.',
-  'ISTAT del comune di lunghezza 3: gestionale precedente lo esporta lo stesso su conferma, qui e` un errore bloccante (nessun file con errori noti).',
-  'La sostituzione «bonifica» (detentore -> comune di raccolta) non e` dedotta dal movimento: solo con causale B e comune di raccolta indicati esplicitamente. Come gestionale precedente cambia CAP, indirizzo, civico, provincia, comune e ISTAT; CF, partita IVA, ragione sociale e ATECO restano quelli del detentore.',
+  'ISTAT del comune di lunghezza 3: il gestionale precedente lo esporta lo stesso su conferma, qui e` un errore bloccante (nessun file con errori noti).',
+  'La sostituzione «bonifica» (detentore -> comune di raccolta) non e` dedotta dal movimento: solo con causale B e comune di raccolta indicati esplicitamente. Come il gestionale precedente cambia CAP, indirizzo, civico, provincia, comune e ISTAT; CF, partita IVA, ragione sociale e ATECO restano quelli del detentore.',
   'Valori vuoti: campo di spazi (il gestionale precedente scrive uno spazio e poi riempie, stesso risultato).',
 ]
 
@@ -224,7 +224,7 @@ export class PreparatoreConou implements PreparatoreTracciato<DatiFileConou, Con
       } else if (prodotto.fuoriTabella) {
         info(
           'PRODOTTO_FUORI_TABELLA',
-          'Il prodotto scelto non e` fra quelli ammessi per il CER nella tabella ricavata dal gestionale precedente.'
+          'Il prodotto scelto non e` fra quelli ammessi per il CER nella tabella ricostruita senza specifica ufficiale.'
         )
       }
       const x100 = percentualeConou(percentualeOlioEffettiva(m.cer, d, config))
@@ -251,7 +251,7 @@ export class PreparatoreConou implements PreparatoreTracciato<DatiFileConou, Con
         cfDetentore: cf,
         cap: raccolta && comuneRaccolta?.cap ? comuneRaccolta.cap : (sede?.cap ?? ''),
         partitaIva: piva,
-        // Come gestionale precedente (ComuCou:3248-3268): la bonifica non cambia la ragione sociale.
+        // Come il gestionale precedente (ComuCou:3248-3268): la bonifica non cambia la ragione sociale.
         ragioneSociale: sede?.ditta.ragioneSociale ?? '',
         indirizzo: raccolta?.indirizzo ?? sede?.via ?? '',
         civico: raccolta ? (raccolta.civico ?? '-') : (sede?.civico ?? ''),

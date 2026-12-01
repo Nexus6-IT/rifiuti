@@ -1,4 +1,4 @@
-# Runbook dell'import gestionale precedente: dal pacchetto al database
+# Runbook dell'import dal gestionale precedente: dal pacchetto al database
 
 Percorso completo (pezzo I2). Prima: consegna dei dati e staging (`consegna-dati-cliente.md`,
 `formato-staging-legacy.md`). Qui: staging -> pacchetto -> caricamento. Formati in

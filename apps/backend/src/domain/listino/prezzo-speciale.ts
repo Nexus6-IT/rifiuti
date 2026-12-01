@@ -281,7 +281,7 @@ const quantitaTesto = (v: Prisma.Decimal): string => D(arrotonda(v.toFixed(), 3)
  *   negativa e' un errore.
  * Perche': la stessa quantita' non si fattura mai due volte. In piu', `validaScaglioni`
  * rifiuta una fascia `D`/`W` seguita da `A`/`X` (Q7), che duplicherebbe la quantita' alta.
- * Import 3.8: le tabelle gestionale precedente `...E` e quelle "da data" con `B`/`C`/`D` fatturano meno che in
+ * Import 3.8: le tabelle del gestionale precedente `...E` e quelle "da data" con `B`/`C`/`D` fatturano meno che in
  * gestionale precedente, e quelle con `D`/`W` seguita da `A`/`X` non si importano: il rapporto d'import
  * deve segnalarlo.
  */

@@ -598,7 +598,7 @@ export class ComunicazioniTracciatoService implements ComunicazioniTracciatoPort
     })
     if (!r) throw new ComunicazioneNonTrovataError()
     const t = this.tracciatoDiRiga(r)
-    // Un tracciato ricavato dal gestionale precedente non si segna inviato senza la conferma esplicita (Q2). Se e'
+    // Un tracciato ricostruito senza specifica ufficiale non si segna inviato senza la conferma esplicita (Q2). Se e'
     // gia' inviato la richiesta e' idempotente e non serve.
     if (
       r.stato === 'GENERATA' &&

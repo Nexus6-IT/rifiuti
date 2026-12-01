@@ -13,7 +13,7 @@ le annotazioni **vigenti**. In più la versione 2 dell'hash dell'annotazione,
 concatenato per registro e anno, con una verifica della catena.
 
 **Fonti.**
-- Roadmap `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md` §F2-3
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-3
   (decisione 2026-10-24: rettifica su anno già presentato al MUD consentita come
   nuova annotazione, con avviso esplicito).
 - Contratto RENTRI `docs/contracts/rentri/dati-registri.yaml`: rettifica e

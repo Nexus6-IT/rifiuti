@@ -26,7 +26,7 @@ import {
 /**
  * Serializzatore O.R.R. Campania (4.9f D2): record da 718 caratteri (CRLF compreso), uno per
  * movimento. Le sezioni C, D, E ripetono il blocco soggetto; i campi `00000000` sono i riservati
- * del gestionale precedente. Tracciato ricavato dal gestionale precedente: da confermare con un file reale.
+ * del gestionale precedente. Tracciato ricostruito senza specifica ufficiale: da confermare con un file reale.
  */
 
 const RISERVATO = '00000000'
@@ -279,7 +279,7 @@ export const TracciatoOrr: TracciatoComunicazione<DatiFileOrr> = {
   codifica: CODIFICA_ORR,
   affidabilita: 'RICAVATO_LEGACY',
   notaAffidabilita:
-    'Tracciato ricavato dal gestionale precedente (classe Campania, record da 718 caratteri), da confermare con un file reale: non esiste una specifica ufficiale verificata e dal 2017 la Campania usa O.R.So.',
+    'Tracciato ricostruito senza specifica ufficiale (classe Campania, record da 718 caratteri), da confermare con un file reale: non esiste una specifica ufficiale verificata e dal 2017 la Campania usa O.R.So.',
   validaDati: validaFileOrr,
   serializza: serializzaFileOrr,
 }

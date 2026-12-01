@@ -77,7 +77,7 @@ R1..R13/D1..D15 se Recupero/Smaltimento), `/operatore/registri/{identificativo}`
 nessuna rotta `registri` (solo operatore/siti/status, `:179-310`).
 
 **XML e firma.**
-- XSD: solo nella cartella gestionale precedente (`~/Progetti/legacy-analisi/docs/rentri/xsd/rentri-{common,enum,
+- XSD: solo nella cartella gestionale precedente (`<cartella-analisi>/docs/rentri/xsd/rentri-{common,enum,
   movimenti,registri}-1.0.xsd`), non nel repo. `xmllint-wasm 5.3.0` è già dipendenza (validatore
   XSD di FatturaPA, `src/infrastructure/fatturapa/valida-xsd.ts`, con `xmldsig-core-schema.xsd`).
 - Nessuna canonicalizzazione C14N nel repo. `src/infrastructure/rentri/xfir/costruisci-asice.ts`
@@ -96,9 +96,9 @@ mostra solo i conteggi per stato (`ImpostazioniRegistro.perStato`, `nonTrasmessi
 **RLS.** `src/infrastructure/persistence/rls-catalogo.postgres.spec.ts:83` `toBe(88)`; ultima
 migration `20261118100000_movimenti_sede_controparte`.
 
-## 3. Comportamento gestionale precedente da replicare
+## 3. Comportamento del gestionale precedente da replicare
 
-Fonti: `~/Progetti/legacy-analisi/docs/rentri.md` §3-5, `rentri/02-endpoint-e-flussi.md` §1.4 e §2a,
+Fonti: `<cartella-analisi>/docs/rentri.md` §3-5, `rentri/02-endpoint-e-flussi.md` §1.4 e §2a,
 `rentri/04-confronto-con-rifiuti.md` righe 5, 6, 11, `conservazione-documenti.md` §2.1.
 
 1. **Registri** (`RentriService.cs:40-323`): elenco per sito (`uso_locale`, `chiuso`), apertura
@@ -118,7 +118,7 @@ Fonti: `~/Progetti/legacy-analisi/docs/rentri.md` §3-5, `rentri/02-endpoint-e-f
 4. **Firma "R"**: XMLDSig enveloped `ecdsa-sha256` con la chiave del certificato RENTRI; il chiamante
    conserva `Hash` (DigestValue del `Reference URI=""`) e `DataCreazione` come prossimo `Ref` della
    catena. Firma "Z" (default) = registro in chiaro a Zucchetti DigitalHub: **da non replicare**.
-5. **Da non ripetere**: copia di ogni invio a Nica (`rentri.md` §4.1), registro in chiaro a terzi
+5. **Da non ripetere**: copia di ogni invio al fornitore (`rentri.md` §4.1), registro in chiaro a terzi
    (§4.3), esiti non letti e ritrasmissioni (§5, già evitati da F2-9).
 
 **Norma (fonti secondarie, da verificare su Normattiva):** registro = documento informatico XML
@@ -402,7 +402,7 @@ flowchart LR
 
 - **R1. Catena dei digest non verificata su fonte primaria.** Il significato di `Ref`
   (digest del `Reference URI="#eREGI-CS-0"` + `DataRichiesta`, poi `DigestValue` del
-  `Reference URI=""` delle esportazioni) viene dal codice gestionale precedente e da note di rilascio, non dalla
+  `Reference URI=""` delle esportazioni) viene dal codice del gestionale precedente e da note di rilascio, non dalla
   documentazione RENTRI (`docs.rentri.gov.it` non raggiungibile da qui). La fake lo replicherà come
   ipotesi: va provato con `/valida` sul demo prima dei clienti (Q6).
 - **R2. C14N.** Inclusive vs exclusive e trattamento dei namespace dell'eREGI incorporato: errore

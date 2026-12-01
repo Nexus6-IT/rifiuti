@@ -1,5 +1,5 @@
 # Genera orr-sintetico.txt e orr-campi.json SENZA usare il serializzatore (D15).
-# Offset e lunghezze (1-based) copiati dalla tabella di `legacy-analisi/docs/comunicazioni-orr-campania.md` §5.
+# Offset e lunghezze (1-based) copiati dalla tabella di `<cartella-analisi>/docs/comunicazioni-orr-campania.md` §5.
 # Uso: python3 genera-golden.py   (dalla cartella __fixtures__)
 import json
 

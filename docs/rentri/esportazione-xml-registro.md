@@ -49,7 +49,7 @@ dalla prima.
 - **409** registro non collegato o con la chiusura in corso; file rifiutato in catena; catena non
   coerente. In particolare: *«ci sono annotazioni precedenti non incluse in nessuna esportazione»* =
   un'annotazione con numero o anno già esportato è stata registrata dopo l'esportazione (per esempio
-  un import gestionale precedente di un anno già esportato). **Non si ripara dal pannello**: serve l'assistenza.
+  un import dal gestionale precedente di un anno già esportato). **Non si ripara dal pannello**: serve l'assistenza.
 - **422** certificato RENTRI mancante, o annotazioni che non producono un XML valido (nessun file salvato).
 - **502** l'eREGI scaricato da RENTRI non è utilizzabile.
 

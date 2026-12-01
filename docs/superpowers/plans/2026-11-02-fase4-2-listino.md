@@ -38,8 +38,8 @@ a sinistra, tavola delle righe come la `tavola` del gestionale precedente a dest
 **Tech stack.** NestJS 10 + Prisma 5.22 + PostgreSQL 16 (RLS FORCE); Angular 17 + PrimeNG 17.18;
 jest, Karma, Playwright (solo in CI).
 
-**Spec.** `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.2; 4.3-4.4
-solo per sapere cosa **non** fare), §4 (3.8), §10. Come lo fa gestionale precedente: `contratti.md` §3
+**Spec.** `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.2; 4.3-4.4
+solo per sapere cosa **non** fare), §4 (3.8), §10. Come lo fa il gestionale precedente: `contratti.md` §3
 (`[ELENCHIADDEB]`, `[ADDEBCON]`), §6-§7; `fatturazione.md` §4 (colonne lette dalla fatturazione,
 `speciale`, minimi, acconti, provvigioni), §6, §8; `movimenti.md` §3.5. Forma e convenzioni:
 `docs/superpowers/plans/2026-11-01-fase4-1-contratto-cliente.md` (decisioni D3-D30, vincoli globali,
@@ -132,7 +132,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
   contrattuale: si porta il `TPROV` S/L del gestionale precedente (E8). Il calcolo delle provvigioni maturate è
   di 4.4.
 - **Adeguamento ISTAT**: clausola contrattuale (indice FOI o altro concordato; per gli appalti
-  pubblici revisione dei prezzi, art. 60 D.Lgs. 36/2023). gestionale precedente non scarica indici: l'operatore
+  pubblici revisione dei prezzi, art. 60 D.Lgs. 36/2023). il gestionale precedente non scarica indici: l'operatore
   digita le percentuali per mese di inizio del contratto (E24). Si fa uguale.
 - **Arrotondamento**: importi a 2 decimali, metà per eccesso in valore assoluto (`Format("0.00")` di
   VB.NET sui `decimal`, E9); la FatturaPA tollera 1 centesimo fra `PrezzoTotale` e il prodotto.
@@ -146,7 +146,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
   qui si valida solo la forma, nessuna esistenza (D5); significato di `array[4]` dei riferimenti
   CIG/CUP dell'elenco (E3).
 
-## Evidenze gestionale precedente
+## Evidenze del gestionale precedente
 
 Sorgenti decompilati con ilspycmd 9.1 (runtime .NET 8) dalle DLL estratte con `geax` (memoria
 `gestionale precedente-installer-gea`), in
@@ -181,17 +181,17 @@ Osservazione, **D** = Deduzione, **I** = Ignoto.
 | E18 | O. Contratto allegato: nella riga "Nei contratti allegati non e' possibile inserire codici CER" e "… solo tipi di addebito che iniziano con T"; nella form del contratto, allegare un contratto che ha addebiti di tipo diverso da `T` → "Questo contratto non puo' essere un contratto allegato perche' ha addebiti di tipo diverso da T" | `ADDEBCON.cs:5557`, `:5657`; `Contratti.cs:4886-4898` | D17 |
 | E19 | O. Scadenze dei fissi: 12 date `ggmmaa`, anno `??` = ogni anno; "Periodo scadenze" (MP, BA/BP, TA/TP, QA/QP, SA/SP, AA/AP, DA/DP anticipato/posticipato, XA extra aggiuntiva, XD extra detrazione, YC extra nota di credito) con periodo extra "dal … al …"; calendario automatico mensile/bimestrale/trimestrale/quadrimestrale/semestrale dalla prima data (con `??` la prima data nel primo periodo dell'anno); la scadenza si fattura solo dentro le date del contratto e nell'anno | `ADDEBCON.cs:4378-4382`, `:6772-6874`, `:10979-11062` | D14 |
 | E20 | O. "Provvigioni" del contratto (`IMPOSTAP`): "In TUTTI gli addebiti del presente contratto, ad eccezione degli addebiti con prezzo SPECIALE, verra' impostata la provvigione qui indicata" (percentuale + tipo S/L), con avviso del numero di righe speciali; stessa form in modalità sconto: sostituisce lo sconto `vecchio` con `nuovo` nelle righe non speciali che hanno quello | `IMPOSTAP.cs:335`, `:345`, `:467-494`, `:616-644`; `Contratti.cs:7018`, `:9005-9022` | D19 |
-| E21 | O. Modifica automatica prezzi dei contratti (F12): aggiornamento 1) + %, 2) + importo, 3) − %, 4) − importo, 5) sostituzione IVA; filtri: addebito, CER, cliente, riferimento, prezzo attuale (stringa, "10 e 10,00 sono considerati diversi"), anche prezzi zero, solo minimi fatturabili, tipi di prezzo P/S, tipi di addebito, categorie di addebito, CCR, tipi e categorie di contratto, categorie e zone del cliente, date di inizio e di scadenza del contratto, contratti e addebiti specificati, fissi con prima scadenza, NOTA3 e codici 101-499/500 (NICA); anteprima ed export Excel facoltativi; avviso di copia di sicurezza; precisione = decimali del prezzo (minimo 2) per le percentuali, fino a 6 per gli importi; risultato negativo → errore; aggiorna `PREZZO` o `SOMMA` o le fasce di `SPECIAL`; **non atomico** (riga per riga, "Operazione non conclusa completamente" con l'ultimo aggiornato) | `frmaggprezzi.cs:1529-2285`, `:1675`, `:2600-2850`, `:3149-3621` (`:3612`), `:3623-3741` | D20 |
+| E21 | O. Modifica automatica prezzi dei contratti (F12): aggiornamento 1) + %, 2) + importo, 3) − %, 4) − importo, 5) sostituzione IVA; filtri: addebito, CER, cliente, riferimento, prezzo attuale (stringa, "10 e 10,00 sono considerati diversi"), anche prezzi zero, solo minimi fatturabili, tipi di prezzo P/S, tipi di addebito, categorie di addebito, CCR, tipi e categorie di contratto, categorie e zone del cliente, date di inizio e di scadenza del contratto, contratti e addebiti specificati, fissi con prima scadenza, NOTA3 e codici 101-499/500 ; anteprima ed export Excel facoltativi; avviso di copia di sicurezza; precisione = decimali del prezzo (minimo 2) per le percentuali, fino a 6 per gli importi; risultato negativo → errore; aggiorna `PREZZO` o `SOMMA` o le fasce di `SPECIAL`; **non atomico** (riga per riga, "Operazione non conclusa completamente" con l'ultimo aggiornato) | `frmaggprezzi.cs:1529-2285`, `:1675`, `:2600-2850`, `:3149-3621` (`:3612`), `:3623-3741` | D20 |
 | E22 | O. Variazione prezzi dell'archivio: stessi 5 tipi, filtri per addebito, categoria, tipo, **listini 1-6**, export Excel | `frmaggprezzigenerali.cs:453-693`, `:1061`, `:1092` | D21 |
 | E23 | O. Le righe di massa toccano anche i contratti temporanei e fornitori con la stessa form (`tempor`) | `frmaggprezzi.cs:2478-2489` | D30 (solo clienti) |
 | E24 | O. Adeguamento ISTAT (doppio clic su "Tipo di aggiornamento", solo clienti): griglia dei mesi di inizio dei contratti (`substring(datai,1,6)`), escluso l'anno dell'archivio e, a scelta, anche il precedente; una percentuale per mese, < 100, **non crescente** nel tempo ("I valori delle percentuali non sono in ordine decrescente."); applica a prezzi > 0 non speciali e alle fasce delle righe dei tipi scelti, per **tutti** i contratti iniziati in quel mese: il campo "Incr. ISTAT" del contratto **non** è letto; risultato ≤ 0 → errore; non atomico | `frmaggprezzi.cs:3956-4005`; `frmaggprezziistat.cs:162-176`, `:197-266`, `:368-460`, `:505-527` | D22 |
 | E25 | O. Incolla un elenco da un altro cliente o contratto: **sostituisce** le righe dell'elenco corrente (conferma), non su sé stesso, non ricopia `M…`, `$…` e `N…` con conguaglio (avviso), e non ricopia i marcatori; varianti CNA (regola 03), "Applica ad altri clienti" (F11), "Copia addebiti"/"Incolla addebiti ricopiati" (F9/F7), "Incolla da contratto temporaneo" (F12), "Sposta qui addebiti di altri contratti" (regola 12) | `ELENCHIaddeb.cs:1928-1934`, `:3932-4040`, `:4269-4336`, `:4357-4373`, `:2847-2871`; `CopiaElencoAddebiti.cs:446-745` | D18 |
-| E26 | O. Funzioni nascoste o per installazione nella riga: "A tutti" (Ctrl+PgDn: inserisce la riga in ogni elenco che non ha l'addebito), "Righe di rimando" e "Qualsiasi CER" (regola 11), dati proposti NICA, scadenza bloccante (regola 05, `FrmAddebitiScaduti`), ricerca avanzata | `ADDEBCON.cs:10040-10046`, `:9380-9400`, `:7855-7900`, `:10702-10708`, `:4849`; `FrmAddebitiScaduti.cs:259-277` | D30 |
+| E26 | O. Funzioni nascoste o per installazione nella riga: "A tutti" (Ctrl+PgDn: inserisce la riga in ogni elenco che non ha l'addebito), "Righe di rimando" e "Qualsiasi CER" (regola 11), dati proposti fornitore, scadenza bloccante (regola 05, `FrmAddebitiScaduti`), ricerca avanzata | `ADDEBCON.cs:10040-10046`, `:9380-9400`, `:7855-7900`, `:10702-10708`, `:4849`; `FrmAddebitiScaduti.cs:259-277` | D30 |
 | E27 | O. Riga `V` proposta al movimento solo se il CER del movimento è fra quelli di `C2` (`\CER RIF\`, `\CER Tutti i rif.\`, `\CER Rif. vuoto\`); riga `CER` con `C2` = elenco di codici `V` da proporre con quel CER; la riga del movimento si trova per (`ELENCO`, `ADDEB`, `RIFER`): "Rifiuto non trovato in contratto" | `ADDEBCON.cs:7805-7900`; `legacy04a.cs:14802-14880` | D9 (dati), 4.3 (uso) |
 | E28 | O. "F6 Aggiorna prezzi movimenti" (`Soglia` con `xisprezzi` → `Modificaprezzi`): riporta prezzi CER e `V` dell'elenco nei movimenti, anche non fatturati; "F8 Applica costi ai movimenti" (fornitori) | `ELENCHIaddeb.cs:2066-2078`, `:2080-2104`; `Modificaprezzi.cs:788-983` | Fuori ambito (4.3) |
 | E29 | O. Categorie di addebito, gruppi, centri di costo/ricavo, categorie statistiche e descrizioni condivise stanno in una tabella `Categorie` con colonne per uso (`ADDCAT`, `GRUP`, `CCR`, `CAT1`, `CAT2`, `DEP`); il nuovo codice proposto è il primo libero 001-999 | `ADDEBCON.cs:9721-9760`; `frmaddebiti.cs:2903-3009`; `ELENCHIaddeb.cs:2254-2270` | D4 |
 | E30 | O. Il movimento salva prezzo e sconto nel suo `FOGLIO`: cambiare il listino non cambia i movimenti già registrati (salvo F6) | `fatturazione.md` §4.2 | D16 (listino modificabile su contratto attivo) |
-| E31 | O. Regola 11 (installazione NICA): prezzo 0 sulle righe CER, IVA 22 e quantità a peso proposte, ordinamento per `C3`, colonne nascoste | `ADDEBCON.cs:5627-5634`, `:8789-8793`; `ELENCHIaddeb.cs:1945-1961`, `:2241` | D30 |
+| E31 | O. Regola 11 (installazione del fornitore): prezzo 0 sulle righe CER, IVA 22 e quantità a peso proposte, ordinamento per `C3`, colonne nascoste | `ADDEBCON.cs:5627-5634`, `:8789-8793`; `ELENCHIaddeb.cs:1945-1961`, `:2241` | D30 |
 | E32 | O. La fatturazione legge le righe con `cod, elenco, addeb, rifer, tipo, des, um, iva, provv, tprov, categ, controp, ccr, special, intend, sca1, giaf1, …, condiz, facc, fdet, somma, datac, cfatt, qta, prezzo, sconto, c3, c4` | `fatturazione.md` §4.1 | M2 (nessuna colonna letta dalla fattura resta senza posto) |
 
 ---
@@ -395,19 +395,19 @@ quadrimestrale, semestrale; con anno vuoto la prima data deve cadere nel primo p
 messaggi di E19 riscritti: "Con scadenze mensili e anno vuoto la prima data va in gennaio." ecc.);
 `periodoCompetenza(scadenza, periodoScadenze, anno)` ("Dal 01-mm-aaaa al <fine mese>", anticipato o
 posticipato); `scadenzeNelPeriodo(scadenze, dal, al, contratto)` (dentro le date del contratto e
-dell'intervallo) che 4.4 userà. Il servizio **non** rifiuta scadenze fuori dal contratto (gestionale precedente lo
+dell'intervallo) che 4.4 userà. Il servizio **non** rifiuta scadenze fuori dal contratto (il gestionale precedente lo
 fa solo con la regola 11): la vista le segna "non fatturabile quest'anno".
 
 **D15. Marcatori di fatturazione fuori dalla riga.** `GIAF1-12`, `FACC`, `FDET`, `CFATT` (e il
-residuo di `$D` con `#` che gestionale precedente scala in `PREZZO`, `fatturazione.md` §3.4 p. 3) **non** sono
+residuo di `$D` con `#` che il gestionale precedente scala in `PREZZO`, `fatturazione.md` §3.4 p. 3) **non** sono
 colonne del listino: li scriverà 4.4 in una tabella sua, chiave (riga, scadenza/fase, fattura).
-Motivi: (a) gestionale precedente li deve preservare a mano a ogni modifica della riga (E6, `:9268-9283`); (b) la
+Motivi: (a) il gestionale precedente li deve preservare a mano a ogni modifica della riga (E6, `:9268-9283`); (b) la
 fatturazione scriverebbe sulle righe e farebbe 409 agli operatori che le stanno modificando; (c)
 l'annullo della fattura li toglie per riferimento (`fatturazione.md` §3.6), più semplice su una
 tabella propria. Conseguenza: la copia di un elenco (D18) non ha marcatori da escludere.
 
 **D16. Stato del contratto e listino.** Elenchi e righe si creano, modificano ed eliminano con il
-contratto in `BOZZA`, `ATTIVO`, `SOSPESO`, `SOSPESO_MOVIMENTI` (gestionale precedente cambia i prezzi dei
+contratto in `BOZZA`, `ATTIVO`, `SOSPESO`, `SOSPESO_MOVIMENTI` (il gestionale precedente cambia i prezzi dei
 contratti in corso; i movimenti già registrati hanno il loro prezzo, E30, e 4.3 lo congela); con
 `ANNULLATO` → 409 `LISTINO_NON_MODIFICABILE` "Il listino di un contratto annullato non si
 modifica."; contratto eliminato → 404 su tutte le rotte. Le scritture del listino **non** cambiano
@@ -451,7 +451,7 @@ riferimento, prezzo attuale (per **valore**, non per stringa: "10" e "10,00" son
 — differenza voluta), anche prezzi zero, prezzi normali/speciali, tipi di addebito, categorie di
 addebito, centri di ricavo, tipi e categorie di contratto (4.1 D26), date di inizio e di fine del
 contratto (intervalli), contratti scelti, addebiti scelti, fissi con prima scadenza in una data.
-Esclusi: categoria e zona del cliente (non esistono, 4.1 D5), NOTA3 e codici 101-499/500 (NICA),
+Esclusi: categoria e zona del cliente (non esistono, 4.1 D5), NOTA3 e codici 101-499/500,
 contratti temporanei e fornitori (D30). Sempre esclusi i contratti annullati ed eliminati. Calcolo
 `nuovoPrezzo(prezzo, tipo, valore)` (Task 6): percentuali → precisione = decimali significativi del
 prezzo attuale, minimo 2; importi → fino a 6 decimali; risultato negativo → la riga va in
@@ -580,8 +580,8 @@ master dopo il merge della 4.2a. Ognuna col suo ripristino a mano e il suo parag
 
 **D30. Esclusioni del gestionale precedente (motivate).** Regole per installazione `ControlloRegole` 01 (scheda
 rifiuto obbligatoria), 03 (CNA), 05 (scadenza bloccante dell'addebito, `FrmAddebitiScaduti`), 11
-(NICA: righe di rimando, "qualsiasi CER", tipo ricavo, prezzo 0, applica a F/G/H, ordinamenti), 12
-(sposta addebiti), 4.1 E17; funzioni NICA (proposta dati, "Aggiungi $", "Correzione", NOTA3,
+(fornitore: righe di rimando, "qualsiasi CER", tipo ricavo, prezzo 0, applica a F/G/H, ordinamenti), 12
+(sposta addebiti), 4.1 E17; funzioni del fornitore (proposta dati, "Aggiungi $", "Correzione", NOTA3,
 contratti 500, esclusione degli elenchi con `$`), autodemolitori, import "procedure da Contatti"
 (`C001A05`); "A tutti" nascosto (E26: inserisce una riga in ogni elenco dell'azienda senza
 anteprima); listini dei contratti temporanei e fornitori (`…TMP`, `…FOR`, 4.1 fuori ambito);
@@ -1600,7 +1600,7 @@ nella 4.1b.
   e `C4` provvigioni: codici d'origine, descrizioni condivise `DEP` risolte in testo, stati fisici
   1-6 e recuperi verso i codici RENTRI, `SCA` `ggmmaa` con `??`, marcatori già scritti (per non
   rifatturare il pregresso), elenco dei casi non mappati (regole d'installazione, `K/M`/`K/L`).
-- Listini di contratti **temporanei** e **fornitori**; funzioni NICA, CNA, ECOER, autodemolitori;
+- Listini di contratti **temporanei** e **fornitori**; funzioni del fornitore, CNA, ECOER, autodemolitori;
   regole d'installazione 01/03/05/11/12; "A tutti" (D30).
 - Statistiche e stampe del listino (`STAMPCONTR`, `frmstampaaddebiti`, `SituazioneAddebiti`), export
   Excel delle variazioni (qui CSV), magazzino e articoli abbinati.
@@ -1642,7 +1642,7 @@ la prima opzione di ciascuna.
 5. **Q5 — Adeguamento ISTAT: quali contratti?** (cambia D22 e Task 24)
    - **Solo i contratti con "Incremento ISTAT" spuntato (consigliata)**: il flag portato in 4.1
      serve a questo.
-   - **Come gestionale precedente**: tutti i contratti iniziati nel mese scelto, il flag resta informativo.
+   - **Come il gestionale precedente**: tutti i contratti iniziati nel mese scelto, il flag resta informativo.
 6. **Q6 — Codici IVA** (cambia D3, Task 1, 7, 8, 12)
    - **Tabella dei codici IVA dell'azienda ora, con aliquota e natura (consigliata)**: la riga ha l'IVA
      obbligatoria come nel gestionale precedente e 4.4 la trova pronta.
@@ -1715,7 +1715,7 @@ DOPPIA EREDITATA (R20)", `:239-252`; azzeramento solo per `BDYW` a `:306`; quant
 - [ ] **Step 3: codice.** `'BDEYWH'.includes(tipo)` per l'azzeramento; con `daData`, per `D`/`E` la
   quantità è `q − precedente`, per `B`/`C` il fisso vale solo se `precedente ≤ soglia inferiore`
   della fascia (fascia 1: `precedente = 0`). Il paragrafo JSDoc R20 diventa **"DIFFERENZA VOLUTA DA
-  LEGACY (decisione del 02/11)"**: cosa fa gestionale precedente (con le righe di `FATAUTOMATICA.cs`
+  LEGACY (decisione del 02/11)"**: cosa fa il gestionale precedente (con le righe di `FATAUTOMATICA.cs`
   17230-17290 già citate), cosa fa WasteFlow, perché (la stessa quantità non si fattura mai due
   volte), e che 3.8 deve segnalarlo nel rapporto d'import (le tabelle `…E` e quelle "da data" con
   `B`/`C`/`D` fatturano meno che nel gestionale precedente). Nessun riferimento a R20 come "fedele".
@@ -1889,7 +1889,7 @@ Da porre con AskUserQuestion prima dell'ondata 1 (Q7 cambia il 16a, Q8 un test d
 Task 21). Il piano procede con l'opzione consigliata.
 
 - **Q7** (R31) — Tabella con una fascia `D`/`W` seguita da una fascia `A`/`X` raggiunta (fattura due
-  volte la quantità della fascia alta): **rifiutarla in validazione, con le righe gestionale precedente così
+  volte la quantità della fascia alta): **rifiutarla in validazione, con le righe del gestionale precedente così
   segnalate da 3.8 (consigliata)** / tenerla come il gestionale precedente, dichiarata.
 - **Q8** (R30) — `B` con quantità precedente: **fisso solo la prima volta che la fascia più alta è
   raggiunta (consigliata)** / differenza fra il fisso della fascia raggiunta ora e quello già

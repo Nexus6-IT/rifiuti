@@ -7,7 +7,7 @@ import {
   separaSoggettoUnita,
 } from './anagrafica'
 
-describe('anagrafica gestionale precedente: indirizzo', () => {
+describe('anagrafica del gestionale precedente: indirizzo', () => {
   it('accetta un indirizzo completo e normalizza provincia e CAP', () => {
     const r = decodificaIndirizzo({
       via: ' VIA ROMA ',
@@ -44,7 +44,7 @@ describe('anagrafica gestionale precedente: indirizzo', () => {
   })
 })
 
-describe('anagrafica gestionale precedente: targa e tara', () => {
+describe('anagrafica del gestionale precedente: targa e tara', () => {
   it('toglie spazi, trattini e punti e passa in maiuscolo', () => {
     expect(normalizzaTarga('ab 123-cd')).toBe('AB123CD')
     expect(normalizzaTarga(null)).toBeNull()
@@ -69,7 +69,7 @@ describe('anagrafica gestionale precedente: targa e tara', () => {
   })
 })
 
-describe('anagrafica gestionale precedente: date e riferimenti', () => {
+describe('anagrafica del gestionale precedente: date e riferimenti', () => {
   it.each([
     ['31-12-2027', '2027-12-31'],
     ['31/12/2027', '2027-12-31'],

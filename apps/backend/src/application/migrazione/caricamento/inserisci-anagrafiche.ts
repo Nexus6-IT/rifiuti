@@ -229,7 +229,7 @@ export const inserisciAutomezzi: InserisciBlocco<RecordAutomezzo> = async (tx, r
       }
       trasportatoreId = trasportatori.get(r.trasportatoreKey) ?? null
     }
-    // La tara dell'anagrafica gestionale precedente e' DICHIARATA (non c'e' una pesata): il CHECK vuole insieme
+    // La tara dell'anagrafica del gestionale precedente e' DICHIARATA (non c'e' una pesata): il CHECK vuole insieme
     // kg, origine e data di aggiornamento.
     const esito = await tx.$queryRaw<Array<{ id: string }>>`
       INSERT INTO "automezzi"

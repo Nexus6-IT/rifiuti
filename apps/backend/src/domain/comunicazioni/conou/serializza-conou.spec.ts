@@ -116,7 +116,7 @@ describe('TracciatoConou: golden sintetico (D15)', () => {
     expect(golden.includes(0xc3)).toBe(false)
   })
 
-  it('3. la tabella di layout coincide con il JSON copiato dal documento gestionale precedente', () => {
+  it('3. la tabella di layout coincide con il JSON copiato dal documento del gestionale precedente', () => {
     expect(
       LAYOUT_CONOU.map(c => ({ campo: c.nome, offset: c.offset + 1, lunghezza: c.lunghezza }))
     ).toEqual(campi)

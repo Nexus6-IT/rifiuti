@@ -1392,7 +1392,7 @@
 
 **M13-M24 (Enterprise):**
 10. **Zucchetti Partnership (P2 - INTEGRATION / COMPETITION)**
-    - Context: Zucchetti owner gestionale concorrente (competitor), MA anche ERP diffuso PMI
+    - Context: Zucchetti, ERP diffuso PMI e competitor
     - Strategy: "Coopetition" - integrazione ERP, evitare conflitto gestionale concorrente
     - Deal: Integration via Digital Hub API, no co-marketing
     - Risk: Competitor intelligence, possibile blocco
@@ -1502,7 +1502,7 @@
 **RISCHIO #5: Competitor Reaction (Probabilità: MEDIA, Impatto: ALTO)**
 
 **Scenario:**
-- gestionale concorrente/Zucchetti vedono nostra traction → lanciano mobile app o abbassano prezzi
+- Il gestionale concorrente vedono nostra traction → lanciano mobile app o abbassano prezzi
 - Market leader con risorse 10x superiori → squeeze pricing o acquisizione clienti aggressiva
 
 **Mitigazione:**

@@ -389,7 +389,7 @@ export function erroriRecordCobat(r: RecordCobat): ErroreRecordCobat[] {
 }
 
 /**
- * Tracciato COBAT ricavato dal gestionale precedente (D7): record fisso da 1409 caratteri seguito da una coda di
+ * Tracciato COBAT ricostruito senza specifica ufficiale (D7): record fisso da 1409 caratteri seguito da una coda di
  * 219 (185 spazi + campagna 2 + descrizione 30 + CRLF), nessun separatore fra record.
  * Differenza voluta dal gestionale precedente: il blocco trasportatore porta cognome e nome del legale
  * rappresentante, non la descrizione e l'ISTAT dell'unita' locale (ComuCou:2388-2389, difetto).
@@ -402,7 +402,7 @@ export const TracciatoCobat: TracciatoComunicazione<DatiFileCobat> = {
   codifica: CODIFICA_COBAT,
   affidabilita: 'RICAVATO_LEGACY',
   notaAffidabilita:
-    'Tracciato ricavato dal gestionale precedente, da confermare con un file reale accettato dal COBAT.',
+    'Tracciato ricostruito senza specifica ufficiale, da confermare con un file reale accettato dal COBAT.',
   validaDati(dati) {
     const errori: string[] = []
     if (dati.record.length === 0) errori.push('Nessun movimento da comunicare')

@@ -75,7 +75,7 @@ const MOTIVI_ISTAT: Record<string, string> = {
 const compatta = (t: string | null | undefined) => (t ?? '').trim().replace(/\s+/g, ' ')
 
 /**
- * Codice fiscale o partita IVA per `CodfisPIVA` (11-16 caratteri). Come gestionale precedente: un codice di sole
+ * Codice fiscale o partita IVA per `CodfisPIVA` (11-16 caratteri). Come il gestionale precedente: un codice di sole
  * cifre si porta a 11 con zeri a sinistra; altrimenti serve un codice fiscale di 16 caratteri.
  * Il codice fiscale ha la precedenza sulla partita IVA.
  */

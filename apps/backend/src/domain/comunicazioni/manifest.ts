@@ -62,7 +62,7 @@ export function costruisciManifest(d: DatiManifest): string {
     RIGA,
     ...(ricavato
       ? [
-          'ATTENZIONE: tracciato ricavato dal gestionale precedente, da confermare con un file reale.',
+          'ATTENZIONE: tracciato ricostruito senza specifica ufficiale, da confermare con un file reale.',
           'Non esiste una specifica ufficiale verificata: prima di caricare il file sul portale',
           'controlla che il consorzio lo accetti.',
           '',
@@ -88,7 +88,7 @@ export function costruisciManifest(d: DatiManifest): string {
     d.stato === 'INVIATA'
       ? `Stato:            INVIATA il ${d.inviataIl ?? '?'}${d.inviataDa ? ` (segnata da ${d.inviataDa})` : ''}${
           ricavato
-            ? '; per un tracciato ricavato dal gestionale precedente il servizio la accetta solo con la conferma «Ho verificato che il consorzio accetta questo file»'
+            ? '; per un tracciato ricostruito senza specifica ufficiale il servizio la accetta solo con la conferma «Ho verificato che il consorzio accetta questo file»'
             : ''
         }`
       : 'Stato:            GENERATA (non ancora segnata come inviata)',

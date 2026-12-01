@@ -131,7 +131,7 @@ modalita' G e P del passaggio d'anno. Le righe di compensazione (`UL` che cominc
 (contate: avviso `RIGHE_COMPENSAZIONE_NON_SOMMATE`): servono solo a distinguere in modalita' P i carichi
 `P` ancora aperti, gia' dentro la riga normale.
 
-- **Registro**: il MAGAZZINO gestionale precedente (`MAG` della giacenza; `MAG1` del carico T e X, `MAG2` del carico R/D;
+- **Registro**: il MAGAZZINO del gestionale precedente (`MAG` della giacenza; `MAG1` del carico T e X, `MAG2` del carico R/D;
   `MAG1` dello scarico per i segmenti G e P) tradotto da `mappa.registri[].legacy`. Magazzino non in mappa:
   scarto `GIACENZE MAGAZZINO_NON_IN_MAPPA` (contato, mai silenzioso).
 - **Differenze `GIASCAR`**: per ogni carico, `GIASCAR` e' ricalcolato dalla somma dei segmenti `C` di
@@ -168,7 +168,7 @@ classe), il magazzino dei segmenti G/P, `SF` di `[GIACENZE RIFIUTI]` uguale a `F
 
 - **Duplicati segnalati, mai fusi in silenzio**: `DITTA_DUPLICATA` (stessa P.IVA o CF), `TARGA_DUPLICATA`,
   `CHIAVE_DUPLICATA` (AUTOMEZZI non ha PK), `SEDE_DUPLICATA`. Il rapporto riporta la chiave scartata e
-  quella tenuta (chiavi gestionale precedente, mai P.IVA, CF o nomi).
+  quella tenuta (chiavi del gestionale precedente, mai P.IVA, CF o nomi).
 - **Sedi**: la sede legale viene da `SEDI LEGALI` (se c'e') altrimenti dall'indirizzo di `CLIFOR`;
   la seconda sede di `CLIFOR` (`IND2`...) e' `S2`; ogni `UNITA LOCALI` e' una sede con la sua UL.
   Servono via, comune, CAP (5 cifre) e provincia (2 lettere); il civico mancante diventa `SNC`. Un
@@ -226,7 +226,7 @@ La scrive l'operatore; viaggia col pacchetto; la sua impronta identifica la scel
 }
 ```
 
-- `registri`: registri e magazzini gestionale precedente -> `registroId` di WasteFlow.
+- `registri`: registri e magazzini del gestionale precedente -> `registroId` di WasteFlow.
 - `unitaLocali`: unita' locali **dell'azienda** (soggetti propri `X<sede>.<ul>`) -> sede e `RentriUnitaLocale`.
 - `causali`: `OPER` -> causale F2-5 (`causali_registro`) con il verso. Le corrispondenze `dedotta` di
   `oper.ts` vanno confermate una per una: finche' `confermata` e' `false`, `--verifica` segnala un bloccante.

@@ -50,7 +50,7 @@ function costruttore(tabella: string, predefiniti: Record<string, Valore> = {}) 
   }
 }
 
-/** Numero come lo scrive gestionale precedente in `RELAZ`: intero senza decimali, altrimenti virgola a 3 cifre. */
+/** Numero come lo scrive il gestionale precedente in `RELAZ`: intero senza decimali, altrimenti virgola a 3 cifre. */
 function numeroRelaz(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(3).replace('.', ',')
 }

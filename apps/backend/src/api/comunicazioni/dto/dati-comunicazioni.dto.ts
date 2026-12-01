@@ -60,7 +60,7 @@ export class AnagraficaComunicazioniDto {
 export class SegnaInviataDto {
   @ApiPropertyOptional({
     description:
-      'Per i tracciati ricavati dal gestionale precedente: conferma di aver verificato che il consorzio accetta il file.',
+      'Per i tracciati ricostruiti senza specifica ufficiale: conferma di aver verificato che il consorzio accetta il file.',
   })
   @IsOptional()
   @IsBoolean({ message: 'confermaVerifica deve essere vero o falso.' })

@@ -19,8 +19,8 @@ Nei worker BullMQ il contesto manca, quindi la firma di integrità ricade sulle 
 **Tech Stack:** NestJS backend (Jest), jose per la verifica nell'oracolo, fake RENTRI in-process.
 
 **Spec:**
-- `C:\Progetti\legacy-analisi\docs\confronto-con-rifiuti.md` §4 punto 2, terzo trattino ("nei job in coda la firma di integrità non trova il tenant");
-- `C:\Progetti\legacy-analisi\docs\rentri\04-confronto-con-rifiuti.md` difetto (c) e riga 34.
+- `<cartella-analisi>\docs\confronto-con-rifiuti.md` §4 punto 2, terzo trattino ("nei job in coda la firma di integrità non trova il tenant");
+- `<cartella-analisi>\docs\rentri\04-confronto-con-rifiuti.md` difetto (c) e riga 34.
 - Codice:
   - `apps/backend/src/infrastructure/rentri/rentri-signature.service.ts:45-75`;
   - `rentri-credential.resolver.ts:1-80`;

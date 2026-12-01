@@ -39,7 +39,7 @@ export function cifreCondizioni(condizioniRiferite: string | null): number[] {
 }
 
 /**
- * Come gestionale precedente (`nocop`, ELENCHIaddeb.cs:4338-4355, e `possibile`, :4309): si salta SOLO una riga
+ * Come il gestionale precedente (`nocop`, ELENCHIaddeb.cs:4338-4355, e `possibile`, :4309): si salta SOLO una riga
  * di tipo `N…` con `INTEND > "2"`, cioe' "progressivo da data" (C), "conguaglio 365" (D) e "giorno"
  * (E); C e D portano una data di riferimento propria del cliente. Le righe di altri tipi con un
  * conguaglio si copiano. Le regole 6 e 7 di `INTEND` non esistono in `applicaA`.

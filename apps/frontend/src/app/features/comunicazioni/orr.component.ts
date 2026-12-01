@@ -514,11 +514,11 @@ export class OrrComponent implements OnInit {
     })
   }
 
-  /** Il tracciato e' ricavato dal gestionale precedente: la conferma di verifica e' esplicita (Q2). */
+  /** Il tracciato e' ricostruito senza specifica ufficiale: la conferma di verifica e' esplicita (Q2). */
   confermaInviata(c: ComunicazioneOrr): void {
     this.conferma.confirm({
       header: 'Segna come inviata',
-      message: `Ho verificato che il consorzio accetta questo file («${c.nomeFile}»). Il tracciato è ricavato dal gestionale precedente e non è stato confermato con un file reale: segnalo come inviato solo dopo averlo caricato sul portale.`,
+      message: `Ho verificato che il consorzio accetta questo file («${c.nomeFile}»). Il tracciato è ricostruito senza specifica ufficiale e non è stato confermato con un file reale: segnalo come inviato solo dopo averlo caricato sul portale.`,
       acceptLabel: 'Ho verificato, segna inviata',
       rejectLabel: 'Annulla',
       defaultFocus: 'reject',

@@ -54,7 +54,7 @@ export class ComunicazioniService {
   }
 
   /**
-   * Per un tracciato ricavato dal gestionale precedente serve `confermaVerifica = true` («Ho verificato che il
+   * Per un tracciato ricostruito senza specifica ufficiale serve `confermaVerifica = true` («Ho verificato che il
    * consorzio accetta questo file»), altrimenti il backend risponde 400 CONFERMA_VERIFICA_RICHIESTA.
    */
   segnaInviata(id: string, confermaVerifica?: boolean): Observable<ComunicazioneVista> {

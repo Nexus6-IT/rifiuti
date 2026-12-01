@@ -1,8 +1,8 @@
 /**
- * Colonne documentate delle tabelle gestionale precedente che entrano nello staging.
+ * Colonne documentate delle tabelle del gestionale precedente che entrano nello staging.
  *
  * Fonte: schema reale ricavato dai database modello dell'installer
- * (`docs/schema-db-legacy.md` nel progetto gestionale precedente, catalogo `sys.columns`,
+ * (`docs/schema-db-legacy.md` nel progetto del gestionale precedente, catalogo `sys.columns`,
  * ordine di `column_id`). Il manifest dichiara le colonne effettivamente
  * estratte; il lettore le confronta con questo elenco e segnala le differenze
  * come avvisi (le versioni del gestionale precedente cambiano lo schema), mai come errori.
@@ -25,7 +25,7 @@ export interface TabellaDocumentata {
   readonly nome: string
   /** File JSON Lines nella cartella dello staging. */
   readonly file: string
-  /** Sezione della documentazione gestionale precedente da cui viene l'elenco. */
+  /** Sezione della documentazione del gestionale precedente da cui viene l'elenco. */
   readonly fonte: string
   readonly colonne: readonly ColonnaDocumentata[]
   /**

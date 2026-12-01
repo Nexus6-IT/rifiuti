@@ -139,7 +139,7 @@ exit 0
     expect(esegui([]).status).toBe(64)
   })
 
-  it('rifiuta un nome file che non e di un database gestionale precedente ammesso', () => {
+  it('rifiuta un nome file che non e di un database del gestionale precedente ammesso', () => {
     const adm = join(tmp, 'admin_COPYONLY_202611180900.bak')
     writeFileSync(adm, 'x')
     const r = esegui([adm])

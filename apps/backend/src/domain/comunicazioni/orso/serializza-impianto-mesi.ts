@@ -240,7 +240,7 @@ export const TracciatoOrsoImpiantoMesi: TracciatoComunicazione<ImpiantoMesiDati>
 
 /**
  * O.R.SO. modalità dettagliata (4.9e): stesso XSD, stessa serializzazione, con `In`/`Out` per
- * soggetto e i nodi `NuovoImpianto`. L'XSD è ufficiale; il modo in cui gestionale precedente identifica i
+ * soggetto e i nodi `NuovoImpianto`. L'XSD è ufficiale; il modo in cui il gestionale precedente identifica i
  * soggetti (`I`/`C`/`Inew`) non è verificato con il portale.
  */
 export const TracciatoOrsoImpiantoMesiDettagliata: TracciatoComunicazione<ImpiantoMesiDati> = {
@@ -251,7 +251,7 @@ export const TracciatoOrsoImpiantoMesiDettagliata: TracciatoComunicazione<Impian
   codifica: 'utf-8',
   affidabilita: 'UFFICIALE',
   notaAffidabilita:
-    'Tracciato ufficiale O.R.SO. (XSD ImpiantoMesi), modalità dettagliata: identificazione dei soggetti ricavata dal gestionale precedente, da confermare con un file reale.',
+    'Tracciato ufficiale O.R.SO. (XSD ImpiantoMesi), modalità dettagliata: identificazione dei soggetti ricostruita senza specifica ufficiale, da confermare con un file reale.',
   validaDati: validaImpiantoMesi,
   serializza: serializzaImpiantoMesi,
 }

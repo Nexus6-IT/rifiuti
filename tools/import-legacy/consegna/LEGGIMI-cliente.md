@@ -1,7 +1,7 @@
 # Consegna dei dati a WasteFlow: istruzioni per l'IT
 
-Questo documento e' per chi gestisce il server SQL Server su cui gira gestionale precedente. Serve a
-consegnarci una **copia** dei database, una volta, senza fermare gestionale precedente e senza modificare nulla.
+Questo documento e' per chi gestisce il server SQL Server su cui gira il vostro gestionale. Serve a
+consegnarci una **copia** dei database, una volta, senza fermare il vostro gestionale e senza modificare nulla.
 
 ## Cosa fa lo script
 
@@ -57,6 +57,6 @@ inviato il database di amministrazione (`admin*`): lo script lo rifiuta.
 
 ## Cosa non succede
 
-- gestionale precedente continua a funzionare. Il backup puo' rallentarlo per qualche minuto.
+- Il vostro gestionale continua a funzionare. Il backup puo' rallentarlo per qualche minuto.
 - Nessun nostro programma gira sul vostro server: lo script e' l'unica cosa che lanciate.
 - Noi ripristiniamo i file su una macchina nostra, isolata, e cancelliamo tutto a fine lavoro.

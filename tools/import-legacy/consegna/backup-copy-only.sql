@@ -1,5 +1,5 @@
 /*
-  WasteFlow - consegna dei dati: copia di un database gestionale precedente
+  WasteFlow - consegna dei dati: copia di un database del gestionale precedente
   ----------------------------------------------------------------
   Questo script fa UNA sola cosa: scrive un file di backup COPY_ONLY del database indicato.
   Non modifica il database, non tocca la catena dei backup del cliente (COPY_ONLY), non
@@ -26,7 +26,7 @@ SET NOCOUNT ON;
 DECLARE @db      sysname        = N'$(DATABASE)';
 DECLARE @dest    nvarchar(260)  = N'$(DESTINAZIONE)';
 
--- Solo database di una ditta gestionale precedente. Il confronto ignora maiuscole e minuscole.
+-- Solo database di una ditta del gestionale precedente. Il confronto ignora maiuscole e minuscole.
 IF NOT (   @db LIKE N'WW[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]' COLLATE Latin1_General_CI_AS
         OR @db LIKE N'ww[0-9][0-9][0-9][0-9]MU[0-9][0-9]'         COLLATE Latin1_General_CI_AS)
    OR @db LIKE N'admin%' COLLATE Latin1_General_CI_AS

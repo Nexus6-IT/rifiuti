@@ -35,16 +35,16 @@ database applicativo in questo blocco.
 CLI. Nessuna dipendenza npm nuova (JSON Lines si legge con `readline`).
 
 **Fonti.**
-- Roadmap `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md`: §1 (decisioni
+- Roadmap `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md`: §1 (decisioni
   del 23 e 24/10: import a staging, idempotente, solo `INSERT`, a blocchi col tenant reimpostato,
   FIR importati bloccati anche nei job AUTOMATICA e IBRIDA), §4 regole fisse e 3.1-3.8, §6
   (ordine), §7 (D1, D3, D4, D12, domanda trasversale sul `.bak`), §8 (rischi), §9 (RLS, punti 1-6 e
   10-11), §10.
-- Rapporto `/home/graziano/Progetti/legacy-analisi/docs/confronto-rifiuti/04-piattaforma-e-migrazione.md`
+- Rapporto `<cartella-analisi>/docs/confronto-rifiuti/04-piattaforma-e-migrazione.md`
   §4.1-4.8 (sorgenti, come estrarre, 12 passi, idempotenza, sei confronti, rischio di
   ritrasmissione, aspetti legali) e §6 (R6 modello pronto per l'import, R7 strumento di
   migrazione), §7 domande 4-6.
-- Tabelle gestionale precedente: `docs/movimenti.md` §2.2 (86 posizioni + colonne di server), §2.3 (causali,
+- Tabelle del gestionale precedente: `docs/movimenti.md` §2.2 (86 posizioni + colonne di server), §2.3 (causali,
   registri, giacenze, magazzini), §2.4 (`OPER`), §2.5-2.6 (`RELAZ`, `LEGAME`, `GIASCAR`, `STATO`);
   `docs/formulari.md` §2.1-2.4 (101 colonne, `C4`, `C7`, `NUMERAZIONI`, `WWQRCODE`);
   `docs/giacenze.md` §2.1-2.5 (segmento `RELAZ` completo, righe `G0..G5`, `[GIACENZE RIFIUTI]`,
@@ -67,7 +67,7 @@ dipendenze di schema di 3.1 esistono. Manca solo il dato reale.
 | Motore di caricamento (3.3-3.5) | **Sì**, generico | Lotto, blocchi, RLS e `ON CONFLICT` non dipendono dal gestionale precedente. Provarlo ora su `ditte` toglie il rischio di sbagliare il pattern su movimenti e FIR. |
 | 3.2 formato di staging, lettore, decodificatori, parser, analizzatore | **Sì** | Le colonne di `MOVIMENTI`, `FORMULARI`, `[GIACENZE RIFIUTI]`, `[CAUSALI RIFIUTI]`, `[REGISTRI RIFIUTI]` e i formati (`DTUK`, `$$`, `RELAZ`, `C4`, numeri `it-IT`, litri) sono documentati per posizione. Si testano con fixture sintetiche. |
 | 3.2 estrattore da SQL Server | **Opzionale** (Task 14), su database sintetico | La meccanica (codifica, campi `text` con a capo e `§`) si prova senza dati veri; i nomi reali delle colonne no. |
-| 3.3 mapping delle anagrafiche gestionale precedente | **No** | Di `[SEDI LEGALI]` e `[UNITA LOCALI]` sono documentate poche colonne (`PRECOD`, `COD`, `CODFIS`, `ISTAT`, `C6`, `C8`, `C9`, `AN3`, `MUD`): mancano ragione sociale, P.IVA e indirizzo. Lo schema delle chiavi (una ditta gestionale precedente per ruolo P/T/S/I contro la ditta unica di F2-10) va deciso sui dati (Q6). |
+| 3.3 mapping delle anagrafiche del gestionale precedente | **No** | Di `[SEDI LEGALI]` e `[UNITA LOCALI]` sono documentate poche colonne (`PRECOD`, `COD`, `CODFIS`, `ISTAT`, `C6`, `C8`, `C9`, `AN3`, `MUD`): mancano ragione sociale, P.IVA e indirizzo. Lo schema delle chiavi (una ditta del gestionale precedente per ruolo P/T/S/I contro la ditta unica di F2-10) va deciso sui dati (Q6). |
 | 3.4 registro e giacenze, 3.5 FIR, 3.6 riconciliazione | **No** (solo il lato sorgente dei confronti) | Mapping `OPER` → causali, continuità del protocollo, giacenza ricalcolata contro `GIASCAR`, collisioni di `firNumber`: vanno misurati su un archivio reale. D3 va decisa col primo cliente. |
 | 3.7 archivio, 3.8 contratti e listini | **No** | D4 aperta; 3.8 vuole un `ADDEBCON` reale. |
 
@@ -137,7 +137,7 @@ con `IMPORTAZIONE` «riservato alla Fase 3»; `origini` JSON `{ anno, protocollo
 `ops/db-ruoli.sh`; `PrismaSistemaService` per i job cross-tenant.
 
 **Import.** Nessun modulo `migrazione`, nessuna CLI, nessuna dipendenza CSV/SQL Server.
-`mdfcat.py` sta in `/home/graziano/Progetti/legacy-analisi/tools/`, non nel repo.
+`mdfcat.py` sta in `<cartella-analisi>/tools/`, non nel repo.
 
 **Migration.** Ultima: `20261113100100_pese_agenti`. Questo blocco usa il prefisso `202611141000`.
 
@@ -145,7 +145,7 @@ con `IMPORTAZIONE` «riservato alla Fase 3»; `origini` JSON `{ anno, protocollo
 
 **D1. Valori di provenienza.** `import_source VARCHAR(30)` con CHECK `IN ('LEGACY')` (lista
 estendibile da migration). `legacy_key VARCHAR(200)` con CHECK sul formato `^[0-9]{4}\|[^|]+(\|[^|]+)+$`
-(prima parte = ditta gestionale precedente di 4 cifre). `lotto_import_id UUID` con FK composta `(lotto_import_id,
+(prima parte = ditta del gestionale precedente di 4 cifre). `lotto_import_id UUID` con FK composta `(lotto_import_id,
 tenant_id) → lotti_import(id, tenant_id)`. CHECK «tutti o nessuno» sulle tre colonne. Chiavi
 (costruite solo da `domain/migrazione/chiavi-legacy.ts`):
 - movimenti e FIR: `ditta|anno|TABELLA|COD` (es. `0001|2026|MOVIMENTI|12345`), come rapporto 04 §4.4;
@@ -264,7 +264,7 @@ d'architettura). Produce il lato sorgente dei confronti 1, 2, 3 (solo per carico
 - **Nessun dato reale nel repo.** Le fixture sono sintetiche: ragioni sociali `DITTA PROVA n`, codici
   fiscali e P.IVA con formato valido ma inventati (P.IVA con cifra di controllo corretta e prefisso
   `000`), nessun nome di persona reale. Ogni file di fixture ha in testa la sezione della
-  documentazione gestionale precedente da cui deriva.
+  documentazione del gestionale precedente da cui deriva.
 - Aree che questo blocco **non** tocca: `application/registro/registra-movimento*`, emissione FIR,
   `application/fatturazione/**`, `listino/**`, `pese/**`, `contratti*`. Toccati in modo mirato:
   `application/rentri/**` (solo guardie e filtri), `domain/fir/aggregates/fir.aggregate.ts`,
@@ -536,7 +536,7 @@ generati da `test/fixtures/legacy/genera-fixture.ts`, committati), `.gitignore` 
   prosegue; lettura in streaming (test con 50 000 righe generate in memoria sotto 200 MB di heap).
 - [ ] Test che nessun file in `test/fixtures/legacy` contenga un codice fiscale con cifra di
   controllo valida fuori da un elenco di codici inventati dichiarati nel generatore.
-- [ ] Commit: `feat(import): formato di staging gestionale precedente e lettore verificato`.
+- [ ] Commit: `feat(import): formato di staging del gestionale precedente e lettore verificato`.
 
 **Fatto quando:** documento del formato scritto, spec verdi, fixture rigenerabili in modo
 deterministico.
@@ -588,7 +588,7 @@ record porta `legacyKey`, `annullato`, valori decodificati, `grezzo` per i campi
   costruita col Task 1.
 - [ ] Scarti: `{ tabella, cod, riga, codice, dettaglio }`, ordinati, senza valori personali nel
   dettaglio (solo nomi di colonna e codici).
-- [ ] Commit: `feat(import): parser delle tabelle gestionale precedente con scarti tipati`.
+- [ ] Commit: `feat(import): parser delle tabelle del gestionale precedente con scarti tipati`.
 
 **Fatto quando:** spec verdi; ogni codice di scarto ha almeno un test.
 
@@ -611,7 +611,7 @@ record porta `legacyKey`, `annullato`, valori decodificati, `grezzo` per i campi
   di esecuzione).
 - [ ] Test d'architettura: nessun file sotto `application/migrazione/staging|analisi` e
   `cli/migrazione-analizza.ts` importa `@prisma/client`, `PrismaService` o `@nestjs/*`.
-- [ ] Commit: `feat(import): analizzatore dell'archivio gestionale precedente e rapporto sorgente`.
+- [ ] Commit: `feat(import): analizzatore dell'archivio del gestionale precedente e rapporto sorgente`.
 
 **Fatto quando:** `npm run migrazione:analizza -- test/fixtures/legacy/WW00012026` produce un
 rapporto uguale al file atteso committato (`rapporto-atteso.json`).
@@ -732,7 +732,7 @@ pesanti insieme.
 
 ## Fuori ambito
 
-- Mapping delle anagrafiche gestionale precedente e loro caricamento (3.3), import di registro e giacenze (3.4),
+- Mapping delle anagrafiche del gestionale precedente e loro caricamento (3.3), import di registro e giacenze (3.4),
   FIR (3.5), riconciliazione e sblocco con pagina SUPER_ADMIN (3.6), archivio degli anni precedenti e
   MUD storici (3.7), contratti e listini (3.8) con le loro colonne di provenienza.
 - Annullamento di un lotto (`ANNULLATO` esiste solo come valore).
@@ -743,7 +743,7 @@ pesanti insieme.
 
 ## Domande aperte per Graziano (con proposta)
 
-**Decisioni di Graziano (14/11):** Q1-Q8 confermate come proposte. Q6: chiavi da riconfermare anche sullo schema dei .mdf modello dell'installer (docs/schema-db-legacy.md di ~/Progetti/legacy-analisi). Q8: Task 14 sui .mdf modello in un container SQL Server usa e getta.
+**Decisioni di Graziano (14/11):** Q1-Q8 confermate come proposte. Q6: chiavi da riconfermare anche sullo schema dei .mdf modello dell'installer (docs/schema-db-legacy.md di <cartella-analisi>). Q8: Task 14 sui .mdf modello in un container SQL Server usa e getta.
 
 | # | Domanda | Proposta (applicata dal piano) | Impatto se la risposta è diversa |
 |---|---|---|---|
@@ -752,6 +752,6 @@ pesanti insieme.
 | Q3 | Dove girerà il caricamento (dal blocco 2)? | Estrazione e analisi sulla workstation (container usa e getta); **caricamento con una CLI dentro l'immagine del backend sul server di produzione**, col ruolo applicativo, partendo dai file trasformati (mai il `.bak`) copiati cifrati con age e cancellati a fine lotto. | Dalla workstation con un tunnel al database di produzione: niente file sul server, ma una porta del database raggiungibile da fuori e un ruolo applicativo usato fuori dall'app. Non cambia questo blocco. |
 | Q4 | Un movimento importato non ancora riconciliato si può rettificare o annullare? | **Sì** (F2-3 resta com'è), ma la correzione non si trasmette finché l'originale non è sbloccato: l'adozione la salta e l'accodamento la rifiuta con motivo. | Vietare la correzione: un controllo in più in F2-3 (Task 6 tocca `registro/**`), errori di import correggibili solo dopo 3.6. |
 | Q5 | Il blocco del FIR importato vale per tutte le scritture verso RENTRI o solo per la creazione? | **Tutte** (creazione, annullamento, accettazione e respingimento, firma, allegati, rilascio, conferma del legame). Un FIR digitale riacquisito da RENTRI in 3.5 nasce già legato e non importato dal gestionale precedente, quindi non è toccato. | Solo la creazione: meno guardie, ma un FIR cartaceo importato con un numero RENTRI sbagliato potrebbe annullare il formulario vero sull'ente. |
-| Q6 | Schema delle chiavi legacy delle anagrafiche (per 3.3, da confermare sul `.bak`)? | Ditta per P.IVA o CF con chiave `ditta\|FISC\|<piva o cf>`; ruolo (produttore, trasportatore, destinatario) con `ditta\|<PRECOD>\|<COD>`; sede con `ditta\|<PRECOD>\|<COD>\|<UL>`. Le colonne si aggiungono ora su tutte e cinque le tabelle. | Chiave sola sulla ditta: niente colonne sulle tabelle dei ruoli (Task 3 più piccolo), ma un'anagrafica gestionale precedente P e una S della stessa ditta non si distinguono più al ricaricamento. |
+| Q6 | Schema delle chiavi legacy delle anagrafiche (per 3.3, da confermare sul `.bak`)? | Ditta per P.IVA o CF con chiave `ditta\|FISC\|<piva o cf>`; ruolo (produttore, trasportatore, destinatario) con `ditta\|<PRECOD>\|<COD>`; sede con `ditta\|<PRECOD>\|<COD>\|<UL>`. Le colonne si aggiungono ora su tutte e cinque le tabelle. | Chiave sola sulla ditta: niente colonne sulle tabelle dei ruoli (Task 3 più piccolo), ma un'anagrafica del gestionale precedente P e una S della stessa ditta non si distinguono più al ricaricamento. |
 | Q7 | `onDelete: Cascade` da `Tenant` al registro (roadmap §9 punto 11): si vieta ora? | **No in questo blocco**: nessun endpoint cancella un'azienda e le suite di test puliscono con la cascata. Pezzo a sé prima del primo cliente migrato (trigger che rifiuta il DELETE di un'azienda con movimenti, salvo flag di sessione dei test). | Sì ora: un task in più nella PR A e la revisione di tutte le pulizie dei test Postgres (rischio alto di test rotti). |
 | Q8 | Il `.bak` reale e il DPA: chi li procura e quando? Nel frattempo si fa l'estrattore su database sintetico (Task 14)? | **Sì al Task 14** se la RAM regge, come prova della meccanica di codifica; il `.bak` anonimizzato serve prima di aprire il blocco 2. | No al Task 14: l'estrattore passa al blocco 2 (S), il resto invariato. |

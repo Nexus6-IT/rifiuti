@@ -2,7 +2,7 @@
 
 Data: 18/11/2026. Base: `origin/master` `e9a61ae5` (produzione `sha-e9a61ae`). Solo piano: nessun branch, nessuna modifica al repo.
 
-Fonti: roadmap §4.5 (`~/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md:457-485`), confronto provider (`~/Progetti/legacy-analisi/docs/fatturazione-provider-sdi.md`), gestionale precedente `~/Progetti/legacy-analisi/docs/fatturazione.md` §5, decisioni in memoria (`rifiuti-decisioni-strategia.md`, `rifiuti-conservazione-decisioni.md`), mancanze al 18/11 (`2026-11-18-funzioni-legacy-mancanti.md:13,16`). Documentazione pubblica letta il 18/11: pagina prodotto Openapi e pagina webhook di Invoicetronic (sezione 3.3).
+Fonti: roadmap §4.5 (`<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md:457-485`), confronto provider (`<cartella-analisi>/docs/fatturazione-provider-sdi.md`), gestionale precedente `<cartella-analisi>/docs/fatturazione.md` §5, decisioni in memoria (`rifiuti-decisioni-strategia.md`, `rifiuti-conservazione-decisioni.md`), mancanze al 18/11 (`2026-11-18-funzioni-legacy-mancanti.md:13,16`). Documentazione pubblica letta il 18/11: pagina prodotto Openapi e pagina webhook di Invoicetronic (sezione 3.3).
 
 ---
 
@@ -56,10 +56,10 @@ Fonti: roadmap §4.5 (`~/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-ges
 
 ---
 
-## 3. Comportamento gestionale precedente da replicare
+## 3. Comportamento del gestionale precedente da replicare
 
 Da `fatturazione.md` §5 (righe 194-197):
-- L'XML FatturaPA 1.2 (FPR12/FPA12) è salvato in `PEDANA`. L'invio parte dalla form `FrmFatturaPA` (F9) con **F7 «Invia documento a DigitalHub»**: login a Zucchetti DigitalHub (utente, password, azienda dalla configurazione), **invio dei selezionati** (massimo 1.000, non futuri, non barrati), **lettura degli stati**, cancellazione del documento remoto, **nuovo invio solo se scartato**. L'URL del servizio è configurabile. gestionale precedente non parla con lo SDI direttamente.
+- L'XML FatturaPA 1.2 (FPR12/FPA12) è salvato in `PEDANA`. L'invio parte dalla form `FrmFatturaPA` (F9) con **F7 «Invia documento a DigitalHub»**: login a Zucchetti DigitalHub (utente, password, azienda dalla configurazione), **invio dei selezionati** (massimo 1.000, non futuri, non barrati), **lettura degli stati**, cancellazione del documento remoto, **nuovo invio solo se scartato**. L'URL del servizio è configurabile. il gestionale precedente non parla con lo SDI direttamente.
 - Difetti da non copiare: il file XML non è legato in modo vincolante alla registrazione (`PEDANA`, difetto 10). Le nature IVA generiche sono già risolte nella 4.4.
 
 Cosa replichiamo: selezione multipla con tetto, lettura stati, nuovo invio solo dopo uno scarto, canale configurabile per azienda.

@@ -14,9 +14,9 @@
 **Tech Stack:** NestJS 10, Prisma 5.8, PostgreSQL 16, BullMQ, Jest 29 + ts-jest, fake RENTRI in-process (`tools/rentri-fake`), Angular 17 + Karma (Task 6).
 
 **Spec:**
-- `C:\Progetti\legacy-analisi\docs\rentri\04-confronto-con-rifiuti.md`: §4 riga 10 (idempotenza assente, punti a-d) e §6 raccomandazione 3.
-- `C:\Progetti\legacy-analisi\docs\confronto-rifiuti\03-adempimenti-integrazioni.md` §2.2 punto d.
-- `C:\Progetti\legacy-analisi\docs\confronto-con-rifiuti.md` §4 punto 2 e §10 (decisione: Piano B a pezzi, un difetto alla volta).
+- `<cartella-analisi>\docs\rentri\04-confronto-con-rifiuti.md`: §4 riga 10 (idempotenza assente, punti a-d) e §6 raccomandazione 3.
+- `<cartella-analisi>\docs\confronto-rifiuti\03-adempimenti-integrazioni.md` §2.2 punto d.
+- `<cartella-analisi>\docs\confronto-con-rifiuti.md` §4 punto 2 e §10 (decisione: Piano B a pezzi, un difetto alla volta).
 - Contratto: `docs/contracts/rentri/formulari.yaml`:
   - righe 187-265: `POST /`, che risponde 202 con `transazione_id`;
   - righe 2847-2897: `GET /{transazione_id}/status`, che risponde 200, 303 o **404 se la transazione non esiste**;

@@ -4,7 +4,7 @@
  * Una condizione e' un elenco di rate espresse in giorni dalla data documento (1-8 rate, 0-365,
  * crescenti; `0` e' ammesso solo come rata unica = "a vista"), piu' il flag "fine mese".
  *
- * Regola "30 giorni = un mese" (E15, fonte gestionale precedente): i giorni multipli di 30 sono mesi di
+ * Regola "30 giorni = un mese" (E15, fonte del gestionale precedente): i giorni multipli di 30 sono mesi di
  * calendario (31/01 + 30 -> 28/02 o 29/02, clamp all'ultimo giorno del mese), gli altri sono
  * giorni. Con `fineMese` la scadenza va all'ultimo giorno del mese risultante.
  *

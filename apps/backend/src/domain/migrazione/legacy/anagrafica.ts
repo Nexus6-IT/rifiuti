@@ -1,7 +1,7 @@
 import { dataValida, DataIso, Esito, errore, iso, ok } from './risultato'
 
 /**
- * Decodifica delle anagrafiche gestionale precedente (`CLIFOR`, `UNITA LOCALI`, `AUTORIZZAZIONI`, `AUTOMEZZI`).
+ * Decodifica delle anagrafiche del gestionale precedente (`CLIFOR`, `UNITA LOCALI`, `AUTORIZZAZIONI`, `AUTOMEZZI`).
  *
  * FORMA PRESUNTA (`dedotta`): le larghezze e i formati vengono da `docs/schema-db-legacy.md`
  * §2.2 e §2.5, non da un `.bak` vero. Nessun errore riporta valori (possono essere dati

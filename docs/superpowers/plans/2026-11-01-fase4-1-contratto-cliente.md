@@ -36,9 +36,9 @@ contratto produttore appena rilasciato.
 **Tech stack.** NestJS 10 + Prisma 5.22 + PostgreSQL 16 (RLS FORCE); Angular + PrimeNG; jest,
 Karma, Playwright (solo in CI).
 
-**Spec.** `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.1; 4.2-4.4
-solo per sapere cosa **non** fare), §4 (3.8), §6, §7 (D5). Come lo fa gestionale precedente:
-`/home/graziano/Progetti/legacy-analisi/docs/contratti.md` §2-§9, `fatturazione.md` §2, §3.2, §4.7, §5,
+**Spec.** `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.1; 4.2-4.4
+solo per sapere cosa **non** fare), §4 (3.8), §6, §7 (D5). Come lo fa il gestionale precedente:
+`<cartella-analisi>/docs/contratti.md` §2-§9, `fatturazione.md` §2, §3.2, §4.7, §5,
 `contabilita.md` §1-§2 (condizioni di pagamento, registri, banche),
 `confronto-rifiuti/02-contratti-fatturazione-contabilita.md` §1.1, §2.1, §5.1, §5.3. Formato e
 convenzioni: `docs/superpowers/plans/2026-10-31-fase4-0-contratto-modifica-cancellazione.md`
@@ -56,11 +56,11 @@ contratto, ~150 file nuovi o modificati. Ordine di grandezza: il doppio della pr
 
 | # | Domanda | Risposta | Dove agisce |
 |---|---|---|---|
-| Q1 | Perimetro dei dati del contratto | **Tutto come il gestionale precedente**: ogni colonna del contratto (27 di `ScriviContratti` più le posizioni di `C3`) diventa un campo o un'esclusione motivata (solo se puramente tecnica o di 4.2-4.5, con il pezzo che la ospiterà). Anagrafiche minime per i campi che le richiedono: agenti (ruolo su ditta, come il fornitore `CODAG` del gestionale precedente), categorie e tipi di contratto (creati in linea come con F4), registri IVA sezionali, testi di fatturazione, più spese di incasso/bollo e motivi di annullo che gestionale precedente valida su tabella | D5 (mappa dei campi), D21-D29, Task 3-6, 8-19, 21-27 |
+| Q1 | Perimetro dei dati del contratto | **Tutto come il gestionale precedente**: ogni colonna del contratto (27 di `ScriviContratti` più le posizioni di `C3`) diventa un campo o un'esclusione motivata (solo se puramente tecnica o di 4.2-4.5, con il pezzo che la ospiterà). Anagrafiche minime per i campi che le richiedono: agenti (ruolo su ditta, come il fornitore `CODAG` del gestionale precedente), categorie e tipi di contratto (creati in linea come con F4), registri IVA sezionali, testi di fatturazione, più spese di incasso/bollo e motivi di annullo che il gestionale precedente valida su tabella | D5 (mappa dei campi), D21-D29, Task 3-6, 8-19, 21-27 |
 | Q2 | Condizione di pagamento | **Anagrafica per azienda** (raccomandazione): codice, descrizione, modalità FatturaPA, 1-8 rate, fine mese | D6, Task 2, 10, 21 |
 | Q3 | Stati del contratto | **Bozza, Attivo, Sospeso, Sospeso solo movimenti, Annullato**; Scaduto calcolato (raccomandazione) | D8, Task 6, 17, 27 |
 | Q4 | Privati come clienti | **Sì, nome e cognome obbligatori** (raccomandazione) | D3, D18, Task 1, 7, 14 |
-| Q5 | Rinnovo | **Come gestionale precedente**: flag, "Rinnova" sul singolo (+1 anno), proroga massiva come F6 (raccomandazione) | D11, Task 18, 27 |
+| Q5 | Rinnovo | **Come il gestionale precedente**: flag, "Rinnova" sul singolo (+1 anno), proroga massiva come F6 (raccomandazione) | D11, Task 18, 27 |
 | Q6 | IBAN e banca d'appoggio | **Anagrafica dei conti correnti del gestore** (IBAN, banca), scelta sul contratto e sul cliente (+1 tabella RLS). **Non** la raccomandazione della prima stesura | D21, Task 3, 11, 21 |
 
 Nota sul Q1. Nella richiesta `C2` era indicato come "flag degli allegati PDF". Il codice dice altro
@@ -391,7 +391,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
   pezzo **salva e valida** i dati; il tracciato si produce in 4.4.
 - **Split payment** (art. 17-ter DPR 633/1972): esigibilità `S`, per PA e società controllate.
   **IVA a esigibilità differita** (art. 6 c. 5 DPR 633/1972): `D`. Le due cose si escludono (anche
-  gestionale precedente lo vieta, `CLIFOR.cs:8632-8636`): un solo campo a tre valori.
+  il gestionale precedente lo vieta, `CLIFOR.cs:8632-8636`): un solo campo a tre valori.
 - **Imposta di bollo** su fatture esenti/escluse sopra 77,47 € (DPR 642/1972, tariffa art. 13): qui
   il contratto sceglie la **spesa di bollo** da addebitare (come il gestionale precedente, E18); il calcolo è di 4.4.
 - **Ritenuta d'acconto** (art. 25 DPR 600/1973): qui solo la percentuale sul contratto e sul
@@ -408,7 +408,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
   `C2` non è un flag di allegati PDF (D28); i campi di `C3` 9-17 sono modificabili nel gestionale precedente solo con
   la regola 11 (D27).
 
-## Evidenze gestionale precedente
+## Evidenze del gestionale precedente
 
 Sorgenti decompilati con ilspycmd 9.1 nello scratchpad della sessione di analisi (codice di terzi,
 non nel progetto): `LEGACY03.Contratti.decompiled.cs` (abbreviato `Contratti.cs`), gli altri tipi di
@@ -420,7 +420,7 @@ Osservazione (letto nel codice), **D** = Deduzione, **I** = Ignoto.
 |---|---|---|---|
 | E1 | O. Salvataggio del contratto: descrizione obbligatoria ("Inserire una descrizione per questo contratto"), inizio non successivo alla fine, condizione di pagamento, registro IVA e "IVA sospesa" obbligatori se il campo è abilitato (lo è sempre per i clienti), una sola delle due caselle di sospensione | `Contratti.cs:6593-6622` | D8 (attivazione), D9 |
 | E2 | O. Record di 27 campi: `CLIFAT`, `PAG`, `BAN`, `AGE`, `SPB`, `BOLLO`, `AN1-3`, `TFAT`, `SOSP` (1 = "Sospendi Contratto", 2 = "Sospendi fatturazione movimenti"), `IVAS`, `PERIODI` (fino a 12 `gg-mm§gg-mm;`), `RINNOVO`, `C1` registro IVA, `C2` contratto principale, `C3` extra, `C4` ritenuta | `Contratti.cs:6669-6750`, etichette `:2957`, `:3658`; `contratti.md` §3 | D5 |
-| E3 | O. `C3`: 4-5 soglia, 6 IVA esclusa, 7-8 codice e riferimento fattura PA (visibili solo se il cliente ha `+` nel codice SDI), 9 stipula, 10 commessa, 11 destinatario/sede, 12-13 validità, 14 codice annullo, 15 codice rinnovo, 16 altro, 17 ISTAT, 18 `\D\` NICA, 19 intento escluso | `Contratti.cs:6714-6748`, `:6298-6313` | D5, D27 |
+| E3 | O. `C3`: 4-5 soglia, 6 IVA esclusa, 7-8 codice e riferimento fattura PA (visibili solo se il cliente ha `+` nel codice SDI), 9 stipula, 10 commessa, 11 destinatario/sede, 12-13 validità, 14 codice annullo, 15 codice rinnovo, 16 altro, 17 ISTAT, 18 `\D\` fornitore, 19 intento escluso | `Contratti.cs:6714-6748`, `:6298-6313` | D5, D27 |
 | E4 | O. Un contratto nuovo **eredita dal cliente** pagamento (`[25]`), agente (`[34]`), registro IVA (`[21]`), spese (`[57]`), bollo (`[60]`), IVA sospesa (`[23]`), ritenuta (`[64]`); **non** la banca d'appoggio | `Contratti.cs:6315-6336` | D4 |
 | E5 | O. Il cliente di fatturazione uguale all'intestatario viene rifiutato e svuotato ("non va indicato"); deve esistere fra i clienti (`inputCf("C", …)`) | `Contratti.cs:5257-5275`; `qform.cs:7756` | D9 |
 | E6 | O. Periodi con regola 11: solo il codice di frequenza (01 mensile, 02 bimestrale, 03 trimestrale, 04 quadrimestrale, 06 semestrale, 12 annuale); altrimenti l'elenco esplicito | `Contratti.cs:6278-6286`, `:6696-6711` | D10 |
@@ -434,7 +434,7 @@ Osservazione (letto nel codice), **D** = Deduzione, **I** = Ignoto.
 | E14 | O. La form del contratto sceglie un cliente esistente ma non lo crea (F1 lista, digitazione validata); apre invece in modale le anagrafiche "minori": F8 sulla condizione apre `CONDIZPAGAM`, F8 altrove `TestiFat`, F4 su categoria e tipo crea il codice in linea | `contratti.md` §9.1-9.2 (Oss. 3, 6, 7) | D20 (qui l'aggiunta in linea vale per tutto, come il FIR del gestionale precedente §9.3) |
 | E15 | O. Condizioni di pagamento: tabella con `NR` rate, `MOD`, `SCA`, `FM` fine mese, `IMP` %, `VAL` giorno valuta; "30 giorni = un mese" | `contabilita.md:22,117,197` | D6 |
 | E16 | D. `FPCodice`/`FPRifer` (C3 7-8) sono codice ufficio e riferimento amministrazione per contratto, per la PA con più uffici. I. Dove gestionale precedente salvi CIG e CUP (la fattura XML li gestisce, `fatturazione.md` §5) | `Contratti.cs:6298-6313`, `:6727-6728` | D5 (CIG/CUP sul contratto per la norma, non per evidenza) |
-| E17 | O. `ControlloRegole` (01/09/11) sono configurazioni per singolo cliente di Nica | `contratti.md` §5; rapporto 02 §1.1 | Fuori ambito |
+| E17 | O. `ControlloRegole` (01/09/11) sono configurazioni per singolo cliente di fornitore | `contratti.md` §5; rapporto 02 §1.1 | Fuori ambito |
 | E18 | O. `SPB` e `BOLLO` sono **codici della tabella `[SPESE]`**: tipo `S` (spese bancarie, campo "Spese bancarie", 2 caratteri) e tipo `E` (campo "Bollo Iva", 2 caratteri); scelti con F1 e validati ("Codice non trovato in tabella"); in fatturazione spese e bollo vengono da `[spese]` con aliquota e contropartita | `Contratti.cs:2933-2940`, `:3233-3248`, `:5052-5068`, `:5350-5366`; `fatturazione.md` §4.7 | D23 |
 | E19 | O. `C1` registro IVA: codice di `[REGISTRI CONTABILI]` con `PRECOD='V'` (vendite, codice 01-99), 2 caratteri, validato ("Registro iva non inserito in tabella registri Iva vendita"), obbligatorio, e **non** può essere il registro delle ricevute split payment | `Contratti.cs:3301-3316`, `:5070-5077`, `:5170-5173`, `:6608-6630`; `contabilita.md` §2 | D24, D8 |
 | E20 | O. `BAN` "Banca di appoggio": codice di 4 caratteri della tabella `[BANCHE]`, validato ("Banca non presente nel database"); la stessa tabella serve per "Banca cliente" e "Ns.coord.banc." nel cliente; il contratto nuovo **non** la eredita | `Contratti.cs:3117-3124`, `:5333-5349`, `:6315-6336`; `CLIFOR.cs:4519`, `:4541`, `:7413-7446` | D21 |
@@ -447,7 +447,7 @@ Osservazione (letto nel codice), **D** = Deduzione, **I** = Ignoto.
 | E27 | O. Allegati PDF: due file per contratto (`nomepdf`, `nomepdf2`, nella cartella `legacy.box`), con "Allega file pdf", "Rimuovi alleg.", "Apri" | `Contratti.cs:3467-3504`, `:5031-5032`, `:7900-7925` | D29 |
 | E28 | O. `C3` 4-6: "Data inizio controllo soglia" (data), "Soglia max Euro" (16), casella "Iva esclusa" sulla stessa riga; F8 sul soggetto apre "Controllo soglia massima". D. "Iva esclusa" qualifica la soglia (posizione nella form) | `Contratti.cs:3510-3582`, `:6720-6727`; `contratti.md` §9.2 Oss. 1 | D27 |
 | E29 | O. `C3` 9-17: stipula (10), commessa (12, anagrafica delle commesse ECOER nei `listini` `G%`), destinatario (3, `[DESTINATARI]` del cliente), "Valido per" numero (3) e unità (1, ammessi `A`, `M`, `G`, `S`, etichetta "A/S/M/G"), "Annullato per" codice (3) e descrizione (60, codifiche di tipo `M`, scrivibili in linea), "Rinnovo automatico (S/N/O)" (`S` e `O` spuntano la casella del rinnovo), "Incr. ISTAT S/N". Abilitati **solo con la regola 11** (fascia 550-650 della form). D. In `A/S/M/G` la `S` sta fra anni e mesi: semestri. I. Il significato di `O` | `Contratti.cs:3700-3935`, `:4629-4669`, `:5407-5447`, `:8851-8900`; `qform.cs:14346`, `:14406-14414`, `:14496-14530` | D27 |
-| E30 | O. `C3` 16 `ALTRO` (3 caratteri) non è mai reso visibile né ha un'etichetta: è solo riletto e riscritto; `C3` 18 `\D\` "Da aggiornare" solo NICA; `C3` 19 "A questo contratto non si applica eventuale dichiarazione di intento", visibile solo se il cliente ha una dichiarazione d'intento | `Contratti.cs:3966-3977`, `:6509`, `:6736`, `:6513-6535`, `:4169`, `:6274-6277` | D5 (16 e 18 esclusi), D27 (19) |
+| E30 | O. `C3` 16 `ALTRO` (3 caratteri) non è mai reso visibile né ha un'etichetta: è solo riletto e riscritto; `C3` 18 `\D\` "Da aggiornare" solo del fornitore; `C3` 19 "A questo contratto non si applica eventuale dichiarazione di intento", visibile solo se il cliente ha una dichiarazione d'intento | `Contratti.cs:3966-3977`, `:6509`, `:6736`, `:6513-6535`, `:4169`, `:6274-6277` | D5 (16 e 18 esclusi), D27 (19) |
 | E31 | O. Colonne tecniche del record: `CC` sempre vuoto da questa form, `VER` per la concorrenza, `ID` utente, `IDT` e `Blok` vuoti alla scrittura | `contratti.md` §3 (`WWREM.ScriviContratti`), §4 | D5 (esclusi o resi con `versione` e audit) |
 | E32 | O. `AN1`-`AN3`: "Annotazione 1-3", 45 caratteri ciascuna | `Contratti.cs:3050-3106` | D27 |
 
@@ -498,7 +498,7 @@ Il codice destinatario vuoto è ammesso: in fattura 4.4 userà `0000000`. Nessun
 messaggi (nessun valore ripetuto). Importi e percentuali viaggiano come **stringhe decimali**, mai
 come `number` JS (rapporto 02 §8 p. 5).
 
-**D4. Predefiniti del cliente, valori effettivi sul contratto.** Come gestionale precedente (E4): alla creazione
+**D4. Predefiniti del cliente, valori effettivi sul contratto.** Come il gestionale precedente (E4): alla creazione
 del contratto `condizionePagamentoId`, `agenteId`, `registroIvaId`, `speseIncassoId`, `bolloId`,
 `esigibilitaIva`, `ritenutaPercentuale`, `codiceDestinatario` e `riferimentoAmministrazione` assenti
 nel corpo si **copiano dal cliente**; da lì in poi il contratto ha i suoi valori (modificare il
@@ -506,7 +506,7 @@ cliente non cambia i contratti esistenti). 4.4 legge il contratto. Due eccezioni
 effettivo calcolato** invece della copia (funzioni pure del Task 6, usate da 4.4):
 - `destinatarioEffettivo`: codice destinatario e riferimento del contratto (PA con più uffici, E3,
   E16) o, se assenti, quelli del cliente di fatturazione; nessuno → `0000000`.
-- `contoCorrenteEffettivo`: il conto del contratto o, se assente, quello del cliente. gestionale precedente non
+- `contoCorrenteEffettivo`: il conto del contratto o, se assente, quello del cliente. il gestionale precedente non
   copia la banca d'appoggio dal cliente (E20): così un cambio di conto sul cliente vale per tutti i
   contratti che non ne hanno uno proprio, che è il caso comune (si cambia banca, non contratto).
 
@@ -553,13 +553,13 @@ effettivo calcolato** invece della copia (funzioni pure del Task 6, usate da 4.4
 | `C3` 15 | codice rinnovo | `codice_rinnovo` (`S`/`N`; `O` non portato, Q8) | E29, D27 |
 | `C3` 16 | `ALTRO` | **escluso**: mai visibile né etichettato nella form, quindi nessun operatore lo compila; il valore d'origine, se c'è, resta nello staging di 3.8 | E30 |
 | `C3` 17 | incremento ISTAT | `incremento_istat` | E29, D27 |
-| `C3` 18 | `\D\` | **escluso**: funzione NICA per singola installazione (E17) | E30 |
+| `C3` 18 | `\D\` | **escluso**: funzione fornitore per singola installazione (E17) | E30 |
 | `C3` 19 | intento escluso | `escludi_dichiarazione_intento` | E30, D27 |
 | file `legacy.box` | due PDF | `allegati_contratto_cliente` (posizione 1 e 2) | E27, D29 |
 | `ADDEBCON.PROVV/TPROV` | provvigioni (dal pulsante del contratto) | **escluso da 4.1**: sono colonne delle righe di addebito → **4.2** (listino), con l'azione "imposta la provvigione su tutte le righe" | E22 |
 | — | CIG, CUP, documento PA | `codice_cig`, `codice_cup`, `id_documento_pa` (D27: per la norma) | E16 |
 
-Campi del cliente gestionale precedente lasciati a 4.4 perché servono solo al calcolo o al tracciato: codice e
+Campi del cliente del gestionale precedente lasciati a 4.4 perché servono solo al calcolo o al tracciato: codice e
 causale di ritenuta (`codriten`, tabella `RITENUTE`), "Ritenuta 0,5 %", dichiarazione d'intento,
 IVA per cassa, contropartite (`CLIFOR.cs:5202`, `:5444`, `:5642`, `:5893-5916`). Zona, categoria del
 cliente e black list restano fuori (non sono dati del contratto né della fattura).
@@ -576,7 +576,7 @@ usata (D13). Giorno valuta e mesi esclusi: seguito (fuori ambito).
 
 **D7. Esigibilità IVA a tre valori.** `IMMEDIATA`, `DIFFERITA`, `SCISSIONE` (split payment) sul
 cliente come predefinito e sul contratto come valore effettivo. Un campo solo perché sospensione e
-split si escludono (E10, `CLIFOR.cs:8632`). Nel gestionale precedente lo split sta solo sul cliente e il contratto
+split si escludono (E10, `CLIFOR.cs:8632`). Nel il gestionale precedente lo split sta solo sul cliente e il contratto
 ha "IVA sospesa S/N": qui il contratto può fissare anche la scissione, che copre i due casi senza
 un secondo campo. Nessun controllo incrociato col tipo di cliente (la PA non è riconoscibile dai dati
 che abbiamo).
@@ -1098,7 +1098,7 @@ export function tipoDestinatario(codice: string | null): 'PA' | 'IMPRESA' | 'NES
   - `tipoDestinatario`: `'UFE1AB'` → PA, `'ABC1234'` → IMPRESA, `'0000000'` e `null` → NESSUNO.
 - [ ] **Step 3:** `npx jest -w 2 src/domain/clienti`: FAIL (moduli assenti).
 - [ ] **Step 4: implementare.** Commento di testa: cosa decide, le regole di D3 con il rimando alle
-  evidenze E10-E12, E23 (fonte gestionale precedente) e alla FatturaPA, perché il valore non compare mai nei
+  evidenze E10-E12, E23 (fonte del gestionale precedente) e alla FatturaPA, perché il valore non compare mai nei
   messaggi, perché i decimali sono stringhe. IBAN: tabella delle lunghezze almeno per IT, SM, VA, DE,
   FR, ES, AT, CH, GB (altre: 15-34), mod-97 con aritmetica a blocchi (niente `BigInt` obbligatorio).
   I riferimenti (`…Id`) qui si normalizzano soltanto: esistenza, stato e tipo li controlla il servizio.
@@ -1190,7 +1190,7 @@ export function motivoRegistroNonUsabile(r: { attivo: boolean; ricevuteSplit: bo
   disattivato, ricevute split → messaggi di D24, attivo normale → null).
 - [ ] **Step 2:** FAIL.
 - [ ] **Step 3: implementare.** Commento di testa di ciascun file: la decisione (D21, D23, D24), la
-  fonte gestionale precedente (E18-E20), cosa resta a 4.4 (aliquota e contropartita delle spese, protocollo dei
+  fonte del gestionale precedente (E18-E20), cosa resta a 4.4 (aliquota e contropartita delle spese, protocollo dei
   registri, ABI/CAB).
 - [ ] **Step 4:** PASS, eslint degli otto file, `tsc`.
 - [ ] **Step 5: commit**
@@ -2330,7 +2330,7 @@ del cliente); 25 prima di 26 e 27.
   `COPIADEFINITIVA` e numerazione `PREV` (la bozza ne copre l'uso, Q3).
 - Regole per installazione `ControlloRegole` 01/09/11 (obblighi di categoria, agente, stipula,
   validità, rinnovo, ISTAT, commessa; contratto annullato anche sospeso), numerazione controllata,
-  contratto 500, funzioni NICA (`\D\`, sconti, Zucchetti) e anagrafica delle commesse ECOER (E17, E29,
+  contratto 500, funzioni del fornitore (`\D\`, sconti, Zucchetti) e anagrafica delle commesse ECOER (E17, E29,
   E30).
 - Giorno valuta e mesi esclusi del pagamento, zona e categoria del cliente, black list (Q2).
 - Job automatico di rinnovo e avvisi di scadenza dei contratti cliente nel `deadline-checker` (Q5).

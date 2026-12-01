@@ -328,11 +328,10 @@ Coppie codici dove uno è pericoloso e l'altro no per stesso tipo rifiuto. Class
 
 ### 3.2 Competitor Principali - Analisi Dettagliata
 
-#### 3.2.1 gestionale concorrente (NICA / Gruppo Zucchetti) - LEADER MERCATO
+#### 3.2.1 gestionale concorrente - LEADER MERCATO
 
 **Dati:**
 - **Clienti:** 2.500+ aziende
-- **Proprietario:** NICA Srl (1988) → Zucchetti (2018)
 - **Posizionamento:** Enterprise, tutta la filiera
 
 **Punti di Forza:**
@@ -514,7 +513,7 @@ Coppie codici dove uno è pericoloso e l'altro no per stesso tipo rifiuto. Class
 ---
 
 #### GAP 4: Economia Circolare e End of Waste
-**Problema:** Solo gestionale concorrente e Ambiente.it gestiscono End of Waste. Mancanza strumenti valorizzazione sottoprodotti.
+**Problema:** Solo il gestionale concorrente e Ambiente.it gestiscono End of Waste. Mancanza strumenti valorizzazione sottoprodotti.
 
 **Opportunità WasteFlow:**
 - Modulo dedicato con suggerimenti riutilizzo
@@ -2754,7 +2753,7 @@ describe('POST /api/fir', () => {
 ### 7.3 Competitor e Risorse Mercato
 
 **Competitor Analizzati:**
-- gestionale concorrente (NICA / Zucchetti): (fonte omessa)
+- gestionale concorrente : (fonte omessa)
 - Rifiutoo (Sfridoo): https://www.rifiutoo.it
 - Ambiente.it / ECOS (Terranova Software): https://www.ambiente.it
 - QuiRifiutiPro (Buffetti): https://www.buffetti.it

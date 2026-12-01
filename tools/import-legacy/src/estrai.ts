@@ -8,7 +8,7 @@ import { apriSorgente } from './adattatore-mssql'
 import { destinazioneAmmessa } from './destinazione'
 
 /**
- * Estrattore gestionale precedente: legge da SQL Server (SOLA LETTURA) e scrive lo staging
+ * Estrattore del gestionale precedente: legge da SQL Server (SOLA LETTURA) e scrive lo staging
  * `legacy-staging/1` in `<out>/WW<ditta><anno>/`.
  *
  *   WASTEFLOW_MSSQL_PASSWORD=... npm run estrai -- \

@@ -60,7 +60,7 @@ Tutte le obiezioni medie e minori non elencate sopra, con il loro id, restano ne
 ## Decisioni di Graziano (2026-10-22)
 - **C-W-01 peso a destino:** dipende dal verso, come RENTRI e gestionale precedente. Lo SCARICO del produttore riporta la quantità di partenza e il peso verificato a destino resta sul FIR come esito. Il CARICO del destinatario riporta il peso a destino.
 - **C-W-02 numerazione:** progressivo iniziale configurabile per azienda e anno, impostato una sola volta e tracciato nel log.
-- **C-W-03 più movimenti dallo stesso FIR:** "vedi cosa fa gestionale precedente e adegua". Ricostruzione in corso (`C-W-03-legacy.md`).
+- **C-W-03 più movimenti dallo stesso FIR:** "vedi cosa fa il gestionale precedente e adegua". Ricostruzione in corso (`C-W-03-legacy.md`).
 - **A-W-10 MUD non dovuto:** flag per azienda, come il flag MUD S/N del gestionale precedente. Lo imposta un amministratore; per quell'azienda non partono promemoria né scadenze.
 - **C-W-03, applicazione** (sulla base di `C-W-03-legacy.md`). il gestionale precedente produce più movimenti dello stesso verso da un FIR solo per i gestori: le quote dei produttori percentuali e gli spurghi multiluogo. Sui doppioni dà solo un avviso. In Fase 0 si adegua lo schema e non si costruiscono ancora i flussi dei gestori:
   - colonna `ricopia_chiave`, default `''`, aggiunta al vincolo unico;

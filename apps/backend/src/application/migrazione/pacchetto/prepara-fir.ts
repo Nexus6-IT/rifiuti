@@ -228,7 +228,7 @@ export async function preparaFir(
     const netto = rec.nettoKg === null ? null : Math.round(rec.nettoKg * 100) / 100
     // FIR senza peso a destino (tipicamente in viaggio al taglio): NON si importa e NON si scarta in
     // silenzio. E' un BLOCCANTE del caricamento (decisione di Graziano, 20/11): va completato in
-    // gestionale precedente prima dell'estrazione. `firs.quantity` e' NOT NULL e l'aggregato rifiuta <= 0.
+    // Il gestionale precedente prima dell'estrazione. `firs.quantity` e' NOT NULL e l'aggregato rifiuta <= 0.
     if (netto === null || netto <= 0) {
       let produttoreKey: string | null = null
       if (rec.produttore) {

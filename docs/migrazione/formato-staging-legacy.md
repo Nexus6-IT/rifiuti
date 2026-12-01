@@ -1,4 +1,4 @@
-# Formato di staging gestionale precedente (`legacy-staging/1`)
+# Formato di staging del gestionale precedente (`legacy-staging/1`)
 
 Lo staging e' la **frontiera fra estrazione e trasformazione** dell'import dal gestionale precedente
 (Fase 3). L'estrattore (`tools/import-legacy`) legge da SQL Server e scrive questo formato;
@@ -140,7 +140,7 @@ numero di riga e la lettura prosegue: `RIGA_JSON_MALFORMATA`, `RIGA_NON_ARRAY`,
 ## Fonte delle colonne
 
 Schema reale ricavato il 14/11/2026 dai database modello dell'installer
-(`docs/schema-db-legacy.md` del progetto gestionale precedente: 157 tabelle, nessuna foreign key, quasi
+(`docs/schema-db-legacy.md` del progetto del gestionale precedente: 157 tabelle, nessuna foreign key, quasi
 tutto `varchar` con default `''`). Differenze che contano per chi legge lo staging:
 
 - `MOVIMENTI` e `FORMULARI` hanno le stesse 101 colonne ma tipi diversi: `STATO` varchar(5)

@@ -23,13 +23,12 @@ Il mercato italiano dei software per la gestione dei rifiuti sta attraversando u
 
 ## 2. ANALISI COMPETITOR PRINCIPALI
 
-### 2.1 gestionale concorrente (NICA / Gruppo Zucchetti)
+### 2.1 gestionale concorrente
 
 **Posizionamento:** Leader di mercato indiscusso
 
 #### Dati chiave
 - **Clienti attivi:** 2.500+ aziende
-- **Proprietario:** NICA Srl (dal 1988), acquisita da Zucchetti nel 2018
 - **Target:** Tutta la filiera (produttori, trasportatori, intermediari, smaltitori, recuperatori)
 
 #### Punti di forza
@@ -346,7 +345,7 @@ Pronto a dialogare con sistema RENTRI
 
 #### D. Economia circolare e tracciabilita End of Waste
 **Gap identificato:**
-- Solo gestionale concorrente e Ambiente.it gestiscono End of Waste approfonditamente
+- Solo il gestionale concorrente e Ambiente.it gestiscono End of Waste approfonditamente
 - Mancanza strumenti per valorizzazione sottoprodotti
 - Assenza analytics su potenziale simbiosi industriale
 
@@ -482,7 +481,7 @@ Pronto a dialogare con sistema RENTRI
 - **Timing RENTRI:** Finestra 2025-2026 con migliaia aziende che devono adeguarsi
 
 ### THREATS (Minacce)
-- **Incumbent consolidati:** gestionale concorrente/Zucchetti e Ambiente.it hanno brand forte e clienti fidelizzati
+- **Incumbent consolidati:** gestionale concorrente e Ambiente.it hanno brand forte e clienti fidelizzati
 - **Barriere normative:** Compliance RENTRI richiede certificazione e investimenti tecnici
 - **Frammentazione target:** Esigenze molto diverse tra produttore iniziale e grande impianto
 - **Rischio commoditizzazione:** Pericolo diventare "solo un'interfaccia RENTRI"

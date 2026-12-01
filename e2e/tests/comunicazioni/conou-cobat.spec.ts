@@ -357,7 +357,7 @@ test.describe('Comunicazioni CONOU e COBAT', () => {
 
     await apriTracciato(page, 'CONOU')
     await expect(page.getByTestId('tracciato-banner')).toContainText(
-      'Tracciato ricavato dal gestionale precedente, da confermare con un file reale',
+      'Tracciato ricostruito senza specifica ufficiale, da confermare con un file reale',
       { timeout: ATTESA_SERVER }
     )
     await expect(page.getByTestId('tracciato-riepilogo')).toContainText('2 record da 2 movimenti')

@@ -210,7 +210,7 @@ describe('TracciatoCobat: golden sintetico (D15)', () => {
     expect(golden.includes(0xe0)).toBe(true)
   })
 
-  it('3. la tabella di layout coincide con il JSON copiato dal documento gestionale precedente', () => {
+  it('3. la tabella di layout coincide con il JSON copiato dal documento del gestionale precedente', () => {
     expect(
       LAYOUT_COBAT.map(c => ({ campo: c.nome, offset: c.offset + 1, lunghezza: c.lunghezza }))
     ).toEqual(campi)

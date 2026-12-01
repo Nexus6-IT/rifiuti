@@ -1,6 +1,6 @@
 # import-legacy: estrattore da SQL Server verso lo staging
 
-Legge un database gestionale precedente (`WW<ditta 4><anno 4>`) da SQL Server e scrive lo staging
+Legge un database del gestionale precedente (`WW<ditta 4><anno 4>`) da SQL Server e scrive lo staging
 `legacy-staging/1` (manifest + JSON Lines, vedi `docs/migrazione/formato-staging-legacy.md`).
 E' l'inizio della catena di import (Fase 3): estrazione -> staging -> `npm run migrazione:analizza`
 nel backend. **Non scrive mai nel database sorgente e non tocca il database di WasteFlow.**
@@ -71,7 +71,7 @@ pesa ~1,5 GB e il container chiede ~1,5-2 GB di RAM (il runner ne ha 6, condivis
 Cosa fa: container usa e getta `wasteflow-mssql-import` solo su `127.0.0.1` (porta libera diversa
 da 4200), password casuale in un env-file temporaneo 0600 cancellato subito, attach
 `FOR ATTACH_REBUILD_LOG` di **copie** dei `.mdf` modello dell'installer
-(`WASTEFLOW_MDF_DIR`, default `~/Progetti/legacy-analisi/estratto`, file `005_ww00002014_data.mdf`),
+(`WASTEFLOW_MDF_DIR`, obbligatoria, nessun default, file `005_ww00002014_data.mdf`),
 login di sola lettura. Verifica: rifiuto di `sa`; estrazione dei dati demo del modello; roundtrip
 delle righe della fixture (con `§`, accenti, tab, a capo, `NULL`) con lo stesso rapporto
 dell'analizzatore; ripetibilita'. A fine prova rimuove container e copie. I `.mdf` dell'installer

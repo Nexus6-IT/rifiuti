@@ -2,7 +2,7 @@ import { AvvisoStaging } from '../staging/lettore-staging'
 import { Segnalazione } from '../staging/parser/scarti'
 
 /**
- * Rapporto sorgente: il lato gestionale precedente dei confronti di riconciliazione
+ * Rapporto sorgente: il lato del gestionale precedente dei confronti di riconciliazione
  * (rapporto 04 §4.5). Deterministico (nessun orario di generazione: la data e'
  * quella dell'estrazione), senza valori personali (solo codici, conteggi e
  * totali). Il lato destinazione (WasteFlow) e il confronto vero e proprio sono
@@ -169,7 +169,7 @@ export function rapportoInMarkdown(r: RapportoSorgente): string {
   out.push(
     `Ditta ${r.ditta}, anno ${r.anno}. Estratto il ${r.estrattoIl}. Impronta del manifest \`${r.hashManifest}\`.`,
     '',
-    'Questo e il lato gestionale precedente dei confronti di riconciliazione (rapporto 04 §4.5): non contiene valori personali.',
+    'Questo e il lato del gestionale precedente dei confronti di riconciliazione (rapporto 04 §4.5): non contiene valori personali.',
     ''
   )
 

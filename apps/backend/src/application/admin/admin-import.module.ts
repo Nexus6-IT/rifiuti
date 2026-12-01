@@ -1,5 +1,5 @@
 /**
- * AdminImportModule: superficie admin dell'import gestionale precedente (I8: riconciliazione; I9/I10 la estenderanno).
+ * AdminImportModule: superficie admin dell'import dal gestionale precedente (I8: riconciliazione; I9/I10 la estenderanno).
  * Una superficie admin per modulo, come il resto del repository.
  */
 import { Module } from '@nestjs/common'

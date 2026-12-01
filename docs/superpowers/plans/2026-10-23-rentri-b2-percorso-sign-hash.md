@@ -11,8 +11,8 @@
 **Tech Stack:** Fastify (fake in `tools/rentri-fake`, test Jest), NestJS backend (Jest, oracolo in-process).
 
 **Spec:**
-- `C:\Progetti\legacy-analisi\docs\confronto-con-rifiuti.md` §4 punto 2, secondo trattino.
-- `C:\Progetti\legacy-analisi\docs\rentri\04-confronto-con-rifiuti.md`, difetto (b).
+- `<cartella-analisi>\docs\confronto-con-rifiuti.md` §4 punto 2, secondo trattino.
+- `<cartella-analisi>\docs\rentri\04-confronto-con-rifiuti.md`, difetto (b).
 - Contratto `docs/contracts/rentri/ca-rentri.yaml`:
   - righe 2019-2089: `/signatures/sign-hash`, corpo `SignatureRequest`, risposta `SignatureResponse { signatures: string[] }`;
   - riga 2090: `/signatures/signHash`, deprecato;

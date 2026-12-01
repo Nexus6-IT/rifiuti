@@ -21,10 +21,10 @@ registro (`chiaveLockGiacenza`).
 **Tech stack.** NestJS + Prisma 5.22 + PostgreSQL 16 con RLS FORCE; Angular + PrimeNG; jest,
 Karma.
 
-**Spec.** `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fasi3-4-import-gestori.md` §4.6 (con §1,
-§6, §7 D9, §9); gestionale precedente: `/home/graziano/Progetti/legacy-analisi/docs/giacenze.md` §2.2, §3, §6, §7 e
-`/home/graziano/Progetti/legacy-analisi/docs/movimenti.md` §2.4-2.6, §3.6; confronto:
-`/home/graziano/Progetti/legacy-analisi/docs/confronto-rifiuti/01-registro-fir-giacenze.md` (G2, riga 10
+**Spec.** `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §4.6 (con §1,
+§6, §7 D9, §9); gestionale precedente: `<cartella-analisi>/docs/giacenze.md` §2.2, §3, §6, §7 e
+`<cartella-analisi>/docs/movimenti.md` §2.4-2.6, §3.6; confronto:
+`<cartella-analisi>/docs/confronto-rifiuti/01-registro-fir-giacenze.md` (G2, riga 10
 della tabella delle priorità) e `04-piattaforma-e-migrazione.md` §5 righe 318 e 346.
 
 ---
@@ -50,7 +50,7 @@ risposta è diversa.
    R13/D15, i retry della ricopia vanno ripensati, e serve una scelta della relazione nella
    form di registrazione (+2 task, rischio sui flussi RENTRI). **DA CONFERMARE CON GRAZIANO.**
 3. **Classe dello scarico (R13 o D15) senza campo dedicato.** **Raccomandazione:** la classe si
-   deduce dall'operazione dello scarico come fa gestionale precedente (`giacenze.md` §3.1: prima lettera di
+   deduce dall'operazione dello scarico come fa il gestionale precedente (`giacenze.md` §3.1: prima lettera di
    `MODA`): `operationCode` che inizia per `R` → R13, per `D` → D15; se manca, l'operazione della
    causale (`AVVIO_RECUPERO` = R, `AVVIO_SMALTIMENTO` = D); se manca anche quella e nel registro
    il CER ha una sola classe, quella; altrimenti nessun abbinamento automatico (solo manuale).

@@ -77,7 +77,7 @@ La doc `documentazione/02_analisi_competitiva.md` resta valida nelle strutture, 
 
 | Competitor | Posizionamento | Nota 2026 |
 |---|---|---|
-| **gestionale concorrente** (NICA / Zucchetti) | Leader enterprise, 2.500+ clienti, filiera completa | Brand fortissimo, ecosistema Zucchetti/Digital HUB. UX tradizionale, no mobile-first, pricing opaco. |
+| **gestionale concorrente**  | Leader enterprise, 2.500+ clienti, filiera completa | Brand fortissimo, ecosistema Zucchetti/Digital HUB. UX tradizionale, no mobile-first, pricing opaco. |
 | **Rifiutoo** (Sfridoo) | Challenger cloud per produttori iniziali + consulenti, 2.000+ clienti | **Ora nello Zucchetti Store** e integrato in ecosistema Magia Srl → **consolidamento con Zucchetti**. Pricing a *movimenti* (Essential 70/200 mov/anno, Custom Pro), pagamento annuale anticipato, entry tier mono-azienda/utente/device. È il rivale più vicino al target "micro-PMI semplice". |
 | **Ambiente.it / ECOS** (Terranova) | Leader utility/TARI, 12M+ utenti TARI | Enterprise, overkill per micro. |
 | **TeamSystem TS Waste** | Modulo rifiuti nell'ecosistema TeamSystem | Forza distributiva + cross-sell su base ERP esistente. |

@@ -66,7 +66,7 @@ Ordine di merge invariato: D → C → A.
 | G2-D-15 | ACCOLTO | Evidenza verificata (`pdf.service.ts:117-119`). C Task 9: "Numero FIR" = `rentriNumeroFir` se c'è, `Riferimento interno` per `firNumber`, con test. |
 | G2-D-16 | ACCOLTO | R8. D Task 3 Step 4 (`mkdir -p` prima del controllo dello spazio), Task 7 passo 7.1 (inventario di `/opt/rifiuti/site/backups`) e 7.1b (cartella di staging, marcato [SERVER]). |
 | G2-D-17 | ACCOLTO | Risolto con l'esclusione dei 503 di `/health` (vedi G2-C-07); i limiti di ingestione di Bugsink non servono più a questo scopo. |
-| G2-D-18 | ACCOLTO | R8. C: premessa alle Decisioni, Decisioni 4 e 8, Step delle query rinominati "da eseguire prima di confermare", con la nota sul VPS di collaudo e la ripetizione sui dati gestionale precedente in Fase 3; Verifica finale. |
+| G2-D-18 | ACCOLTO | R8. C: premessa alle Decisioni, Decisioni 4 e 8, Step delle query rinominati "da eseguire prima di confermare", con la nota sul VPS di collaudo e la ripetizione sui dati del gestionale precedente in Fase 3; Verifica finale. |
 
 ### Voci del giro 1 rimaste parziali o non risolte
 
@@ -104,4 +104,4 @@ Ordine di merge invariato: D → C → A.
 - `FIR_NON_REGISTRATO` non vede i FIR presi da RENTRI ancora `DRAFT` in locale (scelta per non dare falsi positivi ai destinatari).
 - Gli avvisi di ordine delle date nel registro restano solo nella risposta e nel log, non sul movimento.
 - L'autocompletamento del registro carica al massimo 200 FIR.
-- Tutte le query informative misurano il VPS di collaudo: le scelte su unità, saldi e doppi andranno riviste sui dati gestionale precedente.
+- Tutte le query informative misurano il VPS di collaudo: le scelte su unità, saldi e doppi andranno riviste sui dati del gestionale precedente.

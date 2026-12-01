@@ -32,12 +32,12 @@ Fonte: portale.estarweb.it/estar_graph/images/rentri/manuale_rentri_estarweb.pdf
 
 Il manuale è **testualmente identico** a quello di Ecotraccia (stesso impaginato, stesse schermate placeholder "ECO-MANAGEMENT SRL", stesso flusso), a parte il nome del prodotto (ESTARWEB al posto di ECOTRACCIA) e il logo. Tutte le osservazioni sopra su Ecotraccia valgono paro paro per Estarweb. Questo indica che i due sono probabilmente white-label dello stesso motore software, con la stessa scelta di design per il blocco virtuale (priorità + riserva giornaliera + menu a tendina se più blocchi disponibili). Fonte separata trovata ma non ancora letta: `manuale_xfir_estarweb.pdf` e `manuale_estar_vivifir.pdf` — i tentativi di estrazione testo hanno fallito (PDF non testuale ai tool disponibili) e non è stato ripetuto un secondo tentativo entro il tempo della ricerca: **di questi due documenti non abbiamo estratto contenuto utile**.
 
-### gestionale concorrente (Zucchetti Ambiente)
+### gestionale concorrente
 
 Fonti: (fonte omessa), (fonte omessa), video YouTube "gestionale concorrente - Vi.VI.FIR. Vidimazione Virtuale Formulari".
 
 - Confermato dal riassunto motore di ricerca (non fonte primaria diretta, va preso con cautela): "Non ci sono limiti al numero di formulari che il 'blocco' può contenere e nessuna data di scadenza è impostata per il 'blocco'" — coerente con quanto già sappiamo.
-- Un dettaglio operativo specifico emerso: **"Nella configurazione VIVIFIR di gestionale concorrente, incollare il nuovo ID Secret e la data di scadenza"** — suggerisce che gestionale concorrente usa credenziali applicative (ID/secret) con scadenza propria per l'interoperabilità, distinte dal blocco stesso. Non siamo riusciti a leggere il testo integrale della pagina/FAQ con i tool di fetch disponibili (hanno restituito solo un riassunto), quindi **questo dettaglio non è verificato al 100% sul testo originale** — va preso come indicazione, non come citazione esatta.
+- Un dettaglio operativo specifico emerso: **"Nella configurazione VIVIFIR di gestionale concorrente, incollare il nuovo ID Secret e la data di scadenza"** — suggerisce che il gestionale concorrente usa credenziali applicative (ID/secret) con scadenza propria per l'interoperabilità, distinte dal blocco stesso. Non siamo riusciti a leggere il testo integrale della pagina/FAQ con i tool di fetch disponibili (hanno restituito solo un riassunto), quindi **questo dettaglio non è verificato al 100% sul testo originale** — va preso come indicazione, non come citazione esatta.
 - La FAQ page (`f-a-q/`) non ha restituito, tramite il tool di lettura disponibile, contenuto specifico su gestione blocchi multipli, blocco assente, o blocchi disattivati: **non trovato**.
 
 ### Ecocerved / EcoDeskWeb (motore usato da varie CCIAA/consorzi)
@@ -56,7 +56,7 @@ Fonti: `teamsystem.com/store/assets/pdf/TEAMSYSTEM_GUIDA_INFORMATIVA_RENTRI.pdf`
 - La guida PDF letta per intero (21 pagine) è un documento normativo generalista su RENTRI (soggetti obbligati, tempistiche, sanzioni) e una sezione di marketing su TeamSystem Waste. **Non contiene nessuna schermata né istruzione operativa sul blocco virtuale** — solo la ricognizione normativa comune ("il blocco... può essere unico a livello di operatore, oppure più blocchi distinti per unità locale", ripresa dal manuale ministeriale) e l'elenco di funzionalità di prodotto ad alto livello: "integrazione con ViViFIR per la vidimazione dei Formulari", "controllo e scadenzario della riconsegna quarta copia (controlli integrati con RENTRi)", "lettura di etichette QR Code ViViFIR" (via app autista).
 - **Di TeamSystem Waste non abbiamo trovato documentazione pubblica sul disegno dell'interfaccia del blocco virtuale** (creazione, scelta tra più blocchi, contatore, blocchi disattivati). Solo conferma che il prodotto è interoperabile con ViViFIR/RENTRI a livello di principio.
 
-### Zucchetti — DH Waste / Rifiutoo / Win Waste (galassia prodotti)
+### Zucchetti — DH Waste / Rifiutoo / gestionale concorrente (galassia prodotti)
 
 Fonti: pagine `zucchetti.it/.../dhwaste-normativa-rentri.html`, pagina Rifiutoo (cloud), motore di ricerca.
 

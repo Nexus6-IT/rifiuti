@@ -194,7 +194,7 @@ describe('ComunicazioniOrsoService, modalità dettagliata: Postgres reale, ruolo
       nuoviImpianti: 2,
       affidabilita: 'UFFICIALE',
     })
-    expect(a.notaAffidabilita).toMatch(/ricavata dal gestionale precedente/)
+    expect(a.notaAffidabilita).toMatch(/ricostruita senza specifica ufficiale/)
     expect(a.mesi[2].ricevuti[0].soggetti?.map(s => [s.ts, s.s, s.qT])).toEqual([
       ['I', '4321', '1.5'],
       ['Inew', '1', '0.5'],

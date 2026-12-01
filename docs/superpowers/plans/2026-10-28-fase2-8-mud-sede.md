@@ -21,19 +21,19 @@ Seguito di F2-5: nei controlli la causale si mostra con la descrizione del catal
 funzione pura dei totali del MUD (`totaliMud`) che la vista "Bilancio" userà dopo il merge.
 
 **Fonti.**
-- Roadmap `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md` §F2-8 (righe 238-260:
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-8 (righe 238-260:
   giacenze al 31/12, ripartizione per unità locale, ruolo del dichiarante; "una dichiarazione
   per unità locale, come la scheda RIF, si conferma in F2-8"; rischio: ogni numero va
   confrontato con un caso reale su `mudtelematico.it`), §0.2 riga 41 (giacenze non calcolate,
   RT/MG non supportati, più sedi sulla principale), §3 (RLS: regole 1-8), §4 riga 395
   (predefinito "MUD per sede").
-- gestionale precedente `C:\Progetti\legacy-analisi\docs\mud.md` §2.2 (chiave di ogni record: anno + CF +
+- gestionale precedente `<cartella-analisi>\docs\mud.md` §2.2 (chiave di ogni record: anno + CF +
   `"MUD" + codice interno` dell'unità locale, più dichiarazioni nello stesso file), §4.2
   (dichiaranti per unità locale), §4.3 (giacenza del produttore da `[schede produttori]` più
   residui dell'anno prima), §4.4 (`CalcolaGiacenzaRD`: giacenza divisa in recupero e
   smaltimento secondo la classe del carico, senza avvisi; CER con sola giacenza iniziale
   "chiesti all'utente").
-- Confronto `C:\Progetti\legacy-analisi\docs\confronto-rifiuti\03-adempimenti-integrazioni.md` §1.1
+- Confronto `<cartella-analisi>\docs\confronto-rifiuti\03-adempimenti-integrazioni.md` §1.1
   riga 32 (una sola UL con codice fisso, sede legale = UL), riga 36 (RT/RE/MG mai alimentati),
   §1.2 A10 (ruolo del dichiarante), A11 (giacenze sempre zero), §7 riga 226 (RT/RE/MG e profili
   impianto/trasportatore/intermediario: taglia L).
@@ -306,7 +306,7 @@ azienda.
   **Decisione di Graziano:** i due avvisi sono **semplici**, **fuori** da
   `CODICI_RIPARTIZIONE_RD`: non cambiano le quantità dichiarate (`cambianoQuantita` resta
   `false` se ci sono solo loro), quindi la conferma non è riservata agli amministratori;
-  gestionale precedente non avvisa nemmeno (R/D dalla classe del carico, `mud.md` §4.4). `riepilogaAvvisi`
+  il gestionale precedente non avvisa nemmeno (R/D dalla classe del carico, `mud.md` §4.4). `riepilogaAvvisi`
   ha un testo dedicato (D16). I due avvisi portano `integrazione: { tipo:
   'DESTINAZIONE_GIACENZA', chiave, cerCode, unitaLocaleId, sede }`.
 - **D10. Versione del calcolo e niente cambi retroattivi silenziosi.** `VERSIONE_CALCOLO_MUD = 2`.
@@ -1009,7 +1009,7 @@ verificare che compilino e che il PDF non cambi).
 
 ## Task 9: verifica finale, roadmap e rapporto
 
-**Dipende da tutti.** **File:** `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md`
+**Dipende da tutti.** **File:** `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md`
 (altro repository, nessun commit in questo worktree; eventuali correzioni del codice con commit
 propri nei file dei task precedenti).
 
@@ -1036,7 +1036,7 @@ propri nei file dei task precedenti).
   conferente, flag privati/urbani/pile, tipologia d'impianto e operazioni svolte nell'unità
   locale, che il registro non ha. Fase 4 (gestori).
 - **File per provincia** (D6): oggi bloccante.
-- **Scheda RIF per i rifiuti con sola giacenza** (D8; gestionale precedente li chiede all'utente).
+- **Scheda RIF per i rifiuti con sola giacenza** (D8; il gestionale precedente li chiede all'utente).
 - **DR per sede del destinatario scelta sul FIR** (D17), dopo il merge di F2-10.
 - **Anagrafica delle sedi dalla sincronizzazione RENTRI** (D5: `indirizzo`, `civico`,
   `comune_id` del sito), dopo aver verificato il formato di `comune_id`.

@@ -272,7 +272,7 @@ describe('PreparatoreConou', () => {
     expect(codici(p)).toEqual([])
     expect(p.dati.righe[0]).toMatchObject({
       causale: 'B',
-      // Come gestionale precedente: la ragione sociale resta quella del detentore.
+      // Come il gestionale precedente: la ragione sociale resta quella del detentore.
       ragioneSociale: 'OFFICINA ROSSI SRL',
       indirizzo: 'PIAZZA DUOMO',
       civico: '1',

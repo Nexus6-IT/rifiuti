@@ -46,7 +46,7 @@ const DIFFERENZE = [
   'Blocco trasportatore: cognome e nome del legale rappresentante invece della descrizione e dell’ISTAT dell’unita` locale (difetto del gestionale precedente in ComuCou:2388-2389, non replicato).',
   'Progressivo (progdta): numero progressivo del movimento nel registro, non la formula `base + movimenti.cod` del gestionale precedente (definita solo fino al 2025 e non unica oltre 100 000 movimenti).',
   'codazi: precedenza esplicita destinatario > trasportatore > produttore (nel gestionale precedente «vince l’ultimo» per ordine di valutazione, stesso risultato salvo un soggetto successivo senza codice fiscale ma con partita IVA: li la partita IVA vince su un codice fiscale precedente, nel gestionale precedente no).',
-  'Un carattere non rappresentabile in Windows-1252 e` un errore bloccante con movimento e campo (gestionale precedente non controlla).',
+  'Un carattere non rappresentabile in Windows-1252 e` un errore bloccante con movimento e campo (il gestionale precedente non controlla).',
   'Nessun file se un solo movimento ha un errore bloccante, come nel gestionale precedente.',
 ]
 

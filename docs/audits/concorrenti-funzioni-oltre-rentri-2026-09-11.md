@@ -28,7 +28,7 @@ sono trattati a parte in fondo (Sispi, Ecobox/Sadel/Gedit, Dedagroup).
 
 ## Tabella fornitore x area
 
-| Area                            | Ecotraccia          | Estarweb             | Zucchetti Ambiente (gestionale concorrente + DH Waste)                              | Rifiutoo                                                  | EcoDeskWeb / Ecocerved                   | TeamSystem Waste                                                  | Aliante                             |
+| Area                            | Ecotraccia          | Estarweb             | gestionale concorrente + DH Waste                              | Rifiutoo                                                  | EcoDeskWeb / Ecocerved                   | TeamSystem Waste                                                  | Aliante                             |
 | ------------------------------- | ------------------- | -------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------- | ----------------------------------- |
 | 1. Anagrafiche e autorizzazioni | PARZIALE            | PARZIALE             | **COPERTO** (doc.)                                                        | **COPERTO** (marketing dettagliato)                       | **COPERTO** (doc.)                       | PARZIALE (marketing)                                              | NON TROVATO                         |
 | 2. Operatività quotidiana       | NON TROVATO         | PARZIALE (marketing) | **COPERTO** (doc.)                                                        | PARZIALE                                                  | NON TROVATO                              | PARZIALE (marketing)                                              | NON TROVATO                         |
@@ -37,17 +37,17 @@ sono trattati a parte in fondo (Sispi, Ecobox/Sadel/Gedit, Dedagroup).
 | 5. Amministrazione              | NON TROVATO         | COPERTO (marketing)  | **COPERTO** (doc., fatturazione automatica da movimenti)                  | NON TROVATO                                               | NON TROVATO                              | PARZIALE (marketing)                                              | NON TROVATO                         |
 | 6. Analisi e controllo          | NON TROVATO         | PARZIALE             | COPERTO ma senza dashboard/KPI moderni (solo statistiche/export)          | PARZIALE (marketing)                                      | PARZIALE (marketing)                     | PARZIALE (marketing)                                              | PARZIALE (marketing, solo "visure") |
 | 7. Documentale                  | PARZIALE            | **COPERTO**          | PARZIALE (via DH Waste, prodotto separato)                                | **COPERTO**                                               | PARZIALE                                 | **COPERTO** (add-on Digital Archive)                              | PARZIALE                            |
-| 8. Consulenti / multi-azienda   | COPERTO (marketing) | NON TROVATO          | **COPERTO** (doc., portale WinGAP)                                        | **COPERTO** (doc., piani Freelance/Advisor/Master)        | PARZIALE (marketing)                     | NON TROVATO (anzi: indizio contrario, listino limita a 1 azienda) | NON TROVATO                         |
+| 8. Consulenti / multi-azienda   | COPERTO (marketing) | NON TROVATO          | **COPERTO** (doc., portale consulenti)                                        | **COPERTO** (doc., piani Freelance/Advisor/Master)        | PARZIALE (marketing)                     | NON TROVATO (anzi: indizio contrario, listino limita a 1 azienda) | NON TROVATO                         |
 
 Fonti principali per casella (URL + punto preciso) sono nei rapporti dei sotto-incarichi;
 le più rilevanti, per non perderle:
 
-- **Zucchetti Ambiente / gestionale concorrente** — manuale utente ufficiale ~290 pagine:
+- **gestionale concorrente** — manuale utente ufficiale ~290 pagine:
   (fonte omessa)
   (scadenze autorizzazioni p.57, Albo Gestori p.59, pianificazione ritiri
   p.118-127, pesatura p.52-53, fatturazione p.133); listino
   (fonte omessa);
-  portale consulenti WinGAP (fonte omessa).
+  portale consulenti del gestionale concorrente (fonte omessa).
   Prodotto **on-premise Windows client/server** con chiave hardware, non SaaS.
 - **Rifiutoo** — `https://www.rifiutoo.com/consulenti-ambientali/` (multi-cliente,
   dashboard multi-company) e `https://www.rifiutoo.com/prezzi/` (piani
@@ -95,7 +95,7 @@ Due aree restano scoperte o mal documentate da praticamente tutti:
    lanciato un prodotto acerbo (RentrinCloud di Zucchetti, 9 settembre 2026,
    due giorni prima di questa ricerca) senza descriverne le capacità offline.
    È il punto debole più uniforme del mercato.
-2. **Pesatura e impianti** (area 4): solo Zucchetti/gestionale concorrente la documenta
+2. **Pesatura e impianti** (area 4): solo il gestionale concorrente la documenta
    seriamente (doppia bilancia, tara, peso non modificabile, lotti End of
    Waste). Tutti gli altri sono NON TROVATO o limitati a un campo "peso in
    ingresso" nel formulario, senza integrazione hardware né gestione lotti.
@@ -147,7 +147,7 @@ Nessun abbellimento: dove siamo scoperti lo diciamo.
    per l'anagrafica impianto. Nessuna integrazione con bilance, nessuna
    gestione lotti/accettazione dedicata. Anche qui siamo allineati al resto
    del mercato (area scoperta quasi da tutti), tranne che dal leader
-   (Zucchetti/gestionale concorrente).
+   (stesso prodotto).
 5. **Amministrazione — PARZIALE.** Il modello `Contract` è sorprendentemente
    ricco (8 `PricingModel`: FLAT_RATE, PAY_PER_LIFT, PAY_BY_WEIGHT,
    PAY_BY_VOLUME, ZONE_BASED, TIERED_VOLUME, MINIMUM_GUARANTEE, HYBRID;
@@ -172,5 +172,5 @@ Nessun abbellimento: dove siamo scoperti lo diciamo.
    esiste nello schema insieme a un sistema RBAC granulare (ruoli, permessi,
    policy ABAC, `TemporaryPermissionGrant`, audit dei cambi ruolo) già in
    esercizio secondo il memory di progetto (P4 RBAC granulare). Su quest'area
-   siamo a livello dei migliori del mercato (Zucchetti/WinGAP, Rifiutoo), che
+   siamo a livello dei migliori del mercato (gestionale concorrente, Rifiutoo), che
    la trattano entrambi come funzione documentata e dedicata.

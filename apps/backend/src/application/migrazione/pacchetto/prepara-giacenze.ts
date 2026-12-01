@@ -5,7 +5,7 @@
  * da `RELAZ` e dalle giacenze iniziali, confrontato con `GIASCAR`. Le differenze vanno nel rapporto
  * per il cliente, mai corrette in silenzio.
  *
- * Il registro di una riga e' il MAGAZZINO gestionale precedente (`MAG`, o `MAG1`/`MAG2` del movimento) tradotto
+ * Il registro di una riga e' il MAGAZZINO del gestionale precedente (`MAG`, o `MAG1`/`MAG2` del movimento) tradotto
  * dalla mappa (`registri[].legacy`). Un magazzino non in mappa e' uno scarto tipato e contato.
  *
  * Si prepara solo se lo staging ha sia `MOVIMENTI` sia `GIACENZE RIFIUTI` (un'estrazione conforme li

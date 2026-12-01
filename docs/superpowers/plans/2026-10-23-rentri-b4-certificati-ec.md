@@ -19,12 +19,12 @@ Oggi il caricamento si ferma subito: node-forge non legge né la chiave né il c
 **Tech Stack:** NestJS backend (Jest), Node `crypto`, node-forge (solo per il contenitore PKCS#12), jose, Fastify fake (`tools/rentri-fake`), openssl solo per lo script delle fixture.
 
 **Spec:**
-- `C:\Progetti\legacy-analisi\docs\rentri\04-confronto-con-rifiuti.md`:
+- `<cartella-analisi>\docs\rentri\04-confronto-con-rifiuti.md`:
   - §2 punto (a);
   - tabella riga 32;
   - riga "Upload `.p12`" (B1, verificato su node-forge 1.3.1: su un `.p12` P-256 `key presente: false, cert presente: false`);
   - riga `alg` (B4: va dedotto dalla chiave).
-- `C:\Progetti\legacy-analisi\docs\rentri\01-autenticazione-e-firma.md` righe 40-86 e 144-153: il gestionale precedente sceglie `ES256` quando la chiave è ECC, firma in formato P1363 e firma l'XML con `ecdsa-sha256`.
+- `<cartella-analisi>\docs\rentri\01-autenticazione-e-firma.md` righe 40-86 e 144-153: il gestionale precedente sceglie `ES256` quando la chiave è ECC, firma in formato P1363 e firma l'XML con `ecdsa-sha256`.
 
 ## Decisioni (predefinite del controller, da riportare a Graziano)
 

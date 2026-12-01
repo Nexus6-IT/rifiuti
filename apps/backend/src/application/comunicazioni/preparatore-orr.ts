@@ -64,7 +64,7 @@ export class PreparatoreOrr implements PreparatoreTracciato<DatiFileOrr, Configu
   readonly configurazione = 'ORR' as const
   readonly datiTracciato = 'ORR' as const
   readonly differenzeDaLegacy = [
-    'Con anche un solo errore bloccante non si genera nessun file, come nel gestionale precedente; in più un carattere fuori da Windows-1252 è bloccante (gestionale precedente non lo controlla).',
+    'Con anche un solo errore bloccante non si genera nessun file, come nel gestionale precedente; in più un carattere fuori da Windows-1252 è bloccante (il gestionale precedente non lo controlla).',
     'Campi vuoti: campo di soli spazi (il gestionale precedente scrive uno spazio e poi riempie); i quirk di riempimento di c3 (4) e c10 (45) non si copiano.',
     'Autodemolitore (AUT): i dati di pedana (calcolapedan) non esistono in WasteFlow, il file AUT è bloccante.',
     'Le causali con la dicitura (ORR) non sono gestite: si selezionano i movimenti con ruolo MUD rilevante, quelli ESCLUSO restano fuori da ogni file.',
@@ -79,7 +79,7 @@ export class PreparatoreOrr implements PreparatoreTracciato<DatiFileOrr, Configu
     'codiceUnitaLocaleOrr(): codice sede nel nome file = progressivo MUD a 4 cifre (nel gestionale precedente la parte dopo il punto del codice unità locale)',
     'nomeFileOrr(): <iniziale provincia><sede><mese finale><aa><attività>.txt con mesi GE..DI; esempio ricostruito, non letto da un file reale',
     'tipoImpiantoDestinatario() (e13): per i trasportatori derivato dal codice operazione (D->SMA, R->REC, R13/D15->STO); per gli altri dichiaranti il tipo impianto della sede',
-    'tipoDetentore() (c13): PRO per ogni produttore di terzi (gestionale precedente legge il tipo impianto della sua unità locale)',
+    'tipoDetentore() (c13): PRO per ogni produttore di terzi (il gestionale precedente legge il tipo impianto della sua unità locale)',
     'Campi riservati scritti come 00000000 (c4, c8, d4, d8, e3, e7) anche quando il soggetto manca',
     'Data del formulario (a4) = data di trasporto del FIR (il gestionale precedente usa datd); se c’è un FIR, la data nei dati O.R.R. del movimento non si usa.',
     'Il codice del produttore/trasportatore/destinatario è la partita IVA se presente, altrimenti il codice fiscale',

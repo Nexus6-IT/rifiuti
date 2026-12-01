@@ -1,5 +1,5 @@
 /**
- * Manifest dello staging gestionale precedente (`legacy-staging/1`).
+ * Manifest dello staging del gestionale precedente (`legacy-staging/1`).
  *
  * Una cartella di staging contiene `manifest.json` e un file JSON Lines per
  * tabella. Il manifest e' la frontiera fra estrazione e trasformazione: dice
@@ -38,7 +38,7 @@ export interface OrigineStaging {
 
 export interface ManifestStaging {
   readonly formato: typeof FORMATO_STAGING
-  /** Ditta gestionale precedente, 4 cifre. */
+  /** Ditta del gestionale precedente, 4 cifre. */
   readonly ditta: string
   readonly anno: number
   /** Database SQL Server d'origine, `WW<ditta><anno>`: coincide col nome della cartella. */

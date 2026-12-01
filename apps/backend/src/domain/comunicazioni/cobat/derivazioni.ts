@@ -1,5 +1,5 @@
 /**
- * Regole pure del COBAT (D10 e piano 4.9c-f, B3). Tabella gestionale precedente `OPER` -> termini WasteFlow
+ * Regole pure del COBAT (D10 e piano 4.9c-f, B3). Tabella del gestionale precedente `OPER` -> termini WasteFlow
  * (`movimenti.md §2.4`, `ComuCou:cobtipmov:2540`, `cobcausa:2582`):
  *
  * | gestionale precedente OPER                         | WasteFlow                                  | tipmov |

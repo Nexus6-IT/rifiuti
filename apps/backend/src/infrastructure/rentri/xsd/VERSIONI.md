@@ -1,7 +1,7 @@
 # XSD del registro RENTRI: origine e impronte
 
 Copiati il 2026-11-20 senza altre modifiche che il fine riga (originali CRLF, in git LF) da
-`legacy-analisi/docs/rentri/xsd/` (copia locale del 2026-10-21 degli schemi che gestionale precedente spedisce come
+`<cartella-analisi>/docs/rentri/xsd/` (copia locale del 2026-10-21 degli schemi che il gestionale precedente spedisce come
 risorse `002_RENTRI-*-1.0.DLL`). **Non sono stati riconfrontati con la fonte RENTRI**: nessun
 download da Internet. Riconfrontarli con quelli pubblicati sul portale RENTRI prima della produzione.
 La riscrittura dello `schemaLocation` di xmldsig sul file locale avviene in memoria in

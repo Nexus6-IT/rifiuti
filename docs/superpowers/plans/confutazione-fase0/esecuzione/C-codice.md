@@ -108,7 +108,7 @@ Conteggio: **0 Critiche, 3 Importanti, 7 Minori.**
 - **Tesi:**
   - La UI manda solo `KG`/`T`/`LITRI`. Ma l'API e l'import della Fase 3, che secondo la Decisione 10 "passerà dallo use case", accettano anche `TN`, `KGS`, `Kg.`, `QL`.
   - Tutte queste unità sono "non di massa": lo scarico salta il controllo, la pagina giacenze le mette in una colonna a parte e il MUD (piano A) blocca per mancanza di densità.
-- **Scenario:** un import gestionale precedente con unità `TN` registra tutti gli scarichi senza alcun controllo. La giacenza in kg resta quella dei soli carichi.
+- **Scenario:** un import dal gestionale precedente con unità `TN` registra tutti gli scarichi senza alcun controllo. La giacenza in kg resta quella dei soli carichi.
 - **Correzione proposta:** sulla scrittura, `@IsIn` con gli alias noti più le unità non di massa ammesse (`L`, `LITRI`, `M3`). Un'unità sconosciuta si rifiuta con un messaggio, invece di essere declassata a "non di massa".
 
 ### C-C-07: Minore. Il blocco per giacenza insufficiente propone un carico fittizio anche quando la causa sono scarichi collegati a FIR poi annullati

@@ -21,9 +21,9 @@ describe('errori del servizio generico', () => {
     expect(e.errori).toEqual(['a', 'b'])
     expect(e.message).toContain('a; b')
   })
-  it('la conferma richiesta nomina gestionale precedente e la verifica col consorzio', () => {
+  it('la conferma richiesta nomina la mancanza di specifica ufficiale e la verifica col consorzio', () => {
     const e = new ConfermaVerificaRichiestaError()
-    expect(e.message).toMatch(/gestionale precedente/)
+    expect(e.message).toMatch(/specifica ufficiale/)
     expect(e.message).toMatch(/consorzio/)
   })
 })

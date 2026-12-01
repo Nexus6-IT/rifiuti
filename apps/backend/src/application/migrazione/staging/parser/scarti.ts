@@ -45,7 +45,7 @@ export function sorgenteDa(staging: StagingAperto, tabella: string): SorgenteRig
 }
 
 export interface ContestoParser {
-  /** Ditta gestionale precedente (4 cifre) dal manifest. */
+  /** Ditta del gestionale precedente (4 cifre) dal manifest. */
   readonly ditta: string
   /** Anno del database dal manifest. */
   readonly anno: number

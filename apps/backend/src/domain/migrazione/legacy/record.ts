@@ -7,7 +7,7 @@ import { SegmentoRelaz } from './relaz'
 import { SoggettoMovimento } from './soggetto'
 
 /**
- * Record gestionale precedente decodificati dal parser dello staging. Ogni record porta:
+ * Record del gestionale precedente decodificati dal parser dello staging. Ogni record porta:
  *  - la chiave (`legacyKey` per movimenti e FIR, chiave naturale per le altre
  *    tabelle) e il numero di riga nello staging;
  *  - i valori decodificati;

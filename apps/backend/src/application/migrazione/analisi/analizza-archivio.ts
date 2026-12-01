@@ -32,7 +32,7 @@ import {
 } from './rapporto-sorgente'
 
 /**
- * Analizzatore dello staging gestionale precedente: legge, decodifica e produce il lato
+ * Analizzatore dello staging del gestionale precedente: legge, decodifica e produce il lato
  * "sorgente" dei confronti di riconciliazione (rapporto 04 §4.5, confronti
  * 1-5). NON apre il database e non importa Prisma ne NestJS (spec
  * `senza-database.spec.ts`). Gli scarti non sono un errore: finiscono nel

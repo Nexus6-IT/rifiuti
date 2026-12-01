@@ -5,6 +5,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { eDatabaseDiTestLocale } from '../../test-support/database-di-test'
+import { partitaIvaValida } from '../../test-support/anagrafiche-di-test'
 
 /**
  * Migration `20261201100000_import_source_legacy` contro un Postgres reale: crea un database vuoto,
@@ -37,6 +38,18 @@ function prismaCli(args: string[], url: string): string {
   })
 }
 
+const TABELLE = [
+  'waste_movements',
+  'firs',
+  'ditte',
+  'sedi_ditte',
+  'produttori',
+  'trasportatori',
+  'destinatari',
+  'automezzi',
+  'giacenze_iniziali',
+]
+
 describe('Migration import_source LEGACY (Postgres reale)', () => {
   const nomeDb = `wasteflow_legacy_${Date.now()}`
   const urlDb = `${BASE_URL}/${nomeDb}?schema=public`
@@ -47,14 +60,17 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
   let db: PrismaClient
 
   const tenant = randomUUID()
-  const lotto = randomUUID()
-  const lottoSenza = randomUUID()
-  const ditteImportata = randomUUID()
-  const dittaNativa = randomUUID()
-  const sedeImportata = randomUUID()
+  let tenantId = ''
+  let userId = ''
+  let registroId = ''
+  let lotto = ''
+  let lottoSenza = ''
+  let dittaImportata = ''
+  let dittaNativa = ''
+  let n = 0
+  const seme = 9_000_000 + (Date.now() % 1_000_000)
+  const chiavi: Record<string, string> = {}
 
-  let contatorePiva = 0
-  const piva = () => String(10_000_000_000 + ++contatorePiva)
   const q = (sql: string) => db.$executeRawUnsafe(sql)
   const sel = <R>(sql: string) => db.$queryRawUnsafe<R[]>(sql)
   const errore = async (sql: string): Promise<string> => {
@@ -64,6 +80,52 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
       return String((e as Error).message)
     }
     return ''
+  }
+  const prov = (tabella: string) => {
+    chiavi[tabella] = `0001|2026|PROVA|${++n}`
+    return { importSource: VECCHIO, legacyKey: chiavi[tabella], lottoImportId: lotto }
+  }
+  const piva = () => partitaIvaValida(seme + ++n * 17)
+
+  async function creaLotto(ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR') {
+    return (
+      await db.lottoImport.create({
+        data: {
+          tenantId,
+          importSource: VECCHIO,
+          archivio: 'WW00012026',
+          ambito,
+          formatoStaging: VECCHIO_FORMATO,
+          hashStaging: HASH,
+          stato: 'COMPLETATO',
+        },
+      })
+    ).id
+  }
+
+  async function dittaConSede(importata: boolean) {
+    const d = await db.ditta.create({
+      data: {
+        tenantId,
+        ragioneSociale: `Ditta ${++n}`,
+        partitaIva: piva(),
+        ...(importata ? prov('ditte') : {}),
+      },
+    })
+    const s = await db.sedeDitta.create({
+      data: {
+        tenantId,
+        dittaId: d.id,
+        via: 'Via Roma',
+        civico: '1',
+        cap: '00100',
+        comune: 'Roma',
+        provincia: 'RM',
+        principale: true,
+        ...(importata ? prov('sedi_ditte') : {}),
+      },
+    })
+    return { dittaId: d.id, sedeId: s.id }
   }
 
   beforeAll(async () => {
@@ -89,26 +151,117 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
     db = new PrismaClient({ datasources: { db: { url: urlDb } } })
     await db.$connect()
 
-    // Stato "prima": record con il vecchio valore (il vincolo di allora lo ammette).
-    await q(
-      `INSERT INTO tenants (id, updated_at, partita_iva, ragione_sociale) VALUES ('${tenant}', now(), 'LEG00000001', 'Azienda legacy')`
-    )
-    const lottoSql = (id: string, ambito: string) =>
-      `INSERT INTO lotti_import (id, tenant_id, import_source, archivio, ambito, formato_staging, hash_staging, stato, updated_at)
-       VALUES ('${id}', '${tenant}', '${VECCHIO}', 'WW00012026', '${ambito}', '${VECCHIO_FORMATO}', '${HASH}', 'COMPLETATO', now())`
-    await q(lottoSql(lotto, 'ANAGRAFICHE'))
-    await q(lottoSql(lottoSenza, 'REGISTRO'))
-    await q(
-      `INSERT INTO ditte (id, tenant_id, updated_at, ragione_sociale, partita_iva, import_source, legacy_key, lotto_import_id)
-       VALUES ('${ditteImportata}', '${tenant}', now(), 'Ditta importata', '${piva()}', '${VECCHIO}', '0001|D1|1', '${lotto}')`
-    )
-    await q(
-      `INSERT INTO ditte (id, tenant_id, updated_at, ragione_sociale, partita_iva) VALUES ('${dittaNativa}', '${tenant}', now(), 'Ditta nata qui', '${piva()}')`
-    )
-    await q(
-      `INSERT INTO sedi_ditte (id, tenant_id, ditta_id, updated_at, via, civico, cap, comune, provincia, import_source, legacy_key, lotto_import_id)
-       VALUES ('${sedeImportata}', '${tenant}', '${ditteImportata}', now(), 'Via Roma', '1', '00100', 'Roma', 'RM', '${VECCHIO}', '0001|S1|1', '${lotto}')`
-    )
+    // Stato "prima": una riga con il vecchio valore in OGNUNA delle 10 tabelle con import_source
+    // (il vincolo di allora lo ammette).
+    tenantId = (
+      await db.tenant.create({
+        data: { id: tenant, partitaIva: piva(), ragioneSociale: 'Azienda legacy', country: 'IT' },
+      })
+    ).id
+    userId = (
+      await db.user.create({
+        data: {
+          tenantId,
+          keycloakId: `kc-legacy-${seme}`,
+          fiscalCode: `LEG${seme}`.slice(0, 16),
+          firstName: 'Prova',
+          lastName: 'Legacy',
+          email: `legacy-${seme}@example.test`,
+        },
+      })
+    ).id
+    registroId = (
+      await db.registroRifiuti.create({ data: { tenantId, descrizione: 'Registro A' } })
+    ).id
+    lotto = await creaLotto('ANAGRAFICHE')
+    lottoSenza = await creaLotto('REGISTRO')
+
+    const d = await dittaConSede(true)
+    dittaImportata = d.dittaId
+    const nativa = await dittaConSede(false)
+    dittaNativa = nativa.dittaId
+
+    const altra = await dittaConSede(false)
+    await db.produttore.create({ data: { tenantId, ...altra, ...prov('produttori') } })
+    await db.trasportatore.create({
+      data: { tenantId, ...altra, numeroIscrizione: `ALBO-${++n}`, ...prov('trasportatori') },
+    })
+    await db.destinatario.create({
+      data: { tenantId, ...altra, numeroAutorizzazione: `AUT-${++n}`, ...prov('destinatari') },
+    })
+    await db.automezzo.create({
+      data: { tenantId, targa: `LG${seme}`.slice(0, 15), creatoDa: userId, ...prov('automezzi') },
+    })
+    await db.giacenzaIniziale.create({
+      data: {
+        tenantId,
+        registroId,
+        cerCode: '15 01 01',
+        quantita: 10,
+        unita: 'KG',
+        dataRiferimento: new Date('2026-12-31T00:00:00.000Z'),
+        impostatoDa: userId,
+        provenienza: 'IMPORTAZIONE',
+        ...prov('giacenze_iniziali'),
+      },
+    })
+    // Un movimento importato nasce con la sua riga di blocco, nella stessa transazione.
+    await db.$transaction(async tx => {
+      const m = await tx.wasteMovement.create({
+        data: {
+          tenantId,
+          registroId,
+          progressiveYear: 2026,
+          progressiveNumber: 1,
+          type: 'CARICO',
+          movementDate: new Date('2026-03-01T10:00:00Z'),
+          registrationDate: new Date('2026-03-01T10:00:00Z'),
+          causale: 'PRODUZIONE_INTERNA',
+          cerCode: '15 01 01',
+          quantity: 10,
+          unit: 'KG',
+          tipoAnnotazione: 'ORDINARIA',
+          ...prov('waste_movements'),
+        },
+      })
+      await tx.movimentoTrasmissioneRentri.create({
+        data: {
+          tenantId,
+          movimentoId: m.id,
+          registroId,
+          tipo: 'CARICO',
+          origine: 'IMPORTAZIONE',
+          stato: 'DA_RICONCILIARE',
+          bloccatoInvio: true,
+          motivoBlocco: 'Importato: in attesa di riconciliazione',
+        },
+      })
+    })
+    await db.fIR.create({
+      data: {
+        tenantId,
+        producerUserId: userId,
+        producerPartitaIva: '00000000000',
+        producerName: 'Produttore',
+        producerAddress: 'Via Roma 1',
+        carrierPartitaIva: '00000000001',
+        carrierName: 'Trasportatore',
+        carrierVehiclePlate: 'AB123CD',
+        receiverPartitaIva: '00000000002',
+        receiverName: 'Destinatario',
+        receiverAddress: 'Via Roma 2',
+        cerCode: '15 01 01',
+        wasteDescription: 'Imballaggi',
+        wasteCategory: 'Non pericoloso',
+        quantity: 5,
+        transportDate: new Date('2026-03-05T08:00:00Z'),
+        provenienza: 'SPECIALE',
+        firNumber: `FIR/LEG/${seme}/1`,
+        bloccatoInvio: true,
+        motivoBloccoInvio: 'Importato: invio bloccato',
+        ...prov('firs'),
+      },
+    })
 
     // Prima della migration il valore nuovo e' rifiutato (il vincolo ammette solo il vecchio).
     expect(
@@ -132,7 +285,24 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
     fs.rmSync(cartellaTmp, { recursive: true, force: true })
   })
 
-  it('i record creati prima della migration con il vecchio valore diventano LEGACY', async () => {
+  it.each(TABELLE)(
+    '%s: la riga con il vecchio valore diventa LEGACY, con la chiave intatta',
+    async t => {
+      const righe = await sel<{
+        import_source: string
+        legacy_key: string
+        lotto_import_id: string
+      }>(
+        `SELECT import_source, legacy_key, lotto_import_id::text AS lotto_import_id FROM ${t}
+        WHERE tenant_id = '${tenant}' AND legacy_key = '${chiavi[t]}'`
+      )
+      expect(righe).toEqual([
+        { import_source: 'LEGACY', legacy_key: chiavi[t], lotto_import_id: lotto },
+      ])
+    }
+  )
+
+  it('lotti_import: import_source e formato_staging passano al nuovo valore', async () => {
     const lotti = await sel<{ import_source: string; formato_staging: string }>(
       `SELECT import_source, formato_staging FROM lotti_import WHERE tenant_id = '${tenant}'`
     )
@@ -141,34 +311,42 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
       expect(l.import_source).toBe('LEGACY')
       expect(l.formato_staging).toBe('legacy-staging/1')
     }
-    const [d] = await sel<{ import_source: string; legacy_key: string; lotto_import_id: string }>(
-      `SELECT import_source, legacy_key, lotto_import_id::text AS lotto_import_id FROM ditte WHERE id = '${ditteImportata}'`
-    )
-    expect(d).toEqual({ import_source: 'LEGACY', legacy_key: '0001|D1|1', lotto_import_id: lotto })
-    const [s] = await sel<{ import_source: string }>(
-      `SELECT import_source FROM sedi_ditte WHERE id = '${sedeImportata}'`
-    )
-    expect(s.import_source).toBe('LEGACY')
+    expect(lottoSenza).not.toBe(lotto)
   })
 
   it('i record non importati restano senza provenienza e nessuna riga ha piu il vecchio valore', async () => {
-    const [n] = await sel<{ import_source: string | null }>(
+    const [nativo] = await sel<{ import_source: string | null }>(
       `SELECT import_source FROM ditte WHERE id = '${dittaNativa}'`
     )
-    expect(n.import_source).toBeNull()
-    const [{ c }] = await sel<{ c: number }>(
-      `SELECT (SELECT count(*) FROM lotti_import WHERE import_source = '${VECCHIO}')::int
-            + (SELECT count(*) FROM ditte WHERE import_source = '${VECCHIO}')::int
-            + (SELECT count(*) FROM sedi_ditte WHERE import_source = '${VECCHIO}')::int AS c`
+    expect(nativo.import_source).toBeNull()
+    const conteggi = [...TABELLE, 'lotti_import'].map(
+      t => `(SELECT count(*) FROM ${t} WHERE import_source = '${VECCHIO}')::int`
     )
+    const [{ c }] = await sel<{ c: number }>(`SELECT ${conteggi.join(' + ')} AS c`)
     expect(c).toBe(0)
+    expect(dittaImportata).not.toBe(dittaNativa)
   })
 
-  it('il vincolo rifiuta il vecchio valore e ammette LEGACY', async () => {
+  it.each([...TABELLE, 'lotti_import'])('%s: il vincolo rifiuta il vecchio valore', async t => {
+    // Un UPDATE che rimette il vecchio valore deve fallire sul CHECK (o prima sul trigger di
+    // provenienza, che vale come secondo sbarramento).
+    const msg = await errore(
+      `UPDATE ${t} SET import_source = '${VECCHIO}' WHERE tenant_id = '${tenant}'`
+    )
+    expect(msg).toMatch(/check|provenienza|concluso/i)
+  })
+
+  it('il vincolo ammette LEGACY su un inserimento nuovo', async () => {
     expect(
       await errore(
         `INSERT INTO ditte (id, tenant_id, updated_at, ragione_sociale, partita_iva, import_source, legacy_key, lotto_import_id)
-         VALUES ('${randomUUID()}', '${tenant}', now(), 'X', '${piva()}', '${VECCHIO}', '0001|DOPO|1', '${lotto}')`
+         VALUES ('${randomUUID()}', '${tenant}', now(), 'Y', '${piva()}', 'LEGACY', '0001|OK|1', '${lotto}')`
+      )
+    ).toBe('')
+    expect(
+      await errore(
+        `INSERT INTO ditte (id, tenant_id, updated_at, ragione_sociale, partita_iva, import_source, legacy_key, lotto_import_id)
+         VALUES ('${randomUUID()}', '${tenant}', now(), 'Z', '${piva()}', '${VECCHIO}', '0001|DOPO|1', '${lotto}')`
       )
     ).toMatch(/ditte_provenienza_check/)
     expect(
@@ -177,12 +355,6 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
          VALUES ('${tenant}', '${VECCHIO}', 'WW00012026', 'FIR', 'legacy-staging/1', '${HASH}', now())`
       )
     ).toMatch(/lotti_import_import_source_check/)
-    expect(
-      await errore(
-        `INSERT INTO ditte (id, tenant_id, updated_at, ragione_sociale, partita_iva, import_source, legacy_key, lotto_import_id)
-         VALUES ('${randomUUID()}', '${tenant}', now(), 'Y', '${piva()}', 'LEGACY', '0001|OK|1', '${lotto}')`
-      )
-    ).toBe('')
   })
 
   it('il trigger di provenienza immutabile e di nuovo attivo su tutte le tabelle', async () => {
@@ -194,9 +366,7 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
     expect(attivi).toHaveLength(9)
     for (const t of attivi) expect(t.tgenabled).toBe('O')
     expect(
-      await errore(
-        `UPDATE ditte SET import_source = 'LEGACY', legacy_key = '0001|ALTRA|1' WHERE id = '${ditteImportata}'`
-      )
+      await errore(`UPDATE ditte SET legacy_key = '0001|ALTRA|1' WHERE id = '${dittaImportata}'`)
     ).toMatch(/provenienza di import/)
   })
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WasteFlow - consegna dei dati: ripristino di un .bak gestionale precedente in un SQL Server usa e getta.
+# WasteFlow - consegna dei dati: ripristino di un .bak del gestionale precedente in un SQL Server usa e getta.
 #
 #   ripristina.sh [--identita CHIAVE_AGE] [--estrai-in DIR] [--tieni] FILE.bak[.age]
 #

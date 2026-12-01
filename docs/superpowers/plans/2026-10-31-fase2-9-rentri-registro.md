@@ -21,10 +21,10 @@ un'azienda alla volta nel suo contesto.
 **Tech stack.** NestJS, Prisma 5.22, PostgreSQL 16 con RLS FORCE, `@nestjs/schedule`, fake RENTRI
 in-process (`tools/rentri-fake`), Angular + PrimeNG, Playwright.
 
-**Spec.** `/home/graziano/Progetti/legacy-analisi/docs/roadmap-fase2-parita-registro.md` §F2-9, §2
+**Spec.** `<cartella-analisi>/docs/roadmap-fase2-parita-registro.md` §F2-9, §2
 (ordine), §3 (RLS, regole 1-3 e 7), §4 (decisione "rettifica su anno trasmesso"), §5; contratto
 `docs/contracts/rentri/dati-registri.yaml` (v1.0.20260909-1089); gestionale precedente
-`/home/graziano/Progetti/legacy-analisi/docs/rentri.md` §5 e `rentri/03-aggancio-a-legacy.md` §3.1, §4.
+`<cartella-analisi>/docs/rentri.md` §5 e `rentri/03-aggancio-a-legacy.md` §3.1, §4.
 
 ---
 
@@ -377,7 +377,7 @@ FIR, CF, targhe) copiati a un servizio del fornitore e il registro in chiaro a Z
   resta `ATTESA_ESITO`, si riprova); polling esaurito = `EsitoRentriNonDisponibileError`. La verifica
   D11 applica lo stesso esito; per una `INCERTA` senza `transazione_id` rilegge prima l'ultima
   transazione del registro (POST orfana) e solo dopo cerca per numero. Mai `TRASMESSA` senza conferma
-  (difetto gestionale precedente 2).
+  (difetto del gestionale precedente 2).
 - **D10. Ciclo d'invio** (`TrasmettiLottoRegistroUseCase`, Task 8), stesso schema del FIR (piano B):
   1. **Prenotazione** in transazione nel contesto dell'azienda, sotto
      `pg_advisory_xact_lock(hashtext('rentri-registro|' || registro_id))`: se il registro ha righe
@@ -394,7 +394,7 @@ FIR, CF, targhe) copiati a un servizio del fornitore e il registro in chiaro a Z
      `ultimo_errore` = titolo del problema (404: "Registro non trovato su RENTRI: controllare
      l'identificativo"). `TenantSenzaCertificatoRentriError` → righe tornano `DA_TRASMETTERE`, il
      registro si salta.
-  3. **Polling** con `attendiEsito` (attende davvero, difetto gestionale precedente 1). Esito → `applicaEsito`
+  3. **Polling** con `attendiEsito` (attende davvero, difetto del gestionale precedente 1). Esito → `applicaEsito`
      (D9); `TRASMESSA` imposta `bloccato_invio = true`, `motivo_blocco = 'Trasmessa a RENTRI'`,
      `identificativo_rentri`, `trasmesso_il`. **Errore tecnico nel polling** (tentativi finiti, 5xx,
      403) → la riga **resta `ATTESA_ESITO`** con `ultimo_errore`, mai `DA_TRASMETTERE` (difetto
@@ -460,7 +460,7 @@ FIR, CF, targhe) copiati a un servizio del fornitore e il registro in chiaro a Z
   la prenotazione di D10.1.
 - **D15. Riservatezza.** Il corpo inviato **non si salva** e **non si logga** (né in `activityLog`,
   né in `RENTRISyncLog`, né nei log: solo id, conteggi, `transazione_id`, stato). Nessun servizio
-  terzo: solo RENTRI (difetto gestionale precedente 5). Messaggi all'utente senza CF, P.IVA, id di tenant.
+  terzo: solo RENTRI (difetto del gestionale precedente 5). Messaggi all'utente senza CF, P.IVA, id di tenant.
 
 **Deviazioni dalla roadmap (motivate).**
 - **M1.** La roadmap chiede `@@unique([id, tenantId])` su `WasteMovement`. Non serve: la FK composta
@@ -640,7 +640,7 @@ export interface EsitoMovimentiRentri { errore: boolean; validazione: MessaggioR
   ritentare è sicuro); `"400 e 404: RentriApiError non ritentabile"`; `"la POST acquisisce e rilascia
   il permesso del rate limiter anche in errore"`; `"status 404 della transazione:
   TransazioneRentriNonTrovataError"`; `"attendiEsitoMovimenti attende l'intervallo fra due /status"`
-  (fake timers: due chiamate a `/status` distanziate da `intervalloMs`, difetto gestionale precedente 1);
+  (fake timers: due chiamate a `/status` distanziate da `intervalloMs`, difetto del gestionale precedente 1);
   `"303 senza /result leggibile non è un successo"`.
 - [ ] Implementare: `inviaMovimenti` come `creaFormulario` (`rentri-api.client.ts:157-175`):
   rate limiter, nessun ritentativo su 5xx/risposta assente, riuso di

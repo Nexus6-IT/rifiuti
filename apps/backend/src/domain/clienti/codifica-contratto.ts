@@ -4,7 +4,7 @@
  * Tre elenchi di codice + descrizione che il gestionale precedente tiene in tabelle di categorie per tipo
  * (E25, E29), qui in una sola tabella con il `genere`. Il codice e' `[A-Za-z0-9]{1,3}`; se manca
  * (creazione in linea, come F4 del gestionale precedente) lo assegna il servizio con `primoCodiceLibero`:
- * il primo numerico libero `001`-`999` del genere, oltre il quale gestionale precedente dice "codice maggiore
+ * il primo numerico libero `001`-`999` del genere, oltre il quale il gestionale precedente dice "codice maggiore
  * di 999".
  */
 import { validaCodiceTabella } from './codice-tabella'

@@ -40,7 +40,7 @@ export interface AnteprimaTracciato {
 }
 
 export const TESTO_DA_CONFERMARE =
-  'Tracciato ricavato dal gestionale precedente, da confermare con un file reale'
+  'Tracciato ricostruito senza specifica ufficiale, da confermare con un file reale'
 
 export const NOMI_CONSORZIO: Readonly<Record<ConsorzioTracciato, string>> = {
   CONOU: 'CONOU (oli minerali usati)',

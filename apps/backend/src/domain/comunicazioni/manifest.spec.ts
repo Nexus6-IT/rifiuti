@@ -5,7 +5,7 @@ const base: DatiManifest = {
   tracciato: 'Movi2023',
   versione: 'Movi2023-ww1',
   affidabilita: 'RICAVATO_LEGACY',
-  notaAffidabilita: 'Tracciato ricavato dal gestionale precedente.',
+  notaAffidabilita: 'Tracciato ricostruito senza specifica ufficiale.',
   codifica: 'windows-1252',
   nomeFile: 'Movi.txt',
   hashDati: 'abc123',
@@ -22,10 +22,10 @@ const base: DatiManifest = {
 }
 
 describe('costruisciManifest', () => {
-  it('un tracciato ricavato dal gestionale precedente lo dichiara in testa e nei campi', () => {
+  it('un tracciato ricostruito senza specifica ufficiale lo dichiara in testa e nei campi', () => {
     const t = costruisciManifest(base)
     expect(t).toContain(
-      'tracciato ricavato dal gestionale precedente, da confermare con un file reale'
+      'tracciato ricostruito senza specifica ufficiale, da confermare con un file reale'
     )
     expect(t).toContain("Affidabilita':    RICAVATO_LEGACY")
     expect(t).toContain('Versione:         Movi2023-ww1')

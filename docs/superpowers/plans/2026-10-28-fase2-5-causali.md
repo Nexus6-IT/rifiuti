@@ -17,14 +17,14 @@ usano la registrazione, la rettifica, il MUD, l'elenco del registro e il fronten
 Nessun movimento esistente viene riscritto; il MUD degli anni passati non cambia.
 
 **Fonti.**
-- Roadmap `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md` §F2-5 (catalogo
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-5 (catalogo
   globale + personalizzazioni, validità per non cambiare il MUD retroattivamente,
   automatismi dei gestori esclusi) e §3 regola 4 (tabella globale senza `tenant_id`, sola
   lettura per il ruolo applicativo; tabella aziendale con `tenant_id` NOT NULL e policy).
-- gestionale precedente `C:\Progetti\legacy-analisi\docs\movimenti.md` §2.3 (`[CAUSALI RIFIUTI]`: `TIP`,
+- gestionale precedente `<cartella-analisi>\docs\movimenti.md` §2.3 (`[CAUSALI RIFIUTI]`: `TIP`,
   `OPE`, `MUD`, `AVANZ`...), §2.4 (`OPER` 10-52, ≥ 60 esclusi), §3.2 (`AVANZ`: automatismi
   da gestore, fuori ambito).
-- gestionale precedente `C:\Progetti\legacy-analisi\docs\rentri\03-aggancio-a-legacy.md` §3.1: `OPER` →
+- gestionale precedente `<cartella-analisi>\docs\rentri\03-aggancio-a-legacy.md` §3.1: `OPER` →
   causale RENTRI (`10` → `DT`/C; `11` → `aT`/S; `12`/`28` → `DT` + `aT`; `DT` diventa `NP`
   per le operazioni da gestore, `RE` se il luogo di produzione è esterno; `oper < '60'`).
 - Contratto RENTRI `docs/contracts/rentri/dati-registri.yaml:2844-2855` (`CausaliOperazione`:

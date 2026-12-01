@@ -16,9 +16,9 @@ ditta e sede. Il FIR può indicare la sede del produttore e del destinatario; i 
 loro snapshot non cambiano. Deduplica e ricerca per auto-compilazione lavorano sulla ditta.
 
 **Fonti.**
-- Roadmap `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md` §F2-10 (`:291-321`), §0.2
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-10 (`:291-321`), §0.2
   (`:43`), §2 punto 9, §3 (regole RLS 1-3 e 6, tabella `:377`).
-- `C:\Progetti\legacy-analisi\docs\roadmap-fasi3-4-import-gestori.md` §3.1 (`:135`, colonne di
+- `<cartella-analisi>\docs\roadmap-fasi3-4-import-gestori.md` §3.1 (`:135`, colonne di
   provenienza `importSource`/`legacyKey` sulle ditte), §3.3 (`:180-205`, import di sedi legali e
   unità locali, dedup per P.IVA o CF "si segnala, non si corregge"), §4.1 (`:354-378`, il cliente
   è una ditta con sedi).

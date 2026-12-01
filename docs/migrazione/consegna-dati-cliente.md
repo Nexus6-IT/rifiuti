@@ -1,4 +1,4 @@
-# Consegna dei dati dal cliente gestionale precedente (pezzo I1)
+# Consegna dei dati dal cliente del gestionale precedente (pezzo I1)
 
 Decisione di Graziano (18/11): il `.bak` lo fa l'IT del cliente con il nostro script, `COPY_ONLY`,
 cifrato con age; noi lo ripristiniamo in un container usa e getta ed estraiamo lo staging. Nessun
@@ -62,7 +62,7 @@ sqlcmd -S 127.0.0.1,<porta> -U sa -C -b -i tools/import-legacy/consegna/backup-c
 tools/import-legacy/consegna/ripristina.sh --estrai-in ~/staging-legacy <file>.bak
 ```
 
-Il `.mdf` modello (`~/Progetti/legacy-analisi/estratto/005_ww00002014_data.mdf`) si **attacca** a un SQL
+Il `.mdf` modello (`<cartella-analisi>/estratto/005_ww00002014_data.mdf`) si **attacca** a un SQL
 Server di prova (come fa `WASTEFLOW_TEST_MSSQL=1 npm test` in `tools/import-legacy`), non si esegue.
 Il nome del modello e' `ww00002014` (anno 2014): per `ripristina.sh` va rinominato in
 `WW00002014_COPYONLY_<data>.bak`. Confronto atteso: l'estrazione e' identica a quella diretta dal

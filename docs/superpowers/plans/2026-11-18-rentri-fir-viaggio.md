@@ -3,7 +3,7 @@
 Redatto il 2026-11-18 sera. Base: `origin/master` @ `e9a61ae5` (letto con `git show`, sola lettura).
 Contratto: `docs/contracts/rentri/formulari.yaml` del repo (OpenAPI scaricato da `demoapi.rentri.gov.it`, versioni 1.0.20260707–20260909). Le righe del contratto citate sotto sono quelle del file su master.
 
-Fonti gestionale precedente: `~/Progetti/legacy-analisi/docs/rentri/02-endpoint-e-flussi.md` (WW-02), `03-aggancio-a-legacy.md` (WW-03), `04-confronto-con-rifiuti.md` (WW-04). Piani precedenti: `docs/superpowers/plans/2026-07-26-r3-ciclo-completo.md` (R3, che rimanda queste operazioni a un «R3-bis» mai scritto), `docs/audits/rentri-divario-2026-09-10.md`.
+Fonti del gestionale precedente: `<cartella-analisi>/docs/rentri/02-endpoint-e-flussi.md` (LG-02), `03-aggancio-a-legacy.md` (LG-03), `04-confronto-con-rifiuti.md` (LG-04). Piani precedenti: `docs/superpowers/plans/2026-07-26-r3-ciclo-completo.md` (R3, che rimanda queste operazioni a un «R3-bis» mai scritto), `docs/audits/rentri-divario-2026-09-10.md`.
 
 ---
 
@@ -24,7 +24,7 @@ Fonti gestionale precedente: `~/Progetti/legacy-analisi/docs/rentri/02-endpoint-
 
 **Fuori dal perimetro**
 - Prova sull'ambiente demo RENTRI. È rimandata per decisione del 31/10 (`rifiuti-decisioni-31-10.md`). Ogni pezzo chiude contro la fake, poi una checklist demo unica in fondo alla catena (§6).
-- Collegamento scorta → emissione (`ConsumaNumeroVidimatoUseCase` senza chiamanti) e QR vidimato nel PDF. Appartengono al Piano B (raccomandazione 7 di WW-04). Qui servono solo come **dipendenza** del trasbordo parziale.
+- Collegamento scorta → emissione (`ConsumaNumeroVidimatoUseCase` senza chiamanti) e QR vidimato nel PDF. Appartengono al Piano B (raccomandazione 7 di LG-04). Qui servono solo come **dipendenza** del trasbordo parziale.
 - Conservazione a norma dell'xFIR. È il modulo opzionale deciso il 01/11 (`rifiuti-conservazione-decisioni.md`). Qui l'xFIR si archivia in locale e basta.
 - Gestione dei dispositivi e delle credenziali CA in app (boarding, PIN). Il `credentials_id` resta inserito a mano, come oggi.
 - Registro cronologico eREGI XML (è un altro piano).
@@ -58,8 +58,8 @@ Legenda: **FATTO** = raggiungibile da HTTP o da un job; **PARZIALE**; **SOLO CLI
 | 17 | Quarta copia digitale | SOLO CLIENT | `rentri-copie.client.ts:82-212` (carica, elenca, conferma; il path di conferma è in minuscolo, come nel contratto). Non è registrata nel DI. La fake ha le rotte (`routes/copie.ts:229-403`) |
 | 18 | Copie cartacee | SOLO CLIENT | `rentri-copie.client.ts:229-360` |
 | 19 | Trasmissione dati FIR pericolosi | SOLO CLIENT | `rentri-trasmissioni.client.ts:92` (invia), `:116` (elenca), `:192` (annulla), `:215` (estrai). Non è registrata nel DI. Fake: `routes/trasmissioni-dati.ts` |
-| 20 | Path di stato dedicati per copie e trasmissioni | NON UN DIFETTO: path deprecati nel contratto (18/11) | I client interrogano `/formulari/v1.0/{tid}/status` generico (`rentri-copie.client.ts:22-34`, `rentri-trasmissioni.client.ts:299`). Il contratto ha `/copia-digitale/{tid}/status` (r. 3677), `/copia-cartacea/{tid}/status` (r. 2947) e `/trasmissioni/{tid}/status` (r. 5095). È la raccomandazione 11 di WW-04 |
-| 21 | Rate limiter sui client copie/trasmissioni/xFIR | DIFETTO APERTO | Non passano dal limiter per tenant (WW-04 §3 riga 1) |
+| 20 | Path di stato dedicati per copie e trasmissioni | NON UN DIFETTO: path deprecati nel contratto (18/11) | I client interrogano `/formulari/v1.0/{tid}/status` generico (`rentri-copie.client.ts:22-34`, `rentri-trasmissioni.client.ts:299`). Il contratto ha `/copia-digitale/{tid}/status` (r. 3677), `/copia-cartacea/{tid}/status` (r. 2947) e `/trasmissioni/{tid}/status` (r. 5095). È la raccomandazione 11 di LG-04 |
+| 21 | Rate limiter sui client copie/trasmissioni/xFIR | DIFETTO APERTO | Non passano dal limiter per tenant (LG-04 §3 riga 1) |
 | 22 | Frontend | PARZIALE | `fir-detail.component.ts` mostra Accetta il carico (`:520`), Annulla (`:533`), Allegati (`:576`) e le azioni locali Emetti/Presa in carico/Conferma consegna (`:388-410`). Le operazioni di viaggio non esistono |
 
 **Conteggio**: delle 13 funzioni del tema, **0 fatte**, **1 parziale** (creazione), **4 solo client** (xFIR, copia digitale, copia cartacea, trasmissioni), **8 assenti**. Sono fatte le funzioni vicine (accettazione, annullamento, allegati, azioni, PDF): forniscono l'infrastruttura da riusare.
@@ -74,28 +74,28 @@ Legenda: **FATTO** = raggiungibile da HTTP o da un job; **PARZIALE**; **SOLO CLI
 
 ---
 
-## 3. Comportamento gestionale precedente da replicare
+## 3. Comportamento del gestionale precedente da replicare
 
 | Funzione | gestionale precedente | Riferimento |
 |---|---|---|
-| Quantità | `WW_AggiungiQuantita` → `POST /{fir}/quantita` `{quantita{valore,unita_misura}, verificato_in_partenza, numero_colli, rinfusa}`. I m³ vengono moltiplicati per 1000 e inviati in litri | WW-02 §1.7 e §2b.3; WW-03 §3.2 (riga `netto`/`volu`+`um`) |
-| Trasporto | `WW_AggiungiDatiTrasportoTerreste`: targhe e percorso in maiuscolo → `POST /{fir}/trasporto`. Nome e cognome del conducente si separano sull'**ultimo spazio** della descrizione autista. Data locale → UTC | WW-02 §2b.3; WW-03 §3.2 (riga `autist`/`mez`/`rim`) |
-| Partenza completa alla creazione | `FirDigitale{num_iscr_sito, dati_partenza{..., rifiuto{... quantita ...}, annotazioni}, dati_trasporto_partenza}` | WW-03 §3.2 |
-| Firme | Produttore, ogni trasportatore, destinatario: `/hash` → `ca-rentri sign-hash` → `/acquisizione-firma`. Annullamento dell'ultima firma con `WW_RollBackFirma` | WW-02 §2b.4; form `FirmeFirDigitali` (WW-03 §1.2) |
-| Annotazioni | `WW_AggiungiAnnotazioneFirDigitale` → `POST /{fir}/annotazione` `{annotazione, identificativo_soggetto}` | WW-02 §2b.6 |
-| Soste, trasbordi, nuovo destinatario | Metodi presenti nel client (`PostSostaTecnica`, `PostTrasbordoParziale/Totale`, `PostNuovoDestinatarioFirDigitale`); non c'è un'orchestrazione WW dedicata | WW-02 §1.7, §2b.6 |
-| Reset stato | `POST /{fir}/reset` | WW-02 §1.7 |
-| Invia a dispositivo | `InviaFirDigitaleADispositivo` → `POST /{fir}/invia-a-dispositivo?credentials_id=` (la firma si delega all'app su smartphone) | WW-02 §1.7, §2b.4 |
-| xFIR | `WW_DownloadXFir_01`: ZIP in base64, salvato in `%TEMP%`; `POST /xfir/valida`; allegati estratti dallo ZIP | WW-02 §2b.8 |
-| Quarta copia | Destinatario: `WW_CaricaCopiaXFir_03`. Se RENTRI risponde 400 «già caricata», cerca la copia esistente e la considera OK. Produttore/trasportatore/intermediario: `Ww_ConfermaCopiaXFIR` per ogni ruolo in cui compare il CF | WW-02 §2b.9 |
-| Copie cartacee | Solo CRUD, nessun flusso | WW-02 §2b.11 |
-| Trasmissione pericolosi | `WW_TrasmettiFir_04`: prima `estrai` dall'xFIR, poi `POST trasmissioni/operatore/{sito}`. Risposta sincrona `{identificativo}`. Elenco e annullamento | WW-02 §2b.10; form `InviaXFIR` «Trasmissione xFIR (art. 15 c.3 DM 59/2023) e quarta copia» (WW-03 §1.2) |
-| Dove salva | Non salva la transazione del FIR. Rilegge lo stato ogni volta. Tiene una cache in `XRENTRIFORMULARI` (con `QUARTACOPIA`, `INVIATORENTRI`) e `XRENTRIFIRTRASMESSI` (id della trasmissione, `XSEANNULLATO`) | WW-03 §4.1-4.2 |
+| Quantità | `LG_AggiungiQuantita` → `POST /{fir}/quantita` `{quantita{valore,unita_misura}, verificato_in_partenza, numero_colli, rinfusa}`. I m³ vengono moltiplicati per 1000 e inviati in litri | LG-02 §1.7 e §2b.3; LG-03 §3.2 (riga `netto`/`volu`+`um`) |
+| Trasporto | `LG_AggiungiDatiTrasportoTerreste`: targhe e percorso in maiuscolo → `POST /{fir}/trasporto`. Nome e cognome del conducente si separano sull'**ultimo spazio** della descrizione autista. Data locale → UTC | LG-02 §2b.3; LG-03 §3.2 (riga `autist`/`mez`/`rim`) |
+| Partenza completa alla creazione | `FirDigitale{num_iscr_sito, dati_partenza{..., rifiuto{... quantita ...}, annotazioni}, dati_trasporto_partenza}` | LG-03 §3.2 |
+| Firme | Produttore, ogni trasportatore, destinatario: `/hash` → `ca-rentri sign-hash` → `/acquisizione-firma`. Annullamento dell'ultima firma con `LG_RollBackFirma` | LG-02 §2b.4; form `FirmeFirDigitali` (LG-03 §1.2) |
+| Annotazioni | `LG_AggiungiAnnotazioneFirDigitale` → `POST /{fir}/annotazione` `{annotazione, identificativo_soggetto}` | LG-02 §2b.6 |
+| Soste, trasbordi, nuovo destinatario | Metodi presenti nel client (`PostSostaTecnica`, `PostTrasbordoParziale/Totale`, `PostNuovoDestinatarioFirDigitale`); non c'è un'orchestrazione WW dedicata | LG-02 §1.7, §2b.6 |
+| Reset stato | `POST /{fir}/reset` | LG-02 §1.7 |
+| Invia a dispositivo | `InviaFirDigitaleADispositivo` → `POST /{fir}/invia-a-dispositivo?credentials_id=` (la firma si delega all'app su smartphone) | LG-02 §1.7, §2b.4 |
+| xFIR | `LG_DownloadXFir_01`: ZIP in base64, salvato in `%TEMP%`; `POST /xfir/valida`; allegati estratti dallo ZIP | LG-02 §2b.8 |
+| Quarta copia | Destinatario: `LG_CaricaCopiaXFir_03`. Se RENTRI risponde 400 «già caricata», cerca la copia esistente e la considera OK. Produttore/trasportatore/intermediario: `LG_ConfermaCopiaXFIR` per ogni ruolo in cui compare il CF | LG-02 §2b.9 |
+| Copie cartacee | Solo CRUD, nessun flusso | LG-02 §2b.11 |
+| Trasmissione pericolosi | `LG_TrasmettiFir_04`: prima `estrai` dall'xFIR, poi `POST trasmissioni/operatore/{sito}`. Risposta sincrona `{identificativo}`. Elenco e annullamento | LG-02 §2b.10; form `InviaXFIR` «Trasmissione xFIR (art. 15 c.3 DM 59/2023) e quarta copia» (LG-03 §1.2) |
+| Dove salva | Non salva la transazione del FIR. Rilegge lo stato ogni volta. Tiene una cache in `XRENTRIFORMULARI` (con `QUARTACOPIA`, `INVIATORENTRI`) e `XRENTRIFIRTRASMESSI` (id della trasmissione, `XSEANNULLATO`) | LG-03 §4.1-4.2 |
 
-**Difetti del gestionale precedente da non copiare** (WW-02 §5, WW-03 §6)
-- `WW_AttendiEsitoFir` non legge `/result`.
+**Difetti del gestionale precedente da non copiare** (LG-02 §5, LG-03 §6)
+- `LG_AttendiEsitoFir` non legge `/result`.
 - Path di conferma della copia digitale in maiuscolo.
-- Ogni invio di quarta copia e di trasmissione parte anche verso `service.nica.it` (call-home).
+- Ogni invio di quarta copia e di trasmissione parte anche verso un servizio del fornitore (call-home).
 - `SettaRentriFIR` costruisce un SQL senza virgole (`InviaXFIR.cs:3323`).
 - Nessun salvataggio del `transazione_id`.
 
@@ -186,10 +186,10 @@ Tutte le FK sono composte `(fir_id, tenant_id)`, come `FIRAllegatoRentri`. Ogni 
 5. Aggiorna i dati locali **solo dopo** l'esito positivo dell'ente. Esempi: la quantità sul FIR, una nuova `FIRTransporter` col trasbordo totale, il destinatario successivo come snapshot.
 
 **Conversioni**
-- `t` → kg (×1000), m³ → litri (×1000). Oggi il dominio ha `kg/litri/t` (`domain/fir/value-objects/quantita.ts`), il contratto solo `kg/l` (WW-04 §3 riga 13).
+- `t` → kg (×1000), m³ → litri (×1000). Oggi il dominio ha `kg/litri/t` (`domain/fir/value-objects/quantita.ts`), il contratto solo `kg/l` (LG-04 §3 riga 13).
 - Massimo 4 decimali (`QuantitaKgModel`). Arrotondamento esplicito, nessun troncamento silenzioso.
 - Date in ISO 8601 UTC.
-- Nome e cognome del conducente in campi separati, **non** spezzati sull'ultimo spazio come fa gestionale precedente: è ambiguo con i cognomi composti.
+- Nome e cognome del conducente in campi separati, **non** spezzati sull'ultimo spazio come fa il gestionale precedente: è ambiguo con i cognomi composti.
 
 **Controller**: estende `rentri-fir-lifecycle.controller.ts` (`rentri/fir/:id/...`). Rotte nuove:
 - `POST quantita`, `POST trasporto`, `POST firma-partenza`.
@@ -363,7 +363,7 @@ Regole comuni a ogni pezzo:
    - obbligo di trasmissione per un FIR pericoloso già nell'AVI (vedi punto 3);
    - path di stato dedicati.
 3. **Trasmissione dei pericolosi per FIR già nell'area di interscambio.** Non è chiaro se l'obbligo valga anche per FIR creati con `POST /`, i cui dati l'ente ha già. gestionale precedente trasmette comunque (form `InviaXFIR`). Fonti secondarie indicano che produttori, trasportatori e destinatari trasmettono i dati dei FIR digitali dei pericolosi, e che le sanzioni risulterebbero sospese; date e termini sono cambiati più volte ([Orizzonte Scuola](https://www.orizzontescuola.it/rentri-fir-digitale-obbligatorio-dal-16-settembre-2026-cosa-devono-fare-le-scuole-9-guide/), [Assolombarda](https://www.assolombarda.it/servizi/ambiente/documenti/presentazione-fir-digitale-albo-nazionale-gestori-ambientali), [CCIAA Bologna](https://www.bo.camcom.gov.it/sites/default/files/ambiente/20241022%20slide%20registr_fir_servizi_supporto.pdf)). Il termine dell'avviso P12 va preso dal D.M. 59/2023 e dai decreti direttoriali, non da queste fonti.
-4. **Quarta copia per FIR nati nell'AVI.** Stessa incertezza: il contratto la descrive come «chiusura del ciclo di vita mediante invio dell'xFIR». P10 segue gestionale precedente e prevede la conferma sulla demo.
+4. **Quarta copia per FIR nati nell'AVI.** Stessa incertezza: il contratto la descrive come «chiusura del ciclo di vita mediante invio dell'xFIR». P10 segue il gestionale precedente e prevede la conferma sulla demo.
 5. **Doppio ciclo di vita locale/ente.** P3 e P8 toccano il collegamento fra azioni locali (`emetti`, `presaInCarico`, CONSEGNATO) e stato ente. Rischio di regressione sul flusso cartaceo e sui FIR non legati: test di non regressione obbligatori in P3 e P8.
 6. **Trasbordo parziale bloccato** dal collegamento scorta → emissione, che oggi non esiste. Se il Piano B pezzo 7 non entra prima, P7 slitta. Gli altri pezzi no.
 7. **Firma in attesa con l'utente lontano dal telefono.** P1 la rende riprendibile, ma una sessione che scade richiede di ripartire. Il FE deve dirlo chiaramente.

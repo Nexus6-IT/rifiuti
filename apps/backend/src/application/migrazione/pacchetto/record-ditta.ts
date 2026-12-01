@@ -31,7 +31,7 @@ export function codiceFiscaleFormaValida(v: string): boolean {
   return /^[A-Z0-9]{16}$/.test(v) || /^[0-9]{11}$/.test(v)
 }
 
-/** @param dittaLegacy ditta gestionale precedente di 4 cifre della mappa (prefisso della chiave legacy). */
+/** @param dittaLegacy ditta del gestionale precedente di 4 cifre della mappa (prefisso della chiave legacy). */
 export function validaRecordDitta(valore: unknown, dittaLegacy: string): RecordDitta {
   if (valore === null || typeof valore !== 'object' || Array.isArray(valore)) riga('FORMA')
   const o = valore as Record<string, unknown>

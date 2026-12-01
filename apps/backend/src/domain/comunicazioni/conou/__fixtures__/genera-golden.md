@@ -1,7 +1,7 @@
 # Golden CONOU sintetico
 
 `conou-sintetico.txt` NON e' prodotto dal serializzatore: e' scritto da uno script indipendente
-(valori campo per campo, lunghezze del documento gestionale precedente `comunicazioni-conou.md` §4, riempimento a
+(valori campo per campo, lunghezze del documento del gestionale precedente `comunicazioni-conou.md` §4, riempimento a
 destra di spazi, Windows-1252, CRLF). `conou-campi.json` riporta (campo, offset 1-based, lunghezza)
 copiati dallo stesso documento. Se serializzatore e documento divergono, uno dei tre test fallisce.
 

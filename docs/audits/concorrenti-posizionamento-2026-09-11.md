@@ -28,7 +28,7 @@ Ricerca di sola documentazione (nessuna modifica al codice). Fonte primaria: sit
 - **Dimensione/credibilità**: nessun gruppo di appartenenza dichiarato oltre ECO-Management S.r.l.; nessun numero clienti pubblicato.
 - **Integrazioni**: RENTRI, programmi di contabilità generici, geolocalizzazione mezzi, app proprietaria "Estrella" per giacenze rifiuti (AI, DICHIARATO). Nessun ERP terzo o pesatura citati.
 
-### gestionale concorrente (Zucchetti Ambiente S.r.l., gruppo Zucchetti)
+### gestionale concorrente
 
 - **Sito**: (fonte omessa)
 - **Destinatari**: intera filiera (trasportatori, impianti, intermediari) più consulenti ed enti — presentato come standard di settore.

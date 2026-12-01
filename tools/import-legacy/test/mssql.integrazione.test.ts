@@ -6,7 +6,7 @@
  * I test di unita' del nucleo (`apps/backend/.../estrazione`) girano sempre.
  *
  *   WASTEFLOW_TEST_MSSQL=1 npm test
- *   (opz.) WASTEFLOW_MDF_DIR=<cartella dei .mdf modello>   default ~/Progetti/legacy-analisi/estratto
+ *   (opz.) WASTEFLOW_MDF_DIR=<cartella dei .mdf modello>   obbligatoria (nessun default)
  *
  * Cosa fa: container usa e getta `wasteflow-mssql-import` su 127.0.0.1 (porta
  * libera diversa da 4200, password casuale in un env-file temporaneo 0600
@@ -19,7 +19,7 @@ import { execFileSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { createServer } from 'net'
-import { homedir, tmpdir } from 'os'
+import { tmpdir } from 'os'
 import { join } from 'path'
 import * as sql from 'mssql'
 import { analizzaArchivio } from '../../../apps/backend/src/application/migrazione/analisi/analizza-archivio'
@@ -34,7 +34,8 @@ const descrivi = ABILITATO ? describe : describe.skip
 const IMMAGINE = 'mcr.microsoft.com/mssql/server:2022-latest'
 const CONTAINER = `wasteflow-mssql-import-${randomBytes(4).toString('hex')}`
 const MDF = '005_ww00002014_data.mdf'
-const DIR_MDF = process.env.WASTEFLOW_MDF_DIR ?? join(homedir(), 'Progetti/legacy-analisi/estratto')
+// Nessun default: la cartella dei .mdf modello sta fuori dal repository.
+const DIR_MDF = process.env.WASTEFLOW_MDF_DIR ?? ''
 const FIXTURE = join(__dirname, '../../../apps/backend/test/fixtures/legacy/WW00012026')
 const TABELLE = [
   'MOVIMENTI',
@@ -142,7 +143,8 @@ descrivi('estrattore contro SQL Server (container usa e getta)', () => {
 
   beforeAll(async () => {
     const sorgenteMdf = join(DIR_MDF, MDF)
-    if (!existsSync(sorgenteMdf)) throw new Error(`file modello non trovato: ${sorgenteMdf}`)
+    if (!DIR_MDF || !existsSync(sorgenteMdf))
+      throw new Error(`file modello non trovato: imposta WASTEFLOW_MDF_DIR (${sorgenteMdf})`)
     tmp = mkdtempSync(join(tmpdir(), 'wasteflow-mssql-'))
     uscita = join(tmp, 'staging')
     porta = await portaLibera()

@@ -6,13 +6,13 @@ Redatto il 2026-10-22.
 
 ## Fonti e convenzioni
 
-Documenti di ricostruzione già esistenti (`C:\Progetti\legacy-analisi\docs\`):
+Documenti di ricostruzione già esistenti (`<cartella-analisi>\docs\`):
 
 - `movimenti.md` §2.2, §2.5, §3.1, §3.2, §5;
 - `formulari.md` §3.8 e §4;
 - `mud.md` §4.3.
 
-Sorgenti decompilati (ILSpy), letti con grep in sola lettura. Stanno nella scratchpad della sessione di ricostruzione gestionale precedente, `C:\Users\manzo\AppData\Local\Temp\claude\C--Progetti-legacy\f8a8390f-28d7-4143-aaf5-43a8fce52ba6\scratchpad\`:
+Sorgenti decompilati (ILSpy), letti con grep in sola lettura. Stanno nella scratchpad della sessione di ricostruzione del gestionale precedente, `C:\Users\manzo\AppData\Local\Temp\claude\C--Progetti-legacy\f8a8390f-28d7-4143-aaf5-43a8fce52ba6\scratchpad\`:
 
 | Sigla | File | Tipo |
 |---|---|---|
@@ -187,7 +187,7 @@ Questo **corregge in parte** C-W-03, che descriveva la microraccolta come "un FI
 
 ---
 
-## 2. Come gestionale precedente rileva o gestisce i doppi
+## 2. Come il gestionale precedente rileva o gestisce i doppi
 
 1. **Avviso alla digitazione e al salvataggio, mai blocco.** **Osservato:** `giaesisteformu`, `04a.cs:32265-32390`, chiamato all'uscita dai campi numero e data (`:11204`, `:11258`) e alla conferma F10 (`:12832`).
    - **Movimenti (`progd = W`).** Cerca `select top 9 datd,caus,dtuk from movimenti where dtuk > '0' and replace(formu,' ','') = <numero senza spazi>`, nell'anno corrente e nel precedente. Se **tutti** i soggetti sono propri (`PROD`, `TRAS`, `SMAL`, `INTE` < '9'), filtra anche `and caus = <causale>`. In modifica esclude il movimento stesso. La data del FIR, il CER e la quantità **non** fanno parte della chiave.
@@ -209,7 +209,7 @@ Questo **corregge in parte** C-W-03, che descriveva la microraccolta come "un FI
    - dopo la conferma "Questa funzione cancella i movimenti indicati in rosso. Continuare?" le annulla con `UPDATE … dtuk = '$$'+…, id = 'ELIM<gg-mm>'`.
 
    La chiave è (FIR, data FIR); CER e quantità non contano. **Inferenza** (media): poiché `inte` non è nella chiave, un movimento di trasporto e uno di intermediazione dello stesso FIR possono essere eliminati come doppi l'uno dell'altro.
-6. **MUD.** **Osservato** (mud.md §4.3): le quantità sono `sum(kgnum)` per CER e stato fisico, filtrate per causale e ruolo, senza deduplicazione per `formu`. Il master e il totale non contano perché la loro causale ha MUD = NO. **Inferenza** (alta): due righe identiche dello stesso FIR si sommano due volte. gestionale precedente non ha un equivalente della regola "doppi identici contati una volta" del piano A.
+6. **MUD.** **Osservato** (mud.md §4.3): le quantità sono `sum(kgnum)` per CER e stato fisico, filtrate per causale e ruolo, senza deduplicazione per `formu`. Il master e il totale non contano perché la loro causale ha MUD = NO. **Inferenza** (alta): due righe identiche dello stesso FIR si sommano due volte. il gestionale precedente non ha un equivalente della regola "doppi identici contati una volta" del piano A.
 
 ---
 
@@ -263,7 +263,7 @@ Obiettivo: tenere il comportamento sicuro ai nuovi tentativi del piano C per i p
 3. **Stesso numero FIR su un FIR diverso** (spurghi multiluogo, numeri ripetuti fra FIR). Sono `firId` distinti, quindi non toccano l'indice. Si tiene un **avviso** come quello del gestionale precedente ("Il formulario … risulta già registrato… continuare?"), con chiave numero normalizzato + anno e, se tutti i soggetti sono propri, la causale.
 4. **Aggregazione MUD del piano A (DG-29).**
    - Raggruppare per `(firId, type, ricopiaChiave)` e non per `(firId, type)`: due quote con la stessa quantità ma produttori diversi non sono doppi e devono contare entrambe.
-   - Le righe `ricopiaTipo = TOTALE` (o un flag `escludiDaMud`) vanno escluse, come fa gestionale precedente con la causale "MUD = NO", così il totale non si somma alle quote.
+   - Le righe `ricopiaTipo = TOTALE` (o un flag `escludiDaMud`) vanno escluse, come fa il gestionale precedente con la causale "MUD = NO", così il totale non si somma alle quote.
    - "Doppi identici contati una volta" resta solo per le righe storiche con `firIdRicopia` NULL, o con la stessa chiave.
    - `FIR_SCARICATO_PIU_VOLTE` va calcolato per chiave, non per FIR.
 5. **Segmento.** Finché la Fase 0 serve solo i produttori basta la colonna con default `''`: costa una migration additiva ora invece di una che tolga l'indice dopo. Gli automatismi (quote percentuali, dettagli) si aggiungono quando si sceglie il segmento gestori (§6.1).

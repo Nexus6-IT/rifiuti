@@ -405,7 +405,7 @@ describe('Comunicazione a tracciato (servizio generico) — Postgres reale, ruol
     const man = await nel(az, () => servizio.manifest(az.tenantId, g.id))
     expect(man.nomeFile).toBe('finto_2026-05-01.txt.manifest.txt')
     expect(man.testo).toContain(
-      'tracciato ricavato dal gestionale precedente, da confermare con un file reale'
+      'tracciato ricostruito senza specifica ufficiale, da confermare con un file reale'
     )
     expect(man.testo).toContain(`Hash dei dati:    ${g.hashDati}`)
     expect(man.testo).toContain('Record nel file:  1')

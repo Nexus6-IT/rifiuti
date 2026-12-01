@@ -13,7 +13,7 @@ Precede: piano del blocco 1 `docs/superpowers/plans/2026-11-14-fase3-import-pian
 
 ## 1. Obiettivo e perimetro
 
-**Obiettivo.** Portare in WasteFlow i dati di un cliente gestionale precedente partendo dalla PR A (staging,
+**Obiettivo.** Portare in WasteFlow i dati di un cliente del gestionale precedente partendo dalla PR A (staging,
 parser, motore di caricamento, blocco all'invio), fino allo sblocco controllato dell'invio a
 RENTRI. Il risultato è una procedura ripetibile, idempotente, per un tenant alla volta, che il
 cliente può verificare e firmare.
@@ -40,7 +40,7 @@ cliente può verificare e firmare.
 - Eseguire binari gestionale precedente (nostri o del cliente sulla nostra macchina). Si lavora solo da `.bak` o
   da una lettura in sola lettura del suo SQL Server. Il `.mdf` modello dell'installer si **attacca**,
   non si esegue (come già fa il test opt-in di `tools/import-legacy`).
-- Passare da `WWREM` o dal canale di backup verso Nica.
+- Passare da `WWREM` o dal canale di backup verso il fornitore.
 - Certificati RENTRI e password in `LISTINI`/`VERSIS` (si ricaricano in WasteFlow).
 - Serie vidimate `WWQRCODE` (restano all'elenco dei vidimati RENTRI).
 - Contabilità (`PNTESTATA`, `PNDETTAGLIO`, fatture aperte, prima nota): resta nel gestionale.
@@ -123,7 +123,7 @@ Percorsi relativi a `apps/backend/` salvo indicazione.
   (giacenza dello scarico), `:343` (numerazione): controlli dell'inserimento corrente, da **non**
   riusare per l'import (roadmap §4, regole fisse).
 - `src/application/registro/verifica-catena-registro.service.ts:5,49-54`: un numero mancante è un
-  `BUCO`. I protocolli gestionale precedente possono avere buchi: oggi la verifica li segnalerebbe come alterazione.
+  `BUCO`. I protocolli del gestionale precedente possono avere buchi: oggi la verifica li segnalerebbe come alterazione.
 - `prisma/schema.prisma:926-942` `RegistroProgressivoIniziale`; `:945-952`
   `GiacenzaInizialeProvenienza.IMPORTAZIONE` («riservato alla Fase 3»); `:963-990`
   `GiacenzaIniziale` (unico per registro, CER, stato fisico, unità; `origini` con anno e protocollo).
@@ -154,9 +154,9 @@ pagina dei lotti); `apps/frontend/src/app/app.routes.ts:340-350` rotte `admin/*`
 
 ---
 
-## 3. Comportamento gestionale precedente da replicare (e da leggere)
+## 3. Comportamento del gestionale precedente da replicare (e da leggere)
 
-| Tema | Come lo fa gestionale precedente | Fonte |
+| Tema | Come lo fa il gestionale precedente | Fonte |
 |---|---|---|
 | Database | Uno per ditta e anno `WW<ditta4><anno4>`; MUD in `ww<az>MU<aa>`; amministrazione in `adminlegacy` (contiene utenti e credenziali: **non si chiede**) | `schema-db-legacy.md §1`; `mud.md §3` |
 | Backup | L'agente del gestionale precedente fa `BACKUP DATABASE ... WITH INIT, COMPRESSION` **completo + differenziale** in `%TEMP%\gestionale precedente\Backup` (`WWREM.cs:52214-52267`, letto, non eseguito). Un nostro backup completo non `COPY_ONLY` spezzerebbe la sua catena di differenziali | `decompilato/WWREM/WWREM/WWREM.cs:52122-52267` |
@@ -214,7 +214,7 @@ che forniamo noi e che il cliente legge prima di eseguirlo.
   gli anni dell'archivio, Q7) e i `ww<az>MU<aa>` dei MUD storici. **Non** `adminlegacy` (utenti,
   credenziali), **non** `WWQRCODE`, **non** `modelli`.
 - Comando: `BACKUP DATABASE [..] TO DISK = N'..' WITH COPY_ONLY, CHECKSUM, COMPRESSION, INIT`
-  (`COPY_ONLY` non sposta la base dei differenziali dell'agente gestionale precedente; `CHECKSUM` fa verificare
+  (`COPY_ONLY` non sposta la base dei differenziali dell'agente del gestionale precedente; `CHECKSUM` fa verificare
   le pagine; `COMPRESSION` se l'edizione lo consente, altrimenti senza). Poi `RESTORE VERIFYONLY`
   sul posto e `Get-FileHash -Algorithm SHA256`, con l'elenco delle impronte in un file a parte.
 - Trasferimento: il cliente cifra con la nostra chiave pubblica age (`age -r`), oppure carica su un
@@ -255,7 +255,7 @@ Ogni migration: commento «Cosa fa / Ripristino a mano / Da migration fallita (P
 ### 4.4 Pacchetto, mappa e CLI (I2)
 
 - **Mappa di import** `mappa-import.json` (scritta dall'operatore, versionata col pacchetto,
-  impronta nel lotto): ditta gestionale precedente → tenant; registri gestionale precedente (`REG`/`REGISTRO`) e magazzini →
+  impronta nel lotto): ditta del gestionale precedente → tenant; registri del gestionale precedente (`REG`/`REGISTRO`) e magazzini →
   `registroId`; unità locali dell'azienda → sede/`RentriUnitaLocale`; `OPER`/`CAUS` → causale F2-5
   (le corrispondenze `dedotta` di `oper.ts` vanno confermate una per una); data di taglio; agganci
   a ditte già presenti in WasteFlow (P.IVA uguale: si usa l'id esistente, non si inserisce). La mappa
@@ -412,7 +412,7 @@ File: `tools/import-legacy/consegna/` (`backup-copy-only.sql`, `LEGGIMI-cliente.
   `DOCUMENTO`), `XRENTRIFORMULARI`, `XRENTRIFIRTRASMESSI`, `CONTRATTI`, `ELENCHIADDEB`, `ADDEBCON`,
   `ADDEBITI`, `CONDIZIONI DI PAGAMENTO`, `MUDAZ`, `MUDTERZI`. Test: colonne e ordine uguali al
   catalogo del `.mdf` modello (fixture generata dal test opt-in e committata).
-- **T4** Manifest: versione gestionale precedente (da `VER` o tabella di configurazione), collation, versione di
+- **T4** Manifest: versione del gestionale precedente (da `VER` o tabella di configurazione), collation, versione di
   SQL Server, elenco dei database ricevuti con impronte. Test del lettore sui campi nuovi.
 - **T5** Parser minimi delle tabelle nuove (chiavi, duplicati senza PK → scarto
   `CHIAVE_DUPLICATA`), fixture sintetiche con la sezione di documentazione in testa.
@@ -606,13 +606,13 @@ Decisione Q7 del 14/11: «pezzo a sé prima del primo cliente migrato».
 - **Ritrasmissione a RENTRI.** Rete a tre livelli già in master (trigger, vincolo differito, guardie).
   Rischio nuovo: lo sblocco. Mitigazione: funzione unica, flag di transazione, audit, test
   end-to-end, interruttore di emergenza.
-- **Un movimento gestionale precedente non è una registrazione RENTRI.** Dopo il 2025 il registro legale è
+- **Un movimento il gestionale precedente non è una registrazione RENTRI.** Dopo il 2025 il registro legale è
   `RENregistrazioni` (più registrazioni per movimento). Importare da `MOVIMENTI` rischia numerazioni
   e causali diverse da quelle già sull'ente (Q3).
 - **Taglio a metà anno.** Pezzo L, numerazione continua, buchi, correzioni in volo. Il taglio a inizio
   anno lo evita (Q1); il prossimo 1/1 è fra sei settimane.
 - **Catena di backup del cliente.** Un backup completo non `COPY_ONLY` sposta la base dei
-  differenziali dell'agente gestionale precedente: lo script lo impone.
+  differenziali dell'agente del gestionale precedente: lo script lo impone.
 - **Versione di SQL Server** del cliente più nuova del container: il ripristino fallisce; il runbook
   sceglie l'immagine.
 - **Dati personali e conservazione.** `.bak` con contabilità e anagrafiche complete: minimizzazione
@@ -686,7 +686,7 @@ Decisione Q7 del 14/11: «pezzo a sé prima del primo cliente migrato».
 
 ## Decisioni di Graziano (18/11)
 
-Import gestionale precedente (I1-I12b):
+Import dal gestionale precedente (I1-I12b):
 
 - Taglio a inizio anno (I7 rinviato).
 - `.bak` COPY_ONLY fatto dall'IT del cliente con il nostro script, cifrato con age, ripristinato in un container usa e getta.

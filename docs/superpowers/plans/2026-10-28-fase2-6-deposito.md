@@ -20,16 +20,16 @@ blocchi**. Le anomalie di giacenza impossibile si calcolano per registro. Nessun
 viene riscritto; RENTRI e MUD non cambiano.
 
 **Fonti.**
-- Roadmap `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md` §F2-6 (FIFO puro in
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-6 (FIFO puro in
   lettura riusato da 4.6, soglie per azienda e sede, `registroId` nel `groupBy` delle
   anomalie, tabella `soglie_deposito_temporaneo` con valori predefiniti attuali, "meno
   allarmi falsi: va comunicato", magazzino fuori ambito) e §3 (regole RLS 1-3, 8; tabella
   F2-6 `tenant_id` NOT NULL).
-- `C:\Progetti\legacy-analisi\docs\roadmap-fasi3-4-import-gestori.md` §5, 4.6: l'abbinamento
+- `<cartella-analisi>\docs\roadmap-fasi3-4-import-gestori.md` §5, 4.6: l'abbinamento
   "riusa la funzione pura di FIFO calcolato in lettura di F2-6 come proposta"; gestionale precedente
   ordina G (giacenze iniziali) → P (anno precedente) → C (anno) per data (`giacenze.md`
   §3.1 punto 4, §3.2) e abbina a righe (scarico, carico, quantità).
-- gestionale precedente `C:\Progetti\legacy-analisi\docs\giacenze.md` §2.4 (`C4`: [0] tempo massimo gg, [1]
+- gestionale precedente `<cartella-analisi>\docs\giacenze.md` §2.4 (`C4`: [0] tempo massimo gg, [1]
   carico massimo kg, [3] preavviso giacenza **in kg**, [4] preavviso tempo **in giorni
   d'età**; `[DETTAGLI MAGAZZINI]` per CER) e §5.2 (tutti i limiti in kg, i m³ mai
   controllati; i limiti per CER solo nella pianificazione; **nessun controllo blocca**; i

@@ -113,10 +113,10 @@ describe('TracciatoConsorzioComponent', () => {
     expect(q('tracciato-riepilogo')?.textContent).toContain('3 record da 3 movimenti')
   })
 
-  it('mostra il banner «ricavato dal gestionale precedente» se l affidabilita lo dice, per CONOU e per COBAT', () => {
+  it('mostra il banner «ricostruito senza specifica ufficiale» se l affidabilita lo dice, per CONOU e per COBAT', () => {
     setup({ consorzio: 'COBAT', anteprima: anteprima({ consorzio: 'COBAT' }) })
     expect(q('tracciato-banner')?.textContent).toContain(
-      'Tracciato ricavato dal gestionale precedente, da confermare con un file reale'
+      'Tracciato ricostruito senza specifica ufficiale, da confermare con un file reale'
     )
     expect(q('tracciato-banner')?.textContent).toContain('Nota di prova.')
   })

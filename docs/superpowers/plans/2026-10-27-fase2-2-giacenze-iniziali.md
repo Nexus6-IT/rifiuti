@@ -11,7 +11,7 @@ scarico, pagina giacenze, MUD al 31/12, anomalie) senza essere un movimento: non
 consuma progressivi, non è "prodotto" né "ricevuto" nel MUD. Chi arriva da
 gestionale precedente o da carta non deve più registrare un `ALTRO_CARICO` fittizio.
 
-**Fonti.** Roadmap `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md`
+**Fonti.** Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md`
 §F2-2 e §3 (RLS delle tabelle nuove); decisione 2026-10-24 "tabella propria, con
 anno e protocollo d'origine quando noti"; `giacenze.md` §2.5 (le
 `RenRelazioniIniziali` di RENTRI legano uno scarico ai carichi, anno e

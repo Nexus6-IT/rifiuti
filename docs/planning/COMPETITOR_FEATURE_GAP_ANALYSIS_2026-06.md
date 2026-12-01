@@ -61,7 +61,7 @@ consulente** e pricing page (frontend), contratti Fase 2, hardening/CI-CD/deploy
 
 | Competitor | Posizionamento | Deployment | Note ownership |
 |---|---|---|---|
-| **gestionale concorrente** (NICA) | Leader enterprise filiera completa, 2.500+ clienti, ~400k FIR | On-prem/ibrido (no SaaS multi-tenant puro) | Gruppo **Zucchetti** (2018) |
+| **gestionale concorrente**  | Leader enterprise filiera completa, 2.500+ clienti, ~400k FIR | On-prem/ibrido (no SaaS multi-tenant puro) | Gruppo **Zucchetti** (2018) |
 | **Rifiutoo** (Sfridoo) | Challenger cloud per produttori + consulenti | SaaS cloud | Ingresso nel capitale di **Zucchetti Ambiente** (feb 2026) |
 | **TeamSystem Waste / Waste 360** | Verticale dentro grande vendor ERP | SaaS cloud | Ecosistema **TeamSystem** |
 | **QuiRifiutiPro** (Buffetti) | Entry-level, self-service, consulenti | SaaS cloud | Canale **Buffetti** |

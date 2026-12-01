@@ -7,10 +7,10 @@
  * tratta di una scadenza extra (`XA` aggiuntiva, `XD` detrazione, `YC` nota di credito) con un
  * periodo "dal ... al ..." scritto a parte.
  *
- * Fonti gestionale precedente (`ADDEBCON.cs`): `calcaut` (calendario automatico), `forma` (giorno che manca nel
+ * Fonti del gestionale precedente (`ADDEBCON.cs`): `calcaut` (calendario automatico), `forma` (giorno che manca nel
  * mese = ultimo giorno del mese), `CalcolaPeriodoScadenza`, `ScadenzaDaFatturare`.
  * Differenza dichiarata: con l'anno esplicito `calendarioAutomatico` usa i giorni reali del mese
- * (29/02 negli anni bisestili); gestionale precedente usava sempre 28. Con anno vuoto resta 28, perche' la data
+ * (29/02 negli anni bisestili); il gestionale precedente usava sempre 28. Con anno vuoto resta 28, perche' la data
  * vale in ogni anno.
  *
  * Il servizio NON rifiuta scadenze fuori dal contratto (D14): `scadenzeNelPeriodo` le esclude al

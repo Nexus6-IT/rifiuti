@@ -7,7 +7,7 @@ import { tabellaDocumentata } from './colonne-documentate'
 import { ManifestStaging, ManifestTabella, StagingError, validaManifest } from './manifest'
 
 /**
- * Lettore dello staging gestionale precedente.
+ * Lettore dello staging del gestionale precedente.
  *
  * Contratto:
  *  - `apriStaging` valida il manifest e verifica OGNI file (esistenza, SHA-256,

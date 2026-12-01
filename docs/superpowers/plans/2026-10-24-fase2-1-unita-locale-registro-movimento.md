@@ -22,9 +22,9 @@
 **Tech Stack:** NestJS 10, Prisma 5.8, PostgreSQL 16 (advisory lock, indici unici parziali, chiavi esterne composte), Jest 29 + ts-jest, Angular 17 + Karma.
 
 **Spec:**
-- Roadmap: `C:\Progetti\legacy-analisi\docs\roadmap-fase2-parita-registro.md`, pezzo F2-1.
-- Rapporto: `C:\Progetti\legacy-analisi\docs\confronto-rifiuti\01-registro-fir-giacenze.md` §1.1 R4-R5, §2.1, §5.2 (riga `PROT1`), §5.3 punto 4, §6 raccomandazione 5.
-- gestionale precedente: `C:\Progetti\legacy-analisi\docs\movimenti.md` §2.2, §2.3, §3.3.
+- Roadmap: `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md`, pezzo F2-1.
+- Rapporto: `<cartella-analisi>\docs\confronto-rifiuti\01-registro-fir-giacenze.md` §1.1 R4-R5, §2.1, §5.2 (riga `PROT1`), §5.3 punto 4, §6 raccomandazione 5.
+- gestionale precedente: `<cartella-analisi>\docs\movimenti.md` §2.2, §2.3, §3.3.
 - Codice (percorsi relativi a `apps/backend/`; **le righe valgono per il branch `fix/rentri-b7-emissione-senza-certificato` @ `2c45b1f`: dopo la Fase 1 sono slittate, riverificarle con `grep`**):
   - `prisma/schema.prisma`: `WasteMovement` (`:1732`, unico `:1799`), `RegistroProgressivoIniziale` (`:798`), `RentriUnitaLocale` (`:1903`);
   - `src/application/registro/use-cases/registra-movimento.use-case.ts` (anno `:198`, lock numerazione `:223-224`, massimo `:232-237`, progressivo iniziale `:241-245`, ricopia `:345-372`, lock di giacenza `:503-505`);

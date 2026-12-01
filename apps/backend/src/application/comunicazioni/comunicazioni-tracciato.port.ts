@@ -178,7 +178,7 @@ export interface ComunicazioniTracciatoPort {
   consorzioDi(tenantId: string, id: string): Promise<string>
   manifest(tenantId: string, id: string): Promise<{ nomeFile: string; testo: string }>
   /**
-   * Segna la comunicazione come inviata. Per i tracciati ricavati dal gestionale precedente serve
+   * Segna la comunicazione come inviata. Per i tracciati ricostruiti senza specifica ufficiale serve
    * `confermaVerifica = true` («Ho verificato che il consorzio accetta questo file»).
    */
   segnaInviata(
@@ -197,11 +197,11 @@ export class RichiestaComunicazioneNonValidaError extends Error {
   }
 }
 
-/** Per un tracciato ricavato dal gestionale precedente serve la conferma esplicita: risponde 400. */
+/** Per un tracciato ricostruito senza specifica ufficiale serve la conferma esplicita: risponde 400. */
 export class ConfermaVerificaRichiestaError extends Error {
   constructor() {
     super(
-      'Il tracciato e’ ricavato dal gestionale precedente e non e’ stato verificato con il consorzio: conferma di aver verificato che il consorzio accetta questo file.'
+      'Il tracciato e’ ricostruito senza specifica ufficiale e non e’ stato verificato con il consorzio: conferma di aver verificato che il consorzio accetta questo file.'
     )
     this.name = 'ConfermaVerificaRichiestaError'
   }

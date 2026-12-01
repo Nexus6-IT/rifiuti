@@ -140,7 +140,7 @@ describe('serializzazione O.R.SO. dettagliata (NuovoImpianto)', () => {
     expect(e).toMatch(/CAP/)
   })
 
-  it('il civico oltre 5 caratteri è un errore (limite gestionale precedente, più stretto dell’XSD)', () => {
+  it('il civico oltre 5 caratteri è un errore (limite del gestionale precedente, più stretto dell’XSD)', () => {
     const d = dettagliato()
     if (d.nuoviImpianti) d.nuoviImpianti[0].indirizzoUL.civico = '123456'
     expect(validaImpiantoMesi(d).join('|')).toMatch(/civico/)
@@ -157,7 +157,7 @@ describe('serializzazione O.R.SO. dettagliata (NuovoImpianto)', () => {
     expect(t).toBe(TracciatoOrsoImpiantoMesiDettagliata)
     expect(t.affidabilita).toBe('UFFICIALE')
     expect(t.notaAffidabilita).toMatch(
-      /identificazione dei soggetti ricavata dal gestionale precedente/
+      /identificazione dei soggetti ricostruita senza specifica ufficiale/
     )
     expect(t.contentType).toBe('application/xml')
   })

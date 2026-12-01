@@ -61,7 +61,7 @@ storici) si preferiscono le sedi attive (N3).
 - **FK verso le sedi.** Precedente con FK: `ritiri_produttore_sede_fkey` `(produttore_sede_id,
   tenant_id) → sedi_ditte(id, tenant_id)`, NO ACTION. I FIR invece **non** hanno FK sulle sedi
   (snapshot). Le sedi non si cancellano mai, si disattivano. Nessun servizio cancella le ditte.
-- **Import gestionale precedente (Fase 3).** Su master ci sono parser, staging e motore di caricamento (provato
+- **Import dal gestionale precedente (Fase 3).** Su master ci sono parser, staging e motore di caricamento (provato
   sulle ditte). **Nessun caricatore scrive in `waste_movements`.**
   `test-support/migrazione/movimento-importato.ts` crea movimenti con campi espliciti: la colonna
   nullable non lo rompe.
@@ -460,7 +460,7 @@ poi l'esecuzione. Va in un pezzo separato.
 
 ## Seguiti
 
-- **Import gestionale precedente (Fase 3):** quando arriva il caricatore dei movimenti, deve valorizzare
+- **Import dal gestionale precedente (Fase 3):** quando arriva il caricatore dei movimenti, deve valorizzare
   `counterpart_sede_id` dalla chiave legacy della sede (`ditta|PRECOD|COD|UL`) se la sede è stata
   importata. Altrimenti NULL.
 - **N2 nel ripiego:** `trim` e spazi singoli al salvataggio della ragione sociale della ditta,

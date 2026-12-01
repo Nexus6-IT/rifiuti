@@ -1258,7 +1258,7 @@ describe('correzioni della review (I1-I3, M1-M3, M6, M10)', () => {
     expect(r).toHaveLength(1)
   })
 
-  it('m1: il flag minimo per categoria resta ammesso con il prezzo speciale (gestionale precedente blocca solo l importo, ADDEBCON.cs:8723)', () => {
+  it('m1: il flag minimo per categoria resta ammesso con il prezzo speciale (il gestionale precedente blocca solo l importo, ADDEBCON.cs:8723)', () => {
     const d = vuota('CER', {
       ...VALIDE.CER,
       prezzo: null,
