@@ -8,7 +8,13 @@ import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 describe('ValidaXfirUseCase', () => {
   const TENANT = 'tenant-1'
   const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('contenuto')])
-  const logger: any = { setContext: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  const logger: any = {
+    setContext: jest.fn(),
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
 
   function firLegato(tenantId = TENANT): FIR {
     const fir = FIR.create({
@@ -55,7 +61,12 @@ describe('ValidaXfirUseCase', () => {
     const esito = await uc.execute({ firId: fir.id, tenantId: TENANT })
     expect(client.scaricaXfir).not.toHaveBeenCalled()
     expect(client.validaXfir).toHaveBeenCalledWith(TENANT, ZIP.toString('base64'))
-    expect(esito).toMatchObject({ valido: true, errore: false, validazione: [], scaricatoOra: false })
+    expect(esito).toMatchObject({
+      valido: true,
+      errore: false,
+      validazione: [],
+      scaricatoOra: false,
+    })
     expect(archivio.righe[0].esitoValidazione).toEqual({
       errore: false,
       validazione: [],

@@ -243,9 +243,17 @@ describe('GetAzioniDisponibiliUseCase', () => {
         tenant: { findUnique: jest.fn().mockResolvedValue({ codiceFiscale: 'RSSMRA80A01H501U' }) },
       }
       const client: any = {
-        leggiAzioniDisponibili: jest.fn().mockResolvedValue({ versione: 4, stato: statoEnte, azioni: [] }),
+        leggiAzioniDisponibili: jest
+          .fn()
+          .mockResolvedValue({ versione: 4, stato: statoEnte, azioni: [] }),
       }
-      const uc = new GetAzioniDisponibiliUseCase(prisma, firRepository as any, client, creaLogger(), archiviaXfir)
+      const uc = new GetAzioniDisponibiliUseCase(
+        prisma,
+        firRepository as any,
+        client,
+        creaLogger(),
+        archiviaXfir
+      )
       return { uc, fir, tenantId, firRepository }
     }
 

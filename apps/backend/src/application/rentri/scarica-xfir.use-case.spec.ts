@@ -27,7 +27,13 @@ describe('ScaricaXfirUseCase', () => {
     return fir
   }
 
-  const logger: any = { setContext: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  const logger: any = {
+    setContext: jest.fn(),
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
 
   function costruisci(fir: FIR | null, risposta: unknown) {
     const firRepo = { findById: jest.fn().mockResolvedValue(fir) }
@@ -125,7 +131,11 @@ describe('ScaricaXfirUseCase', () => {
   it.each([
     ['senza contenuto', { nomeFile: 'x' }, 'XFIR_NON_DISPONIBILE'],
     ['base64 vuoto', { contenutoBase64: '' }, 'XFIR_NON_DISPONIBILE'],
-    ['non e uno ZIP', { contenutoBase64: Buffer.from('hello world').toString('base64') }, 'XFIR_NON_VALIDO'],
+    [
+      'non e uno ZIP',
+      { contenutoBase64: Buffer.from('hello world').toString('base64') },
+      'XFIR_NON_VALIDO',
+    ],
     [
       'oltre il limite',
       { contenutoBase64: Buffer.concat([ZIP, Buffer.alloc(LIMITE_XFIR_BYTE)]).toString('base64') },

@@ -142,7 +142,10 @@ export class RentriXfirController {
     @Query('identificativoDestinatario') identificativoDestinatario?: string
   ): Promise<void> {
     await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
-    if (identificativoDestinatario !== undefined && !/^[A-Za-z0-9]{1,20}$/.test(identificativoDestinatario)) {
+    if (
+      identificativoDestinatario !== undefined &&
+      !/^[A-Za-z0-9]{1,20}$/.test(identificativoDestinatario)
+    ) {
       throw new BadRequestException(
         "L'identificativo del destinatario deve essere di 1-20 lettere o cifre."
       )
@@ -176,10 +179,7 @@ export class RentriXfirController {
   @ApiOperation({ summary: "Versioni dell'xFIR archiviate per il formulario" })
   @ApiResponse({ status: 200, description: 'Elenco, anche vuoto' })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })
-  async versioni(
-    @Param('id') firId: string,
-    @TenantId() tenantId: string
-  ): Promise<XfirVista[]> {
+  async versioni(@Param('id') firId: string, @TenantId() tenantId: string): Promise<XfirVista[]> {
     try {
       return (await this.elencaXfir.execute(firId, tenantId)).map(vista)
     } catch (error: any) {
@@ -194,13 +194,15 @@ export class RentriXfirController {
   @Post(':id/xfir/valida')
   @ApiOperation({
     summary: "Valida l'xFIR del formulario presso l'ente",
-    description: "Invia l'ultimo xFIR archiviato alla validazione dell'ente e salva l'esito sulla versione.",
+    description:
+      "Invia l'ultimo xFIR archiviato alla validazione dell'ente e salva l'esito sulla versione.",
   })
   @ApiResponse({ status: 201, description: 'Esito della validazione' })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })
   @ApiResponse({
     status: 409,
-    description: 'XFIR_NON_DISPONIBILE, XFIR_NON_CONSENTITO o XFIR_VALIDAZIONE_NON_CONCLUSA (riprova)',
+    description:
+      'XFIR_NON_DISPONIBILE, XFIR_NON_CONSENTITO o XFIR_VALIDAZIONE_NON_CONCLUSA (riprova)',
   })
   async valida(
     @Param('id') firId: string,

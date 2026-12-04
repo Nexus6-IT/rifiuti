@@ -86,7 +86,9 @@ describe('RentriXfirController', () => {
       'XFIR_TROPPO_GRANDE',
       'FIR_NON_LEGATO_RENTRI',
     ])('%s: 409 con codice stabile', async codice => {
-      scarica.execute.mockRejectedValue(DomainException.businessRuleViolation(codice, 'Spiegazione'))
+      scarica.execute.mockRejectedValue(
+        DomainException.businessRuleViolation(codice, 'Spiegazione')
+      )
       const e: any = await controller.scarica('f', 'B', 'u1', REQ, res()).catch(x => x)
       expect(e).toBeInstanceOf(ConflictException)
       expect(e.getResponse()).toMatchObject({ codice, message: 'Spiegazione' })
@@ -185,7 +187,9 @@ describe('RentriXfirController', () => {
 
     it('VIEWER: 403; validazione non conclusa: 409 con codice', async () => {
       ruolo.ruoloEffettivo.mockResolvedValue('VIEWER')
-      await expect(controller.valida('f', 'B', 'u1', REQ)).rejects.toBeInstanceOf(ForbiddenException)
+      await expect(controller.valida('f', 'B', 'u1', REQ)).rejects.toBeInstanceOf(
+        ForbiddenException
+      )
       expect(valida.execute).not.toHaveBeenCalled()
       ruolo.ruoloEffettivo.mockResolvedValue('OPERATOR')
       valida.execute.mockRejectedValue(

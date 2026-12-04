@@ -65,7 +65,9 @@ export async function costruisciXfirFake(dati: DatiXfirFake): Promise<Buffer> {
     `<formulario numero_fir="${esc(dati.numeroFir)}" stato="${esc(dati.stato)}" versione="${dati.versione ?? 0}"${filtro}/>`
 
   const { chiavePrivata, certificatoBase64 } = materialeDiFirma()
-  const digest = forge.util.encode64(forge.md.sha256.create().update(xml, 'utf8').digest().getBytes())
+  const digest = forge.util.encode64(
+    forge.md.sha256.create().update(xml, 'utf8').digest().getBytes()
+  )
   const signedInfo = `<ds:SignedInfo><ds:Reference URI="${nomeXml}"><ds:DigestValue>${digest}</ds:DigestValue></ds:Reference></ds:SignedInfo>`
   const md = forge.md.sha256.create()
   md.update(signedInfo, 'utf8')

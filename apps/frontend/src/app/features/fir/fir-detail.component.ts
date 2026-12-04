@@ -977,7 +977,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   (onClick)="scaricaXfirRentri(f)"
                   data-testid="fir-detail-rentri-scarica-xfir"
                   [attr.aria-label]="
-                    'Scarica l\'xFIR del formulario RENTRI del FIR ' + (f.numeroProgressivo || f.id)
+                    'Scarica l'xFIR del formulario RENTRI del FIR ' + (f.numeroProgressivo || f.id)
                   "
                 />
                 <p-button
@@ -989,7 +989,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   (onClick)="validaXfirRentri(f)"
                   data-testid="fir-detail-rentri-valida-xfir"
                   [attr.aria-label]="
-                    'Fai validare all\'ente l\'xFIR del FIR ' + (f.numeroProgressivo || f.id)
+                    'Fai validare all'ente l'xFIR del FIR ' + (f.numeroProgressivo || f.id)
                   "
                 />
                 <p-button
@@ -1113,8 +1113,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   @if (v.statoFormulario) {
                     — stato {{ v.statoFormulario }}
                   }
-                  — {{ formattaDimensioneXfir(v.dimensione) }}
-                  ({{ v.origine === 'AUTOMATICO' ? "scaricato in automatico" : "scaricato da te" }}) —
+                  — {{ formattaDimensioneXfir(v.dimensione) }} ({{
+                    v.origine === 'AUTOMATICO' ? 'scaricato in automatico' : 'scaricato da te'
+                  }}) —
                   @if (v.validazione === null) {
                     <span class="text-tertiary">non ancora validato dall'ente</span>
                   } @else if (v.validazione.valido) {
@@ -4837,7 +4838,10 @@ export class FirDetailComponent implements OnInit {
         const nomeFile = this.estraiNomeFileDaContentDisposition(
           risposta.headers.get('content-disposition')
         )
-        this.avviaDownloadBlob(risposta.body, nomeFile ?? `xFIR-${fir.numeroProgressivo || fir.id}.zip`)
+        this.avviaDownloadBlob(
+          risposta.body,
+          nomeFile ?? `xFIR-${fir.numeroProgressivo || fir.id}.zip`
+        )
         this.caricaXfirVersioni(fir.id)
       },
       error: err => {

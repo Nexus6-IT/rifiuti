@@ -589,7 +589,11 @@ export class CompletaOperazioneConFirmaUseCase {
       const statoPrima = fir.rentriStatoFormulario ?? null
       fir.applyRentriStato(statoEnte.stato_formulario, correlationId)
       await this.firRepository.save(fir)
-      await this.archiviaXfir?.dopoCambioStato({ id: fir.id, tenantId }, statoPrima, fir.rentriStatoFormulario ?? null)
+      await this.archiviaXfir?.dopoCambioStato(
+        { id: fir.id, tenantId },
+        statoPrima,
+        fir.rentriStatoFormulario ?? null
+      )
 
       this.logger.info('Operazione RENTRI completata con firma remota', {
         firId,

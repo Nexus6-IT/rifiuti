@@ -1,13 +1,25 @@
 import { ArchiviaXfirAEsitoFinale, haEsitoFinale } from './archivia-xfir-a-esito-finale'
 
 describe('ArchiviaXfirAEsitoFinale (FIR in viaggio P9, T3)', () => {
-  const logger: any = { setContext: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  const logger: any = {
+    setContext: jest.fn(),
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
   const fir = { id: 'fir-1', tenantId: 't-1' }
 
   it('haEsitoFinale: solo Accettato e RespintoAccettatoParzialmente', () => {
     expect(haEsitoFinale('Accettato')).toBe(true)
     expect(haEsitoFinale('RespintoAccettatoParzialmente')).toBe(true)
-    for (const s of ['InserimentoAccettazione', 'Annullato', 'FirmaAccettazione', null, undefined]) {
+    for (const s of [
+      'InserimentoAccettazione',
+      'Annullato',
+      'FirmaAccettazione',
+      null,
+      undefined,
+    ]) {
       expect(haEsitoFinale(s)).toBe(false)
     }
   })
@@ -16,7 +28,11 @@ describe('ArchiviaXfirAEsitoFinale (FIR in viaggio P9, T3)', () => {
     const scarica = { execute: jest.fn().mockResolvedValue({}) }
     const a = new ArchiviaXfirAEsitoFinale(scarica as any, logger)
     await a.dopoCambioStato(fir, 'FirmaAccettazione', 'Accettato')
-    expect(scarica.execute).toHaveBeenCalledWith({ firId: 'fir-1', tenantId: 't-1', origine: 'AUTOMATICO' })
+    expect(scarica.execute).toHaveBeenCalledWith({
+      firId: 'fir-1',
+      tenantId: 't-1',
+      origine: 'AUTOMATICO',
+    })
   })
 
   it('anche dopo un respingimento parziale; e da null (primo stato noto) a finale', async () => {

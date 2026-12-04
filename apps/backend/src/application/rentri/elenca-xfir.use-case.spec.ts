@@ -21,7 +21,10 @@ describe('ElencaXfirUseCase', () => {
       statoFormulario: null,
       origine: 'MANUALE',
     })
-    const uc = new ElencaXfirUseCase({ findById: jest.fn().mockResolvedValue(fir) } as any, archivio)
+    const uc = new ElencaXfirUseCase(
+      { findById: jest.fn().mockResolvedValue(fir) } as any,
+      archivio
+    )
     const elenco = await uc.execute(fir.id, 'tenant-1')
     expect(elenco).toHaveLength(1)
     expect(elenco[0]).not.toHaveProperty('contenuto')

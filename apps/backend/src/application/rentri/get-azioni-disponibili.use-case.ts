@@ -109,7 +109,11 @@ export class GetAzioniDisponibiliUseCase {
     const statoPrima = fir.rentriStatoFormulario ?? null
     fir.applyRentriStato(risposta.stato, correlationId)
     await this.firRepository.save(fir)
-    await this.archiviaXfir?.dopoCambioStato({ id: fir.id, tenantId }, statoPrima, fir.rentriStatoFormulario ?? null)
+    await this.archiviaXfir?.dopoCambioStato(
+      { id: fir.id, tenantId },
+      statoPrima,
+      fir.rentriStatoFormulario ?? null
+    )
 
     this.logger.debug('Azioni RENTRI disponibili lette', {
       firId,

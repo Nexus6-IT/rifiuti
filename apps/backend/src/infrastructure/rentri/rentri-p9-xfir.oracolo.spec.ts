@@ -41,7 +41,13 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
     await app.inject({ method: 'POST', url: '/__controllo/azzera' })
   })
 
-  const logger: any = { setContext: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  const logger: any = {
+    setContext: jest.fn(),
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
 
   function adatta(risposta: any): AxiosResponse {
     return {
@@ -106,7 +112,9 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
             .inject({ method: 'GET', url: `${u.pathname}${u.search}`, headers: opts.headers })
             .then((r: any) => {
               const risposta = adatta(r)
-              const ok = opts.validateStatus ? opts.validateStatus(risposta.status) : risposta.status < 400
+              const ok = opts.validateStatus
+                ? opts.validateStatus(risposta.status)
+                : risposta.status < 400
               if (!ok) {
                 const e: any = new Error(`status ${risposta.status}`)
                 e.response = risposta
@@ -174,7 +182,9 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
     expect(primo.creato).toBe(true)
     expect(primo.contenuto.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))).toBe(true)
     expect(primo.xfir?.sha256).toBe(createHash('sha256').update(primo.contenuto).digest('hex'))
-    const xml = await (await JSZip.loadAsync(primo.contenuto)).file('formulario.xml')!.async('string')
+    const xml = await (await JSZip.loadAsync(primo.contenuto))
+      .file('formulario.xml')!
+      .async('string')
     expect(xml).toContain(`numero_fir="${NUMERO_FIR}"`)
 
     const secondo = await scarica.execute({ firId: fir.id, tenantId: TENANT, origine: 'MANUALE' })
@@ -244,7 +254,11 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
     await semina('Accettato')
     const { fir, scarica, archivio } = ambiente()
     const automatico = new ArchiviaXfirAEsitoFinale(scarica, logger)
-    await automatico.dopoCambioStato({ id: fir.id, tenantId: TENANT }, 'FirmaAccettazione', 'Accettato')
+    await automatico.dopoCambioStato(
+      { id: fir.id, tenantId: TENANT },
+      'FirmaAccettazione',
+      'Accettato'
+    )
     expect(archivio.righe).toHaveLength(1)
     expect(archivio.righe[0].origine).toBe('AUTOMATICO')
     // Stato invariato: nessuna seconda chiamata.
@@ -253,7 +267,11 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
   })
 
   it('esito finale con l ente giu: l errore non esce, solo un avviso; si scarichera a mano', async () => {
-    await app.inject({ method: 'POST', url: '/__controllo/guasto', payload: { stato: 404, volte: 1 } })
+    await app.inject({
+      method: 'POST',
+      url: '/__controllo/guasto',
+      payload: { stato: 404, volte: 1 },
+    })
     const { fir, scarica, archivio } = ambiente()
     const automatico = new ArchiviaXfirAEsitoFinale(scarica, logger)
     await expect(

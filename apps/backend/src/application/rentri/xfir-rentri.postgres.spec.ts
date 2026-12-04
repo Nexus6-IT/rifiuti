@@ -225,7 +225,9 @@ describe('FIR in viaggio P9 — fir_xfir_rentri, Postgres reale, ruolo wasteflow
     const a = await azienda()
     const { xfir } = await nelTenant(a.t, () => repo.salva(a.t, a.fir, dati('nodelete')))
     await expect(
-      nelTenant(a.t, () => app.$executeRawUnsafe(`DELETE FROM fir_xfir_rentri WHERE id = '${xfir.id}'::uuid`))
+      nelTenant(a.t, () =>
+        app.$executeRawUnsafe(`DELETE FROM fir_xfir_rentri WHERE id = '${xfir.id}'::uuid`)
+      )
     ).rejects.toThrow(/permission denied/i)
     await expect(
       nelTenant(a.t, () => app.$executeRawUnsafe(`TRUNCATE fir_xfir_rentri`))
