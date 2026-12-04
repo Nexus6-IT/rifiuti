@@ -256,6 +256,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['rentri'],
     motivo: 'RENTRI: ciclo di vita del FIR',
   },
+  'api/rentri/rentri-trasbordo-parziale.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: trasbordo parziale del FIR in viaggio (crea il formulario figlio)',
+  },
   'api/rentri/rentri-formulari.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: formulari (controller senza prefisso, decoratore di classe)',

@@ -96,6 +96,51 @@ describe('TrasmettiFIRSecondoModalitaUseCase', () => {
     expect(mockFirRepository.save).not.toHaveBeenCalled()
   })
 
+  it('FIR figlio di un trasbordo parziale: nulla viene accodato, lo trasmette l operazione del trasbordo', async () => {
+    mockModalitaLegameService.getForTenant.mockResolvedValue({
+      modalitaLegame: 'AUTOMATICA',
+      certificatoConfigurato: true,
+    })
+    const trasbordi = {
+      leggiOrigine: jest
+        .fn()
+        .mockResolvedValue({ origineFirId: 'o', origineNumero: 'BCDFGH00020ZD', causale: 'c' }),
+    }
+    const figlio = new TrasmettiFIRSecondoModalitaUseCase(
+      mockModalitaLegameService,
+      mockRentriSyncQueue,
+      mockFirRepository,
+      mockLogger,
+      mockModuli as any,
+      trasbordi as any
+    )
+
+    const esito = await figlio.eseguiSeAutomatica({ firId: FIR_ID, tenantId: TENANT_ID })
+
+    expect(esito).toEqual({ avviata: false, motivo: 'FIGLIO_TRASBORDO_PARZIALE' })
+    expect(trasbordi.leggiOrigine).toHaveBeenCalledWith(TENANT_ID, FIR_ID)
+    expect(mockRentriSyncQueue.addSyncJob).not.toHaveBeenCalled()
+  })
+
+  it('un FIR ordinario (nessuna origine di trasbordo) si accoda come sempre', async () => {
+    mockModalitaLegameService.getForTenant.mockResolvedValue({
+      modalitaLegame: 'AUTOMATICA',
+      certificatoConfigurato: true,
+    })
+    const ordinario = new TrasmettiFIRSecondoModalitaUseCase(
+      mockModalitaLegameService,
+      mockRentriSyncQueue,
+      mockFirRepository,
+      mockLogger,
+      mockModuli as any,
+      { leggiOrigine: jest.fn().mockResolvedValue(null) } as any
+    )
+
+    const esito = await ordinario.eseguiSeAutomatica({ firId: FIR_ID, tenantId: TENANT_ID })
+
+    expect(esito.avviata).toBe(true)
+  })
+
   it('AUTOMATICA + certificato configurato: accoda la trasmissione senza richiedere conferma', async () => {
     mockModalitaLegameService.getForTenant.mockResolvedValue({
       modalitaLegame: 'AUTOMATICA',

@@ -49,6 +49,7 @@ import {
   AzioneRentri,
   EsitoFirmaRemota,
   EventoFirRentri,
+  LegamiTrasbordoParziale,
   OPERAZIONI_FIRMA_PARTENZA,
   ANNOTAZIONE_RENTRI_MAX,
   LUOGO_SOSTA_RENTRI_MAX,
@@ -534,6 +535,30 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </div>
               </div>
             }
+            @if (canFirmareTrasbordoParziale(f)) {
+              <div
+                class="firma-in-attesa"
+                role="status"
+                data-testid="fir-detail-firma-trasbordo-parziale-banner"
+              >
+                <p class="firma-in-attesa__testo">
+                  <i class="pi pi-pencil" aria-hidden="true"></i>
+                  Firma RENTRI da completare: il trasbordo parziale ({{
+                    trasbordoParzialeDichiarato()
+                  }}) è stato registrato presso l'ente ma non è ancora firmato. La firma è del
+                  trasportatore che effettua il trasbordo.
+                </p>
+                <div class="row-actions">
+                  <p-button
+                    label="Firma il trasbordo parziale"
+                    icon="pi pi-pencil"
+                    [loading]="firmaInCorso()"
+                    (onClick)="firmaTrasbordoParziale(f)"
+                    data-testid="fir-detail-firma-trasbordo-parziale"
+                  />
+                </div>
+              </div>
+            }
             @if (sessioneFirma(); as sessione) {
               <div
                 class="firma-in-attesa"
@@ -848,6 +873,18 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   "
                 />
               }
+              @if (canDichiararTrasbordoParziale(f)) {
+                <p-button
+                  label="Trasbordo parziale"
+                  icon="pi pi-share-alt"
+                  [outlined]="true"
+                  (onClick)="apriDialogTrasbordoParziale(f)"
+                  data-testid="fir-detail-rentri-dichiara-trasbordo-parziale"
+                  [attr.aria-label]="
+                    'Dichiara il trasbordo parziale del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+              }
               @if (canAnnullareRentri(f)) {
                 <p-button
                   label="Annulla il formulario"
@@ -974,6 +1011,71 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
             </ul>
           </section>
+        }
+
+        <!-- Trasbordo parziale (FIR in viaggio, P7): origine e figli, e i figli rimasti a meta' -->
+        @if (legamiTrasbordo(); as legami) {
+          @if (legami.origine || legami.figli.length > 0) {
+            <section
+              class="surface-card detail-section"
+              aria-label="Trasbordo parziale"
+              data-testid="fir-detail-trasbordo-parziale-legami"
+            >
+              <h2 class="section-title">Trasbordo parziale</h2>
+              @if (legami.origine; as origine) {
+                <p data-testid="fir-detail-trasbordo-parziale-origine">
+                  Questo formulario nasce da un trasbordo parziale del formulario
+                  <a
+                    [routerLink]="['/fir', origine.firId]"
+                    data-testid="fir-detail-trasbordo-parziale-origine-link"
+                    >{{ origine.numeroFir }}</a
+                  >. Causale: {{ origine.causale }}.
+                </p>
+              }
+              @for (figlio of legami.figli; track figlio.firId) {
+                <div
+                  class="firma-in-attesa"
+                  role="status"
+                  [attr.data-testid]="'fir-detail-trasbordo-parziale-figlio-' + figlio.firId"
+                >
+                  <p class="firma-in-attesa__testo">
+                    <i
+                      class="pi"
+                      [class.pi-check-circle]="figlio.dichiarato"
+                      [class.pi-exclamation-triangle]="!figlio.dichiarato"
+                      aria-hidden="true"
+                    ></i>
+                    Formulario figlio
+                    <a [routerLink]="['/fir', figlio.firId]">{{
+                      figlio.numeroFir || figlio.numeroProgressivo || figlio.firId
+                    }}</a
+                    >: {{ figlio.quantita }} {{ figlio.unitaMisura }}, causale «{{
+                      figlio.causale
+                    }}».
+                    @if (figlio.dichiarato) {
+                      Trasbordo dichiarato all'ente.
+                    } @else {
+                      <strong data-testid="fir-detail-trasbordo-parziale-non-dichiarato"
+                        >Trasbordo non dichiarato</strong
+                      >: il figlio esiste ma l'ente non ha ancora registrato il trasbordo
+                      sull'origine. Non si crea un altro formulario: si porta a termine questo.
+                    }
+                  </p>
+                  @if (!figlio.dichiarato && canRiprovareTrasbordoParziale(f)) {
+                    <div class="row-actions">
+                      <p-button
+                        label="Riprova"
+                        icon="pi pi-refresh"
+                        [loading]="parzialeInCorso()"
+                        (onClick)="riprovaTrasbordoParziale(f, figlio.firId)"
+                        data-testid="fir-detail-trasbordo-parziale-riprova"
+                      />
+                    </div>
+                  }
+                </div>
+              }
+            </section>
+          }
         }
 
         <!-- Cronologia delle trasmissioni: chiama /rentri/sync/logs, solo con il modulo rentri -->
@@ -1336,6 +1438,153 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           [loading]="trasbordoInCorso()"
           (onClick)="confermaTrasbordoTotale()"
           data-testid="fir-detail-rentri-trasbordo-confirm"
+        />
+      </ng-template>
+    </p-dialog>
+
+    <!-- Trasbordo parziale (FIR in viaggio, P7) -->
+    <p-dialog
+      header="Trasbordo parziale a un altro trasportatore"
+      [(visible)]="parzialeDialogVisible"
+      [modal]="true"
+      [style]="{ width: '34rem' }"
+      data-testid="fir-detail-rentri-parziale-dialog"
+    >
+      <div class="accettazione-form">
+        <p class="text-tertiary">
+          Passi una parte del rifiuto a un altro trasportatore. WasteFlow crea un nuovo formulario
+          (figlio) con un numero vidimato dalla tua scorta, lo trasmette all'ente e solo dopo
+          dichiara il trasbordo su questo formulario. Se l'ente rifiuta, il figlio resta e si porta
+          a termine con «Riprova».
+        </p>
+        <div class="form-field">
+          <label for="tp-trasportatore">Trasportatore della parte trasbordata *</label>
+          <p-dropdown
+            inputId="tp-trasportatore"
+            [options]="parzialeTrasportatori()"
+            optionLabel="ragioneSociale"
+            optionValue="id"
+            placeholder="Seleziona un trasportatore"
+            [filter]="true"
+            filterBy="ragioneSociale"
+            [(ngModel)]="tpTrasportatoreId"
+            data-testid="fir-detail-rentri-parziale-trasportatore"
+          ></p-dropdown>
+          @if (parzialeTrasportatoriTotale() > parzialeTrasportatori().length) {
+            <small class="text-tertiary" data-testid="fir-detail-rentri-parziale-troncato">
+              Mostrati i primi {{ parzialeTrasportatori().length }} trasportatori su
+              {{ parzialeTrasportatoriTotale() }}: se non trovi quello che cerchi, completane
+              l'anagrafica dalla scheda Trasportatori.
+            </small>
+          }
+        </div>
+        <div class="form-field">
+          <label for="tp-quantita">Quantità trasbordata ({{ unitaFirCorrente() }}) *</label>
+          <p-inputNumber
+            appNumeroIt
+            locale="it-IT"
+            [useGrouping]="false"
+            mode="decimal"
+            inputId="tp-quantita"
+            [(ngModel)]="tpQuantita"
+            [min]="0"
+            [maxFractionDigits]="2"
+            data-testid="fir-detail-rentri-parziale-quantita"
+          ></p-inputNumber>
+          <small class="text-tertiary" data-testid="fir-detail-rentri-parziale-residua">
+            Sul formulario d'origine resta: {{ quantitaResidua() ?? '—' }} {{ unitaFirCorrente() }}.
+          </small>
+        </div>
+        <div class="form-field">
+          <label for="tp-causale">Causale *</label>
+          <textarea
+            id="tp-causale"
+            pInputTextarea
+            rows="2"
+            maxlength="1000"
+            [(ngModel)]="tpCausale"
+            data-testid="fir-detail-rentri-parziale-causale"
+          ></textarea>
+        </div>
+        <label class="check-row" for="tp-rinfusa">
+          <p-checkbox
+            inputId="tp-rinfusa"
+            [binary]="true"
+            [(ngModel)]="tpRinfusa"
+            data-testid="fir-detail-rentri-parziale-rinfusa"
+          ></p-checkbox>
+          <span>Alla rinfusa (senza colli)</span>
+        </label>
+        @if (!tpRinfusa) {
+          <div class="form-field">
+            <label for="tp-colli">Numero di colli</label>
+            <p-inputNumber
+              appNumeroIt
+              locale="it-IT"
+              soloIntero
+              [useGrouping]="false"
+              inputId="tp-colli"
+              [(ngModel)]="tpColli"
+              [min]="1"
+              [maxFractionDigits]="0"
+              data-testid="fir-detail-rentri-parziale-colli"
+            ></p-inputNumber>
+          </div>
+        }
+        <div class="form-field">
+          <label for="tp-nome">Nome del conducente</label>
+          <input
+            id="tp-nome"
+            pInputText
+            maxlength="50"
+            [(ngModel)]="tpNome"
+            data-testid="fir-detail-rentri-parziale-nome"
+          />
+        </div>
+        <div class="form-field">
+          <label for="tp-cognome">Cognome del conducente</label>
+          <input
+            id="tp-cognome"
+            pInputText
+            maxlength="50"
+            [(ngModel)]="tpCognome"
+            data-testid="fir-detail-rentri-parziale-cognome"
+          />
+        </div>
+        <div class="form-field">
+          <label for="tp-targa">Targa automezzo</label>
+          <input
+            id="tp-targa"
+            pInputText
+            maxlength="10"
+            [(ngModel)]="tpTargaAutomezzo"
+            data-testid="fir-detail-rentri-parziale-targa"
+          />
+          <small class="text-tertiary"
+            >Con conducente e targa il figlio nasce pronto per la firma; altrimenti li indichi dal
+            suo dettaglio.</small
+          >
+        </div>
+        @if (parzialeErrore()) {
+          <small class="form-error" role="alert" data-testid="fir-detail-rentri-parziale-errore">{{
+            parzialeErrore()
+          }}</small>
+        }
+      </div>
+      <ng-template pTemplate="footer">
+        <p-button
+          label="Annulla"
+          severity="secondary"
+          [text]="true"
+          (onClick)="parzialeDialogVisible.set(false)"
+          data-testid="fir-detail-rentri-parziale-cancel"
+        />
+        <p-button
+          label="Crea il figlio e dichiara"
+          [disabled]="!trasbordoParzialeValido()"
+          [loading]="parzialeInCorso()"
+          (onClick)="confermaTrasbordoParziale()"
+          data-testid="fir-detail-rentri-parziale-confirm"
         />
       </ng-template>
     </p-dialog>
@@ -1925,6 +2174,23 @@ export class FirDetailComponent implements OnInit {
   /** `datetime-local` (ora locale, senza fuso): all'ente parte l'istante in UTC. */
   protected tbInizio = ''
 
+  // --- Trasbordo parziale (FIR in viaggio, P7) ---
+  protected readonly parzialeDialogVisible = signal(false)
+  protected readonly parzialeInCorso = signal(false)
+  protected readonly parzialeErrore = signal<string | null>(null)
+  protected readonly parzialeTrasportatori = signal<Trasportatore[]>([])
+  protected readonly parzialeTrasportatoriTotale = signal(0)
+  /** Origine e figli di trasbordo parziale del FIR (sola lettura, nessuna chiamata all'ente). */
+  protected readonly legamiTrasbordo = signal<LegamiTrasbordoParziale | null>(null)
+  protected tpTrasportatoreId: string | null = null
+  protected tpQuantita: number | null = null
+  protected tpCausale = ''
+  protected tpRinfusa = false
+  protected tpColli: number | null = null
+  protected tpNome = ''
+  protected tpCognome = ''
+  protected tpTargaAutomezzo = ''
+
   // --- Quantita' e dati di trasporto (FIR in viaggio, P2) ---
   protected readonly unitaQuantita = [
     { label: 'kg', value: 'kg' },
@@ -2123,6 +2389,15 @@ export class FirDetailComponent implements OnInit {
         // compare. Diverso da «Aggiorna lo stato» (R3 Task 7): quello è un'azione
         // esplicita dell'utente e mostra il proprio errore; questo è un
         // caricamento silenzioso, nessun toast se fallisce.
+        // Trasbordo parziale (P7): origine e figli, anche per un figlio non ancora legato all'ente (silenzioso se fallisce).
+        if (this.canManageRENTRI()) {
+          this.rentriFirLifecycleService.legamiTrasbordoParziale(fir.id).subscribe({
+            next: l => this.legamiTrasbordo.set(l),
+            error: () => this.legamiTrasbordo.set(null),
+          })
+        } else {
+          this.legamiTrasbordo.set(null)
+        }
         if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
           this.rentriFirLifecycleService.azioniDisponibili(fir.id).subscribe({
             next: risultato => this.azioniRentri.set(risultato.azioni),
@@ -2357,6 +2632,8 @@ export class FirDetailComponent implements OnInit {
       this.canFirmareTrasbordoTotale(fir) ||
       this.trasbordoInAttesaDelNuovo(fir) ||
       this.canVerificareTrasbordoTotale(fir) ||
+      this.canDichiararTrasbordoParziale(fir) ||
+      this.canFirmareTrasbordoParziale(fir) ||
       this.canAnnullareRentri(fir) ||
       this.canScaricarePdfRentri(fir)
     )
@@ -3066,6 +3343,240 @@ export class FirDetailComponent implements OnInit {
     })
   }
 
+  // --- Trasbordo parziale (FIR in viaggio, P7) ---
+
+  /** Il pulsante nasce SOLO da `/azioni` (`TrasbordoParziale`), per un FIR legato, un ruolo abilitato e senza una firma gia' in attesa. */
+  canDichiararTrasbordoParziale(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.haOperazioneRentri('TrasbordoParziale') &&
+      !this.sessioneFirma()
+    )
+  }
+
+  /**
+   * La firma e' del trasportatore che ha dichiarato il trasbordo (a differenza del trasbordo totale): il banner c'e'
+   * solo se l'ente la propone E il trasbordo in attesa e' uno nostro (storico). Il backend ricontrolla che sia
+   * davvero il nostro prima di chiedere la firma.
+   */
+  canFirmareTrasbordoParziale(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.haOperazioneRentri('AcquisizioneFirmaTrasbordoParziale') &&
+      !this.sessioneFirma() &&
+      this.trasbordoParzialeInSospeso() !== null
+    )
+  }
+
+  /** «Riprova» sul figlio: con un ruolo abilitato e senza una firma gia' in attesa. */
+  canRiprovareTrasbordoParziale(fir: FIR): boolean {
+    return !!fir.rentriNumeroFir && this.canManageRENTRI() && !this.sessioneFirma()
+  }
+
+  /** L'ultimo trasbordo NOSTRO accettato e non ancora firmato (come il backend), dallo storico. */
+  private trasbordoParzialeInSospeso(): EventoFirRentri | null {
+    for (const e of this.eventi()) {
+      if (e.operazione === 'AcquisizioneFirmaTrasbordoParziale' && e.esito === 'ACCETTATA')
+        return null
+      if (
+        (e.operazione === 'Reset' || e.operazione === 'RollbackFirma') &&
+        e.esito === 'ACCETTATA'
+      ) {
+        return null
+      }
+      if (e.operazione === 'TrasbordoParziale' && e.esito === 'ACCETTATA') return e
+    }
+    return null
+  }
+
+  /** Quantita' residua e causale del trasbordo in attesa di firma, dal payload dello storico. */
+  protected trasbordoParzialeDichiarato(): string {
+    const p = this.trasbordoParzialeInSospeso()?.payload as
+      | { quantita_residua?: { valore?: unknown; unita_misura?: unknown }; causale?: unknown }
+      | null
+      | undefined
+    const residua = p?.quantita_residua
+    const parti: string[] = []
+    if (typeof residua?.valore === 'number') {
+      parti.push(
+        `residuo sul formulario: ${residua.valore} ${String(residua.unita_misura ?? '')}`.trim()
+      )
+    }
+    if (typeof p?.causale === 'string') parti.push(`causale «${p.causale}»`)
+    return parti.length > 0 ? parti.join(', ') : 'dati nello storico'
+  }
+
+  /** Unita' del FIR d'origine: la quantita' trasbordata si indica nella stessa. */
+  protected unitaFirCorrente(): string {
+    return this.fir()?.rifiuto.unitaMisura ?? ''
+  }
+
+  /** Quanto resta sul FIR d'origine se si trasborda la quantita' indicata (dopo gli eventuali trasbordi gia' fatti). */
+  protected quantitaResidua(): number | null {
+    const fir = this.fir()
+    if (!fir || this.tpQuantita === null) return null
+    const gia = (this.legamiTrasbordo()?.figli ?? []).reduce((somma, f) => somma + f.quantita, 0)
+    return Math.round((fir.rifiuto.quantita - gia - this.tpQuantita) * 100) / 100
+  }
+
+  apriDialogTrasbordoParziale(_fir: FIR): void {
+    this.tpTrasportatoreId = null
+    this.tpQuantita = null
+    this.tpCausale = ''
+    this.tpRinfusa = false
+    this.tpColli = null
+    this.tpNome = ''
+    this.tpCognome = ''
+    this.tpTargaAutomezzo = ''
+    this.parzialeErrore.set(null)
+    this.parzialeTrasportatori.set([])
+    this.parzialeTrasportatoriTotale.set(0)
+    this.parzialeDialogVisible.set(true)
+    // Il trasportatore si sceglie dall'anagrafica dell'azienda (snapshot letto dal backend).
+    this.registryService.getTrasportatori(1, 100).subscribe({
+      next: r => {
+        this.parzialeTrasportatori.set(r.items)
+        this.parzialeTrasportatoriTotale.set(r.total ?? r.items.length)
+      },
+      error: () =>
+        this.parzialeErrore.set(
+          "Impossibile caricare l'elenco dei trasportatori dall'anagrafica: chiudi e riprova."
+        ),
+    })
+  }
+
+  /** Trasportatore, quantita' positiva che lascia qualcosa sull'origine (al massimo 2 decimali) e causale: il minimo che chiede il backend. */
+  trasbordoParzialeValido(): boolean {
+    const residuo = this.quantitaResidua()
+    return (
+      !!this.tpTrasportatoreId &&
+      this.parzialeTrasportatori().some(t => t.id === this.tpTrasportatoreId) &&
+      this.tpQuantita !== null &&
+      this.tpQuantita > 0 &&
+      Math.round(this.tpQuantita * 100) / 100 === this.tpQuantita &&
+      residuo !== null &&
+      residuo > 0 &&
+      this.tpCausale.trim() !== ''
+    )
+  }
+
+  confermaTrasbordoParziale(): void {
+    const fir = this.fir()
+    if (!fir || !this.trasbordoParzialeValido() || this.parzialeInCorso()) return
+    this.parzialeInCorso.set(true)
+    this.parzialeErrore.set(null)
+    this.rentriFirLifecycleService
+      .dichiaraTrasbordoParziale(fir.id, {
+        trasportatoreId: this.tpTrasportatoreId as string,
+        quantitaTrasbordata: this.tpQuantita as number,
+        causale: this.tpCausale.trim(),
+        ...(this.tpRinfusa ? { rinfusa: true } : {}),
+        ...(!this.tpRinfusa && this.tpColli ? { numeroColli: this.tpColli } : {}),
+        ...(this.tpNome.trim() ? { conducenteNome: this.tpNome.trim() } : {}),
+        ...(this.tpCognome.trim() ? { conducenteCognome: this.tpCognome.trim() } : {}),
+        ...(this.tpTargaAutomezzo.trim()
+          ? { targaAutomezzo: this.tpTargaAutomezzo.trim().toUpperCase() }
+          : {}),
+      })
+      .subscribe({
+        next: esito => {
+          this.parzialeInCorso.set(false)
+          this.parzialeDialogVisible.set(false)
+          this.mostraEsitoTrasbordoParziale(esito.figlio.numeroFir, esito.firma)
+          this.reload()
+        },
+        error: err => {
+          this.parzialeInCorso.set(false)
+          const codice = this.codiceErrore(err)
+          // Il figlio e' nato (o l'esito e' ignoto): niente secondo invio a caldo, si chiude il dialog e si ricarica:
+          // la sezione «Trasbordo parziale» mostra il figlio con «Riprova».
+          if (
+            codice === 'TRASBORDO_PARZIALE_ESITO_INCERTO' ||
+            codice === 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' ||
+            codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO' ||
+            codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO'
+          ) {
+            this.parzialeDialogVisible.set(false)
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Trasbordo non dichiarato',
+              detail: this.extractError(err, 'Il trasbordo parziale non è stato dichiarato.'),
+              life: 14000,
+            })
+            this.reload()
+            return
+          }
+          // Il messaggio resta nel dialog: i dati scritti non si perdono.
+          this.parzialeErrore.set(this.extractError(err, 'Errore nel trasbordo parziale su RENTRI'))
+          this.reload()
+        },
+      })
+  }
+
+  riprovaTrasbordoParziale(fir: FIR, figlioId: string): void {
+    if (this.parzialeInCorso()) return
+    this.parzialeInCorso.set(true)
+    this.rentriFirLifecycleService.riprendiTrasbordoParziale(fir.id, figlioId).subscribe({
+      next: esito => {
+        this.parzialeInCorso.set(false)
+        this.mostraEsitoTrasbordoParziale(esito.figlio.numeroFir, esito.firma)
+        this.reload()
+      },
+      error: err => {
+        this.parzialeInCorso.set(false)
+        this.messageService.add({
+          severity: 'warn',
+          summary: 'Trasbordo ancora da completare',
+          detail: this.extractError(err, 'Impossibile portare a termine il trasbordo parziale.'),
+          life: 14000,
+        })
+        this.reload()
+      },
+    })
+  }
+
+  private mostraEsitoTrasbordoParziale(
+    numeroFiglio: string,
+    firma: EsitoFirmaRemota | { esito: 'DA_COMPLETARE'; avviso: string }
+  ): void {
+    this.messageService.add({
+      severity: 'success',
+      summary: 'Trasbordo parziale inviato a RENTRI',
+      detail: `L'ente ha registrato il trasbordo: il nuovo formulario è ${numeroFiglio}.`,
+    })
+    if (firma.esito === 'DA_COMPLETARE') {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Firma RENTRI da completare',
+        detail: (firma as { avviso: string }).avviso,
+      })
+    } else {
+      this.mostraEsitoFirma(firma as EsitoFirmaRemota)
+    }
+  }
+
+  firmaTrasbordoParziale(fir: FIR): void {
+    this.firmaInCorso.set(true)
+    this.rentriFirLifecycleService.firmaTrasbordoParziale(fir.id).subscribe({
+      next: esito => {
+        this.firmaInCorso.set(false)
+        this.mostraEsitoFirma(esito)
+        this.reload()
+      },
+      error: err => {
+        this.firmaInCorso.set(false)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile firmare il trasbordo parziale su RENTRI'),
+        })
+        this.reload()
+      },
+    })
+  }
+
   apriConsegna(): void {
     this.consegnaPeso = null
     this.consegnaDialogVisible = true
@@ -3359,6 +3870,10 @@ export class FirDetailComponent implements OnInit {
         return 'Annotazione aggiunta'
       case 'AcquisizioneFirmaAnnotazione':
         return 'Annotazione firmata'
+      case 'TrasbordoParziale':
+        return 'Trasbordo parziale dichiarato'
+      case 'AcquisizioneFirmaTrasbordoParziale':
+        return 'Trasbordo parziale firmato'
       case 'SostaTecnica':
         return 'Sosta tecnica dichiarata'
       case 'AcquisizioneFirmaSostaTecnica':

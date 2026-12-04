@@ -73,6 +73,21 @@ import { RentriRifornimentoScortaJob } from '../../infrastructure/jobs/rentri-ri
 import { RentriTrasmissioniSospeseJob } from '../../infrastructure/jobs/rentri-trasmissioni-sospese.job'
 import { RentriScortaController } from '../../api/rentri/rentri-scorta.controller'
 import { RentriCredentialController } from '../../api/rentri/rentri-credential.controller'
+import { RentriTrasbordoParzialeController } from '../../api/rentri/rentri-trasbordo-parziale.controller'
+import { SignaturesModule } from '../signatures/signatures.module'
+import { DigitalSignatureService } from '../signatures/digital-signature.service'
+import {
+  FIR_REPOSITORY,
+  FIRRepository as CryptoFIRRepository,
+} from '../../domain/fir/fir.repository'
+import { CreateFIRUseCase } from '../fir/use-cases/create-fir.use-case'
+import { EmettiFIRUseCase } from '../fir/use-cases/emetti-fir.use-case'
+import { CERPrismaRepository } from '../../infrastructure/persistence/cer-prisma.repository'
+import { ProduttorePrismaRepository } from '../../infrastructure/persistence/produttore-prisma.repository'
+import { DestinatarioPrismaRepository } from '../../infrastructure/persistence/destinatario-prisma.repository'
+import { TrasbordoParzialePrismaRepository } from '../../infrastructure/persistence/trasbordo-parziale.repository'
+import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
+import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-case'
 
 /**
  * RentriSyncModule — cablaggio del sottosistema di sincronizzazione RENTRI (R0 Task 4).
@@ -196,6 +211,9 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
     RuoloEffettivoModule,
     // Job: moduli attivi delle aziende (filtro `rentri`)
     ModuliAttiviModule,
+    // FIR in viaggio P7: il trasbordo parziale emette il FIR figlio (firma del produttore, scorta, trasmissione).
+    // `SignaturesModule` non importa questo modulo: nessun ciclo (a differenza di `FirModule`, che lo importa).
+    SignaturesModule,
   ],
   controllers: [
     RENTRISyncController,
@@ -204,12 +222,16 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
     RentriScortaController,
     // Qui e non in RentriModule: accoda i FIR riaperti dal caricamento del certificato (RENTRISyncQueue).
     RentriCredentialController,
+    // FIR in viaggio P7: trasbordo parziale (crea il figlio, lo trasmette, lo dichiara sull'origine).
+    RentriTrasbordoParzialeController,
   ],
   providers: [
     FIRPrismaRepository,
     // FIR in viaggio P2: dati di viaggio (colonne dedicate) e storico delle operazioni inviate all'ente.
     { provide: IDatiViaggioFirRepository, useClass: DatiViaggioFirRepository },
     { provide: IEventiFirRentriRepository, useClass: EventiFirRentriRepository },
+    // FIR in viaggio P7: legame figlio -> origine del trasbordo parziale (colonne `rentri_trasbordo_origine_*`).
+    { provide: ITrasbordoParzialeRepository, useClass: TrasbordoParzialePrismaRepository },
     // Costruisce il corpo di POST /formulari dal FIR: legge le anagrafiche
     // dai registri, l'unita' locale del tenant e risolve il codice comune.
     CostruisciPayloadRentri,
@@ -265,14 +287,17 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
         rentriSyncQueue: RENTRISyncQueue,
         firRepo: FIRPrismaRepository,
         logger: LoggerService,
-        moduli: ModuliAttiviService
+        moduli: ModuliAttiviService,
+        trasbordi: ITrasbordoParzialeRepository
       ) =>
         new TrasmettiFIRSecondoModalitaUseCase(
           modalitaLegameService,
           rentriSyncQueue,
           firRepo,
           logger,
-          moduli
+          moduli,
+          // P7: il figlio di un trasbordo parziale non si trasmette da solo all'emissione.
+          trasbordi
         ),
       inject: [
         RentriModalitaLegameService,
@@ -280,6 +305,7 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
         FIRPrismaRepository,
         LoggerService,
         ModuliAttiviService,
+        ITrasbordoParzialeRepository,
       ],
     },
     {
@@ -659,6 +685,120 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
         IDatiViaggioFirRepository,
       ],
     },
+    // FIR in viaggio P7: trasbordo parziale. Crea il FIR figlio con gli STESSI use case di creazione ed emissione del
+    // modulo `fir` (stesse regole, stessa scorta vidimata, stessa firma del produttore), istanziati qui perche' `FirModule`
+    // importa questo modulo e non il contrario; non si esportano.
+    CERPrismaRepository,
+    ProduttorePrismaRepository,
+    DestinatarioPrismaRepository,
+    {
+      provide: CreateFIRUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        cerRepo: CERPrismaRepository,
+        produttoreRepo: ProduttorePrismaRepository,
+        trasportatoreRepo: TrasportatorePrismaRepository,
+        destinatarioRepo: DestinatarioPrismaRepository,
+        datiViaggioRepo: IDatiViaggioFirRepository
+      ) =>
+        new CreateFIRUseCase(
+          firRepo,
+          cerRepo,
+          produttoreRepo,
+          trasportatoreRepo,
+          destinatarioRepo,
+          datiViaggioRepo
+        ),
+      inject: [
+        FIRPrismaRepository,
+        CERPrismaRepository,
+        ProduttorePrismaRepository,
+        TrasportatorePrismaRepository,
+        DestinatarioPrismaRepository,
+        IDatiViaggioFirRepository,
+      ],
+    },
+    {
+      provide: EmettiFIRUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        cryptoFirRepo: CryptoFIRRepository,
+        signatureService: DigitalSignatureService,
+        trasmissioneRentri: TrasmettiFIRSecondoModalitaUseCase,
+        logger: LoggerService,
+        sorgenteNumeroVidimato: SorgenteNumeroVidimato
+      ) =>
+        new EmettiFIRUseCase(
+          firRepo,
+          cryptoFirRepo,
+          signatureService,
+          trasmissioneRentri,
+          logger,
+          sorgenteNumeroVidimato
+        ),
+      inject: [
+        FIRPrismaRepository,
+        FIR_REPOSITORY,
+        DigitalSignatureService,
+        TrasmettiFIRSecondoModalitaUseCase,
+        LoggerService,
+        SorgenteNumeroVidimato,
+      ],
+    },
+    {
+      provide: TrasbordoParzialeRentriUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        getAzioni: GetAzioniDisponibiliUseCase,
+        rentriApiClient: RENTRIApiClient,
+        completa: CompletaOperazioneConFirmaUseCase,
+        eventi: IEventiFirRentriRepository,
+        logger: LoggerService,
+        sessioni: ISessioniFirmaRentriRepository,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        trasportatori: TrasportatorePrismaRepository,
+        trasbordi: ITrasbordoParzialeRepository,
+        creaFiglio: CreateFIRUseCase,
+        emettiFiglio: EmettiFIRUseCase,
+        sync: SyncFIRToRENTRIUseCase,
+        sorgente: SorgenteNumeroVidimato
+      ) =>
+        new TrasbordoParzialeRentriUseCase(
+          firRepo,
+          getAzioni,
+          rentriApiClient,
+          completa,
+          eventi,
+          logger,
+          sessioni,
+          moduli,
+          prisma,
+          trasportatori,
+          trasbordi,
+          creaFiglio,
+          emettiFiglio,
+          sync,
+          sorgente
+        ),
+      inject: [
+        FIRPrismaRepository,
+        GetAzioniDisponibiliUseCase,
+        RENTRIApiClient,
+        CompletaOperazioneConFirmaUseCase,
+        IEventiFirRentriRepository,
+        LoggerService,
+        ISessioniFirmaRentriRepository,
+        ModuliAttiviService,
+        PrismaService,
+        TrasportatorePrismaRepository,
+        ITrasbordoParzialeRepository,
+        CreateFIRUseCase,
+        EmettiFIRUseCase,
+        SyncFIRToRENTRIUseCase,
+        SorgenteNumeroVidimato,
+      ],
+    },
     {
       provide: GestisciSessioneFirmaRentriUseCase,
       useFactory: (
@@ -669,7 +809,8 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
         firmaPartenza: FirmaPartenzaRentriUseCase,
         annotazione: AnnotazioneRentriUseCase,
         sostaTecnica: SostaTecnicaRentriUseCase,
-        trasbordoTotale: TrasbordoTotaleRentriUseCase
+        trasbordoTotale: TrasbordoTotaleRentriUseCase,
+        trasbordoParziale: TrasbordoParzialeRentriUseCase
       ) =>
         new GestisciSessioneFirmaRentriUseCase(
           firRepo,
@@ -679,7 +820,8 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
           firmaPartenza,
           annotazione,
           sostaTecnica,
-          trasbordoTotale
+          trasbordoTotale,
+          trasbordoParziale
         ),
       inject: [
         FIRPrismaRepository,
@@ -690,6 +832,7 @@ import { RentriCredentialController } from '../../api/rentri/rentri-credential.c
         AnnotazioneRentriUseCase,
         SostaTecnicaRentriUseCase,
         TrasbordoTotaleRentriUseCase,
+        TrasbordoParzialeRentriUseCase,
       ],
     },
     // R3 Task 4 — prima operazione di scrittura reale del ciclo: accettazione

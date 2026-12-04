@@ -64,7 +64,7 @@ describe('mappaNuovoFormulario', () => {
 
   it('rifiuta il FIR quando il comune non e risolvibile nel catalogo RENTRI', async () => {
     const fir = firCompleto()
-    fir.produttore.indirizzo.comune = 'Comune Inesistente'
+    ;(fir.produttore as { indirizzo: { comune: string } }).indirizzo.comune = 'Comune Inesistente'
 
     await expect(mappaNuovoFormulario(fir, risolutoreComune)).rejects.toThrow(/comune/i)
   })
@@ -201,6 +201,75 @@ describe('mappaNuovoFormulario', () => {
         risolutoreComune
       )) as { dati_partenza: Record<string, unknown> }
       expect('numero_fir' in corpo.dati_partenza).toBe(false)
+    })
+  })
+  describe('formulario figlio di un trasbordo parziale (FIR in viaggio P7)', () => {
+    const origine = {
+      numeroFirOrigine: 'BCDFGH00020ZD',
+      produttoreOriginario: { denominazione: 'Produttore Uno SRL', codiceFiscale: '12345678901' },
+      causale: 'Guasto al mezzo',
+    }
+
+    function figlio(): DatiFirPerRentri {
+      const { produttore: _p, ...resto } = firCompleto()
+      return { ...resto, produttore: null, trasbordoParzialeOrigine: origine }
+    }
+
+    it('niente produttore in dati_partenza: il produttore e quello originario dentro trasbordo_parziale_origine', async () => {
+      const corpo = (await mappaNuovoFormulario(figlio(), risolutoreComune)) as {
+        dati_partenza: Record<string, unknown>
+      }
+
+      expect('produttore' in corpo.dati_partenza).toBe(false)
+      expect(corpo.dati_partenza.trasbordo_parziale_origine).toEqual({
+        numero_fir_origine: 'BCDFGH00020ZD',
+        produttore_originario: {
+          denominazione: 'Produttore Uno SRL',
+          codice_fiscale: '12345678901',
+        },
+        causale: 'Guasto al mezzo',
+      })
+      expect(validaNuovoFormulario(corpo)).toBeNull()
+    })
+
+    it('anche se il chiamante passa un produttore, con l origine non lo si invia (regola del contratto)', async () => {
+      const corpo = (await mappaNuovoFormulario(
+        { ...figlio(), produttore: firCompleto().produttore },
+        risolutoreComune
+      )) as { dati_partenza: Record<string, unknown> }
+
+      expect('produttore' in corpo.dati_partenza).toBe(false)
+      expect(validaNuovoFormulario(corpo)).toBeNull()
+    })
+
+    it('un FIR ordinario senza produttore e senza origine e un dato mancante', async () => {
+      await expect(
+        mappaNuovoFormulario({ ...firCompleto(), produttore: null }, risolutoreComune)
+      ).rejects.toThrow(/produttore/)
+    })
+
+    it('numero di origine non conforme o causale vuota: rifiutati prima dell invio', async () => {
+      await expect(
+        mappaNuovoFormulario(
+          { ...figlio(), trasbordoParzialeOrigine: { ...origine, numeroFirOrigine: 'FIR-1' } },
+          risolutoreComune
+        )
+      ).rejects.toThrow(/numero_fir_origine/)
+      await expect(
+        mappaNuovoFormulario(
+          { ...figlio(), trasbordoParzialeOrigine: { ...origine, causale: ' ' } },
+          risolutoreComune
+        )
+      ).rejects.toThrow(/causale/)
+    })
+
+    it('il figlio con il numero vidimato dalla scorta lo porta in dati_partenza.numero_fir', async () => {
+      const corpo = (await mappaNuovoFormulario(
+        { ...figlio(), numeroFir: 'BCDFG 000123 L' },
+        risolutoreComune
+      )) as { dati_partenza: { numero_fir?: string } }
+      expect(corpo.dati_partenza.numero_fir).toBe('BCDFG 000123 L')
+      expect(validaNuovoFormulario(corpo)).toBeNull()
     })
   })
 })

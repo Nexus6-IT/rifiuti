@@ -47,6 +47,9 @@ import { RentriRifornimentoScortaJob } from '../../infrastructure/jobs/rentri-ri
 import { RentriTrasmissioniSospeseJob } from '../../infrastructure/jobs/rentri-trasmissioni-sospese.job'
 import { RentriScortaController } from '../../api/rentri/rentri-scorta.controller'
 import { AppModule } from '../../app.module'
+import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-case'
+import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
+import { RentriTrasbordoParzialeController } from '../../api/rentri/rentri-trasbordo-parziale.controller'
 
 /**
  * DI smoke test per RentriSyncModule (R0 Task 4).
@@ -145,6 +148,24 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(AnnotazioneRentriUseCase)).toBeDefined()
     expect(moduleRef.get(SostaTecnicaRentriUseCase)).toBeDefined()
     expect(moduleRef.get(TrasbordoTotaleRentriUseCase)).toBeDefined()
+    // FIR in viaggio P7: trasbordo parziale (crea il figlio con gli use case di creazione/emissione del modulo fir).
+    expect(moduleRef.get(TrasbordoParzialeRentriUseCase)).toBeDefined()
+    expect(moduleRef.get(ITrasbordoParzialeRepository)).toBeDefined()
+    expect(moduleRef.get(RentriTrasbordoParzialeController)).toBeDefined()
+    // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
+    // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
+    // per un figlio nulla viene accodato.
+    const trasmetti = moduleRef.get(TrasmettiFIRSecondoModalitaUseCase)
+    const leggiOrigine = jest
+      .spyOn(moduleRef.get(ITrasbordoParzialeRepository), 'leggiOrigine')
+      .mockResolvedValue({ origineFirId: 'o', origineNumero: 'BCDFGH00020ZD', causale: 'c' })
+    const accoda = jest.spyOn(moduleRef.get(RENTRISyncQueue), 'addSyncJob')
+    expect(await trasmetti.eseguiSeAutomatica({ firId: 'figlio', tenantId: 't' })).toEqual({
+      avviata: false,
+      motivo: 'FIGLIO_TRASBORDO_PARZIALE',
+    })
+    expect(leggiOrigine).toHaveBeenCalledWith('t', 'figlio')
+    expect(accoda).not.toHaveBeenCalled()
     expect(moduleRef.get(IDatiViaggioFirRepository)).toBeDefined()
     expect(moduleRef.get(IEventiFirRentriRepository)).toBeDefined()
 

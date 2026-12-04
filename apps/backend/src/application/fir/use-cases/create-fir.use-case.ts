@@ -158,6 +158,7 @@ export class CreateFIRUseCase {
         provenienza: command.provenienza,
         tipoTrattaPrincipale: command.tipoTrattaPrincipale,
         ritiroId: command.ritiroId,
+        trasbordoOrigine: command.trasbordoOrigine,
       })
 
       // 5. Persist FIR

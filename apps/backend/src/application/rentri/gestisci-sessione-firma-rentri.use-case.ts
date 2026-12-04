@@ -23,6 +23,11 @@ import {
   tipoPrenotazioneInvioTrasbordoTotale,
 } from './trasbordo-totale-rentri.use-case'
 import {
+  TrasbordoParzialeRentriUseCase,
+  tipoOperazioneTrasbordoParziale,
+  tipoPrenotazioneInvioTrasbordoParziale,
+} from './trasbordo-parziale-rentri.use-case'
+import {
   FirmaPartenzaRentriUseCase,
   operazionePartenzaDaTipo,
 } from './firma-partenza-rentri.use-case'
@@ -72,7 +77,8 @@ export class GestisciSessioneFirmaRentriUseCase {
     private readonly firmaPartenza: FirmaPartenzaRentriUseCase,
     private readonly annotazione: AnnotazioneRentriUseCase,
     private readonly sostaTecnica: SostaTecnicaRentriUseCase,
-    private readonly trasbordoTotale: TrasbordoTotaleRentriUseCase
+    private readonly trasbordoTotale: TrasbordoTotaleRentriUseCase,
+    private readonly trasbordoParziale: TrasbordoParzialeRentriUseCase
   ) {
     this.logger.setContext('GestisciSessioneFirmaRentriUseCase')
   }
@@ -91,7 +97,8 @@ export class GestisciSessioneFirmaRentriUseCase {
     if (
       ultima.tipoOperazione === tipoPrenotazioneInvioAnnotazione() ||
       ultima.tipoOperazione === tipoPrenotazioneInvioSostaTecnica() ||
-      ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoTotale()
+      ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoTotale() ||
+      ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoParziale()
     ) {
       return null
     }
@@ -204,6 +211,13 @@ export class GestisciSessioneFirmaRentriUseCase {
       })
     }
 
+    // Prenotazione dell'invio di un trasbordo parziale: stessa regola (mai il ciclo comune). Viva = invio in corso
+    // (409); appesa si chiude e si passa dalla firma, che controlla `/azioni` e il trasbordo presso l'ente.
+    if (sessione.tipoOperazione === tipoPrenotazioneInvioTrasbordoParziale()) {
+      await this.trasbordoParziale.riprendiPrenotazione(tenantId, firId, sessione.id)
+      return this.trasbordoParziale.firma({ firId, tenantId, utenteId, correlationId })
+    }
+
     // Firma di partenza: passa dal suo use case, cosi' lo storico registra l'esito della ripresa e una nuova
     // richiesta ricontrolla `/azioni` prima di una nuova `authorize`.
     const operazionePartenza = operazionePartenzaDaTipo(sessione.tipoOperazione)
@@ -245,6 +259,18 @@ export class GestisciSessioneFirmaRentriUseCase {
     // prima di una `authorize`).
     if (sessione.tipoOperazione === tipoOperazioneTrasbordoTotale()) {
       return this.trasbordoTotale.firma({
+        firId,
+        tenantId,
+        utenteId,
+        nuovaSessione: comando.nuovaSessione,
+        correlationId,
+      })
+    }
+
+    // Trasbordo parziale: firma del trasportatore che lo ha dichiarato, stessa strada (`/azioni` e controllo del
+    // trasbordo presso l'ente prima di una `authorize`).
+    if (sessione.tipoOperazione === tipoOperazioneTrasbordoParziale()) {
+      return this.trasbordoParziale.firma({
         firId,
         tenantId,
         utenteId,

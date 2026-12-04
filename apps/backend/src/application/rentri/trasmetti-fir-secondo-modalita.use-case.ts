@@ -4,6 +4,7 @@ import { LoggerService } from '../../core/logger/logger.service'
 import { RentriModalitaLegameService } from '../../infrastructure/rentri/rentri-modalita-legame.service'
 import { RENTRISyncQueue } from '../../infrastructure/queue/rentri-sync.queue'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
+import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
 import { FirAnnullatoNelFrattempoError } from '../../core/domain/errors'
 import {
   CODICE_CERTIFICATO_MANCANTE,
@@ -52,7 +53,13 @@ export class TrasmettiFIRSecondoModalitaUseCase {
     private readonly rentriSyncQueue: RENTRISyncQueue,
     private readonly firRepository: IFIRRepository,
     private readonly logger: LoggerService,
-    private readonly moduli: ModuliAttiviService
+    private readonly moduli: ModuliAttiviService,
+    /**
+     * FIR in viaggio P7: il figlio di un trasbordo parziale non si trasmette da solo all'emissione. Lo trasmette
+     * l'operazione del trasbordo, in sequenza (figlio, poi dichiarazione sull'origine): una trasmissione accodata
+     * in parallelo (e in IBRIDA in attesa di conferma) romperebbe quell'ordine.
+     */
+    private readonly trasbordi?: ITrasbordoParzialeRepository
   ) {
     this.logger.setContext('TrasmettiFIRSecondoModalitaUseCase')
   }
@@ -72,6 +79,14 @@ export class TrasmettiFIRSecondoModalitaUseCase {
 
     // D4b: senza il modulo `rentri` l'azienda si tratta come MANUALE, anche se la modalita'
     // e' rimasta su AUTOMATICA/IBRIDA da quando il modulo era attivo. L'emissione resta valida.
+    if (await this.trasbordi?.leggiOrigine(tenantId, firId)) {
+      this.logger.debug(
+        'FIR figlio di un trasbordo parziale: lo trasmette l’operazione del trasbordo, nessun job accodato',
+        { firId, tenantId }
+      )
+      return { avviata: false, motivo: 'FIGLIO_TRASBORDO_PARZIALE' }
+    }
+
     const moduli = await this.moduli.moduliAttivi(tenantId)
     if (!moduli.includes('rentri')) {
       this.logger.debug('Modulo rentri non attivo: nessuna trasmissione automatica', {
@@ -194,7 +209,12 @@ export interface EsitoOrchestrazioneRENTRI {
   /** Se una trasmissione è stata effettivamente accodata. */
   avviata: boolean
   /** Perché NON è partita nulla, quando avviata è false. */
-  motivo?: 'MANUALE' | 'CERTIFICATO_MANCANTE' | 'MODULO_NON_ATTIVO' | 'BLOCCATO_ALL_INVIO'
+  motivo?:
+    | 'MANUALE'
+    | 'CERTIFICATO_MANCANTE'
+    | 'MODULO_NON_ATTIVO'
+    | 'BLOCCATO_ALL_INVIO'
+    | 'FIGLIO_TRASBORDO_PARZIALE'
   /** true se, a trasmissione riuscita, il legame richiederà conferma esplicita (modalità IBRIDA). */
   richiedeConferma?: boolean
   /** Identificativo del job accodato, quando avviata è true. */
