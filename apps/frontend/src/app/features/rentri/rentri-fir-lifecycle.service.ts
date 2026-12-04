@@ -215,6 +215,30 @@ export interface EsitoValidazioneXfir {
   xfir: XfirVersione
 }
 
+/** Ruolo in cui l'azienda compare rispetto alla copia digitale (FIR in viaggio, P10). */
+export type RuoloCopiaFir = 'DESTINATARIO' | 'PRODUTTORE' | 'TRASPORTATORE' | 'INTERMEDIARIO'
+
+/** Una copia digitale del FIR presso l'ente, per ruolo (mai gli identificativi interni dell'ente). */
+export interface CopiaFir {
+  id: string
+  numeroFir: string
+  ruolo: RuoloCopiaFir
+  /** `CARICATA` (restituita da noi), `DA_CONFERMARE` o `CONFERMATA` (presa visione). */
+  stato: 'CARICATA' | 'DA_CONFERMARE' | 'CONFERMATA'
+  caricataIl: string | null
+  confermataIl: string | null
+  rilevataIl: string
+}
+
+/** Le copie di un FIR e che cosa puo' farne l'azienda (`GET /rentri/fir/:id/copie`). */
+export interface CopieFir {
+  copie: CopiaFir[]
+  /** Il destinatario puo' restituire la copia (FIR chiuso, copia non ancora restituita). */
+  puoRestituire: boolean
+  /** I ruoli in cui la copia attende la conferma dell'azienda. */
+  ruoliDaConfermare: RuoloCopiaFir[]
+}
+
 /**
  * Corpo di `POST /rentri/fir/:id/trasbordo-parziale` (FIR in viaggio, P7). Il soggetto che invia e' sempre l'azienda
  * selezionata. I dati di trasporto e di colli del FIGLIO sono facoltativi: con tutti nasce pronto per la firma.
@@ -661,5 +685,37 @@ export class RentriFirLifecycleService {
   /** Fa validare all'ente l'ultimo xFIR archiviato (lo scarica prima se manca). */
   validaXfir(firId: string): Observable<EsitoValidazioneXfir> {
     return this.http.post<EsitoValidazioneXfir>(`${this.API_URL}/${firId}/xfir/valida`, {})
+  }
+
+  /** Le copie digitali del FIR e le azioni possibili (solo dati locali). */
+  copieFir(firId: string): Observable<CopieFir> {
+    return this.http.get<CopieFir>(`${this.API_URL}/${firId}/copie`)
+  }
+
+  /** Rilegge dall'ente le copie rese disponibili all'azienda per il FIR. */
+  aggiornaCopie(firId: string): Observable<CopieFir> {
+    return this.http.post<CopieFir>(`${this.API_URL}/${firId}/copie/aggiorna`, {})
+  }
+
+  /** «Restituisci la copia»: il destinatario carica l'ultimo xFIR presso l'ente. */
+  restituisciCopia(
+    firId: string,
+    note?: string
+  ): Observable<{ copia: CopiaFir; giaPresente: boolean }> {
+    return this.http.post<{ copia: CopiaFir; giaPresente: boolean }>(
+      `${this.API_URL}/${firId}/copia-digitale`,
+      note ? { note } : {}
+    )
+  }
+
+  /** «Conferma la copia ricevuta»: la presa visione per UN ruolo. */
+  confermaCopia(
+    firId: string,
+    ruolo: Exclude<RuoloCopiaFir, 'DESTINATARIO'>
+  ): Observable<{ copia: CopiaFir; giaConfermata: boolean }> {
+    return this.http.post<{ copia: CopiaFir; giaConfermata: boolean }>(
+      `${this.API_URL}/${firId}/copia-digitale/conferma`,
+      { ruolo }
+    )
   }
 }

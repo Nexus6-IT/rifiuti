@@ -119,6 +119,10 @@ describe('FirDetailComponent', () => {
       'scaricaXfir',
       'xfirVersioni',
       'validaXfir',
+      'copieFir',
+      'aggiornaCopie',
+      'restituisciCopia',
+      'confermaCopia',
       'eventi',
       'ultimoTrasporto',
     ])
@@ -132,6 +136,10 @@ describe('FirDetailComponent', () => {
     rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(of({ destinatari: [] }))
     // FIR in viaggio P9: default senza xFIR archiviato.
     rentriFirLifecycleService.xfirVersioni.and.returnValue(of([]))
+    // FIR in viaggio P10: default senza copie digitali ne azioni.
+    rentriFirLifecycleService.copieFir.and.returnValue(
+      of({ copie: [], puoRestituire: false, ruoliDaConfermare: [] })
+    )
     rentriFirLifecycleService.ultimoTrasporto.and.returnValue(of({ trasporto: null }))
     rentriFirLifecycleService.elencaAllegati.and.returnValue(of([]))
     // FIR in viaggio P1: default senza firma in attesa (nessun banner).
@@ -1504,6 +1512,167 @@ describe('FirDetailComponent', () => {
 
       expect(() => component.scaricaPdfRentri(firLegatoRentri)).not.toThrow()
       expect(component['pdfScaricamentoInCorso']()).toBe(false)
+    })
+
+    describe('quarta copia digitale (FIR in viaggio P10)', () => {
+      const copia = (extra: Record<string, unknown> = {}) => ({
+        id: 'c1',
+        numeroFir: 'BCDFG000001BC',
+        ruolo: 'PRODUTTORE' as const,
+        stato: 'DA_CONFERMARE' as const,
+        caricataIl: null,
+        confermataIl: null,
+        rilevataIl: '2026-12-04T10:00:00.000Z',
+        ...extra,
+      })
+      const q = (testid: string) =>
+        fixture.nativeElement.querySelector(`[data-testid="${testid}"]`) as HTMLElement | null
+
+      it('destinatario: compare «Restituisci la copia»; senza puoRestituire non compare', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({ copie: [], puoRestituire: true, ruoliDaConfermare: [] })
+        )
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-restituisci-copia')).toBeTruthy()
+      })
+
+      it('senza azioni possibili non compaiono ne «Restituisci» ne «Conferma»', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-restituisci-copia')).toBeNull()
+        expect(q('fir-detail-rentri-conferma-copia-produttore')).toBeNull()
+        expect(q('fir-detail-copie')).toBeNull()
+      })
+
+      it('un pulsante «Conferma la copia ricevuta» per ogni ruolo da confermare, con il ruolo se sono piu di uno', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({
+            copie: [copia(), copia({ id: 'c2', ruolo: 'TRASPORTATORE' })],
+            puoRestituire: false,
+            ruoliDaConfermare: ['PRODUTTORE', 'TRASPORTATORE'],
+          })
+        )
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-conferma-copia-produttore')?.textContent).toContain(
+          'Conferma la copia ricevuta (produttore)'
+        )
+        expect(q('fir-detail-rentri-conferma-copia-trasportatore')?.textContent).toContain(
+          'Conferma la copia ricevuta (trasportatore)'
+        )
+        expect(q('fir-detail-copie')?.textContent).toContain('da confermare')
+      })
+
+      it('con un solo ruolo l etichetta e «Conferma la copia ricevuta»; la sezione mostra le copie confermate e restituite', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({
+            copie: [
+              copia({
+                ruolo: 'DESTINATARIO',
+                stato: 'CARICATA',
+                caricataIl: '2026-12-04T09:00:00.000Z',
+              }),
+              copia({ id: 'c2', stato: 'CONFERMATA', confermataIl: '2026-12-04T11:00:00.000Z' }),
+              copia({ id: 'c3', ruolo: 'TRASPORTATORE' }),
+            ],
+            puoRestituire: false,
+            ruoliDaConfermare: ['TRASPORTATORE'],
+          })
+        )
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-conferma-copia-trasportatore')?.textContent?.trim()).toContain(
+          'Conferma la copia ricevuta'
+        )
+        expect(q('fir-detail-rentri-conferma-copia-trasportatore')?.textContent).not.toContain('(')
+        const sezione = q('fir-detail-copie')!.textContent!
+        expect(sezione).toContain('copia restituita all')
+        expect(sezione).toContain('presa visione confermata')
+      })
+
+      it('restituisci: chiama il servizio, ricarica le copie, pulsante di nuovo attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          of({ copia: copia({ ruolo: 'DESTINATARIO', stato: 'CARICATA' }), giaPresente: false })
+        )
+        rentriFirLifecycleService.copieFir.calls.reset()
+        component.restituisciCopiaRentri(firLegatoRentri)
+        expect(rentriFirLifecycleService.restituisciCopia).toHaveBeenCalledWith('fir-1')
+        expect(rentriFirLifecycleService.copieFir).toHaveBeenCalledWith('fir-1')
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('restituisci: errore dell ente (409) = messaggio, nessuna eccezione, pulsante attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: { codice: 'COPIA_RIFIUTATA_DALL_ENTE', message: "L'ente ha rifiutato la copia" },
+          }))
+        )
+        expect(() => component.restituisciCopiaRentri(firLegatoRentri)).not.toThrow()
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('conferma: passa il ruolo scelto e ricarica le copie; errore = pulsante di nuovo attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.confermaCopia.and.returnValue(
+          of({ copia: copia({ stato: 'CONFERMATA' }), giaConfermata: false })
+        )
+        rentriFirLifecycleService.copieFir.calls.reset()
+        component.confermaCopiaRentri(firLegatoRentri, 'TRASPORTATORE')
+        expect(rentriFirLifecycleService.confermaCopia).toHaveBeenCalledWith(
+          'fir-1',
+          'TRASPORTATORE'
+        )
+        expect(rentriFirLifecycleService.copieFir).toHaveBeenCalledWith('fir-1')
+        rentriFirLifecycleService.confermaCopia.and.returnValue(
+          throwError(() => ({ status: 409, error: { codice: 'COPIA_NON_DISPONIBILE' } }))
+        )
+        expect(() => component.confermaCopiaRentri(firLegatoRentri, 'PRODUTTORE')).not.toThrow()
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('il destinatario non si «conferma»: nessuna chiamata', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        component.confermaCopiaRentri(firLegatoRentri, 'DESTINATARIO')
+        expect(rentriFirLifecycleService.confermaCopia).not.toHaveBeenCalled()
+      })
+
+      it('«Controlla le copie» rilegge dall ente e aggiorna lo stato mostrato', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.aggiornaCopie.and.returnValue(
+          of({ copie: [copia()], puoRestituire: false, ruoliDaConfermare: ['PRODUTTORE'] })
+        )
+        component.aggiornaCopieRentri(firLegatoRentri)
+        expect(rentriFirLifecycleService.aggiornaCopie).toHaveBeenCalledWith('fir-1')
+        expect(component['copieFir']()?.ruoliDaConfermare).toEqual(['PRODUTTORE'])
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('un VIEWER non vede i pulsanti delle copie e non le carica', () => {
+        setup({ role: 'VIEWER' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.calls.reset()
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-aggiorna-copie')).toBeNull()
+        expect(rentriFirLifecycleService.copieFir).not.toHaveBeenCalled()
+      })
     })
 
     describe('xFIR (FIR in viaggio P9)', () => {

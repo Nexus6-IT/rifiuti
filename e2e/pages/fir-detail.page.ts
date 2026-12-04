@@ -104,6 +104,12 @@ export class FirDetailPage {
   readonly destinatarioErrore: Locator
   readonly firmaDestinatarioSuccessivoBanner: Locator
   readonly destinatariSuccessivi: Locator
+  /** Quarta copia digitale (FIR in viaggio, P10). */
+  readonly restituisciCopia: Locator
+  readonly confermaCopiaProduttore: Locator
+  readonly confermaCopiaTrasportatore: Locator
+  readonly controllaCopie: Locator
+  readonly copieDigitali: Locator
   readonly dichiaraTrasbordoParziale: Locator
   readonly parzialeDialog: Locator
   readonly parzialeTrasportatore: Locator
@@ -255,6 +261,13 @@ export class FirDetailPage {
       'fir-detail-firma-destinatario-successivo-banner'
     )
     this.destinatariSuccessivi = page.getByTestId('fir-detail-destinatari-successivi')
+    this.restituisciCopia = page.getByTestId('fir-detail-rentri-restituisci-copia')
+    this.confermaCopiaProduttore = page.getByTestId('fir-detail-rentri-conferma-copia-produttore')
+    this.confermaCopiaTrasportatore = page.getByTestId(
+      'fir-detail-rentri-conferma-copia-trasportatore'
+    )
+    this.controllaCopie = page.getByTestId('fir-detail-rentri-aggiorna-copie')
+    this.copieDigitali = page.getByTestId('fir-detail-copie')
     this.dichiaraTrasbordoParziale = page.getByTestId(
       'fir-detail-rentri-dichiara-trasbordo-parziale'
     )

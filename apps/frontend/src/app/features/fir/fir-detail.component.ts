@@ -49,6 +49,8 @@ import {
   AzioneRentri,
   DestinatarioSuccessivoFir,
   XfirVersione,
+  CopieFir,
+  RuoloCopiaFir,
   EsitoFirmaRemota,
   EventoFirRentri,
   LegamiTrasbordoParziale,
@@ -992,6 +994,47 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     'Fai validare xFIR dall ente per il FIR ' + (f.numeroProgressivo || f.id)
                   "
                 />
+                @if (copieFir()?.puoRestituire) {
+                  <p-button
+                    label="Restituisci la copia"
+                    icon="pi pi-send"
+                    [outlined]="true"
+                    [loading]="copiaInCorso() === 'restituisci'"
+                    (onClick)="restituisciCopiaRentri(f)"
+                    data-testid="fir-detail-rentri-restituisci-copia"
+                    [attr.aria-label]="
+                      'Restituisci all'ente la copia digitale del FIR ' + (f.numeroProgressivo || f.id)
+                    "
+                  />
+                }
+                @for (ruolo of copieFir()?.ruoliDaConfermare ?? []; track ruolo) {
+                  <p-button
+                    [label]="etichettaConfermaCopia(ruolo)"
+                    icon="pi pi-check-circle"
+                    [outlined]="true"
+                    [loading]="copiaInCorso() === ruolo"
+                    (onClick)="confermaCopiaRentri(f, ruolo)"
+                    [attr.data-testid]="'fir-detail-rentri-conferma-copia-' + ruolo.toLowerCase()"
+                    [attr.aria-label]="
+                      'Conferma la presa visione della copia digitale del FIR ' +
+                      (f.numeroProgressivo || f.id) +
+                      ' come ' +
+                      nomeRuoloCopia(ruolo)
+                    "
+                  />
+                }
+                <p-button
+                  label="Controlla le copie"
+                  icon="pi pi-sync"
+                  [outlined]="true"
+                  severity="secondary"
+                  [loading]="copiaInCorso() === 'aggiorna'"
+                  (onClick)="aggiornaCopieRentri(f)"
+                  data-testid="fir-detail-rentri-aggiorna-copie"
+                  [attr.aria-label]="
+                    'Controlla presso l'ente le copie digitali del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
                 <p-button
                   label="Aggiorna lo stato"
                   icon="pi pi-refresh"
@@ -1128,6 +1171,46 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                           <li>{{ m.codice_messaggio || m.campo || 'errore non specificato' }}</li>
                         }
                       </ul>
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <!-- Copie digitali (FIR in viaggio, P10): quella restituita dal destinatario e quelle da confermare -->
+        @if ((copieFir()?.copie ?? []).length > 0) {
+          <section
+            class="surface-card detail-section"
+            aria-label="Copie digitali"
+            data-testid="fir-detail-copie"
+          >
+            <h2 class="section-title">Copie digitali</h2>
+            <p class="text-tertiary">
+              Il destinatario restituisce all'ente la copia del formulario chiuso; produttore,
+              trasportatori e intermediari confermano di averla ricevuta. La conferma la dai tu: non
+              è mai automatica.
+            </p>
+            <ul>
+              @for (c of copieFir()!.copie; track c.id) {
+                <li [attr.data-testid]="'fir-detail-copia-' + c.ruolo.toLowerCase()">
+                  <strong>{{ nomeRuoloCopia(c.ruolo) }}</strong> —
+                  @switch (c.stato) {
+                    @case ('CARICATA') {
+                      copia restituita all'ente
+                      @if (c.caricataIl) {
+                        il {{ c.caricataIl | date: 'dd/MM/yyyy HH:mm' }}
+                      }
+                    }
+                    @case ('DA_CONFERMARE') {
+                      <span>da confermare</span>
+                    }
+                    @case ('CONFERMATA') {
+                      presa visione confermata
+                      @if (c.confermataIl) {
+                        il {{ c.confermataIl | date: 'dd/MM/yyyy HH:mm' }}
+                      }
                     }
                   }
                 </li>
@@ -2585,6 +2668,9 @@ export class FirDetailComponent implements OnInit {
   protected readonly xfirScaricamentoInCorso = signal(false)
   protected readonly xfirValidazioneInCorso = signal(false)
   protected readonly xfirVersioni = signal<XfirVersione[]>([])
+  /** Copie digitali (P10): stato per ruolo e azioni possibili; `copiaInCorso` dice quale azione e' in volo. */
+  protected readonly copieFir = signal<CopieFir | null>(null)
+  protected readonly copiaInCorso = signal<'restituisci' | 'aggiorna' | RuoloCopiaFir | null>(null)
   protected readonly aggiornamentoStatoInCorso = signal(false)
 
   // --- Azioni disponibili da RENTRI, pilotano i pulsanti del ciclo di vita (R3 Task 8) ---
@@ -2646,8 +2732,10 @@ export class FirDetailComponent implements OnInit {
         // xFIR archiviato (P9): sola lettura locale (silenzioso se fallisce).
         if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
           this.caricaXfirVersioni(fir.id)
+          this.caricaCopie(fir.id)
         } else {
           this.xfirVersioni.set([])
+          this.copieFir.set(null)
         }
         if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
           this.rentriFirLifecycleService.azioniDisponibili(fir.id).subscribe({
@@ -4886,6 +4974,112 @@ export class FirDetailComponent implements OnInit {
           severity: 'error',
           summary: 'Errore',
           detail: this.extractError(err, "Errore nella validazione dell'xFIR"),
+        })
+      },
+    })
+  }
+
+  /** Copie digitali del FIR (P10): lettura locale, silenziosa se fallisce (i pulsanti semplicemente non compaiono). */
+  private caricaCopie(firId: string): void {
+    this.rentriFirLifecycleService.copieFir(firId).subscribe({
+      next: c => this.copieFir.set(c),
+      error: () => this.copieFir.set(null),
+    })
+  }
+
+  protected nomeRuoloCopia(ruolo: RuoloCopiaFir): string {
+    switch (ruolo) {
+      case 'DESTINATARIO':
+        return 'Destinatario'
+      case 'PRODUTTORE':
+        return 'Produttore'
+      case 'TRASPORTATORE':
+        return 'Trasportatore'
+      default:
+        return 'Intermediario'
+    }
+  }
+
+  /** «Conferma la copia ricevuta»; con piu' ruoli da confermare si indica quale. */
+  protected etichettaConfermaCopia(ruolo: RuoloCopiaFir): string {
+    return (this.copieFir()?.ruoliDaConfermare.length ?? 0) > 1
+      ? `Conferma la copia ricevuta (${this.nomeRuoloCopia(ruolo).toLowerCase()})`
+      : 'Conferma la copia ricevuta'
+  }
+
+  /** «Restituisci la copia»: il backend carica l'ultimo xFIR presso l'ente e registra la copia. */
+  restituisciCopiaRentri(fir: FIR): void {
+    this.copiaInCorso.set('restituisci')
+    this.rentriFirLifecycleService.restituisciCopia(fir.id).subscribe({
+      next: esito => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'success',
+          summary: esito.giaPresente ? 'Copia già restituita' : 'Copia restituita',
+          detail: esito.giaPresente
+            ? "L'ente ha già la copia di questo formulario: l'abbiamo registrata."
+            : "La copia digitale del formulario è stata restituita all'ente.",
+        })
+        this.caricaCopie(fir.id)
+      },
+      error: err => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile restituire la copia del formulario'),
+        })
+      },
+    })
+  }
+
+  /** «Conferma la copia ricevuta» per UN ruolo: la presa visione e' sempre un gesto dell'utente. */
+  confermaCopiaRentri(fir: FIR, ruolo: RuoloCopiaFir): void {
+    if (ruolo === 'DESTINATARIO') return
+    this.copiaInCorso.set(ruolo)
+    this.rentriFirLifecycleService.confermaCopia(fir.id, ruolo).subscribe({
+      next: () => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Copia confermata',
+          detail: `Hai confermato la presa visione della copia come ${this.nomeRuoloCopia(ruolo).toLowerCase()}.`,
+        })
+        this.caricaCopie(fir.id)
+      },
+      error: err => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile confermare la copia ricevuta'),
+        })
+      },
+    })
+  }
+
+  /** Rilegge dall'ente le copie rese disponibili all'azienda per questo FIR. */
+  aggiornaCopieRentri(fir: FIR): void {
+    this.copiaInCorso.set('aggiorna')
+    this.rentriFirLifecycleService.aggiornaCopie(fir.id).subscribe({
+      next: c => {
+        this.copiaInCorso.set(null)
+        this.copieFir.set(c)
+        this.messageService.add({
+          severity: 'info',
+          summary: 'Copie controllate',
+          detail:
+            c.ruoliDaConfermare.length > 0
+              ? 'C’è una copia da confermare.'
+              : 'Nessuna copia da confermare in questo momento.',
+        })
+      },
+      error: err => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile controllare le copie presso l’ente'),
         })
       },
     })
