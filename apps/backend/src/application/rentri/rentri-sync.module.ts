@@ -107,6 +107,13 @@ import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
 import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
+import { ITrasmissioniRentriRepository } from './trasmissioni-rentri.port'
+import { TrasmissioniRentriPrismaRepository } from '../../infrastructure/persistence/trasmissioni-rentri.repository'
+import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
+import { AnnullaTrasmissioneFirUseCase } from './annulla-trasmissione-fir.use-case'
+import { LeggiTrasmissioniFirUseCase } from './leggi-trasmissioni-fir.use-case'
+import { RentriTrasmissioniController } from '../../api/rentri/rentri-trasmissioni.controller'
+import { RentriTrasmissioniClient } from '../../infrastructure/rentri/rentri-trasmissioni.client'
 import {
   IRisolviDestinatarioSuccessivo,
   RisolviDestinatarioSuccessivo,
@@ -255,6 +262,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RentriXfirController,
     // FIR in viaggio P10: quarta copia digitale (restituzione del destinatario, conferma di chi la riceve).
     RentriCopieController,
+    // FIR in viaggio P12: trasmissione dei dati dei FIR pericolosi (sempre su richiesta dell'utente).
+    RentriTrasmissioniController,
   ],
   providers: [
     FIRPrismaRepository,
@@ -409,6 +418,70 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
       useFactory: (firRepo: FIRPrismaRepository, archivio: IXfirRentriRepository) =>
         new LeggiXfirArchiviatoUseCase(firRepo, archivio),
       inject: [FIRPrismaRepository, IXfirRentriRepository],
+    },
+    // FIR in viaggio P12: registro delle trasmissioni dei dati dei pericolosi (una riga per tentativo).
+    { provide: ITrasmissioniRentriRepository, useClass: TrasmissioniRentriPrismaRepository },
+    {
+      provide: TrasmettiFirPericolosoUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        client: RentriTrasmissioniClient,
+        scarica: ScaricaXfirUseCase,
+        xfirArchivio: IXfirRentriRepository,
+        trasmissioni: ITrasmissioniRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) =>
+        new TrasmettiFirPericolosoUseCase(
+          firRepo,
+          client,
+          scarica,
+          xfirArchivio,
+          trasmissioni,
+          unitaLocale,
+          moduli,
+          prisma,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriTrasmissioniClient,
+        ScaricaXfirUseCase,
+        IXfirRentriRepository,
+        ITrasmissioniRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: AnnullaTrasmissioneFirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        client: RentriTrasmissioniClient,
+        trasmissioni: ITrasmissioniRentriRepository,
+        moduli: ModuliAttiviService,
+        logger: LoggerService
+      ) => new AnnullaTrasmissioneFirUseCase(firRepo, client, trasmissioni, moduli, logger),
+      inject: [
+        FIRPrismaRepository,
+        RentriTrasmissioniClient,
+        ITrasmissioniRentriRepository,
+        ModuliAttiviService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: LeggiTrasmissioniFirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        trasmissioni: ITrasmissioniRentriRepository,
+        prisma: PrismaService
+      ) => new LeggiTrasmissioniFirUseCase(firRepo, trasmissioni, prisma),
+      inject: [FIRPrismaRepository, ITrasmissioniRentriRepository, PrismaService],
     },
     // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
     {

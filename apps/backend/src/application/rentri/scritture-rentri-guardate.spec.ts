@@ -79,6 +79,7 @@ const ATTESI = [
   'application/rentri/acquisisci-formulario-rentri.use-case.ts',
   'application/rentri/annotazione-rentri.use-case.ts',
   'application/rentri/annulla-fir-rentri.use-case.ts',
+  'application/rentri/annulla-trasmissione-fir.use-case.ts',
   'application/rentri/carica-quarta-copia.use-case.ts',
   'application/rentri/completa-operazione-con-firma.use-case.ts',
   'application/rentri/conferma-copia-ricevuta.use-case.ts',
@@ -90,6 +91,7 @@ const ATTESI = [
   'application/rentri/sosta-tecnica-rentri.use-case.ts',
   'application/rentri/sync-fir-to-rentri.use-case.ts',
   'application/rentri/trasbordo-totale-rentri.use-case.ts',
+  'application/rentri/trasmetti-fir-pericoloso.use-case.ts',
 ]
 
 function sorgenti(dir: string, uscita: string[] = []): string[] {

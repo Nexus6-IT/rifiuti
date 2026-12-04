@@ -65,6 +65,11 @@ import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
 import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
 import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
+import { ITrasmissioniRentriRepository } from './trasmissioni-rentri.port'
+import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
+import { AnnullaTrasmissioneFirUseCase } from './annulla-trasmissione-fir.use-case'
+import { LeggiTrasmissioniFirUseCase } from './leggi-trasmissioni-fir.use-case'
+import { RentriTrasmissioniController } from '../../api/rentri/rentri-trasmissioni.controller'
 
 /**
  * DI smoke test per RentriSyncModule (R0 Task 4).
@@ -185,6 +190,12 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(ConfermaCopiaRicevutaUseCase)).toBeDefined()
     expect(moduleRef.get(LeggiCopieFirUseCase)).toBeDefined()
     expect(moduleRef.get(RentriCopieController)).toBeDefined()
+    // FIR in viaggio P12: trasmissione dei dati dei FIR pericolosi.
+    expect(moduleRef.get(ITrasmissioniRentriRepository)).toBeDefined()
+    expect(moduleRef.get(TrasmettiFirPericolosoUseCase)).toBeDefined()
+    expect(moduleRef.get(AnnullaTrasmissioneFirUseCase)).toBeDefined()
+    expect(moduleRef.get(LeggiTrasmissioniFirUseCase)).toBeDefined()
+    expect(moduleRef.get(RentriTrasmissioniController)).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
     // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
     // per un figlio nulla viene accodato.

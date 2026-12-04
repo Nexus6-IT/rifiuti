@@ -1,0 +1,153 @@
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
+import { RentriTrasmissioniController } from './rentri-trasmissioni.controller'
+import { DomainException } from '../../domain/shared/domain-exception'
+import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+
+/** FIR in viaggio P12 — rotte della trasmissione dei pericolosi: ruolo effettivo, viste senza dati interni, errori con `codice`. */
+describe('RentriTrasmissioniController', () => {
+  const REQ = { user: { id: 'u1', role: 'ADMIN', tenantId: 'A', email: 'mario@azienda.it' } }
+  const ruolo = { ruoloEffettivo: jest.fn() }
+  const trasmetti = { execute: jest.fn() }
+  const annulla = { execute: jest.fn() }
+  const leggi = { perFir: jest.fn(), elenca: jest.fn() }
+  let controller: RentriTrasmissioniController
+
+  const riga = (over: Record<string, unknown> = {}) => ({
+    id: 't1',
+    tenantId: 'B',
+    firId: 'f',
+    numeroFir: 'N',
+    numIscrSito: 'OP1234ABC000002-AB0002',
+    numIscrSitoProduttore: null,
+    identificativoEnte: 'ente-1',
+    transazioneEstrazioneId: 'tx-1',
+    stato: 'TRASMESSA',
+    xfirSha256: 'a'.repeat(64),
+    codiceEer: '150110*',
+    sostituitaDaId: null,
+    errore: null,
+    utenteId: 'u1',
+    trasmessaIl: new Date('2026-12-01'),
+    annullataIl: null,
+    creataIl: new Date('2026-12-01'),
+    aggiornataIl: new Date('2026-12-01'),
+    ...over,
+  })
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    ruolo.ruoloEffettivo.mockResolvedValue('OPERATOR')
+    controller = new RentriTrasmissioniController(
+      trasmetti as any,
+      annulla as any,
+      leggi as any,
+      { setContext: jest.fn(), debug: jest.fn(), error: jest.fn() } as any,
+      ruolo as any
+    )
+  })
+
+  it('GET fir/:id/trasmissioni: vista senza tenant, hash dell’xFIR e utente', async () => {
+    leggi.perFir.mockResolvedValue({
+      trasmissioni: [riga()],
+      pericoloso: true,
+      puoTrasmettere: true,
+      puoTrasmetterePerConto: false,
+      inVigore: riga(),
+    })
+    const r = await controller.delFir('f', 'B')
+    for (const v of [r.trasmissioni[0], r.inVigore!]) {
+      expect(v).not.toHaveProperty('tenantId')
+      expect(v).not.toHaveProperty('xfirSha256')
+      expect(v).not.toHaveProperty('utenteId')
+      expect(v).not.toHaveProperty('transazioneEstrazioneId')
+    }
+    expect(r).toMatchObject({ pericoloso: true, puoTrasmettere: true })
+  })
+
+  it('GET trasmissioni: converte le date dei filtri e passa pagina e dimensione', async () => {
+    leggi.elenca.mockResolvedValue({ righe: [riga()], totale: 1, pagina: 2, perPagina: 10 })
+    const r = await controller.elenco('B', {
+      stato: 'TRASMESSA',
+      numeroFir: 'N',
+      da: '2026-12-01T00:00:00Z',
+      a: '2026-12-31T00:00:00Z',
+      pagina: 2,
+      perPagina: 10,
+    })
+    expect(leggi.elenca).toHaveBeenCalledWith('B', {
+      firId: undefined,
+      numeroFir: 'N',
+      stato: 'TRASMESSA',
+      da: new Date('2026-12-01T00:00:00Z'),
+      a: new Date('2026-12-31T00:00:00Z'),
+      pagina: 2,
+      perPagina: 10,
+    })
+    expect(r).toMatchObject({ totale: 1, pagina: 2 })
+    expect(r.righe[0]).not.toHaveProperty('tenantId')
+  })
+
+  it('POST trasmissione: ruolo effettivo, opzioni allo use case, vista con la sostituita', async () => {
+    trasmetti.execute.mockResolvedValue({
+      trasmissione: riga({ id: 't2' }),
+      sostituita: riga({ id: 't1', stato: 'ANNULLATA', sostituitaDaId: 't2' }),
+    })
+    const r = await controller.trasmettiDati('f', 'B', 'u1', REQ, {
+      numIscrSitoProduttore: 'OP9999XYZ000009-ZZ9999',
+      sostituisci: true,
+    })
+    expect(ruolo.ruoloEffettivo).toHaveBeenCalled()
+    expect(trasmetti.execute).toHaveBeenCalledWith({
+      firId: 'f',
+      tenantId: 'B',
+      utenteId: 'u1',
+      numIscrSitoProduttore: 'OP9999XYZ000009-ZZ9999',
+      sostituisci: true,
+    })
+    expect(r.trasmissione.id).toBe('t2')
+    expect(r.sostituita?.stato).toBe('ANNULLATA')
+  })
+
+  it('DELETE trasmissioni/:id: ruolo effettivo e vista', async () => {
+    annulla.execute.mockResolvedValue({
+      trasmissione: riga({ stato: 'ANNULLATA' }),
+      giaAnnullataPressoEnte: true,
+    })
+    const r = await controller.annullaTrasmissione('t1', 'B', REQ)
+    expect(annulla.execute).toHaveBeenCalledWith({ trasmissioneId: 't1', tenantId: 'B' })
+    expect(r).toMatchObject({ giaAnnullataPressoEnte: true, trasmissione: { stato: 'ANNULLATA' } })
+  })
+
+  it('un ruolo effettivo senza permessi blocca prima dello use case', async () => {
+    ruolo.ruoloEffettivo.mockResolvedValue('VIEWER')
+    await expect(controller.trasmettiDati('f', 'B', 'u1', REQ, {})).rejects.toBeInstanceOf(
+      ForbiddenException
+    )
+    await expect(controller.annullaTrasmissione('t1', 'B', REQ)).rejects.toBeInstanceOf(
+      ForbiddenException
+    )
+    expect(trasmetti.execute).not.toHaveBeenCalled()
+    expect(annulla.execute).not.toHaveBeenCalled()
+  })
+
+  it('errori: regola di conflitto -> 409 con codice; non trovato -> 404; FIR bloccato -> 409', async () => {
+    trasmetti.execute.mockRejectedValueOnce(
+      DomainException.businessRuleViolation('TRASMISSIONE_GIA_PRESENTE', 'Già trasmesso.')
+    )
+    const e = await controller.trasmettiDati('f', 'B', 'u1', REQ, {}).catch(x => x)
+    expect(e).toBeInstanceOf(ConflictException)
+    expect(e.getResponse()).toMatchObject({
+      codice: 'TRASMISSIONE_GIA_PRESENTE',
+      message: 'Già trasmesso.',
+    })
+
+    trasmetti.execute.mockRejectedValueOnce(DomainException.notFound('FIR', 'f'))
+    await expect(controller.trasmettiDati('f', 'B', 'u1', REQ, {})).rejects.toBeInstanceOf(
+      NotFoundException
+    )
+
+    annulla.execute.mockRejectedValueOnce(new FirBloccatoAllInvioError('f', null))
+    const b = await controller.annullaTrasmissione('t1', 'B', REQ).catch(x => x)
+    expect(b.getResponse()).toMatchObject({ codice: FirBloccatoAllInvioError.CODICE })
+  })
+})

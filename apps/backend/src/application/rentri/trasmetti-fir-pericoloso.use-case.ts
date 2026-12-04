@@ -1,0 +1,398 @@
+import { Injectable } from '@nestjs/common'
+import { LoggerService } from '../../core/logger/logger.service'
+import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import { rifiutoPericoloso } from '../../domain/fir/rifiuto-pericoloso'
+import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
+import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { DomainException } from '../../domain/shared/domain-exception'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import { NUM_ISCR_SITO_PATTERN } from '../../infrastructure/rentri/rentri-credential.service'
+import { RentriTrasmissioniClient } from '../../infrastructure/rentri/rentri-trasmissioni.client'
+import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
+import { ModuliAttiviService } from '../admin/moduli-attivi.service'
+import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
+import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
+import { ITrasmissioniRentriRepository, TrasmissioneRentri } from './trasmissioni-rentri.port'
+import { IXfirRentriRepository } from './xfir-rentri.port'
+
+export interface ComandoTrasmettiFirPericoloso {
+  firId: string
+  tenantId: string
+  utenteId?: string
+  /**
+   * Trasmissione fatta dal primo trasportatore PER CONTO del produttore: numero di iscrizione dell'unita' locale del
+   * produttore. Ammessa solo se il numero FIR e' stato vidimato al trasportatore (contratto, r. 5149).
+   */
+  numIscrSitoProduttore?: string
+  /**
+   * Conferma di ritrasmettere un FIR gia' trasmesso: la nuova trasmissione annulla e sostituisce la precedente.
+   * Senza, un FIR gia' trasmesso risponde 409 (niente doppio invio per distrazione).
+   */
+  sostituisci?: boolean
+}
+
+export interface EsitoTrasmettiFirPericoloso {
+  trasmissione: TrasmissioneRentri
+  /** La trasmissione che questa ha annullato e sostituito, se c'era. */
+  sostituita: TrasmissioneRentri | null
+}
+
+/** Opzioni del polling sull'esito dell'estrazione (i test le accorciano). */
+export interface OpzioniPollingTrasmissione {
+  intervalloMs?: number
+  maxTentativi?: number
+}
+
+/** Messaggio dell'ente su una risposta 400, per l'utente. */
+function dettaglioEnte(errore: unknown): string {
+  const dettaglio = (errore as { problemDetail?: unknown } | null)?.problemDetail
+  const titolo = (errore as { problemTitle?: unknown } | null)?.problemTitle
+  return [titolo, dettaglio]
+    .filter((v): v is string => typeof v === 'string' && v !== '')
+    .join(': ')
+}
+
+function messaggiValidazione(validazione: unknown): string {
+  const testi = (Array.isArray(validazione) ? validazione : [])
+    .map(m => {
+      const v = m as { campo?: string; codice_messaggio?: string }
+      return [v.campo, v.codice_messaggio].filter(Boolean).join(' ')
+    })
+    .filter(t => t !== '')
+  return testi.length > 0 ? testi.join('; ') : 'nessun dettaglio'
+}
+
+/**
+ * Trasmissione dei dati di un FIR con rifiuti pericolosi all'ente (FIR in viaggio, P12; D.M. 59/2023). SEMPRE un
+ * gesto dell'utente: nessun job la lancia.
+ *
+ * Passi: ultimo xFIR archiviato (P9; riscaricato se lo stato e' cambiato) → `estrai` (asincrona, polling sull'esito) →
+ * i dati estratti vanno al `POST trasmissioni/operatore/{sito}` COSI' COME l'ente li ha estratti (non si ricostruiscono
+ * in locale). La risposta e' sincrona con l'identificativo. Ritrasmettere annulla e sostituisce la precedente.
+ *
+ * Precondizioni locali, PRIMA di qualunque rete: modulo attivo, FIR legato e non bloccato, con rifiuto pericoloso
+ * (EER con asterisco o HP), formulario in stato finale, l'azienda compare fra i soggetti del FIR e ha un'unita'
+ * locale RENTRI. «Per conto del produttore»: solo il primo trasportatore e solo se il numero FIR e' nella scorta
+ * vidimata dell'azienda.
+ */
+@Injectable()
+export class TrasmettiFirPericolosoUseCase {
+  constructor(
+    private readonly firRepository: IFIRRepository,
+    private readonly client: RentriTrasmissioniClient,
+    private readonly scarica: ScaricaXfirUseCase,
+    private readonly xfirArchivio: IXfirRentriRepository,
+    private readonly trasmissioni: ITrasmissioniRentriRepository,
+    private readonly unitaLocale: RentriUnitaLocaleService,
+    private readonly moduli: ModuliAttiviService,
+    private readonly prisma: PrismaService,
+    private readonly logger: LoggerService,
+    private readonly polling?: OpzioniPollingTrasmissione
+  ) {
+    this.logger.setContext('TrasmettiFirPericolosoUseCase')
+  }
+
+  async execute(comando: ComandoTrasmettiFirPericoloso): Promise<EsitoTrasmettiFirPericoloso> {
+    const { firId, tenantId } = comando
+
+    // --- Precondizioni locali, PRIMA di qualunque rete ---
+    const fir = await this.leggiFir(firId, tenantId)
+    await this.verificaModulo(tenantId)
+    verificaFirNonBloccato(fir)
+    const numeroFir = fir.rentriNumeroFir as string
+    if (!rifiutoPericoloso(fir.rifiuto)) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_NON_PERICOLOSO',
+        'La trasmissione dei dati riguarda i FIR con rifiuti pericolosi: questo rifiuto non ha né codice EER con asterisco né caratteristiche di pericolo.'
+      )
+    }
+    if (!haEsitoFinale(fir.rentriStatoFormulario)) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_STATO_NON_AMMESSO',
+        'I dati si trasmettono quando il formulario è Accettato o RespintoAccettatoParzialmente: ' +
+          `presso l'ente è «${fir.rentriStatoFormulario ?? 'sconosciuto'}».`
+      )
+    }
+    const identificativi = await identificativiTenant(this.prisma, tenantId)
+    const primoTrasportatore = soggettoCoincide(
+      identificativi,
+      fir.trasportatore?.codiceFiscale,
+      fir.trasportatore?.partitaIva
+    )
+    const compare =
+      primoTrasportatore ||
+      soggettoCoincide(identificativi, fir.produttore?.codiceFiscale, fir.produttore?.partitaIva) ||
+      soggettoCoincide(
+        identificativi,
+        fir.destinatario?.codiceFiscale,
+        fir.destinatario?.partitaIva
+      ) ||
+      fir.trasportatoriAggiuntivi.some(t =>
+        soggettoCoincide(identificativi, t.codiceFiscale, t.partitaIva)
+      )
+    if (!compare) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_SOLO_SOGGETTI_DEL_FIR',
+        'I dati li trasmette uno dei soggetti del formulario: la tua azienda non compare in questo FIR.'
+      )
+    }
+    const sede = await this.unitaLocale.getPrincipale(tenantId)
+    if (!sede) {
+      throw DomainException.businessRuleViolation(
+        'UNITA_LOCALE_MANCANTE',
+        'Configura prima la tua unità locale RENTRI: i dati si trasmettono a nome di un’unità locale.'
+      )
+    }
+    const numIscrSitoProduttore = comando.numIscrSitoProduttore?.trim() || undefined
+    if (numIscrSitoProduttore) {
+      await this.verificaPerContoDelProduttore(
+        fir,
+        numeroFir,
+        tenantId,
+        primoTrasportatore,
+        numIscrSitoProduttore
+      )
+    }
+    const inVigore = await this.trasmissioni.inVigore(tenantId, firId)
+    if (inVigore && inVigore.numIscrSito === sede.numIscrSito && !comando.sostituisci) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_GIA_PRESENTE',
+        `I dati di questo FIR sono già stati trasmessi${inVigore.trasmessaIl ? ` il ${inVigore.trasmessaIl.toLocaleDateString('it-IT')}` : ''}: ` +
+          'una nuova trasmissione annulla e sostituisce la precedente. Conferma la sostituzione per procedere.'
+      )
+    }
+
+    // --- xFIR da cui estrarre i dati: l'ultimo archiviato, rinfrescato se lo stato e' cambiato ---
+    let xfir = await this.xfirArchivio.ultimo(tenantId, firId)
+    if (!xfir || xfir.statoFormulario !== fir.rentriStatoFormulario) {
+      await this.scarica.execute({ firId, tenantId, origine: 'MANUALE' })
+      xfir = await this.xfirArchivio.ultimo(tenantId, firId)
+    }
+    if (!xfir) {
+      throw DomainException.businessRuleViolation(
+        'XFIR_NON_DISPONIBILE',
+        "L'ente non ha ancora un xFIR per questo formulario: non ci sono dati da trasmettere."
+      )
+    }
+
+    // --- Estrazione dei dati (asincrona) ---
+    const { transazioneId, formulario } = await this.estrai(
+      sede.numIscrSito,
+      numeroFir,
+      xfir.contenuto.toString('base64'),
+      tenantId
+    )
+
+    // I dati sono in mano nostra: da qui in poi ogni esito resta tracciato in una riga.
+    const codiceEer = fir.rifiuto.cerCode.replace(/\s+/g, '').slice(0, 10)
+    const riga = await this.trasmissioni.creaEstratta(tenantId, {
+      firId,
+      numeroFir,
+      numIscrSito: sede.numIscrSito,
+      numIscrSitoProduttore: numIscrSitoProduttore ?? null,
+      transazioneEstrazioneId: transazioneId,
+      xfirSha256: xfir.sha256,
+      codiceEer,
+      utenteId: comando.utenteId ?? null,
+    })
+
+    // --- Trasmissione (sincrona) ---
+    let identificativo: string | null
+    try {
+      const risposta = await this.client.inviaTrasmissione(
+        sede.numIscrSito,
+        formulario,
+        numIscrSitoProduttore ? { numIscrSitoProduttore } : undefined,
+        tenantId
+      )
+      identificativo = risposta?.identificativo ?? null
+    } catch (errore) {
+      const traduzione = this.traduciErroreInvio(errore)
+      await this.trasmissioni.segnaErrore(
+        tenantId,
+        riga.id,
+        traduzione instanceof DomainException
+          ? String(traduzione.metadata?.details ?? traduzione.message)
+          : 'Trasmissione non riuscita'
+      )
+      throw traduzione
+    }
+    if (!identificativo) {
+      await this.trasmissioni.segnaErrore(
+        tenantId,
+        riga.id,
+        "L'ente non ha restituito l'identificativo della trasmissione."
+      )
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_ESITO_ILLEGGIBILE',
+        "L'ente ha risposto senza l'identificativo della trasmissione: verifica sul portale e riprova."
+      )
+    }
+
+    const trasmessa = await this.trasmissioni.segnaTrasmessa(tenantId, riga.id, identificativo)
+    if (!trasmessa) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_ESITO_ILLEGGIBILE',
+        'La trasmissione è stata accettata dall’ente ma non è stato possibile registrarla: verifica l’elenco prima di riprovare.'
+      )
+    }
+    const sostituita = inVigore ? await this.trasmissioni.leggi(tenantId, inVigore.id) : null
+    this.logger.info('Dati del FIR pericoloso trasmessi', {
+      firId,
+      tenantId,
+      numeroFir,
+      perConto: !!numIscrSitoProduttore,
+      sostituisce: !!sostituita && sostituita.stato === 'ANNULLATA',
+    })
+    return {
+      trasmissione: trasmessa,
+      sostituita: sostituita && sostituita.stato === 'ANNULLATA' ? sostituita : null,
+    }
+  }
+
+  private async estrai(
+    numIscrSito: string,
+    numeroFir: string,
+    xfirBase64: string,
+    tenantId: string
+  ): Promise<{ transazioneId: string; formulario: Record<string, unknown> }> {
+    let transazioneId: string
+    let esito: unknown
+    try {
+      const avvio = await this.client.estraiDatiXfir(
+        numIscrSito,
+        numeroFir,
+        xfirBase64,
+        undefined,
+        tenantId
+      )
+      transazioneId = avvio.transazioneId
+      esito = await this.client.attendiEsitoEstrazione(transazioneId, this.polling, tenantId)
+    } catch (errore) {
+      throw this.traduciErroreEstrazione(errore)
+    }
+    const radice = (esito ?? {}) as {
+      errore?: boolean
+      validazione?: unknown
+      esito?: { formulario?: Record<string, unknown> | null } | null
+      formulario?: Record<string, unknown> | null
+    }
+    if (radice.errore) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_ESTRAZIONE_RIFIUTATA',
+        `L'ente non riesce a estrarre i dati dall'xFIR: ${messaggiValidazione(radice.validazione)}`
+      )
+    }
+    const formulario = radice.esito?.formulario ?? radice.formulario ?? null
+    if (!formulario || typeof formulario !== 'object') {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_ESITO_ILLEGGIBILE',
+        "L'ente ha concluso l'estrazione ma non ha restituito i dati da trasmettere: riprova fra qualche istante."
+      )
+    }
+    return { transazioneId, formulario }
+  }
+
+  private async verificaPerContoDelProduttore(
+    fir: FIR,
+    numeroFir: string,
+    tenantId: string,
+    primoTrasportatore: boolean,
+    numIscrSitoProduttore: string
+  ): Promise<void> {
+    if (!NUM_ISCR_SITO_PATTERN.test(numIscrSitoProduttore)) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_PRODUTTORE_NON_VALIDO',
+        'Il numero di iscrizione dell’unità locale del produttore non è nel formato dell’ente (es. OP1234ABC000001-AB0001).'
+      )
+    }
+    if (!primoTrasportatore) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_PER_CONTO_NON_AMMESSA',
+        'La trasmissione per conto del produttore la fa il primo trasportatore del formulario: la tua azienda non lo è.'
+      )
+    }
+    // Il numero FIR deve essere stato vidimato AL trasportatore: cioe' uscire dalla scorta vidimata dell'azienda.
+    const vidimato = await this.prisma.rentriNumeroVidimato.findFirst({
+      where: { tenantId, firId: fir.id, numeroFir },
+      select: { id: true },
+    })
+    if (!vidimato) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_PER_CONTO_NON_AMMESSA',
+        'Per trasmettere per conto del produttore il numero del formulario deve essere stato vidimato al trasportatore: ' +
+          'questo numero non risulta dalla scorta vidimata della tua azienda.'
+      )
+    }
+  }
+
+  private traduciErroreEstrazione(errore: unknown): unknown {
+    if (errore instanceof DomainException) return errore
+    const status = (errore as { status?: unknown } | null)?.status
+    if (status === 400) {
+      return DomainException.businessRuleViolation(
+        'TRASMISSIONE_ESTRAZIONE_RIFIUTATA',
+        `L'ente non accetta l'xFIR per l'estrazione: ${dettaglioEnte(errore) || 'richiesta non valida'}.`
+      )
+    }
+    if (status === 403 || status === 404) {
+      return DomainException.businessRuleViolation(
+        'TRASMISSIONE_NON_CONSENTITA',
+        "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario (l'azienda deve essere uno dei suoi soggetti)."
+      )
+    }
+    if (
+      errore instanceof Error &&
+      status === undefined &&
+      errore.message.startsWith('Superato il numero massimo di tentativi')
+    ) {
+      return DomainException.businessRuleViolation(
+        'TRASMISSIONE_ELABORAZIONE_NON_CONCLUSA',
+        "L'ente non ha ancora concluso l'estrazione dei dati: riprova fra qualche istante."
+      )
+    }
+    return errore
+  }
+
+  private traduciErroreInvio(errore: unknown): unknown {
+    if (errore instanceof DomainException) return errore
+    const status = (errore as { status?: unknown } | null)?.status
+    if (status === 400) {
+      return DomainException.businessRuleViolation(
+        'TRASMISSIONE_RIFIUTATA_DALL_ENTE',
+        `L'ente non accetta la trasmissione: ${dettaglioEnte(errore) || 'richiesta non valida'}.`
+      )
+    }
+    if (status === 403 || status === 404) {
+      return DomainException.businessRuleViolation(
+        'TRASMISSIONE_NON_CONSENTITA',
+        "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario."
+      )
+    }
+    return errore
+  }
+
+  private async leggiFir(firId: string, tenantId: string): Promise<FIR> {
+    const fir = await this.firRepository.findById(firId)
+    if (!fir || fir.tenantId !== tenantId) {
+      throw DomainException.notFound('FIR', firId)
+    }
+    if (!fir.rentriNumeroFir) {
+      throw DomainException.businessRuleViolation(
+        'FIR_NON_LEGATO_RENTRI',
+        'Questo FIR non è legato a un formulario RENTRI: non ci sono dati da trasmettere.'
+      )
+    }
+    return fir
+  }
+
+  private async verificaModulo(tenantId: string): Promise<void> {
+    if (!(await this.moduli.moduliAttivi(tenantId)).includes('rentri')) {
+      throw DomainException.businessRuleViolation(
+        'MODULO_NON_ATTIVO',
+        "Il modulo RENTRI non è attivo per l'azienda: i dati non possono essere trasmessi."
+      )
+    }
+  }
+}

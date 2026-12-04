@@ -273,6 +273,11 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     motivo:
       'RENTRI: quarta copia digitale (restituzione del destinatario, conferma di chi la riceve; FIR in viaggio)',
   },
+  'api/rentri/rentri-trasmissioni.controller.ts': {
+    chiavi: ['rentri'],
+    motivo:
+      'RENTRI: trasmissione dei dati dei FIR con rifiuti pericolosi (estrazione dall’xFIR, invio, annullamento; FIR in viaggio)',
+  },
   'api/rentri/rentri-formulari.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: formulari (controller senza prefisso, decoratore di classe)',
