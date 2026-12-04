@@ -28,6 +28,8 @@ function aDominio(r: Riga): SessioneFirmaRentri {
     stato: r.stato as StatoSessioneFirma,
     dettaglioEnte: r.dettaglioEnte,
     utenteId: r.utenteId,
+    credentialsId: r.credentialsId,
+    credenzialePersonaId: r.credenzialePersonaId,
     createdAt: r.createdAt,
   }
 }
@@ -71,6 +73,8 @@ export class SessioniFirmaRentriRepository extends ISessioniFirmaRentriRepositor
           scadenza: dati.scadenza,
           stato: 'IN_AVVIO',
           utenteId: dati.utenteId ?? null,
+          credentialsId: dati.credentialsId ?? null,
+          credenzialePersonaId: dati.credenzialePersonaId ?? null,
         },
       })
       return aDominio(r)

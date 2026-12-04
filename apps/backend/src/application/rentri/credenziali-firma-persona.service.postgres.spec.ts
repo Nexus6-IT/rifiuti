@@ -23,6 +23,7 @@ import {
 import type { EsitoStatoCredenzialiFirma } from '../../infrastructure/rentri/rentri-api.client'
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
 import { creaAziendaCampo, type AziendaCampo } from '../../test-support/campo-di-test'
+import { RisolviCredenzialeFirma } from './risolvi-credenziale-firma'
 import {
   AZIONE_REGISTRATA,
   AZIONE_REVOCATA,
@@ -437,6 +438,67 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
         )
       ).rejects.toThrow('rollback')
       expect((await righe(a))[0].stato).toBe('ATTIVA')
+    })
+  })
+
+  describe('risolutore della credenziale di firma (T4)', () => {
+    const risolutore = () =>
+      new RisolviCredenzialeFirma(app, { getCredentialsIdFirmaRemota: async () => credenzialeAzienda })
+
+    it('la personale attiva vince sulla credenziale dell\'azienda', async () => {
+      const a = await azienda()
+      credenzialeAzienda = 'AZIENDA01'
+      await enteOk(a.utente1)
+      const id = codice()
+      const v = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: id })
+
+      expect(await risolutore().risolvi(a.t, a.utente1)).toEqual({
+        credentialsId: id,
+        origine: 'PERSONA',
+        credenzialePersonaId: v.id,
+      })
+    })
+
+    it('senza credenziale personale (o senza utente) vale quella dell\'azienda; senza nessuna, null', async () => {
+      const a = await azienda()
+      credenzialeAzienda = 'AZIENDA01'
+      expect(await risolutore().risolvi(a.t, a.utente1)).toEqual({
+        credentialsId: 'AZIENDA01',
+        origine: 'AZIENDA',
+      })
+      expect(await risolutore().risolvi(a.t)).toMatchObject({ origine: 'AZIENDA' })
+      credenzialeAzienda = null
+      expect(await risolutore().risolvi(a.t, a.utente1)).toBeNull()
+    })
+
+    it('una credenziale revocata non si usa', async () => {
+      const a = await azienda()
+      credenzialeAzienda = 'AZIENDA01'
+      await enteOk(a.utente1)
+      const v = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      await servizio().revoca(a.t, a.admin, v.id)
+      expect(await risolutore().risolvi(a.t, a.utente1)).toMatchObject({ origine: 'AZIENDA' })
+    })
+
+    it('un autista disattivato viene ignorato anche se la revoca non e ancora passata', async () => {
+      const a = await azienda()
+      credenzialeAzienda = 'AZIENDA01'
+      await enteOk(a.utente1)
+      await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      await owner.autista.update({
+        where: { id_tenantId: { id: a.autista1, tenantId: a.t } },
+        data: { attivo: false },
+      })
+      expect(await risolutore().risolvi(a.t, a.utente1)).toMatchObject({ origine: 'AZIENDA' })
+    })
+
+    it('la credenziale di un\'altra azienda non si vede', async () => {
+      const a = await azienda()
+      const b = await azienda()
+      await enteOk(b.utente1)
+      await servizio().registra(b.t, b.admin, { utenteId: b.utente1, credentialsId: codice() })
+      credenzialeAzienda = null
+      expect(await risolutore().risolvi(a.t, b.utente1)).toBeNull()
     })
   })
 })

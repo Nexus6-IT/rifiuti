@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
 import { descrizioneAutorizzazioneFirma } from './descrizione-autorizzazione-firma'
 import { LoggerService } from '../../core/logger/logger.service'
@@ -12,6 +12,11 @@ import { RentriCredentialService } from '../../infrastructure/rentri/rentri-cred
 import { RentriRateLimiterService } from '../../infrastructure/rentri/rentri-rate-limiter.service'
 import { verificaFirmaLocale } from '../../infrastructure/rentri/rentri-firma-verifica.util'
 import { StatoFormulario } from '../../domain/fir/aggregates/fir.aggregate'
+import { RisolviCredenzialeFirma } from './risolvi-credenziale-firma'
+import {
+  RentriApiError,
+  RispostaRentriInattesaError,
+} from '../../infrastructure/rentri/rentri-http-resilienza'
 import {
   ISessioniFirmaRentriRepository,
   SessioneFirmaGiaApertaError,
@@ -80,12 +85,23 @@ type EsitoAttesa =
   | { esito: 'IN_ATTESA'; scadenza: Date }
 
 /**
+ * Credenziale PERSONALE con cui e' stata chiesta la firma (C1). Presente solo se non e' quella
+ * dell'azienda: l'assenza significa credenziale dell'azienda (anche per le sessioni precedenti a C1).
+ */
+export interface CredenzialeFirmaUsata {
+  origine: 'PERSONA'
+  credenzialePersonaId: string
+}
+
+/**
  * Esito di {@link CompletaOperazioneConFirmaUseCase}. Unione discriminata,
  * NON una stringa da confrontare: i tre esiti non-eccezionali sono
  * distinguibili a livello di tipo dal chiamante (i Task 4-7), che deve
  * poterli tradurre in tre messaggi diversi senza fare match su testo.
  */
-export type EsitoCompletamentoFirma =
+export type EsitoCompletamentoFirma = EsitoFirmaBase & { credenziale?: CredenzialeFirmaUsata }
+
+type EsitoFirmaBase =
   | {
       /** L'ente ha accettato la firma; `statoFormulario` è stato RILETTO dall'ente, non dedotto. */
       esito: 'COMPLETATA'
@@ -238,7 +254,12 @@ export class CompletaOperazioneConFirmaUseCase {
     private readonly rentriApiClient: RENTRIApiClient,
     private readonly rateLimiter: RentriRateLimiterService,
     private readonly sessioni: ISessioniFirmaRentriRepository,
-    private readonly logger: LoggerService
+    private readonly logger: LoggerService,
+    /**
+     * Sceglie la credenziale di chi firma (C1). Opzionale solo per i chiamanti che costruiscono lo use
+     * case a mano (test); in produzione e' sempre iniettato. Senza, vale solo la credenziale dell'azienda.
+     */
+    @Optional() private readonly risolviCredenziale?: RisolviCredenzialeFirma
   ) {
     this.logger.setContext('CompletaOperazioneConFirmaUseCase')
   }
@@ -265,8 +286,10 @@ export class CompletaOperazioneConFirmaUseCase {
       )
     }
 
-    const credentialsId = await this.credentialService.getCredentialsIdFirmaRemota(tenantId)
-    if (!credentialsId) {
+    // D3: la personale ATTIVA di chi firma, altrimenti quella dell'azienda; mai ricadere sull'azienda
+    // DOPO un rifiuto dell'ente sulla personale (v. `rifiutoSuPersonale`).
+    const scelta = await this.scegliCredenziale(tenantId, comando.utenteId)
+    if (!scelta) {
       throw DomainException.businessRuleViolation(
         'CREDENZIALE_FIRMA_REMOTA_MANCANTE',
         'Configura la credenziale di firma remota RENTRI prima di completare questa operazione. ' +
@@ -274,6 +297,8 @@ export class CompletaOperazioneConFirmaUseCase {
           'configurazione RENTRI del tenant.'
       )
     }
+    let credentialsId = scelta.credentialsId
+    let credenzialePersonaId: string | null = scelta.credenzialePersonaId ?? null
 
     const numeroFir = fir.rentriNumeroFir
 
@@ -325,8 +350,24 @@ export class CompletaOperazioneConFirmaUseCase {
 
     if (sessione) {
       // --- Ripresa: stessi digest, token e handle della sessione salvata. Nessuna chiamata a `/hash`
-      // ne' ad `authorize`.
-      certificato = await this.rentriApiClient.leggiCertificatoFirmaRemota(tenantId, credentialsId)
+      // ne' ad `authorize`. La credenziale e' SEMPRE quella della sessione, qualunque sia chi riprende:
+      // l'autorizzazione sul telefono e' stata chiesta per quella (NULL = sessione precedente a C1,
+      // quindi credenziale dell'azienda).
+      if (sessione.credentialsId) {
+        credentialsId = sessione.credentialsId
+        credenzialePersonaId = sessione.credenzialePersonaId
+      } else if (scelta.origine !== 'AZIENDA') {
+        const aziendale = await this.credentialService.getCredentialsIdFirmaRemota(tenantId)
+        if (!aziendale) {
+          throw DomainException.businessRuleViolation(
+            'CREDENZIALE_FIRMA_REMOTA_MANCANTE',
+            "La sessione di firma usa la credenziale dell'azienda, che non risulta piu' configurata."
+          )
+        }
+        credentialsId = aziendale
+        credenzialePersonaId = null
+      }
+      certificato = await this.leggiCertificato(tenantId, credentialsId, credenzialePersonaId)
       digestToSign = sessione.digestToSign ?? ''
       token = sessione.tokenAcquisizione ?? ''
       handle = sessione.handle ?? ''
@@ -354,6 +395,8 @@ export class CompletaOperazioneConFirmaUseCase {
           tipoOperazione,
           scadenza: new Date(Date.now() + DURATA_AVVIO_SESSIONE_MS),
           utenteId: comando.utenteId ?? null,
+          credentialsId,
+          credenzialePersonaId,
         })
       } catch (errore) {
         if (errore instanceof SessioneFirmaGiaApertaError) {
@@ -371,10 +414,7 @@ export class CompletaOperazioneConFirmaUseCase {
       let scadenzaAttesa = prenotata.scadenza
       try {
         // --- 2. Certificato della credenziale di firma remota ---
-        certificato = await this.rentriApiClient.leggiCertificatoFirmaRemota(
-          tenantId,
-          credentialsId
-        )
+        certificato = await this.leggiCertificato(tenantId, credentialsId, credenzialePersonaId)
 
         // --- 3. Digest da firmare ---
         const hash = await this.rentriApiClient.richiediHashPerFirma(
@@ -386,15 +426,19 @@ export class CompletaOperazioneConFirmaUseCase {
         token = hash.token
 
         // --- 4. Autorizzazione (l'utente riceve la notifica sul dispositivo) ---
-        const autorizzazione = await this.rentriApiClient.autorizzaFirmaRemota(tenantId, {
-          credentialsId,
-          digestToSign,
-          // È l'unico testo che l'utente vede prima di confermare: deve dirgli
-          // COSA sta firmando, in italiano, non un identificativo tecnico. I
-          // caratteri che il contratto non ammette (es. `_` del numero FIR) sono
-          // già sostituiti dalla funzione.
-          description: descrizioneAutorizzazioneFirma(numeroFir, tipoOperazione),
-        })
+        const autorizzazione = await this.rentriApiClient
+          .autorizzaFirmaRemota(tenantId, {
+            credentialsId,
+            digestToSign,
+            // È l'unico testo che l'utente vede prima di confermare: deve dirgli
+            // COSA sta firmando, in italiano, non un identificativo tecnico. I
+            // caratteri che il contratto non ammette (es. `_` del numero FIR) sono
+            // già sostituiti dalla funzione.
+            description: descrizioneAutorizzazioneFirma(numeroFir, tipoOperazione),
+          })
+          .catch((errore: unknown) => {
+            throw this.rifiutoSuPersonale(errore, credenzialePersonaId)
+          })
         handle = autorizzazione.handle
         sadImmediato = autorizzazione.sad
 
@@ -446,6 +490,11 @@ export class CompletaOperazioneConFirmaUseCase {
             )
     }
 
+    // Presente solo per la firma PERSONALE; l'assenza vale «credenziale dell'azienda».
+    const esitoCredenziale: { credenziale?: CredenzialeFirmaUsata } = credenzialePersonaId
+      ? { credenziale: { origine: 'PERSONA', credenzialePersonaId } }
+      : {}
+
     if (statoAutorizzazione.esito !== 'AUTORIZZATA') {
       // Né errore né successo: nessuna scrittura di stato, in NESSUNO di
       // questi rami. Il chiamante li distingue dal tipo, non da una stringa.
@@ -470,6 +519,7 @@ export class CompletaOperazioneConFirmaUseCase {
           return {
             esito: 'SCADUTA',
             handle,
+            ...esitoCredenziale,
             ...(sessioneId && { sessioneId }),
             rilevataDa: statoAutorizzazione.rilevataDa,
             ...(statoAutorizzazione.dettaglioEnte && {
@@ -481,6 +531,7 @@ export class CompletaOperazioneConFirmaUseCase {
           return {
             esito: 'RIFIUTATA',
             handle,
+            ...esitoCredenziale,
             ...(sessioneId && { sessioneId }),
             ...(statoAutorizzazione.dettaglioEnte && {
               dettaglioEnte: statoAutorizzazione.dettaglioEnte,
@@ -491,6 +542,7 @@ export class CompletaOperazioneConFirmaUseCase {
           return {
             esito: 'IN_ATTESA',
             handle,
+            ...esitoCredenziale,
             ...(sessioneId && { sessioneId }),
             scadenzaAutorizzazione: statoAutorizzazione.scadenza,
           }
@@ -513,6 +565,7 @@ export class CompletaOperazioneConFirmaUseCase {
       return {
         esito: 'IN_ATTESA',
         handle,
+        ...esitoCredenziale,
         sessioneId: sessione.id,
         scadenzaAutorizzazione: sessione.scadenza,
       }
@@ -524,11 +577,15 @@ export class CompletaOperazioneConFirmaUseCase {
     try {
       // --- 6. Firma vera e propria, lato HSM RENTRI ---
 
-      const firma = await this.rentriApiClient.firmaHashRemoto(tenantId, {
-        credentialsId,
-        sad: sadAutorizzato,
-        digestToSign,
-      })
+      const firma = await this.rentriApiClient
+        .firmaHashRemoto(tenantId, {
+          credentialsId,
+          sad: sadAutorizzato,
+          digestToSign,
+        })
+        .catch((errore: unknown) => {
+          throw this.rifiutoSuPersonale(errore, credenzialePersonaId)
+        })
 
       // --- 7. Verifica locale: SEMPRE eseguita, MAI bloccante ---
       //
@@ -595,7 +652,11 @@ export class CompletaOperazioneConFirmaUseCase {
         correlationId,
       })
 
-      return { esito: 'COMPLETATA', statoFormulario: statoEnte.stato_formulario }
+      return {
+        esito: 'COMPLETATA',
+        statoFormulario: statoEnte.stato_formulario,
+        ...esitoCredenziale,
+      }
     } catch (errore) {
       await this.chiudiSessione(
         sessione,
@@ -604,6 +665,57 @@ export class CompletaOperazioneConFirmaUseCase {
       )
       throw errore
     }
+  }
+
+  /**
+   * D3: la credenziale di chi firma. Con `utenteId` e il risolutore (produzione) vale la personale ATTIVA,
+   * altrimenti quella dell'azienda; senza risolutore (test costruiti a mano) solo quella dell'azienda.
+   */
+  private async scegliCredenziale(
+    tenantId: string,
+    utenteId?: string
+  ): Promise<{
+    credentialsId: string
+    origine: 'PERSONA' | 'AZIENDA'
+    credenzialePersonaId?: string
+  } | null> {
+    if (this.risolviCredenziale) return this.risolviCredenziale.risolvi(tenantId, utenteId)
+    const aziendale = await this.credentialService.getCredentialsIdFirmaRemota(tenantId)
+    return aziendale ? { credentialsId: aziendale, origine: 'AZIENDA' } : null
+  }
+
+  /**
+   * Un rifiuto dell'ente sulla credenziale PERSONALE (400 «credenziali non attive» o 403 su authorize e
+   * sign-hash) NON ricade mai sulla credenziale dell'azienda: la persona deve farsela ricollegare.
+   * Per la credenziale dell'azienda, e per ogni altro errore, l'errore passa invariato.
+   */
+  private leggiCertificato(
+    tenantId: string,
+    credentialsId: string,
+    credenzialePersonaId: string | null
+  ): Promise<string> {
+    return this.rentriApiClient.leggiCertificatoFirmaRemota(tenantId, credentialsId).catch(
+      (errore: unknown) => {
+        throw this.rifiutoSuPersonale(errore, credenzialePersonaId)
+      }
+    )
+  }
+
+  private rifiutoSuPersonale(errore: unknown, credenzialePersonaId: string | null): unknown {
+    if (!credenzialePersonaId) return errore
+    const rifiutata =
+      // `credentials/info` con un certificato non piu' valido (revocato, scaduto, sospeso).
+      (errore instanceof Error &&
+        errore.message.startsWith('Il certificato di firma remota non è valido')) ||
+      (errore instanceof RispostaRentriInattesaError &&
+        errore.status === 400 &&
+        /credenzial/i.test(`${errore.problemTitle ?? ''} ${errore.problemDetail ?? ''}`)) ||
+      (errore instanceof RentriApiError && errore.status === 403 && !errore.retryable)
+    if (!rifiutata) return errore
+    return DomainException.businessRuleViolation(
+      'CREDENZIALE_PERSONA_NON_ATTIVA',
+      'La tua credenziale di firma non risulta attiva presso l’ente: contatta l’ufficio per ricollegarla.'
+    )
   }
 
   /** Chiude la sessione (se c'e' e se e' ancora aperta). Un errore di database qui non deve mai far perdere l'esito dell'ente. */

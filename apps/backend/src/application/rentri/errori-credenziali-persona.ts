@@ -92,17 +92,3 @@ export class CredenzialePersonaDatiNonValidiError extends DomainError {
     this.name = 'CredenzialePersonaDatiNonValidiError'
   }
 }
-
-/**
- * 422 `CREDENZIALE_PERSONA_NON_ATTIVA` in firma: la credenziale personale e' stata rifiutata
- * dall'ente al momento di firmare (inattiva, revocata, bloccata). MAI ricaduta sull'azienda.
- */
-export class CredenzialePersonaRifiutataInFirmaError extends DomainError {
-  readonly code = 'CREDENZIALE_PERSONA_NON_ATTIVA'
-  constructor() {
-    super(
-      'La tua credenziale di firma non risulta attiva presso l’ente: contatta l’ufficio per ricollegarla.'
-    )
-    this.name = 'CredenzialePersonaRifiutataInFirmaError'
-  }
-}
