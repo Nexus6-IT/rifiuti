@@ -3,6 +3,7 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 
 /** Unitario di `CaricaQuartaCopiaUseCase` (FIR in viaggio P10): ente e archivi simulati, nessuna rete. */
@@ -93,6 +94,7 @@ describe('CaricaQuartaCopiaUseCase', () => {
           ),
       },
     }
+    const successivi = new DestinatariSuccessiviInMemoria()
     const uc = new CaricaQuartaCopiaUseCase(
       firRepo as any,
       client as any,
@@ -102,10 +104,11 @@ describe('CaricaQuartaCopiaUseCase', () => {
       unita as any,
       moduli as any,
       prisma as any,
+      successivi,
       logger,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    return { uc, client, xfir, scarica, copie }
+    return { uc, client, xfir, scarica, copie, successivi }
   }
 
   const cmd = (f: FIR) => ({ firId: f.id, tenantId: TENANT })
@@ -187,6 +190,52 @@ describe('CaricaQuartaCopiaUseCase', () => {
       identificativiTenant: { codiceFiscale: 'rssmra80a01f205x', partitaIva: '11111111111' },
     })
     await expect(uc.execute(cmd(f))).resolves.toBeDefined()
+  })
+
+  const successivoAggiunto = (successivi: DestinatariSuccessiviInMemoria, f: FIR, cf: string) =>
+    successivi.aggiungi(TENANT, f.id, {
+      destinatarioId: null,
+      sedeId: null,
+      denominazione: 'Nuovo',
+      codiceFiscale: cf,
+      numIscrSito: null,
+      indirizzo: null,
+      corpo: {},
+      eventoInvioId: `ev-${cf}`,
+    })
+
+  it('con un destinatario successivo la copia la restituisce lui, non quello di partenza', async () => {
+    const f = fir('RespintoAccettatoParzialmente')
+    const originale = costruisci(f)
+    await successivoAggiunto(originale.successivi, f, '99999999999')
+    await expect(originale.uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_SOLO_DESTINATARIO' },
+    })
+    // Il tenant del destinatario successivo puo' restituirla.
+    const successivo = costruisci(f, {
+      identificativiTenant: { codiceFiscale: null, partitaIva: '99999999999' },
+    })
+    await successivoAggiunto(successivo.successivi, f, '99999999999')
+    await expect(successivo.uc.execute(cmd(f))).resolves.toMatchObject({ giaPresente: false })
+  })
+
+  it('un destinatario successivo annullato non conta: torna quello di partenza', async () => {
+    const f = fir('RespintoAccettatoParzialmente')
+    const { uc, successivi } = costruisci(f)
+    await successivoAggiunto(successivi, f, '99999999999')
+    await successivi.annullaUltimo(TENANT, f.id)
+    await expect(uc.execute(cmd(f))).resolves.toBeDefined()
+  })
+
+  it('esito asincrono con errore ma copia gia caricata presso l ente: la registra senza errore', async () => {
+    const f = fir()
+    const { uc, copie } = costruisci(f, {
+      esito: { errore: true, validazione: [{ campo: 'xfir', codice_messaggio: 'GIA_CARICATA' }] },
+      elenco: [{ numero_fir: 'BCDFG000001BC', identificativo: 'gia-su-ente' }],
+    })
+    const esito = await uc.execute(cmd(f))
+    expect(esito.giaPresente).toBe(true)
+    expect(copie.righe[0].identificativoEnte).toBe('gia-su-ente')
   })
 
   it('senza unita locale: 409 UNITA_LOCALE_MANCANTE', async () => {

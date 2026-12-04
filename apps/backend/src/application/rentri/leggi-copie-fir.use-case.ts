@@ -4,7 +4,8 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { CopiaRentri, ICopieRentriRepository, RuoloCopia } from './copie-rentri.port'
-import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
+import { aziendaEDestinatarioCorrente, identificativiTenant } from './soggetto-tenant-rentri'
 
 export interface CopieDelFir {
   copie: CopiaRentri[]
@@ -23,7 +24,8 @@ export class LeggiCopieFirUseCase {
   constructor(
     private readonly firRepository: IFIRRepository,
     private readonly copie: ICopieRentriRepository,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly successivi: IDestinatariSuccessiviRepository
   ) {}
 
   async execute(firId: string, tenantId: string): Promise<CopieDelFir> {
@@ -36,11 +38,8 @@ export class LeggiCopieFirUseCase {
     if (fir.rentriNumeroFir && haEsitoFinale(fir.rentriStatoFormulario) && !fir.bloccatoInvio) {
       const identificativi = await identificativiTenant(this.prisma, tenantId)
       puoRestituire =
-        soggettoCoincide(
-          identificativi,
-          fir.destinatario?.codiceFiscale,
-          fir.destinatario?.partitaIva
-        ) && !copie.some(c => c.ruolo === 'DESTINATARIO')
+        (await aziendaEDestinatarioCorrente(identificativi, fir, this.successivi)) &&
+        !copie.some(c => c.ruolo === 'DESTINATARIO')
     }
     return {
       copie,

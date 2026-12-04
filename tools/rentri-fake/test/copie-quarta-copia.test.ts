@@ -200,6 +200,18 @@ describe('Copia FIR digitale — quarta copia (P10)', () => {
     })
   })
 
+  it('elenco per soggetto con un identificativo che non e un codice fiscale: 400', async () => {
+    const app = creaApp()
+    const r = await app.inject({
+      method: 'GET',
+      url: '/formulari/v1.0/copia-digitale/conferma/IT123',
+      headers: await intestazioni(),
+    })
+    expect(r.statusCode).toBe(400)
+    expect(r.headers['content-type']).toContain('application/problem+json')
+    await app.close()
+  })
+
   describe('canale di controllo', () => {
     it('completamento automatico: l esito porta l identificativo della copia', async () => {
       const app = creaApp()

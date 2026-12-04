@@ -472,6 +472,14 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
     if (!(await autentica(richiesta, risposta, archivio)).ok) return
 
     const identificativoSoggetto = richiesta.params.identificativo
+    // `identificativo_soggetto` e' un codice fiscale (11 cifre, o 16 caratteri): un altro valore (es. una partita IVA
+    // con prefisso o spazi) e' una richiesta non valida, che l'ente conta verso il ban (423).
+    if (!/^([0-9]{11}|[A-Z0-9]{16})$/.test(identificativoSoggetto)) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Identificativo soggetto non valido',
+        detail: "L'identificativo del soggetto deve essere un codice fiscale.",
+      })
+    }
     const elenco = copie.elencaCopieDigitaliPerSoggetto(identificativoSoggetto, {
       ruolo: richiesta.query.ruolo,
       numeroFir: richiesta.query.numero_fir,

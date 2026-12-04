@@ -185,6 +185,8 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(ConfermaCopiaRicevutaUseCase)).toBeDefined()
     expect(moduleRef.get(LeggiCopieFirUseCase)).toBeDefined()
     expect(moduleRef.get(RentriCopieController)).toBeDefined()
+    // Il job deve ricevere davvero lo use case delle copie (e' `@Optional()`: senza wiring non si aggiornerebbero mai).
+    expect((moduleRef.get(RentriRiconciliazioneJob) as any).aggiornaCopie).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
     // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
     // per un figlio nulla viene accodato.

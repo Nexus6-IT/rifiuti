@@ -10,7 +10,7 @@ import {
   RentriCopieClient,
 } from '../../infrastructure/rentri/rentri-copie.client'
 import { CopiaRentri, ICopieRentriRepository, RuoloCopia } from './copie-rentri.port'
-import { identificativiTenant } from './soggetto-tenant-rentri'
+import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
 
 /** Una copia che l'ente ci mostra e di cui non c'e' un FIR locale: si riferisce, non si registra. */
 export interface CopiaSenzaFirLocale {
@@ -79,7 +79,8 @@ export class AggiornaCopieRentriUseCase {
       confermateDallEnte: 0,
       senzaFirLocale: [],
     }
-    if (identificativi.length === 0) return esito
+    const cfEnte = await codiceFiscaleDaInterrogare(this.prisma, tenantId)
+    if (identificativi.length === 0 || !cfEnte) return esito
 
     let numeroFirFiltro: string | undefined
     if (firId) {
@@ -90,11 +91,26 @@ export class AggiornaCopieRentriUseCase {
 
     const viste = new Set<string>() // `${numeroFir}|${ruolo}` letti in questo giro
     const leggi = async (filtro: { numeroFir?: string; confermate?: boolean }): Promise<void> => {
-      for (const identificativo of identificativi) {
-        for (const item of await this.leggiTutte(identificativo, filtro, tenantId)) {
-          esito.lette++
-          await this.applica(tenantId, identificativi, item, esito, viste)
-        }
+      // Si interroga l'ente SOLO col codice fiscale; CF e P.IVA servono a riconoscere l'azienda fra i soggetti.
+      let letti: CopiaDigitaleItemModel[]
+      try {
+        letti = await this.leggiTutte(cfEnte, filtro, tenantId)
+      } catch (errore) {
+        const status = (errore as { status?: unknown } | null)?.status
+        // 423 (ban) e 429: ripetere peggiora, si ferma il giro dell'azienda e lo gestisce il chiamante.
+        if (status === 423 || status === 429) throw errore
+        // Rifiuto di una singola richiesta (400/403/404): si segnala e si prosegue con le altre.
+        this.logger.warn('Lettura delle copie digitali dall ente non riuscita: richiesta saltata', {
+          tenantId,
+          numeroFir: filtro.numeroFir,
+          status,
+          errore: errore instanceof Error ? errore.message : String(errore),
+        })
+        return
+      }
+      for (const item of letti) {
+        esito.lette++
+        await this.applica(tenantId, identificativi, item, esito, viste)
       }
     }
 
