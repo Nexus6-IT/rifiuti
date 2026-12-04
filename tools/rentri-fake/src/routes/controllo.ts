@@ -101,6 +101,44 @@ export function registraRotteControllo(app: FastifyInstance, archivio: Archivio)
     }
   )
 
+  // C1 — credenziale di firma per persona: registra (o sostituisce) una
+  // credenziale con stato pilotabile. Solo codici fiscali sintetici.
+  app.post<{
+    Body: {
+      credentials_id?: string
+      user_name?: string | null
+      nome_cognome?: string
+      stato?: string
+      siti?: Array<Record<string, string>>
+      is_abbinato_solo_soggetto?: boolean
+    }
+  }>('/__controllo/ca-rentri/credenziali', async (richiesta, risposta) => {
+    const corpo = richiesta.body ?? {}
+    if (!corpo.credentials_id || corpo.credentials_id.length !== 9) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametro non valido',
+        detail: "'credentials_id' deve essere di 9 caratteri.",
+      })
+    }
+    archivio.registraCredenzialeFirma({
+      credentialsId: corpo.credentials_id,
+      userName: corpo.user_name === undefined ? null : corpo.user_name,
+      nomeCognome: corpo.nome_cognome ?? 'Utente di prova',
+      stato: corpo.stato ?? 'Attivo',
+      siti: corpo.siti ?? [],
+      abbinataSoloSoggetto: corpo.is_abbinato_solo_soggetto ?? false,
+    })
+    return { registrata: true }
+  })
+
+  // Quali credenziali hanno firmato (una riga per `sign-hash` riuscito).
+  app.get('/__controllo/ca-rentri/firme', async () => ({
+    firme: archivio.elencaFirmeRegistrate().map(f => ({
+      credentials_id: f.credentialsId,
+      handle: f.handle,
+    })),
+  }))
+
   // Simula l'utente che RIFIUTA la firma sul dispositivo: rende raggiungibile
   // lo stato RIFIUTATA, che senza questo canale resterebbe irraggiungibile e
   // lascerebbe il ramo corrispondente di `authorize-check` come codice morto.

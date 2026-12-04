@@ -9,6 +9,10 @@ import {
   SCHEMA_CA_RENTRI_SIGN_HASH,
   DEFINIZIONI_CA_RENTRI_SIGN_HASH,
 } from '../src/dominio/schema-ca-rentri-sign-hash'
+import {
+  SCHEMA_CA_RENTRI_STATUS,
+  DEFINIZIONI_CA_RENTRI_STATUS,
+} from '../src/dominio/schema-ca-rentri-status'
 
 /**
  * Guardia contro la deriva fra il finto e `ca-rentri.yaml`: gli schemi di
@@ -34,6 +38,13 @@ describe('Schemi ca-rentri allineati al contratto', () => {
     } as Record<string, unknown>
     expect(Object.keys(definizioni)).toContain('AuthObjectData')
     for (const [nome, schema] of Object.entries(definizioni)) {
+      expect({ nome, schema }).toEqual({ nome, schema: schemi[nome] })
+    }
+  })
+
+  it('lo schema dello status coincide con il contratto', () => {
+    expect(SCHEMA_CA_RENTRI_STATUS).toEqual(schemi.CredentialsStatusResponse)
+    for (const [nome, schema] of Object.entries(DEFINIZIONI_CA_RENTRI_STATUS as Record<string, unknown>)) {
       expect({ nome, schema }).toEqual({ nome, schema: schemi[nome] })
     }
   })

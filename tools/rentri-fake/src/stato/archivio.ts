@@ -277,6 +277,27 @@ export interface Transazione {
   }
 }
 
+/**
+ * Credenziale di firma remota REGISTRATA dal canale di controllo (C1: una per
+ * persona). Senza registrazione la fake usa il materiale unico di sempre.
+ */
+export interface CredenzialeFirma {
+  credentialsId: string
+  /** Codice fiscale dell'utilizzatore (`user_name` dello status); `null` se abbinata solo al soggetto. */
+  userName: string | null
+  nomeCognome: string
+  /** Valori dell'enum `Stato` di ca-rentri.yaml. */
+  stato: string
+  siti: Array<{ num_iscr_sito?: string; nome?: string; indirizzo?: string; civico?: string; comune_id?: string; provincia_id?: string }>
+  abbinataSoloSoggetto: boolean
+}
+
+/** Una firma apposta da `sign-hash`: serve ai test per vedere QUALE credenziale ha firmato. */
+export interface FirmaRegistrata {
+  credentialsId: string
+  handle: string
+}
+
 /** Stato di una sessione di autorizzazione alla firma remota (`ca-rentri`). */
 export type StatoSessioneFirma = 'IN_ATTESA' | 'AUTORIZZATA' | 'RIFIUTATA'
 
@@ -375,6 +396,19 @@ export class Archivio {
   private materialeFirmaRemota: { certificatoBase64Der: string; chiavePrivataPem: string } | null =
     null
 
+  /** Credenziali di firma registrate dal controllo (C1), per `credentials_id`. */
+  private credenzialiFirma = new Map<string, CredenzialeFirma>()
+  /**
+   * Materiale proprio di ogni credenziale registrata, chiave `credentials_id|user_name|nome`.
+   * Come `materialeFirmaRemota` NON si azzera: la generazione RSA costa e il
+   * materiale e' infrastruttura, non stato di scenario.
+   */
+  private materialePerCredenziale = new Map<
+    string,
+    { certificatoBase64Der: string; chiavePrivataPem: string }
+  >()
+  private firmeRegistrate: FirmaRegistrata[] = []
+
   /**
    * Copia per-istanza del catalogo `codici-eer`, `null` finché nessun test
    * la richiede (in quel caso `codiciEer()` serve ancora l'array statico
@@ -401,6 +435,8 @@ export class Archivio {
     this.guasto = null
     this.codiciEerOverride = null
     this.sessioniFirma.clear()
+    this.credenzialiFirma.clear()
+    this.firmeRegistrate = []
     this.trasmissioniDati.clear()
     this.registroReplay.azzera()
     this.registriOperatore.azzera()
@@ -415,11 +451,44 @@ export class Archivio {
    * certificato la cui chiave privata firma in {@link firmaHash}: un test può
    * quindi verificare DAVVERO la firma con la chiave pubblica estratta da qui.
    */
-  certificatoFirmaRemota(): string {
-    return this.materiale().certificatoBase64Der
+  certificatoFirmaRemota(credentialsId?: string): string {
+    return this.materiale(credentialsId).certificatoBase64Der
   }
 
-  private materiale(): { certificatoBase64Der: string; chiavePrivataPem: string } {
+  /** Registra (o sostituisce) una credenziale di firma: da quel momento ha materiale proprio. */
+  registraCredenzialeFirma(credenziale: CredenzialeFirma): void {
+    this.credenzialiFirma.set(credenziale.credentialsId, credenziale)
+  }
+
+  leggiCredenzialeFirma(credentialsId: string): CredenzialeFirma | undefined {
+    return this.credenzialiFirma.get(credentialsId)
+  }
+
+  /** Annota la firma apposta da `sign-hash` (canale di controllo `GET /__controllo/ca-rentri/firme`). */
+  registraFirma(firma: FirmaRegistrata): void {
+    this.firmeRegistrate.push(firma)
+  }
+
+  elencaFirmeRegistrate(): FirmaRegistrata[] {
+    return [...this.firmeRegistrate]
+  }
+
+  private materiale(credentialsId?: string): {
+    certificatoBase64Der: string
+    chiavePrivataPem: string
+  } {
+    const registrata = credentialsId ? this.credenzialiFirma.get(credentialsId) : undefined
+    if (registrata) {
+      const chiave = `${registrata.credentialsId}|${registrata.userName ?? ''}|${registrata.nomeCognome}`
+      let materiale = this.materialePerCredenziale.get(chiave)
+      if (!materiale) {
+        materiale = emettiCertificatoAccreditato(registrata.nomeCognome, {
+          serialNumberSoggetto: registrata.userName ? `TINIT-${registrata.userName}` : undefined,
+        })
+        this.materialePerCredenziale.set(chiave, materiale)
+      }
+      return materiale
+    }
     if (!this.materialeFirmaRemota) {
       this.materialeFirmaRemota = emettiCertificatoAccreditato('CREDENZIALE-FIRMA-REMOTA-TEST')
     }
@@ -514,11 +583,11 @@ export class Archivio {
    * acquisizione) e a far passare la verifica locale nel caso positivo, NON a
    * dimostrare la conformità crittografica all'algoritmo dell'ente.
    */
-  firmaHash(digestBase64: string): string {
+  firmaHash(digestBase64: string, credentialsId?: string): string {
     const firmatore = createSign('sha256')
     firmatore.update(Buffer.from(digestBase64, 'base64'))
     firmatore.end()
-    return firmatore.sign(this.materiale().chiavePrivataPem, 'base64')
+    return firmatore.sign(this.materiale(credentialsId).chiavePrivataPem, 'base64')
   }
 
   /**
