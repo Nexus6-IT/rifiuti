@@ -247,9 +247,14 @@ describe('Opzioni di $transaction e composizione col filtro per tenant', () => {
   it('compone con rlsExtension in entrambi gli ordini: filtro applicato e set_config presente', async () => {
     const tenantPoi = client.$extends(rlsExtension)
     const rlsPoi = base.$extends(rlsExtension).$extends(estensioneTenantTransazione(base))
-    for (const c of [tenantPoi, rlsPoi]) {
+    // Il tipo dei client estesi e' cosi' grande che TS rinuncia a unirli (TS2589): servono solo a contare gli utenti.
+    const contaUtenti: Array<() => Promise<number>> = [
+      () => tenantPoi.user.count(),
+      () => rlsPoi.user.count(),
+    ]
+    for (const conta of contaUtenti) {
       await azzeraLog()
-      await TenantContext.run({ tenantId: tenantUuid }, async () => await c.user.count())
+      await TenantContext.run({ tenantId: tenantUuid }, async () => await conta())
       const sql = (await logQuiescente()).map(q => q.trim())
       expect(sql[0]).toBe('BEGIN')
       expect(sql[1]).toContain('set_config')

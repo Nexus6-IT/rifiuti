@@ -6,7 +6,7 @@
  * bloccanti di `--verifica`, record non validi rifiutati dal server.
  */
 import { PrismaClient } from '@prisma/client'
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -297,7 +297,8 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
   it('un anno che e anche nel registro vivo non e un archivio: bloccante', async () => {
     const az = await azienda()
     // lotto del registro dello STESSO archivio d'origine
-    await lottoDiProva(owner, az.tenantId, 'WW00012026')
+    const lottoVivo = await lottoDiProva(owner, az.tenantId, 'WW00012026')
+    await owner.$executeRaw`UPDATE "lotti_import" SET "stato" = 'COMPLETATO' WHERE "id" = ${lottoVivo}::uuid`
     const p = await pacchettoPer(az)
     const u = uscita()
     expect(await eseguiCli(argomenti(az, p, '--verifica'), u.u, servizio)).toBe(2)
@@ -305,7 +306,11 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
     expect(await eseguiCli(argomenti(az, p), uscita().u, servizio)).toBe(2)
     expect(await owner.rigaArchivioImportato.count({ where: { tenantId: az.tenantId } })).toBe(0)
     // un lotto annullato non conta
-    await owner.$executeRaw`UPDATE "lotti_import" SET "stato" = 'ANNULLATO' WHERE "tenant_id" = ${az.tenantId}::uuid`
+    // (dall'I10 l'annullamento passa solo dalla funzione `annulla_lotto_import`)
+    await owner.$transaction(async tx => {
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${az.tenantId}, true)`
+      await tx.$executeRaw`SELECT annulla_lotto_import(${az.tenantId}::uuid, ${lottoVivo}::uuid, ${randomUUID()}::uuid, 'annullo il lotto di prova del registro vivo')`
+    })
     expect(await eseguiCli(argomenti(az, p, '--verifica'), uscita().u, servizio)).toBe(0)
   })
 
