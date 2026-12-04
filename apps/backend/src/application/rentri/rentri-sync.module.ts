@@ -827,7 +827,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         annotazione: AnnotazioneRentriUseCase,
         sostaTecnica: SostaTecnicaRentriUseCase,
         trasbordoTotale: TrasbordoTotaleRentriUseCase,
-        trasbordoParziale: TrasbordoParzialeRentriUseCase
+        trasbordoParziale: TrasbordoParzialeRentriUseCase,
+        credenziali: CredenzialiFirmaPersonaService
       ) =>
         new GestisciSessioneFirmaRentriUseCase(
           firRepo,
@@ -838,7 +839,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           annotazione,
           sostaTecnica,
           trasbordoTotale,
-          trasbordoParziale
+          trasbordoParziale,
+          credenziali
         ),
       inject: [
         FIRPrismaRepository,
@@ -850,6 +852,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         SostaTecnicaRentriUseCase,
         TrasbordoTotaleRentriUseCase,
         TrasbordoParzialeRentriUseCase,
+        CredenzialiFirmaPersonaService,
       ],
     },
     // R3 Task 4 — prima operazione di scrittura reale del ciclo: accettazione

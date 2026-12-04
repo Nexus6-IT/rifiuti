@@ -139,6 +139,16 @@ export function registraRotteControllo(app: FastifyInstance, archivio: Archivio)
     })),
   }))
 
+  // Sessioni di autorizzazione alla firma note alla fake (handle e credenziale): serve a un test end-to-end
+  // che, come l'app sul telefono, deve poter confermare la richiesta che il backend ha appena creato.
+  app.get('/__controllo/ca-rentri/sessioni', async () => ({
+    sessioni: archivio.elencaSessioniFirma().map(sessione => ({
+      handle: sessione.handle,
+      credentials_id: sessione.credentialsId,
+      stato: sessione.stato,
+    })),
+  }))
+
   // Simula l'utente che RIFIUTA la firma sul dispositivo: rende raggiungibile
   // lo stato RIFIUTATA, che senza questo canale resterebbe irraggiungibile e
   // lascerebbe il ramo corrispondente di `authorize-check` come codice morto.

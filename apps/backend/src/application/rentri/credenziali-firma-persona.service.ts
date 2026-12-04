@@ -158,6 +158,27 @@ export class CredenzialiFirmaPersonaService {
     })
   }
 
+  /**
+   * Chi firma una sessione (banner «In attesa della conferma di…»): la persona con la sua credenziale
+   * oppure l'azienda. Solo il nome, mai il codice ne' il codice fiscale.
+   */
+  async firmatario(
+    tenantId: string,
+    credenzialePersonaId: string | null
+  ): Promise<{ origine: 'PERSONA' | 'AZIENDA'; nome: string | null }> {
+    if (!credenzialePersonaId) return { origine: 'AZIENDA', nome: null }
+    return nelContestoTenant(tenantId, async () => {
+      const r = await this.prisma.credenzialeFirmaPersona.findFirst({
+        where: { id: credenzialePersonaId, tenantId },
+        select: { utente: { select: { firstName: true, lastName: true } } },
+      })
+      return {
+        origine: 'PERSONA' as const,
+        nome: r ? `${r.utente.firstName} ${r.utente.lastName}`.trim() : null,
+      }
+    })
+  }
+
   // --- scritture ---------------------------------------------------------------------------
 
   async registra(

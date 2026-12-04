@@ -143,6 +143,17 @@ describe('ca-rentri: la credenziale personale ha materiale proprio', () => {
     expect(await certificatoDi(app, 'AZIENDA01')).toBe(await certificatoDi(app, 'AZIENDA02'))
   })
 
+  it('il canale di controllo elenca le sessioni con handle e credenziale, per poterle confermare', async () => {
+    const app = creaApp()
+    await registra(app, { credentials_id: 'PERS00009', user_name: CF_ROSSI })
+    const hash = Buffer.from('c'.repeat(32)).toString('base64')
+    const { handle } = await cicloFirma(app, 'PERS00009', hash)
+
+    const r = (await app.inject({ method: 'GET', url: '/__controllo/ca-rentri/sessioni' })).json()
+
+    expect(r.sessioni).toEqual([{ handle, credentials_id: 'PERS00009', stato: 'IN_ATTESA' }])
+  })
+
   async function cicloFirma(app: ReturnType<typeof creaApp>, id: string, hash: string) {
     const h = await intest()
     const auth = await app.inject({

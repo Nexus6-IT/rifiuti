@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core'
+import { Component, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router, RouterModule } from '@angular/router'
@@ -55,6 +55,10 @@ import {
   LUOGO_SOSTA_RENTRI_MAX,
   SessioneFirmaInAttesa,
 } from '../rentri/rentri-fir-lifecycle.service'
+import {
+  CredenzialiPersonaService,
+  MiaCredenzialeFirma,
+} from '../rentri/credenziali-persona.service'
 import { NumeroItalianoDirective } from '../../shared/directives/numero-it.directive'
 
 /** Limite di dimensione dell'allegato (byte), replica lato UI del vincolo del
@@ -389,6 +393,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   Firma RENTRI da completare: la partenza di questo formulario non è ancora firmata
                   su RENTRI, quindi il viaggio non risulta avviato presso l'ente.
                 </p>
+                @if (firmaCon(); as con) {
+                  <p class="firma-in-attesa__testo" data-testid="fir-detail-firmerai-con">
+                    Firmerai con: {{ con }}.
+                  </p>
+                }
                 <div class="row-actions">
                   <p-button
                     label="Firma la partenza su RENTRI"
@@ -578,6 +587,20 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     La richiesta di firma è scaduta alle {{ sessione.scadenza | date: 'HH:mm' }}.
                     Non è stato firmato nulla: puoi chiederla di nuovo oppure annullare la
                     richiesta.
+                  </p>
+                } @else if (sessione.firmatario?.origine === 'PERSONA') {
+                  <p class="firma-in-attesa__testo" data-testid="fir-detail-firma-attesa-persona">
+                    <i class="pi pi-mobile" aria-hidden="true"></i>
+                    In attesa della conferma di
+                    <strong>{{ sessione.firmatario?.nome || 'la persona collegata' }}</strong>
+                    sull'app RENTRI FIR Digitale, scade alle
+                    {{ sessione.scadenza | date: 'HH:mm' }}.
+                  </p>
+                } @else if (sessione.firmatario?.origine === 'AZIENDA') {
+                  <p class="firma-in-attesa__testo" data-testid="fir-detail-firma-attesa-azienda">
+                    <i class="pi pi-mobile" aria-hidden="true"></i>
+                    In attesa della conferma sull'app RENTRI FIR Digitale con la credenziale
+                    dell'azienda, scade alle {{ sessione.scadenza | date: 'HH:mm' }}.
                   </p>
                 } @else {
                   <p class="firma-in-attesa__testo">
@@ -2114,6 +2137,7 @@ export class FirDetailComponent implements OnInit {
   private readonly rentriSyncService = inject(RENTRISyncService)
   private readonly rentriFormulariService = inject(RentriFormulariService)
   private readonly rentriFirLifecycleService = inject(RentriFirLifecycleService)
+  private readonly credenzialiPersona = inject(CredenzialiPersonaService)
   private readonly authService = inject(AuthService)
   private readonly registryService = inject(RegistryService)
   /** Moduli attivi: le chiamate RENTRI partono solo con il modulo `rentri` (altrimenti 403). */
@@ -2359,6 +2383,18 @@ export class FirDetailComponent implements OnInit {
   /** Sessione di firma aperta sul FIR (null se non c'e'). */
   protected readonly sessioneFirma = signal<SessioneFirmaInAttesa | null>(null)
   protected readonly firmaInCorso = signal(false)
+  /** Con quale credenziale firmera' chi guarda (C1): silenzioso se la lettura fallisce. */
+  protected readonly miaFirma = signal<MiaCredenzialeFirma | null>(null)
+  /** Testo della riga «Firmerai con: …»; `null` se non si sa (nessuna credenziale o lettura fallita). */
+  protected readonly firmaCon = computed(() => {
+    const m = this.miaFirma()
+    if (!m || !m.presente) return null
+    return m.origine === 'PERSONA'
+      ? 'la tua credenziale personale'
+      : m.origine === 'AZIENDA'
+        ? "la credenziale dell'azienda"
+        : null
+  })
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id')
@@ -2408,6 +2444,11 @@ export class FirDetailComponent implements OnInit {
             next: r => this.eventi.set(r.eventi),
             error: () => this.eventi.set([]),
           })
+          // Con quale credenziale firmero' (C1): silenzioso se fallisce, la riga semplicemente non compare.
+          this.credenzialiPersona.mia().subscribe({
+            next: m => this.miaFirma.set(m),
+            error: () => this.miaFirma.set(null),
+          })
           // Banner della firma in attesa: stesso criterio fail-closed (silenzioso se fallisce).
           this.rentriFirLifecycleService.firmaInAttesa(fir.id).subscribe({
             next: r => this.sessioneFirma.set(r.sessione),
@@ -2416,6 +2457,7 @@ export class FirDetailComponent implements OnInit {
         } else {
           this.azioniRentri.set([])
           this.sessioneFirma.set(null)
+          this.miaFirma.set(null)
           this.eventi.set([])
         }
       },

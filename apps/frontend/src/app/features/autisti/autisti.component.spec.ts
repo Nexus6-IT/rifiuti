@@ -6,6 +6,7 @@ import { ToastService } from '../../core/services/toast.service'
 import { AdminUser, UserAdminService } from '../admin/users/user-admin.service'
 import { RegistryService } from '../registry/registry.service'
 import { AutistiComponent } from './autisti.component'
+import { CredenzialiPersonaService } from '../rentri/credenziali-persona.service'
 import { Autista, AutistiService, ElencoAutisti } from './autisti.service'
 
 const autista = (p: Partial<Autista> = {}): Autista => ({
@@ -50,6 +51,7 @@ describe('AutistiComponent (DOM)', () => {
   let toast: jasmine.SpyObj<ToastService>
   let fixture: ComponentFixture<AutistiComponent>
   let utenti: jasmine.SpyObj<UserAdminService>
+  let credenziali: jasmine.SpyObj<CredenzialiPersonaService>
 
   async function apri(elenco: ElencoAutisti | 'errore', admin = true): Promise<void> {
     servizio.elenca.and.returnValue(
@@ -72,6 +74,10 @@ describe('AutistiComponent (DOM)', () => {
     ])
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error', 'warn'])
     utenti = jasmine.createSpyObj<UserAdminService>('UserAdminService', ['list'])
+    credenziali = jasmine.createSpyObj<CredenzialiPersonaService>('CredenzialiPersonaService', [
+      'elenca',
+    ])
+    credenziali.elenca.and.returnValue(of({ righe: [], puoOperare: true }))
     const registry = jasmine.createSpyObj<RegistryService>('RegistryService', ['getTrasportatori'])
     registry.getTrasportatori.and.returnValue(
       of({
@@ -88,6 +94,7 @@ describe('AutistiComponent (DOM)', () => {
         provideNoopAnimations(),
         { provide: AutistiService, useValue: servizio },
         { provide: UserAdminService, useValue: utenti },
+        { provide: CredenzialiPersonaService, useValue: credenziali },
         { provide: RegistryService, useValue: registry },
         { provide: ToastService, useValue: toast },
       ],
@@ -115,6 +122,39 @@ describe('AutistiComponent (DOM)', () => {
     expect(q('au-patente-scaduta-au1')).not.toBeNull()
     expect(q('au-accesso-au1')!.textContent).toContain('Nessuno')
     expect(q('au-riga-au1')!.textContent).toContain('Disattivato')
+  })
+
+  it('C1: la colonna «Firma RENTRI» dice Personale, Azienda o nulla', async () => {
+    credenziali.elenca.and.returnValue(
+      of({
+        righe: [
+          { utenteId: 'u1', stato: 'ATTIVA' } as any,
+          { utenteId: 'u3', stato: 'REVOCATA' } as any,
+        ],
+        puoOperare: true,
+      })
+    )
+    await apri({
+      righe: [
+        autista({ id: 'au1', userId: 'u1' }),
+        autista({ id: 'au2', userId: 'u2' }),
+        autista({ id: 'au3', userId: 'u3' }),
+        autista({ id: 'au4', userId: null }),
+      ],
+      puoOperare: true,
+    })
+    expect(q('au-firma-au1')!.textContent).toContain('Personale')
+    expect(q('au-firma-au2')!.textContent).toContain('Azienda')
+    // credenziale revocata: si firma con quella dell'azienda
+    expect(q('au-firma-au3')!.textContent).toContain('Azienda')
+    expect(q('au-firma-au4')!.textContent).toContain('—')
+  })
+
+  it('C1: se chi guarda non puo leggere le credenziali la colonna resta Azienda (nessun errore)', async () => {
+    credenziali.elenca.and.returnValue(throwError(() => ({ status: 403 })))
+    await apri({ righe: [autista()], puoOperare: true })
+    expect(q('au-firma-au1')!.textContent).toContain('Azienda')
+    expect(q('au-errore-elenco')).toBeNull()
   })
 
   it('lista vuota: messaggio dedicato', async () => {
