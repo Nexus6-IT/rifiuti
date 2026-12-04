@@ -51,6 +51,8 @@ export interface SessioneFirmaInAttesa {
   stato: 'IN_ATTESA' | 'SCADUTA' | 'RIFIUTATA'
   /** Non si puo' riprendere (chiusa o limite passato): si chiede una nuova firma. */
   scaduta: boolean
+  /** Chi deve confermare sul telefono (C1): la persona con la sua credenziale, oppure l'azienda. Mai il codice. */
+  firmatario?: { origine: 'PERSONA' | 'AZIENDA'; nome: string | null }
 }
 
 /** Esito di `POST /rentri/fir/:id/firma-partenza` (FIR in viaggio, P3). */
@@ -140,6 +142,103 @@ export interface EsitoVerificaTrasbordoTotale {
   esito: 'PRESENTE' | 'ASSENTE' | 'ALTRO_TRASBORDO' | 'NIENTE_DA_VERIFICARE'
   /** Solo con `PRESENTE`: `false` se la tratta locale non si e' potuta salvare. */
   trattaLocaleCreata?: boolean
+}
+
+/** Corpo di `POST /rentri/fir/:id/destinatario-successivo` (FIR in viaggio, P8): il nuovo destinatario dal registro. */
+export interface DatiNuovoDestinatario {
+  destinatarioId: string
+  /** Sede del destinatario, se diversa da quella predefinita del registro. */
+  sedeId?: string
+}
+
+/** Esito di `POST /rentri/fir/:id/destinatario-successivo`: la firma si chiede a parte (banner o pulsante). */
+export interface EsitoNuovoDestinatario {
+  operazione: 'NuovoDestinatario'
+  /** Stato riletto dall'ente dopo l'invio (`FirmaDestinatarioSuccessivo`); null se la rilettura non e' riuscita. */
+  statoFormulario: string | null
+  /** `false` se l'ente ha accettato ma la copia locale del destinatario non si e' potuta salvare qui. */
+  destinatarioLocaleCreato: boolean
+  destinatario: { denominazione: string; codiceFiscale: string }
+}
+
+/** Esito di `POST /rentri/fir/:id/destinatario-successivo/verifica` («Verifica con l'ente»). */
+export interface EsitoVerificaNuovoDestinatario {
+  operazione: 'NuovoDestinatario'
+  /** `PRESENTE`: l'ente ha il destinatario; `ASSENTE`: non risulta e l'invio e' chiuso; altrimenti nulla da verificare. */
+  esito: 'PRESENTE' | 'ASSENTE' | 'ALTRO_DESTINATARIO' | 'NIENTE_DA_VERIFICARE'
+  /** Solo con `PRESENTE`: `false` se la copia locale non si e' potuta salvare. */
+  destinatarioLocaleCreato?: boolean
+}
+
+/** Un destinatario successivo del FIR (il destinatario di partenza non e' qui). */
+export interface DestinatarioSuccessivoFir {
+  ordine: number
+  denominazione: string
+  codiceFiscale: string | null
+  numIscrSito: string | null
+  indirizzo: string | null
+  /** Tolto dall'ente prima della firma: resta come traccia. */
+  annullato: boolean
+  creatoIl: string
+}
+
+/** Messaggio di validazione dell'ente su un xFIR (forma del contratto). */
+export interface MessaggioValidazioneXfir {
+  campo?: string
+  tipo?: string
+  codice_messaggio?: string
+}
+
+/** Una versione dell'xFIR archiviata (FIR in viaggio, P9): mai il contenuto, quello si scarica a parte. */
+export interface XfirVersione {
+  id: string
+  numeroFir: string
+  sha256: string
+  dimensione: number
+  nomeFile: string | null
+  /** Stato del formulario presso l'ente all'ultimo download di questa versione. */
+  statoFormulario: string | null
+  scaricatoIl: string
+  origine: 'AUTOMATICO' | 'MANUALE'
+  /** `null` se l'ente non l'ha ancora validata. */
+  validazione: {
+    valido: boolean
+    messaggi: MessaggioValidazioneXfir[]
+    validatoIl: string | null
+  } | null
+}
+
+/** Esito di `POST /rentri/fir/:id/xfir/valida`. */
+export interface EsitoValidazioneXfir {
+  valido: boolean
+  messaggi: MessaggioValidazioneXfir[]
+  /** L'xFIR non era in archivio ed e' stato scaricato prima di validarlo. */
+  scaricatoOra: boolean
+  xfir: XfirVersione
+}
+
+/** Ruolo in cui l'azienda compare rispetto alla copia digitale (FIR in viaggio, P10). */
+export type RuoloCopiaFir = 'DESTINATARIO' | 'PRODUTTORE' | 'TRASPORTATORE' | 'INTERMEDIARIO'
+
+/** Una copia digitale del FIR presso l'ente, per ruolo (mai gli identificativi interni dell'ente). */
+export interface CopiaFir {
+  id: string
+  numeroFir: string
+  ruolo: RuoloCopiaFir
+  /** `CARICATA` (restituita da noi), `DA_CONFERMARE` o `CONFERMATA` (presa visione). */
+  stato: 'CARICATA' | 'DA_CONFERMARE' | 'CONFERMATA'
+  caricataIl: string | null
+  confermataIl: string | null
+  rilevataIl: string
+}
+
+/** Le copie di un FIR e che cosa puo' farne l'azienda (`GET /rentri/fir/:id/copie`). */
+export interface CopieFir {
+  copie: CopiaFir[]
+  /** Il destinatario puo' restituire la copia (FIR chiuso, copia non ancora restituita). */
+  puoRestituire: boolean
+  /** I ruoli in cui la copia attende la conferma dell'azienda. */
+  ruoliDaConfermare: RuoloCopiaFir[]
 }
 
 /**
@@ -458,6 +557,50 @@ export class RentriFirLifecycleService {
     )
   }
 
+  /**
+   * «Nuovo destinatario» (FIR in viaggio, P8): dopo un respingimento il produttore o il trasportatore che ha in
+   * carico il rifiuto indica un nuovo destinatario dal registro. Il soggetto che invia e' sempre l'azienda
+   * selezionata (lo mette il backend).
+   */
+  indicaNuovoDestinatario(
+    firId: string,
+    dati: DatiNuovoDestinatario
+  ): Observable<EsitoNuovoDestinatario> {
+    return this.http.post<EsitoNuovoDestinatario>(
+      `${this.API_URL}/${firId}/destinatario-successivo`,
+      dati
+    )
+  }
+
+  /** «Verifica con l'ente»: chiude un invio di nuovo destinatario rimasto senza esito. Nessun nuovo invio, nessuna firma. */
+  verificaNuovoDestinatario(
+    firId: string,
+    payload: { correlationId?: string } = {}
+  ): Observable<EsitoVerificaNuovoDestinatario> {
+    return this.http.post<EsitoVerificaNuovoDestinatario>(
+      `${this.API_URL}/${firId}/destinatario-successivo/verifica`,
+      payload
+    )
+  }
+
+  /** «Firma il nuovo destinatario»: lo decide l'ente con `/azioni` (lo verifica il backend prima della richiesta). */
+  firmaNuovoDestinatario(
+    firId: string,
+    payload: { nuovaSessione?: boolean } = {}
+  ): Observable<EsitoFirmaRemota> {
+    return this.http.post<EsitoFirmaRemota>(
+      `${this.API_URL}/${firId}/firma-destinatario-successivo`,
+      payload
+    )
+  }
+
+  /** Destinatari successivi del FIR (il destinatario di partenza resta quello del FIR): sola lettura. */
+  destinatariSuccessivi(firId: string): Observable<{ destinatari: DestinatarioSuccessivoFir[] }> {
+    return this.http.get<{ destinatari: DestinatarioSuccessivoFir[] }>(
+      `${this.API_URL}/${firId}/destinatari-successivi`
+    )
+  }
+
   /** Origine e figli di trasbordo parziale del FIR: sola lettura, nessuna chiamata all'ente. */
   legamiTrasbordoParziale(firId: string): Observable<LegamiTrasbordoParziale> {
     return this.http.get<LegamiTrasbordoParziale>(`${this.API_URL}/${firId}/trasbordi-parziali`)
@@ -523,5 +666,69 @@ export class RentriFirLifecycleService {
       responseType: 'blob',
       observe: 'response',
     })
+  }
+
+  /**
+   * Scarica l'xFIR dall'ente (il backend lo archivia e fa da tramite: nessun redirect al portale RENTRI). Risposta
+   * come `Blob` + intestazioni, per il nome del file.
+   */
+  scaricaXfir(firId: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.API_URL}/${firId}/xfir`, {
+      responseType: 'blob',
+      observe: 'response',
+    })
+  }
+
+  /** Versioni dell'xFIR archiviate (dalla piu' recente): sola lettura locale, nessuna chiamata all'ente. */
+  xfirVersioni(firId: string): Observable<XfirVersione[]> {
+    return this.http.get<XfirVersione[]>(`${this.API_URL}/${firId}/xfir/versioni`)
+  }
+
+  /**
+   * Scarica una versione dell'xFIR dall'ARCHIVIO LOCALE (nessuna chiamata all'ente: funziona anche con l'ente giu'
+   * e per il VIEWER). Senza `xfirId`, l'ultima.
+   */
+  scaricaXfirArchiviato(firId: string, xfirId?: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.API_URL}/${firId}/xfir/versioni/${xfirId ?? 'ultima'}/contenuto`, {
+      responseType: 'blob',
+      observe: 'response',
+    })
+  }
+
+  /** Fa validare all'ente l'ultimo xFIR archiviato (lo scarica prima se manca). */
+  validaXfir(firId: string): Observable<EsitoValidazioneXfir> {
+    return this.http.post<EsitoValidazioneXfir>(`${this.API_URL}/${firId}/xfir/valida`, {})
+  }
+
+  /** Le copie digitali del FIR e le azioni possibili (solo dati locali). */
+  copieFir(firId: string): Observable<CopieFir> {
+    return this.http.get<CopieFir>(`${this.API_URL}/${firId}/copie`)
+  }
+
+  /** Rilegge dall'ente le copie rese disponibili all'azienda per il FIR. */
+  aggiornaCopie(firId: string): Observable<CopieFir> {
+    return this.http.post<CopieFir>(`${this.API_URL}/${firId}/copie/aggiorna`, {})
+  }
+
+  /** «Restituisci la copia»: il destinatario carica l'ultimo xFIR presso l'ente. */
+  restituisciCopia(
+    firId: string,
+    note?: string
+  ): Observable<{ copia: CopiaFir; giaPresente: boolean }> {
+    return this.http.post<{ copia: CopiaFir; giaPresente: boolean }>(
+      `${this.API_URL}/${firId}/copia-digitale`,
+      note ? { note } : {}
+    )
+  }
+
+  /** «Conferma la copia ricevuta»: la presa visione per UN ruolo. */
+  confermaCopia(
+    firId: string,
+    ruolo: Exclude<RuoloCopiaFir, 'DESTINATARIO'>
+  ): Observable<{ copia: CopiaFir; giaConfermata: boolean }> {
+    return this.http.post<{ copia: CopiaFir; giaConfermata: boolean }>(
+      `${this.API_URL}/${firId}/copia-digitale/conferma`,
+      { ruolo }
+    )
   }
 }

@@ -1,5 +1,5 @@
 import { ABBONAMENTO_OPERATIVO_DEL_GRUPPO } from '../../application/billing/contratto-gruppo.service'
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
 import { LoggerService } from '../../core/logger/logger.service'
@@ -7,6 +7,7 @@ import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 import { TenantContext } from '../../core/context/tenant-context'
 import { RiconciliaStatoRentriUseCase } from '../../application/rentri/riconcilia-stato-rentri.use-case'
+import { AggiornaCopieRentriUseCase } from '../../application/rentri/aggiorna-copie-rentri.use-case'
 import { RentriCredentialResolver } from '../rentri/rentri-credential.resolver'
 import { EsitoGiroRentri } from './esito-giro-rentri'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
@@ -38,7 +39,10 @@ export class RentriRiconciliazioneJob {
     private readonly riconciliaStatoRentri: RiconciliaStatoRentriUseCase,
     private readonly logger: LoggerService,
     private readonly credenziali: RentriCredentialResolver,
-    private readonly moduli: ModuliAttiviService
+    private readonly moduli: ModuliAttiviService,
+    // FIR in viaggio P10: aggiorna le copie digitali da confermare. Opzionale: i test e gli script che costruiscono il
+    // job a mano non lo passano.
+    @Optional() private readonly aggiornaCopie?: AggiornaCopieRentriUseCase
   ) {
     this.logger.setContext(RentriRiconciliazioneJob.name)
   }
@@ -95,6 +99,7 @@ export class RentriRiconciliazioneJob {
           // Il use case apre da se il contesto dell'azienda (TenantContext.run al suo interno)
           const risultato = await this.riconciliaStatoRentri.execute(tenant.id)
           tenantConSuccesso++
+          await this.segnalaCopieDaConfermare(tenant.id)
 
           this.logger.info('Riconciliazione RENTRI completata per il tenant', {
             tenantId: tenant.id,
@@ -133,6 +138,33 @@ export class RentriRiconciliazioneJob {
         error instanceof Error ? error : new Error(String(error))
       )
       throw error
+    }
+  }
+
+  /**
+   * Copie digitali del FIR rese disponibili all'azienda (P10): le segnala (log e registro locale) e NON le conferma
+   * mai. Best effort e isolato: un errore qui non rende fallito il giro dello stato.
+   */
+  private async segnalaCopieDaConfermare(tenantId: string): Promise<void> {
+    if (!this.aggiornaCopie) return
+    try {
+      const r = await this.aggiornaCopie.execute(tenantId)
+      if (r.daConfermare.length > 0 || r.confermateDallEnte > 0) {
+        this.logger.info('Copie digitali del FIR da confermare', {
+          tenantId,
+          daConfermare: r.daConfermare.length,
+          confermateDallEnte: r.confermateDallEnte,
+          senzaFirLocale: r.senzaFirLocale.length,
+        })
+      }
+    } catch (error: unknown) {
+      this.logger.warn(
+        'Aggiornamento delle copie digitali RENTRI non riuscito: si riprova al giro dopo',
+        {
+          tenantId,
+          errore: error instanceof Error ? error.message : String(error),
+        }
+      )
     }
   }
 }

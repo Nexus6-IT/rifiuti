@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpContext, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
-import { authInterceptor } from './auth.interceptor';
+import { SENZA_FINE_SESSIONE, authInterceptor } from './auth.interceptor';
 import { SessioneService } from './sessione.service';
 
 describe('authInterceptor', () => {
@@ -63,6 +63,20 @@ describe('authInterceptor', () => {
     expect(errore).toBeTruthy();
     expect(sessione.autenticato()).toBe(false);
     expect(naviga).toHaveBeenCalledWith(['/login']);
+  });
+
+  it('con SENZA_FINE_SESSIONE un 401 non rinnova e non chiude la sessione', () => {
+    const naviga = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    let errore: unknown;
+    http
+      .get('/api/v1/campo/credenziale-firma', {
+        context: new HttpContext().set(SENZA_FINE_SESSIONE, true),
+      })
+      .subscribe({ error: (e) => (errore = e) });
+    ctrl.expectOne('/api/v1/campo/credenziale-firma').flush({}, { status: 401, statusText: 'No' });
+    ctrl.expectNone('/api/v1/auth/refresh');
+    expect(errore).toBeTruthy();
+    expect(naviga).not.toHaveBeenCalled();
   });
 
   it('se il refresh è rifiutato va al login', () => {

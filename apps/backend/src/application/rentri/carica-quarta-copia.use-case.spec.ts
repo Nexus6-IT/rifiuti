@@ -1,0 +1,383 @@
+import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { DomainException } from '../../domain/shared/domain-exception'
+import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
+import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
+import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
+import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
+
+/** Unitario di `CaricaQuartaCopiaUseCase` (FIR in viaggio P10): ente e archivi simulati, nessuna rete. */
+describe('CaricaQuartaCopiaUseCase', () => {
+  const TENANT = 'tenant-1'
+  const CF_DEST = '01234567890'
+  const SITO = 'OP1234ABC000002-AB0002'
+  const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('xfir')])
+
+  function fir(stato: any = 'Accettato', destinatarioCf: string | undefined = CF_DEST): FIR {
+    const f = FIR.create({
+      produttoreId: 'p',
+      trasportatoreId: 't',
+      destinatarioId: 'd',
+      tenantId: TENANT,
+      rifiuto: { cerCode: '150101', quantita: 100 },
+      destinatario: destinatarioCf
+        ? { ragioneSociale: 'Dest SRL', partitaIva: destinatarioCf }
+        : undefined,
+    } as any)
+    f.emetti('FIR-TEST-000001', { firmatario: 'x', timestamp: new Date(), certificato: 'c' })
+    f.markRENTRISynced('BCDFG000001BC')
+    if (stato) f.applyRentriStato(stato)
+    return f
+  }
+
+  const logger: any = {
+    setContext: jest.fn(),
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
+
+  function costruisci(
+    f: FIR | null,
+    opzioni: {
+      moduli?: string[]
+      sede?: { numIscrSito: string } | null
+      avvio?: any
+      esito?: any
+      elenco?: any[]
+      identificativiTenant?: { codiceFiscale: string | null; partitaIva: string }
+    } = {}
+  ) {
+    const firRepo = { findById: jest.fn().mockResolvedValue(f) }
+    const client = {
+      caricaCopiaDigitale: jest.fn(),
+      attendiEsitoCaricamento: jest.fn(),
+      elencaCopieDigitaliCaricate: jest
+        .fn()
+        .mockResolvedValue({ risultati: opzioni.elenco ?? [], paging: {} }),
+    }
+    if (opzioni.avvio instanceof Error) client.caricaCopiaDigitale.mockRejectedValue(opzioni.avvio)
+    else client.caricaCopiaDigitale.mockResolvedValue(opzioni.avvio ?? { transazioneId: 'tx-1' })
+    if (opzioni.esito instanceof Error)
+      client.attendiEsitoCaricamento.mockRejectedValue(opzioni.esito)
+    else
+      client.attendiEsitoCaricamento.mockResolvedValue(
+        opzioni.esito ?? { errore: false, esito: { identificativo: 'copia-1' } }
+      )
+    const xfir = new XfirRentriInMemoria()
+    const scarica = {
+      execute: jest.fn().mockImplementation(async () => {
+        await xfir.salva(TENANT, f!.id, {
+          numeroFir: 'BCDFG000001BC',
+          contenuto: ZIP,
+          sha256: 'a'.repeat(64),
+          nomeFile: 'x.zip',
+          statoFormulario: f!.rentriStatoFormulario ?? null,
+          origine: 'MANUALE',
+        })
+      }),
+    }
+    const copie = new CopieRentriInMemoria()
+    const unita = {
+      getPrincipale: jest
+        .fn()
+        .mockResolvedValue(opzioni.sede === undefined ? { numIscrSito: SITO } : opzioni.sede),
+    }
+    const moduli = { moduliAttivi: jest.fn().mockResolvedValue(opzioni.moduli ?? ['rentri']) }
+    const prisma = {
+      tenant: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue(
+            opzioni.identificativiTenant ?? { codiceFiscale: null, partitaIva: CF_DEST }
+          ),
+      },
+    }
+    const successivi = new DestinatariSuccessiviInMemoria()
+    const uc = new CaricaQuartaCopiaUseCase(
+      firRepo as any,
+      client as any,
+      scarica as any,
+      xfir,
+      copie,
+      unita as any,
+      moduli as any,
+      new RisolviDestinatarioCorrente(
+        prisma as any,
+        { leggiFormulario: jest.fn().mockRejectedValue(new Error('ente non letto')) },
+        { listForTenant: jest.fn().mockResolvedValue([]) },
+        successivi,
+        { warn: jest.fn() }
+      ),
+      logger,
+      { intervalloMs: 1, maxTentativi: 2 }
+    )
+    return { uc, client, xfir, scarica, copie, successivi }
+  }
+
+  const cmd = (f: FIR) => ({ firId: f.id, tenantId: TENANT })
+
+  it("carica l'ultimo xFIR, attende l'esito e registra la copia DESTINATARIO", async () => {
+    const f = fir()
+    const { uc, client, copie, scarica } = costruisci(f)
+    const esito = await uc.execute(cmd(f))
+    expect(scarica.execute).toHaveBeenCalledTimes(1) // archivio vuoto: lo scarica prima
+    expect(client.caricaCopiaDigitale).toHaveBeenCalledWith(
+      'BCDFG000001BC',
+      SITO,
+      ZIP.toString('base64'),
+      undefined,
+      TENANT
+    )
+    expect(esito.giaPresente).toBe(false)
+    expect(esito.copia).toMatchObject({
+      ruolo: 'DESTINATARIO',
+      stato: 'CARICATA',
+      identificativoEnte: 'copia-1',
+      numIscrSito: SITO,
+      xfirSha256: 'a'.repeat(64),
+    })
+    expect(copie.righe).toHaveLength(1)
+  })
+
+  it('non riscarica un xFIR gia archiviato dello stato attuale', async () => {
+    const f = fir()
+    const { uc, xfir, scarica } = costruisci(f)
+    await xfir.salva(TENANT, f.id, {
+      numeroFir: 'BCDFG000001BC',
+      contenuto: ZIP,
+      sha256: 'b'.repeat(64),
+      nomeFile: null,
+      statoFormulario: 'Accettato',
+      origine: 'AUTOMATICO',
+    })
+    await uc.execute(cmd(f))
+    expect(scarica.execute).not.toHaveBeenCalled()
+  })
+
+  it('rinfresca l xFIR archiviato se lo stato del formulario e cambiato', async () => {
+    const f = fir('RespintoAccettatoParzialmente')
+    const { uc, xfir, scarica } = costruisci(f)
+    await xfir.salva(TENANT, f.id, {
+      numeroFir: 'BCDFG000001BC',
+      contenuto: ZIP,
+      sha256: 'b'.repeat(64),
+      nomeFile: null,
+      statoFormulario: 'InserimentoAccettazione',
+      origine: 'AUTOMATICO',
+    })
+    await uc.execute(cmd(f))
+    expect(scarica.execute).toHaveBeenCalledTimes(1)
+  })
+
+  it('FIR non in stato finale: 409 COPIA_STATO_NON_AMMESSO, nessuna chiamata', async () => {
+    const f = fir('InserimentoAccettazione')
+    const { uc, client } = costruisci(f)
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_STATO_NON_AMMESSO' },
+    })
+    expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+  })
+
+  it('tenant non destinatario: 409 COPIA_SOLO_DESTINATARIO', async () => {
+    const f = fir('Accettato', '99999999999')
+    const { uc, client } = costruisci(f)
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_SOLO_DESTINATARIO' },
+    })
+    expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+  })
+
+  it('riconosce il destinatario anche dal codice fiscale del tenant', async () => {
+    const f = fir('Accettato', 'RSSMRA80A01F205X')
+    const { uc } = costruisci(f, {
+      identificativiTenant: { codiceFiscale: 'rssmra80a01f205x', partitaIva: '11111111111' },
+    })
+    await expect(uc.execute(cmd(f))).resolves.toBeDefined()
+  })
+
+  const successivoAggiunto = (successivi: DestinatariSuccessiviInMemoria, f: FIR, cf: string) =>
+    successivi.aggiungi(TENANT, f.id, {
+      destinatarioId: null,
+      sedeId: null,
+      denominazione: 'Nuovo',
+      codiceFiscale: cf,
+      numIscrSito: null,
+      indirizzo: null,
+      corpo: {},
+      eventoInvioId: `ev-${cf}`,
+    })
+
+  it('con un destinatario successivo la copia la restituisce lui, non quello di partenza', async () => {
+    const f = fir('RespintoAccettatoParzialmente')
+    const originale = costruisci(f)
+    await successivoAggiunto(originale.successivi, f, '99999999999')
+    await expect(originale.uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_SOLO_DESTINATARIO' },
+    })
+    // Il tenant del destinatario successivo puo' restituirla.
+    const successivo = costruisci(f, {
+      identificativiTenant: { codiceFiscale: null, partitaIva: '99999999999' },
+    })
+    await successivoAggiunto(successivo.successivi, f, '99999999999')
+    await expect(successivo.uc.execute(cmd(f))).resolves.toMatchObject({ giaPresente: false })
+  })
+
+  it('un destinatario successivo annullato non conta: torna quello di partenza', async () => {
+    const f = fir('RespintoAccettatoParzialmente')
+    const { uc, successivi } = costruisci(f)
+    await successivoAggiunto(successivi, f, '99999999999')
+    await successivi.annullaUltimo(TENANT, f.id)
+    await expect(uc.execute(cmd(f))).resolves.toBeDefined()
+  })
+
+  it('esito asincrono con errore ma copia gia caricata presso l ente: la registra senza errore', async () => {
+    const f = fir()
+    const { uc, copie } = costruisci(f, {
+      esito: { errore: true, validazione: [{ campo: 'xfir', codice_messaggio: 'GIA_CARICATA' }] },
+      elenco: [{ numero_fir: 'BCDFG000001BC', identificativo: 'gia-su-ente' }],
+    })
+    const esito = await uc.execute(cmd(f))
+    expect(esito.giaPresente).toBe(true)
+    expect(copie.righe[0].identificativoEnte).toBe('gia-su-ente')
+  })
+
+  it('senza unita locale: 409 UNITA_LOCALE_MANCANTE', async () => {
+    const f = fir()
+    const { uc } = costruisci(f, { sede: null })
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'UNITA_LOCALE_MANCANTE' },
+    })
+  })
+
+  it('modulo RENTRI non attivo, FIR di un altro tenant e FIR non legato', async () => {
+    const f = fir()
+    await expect(costruisci(f, { moduli: [] }).uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'MODULO_NON_ATTIVO' },
+    })
+    await expect(
+      costruisci(f).uc.execute({ firId: f.id, tenantId: 'altro' })
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const nonLegato = FIR.create({
+      produttoreId: 'p',
+      trasportatoreId: 't',
+      destinatarioId: 'd',
+      tenantId: TENANT,
+      rifiuto: { cerCode: '150101', quantita: 100 },
+    } as any)
+    await expect(costruisci(nonLegato).uc.execute(cmd(nonLegato))).rejects.toMatchObject({
+      metadata: { rule: 'FIR_NON_LEGATO_RENTRI' },
+    })
+  })
+
+  it('copia gia registrata: nessuna chiamata all ente, giaPresente', async () => {
+    const f = fir()
+    const { uc, client, copie } = costruisci(f)
+    await copie.registra(TENANT, {
+      firId: f.id,
+      numeroFir: 'BCDFG000001BC',
+      ruolo: 'DESTINATARIO',
+      stato: 'CARICATA',
+      identificativoEnte: 'copia-vecchia',
+    })
+    const esito = await uc.execute(cmd(f))
+    expect(esito.giaPresente).toBe(true)
+    expect(esito.copia.identificativoEnte).toBe('copia-vecchia')
+    expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+  })
+
+  it('400 «gia caricata»: cerca la copia presso l ente e la registra senza errore', async () => {
+    const f = fir()
+    const { uc, client, copie } = costruisci(f, {
+      avvio: new RentriApiError(400, 'Modello dati non valido', 'xFIR gia presente', false),
+      elenco: [{ numero_fir: 'BCDFG000001BC', identificativo: 'copia-esistente' }],
+    })
+    const esito = await uc.execute(cmd(f))
+    expect(client.elencaCopieDigitaliCaricate).toHaveBeenCalledWith(
+      SITO,
+      { numeroFir: 'BCDFG000001BC' },
+      TENANT
+    )
+    expect(esito.giaPresente).toBe(true)
+    expect(copie.righe[0]).toMatchObject({
+      identificativoEnte: 'copia-esistente',
+      stato: 'CARICATA',
+    })
+  })
+
+  it('400 senza una copia presso l ente: 409 COPIA_RIFIUTATA_DALL_ENTE col motivo, nulla registrato', async () => {
+    const f = fir()
+    const { uc, copie } = costruisci(f, {
+      avvio: new RentriApiError(400, 'Modello dati non valido', 'xFIR non valido', false),
+    })
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_RIFIUTATA_DALL_ENTE' },
+      message: expect.stringContaining('xFIR non valido'),
+    })
+    expect(copie.righe).toHaveLength(0)
+  })
+
+  it('esito con errore: 409 COPIA_RIFIUTATA_DALL_ENTE con i messaggi, nulla registrato', async () => {
+    const f = fir()
+    const { uc, copie } = costruisci(f, {
+      esito: { errore: true, validazione: [{ campo: 'xfir', codice_messaggio: 'XFIR_KO' }] },
+    })
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_RIFIUTATA_DALL_ENTE' },
+    })
+    expect(copie.righe).toHaveLength(0)
+  })
+
+  it('403/404 dell ente: 409 COPIA_NON_CONSENTITA', async () => {
+    const f = fir()
+    const { uc } = costruisci(f, { avvio: new RentriApiError(403, 'Forbidden', undefined, false) })
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_NON_CONSENTITA' },
+    })
+  })
+
+  it('polling non concluso: 409 COPIA_ELABORAZIONE_NON_CONCLUSA, nulla registrato', async () => {
+    const f = fir()
+    const { uc, copie } = costruisci(f, {
+      esito: new Error('Superato il numero massimo di tentativi (2) in attesa dell esito'),
+    })
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_ELABORAZIONE_NON_CONCLUSA' },
+    })
+    expect(copie.righe).toHaveLength(0)
+  })
+
+  it('esito senza identificativo: lo trova fra le copie caricate; se non c e, COPIA_ESITO_ILLEGGIBILE', async () => {
+    const f = fir()
+    const ok = costruisci(f, {
+      esito: { errore: false },
+      elenco: [{ numero_fir: 'BCDFG000001BC', identificativo: 'trovata' }],
+    })
+    expect((await ok.uc.execute(cmd(f))).copia.identificativoEnte).toBe('trovata')
+    const ko = costruisci(f, { esito: { errore: false } })
+    await expect(ko.uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_ESITO_ILLEGGIBILE' },
+    })
+  })
+
+  it('errore imprevisto dell ente: si propaga e non registra', async () => {
+    const f = fir()
+    const { uc, copie } = costruisci(f, { avvio: new Error('rete giu') })
+    await expect(uc.execute(cmd(f))).rejects.toThrow('rete giu')
+    expect(copie.righe).toHaveLength(0)
+  })
+
+  it('FIR bloccato all invio (importato): rifiutato prima di ogni rete', async () => {
+    const f = fir()
+    ;(f as any)._bloccatoInvio = true
+    const { uc, client } = costruisci(f)
+    await expect(uc.execute(cmd(f))).rejects.toThrow()
+    expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+  })
+
+  it('DomainException ha il rule nei metadata (sanity)', () => {
+    expect(DomainException.businessRuleViolation('X', 'y').metadata?.rule).toBe('X')
+  })
+})

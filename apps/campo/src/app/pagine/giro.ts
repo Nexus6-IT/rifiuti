@@ -3,6 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { GiroService, dataLocaleIso, nonRaggiungibile } from '../core/giro.service';
 import { Notifiche } from '../core/notifiche';
+import { SchedaFirma } from '../core/scheda-firma';
 import { CodaEventi } from '../core/coda-eventi';
 import { CodaRicevute } from '../core/coda-ricevute';
 import { SessioneService } from '../core/sessione.service';
@@ -11,7 +12,7 @@ import { StatoGiro } from '../core/stato-giro';
 
 @Component({
   selector: 'app-giro',
-  imports: [RouterLink, StatoGiro, StatoCoda, Notifiche],
+  imports: [RouterLink, StatoGiro, StatoCoda, Notifiche, SchedaFirma],
   template: `
     <header class="testata">
       <div>
@@ -58,6 +59,7 @@ import { StatoGiro } from '../core/stato-giro';
         <button type="button" class="secondario" (click)="carica()">Aggiorna</button>
       }
       <app-notifiche />
+      <app-scheda-firma />
     </main>
   `,
 })

@@ -7,6 +7,7 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router'
 import { NEVER, of, Subject, throwError } from 'rxjs'
+import { CredenzialiPersonaService } from '../rentri/credenziali-persona.service'
 import { FirDetailComponent } from './fir-detail.component'
 import { FirService } from './fir.service'
 import { AuthService } from '../../core/services/auth.service'
@@ -17,7 +18,7 @@ import { FIR, FIRStato } from '../../shared/models/fir.model'
 import { ConfirmationService, MessageService } from 'primeng/api'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { RegistryService } from '../registry/registry.service'
-import { PaginatedResponse, Trasportatore } from '../../shared/models/registry.model'
+import { Destinatario, PaginatedResponse, Trasportatore } from '../../shared/models/registry.model'
 
 /**
  * TDD per la pagina di dettaglio del formulario FIR (R1 Task 4).
@@ -40,6 +41,12 @@ describe('FirDetailComponent', () => {
   let rentriFirLifecycleService: jasmine.SpyObj<RentriFirLifecycleService>
   let authService: jasmine.SpyObj<AuthService>
   let registryService: jasmine.SpyObj<RegistryService>
+  let miaFirma: {
+    presente: boolean
+    origine: 'PERSONA' | 'AZIENDA' | 'NESSUNA'
+    finale: string | null
+    verificataIl: string | null
+  } = { presente: false, origine: 'NESSUNA', finale: null, verificataIl: null }
   let httpMock: HttpTestingController
 
   const baseFIR: FIR = {
@@ -112,6 +119,18 @@ describe('FirDetailComponent', () => {
       'riprendiTrasbordoParziale',
       'firmaTrasbordoParziale',
       'legamiTrasbordoParziale',
+      'indicaNuovoDestinatario',
+      'verificaNuovoDestinatario',
+      'firmaNuovoDestinatario',
+      'destinatariSuccessivi',
+      'scaricaXfir',
+      'xfirVersioni',
+      'scaricaXfirArchiviato',
+      'validaXfir',
+      'copieFir',
+      'aggiornaCopie',
+      'restituisciCopia',
+      'confermaCopia',
       'eventi',
       'ultimoTrasporto',
     ])
@@ -120,6 +139,14 @@ describe('FirDetailComponent', () => {
     // FIR in viaggio P7: default senza legami di trasbordo parziale.
     rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
       of({ origine: null, figli: [] })
+    )
+    // FIR in viaggio P8: default senza destinatari successivi.
+    rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(of({ destinatari: [] }))
+    // FIR in viaggio P9: default senza xFIR archiviato.
+    rentriFirLifecycleService.xfirVersioni.and.returnValue(of([]))
+    // FIR in viaggio P10: default senza copie digitali ne azioni.
+    rentriFirLifecycleService.copieFir.and.returnValue(
+      of({ copie: [], puoRestituire: false, ruoliDaConfermare: [] })
     )
     rentriFirLifecycleService.ultimoTrasporto.and.returnValue(of({ trasporto: null }))
     rentriFirLifecycleService.elencaAllegati.and.returnValue(of([]))
@@ -133,7 +160,22 @@ describe('FirDetailComponent', () => {
     rentriFirLifecycleService.azioniDisponibili.and.returnValue(
       of({ stato: 'Emesso', versione: 1, azioni: [] })
     )
-    registryService = jasmine.createSpyObj('RegistryService', ['getTrasportatori'])
+    registryService = jasmine.createSpyObj('RegistryService', [
+      'getTrasportatori',
+      'getDestinatari',
+    ])
+    registryService.getDestinatari.and.returnValue(
+      of({
+        items: [
+          { id: 'de-1', ragioneSociale: 'Recuperi Nord Srl', partitaIVA: '01234567890' },
+          { id: 'de-2', ragioneSociale: 'Smaltimenti Sud Spa', partitaIVA: '09876543210' },
+        ],
+        total: 2,
+        page: 1,
+        limit: 100,
+        totalPages: 1,
+      } as unknown as PaginatedResponse<Destinatario>)
+    )
     registryService.getTrasportatori.and.returnValue(
       of({
         items: [
@@ -156,6 +198,13 @@ describe('FirDetailComponent', () => {
       { provide: RENTRISyncService, useValue: rentriSyncService },
       { provide: RentriFormulariService, useValue: rentriFormulariService },
       { provide: RentriFirLifecycleService, useValue: rentriFirLifecycleService },
+      // C1: default «nessuna credenziale»: la riga «Firmerai con» non compare.
+      {
+        provide: CredenzialiPersonaService,
+        useValue: {
+          mia: () => of(miaFirma),
+        },
+      },
       { provide: AuthService, useValue: authService },
       { provide: RegistryService, useValue: registryService },
       {
@@ -192,6 +241,7 @@ describe('FirDetailComponent', () => {
 
   afterEach(() => {
     httpMock?.verify()
+    miaFirma = { presente: false, origine: 'NESSUNA', finale: null, verificataIl: null }
   })
 
   it('mostra lo stato di caricamento prima che la risposta arrivi', () => {
@@ -1480,6 +1530,341 @@ describe('FirDetailComponent', () => {
       expect(component['pdfScaricamentoInCorso']()).toBe(false)
     })
 
+    describe('quarta copia digitale (FIR in viaggio P10)', () => {
+      const copia = (extra: Record<string, unknown> = {}) => ({
+        id: 'c1',
+        numeroFir: 'BCDFG000001BC',
+        ruolo: 'PRODUTTORE' as const,
+        stato: 'DA_CONFERMARE' as const,
+        caricataIl: null,
+        confermataIl: null,
+        rilevataIl: '2026-12-04T10:00:00.000Z',
+        ...extra,
+      })
+      const q = (testid: string) =>
+        fixture.nativeElement.querySelector(`[data-testid="${testid}"]`) as HTMLElement | null
+
+      it('destinatario: compare «Restituisci la copia»; senza puoRestituire non compare', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({ copie: [], puoRestituire: true, ruoliDaConfermare: [] })
+        )
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-restituisci-copia')).toBeTruthy()
+      })
+
+      it('senza azioni possibili non compaiono ne «Restituisci» ne «Conferma»', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-restituisci-copia')).toBeNull()
+        expect(q('fir-detail-rentri-conferma-copia-produttore')).toBeNull()
+        expect(q('fir-detail-copie')).toBeNull()
+      })
+
+      it('un pulsante «Conferma la copia ricevuta» per ogni ruolo da confermare, con il ruolo se sono piu di uno', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({
+            copie: [copia(), copia({ id: 'c2', ruolo: 'TRASPORTATORE' })],
+            puoRestituire: false,
+            ruoliDaConfermare: ['PRODUTTORE', 'TRASPORTATORE'],
+          })
+        )
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-conferma-copia-produttore')?.textContent).toContain(
+          'Conferma la copia ricevuta (produttore)'
+        )
+        expect(q('fir-detail-rentri-conferma-copia-trasportatore')?.textContent).toContain(
+          'Conferma la copia ricevuta (trasportatore)'
+        )
+        expect(q('fir-detail-copie')?.textContent).toContain('da confermare')
+      })
+
+      it('con un solo ruolo l etichetta e «Conferma la copia ricevuta»; la sezione mostra le copie confermate e restituite', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({
+            copie: [
+              copia({
+                ruolo: 'DESTINATARIO',
+                stato: 'CARICATA',
+                caricataIl: '2026-12-04T09:00:00.000Z',
+              }),
+              copia({ id: 'c2', stato: 'CONFERMATA', confermataIl: '2026-12-04T11:00:00.000Z' }),
+              copia({ id: 'c3', ruolo: 'TRASPORTATORE' }),
+            ],
+            puoRestituire: false,
+            ruoliDaConfermare: ['TRASPORTATORE'],
+          })
+        )
+        fixture.detectChanges()
+        expect(q('fir-detail-rentri-conferma-copia-trasportatore')?.textContent?.trim()).toContain(
+          'Conferma la copia ricevuta'
+        )
+        expect(q('fir-detail-rentri-conferma-copia-trasportatore')?.textContent).not.toContain('(')
+        const sezione = q('fir-detail-copie')!.textContent!
+        expect(sezione).toContain('copia restituita all')
+        expect(sezione).toContain('presa visione confermata')
+      })
+
+      it('restituisci: chiama il servizio, ricarica le copie, pulsante di nuovo attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          of({ copia: copia({ ruolo: 'DESTINATARIO', stato: 'CARICATA' }), giaPresente: false })
+        )
+        rentriFirLifecycleService.copieFir.calls.reset()
+        component.restituisciCopiaRentri(firLegatoRentri)
+        expect(rentriFirLifecycleService.restituisciCopia).toHaveBeenCalledWith('fir-1')
+        expect(rentriFirLifecycleService.copieFir).toHaveBeenCalledWith('fir-1')
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('restituisci: errore dell ente (409) = messaggio, nessuna eccezione, pulsante attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: { codice: 'COPIA_RIFIUTATA_DALL_ENTE', message: "L'ente ha rifiutato la copia" },
+          }))
+        )
+        expect(() => component.restituisciCopiaRentri(firLegatoRentri)).not.toThrow()
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('conferma: passa il ruolo scelto e ricarica le copie; errore = pulsante di nuovo attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.confermaCopia.and.returnValue(
+          of({ copia: copia({ stato: 'CONFERMATA' }), giaConfermata: false })
+        )
+        rentriFirLifecycleService.copieFir.calls.reset()
+        component.confermaCopiaRentri(firLegatoRentri, 'TRASPORTATORE')
+        expect(rentriFirLifecycleService.confermaCopia).toHaveBeenCalledWith(
+          'fir-1',
+          'TRASPORTATORE'
+        )
+        expect(rentriFirLifecycleService.copieFir).toHaveBeenCalledWith('fir-1')
+        rentriFirLifecycleService.confermaCopia.and.returnValue(
+          throwError(() => ({ status: 409, error: { codice: 'COPIA_NON_DISPONIBILE' } }))
+        )
+        expect(() => component.confermaCopiaRentri(firLegatoRentri, 'PRODUTTORE')).not.toThrow()
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('il destinatario non si «conferma»: nessuna chiamata', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        component.confermaCopiaRentri(firLegatoRentri, 'DESTINATARIO')
+        expect(rentriFirLifecycleService.confermaCopia).not.toHaveBeenCalled()
+      })
+
+      it('«Controlla le copie» rilegge dall ente e aggiorna lo stato mostrato', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.aggiornaCopie.and.returnValue(
+          of({ copie: [copia()], puoRestituire: false, ruoliDaConfermare: ['PRODUTTORE'] })
+        )
+        component.aggiornaCopieRentri(firLegatoRentri)
+        expect(rentriFirLifecycleService.aggiornaCopie).toHaveBeenCalledWith('fir-1')
+        expect(component['copieFir']()?.ruoliDaConfermare).toEqual(['PRODUTTORE'])
+        expect(component['copiaInCorso']()).toBeNull()
+      })
+
+      it('un VIEWER vede lo stato delle copie (sola lettura locale) ma nessun pulsante verso l ente', () => {
+        setup({ role: 'VIEWER' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({
+            copie: [copia()],
+            puoRestituire: true,
+            ruoliDaConfermare: ['PRODUTTORE'],
+          })
+        )
+        rentriFirLifecycleService.copieFir.calls.reset()
+        fixture.detectChanges()
+        expect(rentriFirLifecycleService.copieFir).toHaveBeenCalledWith('fir-1')
+        expect(q('fir-detail-copie')).toBeTruthy()
+        expect(q('fir-detail-rentri-aggiorna-copie')).toBeNull()
+        expect(q('fir-detail-rentri-restituisci-copia')).toBeNull()
+        expect(q('fir-detail-rentri-conferma-copia-produttore')).toBeNull()
+      })
+    })
+
+    describe('xFIR (FIR in viaggio P9)', () => {
+      const versione = (extra: Record<string, unknown> = {}) => ({
+        id: 'x1',
+        numeroFir: 'BCDFG000001BC',
+        sha256: 'a'.repeat(64),
+        dimensione: 2048,
+        nomeFile: 'xFIR.zip',
+        statoFormulario: 'Accettato',
+        scaricatoIl: '2026-12-04T10:00:00.000Z',
+        origine: 'AUTOMATICO' as const,
+        validazione: null,
+        ...extra,
+      })
+
+      it('mostra il pulsante «Scarica xFIR» e l elenco delle versioni archiviate con l esito della validazione', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.xfirVersioni.and.returnValue(
+          of([
+            versione(),
+            versione({
+              id: 'x2',
+              validazione: {
+                valido: false,
+                messaggi: [{ codice_messaggio: 'firma non valida' }],
+                validatoIl: '2026-12-04T11:00:00.000Z',
+              },
+            }),
+          ])
+        )
+        fixture.detectChanges()
+        const html: HTMLElement = fixture.nativeElement
+        expect(html.querySelector('[data-testid="fir-detail-rentri-scarica-xfir"]')).toBeTruthy()
+        expect(html.querySelector('[data-testid="fir-detail-rentri-valida-xfir"]')).toBeTruthy()
+        const sezione = html.querySelector('[data-testid="fir-detail-xfir"]')
+        expect(sezione).toBeTruthy()
+        expect(sezione!.textContent).toContain('non ancora validato dall')
+        expect(sezione!.textContent).toContain('rifiutato dall')
+        expect(sezione!.textContent).toContain('firma non valida')
+        expect(sezione!.textContent).toContain('2,0 KB')
+      })
+
+      it('senza versioni archiviate la sezione non compare', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        expect(fixture.nativeElement.querySelector('[data-testid="fir-detail-xfir"]')).toBeNull()
+      })
+
+      it('scarica l xFIR come Blob con il nome dell ente e ricarica le versioni', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        const headers = new Map([['content-disposition', 'attachment; filename="xFIR-BCDFG.zip"']])
+        rentriFirLifecycleService.scaricaXfir.and.returnValue(
+          of({
+            status: 200,
+            body: new Blob(['PK']),
+            headers: { get: (n: string) => headers.get(n) ?? null },
+          } as any)
+        )
+        const anchor = { click: jasmine.createSpy('click'), href: '', download: '' }
+        spyOn(document, 'createElement').and.returnValue(anchor as unknown as HTMLAnchorElement)
+        spyOn(window.URL, 'createObjectURL').and.returnValue('blob:x')
+        spyOn(window.URL, 'revokeObjectURL')
+        rentriFirLifecycleService.xfirVersioni.calls.reset()
+
+        component.scaricaXfirRentri(firLegatoRentri)
+
+        expect(rentriFirLifecycleService.scaricaXfir).toHaveBeenCalledWith('fir-1')
+        expect(anchor.download).toBe('xFIR-BCDFG.zip')
+        expect(anchor.click).toHaveBeenCalled()
+        expect(rentriFirLifecycleService.xfirVersioni).toHaveBeenCalledWith('fir-1')
+        expect(component['xfirScaricamentoInCorso']()).toBe(false)
+      })
+
+      it('errore di scaricamento: messaggio leggibile, nessun download, pulsante di nuovo attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.scaricaXfir.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: { codice: 'XFIR_NON_TROVATO', message: "L'ente non trova il formulario" },
+          }))
+        )
+        spyOn(window.URL, 'createObjectURL')
+        expect(() => component.scaricaXfirRentri(firLegatoRentri)).not.toThrow()
+        expect(window.URL.createObjectURL).not.toHaveBeenCalled()
+        expect(component['xfirScaricamentoInCorso']()).toBe(false)
+      })
+
+      it('valida: esito valido ricarica le versioni e non mostra errori', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.validaXfir.and.returnValue(
+          of({ valido: true, messaggi: [], scaricatoOra: false, xfir: versione() })
+        )
+        rentriFirLifecycleService.xfirVersioni.calls.reset()
+        component.validaXfirRentri(firLegatoRentri)
+        expect(rentriFirLifecycleService.validaXfir).toHaveBeenCalledWith('fir-1')
+        expect(rentriFirLifecycleService.xfirVersioni).toHaveBeenCalledWith('fir-1')
+        expect(component['xfirValidazioneInCorso']()).toBe(false)
+      })
+
+      it('valida: l ente rifiuta l xFIR, oppure la validazione non conclude (409): nessuna eccezione, pulsante attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.validaXfir.and.returnValue(
+          of({
+            valido: false,
+            messaggi: [{ codice_messaggio: 'firma non valida' }],
+            scaricatoOra: false,
+            xfir: versione(),
+          })
+        )
+        expect(() => component.validaXfirRentri(firLegatoRentri)).not.toThrow()
+        rentriFirLifecycleService.validaXfir.and.returnValue(
+          throwError(() => ({ status: 409, error: { codice: 'XFIR_VALIDAZIONE_NON_CONCLUSA' } }))
+        )
+        expect(() => component.validaXfirRentri(firLegatoRentri)).not.toThrow()
+        expect(component['xfirValidazioneInCorso']()).toBe(false)
+      })
+
+      it('un VIEWER non vede i pulsanti xFIR verso l ente ma vede le versioni archiviate e puo riscaricarle', () => {
+        setup({ role: 'VIEWER' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.xfirVersioni.and.returnValue(of([versione()]))
+        rentriFirLifecycleService.xfirVersioni.calls.reset()
+        fixture.detectChanges()
+        const html: HTMLElement = fixture.nativeElement
+        expect(html.querySelector('[data-testid="fir-detail-rentri-scarica-xfir"]')).toBeNull()
+        expect(html.querySelector('[data-testid="fir-detail-rentri-valida-xfir"]')).toBeNull()
+        expect(rentriFirLifecycleService.xfirVersioni).toHaveBeenCalledWith('fir-1')
+        expect(html.querySelector('[data-testid="fir-detail-xfir-scarica-x1"]')).toBeTruthy()
+      })
+
+      it('riscarica una versione archiviata dall archivio locale, senza chiamare l ente', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.scaricaXfirArchiviato.and.returnValue(
+          of({
+            status: 200,
+            body: new Blob(['PK']),
+            headers: {
+              get: (n: string) =>
+                n === 'content-disposition' ? 'attachment; filename="xFIR-vecchio.zip"' : null,
+            },
+          } as any)
+        )
+        fixture.detectChanges()
+        spyOn(component as any, 'avviaDownloadBlob')
+        component.scaricaXfirArchiviato(firLegatoRentri, versione() as any)
+        expect(rentriFirLifecycleService.scaricaXfirArchiviato).toHaveBeenCalledWith('fir-1', 'x1')
+        expect(rentriFirLifecycleService.scaricaXfir).not.toHaveBeenCalled()
+        expect((component as any).avviaDownloadBlob).toHaveBeenCalledWith(
+          jasmine.any(Blob),
+          'xFIR-vecchio.zip'
+        )
+      })
+    })
+
     it("'Aggiorna lo stato' chiama /azioni ESPLICITAMENTE (azione utente) e ricarica il FIR", () => {
       setup({ role: 'OPERATOR' })
       firService.getFIRById.and.returnValue(of(firLegatoRentri))
@@ -2255,6 +2640,49 @@ describe('FirDetailComponent', () => {
       rentriFirLifecycleService.azioniDisponibili.and.returnValue(azioni(...operazioni))
       messageService = fixture.debugElement.injector.get(MessageService)
     }
+
+    it('C1: prima del pulsante dice con quale credenziale si firma (personale, azienda, o niente)', () => {
+      miaFirma = { presente: true, origine: 'PERSONA', finale: '123', verificataIl: null }
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      fixture.detectChanges()
+      expect(el().querySelector('[data-testid="fir-detail-firmerai-con"]')?.textContent).toContain(
+        'la tua credenziale personale'
+      )
+    })
+
+    it("C1: senza credenziale personale dice quella dell'azienda; senza nulla la riga non c'e", () => {
+      miaFirma = { presente: true, origine: 'AZIENDA', finale: '001', verificataIl: null }
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      fixture.detectChanges()
+      expect(el().querySelector('[data-testid="fir-detail-firmerai-con"]')?.textContent).toContain(
+        "la credenziale dell'azienda"
+      )
+      TestBed.resetTestingModule()
+      miaFirma = { presente: false, origine: 'NESSUNA', finale: null, verificataIl: null }
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      fixture.detectChanges()
+      expect(el().querySelector('[data-testid="fir-detail-firmerai-con"]')).toBeFalsy()
+    })
+
+    it("C1: il banner dell'attesa dice chi deve confermare", () => {
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      rentriFirLifecycleService.firmaInAttesa.and.returnValue(
+        of({
+          sessione: {
+            id: 's1',
+            tipoOperazione: 'PARTENZA',
+            scadenza: new Date(Date.now() + 90_000).toISOString(),
+            stato: 'IN_ATTESA' as const,
+            scaduta: false,
+            firmatario: { origine: 'PERSONA' as const, nome: 'Mario Rossi' },
+          },
+        })
+      )
+      fixture.detectChanges()
+      expect(
+        el().querySelector('[data-testid="fir-detail-firma-attesa-persona"]')?.textContent
+      ).toContain('Mario Rossi')
+    })
 
     it("il pulsante e il banner nascono SOLO dalle firme di partenza proposte dall'ente", () => {
       preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
@@ -3742,6 +4170,290 @@ describe('FirDetailComponent', () => {
       )
     })
   })
+  describe('Nuovo destinatario (FIR in viaggio P8)', () => {
+    const firLegato: FIR = {
+      ...baseFIR,
+      rentriSyncStatus: 'SYNCED',
+      rentriNumeroFir: 'RENTRI-000889',
+    }
+    const azioni = (...operazioni: string[]) =>
+      of({
+        stato: 'RespintoAccettatoParzialmente',
+        versione: 1,
+        azioni: operazioni.map(operazione => ({ operazione, verbo: operazione })),
+      })
+    const el = (): HTMLElement => fixture.nativeElement
+    const INDICA = '[data-testid="fir-detail-rentri-indica-nuovo-destinatario"]'
+    const BANNER_FIRMA = '[data-testid="fir-detail-firma-destinatario-successivo-banner"]'
+    const BANNER_VERIFICA = '[data-testid="fir-detail-destinatario-successivo-verifica"]'
+    const LISTA = '[data-testid="fir-detail-destinatari-successivi"]'
+    let messageService: MessageService
+
+    const eventoDestinatario = (esito: EventoFirRentri['esito']): EventoFirRentri => ({
+      id: 'ev-nd',
+      operazione: 'NuovoDestinatario',
+      esito,
+      payload: { codice_fiscale: '01234567890', denominazione: 'Recuperi Nord Srl' },
+      dettaglioEnte: null,
+      statoFormularioDopo: null,
+      utenteId: 'u1',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    })
+
+    function preparaFirLegato(role: string, fir: FIR, ...operazioni: string[]): void {
+      setup({ role })
+      firService.getFIRById.and.returnValue(of(fir))
+      rentriFirLifecycleService.azioniDisponibili.and.returnValue(azioni(...operazioni))
+      messageService = fixture.debugElement.injector.get(MessageService)
+    }
+
+    it("il pulsante «Nuovo destinatario» nasce SOLO dall'azione NuovoDestinatario dell'ente", () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario', 'Annotazione')
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeTruthy()
+      expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+    })
+
+    it('senza NuovoDestinatario fra le azioni (rifiuto accettato per intero) non compare', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'Annotazione')
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeFalsy()
+    })
+
+    it('un FIR non legato (cartaceo) non lo vede', () => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(baseFIR))
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeFalsy()
+    })
+
+    it('un VIEWER non lo vede', () => {
+      preparaFirLegato('VIEWER', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      expect(el().querySelector(INDICA)).toBeFalsy()
+    })
+
+    it('apertura del dialog: carica i destinatari dell anagrafica', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+
+      component.apriDialogNuovoDestinatario(firLegato)
+
+      expect(registryService.getDestinatari).toHaveBeenCalledWith(1, 100)
+      expect(component['destinatarioOpzioni']().map(d => d.id)).toEqual(['de-1', 'de-2'])
+      expect(component['destinatarioDialogVisible']()).toBeTrue()
+      expect(component.nuovoDestinatarioValido()).toBeFalse()
+    })
+
+    it('conferma: invia il destinatario scelto, chiude il dialog e ricarica', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        of({
+          operazione: 'NuovoDestinatario',
+          statoFormulario: 'FirmaDestinatarioSuccessivo',
+          destinatarioLocaleCreato: true,
+          destinatario: { denominazione: 'Recuperi Nord Srl', codiceFiscale: '01234567890' },
+        })
+      )
+      const aggiunge = spyOn(messageService, 'add')
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-1'
+
+      component.confermaNuovoDestinatario()
+
+      expect(rentriFirLifecycleService.indicaNuovoDestinatario).toHaveBeenCalledWith('fir-1', {
+        destinatarioId: 'de-1',
+      })
+      expect(component['destinatarioDialogVisible']()).toBeFalse()
+      expect(aggiunge).toHaveBeenCalledWith(
+        jasmine.objectContaining({
+          severity: 'success',
+          summary: 'Nuovo destinatario inviato a RENTRI',
+        })
+      )
+    })
+
+    it('copia locale non salvata: avviso (warn), l ente ha comunque registrato', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        of({
+          operazione: 'NuovoDestinatario',
+          statoFormulario: null,
+          destinatarioLocaleCreato: false,
+          destinatario: { denominazione: 'X', codiceFiscale: '1' },
+        })
+      )
+      const aggiunge = spyOn(messageService, 'add')
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-2'
+      component.confermaNuovoDestinatario()
+      expect(aggiunge).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'warn' }))
+    })
+
+    it('errore dell ente: il messaggio resta nel dialog e la scelta non si perde', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        throwError(() => ({
+          error: { codice: 'NUOVO_DESTINATARIO_RENTRI_RIFIUTATO', message: "L'ente ha rifiutato." },
+        }))
+      )
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-1'
+
+      component.confermaNuovoDestinatario()
+
+      expect(component['destinatarioDialogVisible']()).toBeTrue()
+      expect(component['destinatarioErrore']()).toContain("L'ente ha rifiutato")
+      expect(component['ndDestinatarioId']).toBe('de-1')
+    })
+
+    it('esito incerto: il dialog si chiude, avviso di verifica, nessun secondo invio', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'NuovoDestinatario')
+      fixture.detectChanges()
+      rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
+        throwError(() => ({
+          error: {
+            codice: 'NUOVO_DESTINATARIO_ESITO_INCERTO',
+            message: 'Non sappiamo se l’ente ha registrato il nuovo destinatario.',
+          },
+        }))
+      )
+      const aggiunge = spyOn(messageService, 'add')
+      component.apriDialogNuovoDestinatario(firLegato)
+      component['ndDestinatarioId'] = 'de-1'
+
+      component.confermaNuovoDestinatario()
+
+      expect(component['destinatarioDialogVisible']()).toBeFalse()
+      expect(aggiunge).toHaveBeenCalledWith(
+        jasmine.objectContaining({
+          severity: 'warn',
+          summary: 'Esito del nuovo destinatario da verificare',
+        })
+      )
+      expect(rentriFirLifecycleService.indicaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
+    it('banner di firma: nasce SOLO se l ente propone la firma per questa azienda; il pulsante firma', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaDestinatarioSuccessivo')
+      rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(
+        of({
+          destinatari: [
+            {
+              ordine: 1,
+              denominazione: 'Recuperi Nord Srl',
+              codiceFiscale: '01234567890',
+              numIscrSito: null,
+              indirizzo: null,
+              annullato: false,
+              creatoIl: '2026-12-01T10:00:00.000Z',
+            },
+          ],
+        })
+      )
+      rentriFirLifecycleService.firmaNuovoDestinatario.and.returnValue(
+        of({ esito: 'COMPLETATA', statoFormulario: 'InserimentoAccettazione' } as any)
+      )
+      fixture.detectChanges()
+
+      const banner = el().querySelector(BANNER_FIRMA)
+      expect(banner).toBeTruthy()
+      expect(banner?.textContent).toContain('Recuperi Nord Srl')
+      ;(
+        el().querySelector(
+          '[data-testid="fir-detail-firma-destinatario-successivo"] button'
+        ) as HTMLButtonElement | null
+      )?.click()
+      expect(rentriFirLifecycleService.firmaNuovoDestinatario).toHaveBeenCalledWith('fir-1')
+    })
+
+    it('senza la firma fra le azioni il banner non c e (la decide l ente, non la UI)', () => {
+      preparaFirLegato('OPERATOR', firLegato, 'Annotazione')
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+    })
+
+    it('«Verifica con l ente» compare con l ultimo invio senza esito e chiude con PRESENTE', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.eventi.and.returnValue(
+        of({ eventi: [eventoDestinatario('INCERTA')] })
+      )
+      rentriFirLifecycleService.verificaNuovoDestinatario.and.returnValue(
+        of({ operazione: 'NuovoDestinatario', esito: 'PRESENTE', destinatarioLocaleCreato: true })
+      )
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_VERIFICA)).toBeTruthy()
+
+      const aggiunge = spyOn(messageService, 'add')
+      component.verificaNuovoDestinatario(firLegato)
+
+      expect(rentriFirLifecycleService.verificaNuovoDestinatario).toHaveBeenCalledWith('fir-1')
+      expect(aggiunge).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'success' }))
+    })
+
+    it('con l invio gia accettato o rifiutato non c e nulla da verificare', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.eventi.and.returnValue(
+        of({ eventi: [eventoDestinatario('ACCETTATA')] })
+      )
+      fixture.detectChanges()
+      expect(el().querySelector(BANNER_VERIFICA)).toBeFalsy()
+    })
+
+    it('elenco: il destinatario di partenza resta e i successivi si mostrano in ordine, gli annullati come traccia', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(
+        of({
+          destinatari: [
+            {
+              ordine: 1,
+              denominazione: 'Primo Srl',
+              codiceFiscale: '01234567890',
+              numIscrSito: null,
+              indirizzo: 'Via Roma 1',
+              annullato: true,
+              creatoIl: '2026-12-01T10:00:00.000Z',
+            },
+            {
+              ordine: 2,
+              denominazione: 'Secondo Srl',
+              codiceFiscale: '09876543210',
+              numIscrSito: null,
+              indirizzo: null,
+              annullato: false,
+              creatoIl: '2026-12-01T11:00:00.000Z',
+            },
+          ],
+        })
+      )
+      fixture.detectChanges()
+
+      const sezione = el().querySelector(LISTA)
+      expect(sezione?.textContent).toContain('Impianto SRL')
+      expect(sezione?.textContent).toContain('Primo Srl')
+      expect(sezione?.textContent).toContain('annullato prima della firma')
+      expect(sezione?.textContent).toContain('Secondo Srl')
+    })
+
+    it('senza destinatari successivi la sezione non c e', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      fixture.detectChanges()
+      expect(el().querySelector(LISTA)).toBeFalsy()
+    })
+
+    it('lo storico nomina il nuovo destinatario e la sua firma', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      fixture.detectChanges()
+      expect(component.etichettaEvento('NuovoDestinatario')).toBe('Nuovo destinatario indicato')
+      expect(component.etichettaEvento('AcquisizioneFirmaDestinatarioSuccessivo')).toBe(
+        'Nuovo destinatario firmato'
+      )
+    })
+  })
+
   describe('Trasbordo parziale (FIR in viaggio P7)', () => {
     const firLegato: FIR = {
       ...baseFIR,

@@ -13,6 +13,7 @@ import {
   BadRequestException,
   UnauthorizedException,
   ConflictException,
+  UnprocessableEntityException,
 } from '@nestjs/common'
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger'
 import { Response } from 'express'
@@ -1187,6 +1188,15 @@ export class RentriFirLifecycleController {
       if (rule && RULE_CONFLITTO.has(rule)) {
         return new ConflictException({
           statusCode: 409,
+          codice: rule,
+          message: error.metadata?.details ?? error.message,
+        })
+      }
+      // C1: l'ente non considera piu' attiva la credenziale PERSONALE di chi firma. Mai ricadere su
+      // quella dell'azienda: serve ricollegare la persona (422 con codice stabile per il FE).
+      if (rule === 'CREDENZIALE_PERSONA_NON_ATTIVA') {
+        return new UnprocessableEntityException({
+          statusCode: 422,
           codice: rule,
           message: error.metadata?.details ?? error.message,
         })

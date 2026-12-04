@@ -50,6 +50,33 @@ import { AppModule } from '../../app.module'
 import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-case'
 import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
 import { RentriTrasbordoParzialeController } from '../../api/rentri/rentri-trasbordo-parziale.controller'
+import { NuovoDestinatarioRentriUseCase } from './nuovo-destinatario-rentri.use-case'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
+import { RentriNuovoDestinatarioController } from '../../api/rentri/rentri-nuovo-destinatario.controller'
+import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
+import { ValidaXfirUseCase } from './valida-xfir.use-case'
+import { ElencaXfirUseCase } from './elenca-xfir.use-case'
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { IXfirRentriRepository } from './xfir-rentri.port'
+import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
+import { ICopieRentriRepository } from './copie-rentri.port'
+import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
+import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
+import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
+import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
+import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
+import { ITrasmissioniRentriRepository } from './trasmissioni-rentri.port'
+import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
+import { AnnullaTrasmissioneFirUseCase } from './annulla-trasmissione-fir.use-case'
+import { LeggiTrasmissioniFirUseCase } from './leggi-trasmissioni-fir.use-case'
+import { ElencaFirPericolosiDaTrasmettereUseCase } from './elenca-fir-pericolosi-da-trasmettere.use-case'
+import { RentriTrasmissioniController } from '../../api/rentri/rentri-trasmissioni.controller'
+import { RentriCopieCartaceeController } from '../../api/rentri/rentri-copie-cartacee.controller'
+import { ICopieCartaceeRentriRepository } from './copie-cartacee-rentri.port'
+import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
+import { AggiornaCopieCartaceeRentriUseCase } from './aggiorna-copie-cartacee-rentri.use-case'
+import { ConfermaCopiaCartaceaUseCase } from './conferma-copia-cartacea.use-case'
+import { ScaricaCopiaCartaceaUseCase } from './scarica-copia-cartacea.use-case'
 
 /**
  * DI smoke test per RentriSyncModule (R0 Task 4).
@@ -152,6 +179,40 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(TrasbordoParzialeRentriUseCase)).toBeDefined()
     expect(moduleRef.get(ITrasbordoParzialeRepository)).toBeDefined()
     expect(moduleRef.get(RentriTrasbordoParzialeController)).toBeDefined()
+    // FIR in viaggio P8: nuovo destinatario dopo un respingimento.
+    expect(moduleRef.get(NuovoDestinatarioRentriUseCase)).toBeDefined()
+    expect(moduleRef.get(IDestinatariSuccessiviRepository)).toBeDefined()
+    expect(moduleRef.get(RentriNuovoDestinatarioController)).toBeDefined()
+    // FIR in viaggio P9: xFIR collegato al flusso.
+    expect(moduleRef.get(ScaricaXfirUseCase)).toBeDefined()
+    expect(moduleRef.get(ValidaXfirUseCase)).toBeDefined()
+    expect(moduleRef.get(ElencaXfirUseCase)).toBeDefined()
+    expect(moduleRef.get(ArchiviaXfirAEsitoFinale)).toBeDefined()
+    expect(moduleRef.get(IXfirRentriRepository)).toBeDefined()
+    expect(moduleRef.get(RentriXfirController)).toBeDefined()
+    // FIR in viaggio P10: quarta copia digitale.
+    expect(moduleRef.get(ICopieRentriRepository)).toBeDefined()
+    expect(moduleRef.get(CaricaQuartaCopiaUseCase)).toBeDefined()
+    expect(moduleRef.get(AggiornaCopieRentriUseCase)).toBeDefined()
+    expect(moduleRef.get(ConfermaCopiaRicevutaUseCase)).toBeDefined()
+    expect(moduleRef.get(LeggiCopieFirUseCase)).toBeDefined()
+    expect(moduleRef.get(RentriCopieController)).toBeDefined()
+    // FIR in viaggio P12: trasmissione dei dati dei FIR pericolosi.
+    expect(moduleRef.get(ITrasmissioniRentriRepository)).toBeDefined()
+    expect(moduleRef.get(TrasmettiFirPericolosoUseCase)).toBeDefined()
+    expect(moduleRef.get(AnnullaTrasmissioneFirUseCase)).toBeDefined()
+    expect(moduleRef.get(LeggiTrasmissioniFirUseCase)).toBeDefined()
+    expect(moduleRef.get(ElencaFirPericolosiDaTrasmettereUseCase)).toBeDefined()
+    expect(moduleRef.get(RentriTrasmissioniController)).toBeDefined()
+    // FIR in viaggio P11: copie cartacee.
+    expect(moduleRef.get(ICopieCartaceeRentriRepository)).toBeDefined()
+    expect(moduleRef.get(CaricaCopiaCartaceaUseCase)).toBeDefined()
+    expect(moduleRef.get(AggiornaCopieCartaceeRentriUseCase)).toBeDefined()
+    expect(moduleRef.get(ConfermaCopiaCartaceaUseCase)).toBeDefined()
+    expect(moduleRef.get(ScaricaCopiaCartaceaUseCase)).toBeDefined()
+    expect(moduleRef.get(RentriCopieCartaceeController)).toBeDefined()
+    // Il job deve ricevere davvero lo use case delle copie (e' `@Optional()`: senza wiring non si aggiornerebbero mai).
+    expect((moduleRef.get(RentriRiconciliazioneJob) as any).aggiornaCopie).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
     // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
     // per un figlio nulla viene accodato.

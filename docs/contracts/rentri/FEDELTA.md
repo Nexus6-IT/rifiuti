@@ -389,7 +389,7 @@ test né contro i messaggi di commit.
 | 4 | Legare **`sub`/`iss`** a un elenco di soggetti accreditati | **parziale** | Solo `sub` è confrontato con `soggetti-accreditati.ts`. `iss` è **richiesto ma mai verificato**: un token con `iss: "chiunque-mai-visto"` e `sub: "operatore-test"` è accettato (`{valido:true}`). In ModI l'`iss` è l'identità del fruitore ed è la chiave su cui l'ente applica il ban 423: resta una stringa libera. |
 | 5 | Copertura xFIR nei due versi (riferimento pendente, copertura vacua) | **chiuso** | `verificaCopertura` rifiuta i `Reference` verso file assenti e i container privi di XML; entrambi i casi di §3.5 sono ora invalidi. |
 | 6 | Verificare `DigestValue` e la firma crittografica | **parziale** | Digest e `SignatureValue` sono ora verificati davvero (casi negativi riprodotti). Restano tre buchi: (a) la firma è calcolata sui **byte grezzi** della sottostringa `<ds:SignedInfo>` — limite dichiarato, ma implica che qualunque differenza di serializzazione XML rispetto a un firmatario reale produca un falso negativo, e che la fake non sia confrontabile con un validatore ETSI; (b) **nessuna ancora di fiducia per il firmatario**: un certificato autofirmato a 1024 bit generato al momento produce `{valido:true}` — è lo stesso difetto di §3.4, spostato dal livello di autenticazione a quello della firma, cioè esattamente l'oggetto di P3; (c) `CanonicalizationMethod`/`SignatureMethod`/`DigestMethod` non sono né richiesti né letti: SHA-256 è assunto, e un `SignedInfo` che non li dichiara affatto (come quello prodotto dall'aiuto di test) è accettato. |
-| 7 | Esporre `POST /xfir/valida` e `/{numero_fir}/xfir` | **chiuso** | entrambe registrate: 202 + `TransazioneModel` uuid + `Location`; 400 `problem+json` su corpo non conforme a `ValidaXfirModel`/`UploadXfirModel`; esito consultabile via `/result` con `errore`/`validazione`. Restano fuori: `GET /{numero_fir}/xfir` (Download xFIR, **404 di rotta**) e la coerenza fra `numero_fir` del path e contenuto del container, richiesta dal contratto. |
+| 7 | Esporre `POST /xfir/valida` e `/{numero_fir}/xfir` | **chiuso** | entrambe registrate: 202 + `TransazioneModel` uuid + `Location`; 400 `problem+json` su corpo non conforme a `ValidaXfirModel`/`UploadXfirModel`; esito consultabile via `/result` con `errore`/`validazione`. Restano fuori: `GET /{numero_fir}/xfir` (Download xFIR, **404 di rotta** fino al 2026-12-04, poi esposto: v. §8.8) e la coerenza fra `numero_fir` del path e contenuto del container, richiesta dal contratto. |
 
 **Conteggio: 11 punti chiusi su 15, 4 parziali, 0 non chiusi.** Nessuno dei 15 è risultato «solo
 dichiarato»: ogni correzione ha un riscontro comportamentale, non solo un test verde.
@@ -789,6 +789,137 @@ consentita».
 Da chiedere alla demo: se l'ente esige che il figlio esista PRIMA della dichiarazione sull'origine (l'ordine di
 WasteFlow: figlio, poi trasbordo) o se lo crea lui; chi firma davvero; lo stato dell'origine dopo la firma; se
 `quantita_residua` aggiorna la quantita' dell'origine nel dettaglio.
+
+### 8.7 Nuovo destinatario (2026-12-01, FIR in viaggio, P8)
+
+`destinatario` completato con successo da `RespintoAccettatoParzialmente`: il formulario passa a
+`FirmaDestinatarioSuccessivo` e la fake ricorda lo stato di prima (`pendingOperazione` di tipo
+`NuovoDestinatario`); `acquisizione-firma` completata porta a `InserimentoAccettazione` (il nuovo destinatario
+puo' accettare); `reset` in `FirmaDestinatarioSuccessivo` toglie il destinatario non firmato e torna a
+`RespintoAccettatoParzialmente`; `rollback-firma` lo riporta a non firmato e a `FirmaDestinatarioSuccessivo`.
+Il corpo e' un `oneOf` validato con `DatiDestinatarioFormularioModel` e `DatiDestinatarioFormularioSitoModel`
+(entrambe le forme, mai tutte e due).
+
+Accettazione successiva: con almeno un destinatario successivo FIRMATO, `accettazione` porta a
+`FirmaAccettazioneSuccessiva` (non `FirmaAccettazione`); la firma chiude a `Accettato`, oppure a
+`RespintoAccettatoParzialmente` se il nuovo destinatario respinge a sua volta: in quel caso `NuovoDestinatario` e'
+di nuovo proposto e il dettaglio conserva TUTTI i destinatari successivi. Una `accettazione` senza destinatari
+successivi resta in `FirmaAccettazione` (nessuna regressione).
+
+Nel dettaglio (`GET /{numero_fir}`): `dati_destinazioni_successive` (`DatiDestinazioniSuccessiveResultModel[]`), un
+**ELENCO**, una voce per ogni nuovo destinatario: `{ destinatario, accettazione, dati_firma }`. `destinatario` e'
+il corpo cosi' com'e' (la fake non lo arricchisce come `DatiDestinatarioSuccessivoResultModel`), `accettazione`
+resta `null` finche' il nuovo destinatario non ha accettato e firmato, `dati_firma` e' quello dei DATI del
+destinatario (non dell'accettazione). **Il campo `dati_firma` non e' nel contratto**: e' una scorciatoia della fake
+per sapere quale voce e' firmata, come per le soste tecniche.
+
+Chi firma: la descrizione dello stato (`FirmaDestinatarioSuccessivo`) dice «firma dei dati del nuovo destinatario
+inseriti da parte del trasportatore che ha in carico il rifiuto»; chi puo' invece indicarlo e' «un'utenza con
+visibilita' sul produttore o sul trasportatore che ha in carico il rifiuto». La fake non distingue i soggetti: in
+WasteFlow chi puo' firmare lo decide `/azioni`.
+
+Divergenze permissive (da verificare alla demo): non e' modellata la regola «in caso esista una copia del FIR
+digitale gia' restituita con accettazione totale, l'operazione non e' consentita»; il destinatario successivo puo'
+coincidere con quello di partenza o con uno precedente; `FirmaAccettazioneSuccessiva` e' dedotta dal NOME dello
+stato.
+
+Da chiedere alla demo: lo stato dopo la firma dei dati del nuovo destinatario (qui `InserimentoAccettazione`, ipotesi
+dedotta); chi firma davvero quando a indicarlo e' il produttore; se la firma dei dati e quella dell'accettazione
+successiva siano due firme distinte (qui si'); cosa mostra il dettaglio per un destinatario successivo.
+
+### 8.8 Download xFIR (2026-12-04, FIR in viaggio, P9)
+
+`GET /formulari/v1.0/{numero_fir}/xfir` (formulari.yaml righe 2625-2680) era un **404 di rotta** (§5.2 punto 7): ora la
+fake lo espone. Sincrono, `DownloadableBaseResponse` (`nome_file`, `mime` `application/zip`, `content` base64).
+Il container ASiC-E (`src/xfir/costruisci-xfir-fake.ts`) contiene UN documento `formulario.xml` (numero FIR, stato,
+versione) e UNA firma XAdES detached RSA di prova che lo copre: **passa il validatore della fake** (`POST /xfir/valida`
+e `/{numero_fir}/xfir` di upload). I byte sono **deterministici** a stato e versione invariati (date dello ZIP fisse,
+firma PKCS#1 v1.5), e **cambiano con lo stato**: come l'xFIR vero, che cambia a ogni firma. 404 se il formulario non
+esiste, 400 per un numero FIR non conforme o un `identificativo_destinatario` oltre i 20 caratteri.
+
+`identificativo_destinatario` rende l'xFIR «parziale»: la fake aggiunge `filtro_destinatario` al documento ma **non
+filtra le firme davvero** e non verifica che l'identificativo sia di un destinatario del FIR.
+
+Divergenze: il contenuto non ha nulla del formulario vero (nessun dato di partenza, trasporto, firme per soggetto);
+firmatario unico e autofirmato (nessuna ancora di fiducia, N2); l'autorizzazione per soggetto (riga 2630) non e'
+modellata.
+
+Da chiedere alla demo: il nome e il contenuto reali dell'xFIR scaricato (struttura ASiC-E, quanti documenti, quante
+firme); se l'xFIR di un FIR non ancora firmato e' gia' disponibile o risponde 404/204; la dimensione tipica rispetto al
+limite di 3 MB; cosa restituisce `identificativo_destinatario` per un destinatario successivo.
+
+### 8.9 Quarta copia digitale (2026-12-04, FIR in viaggio, P10)
+
+Le rotte `copia-digitale` c'erano gia' (§ copie); P10 le rende piu' fedeli per il ciclo completo:
+
+- **Precondizioni del caricamento** (formulari.yaml r. 3731): con un formulario noto alla fake, uno stato diverso da
+  `Accettato`/`RespintoAccettatoParzialmente` risponde 400 `problem+json`; lo stesso xFIR per lo stesso formulario e la
+  stessa unita' locale risponde 400 (la «gia caricata» che il client risolve cercando la copia esistente). **Senza un
+  formulario seminato il caricamento resta permissivo** (come prima). Non verificati: che l'unita' locale sia di
+  recupero, smaltimento o centro di raccolta, e che sia il destinatario del formulario (la fake non ha il registro).
+- **A chi e' disponibile**: produttore, trasportatori e intermediari, letti da `soggetti_cf` del formulario (ricavato da
+  `dati_partenza` alla creazione; il canale `/__controllo/formulario` puo' impostarlo). Non dall'xFIR (nessun parser).
+- **Elenco per soggetto** (`conferma/{cf}`): il soggetto e' uno dei tre ruoli, `ruolo=` restringe, `confermate=` vale
+  per TUTTI i ruoli del soggetto (due ruoli = due conferme). Nell'elenco i soggetti usano `identificativo` (schema
+  `CopiaDigitaleRuoloItemResult`), nel dettaglio `codice_fiscale`; `data_conferma` e' quella del ruolo.
+- **Conferma** `PUT conferma/{num_iscr_sito}/{id}?ruolo=`: una per ruolo (`ruolo|num_iscr_sito`); `respingi=true` la
+  toglie. Divergenza: la fake non incrocia `num_iscr_sito` e codice fiscale, quindi chiunque puo' confermare un ruolo.
+- **Canale di controllo**: `/__controllo/copie/completamento-automatico {attivo}` (la transazione di caricamento si
+  chiude subito con `esito.identificativo`; di default resta «in elaborazione») e `/__controllo/copie/azzera`.
+
+Da chiedere alla demo: il messaggio esatto del 400 per una copia gia' caricata; se `is_confermata` e `data_conferma`
+per ruolo coincidono con quanto qui; se l'identificativo del soggetto nell'elenco e' sempre il codice fiscale o puo'
+essere il numero di iscrizione; la tempistica con cui la copia diventa disponibile a produttore e trasportatori.
+
+### 8.10 Trasmissione dei dati dei FIR pericolosi (2026-12-04, FIR in viaggio, P12)
+
+Le rotte `trasmissioni/operatore/...` c'erano gia'; P12 le rende utilizzabili per il ciclo completo estrazione, invio,
+annullamento:
+
+- **`estrai` si conclude subito per un formulario NOTO alla fake**: l'xFIR e' validato come da `xfir/valida` e l'esito
+  (`tipo: EstrazioneDatiXfir`, `esito.formulario` = `DatiTrasmissioneFormularioModel`) e' subito disponibile. Con un xFIR
+  non valido l'esito ha `errore: true`, i messaggi in `validazione` e `esito.formulario: null`. Per un formulario
+  SCONOSCIUTO resta «in elaborazione» e lo conclude solo il canale di controllo (comportamento precedente). Divergenza:
+  l'ente vero estrae i dati dallo ZIP; la fake non lo apre.
+- **I dati estratti sono ricostruiti, non letti dall'xFIR** (`dominio/estrazione-dati-xfir.ts`): numero FIR, codice EER,
+  data di creazione e codici fiscali (`soggetti_cf`, ora con anche il destinatario; `codice_eer` e `data_emissione` si
+  ricavano da `dati_partenza` alla creazione e il canale `/__controllo/formulario` li puo' impostare). Denominazioni,
+  indirizzo e stato fisico sono segnaposto validi per lo schema. Un codice EER con asterisco aggiunge
+  `caratteristiche_pericolo: ['HP04']`. Il corpo supera `validaTrasmissioneDati`, cioe' la rotta di invio lo accetta.
+- **Trasmissioni ripetute annullano e sostituiscono** (r. 5302): una nuova trasmissione dello stesso numero FIR e della
+  stessa unita' locale porta le precedenti ancora `Attivo` a `Annullato`. Unita' locali diverse non si toccano.
+- **Non modellato**: che `num_iscr_sito` sia uno dei soggetti del formulario, e la vidimazione al trasportatore per la
+  trasmissione «per conto del produttore» (la fake non ha il registro: la verifica sta nel backend, sulla scorta
+  vidimata dell'azienda).
+
+Da chiedere alla demo: la risposta di `estrai` per un FIR gia' trasmesso, per uno non firmato e per uno non pericoloso;
+se l'ente rifiuta un `num_iscr_sito` che non e' fra i soggetti; il messaggio esatto del 400 di `annulla` per una
+trasmissione gia' annullata (il backend lo tratta come «gia' annullata» e allinea il registro locale); se la
+sostituzione annulla davvero le precedenti o le tiene entrambe.
+
+### 8.11 Copie cartacee (2026-12-04, FIR in viaggio, P11)
+
+Le rotte `copia-cartacea` c'erano gia' (§ copie); P11 aggiunge le condizioni che l'ente applica e il modo di provare
+la visibilita' per un altro trasportatore:
+
+- **Condizioni del caricamento** (formulari.yaml r. 3001): il file e' accettato solo se e' PDF, JPG o PNG **dai primi
+  byte** (il `mime` dichiarato deve coincidere), non e' vuoto e non supera 5 MB (esattamente 5 MB passa); la
+  `data_emissione` non puo' essere futura; se il formulario e' `Accettato` e per lo stesso numero c'e' gia' una copia
+  digitale, la cartacea risponde 400 `problem+json`. **Non verificato**: che la vidimazione del FIR non sia annullata
+  (la fake non conserva i numeri vidimati degli altri operatori) e che l'unita' locale sia di un trasportatore.
+- **Completamento**: come per la digitale, di default la transazione resta «in elaborazione»; con
+  `/__controllo/copie/completamento-automatico {attivo:true}` si chiude subito con `esito.identificativo`.
+- **Copia di un altro trasportatore**: `POST /__controllo/copie/cartacea` (numero FIR, produttore, trasportatori,
+  intermediari, file facoltativo) crea una copia come se l'avesse caricata un altro operatore, cosi' un test puo'
+  provarne la visibilita' al produttore. `/__controllo/copie/azzera` svuota anche le cartacee.
+- **Conferma**: `PUT conferma/{cf}` col corpo `{identificativo, ruolo, num_iscr_sito?, respingi?}`. Divergenza: la
+  conferma e' tenuta **per codice fiscale** e non per ruolo, quindi un soggetto che e' produttore e trasportatore della
+  stessa copia ha una sola conferma (e `data_conferma` compare su entrambi i ruoli). `respingi: true` toglie la conferma
+  e, senza una conferma precedente di quel soggetto, risponde 400 (nel contratto annulla una conferma precedente; il backend non lo chiede mai su una copia non confermata). Da provare sulla demo cosa risponde l'ente reale.
+
+Da chiedere alla demo: il messaggio esatto del 400 per la copia digitale gia' caricata, e se l'ente verifica davvero la
+vidimazione annullata; cosa risponde `respingi` su una copia mai confermata; se `data_conferma` e' per ruolo o per
+soggetto; se il trasportatore che carica compare anche fra i destinatari della copia; i tempi del completamento.
 
 ## 9. Registri dell'operatore (2026-11-19, piano `2026-11-18-registro-eregi.md`, E1)
 

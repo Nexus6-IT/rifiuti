@@ -1,0 +1,189 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common'
+import { RentriCopieController } from './rentri-copie.controller'
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator'
+import { DomainException } from '../../domain/shared/domain-exception'
+import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+
+/** FIR in viaggio P10 — rotte della quarta copia digitale: ruolo effettivo, viste senza id interni, errori con `codice`. */
+describe('RentriCopieController', () => {
+  const REQ = { user: { id: 'u1', role: 'ADMIN', tenantId: 'A', email: 'mario@azienda.it' } }
+  const ruolo = { ruoloEffettivo: jest.fn() }
+  const carica = { execute: jest.fn() }
+  const aggiorna = { execute: jest.fn() }
+  const conferma = { execute: jest.fn() }
+  const leggi = { execute: jest.fn() }
+  const copie = { elencaDaConfermare: jest.fn() }
+  let controller: RentriCopieController
+
+  const copia = (over: Record<string, unknown> = {}) => ({
+    id: 'c1',
+    tenantId: 'B',
+    firId: 'f',
+    numeroFir: 'N',
+    ruolo: 'PRODUTTORE',
+    stato: 'DA_CONFERMARE',
+    identificativoEnte: 'ente-1',
+    numIscrSito: 'OP',
+    xfirSha256: 'a'.repeat(64),
+    caricataIl: null,
+    confermataIl: null,
+    rilevataIl: new Date('2026-12-01'),
+    aggiornataIl: new Date('2026-12-01'),
+    ...over,
+  })
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    ruolo.ruoloEffettivo.mockResolvedValue('OPERATOR')
+    controller = new RentriCopieController(
+      carica as any,
+      aggiorna as any,
+      conferma as any,
+      leggi as any,
+      copie as any,
+      { setContext: jest.fn(), debug: jest.fn(), error: jest.fn() } as any,
+      ruolo as any
+    )
+  })
+
+  it('GET :id/copie: vista senza tenant, identificativo dell ente ne hash', async () => {
+    leggi.execute.mockResolvedValue({
+      copie: [copia()],
+      puoRestituire: false,
+      ruoliDaConfermare: ['PRODUTTORE'],
+    })
+    const r = await controller.copieDelFir('f', 'B')
+    expect(r.copie[0]).not.toHaveProperty('tenantId')
+    expect(r.copie[0]).not.toHaveProperty('identificativoEnte')
+    expect(r.copie[0]).not.toHaveProperty('xfirSha256')
+    expect(r).toMatchObject({ puoRestituire: false, ruoliDaConfermare: ['PRODUTTORE'] })
+  })
+
+  it('GET copie/da-confermare: elenco con il firId', async () => {
+    copie.elencaDaConfermare.mockResolvedValue([copia()])
+    const r = await controller.daConfermare('B')
+    expect(r).toHaveLength(1)
+    expect(r[0].firId).toBe('f')
+  })
+
+  it('POST restituisci: ruolo effettivo, note allo use case, vista della copia', async () => {
+    carica.execute.mockResolvedValue({ copia: copia({ ruolo: 'DESTINATARIO' }), giaPresente: true })
+    const r = await controller.restituisci('f', 'B', 'u1', REQ, { note: 'ok' })
+    expect(carica.execute).toHaveBeenCalledWith({ firId: 'f', tenantId: 'B', note: 'ok' })
+    expect(r.giaPresente).toBe(true)
+    expect(r.copia.ruolo).toBe('DESTINATARIO')
+  })
+
+  it('POST conferma: passa il ruolo', async () => {
+    conferma.execute.mockResolvedValue({
+      copia: copia({ stato: 'CONFERMATA' }),
+      giaConfermata: false,
+    })
+    const r = await controller.conferma('f', 'B', 'u1', REQ, { ruolo: 'TRASPORTATORE' })
+    expect(conferma.execute).toHaveBeenCalledWith({
+      firId: 'f',
+      tenantId: 'B',
+      ruolo: 'TRASPORTATORE',
+    })
+    expect(r.copia.stato).toBe('CONFERMATA')
+  })
+
+  it('POST aggiorna: legge dall ente e restituisce le copie aggiornate', async () => {
+    leggi.execute.mockResolvedValue({ copie: [], puoRestituire: true, ruoliDaConfermare: [] })
+    aggiorna.execute.mockResolvedValue({})
+    await controller.aggiorna('f', 'B', REQ)
+    expect(aggiorna.execute).toHaveBeenCalledWith('B', { firId: 'f' })
+  })
+
+  it('consulente VIEWER nell azienda selezionata: 403 e nessuna chiamata', async () => {
+    ruolo.ruoloEffettivo.mockResolvedValue('VIEWER')
+    await expect(controller.restituisci('f', 'B', 'u1', REQ, {})).rejects.toBeInstanceOf(
+      ForbiddenException
+    )
+    await expect(
+      controller.conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+    ).rejects.toBeInstanceOf(ForbiddenException)
+    await expect(controller.aggiorna('f', 'B', REQ)).rejects.toBeInstanceOf(ForbiddenException)
+    expect(carica.execute).not.toHaveBeenCalled()
+    expect(conferma.execute).not.toHaveBeenCalled()
+    expect(aggiorna.execute).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'COPIA_STATO_NON_AMMESSO',
+    'COPIA_SOLO_DESTINATARIO',
+    'COPIA_RIFIUTATA_DALL_ENTE',
+    'COPIA_NON_CONSENTITA',
+    'COPIA_NON_DISPONIBILE',
+    'UNITA_LOCALE_MANCANTE',
+    'XFIR_NON_DISPONIBILE',
+  ])('%s: 409 con codice stabile', async codice => {
+    carica.execute.mockRejectedValue(DomainException.businessRuleViolation(codice, 'Spiegazione'))
+    const e: any = await controller.restituisci('f', 'B', 'u1', REQ, {}).catch(x => x)
+    expect(e).toBeInstanceOf(ConflictException)
+    expect(e.getResponse()).toMatchObject({ codice, message: 'Spiegazione' })
+  })
+
+  it('FIR bloccato all invio: 409 con il codice dedicato; FIR assente: 404', async () => {
+    conferma.execute.mockRejectedValue(new FirBloccatoAllInvioError('f', 'importato'))
+    const e: any = await controller
+      .conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+      .catch(x => x)
+    expect(e).toBeInstanceOf(ConflictException)
+    expect(e.getResponse().codice).toBe(FirBloccatoAllInvioError.CODICE)
+    leggi.execute.mockRejectedValue(DomainException.notFound('FIR', 'f'))
+    await expect(controller.copieDelFir('f', 'B')).rejects.toBeInstanceOf(NotFoundException)
+  })
+
+  it('errore dell ente (5xx esaurito, 423): 503 col messaggio chiaro, mai un 500 generico', async () => {
+    aggiorna.execute.mockRejectedValue(Object.assign(new Error('x'), { status: 502 }))
+    leggi.execute.mockResolvedValue({ copie: [], puoRestituire: false, ruoliDaConfermare: [] })
+    await expect(controller.aggiorna('f', 'B', REQ)).rejects.toBeInstanceOf(
+      ServiceUnavailableException
+    )
+    conferma.execute.mockRejectedValue(Object.assign(new Error('x'), { status: 423 }))
+    await expect(
+      controller.conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+    ).rejects.toBeInstanceOf(ServiceUnavailableException)
+  })
+
+  it('503 solo per 5xx, 423/429, timeout e rete; un 400 dell ente resta 4xx col suo messaggio', async () => {
+    for (const errore of [
+      Object.assign(new Error('x'), { status: 423 }),
+      Object.assign(new Error('x'), { status: 429 }),
+      Object.assign(new Error('x'), { status: 500 }),
+      new Error('timeout of 30000ms exceeded'),
+      Object.assign(new Error('boom'), { code: 'ECONNRESET' }),
+    ]) {
+      conferma.execute.mockRejectedValue(errore)
+      await expect(
+        controller.conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+      ).rejects.toBeInstanceOf(ServiceUnavailableException)
+    }
+    conferma.execute.mockRejectedValue(
+      Object.assign(new Error('rifiutato'), { status: 400, problemDetail: 'Ruolo non valido' })
+    )
+    const e: any = await controller
+      .conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+      .catch(x => x)
+    expect(e).toBeInstanceOf(BadRequestException)
+    expect(e.message).toBe('Ruolo non valido')
+  })
+
+  it('le GET di sola lettura locale ammettono il VIEWER, le scritture no', () => {
+    const ruoli = (metodo: keyof RentriCopieController) =>
+      Reflect.getMetadata(ROLES_KEY, RentriCopieController.prototype[metodo] as any)
+    expect(ruoli('copieDelFir')).toContain('VIEWER')
+    expect(ruoli('daConfermare')).toContain('VIEWER')
+    for (const m of ['aggiorna', 'restituisci', 'conferma'] as const) {
+      expect(ruoli(m)).toBeUndefined() // eredita la classe: senza VIEWER
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, RentriCopieController)).not.toContain('VIEWER')
+  })
+})

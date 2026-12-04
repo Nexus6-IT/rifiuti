@@ -49,6 +49,9 @@ export class RentriCopieClient {
   private static readonly BACKOFF_BASE_MS = 1000
   private static readonly BACKOFF_MAX_MS = 30000
 
+  /** Tetto sulla risposta di un documento cartaceo: 5 MB in base64 piu' il JSON attorno (il contratto ammette 5 MB). */
+  private static readonly MAX_BYTE_DOCUMENTO_CARTACEO = 8 * 1024 * 1024
+
   private static readonly PAGING_PAGE_DEFAULT = 1
   private static readonly PAGING_PAGE_SIZE_DEFAULT = 100
 
@@ -242,7 +245,8 @@ export class RentriCopieClient {
       contesto,
       corpo as unknown as Record<string, unknown>,
       opzioni?.replyTo,
-      tenantId
+      tenantId,
+      { senzaRitentativiSu5xx: true }
     )
   }
 
@@ -304,7 +308,9 @@ export class RentriCopieClient {
     const response = await this.get(
       `${RentriCopieClient.FORMULARI_PATH}${contesto}`,
       tenantId,
-      contesto
+      contesto,
+      undefined,
+      RentriCopieClient.MAX_BYTE_DOCUMENTO_CARTACEO
     )
     return response.status === 204 ? null : response.data
   }
@@ -373,7 +379,9 @@ export class RentriCopieClient {
     const response = await this.get(
       `${RentriCopieClient.FORMULARI_PATH}${contesto}`,
       tenantId,
-      contesto
+      contesto,
+      undefined,
+      RentriCopieClient.MAX_BYTE_DOCUMENTO_CARTACEO
     )
     return response.status === 204 ? null : response.data
   }
@@ -550,7 +558,8 @@ export class RentriCopieClient {
     contesto: string,
     corpo: Record<string, unknown>,
     replyTo: string | undefined,
-    tenantId?: string
+    tenantId?: string,
+    opzioni?: { senzaRitentativiSu5xx?: boolean }
   ): Promise<{ transazioneId: string; urlStato?: string }> {
     const rawBody = JSON.stringify(corpo)
     const url = `${this.config.baseUrl}${RentriCopieClient.FORMULARI_PATH}${contesto}`
@@ -580,15 +589,29 @@ export class RentriCopieClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriCopieClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', 'Unita locale non trovata', false)
         }
         // 400 (modello dati non valido) non e' rimappato su un errore
         // dedicato — stesso principio di `RentriTrasmissioniClient['post']`.
 
+        // POST non idempotente (copia cartacea con un file): un 5xx non dice se l'ente ha gia' acquisito la richiesta,
+        // e ripeterla potrebbe duplicare la copia. Nessun ritentativo: l'esito incerto lo risolve chi chiama cercando
+        // la copia presso l'ente. 429/423 restano ritentabili (l'ente non ha elaborato la richiesta).
+        if (opzioni?.senzaRitentativiSu5xx && risposta.status >= 500) {
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriCopieClient.etichetta(contesto),
+            error_type: 'HTTP',
+          })
+          throw new RentriApiError(risposta.status, 'Errore dell’ente', 'Esito incerto', true)
+        }
+
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriCopieClient.etichetta(contesto),
           tentativo,
           RentriCopieClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -600,7 +623,9 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new Error(
+      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
+    )
   }
 
   /** GET con Bearer self-issued. 404 intercettato per un messaggio di dominio chiaro. */
@@ -608,7 +633,8 @@ export class RentriCopieClient {
     path: string,
     tenantId: string | undefined,
     contesto: string,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    maxContentLength?: number
   ) {
     const url = `${this.config.baseUrl}${path}`
 
@@ -617,20 +643,29 @@ export class RentriCopieClient {
 
       try {
         return await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
-          firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout }))
+          firstValueFrom(
+            this.httpService.get(url, {
+              headers,
+              timeout: this.timeout,
+              ...(maxContentLength ? { maxContentLength } : {}),
+            })
+          )
         )
       } catch (error: any) {
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriCopieClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', 'Copia del FIR non trovata', false)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriCopieClient.etichetta(contesto),
           tentativo,
           RentriCopieClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -642,7 +677,9 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new Error(
+      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
+    )
   }
 
   /** DELETE con Bearer self-issued, nessuna firma (nessun corpo dichiarato dal contratto). */
@@ -662,7 +699,10 @@ export class RentriCopieClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriCopieClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', 'Copia del FIR non trovata', false)
         }
         // 400 (es. copia gia' confermata) non e' rimappato su un errore
@@ -670,7 +710,7 @@ export class RentriCopieClient {
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriCopieClient.etichetta(contesto),
           tentativo,
           RentriCopieClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -682,7 +722,9 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new Error(
+      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
+    )
   }
 
   /** PUT senza corpo (conferma digitale: solo query/path). */
@@ -720,13 +762,16 @@ export class RentriCopieClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriCopieClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', 'Copia del FIR non trovata', false)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriCopieClient.etichetta(contesto),
           tentativo,
           RentriCopieClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -738,7 +783,21 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new Error(
+      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
+    )
+  }
+
+  /**
+   * Il path a template per log, metriche ed errori: `/copia-digitale/conferma/{p1}/{p2}`. I segmenti dopo il tipo di
+   * operazione sono identificativi (codice fiscale, numero FIR, unita' locale): dati personali nei log e serie
+   * Prometheus senza limite se finiscono in una label.
+   */
+  static etichetta(contesto: string): string {
+    const seg = contesto.split('/')
+    // ['', 'copia-digitale', 'conferma', x, y, 'documento']
+    let k = 0
+    return seg.map((s, i) => (i >= 3 && s !== 'documento' ? `{p${++k}}` : s)).join('/')
   }
 
   private async buildAuthHeaders(tenantId?: string): Promise<Record<string, string>> {

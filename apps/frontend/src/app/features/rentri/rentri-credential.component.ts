@@ -56,6 +56,12 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
             >Sedi RENTRI</a
           >
           <a
+            routerLink="/rentri/credenziali-persona"
+            class="rentri-cross-link"
+            data-testid="rentri-credential-credenziali-persona-link"
+            >Credenziali di firma personali</a
+          >
+          <a
             routerLink="/rentri/modalita-legame"
             class="rentri-cross-link"
             data-testid="rentri-credential-modalita-legame-link"

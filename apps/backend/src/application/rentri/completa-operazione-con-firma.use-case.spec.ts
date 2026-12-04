@@ -6,6 +6,8 @@ import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
 import { descrizioneAutorizzazioneFirma } from './descrizione-autorizzazione-firma'
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 
 /**
  * R3 Task 3 — `CompletaOperazioneConFirmaUseCase`, rami fail-closed.
@@ -84,6 +86,7 @@ describe('CompletaOperazioneConFirmaUseCase', () => {
     fir?: FIR | null
     credentialsId?: string | null
     client?: any
+    archiviaXfir?: any
   }) {
     const fir = opzioni.fir === undefined ? creaFIRLegato() : opzioni.fir
     const applyRentriStato = fir ? jest.spyOn(fir, 'applyRentriStato') : jest.fn()
@@ -107,7 +110,8 @@ describe('CompletaOperazioneConFirmaUseCase', () => {
       client,
       rateLimiter.servizio,
       new SessioniFirmaRentriInMemoria(),
-      creaLogger()
+      creaLogger(),
+      opzioni.archiviaXfir
     )
 
     return { useCase, fir, firRepository, credentialService, client, rateLimiter, applyRentriStato }
@@ -148,6 +152,38 @@ describe('CompletaOperazioneConFirmaUseCase', () => {
     // trattenuto per la durata dell'attesa dell'utente.
     expect(rateLimiter.acquisisci).toHaveBeenCalledTimes(1)
     expect(rateLimiter.rilascia).toHaveBeenCalledTimes(1)
+  })
+
+  it('FIR in viaggio P9: dopo il salvataggio dello stato finale chiama l archiviazione dell xFIR', async () => {
+    const archiviaXfir = { avvia: jest.fn() }
+    const { useCase, firRepository } = creaAmbiente({ archiviaXfir })
+    await useCase.execute(comando)
+    expect(archiviaXfir.avvia).toHaveBeenCalledTimes(1)
+    const [firArg, prima, dopo] = archiviaXfir.avvia.mock.calls[0]
+    expect(firArg).toEqual({ id: expect.any(String), tenantId: TENANT_ID })
+    expect(dopo).toBe('Accettato')
+    expect(prima).not.toBe('Accettato')
+    expect(firRepository.save.mock.invocationCallOrder[0]).toBeLessThan(
+      archiviaXfir.avvia.mock.invocationCallOrder[0]
+    )
+  })
+
+  it('M1: la firma risponde senza attendere un download xFIR lento', async () => {
+    const lento = new Promise<void>(() => undefined) // non finisce mai
+    const archiviaXfir = { avvia: jest.fn(() => void lento) }
+    const { useCase } = creaAmbiente({ archiviaXfir })
+    const esito = await useCase.execute(comando)
+    expect(esito.esito).toBe('COMPLETATA')
+    expect(archiviaXfir.avvia).toHaveBeenCalledTimes(1)
+  })
+
+  it('M1 (con l hook vero): un fake lento non ritarda la risposta della firma', async () => {
+    const scarica = { execute: jest.fn().mockReturnValue(new Promise(() => undefined)) }
+    const logger: any = { setContext: jest.fn(), warn: jest.fn() }
+    const hook = new ArchiviaXfirAEsitoFinale(scarica as any, new XfirRentriInMemoria(), logger)
+    const { useCase } = creaAmbiente({ archiviaXfir: hook })
+    const esito = await useCase.execute(comando)
+    expect(esito.esito).toBe('COMPLETATA')
   })
 
   it('lo stato finale non è mai dedotto: se l’ente dice Annullato, si applica Annullato', async () => {

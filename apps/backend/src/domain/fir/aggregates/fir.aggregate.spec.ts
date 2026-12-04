@@ -1026,6 +1026,104 @@ describe('FIR Aggregate', () => {
     })
 
     /**
+     * FIR in viaggio P8 — un respingimento (`RespintoAccettatoParzialmente`) vale CONSEGNATO solo finche' non
+     * c'e' un destinatario successivo: dal nuovo destinatario in poi il FIR e' di nuovo in transito, fino a un
+     * esito finale.
+     */
+    describe('destinatario successivo (FIR in viaggio, P8)', () => {
+      const respinto = (): FIR => {
+        const fir = emettiFIR()
+        fir.avviaTentativoRentri(new Date())
+        fir.markRENTRISynced('RENTRI-NUM-000123')
+        fir.applyRentriStato('RespintoAccettatoParzialmente')
+        return fir
+      }
+
+      it.each<StatoFormulario>(['FirmaDestinatarioSuccessivo', 'FirmaAccettazioneSuccessiva'])(
+        "da un respingimento '%s' riporta il FIR in IN_TRANSITO",
+        nuovoStato => {
+          const fir = respinto()
+          expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+
+          fir.applyRentriStato(nuovoStato)
+
+          expect(fir.stato).toBe(FIRStato.IN_TRANSITO)
+          expect(fir.rentriStatoFormulario).toBe(nuovoStato)
+        }
+      )
+
+      it("se il nuovo destinatario e' gia' firmato (InserimentoAccettazione dopo un respingimento) il FIR e' in IN_TRANSITO", () => {
+        const fir = respinto()
+
+        fir.applyRentriStato('InserimentoAccettazione')
+
+        expect(fir.stato).toBe(FIRStato.IN_TRANSITO)
+      })
+
+      it("l'esito finale del destinatario successivo chiude di nuovo il FIR", () => {
+        const fir = respinto()
+        fir.applyRentriStato('FirmaDestinatarioSuccessivo')
+        fir.applyRentriStato('InserimentoAccettazione')
+        fir.applyRentriStato('FirmaAccettazioneSuccessiva')
+
+        fir.applyRentriStato('Accettato')
+
+        expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+      })
+
+      it("un secondo respingimento torna CONSEGNATO e il ciclo si puo' ripetere", () => {
+        const fir = respinto()
+        fir.applyRentriStato('FirmaDestinatarioSuccessivo')
+        fir.applyRentriStato('RespintoAccettatoParzialmente')
+        expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+
+        fir.applyRentriStato('FirmaDestinatarioSuccessivo')
+
+        expect(fir.stato).toBe(FIRStato.IN_TRANSITO)
+      })
+
+      it('non regressivo: senza un respingimento noto un InserimentoAccettazione non riapre un FIR CONSEGNATO', () => {
+        const fir = emettiFIR()
+        fir.avviaTentativoRentri(new Date())
+        fir.markRENTRISynced('RENTRI-NUM-000123')
+        fir.applyRentriStato('Accettato')
+
+        fir.applyRentriStato('InserimentoAccettazione')
+
+        expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+      })
+
+      it.each<StatoFormulario>([
+        'FirmaDestinatarioSuccessivo',
+        'FirmaAccettazioneSuccessiva',
+        'InserimentoAccettazione',
+      ])(
+        "non regressivo: dopo l'Accettato finale una lettura fuori ordine di '%s' non riapre il FIR",
+        obsoleto => {
+          const fir = respinto()
+          fir.applyRentriStato('FirmaDestinatarioSuccessivo')
+          fir.applyRentriStato('InserimentoAccettazione')
+          fir.applyRentriStato('FirmaAccettazioneSuccessiva')
+          fir.applyRentriStato('Accettato')
+          expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+
+          fir.applyRentriStato(obsoleto)
+
+          expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+          expect(fir.rentriStatoFormulario).toBe(obsoleto)
+        }
+      )
+
+      it('non regressivo: un Accettato non si riapre per una lettura obsoleta di FirmaAccettazione', () => {
+        const fir = respinto()
+
+        fir.applyRentriStato('FirmaAccettazione')
+
+        expect(fir.stato).toBe(FIRStato.CONSEGNATO)
+      })
+    })
+
+    /**
      * Task 1 (R3) — i vecchi metodi locali del ciclo di vita non hanno più
      * l'ultima parola una volta che il FIR è legato a RENTRI: da quel momento
      * comanda l'ente (v. applyRentriStato). Un click locale indipendente

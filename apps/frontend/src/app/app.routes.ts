@@ -417,6 +417,16 @@ export const routes: Routes = [
           ),
       },
       {
+        // Credenziali CA-RENTRI per persona (app campo, C1): backend solo ADMIN/SUPER_ADMIN.
+        path: 'rentri/credenziali-persona',
+        canActivate: [moduloGuard],
+        data: { modulo: 'rentri' },
+        loadComponent: () =>
+          import('./features/rentri/credenziali-persona.component').then(
+            m => m.CredenzialiPersonaComponent
+          ),
+      },
+      {
         // Modalità di legame RENTRI (solo admin — enforcement lato componente + backend)
         path: 'rentri/modalita-legame',
         canActivate: [moduloGuard],
@@ -484,6 +494,28 @@ export const routes: Routes = [
         data: { modulo: 'rentri' },
         loadComponent: () =>
           import('./features/rentri/rentri-blocchi.component').then(m => m.RentriBlocchiComponent),
+      },
+      {
+        // Trasmissione dei dati dei FIR con rifiuti pericolosi (FIR in viaggio, P12): lettura anche VIEWER,
+        // scrittura solo SUPER_ADMIN/ADMIN/OPERATOR (gate nel componente e nel backend).
+        path: 'rentri/trasmissioni',
+        canActivate: [moduloGuard],
+        data: { modulo: 'rentri' },
+        loadComponent: () =>
+          import('./features/rentri/rentri-trasmissioni.component').then(
+            m => m.RentriTrasmissioniComponent
+          ),
+      },
+      {
+        // Copie cartacee dei FIR (FIR in viaggio, P11): carica del trasportatore, conferma o respingimento
+        // degli altri soggetti (SUPER_ADMIN/ADMIN/OPERATOR — enforcement lato componente + backend)
+        path: 'rentri/copie-cartacee',
+        canActivate: [moduloGuard],
+        data: { modulo: 'rentri' },
+        loadComponent: () =>
+          import('./features/rentri/rentri-copie-cartacee.component').then(
+            m => m.RentriCopieCartaceeComponent
+          ),
       },
       // T179: Custom Role Management Routes
       {

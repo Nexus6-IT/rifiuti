@@ -248,6 +248,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['rentri'],
     motivo: 'RENTRI: certificato',
   },
+  'api/rentri/credenziali-persona.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: credenziale di firma per persona (C1)',
+  },
   'api/rentri/rentri-diagnostica.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: diagnostica',
@@ -259,6 +263,29 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
   'api/rentri/rentri-trasbordo-parziale.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: trasbordo parziale del FIR in viaggio (crea il formulario figlio)',
+  },
+  'api/rentri/rentri-nuovo-destinatario.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: nuovo destinatario dopo un respingimento (FIR in viaggio)',
+  },
+  'api/rentri/rentri-xfir.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: xFIR del formulario (scarica, versioni archiviate, valida; FIR in viaggio)',
+  },
+  'api/rentri/rentri-copie.controller.ts': {
+    chiavi: ['rentri'],
+    motivo:
+      'RENTRI: quarta copia digitale (restituzione del destinatario, conferma di chi la riceve; FIR in viaggio)',
+  },
+  'api/rentri/rentri-trasmissioni.controller.ts': {
+    chiavi: ['rentri'],
+    motivo:
+      'RENTRI: trasmissione dei dati dei FIR con rifiuti pericolosi (estrazione dall’xFIR, invio, annullamento; FIR in viaggio)',
+  },
+  'api/rentri/rentri-copie-cartacee.controller.ts': {
+    chiavi: ['rentri'],
+    motivo:
+      'RENTRI: copie cartacee del FIR (caricamento del trasportatore, conferma o respingimento degli altri soggetti; FIR in viaggio)',
   },
   'api/rentri/rentri-formulari.controller.ts': {
     chiavi: ['rentri'],

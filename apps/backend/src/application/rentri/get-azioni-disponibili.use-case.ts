@@ -1,3 +1,4 @@
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { Injectable } from '@nestjs/common'
 import { LoggerService } from '../../core/logger/logger.service'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -54,7 +55,9 @@ export class GetAzioniDisponibiliUseCase {
     private readonly prisma: PrismaService,
     private readonly firRepository: IFIRRepository,
     private readonly rentriApiClient: RENTRIApiClient,
-    private readonly logger: LoggerService
+    private readonly logger: LoggerService,
+    /** FIR in viaggio P9: all'esito finale letto dall'ente archivia l'xFIR (best effort). Opzionale nei test. */
+    private readonly archiviaXfir?: ArchiviaXfirAEsitoFinale
   ) {
     this.logger.setContext('GetAzioniDisponibiliUseCase')
   }
@@ -103,8 +106,14 @@ export class GetAzioniDisponibiliUseCase {
       tenant.codiceFiscale
     )
 
+    const statoPrima = fir.rentriStatoFormulario ?? null
     fir.applyRentriStato(risposta.stato, correlationId)
     await this.firRepository.save(fir)
+    this.archiviaXfir?.avvia(
+      { id: fir.id, tenantId },
+      statoPrima,
+      fir.rentriStatoFormulario ?? null
+    )
 
     this.logger.debug('Azioni RENTRI disponibili lette', {
       firId,

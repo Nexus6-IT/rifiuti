@@ -9,6 +9,7 @@ import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
 import { IEventiFirRentriRepository } from './eventi-fir-rentri.port'
 import { registraEventoFirRentri } from './registra-evento-fir-rentri'
 import { ISessioniFirmaRentriRepository } from './sessioni-firma-rentri.port'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
 
 export type OperazioneRollbackOReset = 'RollbackFirma' | 'Reset'
 
@@ -57,7 +58,9 @@ export class RollbackEResetFirRentriUseCase {
     private readonly rentriApiClient: RENTRIApiClient,
     private readonly sessioni: ISessioniFirmaRentriRepository,
     private readonly logger: LoggerService,
-    private readonly eventi: IEventiFirRentriRepository
+    private readonly eventi: IEventiFirRentriRepository,
+    /** FIR in viaggio P8: un reset in `FirmaDestinatarioSuccessivo` toglie l'ultimo destinatario non firmato. */
+    private readonly destinatariSuccessivi?: IDestinatariSuccessiviRepository
   ) {
     this.logger.setContext('RollbackEResetFirRentriUseCase')
   }
@@ -86,7 +89,7 @@ export class RollbackEResetFirRentriUseCase {
 
     // --- 2. Precondizione da /azioni ---
 
-    const { azioni } = await this.getAzioniDisponibiliUseCase.execute(
+    const { azioni, stato: statoPrima } = await this.getAzioniDisponibiliUseCase.execute(
       firId,
       tenantId,
       correlationId
@@ -135,6 +138,27 @@ export class RollbackEResetFirRentriUseCase {
       sessioneAnnullataId = aperta.id
     }
 
+    // FIR in viaggio P8: se l'ente era in attesa della firma di un nuovo destinatario, il reset lo ha tolto (torna
+    // `RespintoAccettatoParzialmente`): la copia locale lo segna annullato, mai cancellato. Best effort: l'ente
+    // ha gia' eseguito, un errore locale non deve mascherare l'esito.
+    // Solo se quello in attesa di firma e' NOSTRO (ultimo invio accettato senza firma, reset o rollback dopo di
+    // esso): se lo ha indicato un altro soggetto, il nostro precedente e' gia' firmato e non si tocca.
+    if (
+      operazione === 'Reset' &&
+      statoPrima === 'FirmaDestinatarioSuccessivo' &&
+      (await this.nostroDestinatarioInAttesaDiFirma(tenantId, firId))
+    ) {
+      try {
+        await this.destinatariSuccessivi?.annullaUltimo(tenantId, firId)
+      } catch (errore) {
+        this.logger.warn('Destinatario successivo non segnato annullato dopo il reset', {
+          firId,
+          tenantId,
+          causa: errore instanceof Error ? errore.message : String(errore),
+        })
+      }
+    }
+
     // Stato riletto dall'ente, mai dedotto.
 
     const statoEnte = await this.rentriApiClient.leggiStato(tenantId, numeroFir)
@@ -169,5 +193,25 @@ export class RollbackEResetFirRentriUseCase {
       statoFormulario: statoEnte.stato_formulario,
       ...(sessioneAnnullataId && { sessioneAnnullataId }),
     }
+  }
+
+  /** Dallo storico (dal piu' recente): l'ultimo `NuovoDestinatario` ACCETTATO viene prima di ogni firma, reset o rollback. */
+  private async nostroDestinatarioInAttesaDiFirma(
+    tenantId: string,
+    firId: string
+  ): Promise<boolean> {
+    if (!this.destinatariSuccessivi) return false
+    for (const e of await this.eventi.elenca(tenantId, firId)) {
+      if (e.esito !== 'ACCETTATA') continue
+      if (e.operazione === 'NuovoDestinatario') return true
+      if (
+        e.operazione === 'AcquisizioneFirmaDestinatarioSuccessivo' ||
+        e.operazione === 'Reset' ||
+        e.operazione === 'RollbackFirma'
+      ) {
+        return false
+      }
+    }
+    return false
   }
 }

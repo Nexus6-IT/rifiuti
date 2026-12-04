@@ -30,6 +30,7 @@ import { KeycloakUserAdapter } from '../../infrastructure/keycloak/keycloak-user
 import { LoggerService } from '../../core/logger/logger.service'
 import { FiscalCode } from '../../domain/shared/fiscal-code.vo'
 import { CreateUserDto } from '../../api/admin/dto/create-user.dto'
+import { CredenzialiFirmaPersonaService } from '../rentri/credenziali-firma-persona.service'
 import { SubscriptionEnforcementService } from './../../application/billing/subscription-enforcement.service'
 
 /**
@@ -49,7 +50,8 @@ export class UserAdminService {
     private readonly sistema: PrismaSistemaService,
     private readonly keycloak: KeycloakUserAdapter,
     private readonly logger: LoggerService,
-    private readonly enforcement: SubscriptionEnforcementService
+    private readonly enforcement: SubscriptionEnforcementService,
+    private readonly credenzialiFirma: CredenzialiFirmaPersonaService
   ) {
     this.logger.setContext('UserAdminService')
   }
@@ -242,6 +244,22 @@ export class UserAdminService {
 
     if (!enabled) {
       await this.keycloak.disableUser(user.keycloakId)
+      // D5 (C1): l'utente disabilitato esce dal perimetro; la sua credenziale CA-RENTRI personale
+      // ATTIVA viene revocata in una transazione, con audit `_REVOCATA_AUTOMATICA`. Idempotente.
+      await this.inAziendaDi(
+        currentUser,
+        user.tenantId,
+        async () =>
+          await this.prisma.$transaction(async tx => {
+            await this.credenzialiFirma.revocaPerUtente(
+              tx,
+              user.tenantId,
+              user.id,
+              'utente disabilitato',
+              currentUser.id
+            )
+          })
+      )
     }
     // NB: la riabilitazione su Keycloak richiederebbe un updateUser con
     // { enabled: true }; non esposto dall'adapter al momento, lasciato come

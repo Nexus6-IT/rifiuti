@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core'
+import { Component, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router, RouterModule } from '@angular/router'
@@ -42,11 +42,15 @@ import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { AuthService } from '../../core/services/auth.service'
 import { RentriFormulariService } from '../rentri/rentri-formulari.service'
 import { RegistryService } from '../registry/registry.service'
-import { Trasportatore } from '../../shared/models/registry.model'
+import { Destinatario, Trasportatore } from '../../shared/models/registry.model'
 import {
   RentriFirLifecycleService,
   AllegatoFirRentri,
   AzioneRentri,
+  DestinatarioSuccessivoFir,
+  XfirVersione,
+  CopieFir,
+  RuoloCopiaFir,
   EsitoFirmaRemota,
   EventoFirRentri,
   LegamiTrasbordoParziale,
@@ -55,6 +59,10 @@ import {
   LUOGO_SOSTA_RENTRI_MAX,
   SessioneFirmaInAttesa,
 } from '../rentri/rentri-fir-lifecycle.service'
+import {
+  CredenzialiPersonaService,
+  MiaCredenzialeFirma,
+} from '../rentri/credenziali-persona.service'
 import { NumeroItalianoDirective } from '../../shared/directives/numero-it.directive'
 
 /** Limite di dimensione dell'allegato (byte), replica lato UI del vincolo del
@@ -389,6 +397,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   Firma RENTRI da completare: la partenza di questo formulario non è ancora firmata
                   su RENTRI, quindi il viaggio non risulta avviato presso l'ente.
                 </p>
+                @if (firmaCon(); as con) {
+                  <p class="firma-in-attesa__testo" data-testid="fir-detail-firmerai-con">
+                    Firmerai con: {{ con }}.
+                  </p>
+                }
                 <div class="row-actions">
                   <p-button
                     label="Firma la partenza su RENTRI"
@@ -535,6 +548,51 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </div>
               </div>
             }
+            @if (canFirmareDestinatarioSuccessivo(f)) {
+              <div
+                class="firma-in-attesa"
+                role="status"
+                data-testid="fir-detail-firma-destinatario-successivo-banner"
+              >
+                <p class="firma-in-attesa__testo">
+                  <i class="pi pi-pencil" aria-hidden="true"></i>
+                  Firma RENTRI da completare: il nuovo destinatario {{ destinatarioDaFirmare() }} è
+                  stato registrato presso l'ente ma i suoi dati non sono ancora firmati. Il
+                  destinatario di partenza resta quello del formulario.
+                </p>
+                <div class="row-actions">
+                  <p-button
+                    label="Firma il nuovo destinatario"
+                    icon="pi pi-pencil"
+                    [loading]="firmaInCorso()"
+                    (onClick)="firmaNuovoDestinatario(f)"
+                    data-testid="fir-detail-firma-destinatario-successivo"
+                  />
+                </div>
+              </div>
+            }
+            @if (canVerificareNuovoDestinatario(f)) {
+              <div
+                class="firma-in-attesa"
+                role="status"
+                data-testid="fir-detail-destinatario-successivo-verifica"
+              >
+                <p class="firma-in-attesa__testo">
+                  <i class="pi pi-info-circle" aria-hidden="true"></i>
+                  L'esito dell'invio del nuovo destinatario non è arrivato. WasteFlow non lo reinvia
+                  da solo: controlla con l'ente se il destinatario è stato registrato.
+                </p>
+                <div class="row-actions">
+                  <p-button
+                    label="Verifica con l'ente"
+                    icon="pi pi-refresh"
+                    [loading]="verificaDestinatarioInCorso()"
+                    (onClick)="verificaNuovoDestinatario(f)"
+                    data-testid="fir-detail-destinatario-successivo-verifica-btn"
+                  />
+                </div>
+              </div>
+            }
             @if (canFirmareTrasbordoParziale(f)) {
               <div
                 class="firma-in-attesa"
@@ -578,6 +636,20 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     La richiesta di firma è scaduta alle {{ sessione.scadenza | date: 'HH:mm' }}.
                     Non è stato firmato nulla: puoi chiederla di nuovo oppure annullare la
                     richiesta.
+                  </p>
+                } @else if (sessione.firmatario?.origine === 'PERSONA') {
+                  <p class="firma-in-attesa__testo" data-testid="fir-detail-firma-attesa-persona">
+                    <i class="pi pi-mobile" aria-hidden="true"></i>
+                    In attesa della conferma di
+                    <strong>{{ sessione.firmatario?.nome || 'la persona collegata' }}</strong>
+                    sull'app RENTRI FIR Digitale, scade alle
+                    {{ sessione.scadenza | date: 'HH:mm' }}.
+                  </p>
+                } @else if (sessione.firmatario?.origine === 'AZIENDA') {
+                  <p class="firma-in-attesa__testo" data-testid="fir-detail-firma-attesa-azienda">
+                    <i class="pi pi-mobile" aria-hidden="true"></i>
+                    In attesa della conferma sull'app RENTRI FIR Digitale con la credenziale
+                    dell'azienda, scade alle {{ sessione.scadenza | date: 'HH:mm' }}.
                   </p>
                 } @else {
                   <p class="firma-in-attesa__testo">
@@ -873,6 +945,18 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   "
                 />
               }
+              @if (canIndicareNuovoDestinatario(f)) {
+                <p-button
+                  label="Nuovo destinatario"
+                  icon="pi pi-truck"
+                  [outlined]="true"
+                  (onClick)="apriDialogNuovoDestinatario(f)"
+                  data-testid="fir-detail-rentri-indica-nuovo-destinatario"
+                  [attr.aria-label]="
+                    'Indica il nuovo destinatario del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+              }
               @if (canDichiararTrasbordoParziale(f)) {
                 <p-button
                   label="Trasbordo parziale"
@@ -908,6 +992,72 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   data-testid="fir-detail-rentri-scarica-pdf"
                   [attr.aria-label]="
                     'Scarica il PDF del formulario RENTRI del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+                <p-button
+                  label="Scarica xFIR"
+                  icon="pi pi-download"
+                  [outlined]="true"
+                  [loading]="xfirScaricamentoInCorso()"
+                  (onClick)="scaricaXfirRentri(f)"
+                  data-testid="fir-detail-rentri-scarica-xfir"
+                  [attr.aria-label]="
+                    'Scarica xFIR del formulario RENTRI del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+                <p-button
+                  label="Valida xFIR"
+                  icon="pi pi-verified"
+                  [outlined]="true"
+                  severity="secondary"
+                  [loading]="xfirValidazioneInCorso()"
+                  (onClick)="validaXfirRentri(f)"
+                  data-testid="fir-detail-rentri-valida-xfir"
+                  [attr.aria-label]="
+                    'Fai validare xFIR dall ente per il FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+                @if (copieFir()?.puoRestituire) {
+                  <p-button
+                    label="Restituisci la copia"
+                    icon="pi pi-send"
+                    [outlined]="true"
+                    [loading]="copiaInCorso() === 'restituisci'"
+                    (onClick)="restituisciCopiaRentri(f)"
+                    data-testid="fir-detail-rentri-restituisci-copia"
+                    [attr.aria-label]="
+                      'Restituisci all’ente la copia digitale del FIR ' +
+                      (f.numeroProgressivo || f.id)
+                    "
+                  />
+                }
+                @for (ruolo of copieFir()?.ruoliDaConfermare ?? []; track ruolo) {
+                  <p-button
+                    [label]="etichettaConfermaCopia(ruolo)"
+                    icon="pi pi-check-circle"
+                    [outlined]="true"
+                    [loading]="copiaInCorso() === ruolo"
+                    (onClick)="confermaCopiaRentri(f, ruolo)"
+                    [attr.data-testid]="'fir-detail-rentri-conferma-copia-' + ruolo.toLowerCase()"
+                    [attr.aria-label]="
+                      'Conferma la presa visione della copia digitale del FIR ' +
+                      (f.numeroProgressivo || f.id) +
+                      ' come ' +
+                      nomeRuoloCopia(ruolo)
+                    "
+                  />
+                }
+                <p-button
+                  label="Controlla le copie"
+                  icon="pi pi-sync"
+                  [outlined]="true"
+                  severity="secondary"
+                  [loading]="copiaInCorso() === 'aggiorna'"
+                  (onClick)="aggiornaCopieRentri(f)"
+                  data-testid="fir-detail-rentri-aggiorna-copie"
+                  [attr.aria-label]="
+                    'Controlla presso l’ente le copie digitali del FIR ' +
+                    (f.numeroProgressivo || f.id)
                   "
                 />
                 <p-button
@@ -1010,6 +1160,134 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </li>
               }
             </ul>
+          </section>
+        }
+
+        <!-- xFIR archiviato (FIR in viaggio, P9): una riga per versione, con l'esito della validazione dell'ente -->
+        @if (xfirVersioni().length > 0) {
+          <section
+            class="surface-card detail-section"
+            aria-label="xFIR archiviato"
+            data-testid="fir-detail-xfir"
+          >
+            <h2 class="section-title">xFIR archiviato</h2>
+            <p class="text-tertiary">
+              L'xFIR cambia a ogni firma: qui restano le versioni scaricate dall'ente.
+            </p>
+            <ul>
+              @for (v of xfirVersioni(); track v.id) {
+                <li [attr.data-testid]="'fir-detail-xfir-versione-' + v.id">
+                  {{ v.scaricatoIl | date: 'dd/MM/yyyy HH:mm' }}
+                  @if (v.statoFormulario) {
+                    — stato {{ v.statoFormulario }}
+                  }
+                  — {{ formattaDimensioneXfir(v.dimensione) }} ({{
+                    v.origine === 'AUTOMATICO' ? 'scaricato in automatico' : 'scaricato da te'
+                  }})
+                  <p-button
+                    label="Scarica"
+                    icon="pi pi-download"
+                    [text]="true"
+                    size="small"
+                    (onClick)="scaricaXfirArchiviato(f, v)"
+                    [attr.data-testid]="'fir-detail-xfir-scarica-' + v.id"
+                    [attr.aria-label]="
+                      'Scarica la versione archiviata dell xFIR del ' +
+                      (v.scaricatoIl | date: 'dd/MM/yyyy HH:mm')
+                    "
+                  />
+                  —
+                  @if (v.validazione === null) {
+                    <span class="text-tertiary">non ancora validato dall'ente</span>
+                  } @else if (v.validazione.valido) {
+                    <strong>validato dall'ente</strong>
+                  } @else {
+                    <strong>rifiutato dall'ente in validazione</strong>
+                    @if (v.validazione.messaggi.length > 0) {
+                      <ul>
+                        @for (m of v.validazione.messaggi; track $index) {
+                          <li>{{ m.codice_messaggio || m.campo || 'errore non specificato' }}</li>
+                        }
+                      </ul>
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <!-- Copie digitali (FIR in viaggio, P10): quella restituita dal destinatario e quelle da confermare -->
+        @if ((copieFir()?.copie ?? []).length > 0) {
+          <section
+            class="surface-card detail-section"
+            aria-label="Copie digitali"
+            data-testid="fir-detail-copie"
+          >
+            <h2 class="section-title">Copie digitali</h2>
+            <p class="text-tertiary">
+              Il destinatario restituisce all'ente la copia del formulario chiuso; produttore,
+              trasportatori e intermediari confermano di averla ricevuta. La conferma la dai tu: non
+              è mai automatica.
+            </p>
+            <ul>
+              @for (c of copieFir()!.copie; track c.id) {
+                <li [attr.data-testid]="'fir-detail-copia-' + c.ruolo.toLowerCase()">
+                  <strong>{{ nomeRuoloCopia(c.ruolo) }}</strong> —
+                  @switch (c.stato) {
+                    @case ('CARICATA') {
+                      copia restituita all'ente
+                      @if (c.caricataIl) {
+                        il {{ c.caricataIl | date: 'dd/MM/yyyy HH:mm' }}
+                      }
+                    }
+                    @case ('DA_CONFERMARE') {
+                      <span>da confermare</span>
+                    }
+                    @case ('CONFERMATA') {
+                      presa visione confermata
+                      @if (c.confermataIl) {
+                        il {{ c.confermataIl | date: 'dd/MM/yyyy HH:mm' }}
+                      }
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <!-- Destinatari successivi (FIR in viaggio, P8): il destinatario di partenza resta, il FIR li conserva tutti -->
+        @if (destinatariSuccessivi().length > 0) {
+          <section
+            class="surface-card detail-section"
+            aria-label="Destinatari successivi"
+            data-testid="fir-detail-destinatari-successivi"
+          >
+            <h2 class="section-title">Destinatari successivi</h2>
+            <p class="text-tertiary">
+              Dopo un respingimento il formulario può avere altri destinatari. Quello di partenza
+              ({{ f.destinatario?.ragioneSociale }}) resta registrato com'era.
+            </p>
+            <ol>
+              @for (d of destinatariSuccessivi(); track d.ordine) {
+                <li
+                  [attr.data-testid]="'fir-detail-destinatario-successivo-' + d.ordine"
+                  [class.text-tertiary]="d.annullato"
+                >
+                  {{ d.denominazione }}
+                  @if (d.codiceFiscale) {
+                    ({{ d.codiceFiscale }})
+                  }
+                  @if (d.indirizzo) {
+                    , {{ d.indirizzo }}
+                  }
+                  @if (d.annullato) {
+                    <strong> — annullato prima della firma</strong>
+                  }
+                </li>
+              }
+            </ol>
           </section>
         }
 
@@ -1438,6 +1716,70 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           [loading]="trasbordoInCorso()"
           (onClick)="confermaTrasbordoTotale()"
           data-testid="fir-detail-rentri-trasbordo-confirm"
+        />
+      </ng-template>
+    </p-dialog>
+
+    <!-- Nuovo destinatario (FIR in viaggio, P8) -->
+    <p-dialog
+      header="Nuovo destinatario del rifiuto"
+      [(visible)]="destinatarioDialogVisible"
+      [modal]="true"
+      [style]="{ width: '34rem' }"
+      data-testid="fir-detail-rentri-destinatario-dialog"
+    >
+      <div class="accettazione-form">
+        <p class="text-tertiary">
+          Il rifiuto è stato respinto o accettato solo in parte: indica a quale altro destinatario
+          va consegnato. Il destinatario di partenza resta registrato; il nuovo si aggiunge al
+          formulario solo dopo l'esito positivo dell'ente e i suoi dati vanno firmati.
+        </p>
+        <div class="form-field">
+          <label for="nd-destinatario">Nuovo destinatario *</label>
+          <p-dropdown
+            inputId="nd-destinatario"
+            [options]="destinatarioOpzioni()"
+            optionLabel="ragioneSociale"
+            optionValue="id"
+            placeholder="Seleziona un destinatario"
+            [filter]="true"
+            filterBy="ragioneSociale"
+            [(ngModel)]="ndDestinatarioId"
+            data-testid="fir-detail-rentri-destinatario-scelta"
+          ></p-dropdown>
+          @if (destinatarioOpzioniTotale() > destinatarioOpzioni().length) {
+            <small class="text-tertiary" data-testid="fir-detail-rentri-destinatario-troncato">
+              Mostrati i primi {{ destinatarioOpzioni().length }} destinatari su
+              {{ destinatarioOpzioniTotale() }}.
+            </small>
+          }
+          <small class="text-tertiary"
+            >Dati e indirizzo (sede predefinita) si leggono dall'anagrafica.</small
+          >
+        </div>
+        @if (destinatarioErrore()) {
+          <small
+            class="form-error"
+            role="alert"
+            data-testid="fir-detail-rentri-destinatario-errore"
+            >{{ destinatarioErrore() }}</small
+          >
+        }
+      </div>
+      <ng-template pTemplate="footer">
+        <p-button
+          label="Annulla"
+          severity="secondary"
+          [text]="true"
+          (onClick)="destinatarioDialogVisible.set(false)"
+          data-testid="fir-detail-rentri-destinatario-cancel"
+        />
+        <p-button
+          label="Invia a RENTRI"
+          [disabled]="!nuovoDestinatarioValido()"
+          [loading]="destinatarioInCorso()"
+          (onClick)="confermaNuovoDestinatario()"
+          data-testid="fir-detail-rentri-destinatario-confirm"
         />
       </ng-template>
     </p-dialog>
@@ -1973,9 +2315,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
       .firma-in-attesa {
         margin: 0 0 1rem;
         padding: 0.75rem 1rem;
-        border: 1px solid var(--p-yellow-400, #facc15);
+        border: 1px solid var(--stato-warn-edge);
         border-radius: 8px;
-        background: var(--p-yellow-50, #fefce8);
+        background: var(--stato-warn-bg);
       }
       .firma-in-attesa__testo {
         margin: 0 0 0.75rem;
@@ -2047,7 +2389,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
       }
 
       .storico-quando {
-        color: var(--color-text-secondary);
+        color: var(--text-secondary);
         font-variant-numeric: tabular-nums;
       }
 
@@ -2114,6 +2456,7 @@ export class FirDetailComponent implements OnInit {
   private readonly rentriSyncService = inject(RENTRISyncService)
   private readonly rentriFormulariService = inject(RentriFormulariService)
   private readonly rentriFirLifecycleService = inject(RentriFirLifecycleService)
+  private readonly credenzialiPersona = inject(CredenzialiPersonaService)
   private readonly authService = inject(AuthService)
   private readonly registryService = inject(RegistryService)
   /** Moduli attivi: le chiamate RENTRI partono solo con il modulo `rentri` (altrimenti 403). */
@@ -2173,6 +2516,17 @@ export class FirDetailComponent implements OnInit {
   protected tbRimorchioPrecedente = false
   /** `datetime-local` (ora locale, senza fuso): all'ente parte l'istante in UTC. */
   protected tbInizio = ''
+
+  // --- Nuovo destinatario (FIR in viaggio, P8) ---
+  protected readonly destinatarioDialogVisible = signal(false)
+  protected readonly destinatarioInCorso = signal(false)
+  protected readonly verificaDestinatarioInCorso = signal(false)
+  protected readonly destinatarioErrore = signal<string | null>(null)
+  protected readonly destinatarioOpzioni = signal<Destinatario[]>([])
+  protected readonly destinatarioOpzioniTotale = signal(0)
+  /** Destinatari successivi del FIR (sola lettura, nessuna chiamata all'ente). */
+  protected readonly destinatariSuccessivi = signal<DestinatarioSuccessivoFir[]>([])
+  protected ndDestinatarioId: string | null = null
 
   // --- Trasbordo parziale (FIR in viaggio, P7) ---
   protected readonly parzialeDialogVisible = signal(false)
@@ -2349,6 +2703,13 @@ export class FirDetailComponent implements OnInit {
 
   // --- Stampa PDF e aggiornamento dello stato (R3 Task 7) ---
   protected readonly pdfScaricamentoInCorso = signal(false)
+  /** xFIR (P9): scaricamento e validazione in corso, e versioni archiviate. */
+  protected readonly xfirScaricamentoInCorso = signal(false)
+  protected readonly xfirValidazioneInCorso = signal(false)
+  protected readonly xfirVersioni = signal<XfirVersione[]>([])
+  /** Copie digitali (P10): stato per ruolo e azioni possibili; `copiaInCorso` dice quale azione e' in volo. */
+  protected readonly copieFir = signal<CopieFir | null>(null)
+  protected readonly copiaInCorso = signal<'restituisci' | 'aggiorna' | RuoloCopiaFir | null>(null)
   protected readonly aggiornamentoStatoInCorso = signal(false)
 
   // --- Azioni disponibili da RENTRI, pilotano i pulsanti del ciclo di vita (R3 Task 8) ---
@@ -2359,6 +2720,18 @@ export class FirDetailComponent implements OnInit {
   /** Sessione di firma aperta sul FIR (null se non c'e'). */
   protected readonly sessioneFirma = signal<SessioneFirmaInAttesa | null>(null)
   protected readonly firmaInCorso = signal(false)
+  /** Con quale credenziale firmera' chi guarda (C1): silenzioso se la lettura fallisce. */
+  protected readonly miaFirma = signal<MiaCredenzialeFirma | null>(null)
+  /** Testo della riga «Firmerai con: …»; `null` se non si sa (nessuna credenziale o lettura fallita). */
+  protected readonly firmaCon = computed(() => {
+    const m = this.miaFirma()
+    if (!m || !m.presente) return null
+    return m.origine === 'PERSONA'
+      ? 'la tua credenziale personale'
+      : m.origine === 'AZIENDA'
+        ? "la credenziale dell'azienda"
+        : null
+  })
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id')
@@ -2398,6 +2771,23 @@ export class FirDetailComponent implements OnInit {
         } else {
           this.legamiTrasbordo.set(null)
         }
+        // Destinatari successivi (P8): il destinatario di partenza resta, il FIR li conserva tutti (silenzioso se fallisce).
+        if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
+          this.rentriFirLifecycleService.destinatariSuccessivi(fir.id).subscribe({
+            next: r => this.destinatariSuccessivi.set(r.destinatari),
+            error: () => this.destinatariSuccessivi.set([]),
+          })
+        } else {
+          this.destinatariSuccessivi.set([])
+        }
+        // xFIR archiviato (P9): sola lettura locale, ammesso anche il VIEWER (silenzioso se fallisce).
+        if (!!fir.rentriNumeroFir && this.canViewRENTRI()) {
+          this.caricaXfirVersioni(fir.id)
+          this.caricaCopie(fir.id)
+        } else {
+          this.xfirVersioni.set([])
+          this.copieFir.set(null)
+        }
         if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
           this.rentriFirLifecycleService.azioniDisponibili(fir.id).subscribe({
             next: risultato => this.azioniRentri.set(risultato.azioni),
@@ -2408,6 +2798,11 @@ export class FirDetailComponent implements OnInit {
             next: r => this.eventi.set(r.eventi),
             error: () => this.eventi.set([]),
           })
+          // Con quale credenziale firmero' (C1): silenzioso se fallisce, la riga semplicemente non compare.
+          this.credenzialiPersona.mia().subscribe({
+            next: m => this.miaFirma.set(m),
+            error: () => this.miaFirma.set(null),
+          })
           // Banner della firma in attesa: stesso criterio fail-closed (silenzioso se fallisce).
           this.rentriFirLifecycleService.firmaInAttesa(fir.id).subscribe({
             next: r => this.sessioneFirma.set(r.sessione),
@@ -2416,6 +2811,7 @@ export class FirDetailComponent implements OnInit {
         } else {
           this.azioniRentri.set([])
           this.sessioneFirma.set(null)
+          this.miaFirma.set(null)
           this.eventi.set([])
         }
       },
@@ -2481,6 +2877,11 @@ export class FirDetailComponent implements OnInit {
     if (!this.ff.has('rentri')) return false
     const role = this.authService.currentUser()?.role
     return !!role && RENTRI_ROLES.includes(role)
+  }
+
+  /** Sola lettura locale (versioni archiviate dell'xFIR): ogni ruolo con il modulo rentri, VIEWER compreso. */
+  private canViewRENTRI(): boolean {
+    return this.ff.has('rentri') && !!this.authService.currentUser()?.role
   }
 
   canTrasmettereRentri(fir: FIR): boolean {
@@ -2632,6 +3033,9 @@ export class FirDetailComponent implements OnInit {
       this.canFirmareTrasbordoTotale(fir) ||
       this.trasbordoInAttesaDelNuovo(fir) ||
       this.canVerificareTrasbordoTotale(fir) ||
+      this.canIndicareNuovoDestinatario(fir) ||
+      this.canFirmareDestinatarioSuccessivo(fir) ||
+      this.canVerificareNuovoDestinatario(fir) ||
       this.canDichiararTrasbordoParziale(fir) ||
       this.canFirmareTrasbordoParziale(fir) ||
       this.canAnnullareRentri(fir) ||
@@ -3343,6 +3747,187 @@ export class FirDetailComponent implements OnInit {
     })
   }
 
+  // --- Nuovo destinatario (FIR in viaggio, P8) ---
+
+  /** Il pulsante nasce SOLO da `/azioni` (`NuovoDestinatario`), per un FIR legato, un ruolo abilitato e senza una firma gia' in attesa. */
+  canIndicareNuovoDestinatario(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.haOperazioneRentri('NuovoDestinatario') &&
+      !this.sessioneFirma()
+    )
+  }
+
+  /** La firma la propone l'ente per il CF dell'azienda (`/azioni`): chi puo' firmare lo decide lui, non la UI. */
+  canFirmareDestinatarioSuccessivo(fir: FIR): boolean {
+    return (
+      !!fir.rentriNumeroFir &&
+      this.canManageRENTRI() &&
+      this.haOperazioneRentri('AcquisizioneFirmaDestinatarioSuccessivo') &&
+      !this.sessioneFirma()
+    )
+  }
+
+  /** Il destinatario in attesa di firma (l'ultimo non annullato), per il testo del banner. */
+  protected destinatarioDaFirmare(): string {
+    const d = [...this.destinatariSuccessivi()].reverse().find(x => !x.annullato)
+    return d ? `«${d.denominazione}»` : ''
+  }
+
+  /** «Verifica con l'ente» c'e' finche' l'ultimo invio nostro e' senza esito, qualunque cosa proponga `/azioni`. */
+  canVerificareNuovoDestinatario(fir: FIR): boolean {
+    return !!fir.rentriNumeroFir && this.canManageRENTRI() && this.destinatarioDaVerificare()
+  }
+
+  /** L'esito dell'ultimo invio e' ignoto (INVIATA/INCERTA): come il backend, si guarda l'ultimo `NuovoDestinatario`. */
+  protected destinatarioDaVerificare(): boolean {
+    for (const e of this.eventi()) {
+      if (e.operazione === 'NuovoDestinatario')
+        return e.esito === 'INVIATA' || e.esito === 'INCERTA'
+    }
+    return false
+  }
+
+  apriDialogNuovoDestinatario(_fir: FIR): void {
+    this.ndDestinatarioId = null
+    this.destinatarioErrore.set(null)
+    this.destinatarioOpzioni.set([])
+    this.destinatarioOpzioniTotale.set(0)
+    this.destinatarioDialogVisible.set(true)
+    // Il nuovo destinatario si sceglie dal registro dell'azienda (dati e indirizzo letti dal backend).
+    this.registryService.getDestinatari(1, 100).subscribe({
+      next: r => {
+        this.destinatarioOpzioni.set(r.items)
+        this.destinatarioOpzioniTotale.set(r.total ?? r.items.length)
+      },
+      error: () =>
+        this.destinatarioErrore.set(
+          "Impossibile caricare l'elenco dei destinatari dall'anagrafica: chiudi e riprova."
+        ),
+    })
+  }
+
+  nuovoDestinatarioValido(): boolean {
+    return (
+      !!this.ndDestinatarioId &&
+      this.destinatarioOpzioni().some(d => d.id === this.ndDestinatarioId)
+    )
+  }
+
+  confermaNuovoDestinatario(): void {
+    const fir = this.fir()
+    if (!fir || !this.nuovoDestinatarioValido() || this.destinatarioInCorso()) return
+    this.destinatarioInCorso.set(true)
+    this.destinatarioErrore.set(null)
+    this.rentriFirLifecycleService
+      .indicaNuovoDestinatario(fir.id, { destinatarioId: this.ndDestinatarioId as string })
+      .subscribe({
+        next: esito => {
+          this.destinatarioInCorso.set(false)
+          this.destinatarioDialogVisible.set(false)
+          this.messageService.add({
+            severity: esito.destinatarioLocaleCreato ? 'success' : 'warn',
+            summary: 'Nuovo destinatario inviato a RENTRI',
+            detail: esito.destinatarioLocaleCreato
+              ? `L'ente ha registrato «${esito.destinatario.denominazione}»: ora vanno firmati i suoi dati.`
+              : "L'ente ha registrato il nuovo destinatario, ma qui non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
+          })
+          this.reload()
+        },
+        error: err => {
+          this.destinatarioInCorso.set(false)
+          if (this.codiceErrore(err) === 'NUOVO_DESTINATARIO_ESITO_INCERTO') {
+            // Esito ignoto: niente secondo invio a caldo; la verifica con l'ente si chiede dal pulsante.
+            this.destinatarioDialogVisible.set(false)
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Esito del nuovo destinatario da verificare',
+              detail: this.extractError(err, "L'esito del nuovo destinatario non è noto."),
+              life: 12000,
+            })
+            this.reload()
+            return
+          }
+          // Il messaggio resta nel dialog: la scelta fatta non si perde.
+          this.destinatarioErrore.set(
+            this.extractError(err, "Errore nell'invio del nuovo destinatario a RENTRI")
+          )
+          this.reload()
+        },
+      })
+  }
+
+  verificaNuovoDestinatario(fir: FIR): void {
+    if (this.verificaDestinatarioInCorso()) return
+    this.verificaDestinatarioInCorso.set(true)
+    this.rentriFirLifecycleService.verificaNuovoDestinatario(fir.id).subscribe({
+      next: esito => {
+        this.verificaDestinatarioInCorso.set(false)
+        const messaggi = {
+          PRESENTE:
+            esito.destinatarioLocaleCreato === false
+              ? {
+                  severity: 'warn',
+                  detail:
+                    "L'ente ha registrato il nuovo destinatario, ma qui non è stato aggiunto al formulario: il formulario presso l'ente è corretto, la copia locale va completata.",
+                }
+              : {
+                  severity: 'success',
+                  detail:
+                    "L'ente ha registrato il nuovo destinatario: è stato aggiunto al formulario.",
+                },
+          ASSENTE: {
+            severity: 'warn',
+            detail:
+              "L'ente non mostra nessun nuovo destinatario: l'invio è chiuso come non riuscito e puoi indicarlo di nuovo.",
+          },
+          ALTRO_DESTINATARIO: {
+            severity: 'warn',
+            detail:
+              "L'ente non mostra il destinatario inviato dalla tua azienda: l'invio è chiuso come non riuscito. Controlla il formulario sul portale RENTRI prima di indicarlo di nuovo.",
+          },
+          NIENTE_DA_VERIFICARE: {
+            severity: 'info',
+            detail: 'Non c’è nessun invio da verificare.',
+          },
+        } as const
+        this.messageService.add({ summary: 'Verifica con l’ente', ...messaggi[esito.esito] })
+        this.reload()
+      },
+      error: err => {
+        this.verificaDestinatarioInCorso.set(false)
+        this.messageService.add({
+          severity: 'warn',
+          summary: 'Verifica con l’ente non conclusa',
+          detail: this.extractError(err, 'Impossibile verificare il nuovo destinatario con l’ente'),
+          life: 10000,
+        })
+        this.reload()
+      },
+    })
+  }
+
+  firmaNuovoDestinatario(fir: FIR): void {
+    this.firmaInCorso.set(true)
+    this.rentriFirLifecycleService.firmaNuovoDestinatario(fir.id).subscribe({
+      next: esito => {
+        this.firmaInCorso.set(false)
+        this.mostraEsitoFirma(esito)
+        this.reload()
+      },
+      error: err => {
+        this.firmaInCorso.set(false)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile firmare il nuovo destinatario su RENTRI'),
+        })
+        this.reload()
+      },
+    })
+  }
+
   // --- Trasbordo parziale (FIR in viaggio, P7) ---
 
   /** Il pulsante nasce SOLO da `/azioni` (`TrasbordoParziale`), per un FIR legato, un ruolo abilitato e senza una firma gia' in attesa. */
@@ -3882,6 +4467,10 @@ export class FirDetailComponent implements OnInit {
         return 'Trasbordo totale dichiarato'
       case 'AcquisizioneFirmaTrasbordoTotale':
         return 'Trasbordo totale firmato'
+      case 'NuovoDestinatario':
+        return 'Nuovo destinatario indicato'
+      case 'AcquisizioneFirmaDestinatarioSuccessivo':
+        return 'Nuovo destinatario firmato'
       default:
         return operazione
     }
@@ -4377,6 +4966,219 @@ export class FirDetailComponent implements OnInit {
         })
       },
     })
+  }
+
+  /**
+   * Scarica l'xFIR: il backend lo prende dall'ente, ne archivia la versione e fa da TRAMITE (mai un redirect al
+   * portale RENTRI). Il file arriva come `Blob` e si scarica dentro WasteFlow.
+   */
+  scaricaXfirRentri(fir: FIR): void {
+    this.xfirScaricamentoInCorso.set(true)
+    this.rentriFirLifecycleService.scaricaXfir(fir.id).subscribe({
+      next: risposta => {
+        this.xfirScaricamentoInCorso.set(false)
+        if (!risposta.body) {
+          this.messageService.add({
+            severity: 'info',
+            summary: 'xFIR non disponibile',
+            detail: "L'ente non ha ancora restituito un xFIR per questo formulario.",
+          })
+          return
+        }
+        const nomeFile = this.estraiNomeFileDaContentDisposition(
+          risposta.headers.get('content-disposition')
+        )
+        this.avviaDownloadBlob(
+          risposta.body,
+          nomeFile ?? `xFIR-${fir.numeroProgressivo || fir.id}.zip`
+        )
+        this.caricaXfirVersioni(fir.id)
+      },
+      error: err => {
+        this.xfirScaricamentoInCorso.set(false)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, "Errore nello scaricamento dell'xFIR da RENTRI"),
+        })
+      },
+    })
+  }
+
+  /** Riscarica dall'archivio locale una versione gia' salvata: nessuna chiamata all'ente. */
+  scaricaXfirArchiviato(fir: FIR, versione: XfirVersione): void {
+    this.rentriFirLifecycleService.scaricaXfirArchiviato(fir.id, versione.id).subscribe({
+      next: risposta => {
+        if (!risposta.body) return
+        const nomeFile = this.estraiNomeFileDaContentDisposition(
+          risposta.headers.get('content-disposition')
+        )
+        this.avviaDownloadBlob(
+          risposta.body,
+          nomeFile ?? versione.nomeFile ?? `xFIR-${fir.numeroProgressivo || fir.id}.zip`
+        )
+      },
+      error: err => {
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, "Errore nello scaricamento dell'xFIR archiviato"),
+        })
+      },
+    })
+  }
+
+  /** Fa validare all'ente l'ultimo xFIR archiviato e mostra l'esito (e i messaggi dell'ente se lo rifiuta). */
+  validaXfirRentri(fir: FIR): void {
+    this.xfirValidazioneInCorso.set(true)
+    this.rentriFirLifecycleService.validaXfir(fir.id).subscribe({
+      next: esito => {
+        this.xfirValidazioneInCorso.set(false)
+        this.caricaXfirVersioni(fir.id)
+        if (esito.valido) {
+          this.messageService.add({
+            severity: 'success',
+            summary: 'xFIR valido',
+            detail: "L'ente ha validato l'xFIR del formulario.",
+          })
+        } else {
+          const motivi = esito.messaggi
+            .map(m => m.codice_messaggio || m.campo)
+            .filter((m): m is string => !!m)
+            .join('; ')
+          this.messageService.add({
+            severity: 'warn',
+            summary: 'xFIR non valido',
+            detail: `L'ente ha rifiutato l'xFIR in validazione${motivi ? `: ${motivi}` : '.'}`,
+          })
+        }
+      },
+      error: err => {
+        this.xfirValidazioneInCorso.set(false)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, "Errore nella validazione dell'xFIR"),
+        })
+      },
+    })
+  }
+
+  /** Copie digitali del FIR (P10): lettura locale, silenziosa se fallisce (i pulsanti semplicemente non compaiono). */
+  private caricaCopie(firId: string): void {
+    this.rentriFirLifecycleService.copieFir(firId).subscribe({
+      next: c => this.copieFir.set(c),
+      error: () => this.copieFir.set(null),
+    })
+  }
+
+  protected nomeRuoloCopia(ruolo: RuoloCopiaFir): string {
+    switch (ruolo) {
+      case 'DESTINATARIO':
+        return 'Destinatario'
+      case 'PRODUTTORE':
+        return 'Produttore'
+      case 'TRASPORTATORE':
+        return 'Trasportatore'
+      default:
+        return 'Intermediario'
+    }
+  }
+
+  /** «Conferma la copia ricevuta»; con piu' ruoli da confermare si indica quale. */
+  protected etichettaConfermaCopia(ruolo: RuoloCopiaFir): string {
+    return (this.copieFir()?.ruoliDaConfermare.length ?? 0) > 1
+      ? `Conferma la copia ricevuta (${this.nomeRuoloCopia(ruolo).toLowerCase()})`
+      : 'Conferma la copia ricevuta'
+  }
+
+  /** «Restituisci la copia»: il backend carica l'ultimo xFIR presso l'ente e registra la copia. */
+  restituisciCopiaRentri(fir: FIR): void {
+    this.copiaInCorso.set('restituisci')
+    this.rentriFirLifecycleService.restituisciCopia(fir.id).subscribe({
+      next: esito => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'success',
+          summary: esito.giaPresente ? 'Copia già restituita' : 'Copia restituita',
+          detail: esito.giaPresente
+            ? "L'ente ha già la copia di questo formulario: l'abbiamo registrata."
+            : "La copia digitale del formulario è stata restituita all'ente.",
+        })
+        this.caricaCopie(fir.id)
+      },
+      error: err => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile restituire la copia del formulario'),
+        })
+      },
+    })
+  }
+
+  /** «Conferma la copia ricevuta» per UN ruolo: la presa visione e' sempre un gesto dell'utente. */
+  confermaCopiaRentri(fir: FIR, ruolo: RuoloCopiaFir): void {
+    if (ruolo === 'DESTINATARIO') return
+    this.copiaInCorso.set(ruolo)
+    this.rentriFirLifecycleService.confermaCopia(fir.id, ruolo).subscribe({
+      next: () => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Copia confermata',
+          detail: `Hai confermato la presa visione della copia come ${this.nomeRuoloCopia(ruolo).toLowerCase()}.`,
+        })
+        this.caricaCopie(fir.id)
+      },
+      error: err => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile confermare la copia ricevuta'),
+        })
+      },
+    })
+  }
+
+  /** Rilegge dall'ente le copie rese disponibili all'azienda per questo FIR. */
+  aggiornaCopieRentri(fir: FIR): void {
+    this.copiaInCorso.set('aggiorna')
+    this.rentriFirLifecycleService.aggiornaCopie(fir.id).subscribe({
+      next: c => {
+        this.copiaInCorso.set(null)
+        this.copieFir.set(c)
+        this.messageService.add({
+          severity: 'info',
+          summary: 'Copie controllate',
+          detail:
+            c.ruoliDaConfermare.length > 0
+              ? 'C’è una copia da confermare.'
+              : 'Nessuna copia da confermare in questo momento.',
+        })
+      },
+      error: err => {
+        this.copiaInCorso.set(null)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, 'Impossibile controllare le copie presso l’ente'),
+        })
+      },
+    })
+  }
+
+  private caricaXfirVersioni(firId: string): void {
+    this.rentriFirLifecycleService.xfirVersioni(firId).subscribe({
+      next: v => this.xfirVersioni.set(v),
+      error: () => this.xfirVersioni.set([]),
+    })
+  }
+
+  protected formattaDimensioneXfir(byte: number): string {
+    return byte < 1024 ? `${byte} byte` : `${(byte / 1024).toFixed(1).replace('.', ',')} KB`
   }
 
   private estraiNomeFileDaContentDisposition(header: string | null): string | null {

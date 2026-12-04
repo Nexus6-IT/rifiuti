@@ -50,10 +50,13 @@ export interface CopiaDigitale {
   dataCaricamento: string
   codiceFiscaleCaricamento: string | null
   produttoreCodiceFiscale: string | null
+  /** Trasportatori e intermediari del FIR a cui la copia e' resa disponibile (P10), dal formulario seminato. */
+  trasportatoriCodiciFiscali: string[]
+  intermediariCodiciFiscali: string[]
   /**
-   * Conferme di presa visione, chiave = `num_iscr_sito` del soggetto che
-   * conferma (così come lo riceve
-   * `PUT /copia-digitale/conferma/{num_iscr_sito}/{identificativo}`).
+   * Conferme di presa visione, chiave = `${ruolo}|${num_iscr_sito}` del soggetto che conferma (il `num_iscr_sito` e'
+   * quello di `PUT /copia-digitale/conferma/{num_iscr_sito}/{identificativo}`; il ruolo, `?ruolo=`, e' vuoto se non
+   * indicato). Una conferma per ruolo: un soggetto con due ruoli ne da' due.
    *
    * **Divergenza dichiarata**: la fake non risolve `num_iscr_sito ->
    * codice_fiscale`, quindi `GET /copia-digitale/conferma/{identificativo_soggetto}`
@@ -103,11 +106,37 @@ export function soggettiCopiaCartacea(copia: CopiaCartacea): SoggettoCopiaCartac
   return [copia.produttore, ...copia.trasportatori, ...copia.intermediari]
 }
 
+/** Ruolo nel contratto (`RuoloConfermaCopiaDigitale`). */
+export type RuoloCopiaDigitale = 'Produttore' | 'Trasportatore' | 'Intermediario'
+
+/** I ruoli in cui il codice fiscale compare fra i soggetti della copia. */
+export function ruoliDelSoggetto(
+  copia: CopiaDigitale,
+  codiceFiscale: string
+): RuoloCopiaDigitale[] {
+  const ruoli: RuoloCopiaDigitale[] = []
+  if (copia.produttoreCodiceFiscale === codiceFiscale) ruoli.push('Produttore')
+  if (copia.trasportatoriCodiciFiscali.includes(codiceFiscale)) ruoli.push('Trasportatore')
+  if (copia.intermediariCodiciFiscali.includes(codiceFiscale)) ruoli.push('Intermediario')
+  return ruoli
+}
+
+/** La conferma data per il ruolo (o senza ruolo indicato: vale per ogni ruolo). */
+export function confermaDelRuolo(
+  copia: CopiaDigitale,
+  ruolo: RuoloCopiaDigitale
+): ConfermaCopia | undefined {
+  return [...copia.conferme.values()].find(c => c.ruolo === ruolo || c.ruolo === undefined)
+}
+
 export class ArchivioCopie {
+  /** Canale di controllo (P10): se attivo, il caricamento di una copia digitale completa subito la sua transazione. */
+  completamentoAutomatico = false
   private digitali = new Map<string, CopiaDigitale>()
   private cartacee = new Map<string, CopiaCartacea>()
 
   azzera(): void {
+    this.completamentoAutomatico = false
     this.digitali.clear()
     this.cartacee.clear()
   }
@@ -122,8 +151,16 @@ export class ArchivioCopie {
    * dalla SOLA risposta 202 (`{transazione_id}`), senza bisogno di
    * un'elencazione — v. commento di testata di `registraRotteCopie`.
    */
-  creaCopiaDigitale(dati: Omit<CopiaDigitale, 'dataCaricamento' | 'conferme'>): CopiaDigitale {
+  creaCopiaDigitale(
+    dati: Omit<
+      CopiaDigitale,
+      'dataCaricamento' | 'conferme' | 'trasportatoriCodiciFiscali' | 'intermediariCodiciFiscali'
+    > &
+      Partial<Pick<CopiaDigitale, 'trasportatoriCodiciFiscali' | 'intermediariCodiciFiscali'>>
+  ): CopiaDigitale {
     const copia: CopiaDigitale = {
+      trasportatoriCodiciFiscali: [],
+      intermediariCodiciFiscali: [],
       ...dati,
       dataCaricamento: new Date().toISOString(),
       conferme: new Map(),
@@ -147,20 +184,38 @@ export class ArchivioCopie {
     })
   }
 
-  /** Copie disponibili per la conferma (o già confermate) per il soggetto indicato. */
+  /**
+   * Copie disponibili per la conferma (o già confermate) per il soggetto indicato: il soggetto e' il produttore, un
+   * trasportatore o un intermediario. `ruolo` restringe ai ruoli indicati; `confermate` guarda tutti i ruoli in cui
+   * il soggetto compare: «confermata» solo se li ha confermati tutti.
+   */
   elencaCopieDigitaliPerSoggetto(
     identificativoSoggetto: string,
-    filtro?: { numeroFir?: string; confermate?: boolean }
+    filtro?: { numeroFir?: string; confermate?: boolean; ruolo?: string }
   ): CopiaDigitale[] {
     return [...this.digitali.values()].filter(copia => {
-      if (copia.produttoreCodiceFiscale !== identificativoSoggetto) return false
+      let ruoli = ruoliDelSoggetto(copia, identificativoSoggetto)
+      if (filtro?.ruolo) ruoli = ruoli.filter(r => r === filtro.ruolo)
+      if (ruoli.length === 0) return false
       if (filtro?.numeroFir && copia.numeroFir !== filtro.numeroFir) return false
       if (filtro?.confermate !== undefined) {
-        const confermata = copia.conferme.size > 0
+        const confermata = ruoli.every(r => confermaDelRuolo(copia, r) !== undefined)
         if (confermata !== filtro.confermate) return false
       }
       return true
     })
+  }
+
+  /** `true` se per il formulario esiste una copia digitale caricata (da qualunque unita' locale). */
+  haCopiaDigitale(numeroFir: string): boolean {
+    return [...this.digitali.values()].some(c => c.numeroFir === numeroFir)
+  }
+
+  /** `true` se per lo stesso formulario e la stessa unita' locale risulta gia' caricato lo stesso xFIR. */
+  xfirGiaCaricato(numeroFir: string, numIscrSito: string, xfir: string): boolean {
+    return [...this.digitali.values()].some(
+      c => c.numeroFir === numeroFir && c.numIscrSitoCaricamento === numIscrSito && c.xfir === xfir
+    )
   }
 
   eliminaCopiaDigitale(
@@ -182,11 +237,12 @@ export class ArchivioCopie {
     const copia = this.digitali.get(identificativo)
     if (!copia) return 'non-trovata'
 
+    const chiave = `${dati.ruolo ?? ''}|${numIscrSito}`
     if (dati.respingi) {
-      copia.conferme.delete(numIscrSito)
+      copia.conferme.delete(chiave)
       return 'ok'
     }
-    copia.conferme.set(numIscrSito, {
+    copia.conferme.set(chiave, {
       ruolo: dati.ruolo,
       numIscrSito,
       dataConferma: new Date().toISOString(),
@@ -259,7 +315,7 @@ export class ArchivioCopie {
     identificativo: string,
     identificativoSoggetto: string,
     dati: { ruolo?: string; numIscrSito?: string | null; respingi?: boolean }
-  ): 'non-trovata' | 'soggetto-non-pertinente' | 'ok' {
+  ): 'non-trovata' | 'soggetto-non-pertinente' | 'nessuna-conferma' | 'ok' {
     const copia = this.cartacee.get(identificativo)
     if (!copia) return 'non-trovata'
     const appartiene = soggettiCopiaCartacea(copia).some(
@@ -268,6 +324,8 @@ export class ArchivioCopie {
     if (!appartiene) return 'soggetto-non-pertinente'
 
     if (dati.respingi) {
+      // `respingi` annulla una conferma precedente (CopiaCartaceaConfermaModel): senza, non c'e' nulla da annullare.
+      if (!copia.conferme.has(identificativoSoggetto)) return 'nessuna-conferma'
       copia.conferme.delete(identificativoSoggetto)
       return 'ok'
     }

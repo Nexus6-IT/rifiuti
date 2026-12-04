@@ -330,4 +330,37 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
     await useCase.execute(comando)
     expect(durante).toBeGreaterThan(10 * 60 * 1000)
   })
+  it('M1: in ripresa vale la credenziale della sessione anche se il risolutore non trova nulla', async () => {
+    const { client, sessioni, firRepository } = ambiente()
+    const risolvi = jest
+      .fn()
+      .mockResolvedValueOnce({
+        credentialsId: 'PERSONA01',
+        origine: 'PERSONA',
+        credenzialePersonaId: 'cp-1',
+      })
+      .mockResolvedValue(null)
+    const useCase = new CompletaOperazioneConFirmaUseCase(
+      firRepository as any,
+      { getCredentialsIdFirmaRemota: jest.fn().mockResolvedValue(null) } as any,
+      client,
+      { acquisisci: jest.fn().mockResolvedValue({ rilascia: jest.fn() }) } as any,
+      sessioni,
+      logger(),
+      undefined,
+      { risolvi } as any
+    )
+    const prima = await useCase.execute({ ...comando, utenteId: 'autista-1' })
+    expect(prima.esito).toBe('IN_ATTESA')
+
+    client.verificaAutorizzazioneFirma.mockResolvedValue({ stato: 'AUTORIZZATA', sad: 'sad-1' })
+    const seconda = await useCase.execute({ ...comando, utenteId: 'ufficio-1' })
+
+    expect(seconda.esito).toBe('COMPLETATA')
+    expect(risolvi).toHaveBeenCalledTimes(1)
+    expect(client.firmaHashRemoto).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ credentialsId: 'PERSONA01' })
+    )
+  })
 })

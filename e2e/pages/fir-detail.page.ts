@@ -97,6 +97,22 @@ export class FirDetailPage {
   readonly trasbordoErrore: Locator
   readonly trasbordoInAttesa: Locator
   readonly firmaTrasbordoTotaleBanner: Locator
+  readonly indicaNuovoDestinatario: Locator
+  readonly destinatarioDialog: Locator
+  readonly destinatarioScelta: Locator
+  readonly destinatarioConferma: Locator
+  readonly destinatarioErrore: Locator
+  readonly firmaDestinatarioSuccessivoBanner: Locator
+  readonly destinatariSuccessivi: Locator
+  /** Quarta copia digitale (FIR in viaggio, P10). */
+  readonly restituisciCopia: Locator
+  readonly confermaCopiaProduttore: Locator
+  readonly confermaCopiaTrasportatore: Locator
+  readonly controllaCopie: Locator
+  readonly copieDigitali: Locator
+  readonly scaricaXfir: Locator
+  readonly validaXfir: Locator
+  readonly xfirArchiviato: Locator
   readonly dichiaraTrasbordoParziale: Locator
   readonly parzialeDialog: Locator
   readonly parzialeTrasportatore: Locator
@@ -239,6 +255,25 @@ export class FirDetailPage {
     this.trasbordoErrore = page.getByTestId('fir-detail-rentri-trasbordo-errore')
     this.trasbordoInAttesa = page.getByTestId('fir-detail-trasbordo-totale-in-attesa')
     this.firmaTrasbordoTotaleBanner = page.getByTestId('fir-detail-firma-trasbordo-totale-banner')
+    this.indicaNuovoDestinatario = page.getByTestId('fir-detail-rentri-indica-nuovo-destinatario')
+    this.destinatarioDialog = page.getByTestId('fir-detail-rentri-destinatario-dialog')
+    this.destinatarioScelta = page.getByTestId('fir-detail-rentri-destinatario-scelta')
+    this.destinatarioConferma = page.getByTestId('fir-detail-rentri-destinatario-confirm')
+    this.destinatarioErrore = page.getByTestId('fir-detail-rentri-destinatario-errore')
+    this.firmaDestinatarioSuccessivoBanner = page.getByTestId(
+      'fir-detail-firma-destinatario-successivo-banner'
+    )
+    this.destinatariSuccessivi = page.getByTestId('fir-detail-destinatari-successivi')
+    this.restituisciCopia = page.getByTestId('fir-detail-rentri-restituisci-copia')
+    this.confermaCopiaProduttore = page.getByTestId('fir-detail-rentri-conferma-copia-produttore')
+    this.confermaCopiaTrasportatore = page.getByTestId(
+      'fir-detail-rentri-conferma-copia-trasportatore'
+    )
+    this.controllaCopie = page.getByTestId('fir-detail-rentri-aggiorna-copie')
+    this.copieDigitali = page.getByTestId('fir-detail-copie')
+    this.scaricaXfir = page.getByTestId('fir-detail-rentri-scarica-xfir')
+    this.validaXfir = page.getByTestId('fir-detail-rentri-valida-xfir')
+    this.xfirArchiviato = page.getByTestId('fir-detail-xfir')
     this.dichiaraTrasbordoParziale = page.getByTestId(
       'fir-detail-rentri-dichiara-trasbordo-parziale'
     )

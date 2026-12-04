@@ -1,0 +1,188 @@
+import { Injectable } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
+import {
+  FiltriTrasmissioni,
+  ITrasmissioniRentriRepository,
+  NuovaTrasmissione,
+  PaginaTrasmissioni,
+  StatoTrasmissione,
+  TrasmissioneRentri,
+} from '../../application/rentri/trasmissioni-rentri.port'
+import { PrismaService } from './prisma.service'
+
+type Riga = NonNullable<Awaited<ReturnType<PrismaService['firTrasmissioneRentri']['findFirst']>>>
+
+const PER_PAGINA_MAX = 200
+
+function aTrasmissione(r: Riga): TrasmissioneRentri {
+  return {
+    id: r.id,
+    tenantId: r.tenantId,
+    firId: r.firId,
+    numeroFir: r.numeroFir,
+    numIscrSito: r.numIscrSito,
+    numIscrSitoProduttore: r.numIscrSitoProduttore,
+    identificativoEnte: r.identificativoEnte,
+    transazioneEstrazioneId: r.transazioneEstrazioneId,
+    stato: r.stato as StatoTrasmissione,
+    xfirSha256: r.xfirSha256,
+    codiceEer: r.codiceEer,
+    sostituitaDaId: r.sostituitaDaId,
+    errore: r.errore,
+    utenteId: r.utenteId,
+    trasmessaIl: r.trasmessaIl,
+    annullataIl: r.annullataIl,
+    creataIl: r.creataIl,
+    aggiornataIl: r.aggiornataIl,
+  }
+}
+
+/**
+ * Persistenza Prisma delle trasmissioni dei dati dei pericolosi (`fir_trasmissioni_rentri`). Ogni query filtra anche
+ * per tenant (oltre alla RLS); la FK composta `(fir, tenant)` impedisce di legare un FIR di un'altra azienda e l'indice
+ * unico parziale garantisce una sola trasmissione in vigore per FIR e unita' locale.
+ */
+@Injectable()
+export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepository {
+  constructor(private readonly prisma: PrismaService) {
+    super()
+  }
+
+  async creaEstratta(tenantId: string, dati: NuovaTrasmissione): Promise<TrasmissioneRentri> {
+    const riga = await this.prisma.firTrasmissioneRentri.create({
+      data: {
+        tenantId,
+        firId: dati.firId,
+        numeroFir: dati.numeroFir,
+        numIscrSito: dati.numIscrSito,
+        numIscrSitoProduttore: dati.numIscrSitoProduttore ?? null,
+        transazioneEstrazioneId: dati.transazioneEstrazioneId ?? null,
+        xfirSha256: dati.xfirSha256 ?? null,
+        codiceEer: dati.codiceEer ?? null,
+        utenteId: dati.utenteId ?? null,
+        stato: 'ESTRATTA',
+      },
+    })
+    return aTrasmissione(riga)
+  }
+
+  async segnaTrasmessa(
+    tenantId: string,
+    id: string,
+    identificativoEnte: string
+  ): Promise<TrasmissioneRentri | null> {
+    return this.prisma.$transaction(async tx => {
+      const riga = await tx.firTrasmissioneRentri.findFirst({ where: { tenantId, id } })
+      if (!riga || riga.stato !== 'ESTRATTA') return null
+      // Serializza le scritture dello stesso FIR (due trasmissioni ravvicinate).
+      await tx.$queryRaw`
+        SELECT 1 FROM firs WHERE id = ${riga.firId}::uuid AND tenant_id = ${tenantId}::uuid
+        FOR NO KEY UPDATE`
+      const adesso = new Date()
+      // La nuova trasmissione prende il posto di quella in vigore: prima la si annulla (l'indice unico parziale),
+      // poi si promuove la nuova.
+      await tx.firTrasmissioneRentri.updateMany({
+        where: {
+          tenantId,
+          firId: riga.firId,
+          numIscrSito: riga.numIscrSito,
+          stato: 'TRASMESSA',
+          NOT: { id },
+        },
+        data: { stato: 'ANNULLATA', sostituitaDaId: id, annullataIl: adesso, aggiornataIl: adesso },
+      })
+      const aggiornata = await tx.firTrasmissioneRentri.update({
+        where: { id },
+        data: {
+          stato: 'TRASMESSA',
+          identificativoEnte,
+          trasmessaIl: adesso,
+          errore: null,
+          aggiornataIl: adesso,
+        },
+      })
+      return aTrasmissione(aggiornata)
+    })
+  }
+
+  async segnaErrore(
+    tenantId: string,
+    id: string,
+    motivo: string,
+    identificativoEnte?: string
+  ): Promise<TrasmissioneRentri | null> {
+    const esito = await this.prisma.firTrasmissioneRentri.updateMany({
+      where: { tenantId, id, stato: { in: ['ESTRATTA', 'ERRORE'] } },
+      data: {
+        stato: 'ERRORE',
+        errore: motivo.slice(0, 1000),
+        ...(identificativoEnte ? { identificativoEnte } : {}),
+        aggiornataIl: new Date(),
+      },
+    })
+    return esito.count > 0 ? this.leggi(tenantId, id) : null
+  }
+
+  async segnaAnnullata(tenantId: string, id: string): Promise<TrasmissioneRentri | null> {
+    const adesso = new Date()
+    const esito = await this.prisma.firTrasmissioneRentri.updateMany({
+      where: { tenantId, id, stato: 'TRASMESSA' },
+      data: { stato: 'ANNULLATA', annullataIl: adesso, aggiornataIl: adesso },
+    })
+    return esito.count > 0 ? this.leggi(tenantId, id) : null
+  }
+
+  async leggi(tenantId: string, id: string): Promise<TrasmissioneRentri | null> {
+    const riga = await this.prisma.firTrasmissioneRentri.findFirst({ where: { tenantId, id } })
+    return riga ? aTrasmissione(riga) : null
+  }
+
+  async inVigore(
+    tenantId: string,
+    firId: string,
+    numIscrSito?: string
+  ): Promise<TrasmissioneRentri | null> {
+    const riga = await this.prisma.firTrasmissioneRentri.findFirst({
+      where: { tenantId, firId, stato: 'TRASMESSA', ...(numIscrSito ? { numIscrSito } : {}) },
+      orderBy: { creataIl: 'desc' },
+    })
+    return riga ? aTrasmissione(riga) : null
+  }
+
+  async elencaDelFir(tenantId: string, firId: string): Promise<TrasmissioneRentri[]> {
+    const righe = await this.prisma.firTrasmissioneRentri.findMany({
+      where: { tenantId, firId },
+      orderBy: { creataIl: 'desc' },
+    })
+    return righe.map(aTrasmissione)
+  }
+
+  async elenca(tenantId: string, filtri: FiltriTrasmissioni): Promise<PaginaTrasmissioni> {
+    const pagina = Math.max(1, filtri.pagina ?? 1)
+    const perPagina = Math.min(PER_PAGINA_MAX, Math.max(1, filtri.perPagina ?? 50))
+    const where: Prisma.FirTrasmissioneRentriWhereInput = {
+      tenantId,
+      ...(filtri.firId ? { firId: filtri.firId } : {}),
+      ...(filtri.numeroFir ? { numeroFir: filtri.numeroFir } : {}),
+      ...(filtri.stato ? { stato: filtri.stato } : {}),
+      ...(filtri.da || filtri.a
+        ? {
+            creataIl: {
+              ...(filtri.da ? { gte: filtri.da } : {}),
+              ...(filtri.a ? { lt: filtri.a } : {}),
+            },
+          }
+        : {}),
+    }
+    const [totale, righe] = await Promise.all([
+      this.prisma.firTrasmissioneRentri.count({ where }),
+      this.prisma.firTrasmissioneRentri.findMany({
+        where,
+        orderBy: { creataIl: 'desc' },
+        skip: (pagina - 1) * perPagina,
+        take: perPagina,
+      }),
+    ])
+    return { righe: righe.map(aTrasmissione), totale, pagina, perPagina }
+  }
+}

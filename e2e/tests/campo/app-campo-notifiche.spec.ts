@@ -65,6 +65,9 @@ function nuovoServer(): Server {
 async function preparaApi(page: Page, server: Server) {
   const ctx = page.context()
   await ctx.route('**/api/v1/campo/giro**', route => json(route, GIRO))
+  await ctx.route('**/api/v1/campo/credenziale-firma', route =>
+    json(route, { origine: 'AZIENDA', verificataIl: null })
+  )
   await ctx.route('**/api/v1/push/configurazione', route =>
     json(route, {
       disponibile: server.disponibile,

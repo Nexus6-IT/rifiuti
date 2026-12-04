@@ -75,6 +75,22 @@ export interface Formulario {
   /** Unità locale che ha creato il FIR. */
   num_iscr_sito?: string
   /**
+   * Codici fiscali dei soggetti del FIR a cui l'ente rende disponibile la copia digitale (FIR in viaggio, P10):
+   * produttore, trasportatori e intermediari, ricavati da `dati_partenza` alla creazione (il canale di controllo
+   * li puo' impostare). Senza, la copia e' disponibile solo al produttore letto da `produttore` (ipotesi storica).
+   */
+  soggetti_cf?: {
+    produttore?: string
+    /** Codice fiscale del destinatario di `dati_partenza` (P12: dati estratti per la trasmissione). */
+    destinatario?: string
+    trasportatori: string[]
+    intermediari: string[]
+  }
+  /** Codice EER del rifiuto di `dati_partenza` (P12: dati estratti per la trasmissione dei pericolosi). */
+  codice_eer?: string
+  /** Quando il formulario e' stato creato nella fake (ISO 8601), usato come data di emissione (P12). */
+  data_emissione?: string
+  /**
    * Unità locali (diverse da quella creatrice) che hanno acquisito la
    * visibilità in ricerca su questo FIR (`POST /acquisizione-visibilita`).
    * Determina `FormularioItemResult.visibilita_sito_acquisita` nella
@@ -105,6 +121,7 @@ export interface Formulario {
     | { tipo: 'SostaTecnica'; corpo: Record<string, unknown>; statoPrecedente: string }
     | { tipo: 'TrasbordoTotale'; corpo: Record<string, unknown>; statoPrecedente: string }
     | { tipo: 'TrasbordoParziale'; corpo: Record<string, unknown>; statoPrecedente: string }
+    | { tipo: 'NuovoDestinatario'; corpo: Record<string, unknown>; statoPrecedente: string }
   /**
    * Ultima firma apposta con successo e non ancora annullata: serve a
    * `rollback-firma` (formulari.yaml riga 2079) per tornare allo stato di
@@ -152,6 +169,18 @@ export interface Formulario {
   dati_trasbordi_parziali?: (Record<string, unknown> & {
     dati_firma: { data_firma: string } | null
   })[]
+  /**
+   * Destinazioni successive (`DettaglioFormulario.dati_destinazioni_successive`,
+   * `DatiDestinazioniSuccessiveResultModel[]`, FIR in viaggio P8): UN ELENCO, una voce per ogni nuovo destinatario
+   * indicato dopo un respingimento. Ogni voce entra con `dati_firma: null` e `accettazione: null`; la firma la
+   * valorizza, l'accettazione successiva valorizza `accettazione`, il `reset` toglie la voce non firmata, il
+   * `rollback-firma` la riporta a non firmata. Ipotesi dedotta dai nomi degli stati (FEDELTA.md §8.7).
+   */
+  dati_destinazioni_successive?: {
+    destinatario: Record<string, unknown>
+    accettazione: Record<string, unknown> | null
+    dati_firma: { data_firma: string } | null
+  }[]
   ultimaFirma?: {
     statoPrecedente: string
     /** Assente per le firme di partenza (P3): non c'era un'operazione in attesa da ripristinare. */
@@ -277,6 +306,27 @@ export interface Transazione {
   }
 }
 
+/**
+ * Credenziale di firma remota REGISTRATA dal canale di controllo (C1: una per
+ * persona). Senza registrazione la fake usa il materiale unico di sempre.
+ */
+export interface CredenzialeFirma {
+  credentialsId: string
+  /** Codice fiscale dell'utilizzatore (`user_name` dello status); `null` se abbinata solo al soggetto. */
+  userName: string | null
+  nomeCognome: string
+  /** Valori dell'enum `Stato` di ca-rentri.yaml. */
+  stato: string
+  siti: Array<{ num_iscr_sito?: string; nome?: string; indirizzo?: string; civico?: string; comune_id?: string; provincia_id?: string }>
+  abbinataSoloSoggetto: boolean
+}
+
+/** Una firma apposta da `sign-hash`: serve ai test per vedere QUALE credenziale ha firmato. */
+export interface FirmaRegistrata {
+  credentialsId: string
+  handle: string
+}
+
 /** Stato di una sessione di autorizzazione alla firma remota (`ca-rentri`). */
 export type StatoSessioneFirma = 'IN_ATTESA' | 'AUTORIZZATA' | 'RIFIUTATA'
 
@@ -375,6 +425,19 @@ export class Archivio {
   private materialeFirmaRemota: { certificatoBase64Der: string; chiavePrivataPem: string } | null =
     null
 
+  /** Credenziali di firma registrate dal controllo (C1), per `credentials_id`. */
+  private credenzialiFirma = new Map<string, CredenzialeFirma>()
+  /**
+   * Materiale proprio di ogni credenziale registrata, chiave `credentials_id|user_name|nome`.
+   * Come `materialeFirmaRemota` NON si azzera: la generazione RSA costa e il
+   * materiale e' infrastruttura, non stato di scenario.
+   */
+  private materialePerCredenziale = new Map<
+    string,
+    { certificatoBase64Der: string; chiavePrivataPem: string }
+  >()
+  private firmeRegistrate: FirmaRegistrata[] = []
+
   /**
    * Copia per-istanza del catalogo `codici-eer`, `null` finché nessun test
    * la richiede (in quel caso `codiciEer()` serve ancora l'array statico
@@ -401,6 +464,8 @@ export class Archivio {
     this.guasto = null
     this.codiciEerOverride = null
     this.sessioniFirma.clear()
+    this.credenzialiFirma.clear()
+    this.firmeRegistrate = []
     this.trasmissioniDati.clear()
     this.registroReplay.azzera()
     this.registriOperatore.azzera()
@@ -415,11 +480,44 @@ export class Archivio {
    * certificato la cui chiave privata firma in {@link firmaHash}: un test può
    * quindi verificare DAVVERO la firma con la chiave pubblica estratta da qui.
    */
-  certificatoFirmaRemota(): string {
-    return this.materiale().certificatoBase64Der
+  certificatoFirmaRemota(credentialsId?: string): string {
+    return this.materiale(credentialsId).certificatoBase64Der
   }
 
-  private materiale(): { certificatoBase64Der: string; chiavePrivataPem: string } {
+  /** Registra (o sostituisce) una credenziale di firma: da quel momento ha materiale proprio. */
+  registraCredenzialeFirma(credenziale: CredenzialeFirma): void {
+    this.credenzialiFirma.set(credenziale.credentialsId, credenziale)
+  }
+
+  leggiCredenzialeFirma(credentialsId: string): CredenzialeFirma | undefined {
+    return this.credenzialiFirma.get(credentialsId)
+  }
+
+  /** Annota la firma apposta da `sign-hash` (canale di controllo `GET /__controllo/ca-rentri/firme`). */
+  registraFirma(firma: FirmaRegistrata): void {
+    this.firmeRegistrate.push(firma)
+  }
+
+  elencaFirmeRegistrate(): FirmaRegistrata[] {
+    return [...this.firmeRegistrate]
+  }
+
+  private materiale(credentialsId?: string): {
+    certificatoBase64Der: string
+    chiavePrivataPem: string
+  } {
+    const registrata = credentialsId ? this.credenzialiFirma.get(credentialsId) : undefined
+    if (registrata) {
+      const chiave = `${registrata.credentialsId}|${registrata.userName ?? ''}|${registrata.nomeCognome}`
+      let materiale = this.materialePerCredenziale.get(chiave)
+      if (!materiale) {
+        materiale = emettiCertificatoAccreditato(registrata.nomeCognome, {
+          serialNumberSoggetto: registrata.userName ? `TINIT-${registrata.userName}` : undefined,
+        })
+        this.materialePerCredenziale.set(chiave, materiale)
+      }
+      return materiale
+    }
     if (!this.materialeFirmaRemota) {
       this.materialeFirmaRemota = emettiCertificatoAccreditato('CREDENZIALE-FIRMA-REMOTA-TEST')
     }
@@ -514,11 +612,11 @@ export class Archivio {
    * acquisizione) e a far passare la verifica locale nel caso positivo, NON a
    * dimostrare la conformità crittografica all'algoritmo dell'ente.
    */
-  firmaHash(digestBase64: string): string {
+  firmaHash(digestBase64: string, credentialsId?: string): string {
     const firmatore = createSign('sha256')
     firmatore.update(Buffer.from(digestBase64, 'base64'))
     firmatore.end()
-    return firmatore.sign(this.materiale().chiavePrivataPem, 'base64')
+    return firmatore.sign(this.materiale(credentialsId).chiavePrivataPem, 'base64')
   }
 
   /**
@@ -681,6 +779,9 @@ export class Archivio {
         stato: typeof richiesta.stato === 'string' ? richiesta.stato : statoInizialeDa(richiesta),
         produttore: denominazioneProduttore(richiesta),
         identificativo_soggetto: identificativoSoggettoDa(richiesta),
+        soggetti_cf: soggettiCfDa(richiesta),
+        codice_eer: codiceEerDa(richiesta),
+        data_emissione: new Date().toISOString(),
         num_iscr_sito:
           typeof richiesta.num_iscr_sito === 'string' ? richiesta.num_iscr_sito : undefined,
       })
@@ -747,7 +848,12 @@ export class Archivio {
         corpo: contesto.corpo ?? {},
         statoPrecedente: formulario.stato,
       }
-      formulario.stato = 'FirmaAccettazione'
+      // Dopo un nuovo destinatario FIRMATO l'accettazione e' quella del destinatario successivo.
+      formulario.stato = (formulario.dati_destinazioni_successive ?? []).some(
+        x => x.dati_firma !== null
+      )
+        ? 'FirmaAccettazioneSuccessiva'
+        : 'FirmaAccettazione'
       return
     }
 
@@ -837,6 +943,23 @@ export class Archivio {
       return
     }
 
+    // Nuovo destinatario (FIR in viaggio, P8): dopo un respingimento i dati del nuovo destinatario attendono la
+    // firma (`FirmaDestinatarioSuccessivo`); firmati, il nuovo destinatario puo' accettare (`InserimentoAccettazione`).
+    // Ipotesi dedotta dai nomi degli stati (FEDELTA.md §8.7, da verificare sulla demo).
+    if (contesto.operazione === 'NuovoDestinatario') {
+      formulario.pendingOperazione = {
+        tipo: 'NuovoDestinatario',
+        corpo: contesto.corpo ?? {},
+        statoPrecedente: formulario.stato,
+      }
+      formulario.stato = 'FirmaDestinatarioSuccessivo'
+      formulario.dati_destinazioni_successive = [
+        ...(formulario.dati_destinazioni_successive ?? []),
+        { destinatario: { ...(contesto.corpo ?? {}) }, accettazione: null, dati_firma: null },
+      ]
+      return
+    }
+
     if (contesto.operazione === 'NoteAnnullamento') {
       const note = contesto.corpo?.note
       if (typeof note === 'string') {
@@ -859,8 +982,21 @@ export class Archivio {
       if (pendente.tipo === 'Accettazione') {
         formulario.ultimaFirma = { statoPrecedente: formulario.stato, pending: pendente }
         const tipoAccettazione = pendente.corpo.tipo_accettazione
+        if (formulario.stato === 'FirmaAccettazioneSuccessiva') {
+          const ultima = ultimaDestinazioneFirmata(formulario)
+          if (ultima) ultima.accettazione = { ...pendente.corpo }
+        }
         formulario.stato = tipoAccettazione === 'A' ? 'Accettato' : 'RespintoAccettatoParzialmente'
         formulario.pendingOperazione = undefined
+        return
+      }
+
+      if (pendente.tipo === 'NuovoDestinatario') {
+        formulario.ultimaFirma = { statoPrecedente: formulario.stato, pending: pendente }
+        formulario.stato = 'InserimentoAccettazione'
+        formulario.pendingOperazione = undefined
+        const daFirmare = ultimaDestinazioneNonFirmata(formulario)
+        if (daFirmare) daFirmare.dati_firma = { data_firma: new Date().toISOString() }
         return
       }
 
@@ -931,6 +1067,12 @@ export class Archivio {
       if (pendente.tipo === 'TrasbordoTotale') {
         formulario.dati_trasbordo_totale = undefined
       }
+      if (pendente.tipo === 'NuovoDestinatario') {
+        const daTogliere = ultimaDestinazioneNonFirmata(formulario)
+        formulario.dati_destinazioni_successive = formulario.dati_destinazioni_successive?.filter(
+          x => x !== daTogliere
+        )
+      }
       if (pendente.tipo === 'TrasbordoParziale') {
         const daTogliere = ultimoTrasbordoParzialeNonFirmato(formulario)
         formulario.dati_trasbordi_parziali = formulario.dati_trasbordi_parziali?.filter(
@@ -968,6 +1110,19 @@ export class Archivio {
       if (ultima.pending?.tipo === 'TrasbordoTotale' && formulario.dati_trasbordo_totale) {
         formulario.dati_trasbordo_totale.presa_in_carico.dati_firma_trasportatore = null
       }
+      if (ultima.pending?.tipo === 'NuovoDestinatario') {
+        const firmata = ultimaDestinazioneFirmata(formulario)
+        if (firmata) firmata.dati_firma = null
+      }
+      if (
+        ultima.pending?.tipo === 'Accettazione' &&
+        ultima.statoPrecedente === 'FirmaAccettazioneSuccessiva'
+      ) {
+        const conAccettazione = [...(formulario.dati_destinazioni_successive ?? [])]
+          .reverse()
+          .find(x => x.accettazione !== null)
+        if (conAccettazione) conAccettazione.accettazione = null
+      }
       return
     }
 
@@ -982,9 +1137,6 @@ export class Archivio {
       formulario.stato = TRANSIZIONE_TRASPORTO[formulario.stato] ?? formulario.stato
       return
     }
-
-    // Nuovo destinatario: la fake registra il ciclo (202, esito) ma non applica ancora alcuna transizione; la
-    // aggiunge il pezzo che ne ha bisogno (piano FIR in viaggio, P8).
 
     if (contesto.operazione === 'Allegato') {
       const payload = esito.esito
@@ -1251,6 +1403,17 @@ export class Archivio {
       stato: 'Attivo',
       formulario: corpo,
     }
+    // «In caso di trasmissioni ripetute per numero FIR e unita' locale, l'ultima ... annulla e sostituisce le
+    // precedenti» (formulari.yaml r. 5302): le precedenti ancora attive diventano `Annullato` (FIR in viaggio P12).
+    for (const precedente of this.trasmissioniDati.values()) {
+      if (
+        precedente.numIscrSito === numIscrSito &&
+        precedente.numeroFir === trasmissione.numeroFir &&
+        precedente.stato === 'Attivo'
+      ) {
+        precedente.stato = 'Annullato'
+      }
+    }
     this.trasmissioniDati.set(trasmissione.identificativo, trasmissione)
     return trasmissione
   }
@@ -1370,6 +1533,31 @@ function identificativoSoggettoDa(richiesta: Record<string, unknown>): string | 
   return undefined
 }
 
+/** Codici fiscali di produttore, trasportatori e intermediari di `dati_partenza` (P10: a chi va la copia digitale). */
+function soggettiCfDa(richiesta: Record<string, unknown>): Formulario['soggetti_cf'] {
+  const partenza = richiesta.dati_partenza as Record<string, unknown> | undefined
+  if (!partenza) return undefined
+  const cf = (soggetto: unknown): string | undefined => {
+    const v = (soggetto as Record<string, unknown> | undefined)?.codice_fiscale
+    return typeof v === 'string' && v !== '' ? v : undefined
+  }
+  const elenco = (valore: unknown): string[] =>
+    (Array.isArray(valore) ? valore : []).map(cf).filter((v): v is string => !!v)
+  return {
+    produttore: cf(partenza.produttore),
+    destinatario: cf(partenza.destinatario),
+    trasportatori: elenco(partenza.trasportatori),
+    intermediari: elenco(partenza.intermediari),
+  }
+}
+
+/** Codice EER del rifiuto di `dati_partenza`, se indicato. */
+function codiceEerDa(richiesta: Record<string, unknown>): string | undefined {
+  const partenza = richiesta.dati_partenza as Record<string, unknown> | undefined
+  const rifiuto = partenza?.rifiuto as Record<string, unknown> | undefined
+  return typeof rifiuto?.codice_eer === 'string' ? rifiuto.codice_eer : undefined
+}
+
 /** L'ultima annotazione ancora senza firma (al massimo una: `FirmaAnnotazione` blocca le successive). */
 function ultimaAnnotazioneNonFirmata(
   formulario: Formulario
@@ -1389,4 +1577,20 @@ function ultimaSostaNonFirmata(
   formulario: Formulario
 ): NonNullable<Formulario['dati_soste_tecniche']>[number] | undefined {
   return [...(formulario.dati_soste_tecniche ?? [])].reverse().find(x => x.dati_firma === null)
+}
+
+function ultimaDestinazioneNonFirmata(
+  formulario: Formulario
+): NonNullable<Formulario['dati_destinazioni_successive']>[number] | undefined {
+  return [...(formulario.dati_destinazioni_successive ?? [])]
+    .reverse()
+    .find(x => x.dati_firma === null)
+}
+
+function ultimaDestinazioneFirmata(
+  formulario: Formulario
+): NonNullable<Formulario['dati_destinazioni_successive']>[number] | undefined {
+  return [...(formulario.dati_destinazioni_successive ?? [])]
+    .reverse()
+    .find(x => x.dati_firma !== null)
 }

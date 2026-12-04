@@ -28,10 +28,16 @@ import {
   tipoPrenotazioneInvioTrasbordoParziale,
 } from './trasbordo-parziale-rentri.use-case'
 import {
+  NuovoDestinatarioRentriUseCase,
+  tipoOperazioneNuovoDestinatario,
+  tipoPrenotazioneInvioNuovoDestinatario,
+} from './nuovo-destinatario-rentri.use-case'
+import {
   FirmaPartenzaRentriUseCase,
   operazionePartenzaDaTipo,
 } from './firma-partenza-rentri.use-case'
 import { ISessioniFirmaRentriRepository, STATI_SESSIONE_APERTA } from './sessioni-firma-rentri.port'
+import type { CredenzialiFirmaPersonaService } from './credenziali-firma-persona.service'
 
 /** Vista della sessione per l'interfaccia: mai token, digest o handle. */
 export interface SessioneFirmaInAttesa {
@@ -45,6 +51,11 @@ export interface SessioneFirmaInAttesa {
    * va richiesta una nuova firma.
    */
   scaduta: boolean
+  /**
+   * Chi deve confermare sul telefono (C1): la persona con la sua credenziale, oppure l'azienda. Mai il
+   * codice della credenziale. Assente se il servizio delle credenziali non e' collegato.
+   */
+  firmatario?: { origine: 'PERSONA' | 'AZIENDA'; nome: string | null }
 }
 
 export interface ComandoRiprendiFirma {
@@ -78,7 +89,10 @@ export class GestisciSessioneFirmaRentriUseCase {
     private readonly annotazione: AnnotazioneRentriUseCase,
     private readonly sostaTecnica: SostaTecnicaRentriUseCase,
     private readonly trasbordoTotale: TrasbordoTotaleRentriUseCase,
-    private readonly trasbordoParziale: TrasbordoParzialeRentriUseCase
+    private readonly trasbordoParziale: TrasbordoParzialeRentriUseCase,
+    private readonly nuovoDestinatario: NuovoDestinatarioRentriUseCase,
+    /** C1: per dire sul banner CHI deve confermare. Opzionale: senza, il banner resta come prima. */
+    private readonly credenziali?: Pick<CredenzialiFirmaPersonaService, 'firmatario'>
   ) {
     this.logger.setContext('GestisciSessioneFirmaRentriUseCase')
   }
@@ -98,10 +112,14 @@ export class GestisciSessioneFirmaRentriUseCase {
       ultima.tipoOperazione === tipoPrenotazioneInvioAnnotazione() ||
       ultima.tipoOperazione === tipoPrenotazioneInvioSostaTecnica() ||
       ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoTotale() ||
-      ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoParziale()
+      ultima.tipoOperazione === tipoPrenotazioneInvioTrasbordoParziale() ||
+      ultima.tipoOperazione === tipoPrenotazioneInvioNuovoDestinatario()
     ) {
       return null
     }
+    const firmatario = this.credenziali
+      ? { firmatario: await this.credenziali.firmatario(tenantId, ultima.credenzialePersonaId) }
+      : {}
     if (STATI_SESSIONE_APERTA.includes(ultima.stato)) {
       return {
         id: ultima.id,
@@ -109,6 +127,7 @@ export class GestisciSessioneFirmaRentriUseCase {
         scadenza: ultima.scadenza,
         stato: 'IN_ATTESA',
         scaduta: ultima.scadenza.getTime() <= Date.now(),
+        ...firmatario,
       }
     }
     if (ultima.stato === 'SCADUTA' || ultima.stato === 'RIFIUTATA') {
@@ -122,6 +141,7 @@ export class GestisciSessioneFirmaRentriUseCase {
         scadenza: ultima.scadenza,
         stato: ultima.stato,
         scaduta: true,
+        ...firmatario,
       }
     }
     return null
@@ -218,6 +238,17 @@ export class GestisciSessioneFirmaRentriUseCase {
       return this.trasbordoParziale.firma({ firId, tenantId, utenteId, correlationId })
     }
 
+    // Prenotazione dell'invio di un nuovo destinatario: stessa regola (mai il ciclo comune).
+    if (sessione.tipoOperazione === tipoPrenotazioneInvioNuovoDestinatario()) {
+      return this.nuovoDestinatario.riprendiInvio({
+        firId,
+        tenantId,
+        sessioneId: sessione.id,
+        utenteId,
+        correlationId,
+      })
+    }
+
     // Firma di partenza: passa dal suo use case, cosi' lo storico registra l'esito della ripresa e una nuova
     // richiesta ricontrolla `/azioni` prima di una nuova `authorize`.
     const operazionePartenza = operazionePartenzaDaTipo(sessione.tipoOperazione)
@@ -271,6 +302,17 @@ export class GestisciSessioneFirmaRentriUseCase {
     // trasbordo presso l'ente prima di una `authorize`).
     if (sessione.tipoOperazione === tipoOperazioneTrasbordoParziale()) {
       return this.trasbordoParziale.firma({
+        firId,
+        tenantId,
+        utenteId,
+        nuovaSessione: comando.nuovaSessione,
+        correlationId,
+      })
+    }
+
+    // Nuovo destinatario: firma dei suoi dati, stessa strada (`/azioni` e riconciliazione prima di una `authorize`).
+    if (sessione.tipoOperazione === tipoOperazioneNuovoDestinatario()) {
+      return this.nuovoDestinatario.firma({
         firId,
         tenantId,
         utenteId,

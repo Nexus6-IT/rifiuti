@@ -64,6 +64,9 @@ const MAPPA_MODULI: Record<string, string | string[]> = {
   'rentri/codifiche': 'rentri',
   'rentri/diagnostica': 'rentri',
   'rentri/blocchi': 'rentri',
+  'rentri/trasmissioni': 'rentri',
+  'rentri/copie-cartacee': 'rentri',
+  'rentri/credenziali-persona': 'rentri',
 }
 
 /** Rotte base (sempre attive): motivate, senza modulo. */
@@ -81,6 +84,8 @@ const BASE: string[] = [
   'admin/tenants',
   'admin/utenti',
   'admin/stato-sistema',
+  // Solo SUPER_ADMIN (superAdminGuard): governa l'import di tutte le aziende, non e' un modulo vendibile.
+  'admin/riconciliazione-import',
 ]
 const BASE_PREFISSI = ['permissions/']
 

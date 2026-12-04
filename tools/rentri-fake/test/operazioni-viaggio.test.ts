@@ -1274,3 +1274,177 @@ describe('POST / : stato iniziale dedotto da quantita e trasporto di partenza (F
     expect(await crea(corpo)).toBe('InserimentoQuantita')
   })
 })
+
+describe('Nuovo destinatario: respinto -> firma -> accettazione successiva (FIR in viaggio, P8)', () => {
+  const CORPO = {
+    codice_fiscale: '01234567890',
+    denominazione: 'Recuperi Nord Srl',
+    indirizzo: { citta: { comune_id: '015146' }, indirizzo: 'Via Roma' },
+  }
+  const FIRMA = { certificato: 'c', token: 't', firma: 'f' }
+  const ACCETTAZIONE = {
+    tipo_accettazione: 'A',
+    data_ora_arrivo: '2026-12-01T09:00:00Z',
+    quantita_accettata: { valore: 100, unita_misura: 'kg' },
+  }
+
+  async function completa(
+    app: ReturnType<typeof creaApp>,
+    segmento: string,
+    corpo: Record<string, unknown>,
+    errore = false
+  ): Promise<void> {
+    const avvio = await app.inject({
+      method: 'POST',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}/${segmento}`,
+      headers: await intestazioniAutenticate(),
+      payload: corpo,
+    })
+    expect(avvio.statusCode).toBe(202)
+    const esito = await app.inject({
+      method: 'POST',
+      url: '/__controllo/completa-transazione',
+      payload: { transazione_id: avvio.json().transazione_id, errore },
+    })
+    expect(esito.statusCode).toBe(200)
+  }
+
+  async function stato(app: ReturnType<typeof creaApp>): Promise<string> {
+    const risposta = await app.inject({
+      method: 'GET',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}/stato`,
+      headers: await intestazioniAutenticate(),
+    })
+    return risposta.json().stato_formulario as string
+  }
+
+  async function dettaglio(app: ReturnType<typeof creaApp>): Promise<Record<string, unknown>> {
+    const risposta = await app.inject({
+      method: 'GET',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}`,
+      headers: await intestazioniAutenticate(),
+    })
+    return risposta.json()
+  }
+
+  async function azioni(app: ReturnType<typeof creaApp>): Promise<string[]> {
+    const risposta = await app.inject({
+      method: 'GET',
+      url: `${PREFISSO}/${NUMERO_FIR_VIAGGIO}/azioni?identificativo_soggetto=01234567890`,
+      headers: await intestazioniAutenticate(),
+    })
+    return risposta.json().azioni as string[]
+  }
+
+  type Successive = {
+    destinatario: Record<string, unknown>
+    accettazione: Record<string, unknown> | null
+    dati_firma: unknown
+  }[]
+
+  it('il destinatario porta a FirmaDestinatarioSuccessivo e la firma apre una nuova accettazione', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'RespintoAccettatoParzialmente')
+
+    await completa(app, 'destinatario', CORPO)
+    expect(await stato(app)).toBe('FirmaDestinatarioSuccessivo')
+    expect(await azioni(app)).toContain('AcquisizioneFirmaDestinatarioSuccessivo')
+    expect(await azioni(app)).not.toContain('NuovoDestinatario')
+
+    await completa(app, 'acquisizione-firma', FIRMA)
+    expect(await stato(app)).toBe('InserimentoAccettazione')
+    expect(await azioni(app)).toContain('Accettazione')
+  })
+
+  it('il dettaglio espone dati_destinazioni_successive: non firmato, poi firmato', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'RespintoAccettatoParzialmente')
+
+    await completa(app, 'destinatario', CORPO)
+    expect((await dettaglio(app)).dati_destinazioni_successive).toEqual([
+      { destinatario: CORPO, accettazione: null, dati_firma: null },
+    ])
+
+    await completa(app, 'acquisizione-firma', FIRMA)
+    const dopo = (await dettaglio(app)).dati_destinazioni_successive as Successive
+    expect(dopo[0].dati_firma).toEqual(expect.objectContaining({ data_firma: expect.any(String) }))
+  })
+
+  it("l'accettazione del nuovo destinatario passa da FirmaAccettazioneSuccessiva e chiude il FIR", async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'RespintoAccettatoParzialmente')
+    await completa(app, 'destinatario', CORPO)
+    await completa(app, 'acquisizione-firma', FIRMA)
+
+    await completa(app, 'accettazione', ACCETTAZIONE)
+    expect(await stato(app)).toBe('FirmaAccettazioneSuccessiva')
+    expect(await azioni(app)).toContain('AcquisizioneFirmaAccettazioneSuccessiva')
+
+    await completa(app, 'acquisizione-firma', FIRMA)
+    expect(await stato(app)).toBe('Accettato')
+    const successive = (await dettaglio(app)).dati_destinazioni_successive as Successive
+    expect(successive[0].accettazione).toEqual(expect.objectContaining({ tipo_accettazione: 'A' }))
+  })
+
+  it('un secondo respingimento riapre NuovoDestinatario e il dettaglio conserva entrambi i destinatari', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'RespintoAccettatoParzialmente')
+    await completa(app, 'destinatario', CORPO)
+    await completa(app, 'acquisizione-firma', FIRMA)
+    await completa(app, 'accettazione', { ...ACCETTAZIONE, tipo_accettazione: 'R' })
+    await completa(app, 'acquisizione-firma', FIRMA)
+
+    expect(await stato(app)).toBe('RespintoAccettatoParzialmente')
+    expect(await azioni(app)).toContain('NuovoDestinatario')
+
+    await completa(app, 'destinatario', { num_iscr_sito: 'OP1234ABC000002-AB0002' })
+    expect(((await dettaglio(app)).dati_destinazioni_successive as Successive).length).toBe(2)
+  })
+
+  it('il reset toglie il destinatario non firmato e torna a RespintoAccettatoParzialmente', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'RespintoAccettatoParzialmente')
+    await completa(app, 'destinatario', CORPO)
+
+    await completa(app, 'reset', {})
+
+    expect(await stato(app)).toBe('RespintoAccettatoParzialmente')
+    expect(((await dettaglio(app)).dati_destinazioni_successive ?? []) as Successive).toEqual([])
+  })
+
+  it("un destinatario rifiutato dall'ente non lascia traccia; una firma rifiutata lascia FirmaDestinatarioSuccessivo", async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'RespintoAccettatoParzialmente')
+
+    await completa(app, 'destinatario', CORPO, true)
+    expect(await stato(app)).toBe('RespintoAccettatoParzialmente')
+    expect(((await dettaglio(app)).dati_destinazioni_successive ?? []) as Successive).toEqual([])
+
+    await completa(app, 'destinatario', CORPO)
+    await completa(app, 'acquisizione-firma', FIRMA, true)
+    expect(await stato(app)).toBe('FirmaDestinatarioSuccessivo')
+  })
+
+  it('il rollback-firma riporta il destinatario a non firmato e a FirmaDestinatarioSuccessivo', async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'RespintoAccettatoParzialmente')
+    await completa(app, 'destinatario', CORPO)
+    await completa(app, 'acquisizione-firma', FIRMA)
+
+    await completa(app, 'rollback-firma', {})
+
+    expect(await stato(app)).toBe('FirmaDestinatarioSuccessivo')
+    expect(
+      ((await dettaglio(app)).dati_destinazioni_successive as Successive)[0].dati_firma
+    ).toBeNull()
+  })
+
+  it("l'accettazione di un FIR senza destinatari successivi resta FirmaAccettazione (non regressivo)", async () => {
+    const app = creaApp()
+    await seminaFormulario(app, 'InserimentoAccettazione')
+
+    await completa(app, 'accettazione', ACCETTAZIONE)
+
+    expect(await stato(app)).toBe('FirmaAccettazione')
+  })
+})

@@ -16,6 +16,7 @@ import { ToastService } from '../../core/services/toast.service'
 import { UserAdminService, AdminUser } from '../admin/users/user-admin.service'
 import { messaggioErroreRitiri } from '../ritiri/ritiri.model'
 import { RegistryService } from '../registry/registry.service'
+import { CredenzialiPersonaService } from '../rentri/credenziali-persona.service'
 import { Autista, AutistiService, DatiAutista, nomeAutista } from './autisti.service'
 
 const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
@@ -62,6 +63,7 @@ const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
             <th scope="col">Patente</th>
             <th scope="col">Telefono</th>
             <th scope="col">Accesso all'app</th>
+            <th scope="col" *ngIf="firmaVisibile()">Firma RENTRI</th>
             <th scope="col">Stato</th>
             <th scope="col" *ngIf="puoOperare()">Azioni</th>
           </tr>
@@ -97,6 +99,9 @@ const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
             <td [attr.data-testid]="'au-accesso-' + a.id">
               {{ a.userId ? nomeUtente(a.userId) : 'Nessuno' }}
             </td>
+            <td *ngIf="firmaVisibile()" [attr.data-testid]="'au-firma-' + a.id">
+              {{ firmaRentri(a) }}
+            </td>
             <td>{{ a.attivo ? 'Attivo' : 'Disattivato' }}</td>
             <td *ngIf="puoOperare()">
               <p-button
@@ -113,7 +118,7 @@ const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
         </ng-template>
         <ng-template pTemplate="emptymessage">
           <tr>
-            <td [attr.colspan]="puoOperare() ? 7 : 6">
+            <td [attr.colspan]="puoOperare() ? 8 : 7">
               <span data-testid="au-vuota">Nessun autista registrato.</span>
             </td>
           </tr>
@@ -337,11 +342,16 @@ export class AutistiComponent implements OnInit {
   private readonly registry = inject(RegistryService)
   private readonly utenti = inject(UserAdminService)
   private readonly toast = inject(ToastService)
+  private readonly credenziali = inject(CredenzialiPersonaService)
 
   readonly righe = signal<Autista[]>([])
   readonly puoOperare = signal(false)
   readonly caricamento = signal(false)
   readonly erroreElenco = signal<string | null>(null)
+  /** Utenti con una credenziale CA-RENTRI personale attiva (solo gli amministratori la possono leggere). */
+  readonly utentiConCredenziale = signal<ReadonlySet<string>>(new Set())
+  /** La colonna «Firma RENTRI» si mostra solo se l'elenco delle credenziali e' leggibile (ADMIN): mai un dato inventato. */
+  readonly firmaVisibile = signal(false)
   readonly trasportatori = signal<{ id: string; ragioneSociale: string }[]>([])
   /** Utenti con ruolo autista: solo gli amministratori possono elencarli, per gli altri resta vuoto. */
   readonly utentiAutista = signal<AdminUser[]>([])
@@ -372,6 +382,18 @@ export class AutistiComponent implements OnInit {
       next: r => this.trasportatori.set(r.items),
       error: () => this.trasportatori.set([]),
     })
+    this.credenziali.elenca().subscribe({
+      next: e => {
+        this.utentiConCredenziale.set(
+          new Set(e.righe.filter(r => r.stato === 'ATTIVA').map(r => r.utenteId))
+        )
+        this.firmaVisibile.set(true)
+      },
+      error: () => {
+        this.utentiConCredenziale.set(new Set())
+        this.firmaVisibile.set(false)
+      },
+    })
     this.utenti.list().subscribe({
       next: tutti => this.utentiAutista.set(tutti.filter(u => u.role === 'AUTISTA')),
       error: () => this.utentiAutista.set([]),
@@ -399,6 +421,11 @@ export class AutistiComponent implements OnInit {
   }
   nomeTrasportatore(id: string | null): string {
     return this.trasportatori().find(t => t.id === id)?.ragioneSociale ?? ''
+  }
+  /** Con cosa firma l'autista nell'app: la sua credenziale, quella dell'azienda, o niente (senza accesso all'app). */
+  firmaRentri(a: Autista): string {
+    if (!a.userId) return '—'
+    return this.utentiConCredenziale().has(a.userId) ? 'Personale' : 'Azienda (se configurata)'
   }
   nomeUtente(id: string): string {
     const u = this.utentiAutista().find(x => x.id === id)

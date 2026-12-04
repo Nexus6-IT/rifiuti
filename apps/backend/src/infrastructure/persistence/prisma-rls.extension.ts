@@ -156,6 +156,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   // Web push (app campo, P7): sottoscrizioni e preferenze per utente.
   'SottoscrizionePush',
   'PreferenzaPush',
+  // Credenziale CA-RENTRI per persona (app campo, C1).
+  'CredenzialeFirmaPersona',
   // Ricevute di ritiro con firma su schermo (app campo, P6): append-only.
   'RicevutaRitiro',
   'InvioRicevutaRitiro',
@@ -165,6 +167,16 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'FirSessioneFirmaRentri',
   // Storico delle operazioni del viaggio RENTRI (FIR in viaggio, P2).
   'FirEventoRentri',
+  // Destinatario successivo dopo un respingimento (FIR in viaggio, P8).
+  'FirDestinatarioSuccessivo',
+  // Archivio xFIR (FIR in viaggio, P9).
+  'FirXfirRentri',
+  // Copie digitali del FIR presso l'ente (FIR in viaggio, P10).
+  'FirCopiaRentri',
+  // Trasmissioni dei dati dei FIR pericolosi verso l'ente (FIR in viaggio, P12).
+  'FirTrasmissioneRentri',
+  // Copie del FIR cartaceo presso l'ente (FIR in viaggio, P11).
+  'FirCopiaCartaceaRentri',
   // Comunicazioni a consorzi e osservatori (4.9a, T0).
   'ComunicazioneConsorzio',
   'ComunicazioneConsorzioMovimento',

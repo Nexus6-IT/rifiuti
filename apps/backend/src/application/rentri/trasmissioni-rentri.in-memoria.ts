@@ -1,0 +1,158 @@
+import { randomUUID } from 'crypto'
+import {
+  FiltriTrasmissioni,
+  ITrasmissioniRentriRepository,
+  NuovaTrasmissione,
+  PaginaTrasmissioni,
+  TrasmissioneRentri,
+} from './trasmissioni-rentri.port'
+
+const PER_PAGINA_MAX = 200
+
+/** Implementazione in memoria della porta, per i test unitari e l'oracolo (nessun database). */
+export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
+  readonly righe: TrasmissioneRentri[] = []
+  /** Per far fallire la scrittura nei test. */
+  errore: Error | null = null
+
+  async creaEstratta(tenantId: string, dati: NuovaTrasmissione): Promise<TrasmissioneRentri> {
+    if (this.errore) throw this.errore
+    const adesso = new Date()
+    const nuova: TrasmissioneRentri = {
+      id: randomUUID(),
+      tenantId,
+      firId: dati.firId,
+      numeroFir: dati.numeroFir,
+      numIscrSito: dati.numIscrSito,
+      numIscrSitoProduttore: dati.numIscrSitoProduttore ?? null,
+      identificativoEnte: null,
+      transazioneEstrazioneId: dati.transazioneEstrazioneId ?? null,
+      stato: 'ESTRATTA',
+      xfirSha256: dati.xfirSha256 ?? null,
+      codiceEer: dati.codiceEer ?? null,
+      sostituitaDaId: null,
+      errore: null,
+      utenteId: dati.utenteId ?? null,
+      trasmessaIl: null,
+      annullataIl: null,
+      creataIl: adesso,
+      aggiornataIl: adesso,
+    }
+    this.righe.push(nuova)
+    return { ...nuova }
+  }
+
+  async segnaTrasmessa(
+    tenantId: string,
+    id: string,
+    identificativoEnte: string
+  ): Promise<TrasmissioneRentri | null> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (!riga || riga.stato !== 'ESTRATTA') return null
+    const adesso = new Date()
+    for (const precedente of this.righe) {
+      if (
+        precedente.tenantId === tenantId &&
+        precedente.firId === riga.firId &&
+        precedente.numIscrSito === riga.numIscrSito &&
+        precedente.stato === 'TRASMESSA'
+      ) {
+        precedente.stato = 'ANNULLATA'
+        precedente.sostituitaDaId = riga.id
+        precedente.annullataIl = adesso
+        precedente.aggiornataIl = adesso
+      }
+    }
+    riga.stato = 'TRASMESSA'
+    riga.identificativoEnte = identificativoEnte
+    riga.trasmessaIl = adesso
+    riga.errore = null
+    riga.aggiornataIl = adesso
+    return { ...riga }
+  }
+
+  async segnaErrore(
+    tenantId: string,
+    id: string,
+    motivo: string,
+    identificativoEnte?: string
+  ): Promise<TrasmissioneRentri | null> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (!riga || riga.stato === 'TRASMESSA' || riga.stato === 'ANNULLATA') return null
+    if (identificativoEnte) riga.identificativoEnte = identificativoEnte
+    riga.stato = 'ERRORE'
+    riga.errore = motivo.slice(0, 1000)
+    riga.aggiornataIl = new Date()
+    return { ...riga }
+  }
+
+  async segnaAnnullata(tenantId: string, id: string): Promise<TrasmissioneRentri | null> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (!riga || riga.stato !== 'TRASMESSA') return null
+    const adesso = new Date()
+    riga.stato = 'ANNULLATA'
+    riga.annullataIl = adesso
+    riga.aggiornataIl = adesso
+    return { ...riga }
+  }
+
+  async leggi(tenantId: string, id: string): Promise<TrasmissioneRentri | null> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    return riga ? { ...riga } : null
+  }
+
+  async inVigore(
+    tenantId: string,
+    firId: string,
+    numIscrSito?: string
+  ): Promise<TrasmissioneRentri | null> {
+    if (this.errore) throw this.errore
+    const riga = this.righe.find(
+      r =>
+        r.tenantId === tenantId &&
+        r.firId === firId &&
+        r.stato === 'TRASMESSA' &&
+        (!numIscrSito || r.numIscrSito === numIscrSito)
+    )
+    return riga ? { ...riga } : null
+  }
+
+  async elencaDelFir(tenantId: string, firId: string): Promise<TrasmissioneRentri[]> {
+    if (this.errore) throw this.errore
+    return this.righe
+      .filter(r => r.tenantId === tenantId && r.firId === firId)
+      .sort((a, b) => b.creataIl.getTime() - a.creataIl.getTime())
+      .map(r => ({ ...r }))
+  }
+
+  async elenca(tenantId: string, filtri: FiltriTrasmissioni): Promise<PaginaTrasmissioni> {
+    if (this.errore) throw this.errore
+    const pagina = Math.max(1, filtri.pagina ?? 1)
+    const perPagina = Math.min(PER_PAGINA_MAX, Math.max(1, filtri.perPagina ?? 50))
+    const tutte = this.righe
+      .filter(
+        r =>
+          r.tenantId === tenantId &&
+          (!filtri.firId || r.firId === filtri.firId) &&
+          (!filtri.numeroFir || r.numeroFir === filtri.numeroFir) &&
+          (!filtri.stato || r.stato === filtri.stato) &&
+          (!filtri.da || r.creataIl.getTime() >= filtri.da.getTime()) &&
+          (!filtri.a || r.creataIl.getTime() < filtri.a.getTime())
+      )
+      .sort((a, b) => b.creataIl.getTime() - a.creataIl.getTime())
+    return {
+      righe: tutte.slice((pagina - 1) * perPagina, pagina * perPagina).map(r => ({ ...r })),
+      totale: tutte.length,
+      pagina,
+      perPagina,
+    }
+  }
+
+  private trova(tenantId: string, id: string): TrasmissioneRentri | undefined {
+    return this.righe.find(r => r.tenantId === tenantId && r.id === id)
+  }
+}

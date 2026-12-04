@@ -38,6 +38,13 @@ import { RentriCertificatoScadenzaJob } from '../../infrastructure/jobs/rentri-c
 import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { CompletaOperazioneConFirmaUseCase } from './completa-operazione-con-firma.use-case'
+import { RisolviCredenzialeFirma } from './risolvi-credenziale-firma'
+import { CredenzialiPersonaController } from '../../api/rentri/credenziali-persona.controller'
+import {
+  CREDENZIALE_AZIENDA_FIRMA,
+  CredenzialiFirmaPersonaService,
+  STATO_CREDENZIALI_FIRMA,
+} from './credenziali-firma-persona.service'
 import { ISessioniFirmaRentriRepository } from './sessioni-firma-rentri.port'
 import { IDatiViaggioFirRepository } from './dati-viaggio-fir.port'
 import { IEventiFirRentriRepository } from './eventi-fir-rentri.port'
@@ -87,6 +94,47 @@ import { ProduttorePrismaRepository } from '../../infrastructure/persistence/pro
 import { DestinatarioPrismaRepository } from '../../infrastructure/persistence/destinatario-prisma.repository'
 import { TrasbordoParzialePrismaRepository } from '../../infrastructure/persistence/trasbordo-parziale.repository'
 import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
+import { DestinatariSuccessiviPrismaRepository } from '../../infrastructure/persistence/destinatari-successivi.repository'
+import { NuovoDestinatarioRentriUseCase } from './nuovo-destinatario-rentri.use-case'
+import { IXfirRentriRepository } from './xfir-rentri.port'
+import { XfirRentriPrismaRepository } from '../../infrastructure/persistence/xfir-rentri.repository'
+import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
+import { ValidaXfirUseCase } from './valida-xfir.use-case'
+import { ElencaXfirUseCase } from './elenca-xfir.use-case'
+import { LeggiXfirArchiviatoUseCase } from './leggi-xfir-archiviato.use-case'
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { RentriXfirClient } from '../../infrastructure/rentri/xfir/rentri-xfir.client'
+import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
+import { ICopieRentriRepository } from './copie-rentri.port'
+import { CopieRentriPrismaRepository } from '../../infrastructure/persistence/copie-rentri.repository'
+import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
+import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
+import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
+import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
+import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
+import { RentriCopieCartaceeController } from '../../api/rentri/rentri-copie-cartacee.controller'
+import { ICopieCartaceeRentriRepository } from './copie-cartacee-rentri.port'
+import { CopieCartaceeRentriPrismaRepository } from '../../infrastructure/persistence/copie-cartacee-rentri.repository'
+import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
+import { AggiornaCopieCartaceeRentriUseCase } from './aggiorna-copie-cartacee-rentri.use-case'
+import { ConfermaCopiaCartaceaUseCase } from './conferma-copia-cartacea.use-case'
+import { ScaricaCopiaCartaceaUseCase } from './scarica-copia-cartacea.use-case'
+import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
+import { ITrasmissioniRentriRepository } from './trasmissioni-rentri.port'
+import { TrasmissioniRentriPrismaRepository } from '../../infrastructure/persistence/trasmissioni-rentri.repository'
+import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
+import { AnnullaTrasmissioneFirUseCase } from './annulla-trasmissione-fir.use-case'
+import { LeggiTrasmissioniFirUseCase } from './leggi-trasmissioni-fir.use-case'
+import { ElencaFirPericolosiDaTrasmettereUseCase } from './elenca-fir-pericolosi-da-trasmettere.use-case'
+import { RentriTrasmissioniController } from '../../api/rentri/rentri-trasmissioni.controller'
+import { RentriTrasmissioniClient } from '../../infrastructure/rentri/rentri-trasmissioni.client'
+import {
+  IRisolviDestinatarioSuccessivo,
+  RisolviDestinatarioSuccessivo,
+} from './mappatura/risolvi-destinatario-successivo'
+import { RentriNuovoDestinatarioController } from '../../api/rentri/rentri-nuovo-destinatario.controller'
 import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-case'
 
 /**
@@ -224,6 +272,17 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RentriCredentialController,
     // FIR in viaggio P7: trasbordo parziale (crea il figlio, lo trasmette, lo dichiara sull'origine).
     RentriTrasbordoParzialeController,
+    // FIR in viaggio P8: nuovo destinatario dopo un respingimento (invio, firma, verifica, elenco).
+    RentriNuovoDestinatarioController,
+    // FIR in viaggio P9: xFIR (scarica, versioni archiviate, valida).
+    RentriXfirController,
+    // FIR in viaggio P10: quarta copia digitale (restituzione del destinatario, conferma di chi la riceve).
+    RentriCopieController,
+    // FIR in viaggio P12: trasmissione dei dati dei FIR pericolosi (sempre su richiesta dell'utente).
+    RentriTrasmissioniController,
+    RentriCopieCartaceeController,
+    // App campo C1: credenziale CA-RENTRI per persona.
+    CredenzialiPersonaController,
   ],
   providers: [
     FIRPrismaRepository,
@@ -232,6 +291,354 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     { provide: IEventiFirRentriRepository, useClass: EventiFirRentriRepository },
     // FIR in viaggio P7: legame figlio -> origine del trasbordo parziale (colonne `rentri_trasbordo_origine_*`).
     { provide: ITrasbordoParzialeRepository, useClass: TrasbordoParzialePrismaRepository },
+    // FIR in viaggio P8: destinatari successivi di un respingimento (snapshot dopo l'esito dell'ente) e risoluzione
+    // del destinatario scelto dal registro.
+    {
+      provide: IDestinatariSuccessiviRepository,
+      useClass: DestinatariSuccessiviPrismaRepository,
+    },
+    { provide: IRisolviDestinatarioSuccessivo, useClass: RisolviDestinatarioSuccessivo },
+    // FIR in viaggio P9: archivio degli xFIR scaricati dall'ente (una riga per versione, dedup sull'hash).
+    { provide: IXfirRentriRepository, useClass: XfirRentriPrismaRepository },
+    {
+      provide: ScaricaXfirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        xfirClient: RentriXfirClient,
+        archivio: IXfirRentriRepository,
+        logger: LoggerService
+      ) => new ScaricaXfirUseCase(firRepo, xfirClient, archivio, logger),
+      inject: [FIRPrismaRepository, RentriXfirClient, IXfirRentriRepository, LoggerService],
+    },
+    {
+      provide: ValidaXfirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        xfirClient: RentriXfirClient,
+        archivio: IXfirRentriRepository,
+        scarica: ScaricaXfirUseCase,
+        logger: LoggerService
+      ) =>
+        new ValidaXfirUseCase(firRepo, xfirClient, archivio, scarica, logger, {
+          // Dentro una richiesta HTTP: al massimo ~20 s di attesa, poi 409 «riprova» (il browser non aspetta un minuto).
+          intervalloMs: 2000,
+          maxTentativi: 10,
+        }),
+      inject: [
+        FIRPrismaRepository,
+        RentriXfirClient,
+        IXfirRentriRepository,
+        ScaricaXfirUseCase,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ElencaXfirUseCase,
+      useFactory: (firRepo: FIRPrismaRepository, archivio: IXfirRentriRepository) =>
+        new ElencaXfirUseCase(firRepo, archivio),
+      inject: [FIRPrismaRepository, IXfirRentriRepository],
+    },
+    // FIR in viaggio P10: registro delle copie digitali presso l'ente (una riga per FIR e per ruolo).
+    { provide: ICopieRentriRepository, useClass: CopieRentriPrismaRepository },
+    { provide: ICopieCartaceeRentriRepository, useClass: CopieCartaceeRentriPrismaRepository },
+    {
+      provide: RisolviDestinatarioCorrente,
+      useFactory: (
+        prisma: PrismaService,
+        rentriApi: RENTRIApiClient,
+        unitaLocale: RentriUnitaLocaleService,
+        successivi: IDestinatariSuccessiviRepository,
+        logger: LoggerService
+      ) => new RisolviDestinatarioCorrente(prisma, rentriApi, unitaLocale, successivi, logger),
+      inject: [
+        PrismaService,
+        RENTRIApiClient,
+        RentriUnitaLocaleService,
+        IDestinatariSuccessiviRepository,
+        LoggerService,
+      ],
+    },
+    {
+      provide: CaricaQuartaCopiaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        scarica: ScaricaXfirUseCase,
+        xfirArchivio: IXfirRentriRepository,
+        copie: ICopieRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        destinatarioCorrente: RisolviDestinatarioCorrente,
+        logger: LoggerService
+      ) =>
+        new CaricaQuartaCopiaUseCase(
+          firRepo,
+          copieClient,
+          scarica,
+          xfirArchivio,
+          copie,
+          unitaLocale,
+          moduli,
+          destinatarioCorrente,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ScaricaXfirUseCase,
+        IXfirRentriRepository,
+        ICopieRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        RisolviDestinatarioCorrente,
+        LoggerService,
+      ],
+    },
+    {
+      provide: AggiornaCopieRentriUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        copie: ICopieRentriRepository,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) => new AggiornaCopieRentriUseCase(firRepo, copieClient, copie, prisma, logger),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieRentriRepository,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ConfermaCopiaRicevutaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        copie: ICopieRentriRepository,
+        aggiorna: AggiornaCopieRentriUseCase,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        logger: LoggerService
+      ) =>
+        new ConfermaCopiaRicevutaUseCase(
+          firRepo,
+          copieClient,
+          copie,
+          aggiorna,
+          unitaLocale,
+          moduli,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieRentriRepository,
+        AggiornaCopieRentriUseCase,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: CaricaCopiaCartaceaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        digitali: ICopieRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) =>
+        new CaricaCopiaCartaceaUseCase(
+          firRepo,
+          copieClient,
+          cartacee,
+          digitali,
+          unitaLocale,
+          moduli,
+          prisma,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        ICopieRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: AggiornaCopieCartaceeRentriUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) => new AggiornaCopieCartaceeRentriUseCase(firRepo, copieClient, cartacee, prisma, logger),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ConfermaCopiaCartaceaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) =>
+        new ConfermaCopiaCartaceaUseCase(
+          firRepo,
+          copieClient,
+          cartacee,
+          unitaLocale,
+          moduli,
+          prisma,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ScaricaCopiaCartaceaUseCase,
+      useFactory: (
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService
+      ) => new ScaricaCopiaCartaceaUseCase(copieClient, cartacee, moduli, prisma),
+      inject: [
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        ModuliAttiviService,
+        PrismaService,
+      ],
+    },
+    {
+      provide: LeggiCopieFirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copie: ICopieRentriRepository,
+        destinatarioCorrente: RisolviDestinatarioCorrente
+      ) => new LeggiCopieFirUseCase(firRepo, copie, destinatarioCorrente),
+      inject: [FIRPrismaRepository, ICopieRentriRepository, RisolviDestinatarioCorrente],
+    },
+    {
+      provide: LeggiXfirArchiviatoUseCase,
+      useFactory: (firRepo: FIRPrismaRepository, archivio: IXfirRentriRepository) =>
+        new LeggiXfirArchiviatoUseCase(firRepo, archivio),
+      inject: [FIRPrismaRepository, IXfirRentriRepository],
+    },
+    // FIR in viaggio P12: registro delle trasmissioni dei dati dei pericolosi (una riga per tentativo).
+    { provide: ITrasmissioniRentriRepository, useClass: TrasmissioniRentriPrismaRepository },
+    {
+      provide: TrasmettiFirPericolosoUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        client: RentriTrasmissioniClient,
+        scarica: ScaricaXfirUseCase,
+        xfirArchivio: IXfirRentriRepository,
+        trasmissioni: ITrasmissioniRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        destinatarioCorrente: RisolviDestinatarioCorrente,
+        logger: LoggerService
+      ) =>
+        new TrasmettiFirPericolosoUseCase(
+          firRepo,
+          client,
+          scarica,
+          xfirArchivio,
+          trasmissioni,
+          unitaLocale,
+          moduli,
+          prisma,
+          destinatarioCorrente,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriTrasmissioniClient,
+        ScaricaXfirUseCase,
+        IXfirRentriRepository,
+        ITrasmissioniRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        PrismaService,
+        RisolviDestinatarioCorrente,
+        LoggerService,
+      ],
+    },
+    {
+      provide: AnnullaTrasmissioneFirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        client: RentriTrasmissioniClient,
+        trasmissioni: ITrasmissioniRentriRepository,
+        moduli: ModuliAttiviService,
+        logger: LoggerService
+      ) => new AnnullaTrasmissioneFirUseCase(firRepo, client, trasmissioni, moduli, logger),
+      inject: [
+        FIRPrismaRepository,
+        RentriTrasmissioniClient,
+        ITrasmissioniRentriRepository,
+        ModuliAttiviService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: LeggiTrasmissioniFirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        trasmissioni: ITrasmissioniRentriRepository,
+        prisma: PrismaService,
+        destinatarioCorrente: RisolviDestinatarioCorrente
+      ) => new LeggiTrasmissioniFirUseCase(firRepo, trasmissioni, prisma, destinatarioCorrente),
+      inject: [
+        FIRPrismaRepository,
+        ITrasmissioniRentriRepository,
+        PrismaService,
+        RisolviDestinatarioCorrente,
+      ],
+    },
+    {
+      provide: ElencaFirPericolosiDaTrasmettereUseCase,
+      useFactory: (prisma: PrismaService) => new ElencaFirPericolosiDaTrasmettereUseCase(prisma),
+      inject: [PrismaService],
+    },
+    // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
+    {
+      provide: ArchiviaXfirAEsitoFinale,
+      useFactory: (
+        scarica: ScaricaXfirUseCase,
+        archivio: IXfirRentriRepository,
+        logger: LoggerService
+      ) => new ArchiviaXfirAEsitoFinale(scarica, archivio, logger),
+      inject: [ScaricaXfirUseCase, IXfirRentriRepository, LoggerService],
+    },
     // Costruisce il corpo di POST /formulari dal FIR: legge le anagrafiche
     // dai registri, l'unita' locale del tenant e risolve il codice comune.
     CostruisciPayloadRentri,
@@ -435,9 +842,16 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         prisma: PrismaService,
         firRepo: FIRPrismaRepository,
         rentriApiClient: RENTRIApiClient,
-        logger: LoggerService
-      ) => new GetAzioniDisponibiliUseCase(prisma, firRepo, rentriApiClient, logger),
-      inject: [PrismaService, FIRPrismaRepository, RENTRIApiClient, LoggerService],
+        logger: LoggerService,
+        archiviaXfir: ArchiviaXfirAEsitoFinale
+      ) => new GetAzioniDisponibiliUseCase(prisma, firRepo, rentriApiClient, logger, archiviaXfir),
+      inject: [
+        PrismaService,
+        FIRPrismaRepository,
+        RENTRIApiClient,
+        LoggerService,
+        ArchiviaXfirAEsitoFinale,
+      ],
     },
     // R3 Task 3 — infrastruttura comune di completamento con FIRMA REMOTA
     // RENTRI (v. `docs/adr/2026-07-26-firma-fir-firma-remota-rentri.md`).
@@ -457,7 +871,9 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         rentriApiClient: RENTRIApiClient,
         rateLimiter: RentriRateLimiterService,
         sessioni: ISessioniFirmaRentriRepository,
-        logger: LoggerService
+        logger: LoggerService,
+        archiviaXfir: ArchiviaXfirAEsitoFinale,
+        risolviCredenziale: RisolviCredenzialeFirma
       ) =>
         new CompletaOperazioneConFirmaUseCase(
           firRepo,
@@ -465,7 +881,9 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           rentriApiClient,
           rateLimiter,
           sessioni,
-          logger
+          logger,
+          archiviaXfir,
+          risolviCredenziale
         ),
       inject: [
         FIRPrismaRepository,
@@ -474,8 +892,15 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         RentriRateLimiterService,
         ISessioniFirmaRentriRepository,
         LoggerService,
+        ArchiviaXfirAEsitoFinale,
+        RisolviCredenzialeFirma,
       ],
     },
+    // App campo C1: credenziale CA-RENTRI per persona (verifica presso l'ente, risoluzione alla firma).
+    { provide: CREDENZIALE_AZIENDA_FIRMA, useExisting: RentriCredentialService },
+    { provide: STATO_CREDENZIALI_FIRMA, useExisting: RENTRIApiClient },
+    RisolviCredenzialeFirma,
+    CredenzialiFirmaPersonaService,
     // FIR in viaggio P1: rollback dell'ultima firma, reset dei dati non firmati, ripresa della sessione.
     {
       provide: RollbackEResetFirRentriUseCase,
@@ -485,7 +910,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         rentriApiClient: RENTRIApiClient,
         sessioni: ISessioniFirmaRentriRepository,
         logger: LoggerService,
-        eventi: IEventiFirRentriRepository
+        eventi: IEventiFirRentriRepository,
+        destinatari: IDestinatariSuccessiviRepository
       ) =>
         new RollbackEResetFirRentriUseCase(
           firRepo,
@@ -493,7 +919,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           rentriApiClient,
           sessioni,
           logger,
-          eventi
+          eventi,
+          destinatari
         ),
       inject: [
         FIRPrismaRepository,
@@ -502,6 +929,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         ISessioniFirmaRentriRepository,
         LoggerService,
         IEventiFirRentriRepository,
+        IDestinatariSuccessiviRepository,
       ],
     },
     // FIR in viaggio P3: firme di partenza (rotta dedicata e legame con «Emetti» / «Presa in carico»).
@@ -799,6 +1227,49 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         SorgenteNumeroVidimato,
       ],
     },
+    // FIR in viaggio P8: nuovo destinatario dopo un respingimento (invio dal produttore o dal trasportatore in carico).
+    {
+      provide: NuovoDestinatarioRentriUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        getAzioni: GetAzioniDisponibiliUseCase,
+        rentriApiClient: RENTRIApiClient,
+        completa: CompletaOperazioneConFirmaUseCase,
+        eventi: IEventiFirRentriRepository,
+        logger: LoggerService,
+        sessioni: ISessioniFirmaRentriRepository,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        risolvi: IRisolviDestinatarioSuccessivo,
+        destinatari: IDestinatariSuccessiviRepository
+      ) =>
+        new NuovoDestinatarioRentriUseCase(
+          firRepo,
+          getAzioni,
+          rentriApiClient,
+          completa,
+          eventi,
+          logger,
+          sessioni,
+          moduli,
+          prisma,
+          risolvi,
+          destinatari
+        ),
+      inject: [
+        FIRPrismaRepository,
+        GetAzioniDisponibiliUseCase,
+        RENTRIApiClient,
+        CompletaOperazioneConFirmaUseCase,
+        IEventiFirRentriRepository,
+        LoggerService,
+        ISessioniFirmaRentriRepository,
+        ModuliAttiviService,
+        PrismaService,
+        IRisolviDestinatarioSuccessivo,
+        IDestinatariSuccessiviRepository,
+      ],
+    },
     {
       provide: GestisciSessioneFirmaRentriUseCase,
       useFactory: (
@@ -810,7 +1281,9 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         annotazione: AnnotazioneRentriUseCase,
         sostaTecnica: SostaTecnicaRentriUseCase,
         trasbordoTotale: TrasbordoTotaleRentriUseCase,
-        trasbordoParziale: TrasbordoParzialeRentriUseCase
+        trasbordoParziale: TrasbordoParzialeRentriUseCase,
+        nuovoDestinatario: NuovoDestinatarioRentriUseCase,
+        credenziali: CredenzialiFirmaPersonaService
       ) =>
         new GestisciSessioneFirmaRentriUseCase(
           firRepo,
@@ -821,7 +1294,9 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           annotazione,
           sostaTecnica,
           trasbordoTotale,
-          trasbordoParziale
+          trasbordoParziale,
+          nuovoDestinatario,
+          credenziali
         ),
       inject: [
         FIRPrismaRepository,
@@ -833,6 +1308,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         SostaTecnicaRentriUseCase,
         TrasbordoTotaleRentriUseCase,
         TrasbordoParzialeRentriUseCase,
+        NuovoDestinatarioRentriUseCase,
+        CredenzialiFirmaPersonaService,
       ],
     },
     // R3 Task 4 — prima operazione di scrittura reale del ciclo: accettazione
@@ -978,6 +1455,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RiconciliaStatoRentriUseCase,
     GetAzioniDisponibiliUseCase,
     CompletaOperazioneConFirmaUseCase,
+    // App campo C1: la revoca automatica dell'autista disattivato (modulo `campo`).
+    CredenzialiFirmaPersonaService,
     AccettaORespingiFIRUseCase,
     AnnullaFIRRentriUseCase,
     GestisciAllegatiFIRUseCase,

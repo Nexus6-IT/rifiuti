@@ -1,3 +1,4 @@
+import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { RollbackEResetFirRentriUseCase } from './rollback-e-reset-fir-rentri.use-case'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
@@ -166,5 +167,89 @@ describe('RollbackEResetFirRentriUseCase', () => {
     )
     expect(getAzioni.execute).not.toHaveBeenCalled()
     expect(client.resetStato).not.toHaveBeenCalled()
+  })
+
+  describe('destinatari successivi (FIR in viaggio P8): il reset annulla solo il nostro in attesa di firma', () => {
+    async function conDestinatari(eventiPrima: Array<[string, 'ACCETTATA' | 'RIFIUTATA']>) {
+      const fir = creaFir()
+      const eventi = new EventiFirRentriInMemoria()
+      const destinatari = new DestinatariSuccessiviInMemoria()
+      await destinatari.aggiungi(TENANT, fir.id, {
+        destinatarioId: null,
+        sedeId: null,
+        denominazione: 'Primo',
+        codiceFiscale: '01234567890',
+        numIscrSito: null,
+        indirizzo: null,
+        corpo: {},
+        eventoInvioId: 'e1',
+      })
+      for (const [operazione, esito] of eventiPrima) {
+        await eventi.registra({
+          tenantId: TENANT,
+          firId: fir.id,
+          operazione,
+          payload: null,
+          transazioneId: null,
+          esito,
+          dettaglioEnte: null,
+          statoFormularioDopo: null,
+          utenteId: 'u1',
+        })
+      }
+      const client = {
+        resetStato: jest.fn().mockResolvedValue({ errore: false, validazione: [] }),
+        leggiStato: jest
+          .fn()
+          .mockResolvedValue({ versione: 3, stato_formulario: 'RespintoAccettatoParzialmente' }),
+      }
+      const logger: any = {
+        setContext: jest.fn(),
+        info: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+      }
+      const useCase = new RollbackEResetFirRentriUseCase(
+        { findById: jest.fn().mockResolvedValue(fir), save: jest.fn() } as any,
+        {
+          execute: jest.fn().mockResolvedValue({
+            stato: 'FirmaDestinatarioSuccessivo',
+            azioni: [{ operazione: 'Reset' }],
+          }),
+        } as any,
+        client as any,
+        new SessioniFirmaRentriInMemoria(),
+        logger,
+        eventi,
+        destinatari
+      )
+      return { useCase, fir, destinatari }
+    }
+
+    it('il nostro destinatario accettato e non firmato: il reset lo segna annullato', async () => {
+      const { useCase, fir, destinatari } = await conDestinatari([
+        ['NuovoDestinatario', 'ACCETTATA'],
+      ])
+      await useCase.execute({ firId: fir.id, tenantId: TENANT, operazione: 'Reset' })
+      expect(destinatari.righe.map(r => r.annullato)).toEqual([true])
+    })
+
+    it('destinatario indicato da un altro soggetto (nessun nostro invio in attesa): il nostro, gia firmato, NON si annulla', async () => {
+      const { useCase, fir, destinatari } = await conDestinatari([
+        ['NuovoDestinatario', 'ACCETTATA'],
+        ['AcquisizioneFirmaDestinatarioSuccessivo', 'ACCETTATA'],
+      ])
+      await useCase.execute({ firId: fir.id, tenantId: TENANT, operazione: 'Reset' })
+      expect(destinatari.righe.map(r => r.annullato)).toEqual([false])
+    })
+
+    it('un nostro invio gia azzerato da un reset precedente non si annulla una seconda volta', async () => {
+      const { useCase, fir, destinatari } = await conDestinatari([
+        ['NuovoDestinatario', 'ACCETTATA'],
+        ['Reset', 'ACCETTATA'],
+      ])
+      await useCase.execute({ firId: fir.id, tenantId: TENANT, operazione: 'Reset' })
+      expect(destinatari.righe.map(r => r.annullato)).toEqual([false])
+    })
   })
 })

@@ -58,7 +58,12 @@ function certificatoCaBase64Der(): string {
  *   (`POST /__controllo/ca-rentri/autorizza/{handle}`).
  * - Il servizio di notifica al dispositivo.
  * - Qualunque verifica che `credentials_id` esista davvero o sia del
- *   chiamante: la fake accetta qualunque identificativo non vuoto.
+ *   chiamante: la fake accetta qualunque identificativo non vuoto, salvo le
+ *   credenziali registrate dal canale di controllo (C1, una per persona), che
+ *   hanno `/status`, materiale crittografico proprio e, se non `Attivo`,
+ *   rifiutano `authorize`. NON simula: il legame fra credenziale e chiamante
+ *   (il JWT d'azienda su `/status` di una persona e' accettato), il boarding,
+ *   la revoca presso l'ente come effetto di un'azione dell'utente.
  */
 async function autentica(
   richiesta: FastifyRequest,
@@ -106,6 +111,41 @@ interface CorpoSignHash {
 }
 
 export function registraRotteCaRentri(app: FastifyInstance, archivio: Archivio): void {
+  // GET /credentials/{credentials_id}/status (ca-rentri.yaml:754) — stato di
+  // una credenziale REGISTRATA dal canale di controllo (C1: credenziale per
+  // persona). Risposta `CredentialsStatusResponse` (:3009,
+  // `additionalProperties: false`). Non registrata: 404, come l'ente per
+  // credenziali sconosciute.
+  app.get<{ Params: { credentialsId: string } }>(
+    `${PREFISSO}/credentials/:credentialsId/status`,
+    async (richiesta, risposta) => {
+      if (!(await autentica(richiesta, risposta, archivio))) return
+
+      const { credentialsId } = richiesta.params
+      if (credentialsId.length !== 9) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Parametro non valido',
+          detail: "'credentials_id' deve essere di 9 caratteri.",
+        })
+      }
+      const credenziale = archivio.leggiCredenzialeFirma(credentialsId)
+      if (!credenziale) {
+        return inviaProblemDetails(risposta, 404, {
+          title: 'Credenziali non trovate',
+          detail: "Nessuna credenziale con questo 'credentials_id'.",
+        })
+      }
+      return {
+        identifier: credenziale.credentialsId,
+        utente_nome_cognome: credenziale.nomeCognome,
+        user_name: credenziale.userName,
+        stato: credenziale.stato,
+        siti: credenziale.siti,
+        is_abbinato_solo_soggetto: credenziale.abbinataSoloSoggetto,
+      }
+    }
+  )
+
   // GET /credentials/info — risponde con `CredentialsInfoResponse`
   // (ca-rentri.yaml:2779). Il certificato di firma remota sta in
   // `cert.certificates[]` (`CertData`, :2346), scelto dal parametro
@@ -145,7 +185,7 @@ export function registraRotteCaRentri(app: FastifyInstance, archivio: Archivio):
 
     if (certInfo !== 'true') return { description: 'Credenziale di firma remota (fake)' }
 
-    const enteFinale = archivio.certificatoFirmaRemota()
+    const enteFinale = archivio.certificatoFirmaRemota(credentialsId)
     const elenco =
       scelta === 'None'
         ? []
@@ -181,6 +221,15 @@ export function registraRotteCaRentri(app: FastifyInstance, archivio: Archivio):
       // Il contratto ammette esattamente un hash (minItems = maxItems = 1) e
       // un `credentials_id` di 9 caratteri: la validazione sopra li garantisce.
       const credentialsId = corpoUfficiale.credentials_id as string
+      // Credenziale registrata ma non Attiva (bloccata, revocata): l'ente la
+      // rifiuta. Una credenziale NON registrata resta accettata (materiale unico).
+      const registrata = archivio.leggiCredenzialeFirma(credentialsId)
+      if (registrata && registrata.stato !== 'Attivo') {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Credenziali non valide',
+          detail: 'Le credenziali non attive non possono autorizzare firme: credenziali non attive.',
+        })
+      }
       const hashes = corpoUfficiale.hashes as string[]
 
       const expiresIn = Number(scadenzaDiTest ?? EXPIRES_IN_DEFAULT_SECONDI)
@@ -294,7 +343,8 @@ export function registraRotteCaRentri(app: FastifyInstance, archivio: Archivio):
       }
 
       // Risposta `SignatureResponse` (ca-rentri.yaml:3560).
-      return { signatures: [archivio.firmaHash(hashes[0])] }
+      archivio.registraFirma({ credentialsId: trovata.credentialsId, handle: trovata.handle })
+      return { signatures: [archivio.firmaHash(hashes[0], trovata.credentialsId)] }
     }
   )
 }

@@ -97,7 +97,16 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // 105 dalla riconciliazione dell'import (I8): `rapporti_riconciliazione`, `campioni_riconciliazione` e
     // `verbali_riconciliazione`, provate per nome in
     // `application/migrazione/riconciliazione/riconciliazione.schema.postgres.spec.ts`.
-    expect(righe.length).toBe(105)
+    // 106 dal FIR in viaggio (P8): `fir_destinatari_successivi`, provata in
+    // `application/rentri/destinatari-successivi.postgres.spec.ts`.
+    // 107 dal FIR in viaggio (P9): `fir_xfir_rentri`, provata in `application/rentri/xfir-rentri.postgres.spec.ts`.
+    // 108 dal FIR in viaggio (P10): `fir_copie_rentri`, provata in `application/rentri/copie-rentri.postgres.spec.ts`.
+    // 109 dal FIR in viaggio (P12): `fir_trasmissioni_rentri`, provata in `application/rentri/trasmissioni-rentri.postgres.spec.ts`.
+    // 110 dal FIR in viaggio (P11): `fir_copie_cartacee_rentri`, provata in
+    // `application/rentri/copie-cartacee-rentri.postgres.spec.ts`.
+    // 111 dalla credenziale CA-RENTRI per persona (app campo, C1): `credenziali_firma_persona`, provata in
+    // `application/rentri/credenziali-firma-persona.schema.postgres.spec.ts`.
+    expect(righe.length).toBe(111)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

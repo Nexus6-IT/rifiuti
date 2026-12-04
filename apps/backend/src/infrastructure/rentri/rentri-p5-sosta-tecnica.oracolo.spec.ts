@@ -266,7 +266,8 @@ describe('P5 — sosta tecnica contro la fake RENTRI (in-process)', () => {
       {} as any, // AnnotazioneRentriUseCase: non usato dalle soste tecniche
       sostaTecnica,
       {} as any, // TrasbordoTotaleRentriUseCase: non usato dalle soste tecniche
-      {} as any // TrasbordoParzialeRentriUseCase: non usato dalle soste tecniche
+      {} as any, // TrasbordoParzialeRentriUseCase: non usato dalle soste tecniche
+      {} as any // NuovoDestinatarioRentriUseCase: non usato dalle soste tecniche
     )
     return { completa, sostaTecnica, eventi, gestisci }
   }

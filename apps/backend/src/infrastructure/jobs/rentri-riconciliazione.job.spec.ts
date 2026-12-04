@@ -201,4 +201,52 @@ describe('RentriRiconciliazioneJob', () => {
     expect(Sentry.captureException).not.toHaveBeenCalled()
     expect(esito.tenantConErrore).toBe(0)
   })
+
+  describe('copie digitali del FIR (P10)', () => {
+    function conCopie(execute: jest.Mock) {
+      return new RentriRiconciliazioneJob(
+        mockPrisma,
+        mockRiconciliaStatoRentri,
+        mockLogger,
+        mockResolver,
+        mockModuli as any,
+        { execute } as any
+      )
+    }
+    const statoOk = { controllati: 0, corretti: 0, segnalati: 0, nessunaDivergenza: 0 }
+
+    it('dopo lo stato, aggiorna le copie di ogni azienda e le segnala senza confermarle', async () => {
+      mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }])
+      mockRiconciliaStatoRentri.execute.mockResolvedValue(statoOk)
+      const execute = jest.fn().mockResolvedValue({
+        lette: 1,
+        daConfermare: [{ id: 'c' }],
+        confermateDallEnte: 0,
+        senzaFirLocale: [],
+      })
+      await conCopie(execute).riconcilia()
+      expect(execute).toHaveBeenCalledWith('t1')
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        'Copie digitali del FIR da confermare',
+        expect.objectContaining({ tenantId: 't1', daConfermare: 1 })
+      )
+    })
+
+    it('un errore sulle copie non fa fallire il giro ne segnala a Bugsink', async () => {
+      mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }])
+      mockRiconciliaStatoRentri.execute.mockResolvedValue(statoOk)
+      const execute = jest.fn().mockRejectedValue(new Error('ente giu'))
+      const esito = await conCopie(execute).riconcilia()
+      expect(execute).toHaveBeenCalledTimes(2)
+      expect(esito.tenantConErrore).toBe(0)
+      expect(Sentry.captureException).not.toHaveBeenCalled()
+      expect(mockLogger.warn).toHaveBeenCalled()
+    })
+
+    it('senza lo use case delle copie il giro funziona come prima', async () => {
+      mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }])
+      mockRiconciliaStatoRentri.execute.mockResolvedValue(statoOk)
+      await expect(job.riconcilia()).resolves.toMatchObject({ tenantConErrore: 0 })
+    })
+  })
 })
