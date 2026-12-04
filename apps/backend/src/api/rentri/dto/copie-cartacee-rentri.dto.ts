@@ -1,0 +1,88 @@
+import { Type } from 'class-transformer'
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  Length,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+
+/** Un soggetto della copia cartacea (`CopiaCartaceaSoggettoInfo`): chi la riceve dall'ente. */
+export class SoggettoCopiaCartaceaDto {
+  @ApiProperty({ description: 'Codice fiscale o partita IVA del soggetto.' })
+  @IsString({ message: 'Il codice fiscale del soggetto è obbligatorio.' })
+  @Length(5, 20, { message: 'Il codice fiscale deve avere da 5 a 20 caratteri.' })
+  codiceFiscale!: string
+
+  @ApiProperty()
+  @IsString({ message: 'La denominazione del soggetto è obbligatoria.' })
+  @Length(1, 1024, { message: 'La denominazione deve avere da 1 a 1024 caratteri.' })
+  denominazione!: string
+
+  @ApiPropertyOptional({ description: "Numero di iscrizione dell'unità locale." })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  numIscrSito?: string
+
+  @ApiPropertyOptional({ description: 'ISO 3166-1 alpha-2; assente = IT.' })
+  @IsOptional()
+  @IsString()
+  @Length(2, 2, { message: 'La nazione è un codice di 2 lettere.' })
+  nazioneId?: string
+}
+
+/**
+ * Campo `dati` (JSON) di `POST rentri/copie-cartacee`, multipart insieme al file `copia`: i dati minimi della copia
+ * cartacea (numero del FIR, data di emissione, produttore, trasportatori).
+ */
+export class CaricaCopiaCartaceaDto {
+  @ApiProperty({ description: 'Numero del FIR cartaceo, rilasciato alla vidimazione.' })
+  @IsString({ message: 'Il numero del FIR è obbligatorio.' })
+  @MaxLength(50)
+  numeroFir!: string
+
+  @ApiProperty({ description: 'Data di emissione del formulario (ISO 8601), non futura.' })
+  @IsISO8601({}, { message: 'La data di emissione non è valida.' })
+  dataEmissione!: string
+
+  @ApiProperty({ type: SoggettoCopiaCartaceaDto })
+  @ValidateNested()
+  @Type(() => SoggettoCopiaCartaceaDto)
+  produttore!: SoggettoCopiaCartaceaDto
+
+  @ApiPropertyOptional({ type: [SoggettoCopiaCartaceaDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Al massimo 10 trasportatori.' })
+  @ValidateNested({ each: true })
+  @Type(() => SoggettoCopiaCartaceaDto)
+  trasportatori?: SoggettoCopiaCartaceaDto[]
+
+  @ApiPropertyOptional({ type: [SoggettoCopiaCartaceaDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Al massimo 10 intermediari.' })
+  @ValidateNested({ each: true })
+  @Type(() => SoggettoCopiaCartaceaDto)
+  intermediari?: SoggettoCopiaCartaceaDto[]
+
+  @ApiPropertyOptional({ description: 'Note (max 500 caratteri).' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Le note possono essere lunghe al massimo 500 caratteri.' })
+  note?: string
+}
+
+/** Corpo di `POST rentri/copie-cartacee/:id/conferma`: conferma (predefinito) o respinge la copia. */
+export class DecidiCopiaCartaceaDto {
+  @ApiPropertyOptional({ description: 'true = respinge (annulla una conferma precedente).' })
+  @IsOptional()
+  @IsBoolean({ message: 'Il campo respingi è vero o falso.' })
+  respingi?: boolean
+}

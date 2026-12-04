@@ -45,7 +45,7 @@ const SCRITTURE = [
   'inviaTrasmissione',
   'annullaTrasmissione',
   'estraiDatiXfir',
-  // RentriCopieClient (copie digitali/cartacee del FIR): la copia digitale ha i chiamanti del P10 (carica e conferma).
+  // RentriCopieClient (copie digitali/cartacee del FIR): la copia digitale ha i chiamanti del P10 (carica e conferma), la cartacea quelli del P11.
   'caricaCopiaDigitale',
   'caricaCopiaCartacea',
   'confermaCopiaDigitale',
@@ -80,8 +80,10 @@ const ATTESI = [
   'application/rentri/annotazione-rentri.use-case.ts',
   'application/rentri/annulla-fir-rentri.use-case.ts',
   'application/rentri/annulla-trasmissione-fir.use-case.ts',
+  'application/rentri/carica-copia-cartacea.use-case.ts',
   'application/rentri/carica-quarta-copia.use-case.ts',
   'application/rentri/completa-operazione-con-firma.use-case.ts',
+  'application/rentri/conferma-copia-cartacea.use-case.ts',
   'application/rentri/conferma-copia-ricevuta.use-case.ts',
   'application/rentri/gestisci-allegati-fir.use-case.ts',
   'application/rentri/invia-dati-viaggio-fir-rentri.use-case.ts',

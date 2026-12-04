@@ -146,6 +146,7 @@ model Tenant {
   xfirRentri                      FirXfirRentri[]
   copieRentri                     FirCopiaRentri[]
   trasmissioniPericolosiRentri    FirTrasmissioneRentri[]
+  copieCartacee                   FirCopiaCartaceaRentri[]
   accessiPesa                     AccessoPesa[]
   pesate                          Pesata[]
   rettifichePeso                  RettificaPeso[]
@@ -611,6 +612,7 @@ model FIR {
   xfirRentri            FirXfirRentri[]
   copieRentri           FirCopiaRentri[]
   trasmissioniPericolosi FirTrasmissioneRentri[]
+  copieCartacee         FirCopiaCartaceaRentri[]
 
   /// FIR in viaggio P7: origine di questo FIR (se e' figlio di un trasbordo parziale) e figli che ne derivano.
   trasbordoOrigine FIR?  @relation("TrasbordoParziale", fields: [rentriTrasbordoOrigineFirId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_trasbordo_origine_fkey")
@@ -5677,4 +5679,35 @@ model FirTrasmissioneRentri {
   @@index([tenantId, firId, creataIl], map: "fir_trasmissioni_rentri_fir_idx")
   @@index([tenantId, creataIl], map: "fir_trasmissioni_rentri_elenco_idx")
   @@map("fir_trasmissioni_rentri")
+}
+
+/// Copie del FIR CARTACEO presso l'ente (FIR in viaggio, P11). `firId` e' nullo se il formulario non e' in WasteFlow.
+/// Il documento non si conserva: solo nome, tipo, dimensione e impronta; si scarica dall'ente.
+model FirCopiaCartaceaRentri {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                String    @map("tenant_id") @db.Uuid
+  firId                   String?   @map("fir_id") @db.Uuid
+  numeroFir               String    @map("numero_fir") @db.VarChar(50)
+  /// `CARICATA` (l'abbiamo caricata noi, trasportatore) o `RICEVUTA` (l'ente l'ha resa disponibile a noi).
+  verso                   String    @db.VarChar(10)
+  ruolo                   String    @db.VarChar(20)
+  stato                   String    @db.VarChar(20)
+  identificativoEnte      String    @map("identificativo_ente") @db.VarChar(100)
+  numIscrSito             String?   @map("num_iscr_sito") @db.VarChar(40)
+  nomeFile                String?   @map("nome_file") @db.VarChar(255)
+  mime                    String?   @db.VarChar(30)
+  dimensioneByte          Int?      @map("dimensione_byte")
+  sha256                  String?   @db.VarChar(64)
+  dataEmissione           DateTime? @map("data_emissione") @db.Timestamptz(3)
+  produttoreDenominazione String?   @map("produttore_denominazione") @db.VarChar(255)
+  caricataIl              DateTime? @map("caricata_il") @db.Timestamptz(3)
+  confermataIl            DateTime? @map("confermata_il") @db.Timestamptz(3)
+  rilevataIl              DateTime  @default(now()) @map("rilevata_il") @db.Timestamptz(3)
+  aggiornataIl            DateTime  @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fir    FIR?   @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_copie_cartacee_rentri_fir_fkey")
+
+  @@unique([tenantId, identificativoEnte, verso, ruolo], map: "fir_copie_cartacee_rentri_chiave_key")
+  @@map("fir_copie_cartacee_rentri")
 }

@@ -206,6 +206,11 @@ export class ArchivioCopie {
     })
   }
 
+  /** `true` se per il formulario esiste una copia digitale caricata (da qualunque unita' locale). */
+  haCopiaDigitale(numeroFir: string): boolean {
+    return [...this.digitali.values()].some(c => c.numeroFir === numeroFir)
+  }
+
   /** `true` se per lo stesso formulario e la stessa unita' locale risulta gia' caricato lo stesso xFIR. */
   xfirGiaCaricato(numeroFir: string, numIscrSito: string, xfir: string): boolean {
     return [...this.digitali.values()].some(
@@ -310,7 +315,7 @@ export class ArchivioCopie {
     identificativo: string,
     identificativoSoggetto: string,
     dati: { ruolo?: string; numIscrSito?: string | null; respingi?: boolean }
-  ): 'non-trovata' | 'soggetto-non-pertinente' | 'ok' {
+  ): 'non-trovata' | 'soggetto-non-pertinente' | 'nessuna-conferma' | 'ok' {
     const copia = this.cartacee.get(identificativo)
     if (!copia) return 'non-trovata'
     const appartiene = soggettiCopiaCartacea(copia).some(
@@ -319,6 +324,8 @@ export class ArchivioCopie {
     if (!appartiene) return 'soggetto-non-pertinente'
 
     if (dati.respingi) {
+      // `respingi` annulla una conferma precedente (CopiaCartaceaConfermaModel): senza, non c'e' nulla da annullare.
+      if (!copia.conferme.has(identificativoSoggetto)) return 'nessuna-conferma'
       copia.conferme.delete(identificativoSoggetto)
       return 'ok'
     }

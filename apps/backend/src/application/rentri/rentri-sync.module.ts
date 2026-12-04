@@ -107,6 +107,13 @@ import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
+import { RentriCopieCartaceeController } from '../../api/rentri/rentri-copie-cartacee.controller'
+import { ICopieCartaceeRentriRepository } from './copie-cartacee-rentri.port'
+import { CopieCartaceeRentriPrismaRepository } from '../../infrastructure/persistence/copie-cartacee-rentri.repository'
+import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
+import { AggiornaCopieCartaceeRentriUseCase } from './aggiorna-copie-cartacee-rentri.use-case'
+import { ConfermaCopiaCartaceaUseCase } from './conferma-copia-cartacea.use-case'
+import { ScaricaCopiaCartaceaUseCase } from './scarica-copia-cartacea.use-case'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
 import { ITrasmissioniRentriRepository } from './trasmissioni-rentri.port'
 import { TrasmissioniRentriPrismaRepository } from '../../infrastructure/persistence/trasmissioni-rentri.repository'
@@ -266,6 +273,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RentriCopieController,
     // FIR in viaggio P12: trasmissione dei dati dei FIR pericolosi (sempre su richiesta dell'utente).
     RentriTrasmissioniController,
+    RentriCopieCartaceeController,
   ],
   providers: [
     FIRPrismaRepository,
@@ -323,6 +331,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     },
     // FIR in viaggio P10: registro delle copie digitali presso l'ente (una riga per FIR e per ruolo).
     { provide: ICopieRentriRepository, useClass: CopieRentriPrismaRepository },
+    { provide: ICopieCartaceeRentriRepository, useClass: CopieCartaceeRentriPrismaRepository },
     {
       provide: RisolviDestinatarioCorrente,
       useFactory: (
@@ -421,6 +430,101 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         RentriUnitaLocaleService,
         ModuliAttiviService,
         LoggerService,
+      ],
+    },
+    {
+      provide: CaricaCopiaCartaceaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        digitali: ICopieRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) =>
+        new CaricaCopiaCartaceaUseCase(
+          firRepo,
+          copieClient,
+          cartacee,
+          digitali,
+          unitaLocale,
+          moduli,
+          prisma,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        ICopieRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: AggiornaCopieCartaceeRentriUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) => new AggiornaCopieCartaceeRentriUseCase(firRepo, copieClient, cartacee, prisma, logger),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ConfermaCopiaCartaceaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) =>
+        new ConfermaCopiaCartaceaUseCase(
+          firRepo,
+          copieClient,
+          cartacee,
+          unitaLocale,
+          moduli,
+          prisma,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ScaricaCopiaCartaceaUseCase,
+      useFactory: (
+        copieClient: RentriCopieClient,
+        cartacee: ICopieCartaceeRentriRepository,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService
+      ) => new ScaricaCopiaCartaceaUseCase(copieClient, cartacee, moduli, prisma),
+      inject: [
+        RentriCopieClient,
+        ICopieCartaceeRentriRepository,
+        ModuliAttiviService,
+        PrismaService,
       ],
     },
     {

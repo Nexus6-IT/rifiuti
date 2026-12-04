@@ -173,6 +173,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'FirCopiaRentri',
   // Trasmissioni dei dati dei FIR pericolosi verso l'ente (FIR in viaggio, P12).
   'FirTrasmissioneRentri',
+  // Copie del FIR cartaceo presso l'ente (FIR in viaggio, P11).
+  'FirCopiaCartaceaRentri',
   // Comunicazioni a consorzi e osservatori (4.9a, T0).
   'ComunicazioneConsorzio',
   'ComunicazioneConsorzioMovimento',
