@@ -18,6 +18,7 @@ function registro(p: Partial<ImpostazioniRegistroRentri> = {}): ImpostazioniRegi
     perStato: {},
     nonTrasmessi: 0,
     escluse: 0,
+    importatiFermi: 0,
     haCertificato: true,
     scadenzaTrasmissione: null,
     numIscrSito: 'OP0001XX000001-MI0001',

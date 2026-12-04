@@ -27,7 +27,10 @@ import {
   creaPrismaServiceApplicativo,
 } from '../../../infrastructure/persistence/prisma.service'
 import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
-import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import {
+  cancellaAziendeDiProva,
+  cancellaRigheImportateDiProva,
+} from '../../../test-support/cancella-azienda-di-prova'
 import { mappaValida } from '../../../test-support/migrazione/mappa-di-prova'
 import { scriviStagingGiacenzeProva } from '../../../test-support/migrazione/staging-giacenze-di-prova'
 import { RegistraMovimentoCommand } from '../../registro/commands/registra-movimento.command'
@@ -170,8 +173,10 @@ describe('Pezzo I6 T2-T4: giacenze iniziali al taglio — Postgres reale, ruolo 
   beforeEach(() => jest.clearAllMocks())
   afterAll(async () => {
     if (tenantCreati.length > 0) {
-      await owner.giacenzaIniziale.deleteMany({ where: { tenantId: { in: tenantCreati } } })
-      await owner.wasteMovement.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+      await cancellaRigheImportateDiProva(owner, async tx => {
+        await tx.giacenzaIniziale.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+        await tx.wasteMovement.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+      })
       await owner.activityLog.deleteMany({ where: { tenantId: { in: tenantCreati } } })
     }
     await cancellaAziendeDiProva(owner, tenantCreati)

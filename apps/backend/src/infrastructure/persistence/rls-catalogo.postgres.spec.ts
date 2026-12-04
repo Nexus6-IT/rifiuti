@@ -106,7 +106,11 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // `application/rentri/copie-cartacee-rentri.postgres.spec.ts`.
     // 111 dalla credenziale CA-RENTRI per persona (app campo, C1): `credenziali_firma_persona`, provata in
     // `application/rentri/credenziali-firma-persona.schema.postgres.spec.ts`.
-    expect(righe.length).toBe(111)
+    // 112 dallo sblocco dell'invio dell'import (I9): `sblocchi_import`, provata in
+    // `application/migrazione/sblocco/sblocco.schema.postgres.spec.ts`.
+    // 113 dall'annullamento del lotto di import (I10): `annullamenti_lotto_import`, provata in
+    // `application/migrazione/annullamento/annullamento.schema.postgres.spec.ts`.
+    expect(righe.length).toBe(113)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

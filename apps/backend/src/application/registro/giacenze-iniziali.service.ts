@@ -78,6 +78,8 @@ const AVVISO_ALTRO_CARICO_ESEMPI = 5
 
 const MSG_ABBINATA =
   "Questa giacenza iniziale è abbinata a uno o più scarichi: togli prima l'abbinamento (Giacenze → Abbinamenti)."
+const MSG_IMPORTATA =
+  'Questa giacenza iniziale arriva da un import: si toglie annullando il lotto di import (pagina «Riconciliazione import», SUPER_ADMIN), non da qui.'
 const MSG_USATA =
   'Esiste uno scarico dello stesso CER registrato dopo questa giacenza iniziale: non si può ' +
   'più modificare né cancellare. Per correggerla serve una rettifica del registro ' +
@@ -340,6 +342,8 @@ export class GiacenzeInizialiService {
       const attuale = await tx.giacenzaIniziale.findFirst({ where: { id, tenantId } })
       if (!attuale) throw new NotFoundException('Giacenza iniziale non trovata.')
 
+      // Una giacenza importata e' un dato legale: la protegge un trigger del database, qui si risponde con un errore chiaro.
+      if (attuale.importSource) throw new ConflictException(MSG_IMPORTATA)
       await this.controllaNonUsata(tx, tenantId, attuale)
       if (await giacenzaInizialeAbbinata(tx, tenantId, id))
         throw new ConflictException(MSG_ABBINATA)
