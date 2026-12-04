@@ -245,6 +245,7 @@ export class CaricaPacchettoService {
         await tx.$executeRaw`SET LOCAL transaction_read_only = on`
         bloccanti.push(...(await this.verificaMappa(tx, r)))
         bloccanti.push(...(await this.verificaOperatore(tx, r)))
+        bloccanti.push(...(await this.verificaArchivio(tx, r)))
         const [inCorso] = await tx.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*)::bigint AS n FROM "lotti_import"
           WHERE "tenant_id" = ${r.tenantId}::uuid AND "archivio" = ${r.pacchetto.manifest.archivio}
@@ -253,7 +254,9 @@ export class CaricaPacchettoService {
           bloccanti.push({ codice: 'LOTTO_GIA_IN_CORSO', conteggio: Number(inCorso.n) })
         for (const { def, righe } of lette) {
           informazioni[`righe.${def.nome}`] = righe.length
-          const esito = await def.collisioni(tx, r.tenantId, righe)
+          const esito = await def.collisioni(tx, r.tenantId, righe, {
+            archivio: r.pacchetto.manifest.archivio,
+          })
           informazioni[`gia_caricate.${def.nome}`] = esito.giaCaricate
           bloccanti.push(...esito.collisioni)
         }
@@ -274,6 +277,20 @@ export class CaricaPacchettoService {
       SELECT count(*)::bigint AS n FROM "users"
       WHERE "tenant_id" = ${r.tenantId}::uuid AND "id" = ${r.avviatoDa}::uuid`
     return Number(n) === 0 ? [{ codice: 'OPERATORE_INESISTENTE', conteggio: 1 }] : []
+  }
+
+  /**
+   * ARCHIVIO (I11): lo stesso anno gia' caricato con un pacchetto DIVERSO (impronta diversa) e'
+   * bloccante: l'archivio e' insert-only, un contenuto diverso si carica solo dopo l'annullamento del
+   * lotto (I10). Lo stesso pacchetto e' una riesecuzione: salta cio' che c'e' gia'.
+   */
+  private async verificaArchivio(tx: Tx, r: RichiestaCaricamento): Promise<Collisione[]> {
+    if (r.ambito !== 'ARCHIVIO') return []
+    const [x] = await tx.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*)::bigint AS n FROM "archivi_importati"
+      WHERE "tenant_id" = ${r.tenantId}::uuid AND "archivio" = ${r.pacchetto.manifest.archivio}
+        AND "hash_pacchetto" <> ${r.pacchetto.hashManifest}`
+    return Number(x.n) > 0 ? [{ codice: 'ARCHIVIO_GIA_CARICATO_DIVERSO', conteggio: Number(x.n) }] : []
   }
 
   /** Registri, sedi, unita' locali, causali e agganci della mappa devono esistere nell'azienda. */
@@ -378,7 +395,10 @@ export class CaricaPacchettoService {
       righe: async () => righe,
       opzioni: {
         inserisciBlocco: def.inserisciBlocco,
-        dimensioneBlocco: r.dimensioneBlocco ?? DIMENSIONE_BLOCCO_DEFAULT,
+        dimensioneBlocco: Math.min(
+          r.dimensioneBlocco ?? DIMENSIONE_BLOCCO_DEFAULT,
+          def.dimensioneBloccoMax ?? Number.MAX_SAFE_INTEGER
+        ),
       },
     }))
     return await caricaAmbito(

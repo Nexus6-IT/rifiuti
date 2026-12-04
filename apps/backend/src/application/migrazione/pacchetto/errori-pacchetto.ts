@@ -10,6 +10,7 @@ export type CodiceErrorePacchetto =
   | 'MAPPA_NON_VALIDA'
   | 'MAPPA_DIVERSA'
   | 'RIGA_NON_VALIDA'
+  | 'DOCUMENTI_NON_VALIDI'
 
 /** Pacchetto o mappa rifiutati prima di qualunque scrittura. Il dettaglio non riporta mai valori. */
 export class PacchettoError extends Error {

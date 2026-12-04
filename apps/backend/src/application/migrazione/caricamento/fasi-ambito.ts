@@ -2,7 +2,8 @@
  * Registro delle fasi di ogni ambito del pacchetto: per ciascuna, come si rivalida un record (il
  * pacchetto non e' fidato), come si scrive un blocco e quali collisioni controlla `--verifica`.
  * Oggi: ANAGRAFICHE (ditte, sedi, produttori, trasportatori, destinatari, automezzi), FIR (I5: `fir`) e
- * GIACENZE (I6: `giacenze`). Il pezzo I7 aggiunge qui il registro. L'ORDINE delle fasi e' quello dell'elenco: le parti
+ * GIACENZE (I6: `giacenze`) e ARCHIVIO (I11: una fase per tabella sorgente piu' `documenti`, solo
+ * consultazione: nessuna fase scrive nel registro, nelle giacenze, nei FIR o nelle anagrafiche). Il pezzo I7 aggiunge qui il registro. L'ORDINE delle fasi e' quello dell'elenco: le parti
  * si legano per chiave legacy, quindi ditte -> sedi -> ruoli -> automezzi.
  */
 import type { AmbitoPacchetto } from '../pacchetto/manifest-pacchetto'
@@ -23,6 +24,15 @@ import { RecordDitta, validaRecordDitta } from '../pacchetto/record-ditta'
 import { RecordFir, validaRecordFir } from '../pacchetto/record-fir'
 import { RecordGiacenza, validaRecordGiacenza } from '../pacchetto/record-giacenze'
 import {
+  FASE_DOCUMENTI,
+  FASI_ARCHIVIO,
+  RecordDocumentoArchivio,
+  RecordRigaArchivio,
+  TabellaArchivio,
+  validaRecordDocumentoArchivio,
+  validaRecordRigaArchivio,
+} from '../pacchetto/record-archivio'
+import {
   inserisciAutomezzi,
   inserisciDestinatari,
   inserisciProduttori,
@@ -31,6 +41,7 @@ import {
 } from './inserisci-anagrafiche'
 import { inserisciDitte } from './inserisci-ditte'
 import { inserisciFir } from './inserisci-fir'
+import { inserisciDocumentiArchivio, inserisciRigheArchivio } from './inserisci-archivio'
 import { cerDelCatalogo, famiglieOccupate, inserisciGiacenze } from './inserisci-giacenze'
 import type { InserisciBlocco, Tx } from './tipi'
 
@@ -39,8 +50,16 @@ export interface Collisione {
   readonly conteggio: number
 }
 
+/** Dove si sta caricando: serve alle fasi dell'archivio, che cercano le righe gia' presenti per anno. */
+export interface ContestoCollisioni {
+  /** `WW<ditta><anno>` del pacchetto. */
+  readonly archivio: string
+}
+
 export interface DefinizioneFase<R = unknown> {
   readonly nome: string
+  /** Righe per blocco al massimo (file grandi: un blocco piccolo). Vince su `--dimensione-blocco` se piu' basso. */
+  readonly dimensioneBloccoMax?: number
   readonly valida: (grezzo: unknown, mappa: MappaImport) => R
   readonly inserisciBlocco: InserisciBlocco<R>
   /**
@@ -50,7 +69,8 @@ export interface DefinizioneFase<R = unknown> {
   readonly collisioni: (
     tx: Tx,
     tenantId: string,
-    righe: readonly R[]
+    righe: readonly R[],
+    contesto?: ContestoCollisioni
   ) => Promise<{ collisioni: Collisione[]; giaCaricate: number }>
 }
 
@@ -253,6 +273,49 @@ async function collisioniGiacenze(tx: Tx, tenantId: string, righe: readonly Reco
 }
 
 /**
+ * Collisioni dell'archivio: nessuna e' bloccante qui (la chiave e' (anno, tabella, cod) e la
+ * riesecuzione salta cio' che c'e' gia'); si segnalano i doppioni NEL pacchetto e si contano le righe
+ * gia' caricate. Il caso «stesso anno, pacchetto diverso» e' bloccante ed e' in `verificaArchivio`.
+ */
+function collisioniRigheArchivio(tabella: TabellaArchivio) {
+  return async (
+    tx: Tx,
+    tenantId: string,
+    righe: readonly RecordRigaArchivio[],
+    contesto?: ContestoCollisioni
+  ) => {
+    const chiavi = righe.map(r => r.cod)
+    const out: Collisione[] = []
+    const doppie = chiaviRipetute(chiavi)
+    if (doppie > 0) out.push({ codice: 'DUPLICATO_NEL_PACCHETTO', conteggio: doppie })
+    const [carico] = await tx.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*)::bigint AS n FROM "righe_archivio_importato" r
+      JOIN "archivi_importati" a ON a."id" = r."archivio_id" AND a."tenant_id" = r."tenant_id"
+      WHERE r."tenant_id" = ${tenantId}::uuid AND a."archivio" = ${contesto?.archivio ?? ''}
+        AND r."tabella" = ${tabella} AND r."cod" = ANY(${chiavi}::text[])`
+    return { collisioni: out, giaCaricate: Number(carico.n) }
+  }
+}
+
+async function collisioniDocumentiArchivio(
+  tx: Tx,
+  tenantId: string,
+  righe: readonly RecordDocumentoArchivio[],
+  contesto?: ContestoCollisioni
+) {
+  const impronte = righe.map(r => r.sha256)
+  const out: Collisione[] = []
+  const doppie = chiaviRipetute(impronte)
+  if (doppie > 0) out.push({ codice: 'DUPLICATO_NEL_PACCHETTO', conteggio: doppie })
+  const [carico] = await tx.$queryRaw<Array<{ n: bigint }>>`
+    SELECT count(*)::bigint AS n FROM "documenti_archivio_importato" d
+    JOIN "archivi_importati" a ON a."id" = d."archivio_id" AND a."tenant_id" = d."tenant_id"
+    WHERE d."tenant_id" = ${tenantId}::uuid AND a."archivio" = ${contesto?.archivio ?? ''}
+      AND d."sha256" = ANY(${impronte}::text[])`
+  return { collisioni: out, giaCaricate: Number(carico.n) }
+}
+
+/**
  * Fasi che il pacchetto puo' contenere ma che NON si caricano nel database. `fir-digitali` e' solo
  * l'elenco dei FIR da riacquisire da RENTRI (`migrazione:riacquisisci-fir`): i FIR digitali non si
  * copiano (Q5 del 14/11).
@@ -265,6 +328,7 @@ export const FASI_SOLO_ELENCO: Readonly<Record<AmbitoPacchetto, readonly string[
   REGISTRO: [],
   GIACENZE: [],
   FIR: ['fir-digitali', FASE_FIR_SENZA_PESO],
+  ARCHIVIO: [],
 }
 
 export const FASI_AMBITO: Readonly<Record<AmbitoPacchetto, ReadonlyArray<DefinizioneFase<any>>>> = {
@@ -322,5 +386,21 @@ export const FASI_AMBITO: Readonly<Record<AmbitoPacchetto, ReadonlyArray<Definiz
       inserisciBlocco: inserisciFir,
       collisioni: collisioniFir,
     } satisfies DefinizioneFase<RecordFir>,
+  ],  ARCHIVIO: [
+    ...FASI_ARCHIVIO.map(
+      ({ fase, tabella }): DefinizioneFase<RecordRigaArchivio> => ({
+        nome: fase,
+        valida: g => validaRecordRigaArchivio(g, tabella),
+        inserisciBlocco: inserisciRigheArchivio,
+        collisioni: collisioniRigheArchivio(tabella),
+      })
+    ),
+    {
+      nome: FASE_DOCUMENTI,
+      dimensioneBloccoMax: 4,
+      valida: g => validaRecordDocumentoArchivio(g),
+      inserisciBlocco: inserisciDocumentiArchivio,
+      collisioni: collisioniDocumentiArchivio,
+    } satisfies DefinizioneFase<RecordDocumentoArchivio>,
   ],
 }
