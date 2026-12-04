@@ -42,6 +42,22 @@ import { gestisciRispostaErroreRentri, attendiMs } from '../rentri-http-resilien
  * ({@link RentriSignatureService}) su OGNI richiesta con body (le due `POST`,
  * non la `GET`) — stesso schema di `RENTRIApiClient.post`/`get`.
  */
+/**
+ * Il polling della validazione non ha concluso entro il numero di tentativi: l'ente sta ancora elaborando.
+ * Tipizzato (non si riconosce dal testo del messaggio) per distinguerlo dall'esaurimento dei ritentativi su 5xx.
+ */
+export class XfirPollingScadutoError extends Error {
+  constructor(transazioneId: string, maxTentativi: number) {
+    super(
+      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione xFIR ${transazioneId}.`
+    )
+    this.name = 'XfirPollingScadutoError'
+  }
+}
+
+/** Tetto alla risposta HTTP del download: base64 di 3 MB + busta JSON, con margine. Oltre, axios interrompe. */
+export const MAX_RISPOSTA_XFIR_BYTE = 6 * 1024 * 1024
+
 @Injectable()
 export class RentriXfirClient {
   private readonly timeout = 30000 // 30s
@@ -150,7 +166,10 @@ export class RentriXfirClient {
       : ''
     const contesto = `/formulari/${numeroFir}/xfir (download)`
     const risposta = await this.eseguiConResilienza(
-      () => this.get(`${RentriXfirClient.FORMULARI_PATH}/${numeroFir}/xfir${query}`, tenantId),
+      () =>
+        this.get(`${RentriXfirClient.FORMULARI_PATH}/${numeroFir}/xfir${query}`, tenantId, {
+          maxContentLength: MAX_RISPOSTA_XFIR_BYTE,
+        }),
       contesto,
       tenantId
     )
@@ -198,9 +217,7 @@ export class RentriXfirClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione xFIR ${transazioneId}.`
-    )
+    throw new XfirPollingScadutoError(transazioneId, maxTentativi)
   }
 
   private leggiTransazioneModel(
@@ -357,11 +374,15 @@ export class RentriXfirClient {
   }
 
   /** GET con Bearer self-issued — stesso schema di `RentriAnagraficheClient.get`. */
-  private async get(path: string, tenantId?: string): Promise<AxiosResponse> {
+  private async get(
+    path: string,
+    tenantId?: string,
+    opzioni?: { maxContentLength?: number }
+  ): Promise<AxiosResponse> {
     const url = `${this.config.baseUrl}${path}`
     const headers = await this.buildAuthHeaders(tenantId)
     return this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
-      firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout }))
+      firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout, ...opzioni }))
     )
   }
 

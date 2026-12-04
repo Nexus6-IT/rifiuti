@@ -1,5 +1,6 @@
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import { XfirPollingScadutoError } from '../../infrastructure/rentri/xfir/rentri-xfir.client'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { ValidaXfirUseCase } from './valida-xfir.use-case'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
@@ -107,13 +108,31 @@ describe('ValidaXfirUseCase', () => {
   it('polling oltre il limite: XFIR_VALIDAZIONE_NON_CONCLUSA, esito non scritto', async () => {
     const fir = firLegato()
     const { uc, client, archivio } = costruisci(fir)
-    client.attendiEsitoValidazione.mockRejectedValue(
-      new Error('Superato il numero massimo di tentativi (30) in attesa dell’esito')
-    )
+    client.attendiEsitoValidazione.mockRejectedValue(new XfirPollingScadutoError('t', 30))
     await expect(uc.execute({ firId: fir.id, tenantId: TENANT })).rejects.toMatchObject({
       metadata: { rule: 'XFIR_VALIDAZIONE_NON_CONCLUSA' },
     })
     expect(archivio.righe[0].esitoValidazione).toBeNull()
+  })
+
+  it('esaurimento dei ritentativi su /status NON e un polling scaduto: l errore propaga', async () => {
+    const fir = firLegato()
+    const { uc, client } = costruisci(fir)
+    client.attendiEsitoValidazione.mockRejectedValue(
+      new Error('Superato il numero massimo di tentativi (5) interrogando /status')
+    )
+    await expect(uc.execute({ firId: fir.id, tenantId: TENANT })).rejects.toThrow('interrogando')
+  })
+
+  it('404 sulla validazione: XFIR_VALIDAZIONE_NON_TROVATA (riprova), non «non consentito»', async () => {
+    const fir = firLegato()
+    const { uc, client } = costruisci(fir)
+    client.attendiEsitoValidazione.mockRejectedValue(
+      new RentriApiError(404, 'No', undefined, false)
+    )
+    await expect(uc.execute({ firId: fir.id, tenantId: TENANT })).rejects.toMatchObject({
+      metadata: { rule: 'XFIR_VALIDAZIONE_NON_TROVATA' },
+    })
   })
 
   it('rifiuto dell ente sulla richiesta (403/404): errore di dominio; altri errori propagano', async () => {

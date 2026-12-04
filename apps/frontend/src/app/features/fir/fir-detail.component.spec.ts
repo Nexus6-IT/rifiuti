@@ -118,6 +118,7 @@ describe('FirDetailComponent', () => {
       'destinatariSuccessivi',
       'scaricaXfir',
       'xfirVersioni',
+      'scaricaXfirArchiviato',
       'validaXfir',
       'eventi',
       'ultimoTrasporto',
@@ -1632,15 +1633,41 @@ describe('FirDetailComponent', () => {
         expect(component['xfirValidazioneInCorso']()).toBe(false)
       })
 
-      it('un VIEWER non vede i pulsanti xFIR e non carica le versioni', () => {
+      it('un VIEWER non vede i pulsanti xFIR verso l ente ma vede le versioni archiviate e puo riscaricarle', () => {
         setup({ role: 'VIEWER' })
         firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.xfirVersioni.and.returnValue(of([versione()]))
         rentriFirLifecycleService.xfirVersioni.calls.reset()
         fixture.detectChanges()
-        expect(
-          fixture.nativeElement.querySelector('[data-testid="fir-detail-rentri-scarica-xfir"]')
-        ).toBeNull()
-        expect(rentriFirLifecycleService.xfirVersioni).not.toHaveBeenCalled()
+        const html: HTMLElement = fixture.nativeElement
+        expect(html.querySelector('[data-testid="fir-detail-rentri-scarica-xfir"]')).toBeNull()
+        expect(html.querySelector('[data-testid="fir-detail-rentri-valida-xfir"]')).toBeNull()
+        expect(rentriFirLifecycleService.xfirVersioni).toHaveBeenCalledWith('fir-1')
+        expect(html.querySelector('[data-testid="fir-detail-xfir-scarica-x1"]')).toBeTruthy()
+      })
+
+      it('riscarica una versione archiviata dall archivio locale, senza chiamare l ente', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.scaricaXfirArchiviato.and.returnValue(
+          of({
+            status: 200,
+            body: new Blob(['PK']),
+            headers: {
+              get: (n: string) =>
+                n === 'content-disposition' ? 'attachment; filename="xFIR-vecchio.zip"' : null,
+            },
+          } as any)
+        )
+        fixture.detectChanges()
+        spyOn(component as any, 'avviaDownloadBlob')
+        component.scaricaXfirArchiviato(firLegatoRentri, versione() as any)
+        expect(rentriFirLifecycleService.scaricaXfirArchiviato).toHaveBeenCalledWith('fir-1', 'x1')
+        expect(rentriFirLifecycleService.scaricaXfir).not.toHaveBeenCalled()
+        expect((component as any).avviaDownloadBlob).toHaveBeenCalledWith(
+          jasmine.any(Blob),
+          'xFIR-vecchio.zip'
+        )
       })
     })
 

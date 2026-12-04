@@ -53,6 +53,18 @@ describe('ScaricaXfirUseCase', () => {
     contenutoBase64: zip.toString('base64'),
   })
 
+  it('B2: risposta HTTP oltre il tetto di axios: XFIR_TROPPO_GRANDE, nulla archiviato', async () => {
+    const fir = firLegato()
+    const errore = Object.assign(new Error('maxContentLength size of 6291456 exceeded'), {
+      code: 'ERR_BAD_RESPONSE',
+    })
+    const { uc, archivio } = costruisci(fir, errore)
+    await expect(
+      uc.execute({ firId: fir.id, tenantId: TENANT, origine: 'MANUALE' })
+    ).rejects.toMatchObject({ metadata: { rule: 'XFIR_TROPPO_GRANDE' } })
+    expect(archivio.righe).toHaveLength(0)
+  })
+
   it('scarica dall ente, archivia lo ZIP tale e quale con hash e stato del FIR', async () => {
     const fir = firLegato()
     const { uc, client, archivio } = costruisci(fir, rispostaZip())

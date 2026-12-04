@@ -658,6 +658,17 @@ export class RentriFirLifecycleService {
     return this.http.get<XfirVersione[]>(`${this.API_URL}/${firId}/xfir/versioni`)
   }
 
+  /**
+   * Scarica una versione dell'xFIR dall'ARCHIVIO LOCALE (nessuna chiamata all'ente: funziona anche con l'ente giu'
+   * e per il VIEWER). Senza `xfirId`, l'ultima.
+   */
+  scaricaXfirArchiviato(firId: string, xfirId?: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.API_URL}/${firId}/xfir/versioni/${xfirId ?? 'ultima'}/contenuto`, {
+      responseType: 'blob',
+      observe: 'response',
+    })
+  }
+
   /** Fa validare all'ente l'ultimo xFIR archiviato (lo scarica prima se manca). */
   validaXfir(firId: string): Observable<EsitoValidazioneXfir> {
     return this.http.post<EsitoValidazioneXfir>(`${this.API_URL}/${firId}/xfir/valida`, {})

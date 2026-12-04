@@ -1,5 +1,7 @@
 import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 
 /**
  * Unitario di `GetAzioniDisponibiliUseCase` (R3 Task 2): client e
@@ -258,17 +260,26 @@ describe('GetAzioniDisponibiliUseCase', () => {
     }
 
     it('dopo il salvataggio chiama l archiviazione con lo stato di prima e di dopo', async () => {
-      const archivia = { dopoCambioStato: jest.fn().mockResolvedValue(undefined) }
+      const archivia = { avvia: jest.fn() }
       const { uc, fir, tenantId, firRepository } = costruisci('Accettato', archivia)
       await uc.execute(fir.id, tenantId)
-      expect(archivia.dopoCambioStato).toHaveBeenCalledTimes(1)
-      const [firArg, prima, dopo] = archivia.dopoCambioStato.mock.calls[0]
+      expect(archivia.avvia).toHaveBeenCalledTimes(1)
+      const [firArg, prima, dopo] = archivia.avvia.mock.calls[0]
       expect(firArg).toEqual({ id: fir.id, tenantId })
       expect(dopo).toBe('Accettato')
       expect(prima).not.toBe('Accettato')
       expect(firRepository.save.mock.invocationCallOrder[0]).toBeLessThan(
-        archivia.dopoCambioStato.mock.invocationCallOrder[0]
+        archivia.avvia.mock.invocationCallOrder[0]
       )
+    })
+
+    it('M1: /azioni risponde senza attendere un download xFIR lento (hook vero, ente che non risponde)', async () => {
+      const scarica = { execute: jest.fn().mockReturnValue(new Promise(() => undefined)) }
+      const logger: any = { setContext: jest.fn(), warn: jest.fn() }
+      const hook = new ArchiviaXfirAEsitoFinale(scarica as any, new XfirRentriInMemoria(), logger)
+      const { uc, fir, tenantId } = costruisci('Accettato', hook)
+      const r = await uc.execute(fir.id, tenantId)
+      expect(r.stato).toBe('Accettato')
     })
   })
 })

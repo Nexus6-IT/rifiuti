@@ -253,7 +253,7 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
   it('esito finale: ArchiviaXfirAEsitoFinale scarica da solo, una volta sola per transizione', async () => {
     await semina('Accettato')
     const { fir, scarica, archivio } = ambiente()
-    const automatico = new ArchiviaXfirAEsitoFinale(scarica, logger)
+    const automatico = new ArchiviaXfirAEsitoFinale(scarica, archivio, logger)
     await automatico.dopoCambioStato(
       { id: fir.id, tenantId: TENANT },
       'FirmaAccettazione',
@@ -261,9 +261,29 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
     )
     expect(archivio.righe).toHaveLength(1)
     expect(archivio.righe[0].origine).toBe('AUTOMATICO')
-    // Stato invariato: nessuna seconda chiamata.
+    // Stato invariato e xFIR gia in archivio: nessuna seconda chiamata.
     await automatico.dopoCambioStato({ id: fir.id, tenantId: TENANT }, 'Accettato', 'Accettato')
     expect(archivio.righe).toHaveLength(1)
+  })
+
+  it('M2: ente giu alla transizione, poi su con stato invariato: la lettura successiva scarica', async () => {
+    await semina('Accettato')
+    await app.inject({
+      method: 'POST',
+      url: '/__controllo/guasto',
+      payload: { stato: 404, volte: 1 },
+    })
+    const { fir, scarica, archivio } = ambiente()
+    const automatico = new ArchiviaXfirAEsitoFinale(scarica, archivio, logger)
+    await automatico.dopoCambioStato(
+      { id: fir.id, tenantId: TENANT },
+      'FirmaAccettazione',
+      'Accettato'
+    )
+    expect(archivio.righe).toHaveLength(0)
+    await automatico.dopoCambioStato({ id: fir.id, tenantId: TENANT }, 'Accettato', 'Accettato')
+    expect(archivio.righe).toHaveLength(1)
+    expect(archivio.righe[0].origine).toBe('AUTOMATICO')
   })
 
   it('esito finale con l ente giu: l errore non esce, solo un avviso; si scarichera a mano', async () => {
@@ -273,7 +293,7 @@ describe('xFIR collegato al flusso — contro la fake RENTRI (in-process)', () =
       payload: { stato: 404, volte: 1 },
     })
     const { fir, scarica, archivio } = ambiente()
-    const automatico = new ArchiviaXfirAEsitoFinale(scarica, logger)
+    const automatico = new ArchiviaXfirAEsitoFinale(scarica, archivio, logger)
     await expect(
       automatico.dopoCambioStato({ id: fir.id, tenantId: TENANT }, 'FirmaAccettazione', 'Accettato')
     ).resolves.toBeUndefined()

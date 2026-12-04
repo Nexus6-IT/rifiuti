@@ -5,6 +5,7 @@ import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.int
 import {
   OpzioniPollingXfir,
   RentriXfirClient,
+  XfirPollingScadutoError,
 } from '../../infrastructure/rentri/xfir/rentri-xfir.client'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import {
@@ -117,17 +118,19 @@ export class ValidaXfirUseCase {
 
   private traduciErrore(errore: unknown): unknown {
     const status = (errore as { status?: unknown } | null)?.status
-    if (status === 403 || status === 404) {
+    if (status === 403) {
       return DomainException.businessRuleViolation(
         'XFIR_NON_CONSENTITO',
         "L'ente non consente a questa azienda di validare l'xFIR."
       )
     }
-    if (
-      errore instanceof Error &&
-      status === undefined &&
-      errore.message.startsWith('Superato il numero massimo di tentativi')
-    ) {
+    if (status === 404) {
+      return DomainException.businessRuleViolation(
+        'XFIR_VALIDAZIONE_NON_TROVATA',
+        "L'ente non trova la validazione richiesta (transazione sconosciuta): riprova la validazione."
+      )
+    }
+    if (errore instanceof XfirPollingScadutoError) {
       return DomainException.businessRuleViolation(
         'XFIR_VALIDAZIONE_NON_CONCLUSA',
         "L'ente non ha ancora concluso la validazione: riprova fra qualche istante."

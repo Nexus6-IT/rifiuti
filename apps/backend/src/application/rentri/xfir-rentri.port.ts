@@ -66,6 +66,10 @@ export abstract class IXfirRentriRepository {
   abstract salva(tenantId: string, firId: string, dati: NuovoXfir): Promise<EsitoSalvataggioXfir>
   /** L'ultima versione scaricata (con il contenuto), o `null`. */
   abstract ultimo(tenantId: string, firId: string): Promise<XfirArchiviato | null>
+  /** Una versione per id (con il contenuto), o `null` se non c'e' o e' di un altro FIR/tenant. */
+  abstract leggi(tenantId: string, firId: string, xfirId: string): Promise<XfirArchiviato | null>
+  /** `true` se il FIR ha almeno una versione archiviata (una `count` locale, senza leggere i contenuti). */
+  abstract haVersioni(tenantId: string, firId: string): Promise<boolean>
   /** Le versioni del FIR, dalla piu' recente, senza contenuto. */
   abstract elenca(tenantId: string, firId: string): Promise<XfirArchiviatoSintesi[]>
   /** Scrive l'esito della validazione dell'ente sulla versione. `false` se la versione non c'e'. */

@@ -55,6 +55,17 @@ export class XfirRentriInMemoria extends IXfirRentriRepository {
     return mie.reduce((a, b) => (b.scaricatoIl >= a.scaricatoIl ? b : a))
   }
 
+  async leggi(tenantId: string, firId: string, xfirId: string): Promise<XfirArchiviato | null> {
+    return (
+      this.righe.find(r => r.id === xfirId && r.tenantId === tenantId && r.firId === firId) ?? null
+    )
+  }
+
+  async haVersioni(tenantId: string, firId: string): Promise<boolean> {
+    if (this.errore) throw this.errore
+    return this.righe.some(r => r.tenantId === tenantId && r.firId === firId)
+  }
+
   async elenca(tenantId: string, firId: string): Promise<XfirArchiviatoSintesi[]> {
     return this.righe
       .filter(r => r.tenantId === tenantId && r.firId === firId)
