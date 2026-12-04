@@ -136,6 +136,7 @@ const AMMESSE_ALL_AUTISTA = [
   'PushController.preferenze',
   'PushController.sottoscrivi',
   'CampoController.configurazioneRicevute',
+  'CampoController.credenzialeFirma',
   'CampoController.registraRicevuta',
   'CampoController.registraFoto',
 ]

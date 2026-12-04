@@ -248,6 +248,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['rentri'],
     motivo: 'RENTRI: certificato',
   },
+  'api/rentri/credenziali-persona.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: credenziale di firma per persona (C1)',
+  },
   'api/rentri/rentri-diagnostica.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: diagnostica',
