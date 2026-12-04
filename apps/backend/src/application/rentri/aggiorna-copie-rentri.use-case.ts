@@ -1,0 +1,195 @@
+import { Injectable } from '@nestjs/common'
+import { TenantContext } from '../../core/context/tenant-context'
+import { LoggerService } from '../../core/logger/logger.service'
+import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
+import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import {
+  CopiaDigitaleItemModel,
+  CopiaDigitaleRuoloModel,
+  RentriCopieClient,
+} from '../../infrastructure/rentri/rentri-copie.client'
+import { CopiaRentri, ICopieRentriRepository, RuoloCopia } from './copie-rentri.port'
+import { identificativiTenant } from './soggetto-tenant-rentri'
+
+/** Una copia che l'ente ci mostra e di cui non c'e' un FIR locale: si riferisce, non si registra. */
+export interface CopiaSenzaFirLocale {
+  numeroFir: string
+  identificativoEnte: string
+  ruolo: RuoloCopia
+}
+
+export interface EsitoAggiornaCopie {
+  /** Copie lette dall'ente. */
+  lette: number
+  /** Copie ancora da confermare dopo l'aggiornamento (solo dei FIR locali). */
+  daConfermare: CopiaRentri[]
+  /** Quante sono passate a «confermata» perche' l'ente mostra la presa visione (non da noi). */
+  confermateDallEnte: number
+  /** Copie disponibili per noi di formulari che non conosciamo. */
+  senzaFirLocale: CopiaSenzaFirLocale[]
+}
+
+/** Pagine lette al massimo per ogni richiesta: oltre, il giro dopo continua (e' un controllo periodico). */
+const MAX_PAGINE = 10
+const DIMENSIONE_PAGINA = 100
+
+/** Il ruolo in cui un soggetto del contratto coincide con l'azienda. */
+function soggettoDi(ruolo: CopiaDigitaleRuoloModel | null | undefined): string | null {
+  const r = ruolo as
+    | (CopiaDigitaleRuoloModel & { identificativo?: string | null })
+    | null
+    | undefined
+  return r?.identificativo ?? r?.codice_fiscale ?? null
+}
+
+/**
+ * Le copie digitali rese disponibili all'azienda (FIR in viaggio, P10): interroga l'ente
+ * (`GET /copia-digitale/conferma/{cf}`) e aggiorna il registro locale, una riga per FIR e ruolo in cui l'azienda
+ * compare (produttore, trasportatore, intermediario). **Non conferma mai niente**: segnala le copie da confermare
+ * (`DA_CONFERMARE`) e registra come `CONFERMATA` solo cio' che l'ente mostra gia' con la data di presa visione
+ * (confermata altrove, ad esempio dal portale).
+ *
+ * Con `firId` legge solo le copie di quel formulario (azione dell'utente); senza, tutte le non confermate
+ * dell'azienda (riconciliazione periodica) e poi ricontrolla, formulario per formulario, quelle che localmente
+ * risultavano da confermare e non compaiono piu' nell'elenco.
+ */
+@Injectable()
+export class AggiornaCopieRentriUseCase {
+  constructor(
+    private readonly firRepository: IFIRRepository,
+    private readonly copieClient: RentriCopieClient,
+    private readonly copie: ICopieRentriRepository,
+    private readonly prisma: PrismaService,
+    private readonly logger: LoggerService
+  ) {
+    this.logger.setContext('AggiornaCopieRentriUseCase')
+  }
+
+  /** Il chiamante puo' essere un job (nessuna richiesta HTTP): apre qui il contesto dell'azienda. */
+  async execute(tenantId: string, opzioni?: { firId?: string }): Promise<EsitoAggiornaCopie> {
+    return TenantContext.run({ tenantId }, () => this.eseguiNelContesto(tenantId, opzioni?.firId))
+  }
+
+  private async eseguiNelContesto(tenantId: string, firId?: string): Promise<EsitoAggiornaCopie> {
+    const identificativi = await identificativiTenant(this.prisma, tenantId)
+    const esito: EsitoAggiornaCopie = {
+      lette: 0,
+      daConfermare: [],
+      confermateDallEnte: 0,
+      senzaFirLocale: [],
+    }
+    if (identificativi.length === 0) return esito
+
+    let numeroFirFiltro: string | undefined
+    if (firId) {
+      const fir = await this.firRepository.findById(firId)
+      if (!fir || fir.tenantId !== tenantId || !fir.rentriNumeroFir) return esito
+      numeroFirFiltro = fir.rentriNumeroFir
+    }
+
+    const viste = new Set<string>() // `${numeroFir}|${ruolo}` letti in questo giro
+    const leggi = async (filtro: { numeroFir?: string; confermate?: boolean }): Promise<void> => {
+      for (const identificativo of identificativi) {
+        for (const item of await this.leggiTutte(identificativo, filtro, tenantId)) {
+          esito.lette++
+          await this.applica(tenantId, identificativi, item, esito, viste)
+        }
+      }
+    }
+
+    if (numeroFirFiltro) {
+      await leggi({ numeroFir: numeroFirFiltro })
+    } else {
+      await leggi({ confermate: false })
+      // Quelle che localmente aspettavano la conferma e ora non sono piu' nell'elenco: forse confermate altrove.
+      const attese = await this.copie.elencaDaConfermare(tenantId)
+      for (const riga of attese) {
+        if (viste.has(`${riga.numeroFir}|${riga.ruolo}`)) continue
+        await leggi({ numeroFir: riga.numeroFir })
+      }
+    }
+
+    esito.daConfermare = firId
+      ? (await this.copie.elenca(tenantId, firId)).filter(c => c.stato === 'DA_CONFERMARE')
+      : await this.copie.elencaDaConfermare(tenantId)
+    if (esito.daConfermare.length > 0 || esito.senzaFirLocale.length > 0) {
+      this.logger.warn('Copie digitali del FIR da confermare', {
+        tenantId,
+        daConfermare: esito.daConfermare.length,
+        senzaFirLocale: esito.senzaFirLocale.length,
+      })
+    }
+    return esito
+  }
+
+  private async leggiTutte(
+    identificativo: string,
+    filtro: { numeroFir?: string; confermate?: boolean },
+    tenantId: string
+  ): Promise<CopiaDigitaleItemModel[]> {
+    const tutte: CopiaDigitaleItemModel[] = []
+    for (let page = 1; page <= MAX_PAGINE; page++) {
+      const r = await this.copieClient.elencaCopieDigitaliPerSoggetto(
+        identificativo,
+        { ...filtro, paging: { page, pageSize: DIMENSIONE_PAGINA } },
+        tenantId
+      )
+      tutte.push(...r.risultati)
+      if (page >= r.paging.pageCount) break
+    }
+    return tutte
+  }
+
+  private async applica(
+    tenantId: string,
+    identificativi: readonly string[],
+    item: CopiaDigitaleItemModel,
+    esito: EsitoAggiornaCopie,
+    viste: Set<string>
+  ): Promise<void> {
+    if (!item.numero_fir || !item.identificativo) return
+    const sono = (r: CopiaDigitaleRuoloModel | null | undefined): boolean => {
+      const id = soggettoDi(r)
+      return !!id && identificativi.includes(normalizzaCodiceFiscaleSoggetto(id))
+    }
+    const ruoli: { ruolo: RuoloCopia; voce: CopiaDigitaleRuoloModel }[] = []
+    if (item.produttore && sono(item.produttore)) {
+      ruoli.push({ ruolo: 'PRODUTTORE', voce: item.produttore })
+    }
+    for (const t of item.trasportatori ?? []) {
+      if (sono(t)) ruoli.push({ ruolo: 'TRASPORTATORE', voce: t })
+    }
+    for (const i of item.intermediari ?? []) {
+      if (sono(i)) ruoli.push({ ruolo: 'INTERMEDIARIO', voce: i })
+    }
+    if (ruoli.length === 0) return
+
+    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, item.numero_fir)
+    for (const { ruolo, voce } of ruoli) {
+      viste.add(`${item.numero_fir}|${ruolo}`)
+      if (!fir) {
+        esito.senzaFirLocale.push({
+          numeroFir: item.numero_fir,
+          identificativoEnte: item.identificativo,
+          ruolo,
+        })
+        continue
+      }
+      const confermataIl = voce.data_conferma ? new Date(voce.data_conferma) : null
+      const precedente = (await this.copie.elenca(tenantId, fir.id)).find(c => c.ruolo === ruolo)
+      await this.copie.registra(tenantId, {
+        firId: fir.id,
+        numeroFir: item.numero_fir,
+        ruolo,
+        stato: confermataIl ? 'CONFERMATA' : 'DA_CONFERMARE',
+        identificativoEnte: item.identificativo,
+        numIscrSito:
+          voce.num_iscr_sito ?? voce.num_iscr_sito_conferma ?? precedente?.numIscrSito ?? null,
+        caricataIl: item.data_caricamento ? new Date(item.data_caricamento) : null,
+        confermataIl,
+      })
+      if (confermataIl && precedente?.stato === 'DA_CONFERMARE') esito.confermateDallEnte++
+    }
+  }
+}

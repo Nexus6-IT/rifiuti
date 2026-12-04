@@ -1,0 +1,278 @@
+import { Injectable } from '@nestjs/common'
+import { LoggerService } from '../../core/logger/logger.service'
+import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
+import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { DomainException } from '../../domain/shared/domain-exception'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
+import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
+import { ModuliAttiviService } from '../admin/moduli-attivi.service'
+import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { CopiaRentri, ICopieRentriRepository } from './copie-rentri.port'
+import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
+import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
+import { IXfirRentriRepository } from './xfir-rentri.port'
+
+export interface ComandoCaricaQuartaCopia {
+  firId: string
+  tenantId: string
+  /** Note per chi riceve la copia (facoltative). */
+  note?: string
+}
+
+export interface EsitoCaricaQuartaCopia {
+  copia: CopiaRentri
+  /**
+   * `true` se la copia c'era gia' (registrata da noi o gia' presso l'ente): niente e' stato caricato in questa
+   * chiamata e non e' un errore.
+   */
+  giaPresente: boolean
+}
+
+/** Opzioni del polling sull'esito del caricamento (i test le accorciano). */
+export interface OpzioniPollingCopia {
+  intervalloMs?: number
+  maxTentativi?: number
+}
+
+/** Messaggio dell'ente su una risposta 400, per l'utente. */
+function dettaglioEnte(errore: unknown): string {
+  const dettaglio = (errore as { problemDetail?: unknown } | null)?.problemDetail
+  const titolo = (errore as { problemTitle?: unknown } | null)?.problemTitle
+  return [titolo, dettaglio]
+    .filter((v): v is string => typeof v === 'string' && v !== '')
+    .join(': ')
+}
+
+/**
+ * Quarta copia digitale (FIR in viaggio, P10): il destinatario chiude il ciclo del formulario restituendo all'ente
+ * l'xFIR (`POST /copia-digitale/caricamento/{numero_fir}`, asincrono, con polling sull'esito). L'ente la rende poi
+ * disponibile a produttore, trasportatori e intermediari.
+ *
+ * Precondizioni (contratto, formulari.yaml r. 3731): FIR `Accettato` o `RespintoAccettatoParzialmente`; l'azienda e'
+ * il destinatario del FIR; unita' locale RENTRI configurata (che sia di recupero/smaltimento/centro di raccolta lo
+ * verifica l'ente). L'xFIR e' l'ultimo archiviato (P9); se manca o e' di uno stato diverso dall'attuale, lo si
+ * scarica prima.
+ *
+ * Idempotente: se la copia e' gia' registrata non si richiama l'ente; se l'ente risponde 400 si cerca fra le copie
+ * gia' caricate dall'unita' locale (come faceva il gestionale precedente) e, se c'e', si registra senza errore.
+ */
+@Injectable()
+export class CaricaQuartaCopiaUseCase {
+  constructor(
+    private readonly firRepository: IFIRRepository,
+    private readonly copieClient: RentriCopieClient,
+    private readonly scarica: ScaricaXfirUseCase,
+    private readonly xfirArchivio: IXfirRentriRepository,
+    private readonly copie: ICopieRentriRepository,
+    private readonly unitaLocale: RentriUnitaLocaleService,
+    private readonly moduli: ModuliAttiviService,
+    private readonly prisma: PrismaService,
+    private readonly logger: LoggerService,
+    private readonly polling?: OpzioniPollingCopia
+  ) {
+    this.logger.setContext('CaricaQuartaCopiaUseCase')
+  }
+
+  async execute(comando: ComandoCaricaQuartaCopia): Promise<EsitoCaricaQuartaCopia> {
+    const { firId, tenantId } = comando
+
+    // --- Precondizioni locali, PRIMA di qualunque rete ---
+    const fir = await this.leggiFir(firId, tenantId)
+    await this.verificaModulo(tenantId)
+    verificaFirNonBloccato(fir)
+    const numeroFir = fir.rentriNumeroFir as string
+    if (!haEsitoFinale(fir.rentriStatoFormulario)) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_STATO_NON_AMMESSO',
+        'La copia si restituisce quando il formulario è Accettato o RespintoAccettatoParzialmente: ' +
+          `presso l'ente è «${fir.rentriStatoFormulario ?? 'sconosciuto'}».`
+      )
+    }
+    const identificativi = await identificativiTenant(this.prisma, tenantId)
+    if (
+      !soggettoCoincide(
+        identificativi,
+        fir.destinatario?.codiceFiscale,
+        fir.destinatario?.partitaIva
+      )
+    ) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_SOLO_DESTINATARIO',
+        'La copia digitale la restituisce il destinatario del formulario: la tua azienda non lo è per questo FIR.'
+      )
+    }
+    const sede = await this.unitaLocale.getPrincipale(tenantId)
+    if (!sede) {
+      throw DomainException.businessRuleViolation(
+        'UNITA_LOCALE_MANCANTE',
+        'Configura prima la tua unità locale RENTRI: la copia si restituisce a nome di un’unità locale.'
+      )
+    }
+
+    // --- Gia' registrata: nessuna chiamata all'ente ---
+    const esistente = (await this.copie.elenca(tenantId, firId)).find(
+      c => c.ruolo === 'DESTINATARIO'
+    )
+    if (esistente) return { copia: esistente, giaPresente: true }
+
+    // --- xFIR da restituire: l'ultimo archiviato, rinfrescato se lo stato e' cambiato ---
+    let xfir = await this.xfirArchivio.ultimo(tenantId, firId)
+    if (!xfir || xfir.statoFormulario !== fir.rentriStatoFormulario) {
+      await this.scarica.execute({ firId, tenantId, origine: 'MANUALE' })
+      xfir = await this.xfirArchivio.ultimo(tenantId, firId)
+    }
+    if (!xfir) {
+      throw DomainException.businessRuleViolation(
+        'XFIR_NON_DISPONIBILE',
+        "L'ente non ha ancora un xFIR per questo formulario: non c'è nulla da restituire."
+      )
+    }
+
+    // --- Caricamento (asincrono) ---
+    let identificativo: string | null = null
+    let giaPresente = false
+    try {
+      const avvio = await this.copieClient.caricaCopiaDigitale(
+        numeroFir,
+        sede.numIscrSito,
+        xfir.contenuto.toString('base64'),
+        comando.note ? { note: comando.note.slice(0, 1000) } : undefined,
+        tenantId
+      )
+      const esito = (await this.copieClient.attendiEsitoCaricamento(
+        avvio.transazioneId,
+        this.polling,
+        tenantId
+      )) as {
+        errore?: boolean
+        validazione?: unknown[]
+        esito?: { identificativo?: string | null }
+      } | null
+      if (esito?.errore) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_RIFIUTATA_DALL_ENTE',
+          `L'ente ha rifiutato la copia: ${this.messaggi(esito.validazione)}`
+        )
+      }
+      identificativo = esito?.esito?.identificativo ?? null
+    } catch (errore) {
+      if (errore instanceof DomainException) throw errore
+      const status = (errore as { status?: unknown } | null)?.status
+      if (status === 400) {
+        // «Gia' caricata» (o altro 400): si cerca la copia presso l'ente. Se c'e', e' quella.
+        const trovata = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+        if (!trovata) {
+          throw DomainException.businessRuleViolation(
+            'COPIA_RIFIUTATA_DALL_ENTE',
+            `L'ente non accetta la copia: ${dettaglioEnte(errore) || 'richiesta non valida'}.`
+          )
+        }
+        identificativo = trovata
+        giaPresente = true
+      } else if (status === 403 || status === 404) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_NON_CONSENTITA',
+          "L'ente non consente a questa unità locale di restituire la copia (serve un'unità di recupero, smaltimento o centro di raccolta, destinataria del formulario)."
+        )
+      } else if (
+        errore instanceof Error &&
+        status === undefined &&
+        errore.message.startsWith('Superato il numero massimo di tentativi')
+      ) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_ELABORAZIONE_NON_CONCLUSA',
+          "L'ente non ha ancora concluso il caricamento della copia: riprova fra qualche istante."
+        )
+      } else {
+        throw errore
+      }
+    }
+
+    // L'esito non porta l'identificativo: lo si cerca fra le copie caricate.
+    if (!identificativo) {
+      identificativo = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+    }
+    if (!identificativo) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_ESITO_ILLEGGIBILE',
+        "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: riprova fra qualche istante."
+      )
+    }
+
+    const copia = await this.copie.registra(tenantId, {
+      firId,
+      numeroFir,
+      ruolo: 'DESTINATARIO',
+      stato: 'CARICATA',
+      identificativoEnte: identificativo,
+      numIscrSito: sede.numIscrSito,
+      xfirSha256: xfir.sha256,
+      caricataIl: new Date(),
+    })
+    this.logger.info('Copia digitale del formulario restituita', {
+      firId,
+      tenantId,
+      numeroFir,
+      giaPresente,
+    })
+    return { copia, giaPresente }
+  }
+
+  private async cercaPresso(
+    numIscrSito: string,
+    numeroFir: string,
+    tenantId: string
+  ): Promise<string | null> {
+    try {
+      const elenco = await this.copieClient.elencaCopieDigitaliCaricate(
+        numIscrSito,
+        { numeroFir },
+        tenantId
+      )
+      const voce = elenco.risultati.find(r => r.numero_fir === numeroFir && !!r.identificativo)
+      return voce?.identificativo ?? null
+    } catch (errore) {
+      this.logger.warn('Ricerca della copia digitale gia caricata non riuscita', {
+        tenantId,
+        numeroFir,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+      return null
+    }
+  }
+
+  private messaggi(validazione: unknown[] | undefined): string {
+    const testi = (validazione ?? [])
+      .map(m => {
+        const v = m as { campo?: string; codice_messaggio?: string }
+        return [v.campo, v.codice_messaggio].filter(Boolean).join(' ')
+      })
+      .filter(t => t !== '')
+    return testi.length > 0 ? testi.join('; ') : 'nessun dettaglio'
+  }
+
+  private async leggiFir(firId: string, tenantId: string): Promise<FIR> {
+    const fir = await this.firRepository.findById(firId)
+    if (!fir || fir.tenantId !== tenantId) {
+      throw DomainException.notFound('FIR', firId)
+    }
+    if (!fir.rentriNumeroFir) {
+      throw DomainException.businessRuleViolation(
+        'FIR_NON_LEGATO_RENTRI',
+        'Questo FIR non è legato a un formulario RENTRI: non c’è alcuna copia da restituire.'
+      )
+    }
+    return fir
+  }
+
+  private async verificaModulo(tenantId: string): Promise<void> {
+    if (!(await this.moduli.moduliAttivi(tenantId)).includes('rentri')) {
+      throw DomainException.businessRuleViolation(
+        'MODULO_NON_ATTIVO',
+        "Il modulo RENTRI non è attivo per l'azienda: la copia non può essere restituita."
+      )
+    }
+  }
+}
