@@ -196,7 +196,7 @@ describe('TracciatoConsorzioComponent', () => {
     setup({ storico: [vista()] })
     const conferma = fixture.debugElement.injector.get(ConfirmationService)
     spyOn(conferma, 'confirm').and.callFake(c => {
-      expect(c.message).toContain('dal gestionale precedente')
+      expect(c.message).toContain('ricostruito senza specifica ufficiale')
       expect(c.acceptLabel).toContain('Ho verificato che il consorzio accetta questo file')
       c.accept?.()
       return conferma
