@@ -9,7 +9,14 @@ export const IMPORT_SOURCE_LEGACY = 'LEGACY'
 export const NOME_MANIFEST = 'manifest.json'
 export const NOME_MAPPA = 'mappa-import.json'
 
-export const AMBITI_PACCHETTO = ['ANAGRAFICHE', 'REGISTRO', 'GIACENZE', 'FIR', 'ARCHIVIO', 'ADDEBITI'] as const
+export const AMBITI_PACCHETTO = [
+  'ANAGRAFICHE',
+  'REGISTRO',
+  'GIACENZE',
+  'FIR',
+  'ARCHIVIO',
+  'ADDEBITI',
+] as const
 export type AmbitoPacchetto = (typeof AMBITI_PACCHETTO)[number]
 
 export interface FilePacchetto {

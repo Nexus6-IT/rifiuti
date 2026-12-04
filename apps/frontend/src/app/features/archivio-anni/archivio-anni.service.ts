@@ -154,10 +154,10 @@ export function nomeFileDa(intestazione: string | null): string | null {
     }
   }
   if (nome === null) nome = /filename="([A-Za-z0-9._ -]{1,120})"/.exec(h)?.[1] ?? null
-  // eslint-disable-next-line no-control-regex
   if (
     nome === null ||
     nome.length > 120 ||
+    // eslint-disable-next-line no-control-regex
     /[/\\\u0000-\u001f\u007f]/.test(nome) ||
     nome.startsWith('.')
   )
