@@ -1,4 +1,9 @@
-import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import {
+  HttpContextToken,
+  HttpErrorResponse,
+  HttpInterceptorFn,
+  HttpRequest,
+} from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
@@ -31,7 +36,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
   return next(conBearer(req, sessione.accessToken())).pipe(
     catchError((e: unknown) => {
-      if (!(e instanceof HttpErrorResponse) || e.status !== 401 || req.context.get(SENZA_FINE_SESSIONE))
+      if (
+        !(e instanceof HttpErrorResponse) ||
+        e.status !== 401 ||
+        req.context.get(SENZA_FINE_SESSIONE)
+      )
         return throwError(() => e);
       return sessione.rinnova().pipe(
         catchError((er: unknown) =>
