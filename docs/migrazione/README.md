@@ -149,7 +149,8 @@ e solo con l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI` acceso e un certificato
 `accoda` le rilascia in ordine di protocollo, con un audit dedicato `RENTRI_REGISTRO_IMPORTATI_RILASCIATI`. Con
 l'interruttore spento le righe restano rilasciate in coda e partono col primo giro dopo la riaccensione. Le non
 scelte restano ferme (e le loro correzioni aspettano); se si rilascia un movimento successivo senza il precedente,
-parte prima il successivo. «Includi di nuovo» non vale per gli importati (risponde che partono con «Trasmetti ora»).
+parte prima il successivo. «Includi di nuovo» non vale per gli importati (risponde che partono con «Trasmetti ora»). Un importato rilasciato ma non ancora partito si ferma di nuovo con «Togli dalla coda» (audit
+`RENTRI_REGISTRO_IMPORTATO_FERMATO`); «Escludi dall'invio automatico» non vale per gli importati.
 Le correzioni rimaste ferme sugli importati diventano accodabili. «Dichiara gia trasmessi» funziona anche sugli
 importati (l'origine resta `IMPORTAZIONE`).
 

@@ -652,6 +652,33 @@ describe('RentriRigaAzioniComponent', () => {
       expect(cambiato).toBe(1)
     })
 
+    it('importata già rilasciata: niente «Escludi», «Togli dalla coda» per ADMIN e operatore', () => {
+      const rilasciata = { origine: 'IMPORTAZIONE', escluso: false }
+      for (const puoConfigurare of [true, false]) {
+        riga('DA_TRASMETTERE', null, true, { ...rilasciata, puoConfigurare })
+        expect(q('rentri-stato-m1')!.textContent).toContain('Da trasmettere')
+        expect(q('rentri-escludi-m1')).withContext(String(puoConfigurare)).toBeNull()
+        expect(q('rentri-togli-m1')).withContext(String(puoConfigurare)).not.toBeNull()
+        expect(q('rentri-trasmetti-ora-m1')).toBeNull()
+        fixture.destroy()
+      }
+    })
+
+    it('«Togli dalla coda» sull importata rilasciata: la riporta ferma e lo dice', () => {
+      servizio.togliDallaCoda.and.returnValue(of(undefined))
+      riga('DA_TRASMETTERE', null, true, {
+        origine: 'IMPORTAZIONE',
+        escluso: false,
+        puoConfigurare: true,
+      })
+      let cambiato = 0
+      fixture.componentInstance.cambiato.subscribe(() => cambiato++)
+      clic('rentri-togli-m1')
+      expect(servizio.togliDallaCoda).toHaveBeenCalledWith('m1')
+      expect(toast.success.calls.mostRecent().args[0]).toContain('ferm')
+      expect(cambiato).toBe(1)
+    })
+
     it('chi non può trasmettere vede lo stato ma nessuna azione', () => {
       riga('DA_TRASMETTERE', MOTIVO_IMPORT, false, ferma)
       expect(q('rentri-stato-m1')!.textContent).toContain('Importata, ferma')

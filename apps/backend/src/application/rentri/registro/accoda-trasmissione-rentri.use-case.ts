@@ -543,7 +543,8 @@ export class AccodaTrasmissioneRentriUseCase {
 
   /**
    * Toglie un'annotazione dalla coda: si cancella la riga solo se `DA_TRASMETTERE` e accodata a mano
-   * (origine `MANUALE`). Una riga `AUTOMATICA`/`CORREZIONE` il job la riadotterebbe: per quella un
+   * (origine `MANUALE`). Un importato rilasciato (I9, origine `IMPORTAZIONE`, non escluso) torna invece
+   * fermo, con audit `RENTRI_REGISTRO_IMPORTATO_FERMATO`. Una riga `AUTOMATICA`/`CORREZIONE` il job la riadotterebbe: per quella un
    * amministratore, passando `{ ruolo, motivo }`, ottiene invece l'esclusione dall'invio
    * automatico ({@link escludiDaInvioAutomatico}); senza ruolo ADMIN o senza motivo resta 409.
    * @throws TrasmissioneNonModificabileError (409) se la riga e' in un altro stato (intatta)
@@ -551,6 +552,44 @@ export class AccodaTrasmissioneRentriUseCase {
    */
   async togliDallaCoda(tenantId: string, utenteId: string, movimentoId: string): Promise<void> {
     await this.nelTenant(tenantId, async tx => {
+      // I9: un importato gia' rilasciato (in coda, non ancora partito) non si cancella: torna fermo,
+      // escluso col motivo dello sblocco, e riparte solo scegliendolo di nuovo. Stessa chiave di
+      // `prenota`: una prenotazione in corso si completa prima e non vede la riga cambiare.
+      const importata = await tx.movimentoTrasmissioneRentri.findFirst({
+        where: { tenantId, movimentoId, origine: 'IMPORTAZIONE' },
+        select: { registroId: true },
+      })
+      if (importata) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rentri-registro|' + importata.registroId}))`
+        const fermata = await tx.movimentoTrasmissioneRentri.updateMany({
+          where: {
+            tenantId,
+            movimentoId,
+            origine: 'IMPORTAZIONE',
+            stato: 'DA_TRASMETTERE',
+            bloccatoInvio: false,
+            esclusoIl: null,
+          },
+          data: {
+            esclusoIl: new Date(),
+            esclusoDa: utenteId,
+            motivoEsclusione: MOTIVO_ESCLUSIONE_IMPORT,
+          },
+        })
+        if (fermata.count === 1) {
+          await tx.activityLog.create({
+            data: {
+              tenantId,
+              userId: utenteId,
+              action: 'RENTRI_REGISTRO_IMPORTATO_FERMATO',
+              description:
+                'Movimento importato tolto dalla coda: torna fermo, parte solo con «Trasmetti ora»',
+              metadata: { movimentoId },
+            },
+          })
+          return
+        }
+      }
       // Solo le righe accodate a mano: le AUTOMATICHE/CORREZIONE le riadotterebbe il job.
       const r = await tx.movimentoTrasmissioneRentri.deleteMany({
         where: { tenantId, movimentoId, stato: 'DA_TRASMETTERE', origine: 'MANUALE' },
@@ -681,6 +720,11 @@ export class AccodaTrasmissioneRentriUseCase {
         if (riga.esclusoIl) {
           throw new TrasmissioneNonModificabileError(
             "L'annotazione è già esclusa dall'invio automatico."
+          )
+        }
+        if (riga.stato === 'DA_TRASMETTERE' && riga.origine === 'IMPORTAZIONE') {
+          throw new TrasmissioneNonModificabileError(
+            'Movimento importato già rilasciato: è in coda e parte al prossimo invio. Per fermarlo usa «Togli dalla coda»: torna fermo e parte solo con «Trasmetti ora».'
           )
         }
         if (riga.stato === 'DA_TRASMETTERE' && riga.origine === 'MANUALE') {

@@ -332,9 +332,14 @@ export class RentriRigaAzioniComponent {
     this.trasmissione?.stato === 'DA_TRASMETTERE' &&
     !this.escluso() &&
     this.trasmissione.origine !== undefined &&
-    this.trasmissione.origine !== 'MANUALE'
+    this.trasmissione.origine !== 'MANUALE' &&
+    // I9: l'importato rilasciato non si esclude: «Togli dalla coda» lo riporta fermo.
+    this.trasmissione.origine !== 'IMPORTAZIONE'
   inclusibile = (): boolean => this.puoConfigurare && this.escluso() && !this.importataFerma()
-  /** «Togli dalla coda»: la manuale sempre; l'automatica a chi non può escluderla (409 spiegato). */
+  /**
+   * «Togli dalla coda»: la manuale e l'importata rilasciata (torna ferma) sempre; l'automatica a chi
+   * non può escluderla (409 spiegato).
+   */
   toglibile = (): boolean =>
     this.trasmissione?.stato === 'DA_TRASMETTERE' && !this.escluso() && !this.escludibile()
   verificabile = (): boolean => eVerificabile(this.trasmissione?.stato)
@@ -428,7 +433,11 @@ export class RentriRigaAzioniComponent {
     this.servizio.togliDallaCoda(this.movimentoId).subscribe({
       next: () => {
         this.occupato.set(false)
-        this.toast.success("L'annotazione è stata tolta dalla coda di invio.")
+        this.toast.success(
+          this.trasmissione?.origine === 'IMPORTAZIONE'
+            ? 'Movimento importato tolto dalla coda: è di nuovo fermo e parte solo con «Trasmetti ora».'
+            : "L'annotazione è stata tolta dalla coda di invio."
+        )
         this.cambiato.emit()
       },
       error: err => {

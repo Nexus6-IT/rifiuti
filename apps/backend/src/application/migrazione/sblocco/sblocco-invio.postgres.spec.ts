@@ -628,4 +628,65 @@ describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () 
     )
     expect(limite.get(s.az.registroId)).toBeUndefined()
   })
+
+  it('importato rilasciato: «Togli dalla coda» lo riporta fermo (audit), il giro non lo prende', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [s.coda1.movimentoId])
+    expect((await rigaDi(s.coda1.movimentoId))?.esclusoIl).toBeNull()
+
+    await c.accoda.togliDallaCoda(s.az.tenantId, s.az.utenteId, s.coda1.movimentoId)
+    const r = await rigaDi(s.coda1.movimentoId)
+    expect([r?.stato, r?.origine, r?.motivoEsclusione, r?.esclusoDa]).toEqual([
+      'DA_TRASMETTERE',
+      'IMPORTAZIONE',
+      'Importato: parte solo con Trasmetti ora',
+      s.az.utenteId,
+    ])
+    expect(r?.esclusoIl).not.toBeNull()
+    const audit = await owner.activityLog.findMany({
+      where: { tenantId: s.az.tenantId, action: 'RENTRI_REGISTRO_IMPORTATO_FERMATO' },
+    })
+    expect(audit).toHaveLength(1)
+    expect(audit[0].metadata).toEqual({ movimentoId: s.coda1.movimentoId })
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
+    // Di nuovo fermo: si rilascia come prima.
+    expect(
+      await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [s.coda1.movimentoId])
+    ).toMatchObject({ rilasciate: 1 })
+  })
+
+  it('importato rilasciato: «Escludi» risponde col messaggio vero e non tocca la riga', async () => {
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [s.coda1.movimentoId])
+    await expect(
+      c.accoda.escludiDaInvioAutomatico(
+        s.az.tenantId,
+        s.az.utenteId,
+        'ADMIN',
+        s.coda1.movimentoId,
+        'motivo'
+      )
+    ).rejects.toThrow(/già rilasciato.*«Togli dalla coda»/)
+    const r = await rigaDi(s.coda1.movimentoId)
+    expect([r?.stato, r?.esclusoIl]).toEqual(['DA_TRASMETTERE', null])
+  })
+
+  it('importato gia partito: «Togli dalla coda» resta 409 e non lo tocca', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [s.coda1.movimentoId])
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    await expect(
+      c.accoda.togliDallaCoda(s.az.tenantId, s.az.utenteId, s.coda1.movimentoId)
+    ).rejects.toThrow(/non è più in coda/)
+    expect((await rigaDi(s.coda1.movimentoId))?.stato).toBe('TRASMESSA')
+  })
 })
