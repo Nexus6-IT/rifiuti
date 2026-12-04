@@ -266,6 +266,11 @@ BEGIN
   IF v_stato NOT IN ('COMPLETATO', 'FALLITO') THEN
     RAISE EXCEPTION 'annulla_lotto_import: il lotto non e COMPLETATO ne FALLITO (%)', v_stato USING ERRCODE = 'WS011';
   END IF;
+  -- I lotti ADDEBITI (I12a) e ARCHIVIO (I11) scrivono in tabelle che questa funzione non cancella: annullarli lascerebbe i
+  -- dati in azienda con un lotto ANNULLATO. Finche' non hanno il proprio annullamento, la funzione li rifiuta.
+  IF EXISTS (SELECT 1 FROM lotti_import l WHERE l.id = p_lotto AND l.tenant_id = p_tenant AND l.ambito::text IN ('ADDEBITI', 'ARCHIVIO')) THEN
+    RAISE EXCEPTION 'annulla_lotto_import: i lotti ADDEBITI e ARCHIVIO non si annullano con questa funzione' USING ERRCODE = 'WS011';
+  END IF;
 
   -- M2: le righe del lotto si bloccano PRIMA dei controlli, nello stesso ordine delle DELETE. Un INSERT con chiave esterna
   -- verso una riga del lotto prende FOR KEY SHARE e aspetta; dopo il commit i controlli sotto lo vedono e rifiutano,

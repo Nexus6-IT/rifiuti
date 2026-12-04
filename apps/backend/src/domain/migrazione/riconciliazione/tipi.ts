@@ -8,7 +8,7 @@
 export const SOGLIA_KG = 0.001
 
 /** `ADDEBITI` (I12a) esiste come ambito di lotto ma la riconciliazione non lo confronta (catalogo, non registro). */
-export type AmbitoLotto = 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI'
+export type AmbitoLotto = 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI' | 'ARCHIVIO'
 
 export interface LottoDestinazione {
   readonly id: string

@@ -5827,6 +5827,7 @@ model FirCopiaCartaceaRentri {
 
   @@unique([tenantId, identificativoEnte, verso, ruolo], map: "fir_copie_cartacee_rentri_chiave_key")
   @@map("fir_copie_cartacee_rentri")
+}
 
 /// Import gestionale precedente, I11 (piano import 4.3): archivio di un anno precedente al taglio, in sola
 /// consultazione. Una riga per azienda e archivio d'origine (`WW<ditta><anno>`), portata da un lotto di
