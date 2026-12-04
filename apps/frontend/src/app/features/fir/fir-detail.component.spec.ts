@@ -1666,13 +1666,23 @@ describe('FirDetailComponent', () => {
         expect(component['copiaInCorso']()).toBeNull()
       })
 
-      it('un VIEWER non vede i pulsanti delle copie e non le carica', () => {
+      it('un VIEWER vede lo stato delle copie (sola lettura locale) ma nessun pulsante verso l ente', () => {
         setup({ role: 'VIEWER' })
         firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.copieFir.and.returnValue(
+          of({
+            copie: [copia()],
+            puoRestituire: true,
+            ruoliDaConfermare: ['PRODUTTORE'],
+          })
+        )
         rentriFirLifecycleService.copieFir.calls.reset()
         fixture.detectChanges()
+        expect(rentriFirLifecycleService.copieFir).toHaveBeenCalledWith('fir-1')
+        expect(q('fir-detail-copie')).toBeTruthy()
         expect(q('fir-detail-rentri-aggiorna-copie')).toBeNull()
-        expect(rentriFirLifecycleService.copieFir).not.toHaveBeenCalled()
+        expect(q('fir-detail-rentri-restituisci-copia')).toBeNull()
+        expect(q('fir-detail-rentri-conferma-copia-produttore')).toBeNull()
       })
     })
 
