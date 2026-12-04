@@ -2,9 +2,9 @@
  * Sblocco dell'invio dell'import, end-to-end (I9, T4) contro un Postgres reale COME `wasteflow_app`,
  * con il client RENTRI FINTO che conta le POST. Prova che, dopo lo sblocco:
  *  - `GIA_SU_RENTRI` non parte mai (nemmeno con tutto acceso);
- *  - `DA_TRASMETTERE` parte solo col giro di trasmissione («Trasmetti ora») e con l'interruttore
- *    `RENTRI_REGISTRO_INVII_ATTIVI` acceso, in ordine di protocollo; con l'interruttore spento non
- *    parte nulla;
+ *  - `DA_TRASMETTERE` nasce esclusa dal giro periodico (il job non la prende); la rilascia solo
+ *    «Trasmetti ora» scegliendola, e parte con l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI` acceso,
+ *    in ordine di protocollo; con l'interruttore spento non parte nulla;
  *  - `NON_TRASMISSIBILE` non parte;
  *  - le correzioni rimaste ferme prima dello sblocco diventano accodabili.
  */
@@ -34,6 +34,9 @@ import {
   movimentoPerSblocco,
   rapportoChiusoDiProva,
 } from '../../../test-support/migrazione/sblocco-di-test'
+import { RentriRegistroTrasmissioneJob } from '../../../infrastructure/jobs/rentri-registro-trasmissione.job'
+import { ModuliAttiviService } from '../../admin/moduli-attivi.service'
+import { ContrattoGruppoService } from '../../billing/contratto-gruppo.service'
 import { AccodaTrasmissioneRentriUseCase } from '../../rentri/registro/accoda-trasmissione-rentri.use-case'
 import { LettoreAnnotazioniRentri } from '../../rentri/registro/lettore-annotazioni-rentri'
 import { TrasmettiLottoRegistroUseCase } from '../../rentri/registro/trasmetti-lotto-registro.use-case'
@@ -182,30 +185,68 @@ describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () 
     expect((await rigaDi(s.coda1.movimentoId))?.stato).toBe('DA_RICONCILIARE')
   })
 
-  it('dopo lo sblocco, con l interruttore spento, non parte nulla e le righe restano in coda', async () => {
-    process.env.RENTRI_REGISTRO_INVII_ATTIVI = 'false'
-    const s = await scenario()
-    const c = casi()
-    await c.sblocca.sblocca(richiesta(s))
-    const esito = await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
-    expect(esito.esito).toBe('SOSPESO')
-    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
-    for (const m of [s.coda1, s.coda2, s.coda3])
-      expect((await rigaDi(m.movimentoId))?.stato).toBe('DA_TRASMETTERE')
-  })
-
-  it('dopo lo sblocco, «Trasmetti ora» con l interruttore acceso manda solo DA_TRASMETTERE, in ordine di protocollo', async () => {
+  it('dopo lo sblocco il giro periodico del job non prende le righe DA_TRASMETTERE, con tutto acceso', async () => {
     delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
     const s = await scenario()
     const c = casi()
     await c.sblocca.sblocca(richiesta(s))
+    const job = new RentriRegistroTrasmissioneJob(
+      { tenant: { findMany: async () => [{ id: s.az.tenantId }] } } as any,
+      app,
+      { haCredenziale: async () => true } as any,
+      c.repo,
+      c.trasmetti,
+      logger,
+      new ModuliAttiviService(new ContrattoGruppoService(app))
+    )
+    await job.eseguiTrasmissione()
+    await job.eseguiTrasmissione()
+    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
+    for (const m of [s.coda1, s.coda2, s.coda3]) {
+      const r = await rigaDi(m.movimentoId)
+      expect([r?.stato, r?.tentativi]).toEqual(['DA_TRASMETTERE', 0])
+      expect(r?.esclusoIl).not.toBeNull()
+    }
+  })
+
+  it('con l interruttore spento nemmeno «Trasmetti ora» manda nulla; le righe restano rilasciate in coda', async () => {
+    process.env.RENTRI_REGISTRO_INVII_ATTIVI = 'false'
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [
+      s.coda1.movimentoId,
+      s.coda2.movimentoId,
+    ])
     const esito = await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
-    expect(esito).toMatchObject({ esito: 'INVIATO', trasmesse: 3, rifiutate: 0 })
-    expect(c.client.inviaMovimenti).toHaveBeenCalledTimes(1)
-    const attesi = [s.coda1, s.coda2, s.coda3].map(m => m.progressivo).sort((a, b) => a - b)
-    expect(c.post).toEqual([attesi])
-    for (const m of [s.coda1, s.coda2, s.coda3])
+    expect(esito.esito).toBe('SOSPESO')
+    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
+    expect((await rigaDi(s.coda1.movimentoId))?.stato).toBe('DA_TRASMETTERE')
+  })
+
+  it('«Trasmetti ora» rilascia solo le righe scelte, in ordine di protocollo; le altre restano ferme', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    // Scelte in ordine inverso: l'ordine d'invio e' quello del protocollo.
+    const esito = await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [
+      s.coda2.movimentoId,
+      s.coda1.movimentoId,
+    ])
+    expect(esito).toMatchObject({ rilasciate: 2, accodate: 0, saltate: 0 })
+    const giro = await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(giro).toMatchObject({ esito: 'INVIATO', trasmesse: 2 })
+    expect(c.post).toEqual([[s.coda1.progressivo, s.coda2.progressivo].sort((a, b) => a - b)])
+    for (const m of [s.coda1, s.coda2])
       expect((await rigaDi(m.movimentoId))?.stato).toBe('TRASMESSA')
+    // La non scelta resta esclusa e ferma, e un secondo giro non la prende.
+    const ferma = await rigaDi(s.coda3.movimentoId)
+    expect([ferma?.stato, ferma?.tentativi]).toEqual(['DA_TRASMETTERE', 0])
+    expect(ferma?.esclusoIl).not.toBeNull()
+    expect((await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)).esito).toBe(
+      'NIENTE'
+    )
     // GIA_SU_RENTRI e NON_TRASMISSIBILE non sono nella POST ne cambiano.
     expect(c.post.flat()).not.toContain(s.giaSu.progressivo)
     expect(c.post.flat()).not.toContain(s.fuori.progressivo)
@@ -218,14 +259,20 @@ describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () 
     const s = await scenario()
     const c = casi()
     await c.sblocca.sblocca(richiesta(s))
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [
+      s.coda1.movimentoId,
+      s.coda2.movimentoId,
+      s.coda3.movimentoId,
+    ])
     await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
     await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
     const esito = await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [
       s.giaSu.movimentoId,
     ])
-    expect(esito.accodate + esito.riaccodate).toBe(0)
+    expect(esito.accodate + esito.riaccodate + (esito.rilasciate ?? 0)).toBe(0)
     await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
     expect(c.post.flat()).not.toContain(s.giaSu.progressivo)
+    expect(c.post.flat()).toHaveLength(3)
     const riga = await rigaDi(s.giaSu.movimentoId)
     expect([riga?.stato, riga?.bloccatoInvio, riga?.tentativi]).toEqual(['GIA_SU_RENTRI', true, 0])
   })
@@ -263,13 +310,17 @@ describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () 
 
     await c.sblocca.sblocca(richiesta(s))
 
-    // Dopo: la radice non e' piu' DA_RICONCILIARE, la correzione si accoda come una qualunque.
+    // Dopo: la radice non e' piu' DA_RICONCILIARE, la correzione si accoda come una qualunque. Il
+    // predecessore importato e' ancora fermo (escluso): la correzione aspetta il suo rilascio.
     const dopo = await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [corr.id])
     expect(dopo.accodate).toBe(1)
     expect(dopo.saltate).toBe(0)
     expect((await rigaDi(corr.id))?.stato).toBe('DA_TRASMETTERE')
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
 
-    // Parte solo dopo il suo predecessore (stesso giro non puo': il predecessore e' nel lotto).
+    // Rilasciato il predecessore, parte prima lui e poi la correzione.
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [s.coda1.movimentoId])
     await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
     await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
     const inviati = c.post.flat()
@@ -279,6 +330,53 @@ describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () 
     )
     // La correzione di un movimento GIA_SU_RENTRI non e' toccata dal giro finche' nessuno l accoda.
     expect(await rigaDi(corrDiGiaSu.id)).toBeNull()
+  })
+
+  it('«Dichiara gia trasmessi» funziona sugli importati sbloccati, senza cambiarne l origine', async () => {
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    const tutti = [s.giaSu, s.coda1, s.coda2, s.coda3, s.fuori].map(m => m.progressivo)
+    const esito = await c.accoda.dichiaraGiaSuRentri(
+      s.az.tenantId,
+      s.az.utenteId,
+      'ADMIN',
+      s.az.registroId,
+      2026,
+      Math.min(...tutti),
+      Math.max(...tutti),
+      'Trasmessi dal portale'
+    )
+    // GIA_SU_RENTRI resta com'e'; gli altri quattro (3 escluse + 1 NON_TRASMISSIBILE) sono dichiarati.
+    expect(esito.dichiarate).toBe(4)
+    for (const m of [s.coda1, s.coda2, s.coda3, s.fuori]) {
+      const r = await rigaDi(m.movimentoId)
+      expect([r?.stato, r?.origine, r?.bloccatoInvio, r?.esclusoIl]).toEqual([
+        'GIA_SU_RENTRI',
+        'IMPORTAZIONE',
+        true,
+        null,
+      ])
+      expect(r?.motivoBlocco).toBe('Trasmessi dal portale')
+    }
+  })
+
+  it('un importato sbloccato non si toglie dalla coda ne si esclude: il messaggio dice che e fermo', async () => {
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await expect(
+      c.accoda.togliDallaCoda(s.az.tenantId, s.az.utenteId, s.coda1.movimentoId)
+    ).rejects.toThrow(/parte solo con «Trasmetti ora»/)
+    await expect(
+      c.accoda.escludiDaInvioAutomatico(
+        s.az.tenantId,
+        s.az.utenteId,
+        'ADMIN',
+        s.coda1.movimentoId,
+        'motivo'
+      )
+    ).rejects.toThrow(/parte solo con «Trasmetti ora»/)
   })
 
   it('l adozione automatica non prende gli importati sbloccati (hanno gia la loro riga)', async () => {

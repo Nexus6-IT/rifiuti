@@ -32,6 +32,9 @@ model Tenant {
   codiceFiscale               String? @map("codice_fiscale") @db.VarChar(16)
   ragioneSociale              String  @map("ragione_sociale") @db.VarChar(255)
   pec                         String? @db.VarChar(255)
+  /// Import I9: giorno da cui l'azienda e' soggetta alla trasmissione del registro a RENTRI (scaglione del D.M. 59/2023 o data
+  /// d'iscrizione effettiva). La imposta il SUPER_ADMIN; senza data lo sblocco dell'invio dell'import rifiuta. Nessun default.
+  obbligoRegistroRentriDal    DateTime? @map("obbligo_registro_rentri_dal") @db.Date
   telefono                    String? @db.VarChar(20)
   // Codice attività economica ISTAT (ATECO 2007), per il MUD. 6 cifre senza punti.
   atecoCode                   String? @map("ateco_code") @db.VarChar(10)

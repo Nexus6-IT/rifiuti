@@ -158,13 +158,13 @@ BEGIN
     -- Sblocco dell'invio dell'import (I9): la funzione SECURITY DEFINER la esegue solo il ruolo
     -- applicativo (dentro il contesto dell'azienda; la funzione controlla che coincida). Il ruolo di
     -- sistema non sblocca: lo sblocco e' un'azione dell'utente SUPER_ADMIN, con la sua traccia.
-    IF to_regprocedure('public.sblocca_importati(uuid,uuid,uuid,integer,uuid,date)') IS NOT NULL THEN
+    IF to_regprocedure('public.sblocca_importati(uuid,uuid,uuid,integer,uuid)') IS NOT NULL THEN
       IF v_ruolo = 'wasteflow_app' THEN
         EXECUTE format(
-          'GRANT EXECUTE ON FUNCTION public.sblocca_importati(uuid,uuid,uuid,integer,uuid,date) TO %I', v_ruolo);
+          'GRANT EXECUTE ON FUNCTION public.sblocca_importati(uuid,uuid,uuid,integer,uuid) TO %I', v_ruolo);
       ELSE
         EXECUTE format(
-          'REVOKE EXECUTE ON FUNCTION public.sblocca_importati(uuid,uuid,uuid,integer,uuid,date) FROM %I', v_ruolo);
+          'REVOKE EXECUTE ON FUNCTION public.sblocca_importati(uuid,uuid,uuid,integer,uuid) FROM %I', v_ruolo);
       END IF;
     END IF;
 

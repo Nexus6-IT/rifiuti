@@ -24,7 +24,12 @@ export interface AziendaSblocco {
 
 export async function aziendaPerSblocco(
   owner: PrismaClient,
-  opzioni: { registroCollegato?: boolean; ruolo?: 'ADMIN' | 'SUPER_ADMIN' } = {}
+  opzioni: {
+    registroCollegato?: boolean
+    ruolo?: 'ADMIN' | 'SUPER_ADMIN'
+    /** Inizio dell'obbligo dell'azienda (`YYYY-MM-DD`); `null` = non impostato. Default 2025-02-13. */
+    obbligoDal?: string | null
+  } = {}
 ): Promise<AziendaSblocco> {
   const t = await owner.tenant.create({
     data: {
@@ -32,6 +37,10 @@ export async function aziendaPerSblocco(
       ragioneSociale: 'Sblocco import SRL',
       country: 'IT',
       subscriptionTier: 'ENTERPRISE',
+      obbligoRegistroRentriDal:
+        opzioni.obbligoDal === null
+          ? null
+          : new Date(`${opzioni.obbligoDal ?? '2025-02-13'}T00:00:00Z`),
     },
   })
   const u = await owner.user.create({

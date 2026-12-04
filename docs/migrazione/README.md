@@ -111,28 +111,37 @@ imprevisto, 2 input non valido o lotti inesistenti, 64 uso errato.
 
 ## 4c. Sbloccare l'invio (un lotto alla volta, SUPER_ADMIN)
 
-Dalla pagina «Riconciliazione import», a rapporto **chiuso** e con il **verbale firmato** della stessa
-versione caricato, ogni lotto di registro o FIR ha il pulsante «Sblocca l'invio» (API
-`POST admin/import/lotti/:id/sblocca/anteprima` e `.../sblocca`). Due passaggi: il primo mostra i conteggi
-(anteprima: la stessa funzione del database, poi annullata), il secondo, con la conferma esplicita,
-sblocca. Il pulsante resta visibile e disabilitato, con la ragione scritta, se manca il verbale. Si
-sblocca una volta sola per lotto; la traccia (chi, quando, rapporto, verbale, conteggi, data
-dell'obbligo) e' nella tabella `sblocchi_import`, insert-only.
+Prima di sbloccare, nella stessa pagina, il SUPER_ADMIN imposta per l'azienda la **data d'inizio dell'obbligo**
+di trasmissione del registro a RENTRI (campo `tenants.obbligo_registro_rentri_dal`, API
+`PUT admin/import/aziende/:tenantId/obbligo-rentri`). Non c'e' un default: senza data lo sblocco rifiuta.
+La pagina propone i tre scaglioni del D.M. 59/2023 (13/02/2025, 14/08/2025, 13/02/2026) come suggerimento, da
+confermare col consulente: conta la data d'iscrizione effettiva dell'azienda.
 
-Ogni riga del lotto passa in uno stato solo (funzione `sblocca_importati`, nel database):
+Poi, a rapporto **chiuso** e con il **verbale firmato** della stessa versione caricato, ogni lotto di registro o FIR
+ha il pulsante «Sblocca l'invio» (API `POST admin/import/lotti/:id/sblocca/anteprima` e `.../sblocca`). Due
+passaggi: il primo mostra i conteggi e la data dell'obbligo usata (anteprima: la stessa funzione del database,
+poi annullata), il secondo, con la conferma esplicita, sblocca. Il pulsante resta visibile e disabilitato, con la
+ragione scritta, se manca il verbale o la data. Si sblocca una volta sola per lotto e non si annulla; la traccia (chi,
+quando, rapporto, verbale, conteggi, data dell'obbligo) e' nella tabella `sblocchi_import`, insert-only.
 
-- movimento con identificativo RENTRI noto: `GIA_SU_RENTRI`, resta bloccato e non parte mai;
-- movimento senza identificativo, in un registro collegato a RENTRI e non chiuso, con data dal giorno
-  dell'obbligo (default `2025-02-13`, costante `OBBLIGO_RENTRI_REGISTRO_DAL`, da confermare con la
-  normativa prima del primo sblocco reale): `DA_TRASMETTERE`, in coda del registro in ordine di
-  protocollo;
-- gli altri movimenti: `NON_TRASMISSIBILE` (fuori obbligo per data o per registro; si puo' riaccodare);
-- FIR importati del lotto: `bloccato_invio = false`.
+Lo sblocco **rifiuta** il lotto se contiene movimenti senza identificativo RENTRI in un registro non collegato a
+RENTRI, chiuso o in chiusura: va sistemato il registro prima. Poi ogni riga passa in uno stato solo (funzione
+`sblocca_importati`, nel database):
 
-Lo sblocco **non invia nulla**. Le righe `DA_TRASMETTERE` seguono il percorso di ogni riga in coda: partono
-dal giro di trasmissione del registro («Trasmetti ora» o giro periodico) solo con l'interruttore
-`RENTRI_REGISTRO_INVII_ATTIVI` acceso e un certificato RENTRI dell'azienda. Le correzioni rimaste
-ferme sugli importati diventano accodabili.
+- movimento con identificativo RENTRI noto: `GIA_SU_RENTRI`, resta bloccato e non parte mai (l'identificativo e'
+  quello importato: la verifica in sola lettura su RENTRI, confronto 5, va cablata in `migrazione:riconcilia`
+  prima del primo cliente reale);
+- movimento senza identificativo con data (giorno di Roma) dall'inizio dell'obbligo dell'azienda: `DA_TRASMETTERE`,
+  **nata esclusa dall'invio automatico**: il giro periodico non la prende;
+- movimento con data precedente: `NON_TRASMISSIBILE` (si puo' riaccodare);
+- FIR importati del lotto: `bloccato_invio = false` (tutti quelli del lotto: il rapporto chiuso garantisce la
+  riconciliazione; una differenza accettata non riguarda singoli FIR).
+
+Lo sblocco **non invia nulla**. Le righe `DA_TRASMETTERE` partono solo quando si scelgono con «Trasmetti ora»
+(`accoda` le rilascia, scelte, in ordine di protocollo) e solo con l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI`
+acceso e un certificato RENTRI dell'azienda. Le non scelte restano ferme (e le loro correzioni aspettano). Le
+correzioni rimaste ferme sugli importati diventano accodabili. «Dichiara gia trasmessi» funziona anche sugli importati
+(l'origine resta `IMPORTAZIONE`). Nota: le righe escluse non compaiono negli avvisi di scadenza della trasmissione.
 
 ## 5. Cancellazione
 

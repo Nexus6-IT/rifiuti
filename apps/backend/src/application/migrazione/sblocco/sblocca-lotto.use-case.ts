@@ -3,13 +3,14 @@
  *
  * Il lavoro e' tutto nel database: la funzione `sblocca_importati` (SECURITY DEFINER) controlla azienda
  * attiva, lotto, rapporto `CHIUSO` alla versione indicata, verbale firmato; classifica ogni riga
- * (identificativo noto -> `GIA_SU_RENTRI`; soggetto all'obbligo -> `DA_TRASMETTERE`; altrimenti
- * `NON_TRASMISSIBILE`; FIR importati sbloccati) e scrive la traccia `sblocchi_import`. Qui si fanno
+ * (identificativo noto -> `GIA_SU_RENTRI`; data dall'inizio dell'obbligo dell'azienda -> `DA_TRASMETTERE`,
+ * nata esclusa dal giro periodico; altrimenti `NON_TRASMISSIBILE`; FIR importati sbloccati) e scrive la traccia `sblocchi_import`. Qui si fanno
  * le verifiche che danno all'operatore un messaggio chiaro (ruolo, conferma, versione letta) e si
  * traducono gli errori della funzione.
  *
- * Nessun invio parte da qui: i movimenti `DA_TRASMETTERE` restano in coda manuale e partono solo con
- * «Trasmetti ora», con `RENTRI_REGISTRO_INVII_ATTIVI` acceso, in ordine di protocollo. Nessun job.
+ * Nessun invio parte da qui: i movimenti `DA_TRASMETTERE` nascono ESCLUSI dall'invio automatico (il
+ * giro periodico non li prende) e li rilascia solo «Trasmetti ora», con `RENTRI_REGISTRO_INVII_ATTIVI`
+ * acceso, in ordine di protocollo. L'inizio dell'obbligo e' un dato dell'azienda, senza default.
  *
  * `anteprima` esegue la STESSA funzione e poi annulla la transazione: i conteggi che si mostrano al
  * primo passaggio sono quelli che lo sblocco produrra', senza una seconda copia della classificazione.
@@ -23,22 +24,16 @@ import { LoggerService } from '../../../core/logger/logger.service'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import { RapportoNonTrovatoError, VersioneCambiataError } from '../riconciliazione/errori'
 import {
+  DataObbligoMancanteError,
   LottoGiaSbloccatoError,
   LottoNonSbloccabileError,
   LottoNonTrovatoError,
   RapportoNonChiusoError,
+  RegistroNonCollegatoError,
   SbloccoNonConsentitoError,
   SbloccoSenzaConfermaError,
   VerbaleMancanteError,
 } from './errori-sblocco'
-
-/**
- * Giorno da cui i movimenti senza identificativo RENTRI sono soggetti all'obbligo di trasmissione del
- * registro (Q4: «fuori obbligo» = per data o per registro). Prima dell'inizio dell'obbligo RENTRI un
- * movimento resta `NON_TRASMISSIBILE`. Il valore va confermato con la normativa (D.M. 59/2023) prima del
- * primo sblocco reale; si puo' passare un altro giorno alla richiesta e finisce nella traccia.
- */
-export const OBBLIGO_RENTRI_REGISTRO_DAL = '2025-02-13'
 
 export interface RichiestaSblocco {
   readonly tenantId: string
@@ -49,8 +44,6 @@ export interface RichiestaSblocco {
   readonly versione: number
   readonly utenteId: string
   readonly ruolo: string
-  /** Giorno `YYYY-MM-DD`; assente = `OBBLIGO_RENTRI_REGISTRO_DAL`. */
-  readonly obbligoDal?: string
 }
 
 export interface EsitoSblocco {
@@ -59,6 +52,8 @@ export interface EsitoSblocco {
   readonly daTrasmettere: number
   readonly nonTrasmissibili: number
   readonly firSbloccati: number
+  /** Inizio dell'obbligo dell'azienda usato per la classificazione (`YYYY-MM-DD`). */
+  readonly obbligoDal: string
 }
 
 /** Sentinella per annullare la transazione dell'anteprima portando fuori il risultato. */
@@ -69,8 +64,6 @@ class AnnullaAnteprima extends Error {
 }
 
 type Tx = Prisma.TransactionClient
-
-const FORMATO_GIORNO = /^\d{4}-\d{2}-\d{2}$/
 
 @Injectable()
 export class SbloccaLottoUseCase {
@@ -84,10 +77,9 @@ export class SbloccaLottoUseCase {
   /** Cosa farebbe lo sblocco, senza cambiare nulla. */
   async anteprima(r: RichiestaSblocco): Promise<Omit<EsitoSblocco, 'sbloccoId'>> {
     this.controllaRuolo(r)
-    const giorno = this.giornoObbligo(r)
     try {
       await this.nelTenant(r.tenantId, async tx => {
-        const esito = await this.eseguiFunzione(tx, r, giorno)
+        const esito = await this.eseguiFunzione(tx, r)
         throw new AnnullaAnteprima(esito)
       })
     } catch (e) {
@@ -103,12 +95,8 @@ export class SbloccaLottoUseCase {
   async sblocca(r: RichiestaSblocco & { readonly conferma: boolean }): Promise<EsitoSblocco> {
     this.controllaRuolo(r)
     if (r.conferma !== true) throw new SbloccoSenzaConfermaError()
-    const giorno = this.giornoObbligo(r)
     try {
-      const esito = await this.nelTenant(
-        r.tenantId,
-        async tx => await this.eseguiFunzione(tx, r, giorno)
-      )
+      const esito = await this.nelTenant(r.tenantId, async tx => await this.eseguiFunzione(tx, r))
       this.logger.info('Invio dell import sbloccato', {
         tenantId: r.tenantId,
         lottoId: r.lottoId,
@@ -134,18 +122,11 @@ export class SbloccaLottoUseCase {
     if (r.ruolo !== 'SUPER_ADMIN') throw new SbloccoNonConsentitoError()
   }
 
-  private giornoObbligo(r: RichiestaSblocco): string {
-    const giorno = r.obbligoDal ?? OBBLIGO_RENTRI_REGISTRO_DAL
-    if (!FORMATO_GIORNO.test(giorno) || Number.isNaN(Date.parse(`${giorno}T00:00:00Z`)))
-      throw new RangeError('la data dell obbligo deve essere un giorno YYYY-MM-DD')
-    return giorno
-  }
-
   /**
    * Verifica la versione letta (messaggio chiaro, 409) e chiama la funzione. Il lock sulla radice
    * non serve: la funzione blocca il lotto e rilegge il rapporto nella stessa transazione.
    */
-  private async eseguiFunzione(tx: Tx, r: RichiestaSblocco, giorno: string): Promise<EsitoSblocco> {
+  private async eseguiFunzione(tx: Tx, r: RichiestaSblocco): Promise<EsitoSblocco> {
     const ultima = await tx.rapportoRiconciliazione.findFirst({
       where: { tenantId: r.tenantId, radiceId: r.radiceId },
       orderBy: { versione: 'desc' },
@@ -157,7 +138,7 @@ export class SbloccaLottoUseCase {
     const righe = await tx.$queryRaw<Array<{ esito: EsitoSblocco }>>`
       SELECT sblocca_importati(
         ${r.tenantId}::uuid, ${r.lottoId}::uuid, ${r.radiceId}::uuid, ${r.versione}::int,
-        ${r.utenteId}::uuid, ${giorno}::date
+        ${r.utenteId}::uuid
       ) AS esito`
     return righe[0].esito
   }
@@ -186,6 +167,10 @@ export class SbloccaLottoUseCase {
         return new VerbaleMancanteError()
       case 'WS005':
         return new LottoGiaSbloccatoError()
+      case 'WS006':
+        return new DataObbligoMancanteError()
+      case 'WS007':
+        return new RegistroNonCollegatoError(Number(/(\d+) movimenti/.exec(testo)?.[1] ?? 0))
       default:
         return e
     }

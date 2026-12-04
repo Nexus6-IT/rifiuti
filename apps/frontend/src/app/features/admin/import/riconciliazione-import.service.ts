@@ -68,6 +68,8 @@ export interface AnteprimaSblocco {
   daTrasmettere: number
   nonTrasmissibili: number
   firSbloccati: number
+  /** Inizio dell'obbligo dell'azienda usato (`YYYY-MM-DD`). */
+  obbligoDal: string
 }
 
 export interface EsitoSblocco extends AnteprimaSblocco {
@@ -99,6 +101,8 @@ export interface RapportoRiconciliazione {
   }>
   valutazione: ValutazioneChiusura
   lotti: LottoDelRapporto[]
+  /** Inizio dell'obbligo RENTRI dell'azienda (`YYYY-MM-DD`), null se non impostato. */
+  obbligoRegistroRentriDal: string | null
 }
 
 export interface RiepilogoRapporto {
@@ -222,5 +226,16 @@ export class RiconciliazioneImportService {
       versione,
       conferma,
     })
+  }
+
+  /** Imposta (o toglie, con null) il giorno d'inizio dell'obbligo RENTRI dell'azienda (SUPER_ADMIN). */
+  impostaObbligo(
+    tenantId: string,
+    obbligoDal: string | null
+  ): Observable<{ obbligoDal: string | null }> {
+    return this.http.put<{ obbligoDal: string | null }>(
+      `${environment.apiUrl}/admin/import/aziende/${tenantId}/obbligo-rentri`,
+      { obbligoDal }
+    )
   }
 }

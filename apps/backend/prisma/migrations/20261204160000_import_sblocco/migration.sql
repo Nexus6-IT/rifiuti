@@ -1,19 +1,25 @@
 -- Import dal gestionale precedente, I9 (piano import 3.6): sblocco dell'invio a RENTRI di un lotto importato.
 --
 -- Cosa fa, in quest'ordine (un solo script, transazionale):
---   1. `SET LOCAL lock_timeout = '5s'`;
+--   1. `SET LOCAL lock_timeout = '5s'`; aggiunge `tenants.obbligo_registro_rentri_dal` (DATE, NULL): il giorno
+--      da cui l'azienda e' soggetta alla trasmissione del registro a RENTRI. La imposta il SUPER_ADMIN (scaglione
+--      del D.M. 59/2023 o data d'iscrizione effettiva); nessun default: senza data lo sblocco rifiuta (WS006);
 --   2. crea `sblocchi_import`: la traccia dello sblocco, una riga per lotto (chi, quando, lotto, rapporto
 --      e versione, verbale e sua impronta, data dell'obbligo usata, conteggi per esito). Insert-only e
 --      scritta SOLO dalla funzione del punto 3: un trigger rifiuta ogni INSERT fatto fuori da essa,
 --      anche dal proprietario;
---   3. crea la funzione `sblocca_importati(azienda, lotto, rapporto, versione, utente, obbligo_dal)`,
+--   3. crea la funzione `sblocca_importati(azienda, lotto, rapporto, versione, utente)`,
 --      `SECURITY DEFINER` con `search_path` fisso. Controlla l'azienda attiva (`app.tenant_id` deve essere
 --      quella indicata), il lotto (`COMPLETATO`, di registro o FIR), il rapporto (`CHIUSO` alla versione
---      indicata e comprendente il lotto) e il verbale firmato. Poi classifica ogni riga del lotto
+--      indicata e comprendente il lotto), il verbale firmato, la data d'inizio dell'obbligo dell'azienda e che i
+--      movimenti senza identificativo RENTRI stiano in registri collegati a RENTRI e non chiusi (WS007: a lotto
+--      sbloccato non si torna indietro). Poi classifica ogni riga del lotto
 --      (Q4 del piano): movimento con identificativo RENTRI noto -> `GIA_SU_RENTRI` (resta bloccato e
---      non parte mai); senza identificativo, registro collegato a RENTRI e non chiuso, data dal giorno
---      dell'obbligo -> `DA_TRASMETTERE` (coda manuale: parte solo con «Trasmetti ora» e con
---      l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI` acceso); altrimenti `NON_TRASMISSIBILE`. I FIR
+--      non parte mai); senza identificativo e con data dal giorno dell'obbligo (giorno di Roma) ->
+--      `DA_TRASMETTERE` ma **nata esclusa dall'invio automatico** (stesso meccanismo dell'esclusione per riga
+--      della migration 20261102100000): il giro periodico non la prende; la rilascia «Trasmetti ora»
+--      scegliendola, e parte solo con l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI` acceso; altrimenti
+--      (data precedente all'obbligo) `NON_TRASMISSIBILE`. I FIR
 --      importati del lotto passano a `bloccato_invio = false`. Scrive la traccia e restituisce i
 --      conteggi in JSON. Imposta, per la sola transazione, il flag `app.sblocco_import` = id del lotto;
 --   4. crea `sblocco_importati_consentito(lotto)`: vero solo se il flag e' quello del lotto E chi scrive
@@ -32,7 +38,8 @@
 --
 -- Ripristino a mano (solo se nessun lotto e' stato sbloccato: la traccia e' la prova dello sblocco):
 --   DROP TABLE sblocchi_import;
---   DROP FUNCTION sblocca_importati(uuid, uuid, uuid, integer, uuid, date);
+--   DROP FUNCTION sblocca_importati(uuid, uuid, uuid, integer, uuid);
+--   ALTER TABLE tenants DROP COLUMN obbligo_registro_rentri_dal;
 --   DROP FUNCTION sblocchi_import_solo_dalla_funzione(), sblocchi_import_no_modifica(), sblocchi_import_no_delete();
 --   riscrivere i due trigger com'erano in `20261114140300_blocco_invio_importati` (movimenti, ramo
 --   UPDATE: «da DA_RICONCILIARE non si esce prima della riconciliazione (3.6)») e
@@ -43,6 +50,9 @@
 -- NULL: `npx prisma migrate resolve --rolled-back 20261204160000_import_sblocco`, poi si rilancia.
 
 SET LOCAL lock_timeout = '5s';
+
+-- 1. Inizio dell'obbligo per azienda (nessun default).
+ALTER TABLE "tenants" ADD COLUMN "obbligo_registro_rentri_dal" DATE;
 
 -- 2. Traccia dello sblocco.
 CREATE TABLE "sblocchi_import" (
@@ -86,7 +96,7 @@ ALTER TABLE "sblocchi_import"
 
 -- 3. La funzione di sblocco.
 CREATE FUNCTION sblocca_importati(
-  p_tenant uuid, p_lotto uuid, p_rapporto_radice uuid, p_versione integer, p_utente uuid, p_obbligo_dal date
+  p_tenant uuid, p_lotto uuid, p_rapporto_radice uuid, p_versione integer, p_utente uuid
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $fn$
 DECLARE
@@ -100,12 +110,13 @@ DECLARE
   v_non integer;
   v_fir integer;
   v_id uuid;
+  v_obbligo date;
+  v_non_collegati integer;
 BEGIN
   IF p_tenant IS NULL OR v_attivo IS NULL OR p_tenant IS DISTINCT FROM v_attivo THEN
     RAISE EXCEPTION 'sblocca_importati: azienda diversa da quella attiva' USING ERRCODE = '42501';
   END IF;
-  IF p_lotto IS NULL OR p_rapporto_radice IS NULL OR p_versione IS NULL OR p_utente IS NULL
-     OR p_obbligo_dal IS NULL THEN
+  IF p_lotto IS NULL OR p_rapporto_radice IS NULL OR p_versione IS NULL OR p_utente IS NULL THEN
     RAISE EXCEPTION 'sblocca_importati: parametri mancanti' USING ERRCODE = '22004';
   END IF;
 
@@ -147,6 +158,28 @@ BEGIN
     RAISE EXCEPTION 'sblocca_importati: verbale firmato mancante' USING ERRCODE = 'WS004';
   END IF;
 
+  -- Inizio dell'obbligo: lo decide l'azienda (SUPER_ADMIN), mai un default.
+  SELECT t.obbligo_registro_rentri_dal INTO v_obbligo FROM tenants t WHERE t.id = p_tenant;
+  IF v_obbligo IS NULL THEN
+    RAISE EXCEPTION 'sblocca_importati: data d inizio dell obbligo RENTRI non impostata per l azienda'
+      USING ERRCODE = 'WS006';
+  END IF;
+
+  -- Un movimento senza identificativo in un registro non collegato a RENTRI (o chiuso o in chiusura)
+  -- non e' «fuori obbligo»: e' un registro da sistemare PRIMA, perche' lo sblocco non si annulla.
+  SELECT count(*) INTO v_non_collegati
+    FROM movimenti_trasmissione_rentri t
+    JOIN waste_movements m ON m.id = t.movimento_id AND m.tenant_id = t.tenant_id
+    JOIN registri_rifiuti reg ON reg.id = t.registro_id AND reg.tenant_id = t.tenant_id
+    WHERE t.tenant_id = p_tenant AND m.lotto_import_id = p_lotto AND t.stato = 'DA_RICONCILIARE'
+      AND t.identificativo_rentri IS NULL
+      AND (reg.identificativo_rentri IS NULL OR reg.rentri_chiuso_il IS NOT NULL
+           OR reg.rentri_chiusura_richiesta_il IS NOT NULL);
+  IF v_non_collegati > 0 THEN
+    RAISE EXCEPTION 'sblocca_importati: % movimenti in registri non collegati a RENTRI o chiusi: collegare il registro prima di sbloccare', v_non_collegati
+      USING ERRCODE = 'WS007';
+  END IF;
+
   -- Da qui i trigger accettano l'uscita da DA_RICONCILIARE per le righe di QUESTO lotto.
   PERFORM set_config('app.sblocco_import', p_lotto::text, true);
 
@@ -154,13 +187,13 @@ BEGIN
     SELECT t.id,
       CASE
         WHEN t.identificativo_rentri IS NOT NULL THEN 'GIA_SU_RENTRI'
-        WHEN reg.identificativo_rentri IS NOT NULL AND reg.rentri_chiuso_il IS NULL
-             AND (m.movement_date AT TIME ZONE 'Europe/Rome')::date >= p_obbligo_dal THEN 'DA_TRASMETTERE'
+        -- `movement_date` e' un timestamp senza fuso che contiene l'istante UTC: prima UTC, poi Roma.
+        WHEN ((m.movement_date AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Rome')::date >= v_obbligo
+          THEN 'DA_TRASMETTERE'
         ELSE 'NON_TRASMISSIBILE'
       END AS nuovo
     FROM movimenti_trasmissione_rentri t
     JOIN waste_movements m ON m.id = t.movimento_id AND m.tenant_id = t.tenant_id
-    JOIN registri_rifiuti reg ON reg.id = t.registro_id AND reg.tenant_id = t.tenant_id
     WHERE t.tenant_id = p_tenant AND m.lotto_import_id = p_lotto AND t.stato = 'DA_RICONCILIARE'
   ), aggiornate AS (
     UPDATE movimenti_trasmissione_rentri t SET
@@ -171,8 +204,13 @@ BEGIN
         ELSE NULL END,
       accodato_da = CASE c.nuovo WHEN 'DA_TRASMETTERE' THEN p_utente ELSE t.accodato_da END,
       ultimo_errore = CASE c.nuovo
-        WHEN 'NON_TRASMISSIBILE' THEN 'Importato: fuori dall obbligo RENTRI (data o registro)'
+        WHEN 'NON_TRASMISSIBILE' THEN 'Importato: data precedente all inizio dell obbligo RENTRI'
         ELSE t.ultimo_errore END,
+      -- Nata esclusa dal giro periodico: la rilascia solo «Trasmetti ora» (vedi AccodaTrasmissioneRentriUseCase).
+      escluso_il = CASE c.nuovo WHEN 'DA_TRASMETTERE' THEN now() END,
+      escluso_da = CASE c.nuovo WHEN 'DA_TRASMETTERE' THEN p_utente END,
+      motivo_esclusione = CASE c.nuovo
+        WHEN 'DA_TRASMETTERE' THEN 'Importato: parte solo con Trasmetti ora' END,
       updated_at = now()
     FROM cand c
     WHERE t.id = c.id AND t.tenant_id = p_tenant
@@ -198,22 +236,22 @@ BEGIN
     movimenti_non_trasmissibili, fir_sbloccati
   ) VALUES (
     p_tenant, p_lotto, p_rapporto_radice, p_versione, v_verbale.id, v_verbale.sha256,
-    p_utente, p_obbligo_dal, v_gia, v_coda, v_non, v_fir
+    p_utente, v_obbligo, v_gia, v_coda, v_non, v_fir
   ) RETURNING id INTO v_id;
 
   PERFORM set_config('app.sblocco_import', '', true);
 
   RETURN jsonb_build_object(
     'sbloccoId', v_id, 'giaSuRentri', v_gia, 'daTrasmettere', v_coda,
-    'nonTrasmissibili', v_non, 'firSbloccati', v_fir);
+    'nonTrasmissibili', v_non, 'firSbloccati', v_fir, 'obbligoDal', v_obbligo);
 END
 $fn$;
 
-REVOKE EXECUTE ON FUNCTION sblocca_importati(uuid, uuid, uuid, integer, uuid, date) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION sblocca_importati(uuid, uuid, uuid, integer, uuid) FROM PUBLIC;
 DO $grant$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wasteflow_app') THEN
-    GRANT EXECUTE ON FUNCTION sblocca_importati(uuid, uuid, uuid, integer, uuid, date) TO wasteflow_app;
+    GRANT EXECUTE ON FUNCTION sblocca_importati(uuid, uuid, uuid, integer, uuid) TO wasteflow_app;
   END IF;
 END
 $grant$;
@@ -229,7 +267,7 @@ BEGIN
   END IF;
   SELECT pg_get_userbyid(p.proowner) INTO v_proprietario
     FROM pg_proc p
-    WHERE p.oid = to_regprocedure('public.sblocca_importati(uuid,uuid,uuid,integer,uuid,date)');
+    WHERE p.oid = to_regprocedure('public.sblocca_importati(uuid,uuid,uuid,integer,uuid)');
   RETURN v_proprietario IS NOT NULL AND current_user = v_proprietario;
 END
 $fn$;

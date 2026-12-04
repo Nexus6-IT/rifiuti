@@ -102,6 +102,8 @@ export interface RapportoLetto {
   readonly valutazione: ValutazioneChiusura
   /** I lotti del rapporto con lo stato dello sblocco dell'invio (I9): serve alla pagina per il pulsante. */
   readonly lotti: ReadonlyArray<LottoDelRapporto>
+  /** Inizio dell'obbligo RENTRI dell'azienda (`YYYY-MM-DD`), o null se non impostato: lo sblocco lo pretende. */
+  readonly obbligoRegistroRentriDal: string | null
 }
 
 export interface LottoDelRapporto {
@@ -598,7 +600,7 @@ export class RiconciliazioneService {
     tenantId: string,
     v: NonNullable<Awaited<ReturnType<RiconciliazioneService['ultimaVersione']>>>
   ): Promise<RapportoLetto> {
-    const [campioni, verbali, lottiLetti] = await Promise.all([
+    const [campioni, verbali, lottiLetti, azienda] = await Promise.all([
       tx.campioneRiconciliazione.findMany({
         where: { tenantId, rapportoRadiceId: v.radiceId },
         orderBy: [{ tipo: 'asc' }, { riferimentoId: 'asc' }],
@@ -643,6 +645,7 @@ export class RiconciliazioneService {
           },
         },
       }),
+      tx.tenant.findUnique({ where: { id: tenantId }, select: { obbligoRegistroRentriDal: true } }),
     ])
     const lotti: LottoDelRapporto[] = lottiLetti.map(l => ({
       id: l.id,
@@ -680,6 +683,7 @@ export class RiconciliazioneService {
       verbali,
       valutazione: valutaChiusura(esiti, stato),
       lotti,
+      obbligoRegistroRentriDal: azienda?.obbligoRegistroRentriDal?.toISOString().slice(0, 10) ?? null,
     }
   }
 }

@@ -10,10 +10,12 @@ import { Test } from '@nestjs/testing'
 import { plainToInstance } from 'class-transformer'
 import { validate } from 'class-validator'
 import {
+  DataObbligoMancanteError,
   LottoGiaSbloccatoError,
   LottoNonSbloccabileError,
   LottoNonTrovatoError,
   RapportoNonChiusoError,
+  RegistroNonCollegatoError,
   SbloccoNonConsentitoError,
   SbloccoSenzaConfermaError,
   VerbaleMancanteError,
@@ -26,7 +28,7 @@ import {
 import type { CurrentUserPayload } from '../../auth/decorators/current-user.decorator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard'
-import { SbloccaLottoDto, AnteprimaSbloccoDto } from './dto/sblocco.dto'
+import { SbloccaLottoDto, AnteprimaSbloccoDto, ObbligoRentriDto } from './dto/sblocco.dto'
 import { comeEccezioneSblocco, SbloccoImportController } from './sblocco-import.controller'
 
 const T = '33333333-3333-4333-8333-333333333333'
@@ -66,11 +68,7 @@ describe('SbloccoImportController', () => {
   })
 
   it('sblocca passa azienda, lotto, rapporto, versione, utente, ruolo e conferma al caso d uso', async () => {
-    await controller.sblocca(
-      L,
-      { tenantId: T, rapportoId: R, versione: 2, conferma: true, obbligoDal: '2025-02-13' },
-      UTENTE
-    )
+    await controller.sblocca(L, { tenantId: T, rapportoId: R, versione: 2, conferma: true }, UTENTE)
     expect(caso.sblocca).toHaveBeenCalledWith({
       tenantId: T,
       lottoId: L,
@@ -79,7 +77,6 @@ describe('SbloccoImportController', () => {
       utenteId: UTENTE.id,
       ruolo: 'SUPER_ADMIN',
       conferma: true,
-      obbligoDal: '2025-02-13',
     })
   })
 
@@ -93,7 +90,6 @@ describe('SbloccoImportController', () => {
       versione: 2,
       utenteId: UTENTE.id,
       ruolo: 'SUPER_ADMIN',
-      obbligoDal: undefined,
     })
   })
 
@@ -107,6 +103,8 @@ describe('SbloccoImportController', () => {
       [new VersioneCambiataError(1, 2), ConflictException],
       [new RapportoNonChiusoError('non e chiuso'), UnprocessableEntityException],
       [new VerbaleMancanteError(), UnprocessableEntityException],
+      [new DataObbligoMancanteError(), UnprocessableEntityException],
+      [new RegistroNonCollegatoError(3), UnprocessableEntityException],
       [new LottoNonSbloccabileError('non ha movimenti ne FIR'), UnprocessableEntityException],
     ]
     for (const [errore, tipo] of casi) {
@@ -138,11 +136,11 @@ describe('SbloccoImportController', () => {
           rapportoId: 'y',
           versione: 0,
           conferma: 'si',
-          obbligoDal: '13/02/2025',
         })
-      ).toEqual(
-        expect.arrayContaining(['tenantId', 'rapportoId', 'versione', 'conferma', 'obbligoDal'])
-      )
+      ).toEqual(expect.arrayContaining(['tenantId', 'rapportoId', 'versione', 'conferma']))
+      expect(await valida(ObbligoRentriDto, { obbligoDal: '2025-02-13' })).toEqual([])
+      expect(await valida(ObbligoRentriDto, { obbligoDal: null })).toEqual([])
+      expect(await valida(ObbligoRentriDto, { obbligoDal: '13/02/2025' })).toEqual(['obbligoDal'])
       expect(
         await valida(AnteprimaSbloccoDto, { tenantId: T, rapportoId: R, versione: 1 })
       ).toEqual([])

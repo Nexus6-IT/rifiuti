@@ -29,17 +29,20 @@ import {
   rapportoChiusoDiProva,
 } from '../../../test-support/migrazione/sblocco-di-test'
 import { RapportoNonTrovatoError, VersioneCambiataError } from '../riconciliazione/errori'
+import { DataObbligoNonValidaError, ObbligoRentriService } from './obbligo-rentri.service'
 import { RiconciliazioneService } from '../riconciliazione/riconciliazione.service'
 import {
+  DataObbligoMancanteError,
   LottoGiaSbloccatoError,
   LottoNonSbloccabileError,
   LottoNonTrovatoError,
   RapportoNonChiusoError,
+  RegistroNonCollegatoError,
   SbloccoNonConsentitoError,
   SbloccoSenzaConfermaError,
   VerbaleMancanteError,
 } from './errori-sblocco'
-import { OBBLIGO_RENTRI_REGISTRO_DAL, SbloccaLottoUseCase } from './sblocca-lotto.use-case'
+import { SbloccaLottoUseCase } from './sblocca-lotto.use-case'
 
 describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -54,8 +57,13 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
     debug: jest.fn(),
   }
 
-  async function scenario(opzioni: { verbale?: boolean; chiuso?: boolean } = {}) {
-    const az = await aziendaPerSblocco(owner, { ruolo: 'SUPER_ADMIN' })
+  async function scenario(
+    opzioni: { verbale?: boolean; chiuso?: boolean; obbligoDal?: string | null } = {}
+  ) {
+    const az = await aziendaPerSblocco(owner, {
+      ruolo: 'SUPER_ADMIN',
+      obbligoDal: opzioni.obbligoDal,
+    })
     tenantCreati.push(az.tenantId)
     const lotto = await lottoConcluso(owner, az.tenantId)
     const giaSu = await movimentoPerSblocco(owner, az, lotto, {
@@ -64,7 +72,10 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
     const coda = await movimentoPerSblocco(owner, az, lotto)
     const fuori = await movimentoPerSblocco(owner, az, lotto, { data: '2024-06-01T10:00:00Z' })
     await concludiLotto(owner, lotto)
-    const rap = await rapportoChiusoDiProva(owner, az, [lotto], opzioni)
+    const rap = await rapportoChiusoDiProva(owner, az, [lotto], {
+      verbale: opzioni.verbale,
+      chiuso: opzioni.chiuso,
+    })
     const richiesta = {
       tenantId: az.tenantId,
       lottoId: lotto,
@@ -113,7 +124,7 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
       rapportoVersione: 1,
       verbaleSha256: s.rap.verbaleSha256,
     })
-    expect(traccia.obbligoDal.toISOString().slice(0, 10)).toBe(OBBLIGO_RENTRI_REGISTRO_DAL)
+    expect(traccia.obbligoDal.toISOString().slice(0, 10)).toBe('2025-02-13')
     expect(logger.info).toHaveBeenCalledWith(
       'Invio dell import sbloccato',
       expect.objectContaining({ lottoId: s.lotto, daTrasmettere: 1 })
@@ -143,15 +154,55 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
     })
   })
 
-  it('una data dell obbligo diversa vale e finisce nella traccia', async () => {
-    const s = await scenario()
-    const esito = await uc.sblocca({ ...s.richiesta, conferma: true, obbligoDal: '2024-01-01' })
+  it('la data d inizio dell obbligo e quella dell azienda, e finisce nella traccia', async () => {
+    const s = await scenario({ obbligoDal: '2024-01-01' })
+    const esito = await uc.sblocca({ ...s.richiesta, conferma: true })
     // Con l'obbligo dal 2024 il movimento di giugno 2024 e' dentro.
-    expect(esito).toMatchObject({ daTrasmettere: 2, nonTrasmissibili: 0 })
+    expect(esito).toMatchObject({ daTrasmettere: 2, nonTrasmissibili: 0, obbligoDal: '2024-01-01' })
     const traccia = await owner.sbloccoImport.findUniqueOrThrow({
       where: { lottoImportId: s.lotto },
     })
     expect(traccia.obbligoDal.toISOString().slice(0, 10)).toBe('2024-01-01')
+  })
+
+  it('senza la data dell azienda: DataObbligoMancanteError, anche per l anteprima', async () => {
+    const s = await scenario({ obbligoDal: null })
+    await expect(uc.sblocca({ ...s.richiesta, conferma: true })).rejects.toBeInstanceOf(
+      DataObbligoMancanteError
+    )
+    await expect(uc.anteprima(s.richiesta)).rejects.toBeInstanceOf(DataObbligoMancanteError)
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_RICONCILIARE')
+  })
+
+  it('registro non collegato: RegistroNonCollegatoError con il numero dei movimenti', async () => {
+    const s = await scenario()
+    await owner.registroRifiuti.update({
+      where: { id: s.az.registroId },
+      data: { identificativoRentri: null },
+    })
+    const e = await uc.sblocca({ ...s.richiesta, conferma: true }).catch(x => x)
+    expect(e).toBeInstanceOf(RegistroNonCollegatoError)
+    expect(e.movimenti).toBe(2)
+  })
+
+  it('l azienda: la data si legge, si imposta (solo SUPER_ADMIN) e si toglie', async () => {
+    const s = await scenario({ obbligoDal: null })
+    const servizio = new ObbligoRentriService(app, logger)
+    expect(await servizio.leggi(s.az.tenantId)).toBeNull()
+    await expect(
+      servizio.imposta(s.az.tenantId, '2025-08-14', s.az.utenteId, 'ADMIN')
+    ).rejects.toBeInstanceOf(SbloccoNonConsentitoError)
+    expect(await servizio.imposta(s.az.tenantId, '2025-08-14', s.az.utenteId, 'SUPER_ADMIN')).toBe(
+      '2025-08-14'
+    )
+    expect(await servizio.leggi(s.az.tenantId)).toBe('2025-08-14')
+    for (const male of ['14/08/2025', '2025-13-45', '2019-01-01', '2099-01-01'])
+      await expect(
+        servizio.imposta(s.az.tenantId, male, s.az.utenteId, 'SUPER_ADMIN')
+      ).rejects.toBeInstanceOf(DataObbligoNonValidaError)
+    expect(await servizio.imposta(s.az.tenantId, null, s.az.utenteId, 'SUPER_ADMIN')).toBeNull()
+    const letto = await new RiconciliazioneService(app, logger).leggi(s.az.tenantId, s.rap.radiceId)
+    expect(letto.obbligoRegistroRentriDal).toBeNull()
   })
 
   it('sblocca anche i FIR importati del lotto', async () => {
@@ -273,6 +324,7 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
       daTrasmettere: 1,
       nonTrasmissibili: 1,
       firSbloccati: 0,
+      obbligoDal: '2025-02-13',
     })
     expect(await statoDi(s.coda.movimentoId)).toBe('DA_RICONCILIARE')
     expect(await owner.sbloccoImport.count({ where: { tenantId: s.az.tenantId } })).toBe(0)
@@ -284,12 +336,5 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
   it('l anteprima rifiuta le stesse condizioni (verbale mancante)', async () => {
     const s = await scenario({ verbale: false })
     await expect(uc.anteprima(s.richiesta)).rejects.toBeInstanceOf(VerbaleMancanteError)
-  })
-
-  it('una data dell obbligo non valida e rifiutata prima di toccare il database', async () => {
-    const s = await scenario()
-    await expect(
-      uc.sblocca({ ...s.richiesta, obbligoDal: '13/02/2025', conferma: true })
-    ).rejects.toThrow(/YYYY-MM-DD/)
   })
 })

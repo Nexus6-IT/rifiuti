@@ -307,6 +307,7 @@ export const BASE: Record<string, string> = {
   'api/admin/access-request-admin.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/audit-piattaforma.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/riconciliazione-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
+  'api/admin/obbligo-rentri-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/sblocco-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/system-health.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/tenant.controller.ts': 'Gestione delle aziende e dei loro moduli (SUPER_ADMIN)',

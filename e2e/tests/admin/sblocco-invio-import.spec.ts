@@ -33,7 +33,13 @@ const token = (role: string) =>
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
-const ANTEPRIMA = { giaSuRentri: 2, daTrasmettere: 5, nonTrasmissibili: 1, firSbloccati: 0 }
+const ANTEPRIMA = {
+  giaSuRentri: 2,
+  daTrasmettere: 5,
+  nonTrasmissibili: 1,
+  firSbloccati: 0,
+  obbligoDal: '2025-02-13',
+}
 
 interface Server {
   chiamate: Array<{ metodo: string; percorso: string; corpo: Record<string, unknown> | null }>
@@ -41,6 +47,7 @@ interface Server {
 }
 
 function rapporto(s: Server, opzioni: { verbale: boolean }) {
+  const { obbligoDal: _scartato, ...conteggi } = ANTEPRIMA
   return {
     id: RADICE,
     radiceId: RADICE,
@@ -74,6 +81,7 @@ function rapporto(s: Server, opzioni: { verbale: boolean }) {
       campioniSenzaEsito: 0,
       campioniNonCorrispondono: 0,
     },
+    obbligoRegistroRentriDal: '2025-02-13',
     lotti: [
       {
         id: LOTTO,
@@ -84,7 +92,7 @@ function rapporto(s: Server, opzioni: { verbale: boolean }) {
           ? {
               sbloccatoIl: '2026-12-04T10:00:00.000Z',
               sbloccatoDa: 'u1',
-              ...ANTEPRIMA,
+              ...conteggi,
             }
           : null,
       },
@@ -171,6 +179,8 @@ test.describe('Import I9: sblocco dell invio (SUPER_ADMIN)', () => {
     await expect(box).toBeVisible()
     await expect(box).toContainText('5')
     await expect(box).toContainText('Nessun invio parte ora')
+    await expect(box).toContainText('Trasmetti ora')
+    await expect(box).toContainText('2025-02-13')
     expect(sblocchi(server)).toHaveLength(0)
     expect(
       server.chiamate.some(c => c.percorso.endsWith('/sblocca/anteprima') && c.metodo === 'POST')

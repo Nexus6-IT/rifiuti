@@ -240,7 +240,8 @@ export class RentriRegistroController {
     esito: EsitoAccodamento
   ): Promise<AvvioInvio> {
     const giaInCoda = esito.saltatePerStato.DA_TRASMETTERE ?? 0
-    if (esito.accodate + esito.riaccodate === 0 && giaInCoda === 0) return 'NIENTE_DA_INVIARE'
+    if (esito.accodate + esito.riaccodate + (esito.rilasciate ?? 0) === 0 && giaInCoda === 0)
+      return 'NIENTE_DA_INVIARE'
     return await this.avviaInvio(tenantId, registroId)
   }
 
@@ -256,7 +257,7 @@ export class RentriRegistroController {
     if (predecessore > 0) {
       saltate.push({ motivo: MOTIVO_SALTATA_PREDECESSORE_DA_RICONCILIARE, numero: predecessore })
     }
-    return { accodate: esito.accodate + esito.riaccodate, saltate }
+    return { accodate: esito.accodate + esito.riaccodate + (esito.rilasciate ?? 0), saltate }
   }
 
   // --- Rotte ---

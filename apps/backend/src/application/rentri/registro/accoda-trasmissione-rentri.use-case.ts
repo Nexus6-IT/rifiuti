@@ -34,11 +34,19 @@ const PROFONDITA_MASSIMA_CATENA = 1000
 /** Stati da cui un'annotazione si puo' riportare in coda a mano. */
 const RIACCODABILI: StatoTrasmissioneRentri[] = ['RIFIUTATA', 'NON_TRASMISSIBILE']
 
+/**
+ * Motivo con cui lo sblocco dell'import (I9) esclude dall'invio automatico le righe `DA_TRASMETTERE`: il giro
+ * periodico non le prende, le rilascia «Trasmetti ora» quando sono scelte esplicitamente.
+ */
+export const MOTIVO_ESCLUSIONE_IMPORT = 'Importato: parte solo con Trasmetti ora'
+
 export interface EsitoAccodamento {
   /** Righe nuove create `DA_TRASMETTERE`. */
   accodate: number
   /** Righe `RIFIUTATA`/`NON_TRASMISSIBILE` riportate `DA_TRASMETTERE`. */
   riaccodate: number
+  /** Righe importate (I9) scelte e rilasciate dall'esclusione dello sblocco: partono col giro di questo «Trasmetti ora». */
+  rilasciate?: number
   /** Predecessori non trasmessi delle correzioni, accodati insieme (compresi in accodate/riaccodate). */
   predecessori: number
   /** Annotazioni scelte ma non accodabili (gia' in coda, in volo, incerte o trasmesse). */
@@ -135,6 +143,7 @@ export class AccodaTrasmissioneRentriUseCase {
       const {
         accodate,
         riaccodate,
+        rilasciate,
         predecessoriAccodati,
         saltate,
         saltatePerStato,
@@ -154,6 +163,7 @@ export class AccodaTrasmissioneRentriUseCase {
       const esito: EsitoAccodamento = {
         accodate,
         riaccodate,
+        ...(rilasciate > 0 ? { rilasciate } : {}),
         predecessori: predecessoriAccodati,
         saltate,
         saltatePerStato,
@@ -220,9 +230,17 @@ export class AccodaTrasmissioneRentriUseCase {
 
     const righe = await tx.movimentoTrasmissioneRentri.findMany({
       where: { tenantId, movimentoId: { in: [...tutti.keys()] } },
-      select: { movimentoId: true, stato: true, esclusoIl: true },
+      select: { movimentoId: true, stato: true, esclusoIl: true, origine: true },
     })
     const statoDi = new Map(righe.map(r => [r.movimentoId, r.stato]))
+    // I9: una riga importata esclusa dallo sblocco si rilascia solo se scelta; non e' un'esclusione dell'amministratore.
+    const importateEscluse = new Set(
+      righe
+        .filter(
+          r => r.origine === 'IMPORTAZIONE' && r.stato === 'DA_TRASMETTERE' && r.esclusoIl !== null
+        )
+        .map(r => r.movimentoId)
+    )
     const escluse = new Set(righe.filter(r => r.esclusoIl !== null).map(r => r.movimentoId))
 
     // Fase 3: una correzione la cui catena passa da un importato `DA_RICONCILIARE` non si accoda
@@ -240,6 +258,7 @@ export class AccodaTrasmissioneRentriUseCase {
 
     const nuove: string[] = []
     const daRiportare: string[] = []
+    const daRilasciare: string[] = []
     const saltatePerStato: Partial<Record<StatoTrasmissioneRentri, number>> = {}
     let saltate = 0
     let saltateEscluse = 0
@@ -253,6 +272,9 @@ export class AccodaTrasmissioneRentriUseCase {
           saltate++
           saltatePredecessoreDaRiconciliare++
         }
+      } else if (importateEscluse.has(id)) {
+        // Importata sbloccata (I9): la rilascia «Trasmetti ora» scegliendola. Se non e' scelta resta ferma.
+        if (eScelto) daRilasciare.push(id)
       } else if (escluse.has(id)) {
         // Esclusa dall'invio automatico: si riabilita solo con la reinclusione (ADMIN).
         if (eScelto) {
@@ -304,9 +326,26 @@ export class AccodaTrasmissioneRentriUseCase {
       riaccodate = r.count
     }
 
+    let rilasciate = 0
+    if (daRilasciare.length > 0) {
+      const r = await tx.movimentoTrasmissioneRentri.updateMany({
+        where: {
+          tenantId,
+          movimentoId: { in: daRilasciare },
+          origine: 'IMPORTAZIONE',
+          stato: 'DA_TRASMETTERE',
+          esclusoIl: { not: null },
+        },
+        data: { esclusoIl: null, esclusoDa: null, motivoEsclusione: null, accodatoDa: utenteId },
+      })
+      rilasciate = r.count
+      this.logger.info('Righe importate rilasciate da Trasmetti ora', { tenantId, rilasciate })
+    }
+
     return {
       accodate,
       riaccodate,
+      rilasciate,
       predecessoriAccodati,
       saltate,
       saltatePerStato,
@@ -423,6 +462,11 @@ export class AccodaTrasmissioneRentriUseCase {
         })
         if (!esiste) throw new MovimentoNonTrovatoError()
         if (esiste.stato === 'DA_TRASMETTERE') {
+          if (esiste.origine === 'IMPORTAZIONE' && esiste.esclusoIl) {
+            throw new TrasmissioneNonModificabileError(
+              'Movimento importato sbloccato: è fermo e parte solo con «Trasmetti ora»; finché non lo scegli non viene inviato.'
+            )
+          }
           if (esiste.esclusoIl) {
             throw new TrasmissioneNonModificabileError(
               "L'annotazione è già esclusa dall'invio automatico."
@@ -527,6 +571,11 @@ export class AccodaTrasmissioneRentriUseCase {
         if (riga.stato === 'DA_RICONCILIARE') {
           throw new TrasmissioneNonModificabileError(
             "Movimento importato da un altro programma: non si esclude, resta fuori dall'invio finché non è riconciliato."
+          )
+        }
+        if (riga.origine === 'IMPORTAZIONE' && riga.esclusoIl) {
+          throw new TrasmissioneNonModificabileError(
+            'Movimento importato sbloccato: è fermo e parte solo con «Trasmetti ora»; non serve escluderlo.'
           )
         }
         if (riga.esclusoIl) {
@@ -718,19 +767,28 @@ export class AccodaTrasmissioneRentriUseCase {
         dichiarate += r.count
       }
       if (daRiportare.length > 0) {
-        const r = await tx.movimentoTrasmissioneRentri.updateMany({
-          where: {
-            tenantId,
-            movimentoId: { in: daRiportare.map(m => m.id) },
-            OR: [
-              { stato: { in: RIACCODABILI } },
-              { stato: 'DA_TRASMETTERE', esclusoIl: { not: null } },
-            ],
-          },
-          // Il CHECK ammette l'esclusione solo con `DA_TRASMETTERE`: passando a GIA_SU_RENTRI si azzera.
-          data: { ...dati, esclusoIl: null, esclusoDa: null, motivoEsclusione: null },
+        const dove = {
+          tenantId,
+          movimentoId: { in: daRiportare.map(m => m.id) },
+          OR: [
+            { stato: { in: RIACCODABILI } },
+            { stato: 'DA_TRASMETTERE' as const, esclusoIl: { not: null } },
+          ],
+        }
+        // Il CHECK ammette l'esclusione solo con `DA_TRASMETTERE`: passando a GIA_SU_RENTRI si azzera.
+        const azzera = { esclusoIl: null, esclusoDa: null, motivoEsclusione: null }
+        // I9: su una riga importata l'origine `IMPORTAZIONE` non cambia mai (trigger): si cambiano solo
+        // stato, blocco e motivo. Due UPDATE separati; il secondo vede solo le righe non ancora dichiarate.
+        const { origine: _origine, ...senzaOrigine } = dati
+        const importate = await tx.movimentoTrasmissioneRentri.updateMany({
+          where: { ...dove, origine: 'IMPORTAZIONE' },
+          data: { ...senzaOrigine, ...azzera },
         })
-        dichiarate += r.count
+        const altre = await tx.movimentoTrasmissioneRentri.updateMany({
+          where: { ...dove, origine: { not: 'IMPORTAZIONE' } },
+          data: { ...dati, ...azzera },
+        })
+        dichiarate += importate.count + altre.count
       }
       // Comprende le righe comparse nel frattempo (adozione automatica): non dichiarate.
       const saltate = movimenti.length - dichiarate

@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { signal } from '@angular/core'
 import { HttpErrorResponse } from '@angular/common/http'
-import { of, throwError } from 'rxjs'
+import { of, Subject, throwError } from 'rxjs'
 
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
@@ -74,6 +74,7 @@ function rapporto(over: Partial<RapportoRiconciliazione> = {}): RapportoRiconcil
       campioniNonCorrispondono: 0,
     },
     lotti: [],
+    obbligoRegistroRentriDal: '2025-02-13',
     ...over,
   }
 }
@@ -108,6 +109,7 @@ const anteprima: AnteprimaSblocco = {
   daTrasmettere: 5,
   nonTrasmissibili: 1,
   firSbloccati: 0,
+  obbligoDal: '2025-02-13',
 }
 
 const riepilogo: RiepilogoRapporto = {
@@ -139,6 +141,7 @@ describe('RiconciliazioneImportComponent', () => {
       'caricaVerbale',
       'anteprimaSblocco',
       'sblocca',
+      'impostaObbligo',
     ])
     service.elenca.and.returnValue(of([riepilogo]))
     service.leggi.and.returnValue(of(rapporto()))
@@ -319,6 +322,36 @@ describe('RiconciliazioneImportComponent', () => {
       expect(service.anteprimaSblocco).not.toHaveBeenCalled()
     })
 
+    it('senza la data dell obbligo il pulsante e disabilitato con la ragione, e si salva dallo scaglione', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso({ obbligoRegistroRentriDal: null })
+      expect(el(`sblocco-avvia-${LOTTO}`)!.querySelector('button')!.disabled).toBeTrue()
+      expect(el('sblocco-motivo-blocco')!.textContent).toContain("data d'inizio dell'obbligo")
+      component.avviaSblocco(lotto())
+      expect(service.anteprimaSblocco).not.toHaveBeenCalled()
+
+      component.scegliScaglione('2025-08-14')
+      service.impostaObbligo.and.returnValue(of({ obbligoDal: '2025-08-14' }))
+      service.leggi.and.returnValue(of(chiuso({ obbligoRegistroRentriDal: '2025-08-14' })))
+      component.salvaObbligo()
+      expect(service.impostaObbligo).toHaveBeenCalledOnceWith(TENANT, '2025-08-14')
+      expect(component.motivoBloccoSblocco(component.rapporto()!)).toBeNull()
+    })
+
+    it('il doppio clic su «Conferma lo sblocco» manda una sola POST', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso()
+      service.anteprimaSblocco.and.returnValue(of(anteprima))
+      const risposta = new Subject<{ sbloccoId: string } & AnteprimaSblocco>()
+      service.sblocca.and.returnValue(risposta)
+      component.avviaSblocco(lotto())
+      component.confermaSblocco()
+      component.confermaSblocco()
+      expect(service.sblocca).toHaveBeenCalledTimes(1)
+      risposta.next({ sbloccoId: 's', ...anteprima })
+      expect(component.sbloccoInviato()).toBeFalse()
+    })
+
     it('un verbale di una versione diversa non basta', () => {
       setup('SUPER_ADMIN')
       apriChiuso({ verbali: [{ ...verbale, versioneRapporto: 7 }] })
@@ -373,6 +406,8 @@ describe('RiconciliazioneImportComponent', () => {
       const conferma = el('sblocco-conferma-box')!.textContent!
       expect(conferma).toContain('5')
       expect(conferma).toContain('Nessun invio parte')
+      expect(conferma).toContain('2025-02-13')
+      expect(conferma).toContain('Trasmetti ora')
       expect(el('sblocco-conferma')).not.toBeNull()
     })
 

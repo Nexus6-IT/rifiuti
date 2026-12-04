@@ -52,3 +52,23 @@ export class VerbaleMancanteError extends Error {
     this.name = 'VerbaleMancanteError'
   }
 }
+
+/** L'azienda non ha una data d'inizio dell'obbligo RENTRI: la imposta il SUPER_ADMIN (nessun default). */
+export class DataObbligoMancanteError extends Error {
+  constructor() {
+    super(
+      'data d inizio dell obbligo RENTRI non impostata per l azienda: impostarla prima di sbloccare'
+    )
+    this.name = 'DataObbligoMancanteError'
+  }
+}
+
+/** Movimenti senza identificativo in registri non collegati a RENTRI (o chiusi): da sistemare prima, lo sblocco non si annulla. */
+export class RegistroNonCollegatoError extends Error {
+  constructor(readonly movimenti: number) {
+    super(
+      `${movimenti} movimenti del lotto stanno in registri non collegati a RENTRI o chiusi: collega il registro prima di sbloccare`
+    )
+    this.name = 'RegistroNonCollegatoError'
+  }
+}

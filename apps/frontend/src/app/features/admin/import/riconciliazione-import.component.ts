@@ -23,6 +23,15 @@ const RUOLI_AMMESSI = ['SUPER_ADMIN']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MOTIVO_MINIMO = 5
 /** Gli ambiti che portano movimenti o FIR: solo per questi lotti c'e' un invio da sbloccare. */
+/**
+ * Scaglioni del D.M. 59/2023 come SUGGERIMENTO per la data d'inizio dell'obbligo: da confermare col consulente
+ * dell'azienda (conta la data d'iscrizione effettiva). Non c'e' un default: la data la sceglie il SUPER_ADMIN.
+ */
+export const SCAGLIONI_OBBLIGO: ReadonlyArray<{ etichetta: string; data: string }> = [
+  { etichetta: '1° scaglione (oltre 50 dipendenti, gestori): 13/02/2025', data: '2025-02-13' },
+  { etichetta: '2° scaglione (11-50 dipendenti): 14/08/2025', data: '2025-08-14' },
+  { etichetta: '3° scaglione (fino a 10 dipendenti): 13/02/2026', data: '2026-02-13' },
+]
 const AMBITI_SBLOCCABILI: ReadonlyArray<LottoDelRapporto['ambito']> = ['REGISTRO', 'FIR']
 
 const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
@@ -292,10 +301,37 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
             <h3>Sblocco dell'invio a RENTRI</h3>
             <p class="text-secondary">
               Lo sblocco decide cosa fare di ogni riga importata: gia presente su RENTRI (non parte
-              mai), in coda se soggetta all'obbligo, oppure fuori obbligo. Non invia nulla: i
-              movimenti in coda partono solo col giro di trasmissione del registro e con
-              l'interruttore degli invii acceso.
+              mai), in coda se la data e dall'inizio dell'obbligo dell'azienda, oppure fuori
+              obbligo. Non invia nulla: le righe in coda nascono ferme, il giro periodico non le
+              prende, e partono solo quando le scegli con «Trasmetti ora» (e con l'interruttore
+              degli invii acceso).
             </p>
+            <div class="flex align-items-center gap-2 flex-wrap" data-testid="sblocco-obbligo">
+              <label for="obbligo-dal"><strong>Obbligo RENTRI dal</strong></label>
+              <input
+                id="obbligo-dal"
+                type="date"
+                class="p-inputtext"
+                [ngModel]="obbligoDaImpostare() ?? r.obbligoRegistroRentriDal ?? ''"
+                (ngModelChange)="obbligoDaImpostare.set($event || null)"
+                data-testid="sblocco-obbligo-data"
+              />
+              <select
+                class="p-inputtext"
+                (change)="scegliScaglione($any($event.target).value)"
+                data-testid="sblocco-obbligo-scaglione"
+              >
+                <option value="">Scaglione suggerito...</option>
+                <option *ngFor="let sc of scaglioni" [value]="sc.data">{{ sc.etichetta }}</option>
+              </select>
+              <p-button
+                label="Salva data"
+                [text]="true"
+                [disabled]="!obbligoDaImpostare()"
+                (onClick)="salvaObbligo()"
+                data-testid="sblocco-obbligo-salva"
+              ></p-button>
+            </div>
             <p *ngIf="motivoBloccoSblocco(r) as m" data-testid="sblocco-motivo-blocco">{{ m }}</p>
             <p *ngIf="lottiSbloccabili(r).length === 0">
               Nessun lotto di registro o FIR in questo rapporto.
@@ -326,10 +362,12 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
                     data-testid="sblocco-conferma-box"
                   >
                     <p>
-                      Lo sblocco di questo lotto non si annulla: {{ c.anteprima.giaSuRentri }} righe
-                      gia su RENTRI (restano bloccate e non partono mai),
-                      <strong>{{ c.anteprima.daTrasmettere }}</strong> in coda di trasmissione,
-                      {{ c.anteprima.nonTrasmissibili }} fuori obbligo,
+                      Lo sblocco di questo lotto non si annulla. Obbligo RENTRI dal
+                      {{ c.anteprima.obbligoDal }} (impostazione dell'azienda):
+                      {{ c.anteprima.giaSuRentri }} righe gia su RENTRI (restano bloccate e non
+                      partono mai), <strong>{{ c.anteprima.daTrasmettere }}</strong> in coda ma
+                      ferme finche non le scegli con «Trasmetti ora»,
+                      {{ c.anteprima.nonTrasmissibili }} fuori obbligo (data precedente),
                       {{ c.anteprima.firSbloccati }} FIR sbloccati. Nessun invio parte ora.
                     </p>
                     <div class="flex align-items-center gap-2">
@@ -337,6 +375,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
                         label="Conferma lo sblocco"
                         icon="pi pi-check"
                         severity="danger"
+                        [disabled]="sbloccoInviato()"
                         (onClick)="confermaSblocco()"
                         data-testid="sblocco-conferma"
                       ></p-button>
@@ -368,6 +407,11 @@ export class RiconciliazioneImportComponent {
   readonly errore = signal<string | null>(null)
   readonly confermaChiusura = signal(false)
   /** Secondo passaggio dello sblocco: il lotto e l'anteprima che l'operatore sta guardando. */
+  /** Doppio clic: dopo il primo POST di sblocco il pulsante resta disabilitato fino alla risposta. */
+  readonly sbloccoInviato = signal(false)
+  /** Data d'inizio dell'obbligo digitata e non ancora salvata. */
+  readonly obbligoDaImpostare = signal<string | null>(null)
+  readonly scaglioni = SCAGLIONI_OBBLIGO
   readonly sbloccoInCorso = signal<{ lotto: LottoDelRapporto; anteprima: AnteprimaSblocco } | null>(
     null
   )
@@ -404,6 +448,8 @@ export class RiconciliazioneImportComponent {
     if (r.stato !== 'CHIUSO') return 'Il rapporto non e chiuso.'
     if (!r.verbali.some(v => v.versioneRapporto === r.versione))
       return 'Manca il verbale firmato dal cliente: caricalo sul rapporto prima di sbloccare.'
+    if (!r.obbligoRegistroRentriDal)
+      return "Manca la data d'inizio dell'obbligo RENTRI dell'azienda: impostala qui sopra prima di sbloccare."
     return null
   }
 
@@ -508,6 +554,24 @@ export class RiconciliazioneImportComponent {
     })
   }
 
+  scegliScaglione(data: string): void {
+    if (data) this.obbligoDaImpostare.set(data)
+  }
+
+  salvaObbligo(): void {
+    const r = this.rapporto()
+    const data = this.obbligoDaImpostare()
+    if (!r || !data) return
+    this.servizio.impostaObbligo(this.tenantId(), data).subscribe({
+      next: () => {
+        this.obbligoDaImpostare.set(null)
+        this.toast.success("Data d'inizio dell'obbligo salvata")
+        this.rileggi(r.radiceId)
+      },
+      error: e => this.errore.set(this.messaggio(e)),
+    })
+  }
+
   annullaSblocco(): void {
     this.sbloccoInCorso.set(null)
   }
@@ -516,16 +580,21 @@ export class RiconciliazioneImportComponent {
   confermaSblocco(): void {
     const r = this.rapporto()
     const corso = this.sbloccoInCorso()
-    if (!r || !corso || this.motivoBloccoSblocco(r)) return
+    if (!r || !corso || this.motivoBloccoSblocco(r) || this.sbloccoInviato()) return
+    this.sbloccoInviato.set(true)
     this.servizio.sblocca(this.tenantId(), corso.lotto.id, r.radiceId, r.versione, true).subscribe({
       next: () => {
+        this.sbloccoInviato.set(false)
         this.sbloccoInCorso.set(null)
         this.toast.success(
-          "Invio sbloccato: nessun invio parte finche' non si trasmette il registro"
+          "Invio sbloccato: le righe in coda restano ferme finche' non le scegli con «Trasmetti ora»"
         )
         this.rileggi(r.radiceId)
       },
-      error: e => this.gestisciErrore(e, r.radiceId),
+      error: e => {
+        this.sbloccoInviato.set(false)
+        this.gestisciErrore(e, r.radiceId)
+      },
     })
   }
 

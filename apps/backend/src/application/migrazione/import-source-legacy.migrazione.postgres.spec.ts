@@ -156,6 +156,9 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
     tenantId = (
       await db.tenant.create({
         data: { id: tenant, partitaIva: piva(), ragioneSociale: 'Azienda legacy', country: 'IT' },
+        // Il database e' fermo alla migration prima di questa: si restituisce solo l'id (le colonne
+        // aggiunte dopo, come l'inizio dell'obbligo RENTRI, non esistono ancora).
+        select: { id: true },
       })
     ).id
     userId = (

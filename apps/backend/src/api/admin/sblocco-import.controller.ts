@@ -27,10 +27,12 @@ import {
   VersioneCambiataError,
 } from '../../application/migrazione/riconciliazione/errori'
 import {
+  DataObbligoMancanteError,
   LottoGiaSbloccatoError,
   LottoNonSbloccabileError,
   LottoNonTrovatoError,
   RapportoNonChiusoError,
+  RegistroNonCollegatoError,
   SbloccoNonConsentitoError,
   SbloccoSenzaConfermaError,
   VerbaleMancanteError,
@@ -39,6 +41,7 @@ import {
   EsitoSblocco,
   SbloccaLottoUseCase,
 } from '../../application/migrazione/sblocco/sblocca-lotto.use-case'
+import { DataObbligoNonValidaError } from '../../application/migrazione/sblocco/obbligo-rentri.service'
 import { CurrentUser, CurrentUserPayload } from '../../auth/decorators/current-user.decorator'
 import { Roles } from '../../auth/decorators/roles.decorator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
@@ -61,10 +64,12 @@ export function comeEccezioneSblocco(e: unknown): unknown {
   if (
     e instanceof RapportoNonChiusoError ||
     e instanceof VerbaleMancanteError ||
+    e instanceof DataObbligoMancanteError ||
+    e instanceof RegistroNonCollegatoError ||
+    e instanceof DataObbligoNonValidaError ||
     e instanceof LottoNonSbloccabileError
   )
     return new UnprocessableEntityException(e.message)
-  if (e instanceof RangeError) return new BadRequestException(e.message)
   return e
 }
 
@@ -100,7 +105,6 @@ export class SbloccoImportController {
         versione: dto.versione,
         utenteId: utente.id,
         ruolo: utente.role,
-        obbligoDal: dto.obbligoDal,
       })
     } catch (e) {
       throw comeEccezioneSblocco(e)
@@ -132,7 +136,6 @@ export class SbloccoImportController {
         utenteId: utente.id,
         ruolo: utente.role,
         conferma: dto.conferma,
-        obbligoDal: dto.obbligoDal,
       })
     } catch (e) {
       throw comeEccezioneSblocco(e)

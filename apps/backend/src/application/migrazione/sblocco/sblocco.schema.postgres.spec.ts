@@ -56,6 +56,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
     daTrasmettere: number
     nonTrasmissibili: number
     firSbloccati: number
+    obbligoDal: string
   }
 
   /** Chiama la funzione come l'applicazione: client applicativo, contesto dell'azienda. */
@@ -63,7 +64,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
     az: AziendaSblocco,
     lotto: string,
     rapporto: { radiceId: string; versione: number },
-    extra: { tenantId?: string; obbligoDal?: string } = {}
+    extra: { tenantId?: string } = {}
   ): Promise<Esito> {
     const righe = await nelTenant(
       az.tenantId,
@@ -73,7 +74,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
             await tx.$queryRaw<Array<{ r: Esito }>>`
               SELECT sblocca_importati(
                 ${extra.tenantId ?? az.tenantId}::uuid, ${lotto}::uuid, ${rapporto.radiceId}::uuid,
-                ${rapporto.versione}::int, ${az.utenteId}::uuid, ${extra.obbligoDal ?? OBBLIGO_DAL}::date
+                ${rapporto.versione}::int, ${az.utenteId}::uuid
               ) AS r`
         )
     )
@@ -246,7 +247,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
           app.$transaction(
             async tx =>
               await tx.$queryRaw`SELECT sblocca_importati(${az.tenantId}::uuid, ${lotto}::uuid,
-                ${rap.radiceId}::uuid, 1::int, ${az.utenteId}::uuid, ${OBBLIGO_DAL}::date)`
+                ${rap.radiceId}::uuid, 1::int, ${az.utenteId}::uuid)`
           )
         )
       ).toMatch(/azienda diversa da quella attiva|tenant/i)
@@ -336,6 +337,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
         daTrasmettere: 2,
         nonTrasmissibili: 1,
         firSbloccati: 0,
+        obbligoDal: OBBLIGO_DAL,
       })
 
       const g = await rigaDi(giaSu.movimentoId)
@@ -349,6 +351,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
           'IMPORTAZIONE',
           az.utenteId,
         ])
+        expect(r.esclusoIl).not.toBeNull()
         expect(r.motivoBlocco).toBeNull()
       }
       const p = await rigaDi(prima.movimentoId)
@@ -356,24 +359,110 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
       expect(p.ultimoErrore).toMatch(/obbligo/)
     })
 
-    it('un registro non collegato a RENTRI, o chiuso, mette i movimenti fuori obbligo', async () => {
+    it('un registro non collegato, chiuso o in chiusura: lo sblocco rifiuta (WS007) e non cambia nulla', async () => {
       const senza = await nuova({ registroCollegato: false })
       const lottoA = await lottoConcluso(owner, senza.tenantId)
       const a = await movimentoPerSblocco(owner, senza, lottoA)
       await concludiLotto(owner, lottoA)
-      await sblocca(senza, lottoA, await rapportoChiusoDiProva(owner, senza, [lottoA]))
-      expect((await rigaDi(a.movimentoId)).stato).toBe('NON_TRASMISSIBILE')
-
-      const chiuso = await nuova()
-      const lottoB = await lottoConcluso(owner, chiuso.tenantId)
-      const b = await movimentoPerSblocco(owner, chiuso, lottoB)
-      await concludiLotto(owner, lottoB)
+      const rapA = await rapportoChiusoDiProva(owner, senza, [lottoA])
+      expect(await errore(sblocca(senza, lottoA, rapA))).toMatch(/non collegati a RENTRI/)
+      expect((await rigaDi(a.movimentoId)).stato).toBe('DA_RICONCILIARE')
+      // Collegato il registro, lo sblocco passa.
       await owner.registroRifiuti.update({
-        where: { id: chiuso.registroId },
-        data: { rentriChiusoIl: new Date() },
+        where: { id: senza.registroId },
+        data: { identificativoRentri: 'RABCDE12345' },
       })
-      await sblocca(chiuso, lottoB, await rapportoChiusoDiProva(owner, chiuso, [lottoB]))
-      expect((await rigaDi(b.movimentoId)).stato).toBe('NON_TRASMISSIBILE')
+      await sblocca(senza, lottoA, rapA)
+      expect((await rigaDi(a.movimentoId)).stato).toBe('DA_TRASMETTERE')
+
+      for (const dati of [
+        { rentriChiusoIl: new Date() },
+        { rentriChiusuraRichiestaIl: new Date() },
+      ]) {
+        const az = await nuova()
+        const lotto = await lottoConcluso(owner, az.tenantId)
+        const m = await movimentoPerSblocco(owner, az, lotto)
+        await concludiLotto(owner, lotto)
+        await owner.registroRifiuti.update({ where: { id: az.registroId }, data: dati })
+        const rap = await rapportoChiusoDiProva(owner, az, [lotto])
+        expect(await errore(sblocca(az, lotto, rap))).toMatch(/non collegati a RENTRI o chiusi/)
+        expect((await rigaDi(m.movimentoId)).stato).toBe('DA_RICONCILIARE')
+      }
+    })
+
+    it('un movimento con identificativo in un registro non collegato non blocca lo sblocco: e GIA_SU_RENTRI', async () => {
+      const az = await nuova({ registroCollegato: false })
+      const lotto = await lottoConcluso(owner, az.tenantId)
+      const m = await movimentoPerSblocco(owner, az, lotto, { identificativo: ID_RENTRI })
+      await concludiLotto(owner, lotto)
+      await sblocca(az, lotto, await rapportoChiusoDiProva(owner, az, [lotto]))
+      expect((await rigaDi(m.movimentoId)).stato).toBe('GIA_SU_RENTRI')
+    })
+
+    it('senza la data d inizio dell obbligo dell azienda lo sblocco rifiuta (WS006), nessun default', async () => {
+      const az = await nuova({ obbligoDal: null })
+      const lotto = await lottoConcluso(owner, az.tenantId)
+      const m = await movimentoPerSblocco(owner, az, lotto)
+      await concludiLotto(owner, lotto)
+      const rap = await rapportoChiusoDiProva(owner, az, [lotto])
+      expect(await errore(sblocca(az, lotto, rap))).toMatch(
+        /data d inizio dell obbligo RENTRI non impostata/
+      )
+      expect((await rigaDi(m.movimentoId)).stato).toBe('DA_RICONCILIARE')
+      await owner.tenant.update({
+        where: { id: az.tenantId },
+        data: { obbligoRegistroRentriDal: new Date('2025-02-13T00:00:00Z') },
+      })
+      expect((await sblocca(az, lotto, rap)).obbligoDal).toBe('2025-02-13')
+    })
+
+    it('il giorno del movimento e quello di Roma: a cavallo della mezzanotte del giorno d inizio dell obbligo', async () => {
+      const az = await nuova({ obbligoDal: '2025-02-13' })
+      const lotto = await lottoConcluso(owner, az.tenantId)
+      // 2025-02-12T23:30Z = 00:30 del 13/02 a Roma: dentro. 22:30Z = 23:30 del 12/02: fuori.
+      const dentro = await movimentoPerSblocco(owner, az, lotto, { data: '2025-02-12T23:30:00Z' })
+      const fuori = await movimentoPerSblocco(owner, az, lotto, { data: '2025-02-12T22:30:00Z' })
+      // Fine giornata: 2025-02-13T22:30Z = 23:30 a Roma del 13: dentro.
+      const sera = await movimentoPerSblocco(owner, az, lotto, { data: '2025-02-13T22:30:00Z' })
+      await concludiLotto(owner, lotto)
+      await sblocca(az, lotto, await rapportoChiusoDiProva(owner, az, [lotto]))
+      expect((await rigaDi(dentro.movimentoId)).stato).toBe('DA_TRASMETTERE')
+      expect((await rigaDi(fuori.movimentoId)).stato).toBe('NON_TRASMISSIBILE')
+      expect((await rigaDi(sera.movimentoId)).stato).toBe('DA_TRASMETTERE')
+    })
+
+    it('il giorno non dipende dal fuso della sessione', async () => {
+      const az = await nuova({ obbligoDal: '2025-02-13' })
+      const lotto = await lottoConcluso(owner, az.tenantId)
+      const dentro = await movimentoPerSblocco(owner, az, lotto, { data: '2025-02-12T23:30:00Z' })
+      await concludiLotto(owner, lotto)
+      const rap = await rapportoChiusoDiProva(owner, az, [lotto])
+      await owner.$executeRawUnsafe(`ALTER ROLE wasteflow_app SET timezone = 'America/Los_Angeles'`)
+      try {
+        await sblocca(az, lotto, rap)
+      } finally {
+        await owner.$executeRawUnsafe(`ALTER ROLE wasteflow_app RESET timezone`)
+      }
+      expect((await rigaDi(dentro.movimentoId)).stato).toBe('DA_TRASMETTERE')
+    })
+
+    it('le righe DA_TRASMETTERE nascono escluse dal giro periodico, con il motivo e chi ha sbloccato', async () => {
+      const az = await nuova()
+      const lotto = await lottoConcluso(owner, az.tenantId)
+      const m = await movimentoPerSblocco(owner, az, lotto)
+      const gia = await movimentoPerSblocco(owner, az, lotto, { identificativo: ID_RENTRI })
+      await concludiLotto(owner, lotto)
+      await sblocca(az, lotto, await rapportoChiusoDiProva(owner, az, [lotto]))
+      const r = await rigaDi(m.movimentoId)
+      expect([r.stato, r.bloccatoInvio, r.esclusoDa]).toEqual([
+        'DA_TRASMETTERE',
+        false,
+        az.utenteId,
+      ])
+      expect(r.esclusoIl).not.toBeNull()
+      expect(r.motivoEsclusione).toMatch(/Trasmetti ora/)
+      const g = await rigaDi(gia.movimentoId)
+      expect([g.stato, g.esclusoIl]).toEqual(['GIA_SU_RENTRI', null])
     })
 
     it('il lotto sbloccato non tocca i movimenti di un altro lotto, ne i movimenti normali', async () => {
@@ -404,7 +493,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
           async () =>
             await app.$transaction(async tx => {
               await tx.$queryRaw`SELECT sblocca_importati(${az.tenantId}::uuid, ${lottoA}::uuid,
-                ${rap.radiceId}::uuid, 1::int, ${az.utenteId}::uuid, ${OBBLIGO_DAL}::date)`
+                ${rap.radiceId}::uuid, 1::int, ${az.utenteId}::uuid)`
               await tx.movimentoTrasmissioneRentri.update({
                 where: { movimentoId: inB.movimentoId },
                 data: { stato: 'DA_TRASMETTERE', bloccatoInvio: false, motivoBlocco: null },
@@ -486,7 +575,7 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
     it('e eseguibile dal ruolo applicativo e non dal ruolo di sistema ne da PUBLIC', async () => {
       const r = await owner.$queryRaw<Array<{ ruolo: string; puo: boolean }>>`
         SELECT r AS ruolo, has_function_privilege(r,
-          'sblocca_importati(uuid, uuid, uuid, integer, uuid, date)', 'EXECUTE') AS puo
+          'sblocca_importati(uuid, uuid, uuid, integer, uuid)', 'EXECUTE') AS puo
         FROM unnest(ARRAY['wasteflow_app', 'wasteflow_sistema']) AS r`
       expect(Object.fromEntries(r.map(x => [x.ruolo, x.puo]))).toEqual({
         wasteflow_app: true,
