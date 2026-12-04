@@ -104,6 +104,26 @@ export class XfirRentriPrismaRepository extends IXfirRentriRepository {
     return { ...aSintesi(riga), contenuto: Buffer.from(riga.contenuto) }
   }
 
+  async leggi(tenantId: string, firId: string, xfirId: string): Promise<XfirArchiviato | null> {
+    const riga = await this.prisma.firXfirRentri.findFirst({
+      where: { id: xfirId, tenantId, firId },
+    })
+    if (!riga) return null
+    return { ...aSintesi(riga), contenuto: Buffer.from(riga.contenuto) }
+  }
+
+  async haVersioneConStato(
+    tenantId: string,
+    firId: string,
+    stati: readonly string[]
+  ): Promise<boolean> {
+    const n = await this.prisma.firXfirRentri.count({
+      where: { tenantId, firId, statoFormulario: { in: [...stati] } },
+      take: 1,
+    })
+    return n > 0
+  }
+
   async elenca(tenantId: string, firId: string): Promise<XfirArchiviatoSintesi[]> {
     const righe = await this.prisma.firXfirRentri.findMany({
       where: { tenantId, firId },

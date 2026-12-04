@@ -95,6 +95,7 @@ import { XfirRentriPrismaRepository } from '../../infrastructure/persistence/xfi
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { ValidaXfirUseCase } from './valida-xfir.use-case'
 import { ElencaXfirUseCase } from './elenca-xfir.use-case'
+import { LeggiXfirArchiviatoUseCase } from './leggi-xfir-archiviato.use-case'
 import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { RentriXfirClient } from '../../infrastructure/rentri/xfir/rentri-xfir.client'
 import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
@@ -289,7 +290,12 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         archivio: IXfirRentriRepository,
         scarica: ScaricaXfirUseCase,
         logger: LoggerService
-      ) => new ValidaXfirUseCase(firRepo, xfirClient, archivio, scarica, logger),
+      ) =>
+        new ValidaXfirUseCase(firRepo, xfirClient, archivio, scarica, logger, {
+          // Dentro una richiesta HTTP: al massimo ~20 s di attesa, poi 409 «riprova» (il browser non aspetta un minuto).
+          intervalloMs: 2000,
+          maxTentativi: 10,
+        }),
       inject: [
         FIRPrismaRepository,
         RentriXfirClient,
@@ -398,12 +404,21 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
       ) => new LeggiCopieFirUseCase(firRepo, copie, prisma),
       inject: [FIRPrismaRepository, ICopieRentriRepository, PrismaService],
     },
+    {
+      provide: LeggiXfirArchiviatoUseCase,
+      useFactory: (firRepo: FIRPrismaRepository, archivio: IXfirRentriRepository) =>
+        new LeggiXfirArchiviatoUseCase(firRepo, archivio),
+      inject: [FIRPrismaRepository, IXfirRentriRepository],
+    },
     // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
     {
       provide: ArchiviaXfirAEsitoFinale,
-      useFactory: (scarica: ScaricaXfirUseCase, logger: LoggerService) =>
-        new ArchiviaXfirAEsitoFinale(scarica, logger),
-      inject: [ScaricaXfirUseCase, LoggerService],
+      useFactory: (
+        scarica: ScaricaXfirUseCase,
+        archivio: IXfirRentriRepository,
+        logger: LoggerService
+      ) => new ArchiviaXfirAEsitoFinale(scarica, archivio, logger),
+      inject: [ScaricaXfirUseCase, IXfirRentriRepository, LoggerService],
     },
     // Costruisce il corpo di POST /formulari dal FIR: legge le anagrafiche
     // dai registri, l'unita' locale del tenant e risolve il codice comune.

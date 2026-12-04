@@ -110,6 +110,9 @@ export class FirDetailPage {
   readonly confermaCopiaTrasportatore: Locator
   readonly controllaCopie: Locator
   readonly copieDigitali: Locator
+  readonly scaricaXfir: Locator
+  readonly validaXfir: Locator
+  readonly xfirArchiviato: Locator
   readonly dichiaraTrasbordoParziale: Locator
   readonly parzialeDialog: Locator
   readonly parzialeTrasportatore: Locator
@@ -268,6 +271,9 @@ export class FirDetailPage {
     )
     this.controllaCopie = page.getByTestId('fir-detail-rentri-aggiorna-copie')
     this.copieDigitali = page.getByTestId('fir-detail-copie')
+    this.scaricaXfir = page.getByTestId('fir-detail-rentri-scarica-xfir')
+    this.validaXfir = page.getByTestId('fir-detail-rentri-valida-xfir')
+    this.xfirArchiviato = page.getByTestId('fir-detail-xfir')
     this.dichiaraTrasbordoParziale = page.getByTestId(
       'fir-detail-rentri-dichiara-trasbordo-parziale'
     )

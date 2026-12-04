@@ -1158,7 +1158,20 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   }
                   — {{ formattaDimensioneXfir(v.dimensione) }} ({{
                     v.origine === 'AUTOMATICO' ? 'scaricato in automatico' : 'scaricato da te'
-                  }}) —
+                  }})
+                  <p-button
+                    label="Scarica"
+                    icon="pi pi-download"
+                    [text]="true"
+                    size="small"
+                    (onClick)="scaricaXfirArchiviato(f, v)"
+                    [attr.data-testid]="'fir-detail-xfir-scarica-' + v.id"
+                    [attr.aria-label]="
+                      'Scarica la versione archiviata dell xFIR del ' +
+                      (v.scaricatoIl | date: 'dd/MM/yyyy HH:mm')
+                    "
+                  />
+                  —
                   @if (v.validazione === null) {
                     <span class="text-tertiary">non ancora validato dall'ente</span>
                   } @else if (v.validazione.valido) {
@@ -2729,8 +2742,8 @@ export class FirDetailComponent implements OnInit {
         } else {
           this.destinatariSuccessivi.set([])
         }
-        // xFIR archiviato (P9): sola lettura locale (silenzioso se fallisce).
-        if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
+        // xFIR archiviato (P9): sola lettura locale, ammesso anche il VIEWER (silenzioso se fallisce).
+        if (!!fir.rentriNumeroFir && this.canViewRENTRI()) {
           this.caricaXfirVersioni(fir.id)
           this.caricaCopie(fir.id)
         } else {
@@ -2820,6 +2833,11 @@ export class FirDetailComponent implements OnInit {
     if (!this.ff.has('rentri')) return false
     const role = this.authService.currentUser()?.role
     return !!role && RENTRI_ROLES.includes(role)
+  }
+
+  /** Sola lettura locale (versioni archiviate dell'xFIR): ogni ruolo con il modulo rentri, VIEWER compreso. */
+  private canViewRENTRI(): boolean {
+    return this.ff.has('rentri') && !!this.authService.currentUser()?.role
   }
 
   canTrasmettereRentri(fir: FIR): boolean {
@@ -4938,6 +4956,29 @@ export class FirDetailComponent implements OnInit {
           severity: 'error',
           summary: 'Errore',
           detail: this.extractError(err, "Errore nello scaricamento dell'xFIR da RENTRI"),
+        })
+      },
+    })
+  }
+
+  /** Riscarica dall'archivio locale una versione gia' salvata: nessuna chiamata all'ente. */
+  scaricaXfirArchiviato(fir: FIR, versione: XfirVersione): void {
+    this.rentriFirLifecycleService.scaricaXfirArchiviato(fir.id, versione.id).subscribe({
+      next: risposta => {
+        if (!risposta.body) return
+        const nomeFile = this.estraiNomeFileDaContentDisposition(
+          risposta.headers.get('content-disposition')
+        )
+        this.avviaDownloadBlob(
+          risposta.body,
+          nomeFile ?? versione.nomeFile ?? `xFIR-${fir.numeroProgressivo || fir.id}.zip`
+        )
+      },
+      error: err => {
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, "Errore nello scaricamento dell'xFIR archiviato"),
         })
       },
     })

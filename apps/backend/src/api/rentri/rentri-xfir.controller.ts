@@ -5,6 +5,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -26,6 +27,7 @@ import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { ScaricaXfirUseCase } from '../../application/rentri/scarica-xfir.use-case'
 import { ValidaXfirUseCase } from '../../application/rentri/valida-xfir.use-case'
+import { LeggiXfirArchiviatoUseCase } from '../../application/rentri/leggi-xfir-archiviato.use-case'
 import { ElencaXfirUseCase } from '../../application/rentri/elenca-xfir.use-case'
 import { XfirArchiviatoSintesi } from '../../application/rentri/xfir-rentri.port'
 
@@ -43,6 +45,7 @@ const RULE_CONFLITTO = new Set([
   'XFIR_NON_VALIDO',
   'XFIR_TROPPO_GRANDE',
   'XFIR_VALIDAZIONE_NON_CONCLUSA',
+  'XFIR_VALIDAZIONE_NON_TROVATA',
   'XFIR_VALIDAZIONE_ESITO_ILLEGGIBILE',
 ])
 
@@ -95,8 +98,9 @@ function vista(x: XfirArchiviatoSintesi): XfirVista {
  * xFIR del formulario RENTRI (FIR in viaggio, P9): scarica (e archivia), elenca le versioni archiviate, fa validare
  * all'ente. Controller DEDICATO sullo stesso prefisso `rentri/fir` del ciclo di vita.
  *
- * Autorizzazione: stessa politica del ciclo di vita (nessun VIEWER) e, per le rotte che chiamano l'ente, il ruolo
- * effettivo nell'azienda selezionata.
+ * Autorizzazione: le rotte che chiamano l'ente (scarica, valida) seguono la politica del ciclo di vita (nessun
+ * VIEWER) e verificano il ruolo effettivo nell'azienda selezionata. Le rotte di SOLA LETTURA LOCALE (elenco delle
+ * versioni e download di una versione archiviata) ammettono anche il VIEWER: non toccano l'ente.
  */
 @ApiTags('RENTRI FIR Lifecycle')
 @ApiBearerAuth()
@@ -109,6 +113,7 @@ export class RentriXfirController {
     private readonly scaricaXfir: ScaricaXfirUseCase,
     private readonly validaXfir: ValidaXfirUseCase,
     private readonly elencaXfir: ElencaXfirUseCase,
+    private readonly leggiXfir: LeggiXfirArchiviatoUseCase,
     private readonly logger: LoggerService,
     private readonly ruoloEffettivo: RuoloEffettivoService
   ) {
@@ -161,21 +166,16 @@ export class RentriXfirController {
         identificativoDestinatario,
       })
     } catch (error: any) {
-      this.logger.error('Download xFIR RENTRI non riuscito', error, { firId, tenantId })
+      this.registraErrore('Download xFIR RENTRI non riuscito', error, { firId, tenantId })
       throw this.mappaErroreDominio(error)
     }
 
-    res.set({
-      'Content-Type': 'application/zip',
-      // Il nome arriva dall'ente: si tiene solo un insieme sicuro di caratteri (niente virgolette ne' a capo).
-      'Content-Disposition': `attachment; filename="${esito.nomeFile.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
-      'Content-Length': esito.contenuto.length,
-    })
-    res.send(esito.contenuto)
+    this.inviaZip(res, esito.nomeFile, esito.contenuto)
   }
 
   /** Le versioni dell'xFIR archiviate (dalla piu' recente), con l'esito dell'ultima validazione. Nessuna chiamata all'ente. */
   @Get(':id/xfir/versioni')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
   @ApiOperation({ summary: "Versioni dell'xFIR archiviate per il formulario" })
   @ApiResponse({ status: 200, description: 'Elenco, anche vuoto' })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })
@@ -185,6 +185,65 @@ export class RentriXfirController {
     } catch (error: any) {
       throw this.mappaErroreDominio(error)
     }
+  }
+
+  /**
+   * Scarica dall'ARCHIVIO LOCALE una versione dell'xFIR gia' salvata (`versioni/:xfirId/contenuto`) o, con
+   * `ultima/contenuto`, la piu' recente. Nessuna chiamata all'ente: serve quando l'ente e' giu' o non consente piu'
+   * il download. Ammesso anche il VIEWER (sola lettura).
+   */
+  @Get(':id/xfir/versioni/ultima/contenuto')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
+  @ApiOperation({
+    summary: "Scarica l'ultima versione archiviata dell'xFIR (senza chiamare l'ente)",
+  })
+  @ApiResponse({ status: 200, description: "File xFIR (ZIP) dall'archivio" })
+  @ApiResponse({ status: 404, description: 'FIR o xFIR archiviato non trovato' })
+  async scaricaUltimaArchiviata(
+    @Param('id') firId: string,
+    @TenantId() tenantId: string,
+    @Res() res: Response
+  ): Promise<void> {
+    await this.trasmettiArchiviata(firId, tenantId, undefined, res)
+  }
+
+  @Get(':id/xfir/versioni/:xfirId/contenuto')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
+  @ApiOperation({ summary: "Scarica una versione archiviata dell'xFIR (senza chiamare l'ente)" })
+  @ApiResponse({ status: 200, description: "File xFIR (ZIP) dall'archivio" })
+  @ApiResponse({ status: 404, description: 'FIR o xFIR archiviato non trovato' })
+  async scaricaVersioneArchiviata(
+    @Param('id') firId: string,
+    @Param('xfirId', ParseUUIDPipe) xfirId: string,
+    @TenantId() tenantId: string,
+    @Res() res: Response
+  ): Promise<void> {
+    await this.trasmettiArchiviata(firId, tenantId, xfirId, res)
+  }
+
+  private async trasmettiArchiviata(
+    firId: string,
+    tenantId: string,
+    xfirId: string | undefined,
+    res: Response
+  ): Promise<void> {
+    let xfir: Awaited<ReturnType<LeggiXfirArchiviatoUseCase['execute']>>
+    try {
+      xfir = await this.leggiXfir.execute(firId, tenantId, xfirId)
+    } catch (error: any) {
+      throw this.mappaErroreDominio(error)
+    }
+    this.inviaZip(res, xfir.nomeFile ?? `xFIR-${xfir.numeroFir}.zip`, xfir.contenuto)
+  }
+
+  private inviaZip(res: Response, nomeFile: string, contenuto: Buffer): void {
+    res.set({
+      'Content-Type': 'application/zip',
+      // Il nome arriva dall'ente: si tiene solo un insieme sicuro di caratteri (niente virgolette ne' a capo).
+      'Content-Disposition': `attachment; filename="${nomeFile.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
+      'Content-Length': contenuto.length,
+    })
+    res.send(contenuto)
   }
 
   /**
@@ -222,8 +281,21 @@ export class RentriXfirController {
         xfir: vista(esito.xfir),
       }
     } catch (error: any) {
-      this.logger.error('Validazione xFIR RENTRI non riuscita', error, { firId, tenantId })
+      this.registraErrore('Validazione xFIR RENTRI non riuscita', error, { firId, tenantId })
       throw this.mappaErroreDominio(error)
+    }
+  }
+
+  /** Gli errori di dominio attesi (409, 404...) sono `warn` senza stack; `error` solo per gli imprevisti. */
+  private registraErrore(
+    messaggio: string,
+    error: unknown,
+    contesto: Record<string, string>
+  ): void {
+    if (error instanceof DomainException) {
+      this.logger.warn(messaggio, { ...contesto, codice: error.code })
+    } else {
+      this.logger.error(messaggio, error as Error, contesto)
     }
   }
 

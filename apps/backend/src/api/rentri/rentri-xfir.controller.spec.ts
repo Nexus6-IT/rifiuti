@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { RentriXfirController } from './rentri-xfir.controller'
+import { Reflector } from '@nestjs/core'
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
 
 /** FIR in viaggio P9 — rotte xFIR: ruolo effettivo, stream del file, vista senza contenuto, errori con `codice`. */
@@ -14,6 +16,7 @@ describe('RentriXfirController', () => {
   const scarica = { execute: jest.fn() }
   const valida = { execute: jest.fn() }
   const elenca = { execute: jest.fn() }
+  const leggi = { execute: jest.fn() }
   let controller: RentriXfirController
 
   const res = () => {
@@ -28,7 +31,8 @@ describe('RentriXfirController', () => {
       scarica as any,
       valida as any,
       elenca as any,
-      { setContext: jest.fn(), debug: jest.fn(), error: jest.fn() } as any,
+      leggi as any,
+      { setContext: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() } as any,
       ruolo as any
     )
   })
@@ -102,6 +106,57 @@ describe('RentriXfirController', () => {
       const boom = new Error('rete')
       scarica.execute.mockRejectedValue(boom)
       await expect(controller.scarica('f', 'B', 'u1', REQ, res())).rejects.toBe(boom)
+    })
+  })
+
+  describe('ruoli (B1)', () => {
+    const ruoliDi = (metodo: keyof RentriXfirController) =>
+      new Reflector().getAllAndOverride<string[]>(ROLES_KEY, [
+        RentriXfirController.prototype[metodo] as any,
+        RentriXfirController,
+      ])
+    it('le rotte di sola lettura locale ammettono il VIEWER', () => {
+      for (const m of [
+        'versioni',
+        'scaricaUltimaArchiviata',
+        'scaricaVersioneArchiviata',
+      ] as const) {
+        expect(ruoliDi(m)).toContain('VIEWER')
+      }
+    })
+    it('le rotte che chiamano l ente restano senza VIEWER', () => {
+      for (const m of ['scarica', 'valida'] as const) {
+        expect(ruoliDi(m)).not.toContain('VIEWER')
+      }
+    })
+  })
+
+  describe('M3: GET :id/xfir/versioni/.../contenuto (archivio locale)', () => {
+    const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 9])
+    it('per id: trasmette lo ZIP dall archivio, senza ruolo effettivo ne chiamata all ente', async () => {
+      leggi.execute.mockResolvedValue({ nomeFile: 'a "b".zip', numeroFir: 'N', contenuto: zip })
+      const r = res()
+      await controller.scaricaVersioneArchiviata('f', 'x1', 'B', r)
+      expect(leggi.execute).toHaveBeenCalledWith('f', 'B', 'x1')
+      expect(scarica.execute).not.toHaveBeenCalled()
+      expect(ruolo.ruoloEffettivo).not.toHaveBeenCalled()
+      expect(r.set.mock.calls[0][0]['Content-Disposition']).toBe('attachment; filename="a__b_.zip"')
+      expect(r.send).toHaveBeenCalledWith(zip)
+    })
+    it('l ultima: senza id; nome di ripiego dal numero FIR', async () => {
+      leggi.execute.mockResolvedValue({ nomeFile: null, numeroFir: 'N1', contenuto: zip })
+      const r = res()
+      await controller.scaricaUltimaArchiviata('f', 'B', r)
+      expect(leggi.execute).toHaveBeenCalledWith('f', 'B', undefined)
+      expect(r.set.mock.calls[0][0]['Content-Disposition']).toBe(
+        'attachment; filename="xFIR-N1.zip"'
+      )
+    })
+    it('non trovato: 404', async () => {
+      leggi.execute.mockRejectedValue(DomainException.notFound('xFIR archiviato', 'x'))
+      await expect(controller.scaricaUltimaArchiviata('f', 'B', res())).rejects.toBeInstanceOf(
+        NotFoundException
+      )
     })
   })
 

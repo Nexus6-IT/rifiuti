@@ -140,6 +140,17 @@ export class ScaricaXfirUseCase {
   }
 
   private traduciErroreEnte(errore: unknown): unknown {
+    // Risposta oltre il tetto HTTP (axios interrompe lo scaricamento): stesso esito del limite sul contenuto.
+    if (
+      errore instanceof Error &&
+      (errore as { code?: unknown }).code === 'ERR_BAD_RESPONSE' &&
+      /maxContentLength/i.test(errore.message)
+    ) {
+      return DomainException.businessRuleViolation(
+        'XFIR_TROPPO_GRANDE',
+        `L'xFIR supera il limite di ${LIMITE_XFIR_BYTE / (1024 * 1024)} MB: non viene archiviato.`
+      )
+    }
     const status = (errore as { status?: unknown } | null)?.status
     if (status === 404) {
       return DomainException.businessRuleViolation(
