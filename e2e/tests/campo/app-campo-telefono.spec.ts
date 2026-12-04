@@ -1,5 +1,5 @@
 import { test, expect, devices, type Page, type Route } from '@playwright/test'
-import { pushNonDisponibile } from '../../utils/campo-push'
+import { firmaSimulata, pushNonDisponibile } from '../../utils/campo-push'
 
 /**
  * E2E - App campo P2 (PWA autisti) su viewport telefono.
@@ -63,6 +63,7 @@ const json = (route: Route, body: unknown, status = 200) =>
 
 test.beforeEach(async ({ page }) => {
   await pushNonDisponibile(page)
+  await firmaSimulata(page)
 })
 
 test.describe('App campo P2: PWA su telefono', () => {
