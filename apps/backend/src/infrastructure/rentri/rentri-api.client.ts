@@ -1377,6 +1377,69 @@ export class RENTRIApiClient {
   }
 
   /**
+   * Legge lo stato di una credenziale di firma
+   * (`GET /ca-rentri/v1.0/credentials/{credentials_id}/status`, ca-rentri.yaml:754;
+   * risposta `CredentialsStatusResponse`, :3009). Serve a C1 per verificare, prima di
+   * collegare una credenziale a una persona, che sia attiva, che appartenga a quel codice
+   * fiscale (`user_name`) e che non sia abbinata al solo soggetto.
+   *
+   * Esiti tipizzati, mai un'eccezione per 400/403/404: sono risposte normali della verifica.
+   * 429/423/5xx restano gestiti da {@link gestisciRispostaNonPrevista} (ritenta o solleva),
+   * cosi' un ente irraggiungibile NON diventa mai «credenziale non trovata».
+   *
+   * Privacy: `user_name` e `utente_nome_cognome` sono dati personali. Qui non si loggano mai,
+   * ne' sul successo ne' sugli errori (si riassume solo il `ProblemDetails` degli esiti non 200,
+   * che non li porta).
+   */
+  async leggiStatoCredenzialiFirma(
+    tenantId: string,
+    credentialsId: string
+  ): Promise<EsitoStatoCredenzialiFirma> {
+    // Il contratto impone 9 caratteri (minLength = maxLength): niente chiamata inutile
+    // (e niente path injection) con un valore che l'ente rifiuterebbe comunque.
+    if (!/^[A-Za-z0-9]{9}$/.test(credentialsId)) {
+      return { esito: 'NON_VALIDA' }
+    }
+    const url = `${this.config.baseUrl}${RENTRIApiClient.CA_RENTRI_PATH}/credentials/${credentialsId}/status`
+    const contesto = '/ca-rentri/credentials/{credentials_id}/status'
+
+    for (let tentativo = 1; tentativo <= RENTRIApiClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
+      const tenantEffettivo = tenantId ?? this.tenantIdCorrente()
+      const response = await this.conRateLimiter(tenantEffettivo, async () => {
+        const headers = await this.buildAuthHeaders(tenantId)
+        return firstValueFrom(
+          this.httpService.get(url, {
+            headers,
+            timeout: this.timeout,
+            validateStatus: () => true,
+          })
+        )
+      })
+
+      if (response.status === 200) {
+        const dati = response.data ?? {}
+        const userName = typeof dati.user_name === 'string' && dati.user_name.trim() !== '' ? dati.user_name : null
+        return {
+          esito: 'TROVATA',
+          userName,
+          stato: typeof dati.stato === 'string' ? dati.stato : null,
+          siti: Array.isArray(dati.siti) ? dati.siti.length : 0,
+          abbinataSoloSoggetto: dati.is_abbinato_solo_soggetto === true,
+        }
+      }
+      if (response.status === 404) return { esito: 'NON_TROVATA' }
+      if (response.status === 403) return { esito: 'NON_CONSENTITA' }
+      if (response.status === 400) return { esito: 'NON_VALIDA' }
+
+      await this.gestisciRispostaNonPrevista(response, contesto, tentativo)
+    }
+
+    throw new Error(
+      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto}.`
+    )
+  }
+
+  /**
    * Fa firmare il digest all'HSM di RENTRI
    * (`POST /ca-rentri/v1.0/signatures/sign-hash`). **Un solo hash per
    * richiesta**, come dichiarato dalla documentazione ufficiale.
@@ -2142,6 +2205,24 @@ export type EsitoVerificaAutorizzazione =
   | { stato: 'AUTORIZZATA'; sad: string; expiresIn?: number }
   | { stato: 'SCADUTA'; dettaglioEnte?: string }
   | { stato: 'RIFIUTATA'; dettaglioEnte?: string }
+
+/**
+ * Esiti di {@link RENTRIApiClient.leggiStatoCredenzialiFirma}. `siti` e' il CONTEGGIO delle unita'
+ * locali abilitate: l'elenco, il nome e il codice fiscale dell'utente non si conservano.
+ */
+export type EsitoStatoCredenzialiFirma =
+  | {
+      esito: 'TROVATA'
+      /** Codice fiscale dell'utilizzatore; `null` se le credenziali sono abbinate al solo soggetto. */
+      userName: string | null
+      /** `Attivo`, `Revocato`, `Inattivo`... (enum `Stato` del contratto). */
+      stato: string | null
+      siti: number
+      abbinataSoloSoggetto: boolean
+    }
+  | { esito: 'NON_TROVATA' }
+  | { esito: 'NON_CONSENTITA' }
+  | { esito: 'NON_VALIDA' }
 
 /** Parametri di {@link RENTRIApiClient.firmaHashRemoto}. */
 export interface RichiestaFirmaHash {
