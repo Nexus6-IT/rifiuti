@@ -145,6 +145,7 @@ model Tenant {
   destinatariSuccessiviFir        FirDestinatarioSuccessivo[]
   xfirRentri                      FirXfirRentri[]
   copieRentri                     FirCopiaRentri[]
+  trasmissioniPericolosiRentri    FirTrasmissioneRentri[]
   accessiPesa                     AccessoPesa[]
   pesate                          Pesata[]
   rettifichePeso                  RettificaPeso[]
@@ -609,6 +610,7 @@ model FIR {
   destinatariSuccessivi FirDestinatarioSuccessivo[]
   xfirRentri            FirXfirRentri[]
   copieRentri           FirCopiaRentri[]
+  trasmissioniPericolosi FirTrasmissioneRentri[]
 
   /// FIR in viaggio P7: origine di questo FIR (se e' figlio di un trasbordo parziale) e figli che ne derivano.
   trasbordoOrigine FIR?  @relation("TrasbordoParziale", fields: [rentriTrasbordoOrigineFirId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_trasbordo_origine_fkey")
@@ -5633,4 +5635,42 @@ model FirCopiaRentri {
 
   @@unique([firId, tenantId, ruolo], map: "fir_copie_rentri_ruolo_key")
   @@map("fir_copie_rentri")
+}
+
+/// Trasmissioni dei dati dei FIR con rifiuti pericolosi verso l'ente (FIR in viaggio, P12): una riga per tentativo.
+/// `ESTRATTA` (dati estratti dall'xFIR, non ancora inviati), `TRASMESSA` (l'ente ha risposto con l'identificativo),
+/// `ANNULLATA` (dall'utente o sostituita da una trasmissione successiva: `sostituitaDaId`), `ERRORE`. Per FIR e unita'
+/// locale al piu' una `TRASMESSA` (indice unico parziale). Niente cancellazioni.
+model FirTrasmissioneRentri {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                String    @map("tenant_id") @db.Uuid
+  firId                   String    @map("fir_id") @db.Uuid
+  numeroFir               String    @map("numero_fir") @db.VarChar(50)
+  numIscrSito             String    @map("num_iscr_sito") @db.VarChar(40)
+  /// Unita' locale del produttore, se la trasmissione e' fatta dal primo trasportatore per suo conto.
+  numIscrSitoProduttore   String?   @map("num_iscr_sito_produttore") @db.VarChar(40)
+  /// Identificativo assegnato dall'ente alla trasmissione.
+  identificativoEnte      String?   @map("identificativo_ente") @db.VarChar(100)
+  transazioneEstrazioneId String?   @map("transazione_estrazione_id") @db.VarChar(100)
+  stato                   String    @db.VarChar(20)
+  /// Hash dell'xFIR da cui sono stati estratti i dati.
+  xfirSha256              String?   @map("xfir_sha256") @db.VarChar(64)
+  codiceEer               String?   @map("codice_eer") @db.VarChar(10)
+  sostituitaDaId          String?   @map("sostituita_da_id") @db.Uuid
+  errore                  String?   @db.VarChar(1000)
+  utenteId                String?   @map("utente_id") @db.Uuid
+  trasmessaIl             DateTime? @map("trasmessa_il") @db.Timestamptz(3)
+  annullataIl             DateTime? @map("annullata_il") @db.Timestamptz(3)
+  creataIl                DateTime  @default(now()) @map("creata_il") @db.Timestamptz(3)
+  aggiornataIl            DateTime  @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
+
+  tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fir          FIR                     @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_trasmissioni_rentri_fir_fkey")
+  sostituitaDa FirTrasmissioneRentri?  @relation("SostituzioneTrasmissione", fields: [sostituitaDaId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fir_trasmissioni_rentri_sostituita_da_fkey")
+  sostituisce  FirTrasmissioneRentri[] @relation("SostituzioneTrasmissione")
+
+  @@unique([id, tenantId], map: "fir_trasmissioni_rentri_id_tenant_key")
+  @@index([tenantId, firId, creataIl], map: "fir_trasmissioni_rentri_fir_idx")
+  @@index([tenantId, creataIl], map: "fir_trasmissioni_rentri_elenco_idx")
+  @@map("fir_trasmissioni_rentri")
 }
