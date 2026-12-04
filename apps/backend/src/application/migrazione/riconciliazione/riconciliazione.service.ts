@@ -558,7 +558,7 @@ export class RiconciliazioneService {
     return await this.nelTenant(tenantId, async tx =>
       (
         await tx.lottoImport.findMany({
-          where: { tenantId, archivio, stato: 'COMPLETATO' },
+          where: { tenantId, archivio, stato: 'COMPLETATO', ambito: { not: 'ARCHIVIO' } },
           select: { id: true },
           orderBy: { id: 'asc' },
         })

@@ -110,7 +110,10 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // `application/migrazione/sblocco/sblocco.schema.postgres.spec.ts`.
     // 113 dall'annullamento del lotto di import (I10): `annullamenti_lotto_import`, provata in
     // `application/migrazione/annullamento/annullamento.schema.postgres.spec.ts`.
-    expect(righe.length).toBe(113)
+    // 114-116 dall'archivio degli anni precedenti (I11): `archivi_importati`, `righe_archivio_importato` e
+    // `documenti_archivio_importato`, provate per nome in
+    // `application/migrazione/archivio/archivio-importato.schema.postgres.spec.ts`.
+    expect(righe.length).toBe(116)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

@@ -1,7 +1,11 @@
 /**
- * `npm run migrazione:prepara -- <cartella-staging> --mappa <mappa-import.json> --destinazione <cartella> [--forza]`
+ * `npm run migrazione:prepara -- <cartella-staging> --mappa <mappa-import.json> --destinazione <cartella> [--forza]
+ *   [--archivio [--documenti <cartella>]]`
  *
  * Sulla workstation: staging + mappa -> `<destinazione>/<archivio>/` (pacchetto `wasteflow-pacchetto/1`).
+ * Con `--archivio` (I11) lo staging e' di un anno PRECEDENTE al taglio e il pacchetto e' di ambito
+ * ARCHIVIO: righe decodificate per tabella, nessuna anagrafica ne' movimento vivo. `--documenti` porta
+ * i file del cliente (sottocartelle `mud-telematico`, `ricevute`, `altro`) con la loro impronta.
  * NON apre il database e non importa Prisma ne NestJS. Output: solo conteggi e codici.
  *
  * Codici di uscita: 0 ok; 1 pacchetto gia esistente senza `--forza`; 2 staging, mappa o pacchetto
@@ -11,6 +15,7 @@ import { access, readFile, rm } from 'fs/promises'
 import { join, resolve } from 'path'
 import { PacchettoError } from '../application/migrazione/pacchetto/errori-pacchetto'
 import { improntaMappa, validaMappa } from '../application/migrazione/pacchetto/mappa-import'
+import { preparaArchivio } from '../application/migrazione/pacchetto/prepara-archivio'
 import { preparaPacchetto } from '../application/migrazione/pacchetto/prepara-pacchetto'
 import { apriStaging } from '../application/migrazione/staging/lettore-staging'
 import { StagingError } from '../application/migrazione/staging/manifest'
@@ -21,7 +26,8 @@ export interface UscitaCli {
 }
 
 const USO =
-  'uso: migrazione:prepara <cartella-staging> --mappa <file> --destinazione <cartella> [--forza]'
+  'uso: migrazione:prepara <cartella-staging> --mappa <file> --destinazione <cartella> [--forza] ' +
+  '[--archivio [--documenti <cartella>]]'
 
 async function esiste(p: string): Promise<boolean> {
   try {
@@ -37,15 +43,19 @@ export async function eseguiCli(argv: readonly string[], uscita: UscitaCli): Pro
   let mappaFile: string | undefined
   let destinazione: string | undefined
   let forza = false
+  let archivio = false
+  let documenti: string | undefined
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--forza') forza = true
+    else if (a === '--archivio') archivio = true
     else if (
-      (a === '--mappa' || a === '--destinazione') &&
+      (a === '--mappa' || a === '--destinazione' || a === '--documenti') &&
       i + 1 < argv.length &&
       !argv[i + 1].startsWith('--')
     ) {
       if (a === '--mappa') mappaFile = argv[++i]
+      else if (a === '--documenti') documenti = argv[++i]
       else destinazione = argv[++i]
     } else if (!a.startsWith('--') && staging === undefined) staging = a
     else {
@@ -53,7 +63,7 @@ export async function eseguiCli(argv: readonly string[], uscita: UscitaCli): Pro
       return 64
     }
   }
-  if (!staging || !mappaFile || !destinazione) {
+  if (!staging || !mappaFile || !destinazione || (documenti !== undefined && !archivio)) {
     uscita.errore(USO)
     return 64
   }
@@ -73,6 +83,15 @@ export async function eseguiCli(argv: readonly string[], uscita: UscitaCli): Pro
         return 1
       }
       await rm(cartella, { recursive: true, force: true })
+    }
+    if (archivio) {
+      const r = await preparaArchivio(sorgente, mappa, cartella, { documenti })
+      uscita.scrivi(`archivio ${r.manifest.archivio}: pacchetto d archivio scritto in ${cartella}`)
+      uscita.scrivi(`impronta mappa: ${improntaMappa(mappa)}`)
+      for (const f of r.manifest.file) uscita.scrivi(`${f.ambito}/${f.fase}: ${f.righe} righe`)
+      for (const s of r.scarti) uscita.scrivi(`scarto ${s.tabella} ${s.codice}: ${s.conteggio}`)
+      for (const a of r.avvisi) uscita.scrivi(`avviso ${a.tabella} ${a.codice}: ${a.conteggio}`)
+      return 0
     }
     const rapporto = await preparaPacchetto(sorgente, mappa, cartella)
     uscita.scrivi(`archivio ${rapporto.manifest.archivio}: pacchetto scritto in ${cartella}`)

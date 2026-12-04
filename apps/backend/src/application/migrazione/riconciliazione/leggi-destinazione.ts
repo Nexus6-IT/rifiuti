@@ -48,7 +48,8 @@ export async function leggiDestinazione(
 ): Promise<RapportoDestinazione> {
   const ids = [...new Set(lottiIds)]
   const lottiDb = await tx.lottoImport.findMany({
-    where: { tenantId, id: { in: ids } },
+    // I lotti ARCHIVIO (I11) sono sola consultazione: nulla da riconciliare, per questa funzione non esistono.
+    where: { tenantId, id: { in: ids }, ambito: { not: 'ARCHIVIO' } },
     select: { id: true, ambito: true, archivio: true, stato: true, conteggi: true },
     orderBy: [{ archivio: 'asc' }, { ambito: 'asc' }, { id: 'asc' }],
   })
@@ -58,7 +59,7 @@ export async function leggiDestinazione(
 
   const lotti: LottoDestinazione[] = lottiDb.map(l => ({
     id: l.id,
-    ambito: l.ambito,
+    ambito: l.ambito as Exclude<typeof l.ambito, 'ARCHIVIO'>,
     archivio: l.archivio,
     stato: l.stato,
     inserite: conteggio(l.conteggi, 'inserite'),

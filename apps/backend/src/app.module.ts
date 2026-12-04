@@ -60,6 +60,7 @@ import { RitiriModule } from './ritiri/ritiri.module'
 import { CampoModule } from './campo/campo.module'
 import { ComunicazioniModule } from './api/comunicazioni/comunicazioni.module'
 import { ClientiModule } from './api/clienti/clienti.module'
+import { ArchivioImportatoModule } from './api/archivio-importato/archivio-importato.module'
 import { ListinoModule } from './api/listino/listino.module'
 import { ModelliStampaModule } from './api/modelli-stampa/modelli-stampa.module'
 import { FatturazioneModule } from './api/fatturazione/fatturazione.module'
@@ -167,6 +168,7 @@ import { AccessRequestModule } from './application/access-request/access-request
     CampoModule,
     ComunicazioniModule,
     ClientiModule,
+    ArchivioImportatoModule,
     ListinoModule,
     ModelliStampaModule,
     LegamiMovimentoModule,

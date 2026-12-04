@@ -30,6 +30,7 @@ const MAPPA_MODULI: Record<string, string | string[]> = {
   giacenze: 'giacenze',
   'giacenze/abbinamenti': 'giacenze',
   registro: 'registro',
+  'archivio-anni': 'registro',
   anomalie: 'anomalie',
   contratti: 'contratti',
   clienti: 'contratti',
