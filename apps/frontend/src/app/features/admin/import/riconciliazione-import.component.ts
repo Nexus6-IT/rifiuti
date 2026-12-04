@@ -206,7 +206,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
               <span>Lotto {{ etichettaAmbito(l.ambito) }} {{ l.archivio }} — {{ l.stato }}</span>
               <span *ngIf="l.errore" class="text-secondary"> ({{ l.errore }})</span>
               <p-button
-                *ngIf="annullamentoInCorso()?.lotto?.id !== l.id"
+                *ngIf="annullabile(l.ambito) && annullamentoInCorso()?.lotto?.id !== l.id"
                 label="Annulla il lotto"
                 icon="pi pi-trash"
                 severity="danger"
@@ -521,7 +521,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
                 <p *ngIf="l.sblocco" class="mt-1">Invio sbloccato: il lotto non si annulla.</p>
                 <ng-container *ngIf="l.stato === 'COMPLETATO' && !l.sblocco">
                   <p-button
-                    *ngIf="annullamentoInCorso()?.lotto?.id !== l.id"
+                    *ngIf="annullabile(l.ambito) && annullamentoInCorso()?.lotto?.id !== l.id"
                     label="Annulla il lotto"
                     icon="pi pi-trash"
                     severity="danger"
@@ -616,13 +616,25 @@ export class RiconciliazioneImportComponent {
   }
 
   etichettaAmbito(a: LottoDelRapporto['ambito']): string {
-    return a === 'FIR'
-      ? 'FIR'
-      : a === 'REGISTRO'
-        ? 'registro'
-        : a === 'GIACENZE'
-          ? 'giacenze'
-          : 'anagrafiche'
+    switch (a) {
+      case 'FIR':
+        return 'FIR'
+      case 'REGISTRO':
+        return 'registro'
+      case 'GIACENZE':
+        return 'giacenze'
+      case 'ADDEBITI':
+        return 'addebiti'
+      case 'ARCHIVIO':
+        return 'archivio'
+      default:
+        return 'anagrafiche'
+    }
+  }
+
+  /** I lotti ADDEBITI e ARCHIVIO non hanno ancora un annullamento: la funzione del database li rifiuta. */
+  annullabile(a: LottoDelRapporto['ambito']): boolean {
+    return a !== 'ADDEBITI' && a !== 'ARCHIVIO'
   }
 
   /** Categoria -> conteggio, in ordine alfabetico, solo i conteggi positivi. */

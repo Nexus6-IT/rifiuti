@@ -199,6 +199,10 @@ export class AnnullaLottoUseCase {
         return new LottoConDipendenzeError(this.leggiDipendenze(testo))
       case 'WS015':
         return new MotivoAnnullamentoMancanteError()
+      case 'WS016':
+        return new LottoNonAnnullabileError(
+          "l'annullamento di questo ambito non e ancora disponibile"
+        )
       default:
         return e
     }

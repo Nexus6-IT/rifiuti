@@ -37,7 +37,7 @@
 --      concede solo se esiste); RLS ENABLE + FORCE e le policy `isolamento_azienda` e `sola_lettura`.
 --
 -- Errori della funzione (SQLSTATE): WS010 lotto inesistente, WS011 lotto non annullabile per stato, WS012
--- gia annullato, WS013 righe sbloccate, WS014 dipendenze, WS015 motivo non valido; 42501 azienda diversa
+-- gia annullato, WS013 righe sbloccate, WS014 dipendenze, WS015 motivo non valido, WS016 ambito senza annullamento (ADDEBITI, ARCHIVIO); 42501 azienda diversa
 -- da quella attiva, 22004 parametri mancanti.
 --
 -- Additiva: una tabella nuova, una funzione nuova e quattro funzioni di trigger riscritte o nuove. Nessun
@@ -269,7 +269,7 @@ BEGIN
   -- I lotti ADDEBITI (I12a) e ARCHIVIO (I11) scrivono in tabelle che questa funzione non cancella: annullarli lascerebbe i
   -- dati in azienda con un lotto ANNULLATO. Finche' non hanno il proprio annullamento, la funzione li rifiuta.
   IF EXISTS (SELECT 1 FROM lotti_import l WHERE l.id = p_lotto AND l.tenant_id = p_tenant AND l.ambito::text IN ('ADDEBITI', 'ARCHIVIO')) THEN
-    RAISE EXCEPTION 'annulla_lotto_import: i lotti ADDEBITI e ARCHIVIO non si annullano con questa funzione' USING ERRCODE = 'WS011';
+    RAISE EXCEPTION 'annulla_lotto_import: i lotti ADDEBITI e ARCHIVIO non si annullano con questa funzione' USING ERRCODE = 'WS016';
   END IF;
 
   -- M2: le righe del lotto si bloccano PRIMA dei controlli, nello stesso ordine delle DELETE. Un INSERT con chiave esterna

@@ -176,6 +176,38 @@ describe('AnnullaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
     ).toBe(0)
   })
 
+  it.each(['ADDEBITI', 'ARCHIVIO'] as const)(
+    'lotto %s: rifiutato con un errore chiaro, lotto e righe invariati',
+    async ambito => {
+      const { l, richiesta } = await scenario()
+      const lotto = await owner.lottoImport.create({
+        data: {
+          tenantId: l.az.tenantId,
+          importSource: 'LEGACY',
+          archivio: 'WW00022026',
+          ambito,
+          formatoStaging: 'legacy-staging/1',
+          hashStaging: 'b'.repeat(64),
+        },
+      })
+      await owner.$executeRaw`UPDATE "lotti_import" SET "stato" = 'COMPLETATO' WHERE "id" = ${lotto.id}::uuid`
+      const errore = await uc
+        .annulla({ ...richiesta, lottoId: lotto.id, conferma: true })
+        .catch((e: unknown) => e)
+      expect(errore).toBeInstanceOf(LottoNonAnnullabileError)
+      expect((errore as LottoNonAnnullabileError).message).toContain(
+        "l'annullamento di questo ambito non e ancora disponibile"
+      )
+      expect((errore as LottoNonAnnullabileError).giaAnnullato).toBe(false)
+      expect(await statoLotto(lotto.id)).toBe('COMPLETATO')
+      expect(
+        await owner.annullamentoLottoImport.count({ where: { lottoImportId: lotto.id } })
+      ).toBe(0)
+      // il lotto REGISTRO dello stesso scenario non e toccato
+      expect(await statoLotto(l.lotto)).toBe('COMPLETATO')
+    }
+  )
+
   it('lotto sbloccato: errore di dominio, nulla cambia', async () => {
     const { l, richiesta } = await scenario()
     const rap = await rapportoChiusoDiProva(owner, l.az, [l.lotto])
