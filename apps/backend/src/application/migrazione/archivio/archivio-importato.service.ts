@@ -9,7 +9,12 @@
  * da consegnare al cliente o al suo conservatore (decisione dell'01/11: il contratto con il conservatore
  * e' del cliente).
  */
-import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common'
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  PayloadTooLargeException,
+} from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { createHash } from 'crypto'
 import JSZip from 'jszip'
@@ -176,9 +181,7 @@ export class ArchivioImportatoService {
           hashPacchetto: a.hashPacchetto,
           caricatoIl: a.createdAt.toISOString(),
           righe: Object.fromEntries(
-            conteggi
-              .filter(c => c.archivioId === a.id)
-              .map(c => [c.tabella, c._count._all])
+            conteggi.filter(c => c.archivioId === a.id).map(c => [c.tabella, c._count._all])
           ) as AnnoArchivio['righe'],
           documenti: documenti.find(d => d.archivioId === a.id)?._count._all ?? 0,
         }))
@@ -443,7 +446,8 @@ export class ArchivioImportatoService {
               throw new Error('Documento d archivio con impronta non corrispondente')
             let percorso = `documenti/${cartelle[d.tipo] ?? 'altro'}/${d.nomeFile}`
             // Due file con lo stesso nome (contenuto diverso) non si sovrascrivono.
-            if (usati.has(percorso)) percorso = `documenti/${cartelle[d.tipo] ?? 'altro'}/${d.sha256.slice(0, 8)}-${d.nomeFile}`
+            if (usati.has(percorso))
+              percorso = `documenti/${cartelle[d.tipo] ?? 'altro'}/${d.sha256.slice(0, 8)}-${d.nomeFile}`
             usati.add(percorso)
             aggiungi(percorso, contenuto)
           }

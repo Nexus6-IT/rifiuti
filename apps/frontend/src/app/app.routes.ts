@@ -198,6 +198,16 @@ export const routes: Routes = [
           import('./features/registro/registro.component').then(m => m.RegistroComponent),
       },
       {
+        // Archivio degli anni precedenti al taglio (import dal gestionale precedente): sola consultazione
+        path: 'archivio-anni',
+        canActivate: [moduloGuard],
+        data: { modulo: 'registro' },
+        loadComponent: () =>
+          import('./features/archivio-anni/archivio-anni.component').then(
+            m => m.ArchivioAnniComponent
+          ),
+      },
+      {
         path: 'anomalie',
         canActivate: [moduloGuard],
         data: { modulo: 'anomalie' },

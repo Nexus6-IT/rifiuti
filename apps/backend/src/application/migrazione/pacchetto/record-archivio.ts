@@ -90,10 +90,7 @@ export function validaRecordRigaArchivio(valore: unknown, tabellaFase: string): 
   const o = valore as Record<string, unknown>
   const k = Object.keys(o)
   if (k.length !== CHIAVI_RIGA.length || !CHIAVI_RIGA.every(c => c in o)) return riga('FORMA')
-  if (
-    !(TABELLE_ARCHIVIO as readonly string[]).includes(tabellaFase) ||
-    o.tabella !== tabellaFase
-  ) {
+  if (!(TABELLE_ARCHIVIO as readonly string[]).includes(tabellaFase) || o.tabella !== tabellaFase) {
     return riga('TABELLA')
   }
   const cod = testo(o.cod, 80, 'COD', true) as string
@@ -160,7 +157,8 @@ export interface DocumentoArchivioPacchetto {
 }
 
 /** Dopo la validazione: i byte veri, verificati contro impronta e dimensione. */
-export interface RecordDocumentoArchivio extends Omit<DocumentoArchivioPacchetto, 'contenutoBase64'> {
+export interface RecordDocumentoArchivio
+  extends Omit<DocumentoArchivioPacchetto, 'contenutoBase64'> {
   readonly contenuto: Buffer
 }
 
@@ -215,7 +213,8 @@ export function validaRecordDocumentoArchivio(valore: unknown): RecordDocumentoA
     return doc('CONTENUTO')
   }
   const contenuto = Buffer.from(o.contenutoBase64, 'base64')
-  if (contenuto.length < 1 || contenuto.length > DIMENSIONE_MASSIMA_DOCUMENTO) return doc('CONTENUTO')
+  if (contenuto.length < 1 || contenuto.length > DIMENSIONE_MASSIMA_DOCUMENTO)
+    return doc('CONTENUTO')
   if (o.dimensione !== contenuto.length) return doc('DIMENSIONE')
   if (createHash('sha256').update(contenuto).digest('hex') !== o.sha256) return doc('IMPRONTA')
   return {

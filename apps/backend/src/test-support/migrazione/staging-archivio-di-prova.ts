@@ -11,7 +11,10 @@
  *                     chiave doppia e una con protocollo vuoto
  *   MUDAZ:    SA1 `1` e RT `2` (scheda figlia); MUDTERZI: SA1 `1`
  */
-import { scriviStagingAnagraficheProva, StagingAnagraficheProva } from './staging-anagrafiche-di-prova'
+import {
+  scriviStagingAnagraficheProva,
+  StagingAnagraficheProva,
+} from './staging-anagrafiche-di-prova'
 import { CASI_FIR, COL_FORMULARI, rigaFormulari, CasoFir } from './staging-fir-di-prova'
 import {
   CASI_MOVIMENTI_GIACENZE,
@@ -39,11 +42,47 @@ export const COL_REN_REGISTRAZIONI = [
   'RagSocProd',
 ] as const
 
-export const COL_MUD_PROVA = ['COD', 'MUD', 'PADRE', 'TIPO', 'IDU', 'VER', 'TAB', 'M1', 'M2'] as const
+export const COL_MUD_PROVA = [
+  'COD',
+  'MUD',
+  'PADRE',
+  'TIPO',
+  'IDU',
+  'VER',
+  'TAB',
+  'M1',
+  'M2',
+] as const
 
 export const RIGHE_REN_PROVA: readonly Riga[] = [
-  ['1', '2026', 'REG1', '12', '20260310', 'C1', 'X', 'ID-RENTRI-0001', '150101', '1000,000', '', 'PRODUTTORE UNO SRL'],
-  ['4', '2026', 'REG1', '14', '20260312', 'C1', '', '', '130205*', '100,000', '', 'PRODUTTORE UNO SRL'],
+  [
+    '1',
+    '2026',
+    'REG1',
+    '12',
+    '20260310',
+    'C1',
+    'X',
+    'ID-RENTRI-0001',
+    '150101',
+    '1000,000',
+    '',
+    'PRODUTTORE UNO SRL',
+  ],
+  [
+    '4',
+    '2026',
+    'REG1',
+    '14',
+    '20260312',
+    'C1',
+    '',
+    '',
+    '130205*',
+    '100,000',
+    '',
+    'PRODUTTORE UNO SRL',
+  ],
   // chiave doppia (REGISTRO+PROTOCOLLO): la seconda non si archivia, si segnala
   ['9', '2026', 'REG1', '14', '20260313', 'C1', '', '', '130205*', '5,000', '', ''],
   // protocollo vuoto: nessuna chiave
@@ -88,10 +127,20 @@ export async function scriviStagingArchivioProva(
               righe: [...RIGHE_GIACENZE_RIFIUTI_PROVA],
             },
           ]),
-      { nome: 'FORMULARI', colonne: COL_FORMULARI, righe: (o.formulari ?? CASI_FIR).map(rigaFormulari) },
+      {
+        nome: 'FORMULARI',
+        colonne: COL_FORMULARI,
+        righe: (o.formulari ?? CASI_FIR).map(rigaFormulari),
+      },
       ...(o.senzaRen
         ? []
-        : [{ nome: 'RENregistrazioni', colonne: COL_REN_REGISTRAZIONI, righe: [...RIGHE_REN_PROVA] }]),
+        : [
+            {
+              nome: 'RENregistrazioni',
+              colonne: COL_REN_REGISTRAZIONI,
+              righe: [...RIGHE_REN_PROVA],
+            },
+          ]),
       ...(o.senzaMud
         ? []
         : [

@@ -29,7 +29,10 @@ describe('migrazione:prepara --archivio', () => {
 
   async function lancia(argv: string[]) {
     const righe: string[] = []
-    const codice = await eseguiCli(argv, { scrivi: m => righe.push(m), errore: m => righe.push(`ERR ${m}`) })
+    const codice = await eseguiCli(argv, {
+      scrivi: m => righe.push(m),
+      errore: m => righe.push(`ERR ${m}`),
+    })
     return { codice, righe }
   }
 
@@ -85,7 +88,14 @@ describe('migrazione:prepara --archivio', () => {
   })
 
   it('un pacchetto gia presente non si sovrascrive senza --forza', async () => {
-    const base = [staging, '--archivio', '--mappa', mappaFile, '--destinazione', join(radice, 'out')]
+    const base = [
+      staging,
+      '--archivio',
+      '--mappa',
+      mappaFile,
+      '--destinazione',
+      join(radice, 'out'),
+    ]
     expect((await lancia(base)).codice).toBe(0)
     expect((await lancia(base)).codice).toBe(1)
     expect((await lancia([...base, '--forza'])).codice).toBe(0)

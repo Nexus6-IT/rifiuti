@@ -15,7 +15,7 @@ process.env.DATABASE_URL = urlComeRuolo(
   urlProprietario
 )
 
-import { createHash, randomUUID } from 'crypto'
+import { createHash } from 'crypto'
 import { TenantContext } from '../../../core/context/tenant-context'
 import {
   PrismaService,
@@ -157,7 +157,9 @@ describe('Archivio degli anni precedenti, schema — Postgres reale, ruolo waste
     expect(
       await errore(
         nelTenant(t, () =>
-          app.db.archivioImportato.create({ data: archivio(t, l, { hashPacchetto: 'x'.repeat(64) }) })
+          app.db.archivioImportato.create({
+            data: archivio(t, l, { hashPacchetto: 'x'.repeat(64) }),
+          })
         )
       )
     ).toMatch(/archivi_importati_hash_check/)
@@ -210,7 +212,9 @@ describe('Archivio degli anni precedenti, schema — Postgres reale, ruolo waste
     expect(
       await errore(
         nelTenant(t, () =>
-          app.db.rigaArchivioImportato.create({ data: riga(t, a.id, { tabella: 'ALTRO', cod: '9' }) })
+          app.db.rigaArchivioImportato.create({
+            data: riga(t, a.id, { tabella: 'ALTRO', cod: '9' }),
+          })
         )
       )
     ).toMatch(/righe_archivio_importato_tabella_check/)
@@ -298,7 +302,10 @@ describe('Archivio degli anni precedenti, schema — Postgres reale, ruolo waste
     expect(
       await errore(
         nelTenant(t, () =>
-          app.db.documentoArchivioImportato.update({ where: { id: d.id }, data: { nomeFile: 'x.xml' } })
+          app.db.documentoArchivioImportato.update({
+            where: { id: d.id },
+            data: { nomeFile: 'x.xml' },
+          })
         )
       )
     ).toMatch(/permission denied|insert-only/)
@@ -316,7 +323,9 @@ describe('Archivio degli anni precedenti, schema — Postgres reale, ruolo waste
     ).toBeNull()
     expect(await nelTenant(t2, () => app.db.rigaArchivioImportato.count())).toBe(0)
     expect(
-      await errore(nelTenant(t2, () => app.db.rigaArchivioImportato.create({ data: riga(t1, a.id) })))
+      await errore(
+        nelTenant(t2, () => app.db.rigaArchivioImportato.create({ data: riga(t1, a.id) }))
+      )
     ).toMatch(/row-level security|violates/)
   })
 

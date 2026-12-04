@@ -1267,6 +1267,12 @@ export class LayoutComponent implements OnInit {
     { label: 'Dashboard', route: '/dashboard', icon: 'pi pi-home' },
     { label: 'FIR', route: '/fir', icon: 'pi pi-file', feature: 'fir' },
     { label: 'Registro C/S', route: '/registro', icon: 'pi pi-book', feature: 'registro' },
+    {
+      label: 'Archivio anni precedenti',
+      route: '/archivio-anni',
+      icon: 'pi pi-history',
+      feature: 'registro',
+    },
     { label: 'Catalogo CER', route: '/cer', icon: 'pi pi-tags', feature: 'cer' },
     { label: 'MUD', route: '/mud', icon: 'pi pi-file-export', feature: 'mud' },
     {

@@ -70,15 +70,14 @@ export class ArchivioImportatoController {
   @Get('righe/:rigaId')
   @ApiOperation({ summary: 'Una riga archiviata con tutti i campi decodificati' })
   @ApiResponse({ status: 404, description: 'Riga inesistente per l azienda' })
-  riga(
-    @Req() req: any,
-    @Param('rigaId', ParseUUIDPipe) rigaId: string
-  ): Promise<DettaglioRiga> {
+  riga(@Req() req: any, @Param('rigaId', ParseUUIDPipe) rigaId: string): Promise<DettaglioRiga> {
     return this.archivio.dettaglio(requireRequestTenantId(req), rigaId)
   }
 
   @Get(':archivioId/documenti')
-  @ApiOperation({ summary: 'Documenti forniti dal cliente (MUD telematici, ricevute), senza i byte' })
+  @ApiOperation({
+    summary: 'Documenti forniti dal cliente (MUD telematici, ricevute), senza i byte',
+  })
   documenti(
     @Req() req: any,
     @Param('archivioId', ParseUUIDPipe) archivioId: string
@@ -104,7 +103,8 @@ export class ArchivioImportatoController {
 
   @Get(':archivioId/pacchetto')
   @ApiOperation({
-    summary: 'Pacchetto d archivio (ZIP): CSV per tabella, PDF del registro, documenti e manifest con le impronte',
+    summary:
+      'Pacchetto d archivio (ZIP): CSV per tabella, PDF del registro, documenti e manifest con le impronte',
   })
   async pacchetto(
     @Req() req: any,

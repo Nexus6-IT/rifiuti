@@ -28,7 +28,8 @@ describe('I11: preparaArchivio (trasformazione pura, fixture sintetiche)', () =>
     const p = await apriPacchetto(join(out, 'WW00012026'))
     const t = tabellaDellaFase(fase) as string
     const v: RecordRigaArchivio[] = []
-    for await (const { record } of p.leggi('ARCHIVIO', fase)) v.push(validaRecordRigaArchivio(record, t))
+    for await (const { record } of p.leggi('ARCHIVIO', fase))
+      v.push(validaRecordRigaArchivio(record, t))
     return v
   }
   const scarto = (tabella: string, codice: string) =>
@@ -72,9 +73,9 @@ describe('I11: preparaArchivio (trasformazione pura, fixture sintetiche)', () =>
       quantitaKg: 1000,
     })
     const annullato = v.find(x => x.cod === '6') as RecordRigaArchivio
-    expect((annullato.dati as { decodificato: { annullato: boolean } }).decodificato.annullato).toBe(
-      true
-    )
+    expect(
+      (annullato.dati as { decodificato: { annullato: boolean } }).decodificato.annullato
+    ).toBe(true)
     // la riga decodificata porta anche i campi grezzi (nulla va perso)
     expect((m1.dati as { campi: Record<string, string> }).campi.COD).toBe('1')
   })
@@ -150,7 +151,11 @@ describe('I11: preparaArchivio (trasformazione pura, fixture sintetiche)', () =>
         senzaRen: true,
         formulari: [],
       })
-      const rr = await preparaArchivio(await apriStaging(cartella), mappa(), join(dir, 'o', 'WW00012026'))
+      const rr = await preparaArchivio(
+        await apriStaging(cartella),
+        mappa(),
+        join(dir, 'o', 'WW00012026')
+      )
       expect(rr.righe.MOVIMENTI).toBe(1)
       expect(rr.scarti.find(s => s.codice === 'COD_DUPLICATO')?.conteggio).toBe(1)
       expect(rr.scarti.find(s => s.codice === 'COD_ASSENTE')?.conteggio).toBe(1)
@@ -172,7 +177,9 @@ describe('I11: preparaArchivio (trasformazione pura, fixture sintetiche)', () =>
         unitaLocali: [],
         causali: [],
       })
-      await expect(preparaArchivio(staging, altra, join(dir, 'o', 'WW00012026'))).rejects.toMatchObject({
+      await expect(
+        preparaArchivio(staging, altra, join(dir, 'o', 'WW00012026'))
+      ).rejects.toMatchObject({
         codice: 'MAPPA_DIVERSA',
       })
     } finally {
@@ -229,7 +236,10 @@ describe('I11 T3: documenti forniti dal cliente (file veri, con impronta)', () =
     expect(mud?.contenuto.equals(xml)).toBe(true)
     expect(letti.find(d => d.tipo === 'RICEVUTA')?.contenuto.equals(pdf)).toBe(true)
     // i byte non passano mai da una ricostruzione: il JSONL contiene il base64 degli stessi byte
-    const jsonl = await readFile(join(radice, 'out', 'WW00012026', 'archivio-documenti.jsonl'), 'utf8')
+    const jsonl = await readFile(
+      join(radice, 'out', 'WW00012026', 'archivio-documenti.jsonl'),
+      'utf8'
+    )
     expect(jsonl).toContain(xml.toString('base64'))
   })
 

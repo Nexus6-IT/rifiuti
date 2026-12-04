@@ -106,7 +106,12 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
   it('elenca gli anni con i conteggi per tabella e i documenti; un altra azienda non vede nulla', async () => {
     const anni = await servizio.elencaAnni(t1)
     expect(anni).toHaveLength(1)
-    expect(anni[0]).toMatchObject({ id: archivioId, archivio: 'WW00012026', anno: 2026, documenti: 1 })
+    expect(anni[0]).toMatchObject({
+      id: archivioId,
+      archivio: 'WW00012026',
+      anno: 2026,
+      documenti: 1,
+    })
     expect(anni[0].righe).toMatchObject({
       MOVIMENTI: 8,
       FORMULARI: 16,
@@ -161,7 +166,9 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
     expect(pagina2).toMatchObject({ totale: 16, pagina: 2, dimensione: 5 })
     expect(pagina2.righe).toHaveLength(5)
     // la dimensione ha un tetto
-    expect((await servizio.cerca(t1, archivioId, { tabella: 'FORMULARI', dimensione: 5000 })).dimensione).toBe(200)
+    expect(
+      (await servizio.cerca(t1, archivioId, { tabella: 'FORMULARI', dimensione: 5000 })).dimensione
+    ).toBe(200)
   })
 
   it('la riga non porta il contenuto decodificato; il dettaglio si', async () => {
@@ -173,9 +180,9 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
   })
 
   it('archivio o riga di un altra azienda: non trovati', async () => {
-    await expect(
-      servizio.cerca(t2, archivioId, { tabella: 'MOVIMENTI' })
-    ).rejects.toMatchObject({ status: 404 })
+    await expect(servizio.cerca(t2, archivioId, { tabella: 'MOVIMENTI' })).rejects.toMatchObject({
+      status: 404,
+    })
     const riga = await owner.rigaArchivioImportato.findFirstOrThrow({ where: { tenantId: t1 } })
     await expect(servizio.dettaglio(t2, riga.id)).rejects.toMatchObject({ status: 404 })
     await expect(servizio.documenti(t2, archivioId)).rejects.toMatchObject({ status: 404 })
@@ -207,7 +214,9 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
     const z = await servizio.esportaPacchetto(t1, archivioId)
     expect(z.nomeFile).toBe('archivio-WW00012026.zip')
     const zip = await JSZip.loadAsync(z.contenuto)
-    const nomi = Object.keys(zip.files).filter(n => !zip.files[n].dir).sort()
+    const nomi = Object.keys(zip.files)
+      .filter(n => !zip.files[n].dir)
+      .sort()
     expect(nomi).toEqual(
       expect.arrayContaining([
         'manifest.json',
@@ -239,7 +248,7 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
       expect(createHash('sha256').update(byte).digest('hex')).toBe(f.sha256)
       expect(byte.length).toBe(f.byte)
     }
-    const csv = (await zip.file('csv/movimenti.csv')!.async('string')).replace(/^﻿/, '')
+    const csv = (await zip.file('csv/movimenti.csv')!.async('string')).replace(/^\uFEFF/, '')
     const righe = csv.trim().split('\r\n')
     expect(righe).toHaveLength(9)
     expect(righe[0].split(';').slice(0, 9)).toEqual([

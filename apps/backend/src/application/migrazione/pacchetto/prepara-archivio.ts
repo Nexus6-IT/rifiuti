@@ -23,7 +23,10 @@ import {
   calcolaGiacenzeAlTaglio,
   CodiceScartoGiacenze,
 } from '../../../domain/migrazione/legacy/giacenze-taglio'
-import { decodificaDecimaleSql, decodificaNumeroIt } from '../../../domain/migrazione/legacy/numero-it'
+import {
+  decodificaDecimaleSql,
+  decodificaNumeroIt,
+} from '../../../domain/migrazione/legacy/numero-it'
 import { dataValida } from '../../../domain/migrazione/legacy/risultato'
 import {
   RecordCorpoComune,
@@ -146,7 +149,9 @@ function senzaRiga(r: object): Record<string, unknown> {
 
 function protocolloDi(r: RecordMovimento): { registro: string | null; protocollo: string | null } {
   const p = r.registri.find(x => x.protocollo !== null)
-  return p ? { registro: p.registro.slice(0, 20), protocollo: String(p.protocollo) } : { registro: null, protocollo: null }
+  return p
+    ? { registro: p.registro.slice(0, 20), protocollo: String(p.protocollo) }
+    : { registro: null, protocollo: null }
 }
 
 function controparteMovimento(r: RecordCorpoComune): string | null {
@@ -212,7 +217,8 @@ async function righeCorpo(
     let registro: string | null = null
     let protocollo: string | null = null
     if (dec && dec.tabella === 'MOVIMENTI') ({ registro, protocollo } = protocolloDi(dec))
-    if (dec && dec.tabella === 'FORMULARI') protocollo = dec.formu !== '' ? dec.formu.slice(0, 40) : null
+    if (dec && dec.tabella === 'FORMULARI')
+      protocollo = dec.formu !== '' ? dec.formu.slice(0, 40) : null
     out.push({
       tabella,
       cod,

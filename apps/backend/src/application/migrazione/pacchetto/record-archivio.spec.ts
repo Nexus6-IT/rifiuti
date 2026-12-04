@@ -154,7 +154,9 @@ describe('I11: record dei documenti d archivio (file del cliente, non ricostruit
     rifiutaDoc({ nomeFile: 'a\\b.xml' }, 'NOME')
     rifiutaDoc({ nomeFile: '' }, 'NOME')
     rifiutaDoc({ annoRiferimento: 1980 }, 'ANNO')
-    expect(() => validaRecordDocumentoArchivio({ ...documento(), annoRiferimento: null })).not.toThrow()
+    expect(() =>
+      validaRecordDocumentoArchivio({ ...documento(), annoRiferimento: null })
+    ).not.toThrow()
   })
 
   it('forma: chiavi in piu', () => {

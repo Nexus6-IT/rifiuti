@@ -1,7 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { Type } from 'class-transformer'
 import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator'
-import { TABELLE_ARCHIVIO, TabellaArchivio } from '../../../application/migrazione/pacchetto/record-archivio'
+import {
+  TABELLE_ARCHIVIO,
+  TabellaArchivio,
+} from '../../../application/migrazione/pacchetto/record-archivio'
 
 /** Filtri della ricerca nell'archivio di un anno precedente (sola lettura). */
 export class RicercaArchivioDto {

@@ -29,6 +29,14 @@ describe('I11 T4: CSV dell archivio (separatore ;, UTF-8, decimali con la virgol
 
   it('righe: intestazione e dati con CRLF, e il separatore e il punto e virgola', () => {
     expect(SEPARATORE_CSV).toBe(';')
-    expect(righeCsv(['a', 'b'], [['1', 'x;y'], [null, 2.5]])).toBe('a;b\r\n1;"x;y"\r\n;2,5\r\n')
+    expect(
+      righeCsv(
+        ['a', 'b'],
+        [
+          ['1', 'x;y'],
+          [null, 2.5],
+        ]
+      )
+    ).toBe('a;b\r\n1;"x;y"\r\n;2,5\r\n')
   })
 })

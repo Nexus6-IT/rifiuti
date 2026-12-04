@@ -31,7 +31,7 @@ WW00012026/
 | `hashStaging` | SHA-256 del `manifest.json` dello staging d'origine |
 | `hashMappa` | impronta canonica della mappa (SHA-256 del JSON con chiavi ordinate e senza spazi) |
 | `creatoIl` | istante ISO 8601 |
-| `file[]` | `{ ambito, fase, file, righe, sha256 }`: `ambito` fra `ANAGRAFICHE`, `REGISTRO`, `GIACENZE`, `FIR`; `file` solo il nome; `righe` = righe non vuote; `sha256` = byte del file |
+| `file[]` | `{ ambito, fase, file, righe, sha256 }`: `ambito` fra `ANAGRAFICHE`, `REGISTRO`, `GIACENZE`, `FIR`, `ARCHIVIO`; `file` solo il nome; `righe` = righe non vuote; `sha256` = byte del file |
 
 Un file JSON Lines per fase: una riga = un oggetto JSON (UTF-8, `\n`, U+2028/2029 escapati) nella
 forma dei modelli di WasteFlow, con `legacyKey` (stesse chiavi di `chiavi-legacy.ts`).
@@ -295,3 +295,43 @@ di `--verifica` (tenant della mappa, riferimenti della mappa, collisioni con dit
 duplicati di P.IVA o codice fiscale dentro il pacchetto `DUPLICATO_NEL_PACCHETTO`): con un
 bloccante esce 2 senza lotto. `prepara` scarta le righe CLIFOR che condividono P.IVA o codice
 fiscale con una gia' scritta (`DITTA_DUPLICATA`).
+
+### Ambito `ARCHIVIO` (I11): anni precedenti al taglio, sola consultazione
+
+`migrazione:prepara --archivio [--documenti <cartella>]` prepara, da uno staging di un anno PRECEDENTE al
+taglio, un pacchetto che non crea nulla di vivo: niente anagrafiche, FIR, registro o giacenze. Si carica con
+`migrazione:carica --ambito ARCHIVIO` (nessun `--operatore`) e finisce in tre tabelle insert-only
+(`archivi_importati`, `righe_archivio_importato`, `documenti_archivio_importato`). La mappa dell'anno puo'
+avere `registri`, `unitaLocali`, `causali` e `agganci` vuoti.
+
+Una fase per tabella sorgente, nome del file `archivio-<fase>.jsonl`:
+
+| Fase | Tabella sorgente | Chiave (`cod`) |
+|---|---|---|
+| `movimenti` | `MOVIMENTI` | `COD` |
+| `formulari` | `FORMULARI` | `COD` |
+| `ren-registrazioni` | `RENregistrazioni` | `REGISTRO\|PROTOCOLLO` |
+| `giacenze-fine-anno` | `MOVIMENTI` + `[GIACENZE RIFIUTI]` | `magazzino\|CER 6 cifre\|stato fisico o -`, al 31/12 |
+| `mudaz`, `mudterzi` | `MUDAZ`, `MUDTERZI` (database MUD, `estrai --database-mud`) | `COD` |
+| `documenti` | file del cliente | impronta SHA-256 |
+
+Record di riga: `{ tabella, cod, data, protocollo, registro, cer, causale, quantitaKg, controparte, dati }`.
+`dati.campi` ha tutte le colonne non vuote del gestionale precedente; per `MOVIMENTI` e `FORMULARI`
+`dati.decodificato` e' il record decodificato e `dati.scarto` il motivo per cui il decodificatore non
+l'ha interpretato (la riga entra lo stesso: l'archivio e' una copia). Si escludono, contandole nel
+rapporto, solo le righe senza chiave o con chiave ripetuta (la prima vince).
+
+Record di documento: `{ tipo (MUD_TELEMATICO|RICEVUTA|ALTRO), annoRiferimento, nomeFile, mime, dimensione,
+sha256, contenutoBase64 }`. I byte sono quelli del file del cliente (mai ricostruiti); il server ricalcola
+impronta e dimensione. Tetto di 20 MB per file, mime `application/pdf|xml`, `text/xml`, `application/zip`,
+`text/plain`.
+
+Lo stesso anno gia' caricato con un pacchetto diverso (impronta del manifest diversa) e' un bloccante di
+`--verifica`: l'archivio e' insert-only, un contenuto diverso si carica solo dopo l'annullamento del
+lotto (I10). Lo stesso pacchetto e' una riesecuzione e salta cio' che c'e' gia'.
+
+Dal database: `GET /archivio-importato/anni`, `.../:archivioId/righe` (ricerca per CER, data, protocollo,
+controparte), `.../righe/:id`, `.../:archivioId/documenti`, `.../documenti/:id/contenuto` e
+`.../:archivioId/pacchetto` (ZIP: `csv/<fase>.csv` con separatore `;`, `registro/registro-<anno>-parte-NN.pdf`,
+`documenti/...` e `manifest.json` con SHA-256 e dimensione di ogni file e l'impronta del pacchetto caricato).
+Solo GET, ruoli ADMIN e OPERATOR (e il super admin con un'azienda selezionata), modulo `registro`.

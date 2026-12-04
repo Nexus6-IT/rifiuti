@@ -290,7 +290,9 @@ export class CaricaPacchettoService {
       SELECT count(*)::bigint AS n FROM "archivi_importati"
       WHERE "tenant_id" = ${r.tenantId}::uuid AND "archivio" = ${r.pacchetto.manifest.archivio}
         AND "hash_pacchetto" <> ${r.pacchetto.hashManifest}`
-    return Number(x.n) > 0 ? [{ codice: 'ARCHIVIO_GIA_CARICATO_DIVERSO', conteggio: Number(x.n) }] : []
+    return Number(x.n) > 0
+      ? [{ codice: 'ARCHIVIO_GIA_CARICATO_DIVERSO', conteggio: Number(x.n) }]
+      : []
   }
 
   /** Registri, sedi, unita' locali, causali e agganci della mappa devono esistere nell'azienda. */

@@ -152,7 +152,12 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
       cerCode: '15 01 01',
       alla: new Date('2026-12-31T12:00:00Z'),
     })
-    return JSON.stringify([{ h: mov.h, n: String(mov.n) }, String(trasm.n), conteggi, g.saldoComplessivoKg])
+    return JSON.stringify([
+      { h: mov.h, n: String(mov.n) },
+      String(trasm.n),
+      conteggi,
+      g.saldoComplessivoKg,
+    ])
   }
 
   beforeAll(async () => {
@@ -256,7 +261,9 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
     expect(await eseguiCli(argomenti(az, p), secondo.u, servizio)).toBe(0)
     expect(secondo.out.join('\n')).toMatch(/inserite: 0; saltate: \d+/)
     expect(await owner.rigaArchivioImportato.count({ where: { tenantId: az.tenantId } })).toBe(34)
-    expect(await owner.documentoArchivioImportato.count({ where: { tenantId: az.tenantId } })).toBe(2)
+    expect(await owner.documentoArchivioImportato.count({ where: { tenantId: az.tenantId } })).toBe(
+      2
+    )
     expect(await owner.archivioImportato.count({ where: { tenantId: az.tenantId } })).toBe(1)
   })
 
@@ -329,7 +336,9 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
       dati: {},
     }
     const u1 = uscita()
-    expect(await eseguiCli(argomenti(az, await scrivi('movimenti', [riga])), u1.u, servizio)).toBe(2)
+    expect(await eseguiCli(argomenti(az, await scrivi('movimenti', [riga])), u1.u, servizio)).toBe(
+      2
+    )
     expect(u1.err.join('\n')).toContain('RIGA_NON_VALIDA')
     const doc = {
       tipo: 'MUD_TELEMATICO',

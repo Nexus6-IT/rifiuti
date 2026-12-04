@@ -287,8 +287,7 @@ export async function estraiStaging(
       nome: t.nome,
       colonne: colonne.map(c => c.nome),
       righe: (async function* () {
-        for await (const valori of da.leggiRighe(select))
-          yield redigiRiga(t.nome, colonne, valori)
+        for await (const valori of da.leggiRighe(select)) yield redigiRiga(t.nome, colonne, valori)
       })(),
     })
   }

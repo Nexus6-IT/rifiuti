@@ -42,7 +42,9 @@ describe('ArchivioImportatoController', () => {
           reflector.get<string[]>(ROLES_KEY, ArchivioImportatoController)
         expect([n, ruoli]).toEqual([n, ['SUPER_ADMIN', 'ADMIN', 'OPERATOR']])
       }
-      expect(Reflect.getMetadata(RICHIEDE_MODULO, ArchivioImportatoController)).toEqual(['registro'])
+      expect(Reflect.getMetadata(RICHIEDE_MODULO, ArchivioImportatoController)).toEqual([
+        'registro',
+      ])
     })
   })
 
@@ -69,7 +71,12 @@ describe('ArchivioImportatoController', () => {
           contenuto: Buffer.from('PK'),
         }),
       }
-      const logger: any = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+      const logger: any = {
+        setContext: jest.fn(),
+        info: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      }
       const ref = await Test.createTestingModule({
         controllers: [ArchivioImportatoController],
         providers: [
@@ -83,7 +90,11 @@ describe('ArchivioImportatoController', () => {
           canActivate: (ctx: ExecutionContext) => {
             const req = ctx.switchToHttp().getRequest()
             const senza = !!req.headers['x-senza-azienda']
-            req.user = { id: 'utente-1', tenantId: senza ? undefined : 'altro-tenant-del-token', role: ruolo }
+            req.user = {
+              id: 'utente-1',
+              tenantId: senza ? undefined : 'altro-tenant-del-token',
+              role: ruolo,
+            }
             if (!senza) req.tenantId = TENANT
             return true
           },
@@ -114,18 +125,16 @@ describe('ArchivioImportatoController', () => {
     })
 
     it('GET righe: filtri e paginazione passano al servizio come numeri', async () => {
-      const r = await http()
-        .get(`/archivio-importato/${A}/righe`)
-        .query({
-          tabella: 'MOVIMENTI',
-          da: '2022-01-01',
-          a: '2022-12-31',
-          cer: '15 01 01',
-          protocollo: '12',
-          controparte: 'rossi',
-          pagina: '2',
-          dimensione: '25',
-        })
+      const r = await http().get(`/archivio-importato/${A}/righe`).query({
+        tabella: 'MOVIMENTI',
+        da: '2022-01-01',
+        a: '2022-12-31',
+        cer: '15 01 01',
+        protocollo: '12',
+        controparte: 'rossi',
+        pagina: '2',
+        dimensione: '25',
+      })
       expect(r.status).toBe(200)
       expect(servizio.cerca).toHaveBeenCalledWith(TENANT, A, {
         tabella: 'MOVIMENTI',
@@ -154,7 +163,9 @@ describe('ArchivioImportatoController', () => {
     })
 
     it('id non UUID: 400', async () => {
-      expect((await http().get('/archivio-importato/x/righe').query({ tabella: 'MUDAZ' })).status).toBe(400)
+      expect(
+        (await http().get('/archivio-importato/x/righe').query({ tabella: 'MUDAZ' })).status
+      ).toBe(400)
       expect((await http().get('/archivio-importato/righe/x')).status).toBe(400)
       expect((await http().get('/archivio-importato/x/documenti')).status).toBe(400)
     })
@@ -186,9 +197,12 @@ describe('ArchivioImportatoController', () => {
       expect(servizio.esportaPacchetto).toHaveBeenCalledWith(TENANT, A)
     })
 
-    it.each([['POST'], ['PUT'], ['PATCH'], ['DELETE']])('%s: nessuna rotta di scrittura (404)', async metodo => {
-      const r = await (http() as any)[metodo.toLowerCase()](`/archivio-importato/${A}/righe`)
-      expect(r.status).toBe(404)
-    })
+    it.each([['POST'], ['PUT'], ['PATCH'], ['DELETE']])(
+      '%s: nessuna rotta di scrittura (404)',
+      async metodo => {
+        const r = await (http() as any)[metodo.toLowerCase()](`/archivio-importato/${A}/righe`)
+        expect(r.status).toBe(404)
+      }
+    )
   })
 })

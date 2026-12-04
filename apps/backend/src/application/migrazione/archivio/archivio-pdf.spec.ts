@@ -1,4 +1,8 @@
-import { definizioneRegistroArchivio, generaPdfRegistro, RigaRegistroArchivio } from './archivio-pdf'
+import {
+  definizioneRegistroArchivio,
+  generaPdfRegistro,
+  RigaRegistroArchivio,
+} from './archivio-pdf'
 
 const riga = (n: number): RigaRegistroArchivio => ({
   protocollo: String(n),

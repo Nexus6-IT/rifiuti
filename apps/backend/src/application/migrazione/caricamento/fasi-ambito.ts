@@ -386,7 +386,8 @@ export const FASI_AMBITO: Readonly<Record<AmbitoPacchetto, ReadonlyArray<Definiz
       inserisciBlocco: inserisciFir,
       collisioni: collisioniFir,
     } satisfies DefinizioneFase<RecordFir>,
-  ],  ARCHIVIO: [
+  ],
+  ARCHIVIO: [
     ...FASI_ARCHIVIO.map(
       ({ fase, tabella }): DefinizioneFase<RecordRigaArchivio> => ({
         nome: fase,
