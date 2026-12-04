@@ -977,7 +977,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   (onClick)="scaricaXfirRentri(f)"
                   data-testid="fir-detail-rentri-scarica-xfir"
                   [attr.aria-label]="
-                    'Scarica l'xFIR del formulario RENTRI del FIR ' + (f.numeroProgressivo || f.id)
+                    'Scarica xFIR del formulario RENTRI del FIR ' + (f.numeroProgressivo || f.id)
                   "
                 />
                 <p-button
@@ -989,7 +989,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   (onClick)="validaXfirRentri(f)"
                   data-testid="fir-detail-rentri-valida-xfir"
                   [attr.aria-label]="
-                    'Fai validare all'ente l'xFIR del FIR ' + (f.numeroProgressivo || f.id)
+                    'Fai validare xFIR dall ente per il FIR ' + (f.numeroProgressivo || f.id)
                   "
                 />
                 <p-button
