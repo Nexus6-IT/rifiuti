@@ -4,6 +4,7 @@ import { Archivio } from '../stato/archivio'
 import { numeroFirValido } from '../dominio/numero-fir'
 import { inviaProblemDetails } from '../errori/problem-details'
 import { validaAsicE } from '../xfir/validatore-asice'
+import { costruisciXfirFake } from '../xfir/costruisci-xfir-fake'
 
 const AUDIENCE = process.env.RENTRI_AUDIENCE ?? 'rentrigov.demo.api'
 const PREFISSO = '/formulari/v1.0'
@@ -96,6 +97,49 @@ export function registraRotteXfir(app: FastifyInstance, archivio: Archivio): voi
       .header('Location', `${PREFISSO}/${id}/status`)
       .send({ transazione_id: id })
   })
+
+  // GET /{numero_fir}/xfir (formulari.yaml righe 2625-2680, "Download xFIR"): SINCRONO, `DownloadableBaseResponse`.
+  // La fake costruisce un container ASiC-E valido (che passa `validaAsicE`) il cui documento porta stato e versione
+  // del formulario: a ogni firma l'xFIR cambia. `identificativo_destinatario` (max 20) lo rende parziale.
+  app.get<{ Params: { identificativo: string }; Querystring: { identificativo_destinatario?: string } }>(
+    `${PREFISSO}/:identificativo/xfir`,
+    async (richiesta, risposta) => {
+      if (!(await autentica(richiesta, risposta, archivio))) return
+
+      const numeroFir = richiesta.params.identificativo
+      if (!numeroFirValido(numeroFir)) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Numero FIR non valido',
+          detail: `'${numeroFir}' non rispetta il pattern numero_fir del contratto.`,
+        })
+      }
+
+      const destinatario = richiesta.query?.identificativo_destinatario
+      if (destinatario !== undefined && (destinatario.length === 0 || destinatario.length > 20)) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Modello dati non valido',
+          detail: "'identificativo_destinatario' deve essere di 1-20 caratteri.",
+        })
+      }
+
+      const formulario = archivio.leggiFormulario(numeroFir)
+      if (!formulario) {
+        return inviaProblemDetails(risposta, 404, { title: 'Formulario non trovato' })
+      }
+
+      const contenuto = await costruisciXfirFake({
+        numeroFir,
+        stato: formulario.stato,
+        versione: formulario.versione,
+        identificativoDestinatario: destinatario,
+      })
+      return {
+        nome_file: `xFIR-${numeroFir}.zip`,
+        mime: 'application/zip',
+        content: contenuto.toString('base64'),
+      }
+    }
+  )
 
   app.post<{ Params: { identificativo: string }; Body: { num_iscr_sito?: unknown; xfir?: unknown } }>(
     `${PREFISSO}/:identificativo/xfir`,

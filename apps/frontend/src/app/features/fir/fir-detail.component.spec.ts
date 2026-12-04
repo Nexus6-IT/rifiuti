@@ -116,6 +116,9 @@ describe('FirDetailComponent', () => {
       'verificaNuovoDestinatario',
       'firmaNuovoDestinatario',
       'destinatariSuccessivi',
+      'scaricaXfir',
+      'xfirVersioni',
+      'validaXfir',
       'eventi',
       'ultimoTrasporto',
     ])
@@ -127,6 +130,8 @@ describe('FirDetailComponent', () => {
     )
     // FIR in viaggio P8: default senza destinatari successivi.
     rentriFirLifecycleService.destinatariSuccessivi.and.returnValue(of({ destinatari: [] }))
+    // FIR in viaggio P9: default senza xFIR archiviato.
+    rentriFirLifecycleService.xfirVersioni.and.returnValue(of([]))
     rentriFirLifecycleService.ultimoTrasporto.and.returnValue(of({ trasporto: null }))
     rentriFirLifecycleService.elencaAllegati.and.returnValue(of([]))
     // FIR in viaggio P1: default senza firma in attesa (nessun banner).
@@ -1499,6 +1504,144 @@ describe('FirDetailComponent', () => {
 
       expect(() => component.scaricaPdfRentri(firLegatoRentri)).not.toThrow()
       expect(component['pdfScaricamentoInCorso']()).toBe(false)
+    })
+
+    describe('xFIR (FIR in viaggio P9)', () => {
+      const versione = (extra: Record<string, unknown> = {}) => ({
+        id: 'x1',
+        numeroFir: 'BCDFG000001BC',
+        sha256: 'a'.repeat(64),
+        dimensione: 2048,
+        nomeFile: 'xFIR.zip',
+        statoFormulario: 'Accettato',
+        scaricatoIl: '2026-12-04T10:00:00.000Z',
+        origine: 'AUTOMATICO' as const,
+        validazione: null,
+        ...extra,
+      })
+
+      it('mostra il pulsante «Scarica xFIR» e l elenco delle versioni archiviate con l esito della validazione', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.xfirVersioni.and.returnValue(
+          of([
+            versione(),
+            versione({
+              id: 'x2',
+              validazione: {
+                valido: false,
+                messaggi: [{ codice_messaggio: 'firma non valida' }],
+                validatoIl: '2026-12-04T11:00:00.000Z',
+              },
+            }),
+          ])
+        )
+        fixture.detectChanges()
+        const html: HTMLElement = fixture.nativeElement
+        expect(html.querySelector('[data-testid="fir-detail-rentri-scarica-xfir"]')).toBeTruthy()
+        expect(html.querySelector('[data-testid="fir-detail-rentri-valida-xfir"]')).toBeTruthy()
+        const sezione = html.querySelector('[data-testid="fir-detail-xfir"]')
+        expect(sezione).toBeTruthy()
+        expect(sezione!.textContent).toContain('non ancora validato dall')
+        expect(sezione!.textContent).toContain('rifiutato dall')
+        expect(sezione!.textContent).toContain('firma non valida')
+        expect(sezione!.textContent).toContain('2,0 KB')
+      })
+
+      it('senza versioni archiviate la sezione non compare', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        expect(fixture.nativeElement.querySelector('[data-testid="fir-detail-xfir"]')).toBeNull()
+      })
+
+      it('scarica l xFIR come Blob con il nome dell ente e ricarica le versioni', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        const headers = new Map([['content-disposition', 'attachment; filename="xFIR-BCDFG.zip"']])
+        rentriFirLifecycleService.scaricaXfir.and.returnValue(
+          of({
+            status: 200,
+            body: new Blob(['PK']),
+            headers: { get: (n: string) => headers.get(n) ?? null },
+          } as any)
+        )
+        const anchor = { click: jasmine.createSpy('click'), href: '', download: '' }
+        spyOn(document, 'createElement').and.returnValue(anchor as unknown as HTMLAnchorElement)
+        spyOn(window.URL, 'createObjectURL').and.returnValue('blob:x')
+        spyOn(window.URL, 'revokeObjectURL')
+        rentriFirLifecycleService.xfirVersioni.calls.reset()
+
+        component.scaricaXfirRentri(firLegatoRentri)
+
+        expect(rentriFirLifecycleService.scaricaXfir).toHaveBeenCalledWith('fir-1')
+        expect(anchor.download).toBe('xFIR-BCDFG.zip')
+        expect(anchor.click).toHaveBeenCalled()
+        expect(rentriFirLifecycleService.xfirVersioni).toHaveBeenCalledWith('fir-1')
+        expect(component['xfirScaricamentoInCorso']()).toBe(false)
+      })
+
+      it('errore di scaricamento: messaggio leggibile, nessun download, pulsante di nuovo attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.scaricaXfir.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: { codice: 'XFIR_NON_TROVATO', message: "L'ente non trova il formulario" },
+          }))
+        )
+        spyOn(window.URL, 'createObjectURL')
+        expect(() => component.scaricaXfirRentri(firLegatoRentri)).not.toThrow()
+        expect(window.URL.createObjectURL).not.toHaveBeenCalled()
+        expect(component['xfirScaricamentoInCorso']()).toBe(false)
+      })
+
+      it('valida: esito valido ricarica le versioni e non mostra errori', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.validaXfir.and.returnValue(
+          of({ valido: true, messaggi: [], scaricatoOra: false, xfir: versione() })
+        )
+        rentriFirLifecycleService.xfirVersioni.calls.reset()
+        component.validaXfirRentri(firLegatoRentri)
+        expect(rentriFirLifecycleService.validaXfir).toHaveBeenCalledWith('fir-1')
+        expect(rentriFirLifecycleService.xfirVersioni).toHaveBeenCalledWith('fir-1')
+        expect(component['xfirValidazioneInCorso']()).toBe(false)
+      })
+
+      it('valida: l ente rifiuta l xFIR, oppure la validazione non conclude (409): nessuna eccezione, pulsante attivo', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        rentriFirLifecycleService.validaXfir.and.returnValue(
+          of({
+            valido: false,
+            messaggi: [{ codice_messaggio: 'firma non valida' }],
+            scaricatoOra: false,
+            xfir: versione(),
+          })
+        )
+        expect(() => component.validaXfirRentri(firLegatoRentri)).not.toThrow()
+        rentriFirLifecycleService.validaXfir.and.returnValue(
+          throwError(() => ({ status: 409, error: { codice: 'XFIR_VALIDAZIONE_NON_CONCLUSA' } }))
+        )
+        expect(() => component.validaXfirRentri(firLegatoRentri)).not.toThrow()
+        expect(component['xfirValidazioneInCorso']()).toBe(false)
+      })
+
+      it('un VIEWER non vede i pulsanti xFIR e non carica le versioni', () => {
+        setup({ role: 'VIEWER' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        rentriFirLifecycleService.xfirVersioni.calls.reset()
+        fixture.detectChanges()
+        expect(
+          fixture.nativeElement.querySelector('[data-testid="fir-detail-rentri-scarica-xfir"]')
+        ).toBeNull()
+        expect(rentriFirLifecycleService.xfirVersioni).not.toHaveBeenCalled()
+      })
     })
 
     it("'Aggiorna lo stato' chiama /azioni ESPLICITAMENTE (azione utente) e ricarica il FIR", () => {

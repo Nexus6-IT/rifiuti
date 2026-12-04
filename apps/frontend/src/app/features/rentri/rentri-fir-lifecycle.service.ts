@@ -180,6 +180,41 @@ export interface DestinatarioSuccessivoFir {
   creatoIl: string
 }
 
+/** Messaggio di validazione dell'ente su un xFIR (forma del contratto). */
+export interface MessaggioValidazioneXfir {
+  campo?: string
+  tipo?: string
+  codice_messaggio?: string
+}
+
+/** Una versione dell'xFIR archiviata (FIR in viaggio, P9): mai il contenuto, quello si scarica a parte. */
+export interface XfirVersione {
+  id: string
+  numeroFir: string
+  sha256: string
+  dimensione: number
+  nomeFile: string | null
+  /** Stato del formulario presso l'ente all'ultimo download di questa versione. */
+  statoFormulario: string | null
+  scaricatoIl: string
+  origine: 'AUTOMATICO' | 'MANUALE'
+  /** `null` se l'ente non l'ha ancora validata. */
+  validazione: {
+    valido: boolean
+    messaggi: MessaggioValidazioneXfir[]
+    validatoIl: string | null
+  } | null
+}
+
+/** Esito di `POST /rentri/fir/:id/xfir/valida`. */
+export interface EsitoValidazioneXfir {
+  valido: boolean
+  messaggi: MessaggioValidazioneXfir[]
+  /** L'xFIR non era in archivio ed e' stato scaricato prima di validarlo. */
+  scaricatoOra: boolean
+  xfir: XfirVersione
+}
+
 /**
  * Corpo di `POST /rentri/fir/:id/trasbordo-parziale` (FIR in viaggio, P7). Il soggetto che invia e' sempre l'azienda
  * selezionata. I dati di trasporto e di colli del FIGLIO sono facoltativi: con tutti nasce pronto per la firma.
@@ -605,5 +640,26 @@ export class RentriFirLifecycleService {
       responseType: 'blob',
       observe: 'response',
     })
+  }
+
+  /**
+   * Scarica l'xFIR dall'ente (il backend lo archivia e fa da tramite: nessun redirect al portale RENTRI). Risposta
+   * come `Blob` + intestazioni, per il nome del file.
+   */
+  scaricaXfir(firId: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.API_URL}/${firId}/xfir`, {
+      responseType: 'blob',
+      observe: 'response',
+    })
+  }
+
+  /** Versioni dell'xFIR archiviate (dalla piu' recente): sola lettura locale, nessuna chiamata all'ente. */
+  xfirVersioni(firId: string): Observable<XfirVersione[]> {
+    return this.http.get<XfirVersione[]>(`${this.API_URL}/${firId}/xfir/versioni`)
+  }
+
+  /** Fa validare all'ente l'ultimo xFIR archiviato (lo scarica prima se manca). */
+  validaXfir(firId: string): Observable<EsitoValidazioneXfir> {
+    return this.http.post<EsitoValidazioneXfir>(`${this.API_URL}/${firId}/xfir/valida`, {})
   }
 }

@@ -48,6 +48,7 @@ import {
   AllegatoFirRentri,
   AzioneRentri,
   DestinatarioSuccessivoFir,
+  XfirVersione,
   EsitoFirmaRemota,
   EventoFirRentri,
   LegamiTrasbordoParziale,
@@ -969,6 +970,29 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   "
                 />
                 <p-button
+                  label="Scarica xFIR"
+                  icon="pi pi-download"
+                  [outlined]="true"
+                  [loading]="xfirScaricamentoInCorso()"
+                  (onClick)="scaricaXfirRentri(f)"
+                  data-testid="fir-detail-rentri-scarica-xfir"
+                  [attr.aria-label]="
+                    'Scarica l\'xFIR del formulario RENTRI del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+                <p-button
+                  label="Valida xFIR"
+                  icon="pi pi-verified"
+                  [outlined]="true"
+                  severity="secondary"
+                  [loading]="xfirValidazioneInCorso()"
+                  (onClick)="validaXfirRentri(f)"
+                  data-testid="fir-detail-rentri-valida-xfir"
+                  [attr.aria-label]="
+                    'Fai validare all\'ente l\'xFIR del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+                <p-button
                   label="Aggiorna lo stato"
                   icon="pi pi-refresh"
                   [outlined]="true"
@@ -1065,6 +1089,46 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               } @empty {
                 <li class="allegati-vuoto" data-testid="fir-detail-storico-vuoto">
                   Nessuna operazione inviata da WasteFlow.
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <!-- xFIR archiviato (FIR in viaggio, P9): una riga per versione, con l'esito della validazione dell'ente -->
+        @if (xfirVersioni().length > 0) {
+          <section
+            class="surface-card detail-section"
+            aria-label="xFIR archiviato"
+            data-testid="fir-detail-xfir"
+          >
+            <h2 class="section-title">xFIR archiviato</h2>
+            <p class="text-tertiary">
+              L'xFIR cambia a ogni firma: qui restano le versioni scaricate dall'ente.
+            </p>
+            <ul>
+              @for (v of xfirVersioni(); track v.id) {
+                <li [attr.data-testid]="'fir-detail-xfir-versione-' + v.id">
+                  {{ v.scaricatoIl | date: 'dd/MM/yyyy HH:mm' }}
+                  @if (v.statoFormulario) {
+                    — stato {{ v.statoFormulario }}
+                  }
+                  — {{ formattaDimensioneXfir(v.dimensione) }}
+                  ({{ v.origine === 'AUTOMATICO' ? "scaricato in automatico" : "scaricato da te" }}) —
+                  @if (v.validazione === null) {
+                    <span class="text-tertiary">non ancora validato dall'ente</span>
+                  } @else if (v.validazione.valido) {
+                    <strong>validato dall'ente</strong>
+                  } @else {
+                    <strong>rifiutato dall'ente in validazione</strong>
+                    @if (v.validazione.messaggi.length > 0) {
+                      <ul>
+                        @for (m of v.validazione.messaggi; track $index) {
+                          <li>{{ m.codice_messaggio || m.campo || 'errore non specificato' }}</li>
+                        }
+                      </ul>
+                    }
+                  }
                 </li>
               }
             </ul>
@@ -2516,6 +2580,10 @@ export class FirDetailComponent implements OnInit {
 
   // --- Stampa PDF e aggiornamento dello stato (R3 Task 7) ---
   protected readonly pdfScaricamentoInCorso = signal(false)
+  /** xFIR (P9): scaricamento e validazione in corso, e versioni archiviate. */
+  protected readonly xfirScaricamentoInCorso = signal(false)
+  protected readonly xfirValidazioneInCorso = signal(false)
+  protected readonly xfirVersioni = signal<XfirVersione[]>([])
   protected readonly aggiornamentoStatoInCorso = signal(false)
 
   // --- Azioni disponibili da RENTRI, pilotano i pulsanti del ciclo di vita (R3 Task 8) ---
@@ -2573,6 +2641,12 @@ export class FirDetailComponent implements OnInit {
           })
         } else {
           this.destinatariSuccessivi.set([])
+        }
+        // xFIR archiviato (P9): sola lettura locale (silenzioso se fallisce).
+        if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
+          this.caricaXfirVersioni(fir.id)
+        } else {
+          this.xfirVersioni.set([])
         }
         if (!!fir.rentriNumeroFir && this.canManageRENTRI()) {
           this.rentriFirLifecycleService.azioniDisponibili(fir.id).subscribe({
@@ -4741,6 +4815,87 @@ export class FirDetailComponent implements OnInit {
         })
       },
     })
+  }
+
+  /**
+   * Scarica l'xFIR: il backend lo prende dall'ente, ne archivia la versione e fa da TRAMITE (mai un redirect al
+   * portale RENTRI). Il file arriva come `Blob` e si scarica dentro WasteFlow.
+   */
+  scaricaXfirRentri(fir: FIR): void {
+    this.xfirScaricamentoInCorso.set(true)
+    this.rentriFirLifecycleService.scaricaXfir(fir.id).subscribe({
+      next: risposta => {
+        this.xfirScaricamentoInCorso.set(false)
+        if (!risposta.body) {
+          this.messageService.add({
+            severity: 'info',
+            summary: 'xFIR non disponibile',
+            detail: "L'ente non ha ancora restituito un xFIR per questo formulario.",
+          })
+          return
+        }
+        const nomeFile = this.estraiNomeFileDaContentDisposition(
+          risposta.headers.get('content-disposition')
+        )
+        this.avviaDownloadBlob(risposta.body, nomeFile ?? `xFIR-${fir.numeroProgressivo || fir.id}.zip`)
+        this.caricaXfirVersioni(fir.id)
+      },
+      error: err => {
+        this.xfirScaricamentoInCorso.set(false)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, "Errore nello scaricamento dell'xFIR da RENTRI"),
+        })
+      },
+    })
+  }
+
+  /** Fa validare all'ente l'ultimo xFIR archiviato e mostra l'esito (e i messaggi dell'ente se lo rifiuta). */
+  validaXfirRentri(fir: FIR): void {
+    this.xfirValidazioneInCorso.set(true)
+    this.rentriFirLifecycleService.validaXfir(fir.id).subscribe({
+      next: esito => {
+        this.xfirValidazioneInCorso.set(false)
+        this.caricaXfirVersioni(fir.id)
+        if (esito.valido) {
+          this.messageService.add({
+            severity: 'success',
+            summary: 'xFIR valido',
+            detail: "L'ente ha validato l'xFIR del formulario.",
+          })
+        } else {
+          const motivi = esito.messaggi
+            .map(m => m.codice_messaggio || m.campo)
+            .filter((m): m is string => !!m)
+            .join('; ')
+          this.messageService.add({
+            severity: 'warn',
+            summary: 'xFIR non valido',
+            detail: `L'ente ha rifiutato l'xFIR in validazione${motivi ? `: ${motivi}` : '.'}`,
+          })
+        }
+      },
+      error: err => {
+        this.xfirValidazioneInCorso.set(false)
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Errore',
+          detail: this.extractError(err, "Errore nella validazione dell'xFIR"),
+        })
+      },
+    })
+  }
+
+  private caricaXfirVersioni(firId: string): void {
+    this.rentriFirLifecycleService.xfirVersioni(firId).subscribe({
+      next: v => this.xfirVersioni.set(v),
+      error: () => this.xfirVersioni.set([]),
+    })
+  }
+
+  protected formattaDimensioneXfir(byte: number): string {
+    return byte < 1024 ? `${byte} byte` : `${(byte / 1024).toFixed(1).replace('.', ',')} KB`
   }
 
   private estraiNomeFileDaContentDisposition(header: string | null): string | null {

@@ -389,7 +389,7 @@ test né contro i messaggi di commit.
 | 4 | Legare **`sub`/`iss`** a un elenco di soggetti accreditati | **parziale** | Solo `sub` è confrontato con `soggetti-accreditati.ts`. `iss` è **richiesto ma mai verificato**: un token con `iss: "chiunque-mai-visto"` e `sub: "operatore-test"` è accettato (`{valido:true}`). In ModI l'`iss` è l'identità del fruitore ed è la chiave su cui l'ente applica il ban 423: resta una stringa libera. |
 | 5 | Copertura xFIR nei due versi (riferimento pendente, copertura vacua) | **chiuso** | `verificaCopertura` rifiuta i `Reference` verso file assenti e i container privi di XML; entrambi i casi di §3.5 sono ora invalidi. |
 | 6 | Verificare `DigestValue` e la firma crittografica | **parziale** | Digest e `SignatureValue` sono ora verificati davvero (casi negativi riprodotti). Restano tre buchi: (a) la firma è calcolata sui **byte grezzi** della sottostringa `<ds:SignedInfo>` — limite dichiarato, ma implica che qualunque differenza di serializzazione XML rispetto a un firmatario reale produca un falso negativo, e che la fake non sia confrontabile con un validatore ETSI; (b) **nessuna ancora di fiducia per il firmatario**: un certificato autofirmato a 1024 bit generato al momento produce `{valido:true}` — è lo stesso difetto di §3.4, spostato dal livello di autenticazione a quello della firma, cioè esattamente l'oggetto di P3; (c) `CanonicalizationMethod`/`SignatureMethod`/`DigestMethod` non sono né richiesti né letti: SHA-256 è assunto, e un `SignedInfo` che non li dichiara affatto (come quello prodotto dall'aiuto di test) è accettato. |
-| 7 | Esporre `POST /xfir/valida` e `/{numero_fir}/xfir` | **chiuso** | entrambe registrate: 202 + `TransazioneModel` uuid + `Location`; 400 `problem+json` su corpo non conforme a `ValidaXfirModel`/`UploadXfirModel`; esito consultabile via `/result` con `errore`/`validazione`. Restano fuori: `GET /{numero_fir}/xfir` (Download xFIR, **404 di rotta**) e la coerenza fra `numero_fir` del path e contenuto del container, richiesta dal contratto. |
+| 7 | Esporre `POST /xfir/valida` e `/{numero_fir}/xfir` | **chiuso** | entrambe registrate: 202 + `TransazioneModel` uuid + `Location`; 400 `problem+json` su corpo non conforme a `ValidaXfirModel`/`UploadXfirModel`; esito consultabile via `/result` con `errore`/`validazione`. Restano fuori: `GET /{numero_fir}/xfir` (Download xFIR, **404 di rotta** fino al 2026-12-04, poi esposto: v. §8.8) e la coerenza fra `numero_fir` del path e contenuto del container, richiesta dal contratto. |
 
 **Conteggio: 11 punti chiusi su 15, 4 parziali, 0 non chiusi.** Nessuno dei 15 è risultato «solo
 dichiarato»: ogni correzione ha un riscontro comportamentale, non solo un test verde.
@@ -826,6 +826,27 @@ stato.
 Da chiedere alla demo: lo stato dopo la firma dei dati del nuovo destinatario (qui `InserimentoAccettazione`, ipotesi
 dedotta); chi firma davvero quando a indicarlo e' il produttore; se la firma dei dati e quella dell'accettazione
 successiva siano due firme distinte (qui si'); cosa mostra il dettaglio per un destinatario successivo.
+
+### 8.8 Download xFIR (2026-12-04, FIR in viaggio, P9)
+
+`GET /formulari/v1.0/{numero_fir}/xfir` (formulari.yaml righe 2625-2680) era un **404 di rotta** (§5.2 punto 7): ora la
+fake lo espone. Sincrono, `DownloadableBaseResponse` (`nome_file`, `mime` `application/zip`, `content` base64).
+Il container ASiC-E (`src/xfir/costruisci-xfir-fake.ts`) contiene UN documento `formulario.xml` (numero FIR, stato,
+versione) e UNA firma XAdES detached RSA di prova che lo copre: **passa il validatore della fake** (`POST /xfir/valida`
+e `/{numero_fir}/xfir` di upload). I byte sono **deterministici** a stato e versione invariati (date dello ZIP fisse,
+firma PKCS#1 v1.5), e **cambiano con lo stato**: come l'xFIR vero, che cambia a ogni firma. 404 se il formulario non
+esiste, 400 per un numero FIR non conforme o un `identificativo_destinatario` oltre i 20 caratteri.
+
+`identificativo_destinatario` rende l'xFIR «parziale»: la fake aggiunge `filtro_destinatario` al documento ma **non
+filtra le firme davvero** e non verifica che l'identificativo sia di un destinatario del FIR.
+
+Divergenze: il contenuto non ha nulla del formulario vero (nessun dato di partenza, trasporto, firme per soggetto);
+firmatario unico e autofirmato (nessuna ancora di fiducia, N2); l'autorizzazione per soggetto (riga 2630) non e'
+modellata.
+
+Da chiedere alla demo: il nome e il contenuto reali dell'xFIR scaricato (struttura ASiC-E, quanti documenti, quante
+firme); se l'xFIR di un FIR non ancora firmato e' gia' disponibile o risponde 404/204; la dimensione tipica rispetto al
+limite di 3 MB; cosa restituisce `identificativo_destinatario` per un destinatario successivo.
 
 ## 9. Registri dell'operatore (2026-11-19, piano `2026-11-18-registro-eregi.md`, E1)
 
