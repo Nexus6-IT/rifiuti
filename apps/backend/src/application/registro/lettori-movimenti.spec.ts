@@ -190,6 +190,11 @@ const LETTORI: Record<string, { scelta: Scelta; motivo: string }> = {
     motivo:
       'legge per chiave primaria i movimenti della pagina (testa vigente e movimento fatturato) per confrontare quantita, CER e causale; nessun conteggio ne` ambito',
   },
+  'test-support/migrazione/annullamento-di-test.ts': {
+    scelta: 'tutte',
+    motivo:
+      'fixture degli spec Postgres di I10: conta i movimenti del lotto da annullare e le righe che la funzione cancella; non calcola nulla',
+  },
   'test-support/migrazione/movimento-importato.ts': {
     scelta: 'tutte',
     motivo:
