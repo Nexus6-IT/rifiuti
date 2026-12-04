@@ -250,6 +250,79 @@ describe('estraiStaging: catalogo esteso', () => {
   })
 })
 
+describe('estraiStaging: database MUD separato (I11)', () => {
+  let radice: string
+  beforeEach(async () => {
+    radice = await mkdtemp(join(tmpdir(), 'estrazione-mud-'))
+  })
+  afterEach(async () => {
+    await rm(radice, { recursive: true, force: true })
+  })
+
+  const sintetica = (
+    database: string,
+    soloMud: boolean,
+    permessi: string[] = ['SELECT']
+  ): SorgenteSql & { select: string[] } => {
+    const select: string[] = []
+    return {
+      database,
+      select,
+      permessiEffettivi: async () => permessi,
+      elencaColonne: async t =>
+        soloMud === (TABELLE_DOCUMENTATE.find(x => x.nome === t)?.database === 'MUD')
+          ? colonneDi(t)
+          : [],
+      leggiRighe: sql => {
+        select.push(sql)
+        const n = (sql.split(' FROM ')[0].match(/ AS \[/g) ?? []).length
+        return (async function* () {
+          yield Array.from({ length: n }, (_, i) => `v${i}`)
+        })()
+      },
+    }
+  }
+
+  it('con il database MUD estrae MUDAZ e MUDTERZI nello stesso staging, con le 53 colonne documentate', async () => {
+    const principale = sintetica('WW00012026', false)
+    const mud = sintetica('ww0001MU26', true)
+    const { manifest } = await estraiStaging(principale, radice, { sorgenteMud: mud })
+    expect(Object.keys(manifest.tabelle)).toEqual(expect.arrayContaining(['MUDAZ', 'MUDTERZI']))
+    expect(manifest.tabelle.MUDAZ.colonne).toHaveLength(colonneDi('MUDAZ').length)
+    expect(mud.select).toHaveLength(2)
+    expect(principale.select.some(s => s.includes('MUDAZ'))).toBe(false)
+    for (const sql of mud.select) expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP)\b/i)
+    const staging = await apriStaging(join(radice, 'WW00012026'))
+    expect(staging.ha('MUDAZ')).toBe(true)
+  })
+
+  it('anche il login del database MUD deve essere di sola lettura', async () => {
+    await expect(
+      estraiStaging(sintetica('WW00012026', false), radice, {
+        sorgenteMud: sintetica('ww0001MU26', true, ['SELECT', 'UPDATE']),
+      })
+    ).rejects.toMatchObject({ codice: 'LOGIN_CON_SCRITTURA' })
+  })
+
+  it('il database MUD deve chiamarsi ww<ditta>MU<aa> della stessa ditta e anno', async () => {
+    await expect(
+      estraiStaging(sintetica('WW00012026', false), radice, {
+        sorgenteMud: sintetica('ww0002MU26', true),
+      })
+    ).rejects.toMatchObject({ codice: 'DATABASE_NON_VALIDO' })
+    await expect(
+      estraiStaging(sintetica('WW00012026', false), radice, {
+        sorgenteMud: sintetica('ww0001MU25', true),
+      })
+    ).rejects.toMatchObject({ codice: 'DATABASE_NON_VALIDO' })
+  })
+
+  it('senza database MUD le tabelle MUD restano fuori (comportamento invariato)', async () => {
+    const { manifest } = await estraiStaging(sintetica('WW00012026', false), radice)
+    expect(Object.keys(manifest.tabelle)).not.toContain('MUDAZ')
+  })
+})
+
 describe('redigiRiga', () => {
   const colonne = colonneDi('VERSIS')
   const riga = (cod: string) => [cod, 'id', '1', '1', 'host', 'utente', 'pwd', 'licenza', '1']
