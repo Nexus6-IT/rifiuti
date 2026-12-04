@@ -23,13 +23,12 @@ Il mercato italiano dei software per la gestione dei rifiuti sta attraversando u
 
 ## 2. ANALISI COMPETITOR PRINCIPALI
 
-### 2.1 WinWaste (NICA / Gruppo Zucchetti)
+### 2.1 gestionale concorrente
 
 **Posizionamento:** Leader di mercato indiscusso
 
 #### Dati chiave
 - **Clienti attivi:** 2.500+ aziende
-- **Proprietario:** NICA Srl (dal 1988), acquisita da Zucchetti nel 2018
 - **Target:** Tutta la filiera (produttori, trasportatori, intermediari, smaltitori, recuperatori)
 
 #### Punti di forza
@@ -254,7 +253,7 @@ Pronto a dialogare con sistema RENTRI
 
 ## 3. MATRICE COMPARATIVA
 
-| **Feature / Competitor** | **WinWaste** | **Rifiutoo** | **Ambiente.it ECOS** | **QuiRifiutiPro** | **PrometeoRifiuti** |
+| **Feature / Competitor** | **gestionale concorrente** | **Rifiutoo** | **Ambiente.it ECOS** | **QuiRifiutiPro** | **PrometeoRifiuti** |
 |--------------------------|--------------|--------------|----------------------|-------------------|---------------------|
 | **FUNZIONALITA CORE** |
 | FIR Digitale | ✓✓✓ | ✓✓ | ✓✓✓ | ✓✓ | ✓✓ |
@@ -346,7 +345,7 @@ Pronto a dialogare con sistema RENTRI
 
 #### D. Economia circolare e tracciabilita End of Waste
 **Gap identificato:**
-- Solo WinWaste e Ambiente.it gestiscono End of Waste approfonditamente
+- Solo il gestionale concorrente e Ambiente.it gestiscono End of Waste approfonditamente
 - Mancanza strumenti per valorizzazione sottoprodotti
 - Assenza analytics su potenziale simbiosi industriale
 
@@ -482,7 +481,7 @@ Pronto a dialogare con sistema RENTRI
 - **Timing RENTRI:** Finestra 2025-2026 con migliaia aziende che devono adeguarsi
 
 ### THREATS (Minacce)
-- **Incumbent consolidati:** WinWaste/Zucchetti e Ambiente.it hanno brand forte e clienti fidelizzati
+- **Incumbent consolidati:** gestionale concorrente e Ambiente.it hanno brand forte e clienti fidelizzati
 - **Barriere normative:** Compliance RENTRI richiede certificazione e investimenti tecnici
 - **Frammentazione target:** Esigenze molto diverse tra produttore iniziale e grande impianto
 - **Rischio commoditizzazione:** Pericolo diventare "solo un'interfaccia RENTRI"
@@ -615,7 +614,7 @@ Pronto a dialogare con sistema RENTRI
 ## 7. SINTESI ESECUTIVA
 
 ### Scenario competitivo
-Il mercato italiano software gestione rifiuti e **dominato da 2-3 player enterprise** (WinWaste, Ambiente.it) con soluzioni complete ma complesse e costose, mentre esistono **5-10 challenger** che competono su segmenti specifici (Rifiutoo, QuiRifiutiPro, PrometeoRifiuti).
+Il mercato italiano software gestione rifiuti e **dominato da 2-3 player enterprise** (gestionale concorrente, Ambiente.it) con soluzioni complete ma complesse e costose, mentre esistono **5-10 challenger** che competono su segmenti specifici (Rifiutoo, QuiRifiutiPro, PrometeoRifiuti).
 
 ### Gap piu significativi
 1. **Mobile-first experience:** Nessuno ha app nativa completa

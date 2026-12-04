@@ -98,7 +98,7 @@ describe('mappa di import', () => {
     rifiutata({ ...mappaValida(), anno: 2027 })
   })
 
-  describe('codici unita locale proprie WinWaste (VERSIS XRENTRI:X<sede>.<ul>)', () => {
+  describe('codici unita locale proprie del gestionale precedente (VERSIS XRENTRI:X<sede>.<ul>)', () => {
     const conUl = (legacy: string) => ({
       ...mappaValida(),
       unitaLocali: [{ legacy, sedeId: U2, unitaLocaleId: null }],

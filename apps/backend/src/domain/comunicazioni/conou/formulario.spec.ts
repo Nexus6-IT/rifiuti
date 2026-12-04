@@ -1,6 +1,6 @@
 import { scomponiNumeroFir } from './formulario'
 
-describe('scomponiNumeroFir (calcolaformu di WinWaste)', () => {
+describe('scomponiNumeroFir (calcolaformu del gestionale precedente)', () => {
   it('numero con serie, numero e anno a 2 cifre', () => {
     expect(scomponiNumeroFir('ABC123/25')).toEqual({ serie: 'ABC', numero: '123', anno: '2025' })
   })
@@ -46,7 +46,7 @@ describe('scomponiNumeroFir (calcolaformu di WinWaste)', () => {
       anno: '2025',
     })
   })
-  it('le lettere minuscole non sono serie (confronto binario come in WinWaste)', () => {
+  it('le lettere minuscole non sono serie (confronto binario come nel gestionale precedente)', () => {
     expect(scomponiNumeroFir('abc123/25')).toEqual({ serie: '', numero: 'abc123', anno: '2025' })
   })
 })

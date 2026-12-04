@@ -63,7 +63,7 @@ export function validaElenco(d: DatiElenco): string[] {
   const m: string[] = []
 
   if (!CODICE.test(d.codice)) m.push('Il codice ha da 1 a 3 caratteri alfanumerici.')
-  // `000` e' riservato (come nelle codifiche addebito): in WinWaste l'elenco 0 vuol dire
+  // `000` e' riservato (come nelle codifiche addebito): nel gestionale precedente l'elenco 0 vuol dire
   // "prendi il predefinito".
   else if (d.codice === '000') {
     m.push('Il codice 000 non è ammesso: usa un codice da 001 a 999 o con lettere.')

@@ -472,7 +472,7 @@ export interface CorpoIstat {
 
 /** Anteprima di una variazione dei contratti con i campi aggiunti dal Task 24 (tutti facoltativi). */
 export interface InfoAnteprimaContratti {
-  /** Righe il cui prezzo arrotondato non cambia: non si scrivono (come WinWaste). */
+  /** Righe il cui prezzo arrotondato non cambia: non si scrivono (come il gestionale precedente). */
   invariate?: number
   /** Avvisi che non bloccano (ISTAT già applicato a un mese). */
   avvisi?: string[]

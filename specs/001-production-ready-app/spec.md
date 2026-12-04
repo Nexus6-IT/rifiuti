@@ -65,7 +65,7 @@ A waste producer, transporter, and destination facility need to digitally sign F
 
 An environmental manager needs to view real-time analytics and KPIs about waste production, costs, and compliance metrics on a responsive dashboard accessible from desktop and mobile devices to make data-driven decisions and respond quickly to issues.
 
-**Why this priority**: Competitive feature present in all major platforms (WinWaste, Rifiutoo). Provides visibility into operations and helps identify cost-saving opportunities. Improves user engagement and retention.
+**Why this priority**: Competitive feature present in all major platforms (gestionale concorrente, Rifiutoo). Provides visibility into operations and helps identify cost-saving opportunities. Improves user engagement and retention.
 
 **Independent Test**: User opens dashboard and sees tiles showing total waste by month, cost trends, FIR status breakdown, RENTRI sync health, and upcoming deadlines - all updating in real-time as new data is entered.
 

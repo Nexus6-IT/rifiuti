@@ -3,7 +3,7 @@
  *
  * Decide forma e coerenza dei campi fiscali del cliente (che sono anche i predefiniti del
  * contratto, D4): codice destinatario SDI, PEC, riferimento amministrazione, IBAN, ritenuta,
- * nome/cognome del privato. Fonte WinWaste: evidenze E10-E12 (CLIFOR: destinatario, PEC, split)
+ * nome/cognome del privato. Fonte del gestionale precedente: evidenze E10-E12 (CLIFOR: destinatario, PEC, split)
  * ed E23 (ritenuta), piu' le specifiche della FatturaPA.
  *
  * Esistenza, stato e tipo dei riferimenti (`...Id`) NON si controllano qui: qui si normalizzano

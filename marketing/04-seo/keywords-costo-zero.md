@@ -104,7 +104,7 @@
 
 | Keyword | Volume/mese | Difficulty | Intent | Priorità |
 |---------|-------------|------------|--------|----------|
-| WinWaste alternative | 90 | Basso | Commercial | ⭐⭐⭐ |
+| alternativa al gestionale concorrente | 90 | Basso | Commercial | ⭐⭐⭐ |
 | Rifiutoo prezzi | 70 | Basso | Commercial | ⭐⭐⭐ |
 | Ambiente.it recensioni | 50 | Basso | Commercial | ⭐⭐ |
 | miglior software rifiuti | 210 | Medio | Commercial | ⭐⭐⭐ |
@@ -185,10 +185,10 @@
 - [ ] **Landing `/alternative`** (1.500 parole)
   - Target: "miglior software rifiuti", "[competitor] alternative"
   - H1: "Migliori Alternative Software Gestione Rifiuti 2025"
-  - Comparison table: WasteFlow, WinWaste, Rifiutoo, Ambiente.it
+  - Comparison table: WasteFlow, gestionale concorrente, Rifiutoo, Ambiente.it
 
-- [ ] **Blog 5**: "WasteFlow vs WinWaste: Confronto Completo 2025" (2.000 parole)
-  - Target: "WinWaste alternative"
+- [ ] **Blog 5**: "WasteFlow vs gestionale concorrente: Confronto Completo 2025" (2.000 parole)
+  - Target: "alternativa al gestionale concorrente"
   - Side-by-side comparison: prezzo, features, setup, mobile
 
 ---

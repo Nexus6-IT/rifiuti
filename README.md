@@ -506,7 +506,7 @@ quantita.isWithinTolerance(1110) // false (+11% exceeds)
 ### Architettura e Decisioni
 
 - [Normativa e Compliance](./documentazione/01_normativa_compliance.md) - RENTRI, FIR, MUD
-- [Analisi Competitiva](./documentazione/02_analisi_competitiva.md) - WinWaste, Rifiutoo
+- [Analisi Competitiva](./documentazione/02_analisi_competitiva.md) - gestionale concorrente, Rifiutoo
 - [User Personas e Requisiti](./documentazione/03_user_personas_requisiti.md) - 5 personas, user stories
 - [Architettura Sistema](./documentazione/04_architettura_sistema.md) - Stack, patterns, scalabilità
 - [Piano Implementazione](./documentazione/05_piano_implementazione.md) - 7 sprint dettagliati

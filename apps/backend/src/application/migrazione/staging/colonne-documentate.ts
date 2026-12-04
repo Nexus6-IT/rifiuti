@@ -1,11 +1,11 @@
 /**
- * Colonne documentate delle tabelle WinWaste che entrano nello staging.
+ * Colonne documentate delle tabelle del gestionale precedente che entrano nello staging.
  *
  * Fonte: schema reale ricavato dai database modello dell'installer
- * (`docs/schema-db-winwaste.md` nel progetto WinWaste, catalogo `sys.columns`,
+ * (`docs/schema-db-legacy.md` nel progetto del gestionale precedente, catalogo `sys.columns`,
  * ordine di `column_id`). Il manifest dichiara le colonne effettivamente
  * estratte; il lettore le confronta con questo elenco e segnala le differenze
- * come avvisi (le versioni di WinWaste cambiano lo schema), mai come errori.
+ * come avvisi (le versioni del gestionale precedente cambiano lo schema), mai come errori.
  *
  * Tutte le colonne viaggiano nello staging come stringhe o `null`: il tipo SQL
  * qui sotto e' solo documentazione (serve all'estrattore per scegliere il
@@ -25,7 +25,7 @@ export interface TabellaDocumentata {
   readonly nome: string
   /** File JSON Lines nella cartella dello staging. */
   readonly file: string
-  /** Sezione della documentazione WinWaste da cui viene l'elenco. */
+  /** Sezione della documentazione del gestionale precedente da cui viene l'elenco. */
   readonly fonte: string
   readonly colonne: readonly ColonnaDocumentata[]
   /**
@@ -1115,117 +1115,116 @@ export const TABELLE_DOCUMENTATE: readonly TabellaDocumentata[] = [
     nome: 'MOVIMENTI',
     file: 'movimenti.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `MOVIMENTI` (101 colonne, ordine di sys.columns); movimenti.md §2.2 per il significato delle posizioni 0-85 e delle colonne scritte dal server',
+      'docs/schema-db-legacy.md §6 `MOVIMENTI` (101 colonne, ordine di sys.columns); movimenti.md §2.2 per il significato delle posizioni 0-85 e delle colonne scritte dal server',
     colonne: COLONNE_MOVIMENTI,
   },
   {
     nome: 'FORMULARI',
     file: 'formulari.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `FORMULARI` (101 colonne): stesse 101 di MOVIMENTI, ma STATO varchar(1), NFATT varchar(8), LEGAME varchar(10), KGNUM e MCNUM decimal(18,0); formulari.md §2.1',
+      'docs/schema-db-legacy.md §6 `FORMULARI` (101 colonne): stesse 101 di MOVIMENTI, ma STATO varchar(1), NFATT varchar(8), LEGAME varchar(10), KGNUM e MCNUM decimal(18,0); formulari.md §2.1',
     colonne: COLONNE_FORMULARI,
   },
   {
     nome: 'GIACENZE RIFIUTI',
     file: 'giacenze-rifiuti.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `GIACENZE RIFIUTI` (73 colonne, PK UL+MAG+POS+CER+SF+RIF); giacenze.md §2.3',
+      'docs/schema-db-legacy.md §6 `GIACENZE RIFIUTI` (73 colonne, PK UL+MAG+POS+CER+SF+RIF); giacenze.md §2.3',
     colonne: COLONNE_GIACENZE_RIFIUTI,
   },
   {
     nome: 'CAUSALI RIFIUTI',
     file: 'causali-rifiuti.jsonl',
-    fonte: 'docs/schema-db-winwaste.md §6 `CAUSALI RIFIUTI` (20 colonne); movimenti.md §2.3',
+    fonte: 'docs/schema-db-legacy.md §6 `CAUSALI RIFIUTI` (20 colonne); movimenti.md §2.3',
     colonne: COLONNE_CAUSALI_RIFIUTI,
   },
   {
     nome: 'REGISTRI RIFIUTI',
     file: 'registri-rifiuti.jsonl',
-    fonte: 'docs/schema-db-winwaste.md §6 `REGISTRI RIFIUTI` (12 colonne); movimenti.md §2.3',
+    fonte: 'docs/schema-db-legacy.md §6 `REGISTRI RIFIUTI` (12 colonne); movimenti.md §2.3',
     colonne: COLONNE_REGISTRI_RIFIUTI,
   },
   {
     nome: 'VERSIS',
     file: 'versis.jsonl',
-    fonte:
-      'docs/schema-db-winwaste.md §6 `VERSIS` (9 colonne); rentri/03-aggancio-a-winwaste.md §2.2',
+    fonte: 'docs/schema-db-legacy.md §6 `VERSIS` (9 colonne); rentri/03-aggancio-a-legacy.md §2.2',
     colonne: COLONNE_VERSIS,
   },
   {
     nome: 'RENregistrazioni',
     file: 'renregistrazioni.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `RENregistrazioni` (95 colonne, PK REGISTRO+PROTOCOLLO); rentri/03-aggancio-a-winwaste.md §3.1',
+      'docs/schema-db-legacy.md §6 `RENregistrazioni` (95 colonne, PK REGISTRO+PROTOCOLLO); rentri/03-aggancio-a-legacy.md §3.1',
     colonne: COLONNE_RENREGISTRAZIONI,
   },
   {
     nome: 'CLIFOR',
     file: 'clifor.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `CLIFOR` (72 colonne, chiave logica PRECOD, COD); §2.2 clienti e fornitori',
+      'docs/schema-db-legacy.md §6 `CLIFOR` (72 colonne, chiave logica PRECOD, COD); §2.2 clienti e fornitori',
     colonne: COLONNE_CLIFOR,
   },
   {
     nome: 'SEDI LEGALI',
     file: 'sedi-legali.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `SEDI LEGALI` (33 colonne, chiave logica PRECOD, COD); §2.2 sedi legali',
+      'docs/schema-db-legacy.md §6 `SEDI LEGALI` (33 colonne, chiave logica PRECOD, COD); §2.2 sedi legali',
     colonne: COLONNE_SEDI_LEGALI,
   },
   {
     nome: 'UNITA LOCALI',
     file: 'unita-locali.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `UNITA LOCALI` (47 colonne, chiave logica PRECOD, COD); §2.2 unita locali',
+      'docs/schema-db-legacy.md §6 `UNITA LOCALI` (47 colonne, chiave logica PRECOD, COD); §2.2 unita locali',
     colonne: COLONNE_UNITA_LOCALI,
   },
   {
     nome: 'AUTORIZZAZIONI',
     file: 'autorizzazioni.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `AUTORIZZAZIONI` (20 colonne, chiave logica PRECOD, COD); §2.2 autorizzazioni',
+      'docs/schema-db-legacy.md §6 `AUTORIZZAZIONI` (20 colonne, chiave logica PRECOD, COD); §2.2 autorizzazioni',
     colonne: COLONNE_AUTORIZZAZIONI,
   },
   {
     nome: 'AUTOMEZZI',
     file: 'automezzi.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `AUTOMEZZI` (20 colonne, chiave logica PRECOD, COD); §2.5 automezzi',
+      'docs/schema-db-legacy.md §6 `AUTOMEZZI` (20 colonne, chiave logica PRECOD, COD); §2.5 automezzi',
     colonne: COLONNE_AUTOMEZZI,
   },
   {
     nome: 'AUTISTI',
     file: 'autisti.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `AUTISTI` (20 colonne, chiave logica PRECOD, COD); §2.5 autisti',
+      'docs/schema-db-legacy.md §6 `AUTISTI` (20 colonne, chiave logica PRECOD, COD); §2.5 autisti',
     colonne: COLONNE_AUTISTI,
   },
   {
     nome: 'MAGAZZINI RIFIUTI',
     file: 'magazzini-rifiuti.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `MAGAZZINI RIFIUTI` (12 colonne, chiave logica PRECOD, COD); magazzini dei rifiuti',
+      'docs/schema-db-legacy.md §6 `MAGAZZINI RIFIUTI` (12 colonne, chiave logica PRECOD, COD); magazzini dei rifiuti',
     colonne: COLONNE_MAGAZZINI_RIFIUTI,
   },
   {
     nome: 'NUMERAZIONI',
     file: 'numerazioni.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `NUMERAZIONI` (33 colonne, chiave logica COD); numerazioni progressive',
+      'docs/schema-db-legacy.md §6 `NUMERAZIONI` (33 colonne, chiave logica COD); numerazioni progressive',
     colonne: COLONNE_NUMERAZIONI,
   },
   {
     nome: 'RENrelazioniIniziali',
     file: 'renrelazioniiniziali.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `RENrelazioniIniziali` (9 colonne, chiave logica ID); rentri/03-aggancio-a-winwaste.md',
+      'docs/schema-db-legacy.md §6 `RENrelazioniIniziali` (9 colonne, chiave logica ID); rentri/03-aggancio-a-legacy.md',
     colonne: COLONNE_REN_RELAZIONI_INIZIALI,
   },
   {
     nome: 'RENesportazioni',
     file: 'renesportazioni.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `RENesportazioni` (18 colonne, chiave logica ID); rentri/03-aggancio-a-winwaste.md; DOCUMENTO (text, file XML inviato) NON si estrae',
+      'docs/schema-db-legacy.md §6 `RENesportazioni` (18 colonne, chiave logica ID); rentri/03-aggancio-a-legacy.md; DOCUMENTO (text, file XML inviato) NON si estrae',
     colonne: COLONNE_REN_ESPORTAZIONI,
     escluse: ['DOCUMENTO'],
   },
@@ -1233,49 +1232,49 @@ export const TABELLE_DOCUMENTATE: readonly TabellaDocumentata[] = [
     nome: 'XRENTRIFORMULARI',
     file: 'xrentriformulari.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `XRENTRIFORMULARI` (20 colonne, chiave logica CODICEFISCALE, NUMEROFIR); rentri/03-aggancio-a-winwaste.md',
+      'docs/schema-db-legacy.md §6 `XRENTRIFORMULARI` (20 colonne, chiave logica CODICEFISCALE, NUMEROFIR); rentri/03-aggancio-a-legacy.md',
     colonne: COLONNE_XRENTRI_FORMULARI,
   },
   {
     nome: 'XRENTRIFIRTRASMESSI',
     file: 'xrentrifirtrasmessi.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `XRENTRIFIRTRASMESSI` (9 colonne, chiave logica IDRENTRI); rentri/03-aggancio-a-winwaste.md',
+      'docs/schema-db-legacy.md §6 `XRENTRIFIRTRASMESSI` (9 colonne, chiave logica IDRENTRI); rentri/03-aggancio-a-legacy.md',
     colonne: COLONNE_XRENTRI_FIR_TRASMESSI,
   },
   {
     nome: 'CONTRATTI',
     file: 'contratti.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `CONTRATTI` (32 colonne, chiave logica PRECOD, COD); §2.4 contratti.md',
+      'docs/schema-db-legacy.md §6 `CONTRATTI` (32 colonne, chiave logica PRECOD, COD); §2.4 contratti.md',
     colonne: COLONNE_CONTRATTI,
   },
   {
     nome: 'ELENCHIADDEB',
     file: 'elenchiaddeb.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `ELENCHIADDEB` (14 colonne, chiave logica PRECOD, COD); §2.4 contratti.md',
+      'docs/schema-db-legacy.md §6 `ELENCHIADDEB` (14 colonne, chiave logica PRECOD, COD); §2.4 contratti.md',
     colonne: COLONNE_ELENCHIADDEB,
   },
   {
     nome: 'ADDEBCON',
     file: 'addebcon.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `ADDEBCON` (63 colonne, chiave logica COD); §2.4 contratti.md',
+      'docs/schema-db-legacy.md §6 `ADDEBCON` (63 colonne, chiave logica COD); §2.4 contratti.md',
     colonne: COLONNE_ADDEBCON,
   },
   {
     nome: 'ADDEBITI',
     file: 'addebiti.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `ADDEBITI` (41 colonne, chiave logica COD); §2.4 contratti.md',
+      'docs/schema-db-legacy.md §6 `ADDEBITI` (41 colonne, chiave logica COD); §2.4 contratti.md',
     colonne: COLONNE_ADDEBITI,
   },
   {
     nome: 'CONDIZIONI DI PAGAMENTO',
     file: 'condizioni-di-pagamento.jsonl',
     fonte:
-      'docs/schema-db-winwaste.md §6 `CONDIZIONI DI PAGAMENTO` (60 colonne, chiave logica COD); condizioni di pagamento',
+      'docs/schema-db-legacy.md §6 `CONDIZIONI DI PAGAMENTO` (60 colonne, chiave logica COD); condizioni di pagamento',
     colonne: COLONNE_CONDIZIONI_DI_PAGAMENTO,
   },
   {

@@ -303,11 +303,11 @@ describe('controlli bloccanti (controlladati)', () => {
 })
 
 describe('registro e inferenze O.R.R.', () => {
-  it('il tracciato e registrato come RICAVATO_WINWASTE, Windows-1252, versione xrec718-ww1', () => {
+  it('il tracciato e registrato come RICAVATO_LEGACY, Windows-1252, versione xrec718-ww1', () => {
     expect(VERSIONE_ORR).toBe('xrec718-ww1')
     expect(CODIFICA_ORR).toBe('windows-1252')
     expect(FINE_RIGA_ORR).toBe('\r\n')
-    expect(TracciatoOrr.affidabilita).toBe('RICAVATO_WINWASTE')
+    expect(TracciatoOrr.affidabilita).toBe('RICAVATO_LEGACY')
     expect(TracciatoOrr.notaAffidabilita).toContain('da confermare con un file reale')
     expect(registroTracciati.get('ORR', VERSIONE_ORR)).toBe(TracciatoOrr)
   })

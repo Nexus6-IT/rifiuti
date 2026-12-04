@@ -1,9 +1,9 @@
-import { RecordVersis } from '../../../../domain/migrazione/winwaste/record'
+import { RecordVersis } from '../../../../domain/migrazione/legacy/record'
 import { EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
  * Parser di `VERSIS` (riuso della vecchia tabella SISTRI per gli identificativi
- * RENTRI, `docs/rentri/03-aggancio-a-winwaste.md` §2.2). Prefissi: `XRENTRI:`
+ * RENTRI, `docs/rentri/03-aggancio-a-legacy.md` §2.2). Prefissi: `XRENTRI:`
  * (id del registro o numero di iscrizione del sito), `XRENATS:`, `XRENOPW:`,
  * `HUBRW:`/`HUBRP:`/`HUBRD:`/`HUBWW` (hub: `C1` host, `C2` utente, `C3` password
  * cifrata, `C4` licenza), `FIRMARENTRI<CF>`.

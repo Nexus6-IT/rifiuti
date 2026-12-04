@@ -43,11 +43,11 @@ import {
 } from './tracciato-comune'
 
 const DIFFERENZE = [
-  'Blocco trasportatore: cognome e nome del legale rappresentante invece della descrizione e dell’ISTAT dell’unita` locale (difetto di WinWaste in ComuCou:2388-2389, non replicato).',
-  'Progressivo (progdta): numero progressivo del movimento nel registro, non la formula `base + movimenti.cod` di WinWaste (definita solo fino al 2025 e non unica oltre 100 000 movimenti).',
-  'codazi: precedenza esplicita destinatario > trasportatore > produttore (in WinWaste «vince l’ultimo» per ordine di valutazione, stesso risultato salvo un soggetto successivo senza codice fiscale ma con partita IVA: li la partita IVA vince su un codice fiscale precedente, in WinWaste no).',
-  'Un carattere non rappresentabile in Windows-1252 e` un errore bloccante con movimento e campo (WinWaste non controlla).',
-  'Nessun file se un solo movimento ha un errore bloccante, come in WinWaste.',
+  'Blocco trasportatore: cognome e nome del legale rappresentante invece della descrizione e dell’ISTAT dell’unita` locale (difetto del gestionale precedente in ComuCou:2388-2389, non replicato).',
+  'Progressivo (progdta): numero progressivo del movimento nel registro, non la formula `base + movimenti.cod` del gestionale precedente (definita solo fino al 2025 e non unica oltre 100 000 movimenti).',
+  'codazi: precedenza esplicita destinatario > trasportatore > produttore (nel gestionale precedente «vince l’ultimo» per ordine di valutazione, stesso risultato salvo un soggetto successivo senza codice fiscale ma con partita IVA: li la partita IVA vince su un codice fiscale precedente, nel gestionale precedente no).',
+  'Un carattere non rappresentabile in Windows-1252 e` un errore bloccante con movimento e campo (il gestionale precedente non controlla).',
+  'Nessun file se un solo movimento ha un errore bloccante, come nel gestionale precedente.',
 ]
 
 const INFERENZE = [
@@ -55,8 +55,8 @@ const INFERENZE = [
   'NOME_FILE_COBAT = Movcob.txt.',
   'Coda per record: 185 spazi + campagna (2) + descrizione (30) + CRLF (anni > 2009).',
   'progressivoCobat(): numero progressivo del movimento nel registro (1..n nell’ordine del file se piu` registri o anni).',
-  'tipmov e causa tradotti dalle OPER di WinWaste in ruoli del registro (movimenti.md §2.4); trattamento interno (5) e trasporto conto terzi (1) solo per forzatura.',
-  'Lettere di regione (REGIONE_LETTERA) dalla tabella PROVINCE.REG di WinWaste.',
+  'tipmov e causa tradotti dalle OPER del gestionale precedente in ruoli del registro (movimenti.md §2.4); trattamento interno (5) e trasporto conto terzi (1) solo per forzatura.',
+  'Lettere di regione (REGIONE_LETTERA) dalla tabella PROVINCE.REG del gestionale precedente.',
   'quam3/quaton: 7 decimali, punto decimale, giustificati a destra su 14.',
   'Blocco della sede legale dell’azienda: indirizzo dell’unita` locale (la sede legale non e` registrata).',
   'Campagna: dai dati del movimento o predefinita della sede (00 senza descrizione).',
@@ -80,7 +80,7 @@ export class PreparatoreCobat implements PreparatoreTracciato<DatiFileCobat, Con
   readonly selezione = { tipo: 'MARCATI', consorzio: 'COBAT' } as const
   readonly configurazione = 'COBAT' as const
   readonly datiTracciato = 'COBAT' as const
-  readonly differenzeDaWinWaste = DIFFERENZE
+  readonly differenzeDaLegacy = DIFFERENZE
   readonly inferenze = INFERENZE
 
   constructor(private readonly prisma: PrismaService) {}
@@ -176,7 +176,7 @@ export class PreparatoreCobat implements PreparatoreTracciato<DatiFileCobat, Con
       const produttore = produttoreDi(m, fir)
       const destinatario = destinatarioDi(m, fir)
       const trasportatore = trasportatoreDi(fir)
-      // Tutte le parti siamo noi: non e` un movimento per il COBAT (filtro di WinWaste).
+      // Tutte le parti siamo noi: non e` un movimento per il COBAT (filtro del gestionale precedente).
       const parti = [produttore, destinatario, ...(trasportatore ? [trasportatore] : [])]
       if (parti.every(p => p.tipo === 'NOI')) {
         segn.push({

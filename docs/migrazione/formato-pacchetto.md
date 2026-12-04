@@ -1,12 +1,12 @@
 # Formato del pacchetto di caricamento (`wasteflow-pacchetto/1`) e della mappa (`wasteflow-mappa/1`)
 
-Il pacchetto e' la **frontiera fra trasformazione e caricamento** dell'import da WinWaste.NET
-(pezzo I2 del piano `2026-11-18-import-winwaste`). `npm run migrazione:prepara` lo scrive sulla
-workstation partendo dallo staging (`winwaste-staging/1`) e dalla mappa; `migrazione:carica` lo
+Il pacchetto e' la **frontiera fra trasformazione e caricamento** dell'import dal gestionale precedente
+(pezzo I2 del piano `2026-11-18-import-legacy`). `npm run migrazione:prepara` lo scrive sulla
+workstation partendo dallo staging (`legacy-staging/1`) e dalla mappa; `migrazione:carica` lo
 legge sul server e lo scrive nel database a blocchi, col solo client applicativo (RLS).
 
 Contiene dati dell'azienda e personali **in chiaro**: file 0600, cartella 0700, mai nel repository
-(`**/pacchetti-winwaste/**` e' ignorato da git), cifrato (age) per il trasferimento e cancellato a
+(`**/pacchetti-legacy/**` e' ignorato da git), cifrato (age) per il trasferimento e cancellato a
 fine lotto. Vedi `README.md` di questa cartella per il percorso completo.
 
 ## Cartella
@@ -26,7 +26,7 @@ WW00012026/
 | Campo | Contenuto |
 |---|---|
 | `formato` | `wasteflow-pacchetto/1`. Un altro valore e' rifiutato (`FORMATO_SCONOSCIUTO`) |
-| `importSource` | `WINWASTE` |
+| `importSource` | `LEGACY` |
 | `archivio` | `WW<ditta><anno>`: deve coincidere col nome della cartella e con ditta/anno della mappa |
 | `hashStaging` | SHA-256 del `manifest.json` dello staging d'origine |
 | `hashMappa` | impronta canonica della mappa (SHA-256 del JSON con chiavi ordinate e senza spazi) |
@@ -86,7 +86,7 @@ Regole (tutte con fixture SINTETICHE: nessun `.bak` era disponibile, forme dei c
 - Scarti per FIR: `PRODUTTORE|DESTINATARIO|TRASPORTATORE_NON_RISOLTO/_AMBIGUO/_PROPRIO_NON_IN_MAPPA`,
   `CER_ASSENTE`, `DATA_ASSENTE`, `FORMU_ASSENTE`, `FORMU_NON_VALIDO`. Una unita' locale
   senza sede importata ripiega sulla sede predefinita della ditta (avviso `SEDE_NON_RISOLTA`).
-- **FIR in viaggio senza peso a destino (`NETTO` assente o 0): BLOCCANTE** (`FIR_IN_VIAGGIO_SENZA_PESO`) in `--verifica` e in `carica`, mai importato ne' scartato in silenzio. `prepara` e la CLI di caricamento stampano l'elenco `fir-senza-peso <numero> <chiave CLIFOR>` (nessun dato personale) e l'indicazione: completare i FIR in WinWaste prima dell'estrazione, poi rifare staging e pacchetto. Vale anche se e' l'unico FIR (non e' mai «nulla da caricare»).
+- **FIR in viaggio senza peso a destino (`NETTO` assente o 0): BLOCCANTE** (`FIR_IN_VIAGGIO_SENZA_PESO`) in `--verifica` e in `carica`, mai importato ne' scartato in silenzio. `prepara` e la CLI di caricamento stampano l'elenco `fir-senza-peso <numero> <chiave CLIFOR>` (nessun dato personale) e l'indicazione: completare i FIR nel gestionale precedente prima dell'estrazione, poi rifare staging e pacchetto. Vale anche se e' l'unico FIR (non e' mai «nulla da caricare»).
 - Ogni FIR importato nasce `bloccato_invio` e senza legame RENTRI: non si trasmette mai prima della riconciliazione (3.6).
 - L'operatore (`--operatore <uuid>`, utente dell'azienda) e' obbligatorio per l'ambito FIR:
   `producer_user_id` e' una FK a `users`. `--verifica`: `OPERATORE_ASSENTE` / `OPERATORE_INESISTENTE`.
@@ -117,7 +117,7 @@ fisico) con la quantita' in kg al giorno di taglio della mappa (`dataTaglio`). C
 Il server rivalida tutto (schema chiuso, chiave coerente con registro/CER/stato fisico, registro della
 mappa, origini senza duplicati, somma delle origini <= quantita', al piu' 200).
 
-**Calcolo** (`domain/migrazione/winwaste/giacenze-taglio.ts`, indipendente da `GIASCAR`):
+**Calcolo** (`domain/migrazione/legacy/giacenze-taglio.ts`, indipendente da `GIASCAR`):
 
 ```
 giacenza al taglio = righe NORMALI di [GIACENZE RIFIUTI] (RR, RL, DR, DL, DT)
@@ -131,7 +131,7 @@ modalita' G e P del passaggio d'anno. Le righe di compensazione (`UL` che cominc
 (contate: avviso `RIGHE_COMPENSAZIONE_NON_SOMMATE`): servono solo a distinguere in modalita' P i carichi
 `P` ancora aperti, gia' dentro la riga normale.
 
-- **Registro**: il MAGAZZINO WinWaste (`MAG` della giacenza; `MAG1` del carico T e X, `MAG2` del carico R/D;
+- **Registro**: il MAGAZZINO del gestionale precedente (`MAG` della giacenza; `MAG1` del carico T e X, `MAG2` del carico R/D;
   `MAG1` dello scarico per i segmenti G e P) tradotto da `mappa.registri[].legacy`. Magazzino non in mappa:
   scarto `GIACENZE MAGAZZINO_NON_IN_MAPPA` (contato, mai silenzioso).
 - **Differenze `GIASCAR`**: per ogni carico, `GIASCAR` e' ricalcolato dalla somma dei segmenti `C` di
@@ -168,7 +168,7 @@ classe), il magazzino dei segmenti G/P, `SF` di `[GIACENZE RIFIUTI]` uguale a `F
 
 - **Duplicati segnalati, mai fusi in silenzio**: `DITTA_DUPLICATA` (stessa P.IVA o CF), `TARGA_DUPLICATA`,
   `CHIAVE_DUPLICATA` (AUTOMEZZI non ha PK), `SEDE_DUPLICATA`. Il rapporto riporta la chiave scartata e
-  quella tenuta (chiavi WinWaste, mai P.IVA, CF o nomi).
+  quella tenuta (chiavi del gestionale precedente, mai P.IVA, CF o nomi).
 - **Sedi**: la sede legale viene da `SEDI LEGALI` (se c'e') altrimenti dall'indirizzo di `CLIFOR`;
   la seconda sede di `CLIFOR` (`IND2`...) e' `S2`; ogni `UNITA LOCALI` e' una sede con la sua UL.
   Servono via, comune, CAP (5 cifre) e provincia (2 lettere); il civico mancante diventa `SNC`. Un
@@ -226,7 +226,7 @@ La scrive l'operatore; viaggia col pacchetto; la sua impronta identifica la scel
 }
 ```
 
-- `registri`: registri e magazzini WinWaste -> `registroId` di WasteFlow.
+- `registri`: registri e magazzini del gestionale precedente -> `registroId` di WasteFlow.
 - `unitaLocali`: unita' locali **dell'azienda** (soggetti propri `X<sede>.<ul>`) -> sede e `RentriUnitaLocale`.
 - `causali`: `OPER` -> causale F2-5 (`causali_registro`) con il verso. Le corrispondenze `dedotta` di
   `oper.ts` vanno confermate una per una: finche' `confermata` e' `false`, `--verifica` segnala un bloccante.

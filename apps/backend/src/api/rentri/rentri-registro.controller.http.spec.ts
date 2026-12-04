@@ -453,7 +453,7 @@ describe('RentriRegistroController — catena HTTP', () => {
         anno: 2026,
         daProgressivo: 1,
         aProgressivo: 5,
-        motivo: 'Gia su WinWaste',
+        motivo: 'Gia sul gestionale precedente',
       }
       const ok = await cliente(http().post('/rentri/registro/dichiara-gia-trasmessi').send(base))
       expect(ok.status).toBe(200)
@@ -465,7 +465,7 @@ describe('RentriRegistroController — catena HTTP', () => {
         2026,
         1,
         5,
-        'Gia su WinWaste'
+        'Gia sul gestionale precedente'
       )
       for (const motivo of ['', 'x'.repeat(501)]) {
         const r = await cliente(

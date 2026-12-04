@@ -101,7 +101,7 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'MovimentoTrasmissioneRentri',
   // Esportazioni XML firmate del registro con la catena dei digest (eREGI E6): dato dell'azienda.
   'EsportazioneRegistroRentri',
-  // Riconciliazione dell'import WinWaste (I8): rapporti versionati, campione a mano e verbali, dato dell'azienda.
+  // Riconciliazione dell'import dal gestionale precedente (I8): rapporti versionati, campione a mano e verbali, dato dell'azienda.
   'RapportoRiconciliazione',
   'CampioneRiconciliazione',
   'VerbaleRiconciliazione',

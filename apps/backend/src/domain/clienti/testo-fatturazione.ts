@@ -2,7 +2,7 @@
  * Testi di fatturazione (D25, 4.1a): regole pure.
  *
  * Un testo e' un blocco di 1-16 righe da al massimo 60 caratteri con un codice di 1-3
- * caratteri `[A-Za-z0-9]` e un titolo (E24, F4 di WinWaste). Le righe vuote in coda si tolgono,
+ * caratteri `[A-Za-z0-9]` e un titolo (E24, F4 del gestionale precedente). Le righe vuote in coda si tolgono,
  * quelle in mezzo si conservano (servono come spaziatura). La stampa in fattura e' di 4.4.
  */
 import { validaCodiceTabella } from './codice-tabella'

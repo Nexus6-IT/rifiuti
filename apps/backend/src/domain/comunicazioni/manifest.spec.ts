@@ -4,8 +4,8 @@ const base: DatiManifest = {
   consorzio: 'CONOU',
   tracciato: 'Movi2023',
   versione: 'Movi2023-ww1',
-  affidabilita: 'RICAVATO_WINWASTE',
-  notaAffidabilita: 'Tracciato ricavato da WinWaste.',
+  affidabilita: 'RICAVATO_LEGACY',
+  notaAffidabilita: 'Tracciato ricostruito senza specifica ufficiale.',
   codifica: 'windows-1252',
   nomeFile: 'Movi.txt',
   hashDati: 'abc123',
@@ -17,15 +17,17 @@ const base: DatiManifest = {
   stato: 'GENERATA',
   modificataDopoInvio: false,
   avvisi: [],
-  differenzeDaWinWaste: [],
+  differenzeDaLegacy: [],
   inferenze: [],
 }
 
 describe('costruisciManifest', () => {
-  it('un tracciato ricavato da WinWaste lo dichiara in testa e nei campi', () => {
+  it('un tracciato ricostruito senza specifica ufficiale lo dichiara in testa e nei campi', () => {
     const t = costruisciManifest(base)
-    expect(t).toContain('tracciato ricavato da WinWaste, da confermare con un file reale')
-    expect(t).toContain("Affidabilita':    RICAVATO_WINWASTE")
+    expect(t).toContain(
+      'tracciato ricostruito senza specifica ufficiale, da confermare con un file reale'
+    )
+    expect(t).toContain("Affidabilita':    RICAVATO_LEGACY")
     expect(t).toContain('Versione:         Movi2023-ww1')
     expect(t).toContain('Record nel file:  3')
     expect(t).toContain('Hash dei dati:    abc123')
@@ -41,11 +43,11 @@ describe('costruisciManifest', () => {
   it('elenca avvisi con i movimenti, differenze e inferenze; «nessuno» se vuoti', () => {
     const vuoto = costruisciManifest(base)
     expect(vuoto).toContain('Avvisi non bloccanti:\n  nessuno')
-    expect(vuoto).toContain('Differenze volute rispetto a WinWaste:\n  nessuna')
+    expect(vuoto).toContain('Differenze volute rispetto al gestionale precedente:\n  nessuna')
     const t = costruisciManifest({
       ...base,
       avvisi: [{ codice: 'X', messaggio: 'm', movimenti: ['2026-01-05 3/2026 130205'] }],
-      differenzeDaWinWaste: ['trasportatore: cognome e nome del legale rappresentante'],
+      differenzeDaLegacy: ['trasportatore: cognome e nome del legale rappresentante'],
       inferenze: ['CODIFICA_CONOU = windows-1252'],
     })
     expect(t).toContain('  - X: m [2026-01-05 3/2026 130205]')

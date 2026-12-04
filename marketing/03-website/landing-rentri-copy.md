@@ -396,7 +396,7 @@ WasteFlow vs Altri Software: Confronto Onesto
 
 ### Comparison Table
 
-| Caratteristica | WasteFlow | WinWaste | Rifiutoo | Gestione Manuale |
+| Caratteristica | WasteFlow | gestionale concorrente | Rifiutoo | Gestione Manuale |
 |----------------|-----------|----------|----------|------------------|
 | **Prezzo/mese** | 49€ | 180€ | 150€ | 0€ (ma...) |
 | **Setup fee** | 0€ | 500€ | 0€ | - |

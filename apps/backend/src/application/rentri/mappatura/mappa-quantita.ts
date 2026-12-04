@@ -26,7 +26,7 @@ const UNITA_AMMESSE: readonly string[] = ['kg', 'l']
 
 /**
  * Tabella unita' -> (unita' del contratto, fattore). Il dominio usa `kg`/`litri`/`t`; i metri cubi non
- * sono un'unita' del FIR ma compaiono nei dati importati (WinWaste li moltiplica per 1000 e li invia in
+ * sono un'unita' del FIR ma compaiono nei dati importati (il gestionale precedente li moltiplica per 1000 e li invia in
  * litri): li accetta il convertitore, non il dominio.
  */
 const CONVERSIONI: Readonly<Record<string, { unita: UnitaMisuraRentri; fattore: number }>> = {

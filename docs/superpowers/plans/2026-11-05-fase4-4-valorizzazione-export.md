@@ -40,9 +40,9 @@ l'esito sta in `ruling-4-4b-applicati.md`. Nel testo «(scansione Pn)» cita i r
 - **P3.** Test basato su proprietà con un generatore con seme fisso in `src/test-support/` (nessuna
   dipendenza nuova come `fast-check`).
 - **P4.** I tracciati TeamSystem (`cTeamSystemRec1/2`) **non** sono in `contabilita.md` campo per
-  campo: il §8 cita solo i nomi. Il Task 30 li ricostruisce prima dall'installer WinWaste con
+  campo: il §8 cita solo i nomi. Il Task 30 li ricostruisce prima dall'installer gestionale precedente con
   l'agente REA (memoria `feedback-rea-feature-agente-parallelo`) in
-  `winwaste/docs/export-teamsystem-tracciato.md`, che sta **fuori dal repository** e non entra nel
+  `<cartella-analisi>/docs/export-teamsystem-tracciato.md`, che sta **fuori dal repository** e non entra nel
   commit; la sostanza si copia in `adattatori/riferimenti/TRACCIATO.md`, che si committa (scansione P44).
 - **P5.** Il Task 14 (modelli e servizio HTTP del frontend) apre la 4.4b. I nomi dei suoi tipi sono
   il contratto dei DTO del backend: lezione della 4.3, Task 25.
@@ -349,7 +349,7 @@ export function righeQuantitaMovimenti(i: { righe: readonly RigaListinoDaFattura
 export function giornoFestivo(data: string): boolean   // 'AAAA-MM-GG': domenica o festività nazionale
 export function applicaMinimi(righe: readonly Omit<RigaDocumentoCalcolata, 'numeroLinea'>[], minimi: readonly RigaListinoDaFatturare[], listino: ReadonlyMap<string, RigaListinoDaFatturare>): EsitoRighe   // restituisce solo le righe aggiunte (tipo MINIMO)
 ```
-Regole di `TT` e `TF` (decisione 17, `fatturazione.md` §4.4, WinWaste `:11928-11990`):
+Regole di `TT` e `TF` (decisione 17, `fatturazione.md` §4.4, gestionale precedente `:11928-11990`):
 - base = somma delle quantità dei **movimenti** (una volta per legame, anche se il legame ha più
   righe) convertite in kg con il `fattoreKg` dell'unità del movimento. Riga di un elenco del
   principale: i legami del documento con lo stesso `elencoId`. Riga di un **contratto allegato**
@@ -357,7 +357,7 @@ Regole di `TT` e `TF` (decisione 17, `fatturazione.md` §4.4, WinWaste `:11928-1
   principale e non ha movimenti propri (decisione 5);
 - `TF`: solo i legami con `giornoFestivo(dataMovimento)`;
 - quantità della riga = `quantitaDaMovimento('PESO_NETTO', unitaMisura, { netto: base })` (`TON`
-  divide per 1000, come WinWaste); importo con `importoRiga(quantità, prezzo, sconto)`;
+  divide per 1000, come il gestionale precedente); importo con `importoRiga(quantità, prezzo, sconto)`;
   descrizione = descrizione della riga di listino, o l'etichetta del tipo, con il periodo
   «dal gg/mm/aaaa al gg/mm/aaaa»; codice IVA della riga di listino; `legameId` nullo;
 - base zero (nessun legame, o nessun giorno festivo per `TF`): nessuna riga;
@@ -368,7 +368,7 @@ Festività di `giornoFestivo`: la domenica e le festività nazionali civili (L. 
 1/1, 6/1, lunedì dell'Angelo (Pasqua col calcolo gregoriano), 25/4, 1/5, 2/6, 15/8, 1/11, 8/12,
 25/12, 26/12 e il **4/10 dal 2026** (festa di San Francesco ripristinata: estremi della legge da
 verificare sulla Gazzetta Ufficiale e citare nel commento). Il patrono del comune **non** è compreso:
-WinWaste aveva un calendario dei festivi suo, WasteFlow nella prima uscita usa quello nazionale.
+il gestionale precedente aveva un calendario dei festivi suo, WasteFlow nella prima uscita usa quello nazionale.
 Regole di spec §6.4 e §6.5:
 - `F` con scadenze: una riga per scadenza nel periodo e nelle date del contratto senza marcatore
   `SCADENZA_FISSO` con chiave `AAAA-MM-GG`; arretrati fino a `max(dataInizio, dal − 12 mesi)`;
@@ -1408,14 +1408,14 @@ impostazioni: la riga si crea con `fatturazione_da` nullo, come fa già `imposta
 ## Task 30: adattatore TeamSystem (backend)
 
 **Files:**
-- Create: `winwaste/docs/export-teamsystem-tracciato.md` (Step 0, P4: **fuori dal repository**, non va nel commit), `src/application/fatturazione/adattatori/riferimenti/TRACCIATO.md` (sostanza del tracciato, campo per campo, committata; scansione P44), `src/application/fatturazione/adattatori/teamsystem.adattatore.ts` (+ spec), `adattatori/riferimenti/teamsystem-*.txt` (file attesi scritti a mano dal tracciato)
+- Create: `<cartella-analisi>/docs/export-teamsystem-tracciato.md` (Step 0, P4: **fuori dal repository**, non va nel commit), `src/application/fatturazione/adattatori/riferimenti/TRACCIATO.md` (sostanza del tracciato, campo per campo, committata; scansione P44), `src/application/fatturazione/adattatori/teamsystem.adattatore.ts` (+ spec), `adattatori/riferimenti/teamsystem-*.txt` (file attesi scritti a mano dal tracciato)
 - Modify: `fatturazione.module.ts` (provider dell'adattatore)
 
 **Interfaces:**
 - Consumes: Task 29.
 - Produces: `TeamSystemAdattatore implements AdattatoreExportContabile` con `codice = 'TEAMSYSTEM'`, `modalita = 'FILE'`, **`verificato = false`** (decisione 15); `campoFisso(valore: string, lunghezza: number, allineamento: 'S' | 'D', riempimento: ' ' | '0'): string` puro; un file di testo a record fissi con testata e righe secondo `cTeamSystemRec1/2` (`TIPRIGA 1` imponibili per conto, `2`, `3`, `K` IVA, scadenze, CIG/CUP).
 
-- [ ] **Step 0: tracciato.** Ricostruzione dei record `cTeamSystemRec1/2` (posizione, lunghezza, tipo, allineamento di ogni campo `TRF_*`) da `WWNET31.FrmExportTeamSystem :995-1423` con l'agente REA, in `winwaste/docs/export-teamsystem-tracciato.md`, poi copia in `adattatori/riferimenti/TRACCIATO.md`. Senza tracciato completo il task si ferma. Il commit prende solo i file del repository, con percorsi espliciti.
+- [ ] **Step 0: tracciato.** Ricostruzione dei record `cTeamSystemRec1/2` (posizione, lunghezza, tipo, allineamento di ogni campo `TRF_*`) da `LEGACY31.FrmExportTeamSystem :995-1423` con l'agente REA, in `<cartella-analisi>/docs/export-teamsystem-tracciato.md`, poi copia in `adattatori/riferimenti/TRACCIATO.md`. Senza tracciato completo il task si ferma. Il commit prende solo i file del repository, con percorsi espliciti.
 - [ ] **Step 1: test.** `verificato è false`; `campoFisso("ABC", 5, "S", " ") = "ABC  "`; `("12", 5, "D", "0") = "00012"`; `valore più lungo: troncato`; `file di un documento con 2 aliquote uguale byte per byte al riferimento scritto a mano`; `TD04: segno o causale come da tracciato`; `ogni riga della lunghezza del record`; `mappature richieste: codici IVA, conti ricavi per categoria, cliente, pagamento`; `caratteri fuori ASCII normalizzati`.
 - [ ] **Step 2-4:** FAIL → implementa → PASS. **Step 5: commit** `feat(fatturazione): adattatore TeamSystem a record fissi`.
 

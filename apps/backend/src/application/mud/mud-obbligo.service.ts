@@ -43,7 +43,7 @@ function comeObbligo(r: RigaObbligo): ObbligoMud {
 }
 
 /**
- * Flag "MUD non dovuto" per azienda (decisione A-W-10, come il flag MUD S/N di WinWaste).
+ * Flag "MUD non dovuto" per azienda (decisione A-W-10, come il flag MUD S/N del gestionale precedente).
  *
  * Lo imposta un amministratore dell'azienda (il controllo del ruolo effettivo sta nel
  * controller). Con il flag lo scadenzario non manda promemoria del MUD e l'aggregazione

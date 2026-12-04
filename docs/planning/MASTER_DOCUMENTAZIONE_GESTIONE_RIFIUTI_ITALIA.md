@@ -90,7 +90,7 @@
 | RENTRI API downtime | MEDIA | ALTO | Graceful degradation + queue retry |
 | Velocity team <40 SP/sprint | MEDIA | ALTO | Buffer Sprint 7, de-scope se necessario |
 | SPID integration complessa | ALTA | MEDIO | Spike 2gg + mock robusto |
-| Incumbent (WinWaste) reagisce | BASSA | MEDIO | Focus segmento ignorato (micro-PMI) |
+| Incumbent (gestionale concorrente) reagisce | BASSA | MEDIO | Focus segmento ignorato (micro-PMI) |
 
 ---
 
@@ -328,11 +328,10 @@ Coppie codici dove uno è pericoloso e l'altro no per stesso tipo rifiuto. Class
 
 ### 3.2 Competitor Principali - Analisi Dettagliata
 
-#### 3.2.1 WinWaste (NICA / Gruppo Zucchetti) - LEADER MERCATO
+#### 3.2.1 gestionale concorrente - LEADER MERCATO
 
 **Dati:**
 - **Clienti:** 2.500+ aziende
-- **Proprietario:** NICA Srl (1988) → Zucchetti (2018)
 - **Posizionamento:** Enterprise, tutta la filiera
 
 **Punti di Forza:**
@@ -452,7 +451,7 @@ Coppie codici dove uno è pericoloso e l'altro no per stesso tipo rifiuto. Class
 
 ### 3.3 Matrice Comparativa Funzionalità
 
-| Feature | WinWaste | Rifiutoo | Ambiente.it | QuiRifiutiPro | PrometeoRifiuti | **WasteFlow (Nostro)** |
+| Feature | gestionale concorrente | Rifiutoo | Ambiente.it | QuiRifiutiPro | PrometeoRifiuti | **WasteFlow (Nostro)** |
 |---------|----------|----------|-------------|---------------|-----------------|------------------------|
 | **FIR Digitale** | ⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐ | ⭐⭐ | ⭐⭐ | **⭐⭐⭐ + AI** |
 | **Registri C/S** | ⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐ | ⭐⭐ | ⭐⭐ | **⭐⭐⭐** |
@@ -514,7 +513,7 @@ Coppie codici dove uno è pericoloso e l'altro no per stesso tipo rifiuto. Class
 ---
 
 #### GAP 4: Economia Circolare e End of Waste
-**Problema:** Solo WinWaste e Ambiente.it gestiscono End of Waste. Mancanza strumenti valorizzazione sottoprodotti.
+**Problema:** Solo il gestionale concorrente e Ambiente.it gestiscono End of Waste. Mancanza strumenti valorizzazione sottoprodotti.
 
 **Opportunità WasteFlow:**
 - Modulo dedicato con suggerimenti riutilizzo
@@ -679,7 +678,7 @@ Coppie codici dove uno è pericoloso e l'altro no per stesso tipo rifiuto. Class
 
 ### 3.6 Sintesi Competitiva
 
-**Scenario:** Mercato dominato da 2-3 player enterprise (WinWaste, Ambiente.it) con soluzioni complete ma complesse/costose. 5-10 challenger competono su segmenti specifici.
+**Scenario:** Mercato dominato da 2-3 player enterprise (gestionale concorrente, Ambiente.it) con soluzioni complete ma complesse/costose. 5-10 challenger competono su segmenti specifici.
 
 **Gap Più Significativi:**
 1. Mobile-first: Nessuno ha app nativa completa
@@ -2754,7 +2753,7 @@ describe('POST /api/fir', () => {
 ### 7.3 Competitor e Risorse Mercato
 
 **Competitor Analizzati:**
-- WinWaste (NICA / Zucchetti): https://www.winwaste.it
+- gestionale concorrente : (fonte omessa)
 - Rifiutoo (Sfridoo): https://www.rifiutoo.it
 - Ambiente.it / ECOS (Terranova Software): https://www.ambiente.it
 - QuiRifiutiPro (Buffetti): https://www.buffetti.it

@@ -30,7 +30,7 @@ export function chiaveNomeComune(nome: string): string {
 export interface IstatRisolto {
   /** Codice ISTAT del comune, 6 cifre. */
   istat6: string
-  /** Regione: nome, codice ISTAT a 2 cifre e lettera di WinWaste. */
+  /** Regione: nome, codice ISTAT a 2 cifre e lettera del gestionale precedente. */
   regioneCodice: string
   regioneLettera: string
 }
@@ -217,7 +217,7 @@ export function aggregaSegnalazioni(
     )
 }
 
-/** Ordina i movimenti come WinWaste (`ORDER BY DTUK, COD`): per data e numero di registro. */
+/** Ordina i movimenti come il gestionale precedente (`ORDER BY DTUK, COD`): per data e numero di registro. */
 export function ordinaMovimenti<T extends MovimentoOrso>(movimenti: ReadonlyArray<T>): T[] {
   return [...movimenti].sort((a, b) => {
     const d = a.movementDate.getTime() - b.movementDate.getTime()

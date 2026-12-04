@@ -42,10 +42,10 @@ describe("Fase 3 (3.1): blocco all'invio dei FIR importati (Postgres reale)", ()
       await owner.lottoImport.create({
         data: {
           tenantId: t,
-          importSource: 'WINWASTE',
+          importSource: 'LEGACY',
           archivio: 'WW00012026',
           ambito: 'FIR',
-          formatoStaging: 'winwaste-staging/1',
+          formatoStaging: 'legacy-staging/1',
           hashStaging: 'c'.repeat(64),
         },
       })
@@ -81,7 +81,7 @@ describe("Fase 3 (3.1): blocco all'invio dei FIR importati (Postgres reale)", ()
   }
 
   const prov = (c: Ctx) => ({
-    importSource: 'WINWASTE',
+    importSource: 'LEGACY',
     legacyKey: `0001|2026|FORMULARI|${++n}`,
     lottoImportId: c.lotto,
   })
@@ -134,7 +134,7 @@ describe("Fase 3 (3.1): blocco all'invio dei FIR importati (Postgres reale)", ()
     })
     expect(f.bloccatoInvio).toBe(true)
     expect(f.motivoBloccoInvio).toBe(MOTIVO)
-    expect(f.importSource).toBe('WINWASTE')
+    expect(f.importSource).toBe('LEGACY')
   })
 
   it('UPDATE da bloccato a sbloccato di un FIR importato: rifiutato, anche dal proprietario', async () => {
@@ -185,7 +185,7 @@ describe("Fase 3 (3.1): blocco all'invio dei FIR importati (Postgres reale)", ()
       await errore(
         owner.fIR.create({
           data: dati(c, {
-            importSource: 'WINWASTE',
+            importSource: 'LEGACY',
             bloccatoInvio: true,
             motivoBloccoInvio: MOTIVO,
           }),

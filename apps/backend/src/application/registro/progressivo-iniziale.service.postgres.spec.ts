@@ -168,7 +168,7 @@ describe('ProgressivoInizialeService — Postgres reale', () => {
 
   it("primo movimento dopo l'impostazione prende il numero iniziale", async () => {
     const tenantId = await nuovoTenant()
-    await service.imposta(tenantId, ANNO, 812, 'Migrazione da WinWaste', userId)
+    await service.imposta(tenantId, ANNO, 812, 'Migrazione dal gestionale precedente', userId)
 
     const primo = await useCase.execute(carico(tenantId))
     const secondo = await useCase.execute(carico(tenantId))
@@ -182,7 +182,7 @@ describe('ProgressivoInizialeService — Postgres reale', () => {
       where: { tenantId, action: 'REGISTRO_PROGRESSIVO_INIZIALE' },
     })
     expect(log?.description).toBe(
-      `Progressivo iniziale del registro ${ANNO} impostato a 812: Migrazione da WinWaste`
+      `Progressivo iniziale del registro ${ANNO} impostato a 812: Migrazione dal gestionale precedente`
     )
     await expect(service.leggi(tenantId, ANNO)).resolves.toMatchObject({
       primoProgressivo: 812,

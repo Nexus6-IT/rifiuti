@@ -1,9 +1,9 @@
 /**
- * Tabella CER → prodotti CONOU ammessi (`A B C E G`), dall'`OLIOtiporif` di WinWaste
- * (`ComunicazioneCou2023:631-711`, 64 CER). In WinWaste e' definita e mai usata; qui valida il
- * prodotto e propone il predefinito (difetto di WinWaste corretto, piano 4.9c-f «Difetti» §4).
+ * Tabella CER → prodotti CONOU ammessi (`A B C E G`), dall'`OLIOtiporif` del gestionale precedente
+ * (`ComunicazioneCou2023:631-711`, 64 CER). Nel gestionale precedente e' definita e mai usata; qui valida il
+ * prodotto e propone il predefinito (difetto del gestionale precedente corretto, piano 4.9c-f «Difetti» §4).
  */
-// INFERENZA (WinWaste, 14/11): le lettere sono quelle di WinWaste, non verificate sul manuale CONOU.
+// INFERENZA (gestionale precedente, 14/11): le lettere sono quelle del gestionale precedente, non verificate sul manuale CONOU.
 const TABELLA: Readonly<Record<string, string>> = {
   '050103': 'C',
   '070201': 'C',
@@ -80,7 +80,7 @@ function cifre(cer: string): string {
   return cer.replace(/\D/g, '')
 }
 
-/** Numero di CER della tabella (64 in WinWaste). */
+/** Numero di CER della tabella (64 nel gestionale precedente). */
 export const NUMERO_CER_TABELLA_CONOU = Object.keys(TABELLA).length
 
 /** Prodotti ammessi per il CER, ordinati; lista vuota se il CER non e' in tabella. */

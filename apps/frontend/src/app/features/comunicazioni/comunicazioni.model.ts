@@ -78,8 +78,8 @@ export interface ComunicazioneVista {
   inviataIl?: string | null
   inviataDa?: string | null
   modificataDopoInvio: boolean
-  /** Affidabilita' del tracciato (4.9c-f): `RICAVATO_WINWASTE` = da confermare con un file reale. */
-  affidabilita?: 'UFFICIALE' | 'RICAVATO_WINWASTE'
+  /** Affidabilita' del tracciato (4.9c-f): `RICAVATO_LEGACY` = da confermare con un file reale. */
+  affidabilita?: 'UFFICIALE' | 'RICAVATO_LEGACY'
   notaAffidabilita?: string
 }
 
@@ -90,7 +90,7 @@ export interface AnteprimaOrso {
   modalita?: ModalitaOrso
   /** Nuovi impianti descritti nel file (solo dettagliata). */
   nuoviImpianti?: number
-  affidabilita?: 'UFFICIALE' | 'RICAVATO_WINWASTE'
+  affidabilita?: 'UFFICIALE' | 'RICAVATO_LEGACY'
   notaAffidabilita?: string
   unitaLocale: UnitaLocaleAnteprima
   anno: number

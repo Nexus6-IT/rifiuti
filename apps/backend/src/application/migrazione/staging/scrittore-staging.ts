@@ -7,7 +7,7 @@ import { tabellaDocumentata } from './colonne-documentate'
 import { FORMATO_STAGING, ManifestStaging, ManifestTabella, OrigineStaging } from './manifest'
 
 /**
- * Scrittore dello staging `winwaste-staging/1`: l'unico punto che sa come si
+ * Scrittore dello staging `legacy-staging/1`: l'unico punto che sa come si
  * serializza una riga. Lo usano l'estrattore da SQL Server e il generatore
  * delle fixture, cosi' il formato e' definito una volta sola.
  *

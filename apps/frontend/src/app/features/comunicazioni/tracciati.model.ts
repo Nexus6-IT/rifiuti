@@ -3,7 +3,7 @@ import { AvvisoComunicazione, ComunicazioneVista } from './comunicazioni.model'
 /** Contratto API dei tracciati a record (4.9c-d): CONOU e COBAT. Backend: `/comunicazioni/{conou,cobat}`. */
 
 export type ConsorzioTracciato = 'CONOU' | 'COBAT'
-export type AffidabilitaTracciato = 'UFFICIALE' | 'RICAVATO_WINWASTE'
+export type AffidabilitaTracciato = 'UFFICIALE' | 'RICAVATO_LEGACY'
 
 /** Dove si corregge un avviso (D14). */
 export type CorrezioneAvviso =
@@ -39,7 +39,8 @@ export interface AnteprimaTracciato {
   puoGenerare?: boolean
 }
 
-export const TESTO_DA_CONFERMARE = 'Tracciato ricavato da WinWaste, da confermare con un file reale'
+export const TESTO_DA_CONFERMARE =
+  'Tracciato ricostruito senza specifica ufficiale, da confermare con un file reale'
 
 export const NOMI_CONSORZIO: Readonly<Record<ConsorzioTracciato, string>> = {
   CONOU: 'CONOU (oli minerali usati)',
@@ -50,7 +51,7 @@ export const NOMI_CONSORZIO: Readonly<Record<ConsorzioTracciato, string>> = {
 export function daConfermare(
   v: { affidabilita?: AffidabilitaTracciato } | null | undefined
 ): boolean {
-  return v?.affidabilita === 'RICAVATO_WINWASTE'
+  return v?.affidabilita === 'RICAVATO_LEGACY'
 }
 
 /** Primo e ultimo giorno del mese precedente a `oggi`, `AAAA-MM-GG`. */

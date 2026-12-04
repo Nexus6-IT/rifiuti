@@ -9,7 +9,7 @@ import { parsaRegistriRifiuti } from './registri-rifiuti'
 import { ContestoParser, sorgenteDa } from './scarti'
 import { parsaVersis } from './versis'
 
-const FIXTURE = join(__dirname, '../../../../../test/fixtures/winwaste/WW00012026')
+const FIXTURE = join(__dirname, '../../../../../test/fixtures/legacy/WW00012026')
 const CONTESTO: ContestoParser = { ditta: '0001', anno: 2026 }
 
 let staging: StagingAperto

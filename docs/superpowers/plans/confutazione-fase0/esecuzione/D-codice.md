@@ -1,6 +1,6 @@
 # Confutazione del codice — Piano D (esercizio)
 
-Oggetto: commit `ddac487` e `e50afb9..c9b10dd` del branch `fix/fase0-confronto-winwaste` (worktree `C:\Progetti\rifiuti-wt-fase0`), escluso `docs/`.
+Oggetto: commit `ddac487` e `e50afb9..c9b10dd` del branch `fix/fase0-confronto-legacy` (worktree `C:\Progetti\rifiuti-wt-fase0`), escluso `docs/`.
 Data: 2026-10-22. Lavoro in sola lettura sul repository; nessun accesso al VPS.
 
 Verifiche eseguite in locale:

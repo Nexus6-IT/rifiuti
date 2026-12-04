@@ -211,7 +211,7 @@ describe('Q5: acquisisci-formulario-rentri', () => {
     return { useCase, repo, client }
   }
 
-  it("un FIR riacquisito da RENTRI (scelta NUOVO) nasce legato e NON e' bloccato: non e' un import da WinWaste", async () => {
+  it("un FIR riacquisito da RENTRI (scelta NUOVO) nasce legato e NON e' bloccato: non e' un import dal gestionale precedente", async () => {
     const nuovo = firEmesso()
     const { useCase, repo, client } = costruisci({ nuovo })
     const esito = await useCase.execute(input({ tipo: 'NUOVO' }) as any)

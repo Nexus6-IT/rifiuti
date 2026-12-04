@@ -71,7 +71,7 @@ function inOrdine(voci: Iterable<VoceSoggetto>): VoceSoggetto[] {
  * - `f` è calcolato per singolo `In` (review 4.9a, M3): 1 se almeno un movimento di quel soggetto
  *   nel nodo ha il FIR;
  * - un movimento senza soggetto è un avviso bloccante `SOGGETTO_NON_IDENTIFICATO` (come l'errore
- *   «NON TROVATO IN ANAGRAFICA» di WinWaste), mai una quota anonima;
+ *   «NON TROVATO IN ANAGRAFICA» del gestionale precedente), mai una quota anonima;
  * - un comune in uscita non esiste nell'XSD (`tTipoSoggettoOut`): il chiamante lo trasforma in
  *   `Inew`; se arriva qui non è identificato.
  * I `Inew` hanno un progressivo unico per file, assegnato per prima comparsa nell'ordine dei nodi
@@ -96,7 +96,7 @@ export function aggregaOrsoDettagliata(
     // I mesi non ancora dichiarabili non entrano nel file e quindi non servono di soggetto.
     if (m.mese > ultimoMese) continue
     const g = grammi(m)
-    // g nullo = già un avviso bloccante del normale; g = 0 non si scrive (come WinWaste: q ≠ 0) e
+    // g nullo = già un avviso bloccante del normale; g = 0 non si scrive (come il gestionale precedente: q ≠ 0) e
     // non consuma un progressivo `Inew`.
     if (g === null || g === 0) continue
 

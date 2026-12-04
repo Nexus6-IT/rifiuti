@@ -386,7 +386,7 @@ export class AzioniListinoService {
   /**
    * Sostituisce lo sconto nelle righe SENZA prezzo speciale che hanno esattamente `scontoAttuale`
    * (formula normalizzata: "10 + 5" e "10+5" sono lo stesso sconto). `scontoNuovo` e' obbligatorio
-   * (WinWaste: "Specificare entrambi gli sconti"). Le righe speciali che portano lo sconto attuale (sulla riga o in una fascia) non si
+   * (gestionale precedente: "Specificare entrambi gli sconti"). Le righe speciali che portano lo sconto attuale (sulla riga o in una fascia) non si
    * toccano e si contano: vanno sistemate a mano.
    */
   async sostituisciSconto(
@@ -405,7 +405,7 @@ export class AzioniListinoService {
       errori.push({ campo: 'scontoAttuale', messaggio: MESSAGGIO_CASCATA })
     }
     if (nuovo === null) {
-      // WinWaste (IMPOSTAP.cs:530-534): la sostituzione vuole entrambi gli sconti.
+      // gestionale precedente (IMPOSTAP.cs:530-534): la sostituzione vuole entrambi gli sconti.
       errori.push({ campo: 'scontoNuovo', messaggio: 'Specificare entrambi gli sconti.' })
     } else if (!cascataValida(nuovo) || nuovo.length > 20) {
       errori.push({ campo: 'scontoNuovo', messaggio: MESSAGGIO_CASCATA })

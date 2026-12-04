@@ -16,14 +16,14 @@ ditta e sede. Il FIR può indicare la sede del produttore e del destinatario; i 
 loro snapshot non cambiano. Deduplica e ricerca per auto-compilazione lavorano sulla ditta.
 
 **Fonti.**
-- Roadmap `C:\Progetti\winwaste\docs\roadmap-fase2-parita-registro.md` §F2-10 (`:291-321`), §0.2
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-10 (`:291-321`), §0.2
   (`:43`), §2 punto 9, §3 (regole RLS 1-3 e 6, tabella `:377`).
-- `C:\Progetti\winwaste\docs\roadmap-fasi3-4-import-gestori.md` §3.1 (`:135`, colonne di
+- `<cartella-analisi>\docs\roadmap-fasi3-4-import-gestori.md` §3.1 (`:135`, colonne di
   provenienza `importSource`/`legacyKey` sulle ditte), §3.3 (`:180-205`, import di sedi legali e
   unità locali, dedup per P.IVA o CF "si segnala, non si corregge"), §4.1 (`:354-378`, il cliente
   è una ditta con sedi).
-- WinWaste: `formulari.md` §2 (`:73` `PROD`(11) = anagrafica 6 + unità locale e `AUTP`
-  autorizzazione; `:76` `SMAL` + `AUTS`); `rentri/03-aggancio-a-winwaste.md:204,261-266`
+- gestionale precedente: `formulari.md` §2 (`:73` `PROD`(11) = anagrafica 6 + unità locale e `AUTP`
+  autorizzazione; `:76` `SMAL` + `AUTS`); `rentri/03-aggancio-a-legacy.md:204,261-266`
   (`CalcolaSoggetto` su `[unita locali]`/`[sedi legali]`/`autorizzazioni`: il soggetto del FIR è
   `ditta.unità`, l'autorizzazione è dell'unità); `confronto-rifiuti/04-piattaforma-e-migrazione.md:315,335`
   (chiave legacy `ditta|PRECOD|COD`, collisione col vincolo unico P.IVA).
@@ -202,7 +202,7 @@ Fixture Karma con P.IVA senza checksum valido (es. `'01234567890'` ×10, `'09876
   (**sede predefinita del ruolo**, D4). **Una riga per ruolo per ditta**: `UNIQUE(tenant_id,
   ditta_id)`. Motivo: contratti, auto-compilazione e `firs.producer_id` restano 1:1 con la ditta
   senza toccarli; la scelta della sede passa dal FIR (D9). Alternativa scartata: una riga di ruolo
-  per (ditta, sede), come `ditta.unità` di WinWaste (duplicherebbe albo e scadenze e farebbe
+  per (ditta, sede), come `ditta.unità` del gestionale precedente (duplicherebbe albo e scadenze e farebbe
   apparire la stessa ditta più volte). **Limite accettato:** l'autorizzazione del destinatario resta
   per ruolo, non per sede (seguito con 3.3).
 - **D2. Identificativi e validazione.** Su `ditte`: `partita_iva VarChar(11)?`, `codice_fiscale
@@ -894,7 +894,7 @@ tocca (morto).
 
 ## Fuori ambito (seguiti)
 
-- **Import delle anagrafiche da WinWaste (3.3)**: mapping `[SEDI LEGALI]`/`[UNITA LOCALI]` →
+- **Import delle anagrafiche dal gestionale precedente (3.3)**: mapping `[SEDI LEGALI]`/`[UNITA LOCALI]` →
   ditte e sedi, colonne `importSource`/`legacyKey` con `UNIQUE(tenantId, importSource, legacyKey)` sulle
   ditte (3.1). Il modello non le preclude (colonne nullable di `ditte` e, se serve, di `sedi_ditte`);
   la deduplica D3 è quella che 3.3 chiede ("si segnala, non si corregge").

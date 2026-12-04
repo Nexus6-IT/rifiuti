@@ -94,7 +94,7 @@ describe('statoDaEsito (funzione pura)', () => {
     })
   })
 
-  it('nome del file come WinWaste', () => {
+  it('nome del file come il gestionale precedente', () => {
     expect(nomeFileEsportazione('R1234ABCDE0', 1, 25, new Date('2026-04-01T23:30:00Z'))).toBe(
       'RENR1234ABCDE0_000001_000025_20260401.SignedR.xml'
     )

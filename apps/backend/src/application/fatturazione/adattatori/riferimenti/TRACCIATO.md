@@ -1,6 +1,6 @@
 # Tracciato TeamSystem a record fissi (adattatore `TEAMSYSTEM`)
 
-Tracciato ricostruito dall'analisi in sola lettura dell'export TeamSystem di WinWaste.NET. **Non verificato su un'installazione reale** (decisione 15): prima del rilascio serve una prova d'import su un TeamSystem di un cliente.
+Tracciato ricostruito dall'analisi in sola lettura dell'export TeamSystem del gestionale precedente. **Non verificato su un'installazione reale** (decisione 15): prima del rilascio serve una prova d'import su un TeamSystem di un cliente.
 
 ## Il file
 

@@ -17,7 +17,7 @@ import type { PacchettoAperto } from '../pacchetto/lettore-pacchetto'
 import {
   AmbitoPacchetto,
   FORMATO_PACCHETTO,
-  IMPORT_SOURCE_WINWASTE,
+  IMPORT_SOURCE_LEGACY,
 } from '../pacchetto/manifest-pacchetto'
 import { caricaAmbito, EsitoCaricamento, FaseCaricamento } from './carica-ambito'
 import {
@@ -385,7 +385,7 @@ export class CaricaPacchettoService {
       { prisma: this.prisma, lotti: this.lotti, logger: this.logger },
       r.tenantId,
       {
-        importSource: IMPORT_SOURCE_WINWASTE,
+        importSource: IMPORT_SOURCE_LEGACY,
         archivio: r.pacchetto.manifest.archivio,
         ambito: r.ambito,
         formatoStaging: FORMATO_PACCHETTO,

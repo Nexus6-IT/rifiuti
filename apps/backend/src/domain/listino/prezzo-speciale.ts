@@ -257,9 +257,9 @@ const quantitaTesto = (v: Prisma.Decimal): string => D(arrotonda(v.toFixed(), 3)
  * varianti X/Y/Z/W/H, che rendono vera `condizioneVerificata`. `unita` e' l'unita' di misura
  * delle righe: con le condizioni il chiamante passa quella degli addebiti condizionati (nel
  * calcolo `C` e' la loro), altrimenti quella dell'addebito. `quantitaPrecedente` insieme a
- * `condizione` e' un errore, come in WinWaste (umiscondiz non e' piu' "5 spazi").
+ * `condizione` e' un errore, come nel gestionale precedente (umiscondiz non e' piu' "5 spazi").
  *
- * DIFFERENZA VOLUTA DA WINWASTE (decisione di Graziano del 02/11): la porta non e' fedele a
+ * DIFFERENZA VOLUTA DA LEGACY (decisione di Graziano del 02/11): la porta non e' fedele a
  * `speciale` (FATAUTOMATICA.cs decompilato, righe 17230-17290), che fattura due volte la stessa
  * quantita' in due casi:
  * - `E` (e `H`) non azzera le righe delle fasce precedenti, a differenza di `B`/`D`/`Y`/`W`
@@ -281,8 +281,8 @@ const quantitaTesto = (v: Prisma.Decimal): string => D(arrotonda(v.toFixed(), 3)
  *   negativa e' un errore.
  * Perche': la stessa quantita' non si fattura mai due volte. In piu', `validaScaglioni`
  * rifiuta una fascia `D`/`W` seguita da `A`/`X` (Q7), che duplicherebbe la quantita' alta.
- * Import 3.8: le tabelle WinWaste `...E` e quelle "da data" con `B`/`C`/`D` fatturano meno che in
- * WinWaste, e quelle con `D`/`W` seguita da `A`/`X` non si importano: il rapporto d'import
+ * Import 3.8: le tabelle del gestionale precedente `...E` e quelle "da data" con `B`/`C`/`D` fatturano meno che in
+ * gestionale precedente, e quelle con `D`/`W` seguita da `A`/`X` non si importano: il rapporto d'import
  * deve segnalarlo.
  */
 export function applicaScaglioni(

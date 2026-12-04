@@ -9,7 +9,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 
 describe('regioni-istat', () => {
-  it('REGIONE_LETTERA coincide con la mappa di WinWaste (A01 B02 C07 ... Z20)', () => {
+  it('REGIONE_LETTERA coincide con la mappa del gestionale precedente (A01 B02 C07 ... Z20)', () => {
     const attesa = 'A01 B02 C07 D03 E04 F05 G06 I08 L11 M09 N10 O12 P15 Q13 R14 S16 T17 U18 V19 Z20'
     const mappa = Object.entries(REGIONE_LETTERA)
       .map(([cod, lett]) => `${lett}${cod}`)

@@ -1,9 +1,9 @@
-import { RecordRegistroRifiuti } from '../../../../domain/migrazione/winwaste/record'
+import { RecordRegistroRifiuti } from '../../../../domain/migrazione/legacy/record'
 import { Anomalia, EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
  * Parser di `[REGISTRI RIFIUTI]` (`docs/movimenti.md` §2.3, schema reale in
- * `docs/schema-db-winwaste.md` §6: 12 colonne): `PRT` ultimo protocollo
+ * `docs/schema-db-legacy.md` §6: 12 colonne): `PRT` ultimo protocollo
  * stampato (6 cifre), `ULT` data dell'ultima stampa (`gg-mm`), `MDL` modello,
  * `ASS = 1` protocollo assegnato alla registrazione.
  * Scarti: `COD_VUOTO`, `COD_DUPLICATO`. Avviso: `PRT_NON_VALIDO`.

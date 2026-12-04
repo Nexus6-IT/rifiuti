@@ -1,9 +1,9 @@
 import { CHIAVE_LEGACY_PATTERN } from './chiavi-legacy'
 
 /** Origini ammesse (CHECK `import_source IN (...)` del database; estendibile da migration). */
-export const IMPORT_SOURCES = ['WINWASTE'] as const
+export const IMPORT_SOURCES = ['LEGACY'] as const
 export type ImportSource = (typeof IMPORT_SOURCES)[number]
-export const IMPORT_SOURCE_WINWASTE: ImportSource = 'WINWASTE'
+export const IMPORT_SOURCE_LEGACY: ImportSource = 'LEGACY'
 
 export interface ProvenienzaImport {
   importSource?: string | null

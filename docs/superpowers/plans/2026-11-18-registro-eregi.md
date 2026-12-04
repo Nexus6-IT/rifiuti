@@ -10,7 +10,7 @@
 e in produzione**: tabella `movimenti_trasmissione_rentri`, traduzione fail-closed, lotti, esiti,
 ripresa, verifica delle incerte, rettifiche e annullamenti trasmessi come tali, esclusione,
 interruttore di emergenza, job ogni 10 minuti, pannello e marcatori sul movimento. Questo piano
-**non la rifà**. Copre le tre lacune che restano rispetto a WinWaste e alla norma:
+**non la rifà**. Copre le tre lacune che restano rispetto al gestionale precedente e alla norma:
 
 | # | Lacuna | Stato su master |
 |---|---|---|
@@ -77,7 +77,7 @@ R1..R13/D1..D15 se Recupero/Smaltimento), `/operatore/registri/{identificativo}`
 nessuna rotta `registri` (solo operatore/siti/status, `:179-310`).
 
 **XML e firma.**
-- XSD: solo nella cartella WinWaste (`~/Progetti/winwaste/docs/rentri/xsd/rentri-{common,enum,
+- XSD: solo nella cartella gestionale precedente (`<cartella-analisi>/docs/rentri/xsd/rentri-{common,enum,
   movimenti,registri}-1.0.xsd`), non nel repo. `xmllint-wasm 5.3.0` è già dipendenza (validatore
   XSD di FatturaPA, `src/infrastructure/fatturapa/valida-xsd.ts`, con `xmldsig-core-schema.xsd`).
 - Nessuna canonicalizzazione C14N nel repo. `src/infrastructure/rentri/xfir/costruisci-asice.ts`
@@ -96,9 +96,9 @@ mostra solo i conteggi per stato (`ImpostazioniRegistro.perStato`, `nonTrasmessi
 **RLS.** `src/infrastructure/persistence/rls-catalogo.postgres.spec.ts:83` `toBe(88)`; ultima
 migration `20261118100000_movimenti_sede_controparte`.
 
-## 3. Comportamento WinWaste da replicare
+## 3. Comportamento del gestionale precedente da replicare
 
-Fonti: `~/Progetti/winwaste/docs/rentri.md` §3-5, `rentri/02-endpoint-e-flussi.md` §1.4 e §2a,
+Fonti: `<cartella-analisi>/docs/rentri.md` §3-5, `rentri/02-endpoint-e-flussi.md` §1.4 e §2a,
 `rentri/04-confronto-con-rifiuti.md` righe 5, 6, 11, `conservazione-documenti.md` §2.1.
 
 1. **Registri** (`RentriService.cs:40-323`): elenco per sito (`uso_locale`, `chiuso`), apertura
@@ -113,12 +113,12 @@ Fonti: `~/Progetti/winwaste/docs/rentri.md` §3-5, `rentri/02-endpoint-e-flussi.
    `mov:AnnullamentoMovimento` con `Autore` e `IdentificativoTemporale`), infine `ds:Signature`.
    Nome file `REN{IdRegistro}_{ProgDa:000000}_{ProgA:000000}_{yyyyMMdd}.ToSign.xml` →
    `.SignedR.xml`.
-3. **Validazione** `POST …/valida` (XML in base64) → polling → esito; WinWaste considera non
+3. **Validazione** `POST …/valida` (XML in base64) → polling → esito; il gestionale precedente considera non
    bloccanti `firmaNonPresente`, `registrazioniDaEsportare` e gli `avvertimento`.
 4. **Firma "R"**: XMLDSig enveloped `ecdsa-sha256` con la chiave del certificato RENTRI; il chiamante
    conserva `Hash` (DigestValue del `Reference URI=""`) e `DataCreazione` come prossimo `Ref` della
    catena. Firma "Z" (default) = registro in chiaro a Zucchetti DigitalHub: **da non replicare**.
-5. **Da non ripetere**: copia di ogni invio a Nica (`rentri.md` §4.1), registro in chiaro a terzi
+5. **Da non ripetere**: copia di ogni invio al fornitore (`rentri.md` §4.1), registro in chiaro a terzi
    (§4.3), esiti non letti e ritrasmissioni (§5, già evitati da F2-9).
 
 **Norma (fonti secondarie, da verificare su Normattiva):** registro = documento informatico XML
@@ -210,7 +210,7 @@ flowchart LR
   R3 --> X3
 ```
 
-Ogni esportazione porta **tutti** i `Ref` precedenti (come WinWaste: `RiferimentiPrecedenti` è una
+Ogni esportazione porta **tutti** i `Ref` precedenti (come il gestionale precedente: `RiferimentiPrecedenti` è una
 sequenza), copre le registrazioni da `progressivo_a` della precedente + 1 fino all'ultima annotazione
 dell'anno, ed è immutabile. Rettifiche e annullamenti di annotazioni già esportate **non riscrivono**
 un'esportazione: entrano nella successiva come `mov:Movimento` con
@@ -255,7 +255,7 @@ un'esportazione: entrano nella successiva come `mov:Movimento` con
 | `POST registri/:id/rentri/chiudi` | ADMIN | `{ conferma: identificativo }`; 409 se righe `IN_INVIO`/`ATTESA_ESITO`/`INCERTA`/`DA_TRASMETTERE` |
 | `GET registri/:id/esportazioni` | lettura | elenco con stato, intervallo, digest abbreviato |
 | `POST registri/:id/esportazioni` | scrittura RENTRI | genera, firma, salva, avvia `/valida`; idempotente sul `progressivo_a` |
-| `GET esportazioni/:id/file` | lettura | `application/xml`, nome file come WinWaste (`.SignedR.xml`) |
+| `GET esportazioni/:id/file` | lettura | `application/xml`, nome file come il gestionale precedente (`.SignedR.xml`) |
 | `POST esportazioni/:id/rivalida` | scrittura RENTRI | solo `VALIDAZIONE_NON_DISPONIBILE`/`IN_VALIDAZIONE` |
 | `GET registri` (esistente) | — | aggiunge `scadenzaTrasmissione` (E0) e `rentriChiuso` |
 
@@ -402,7 +402,7 @@ flowchart LR
 
 - **R1. Catena dei digest non verificata su fonte primaria.** Il significato di `Ref`
   (digest del `Reference URI="#eREGI-CS-0"` + `DataRichiesta`, poi `DigestValue` del
-  `Reference URI=""` delle esportazioni) viene dal codice WinWaste e da note di rilascio, non dalla
+  `Reference URI=""` delle esportazioni) viene dal codice del gestionale precedente e da note di rilascio, non dalla
   documentazione RENTRI (`docs.rentri.gov.it` non raggiungibile da qui). La fake lo replicherà come
   ipotesi: va provato con `/valida` sul demo prima dei clienti (Q6).
 - **R2. C14N.** Inclusive vs exclusive e trattamento dei namespace dell'eREGI incorporato: errore
@@ -425,13 +425,13 @@ flowchart LR
 ## 7. Domande per Graziano
 
 1. **Gestione dei registri su RENTRI da WasteFlow** (lacuna A).
-   - **Completa: collega da elenco, apri, modifica, chiudi (consigliata)** — come WinWaste, niente
+   - **Completa: collega da elenco, apri, modifica, chiudi (consigliata)** — come il gestionale precedente, niente
      portale per l'utente; chiusura con doppia conferma.
    - Solo collega da elenco + inserimento manuale (niente scritture su RENTRI).
    - Lasciare com'è (identificativo copiato dal portale).
 2. **Chi firma l'XML del registro.**
    - **Certificato RENTRI dell'azienda, automatico (consigliata)** — come la modalità "R" di
-     WinWaste, nessun terzo; firma qualificata rimandata al pezzo conservazione.
+     gestionale precedente, nessun terzo; firma qualificata rimandata al pezzo conservazione.
    - Firma remota qualificata via CA RENTRI (PIN/OTP a ogni esportazione).
    - XML non firmato, solo validato (avviso `firmaNonPresente`).
 3. **Strumento per canonicalizzazione e firma XMLDSig.**

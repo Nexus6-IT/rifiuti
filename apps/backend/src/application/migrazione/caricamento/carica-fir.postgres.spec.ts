@@ -198,7 +198,7 @@ describe('Pezzo I5 T1-T3: carica FIR — Postgres reale, ruolo wasteflow_app', (
     ).toEqual([`fir:${ATTESI}`, 'fir-digitali:2'])
     const primo = await caricaTutto(az, p)
     expect(primo.out.join('\n')).toContain(`lette: ${ATTESI}; inserite: ${ATTESI}; saltate: 0`)
-    const dove = { tenantId: az.tenantId, importSource: 'WINWASTE' }
+    const dove = { tenantId: az.tenantId, importSource: 'LEGACY' }
     expect(await owner.fIR.count({ where: dove })).toBe(ATTESI)
     // i digitali non sono nel database
     expect(
@@ -228,7 +228,7 @@ describe('Pezzo I5 T1-T3: carica FIR — Postgres reale, ruolo wasteflow_app', (
     const { az, p } = await nuova()
     await caricaTutto(az, p)
     const firs = await owner.fIR.findMany({
-      where: { tenantId: az.tenantId, importSource: 'WINWASTE' },
+      where: { tenantId: az.tenantId, importSource: 'LEGACY' },
       orderBy: { legacyKey: 'asc' },
     })
     expect(firs).toHaveLength(ATTESI)
@@ -462,7 +462,7 @@ describe('Pezzo I5 T1-T3: carica FIR — Postgres reale, ruolo wasteflow_app', (
         const err = u.err.join('\n')
         expect(err).toContain('BLOCCANTE FIR_IN_VIAGGIO_SENZA_PESO: 1')
         expect(err).toContain('FIR_IN_VIAGGIO_SENZA_PESO A0009/26 0001|C|000001')
-        expect(err).toContain('completare i FIR in WinWaste prima dell estrazione')
+        expect(err).toContain('completare i FIR nel gestionale precedente prima dell estrazione')
         expect(err).not.toMatch(/PRODUTTORE UNO|IMBALLAGGI/)
       }
       expect(await owner.fIR.count({ where: { tenantId: az.tenantId } })).toBe(0)

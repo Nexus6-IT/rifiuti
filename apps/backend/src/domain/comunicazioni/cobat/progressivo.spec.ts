@@ -1,11 +1,11 @@
 import { assegnaProgressiviCobat, progressivoCobat } from './progressivo'
 
 describe('progressivoCobat (D9, Q1)', () => {
-  it('nel 2026 funziona (la formula di WinWaste si ferma al 2025: ERRORE 245)', () => {
+  it('nel 2026 funziona (la formula del gestionale precedente si ferma al 2025: ERRORE 245)', () => {
     expect(progressivoCobat(1, 2026)).toBe('000001')
     expect(progressivoCobat(123, 2027)).toBe('000123')
   })
-  it('e unico oltre 100 000 movimenti (WinWaste: Debugger.Break inerte)', () => {
+  it('e unico oltre 100 000 movimenti (gestionale precedente: Debugger.Break inerte)', () => {
     expect(progressivoCobat(100_001, 2026)).toBe('100001')
   })
   it('oltre 999 999 -> errore', () => {

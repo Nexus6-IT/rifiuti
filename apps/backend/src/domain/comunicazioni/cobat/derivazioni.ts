@@ -1,8 +1,8 @@
 /**
- * Regole pure del COBAT (D10 e piano 4.9c-f, B3). Tabella WinWaste `OPER` -> termini WasteFlow
+ * Regole pure del COBAT (D10 e piano 4.9c-f, B3). Tabella del gestionale precedente `OPER` -> termini WasteFlow
  * (`movimenti.md §2.4`, `ComuCou:cobtipmov:2540`, `cobcausa:2582`):
  *
- * | WinWaste OPER                         | WasteFlow                                  | tipmov |
+ * | gestionale precedente OPER                         | WasteFlow                                  | tipmov |
  * |---------------------------------------|--------------------------------------------|--------|
  * | 10, 22 (carico di produzione)         | CARICO, ruolo PRODOTTO                     | 2      |
  * | 20 (carico da terzi)                  | CARICO, ruolo RICEVUTO_DA_TERZI            | 3 / 6* |
@@ -84,7 +84,7 @@ export interface EsitoCodazi {
 
 /**
  * `codazi` (16): codice fiscale (o partita IVA se manca) del soggetto esterno. Precedenza ESPLICITA
- * destinatario > trasportatore > produttore. WinWaste ottiene lo stesso risultato per l'ordine di
+ * destinatario > trasportatore > produttore. il gestionale precedente ottiene lo stesso risultato per l'ordine di
  * valutazione («vince l'ultimo»): qui e' dichiarata e testata.
  */
 export function soggettoCodazi(parti: {

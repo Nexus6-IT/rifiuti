@@ -186,7 +186,7 @@ describe('AzioniListinoService — Postgres reale, ruolo wasteflow_app', () => {
       await riga(s, altro.elencoId, 'F', {}, 'NR')
       await riga(s, altro.elencoId, 'MW', {}, 'EUR')
       await riga(s, altro.elencoId, '$A', {}, 'EUR')
-      // WinWaste (nocop): solo una N con conguaglio si salta; una V con conguaglio si copia
+      // gestionale precedente (nocop): solo una N con conguaglio si salta; una V con conguaglio si copia
       await riga(s, altro.elencoId, 'NM', CONGUAGLIO, 'NR')
       await riga(s, altro.elencoId, 'V', CONGUAGLIO)
       // una riga che c'era nell'elenco di arrivo sparisce
@@ -926,7 +926,7 @@ describe('AzioniListinoService — Postgres reale, ruolo wasteflow_app', () => {
         speciali: 1,
       })
 
-      // lo sconto nuovo e' obbligatorio (WinWaste IMPOSTAP.cs:530-534)
+      // lo sconto nuovo e' obbligatorio (gestionale precedente IMPOSTAP.cs:530-534)
       const vuoto = await errore(
         azioni.sostituisciSconto(s.tenantId, s.utenteId, s.contrattoId, {
           scontoAttuale: '12',

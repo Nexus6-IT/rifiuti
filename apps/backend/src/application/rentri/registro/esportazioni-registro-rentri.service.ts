@@ -94,7 +94,7 @@ export class EsportazioniRegistroRentriService {
     })
   }
 
-  /** Il file firmato, decompresso, con il nome che usa WinWaste (`.SignedR.xml`). */
+  /** Il file firmato, decompresso, con il nome che usa il gestionale precedente (`.SignedR.xml`). */
   async scarica(tenantId: string, esportazioneId: string): Promise<FileEsportazione> {
     const riga = await this.nelTenant(tenantId, tx =>
       tx.esportazioneRegistroRentri.findFirst({

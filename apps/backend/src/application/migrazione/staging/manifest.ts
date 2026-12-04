@@ -1,16 +1,16 @@
 /**
- * Manifest dello staging WinWaste (`winwaste-staging/1`).
+ * Manifest dello staging del gestionale precedente (`legacy-staging/1`).
  *
  * Una cartella di staging contiene `manifest.json` e un file JSON Lines per
  * tabella. Il manifest e' la frontiera fra estrazione e trasformazione: dice
  * cosa c'e' nella cartella e permette di verificarlo (righe e SHA-256 di ogni
  * file) PRIMA di decodificare qualunque valore. Formato completo in
- * `docs/migrazione/formato-staging-winwaste.md`.
+ * `docs/migrazione/formato-staging-legacy.md`.
  *
  * Nessuna dipendenza da Prisma o NestJS: l'analizzatore non apre il database.
  */
 
-export const FORMATO_STAGING = 'winwaste-staging/1'
+export const FORMATO_STAGING = 'legacy-staging/1'
 
 /** Nome della cartella e del database d'origine: `WW<ditta 4 cifre><anno 4 cifre>`. */
 export const PATTERN_ARCHIVIO = /^WW(\d{4})(\d{4})$/
@@ -26,7 +26,7 @@ export interface ManifestTabella {
   readonly colonne: readonly string[]
 }
 
-/** Dove e' stato letto lo staging: serve a riconoscere archivi di versioni diverse di WinWaste. */
+/** Dove e' stato letto lo staging: serve a riconoscere archivi di versioni diverse del gestionale precedente. */
 export interface OrigineStaging {
   /** Versione di SQL Server (`SERVERPROPERTY('ProductVersion')`). */
   readonly versioneSqlServer?: string
@@ -38,7 +38,7 @@ export interface OrigineStaging {
 
 export interface ManifestStaging {
   readonly formato: typeof FORMATO_STAGING
-  /** Ditta WinWaste, 4 cifre. */
+  /** Ditta del gestionale precedente, 4 cifre. */
   readonly ditta: string
   readonly anno: number
   /** Database SQL Server d'origine, `WW<ditta><anno>`: coincide col nome della cartella. */
@@ -46,7 +46,7 @@ export interface ManifestStaging {
   /** Istante dell'estrazione (ISO 8601). */
   readonly estrattoIl: string
   readonly estrattore?: { readonly nome: string; readonly versione: string }
-  /** Assente negli staging del blocco 1 (stesso formato `winwaste-staging/1`: campo facoltativo). */
+  /** Assente negli staging del blocco 1 (stesso formato `legacy-staging/1`: campo facoltativo). */
   readonly origine?: OrigineStaging
   /** Chiave = nome SQL Server esatto della tabella (puo' contenere spazi). */
   readonly tabelle: Readonly<Record<string, ManifestTabella>>

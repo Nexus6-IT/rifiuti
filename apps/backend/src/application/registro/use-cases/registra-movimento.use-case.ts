@@ -59,7 +59,7 @@ const MSG_ERRORE_REGISTRAZIONE =
   "Errore durante la registrazione del movimento. Riprova; se il problema persiste contatta l'assistenza."
 
 /**
- * Chiave di ricopia della ricopia ordinaria di un FIR (C-W-03, come WinWaste).
+ * Chiave di ricopia della ricopia ordinaria di un FIR (C-W-03, come il gestionale precedente).
  *
  * L'indice unico è (tenant, fir_id_ricopia, type, ricopia_chiave): dallo stesso FIR
  * possono nascere più movimenti dello stesso verso purché con chiavi diverse.

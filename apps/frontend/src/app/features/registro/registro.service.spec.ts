@@ -47,12 +47,15 @@ describe('RegistroService — progressivo iniziale', () => {
   it('impostaProgressivoIniziale manda numero e motivo con una PUT', () => {
     let ricevuto: unknown
     service
-      .impostaProgressivoIniziale(2026, 812, 'Migrazione da WinWaste')
+      .impostaProgressivoIniziale(2026, 812, 'Migrazione dal gestionale precedente')
       .subscribe(r => (ricevuto = r))
 
     const req = httpMock.expectOne(`${url}/2026`)
     expect(req.request.method).toBe('PUT')
-    expect(req.request.body).toEqual({ primoProgressivo: 812, motivo: 'Migrazione da WinWaste' })
+    expect(req.request.body).toEqual({
+      primoProgressivo: 812,
+      motivo: 'Migrazione dal gestionale precedente',
+    })
     req.flush({ anno: 2026, primoProgressivo: 812 })
     expect(ricevuto).toEqual({ anno: 2026, primoProgressivo: 812 })
   })

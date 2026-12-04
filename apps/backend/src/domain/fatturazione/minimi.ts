@@ -45,7 +45,7 @@ function rigaMinimo(m: RigaListinoDaFatturare, differenza: Prisma.Decimal): Riga
  * è il `prezzo` della riga (la famiglia MINIMO non ha `minimoFatturabile`); senza prezzo dà
  * RIGA_LEGAME_INCOMPLETA con dettaglio «<tipo>» e `rigaId` (la posizione la scrive `calcolaDocumento`).
  *
- * Insiemi (WinWaste `docs/fatturazione.md` §4.6, codice `:12444-12579`, e `etichettaTipo`):
+ * Insiemi (gestionale precedente `docs/fatturazione.md` §4.6, codice `:12444-12579`, e `etichettaTipo`):
  * `MW` = tutto il documento a prezzo normale; `MF` = righe CER; `M<cat>` = righe di tipo `V` della
  * categoria, confrontando le 3 cifre con `categoriaCodice` (non con `categoriaId`, che è un uuid).
  * Minimo per categoria (`minimoPerCategoria`): raggruppa per `categoriaId`; se le righe della

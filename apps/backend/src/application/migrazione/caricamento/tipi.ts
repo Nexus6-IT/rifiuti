@@ -1,6 +1,6 @@
 /**
  * Fase 3 (3.1), D5/D6: tipi del motore di caricamento a blocchi. Il motore e' generico (non conosce
- * WinWaste): lotto, blocchi, RLS e `ON CONFLICT` non dipendono dalla sorgente.
+ * gestionale precedente): lotto, blocchi, RLS e `ON CONFLICT` non dipendono dalla sorgente.
  */
 import type { AmbitoLottoImport, Prisma, StatoLottoImport } from '@prisma/client'
 

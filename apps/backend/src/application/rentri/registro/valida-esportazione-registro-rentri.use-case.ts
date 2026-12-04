@@ -57,7 +57,7 @@ export interface EsitoValidazioneEsportazione {
   messaggi: MessaggioSalvato[]
 }
 
-/** Nome del file come WinWaste: `REN{id}_{da:000000}_{a:000000}_{yyyyMMdd}.SignedR.xml`. */
+/** Nome del file come il gestionale precedente: `REN{id}_{da:000000}_{a:000000}_{yyyyMMdd}.SignedR.xml`. */
 export function nomeFileEsportazione(
   identificativo: string,
   progressivoDa: number,

@@ -5,7 +5,7 @@ import type { SignatureAlgorithm } from 'xml-crypto'
 import { algoritmoDaChiave } from './certificato/algoritmo-da-chiave'
 
 /**
- * Firma XMLDSig *enveloped* del `reg:Registro` (eREGI E5), modalita' "R" di WinWaste
+ * Firma XMLDSig *enveloped* del `reg:Registro` (eREGI E5), modalita' "R" del gestionale precedente
  * (`docs/rentri/01-autenticazione-e-firma.md` §3.1): `Reference URI=""` su tutto il documento,
  * transform enveloped-signature, C14N 1.0 senza commenti, digest SHA-256, `KeyInfo/X509Data`.
  * L'algoritmo di firma e' ricavato dalla chiave (RSA -> rsa-sha256, EC P-256 -> ecdsa-sha256,

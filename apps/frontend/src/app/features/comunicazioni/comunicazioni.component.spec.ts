@@ -144,7 +144,7 @@ describe('ComunicazioniComponent', () => {
           nuoviImpianti: 1,
           affidabilita: 'UFFICIALE',
           notaAffidabilita:
-            'Modalità dettagliata: identificazione dei soggetti ricavata da WinWaste.',
+            'Modalità dettagliata: identificazione dei soggetti ricostruita senza specifica ufficiale.',
           mesi: [
             {
               mese: 1,
@@ -167,7 +167,9 @@ describe('ComunicazioniComponent', () => {
     )
     component.carica()
     fixture.detectChanges()
-    expect(q('comunicazioni-nota-dettagliata')?.textContent).toContain('ricavata da WinWaste')
+    expect(q('comunicazioni-nota-dettagliata')?.textContent).toContain(
+      'ricostruita senza specifica ufficiale'
+    )
     expect(q('comunicazioni-soggetto')?.textContent).toContain('Nuovo impianto n. 1 · Rossi Srl')
   })
 

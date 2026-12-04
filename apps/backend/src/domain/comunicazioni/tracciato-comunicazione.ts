@@ -3,7 +3,7 @@
  * tracciati disponibili (sul modello di `application/mud/export/mud-version.registry.ts`, ma puro).
  */
 export type CodificaTracciato = 'utf-8' | 'windows-1252'
-export type AffidabilitaTracciato = 'UFFICIALE' | 'RICAVATO_WINWASTE'
+export type AffidabilitaTracciato = 'UFFICIALE' | 'RICAVATO_LEGACY'
 
 export interface TracciatoComunicazione<D = unknown> {
   /** Chiave del consorzio/osservatorio, es. `ORSO`. */
@@ -16,7 +16,7 @@ export interface TracciatoComunicazione<D = unknown> {
   readonly contentType: string
   /** Codifica del file (D7): il contenuto resta testo, si codifica allo scaricamento. */
   readonly codifica: CodificaTracciato
-  /** Affidabilità del tracciato (D7/D8): ufficiale o ricavato da WinWaste, da confermare. */
+  /** Affidabilità del tracciato (D7/D8): ufficiale o ricostruito senza specifica ufficiale, da confermare. */
   readonly affidabilita: AffidabilitaTracciato
   /** Nota mostrata in interfaccia e nel manifest sull'affidabilità. */
   readonly notaAffidabilita: string

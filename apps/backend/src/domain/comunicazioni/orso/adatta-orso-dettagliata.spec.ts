@@ -6,7 +6,7 @@ import { aggregaOrsoDettagliata } from './aggrega-orso-dettagliata'
 import type { MovimentoOrso, SoggettoOrso } from './aggregato'
 import { serializzaImpiantoMesi } from './serializza-impianto-mesi'
 
-// Golden SINTETICO scritto a mano dal tracciato (XSD ImpiantoMesi + doc WinWaste orso-dettagliata):
+// Golden SINTETICO scritto a mano dal tracciato (XSD ImpiantoMesi + doc del gestionale precedente orso-dettagliata):
 // non nasce da un file reale e non è mai stato generato dal serializzatore.
 const GOLDEN = readFileSync(
   join(__dirname, '__fixtures__', 'orso-dettagliata-sintetico.xml'),

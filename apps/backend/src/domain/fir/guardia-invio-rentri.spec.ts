@@ -8,13 +8,17 @@ describe('verificaFirNonBloccato (Fase 3, D4)', () => {
   })
 
   it('un FIR bloccato lancia con il motivo', () => {
-    const f = { id: 'f1', bloccatoInvio: true, motivoBloccoInvio: 'Importato da WinWaste' }
+    const f = {
+      id: 'f1',
+      bloccatoInvio: true,
+      motivoBloccoInvio: 'Importato dal gestionale precedente',
+    }
     expect(() => verificaFirNonBloccato(f)).toThrow(FirBloccatoAllInvioError)
     try {
       verificaFirNonBloccato(f)
     } catch (e) {
-      expect((e as FirBloccatoAllInvioError).motivo).toBe('Importato da WinWaste')
-      expect((e as Error).message).toContain('Importato da WinWaste')
+      expect((e as FirBloccatoAllInvioError).motivo).toBe('Importato dal gestionale precedente')
+      expect((e as Error).message).toContain('Importato dal gestionale precedente')
     }
   })
 

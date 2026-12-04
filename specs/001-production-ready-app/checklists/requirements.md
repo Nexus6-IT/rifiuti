@@ -63,7 +63,7 @@ The specification successfully balances comprehensive production-ready requireme
 
 2. **Legally Grounded**: References specific Italian regulations (D.M. 59/2023, CAD, RENTRI, MUD filing deadline April 30) that justify requirements
 
-3. **Competitive Analysis**: Incorporates market research (WinWaste, Rifiutoo features) to ensure feature parity
+3. **Competitive Analysis**: Incorporates market research (gestionale concorrente, Rifiutoo features) to ensure feature parity
 
 4. **Measurable Success**: All success criteria include specific metrics (percentages, time limits, user counts) enabling objective validation
 

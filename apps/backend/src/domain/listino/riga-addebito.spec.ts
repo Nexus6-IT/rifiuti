@@ -1079,7 +1079,7 @@ describe('totaleFissiAnnuo (TOTFISSI)', () => {
       totaleFissiAnnuo([
         { tipo: 'F', quantitaFissa: '3', prezzo: '0.335', scadenze: [ogni, ogni, ogni] },
       ])
-    ).toBe('3.02') // somma esatta 3,015 arrotondata una volta (non 3 x 1,01 = 3,03), come WinWaste
+    ).toBe('3.02') // somma esatta 3,015 arrotondata una volta (non 3 x 1,01 = 3,03), come il gestionale precedente
     expect(
       totaleFissiAnnuo([
         { tipo: 'F', quantitaFissa: '1', prezzo: '0.1', scadenze: [ogni, ogni, ogni] },
@@ -1258,7 +1258,7 @@ describe('correzioni della review (I1-I3, M1-M3, M6, M10)', () => {
     expect(r).toHaveLength(1)
   })
 
-  it('m1: il flag minimo per categoria resta ammesso con il prezzo speciale (WinWaste blocca solo l importo, ADDEBCON.cs:8723)', () => {
+  it('m1: il flag minimo per categoria resta ammesso con il prezzo speciale (il gestionale precedente blocca solo l importo, ADDEBCON.cs:8723)', () => {
     const d = vuota('CER', {
       ...VALIDE.CER,
       prezzo: null,

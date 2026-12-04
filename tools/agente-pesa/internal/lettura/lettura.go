@@ -63,7 +63,7 @@ func (p Payload) Bytes() []byte {
 }
 
 // FormattaCentesimi scrive i centesimi come stringa decimale fissa `^\d{1,8}\.\d{2}$`,
-// con il punto, senza dipendere dalla lingua del sistema (difetto 6 di WinWaste).
+// con il punto, senza dipendere dalla lingua del sistema (difetto 6 del gestionale precedente).
 func FormattaCentesimi(c int64) (string, error) {
 	if c < 0 || c > MaxCentesimi {
 		return "", fmt.Errorf("peso fuori intervallo: %d centesimi", c)

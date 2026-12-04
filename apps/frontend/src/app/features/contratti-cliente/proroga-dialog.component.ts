@@ -27,7 +27,7 @@ import { SceltaClienteComponent } from './scelta-cliente.component'
 import { CampoDataComponent } from '../../shared/components/campo-data.component'
 
 /**
- * Proroga massiva delle scadenze (D11, come F6 di WinWaste): sposta di un anno la fine dei
+ * Proroga massiva delle scadenze (D11, come F6 del gestionale precedente): sposta di un anno la fine dei
  * contratti con fine entro la data indicata. Di default solo quelli con rinnovo automatico e non
  * i sospesi; cliente e categoria restringono. Al termine toast "Contratti prorogati: N".
  */

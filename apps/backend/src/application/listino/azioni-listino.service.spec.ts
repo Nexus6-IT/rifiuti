@@ -47,7 +47,7 @@ describe('AzioniListinoService — controlli prima del database', () => {
     expect((await errore(service.sostituisciSconto(T, U, 'xx', {}))).getStatus()).toBe(404)
   })
 
-  it('sconto nuovo vuoto: messaggio di WinWaste', async () => {
+  it('sconto nuovo vuoto: messaggio del gestionale precedente', async () => {
     const e = await errore(
       service.sostituisciSconto(T, U, C, { scontoAttuale: '5', scontoNuovo: ' ' })
     )

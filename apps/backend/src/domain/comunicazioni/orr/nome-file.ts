@@ -21,7 +21,7 @@ export function inizialeProvinciaOrr(siglaProvincia: string): string {
   return sigla[0]
 }
 
-// INFERENZA (WinWaste, 14/11): WinWaste usa la parte dopo il punto del codice `ul` (4 caratteri); in
+// INFERENZA (gestionale precedente, 14/11): il gestionale precedente usa la parte dopo il punto del codice `ul` (4 caratteri); in
 // WasteFlow non esiste, si usa il progressivo MUD della sede a 4 cifre.
 export function codiceUnitaLocaleOrr(progressivoMud: number | null | undefined): string | null {
   if (progressivoMud === null || progressivoMud === undefined) return null

@@ -6,7 +6,7 @@
  * anno bisestile (29/02 ammesso), inizio non successivo alla fine nello stesso anno (i periodi
  * non attraversano l'anno), nessuna sovrapposizione.
  *
- * Semantica per 4.4 (E7, regola di `periodofisso` di WinWaste): nessun periodo = il contratto si
+ * Semantica per 4.4 (E7, regola di `periodofisso` del gestionale precedente): nessun periodo = il contratto si
  * fattura a ogni elaborazione; con i periodi, `periodoDaFatturare` cerca la fine di periodo che
  * cade nell'intervallo richiesto e restituisce il periodo corrispondente (fine 28/02 diventa
  * 29/02 negli anni bisestili). Oggi nessuno la chiama fuori dai test: e' il contratto con 4.4,

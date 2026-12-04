@@ -19,7 +19,7 @@ Il pezzo non attiva policy e non cambia i risultati delle query. Le transazioni 
 **Tech Stack:** NestJS, Prisma 5.22 (`@prisma/client ^5.8.0` in `apps/backend/package.json:44`), PostgreSQL 16, Jest (unit e `*.postgres.spec.ts`).
 
 **Spec:**
-- Decisioni di Graziano del 2026-10-24 (`C:\Progetti\winwaste\docs\confronto-con-rifiuti.md`, ultima sezione):
+- Decisioni di Graziano del 2026-10-24 (`<cartella-analisi>\docs\confronto-con-rifiuti.md`, ultima sezione):
   - meccanismo automatico sul client unico;
   - divisione in 2a, 2b e 2c;
   - il super admin senza azienda usa il client di sistema (2b).

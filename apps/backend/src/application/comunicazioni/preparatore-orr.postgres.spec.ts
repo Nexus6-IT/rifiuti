@@ -257,7 +257,7 @@ describe('Preparatore O.R.R. Campania — Postgres reale, ruolo wasteflow_app', 
       consorzio: 'ORR',
       tracciato: 'xrec718-STO',
       versione: 'xrec718-ww1',
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
       numeroRecord: 1,
       numeroMovimenti: 1,
       bloccanti: false,
@@ -268,7 +268,7 @@ describe('Preparatore O.R.R. Campania — Postgres reale, ruolo wasteflow_app', 
     expect(g).toMatchObject({
       nomeFile: 'N0001MG26S.txt',
       stato: 'GENERATA',
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
     })
     const f = await nel(s.az, () => servizio.file(s.az.tenantId, g.id))
     expect(f.contentType).toBe('text/plain; charset=windows-1252')

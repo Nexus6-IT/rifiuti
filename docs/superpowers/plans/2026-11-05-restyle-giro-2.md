@@ -21,7 +21,7 @@ pagina tocca solo i file della sua pagina, quindi le pagine vanno in parallelo.
 6.0.1; `@fontsource-variable/geist` e `@fontsource-variable/geist-mono` (dipendenze nuove, Task 1);
 Karma + Jasmine; Playwright (in CI); skill `design-taste-frontend` (`inspect.mjs --app`, `lint.mjs --app`).
 
-**Spec.** `/home/graziano/Progetti/winwaste/docs/design/giro-2/proposta.md` (fuori dal repository):
+**Spec.** `<cartella-analisi>/docs/design/giro-2/proposta.md` (fuori dal repository):
 palette e mappatura sui token (§1-§2), direzione B (§3), tema (§4), i 35 bug (§5), pagine e stime
 (§6). Mockup di riferimento nella stessa cartella: `b-dashboard.html`, `b-dashboard-scuro.html`,
 `b-clienti.html`, `b-clienti-scuro.html`, screenshot in `screenshot/b-*` e lo stato di oggi in

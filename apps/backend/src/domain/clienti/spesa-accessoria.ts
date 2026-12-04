@@ -1,7 +1,7 @@
 /**
  * Spese accessorie: spese di incasso e bollo (D23, 4.1a): regole pure.
  *
- * Una sola tabella per i due tipi della tabella `[SPESE]` di WinWaste (E18): `INCASSO`
+ * Una sola tabella per i due tipi della tabella `[SPESE]` del gestionale precedente (E18): `INCASSO`
  * ("spese bancarie", `S`) e `BOLLO` ("bollo su esenzione", `E`). L'importo e' una stringa
  * decimale (max 8 cifre intere, 2 decimali), mai `number`.
  *

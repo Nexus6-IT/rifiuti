@@ -2,7 +2,7 @@
  * Conti correnti del gestore (D21, 4.1a): regole pure.
  *
  * Sono le "nostre coordinate bancarie" che il cliente trova in fattura (E12, E20, tabella
- * `[BANCHE]` di WinWaste): codice breve per l'import, descrizione, banca
+ * `[BANCHE]` del gestionale precedente): codice breve per l'import, descrizione, banca
  * (`IstitutoFinanziario` della FatturaPA, max 80), IBAN valido e BIC facoltativo.
  *
  * Resta a 4.4: ABI e CAB si ricavano dall'IBAN italiano al momento della fattura, non si

@@ -3,7 +3,7 @@
 **Data**: 2026-11-03
 **Stato**: design da approvare, da pianificare
 **Base**: master `01790cf`, worktree `rifiuti-wt-rentri-registro`
-**Origine**: roadmap `winwaste/docs/roadmap-fasi3-4-import-gestori.md` §4.3 (con §4.4, §4.5, §9) e dossier `.superpowers/sdd/2026-11-03-seguiti-4-2b/dossier-4-3.md`.
+**Origine**: roadmap `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §4.3 (con §4.4, §4.5, §9) e dossier `.superpowers/sdd/2026-11-03-seguiti-4-2b/dossier-4-3.md`.
 
 Convenzioni del documento. «Decisione di Graziano» = presa il 03/11/2026, vincolante. «Scelta dell'orchestratore» = scelta di progetto da confermare in revisione. I riferimenti `file:riga` sono verificati su `01790cf`. `schema` = `apps/backend/prisma/schema.prisma`; i percorsi `src/...` sono sotto `apps/backend/`.
 
@@ -13,7 +13,7 @@ Convenzioni del documento. «Decisione di Graziano» = presa il 03/11/2026, vinc
 
 Un gestore di impianto registra un carico di rifiuti. Quel carico è anche un ricavo: va fatturato al cliente, al prezzo del suo contratto. Oggi WasteFlow non lo sa. Il movimento non ha cliente, contratto, elenco, prezzo né stato «fatturato» (`schema:1884-2010`). Ha solo `counterpartName` e `counterpartAddress` come testo libero (`schema:1923-1925`).
 
-In WinWaste il legame registro → ricavo è il cuore della fatturazione. Il movimento porta cliente, contratto, elenco e il «foglio» delle voci di addebito con quantità, prezzo e sconto già scritti. La fattura legge quel foglio. Un mese passato non cambia se il listino cambia dopo.
+Nel gestionale precedente il legame registro → ricavo è il cuore della fatturazione. Il movimento porta cliente, contratto, elenco e il «foglio» delle voci di addebito con quantità, prezzo e sconto già scritti. La fattura legge quel foglio. Un mese passato non cambia se il listino cambia dopo.
 
 La 4.3 costruisce questo legame. Non fattura nulla: prepara i dati che la 4.4 (valorizzazione per periodo) leggerà. Senza la 4.3 la 4.4 non ha niente da valorizzare.
 
@@ -36,10 +36,10 @@ Perché ora: la 4.1 (cliente e contratto) e la 4.2 (listino con elenchi e righe)
 
 - Nessuna fattura, numerazione, XML, export, nota di credito: è la 4.4.
 - Nessun calcolo del prezzo speciale (`S`: scaglioni, progressivi, conguagli, minimi): è la 4.4. La 4.3 lega la riga e basta.
-- Nessun «cliente di riferimento X» di WinWaste (decisione 6).
+- Nessun «cliente di riferimento X» del gestionale precedente (decisione 6).
 - Nessun campo «riferimento rifiuto» (`RIFER`) sul registro o sul FIR. Si usano le righe con riferimento vuoto o `?` (decisione 12) e la scelta manuale della riga.
 - Nessun lordo e nessun volume dal registro: il movimento ha solo `quantity` e `unit`. Lordo da pesate è 4.8a.
-- Nessuna importazione del marcatore «fatturato» dalle installazioni WinWaste: è la 3.8. La 4.3 prevede solo lo stato.
+- Nessuna importazione del marcatore «fatturato» dalle installazioni del gestionale precedente: è la 3.8. La 4.3 prevede solo lo stato.
 - Nessuna sovrascrittura del flag `fatturabile` di una causale di sistema da parte dell'azienda (decisione 14).
 - Nessuna modifica alle regole di giacenza, abbinamento carichi-scarichi, RENTRI, MUD.
 
@@ -59,11 +59,11 @@ Perché ora: la 4.1 (cliente e contratto) e la 4.2 (listino con elenchi e righe)
 | # | Decisione |
 |---|---|
 | 1 | **Cliente del movimento**: PROPOSTO dal FIR (produttore → ditta → cliente). L'utente conferma o cambia. Senza FIR lo sceglie l'utente. |
-| 2 | **Prezzo**: CONGELATO sul legame alla conferma (prezzo, sconto, IVA delle righe a prezzo singolo, come il FOGLIO di WinWaste). Cambiare il listino non tocca i movimenti già collegati. Un'azione esplicita «Aggiorna prezzi» li riscrive sui movimenti non ancora fatturati. Il prezzo speciale (S) si calcola in 4.4. |
+| 2 | **Prezzo**: CONGELATO sul legame alla conferma (prezzo, sconto, IVA delle righe a prezzo singolo, come il FOGLIO del gestionale precedente). Cambiare il listino non tocca i movimenti già collegati. Un'azione esplicita «Aggiorna prezzi» li riscrive sui movimenti non ancora fatturati. Il prezzo speciale (S) si calcola in 4.4. |
 | 3 | **Momento**: alla REGISTRAZIONE, come proposta che l'utente conferma; più una lista «da collegare». |
 | 4 | **Fatturabilità**: nuovo flag `fatturabile` sulla CAUSALE del registro (catalogo e causali aziendali). Solo i movimenti con causale fatturabile entrano nel legame. |
 | 5 | **Mancanze** (contratto, riga o prezzo): il movimento si registra COMUNQUE. Il legame resta «da collegare» con un avviso. La 4.4 lo esclude e lo elenca come errore. |
-| 6 | **Cliente di riferimento X** di WinWaste: NON nella prima uscita. |
+| 6 | **Cliente di riferimento X** del gestionale precedente: NON nella prima uscita. |
 | 7 | **Data che decide il periodo**: la DATA DEL MOVIMENTO (`movementDate`). |
 | 8 | **Elenchi e righe del listino usati da legami**: NON eliminabili (vincolo nel DB). Si disattivano o se ne chiude la validità. |
 
@@ -75,7 +75,7 @@ Risposte di Graziano del 03/11/2026 (dopo la prima stesura, vincolanti):
 | 10 | **Contratto per SEDE**: prima il contratto con la stessa sede del FIR (`producerSedeId`); se non c'è, il contratto senza sede (vale per tutte le sedi); se esistono solo contratti per altre sedi, il legame resta «da collegare» con il motivo `SEDE_SENZA_CONTRATTO`. |
 | 11 | **Data di partenza**: impostazione per azienda «fatturazione da» (data). Solo i movimenti con data del movimento ≥ quella data entrano nel legame e nella lista. Senza data impostata la fatturazione è SPENTA e nessun movimento entra. I movimenti importati restano fuori finché la 3.8 non li marca. L'impostazione è nella 4.3a. |
 | 12 | **Riga CER per un movimento senza riferimento**: prima la riga con riferimento VUOTO (`null`), poi quella con `?`; la più specifica vince. Stessa regola per `cerProposta` delle righe V (`CER/` prima di `CER/*`). |
-| 13 | **«Escludi dalla fatturazione»** in PRIMA uscita: motivo obbligatorio, reversibile. Toglie il movimento dalla lista e dalla 4.4 (come `CLIE = 0` di WinWaste). |
+| 13 | **«Escludi dalla fatturazione»** in PRIMA uscita: motivo obbligatorio, reversibile. Toglie il movimento dalla lista e dalla 4.4 (come `CLIE = 0` del gestionale precedente). |
 | 14 | **Flag `fatturabile` delle causali di SISTEMA**: non si cambia per azienda. Chi vuole fatturare un altro caso crea una causale aziendale. |
 | 15 | **Valori iniziali del flag**: solo `INGRESSO_ESTERNO` nasce fatturabile. Tutte le altre causali di sistema sono spente. |
 
@@ -91,7 +91,7 @@ Decisioni di Graziano del 03/11/2026 (dopo la revisione del piano, vincolanti):
 Del dossier (§4) si sceglie l'**opzione A**:
 
 - una **testata** del legame, separata da `WasteMovement`, una per catena di annotazioni;
-- **righe figlie** con i valori congelati (il «foglio» di WinWaste, in forma tipizzata);
+- **righe figlie** con i valori congelati (il «foglio» del gestionale precedente, in forma tipizzata);
 - il legame **segue la catena** di rettifiche e annullamenti del movimento.
 
 Motivi. Il registro è append-only e vidimato: i dati commerciali devono poter cambiare, il registro no. C'è già il precedente nell'esclusione RENTRI, scritta «sulla riga di trasmissione e non su `waste_movements`, tabella calda e immutabile» (`prisma/migrations/20261102100000_rentri_esclusione_invio_automatico/migration.sql:7`). Le opzioni B (nessun prezzo salvato: un mese passato cambia col listino) e C (prezzo congelato in un secondo passo: due stati da spiegare) non rispettano la decisione 2. L'opzione D (legame sul FIR) lascia scoperti i movimenti senza FIR; il FIR resta solo **fonte della proposta** del cliente.
@@ -212,7 +212,7 @@ Vincoli:
 | `ESCLUSO` | Causale non fatturabile dopo una correzione, o scelta esplicita dell'utente (O4). | Escluso, non è un errore |
 | `ANNULLATO` | La catena è stata annullata nel registro. | Escluso, non è un errore |
 | `FATTURATO` | La 4.4 ha fatturato (definitiva). | Già fatto |
-| `IMPORTATO_FATTURATO` | Il pregresso WinWaste era già fatturato (3.8). Nessun documento. | Già fatto |
+| `IMPORTATO_FATTURATO` | Il pregresso gestionale precedente era già fatturato (3.8). Nessun documento. | Già fatto |
 
 ```mermaid
 stateDiagram-v2
@@ -331,7 +331,7 @@ Altrimenti non nasce nessuna riga. La proposta si ricalcola anche su richiesta (
 2. Se il FIR non porta a un cliente, o il movimento non ha FIR: nessuna proposta di cliente. Motivo `SENZA_CLIENTE`, e l'avviso `CLIENTE_NON_DA_FIR` se il FIR c'era. L'utente sceglie.
 3. L'utente può sempre cambiare il cliente proposto; la scelta ha `fonte_cliente = UTENTE`.
 
-Non si inventano regole produttore-contro-detentore: WinWaste non le documenta (dossier §1.3, §7).
+Non si inventano regole produttore-contro-detentore: il gestionale precedente non le documenta (dossier §1.3, §7).
 
 ### 6.3 Contratto, elenco, riga
 
@@ -343,7 +343,7 @@ Il contratto ha una sede facoltativa (`ContrattoCliente.sedeId`, `schema:3237` e
 2. se non ce ne sono, contratti **senza sede** (valgono per tutte le sedi);
 3. se esistono candidati validi solo per **altre sedi** → nessuna proposta, motivo `SEDE_SENZA_CONTRATTO`.
 
-Dentro il gradino vincente: uno solo → proposto; più di uno → `CONTRATTO_AMBIGUO`, sceglie l'utente (come WinWaste). Nessun contratto valido in nessun gradino e nessuno per altre sedi → `SENZA_CONTRATTO`. Se il movimento non ha FIR (nessuna sede nota) si saltano il gradino 1 e il gradino 3: valgono i contratti senza sede; se esistono solo contratti con sede → `CONTRATTO_AMBIGUO` con la lista, sceglie l'utente. L'utente può sempre scegliere a mano un contratto del cliente, anche di un'altra sede (avviso, non errore).
+Dentro il gradino vincente: uno solo → proposto; più di uno → `CONTRATTO_AMBIGUO`, sceglie l'utente (come il gestionale precedente). Nessun contratto valido in nessun gradino e nessuno per altre sedi → `SENZA_CONTRATTO`. Se il movimento non ha FIR (nessuna sede nota) si saltano il gradino 1 e il gradino 3: valgono i contratti senza sede; se esistono solo contratti con sede → `CONTRATTO_AMBIGUO` con la lista, sceglie l'utente. L'utente può sempre scegliere a mano un contratto del cliente, anche di un'altra sede (avviso, non errore).
 
 **Elenco.** Fra gli elenchi del contratto si usano `elenchiValidiAl` e `elencoProposto` (`src/domain/listino/elenco-addebiti.ts:119` e `:127-134`): validi = `validoAl` vuoto o ≥ data; se ce n'è uno solo valido è quello, altrimenti il predefinito valido, altrimenti nessuno. Le funzioni confrontano stringhe `AAAA-MM-GG`: il servizio passa la data del movimento in quel formato. Nota: `elenchiValidiAl` guarda solo `validoAl`; la verifica di `validoDal ≤ data` la aggiunge il servizio (l'elenco non ancora iniziato non va proposto). Nessun elenco valido → `SENZA_ELENCO` o `ELENCO_SCADUTO` (se esistono elenchi, ma tutti scaduti).
 
@@ -352,7 +352,7 @@ Dentro il gradino vincente: uno solo → proposto; più di uno → `CONTRATTO_AM
 1. la riga con riferimento **vuoto** (`riferimento = null`);
 2. altrimenti la riga con riferimento `?` (qualsiasi riferimento non indicato).
 
-Semantica verificata in `src/domain/listino/riga-addebito.ts:74`: «`null` = riferimento vuoto; `?` = qualsiasi riferimento non indicato». Le righe con un riferimento specifico non si propongono (il movimento non ne ha uno): se esistono solo quelle → `RIGA_AMBIGUA` e sceglie l'utente. Nessuna riga CER → `SENZA_RIGA_CER` («Rifiuto non trovato in contratto», come WinWaste). Per l'unicità `(elenco, tipo, CER, addebito, riferimento)` ci sono al più una riga vuota e una `?` per CER: la scelta non è mai ambigua fra le due.
+Semantica verificata in `src/domain/listino/riga-addebito.ts:74`: «`null` = riferimento vuoto; `?` = qualsiasi riferimento non indicato». Le righe con un riferimento specifico non si propongono (il movimento non ne ha uno): se esistono solo quelle → `RIGA_AMBIGUA` e sceglie l'utente. Nessuna riga CER → `SENZA_RIGA_CER` («Rifiuto non trovato in contratto», come il gestionale precedente). Per l'unicità `(elenco, tipo, CER, addebito, riferimento)` ci sono al più una riga vuota e una `?` per CER: la scelta non è mai ambigua fra le due.
 
 **Righe proposte (famiglia VARIABILE).** Due fonti, entrambe già nel listino della 4.2:
 
@@ -450,7 +450,7 @@ Azione esplicita, per contratto o per elenco (e opzionalmente per periodo di `da
 
 Il listino non riscrive mai i legami da solo: né alla modifica di una riga, né alla chiusura di un elenco.
 
-Nota di dominio: WinWaste applica «F6 Aggiorna prezzi movimenti» anche ai non fatturati; qui questo è esplicito (decisione 2) e il confine è `FATTURATO`.
+Nota di dominio: il gestionale precedente applica «F6 Aggiorna prezzi movimenti» anche ai non fatturati; qui questo è esplicito (decisione 2) e il confine è `FATTURATO`.
 
 ### 7.5 Rettifica o annullo del movimento dopo il legame
 
@@ -546,7 +546,7 @@ Le rotte del registro mantengono il controllo sul ruolo effettivo già in uso (`
 - **Quantità manuale 0, negativa o con più di 3 decimali**: 400.
 - **Quantità manuale e poi rettifica della quantità del movimento**: la manuale resta; l'avviso `QUANTITA_MANUALE_NON_DERIVATA` dice che la quantità del legame non è più derivata.
 - **Pesata rettificata dopo il legame** (4.8a): la quantità del legame non cambia da sola. La differenza si mostra come avviso (domanda da riprendere in 4.4).
-- **Movimento importato (3.4)**: l'import usa `INSERT ... ON CONFLICT` e non passa dai casi d'uso di registrazione, quindi non crea proposte. Restano fuori dalla lista finché la 3.8 non li marca (decisione 11). Se il pregresso era già fatturato in WinWaste, la 3.8 deve scrivere `IMPORTATO_FATTURATO` prima che l'azienda imposti «fatturazione da» a una data che li includa, altrimenti il pregresso si rifattura. Va ricordato alla 3.8: dipendenza di ordine.
+- **Movimento importato (3.4)**: l'import usa `INSERT ... ON CONFLICT` e non passa dai casi d'uso di registrazione, quindi non crea proposte. Restano fuori dalla lista finché la 3.8 non li marca (decisione 11). Se il pregresso era già fatturato nel gestionale precedente, la 3.8 deve scrivere `IMPORTATO_FATTURATO` prima che l'azienda imposti «fatturazione da» a una data che li includa, altrimenti il pregresso si rifattura. Va ricordato alla 3.8: dipendenza di ordine.
 - **Doppia registrazione concorrente della stessa catena**: l'unico `(tenant_id, movimento_originale_id)` e il lock per radice la fermano.
 - **Savepoint fallito**: il movimento resta registrato. Compare in lista come `MANCANTE`.
 - **Eliminazione di un contratto in bozza con elenchi usati**: i contratti si eliminano in modo logico solo in bozza (4.1); un contratto con legami non è in bozza. Il costruttore verifica che la cancellazione logica non lasci legami su un contratto eliminato; se serve, la 4.1 rifiuta l'eliminazione con «in uso».

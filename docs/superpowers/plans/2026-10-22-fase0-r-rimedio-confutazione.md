@@ -2,7 +2,7 @@
 
 > **Per chi esegue:** REQUIRED SUB-SKILL: usa superpowers:subagent-driven-development (consigliato) o superpowers:executing-plans per eseguire il piano task per task. I passi hanno caselle (`- [ ]`) per il tracciamento.
 
-**Obiettivo:** correggere il codice già scritto dei piani D, C e A (Task 1-5) secondo l'esito della confutazione dopo l'esecuzione, e applicare le quattro decisioni di Graziano del 2026-10-22 (C-W-01 peso a destino per verso, C-W-02 progressivo iniziale configurabile, C-W-03 più movimenti dallo stesso FIR secondo WinWaste, A-W-10 flag "MUD non dovuto"), prima di riprendere il Task 6 del piano A.
+**Obiettivo:** correggere il codice già scritto dei piani D, C e A (Task 1-5) secondo l'esito della confutazione dopo l'esecuzione, e applicare le quattro decisioni di Graziano del 2026-10-22 (C-W-01 peso a destino per verso, C-W-02 progressivo iniziale configurabile, C-W-03 più movimenti dallo stesso FIR secondo il gestionale precedente, A-W-10 flag "MUD non dovuto"), prima di riprendere il Task 6 del piano A.
 
 **Architettura:** tre ondate nell'ordine D, C, A, un task per area con il proprio ciclo di test. Le correzioni restano dentro i moduli che le hanno introdotte (`ops/`, `core/monitoring`, `core/time`, `application/registro`, `infrastructure/persistence`, `application/mud`). Due migration additive: `registro_progressivi_iniziali` (C-W-02) e `waste_movements.ricopia_chiave` (C-W-03); una terza, sempre additiva, aggiunge le colonne del flag MUD a `tenants` (A-W-10). Il ruolo che conta per le azioni riservate del MUD si ricava dall'azienda selezionata (`MembershipService.ruoloEffettivo`), non dal solo ruolo globale del JWT.
 
@@ -10,7 +10,7 @@
 
 **Spec:**
 - `docs/superpowers/plans/confutazione-fase0/esecuzione/esito.md` (sezione 1, sezione 3 e "Decisioni di Graziano"): **autorità** di questo piano.
-- Evidenze e correzioni proposte, stessa cartella: `D-codice.md`, `D-documento-winwaste.md`, `C-codice.md`, `C-documento-winwaste.md`, `A-codice.md`, `A-documento-winwaste.md`, `C-W-03-winwaste.md`.
+- Evidenze e correzioni proposte, stessa cartella: `D-codice.md`, `D-documento-legacy.md`, `C-codice.md`, `C-documento-legacy.md`, `A-codice.md`, `A-documento-legacy.md`, `C-W-03-legacy.md`.
 - Piani già eseguiti: `docs/superpowers/plans/2026-10-21-fase0-d-esercizio.md`, `2026-10-21-fase0-c-integrita-registro-fir.md`, `2026-10-21-fase0-a-mud.md` (Task 1-5). La sezione 2 dell'esito (Task 6-10 di A) è applicata direttamente nel documento del piano A, non qui.
 
 ## Decisioni prese in questo piano
@@ -23,7 +23,7 @@
 6. **FIR annullato nel frattempo** (C-C-03): se sotto il `FOR UPDATE` di `salvaCon` la riga ha `status = 'CANCELLED'` e l'aggregate no, il salvataggio si ferma con `FirAnnullatoNelFrattempoError`; la sync RENTRI lo registra come esito non ritentabile e scrive nel log che sull'ente esiste un formulario per un FIR annullato in locale.
 7. **C-W-01 peso a destino per verso** (decisione di Graziano): nella ricopia, CARICO del destinatario = `pesoEffettivo` del FIR se presente, nella stessa unità del FIR (la tolleranza del 10% del dominio confronta valori nella stessa unità, `fir.aggregate.ts` `confermaConsegna`); SCARICO del produttore = quantità dichiarata, sempre. Il peso verificato resta sul FIR come esito.
 8. **C-W-02 progressivo iniziale** (decisione di Graziano): tabella `registro_progressivi_iniziali` (una riga per azienda e anno), impostabile **una sola volta** e solo finché l'anno non ha movimenti, sotto lo **stesso** advisory lock della numerazione (`<tenantId>-<anno>`). La numerazione diventa `max(MAX(progressive_number) + 1, primo_progressivo)`. Si possono impostare solo l'anno italiano corrente e il successivo. Riga in `ActivityLog` (`REGISTRO_PROGRESSIVO_INIZIALE`).
-9. **C-W-03 più movimenti dallo stesso FIR** (decisione di Graziano: "vedi cosa fa WinWaste e adegua"; ruling del controller): in Fase 0 si adattano schema e regole, **non** i flussi dei gestori. Colonna `ricopia_chiave` NOT NULL DEFAULT `''`, indice unico `(tenant_id, fir_id_ricopia, type, ricopia_chiave)`. La ricopia ordinaria passa sempre `''`: per i produttori il comportamento del piano C non cambia. Le chiavi riservate (`prod:<unitaLocaleId>`, `cer:<cer>`, `dett:<n>`) sono solo documentate. L'aggregazione MUD raggruppa i doppi per `(firId, type, ricopiaChiave)`. Lo stesso numero di FIR su un FIR diverso resta un avviso, come in WinWaste.
+9. **C-W-03 più movimenti dallo stesso FIR** (decisione di Graziano: "vedi cosa fa il gestionale precedente e adegua"; ruling del controller): in Fase 0 si adattano schema e regole, **non** i flussi dei gestori. Colonna `ricopia_chiave` NOT NULL DEFAULT `''`, indice unico `(tenant_id, fir_id_ricopia, type, ricopia_chiave)`. La ricopia ordinaria passa sempre `''`: per i produttori il comportamento del piano C non cambia. Le chiavi riservate (`prod:<unitaLocaleId>`, `cer:<cer>`, `dett:<n>`) sono solo documentate. L'aggregazione MUD raggruppa i doppi per `(firId, type, ricopiaChiave)`. Lo stesso numero di FIR su un FIR diverso resta un avviso, come nel gestionale precedente.
 10. **ATECO e comune del dichiarante** (A-W-01, A-C-02, A-C-01): una sola risoluzione nell'aggregazione, usata anche dall'export. ATECO = `normalizeAteco` (senza punti né spazi), bloccante `DICHIARANTE_ATECO_NON_VALIDO` se non sono 6 cifre. Il comune si cerca solo con città **e** provincia; senza provincia il comune non è risolto e scatta `DICHIARANTE_SENZA_COMUNE_ISTAT`.
 11. **Scarico senza destinatario** (A-W-07, A-C-04): diventa `DESTINATARIO_NON_INDICATO` **BLOCCANTE** con l'integrazione `DESTINATARIO_MOVIMENTO` (ragione sociale e CF per il movimento `anno/numero`); con l'integrazione il DR esiste e il BA torna coerente ("consegnato a terzi" = Σ DR).
 12. **TE** (A-W-08): un TE con CF vuoto è il bloccante `TRASPORTATORE_SENZA_CF` con l'integrazione `CF_TRASPORTATORE`; un FIR collegabile senza trasportatore dà l'avviso `TRASPORTATORE_NON_INDICATO`; `SCARICO_SENZA_FIR` dice anche che manca il modulo TE. Escludere il trasporto in proprio dal TE resta un follow-up.
@@ -399,7 +399,7 @@ Regola: per la famiglia di massa (`KG`) resta quella di oggi. Per un'unità non 
 
 ### Task 12: C-W-03 più movimenti dallo stesso FIR
 
-Ruling del controller sulla ricerca `C-W-03-winwaste.md`: in Fase 0 si adattano schema e regole; i flussi dei gestori (produttori percentuali, microraccolta, spurghi multiluogo, carichi dopo trattamento) **non** si costruiscono, perché quei profili non sono ancora supportati.
+Ruling del controller sulla ricerca `C-W-03-legacy.md`: in Fase 0 si adattano schema e regole; i flussi dei gestori (produttori percentuali, microraccolta, spurghi multiluogo, carichi dopo trattamento) **non** si costruiscono, perché quei profili non sono ancora supportati.
 
 **Files:**
 - Modify: `apps/backend/prisma/schema.prisma` (`WasteMovement`, `:1743` e `:1758`); Create: `apps/backend/prisma/migrations/20261022110000_registro_ricopia_chiave/migration.sql`
@@ -624,7 +624,7 @@ Ruling del controller sulla ricerca `C-W-03-winwaste.md`: in Fase 0 si adattano 
 ## Fuori ambito (follow-up espliciti)
 
 - **Flussi dei gestori dei rifiuti** (C-W-03): produttori percentuali (quote `prod:<unitaLocaleId>`), microraccolta master/dettagli, spurghi multiluogo, carichi dopo trattamento (`cer:<cer>`), con master e dettagli nella stessa transazione e `movimentoPadreId`, `ricopiaTipo` (`ORDINARIA | QUOTA_PRODUTTORE | DETTAGLIO | TOTALE`) ed esclusione del totale dal MUD, `Idempotency-Key` del client per le registrazioni multiple, `FIR_SCARICATO_PIU_VOLTE` per chiave.
-- **Punti aperti della ricerca C-W-03** (`C-W-03-winwaste.md` §3, "Incognite"): se la ricopia F6 di WinWaste esclude i FIR già `C7 = 'R'`; la query di "Cerca formulari duplicati"; il significato di TIP+OPE 52 e del ricarico `($$PARTENZA$$)`; se le percentuali devono sommare 100; quantità e trattamento MUD dei dettagli spurgo (`QCAT` `Z3`); cosa succede ai dettagli quando si modifica o cancella il master.
+- **Punti aperti della ricerca C-W-03** (`C-W-03-legacy.md` §3, "Incognite"): se la ricopia F6 del gestionale precedente esclude i FIR già `C7 = 'R'`; la query di "Cerca formulari duplicati"; il significato di TIP+OPE 52 e del ricarico `($$PARTENZA$$)`; se le percentuali devono sommare 100; quantità e trattamento MUD dei dettagli spurgo (`QCAT` `Z3`); cosa succede ai dettagli quando si modifica o cancella il master.
 - **Ruolo globale negli altri endpoint** (A-C-06): `@Roles` e `user.tenantId` nei controller elencati nella PR (il registro e il MUD sono corretti nel Task 18).
 - D-W-04 (conservazione oltre 30 giorni) e D-W-06 (backup di Keycloak): da decidere con il piano infrastruttura.
 - Tutte le obiezioni medie e minori non elencate nella sezione 1 dell'esito, con il loro id, nella sezione "Fuori ambito" della PR (D-C-08…D-C-18, D-W-02, D-W-07, D-W-09, D-W-10, C-C-04…C-C-10, C-W-04…C-W-11, A-C-08…A-C-13, A-W-14…A-W-18).

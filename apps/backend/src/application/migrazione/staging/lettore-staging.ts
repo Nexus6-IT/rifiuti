@@ -7,7 +7,7 @@ import { tabellaDocumentata } from './colonne-documentate'
 import { ManifestStaging, ManifestTabella, StagingError, validaManifest } from './manifest'
 
 /**
- * Lettore dello staging WinWaste.
+ * Lettore dello staging del gestionale precedente.
  *
  * Contratto:
  *  - `apriStaging` valida il manifest e verifica OGNI file (esistenza, SHA-256,
@@ -17,7 +17,7 @@ import { ManifestStaging, ManifestTabella, StagingError, validaManifest } from '
  *    stringhe o `null`, esattamente come li ha scritti l'estrattore. Una riga
  *    illeggibile diventa uno scarto con il numero di riga e la lettura prosegue.
  *  - Le differenze di colonne rispetto a quelle documentate sono AVVISI, non
- *    errori: le versioni di WinWaste cambiano lo schema.
+ *    errori: le versioni del gestionale precedente cambiano lo schema.
  */
 
 export type CodiceAvvisoStaging =
