@@ -34,6 +34,7 @@ import {
   FirPericolosiDaTrasmettere,
 } from '../../application/rentri/elenca-fir-pericolosi-da-trasmettere.use-case'
 import { TrasmissioneRentri } from '../../application/rentri/trasmissioni-rentri.port'
+import { traduciErroreEnte } from './traduci-errore-ente'
 import {
   ElencoTrasmissioniQueryDto,
   TrasmettiFirPericolosoDto,
@@ -274,7 +275,7 @@ export class RentriTrasmissioniController {
       })
     }
     if (!(error instanceof DomainException)) {
-      return error as Error
+      return traduciErroreEnte(error)
     }
     if (error.code === 'NOT_FOUND') {
       return new NotFoundException(error.message)

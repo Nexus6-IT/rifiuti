@@ -451,6 +451,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         unitaLocale: RentriUnitaLocaleService,
         moduli: ModuliAttiviService,
         prisma: PrismaService,
+        destinatarioCorrente: RisolviDestinatarioCorrente,
         logger: LoggerService
       ) =>
         new TrasmettiFirPericolosoUseCase(
@@ -462,6 +463,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           unitaLocale,
           moduli,
           prisma,
+          destinatarioCorrente,
           logger
         ),
       inject: [
@@ -473,6 +475,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         RentriUnitaLocaleService,
         ModuliAttiviService,
         PrismaService,
+        RisolviDestinatarioCorrente,
         LoggerService,
       ],
     },
@@ -498,9 +501,15 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
       useFactory: (
         firRepo: FIRPrismaRepository,
         trasmissioni: ITrasmissioniRentriRepository,
-        prisma: PrismaService
-      ) => new LeggiTrasmissioniFirUseCase(firRepo, trasmissioni, prisma),
-      inject: [FIRPrismaRepository, ITrasmissioniRentriRepository, PrismaService],
+        prisma: PrismaService,
+        destinatarioCorrente: RisolviDestinatarioCorrente
+      ) => new LeggiTrasmissioniFirUseCase(firRepo, trasmissioni, prisma, destinatarioCorrente),
+      inject: [
+        FIRPrismaRepository,
+        ITrasmissioniRentriRepository,
+        PrismaService,
+        RisolviDestinatarioCorrente,
+      ],
     },
     {
       provide: ElencaFirPericolosiDaTrasmettereUseCase,

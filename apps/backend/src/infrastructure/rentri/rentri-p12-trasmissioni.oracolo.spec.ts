@@ -230,6 +230,7 @@ describe('trasmissione dei dati dei FIR pericolosi — contro la fake RENTRI (in
       unita as any,
       moduli as any,
       prisma,
+      { aziendaEDestinatario: jest.fn().mockResolvedValue(false) } as any,
       logger,
       { intervalloMs: 10, maxTentativi: 20 }
     )
@@ -240,7 +241,9 @@ describe('trasmissione dei dati dei FIR pericolosi — contro la fake RENTRI (in
       moduli as any,
       logger
     )
-    const leggi = new LeggiTrasmissioniFirUseCase(firRepo as any, trasmissioni, prisma)
+    const leggi = new LeggiTrasmissioniFirUseCase(firRepo as any, trasmissioni, prisma, {
+      aziendaEDestinatarioLocale: jest.fn().mockResolvedValue(false),
+    } as any)
     return { firDest, firTrasp, trasmissioni, trasmetti, annulla, leggi, client, xfirArchivio }
   }
 

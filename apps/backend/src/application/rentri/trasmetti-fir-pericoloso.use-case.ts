@@ -7,10 +7,12 @@ import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { NUM_ISCR_SITO_PATTERN } from '../../infrastructure/rentri/rentri-credential.service'
+import { estraiProblemDetailsRentri } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { RentriTrasmissioniClient } from '../../infrastructure/rentri/rentri-trasmissioni.client'
 import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { ITrasmissioniRentriRepository, TrasmissioneRentri } from './trasmissioni-rentri.port'
@@ -87,6 +89,7 @@ export class TrasmettiFirPericolosoUseCase {
     private readonly unitaLocale: RentriUnitaLocaleService,
     private readonly moduli: ModuliAttiviService,
     private readonly prisma: PrismaService,
+    private readonly destinatarioCorrente: RisolviDestinatarioCorrente,
     private readonly logger: LoggerService,
     private readonly polling?: OpzioniPollingTrasmissione
   ) {
@@ -120,6 +123,8 @@ export class TrasmettiFirPericolosoUseCase {
       fir.trasportatore?.codiceFiscale,
       fir.trasportatore?.partitaIva
     )
+    // L'azione puo' leggere dall'ente chi e' il destinatario corrente (destinatario successivo, P8); le altre
+    // condizioni, locali, si valutano per prime.
     const compare =
       primoTrasportatore ||
       soggettoCoincide(identificativi, fir.produttore?.codiceFiscale, fir.produttore?.partitaIva) ||
@@ -130,7 +135,8 @@ export class TrasmettiFirPericolosoUseCase {
       ) ||
       fir.trasportatoriAggiuntivi.some(t =>
         soggettoCoincide(identificativi, t.codiceFiscale, t.partitaIva)
-      )
+      ) ||
+      (await this.destinatarioCorrente.aziendaEDestinatario(fir, tenantId))
     if (!compare) {
       throw DomainException.businessRuleViolation(
         'TRASMISSIONE_SOLO_SOGGETTI_DEL_FIR',
@@ -154,8 +160,8 @@ export class TrasmettiFirPericolosoUseCase {
         numIscrSitoProduttore
       )
     }
-    const inVigore = await this.trasmissioni.inVigore(tenantId, firId)
-    if (inVigore && inVigore.numIscrSito === sede.numIscrSito && !comando.sostituisci) {
+    const inVigore = await this.trasmissioni.inVigore(tenantId, firId, sede.numIscrSito)
+    if (inVigore && !comando.sostituisci) {
       throw DomainException.businessRuleViolation(
         'TRASMISSIONE_GIA_PRESENTE',
         `I dati di questo FIR sono già stati trasmessi${inVigore.trasmessaIl ? ` il ${inVigore.trasmessaIl.toLocaleDateString('it-IT')}` : ''}: ` +
@@ -230,11 +236,34 @@ export class TrasmettiFirPericolosoUseCase {
       )
     }
 
-    const trasmessa = await this.trasmissioni.segnaTrasmessa(tenantId, riga.id, identificativo)
+    // L'ente ha accettato: da qui l'identificativo non si perde piu', nemmeno se il registro locale non si aggiorna.
+    let trasmessa: TrasmissioneRentri | null = null
+    let causa: Error | undefined
+    try {
+      trasmessa = await this.trasmissioni.segnaTrasmessa(tenantId, riga.id, identificativo)
+    } catch (errore) {
+      causa = errore as Error
+    }
     if (!trasmessa) {
+      this.logger.error('Trasmissione accettata dall’ente ma non registrata', causa, {
+        firId,
+        tenantId,
+        numeroFir,
+        identificativoEnte: identificativo,
+      })
+      try {
+        await this.trasmissioni.segnaErrore(
+          tenantId,
+          riga.id,
+          `Accettata dall'ente con identificativo ${identificativo}, ma non registrata: ritrasmetti per allinearti.`,
+          identificativo
+        )
+      } catch {
+        // Il log sopra ha gia' l'identificativo.
+      }
       throw DomainException.businessRuleViolation(
         'TRASMISSIONE_ESITO_ILLEGGIBILE',
-        'La trasmissione è stata accettata dall’ente ma non è stato possibile registrarla: verifica l’elenco prima di riprovare.'
+        'La trasmissione è stata accettata dall’ente ma non è stato possibile registrarla: ritrasmetti per allinearti (la nuova sostituisce quella già accettata).'
       )
     }
     const sostituita = inVigore ? await this.trasmissioni.leggi(tenantId, inVigore.id) : null
@@ -329,11 +358,15 @@ export class TrasmettiFirPericolosoUseCase {
 
   private traduciErroreEstrazione(errore: unknown): unknown {
     if (errore instanceof DomainException) return errore
-    const status = (errore as { status?: unknown } | null)?.status
+    const status =
+      (errore as { status?: unknown } | null)?.status ??
+      (errore as { response?: { status?: unknown } } | null)?.response?.status
     if (status === 400) {
+      const grezzo = (errore as { response?: { data?: unknown } } | null)?.response?.data
+      const { title, detail } = estraiProblemDetailsRentri(grezzo)
       return DomainException.businessRuleViolation(
         'TRASMISSIONE_ESTRAZIONE_RIFIUTATA',
-        `L'ente non accetta l'xFIR per l'estrazione: ${dettaglioEnte(errore) || 'richiesta non valida'}.`
+        `L'ente non accetta l'xFIR per l'estrazione: ${dettaglioEnte(errore) || [title, detail].filter(Boolean).join(': ') || 'richiesta non valida'}.`
       )
     }
     if (status === 403 || status === 404) {

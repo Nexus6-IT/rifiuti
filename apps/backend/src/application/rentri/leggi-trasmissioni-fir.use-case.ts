@@ -4,6 +4,7 @@ import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.int
 import { DomainException } from '../../domain/shared/domain-exception'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import {
   FiltriTrasmissioni,
@@ -33,7 +34,8 @@ export class LeggiTrasmissioniFirUseCase {
   constructor(
     private readonly firRepository: IFIRRepository,
     private readonly trasmissioni: ITrasmissioniRentriRepository,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly destinatarioCorrente: RisolviDestinatarioCorrente
   ) {}
 
   async perFir(firId: string, tenantId: string): Promise<TrasmissioniDelFir> {
@@ -71,7 +73,9 @@ export class LeggiTrasmissioniFirUseCase {
         ) ||
         fir.trasportatoriAggiuntivi.some(t =>
           soggettoCoincide(identificativi, t.codiceFiscale, t.partitaIva)
-        )
+        ) ||
+        // Solo dati locali: il destinatario successivo di un altro tenant lo risolve l'azione, non la lettura.
+        (await this.destinatarioCorrente.aziendaEDestinatarioLocale(fir, tenantId))
       puoTrasmetterePerConto = primo
     }
     return {

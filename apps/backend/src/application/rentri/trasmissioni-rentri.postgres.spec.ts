@@ -174,6 +174,22 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     expect(await nelTenant(a.t, () => repo.segnaAnnullata(a.t, b.id))).toBeNull()
   })
 
+  it('segnaErrore con identificativo lo conserva sulla riga; inVigore puo filtrare per unita locale', async () => {
+    const a = await azienda()
+    const e = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    const err = await nelTenant(a.t, () =>
+      repo.segnaErrore(a.t, e.id, 'accettata ma non registrata', 'ente-77')
+    )
+    expect(err).toMatchObject({ stato: 'ERRORE', identificativoEnte: 'ente-77' })
+
+    const b = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, b.id, 'ente-78'))
+    expect(await nelTenant(a.t, () => repo.inVigore(a.t, a.fir, SITO))).not.toBeNull()
+    expect(
+      await nelTenant(a.t, () => repo.inVigore(a.t, a.fir, 'OP1234ABC000003-AB0003'))
+    ).toBeNull()
+  })
+
   it('elenco con filtri e paginazione', async () => {
     const a = await azienda()
     for (let i = 0; i < 3; i++) {

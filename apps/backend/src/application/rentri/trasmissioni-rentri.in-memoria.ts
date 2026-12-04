@@ -75,11 +75,13 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
   async segnaErrore(
     tenantId: string,
     id: string,
-    motivo: string
+    motivo: string,
+    identificativoEnte?: string
   ): Promise<TrasmissioneRentri | null> {
     if (this.errore) throw this.errore
     const riga = this.trova(tenantId, id)
     if (!riga || riga.stato === 'TRASMESSA' || riga.stato === 'ANNULLATA') return null
+    if (identificativoEnte) riga.identificativoEnte = identificativoEnte
     riga.stato = 'ERRORE'
     riga.errore = motivo.slice(0, 1000)
     riga.aggiornataIl = new Date()
@@ -103,10 +105,18 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     return riga ? { ...riga } : null
   }
 
-  async inVigore(tenantId: string, firId: string): Promise<TrasmissioneRentri | null> {
+  async inVigore(
+    tenantId: string,
+    firId: string,
+    numIscrSito?: string
+  ): Promise<TrasmissioneRentri | null> {
     if (this.errore) throw this.errore
     const riga = this.righe.find(
-      r => r.tenantId === tenantId && r.firId === firId && r.stato === 'TRASMESSA'
+      r =>
+        r.tenantId === tenantId &&
+        r.firId === firId &&
+        r.stato === 'TRASMESSA' &&
+        (!numIscrSito || r.numIscrSito === numIscrSito)
     )
     return riga ? { ...riga } : null
   }

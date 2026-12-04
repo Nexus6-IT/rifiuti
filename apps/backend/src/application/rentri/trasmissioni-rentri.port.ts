@@ -84,17 +84,25 @@ export abstract class ITrasmissioniRentriRepository {
     id: string,
     identificativoEnte: string
   ): Promise<TrasmissioneRentri | null>
-  /** La trasmissione non e' andata a buon fine: `ERRORE` con il motivo. Una riga gia' `TRASMESSA` non si tocca. */
+  /**
+   * La trasmissione non e' andata a buon fine: `ERRORE` con il motivo. Una riga gia' `TRASMESSA` non si tocca.
+   * `identificativoEnte`, se noto, si conserva: l'ente ha accettato ma il registro non e' riuscito a promuovere la riga.
+   */
   abstract segnaErrore(
     tenantId: string,
     id: string,
-    motivo: string
+    motivo: string,
+    identificativoEnte?: string
   ): Promise<TrasmissioneRentri | null>
   /** L'ente ha annullato la trasmissione: `ANNULLATA`. `null` se la riga non c'e' o non e' `TRASMESSA`. */
   abstract segnaAnnullata(tenantId: string, id: string): Promise<TrasmissioneRentri | null>
   abstract leggi(tenantId: string, id: string): Promise<TrasmissioneRentri | null>
-  /** La trasmissione in vigore (`TRASMESSA`) del FIR, se c'e'. */
-  abstract inVigore(tenantId: string, firId: string): Promise<TrasmissioneRentri | null>
+  /** La trasmissione in vigore (`TRASMESSA`) del FIR, se c'e' (di una sola unita' locale se indicata). */
+  abstract inVigore(
+    tenantId: string,
+    firId: string,
+    numIscrSito?: string
+  ): Promise<TrasmissioneRentri | null>
   /** Tutte le righe del FIR, dalla piu' recente. */
   abstract elencaDelFir(tenantId: string, firId: string): Promise<TrasmissioneRentri[]>
   /** Elenco paginato con filtri, dalla piu' recente. */

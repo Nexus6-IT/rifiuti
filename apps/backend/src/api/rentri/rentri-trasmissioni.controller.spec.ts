@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common'
 import { RentriTrasmissioniController } from './rentri-trasmissioni.controller'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
@@ -160,5 +166,22 @@ describe('RentriTrasmissioniController', () => {
     annulla.execute.mockRejectedValueOnce(new FirBloccatoAllInvioError('f', null))
     const b = await controller.annullaTrasmissione('t1', 'B', REQ).catch(x => x)
     expect(b.getResponse()).toMatchObject({ codice: FirBloccatoAllInvioError.CODICE })
+  })
+
+  it('errori dell’ente: 5xx, 423 e timeout diventano 503; un 4xx resta 4xx', async () => {
+    for (const errore of [
+      { status: 502, message: 'x' },
+      { status: 423, message: 'x' },
+      { code: 'ETIMEDOUT', message: 'x' },
+    ]) {
+      trasmetti.execute.mockRejectedValueOnce(errore)
+      await expect(controller.trasmettiDati('f', 'B', 'u1', REQ, {})).rejects.toBeInstanceOf(
+        ServiceUnavailableException
+      )
+    }
+    annulla.execute.mockRejectedValueOnce({ status: 400, message: 'no', problemDetail: 'motivo' })
+    await expect(controller.annullaTrasmissione('t1', 'B', REQ)).rejects.toBeInstanceOf(
+      BadRequestException
+    )
   })
 })

@@ -238,7 +238,7 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
                 icon="pi pi-refresh"
                 [text]="true"
                 size="small"
-                (onClick)="apriTrasmissione(t.firId, t.numeroFir, true)"
+                (onClick)="apriTrasmissione(t.firId, t.numeroFir, true, t.numIscrSitoProduttore)"
                 [attr.data-testid]="'trasmissioni-ritrasmetti-' + t.id"
               ></p-button>
               <p-button
@@ -521,11 +521,17 @@ export class RentriTrasmissioniComponent implements OnInit {
     this.carica()
   }
 
-  apriTrasmissione(firId: string, numeroFir: string, sostituisci: boolean): void {
+  apriTrasmissione(
+    firId: string,
+    numeroFir: string,
+    sostituisci: boolean,
+    produttore: string | null = null
+  ): void {
     this.bersaglioFirId = firId
     this.bersaglioNumero = numeroFir
     this.sostituisci = sostituisci
-    this.numIscrSitoProduttore = ''
+    // Ritrasmettere una trasmissione per conto del produttore non la deve trasformare in una trasmissione propria.
+    this.numIscrSitoProduttore = produttore ?? ''
     this.mostraTrasmissione = true
   }
 

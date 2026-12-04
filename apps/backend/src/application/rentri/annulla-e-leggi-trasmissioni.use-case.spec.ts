@@ -135,16 +135,21 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
   })
 
   describe('LeggiTrasmissioniFirUseCase', () => {
-    function costruisci(f: FIR | null, repo: TrasmissioniRentriInMemoria) {
+    function costruisci(f: FIR | null, repo: TrasmissioniRentriInMemoria, successivo = false) {
       const prisma = {
         tenant: {
           findUnique: jest.fn().mockResolvedValue({ codiceFiscale: null, partitaIva: PIVA }),
         },
       }
+      const destinatarioCorrente = {
+        aziendaEDestinatarioLocale: jest.fn().mockResolvedValue(successivo),
+        aziendaEDestinatario: jest.fn(),
+      }
       return new LeggiTrasmissioniFirUseCase(
         { findById: jest.fn().mockResolvedValue(f) } as any,
         repo,
-        prisma as any
+        prisma as any,
+        destinatarioCorrente as any
       )
     }
 
@@ -182,6 +187,36 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
       expect(
         await costruisci(inCorso, new TrasmissioniRentriInMemoria()).perFir(inCorso.id, TENANT)
       ).toMatchObject({ pericoloso: true, puoTrasmettere: false })
+    })
+
+    it('destinatario successivo locale (P8): puo trasmettere; solo dati locali, mai l’ente', async () => {
+      const f = fir('150110*', 'Accettato', true)
+      // L'azienda e il trasportatore del FIR: per provare il successivo si usa un FIR in cui non compare.
+      const estraneo = FIR.create({
+        produttoreId: 'p',
+        trasportatoreId: 't',
+        destinatarioId: 'd',
+        tenantId: TENANT,
+        rifiuto: { cerCode: '150110*', quantita: 10 },
+        produttore: { ragioneSociale: 'A', partitaIva: '09876543210' },
+        trasportatore: { ragioneSociale: 'B', partitaIva: '09876543211' },
+        destinatario: { ragioneSociale: 'C', partitaIva: '09876543212' },
+      } as any)
+      estraneo.emetti('FIR-TEST-000002', {
+        firmatario: 'x',
+        timestamp: new Date(),
+        certificato: 'c',
+      })
+      estraneo.markRENTRISynced(NUMERO)
+      estraneo.applyRentriStato('Accettato')
+      const repo = new TrasmissioniRentriInMemoria()
+      expect(
+        (await costruisci(estraneo, repo, false).perFir(estraneo.id, TENANT)).puoTrasmettere
+      ).toBe(false)
+      expect(
+        (await costruisci(estraneo, repo, true).perFir(estraneo.id, TENANT)).puoTrasmettere
+      ).toBe(true)
+      expect(f.id).toBeDefined()
     })
 
     it('FIR di un altro tenant: NOT_FOUND', async () => {

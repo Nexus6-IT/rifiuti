@@ -108,11 +108,17 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
   async segnaErrore(
     tenantId: string,
     id: string,
-    motivo: string
+    motivo: string,
+    identificativoEnte?: string
   ): Promise<TrasmissioneRentri | null> {
     const esito = await this.prisma.firTrasmissioneRentri.updateMany({
       where: { tenantId, id, stato: { in: ['ESTRATTA', 'ERRORE'] } },
-      data: { stato: 'ERRORE', errore: motivo.slice(0, 1000), aggiornataIl: new Date() },
+      data: {
+        stato: 'ERRORE',
+        errore: motivo.slice(0, 1000),
+        ...(identificativoEnte ? { identificativoEnte } : {}),
+        aggiornataIl: new Date(),
+      },
     })
     return esito.count > 0 ? this.leggi(tenantId, id) : null
   }
@@ -131,9 +137,13 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
     return riga ? aTrasmissione(riga) : null
   }
 
-  async inVigore(tenantId: string, firId: string): Promise<TrasmissioneRentri | null> {
+  async inVigore(
+    tenantId: string,
+    firId: string,
+    numIscrSito?: string
+  ): Promise<TrasmissioneRentri | null> {
     const riga = await this.prisma.firTrasmissioneRentri.findFirst({
-      where: { tenantId, firId, stato: 'TRASMESSA' },
+      where: { tenantId, firId, stato: 'TRASMESSA', ...(numIscrSito ? { numIscrSito } : {}) },
       orderBy: { creataIl: 'desc' },
     })
     return riga ? aTrasmissione(riga) : null

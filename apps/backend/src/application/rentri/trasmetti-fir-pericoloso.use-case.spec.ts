@@ -66,6 +66,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
     f: FIR | null,
     opzioni: {
       moduli?: string[]
+      destinatarioCorrente?: boolean
       sede?: { numIscrSito: string } | null
       avvio?: any
       esito?: any
@@ -120,6 +121,9 @@ describe('TrasmettiFirPericolosoUseCase', () => {
         findFirst: jest.fn().mockResolvedValue(opzioni.vidimato ? { id: 'v-1' } : null),
       },
     }
+    const destinatarioCorrente = {
+      aziendaEDestinatario: jest.fn().mockResolvedValue(opzioni.destinatarioCorrente ?? false),
+    }
     const uc = new TrasmettiFirPericolosoUseCase(
       firRepo as any,
       client as any,
@@ -129,10 +133,11 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       unita as any,
       moduli as any,
       prisma as any,
+      destinatarioCorrente as any,
       logger,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    return { uc, client, xfir, scarica, trasmissioni, prisma }
+    return { uc, client, xfir, scarica, trasmissioni, prisma, destinatarioCorrente }
   }
 
   const cmd = (f: FIR, extra: object = {}) => ({ firId: f.id, tenantId: TENANT, ...extra })
@@ -242,6 +247,64 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       sostituitaDaId: seconda.trasmissione.id,
     })
     expect((await trasmissioni.inVigore(TENANT, f.id))?.id).toBe(seconda.trasmissione.id)
+  })
+
+  it('destinatario successivo (P8): riconosciuto come soggetto solo dopo le condizioni locali', async () => {
+    const f = fir({ ruolo: 'nessuno' })
+    const no = costruisci(f)
+    expect(await regola(no.uc.execute(cmd(f)))).toBe('TRASMISSIONE_SOLO_SOGGETTI_DEL_FIR')
+    expect(no.destinatarioCorrente.aziendaEDestinatario).toHaveBeenCalledWith(f, TENANT)
+
+    const si = costruisci(f, { destinatarioCorrente: true })
+    expect((await si.uc.execute(cmd(f))).trasmissione.stato).toBe('TRASMESSA')
+
+    // Un soggetto gia riconosciuto in locale non costa una lettura dall'ente.
+    const g = fir({ ruolo: 'destinatario' })
+    const locale = costruisci(g)
+    await locale.uc.execute(cmd(g))
+    expect(locale.destinatarioCorrente.aziendaEDestinatario).not.toHaveBeenCalled()
+  })
+
+  it('l’ente accetta ma il registro non si aggiorna: identificativo nel log e nella riga, mai perso', async () => {
+    const f = fir()
+    const { uc, trasmissioni } = costruisci(f)
+    jest.spyOn(trasmissioni, 'segnaTrasmessa').mockRejectedValue(new Error('deadlock'))
+    logger.error.mockClear()
+    expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_ESITO_ILLEGGIBILE')
+    expect(trasmissioni.righe[0]).toMatchObject({
+      stato: 'ERRORE',
+      identificativoEnte: 'tr-ente-1',
+    })
+    expect(trasmissioni.righe[0].errore).toContain('tr-ente-1')
+    const [, , meta] = logger.error.mock.calls[0]
+    expect(meta).toMatchObject({ identificativoEnte: 'tr-ente-1', tenantId: TENANT, firId: f.id })
+    expect(JSON.stringify(meta)).not.toContain(PIVA_NOSTRA)
+  })
+
+  it('segnaTrasmessa che restituisce null: stesso trattamento', async () => {
+    const f = fir()
+    const { uc, trasmissioni } = costruisci(f)
+    jest.spyOn(trasmissioni, 'segnaTrasmessa').mockResolvedValue(null)
+    expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_ESITO_ILLEGGIBILE')
+    expect(trasmissioni.righe[0]).toMatchObject({
+      stato: 'ERRORE',
+      identificativoEnte: 'tr-ente-1',
+    })
+  })
+
+  it('il 400 dell’estrazione porta il motivo dell’ente anche da un errore HTTP grezzo', async () => {
+    const f = fir()
+    const { uc } = costruisci(f, {
+      avvio: Object.assign(new Error('Bad'), {
+        response: { status: 400, data: { title: 'xFIR non valido', detail: 'firma assente' } },
+      }),
+    })
+    await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+      metadata: {
+        rule: 'TRASMISSIONE_ESTRAZIONE_RIFIUTATA',
+        details: expect.stringContaining('firma assente'),
+      },
+    })
   })
 
   describe('per conto del produttore', () => {

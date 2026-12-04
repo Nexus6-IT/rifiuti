@@ -246,6 +246,15 @@ describe('RentriTrasmissioniComponent', () => {
       })
     })
 
+    it('ritrasmettere una trasmissione per conto del produttore ne precompila il numero', () => {
+      setup('ADMIN')
+      fixture.detectChanges()
+      component.apriTrasmissione('f1', 'BCDFG000001BC', true, 'OP9999XYZ000009-ZZ9999')
+      expect(component.numIscrSitoProduttore).toBe('OP9999XYZ000009-ZZ9999')
+      component.apriTrasmissione('f1', 'BCDFG000001BC', false)
+      expect(component.numIscrSitoProduttore).toBe('')
+    })
+
     it('un FIR gia trasmesso: la risposta 409 porta alla conferma della sostituzione senza chiudere il dialog', () => {
       setup('ADMIN')
       fixture.detectChanges()
