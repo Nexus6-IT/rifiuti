@@ -42,6 +42,15 @@ import { LettoreAnnotazioniRentri } from '../../rentri/registro/lettore-annotazi
 import { TrasmettiLottoRegistroUseCase } from '../../rentri/registro/trasmetti-lotto-registro.use-case'
 import { TrasmissioniRegistroRepository } from '../../rentri/registro/trasmissioni-registro.repository'
 import { SbloccaLottoUseCase } from './sblocca-lotto.use-case'
+import { RentriRegistroController } from '../../../api/rentri/rentri-registro.controller'
+import { RuoloNonAutorizzatoRentriError } from '../../rentri/registro/errori-azioni-rentri-registro'
+import {
+  annotazioniPiuVecchieDaTrasmettere,
+  contaDaTrasmettereRegistro,
+} from '../../rentri/registro/scadenza-trasmissione-rentri'
+import { piuVecchiaNonConfermataPerRegistro } from '../../rentri/registro/limite-esportazione-mensile'
+import { TenantContext } from '../../../core/context/tenant-context'
+import { ImpostazioniRentriRegistroService } from '../../rentri/registro/impostazioni-rentri-registro.service'
 
 describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -386,5 +395,237 @@ describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () 
     expect(await c.repo.adottaAutomatiche(s.az.tenantId, 100)).toBe(0)
     expect((await rigaDi(s.coda1.movimentoId))?.origine).toBe('IMPORTAZIONE')
     expect((await rigaDi(s.coda1.movimentoId))?.accodatoDa).toBe(s.az.utenteId)
+  })
+
+  /** Lettura nel contesto dell'azienda (RLS), come fanno il termine, la chiusura e l'esportazione. */
+  const nelTenant = <R>(tenantId: string, fn: (tx: any) => Promise<R>) =>
+    TenantContext.run({ tenantId }, async () => await app.$transaction(fn))
+
+  /** Il movimento «fuori» (NON_TRASMISSIBILE) dichiarato gia su RENTRI: restano solo gli importati fermi. */
+  async function soloImportatiFermi(s: Scenario, c: ReturnType<typeof casi>) {
+    await c.sblocca.sblocca(richiesta(s))
+    await c.accoda.dichiaraGiaSuRentri(
+      s.az.tenantId,
+      s.az.utenteId,
+      'ADMIN',
+      s.az.registroId,
+      2026,
+      s.fuori.progressivo,
+      s.fuori.progressivo,
+      'Trasmesso dal portale'
+    )
+  }
+
+  it('il pannello del registro conta gli importati fermi a parte, non fra le escluse dall ADMIN', async () => {
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    const impostazioni = new ImpostazioniRentriRegistroService(app, {} as never, logger)
+    const leggi = async () =>
+      (await impostazioni.leggi(s.az.tenantId)).find(r => r.registroId === s.az.registroId)
+    expect(await leggi()).toMatchObject({ importatiFermi: 3, escluse: 0 })
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [s.coda1.movimentoId])
+    expect(await leggi()).toMatchObject({ importatiFermi: 2, escluse: 0 })
+  })
+
+  it('«Includi di nuovo» su un importato fermo risponde col messaggio vero e non tocca la riga', async () => {
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await expect(
+      c.accoda.reincludiNellInvioAutomatico(
+        s.az.tenantId,
+        s.az.utenteId,
+        'ADMIN',
+        s.coda1.movimentoId
+      )
+    ).rejects.toThrow(/parte solo con «Trasmetti ora»/)
+    const r = await rigaDi(s.coda1.movimentoId)
+    expect([r?.stato, r?.origine, r?.esclusoIl !== null]).toEqual([
+      'DA_TRASMETTERE',
+      'IMPORTAZIONE',
+      true,
+    ])
+  })
+
+  it('il rilascio scelto lascia un audit dedicato con le righe rilasciate', async () => {
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [s.coda2.movimentoId])
+    const audit = await owner.activityLog.findMany({
+      where: { tenantId: s.az.tenantId, action: 'RENTRI_REGISTRO_IMPORTATI_RILASCIATI' },
+    })
+    expect(audit).toHaveLength(1)
+    expect(audit[0].userId).toBe(s.az.utenteId)
+    expect(audit[0].metadata).toMatchObject({
+      registroId: s.az.registroId,
+      rilasciate: 1,
+      movimentoIds: [s.coda2.movimentoId],
+    })
+  })
+
+  it('«Trasmetti gli importati fermi» rilascia tutti gli importati del registro (solo ADMIN, con conferma)', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await expect(
+      c.accoda.rilasciaImportatiFermi(
+        s.az.tenantId,
+        s.az.utenteId,
+        'OPERATOR',
+        s.az.registroId,
+        true
+      )
+    ).rejects.toBeInstanceOf(RuoloNonAutorizzatoRentriError)
+    await expect(
+      c.accoda.rilasciaImportatiFermi(s.az.tenantId, s.az.utenteId, 'ADMIN', s.az.registroId, false)
+    ).rejects.toThrow(/conferma/)
+    expect((await rigaDi(s.coda1.movimentoId))?.esclusoIl).not.toBeNull()
+
+    const esito = await c.accoda.rilasciaImportatiFermi(
+      s.az.tenantId,
+      s.az.utenteId,
+      'ADMIN',
+      s.az.registroId,
+      true
+    )
+    expect(esito).toMatchObject({ rilasciate: 3, accodate: 0, riaccodate: 0, saltate: 0 })
+    const giro = await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(giro).toMatchObject({ esito: 'INVIATO', trasmesse: 3 })
+    expect(c.post.flat()).toEqual(
+      [s.coda1.progressivo, s.coda2.progressivo, s.coda3.progressivo].sort((a, b) => a - b)
+    )
+    expect(c.post.flat()).not.toContain(s.giaSu.progressivo)
+    expect(c.post.flat()).not.toContain(s.fuori.progressivo)
+    // Un secondo clic non trova piu nulla da rilasciare.
+    expect(
+      await c.accoda.rilasciaImportatiFermi(
+        s.az.tenantId,
+        s.az.utenteId,
+        'ADMIN',
+        s.az.registroId,
+        true
+      )
+    ).toMatchObject({ rilasciate: 0 })
+  })
+
+  it('percorso HTTP «Trasmetti ora» (POST trasmetti) con interruttore spento: rilascia, ma non parte nulla', async () => {
+    process.env.RENTRI_REGISTRO_INVII_ATTIVI = 'false'
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    const controller = new RentriRegistroController(
+      c.accoda,
+      c.trasmetti,
+      {} as never,
+      {} as never,
+      {} as never,
+      { haCredenziale: async () => true } as never,
+      { ruoloEffettivo: async () => 'OPERATOR' } as never,
+      logger
+    )
+    const req = { tenantId: s.az.tenantId, user: { id: s.az.utenteId } }
+    const risposta = await controller.trasmettiOra(
+      { registroId: s.az.registroId, movimentoIds: [s.coda2.movimentoId, s.coda1.movimentoId] },
+      req
+    )
+    expect(risposta).toEqual({ accodate: 2, saltate: [], avvio: 'SOSPESO' })
+    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
+    expect((await rigaDi(s.coda1.movimentoId))?.esclusoIl).toBeNull()
+    expect((await rigaDi(s.coda3.movimentoId))?.esclusoIl).not.toBeNull()
+  })
+
+  it('percorso HTTP «Trasmetti ora» con interruttore acceso: partono le scelte, in ordine di protocollo', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    const controller = new RentriRegistroController(
+      c.accoda,
+      c.trasmetti,
+      {} as never,
+      {} as never,
+      {} as never,
+      { haCredenziale: async () => true } as never,
+      { ruoloEffettivo: async () => 'OPERATOR' } as never,
+      logger
+    )
+    const req = { tenantId: s.az.tenantId, user: { id: s.az.utenteId } }
+    const risposta = await controller.trasmettiOra(
+      { registroId: s.az.registroId, movimentoIds: [s.coda2.movimentoId, s.coda1.movimentoId] },
+      req
+    )
+    expect(risposta).toEqual({ accodate: 2, saltate: [], avvio: 'AVVIATO' })
+    // L'invio gira dopo la risposta: si aspetta che le due righe arrivino a TRASMESSA.
+    for (let i = 0; i < 100; i++) {
+      const stati = await Promise.all([s.coda1, s.coda2].map(m => rigaDi(m.movimentoId)))
+      if (stati.every(r => r?.stato === 'TRASMESSA')) break
+      await new Promise(r => setTimeout(r, 50))
+    }
+    expect(c.post.flat()).toEqual([s.coda1.progressivo, s.coda2.progressivo].sort((a, b) => a - b))
+    for (const m of [s.coda1, s.coda2])
+      expect((await rigaDi(m.movimentoId))?.stato).toBe('TRASMESSA')
+    const ferma = await rigaDi(s.coda3.movimentoId)
+    expect([ferma?.stato, ferma?.esclusoIl !== null]).toEqual(['DA_TRASMETTERE', true])
+  })
+
+  it('gli importati fermi contano nel termine E0, bloccano la chiusura (E3) e trattengono l esportazione (E7)', async () => {
+    const s = await scenario()
+    const c = casi()
+    await soloImportatiFermi(s, c)
+    const coda1 = await owner.wasteMovement.findUniqueOrThrow({
+      where: { id: s.coda1.movimentoId },
+      select: { registrationDate: true },
+    })
+
+    const termine = await nelTenant(s.az.tenantId, tx =>
+      annotazioniPiuVecchieDaTrasmettere(tx, s.az.tenantId)
+    )
+    expect(termine.get(s.az.registroId)).toEqual(coda1.registrationDate)
+
+    const chiusura = await nelTenant(s.az.tenantId, tx =>
+      contaDaTrasmettereRegistro(tx, s.az.tenantId, s.az.registroId)
+    )
+    expect(chiusura).toEqual({ DA_TRASMETTERE: 3 })
+
+    const limite = await nelTenant(s.az.tenantId, tx =>
+      piuVecchiaNonConfermataPerRegistro(tx, s.az.tenantId)
+    )
+    expect(limite.get(s.az.registroId)).toEqual(coda1.registrationDate)
+  })
+
+  it('l esclusione decisa da un ADMIN resta fuori dalla chiusura e dall esportazione (invariato)', async () => {
+    const s = await scenario()
+    const c = casi()
+    await soloImportatiFermi(s, c)
+    // Rilasciati e trasmessi a mano gli importati, resta una correzione esclusa dall'ADMIN.
+    await c.accoda.dichiaraGiaSuRentri(
+      s.az.tenantId,
+      s.az.utenteId,
+      'ADMIN',
+      s.az.registroId,
+      2026,
+      Math.min(s.coda1.progressivo, s.coda2.progressivo, s.coda3.progressivo),
+      Math.max(s.coda1.progressivo, s.coda2.progressivo, s.coda3.progressivo),
+      'Trasmessi dal portale'
+    )
+    const corr = await correzione(s.az, s.coda1.movimentoId, s.coda1.movimentoId)
+    await c.accoda.escludiDaInvioAutomatico(
+      s.az.tenantId,
+      s.az.utenteId,
+      'ADMIN',
+      corr.id,
+      'Si trasmette per altra via'
+    )
+    const chiusura = await nelTenant(s.az.tenantId, tx =>
+      contaDaTrasmettereRegistro(tx, s.az.tenantId, s.az.registroId)
+    )
+    expect(chiusura).toEqual({})
+    const limite = await nelTenant(s.az.tenantId, tx =>
+      piuVecchiaNonConfermataPerRegistro(tx, s.az.tenantId)
+    )
+    expect(limite.get(s.az.registroId)).toBeUndefined()
   })
 })

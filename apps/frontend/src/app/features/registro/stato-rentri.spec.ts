@@ -7,6 +7,8 @@ import {
   eConfermata,
   eVerificabile,
   eSelezionabile,
+  eSelezionabileRiga,
+  eImportataFerma,
   severitaStatoRentri,
   tooltipStatoRentri,
 } from './stato-rentri'
@@ -48,6 +50,30 @@ describe('stato-rentri', () => {
     ] as StatoRentri[]) {
       expect(eSelezionabile(s)).withContext(s).toBeFalse()
     }
+  })
+
+  it('importata ferma (I9): DA_TRASMETTERE, esclusa dallo sblocco, origine IMPORTAZIONE', () => {
+    const ferma = { stato: 'DA_TRASMETTERE' as StatoRentri, origine: 'IMPORTAZIONE', escluso: true }
+    expect(eImportataFerma(ferma)).toBeTrue()
+    expect(eImportataFerma({ ...ferma, escluso: false })).toBeFalse()
+    expect(eImportataFerma({ ...ferma, origine: 'AUTOMATICA' })).toBeFalse()
+    expect(eImportataFerma({ ...ferma, stato: 'NON_TRASMISSIBILE' })).toBeFalse()
+    expect(eImportataFerma(null)).toBeFalse()
+  })
+
+  it('selezionabile per Trasmetti la riga: come per stato, più l importata ferma', () => {
+    expect(eSelezionabileRiga(null)).toBeTrue()
+    expect(eSelezionabileRiga({ stato: 'RIFIUTATA' })).toBeTrue()
+    expect(
+      eSelezionabileRiga({ stato: 'DA_TRASMETTERE', origine: 'IMPORTAZIONE', escluso: true })
+    ).toBeTrue()
+    expect(
+      eSelezionabileRiga({ stato: 'DA_TRASMETTERE', origine: 'AUTOMATICA', escluso: true })
+    ).toBeFalse()
+    expect(
+      eSelezionabileRiga({ stato: 'DA_TRASMETTERE', origine: 'IMPORTAZIONE', escluso: false })
+    ).toBeFalse()
+    expect(eSelezionabileRiga({ stato: 'TRASMESSA', origine: 'IMPORTAZIONE' })).toBeFalse()
   })
 
   it('DA_RICONCILIARE: gravità informativa, non confermata, non verificabile, tooltip che spiega il blocco', () => {

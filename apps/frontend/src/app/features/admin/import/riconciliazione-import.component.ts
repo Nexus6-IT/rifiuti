@@ -303,8 +303,10 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
               Lo sblocco decide cosa fare di ogni riga importata: gia presente su RENTRI (non parte
               mai), in coda se la data e dall'inizio dell'obbligo dell'azienda, oppure fuori
               obbligo. Non invia nulla: le righe in coda nascono ferme, il giro periodico non le
-              prende, e partono solo quando le scegli con «Trasmetti ora» (e con l'interruttore
-              degli invii acceso).
+              prende, e partono solo quando le scegli con «Trasmetti ora» nel registro (una per una,
+              oppure tutte con «Trasmetti gli importati fermi») e con l'interruttore degli invii
+              acceso. Finché restano ferme contano nel termine di trasmissione e il registro non si
+              chiude.
             </p>
             <div class="flex align-items-center gap-2 flex-wrap" data-testid="sblocco-obbligo">
               <label for="obbligo-dal"><strong>Obbligo RENTRI dal</strong></label>
@@ -366,7 +368,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
                       {{ c.anteprima.obbligoDal }} (impostazione dell'azienda):
                       {{ c.anteprima.giaSuRentri }} righe gia su RENTRI (restano bloccate e non
                       partono mai), <strong>{{ c.anteprima.daTrasmettere }}</strong> in coda ma
-                      ferme finche non le scegli con «Trasmetti ora»,
+                      ferme finche non le scegli con «Trasmetti ora» nel registro,
                       {{ c.anteprima.nonTrasmissibili }} fuori obbligo (data precedente),
                       {{ c.anteprima.firSbloccati }} FIR sbloccati. Nessun invio parte ora.
                     </p>
@@ -587,7 +589,7 @@ export class RiconciliazioneImportComponent {
         this.sbloccoInviato.set(false)
         this.sbloccoInCorso.set(null)
         this.toast.success(
-          "Invio sbloccato: le righe in coda restano ferme finche' non le scegli con «Trasmetti ora»"
+          "Invio sbloccato: le righe in coda restano ferme finche' non le scegli con «Trasmetti ora» nel registro"
         )
         this.rileggi(r.radiceId)
       },

@@ -14,8 +14,10 @@ export interface ImpostazioniRegistroRentri {
   perStato: Partial<Record<StatoRentri, number>>
   /** Movimenti mai trasmessi né accodati. */
   nonTrasmessi: number
-  /** Righe in coda escluse dall'invio automatico (comprese in `perStato.DA_TRASMETTERE`). */
+  /** Righe in coda escluse dall'invio automatico da un ADMIN (comprese in `perStato.DA_TRASMETTERE`). */
   escluse: number
+  /** I9: movimenti importati sbloccati e ancora fermi (in `perStato.DA_TRASMETTERE`, non in `escluse`). */
+  importatiFermi: number
   haCertificato: boolean
   /**
    * Termine della trasmissione mensile (fine del mese successivo all'annotazione non confermata
@@ -234,6 +236,14 @@ export class RentriRegistroService {
     return this.http.post<RispostaAccodamento>(`${this.base}/trasmetti-storico`, {
       registroId,
       anno,
+      conferma: true,
+    })
+  }
+
+  /** I9: rilascia (fino a 1000, in ordine di protocollo) i movimenti importati fermi del registro. */
+  trasmettiImportati(registroId: string): Observable<RispostaAccodamento> {
+    return this.http.post<RispostaAccodamento>(`${this.base}/trasmetti-importati`, {
+      registroId,
       conferma: true,
     })
   }

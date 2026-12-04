@@ -17,7 +17,12 @@ import { FirService } from '../fir/fir.service'
 import { RegistryService } from '../registry/registry.service'
 import { StatoRentri } from './stato-rentri'
 
-function mov(id: string, n: number, stato: StatoRentri | null): Movimento {
+function mov(
+  id: string,
+  n: number,
+  stato: StatoRentri | null,
+  extra: { origine?: string; escluso?: boolean } = {}
+): Movimento {
   return {
     id,
     registroId: 'r1',
@@ -34,7 +39,7 @@ function mov(id: string, n: number, stato: StatoRentri | null): Movimento {
     entryHash: 'h',
     createdAt: '2026-10-01',
     stato: 'VIGENTE',
-    trasmissioneRentri: stato ? { stato, identificativo: null, motivo: null } : null,
+    trasmissioneRentri: stato ? { stato, identificativo: null, motivo: null, ...extra } : null,
   } as Movimento
 }
 
@@ -54,8 +59,14 @@ describe('RegistroComponent — trasmissione a RENTRI', () => {
           mov('m-ok', 2, 'TRASMESSA'),
           mov('m-attesa', 3, 'ATTESA_ESITO'),
           mov('m-rif', 4, 'RIFIUTATA'),
+          // I9: importati sbloccati, fermi finché non si sceglie «Trasmetti ora».
+          mov('m-imp1', 5, 'DA_TRASMETTERE', { origine: 'IMPORTAZIONE', escluso: true }),
+          mov('m-imp2', 6, 'DA_TRASMETTERE', { origine: 'IMPORTAZIONE', escluso: true }),
+          // Esclusa da un ADMIN: si reinclude, non si sceglie.
+          mov('m-escl', 7, 'DA_TRASMETTERE', { origine: 'AUTOMATICA', escluso: true }),
+          mov('m-coda', 8, 'DA_TRASMETTERE', { origine: 'AUTOMATICA', escluso: false }),
         ],
-        total: 4,
+        total: 8,
         page: 1,
         limit: 20,
         totalPages: 1,
@@ -73,6 +84,7 @@ describe('RegistroComponent — trasmissione a RENTRI', () => {
             perStato: {},
             nonTrasmessi: 1,
             escluse: 0,
+            importatiFermi: 0,
             haCertificato: true,
             scadenzaTrasmissione: null,
             numIscrSito: 'OP0001XX000001-MI0001',
@@ -202,6 +214,24 @@ describe('RegistroComponent — trasmissione a RENTRI', () => {
     expect(fixture.componentInstance.rentriSelezionati()).toEqual([])
   })
 
+  it('importati sbloccati e fermi: visibili, selezionabili e trasmessi con «Trasmetti selezionati»', () => {
+    monta()
+    expect(el('rentri-stato-m-imp1')!.textContent).toContain('Importata, ferma')
+    expect(el('registro-rentri-sel-m-imp1')!.disabled).toBeFalse()
+    expect(el('registro-rentri-sel-m-imp2')!.disabled).toBeFalse()
+    // L'esclusione decisa da un ADMIN e la riga già in coda non si scelgono.
+    expect(el('registro-rentri-sel-m-escl')!.disabled).toBeTrue()
+    expect(el('registro-rentri-sel-m-coda')!.disabled).toBeTrue()
+    el('registro-rentri-sel-m-imp2')!.click()
+    el('registro-rentri-sel-m-imp1')!.click()
+    fixture.detectChanges()
+    expect(el('rentri-trasmetti')!.textContent).toContain('(2)')
+    el('rentri-trasmetti')!.querySelector('button')!.click()
+    fixture.detectChanges()
+    el('rentri-conferma-si')!.querySelector('button')!.click()
+    expect(rentri.trasmetti).toHaveBeenCalledWith('r1', ['m-imp2', 'm-imp1'])
+  })
+
   describe('più sedi', () => {
     function montaDueSedi(): void {
       servizio.listRegistri.and.returnValue(
@@ -238,6 +268,7 @@ describe('RegistroComponent — trasmissione a RENTRI', () => {
               perStato: {},
               nonTrasmessi: 1,
               escluse: 0,
+              importatiFermi: 0,
               haCertificato: true,
               scadenzaTrasmissione: null,
               numIscrSito: 'OP0001XX000001-MI0001',

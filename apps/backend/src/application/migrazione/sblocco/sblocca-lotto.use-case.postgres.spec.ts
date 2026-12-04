@@ -43,6 +43,9 @@ import {
   VerbaleMancanteError,
 } from './errori-sblocco'
 import { SbloccaLottoUseCase } from './sblocca-lotto.use-case'
+import { BadRequestException } from '@nestjs/common'
+import { randomUUID } from 'crypto'
+import { AZIENDA_PIATTAFORMA_ID } from '../../../core/context/azienda-piattaforma'
 
 describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -203,6 +206,39 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
     expect(await servizio.imposta(s.az.tenantId, null, s.az.utenteId, 'SUPER_ADMIN')).toBeNull()
     const letto = await new RiconciliazioneService(app, logger).leggi(s.az.tenantId, s.rap.radiceId)
     expect(letto.obbligoRegistroRentriDal).toBeNull()
+  })
+
+  it('ogni modifica dell inizio dell obbligo lascia l audit nell azienda (prima/dopo, chi)', async () => {
+    const s = await scenario({ obbligoDal: null })
+    const servizio = new ObbligoRentriService(app, logger)
+    await servizio.imposta(s.az.tenantId, '2025-08-14', s.az.utenteId, 'SUPER_ADMIN')
+    await servizio.imposta(s.az.tenantId, '2026-02-13', s.az.utenteId, 'SUPER_ADMIN')
+    await servizio.imposta(s.az.tenantId, null, s.az.utenteId, 'SUPER_ADMIN')
+    const audit = await owner.activityLog.findMany({
+      where: { tenantId: s.az.tenantId, action: 'RENTRI_OBBLIGO_REGISTRO_IMPOSTATO' },
+      orderBy: { createdAt: 'asc' },
+    })
+    expect(audit.map(a => a.metadata)).toEqual([
+      { prima: null, dopo: '2025-08-14' },
+      { prima: '2025-08-14', dopo: '2026-02-13' },
+      { prima: '2026-02-13', dopo: null },
+    ])
+    expect(audit.every(a => a.userId === s.az.utenteId)).toBe(true)
+    // Una data non valida o un ruolo diverso non scrivono nulla.
+    await servizio.imposta(s.az.tenantId, '2019-01-01', s.az.utenteId, 'SUPER_ADMIN').catch(() => 0)
+    await servizio.imposta(s.az.tenantId, '2025-08-14', s.az.utenteId, 'ADMIN').catch(() => 0)
+    expect(
+      await owner.activityLog.count({
+        where: { tenantId: s.az.tenantId, action: 'RENTRI_OBBLIGO_REGISTRO_IMPOSTATO' },
+      })
+    ).toBe(3)
+  })
+
+  it('l azienda piattaforma non riceve la data dell obbligo', async () => {
+    const servizio = new ObbligoRentriService(app, logger)
+    await expect(
+      servizio.imposta(AZIENDA_PIATTAFORMA_ID, '2025-08-14', randomUUID(), 'SUPER_ADMIN')
+    ).rejects.toBeInstanceOf(BadRequestException)
   })
 
   it('sblocca anche i FIR importati del lotto', async () => {

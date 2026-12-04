@@ -53,6 +53,7 @@ una le corrispondenze `OPER` -> causale `dedotta` (`confermata: true`).
 age -r <chiave-pubblica-del-server> -o WW00012026.tar.age <(tar -C ~/pacchetti-legacy -c WW00012026)
 scp WW00012026.tar.age <server>:...
 ```
+
 Sul server: decifrare in una cartella 0700 su disco cifrato, `tar -x`. Controllare le impronte: il
 caricamento le verifica da solo (impronte, righe, mappa) e rifiuta un pacchetto alterato.
 
@@ -138,10 +139,26 @@ RENTRI, chiuso o in chiusura: va sistemato il registro prima. Poi ogni riga pass
   riconciliazione; una differenza accettata non riguarda singoli FIR).
 
 Lo sblocco **non invia nulla**. Le righe `DA_TRASMETTERE` partono solo quando si scelgono con «Trasmetti ora»
-(`accoda` le rilascia, scelte, in ordine di protocollo) e solo con l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI`
-acceso e un certificato RENTRI dell'azienda. Le non scelte restano ferme (e le loro correzioni aspettano). Le
-correzioni rimaste ferme sugli importati diventano accodabili. «Dichiara gia trasmessi» funziona anche sugli importati
-(l'origine resta `IMPORTAZIONE`). Nota: le righe escluse non compaiono negli avvisi di scadenza della trasmissione.
+e solo con l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI` acceso e un certificato RENTRI dell'azienda. Nel registro
+(pagina «Registro», sede filtrata) la riga importata ferma ha l'etichetta «Importata, ferma» e si puo':
+
+- sceglierla con la casella e premere «Trasmetti selezionati», oppure usare «Trasmetti ora» sulla riga (chi trasmette);
+- rilasciarle tutte con «Trasmetti gli importati fermi (N)…» nel pannello RENTRI (amministratore dell'azienda, con
+  conferma; API `POST rentri/registro/trasmetti-importati`, al piu' 1000 per volta).
+
+`accoda` le rilascia in ordine di protocollo, con un audit dedicato `RENTRI_REGISTRO_IMPORTATI_RILASCIATI`. Con
+l'interruttore spento le righe restano rilasciate in coda e partono col primo giro dopo la riaccensione. Le non
+scelte restano ferme (e le loro correzioni aspettano); se si rilascia un movimento successivo senza il precedente,
+parte prima il successivo. «Includi di nuovo» non vale per gli importati (risponde che partono con «Trasmetti ora»).
+Le correzioni rimaste ferme sugli importati diventano accodabili. «Dichiara gia trasmessi» funziona anche sugli
+importati (l'origine resta `IMPORTAZIONE`).
+
+Gli importati fermi sono **arretrato da trasmettere**: contano nel termine di trasmissione mensile (E0), impediscono
+la chiusura del registro su RENTRI (E3) e trattengono l'esportazione XML mensile (E7) come ogni annotazione non
+confermata. Il pannello RENTRI li conta a parte («Importati fermi»), non fra le escluse dall'invio automatico.
+
+L'inizio dell'obbligo dell'azienda (`PUT admin/import/aziende/:tenantId/obbligo-rentri`, SUPER_ADMIN) lascia a ogni
+modifica un audit `RENTRI_OBBLIGO_REGISTRO_IMPOSTATO` (valore prima e dopo, chi) nell'azienda interessata.
 
 ## 5. Cancellazione
 

@@ -98,7 +98,9 @@ export const PREDICATO_DA_TRASMETTERE = Prisma.sql`(
 /**
  * Guardia di chiusura (E3): conteggio per stato delle annotazioni "da trasmettere" di UN registro,
  * con `SENZA_RIGA` per quelle che l'adozione automatica adottera'. Le righe escluse dall'invio
- * automatico (decisione esplicita di un ADMIN) non contano.
+ * automatico (decisione esplicita di un ADMIN) non contano. Contano invece gli importati sbloccati
+ * ancora fermi (origine `IMPORTAZIONE`, esclusi dallo sblocco I9): sono arretrato in attesa di
+ * «Trasmetti ora», e dopo la chiusura non partirebbero piu'.
  */
 export async function contaDaTrasmettereRegistro(
   tx: Prisma.TransactionClient,
@@ -115,7 +117,7 @@ export async function contaDaTrasmettereRegistro(
       ON t."movimento_id" = m."id" AND t."tenant_id" = m."tenant_id"
     WHERE m."tenant_id" = ${tenantId}::uuid
       AND m."registro_id" = ${registroId}::uuid
-      AND (t."id" IS NULL OR t."escluso_il" IS NULL)
+      AND (t."id" IS NULL OR t."escluso_il" IS NULL OR t."origine"::text = 'IMPORTAZIONE')
       AND ${PREDICATO_DA_TRASMETTERE}
     GROUP BY 1`
   return Object.fromEntries(righe.map(g => [g.stato, Number(g.n)]))

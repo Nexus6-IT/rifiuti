@@ -4,6 +4,8 @@
  * legge dall'azienda: nessun default nel codice. Senza data lo sblocco rifiuta.
  */
 import { Injectable } from '@nestjs/common'
+import { assertNonPiattaforma } from '../../../core/context/azienda-piattaforma'
+import { TenantContext } from '../../../core/context/tenant-context'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import { LottoNonTrovatoError, SbloccoNonConsentitoError } from './errori-sblocco'
@@ -57,21 +59,47 @@ export class ObbligoRentriService {
         giorno > MASSIMO)
     )
       throw new DataObbligoNonValidaError()
-    const esistente = await this.prisma.tenant.findUnique({
-      where: { id: tenantId },
-      select: { id: true },
-    })
-    if (!esistente) throw new LottoNonTrovatoError()
-    const t = await this.prisma.tenant.update({
-      where: { id: tenantId },
-      data: { obbligoRegistroRentriDal: giorno ? new Date(`${giorno}T00:00:00Z`) : null },
-      select: { obbligoRegistroRentriDal: true },
-    })
+    assertNonPiattaforma(tenantId)
+    // Audit nella stessa transazione, nel contesto dell'azienda interessata (RLS di `activity_logs`):
+    // la data decide che cosa va a RENTRI, e un invio non si ritira.
+    const dopo = await TenantContext.run(
+      { tenantId, userId: utenteId },
+      async () =>
+        await this.prisma.$transaction(async tx => {
+          const prima = await tx.tenant.findUnique({
+            where: { id: tenantId },
+            select: { obbligoRegistroRentriDal: true },
+          })
+          if (!prima) throw new LottoNonTrovatoError()
+          const t = await tx.tenant.update({
+            where: { id: tenantId },
+            data: { obbligoRegistroRentriDal: giorno ? new Date(`${giorno}T00:00:00Z`) : null },
+            select: { obbligoRegistroRentriDal: true },
+          })
+          const valori = {
+            prima: comeGiorno(prima.obbligoRegistroRentriDal),
+            dopo: comeGiorno(t.obbligoRegistroRentriDal),
+          }
+          await tx.activityLog.create({
+            data: {
+              tenantId,
+              userId: utenteId,
+              action: 'RENTRI_OBBLIGO_REGISTRO_IMPOSTATO',
+              description:
+                valori.dopo === null
+                  ? "Inizio dell'obbligo di trasmissione del registro a RENTRI tolto"
+                  : "Inizio dell'obbligo di trasmissione del registro a RENTRI impostato",
+              metadata: valori,
+            },
+          })
+          return valori.dopo
+        })
+    )
     this.logger.info('Inizio dell obbligo RENTRI impostato', {
       tenantId,
       utenteId,
-      impostata: giorno !== null,
+      impostata: dopo !== null,
     })
-    return comeGiorno(t.obbligoRegistroRentriDal)
+    return dopo
   }
 }

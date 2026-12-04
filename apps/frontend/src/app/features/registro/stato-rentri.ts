@@ -82,6 +82,36 @@ export function eSelezionabile(stato: StatoRentri | null | undefined): boolean {
   return !stato || stato === 'RIFIUTATA' || stato === 'NON_TRASMISSIBILE'
 }
 
+/** Quanto serve di una riga di trasmissione per decidere se si può scegliere. */
+export interface RigaTrasmissioneMinima {
+  stato: StatoRentri
+  origine?: string
+  escluso?: boolean
+}
+
+/**
+ * Importata da un altro programma, sbloccata (I9) e ancora ferma: è in coda ma esclusa dal giro
+ * periodico, e parte solo quando la si sceglie con «Trasmetti ora».
+ */
+export function eImportataFerma(t: RigaTrasmissioneMinima | null | undefined): boolean {
+  return t?.stato === 'DA_TRASMETTERE' && t.escluso === true && t.origine === 'IMPORTAZIONE'
+}
+
+/** Etichetta della riga importata sbloccata e ancora ferma. */
+export const ETICHETTA_IMPORTATA_FERMA = 'Importata, ferma'
+
+export const TOOLTIP_IMPORTATA_FERMA =
+  'Movimento importato e sbloccato: non parte da solo. Sceglilo e premi «Trasmetti selezionati», ' +
+  'oppure «Trasmetti ora» sulla riga. Parte solo se gli invii verso RENTRI sono attivi.'
+
+/**
+ * La riga si può scegliere per "Trasmetti": per stato ({@link eSelezionabile}), oppure se è
+ * un'importata ferma (la scelta la rilascia). Un'esclusione decisa da un ADMIN no: si reinclude.
+ */
+export function eSelezionabileRiga(t: RigaTrasmissioneMinima | null | undefined): boolean {
+  return eSelezionabile(t?.stato) || eImportataFerma(t)
+}
+
 /** Su queste si offre "Verifica" (interroga RENTRI). */
 export function eVerificabile(stato: StatoRentri | null | undefined): boolean {
   return stato === 'INCERTA' || stato === 'ATTESA_ESITO'

@@ -47,6 +47,9 @@ import {
   descrizioneAvvio,
   descrizioneEsitoVerifica,
   ETICHETTA_ESCLUSA,
+  ETICHETTA_IMPORTATA_FERMA,
+  TOOLTIP_IMPORTATA_FERMA,
+  eImportataFerma,
   eVerificabile,
   etichettaStatoRentri,
   severitaStatoRentri,
@@ -186,6 +189,42 @@ function notificaAccodamento(toast: ToastService, r: RispostaAccodamento): void 
         [attr.data-testid]="'rentri-togli-' + movimentoId"
         [ariaLabel]="'Togli dalla coda di invio l\\'annotazione ' + numero"
       ></p-button>
+      <ng-container *ngIf="importataFerma()">
+        <p-button
+          *ngIf="!inConferma()"
+          label="Trasmetti ora"
+          icon="pi pi-send"
+          [text]="true"
+          size="small"
+          (onClick)="apriConferma()"
+          [attr.data-testid]="'rentri-trasmetti-ora-' + movimentoId"
+          [ariaLabel]="'Trasmetti ora a RENTRI il movimento importato ' + numero"
+        ></p-button>
+        <span
+          *ngIf="inConferma()"
+          role="group"
+          (keydown.escape)="chiudiConferma()"
+          [attr.aria-label]="'Conferma dell\\'invio del movimento importato ' + numero"
+          [attr.data-testid]="'rentri-trasmetti-ora-conferma-' + movimentoId"
+        >
+          Trasmettere ora la {{ numero }}? Una volta accettata da RENTRI non si ritira.
+          <p-button
+            label="Sì"
+            size="small"
+            [loading]="occupato()"
+            (onClick)="riprova()"
+            [attr.data-testid]="'rentri-trasmetti-ora-si-' + movimentoId"
+            ariaLabel="Conferma l'invio a RENTRI"
+          ></p-button>
+          <p-button
+            label="No"
+            [text]="true"
+            size="small"
+            (onClick)="chiudiConferma()"
+            ariaLabel="Annulla l'invio"
+          ></p-button>
+        </span>
+      </ng-container>
       <ng-container *ngIf="riprovabile()">
         <p-button
           *ngIf="!inConferma()"
@@ -267,13 +306,26 @@ export class RentriRigaAzioniComponent {
 
   private escluso = (): boolean =>
     this.trasmissione?.stato === 'DA_TRASMETTERE' && this.trasmissione.escluso === true
+  /** I9: importata sbloccata e ancora ferma; non è un'esclusione dell'amministratore. */
+  importataFerma = (): boolean => eImportataFerma(this.trasmissione)
   etichetta = (): string =>
-    this.escluso() ? ETICHETTA_ESCLUSA : etichettaStatoRentri(this.trasmissione?.stato)
-  severita = () => (this.escluso() ? 'secondary' : severitaStatoRentri(this.trasmissione?.stato))
+    this.importataFerma()
+      ? ETICHETTA_IMPORTATA_FERMA
+      : this.escluso()
+        ? ETICHETTA_ESCLUSA
+        : etichettaStatoRentri(this.trasmissione?.stato)
+  severita = () =>
+    this.importataFerma()
+      ? 'info'
+      : this.escluso()
+        ? 'secondary'
+        : severitaStatoRentri(this.trasmissione?.stato)
   tooltip = (): string =>
-    this.escluso()
-      ? tooltipEsclusione(this.trasmissione?.motivo)
-      : tooltipStatoRentri(this.trasmissione?.stato, this.trasmissione?.motivo)
+    this.importataFerma()
+      ? TOOLTIP_IMPORTATA_FERMA
+      : this.escluso()
+        ? tooltipEsclusione(this.trasmissione?.motivo)
+        : tooltipStatoRentri(this.trasmissione?.stato, this.trasmissione?.motivo)
   /** In coda per l'invio automatico (non manuale), non ancora esclusa: l'ADMIN può escluderla. */
   escludibile = (): boolean =>
     this.puoConfigurare &&
@@ -281,7 +333,7 @@ export class RentriRigaAzioniComponent {
     !this.escluso() &&
     this.trasmissione.origine !== undefined &&
     this.trasmissione.origine !== 'MANUALE'
-  inclusibile = (): boolean => this.puoConfigurare && this.escluso()
+  inclusibile = (): boolean => this.puoConfigurare && this.escluso() && !this.importataFerma()
   /** «Togli dalla coda»: la manuale sempre; l'automatica a chi non può escluderla (409 spiegato). */
   toglibile = (): boolean =>
     this.trasmissione?.stato === 'DA_TRASMETTERE' && !this.escluso() && !this.escludibile()
@@ -297,15 +349,19 @@ export class RentriRigaAzioniComponent {
     )
   }
 
+  /** Pulsante che apre la conferma d'invio: «Trasmetti ora» sull'importata ferma, altrimenti «Trasmetti di nuovo». */
+  private prefissoInvio = (): string =>
+    this.importataFerma() ? 'rentri-trasmetti-ora-' : 'rentri-riprova-'
+
   apriConferma(): void {
     this.inConferma.set(true)
-    this.focalizza('rentri-riprova-si-' + this.movimentoId)
+    this.focalizza(this.prefissoInvio() + 'si-' + this.movimentoId)
   }
 
   /** Il focus torna sul pulsante che ha aperto la conferma. */
   chiudiConferma(): void {
     this.inConferma.set(false)
-    this.focalizza('rentri-riprova-' + this.movimentoId)
+    this.focalizza(this.prefissoInvio() + this.movimentoId)
   }
 
   verifica(): void {
@@ -404,7 +460,7 @@ export class RentriRigaAzioniComponent {
 
 // ─── Pannello del registro ──────────────────────────────────────────────────
 
-type TipoConferma = 'selezionati' | 'storico'
+type TipoConferma = 'selezionati' | 'storico' | 'importati'
 
 @Component({
   selector: 'app-rentri-registro-pannello',
@@ -474,6 +530,9 @@ type TipoConferma = 'selezionati' | 'storico'
           <li *ngIf="r.escluse > 0" data-testid="rentri-conteggio-escluse">
             Escluse dall'invio automatico: <strong>{{ r.escluse }}</strong>
           </li>
+          <li *ngIf="r.importatiFermi > 0" data-testid="rentri-conteggio-importati-fermi">
+            Importati fermi, partono con «Trasmetti»: <strong>{{ r.importatiFermi }}</strong>
+          </li>
           <li data-testid="rentri-conteggio-mai">
             Non trasmesse: <strong>{{ r.nonTrasmessi }}</strong>
           </li>
@@ -499,6 +558,16 @@ type TipoConferma = 'selezionati' | 'storico'
           (onClick)="chiedi('storico')"
           data-testid="rentri-storico"
           ariaLabel="Trasmetti a RENTRI lo storico di un anno"
+        ></p-button>
+        <p-button
+          *ngIf="puoConfigurare() && r.identificativoRentri && r.importatiFermi > 0"
+          [label]="'Trasmetti gli importati fermi (' + r.importatiFermi + ')…'"
+          icon="pi pi-inbox"
+          [outlined]="true"
+          [disabled]="occupato()"
+          (onClick)="chiedi('importati')"
+          data-testid="rentri-importati"
+          ariaLabel="Trasmetti a RENTRI i movimenti importati ancora fermi"
         ></p-button>
         <p-button
           *ngIf="r.identificativoRentri && puoTrasmettere()"
@@ -558,9 +627,7 @@ type TipoConferma = 'selezionati' | 'storico'
     <p-dialog
       [visible]="conferma() !== null"
       (visibleChange)="!$event && annullaConferma()"
-      [header]="
-        conferma() === 'storico' ? 'Trasmetti lo storico dell\\'anno' : 'Trasmetti a RENTRI'
-      "
+      [header]="titoloConferma()"
       [modal]="true"
       [closable]="true"
       [closeOnEscape]="true"
@@ -763,13 +830,37 @@ export class RentriRegistroPannelloComponent implements OnInit, OnChanges {
   }
 
   numeroConferma(): number {
-    return this.conferma() === 'storico'
-      ? (this.registro()?.nonTrasmessi ?? 0)
-      : this.selezionati.length
+    switch (this.conferma()) {
+      case 'storico':
+        return this.registro()?.nonTrasmessi ?? 0
+      case 'importati':
+        return this.registro()?.importatiFermi ?? 0
+      default:
+        return this.selezionati.length
+    }
+  }
+
+  titoloConferma(): string {
+    switch (this.conferma()) {
+      case 'storico':
+        return "Trasmetti lo storico dell'anno"
+      case 'importati':
+        return 'Trasmetti i movimenti importati fermi'
+      default:
+        return 'Trasmetti a RENTRI'
+    }
   }
 
   testoConferma(): string {
     const n = this.numeroConferma()
+    if (this.conferma() === 'importati') {
+      const quanti = n === 1 ? '1 movimento importato' : `${n} movimenti importati`
+      return (
+        `Il registro ha ${quanti} sbloccati e ancora fermi. Partiranno in ordine di protocollo ` +
+        `(al più 1000 per volta), se gli invii verso RENTRI sono attivi e c'è il certificato. ` +
+        'Una volta accettati da RENTRI non si possono ritirare.'
+      )
+    }
     if (this.conferma() === 'storico') {
       if (n === 0)
         return 'Non ci sono annotazioni da trasmettere: tutte sono già state trasmesse o messe in coda.'
@@ -796,7 +887,9 @@ export class RentriRegistroPannelloComponent implements OnInit, OnChanges {
     const chiamata =
       tipo === 'storico'
         ? this.servizio.trasmettiStorico(r.registroId, this.annoStorico)
-        : this.servizio.trasmetti(r.registroId, this.selezionati)
+        : tipo === 'importati'
+          ? this.servizio.trasmettiImportati(r.registroId)
+          : this.servizio.trasmetti(r.registroId, this.selezionati)
     chiamata.subscribe({
       next: risposta => {
         this.occupato.set(false)

@@ -99,7 +99,7 @@ import {
   RentriRigaAzioniComponent,
   StatoPannelloRentri,
 } from './rentri-registro-pannello.component'
-import { eSelezionabile } from './stato-rentri'
+import { eSelezionabileRiga } from './stato-rentri'
 import { CausaliRegistroDialogComponent } from './causali-registro-dialog.component'
 import {
   CorreggiMovimentoDialogComponent,
@@ -2617,7 +2617,7 @@ export class RegistroComponent implements OnInit {
   readonly rentriSelezionabile = () => this.rentriColonna() && this.rentriStato().puoTrasmettere
 
   rentriSelezionabileRiga(m: Movimento): boolean {
-    return eSelezionabile(m.trasmissioneRentri?.stato) && m.registroId === this.registroRentri()
+    return eSelezionabileRiga(m.trasmissioneRentri) && m.registroId === this.registroRentri()
   }
 
   rentriSeleziona(m: Movimento, scelta: boolean): void {
