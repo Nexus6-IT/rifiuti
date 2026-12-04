@@ -22,7 +22,14 @@ describe('I11: preparaArchivio (trasformazione pura, fixture sintetiche)', () =>
   let out: string
   let r: RapportoArchivio
   const seme = 7_100_000 + (Date.now() % 100_000)
-  const mappa = () => validaMappa({ ...mappaValida(), registri: [], unitaLocali: [], causali: [] })
+  const mappa = () =>
+    validaMappa({
+      ...mappaValida(),
+      dataTaglio: '2026-12-31',
+      registri: [],
+      unitaLocali: [],
+      causali: [],
+    })
 
   async function righe(fase: string): Promise<RecordRigaArchivio[]> {
     const p = await apriPacchetto(join(out, 'WW00012026'))
@@ -164,6 +171,30 @@ describe('I11: preparaArchivio (trasformazione pura, fixture sintetiche)', () =>
     }
   })
 
+  it('un anno il cui 31/12 non precede il taglio non e un archivio: rifiutato', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'prep-arch-t-'))
+    try {
+      const { cartella } = await scriviStagingArchivioProva(dir, seme + 30)
+      const staging = await apriStaging(cartella)
+      const vivo = validaMappa({
+        ...mappaValida(),
+        dataTaglio: '2026-06-30',
+        registri: [],
+        unitaLocali: [],
+        causali: [],
+      })
+      await expect(
+        preparaArchivio(staging, vivo, join(dir, 'o', 'WW00012026'))
+      ).rejects.toMatchObject({ codice: 'MAPPA_DIVERSA' })
+      // con il taglio al 31/12 dello stesso anno l'archivio e ammesso
+      await expect(
+        preparaArchivio(staging, mappa(), join(dir, 'o2', 'WW00012026'))
+      ).resolves.toBeDefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('mappa di un altro anno o ditta: rifiutata; staging senza tabelle d archivio: rifiutato', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'prep-arch-m-'))
     try {
@@ -192,7 +223,14 @@ describe('I11 T3: documenti forniti dal cliente (file veri, con impronta)', () =
   let radice: string
   let docs: string
   const seme = 7_200_000 + (Date.now() % 100_000)
-  const mappa = () => validaMappa({ ...mappaValida(), registri: [], unitaLocali: [], causali: [] })
+  const mappa = () =>
+    validaMappa({
+      ...mappaValida(),
+      dataTaglio: '2026-12-31',
+      registri: [],
+      unitaLocali: [],
+      causali: [],
+    })
   const xml = Buffer.from('<mud>sintetico 2026</mud>')
   const pdf = Buffer.from('%PDF-1.4 ricevuta sintetica')
 
@@ -263,6 +301,11 @@ describe('I11 T3: documenti forniti dal cliente (file veri, con impronta)', () =
     await writeFile(join(docs, 'ricevute', 'virus.exe'), 'MZ')
     await expect(prepara()).rejects.toBeInstanceOf(PacchettoError)
     await rm(join(docs, 'ricevute', 'virus.exe'))
+
+    await rm(join(docs, 'ricevute', 'virus.exe')).catch(() => undefined)
+    await writeFile(join(docs, 'ricevute', 'finto.pdf'), 'MZ non e un pdf')
+    await expect(prepara()).rejects.toBeInstanceOf(PacchettoError)
+    await rm(join(docs, 'ricevute', 'finto.pdf'))
 
     await symlink('/etc/hostname', join(docs, 'ricevute', 'fuori.pdf'))
     await expect(prepara()).rejects.toBeInstanceOf(PacchettoError)

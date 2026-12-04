@@ -34,7 +34,7 @@ import { apriPacchetto } from '../pacchetto/lettore-pacchetto'
 import { validaMappa } from '../pacchetto/mappa-import'
 import { preparaArchivio } from '../pacchetto/prepara-archivio'
 import { apriStaging } from '../staging/lettore-staging'
-import { ArchivioImportatoService } from './archivio-importato.service'
+import { ArchivioImportatoService, ESPORTAZIONE_MASSIMA_RIGHE } from './archivio-importato.service'
 
 describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -74,6 +74,7 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
     const st = await scriviStagingArchivioProva(sub, seme)
     const mappa = validaMappa({
       ...mappaValida(),
+      dataTaglio: '2026-12-31',
       tenantId: t1,
       registri: [],
       unitaLocali: [],
@@ -271,6 +272,78 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
     const caricato = await owner.archivioImportato.findUniqueOrThrow({ where: { id: archivioId } })
     expect(manifest.hashPacchetto).toBe(caricato.hashPacchetto)
   })
+
+  /** Archivio sintetico con `n` movimenti (generate_series dal proprietario: veloce, nessun pacchetto). */
+  async function archivioGrande(n: number): Promise<{ tenantId: string; archivioId: string }> {
+    const tenantId = await azienda('Archivio Grande SRL')
+    const lotto = await owner.lottoImport.create({
+      data: {
+        tenantId,
+        importSource: 'LEGACY',
+        archivio: 'WW00012021',
+        ambito: 'ARCHIVIO',
+        formatoStaging: 'wasteflow-pacchetto/1',
+        hashStaging: 'c'.repeat(64),
+      },
+    })
+    const a = await owner.archivioImportato.create({
+      data: {
+        tenantId,
+        lottoImportId: lotto.id,
+        archivio: 'WW00012021',
+        anno: 2021,
+        hashPacchetto: 'c'.repeat(64),
+      },
+    })
+    await owner.$executeRaw`
+      INSERT INTO "righe_archivio_importato" ("tenant_id", "archivio_id", "tabella", "cod", "data",
+        "protocollo", "cer", "quantita_kg", "dati")
+      SELECT ${tenantId}::uuid, ${a.id}::uuid, 'MOVIMENTI', lpad(g::text, 6, '0'),
+        DATE '2021-01-01' + (g % 300), g::text, '15 01 01', g, jsonb_build_object('campi', jsonb_build_object('COD', g::text))
+      FROM generate_series(1, ${n}::int) g`
+    return { tenantId, archivioId: a.id }
+  }
+
+  it('oltre il tetto: 413 con un messaggio chiaro, senza costruire nulla', async () => {
+    const { tenantId, archivioId } = await archivioGrande(ESPORTAZIONE_MASSIMA_RIGHE + 1)
+    await expect(servizio.esportaPacchetto(tenantId, archivioId)).rejects.toMatchObject({
+      status: 413,
+      message: expect.stringContaining('50000 righe'),
+    })
+  })
+
+  it('un anno di piu lotti di lettura: nessuna riga persa o doppia, parti PDF da 1000', async () => {
+    const { tenantId, archivioId } = await archivioGrande(4500)
+    const z = await servizio.esportaPacchetto(tenantId, archivioId)
+    const zip = await JSZip.loadAsync(z.contenuto)
+    const csv = (await zip.file('csv/movimenti.csv')!.async('string')).replace(/^\uFEFF/, '')
+    const righe = csv.trim().split('\r\n')
+    expect(righe).toHaveLength(4501)
+    const cod = righe.slice(1).map(r => r.split(';')[1])
+    expect(new Set(cod).size).toBe(4500)
+    expect(cod).toEqual([...cod].sort()) // ordine keyset su cod
+    const pdf = Object.keys(zip.files)
+      .filter(n => n.startsWith('registro/') && n.endsWith('.pdf'))
+      .sort()
+    expect(pdf).toHaveLength(5)
+    expect(pdf[0]).toBe('registro/registro-2021-parte-01.pdf')
+  }, 60_000)
+
+  it('le letture sono brevi: nessuna transazione resta aperta durante l esportazione', async () => {
+    const { tenantId, archivioId } = await archivioGrande(2500)
+    const aperte: number[] = []
+    const sonda = setInterval(() => {
+      void owner.$queryRaw<Array<{ n: bigint }>>`SELECT count(*)::bigint AS n FROM pg_stat_activity
+          WHERE usename = 'wasteflow_app' AND state = 'idle in transaction'
+            AND now() - xact_start > interval '5 seconds'`.then(r => aperte.push(Number(r[0].n)))
+    }, 200)
+    try {
+      await servizio.esportaPacchetto(tenantId, archivioId)
+    } finally {
+      clearInterval(sonda)
+    }
+    expect(Math.max(0, ...aperte)).toBe(0)
+  }, 60_000)
 
   it('sola lettura: il servizio non scrive e l esportazione non lascia tracce nel database', async () => {
     const sorgente = await readFile(join(__dirname, 'archivio-importato.service.ts'), 'utf8')

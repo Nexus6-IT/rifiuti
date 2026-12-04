@@ -10,7 +10,8 @@
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces'
 import { creaStampantePdf } from '../../../infrastructure/pdf/pdf.service'
 
-export const RIGHE_PER_PARTE = 4000
+/** Parti piccole: pdfmake e' sincrono, ogni parte tiene il thread meno di un secondo. */
+export const RIGHE_PER_PARTE = 1000
 
 export const DICITURA_SOLA_CONSULTAZIONE =
   "Copia in sola consultazione dell'archivio del gestionale precedente. Non sostituisce il registro di carico e scarico ne alcun altro documento previsto dalla legge."

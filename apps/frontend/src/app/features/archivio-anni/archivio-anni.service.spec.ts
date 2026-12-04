@@ -77,6 +77,10 @@ describe('ArchivioAnniService (sola lettura)', () => {
   it('un nome file con caratteri strani non si usa', () => {
     expect(nomeFileDa('attachment; filename="../../etc/passwd"')).toBeNull()
     expect(nomeFileDa('attachment; filename=".bashrc"')).toBeNull()
+    expect(nomeFileDa("attachment; filename*=UTF-8''..%2Fx.xml")).toBeNull()
+    expect(nomeFileDa('attachment; filename="citt__.xml"; filename*=UTF-8\'\'citt%C3%A0.xml')).toBe(
+      'città.xml'
+    )
     expect(nomeFileDa(null)).toBeNull()
     expect(nomeFileDa('attachment; filename="mud 2022.xml"')).toBe('mud 2022.xml')
   })

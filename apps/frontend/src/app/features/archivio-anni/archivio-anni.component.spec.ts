@@ -4,7 +4,7 @@ import { LOCALE_ID } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { of, throwError } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
 import { ArchivioAnniComponent } from './archivio-anni.component'
 import {
   AnnoArchivio,
@@ -232,6 +232,21 @@ describe('ArchivioAnniComponent (DOM, sola consultazione)', () => {
     expect(servizio.scaricaDocumento).toHaveBeenCalledWith('d1')
     expect(servizio.scaricaPacchetto).toHaveBeenCalledWith('a2022')
     expect(salvati).toEqual(['mud-2022.xml', 'archivio-WW00012022.zip'])
+  })
+
+  it('una risposta in ritardo di una ricerca precedente non sovrascrive quella piu recente', async () => {
+    await apri([anno()])
+    const lenta = new Subject<PaginaRigheArchivio>()
+    servizio.cerca.and.returnValues(lenta, of(pagina([riga({ id: 'r2', cod: '2' })])))
+    scrivi('aa-filtro-cer', '1')
+    clic('aa-cerca')
+    scrivi('aa-filtro-cer', '2')
+    clic('aa-cerca')
+    await aggiorna()
+    lenta.next(pagina([riga({ id: 'vecchia', cod: '9' })]))
+    await aggiorna()
+    expect(q('aa-riga-r2')).not.toBeNull()
+    expect(q('aa-riga-vecchia')).toBeNull()
   })
 
   it('uno scarico fallito si dice', async () => {

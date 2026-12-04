@@ -335,3 +335,8 @@ controparte), `.../righe/:id`, `.../:archivioId/documenti`, `.../documenti/:id/c
 `.../:archivioId/pacchetto` (ZIP: `csv/<fase>.csv` con separatore `;`, `registro/registro-<anno>-parte-NN.pdf`,
 `documenti/...` e `manifest.json` con SHA-256 e dimensione di ogni file e l'impronta del pacchetto caricato).
 Solo GET, ruoli ADMIN e OPERATOR (e il super admin con un'azienda selezionata), modulo `registro`.
+
+Limiti e note dell'ARCHIVIO (dopo la review finale):
+- **Anno precedente al taglio**: `prepara --archivio` rifiuta una mappa con `<anno>-12-31` dopo `dataTaglio`; `--verifica` lo rende bloccante (`ARCHIVIO_ANNO_VIVO`) insieme a un lotto non ARCHIVIO e non ANNULLATO dello stesso archivio d'origine. Con taglio al 31/12 l'anno del taglio e' archiviabile.
+- **Esportazione**: tetto di 50.000 righe e 100 MB di documenti per ZIP (413 oltre). Letture a lotti con paginazione keyset su `cod`, ognuna in una transazione breve; CSV in ordine di `cod`; PDF a parti da 1.000 righe, generate cedendo il thread fra una parte e l'altra. Lo ZIP e' costruito in memoria (stima 100-300 MB di heap al tetto); oltre il tetto serve uno streaming, pezzo a parte.
+- **Dati personali**: `dati.campi` conserva tutte le colonne non vuote del gestionale precedente, quindi anche eventuali nominativi e note di persone fisiche (autisti, legali rappresentanti). E' una copia d'archivio, coerente col piano; va citato nel DPA. La redazione delle colonne sensibili resta all'estrazione.

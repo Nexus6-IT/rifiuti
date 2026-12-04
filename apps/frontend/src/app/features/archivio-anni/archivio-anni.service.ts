@@ -138,8 +138,29 @@ export class ArchivioAnniService {
   }
 }
 
-/** Nome file da `Content-Disposition`; solo caratteri sicuri, altrimenti `null`. */
+/**
+ * Nome file da `Content-Disposition`: prima `filename*=UTF-8''...` (con gli accenti), poi `filename="..."`
+ * ASCII. Mai percorsi, caratteri di controllo o nomi che cominciano per punto: altrimenti `null`.
+ */
 export function nomeFileDa(intestazione: string | null): string | null {
-  const m = /filename="([A-Za-z0-9._ -]{1,120})"/.exec(intestazione ?? '')
-  return m && !m[1].startsWith('.') ? m[1] : null
+  const h = intestazione ?? ''
+  const esteso = /filename\*=UTF-8''([^;]+)/i.exec(h)
+  let nome: string | null = null
+  if (esteso) {
+    try {
+      nome = decodeURIComponent(esteso[1].trim())
+    } catch {
+      nome = null
+    }
+  }
+  if (nome === null) nome = /filename="([A-Za-z0-9._ -]{1,120})"/.exec(h)?.[1] ?? null
+  // eslint-disable-next-line no-control-regex
+  if (
+    nome === null ||
+    nome.length > 120 ||
+    /[/\\\u0000-\u001f\u007f]/.test(nome) ||
+    nome.startsWith('.')
+  )
+    return null
+  return nome
 }

@@ -286,13 +286,24 @@ export class CaricaPacchettoService {
    */
   private async verificaArchivio(tx: Tx, r: RichiestaCaricamento): Promise<Collisione[]> {
     if (r.ambito !== 'ARCHIVIO') return []
+    const out: Collisione[] = []
     const [x] = await tx.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*)::bigint AS n FROM "archivi_importati"
       WHERE "tenant_id" = ${r.tenantId}::uuid AND "archivio" = ${r.pacchetto.manifest.archivio}
         AND "hash_pacchetto" <> ${r.pacchetto.hashManifest}`
-    return Number(x.n) > 0
-      ? [{ codice: 'ARCHIVIO_GIA_CARICATO_DIVERSO', conteggio: Number(x.n) }]
-      : []
+    if (Number(x.n) > 0)
+      out.push({ codice: 'ARCHIVIO_GIA_CARICATO_DIVERSO', conteggio: Number(x.n) })
+    // Un archivio e' un anno PRECEDENTE al taglio: il 31/12 non puo' seguire la data di taglio e
+    // l'anno non puo' avere un lotto vivo (non ARCHIVIO e non ANNULLATO) dello stesso archivio d'origine.
+    const m = r.pacchetto.mappa
+    const [vivo] = await tx.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*)::bigint AS n FROM "lotti_import"
+      WHERE "tenant_id" = ${r.tenantId}::uuid AND "archivio" = ${r.pacchetto.manifest.archivio}
+        AND "ambito" <> 'ARCHIVIO'::"ambito_lotto_import" AND "stato" <> 'ANNULLATO'::"stato_lotto_import"`
+    const taglioNonSegue = `${m.anno}-12-31` > m.dataTaglio ? 1 : 0
+    const anniVivi = Number(vivo.n) + taglioNonSegue
+    if (anniVivi > 0) out.push({ codice: 'ARCHIVIO_ANNO_VIVO', conteggio: anniVivi })
+    return out
   }
 
   /** Registri, sedi, unita' locali, causali e agganci della mappa devono esistere nell'azienda. */

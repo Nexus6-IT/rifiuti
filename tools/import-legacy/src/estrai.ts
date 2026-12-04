@@ -49,11 +49,11 @@ async function main(): Promise<number> {
     return 64
   }
   const richiesti = ['server', 'database', 'utente', 'out']
-  const mancanti = richiesti.filter((k) => !o.has(k))
+  const mancanti = richiesti.filter(k => !o.has(k))
   const password = process.env.WASTEFLOW_MSSQL_PASSWORD
   if (mancanti.length > 0 || !password) {
     process.stderr.write(
-      `uso: WASTEFLOW_MSSQL_PASSWORD=... estrai --server H [--porta 1433] --database WWddddaaaa --utente U --out DIR [--fidati-del-certificato] [--forza]\nmancano: ${[...mancanti.map((k) => `--${k}`), ...(password ? [] : ['WASTEFLOW_MSSQL_PASSWORD'])].join(', ')}\n`
+      `uso: WASTEFLOW_MSSQL_PASSWORD=... estrai --server H [--porta 1433] --database WWddddaaaa --utente U --out DIR [--fidati-del-certificato] [--forza]\nmancano: ${[...mancanti.map(k => `--${k}`), ...(password ? [] : ['WASTEFLOW_MSSQL_PASSWORD'])].join(', ')}\n`
     )
     return 64
   }
@@ -72,10 +72,14 @@ async function main(): Promise<number> {
     fidatiDelCertificato: o.has('fidati-del-certificato'),
   }
   const sorgente = await apriSorgente({ ...connessione, database: o.get('database') as string })
-  const sorgenteMud = o.has('database-mud')
-    ? await apriSorgente({ ...connessione, database: o.get('database-mud') as string })
-    : undefined
+  let sorgenteMud: Awaited<ReturnType<typeof apriSorgente>> | undefined
   try {
+    // Aperta dentro il try: se fallisce, la connessione principale si chiude comunque.
+    if (o.has('database-mud'))
+      sorgenteMud = await apriSorgente({
+        ...connessione,
+        database: o.get('database-mud') as string,
+      })
     const r = await estraiStaging(sorgente, resolve(out), { svuota: o.has('forza'), sorgenteMud })
     process.stdout.write(`staging scritto in ${r.cartella}\n`)
     for (const [nome, t] of Object.entries(r.manifest.tabelle)) {
@@ -99,8 +103,8 @@ async function main(): Promise<number> {
 
 if (require.main === module) {
   main().then(
-    (c) => process.exit(c),
-    (e) => {
+    c => process.exit(c),
+    e => {
       process.stderr.write(`errore: ${e instanceof Error ? e.message : String(e)}\n`)
       process.exit(1)
     }

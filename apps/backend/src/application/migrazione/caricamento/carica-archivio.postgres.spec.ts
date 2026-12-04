@@ -94,6 +94,7 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
     const st = await scriviStagingArchivioProva(sub, seme * 10 + contatore)
     const mappa = validaMappa({
       ...mappaValida(),
+      dataTaglio: '2026-12-31',
       tenantId: az.tenantId,
       registri: [],
       unitaLocali: [],
@@ -293,6 +294,66 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
     expect(await owner.lottoImport.count({ where: { tenantId: az.tenantId } })).toBe(1)
   })
 
+  it('un anno che e anche nel registro vivo non e un archivio: bloccante', async () => {
+    const az = await azienda()
+    // lotto del registro dello STESSO archivio d'origine
+    await lottoDiProva(owner, az.tenantId, 'WW00012026')
+    const p = await pacchettoPer(az)
+    const u = uscita()
+    expect(await eseguiCli(argomenti(az, p, '--verifica'), u.u, servizio)).toBe(2)
+    expect(u.err.join('\n')).toContain('BLOCCANTE ARCHIVIO_ANNO_VIVO')
+    expect(await eseguiCli(argomenti(az, p), uscita().u, servizio)).toBe(2)
+    expect(await owner.rigaArchivioImportato.count({ where: { tenantId: az.tenantId } })).toBe(0)
+    // un lotto annullato non conta
+    await owner.$executeRaw`UPDATE "lotti_import" SET "stato" = 'ANNULLATO' WHERE "tenant_id" = ${az.tenantId}::uuid`
+    expect(await eseguiCli(argomenti(az, p, '--verifica'), uscita().u, servizio)).toBe(0)
+  })
+
+  it('una mappa il cui taglio non segue l anno d archivio e bloccante anche se il pacchetto e fatto a mano', async () => {
+    const az = await azienda()
+    const mappa = validaMappa({
+      ...mappaValida(),
+      tenantId: az.tenantId,
+      dataTaglio: '2026-06-30',
+      registri: [],
+      unitaLocali: [],
+      causali: [],
+      agganci: [],
+    })
+    const cartella = join(await mkdtemp(join(radice, 'tg-')), 'WW00012026')
+    await scriviPacchetto({
+      cartella,
+      archivio: 'WW00012026',
+      hashStaging: 'a'.repeat(64),
+      mappa,
+      fasi: [
+        {
+          ambito: 'ARCHIVIO',
+          fase: 'mudaz',
+          record: [
+            {
+              tabella: 'MUDAZ',
+              cod: '1',
+              data: null,
+              protocollo: null,
+              registro: null,
+              cer: null,
+              causale: null,
+              quantitaKg: null,
+              controparte: null,
+              dati: {},
+            },
+          ],
+        },
+      ],
+    })
+    const u = uscita()
+    expect(
+      await eseguiCli(argomenti(az, await apriPacchetto(cartella), '--verifica'), u.u, servizio)
+    ).toBe(2)
+    expect(u.err.join('\n')).toContain('BLOCCANTE ARCHIVIO_ANNO_VIVO')
+  })
+
   it('azienda diversa da quella della mappa: bloccante', async () => {
     const az = await azienda()
     const altra = await azienda()
@@ -306,6 +367,7 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
     const az = await azienda()
     const mappa = validaMappa({
       ...mappaValida(),
+      dataTaglio: '2026-12-31',
       tenantId: az.tenantId,
       registri: [],
       unitaLocali: [],

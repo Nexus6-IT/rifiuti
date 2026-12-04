@@ -122,7 +122,8 @@ CREATE TABLE "documenti_archivio_importato" (
     CHECK ("dimensione" > 0 AND "dimensione" <= 20971520 AND "dimensione" = octet_length("contenuto")),
   CONSTRAINT "documenti_archivio_importato_sha256_check" CHECK ("sha256" ~ '^[0-9a-f]{64}$'),
   CONSTRAINT "documenti_archivio_importato_nome_check"
-    CHECK (char_length("nome_file") >= 1 AND "nome_file" !~ '[/\\]')
+    CHECK (char_length("nome_file") >= 1 AND "nome_file" !~ '[/\\]'
+      AND "nome_file" NOT IN ('.', '..') AND "nome_file" !~ '[[:cntrl:]]')
 );
 
 CREATE UNIQUE INDEX "documenti_archivio_importato_sha256_key"

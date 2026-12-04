@@ -17,6 +17,7 @@
  * con SHA-256 e dimensione verificati anche dal server.
  */
 import { createHash } from 'crypto'
+import { constants } from 'fs'
 import { lstat, open, readdir } from 'fs/promises'
 import { join } from 'path'
 import {
@@ -61,6 +62,7 @@ export type CodiceScartoArchivio =
   | 'COD_DUPLICATO'
   | 'CHIAVE_ASSENTE'
   | 'CHIAVE_DUPLICATA'
+  | 'CHIAVE_TROPPO_LUNGA'
   | CodiceScartoGiacenze
 export type CodiceAvvisoArchivio =
   | 'RIGA_NON_DECODIFICATA'
@@ -197,7 +199,11 @@ async function righeCorpo(
       continue
     }
     const cod = chiaveCod(el.riga.campi.COD)
-    if (cod === '' || cod === '0' || cod.length > 80) {
+    if (cod.length > 80) {
+      scarti.conta(tabella, 'CHIAVE_TROPPO_LUNGA')
+      continue
+    }
+    if (cod === '' || cod === '0') {
       scarti.conta(tabella, 'COD_ASSENTE')
       continue
     }
@@ -263,7 +269,7 @@ async function righeRenRegistrazioni(
     }
     const cod = `${registro}|${protocollo}`
     if (cod.length > 80) {
-      scarti.conta(sorgente, 'CHIAVE_ASSENTE')
+      scarti.conta(sorgente, 'CHIAVE_TROPPO_LUNGA')
       continue
     }
     if (visti.has(cod)) {
@@ -313,7 +319,11 @@ async function righeMud(
     }
     const c = campiNonVuoti(el.riga)
     const cod = chiaveCod(c.COD)
-    if (cod === '' || cod.length > 80) {
+    if (cod.length > 80) {
+      scarti.conta(sorgente, 'CHIAVE_TROPPO_LUNGA')
+      continue
+    }
+    if (cod === '') {
       scarti.conta(sorgente, 'COD_ASSENTE')
       continue
     }
@@ -394,6 +404,17 @@ const MIME_PER_ESTENSIONE: Readonly<Record<string, (typeof MIME_DOCUMENTO_ARCHIV
   '.txt': 'text/plain',
 }
 
+/** Firma minima del contenuto: l'estensione da sola non basta a dire che tipo di file e'. */
+function firmaCoerente(mime: string, c: Buffer): boolean {
+  const testa = c.subarray(0, 16).toString('latin1')
+  if (mime === 'application/pdf') return testa.startsWith('%PDF-')
+  if (mime === 'application/zip')
+    return c[0] === 0x50 && c[1] === 0x4b && c[2] === 0x03 && c[3] === 0x04
+  if (mime === 'application/xml' || mime === 'text/xml')
+    return /^(\uFEFF|\xEF\xBB\xBF)?\s*</.test(c.subarray(0, 64).toString('latin1'))
+  return true
+}
+
 function documentoNonValido(dettaglio: string): never {
   throw new PacchettoError('DOCUMENTI_NON_VALIDI', dettaglio)
 }
@@ -432,13 +453,26 @@ async function leggiDocumenti(
       if (mime === undefined) return documentoNonValido(`${voce.name}: estensione non ammessa`)
       if (info.size < 1 || info.size > DIMENSIONE_MASSIMA_DOCUMENTO)
         return documentoNonValido(`${voce.name}: dimensione fuori dai limiti (1 byte - 20 MB)`)
-      const fd = await open(percorso, 'r')
+      // O_NOFOLLOW: un file sostituito da un collegamento fra lstat e open non si apre.
       let contenuto: Buffer
       try {
-        contenuto = await fd.readFile()
-      } finally {
-        await fd.close()
+        const fd = await open(percorso, constants.O_RDONLY | constants.O_NOFOLLOW)
+        try {
+          const dopo = await fd.stat()
+          if (!dopo.isFile() || dopo.size > DIMENSIONE_MASSIMA_DOCUMENTO)
+            return documentoNonValido(`${voce.name}: dimensione fuori dai limiti (1 byte - 20 MB)`)
+          contenuto = await fd.readFile()
+        } finally {
+          await fd.close()
+        }
+      } catch (e) {
+        if (e instanceof PacchettoError) throw e
+        return documentoNonValido(`${voce.name}: file non apribile`)
       }
+      if (contenuto.length < 1 || contenuto.length > DIMENSIONE_MASSIMA_DOCUMENTO)
+        return documentoNonValido(`${voce.name}: dimensione fuori dai limiti (1 byte - 20 MB)`)
+      if (!firmaCoerente(mime, contenuto))
+        return documentoNonValido(`${voce.name}: il contenuto non corrisponde all estensione`)
       const sha256 = createHash('sha256').update(contenuto).digest('hex')
       if (visti.has(sha256)) {
         avvisi.conta('DOCUMENTI', 'DOCUMENTO_DUPLICATO')
@@ -476,6 +510,14 @@ export async function preparaArchivio(
     throw new PacchettoError(
       'MAPPA_DIVERSA',
       'ditta o anno della mappa non coincidono con quelli dello staging'
+    )
+  }
+  // Un archivio e' un anno PRECEDENTE al taglio: il suo 31/12 non puo' cadere dopo la data di taglio
+  // (con taglio al 31/12 l'anno del taglio e' ancora archiviabile). Altrimenti l'anno e' anche nel registro vivo.
+  if (`${mappa.anno}-12-31` > mappa.dataTaglio) {
+    throw new PacchettoError(
+      'MAPPA_DIVERSA',
+      'l anno dell archivio non e precedente alla data di taglio della mappa'
     )
   }
   const scarti = new Contatori<CodiceScartoArchivio>()

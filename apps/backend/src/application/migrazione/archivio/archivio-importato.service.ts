@@ -12,6 +12,8 @@
 import {
   BadRequestException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common'
@@ -30,8 +32,19 @@ export const FORMATO_ARCHIVIO_ESPORTATO = 'wasteflow-archivio/1'
 export const DIMENSIONE_PAGINA_PREDEFINITA = 50
 export const DIMENSIONE_PAGINA_MASSIMA = 200
 /** Oltre questo numero di righe un solo ZIP non si costruisce in memoria: 413. */
-export const ESPORTAZIONE_MASSIMA_RIGHE = 400_000
+/**
+ * Tetto dell'esportazione in un solo ZIP: 50.000 righe (tutte le tabelle dell'anno) e 100 MB di documenti.
+ * Lo ZIP si costruisce in memoria: a questo tetto servono circa 100-300 MB di heap e meno di un minuto;
+ * oltre si risponde 413 con un messaggio chiaro (un anno piu' grande si esporta a pezzi con l'assistenza,
+ * o con un pezzo successivo che trasmetta lo ZIP in streaming). Le letture sono a lotti, ciascuno in una
+ * transazione breve: nessuna connessione resta occupata per tutta l'esportazione.
+ */
+export const ESPORTAZIONE_MASSIMA_RIGHE = 50_000
+export const ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI = 100 * 1024 * 1024
 const LOTTO_LETTURA = 2000
+
+/** Cede il thread principale: la generazione di PDF e CSV non deve bloccare l'API per le altre aziende. */
+const cede = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
 
 const COLONNE_STANDARD = [
   'tabella',
@@ -150,6 +163,21 @@ const NON_TROVATO = 'Archivio o documento non trovato.'
 @Injectable()
 export class ArchivioImportatoService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private readonly logger = new Logger(ArchivioImportatoService.name)
+
+  /** Un documento alterato non si consegna: 500 con traccia nel log (solo l'id, mai il nome file). */
+  private verificaImpronta(id: string, contenuto: Buffer, atteso: string): void {
+    if (createHash('sha256').update(contenuto).digest('hex') !== atteso) {
+      this.logger.error(`Documento d archivio ${id}: impronta non corrispondente`)
+      throw new InternalServerErrorException('Documento d archivio non integro.')
+    }
+  }
+
+  /** Una lettura breve nel contesto dell'azienda: transazione propria, subito rilasciata. */
+  private breve<R>(tenantId: string, fn: (tx: Tx) => Promise<R>): Promise<R> {
+    return nelContestoTenant(tenantId, () => this.prisma.$transaction(fn))
+  }
 
   private async archivioDi(tx: Tx, tenantId: string, archivioId: string) {
     const a = await tx.archivioImportato.findFirst({ where: { id: archivioId, tenantId } })
@@ -270,8 +298,7 @@ export class ArchivioImportatoService {
         })
         if (!d) throw new NotFoundException(NON_TROVATO)
         const contenuto = Buffer.from(d.contenuto)
-        if (createHash('sha256').update(contenuto).digest('hex') !== d.sha256)
-          throw new Error('Documento d archivio con impronta non corrispondente')
+        this.verificaImpronta(d.id, contenuto, d.sha256)
         return { nomeFile: d.nomeFile, mime: d.mime, contenuto }
       })
     )
@@ -279,204 +306,248 @@ export class ArchivioImportatoService {
 
   // ---- Esportazione ----
 
-  /** Righe di una tabella in ordine stabile, a lotti (keyset su ordine + id) per non caricarle tutte. */
-  private async *leggiTabella(
-    tx: Tx,
+  /**
+   * Righe di una tabella a lotti, paginazione KEYSET su `cod` (unico per archivio e tabella, con
+   * l'indice dell'unico): ogni lotto parte da `cod > ultimo`, costo costante. L'ordine dell'esportazione
+   * e' quello di `cod` (nel PDF si riordina per data e protocollo sulle righe leggere).
+   */
+  private async *leggiTabella<R extends { cod: string }>(
     tenantId: string,
     archivioId: string,
-    tabella: TabellaArchivio
-  ): AsyncGenerator<Array<RigaSql & { dati: Record<string, unknown> }>> {
+    tabella: TabellaArchivio,
+    colonneExtra: Prisma.Sql
+  ): AsyncGenerator<R[]> {
     const dove = this.condizioni(tenantId, archivioId, { tabella })
-    for (let offset = 0; ; offset += LOTTO_LETTURA) {
-      const lotto = await tx.$queryRaw<Array<RigaSql & { dati: Record<string, unknown> }>>`
-        SELECT ${SELEZIONE}, r."dati" FROM "righe_archivio_importato" r WHERE ${dove}
-        ${ORDINE} LIMIT ${LOTTO_LETTURA} OFFSET ${offset}`
+    let ultimo = ''
+    let primo = true
+    for (;;) {
+      const dopo: Prisma.Sql = primo ? Prisma.empty : Prisma.sql`AND r."cod" > ${ultimo}`
+      const lotto: R[] = await this.breve(
+        tenantId,
+        tx => tx.$queryRaw<R[]>`
+          SELECT ${SELEZIONE}, ${colonneExtra} FROM "righe_archivio_importato" r
+          WHERE ${dove} ${dopo} ORDER BY r."cod" LIMIT ${LOTTO_LETTURA}`
+      )
       if (lotto.length === 0) return
       yield lotto
+      ultimo = lotto[lotto.length - 1].cod
+      primo = false
       if (lotto.length < LOTTO_LETTURA) return
+      await cede()
     }
   }
 
   private async csvDi(
-    tx: Tx,
     tenantId: string,
     archivioId: string,
     tabella: TabellaArchivio
-  ): Promise<{ csv: string; righe: number }> {
-    const chiavi = await tx.$queryRaw<Array<{ k: string }>>`
-      SELECT DISTINCT jsonb_object_keys(r."dati"->'campi') AS k
-      FROM "righe_archivio_importato" r
-      WHERE r."tenant_id" = ${tenantId}::uuid AND r."archivio_id" = ${archivioId}::uuid
-        AND r."tabella" = ${tabella} AND jsonb_typeof(r."dati"->'campi') = 'object'
-      ORDER BY 1`
+  ): Promise<{ csv: Buffer; righe: number }> {
+    const chiavi = await this.breve(
+      tenantId,
+      tx => tx.$queryRaw<Array<{ k: string }>>`
+        SELECT DISTINCT jsonb_object_keys(r."dati"->'campi') AS k
+        FROM "righe_archivio_importato" r
+        WHERE r."tenant_id" = ${tenantId}::uuid AND r."archivio_id" = ${archivioId}::uuid
+          AND r."tabella" = ${tabella} AND jsonb_typeof(r."dati"->'campi') = 'object'
+        ORDER BY 1`
+    )
     const colonneGrezze = chiavi.map(x => x.k)
     const conCampi = colonneGrezze.length > 0
     const intestazione = [
       ...COLONNE_STANDARD,
       ...(conCampi ? ['scarto_decodifica', ...colonneGrezze] : ['dati']),
     ]
-    let csv = '\uFEFF' + rigaCsv(intestazione)
+    // Pezzi di Buffer, non una stringa sola: nessun limite di lunghezza delle stringhe.
+    const pezzi: Buffer[] = [Buffer.from('\uFEFF' + rigaCsv(intestazione), 'utf8')]
     let n = 0
-    for await (const lotto of this.leggiTabella(tx, tenantId, archivioId, tabella)) {
-      const righe = lotto.map(r => {
-        const dati = r.dati as { campi?: Record<string, string>; scarto?: string | null }
-        return [
-          tabella,
-          r.cod,
-          r.data,
-          r.protocollo,
-          r.registro,
-          r.cer,
-          r.causale,
-          r.quantita_kg,
-          r.controparte,
-          ...(conCampi
-            ? [dati.scarto ?? null, ...colonneGrezze.map(k => dati.campi?.[k] ?? null)]
-            : [JSON.stringify(r.dati)]),
-        ]
-      })
-      csv += righe.map(rigaCsv).join('')
+    for await (const lotto of this.leggiTabella<RigaSql & { dati: Record<string, unknown> }>(
+      tenantId,
+      archivioId,
+      tabella,
+      Prisma.sql`r."dati"`
+    )) {
+      const testo = lotto
+        .map(r => {
+          const dati = r.dati as { campi?: Record<string, string>; scarto?: string | null }
+          return rigaCsv([
+            tabella,
+            r.cod,
+            r.data,
+            r.protocollo,
+            r.registro,
+            r.cer,
+            r.causale,
+            r.quantita_kg,
+            r.controparte,
+            ...(conCampi
+              ? [dati.scarto ?? null, ...colonneGrezze.map(k => dati.campi?.[k] ?? null)]
+              : [JSON.stringify(r.dati)]),
+          ])
+        })
+        .join('')
+      pezzi.push(Buffer.from(testo, 'utf8'))
       n += lotto.length
     }
-    return { csv, righe: n }
+    return { csv: Buffer.concat(pezzi), righe: n }
   }
 
+  /** Righe leggere (senza `dati`: solo il flag di annullamento), poi in ordine di data e protocollo. */
   private async righePdf(
-    tx: Tx,
     tenantId: string,
     archivioId: string,
     tabella: TabellaArchivio
   ): Promise<RigaRegistroArchivio[]> {
-    const out: RigaRegistroArchivio[] = []
-    for await (const lotto of this.leggiTabella(tx, tenantId, archivioId, tabella)) {
-      for (const r of lotto) {
-        const dec = (r.dati as { decodificato?: { annullato?: boolean } | null }).decodificato
-        out.push({
-          protocollo: r.protocollo,
-          registro: r.registro,
-          data: r.data,
-          causale: r.causale,
-          cer: r.cer,
-          quantitaKg: r.quantita_kg === null ? null : Number(r.quantita_kg),
-          controparte: r.controparte,
-          annullato: dec?.annullato === true,
-        })
-      }
+    const righe: Array<RigaSql & { annullato: boolean }> = []
+    for await (const lotto of this.leggiTabella<RigaSql & { annullato: boolean }>(
+      tenantId,
+      archivioId,
+      tabella,
+      Prisma.sql`COALESCE((r."dati" #>> '{decodificato,annullato}') = 'true', false) AS annullato`
+    )) {
+      righe.push(...lotto)
     }
-    return out
+    const numero = (p: string | null): number =>
+      p !== null && /^[0-9]{1,15}$/.test(p) ? Number(p) : Number.POSITIVE_INFINITY
+    righe.sort(
+      (a, b) =>
+        (a.data ?? '9999').localeCompare(b.data ?? '9999') ||
+        numero(a.protocollo) - numero(b.protocollo) ||
+        (a.protocollo ?? '').localeCompare(b.protocollo ?? '') ||
+        a.cod.localeCompare(b.cod)
+    )
+    return righe.map(r => ({
+      protocollo: r.protocollo,
+      registro: r.registro,
+      data: r.data,
+      causale: r.causale,
+      cer: r.cer,
+      quantitaKg: r.quantita_kg === null ? null : Number(r.quantita_kg),
+      controparte: r.controparte,
+      annullato: r.annullato,
+    }))
   }
 
   async esportaPacchetto(tenantId: string, archivioId: string): Promise<FileScaricato> {
-    return await nelContestoTenant(tenantId, () =>
-      this.prisma.$transaction(
-        async tx => {
-          const archivio = await this.archivioDi(tx, tenantId, archivioId)
-          const totale = await tx.rigaArchivioImportato.count({ where: { tenantId, archivioId } })
-          if (totale > ESPORTAZIONE_MASSIMA_RIGHE)
-            throw new PayloadTooLargeException(
-              'L archivio e troppo grande per un solo pacchetto: contattare l assistenza.'
-            )
-          const tenant = await tx.tenant.findUniqueOrThrow({
-            where: { id: tenantId },
-            select: { ragioneSociale: true, partitaIva: true },
-          })
-          const zip = new JSZip()
-          const file: Array<{ percorso: string; sha256: string; byte: number; righe?: number }> = []
-          const aggiungi = (percorso: string, contenuto: Buffer, righe?: number) => {
-            zip.file(percorso, contenuto)
-            file.push({
-              percorso,
-              sha256: createHash('sha256').update(contenuto).digest('hex'),
-              byte: contenuto.length,
-              ...(righe !== undefined ? { righe } : {}),
-            })
-          }
-
-          const presenti = await tx.rigaArchivioImportato.groupBy({
-            by: ['tabella'],
-            where: { tenantId, archivioId },
-          })
-          const tabelle = new Set(presenti.map(p => p.tabella))
-          for (const { fase, tabella } of FASI_ARCHIVIO) {
-            if (!tabelle.has(tabella)) continue
-            const { csv, righe } = await this.csvDi(tx, tenantId, archivioId, tabella)
-            aggiungi(`csv/${fase}.csv`, Buffer.from(csv, 'utf8'), righe)
-          }
-
-          for (const [tabella, titolo, prefisso] of [
-            ['MOVIMENTI', `Registro cronologico anno ${archivio.anno}`, 'registro'],
-            ['REN_REGISTRAZIONI', `Registrazioni RENTRI anno ${archivio.anno}`, 'registro-rentri'],
-          ] as const) {
-            if (!tabelle.has(tabella)) continue
-            const righe = await this.righePdf(tx, tenantId, archivioId, tabella)
-            const parti = Math.max(1, Math.ceil(righe.length / RIGHE_PER_PARTE))
-            for (let p = 0; p < parti; p++) {
-              const pdf = await generaPdfRegistro({
-                titolo,
-                azienda: tenant.ragioneSociale,
-                partitaIva: tenant.partitaIva,
-                archivio: archivio.archivio,
-                anno: archivio.anno,
-                parte: p + 1,
-                parti,
-                righeTotali: righe.length,
-                hashPacchetto: archivio.hashPacchetto,
-                righe: righe.slice(p * RIGHE_PER_PARTE, (p + 1) * RIGHE_PER_PARTE),
-              })
-              aggiungi(
-                `registro/${prefisso}-${archivio.anno}-parte-${String(p + 1).padStart(2, '0')}.pdf`,
-                pdf
-              )
-            }
-          }
-
-          const cartelle: Record<string, string> = {
-            MUD_TELEMATICO: 'mud-telematico',
-            RICEVUTA: 'ricevute',
-            ALTRO: 'altro',
-          }
-          const docs = await tx.documentoArchivioImportato.findMany({
-            where: { tenantId, archivioId },
-            orderBy: [{ tipo: 'asc' }, { nomeFile: 'asc' }],
-          })
-          const usati = new Set<string>()
-          for (const d of docs) {
-            const contenuto = Buffer.from(d.contenuto)
-            if (createHash('sha256').update(contenuto).digest('hex') !== d.sha256)
-              throw new Error('Documento d archivio con impronta non corrispondente')
-            let percorso = `documenti/${cartelle[d.tipo] ?? 'altro'}/${d.nomeFile}`
-            // Due file con lo stesso nome (contenuto diverso) non si sovrascrivono.
-            if (usati.has(percorso))
-              percorso = `documenti/${cartelle[d.tipo] ?? 'altro'}/${d.sha256.slice(0, 8)}-${d.nomeFile}`
-            usati.add(percorso)
-            aggiungi(percorso, contenuto)
-          }
-
-          const manifest = {
-            formato: FORMATO_ARCHIVIO_ESPORTATO,
-            archivio: archivio.archivio,
-            anno: archivio.anno,
-            hashPacchetto: archivio.hashPacchetto,
-            esportatoIl: new Date().toISOString(),
-            azienda: { ragioneSociale: tenant.ragioneSociale, partitaIva: tenant.partitaIva },
-            separatoreCsv: ';',
-            codificaCsv: 'UTF-8 con BOM, decimali con la virgola',
-            file,
-          }
-          zip.file('manifest.json', `${JSON.stringify(manifest, null, 2)}\n`)
-          return {
-            nomeFile: `archivio-${archivio.archivio}.zip`,
-            mime: 'application/zip',
-            contenuto: await zip.generateAsync({
-              type: 'nodebuffer',
-              compression: 'DEFLATE',
-              // Data fissa nei file dello ZIP: due esportazioni uguali danno lo stesso contenuto.
-              platform: 'UNIX',
-            }),
-          }
-        },
-        { timeout: 120_000 }
+    const { archivio, tenant, tabelle, docs, totale } = await this.breve(tenantId, async tx => {
+      const archivio = await this.archivioDi(tx, tenantId, archivioId)
+      const totale = await tx.rigaArchivioImportato.count({ where: { tenantId, archivioId } })
+      const presenti = await tx.rigaArchivioImportato.groupBy({
+        by: ['tabella'],
+        where: { tenantId, archivioId },
+      })
+      const docs = await tx.documentoArchivioImportato.findMany({
+        where: { tenantId, archivioId },
+        select: { id: true, tipo: true, nomeFile: true, sha256: true, dimensione: true },
+        orderBy: [{ tipo: 'asc' }, { nomeFile: 'asc' }],
+      })
+      const tenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: tenantId },
+        select: { ragioneSociale: true, partitaIva: true },
+      })
+      return { archivio, tenant, tabelle: new Set(presenti.map(p => p.tabella)), docs, totale }
+    })
+    const byteDocumenti = docs.reduce((n, d) => n + d.dimensione, 0)
+    if (totale > ESPORTAZIONE_MASSIMA_RIGHE || byteDocumenti > ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI)
+      throw new PayloadTooLargeException(
+        `L'archivio supera il limite di un solo pacchetto (${ESPORTAZIONE_MASSIMA_RIGHE} righe e ` +
+          `${ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI / (1024 * 1024)} MB di documenti): contattare l'assistenza.`
       )
-    )
+
+    // Data fissa nei file dello ZIP (la creazione dell'archivio): lo stesso contenuto da' lo stesso ZIP.
+    const date = archivio.createdAt
+    const zip = new JSZip()
+    const file: Array<{ percorso: string; sha256: string; byte: number; righe?: number }> = []
+    const aggiungi = (percorso: string, contenuto: Buffer, righe?: number) => {
+      zip.file(percorso, contenuto, { date })
+      file.push({
+        percorso,
+        sha256: createHash('sha256').update(contenuto).digest('hex'),
+        byte: contenuto.length,
+        ...(righe !== undefined ? { righe } : {}),
+      })
+    }
+
+    for (const { fase, tabella } of FASI_ARCHIVIO) {
+      if (!tabelle.has(tabella)) continue
+      const { csv, righe } = await this.csvDi(tenantId, archivioId, tabella)
+      aggiungi(`csv/${fase}.csv`, csv, righe)
+      await cede()
+    }
+
+    for (const [tabella, titolo, prefisso] of [
+      ['MOVIMENTI', `Registro cronologico anno ${archivio.anno}`, 'registro'],
+      ['REN_REGISTRAZIONI', `Registrazioni RENTRI anno ${archivio.anno}`, 'registro-rentri'],
+    ] as const) {
+      if (!tabelle.has(tabella)) continue
+      const righe = await this.righePdf(tenantId, archivioId, tabella)
+      const parti = Math.max(1, Math.ceil(righe.length / RIGHE_PER_PARTE))
+      for (let p = 0; p < parti; p++) {
+        // Una parte alla volta, cedendo il thread fra l'una e l'altra (pdfmake e' sincrono).
+        await cede()
+        const pdf = await generaPdfRegistro({
+          titolo,
+          azienda: tenant.ragioneSociale,
+          partitaIva: tenant.partitaIva,
+          archivio: archivio.archivio,
+          anno: archivio.anno,
+          parte: p + 1,
+          parti,
+          righeTotali: righe.length,
+          hashPacchetto: archivio.hashPacchetto,
+          righe: righe.slice(p * RIGHE_PER_PARTE, (p + 1) * RIGHE_PER_PARTE),
+        })
+        aggiungi(
+          `registro/${prefisso}-${archivio.anno}-parte-${String(p + 1).padStart(2, '0')}.pdf`,
+          pdf
+        )
+      }
+    }
+
+    const cartelle: Record<string, string> = {
+      MUD_TELEMATICO: 'mud-telematico',
+      RICEVUTA: 'ricevute',
+      ALTRO: 'altro',
+    }
+    const usati = new Set<string>()
+    for (const d of docs) {
+      // Un documento per volta, in una lettura breve: non tutti i byte in una volta.
+      const riga = await this.breve(tenantId, tx =>
+        tx.documentoArchivioImportato.findFirstOrThrow({
+          where: { id: d.id, tenantId },
+          select: { contenuto: true },
+        })
+      )
+      const contenuto = Buffer.from(riga.contenuto)
+      this.verificaImpronta(d.id, contenuto, d.sha256)
+      const cartella = cartelle[d.tipo] ?? 'altro'
+      let percorso = `documenti/${cartella}/${d.nomeFile}`
+      // Due file con lo stesso nome (contenuto diverso) non si sovrascrivono.
+      if (usati.has(percorso))
+        percorso = `documenti/${cartella}/${d.sha256.slice(0, 8)}-${d.nomeFile}`
+      usati.add(percorso)
+      aggiungi(percorso, contenuto)
+    }
+
+    const manifest = {
+      formato: FORMATO_ARCHIVIO_ESPORTATO,
+      archivio: archivio.archivio,
+      anno: archivio.anno,
+      hashPacchetto: archivio.hashPacchetto,
+      esportatoIl: new Date().toISOString(),
+      azienda: { ragioneSociale: tenant.ragioneSociale, partitaIva: tenant.partitaIva },
+      separatoreCsv: ';',
+      codificaCsv: 'UTF-8 con BOM, decimali con la virgola, righe in ordine di cod',
+      file,
+    }
+    zip.file('manifest.json', `${JSON.stringify(manifest, null, 2)}\n`, { date })
+    return {
+      nomeFile: `archivio-${archivio.archivio}.zip`,
+      mime: 'application/zip',
+      contenuto: await zip.generateAsync({
+        type: 'nodebuffer',
+        compression: 'DEFLATE',
+        platform: 'UNIX',
+      }),
+    }
   }
 }

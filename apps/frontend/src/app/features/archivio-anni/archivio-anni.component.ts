@@ -414,6 +414,8 @@ export class ArchivioAnniComponent implements OnInit {
   readonly documenti = signal<DocumentoArchivio[]>([])
   readonly caricamento = signal(false)
   readonly errore = signal<string | null>(null)
+  /** Numero dell'ultima richiesta: una risposta in ritardo di una precedente si scarta. */
+  private richiesta = 0
 
   ngOnInit(): void {
     this.caricamento.set(true)
@@ -468,7 +470,9 @@ export class ArchivioAnniComponent implements OnInit {
     this.pagina.set(1)
     this.carica()
     this.servizio.documenti(a.id).subscribe({
-      next: d => this.documenti.set(d),
+      next: d => {
+        if (this.annoCorrente()?.id === a.id) this.documenti.set(d)
+      },
       error: () => this.documenti.set([]),
     })
   }
@@ -516,13 +520,16 @@ export class ArchivioAnniComponent implements OnInit {
       pagina: this.pagina(),
       dimensione: PER_PAGINA,
     }
+    const mia = ++this.richiesta
     this.servizio.cerca(a.id, filtri).subscribe({
       next: p => {
+        if (mia !== this.richiesta) return
         this.righe.set(p.righe)
         this.totale.set(p.totale)
         this.caricamento.set(false)
       },
       error: () => {
+        if (mia !== this.richiesta) return
         this.righe.set([])
         this.totale.set(0)
         this.caricamento.set(false)

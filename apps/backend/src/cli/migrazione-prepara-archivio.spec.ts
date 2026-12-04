@@ -19,7 +19,13 @@ describe('migrazione:prepara --archivio', () => {
     mappaFile = join(radice, 'mappa.json')
     await writeFile(
       mappaFile,
-      JSON.stringify({ ...mappaValida(), registri: [], unitaLocali: [], causali: [] })
+      JSON.stringify({
+        ...mappaValida(),
+        dataTaglio: '2026-12-31',
+        registri: [],
+        unitaLocali: [],
+        causali: [],
+      })
     )
     docs = join(radice, 'docs')
     await mkdir(join(docs, 'mud-telematico'), { recursive: true })
