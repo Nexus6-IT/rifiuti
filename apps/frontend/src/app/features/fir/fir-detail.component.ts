@@ -1003,7 +1003,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     (onClick)="restituisciCopiaRentri(f)"
                     data-testid="fir-detail-rentri-restituisci-copia"
                     [attr.aria-label]="
-                      'Restituisci all ente la copia digitale del FIR ' + (f.numeroProgressivo || f.id)
+                      'Restituisci all’ente la copia digitale del FIR ' + (f.numeroProgressivo || f.id)
                     "
                   />
                 }
@@ -1032,7 +1032,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   (onClick)="aggiornaCopieRentri(f)"
                   data-testid="fir-detail-rentri-aggiorna-copie"
                   [attr.aria-label]="
-                    'Controlla presso ente le copie digitali del FIR ' + (f.numeroProgressivo || f.id)
+                    'Controlla presso l’ente le copie digitali del FIR ' + (f.numeroProgressivo || f.id)
                   "
                 />
                 <p-button

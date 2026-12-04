@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { DomainException } from '../../domain/shared/domain-exception'
-import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { CopiaRentri, ICopieRentriRepository, RuoloCopia } from './copie-rentri.port'
-import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 
 export interface CopieDelFir {
   copie: CopiaRentri[]
@@ -23,7 +22,7 @@ export class LeggiCopieFirUseCase {
   constructor(
     private readonly firRepository: IFIRRepository,
     private readonly copie: ICopieRentriRepository,
-    private readonly prisma: PrismaService
+    private readonly destinatarioCorrente: RisolviDestinatarioCorrente
   ) {}
 
   async execute(firId: string, tenantId: string): Promise<CopieDelFir> {
@@ -34,13 +33,9 @@ export class LeggiCopieFirUseCase {
     const copie = await this.copie.elenca(tenantId, firId)
     let puoRestituire = false
     if (fir.rentriNumeroFir && haEsitoFinale(fir.rentriStatoFormulario) && !fir.bloccatoInvio) {
-      const identificativi = await identificativiTenant(this.prisma, tenantId)
       puoRestituire =
-        soggettoCoincide(
-          identificativi,
-          fir.destinatario?.codiceFiscale,
-          fir.destinatario?.partitaIva
-        ) && !copie.some(c => c.ruolo === 'DESTINATARIO')
+        (await this.destinatarioCorrente.aziendaEDestinatarioLocale(fir, tenantId)) &&
+        !copie.some(c => c.ruolo === 'DESTINATARIO')
     }
     return {
       copie,

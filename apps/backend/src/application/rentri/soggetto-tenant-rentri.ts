@@ -1,4 +1,6 @@
 import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
+import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 
 /**
@@ -28,5 +30,43 @@ export function soggettoCoincide(
   return valori.some(
     v =>
       !!v && v.trim() !== '' && identificativiAzienda.includes(normalizzaCodiceFiscaleSoggetto(v))
+  )
+}
+
+/**
+ * Il codice fiscale con cui interrogare l'ente (`identificativo_soggetto` e' un codice fiscale): quello del tenant, o la
+ * partita IVA se l'azienda non ha un codice fiscale proprio (le societa' hanno i due valori uguali). Mai entrambi: un
+ * identificativo non valido e' una richiesta non valida e ripetuta espone al ban (423).
+ */
+export async function codiceFiscaleDaInterrogare(
+  prisma: Pick<PrismaService, 'tenant'>,
+  tenantId: string
+): Promise<string | null> {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { codiceFiscale: true, partitaIva: true },
+  })
+  const v = [tenant?.codiceFiscale, tenant?.partitaIva].find(x => !!x && x.trim() !== '')
+  return v ? normalizzaCodiceFiscaleSoggetto(v) : null
+}
+
+/**
+ * `true` se l'azienda e' il destinatario CORRENTE del FIR: l'ultimo destinatario successivo non annullato (FIR in
+ * viaggio P8, dopo un respingimento) se c'e', altrimenti quello di partenza. E' lui che chiude il ciclo con la copia;
+ * il destinatario di partenza che ha respinto non la restituisce. Un successivo indicato solo col numero di iscrizione
+ * (senza codice fiscale) non si riconosce qui: l'ente decide.
+ */
+export async function aziendaEDestinatarioCorrente(
+  identificativiAzienda: readonly string[],
+  fir: FIR,
+  successivi: IDestinatariSuccessiviRepository
+): Promise<boolean> {
+  const attivi = (await successivi.elenca(fir.tenantId as string, fir.id)).filter(d => !d.annullato)
+  const ultimo = attivi[attivi.length - 1]
+  if (ultimo) return soggettoCoincide(identificativiAzienda, ultimo.codiceFiscale ?? undefined)
+  return soggettoCoincide(
+    identificativiAzienda,
+    fir.destinatario?.codiceFiscale,
+    fir.destinatario?.partitaIva
   )
 }

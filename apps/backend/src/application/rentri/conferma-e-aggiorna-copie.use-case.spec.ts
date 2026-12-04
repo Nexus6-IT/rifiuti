@@ -3,6 +3,8 @@ import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilien
 import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
 import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
+import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
 
 /** Unitari di aggiornamento, conferma e lettura delle copie ricevute (FIR in viaggio P10): ente simulato. */
@@ -81,7 +83,17 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
       moduli as any,
       logger
     )
-    const leggi = new LeggiCopieFirUseCase(firRepo as any, copie, prisma as any)
+    const leggi = new LeggiCopieFirUseCase(
+      firRepo as any,
+      copie,
+      new RisolviDestinatarioCorrente(
+        prisma as any,
+        { leggiFormulario: jest.fn().mockRejectedValue(new Error('ente non letto')) },
+        { listForTenant: jest.fn().mockResolvedValue([]) },
+        new DestinatariSuccessiviInMemoria(),
+        { warn: jest.fn() }
+      )
+    )
     return { aggiorna, conferma, leggi, client, copie, firRepo, moduli }
   }
 
@@ -157,6 +169,83 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
         { numeroFir: 'ZZZZ99999ZZ', identificativoEnte: 'copia-1', ruolo: 'PRODUTTORE' },
       ])
       expect(copie.righe).toHaveLength(0)
+    })
+
+    it('interroga l ente solo col codice fiscale, mai con la partita IVA', async () => {
+      const f = fir()
+      const { aggiorna, client } = costruisci([f], () => [])
+      ;(aggiorna as any).prisma.tenant.findUnique.mockResolvedValue({
+        codiceFiscale: 'RSSMRA80A01F205X',
+        partitaIva: CF,
+      })
+      await aggiorna.execute(TENANT)
+      const interrogati = client.elencaCopieDigitaliPerSoggetto.mock.calls.map((c: any[]) => c[0])
+      expect(new Set(interrogati)).toEqual(new Set(['RSSMRA80A01F205X']))
+    })
+
+    it('il rifiuto di una richiesta (400/403/404) non interrompe le altre: si segnala e si prosegue', async () => {
+      const f = fir()
+      let giro = 0
+      const { aggiorna, client, copie } = costruisci([f], filtro => {
+        if (filtro.confermate === false) return [item()]
+        return []
+      })
+      // Dopo la prima lettura, i ricontrolli per numero FIR falliscono con 403.
+      await aggiorna.execute(TENANT)
+      client.elencaCopieDigitaliPerSoggetto.mockImplementation(async (_cf: string, filtro: any) => {
+        giro++
+        if (filtro.confermate === false) {
+          return {
+            risultati: [],
+            paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: 0 },
+          }
+        }
+        throw new RentriApiError(403, 'Forbidden', undefined, false)
+      })
+      const esito = await aggiorna.execute(TENANT)
+      expect(giro).toBeGreaterThan(1)
+      expect(esito.daConfermare).toHaveLength(1)
+      expect(copie.righe[0].stato).toBe('DA_CONFERMARE')
+    })
+
+    it('5xx a tentativi esauriti, timeout o rete: il giro si ferma, nessuna chiamata in piu', async () => {
+      const f = fir()
+      for (const errore of [
+        new RentriApiError(502, 'Bad Gateway', undefined, true),
+        new Error('timeout of 30000ms exceeded'),
+      ]) {
+        const { aggiorna, client } = costruisci([f], () => [])
+        client.elencaCopieDigitaliPerSoggetto.mockRejectedValue(errore)
+        await expect(aggiorna.execute(TENANT)).rejects.toBe(errore)
+        expect(client.elencaCopieDigitaliPerSoggetto).toHaveBeenCalledTimes(1)
+      }
+    })
+
+    it('423 (ban) e 429: si ferma il giro dell azienda, senza insistere', async () => {
+      const f = fir()
+      const { aggiorna, client } = costruisci([f], () => [])
+      client.elencaCopieDigitaliPerSoggetto.mockRejectedValue(
+        new RentriApiError(423, 'Locked', undefined, true)
+      )
+      await expect(aggiorna.execute(TENANT)).rejects.toMatchObject({ status: 423 })
+      expect(client.elencaCopieDigitaliPerSoggetto).toHaveBeenCalledTimes(1)
+    })
+
+    it('due voci trasportatore, una confermata: nessun errore e la data di conferma resta', async () => {
+      const f = fir()
+      const confermata = {
+        identificativo: CF,
+        num_iscr_sito: SITO,
+        data_conferma: '2026-12-02T08:00:00Z',
+      }
+      const aperta = { identificativo: CF, num_iscr_sito: SITO, data_conferma: null }
+      const { aggiorna, copie } = costruisci([f], () => [
+        item({ trasportatori: [confermata, aperta] }),
+      ])
+      await aggiorna.execute(TENANT, { firId: f.id })
+      const t = copie.righe.find(r => r.ruolo === 'TRASPORTATORE')!
+      expect(t.stato).toBe('CONFERMATA')
+      expect(t.confermataIl).toBeInstanceOf(Date)
     })
 
     it('pagine: legge fino all ultima', async () => {
@@ -288,6 +377,33 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
         puoRestituire: false,
         ruoliDaConfermare: ['PRODUTTORE'],
       })
+    })
+
+    it('con un destinatario successivo puoRestituire e solo suo, non del destinatario di partenza', async () => {
+      const f = fir()
+      const { leggi } = costruisci([f], () => [])
+      const successivi = (leggi as any).destinatarioCorrente
+        .successivi as DestinatariSuccessiviInMemoria
+      await successivi.aggiungi(TENANT, f.id, {
+        destinatarioId: null,
+        sedeId: null,
+        denominazione: 'Nuovo',
+        codiceFiscale: '99999999999',
+        numIscrSito: null,
+        indirizzo: null,
+        corpo: {},
+        eventoInvioId: 'ev1',
+      })
+      expect((await leggi.execute(f.id, TENANT)).puoRestituire).toBe(false) // il tenant e quello di partenza
+    })
+
+    it('l apertura del dettaglio NON chiama l ente: decide il dato locale', async () => {
+      const f = fir()
+      const { leggi } = costruisci([f], () => [])
+      const api = (leggi as any).destinatarioCorrente.rentriApi.leggiFormulario as jest.Mock
+      const r = await leggi.execute(f.id, TENANT)
+      expect(r.puoRestituire).toBe(true)
+      expect(api).not.toHaveBeenCalled()
     })
 
     it('FIR non chiuso o azienda non destinataria: non si puo restituire; altro tenant: NOT_FOUND', async () => {

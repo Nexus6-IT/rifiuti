@@ -4,14 +4,13 @@ import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
-import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
 import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { CopiaRentri, ICopieRentriRepository } from './copie-rentri.port'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
-import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { IXfirRentriRepository } from './xfir-rentri.port'
 
 export interface ComandoCaricaQuartaCopia {
@@ -68,7 +67,7 @@ export class CaricaQuartaCopiaUseCase {
     private readonly copie: ICopieRentriRepository,
     private readonly unitaLocale: RentriUnitaLocaleService,
     private readonly moduli: ModuliAttiviService,
-    private readonly prisma: PrismaService,
+    private readonly destinatarioCorrente: RisolviDestinatarioCorrente,
     private readonly logger: LoggerService,
     private readonly polling?: OpzioniPollingCopia
   ) {
@@ -90,17 +89,10 @@ export class CaricaQuartaCopiaUseCase {
           `presso l'ente è «${fir.rentriStatoFormulario ?? 'sconosciuto'}».`
       )
     }
-    const identificativi = await identificativiTenant(this.prisma, tenantId)
-    if (
-      !soggettoCoincide(
-        identificativi,
-        fir.destinatario?.codiceFiscale,
-        fir.destinatario?.partitaIva
-      )
-    ) {
+    if (!(await this.destinatarioCorrente.aziendaEDestinatario(fir, tenantId))) {
       throw DomainException.businessRuleViolation(
         'COPIA_SOLO_DESTINATARIO',
-        'La copia digitale la restituisce il destinatario del formulario: la tua azienda non lo è per questo FIR.'
+        'La copia digitale la restituisce il destinatario del formulario (l’ultimo indicato, se c’è un nuovo destinatario): la tua azienda non lo è per questo FIR.'
       )
     }
     const sede = await this.unitaLocale.getPrincipale(tenantId)
@@ -151,12 +143,19 @@ export class CaricaQuartaCopiaUseCase {
         esito?: { identificativo?: string | null }
       } | null
       if (esito?.errore) {
-        throw DomainException.businessRuleViolation(
-          'COPIA_RIFIUTATA_DALL_ENTE',
-          `L'ente ha rifiutato la copia: ${this.messaggi(esito.validazione)}`
-        )
+        // «Gia' caricata» puo' arrivare anche nell'esito asincrono: si cerca comunque la copia presso l'ente.
+        const trovata = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+        if (!trovata) {
+          throw DomainException.businessRuleViolation(
+            'COPIA_RIFIUTATA_DALL_ENTE',
+            `L'ente ha rifiutato la copia: ${this.messaggi(esito.validazione)}`
+          )
+        }
+        identificativo = trovata
+        giaPresente = true
+      } else {
+        identificativo = esito?.esito?.identificativo ?? null
       }
-      identificativo = esito?.esito?.identificativo ?? null
     } catch (errore) {
       if (errore instanceof DomainException) throw errore
       const status = (errore as { status?: unknown } | null)?.status

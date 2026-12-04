@@ -152,6 +152,24 @@ describe('FIR in viaggio P10 — fir_copie_rentri, Postgres reale, ruolo wastefl
     expect(await nelTenant(a.t, () => repo.elencaDaConfermare(a.t))).toEqual([])
   })
 
+  it('CONFERMATA con confermataIl null esplicito (voce dell ente non confermata): CHECK conferma_coerente rispettato, data intatta', async () => {
+    const a = await azienda()
+    const quando = new Date()
+    await nelTenant(a.t, () =>
+      repo.registra(a.t, da(a, { stato: 'CONFERMATA', confermataIl: quando }))
+    )
+    const dopo = await nelTenant(a.t, () =>
+      repo.registra(a.t, da(a, { stato: 'DA_CONFERMARE', confermataIl: null }))
+    )
+    expect(dopo.stato).toBe('CONFERMATA')
+    expect(dopo.confermataIl).toEqual(quando)
+    const [riga] = await owner.$queryRawUnsafe<{ stato: string; confermata_il: Date | null }[]>(
+      `SELECT stato, confermata_il FROM fir_copie_rentri WHERE id = '${dopo.id}'::uuid`
+    )
+    expect(riga.stato).toBe('CONFERMATA')
+    expect(riga.confermata_il).not.toBeNull()
+  })
+
   it("il destinatario registra una copia CARICATA con l'hash dell'xFIR", async () => {
     const a = await azienda()
     const c = await nelTenant(a.t, () =>

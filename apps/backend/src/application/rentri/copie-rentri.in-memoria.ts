@@ -16,11 +16,14 @@ export class CopieRentriInMemoria extends ICopieRentriRepository {
     if (gia) {
       gia.numeroFir = dati.numeroFir
       gia.identificativoEnte = dati.identificativoEnte
-      if (!(gia.stato === 'CONFERMATA' && dati.stato === 'DA_CONFERMARE')) gia.stato = dati.stato
+      const mantieni = gia.stato === 'CONFERMATA' && dati.stato === 'DA_CONFERMARE'
+      if (!mantieni) gia.stato = dati.stato
       if (dati.numIscrSito !== undefined) gia.numIscrSito = dati.numIscrSito
       if (dati.xfirSha256 !== undefined) gia.xfirSha256 = dati.xfirSha256
       if (dati.caricataIl !== undefined) gia.caricataIl = dati.caricataIl
-      if (dati.confermataIl !== undefined) gia.confermataIl = dati.confermataIl
+      if (dati.confermataIl !== undefined && !(mantieni && dati.confermataIl === null)) {
+        gia.confermataIl = dati.confermataIl
+      }
       gia.aggiornataIl = adesso
       return { ...gia }
     }

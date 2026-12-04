@@ -13,6 +13,8 @@ import { CopieRentriInMemoria } from '../../application/rentri/copie-rentri.in-m
 import { CaricaQuartaCopiaUseCase } from '../../application/rentri/carica-quarta-copia.use-case'
 import { AggiornaCopieRentriUseCase } from '../../application/rentri/aggiorna-copie-rentri.use-case'
 import { ConfermaCopiaRicevutaUseCase } from '../../application/rentri/conferma-copia-ricevuta.use-case'
+import { DestinatariSuccessiviInMemoria } from '../../application/rentri/destinatari-successivi.in-memoria'
+import { RisolviDestinatarioCorrente } from '../../application/rentri/risolvi-destinatario-corrente'
 import { LeggiCopieFirUseCase } from '../../application/rentri/leggi-copie-fir.use-case'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { creaApp } = require('../../../../../tools/rentri-fake/src/app')
@@ -214,6 +216,13 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
       })),
     }
     const moduli = { moduliAttivi: jest.fn().mockResolvedValue(['rentri']) }
+    const destinatarioCorrente = new RisolviDestinatarioCorrente(
+      prisma,
+      { leggiFormulario: jest.fn().mockRejectedValue(new Error('non letto')) } as any,
+      { listForTenant: jest.fn().mockResolvedValue([]) },
+      new DestinatariSuccessiviInMemoria(),
+      logger
+    )
     const carica = new CaricaQuartaCopiaUseCase(
       firRepo as any,
       client.copie,
@@ -222,7 +231,7 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
       copie,
       unita as any,
       moduli as any,
-      prisma,
+      destinatarioCorrente,
       logger,
       { intervalloMs: 10, maxTentativi: 20 }
     )
@@ -242,7 +251,7 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
       moduli as any,
       logger
     )
-    const leggi = new LeggiCopieFirUseCase(firRepo as any, copie, prisma)
+    const leggi = new LeggiCopieFirUseCase(firRepo as any, copie, destinatarioCorrente)
     return { firDest, firTrasp, firProd, copie, carica, aggiorna, conferma, leggi, xfirArchivio }
   }
 

@@ -10,7 +10,7 @@ import {
   RentriCopieClient,
 } from '../../infrastructure/rentri/rentri-copie.client'
 import { CopiaRentri, ICopieRentriRepository, RuoloCopia } from './copie-rentri.port'
-import { identificativiTenant } from './soggetto-tenant-rentri'
+import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
 
 /** Una copia che l'ente ci mostra e di cui non c'e' un FIR locale: si riferisce, non si registra. */
 export interface CopiaSenzaFirLocale {
@@ -79,7 +79,8 @@ export class AggiornaCopieRentriUseCase {
       confermateDallEnte: 0,
       senzaFirLocale: [],
     }
-    if (identificativi.length === 0) return esito
+    const cfEnte = await codiceFiscaleDaInterrogare(this.prisma, tenantId)
+    if (identificativi.length === 0 || !cfEnte) return esito
 
     let numeroFirFiltro: string | undefined
     if (firId) {
@@ -90,11 +91,27 @@ export class AggiornaCopieRentriUseCase {
 
     const viste = new Set<string>() // `${numeroFir}|${ruolo}` letti in questo giro
     const leggi = async (filtro: { numeroFir?: string; confermate?: boolean }): Promise<void> => {
-      for (const identificativo of identificativi) {
-        for (const item of await this.leggiTutte(identificativo, filtro, tenantId)) {
-          esito.lette++
-          await this.applica(tenantId, identificativi, item, esito, viste)
-        }
+      // Si interroga l'ente SOLO col codice fiscale; CF e P.IVA servono a riconoscere l'azienda fra i soggetti.
+      let letti: CopiaDigitaleItemModel[]
+      try {
+        letti = await this.leggiTutte(cfEnte, filtro, tenantId)
+      } catch (errore) {
+        const status = (errore as { status?: unknown } | null)?.status
+        // Si assorbe SOLO il rifiuto di una singola richiesta (400/403/404): le altre possono andare. Tutto il resto
+        // (423/429, 5xx a tentativi esauriti, timeout, rete) ferma il giro dell'azienda con l'errore vero: con l'ente
+        // in difficolta' non si moltiplicano le chiamate e l'utente non riceve un messaggio fuorviante.
+        if (status !== 400 && status !== 403 && status !== 404) throw errore
+        this.logger.warn('Lettura delle copie digitali dall ente rifiutata: richiesta saltata', {
+          tenantId,
+          numeroFir: filtro.numeroFir,
+          status,
+          errore: errore instanceof Error ? errore.message : String(errore),
+        })
+        return
+      }
+      for (const item of letti) {
+        esito.lette++
+        await this.applica(tenantId, identificativi, item, esito, viste)
       }
     }
 

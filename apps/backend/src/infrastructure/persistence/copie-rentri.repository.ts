@@ -65,8 +65,8 @@ export class CopieRentriPrismaRepository extends ICopieRentriRepository {
         return aCopia(riga)
       }
       // Una presa visione gia' data non si ritira da qui.
-      const stato =
-        gia.stato === 'CONFERMATA' && dati.stato === 'DA_CONFERMARE' ? gia.stato : dati.stato
+      const mantieni = gia.stato === 'CONFERMATA' && dati.stato === 'DA_CONFERMARE'
+      const stato = mantieni ? gia.stato : dati.stato
       const riga = await tx.firCopiaRentri.update({
         where: { id: gia.id },
         data: {
@@ -76,7 +76,10 @@ export class CopieRentriPrismaRepository extends ICopieRentriRepository {
           ...(dati.numIscrSito !== undefined ? { numIscrSito: dati.numIscrSito } : {}),
           ...(dati.xfirSha256 !== undefined ? { xfirSha256: dati.xfirSha256 } : {}),
           ...(dati.caricataIl !== undefined ? { caricataIl: dati.caricataIl } : {}),
-          ...(dati.confermataIl !== undefined ? { confermataIl: dati.confermataIl } : {}),
+          // Se resta CONFERMATA la data non si azzera (CHECK `conferma_coerente`).
+          ...(dati.confermataIl !== undefined && !(mantieni && dati.confermataIl === null)
+            ? { confermataIl: dati.confermataIl }
+            : {}),
           aggiornataIl: new Date(),
         },
       })
