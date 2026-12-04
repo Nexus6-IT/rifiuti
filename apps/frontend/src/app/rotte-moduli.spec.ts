@@ -64,6 +64,7 @@ const MAPPA_MODULI: Record<string, string | string[]> = {
   'rentri/codifiche': 'rentri',
   'rentri/diagnostica': 'rentri',
   'rentri/blocchi': 'rentri',
+  'rentri/trasmissioni': 'rentri',
 }
 
 /** Rotte base (sempre attive): motivate, senza modulo. */

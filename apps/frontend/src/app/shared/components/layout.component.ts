@@ -1384,6 +1384,14 @@ export class LayoutComponent implements OnInit {
       feature: 'rentri',
     },
     {
+      // Trasmissione dei dati dei FIR pericolosi (FIR in viaggio, P12): backend @RichiedeModulo('rentri'), lettura
+      // anche VIEWER, scritture solo SUPER_ADMIN/ADMIN/OPERATOR (gate fine nel componente).
+      label: 'Trasmissioni pericolosi',
+      route: '/rentri/trasmissioni',
+      icon: 'pi pi-send',
+      feature: 'rentri',
+    },
+    {
       // Anagrafica degli autisti (app campo, P1): backend @RichiedeModulo('ritiri', 'campo').
       label: 'Autisti',
       route: '/autisti',

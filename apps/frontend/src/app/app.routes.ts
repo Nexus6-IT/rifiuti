@@ -485,6 +485,17 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/rentri/rentri-blocchi.component').then(m => m.RentriBlocchiComponent),
       },
+      {
+        // Trasmissione dei dati dei FIR con rifiuti pericolosi (FIR in viaggio, P12): lettura anche VIEWER,
+        // scrittura solo SUPER_ADMIN/ADMIN/OPERATOR (gate nel componente e nel backend).
+        path: 'rentri/trasmissioni',
+        canActivate: [moduloGuard],
+        data: { modulo: 'rentri' },
+        loadComponent: () =>
+          import('./features/rentri/rentri-trasmissioni.component').then(
+            m => m.RentriTrasmissioniComponent
+          ),
+      },
       // T179: Custom Role Management Routes
       {
         path: 'permissions',
