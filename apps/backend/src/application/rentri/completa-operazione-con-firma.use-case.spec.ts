@@ -84,6 +84,7 @@ describe('CompletaOperazioneConFirmaUseCase', () => {
     fir?: FIR | null
     credentialsId?: string | null
     client?: any
+    archiviaXfir?: any
   }) {
     const fir = opzioni.fir === undefined ? creaFIRLegato() : opzioni.fir
     const applyRentriStato = fir ? jest.spyOn(fir, 'applyRentriStato') : jest.fn()
@@ -107,7 +108,8 @@ describe('CompletaOperazioneConFirmaUseCase', () => {
       client,
       rateLimiter.servizio,
       new SessioniFirmaRentriInMemoria(),
-      creaLogger()
+      creaLogger(),
+      opzioni.archiviaXfir
     )
 
     return { useCase, fir, firRepository, credentialService, client, rateLimiter, applyRentriStato }
@@ -148,6 +150,20 @@ describe('CompletaOperazioneConFirmaUseCase', () => {
     // trattenuto per la durata dell'attesa dell'utente.
     expect(rateLimiter.acquisisci).toHaveBeenCalledTimes(1)
     expect(rateLimiter.rilascia).toHaveBeenCalledTimes(1)
+  })
+
+  it('FIR in viaggio P9: dopo il salvataggio dello stato finale chiama l archiviazione dell xFIR', async () => {
+    const archiviaXfir = { dopoCambioStato: jest.fn().mockResolvedValue(undefined) }
+    const { useCase, firRepository } = creaAmbiente({ archiviaXfir })
+    await useCase.execute(comando)
+    expect(archiviaXfir.dopoCambioStato).toHaveBeenCalledTimes(1)
+    const [firArg, prima, dopo] = archiviaXfir.dopoCambioStato.mock.calls[0]
+    expect(firArg).toEqual({ id: expect.any(String), tenantId: TENANT_ID })
+    expect(dopo).toBe('Accettato')
+    expect(prima).not.toBe('Accettato')
+    expect(firRepository.save.mock.invocationCallOrder[0]).toBeLessThan(
+      archiviaXfir.dopoCambioStato.mock.invocationCallOrder[0]
+    )
   })
 
   it('lo stato finale non è mai dedotto: se l’ente dice Annullato, si applica Annullato', async () => {

@@ -1,3 +1,4 @@
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { Injectable } from '@nestjs/common'
 import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
 import { descrizioneAutorizzazioneFirma } from './descrizione-autorizzazione-firma'
@@ -238,7 +239,9 @@ export class CompletaOperazioneConFirmaUseCase {
     private readonly rentriApiClient: RENTRIApiClient,
     private readonly rateLimiter: RentriRateLimiterService,
     private readonly sessioni: ISessioniFirmaRentriRepository,
-    private readonly logger: LoggerService
+    private readonly logger: LoggerService,
+    /** FIR in viaggio P9: all'esito finale letto dall'ente archivia l'xFIR (best effort). Opzionale nei test. */
+    private readonly archiviaXfir?: ArchiviaXfirAEsitoFinale
   ) {
     this.logger.setContext('CompletaOperazioneConFirmaUseCase')
   }
@@ -583,8 +586,10 @@ export class CompletaOperazioneConFirmaUseCase {
       // --- 9. Stato finale: LETTO dall'ente, mai dedotto ---
 
       const statoEnte = await this.rentriApiClient.leggiStato(tenantId, numeroFir)
+      const statoPrima = fir.rentriStatoFormulario ?? null
       fir.applyRentriStato(statoEnte.stato_formulario, correlationId)
       await this.firRepository.save(fir)
+      await this.archiviaXfir?.dopoCambioStato({ id: fir.id, tenantId }, statoPrima, fir.rentriStatoFormulario ?? null)
 
       this.logger.info('Operazione RENTRI completata con firma remota', {
         firId,

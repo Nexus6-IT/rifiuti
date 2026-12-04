@@ -264,6 +264,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['rentri'],
     motivo: 'RENTRI: nuovo destinatario dopo un respingimento (FIR in viaggio)',
   },
+  'api/rentri/rentri-xfir.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: xFIR del formulario (scarica, versioni archiviate, valida; FIR in viaggio)',
+  },
   'api/rentri/rentri-formulari.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: formulari (controller senza prefisso, decoratore di classe)',

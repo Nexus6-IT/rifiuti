@@ -53,6 +53,12 @@ import { RentriTrasbordoParzialeController } from '../../api/rentri/rentri-trasb
 import { NuovoDestinatarioRentriUseCase } from './nuovo-destinatario-rentri.use-case'
 import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
 import { RentriNuovoDestinatarioController } from '../../api/rentri/rentri-nuovo-destinatario.controller'
+import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
+import { ValidaXfirUseCase } from './valida-xfir.use-case'
+import { ElencaXfirUseCase } from './elenca-xfir.use-case'
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { IXfirRentriRepository } from './xfir-rentri.port'
+import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
 
 /**
  * DI smoke test per RentriSyncModule (R0 Task 4).
@@ -159,6 +165,13 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(NuovoDestinatarioRentriUseCase)).toBeDefined()
     expect(moduleRef.get(IDestinatariSuccessiviRepository)).toBeDefined()
     expect(moduleRef.get(RentriNuovoDestinatarioController)).toBeDefined()
+    // FIR in viaggio P9: xFIR collegato al flusso.
+    expect(moduleRef.get(ScaricaXfirUseCase)).toBeDefined()
+    expect(moduleRef.get(ValidaXfirUseCase)).toBeDefined()
+    expect(moduleRef.get(ElencaXfirUseCase)).toBeDefined()
+    expect(moduleRef.get(ArchiviaXfirAEsitoFinale)).toBeDefined()
+    expect(moduleRef.get(IXfirRentriRepository)).toBeDefined()
+    expect(moduleRef.get(RentriXfirController)).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
     // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
     // per un figlio nulla viene accodato.

@@ -90,6 +90,14 @@ import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
 import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
 import { DestinatariSuccessiviPrismaRepository } from '../../infrastructure/persistence/destinatari-successivi.repository'
 import { NuovoDestinatarioRentriUseCase } from './nuovo-destinatario-rentri.use-case'
+import { IXfirRentriRepository } from './xfir-rentri.port'
+import { XfirRentriPrismaRepository } from '../../infrastructure/persistence/xfir-rentri.repository'
+import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
+import { ValidaXfirUseCase } from './valida-xfir.use-case'
+import { ElencaXfirUseCase } from './elenca-xfir.use-case'
+import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { RentriXfirClient } from '../../infrastructure/rentri/xfir/rentri-xfir.client'
+import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
 import {
   IRisolviDestinatarioSuccessivo,
   RisolviDestinatarioSuccessivo,
@@ -234,6 +242,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RentriTrasbordoParzialeController,
     // FIR in viaggio P8: nuovo destinatario dopo un respingimento (invio, firma, verifica, elenco).
     RentriNuovoDestinatarioController,
+    // FIR in viaggio P9: xFIR (scarica, versioni archiviate, valida).
+    RentriXfirController,
   ],
   providers: [
     FIRPrismaRepository,
@@ -249,6 +259,48 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
       useClass: DestinatariSuccessiviPrismaRepository,
     },
     { provide: IRisolviDestinatarioSuccessivo, useClass: RisolviDestinatarioSuccessivo },
+    // FIR in viaggio P9: archivio degli xFIR scaricati dall'ente (una riga per versione, dedup sull'hash).
+    { provide: IXfirRentriRepository, useClass: XfirRentriPrismaRepository },
+    {
+      provide: ScaricaXfirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        xfirClient: RentriXfirClient,
+        archivio: IXfirRentriRepository,
+        logger: LoggerService
+      ) => new ScaricaXfirUseCase(firRepo, xfirClient, archivio, logger),
+      inject: [FIRPrismaRepository, RentriXfirClient, IXfirRentriRepository, LoggerService],
+    },
+    {
+      provide: ValidaXfirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        xfirClient: RentriXfirClient,
+        archivio: IXfirRentriRepository,
+        scarica: ScaricaXfirUseCase,
+        logger: LoggerService
+      ) => new ValidaXfirUseCase(firRepo, xfirClient, archivio, scarica, logger),
+      inject: [
+        FIRPrismaRepository,
+        RentriXfirClient,
+        IXfirRentriRepository,
+        ScaricaXfirUseCase,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ElencaXfirUseCase,
+      useFactory: (firRepo: FIRPrismaRepository, archivio: IXfirRentriRepository) =>
+        new ElencaXfirUseCase(firRepo, archivio),
+      inject: [FIRPrismaRepository, IXfirRentriRepository],
+    },
+    // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
+    {
+      provide: ArchiviaXfirAEsitoFinale,
+      useFactory: (scarica: ScaricaXfirUseCase, logger: LoggerService) =>
+        new ArchiviaXfirAEsitoFinale(scarica, logger),
+      inject: [ScaricaXfirUseCase, LoggerService],
+    },
     // Costruisce il corpo di POST /formulari dal FIR: legge le anagrafiche
     // dai registri, l'unita' locale del tenant e risolve il codice comune.
     CostruisciPayloadRentri,
@@ -452,9 +504,16 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         prisma: PrismaService,
         firRepo: FIRPrismaRepository,
         rentriApiClient: RENTRIApiClient,
-        logger: LoggerService
-      ) => new GetAzioniDisponibiliUseCase(prisma, firRepo, rentriApiClient, logger),
-      inject: [PrismaService, FIRPrismaRepository, RENTRIApiClient, LoggerService],
+        logger: LoggerService,
+        archiviaXfir: ArchiviaXfirAEsitoFinale
+      ) => new GetAzioniDisponibiliUseCase(prisma, firRepo, rentriApiClient, logger, archiviaXfir),
+      inject: [
+        PrismaService,
+        FIRPrismaRepository,
+        RENTRIApiClient,
+        LoggerService,
+        ArchiviaXfirAEsitoFinale,
+      ],
     },
     // R3 Task 3 — infrastruttura comune di completamento con FIRMA REMOTA
     // RENTRI (v. `docs/adr/2026-07-26-firma-fir-firma-remota-rentri.md`).
@@ -474,7 +533,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         rentriApiClient: RENTRIApiClient,
         rateLimiter: RentriRateLimiterService,
         sessioni: ISessioniFirmaRentriRepository,
-        logger: LoggerService
+        logger: LoggerService,
+        archiviaXfir: ArchiviaXfirAEsitoFinale
       ) =>
         new CompletaOperazioneConFirmaUseCase(
           firRepo,
@@ -482,7 +542,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           rentriApiClient,
           rateLimiter,
           sessioni,
-          logger
+          logger,
+          archiviaXfir
         ),
       inject: [
         FIRPrismaRepository,
@@ -491,6 +552,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         RentriRateLimiterService,
         ISessioniFirmaRentriRepository,
         LoggerService,
+        ArchiviaXfirAEsitoFinale,
       ],
     },
     // FIR in viaggio P1: rollback dell'ultima firma, reset dei dati non firmati, ripresa della sessione.
