@@ -72,9 +72,7 @@ test.describe('App campo C1: scheda Firma RENTRI', () => {
   test('un 401 della scheda non chiude la sessione: dice non disponibile e il giro resta', async ({
     page,
   }) => {
-    await page
-      .context()
-      .route('**/api/v1/campo/credenziale-firma', route => json(route, {}, 401))
+    await page.context().route('**/api/v1/campo/credenziale-firma', route => json(route, {}, 401))
     await page.context().route('**/api/v1/auth/refresh', route => json(route, {}, 401))
     await page.goto('/campo/')
     await expect(page.getByTestId('firma-non-disponibile')).toBeVisible()

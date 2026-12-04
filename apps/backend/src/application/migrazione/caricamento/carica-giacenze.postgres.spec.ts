@@ -222,7 +222,13 @@ describe('Pezzo I6 T2-T4: giacenze iniziali al taglio — Postgres reale, ruolo 
     expect(lotto.map(l => l.stato)).toEqual(['COMPLETATO', 'COMPLETATO'])
 
     // nessun valore dei record nei log e nelle uscite
-    const tutto = JSON.stringify([primo, secondo, logger.info.mock.calls, logger.warn.mock.calls])
+    // Uuid e hash esadecimali casuali possono contenere per caso le cifre cercate: si tolgono prima.
+    const tutto = JSON.stringify([
+      primo,
+      secondo,
+      logger.info.mock.calls,
+      logger.warn.mock.calls,
+    ]).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{16,}/gi, '<id>')
     for (const v of ['720', '600', '13 02 05']) expect(tutto).not.toContain(v)
   })
 
