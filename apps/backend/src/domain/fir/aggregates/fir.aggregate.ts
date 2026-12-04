@@ -311,6 +311,19 @@ export interface CreateFIRProps {
   tipoTrattaPrincipale?: TipoTratta
   /** 4.7: ritiro programmato da cui nasce la bozza (campo C9). Immutabile. */
   ritiroId?: string
+  /**
+   * FIR in viaggio P7: il FIR nasce da un trasbordo parziale. Il legame con l'origine si scrive NELLA STESSA
+   * transaction della creazione (solo `create` dell'upsert, mai in update) e non entra nel documento firmato.
+   */
+  trasbordoOrigine?: OrigineTrasbordoFIR
+}
+
+/** Origine di un FIR figlio di trasbordo parziale (colonne `rentri_trasbordo_origine_*`). */
+export interface OrigineTrasbordoFIR {
+  origineFirId: string
+  /** Numero RENTRI del FIR d'origine (`numero_fir_origine` del corpo di creazione). */
+  origineNumero: string
+  causale: string
 }
 
 // Domain Events
@@ -528,7 +541,9 @@ export class FIR extends AggregateRoot {
     /** Stato DB AWAITING_PRODUCER (in attesa della firma del produttore): valorizzato da `toDomain`. */
     private _inAttesaFirmaProduttore: boolean = false,
     /** 4.7: ritiro di origine; non entra nel documento firmato (che lo costruisce il FIR crittografico). */
-    private readonly _ritiroId: string | null = null
+    private readonly _ritiroId: string | null = null,
+    /** FIR in viaggio P7: origine del trasbordo parziale, valorizzata solo alla creazione del figlio. */
+    private readonly _trasbordoOrigine: OrigineTrasbordoFIR | null = null
   ) {
     super()
   }
@@ -599,7 +614,8 @@ export class FIR extends AggregateRoot {
       0, // versione
       false, // firmePresenti
       false, // inAttesaFirmaProduttore
-      props.ritiroId ?? null
+      props.ritiroId ?? null,
+      props.trasbordoOrigine ?? null
     )
   }
 
@@ -1448,6 +1464,11 @@ export class FIR extends AggregateRoot {
   }
 
   /** 4.7: ritiro programmato di origine, o `null`. */
+  /** Origine del trasbordo parziale: solo per un figlio appena creato (la lettura dal database passa dal repository del legame). */
+  get trasbordoOrigine(): OrigineTrasbordoFIR | null {
+    return this._trasbordoOrigine
+  }
+
   get ritiroId(): string | null {
     return this._ritiroId
   }

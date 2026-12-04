@@ -108,11 +108,19 @@ describe('FirDetailComponent', () => {
       'dichiaraTrasbordoTotale',
       'firmaTrasbordoTotale',
       'verificaTrasbordoTotale',
+      'dichiaraTrasbordoParziale',
+      'riprendiTrasbordoParziale',
+      'firmaTrasbordoParziale',
+      'legamiTrasbordoParziale',
       'eventi',
       'ultimoTrasporto',
     ])
     // FIR in viaggio P2: default senza storico.
     rentriFirLifecycleService.eventi.and.returnValue(of({ eventi: [] }))
+    // FIR in viaggio P7: default senza legami di trasbordo parziale.
+    rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
+      of({ origine: null, figli: [] })
+    )
     rentriFirLifecycleService.ultimoTrasporto.and.returnValue(of({ trasporto: null }))
     rentriFirLifecycleService.elencaAllegati.and.returnValue(of([]))
     // FIR in viaggio P1: default senza firma in attesa (nessun banner).
@@ -3731,6 +3739,510 @@ describe('FirDetailComponent', () => {
       expect(component.etichettaEvento('TrasbordoTotale')).toBe('Trasbordo totale dichiarato')
       expect(component.etichettaEvento('AcquisizioneFirmaTrasbordoTotale')).toBe(
         'Trasbordo totale firmato'
+      )
+    })
+  })
+  describe('Trasbordo parziale (FIR in viaggio P7)', () => {
+    const firLegato: FIR = {
+      ...baseFIR,
+      rentriSyncStatus: 'SYNCED',
+      rentriNumeroFir: 'RENTRI-000999',
+      rifiuto: { ...baseFIR.rifiuto, quantita: 100, unitaMisura: 'kg' },
+    }
+    const azioni = (...operazioni: string[]) =>
+      of({
+        stato: 'InserimentoAccettazione',
+        versione: 1,
+        azioni: operazioni.map(operazione => ({ operazione, verbo: operazione })),
+      })
+    const el = (): HTMLElement => fixture.nativeElement
+    const DICHIARA = '[data-testid="fir-detail-rentri-dichiara-trasbordo-parziale"]'
+    const BANNER_FIRMA = '[data-testid="fir-detail-firma-trasbordo-parziale-banner"]'
+    const FIRMA = '[data-testid="fir-detail-firma-trasbordo-parziale"]'
+    const LEGAMI = '[data-testid="fir-detail-trasbordo-parziale-legami"]'
+    const RIPROVA = '[data-testid="fir-detail-trasbordo-parziale-riprova"]'
+    let messageService: MessageService
+
+    const eventoTrasbordo = (esito: EventoFirRentri['esito'] = 'ACCETTATA'): EventoFirRentri => ({
+      id: 'ev-tp',
+      operazione: 'TrasbordoParziale',
+      esito,
+      payload: {
+        numero_fir: 'BCDFGH00031ZD',
+        quantita_residua: { valore: 60, unita_misura: 'kg' },
+        causale: 'Guasto al mezzo',
+      },
+      dettaglioEnte: null,
+      statoFormularioDopo: 'FirmaTrasbordoParziale',
+      utenteId: 'u1',
+      createdAt: '2026-11-28T10:00:00.000Z',
+    })
+
+    const figlio = (dichiarato: boolean | null) => ({
+      firId: 'fir-figlio',
+      numeroProgressivo: 'FIR-2026-000042',
+      numeroFir: 'BCDFGH00031ZD',
+      quantita: 40,
+      unitaMisura: 'kg',
+      causale: 'Guasto al mezzo',
+      dichiarato,
+    })
+
+    function preparaFirLegato(role: string, fir: FIR, ...operazioni: string[]): void {
+      setup({ role })
+      firService.getFIRById.and.returnValue(of(fir))
+      rentriFirLifecycleService.azioniDisponibili.and.returnValue(azioni(...operazioni))
+      messageService = fixture.debugElement.injector.get(MessageService)
+    }
+
+    function compila(extra: Partial<Record<string, unknown>> = {}) {
+      component.apriDialogTrasbordoParziale(firLegato)
+      Object.assign(component, {
+        tpTrasportatoreId: 'tr-1',
+        tpQuantita: 40,
+        tpCausale: 'Guasto al mezzo',
+        ...extra,
+      })
+    }
+
+    const esitoOk = (
+      firma: unknown = { esito: 'COMPLETATA', statoFormulario: 'InserimentoAccettazione' }
+    ) =>
+      of({
+        operazione: 'TrasbordoParziale' as const,
+        figlio: { firId: 'fir-figlio', numeroFir: 'BCDFGH00031ZD' },
+        statoFormulario: 'FirmaTrasbordoParziale',
+        firma: firma as never,
+      })
+
+    describe('pulsante e dialog', () => {
+      it("«Trasbordo parziale» nasce SOLO dall'azione TrasbordoParziale dell'ente", () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale', 'Annotazione')
+        fixture.detectChanges()
+        expect(el().querySelector(DICHIARA)).toBeTruthy()
+        expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+      })
+
+      it('senza TrasbordoParziale fra le azioni non compare', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'Annotazione')
+        fixture.detectChanges()
+        expect(el().querySelector(DICHIARA)).toBeFalsy()
+      })
+
+      it('FIR non legato (cartaceo): non lo vede', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(baseFIR))
+        fixture.detectChanges()
+        expect(el().querySelector(DICHIARA)).toBeFalsy()
+      })
+
+      it('un VIEWER non lo vede', () => {
+        preparaFirLegato('VIEWER', firLegato, 'TrasbordoParziale')
+        fixture.detectChanges()
+        expect(el().querySelector(DICHIARA)).toBeFalsy()
+      })
+
+      it('con una firma gia in attesa non si puo dichiarare un trasbordo', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        rentriFirLifecycleService.firmaInAttesa.and.returnValue(
+          of({
+            sessione: {
+              id: 's1',
+              tipoOperazione: 'ACCETTAZIONE',
+              scadenza: new Date(Date.now() + 90_000).toISOString(),
+              stato: 'IN_ATTESA' as const,
+              scaduta: false,
+            },
+          })
+        )
+        fixture.detectChanges()
+        expect(el().querySelector(DICHIARA)).toBeFalsy()
+      })
+
+      it('apertura del dialog: carica i trasportatori e azzera i campi', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        fixture.detectChanges()
+
+        component.apriDialogTrasbordoParziale(firLegato)
+
+        expect(registryService.getTrasportatori).toHaveBeenCalledWith(1, 100)
+        expect(component['parzialeTrasportatori']().map(t => t.id)).toEqual(['tr-1', 'tr-2'])
+        expect(component['parzialeDialogVisible']()).toBeTrue()
+        expect(component['tpQuantita']).toBeNull()
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+      })
+
+      it('anagrafica non caricabile: errore nel dialog, nessun invio possibile', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        registryService.getTrasportatori.and.returnValue(throwError(() => ({ status: 500 })))
+        fixture.detectChanges()
+
+        component.apriDialogTrasbordoParziale(firLegato)
+
+        expect(component['parzialeErrore']()).toContain('trasportatori')
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+      })
+
+      it('validazione: trasportatore, quantita che lascia qualcosa sull origine (max 2 decimali) e causale', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        fixture.detectChanges()
+        compila()
+        expect(component.trasbordoParzialeValido()).toBeTrue()
+        compila({ tpTrasportatoreId: null })
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+        compila({ tpQuantita: 0 })
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+        compila({ tpQuantita: 100 }) // non resterebbe nulla: sarebbe un trasbordo totale
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+        compila({ tpQuantita: 150 })
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+        compila({ tpQuantita: 10.123 })
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+        compila({ tpCausale: '   ' })
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+      })
+
+      it('la quantita residua tiene conto dei figli gia creati: 100 - 40 - 30 = 30', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
+          of({ origine: null, figli: [figlio(true)] })
+        )
+        fixture.detectChanges()
+        compila({ tpQuantita: 30 })
+        expect(component['quantitaResidua']()).toBe(30)
+        compila({ tpQuantita: 60 }) // 100 - 40 = 60 disponibili: non ne resterebbe nulla
+        expect(component.trasbordoParzialeValido()).toBeFalse()
+      })
+    })
+
+    describe('conferma', () => {
+      it('invia i dati (colli solo se non alla rinfusa), mostra l esito e la firma, chiude e ricarica', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        rentriFirLifecycleService.dichiaraTrasbordoParziale.and.returnValue(esitoOk())
+        fixture.detectChanges()
+        const aggiungi = spyOn(messageService, 'add')
+        compila({ tpColli: 3, tpNome: ' Luca ', tpCognome: 'Bianchi', tpTargaAutomezzo: 'fg456hi' })
+
+        component.confermaTrasbordoParziale()
+
+        expect(rentriFirLifecycleService.dichiaraTrasbordoParziale).toHaveBeenCalledOnceWith(
+          'fir-1',
+          {
+            trasportatoreId: 'tr-1',
+            quantitaTrasbordata: 40,
+            causale: 'Guasto al mezzo',
+            numeroColli: 3,
+            conducenteNome: 'Luca',
+            conducenteCognome: 'Bianchi',
+            targaAutomezzo: 'FG456HI',
+          }
+        )
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({
+            severity: 'success',
+            summary: 'Trasbordo parziale inviato a RENTRI',
+            detail: jasmine.stringContaining('BCDFGH00031ZD'),
+          })
+        )
+        expect(component['parzialeDialogVisible']()).toBeFalse()
+        expect(firService.getFIRById).toHaveBeenCalledTimes(2)
+      })
+
+      it('alla rinfusa: rinfusa true e nessun numero di colli', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        rentriFirLifecycleService.dichiaraTrasbordoParziale.and.returnValue(esitoOk())
+        fixture.detectChanges()
+        compila({ tpRinfusa: true, tpColli: 3 })
+
+        component.confermaTrasbordoParziale()
+
+        const corpo = rentriFirLifecycleService.dichiaraTrasbordoParziale.calls.mostRecent().args[1]
+        expect(corpo.rinfusa).toBeTrue()
+        expect(corpo.numeroColli).toBeUndefined()
+      })
+
+      it('firma da completare: avviso, il trasbordo resta registrato', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        rentriFirLifecycleService.dichiaraTrasbordoParziale.and.returnValue(
+          esitoOk({ esito: 'DA_COMPLETARE', avviso: 'Firma RENTRI da completare: riprova.' })
+        )
+        fixture.detectChanges()
+        const aggiungi = spyOn(messageService, 'add')
+        compila()
+
+        component.confermaTrasbordoParziale()
+
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Firma RENTRI da completare',
+            detail: 'Firma RENTRI da completare: riprova.',
+          })
+        )
+      })
+
+      it('non invia se i dati non sono validi o se un invio e gia in corso', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        fixture.detectChanges()
+        compila({ tpQuantita: 0 })
+        component.confermaTrasbordoParziale()
+        expect(rentriFirLifecycleService.dichiaraTrasbordoParziale).not.toHaveBeenCalled()
+
+        compila()
+        component['parzialeInCorso'].set(true)
+        component.confermaTrasbordoParziale()
+        expect(rentriFirLifecycleService.dichiaraTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
+      for (const codice of [
+        'TRASBORDO_PARZIALE_ESITO_INCERTO',
+        'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO',
+        'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO',
+        'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO',
+      ]) {
+        it(`${codice}: il figlio esiste, niente secondo invio a caldo: dialog chiuso, avviso «non dichiarato», ricarica`, () => {
+          preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+          rentriFirLifecycleService.dichiaraTrasbordoParziale.and.returnValue(
+            throwError(() => ({
+              status: 409,
+              error: { codice, message: 'Il trasbordo non è stato dichiarato.' },
+            }))
+          )
+          fixture.detectChanges()
+          const aggiungi = spyOn(messageService, 'add')
+          compila()
+
+          component.confermaTrasbordoParziale()
+
+          expect(component['parzialeDialogVisible']()).toBeFalse()
+          expect(aggiungi).toHaveBeenCalledWith(
+            jasmine.objectContaining({
+              severity: 'warn',
+              summary: 'Trasbordo non dichiarato',
+              detail: 'Il trasbordo non è stato dichiarato.',
+            })
+          )
+          expect(firService.getFIRById).toHaveBeenCalledTimes(2)
+        })
+      }
+
+      it('errore di validazione o di precondizione: il messaggio resta nel dialog, i dati non si perdono', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'TrasbordoParziale')
+        rentriFirLifecycleService.dichiaraTrasbordoParziale.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: {
+              codice: 'TRASBORDO_PARZIALE_SENZA_NUMERO_VIDIMATO',
+              message: 'Serve la scorta vidimata.',
+            },
+          }))
+        )
+        fixture.detectChanges()
+        compila()
+
+        component.confermaTrasbordoParziale()
+
+        expect(component['parzialeErrore']()).toBe('Serve la scorta vidimata.')
+        expect(component['parzialeDialogVisible']()).toBeTrue()
+        expect(component['tpQuantita']).toBe(40)
+        expect(component['parzialeInCorso']()).toBeFalse()
+      })
+    })
+
+    describe('legami origine <-> figlio', () => {
+      it("l'origine mostra i figli: quello non dichiarato ha l avviso «Trasbordo non dichiarato» e «Riprova»", () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
+          of({ origine: null, figli: [figlio(false)] })
+        )
+        fixture.detectChanges()
+
+        expect(el().querySelector(LEGAMI)).toBeTruthy()
+        expect(
+          el().querySelector('[data-testid="fir-detail-trasbordo-parziale-non-dichiarato"]')
+            ?.textContent
+        ).toContain('Trasbordo non dichiarato')
+        expect(el().querySelector(RIPROVA)).toBeTruthy()
+      })
+
+      it('un figlio dichiarato non ha «Riprova»', () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
+          of({ origine: null, figli: [figlio(true)] })
+        )
+        fixture.detectChanges()
+
+        expect(el().querySelector(LEGAMI)?.textContent).toContain('Trasbordo dichiarato')
+        expect(el().querySelector(RIPROVA)).toBeFalsy()
+      })
+
+      it('il figlio mostra da quale FIR nasce, con il collegamento e la causale', () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
+          of({
+            origine: { firId: 'fir-origine', numeroFir: 'BCDFGH00020ZD', causale: 'Guasto' },
+            figli: [],
+          })
+        )
+        fixture.detectChanges()
+
+        const origine = el().querySelector('[data-testid="fir-detail-trasbordo-parziale-origine"]')
+        expect(origine?.textContent).toContain('BCDFGH00020ZD')
+        expect(origine?.textContent).toContain('Guasto')
+        expect(
+          el()
+            .querySelector('[data-testid="fir-detail-trasbordo-parziale-origine-link"]')
+            ?.getAttribute('href')
+        ).toBe('/fir/fir-origine')
+      })
+
+      it('senza legami la sezione non compare', () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        fixture.detectChanges()
+        expect(el().querySelector(LEGAMI)).toBeFalsy()
+      })
+
+      it('legami non caricabili: nessuna sezione e nessun errore (caricamento silenzioso)', () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
+          throwError(() => ({ status: 500 }))
+        )
+        fixture.detectChanges()
+        expect(el().querySelector(LEGAMI)).toBeFalsy()
+      })
+
+      it('un VIEWER non carica i legami (nessuna chiamata)', () => {
+        preparaFirLegato('VIEWER', firLegato)
+        fixture.detectChanges()
+        expect(rentriFirLifecycleService.legamiTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
+      it('«Riprova» porta avanti LO STESSO figlio, mostra l esito e ricarica', () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        rentriFirLifecycleService.legamiTrasbordoParziale.and.returnValue(
+          of({ origine: null, figli: [figlio(false)] })
+        )
+        rentriFirLifecycleService.riprendiTrasbordoParziale.and.returnValue(esitoOk())
+        fixture.detectChanges()
+        const aggiungi = spyOn(messageService, 'add')
+
+        component.riprovaTrasbordoParziale(firLegato, 'fir-figlio')
+
+        expect(rentriFirLifecycleService.riprendiTrasbordoParziale).toHaveBeenCalledOnceWith(
+          'fir-1',
+          'fir-figlio'
+        )
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({ summary: 'Trasbordo parziale inviato a RENTRI' })
+        )
+        expect(component['parzialeInCorso']()).toBeFalse()
+        expect(firService.getFIRById).toHaveBeenCalledTimes(2)
+      })
+
+      it('«Riprova» fallita: avviso, il figlio resta da completare', () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        rentriFirLifecycleService.riprendiTrasbordoParziale.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: { codice: 'TRASBORDO_PARZIALE_IN_VERIFICA', message: 'Ancora in verifica.' },
+          }))
+        )
+        fixture.detectChanges()
+        const aggiungi = spyOn(messageService, 'add')
+
+        component.riprovaTrasbordoParziale(firLegato, 'fir-figlio')
+
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({ severity: 'warn', detail: 'Ancora in verifica.' })
+        )
+        expect(component['parzialeInCorso']()).toBeFalse()
+      })
+    })
+
+    describe('firma del trasbordo', () => {
+      it('il banner c e SOLO se l ente propone la firma E il trasbordo e nostro (storico)', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaTrasbordoParziale')
+        rentriFirLifecycleService.eventi.and.returnValue(of({ eventi: [eventoTrasbordo()] }))
+        fixture.detectChanges()
+
+        expect(el().querySelector(BANNER_FIRMA)).toBeTruthy()
+        expect(el().querySelector(BANNER_FIRMA)?.textContent).toContain('Guasto al mezzo')
+        expect(el().querySelector(FIRMA)).toBeTruthy()
+      })
+
+      it('l ente propone la firma ma il trasbordo non e nostro: nessun banner', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaTrasbordoParziale')
+        fixture.detectChanges()
+        expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+      })
+
+      it('trasbordo nostro ma l ente non propone la firma (gia firmata): nessun banner', () => {
+        preparaFirLegato('OPERATOR', firLegato)
+        rentriFirLifecycleService.eventi.and.returnValue(of({ eventi: [eventoTrasbordo()] }))
+        fixture.detectChanges()
+        expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+      })
+
+      it('trasbordo gia firmato (firma ACCETTATA piu recente): nessun banner', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaTrasbordoParziale')
+        rentriFirLifecycleService.eventi.and.returnValue(
+          of({
+            eventi: [
+              {
+                ...eventoTrasbordo(),
+                id: 'ev-firma',
+                operazione: 'AcquisizioneFirmaTrasbordoParziale',
+              },
+              eventoTrasbordo(),
+            ],
+          })
+        )
+        fixture.detectChanges()
+        expect(el().querySelector(BANNER_FIRMA)).toBeFalsy()
+      })
+
+      it('«Firma il trasbordo parziale» chiede la firma e ricarica', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaTrasbordoParziale')
+        rentriFirLifecycleService.firmaTrasbordoParziale.and.returnValue(
+          of({ esito: 'COMPLETATA' as const, statoFormulario: 'InserimentoAccettazione' })
+        )
+        fixture.detectChanges()
+
+        component.firmaTrasbordoParziale(firLegato)
+
+        expect(rentriFirLifecycleService.firmaTrasbordoParziale).toHaveBeenCalledOnceWith('fir-1')
+        expect(component['firmaInCorso']()).toBeFalse()
+        expect(firService.getFIRById).toHaveBeenCalledTimes(2)
+      })
+
+      it('firma rifiutata dal backend (non e il nostro): errore chiaro', () => {
+        preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaTrasbordoParziale')
+        rentriFirLifecycleService.firmaTrasbordoParziale.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: { message: 'Non risulta dichiarato dalla tua azienda.' },
+          }))
+        )
+        fixture.detectChanges()
+        const aggiungi = spyOn(messageService, 'add')
+
+        component.firmaTrasbordoParziale(firLegato)
+
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({
+            severity: 'error',
+            detail: 'Non risulta dichiarato dalla tua azienda.',
+          })
+        )
+      })
+    })
+
+    it('lo storico nomina il trasbordo parziale e la sua firma', () => {
+      preparaFirLegato('OPERATOR', firLegato)
+      fixture.detectChanges()
+      expect(component.etichettaEvento('TrasbordoParziale')).toBe('Trasbordo parziale dichiarato')
+      expect(component.etichettaEvento('AcquisizioneFirmaTrasbordoParziale')).toBe(
+        'Trasbordo parziale firmato'
       )
     })
   })

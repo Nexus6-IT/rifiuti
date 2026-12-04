@@ -27,6 +27,7 @@ import {
   IFIRRepository,
   FIRSearchFilters,
   OpzioniSalvataggioFir,
+  OpzioniEmissioneConNumerazione,
 } from '../../domain/fir/repositories/fir-repository.interface'
 import {
   IFIRModificaBozzaRepository,
@@ -54,6 +55,8 @@ import {
   STATO_RENTRI_ANNULLATO,
 } from '../../domain/fir/stati-fir'
 import { PrismaService } from './prisma.service'
+import { consumaProssimoDisponibileCon } from './rentri-scorta.repository'
+import { scortaRentriVuota } from '../../domain/rentri/scorta-rentri-vuota'
 import { PrismaSistemaService } from './prisma-sistema.service'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 
@@ -313,6 +316,9 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
       FROM firs
       WHERE tenant_id::text = ANY(${[...tenantAmmessi]}::text[])
         AND NOT bloccato_invio
+        -- FIR in viaggio P7: il figlio di un trasbordo parziale lo trasmette solo l'operazione del trasbordo
+        -- («Riprova»), in sequenza con la dichiarazione sull'origine: il recupero automatico lo salta.
+        AND rentri_trasbordo_origine_fir_id IS NULL
         AND ((
           rentri_sync_status = 'SYNCING'::rentri_sync_status
           AND (rentri_sync_avviato_at IS NULL OR rentri_sync_avviato_at < ${sogliaStallo})
@@ -399,6 +405,16 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
       tenant: { connect: { id: tenantId } },
       producerUser: { connect: { id: producerUserId } },
       ...(ritiroId ? { ritiro: { connect: { id_tenantId: { id: ritiroId, tenantId } } } } : {}),
+      // FIR in viaggio P7: il legame con l'origine nasce con il figlio (stessa transaction), mai in update.
+      ...(fir.trasbordoOrigine
+        ? {
+            trasbordoOrigine: {
+              connect: { id_tenantId: { id: fir.trasbordoOrigine.origineFirId, tenantId } },
+            },
+            rentriTrasbordoOrigineNumero: fir.trasbordoOrigine.origineNumero,
+            rentriTrasbordoCausale: fir.trasbordoOrigine.causale,
+          }
+        : {}),
     }
     if (transportersCreate.length > 0) {
       createData.transportersAggiuntivi = { create: transportersCreate }
@@ -722,7 +738,8 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
   async emettiConNumerazione(
     fir: FIR,
     anno: number,
-    applicaEmissione: (numeroProgressivo: string) => void
+    applicaEmissione: (numeroProgressivo: string) => void,
+    opzioni?: OpzioniEmissioneConNumerazione
   ): Promise<string> {
     // Stesso tenant che salvaCon scrive (toPersistence): fallback a produttoreId per i FIR legacy.
     const tenantId = fir.tenantId || fir.produttoreId
@@ -753,6 +770,18 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
           FROM firs
           WHERE tenant_id = ${tenantId}::uuid AND fir_number LIKE ${'FIR-' + anno + '-%'}`
         const numero = formattaNumeroFir(anno, (max_num ?? 0) + 1)
+
+        // Numero dell'ente (scorta vidimata): consumato nella stessa transaction, DOPO i controlli
+        // di stato (una corsa persa non consuma nulla) e PRIMA di applicare l'emissione. Se la
+        // scorta e' vuota o l'emissione fallisce, il rollback lascia il numero DISPONIBILE.
+        if (opzioni?.numeroVidimato) {
+          const consumato = await consumaProssimoDisponibileCon(tx, tenantId, {
+            numIscrSito: opzioni.numeroVidimato.numIscrSito,
+            codiceBlocco: opzioni.numeroVidimato.codiceBlocco,
+            firId: fir.id,
+          })
+          if (!consumato) throw scortaRentriVuota()
+        }
 
         // Un'eccezione del dominio qui annulla l'intera transaction.
         applicaEmissione(numero)

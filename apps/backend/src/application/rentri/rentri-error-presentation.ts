@@ -158,6 +158,15 @@ export function traduciErroreRentri(input: RentriErroreInput): RentriErrorePrese
         azione: 'VERIFICA_SU_RENTRI',
       }
 
+    case 'RENTRI_NUMERO_FIR_DIVERSO':
+      // L'ente ha creato il formulario con un numero diverso da quello inviato: nessun legame
+      // automatico (sarebbe una correzione silenziosa) e nessun «Riprova» (un doppione).
+      return {
+        messaggio:
+          'RENTRI ha creato il formulario con un numero diverso da quello vidimato inviato: il FIR non è stato collegato. Annulla sul portale RENTRI il formulario creato e poi annulla questo FIR e rifallo: non ritrasmettere, creeresti un doppione.',
+        azione: 'VERIFICA_SU_RENTRI',
+      }
+
     case 'RENTRI_TRASMISSIONE_INCERTA':
       // La POST è partita ma non sappiamo se RENTRI l'ha ricevuta (timeout, rete
       // caduta dopo l'invio): ritrasmettere alla cieca può creare un doppione.
@@ -211,7 +220,9 @@ export function traduciErroreRentri(input: RentriErroreInput): RentriErrorePrese
                   ? "La firma della sosta tecnica non si è completata sull'ente: puoi riprovare."
                   : operazione === 'TRASBORDO_TOTALE'
                     ? "La firma del trasbordo totale non si è completata sull'ente: puoi riprovare."
-                    : "L'operazione non si è completata sull'ente: puoi riprovare."
+                    : operazione === 'TRASBORDO_PARZIALE'
+                      ? "La firma del trasbordo parziale non si è completata sull'ente: puoi riprovare."
+                      : "L'operazione non si è completata sull'ente: puoi riprovare."
       return {
         messaggio,
         azione: 'RIPROVA',
@@ -299,6 +310,7 @@ function estraiTipoOperazioneFirma(
   | 'ANNOTAZIONE'
   | 'SOSTA_TECNICA'
   | 'TRASBORDO_TOTALE'
+  | 'TRASBORDO_PARZIALE'
   | undefined {
   if (!errorMessage) {
     return undefined
@@ -312,7 +324,8 @@ function estraiTipoOperazioneFirma(
     tipo === 'PARTENZA' ||
     tipo === 'ANNOTAZIONE' ||
     tipo === 'SOSTA_TECNICA' ||
-    tipo === 'TRASBORDO_TOTALE'
+    tipo === 'TRASBORDO_TOTALE' ||
+    tipo === 'TRASBORDO_PARZIALE'
     ? tipo
     : undefined
 }

@@ -4,6 +4,8 @@ import { RentriUnitaLocaleService } from '../../../infrastructure/rentri/rentri-
 import { LoggerService } from '../../../core/logger/logger.service'
 import { FIR, ParteFIR, TipoTratta } from '../../../domain/fir/aggregates/fir.aggregate'
 import { IDatiViaggioFirRepository } from '../dati-viaggio-fir.port'
+import { RentriScortaRepository } from '../../../infrastructure/persistence/rentri-scorta.repository'
+import { ITrasbordoParzialeRepository } from '../trasbordo-parziale.port'
 import { RisolutoreComuneIstat } from './risolutore-comune-istat'
 import { mappaNuovoFormulario } from './mappa-nuovo-formulario'
 import { DatoMancantePerRentriError, TipoTrasporto } from './mappa-parti'
@@ -31,10 +33,24 @@ export class CostruisciPayloadRentri {
     private readonly prisma: PrismaService,
     private readonly unitaLocale: RentriUnitaLocaleService,
     private readonly logger: LoggerService,
-    private readonly datiViaggio: IDatiViaggioFirRepository
+    private readonly datiViaggio: IDatiViaggioFirRepository,
+    /** Scorta vidimata: il numero consumato all'emissione entra nel corpo di creazione. */
+    private readonly scorta?: RentriScortaRepository,
+    /** FIR in viaggio P7: se il FIR e' il figlio di un trasbordo parziale, il corpo porta l'origine e non il produttore. */
+    private readonly trasbordi?: ITrasbordoParzialeRepository
   ) {
     this.logger.setContext('CostruisciPayloadRentri')
     this.risolutoreComune = new RisolutoreComuneIstat(this.prisma)
+  }
+
+  /**
+   * Numero dell'ente inviato (o da inviare) per il FIR: lo stesso che `costruisci` mette in
+   * `dati_partenza.numero_fir`. Serve alla verifica dell'esito quando il corpo non si ricostruisce
+   * (ripresa del polling). `null` = nessun numero inviato, lo assegna l'ente.
+   */
+  async numeroVidimatoInviato(firId: string, tenantId: string): Promise<string | null> {
+    const vidimato = await this.scorta?.trovaConsumatoDaFir(tenantId, firId)
+    return vidimato?.numeroFir ?? null
   }
 
   async costruisci(fir: FIR, tenantId: string): Promise<Record<string, unknown>> {
@@ -48,6 +64,9 @@ export class CostruisciPayloadRentri {
     }
 
     const produttore = await this.leggiRegistro('produttore', fir.produttore, tenantId)
+    // Figlio di un trasbordo parziale: `trasbordo_parziale_origine` e il produttore originario al posto di
+    // `produttore` (regola del contratto). Il produttore del figlio e' quello copiato dall'origine alla creazione.
+    const origine = await this.trasbordi?.leggiOrigine(tenantId, fir.id)
     const destinatario = await this.leggiRegistro('destinatario', fir.destinatario, tenantId)
     const trasportatore = await this.leggiRegistro('trasportatore', fir.trasportatore, tenantId)
 
@@ -58,9 +77,17 @@ export class CostruisciPayloadRentri {
     const rifiutoFir = fir.rifiuto
     const targaAutomezzo = fir.trasportatore?.targaVeicolo?.trim() ?? ''
 
+    // Numero dell'ente consumato dalla scorta all'emissione (stesso FIR = stesso numero a ogni
+    // nuovo tentativo di invio: la ricerca e' per firId, non un nuovo consumo). Senza, lo
+    // assegna l'ente (`numero_fir` e' opzionale nel contratto).
+    const vidimato = await this.scorta?.trovaConsumatoDaFir(tenantId, fir.id)
+
     return mappaNuovoFormulario(
       {
-        numIscrSito: sede.numIscrSito,
+        // Il numero appartiene al blocco della sede da cui e' stato consumato: se la principale
+        // e' cambiata dopo l'emissione, num_iscr_sito resta quello del numero (mai A con numero di B).
+        numIscrSito: vidimato?.numIscrSito ?? sede.numIscrSito,
+        numeroFir: vidimato?.numeroFir ?? null,
         provenienza: this.codiceProvenienza(fir),
         tipoTrasporto,
         caratteristichePericolo: rifiutoFir?.caratteristichePericolo ?? null,
@@ -89,11 +116,23 @@ export class CostruisciPayloadRentri {
                 dataOraInizioTrasporto: viaggio.dataTrasporto,
               }
             : null,
-        produttore: {
-          ragioneSociale: produttore.ragioneSociale,
-          partitaIVA: produttore.partitaIVA,
-          indirizzo: indirizzoDi(produttore),
-        },
+        produttore: origine
+          ? null
+          : {
+              ragioneSociale: produttore.ragioneSociale,
+              partitaIVA: produttore.partitaIVA,
+              indirizzo: indirizzoDi(produttore),
+            },
+        trasbordoParzialeOrigine: origine
+          ? {
+              numeroFirOrigine: origine.origineNumero,
+              produttoreOriginario: {
+                denominazione: produttore.ragioneSociale,
+                codiceFiscale: produttore.partitaIVA,
+              },
+              causale: origine.causale,
+            }
+          : null,
         destinatario: {
           ragioneSociale: destinatario.ragioneSociale,
           partitaIVA: destinatario.partitaIVA,

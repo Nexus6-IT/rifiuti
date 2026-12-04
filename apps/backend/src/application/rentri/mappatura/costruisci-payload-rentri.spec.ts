@@ -272,6 +272,115 @@ describe('CostruisciPayloadRentri', () => {
 
     await expect(servizio.costruisci(firFinto() as never, 'tenant-1')).rejects.toThrow(/registro/i)
   })
+
+  describe('figlio di un trasbordo parziale (FIR in viaggio P7)', () => {
+    const servizioFiglio = (origine: unknown) => {
+      const trasbordi = { leggiOrigine: jest.fn(async () => origine) }
+      const servizio = new CostruisciPayloadRentri(
+        prismaFinto() as never,
+        unitaLocale as never,
+        logger() as never,
+        datiViaggio,
+        undefined,
+        trasbordi as never
+      )
+      return { servizio, trasbordi }
+    }
+
+    it('con l origine: niente produttore, trasbordo_parziale_origine col produttore originario, contratto OK', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { validaNuovoFormulario } = require(ORACOLO)
+      const { servizio, trasbordi } = servizioFiglio({
+        origineFirId: 'fir-origine',
+        origineNumero: 'BCDFGH00020ZD',
+        causale: 'Guasto al mezzo',
+      })
+
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as {
+        dati_partenza: Record<string, unknown>
+      }
+
+      expect(trasbordi.leggiOrigine).toHaveBeenCalledWith('tenant-1', 'fir-1')
+      expect('produttore' in corpo.dati_partenza).toBe(false)
+      expect(corpo.dati_partenza.trasbordo_parziale_origine).toEqual({
+        numero_fir_origine: 'BCDFGH00020ZD',
+        produttore_originario: {
+          denominazione: 'Impresa Uno SRL',
+          codice_fiscale: '12345678903',
+        },
+        causale: 'Guasto al mezzo',
+      })
+      expect(validaNuovoFormulario(corpo)).toBeNull()
+    })
+
+    it('senza origine il corpo e quello di sempre (produttore presente, nessuna chiave nuova)', async () => {
+      const { servizio } = servizioFiglio(null)
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as {
+        dati_partenza: Record<string, unknown>
+      }
+      expect('produttore' in corpo.dati_partenza).toBe(true)
+      expect('trasbordo_parziale_origine' in corpo.dati_partenza).toBe(false)
+    })
+  })
+
+  describe('numero vidimato della scorta', () => {
+    const servizioConScorta = (consumato: { numeroFir: string; numIscrSito?: string } | null) => {
+      const scorta = { trovaConsumatoDaFir: jest.fn(async () => consumato) }
+      const servizio = new CostruisciPayloadRentri(
+        prismaFinto() as never,
+        unitaLocale as never,
+        logger() as never,
+        datiViaggio,
+        scorta as never
+      )
+      return { servizio, scorta }
+    }
+
+    it('il numero consumato dal FIR entra in dati_partenza.numero_fir e il contratto lo accetta', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { validaNuovoFormulario } = require(ORACOLO)
+      const { servizio, scorta } = servizioConScorta({ numeroFir: 'BCDFG 000042 L' })
+
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as {
+        dati_partenza: { numero_fir?: string }
+      }
+
+      expect(scorta.trovaConsumatoDaFir).toHaveBeenCalledWith('tenant-1', 'fir-1')
+      expect(corpo.dati_partenza.numero_fir).toBe('BCDFG 000042 L')
+      expect(validaNuovoFormulario(corpo)).toBeNull()
+    })
+
+    it('num_iscr_sito e quello della sede del numero consumato, non la principale attuale', async () => {
+      const { servizio } = servizioConScorta({
+        numeroFir: 'BCDFG 000042 L',
+        numIscrSito: 'SEDE-ORIGINALE',
+      })
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as any
+      expect(corpo.num_iscr_sito).toBe('SEDE-ORIGINALE')
+    })
+
+    it('senza numero consumato num_iscr_sito resta quello della principale', async () => {
+      const { servizio } = servizioConScorta(null)
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as any
+      expect(corpo.num_iscr_sito).toBe('OP1234ABC000001-AB0001')
+    })
+
+    it('FIR senza numero consumato (MANUALE, importato): nessun numero_fir, lo assegna l ente', async () => {
+      const { servizio } = servizioConScorta(null)
+      const corpo = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as {
+        dati_partenza: Record<string, unknown>
+      }
+      expect('numero_fir' in corpo.dati_partenza).toBe(false)
+    })
+
+    it('un nuovo tentativo di invio ricostruisce lo STESSO numero (nessun secondo consumo)', async () => {
+      const { servizio, scorta } = servizioConScorta({ numeroFir: 'BCDFG 000042 L' })
+      const a = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as any
+      const b = (await servizio.costruisci(firFinto() as never, 'tenant-1')) as any
+      expect(a.dati_partenza.numero_fir).toBe(b.dati_partenza.numero_fir)
+      expect(scorta.trovaConsumatoDaFir).toHaveBeenCalledTimes(2)
+    })
+  })
 })
 
 const ORACOLO = '../../../../../../tools/rentri-fake/src/dominio/nuovo-formulario'

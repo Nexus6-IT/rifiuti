@@ -90,13 +90,29 @@ export class PushEndpointDto {
   @MaxLength(2000, { message: 'L’indirizzo di notifica non è valido.' })
   @Matches(/^https:\/\//, { message: 'L’indirizzo di notifica non è valido.' })
   endpoint!: string
+
+  @ApiPropertyOptional({
+    enum: ['campo', 'ufficio'],
+    description: 'Chi si sottoscrive: app autisti (predefinito) o frontend d’ufficio sul telefono',
+  })
+  @IsOptional()
+  @IsIn(['campo', 'ufficio'], { message: 'Il canale di notifica non è valido.' })
+  canale?: 'campo' | 'ufficio'
 }
 
-/** Corpo di `PUT /push/preferenze`. */
+/** Corpo di `PUT /push/preferenze`: cambiano solo i campi indicati (almeno uno). */
 export class PushPreferenzeDto {
-  @ApiProperty({ description: 'Avvisami quando il mio giro cambia' })
+  @ApiPropertyOptional({ description: 'Avvisami quando il mio giro cambia' })
+  @IsOptional()
   @IsBoolean({ message: 'La preferenza non è valida.' })
-  giroModificato!: boolean
+  giroModificato?: boolean
+
+  @ApiPropertyOptional({
+    description: 'Avvisami degli esiti da riconciliare e delle voci critiche (amministratori)',
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'La preferenza non è valida.' })
+  avvisiUfficio?: boolean
 }
 
 /**

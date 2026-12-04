@@ -229,3 +229,87 @@ export function mappaTrasbordoTotale(input: TrasbordoTotaleInput): TrasbordoTota
     presa_in_carico: mappaDatiTrasportoTerrestre(input.presaInCarico),
   }
 }
+
+/**
+ * Pattern di `numero_fir` del contratto (stesso di `DatiPartenzaModel.numero_fir`): 4-6 consonanti, progressivo,
+ * 1-2 consonanti, con separatori ammessi fra le tre parti.
+ */
+export const PATTERN_NUMERO_FIR_RENTRI =
+  /^([BCDFGHJKLMNPQRSTVWXYZ]{4,6})[ \t-/_]*([0-9]+)[ \t-/_]*([BCDFGHJKLMNPQRSTVWXYZ]{1,2})$/
+
+/** Limite del contratto (`DatiTrasbordoParzialeModel.causale`, `maxLength`). */
+export const LIMITE_CAUSALE_TRASBORDO = 1000
+
+/** `DatiTrasbordoParzialeModel`. */
+export interface TrasbordoParzialeRentri {
+  numero_fir: string
+  trasportatore: { denominazione: string; codice_fiscale: string; numero_iscrizione_albo?: string }
+  quantita_residua: QuantitaRentri
+  causale: string
+}
+
+export interface TrasbordoParzialeInput {
+  /** Numero FIR del formulario FIGLIO, in cui viene trasbordato parzialmente il rifiuto. */
+  numeroFirFiglio: string
+  /** Snapshot del trasportatore che prende in carico il rifiuto trasbordato. */
+  trasportatore: {
+    ragioneSociale: string
+    /** P.IVA, oppure `''` per un privato che ha solo il codice fiscale. */
+    partitaIva: string
+    codiceFiscale?: string | null
+    numeroIscrizioneAlbo?: string | null
+  }
+  /** Quantita' che resta sul formulario d'origine, nell'unita' del FIR (`kg`, `litri`, `t`). */
+  quantitaResidua: { valore: number; unitaMisura: string }
+  causale: string
+}
+
+/**
+ * Corpo di `POST /{numero_fir}/trasbordo-parziale` sul formulario d'ORIGINE. Il modello del trasportatore
+ * (`DatiTrasportatoreTrasbordoModel`) NON ha il tipo di trasporto, a differenza di quello del trasbordo totale:
+ * cosi' com'e' nel contratto. Il numero del figlio non si «aggiusta»: se non rispetta il pattern si rifiuta.
+ */
+export function mappaTrasbordoParziale(input: TrasbordoParzialeInput): TrasbordoParzialeRentri {
+  const numero = pulisci(input.numeroFirFiglio)
+  if (!PATTERN_NUMERO_FIR_RENTRI.test(numero)) {
+    throw new DatoMancantePerRentriError(
+      'trasbordo parziale',
+      'numero_fir',
+      numero === ''
+        ? 'manca il numero del formulario figlio'
+        : `il numero "${numero}" non rispetta il formato del contratto RENTRI`
+    )
+  }
+  const causale = pulisci(input.causale)
+  if (causale === '') {
+    throw new DatoMancantePerRentriError('trasbordo parziale', 'causale')
+  }
+  if (causale.length > LIMITE_CAUSALE_TRASBORDO) {
+    throw new DatoMancantePerRentriError(
+      'trasbordo parziale',
+      'causale',
+      `al massimo ${LIMITE_CAUSALE_TRASBORDO} caratteri`
+    )
+  }
+
+  const t = input.trasportatore
+  // Riusa la normalizzazione (CF/P.IVA, Albo) del trasbordo totale; il tipo di trasporto serve solo al suo
+  // modello e qui non si invia.
+  const { tipo_trasporto: _tipo, ...trasportatore } = mappaTrasportatore(
+    {
+      ragioneSociale: pulisci(t.ragioneSociale),
+      partitaIVA: pulisci(t.partitaIva) || pulisci(t.codiceFiscale),
+      numeroIscrizione: t.numeroIscrizioneAlbo,
+    },
+    'Terrestre'
+  )
+  return {
+    numero_fir: numero,
+    trasportatore,
+    quantita_residua: traduciQuantita(
+      input.quantitaResidua.valore,
+      input.quantitaResidua.unitaMisura
+    ),
+    causale,
+  }
+}

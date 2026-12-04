@@ -77,6 +77,18 @@ describe('traduciErroreRentri', () => {
     })
   })
 
+  it('numero restituito diverso da quello inviato (RENTRI_NUMERO_FIR_DIVERSO): verificare sul portale, nessun riprova', () => {
+    const risultato = traduciErroreRentri({
+      errorCode: 'RENTRI_NUMERO_FIR_DIVERSO',
+      errorMessage: 'numeri diversi',
+    })
+
+    expect(risultato.azione).toBe('VERIFICA_SU_RENTRI')
+    expect(risultato.messaggio).toContain('numero diverso')
+    expect(risultato.messaggio).toContain('doppione')
+    expect(risultato.messaggio).toContain('Annulla sul portale')
+  })
+
   it('trasmissione incerta (RENTRI_TRASMISSIONE_INCERTA): controllare sul portale, poi ritrasmettere o collegare', () => {
     const risultato = traduciErroreRentri({ errorCode: 'RENTRI_TRASMISSIONE_INCERTA' })
 
@@ -254,6 +266,19 @@ describe('traduciErroreRentri', () => {
 
     expect(risultato.messaggio).toBe(
       "La firma del trasbordo totale non si è completata sull'ente: puoi riprovare."
+    )
+    expect(risultato.azione).toBe('RIPROVA')
+  })
+
+  it('firma rifiutata (FIRMA_RENTRI_RIFIUTATA, TRASBORDO_PARZIALE): nomina il trasbordo parziale, propone «Riprova»', () => {
+    const risultato = traduciErroreRentri({
+      errorCode: 'FIRMA_RENTRI_RIFIUTATA',
+      errorMessage:
+        "L'ente ha rifiutato la firma del formulario 123: l'operazione TRASBORDO_PARZIALE NON è stata completata. Dettaglio della validazione RENTRI: []",
+    })
+
+    expect(risultato.messaggio).toBe(
+      "La firma del trasbordo parziale non si è completata sull'ente: puoi riprovare."
     )
     expect(risultato.azione).toBe('RIPROVA')
   })

@@ -495,6 +495,14 @@ model FIR {
   /// Copia SEPARATA di quantita' e targa accettate dall'ente (JSON); le colonne firmate non si riscrivono dopo l'emissione.
   rentriDichiarato     Json?    @map("rentri_dichiarato")
 
+  /// FIR in viaggio P7: se questo FIR e' il FIGLIO di un trasbordo parziale, il FIR d'origine, il suo numero RENTRI
+  /// (`numero_fir_origine` del corpo di creazione) e la causale. Tutti nullable e fuori dall'hash di integrita' e
+  /// dal documento firmato (stesso criterio di `counterpart_sede_id`). Il legame vale dal momento della creazione
+  /// del figlio, prima di qualunque chiamata all'ente.
+  rentriTrasbordoOrigineFirId  String? @map("rentri_trasbordo_origine_fir_id") @db.Uuid
+  rentriTrasbordoOrigineNumero String? @map("rentri_trasbordo_origine_numero") @db.VarChar(50)
+  rentriTrasbordoCausale       String? @map("rentri_trasbordo_causale") @db.VarChar(1000)
+
   rentriSyncStatus        RENTRISyncStatus @default(PENDING) @map("rentri_sync_status")
   // DEPRECATO: nonostante il nome, in pratica avrebbe dovuto contenere il
   // transazione_id della trasmissione (identificativo tecnico della singola
@@ -596,6 +604,10 @@ model FIR {
   sessioniFirmaRentri FirSessioneFirmaRentri[]
   eventiRentri        FirEventoRentri[]
 
+  /// FIR in viaggio P7: origine di questo FIR (se e' figlio di un trasbordo parziale) e figli che ne derivano.
+  trasbordoOrigine FIR?  @relation("TrasbordoParziale", fields: [rentriTrasbordoOrigineFirId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_trasbordo_origine_fkey")
+  trasbordiFigli   FIR[] @relation("TrasbordoParziale")
+
   // Trasportatori aggiuntivi per trasporto intermodale (oltre al trasportatore
   // principale inline Campo 4): N tratte ordinate (terrestre/ferroviaria/
   // marittima), ognuna con proprio snapshot anagrafico immutabile.
@@ -646,6 +658,7 @@ model FIR {
   // FIR SYNCED, ordinati per "meno recentemente verificato" (NULL prima).
   @@index([tenantId, rentriSyncStatus, rentriLastReconciledAt])
   @@index([tenantId, ritiroId], map: "firs_tenant_ritiro_idx")
+  @@index([tenantId, rentriTrasbordoOrigineFirId], map: "firs_tenant_trasbordo_origine_idx")
   @@map("firs")
 }
 
@@ -4909,6 +4922,8 @@ model SottoscrizionePush {
   tenantId      String    @map("tenant_id") @db.Uuid
   utenteId      String    @map("utente_id") @db.Uuid
   endpoint      String
+  /// `campo` = app degli autisti, `ufficio` = amministratore sul telefono (P8). Decide quale avviso riceve il dispositivo.
+  canale        String    @default("campo")
   creataIl      DateTime  @default(now()) @map("creata_il") @db.Timestamptz(3)
   ultimoInvioIl DateTime? @map("ultimo_invio_il") @db.Timestamptz(3)
 
@@ -4925,6 +4940,8 @@ model PreferenzaPush {
   tenantId       String   @map("tenant_id") @db.Uuid
   utenteId       String   @map("utente_id") @db.Uuid
   giroModificato Boolean  @default(true) @map("giro_modificato")
+  /// Avvisi d'ufficio (P8): esiti «da riconciliare» e voci critiche del cruscotto.
+  avvisiUfficio  Boolean  @default(true) @map("avvisi_ufficio")
   aggiornataIl   DateTime @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
