@@ -116,6 +116,7 @@ export class RentriCopieController {
 
   /** Le copie del FIR e che cosa puo' farne l'azienda. Solo dati locali: nessuna chiamata all'ente. */
   @Get('fir/:id/copie')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
   @ApiOperation({ summary: 'Copie digitali del FIR e azioni possibili' })
   @ApiResponse({ status: 200, description: 'Copie per ruolo, puoRestituire, ruoli da confermare' })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })
@@ -133,6 +134,7 @@ export class RentriCopieController {
 
   /** Le copie ancora da confermare dell'azienda, su tutti i FIR (dai dati locali). */
   @Get('copie/da-confermare')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
   @ApiOperation({ summary: 'Copie digitali ancora da confermare, su tutti i FIR' })
   @ApiResponse({ status: 200, description: 'Elenco, anche vuoto' })
   async daConfermare(@TenantId() tenantId: string): Promise<CopiaDaConfermareVista[]> {

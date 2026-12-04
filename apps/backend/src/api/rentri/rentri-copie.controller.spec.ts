@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common'
 import { RentriCopieController } from './rentri-copie.controller'
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
 
@@ -173,5 +174,16 @@ describe('RentriCopieController', () => {
       .catch(x => x)
     expect(e).toBeInstanceOf(BadRequestException)
     expect(e.message).toBe('Ruolo non valido')
+  })
+
+  it('le GET di sola lettura locale ammettono il VIEWER, le scritture no', () => {
+    const ruoli = (metodo: keyof RentriCopieController) =>
+      Reflect.getMetadata(ROLES_KEY, RentriCopieController.prototype[metodo] as any)
+    expect(ruoli('copieDelFir')).toContain('VIEWER')
+    expect(ruoli('daConfermare')).toContain('VIEWER')
+    for (const m of ['aggiorna', 'restituisci', 'conferma'] as const) {
+      expect(ruoli(m)).toBeUndefined() // eredita la classe: senza VIEWER
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, RentriCopieController)).not.toContain('VIEWER')
   })
 })
