@@ -152,6 +152,9 @@ model Tenant {
   rapportiRiconciliazione  RapportoRiconciliazione[]
   campioniRiconciliazione  CampioneRiconciliazione[]
   verbaliRiconciliazione   VerbaleRiconciliazione[]
+  archiviImportati         ArchivioImportato[]
+  righeArchivioImportato   RigaArchivioImportato[]
+  documentiArchivioImportato DocumentoArchivioImportato[]
   lettureAgentePesa     LetturaPesa[]
   abbinamentiCaricoScarico AbbinamentoCaricoScarico[]
   madre                 Tenant?                  @relation("GruppoAziende", fields: [parentTenantId], references: [id], onDelete: Restrict)
@@ -5305,6 +5308,8 @@ enum AmbitoLottoImport {
   REGISTRO
   GIACENZE
   FIR
+  /// I11: anni precedenti al taglio, sola consultazione (migration `20261204180000`).
+  ARCHIVIO
 
   @@map("ambito_lotto_import")
 }
@@ -5354,6 +5359,7 @@ model LottoImport {
   destinatariImportati     Destinatario[]
   automezziImportati       Automezzo[]
   giacenzeImportate        GiacenzaIniziale[]
+  archiviImportati         ArchivioImportato[]
 
   @@unique([id, tenantId], map: "lotti_import_id_tenant_id_key")
   @@index([tenantId], map: "lotti_import_tenant_id_idx")
@@ -5540,4 +5546,81 @@ model FirEventoRentri {
   @@unique([id, tenantId], map: "fir_eventi_rentri_id_tenant_id_key")
   @@index([tenantId, firId, createdAt], map: "fir_eventi_rentri_fir_idx")
   @@map("fir_eventi_rentri")
+}
+
+/// Import gestionale precedente, I11 (piano import 4.3): archivio di un anno precedente al taglio, in sola
+/// consultazione. Una riga per azienda e archivio d'origine (`WW<ditta><anno>`), portata da un lotto di
+/// ambito ARCHIVIO. Insert-only (trigger e privilegi nella migration `20261204180100_archivio_importato`):
+/// nessun movimento vivo, nessuna giacenza, nessun legame col registro corrente.
+model ArchivioImportato {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  lottoImportId String   @map("lotto_import_id") @db.Uuid
+  archivio      String   @db.VarChar(10)
+  anno          Int
+  hashPacchetto String   @map("hash_pacchetto") @db.Char(64)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "archivi_importati_tenant_fkey")
+  lotto  LottoImport @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "archivi_importati_lotto_import_fkey")
+
+  righe     RigaArchivioImportato[]
+  documenti DocumentoArchivioImportato[]
+
+  @@unique([id, tenantId], map: "archivi_importati_id_tenant_id_key")
+  @@unique([tenantId, archivio], map: "archivi_importati_tenant_archivio_key")
+  @@index([tenantId], map: "archivi_importati_tenant_id_idx")
+  @@map("archivi_importati")
+}
+
+/// I11: una riga decodificata di una tabella sorgente (MOVIMENTI, FORMULARI, REN_REGISTRAZIONI,
+/// GIACENZE_FINE_ANNO, MUDAZ, MUDTERZI). I campi di ricerca sono colonne; la riga intera, decodificata,
+/// sta in `dati`. Insert-only.
+model RigaArchivioImportato {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  archivioId  String    @map("archivio_id") @db.Uuid
+  tabella     String    @db.VarChar(30)
+  cod         String    @db.VarChar(80)
+  data        DateTime? @db.Date
+  protocollo  String?   @db.VarChar(40)
+  registro    String?   @db.VarChar(20)
+  cer         String?   @db.VarChar(12)
+  causale     String?   @db.VarChar(20)
+  quantitaKg  Decimal?  @map("quantita_kg") @db.Decimal(18, 3)
+  controparte String?   @db.VarChar(200)
+  dati        Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "righe_archivio_importato_tenant_fkey")
+  archivio ArchivioImportato @relation(fields: [archivioId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "righe_archivio_importato_archivio_fkey")
+
+  @@unique([archivioId, tabella, cod], map: "righe_archivio_importato_chiave_key")
+  @@index([tenantId], map: "righe_archivio_importato_tenant_id_idx")
+  @@index([archivioId, tabella, data, protocollo], map: "righe_archivio_importato_data_idx")
+  @@index([archivioId, tabella, cer], map: "righe_archivio_importato_cer_idx")
+  @@map("righe_archivio_importato")
+}
+
+/// I11: file forniti dal cliente (MUD telematici, ricevute), NON ricostruiti. Il contenuto sta nella riga
+/// (niente storage a oggetti nel progetto, come i verbali dell'I8) con impronta SHA-256. Insert-only.
+model DocumentoArchivioImportato {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  archivioId      String   @map("archivio_id") @db.Uuid
+  tipo            String   @db.VarChar(20)
+  annoRiferimento Int?     @map("anno_riferimento")
+  nomeFile        String   @map("nome_file") @db.VarChar(255)
+  mime            String   @db.VarChar(100)
+  dimensione      Int
+  sha256          String   @db.Char(64)
+  contenuto       Bytes
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "documenti_archivio_importato_tenant_fkey")
+  archivio ArchivioImportato @relation(fields: [archivioId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "documenti_archivio_importato_archivio_fkey")
+
+  @@unique([archivioId, sha256], map: "documenti_archivio_importato_sha256_key")
+  @@index([tenantId], map: "documenti_archivio_importato_tenant_id_idx")
+  @@map("documenti_archivio_importato")
 }

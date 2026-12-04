@@ -105,6 +105,10 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'RapportoRiconciliazione',
   'CampioneRiconciliazione',
   'VerbaleRiconciliazione',
+  // Archivio degli anni precedenti dell'import (I11): sola consultazione, dato dell'azienda.
+  'ArchivioImportato',
+  'RigaArchivioImportato',
+  'DocumentoArchivioImportato',
   // Abbinamenti carico-scarico (4.6): dato dell'azienda.
   'AbbinamentoCaricoScarico',
   // Tabelle di fatturazione (Fase 4 pezzo 1): dato dell'azienda.
