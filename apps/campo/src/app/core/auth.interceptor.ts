@@ -1,4 +1,4 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
@@ -6,6 +6,12 @@ import { SessioneService } from './sessione.service';
 
 const conBearer = (req: HttpRequest<unknown>, token: string | null) =>
   token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
+
+/**
+ * Per le schede di sola consultazione: un 401 non rinnova il token e non chiude la sessione, l'errore
+ * arriva al chiamante (che mostra «non disponibile»). Le API di lavoro non lo usano.
+ */
+export const SENZA_FINE_SESSIONE = new HttpContextToken<boolean>(() => false);
 
 /**
  * Aggiunge il Bearer alle chiamate `/api/`. Su 401 rinnova il token e ritenta UNA volta; se il
@@ -25,7 +31,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
   return next(conBearer(req, sessione.accessToken())).pipe(
     catchError((e: unknown) => {
-      if (!(e instanceof HttpErrorResponse) || e.status !== 401) return throwError(() => e);
+      if (!(e instanceof HttpErrorResponse) || e.status !== 401 || req.context.get(SENZA_FINE_SESSIONE))
+        return throwError(() => e);
       return sessione.rinnova().pipe(
         catchError((er: unknown) =>
           er instanceof HttpErrorResponse && (er.status === 401 || er.status === 403)

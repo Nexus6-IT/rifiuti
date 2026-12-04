@@ -19,3 +19,22 @@ export async function pushNonDisponibile(page: Page): Promise<void> {
     })
   )
 }
+
+/**
+ * La scheda «Firma RENTRI» (C1) legge `GET /api/v1/campo/credenziale-firma` a ogni apertura del giro.
+ * Le spec che non la provano la simulano comunque: senza, la richiesta arriva al backend vero con un
+ * token finto. Con `origine` si sceglie cosa risponde il server; con la rete spenta la richiesta cade.
+ */
+export async function firmaSimulata(
+  page: Page,
+  origine: 'PERSONA' | 'AZIENDA' | 'NESSUNA' = 'AZIENDA',
+  verificataIl: string | null = null
+): Promise<void> {
+  await page.context().route('**/api/v1/campo/credenziale-firma', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ origine, verificataIl }),
+    })
+  )
+}

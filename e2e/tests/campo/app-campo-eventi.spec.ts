@@ -1,5 +1,5 @@
 import { test, expect, devices, type Page, type Route } from '@playwright/test'
-import { pushNonDisponibile } from '../../utils/campo-push'
+import { firmaSimulata, pushNonDisponibile } from '../../utils/campo-push'
 
 /**
  * E2E - App campo P4 (esiti dal campo) su viewport telefono, con la rete che va e viene.
@@ -132,6 +132,7 @@ async function esitoNonEseguito(page: Page, ritiroNome: string, motivo: string) 
 
 test.beforeEach(async ({ page }) => {
   await pushNonDisponibile(page)
+  await firmaSimulata(page)
 })
 
 test.describe('App campo P4: esiti con la rete che va e viene', () => {

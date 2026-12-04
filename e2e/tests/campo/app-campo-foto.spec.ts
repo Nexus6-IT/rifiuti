@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { deflateSync } from 'node:zlib'
 import { test, expect, devices, type Page, type Route } from '@playwright/test'
-import { pushNonDisponibile } from '../../utils/campo-push'
+import { firmaSimulata, pushNonDisponibile } from '../../utils/campo-push'
 
 /**
  * E2E - App campo P5 (foto e posizione al momento dell'esito) su viewport telefono.
@@ -274,6 +274,7 @@ const apriEsito = async (page: Page) => {
 
 test.beforeEach(async ({ page }) => {
   await pushNonDisponibile(page)
+  await firmaSimulata(page)
 })
 
 test.describe('App campo P5: foto e posizione', () => {

@@ -1,6 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom, timeout } from 'rxjs';
+import { SENZA_FINE_SESSIONE } from './auth.interceptor';
 import { StatoRete } from './stato-rete';
 
 const API = '/api/v1/campo/credenziale-firma';
@@ -33,7 +34,9 @@ export class CredenzialeFirmaService {
     try {
       const r = await firstValueFrom(
         this.http
-          .get<{ origine: OrigineFirma; verificataIl: string | null }>(API)
+          .get<{ origine: OrigineFirma; verificataIl: string | null }>(API, {
+            context: new HttpContext().set(SENZA_FINE_SESSIONE, true),
+          })
           .pipe(timeout(TIMEOUT_RETE_MS)),
       );
       this._scheda.set({ stato: 'ok', origine: r.origine, verificataIl: r.verificataIl ?? null });
