@@ -2,7 +2,13 @@ import { eventoDaEsitoFirma } from './evento-da-esito-firma'
 import { registraEventoFirRentri } from './registra-evento-fir-rentri'
 
 const logger: any = { error: jest.fn() }
-const base: any = { tenantId: 't', firId: 'f', operazione: 'FirmaPartenza', transazioneId: null, utenteId: 'u' }
+const base: any = {
+  tenantId: 't',
+  firId: 'f',
+  operazione: 'FirmaPartenza',
+  transazioneId: null,
+  utenteId: 'u',
+}
 
 describe('storico delle firme: credenziale personale (C1)', () => {
   it('la firma con credenziale personale porta origine e id persona nel payload', async () => {
@@ -47,7 +53,7 @@ describe('storico delle firme: credenziale personale (C1)', () => {
     })
   })
 
-  it('credenziale dell\'azienda: l\'evento e il payload restano invariati', async () => {
+  it("credenziale dell'azienda: l'evento e il payload restano invariati", async () => {
     const registra = jest.fn().mockResolvedValue({})
 
     await registraEventoFirRentri({ registra } as any, logger, {

@@ -68,8 +68,13 @@ export class CredenzialiPersonaController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Collega la credenziale di una persona, dopo la verifica presso l’ente' })
-  @ApiResponse({ status: 409, description: 'CREDENZIALE_PERSONA_GIA_ATTIVA o CREDENZIALE_PERSONA_IN_USO' })
+  @ApiOperation({
+    summary: 'Collega la credenziale di una persona, dopo la verifica presso l’ente',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'CREDENZIALE_PERSONA_GIA_ATTIVA o CREDENZIALE_PERSONA_IN_USO',
+  })
   @ApiResponse({
     status: 422,
     description: 'CREDENZIALE_PERSONA_DIFFORME, _NON_ATTIVA o _NON_TROVATA',
@@ -116,7 +121,9 @@ export class CredenzialiPersonaController {
 
   @Post(':id/verifica')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Rilegge lo stato presso l’ente (la revoca da sola se non e’ piu’ attiva)' })
+  @ApiOperation({
+    summary: 'Rilegge lo stato presso l’ente (la revoca da sola se non e’ piu’ attiva)',
+  })
   async verifica(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const tenantId = requireRequestTenantId(req)
     await richiediRuoloEffettivo(this.membership, req.user, tenantId, RUOLI_AMMINISTRATIVI)

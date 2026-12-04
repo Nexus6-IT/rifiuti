@@ -78,7 +78,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
   }
   const cfDi = async (utenteId: string) =>
     (await owner.user.findUniqueOrThrow({ where: { id: utenteId } })).fiscalCode
-  const enteOk = async (utenteId: string, extra: Partial<Extract<EsitoStatoCredenzialiFirma, { esito: 'TROVATA' }>> = {}) => {
+  const enteOk = async (
+    utenteId: string,
+    extra: Partial<Extract<EsitoStatoCredenzialiFirma, { esito: 'TROVATA' }>> = {}
+  ) => {
     esitoEnte = {
       esito: 'TROVATA',
       userName: await cfDi(utenteId),
@@ -91,7 +94,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
   const log = (a: AziendaCampo, action: string) =>
     owner.activityLog.findMany({ where: { tenantId: a.t, action } })
   const righe = (a: AziendaCampo) =>
-    owner.credenzialeFirmaPersona.findMany({ where: { tenantId: a.t }, orderBy: { creataIl: 'asc' } })
+    owner.credenzialeFirmaPersona.findMany({
+      where: { tenantId: a.t },
+      orderBy: { creataIl: 'asc' },
+    })
 
   beforeAll(async () => {
     app = creaPrismaServiceApplicativo()
@@ -116,7 +122,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
   })
 
   describe('registra', () => {
-    it('verifica presso l\'ente, salva e scrive l\'audit senza codice fiscale ne codice completo', async () => {
+    it("verifica presso l'ente, salva e scrive l'audit senza codice fiscale ne codice completo", async () => {
       const a = await azienda()
       await enteOk(a.utente1)
       const id = codice()
@@ -154,7 +160,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       ).rejects.toBeInstanceOf(CredenzialePersonaDifformeError)
     })
 
-    it('stato non Attivo presso l\'ente: 422 non attiva', async () => {
+    it("stato non Attivo presso l'ente: 422 non attiva", async () => {
       const a = await azienda()
       await enteOk(a.utente1, { stato: 'Inattivo' })
       await expect(
@@ -162,9 +168,13 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       ).rejects.toBeInstanceOf(CredenzialePersonaNonAttivaError)
     })
 
-    it('codice sconosciuto o rifiutato dall\'ente: 422 non trovata', async () => {
+    it("codice sconosciuto o rifiutato dall'ente: 422 non trovata", async () => {
       const a = await azienda()
-      for (const esito of [{ esito: 'NON_TROVATA' }, { esito: 'NON_CONSENTITA' }, { esito: 'NON_VALIDA' }] as const) {
+      for (const esito of [
+        { esito: 'NON_TROVATA' },
+        { esito: 'NON_CONSENTITA' },
+        { esito: 'NON_VALIDA' },
+      ] as const) {
         esitoEnte = esito
         await expect(
           servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
@@ -182,7 +192,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       expect(await righe(a)).toHaveLength(0)
     })
 
-    it('formato del codice errato: dati non validi, senza chiamare l\'ente', async () => {
+    it("formato del codice errato: dati non validi, senza chiamare l'ente", async () => {
       const a = await azienda()
       await expect(
         servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: 'corto' })
@@ -199,7 +209,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       ).rejects.toBeInstanceOf(CredenzialePersonaGiaAttivaError)
     })
 
-    it('stesso codice attivo su un\'altra persona: 409 in uso', async () => {
+    it("stesso codice attivo su un'altra persona: 409 in uso", async () => {
       const a = await azienda()
       const id = codice()
       await enteOk(a.utente1)
@@ -210,7 +220,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       ).rejects.toBeInstanceOf(CredenzialePersonaInUsoError)
     })
 
-    it('utente di un\'altra azienda: non trovato', async () => {
+    it("utente di un'altra azienda: non trovato", async () => {
       const a = await azienda()
       const b = await azienda()
       await enteOk(b.utente1)
@@ -236,9 +246,14 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
     it('rotazione atomica: la vecchia REVOCATA «sostituita», la nuova ATTIVA con sostituisce_id', async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const prima = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const prima = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
 
-      const nuova = await servizio().sostituisci(a.t, a.admin, prima.id, { credentialsId: codice() })
+      const nuova = await servizio().sostituisci(a.t, a.admin, prima.id, {
+        credentialsId: codice(),
+      })
 
       const r = await righe(a)
       expect(r.map(x => x.stato)).toEqual(['REVOCATA', 'ATTIVA'])
@@ -250,7 +265,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
     it('se la nuova non passa la verifica, la vecchia resta attiva', async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const prima = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const prima = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
       await enteOk(a.utente1, { stato: 'Revocato' })
 
       await expect(
@@ -260,13 +278,16 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       expect((await righe(a)).map(x => x.stato)).toEqual(['ATTIVA'])
     })
 
-    it('un codice gia attivo su un\'altra persona annulla tutta la rotazione', async () => {
+    it("un codice gia attivo su un'altra persona annulla tutta la rotazione", async () => {
       const a = await azienda()
       const altro = codice()
       await enteOk(a.utente2)
       await servizio().registra(a.t, a.admin, { utenteId: a.utente2, credentialsId: altro })
       await enteOk(a.utente1)
-      const prima = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const prima = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
 
       await expect(
         servizio().sostituisci(a.t, a.admin, prima.id, { credentialsId: altro })
@@ -279,7 +300,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
     it('su una credenziale revocata: 409', async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const prima = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const prima = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
       await servizio().revoca(a.t, a.admin, prima.id, 'prova')
       await expect(
         servizio().sostituisci(a.t, a.admin, prima.id, { credentialsId: codice() })
@@ -291,7 +315,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
     it('revoca con motivo e audit; e idempotente (nessun secondo audit)', async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const c = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const c = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
 
       const v1 = await servizio().revoca(a.t, a.admin, c.id, 'telefono perso')
       const v2 = await servizio().revoca(a.t, a.admin, c.id, 'altro')
@@ -303,20 +330,26 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       expect(chiamate).toHaveLength(1)
     })
 
-    it('id di un\'altra azienda: non trovata', async () => {
+    it("id di un'altra azienda: non trovata", async () => {
       const a = await azienda()
       const b = await azienda()
       await enteOk(b.utente1)
-      const c = await servizio().registra(b.t, b.admin, { utenteId: b.utente1, credentialsId: codice() })
+      const c = await servizio().registra(b.t, b.admin, {
+        utenteId: b.utente1,
+        credentialsId: codice(),
+      })
       await expect(servizio().revoca(a.t, a.admin, c.id)).rejects.toBeInstanceOf(
         CredenzialePersonaNonTrovataError
       )
     })
 
-    it('dopo la revoca la persona ne puo collegare un\'altra', async () => {
+    it("dopo la revoca la persona ne puo collegare un'altra", async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const c = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const c = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
       await servizio().revoca(a.t, a.admin, c.id)
       await expect(
         servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
@@ -325,10 +358,13 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
   })
 
   describe('verificaOra', () => {
-    it('ancora attiva: aggiorna la verifica e scrive l\'audit', async () => {
+    it("ancora attiva: aggiorna la verifica e scrive l'audit", async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const c = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const c = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
       await enteOk(a.utente1, { siti: 5 })
 
       const v = await servizio().verificaOra(a.t, a.admin, c.id)
@@ -338,10 +374,13 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       expect(await log(a, AZIONE_VERIFICATA)).toHaveLength(1)
     })
 
-    it('revocata o inattiva presso l\'ente: revoca automatica con audit dedicato', async () => {
+    it("revocata o inattiva presso l'ente: revoca automatica con audit dedicato", async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const c = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const c = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
       await enteOk(a.utente1, { stato: 'Revocato' })
 
       const v = await servizio().verificaOra(a.t, a.admin, c.id)
@@ -350,10 +389,13 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(1)
     })
 
-    it('403 dell\'ente non e una prova: non revoca, segnala ente non raggiungibile', async () => {
+    it("403 dell'ente non e una prova: non revoca, segnala ente non raggiungibile", async () => {
       const a = await azienda()
       await enteOk(a.utente1)
-      const c = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const c = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
       esitoEnte = { esito: 'NON_CONSENTITA' }
       await expect(servizio().verificaOra(a.t, a.admin, c.id)).rejects.toBeInstanceOf(
         CredenzialePersonaEnteNonRaggiungibileError
@@ -380,7 +422,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
 
     it('mia: PERSONA se ha la sua, AZIENDA altrimenti, NESSUNA senza niente', async () => {
       const a = await azienda()
-      expect(await servizio().mia(a.t, a.utente1)).toMatchObject({ origine: 'NESSUNA', presente: false })
+      expect(await servizio().mia(a.t, a.utente1)).toMatchObject({
+        origine: 'NESSUNA',
+        presente: false,
+      })
 
       credenzialeAzienda = 'AZIENDA01'
       expect(await servizio().mia(a.t, a.utente1)).toMatchObject({
@@ -399,7 +444,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
   })
 
   describe('revoca automatica (T6)', () => {
-    it('revocaPerUtente revoca l\'attiva nella transazione del chiamante, con audit', async () => {
+    it("revocaPerUtente revoca l'attiva nella transazione del chiamante, con audit", async () => {
       const a = await azienda()
       await enteOk(a.utente1)
       await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
@@ -426,7 +471,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(0)
     })
 
-    it('disattivare l\'autista revoca la sua credenziale nella stessa transazione, con audit (D5)', async () => {
+    it("disattivare l'autista revoca la sua credenziale nella stessa transazione, con audit (D5)", async () => {
       const a = await azienda()
       await enteOk(a.utente1)
       await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
@@ -436,7 +481,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
         autisti.aggiorna(a.t, a.autista1, { nome: 'Uno', cognome: 'Prova', attivo: false }, a.admin)
       )
 
-      expect((await righe(a))[0]).toMatchObject({ stato: 'REVOCATA', motivoRevoca: 'autista disattivato' })
+      expect((await righe(a))[0]).toMatchObject({
+        stato: 'REVOCATA',
+        motivoRevoca: 'autista disattivato',
+      })
       expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(1)
     })
 
@@ -477,9 +525,11 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
 
   describe('risolutore della credenziale di firma (T4)', () => {
     const risolutore = () =>
-      new RisolviCredenzialeFirma(app, { getCredentialsIdFirmaRemota: async () => credenzialeAzienda })
+      new RisolviCredenzialeFirma(app, {
+        getCredentialsIdFirmaRemota: async () => credenzialeAzienda,
+      })
 
-    it('la personale attiva vince sulla credenziale dell\'azienda', async () => {
+    it("la personale attiva vince sulla credenziale dell'azienda", async () => {
       const a = await azienda()
       credenzialeAzienda = 'AZIENDA01'
       await enteOk(a.utente1)
@@ -493,7 +543,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       })
     })
 
-    it('senza credenziale personale (o senza utente) vale quella dell\'azienda; senza nessuna, null', async () => {
+    it("senza credenziale personale (o senza utente) vale quella dell'azienda; senza nessuna, null", async () => {
       const a = await azienda()
       credenzialeAzienda = 'AZIENDA01'
       expect(await risolutore().risolvi(a.t, a.utente1)).toEqual({
@@ -509,7 +559,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       const a = await azienda()
       credenzialeAzienda = 'AZIENDA01'
       await enteOk(a.utente1)
-      const v = await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const v = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
       await servizio().revoca(a.t, a.admin, v.id)
       expect(await risolutore().risolvi(a.t, a.utente1)).toMatchObject({ origine: 'AZIENDA' })
     })
@@ -526,7 +579,7 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       expect(await risolutore().risolvi(a.t, a.utente1)).toMatchObject({ origine: 'AZIENDA' })
     })
 
-    it('la credenziale di un\'altra azienda non si vede', async () => {
+    it("la credenziale di un'altra azienda non si vede", async () => {
       const a = await azienda()
       const b = await azienda()
       await enteOk(b.utente1)

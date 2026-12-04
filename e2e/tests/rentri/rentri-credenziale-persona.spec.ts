@@ -78,7 +78,7 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
     "La firma scrive sull'ente (la fake): mai contro produzione."
   )
 
-  test('collega, firma la partenza con la credenziale personale, revoca e torna all\'azienda', async ({
+  test("collega, firma la partenza con la credenziale personale, revoca e torna all'azienda", async ({
     page,
     context,
   }) => {
@@ -91,7 +91,10 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
       .get(`${fake}/__salute`, { failOnStatusCode: false })
       .then(r => r.ok())
       .catch(() => false)
-    test.skip(!fakeViva, 'La fake RENTRI non risponde: avviare tools/rentri-fake (E2E_RENTRI_FAKE_URL).')
+    test.skip(
+      !fakeViva,
+      'La fake RENTRI non risponde: avviare tools/rentri-fake (E2E_RENTRI_FAKE_URL).'
+    )
 
     const stato = await page.request.get(`${api}/rentri/credential`, { headers: bearer })
     const credenzialeAzienda = stato.ok()
@@ -193,9 +196,11 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
     // 5. La firma successiva (se c'e' un altro FIR da firmare) usa la credenziale dell'azienda, mai la personale.
     const altro = await trovaFirConFirmaPartenza(page, bearer)
     if (altro && altro.id !== fir!.id) {
-      const prima = ((await (await page.request.get(`${fake}/__controllo/ca-rentri/firme`)).json()) as {
-        firme: unknown[]
-      }).firme.length
+      const prima = (
+        (await (await page.request.get(`${fake}/__controllo/ca-rentri/firme`)).json()) as {
+          firme: unknown[]
+        }
+      ).firme.length
       await detail.goto(altro.id)
       await detail.expectLoaded()
       await expect(page.getByTestId('fir-detail-firmerai-con')).toContainText(

@@ -368,7 +368,11 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
 
   it('persona con credenziale attiva: la fake vede firmare il suo credentials_id, salvato sulla sessione', async () => {
     const tenantId = 'tenant-oracolo-c1-1'
-    await registra({ credentials_id: 'PERS00001', user_name: CF_PERSONA, nome_cognome: 'Luigi Verdi' })
+    await registra({
+      credentials_id: 'PERS00001',
+      user_name: CF_PERSONA,
+      nome_cognome: 'Luigi Verdi',
+    })
     const { fir, client, sessioni, completa } = await preparaConRisolutore(
       'BCDFGH00040ZH',
       tenantId,
@@ -402,7 +406,7 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
     }
   }, 60000)
 
-  it('senza credenziale personale firma l\'azienda: la fake vede quella dell\'azienda, esito invariato', async () => {
+  it("senza credenziale personale firma l'azienda: la fake vede quella dell'azienda, esito invariato", async () => {
     const tenantId = 'tenant-oracolo-c1-2'
     const { fir, client, sessioni, completa } = await preparaConRisolutore(
       'BCDFGH00041ZB',
@@ -423,20 +427,31 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
 
       expect(esito).toEqual({ esito: 'COMPLETATA', statoFormulario: 'Annullato' })
       expect(await firmeDellaFake()).toEqual(['P1CRED001'])
-      expect(sessioni.righe[0]).toMatchObject({ credentialsId: 'P1CRED001', credenzialePersonaId: null })
+      expect(sessioni.righe[0]).toMatchObject({
+        credentialsId: 'P1CRED001',
+        credenzialePersonaId: null,
+      })
     } finally {
       completatore.ferma()
     }
   }, 60000)
 
-  it('ripresa da un\'altra persona: vale la credenziale della sessione', async () => {
+  it("ripresa da un'altra persona: vale la credenziale della sessione", async () => {
     const tenantId = 'tenant-oracolo-c1-3'
-    await registra({ credentials_id: 'PERS00001', user_name: CF_PERSONA, nome_cognome: 'Luigi Verdi' })
+    await registra({
+      credentials_id: 'PERS00001',
+      user_name: CF_PERSONA,
+      nome_cognome: 'Luigi Verdi',
+    })
     let chiamate = 0
     // La prima richiesta e' della persona; chi riprende avrebbe la credenziale dell'azienda.
     const risolvi = async (t: string, u?: string | null) =>
       ++chiamate === 1 ? scelte.persona() : scelte.azienda()
-    const { fir, sessioni, completa } = await preparaConRisolutore('BCDFGH00041ZC', tenantId, risolvi)
+    const { fir, sessioni, completa } = await preparaConRisolutore(
+      'BCDFGH00041ZC',
+      tenantId,
+      risolvi
+    )
     const completatore = avviaCompletatore()
     try {
       const comando = {
@@ -448,7 +463,10 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
       }
       const prima = await completa.execute({ ...comando, utenteId: 'utente-persona' })
       expect(prima.esito).toBe('IN_ATTESA')
-      expect(prima.credenziale).toEqual({ origine: 'PERSONA', credenzialePersonaId: 'cred-persona-1' })
+      expect(prima.credenziale).toEqual({
+        origine: 'PERSONA',
+        credenzialePersonaId: 'cred-persona-1',
+      })
       await app.inject({
         method: 'POST',
         url: `/__controllo/ca-rentri/autorizza/${(prima as { handle: string }).handle}`,
@@ -464,7 +482,7 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
     }
   }, 60000)
 
-  it('credenziale personale revocata presso l\'ente: CREDENZIALE_PERSONA_NON_ATTIVA e nessuna ricaduta sull\'azienda', async () => {
+  it("credenziale personale revocata presso l'ente: CREDENZIALE_PERSONA_NON_ATTIVA e nessuna ricaduta sull'azienda", async () => {
     const tenantId = 'tenant-oracolo-c1-4'
     await registra({
       credentials_id: 'PERS00001',

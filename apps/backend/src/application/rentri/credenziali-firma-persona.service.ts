@@ -112,7 +112,10 @@ export class CredenzialiFirmaPersonaService {
 
   // --- letture -----------------------------------------------------------------------------
 
-  async elenca(tenantId: string, opzioni: { utenteId?: string } = {}): Promise<CredenzialePersonaVista[]> {
+  async elenca(
+    tenantId: string,
+    opzioni: { utenteId?: string } = {}
+  ): Promise<CredenzialePersonaVista[]> {
     return nelContestoTenant(tenantId, async () => {
       const righe = await this.prisma.credenzialeFirmaPersona.findMany({
         where: { tenantId, ...(opzioni.utenteId ? { utenteId: opzioni.utenteId } : {}) },
@@ -152,7 +155,12 @@ export class CredenzialiFirmaPersonaService {
       }
       const aziendale = await this.azienda.getCredentialsIdFirmaRemota(tenantId)
       if (aziendale) {
-        return { presente: true, origine: 'AZIENDA', finale: ultime3(aziendale), verificataIl: null }
+        return {
+          presente: true,
+          origine: 'AZIENDA',
+          finale: ultime3(aziendale),
+          verificataIl: null,
+        }
       }
       return { presente: false, origine: 'NESSUNA', finale: null, verificataIl: null }
     })

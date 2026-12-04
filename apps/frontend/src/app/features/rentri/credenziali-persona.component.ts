@@ -49,7 +49,12 @@ const CODICE = /^[A-Za-z0-9]{9}$/
       </div>
 
       <p *ngIf="caricamento()" role="status" class="cp-nota">Caricamento…</p>
-      <p *ngIf="erroreElenco() as e" role="alert" class="field-error" data-testid="cp-errore-elenco">
+      <p
+        *ngIf="erroreElenco() as e"
+        role="alert"
+        class="field-error"
+        data-testid="cp-errore-elenco"
+      >
         {{ e }}
       </p>
 
@@ -176,7 +181,9 @@ const CODICE = /^[A-Za-z0-9]{9}$/
             autocomplete="off"
           />
         </div>
-        <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="cp-errore">{{ e }}</p>
+        <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="cp-errore">
+          {{ e }}
+        </p>
         <div class="cp-azioni-dialog">
           <p-button
             label="Annulla"
@@ -281,7 +288,11 @@ export class CredenzialiPersonaComponent implements OnInit {
 
   /** Persone che non hanno gia' una credenziale attiva (una sola per persona). */
   utentiLiberi(): AdminUser[] {
-    const occupati = new Set(this.righe().filter(r => r.stato === 'ATTIVA').map(r => r.utenteId))
+    const occupati = new Set(
+      this.righe()
+        .filter(r => r.stato === 'ATTIVA')
+        .map(r => r.utenteId)
+    )
     return this.utentiTutti().filter(u => !occupati.has(u.id))
   }
 
@@ -306,7 +317,11 @@ export class CredenzialiPersonaComponent implements OnInit {
   etichettaConferma(): string {
     const f = this.finestra()
     if (f?.tipo === 'revoca') return 'Revoca'
-    return this.salvataggio() ? 'Verifica presso l’ente…' : f?.tipo === 'sostituisci' ? 'Sostituisci' : 'Collega'
+    return this.salvataggio()
+      ? 'Verifica presso l’ente…'
+      : f?.tipo === 'sostituisci'
+        ? 'Sostituisci'
+        : 'Collega'
   }
 
   apri(f: Finestra): void {

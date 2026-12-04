@@ -8,7 +8,9 @@ import { IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-
 const CODICE = /^[A-Za-z0-9]+$/
 
 export class CollegaCredenzialePersonaDto {
-  @ApiProperty({ description: 'Utente dell’azienda (autista o operatore) a cui collegare la credenziale' })
+  @ApiProperty({
+    description: 'Utente dell’azienda (autista o operatore) a cui collegare la credenziale',
+  })
   @IsUUID('all', { message: 'Persona non valida.' })
   utenteId!: string
 

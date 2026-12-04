@@ -694,11 +694,11 @@ export class CompletaOperazioneConFirmaUseCase {
     credentialsId: string,
     credenzialePersonaId: string | null
   ): Promise<string> {
-    return this.rentriApiClient.leggiCertificatoFirmaRemota(tenantId, credentialsId).catch(
-      (errore: unknown) => {
+    return this.rentriApiClient
+      .leggiCertificatoFirmaRemota(tenantId, credentialsId)
+      .catch((errore: unknown) => {
         throw this.rifiutoSuPersonale(errore, credenzialePersonaId)
-      }
-    )
+      })
   }
 
   private rifiutoSuPersonale(errore: unknown, credenzialePersonaId: string | null): unknown {

@@ -1418,7 +1418,8 @@ export class RENTRIApiClient {
 
       if (response.status === 200) {
         const dati = response.data ?? {}
-        const userName = typeof dati.user_name === 'string' && dati.user_name.trim() !== '' ? dati.user_name : null
+        const userName =
+          typeof dati.user_name === 'string' && dati.user_name.trim() !== '' ? dati.user_name : null
         return {
           esito: 'TROVATA',
           userName,

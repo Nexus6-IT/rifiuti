@@ -642,7 +642,7 @@ describe('Campo - catena HTTP', () => {
   })
 
   describe('C1 - GET /campo/credenziale-firma', () => {
-    it('l\'autista legge solo la propria origine e la data di verifica, mai il codice', async () => {
+    it("l'autista legge solo la propria origine e la data di verifica, mai il codice", async () => {
       const r = await request(app.getHttpServer()).get('/campo/credenziale-firma').expect(200)
 
       expect(r.body).toEqual({ origine: 'PERSONA', verificataIl: '2026-12-01T08:00:00.000Z' })
@@ -650,7 +650,7 @@ describe('Campo - catena HTTP', () => {
       expect(credenziali.mia).toHaveBeenCalledWith(TENANT, UTENTE)
     })
 
-    it('un utente d\'ufficio riceve 403 e il servizio non gira', async () => {
+    it("un utente d'ufficio riceve 403 e il servizio non gira", async () => {
       utente.role = 'ADMIN'
       await request(app.getHttpServer()).get('/campo/credenziale-firma').expect(403)
       expect(credenziali.mia).not.toHaveBeenCalled()

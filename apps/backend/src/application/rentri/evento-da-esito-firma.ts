@@ -1,5 +1,8 @@
 import { DomainException } from '../../domain/shared/domain-exception'
-import { CredenzialeFirmaUsata, EsitoCompletamentoFirma } from './completa-operazione-con-firma.use-case'
+import {
+  CredenzialeFirmaUsata,
+  EsitoCompletamentoFirma,
+} from './completa-operazione-con-firma.use-case'
 import { EsitoEventoFirRentri } from './eventi-fir-rentri.port'
 
 /**

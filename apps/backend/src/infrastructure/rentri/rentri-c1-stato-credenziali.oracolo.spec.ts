@@ -150,7 +150,6 @@ describe('C1 — stato delle credenziali di firma contro la fake RENTRI (in-proc
     }
   }
 
-
   it('credenziale attiva: esito trovata con stato, siti e codice fiscale', async () => {
     await registra({
       credentials_id: 'PERS00001',
@@ -171,7 +170,11 @@ describe('C1 — stato delle credenziali di firma contro la fake RENTRI (in-proc
   })
 
   it('credenziale abbinata solo al soggetto: user_name nullo e flag vero', async () => {
-    await registra({ credentials_id: 'PERS00002', user_name: null, is_abbinato_solo_soggetto: true })
+    await registra({
+      credentials_id: 'PERS00002',
+      user_name: null,
+      is_abbinato_solo_soggetto: true,
+    })
 
     const esito = await creaClient().leggiStatoCredenzialiFirma('tenant-1', 'PERS00002')
 
@@ -192,16 +195,18 @@ describe('C1 — stato delle credenziali di firma contro la fake RENTRI (in-proc
     })
   })
 
-  it('credentials_id di lunghezza errata: NON_VALIDA (400), senza chiamare l\'ente', async () => {
+  it("credentials_id di lunghezza errata: NON_VALIDA (400), senza chiamare l'ente", async () => {
     expect(await creaClient().leggiStatoCredenzialiFirma('tenant-1', 'CORTO')).toEqual({
       esito: 'NON_VALIDA',
     })
   })
 
-  it('JWT rifiutato dall\'ente: NON_CONSENTITA (403)', async () => {
+  it("JWT rifiutato dall'ente: NON_CONSENTITA (403)", async () => {
     const client = creaClient()
     // un percorso che la fake non conosce nel suo prefisso non basta: si forza un 403 con un token alterato
-    jest.spyOn(client as any, 'buildAuthHeaders').mockResolvedValue({ authorization: 'Bearer non-valido' })
+    jest
+      .spyOn(client as any, 'buildAuthHeaders')
+      .mockResolvedValue({ authorization: 'Bearer non-valido' })
 
     expect(await client.leggiStatoCredenzialiFirma('tenant-1', 'PERS00004')).toEqual({
       esito: 'NON_CONSENTITA',
@@ -209,7 +214,11 @@ describe('C1 — stato delle credenziali di firma contro la fake RENTRI (in-proc
   })
 
   it('il codice fiscale (user_name) non finisce mai nei log', async () => {
-    await registra({ credentials_id: 'PERS00005', user_name: CF_ROSSI, nome_cognome: 'Mario Rossi' })
+    await registra({
+      credentials_id: 'PERS00005',
+      user_name: CF_ROSSI,
+      nome_cognome: 'Mario Rossi',
+    })
 
     await creaClient().leggiStatoCredenzialiFirma('tenant-1', 'PERS00005')
 

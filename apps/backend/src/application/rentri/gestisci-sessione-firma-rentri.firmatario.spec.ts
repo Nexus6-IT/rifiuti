@@ -59,7 +59,7 @@ describe('GestisciSessioneFirmaRentriUseCase - firmatario (C1)', () => {
     expect(v?.firmatario).toEqual({ origine: 'PERSONA', nome: 'Mario Rossi' })
   })
 
-  it('sessione dell\'azienda (o precedente a C1): origine AZIENDA, senza nome', async () => {
+  it("sessione dell'azienda (o precedente a C1): origine AZIENDA, senza nome", async () => {
     const { useCase, firId } = await ambiente(null)
     const v = await useCase.inAttesa(firId, TENANT)
     expect(v?.firmatario).toEqual({ origine: 'AZIENDA', nome: null })

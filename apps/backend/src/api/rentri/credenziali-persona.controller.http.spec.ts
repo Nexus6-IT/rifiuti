@@ -100,7 +100,7 @@ describe('Credenziali di firma per persona - catena HTTP', () => {
   const corpoValido = { utenteId: PERSONA, credentialsId: 'ABCDEFGHI' }
 
   describe('ruoli', () => {
-    it('ADMIN opera su tutte le rotte; l\'azienda viene dal token', async () => {
+    it("ADMIN opera su tutte le rotte; l'azienda viene dal token", async () => {
       await http().get('/rentri/credenziali-persona').expect(200)
       await http().get(`/rentri/credenziali-persona/${CRED}`).expect(200)
       await http().post('/rentri/credenziali-persona').send(corpoValido).expect(201)
@@ -108,13 +108,16 @@ describe('Credenziali di firma per persona - catena HTTP', () => {
         .post(`/rentri/credenziali-persona/${CRED}/sostituisci`)
         .send({ credentialsId: 'ZYXWVUTSR' })
         .expect(200)
-      await http().post(`/rentri/credenziali-persona/${CRED}/revoca`).send({ motivo: 'x' }).expect(200)
+      await http()
+        .post(`/rentri/credenziali-persona/${CRED}/revoca`)
+        .send({ motivo: 'x' })
+        .expect(200)
       await http().post(`/rentri/credenziali-persona/${CRED}/verifica`).send({}).expect(200)
       expect(servizio.registra).toHaveBeenCalledWith(TENANT, OPERATORE, corpoValido)
     })
 
     it.each(['OPERATOR', 'VIEWER', 'CONSULTANT'])(
-      '%s (ruolo effettivo): 403 sulle scritture e sull\'elenco, mai il servizio',
+      "%s (ruolo effettivo): 403 sulle scritture e sull'elenco, mai il servizio",
       async ruolo => {
         ruoloEffettivo = ruolo
         await http().get('/rentri/credenziali-persona').expect(403)
@@ -131,7 +134,7 @@ describe('Credenziali di firma per persona - catena HTTP', () => {
       }
     )
 
-    it('mia e per ogni ruolo d\'ufficio', async () => {
+    it("mia e per ogni ruolo d'ufficio", async () => {
       for (const ruolo of ['OPERATOR', 'VIEWER', 'ADMIN']) {
         ruoloToken = ruolo
         ruoloEffettivo = ruolo
@@ -141,7 +144,7 @@ describe('Credenziali di firma per persona - catena HTTP', () => {
       expect(servizio.mia).toHaveBeenCalledWith(TENANT, OPERATORE)
     })
 
-    it('un utente AUTISTA e respinto da ogni rotta d\'ufficio, mia inclusa', async () => {
+    it("un utente AUTISTA e respinto da ogni rotta d'ufficio, mia inclusa", async () => {
       ruoloToken = 'AUTISTA'
       await http().get('/rentri/credenziali-persona').expect(403)
       await http().get('/rentri/credenziali-persona/mia').expect(403)
@@ -201,10 +204,15 @@ describe('Credenziali di firma per persona - catena HTTP', () => {
 
   describe('errori di dominio', () => {
     const casi: Array<[string, Error, number, string | undefined]> = [
-      ['id di un\'altra azienda', new CredenzialePersonaNonTrovataError(), 404, undefined],
+      ["id di un'altra azienda", new CredenzialePersonaNonTrovataError(), 404, undefined],
       ['gia attiva', new CredenzialePersonaGiaAttivaError(), 409, 'CREDENZIALE_PERSONA_GIA_ATTIVA'],
       ['in uso', new CredenzialePersonaInUsoError(), 409, 'CREDENZIALE_PERSONA_IN_USO'],
-      ['difforme', new CredenzialePersonaDifformeError('CODICE_FISCALE'), 422, 'CREDENZIALE_PERSONA_DIFFORME'],
+      [
+        'difforme',
+        new CredenzialePersonaDifformeError('CODICE_FISCALE'),
+        422,
+        'CREDENZIALE_PERSONA_DIFFORME',
+      ],
       ['non attiva', new CredenzialePersonaNonAttivaError(), 422, 'CREDENZIALE_PERSONA_NON_ATTIVA'],
       [
         'ente non raggiungibile',
@@ -219,7 +227,7 @@ describe('Credenziali di firma per persona - catena HTTP', () => {
       if (codice) expect(JSON.stringify(r.body)).toContain(codice)
     })
 
-    it('revoca di un id di un\'altra azienda: 404', async () => {
+    it("revoca di un id di un'altra azienda: 404", async () => {
       servizio.revoca.mockRejectedValueOnce(new CredenzialePersonaNonTrovataError())
       await http().post(`/rentri/credenziali-persona/${CRED}/revoca`).send({}).expect(404)
     })

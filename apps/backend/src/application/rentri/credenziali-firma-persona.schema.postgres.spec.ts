@@ -81,7 +81,7 @@ describe('App campo C1 — credenziali di firma per persona, Postgres reale, ruo
     expect(await nelTenant(b.t, () => app.credenzialeFirmaPersona.findMany())).toHaveLength(0)
   })
 
-  it('una sola credenziale ATTIVA per utente; dopo la revoca se ne puo creare un\'altra', async () => {
+  it("una sola credenziale ATTIVA per utente; dopo la revoca se ne puo creare un'altra", async () => {
     const a = await azienda()
     const prima = await nelTenant(a.t, () =>
       app.credenzialeFirmaPersona.create({ data: dati(a, a.utente1) })
@@ -93,7 +93,12 @@ describe('App campo C1 — credenziali di firma per persona, Postgres reale, ruo
     await nelTenant(a.t, () =>
       app.credenzialeFirmaPersona.update({
         where: { id: prima.id },
-        data: { stato: 'REVOCATA', revocataIl: new Date(), revocataDa: a.admin, motivoRevoca: 'prova' },
+        data: {
+          stato: 'REVOCATA',
+          revocataIl: new Date(),
+          revocataDa: a.admin,
+          motivoRevoca: 'prova',
+        },
       })
     )
     const seconda = await nelTenant(a.t, () =>
@@ -151,17 +156,15 @@ describe('App campo C1 — credenziali di firma per persona, Postgres reale, ruo
     ).rejects.toThrow()
   })
 
-  it('la chiave esterna composta rifiuta un utente di un\'altra azienda', async () => {
+  it("la chiave esterna composta rifiuta un utente di un'altra azienda", async () => {
     const a = await azienda()
     const b = await azienda()
     await expect(
-      nelTenant(a.t, () =>
-        app.credenzialeFirmaPersona.create({ data: dati(a, b.utente1) })
-      )
+      nelTenant(a.t, () => app.credenzialeFirmaPersona.create({ data: dati(a, b.utente1) }))
     ).rejects.toThrow()
   })
 
-  it('un\'altra azienda non puo scrivere con il tenant_id di un\'altra (WITH CHECK)', async () => {
+  it("un'altra azienda non puo scrivere con il tenant_id di un'altra (WITH CHECK)", async () => {
     const a = await azienda()
     const b = await azienda()
     await expect(
@@ -190,7 +193,9 @@ describe('App campo C1 — credenziali di firma per persona, Postgres reale, ruo
     )
     // Una FIR basta per la FK della sessione: la creiamo col client proprietario.
     const { FIR } = await import('../../domain/fir/aggregates/fir.aggregate')
-    const { FIRPrismaRepository } = await import('../../infrastructure/persistence/fir-prisma.repository')
+    const { FIRPrismaRepository } = await import(
+      '../../infrastructure/persistence/fir-prisma.repository'
+    )
     const REG = '11111111-1111-4111-8111-111111111111'
     const fir = FIR.create({
       produttoreId: REG,

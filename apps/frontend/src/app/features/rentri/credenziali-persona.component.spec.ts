@@ -110,7 +110,7 @@ describe('CredenzialiPersonaComponent (DOM)', () => {
     expect(q('cp-sostituisci-c1')).toBeNull()
   })
 
-  it('segnala l\'avviso non bloccante dell\'ente (nessuna unita locale)', async () => {
+  it("segnala l'avviso non bloccante dell'ente (nessuna unita locale)", async () => {
     await apri({
       righe: [cred({ avvisi: ['Nessuna unità locale risulta abilitata per questa credenziale.'] })],
       puoOperare: true,
@@ -130,7 +130,6 @@ describe('CredenzialiPersonaComponent (DOM)', () => {
     servizio.collega.and.returnValue(of(cred()))
     bottone('cp-collega')!.click()
     fixture.detectChanges()
-
     ;(document.getElementById('cp-utente') as HTMLSelectElement).value = 'u2'
     ;(document.getElementById('cp-utente') as HTMLSelectElement).dispatchEvent(new Event('change'))
     scrivi('cp-codice', 'CORTO')
@@ -147,26 +146,28 @@ describe('CredenzialiPersonaComponent (DOM)', () => {
     expect(servizio.elenca).toHaveBeenCalledTimes(2)
   })
 
-  it('non c\'e nessun campo PIN nel dialog', async () => {
+  it("non c'e nessun campo PIN nel dialog", async () => {
     await apri({ righe: [], puoOperare: true })
     bottone('cp-collega')!.click()
     fixture.detectChanges()
     const testo = document.body.textContent ?? ''
     expect(document.body.querySelector('input[type="password"]')).toBeNull()
     expect(document.getElementById('cp-pin')).toBeNull()
-    expect(testo).toContain('Il codice si legge sull\'app RENTRI FIR Digitale')
+    expect(testo).toContain("Il codice si legge sull'app RENTRI FIR Digitale")
   })
 
   it('la persona che ha gia una credenziale attiva non e fra quelle collegabili', async () => {
     await apri({ righe: [cred({ utenteId: 'u1' })], puoOperare: true })
     bottone('cp-collega')!.click()
     fixture.detectChanges()
-    const opzioni = Array.from(document.querySelectorAll('#cp-utente option')).map(o => o.textContent)
+    const opzioni = Array.from(document.querySelectorAll('#cp-utente option')).map(
+      o => o.textContent
+    )
     expect(opzioni.join(' ')).toContain('Luisa')
     expect(opzioni.join(' ')).not.toContain('Mario')
   })
 
-  it('un errore dell\'ente (422) si mostra testuale e il dialog resta aperto', async () => {
+  it("un errore dell'ente (422) si mostra testuale e il dialog resta aperto", async () => {
     await apri({ righe: [], puoOperare: true })
     servizio.collega.and.returnValue(
       throwError(() => ({
@@ -205,14 +206,12 @@ describe('CredenzialiPersonaComponent (DOM)', () => {
     expect(servizio.revoca).toHaveBeenCalledWith('c1', 'telefono perso')
   })
 
-  it('verifica ora: avvisa se l\'ente l\'ha revocata', async () => {
+  it("verifica ora: avvisa se l'ente l'ha revocata", async () => {
     await apri({ righe: [cred()], puoOperare: true })
     servizio.verifica.and.returnValue(of(cred({ stato: 'REVOCATA' })))
     bottone('cp-verifica-c1')!.click()
     fixture.detectChanges()
     expect(servizio.verifica).toHaveBeenCalledWith('c1')
-    expect(toast.success).toHaveBeenCalledWith(
-      jasmine.stringContaining('è stata revocata')
-    )
+    expect(toast.success).toHaveBeenCalledWith(jasmine.stringContaining('è stata revocata'))
   })
 })
