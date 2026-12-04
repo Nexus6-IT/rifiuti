@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { CronExpression } from '@nestjs/schedule'
+import { CRON_AVVISI_CRITICI_UFFICIO } from '../../../campo/avvisi-critici-ufficio.service'
 
 import { HealthItem, formattaDurata, valutaRitardo } from '../health-item'
 
@@ -121,6 +122,15 @@ export const JOB_SCHEDULATI: DescrittoreJobSchedulato[] = [
       "una scadenza e' gia' passata: negli altri giorni non produce nulla, quindi l'assenza di " +
       "notifiche recenti non e' un guasto.",
     actionKey: 'scadenzario-autorizzazioni',
+  },
+  {
+    key: 'job.avvisi-critici-ufficio',
+    label: "Avviso push delle voci critiche all'amministratore",
+    espressioneCron: CRON_AVVISI_CRITICI_UFFICIO,
+    cadenzaAttesaMs: GIORNO,
+    nota:
+      "Il job manda un avviso solo se un'azienda con un telefono d'ufficio sottoscritto ha voci " +
+      "critiche nel cruscotto e non lascia traccia in banca dati: l'assenza di evidenza non e' un guasto.",
   },
   {
     key: 'job.notifiche-escalation',

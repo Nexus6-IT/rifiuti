@@ -72,12 +72,20 @@ describe('Eventi dal campo P4 — Postgres reale, ruolo wasteflow_app', () => {
   }
   const righe = (a: AziendaCampo) =>
     owner.eventoCampo.findMany({ where: { tenantId: a.t }, orderBy: { ricevutoIl: 'asc' } })
+  /** Avvisi d'ufficio (P8) chiesti dal servizio: «azienda:motivo». */
+  const avvisiUfficio: string[] = []
+  let avvisoInGuasto = false
   const ritiroDb = (id: string) => owner.ritiro.findUniqueOrThrow({ where: { id } })
 
   beforeAll(async () => {
     app = creaPrismaServiceApplicativo()
     await app.onModuleInit()
-    servizio = new EventiCampoService(app, new RitiriRepository())
+    servizio = new EventiCampoService(app, new RitiriRepository(), {
+      notificaUfficio: async (tenantId, motivo) => {
+        if (avvisoInGuasto) throw new Error('push giu')
+        avvisiUfficio.push(`${tenantId}:${motivo}`)
+      },
+    })
     const [r] = await app.$queryRaw<{ u: string }[]>`SELECT current_user AS u`
     expect(r.u).toBe('wasteflow_app')
   })
@@ -255,6 +263,36 @@ describe('Eventi dal campo P4 — Postgres reale, ruolo wasteflow_app', () => {
       )
       expect(n).toMatchObject({ esito: 'DA_RICONCILIARE', motivoConflitto: 'RITIRO_MODIFICATO' })
       expect(await ritiroDb(r2)).toMatchObject({ stato: 'PROGRAMMATO', versione: 1 })
+    })
+
+    it('P8: un esito nuovo da riconciliare avvisa l ufficio UNA volta; il reinvio e l esito applicato no', async () => {
+      const a = await azienda()
+      avvisiUfficio.length = 0
+      const buono = await creaRitiroCampo(owner, a, a.autista1)
+      await registra(a, a.utente1, evento(buono))
+      expect(avvisiUfficio).toEqual([])
+
+      const r = await creaRitiroCampo(owner, a, a.autista1)
+      await owner.ritiro.update({ where: { id: r }, data: { autistaId: a.autista2, versione: 2 } })
+      const ev = evento(r)
+      expect((await registra(a, a.utente1, ev)).esito).toBe('DA_RICONCILIARE')
+      expect(avvisiUfficio).toEqual([`${a.t}:DA_RICONCILIARE`])
+      await registra(a, a.utente1, ev) // reinvio idempotente
+      expect(avvisiUfficio).toHaveLength(1)
+    })
+
+    it('P8: un guasto dell avviso non fa fallire la registrazione', async () => {
+      const a = await azienda()
+      avvisoInGuasto = true
+      const r = await creaRitiroCampo(owner, a, a.autista1)
+      await owner.ritiro.update({ where: { id: r }, data: { autistaId: a.autista2, versione: 2 } })
+      let risp
+      try {
+        risp = await registra(a, a.utente1, evento(r))
+      } finally {
+        avvisoInGuasto = false
+      }
+      expect(risp.esito).toBe('DA_RICONCILIARE')
     })
 
     it('cambio autista o stato in ufficio: da riconciliare', async () => {

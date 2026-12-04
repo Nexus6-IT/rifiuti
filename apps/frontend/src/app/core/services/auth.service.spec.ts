@@ -98,6 +98,44 @@ describe('AuthService', () => {
     })
   })
 
+  describe('logout con il telefono sottoscritto agli avvisi (P8)', () => {
+    afterEach(() => localStorage.removeItem('wasteflow.push.ufficio.endpoint'))
+
+    it('toglie PRIMA il telefono dal server (serve il token), poi chiude la sessione', () => {
+      const service = makeService()
+      localStorage.setItem('accessToken', 'at')
+      localStorage.setItem(
+        'wasteflow.push.ufficio.endpoint',
+        'https://fcm.googleapis.com/fcm/send/abcdefgh'
+      )
+
+      service.logout().subscribe()
+
+      // Finche' la rimozione non risponde, la sessione e /auth/logout non si toccano.
+      httpMock.expectNone(`${api}/auth/logout`)
+      expect(localStorage.getItem('accessToken')).toBe('at')
+      httpMock.expectOne(`${api}/push/sottoscrizione/annulla`).flush(null)
+
+      httpMock.expectOne(`${api}/auth/logout`).flush(null)
+      expect(localStorage.getItem('accessToken')).toBeNull()
+    })
+
+    it('se la rimozione fallisce il logout avviene comunque', () => {
+      const service = makeService()
+      localStorage.setItem('accessToken', 'at')
+      localStorage.setItem(
+        'wasteflow.push.ufficio.endpoint',
+        'https://fcm.googleapis.com/fcm/send/abcdefgh'
+      )
+      service.logout().subscribe()
+      httpMock
+        .expectOne(`${api}/push/sottoscrizione/annulla`)
+        .flush('x', { status: 500, statusText: 'Errore' })
+      httpMock.expectOne(`${api}/auth/logout`).flush(null)
+      expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
+    })
+  })
+
   describe('isTokenValid', () => {
     it('true con token non scaduto', () => {
       const service = makeService()
