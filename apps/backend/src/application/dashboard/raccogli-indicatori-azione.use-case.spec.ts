@@ -12,13 +12,16 @@ const TENANT = 'tenant-uuid-001'
 function buildPrisma(overrides: any = {}): PrismaService {
   return {
     db: {
-      fIR: {
-        groupBy: jest.fn().mockResolvedValue([]),
-      },
       rentriUnitaLocale: {
         findMany: jest.fn().mockResolvedValue([]),
       },
+      firXfirRentri: { groupBy: jest.fn().mockResolvedValue([]) },
       ...overrides,
+      fIR: {
+        groupBy: jest.fn().mockResolvedValue([]),
+        findMany: jest.fn().mockResolvedValue([]),
+        ...(overrides.fIR ?? {}),
+      },
     },
   } as unknown as PrismaService
 }
@@ -37,6 +40,109 @@ function buildScortaRepo(overrides: any = {}) {
 }
 
 describe('RaccogliIndicatoriAzioneUseCase', () => {
+  describe('FIR pericolosi da trasmettere (P12, D7)', () => {
+    const ADESSO = new Date()
+    const giorniFa = (n: number) => new Date(ADESSO.getTime() - n * 24 * 60 * 60 * 1000)
+    const riga = (id: string, aggiornato: Date, cer = '150110*', hp: string | null = null) => ({
+      id,
+      rentriNumeroFir: `FIR${id}`,
+      cerCode: cer,
+      wasteHazardClasses: hp,
+      updatedAt: aggiornato,
+    })
+
+    it('nessun FIR pericoloso da trasmettere: nessuna voce', async () => {
+      const prisma = buildPrisma()
+      const r = await new RaccogliIndicatoriAzioneUseCase(
+        prisma,
+        buildScortaRepo(),
+        buildSorgente()
+      ).raccogli(TENANT, TUTTI_I_MODULI)
+      expect(r.voci.find(v => v.chiave === 'trasmissione-pericolosi')).toBeUndefined()
+    })
+
+    it('la query cerca solo FIR del tenant, accettati, non bloccati e senza trasmissione in vigore: non trasmette nulla', async () => {
+      const prisma = buildPrisma()
+      await new RaccogliIndicatoriAzioneUseCase(
+        prisma,
+        buildScortaRepo(),
+        buildSorgente()
+      ).raccogli(TENANT, TUTTI_I_MODULI)
+      const { where } = (prisma.db.fIR.findMany as jest.Mock).mock.calls[0][0]
+      expect(where).toMatchObject({
+        tenantId: TENANT,
+        rentriStatoFormulario: { in: ['Accettato', 'RespintoAccettatoParzialmente'] },
+        bloccatoInvio: false,
+        trasmissioniPericolosi: { none: { stato: 'TRASMESSA' } },
+      })
+    })
+
+    it('FIR recente: voce informativa; oltre il termine indicativo: avviso con il conteggio', async () => {
+      const recente = buildPrisma({
+        fIR: { findMany: jest.fn().mockResolvedValue([riga('1', giorniFa(1))]) },
+      })
+      const a = await new RaccogliIndicatoriAzioneUseCase(
+        recente,
+        buildScortaRepo(),
+        buildSorgente()
+      ).raccogli(TENANT, TUTTI_I_MODULI)
+      const voceA = a.voci.find(v => v.chiave === 'trasmissione-pericolosi')
+      expect(voceA).toMatchObject({
+        gravita: 'informativo',
+        azione: { rotta: '/rentri/trasmissioni' },
+      })
+      expect(voceA?.dettaglio).toContain('1 FIR')
+
+      const vecchio = buildPrisma({
+        fIR: {
+          findMany: jest.fn().mockResolvedValue([riga('1', giorniFa(30)), riga('2', giorniFa(1))]),
+        },
+      })
+      const b = await new RaccogliIndicatoriAzioneUseCase(
+        vecchio,
+        buildScortaRepo(),
+        buildSorgente()
+      ).raccogli(TENANT, TUTTI_I_MODULI)
+      const voceB = b.voci.find(v => v.chiave === 'trasmissione-pericolosi')
+      expect(voceB?.gravita).toBe('avviso')
+      expect(voceB?.dettaglio).toContain('2 FIR')
+      expect(voceB?.dettaglio).toContain('1 oltre il termine indicativo')
+      // Nessun testo di sanzione o scadenza di legge: il termine non e' confermato.
+      expect(voceB?.dettaglio).not.toMatch(/sanzion|per legge/i)
+    })
+
+    it("la data di accettazione e' quella del primo xFIR finale archiviato, non l'ultimo aggiornamento", async () => {
+      const prisma = buildPrisma({
+        fIR: { findMany: jest.fn().mockResolvedValue([riga('1', giorniFa(1))]) },
+        firXfirRentri: {
+          groupBy: jest
+            .fn()
+            .mockResolvedValue([{ firId: '1', _min: { scaricatoIl: giorniFa(20) } }]),
+        },
+      })
+      const r = await new RaccogliIndicatoriAzioneUseCase(
+        prisma,
+        buildScortaRepo(),
+        buildSorgente()
+      ).raccogli(TENANT, TUTTI_I_MODULI)
+      const voce = r.voci.find(v => v.chiave === 'trasmissione-pericolosi')
+      expect(voce?.gravita).toBe('avviso')
+      expect(voce?.dettaglio).toContain('da 20 giorni')
+    })
+
+    it('un codice senza asterisco con HP vuote non e pericoloso: escluso anche se la colonna e valorizzata', async () => {
+      const prisma = buildPrisma({
+        fIR: { findMany: jest.fn().mockResolvedValue([riga('1', giorniFa(30), '150106', ' ')]) },
+      })
+      const r = await new RaccogliIndicatoriAzioneUseCase(
+        prisma,
+        buildScortaRepo(),
+        buildSorgente()
+      ).raccogli(TENANT, TUTTI_I_MODULI)
+      expect(r.voci.find(v => v.chiave === 'trasmissione-pericolosi')).toBeUndefined()
+    })
+  })
+
   describe('formulari da trasmettere a RENTRI', () => {
     it('con formulari emessi e non sincronizzati restituisce una voce di gravità avviso', async () => {
       const prisma = buildPrisma({

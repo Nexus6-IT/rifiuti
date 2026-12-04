@@ -29,6 +29,10 @@ import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
 import { TrasmettiFirPericolosoUseCase } from '../../application/rentri/trasmetti-fir-pericoloso.use-case'
 import { AnnullaTrasmissioneFirUseCase } from '../../application/rentri/annulla-trasmissione-fir.use-case'
 import { LeggiTrasmissioniFirUseCase } from '../../application/rentri/leggi-trasmissioni-fir.use-case'
+import {
+  ElencaFirPericolosiDaTrasmettereUseCase,
+  FirPericolosiDaTrasmettere,
+} from '../../application/rentri/elenca-fir-pericolosi-da-trasmettere.use-case'
 import { TrasmissioneRentri } from '../../application/rentri/trasmissioni-rentri.port'
 import {
   ElencoTrasmissioniQueryDto,
@@ -129,6 +133,7 @@ export class RentriTrasmissioniController {
     private readonly trasmetti: TrasmettiFirPericolosoUseCase,
     private readonly annulla: AnnullaTrasmissioneFirUseCase,
     private readonly leggi: LeggiTrasmissioniFirUseCase,
+    private readonly daTrasmettere: ElencaFirPericolosiDaTrasmettereUseCase,
     private readonly logger: LoggerService,
     private readonly ruoloEffettivo: RuoloEffettivoService
   ) {
@@ -176,6 +181,15 @@ export class RentriTrasmissioniController {
       perPagina: query.perPagina,
     })
     return { ...pagina, righe: pagina.righe.map(vista) }
+  }
+
+  /** I FIR pericolosi accettati senza trasmissione in vigore: da qui l'utente sceglie che cosa trasmettere. */
+  @Get('trasmissioni/da-trasmettere')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
+  @ApiOperation({ summary: 'FIR pericolosi accettati di cui non sono stati trasmessi i dati' })
+  @ApiResponse({ status: 200, description: 'Elenco dal piu vecchio, anche vuoto' })
+  async elencoDaTrasmettere(@TenantId() tenantId: string): Promise<FirPericolosiDaTrasmettere> {
+    return this.daTrasmettere.execute(tenantId)
   }
 
   /** «Trasmetti i dati»: estrae i dati dall'ultimo xFIR e li invia all'ente. */

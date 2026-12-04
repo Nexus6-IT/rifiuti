@@ -79,7 +79,17 @@ export interface Formulario {
    * produttore, trasportatori e intermediari, ricavati da `dati_partenza` alla creazione (il canale di controllo
    * li puo' impostare). Senza, la copia e' disponibile solo al produttore letto da `produttore` (ipotesi storica).
    */
-  soggetti_cf?: { produttore?: string; trasportatori: string[]; intermediari: string[] }
+  soggetti_cf?: {
+    produttore?: string
+    /** Codice fiscale del destinatario di `dati_partenza` (P12: dati estratti per la trasmissione). */
+    destinatario?: string
+    trasportatori: string[]
+    intermediari: string[]
+  }
+  /** Codice EER del rifiuto di `dati_partenza` (P12: dati estratti per la trasmissione dei pericolosi). */
+  codice_eer?: string
+  /** Quando il formulario e' stato creato nella fake (ISO 8601), usato come data di emissione (P12). */
+  data_emissione?: string
   /**
    * Unità locali (diverse da quella creatrice) che hanno acquisito la
    * visibilità in ricerca su questo FIR (`POST /acquisizione-visibilita`).
@@ -701,6 +711,8 @@ export class Archivio {
         produttore: denominazioneProduttore(richiesta),
         identificativo_soggetto: identificativoSoggettoDa(richiesta),
         soggetti_cf: soggettiCfDa(richiesta),
+        codice_eer: codiceEerDa(richiesta),
+        data_emissione: new Date().toISOString(),
         num_iscr_sito:
           typeof richiesta.num_iscr_sito === 'string' ? richiesta.num_iscr_sito : undefined,
       })
@@ -1322,6 +1334,17 @@ export class Archivio {
       stato: 'Attivo',
       formulario: corpo,
     }
+    // «In caso di trasmissioni ripetute per numero FIR e unita' locale, l'ultima ... annulla e sostituisce le
+    // precedenti» (formulari.yaml r. 5302): le precedenti ancora attive diventano `Annullato` (FIR in viaggio P12).
+    for (const precedente of this.trasmissioniDati.values()) {
+      if (
+        precedente.numIscrSito === numIscrSito &&
+        precedente.numeroFir === trasmissione.numeroFir &&
+        precedente.stato === 'Attivo'
+      ) {
+        precedente.stato = 'Annullato'
+      }
+    }
     this.trasmissioniDati.set(trasmissione.identificativo, trasmissione)
     return trasmissione
   }
@@ -1453,9 +1476,17 @@ function soggettiCfDa(richiesta: Record<string, unknown>): Formulario['soggetti_
     (Array.isArray(valore) ? valore : []).map(cf).filter((v): v is string => !!v)
   return {
     produttore: cf(partenza.produttore),
+    destinatario: cf(partenza.destinatario),
     trasportatori: elenco(partenza.trasportatori),
     intermediari: elenco(partenza.intermediari),
   }
+}
+
+/** Codice EER del rifiuto di `dati_partenza`, se indicato. */
+function codiceEerDa(richiesta: Record<string, unknown>): string | undefined {
+  const partenza = richiesta.dati_partenza as Record<string, unknown> | undefined
+  const rifiuto = partenza?.rifiuto as Record<string, unknown> | undefined
+  return typeof rifiuto?.codice_eer === 'string' ? rifiuto.codice_eer : undefined
 }
 
 /** L'ultima annotazione ancora senza firma (al massimo una: `FirmaAnnotazione` blocca le successive). */

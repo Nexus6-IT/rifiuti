@@ -5,6 +5,8 @@ import { numIscrSitoValido } from '../dominio/num-iscr-sito'
 import { numeroFirValido } from '../dominio/numero-fir'
 import { validaTrasmissioneDati } from '../dominio/trasmissione-dati'
 import { inviaProblemDetails } from '../errori/problem-details'
+import { validaAsicE } from '../xfir/validatore-asice'
+import { datiTrasmissioneDa } from '../dominio/estrazione-dati-xfir'
 
 const AUDIENCE = process.env.RENTRI_AUDIENCE ?? 'rentrigov.demo.api'
 const PREFISSO = '/formulari/v1.0'
@@ -316,6 +318,26 @@ export function registraRotteTrasmissioniDati(app: FastifyInstance, archivio: Ar
       }
 
       const id = archivio.creaTransazione()
+      // FIR in viaggio P12: se il formulario e' noto alla fake l'estrazione si conclude subito (l'input e' tutto
+      // nella richiesta: nessuna elaborazione differita da simulare). L'xFIR e' validato come da `xfir/valida`; se non
+      // lo e' l'esito e' un errore con i messaggi di validazione. Per un formulario SCONOSCIUTO resta in elaborazione e
+      // la conclude solo il canale di controllo (comportamento precedente, usato dalle prove di sola rotta).
+      const formulario = archivio.leggiFormulario(numeroFir)
+      if (formulario) {
+        const validazione = await validaAsicE(Buffer.from(corpo.xfir, 'base64'))
+        archivio.completaTransazione(id, {
+          tipo: 'EstrazioneDatiXfir',
+          errore: !validazione.valido,
+          validazione: validazione.valido
+            ? []
+            : [{ campo: 'xfir', tipo: 'Errore', codice_messaggio: validazione.motivo }],
+          esito: {
+            errore: !validazione.valido,
+            validazione: [],
+            formulario: validazione.valido ? datiTrasmissioneDa(formulario) : null,
+          },
+        })
+      }
       const rispostaConStato = risposta.status(202)
       if (!richiesta.headers['x-replyto']) {
         rispostaConStato.header('Location', `${PREFISSO}/${id}/status`)

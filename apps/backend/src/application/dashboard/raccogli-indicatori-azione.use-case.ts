@@ -4,6 +4,10 @@ import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RentriScortaRepository } from '../../infrastructure/persistence/rentri-scorta.repository'
 import { SorgenteNumeroVidimato } from '../rentri/scorta/numero-vidimato-per-emissione'
 import type { FeatureKey } from '../admin/feature-catalog'
+import {
+  giorniAvvisoTrasmissionePericolosi,
+  trovaFirPericolosiDaTrasmettere,
+} from '../rentri/fir-pericolosi-da-trasmettere'
 import { VoceAttenzione, AttenzioneResult } from './raccogli-attenzione.use-case'
 
 /**
@@ -70,12 +74,13 @@ export class RaccogliIndicatoriAzioneUseCase {
    */
   async raccogli(tenantId: string, moduli: ReadonlySet<FeatureKey>): Promise<AttenzioneResult> {
     if (!moduli.has('rentri')) return { voci: [] }
-    const [daTrasmettere, scorta] = await Promise.all([
+    const [daTrasmettere, scorta, pericolosi] = await Promise.all([
       this.voceFormulariDaTrasmettere(tenantId),
       this.vociScortaVidimata(tenantId),
+      this.vocePericolosiDaTrasmettere(tenantId),
     ])
 
-    return { voci: [...daTrasmettere, ...scorta] }
+    return { voci: [...daTrasmettere, ...scorta, ...pericolosi] }
   }
 
   /**
@@ -135,6 +140,33 @@ export class RaccogliIndicatoriAzioneUseCase {
             ? `${totale} in attesa di trasmissione all'ente, di cui ${falliti} con un tentativo già fallito`
             : `${totale} in attesa di trasmissione all'ente`,
         azione: { etichetta: 'Vedi formulari', rotta: '/fir' },
+      },
+    ]
+  }
+
+  /**
+   * FIR con rifiuti pericolosi accettati dei quali non sono ancora stati trasmessi i dati all'ente (FIR in viaggio,
+   * P12, decisione D7: la trasmissione e' manuale e questa voce la ricorda; nessun job la lancia). 'avviso' se almeno
+   * uno e' oltre il termine indicativo, 'informativo' altrimenti. Il termine e' un default prudente configurabile (v.
+   * `GIORNI_AVVISO_TRASMISSIONE_PERICOLOSI_DEFAULT`): il testo non parla di scadenza di legge.
+   */
+  private async vocePericolosiDaTrasmettere(tenantId: string): Promise<VoceAttenzione[]> {
+    const giorni = giorniAvvisoTrasmissionePericolosi()
+    const fir = await trovaFirPericolosiDaTrasmettere(this.prisma, tenantId, new Date(), giorni)
+    if (fir.length === 0) return []
+    const oltre = fir.filter(f => f.oltreTermine).length
+    const piuVecchio = fir[0].giorniDaAccettazione
+    return [
+      {
+        chiave: 'trasmissione-pericolosi',
+        gravita: oltre > 0 ? 'avviso' : 'informativo',
+        titolo: 'FIR con rifiuti pericolosi da trasmettere',
+        dettaglio:
+          fir.length === 1
+            ? `1 FIR accettato senza trasmissione dei dati (da ${piuVecchio} ${piuVecchio === 1 ? 'giorno' : 'giorni'})`
+            : `${fir.length} FIR accettati senza trasmissione dei dati, il più vecchio da ${piuVecchio} ${piuVecchio === 1 ? 'giorno' : 'giorni'}` +
+              (oltre > 0 ? `; ${oltre} oltre il termine indicativo di ${giorni} giorni` : ''),
+        azione: { etichetta: 'Trasmetti i dati', rotta: '/rentri/trasmissioni' },
       },
     ]
   }

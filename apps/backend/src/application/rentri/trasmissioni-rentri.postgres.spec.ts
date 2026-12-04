@@ -25,6 +25,7 @@ import {
 } from '../../infrastructure/persistence/prisma.service'
 import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
 import { NuovaTrasmissione } from './trasmissioni-rentri.port'
+import { trovaFirPericolosiDaTrasmettere } from './fir-pericolosi-da-trasmettere'
 
 describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo wasteflow_app', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -288,6 +289,55 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     }
     await owner.firTrasmissioneRentri.create({ data: dati })
     await expect(owner.firTrasmissioneRentri.create({ data: dati })).rejects.toThrow()
+  })
+
+  it('trovaFirPericolosiDaTrasmettere: solo FIR pericolosi accettati senza trasmissione in vigore (query reale)', async () => {
+    const a = await azienda()
+    const b = await azienda()
+    await owner.fIR.update({
+      where: { id: a.fir },
+      data: { rentriNumeroFir: 'BCDFG000001BC', rentriStatoFormulario: 'Accettato' },
+    })
+    // Un altro tenant con un FIR identico non compare nell'elenco di `a`.
+    await owner.fIR.update({
+      where: { id: b.fir },
+      data: { rentriNumeroFir: 'BCDFG000002BC', rentriStatoFormulario: 'Accettato' },
+    })
+    const adesso = new Date()
+    const elenco = () => nelTenant(a.t, () => trovaFirPericolosiDaTrasmettere(app, a.t, adesso, 5))
+
+    const prima = await elenco()
+    expect(prima).toHaveLength(1)
+    expect(prima[0]).toMatchObject({
+      firId: a.fir,
+      numeroFir: 'BCDFG000001BC',
+      oltreTermine: false,
+    })
+
+    // Non ancora accettato: fuori.
+    await owner.fIR.update({
+      where: { id: a.fir },
+      data: { rentriStatoFormulario: 'InserimentoAccettazione' },
+    })
+    expect(await elenco()).toEqual([])
+    await owner.fIR.update({ where: { id: a.fir }, data: { rentriStatoFormulario: 'Accettato' } })
+
+    // Una trasmissione solo ESTRATTA non toglie l'avviso; una TRASMESSA si.
+    const e = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    expect(await elenco()).toHaveLength(1)
+    await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, e.id, 'ente-1'))
+    expect(await elenco()).toEqual([])
+
+    // Annullata: torna da trasmettere.
+    await nelTenant(a.t, () => repo.segnaAnnullata(a.t, e.id))
+    expect(await elenco()).toHaveLength(1)
+
+    // Bloccato all'invio (importato): fuori.
+    await owner.fIR.update({
+      where: { id: a.fir },
+      data: { bloccatoInvio: true, motivoBloccoInvio: 'importato' },
+    })
+    expect(await elenco()).toEqual([])
   })
 
   it('il ruolo applicativo non cancella ne svuota la tabella, ma aggiorna', async () => {

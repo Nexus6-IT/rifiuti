@@ -871,6 +871,32 @@ Da chiedere alla demo: il messaggio esatto del 400 per una copia gia' caricata; 
 per ruolo coincidono con quanto qui; se l'identificativo del soggetto nell'elenco e' sempre il codice fiscale o puo'
 essere il numero di iscrizione; la tempistica con cui la copia diventa disponibile a produttore e trasportatori.
 
+### 8.10 Trasmissione dei dati dei FIR pericolosi (2026-12-04, FIR in viaggio, P12)
+
+Le rotte `trasmissioni/operatore/...` c'erano gia'; P12 le rende utilizzabili per il ciclo completo estrazione, invio,
+annullamento:
+
+- **`estrai` si conclude subito per un formulario NOTO alla fake**: l'xFIR e' validato come da `xfir/valida` e l'esito
+  (`tipo: EstrazioneDatiXfir`, `esito.formulario` = `DatiTrasmissioneFormularioModel`) e' subito disponibile. Con un xFIR
+  non valido l'esito ha `errore: true`, i messaggi in `validazione` e `esito.formulario: null`. Per un formulario
+  SCONOSCIUTO resta «in elaborazione» e lo conclude solo il canale di controllo (comportamento precedente). Divergenza:
+  l'ente vero estrae i dati dallo ZIP; la fake non lo apre.
+- **I dati estratti sono ricostruiti, non letti dall'xFIR** (`dominio/estrazione-dati-xfir.ts`): numero FIR, codice EER,
+  data di creazione e codici fiscali (`soggetti_cf`, ora con anche il destinatario; `codice_eer` e `data_emissione` si
+  ricavano da `dati_partenza` alla creazione e il canale `/__controllo/formulario` li puo' impostare). Denominazioni,
+  indirizzo e stato fisico sono segnaposto validi per lo schema. Un codice EER con asterisco aggiunge
+  `caratteristiche_pericolo: ['HP04']`. Il corpo supera `validaTrasmissioneDati`, cioe' la rotta di invio lo accetta.
+- **Trasmissioni ripetute annullano e sostituiscono** (r. 5302): una nuova trasmissione dello stesso numero FIR e della
+  stessa unita' locale porta le precedenti ancora `Attivo` a `Annullato`. Unita' locali diverse non si toccano.
+- **Non modellato**: che `num_iscr_sito` sia uno dei soggetti del formulario, e la vidimazione al trasportatore per la
+  trasmissione «per conto del produttore» (la fake non ha il registro: la verifica sta nel backend, sulla scorta
+  vidimata dell'azienda).
+
+Da chiedere alla demo: la risposta di `estrai` per un FIR gia' trasmesso, per uno non firmato e per uno non pericoloso;
+se l'ente rifiuta un `num_iscr_sito` che non e' fra i soggetti; il messaggio esatto del 400 di `annulla` per una
+trasmissione gia' annullata (il backend lo tratta come «gia' annullata» e allinea il registro locale); se la
+sostituzione annulla davvero le precedenti o le tiene entrambe.
+
 ## 9. Registri dell'operatore (2026-11-19, piano `2026-11-18-registro-eregi.md`, E1)
 
 Rotte aggiunte a `anagrafiche` (`routes/anagrafiche-registri.ts`, stato in

@@ -112,6 +112,7 @@ import { TrasmissioniRentriPrismaRepository } from '../../infrastructure/persist
 import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
 import { AnnullaTrasmissioneFirUseCase } from './annulla-trasmissione-fir.use-case'
 import { LeggiTrasmissioniFirUseCase } from './leggi-trasmissioni-fir.use-case'
+import { ElencaFirPericolosiDaTrasmettereUseCase } from './elenca-fir-pericolosi-da-trasmettere.use-case'
 import { RentriTrasmissioniController } from '../../api/rentri/rentri-trasmissioni.controller'
 import { RentriTrasmissioniClient } from '../../infrastructure/rentri/rentri-trasmissioni.client'
 import {
@@ -482,6 +483,11 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         prisma: PrismaService
       ) => new LeggiTrasmissioniFirUseCase(firRepo, trasmissioni, prisma),
       inject: [FIRPrismaRepository, ITrasmissioniRentriRepository, PrismaService],
+    },
+    {
+      provide: ElencaFirPericolosiDaTrasmettereUseCase,
+      useFactory: (prisma: PrismaService) => new ElencaFirPericolosiDaTrasmettereUseCase(prisma),
+      inject: [PrismaService],
     },
     // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
     {

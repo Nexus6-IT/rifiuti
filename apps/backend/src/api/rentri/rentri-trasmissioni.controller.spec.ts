@@ -10,6 +10,7 @@ describe('RentriTrasmissioniController', () => {
   const trasmetti = { execute: jest.fn() }
   const annulla = { execute: jest.fn() }
   const leggi = { perFir: jest.fn(), elenca: jest.fn() }
+  const daTrasmettere = { execute: jest.fn() }
   let controller: RentriTrasmissioniController
 
   const riga = (over: Record<string, unknown> = {}) => ({
@@ -41,6 +42,7 @@ describe('RentriTrasmissioniController', () => {
       trasmetti as any,
       annulla as any,
       leggi as any,
+      daTrasmettere as any,
       { setContext: jest.fn(), debug: jest.fn(), error: jest.fn() } as any,
       ruolo as any
     )
@@ -85,6 +87,15 @@ describe('RentriTrasmissioniController', () => {
     })
     expect(r).toMatchObject({ totale: 1, pagina: 2 })
     expect(r.righe[0]).not.toHaveProperty('tenantId')
+  })
+
+  it('GET trasmissioni/da-trasmettere: passa il tenant e restituisce l elenco col termine indicativo', async () => {
+    daTrasmettere.execute.mockResolvedValue({ giorniTermineIndicativo: 5, fir: [] })
+    expect(await controller.elencoDaTrasmettere('B')).toEqual({
+      giorniTermineIndicativo: 5,
+      fir: [],
+    })
+    expect(daTrasmettere.execute).toHaveBeenCalledWith('B')
   })
 
   it('POST trasmissione: ruolo effettivo, opzioni allo use case, vista con la sostituita', async () => {

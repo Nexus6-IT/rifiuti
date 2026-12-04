@@ -69,6 +69,7 @@ import { ITrasmissioniRentriRepository } from './trasmissioni-rentri.port'
 import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
 import { AnnullaTrasmissioneFirUseCase } from './annulla-trasmissione-fir.use-case'
 import { LeggiTrasmissioniFirUseCase } from './leggi-trasmissioni-fir.use-case'
+import { ElencaFirPericolosiDaTrasmettereUseCase } from './elenca-fir-pericolosi-da-trasmettere.use-case'
 import { RentriTrasmissioniController } from '../../api/rentri/rentri-trasmissioni.controller'
 
 /**
@@ -195,6 +196,7 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(TrasmettiFirPericolosoUseCase)).toBeDefined()
     expect(moduleRef.get(AnnullaTrasmissioneFirUseCase)).toBeDefined()
     expect(moduleRef.get(LeggiTrasmissioniFirUseCase)).toBeDefined()
+    expect(moduleRef.get(ElencaFirPericolosiDaTrasmettereUseCase)).toBeDefined()
     expect(moduleRef.get(RentriTrasmissioniController)).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
     // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:

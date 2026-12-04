@@ -25,6 +25,7 @@ function prismaFinto() {
     destinatario: { findMany: jest.fn().mockResolvedValue([]) },
     fIR: {
       groupBy: jest.fn().mockResolvedValue([{ rentriSyncStatus: 'PENDING', _count: { _all: 2 } }]),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     rentriUnitaLocale: {
       findMany: jest
