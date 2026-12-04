@@ -299,29 +299,6 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
   const TOKEN = 'token-oracolo-p1'
   const CF = 'RSSMRA80A01H501U'
 
-  async function preparaAnnullaInAttesa(numeroFir: string, tenantId: string) {
-    await seminaFormulario({
-      numero_fir: numeroFir,
-      stato: 'InserimentoQuantita',
-      identificativo_soggetto: CF,
-    })
-    const firRepository = new FIRRepositoryFake()
-    const fir = creaFIRLegato(tenantId, numeroFir)
-    await firRepository.save(fir)
-    const client = creaClient()
-    const sessioni = new SessioniFirmaRentriInMemoria()
-    const servizi = creaServizi(firRepository, client, CF, sessioni)
-    // Porta il formulario in FirmaAnnullamento (dato inserito, non ancora firmato).
-    const completatore = avviaCompletatore()
-    try {
-      const esito = await client.annullaFormulario(tenantId, numeroFir)
-      expect(esito.errore).toBe(false)
-    } finally {
-      completatore.ferma()
-    }
-    return { fir, firRepository, client, sessioni, ...servizi }
-  }
-
   const CF_PERSONA = 'VRDLGU85M10F205X'
   const registra = (corpo: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: '/__controllo/ca-rentri/credenziali', payload: corpo })
@@ -445,8 +422,7 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
     })
     let chiamate = 0
     // La prima richiesta e' della persona; chi riprende avrebbe la credenziale dell'azienda.
-    const risolvi = async (t: string, u?: string | null) =>
-      ++chiamate === 1 ? scelte.persona() : scelte.azienda()
+    const risolvi = async () => (++chiamate === 1 ? scelte.persona() : scelte.azienda())
     const { fir, sessioni, completa } = await preparaConRisolutore(
       'BCDFGH00041ZC',
       tenantId,
