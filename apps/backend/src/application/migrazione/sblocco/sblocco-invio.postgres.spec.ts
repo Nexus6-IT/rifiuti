@@ -1,0 +1,292 @@
+/**
+ * Sblocco dell'invio dell'import, end-to-end (I9, T4) contro un Postgres reale COME `wasteflow_app`,
+ * con il client RENTRI FINTO che conta le POST. Prova che, dopo lo sblocco:
+ *  - `GIA_SU_RENTRI` non parte mai (nemmeno con tutto acceso);
+ *  - `DA_TRASMETTERE` parte solo col giro di trasmissione («Trasmetti ora») e con l'interruttore
+ *    `RENTRI_REGISTRO_INVII_ATTIVI` acceso, in ordine di protocollo; con l'interruttore spento non
+ *    parte nulla;
+ *  - `NON_TRASMISSIBILE` non parte;
+ *  - le correzioni rimaste ferme prima dello sblocco diventano accodabili.
+ */
+import { PrismaClient } from '@prisma/client'
+import { urlComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
+
+const urlProprietario =
+  process.env.DATABASE_URL ??
+  'postgresql://wasteflow:wasteflow_ci@127.0.0.1:55528/wasteflow_ci?schema=public'
+process.env.DATABASE_URL = urlComeRuolo(
+  'wasteflow_app',
+  process.env.DB_APP_PASSWORD ?? 'wasteflow_app_dev',
+  urlProprietario
+)
+
+import { randomUUID } from 'crypto'
+import {
+  PrismaService,
+  creaPrismaServiceApplicativo,
+} from '../../../infrastructure/persistence/prisma.service'
+import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import {
+  aziendaPerSblocco,
+  AziendaSblocco,
+  concludiLotto,
+  lottoConcluso,
+  movimentoPerSblocco,
+  rapportoChiusoDiProva,
+} from '../../../test-support/migrazione/sblocco-di-test'
+import { AccodaTrasmissioneRentriUseCase } from '../../rentri/registro/accoda-trasmissione-rentri.use-case'
+import { LettoreAnnotazioniRentri } from '../../rentri/registro/lettore-annotazioni-rentri'
+import { TrasmettiLottoRegistroUseCase } from '../../rentri/registro/trasmetti-lotto-registro.use-case'
+import { TrasmissioniRegistroRepository } from '../../rentri/registro/trasmissioni-registro.repository'
+import { SbloccaLottoUseCase } from './sblocca-lotto.use-case'
+
+describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () => {
+  const owner = new PrismaClient({ datasourceUrl: urlProprietario })
+  let app: PrismaService
+  const tenantCreati: string[] = []
+  const logger: any = {
+    setContext: jest.fn(),
+    warn: jest.fn(),
+    info: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+  }
+  let progressivoCorrezioni = 800_000
+  const variabileOriginale = process.env.RENTRI_REGISTRO_INVII_ATTIVI
+
+  /** Client RENTRI finto: ricorda i progressivi di ogni POST e conferma tutto. */
+  function clientFinto() {
+    const post: number[][] = []
+    const client: any = {
+      inviaMovimenti: jest.fn(async (_id: string, movimenti: Array<{ progressivo: number }>) => {
+        post.push(movimenti.map(m => m.progressivo))
+        return { transazioneId: randomUUID() }
+      }),
+      attendiEsitoMovimenti: async () => ({
+        errore: false,
+        validazione: [],
+        numeroRegistrazioni: post.flat().map(p => ({
+          anno: 2026,
+          progressivo: p,
+          identificativo: `M${String(p).padStart(19, '0')}`,
+        })),
+      }),
+    }
+    return { client, post }
+  }
+
+  const traduttore = (a: { numero: { anno: number; progressivo: number } }) => ({
+    ok: true as const,
+    corpo: { anno: a.numero.anno, progressivo: a.numero.progressivo },
+  })
+
+  function casi() {
+    const repo = new TrasmissioniRegistroRepository(app, logger)
+    const { client, post } = clientFinto()
+    const trasmetti = new TrasmettiLottoRegistroUseCase(
+      repo,
+      new LettoreAnnotazioniRentri(logger),
+      client,
+      logger,
+      traduttore as never
+    )
+    return {
+      repo,
+      client,
+      post,
+      trasmetti,
+      accoda: new AccodaTrasmissioneRentriUseCase(app, logger),
+      sblocca: new SbloccaLottoUseCase(app, logger),
+    }
+  }
+
+  async function scenario() {
+    const az = await aziendaPerSblocco(owner, { ruolo: 'SUPER_ADMIN' })
+    tenantCreati.push(az.tenantId)
+    const lotto = await lottoConcluso(owner, az.tenantId)
+    // Creati in disordine rispetto al protocollo non si puo' (il numero e' progressivo): si prova
+    // l'ordine con piu' movimenti in coda e si confronta con i numeri ordinati.
+    const giaSu = await movimentoPerSblocco(owner, az, lotto, {
+      identificativo: 'M0000000000000000001',
+    })
+    const coda1 = await movimentoPerSblocco(owner, az, lotto, { data: '2026-03-02T10:00:00Z' })
+    const coda2 = await movimentoPerSblocco(owner, az, lotto, { data: '2026-03-03T10:00:00Z' })
+    const coda3 = await movimentoPerSblocco(owner, az, lotto, { data: '2026-03-04T10:00:00Z' })
+    const fuori = await movimentoPerSblocco(owner, az, lotto, { data: '2024-06-01T10:00:00Z' })
+    await concludiLotto(owner, lotto)
+    const rap = await rapportoChiusoDiProva(owner, az, [lotto])
+    return { az, lotto, giaSu, coda1, coda2, coda3, fuori, rap }
+  }
+
+  type Scenario = Awaited<ReturnType<typeof scenario>>
+
+  const richiesta = (s: Scenario) => ({
+    tenantId: s.az.tenantId,
+    lottoId: s.lotto,
+    radiceId: s.rap.radiceId,
+    versione: s.rap.versione,
+    utenteId: s.az.utenteId,
+    ruolo: 'SUPER_ADMIN',
+    conferma: true,
+  })
+
+  /** Correzione ordinaria (non importata) di un movimento importato, fatta prima dello sblocco. */
+  async function correzione(az: AziendaSblocco, predecessoreId: string, radiceId: string) {
+    return await owner.wasteMovement.create({
+      data: {
+        tenantId: az.tenantId,
+        registroId: az.registroId,
+        progressiveYear: 2026,
+        progressiveNumber: ++progressivoCorrezioni,
+        cerCode: '15 01 01',
+        unit: 'KG',
+        wastePhysicalState: 'Solido',
+        type: 'CARICO',
+        movementDate: new Date('2026-03-10T10:00:00Z'),
+        registrationDate: new Date('2026-03-10T10:00:00Z'),
+        causale: 'PRODUZIONE_INTERNA',
+        quantity: 100,
+        tipoAnnotazione: 'RETTIFICA',
+        movimentoRettificatoId: predecessoreId,
+        movimentoOriginaleId: radiceId,
+        motivoAnnotazione: 'Rettifica di prova',
+      } as never,
+    })
+  }
+
+  const rigaDi = (movimentoId: string) =>
+    owner.movimentoTrasmissioneRentri.findUnique({ where: { movimentoId } })
+
+  beforeAll(async () => {
+    app = creaPrismaServiceApplicativo()
+    await app.onModuleInit()
+  })
+
+  afterEach(() => {
+    if (variabileOriginale === undefined) delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    else process.env.RENTRI_REGISTRO_INVII_ATTIVI = variabileOriginale
+  })
+
+  afterAll(async () => {
+    if (tenantCreati.length > 0) await cancellaAziendeDiProva(owner, tenantCreati)
+    await app.onModuleDestroy()
+    await owner.$disconnect()
+  })
+
+  it('prima dello sblocco nessuna POST contiene un importato, con tutto acceso', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
+    expect((await rigaDi(s.coda1.movimentoId))?.stato).toBe('DA_RICONCILIARE')
+  })
+
+  it('dopo lo sblocco, con l interruttore spento, non parte nulla e le righe restano in coda', async () => {
+    process.env.RENTRI_REGISTRO_INVII_ATTIVI = 'false'
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    const esito = await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(esito.esito).toBe('SOSPESO')
+    expect(c.client.inviaMovimenti).not.toHaveBeenCalled()
+    for (const m of [s.coda1, s.coda2, s.coda3])
+      expect((await rigaDi(m.movimentoId))?.stato).toBe('DA_TRASMETTERE')
+  })
+
+  it('dopo lo sblocco, «Trasmetti ora» con l interruttore acceso manda solo DA_TRASMETTERE, in ordine di protocollo', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    const esito = await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(esito).toMatchObject({ esito: 'INVIATO', trasmesse: 3, rifiutate: 0 })
+    expect(c.client.inviaMovimenti).toHaveBeenCalledTimes(1)
+    const attesi = [s.coda1, s.coda2, s.coda3].map(m => m.progressivo).sort((a, b) => a - b)
+    expect(c.post).toEqual([attesi])
+    for (const m of [s.coda1, s.coda2, s.coda3])
+      expect((await rigaDi(m.movimentoId))?.stato).toBe('TRASMESSA')
+    // GIA_SU_RENTRI e NON_TRASMISSIBILE non sono nella POST ne cambiano.
+    expect(c.post.flat()).not.toContain(s.giaSu.progressivo)
+    expect(c.post.flat()).not.toContain(s.fuori.progressivo)
+    expect((await rigaDi(s.giaSu.movimentoId))?.stato).toBe('GIA_SU_RENTRI')
+    expect((await rigaDi(s.fuori.movimentoId))?.stato).toBe('NON_TRASMISSIBILE')
+  })
+
+  it('GIA_SU_RENTRI non parte mai: ne col giro ripetuto, ne riaccodandolo', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    const esito = await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [
+      s.giaSu.movimentoId,
+    ])
+    expect(esito.accodate + esito.riaccodate).toBe(0)
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    expect(c.post.flat()).not.toContain(s.giaSu.progressivo)
+    const riga = await rigaDi(s.giaSu.movimentoId)
+    expect([riga?.stato, riga?.bloccatoInvio, riga?.tentativi]).toEqual(['GIA_SU_RENTRI', true, 0])
+  })
+
+  it('un identificativo mancante rende GIA_SU_RENTRI impossibile anche per il database', async () => {
+    const s = await scenario()
+    // Il movimento «coda1» non ha identificativo: portarlo a GIA_SU_RENTRI, anche dentro la funzione, e' vietato.
+    await expect(
+      owner.$transaction(async tx => {
+        await tx.$executeRaw`SELECT set_config('app.sblocco_import', ${s.lotto}, true)`
+        await tx.movimentoTrasmissioneRentri.update({
+          where: { movimentoId: s.coda1.movimentoId },
+          data: { stato: 'GIA_SU_RENTRI', bloccatoInvio: true, motivoBlocco: 'prova' },
+        })
+      })
+    ).rejects.toThrow(/GIA_SU_RENTRI richiede l'identificativo/)
+    expect((await rigaDi(s.coda1.movimentoId))?.stato).toBe('DA_RICONCILIARE')
+  })
+
+  it('le correzioni rimaste ferme prima dello sblocco diventano accodabili dopo', async () => {
+    delete process.env.RENTRI_REGISTRO_INVII_ATTIVI
+    const s = await scenario()
+    const c = casi()
+    const corr = await correzione(s.az, s.coda1.movimentoId, s.coda1.movimentoId)
+    const corrDiGiaSu = await correzione(s.az, s.giaSu.movimentoId, s.giaSu.movimentoId)
+
+    // Prima: saltate perche' il predecessore e' un importato non riconciliato.
+    const prima = await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [
+      corr.id,
+      corrDiGiaSu.id,
+    ])
+    expect(prima.accodate).toBe(0)
+    expect(prima.motiviSaltate).toEqual({ PREDECESSORE_DA_RICONCILIARE: 2 })
+    expect(await rigaDi(corr.id)).toBeNull()
+
+    await c.sblocca.sblocca(richiesta(s))
+
+    // Dopo: la radice non e' piu' DA_RICONCILIARE, la correzione si accoda come una qualunque.
+    const dopo = await c.accoda.accoda(s.az.tenantId, s.az.utenteId, s.az.registroId, [corr.id])
+    expect(dopo.accodate).toBe(1)
+    expect(dopo.saltate).toBe(0)
+    expect((await rigaDi(corr.id))?.stato).toBe('DA_TRASMETTERE')
+
+    // Parte solo dopo il suo predecessore (stesso giro non puo': il predecessore e' nel lotto).
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    await c.trasmetti.trasmettiRegistro(s.az.tenantId, s.az.registroId)
+    const inviati = c.post.flat()
+    expect(inviati).toContain(corr.progressiveNumber)
+    expect(inviati.indexOf(corr.progressiveNumber)).toBeGreaterThan(
+      inviati.indexOf(s.coda1.progressivo)
+    )
+    // La correzione di un movimento GIA_SU_RENTRI non e' toccata dal giro finche' nessuno l accoda.
+    expect(await rigaDi(corrDiGiaSu.id)).toBeNull()
+  })
+
+  it('l adozione automatica non prende gli importati sbloccati (hanno gia la loro riga)', async () => {
+    const s = await scenario()
+    const c = casi()
+    await c.sblocca.sblocca(richiesta(s))
+    expect(await c.repo.adottaAutomatiche(s.az.tenantId, 100)).toBe(0)
+    expect((await rigaDi(s.coda1.movimentoId))?.origine).toBe('IMPORTAZIONE')
+    expect((await rigaDi(s.coda1.movimentoId))?.accodatoDa).toBe(s.az.utenteId)
+  })
+})

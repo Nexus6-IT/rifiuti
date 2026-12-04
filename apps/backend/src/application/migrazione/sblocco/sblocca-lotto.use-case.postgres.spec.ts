@@ -1,0 +1,295 @@
+/**
+ * `SbloccaLottoUseCase` (I9, T3) contro un Postgres reale, COME `wasteflow_app`: ruolo SUPER_ADMIN,
+ * conferma, rapporto `CHIUSO` alla versione indicata, verbale, classificazione per riga, traccia,
+ * anteprima che non cambia nulla.
+ */
+import { PrismaClient } from '@prisma/client'
+import { urlComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
+
+const urlProprietario =
+  process.env.DATABASE_URL ??
+  'postgresql://wasteflow:wasteflow_ci@127.0.0.1:55528/wasteflow_ci?schema=public'
+process.env.DATABASE_URL = urlComeRuolo(
+  'wasteflow_app',
+  process.env.DB_APP_PASSWORD ?? 'wasteflow_app_dev',
+  urlProprietario
+)
+
+import {
+  PrismaService,
+  creaPrismaServiceApplicativo,
+} from '../../../infrastructure/persistence/prisma.service'
+import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import {
+  aziendaPerSblocco,
+  concludiLotto,
+  creaFirImportato,
+  lottoConcluso,
+  movimentoPerSblocco,
+  rapportoChiusoDiProva,
+} from '../../../test-support/migrazione/sblocco-di-test'
+import { RapportoNonTrovatoError, VersioneCambiataError } from '../riconciliazione/errori'
+import { RiconciliazioneService } from '../riconciliazione/riconciliazione.service'
+import {
+  LottoGiaSbloccatoError,
+  LottoNonSbloccabileError,
+  LottoNonTrovatoError,
+  RapportoNonChiusoError,
+  SbloccoNonConsentitoError,
+  SbloccoSenzaConfermaError,
+  VerbaleMancanteError,
+} from './errori-sblocco'
+import { OBBLIGO_RENTRI_REGISTRO_DAL, SbloccaLottoUseCase } from './sblocca-lotto.use-case'
+
+describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
+  const owner = new PrismaClient({ datasourceUrl: urlProprietario })
+  let app: PrismaService
+  let uc: SbloccaLottoUseCase
+  const tenantCreati: string[] = []
+  const logger: any = {
+    setContext: jest.fn(),
+    warn: jest.fn(),
+    info: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+  }
+
+  async function scenario(opzioni: { verbale?: boolean; chiuso?: boolean } = {}) {
+    const az = await aziendaPerSblocco(owner, { ruolo: 'SUPER_ADMIN' })
+    tenantCreati.push(az.tenantId)
+    const lotto = await lottoConcluso(owner, az.tenantId)
+    const giaSu = await movimentoPerSblocco(owner, az, lotto, {
+      identificativo: 'M0000000000000000009',
+    })
+    const coda = await movimentoPerSblocco(owner, az, lotto)
+    const fuori = await movimentoPerSblocco(owner, az, lotto, { data: '2024-06-01T10:00:00Z' })
+    await concludiLotto(owner, lotto)
+    const rap = await rapportoChiusoDiProva(owner, az, [lotto], opzioni)
+    const richiesta = {
+      tenantId: az.tenantId,
+      lottoId: lotto,
+      radiceId: rap.radiceId,
+      versione: rap.versione,
+      utenteId: az.utenteId,
+      ruolo: 'SUPER_ADMIN',
+    }
+    return { az, lotto, giaSu, coda, fuori, rap, richiesta }
+  }
+
+  const statoDi = async (movimentoId: string) =>
+    (await owner.movimentoTrasmissioneRentri.findUniqueOrThrow({ where: { movimentoId } })).stato
+
+  beforeAll(async () => {
+    app = creaPrismaServiceApplicativo()
+    await app.onModuleInit()
+    uc = new SbloccaLottoUseCase(app, logger)
+  })
+
+  afterAll(async () => {
+    if (tenantCreati.length > 0) await cancellaAziendeDiProva(owner, tenantCreati)
+    await app.onModuleDestroy()
+    await owner.$disconnect()
+  })
+
+  it('sblocca: classifica ogni riga, scrive la traccia e restituisce i conteggi', async () => {
+    const s = await scenario()
+    const esito = await uc.sblocca({ ...s.richiesta, conferma: true })
+    expect(esito).toMatchObject({
+      giaSuRentri: 1,
+      daTrasmettere: 1,
+      nonTrasmissibili: 1,
+      firSbloccati: 0,
+    })
+    expect(await statoDi(s.giaSu.movimentoId)).toBe('GIA_SU_RENTRI')
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_TRASMETTERE')
+    expect(await statoDi(s.fuori.movimentoId)).toBe('NON_TRASMISSIBILE')
+    const traccia = await owner.sbloccoImport.findUniqueOrThrow({
+      where: { lottoImportId: s.lotto },
+    })
+    expect(traccia).toMatchObject({
+      id: esito.sbloccoId,
+      sbloccatoDa: s.az.utenteId,
+      rapportoRadiceId: s.rap.radiceId,
+      rapportoVersione: 1,
+      verbaleSha256: s.rap.verbaleSha256,
+    })
+    expect(traccia.obbligoDal.toISOString().slice(0, 10)).toBe(OBBLIGO_RENTRI_REGISTRO_DAL)
+    expect(logger.info).toHaveBeenCalledWith(
+      'Invio dell import sbloccato',
+      expect.objectContaining({ lottoId: s.lotto, daTrasmettere: 1 })
+    )
+  })
+
+  it('il rapporto letto mostra i lotti e, dopo lo sblocco, la sua traccia', async () => {
+    const s = await scenario()
+    const servizio = new RiconciliazioneService(app, logger)
+    const prima = await servizio.leggi(s.az.tenantId, s.rap.radiceId)
+    expect(prima.lotti).toEqual([
+      expect.objectContaining({
+        id: s.lotto,
+        ambito: 'REGISTRO',
+        stato: 'COMPLETATO',
+        sblocco: null,
+      }),
+    ])
+    await uc.sblocca({ ...s.richiesta, conferma: true })
+    const dopo = await servizio.leggi(s.az.tenantId, s.rap.radiceId)
+    expect(dopo.lotti[0].sblocco).toMatchObject({
+      sbloccatoDa: s.az.utenteId,
+      giaSuRentri: 1,
+      daTrasmettere: 1,
+      nonTrasmissibili: 1,
+      firSbloccati: 0,
+    })
+  })
+
+  it('una data dell obbligo diversa vale e finisce nella traccia', async () => {
+    const s = await scenario()
+    const esito = await uc.sblocca({ ...s.richiesta, conferma: true, obbligoDal: '2024-01-01' })
+    // Con l'obbligo dal 2024 il movimento di giugno 2024 e' dentro.
+    expect(esito).toMatchObject({ daTrasmettere: 2, nonTrasmissibili: 0 })
+    const traccia = await owner.sbloccoImport.findUniqueOrThrow({
+      where: { lottoImportId: s.lotto },
+    })
+    expect(traccia.obbligoDal.toISOString().slice(0, 10)).toBe('2024-01-01')
+  })
+
+  it('sblocca anche i FIR importati del lotto', async () => {
+    const s = await scenario()
+    const lottoFir = await lottoConcluso(owner, s.az.tenantId, 'FIR')
+    const fir = await creaFirImportato(owner, s.az, lottoFir)
+    await concludiLotto(owner, lottoFir)
+    const rap = await rapportoChiusoDiProva(owner, s.az, [lottoFir])
+    const esito = await uc.sblocca({
+      ...s.richiesta,
+      lottoId: lottoFir,
+      radiceId: rap.radiceId,
+      versione: rap.versione,
+      conferma: true,
+    })
+    expect(esito.firSbloccati).toBe(1)
+    expect((await owner.fIR.findUniqueOrThrow({ where: { id: fir } })).bloccatoInvio).toBe(false)
+  })
+
+  it('solo un SUPER_ADMIN sblocca (anche un ADMIN dell azienda no), e non cambia nulla', async () => {
+    const s = await scenario()
+    for (const ruolo of ['ADMIN', 'OPERATOR', 'VIEWER', '']) {
+      await expect(uc.sblocca({ ...s.richiesta, ruolo, conferma: true })).rejects.toBeInstanceOf(
+        SbloccoNonConsentitoError
+      )
+      await expect(uc.anteprima({ ...s.richiesta, ruolo })).rejects.toBeInstanceOf(
+        SbloccoNonConsentitoError
+      )
+    }
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_RICONCILIARE')
+  })
+
+  it('senza conferma esplicita non sblocca', async () => {
+    const s = await scenario()
+    await expect(uc.sblocca({ ...s.richiesta, conferma: false })).rejects.toBeInstanceOf(
+      SbloccoSenzaConfermaError
+    )
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_RICONCILIARE')
+  })
+
+  it('una versione diversa da quella letta: VersioneCambiataError con la versione attuale', async () => {
+    const s = await scenario()
+    const e = await uc.sblocca({ ...s.richiesta, versione: 7, conferma: true }).catch(x => x)
+    expect(e).toBeInstanceOf(VersioneCambiataError)
+    expect(e.attuale).toBe(1)
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_RICONCILIARE')
+  })
+
+  it('rapporto inesistente per l azienda: RapportoNonTrovatoError', async () => {
+    const s = await scenario()
+    const altra = await scenario()
+    await expect(
+      uc.sblocca({ ...s.richiesta, radiceId: altra.rap.radiceId, conferma: true })
+    ).rejects.toBeInstanceOf(RapportoNonTrovatoError)
+  })
+
+  it('rapporto non chiuso: RapportoNonChiusoError', async () => {
+    const s = await scenario({ chiuso: false })
+    await expect(uc.sblocca({ ...s.richiesta, conferma: true })).rejects.toBeInstanceOf(
+      RapportoNonChiusoError
+    )
+  })
+
+  it('rapporto che non comprende il lotto: RapportoNonChiusoError', async () => {
+    const s = await scenario()
+    const altroLotto = await lottoConcluso(owner, s.az.tenantId)
+    await concludiLotto(owner, altroLotto)
+    await expect(
+      uc.sblocca({ ...s.richiesta, lottoId: altroLotto, conferma: true })
+    ).rejects.toBeInstanceOf(RapportoNonChiusoError)
+  })
+
+  it('senza verbale: VerbaleMancanteError', async () => {
+    const s = await scenario({ verbale: false })
+    await expect(uc.sblocca({ ...s.richiesta, conferma: true })).rejects.toBeInstanceOf(
+      VerbaleMancanteError
+    )
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_RICONCILIARE')
+  })
+
+  it('lotto di un altra azienda: LottoNonTrovatoError', async () => {
+    const s = await scenario()
+    const altra = await scenario()
+    await expect(
+      uc.sblocca({ ...s.richiesta, lottoId: altra.lotto, conferma: true })
+    ).rejects.toBeInstanceOf(LottoNonTrovatoError)
+  })
+
+  it('lotto di anagrafiche: LottoNonSbloccabileError', async () => {
+    const s = await scenario()
+    const anag = await lottoConcluso(owner, s.az.tenantId, 'ANAGRAFICHE')
+    await concludiLotto(owner, anag)
+    const rap = await rapportoChiusoDiProva(owner, s.az, [anag])
+    await expect(
+      uc.sblocca({
+        ...s.richiesta,
+        lottoId: anag,
+        radiceId: rap.radiceId,
+        versione: rap.versione,
+        conferma: true,
+      })
+    ).rejects.toBeInstanceOf(LottoNonSbloccabileError)
+  })
+
+  it('un secondo sblocco: LottoGiaSbloccatoError, e il primo resta com e', async () => {
+    const s = await scenario()
+    await uc.sblocca({ ...s.richiesta, conferma: true })
+    await expect(uc.sblocca({ ...s.richiesta, conferma: true })).rejects.toBeInstanceOf(
+      LottoGiaSbloccatoError
+    )
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_TRASMETTERE')
+  })
+
+  it('l anteprima da gli stessi conteggi dello sblocco e non cambia nulla (nemmeno la traccia)', async () => {
+    const s = await scenario()
+    const prima = await uc.anteprima(s.richiesta)
+    expect(prima).toEqual({
+      giaSuRentri: 1,
+      daTrasmettere: 1,
+      nonTrasmissibili: 1,
+      firSbloccati: 0,
+    })
+    expect(await statoDi(s.coda.movimentoId)).toBe('DA_RICONCILIARE')
+    expect(await owner.sbloccoImport.count({ where: { tenantId: s.az.tenantId } })).toBe(0)
+    const vero = await uc.sblocca({ ...s.richiesta, conferma: true })
+    const { sbloccoId: _id, ...conteggi } = vero
+    expect(conteggi).toEqual(prima)
+  })
+
+  it('l anteprima rifiuta le stesse condizioni (verbale mancante)', async () => {
+    const s = await scenario({ verbale: false })
+    await expect(uc.anteprima(s.richiesta)).rejects.toBeInstanceOf(VerbaleMancanteError)
+  })
+
+  it('una data dell obbligo non valida e rifiutata prima di toccare il database', async () => {
+    const s = await scenario()
+    await expect(
+      uc.sblocca({ ...s.richiesta, obbligoDal: '13/02/2025', conferma: true })
+    ).rejects.toThrow(/YYYY-MM-DD/)
+  })
+})

@@ -7,9 +7,11 @@ import { ButtonModule } from 'primeng/button'
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import {
+  AnteprimaSblocco,
   CampioneRiga,
   ConfrontoRiconciliazione,
   EsitoCampione,
+  LottoDelRapporto,
   RapportoRiconciliazione,
   RiconciliazioneImportService,
   RiepilogoRapporto,
@@ -20,6 +22,8 @@ import {
 const RUOLI_AMMESSI = ['SUPER_ADMIN']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MOTIVO_MINIMO = 5
+/** Gli ambiti che portano movimenti o FIR: solo per questi lotti c'e' un invio da sbloccare. */
+const AMBITI_SBLOCCABILI: ReadonlyArray<LottoDelRapporto['ambito']> = ['REGISTRO', 'FIR']
 
 const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
   OK: 'Coincide',
@@ -38,6 +42,11 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
  * 2. La chiusura chiede una conferma in due passaggi e invia la versione letta: se nel frattempo il
  *    rapporto e' cambiato il backend risponde 409 e la pagina lo rilegge.
  * 3. Una differenza si accetta solo con un motivo (minimo 5 caratteri) e crea una versione nuova.
+ *
+ * SBLOCCO DELL'INVIO (I9): a rapporto chiuso, per ogni lotto di registro o FIR. «Sblocca l'invio» e'
+ * sempre mostrato e disabilitato con la ragione scritta se manca il verbale firmato. Due passaggi: il
+ * primo mostra l'anteprima (conteggi per esito), il secondo, con la conferma esplicita, sblocca. Lo
+ * sblocco non invia nulla: i movimenti in coda partono solo col giro di trasmissione del registro.
  */
 @Component({
   selector: 'app-riconciliazione-import',
@@ -274,6 +283,75 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
               </ng-container>
             </div>
           </section>
+
+          <section
+            *ngIf="r.stato === 'CHIUSO'"
+            class="surface-card mt-4"
+            data-testid="sblocco-sezione"
+          >
+            <h3>Sblocco dell'invio a RENTRI</h3>
+            <p class="text-secondary">
+              Lo sblocco decide cosa fare di ogni riga importata: gia presente su RENTRI (non parte
+              mai), in coda se soggetta all'obbligo, oppure fuori obbligo. Non invia nulla: i
+              movimenti in coda partono solo col giro di trasmissione del registro e con
+              l'interruttore degli invii acceso.
+            </p>
+            <p *ngIf="motivoBloccoSblocco(r) as m" data-testid="sblocco-motivo-blocco">{{ m }}</p>
+            <p *ngIf="lottiSbloccabili(r).length === 0">
+              Nessun lotto di registro o FIR in questo rapporto.
+            </p>
+            <ul class="list-none p-0">
+              <li *ngFor="let l of lottiSbloccabili(r)" class="py-2">
+                <span
+                  >Lotto {{ l.ambito === 'FIR' ? 'FIR' : 'registro' }} {{ l.archivio }} —
+                  {{ l.stato }}</span
+                >
+                <p *ngIf="l.sblocco as s" class="mt-1" [attr.data-testid]="'sblocco-fatto-' + l.id">
+                  Invio sbloccato il {{ s.sbloccatoIl | date: 'dd/MM/yyyy HH:mm' }}:
+                  {{ s.giaSuRentri }} gia su RENTRI, {{ s.daTrasmettere }} in coda,
+                  {{ s.nonTrasmissibili }} fuori obbligo, {{ s.firSbloccati }} FIR sbloccati.
+                </p>
+                <ng-container *ngIf="!l.sblocco">
+                  <p-button
+                    *ngIf="sbloccoInCorso()?.lotto?.id !== l.id"
+                    label="Sblocca l'invio"
+                    icon="pi pi-lock-open"
+                    [disabled]="!!motivoBloccoSblocco(r) || l.stato !== 'COMPLETATO'"
+                    (onClick)="avviaSblocco(l)"
+                    [attr.data-testid]="'sblocco-avvia-' + l.id"
+                  ></p-button>
+                  <div
+                    *ngIf="sbloccoInCorso() as c"
+                    [hidden]="c.lotto.id !== l.id"
+                    data-testid="sblocco-conferma-box"
+                  >
+                    <p>
+                      Lo sblocco di questo lotto non si annulla: {{ c.anteprima.giaSuRentri }} righe
+                      gia su RENTRI (restano bloccate e non partono mai),
+                      <strong>{{ c.anteprima.daTrasmettere }}</strong> in coda di trasmissione,
+                      {{ c.anteprima.nonTrasmissibili }} fuori obbligo,
+                      {{ c.anteprima.firSbloccati }} FIR sbloccati. Nessun invio parte ora.
+                    </p>
+                    <div class="flex align-items-center gap-2">
+                      <p-button
+                        label="Conferma lo sblocco"
+                        icon="pi pi-check"
+                        severity="danger"
+                        (onClick)="confermaSblocco()"
+                        data-testid="sblocco-conferma"
+                      ></p-button>
+                      <p-button
+                        label="Annulla"
+                        [text]="true"
+                        (onClick)="annullaSblocco()"
+                        data-testid="sblocco-annulla"
+                      ></p-button>
+                    </div>
+                  </div>
+                </ng-container>
+              </li>
+            </ul>
+          </section>
         </ng-container>
       </ng-container>
     </div>
@@ -289,6 +367,10 @@ export class RiconciliazioneImportComponent {
   readonly rapporto = signal<RapportoRiconciliazione | null>(null)
   readonly errore = signal<string | null>(null)
   readonly confermaChiusura = signal(false)
+  /** Secondo passaggio dello sblocco: il lotto e l'anteprima che l'operatore sta guardando. */
+  readonly sbloccoInCorso = signal<{ lotto: LottoDelRapporto; anteprima: AnteprimaSblocco } | null>(
+    null
+  )
   private readonly motivi = signal<Record<string, string>>({})
 
   readonly autorizzato = computed(() => {
@@ -311,6 +393,19 @@ export class RiconciliazioneImportComponent {
       ragioni.push(`${v.campioniNonCorrispondono} campioni non corrispondenti (da correggere)`)
     return ragioni.length > 0 ? `Non si puo chiudere: ${ragioni.join(', ')}.` : null
   })
+
+  /** I lotti del rapporto che portano movimenti o FIR (gli altri non hanno un invio da sbloccare). */
+  lottiSbloccabili(r: RapportoRiconciliazione): LottoDelRapporto[] {
+    return r.lotti.filter(l => AMBITI_SBLOCCABILI.includes(l.ambito))
+  }
+
+  /** Perche' lo sblocco e' disabilitato, o `null` se si puo' sbloccare (rapporto chiuso e verbale della versione). */
+  motivoBloccoSblocco(r: RapportoRiconciliazione): string | null {
+    if (r.stato !== 'CHIUSO') return 'Il rapporto non e chiuso.'
+    if (!r.verbali.some(v => v.versioneRapporto === r.versione))
+      return 'Manca il verbale firmato dal cliente: caricalo sul rapporto prima di sbloccare.'
+    return null
+  }
 
   etichettaConfronto(e: ConfrontoRiconciliazione['esito']): string {
     return ETICHETTA_CONFRONTO[e]
@@ -352,6 +447,7 @@ export class RiconciliazioneImportComponent {
   private rileggi(radiceId: string): void {
     this.errore.set(null)
     this.confermaChiusura.set(false)
+    this.sbloccoInCorso.set(null)
     this.servizio.leggi(this.tenantId(), radiceId).subscribe({
       next: r => {
         this.rapporto.set(r)
@@ -401,10 +497,43 @@ export class RiconciliazioneImportComponent {
     })
   }
 
+  /** Primo passaggio: i conteggi che lo sblocco produrrebbe. Non cambia nulla. */
+  avviaSblocco(lotto: LottoDelRapporto): void {
+    const r = this.rapporto()
+    if (!r || this.motivoBloccoSblocco(r)) return
+    this.errore.set(null)
+    this.servizio.anteprimaSblocco(this.tenantId(), lotto.id, r.radiceId, r.versione).subscribe({
+      next: anteprima => this.sbloccoInCorso.set({ lotto, anteprima }),
+      error: e => this.gestisciErrore(e, r.radiceId),
+    })
+  }
+
+  annullaSblocco(): void {
+    this.sbloccoInCorso.set(null)
+  }
+
+  /** Secondo passaggio: la conferma esplicita parte solo da qui, mai dal primo clic. */
+  confermaSblocco(): void {
+    const r = this.rapporto()
+    const corso = this.sbloccoInCorso()
+    if (!r || !corso || this.motivoBloccoSblocco(r)) return
+    this.servizio.sblocca(this.tenantId(), corso.lotto.id, r.radiceId, r.versione, true).subscribe({
+      next: () => {
+        this.sbloccoInCorso.set(null)
+        this.toast.success(
+          "Invio sbloccato: nessun invio parte finche' non si trasmette il registro"
+        )
+        this.rileggi(r.radiceId)
+      },
+      error: e => this.gestisciErrore(e, r.radiceId),
+    })
+  }
+
   private dopoModifica(nuovo: RapportoRiconciliazione, messaggio: string): void {
     this.rapporto.set(nuovo)
     this.motivi.set({})
     this.confermaChiusura.set(false)
+    this.sbloccoInCorso.set(null)
     this.toast.success(messaggio)
   }
 

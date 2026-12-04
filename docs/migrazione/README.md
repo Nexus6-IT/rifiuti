@@ -77,7 +77,7 @@ restano e vengono saltati.
 ## 4b. Riconciliare (prima dello sblocco dell'invio)
 
 I movimenti e i FIR importati restano bloccati all'invio a RENTRI finche' la riconciliazione non e'
-chiusa (lo sblocco e' di I9). Il rapporto si genera sul server, nell'immagine del backend, col ruolo
+chiusa e lo sblocco non e' eseguito (vedi §4c). Il rapporto si genera sul server, nell'immagine del backend, col ruolo
 applicativo, un'azienda alla volta:
 
 ```
@@ -108,6 +108,31 @@ node dist/cli/migrazione-riconcilia.js --tenant <uuid> --rapporto-sorgente <rapp
 
 Codici di uscita: 0 rapporto generato (anche se non chiudibile: lo dice l'ultima riga), 1 errore
 imprevisto, 2 input non valido o lotti inesistenti, 64 uso errato.
+
+## 4c. Sbloccare l'invio (un lotto alla volta, SUPER_ADMIN)
+
+Dalla pagina «Riconciliazione import», a rapporto **chiuso** e con il **verbale firmato** della stessa
+versione caricato, ogni lotto di registro o FIR ha il pulsante «Sblocca l'invio» (API
+`POST admin/import/lotti/:id/sblocca/anteprima` e `.../sblocca`). Due passaggi: il primo mostra i conteggi
+(anteprima: la stessa funzione del database, poi annullata), il secondo, con la conferma esplicita,
+sblocca. Il pulsante resta visibile e disabilitato, con la ragione scritta, se manca il verbale. Si
+sblocca una volta sola per lotto; la traccia (chi, quando, rapporto, verbale, conteggi, data
+dell'obbligo) e' nella tabella `sblocchi_import`, insert-only.
+
+Ogni riga del lotto passa in uno stato solo (funzione `sblocca_importati`, nel database):
+
+- movimento con identificativo RENTRI noto: `GIA_SU_RENTRI`, resta bloccato e non parte mai;
+- movimento senza identificativo, in un registro collegato a RENTRI e non chiuso, con data dal giorno
+  dell'obbligo (default `2025-02-13`, costante `OBBLIGO_RENTRI_REGISTRO_DAL`, da confermare con la
+  normativa prima del primo sblocco reale): `DA_TRASMETTERE`, in coda del registro in ordine di
+  protocollo;
+- gli altri movimenti: `NON_TRASMISSIBILE` (fuori obbligo per data o per registro; si puo' riaccodare);
+- FIR importati del lotto: `bloccato_invio = false`.
+
+Lo sblocco **non invia nulla**. Le righe `DA_TRASMETTERE` seguono il percorso di ogni riga in coda: partono
+dal giro di trasmissione del registro («Trasmetti ora» o giro periodico) solo con l'interruttore
+`RENTRI_REGISTRO_INVII_ATTIVI` acceso e un certificato RENTRI dell'azienda. Le correzioni rimaste
+ferme sugli importati diventano accodabili.
 
 ## 5. Cancellazione
 

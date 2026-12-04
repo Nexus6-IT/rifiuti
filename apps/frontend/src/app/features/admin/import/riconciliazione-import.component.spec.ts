@@ -7,6 +7,8 @@ import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import { RiconciliazioneImportComponent } from './riconciliazione-import.component'
 import {
+  AnteprimaSblocco,
+  LottoDelRapporto,
   RapportoRiconciliazione,
   RiconciliazioneImportService,
   RiepilogoRapporto,
@@ -14,6 +16,7 @@ import {
 
 const TENANT = '33333333-3333-4333-8333-333333333333'
 const RADICE = '44444444-4444-4444-8444-444444444444'
+const LOTTO = '55555555-5555-4555-8555-555555555555'
 
 function rapporto(over: Partial<RapportoRiconciliazione> = {}): RapportoRiconciliazione {
   return {
@@ -70,8 +73,41 @@ function rapporto(over: Partial<RapportoRiconciliazione> = {}): RapportoRiconcil
       campioniSenzaEsito: 1,
       campioniNonCorrispondono: 0,
     },
+    lotti: [],
     ...over,
   }
+}
+
+const lotto = (over: Partial<LottoDelRapporto> = {}): LottoDelRapporto => ({
+  id: LOTTO,
+  ambito: 'REGISTRO',
+  archivio: 'WW00012026',
+  stato: 'COMPLETATO',
+  sblocco: null,
+  ...over,
+})
+
+const verbale = {
+  id: 'v1',
+  versioneRapporto: 1,
+  nomeFile: 'verbale.pdf',
+  dimensione: 1000,
+  sha256: 'b'.repeat(64),
+  createdAt: '2026-11-28T10:00:00.000Z',
+}
+
+const chiudibile = {
+  chiudibile: true,
+  differenzeAperte: [],
+  campioniSenzaEsito: 0,
+  campioniNonCorrispondono: 0,
+}
+
+const anteprima: AnteprimaSblocco = {
+  giaSuRentri: 2,
+  daTrasmettere: 5,
+  nonTrasmissibili: 1,
+  firSbloccati: 0,
 }
 
 const riepilogo: RiepilogoRapporto = {
@@ -101,6 +137,8 @@ describe('RiconciliazioneImportComponent', () => {
       'accetta',
       'chiudi',
       'caricaVerbale',
+      'anteprimaSblocco',
+      'sblocca',
     ])
     service.elenca.and.returnValue(of([riepilogo]))
     service.leggi.and.returnValue(of(rapporto()))
@@ -241,5 +279,152 @@ describe('RiconciliazioneImportComponent', () => {
     service.leggi.and.returnValue(of(rapporto({ stato: 'CHIUSO' })))
     apriRapporto()
     expect(component.motivoBlocco()).toBe('Il rapporto e gia chiuso.')
+  })
+
+  describe('sblocco dell invio (I9)', () => {
+    const chiuso = (over: Partial<RapportoRiconciliazione> = {}) =>
+      rapporto({
+        stato: 'CHIUSO',
+        valutazione: chiudibile,
+        verbali: [verbale],
+        lotti: [lotto()],
+        ...over,
+      })
+
+    function apriChiuso(over: Partial<RapportoRiconciliazione> = {}): void {
+      service.leggi.and.returnValue(of(chiuso(over)))
+      apriRapporto()
+    }
+
+    it('con il rapporto aperto la sezione non c e', () => {
+      setup('SUPER_ADMIN')
+      apriRapporto()
+      expect(el('sblocco-sezione')).toBeNull()
+    })
+
+    it('rapporto chiuso e verbale presente: il pulsante c e ed e abilitato', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso()
+      const bottone = el(`sblocco-avvia-${LOTTO}`)!.querySelector('button')!
+      expect(bottone.disabled).toBeFalse()
+      expect(component.motivoBloccoSblocco(component.rapporto()!)).toBeNull()
+    })
+
+    it('senza verbale il pulsante e sempre mostrato ma disabilitato, con la ragione scritta', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso({ verbali: [] })
+      expect(el(`sblocco-avvia-${LOTTO}`)!.querySelector('button')!.disabled).toBeTrue()
+      expect(el('sblocco-motivo-blocco')!.textContent).toContain('verbale firmato')
+      component.avviaSblocco(lotto())
+      expect(service.anteprimaSblocco).not.toHaveBeenCalled()
+    })
+
+    it('un verbale di una versione diversa non basta', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso({ verbali: [{ ...verbale, versioneRapporto: 7 }] })
+      expect(component.motivoBloccoSblocco(component.rapporto()!)).toContain('verbale firmato')
+    })
+
+    it('i lotti che non portano registro ne FIR non hanno il pulsante', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso({
+        lotti: [
+          lotto({ id: 'l-anag', ambito: 'ANAGRAFICHE' }),
+          lotto({ id: 'l-giac', ambito: 'GIACENZE' }),
+        ],
+      })
+      expect(el('sblocco-avvia-l-anag')).toBeNull()
+      expect(el('sblocco-avvia-l-giac')).toBeNull()
+    })
+
+    it('un lotto gia sbloccato mostra chi, quando e i conteggi, e nessun pulsante', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso({
+        lotti: [
+          lotto({
+            sblocco: {
+              sbloccatoIl: '2026-12-04T10:00:00.000Z',
+              sbloccatoDa: 'u1',
+              giaSuRentri: 2,
+              daTrasmettere: 5,
+              nonTrasmissibili: 1,
+              firSbloccati: 3,
+            },
+          }),
+        ],
+      })
+      expect(el(`sblocco-avvia-${LOTTO}`)).toBeNull()
+      const riga = el(`sblocco-fatto-${LOTTO}`)!.textContent!
+      expect(riga).toContain('Invio sbloccato')
+      expect(riga).toContain('2 gia su RENTRI')
+      expect(riga).toContain('5 in coda')
+      expect(riga).toContain('1 fuori obbligo')
+      expect(riga).toContain('3 FIR')
+    })
+
+    it('primo passaggio: chiede l anteprima con la versione letta e la mostra, senza sbloccare', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso()
+      service.anteprimaSblocco.and.returnValue(of(anteprima))
+      component.avviaSblocco(lotto())
+      fixture.detectChanges()
+      expect(service.anteprimaSblocco).toHaveBeenCalledWith(TENANT, LOTTO, RADICE, 1)
+      expect(service.sblocca).not.toHaveBeenCalled()
+      const conferma = el('sblocco-conferma-box')!.textContent!
+      expect(conferma).toContain('5')
+      expect(conferma).toContain('Nessun invio parte')
+      expect(el('sblocco-conferma')).not.toBeNull()
+    })
+
+    it('secondo passaggio: conferma esplicita, poi rilettura del rapporto e avviso', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso()
+      service.anteprimaSblocco.and.returnValue(of(anteprima))
+      service.sblocca.and.returnValue(of({ sbloccoId: 's1', ...anteprima }))
+      component.avviaSblocco(lotto())
+      const letture = service.leggi.calls.count()
+      component.confermaSblocco()
+      expect(service.sblocca).toHaveBeenCalledOnceWith(TENANT, LOTTO, RADICE, 1, true)
+      expect(service.leggi.calls.count()).toBe(letture + 1)
+      expect(toast.success).toHaveBeenCalled()
+      expect(component.sbloccoInCorso()).toBeNull()
+    })
+
+    it('annullare il secondo passaggio non sblocca nulla', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso()
+      service.anteprimaSblocco.and.returnValue(of(anteprima))
+      component.avviaSblocco(lotto())
+      component.annullaSblocco()
+      expect(component.sbloccoInCorso()).toBeNull()
+      component.confermaSblocco()
+      expect(service.sblocca).not.toHaveBeenCalled()
+    })
+
+    it('409 sull anteprima o sullo sblocco: si rilegge e si avvisa, senza sbloccare', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso()
+      service.anteprimaSblocco.and.returnValue(
+        throwError(() => new HttpErrorResponse({ status: 409 }))
+      )
+      const letture = service.leggi.calls.count()
+      component.avviaSblocco(lotto())
+      expect(service.leggi.calls.count()).toBe(letture + 1)
+      expect(component.errore()).toContain('cambiato')
+      expect(component.sbloccoInCorso()).toBeNull()
+    })
+
+    it('un errore 422 mostra il messaggio del server', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso()
+      service.anteprimaSblocco.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({ status: 422, error: { message: 'manca il verbale firmato' } })
+        )
+      )
+      component.avviaSblocco(lotto())
+      expect(component.errore()).toBe('manca il verbale firmato')
+    })
   })
 })

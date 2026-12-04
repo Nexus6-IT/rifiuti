@@ -150,6 +150,7 @@ model Tenant {
   agentiPesa            AgentePesa[]
   lottiImport           LottoImport[]
   rapportiRiconciliazione  RapportoRiconciliazione[]
+  sblocchiImport           SbloccoImport[]
   campioniRiconciliazione  CampioneRiconciliazione[]
   verbaliRiconciliazione   VerbaleRiconciliazione[]
   lettureAgentePesa     LetturaPesa[]
@@ -5354,6 +5355,7 @@ model LottoImport {
   destinatariImportati     Destinatario[]
   automezziImportati       Automezzo[]
   giacenzeImportate        GiacenzaIniziale[]
+  sblocchi                 SbloccoImport[]
 
   @@unique([id, tenantId], map: "lotti_import_id_tenant_id_key")
   @@index([tenantId], map: "lotti_import_tenant_id_idx")
@@ -5388,6 +5390,7 @@ model RapportoRiconciliazione {
   versioni RapportoRiconciliazione[] @relation("VersioniRapporto")
   campioni CampioneRiconciliazione[]
   verbali  VerbaleRiconciliazione[]
+  sblocchi SbloccoImport[]
 
   @@unique([id, tenantId], map: "rapporti_riconciliazione_id_tenant_id_key")
   @@unique([radiceId, versione], map: "rapporti_riconciliazione_radice_versione_key")
@@ -5441,6 +5444,37 @@ model VerbaleRiconciliazione {
   @@unique([rapportoRadiceId, sha256], map: "verbali_riconciliazione_sha256_key")
   @@index([tenantId], map: "verbali_riconciliazione_tenant_id_idx")
   @@map("verbali_riconciliazione")
+}
+
+/// Import dal gestionale precedente, I9: la traccia dello sblocco dell'invio di un lotto (chi, quando, rapporto e verbale, data
+/// dell'obbligo, conteggi per esito). Una riga per lotto (unico nel database), insert-only e scritta SOLO dalla funzione
+/// `sblocca_importati` (SECURITY DEFINER): il ruolo applicativo la legge soltanto. Funzione, trigger, CHECK e RLS stanno solo
+/// nella migration `20261204160000_import_sblocco`.
+model SbloccoImport {
+  id                        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                  String   @map("tenant_id") @db.Uuid
+  lottoImportId             String   @map("lotto_import_id") @db.Uuid
+  rapportoRadiceId          String   @map("rapporto_radice_id") @db.Uuid
+  rapportoVersione          Int      @map("rapporto_versione")
+  /// Verbale firmato (`verbali_riconciliazione.id`) e sua impronta al momento dello sblocco; niente FK, i verbali non si cancellano.
+  verbaleId                 String   @map("verbale_id") @db.Uuid
+  verbaleSha256             String   @map("verbale_sha256") @db.Char(64)
+  sbloccatoDa               String   @map("sbloccato_da") @db.Uuid
+  sbloccatoIl               DateTime @default(now()) @map("sbloccato_il") @db.Timestamptz(3)
+  /// Giorno da cui un movimento senza identificativo RENTRI e' soggetto all'obbligo (Q4 del piano).
+  obbligoDal                DateTime @map("obbligo_dal") @db.Date
+  movimentiGiaSuRentri      Int      @map("movimenti_gia_su_rentri")
+  movimentiDaTrasmettere    Int      @map("movimenti_da_trasmettere")
+  movimentiNonTrasmissibili Int      @map("movimenti_non_trasmissibili")
+  firSbloccati              Int      @map("fir_sbloccati")
+
+  tenant   Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "sblocchi_import_tenant_fkey")
+  lotto    LottoImport             @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "sblocchi_import_lotto_fkey")
+  rapporto RapportoRiconciliazione @relation(fields: [rapportoRadiceId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "sblocchi_import_rapporto_fkey")
+
+  @@unique([lottoImportId], map: "sblocchi_import_lotto_import_id_key")
+  @@index([tenantId], map: "sblocchi_import_tenant_id_idx")
+  @@map("sblocchi_import")
 }
 
 enum StatoRapportoRiconciliazione {
