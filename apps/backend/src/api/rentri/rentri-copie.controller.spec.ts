@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  BadRequestException,
   ServiceUnavailableException,
 } from '@nestjs/common'
 import { RentriCopieController } from './rentri-copie.controller'
@@ -149,5 +150,28 @@ describe('RentriCopieController', () => {
     await expect(
       controller.conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
     ).rejects.toBeInstanceOf(ServiceUnavailableException)
+  })
+
+  it('503 solo per 5xx, 423/429, timeout e rete; un 400 dell ente resta 4xx col suo messaggio', async () => {
+    for (const errore of [
+      Object.assign(new Error('x'), { status: 423 }),
+      Object.assign(new Error('x'), { status: 429 }),
+      Object.assign(new Error('x'), { status: 500 }),
+      new Error('timeout of 30000ms exceeded'),
+      Object.assign(new Error('boom'), { code: 'ECONNRESET' }),
+    ]) {
+      conferma.execute.mockRejectedValue(errore)
+      await expect(
+        controller.conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+      ).rejects.toBeInstanceOf(ServiceUnavailableException)
+    }
+    conferma.execute.mockRejectedValue(
+      Object.assign(new Error('rifiutato'), { status: 400, problemDetail: 'Ruolo non valido' })
+    )
+    const e: any = await controller
+      .conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+      .catch(x => x)
+    expect(e).toBeInstanceOf(BadRequestException)
+    expect(e.message).toBe('Ruolo non valido')
   })
 })

@@ -24,6 +24,15 @@ export class RisolviDestinatarioCorrente {
     private readonly logger: Pick<LoggerService, 'warn'>
   ) {}
 
+  /**
+   * Solo dato locale, MAI l'ente (per la lettura del dettaglio FIR): destinatario di partenza o ultimo successivo
+   * locale. Chi e' successivo su un altro tenant non e' riconoscibile qui: decide l'azione di restituzione.
+   */
+  async aziendaEDestinatarioLocale(fir: FIR, tenantId: string): Promise<boolean> {
+    const identificativi = await identificativiTenant(this.prisma, tenantId)
+    return aziendaEDestinatarioCorrente(identificativi, fir, this.successivi)
+  }
+
   async aziendaEDestinatario(fir: FIR, tenantId: string): Promise<boolean> {
     const identificativi = await identificativiTenant(this.prisma, tenantId)
     if (fir.rentriNumeroFir) {

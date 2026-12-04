@@ -104,4 +104,10 @@ describe('RisolviDestinatarioCorrente', () => {
     await r.aziendaEDestinatario(firDi('t-nuovo'), 't-nuovo')
     expect((r as any).rentriApi.leggiFormulario).toHaveBeenCalledWith('t-nuovo', 'BCDFG000001BC')
   })
+
+  it('aziendaEDestinatarioLocale non legge mai l ente', async () => {
+    const r = resolver(CF_ORIG, conSuccessivo)
+    expect(await r.aziendaEDestinatarioLocale(firDi('t'), 't')).toBe(true) // locale: quello di partenza
+    expect((r as any).rentriApi.leggiFormulario).not.toHaveBeenCalled()
+  })
 })

@@ -397,6 +397,15 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
       expect((await leggi.execute(f.id, TENANT)).puoRestituire).toBe(false) // il tenant e quello di partenza
     })
 
+    it('l apertura del dettaglio NON chiama l ente: decide il dato locale', async () => {
+      const f = fir()
+      const { leggi } = costruisci([f], () => [])
+      const api = (leggi as any).destinatarioCorrente.rentriApi.leggiFormulario as jest.Mock
+      const r = await leggi.execute(f.id, TENANT)
+      expect(r.puoRestituire).toBe(true)
+      expect(api).not.toHaveBeenCalled()
+    })
+
     it('FIR non chiuso o azienda non destinataria: non si puo restituire; altro tenant: NOT_FOUND', async () => {
       const aperto = FIR.create({
         produttoreId: 'p',

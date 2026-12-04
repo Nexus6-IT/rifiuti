@@ -34,7 +34,7 @@ export class LeggiCopieFirUseCase {
     let puoRestituire = false
     if (fir.rentriNumeroFir && haEsitoFinale(fir.rentriStatoFormulario) && !fir.bloccatoInvio) {
       puoRestituire =
-        (await this.destinatarioCorrente.aziendaEDestinatario(fir, tenantId)) &&
+        (await this.destinatarioCorrente.aziendaEDestinatarioLocale(fir, tenantId)) &&
         !copie.some(c => c.ruolo === 'DESTINATARIO')
     }
     return {

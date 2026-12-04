@@ -243,10 +243,32 @@ export class RentriCopieController {
     }
     if (!(error instanceof DomainException)) {
       // L'ente ha risposto con un errore (5xx esaurito i tentativi, 423, ...): messaggio chiaro, non un 500 generico.
-      const status = (error as { status?: unknown } | null)?.status
-      if (typeof status === 'number') {
+      const e = error as {
+        status?: unknown
+        code?: unknown
+        message?: unknown
+        problemDetail?: unknown
+      }
+      const status = typeof e?.status === 'number' ? e.status : null
+      const messaggio = String(e?.message ?? '')
+      const inDifficolta =
+        (status !== null && (status >= 500 || status === 423 || status === 429)) ||
+        (status === null &&
+          (['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND'].includes(
+            String(e?.code)
+          ) ||
+            /timeout|Superato il numero massimo/i.test(messaggio)))
+      if (inDifficolta) {
         return new ServiceUnavailableException(
           "L'ente non risponde in questo momento: riprova fra qualche minuto."
+        )
+      }
+      // Un rifiuto 4xx dell'ente (es. 400) resta un errore del client, col suo messaggio.
+      if (status !== null && status >= 400) {
+        return new BadRequestException(
+          typeof e.problemDetail === 'string' && e.problemDetail !== ''
+            ? e.problemDetail
+            : messaggio
         )
       }
       return error as Error
