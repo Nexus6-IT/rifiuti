@@ -31,6 +31,9 @@ describe('RentriCopieClient — contro la fake RENTRI (in-process)', () => {
   let app: any
 
   const NUMERO_FIR = 'TSTB12345XY'
+  // FIR distinto per la copia cartacea: la fake condivide lo stato fra i test e rifiuta la cartacea di un FIR
+  // accettato con copia digitale gia' caricata (formulari.yaml r. 3001).
+  const NUMERO_FIR_CARTACEA = 'TSTB67890XY'
   const NUM_ISCR_SITO_DESTINATARIO = 'OP1234ABC000002-AB0002'
   const NUM_ISCR_SITO_TRASPORTATORE = 'OP1234ABC000003-AB0003'
   const PRODUTTORE_CF = 'RSSMRA80A01F205X'
@@ -144,10 +147,10 @@ describe('RentriCopieClient — contro la fake RENTRI (in-process)', () => {
     produttore: { codice_fiscale: string; denominazione: string }
   } {
     return {
-      file_content: Buffer.from('contenuto-pdf-di-prova').toString('base64'),
+      file_content: Buffer.from('%PDF-1.4 contenuto-pdf-di-prova').toString('base64'),
       nome_file: 'copia-fir.pdf',
       mime: 'application/pdf',
-      numero_fir: NUMERO_FIR,
+      numero_fir: NUMERO_FIR_CARTACEA,
       data_emissione: '2026-09-01T10:00:00Z',
       produttore: { codice_fiscale: PRODUTTORE_CF, denominazione: 'Produttore Ambiente S.r.l.' },
     }
@@ -313,7 +316,7 @@ describe('RentriCopieClient — contro la fake RENTRI (in-process)', () => {
         NUM_ISCR_SITO_TRASPORTATORE,
         transazioneId
       )
-      expect(dettaglio.numero_fir).toBe(NUMERO_FIR)
+      expect(dettaglio.numero_fir).toBe(NUMERO_FIR_CARTACEA)
       expect(dettaglio.produttore?.codice_fiscale).toBe(PRODUTTORE_CF)
     })
 
