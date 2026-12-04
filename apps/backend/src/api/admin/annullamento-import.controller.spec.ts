@@ -47,6 +47,7 @@ describe('AnnullamentoImportController', () => {
     caso = {
       anteprima: jest.fn().mockResolvedValue({ cancellate: { waste_movements: 2 } }),
       annulla: jest.fn().mockResolvedValue({ annullamentoId: 'a', cancellate: {} }),
+      elencaFalliti: jest.fn().mockResolvedValue([{ id: L }]),
     }
     const ref = await Test.createTestingModule({
       controllers: [AnnullamentoImportController],
@@ -74,6 +75,11 @@ describe('AnnullamentoImportController', () => {
       motivo: MOTIVO,
       conferma: true,
     })
+  })
+
+  it('elenca i lotti falliti dell azienda col ruolo dell utente', async () => {
+    expect(await controller.falliti(T, UTENTE)).toEqual([{ id: L }])
+    expect(caso.elencaFalliti).toHaveBeenCalledWith(T, 'SUPER_ADMIN')
   })
 
   it('l anteprima passa gli stessi dati senza conferma', async () => {

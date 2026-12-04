@@ -11,12 +11,14 @@ import {
   Body,
   ConflictException,
   Controller,
+  Get,
   ForbiddenException,
   HttpCode,
   HttpStatus,
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Query,
   Post,
   UnprocessableEntityException,
   UseGuards,
@@ -26,6 +28,7 @@ import {
   AnnullaLottoUseCase,
   AnteprimaAnnullamento,
   EsitoAnnullamento,
+  LottoFallito,
 } from '../../application/migrazione/annullamento/annulla-lotto.use-case'
 import {
   AnnullamentoNonConsentitoError,
@@ -70,6 +73,21 @@ export function comeEccezioneAnnullamento(e: unknown): unknown {
 @Roles('SUPER_ADMIN')
 export class AnnullamentoImportController {
   constructor(private readonly annullaLotto: AnnullaLottoUseCase) {}
+
+  @Get('falliti')
+  @ApiOperation({
+    summary: "I lotti FALLITO dell'azienda (non stanno in nessun rapporto): si annullano da qui",
+  })
+  async falliti(
+    @Query('tenantId', ParseUUIDPipe) tenantId: string,
+    @CurrentUser() utente: CurrentUserPayload
+  ): Promise<LottoFallito[]> {
+    try {
+      return await this.annullaLotto.elencaFalliti(tenantId, utente.role)
+    } catch (e) {
+      throw comeEccezioneAnnullamento(e)
+    }
+  }
 
   @Post(':id/annulla/anteprima')
   @HttpCode(HttpStatus.OK)

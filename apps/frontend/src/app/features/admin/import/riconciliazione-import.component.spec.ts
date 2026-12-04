@@ -10,6 +10,7 @@ import {
   AnteprimaAnnullamento,
   AnteprimaSblocco,
   LottoDelRapporto,
+  LottoFallito,
   RapportoRiconciliazione,
   RiconciliazioneImportService,
   RiepilogoRapporto,
@@ -145,7 +146,9 @@ describe('RiconciliazioneImportComponent', () => {
       'impostaObbligo',
       'anteprimaAnnullamento',
       'annullaLotto',
+      'lottiFalliti',
     ])
+    service.lottiFalliti.and.returnValue(of([]))
     service.elenca.and.returnValue(of([riepilogo]))
     service.leggi.and.returnValue(of(rapporto()))
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error'])
@@ -479,6 +482,51 @@ describe('RiconciliazioneImportComponent', () => {
       service.leggi.and.returnValue(of(rapporto({ lotti, ...over })))
       apriRapporto()
     }
+
+    const fallito: LottoFallito = {
+      id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+      ambito: 'ANAGRAFICHE',
+      archivio: 'WW00022026',
+      stato: 'FALLITO',
+      errore: 'blocco 2 fallito',
+      avviatoIl: '2026-12-01T10:00:00.000Z',
+    }
+
+    it('M3: i lotti FALLITO si elencano a parte (anche senza rapporto) e si annullano da li', () => {
+      setup('SUPER_ADMIN')
+      service.lottiFalliti.and.returnValue(of([fallito]))
+      service.anteprimaAnnullamento.and.returnValue(of(prevista))
+      service.annullaLotto.and.returnValue(of({ annullamentoId: 'a', cancellate: {} }))
+      component.tenantId.set(TENANT)
+      component.caricaElenco()
+      fixture.detectChanges()
+      expect(service.lottiFalliti).toHaveBeenCalledWith(TENANT)
+      expect(el(`falliti-riga-${fallito.id}`)!.textContent).toContain('blocco 2 fallito')
+      component.apriAnnullamento(fallito)
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      component.confermaAnnullamento()
+      expect(service.annullaLotto).toHaveBeenCalledOnceWith(TENANT, fallito.id, MOTIVO, true)
+      expect(service.lottiFalliti).toHaveBeenCalledTimes(2)
+    })
+
+    it('L2: il box dell annullamento esiste una volta sola, nella riga del lotto scelto', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto(), lotto({ id: 'altro', archivio: 'WW00032026' })])
+      component.apriAnnullamento(lotto())
+      fixture.detectChanges()
+      expect(fixture.nativeElement.querySelectorAll('#annulla-motivo').length).toBe(1)
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="annulla-box"]').length).toBe(1)
+    })
+
+    it('L3: le categorie delle dipendenze sono in italiano', () => {
+      setup('SUPER_ADMIN')
+      expect(component.etichettaCategoria('giacenze_usate')).toContain('consumate')
+      expect(component.etichettaCategoria('non_importati:righe_documento_fattura')).toContain(
+        'righe di fattura'
+      )
+      expect(component.etichettaCategoria('sconosciuta')).toBe('sconosciuta')
+    })
 
     it('un lotto COMPLETATO non sbloccato ha il pulsante, anche a rapporto aperto', () => {
       setup('SUPER_ADMIN')

@@ -263,4 +263,32 @@ describe('AnnullaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
     }
     expect(await owner.ditta.count({ where: { lottoImportId: nuovo.id } })).toBe(3)
   })
+
+  it('M3: elenca i lotti FALLITO dell azienda (solo SUPER_ADMIN) e un FALLITO si annulla', async () => {
+    const { l, richiesta } = await scenario()
+    const fallito = await owner.lottoImport.create({
+      data: {
+        tenantId: l.az.tenantId,
+        importSource: 'LEGACY',
+        archivio: 'WW00052026',
+        ambito: 'ANAGRAFICHE',
+        formatoStaging: 'legacy-staging/1',
+        hashStaging: 'e'.repeat(64),
+        stato: 'FALLITO',
+        errore: 'blocco 2 fallito',
+      },
+    })
+    await expect(uc.elencaFalliti(l.az.tenantId, 'ADMIN')).rejects.toBeInstanceOf(
+      AnnullamentoNonConsentitoError
+    )
+    const elenco = await uc.elencaFalliti(l.az.tenantId, 'SUPER_ADMIN')
+    expect(elenco.map(x => x.id)).toEqual([fallito.id])
+    expect(elenco[0]).toMatchObject({
+      ambito: 'ANAGRAFICHE',
+      archivio: 'WW00052026',
+      stato: 'FALLITO',
+    })
+    await uc.annulla({ ...richiesta, lottoId: fallito.id, conferma: true })
+    expect(await uc.elencaFalliti(l.az.tenantId, 'SUPER_ADMIN')).toEqual([])
+  })
 })

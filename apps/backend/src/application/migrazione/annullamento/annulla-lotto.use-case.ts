@@ -51,6 +51,16 @@ export interface AnteprimaAnnullamento {
   readonly cancellate: ConteggiCancellati
 }
 
+/** Un lotto FALLITO dell'azienda: righe parziali da annullare (non entra in nessun rapporto). */
+export interface LottoFallito {
+  readonly id: string
+  readonly ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR'
+  readonly archivio: string
+  readonly stato: 'FALLITO'
+  readonly errore: string | null
+  readonly avviatoIl: string
+}
+
 /** Sentinella per annullare la transazione dell'anteprima portando fuori il risultato. */
 class AnnullaAnteprima extends Error {
   constructor(readonly esito: EsitoAnnullamento) {
@@ -86,6 +96,28 @@ export class AnnullaLottoUseCase {
       throw this.traduci(e)
     }
     throw new Error('anteprima: la transazione non doveva concludersi')
+  }
+
+  /** I lotti `FALLITO` dell'azienda: i rapporti non li contengono, quindi la pagina li elenca a parte. */
+  async elencaFalliti(tenantId: string, ruolo: string): Promise<LottoFallito[]> {
+    if (ruolo !== 'SUPER_ADMIN') throw new AnnullamentoNonConsentitoError()
+    const lotti = await this.nelTenant(
+      tenantId,
+      async tx =>
+        await tx.lottoImport.findMany({
+          where: { tenantId, stato: 'FALLITO' },
+          orderBy: { avviatoIl: 'desc' },
+          select: { id: true, ambito: true, archivio: true, errore: true, avviatoIl: true },
+        })
+    )
+    return lotti.map(l => ({
+      id: l.id,
+      ambito: l.ambito,
+      archivio: l.archivio,
+      stato: 'FALLITO' as const,
+      errore: l.errore,
+      avviatoIl: l.avviatoIl.toISOString(),
+    }))
   }
 
   async annulla(

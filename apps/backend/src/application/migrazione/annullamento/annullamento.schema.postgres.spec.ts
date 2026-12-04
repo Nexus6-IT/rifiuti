@@ -432,13 +432,90 @@ describe('Annullamento del lotto di import, schema — Postgres reale, ruolo was
       expect(def.d).toContain('rentri_numeri_vidimati')
       expect(def.d).toContain('fir_transporters')
     })
+
+    it('B1: giacenze gia consumate da uno scarico (anche non abbinato): rifiutato', async () => {
+      const l = await nuovo()
+      await movimentoOrdinario(owner, l.az, { type: 'SCARICO', cerCode: '20 03 01' })
+      const messaggio = await errore(annulla(l))
+      expect(messaggio).toMatch(/dipendenze|WS014/)
+      expect(messaggio).toContain('giacenze_usate')
+      expect(await statoLotto(l.lotto)).toBe('COMPLETATO')
+      expect((await righeDelLotto(owner, l.lotto)).giacenze_iniziali).toBe(1)
+    })
+
+    it('B1: uno scarico di un altro CER non blocca', async () => {
+      const l = await nuovo()
+      await movimentoOrdinario(owner, l.az, { type: 'SCARICO', cerCode: '15 01 01' })
+      await annulla(l)
+      expect(await statoLotto(l.lotto)).toBe('ANNULLATO')
+    })
+
+    it('M2: una dipendenza nata mentre l annullamento aspetta fa fallire l annullamento', async () => {
+      const l = await nuovo()
+      let rilascia!: () => void
+      const tenuta = new Promise<void>(r => (rilascia = r))
+      let inserito!: () => void
+      const pronto = new Promise<void>(r => (inserito = r))
+      // Un'altra transazione inserisce (non conferma) un cliente su una ditta del lotto: prende il lock
+      // FOR KEY SHARE sulla ditta, quindi l'annullamento (che blocca le righe del lotto) deve aspettare.
+      const altra = owner.$transaction(async tx => {
+        await tx.cliente.create({
+          data: { tenantId: l.az.tenantId, dittaId: l.ditta, sedeId: l.sede } as never,
+        })
+        inserito()
+        await tenuta
+      })
+      await pronto
+      const esito = annulla(l).then(
+        () => 'riuscito',
+        (e: Error) => String(e.message)
+      )
+      await new Promise(r => setTimeout(r, 400))
+      rilascia()
+      await altra
+      const r = await esito
+      expect(r).toMatch(/dipendenze|WS014/)
+      expect(r).toContain('non_importati:clienti')
+      expect(await statoLotto(l.lotto)).toBe('COMPLETATO')
+      expect(await owner.cliente.count({ where: { dittaId: l.ditta } })).toBe(1)
+    })
+
+    it('L5: un lotto IN_CORSO non passa ad ANNULLATO a mano (solo la funzione, da concluso)', async () => {
+      const az = await aziendaPerSblocco(owner, { ruolo: 'SUPER_ADMIN' })
+      tenantCreati.push(az.tenantId)
+      const lotto = await lottoConcluso(owner, az.tenantId)
+      expect(
+        await errore(
+          nelTenant(az.tenantId, async () =>
+            app.$transaction(tx =>
+              tx.$executeRawUnsafe(
+                `UPDATE lotti_import SET stato = 'ANNULLATO' WHERE id = '${lotto}'`
+              )
+            )
+          )
+        )
+      ).toMatch(/annull|23000|23514/)
+    })
   })
 
   describe('il ruolo applicativo non aggira la funzione', () => {
+    it('M1: le anagrafiche importate si eliminano come le altre (solo movimenti, FIR e giacenze sono protetti)', async () => {
+      const l = await nuovo()
+      await nelTenant(l.az.tenantId, async () =>
+        app.$transaction(async tx => {
+          await tx.$executeRawUnsafe(`DELETE FROM produttori WHERE id = '${l.produttore}'`)
+          await tx.$executeRawUnsafe(`DELETE FROM destinatari WHERE id = '${l.destinatario}'`)
+        })
+      )
+      expect((await righeDelLotto(owner, l.lotto)).produttori).toBe(0)
+      // Il resto del lotto si annulla lo stesso.
+      const esito = await annulla(l)
+      expect(esito.cancellate).toMatchObject({ produttori: 0, destinatari: 0, waste_movements: 2 })
+    })
+
     it('non cancella una riga importata direttamente, nemmeno con un flag impostato a mano', async () => {
       const l = await nuovo()
       for (const sql of [
-        `DELETE FROM ditte WHERE id = '${l.ditta}'`,
         `DELETE FROM waste_movements WHERE id = '${l.movimenti[0]}'`,
         `DELETE FROM firs WHERE id = '${l.fir}'`,
         `DELETE FROM giacenze_iniziali WHERE id = '${l.giacenza}'`,

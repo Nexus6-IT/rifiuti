@@ -85,6 +85,16 @@ export interface EsitoAnnullamento extends AnteprimaAnnullamento {
   annullamentoId: string
 }
 
+/** Un lotto FALLITO dell'azienda (non sta in nessun rapporto): righe parziali da annullare. */
+export interface LottoFallito {
+  id: string
+  ambito: LottoDelRapporto['ambito']
+  archivio: string
+  stato: 'FALLITO'
+  errore: string | null
+  avviatoIl: string
+}
+
 export interface RapportoRiconciliazione {
   id: string
   radiceId: string
@@ -234,6 +244,13 @@ export class RiconciliazioneImportService {
       rapportoId: radiceId,
       versione,
       conferma,
+    })
+  }
+
+  /** I lotti FALLITO dell'azienda (I10): si annullano come gli altri, ma non stanno in nessun rapporto. */
+  lottiFalliti(tenantId: string): Observable<LottoFallito[]> {
+    return this.http.get<LottoFallito[]>(`${this.URL_LOTTI}/falliti`, {
+      params: new HttpParams().set('tenantId', tenantId),
     })
   }
 

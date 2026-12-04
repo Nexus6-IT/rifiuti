@@ -12,11 +12,13 @@
 --   3. riscrive il trigger `lotti_import_transizioni`: un lotto non `IN_CORSO` resta immodificabile, con
 --      una sola eccezione, `COMPLETATO` o `FALLITO` -> `ANNULLATO` con il flag del punto 2 e le altre
 --      colonne invariate; riscrive `movimenti_trasmissione_rentri_no_delete` (la riga `DA_RICONCILIARE` di un
---      movimento importato si cancella solo con il flag); aggiunge su ognuna delle nove tabelle con
---      provenienza un trigger `<tabella>_importato_no_delete` (BEFORE DELETE ... WHEN `import_source IS NOT NULL`):
---      una riga importata non si cancella mai, neppure dal proprietario, se non con il flag dell'annullamento (o, per le pulizie
---      di prova e gli script di manutenzione, con quello di `tenants_registro_protetto`, accettato solo da un superuser). La cascata
---      dell'azienda (profondita' di trigger maggiore di 1) passa: la protegge `tenants_registro_protetto`;
+--      movimento importato si cancella solo con il flag); aggiunge sulle SOLE tabelle dei dati legali
+--      (movimenti, FIR, giacenze iniziali) un trigger `<tabella>_importato_no_delete` (BEFORE DELETE ... WHEN `import_source IS NOT NULL`):
+--      una riga importata di quelle tabelle non si cancella mai, neppure dal proprietario, se non con il flag dell'annullamento (o, per le pulizie
+--      di prova e gli script di manutenzione, con quello di `tenants_registro_protetto`, accettato solo da un superuser). Le anagrafiche importate
+--      (ditte, sedi, produttori, trasportatori, destinatari, automezzi) NON sono protette: si eliminano dall'app come le altre, con i
+--      controlli di sempre (decisione del 04/12). Passa ogni cancellazione a profondita' di trigger maggiore di 1, non solo la
+--      cascata dell'azienda (es. una sede importata sotto una ditta non importata): oggi l'app non ha un percorso che lo faccia;
 --   4. crea la funzione `annulla_lotto_import(azienda, lotto, utente, motivo)`, `SECURITY DEFINER` con
 --      `search_path` fisso. Controlla: azienda attiva (`app.tenant_id` = parametro), parametri, motivo
 --      (10-500 caratteri), lotto esistente (lock `FOR UPDATE`), `COMPLETATO` o `FALLITO`, non gia
@@ -45,12 +47,12 @@
 -- Ripristino a mano (solo se nessun lotto e' stato annullato: la traccia e' la prova dell'annullamento):
 --   DROP TABLE annullamenti_lotto_import;
 --   DROP FUNCTION annulla_lotto_import(uuid, uuid, uuid, text);
---   per ognuna delle nove tabelle: DROP TRIGGER <tabella>_importato_no_delete ON <tabella>;
+--   per waste_movements, firs, giacenze_iniziali: DROP TRIGGER <tabella>_importato_no_delete ON <tabella>;
 --   DROP FUNCTION importato_no_delete();
 --   DROP FUNCTION annullamenti_lotto_import_solo_dalla_funzione(), annullamenti_lotto_import_no_modifica(),
 --     annullamenti_lotto_import_no_delete();
 --   riscrivere `lotti_import_transizioni` come in `20261114140500_lotti_import_transizioni` e
---   `movimenti_trasmissione_rentri_no_delete` come in `20261030100000` (nessuna eccezione per il flag),
+--   `movimenti_trasmissione_rentri_no_delete` come in `20261101500000_trasmissione_registro_rentri` (nessuna eccezione per il flag),
 --   poi DROP FUNCTION annullamento_import_consentito(uuid);
 --   DELETE FROM _prisma_migrations WHERE migration_name = '20261204190000_import_annullamento';
 -- Ripristino da migration fallita (P3009): transazionale; se `to_regclass('public.annullamenti_lotto_import')` e'
@@ -85,6 +87,8 @@ ALTER TABLE "annullamenti_lotto_import"
   FOREIGN KEY ("lotto_import_id", "tenant_id") REFERENCES "lotti_import"("id", "tenant_id")
   ON DELETE NO ACTION ON UPDATE NO ACTION;
 
+-- NB (L7): il controllo vale per OGNI funzione SECURITY DEFINER dello stesso proprietario. Oggi nessun'altra scrive su queste
+-- tabelle; una futura funzione definer che lo facesse aprirebbe la porta a chi imposta `app.annullamento_import` a mano.
 -- 2. Il flag da solo non basta: serve anche che chi scrive sia il proprietario della funzione di annullamento.
 CREATE FUNCTION annullamento_import_consentito(p_lotto uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $fn$
@@ -105,6 +109,11 @@ $fn$;
 CREATE OR REPLACE FUNCTION lotti_import_transizioni() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 BEGIN
+  IF OLD.stato = 'IN_CORSO' AND NEW.stato = 'ANNULLATO' THEN
+    -- Da un lotto in corso non si annulla: ANNULLATO e' solo della funzione, da un lotto concluso.
+    RAISE EXCEPTION 'il lotto di import % e'' in corso: non si annulla', OLD.id
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
   IF OLD.stato <> 'IN_CORSO' THEN
     IF OLD.stato IN ('COMPLETATO', 'FALLITO') AND NEW.stato = 'ANNULLATO'
        AND annullamento_import_consentito(OLD.id)
@@ -163,8 +172,7 @@ DECLARE
   v_t text;
 BEGIN
   FOREACH v_t IN ARRAY ARRAY[
-    'waste_movements', 'firs', 'ditte', 'sedi_ditte', 'produttori', 'trasportatori', 'destinatari',
-    'automezzi', 'giacenze_iniziali'
+    'waste_movements', 'firs', 'giacenze_iniziali'
   ] LOOP
     EXECUTE format(
       'CREATE TRIGGER %I BEFORE DELETE ON %I FOR EACH ROW WHEN (OLD."import_source" IS NOT NULL) EXECUTE FUNCTION importato_no_delete()',
@@ -259,6 +267,22 @@ BEGIN
     RAISE EXCEPTION 'annulla_lotto_import: il lotto non e COMPLETATO ne FALLITO (%)', v_stato USING ERRCODE = 'WS011';
   END IF;
 
+  -- M2: le righe del lotto si bloccano PRIMA dei controlli, nello stesso ordine delle DELETE. Un INSERT con chiave esterna
+  -- verso una riga del lotto prende FOR KEY SHARE e aspetta; dopo il commit i controlli sotto lo vedono e rifiutano,
+  -- invece di lasciare che la CASCADE lo cancelli in silenzio. Restano scoperti solo i riferimenti senza chiave esterna
+  -- (ricopie, FIR collegati, numeri vidimati, tratte, righe di fattura).
+  PERFORM 1 FROM movimenti_trasmissione_rentri t JOIN waste_movements m ON m.id = t.movimento_id AND m.tenant_id = t.tenant_id
+    WHERE t.tenant_id = p_tenant AND m.lotto_import_id = p_lotto ORDER BY t.id FOR UPDATE OF t;
+  PERFORM 1 FROM waste_movements WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM firs WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM giacenze_iniziali WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM automezzi WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM produttori WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM trasportatori WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM destinatari WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM sedi_ditte WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM ditte WHERE tenant_id = p_tenant AND lotto_import_id = p_lotto ORDER BY id FOR UPDATE;
+
   -- Righe sbloccate: lo sblocco non si annulla (I9). Basta una riga.
   IF EXISTS (SELECT 1 FROM sblocchi_import s WHERE s.lotto_import_id = p_lotto AND s.tenant_id = p_tenant)
      OR EXISTS (
@@ -348,6 +372,19 @@ BEGIN
     WHERE r.tenant_id = p_tenant
       AND r.movimento_fatturato_id IN (SELECT m.id FROM waste_movements m WHERE m.tenant_id = p_tenant AND m.lotto_import_id = p_lotto);
   IF v_n > 0 THEN v_dip := v_dip || jsonb_build_object('non_importati:righe_documento_fattura', v_n); END IF;
+
+  -- B1: giacenze iniziali gia consumate da uno scarico (anche non abbinato), stessa regola di `controllaNonUsata`
+  -- del servizio delle giacenze: uno SCARICO dello stesso registro e CER registrato dopo l'apertura. Il lotto GIACENZE non
+  -- si sblocca mai, quindi resterebbe annullabile per sempre.
+  SELECT count(*) INTO v_n FROM giacenze_iniziali gi
+    WHERE gi.tenant_id = p_tenant AND gi.lotto_import_id = p_lotto
+      AND EXISTS (
+        SELECT 1 FROM waste_movements wm
+          WHERE wm.tenant_id = p_tenant AND wm.registro_id = gi.registro_id AND wm.type = 'SCARICO'
+            AND wm.lotto_import_id IS DISTINCT FROM p_lotto
+            AND regexp_replace(wm.cer_code, '[^0-9]', '', 'g') = regexp_replace(gi.cer_code, '[^0-9]', '', 'g')
+            AND wm.created_at >= gi.created_at);
+  IF v_n > 0 THEN v_dip := v_dip || jsonb_build_object('giacenze_usate', v_n); END IF;
 
   IF v_dip <> '{}'::jsonb THEN
     RAISE EXCEPTION 'annulla_lotto_import: il lotto ha dipendenze: %', v_dip::text USING ERRCODE = 'WS014';

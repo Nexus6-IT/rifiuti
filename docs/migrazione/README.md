@@ -192,8 +192,16 @@ campioni e i verbali non si toccano**: restano come prova di cio' che era stato 
 **Ricaricare dopo l'annullamento**: le chiavi legacy tornano libere. Si lancia di nuovo `migrazione:carica` con lo
 stesso pacchetto (o uno corretto): nasce un lotto nuovo e le righe si inseriscono di nuovo. Poi si rifa' la
 riconciliazione sul lotto nuovo (un rapporto che comprende un lotto annullato non e' piu' utilizzabile per lo sblocco).
-Una riga importata non si cancella con un `DELETE` diretto da nessuno (trigger `<tabella>_importato_no_delete`):
-le pulizie di prova passano dal flag `app.consenti_cancellazione_azienda` di un superuser.
+I dati legali importati (movimenti, FIR, giacenze iniziali) non si cancellano con un `DELETE` diretto da nessuno (trigger
+`<tabella>_importato_no_delete`; l'app risponde 409 con un messaggio chiaro): le pulizie di prova passano dal flag
+`app.consenti_cancellazione_azienda` di un superuser. Le **anagrafiche importate** (ditte, sedi, produttori, trasportatori,
+destinatari, automezzi) si eliminano dall'app come le altre, con i controlli di sempre.
+
+Un lotto **FALLITO** non sta in nessun rapporto: si annulla dalla sezione «Lotti falliti» della stessa pagina (dopo «Cerca
+rapporti»), con gli stessi due passaggi (API `GET admin/import/lotti/falliti?tenantId=`). Un lotto di **giacenze** non si
+annulla se uno scarico dello stesso registro e CER e' stato registrato dopo l'apertura (anche senza abbinamento): categoria
+`giacenze_usate`. Rischio residuo: i riferimenti senza chiave esterna (ricopie, FIR collegati, numeri vidimati, tratte, righe
+di fattura) nati nel frattempo non sono bloccati dal lock delle righe; l'annullamento di un lotto si fa a lotto fermo.
 
 ## 5. Cancellazione
 
