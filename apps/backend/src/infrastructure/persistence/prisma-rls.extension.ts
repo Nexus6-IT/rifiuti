@@ -169,6 +169,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'FirDestinatarioSuccessivo',
   // Archivio xFIR (FIR in viaggio, P9).
   'FirXfirRentri',
+  // Copie digitali del FIR presso l'ente (FIR in viaggio, P10).
+  'FirCopiaRentri',
   // Comunicazioni a consorzi e osservatori (4.9a, T0).
   'ComunicazioneConsorzio',
   'ComunicazioneConsorzioMovimento',
