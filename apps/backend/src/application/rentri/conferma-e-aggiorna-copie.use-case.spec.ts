@@ -3,6 +3,7 @@ import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilien
 import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
 import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
 
@@ -85,8 +86,13 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
     const leggi = new LeggiCopieFirUseCase(
       firRepo as any,
       copie,
-      prisma as any,
-      new DestinatariSuccessiviInMemoria()
+      new RisolviDestinatarioCorrente(
+        prisma as any,
+        { leggiFormulario: jest.fn().mockRejectedValue(new Error('ente non letto')) },
+        { listForTenant: jest.fn().mockResolvedValue([]) },
+        new DestinatariSuccessiviInMemoria(),
+        { warn: jest.fn() }
+      )
     )
     return { aggiorna, conferma, leggi, client, copie, firRepo, moduli }
   }
@@ -200,6 +206,19 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
       expect(giro).toBeGreaterThan(1)
       expect(esito.daConfermare).toHaveLength(1)
       expect(copie.righe[0].stato).toBe('DA_CONFERMARE')
+    })
+
+    it('5xx a tentativi esauriti, timeout o rete: il giro si ferma, nessuna chiamata in piu', async () => {
+      const f = fir()
+      for (const errore of [
+        new RentriApiError(502, 'Bad Gateway', undefined, true),
+        new Error('timeout of 30000ms exceeded'),
+      ]) {
+        const { aggiorna, client } = costruisci([f], () => [])
+        client.elencaCopieDigitaliPerSoggetto.mockRejectedValue(errore)
+        await expect(aggiorna.execute(TENANT)).rejects.toBe(errore)
+        expect(client.elencaCopieDigitaliPerSoggetto).toHaveBeenCalledTimes(1)
+      }
     })
 
     it('423 (ban) e 429: si ferma il giro dell azienda, senza insistere', async () => {
@@ -363,7 +382,8 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
     it('con un destinatario successivo puoRestituire e solo suo, non del destinatario di partenza', async () => {
       const f = fir()
       const { leggi } = costruisci([f], () => [])
-      const successivi = (leggi as any).successivi as DestinatariSuccessiviInMemoria
+      const successivi = (leggi as any).destinatarioCorrente
+        .successivi as DestinatariSuccessiviInMemoria
       await successivi.aggiungi(TENANT, f.id, {
         destinatarioId: null,
         sedeId: null,

@@ -105,6 +105,7 @@ import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
 import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
 import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
 import {
@@ -313,6 +314,23 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     // FIR in viaggio P10: registro delle copie digitali presso l'ente (una riga per FIR e per ruolo).
     { provide: ICopieRentriRepository, useClass: CopieRentriPrismaRepository },
     {
+      provide: RisolviDestinatarioCorrente,
+      useFactory: (
+        prisma: PrismaService,
+        rentriApi: RENTRIApiClient,
+        unitaLocale: RentriUnitaLocaleService,
+        successivi: IDestinatariSuccessiviRepository,
+        logger: LoggerService
+      ) => new RisolviDestinatarioCorrente(prisma, rentriApi, unitaLocale, successivi, logger),
+      inject: [
+        PrismaService,
+        RENTRIApiClient,
+        RentriUnitaLocaleService,
+        IDestinatariSuccessiviRepository,
+        LoggerService,
+      ],
+    },
+    {
       provide: CaricaQuartaCopiaUseCase,
       useFactory: (
         firRepo: FIRPrismaRepository,
@@ -322,8 +340,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         copie: ICopieRentriRepository,
         unitaLocale: RentriUnitaLocaleService,
         moduli: ModuliAttiviService,
-        prisma: PrismaService,
-        successivi: IDestinatariSuccessiviRepository,
+        destinatarioCorrente: RisolviDestinatarioCorrente,
         logger: LoggerService
       ) =>
         new CaricaQuartaCopiaUseCase(
@@ -334,8 +351,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           copie,
           unitaLocale,
           moduli,
-          prisma,
-          successivi,
+          destinatarioCorrente,
           logger
         ),
       inject: [
@@ -346,8 +362,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         ICopieRentriRepository,
         RentriUnitaLocaleService,
         ModuliAttiviService,
-        PrismaService,
-        IDestinatariSuccessiviRepository,
+        RisolviDestinatarioCorrente,
         LoggerService,
       ],
     },
@@ -403,15 +418,9 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
       useFactory: (
         firRepo: FIRPrismaRepository,
         copie: ICopieRentriRepository,
-        prisma: PrismaService,
-        successivi: IDestinatariSuccessiviRepository
-      ) => new LeggiCopieFirUseCase(firRepo, copie, prisma, successivi),
-      inject: [
-        FIRPrismaRepository,
-        ICopieRentriRepository,
-        PrismaService,
-        IDestinatariSuccessiviRepository,
-      ],
+        destinatarioCorrente: RisolviDestinatarioCorrente
+      ) => new LeggiCopieFirUseCase(firRepo, copie, destinatarioCorrente),
+      inject: [FIRPrismaRepository, ICopieRentriRepository, RisolviDestinatarioCorrente],
     },
     {
       provide: LeggiXfirArchiviatoUseCase,

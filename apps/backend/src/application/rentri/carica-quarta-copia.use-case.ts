@@ -4,15 +4,13 @@ import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
-import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
 import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { CopiaRentri, ICopieRentriRepository } from './copie-rentri.port'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
-import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
-import { aziendaEDestinatarioCorrente, identificativiTenant } from './soggetto-tenant-rentri'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { IXfirRentriRepository } from './xfir-rentri.port'
 
 export interface ComandoCaricaQuartaCopia {
@@ -69,8 +67,7 @@ export class CaricaQuartaCopiaUseCase {
     private readonly copie: ICopieRentriRepository,
     private readonly unitaLocale: RentriUnitaLocaleService,
     private readonly moduli: ModuliAttiviService,
-    private readonly prisma: PrismaService,
-    private readonly successivi: IDestinatariSuccessiviRepository,
+    private readonly destinatarioCorrente: RisolviDestinatarioCorrente,
     private readonly logger: LoggerService,
     private readonly polling?: OpzioniPollingCopia
   ) {
@@ -92,8 +89,7 @@ export class CaricaQuartaCopiaUseCase {
           `presso l'ente è «${fir.rentriStatoFormulario ?? 'sconosciuto'}».`
       )
     }
-    const identificativi = await identificativiTenant(this.prisma, tenantId)
-    if (!(await aziendaEDestinatarioCorrente(identificativi, fir, this.successivi))) {
+    if (!(await this.destinatarioCorrente.aziendaEDestinatario(fir, tenantId))) {
       throw DomainException.businessRuleViolation(
         'COPIA_SOLO_DESTINATARIO',
         'La copia digitale la restituisce il destinatario del formulario (l’ultimo indicato, se c’è un nuovo destinatario): la tua azienda non lo è per questo FIR.'

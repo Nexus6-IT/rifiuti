@@ -97,10 +97,11 @@ export class AggiornaCopieRentriUseCase {
         letti = await this.leggiTutte(cfEnte, filtro, tenantId)
       } catch (errore) {
         const status = (errore as { status?: unknown } | null)?.status
-        // 423 (ban) e 429: ripetere peggiora, si ferma il giro dell'azienda e lo gestisce il chiamante.
-        if (status === 423 || status === 429) throw errore
-        // Rifiuto di una singola richiesta (400/403/404): si segnala e si prosegue con le altre.
-        this.logger.warn('Lettura delle copie digitali dall ente non riuscita: richiesta saltata', {
+        // Si assorbe SOLO il rifiuto di una singola richiesta (400/403/404): le altre possono andare. Tutto il resto
+        // (423/429, 5xx a tentativi esauriti, timeout, rete) ferma il giro dell'azienda con l'errore vero: con l'ente
+        // in difficolta' non si moltiplicano le chiamate e l'utente non riceve un messaggio fuorviante.
+        if (status !== 400 && status !== 403 && status !== 404) throw errore
+        this.logger.warn('Lettura delle copie digitali dall ente rifiutata: richiesta saltata', {
           tenantId,
           numeroFir: filtro.numeroFir,
           status,

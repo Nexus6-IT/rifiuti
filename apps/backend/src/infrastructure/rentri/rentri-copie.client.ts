@@ -735,13 +735,16 @@ export class RentriCopieClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriCopieClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', 'Copia del FIR non trovata', false)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriCopieClient.etichetta(contesto),
           tentativo,
           RentriCopieClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -753,7 +756,9 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new Error(
+      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
+    )
   }
 
   /**

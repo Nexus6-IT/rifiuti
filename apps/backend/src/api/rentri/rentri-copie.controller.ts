@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Req,
+  ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common'
@@ -241,6 +242,13 @@ export class RentriCopieController {
       })
     }
     if (!(error instanceof DomainException)) {
+      // L'ente ha risposto con un errore (5xx esaurito i tentativi, 423, ...): messaggio chiaro, non un 500 generico.
+      const status = (error as { status?: unknown } | null)?.status
+      if (typeof status === 'number') {
+        return new ServiceUnavailableException(
+          "L'ente non risponde in questo momento: riprova fra qualche minuto."
+        )
+      }
       return error as Error
     }
     if (error.code === 'NOT_FOUND') {

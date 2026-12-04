@@ -3,6 +3,7 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 
@@ -103,8 +104,13 @@ describe('CaricaQuartaCopiaUseCase', () => {
       copie,
       unita as any,
       moduli as any,
-      prisma as any,
-      successivi,
+      new RisolviDestinatarioCorrente(
+        prisma as any,
+        { leggiFormulario: jest.fn().mockRejectedValue(new Error('ente non letto')) },
+        { listForTenant: jest.fn().mockResolvedValue([]) },
+        successivi,
+        { warn: jest.fn() }
+      ),
       logger,
       { intervalloMs: 1, maxTentativi: 2 }
     )

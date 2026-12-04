@@ -1,4 +1,9 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common'
 import { RentriCopieController } from './rentri-copie.controller'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
@@ -132,5 +137,17 @@ describe('RentriCopieController', () => {
     expect(e.getResponse().codice).toBe(FirBloccatoAllInvioError.CODICE)
     leggi.execute.mockRejectedValue(DomainException.notFound('FIR', 'f'))
     await expect(controller.copieDelFir('f', 'B')).rejects.toBeInstanceOf(NotFoundException)
+  })
+
+  it('errore dell ente (5xx esaurito, 423): 503 col messaggio chiaro, mai un 500 generico', async () => {
+    aggiorna.execute.mockRejectedValue(Object.assign(new Error('x'), { status: 502 }))
+    leggi.execute.mockResolvedValue({ copie: [], puoRestituire: false, ruoliDaConfermare: [] })
+    await expect(controller.aggiorna('f', 'B', REQ)).rejects.toBeInstanceOf(
+      ServiceUnavailableException
+    )
+    conferma.execute.mockRejectedValue(Object.assign(new Error('x'), { status: 423 }))
+    await expect(
+      controller.conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+    ).rejects.toBeInstanceOf(ServiceUnavailableException)
   })
 })

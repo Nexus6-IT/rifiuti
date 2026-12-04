@@ -34,5 +34,6 @@ archivio (P9).
 ## Conseguenze
 
 - Catalogo RLS 107 -> 108. Nessun interruttore nuovo, nessuna chiamata al RENTRI reale: tutto sulla fake.
-- Destinatario successivo (P8) non gestito: `puoRestituire` guarda il destinatario originale del FIR. Da decidere col demo.
+- Destinatario successivo (P8): il destinatario corrente si legge dall'ente (`dati_destinazioni_successive` del dettaglio, col PROPRIO tenant: l'ultima voce, altrimenti quello di partenza), perche' un successivo puo' essere un altro tenant senza righe locali. Se l'ente non risponde o la voce non ha identita' si ricade sul dato locale; la decisione finale e' dell'ente. Costo: una lettura del dettaglio a ogni apertura del FIR chiuso.
+- Errori dell'ente nell'aggiornamento: si assorbono solo 400/403/404 per richiesta; 5xx, timeout, 423/429 fermano il giro (503 con messaggio chiaro dalle rotte).
 - Le copie cartacee (P11) restano fuori.
