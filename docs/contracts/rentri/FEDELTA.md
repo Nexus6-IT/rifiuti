@@ -848,6 +848,29 @@ Da chiedere alla demo: il nome e il contenuto reali dell'xFIR scaricato (struttu
 firme); se l'xFIR di un FIR non ancora firmato e' gia' disponibile o risponde 404/204; la dimensione tipica rispetto al
 limite di 3 MB; cosa restituisce `identificativo_destinatario` per un destinatario successivo.
 
+### 8.9 Quarta copia digitale (2026-12-04, FIR in viaggio, P10)
+
+Le rotte `copia-digitale` c'erano gia' (§ copie); P10 le rende piu' fedeli per il ciclo completo:
+
+- **Precondizioni del caricamento** (formulari.yaml r. 3731): con un formulario noto alla fake, uno stato diverso da
+  `Accettato`/`RespintoAccettatoParzialmente` risponde 400 `problem+json`; lo stesso xFIR per lo stesso formulario e la
+  stessa unita' locale risponde 400 (la «gia caricata» che il client risolve cercando la copia esistente). **Senza un
+  formulario seminato il caricamento resta permissivo** (come prima). Non verificati: che l'unita' locale sia di
+  recupero, smaltimento o centro di raccolta, e che sia il destinatario del formulario (la fake non ha il registro).
+- **A chi e' disponibile**: produttore, trasportatori e intermediari, letti da `soggetti_cf` del formulario (ricavato da
+  `dati_partenza` alla creazione; il canale `/__controllo/formulario` puo' impostarlo). Non dall'xFIR (nessun parser).
+- **Elenco per soggetto** (`conferma/{cf}`): il soggetto e' uno dei tre ruoli, `ruolo=` restringe, `confermate=` vale
+  per TUTTI i ruoli del soggetto (due ruoli = due conferme). Nell'elenco i soggetti usano `identificativo` (schema
+  `CopiaDigitaleRuoloItemResult`), nel dettaglio `codice_fiscale`; `data_conferma` e' quella del ruolo.
+- **Conferma** `PUT conferma/{num_iscr_sito}/{id}?ruolo=`: una per ruolo (`ruolo|num_iscr_sito`); `respingi=true` la
+  toglie. Divergenza: la fake non incrocia `num_iscr_sito` e codice fiscale, quindi chiunque puo' confermare un ruolo.
+- **Canale di controllo**: `/__controllo/copie/completamento-automatico {attivo}` (la transazione di caricamento si
+  chiude subito con `esito.identificativo`; di default resta «in elaborazione») e `/__controllo/copie/azzera`.
+
+Da chiedere alla demo: il messaggio esatto del 400 per una copia gia' caricata; se `is_confermata` e `data_conferma`
+per ruolo coincidono con quanto qui; se l'identificativo del soggetto nell'elenco e' sempre il codice fiscale o puo'
+essere il numero di iscrizione; la tempistica con cui la copia diventa disponibile a produttore e trasportatori.
+
 ## 9. Registri dell'operatore (2026-11-19, piano `2026-11-18-registro-eregi.md`, E1)
 
 Rotte aggiunte a `anagrafiche` (`routes/anagrafiche-registri.ts`, stato in

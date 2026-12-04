@@ -75,6 +75,12 @@ export interface Formulario {
   /** Unità locale che ha creato il FIR. */
   num_iscr_sito?: string
   /**
+   * Codici fiscali dei soggetti del FIR a cui l'ente rende disponibile la copia digitale (FIR in viaggio, P10):
+   * produttore, trasportatori e intermediari, ricavati da `dati_partenza` alla creazione (il canale di controllo
+   * li puo' impostare). Senza, la copia e' disponibile solo al produttore letto da `produttore` (ipotesi storica).
+   */
+  soggetti_cf?: { produttore?: string; trasportatori: string[]; intermediari: string[] }
+  /**
    * Unità locali (diverse da quella creatrice) che hanno acquisito la
    * visibilità in ricerca su questo FIR (`POST /acquisizione-visibilita`).
    * Determina `FormularioItemResult.visibilita_sito_acquisita` nella
@@ -694,6 +700,7 @@ export class Archivio {
         stato: typeof richiesta.stato === 'string' ? richiesta.stato : statoInizialeDa(richiesta),
         produttore: denominazioneProduttore(richiesta),
         identificativo_soggetto: identificativoSoggettoDa(richiesta),
+        soggetti_cf: soggettiCfDa(richiesta),
         num_iscr_sito:
           typeof richiesta.num_iscr_sito === 'string' ? richiesta.num_iscr_sito : undefined,
       })
@@ -1432,6 +1439,23 @@ function identificativoSoggettoDa(richiesta: Record<string, unknown>): string | 
     if (typeof soggetto?.num_iscr_sito === 'string') return soggetto.num_iscr_sito
   }
   return undefined
+}
+
+/** Codici fiscali di produttore, trasportatori e intermediari di `dati_partenza` (P10: a chi va la copia digitale). */
+function soggettiCfDa(richiesta: Record<string, unknown>): Formulario['soggetti_cf'] {
+  const partenza = richiesta.dati_partenza as Record<string, unknown> | undefined
+  if (!partenza) return undefined
+  const cf = (soggetto: unknown): string | undefined => {
+    const v = (soggetto as Record<string, unknown> | undefined)?.codice_fiscale
+    return typeof v === 'string' && v !== '' ? v : undefined
+  }
+  const elenco = (valore: unknown): string[] =>
+    (Array.isArray(valore) ? valore : []).map(cf).filter((v): v is string => !!v)
+  return {
+    produttore: cf(partenza.produttore),
+    trasportatori: elenco(partenza.trasportatori),
+    intermediari: elenco(partenza.intermediari),
+  }
 }
 
 /** L'ultima annotazione ancora senza firma (al massimo una: `FirmaAnnotazione` blocca le successive). */

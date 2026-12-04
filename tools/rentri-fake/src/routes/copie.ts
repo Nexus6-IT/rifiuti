@@ -1,7 +1,14 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { verificaJwt } from '../auth/jwt-verifier'
 import { Archivio } from '../stato/archivio'
-import { ArchivioCopie, CopiaDigitale, CopiaCartacea, soggettiCopiaCartacea } from '../stato/copie'
+import {
+  ArchivioCopie,
+  CopiaDigitale,
+  CopiaCartacea,
+  confermaDelRuolo,
+  ruoliDelSoggetto,
+  soggettiCopiaCartacea,
+} from '../stato/copie'
 import { numIscrSitoValido } from '../dominio/num-iscr-sito'
 import { numeroFirValido } from '../dominio/numero-fir'
 import { validaCopiaDigitale } from '../dominio/copia-digitale'
@@ -51,20 +58,69 @@ function erroreNumeroFir(numeroFir: string): { title: string; detail: string } {
 
 // ---- Rappresentazioni di risposta ------------------------------------------
 
-/** `CopiaDigitaleRuoloResult`/`CopiaDigitaleRuoloItemResult` (formulari.yaml righe 6766-6816). */
-function ruoloDigitale(copia: CopiaDigitale): Record<string, unknown> | null {
-  if (!copia.produttoreCodiceFiscale) return null
-  const [primaConferma] = copia.conferme.values()
+/**
+ * Un soggetto della copia digitale. Nell'ELENCO (`CopiaDigitaleRuoloItemResult`, formulari.yaml righe 6766-6790) il
+ * codice fiscale e' `identificativo`; nel DETTAGLIO (`CopiaDigitaleRuoloResult`, righe 6791-6816) e' `codice_fiscale`.
+ * `data_conferma` e' quella del RUOLO (P10): la conferma data come produttore non vale per il trasportatore.
+ */
+function ruoloDigitale(
+  copia: CopiaDigitale,
+  codiceFiscale: string,
+  ruolo: 'Produttore' | 'Trasportatore' | 'Intermediario',
+  forma: 'elenco' | 'dettaglio'
+): Record<string, unknown> {
+  const conferma = confermaDelRuolo(copia, ruolo)
+  if (forma === 'elenco') {
+    return {
+      identificativo: codiceFiscale,
+      denominazione: null,
+      num_iscr_sito: null,
+      nome_sito: null,
+      data_conferma: conferma?.dataConferma ?? null,
+    }
+  }
   return {
-    codice_fiscale: copia.produttoreCodiceFiscale,
+    codice_fiscale: codiceFiscale,
     denominazione: null,
     num_iscr_sito: null,
-    num_iscr_sito_conferma: primaConferma?.numIscrSito ?? null,
-    data_conferma: primaConferma?.dataConferma ?? null,
+    num_iscr_sito_conferma: conferma?.numIscrSito ?? null,
+    data_conferma: conferma?.dataConferma ?? null,
     via: null,
     civico: null,
     comune_id: null,
   }
+}
+
+function soggettiDigitale(
+  copia: CopiaDigitale,
+  forma: 'elenco' | 'dettaglio'
+): {
+  produttore: Record<string, unknown> | null
+  trasportatori: Record<string, unknown>[] | null
+  intermediari: Record<string, unknown>[] | null
+} {
+  return {
+    produttore: copia.produttoreCodiceFiscale
+      ? ruoloDigitale(copia, copia.produttoreCodiceFiscale, 'Produttore', forma)
+      : null,
+    trasportatori: copia.trasportatoriCodiciFiscali.length
+      ? copia.trasportatoriCodiciFiscali.map(cf => ruoloDigitale(copia, cf, 'Trasportatore', forma))
+      : null,
+    intermediari: copia.intermediariCodiciFiscali.length
+      ? copia.intermediariCodiciFiscali.map(cf => ruoloDigitale(copia, cf, 'Intermediario', forma))
+      : null,
+  }
+}
+
+/** Tutti i soggetti a cui la copia e' resa disponibile hanno confermato (quelli noti alla fake). */
+function confermataDaTutti(copia: CopiaDigitale): boolean {
+  const ruoli: ('Produttore' | 'Trasportatore' | 'Intermediario')[] = [
+    ...(copia.produttoreCodiceFiscale ? (['Produttore'] as const) : []),
+    ...copia.trasportatoriCodiciFiscali.map(() => 'Trasportatore' as const),
+    ...copia.intermediariCodiciFiscali.map(() => 'Intermediario' as const),
+  ]
+  if (ruoli.length === 0) return copia.conferme.size > 0
+  return ruoli.every(r => confermaDelRuolo(copia, r) !== undefined)
 }
 
 /**
@@ -74,8 +130,8 @@ function ruoloDigitale(copia: CopiaDigitale): Record<string, unknown> | null {
  * sempre `null` — nessuno dei due è ricavabile da `CopiaDigitaleModel`
  * (che porta solo `num_iscr_sito`/`note`/`xfir`) senza un parser xFIR
  * completo, fuori dall'ambito di questo modulo (v. commento di
- * `CopiaDigitale` in `stato/copie.ts`). `trasportatori`/`intermediari`
- * restano `null` per lo stesso motivo.
+ * `CopiaDigitale` in `stato/copie.ts`). I soggetti vengono dal formulario
+ * seminato (`soggetti_cf`), non dall'xFIR.
  */
 function aItemDigitale(copia: CopiaDigitale): Record<string, unknown> {
   return {
@@ -84,25 +140,24 @@ function aItemDigitale(copia: CopiaDigitale): Record<string, unknown> {
     data_emissione: null,
     data_caricamento: copia.dataCaricamento,
     tipo_accettazione: null,
-    is_confermata: copia.conferme.size > 0,
+    is_confermata: confermataDaTutti(copia),
     note: copia.note,
-    produttore: ruoloDigitale(copia),
-    trasportatori: null,
-    intermediari: null,
+    ...soggettiDigitale(copia, 'elenco'),
   }
 }
 
 /** `CopiaDigitaleResult` (dettaglio, formulari.yaml righe 6691-6757). */
 function aDettaglioDigitale(copia: CopiaDigitale): Record<string, unknown> {
+  const { produttore, trasportatori, intermediari } = soggettiDigitale(copia, 'dettaglio')
   return {
     identificativo: copia.identificativo,
     numero_fir: copia.numeroFir,
     data_emissione: null,
     num_iscr_sito: copia.numIscrSitoCaricamento,
-    produttore: ruoloDigitale(copia),
+    produttore,
     destinatari: null,
-    trasportatori: null,
-    intermediari: null,
+    trasportatori,
+    intermediari,
     note: copia.note,
     data_caricamento: copia.dataCaricamento,
     codice_fiscale_caricamento: copia.codiceFiscaleCaricamento,
@@ -214,6 +269,19 @@ interface ParamsConfermaDettaglio {
 export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): void {
   const copie = new ArchivioCopie()
 
+  // Canale di controllo (P10): le copie non passano da `Archivio.azzera`, hanno il loro stato.
+  app.post<{ Body: { attivo?: boolean } }>(
+    '/__controllo/copie/completamento-automatico',
+    async richiesta => {
+      copie.completamentoAutomatico = richiesta.body?.attivo !== false
+      return { attivo: copie.completamentoAutomatico }
+    }
+  )
+  app.post('/__controllo/copie/azzera', async () => {
+    copie.azzera()
+    return { azzerato: true }
+  })
+
   // ---------------------------------------------------------------------
   // Copia FIR digitale
   // ---------------------------------------------------------------------
@@ -247,6 +315,29 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
       const corpo = richiesta.body as { num_iscr_sito: string; note?: string | null; xfir: string }
       const formulario = archivio.leggiFormulario(numeroFir)
 
+      // Precondizioni del contratto (formulari.yaml r. 3731): il formulario deve essere `Accettato` o
+      // `RespintoAccettatoParzialmente`, e lo stesso xFIR non si carica due volte per la stessa unita' locale.
+      // Il controllo sullo stato vale solo se il formulario e' noto alla fake (divergenza permissiva dichiarata:
+      // senza formulario seminato si accetta, come prima del P10). Che l'unita' locale sia di recupero/smaltimento
+      // o centro di raccolta e che sia il destinatario del formulario NON si verifica: la fake non ha il registro.
+      if (
+        formulario &&
+        formulario.stato !== 'Accettato' &&
+        formulario.stato !== 'RespintoAccettatoParzialmente'
+      ) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Formulario non nello stato richiesto',
+          detail: `Il formulario e' ${formulario.stato}: la copia si carica da Accettato o RespintoAccettatoParzialmente.`,
+        })
+      }
+      if (copie.xfirGiaCaricato(numeroFir, corpo.num_iscr_sito, corpo.xfir)) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Copia gia caricata',
+          detail:
+            "Per questa unita' locale risulta gia' caricato lo stesso xFIR per il formulario.",
+        })
+      }
+
       // Nessun `richiestaCreazione`: a differenza di "Crea FIR", qui non
       // vogliamo che un test che completa la transazione con un esito a
       // forma libera faccia scattare la materializzazione automatica di un
@@ -262,8 +353,22 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
         xfir: corpo.xfir,
         note: corpo.note ?? null,
         codiceFiscaleCaricamento: esitoAuth.soggetto,
-        produttoreCodiceFiscale: formulario?.produttore ?? null,
+        produttoreCodiceFiscale:
+          formulario?.soggetti_cf?.produttore ?? formulario?.produttore ?? null,
+        trasportatoriCodiciFiscali: formulario?.soggetti_cf?.trasportatori ?? [],
+        intermediariCodiciFiscali: formulario?.soggetti_cf?.intermediari ?? [],
       })
+
+      // Canale di controllo: l'ente conclude subito l'elaborazione (di default resta «in elaborazione» finche' un
+      // test non la completa). L'identificativo della copia e' l'id della transazione.
+      if (copie.completamentoAutomatico) {
+        archivio.completaTransazione(id, {
+          esito: { identificativo: id },
+          tipo: 'CopiaDigitale',
+          validazione: [],
+          errore: false,
+        } as never)
+      }
 
       const rispostaConStato = risposta.status(202)
       if (!richiesta.headers['x-replyto']) {
@@ -362,12 +467,13 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
   // volutamente due identificatori diversi per le due operazioni).
   app.get<{
     Params: ParamsUnoSegmento
-    Querystring: { numero_fir?: string; confermate?: string }
+    Querystring: { numero_fir?: string; confermate?: string; ruolo?: string }
   }>(`${PREFISSO}/copia-digitale/conferma/:identificativo`, async (richiesta, risposta) => {
     if (!(await autentica(richiesta, risposta, archivio)).ok) return
 
     const identificativoSoggetto = richiesta.params.identificativo
     const elenco = copie.elencaCopieDigitaliPerSoggetto(identificativoSoggetto, {
+      ruolo: richiesta.query.ruolo,
       numeroFir: richiesta.query.numero_fir,
       confermate:
         richiesta.query.confermate === undefined
@@ -389,7 +495,7 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
 
       const identificativoSoggetto = richiesta.params.soggetto
       const copia = copie.leggiCopiaDigitale(richiesta.params.identificativo)
-      if (!copia || copia.produttoreCodiceFiscale !== identificativoSoggetto) {
+      if (!copia || ruoliDelSoggetto(copia, identificativoSoggetto).length === 0) {
         return inviaProblemDetails(risposta, 404, { title: 'Copia FIR digitale non trovata' })
       }
       return aDettaglioDigitale(copia)
@@ -423,7 +529,7 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
 
       const identificativoSoggetto = richiesta.params.soggetto
       const copia = copie.leggiCopiaDigitale(richiesta.params.identificativo)
-      if (!copia || copia.produttoreCodiceFiscale !== identificativoSoggetto) {
+      if (!copia || ruoliDelSoggetto(copia, identificativoSoggetto).length === 0) {
         return inviaProblemDetails(risposta, 404, { title: 'Copia FIR digitale non trovata' })
       }
       return { nome_file: null, mime: null, content: copia.xfir }
