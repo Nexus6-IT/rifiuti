@@ -194,6 +194,8 @@ describe('Copia FIR digitale — quarta copia (P10)', () => {
       } as any)
       expect(archivio.leggiFormulario(NUMERO_FIR)?.soggetti_cf).toEqual({
         produttore: CF_PRODUTTORE,
+        // Il destinatario si registra (P12: dati estratti per la trasmissione) ma NON riceve la copia: la restituisce.
+        destinatario: '55555555555',
         trasportatori: [CF_TRASPORTATORE, '77777777777'],
         intermediari: [CF_INTERMEDIARIO],
       })
