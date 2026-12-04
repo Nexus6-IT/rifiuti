@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
+import { CredenzialiFirmaPersonaService } from '../rentri/credenziali-firma-persona.service'
 import { normalizzaDatiAutista, type ValoriAutista } from './autisti.input'
 import type { AutistaVista, DatiAutista } from './autisti.tipi'
 import {
@@ -52,7 +53,11 @@ const eUnicita = (err: unknown) =>
 
 @Injectable()
 export class AutistiService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /** C1 (D5): la disattivazione revoca la credenziale CA-RENTRI della persona nella stessa transazione. */
+    private readonly credenzialiFirma: CredenzialiFirmaPersonaService
+  ) {}
 
   async elenca(tenantId: string, opzioni: { soloAttivi?: boolean } = {}): Promise<AutistaVista[]> {
     return nelContestoTenant(tenantId, async () => {
@@ -82,14 +87,19 @@ export class AutistiService {
     })
   }
 
-  async aggiorna(tenantId: string, id: string, dati: DatiAutista): Promise<AutistaVista> {
+  async aggiorna(
+    tenantId: string,
+    id: string,
+    dati: DatiAutista,
+    operatoreId: string | null = null
+  ): Promise<AutistaVista> {
     const valori = this.valida(dati)
     return nelContestoTenant(tenantId, async () => {
       try {
         return await this.prisma.$transaction(async tx => {
           const esistente = await tx.autista.findFirst({
             where: { id, tenantId },
-            select: { id: true },
+            select: { id: true, attivo: true, userId: true },
           })
           if (!esistente) throw new AutistaNonTrovatoError()
           await this.verificaRiferimenti(tx, tenantId, valori, id)
@@ -97,6 +107,28 @@ export class AutistiService {
             where: { id_tenantId: { id, tenantId } },
             data: { ...valori, ...(dati.attivo === undefined ? {} : { attivo: dati.attivo }) },
           })
+          // D5: l'autista esce dal perimetro (disattivato) o cambia utente collegato: la credenziale
+          // CA-RENTRI personale dell'utente che esce viene revocata nella STESSA transazione, con audit.
+          const disattivato = dati.attivo === false && esistente.attivo
+          const cambiaUtente = esistente.userId !== riga.userId
+          if (esistente.userId && (disattivato || cambiaUtente)) {
+            await this.credenzialiFirma.revocaPerUtente(
+              tx,
+              tenantId,
+              esistente.userId,
+              disattivato ? 'autista disattivato' : 'utente non piu collegato all autista',
+              operatoreId
+            )
+          }
+          if (disattivato && riga.userId && riga.userId !== esistente.userId) {
+            await this.credenzialiFirma.revocaPerUtente(
+              tx,
+              tenantId,
+              riga.userId,
+              'autista disattivato',
+              operatoreId
+            )
+          }
           return comeAutistaVista(riga)
         })
       } catch (err) {

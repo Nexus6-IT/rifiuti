@@ -38,6 +38,13 @@ import { RentriCertificatoScadenzaJob } from '../../infrastructure/jobs/rentri-c
 import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { CompletaOperazioneConFirmaUseCase } from './completa-operazione-con-firma.use-case'
+import { RisolviCredenzialeFirma } from './risolvi-credenziale-firma'
+import { CredenzialiPersonaController } from '../../api/rentri/credenziali-persona.controller'
+import {
+  CREDENZIALE_AZIENDA_FIRMA,
+  CredenzialiFirmaPersonaService,
+  STATO_CREDENZIALI_FIRMA,
+} from './credenziali-firma-persona.service'
 import { ISessioniFirmaRentriRepository } from './sessioni-firma-rentri.port'
 import { IDatiViaggioFirRepository } from './dati-viaggio-fir.port'
 import { IEventiFirRentriRepository } from './eventi-fir-rentri.port'
@@ -274,6 +281,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     // FIR in viaggio P12: trasmissione dei dati dei FIR pericolosi (sempre su richiesta dell'utente).
     RentriTrasmissioniController,
     RentriCopieCartaceeController,
+    // App campo C1: credenziale CA-RENTRI per persona.
+    CredenzialiPersonaController,
   ],
   providers: [
     FIRPrismaRepository,
@@ -863,7 +872,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         rateLimiter: RentriRateLimiterService,
         sessioni: ISessioniFirmaRentriRepository,
         logger: LoggerService,
-        archiviaXfir: ArchiviaXfirAEsitoFinale
+        archiviaXfir: ArchiviaXfirAEsitoFinale,
+        risolviCredenziale: RisolviCredenzialeFirma
       ) =>
         new CompletaOperazioneConFirmaUseCase(
           firRepo,
@@ -872,7 +882,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           rateLimiter,
           sessioni,
           logger,
-          archiviaXfir
+          archiviaXfir,
+          risolviCredenziale
         ),
       inject: [
         FIRPrismaRepository,
@@ -882,8 +893,14 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         ISessioniFirmaRentriRepository,
         LoggerService,
         ArchiviaXfirAEsitoFinale,
+        RisolviCredenzialeFirma,
       ],
     },
+    // App campo C1: credenziale CA-RENTRI per persona (verifica presso l'ente, risoluzione alla firma).
+    { provide: CREDENZIALE_AZIENDA_FIRMA, useExisting: RentriCredentialService },
+    { provide: STATO_CREDENZIALI_FIRMA, useExisting: RENTRIApiClient },
+    RisolviCredenzialeFirma,
+    CredenzialiFirmaPersonaService,
     // FIR in viaggio P1: rollback dell'ultima firma, reset dei dati non firmati, ripresa della sessione.
     {
       provide: RollbackEResetFirRentriUseCase,
@@ -1265,7 +1282,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         sostaTecnica: SostaTecnicaRentriUseCase,
         trasbordoTotale: TrasbordoTotaleRentriUseCase,
         trasbordoParziale: TrasbordoParzialeRentriUseCase,
-        nuovoDestinatario: NuovoDestinatarioRentriUseCase
+        nuovoDestinatario: NuovoDestinatarioRentriUseCase,
+        credenziali: CredenzialiFirmaPersonaService
       ) =>
         new GestisciSessioneFirmaRentriUseCase(
           firRepo,
@@ -1277,7 +1295,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           sostaTecnica,
           trasbordoTotale,
           trasbordoParziale,
-          nuovoDestinatario
+          nuovoDestinatario,
+          credenziali
         ),
       inject: [
         FIRPrismaRepository,
@@ -1290,6 +1309,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         TrasbordoTotaleRentriUseCase,
         TrasbordoParzialeRentriUseCase,
         NuovoDestinatarioRentriUseCase,
+        CredenzialiFirmaPersonaService,
       ],
     },
     // R3 Task 4 — prima operazione di scrittura reale del ciclo: accettazione
@@ -1435,6 +1455,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RiconciliaStatoRentriUseCase,
     GetAzioniDisponibiliUseCase,
     CompletaOperazioneConFirmaUseCase,
+    // App campo C1: la revoca automatica dell'autista disattivato (modulo `campo`).
+    CredenzialiFirmaPersonaService,
     AccettaORespingiFIRUseCase,
     AnnullaFIRRentriUseCase,
     GestisciAllegatiFIRUseCase,

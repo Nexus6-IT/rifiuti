@@ -71,7 +71,7 @@ export class AutistiController {
   async aggiorna(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AutistaDto) {
     const tenantId = requireRequestTenantId(req)
     await richiediRuoloEffettivo(this.membership, req.user, tenantId, RUOLI_SCRITTURA_RITIRI)
-    return comeHttpCampo(() => this.autisti.aggiorna(tenantId, id, dto))
+    return comeHttpCampo(() => this.autisti.aggiorna(tenantId, id, dto, req.user.id))
   }
 
   @Delete(':id/notifiche')

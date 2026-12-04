@@ -199,3 +199,47 @@ indizio convergente, non come accertamento.
   `FIRMA-NON-QUALIFICATA`) **non acquista valore legale** per effetto di questa
   decisione: resta una firma applicativa interna. La decisione riguarda la
   firma del formulario verso l'ente.
+
+## Addendum 04/12/2026 — credenziale di firma per persona (app campo, C1)
+
+**Decisione.** Ogni persona (autista con utente, operatore d'ufficio) può avere la **propria**
+credenziale CA-RENTRI. Chi firma usa la credenziale personale ATTIVA; se non ne ha, quella
+dell'azienda; **mai** quella dell'azienda dopo un rifiuto dell'ente sulla personale. Resta valido
+tutto il resto di questa decisione: la chiave privata e il PIN non passano mai da noi, e il nostro
+backend non chiama mai `authorize-confirmation`.
+
+**Perché.** La firma remota è un atto della persona che conferma sul proprio telefono: con una sola
+credenziale per azienda, ogni firma risulta di chi ha fatto il boarding, non di chi guida o emette.
+Con la credenziale per persona l'app RENTRI FIR Digitale chiede la conferma alla persona giusta.
+
+**Che cosa si salva.** Solo il `credentials_id` (9 caratteri, non è un segreto: la chiave sta
+nell'HSM di RENTRI), lo stato letto dall'ente, il numero di unità locali abilitate e chi l'ha
+collegata. Non si salvano codice fiscale, nome restituito dall'ente, elenco delle unità locali né
+alcun PIN. In elenco il codice è mascherato (`******123`), completo solo nel dettaglio per gli
+amministratori. La credenziale non si cancella mai: la revoca è un UPDATE, così le firme già
+apposte restano tracciabili.
+
+**Regole.**
+- **Verifica obbligatoria** a ogni collegamento e sostituzione (`GET /ca-rentri/v1.0/credentials/{credentials_id}/status`,
+  ca-rentri.yaml:754): stato `Attivo`, `user_name` uguale al codice fiscale della persona,
+  `is_abbinato_solo_soggetto` falso. Ente irraggiungibile: non si salva nulla.
+- **Una sola attiva** per persona e per codice nell'azienda (indici unici parziali).
+- **Sessione di firma**: salva `credentials_id` e `credenziale_persona_id`; una ripresa usa SEMPRE la
+  credenziale della sessione, qualunque sia chi riprende, perché la richiesta sul telefono è stata
+  fatta per quella.
+- **Revoca automatica**, nella stessa transazione, quando l'autista è disattivato; a mano o dalla
+  «Verifica ora» quando l'ente non la considera più attiva. La revoca non chiama l'ente.
+- **Gestione** solo ADMIN e SUPER_ADMIN (ruolo effettivo nell'azienda selezionata). L'app campo ha
+  una scheda in sola lettura.
+- Audit: `CREDENZIALE_FIRMA_PERSONA_REGISTRATA`, `_SOSTITUITA`, `_REVOCATA`, `_VERIFICATA`,
+  `_REVOCATA_AUTOMATICA`, scritti nella stessa transazione e senza codice fiscale né codice completo.
+
+**Stato della prova.** Costruito e provato **solo sulla fake RENTRI**; nessuna chiamata all'ente
+reale e nessun interruttore in produzione (vale il gate della checklist demo). Non provato sull'ente:
+che il JWT dell'azienda sia ammesso su `/status` di una credenziale di persona, il comportamento di
+`authorize` e `sign-hash` con una credenziale di persona, il contenuto reale di `user_name` (per le
+credenziali abbinate al solo soggetto può essere nullo: in quel caso si rifiuta come personale).
+
+**Fuori da C1.** Boarding con QR e PIN e app come dispositivo CA-RENTRI (C2); firma dall'app (C3);
+`invia-a-dispositivo`; verifica periodica automatica; il certificato di interoperabilità (JWT), che
+resta dell'azienda.

@@ -417,6 +417,16 @@ export const routes: Routes = [
           ),
       },
       {
+        // Credenziali CA-RENTRI per persona (app campo, C1): backend solo ADMIN/SUPER_ADMIN.
+        path: 'rentri/credenziali-persona',
+        canActivate: [moduloGuard],
+        data: { modulo: 'rentri' },
+        loadComponent: () =>
+          import('./features/rentri/credenziali-persona.component').then(
+            m => m.CredenzialiPersonaComponent
+          ),
+      },
+      {
         // Modalità di legame RENTRI (solo admin — enforcement lato componente + backend)
         path: 'rentri/modalita-legame',
         canActivate: [moduloGuard],

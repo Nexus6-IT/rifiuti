@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common'
 import { RentriFirLifecycleController } from './rentri-fir-lifecycle.controller'
 import { FirmaPartenzaFirRentriDto } from './dto/firma-partenza-fir-rentri.dto'
@@ -117,5 +118,23 @@ describe('RentriFirLifecycleController — firma di partenza', () => {
 
     expect(errore).toBeInstanceOf(BadRequestException)
     expect(String(errore.message)).not.toMatch(/Business rule violated/)
+  })
+
+  it('C1: credenziale personale non attiva presso l ente: 422 con codice stabile, mai un 409 o un 400 generico', async () => {
+    firmaPartenza.execute.mockRejectedValue(
+      DomainException.businessRuleViolation(
+        'CREDENZIALE_PERSONA_NON_ATTIVA',
+        'La tua credenziale di firma non risulta attiva.'
+      )
+    )
+
+    const errore = await controller.firmaPartenza('f', {}, 'B', 'u1', REQ).catch(e => e)
+
+    expect(errore).toBeInstanceOf(UnprocessableEntityException)
+    expect(errore.getResponse()).toEqual({
+      statusCode: 422,
+      codice: 'CREDENZIALE_PERSONA_NON_ATTIVA',
+      message: 'La tua credenziale di firma non risulta attiva.',
+    })
   })
 })

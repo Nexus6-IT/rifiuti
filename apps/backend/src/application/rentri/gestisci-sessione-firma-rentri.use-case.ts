@@ -37,6 +37,7 @@ import {
   operazionePartenzaDaTipo,
 } from './firma-partenza-rentri.use-case'
 import { ISessioniFirmaRentriRepository, STATI_SESSIONE_APERTA } from './sessioni-firma-rentri.port'
+import type { CredenzialiFirmaPersonaService } from './credenziali-firma-persona.service'
 
 /** Vista della sessione per l'interfaccia: mai token, digest o handle. */
 export interface SessioneFirmaInAttesa {
@@ -50,6 +51,11 @@ export interface SessioneFirmaInAttesa {
    * va richiesta una nuova firma.
    */
   scaduta: boolean
+  /**
+   * Chi deve confermare sul telefono (C1): la persona con la sua credenziale, oppure l'azienda. Mai il
+   * codice della credenziale. Assente se il servizio delle credenziali non e' collegato.
+   */
+  firmatario?: { origine: 'PERSONA' | 'AZIENDA'; nome: string | null }
 }
 
 export interface ComandoRiprendiFirma {
@@ -84,7 +90,9 @@ export class GestisciSessioneFirmaRentriUseCase {
     private readonly sostaTecnica: SostaTecnicaRentriUseCase,
     private readonly trasbordoTotale: TrasbordoTotaleRentriUseCase,
     private readonly trasbordoParziale: TrasbordoParzialeRentriUseCase,
-    private readonly nuovoDestinatario: NuovoDestinatarioRentriUseCase
+    private readonly nuovoDestinatario: NuovoDestinatarioRentriUseCase,
+    /** C1: per dire sul banner CHI deve confermare. Opzionale: senza, il banner resta come prima. */
+    private readonly credenziali?: Pick<CredenzialiFirmaPersonaService, 'firmatario'>
   ) {
     this.logger.setContext('GestisciSessioneFirmaRentriUseCase')
   }
@@ -109,6 +117,9 @@ export class GestisciSessioneFirmaRentriUseCase {
     ) {
       return null
     }
+    const firmatario = this.credenziali
+      ? { firmatario: await this.credenziali.firmatario(tenantId, ultima.credenzialePersonaId) }
+      : {}
     if (STATI_SESSIONE_APERTA.includes(ultima.stato)) {
       return {
         id: ultima.id,
@@ -116,6 +127,7 @@ export class GestisciSessioneFirmaRentriUseCase {
         scadenza: ultima.scadenza,
         stato: 'IN_ATTESA',
         scaduta: ultima.scadenza.getTime() <= Date.now(),
+        ...firmatario,
       }
     }
     if (ultima.stato === 'SCADUTA' || ultima.stato === 'RIFIUTATA') {
@@ -129,6 +141,7 @@ export class GestisciSessioneFirmaRentriUseCase {
         scadenza: ultima.scadenza,
         stato: ultima.stato,
         scaduta: true,
+        ...firmatario,
       }
     }
     return null

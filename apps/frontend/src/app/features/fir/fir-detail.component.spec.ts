@@ -7,6 +7,7 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router'
 import { NEVER, of, Subject, throwError } from 'rxjs'
+import { CredenzialiPersonaService } from '../rentri/credenziali-persona.service'
 import { FirDetailComponent } from './fir-detail.component'
 import { FirService } from './fir.service'
 import { AuthService } from '../../core/services/auth.service'
@@ -40,6 +41,12 @@ describe('FirDetailComponent', () => {
   let rentriFirLifecycleService: jasmine.SpyObj<RentriFirLifecycleService>
   let authService: jasmine.SpyObj<AuthService>
   let registryService: jasmine.SpyObj<RegistryService>
+  let miaFirma: {
+    presente: boolean
+    origine: 'PERSONA' | 'AZIENDA' | 'NESSUNA'
+    finale: string | null
+    verificataIl: string | null
+  } = { presente: false, origine: 'NESSUNA', finale: null, verificataIl: null }
   let httpMock: HttpTestingController
 
   const baseFIR: FIR = {
@@ -191,6 +198,13 @@ describe('FirDetailComponent', () => {
       { provide: RENTRISyncService, useValue: rentriSyncService },
       { provide: RentriFormulariService, useValue: rentriFormulariService },
       { provide: RentriFirLifecycleService, useValue: rentriFirLifecycleService },
+      // C1: default «nessuna credenziale»: la riga «Firmerai con» non compare.
+      {
+        provide: CredenzialiPersonaService,
+        useValue: {
+          mia: () => of(miaFirma),
+        },
+      },
       { provide: AuthService, useValue: authService },
       { provide: RegistryService, useValue: registryService },
       {
@@ -227,6 +241,7 @@ describe('FirDetailComponent', () => {
 
   afterEach(() => {
     httpMock?.verify()
+    miaFirma = { presente: false, origine: 'NESSUNA', finale: null, verificataIl: null }
   })
 
   it('mostra lo stato di caricamento prima che la risposta arrivi', () => {
@@ -2625,6 +2640,49 @@ describe('FirDetailComponent', () => {
       rentriFirLifecycleService.azioniDisponibili.and.returnValue(azioni(...operazioni))
       messageService = fixture.debugElement.injector.get(MessageService)
     }
+
+    it('C1: prima del pulsante dice con quale credenziale si firma (personale, azienda, o niente)', () => {
+      miaFirma = { presente: true, origine: 'PERSONA', finale: '123', verificataIl: null }
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      fixture.detectChanges()
+      expect(el().querySelector('[data-testid="fir-detail-firmerai-con"]')?.textContent).toContain(
+        'la tua credenziale personale'
+      )
+    })
+
+    it("C1: senza credenziale personale dice quella dell'azienda; senza nulla la riga non c'e", () => {
+      miaFirma = { presente: true, origine: 'AZIENDA', finale: '001', verificataIl: null }
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      fixture.detectChanges()
+      expect(el().querySelector('[data-testid="fir-detail-firmerai-con"]')?.textContent).toContain(
+        "la credenziale dell'azienda"
+      )
+      TestBed.resetTestingModule()
+      miaFirma = { presente: false, origine: 'NESSUNA', finale: null, verificataIl: null }
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      fixture.detectChanges()
+      expect(el().querySelector('[data-testid="fir-detail-firmerai-con"]')).toBeFalsy()
+    })
+
+    it("C1: il banner dell'attesa dice chi deve confermare", () => {
+      preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')
+      rentriFirLifecycleService.firmaInAttesa.and.returnValue(
+        of({
+          sessione: {
+            id: 's1',
+            tipoOperazione: 'PARTENZA',
+            scadenza: new Date(Date.now() + 90_000).toISOString(),
+            stato: 'IN_ATTESA' as const,
+            scaduta: false,
+            firmatario: { origine: 'PERSONA' as const, nome: 'Mario Rossi' },
+          },
+        })
+      )
+      fixture.detectChanges()
+      expect(
+        el().querySelector('[data-testid="fir-detail-firma-attesa-persona"]')?.textContent
+      ).toContain('Mario Rossi')
+    })
 
     it("il pulsante e il banner nascono SOLO dalle firme di partenza proposte dall'ente", () => {
       preparaFirLegato('AcquisizioneFirmaProduttoreTrasportatore')

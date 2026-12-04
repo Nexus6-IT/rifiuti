@@ -73,7 +73,7 @@ function makeService(opts: { userLimitRadice: number; utentiNonAdminFiglia: numb
   return {
     prisma,
     keycloak,
-    service: new UserAdminService(prisma, prisma, keycloak, logger, enforcement),
+    service: new UserAdminService(prisma, prisma, keycloak, logger, enforcement, {} as any),
   }
 }
 

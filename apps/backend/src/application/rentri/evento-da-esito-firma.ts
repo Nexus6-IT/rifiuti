@@ -1,5 +1,8 @@
 import { DomainException } from '../../domain/shared/domain-exception'
-import { EsitoCompletamentoFirma } from './completa-operazione-con-firma.use-case'
+import {
+  CredenzialeFirmaUsata,
+  EsitoCompletamentoFirma,
+} from './completa-operazione-con-firma.use-case'
 import { EsitoEventoFirRentri } from './eventi-fir-rentri.port'
 
 /**
@@ -19,6 +22,17 @@ export function esitoEventoDaErroreFirma(errore: unknown): EsitoEventoFirRentri 
 }
 
 export function eventoDaEsitoFirma(firma: EsitoCompletamentoFirma): {
+  esito: EsitoEventoFirRentri
+  dettaglioEnte: string | null
+  statoFormularioDopo: string | null
+  /** Solo per la firma con credenziale personale (C1): `registraEventoFirRentri` la porta nel payload. */
+  credenziale?: CredenzialeFirmaUsata
+} {
+  const base = eventoBase(firma)
+  return firma.credenziale ? { ...base, credenziale: firma.credenziale } : base
+}
+
+function eventoBase(firma: EsitoCompletamentoFirma): {
   esito: EsitoEventoFirRentri
   dettaglioEnte: string | null
   statoFormularioDopo: string | null

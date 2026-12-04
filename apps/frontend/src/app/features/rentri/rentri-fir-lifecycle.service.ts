@@ -51,6 +51,8 @@ export interface SessioneFirmaInAttesa {
   stato: 'IN_ATTESA' | 'SCADUTA' | 'RIFIUTATA'
   /** Non si puo' riprendere (chiusa o limite passato): si chiede una nuova firma. */
   scaduta: boolean
+  /** Chi deve confermare sul telefono (C1): la persona con la sua credenziale, oppure l'azienda. Mai il codice. */
+  firmatario?: { origine: 'PERSONA' | 'AZIENDA'; nome: string | null }
 }
 
 /** Esito di `POST /rentri/fir/:id/firma-partenza` (FIR in viaggio, P3). */

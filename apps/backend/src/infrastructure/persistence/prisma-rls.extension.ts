@@ -156,6 +156,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   // Web push (app campo, P7): sottoscrizioni e preferenze per utente.
   'SottoscrizionePush',
   'PreferenzaPush',
+  // Credenziale CA-RENTRI per persona (app campo, C1).
+  'CredenzialeFirmaPersona',
   // Ricevute di ritiro con firma su schermo (app campo, P6): append-only.
   'RicevutaRitiro',
   'InvioRicevutaRitiro',

@@ -48,6 +48,8 @@ export class SessioniFirmaRentriInMemoria extends ISessioniFirmaRentriRepository
       stato: 'IN_AVVIO',
       dettaglioEnte: null,
       utenteId: dati.utenteId ?? null,
+      credentialsId: dati.credentialsId ?? null,
+      credenzialePersonaId: dati.credenzialePersonaId ?? null,
       createdAt: new Date(),
     }
     this.righe.push(riga)

@@ -21,6 +21,7 @@
     "genera-schema:blocco": "node scripts/genera-schema.js BloccoModel src/dominio/schema-blocco.ts BLOCCO vidimazione-formulari.yaml schema-vidimazione-allineato-al-contratto.test.ts",
     "genera-schema:ca-rentri-authorize": "node scripts/genera-schema.js CredentialsAuthorizeRequest src/dominio/schema-ca-rentri-authorize.ts CA_RENTRI_AUTHORIZE ca-rentri.yaml schema-ca-rentri-allineato-al-contratto.test.ts",
     "genera-schema:ca-rentri-sign-hash": "node scripts/genera-schema.js SignatureRequest src/dominio/schema-ca-rentri-sign-hash.ts CA_RENTRI_SIGN_HASH ca-rentri.yaml schema-ca-rentri-allineato-al-contratto.test.ts",
+    "genera-schema:ca-rentri-status": "node scripts/genera-schema.js CredentialsStatusResponse src/dominio/schema-ca-rentri-status.ts CA_RENTRI_STATUS ca-rentri.yaml schema-ca-rentri-allineato-al-contratto.test.ts",
     "genera-schema:quantita": "node scripts/genera-schema.js QuantitaRifiutoModel src/dominio/schema-quantita.ts QUANTITA formulari.yaml schema-viaggio-allineato-al-contratto.test.ts",
     "genera-schema:trasporto-terrestre": "node scripts/genera-schema.js DatiTrasportoTerrestreModel src/dominio/schema-trasporto-terrestre.ts TRASPORTO_TERRESTRE formulari.yaml schema-viaggio-allineato-al-contratto.test.ts",
     "genera-schema:annotazione": "node scripts/genera-schema.js DatiAnnotazioneModel src/dominio/schema-annotazione.ts ANNOTAZIONE formulari.yaml schema-viaggio-allineato-al-contratto.test.ts",

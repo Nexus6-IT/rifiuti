@@ -45,6 +45,10 @@ export interface SessioneFirmaRentri {
   stato: StatoSessioneFirma
   dettaglioEnte: string | null
   utenteId: string | null
+  /** Credenziale CA-RENTRI scelta per questa sessione (C1). NULL = credenziale dell'azienda. In ripresa vale SEMPRE questa. */
+  credentialsId: string | null
+  /** Credenziale personale da cui deriva `credentialsId`, se la firma e' personale. */
+  credenzialePersonaId: string | null
   createdAt: Date
 }
 
@@ -54,6 +58,8 @@ export interface PrenotazioneSessioneFirma {
   tipoOperazione: string
   scadenza: Date
   utenteId?: string | null
+  credentialsId?: string | null
+  credenzialePersonaId?: string | null
 }
 
 export interface DatiAutorizzazioneFirma {

@@ -73,7 +73,7 @@ function emettiCertificatoFirmatoDa(
   commonName: string,
   certificatoEmittente: forge.pki.Certificate,
   chiavePrivataEmittente: forge.pki.rsa.PrivateKey,
-  opzioni: { scadutoGiorniFa?: number }
+  opzioni: { scadutoGiorniFa?: number; serialNumberSoggetto?: string }
 ): CertificatoEmesso {
   const coppia = forge.pki.rsa.generateKeyPair(2048)
   const certificato = forge.pki.createCertificate()
@@ -92,7 +92,12 @@ function emettiCertificatoFirmatoDa(
     certificato.validity.notAfter = new Date(Date.now() + 86_400_000)
   }
 
-  certificato.setSubject([{ name: 'commonName', value: commonName }])
+  certificato.setSubject([
+    { name: 'commonName', value: commonName },
+    ...(opzioni.serialNumberSoggetto
+      ? [{ type: '2.5.4.5', value: opzioni.serialNumberSoggetto }]
+      : []),
+  ])
   certificato.setIssuer(certificatoEmittente.subject.attributes)
   certificato.sign(chiavePrivataEmittente, forge.md.sha256.create())
 
@@ -115,7 +120,7 @@ function emettiCertificatoFirmatoDa(
  */
 export function emettiCertificatoAccreditato(
   commonName: string,
-  opzioni: { scadutoGiorniFa?: number } = {}
+  opzioni: { scadutoGiorniFa?: number; serialNumberSoggetto?: string } = {}
 ): CertificatoEmesso {
   const ca = caDiProva()
   return emettiCertificatoFirmatoDa(commonName, ca.certificato, ca.chiavePrivata, opzioni)
