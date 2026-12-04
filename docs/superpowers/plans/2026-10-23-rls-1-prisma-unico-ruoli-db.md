@@ -23,7 +23,7 @@
 
 **Tech Stack:** NestJS, Prisma 5, PostgreSQL 16, Jest (unit e `*.postgres.spec.ts`), Gitea Actions.
 
-**Spec:** decisioni di Graziano del 2026-10-23 in `C:\Progetti\winwaste\docs\confronto-con-rifiuti.md` §10 ("RLS, …"). Le basi sono:
+**Spec:** decisioni di Graziano del 2026-10-23 in `<cartella-analisi>\docs\confronto-con-rifiuti.md` §10 ("RLS, …"). Le basi sono:
 - ruolo DB di sistema `BYPASSRLS` su connessione separata per job e flussi di sistema;
 - un tenant alla volta;
 - 4 pezzi, di cui questo è il primo.

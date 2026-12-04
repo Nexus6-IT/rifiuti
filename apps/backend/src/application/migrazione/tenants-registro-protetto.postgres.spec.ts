@@ -67,7 +67,7 @@ describe('I3: tenants_registro_protetto (Postgres reale)', () => {
     const t = await azienda()
     await owner.$executeRawUnsafe(
       `INSERT INTO lotti_import (tenant_id, import_source, archivio, ambito, formato_staging, hash_staging, updated_at)
-       VALUES ('${t}'::uuid, 'WINWASTE', 'WW00012026', 'ANAGRAFICHE', 'winwaste-staging/1', '${'a'.repeat(64)}', now())`
+       VALUES ('${t}'::uuid, 'LEGACY', 'WW00012026', 'ANAGRAFICHE', 'legacy-staging/1', '${'a'.repeat(64)}', now())`
     )
     return t
   }

@@ -22,7 +22,10 @@ describe("FIR: blocco all'invio a RENTRI (Fase 3)", () => {
     return fir
   }
   const bloccato = (fir: FIR): FIR =>
-    Object.assign(fir, { _bloccatoInvio: true, _motivoBloccoInvio: 'Importato da WinWaste' })
+    Object.assign(fir, {
+      _bloccatoInvio: true,
+      _motivoBloccoInvio: 'Importato dal gestionale precedente',
+    })
 
   it("un FIR nuovo non e' bloccato e puo' essere trasmesso", () => {
     const fir = emesso()
@@ -34,7 +37,7 @@ describe("FIR: blocco all'invio a RENTRI (Fase 3)", () => {
   it("un FIR bloccato non puo' essere trasmesso: canSyncToRENTRI falso, anche se emesso e PENDING", () => {
     const fir = bloccato(emesso())
     expect(fir.bloccatoInvio).toBe(true)
-    expect(fir.motivoBloccoInvio).toBe('Importato da WinWaste')
+    expect(fir.motivoBloccoInvio).toBe('Importato dal gestionale precedente')
     expect(fir.canSyncToRENTRI()).toBe(false)
   })
 

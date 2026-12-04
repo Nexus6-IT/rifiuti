@@ -15,7 +15,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 
 - **150.000+ aziende** obbligate all'iscrizione RENTRI entro febbraio 2026 (scadenze scaglionate)
 - **164,5 milioni di tonnellate** rifiuti speciali prodotti annualmente in Italia
-- **80% PMI** sottosservite dai competitor enterprise (WinWaste, Ambiente.it troppo complessi/costosi)
+- **80% PMI** sottosservite dai competitor enterprise (gestionale concorrente, Ambiente.it troppo complessi/costosi)
 - **6 miliardi PNRR** stanziati per digitalizzazione PA e imprese, con focus su comuni e PMI
 
 ### Posizionamento Proposto
@@ -24,9 +24,9 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 
 **Differenziatori chiave vs competitor:**
 1. **Mobile-first** con app nativa (ZERO competitor hanno app completa)
-2. **Pricing trasparente** da 49€/mese (vs WinWaste/Ambiente.it: preventivi enterprise opachi)
+2. **Pricing trasparente** da 49€/mese (vs gestionale concorrente/Ambiente.it: preventivi enterprise opachi)
 3. **UX semplificata** per artigiani con III media (vs curva apprendimento complessa)
-4. **Onboarding 15 minuti** (vs giorni di formazione richiesti da WinWaste)
+4. **Onboarding 15 minuti** (vs giorni di formazione richiesti dal gestionale concorrente)
 
 ### Obiettivi 12 Mesi
 
@@ -73,7 +73,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 
 | Competitor | Quota Mercato | Pricing | Gap Identificato |
 |-----------|---------------|---------|------------------|
-| **WinWaste (Zucchetti)** | 35% leader | Non pubblico (stimato 200-500€/mese) | No app mobile, UX complessa, lock-in ecosystem Zucchetti |
+| **gestionale concorrente** | 35% leader | Non pubblico (stimato 200-500€/mese) | No app mobile, UX complessa, lock-in di ecosistema |
 | **Rifiutoo (Sfridoo)** | 15% challenger | Trasparente (79-199€/mese) | Solo produttori iniziali, analytics limitati, no marketplace |
 | **Ambiente.it ECOS** | 20% utility/grandi | Enterprise (>500€/mese) | Sovradimensionato per micro-PMI, tempi implementazione lunghi |
 | **QuiRifiutiPro (Buffetti)** | 8% PMI | 49-149€/mese | Funzionalità base, innovazione limitata, no mobile nativo |
@@ -195,7 +195,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 3. "FIR digitale come fare" (800 ricerche/mese)
 4. "registro carico scarico rifiuti online" (600 ricerche/mese)
 5. "quanto costa software rifiuti" (400 ricerche/mese)
-6. "alternativa WinWaste economica" (150 ricerche/mese, alta conversione)
+6. "alternativa al gestionale concorrente economica" (150 ricerche/mese, alta conversione)
 7. "app mobile FIR trasportatori" (100 ricerche/mese)
 8. "MUD compilazione automatica" (500 ricerche/mese)
 9. "consulente ambientale software multi-cliente" (80 ricerche/mese)
@@ -205,7 +205,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 - **Guida definitiva RENTRI 2025**: 5.000 parole, infografica, checklist PDF scaricabile
 - **Calcolatore costi RENTRI**: Tool interattivo, genera lead qualificate
 - **Video tutorial**: "Primo FIR in 10 minuti" - YouTube + embed sito
-- **Comparison page**: "WasteFlow vs WinWaste vs Rifiutoo" (tabella comparativa onesta)
+- **Comparison page**: "WasteFlow vs gestionale concorrente vs Rifiutoo" (tabella comparativa onesta)
 - **Case study**: "Come Officina Ferri ha eliminato 8h/mese di burocrazia"
 
 **Target M6:** 2.000 visite organiche/mese, conversion 3% = 60 trial/mese
@@ -219,7 +219,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 **Campagne:**
 - **Awareness:** Carousel "5 errori fatali RENTRI che costano multe" → Landing guide
 - **Consideration:** Video testimonial consulente: "Ho raddoppiato clienti con WasteFlow"
-- **Conversion:** Lead gen form nativi: "Calcola quanto risparmi vs WinWaste"
+- **Conversion:** Lead gen form nativi: "Calcola quanto risparmi vs gestionale concorrente"
 
 **Targeting:**
 - Titoli: "Titolare", "Responsabile Ambiente", "Consulente HSE", "RSPP"
@@ -281,7 +281,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 
 **Campagne:**
 - **Brand defense:** "WasteFlow" (proteggere brand)
-- **Competitor:** "WinWaste prezzo", "alternativa Rifiutoo"
+- **Competitor:** "gestionale concorrente prezzo", "alternativa Rifiutoo"
 - **Problem-aware:** "software RENTRI", "FIR digitale online"
 - **Solution-aware:** "gestionale rifiuti cloud", "app FIR mobile"
 
@@ -289,7 +289,7 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
 
 **Landing pages dedicate:**
 - `/rentri-software` per keyword RENTRI
-- `/vs-winwaste` per competitor comparison
+- `/vs-concorrente` per competitor comparison
 - `/consulenti-ambientali` per segmento consulenti
 
 ---
@@ -396,14 +396,14 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
     - Costo multa rischio non-compliance (2.600-93.000€)
     - Ore risparmiate con automazione
     - ROI WasteFlow (risparmio - costo abbonamento)
-    - Comparison vs WinWaste (stima)
+    - Comparison vs gestionale concorrente (stima)
   - CTA: "Risparmia [X]€/anno con WasteFlow" + trial
 - **Viralità:** Share risultati su LinkedIn
 - **Obiettivo:** 300 utilizzi M6, conversion 15% = 45 trial
 
 ---
 
-**Asset 4: COMPARISON GUIDE "WasteFlow vs WinWaste vs Rifiutoo"**
+**Asset 4: COMPARISON GUIDE "WasteFlow vs gestionale concorrente vs Rifiutoo"**
 - **Formato:** Landing page + PDF scaricabile
 - **Contenuto:** Tabella comparativa onesta 20 criteri
   - Prezzo (trasparenza)
@@ -413,9 +413,9 @@ Il mercato italiano della gestione digitale rifiuti sta attraversando una **tras
   - Integrazioni
   - Mobile app
   - Free trial
-- **Posizionamento:** "Scelta migliore per micro-PMI", "WinWaste se serve ERP integrato"
-- **SEO:** "WinWaste vs Rifiutoo", "miglior software rifiuti 2025"
-- **Obiettivo:** Top 3 Google per "alternativa WinWaste" M9
+- **Posizionamento:** "Scelta migliore per micro-PMI", "gestionale concorrente se serve ERP integrato"
+- **SEO:** "gestionale concorrente vs Rifiutoo", "miglior software rifiuti 2025"
+- **Obiettivo:** Top 3 Google per "alternativa al gestionale concorrente" M9
 
 ---
 
@@ -656,7 +656,7 @@ EXPANSION
   - Webinar mensile (50 partecipanti/edizione)
   - Partnership #2: CNA (2 regioni)
 - **M5:**
-  - Comparison page live (vs WinWaste/Rifiutoo)
+  - Comparison page live (vs gestionale concorrente/Rifiutoo)
   - Case study #2-3
   - LinkedIn ads scaling (1.500€/mese)
   - Programma referral clienti (20€ credito per referral)
@@ -1211,12 +1211,12 @@ Description 2: Nessuna carta credito per trial. Dashboard compliance, firma SPID
 
 **Campaign: Competitor**
 
-Headline 1: Alternativa WinWaste 70% Meno
+Headline 1: Alternativa gestionale concorrente 70% Meno
 Headline 2: Stesso RENTRI, UX Più Semplice
 Headline 3: Passa a WasteFlow in 1 Giorno
 
 Description 1: Pricing trasparente, nessun lock-in. Mobile app inclusa, support chat. Importa dati automaticamente.
-Description 2: Prova gratis vs WinWaste. Clienti risparmiano 2.400€/anno e gestiscono in metà tempo.
+Description 2: Prova gratis vs gestionale concorrente. Clienti risparmiano 2.400€/anno e gestiscono in metà tempo.
 
 ---
 

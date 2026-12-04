@@ -7,7 +7,7 @@ import {
   AmbitoPacchetto,
   FilePacchetto,
   FORMATO_PACCHETTO,
-  IMPORT_SOURCE_WINWASTE,
+  IMPORT_SOURCE_LEGACY,
   ManifestPacchetto,
   NOME_MANIFEST,
   NOME_MAPPA,
@@ -72,7 +72,7 @@ export async function scriviPacchetto(r: RichiestaScrittura): Promise<ManifestPa
   }
   const manifest: ManifestPacchetto = {
     formato: FORMATO_PACCHETTO,
-    importSource: IMPORT_SOURCE_WINWASTE,
+    importSource: IMPORT_SOURCE_LEGACY,
     archivio: r.archivio,
     hashStaging: r.hashStaging,
     hashMappa: improntaMappa(r.mappa),

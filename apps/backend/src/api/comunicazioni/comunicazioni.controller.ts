@@ -170,7 +170,7 @@ export class ComunicazioniController {
     await this.richiediOperatore(req, tenantId)
     return this.comeHttp(async () => {
       // O.R.SO. ha il suo servizio (ricalcolo dell'hash per anno); gli altri tracciati il generico,
-      // che per i tracciati ricavati da WinWaste chiede la conferma esplicita di verifica.
+      // che per i tracciati ricostruiti senza specifica ufficiale chiede la conferma esplicita di verifica.
       if ((await this.tracciato.consorzioDi(tenantId, id)) === 'ORSO') {
         return this.orso.segnaInviata(tenantId, req.user.id, id)
       }

@@ -16,7 +16,7 @@ import {
   SorgenteSql,
 } from './estrai-staging'
 
-const FIXTURE = join(__dirname, '../../../../test/fixtures/winwaste/WW00012026')
+const FIXTURE = join(__dirname, '../../../../test/fixtures/legacy/WW00012026')
 
 /** Tipo SQL Server (sys.types) ricavato dalla dichiarazione documentata, es. `varchar(2)` -> `varchar`. */
 const tipoBase = (tipoSql: string): string =>
@@ -291,7 +291,7 @@ describe('estraiStaging', () => {
         t => t.database !== 'MUD' && !TABELLE_FIXTURE.includes(t.nome)
       ).map(t => t.nome)
     )
-    expect(manifest.estrattore).toEqual({ nome: 'import-winwaste', versione: '1' })
+    expect(manifest.estrattore).toEqual({ nome: 'import-legacy', versione: '1' })
     for (const file of [
       'movimenti',
       'formulari',

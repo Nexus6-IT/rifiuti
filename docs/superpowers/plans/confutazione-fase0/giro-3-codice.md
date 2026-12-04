@@ -1,6 +1,6 @@
 # Confutazione Fase 0, giro 3 (finale): angolo "codice e fattibilità" (REFUTER 1)
 
-Piani esaminati nel worktree `C:\Progetti\rifiuti-wt-fase0` (branch `fix/fase0-confronto-winwaste`), nella versione corretta dopo il giro 2:
+Piani esaminati nel worktree `C:\Progetti\rifiuti-wt-fase0` (branch `fix/fase0-confronto-legacy`), nella versione corretta dopo il giro 2:
 
 - A: `docs/superpowers/plans/2026-10-21-fase0-a-mud.md`
 - C: `docs/superpowers/plans/2026-10-21-fase0-c-integrita-registro-fir.md`

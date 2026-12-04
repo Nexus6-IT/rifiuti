@@ -4,12 +4,12 @@ import { TABELLE_DOCUMENTATE, tabellaDocumentata } from './colonne-documentate'
 
 /**
  * Catalogo del database modello `ww00002014` (sys.columns, ordine di column_id), ricavato da
- * `docs/schema-db-winwaste.md` §6. Il test opt-in `WASTEFLOW_TEST_MSSQL=1` di
- * `tools/import-winwaste` lo ricontrolla contro un SQL Server vero.
+ * `docs/schema-db-legacy.md` §6. Il test opt-in `WASTEFLOW_TEST_MSSQL=1` di
+ * `tools/import-legacy` lo ricontrolla contro un SQL Server vero.
  */
 type CatalogoModello = Record<string, { nome: string; tipoSql: string }[]>
 const MODELLO: CatalogoModello = JSON.parse(
-  readFileSync(join(__dirname, '../../../../test/fixtures/winwaste/catalogo-modello.json'), 'utf8')
+  readFileSync(join(__dirname, '../../../../test/fixtures/legacy/catalogo-modello.json'), 'utf8')
 )
 
 const NUOVE = [

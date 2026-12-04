@@ -1,6 +1,6 @@
 /**
  * Mappa di import (`wasteflow-mappa/1`): la scrive l'operatore, viaggia col pacchetto e la sua
- * impronta finisce nel lotto. Dice come i codici WinWaste diventano id e codici di WasteFlow.
+ * impronta finisce nel lotto. Dice come i codici del gestionale precedente diventano id e codici di WasteFlow.
  *
  * REGOLA: la mappa NON contiene dati personali. Per questo lo schema e' CHIUSO (ogni chiave e'
  * elencata, una chiave sconosciuta e' un errore: niente campi liberi dove infilare un nome) e ogni
@@ -18,18 +18,18 @@ export const FORMATO_MAPPA = 'wasteflow-mappa/1'
 export type VersoCausale = 'CARICO' | 'SCARICO'
 
 export interface MappaRegistro {
-  /** `REG1..REG4` o codice del magazzino WinWaste. */
+  /** `REG1..REG4` o codice del magazzino del gestionale precedente. */
   readonly legacy: string
   readonly registroId: string
 }
 export interface MappaUnitaLocale {
-  /** Soggetto proprio WinWaste, forma `X<sede>.<ul>` (VERSIS XRENTRI). */
+  /** Soggetto proprio del gestionale precedente, forma `X<sede>.<ul>` (VERSIS XRENTRI). */
   readonly legacy: string
   readonly sedeId: string
   readonly unitaLocaleId: string | null
 }
 export interface MappaCausale {
-  /** `OPER` di WinWaste (2 cifre). */
+  /** `OPER` del gestionale precedente (2 cifre). */
   readonly oper: string
   /** Codice della causale F2-5 (catalogo `causali_registro`). */
   readonly causale: string
@@ -47,7 +47,7 @@ export interface MappaImport {
   readonly formato: typeof FORMATO_MAPPA
   /** Azienda di WasteFlow a cui appartiene la mappa (UUID: non e' un dato personale). */
   readonly tenantId: string
-  /** Ditta WinWaste, 4 cifre. */
+  /** Ditta del gestionale precedente, 4 cifre. */
   readonly ditta: string
   readonly anno: number
   /** Data di taglio `AAAA-MM-GG`. */
@@ -62,7 +62,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CODICE_LEGACY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$/
 const OPER = /^[0-9]{2}$/
 const CAUSALE = /^[A-Z0-9][A-Z0-9_]{0,99}$/
-/** Codice WinWaste di una unita' locale propria: `X` + sede (1-6) `.` UL (1-4). Mai un telefono (comincia per lettera). */
+/** Codice del gestionale precedente di una unita' locale propria: `X` + sede (1-6) `.` UL (1-4). Mai un telefono (comincia per lettera). */
 const UNITA_LOCALE_PROPRIA = /^X[0-9A-Za-z]{1,6}\.[0-9A-Za-z]{1,4}$/
 const DATA = /^\d{4}-\d{2}-\d{2}$/
 // Codice fiscale di persona fisica (anche con omocodia) e di persona giuridica (11 cifre) non

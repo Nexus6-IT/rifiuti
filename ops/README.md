@@ -806,7 +806,7 @@ GRANT (default privileges di `ops/db-ruoli.sh`).
   identificativo: per attivare la trasmissione un amministratore deve inserire l'identificativo
   RENTRI del registro (`R` + 10 caratteri, dal portale) e, se vuole l'invio automatico, scegliere la
   modalita' "da oggi". Fino ad allora il job non trova nulla da fare.
-- **Chi arriva da WinWaste** deve prima usare "Dichiara gia' su RENTRI" per le annotazioni gia'
+- **Chi arriva dal gestionale precedente** deve prima usare "Dichiara gia' su RENTRI" per le annotazioni gia'
   inviate dall'altro programma (altrimenti vengono ritrasmesse come doppie registrazioni), poi
   confrontare con "Verifica allineamento".
 - **Controllo post-deploy:** `SELECT stato, count(*) FROM movimenti_trasmissione_rentri GROUP BY 1`

@@ -260,7 +260,7 @@ describe('Preparatori CONOU e COBAT — Postgres reale, ruolo wasteflow_app', ()
     expect(a).toMatchObject({
       tracciato: 'Movi2023',
       versione: 'Movi2023-ww1',
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
       numeroRecord: 3,
       numeroMovimenti: 3,
       bloccanti: false,
@@ -376,7 +376,7 @@ describe('Preparatori CONOU e COBAT — Postgres reale, ruolo wasteflow_app', ()
     expect(a).toMatchObject({
       tracciato: 'Movcob',
       versione: 'Movcob-ww1',
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
       numeroRecord: 1,
     })
     const g = await nel(az, () => servizio.genera(az.tenantId, az.utenteId, richiesta(az, 'COBAT')))

@@ -20,9 +20,9 @@ Elimina guidati da due campi calcolati dal backend (`modificabili`, `eliminabile
 **Tech stack.** NestJS + Prisma 5.22 + PostgreSQL 16 con RLS FORCE; Angular + PrimeNG; jest,
 Karma.
 
-**Spec.** `/home/graziano/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.0),
-§1, §6, §7 (D5), §9. Come lo fa WinWaste: `/home/graziano/Progetti/winwaste/docs/contratti.md`
-§2-§6. Per non bloccare i pezzi dopo: `/home/graziano/Progetti/winwaste/docs/fatturazione.md`
+**Spec.** `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.0),
+§1, §6, §7 (D5), §9. Come lo fa il gestionale precedente: `<cartella-analisi>/docs/contratti.md`
+§2-§6. Per non bloccare i pezzi dopo: `<cartella-analisi>/docs/fatturazione.md`
 (solo letto, nulla di 4.1-4.4 si progetta qui). Istruzioni comuni dei piani: brief
 dell'orchestratore (regole riportate nei Vincoli globali).
 
@@ -39,7 +39,7 @@ risposta è diversa.
    pagamento, frequenza di fatturazione; **bloccati** numero, produttore, controparte (e suo
    tipo), tipo di contratto, data di inizio. Motivo: i bloccati sono "chi e cosa" (cambiarli fa un
    altro contratto), gli altri sono termini che nella vita di un contratto cambiano davvero (in
-   WinWaste prezzi e scadenze si aggiornano sul contratto in corso). Impatto se diverso: solo la
+   gestionale precedente prezzi e scadenze si aggiornano sul contratto in corso). Impatto se diverso: solo la
    costante `CAMPI_MODIFICABILI` del Task 2 e i suoi test; nessun altro task cambia.
 2. **Contratto `PENDING_APPROVAL`.** DA CONFERMARE CON GRAZIANO. Raccomandazione: **non**
    modificabile; per correggerlo si riporta in bozza (transizione già ammessa, `PENDING_APPROVAL
@@ -158,16 +158,16 @@ legge chiede che il produttore affidi i rifiuti a soggetti autorizzati (art. 188
 nel gestionale; la cancellazione logica è una scelta di prudenza, non un obbligo.
 
 Punti dubbi (risolti nelle Decisioni):
-- WinWaste non ha la cancellazione del singolo contratto: solo la pulizia massiva
+- Il gestionale precedente non ha la cancellazione del singolo contratto: solo la pulizia massiva
   `cancellacontratti`, che scarta i contratti citati da movimenti, ritiri, formulari, card o
   unità locali (`contratti.md` §3 "Chi punta a un contratto", §6). Qui nessuno punta ancora a un
   contratto; la regola equivalente è "si elimina solo ciò che non è mai stato attivo" (D3).
-- WinWaste controlla "data inizio non successiva alla data fine" e "descrizione obbligatoria"
+- Il gestionale precedente controlla "data inizio non successiva alla data fine" e "descrizione obbligatoria"
   (`contratti.md` §4 punti 1-2). Il primo si porta (D6); il secondo no, perché da noi la
   descrizione è facoltativa da sempre e renderla obbligatoria bloccherebbe la modifica dei
   contratti esistenti senza descrizione.
 - Le regole per installazione (`ControlloRegole`, 01/09/11) sono configurazioni per singoli
-  clienti di Nica e riguardano il contratto **cliente** (attivo) di 4.1: non si portano.
+  clienti del fornitore e riguardano il contratto **cliente** (attivo) di 4.1: non si portano.
 
 ## Decisioni (vincolanti)
 

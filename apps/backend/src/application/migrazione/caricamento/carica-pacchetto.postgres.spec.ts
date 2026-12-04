@@ -135,7 +135,7 @@ describe('Pezzo I2 T5/T6: carica pacchetto — Postgres reale, ruolo wasteflow_a
     expect(primo.out.join('\n')).toContain('lette: 2; inserite: 2; saltate: 0')
     // 1 ditta preesistente (aggancio) + 2 importate
     expect(await owner.ditta.count({ where: { tenantId: t } })).toBe(3)
-    expect(await owner.ditta.count({ where: { tenantId: t, importSource: 'WINWASTE' } })).toBe(2)
+    expect(await owner.ditta.count({ where: { tenantId: t, importSource: 'LEGACY' } })).toBe(2)
 
     const secondo = uscita()
     expect(
@@ -176,7 +176,7 @@ describe('Pezzo I2 T5/T6: carica pacchetto — Postgres reale, ruolo wasteflow_a
         servizio
       )
     ).toBe(0)
-    expect(await owner.ditta.count({ where: { tenantId: b, importSource: 'WINWASTE' } })).toBe(0)
+    expect(await owner.ditta.count({ where: { tenantId: b, importSource: 'LEGACY' } })).toBe(0)
     const viste = await TenantContext.run({ tenantId: b }, () =>
       app.$transaction(tx => tx.ditta.count())
     )
@@ -455,7 +455,7 @@ describe('Pezzo I2 T5/T6: carica pacchetto — Postgres reale, ruolo wasteflow_a
     ).toBe(2)
     expect(u.err.join('\n')).toContain('BLOCCANTE REGISTRO_INESISTENTE')
     expect(await owner.lottoImport.count({ where: { tenantId: t } })).toBe(0)
-    expect(await owner.ditta.count({ where: { tenantId: t, importSource: 'WINWASTE' } })).toBe(0)
+    expect(await owner.ditta.count({ where: { tenantId: t, importSource: 'LEGACY' } })).toBe(0)
   })
 
   it('I-2: due ditte del pacchetto con lo stesso CF: --verifica e carica le fermano prima del lotto', async () => {

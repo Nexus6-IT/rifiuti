@@ -4,7 +4,7 @@
  * dell'Angelo, 25/4, 1/5, 2/6, 15/8, 1/11, 8/12, 25/12, 26/12 e, dal 2026, il 4/10 (festa
  * nazionale di San Francesco d'Assisi, inserita nell'art. 2 della L. 260/1949 dalla L. 8 ottobre
  * 2025 n. 151, G.U. Serie Generale n. 236 del 10/10/2025, in vigore dal 1/1/2026).
- * Il patrono del comune NON è compreso (WinWaste aveva un calendario suo; qui vale il nazionale).
+ * Il patrono del comune NON è compreso (il gestionale precedente aveva un calendario suo; qui vale il nazionale).
  */
 
 /** Pasqua gregoriana (algoritmo di Gauss / computus anonimo gregoriano): [mese 1-12, giorno]. */

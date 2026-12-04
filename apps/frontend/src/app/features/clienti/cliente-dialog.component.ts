@@ -547,7 +547,7 @@ export class ClienteDialogComponent implements OnChanges {
     const conProvvigione = this.cascata(this.form.controls.provvigionePredefinita.value) !== null
     if (conProvvigione && c.disabled) {
       c.enable({ emitEvent: false })
-      // Come il WinWaste ("S"): con una provvigione nuova il tipo parte da "sul prezzo scontato".
+      // Come il gestionale precedente ("S"): con una provvigione nuova il tipo parte da "sul prezzo scontato".
       if (preimposta && c.value === '') {
         c.setValue('SCONTATO', { emitEvent: false })
         // Un errore sul tipo non riguarda più il valore preimpostato (voce 28).

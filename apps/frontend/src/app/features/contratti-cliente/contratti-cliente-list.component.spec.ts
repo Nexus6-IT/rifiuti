@@ -654,7 +654,7 @@ describe('ContrattiClienteListComponent', () => {
       expect(list).toHaveBeenCalledTimes(1)
     })
 
-    it('fine al 29 febbraio: la nuova data è il 28 febbraio (non si copia il bug di WinWaste)', async () => {
+    it('fine al 29 febbraio: la nuova data è il 28 febbraio (non si copia il bug del gestionale precedente)', async () => {
       expect(ContrattiClienteListComponent.finePiuUnAnno('2028-02-29')).toBe('2029-02-28')
       expect(ContrattiClienteListComponent.finePiuUnAnno('2026-12-31')).toBe('2027-12-31')
       expect(ContrattiClienteListComponent.finePiuUnAnno('2027-02-28')).toBe('2028-02-28')

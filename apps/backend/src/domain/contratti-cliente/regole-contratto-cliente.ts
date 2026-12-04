@@ -20,7 +20,7 @@
  * campi facoltativi. Confronto sui valori normalizzati (date per giorno, decimali per valore,
  * periodi e annotazioni come elenchi), cosi' un corpo senza differenze non scrive nulla.
  *
- * Dove va ogni colonna di WinWaste (D5, mappa completa nel piano): `PRECOD` -> clienteId,
+ * Dove va ogni colonna del gestionale precedente (D5, mappa completa nel piano): `PRECOD` -> clienteId,
  * `CLIFAT` -> clienteFatturazioneId, `PAG` -> condizionePagamentoId, `BAN` -> contoCorrenteId,
  * `AGE` -> agenteId, `SPB`/`BOLLO` -> speseIncassoId/bolloId, `AN1-3` -> annotazioni, `TFAT` ->
  * testoFatturazioneId, `IVAS` -> esigibilitaIva, `PERIODI` -> periodi, `RINNOVO` ->

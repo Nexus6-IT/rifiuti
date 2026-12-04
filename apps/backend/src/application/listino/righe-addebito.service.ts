@@ -371,7 +371,7 @@ export class RigheAddebitoService {
           include: INCLUDE,
           orderBy: { id: 'asc' },
         })
-        // Come la tavola di WinWaste (`riempitavola`: ORDER BY TIPO, addeb): tipo, poi CER o addebito.
+        // Come la tavola del gestionale precedente (`riempitavola`: ORDER BY TIPO, addeb): tipo, poi CER o addebito.
         const usi = await contaUsiListino(
           tx,
           tenantId,
@@ -634,7 +634,7 @@ export class RigheAddebitoService {
             scadenze: campi.includes('scadenze'),
           })
           const dopo = await this.rileggi(tx, tenantId, id)
-          // Avviso, non blocco (come WinWaste): se la riga era la condizione di altre righe e ora
+          // Avviso, non blocco (come il gestionale precedente): se la riga era la condizione di altre righe e ora
           // non lo e' piu', le righe che la citano restano con un riferimento orfano.
           const avvisi =
             campi.includes('condizione') || campi.includes('unitaMisura')
@@ -682,7 +682,7 @@ export class RigheAddebitoService {
             () => tx.rigaAddebito.deleteMany({ where: { id, tenantId, versione } }),
             ENTITA
           )
-          // Avviso, non blocco (come WinWaste): le righe che citavano questa come condizione
+          // Avviso, non blocco (come il gestionale precedente): le righe che citavano questa come condizione
           // restano con un riferimento orfano e lo si dice.
           const avvisi = await this.avvisiCondizioniOrfane(tx, tenantId, riga, null)
           await this.audit(tx, tenantId, utenteId, 'RIGA_ADDEBITO_ELIMINATA', 'eliminata', riga, [])
@@ -858,7 +858,7 @@ export class RigheAddebitoService {
         where: {
           tenantId,
           tipo: '$D',
-          // WinWaste (ADDEBCON.cs:6735-6760) incrocia % e #: una # trova una % o una #, una %
+          // gestionale precedente (ADDEBCON.cs:6735-6760) incrocia % e #: una # trova una % o una #, una %
           // trova una #.
           unitaMisura: { in: d.unitaMisura === '#' ? ['#', '%'] : ['#'] },
           elenco: {
@@ -876,7 +876,7 @@ export class RigheAddebitoService {
     }
     if (d.condizioniRiferite !== null) {
       const cifre = [...new Set(d.condizioniRiferite.slice(0, -1).split('').map(Number))]
-      // D11, WinWaste `giaesist` (ADDEBCON.cs:6625-6658): una cifra delle condizioni sommate da
+      // D11, gestionale precedente `giaesist` (ADDEBCON.cs:6625-6658): una cifra delle condizioni sommate da
       // una sola riga dell'elenco. Piu' righe possono avere lo stesso `condizione` (i condizionati).
       const altre = await tx.rigaAddebito.findMany({
         where: { tenantId, elencoId, condizioniRiferite: { not: null }, ...escludi },

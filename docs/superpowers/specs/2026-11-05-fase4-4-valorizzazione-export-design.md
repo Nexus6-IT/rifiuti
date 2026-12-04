@@ -3,7 +3,7 @@
 **Data**: 2026-11-05
 **Stato**: decisioni prese il 2026-11-05 (§19); approvata da Graziano il 2026-11-05
 **Base**: `origin/master` `8e991f87` (4.3 e seguiti in produzione, sha-8e991f8), worktree `rifiuti-wt-rentri-registro`
-**Origine**: roadmap `winwaste/docs/roadmap-fasi3-4-import-gestori.md` §4.4 (con §4.5, §6, §8, §9); WinWaste `fatturazione.md` §3-§8, `contabilita.md` §8, `fatturazione-provider-sdi.md`; spec e piano della 4.3; ledger `.superpowers/sdd/2026-11-03-fase4-3/progress.md` (decisioni 1-24).
+**Origine**: roadmap `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §4.4 (con §4.5, §6, §8, §9); gestionale precedente `fatturazione.md` §3-§8, `contabilita.md` §8, `fatturazione-provider-sdi.md`; spec e piano della 4.3; ledger `.superpowers/sdd/2026-11-03-fase4-3/progress.md` (decisioni 1-24).
 
 Convenzioni del documento:
 - «Decisione N della 4.3» = decisione di Graziano numerata nella spec o nel ledger della 4.3. È vincolante.
@@ -17,7 +17,7 @@ Convenzioni del documento:
 
 La 4.3 ha dato a ogni movimento fatturabile un legame. Il legame ha cliente, contratto, elenco e righe con quantità, prezzo, sconto e IVA congelati. Il legame ha uno stato, e `FATTURATO` è già previsto, ma nessuno lo scrive. La colonna `riferimento_fattura` è testo libero in attesa di una FK (`schema:3761-3813`). Oggi un gestore vede quanto deve fatturare movimento per movimento, ma non ha un documento, un numero né un file da dare al commercialista o al gestionale.
 
-In WinWaste l'elaborazione periodica fa tutto in un passo (`fatturazione.md` §3):
+Nel gestionale precedente l'elaborazione periodica fa tutto in un passo (`fatturazione.md` §3):
 1. seleziona contratti e movimenti;
 2. costruisce la fattura con fissi, minimi, scaglioni, IVA, bollo e spese;
 3. stampa in **non definitiva** quante volte serve;
@@ -38,10 +38,10 @@ Perché ora: la 4.3 è chiusa e la 4.3b ha fissato il contratto di dati (spec 4.
 
 ### Obiettivi
 
-1. Un'**elaborazione** sceglie un periodo, una data documento e dei filtri (cliente, contratto, categoria, registro IVA). Produce un'**anteprima** (la «non definitiva» di WinWaste): documenti in bozza con righe, totali, errori e avvisi. L'anteprima è ripetibile e non scrive nulla sui legami.
+1. Un'**elaborazione** sceglie un periodo, una data documento e dei filtri (cliente, contratto, categoria, registro IVA). Produce un'**anteprima** (la «non definitiva» del gestionale precedente): documenti in bozza con righe, totali, errori e avvisi. L'anteprima è ripetibile e non scrive nulla sui legami.
 2. La **definitiva** fa tutto in **una sola transazione**: numera i documenti per registro IVA e anno senza buchi, li rende immutabili e marca `FATTURATO` i legami e i marcatori degli addebiti. Un errore a metà non lascia nulla di scritto.
 3. L'**annullo** di un documento ripristina i legami e i marcatori, nei limiti della decisione 3.
-4. Il **calcolo** copre il caso comune (decisione 2): prezzo per quantità, sconti a cascata, prezzo speciale, fissi con scadenze, minimi, IVA per aliquota e natura, bollo, spese di incasso, split payment, scadenze di pagamento, arrotondamenti come WinWaste. Tutto in funzioni di dominio pure.
+4. Il **calcolo** copre il caso comune (decisione 2): prezzo per quantità, sconti a cascata, prezzo speciale, fissi con scadenze, minimi, IVA per aliquota e natura, bollo, spese di incasso, split payment, scadenze di pagamento, arrotondamenti come il gestionale precedente. Tutto in funzioni di dominio pure.
 5. **Export**:
  - CSV generico;
  - XML FatturaPA validato contro l'XSD ufficiale prima di uscire;
@@ -56,9 +56,9 @@ Perché ora: la 4.3 è chiusa e la 4.3b ha fissato il contratto di dati (spec 4.
 - **Conservazione a norma**: pezzo successivo, con un conservatore unico per cliente (memoria `rifiuti-conservazione-decisioni`). La 4.4 salva però l'XML esatto e il suo `sha256`, che servono alla conservazione.
 - **Prima nota, piano dei conti, scadenzario, RiBa, provvigioni maturate, ritenuta d'acconto, dichiarazione d'intento**: fuori ambito. Un contratto con ritenuta dà l'errore `RITENUTA_NON_GESTITA` (S14).
 - **Famiglie di addebito** fuori dal perimetro della decisione 2: errore esplicito, mai un calcolo approssimato.
-- **Clienti esteri** (IdFiscaleIVA non italiana, `XXXXXXX`), valute diverse da EUR, fatturazione da magazzino (`FATMAGAUTOMATICA`), fatturazione immediata e presa in carico (`WWNET63`, `WWNET21`).
+- **Clienti esteri** (IdFiscaleIVA non italiana, `XXXXXXX`), valute diverse da EUR, fatturazione da magazzino (`FATMAGAUTOMATICA`), fatturazione immediata e presa in carico (`LEGACY63`, `LEGACY21`).
 - **Fatture libere** scritte a mano senza movimenti: non nella prima uscita. Restano solo le note di credito di storno (decisione 3).
-- **Import dello storico fatture** da WinWaste: è della 3.8, che deve anche fissare il numero di partenza (S9).
+- **Import dello storico fatture** dal gestionale precedente: è della 3.8, che deve anche fissare il numero di partenza (S9).
 - Nessuna modifica al registro, ai FIR, a RENTRI, al MUD, alle pese.
 
 ### Anti-obiettivi (cosa non deve mai succedere)
@@ -101,8 +101,8 @@ Perché ora: la 4.3 è chiusa e la 4.3b ha fissato il contratto di dati (spec 4.
 - **S6.** L'annullo e lo storno rimettono i legami a `CONFERMATO` con `movimento_vigente_id` = il **movimento fatturato**. Se il registro è cambiato nel frattempo, la 4.3 li mostra `DA_RIALLINEARE` e li riallinea con il suo codice e i suoi lock (§5.5).
 - **S7.** Il **cedente** sta in una tabella propria `cedente_fatturazione`, non sulla riga `impostazioni_fatturazione` che la 4.3 blocca `FOR SHARE` a ogni registrazione (§4.9).
 - **S8.** Anteprima e definitiva girano come **job BullMQ per tenant** nel contesto dell'azienda, col ruolo applicativo e senza `BYPASSRLS` (§9).
-- **S9.** **Numero di partenza** per registro e anno: un amministratore lo imposta finché in quella coppia non esiste un definitivo. Serve a chi arriva da WinWaste a metà anno (§4.6).
-- **S10.** Una riga di documento per ogni riga di legame (una per movimento e per addebito), come WinWaste senza raggruppamento delle bolle. Le fasce del prezzo speciale a periodo sono righe aggregate (§6.3).
+- **S9.** **Numero di partenza** per registro e anno: un amministratore lo imposta finché in quella coppia non esiste un definitivo. Serve a chi arriva dal gestionale precedente a metà anno (§4.6).
+- **S10.** Una riga di documento per ogni riga di legame (una per movimento e per addebito), come il gestionale precedente senza raggruppamento delle bolle. Le fasce del prezzo speciale a periodo sono righe aggregate (§6.3).
 - **S11.** Serializzatore XML **proprio** e puro, nell'ordine delle sequenze dell'XSD, con normalizzazione dei testi all'insieme di caratteri ammesso. Validazione XSD con `xmllint-wasm` (nessuna dipendenza nativa) (§7.2).
 - **S12.** Contropartite e codici del gestionale in una **tabella di mappature per adattatore**, non in colonne del listino (§7.3).
 - **S13.** Arretrati: un'opzione dell'elaborazione, spenta di default, include i legami `CONFERMATO` non fatturati con data anteriore al periodo. Spenta, l'anteprima li conta come avviso (§5.2).
@@ -236,7 +236,7 @@ Chiave primaria `(tenant_id, registro_iva_id, anno)`. Colonne `ultimo_numero int
 - La riga nasce con `INSERT … ON CONFLICT DO NOTHING` e poi si blocca `FOR UPDATE`. Solo la definitiva, l'annullo e lo storno la toccano.
 - **Numero di partenza** (S9). `PUT` di `numero_partenza` e `ultima_data` è ammesso solo se non esiste un `DEFINITIVO` o un `ANNULLATO` di WasteFlow in quella coppia. Effetto: `ultimo_numero := numero_partenza`, audit. Il primo numero di WasteFlow è `numero_partenza + 1`.
 - **Invariante senza buchi**: per ogni (registro, anno), i numeri dei `DEFINITIVO` sono esattamente `numero_partenza+1 .. ultimo_numero`. Nessun CHECK lo può esprimere. Lo verificano un test Postgres (§15) e una sonda di `system-health` che conta le violazioni per tenant, senza dati personali.
-- **Ordine delle date**: `data_documento ≥ ultima_data` della coppia. Altrimenti errore generale `DATA_ANTERIORE_ULTIMA_FATTURA` (come `controllanumerazione` di WinWaste, `fatturazione.md` §3.1).
+- **Ordine delle date**: `data_documento ≥ ultima_data` della coppia. Altrimenti errore generale `DATA_ANTERIORE_ULTIMA_FATTURA` (come `controllanumerazione` del gestionale precedente, `fatturazione.md` §3.1).
 
 ### 4.7 `marcatori_addebiti_fatturati` (D15 della 4.2)
 
@@ -348,7 +348,7 @@ NUM --> OK[DEFINITIVA]
 
 `POST /elaborazioni-fatturazione` controlla:
 - `periodo_dal ≤ periodo_al`;
-- l'intervallo non attraversa l'anno solare (come WinWaste, per le regole a periodo);
+- l'intervallo non attraversa l'anno solare (come il gestionale precedente, per le regole a periodo);
 - `data_documento` non futura e ≥ `periodo_al` (scelta di chi scrive: una fattura non precede le sue operazioni);
 - il cedente è completo;
 - nessun'altra elaborazione del tenant è `IN_CORSO` o `IN_DEFINITIVA`.
@@ -360,7 +360,7 @@ Crea la riga `IN_CODA` e accoda il job. Risponde 202 con l'id. La UI interroga `
 Per i **contratti** del tenant che passano i filtri:
 
 1. Stato: `ATTIVO` entra. `SOSPESO_MOVIMENTI` entra solo con gli addebiti fissi (avviso `MOVIMENTI_SOSPESI`). `SOSPESO` dà l'errore `CONTRATTO_SOSPESO` (documento non generato ma elencato). `BOZZA` e `ANNULLATO` non entrano. Un contratto principale ha validità che interseca il periodo.
-2. **Periodo effettivo**: con periodi di fatturazione, `periodoDaFatturare` (`src/domain/contratti-cliente/periodi-fatturazione.ts:148`) decide se una fine di periodo cade nell'intervallo, e il periodo del contratto sostituisce quello digitato (regola 4 di WinWaste, `fatturazione.md` §6). Nessuna fine nell'intervallo: il contratto non entra (informazione, non errore). Senza periodi vale l'intervallo digitato.
+2. **Periodo effettivo**: con periodi di fatturazione, `periodoDaFatturare` (`src/domain/contratti-cliente/periodi-fatturazione.ts:148`) decide se una fine di periodo cade nell'intervallo, e il periodo del contratto sostituisce quello digitato (regola 4 del gestionale precedente, `fatturazione.md` §6). Nessuna fine nell'intervallo: il contratto non entra (informazione, non errore). Senza periodi vale l'intervallo digitato.
 3. **Allegati** (`contrattoPrincipaleId`): confluiscono nel documento del principale (decisione 5).
 
 Per i **legami** di ciascun contratto:
@@ -402,7 +402,7 @@ Per ogni documento (contratto, o contratto ed elenco) il servizio legge i dati e
  - documenti con errori o esclusi: restano in bozza per un nuovo giro.
 9. Elaborazione `DEFINITIVA`. Audit: una riga per documento (id, numero, totale) e una per l'elaborazione.
 
-Un errore in qualunque passo annulla tutto: nessun numero consumato, nessun legame marcato. È l'anti-obiettivo della roadmap §4.4 e il rimedio al difetto §8.2 di WinWaste. Il tetto di 500 documenti è una costante: oltre, 400 `TROPPI_DOCUMENTI` e l'utente divide con i filtri. Il costruttore la tara con il test di volume (§15).
+Un errore in qualunque passo annulla tutto: nessun numero consumato, nessun legame marcato. È l'anti-obiettivo della roadmap §4.4 e il rimedio al difetto §8.2 del gestionale precedente. Il tetto di 500 documenti è una costante: oltre, 400 `TROPPI_DOCUMENTI` e l'utente divide con i filtri. Il costruttore la tara con il test di volume (§15).
 
 ### 5.5 Annullo (S6, decisione 3)
 
@@ -456,12 +456,12 @@ Effetto del passo 7: i valori congelati delle righe del legame descrivono il mov
 - `periodoDaFatturare`;
 - `destinatarioEffettivo` e `contoCorrenteEffettivo`;
 - le funzioni dei codici IVA.
-- Importi come stringhe decimali o `Prisma.Decimal`. Arrotondamento a metà per eccesso in valore assoluto, la porta di `Format("0.00")` di WinWaste (`importi-riga.ts:19`).
+- Importi come stringhe decimali o `Prisma.Decimal`. Arrotondamento a metà per eccesso in valore assoluto, la porta di `Format("0.00")` del gestionale precedente (`importi-riga.ts:19`).
 - Ogni regola ha test con esempi presi da `fatturazione.md` §4, per esempio la tabella a scaglioni A/D di §4.5 (470,00 e 300,00).
 
 ### 6.2 Righe dai legami (prezzo singolo)
 
-Per ogni riga del legame con `prezzo_speciale = false`: `importoRiga(quantita, prezzo, sconto)`. Il lordo è arrotondato prima dello sconto, lo sconto a parte, come WinWaste (`fatturazione.md` §4.7). Una riga senza quantità o senza prezzo in un legame `CONFERMATO` è un'anomalia: errore `RIGA_LEGAME_INCOMPLETA`, che la 4.3 dovrebbe già rendere impossibile.
+Per ogni riga del legame con `prezzo_speciale = false`: `importoRiga(quantita, prezzo, sconto)`. Il lordo è arrotondato prima dello sconto, lo sconto a parte, come il gestionale precedente (`fatturazione.md` §4.7). Una riga senza quantità o senza prezzo in un legame `CONFERMATO` è un'anomalia: errore `RIGA_LEGAME_INCOMPLETA`, che la 4.3 dovrebbe già rendere impossibile.
 
 Descrizione: descrizione della riga, poi «CER `cer` del `data`», poi «FIR `numero`» se c'è. Il numero del FIR va anche in `AltriDatiGestionali` (`TipoDato` `FIR`).
 
@@ -473,8 +473,8 @@ Descrizione: descrizione della riga, poi «CER `cer` del `data`», poi «FIR `nu
 
 ### 6.4 Addebiti fissi `F`
 
-- **Con scadenze**: una riga `FISSO` per ogni scadenza di `scadenzeNelPeriodo` dentro il periodo effettivo e le date del contratto, senza marcatore `SCADENZA_FISSO`. Descrizione con `periodoCompetenza`. Anche le scadenze dell'anno precedente non fatturate (come il tag `5` di WinWaste): fino all'inizio del contratto, al più 12 mesi indietro (scelta di chi scrive).
-- **Senza scadenze** (decisione 6): una riga per periodo effettivo con il marcatore `PERIODO_CANONE` sulla chiave `dal/al`. Due elaborazioni sullo stesso periodo non lo fatturano due volte (difetto A di WinWaste chiuso). Due periodi che si sovrappongono parzialmente: errore `CANONE_PERIODO_SOVRAPPOSTO`.
+- **Con scadenze**: una riga `FISSO` per ogni scadenza di `scadenzeNelPeriodo` dentro il periodo effettivo e le date del contratto, senza marcatore `SCADENZA_FISSO`. Descrizione con `periodoCompetenza`. Anche le scadenze dell'anno precedente non fatturate (come il tag `5` del gestionale precedente): fino all'inizio del contratto, al più 12 mesi indietro (scelta di chi scrive).
+- **Senza scadenze** (decisione 6): una riga per periodo effettivo con il marcatore `PERIODO_CANONE` sulla chiave `dal/al`. Due elaborazioni sullo stesso periodo non lo fatturano due volte (difetto A del gestionale precedente chiuso). Due periodi che si sovrappongono parzialmente: errore `CANONE_PERIODO_SOVRAPPOSTO`.
 - `quantita_fissa` vuota = 1, zero = non fatturare (`fatturazione.md` §4.1).
 - `SOSPESO_MOVIMENTI`: entrano solo queste righe.
 
@@ -491,8 +491,8 @@ Un documento che contiene una riga di listino di una famiglia non calcolata non 
 ### 6.7 IVA
 
 - Imponibile per coppia `(aliquota, natura)`: somma dei `prezzo_totale` delle righe.
-- Imposta = `arrotonda2(imponibile × aliquota / 100)` **sul totale per aliquota**, come WinWaste (`fatturazione.md` §4.7).
-- Natura con aliquota zero, vietata altrimenti: già garantita dai codici IVA della 4.2. Nature generiche `N2`, `N3`, `N6`: errore `NATURA_NON_AMMESSA` (difetto 9 di WinWaste).
+- Imposta = `arrotonda2(imponibile × aliquota / 100)` **sul totale per aliquota**, come il gestionale precedente (`fatturazione.md` §4.7).
+- Natura con aliquota zero, vietata altrimenti: già garantita dai codici IVA della 4.2. Nature generiche `N2`, `N3`, `N6`: errore `NATURA_NON_AMMESSA` (difetto 9 del gestionale precedente).
 - `RiferimentoNormativo` = descrizione del codice IVA (≤ 100).
 - Esigibilità sul riepilogo: `I`, `D` o `S` dal contratto.
 
@@ -724,7 +724,7 @@ Menu «Fatturazione» (accanto a «Da collegare» della 4.3). Pagine `pagina-lav
 - **Registro IVA disattivato con definitivi**: il registro resta, i documenti restano leggibili. Una nuova elaborazione su quel registro dà errore.
 - **Testi con caratteri fuori Latin-1** nelle anagrafiche: normalizzati. Test con XSD.
 - **Elaborazione `FALLITA` a metà anteprima**: bozze parziali cancellate al successivo ricalcolo o dalla pulizia. Nessun effetto sui legami.
-- **Crash del worker durante la definitiva**: la transazione non è confermata, quindi nulla è scritto. La riga resta `IN_DEFINITIVA`. Al riavvio, un controllo dei job orfani (stato `IN_DEFINITIVA` e job BullMQ non attivo) la riporta a `ANTEPRIMA_PRONTA` con avviso. È il rimedio al difetto §8.3 di WinWaste (lock non rilasciato).
+- **Crash del worker durante la definitiva**: la transazione non è confermata, quindi nulla è scritto. La riga resta `IN_DEFINITIVA`. Al riavvio, un controllo dei job orfani (stato `IN_DEFINITIVA` e job BullMQ non attivo) la riporta a `ANTEPRIMA_PRONTA` con avviso. È il rimedio al difetto §8.3 del gestionale precedente (lock non rilasciato).
 - **Tenant di un gruppo**: ogni azienda numera i suoi registri. Nessun documento fra aziende.
 
 ## 15. Test
@@ -836,8 +836,8 @@ Sono vincolanti. Le opzioni scartate del §18 sono state tolte.
 19. **Giorni festivi di `TF` (05/11):** domenica e festività nazionali civili, 4 ottobre compreso dal 2026. Il patrono del comune resta fuori; se serve, entra più avanti come dato della sede.
 20. **Suffisso cambiato e documenti dell'anno prima (05/11):** un documento numerato nella serie di un anno che ha già definitivi prende il suffisso dell'ultimo definitivo di quella serie; il suffisso nuovo vale per le serie che non hanno ancora definitivi.
 21. **Addebito fisso `F` senza prezzo (05/11):** `RIGA_LEGAME_INCOMPLETA` solo nei periodi in cui la `F` produrrebbe una riga (scadenza o canone del periodo); negli altri periodi non blocca.
-22. **Canone con contratto che inizia o finisce nel periodo (05/11):** si fattura il canone intero del periodo, come WinWaste; nessuna proporzione ai giorni.
-23. **Import da WinWaste (05/11):** l'import crea i marcatori `SCADENZA_FISSO` (e `PERIODO_CANONE`) delle scadenze già fatturate in WinWaste, così WasteFlow non le rifattura come arretrati. Requisito del lavoro di import, non della 4.4.
+22. **Canone con contratto che inizia o finisce nel periodo (05/11):** si fattura il canone intero del periodo, come il gestionale precedente; nessuna proporzione ai giorni.
+23. **Import dal gestionale precedente (05/11):** l'import crea i marcatori `SCADENZA_FISSO` (e `PERIODO_CANONE`) delle scadenze già fatturate nel gestionale precedente, così WasteFlow non le rifattura come arretrati. Requisito del lavoro di import, non della 4.4.
 24. **Errori generali e definitiva (05/11):** `CEDENTE_INCOMPLETO` e `DATA_ANTERIORE_ULTIMA_FATTURA` bloccano la definitiva: la richiesta risponde 409 con il codice dell'errore generale. `LEGAMI_SENZA_CONTRATTO` non blocca: quei movimenti restano fuori dalla fattura e compaiono in un avviso.
 25. **Filtri per categoria e per tipo di addebito (05/11):** scelgono i contratti, non le righe. Entra un contratto che ha almeno una riga di listino attiva della categoria o del tipo scelto, e il documento resta sempre intero (minimi, fasce e bollo calcolati su tutto il documento).
 26. **Divisione della 4.4b (05/11):** la 4.4b esce in due pezzi, ciascuno con la sua PR. **4.4b1**: elaborazione, anteprima, definitiva, annullo, storno, scostamenti, pulizia e le loro API (Task 14, 15, 17, 17b, 18, 19, 20, 21, 22, 25a, 26a, 27a del piano). **4.4b2**: XSD, XML, emissione, CSV ed export (Task 16, 23, 24, 25b, 26b, 27b). La 4.4b2 parte dopo il merge della 4.4b1; la 4.5 aspetta la 4.4b2.

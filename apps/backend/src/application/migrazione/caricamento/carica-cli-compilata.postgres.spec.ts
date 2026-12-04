@@ -114,7 +114,7 @@ const run = promisify(execFile)
       expect(primo.stdout).toContain('lette: 2; inserite: 2; saltate: 0')
       const secondo = await carica()
       expect(secondo.stdout).toContain('lette: 2; inserite: 0; saltate: 2')
-      expect(await owner.ditta.count({ where: { tenantId, importSource: 'WINWASTE' } })).toBe(2)
+      expect(await owner.ditta.count({ where: { tenantId, importSource: 'LEGACY' } })).toBe(2)
     }, 120_000)
   }
 )

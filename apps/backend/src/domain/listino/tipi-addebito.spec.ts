@@ -76,7 +76,7 @@ describe('tipi di addebito', () => {
     ['NR', 'giorni del periodo di riferimento della fattura'],
     ['MF', 'Sostituisce le righe CER'],
     ['MW', 'imponibile degli addebiti a prezzo normale è inferiore aggiunge la differenza'],
-  ])('etichetta di %s come WinWaste (contiene "%s")', (tipo, frammento) => {
+  ])('etichetta di %s come il gestionale precedente (contiene "%s")', (tipo, frammento) => {
     expect(etichettaTipo(tipo)).toContain(frammento)
   })
 

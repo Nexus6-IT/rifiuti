@@ -10,7 +10,7 @@ registro, li **firma** (XMLDSig, certificato RENTRI dell'azienda) e li fa **vali
 (`POST .../valida`). I file formano una **catena**: ogni file cita nella firma l'eREGI del registro
 (primo `Reference`) e il digest dei file precedenti, e riparte dall'ultimo numero esportato.
 
-Nome del file scaricato (come WinWaste): `REN<identificativo>_<da>_<a>_<aaaammgg>.SignedR.xml`.
+Nome del file scaricato (come il gestionale precedente): `REN<identificativo>_<da>_<a>_<aaaammgg>.SignedR.xml`.
 
 Limiti per file (decisione del 21/11): **un solo anno** e al massimo **1000 annotazioni**. Il cambio
 d'anno e i registri grandi producono più file consecutivi nella catena. Il primo progressivo di un
@@ -49,7 +49,7 @@ dalla prima.
 - **409** registro non collegato o con la chiusura in corso; file rifiutato in catena; catena non
   coerente. In particolare: *«ci sono annotazioni precedenti non incluse in nessuna esportazione»* =
   un'annotazione con numero o anno già esportato è stata registrata dopo l'esportazione (per esempio
-  un import WinWaste di un anno già esportato). **Non si ripara dal pannello**: serve l'assistenza.
+  un import dal gestionale precedente di un anno già esportato). **Non si ripara dal pannello**: serve l'assistenza.
 - **422** certificato RENTRI mancante, o annotazioni che non producono un XML valido (nessun file salvato).
 - **502** l'eREGI scaricato da RENTRI non è utilizzabile.
 

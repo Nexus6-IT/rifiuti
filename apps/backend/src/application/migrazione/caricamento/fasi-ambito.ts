@@ -79,15 +79,15 @@ async function collisioniDitte(tx: Tx, tenantId: string, righe: readonly RecordD
   const cf = righe.map(r => r.codiceFiscale).filter((v): v is string => v !== null)
   const [carico] = await tx.$queryRaw<Array<{ n: bigint }>>`
     SELECT count(*)::bigint AS n FROM "ditte"
-    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'WINWASTE' AND "legacy_key" = ANY(${chiavi}::text[])`
+    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'LEGACY' AND "legacy_key" = ANY(${chiavi}::text[])`
   const [p] = await tx.$queryRaw<Array<{ n: bigint }>>`
     SELECT count(*)::bigint AS n FROM "ditte"
     WHERE "tenant_id" = ${tenantId}::uuid AND "partita_iva" = ANY(${piva}::text[])
-      AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ALL(${chiavi}::text[]))`
+      AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ALL(${chiavi}::text[]))`
   const [c] = await tx.$queryRaw<Array<{ n: bigint }>>`
     SELECT count(*)::bigint AS n FROM "ditte"
     WHERE "tenant_id" = ${tenantId}::uuid AND "codice_fiscale" = ANY(${cf}::text[])
-      AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ALL(${chiavi}::text[]))`
+      AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ALL(${chiavi}::text[]))`
   const out: Collisione[] = []
   const doppie = duplicatiNelPacchetto(righe)
   if (doppie > 0) out.push({ codice: 'DUPLICATO_NEL_PACCHETTO', conteggio: doppie })
@@ -122,22 +122,22 @@ async function giaCaricate(
     tabella === 'sedi_ditte'
       ? await tx.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*)::bigint AS n FROM "sedi_ditte" WHERE "tenant_id" = ${tenantId}::uuid
-            AND "import_source" = 'WINWASTE' AND "legacy_key" = ANY(${chiavi}::text[])`
+            AND "import_source" = 'LEGACY' AND "legacy_key" = ANY(${chiavi}::text[])`
       : tabella === 'produttori'
         ? await tx.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*)::bigint AS n FROM "produttori" WHERE "tenant_id" = ${tenantId}::uuid
-            AND "import_source" = 'WINWASTE' AND "legacy_key" = ANY(${chiavi}::text[])`
+            AND "import_source" = 'LEGACY' AND "legacy_key" = ANY(${chiavi}::text[])`
         : tabella === 'trasportatori'
           ? await tx.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*)::bigint AS n FROM "trasportatori" WHERE "tenant_id" = ${tenantId}::uuid
-            AND "import_source" = 'WINWASTE' AND "legacy_key" = ANY(${chiavi}::text[])`
+            AND "import_source" = 'LEGACY' AND "legacy_key" = ANY(${chiavi}::text[])`
           : tabella === 'destinatari'
             ? await tx.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*)::bigint AS n FROM "destinatari" WHERE "tenant_id" = ${tenantId}::uuid
-            AND "import_source" = 'WINWASTE' AND "legacy_key" = ANY(${chiavi}::text[])`
+            AND "import_source" = 'LEGACY' AND "legacy_key" = ANY(${chiavi}::text[])`
             : await tx.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*)::bigint AS n FROM "automezzi" WHERE "tenant_id" = ${tenantId}::uuid
-            AND "import_source" = 'WINWASTE' AND "legacy_key" = ANY(${chiavi}::text[])`
+            AND "import_source" = 'LEGACY' AND "legacy_key" = ANY(${chiavi}::text[])`
   return Number(r.n)
 }
 
@@ -160,7 +160,7 @@ async function collisioniAutomezzi(tx: Tx, tenantId: string, righe: readonly Rec
     SELECT count(*)::bigint AS n FROM "automezzi"
     WHERE "tenant_id" = ${tenantId}::uuid AND "targa" = ANY(${targhe}::text[])
       AND COALESCE("targa_rimorchio", '') = ''
-      AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ALL(${chiavi}::text[]))`
+      AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ALL(${chiavi}::text[]))`
   const out = [...base.collisioni]
   if (new Set(targhe).size !== targhe.length)
     out.push({
@@ -173,7 +173,7 @@ async function collisioniAutomezzi(tx: Tx, tenantId: string, righe: readonly Rec
 }
 
 /**
- * Collisioni dei FIR. `firNumber` e' quello di WinWaste e non si rinomina MAI: un numero gia' in
+ * Collisioni dei FIR. `firNumber` e' quello del gestionale precedente e non si rinomina MAI: un numero gia' in
  * azienda (non importato da questo pacchetto) o ripetuto nel pacchetto e' BLOCCANTE. I riferimenti a
  * ditte e sedi devono gia' essere nel database (ANAGRAFICHE caricate prima, o ditta agganciata).
  */
@@ -187,12 +187,12 @@ async function collisioniFir(tx: Tx, tenantId: string, righe: readonly RecordFir
   if (ripetuti > 0) out.push({ codice: 'FIR_NUMBER_DUPLICATO_NEL_PACCHETTO', conteggio: ripetuti })
   const [carico] = await tx.$queryRaw<Array<{ n: bigint }>>`
     SELECT count(*)::bigint AS n FROM "firs"
-    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'WINWASTE'
+    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'LEGACY'
       AND "legacy_key" = ANY(${chiavi}::text[])`
   const [occupati] = await tx.$queryRaw<Array<{ n: bigint }>>`
     SELECT count(*)::bigint AS n FROM "firs"
     WHERE "tenant_id" = ${tenantId}::uuid AND "fir_number" = ANY(${numeri}::text[])
-      AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ALL(${chiavi}::text[]))`
+      AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ALL(${chiavi}::text[]))`
   if (Number(occupati.n) > 0)
     out.push({ codice: 'FIR_NUMBER_GIA_PRESENTE', conteggio: Number(occupati.n) })
 
@@ -207,7 +207,7 @@ async function collisioniFir(tx: Tx, tenantId: string, righe: readonly RecordFir
   if (dittaKeys.size > 0) {
     const [d] = await tx.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*)::bigint AS n FROM "ditte"
-      WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'WINWASTE'
+      WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'LEGACY'
         AND "legacy_key" = ANY(${[...dittaKeys]}::text[])`
     const mancanti = dittaKeys.size - Number(d.n)
     if (mancanti > 0) out.push({ codice: 'RIFERIMENTO_DITTA_NON_CARICATO', conteggio: mancanti })
@@ -215,7 +215,7 @@ async function collisioniFir(tx: Tx, tenantId: string, righe: readonly RecordFir
   if (sedi.size > 0) {
     const [d] = await tx.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(DISTINCT "legacy_key")::bigint AS n FROM "sedi_ditte"
-      WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'WINWASTE'
+      WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'LEGACY'
         AND "legacy_key" = ANY(${[...sedi]}::text[])`
     const mancanti = sedi.size - Number(d.n)
     if (mancanti > 0) out.push({ codice: 'RIFERIMENTO_SEDE_NON_CARICATO', conteggio: mancanti })
@@ -240,7 +240,7 @@ async function collisioniGiacenze(tx: Tx, tenantId: string, righe: readonly Reco
   if (ripetute > 0) out.push({ codice: 'FAMIGLIA_RIPETUTA_NEL_PACCHETTO', conteggio: ripetute })
   const [carico] = await tx.$queryRaw<Array<{ n: bigint }>>`
     SELECT count(*)::bigint AS n FROM "giacenze_iniziali"
-    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'WINWASTE'
+    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'LEGACY'
       AND "legacy_key" = ANY(${chiavi}::text[])`
   let fuoriCatalogo = 0
   for (const cer of new Set(righe.map(r => r.cerCode))) {

@@ -15,8 +15,9 @@ export class ImpostaProgressivoInizialeDto {
   primoProgressivo: number
 
   @ApiProperty({
-    description: 'Perché si parte da questo numero (per esempio: migrazione da WinWaste)',
-    example: 'Migrazione da WinWaste: ultimo movimento trasmesso il n. 811',
+    description:
+      'Perché si parte da questo numero (per esempio: migrazione dal gestionale precedente)',
+    example: 'Migrazione dal gestionale precedente: ultimo movimento trasmesso il n. 811',
     minLength: 5,
     maxLength: 500,
   })

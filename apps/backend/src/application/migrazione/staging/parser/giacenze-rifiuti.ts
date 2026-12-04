@@ -1,10 +1,10 @@
-import { decodificaDecimaleSql } from '../../../../domain/migrazione/winwaste/numero-it'
-import { RecordGiacenzaRifiuti } from '../../../../domain/migrazione/winwaste/record'
+import { decodificaDecimaleSql } from '../../../../domain/migrazione/legacy/numero-it'
+import { RecordGiacenzaRifiuti } from '../../../../domain/migrazione/legacy/record'
 import { Anomalia, EsitoParser, parsaTabella, raccogliGrezzo, SorgenteRighe } from './scarti'
 
 /**
  * Parser di `[GIACENZE RIFIUTI]` (`docs/giacenze.md` §2.3, schema reale in
- * `docs/schema-db-winwaste.md` §6: 73 colonne, PK `UL+MAG+POS+CER+SF+RIF`).
+ * `docs/schema-db-legacy.md` §6: 73 colonne, PK `UL+MAG+POS+CER+SF+RIF`).
  *
  * Le giacenze iniziali sono nelle colonne `GIRRK/M` (R13 da terzi), `GIRLK/M`
  * (R13 da lavorazioni), `GIDRK/M` (D15 da terzi), `GIDLK/M` (D15 da

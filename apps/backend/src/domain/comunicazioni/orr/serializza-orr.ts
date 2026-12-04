@@ -26,7 +26,7 @@ import {
 /**
  * Serializzatore O.R.R. Campania (4.9f D2): record da 718 caratteri (CRLF compreso), uno per
  * movimento. Le sezioni C, D, E ripetono il blocco soggetto; i campi `00000000` sono i riservati
- * di WinWaste. Tracciato ricavato da WinWaste: da confermare con un file reale.
+ * del gestionale precedente. Tracciato ricostruito senza specifica ufficiale: da confermare con un file reale.
  */
 
 const RISERVATO = '00000000'
@@ -198,7 +198,7 @@ function controllaSoggetto(
 }
 
 /**
- * Errori bloccanti (i `controlladati` di WinWaste, §6): formulario, autorizzazioni (numero, data,
+ * Errori bloccanti (i `controlladati` del gestionale precedente, §6): formulario, autorizzazioni (numero, data,
  * classi), partita IVA o codice fiscale, indirizzi, CAP, ISTAT e ATECO del produttore. Se anche un
  * solo record ha un errore non si crea il file (D14). Un carattere fuori da Windows-1252 e' un
  * errore, un testo troppo lungo (nome, indirizzo) si tronca; gli identificativi no.
@@ -277,9 +277,9 @@ export const TracciatoOrr: TracciatoComunicazione<DatiFileOrr> = {
   estensione: 'txt',
   contentType: 'text/plain',
   codifica: CODIFICA_ORR,
-  affidabilita: 'RICAVATO_WINWASTE',
+  affidabilita: 'RICAVATO_LEGACY',
   notaAffidabilita:
-    'Tracciato ricavato da WinWaste (classe Campania, record da 718 caratteri), da confermare con un file reale: non esiste una specifica ufficiale verificata e dal 2017 la Campania usa O.R.So.',
+    'Tracciato ricostruito senza specifica ufficiale (classe Campania, record da 718 caratteri), da confermare con un file reale: non esiste una specifica ufficiale verificata e dal 2017 la Campania usa O.R.So.',
   validaDati: validaFileOrr,
   serializza: serializzaFileOrr,
 }

@@ -24,7 +24,7 @@ export interface StatoProgressivoIniziale {
 /**
  * Progressivo iniziale del registro per registro e anno (decisione C-W-02, per sede da F2-1).
  *
- * Chi arriva da un altro programma (WinWaste) a metà anno ha già trasmesso al RENTRI
+ * Chi arriva da un altro programma (gestionale precedente) a metà anno ha già trasmesso al RENTRI
  * movimenti numerati: qui imposta il primo numero che prenderà il primo movimento
  * registrato nell'applicazione nel registro indicato (senza indicazione, quello predefinito
  * dell'azienda). Si imposta una volta sola, per l'anno in corso o il prossimo, e solo prima

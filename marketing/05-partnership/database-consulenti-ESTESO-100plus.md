@@ -121,7 +121,7 @@
 
 **Step 1.4 - Competitor Check (5 min)**
 - [ ] Cerca se usa già software (menzionato su sito?)
-- [ ] Google: "Diego Moretti [competitor name]" (WinWaste, Rifiutoo, etc.)
+- [ ] Google: "Diego Moretti [competitor name]" (gestionale concorrente, Rifiutoo, etc.)
 - [ ] Se già usa competitor = approccio comparativo, non dismissive
 
 **FASE 2: Primo Contatto (LinkedIn Priority)**

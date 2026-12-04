@@ -2,7 +2,7 @@
 
 Data: 18/11/2026. Base: `origin/master` `e9a61ae5` (produzione `sha-e9a61ae`). Solo piano: nessun branch, nessuna modifica al repo.
 
-Fonti: roadmap §4.5 (`~/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.md:457-485`), confronto provider (`~/Progetti/winwaste/docs/fatturazione-provider-sdi.md`), WinWaste `~/Progetti/winwaste/docs/fatturazione.md` §5, decisioni in memoria (`rifiuti-decisioni-strategia.md`, `rifiuti-conservazione-decisioni.md`), mancanze al 18/11 (`2026-11-18-funzioni-winwaste-mancanti.md:13,16`). Documentazione pubblica letta il 18/11: pagina prodotto Openapi e pagina webhook di Invoicetronic (sezione 3.3).
+Fonti: roadmap §4.5 (`<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md:457-485`), confronto provider (`<cartella-analisi>/docs/fatturazione-provider-sdi.md`), gestionale precedente `<cartella-analisi>/docs/fatturazione.md` §5, decisioni in memoria (`rifiuti-decisioni-strategia.md`, `rifiuti-conservazione-decisioni.md`), mancanze al 18/11 (`2026-11-18-funzioni-legacy-mancanti.md:13,16`). Documentazione pubblica letta il 18/11: pagina prodotto Openapi e pagina webhook di Invoicetronic (sezione 3.3).
 
 ---
 
@@ -24,7 +24,7 @@ Fonti: roadmap §4.5 (`~/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.m
 **Cosa no (in questo piano)**
 - **Fatture passive**: fuori, pezzo successivo 4.5p (domanda D5). Il modello lascia il posto (enum `direzione`).
 - **Conservazione a norma**: no. Vale la decisione dell'01/11: conservatore unico, contratto diretto del cliente, modulo opzionale. **Non si attiva la conservazione del provider SDI** (per esempio `/invoices_legal_storage` di Openapi). Qui prepariamo solo i dati da versare.
-- Spesometro e liquidazione IVA via canale (`frmInvioDigitalHUB` di WinWaste): fuori.
+- Spesometro e liquidazione IVA via canale (`frmInvioDigitalHUB` del gestionale precedente): fuori.
 - Accensione delle definitive in produzione: **`definitive_attive` resta false**. Il pilota la accende solo su decisione di Graziano, fuori da questo piano.
 - Firma QES nostra (`SIGNATURE_PROVIDER=qes` è uno stub): non si completa qui.
 
@@ -52,14 +52,14 @@ Fonti: roadmap §4.5 (`~/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.m
 | Fake HTTP di un servizio esterno, in compose e nel deploy | `tools/rentri-fake/`, `docker-compose.yml:97-100`, `.gitea/workflows/deploy.yml:141-149` | Modello di `tools/sdi-fake`. |
 | Catalogo RLS: 88 tabelle con `tenant_id` | `migrations/20261118100000_movimenti_sede_controparte/migration.sql:22`; `rls-catalogo.postgres.spec.ts` | Questo piano aggiunge 4 tabelle: 88 → 92. |
 | Frontend documenti | `apps/frontend/src/app/features/fatturazione/documenti/{documenti-lista,documento-dettaglio,conferma-emissione-dialog}.component.ts`; impostazioni in `features/fatturazione/impostazioni/` | Punti di aggancio della UI. |
-| Connettore provider | **assente** (`2026-11-18-funzioni-winwaste-mancanti.md:13`) | — |
+| Connettore provider | **assente** (`2026-11-18-funzioni-legacy-mancanti.md:13`) | — |
 
 ---
 
-## 3. Comportamento WinWaste da replicare
+## 3. Comportamento del gestionale precedente da replicare
 
 Da `fatturazione.md` §5 (righe 194-197):
-- L'XML FatturaPA 1.2 (FPR12/FPA12) è salvato in `PEDANA`. L'invio parte dalla form `FrmFatturaPA` (F9) con **F7 «Invia documento a DigitalHub»**: login a Zucchetti DigitalHub (utente, password, azienda dalla configurazione), **invio dei selezionati** (massimo 1.000, non futuri, non barrati), **lettura degli stati**, cancellazione del documento remoto, **nuovo invio solo se scartato**. L'URL del servizio è configurabile. WinWaste non parla con lo SDI direttamente.
+- L'XML FatturaPA 1.2 (FPR12/FPA12) è salvato in `PEDANA`. L'invio parte dalla form `FrmFatturaPA` (F9) con **F7 «Invia documento a DigitalHub»**: login a Zucchetti DigitalHub (utente, password, azienda dalla configurazione), **invio dei selezionati** (massimo 1.000, non futuri, non barrati), **lettura degli stati**, cancellazione del documento remoto, **nuovo invio solo se scartato**. L'URL del servizio è configurabile. il gestionale precedente non parla con lo SDI direttamente.
 - Difetti da non copiare: il file XML non è legato in modo vincolante alla registrazione (`PEDANA`, difetto 10). Le nature IVA generiche sono già risolte nella 4.4.
 
 Cosa replichiamo: selezione multipla con tetto, lettura stati, nuovo invio solo dopo uno scarto, canale configurabile per azienda.
@@ -200,7 +200,7 @@ sequenceDiagram
   - `NON_DEFINITIVO`: documento non `DEFINITIVO`.
   - `TRASMISSIONE_IN_CORSO`: esiste una trasmissione viva.
   - `FIRMA_NON_DISPONIBILE`: FPA12 senza firma disponibile (D4).
-  - `DATA_FUTURA`: data documento nel futuro (come WinWaste).
+  - `DATA_FUTURA`: data documento nel futuro (come il gestionale precedente).
 - **Documento già emesso** (XML scaricato o «Segna come emesso»): l'invio richiede `confermaGiaEmesso: true`. La UI dice «Se l'hai già caricato su un altro canale, lo SDI lo scarterà come duplicato».
 - **XML**: si riusano i byte di `documenti_fattura.xml`, scritti una sola volta. Non si rigenera. `xml_sha256` viene copiato nella trasmissione e ricontrollato dal job prima di inviare.
 - **Idempotenza**:
@@ -390,7 +390,7 @@ Regole comuni: TDD (test che fallisce, poi codice); `npm run test:cov` completo 
 3. Nuovo modulo `sdi` anche in PROFESSIONAL.
 
 **D7. Quando parte l'invio.**
-1. **Manuale, con «Invia selezionati» dalla lista documenti (consigliata)**: come WinWaste F7, con controllo umano nel pilota.
+1. **Manuale, con «Invia selezionati» dalla lista documenti (consigliata)**: come il gestionale precedente F7, con controllo umano nel pilota.
 2. Automatico alla conferma della definitiva (impostazione per azienda).
 3. Manuale nel pilota, automatico attivabile dopo.
 

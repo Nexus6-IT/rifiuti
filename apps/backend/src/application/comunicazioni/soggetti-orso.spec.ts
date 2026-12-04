@@ -210,7 +210,7 @@ describe('risolviSoggettiOrso', () => {
     ])
   })
 
-  it('ISTAT con meno di 6 cifre è un errore (come WinWaste)', async () => {
+  it('ISTAT con meno di 6 cifre è un errore (come il gestionale precedente)', async () => {
     const r = await risolviSoggettiOrso(
       [mov('a', 'CARICO', 'f1')],
       dettagli([sede('s1')], [fir('f1', 's1', null)]),

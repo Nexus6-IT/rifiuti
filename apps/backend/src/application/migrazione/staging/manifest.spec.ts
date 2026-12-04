@@ -53,7 +53,7 @@ describe('validaManifest', () => {
 
   it('rifiuta un formato sconosciuto', () => {
     expect(
-      codice(() => validaManifest({ ...valido(), formato: 'winwaste-staging/2' }, 'WW00012026'))
+      codice(() => validaManifest({ ...valido(), formato: 'legacy-staging/2' }, 'WW00012026'))
     ).toBe('FORMATO_SCONOSCIUTO')
   })
 

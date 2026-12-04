@@ -1,6 +1,6 @@
 # Confutazione Fase 0, giro 3 (finale): esito e correzioni applicate
 
-Data: 2026-10-21. Rapporti di ingresso: `giro-3-codice.md` (G3-C-xx) e `giro-3-dominio.md` (G3-D-xx, con il §4 delle 31 decisioni consolidate). Contesto: `giro-1-esito.md`, `giro-2-esito.md`. Piani corretti nel worktree `C:\Progetti\rifiuti-wt-fase0`, branch `fix/fase0-confronto-winwaste`:
+Data: 2026-10-21. Rapporti di ingresso: `giro-3-codice.md` (G3-C-xx) e `giro-3-dominio.md` (G3-D-xx, con il §4 delle 31 decisioni consolidate). Contesto: `giro-1-esito.md`, `giro-2-esito.md`. Piani corretti nel worktree `C:\Progetti\rifiuti-wt-fase0`, branch `fix/fase0-confronto-legacy`:
 
 - A: `docs/superpowers/plans/2026-10-21-fase0-a-mud.md`
 - C: `docs/superpowers/plans/2026-10-21-fase0-c-integrita-registro-fir.md`
@@ -114,5 +114,5 @@ Ordine di merge invariato: D → C → A. Revert solo in ordine inverso.
 - La conferma degli avvisi vale per codice: un caso nuovo dello stesso codice fra il caricamento della pagina e il download è coperto senza essere stato visto (il riepilogo salvato è però quello vero).
 - I nomi delle opzioni di `@sentry/node` sono verificati sulla 10.62.0: un aggiornamento dell'SDK va seguito dalla lettura di un evento vero; `ripulisciEventoSentry` resta la rete di sicurezza.
 - Il rigetto da parte del portale di un DR senza CF non è ancora provato (Verifica finale di A).
-- Tutte le query informative misurano il VPS di collaudo; le scelte su unità, saldi e doppi andranno riviste sui dati WinWaste (Fase 3).
+- Tutte le query informative misurano il VPS di collaudo; le scelte su unità, saldi e doppi andranno riviste sui dati del gestionale precedente (Fase 3).
 - Il dialogo di conferma e i form restano senza test automatici di interfaccia (Karma solo sulle funzioni pure; nessun test frontend è in un gate).

@@ -6,7 +6,7 @@
  * Una riga = una famiglia (registro, CER, stato fisico) con la quantita' in kg al taglio. Il CER e'
  * nella forma `NN NN NN` (con `*` se il rifiuto e' pericoloso): il catalogo ha l'ultima parola.
  */
-import { dataValida } from '../../../domain/migrazione/winwaste/risultato'
+import { dataValida } from '../../../domain/migrazione/legacy/risultato'
 import { PacchettoError } from './errori-pacchetto'
 import { MappaImport } from './mappa-import'
 

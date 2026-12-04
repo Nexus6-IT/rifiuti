@@ -21,7 +21,7 @@ Le operazioni di una sola azienda dentro un cron girano in `TenantContext.run({ 
 **Tech Stack:** NestJS 10, Prisma 5.22, PostgreSQL 16, Jest.
 
 **Spec:**
-- Decisioni di Graziano del 2026-10-23 e 2026-10-24 (`C:\Progetti\winwaste\docs\confronto-con-rifiuti.md`, ultime sezioni):
+- Decisioni di Graziano del 2026-10-23 e 2026-10-24 (`<cartella-analisi>\docs\confronto-con-rifiuti.md`, ultime sezioni):
   - ruolo di sistema per i job cross-tenant;
   - un tenant alla volta;
   - il super admin senza azienda usa il client di sistema;

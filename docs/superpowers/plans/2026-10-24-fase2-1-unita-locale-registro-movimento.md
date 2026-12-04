@@ -22,9 +22,9 @@
 **Tech Stack:** NestJS 10, Prisma 5.8, PostgreSQL 16 (advisory lock, indici unici parziali, chiavi esterne composte), Jest 29 + ts-jest, Angular 17 + Karma.
 
 **Spec:**
-- Roadmap: `C:\Progetti\winwaste\docs\roadmap-fase2-parita-registro.md`, pezzo F2-1.
-- Rapporto: `C:\Progetti\winwaste\docs\confronto-rifiuti\01-registro-fir-giacenze.md` §1.1 R4-R5, §2.1, §5.2 (riga `PROT1`), §5.3 punto 4, §6 raccomandazione 5.
-- WinWaste: `C:\Progetti\winwaste\docs\movimenti.md` §2.2, §2.3, §3.3.
+- Roadmap: `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md`, pezzo F2-1.
+- Rapporto: `<cartella-analisi>\docs\confronto-rifiuti\01-registro-fir-giacenze.md` §1.1 R4-R5, §2.1, §5.2 (riga `PROT1`), §5.3 punto 4, §6 raccomandazione 5.
+- gestionale precedente: `<cartella-analisi>\docs\movimenti.md` §2.2, §2.3, §3.3.
 - Codice (percorsi relativi a `apps/backend/`; **le righe valgono per il branch `fix/rentri-b7-emissione-senza-certificato` @ `2c45b1f`: dopo la Fase 1 sono slittate, riverificarle con `grep`**):
   - `prisma/schema.prisma`: `WasteMovement` (`:1732`, unico `:1799`), `RegistroProgressivoIniziale` (`:798`), `RentriUnitaLocale` (`:1903`);
   - `src/application/registro/use-cases/registra-movimento.use-case.ts` (anno `:198`, lock numerazione `:223-224`, massimo `:232-237`, progressivo iniziale `:241-245`, ricopia `:345-372`, lock di giacenza `:503-505`);
@@ -76,7 +76,7 @@
 
 Confermate da Graziano il 2026-10-24:
 
-1. **D1. L'unità locale sta sul registro, non sul movimento.** Il movimento punta al registro (`registroId`) e ne eredita la sede. Motivo: coincide con il modello RENTRI (registro con `identificativo_registro` legato a una unità locale, movimento indirizzato come `movimento/{anno}/{progressivo}` dentro il registro) e con WinWaste; una sola fonte di verità; un registro senza sede si lega alla sede dopo, senza toccare i movimenti. Costo: per sapere la sede di un movimento serve un join, coperto dall'indice `(registro_id, ...)`. **Condizioni:** legame registro → sede immutabile dopo l'aggancio; chiavi esterne composte con `tenant_id`. Il "luogo di produzione fuori dall'unità locale" (`COMU`/`PRES`/`IND` di WinWaste) resta un campo del movimento e non è in F2-1.
+1. **D1. L'unità locale sta sul registro, non sul movimento.** Il movimento punta al registro (`registroId`) e ne eredita la sede. Motivo: coincide con il modello RENTRI (registro con `identificativo_registro` legato a una unità locale, movimento indirizzato come `movimento/{anno}/{progressivo}` dentro il registro) e con il gestionale precedente; una sola fonte di verità; un registro senza sede si lega alla sede dopo, senza toccare i movimenti. Costo: per sapere la sede di un movimento serve un join, coperto dall'indice `(registro_id, ...)`. **Condizioni:** legame registro → sede immutabile dopo l'aggancio; chiavi esterne composte con `tenant_id`. Il "luogo di produzione fuori dall'unità locale" (`COMU`/`PRES`/`IND` del gestionale precedente) resta un campo del movimento e non è in F2-1.
 2. **D4. Un registro per sede**, con codice `CARICO_SCARICO` e colonna `identificativo_rentri` già prevista (nulla). La tabella ammette altri codici (conto terzi, per attività) ma né il servizio né l'interfaccia li creano.
 3. **D5. Giacenza per registro.** Uno scarico si confronta con i carichi dello stesso registro. **Nessun trasferimento fra sedi fino a F2-5** (causali).
 4. **D9. Nessuna trasmissione RENTRI in questo pezzo.** Si prepara solo il dato e il risolutore `sedeRentri`. La trasmissione del registro è F2-9.

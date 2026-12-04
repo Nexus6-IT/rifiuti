@@ -71,7 +71,7 @@ disponibili — niente "a memoria", soprattutto su normativa e integrazioni:
   e dPCM attuativi RENTRI, art.190/193/188-bis D.Lgs 152/2006, modello/tracciato
   **MUD** (Unioncamere/DPCM annuale), regole **conservazione a norma AgID** (10 anni),
   specifiche **firma qualificata/SPID-CIE + marca temporale (TSA)**, GDPR (DPA/privacy/
-  ToS), e analisi competitiva (Winwaste/Soger/QuiRifiutiPro/Rifiutoo) per il listino.
+  ToS), e analisi competitiva (gestionale concorrente/Soger/QuiRifiutiPro/Rifiutoo) per il listino.
   Citare le fonti (URL) nelle note/commit/PR di ogni workstream.
 - **Context7** (`resolve-library-id` → `query-docs`) — per la documentazione
   aggiornata delle librerie/framework PRIMA di scrivere codice: NestJS, Prisma

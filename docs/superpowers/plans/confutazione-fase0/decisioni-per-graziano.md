@@ -59,7 +59,7 @@ Tutte le altre voci di questa pagina valgono come **confermate sul predefinito**
 | DG-31 | Clienti che usano solo i FIR [§4.28] | File bloccato con `REGISTRO_VUOTO_CON_FIR` e comunicazione **prima** del rilascio; alternativa: un'anteprima "MUD dai FIR". | A Decisione 15 | Chi tiene il registro altrove perde il MUD automatico dai FIR. |
 | DG-32 | Giacenze al 31/12 [§4.29] | A zero con l'avviso `GIACENZE_NON_CALCOLATE`; il calcolo dallo storico è un follow-up da decidere con un consulente. | A Decisione 16 | Il file non dichiara i rifiuti in deposito a fine anno. |
 | DG-33 | Segnatura di un anno il cui file non è uscito da questa versione [§4.31] | Permessa, ma salvata con `fileTracciato: false` e mostrata come "presentazione dichiarata dall'utente". | A Decisione 22, Task 8 | La traccia non fa credere che il MUD 2025 (presentato col codice vecchio) sia uscito da questa aggregazione. |
-| DG-34 | Soglia delle tonnellate nel file | Si passa a `t` da 10.000.000 kg (WinWaste da 9.999.999). | A Decisione 7, Task 1 | Differenza solo nell'intervallo [9.999.999; 9.999.999,999] kg. |
+| DG-34 | Soglia delle tonnellate nel file | Si passa a `t` da 10.000.000 kg (gestionale precedente da 9.999.999). | A Decisione 7, Task 1 | Differenza solo nell'intervallo [9.999.999; 9.999.999,999] kg. |
 | DG-35 | Scadenza di presentazione per i promemoria | Dal registro dei tracciati; per un anno non censito il 30 aprile con un warning. | A Decisione 12, Task 7 | Un anno non ancora censito non lascia i clienti senza promemoria; la data va aggiornata a ogni tracciato nuovo. |
 
 ## Possono aspettare

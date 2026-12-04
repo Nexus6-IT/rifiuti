@@ -9,8 +9,8 @@
 
 **Obiettivo.** Dare al gestore (impianto, trasportatore, intermediario) l'anagrafica **Cliente** e il
 **contratto attivo verso il cliente** (`ContrattoCliente`), separato dal contratto passivo del
-produttore (`Contract`), con **tutti i dati commerciali e fiscali del contratto di WinWaste.NET**
-(`WWNET03.Contratti`, `WWREM.ScriviContratti`, `WWNET32.CLIFOR`): cliente di fatturazione,
+produttore (`Contract`), con **tutti i dati commerciali e fiscali del contratto del gestionale precedente**
+(`LEGACY03.Contratti`, `WWREM.ScriviContratti`, `LEGACY32.CLIFOR`): cliente di fatturazione,
 condizione di pagamento, conto corrente di accredito del gestore, agente, spese di incasso, bollo,
 registro IVA sezionale, esigibilità IVA (compreso lo split payment), ritenuta d'acconto, testo di
 fatturazione, categoria e tipo, dati per la PA (codice ufficio, riferimento amministrazione, CIG, CUP,
@@ -36,9 +36,9 @@ contratto produttore appena rilasciato.
 **Tech stack.** NestJS 10 + Prisma 5.22 + PostgreSQL 16 (RLS FORCE); Angular + PrimeNG; jest,
 Karma, Playwright (solo in CI).
 
-**Spec.** `/home/graziano/Progetti/winwaste/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.1; 4.2-4.4
-solo per sapere cosa **non** fare), §4 (3.8), §6, §7 (D5). Come lo fa WinWaste:
-`/home/graziano/Progetti/winwaste/docs/contratti.md` §2-§9, `fatturazione.md` §2, §3.2, §4.7, §5,
+**Spec.** `<cartella-analisi>/docs/roadmap-fasi3-4-import-gestori.md` §5 (4.1; 4.2-4.4
+solo per sapere cosa **non** fare), §4 (3.8), §6, §7 (D5). Come lo fa il gestionale precedente:
+`<cartella-analisi>/docs/contratti.md` §2-§9, `fatturazione.md` §2, §3.2, §4.7, §5,
 `contabilita.md` §1-§2 (condizioni di pagamento, registri, banche),
 `confronto-rifiuti/02-contratti-fatturazione-contabilita.md` §1.1, §2.1, §5.1, §5.3. Formato e
 convenzioni: `docs/superpowers/plans/2026-10-31-fase4-0-contratto-modifica-cancellazione.md`
@@ -56,11 +56,11 @@ contratto, ~150 file nuovi o modificati. Ordine di grandezza: il doppio della pr
 
 | # | Domanda | Risposta | Dove agisce |
 |---|---|---|---|
-| Q1 | Perimetro dei dati del contratto | **Tutto come WinWaste**: ogni colonna del contratto (27 di `ScriviContratti` più le posizioni di `C3`) diventa un campo o un'esclusione motivata (solo se puramente tecnica o di 4.2-4.5, con il pezzo che la ospiterà). Anagrafiche minime per i campi che le richiedono: agenti (ruolo su ditta, come il fornitore `CODAG` di WinWaste), categorie e tipi di contratto (creati in linea come con F4), registri IVA sezionali, testi di fatturazione, più spese di incasso/bollo e motivi di annullo che WinWaste valida su tabella | D5 (mappa dei campi), D21-D29, Task 3-6, 8-19, 21-27 |
+| Q1 | Perimetro dei dati del contratto | **Tutto come il gestionale precedente**: ogni colonna del contratto (27 di `ScriviContratti` più le posizioni di `C3`) diventa un campo o un'esclusione motivata (solo se puramente tecnica o di 4.2-4.5, con il pezzo che la ospiterà). Anagrafiche minime per i campi che le richiedono: agenti (ruolo su ditta, come il fornitore `CODAG` del gestionale precedente), categorie e tipi di contratto (creati in linea come con F4), registri IVA sezionali, testi di fatturazione, più spese di incasso/bollo e motivi di annullo che il gestionale precedente valida su tabella | D5 (mappa dei campi), D21-D29, Task 3-6, 8-19, 21-27 |
 | Q2 | Condizione di pagamento | **Anagrafica per azienda** (raccomandazione): codice, descrizione, modalità FatturaPA, 1-8 rate, fine mese | D6, Task 2, 10, 21 |
 | Q3 | Stati del contratto | **Bozza, Attivo, Sospeso, Sospeso solo movimenti, Annullato**; Scaduto calcolato (raccomandazione) | D8, Task 6, 17, 27 |
 | Q4 | Privati come clienti | **Sì, nome e cognome obbligatori** (raccomandazione) | D3, D18, Task 1, 7, 14 |
-| Q5 | Rinnovo | **Come WinWaste**: flag, "Rinnova" sul singolo (+1 anno), proroga massiva come F6 (raccomandazione) | D11, Task 18, 27 |
+| Q5 | Rinnovo | **Come il gestionale precedente**: flag, "Rinnova" sul singolo (+1 anno), proroga massiva come F6 (raccomandazione) | D11, Task 18, 27 |
 | Q6 | IBAN e banca d'appoggio | **Anagrafica dei conti correnti del gestore** (IBAN, banca), scelta sul contratto e sul cliente (+1 tabella RLS). **Non** la raccomandazione della prima stesura | D21, Task 3, 11, 21 |
 
 Nota sul Q1. Nella richiesta `C2` era indicato come "flag degli allegati PDF". Il codice dice altro
@@ -391,9 +391,9 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
   pezzo **salva e valida** i dati; il tracciato si produce in 4.4.
 - **Split payment** (art. 17-ter DPR 633/1972): esigibilità `S`, per PA e società controllate.
   **IVA a esigibilità differita** (art. 6 c. 5 DPR 633/1972): `D`. Le due cose si escludono (anche
-  WinWaste lo vieta, `CLIFOR.cs:8632-8636`): un solo campo a tre valori.
+  il gestionale precedente lo vieta, `CLIFOR.cs:8632-8636`): un solo campo a tre valori.
 - **Imposta di bollo** su fatture esenti/escluse sopra 77,47 € (DPR 642/1972, tariffa art. 13): qui
-  il contratto sceglie la **spesa di bollo** da addebitare (come WinWaste, E18); il calcolo è di 4.4.
+  il contratto sceglie la **spesa di bollo** da addebitare (come il gestionale precedente, E18); il calcolo è di 4.4.
 - **Ritenuta d'acconto** (art. 25 DPR 600/1973): qui solo la percentuale sul contratto e sul
   cliente; tipo e causale (`TipoRitenuta`, `CausalePagamento`) e la contropartita "ritenute subite"
   arrivano con 4.4 insieme al calcolo.
@@ -402,25 +402,25 @@ Percorsi relativi a `apps/backend/` salvo indicazione; `fe/` = `apps/frontend/sr
 - **CIG** (L. 136/2010 art. 3; art. 25 DL 66/2014: senza CIG la PA non paga) e **CUP** (L. 3/2003
   art. 11): sul contratto, perché valgono per l'appalto.
 - **IBAN** ISO 13616 con controllo mod-97; italiano di 27 caratteri. **BIC** ISO 9362.
-- Punti dubbi risolti nelle Decisioni: il campo "split" sta sul cliente in WinWaste e non sul
-  contratto (D7); i periodi di WinWaste sono `gg-mm` senza anno e il periodo che attraversa l'anno è
-  un errore dell'elaborazione (D10); il rinnovo massivo di WinWaste sbaglia il 29 febbraio (D11);
-  `C2` non è un flag di allegati PDF (D28); i campi di `C3` 9-17 sono modificabili in WinWaste solo con
+- Punti dubbi risolti nelle Decisioni: il campo "split" sta sul cliente nel gestionale precedente e non sul
+  contratto (D7); i periodi del gestionale precedente sono `gg-mm` senza anno e il periodo che attraversa l'anno è
+  un errore dell'elaborazione (D10); il rinnovo massivo del gestionale precedente sbaglia il 29 febbraio (D11);
+  `C2` non è un flag di allegati PDF (D28); i campi di `C3` 9-17 sono modificabili nel gestionale precedente solo con
   la regola 11 (D27).
 
-## Evidenze WinWaste
+## Evidenze del gestionale precedente
 
 Sorgenti decompilati con ilspycmd 9.1 nello scratchpad della sessione di analisi (codice di terzi,
-non nel progetto): `WWNET03.Contratti.decompiled.cs` (abbreviato `Contratti.cs`), gli altri tipi di
-`WWNET03` (`CambiaDataFine.cs`, `CTRAllegato.cs`, `IMPOSTAP.cs`, `TestiFat.cs`, `Soglia.cs`),
-`WWNET32.CLIFOR.decompiled.cs` (`CLIFOR.cs`), `liber.qform.decompiled.cs` (`qform.cs`). **O** =
+non nel progetto): `LEGACY03.Contratti.decompiled.cs` (abbreviato `Contratti.cs`), gli altri tipi di
+`LEGACY03` (`CambiaDataFine.cs`, `CTRAllegato.cs`, `IMPOSTAP.cs`, `TestiFat.cs`, `Soglia.cs`),
+`LEGACY32.CLIFOR.decompiled.cs` (`CLIFOR.cs`), `liber.qform.decompiled.cs` (`qform.cs`). **O** =
 Osservazione (letto nel codice), **D** = Deduzione, **I** = Ignoto.
 
 | # | Fatto | Fonte | Uso qui |
 |---|---|---|---|
 | E1 | O. Salvataggio del contratto: descrizione obbligatoria ("Inserire una descrizione per questo contratto"), inizio non successivo alla fine, condizione di pagamento, registro IVA e "IVA sospesa" obbligatori se il campo è abilitato (lo è sempre per i clienti), una sola delle due caselle di sospensione | `Contratti.cs:6593-6622` | D8 (attivazione), D9 |
 | E2 | O. Record di 27 campi: `CLIFAT`, `PAG`, `BAN`, `AGE`, `SPB`, `BOLLO`, `AN1-3`, `TFAT`, `SOSP` (1 = "Sospendi Contratto", 2 = "Sospendi fatturazione movimenti"), `IVAS`, `PERIODI` (fino a 12 `gg-mm§gg-mm;`), `RINNOVO`, `C1` registro IVA, `C2` contratto principale, `C3` extra, `C4` ritenuta | `Contratti.cs:6669-6750`, etichette `:2957`, `:3658`; `contratti.md` §3 | D5 |
-| E3 | O. `C3`: 4-5 soglia, 6 IVA esclusa, 7-8 codice e riferimento fattura PA (visibili solo se il cliente ha `+` nel codice SDI), 9 stipula, 10 commessa, 11 destinatario/sede, 12-13 validità, 14 codice annullo, 15 codice rinnovo, 16 altro, 17 ISTAT, 18 `\D\` NICA, 19 intento escluso | `Contratti.cs:6714-6748`, `:6298-6313` | D5, D27 |
+| E3 | O. `C3`: 4-5 soglia, 6 IVA esclusa, 7-8 codice e riferimento fattura PA (visibili solo se il cliente ha `+` nel codice SDI), 9 stipula, 10 commessa, 11 destinatario/sede, 12-13 validità, 14 codice annullo, 15 codice rinnovo, 16 altro, 17 ISTAT, 18 `\D\` fornitore, 19 intento escluso | `Contratti.cs:6714-6748`, `:6298-6313` | D5, D27 |
 | E4 | O. Un contratto nuovo **eredita dal cliente** pagamento (`[25]`), agente (`[34]`), registro IVA (`[21]`), spese (`[57]`), bollo (`[60]`), IVA sospesa (`[23]`), ritenuta (`[64]`); **non** la banca d'appoggio | `Contratti.cs:6315-6336` | D4 |
 | E5 | O. Il cliente di fatturazione uguale all'intestatario viene rifiutato e svuotato ("non va indicato"); deve esistere fra i clienti (`inputCf("C", …)`) | `Contratti.cs:5257-5275`; `qform.cs:7756` | D9 |
 | E6 | O. Periodi con regola 11: solo il codice di frequenza (01 mensile, 02 bimestrale, 03 trimestrale, 04 quadrimestrale, 06 semestrale, 12 annuale); altrimenti l'elenco esplicito | `Contratti.cs:6278-6286`, `:6696-6711` | D10 |
@@ -431,10 +431,10 @@ Osservazione (letto nel codice), **D** = Deduzione, **I** = Ignoto.
 | E11 | O. Codice SDI: almeno 6 caratteri (salvo `+`/`NO`); `XXXXXX`/`XXXXXXX` vietati per l'Italia; PEC con `@`; riferimento amministrazione solo con codice SDI; PEC di invio solo con `0000000` | `CLIFOR.cs:9039-9080`; contratto `Contratti.cs:5327-5332` | D3 (regole portate) |
 | E12 | O. Campi del record cliente: `pag`, `banc` (banca cliente) con IBAN, `bana` "Ns.coord.banc.", `VEN` registro IVA, `IVASOSP`, agente, ritenuta, `sdi`, `CECsplit`, `RifAmmin`, `PECft`, nome/cognome | `CLIFOR.cs:9122-9227`, etichette `:4424-5893` | D3, D21 |
 | E13 | O. Avviso (non blocco) se esistono altri clienti con la stessa P.IVA o lo stesso CF | `CLIFOR.cs:9891`, `:9956` | D2: da noi la ditta è unica per identificativo |
-| E14 | O. La form del contratto sceglie un cliente esistente ma non lo crea (F1 lista, digitazione validata); apre invece in modale le anagrafiche "minori": F8 sulla condizione apre `CONDIZPAGAM`, F8 altrove `TestiFat`, F4 su categoria e tipo crea il codice in linea | `contratti.md` §9.1-9.2 (Oss. 3, 6, 7) | D20 (qui l'aggiunta in linea vale per tutto, come il FIR di WinWaste §9.3) |
+| E14 | O. La form del contratto sceglie un cliente esistente ma non lo crea (F1 lista, digitazione validata); apre invece in modale le anagrafiche "minori": F8 sulla condizione apre `CONDIZPAGAM`, F8 altrove `TestiFat`, F4 su categoria e tipo crea il codice in linea | `contratti.md` §9.1-9.2 (Oss. 3, 6, 7) | D20 (qui l'aggiunta in linea vale per tutto, come il FIR del gestionale precedente §9.3) |
 | E15 | O. Condizioni di pagamento: tabella con `NR` rate, `MOD`, `SCA`, `FM` fine mese, `IMP` %, `VAL` giorno valuta; "30 giorni = un mese" | `contabilita.md:22,117,197` | D6 |
-| E16 | D. `FPCodice`/`FPRifer` (C3 7-8) sono codice ufficio e riferimento amministrazione per contratto, per la PA con più uffici. I. Dove WinWaste salvi CIG e CUP (la fattura XML li gestisce, `fatturazione.md` §5) | `Contratti.cs:6298-6313`, `:6727-6728` | D5 (CIG/CUP sul contratto per la norma, non per evidenza) |
-| E17 | O. `ControlloRegole` (01/09/11) sono configurazioni per singolo cliente di Nica | `contratti.md` §5; rapporto 02 §1.1 | Fuori ambito |
+| E16 | D. `FPCodice`/`FPRifer` (C3 7-8) sono codice ufficio e riferimento amministrazione per contratto, per la PA con più uffici. I. Dove gestionale precedente salvi CIG e CUP (la fattura XML li gestisce, `fatturazione.md` §5) | `Contratti.cs:6298-6313`, `:6727-6728` | D5 (CIG/CUP sul contratto per la norma, non per evidenza) |
+| E17 | O. `ControlloRegole` (01/09/11) sono configurazioni per singolo cliente di fornitore | `contratti.md` §5; rapporto 02 §1.1 | Fuori ambito |
 | E18 | O. `SPB` e `BOLLO` sono **codici della tabella `[SPESE]`**: tipo `S` (spese bancarie, campo "Spese bancarie", 2 caratteri) e tipo `E` (campo "Bollo Iva", 2 caratteri); scelti con F1 e validati ("Codice non trovato in tabella"); in fatturazione spese e bollo vengono da `[spese]` con aliquota e contropartita | `Contratti.cs:2933-2940`, `:3233-3248`, `:5052-5068`, `:5350-5366`; `fatturazione.md` §4.7 | D23 |
 | E19 | O. `C1` registro IVA: codice di `[REGISTRI CONTABILI]` con `PRECOD='V'` (vendite, codice 01-99), 2 caratteri, validato ("Registro iva non inserito in tabella registri Iva vendita"), obbligatorio, e **non** può essere il registro delle ricevute split payment | `Contratti.cs:3301-3316`, `:5070-5077`, `:5170-5173`, `:6608-6630`; `contabilita.md` §2 | D24, D8 |
 | E20 | O. `BAN` "Banca di appoggio": codice di 4 caratteri della tabella `[BANCHE]`, validato ("Banca non presente nel database"); la stessa tabella serve per "Banca cliente" e "Ns.coord.banc." nel cliente; il contratto nuovo **non** la eredita | `Contratti.cs:3117-3124`, `:5333-5349`, `:6315-6336`; `CLIFOR.cs:4519`, `:4541`, `:7413-7446` | D21 |
@@ -444,10 +444,10 @@ Osservazione (letto nel codice), **D** = Deduzione, **I** = Ignoto.
 | E24 | O. `TFAT` testo di fatturazione: codice di 3 caratteri di `[TESTI DI FATTURAZIONE]`, con titolo (60) e 16 righe di 60; F1 lista, F8 apre l'anagrafica; il contratto mostra le righe | `TestiFat.cs:944-1181`; `Contratti.cs:3026`, `:3593`, `:5089-5094`, `:5386-5404`, `:6863-6888` | D25 |
 | E25 | O. `CODCAT`/`CODTIP`: codice di 3 cifre (001-999) + descrizione (40); F4 propone il primo codice libero ("Non e' possibile inserire un codice maggiore di 999") e la descrizione digitata **si scrive** in tabella | `Contratti.cs:2867-2918`, `:5098-5121`, `:5179-5245` | D26 |
 | E26 | O. `C2` contratto allegato: il codice del **contratto principale** dello stesso cliente (lista dei contratti con `c2 < '0'`, cioè non allegati a loro volta); un contratto che ha già allegati non si allega ("ha gia' esso un contratto allegato"); un contratto con addebiti di tipo diverso da `T` non si allega; in fatturazione gli allegati diventano fatture aggiuntive o confluiscono nel principale | `Contratti.cs:4865-4940`, `:6715`; `CTRAllegato.cs:122-190`; `fatturazione.md` §2 (`C2`), §3.2 p. 8 | D28 |
-| E27 | O. Allegati PDF: due file per contratto (`nomepdf`, `nomepdf2`, nella cartella `wwnet.box`), con "Allega file pdf", "Rimuovi alleg.", "Apri" | `Contratti.cs:3467-3504`, `:5031-5032`, `:7900-7925` | D29 |
+| E27 | O. Allegati PDF: due file per contratto (`nomepdf`, `nomepdf2`, nella cartella `legacy.box`), con "Allega file pdf", "Rimuovi alleg.", "Apri" | `Contratti.cs:3467-3504`, `:5031-5032`, `:7900-7925` | D29 |
 | E28 | O. `C3` 4-6: "Data inizio controllo soglia" (data), "Soglia max Euro" (16), casella "Iva esclusa" sulla stessa riga; F8 sul soggetto apre "Controllo soglia massima". D. "Iva esclusa" qualifica la soglia (posizione nella form) | `Contratti.cs:3510-3582`, `:6720-6727`; `contratti.md` §9.2 Oss. 1 | D27 |
 | E29 | O. `C3` 9-17: stipula (10), commessa (12, anagrafica delle commesse ECOER nei `listini` `G%`), destinatario (3, `[DESTINATARI]` del cliente), "Valido per" numero (3) e unità (1, ammessi `A`, `M`, `G`, `S`, etichetta "A/S/M/G"), "Annullato per" codice (3) e descrizione (60, codifiche di tipo `M`, scrivibili in linea), "Rinnovo automatico (S/N/O)" (`S` e `O` spuntano la casella del rinnovo), "Incr. ISTAT S/N". Abilitati **solo con la regola 11** (fascia 550-650 della form). D. In `A/S/M/G` la `S` sta fra anni e mesi: semestri. I. Il significato di `O` | `Contratti.cs:3700-3935`, `:4629-4669`, `:5407-5447`, `:8851-8900`; `qform.cs:14346`, `:14406-14414`, `:14496-14530` | D27 |
-| E30 | O. `C3` 16 `ALTRO` (3 caratteri) non è mai reso visibile né ha un'etichetta: è solo riletto e riscritto; `C3` 18 `\D\` "Da aggiornare" solo NICA; `C3` 19 "A questo contratto non si applica eventuale dichiarazione di intento", visibile solo se il cliente ha una dichiarazione d'intento | `Contratti.cs:3966-3977`, `:6509`, `:6736`, `:6513-6535`, `:4169`, `:6274-6277` | D5 (16 e 18 esclusi), D27 (19) |
+| E30 | O. `C3` 16 `ALTRO` (3 caratteri) non è mai reso visibile né ha un'etichetta: è solo riletto e riscritto; `C3` 18 `\D\` "Da aggiornare" solo del fornitore; `C3` 19 "A questo contratto non si applica eventuale dichiarazione di intento", visibile solo se il cliente ha una dichiarazione d'intento | `Contratti.cs:3966-3977`, `:6509`, `:6736`, `:6513-6535`, `:4169`, `:6274-6277` | D5 (16 e 18 esclusi), D27 (19) |
 | E31 | O. Colonne tecniche del record: `CC` sempre vuoto da questa form, `VER` per la concorrenza, `ID` utente, `IDT` e `Blok` vuoti alla scrittura | `contratti.md` §3 (`WWREM.ScriviContratti`), §4 | D5 (esclusi o resi con `versione` e audit) |
 | E32 | O. `AN1`-`AN3`: "Annotazione 1-3", 45 caratteri ciascuna | `Contratti.cs:3050-3106` | D27 |
 
@@ -464,7 +464,7 @@ forzare `Contract` è il "bloccante" del rapporto 02 §5.1. Si riusano solo le c
 (sede di fatturazione predefinita: l'indirizzo che va in fattura), `@@unique([tenantId, dittaId])`
 (una riga cliente per ditta), FK composite verso `ditte` e `sedi_ditte` come gli altri ruoli. Motivi:
 (a) la roadmap lo chiede ("il cliente è una ditta con sedi"); (b) un'azienda che è produttore nel
-registro e cliente in fattura è la stessa ditta (identità fiscale unica, F2-10 D2), mentre WinWaste
+registro e cliente in fattura è la stessa ditta (identità fiscale unica, F2-10 D2), mentre gestionale precedente
 tiene CLIFOR e anagrafiche dei soggetti separate e avvisa soltanto dei doppioni (E13); (c) l'import
 3.8 trova il cliente per P.IVA/CF con la stessa ricerca della ditta; (d) le sedi (indirizzo, PEC,
 contatti) ci sono già, con la regola "una sede predefinita di un ruolo non si disattiva". La
@@ -477,7 +477,7 @@ l'agente (D22).
 
 | Campo | Tipo | Regola (messaggio esatto) |
 |---|---|---|
-| `codice` | VarChar(20)?, unico per azienda | codice dell'operatore (es. il `COD` di WinWaste per l'import); 1-20 caratteri `[A-Za-z0-9._-]` → "Il codice cliente può contenere solo lettere, cifre, punto, trattino e trattino basso (massimo 20 caratteri)." |
+| `codice` | VarChar(20)?, unico per azienda | codice dell'operatore (es. il `COD` del gestionale precedente per l'import); 1-20 caratteri `[A-Za-z0-9._-]` → "Il codice cliente può contenere solo lettere, cifre, punto, trattino e trattino basso (massimo 20 caratteri)." |
 | `codiceDestinatario` | VarChar(7)? | maiuscolo, 6 o 7 caratteri alfanumerici → "Il codice destinatario SDI deve avere 7 caratteri (6 per la pubblica amministrazione)."; `XXXXXX`/`XXXXXXX` → "Il codice destinatario XXXXXXX vale solo per i clienti esteri." (E11) |
 | `pecFatturazione` | VarChar(255)? | forma di e-mail → "La PEC per la fattura elettronica non è valida."; solo con codice vuoto o `0000000` → "La PEC per la fattura elettronica si indica solo con il codice destinatario 0000000 o senza codice." (E11) |
 | `riferimentoAmministrazione` | VarChar(20)? | ≤ 20 → "Il riferimento amministrazione non può superare 20 caratteri."; solo con codice destinatario → "Il riferimento amministrazione si indica solo insieme al codice destinatario." (E11) |
@@ -498,7 +498,7 @@ Il codice destinatario vuoto è ammesso: in fattura 4.4 userà `0000000`. Nessun
 messaggi (nessun valore ripetuto). Importi e percentuali viaggiano come **stringhe decimali**, mai
 come `number` JS (rapporto 02 §8 p. 5).
 
-**D4. Predefiniti del cliente, valori effettivi sul contratto.** Come WinWaste (E4): alla creazione
+**D4. Predefiniti del cliente, valori effettivi sul contratto.** Come il gestionale precedente (E4): alla creazione
 del contratto `condizionePagamentoId`, `agenteId`, `registroIvaId`, `speseIncassoId`, `bolloId`,
 `esigibilitaIva`, `ritenutaPercentuale`, `codiceDestinatario` e `riferimentoAmministrazione` assenti
 nel corpo si **copiano dal cliente**; da lì in poi il contratto ha i suoi valori (modificare il
@@ -506,17 +506,17 @@ cliente non cambia i contratti esistenti). 4.4 legge il contratto. Due eccezioni
 effettivo calcolato** invece della copia (funzioni pure del Task 6, usate da 4.4):
 - `destinatarioEffettivo`: codice destinatario e riferimento del contratto (PA con più uffici, E3,
   E16) o, se assenti, quelli del cliente di fatturazione; nessuno → `0000000`.
-- `contoCorrenteEffettivo`: il conto del contratto o, se assente, quello del cliente. WinWaste non
+- `contoCorrenteEffettivo`: il conto del contratto o, se assente, quello del cliente. il gestionale precedente non
   copia la banca d'appoggio dal cliente (E20): così un cambio di conto sul cliente vale per tutti i
   contratti che non ne hanno uno proprio, che è il caso comune (si cambia banca, non contratto).
 
-**D5. Perimetro (Q1): mappa completa dei campi WinWaste.** Ogni colonna di `[CONTRATTI]`
+**D5. Perimetro (Q1): mappa completa dei campi gestionale precedente.** Ogni colonna di `[CONTRATTI]`
 (`WWREM.ScriviContratti`, E2, E31) e ogni posizione di `C3` (E3) ha un posto o un'esclusione motivata.
 
-| WinWaste | Contenuto | WasteFlow (`contratti_cliente` salvo indicazione) | Fonte |
+| gestionale precedente | Contenuto | WasteFlow (`contratti_cliente` salvo indicazione) | Fonte |
 |---|---|---|---|
 | 1 `PRECOD` | cliente | `cliente_id` → `clienti` | E2 |
-| 2 `COD` | progressivo per cliente (≤ 999) | **escluso**: chiave del modello WinWaste `PRECOD+COD`; il numero è `numero` (D12), la chiave d'origine va nello staging di 3.8 | `contratti.md` §3 |
+| 2 `COD` | progressivo per cliente (≤ 999) | **escluso**: chiave del modello gestionale precedente `PRECOD+COD`; il numero è `numero` (D12), la chiave d'origine va nello staging di 3.8 | `contratti.md` §3 |
 | 3 `DES` | descrizione (45) | `descrizione` (≤ 255) | E1 |
 | 4 `NUM` | numero (12) | `numero` (≤ 50, D12) | E2 |
 | 5-6 `DATAI`, `DATAF` | inizio, fine | `data_inizio`, `data_fine` (`DATE`) | E1 |
@@ -553,13 +553,13 @@ effettivo calcolato** invece della copia (funzioni pure del Task 6, usate da 4.4
 | `C3` 15 | codice rinnovo | `codice_rinnovo` (`S`/`N`; `O` non portato, Q8) | E29, D27 |
 | `C3` 16 | `ALTRO` | **escluso**: mai visibile né etichettato nella form, quindi nessun operatore lo compila; il valore d'origine, se c'è, resta nello staging di 3.8 | E30 |
 | `C3` 17 | incremento ISTAT | `incremento_istat` | E29, D27 |
-| `C3` 18 | `\D\` | **escluso**: funzione NICA per singola installazione (E17) | E30 |
+| `C3` 18 | `\D\` | **escluso**: funzione fornitore per singola installazione (E17) | E30 |
 | `C3` 19 | intento escluso | `escludi_dichiarazione_intento` | E30, D27 |
-| file `wwnet.box` | due PDF | `allegati_contratto_cliente` (posizione 1 e 2) | E27, D29 |
+| file `legacy.box` | due PDF | `allegati_contratto_cliente` (posizione 1 e 2) | E27, D29 |
 | `ADDEBCON.PROVV/TPROV` | provvigioni (dal pulsante del contratto) | **escluso da 4.1**: sono colonne delle righe di addebito → **4.2** (listino), con l'azione "imposta la provvigione su tutte le righe" | E22 |
 | — | CIG, CUP, documento PA | `codice_cig`, `codice_cup`, `id_documento_pa` (D27: per la norma) | E16 |
 
-Campi del cliente WinWaste lasciati a 4.4 perché servono solo al calcolo o al tracciato: codice e
+Campi del cliente del gestionale precedente lasciati a 4.4 perché servono solo al calcolo o al tracciato: codice e
 causale di ritenuta (`codriten`, tabella `RITENUTE`), "Ritenuta 0,5 %", dichiarazione d'intento,
 IVA per cassa, contropartite (`CLIFOR.cs:5202`, `:5444`, `:5642`, `:5893-5916`). Zona, categoria del
 cliente e black list restano fuori (non sono dati del contratto né della fattura).
@@ -576,7 +576,7 @@ usata (D13). Giorno valuta e mesi esclusi: seguito (fuori ambito).
 
 **D7. Esigibilità IVA a tre valori.** `IMMEDIATA`, `DIFFERITA`, `SCISSIONE` (split payment) sul
 cliente come predefinito e sul contratto come valore effettivo. Un campo solo perché sospensione e
-split si escludono (E10, `CLIFOR.cs:8632`). In WinWaste lo split sta solo sul cliente e il contratto
+split si escludono (E10, `CLIFOR.cs:8632`). Nel il gestionale precedente lo split sta solo sul cliente e il contratto
 ha "IVA sospesa S/N": qui il contratto può fissare anche la scissione, che copre i due casi senza
 un secondo campo. Nessun controllo incrociato col tipo di cliente (la PA non è riconoscibile dai dati
 che abbiamo).
@@ -594,10 +594,10 @@ che abbiamo).
 Messaggi: transizione non ammessa → 409 `CONTRATTO_CLIENTE_TRANSIZIONE_NON_AMMESSA` "Dallo stato
 <etichetta> non si passa a <etichetta>."; bozza senza condizione → 400 "Per attivare il contratto
 indica la condizione di pagamento."; bozza senza registro IVA → 400 "Per attivare il contratto indica
-il registro IVA." (E1, E19: in WinWaste sono obbligatori al salvataggio; qui lo sono per uscire dalla
+il registro IVA." (E1, E19: nel gestionale precedente sono obbligatori al salvataggio; qui lo sono per uscire dalla
 bozza, così il contratto si può preparare prima di aver configurato i registri). Annullo:
 `PATCH :id/stato { stato: 'ANNULLATO', versione, motivoAnnulloId?, motivo? }`; almeno uno dei due →
-400 "Indica il motivo dell'annullo." (regola 11 di WinWaste, `contratti.md` §5, resa generale perché
+400 "Indica il motivo dell'annullo." (regola 11 del gestionale precedente, `contratti.md` §5, resa generale perché
 senza motivo l'annullo non si ricostruisce); con il solo codice il testo `motivo_annullo` prende la
 descrizione della codifica (E29: codice e descrizione insieme); codifica non attiva o di altro genere
 → 400 "Il motivo di annullo scelto non esiste o è disattivato.". L'annullo salva `annullatoIl`.
@@ -653,7 +653,7 @@ data di fine."). `POST /contratti-clienti/proroga-scadenze { scadutiEntro, soloR
 true, ancheSospesi = false, clienteId?, categoriaId? }`: per tutti i contratti non eliminati, attivi
 (e sospesi se richiesto), con data di fine ≤ `scadutiEntro`, fine + 1 anno e `versione + 1`, in una
 transazione; risponde `{ prorogati: number }` e scrive **una** riga di audit con il conteggio e i
-filtri (E9: WinWaste filtra anche per categoria; con la data corretta dove WinWaste sbaglia il
+filtri (E9: il gestionale precedente filtra anche per categoria; con la data corretta dove il gestionale precedente sbaglia il
 29/02). Scrittura con `tx.$executeRaw` (`data_fine + interval '1 year'`) dentro la transazione con
 contesto: la RLS vale anche per il raw, e il `WHERE` ripete comunque `tenant_id`. Nessun job
 automatico. `codiceRinnovo` non cambia l'operazione: conta `rinnovoAutomatico` (D27).
@@ -662,7 +662,7 @@ automatico. `codiceRinnovo` non cambia l'operazione: conta `rinnovoAutomatico` (
 dialog propone `CC-<anno>-<NNN>` da `GET /contratti-clienti/prossimo-numero` (stesso schema di
 `Contract.nextContractNumber`, contando anche gli eliminati). Il numero di un contratto eliminato
 resta riservato (come 4.0 D3). Il progressivo per cliente "fino a 999" e la numerazione controllata
-(regola 09) di WinWaste non si portano: sono vincoli del suo modello a chiave `PRECOD+COD`. Per
+(regola 09) del gestionale precedente non si portano: sono vincoli del suo modello a chiave `PRECOD+COD`. Per
 l'import 3.8 la chiave d'origine si gestirà nello staging.
 
 **D13. Cancellazione e disattivazione.**
@@ -684,7 +684,7 @@ l'import 3.8 la chiave d'origine si gestirà nello staging.
   `<ENTITA>_IN_USO` "<Soggetto> è usato da clienti o contratti: disattivalo invece di eliminarlo."
   (soggetti: "La condizione di pagamento", "Il conto corrente", "La spesa", "Il registro IVA", "Il
   testo di fatturazione", "La codifica"; accordo di genere nel participio).
-- Allegato PDF: cancellazione fisica (WinWaste "Rimuovi alleg.", E27), anche a contratto annullato.
+- Allegato PDF: cancellazione fisica (gestionale precedente "Rimuovi alleg.", E27), anche a contratto annullato.
 
 **D14. Lock ottimistico.** Colonna `versione INTEGER NOT NULL DEFAULT 1` (CHECK ≥ 1) su
 `condizioni_pagamento`, `conti_correnti`, `spese_accessorie`, `registri_iva`, `testi_fatturazione`,
@@ -781,7 +781,7 @@ sede predefinita non si disattiva, e `DittaDto.ruoli` ha `clienteId` e `agenteId
 `SedeNonValidaPerRuoloError` accettano `'cliente'` e `'agente'`; con Q4 la regola del privato diventa
 "produttore o cliente" (`MESSAGGIO_PRIVATO_SOLO_PRODUTTORE` → "Un privato senza partita IVA può
 essere solo produttore o cliente.", stesso testo nel frontend `identificativo-fiscale.ts:19`).
-L'agente privato senza P.IVA **non** è ammesso: in WinWaste è un fornitore (E21), che fattura le
+L'agente privato senza P.IVA **non** è ammesso: nel gestionale precedente è un fornitore (E21), che fattura le
 provvigioni. Nessun'altra modifica al registry.
 
 **D19. RLS e privilegi.** Undici tabelle con `tenant_id`, RLS `ENABLE` + `FORCE`,
@@ -805,8 +805,8 @@ sceglie un'anagrafica nel dialog del cliente e in quello del contratto ha accant
 selezionato solo se il campo non è bloccato, Esc del sub-dialog che non chiude il dialog esterno.
 Lo schema è scritto **una volta** in `fe/features/clienti/aggiunta-in-linea.ts` (Task 20) e usato da
 tutti i dialog. Per categoria, tipo e motivo di annullo basta la descrizione (codice proposto, come F4
-di WinWaste, E25). Il contratto sceglie il cliente esistente con un autocomplete e, con "Nuovo
-cliente", lo crea in sovrapposizione (più comodo di WinWaste, E14, e senza rischi). Il frontend non
+del gestionale precedente, E25). Il contratto sceglie il cliente esistente con un autocomplete e, con "Nuovo
+cliente", lo crea in sovrapposizione (più comodo del gestionale precedente, E14, e senza rischi). Il frontend non
 replica regole: abilita campi e pulsanti da `modificabili`, `eliminabile`, `transizioni`,
 `rinnovabile` della vista.
 
@@ -826,7 +826,7 @@ contratto (E21). Le provvigioni sono di 4.2 (E22); il loro calcolo e la tabella 
 maturate di 4.4.
 
 **D23. Spese accessorie (spese di incasso e bollo).** Una tabella `spese_accessorie` per i due tipi
-della tabella `[SPESE]` di WinWaste (E18): `tipo` enum `INCASSO` (`S`, "spese bancarie") | `BOLLO`
+della tabella `[SPESE]` del gestionale precedente (E18): `tipo` enum `INCASSO` (`S`, "spese bancarie") | `BOLLO`
 (`E`, "bollo su esenzione"), `codice` VarChar(10) unico per `(tenant, tipo)`, `descrizione`
 VarChar(100) obbligatoria, `importo` Decimal(10,2) ≥ 0 obbligatorio ("L'importo deve essere un numero
 non negativo con al massimo due decimali."; in API stringa `^\d{1,8}(\.\d{1,2})?$`), `attiva`,
@@ -837,7 +837,7 @@ dei conti. Il cliente e il contratto scelgono `speseIncassoId` (tipo `INCASSO`) 
 **D24. Registri IVA sezionali.** Tabella `registri_iva` (solo vendite: è l'unico tipo che serve al
 contratto, E19): `codice` VarChar(2) `^[0-9]{2}$` 01-99 unico per azienda ("Il codice del registro IVA
 è di due cifre, da 01 a 99."), `descrizione` VarChar(60) obbligatoria, `ricevuteSplit` Boolean
-default false (il registro delle ricevute split payment, che WinWaste prende dalla configurazione),
+default false (il registro delle ricevute split payment, che il gestionale precedente prende dalla configurazione),
 `attivo`, `versione`. Sul cliente e sul contratto si sceglie un registro attivo con `ricevuteSplit =
 false` ("Il registro IVA scelto non esiste o è disattivato." / "Il registro delle ricevute split
 payment non si usa per le fatture del contratto.", E19). Protocollo, serie e numerazione delle
@@ -849,10 +849,10 @@ fatturazione ha da 1 a 16 righe di al massimo 60 caratteri."; righe vuote in cod
 `versione`. La stampa in fattura è di 4.4; il dialog del contratto mostra le righe del testo scelto.
 
 **D26. Codifiche del contratto (categorie, tipi, motivi di annullo).** Una tabella
-`codifiche_contratto` per tre elenchi di codice e descrizione che WinWaste tiene in tabelle di
+`codifiche_contratto` per tre elenchi di codice e descrizione che il gestionale precedente tiene in tabelle di
 categorie per tipo (E25, E29): `genere` enum `CATEGORIA` | `TIPO` | `MOTIVO_ANNULLO`, `codice`
 VarChar(3) `[A-Za-z0-9]{1,3}` unico per `(tenant, genere)`, `descrizione` VarChar(60) obbligatoria
-(WinWaste: 40 per categoria e tipo, 60 per il motivo), `attiva`, `versione`. **Creazione in linea**
+(gestionale precedente: 40 per categoria e tipo, 60 per il motivo), `attiva`, `versione`. **Creazione in linea**
 come F4: `POST` senza `codice` → il servizio assegna il primo codice numerico libero `001`-`999` del
 genere (funzione pura `primoCodiceLibero(usati)`; oltre → 400 "Non si possono creare più di 999
 codici per questo elenco."), con un nuovo tentativo su P2002 (due operatori nello stesso istante).
@@ -866,7 +866,7 @@ Categoria e tipo filtrano elenco e proroga (D11, D17) e in 4.4 l'elaborazione de
 | `sogliaDal` | Date? | solo con soglia → "La data di inizio controllo soglia richiede la soglia massima." |
 | `sogliaImporto` | Decimal(12,2)? | > 0 → "La soglia massima deve essere un importo positivo con al massimo due decimali." Il controllo sul fatturato (F8 "Controllo soglia massima", E28) è di 4.4 |
 | `sogliaIvaEsclusa` | Boolean, default false | senza soglia → normalizzato a false |
-| `commessa` | VarChar(12)? | `[A-Za-z0-9._/-]{1,12}` → "La commessa può contenere al massimo 12 caratteri fra lettere, cifre, punto, barra, trattino e trattino basso." Testo libero: l'anagrafica delle commesse di WinWaste è una personalizzazione ECOER nei `listini` `G%` (E29) |
+| `commessa` | VarChar(12)? | `[A-Za-z0-9._/-]{1,12}` → "La commessa può contenere al massimo 12 caratteri fra lettere, cifre, punto, barra, trattino e trattino basso." Testo libero: l'anagrafica delle commesse del gestionale precedente è una personalizzazione ECOER nei `listini` `G%` (E29) |
 | `validitaQuantita`, `validitaUnita` | Int?, VarChar(1)? | entrambi o nessuno → "Indica sia la durata sia l'unità della validità."; 1-999 → "La durata della validità va da 1 a 999."; unità `A` Anni, `S` Semestri, `M` Mesi, `G` Giorni (E29). Informativo: non calcola la data di fine |
 | `codiceRinnovo` | VarChar(1)? | `S`, `N` (E29; `O` non portato, Q8); `S` → `rinnovoAutomatico = true`, `N` → `false` (`Contratti.cs:5423-5433`). Etichette: Sì, No |
 | `incrementoIstat` | Boolean, default false | l'aggiornamento dei prezzi ISTAT (F12, `frmaggprezziistat`) è di 4.2 |
@@ -876,7 +876,7 @@ Categoria e tipo filtrano elenco e proroga (D11, D17) e in 4.4 l'elaborazione de
 | `codiceCup` | VarChar(15)? | 15 alfanumerici → "Il CUP deve avere 15 caratteri alfanumerici." |
 | `idDocumentoPa` | VarChar(20)? | numero del contratto/ordine della PA, obbligatorio se c'è CIG o CUP → "Con CIG o CUP indica anche il riferimento del documento della PA (contratto, convenzione o ordine)." |
 
-In WinWaste i campi di `C3` 9-17 si compilano solo con la regola 11 (E29); qui sono sempre
+Nel gestionale precedente i campi di `C3` 9-17 si compilano solo con la regola 11 (E29); qui sono sempre
 disponibili e **mai obbligatori**: gli obblighi della regola 11 sono configurazione di
 un'installazione (E17, fuori ambito).
 
@@ -892,7 +892,7 @@ di tipo T" arriva con gli addebiti in 4.2; l'effetto in fatturazione (fatture ag
 numero }` e `allegati: number`.
 
 **D29. Allegati PDF del contratto.** Tabella `allegati_contratto_cliente` (E27): `contratto_id`,
-`posizione` 1|2 (i due file di WinWaste), `nome_file` VarChar(255), `mime_type` sempre
+`posizione` 1|2 (i due file del gestionale precedente), `nome_file` VarChar(255), `mime_type` sempre
 `application/pdf`, `dimensione_byte` ≤ 4 MiB, `sha256`, `contenuto` `BYTEA`, `caricato_da`,
 `created_at`; `unique (contratto_id, posizione)`. Stesso modello di conservazione delle pese (4.8a Q3:
 nel database, magic bytes verificati con `riconosciTipoFile`, ammesso solo `application/pdf` →
@@ -1098,7 +1098,7 @@ export function tipoDestinatario(codice: string | null): 'PA' | 'IMPRESA' | 'NES
   - `tipoDestinatario`: `'UFE1AB'` → PA, `'ABC1234'` → IMPRESA, `'0000000'` e `null` → NESSUNO.
 - [ ] **Step 3:** `npx jest -w 2 src/domain/clienti`: FAIL (moduli assenti).
 - [ ] **Step 4: implementare.** Commento di testa: cosa decide, le regole di D3 con il rimando alle
-  evidenze E10-E12, E23 (fonte WinWaste) e alla FatturaPA, perché il valore non compare mai nei
+  evidenze E10-E12, E23 (fonte del gestionale precedente) e alla FatturaPA, perché il valore non compare mai nei
   messaggi, perché i decimali sono stringhe. IBAN: tabella delle lunghezze almeno per IT, SM, VA, DE,
   FR, ES, AT, CH, GB (altre: 15-34), mod-97 con aritmetica a blocchi (niente `BigInt` obbligatorio).
   I riferimenti (`…Id`) qui si normalizzano soltanto: esistenza, stato e tipo li controlla il servizio.
@@ -1190,7 +1190,7 @@ export function motivoRegistroNonUsabile(r: { attivo: boolean; ricevuteSplit: bo
   disattivato, ricevute split → messaggi di D24, attivo normale → null).
 - [ ] **Step 2:** FAIL.
 - [ ] **Step 3: implementare.** Commento di testa di ciascun file: la decisione (D21, D23, D24), la
-  fonte WinWaste (E18-E20), cosa resta a 4.4 (aliquota e contropartita delle spese, protocollo dei
+  fonte del gestionale precedente (E18-E20), cosa resta a 4.4 (aliquota e contropartita delle spese, protocollo dei
   registri, ABI/CAB).
 - [ ] **Step 4:** PASS, eslint degli otto file, `tsc`.
 - [ ] **Step 5: commit**
@@ -1224,7 +1224,7 @@ export function primoCodiceLibero(usati: readonly string[]): string | null   // 
   numerici ignorati (`['A','001']` → `'002'`), `'001'..'999'` usati → null.
 - [ ] **Step 2:** FAIL.
 - [ ] **Step 3: implementare.** Commento di testa con D25/D26 e la fonte (E24, E25, E29: F4 di
-  WinWaste, "codice maggiore di 999").
+  gestionale precedente, "codice maggiore di 999").
 - [ ] **Step 4:** PASS, eslint, `tsc`.
 - [ ] **Step 5: commit**
   `git commit -m "feat(clienti): regole pure di testi di fatturazione e codifiche del contratto" -- <i quattro file>`
@@ -2080,7 +2080,7 @@ disattiva, elimina. Riusati in linea dai Task 24-26.
 
 **Interfaces (Produces):** come il Task 21; `CodificaDialogComponent` con `@Input() genere` e modalità
 **rapida** (`@Input() rapida = false`: solo la descrizione, il codice lo propone
-`prossimoCodice`, come F4 di WinWaste, E25).
+`prossimoCodice`, come F4 del gestionale precedente, E25).
 
 - [ ] **Step 1: test che falliscono.** Registri: `codice di una cifra completato a due`; `badge
   "Ricevute split"`; `409 "non può diventare il registro delle ricevute split": toast`. Testi:
@@ -2323,17 +2323,17 @@ del cliente); 25 prima di 26 e 27.
   soglia massima (F8); dichiarazione d'intento del cliente e sua esclusione; IVA per cassa; fatture
   aggiuntive dei contratti allegati; filtri dell'elaborazione per categoria e tipo: **4.4**; emissione
   SDI: **4.5**.
-- **Import di clienti, agenti, contratti e listini da WinWaste** (`CLIFOR`, `CONTRATTI`, `[SPESE]`,
+- **Import di clienti, agenti, contratti e listini dal gestionale precedente** (`CLIFOR`, `CONTRATTI`, `[SPESE]`,
   `[BANCHE]`, `[REGISTRI CONTABILI]`, `[TESTI DI FATTURAZIONE]`, categorie, codici d'origine, `C3`
   16 `ALTRO`): Fase 3 (3.3 per le anagrafiche, **3.8** per contratti e listini, dopo 4.1-4.3).
 - Contratti **fornitori** (`CONTRATTIFOR`) e **temporanei** come tabella a parte con
   `COPIADEFINITIVA` e numerazione `PREV` (la bozza ne copre l'uso, Q3).
 - Regole per installazione `ControlloRegole` 01/09/11 (obblighi di categoria, agente, stipula,
   validità, rinnovo, ISTAT, commessa; contratto annullato anche sospeso), numerazione controllata,
-  contratto 500, funzioni NICA (`\D\`, sconti, Zucchetti) e anagrafica delle commesse ECOER (E17, E29,
+  contratto 500, funzioni del fornitore (`\D\`, sconti, Zucchetti) e anagrafica delle commesse ECOER (E17, E29,
   E30).
 - Giorno valuta e mesi esclusi del pagamento, zona e categoria del cliente, black list (Q2).
 - Job automatico di rinnovo e avvisi di scadenza dei contratti cliente nel `deadline-checker` (Q5).
 - Statistiche e stampe dei contratti (`STAMPCONTR`, `StatisticheContratti…`), calendario festivi (F7).
 - Collegamento del contratto produttore (`Contract`) al contratto cliente: modelli separati (D1).
-- Codice rinnovo `O` di WinWaste: **non portato** (Q8). L'import di 3.8 lo convertirà in `S`.
+- Codice rinnovo `O` del gestionale precedente: **non portato** (Q8). L'import di 3.8 lo convertirà in `S`.

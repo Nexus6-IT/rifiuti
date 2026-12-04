@@ -13,7 +13,7 @@ import {
 } from './chiavi-legacy'
 import { ChiaveLegacyError } from './errori'
 
-// Forma delle chiavi: rapporto 04 §4.4 (`ditta|anno|TABELLA|COD`) e docs/schema-db-winwaste.md §2
+// Forma delle chiavi: rapporto 04 §4.4 (`ditta|anno|TABELLA|COD`) e docs/schema-db-legacy.md §2
 // (MOVIMENTI e FORMULARI: `COD int identity`; CLIFOR: PRECOD varchar(1) C/F + COD varchar(6);
 // UNITA LOCALI: PRECOD varchar(7) = soggetto, COD varchar(4) = unita', senza PK).
 

@@ -18,12 +18,12 @@
  *      anche con dati duplicati).
  *
  * Perche i carichi precedono gli scarichi nello stesso giorno (M13, per 4.6): uno scarico
- * del giorno D puo prendere un carico dello stesso giorno (WinWaste filtra
+ * del giorno D puo prendere un carico dello stesso giorno (il gestionale precedente filtra
  * `dtuk <= data dello scarico`, `giacenze.md` §3.1 punto 2). E una scelta di questa
  * funzione, non della norma: 4.6, che abbina davvero, la propone e l'utente puo correggerla
  * con l'override manuale; se 4.6 introduce l'ora del movimento, va aggiunta come criterio
  * fra (1) e (2). Le aperture si ordinano per data come gli altri carichi, non "sempre per
- * prime" come la G di WinWaste: in rifiuti l'apertura ha una data vera ("giorno dal quale
+ * prime" come la G del gestionale precedente: in rifiuti l'apertura ha una data vera ("giorno dal quale
  * la quantita e in deposito").
  *
  * `ordine` (M3): `anno * 1e7 + progressivo` per i movimenti, 0 per le aperture (le ordina

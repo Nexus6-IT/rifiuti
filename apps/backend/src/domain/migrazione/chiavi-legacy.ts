@@ -1,9 +1,9 @@
 import { ChiaveLegacyError } from './errori'
 
 /**
- * Chiavi legacy dei record importati da WinWaste. UNICO punto che le costruisce.
+ * Chiavi legacy dei record importati dal gestionale precedente. UNICO punto che le costruisce.
  *
- * Forma (piano Fase 3, D1; rapporto 04 §4.4; `docs/schema-db-winwaste.md` §2):
+ * Forma (piano Fase 3, D1; rapporto 04 §4.4; `docs/schema-db-legacy.md` §2):
  * - movimenti e FIR: `ditta|anno|TABELLA|COD` (un database per anno, quindi `COD` identity non e'
  *   unico fra anni; la ditta e' di 4 cifre, il nome del database e' `WW<ditta 4><anno 4>`);
  * - ditta anagrafica: `ditta|FISC|<partita IVA o codice fiscale>`;
@@ -23,7 +23,10 @@ const INT_MAX = 2147483647
 
 function verificaDitta(ditta: string): void {
   if (!/^[0-9]{4}$/.test(ditta)) {
-    throw new ChiaveLegacyError('DITTA_NON_VALIDA', "la ditta WinWaste e' di 4 cifre")
+    throw new ChiaveLegacyError(
+      'DITTA_NON_VALIDA',
+      "la ditta del gestionale precedente e' di 4 cifre"
+    )
   }
 }
 
@@ -118,7 +121,7 @@ export function chiaveAutomezzo(ditta: string, precod: string, cod: string): str
 }
 
 /**
- * Soggetto WinWaste della RIGA (C o F) per la chiave di una sede. UNICA regola, usata da `prepara`
+ * Soggetto del gestionale precedente della RIGA (C o F) per la chiave di una sede. UNICA regola, usata da `prepara`
  * (ANAGRAFICHE: sedi) e da chi deve riagganciare un riferimento `soggetto.unita'` a una sede
  * (FIR, registro): se divergessero, un PROD/SMAL punterebbe alla sede sbagliata senza errori.
  *  1. il PRECOD a 7 caratteri (`C000005`, `F000005`) porta gia' il C/F;
@@ -152,7 +155,7 @@ export function chiaveSedeDaSoggettoUnita(
 
 /**
  * Giacenza iniziale al taglio (I6): una per famiglia, `ditta|anno|GIACENZE|<registroId>|<cer 6 cifre>|<stato fisico>`.
- * Il registro e' quello di WasteFlow (piu' magazzini WinWaste possono confluire nello stesso registro,
+ * Il registro e' quello di WasteFlow (piu' magazzini del gestionale precedente possono confluire nello stesso registro,
  * e la famiglia e' unica per registro). Il CER e' sempre di sole cifre (l'asterisco lo decide il
  * catalogo al caricamento). Stato fisico assente = `-`. «GIACENZE» non e' un anno ne' C/F/MEZ.
  */

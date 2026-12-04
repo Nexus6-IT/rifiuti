@@ -80,10 +80,10 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       await owner.lottoImport.create({
         data: {
           tenantId: t,
-          importSource: 'WINWASTE',
+          importSource: 'LEGACY',
           archivio: 'WW00012026',
           ambito: 'ANAGRAFICHE',
-          formatoStaging: 'winwaste-staging/1',
+          formatoStaging: 'legacy-staging/1',
           hashStaging: 'a'.repeat(64),
           // un lotto per chiamata: per non violare l'unico degli IN_CORSO
           stato: 'COMPLETATO',
@@ -321,7 +321,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       const c = await contesto()
       const l = await lotto(c.t)
       const id = await tab.crea(c, {
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         legacyKey: chiave(),
         lottoImportId: l,
       })
@@ -329,7 +329,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       const righe = await owner.$queryRawUnsafe<{ id: string; import_source: string | null }[]>(
         `SELECT id::text AS id, import_source FROM ${tab.nome} WHERE id IN ('${id}', '${normale}')`
       )
-      expect(righe.find(r => r.id === id)?.import_source).toBe('WINWASTE')
+      expect(righe.find(r => r.id === id)?.import_source).toBe('LEGACY')
       expect(righe.find(r => r.id === normale)?.import_source).toBeNull()
     })
 
@@ -337,11 +337,11 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       const c = await contesto()
       const l = await lotto(c.t)
       const casi: Partial<Prov>[] = [
-        { importSource: 'WINWASTE' },
+        { importSource: 'LEGACY' },
         { legacyKey: chiave() },
         { lottoImportId: l },
-        { importSource: 'WINWASTE', legacyKey: chiave() },
-        { importSource: 'WINWASTE', lottoImportId: l },
+        { importSource: 'LEGACY', legacyKey: chiave() },
+        { importSource: 'LEGACY', lottoImportId: l },
       ]
       for (const prov of casi) {
         await expect(tab.crea(c, prov)).rejects.toThrow(new RegExp(`${tab.nome}_provenienza_check`))
@@ -362,7 +362,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
         `0001|${'x'.repeat(200)}`,
       ]) {
         await expect(
-          tab.crea(c, { importSource: 'WINWASTE', legacyKey, lottoImportId: l })
+          tab.crea(c, { importSource: 'LEGACY', legacyKey, lottoImportId: l })
         ).rejects.toThrow(/provenienza_check|legacy_key|too long/)
       }
     })
@@ -373,11 +373,11 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       const la = await lotto(a.t)
       const lb = await lotto(b.t)
       const k = chiave()
-      await tab.crea(a, { importSource: 'WINWASTE', legacyKey: k, lottoImportId: la })
+      await tab.crea(a, { importSource: 'LEGACY', legacyKey: k, lottoImportId: la })
       await expect(
-        tab.crea(a, { importSource: 'WINWASTE', legacyKey: k, lottoImportId: la })
+        tab.crea(a, { importSource: 'LEGACY', legacyKey: k, lottoImportId: la })
       ).rejects.toThrow(/tenant_import_legacy_key|Unique constraint|unique/i)
-      await tab.crea(b, { importSource: 'WINWASTE', legacyKey: k, lottoImportId: lb })
+      await tab.crea(b, { importSource: 'LEGACY', legacyKey: k, lottoImportId: lb })
     })
 
     it('lotto di un altro tenant: FK composta', async () => {
@@ -385,7 +385,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       const b = await contesto()
       const lb = await lotto(b.t)
       await expect(
-        tab.crea(a, { importSource: 'WINWASTE', legacyKey: chiave(), lottoImportId: lb })
+        tab.crea(a, { importSource: 'LEGACY', legacyKey: chiave(), lottoImportId: lb })
       ).rejects.toThrow(/lotto_import_fkey|Foreign key/i)
     })
 
@@ -394,7 +394,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       const l = await lotto(c.t)
       const l2 = await lotto(c.t)
       const importata = await tab.crea(c, {
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         legacyKey: chiave(),
         lottoImportId: l,
       })
@@ -419,7 +419,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       // un record nato in WasteFlow non diventa «importato»
       await expect(
         owner.$executeRawUnsafe(
-          `UPDATE ${tab.nome} SET import_source = 'WINWASTE', legacy_key = '0001|2026|PROVA|888888', lotto_import_id = '${l}' WHERE id = '${normale}'`
+          `UPDATE ${tab.nome} SET import_source = 'LEGACY', legacy_key = '0001|2026|PROVA|888888', lotto_import_id = '${l}' WHERE id = '${normale}'`
         )
       ).rejects.toThrow(MSG)
       await expect(
@@ -433,7 +433,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
       const c = await contesto()
       const l = await lotto(c.t)
       const id = await tab.crea(c, {
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         legacyKey: chiave(),
         lottoImportId: l,
       })

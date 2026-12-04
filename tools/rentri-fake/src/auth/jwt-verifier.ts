@@ -42,9 +42,9 @@ export type EsitoVerifica = { valido: true; soggetto: string } | { valido: false
 
 // Algoritmi ammessi per il JWT self-issued: RS256 ed ES256, nient'altro (ne'
 // PS256 ne' none). Prima era solo RS256, citando ModI ID_AUTH_REST_02, ma la
-// prova viene da WinWaste: in produzione sceglie ES256 quando la chiave del
+// prova viene dal gestionale precedente: in produzione sceglie ES256 quando la chiave del
 // certificato RENTRI e' ECC (docs/rentri/01-autenticazione-e-firma.md di
-// WinWaste, righe 40-86). Che la regola AgID ammetta davvero ES256 va
+// gestionale precedente, righe 40-86). Che la regola AgID ammetta davvero ES256 va
 // verificato sull'ambiente demo: finche' non lo e', questa e' un'ipotesi
 // ricavata da un client reale, non dal testo della specifica. ES256 richiede
 // la firma JWS in formato IEEE P1363 (r||s): la DER viene rifiutata da jose.

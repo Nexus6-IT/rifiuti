@@ -187,7 +187,7 @@ describe('PreparatoreConou', () => {
     expect(preparatore.selezione).toEqual({ tipo: 'MARCATI', consorzio: 'CONOU' })
   })
 
-  it('il periodo deve stare nello stesso anno (come WinWaste)', () => {
+  it('il periodo deve stare nello stesso anno (come il gestionale precedente)', () => {
     const r = { consorzio: 'CONOU', unitaLocaleId: 'u', da: '2026-12-01', a: '2027-01-31' }
     expect(preparatore.validaRichiesta(r)).toHaveLength(1)
     expect(preparatore.validaRichiesta({ ...r, a: '2026-12-31' })).toEqual([])
@@ -272,7 +272,7 @@ describe('PreparatoreConou', () => {
     expect(codici(p)).toEqual([])
     expect(p.dati.righe[0]).toMatchObject({
       causale: 'B',
-      // Come WinWaste: la ragione sociale resta quella del detentore.
+      // Come il gestionale precedente: la ragione sociale resta quella del detentore.
       ragioneSociale: 'OFFICINA ROSSI SRL',
       indirizzo: 'PIAZZA DUOMO',
       civico: '1',

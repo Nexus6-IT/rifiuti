@@ -1,5 +1,5 @@
 /**
- * Riconciliazione di un import WinWaste (piano import 3.6, I8): tipi del rapporto di destinazione e
+ * Riconciliazione di un import dal gestionale precedente (piano import 3.6, I8): tipi del rapporto di destinazione e
  * dei sei confronti. Dominio puro: nessuna dipendenza da Prisma o NestJS. Mai valori personali nei
  * rapporti: solo codici, conteggi, totali e identificativi tecnici.
  */

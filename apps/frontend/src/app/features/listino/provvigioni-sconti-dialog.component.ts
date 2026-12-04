@@ -23,7 +23,7 @@ import { ListinoService } from './listino.service'
 import { leggiCascata } from '../../shared/utils/numero-modificabile'
 import { OPZIONI_TIPO_PROVVIGIONE } from './vocabolario-listino'
 
-/** Regola di WinWaste: il backend la rifiuta con questo testo (anche senza campo). */
+/** Regola del gestionale precedente: il backend la rifiuta con questo testo (anche senza campo). */
 const MESSAGGIO_ENTRAMBI_SCONTI = 'Specificare entrambi gli sconti.'
 
 type Azione = 'PROVVIGIONE' | 'SCONTO'

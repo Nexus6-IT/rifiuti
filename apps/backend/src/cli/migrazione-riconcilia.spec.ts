@@ -13,7 +13,7 @@ const L = 'AAAAAAAA-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const base = ['--tenant', T, '--rapporto-sorgente', '/r/sorgente.json']
 
 const sorgenteValida = {
-  formato: 'winwaste-rapporto-sorgente/1',
+  formato: 'legacy-rapporto-sorgente/1',
   archivio: 'WW00012026',
   confronto1: { movimentiPerOper: [], formulariPerStato: [] },
   confronto2: { righe: [] },

@@ -1,14 +1,14 @@
 /**
  * Codici IVA delle vendite (4.2a, D3): regole pure.
  *
- * Il codice e' quello di `[ESENZIONI]` di WinWaste ("22", "10", "N61"...): da 1 a 3 lettere o
+ * Il codice e' quello di `[ESENZIONI]` del gestionale precedente ("22", "10", "N61"...): da 1 a 3 lettere o
  * cifre. L'aliquota e' una stringa decimale 0-100 con al massimo due decimali, mai `number`.
  *
  * FatturaPA: con aliquota zero l'elemento `Natura` e' obbligatorio, con aliquota diversa da zero
  * e' vietato. Si ammettono solo i valori con il dettaglio (N2.1, N3.2...): le nature generiche
  * `N2` e `N3` sono state scartate dallo SDI dal 2021, quindi non si accettano.
  *
- * Solo vendite: il codice di IVA indetraibile di WinWaste (E8) non si porta, perche' nella
+ * Solo vendite: il codice di IVA indetraibile del gestionale precedente (E8) non si porta, perche' nella
  * fattura attiva non esiste una quota indetraibile da esporre.
  */
 import { validaCodiceTabella } from '../clienti/codice-tabella'

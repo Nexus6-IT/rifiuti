@@ -13,7 +13,7 @@ le annotazioni **vigenti**. In più la versione 2 dell'hash dell'annotazione,
 concatenato per registro e anno, con una verifica della catena.
 
 **Fonti.**
-- Roadmap `C:\Progetti\winwaste\docs\roadmap-fase2-parita-registro.md` §F2-3
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-3
   (decisione 2026-10-24: rettifica su anno già presentato al MUD consentita come
   nuova annotazione, con avviso esplicito).
 - Contratto RENTRI `docs/contracts/rentri/dati-registri.yaml`: rettifica e
@@ -23,7 +23,7 @@ concatenato per registro e anno, con una verifica della catena.
   (`:809-818`): per questo ogni correzione conserva anche il riferimento alla
   **radice** della catena (R1). Come F2-9 userà radice o predecessore lo deciderà
   F2-9.
-- WinWaste `movimenti.md` §3.6: cancellazione logica, "non è possibile cancellare
+- gestionale precedente `movimenti.md` §3.6: cancellazione logica, "non è possibile cancellare
   carichi già scaricati", `darettificare='A'` verso RENTRI.
 
 **Stato di partenza (master `6310d40`, verificato dalla revisione).**
@@ -145,7 +145,7 @@ concatenato per registro e anno, con una verifica della catena.
   - **avviso** (non blocco) se `minimo_dopo < -0,0005` e
     `minimo_dopo < minimo_prima - 0,0005` (ordine delle date incoerente).
   Annullare un carico già interamente scaricato è quindi bloccato (la
-  "cancellazione di carichi già scaricati" di WinWaste); spostarne la data dopo lo
+  "cancellazione di carichi già scaricati" del gestionale precedente); spostarne la data dopo lo
   scarico dà un avviso. Limite dichiarato: con uno storico già negativo il
   confronto sul minimo globale può lasciar passare senza avviso un peggioramento
   in un altro giorno.

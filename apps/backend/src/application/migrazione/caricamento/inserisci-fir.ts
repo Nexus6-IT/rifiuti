@@ -1,8 +1,8 @@
 /**
- * Fase `fir` (ambito FIR, pezzo I5): scrittura di un blocco di FIR cartacei/vidimati da WinWaste.
+ * Fase `fir` (ambito FIR, pezzo I5): scrittura di un blocco di FIR cartacei/vidimati dal gestionale precedente.
  * SQL parametrizzato; `ON CONFLICT` sul solo bersaglio della chiave legacy, cosi' un conflitto su un
  * ALTRO unico (`firs_tenant_id_fir_number_key`: stesso numero gia' in azienda) fa FALLIRE il blocco
- * invece di sparire. `firNumber` e' quello di WinWaste, mai rinominato.
+ * invece di sparire. `firNumber` e' quello del gestionale precedente, mai rinominato.
  *
  * Il FIR importato nasce SEMPRE `bloccato_invio` (trigger `firs_blocco_invio_importati`): non viene
  * mai trasmesso a RENTRI finche' la riconciliazione non e' chiusa (3.6). Nessun legame RENTRI:
@@ -114,7 +114,7 @@ class Risolutore {
     if (parte.dittaId !== null) return parte.dittaId
     const [r] = await this.tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "ditte"
-      WHERE "tenant_id" = ${this.tenantId}::uuid AND "import_source" = 'WINWASTE'
+      WHERE "tenant_id" = ${this.tenantId}::uuid AND "import_source" = 'LEGACY'
         AND "legacy_key" = ${parte.dittaKey}`
     if (!r) throw new RiferimentoNonRisoltoError('ditta')
     return r.id
@@ -135,7 +135,7 @@ class Risolutore {
       }>
     >`SELECT "id", "via", "civico", "cap", "comune", "provincia" FROM "sedi_ditte"
       WHERE "tenant_id" = ${this.tenantId}::uuid AND "ditta_id" = ${dittaId}::uuid
-        AND "import_source" = 'WINWASTE' AND "legacy_key" = ${chiave}`
+        AND "import_source" = 'LEGACY' AND "legacy_key" = ${chiave}`
     if (!s) throw new RiferimentoNonRisoltoError('sede')
     const v = { id: s.id, dittaId, indirizzo: indirizzoDi(s) }
     this.sediPerChiave.set(k, v)
@@ -236,7 +236,7 @@ export const inserisciFir: InserisciBlocco<RecordFir> = async (
          ${r.operazione}::"waste_operation_type", ${r.dataTrasporto}::date::timestamp,
          ${r.dataFine}::date::timestamp,
          true, ${MOTIVO_BLOCCO_FIR_IMPORTATO},
-         'WINWASTE', ${r.legacyKey}, ${c.lottoId}::uuid, now())
+         'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid, now())
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
       RETURNING "id"`

@@ -104,7 +104,7 @@ function scriviElenchi(
     for (const v of voci) uscita.errore(`${codice} ${v}`)
     if (codice === 'FIR_IN_VIAGGIO_SENZA_PESO')
       uscita.errore(
-        'completare i FIR in WinWaste prima dell estrazione, poi rifare staging e pacchetto'
+        'completare i FIR nel gestionale precedente prima dell estrazione, poi rifare staging e pacchetto'
       )
   }
 }

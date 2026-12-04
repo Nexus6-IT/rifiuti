@@ -2,15 +2,15 @@
  * Scadenze degli addebiti fissi (D14, E19): regole pure.
  *
  * Una riga di tipo `F` ha fino a 12 scadenze `giorno/mese/anno`; `anno` nullo = "ogni anno" (il
- * `??` di WinWaste). Il "periodo scadenze" dice a quale periodo si riferisce ogni scadenza
+ * `??` del gestionale precedente). Il "periodo scadenze" dice a quale periodo si riferisce ogni scadenza
  * (`MP` 1 mese posticipato, `BA` 2 mesi anticipato, ... `DP` 24 mesi posticipato) oppure che si
  * tratta di una scadenza extra (`XA` aggiuntiva, `XD` detrazione, `YC` nota di credito) con un
  * periodo "dal ... al ..." scritto a parte.
  *
- * Fonti WinWaste (`ADDEBCON.cs`): `calcaut` (calendario automatico), `forma` (giorno che manca nel
+ * Fonti del gestionale precedente (`ADDEBCON.cs`): `calcaut` (calendario automatico), `forma` (giorno che manca nel
  * mese = ultimo giorno del mese), `CalcolaPeriodoScadenza`, `ScadenzaDaFatturare`.
  * Differenza dichiarata: con l'anno esplicito `calendarioAutomatico` usa i giorni reali del mese
- * (29/02 negli anni bisestili); WinWaste usava sempre 28. Con anno vuoto resta 28, perche' la data
+ * (29/02 negli anni bisestili); il gestionale precedente usava sempre 28. Con anno vuoto resta 28, perche' la data
  * vale in ogni anno.
  *
  * Il servizio NON rifiuta scadenze fuori dal contratto (D14): `scadenzeNelPeriodo` le esclude al
@@ -55,7 +55,7 @@ const MAX_SCADENZE = 12
 const ANNO_MIN = 1900
 const ANNO_MAX = 2999
 
-/** Mesi coperti da ogni periodo ordinario (`periodoscadenza` di WinWaste). */
+/** Mesi coperti da ogni periodo ordinario (`periodoscadenza` del gestionale precedente). */
 const MESI_PERIODO: Readonly<Record<string, number>> = {
   M: 1,
   B: 2,

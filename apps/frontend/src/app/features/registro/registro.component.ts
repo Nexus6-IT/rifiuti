@@ -1160,7 +1160,7 @@ function fineGiornata(d: Date): Date {
               formControlName="motivo"
               rows="3"
               maxlength="500"
-              placeholder="Es. migrazione da WinWaste: ultimo movimento trasmesso il n. 811"
+              placeholder="Es. migrazione dal gestionale precedente: ultimo movimento trasmesso il n. 811"
               aria-required="true"
               [class.p-invalid]="errorProgressivo('motivo')"
               [attr.aria-invalid]="errorProgressivo('motivo') ? true : null"

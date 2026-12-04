@@ -68,7 +68,7 @@ export interface IndirizzoDati {
   tipo?: string
   /** Nome della via, 1-100 caratteri. */
   nome?: string
-  /** Numero civico: l'XSD ammette 10 caratteri, qui 5 come WinWaste (`Civico` troncato a 5). */
+  /** Numero civico: l'XSD ammette 10 caratteri, qui 5 come il gestionale precedente (`Civico` troncato a 5). */
   civico?: string
   /** Cinque cifre. */
   cap?: string

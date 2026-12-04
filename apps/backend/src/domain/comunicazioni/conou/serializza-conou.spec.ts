@@ -116,7 +116,7 @@ describe('TracciatoConou: golden sintetico (D15)', () => {
     expect(golden.includes(0xc3)).toBe(false)
   })
 
-  it('3. la tabella di layout coincide con il JSON copiato dal documento WinWaste', () => {
+  it('3. la tabella di layout coincide con il JSON copiato dal documento del gestionale precedente', () => {
     expect(
       LAYOUT_CONOU.map(c => ({ campo: c.nome, offset: c.offset + 1, lunghezza: c.lunghezza }))
     ).toEqual(campi)
@@ -131,7 +131,7 @@ describe('TracciatoConou: forma del file', () => {
       estensione: 'txt',
       contentType: 'text/plain; charset=windows-1252',
       codifica: 'windows-1252',
-      affidabilita: 'RICAVATO_WINWASTE',
+      affidabilita: 'RICAVATO_LEGACY',
     })
   })
   it('ogni riga ha 299 caratteri e finisce in CRLF, senza intestazione ne totale', () => {

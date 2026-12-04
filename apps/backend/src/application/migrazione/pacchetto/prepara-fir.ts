@@ -1,6 +1,6 @@
 /**
  * `migrazione:prepara`, ambito FIR (I5): FORMULARI (+ AUTOMEZZI per la targa, XRENTRIFIRTRASMESSI per
- * l'IDRENTRI) -> fasi `fir` (cartacei e vidimati da WinWaste) e `fir-digitali` (solo elenco). Pura:
+ * l'IDRENTRI) -> fasi `fir` (cartacei e vidimati dal gestionale precedente) e `fir-digitali` (solo elenco). Pura:
  * niente Prisma ne' NestJS, gira sulla workstation.
  *
  * REGOLE (piano I5, T1-T3):
@@ -25,10 +25,10 @@ import {
   chiaveSedeDaSoggettoUnita,
   chiaveSoggetto,
 } from '../../../domain/migrazione/chiavi-legacy'
-import { esRimorchio, normalizzaTarga } from '../../../domain/migrazione/winwaste/anagrafica'
-import { deduciStatoFir } from '../../../domain/migrazione/winwaste/fir'
-import { RecordFormulario } from '../../../domain/migrazione/winwaste/record'
-import { SoggettoMovimento } from '../../../domain/migrazione/winwaste/soggetto'
+import { esRimorchio, normalizzaTarga } from '../../../domain/migrazione/legacy/anagrafica'
+import { deduciStatoFir } from '../../../domain/migrazione/legacy/fir'
+import { RecordFormulario } from '../../../domain/migrazione/legacy/record'
+import { SoggettoMovimento } from '../../../domain/migrazione/legacy/soggetto'
 import { ElementoLettura, StagingAperto } from '../staging/lettore-staging'
 import { parsaFormulari } from '../staging/parser/formulari'
 import { sorgenteDa } from '../staging/parser/scarti'
@@ -47,7 +47,7 @@ export type CodiceAvvisoFir =
 export interface RisultatoFir {
   readonly fir: readonly RecordFir[]
   readonly firDigitali: readonly RecordFirDigitale[]
-  /** FIR senza peso a destino (in viaggio al taglio): bloccanti, da completare in WinWaste. */
+  /** FIR senza peso a destino (in viaggio al taglio): bloccanti, da completare nel gestionale precedente. */
   readonly firSenzaPeso: readonly RecordFirSenzaPeso[]
   /** Codici di scarto dei FIR (e quelli del parser di FORMULARI), con la tabella. */
   readonly scarti: ReadonlyArray<VoceConteggio<string>>
@@ -215,7 +215,7 @@ export async function preparaFir(
       })
       continue
     }
-    // 4. cartacei e vidimati da WinWaste
+    // 4. cartacei e vidimati dal gestionale precedente
     const data = rec.dataDocumento ?? rec.data
     if (data === null) {
       scarti.conta('FORMULARI', 'DATA_ASSENTE')
@@ -228,7 +228,7 @@ export async function preparaFir(
     const netto = rec.nettoKg === null ? null : Math.round(rec.nettoKg * 100) / 100
     // FIR senza peso a destino (tipicamente in viaggio al taglio): NON si importa e NON si scarta in
     // silenzio. E' un BLOCCANTE del caricamento (decisione di Graziano, 20/11): va completato in
-    // WinWaste prima dell'estrazione. `firs.quantity` e' NOT NULL e l'aggregato rifiuta <= 0.
+    // Il gestionale precedente prima dell'estrazione. `firs.quantity` e' NOT NULL e l'aggregato rifiuta <= 0.
     if (netto === null || netto <= 0) {
       let produttoreKey: string | null = null
       if (rec.produttore) {

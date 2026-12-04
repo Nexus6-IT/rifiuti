@@ -4,12 +4,12 @@ import { ManifestStaging, PATTERN_ARCHIVIO } from '../staging/manifest'
 import { scriviStaging, TabellaDaScrivere } from '../staging/scrittore-staging'
 
 /**
- * Estrazione da SQL Server verso lo staging `winwaste-staging/1`.
+ * Estrazione da SQL Server verso lo staging `legacy-staging/1`.
  *
  * Questo modulo e' il NUCLEO senza dipendenze (nessun driver SQL Server): sa
  * costruire le query di lettura, ridurre ogni valore a stringa o `null`,
  * rifiutare un login che puo' scrivere, oscurare i segreti e scrivere lo
- * staging. Il driver (`mssql`) sta SOLO nel tool `tools/import-winwaste`, che
+ * staging. Il driver (`mssql`) sta SOLO nel tool `tools/import-legacy`, che
  * implementa `SorgenteSql`; il nucleo si prova sempre con una sorgente finta.
  *
  * Regole:
@@ -72,7 +72,7 @@ export interface SorgenteSql {
 
 /**
  * Impronta dello schema trovato: SHA-256 di `tabella|colonna|tipo` per ogni colonna estratta, nell'ordine
- * del catalogo. Due archivi con lo stesso schema danno la stessa impronta; una versione di WinWaste che
+ * del catalogo. Due archivi con lo stesso schema danno la stessa impronta; una versione del gestionale precedente che
  * cambia le colonne la cambia.
  */
 export function improntaSchema(
@@ -280,7 +280,7 @@ export async function estraiStaging(
       ditta,
       anno: Number(anno),
       estrattoIl: opzioni.estrattoIl ?? new Date().toISOString(),
-      estrattore: opzioni.estrattore ?? { nome: 'import-winwaste', versione: '1' },
+      estrattore: opzioni.estrattore ?? { nome: 'import-legacy', versione: '1' },
       origine: { ...info, improntaSchema: improntaSchema(schema) },
     },
     tabelle,

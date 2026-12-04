@@ -780,7 +780,7 @@ export function validaRiga(d: DatiRiga, contesto: { contrattoAllegato: boolean }
   }
   if (ammessi.has('prezzoSpeciale')) {
     if (d.prezzoSpeciale) {
-      // WinWaste (ADDEBCON.cs:8723) vieta solo l'importo del minimo con il prezzo speciale, non il
+      // gestionale precedente (ADDEBCON.cs:8723) vieta solo l'importo del minimo con il prezzo speciale, non il
       // flag "per categoria" (XX), che salva comunque (:9263, :10855): qui il flag resta ammesso.
       const delleFasce = new Set(
         validaScaglioni(d.scaglioni, { conCondizioni: !vuoto(d.condizioniRiferite) })
@@ -819,7 +819,7 @@ export function validaRiga(d: DatiRiga, contesto: { contrattoAllegato: boolean }
     e('notaUsoInterno', 'La nota per uso interno non può superare 45 caratteri.')
   }
 
-  // Scadenze dei fissi (D14). Il periodo e' facoltativo: in WinWaste "Periodo scadenze non
+  // Scadenze dei fissi (D14). Il periodo e' facoltativo: nel gestionale precedente "Periodo scadenze non
   // specificato" scatta solo con la regola 11 (ADDEBCON.cs:10395-10413); senza periodo le
   // scadenze restano valide ma non hanno una competenza (`periodoCompetenza` richiede il periodo).
   if (famiglia === 'FISSO') {

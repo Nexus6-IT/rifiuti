@@ -1,6 +1,6 @@
 # Confutazione Fase 0, giro 1: esito e correzioni applicate
 
-Data: 2026-10-21. Rapporti di ingresso: `giro-1-codice.md` (G1-C-xx) e `giro-1-dominio.md` (G1-D-xx). Piani corretti nel worktree `C:\Progetti\rifiuti-wt-fase0`, branch `fix/fase0-confronto-winwaste`:
+Data: 2026-10-21. Rapporti di ingresso: `giro-1-codice.md` (G1-C-xx) e `giro-1-dominio.md` (G1-D-xx). Piani corretti nel worktree `C:\Progetti\rifiuti-wt-fase0`, branch `fix/fase0-confronto-legacy`:
 
 - A: `docs/superpowers/plans/2026-10-21-fase0-a-mud.md`
 - C: `docs/superpowers/plans/2026-10-21-fase0-c-integrita-registro-fir.md`

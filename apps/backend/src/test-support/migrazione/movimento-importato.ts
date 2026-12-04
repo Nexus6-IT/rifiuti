@@ -25,10 +25,10 @@ export async function lottoDiProva(
   const lotto = await owner.lottoImport.create({
     data: {
       tenantId,
-      importSource: 'WINWASTE',
+      importSource: 'LEGACY',
       archivio,
       ambito: 'REGISTRO',
-      formatoStaging: 'winwaste-staging/1',
+      formatoStaging: 'legacy-staging/1',
       hashStaging: 'a'.repeat(64),
     },
   })
@@ -56,7 +56,7 @@ export async function creaMovimentoImportato(
         wastePhysicalState: 'Solido',
         quantity: 10,
         unit: 'KG',
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         legacyKey: `0001|2026|MOVIMENTI|${++chiaveN}-${progressivo}`,
         lottoImportId: az.lottoId,
         ...extra,

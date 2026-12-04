@@ -5,7 +5,7 @@
 import { PacchettoError } from './errori-pacchetto'
 
 export const FORMATO_PACCHETTO = 'wasteflow-pacchetto/1'
-export const IMPORT_SOURCE_WINWASTE = 'WINWASTE'
+export const IMPORT_SOURCE_LEGACY = 'LEGACY'
 export const NOME_MANIFEST = 'manifest.json'
 export const NOME_MAPPA = 'mappa-import.json'
 
@@ -24,7 +24,7 @@ export interface FilePacchetto {
 
 export interface ManifestPacchetto {
   readonly formato: typeof FORMATO_PACCHETTO
-  readonly importSource: typeof IMPORT_SOURCE_WINWASTE
+  readonly importSource: typeof IMPORT_SOURCE_LEGACY
   /** `WW<ditta4><anno4>`. */
   readonly archivio: string
   /** SHA-256 del `manifest.json` dello staging d'origine. */
@@ -54,7 +54,7 @@ export function validaManifestPacchetto(json: unknown): ManifestPacchetto {
   if (m.formato !== FORMATO_PACCHETTO) {
     throw new PacchettoError('FORMATO_SCONOSCIUTO', `formato diverso da ${FORMATO_PACCHETTO}`)
   }
-  if (m.importSource !== IMPORT_SOURCE_WINWASTE) nonValido('importSource non ammesso')
+  if (m.importSource !== IMPORT_SOURCE_LEGACY) nonValido('importSource non ammesso')
   if (typeof m.archivio !== 'string' || !/^WW\d{8}$/.test(m.archivio))
     nonValido('archivio non valido')
   if (typeof m.hashStaging !== 'string' || !PATTERN_SHA256.test(m.hashStaging))
@@ -95,7 +95,7 @@ export function validaManifestPacchetto(json: unknown): ManifestPacchetto {
   })
   return {
     formato: FORMATO_PACCHETTO,
-    importSource: IMPORT_SOURCE_WINWASTE,
+    importSource: IMPORT_SOURCE_LEGACY,
     archivio: m.archivio,
     hashStaging: m.hashStaging,
     hashMappa: m.hashMappa,

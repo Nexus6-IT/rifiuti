@@ -2,7 +2,7 @@
  * Registri IVA sezionali delle vendite (D24, 4.1a): regole pure.
  *
  * Solo il tipo che serve al contratto (E19): codice di due cifre 01-99 e un flag
- * `ricevuteSplit` per il registro delle ricevute di split payment, che WinWaste prende dalla
+ * `ricevuteSplit` per il registro delle ricevute di split payment, che il gestionale precedente prende dalla
  * configurazione e che non si usa per le fatture del contratto.
  *
  * Resta a 4.4/4.5: protocollo, serie e numerazione delle fatture.

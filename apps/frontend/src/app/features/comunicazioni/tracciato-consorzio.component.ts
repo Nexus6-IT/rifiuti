@@ -306,7 +306,7 @@ export class TracciatoConsorzioComponent implements OnChanges {
       key: this.consorzio,
       header: 'Segna come inviata',
       message: verifica
-        ? `Il tracciato di «${c.nomeFile}» e ricavato da WinWaste e non e stato confermato con un file reale. Confermi di aver verificato che il consorzio accetta questo file?`
+        ? `Il tracciato di «${c.nomeFile}» e ricostruito senza specifica ufficiale e non e stato confermato con un file reale. Confermi di aver verificato che il consorzio accetta questo file?`
         : `Confermi di aver inviato «${c.nomeFile}»?`,
       acceptLabel: verifica
         ? 'Ho verificato che il consorzio accetta questo file'

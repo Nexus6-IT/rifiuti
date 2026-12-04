@@ -1,8 +1,8 @@
-import { RecordRenRegistrazione } from '../../../../domain/migrazione/winwaste/record'
+import { RecordRenRegistrazione } from '../../../../domain/migrazione/legacy/record'
 import { EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
- * Parser minimo di `RENregistrazioni` (`docs/rentri/03-aggancio-a-winwaste.md`
+ * Parser minimo di `RENregistrazioni` (`docs/rentri/03-aggancio-a-legacy.md`
  * §3.1; schema reale: 95 colonne, PK `REGISTRO+PROTOCOLLO`, legame col
  * movimento `CODMOVIMENTO` + `ANNOMOVIMENTO`). Serve solo al confronto 5
  * (registrazioni gia' trasmesse a RENTRI): legge la chiave, `XSEINVIATO` e

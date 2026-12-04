@@ -364,7 +364,14 @@ describe('Registro per sede — Postgres reale, ruolo wasteflow_app', () => {
     const regA = az.registroDi('Sede A')
     const regB = az.registroDi('Sede B')
     const impostato = await nelTenant(az.tenantId, () =>
-      progressivi.imposta(az.tenantId, ANNO, 500, 'Migrazione da WinWaste', userId, regA)
+      progressivi.imposta(
+        az.tenantId,
+        ANNO,
+        500,
+        'Migrazione dal gestionale precedente',
+        userId,
+        regA
+      )
     )
     expect(impostato).toEqual({ anno: ANNO, primoProgressivo: 500, registroId: regA })
 

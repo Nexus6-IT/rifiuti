@@ -1,6 +1,6 @@
 # Confutazione Fase 0, giro 1: dominio, rischio ed esercizio
 
-Refuter 2, 2026-10-21. Piani esaminati: A (MUD), C (integrità registro e FIR), D (esercizio), sul branch `fix/fase0-confronto-winwaste`. Lavoro in sola lettura: nessun test, build o accesso al server.
+Refuter 2, 2026-10-21. Piani esaminati: A (MUD), C (integrità registro e FIR), D (esercizio), sul branch `fix/fase0-confronto-legacy`. Lavoro in sola lettura: nessun test, build o accesso al server.
 
 Le gravità sono BLOCCANTE (da correggere prima di eseguire il piano), IMPORTANTE, MINORE e DECISIONE (scelta di prodotto per Graziano).
 

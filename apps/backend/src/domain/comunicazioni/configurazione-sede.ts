@@ -48,9 +48,9 @@ export interface ConfigurazioneOrso {
 export interface ConfigurazioneOrr {
   tipoImpianto?: TipoImpiantoOrr
   autorizzazioneImpiantoId?: string
-  /** L'`atec00` di WinWaste: ATECO del produttore mancante scritto come zeri. */
+  /** L'`atec00` del gestionale precedente: ATECO del produttore mancante scritto come zeri. */
   atecoProduttoreMancanteComeZero: boolean
-  /** Il `sino` di WinWaste: usa le autorizzazioni predefinite. */
+  /** Il `sino` del gestionale precedente: usa le autorizzazioni predefinite. */
   usaAutorizzazioniPredefinite: boolean
 }
 
@@ -69,7 +69,7 @@ export function configurazionePredefinita<C extends ConsorzioConfigurabile>(
 ): ConfigurazionePerConsorzio[C] {
   const p: ConfigurazionePerConsorzio = {
     CONOU: { predefinitiPerCer: {} },
-    // INFERENZA (WinWaste, 14/11): campagna `00` senza descrizione se la sede non ne indica una.
+    // INFERENZA (gestionale precedente, 14/11): campagna `00` senza descrizione se la sede non ne indica una.
     COBAT: { campagnaPredefinita: { codice: '00', descrizione: '' }, pgfPerCer: {} },
     ORSO: { modalita: 'NORMALE' },
     ORR: { atecoProduttoreMancanteComeZero: false, usaAutorizzazioniPredefinite: false },

@@ -1,7 +1,7 @@
 /**
- * Dati di un record del file COBAT (`Movcob.txt`, struct `cob` di WinWaste), uno per movimento.
+ * Dati di un record del file COBAT (`Movcob.txt`, struct `cob` del gestionale precedente), uno per movimento.
  * Tutto e' gia' risolto dal preparatore: il serializzatore non legge il database e non decide
- * nulla. Date `AAAA-MM-GG`; `codreg` e' la lettera di WinWaste (`regioni-istat.ts`).
+ * nulla. Date `AAAA-MM-GG`; `codreg` e' la lettera del gestionale precedente (`regioni-istat.ts`).
  */
 
 /** Blocco «sede legale» (p, t, s): descr, regione, via, CAP, ISTAT, localita, recapiti, CF, civico, legale rappresentante. */

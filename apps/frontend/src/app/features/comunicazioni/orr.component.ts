@@ -312,7 +312,7 @@ interface SedeScelta {
                     [severity]="c.stato === 'INVIATA' ? 'success' : 'info'"
                   ></p-tag>
                   <span
-                    *ngIf="c.affidabilita === 'RICAVATO_WINWASTE'"
+                    *ngIf="c.affidabilita === 'RICAVATO_LEGACY'"
                     class="ml-2"
                     data-testid="orr-storico-da-confermare"
                     >Da confermare</span
@@ -514,11 +514,11 @@ export class OrrComponent implements OnInit {
     })
   }
 
-  /** Il tracciato e' ricavato da WinWaste: la conferma di verifica e' esplicita (Q2). */
+  /** Il tracciato e' ricostruito senza specifica ufficiale: la conferma di verifica e' esplicita (Q2). */
   confermaInviata(c: ComunicazioneOrr): void {
     this.conferma.confirm({
       header: 'Segna come inviata',
-      message: `Ho verificato che il consorzio accetta questo file («${c.nomeFile}»). Il tracciato è ricavato da WinWaste e non è stato confermato con un file reale: segnalo come inviato solo dopo averlo caricato sul portale.`,
+      message: `Ho verificato che il consorzio accetta questo file («${c.nomeFile}»). Il tracciato è ricostruito senza specifica ufficiale e non è stato confermato con un file reale: segnalo come inviato solo dopo averlo caricato sul portale.`,
       acceptLabel: 'Ho verificato, segna inviata',
       rejectLabel: 'Annulla',
       defaultFocus: 'reject',

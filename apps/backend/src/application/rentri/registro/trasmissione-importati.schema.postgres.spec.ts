@@ -56,10 +56,10 @@ describe("Fase 3 (3.1): blocco all'invio dei movimenti importati — Postgres re
     const lotto = await owner.lottoImport.create({
       data: {
         tenantId: t.id,
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         archivio: 'WW00012026',
         ambito: 'REGISTRO',
-        formatoStaging: 'winwaste-staging/1',
+        formatoStaging: 'legacy-staging/1',
         hashStaging: 'b'.repeat(64),
       },
     })
@@ -80,7 +80,7 @@ describe("Fase 3 (3.1): blocco all'invio dei movimenti importati — Postgres re
     unit: 'KG' as const,
     ...(importato
       ? {
-          importSource: 'WINWASTE',
+          importSource: 'LEGACY',
           legacyKey: `0001|2026|MOVIMENTI|${++chiaveN}`,
           lottoImportId: az.lottoId,
         }

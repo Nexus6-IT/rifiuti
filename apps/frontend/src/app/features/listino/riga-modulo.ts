@@ -223,7 +223,7 @@ export class RigaForm {
   /**
    * Il campo vale per la famiglia scelta (`CAMPI_PER_FAMIGLIA`) e per le due regole fra campi:
    * la provvigione non c'è nelle detrazioni e negli anticipi (`$D`, `$R`) e, con il prezzo
-   * speciale, l'importo del minimo si disabilita. `minimoPerCategoria` resta ammesso (WinWaste).
+   * speciale, l'importo del minimo si disabilita. `minimoPerCategoria` resta ammesso (gestionale precedente).
    */
   abilitato(campo: CampoRiga): boolean {
     const f = this.famiglia()

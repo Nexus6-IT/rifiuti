@@ -17,14 +17,14 @@ usano la registrazione, la rettifica, il MUD, l'elenco del registro e il fronten
 Nessun movimento esistente viene riscritto; il MUD degli anni passati non cambia.
 
 **Fonti.**
-- Roadmap `C:\Progetti\winwaste\docs\roadmap-fase2-parita-registro.md` §F2-5 (catalogo
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-5 (catalogo
   globale + personalizzazioni, validità per non cambiare il MUD retroattivamente,
   automatismi dei gestori esclusi) e §3 regola 4 (tabella globale senza `tenant_id`, sola
   lettura per il ruolo applicativo; tabella aziendale con `tenant_id` NOT NULL e policy).
-- WinWaste `C:\Progetti\winwaste\docs\movimenti.md` §2.3 (`[CAUSALI RIFIUTI]`: `TIP`,
+- gestionale precedente `<cartella-analisi>\docs\movimenti.md` §2.3 (`[CAUSALI RIFIUTI]`: `TIP`,
   `OPE`, `MUD`, `AVANZ`...), §2.4 (`OPER` 10-52, ≥ 60 esclusi), §3.2 (`AVANZ`: automatismi
   da gestore, fuori ambito).
-- WinWaste `C:\Progetti\winwaste\docs\rentri\03-aggancio-a-winwaste.md` §3.1: `OPER` →
+- gestionale precedente `<cartella-analisi>\docs\rentri\03-aggancio-a-legacy.md` §3.1: `OPER` →
   causale RENTRI (`10` → `DT`/C; `11` → `aT`/S; `12`/`28` → `DT` + `aT`; `DT` diventa `NP`
   per le operazioni da gestore, `RE` se il luogo di produzione è esterno; `oper < '60'`).
 - Contratto RENTRI `docs/contracts/rentri/dati-registri.yaml:2844-2855` (`CausaliOperazione`:
@@ -175,12 +175,12 @@ Nessun movimento esistente viene riscritto; il MUD degli anni passati non cambia
 
   Motivazioni (da riportare come commento SQL accanto alle righe):
   - `DT` per la produzione nell'unità locale (contratto: "prodotto o detenuto nell'unità
-    locale"; WinWaste `OPER 10` → `DT`/C).
+    locale"; gestionale precedente `OPER 10` → `DT`/C).
   - `T*` per la ricezione da terzi (contratto: "ricevuto da terzi"), **da confermare**
     prima di F2-9: per un produttore puro un rifiuto proprio prodotto altrove (cantiere,
     manutenzione) e portato nell'unità locale è `RE` ("prodotto al di fuori dell'unità
     locale"), e `INGRESSO_ESTERNO` oggi copre entrambi i casi.
-  - NULL per `RECUPERO_PARZIALE`: il caso "nuovo produttore" (`NP`) è plausibile (WinWaste
+  - NULL per `RECUPERO_PARZIALE`: il caso "nuovo produttore" (`NP`) è plausibile (gestionale precedente
     trasforma `DT` in `NP` per le operazioni da gestore), ma non è certo per chi non è un
     impianto autorizzato; F2-9 lo segnalerà come non trasmissibile finché non è deciso.
   - `aT` per i quattro scarichi `AVVIATO`: il MUD di oggi li tratta tutti come consegna a
@@ -419,7 +419,7 @@ Nessun movimento esistente viene riscritto; il MUD degli anni passati non cambia
   correzione (`{ movimento, avvisi }`) portano `causaleDescrizione`** (M8).
 - **C12. Classe di giacenza: nessuna colonna.** La roadmap la cita nell'obiettivo, ma oggi
   ogni CARICO aumenta e ogni SCARICO diminuisce la giacenza a prescindere dalla causale, e
-  le classi di WinWaste (`T`, `R`, `D`, `X`, `movimenti.md` §2.6) servono a deposito
+  le classi del gestionale precedente (`T`, `R`, `D`, `X`, `movimenti.md` §2.6) servono a deposito
   temporaneo per età (F2-6) e a stoccaggi da gestore (Fase 4). Il verso basta; una classe
   si aggiungerà quando un pezzo la userà.
 - **C13. API** (controller nuovo `src/api/registro/causali-registro.controller.ts`,
@@ -848,7 +848,7 @@ Dopo T7b: verifica manuale di C15 dopo il deploy.
 
 - **Trasferimenti fra sedi** (decisione 2026-10-24: possibili da F2-5 in poi): pezzo
   dedicato subito dopo F2-5 (scarico da un registro e carico in un altro dell'azienda,
-  WinWaste `OPER` 15/16/24/26 e byte 31 di `AVANZ`).
+  gestionale precedente `OPER` 15/16/24/26 e byte 31 di `AVANZ`).
 - **Automatismi da gestore** (`AVANZ`: carico automatico dei prodotti, master/dettaglio,
   produttori percentuali, carico in stoccaggio dopo trattamento, `($$PARTENZA$$)`):
   Fase 4. Anche le classi di giacenza (C12).

@@ -9,7 +9,7 @@
 
 ## 0. TL;DR
 
-1. **Le funzionalità di compliance RENTRI sono ormai "table stakes"**: tutti i competitor (da Rifiutoo a WinWaste a QuiRifiutiPro al long-tail) offrono vidimazione xFIR, registri, MUD automatico, conservazione a norma. WasteFlow ha l'**architettura e il client RENTRI reale "pronto a connettersi"**, ma alcuni tasselli di compliance **mancano ancora** (conservazione AgID, download IV copia, giacenze/deposito temporaneo, verifica Albo Gestori, firma xFIR-conforme). **Questi sono i gap bloccanti per essere vendibili.**
+1. **Le funzionalità di compliance RENTRI sono ormai "table stakes"**: tutti i competitor (da Rifiutoo al gestionale concorrente a QuiRifiutiPro al long-tail) offrono vidimazione xFIR, registri, MUD automatico, conservazione a norma. WasteFlow ha l'**architettura e il client RENTRI reale "pronto a connettersi"**, ma alcuni tasselli di compliance **mancano ancora** (conservazione AgID, download IV copia, giacenze/deposito temporaneo, verifica Albo Gestori, firma xFIR-conforme). **Questi sono i gap bloccanti per essere vendibili.**
 2. **Il segmento "consulenti multi-società"** (beachhead scelto) è **già presidiato** da Rifiutoo, QuiRifiutiPro, RifiutiGuru, Ecosolve. WasteFlow ha un vantaggio architetturale non comune (RBAC+ABAC granulare, permessi temporanei, tenant switching), ma deve **rifinire la console consulente** e batterli su **pricing trasparente** e **assenza di cap volumetrici**.
 3. **Dove quasi nessuno è arrivato (white space):** **AI** (suggeritore EER, OCR, anomaly detection, assistente normativo RAG) — quasi assente nel mercato italiano; **ESG/CO₂ derivata dal dato RENTRI** — gap netto e miglior rapporto impatto/sforzo; **pricing trasparente self-service** — solo QuiRifiutiPro pubblica i prezzi.
 4. **Da NON inseguire:** marketplace di simbiosi (Sfridoo già posizionata, network effect) e IoT/hardware proprietario (capitale + certificazioni) → semmai **integrare via API**, non costruire.
@@ -61,7 +61,7 @@ consulente** e pricing page (frontend), contratti Fase 2, hardening/CI-CD/deploy
 
 | Competitor | Posizionamento | Deployment | Note ownership |
 |---|---|---|---|
-| **WinWaste.Net** (NICA) | Leader enterprise filiera completa, 2.500+ clienti, ~400k FIR | On-prem/ibrido (no SaaS multi-tenant puro) | Gruppo **Zucchetti** (2018) |
+| **gestionale concorrente**  | Leader enterprise filiera completa, 2.500+ clienti, ~400k FIR | On-prem/ibrido (no SaaS multi-tenant puro) | Gruppo **Zucchetti** (2018) |
 | **Rifiutoo** (Sfridoo) | Challenger cloud per produttori + consulenti | SaaS cloud | Ingresso nel capitale di **Zucchetti Ambiente** (feb 2026) |
 | **TeamSystem Waste / Waste 360** | Verticale dentro grande vendor ERP | SaaS cloud | Ecosistema **TeamSystem** |
 | **QuiRifiutiPro** (Buffetti) | Entry-level, self-service, consulenti | SaaS cloud | Canale **Buffetti** |
@@ -74,7 +74,7 @@ consulente** e pricing page (frontend), contratti Fase 2, hardening/CI-CD/deploy
 
 Legenda: ✅ presente/maturo · 🟡 parziale/da completare · ❌ assente · ? non verificabile pubblicamente
 
-| Capacità | **WasteFlow (oggi)** | Rifiutoo | WinWaste | TeamSystem | QuiRifiutiPro | ECOS/Terranova | Long-tail |
+| Capacità | **WasteFlow (oggi)** | Rifiutoo | gestionale concorrente | TeamSystem | QuiRifiutiPro | ECOS/Terranova | Long-tail |
 |---|---|---|---|---|---|---|---|
 | RENTRI interop (vidimazione xFIR, trasmissione) | 🟡 client reale, non ancora live/certificato | ✅ | ✅ | ✅ (API) | ✅ | ✅ | ✅ |
 | Conservazione a norma AgID (10 anni) | ❌ | ✅ | ✅ | ✅ | ✅ | ? | ✅ (vari) |
@@ -132,7 +132,7 @@ Funzionalità che **(quasi) tutti i competitor hanno** e WasteFlow no / parziale
 
 ### 3.D — Vantaggi attuali di WasteFlow da valorizzare (non li hanno i competitor)
 - **IAM avanzato**: RBAC + ABAC policy engine + permessi temporanei con workflow + tenant switching tracciato → perfetto per consulenti con ruoli diversi su clienti diversi (nessun competitor lo documenta). *(Implementato.)*
-- **Architettura cloud-native moderna** (NestJS/Angular, DDD/CQRS) vs WinWaste legacy on-prem → time-to-value, zero-IT, UX.
+- **Architettura cloud-native moderna** (NestJS/Angular, DDD/CQRS) vs gestionale concorrente legacy on-prem → time-to-value, zero-IT, UX.
 
 > **Nota correttiva (2026-06-10):** la **gestione contratti** NON è un vantaggio attuale — è **solo pianificata** (spec dettagliata in `CONTRACT_MANAGEMENT_MODULE.md`, nessun codice/modello DB). I competitor diretti (Rifiutoo, QuiRifiutiPro, long-tail) ne sono per lo più **sprovvisti** → resta un **differenziatore potenziale forte, ma da costruire** (vedi G8 nel piano).
 

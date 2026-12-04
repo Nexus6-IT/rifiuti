@@ -46,10 +46,10 @@ describe('Fase 3 (3.1): FIR importati e job di ripresa — Postgres reale', () =
     const lotto = await prisma.lottoImport.create({
       data: {
         tenantId: t.id,
-        importSource: 'WINWASTE',
+        importSource: 'LEGACY',
         archivio: 'WW00012026',
         ambito: 'FIR',
-        formatoStaging: 'winwaste-staging/1',
+        formatoStaging: 'legacy-staging/1',
         hashStaging: 'd'.repeat(64),
       },
     })
@@ -88,7 +88,7 @@ describe('Fase 3 (3.1): FIR importati e job di ripresa — Postgres reale', () =
         rentriSyncAvviatoAt: opz.avviatoAt ?? null,
         ...(opz.importato
           ? {
-              importSource: 'WINWASTE',
+              importSource: 'LEGACY',
               legacyKey: `0001|2026|FORMULARI|${seme}${n}`,
               lottoImportId: az.lottoId,
               bloccatoInvio: true,
@@ -168,7 +168,7 @@ describe('Fase 3 (3.1): FIR importati e job di ripresa — Postgres reale', () =
     await repo.save(letto)
     const riga = await prisma.fIR.findUniqueOrThrow({ where: { id } })
     expect(riga.bloccatoInvio).toBe(true)
-    expect(riga.importSource).toBe('WINWASTE')
+    expect(riga.importSource).toBe('LEGACY')
   })
 
   it("Q5: un FIR riacquisito da RENTRI nasce legato e NON e' un import: non e' bloccato", async () => {

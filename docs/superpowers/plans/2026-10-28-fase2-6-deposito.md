@@ -15,21 +15,21 @@
 produzione) e per CER; i limiti di legge sono applicati come la norma li scrive (criterio
 temporale di **tre mesi di calendario** **oppure** quantitativo, a scelta del produttore; il
 quantitativo è **complessivo** del deposito, non per CER); le soglie sono configurabili per
-azienda e, facoltativamente, per registro; preavvisi ispirati a WinWaste; **solo avvisi, mai
+azienda e, facoltativamente, per registro; preavvisi ispirati al gestionale precedente; **solo avvisi, mai
 blocchi**. Le anomalie di giacenza impossibile si calcolano per registro. Nessun movimento
 viene riscritto; RENTRI e MUD non cambiano.
 
 **Fonti.**
-- Roadmap `C:\Progetti\winwaste\docs\roadmap-fase2-parita-registro.md` §F2-6 (FIFO puro in
+- Roadmap `<cartella-analisi>\docs\roadmap-fase2-parita-registro.md` §F2-6 (FIFO puro in
   lettura riusato da 4.6, soglie per azienda e sede, `registroId` nel `groupBy` delle
   anomalie, tabella `soglie_deposito_temporaneo` con valori predefiniti attuali, "meno
   allarmi falsi: va comunicato", magazzino fuori ambito) e §3 (regole RLS 1-3, 8; tabella
   F2-6 `tenant_id` NOT NULL).
-- `C:\Progetti\winwaste\docs\roadmap-fasi3-4-import-gestori.md` §5, 4.6: l'abbinamento
-  "riusa la funzione pura di FIFO calcolato in lettura di F2-6 come proposta"; WinWaste
+- `<cartella-analisi>\docs\roadmap-fasi3-4-import-gestori.md` §5, 4.6: l'abbinamento
+  "riusa la funzione pura di FIFO calcolato in lettura di F2-6 come proposta"; gestionale precedente
   ordina G (giacenze iniziali) → P (anno precedente) → C (anno) per data (`giacenze.md`
   §3.1 punto 4, §3.2) e abbina a righe (scarico, carico, quantità).
-- WinWaste `C:\Progetti\winwaste\docs\giacenze.md` §2.4 (`C4`: [0] tempo massimo gg, [1]
+- gestionale precedente `<cartella-analisi>\docs\giacenze.md` §2.4 (`C4`: [0] tempo massimo gg, [1]
   carico massimo kg, [3] preavviso giacenza **in kg**, [4] preavviso tempo **in giorni
   d'età**; `[DETTAGLI MAGAZZINI]` per CER) e §5.2 (tutti i limiti in kg, i m³ mai
   controllati; i limiti per CER solo nella pianificazione; **nessun controllo blocca**; i
@@ -247,11 +247,11 @@ che resta un **avviso**, e lo scrive nella pagina.
     (ultimo spareggio: l'ordine è totale e deterministico anche con dati duplicati).
     **Commento obbligatorio nel codice, per 4.6 (M13):** "Nello stesso giorno i carichi
     precedono gli scarichi: uno scarico del giorno D può prendere un carico dello stesso
-    giorno (WinWaste filtra `dtuk <= data dello scarico`, `giacenze.md` §3.1 punto 2). È una
+    giorno (il gestionale precedente filtra `dtuk <= data dello scarico`, `giacenze.md` §3.1 punto 2). È una
     scelta di questa funzione, non della norma: 4.6, che abbina davvero, la propone e
     l'utente può correggerla con l'override manuale; se 4.6 introduce l'ora del movimento,
     va aggiunta come criterio fra (1) e (2)." Le aperture si ordinano per `dataRiferimento`
-    come gli altri carichi, non "sempre per prime" come la G di WinWaste: in rifiuti
+    come gli altri carichi, non "sempre per prime" come la G del gestionale precedente: in rifiuti
     l'apertura ha una data vera ("giorno dal quale la quantità è in deposito").
   - **`ordine` e il suo prefisso (M3):** `anno * 1e7 + progressivo`. Il prefisso dell'anno
     serve perché il progressivo riparte ogni anno; il valore è confrontabile solo dentro lo
@@ -412,7 +412,7 @@ che resta un **avviso**, e lo scrive nella pagina.
   scegliere l'unità), quindi un controllo in m³ richiederebbe un peso specifico per ogni CER
   di ogni azienda; (b) non esiste nel sistema un peso specifico per CER affidabile: le
   integrazioni del MUD (`mud-integrazioni.ts:76-106`) ne raccolgono per anno e solo per
-  convertire unità non di massa in kg, e inventarli è vietato; (c) WinWaste fa lo stesso
+  convertire unità non di massa in kg, e inventarli è vietato; (c) il gestionale precedente fa lo stesso
   (tutti i limiti in kg, `giacenze.md` §5.2). Quindi: `kgMaxTotale`/`kgMaxPericolosi` sono "la
   quantità in kg che **per questa azienda** corrisponde a 30 m³ / 10 m³", campo `note` per
   scrivere la conversione; la pagina e i messaggi lo dicono sempre ("conversione indicata
@@ -429,14 +429,14 @@ che resta un **avviso**, e lo scrive nella pagina.
   fattore implicito). Preavvisi: 15 giorni prima della scadenza effettiva e 80% della soglia,
   valori di questo piano, modificabili, con 0 si spengono. Criterio `NON_SCELTO` = entrambi i
   controlli, come oggi.
-- **D7. Solo avvisi; preavvisi ispirati a WinWaste ma espressi diversamente (M9).** WinWaste
+- **D7. Solo avvisi; preavvisi ispirati al gestionale precedente ma espressi diversamente (M9).** gestionale precedente
   ha preavvisi in valori assoluti (`C4[3]` kg di giacenza, `C4[4]` età in giorni, per
   magazzino; `GMAXP`/`TMAXP` per CER) e li controlla solo nella pianificazione. Qui il
   preavviso è un **anticipo in giorni** sulla scadenza effettiva e una **percentuale** della
   soglia in kg, per registro, calcolati alla lettura: restano validi se l'azienda cambia le
   soglie. Nessun controllo del deposito entra nella registrazione, nella rettifica o nei FIR;
   nessun 4xx per una soglia superata; nessun job, nessuna notifica, nessuna mail
-  (`ControllaAvvisi` di WinWaste: seguito).
+  (`ControllaAvvisi` del gestionale precedente: seguito).
 - **D8. Lettore degli eventi.** File nuovo `src/application/giacenze/eventi-deposito.ts`:
   `leggiEventiDeposito(client, tenantId, { registroId? }): Promise<Map<string /* registroId
   */, Map<string /* chiaveConfrontoCer */, GruppoEventi>>>` con `GruppoEventi { cerCode
@@ -975,14 +975,14 @@ suite insieme.
 - **Abbinamento carichi-scarichi persistito (4.6)**: persistenza, override manuale, residuo
   per carico salvato, import di `RELAZ`; userà `calcolaFifo` e i suoi `abbinamenti` come
   proposta (ed eventualmente l'ora del movimento come criterio d'ordine, D1).
-- **Magazzino/posizione** (WinWaste `[MAGAZZINI RIFIUTI]`) e **limiti per CER**
+- **Magazzino/posizione** (gestionale precedente `[MAGAZZINI RIFIUTI]`) e **limiti per CER**
   (`[DETTAGLI MAGAZZINI]`): per i produttori si riconcilia per registro; per i gestori è
   Fase 4 (D12), insieme alla distinzione fra deposito temporaneo e stoccaggio R13/D15 (N7).
 - **Controllo in m³ (M10):** totali in m³ delle famiglie volumetriche (m³, litri) confrontati
   con i 30/10 m³ di legge, e conversione dei kg in m³ con un peso specifico per CER
   (eventualmente riusando i pesi specifici delle integrazioni del MUD).
-- **Avvisi pianificati** (mail o notifica in campanella, come `ControllaAvvisi` di WinWaste)
-  e **avviso alla registrazione** (WinWaste `C4[8]`): F2-6 resta in lettura.
+- **Avvisi pianificati** (mail o notifica in campanella, come `ControllaAvvisi` del gestionale precedente)
+  e **avviso alla registrazione** (gestionale precedente `C4[8]`): F2-6 resta in lettura.
 - **Verifica della condizione "quantità annua sotto il limite"** di N6 e della scelta del
   criterio per CER (N2): da decidere con un consulente ambientale prima di renderli più
   fini.

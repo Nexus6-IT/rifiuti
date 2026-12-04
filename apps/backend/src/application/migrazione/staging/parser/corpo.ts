@@ -1,17 +1,17 @@
-import { decodificaC4 } from '../../../../domain/migrazione/winwaste/c4'
-import { decodificaCer } from '../../../../domain/migrazione/winwaste/cer'
+import { decodificaC4 } from '../../../../domain/migrazione/legacy/c4'
+import { decodificaCer } from '../../../../domain/migrazione/legacy/cer'
 import { chiaveMovimento } from '../../../../domain/migrazione/chiavi-legacy'
 import {
   confrontaConDtuk,
   decodificaDatr,
-} from '../../../../domain/migrazione/winwaste/data-registrazione'
-import { decodificaDtuk } from '../../../../domain/migrazione/winwaste/dtuk'
-import { decodificaNumeroIt } from '../../../../domain/migrazione/winwaste/numero-it'
-import { decodificaOper } from '../../../../domain/migrazione/winwaste/oper'
-import { decodificaQuantita } from '../../../../domain/migrazione/winwaste/quantita'
-import { RecordCorpoComune } from '../../../../domain/migrazione/winwaste/record'
-import { decodificaRelaz } from '../../../../domain/migrazione/winwaste/relaz'
-import { decodificaSoggetto } from '../../../../domain/migrazione/winwaste/soggetto'
+} from '../../../../domain/migrazione/legacy/data-registrazione'
+import { decodificaDtuk } from '../../../../domain/migrazione/legacy/dtuk'
+import { decodificaNumeroIt } from '../../../../domain/migrazione/legacy/numero-it'
+import { decodificaOper } from '../../../../domain/migrazione/legacy/oper'
+import { decodificaQuantita } from '../../../../domain/migrazione/legacy/quantita'
+import { RecordCorpoComune } from '../../../../domain/migrazione/legacy/record'
+import { decodificaRelaz } from '../../../../domain/migrazione/legacy/relaz'
+import { decodificaSoggetto } from '../../../../domain/migrazione/legacy/soggetto'
 import { RigaGrezza } from '../lettore-staging'
 import { Anomalia, ContestoParser, raccogliGrezzo } from './scarti'
 

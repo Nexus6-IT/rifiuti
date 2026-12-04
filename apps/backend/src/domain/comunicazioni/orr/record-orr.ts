@@ -2,8 +2,8 @@ import { layout, type CampoLayoutPosizionato } from '../fisso/campo-fisso'
 import { LUNGHEZZA_RECORD_ORR, type AttivitaOrr } from './costanti'
 
 /**
- * Record O.R.R. (struct `xrec` di WinWaste, 718 caratteri compreso il CRLF) e tabella di layout.
- * I nomi dei campi sono quelli di WinWaste (`docs/comunicazioni-orr-campania.md` §5); gli offset
+ * Record O.R.R. (struct `xrec` del gestionale precedente, 718 caratteri compreso il CRLF) e tabella di layout.
+ * I nomi dei campi sono quelli del gestionale precedente (`docs/comunicazioni-orr-campania.md` §5); gli offset
  * si calcolano dal layout e un test li confronta con la tabella copiata dal documento (D15).
  */
 

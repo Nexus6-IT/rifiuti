@@ -166,7 +166,7 @@ describe('Pezzo I5 T4: non-trasmissione dei FIR caricati dal pacchetto — Postg
       await eseguiCli([...base, '--ambito', 'FIR', '--operatore', user.id], nulla, servizio)
     ).toBe(0)
     const firs = await owner.fIR.findMany({
-      where: { tenantId: t.id, importSource: 'WINWASTE' },
+      where: { tenantId: t.id, importSource: 'LEGACY' },
       select: { id: true, bloccatoInvio: true },
     })
     expect(firs).toHaveLength(3)
@@ -487,7 +487,7 @@ describe('Pezzo I5 T4: non-trasmissione dei FIR caricati dal pacchetto — Postg
       })
       // gli importati sono sempre e solo i 3 del pacchetto
       expect(
-        await owner.fIR.count({ where: { tenantId: az.tenantId, importSource: 'WINWASTE' } })
+        await owner.fIR.count({ where: { tenantId: az.tenantId, importSource: 'LEGACY' } })
       ).toBe(3)
 
       // seconda esecuzione: il numero e gia un FIR dell'azienda, RENTRI non si contatta piu
@@ -507,6 +507,6 @@ describe('Pezzo I5 T4: non-trasmissione dei FIR caricati dal pacchetto — Postg
     await repo.save(letto)
     const riga = await owner.fIR.findUniqueOrThrow({ where: { id: az.importati[0] } })
     expect(riga.bloccatoInvio).toBe(true)
-    expect(riga.importSource).toBe('WINWASTE')
+    expect(riga.importSource).toBe('LEGACY')
   })
 })

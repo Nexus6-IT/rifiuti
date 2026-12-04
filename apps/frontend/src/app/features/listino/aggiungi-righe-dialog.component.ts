@@ -21,7 +21,7 @@ import { ListinoService } from './listino.service'
 import { SceltaElencoOrigineComponent } from './scelta-elenco-origine.component'
 
 /**
- * Aggiungi righe da un altro elenco (F9/F7 di WinWaste): si sceglie l'elenco di origine, poi le
+ * Aggiungi righe da un altro elenco (F9/F7 del gestionale precedente): si sceglie l'elenco di origine, poi le
  * righe da ricopiare; il backend le aggiunge in coda saltando i duplicati e le righe che
  * violerebbero le regole di condizione, e restituisce i conteggi (R45). Le righe già nell'elenco di
  * arrivo non si tolgono mai. Stessi 409 e stessa regola di Esc del dialog di copia.

@@ -4,7 +4,7 @@
  *
  * Le parti si legano per chiave legacy dentro il blocco: la ditta e' quella con `dittaId` (aggancio
  * della mappa) oppure la ditta importata con quella chiave; la sede predefinita e il trasportatore
- * si leggono con `SELECT ... WHERE tenant_id AND import_source = 'WINWASTE' AND legacy_key`. Un
+ * si leggono con `SELECT ... WHERE tenant_id AND import_source = 'LEGACY' AND legacy_key`. Un
  * riferimento che non si risolve ferma il blocco (errore senza valori), mai una riga orfana.
  *
  * Un ruolo (produttore, trasportatore, destinatario) e' unico per ditta: se una ditta AGGANCIATA ha
@@ -45,7 +45,7 @@ async function idDitta(
   if (noto) return noto
   const [riga] = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT "id" FROM "ditte"
-    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'WINWASTE'
+    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'LEGACY'
       AND "legacy_key" = ${r.dittaKey}`
   if (!riga) throw new RiferimentoNonRisoltoError('ditta')
   cache.set(r.dittaKey, riga.id)
@@ -65,7 +65,7 @@ async function idSede(
   const [riga] = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT "id" FROM "sedi_ditte"
     WHERE "tenant_id" = ${tenantId}::uuid AND "ditta_id" = ${dittaId}::uuid
-      AND "import_source" = 'WINWASTE' AND "legacy_key" = ${sedeKey}`
+      AND "import_source" = 'LEGACY' AND "legacy_key" = ${sedeKey}`
   if (!riga) throw new RiferimentoNonRisoltoError('sede')
   cache.set(k, riga.id)
   return riga.id
@@ -87,7 +87,7 @@ export const inserisciSedi: InserisciBlocco<RecordSede> = async (
          "updated_at")
       VALUES
         (${c.tenantId}::uuid, ${dittaId}::uuid, ${r.denominazione}, ${r.via}, ${r.civico}, ${r.cap},
-         ${r.comune}, ${r.provincia}, ${r.telefono}, ${r.principale}, true, 'WINWASTE',
+         ${r.comune}, ${r.provincia}, ${r.telefono}, ${r.principale}, true, 'LEGACY',
          ${r.legacyKey}, ${c.lottoId}::uuid, now())
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
@@ -113,18 +113,18 @@ async function ruoloGiaPresente(
       ? await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "produttori"
           WHERE "tenant_id" = ${tenantId}::uuid AND "ditta_id" = ${dittaId}::uuid
-            AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ${legacyKey})
+            AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ${legacyKey})
           LIMIT 1`
       : tabella === 'trasportatori'
         ? await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "trasportatori"
           WHERE "tenant_id" = ${tenantId}::uuid AND "ditta_id" = ${dittaId}::uuid
-            AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ${legacyKey})
+            AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ${legacyKey})
           LIMIT 1`
         : await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "destinatari"
           WHERE "tenant_id" = ${tenantId}::uuid AND "ditta_id" = ${dittaId}::uuid
-            AND ("import_source" IS DISTINCT FROM 'WINWASTE' OR "legacy_key" <> ${legacyKey})
+            AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ${legacyKey})
           LIMIT 1`
   return righe.length > 0
 }
@@ -153,7 +153,7 @@ export const inserisciProduttori: InserisciBlocco<RecordProduttore> = async (tx,
       INSERT INTO "produttori"
         ("tenant_id", "ditta_id", "sede_id", "import_source", "legacy_key", "lotto_import_id",
          "updated_at")
-      VALUES (${c.tenantId}::uuid, ${rif.dittaId}::uuid, ${rif.sedeId}::uuid, 'WINWASTE',
+      VALUES (${c.tenantId}::uuid, ${rif.dittaId}::uuid, ${rif.sedeId}::uuid, 'LEGACY',
               ${r.legacyKey}, ${c.lottoId}::uuid, now())
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
@@ -179,7 +179,7 @@ export const inserisciTrasportatori: InserisciBlocco<RecordTrasportatore> = asyn
         ("tenant_id", "ditta_id", "sede_id", "numero_iscrizione", "scadenza_iscrizione",
          "import_source", "legacy_key", "lotto_import_id", "updated_at")
       VALUES (${c.tenantId}::uuid, ${rif.dittaId}::uuid, ${rif.sedeId}::uuid, ${r.numeroIscrizione},
-              ${r.scadenzaIscrizione}::date, 'WINWASTE', ${r.legacyKey}, ${c.lottoId}::uuid, now())
+              ${r.scadenzaIscrizione}::date, 'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid, now())
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
       RETURNING "id"`
@@ -200,7 +200,7 @@ export const inserisciDestinatari: InserisciBlocco<RecordDestinatario> = async (
         ("tenant_id", "ditta_id", "sede_id", "numero_autorizzazione", "scadenza_autorizzazione",
          "import_source", "legacy_key", "lotto_import_id", "updated_at")
       VALUES (${c.tenantId}::uuid, ${rif.dittaId}::uuid, ${rif.sedeId}::uuid,
-              ${r.numeroAutorizzazione}, ${r.scadenzaAutorizzazione}::date, 'WINWASTE',
+              ${r.numeroAutorizzazione}, ${r.scadenzaAutorizzazione}::date, 'LEGACY',
               ${r.legacyKey}, ${c.lottoId}::uuid, now())
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
@@ -223,13 +223,13 @@ export const inserisciAutomezzi: InserisciBlocco<RecordAutomezzo> = async (tx, r
       if (!trasportatori.has(r.trasportatoreKey)) {
         const [t] = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "trasportatori"
-          WHERE "tenant_id" = ${c.tenantId}::uuid AND "import_source" = 'WINWASTE'
+          WHERE "tenant_id" = ${c.tenantId}::uuid AND "import_source" = 'LEGACY'
             AND "legacy_key" = ${r.trasportatoreKey}`
         trasportatori.set(r.trasportatoreKey, t?.id ?? null)
       }
       trasportatoreId = trasportatori.get(r.trasportatoreKey) ?? null
     }
-    // La tara dell'anagrafica WinWaste e' DICHIARATA (non c'e' una pesata): il CHECK vuole insieme
+    // La tara dell'anagrafica del gestionale precedente e' DICHIARATA (non c'e' una pesata): il CHECK vuole insieme
     // kg, origine e data di aggiornamento.
     const esito = await tx.$queryRaw<Array<{ id: string }>>`
       INSERT INTO "automezzi"
@@ -239,7 +239,7 @@ export const inserisciAutomezzi: InserisciBlocco<RecordAutomezzo> = async (tx, r
         (${c.tenantId}::uuid, ${r.targa}, ${trasportatoreId}::uuid, ${r.taraKg}::numeric,
          CASE WHEN ${r.taraKg}::numeric IS NULL THEN NULL ELSE 'DICHIARATA'::"origine_tara" END,
          CASE WHEN ${r.taraKg}::numeric IS NULL THEN NULL ELSE now() END,
-         ${r.note}, ${creatoDa}::uuid, 'WINWASTE', ${r.legacyKey}, ${c.lottoId}::uuid, now())
+         ${r.note}, ${creatoDa}::uuid, 'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid, now())
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
       RETURNING "id"`

@@ -30,7 +30,7 @@ export interface AnteprimaFileOrr {
   attivita: AttivitaOrr
   tracciato: string
   versione: string
-  affidabilita: 'UFFICIALE' | 'RICAVATO_WINWASTE'
+  affidabilita: 'UFFICIALE' | 'RICAVATO_LEGACY'
   notaAffidabilita: string
   numeroRecord: number
   numeroMovimenti: number
@@ -60,7 +60,7 @@ export interface GeneraOrrRisposta {
 
 /** Avviso fisso mostrato sulla scheda (D8): il tracciato non e' stato verificato con l'ORGR. */
 export const AVVISO_TRACCIATO_ORR =
-  'Tracciato ricavato da WinWaste, da confermare con un file reale. Dal 2017 la Campania usa O.R.So.: verifica che l’Osservatorio accetti ancora questo file prima di caricarlo.'
+  'Tracciato ricostruito senza specifica ufficiale, da confermare con un file reale. Dal 2017 la Campania usa O.R.So.: verifica che l’Osservatorio accetti ancora questo file prima di caricarlo.'
 
 /** Primo e ultimo giorno di un intervallo di mesi interi `AAAA-MM-GG`. */
 export function periodoOrr(anno: number, meseDa: number, meseA: number): { da: string; a: string } {

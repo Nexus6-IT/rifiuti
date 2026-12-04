@@ -1,5 +1,5 @@
 // Tracciato del file TeamSystem a record fissi (4.4c, Task 30): posizione, lunghezza e tipo di ogni
-// campo dei due record, ricostruiti dall'export di WinWaste.NET. Descrizione campo per campo in
+// campo dei due record, ricostruiti dall'export del gestionale precedente. Descrizione campo per campo in
 // `riferimenti/TRACCIATO.md`. Un campo non valorizzato dall'export originale resta al valore di
 // riempimento del suo tipo (AN: spazi, NU: zeri).
 

@@ -39,10 +39,10 @@ describe('Fase 3 (3.1): lotti_import (Postgres reale)', () => {
 
   const campi = (t: string, o: Record<string, string> = {}): Record<string, string> => ({
     tenant_id: t,
-    import_source: 'WINWASTE',
+    import_source: 'LEGACY',
     archivio: 'WW00012026',
     ambito: 'ANAGRAFICHE',
-    formato_staging: 'winwaste-staging/1',
+    formato_staging: 'legacy-staging/1',
     hash_staging: HASH,
     updated_at: new Date().toISOString(),
     ...o,

@@ -1,17 +1,17 @@
-import { decodificaDataDocumento } from '../../../../domain/migrazione/winwaste/data-registrazione'
-import { decodificaDecimaleSql } from '../../../../domain/migrazione/winwaste/numero-it'
-import { confrontaConNumerici } from '../../../../domain/migrazione/winwaste/quantita'
+import { decodificaDataDocumento } from '../../../../domain/migrazione/legacy/data-registrazione'
+import { decodificaDecimaleSql } from '../../../../domain/migrazione/legacy/numero-it'
+import { confrontaConNumerici } from '../../../../domain/migrazione/legacy/quantita'
 import {
   RecordFormulario,
   SerieFormulario,
   StatoFormulario,
-} from '../../../../domain/migrazione/winwaste/record'
+} from '../../../../domain/migrazione/legacy/record'
 import { COLONNE_CORPO_RICHIESTE, decodificaCorpo } from './corpo'
 import { Anomalia, ContestoParser, EsitoParser, parsaTabella, SorgenteRighe } from './scarti'
 
 /**
  * Parser di `FORMULARI` (`docs/formulari.md` §2.1-2.3, schema reale in
- * `docs/schema-db-winwaste.md` §6): stesse 101 colonne di `MOVIMENTI` ma
+ * `docs/schema-db-legacy.md` §6): stesse 101 colonne di `MOVIMENTI` ma
  * `STATO` varchar(1), `NFATT` varchar(8), `LEGAME` varchar(10) e
  * `KGNUM`/`MCNUM` decimal(18,0).
  *

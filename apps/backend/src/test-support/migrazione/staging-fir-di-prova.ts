@@ -1,7 +1,7 @@
 /**
  * Solo per i test (I5): FORMULARI e XRENTRIFIRTRASMESSI sintetici da aggiungere allo staging delle
  * anagrafiche di prova. Nessun dato reale; nessun `.bak` disponibile: le colonne e le forme dei
- * campi vengono da `docs/formulari.md` §2.1-2.3 e `docs/schema-db-winwaste.md` (FORMULARI,
+ * campi vengono da `docs/formulari.md` §2.1-2.3 e `docs/schema-db-legacy.md` (FORMULARI,
  * XRENTRIFIRTRASMESSI). Forme PRESUNTE: `MEZ` = codice mezzo del trasportatore (4), `DATF`
  * `gg-mm-aaaa`, `C6` `DIGITALE`, `FORMU` dei digitali = numero RENTRI (13 caratteri).
  */

@@ -292,7 +292,7 @@ describe('RegistroController — progressivo iniziale', () => {
     await expect(
       crea('ADMIN').impostaProgressivoIniziale(
         2026,
-        { primoProgressivo: 812, motivo: 'Migrazione da WinWaste' },
+        { primoProgressivo: 812, motivo: 'Migrazione dal gestionale precedente' },
         richiesta('VIEWER', 'tenant-scelto')
       )
     ).resolves.toEqual({ anno: 2026, primoProgressivo: 812 })
@@ -300,7 +300,7 @@ describe('RegistroController — progressivo iniziale', () => {
       'tenant-scelto',
       2026,
       812,
-      'Migrazione da WinWaste',
+      'Migrazione dal gestionale precedente',
       'user-1',
       undefined
     )

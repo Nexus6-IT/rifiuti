@@ -60,7 +60,7 @@ describe('Pezzo I2 T4: caricaAmbito — Postgres reale, ruolo wasteflow_app', ()
       }
     })
   const lottoDa = () => ({
-    importSource: 'WINWASTE',
+    importSource: 'LEGACY',
     archivio: 'WW00012026',
     ambito: 'ANAGRAFICHE' as const,
     formatoStaging: 'wasteflow-pacchetto/1',

@@ -28,15 +28,15 @@ Ricerca di sola documentazione (nessuna modifica al codice). Fonte primaria: sit
 - **Dimensione/credibilità**: nessun gruppo di appartenenza dichiarato oltre ECO-Management S.r.l.; nessun numero clienti pubblicato.
 - **Integrazioni**: RENTRI, programmi di contabilità generici, geolocalizzazione mezzi, app proprietaria "Estrella" per giacenze rifiuti (AI, DICHIARATO). Nessun ERP terzo o pesatura citati.
 
-### WinWaste (Zucchetti Ambiente S.r.l., gruppo Zucchetti)
+### gestionale concorrente
 
-- **Sito**: https://winwaste.net/
+- **Sito**: (fonte omessa)
 - **Destinatari**: intera filiera (trasportatori, impianti, intermediari) più consulenti ed enti — presentato come standard di settore.
 - **Modello**: SaaS in abbonamento, assistenza via videochat integrata.
 - **Prezzi**: non pubblici — esiste un "listino prezzi" ma non è consultabile senza contatto commerciale.
 - **Argomenti di vendita**: conformità RENTRI, completezza funzionale (FIR + registri + MUD in un solo strumento), rete di supporto nazionale ("50+ professionisti", DICHIARATO), aggiornamento normativo continuo.
 - **Dimensione/credibilità**: DICHIARA "oltre 2.500 clienti attivi" e di essere "il più diffuso software gestionale rifiuti in Italia" — **non verificato indipendentemente**. Appartiene al gruppo Zucchetti (40+ anni, DICHIARATO).
-- **Integrazioni**: RENTRI, fatturazione elettronica, contabilità generale, magazzino, manutenzione mezzi/impianti, piattaforma editoriale Ricicla.tv (https://winwaste.net/funzionalita/fatturazione-elettronica/).
+- **Integrazioni**: RENTRI, fatturazione elettronica, contabilità generale, magazzino, manutenzione mezzi/impianti, piattaforma editoriale Ricicla.tv ((fonte omessa)).
 
 ### EcoDeskWeb (prodotto commerciale di Ecocerved Scarl)
 
@@ -65,8 +65,8 @@ Ricerca di sola documentazione (nessuna modifica al codice). Fonte primaria: sit
 - **Prezzi**: non pubblici.
 - **Argomenti di vendita**: "Firma, backup e conservazione in un unico luogo", automazione RENTRI, interoperabilità con l'ecosistema Zucchetti.
 - **Dimensione/credibilità**: Zucchetti S.p.A. — VERIFICATO (P.IVA in pagina), grande gruppo ERP italiano.
-- **Integrazioni**: Winwaste (gestione rifiuti industriali completa) e WinsInfo (movimentazione/formulari) — VERIFICATO. Nessuna menzione di GPS/pesatura/app autisti in questa pagina.
-- **Nota di sovrapposizione**: WinWaste, Zucchetti DH Waste, Rifiutoo e (probabilmente) Datalog fanno tutti capo al gruppo Zucchetti — vedi sezione "Segmenti affollati" più sotto.
+- **Integrazioni**: gestionale concorrente (gestione rifiuti industriali completa) e WinsInfo (movimentazione/formulari) — VERIFICATO. Nessuna menzione di GPS/pesatura/app autisti in questa pagina.
+- **Nota di sovrapposizione**: gestionale concorrente, Zucchetti DH Waste, Rifiutoo e (probabilmente) Datalog fanno tutti capo al gruppo Zucchetti — vedi sezione "Segmenti affollati" più sotto.
 
 ### Rifiutoo (prodotto Zucchetti Ambiente — collegamento dichiarato in fonti secondarie, non confermato testualmente sulla home)
 
@@ -113,7 +113,7 @@ Ricerca di sola documentazione (nessuna modifica al codice). Fonte primaria: sit
 ### Datalog (gruppo Zucchetti)
 
 - **Sito**: https://www.datalog.it/software-gestionale/rifiuti/
-- **Nota**: dichiarato parte del gruppo Zucchetti — possibile sovrapposizione di brand con Zucchetti DH Waste/WinWaste; da chiarire se sono canali commerciali diversi dello stesso prodotto o prodotti realmente distinti.
+- **Nota**: dichiarato parte del gruppo Zucchetti — possibile sovrapposizione di brand con Zucchetti DH Waste/gestionale concorrente; da chiarire se sono canali commerciali diversi dello stesso prodotto o prodotti realmente distinti.
 - **Destinatari**: produttori/trasportatori/gestori rifiuti, consulenti ambientali, aziende multi-sede.
 - **Modello**: **ibrido** — "utilizzabile in cloud o installabile localmente on-premise" (unico fornitore della lista con licenza on-premise dichiarata esplicitamente).
 - **Prezzi**: non pubblici.
@@ -166,9 +166,9 @@ Ricerca di sola documentazione (nessuna modifica al codice). Fonte primaria: sit
 
 ## Segmenti affollati e segmenti scoperti
 
-**Affollato — produttore singolo/PMI con obbligo RENTRI di base**: quasi tutti i fornitori (Ecotraccia, Estarweb, WinWaste, EcoDeskWeb, TeamSystem, Zucchetti DH Waste, Aliante, Passepartout, Centro Software, Datalog, PrometeoRifiuti, GECO2, ECOS) si rivolgono in prima battuta al singolo produttore/trasportatore/impianto che deve mettersi a norma con RENTRI. È il segmento di ingresso standard, con messaggi quasi identici: conformità normativa, FIR digitale, MUD automatico, alert scadenze.
+**Affollato — produttore singolo/PMI con obbligo RENTRI di base**: quasi tutti i fornitori (Ecotraccia, Estarweb, gestionale concorrente, EcoDeskWeb, TeamSystem, Zucchetti DH Waste, Aliante, Passepartout, Centro Software, Datalog, PrometeoRifiuti, GECO2, ECOS) si rivolgono in prima battuta al singolo produttore/trasportatore/impianto che deve mettersi a norma con RENTRI. È il segmento di ingresso standard, con messaggi quasi identici: conformità normativa, FIR digitale, MUD automatico, alert scadenze.
 
-**Affollato — gruppo Zucchetti**: almeno tre-quattro brand collegati allo stesso gruppo competono nello stesso spazio (WinWaste, Zucchetti DH Waste, Rifiutoo, probabilmente Datalog) — segno che un solo grande player ERP italiano ha comprato/etichettato più prodotti nel settore rifiuti, presumibilmente per coprire segmenti di prezzo o canali di vendita diversi (diretto vs rivenditori vs Zucchetti Store). Da un punto di vista di mercato, questo riduce il numero di attori realmente indipendenti.
+**Affollato — gruppo Zucchetti**: almeno tre-quattro brand collegati allo stesso gruppo competono nello stesso spazio (gestionale concorrente, Zucchetti DH Waste, Rifiutoo, probabilmente Datalog) — segno che un solo grande player ERP italiano ha comprato/etichettato più prodotti nel settore rifiuti, presumibilmente per coprire segmenti di prezzo o canali di vendita diversi (diretto vs rivenditori vs Zucchetti Store). Da un punto di vista di mercato, questo riduce il numero di attori realmente indipendenti.
 
 **Meno affollato ma presente — consulente ambientale multi-cliente**: Estarweb, EcoDeskWeb e soprattutto Rifiutoo dichiarano esplicitamente un'offerta per il consulente che segue più aziende da un solo accesso (Rifiutoo ha piani dedicati "Freelance/Advisor/Master" dimensionati sul numero di registri). È un segmento riconosciuto dal mercato ma non il fulcro della comunicazione della maggior parte dei fornitori, che restano tarati sul cliente diretto.
 
@@ -176,7 +176,7 @@ Ricerca di sola documentazione (nessuna modifica al codice). Fonte primaria: sit
 
 **Scoperto — pubblicità di prezzo**: quasi tutti i fornitori nascondono il prezzo dietro un contatto commerciale. Solo TeamSystem Waste pubblica cifre in euro; Rifiutoo pubblica le fasce d'uso ma non gli importi. Chi pubblicasse un listino trasparente si differenzierebbe semplicemente per trasparenza, in un mercato dove l'opacità sul prezzo sembra la norma.
 
-**Scoperto — integrazioni verificabili oltre RENTRI**: quasi nessun fornitore documenta pubblicamente integrazioni concrete con pesatura, GPS/telematica mezzi o app per autisti (uniche eccezioni dichiarate: Estarweb con geolocalizzazione mezzi e app "Estrella"; Zucchetti DH Waste/WinWaste con moduli di manutenzione mezzi/impianti). Le integrazioni ERP sono più comuni ma quasi sempre generiche ("si integra con il tuo ERP") salvo i casi di prodotti che SONO moduli di un ERP proprietario (Passepartout/Mexal, Datalog).
+**Scoperto — integrazioni verificabili oltre RENTRI**: quasi nessun fornitore documenta pubblicamente integrazioni concrete con pesatura, GPS/telematica mezzi o app per autisti (uniche eccezioni dichiarate: Estarweb con geolocalizzazione mezzi e app "Estrella"; Zucchetti DH Waste/gestionale concorrente con moduli di manutenzione mezzi/impianti). Le integrazioni ERP sono più comuni ma quasi sempre generiche ("si integra con il tuo ERP") salvo i casi di prodotti che SONO moduli di un ERP proprietario (Passepartout/Mexal, Datalog).
 
 ---
 
@@ -188,9 +188,9 @@ Gli argomenti ricorrenti, in ordine di frequenza osservata:
 2. **Automazione di MUD e alert di scadenza** — quasi tutti promettono MUD "con un click" e notifiche automatiche sulle scadenze di stoccaggio/autorizzazioni.
 3. **Cloud/nessuna installazione** — presentato come vantaggio quasi universale (Datalog è l'unica eccezione che offre esplicitamente anche l'on-premise).
 4. **Modularità/scalabilità** — "paghi solo quello che usi", moduli attivabili singolarmente (PrometeoRifiuti, EcoDeskWeb, GECO2).
-5. **Assistenza/consulenza inclusa** — differenziatore soprattutto per i player più piccoli (GECO2 include un consulente ambientale dedicato nel prezzo; WinWaste enfatizza la rete di supporto).
+5. **Assistenza/consulenza inclusa** — differenziatore soprattutto per i player più piccoli (GECO2 include un consulente ambientale dedicato nel prezzo; gestionale concorrente enfatizza la rete di supporto).
 6. **Integrazione con l'ecosistema del gruppo** — i grandi vendor ERP (TeamSystem, Zucchetti/Datalog, Passepartout) vendono soprattutto la coerenza con il proprio ERP più che il prodotto rifiuti in sé.
-7. **Dimensione/anzianità come garanzia di affidabilità** — i fornitori più maturi (WinWaste 2500+ clienti, PrometeoRifiuti 40+ anni/3000+ clienti, Datalog dal 1977) puntano sul numero come prova di solidità, mentre i più piccoli/nuovi (GECO2) puntano sul tasso di rinnovo e sul rapporto umano.
+7. **Dimensione/anzianità come garanzia di affidabilità** — i fornitori più maturi (gestionale concorrente 2500+ clienti, PrometeoRifiuti 40+ anni/3000+ clienti, Datalog dal 1977) puntano sul numero come prova di solidità, mentre i più piccoli/nuovi (GECO2) puntano sul tasso di rinnovo e sul rapporto umano.
 
 Nessun fornitore esaminato comunica esplicitamente "gestione di gruppi societari madre-figlie" o "sessione singola/sicurezza degli accessi" come argomento di vendita.
 
@@ -204,6 +204,6 @@ Il nostro prodotto (verificato nel codice, non dichiarazioni di marketing):
 - **Gerarchia di gruppi madre-figlie** effettivamente implementata e in produzione (feature "aziende-madre-figlie", merged con quote di gruppo, dashboard consulente, switch tenant, `ConsultantTenantAssociation`) — capacità che, dalla ricerca svolta, **nessun concorrente esaminato dichiara esplicitamente sul proprio sito**. Il concorrente più vicino concettualmente è Rifiutoo con i suoi piani "Freelance/Advisor/Master" per consulenti multi-cliente, ma quel modello resta clienti indipendenti fra loro, non una gerarchia societaria con quote e piano ereditati.
 - **Accesso unico per il consulente/gruppo** con tenant switcher — funzionalmente affine a quanto dichiarato da Estarweb, EcoDeskWeb e Rifiutoo per i consulenti, ma la nostra base è la gerarchia societaria formale, non solo l'aggregazione di clienti indipendenti.
 
-**Onestamente**: questo ci avvicina a un segmento preciso e poco presidiato — **gruppi societari e reti di aziende collegate (holding, filiere, consorzi) che hanno bisogno di una vista consolidata con isolamento reale per singola azienda**, più che al segmento affollato del "produttore singolo PMI" dove concorrono quasi tutti gli altri con messaggi identici su RENTRI/MUD/alert. È un posizionamento potenzialmente differenziante, ma va soppesato contro lo stato reale del prodotto: **8 tenant e 10 utenti in produzione** (memoria `rifiuti-nessun-utente-reale`, verificato sul DB il 2026-09-09) e gap RENTRI non ancora chiusi (memoria `rifiuti-rentri-non-conforme`) — la capacità tecnica di servire i gruppi societari esiste, ma non c'è ancora un solo cliente reale di quel segmento a validarla, e il resto del prodotto (RENTRI, firma) non è ancora al livello dei concorrenti maturi (WinWaste, PrometeoRifiuti, Datalog) che vantano anni di clienti reali sulla parte di base.
+**Onestamente**: questo ci avvicina a un segmento preciso e poco presidiato — **gruppi societari e reti di aziende collegate (holding, filiere, consorzi) che hanno bisogno di una vista consolidata con isolamento reale per singola azienda**, più che al segmento affollato del "produttore singolo PMI" dove concorrono quasi tutti gli altri con messaggi identici su RENTRI/MUD/alert. È un posizionamento potenzialmente differenziante, ma va soppesato contro lo stato reale del prodotto: **8 tenant e 10 utenti in produzione** (memoria `rifiuti-nessun-utente-reale`, verificato sul DB il 2026-09-09) e gap RENTRI non ancora chiusi (memoria `rifiuti-rentri-non-conforme`) — la capacità tecnica di servire i gruppi societari esiste, ma non c'è ancora un solo cliente reale di quel segmento a validarla, e il resto del prodotto (RENTRI, firma) non è ancora al livello dei concorrenti maturi (gestionale concorrente, PrometeoRifiuti, Datalog) che vantano anni di clienti reali sulla parte di base.
 
 Nessun prezzo pubblico è confrontabile in modo affidabile: solo TeamSystem Waste pubblica cifre (€180–430/anno + attivazione, fascia PMI singola azienda) e Rifiutoo pubblica fasce d'uso senza importi. Non ci sono basi sufficienti in questa ricerca per posizionare il nostro prezzo rispetto al mercato.
