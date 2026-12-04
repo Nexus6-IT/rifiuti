@@ -312,6 +312,20 @@ describe('ArchivioImportatoService — Postgres reale, ruolo wasteflow_app', () 
     })
   })
 
+  it('oltre il tetto in byte dei dati: 413 anche con poche righe', async () => {
+    const { tenantId, archivioId } = await archivioGrande(100)
+    const prima = servizio.tettoByteDati
+    servizio.tettoByteDati = 1000
+    try {
+      await expect(servizio.esportaPacchetto(tenantId, archivioId)).rejects.toMatchObject({
+        status: 413,
+        message: expect.stringContaining('MB di dati'),
+      })
+    } finally {
+      servizio.tettoByteDati = prima
+    }
+  })
+
   it('un anno di piu lotti di lettura: nessuna riga persa o doppia, parti PDF da 1000', async () => {
     const { tenantId, archivioId } = await archivioGrande(4500)
     const z = await servizio.esportaPacchetto(tenantId, archivioId)

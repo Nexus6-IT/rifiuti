@@ -285,7 +285,15 @@ export class CaricaPacchettoService {
    * lotto (I10). Lo stesso pacchetto e' una riesecuzione: salta cio' che c'e' gia'.
    */
   private async verificaArchivio(tx: Tx, r: RichiestaCaricamento): Promise<Collisione[]> {
-    if (r.ambito !== 'ARCHIVIO') return []
+    if (r.ambito !== 'ARCHIVIO') {
+      // Controllo inverso: un lotto vivo (REGISTRO, GIACENZE, FIR...) di un anno gia' archiviato e' rifiutato.
+      const [a] = await tx.$queryRaw<Array<{ n: bigint }>>`
+        SELECT count(*)::bigint AS n FROM "archivi_importati"
+        WHERE "tenant_id" = ${r.tenantId}::uuid AND "archivio" = ${r.pacchetto.manifest.archivio}`
+      return Number(a.n) > 0
+        ? [{ codice: 'ARCHIVIO_ANNO_GIA_ARCHIVIATO', conteggio: Number(a.n) }]
+        : []
+    }
     const out: Collisione[] = []
     const [x] = await tx.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*)::bigint AS n FROM "archivi_importati"

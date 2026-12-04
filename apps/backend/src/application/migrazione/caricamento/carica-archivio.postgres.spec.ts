@@ -354,6 +354,44 @@ describe('Pezzo I11 T2-T3: archivio anni precedenti — Postgres reale, ruolo wa
     expect(u.err.join('\n')).toContain('BLOCCANTE ARCHIVIO_ANNO_VIVO')
   })
 
+  it('controllo inverso: un lotto vivo di un anno gia archiviato e bloccante', async () => {
+    const az = await azienda()
+    const p = await pacchettoPer(az)
+    expect(await eseguiCli(argomenti(az, p), uscita().u, servizio)).toBe(0)
+    const mappa = validaMappa({
+      ...mappaValida(),
+      tenantId: az.tenantId,
+      dataTaglio: '2026-12-31',
+      registri: [],
+      unitaLocali: [],
+      causali: [],
+      agganci: [],
+    })
+    const cartella = join(await mkdtemp(join(radice, 'inv-')), 'WW00012026')
+    await scriviPacchetto({
+      cartella,
+      archivio: 'WW00012026',
+      hashStaging: 'a'.repeat(64),
+      mappa,
+      fasi: [{ ambito: 'GIACENZE', fase: 'giacenze', record: [] }],
+    })
+    const u = uscita()
+    expect(
+      await eseguiCli(
+        [
+          ...argomenti(az, await apriPacchetto(cartella), '--verifica').map(x =>
+            x === 'ARCHIVIO' ? 'GIACENZE' : x
+          ),
+          '--operatore',
+          az.operatoreId,
+        ],
+        u.u,
+        servizio
+      )
+    ).toBe(2)
+    expect(u.err.join('\n')).toContain('BLOCCANTE ARCHIVIO_ANNO_GIA_ARCHIVIATO')
+  })
+
   it('azienda diversa da quella della mappa: bloccante', async () => {
     const az = await azienda()
     const altra = await azienda()

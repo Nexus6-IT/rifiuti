@@ -31,16 +31,17 @@ type Tx = Prisma.TransactionClient
 export const FORMATO_ARCHIVIO_ESPORTATO = 'wasteflow-archivio/1'
 export const DIMENSIONE_PAGINA_PREDEFINITA = 50
 export const DIMENSIONE_PAGINA_MASSIMA = 200
-/** Oltre questo numero di righe un solo ZIP non si costruisce in memoria: 413. */
 /**
  * Tetto dell'esportazione in un solo ZIP: 50.000 righe (tutte le tabelle dell'anno) e 100 MB di documenti.
  * Lo ZIP si costruisce in memoria: a questo tetto servono circa 100-300 MB di heap e meno di un minuto;
  * oltre si risponde 413 con un messaggio chiaro (un anno piu' grande si esporta a pezzi con l'assistenza,
  * o con un pezzo successivo che trasmetta lo ZIP in streaming). Le letture sono a lotti, ciascuno in una
- * transazione breve: nessuna connessione resta occupata per tutta l'esportazione.
+ * transazione breve: nessuna connessione resta occupata per tutta l'esportazione. Il tetto vale anche in
+ * BYTE dei dati decodificati (200 MB: sono quelli che diventano CSV), perche' una riga puo' pesare fino a 64 KB.
  */
 export const ESPORTAZIONE_MASSIMA_RIGHE = 50_000
 export const ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI = 100 * 1024 * 1024
+export const ESPORTAZIONE_MASSIMA_BYTE_DATI = 200 * 1024 * 1024
 const LOTTO_LETTURA = 2000
 
 /** Cede il thread principale: la generazione di PDF e CSV non deve bloccare l'API per le altre aziende. */
@@ -163,6 +164,9 @@ const NON_TROVATO = 'Archivio o documento non trovato.'
 @Injectable()
 export class ArchivioImportatoService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Tetto in byte dei dati decodificati (sostituibile nei test). */
+  tettoByteDati = ESPORTAZIONE_MASSIMA_BYTE_DATI
 
   private readonly logger = new Logger(ArchivioImportatoService.name)
 
@@ -428,29 +432,48 @@ export class ArchivioImportatoService {
   }
 
   async esportaPacchetto(tenantId: string, archivioId: string): Promise<FileScaricato> {
-    const { archivio, tenant, tabelle, docs, totale } = await this.breve(tenantId, async tx => {
-      const archivio = await this.archivioDi(tx, tenantId, archivioId)
-      const totale = await tx.rigaArchivioImportato.count({ where: { tenantId, archivioId } })
-      const presenti = await tx.rigaArchivioImportato.groupBy({
-        by: ['tabella'],
-        where: { tenantId, archivioId },
-      })
-      const docs = await tx.documentoArchivioImportato.findMany({
-        where: { tenantId, archivioId },
-        select: { id: true, tipo: true, nomeFile: true, sha256: true, dimensione: true },
-        orderBy: [{ tipo: 'asc' }, { nomeFile: 'asc' }],
-      })
-      const tenant = await tx.tenant.findUniqueOrThrow({
-        where: { id: tenantId },
-        select: { ragioneSociale: true, partitaIva: true },
-      })
-      return { archivio, tenant, tabelle: new Set(presenti.map(p => p.tabella)), docs, totale }
-    })
+    const { archivio, tenant, tabelle, docs, totale, byteDati } = await this.breve(
+      tenantId,
+      async tx => {
+        const archivio = await this.archivioDi(tx, tenantId, archivioId)
+        const totale = await tx.rigaArchivioImportato.count({ where: { tenantId, archivioId } })
+        const presenti = await tx.rigaArchivioImportato.groupBy({
+          by: ['tabella'],
+          where: { tenantId, archivioId },
+        })
+        const docs = await tx.documentoArchivioImportato.findMany({
+          where: { tenantId, archivioId },
+          select: { id: true, tipo: true, nomeFile: true, sha256: true, dimensione: true },
+          orderBy: [{ tipo: 'asc' }, { nomeFile: 'asc' }],
+        })
+        const tenant = await tx.tenant.findUniqueOrThrow({
+          where: { id: tenantId },
+          select: { ragioneSociale: true, partitaIva: true },
+        })
+        const [{ b }] = await tx.$queryRaw<Array<{ b: bigint }>>`
+        SELECT COALESCE(sum(octet_length(r."dati"::text)), 0)::bigint AS b
+        FROM "righe_archivio_importato" r
+        WHERE r."tenant_id" = ${tenantId}::uuid AND r."archivio_id" = ${archivioId}::uuid`
+        return {
+          archivio,
+          tenant,
+          tabelle: new Set(presenti.map(p => p.tabella)),
+          docs,
+          totale,
+          byteDati: Number(b),
+        }
+      }
+    )
     const byteDocumenti = docs.reduce((n, d) => n + d.dimensione, 0)
-    if (totale > ESPORTAZIONE_MASSIMA_RIGHE || byteDocumenti > ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI)
+    if (
+      totale > ESPORTAZIONE_MASSIMA_RIGHE ||
+      byteDocumenti > ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI ||
+      byteDati > this.tettoByteDati
+    )
       throw new PayloadTooLargeException(
-        `L'archivio supera il limite di un solo pacchetto (${ESPORTAZIONE_MASSIMA_RIGHE} righe e ` +
-          `${ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI / (1024 * 1024)} MB di documenti): contattare l'assistenza.`
+        `L'archivio supera il limite di un solo pacchetto (${ESPORTAZIONE_MASSIMA_RIGHE} righe, ` +
+          `${ESPORTAZIONE_MASSIMA_BYTE_DOCUMENTI / (1024 * 1024)} MB di documenti e ` +
+          `${this.tettoByteDati / (1024 * 1024)} MB di dati): contattare l'assistenza.`
       )
 
     // Data fissa nei file dello ZIP (la creazione dell'archivio): lo stesso contenuto da' lo stesso ZIP.
