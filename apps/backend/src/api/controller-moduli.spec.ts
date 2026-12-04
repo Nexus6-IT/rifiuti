@@ -119,6 +119,11 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['registro'],
     motivo: 'Causali del registro cronologico',
   },
+  // archivio degli anni precedenti dell'import (I11)
+  'api/archivio-importato/archivio-importato.controller.ts': {
+    chiavi: ['registro'],
+    motivo: "Archivio degli anni precedenti al taglio (sola consultazione): e' il registro storico",
+  },
   // mud
   'api/mud/mud.controller.ts': { chiavi: ['mud'], motivo: 'Dichiarazione MUD' },
   'api/comunicazioni/comunicazioni.controller.ts': {
