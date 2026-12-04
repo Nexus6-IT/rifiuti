@@ -137,6 +137,7 @@ model Tenant {
   eventiCampo           EventoCampo[]
   sottoscrizioniPush    SottoscrizionePush[]
   preferenzePush        PreferenzaPush[]
+  credenzialiFirmaPersona CredenzialeFirmaPersona[] @relation("CredenzialePersonaTenant")
   ricevuteRitiro        RicevutaRitiro[]
   inviiRicevutaRitiro   InvioRicevutaRitiro[]
   allegatiCampo         AllegatoCampo[]
@@ -300,6 +301,7 @@ model User {
   eventiCampo             EventoCampo[]
   sottoscrizioniPush      SottoscrizionePush[]
   preferenzePush          PreferenzaPush[]
+  credenzialiFirmaPersona CredenzialeFirmaPersona[] @relation("CredenzialePersonaUtente")
   ricevuteRitiro          RicevutaRitiro[]
   allegatiCampo           AllegatoCampo[]
   sessioniFirmaRentri     FirSessioneFirmaRentri[]
@@ -4935,6 +4937,39 @@ model SottoscrizionePush {
   @@map("sottoscrizioni_push")
 }
 
+/// Credenziale CA-RENTRI di una persona (app campo, C1): il `credentials_id` con cui firma al posto di quello
+/// dell'azienda. NON e' un segreto (la chiave sta nell'HSM di RENTRI) e il backend non conosce mai il PIN.
+/// Mutabile solo per revoca/sostituzione (UPDATE), mai cancellata: tiene traccia delle firme gia' apposte.
+/// CHECK e indici unici parziali solo in migration (`20261204120000_credenziali_firma_persona`).
+model CredenzialeFirmaPersona {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  utenteId      String    @map("utente_id") @db.Uuid
+  credentialsId String    @map("credentials_id") @db.VarChar(9)
+  /// `ATTIVA` o `REVOCATA`.
+  stato         String    @default("ATTIVA") @db.VarChar(12)
+  verificataIl  DateTime  @map("verificata_il") @db.Timestamptz(3)
+  statoEnte     String?   @map("stato_ente") @db.VarChar(20)
+  /// Conteggio delle unita' locali abilitate (non l'elenco restituito dall'ente).
+  sitiAbilitati Int?      @map("siti_abilitati")
+  sostituisceId String?   @map("sostituisce_id") @db.Uuid
+  creataDa      String    @map("creata_da") @db.Uuid
+  creataIl      DateTime  @default(now()) @map("creata_il") @db.Timestamptz(3)
+  revocataDa    String?   @map("revocata_da") @db.Uuid
+  revocataIl    DateTime? @map("revocata_il") @db.Timestamptz(3)
+  motivoRevoca  String?   @map("motivo_revoca") @db.VarChar(200)
+
+  tenant        Tenant                    @relation("CredenzialePersonaTenant", fields: [tenantId], references: [id], onDelete: Cascade)
+  utente        User                      @relation("CredenzialePersonaUtente", fields: [utenteId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "credenziali_firma_persona_utente_fkey")
+  sostituisce   CredenzialeFirmaPersona?  @relation("CredenzialeSostituzione", fields: [sostituisceId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "credenziali_firma_persona_sostituisce_fkey")
+  sostituitaDa  CredenzialeFirmaPersona[] @relation("CredenzialeSostituzione")
+  sessioniFirma FirSessioneFirmaRentri[]
+
+  @@unique([id, tenantId], map: "credenziali_firma_persona_id_tenant_id_key")
+  @@index([tenantId, utenteId, creataIl], map: "credenziali_firma_persona_utente_idx")
+  @@map("credenziali_firma_persona")
+}
+
 /// Preferenze degli avvisi push per utente (app campo, P7): una riga per utente, assente = predefiniti.
 model PreferenzaPush {
   tenantId       String   @map("tenant_id") @db.Uuid
@@ -5496,12 +5531,16 @@ model FirSessioneFirmaRentri {
   stato             StatoSessioneFirmaRentri @default(IN_AVVIO)
   dettaglioEnte     String?                  @map("dettaglio_ente")
   utenteId          String?                  @map("utente_id") @db.Uuid
+  /// Credenziale CA-RENTRI con cui si firma (C1). NULL = credenziale dell'azienda. In ripresa si usa SEMPRE questa.
+  credentialsId        String?                  @map("credentials_id") @db.VarChar(9)
+  credenzialePersonaId String?                  @map("credenziale_persona_id") @db.Uuid
   createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   fir    FIR    @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_sessioni_firma_rentri_fir_fkey")
   utente User?  @relation(fields: [utenteId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fir_sessioni_firma_rentri_utente_fkey")
+  credenzialePersona CredenzialeFirmaPersona? @relation(fields: [credenzialePersonaId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fir_sessioni_firma_rentri_cred_persona_fkey")
 
   @@unique([id, tenantId], map: "fir_sessioni_firma_rentri_id_tenant_id_key")
   @@index([tenantId, firId, createdAt], map: "fir_sessioni_firma_rentri_fir_idx")

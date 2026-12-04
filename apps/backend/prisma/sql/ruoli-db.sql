@@ -34,6 +34,7 @@
 -- `sottoscrizioni_push`, `preferenze_push` (app campo, P7): mutabili e cancellabili (logout, 404/410 del servizio push), restano CRUD.
 -- `allegati_campo` (app campo, P5): append-only come `eventi_campo`, in `v_solo_inserimento`.
 -- `ricevute_ritiro` e `invii_ricevuta_ritiro` (app campo, P6): idem, append-only in `v_solo_inserimento`.
+-- `credenziali_firma_persona` (app campo, C1): la revoca e' un UPDATE, la riga resta a tracciare le firme.
 -- `fir_sessioni_firma_rentri` (FIR in viaggio, P1): una sessione di firma chiusa resta come traccia.
 -- `esportazioni_registro_rentri` (eREGI E6): un file firmato della catena dei digest non si cancella.
 -- `rapporti_riconciliazione`, `campioni_riconciliazione` (import I8): una versione del rapporto non si cancella, il campione
@@ -61,7 +62,7 @@ DECLARE
   v_sola_lettura text[] := ARRAY['causali_registro'];
   v_solo_inserimento text[] := ARRAY['pesate', 'rettifiche_peso', 'allegati_pesa', 'letture_pesa', 'notifiche_sdi', 'fir_eventi_rentri', 'eventi_campo', 'allegati_campo', 'ricevute_ritiro', 'invii_ricevuta_ritiro', 'verbali_riconciliazione'];
   v_senza_cancellazione text[] :=
-    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'tenants'];
+    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'credenziali_firma_persona', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'tenants'];
 BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'lo script va eseguito da un superuser (serve per BYPASSRLS), non da %', current_user;
