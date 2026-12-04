@@ -1060,7 +1060,7 @@ describe('FIRPrismaRepository — vincolo di unicità (tenant_id, rentri_numero_
         } as any,
         { publish: jest.fn() } as any,
         logger,
-        { costruisci } as any
+        { costruisci, numeroVidimatoInviato: jest.fn().mockResolvedValue(null) } as any
       )
 
       try {
