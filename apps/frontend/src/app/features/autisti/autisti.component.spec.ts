@@ -144,16 +144,17 @@ describe('AutistiComponent (DOM)', () => {
       puoOperare: true,
     })
     expect(q('au-firma-au1')!.textContent).toContain('Personale')
-    expect(q('au-firma-au2')!.textContent).toContain('Azienda')
+    expect(q('au-firma-au2')!.textContent).toContain('Azienda (se configurata)')
     // credenziale revocata: si firma con quella dell'azienda
     expect(q('au-firma-au3')!.textContent).toContain('Azienda')
     expect(q('au-firma-au4')!.textContent).toContain('—')
   })
 
-  it('C1: se chi guarda non puo leggere le credenziali la colonna resta Azienda (nessun errore)', async () => {
+  it('C1: se chi guarda non puo leggere le credenziali la colonna non si mostra (mai «Azienda» falso)', async () => {
     credenziali.elenca.and.returnValue(throwError(() => ({ status: 403 })))
     await apri({ righe: [autista()], puoOperare: true })
-    expect(q('au-firma-au1')!.textContent).toContain('Azienda')
+    expect(q('au-firma-au1')).toBeNull()
+    expect(fixture.nativeElement.textContent).not.toContain('Firma RENTRI')
     expect(q('au-errore-elenco')).toBeNull()
   })
 

@@ -126,7 +126,7 @@ describe('App campo P1 — Postgres reale, ruolo wasteflow_app', () => {
     app = creaPrismaServiceApplicativo()
     await app.onModuleInit()
     const repo = new RitiriRepository()
-    autisti = new AutistiService(app)
+    autisti = new AutistiService(app, { revocaPerUtente: async () => false } as any)
     ritiri = new RitiriService(app, repo, cerFinto)
     giro = new GiroService(app, repo)
     const [r] = await app.$queryRaw<{ u: string }[]>`SELECT current_user AS u`

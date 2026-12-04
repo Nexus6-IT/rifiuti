@@ -286,19 +286,9 @@ export class CompletaOperazioneConFirmaUseCase {
       )
     }
 
-    // D3: la personale ATTIVA di chi firma, altrimenti quella dell'azienda; mai ricadere sull'azienda
-    // DOPO un rifiuto dell'ente sulla personale (v. `rifiutoSuPersonale`).
-    const scelta = await this.scegliCredenziale(tenantId, comando.utenteId)
-    if (!scelta) {
-      throw DomainException.businessRuleViolation(
-        'CREDENZIALE_FIRMA_REMOTA_MANCANTE',
-        'Configura la credenziale di firma remota RENTRI prima di completare questa operazione. ' +
-          "Si ottiene dall'area Operatori del portale RENTRI (QR Code + PIN) e va inserita nella " +
-          'configurazione RENTRI del tenant.'
-      )
-    }
-    let credentialsId = scelta.credentialsId
-    let credenzialePersonaId: string | null = scelta.credenzialePersonaId ?? null
+    // D3: la credenziale si sceglie solo per una sessione NUOVA (v. sotto); in ripresa vale quella salvata.
+    let credentialsId = ''
+    let credenzialePersonaId: string | null = null
 
     const numeroFir = fir.rentriNumeroFir
 
@@ -356,7 +346,8 @@ export class CompletaOperazioneConFirmaUseCase {
       if (sessione.credentialsId) {
         credentialsId = sessione.credentialsId
         credenzialePersonaId = sessione.credenzialePersonaId
-      } else if (scelta.origine !== 'AZIENDA') {
+      } else {
+        // NULL = sessione precedente a C1: credenziale dell'azienda.
         const aziendale = await this.credentialService.getCredentialsIdFirmaRemota(tenantId)
         if (!aziendale) {
           throw DomainException.businessRuleViolation(
@@ -386,6 +377,20 @@ export class CompletaOperazioneConFirmaUseCase {
         sessione.scadenza.getTime()
       )
     } else {
+      // D3: la personale ATTIVA di chi firma, altrimenti quella dell'azienda; mai ricadere sull'azienda
+      // DOPO un rifiuto dell'ente sulla personale (v. `rifiutoSuPersonale`).
+      const scelta = await this.scegliCredenziale(tenantId, comando.utenteId)
+      if (!scelta) {
+        throw DomainException.businessRuleViolation(
+          'CREDENZIALE_FIRMA_REMOTA_MANCANTE',
+          'Configura la credenziale di firma remota RENTRI prima di completare questa operazione. ' +
+            "Si ottiene dall'area Operatori del portale RENTRI (QR Code + PIN) e va inserita nella " +
+            'configurazione RENTRI del tenant.'
+        )
+      }
+      credentialsId = scelta.credentialsId
+      credenzialePersonaId = scelta.credenzialePersonaId ?? null
+
       // --- Nuova sessione. La riga si PRENOTA prima di toccare l'ente: vince sempre l'INSERT (indice
       // unico parziale), chi perde la corsa riceve 409 senza aver mandato nulla al telefono.
       try {

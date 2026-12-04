@@ -21,10 +21,18 @@ import { LoggerModule } from '../../core/logger/logger.module'
 import { UserAdminService } from './user-admin.service'
 import { ImpersonationService } from './impersonation.service'
 import { UserAdminController } from '../../api/admin/user-admin.controller'
+import { RentriSyncModule } from '../rentri/rentri-sync.module'
 import { BillingModule } from './../../application/billing/billing.module'
 
 @Module({
-  imports: [PrismaModule, KeycloakModule, AuthModule, LoggerModule, BillingModule],
+  imports: [
+    PrismaModule,
+    KeycloakModule,
+    AuthModule,
+    LoggerModule,
+    BillingModule,
+    RentriSyncModule,
+  ],
   controllers: [UserAdminController],
   providers: [UserAdminService, ImpersonationService],
   exports: [UserAdminService],

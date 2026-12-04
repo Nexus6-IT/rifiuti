@@ -24,6 +24,7 @@ import type { EsitoStatoCredenzialiFirma } from '../../infrastructure/rentri/ren
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
 import { creaAziendaCampo, type AziendaCampo } from '../../test-support/campo-di-test'
 import { AutistiService } from '../campo/autisti.service'
+import { UserAdminService } from '../admin/user-admin.service'
 import { RisolviCredenzialeFirma } from './risolvi-credenziale-firma'
 import {
   AZIONE_REGISTRATA,
@@ -239,6 +240,53 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       await expect(
         servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
       ).rejects.toBeInstanceOf(CredenzialePersonaDatiNonValidiError)
+    })
+  })
+
+  describe('registrazioni concorrenti', () => {
+    it('stessa persona, due codici diversi in parallelo: una riga ATTIVA e un solo errore pulito', async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      const esiti = await Promise.allSettled([
+        servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() }),
+        servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() }),
+      ])
+      expect(esiti.filter(e => e.status === 'fulfilled')).toHaveLength(1)
+      const rifiutata = esiti.find(e => e.status === 'rejected') as PromiseRejectedResult
+      expect(rifiutata.reason).toBeInstanceOf(CredenzialePersonaGiaAttivaError)
+      expect((await righe(a)).filter(r => r.stato === 'ATTIVA')).toHaveLength(1)
+    })
+
+    it('stesso codice su due persone in parallelo: una riga ATTIVA e un solo errore pulito', async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      const cf1 = await cfDi(a.utente1)
+      const cf2 = await cfDi(a.utente2)
+      // L'ente risponde col CF della persona che sta chiedendo: si pilota con un ente per chiamata.
+      const enteDi = (cf: string) => ({
+        leggiStatoCredenzialiFirma: async () => ({
+          esito: 'TROVATA' as const,
+          userName: cf,
+          stato: 'Attivo',
+          siti: 1,
+          abbinataSoloSoggetto: false,
+        }),
+      })
+      const s1 = new CredenzialiFirmaPersonaService(app, enteDi(cf1) as any, {
+        getCredentialsIdFirmaRemota: async () => null,
+      })
+      const s2 = new CredenzialiFirmaPersonaService(app, enteDi(cf2) as any, {
+        getCredentialsIdFirmaRemota: async () => null,
+      })
+      const stesso = codice()
+      const esiti = await Promise.allSettled([
+        s1.registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: stesso }),
+        s2.registra(a.t, a.admin, { utenteId: a.utente2, credentialsId: stesso }),
+      ])
+      expect(esiti.filter(e => e.status === 'fulfilled')).toHaveLength(1)
+      const rifiutata = esiti.find(e => e.status === 'rejected') as PromiseRejectedResult
+      expect(rifiutata.reason).toBeInstanceOf(CredenzialePersonaInUsoError)
+      expect((await righe(a)).filter(r => r.stato === 'ATTIVA')).toHaveLength(1)
     })
   })
 
@@ -496,7 +544,12 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
 
       // ancora attivo: nessun effetto
       await nelTenant(a.t, () =>
-        autisti.aggiorna(a.t, a.autista1, { nome: 'Uno', cognome: 'Prova', attivo: true }, a.admin)
+        autisti.aggiorna(
+          a.t,
+          a.autista1,
+          { nome: 'Uno', cognome: 'Prova', userId: a.utente1, attivo: true },
+          a.admin
+        )
       )
       // altro autista (senza credenziale) disattivato: nessun effetto sulla credenziale del primo
       await nelTenant(a.t, () =>
@@ -505,6 +558,81 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
 
       expect((await righe(a))[0].stato).toBe('ATTIVA')
       expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(0)
+    })
+
+    it("disabilitare l'utente dall'amministrazione revoca la sua credenziale, con audit (D5, M2)", async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const keycloak = { disableUser: jest.fn().mockResolvedValue(undefined) }
+      const logger: any = { setContext: jest.fn(), error: jest.fn(), warn: jest.fn() }
+      const admin = new UserAdminService(
+        app,
+        {} as any,
+        keycloak as any,
+        logger,
+        {} as any,
+        servizio()
+      )
+
+      await nelTenant(a.t, () =>
+        admin.setEnabled({ id: a.admin, tenantId: a.t, role: 'ADMIN' }, a.utente1, false)
+      )
+
+      expect(keycloak.disableUser).toHaveBeenCalledTimes(1)
+      expect((await righe(a))[0]).toMatchObject({
+        stato: 'REVOCATA',
+        motivoRevoca: 'utente disabilitato',
+      })
+      expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(1)
+    })
+
+    it('abilitare (enabled=true) non revoca nulla', async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const keycloak = { disableUser: jest.fn() }
+      const logger: any = { setContext: jest.fn(), error: jest.fn(), warn: jest.fn() }
+      const admin = new UserAdminService(
+        app,
+        {} as any,
+        keycloak as any,
+        logger,
+        {} as any,
+        servizio()
+      )
+      await nelTenant(a.t, () =>
+        admin.setEnabled({ id: a.admin, tenantId: a.t, role: 'ADMIN' }, a.utente1, true)
+      )
+      expect((await righe(a))[0].stato).toBe('ATTIVA')
+    })
+
+    it("cambiare l'utente collegato all'autista revoca la credenziale di quello che esce", async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const autisti = new AutistiService(app, servizio())
+
+      await nelTenant(a.t, () =>
+        autisti.aggiorna(a.t, a.autista1, { nome: 'Uno', cognome: 'Prova', userId: null }, a.admin)
+      )
+
+      expect((await righe(a))[0].stato).toBe('REVOCATA')
+      expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(1)
+    })
+
+    it("verificaOra con 400 dell'ente (NON_VALIDA) non revoca: 503", async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      const v = await servizio().registra(a.t, a.admin, {
+        utenteId: a.utente1,
+        credentialsId: codice(),
+      })
+      esitoEnte = { esito: 'NON_VALIDA' }
+      await expect(servizio().verificaOra(a.t, a.admin, v.id)).rejects.toBeInstanceOf(
+        CredenzialePersonaEnteNonRaggiungibileError
+      )
+      expect((await righe(a))[0].stato).toBe('ATTIVA')
     })
 
     it('se la transazione del chiamante fallisce, la revoca non resta', async () => {

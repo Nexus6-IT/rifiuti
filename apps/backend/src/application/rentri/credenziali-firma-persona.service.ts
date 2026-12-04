@@ -120,7 +120,8 @@ export class CredenzialiFirmaPersonaService {
       const righe = await this.prisma.credenzialeFirmaPersona.findMany({
         where: { tenantId, ...(opzioni.utenteId ? { utenteId: opzioni.utenteId } : {}) },
         include: { utente: { select: { firstName: true, lastName: true } } },
-        orderBy: [{ creataIl: 'desc' }, { id: 'asc' }],
+        // Le ATTIVE per prime ('ATTIVA' < 'REVOCATA' < 'SOSTITUITA'): il take non le taglia mai.
+        orderBy: [{ stato: 'asc' }, { creataIl: 'desc' }, { id: 'asc' }],
         take: 500,
       })
       return righe.map(r => this.vista(r))
@@ -366,8 +367,10 @@ export class CredenzialiFirmaPersonaService {
         esito.stato === 'Attivo' &&
         !esito.abbinataSoloSoggetto &&
         normalizzaCodiceFiscale(esito.userName) === normalizzaCodiceFiscale(r.utente.fiscalCode)
-      // 403 (non consentita) non dice nulla sulla credenziale: non si revoca per un'incertezza.
-      if (esito.esito === 'NON_CONSENTITA') throw new CredenzialePersonaEnteNonRaggiungibileError()
+      // 403 (non consentita) e 400 (non valida) non provano che la credenziale sia revocata: non si
+      // revoca per un'incertezza.
+      if (esito.esito === 'NON_CONSENTITA' || esito.esito === 'NON_VALIDA')
+        throw new CredenzialePersonaEnteNonRaggiungibileError()
 
       return this.prisma.$transaction(async tx => {
         if (attivaPresso && esito.esito === 'TROVATA') {
@@ -386,8 +389,10 @@ export class CredenzialiFirmaPersonaService {
           return this.vista(agg)
         }
         const statoEnte = esito.esito === 'TROVATA' ? esito.stato : 'NON_TROVATA'
-        const agg = await tx.credenzialeFirmaPersona.update({
-          where: { id_tenantId: { id, tenantId } },
+        // Condizionale: se in concorrenza qualcun altro l'ha gia' revocata o sostituita, non si
+        // sovrascrive nulla e non si scrive un secondo audit.
+        const { count } = await tx.credenzialeFirmaPersona.updateMany({
+          where: { id, tenantId, stato: 'ATTIVA' },
           data: {
             stato: 'REVOCATA',
             revocataIl: new Date(),
@@ -396,8 +401,12 @@ export class CredenzialiFirmaPersonaService {
             verificataIl: new Date(),
             statoEnte,
           },
+        })
+        const agg = await tx.credenzialeFirmaPersona.findFirstOrThrow({
+          where: { id, tenantId },
           include: { utente: { select: { firstName: true, lastName: true } } },
         })
+        if (count !== 1) return this.vista(agg)
         await this.audit(tx, tenantId, operatoreId, AZIONE_REVOCATA_AUTOMATICA, {
           descrizione: 'Credenziale di firma personale revocata: non più attiva presso l’ente',
           credenzialePersonaId: id,
@@ -428,8 +437,8 @@ export class CredenzialiFirmaPersonaService {
       select: { id: true, credentialsId: true },
     })
     if (!attiva) return false
-    await tx.credenzialeFirmaPersona.update({
-      where: { id_tenantId: { id: attiva.id, tenantId } },
+    const { count } = await tx.credenzialeFirmaPersona.updateMany({
+      where: { id: attiva.id, tenantId, stato: 'ATTIVA' },
       data: {
         stato: 'REVOCATA',
         revocataIl: new Date(),
@@ -437,6 +446,7 @@ export class CredenzialiFirmaPersonaService {
         motivoRevoca: motivo.slice(0, 200),
       },
     })
+    if (count !== 1) return false
     await this.audit(tx, tenantId, operatoreId, AZIONE_REVOCATA_AUTOMATICA, {
       descrizione: `Credenziale di firma personale revocata: ${motivo}`,
       credenzialePersonaId: attiva.id,

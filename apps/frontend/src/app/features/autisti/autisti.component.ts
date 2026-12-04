@@ -63,7 +63,7 @@ const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
             <th scope="col">Patente</th>
             <th scope="col">Telefono</th>
             <th scope="col">Accesso all'app</th>
-            <th scope="col">Firma RENTRI</th>
+            <th scope="col" *ngIf="firmaVisibile()">Firma RENTRI</th>
             <th scope="col">Stato</th>
             <th scope="col" *ngIf="puoOperare()">Azioni</th>
           </tr>
@@ -99,7 +99,9 @@ const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
             <td [attr.data-testid]="'au-accesso-' + a.id">
               {{ a.userId ? nomeUtente(a.userId) : 'Nessuno' }}
             </td>
-            <td [attr.data-testid]="'au-firma-' + a.id">{{ firmaRentri(a) }}</td>
+            <td *ngIf="firmaVisibile()" [attr.data-testid]="'au-firma-' + a.id">
+              {{ firmaRentri(a) }}
+            </td>
             <td>{{ a.attivo ? 'Attivo' : 'Disattivato' }}</td>
             <td *ngIf="puoOperare()">
               <p-button
@@ -348,6 +350,8 @@ export class AutistiComponent implements OnInit {
   readonly erroreElenco = signal<string | null>(null)
   /** Utenti con una credenziale CA-RENTRI personale attiva (solo gli amministratori la possono leggere). */
   readonly utentiConCredenziale = signal<ReadonlySet<string>>(new Set())
+  /** La colonna «Firma RENTRI» si mostra solo se l'elenco delle credenziali e' leggibile (ADMIN): mai un dato inventato. */
+  readonly firmaVisibile = signal(false)
   readonly trasportatori = signal<{ id: string; ragioneSociale: string }[]>([])
   /** Utenti con ruolo autista: solo gli amministratori possono elencarli, per gli altri resta vuoto. */
   readonly utentiAutista = signal<AdminUser[]>([])
@@ -379,11 +383,16 @@ export class AutistiComponent implements OnInit {
       error: () => this.trasportatori.set([]),
     })
     this.credenziali.elenca().subscribe({
-      next: e =>
+      next: e => {
         this.utentiConCredenziale.set(
           new Set(e.righe.filter(r => r.stato === 'ATTIVA').map(r => r.utenteId))
-        ),
-      error: () => this.utentiConCredenziale.set(new Set()),
+        )
+        this.firmaVisibile.set(true)
+      },
+      error: () => {
+        this.utentiConCredenziale.set(new Set())
+        this.firmaVisibile.set(false)
+      },
     })
     this.utenti.list().subscribe({
       next: tutti => this.utentiAutista.set(tutti.filter(u => u.role === 'AUTISTA')),
@@ -416,7 +425,7 @@ export class AutistiComponent implements OnInit {
   /** Con cosa firma l'autista nell'app: la sua credenziale, quella dell'azienda, o niente (senza accesso all'app). */
   firmaRentri(a: Autista): string {
     if (!a.userId) return '—'
-    return this.utentiConCredenziale().has(a.userId) ? 'Personale' : 'Azienda'
+    return this.utentiConCredenziale().has(a.userId) ? 'Personale' : 'Azienda (se configurata)'
   }
   nomeUtente(id: string): string {
     const u = this.utentiAutista().find(x => x.id === id)
