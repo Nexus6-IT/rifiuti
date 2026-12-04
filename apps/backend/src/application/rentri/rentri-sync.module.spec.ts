@@ -59,6 +59,12 @@ import { ElencaXfirUseCase } from './elenca-xfir.use-case'
 import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { IXfirRentriRepository } from './xfir-rentri.port'
 import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
+import { ICopieRentriRepository } from './copie-rentri.port'
+import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
+import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
+import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
+import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
+import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
 
 /**
  * DI smoke test per RentriSyncModule (R0 Task 4).
@@ -172,6 +178,13 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(ArchiviaXfirAEsitoFinale)).toBeDefined()
     expect(moduleRef.get(IXfirRentriRepository)).toBeDefined()
     expect(moduleRef.get(RentriXfirController)).toBeDefined()
+    // FIR in viaggio P10: quarta copia digitale.
+    expect(moduleRef.get(ICopieRentriRepository)).toBeDefined()
+    expect(moduleRef.get(CaricaQuartaCopiaUseCase)).toBeDefined()
+    expect(moduleRef.get(AggiornaCopieRentriUseCase)).toBeDefined()
+    expect(moduleRef.get(ConfermaCopiaRicevutaUseCase)).toBeDefined()
+    expect(moduleRef.get(LeggiCopieFirUseCase)).toBeDefined()
+    expect(moduleRef.get(RentriCopieController)).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei
     // figli di trasbordo parziale non scatta mai (nei test unitari lo si passa a mano). Si prova col modulo vero:
     // per un figlio nulla viene accodato.

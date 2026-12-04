@@ -268,6 +268,11 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['rentri'],
     motivo: 'RENTRI: xFIR del formulario (scarica, versioni archiviate, valida; FIR in viaggio)',
   },
+  'api/rentri/rentri-copie.controller.ts': {
+    chiavi: ['rentri'],
+    motivo:
+      'RENTRI: quarta copia digitale (restituzione del destinatario, conferma di chi la riceve; FIR in viaggio)',
+  },
   'api/rentri/rentri-formulari.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: formulari (controller senza prefisso, decoratore di classe)',

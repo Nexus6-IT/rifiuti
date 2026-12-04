@@ -98,6 +98,14 @@ import { ElencaXfirUseCase } from './elenca-xfir.use-case'
 import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { RentriXfirClient } from '../../infrastructure/rentri/xfir/rentri-xfir.client'
 import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
+import { ICopieRentriRepository } from './copie-rentri.port'
+import { CopieRentriPrismaRepository } from '../../infrastructure/persistence/copie-rentri.repository'
+import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
+import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
+import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
+import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
+import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
+import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
 import {
   IRisolviDestinatarioSuccessivo,
   RisolviDestinatarioSuccessivo,
@@ -244,6 +252,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RentriNuovoDestinatarioController,
     // FIR in viaggio P9: xFIR (scarica, versioni archiviate, valida).
     RentriXfirController,
+    // FIR in viaggio P10: quarta copia digitale (restituzione del destinatario, conferma di chi la riceve).
+    RentriCopieController,
   ],
   providers: [
     FIRPrismaRepository,
@@ -293,6 +303,100 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
       useFactory: (firRepo: FIRPrismaRepository, archivio: IXfirRentriRepository) =>
         new ElencaXfirUseCase(firRepo, archivio),
       inject: [FIRPrismaRepository, IXfirRentriRepository],
+    },
+    // FIR in viaggio P10: registro delle copie digitali presso l'ente (una riga per FIR e per ruolo).
+    { provide: ICopieRentriRepository, useClass: CopieRentriPrismaRepository },
+    {
+      provide: CaricaQuartaCopiaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        scarica: ScaricaXfirUseCase,
+        xfirArchivio: IXfirRentriRepository,
+        copie: ICopieRentriRepository,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) =>
+        new CaricaQuartaCopiaUseCase(
+          firRepo,
+          copieClient,
+          scarica,
+          xfirArchivio,
+          copie,
+          unitaLocale,
+          moduli,
+          prisma,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ScaricaXfirUseCase,
+        IXfirRentriRepository,
+        ICopieRentriRepository,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: AggiornaCopieRentriUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        copie: ICopieRentriRepository,
+        prisma: PrismaService,
+        logger: LoggerService
+      ) => new AggiornaCopieRentriUseCase(firRepo, copieClient, copie, prisma, logger),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieRentriRepository,
+        PrismaService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: ConfermaCopiaRicevutaUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copieClient: RentriCopieClient,
+        copie: ICopieRentriRepository,
+        aggiorna: AggiornaCopieRentriUseCase,
+        unitaLocale: RentriUnitaLocaleService,
+        moduli: ModuliAttiviService,
+        logger: LoggerService
+      ) =>
+        new ConfermaCopiaRicevutaUseCase(
+          firRepo,
+          copieClient,
+          copie,
+          aggiorna,
+          unitaLocale,
+          moduli,
+          logger
+        ),
+      inject: [
+        FIRPrismaRepository,
+        RentriCopieClient,
+        ICopieRentriRepository,
+        AggiornaCopieRentriUseCase,
+        RentriUnitaLocaleService,
+        ModuliAttiviService,
+        LoggerService,
+      ],
+    },
+    {
+      provide: LeggiCopieFirUseCase,
+      useFactory: (
+        firRepo: FIRPrismaRepository,
+        copie: ICopieRentriRepository,
+        prisma: PrismaService
+      ) => new LeggiCopieFirUseCase(firRepo, copie, prisma),
+      inject: [FIRPrismaRepository, ICopieRentriRepository, PrismaService],
     },
     // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
     {
