@@ -179,3 +179,15 @@ export function chiaveGiacenza(
   if (statoFisico !== null) componente(statoFisico, 50, 'stato fisico')
   return `${ditta}|${anno}|GIACENZE|${registroId.toLowerCase()}|${cerCifre}|${statoFisico ?? '-'}`
 }
+
+/**
+ * Addebito del catalogo (`ADDEBITI`, pezzo I12a): `ditta|ADD|<COD a cinque cifre>`. «ADD» non e' un
+ * anno ne' C/F/MEZ/GIACENZE/FISC, quindi la famiglia di chiavi non collide con le altre.
+ */
+export function chiaveAddebito(ditta: string, cod: string): string {
+  verificaDitta(ditta)
+  if (!/^[0-9]{5}$/.test(cod)) {
+    throw new ChiaveLegacyError('COMPONENTE_NON_VALIDO', 'codice addebito: attese 5 cifre')
+  }
+  return `${ditta}|ADD|${cod}`
+}

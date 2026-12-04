@@ -1,8 +1,8 @@
 /**
  * Registro delle fasi di ogni ambito del pacchetto: per ciascuna, come si rivalida un record (il
  * pacchetto non e' fidato), come si scrive un blocco e quali collisioni controlla `--verifica`.
- * Oggi: ANAGRAFICHE (ditte, sedi, produttori, trasportatori, destinatari, automezzi), FIR (I5: `fir`) e
- * GIACENZE (I6: `giacenze`) e ARCHIVIO (I11: una fase per tabella sorgente piu' `documenti`, solo
+ * Oggi: ANAGRAFICHE (ditte, sedi, produttori, trasportatori, destinatari, automezzi), FIR (I5: `fir`),
+ * GIACENZE (I6: `giacenze`), ADDEBITI (I12a: `addebiti`) e ARCHIVIO (I11: una fase per tabella sorgente piu' `documenti`, solo
  * consultazione: nessuna fase scrive nel registro, nelle giacenze, nei FIR o nelle anagrafiche). Il pezzo I7 aggiunge qui il registro. L'ORDINE delle fasi e' quello dell'elenco: le parti
  * si legano per chiave legacy, quindi ditte -> sedi -> ruoli -> automezzi.
  */
@@ -21,8 +21,10 @@ import {
   validaRecordTrasportatore,
 } from '../pacchetto/record-anagrafiche'
 import { RecordDitta, validaRecordDitta } from '../pacchetto/record-ditta'
+import { RecordAddebito, validaRecordAddebito } from '../pacchetto/record-addebiti'
 import { RecordFir, validaRecordFir } from '../pacchetto/record-fir'
 import { RecordGiacenza, validaRecordGiacenza } from '../pacchetto/record-giacenze'
+import { CodiceNonMappatoError, inserisciAddebiti, risolviRiferimenti } from './inserisci-addebiti'
 import {
   FASE_DOCUMENTI,
   FASI_ARCHIVIO,
@@ -316,6 +318,39 @@ async function collisioniDocumentiArchivio(
 }
 
 /**
+ * Collisioni degli addebiti. Un codice gia' in azienda (non importato da questo pacchetto) violerebbe
+ * l'unico `(tenant, codice)` ed e' BLOCCANTE: un addebito manuale non si sovrascrive. Un codice IVA o
+ * una codifica della mappa che non esiste in azienda e' BLOCCANTE: l'import non ne crea mai.
+ */
+async function collisioniAddebiti(tx: Tx, tenantId: string, righe: readonly RecordAddebito[]) {
+  const chiavi = righe.map(r => r.legacyKey)
+  const codici = righe.map(r => r.codice)
+  const out: Collisione[] = []
+  const doppie = chiaviRipetute(chiavi)
+  if (doppie > 0) out.push({ codice: 'DUPLICATO_NEL_PACCHETTO', conteggio: doppie })
+  const [carico] = await tx.$queryRaw<Array<{ n: bigint }>>`
+    SELECT count(*)::bigint AS n FROM "addebiti"
+    WHERE "tenant_id" = ${tenantId}::uuid AND "import_source" = 'LEGACY'
+      AND "legacy_key" = ANY(${chiavi}::text[])`
+  const [occupati] = await tx.$queryRaw<Array<{ n: bigint }>>`
+    SELECT count(*)::bigint AS n FROM "addebiti"
+    WHERE "tenant_id" = ${tenantId}::uuid AND "codice" = ANY(${codici}::text[])
+      AND ("import_source" IS DISTINCT FROM 'LEGACY' OR "legacy_key" <> ALL(${chiavi}::text[]))`
+  if (Number(occupati.n) > 0)
+    out.push({
+      codice: 'CODICE_ADDEBITO_GIA_PRESENTE_NON_IMPORTATO',
+      conteggio: Number(occupati.n),
+    })
+  try {
+    await risolviRiferimenti(tx, tenantId, righe)
+  } catch (e) {
+    if (!(e instanceof CodiceNonMappatoError)) throw e
+    out.push({ codice: 'CODICE_IVA_O_CODIFICA_INESISTENTE', conteggio: 1 })
+  }
+  return { collisioni: out, giaCaricate: Number(carico.n) }
+}
+
+/**
  * Fasi che il pacchetto puo' contenere ma che NON si caricano nel database. `fir-digitali` e' solo
  * l'elenco dei FIR da riacquisire da RENTRI (`migrazione:riacquisisci-fir`): i FIR digitali non si
  * copiano (Q5 del 14/11).
@@ -329,6 +364,7 @@ export const FASI_SOLO_ELENCO: Readonly<Record<AmbitoPacchetto, readonly string[
   GIACENZE: [],
   FIR: ['fir-digitali', FASE_FIR_SENZA_PESO],
   ARCHIVIO: [],
+  ADDEBITI: [],
 }
 
 export const FASI_AMBITO: Readonly<Record<AmbitoPacchetto, ReadonlyArray<DefinizioneFase<any>>>> = {
@@ -378,6 +414,14 @@ export const FASI_AMBITO: Readonly<Record<AmbitoPacchetto, ReadonlyArray<Definiz
       inserisciBlocco: inserisciGiacenze,
       collisioni: collisioniGiacenze,
     } satisfies DefinizioneFase<RecordGiacenza>,
+  ],
+  ADDEBITI: [
+    {
+      nome: 'addebiti',
+      valida: (g, mappa) => validaRecordAddebito(g, mappa),
+      inserisciBlocco: inserisciAddebiti,
+      collisioni: collisioniAddebiti,
+    } satisfies DefinizioneFase<RecordAddebito>,
   ],
   FIR: [
     {

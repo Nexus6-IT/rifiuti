@@ -3966,6 +3966,13 @@ model Addebito {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  /// Fase 3 (I12a): provenienza di un addebito importato (tutte e tre o nessuna, immutabili: trigger e CHECK
+  /// nella migration `20261204170000_addebiti_provenienza`; unico parziale solo SQL).
+  importSource  String?      @map("import_source") @db.VarChar(30)
+  legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  lottoImportId String?      @map("lotto_import_id") @db.Uuid
+  lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "addebiti_lotto_import_fkey")
+
   tenant               Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "addebiti_tenant_id_fkey")
   gruppo               CodificaAddebito  @relation("GruppoAddebito", fields: [gruppoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "addebiti_gruppo_fkey")
   codiceIva            CodiceIva?        @relation(fields: [codiceIvaId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "addebiti_codice_iva_fkey")
@@ -5360,6 +5367,7 @@ enum AmbitoLottoImport {
   FIR
   /// I11: anni precedenti al taglio, sola consultazione (migration `20261204180000`).
   ARCHIVIO
+  ADDEBITI
 
   @@map("ambito_lotto_import")
 }
@@ -5412,6 +5420,7 @@ model LottoImport {
   sblocchi               SbloccoImport[]
   annullamenti           AnnullamentoLottoImport[]
   archiviImportati         ArchivioImportato[]
+  addebitiImportati        Addebito[]
 
   @@unique([id, tenantId], map: "lotti_import_id_tenant_id_key")
   @@index([tenantId], map: "lotti_import_tenant_id_idx")

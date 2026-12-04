@@ -1,6 +1,7 @@
 import {
   CHIAVE_LEGACY_PATTERN,
   LUNGHEZZA_MASSIMA_CHIAVE_LEGACY,
+  chiaveAddebito,
   chiaveAutomezzo,
   chiaveDitta,
   chiaveGiacenza,
@@ -193,5 +194,18 @@ describe('chiaveGiacenza', () => {
       ChiaveLegacyError
     )
     expect(() => chiaveGiacenza('1', 2026, R, '150101', null)).toThrow(ChiaveLegacyError)
+  })
+})
+
+describe('chiaveAddebito', () => {
+  it('ditta|ADD|codice a cinque cifre, accettata dal pattern', () => {
+    const k = chiaveAddebito('0001', '00012')
+    expect(k).toBe('0001|ADD|00012')
+    expect(new RegExp(CHIAVE_LEGACY_PATTERN).test(k)).toBe(true)
+  })
+  it('rifiuta un codice non di cinque cifre o una ditta non valida', () => {
+    expect(() => chiaveAddebito('0001', '12')).toThrow(ChiaveLegacyError)
+    expect(() => chiaveAddebito('0001', '0001A')).toThrow(ChiaveLegacyError)
+    expect(() => chiaveAddebito('1', '00012')).toThrow(ChiaveLegacyError)
   })
 })

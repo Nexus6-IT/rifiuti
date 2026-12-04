@@ -390,6 +390,16 @@ export class CaricaPacchettoService {
       if (Number(n) === 0) agganciMancanti++
     }
     aggiungi('AGGANCIO_INESISTENTE', agganciMancanti)
+    // I12a: le condizioni di pagamento della mappa servono ai contratti (I12b) e devono gia' esistere.
+    if (r.ambito === 'ADDEBITI' && m.addebiti !== undefined) {
+      const codici = [...new Set(m.addebiti.condizioniPagamento.map(x => x.codice))]
+      if (codici.length > 0) {
+        const [{ n }] = await tx.$queryRaw<Array<{ n: bigint }>>`
+          SELECT count(*)::bigint AS n FROM "condizioni_pagamento"
+          WHERE "tenant_id" = ${t}::uuid AND "codice" = ANY(${codici}::text[])`
+        aggiungi('CONDIZIONE_PAGAMENTO_INESISTENTE', codici.length - Number(n))
+      }
+    }
     return out
   }
 

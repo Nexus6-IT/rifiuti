@@ -7,7 +7,8 @@
 /** Soglia sotto la quale due quantita' in kg si considerano uguali (confronto 3 e totali). */
 export const SOGLIA_KG = 0.001
 
-export type AmbitoLotto = 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR'
+/** `ADDEBITI` (I12a) esiste come ambito di lotto ma la riconciliazione non lo confronta (catalogo, non registro). */
+export type AmbitoLotto = 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI'
 
 export interface LottoDestinazione {
   readonly id: string
