@@ -68,7 +68,7 @@ describe('I12a: preparaAddebiti (trasformazione pura)', () => {
       { numero: 3, prezzo: '12', sconto: null, provvigione: null },
       { numero: 4, prezzo: '0.000001', sconto: null, provvigione: null },
       { numero: 5, prezzo: '12345678.123456', sconto: null, provvigione: null },
-      { numero: 6, prezzo: '0', sconto: null, provvigione: null },
+      { numero: 6, prezzo: null, sconto: null, provvigione: null },
     ])
   })
 
@@ -85,6 +85,19 @@ describe('I12a: preparaAddebiti (trasformazione pura)', () => {
     expect(a.listini[0].prezzo).toBe('0.123457')
     expect(avviso('IVA_ASSENTE')).toBe(1)
     expect(avviso('PREZZO_ARROTONDATO')).toBe(1)
+  })
+
+  it('un prezzo zero diventa nessun prezzo, con avviso PREZZO_ZERO', () => {
+    expect(avviso('PREZZO_ZERO')).toBe(1)
+    expect(per('00001')!.listini[5].prezzo).toBeNull()
+  })
+
+  it('un tipo in minuscolo e portato in maiuscolo', async () => {
+    const s = await scriviStagingAddebitiProva(await mkdtemp(join(radice, 'ts-')), seme + 21, {
+      righe: [{ COD: '1', DES: 'x', GRUPPO: 'SERVIZI', UM: 'KG', IVA: '22', TIPADD: 'ts' }],
+    })
+    const x = await preparaAddebiti(await apriStaging(s.cartella), mappa())
+    expect(x.addebiti[0].tipo).toBe('TS')
   })
 
   it('ogni scarto ha il suo codice tipato e nessuna riga e corretta in silenzio', () => {

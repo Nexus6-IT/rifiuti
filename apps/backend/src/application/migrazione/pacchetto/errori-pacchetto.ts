@@ -12,7 +12,11 @@ export type CodiceErrorePacchetto =
   | 'CODICE_NON_MAPPATO'
   | 'RIGA_NON_VALIDA'
 
-/** Pacchetto o mappa rifiutati prima di qualunque scrittura. Il dettaglio non riporta mai valori. */
+/**
+ * Pacchetto o mappa rifiutati prima di qualunque scrittura. Il dettaglio non riporta valori dei dati,
+ * con UNA eccezione dichiarata: `CODICE_NON_MAPPATO` elenca i codici del gestionale precedente da
+ * aggiungere alla mappa (codici di catalogo, sulla workstation dell'operatore).
+ */
 export class PacchettoError extends Error {
   constructor(
     readonly codice: CodiceErrorePacchetto,

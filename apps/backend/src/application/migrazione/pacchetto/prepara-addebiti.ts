@@ -58,6 +58,7 @@ export type CodiceAvvisoAddebiti =
   | 'SEZIONE_MAPPA_ASSENTE'
   | 'IVA_ASSENTE'
   | 'PREZZO_ARROTONDATO'
+  | 'PREZZO_ZERO'
   | 'CONTROPARTITA_NON_IMPORTATA'
   | 'ARTICOLO_MAGAZZINO_NON_IMPORTATO'
   | 'CAMPO_C3_NON_IMPORTATO'
@@ -218,7 +219,7 @@ export async function preparaAddebiti(
         scarti.aggiungi('UNITA_MISURA_NON_VALIDA')
         continue
       }
-      const tipo = t('TIPADD') === '' ? 'V' : t('TIPADD')
+      const tipo = t('TIPADD') === '' ? 'V' : t('TIPADD').toUpperCase()
       if (!tipoAmmessoInArchivio(tipo)) {
         scarti.aggiungi('TIPO_NON_AMMESSO')
         continue
@@ -251,6 +252,7 @@ export async function preparaAddebiti(
           break
         }
         if (p.valore.arrotondato) locali.aggiungi('PREZZO_ARROTONDATO')
+        if (p.valore.zero) locali.aggiungi('PREZZO_ZERO')
         listini.push({ numero, prezzo: p.valore.prezzo, sconto: s.valore, provvigione: v.valore })
       }
       if (scartoListino !== null) {

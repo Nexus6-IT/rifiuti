@@ -23,6 +23,12 @@ export interface PrezzoDecodificato {
   readonly prezzo: string | null
   /** `true` se le cifre oltre la sesta decimale sono state arrotondate (meta' per eccesso). */
   readonly arrotondato: boolean
+  /**
+   * `true` se il sorgente era zero (`0`, `0,00`): decisione del 04/12, uno zero e' «nessun prezzo»
+   * (`prezzo` = `null`), perche' un listino a zero risulterebbe «pieno» per il motore 4.2 (E7).
+   * Da riconfermare sul `.bak` reale (T0).
+   */
+  readonly zero: boolean
 }
 
 /** Toglie gli zeri iniziali dalla parte intera (almeno una cifra). */
@@ -37,7 +43,7 @@ export function decodificaPrezzoLegacy(
   valore: string | null
 ): Esito<PrezzoDecodificato, 'PREZZO_NON_VALIDO'> {
   const t = (valore ?? '').trim()
-  if (t === '') return ok({ prezzo: null, arrotondato: false })
+  if (t === '') return ok({ prezzo: null, arrotondato: false, zero: false })
   let intero: string
   let decimali = ''
   if (PREZZO_INTERO.test(t)) {
@@ -68,7 +74,9 @@ export function decodificaPrezzoLegacy(
     return errore('PREZZO_NON_VALIDO', `prezzo oltre ${CIFRE_INTERE_MASSIME} cifre intere`)
   }
   const dec = decimali.replace(/0+$/, '')
-  return ok({ prezzo: dec === '' ? intero : `${intero}.${dec}`, arrotondato })
+  const prezzo = dec === '' ? intero : `${intero}.${dec}`
+  if (prezzo === '0') return ok({ prezzo: null, arrotondato, zero: true })
+  return ok({ prezzo, arrotondato, zero: false })
 }
 
 /** Un termine della cascata `n`, `nn`, `n,n`, `nn,nn` -> forma canonica (`05` -> `5`, `10,50` -> `10.5`). */

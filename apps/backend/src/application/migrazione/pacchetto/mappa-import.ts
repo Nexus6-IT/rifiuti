@@ -110,7 +110,7 @@ const DATA = /^\d{4}-\d{2}-\d{2}$/
 /** Codice IVA o condizione di pagamento: corto, alfanumerico (mai un testo libero). */
 const CODICE_CORTO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,9}$/
 /** Valore di una codifica del gestionale precedente: puo' essere una breve descrizione (`GRUPPO` e' 50). */
-const VALORE_CODIFICA_LEGACY = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,49}$/
+const VALORE_CODIFICA_LEGACY = /^[\p{L}\p{N}][\p{L}\p{N} ._/'&()+,-]{0,49}$/u
 const CODICE_CODIFICA = /^\d{1,3}$/
 // Codice fiscale di persona fisica (anche con omocodia) e di persona giuridica (11 cifre) non
 // compaiono mai: l'unico identificativo fiscale ammesso e' la partita IVA degli agganci.
@@ -182,7 +182,7 @@ function validaMappaAddebiti(v: unknown): MappaAddebiti {
     }
   })
   senzaDuplicati(
-    codiciIva.map(c => c.legacy),
+    codiciIva.map(c => c.legacy.trim().toUpperCase()),
     'addebiti.codiciIva'
   )
   const condizioniPagamento = lista(o.condizioniPagamento, 'addebiti.condizioniPagamento').map(
@@ -195,7 +195,7 @@ function validaMappaAddebiti(v: unknown): MappaAddebiti {
     }
   )
   senzaDuplicati(
-    condizioniPagamento.map(c => c.legacy),
+    condizioniPagamento.map(c => c.legacy.trim().toUpperCase()),
     'addebiti.condizioniPagamento'
   )
   const codifiche = lista(o.codifiche, 'addebiti.codifiche').map((r, i): MappaCodifica => {

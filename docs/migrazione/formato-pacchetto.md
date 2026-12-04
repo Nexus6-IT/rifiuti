@@ -181,6 +181,12 @@ sono cascate `10+5` (al massimo tre termini fino a 99,99). Nessun `number`.
   e elenca i valori da aggiungere alla mappa, anche se la loro riga sarebbe scartata per altro. Lato server, un codice
   della mappa che non esiste in azienda e' bloccante in `--verifica` (`CODICE_IVA_O_CODIFICA_INESISTENTE`,
   `CONDIZIONE_PAGAMENTO_INESISTENTE`) e, saltando la verifica, fa FALLIRE il blocco senza scrivere nulla.
+- **Prezzo zero = nessun prezzo** (decisione di Graziano del 04/12): `0`, `0,00` diventano `null` con avviso
+  `PREZZO_ZERO` per listino (un listino a zero risulterebbe «pieno» per la proposta di prezzo E7). Da riconfermare col
+  `.bak` reale (T0).
+- **Un valore non mappato blocca TUTTO `migrazione:prepara`** (anche anagrafiche, FIR, giacenze): per preparare gli
+  altri ambiti togliere la sezione `addebiti` dalla mappa. Il messaggio elenca i valori da mappare (eccezione dichiarata
+  alla regola «mai valori»: sono codici di catalogo, sulla workstation).
 - **Senza sezione `addebiti` nella mappa l'ambito non si prepara** (avviso `SEZIONE_MAPPA_ASSENTE`): gli altri ambiti
   non cambiano.
 - **Scarti tipati** (mai correzioni silenziose, la riga non va nel pacchetto): `CODICE_NON_VALIDO`, `CODICE_DUPLICATO`

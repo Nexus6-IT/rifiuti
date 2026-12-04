@@ -227,5 +227,50 @@ describe('mappa di import', () => {
         })
       ).not.toThrow()
     })
+
+    it('valori legacy con accenti, apostrofi, & e parentesi sono ammessi; i controlli no', () => {
+      for (const legacy of [
+        'Attività di trasporto',
+        'Sabbia & ghiaia',
+        'Rifiuti (speciali)',
+        "L'altro",
+      ]) {
+        expect(() =>
+          validaMappa({
+            ...mappaValida(),
+            addebiti: { ...sezione(), codifiche: [{ genere: 'GRUPPO', legacy, codice: '1' }] },
+          })
+        ).not.toThrow()
+      }
+      for (const legacy of ['a\nb', 'a\u0000b', 'a\tb', '<x>', ' x']) {
+        rifiutata({
+          ...mappaValida(),
+          addebiti: { ...sezione(), codifiche: [{ genere: 'GRUPPO', legacy, codice: '1' }] },
+        })
+      }
+    })
+
+    it('IVA e condizioni duplicate per maiuscole sono rifiutate', () => {
+      rifiutata({
+        ...mappaValida(),
+        addebiti: {
+          ...sezione(),
+          codiciIva: [
+            { legacy: 'e1', codice: '22' },
+            { legacy: 'E1', codice: '10' },
+          ],
+        },
+      })
+      rifiutata({
+        ...mappaValida(),
+        addebiti: {
+          ...sezione(),
+          condizioniPagamento: [
+            { legacy: 'bb', codice: 'BB30' },
+            { legacy: 'BB', codice: 'RB60' },
+          ],
+        },
+      })
+    })
   })
 })

@@ -24,28 +24,32 @@ describe('I12a: decodificaPrezzoLegacy (decimale esatto, mai float)', () => {
     ['0,000001', '0.000001'],
     ['1.234,56', '1234.56'],
     ['00012', '12'],
-    ['0', '0'],
-    ['0,00', '0'],
     ['12345678,123456', '12345678.123456'],
     [' 7 ', '7'],
   ])('%s -> %s', (ingresso, atteso) => {
-    expect(v(ingresso)).toEqual({ prezzo: atteso, arrotondato: false })
+    expect(v(ingresso)).toEqual({ prezzo: atteso, arrotondato: false, zero: false })
+  })
+
+  it('zero = nessun prezzo (decisione 04/12), segnalato', () => {
+    for (const z of ['0', '0,00', '000', '0,000000'])
+      expect(v(z)).toEqual({ prezzo: null, arrotondato: false, zero: true })
+    expect(v('0,0000001')).toEqual({ prezzo: null, arrotondato: true, zero: true })
   })
 
   it('vuoto o null: nessun prezzo', () => {
-    expect(v('')).toEqual({ prezzo: null, arrotondato: false })
-    expect(v(null)).toEqual({ prezzo: null, arrotondato: false })
-    expect(v('   ')).toEqual({ prezzo: null, arrotondato: false })
+    expect(v('')).toEqual({ prezzo: null, arrotondato: false, zero: false })
+    expect(v(null)).toEqual({ prezzo: null, arrotondato: false, zero: false })
+    expect(v('   ')).toEqual({ prezzo: null, arrotondato: false, zero: false })
   })
 
   it('oltre sei decimali: arrotondamento meta per eccesso, segnalato', () => {
-    expect(v('0,1234564')).toEqual({ prezzo: '0.123456', arrotondato: true })
-    expect(v('0,1234565')).toEqual({ prezzo: '0.123457', arrotondato: true })
-    expect(v('0,1234569')).toEqual({ prezzo: '0.123457', arrotondato: true })
+    expect(v('0,1234564')).toEqual({ prezzo: '0.123456', arrotondato: true, zero: false })
+    expect(v('0,1234565')).toEqual({ prezzo: '0.123457', arrotondato: true, zero: false })
+    expect(v('0,1234569')).toEqual({ prezzo: '0.123457', arrotondato: true, zero: false })
     // il riporto attraversa le cifre: 0,9999995 -> 1
-    expect(v('0,9999995')).toEqual({ prezzo: '1', arrotondato: true })
-    expect(v('12,5000004')).toEqual({ prezzo: '12.5', arrotondato: true })
-    expect(v('1,0000001')).toEqual({ prezzo: '1', arrotondato: true })
+    expect(v('0,9999995')).toEqual({ prezzo: '1', arrotondato: true, zero: false })
+    expect(v('12,5000004')).toEqual({ prezzo: '12.5', arrotondato: true, zero: false })
+    expect(v('1,0000001')).toEqual({ prezzo: '1', arrotondato: true, zero: false })
   })
 
   it('il riporto che supera le otto cifre intere e rifiutato', () => {
@@ -54,7 +58,7 @@ describe('I12a: decodificaPrezzoLegacy (decimale esatto, mai float)', () => {
   })
 
   it('nessuna perdita di precisione dove un double sbaglia', () => {
-    expect(v('0,3')).toEqual({ prezzo: '0.3', arrotondato: false })
+    expect(v('0,3')).toEqual({ prezzo: '0.3', arrotondato: false, zero: false })
   })
 
   it.each([

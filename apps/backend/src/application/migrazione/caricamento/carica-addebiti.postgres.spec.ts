@@ -254,7 +254,7 @@ describe('Pezzo I12a T1-T2: catalogo addebiti — Postgres reale, ruolo wasteflo
       { numero: 3, prezzo: '12.000000', sconto: null, provvigione: null },
       { numero: 4, prezzo: '0.000001', sconto: null, provvigione: null },
       { numero: 5, prezzo: '12345678.123456', sconto: null, provvigione: null },
-      { numero: 6, prezzo: '0.000000', sconto: null, provvigione: null },
+      { numero: 6, prezzo: null, sconto: null, provvigione: null },
     ])
     const p3 = await prezziDi(az, '00003')
     expect(p3).toHaveLength(6)
