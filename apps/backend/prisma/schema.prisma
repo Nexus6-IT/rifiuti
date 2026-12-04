@@ -143,6 +143,7 @@ model Tenant {
   sessioniFirmaRentri   FirSessioneFirmaRentri[]
   eventiFirRentri       FirEventoRentri[]
   destinatariSuccessiviFir FirDestinatarioSuccessivo[]
+  xfirRentri            FirXfirRentri[]
   accessiPesa           AccessoPesa[]
   pesate                Pesata[]
   rettifichePeso        RettificaPeso[]
@@ -605,6 +606,7 @@ model FIR {
   sessioniFirmaRentri FirSessioneFirmaRentri[]
   eventiRentri        FirEventoRentri[]
   destinatariSuccessivi FirDestinatarioSuccessivo[]
+  xfirRentri            FirXfirRentri[]
 
   /// FIR in viaggio P7: origine di questo FIR (se e' figlio di un trasbordo parziale) e figli che ne derivano.
   trasbordoOrigine FIR?  @relation("TrasbordoParziale", fields: [rentriTrasbordoOrigineFirId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_trasbordo_origine_fkey")
@@ -5570,4 +5572,35 @@ model FirDestinatarioSuccessivo {
   @@unique([firId, tenantId, eventoInvioId], map: "fir_destinatari_successivi_evento_key")
   @@index([tenantId, firId], map: "fir_destinatari_successivi_fir_idx")
   @@map("fir_destinatari_successivi")
+}
+
+/// Archivio xFIR (FIR in viaggio, P9): il contenitore ASiC-E che l'ente restituisce per un formulario. L'xFIR cambia a
+/// ogni firma, quindi un FIR ne ha piu' versioni; la stessa versione non si salva due volte (unico su `sha256`).
+/// `contenuto` e' lo ZIP cosi' come lo ha dato l'ente (mai rielaborato). `esitoValidazione` e' la risposta di
+/// `POST /xfir/valida` dell'ente, scritta dopo; niente cancellazioni.
+model FirXfirRentri {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  firId             String    @map("fir_id") @db.Uuid
+  numeroFir         String    @map("numero_fir") @db.VarChar(50)
+  contenuto         Bytes
+  sha256            String    @db.VarChar(64)
+  dimensione        Int
+  nomeFile          String?   @map("nome_file") @db.VarChar(255)
+  /// Stato del formulario presso l'ente al momento dell'ultimo download di questa versione.
+  statoFormulario   String?   @map("stato_formulario") @db.VarChar(50)
+  /// Ultimo download di questa versione (rinfrescato se l'ente restituisce lo stesso contenuto).
+  scaricatoIl       DateTime  @default(now()) @map("scaricato_il") @db.Timestamptz(3)
+  /// `AUTOMATICO` (esito finale letto dall'ente) o `MANUALE` (richiesta dell'utente).
+  origine           String    @db.VarChar(20)
+  esitoValidazione  Json?     @map("esito_validazione")
+  validatoIl        DateTime? @map("validato_il") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fir    FIR    @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_xfir_rentri_fir_fkey")
+
+  @@unique([firId, tenantId, sha256], map: "fir_xfir_rentri_sha256_key")
+  @@index([tenantId, firId, scaricatoIl], map: "fir_xfir_rentri_fir_idx")
+  @@map("fir_xfir_rentri")
 }

@@ -36,6 +36,7 @@
 -- `ricevute_ritiro` e `invii_ricevuta_ritiro` (app campo, P6): idem, append-only in `v_solo_inserimento`.
 -- `fir_sessioni_firma_rentri` (FIR in viaggio, P1): una sessione di firma chiusa resta come traccia.
 -- `fir_destinatari_successivi` (FIR in viaggio, P8): un destinatario indicato all'ente non si cancella, si segna annullato (UPDATE).
+-- `fir_xfir_rentri` (FIR in viaggio, P9): una versione dell'xFIR archiviata non si cancella (l'esito di validazione si scrive dopo: UPDATE).
 -- `esportazioni_registro_rentri` (eREGI E6): un file firmato della catena dei digest non si cancella.
 -- `rapporti_riconciliazione`, `campioni_riconciliazione` (import I8): una versione del rapporto non si cancella, il campione
 -- riceve l'esito a mano (UPDATE) e non si cancella: `v_senza_cancellazione`; `verbali_riconciliazione` e' append-only: `v_solo_inserimento`.
@@ -62,7 +63,7 @@ DECLARE
   v_sola_lettura text[] := ARRAY['causali_registro'];
   v_solo_inserimento text[] := ARRAY['pesate', 'rettifiche_peso', 'allegati_pesa', 'letture_pesa', 'notifiche_sdi', 'fir_eventi_rentri', 'eventi_campo', 'allegati_campo', 'ricevute_ritiro', 'invii_ricevuta_ritiro', 'verbali_riconciliazione'];
   v_senza_cancellazione text[] :=
-    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'fir_destinatari_successivi', 'tenants'];
+    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'fir_destinatari_successivi', 'fir_xfir_rentri', 'tenants'];
 BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'lo script va eseguito da un superuser (serve per BYPASSRLS), non da %', current_user;
