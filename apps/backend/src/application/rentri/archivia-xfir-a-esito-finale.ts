@@ -22,7 +22,7 @@ export const PAUSA_RITENTATIVO_XFIR_MS = 5 * 60 * 1000
  * ha letto lo stato; si logga un avviso e l'utente puo' scaricarlo a mano.
  *
  * Scarica quando lo stato e' CAMBIATO verso uno finale, ma anche quando e' finale da prima e **non c'e' nessuna
- * versione archiviata** (il primo tentativo era fallito: ente giu', xFIR non ancora rigenerato): il ritentativo e'
+ * versione archiviata con stato finale** (il primo tentativo era fallito: ente giu', xFIR non ancora rigenerato): il ritentativo e'
  * limitato a uno ogni {@link PAUSA_RITENTATIVO_XFIR_MS} per FIR, cosi' le riletture frequenti non martellano l'ente.
  *
  * I chiamanti usano {@link avvia}: il download NON allunga mai la risposta dell'operazione che ha letto lo stato.
@@ -70,7 +70,7 @@ export class ArchiviaXfirAEsitoFinale {
         const adesso = Date.now()
         const ultimo = this.ultimoRitentativo.get(chiave)
         if (ultimo !== undefined && adesso - ultimo < this.pausaRitentativoMs) return
-        if (await this.archivio.haVersioni(fir.tenantId, fir.id)) return
+        if (await this.archivio.haVersioneConStato(fir.tenantId, fir.id, [...STATI_FINALI])) return
         this.ultimoRitentativo.set(chiave, adesso)
       }
       await this.scarica.execute({ firId: fir.id, tenantId: fir.tenantId, origine: 'AUTOMATICO' })

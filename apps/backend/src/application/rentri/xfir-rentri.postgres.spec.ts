@@ -165,14 +165,23 @@ describe('FIR in viaggio P9 — fir_xfir_rentri, Postgres reale, ruolo wasteflow
     expect(await nelTenant(a.t, () => repo.elenca(a.t, a.fir))).toHaveLength(1)
   })
 
-  it('haVersioni e leggi: vero solo con righe del proprio FIR e tenant; leggi per id rispetta tenant e FIR', async () => {
+  it('haVersioneConStato e leggi: vero solo con righe del proprio FIR e tenant e dello stato chiesto; leggi per id rispetta tenant e FIR', async () => {
     const a = await azienda()
     const b = await azienda()
-    expect(await nelTenant(a.t, () => repo.haVersioni(a.t, a.fir))).toBe(false)
-    const d = dati('leggi')
+    expect(await nelTenant(a.t, () => repo.haVersioneConStato(a.t, a.fir, ['Accettato']))).toBe(
+      false
+    )
+    const d = dati('leggi', { statoFormulario: 'Accettato' })
     const { xfir } = await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
-    expect(await nelTenant(a.t, () => repo.haVersioni(a.t, a.fir))).toBe(true)
-    expect(await nelTenant(b.t, () => repo.haVersioni(b.t, b.fir))).toBe(false)
+    expect(await nelTenant(a.t, () => repo.haVersioneConStato(a.t, a.fir, ['Accettato']))).toBe(
+      true
+    )
+    expect(await nelTenant(a.t, () => repo.haVersioneConStato(a.t, a.fir, ['Annullato']))).toBe(
+      false
+    )
+    expect(await nelTenant(b.t, () => repo.haVersioneConStato(b.t, b.fir, ['Accettato']))).toBe(
+      false
+    )
     const letto = await nelTenant(a.t, () => repo.leggi(a.t, a.fir, xfir.id))
     expect(letto?.contenuto.equals(d.contenuto)).toBe(true)
     // Un altro tenant non la legge, nemmeno dichiarando il tenant giusto nel filtro (RLS).

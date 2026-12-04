@@ -65,9 +65,9 @@ test.describe('RENTRI — xFIR del formulario (FIR in viaggio)', () => {
     test.skip(!file, 'La fake non ha un xFIR per questo FIR (l’ente risponde 404/409).')
     expect(file!.suggestedFilename()).toMatch(/\.zip$/i)
 
-    // La versione compare nell'elenco con «non ancora validato».
+    // La versione compare nell'elenco (su un FIR gia validato in un'esecuzione precedente puo avere gia un esito:
+    // il test non dipende dallo stato di validazione di partenza).
     await expect(detail.xfirArchiviato).toBeVisible()
-    await expect(detail.xfirArchiviato).toContainText('non ancora validato dall')
 
     // «Scarica» sulla riga: dall'archivio locale, senza richiesta all'ente.
     const richiesteEnte: string[] = []
@@ -84,8 +84,10 @@ test.describe('RENTRI — xFIR del formulario (FIR in viaggio)', () => {
 
     // Valida xFIR: l'esito dell'ente resta sulla versione.
     await detail.validaXfir.click()
-    await expect(detail.xfirArchiviato).toContainText(/validato dall|rifiutato dall/, {
-      timeout: 60_000,
-    })
+    // Solo l'esito (`<strong>`) combacia: «non ancora validato» e uno `<span>` e non deve bastare.
+    await expect(detail.xfirArchiviato.locator('li').first().locator('strong').first()).toHaveText(
+      /^(validato|rifiutato) dall/,
+      { timeout: 60_000 }
+    )
   })
 })

@@ -112,8 +112,15 @@ export class XfirRentriPrismaRepository extends IXfirRentriRepository {
     return { ...aSintesi(riga), contenuto: Buffer.from(riga.contenuto) }
   }
 
-  async haVersioni(tenantId: string, firId: string): Promise<boolean> {
-    const n = await this.prisma.firXfirRentri.count({ where: { tenantId, firId }, take: 1 })
+  async haVersioneConStato(
+    tenantId: string,
+    firId: string,
+    stati: readonly string[]
+  ): Promise<boolean> {
+    const n = await this.prisma.firXfirRentri.count({
+      where: { tenantId, firId, statoFormulario: { in: [...stati] } },
+      take: 1,
+    })
     return n > 0
   }
 

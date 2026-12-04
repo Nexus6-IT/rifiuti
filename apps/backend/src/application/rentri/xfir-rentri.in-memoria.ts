@@ -61,9 +61,19 @@ export class XfirRentriInMemoria extends IXfirRentriRepository {
     )
   }
 
-  async haVersioni(tenantId: string, firId: string): Promise<boolean> {
+  async haVersioneConStato(
+    tenantId: string,
+    firId: string,
+    stati: readonly string[]
+  ): Promise<boolean> {
     if (this.errore) throw this.errore
-    return this.righe.some(r => r.tenantId === tenantId && r.firId === firId)
+    return this.righe.some(
+      r =>
+        r.tenantId === tenantId &&
+        r.firId === firId &&
+        !!r.statoFormulario &&
+        stati.includes(r.statoFormulario)
+    )
   }
 
   async elenca(tenantId: string, firId: string): Promise<XfirArchiviatoSintesi[]> {

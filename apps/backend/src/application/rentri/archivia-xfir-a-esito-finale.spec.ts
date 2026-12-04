@@ -78,6 +78,21 @@ describe('ArchiviaXfirAEsitoFinale (FIR in viaggio P9, T3)', () => {
       expect(scarica.execute).toHaveBeenCalledTimes(1)
     })
 
+    it('versione intermedia scaricata a mano (stato non finale): il ritentativo parte lo stesso', async () => {
+      const scarica = { execute: jest.fn().mockResolvedValue({}) }
+      const archivio = new XfirRentriInMemoria()
+      await archivio.salva('t-1', 'fir-1', {
+        numeroFir: 'N',
+        contenuto: Buffer.from('PK'),
+        sha256: 'i',
+        nomeFile: null,
+        statoFormulario: 'FirmaAccettazione',
+        origine: 'MANUALE',
+      })
+      await costruisci(scarica, archivio).dopoCambioStato(fir, 'Accettato', 'Accettato')
+      expect(scarica.execute).toHaveBeenCalledTimes(1)
+    })
+
     it('stato finale invariato con una versione gia archiviata: nessun download', async () => {
       const scarica = { execute: jest.fn() }
       const archivio = new XfirRentriInMemoria()
