@@ -9,6 +9,7 @@ export type CodiceErrorePacchetto =
   | 'MAPPA_ASSENTE'
   | 'MAPPA_NON_VALIDA'
   | 'MAPPA_DIVERSA'
+  | 'CODICE_NON_MAPPATO'
   | 'RIGA_NON_VALIDA'
 
 /** Pacchetto o mappa rifiutati prima di qualunque scrittura. Il dettaglio non riporta mai valori. */

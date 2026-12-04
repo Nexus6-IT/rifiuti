@@ -122,4 +122,110 @@ describe('mappa di import', () => {
       })
     })
   })
+
+  describe('sezione facoltativa `addebiti` (I12a)', () => {
+    const sezione = () => ({
+      codiciIva: [{ legacy: '22', codice: '22' }],
+      condizioniPagamento: [{ legacy: 'BB30', codice: 'BB30' }],
+      codifiche: [
+        { genere: 'GRUPPO', legacy: 'SERVIZI', codice: '1' },
+        { genere: 'CATEGORIA', legacy: '12', codice: '012' },
+      ],
+    })
+
+    it('una mappa senza la sezione resta valida e con la stessa impronta di prima', () => {
+      const m = validaMappa(mappaValida())
+      expect(m.addebiti).toBeUndefined()
+      expect('addebiti' in m).toBe(false)
+    })
+
+    it('accetta la sezione e porta i codici delle codifiche a tre cifre', () => {
+      const m = validaMappa({ ...mappaValida(), addebiti: sezione() })
+      expect(m.addebiti?.codiciIva).toEqual([{ legacy: '22', codice: '22' }])
+      expect(m.addebiti?.codifiche.map(c => c.codice)).toEqual(['001', '012'])
+    })
+
+    it('l impronta cambia con la sezione', () => {
+      expect(improntaMappa(validaMappa({ ...mappaValida(), addebiti: sezione() }))).not.toBe(
+        improntaMappa(validaMappa(mappaValida()))
+      )
+    })
+
+    it('schema chiuso: chiavi mancanti o non previste, voci duplicate, genere sconosciuto', () => {
+      rifiutata({ ...mappaValida(), addebiti: { ...sezione(), note: 'x' } })
+      const senza: Record<string, unknown> = sezione()
+      delete senza.codifiche
+      rifiutata({ ...mappaValida(), addebiti: senza })
+      rifiutata({
+        ...mappaValida(),
+        addebiti: { ...sezione(), codiciIva: [sezione().codiciIva[0], sezione().codiciIva[0]] },
+      })
+      rifiutata({
+        ...mappaValida(),
+        addebiti: { ...sezione(), codifiche: [{ genere: 'ALTRO', legacy: 'A', codice: '1' }] },
+      })
+      rifiutata({
+        ...mappaValida(),
+        addebiti: {
+          ...sezione(),
+          codifiche: [
+            { genere: 'GRUPPO', legacy: 'A', codice: '1' },
+            { genere: 'GRUPPO', legacy: 'A', codice: '2' },
+          ],
+        },
+      })
+    })
+
+    it('lo stesso codice legacy puo comparire in generi diversi, mai due volte nello stesso', () => {
+      expect(() =>
+        validaMappa({
+          ...mappaValida(),
+          addebiti: {
+            ...sezione(),
+            codifiche: [
+              { genere: 'GRUPPO', legacy: '1', codice: '1' },
+              { genere: 'CATEGORIA', legacy: '1', codice: '1' },
+            ],
+          },
+        })
+      ).not.toThrow()
+    })
+
+    it('codice di WasteFlow non valido, o dato personale nei testi legacy: rifiutati', () => {
+      rifiutata({
+        ...mappaValida(),
+        addebiti: { ...sezione(), codifiche: [{ genere: 'GRUPPO', legacy: 'A', codice: '1234' }] },
+      })
+      rifiutata({
+        ...mappaValida(),
+        addebiti: {
+          ...sezione(),
+          codifiche: [{ genere: 'GRUPPO', legacy: 'RSSMRA80A01H501U', codice: '1' }],
+        },
+      })
+      rifiutata({
+        ...mappaValida(),
+        addebiti: {
+          ...sezione(),
+          codifiche: [{ genere: 'GRUPPO', legacy: 'mario@esempio.it', codice: '1' }],
+        },
+      })
+      rifiutata({
+        ...mappaValida(),
+        addebiti: { ...sezione(), codiciIva: [{ legacy: '22', codice: 'xx yy' }] },
+      })
+    })
+
+    it('un gruppo del gestionale precedente puo avere spazi e una descrizione breve', () => {
+      expect(() =>
+        validaMappa({
+          ...mappaValida(),
+          addebiti: {
+            ...sezione(),
+            codifiche: [{ genere: 'GRUPPO', legacy: 'Servizi di raccolta', codice: '1' }],
+          },
+        })
+      ).not.toThrow()
+    })
+  })
 })
