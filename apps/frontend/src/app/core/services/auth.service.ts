@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core'
+import { Injectable, Injector, inject, signal } from '@angular/core'
 import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { Router } from '@angular/router'
 import {
@@ -13,6 +13,7 @@ import {
   switchMap,
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
+import { PushUfficioService } from './push-ufficio.service'
 
 export interface User {
   id: string
@@ -38,6 +39,8 @@ interface RefreshResponse {
 })
 export class AuthService {
   private readonly http = inject(HttpClient)
+  // Lazy: il servizio push usa HttpClient, non AuthService, ma si evita il legame all'avvio.
+  private readonly injector = inject(Injector)
   private readonly router = inject(Router)
   private readonly apiUrl = environment.apiUrl
   readonly currentUser = signal<User | null>(null)
@@ -187,17 +190,23 @@ export class AuthService {
   }
 
   logout(): Observable<void> {
-    return this.http.post<void>(`${this.apiUrl}/auth/logout`, {}).pipe(
-      tap(() => {
-        this.clearSession()
-        this.router.navigate(['/login'])
-      }),
-      catchError(() => {
-        this.clearSession()
-        this.router.navigate(['/login'])
-        return of(void 0)
-      })
-    )
+    // Prima si toglie questo telefono dagli avvisi push (serve ancora il token); senza
+    // sottoscrizione e' sincrono e non cambia nulla.
+    return this.injector
+      .get(PushUfficioService)
+      .rimuoviPrimaDelLogout()
+      .pipe(
+        switchMap(() => this.http.post<void>(`${this.apiUrl}/auth/logout`, {})),
+        tap(() => {
+          this.clearSession()
+          this.router.navigate(['/login'])
+        }),
+        catchError(() => {
+          this.clearSession()
+          this.router.navigate(['/login'])
+          return of(void 0)
+        })
+      )
   }
 
   /**

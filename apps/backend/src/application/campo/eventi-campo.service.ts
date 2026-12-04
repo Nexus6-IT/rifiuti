@@ -9,12 +9,13 @@
  * `RitiriService.scrivi`, quindi l'applicazione e l'INSERT dell'evento stanno nella stessa
  * transazione: o ci sono entrambe o nessuna.
  */
-import { Injectable } from '@nestjs/common'
+import { Inject, Injectable, Optional } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RitiriRepository, type Tx } from '../../infrastructure/persistence/ritiri.repository'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import { RitiroDatiNonValidiError, RitiroNonTrovatoError } from '../ritiri/errori-ritiri'
+import { NOTIFICA_UFFICIO, type NotificaUfficioPorta } from './notifica-ufficio.porta'
 import { AutistaNonCollegatoError, EventoCampoDiAltroUtenteError } from './errori-campo'
 import {
   normalizzaEventoCampo,
@@ -100,7 +101,8 @@ const eViolazioneUnicita = (err: unknown) =>
 export class EventiCampoService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly repo: RitiriRepository
+    private readonly repo: RitiriRepository,
+    @Optional() @Inject(NOTIFICA_UFFICIO) private readonly notificaUfficio?: NotificaUfficioPorta
   ) {}
 
   /**
@@ -116,7 +118,7 @@ export class EventiCampoService {
     const n = normalizzaEventoCampo(grezzo)
     if (!n.ok) throw new RitiroDatiNonValidiError(n.messaggi)
     const ev = n.valori
-    return nelContestoTenant(tenantId, async () => {
+    const { risposta, nuova } = await nelContestoTenant(tenantId, async () => {
       try {
         return await this.prisma.$transaction(tx =>
           this.registraInTransazione(tx, tenantId, utenteId, ev)
@@ -128,11 +130,18 @@ export class EventiCampoService {
           const esistente = await this.prisma.$transaction(tx =>
             this.leggiEsistente(tx, tenantId, utenteId, ev.id)
           )
-          if (esistente) return esistente
+          if (esistente) return { risposta: esistente, nuova: false }
         }
         throw err
       }
     })
+    // Avviso all'ufficio solo per un esito nuovo da riconciliare (mai per un reinvio idempotente).
+    if (nuova && risposta.esito === 'DA_RICONCILIARE') {
+      void this.notificaUfficio
+        ?.notificaUfficio(tenantId, 'DA_RICONCILIARE')
+        ?.catch(() => undefined)
+    }
+    return risposta
   }
 
   private async registraInTransazione(
@@ -140,10 +149,10 @@ export class EventiCampoService {
     tenantId: string,
     utenteId: string,
     ev: EventoCampoValori
-  ): Promise<RispostaEventoCampo> {
+  ): Promise<{ risposta: RispostaEventoCampo; nuova: boolean }> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`eventi_campo:${tenantId}:${ev.id}`}, 0))`
     const esistente = await this.leggiEsistente(tx, tenantId, utenteId, ev.id)
-    if (esistente) return esistente
+    if (esistente) return { risposta: esistente, nuova: false }
 
     const autista = await tx.autista.findFirst({
       where: { tenantId, userId: utenteId, attivo: true },
@@ -173,7 +182,7 @@ export class EventiCampoService {
         motivoConflitto: decisione.motivoConflitto,
       },
     })
-    return this.risposta(riga)
+    return { risposta: this.risposta(riga), nuova: true }
   }
 
   /** Riga gia' registrata per questo uuid: stessa risposta, oppure 409 se e' di un altro utente. */

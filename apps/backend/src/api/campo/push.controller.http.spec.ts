@@ -36,7 +36,7 @@ describe('Push - catena HTTP', () => {
       chiavePubblica: jest.fn().mockReturnValue('BPubblica'),
       sottoscrivi: jest.fn().mockResolvedValue(undefined),
       annulla: jest.fn().mockResolvedValue(undefined),
-      preferenze: jest.fn().mockResolvedValue({ giroModificato: true }),
+      preferenze: jest.fn().mockResolvedValue({ giroModificato: true, avvisiUfficio: true }),
       impostaPreferenze: jest.fn().mockImplementation(async (_t, _u, v) => v),
     }
     const logger: any = {
@@ -95,7 +95,7 @@ describe('Push - catena HTTP', () => {
 
   it('sottoscrizione: azienda e utente vengono dal token, mai dal corpo', async () => {
     await http().put('/push/sottoscrizione').send({ endpoint: ENDPOINT }).expect(204)
-    expect(push.sottoscrivi).toHaveBeenCalledWith(TENANT, UTENTE, ENDPOINT)
+    expect(push.sottoscrivi).toHaveBeenCalledWith(TENANT, UTENTE, ENDPOINT, 'campo')
     for (const extra of [{ utenteId: UTENTE }, { tenantId: TENANT }]) {
       await http()
         .put('/push/sottoscrizione')
@@ -103,6 +103,27 @@ describe('Push - catena HTTP', () => {
         .expect(400)
     }
     expect(push.sottoscrivi).toHaveBeenCalledTimes(1)
+  })
+
+  it('P8: il canale ufficio passa al servizio; un canale sconosciuto = 400', async () => {
+    await http()
+      .put('/push/sottoscrizione')
+      .send({ endpoint: ENDPOINT, canale: 'ufficio' })
+      .expect(204)
+    expect(push.sottoscrivi).toHaveBeenLastCalledWith(TENANT, UTENTE, ENDPOINT, 'ufficio')
+    await http()
+      .put('/push/sottoscrizione')
+      .send({ endpoint: ENDPOINT, canale: 'altro' })
+      .expect(400)
+    expect(push.sottoscrivi).toHaveBeenCalledTimes(1)
+  })
+
+  it('P8: le preferenze accettano anche solo avvisiUfficio; corpo vuoto = 400', async () => {
+    await http().put('/push/preferenze').send({ avvisiUfficio: false }).expect(200)
+    expect(push.impostaPreferenze).toHaveBeenLastCalledWith(TENANT, UTENTE, {
+      avvisiUfficio: false,
+    })
+    await http().put('/push/preferenze').send({ avvisiUfficio: 'no' }).expect(400)
   })
 
   it('sottoscrizione: endpoint mancante, non https o troppo lungo = 400 senza chiamare il servizio', async () => {
@@ -138,7 +159,7 @@ describe('Push - catena HTTP', () => {
   })
 
   it('preferenze: lettura e scrittura sull utente del token; valore non booleano = 400', async () => {
-    await http().get('/push/preferenze').expect(200, { giroModificato: true })
+    await http().get('/push/preferenze').expect(200, { giroModificato: true, avvisiUfficio: true })
     expect(push.preferenze).toHaveBeenCalledWith(TENANT, UTENTE)
     await http()
       .put('/push/preferenze')

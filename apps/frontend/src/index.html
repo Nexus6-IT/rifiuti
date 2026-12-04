@@ -8,6 +8,12 @@
   <meta name="theme-color" content="#f3f2ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#131311" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <!-- PWA d'ufficio (P8): installabile sulla Home del telefono; il service worker serve solo agli avvisi push. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icone/apple-touch-180.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="WasteFlow">
   <!-- Tema PrimeNG: prima degli stili globali (che lo sovrascrivono) e cambiato da
        assets/tema-iniziale.js e da TemaService in base al tema chiaro/scuro. -->
   <link id="tema-primeng" rel="stylesheet" href="tema-primeng-chiaro.css">
