@@ -372,6 +372,19 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       )
     })
 
+    it('esito incerto precedente: l ente ha gia la copia (stesso FIR e data), la registra senza un secondo POST', async () => {
+      const { uc, client, cartacee } = costruisci(fir(), {
+        elenco: [
+          { identificativo: 'gia-1', numero_fir: NUMERO, data_emissione: '2026-11-20T00:00:00Z' },
+        ],
+      })
+      const esito = await uc.execute(comando())
+      expect(esito.giaPresente).toBe(true)
+      expect(esito.copia.identificativoEnte).toBe('gia-1')
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+      expect(cartacee.righe).toHaveLength(1)
+    })
+
     it('senza identificativo e senza copia fra quelle caricate: errore, nessuna riga', async () => {
       const { uc, cartacee } = costruisci(fir(), { esito: { errore: false, esito: {} } })
       await expect(uc.execute(comando())).rejects.toMatchObject({

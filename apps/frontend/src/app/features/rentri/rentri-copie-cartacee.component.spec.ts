@@ -124,7 +124,8 @@ describe('RentriCopieCartaceeComponent', () => {
     expect(service.aggiorna).not.toHaveBeenCalled()
     expect(q('copia-cartacea-c1')).not.toBeNull()
     expect(q('copia-cartacea-conferma-c1')).not.toBeNull()
-    expect(q('copia-cartacea-respingi-c1')).not.toBeNull()
+    // Non c'e' nulla da annullare su una copia non confermata.
+    expect(q('copia-cartacea-respingi-c1')).toBeNull()
   })
 
   it('una copia caricata da noi si scarica ma non si conferma né si respinge', () => {
@@ -135,7 +136,7 @@ describe('RentriCopieCartaceeComponent', () => {
     expect(q('copia-cartacea-respingi-m1')).toBeNull()
   })
 
-  it('una copia già confermata non ripropone «Conferma», ma si può respingere', () => {
+  it('una copia già confermata non ripropone «Conferma», ma si può annullare la conferma', () => {
     setup('ADMIN', [copia({ stato: 'CONFERMATA' })])
     fixture.detectChanges()
     expect(q('copia-cartacea-conferma-c1')).toBeNull()
@@ -176,7 +177,7 @@ describe('RentriCopieCartaceeComponent', () => {
     expect(service.elenco).toHaveBeenCalledTimes(2)
   })
 
-  it('respingi chiede prima conferma in un dialogo, poi chiama il servizio con respingi', () => {
+  it('annullare la conferma chiede prima conferma in un dialogo, poi chiama il servizio con respingi', () => {
     setup('OPERATOR', [copia()])
     service.decidi.and.returnValue(of({ copia: copia({ stato: 'RESPINTA' }), giaDecisa: false }))
     fixture.detectChanges()

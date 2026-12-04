@@ -850,6 +850,12 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
         numIscrSito: corpo.num_iscr_sito,
         respingi: corpo.respingi,
       })
+      if (esito === 'nessuna-conferma') {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Nessuna conferma da annullare',
+          detail: "La copia non risulta confermata da questo soggetto: non c'e' nulla da annullare.",
+        })
+      }
       if (esito === 'non-trovata' || esito === 'soggetto-non-pertinente') {
         // Confine di visibilita' (v. `trasmissioni-dati.ts`): un soggetto non
         // pertinente riceve lo stesso 404 di un identificativo inesistente,

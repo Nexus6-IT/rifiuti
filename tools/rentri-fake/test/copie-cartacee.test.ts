@@ -184,6 +184,14 @@ describe('Copia FIR cartaceo (P11)', () => {
       })
       expect(dopo.json().produttore.data_conferma).not.toBeNull()
 
+      const senzaConferma = await app.inject({
+        method: 'PUT',
+        url: `/formulari/v1.0/copia-cartacea/conferma/${CF_TRASPORTATORE}`,
+        headers: await intestazioni(),
+        payload: { identificativo: id, ruolo: 'Trasportatore', respingi: true },
+      })
+      expect(senzaConferma.statusCode).toBe(400)
+
       const respinta = await app.inject({
         method: 'PUT',
         url: `/formulari/v1.0/copia-cartacea/conferma/${CF_PRODUTTORE}`,

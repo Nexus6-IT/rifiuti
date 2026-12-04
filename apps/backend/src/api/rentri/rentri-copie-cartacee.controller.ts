@@ -71,6 +71,7 @@ const RULE_CONFLITTO = new Set([
   'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
   'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
   'COPIA_CARTACEA_NON_RICEVUTA',
+  'COPIA_CARTACEA_NON_CONFERMATA',
   'COPIA_CARTACEA_NON_DISPONIBILE',
   'COPIA_CARTACEA_DOCUMENTO_NON_VALIDO',
 ])
@@ -185,7 +186,7 @@ export class RentriCopieCartaceeController {
         copie: copie.map(vista),
       }
     } catch (error) {
-      this.logger.error('Aggiornamento copie cartacee RENTRI non riuscito', error as Error, {
+      this.registraErrore('Aggiornamento copie cartacee RENTRI non riuscito', error, {
         tenantId,
       })
       throw this.mappaErrore(error)
@@ -246,7 +247,7 @@ export class RentriCopieCartaceeController {
       })
       return { copia: vista(esito.copia), giaPresente: esito.giaPresente }
     } catch (error) {
-      this.logger.error('Caricamento copia cartacea RENTRI non riuscito', error as Error, {
+      this.registraErrore('Caricamento copia cartacea RENTRI non riuscito', error, {
         tenantId,
       })
       throw this.mappaErrore(error)
@@ -274,7 +275,7 @@ export class RentriCopieCartaceeController {
       })
       return { copia: vista(esito.copia), giaDecisa: esito.giaDecisa }
     } catch (error) {
-      this.logger.error('Conferma copia cartacea RENTRI non riuscita', error as Error, {
+      this.registraErrore('Conferma copia cartacea RENTRI non riuscita', error, {
         tenantId,
         copiaId,
       })
@@ -305,11 +306,24 @@ export class RentriCopieCartaceeController {
       })
       res.send(doc.contenuto)
     } catch (error) {
-      this.logger.error('Download copia cartacea RENTRI non riuscito', error as Error, {
+      this.registraErrore('Download copia cartacea RENTRI non riuscito', error, {
         tenantId,
         copiaId,
       })
       throw this.mappaErrore(error)
+    }
+  }
+
+  /** Un rifiuto di dominio (409) e' un esito atteso: solo avviso e solo il codice, mai il testo dell'ente. */
+  private registraErrore(
+    messaggio: string,
+    error: unknown,
+    contesto: Record<string, unknown>
+  ): void {
+    if (error instanceof DomainException) {
+      this.logger.warn(messaggio, { ...contesto, codice: error.metadata?.rule })
+    } else {
+      this.logger.error(messaggio, error as Error, contesto)
     }
   }
 

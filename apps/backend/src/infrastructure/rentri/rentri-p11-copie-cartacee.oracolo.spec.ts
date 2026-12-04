@@ -321,6 +321,36 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
     // L'ente non la considera piu' confermata, ma la scelta dell'utente resta.
     await prod.aggiorna.execute(T_PROD)
     expect(prod.cartacee.righe[0].stato).toBe('RESPINTA')
+    // Respingere di nuovo non ha nulla da annullare: 409 locale, nessuna richiesta non valida all'ente.
+    await expect(
+      prod.conferma.execute({ tenantId: T_PROD, copiaId: id, respingi: true })
+    ).rejects.toMatchObject({ metadata: { rule: 'COPIA_CARTACEA_NON_CONFERMATA' } })
+  })
+
+  it('esito incerto: polling scaduto, poi nuovo tentativo ritrova la copia presso l ente senza un secondo POST', async () => {
+    const mittente = ambiente()
+    // L'ente accetta il POST ma non completa in tempo.
+    await expect(mittente.carica.execute(comando())).rejects.toMatchObject({
+      metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
+    })
+    expect(mittente.cartacee.righe).toHaveLength(0)
+    const elenco1 = await mittente.client.copie.elencaCopieCartaceeCaricate(
+      SITO_TRASP,
+      undefined,
+      T_TRASP
+    )
+    expect(elenco1.risultati).toHaveLength(1)
+    // Ora l'ente ha completato: il nuovo tentativo non carica di nuovo, registra quella che c'e'.
+    await completamentoAutomatico()
+    const ripresa = await mittente.carica.execute(comando())
+    expect(ripresa.giaPresente).toBe(true)
+    const elenco2 = await mittente.client.copie.elencaCopieCartaceeCaricate(
+      SITO_TRASP,
+      undefined,
+      T_TRASP
+    )
+    expect(elenco2.risultati).toHaveLength(1)
+    expect(mittente.cartacee.righe).toHaveLength(1)
   })
 
   it('la conferma data sul portale (altrove) si legge dall ente e chiude la voce locale', async () => {

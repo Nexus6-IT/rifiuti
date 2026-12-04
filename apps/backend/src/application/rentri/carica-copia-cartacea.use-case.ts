@@ -15,6 +15,7 @@ import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-uni
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import {
   SoggettoCopiaCartaceaInput,
+  nomeFileSicuro,
   verificaCondizioniCopiaCartacea,
 } from './copia-cartacea-condizioni'
 import { CopiaCartaceaRentri, ICopieCartaceeRentriRepository } from './copie-cartacee-rentri.port'
@@ -122,10 +123,44 @@ export class CaricaCopiaCartaceaUseCase {
     ).find(c => c.sha256 === sha256)
     if (esistente) return { copia: esistente, giaPresente: true }
 
+    const nomeFile = nomeFileSicuro(comando.file.nomeFile, mime)
+
+    // --- Esito incerto di un tentativo precedente (polling scaduto, copia non ritrovata, 5xx): senza nessuna copia
+    // registrata per questo FIR si guarda se l'ente ce l'ha gia' (stesso FIR, stessa data di emissione, caricata da
+    // questa unita' locale) e la si registra senza ricaricarla: un secondo POST duplicherebbe la copia per il produttore.
+    const giaLocali = await this.copieCartacee.elenca(tenantId, { verso: 'CARICATA', numeroFir })
+    if (giaLocali.length === 0) {
+      const trovata = await this.cercaGiaCaricata(
+        sede.numIscrSito,
+        numeroFir,
+        comando.dataEmissione,
+        tenantId
+      )
+      if (trovata) {
+        const copia = await this.copieCartacee.registra(tenantId, {
+          firId: fir?.id ?? null,
+          numeroFir,
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: trovata,
+          numIscrSito: sede.numIscrSito,
+          nomeFile,
+          mime,
+          dimensioneByte: comando.file.contenuto.length,
+          sha256,
+          dataEmissione: comando.dataEmissione,
+          produttoreDenominazione: comando.produttore.denominazione.trim().slice(0, 255),
+          caricataIl: new Date(),
+        })
+        return { copia, giaPresente: true }
+      }
+    }
+
     // --- Caricamento (asincrono) ---
     const corpo = {
       file_content: comando.file.contenuto.toString('base64'),
-      nome_file: comando.file.nomeFile.trim(),
+      nome_file: nomeFile,
       mime,
       numero_fir: numeroFir,
       data_emissione: comando.dataEmissione.toISOString(),
@@ -211,7 +246,7 @@ export class CaricaCopiaCartaceaUseCase {
       stato: 'CARICATA',
       identificativoEnte: identificativo,
       numIscrSito: sede.numIscrSito,
-      nomeFile: comando.file.nomeFile.trim().slice(0, 255),
+      nomeFile,
       mime,
       dimensioneByte: comando.file.contenuto.length,
       sha256,
@@ -253,6 +288,39 @@ export class CaricaCopiaCartaceaUseCase {
           "Per questo FIR è già stata caricata la copia digitale e il formulario risulta accettato per intero: l'ente non ammette anche la copia cartacea."
         )
       }
+    }
+  }
+
+  /** L'identificativo di una copia gia' presso l'ente per lo stesso FIR e la stessa data di emissione, o null. */
+  private async cercaGiaCaricata(
+    numIscrSito: string,
+    numeroFir: string,
+    dataEmissione: Date,
+    tenantId: string
+  ): Promise<string | null> {
+    try {
+      const elenco = await this.copieClient.elencaCopieCartaceeCaricate(
+        numIscrSito,
+        { numeroFir },
+        tenantId
+      )
+      const giorno = dataEmissione.toISOString().slice(0, 10)
+      const voci = elenco.risultati
+        .filter(
+          r =>
+            r.numero_fir === numeroFir &&
+            !!r.identificativo &&
+            (r.data_emissione ?? '').slice(0, 10) === giorno
+        )
+        .sort((a, b) => (b.data_caricamento ?? '').localeCompare(a.data_caricamento ?? ''))
+      return voci[0]?.identificativo ?? null
+    } catch (errore) {
+      // Il controllo e' un di piu': se l'ente non risponde si procede, come prima.
+      this.logger.warn('Controllo delle copie cartacee gia caricate non riuscito', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+      return null
     }
   }
 

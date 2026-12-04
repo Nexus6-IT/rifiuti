@@ -72,9 +72,15 @@ export class ConfermaCopiaCartaceaUseCase {
       if (fir && fir.tenantId === tenantId) verificaFirNonBloccato(fir)
     }
 
-    if (respingi ? copia.stato === 'RESPINTA' : copia.stato === 'CONFERMATA') {
-      return { copia, giaDecisa: true }
+    // Per il contratto `respingi` annulla una conferma precedente: su una copia non confermata l'ente non ha nulla da
+    // annullare e una richiesta non valida ripetuta espone al ban (423). Si ferma qui, senza chiamare l'ente.
+    if (respingi && copia.stato !== 'CONFERMATA') {
+      throw DomainException.businessRuleViolation(
+        'COPIA_CARTACEA_NON_CONFERMATA',
+        'Si può annullare solo una conferma già data: questa copia non risulta confermata.'
+      )
     }
+    if (!respingi && copia.stato === 'CONFERMATA') return { copia, giaDecisa: true }
 
     const cf = await codiceFiscaleDaInterrogare(this.prisma, tenantId)
     if (!cf) {

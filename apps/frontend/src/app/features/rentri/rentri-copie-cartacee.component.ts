@@ -28,7 +28,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
   CARICATA: 'Caricata',
   DA_CONFERMARE: 'Da confermare',
   CONFERMATA: 'Confermata',
-  RESPINTA: 'Respinta',
+  RESPINTA: 'Conferma annullata',
 }
 
 /**
@@ -333,15 +333,17 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                       [attr.aria-label]="'Conferma la copia cartacea del FIR ' + c.numeroFir"
                     ></p-button>
                     <p-button
-                      *ngIf="c.stato !== 'RESPINTA'"
-                      label="Respingi"
+                      *ngIf="c.stato === 'CONFERMATA'"
+                      label="Annulla la conferma"
                       icon="pi pi-times"
                       [text]="true"
                       severity="danger"
                       size="small"
                       (onClick)="chiediRespingimento(c)"
                       [attr.data-testid]="'copia-cartacea-respingi-' + c.id"
-                      [attr.aria-label]="'Respingi la copia cartacea del FIR ' + c.numeroFir"
+                      [attr.aria-label]="
+                        'Annulla la conferma della copia cartacea del FIR ' + c.numeroFir
+                      "
                     ></p-button>
                   </ng-container>
                 </td>
@@ -352,15 +354,15 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
       </ng-container>
 
       <p-dialog
-        header="Respingere la copia?"
+        header="Annullare la conferma?"
         [(visible)]="dialogRespingimento"
         [modal]="true"
         [style]="{ width: '28rem' }"
         data-testid="copie-cartacee-dialog-respingi"
       >
         <p>
-          Respingi la copia del FIR <strong>{{ daRespingere()?.numeroFir }}</strong
-          >. Se l'avevi già confermata, la conferma viene annullata presso l'ente.
+          Annulli la conferma della copia del FIR <strong>{{ daRespingere()?.numeroFir }}</strong
+          >: l'ente non la considererà più confermata da te.
         </p>
         <ng-template pTemplate="footer">
           <p-button
@@ -369,7 +371,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
             (onClick)="dialogRespingimento = false"
           ></p-button>
           <p-button
-            label="Respingi"
+            label="Annulla la conferma"
             icon="pi pi-times"
             severity="danger"
             [loading]="inCorso() === 'respingi'"
@@ -611,12 +613,12 @@ export class RentriCopieCartaceeComponent implements OnInit {
         this.inCorso.set(null)
         this.dialogRespingimento = false
         this.daRespingere.set(null)
-        this.toast.success('La copia è stata respinta.', 'Copia respinta')
+        this.toast.success('La conferma è stata annullata.', 'Conferma annullata')
         this.load()
       },
       error: err => {
         this.inCorso.set(null)
-        this.toast.error(this.messaggio(err, 'Impossibile respingere la copia'))
+        this.toast.error(this.messaggio(err, 'Impossibile annullare la conferma'))
       },
     })
   }
@@ -637,7 +639,8 @@ export class RentriCopieCartaceeComponent implements OnInit {
         link.href = url
         link.download = nome || `copia-cartacea-${c.numeroFir}`
         link.click()
-        window.URL.revokeObjectURL(url)
+        // Revoca differita: in alcuni browser una revoca immediata interrompe il download.
+        setTimeout(() => window.URL.revokeObjectURL(url), 1000)
       },
       error: err => {
         this.inCorso.set(null)

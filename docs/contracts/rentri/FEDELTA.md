@@ -889,7 +889,7 @@ la visibilita' per un altro trasportatore:
 - **Conferma**: `PUT conferma/{cf}` col corpo `{identificativo, ruolo, num_iscr_sito?, respingi?}`. Divergenza: la
   conferma e' tenuta **per codice fiscale** e non per ruolo, quindi un soggetto che e' produttore e trasportatore della
   stessa copia ha una sola conferma (e `data_conferma` compare su entrambi i ruoli). `respingi: true` toglie la conferma
-  e risponde 204 anche se non ce n'era una (l'ente reale potrebbe rispondere 400: da provare).
+  e, senza una conferma precedente di quel soggetto, risponde 400 (nel contratto annulla una conferma precedente; il backend non lo chiede mai su una copia non confermata). Da provare sulla demo cosa risponde l'ente reale.
 
 Da chiedere alla demo: il messaggio esatto del 400 per la copia digitale gia' caricata, e se l'ente verifica davvero la
 vidimazione annullata; cosa risponde `respingi` su una copia mai confermata; se `data_conferma` e' per ruolo o per

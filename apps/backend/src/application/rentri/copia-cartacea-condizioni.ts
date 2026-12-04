@@ -15,6 +15,22 @@ export const PATTERN_NUM_ISCR_SITO = /^OP[0-9]{4}[A-Z0-9]{3}[0-9]{6}-[A-Z]{2}[0-
 
 const LUNGHEZZA_MASSIMA_NOTE = 500
 
+const ESTENSIONE: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+}
+
+/** Nome del file senza percorso ne' caratteri di controllo e con l'estensione del tipo riconosciuto. */
+export function nomeFileSicuro(nome: string | null | undefined, mime: string): string {
+  const base = (nome ?? '').split(/[\\/]/).pop() ?? ''
+  // eslint-disable-next-line no-control-regex
+  const pulito = base.replace(/[\u0000-\u001f\u007f]/g, '').trim()
+  const senzaEstensione =
+    pulito.replace(/\.[A-Za-z0-9]{1,5}$/, '').slice(0, 200) || 'copia-cartacea'
+  return `${senzaEstensione}${ESTENSIONE[mime] ?? ''}`
+}
+
 export interface SoggettoCopiaCartaceaInput {
   codiceFiscale: string
   denominazione: string

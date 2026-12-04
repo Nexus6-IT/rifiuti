@@ -255,8 +255,19 @@ describe('copie cartacee ricevute', () => {
       expect(client.confermaCopiaCartacea).not.toHaveBeenCalled()
     })
 
-    it('respinge: PUT con respingi true, poi RESPINTA senza data di conferma', async () => {
+    it('respingere una copia non confermata: 409 locale, nessuna chiamata all ente', async () => {
+      const { conferma, client, cartacee, id } = await conCopia()
+      await expect(
+        conferma.execute({ tenantId: TENANT, copiaId: id, respingi: true })
+      ).rejects.toMatchObject({ metadata: { rule: 'COPIA_CARTACEA_NON_CONFERMATA' } })
+      expect(client.confermaCopiaCartacea).not.toHaveBeenCalled()
+      expect(cartacee.righe[0].stato).toBe('DA_CONFERMARE')
+    })
+
+    it('annulla la conferma: PUT con respingi true, poi RESPINTA senza data di conferma', async () => {
       const { conferma, client, id } = await conCopia()
+      await conferma.execute({ tenantId: TENANT, copiaId: id })
+      client.confermaCopiaCartacea.mockClear()
       const esito = await conferma.execute({ tenantId: TENANT, copiaId: id, respingi: true })
       expect(client.confermaCopiaCartacea).toHaveBeenCalledWith(
         PIVA,
@@ -322,6 +333,7 @@ describe('copie cartacee ricevute', () => {
 
     it('400 dell ente: 409 col motivo', async () => {
       const { conferma, client, id } = await conCopia()
+      await conferma.execute({ tenantId: TENANT, copiaId: id })
       client.confermaCopiaCartacea.mockRejectedValue(
         Object.assign(new Error('x'), {
           status: 400,
@@ -342,6 +354,15 @@ describe('copie cartacee ricevute', () => {
         status: 502,
       })
       expect(cartacee.righe[0].stato).toBe('DA_CONFERMARE')
+    })
+  })
+
+  describe('nome del file', () => {
+    it('niente percorso, controlli o estensione diversa dal tipo riconosciuto', () => {
+      const { nomeFileSicuro } = jest.requireActual('./copia-cartacea-condizioni')
+      expect(nomeFileSicuro('../../etc/passwd.exe', 'application/pdf')).toBe('passwd.pdf')
+      expect(nomeFileSicuro('a\u0000b\n.png', 'image/jpeg')).toBe('ab.jpg')
+      expect(nomeFileSicuro('', 'image/png')).toBe('copia-cartacea.png')
     })
   })
 

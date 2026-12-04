@@ -19,7 +19,7 @@ describe('RentriCopieCartaceeController', () => {
   const conferma = { execute: jest.fn() }
   const scarica = { execute: jest.fn() }
   const copie = { elenca: jest.fn() }
-  const logger = { setContext: jest.fn(), debug: jest.fn(), error: jest.fn() }
+  const logger = { setContext: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() }
   let controller: RentriCopieCartaceeController
 
   const PDF = Buffer.from('%PDF-1.4 scansione')

@@ -315,7 +315,7 @@ export class ArchivioCopie {
     identificativo: string,
     identificativoSoggetto: string,
     dati: { ruolo?: string; numIscrSito?: string | null; respingi?: boolean }
-  ): 'non-trovata' | 'soggetto-non-pertinente' | 'ok' {
+  ): 'non-trovata' | 'soggetto-non-pertinente' | 'nessuna-conferma' | 'ok' {
     const copia = this.cartacee.get(identificativo)
     if (!copia) return 'non-trovata'
     const appartiene = soggettiCopiaCartacea(copia).some(
@@ -324,6 +324,8 @@ export class ArchivioCopie {
     if (!appartiene) return 'soggetto-non-pertinente'
 
     if (dati.respingi) {
+      // `respingi` annulla una conferma precedente (CopiaCartaceaConfermaModel): senza, non c'e' nulla da annullare.
+      if (!copia.conferme.has(identificativoSoggetto)) return 'nessuna-conferma'
       copia.conferme.delete(identificativoSoggetto)
       return 'ok'
     }

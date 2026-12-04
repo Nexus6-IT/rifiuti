@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import { DIMENSIONE_MASSIMA_COPIA_CARTACEA } from './copia-cartacea-condizioni'
+import { DIMENSIONE_MASSIMA_COPIA_CARTACEA, nomeFileSicuro } from './copia-cartacea-condizioni'
 import { riconosciTipoFile } from '../../domain/pese/allegato-pesa'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -83,6 +83,12 @@ export class ScaricaCopiaCartaceaUseCase {
         "L'ente non ha restituito il documento di questa copia."
       )
     }
+    if (scaricato.content.length > Math.ceil((DIMENSIONE_MASSIMA_COPIA_CARTACEA * 4) / 3) + 4) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_CARTACEA_DOCUMENTO_NON_VALIDO',
+        "Il documento restituito dall'ente supera i 5 MB: non si scarica."
+      )
+    }
     const contenuto = Buffer.from(scaricato.content, 'base64')
     const mime = riconosciTipoFile(contenuto)
     if (contenuto.length === 0 || contenuto.length > DIMENSIONE_MASSIMA_COPIA_CARTACEA || !mime) {
@@ -91,6 +97,10 @@ export class ScaricaCopiaCartaceaUseCase {
         "Il documento restituito dall'ente non è un PDF, JPG o PNG valido: non si scarica."
       )
     }
-    return { nomeFile: scaricato.nome_file || copia.nomeFile || 'copia-cartacea', mime, contenuto }
+    return {
+      nomeFile: nomeFileSicuro(scaricato.nome_file || copia.nomeFile, mime),
+      mime,
+      contenuto,
+    }
   }
 }
