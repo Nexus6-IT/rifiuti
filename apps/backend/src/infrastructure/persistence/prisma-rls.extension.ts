@@ -107,6 +107,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'VerbaleRiconciliazione',
   // Traccia dello sblocco dell'invio dell'import (I9): una riga per lotto, scritta solo dalla funzione `sblocca_importati`.
   'SbloccoImport',
+  // Traccia dell'annullamento di un lotto di import (I10): una riga per lotto, scritta solo dalla funzione `annulla_lotto_import`.
+  'AnnullamentoLottoImport',
   // Abbinamenti carico-scarico (4.6): dato dell'azienda.
   'AbbinamentoCaricoScarico',
   // Tabelle di fatturazione (Fase 4 pezzo 1): dato dell'azienda.

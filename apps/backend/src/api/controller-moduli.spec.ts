@@ -305,6 +305,7 @@ export const BASE: Record<string, string> = {
   'api/me/me-features.controller.ts': 'Dice al frontend quali moduli sono attivi',
   'api/me/membership.controller.ts': "Appartenenza dell'utente alle aziende e selezione azienda",
   'api/admin/access-request-admin.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
+  'api/admin/annullamento-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/audit-piattaforma.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/riconciliazione-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/obbligo-rentri-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',

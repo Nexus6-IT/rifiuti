@@ -76,6 +76,15 @@ export interface EsitoSblocco extends AnteprimaSblocco {
   sbloccoId: string
 }
 
+/** Cosa cancellerebbe l'annullamento di un lotto (I10), per tabella, senza cambiare nulla. */
+export interface AnteprimaAnnullamento {
+  cancellate: Record<string, number>
+}
+
+export interface EsitoAnnullamento extends AnteprimaAnnullamento {
+  annullamentoId: string
+}
+
 export interface RapportoRiconciliazione {
   id: string
   radiceId: string
@@ -224,6 +233,32 @@ export class RiconciliazioneImportService {
       tenantId,
       rapportoId: radiceId,
       versione,
+      conferma,
+    })
+  }
+
+  /** Primo passaggio dell'annullamento (I10): le righe che cancellerebbe, o le dipendenze (409). Non cambia nulla. */
+  anteprimaAnnullamento(
+    tenantId: string,
+    lottoId: string,
+    motivo: string
+  ): Observable<AnteprimaAnnullamento> {
+    return this.http.post<AnteprimaAnnullamento>(`${this.URL_LOTTI}/${lottoId}/annulla/anteprima`, {
+      tenantId,
+      motivo,
+    })
+  }
+
+  /** Secondo passaggio: annulla il lotto. `conferma` e' true solo dopo il clic esplicito. */
+  annullaLotto(
+    tenantId: string,
+    lottoId: string,
+    motivo: string,
+    conferma: boolean
+  ): Observable<EsitoAnnullamento> {
+    return this.http.post<EsitoAnnullamento>(`${this.URL_LOTTI}/${lottoId}/annulla`, {
+      tenantId,
+      motivo,
       conferma,
     })
   }

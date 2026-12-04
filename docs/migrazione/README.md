@@ -161,6 +161,40 @@ confermata. Il pannello RENTRI li conta a parte («Importati fermi»), non fra l
 L'inizio dell'obbligo dell'azienda (`PUT admin/import/aziende/:tenantId/obbligo-rentri`, SUPER_ADMIN) lascia a ogni
 modifica un audit `RENTRI_OBBLIGO_REGISTRO_IMPOSTATO` (valore prima e dopo, chi) nell'azienda interessata.
 
+## 4d. Annullare un lotto sbagliato (prima dello sblocco, SUPER_ADMIN)
+
+Un lotto caricato per errore (archivio sbagliato, mappa sbagliata) si **annulla** invece di correggerlo riga per
+riga, ma solo **prima dello sblocco dell'invio** e solo se **nulla dipende dal lotto**. Nella pagina «Riconciliazione
+import», sezione «Annullamento di un lotto», ogni lotto `COMPLETATO` non sbloccato ha il pulsante «Annulla il lotto»
+(API `POST admin/import/lotti/:id/annulla/anteprima` e `.../annulla`). Due passaggi: si scrive il **motivo** (da 10
+a 500 caratteri, finisce nella traccia) e si preme «Controlla cosa cancella»: il database esegue la stessa funzione e
+poi annulla la transazione, quindi mostra le righe che cancellerebbe per tabella oppure le **dipendenze** che lo
+impediscono. Solo dopo, con «Conferma l'annullamento» (conferma esplicita), si annulla davvero.
+
+La funzione `annulla_lotto_import` (nel database, col proprietario; il ruolo applicativo non ha altra via per cancellare
+righe importate) rifiuta il lotto se:
+
+- non e' `COMPLETATO` o `FALLITO`, oppure e' gia' `ANNULLATO`;
+- una riga e' **sbloccata** (esiste `sblocchi_import`, una riga di blocco non e' piu' `DA_RICONCILIARE`, un FIR e' sbloccato):
+  lo sblocco non si disfa;
+- qualcosa **dipende** dal lotto: correzioni F2-3 dei suoi movimenti, legami commerciali, abbinamenti carico-scarico,
+  ricopie di suoi FIR nel registro, FIR del lotto collegati da movimenti di altri lotti, righe di altri lotti o record non
+  importati che puntano a sue ditte, sedi, ruoli, automezzi o giacenze (ogni chiave esterna e' cercata nel catalogo,
+  quindi anche quelle future), numeri FIR vidimati, tratte e righe di fattura che citano righe del lotto. L'errore
+  elenca le categorie con il numero di righe: va tolta prima la dipendenza.
+
+Se passa tutti i controlli, cancella in ordine di dipendenza (riga di blocco dei movimenti, movimenti, FIR, giacenze,
+automezzi, ruoli, sedi, ditte), porta il lotto a `ANNULLATO` e scrive la traccia `annullamenti_lotto_import` (chi,
+quando, motivo, stato precedente, righe cancellate per tabella; insert-only, scritta solo dalla funzione) e l'audit
+`IMPORT_LOTTO_ANNULLATO` nell'azienda, nella stessa transazione. Tutto o niente. I **rapporti di riconciliazione, i
+campioni e i verbali non si toccano**: restano come prova di cio' che era stato caricato.
+
+**Ricaricare dopo l'annullamento**: le chiavi legacy tornano libere. Si lancia di nuovo `migrazione:carica` con lo
+stesso pacchetto (o uno corretto): nasce un lotto nuovo e le righe si inseriscono di nuovo. Poi si rifa' la
+riconciliazione sul lotto nuovo (un rapporto che comprende un lotto annullato non e' piu' utilizzabile per lo sblocco).
+Una riga importata non si cancella con un `DELETE` diretto da nessuno (trigger `<tabella>_importato_no_delete`):
+le pulizie di prova passano dal flag `app.consenti_cancellazione_azienda` di un superuser.
+
 ## 5. Cancellazione
 
 A fine lotto **conservare** `manifest.json` e `mappa-import.json` (non contengono dati personali, per

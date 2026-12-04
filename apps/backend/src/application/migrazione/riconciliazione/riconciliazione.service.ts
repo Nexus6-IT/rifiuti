@@ -683,7 +683,8 @@ export class RiconciliazioneService {
       verbali,
       valutazione: valutaChiusura(esiti, stato),
       lotti,
-      obbligoRegistroRentriDal: azienda?.obbligoRegistroRentriDal?.toISOString().slice(0, 10) ?? null,
+      obbligoRegistroRentriDal:
+        azienda?.obbligoRegistroRentriDal?.toISOString().slice(0, 10) ?? null,
     }
   }
 }

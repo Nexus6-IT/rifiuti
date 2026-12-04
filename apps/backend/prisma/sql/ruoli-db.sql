@@ -42,6 +42,10 @@
 -- `sblocchi_import` (import I9): la traccia dello sblocco dell'invio la scrive solo la funzione `sblocca_importati`
 -- (SECURITY DEFINER, col proprietario): i due ruoli la leggono soltanto (`v_sola_lettura`). `EXECUTE` sulla funzione
 -- va al solo ruolo applicativo (stesso schema della sonda della fatturazione, piu' sotto).
+-- `annullamenti_lotto_import` (import I10): la traccia dell'annullamento di un lotto la scrive solo la funzione
+-- `annulla_lotto_import` (SECURITY DEFINER, col proprietario): i due ruoli la leggono soltanto (`v_sola_lettura`).
+-- Le righe importate non si cancellano con un DELETE diretto neppure col GRANT (trigger `<tabella>_importato_no_delete`):
+-- si cancellano solo annullando il lotto.
 -- TABELLE IN SOLO INSERIMENTO (pese, Fase 4 pezzo 8a; `letture_pesa` dal pezzo 8b): `v_solo_inserimento`
 -- (`pesate`, `rettifiche_peso`, `allegati_pesa`, `letture_pesa`, `notifiche_sdi` dalla 4.5a, `fir_eventi_rentri` dal FIR in viaggio P2) ricevono solo SELECT e INSERT, con una REVOKE esplicita di
 -- UPDATE/DELETE/TRUNCATE a ogni esecuzione (sono documentazione del registro e del FIR: i trigger
@@ -61,7 +65,7 @@ DECLARE
   v_ruolo   text;
   v_pwd     text;
   v_tabella text;
-  v_sola_lettura text[] := ARRAY['causali_registro', 'sblocchi_import'];
+  v_sola_lettura text[] := ARRAY['causali_registro', 'sblocchi_import', 'annullamenti_lotto_import'];
   v_solo_inserimento text[] := ARRAY['pesate', 'rettifiche_peso', 'allegati_pesa', 'letture_pesa', 'notifiche_sdi', 'fir_eventi_rentri', 'eventi_campo', 'allegati_campo', 'ricevute_ritiro', 'invii_ricevuta_ritiro', 'verbali_riconciliazione'];
   v_senza_cancellazione text[] :=
     ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'tenants'];
@@ -165,6 +169,17 @@ BEGIN
       ELSE
         EXECUTE format(
           'REVOKE EXECUTE ON FUNCTION public.sblocca_importati(uuid,uuid,uuid,integer,uuid) FROM %I', v_ruolo);
+      END IF;
+    END IF;
+
+    -- Annullamento del lotto di import (I10): stessa logica dello sblocco, solo il ruolo applicativo.
+    IF to_regprocedure('public.annulla_lotto_import(uuid,uuid,uuid,text)') IS NOT NULL THEN
+      IF v_ruolo = 'wasteflow_app' THEN
+        EXECUTE format(
+          'GRANT EXECUTE ON FUNCTION public.annulla_lotto_import(uuid,uuid,uuid,text) TO %I', v_ruolo);
+      ELSE
+        EXECUTE format(
+          'REVOKE EXECUTE ON FUNCTION public.annulla_lotto_import(uuid,uuid,uuid,text) FROM %I', v_ruolo);
       END IF;
     END IF;
 

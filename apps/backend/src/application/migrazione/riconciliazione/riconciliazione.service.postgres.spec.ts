@@ -30,7 +30,10 @@ import {
   creaPrismaServiceApplicativo,
 } from '../../../infrastructure/persistence/prisma.service'
 import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
-import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import {
+  cancellaAziendeDiProva,
+  cancellaRigheImportateDiProva,
+} from '../../../test-support/cancella-azienda-di-prova'
 import { mappaValida } from '../../../test-support/migrazione/mappa-di-prova'
 import {
   creaMovimentoImportato,
@@ -206,7 +209,9 @@ describe('Riconciliazione dell import — Postgres reale, ruolo wasteflow_app', 
   })
   afterAll(async () => {
     if (tenantCreati.length > 0) {
-      await owner.giacenzaIniziale.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+      await cancellaRigheImportateDiProva(owner, tx =>
+        tx.giacenzaIniziale.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+      )
       await owner.activityLog.deleteMany({ where: { tenantId: { in: tenantCreati } } })
     }
     await cancellaAziendeDiProva(owner, tenantCreati)

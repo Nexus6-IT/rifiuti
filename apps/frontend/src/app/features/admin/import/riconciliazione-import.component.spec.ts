@@ -7,6 +7,7 @@ import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import { RiconciliazioneImportComponent } from './riconciliazione-import.component'
 import {
+  AnteprimaAnnullamento,
   AnteprimaSblocco,
   LottoDelRapporto,
   RapportoRiconciliazione,
@@ -142,6 +143,8 @@ describe('RiconciliazioneImportComponent', () => {
       'anteprimaSblocco',
       'sblocca',
       'impostaObbligo',
+      'anteprimaAnnullamento',
+      'annullaLotto',
     ])
     service.elenca.and.returnValue(of([riepilogo]))
     service.leggi.and.returnValue(of(rapporto()))
@@ -460,6 +463,211 @@ describe('RiconciliazioneImportComponent', () => {
       )
       component.avviaSblocco(lotto())
       expect(component.errore()).toBe('manca il verbale firmato')
+    })
+  })
+
+  describe('annullamento del lotto (I10)', () => {
+    const MOTIVO = 'Archivio sbagliato: ricaricare'
+    const prevista: AnteprimaAnnullamento = {
+      cancellate: { waste_movements: 4, firs: 1, ditte: 2, movimenti_trasmissione_rentri: 4 },
+    }
+
+    function apriConLotti(
+      lotti: LottoDelRapporto[],
+      over: Partial<RapportoRiconciliazione> = {}
+    ): void {
+      service.leggi.and.returnValue(of(rapporto({ lotti, ...over })))
+      apriRapporto()
+    }
+
+    it('un lotto COMPLETATO non sbloccato ha il pulsante, anche a rapporto aperto', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      const bottone = el(`annulla-avvia-${LOTTO}`)!.querySelector('button')!
+      expect(bottone.disabled).toBeFalse()
+    })
+
+    it('un lotto sbloccato non si annulla: nessun pulsante, la ragione scritta', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([
+        lotto({
+          sblocco: {
+            sbloccatoIl: '2026-12-01T10:00:00.000Z',
+            sbloccatoDa: 'u1',
+            giaSuRentri: 0,
+            daTrasmettere: 1,
+            nonTrasmissibili: 0,
+            firSbloccati: 0,
+          },
+        }),
+      ])
+      expect(el(`annulla-avvia-${LOTTO}`)).toBeNull()
+      expect(el(`annulla-riga-${LOTTO}`)!.textContent).toContain('sbloccato')
+    })
+
+    it('un lotto gia annullato lo dice e non ha il pulsante', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto({ stato: 'ANNULLATO' })])
+      expect(el(`annulla-avvia-${LOTTO}`)).toBeNull()
+      expect(el(`annulla-riga-${LOTTO}`)!.textContent).toContain('Annullato')
+    })
+
+    it('un lotto in corso non ha il pulsante', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto({ stato: 'IN_CORSO' })])
+      expect(el(`annulla-avvia-${LOTTO}`)).toBeNull()
+    })
+
+    it('primo passaggio: serve un motivo di almeno 10 caratteri, poi l anteprima senza annullare', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      component.apriAnnullamento(lotto())
+      fixture.detectChanges()
+      expect(service.anteprimaAnnullamento).not.toHaveBeenCalled()
+      component.impostaMotivoAnnullamento('corto')
+      component.controllaAnnullamento()
+      expect(service.anteprimaAnnullamento).not.toHaveBeenCalled()
+      service.anteprimaAnnullamento.and.returnValue(of(prevista))
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      fixture.detectChanges()
+      expect(service.anteprimaAnnullamento).toHaveBeenCalledOnceWith(TENANT, LOTTO, MOTIVO)
+      expect(service.annullaLotto).not.toHaveBeenCalled()
+      const box = el('annulla-conferma-box')!.textContent!.replace(/\s+/g, ' ')
+      expect(box).toContain('4')
+      expect(box).toContain('non si annulla')
+      expect(el('annulla-conferma')).not.toBeNull()
+    })
+
+    it('secondo passaggio: conferma esplicita, poi rilettura del rapporto e avviso', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      service.anteprimaAnnullamento.and.returnValue(of(prevista))
+      service.annullaLotto.and.returnValue(of({ annullamentoId: 'a1', cancellate: {} }))
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      const letture = service.leggi.calls.count()
+      component.confermaAnnullamento()
+      expect(service.annullaLotto).toHaveBeenCalledOnceWith(TENANT, LOTTO, MOTIVO, true)
+      expect(service.leggi.calls.count()).toBe(letture + 1)
+      expect(toast.success).toHaveBeenCalled()
+      expect(component.annullamentoInCorso()).toBeNull()
+    })
+
+    it('senza anteprima la conferma non parte', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.confermaAnnullamento()
+      expect(service.annullaLotto).not.toHaveBeenCalled()
+    })
+
+    it('se il motivo cambia dopo l anteprima, bisogna ricontrollare', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      service.anteprimaAnnullamento.and.returnValue(of(prevista))
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      component.impostaMotivoAnnullamento(`${MOTIVO} bis`)
+      component.confermaAnnullamento()
+      expect(service.annullaLotto).not.toHaveBeenCalled()
+    })
+
+    it('il doppio clic su «Conferma l annullamento» manda una sola POST', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      service.anteprimaAnnullamento.and.returnValue(of(prevista))
+      const risposta = new Subject<{ annullamentoId: string; cancellate: Record<string, number> }>()
+      service.annullaLotto.and.returnValue(risposta)
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      component.confermaAnnullamento()
+      component.confermaAnnullamento()
+      expect(service.annullaLotto).toHaveBeenCalledTimes(1)
+    })
+
+    it('con dipendenze l anteprima le elenca e non offre la conferma', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      service.anteprimaAnnullamento.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: {
+                message: 'il lotto ha dipendenze',
+                codice: 'LOTTO_CON_DIPENDENZE',
+                dipendenze: { correzioni: 2, legami: 1 },
+              },
+            })
+        )
+      )
+      const letture = service.leggi.calls.count()
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      fixture.detectChanges()
+      const box = el('annulla-dipendenze')!.textContent!
+      expect(box).toContain('correzioni')
+      expect(box).toContain('2')
+      expect(box).toContain('legami')
+      expect(el('annulla-conferma')).toBeNull()
+      // Non e' un rapporto cambiato: non si rilegge.
+      expect(service.leggi.calls.count()).toBe(letture)
+      component.confermaAnnullamento()
+      expect(service.annullaLotto).not.toHaveBeenCalled()
+    })
+
+    it('un lotto sbloccato nel frattempo (409) si rilegge e si avvisa', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      service.anteprimaAnnullamento.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: { message: 'righe sbloccate', codice: 'LOTTO_SBLOCCATO' },
+            })
+        )
+      )
+      const letture = service.leggi.calls.count()
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      expect(service.leggi.calls.count()).toBe(letture + 1)
+      expect(component.errore()).toContain('righe sbloccate')
+    })
+
+    it('annullare il secondo passaggio non annulla nulla', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      service.anteprimaAnnullamento.and.returnValue(of(prevista))
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      component.chiudiAnnullamento()
+      expect(component.annullamentoInCorso()).toBeNull()
+      component.confermaAnnullamento()
+      expect(service.annullaLotto).not.toHaveBeenCalled()
+    })
+
+    it('un errore 422 mostra il messaggio del server', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto()])
+      service.anteprimaAnnullamento.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({ status: 422, error: { message: 'il lotto non e concluso' } })
+        )
+      )
+      component.apriAnnullamento(lotto())
+      component.impostaMotivoAnnullamento(MOTIVO)
+      component.controllaAnnullamento()
+      expect(component.errore()).toBe('il lotto non e concluso')
     })
   })
 })

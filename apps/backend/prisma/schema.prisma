@@ -154,6 +154,7 @@ model Tenant {
   lottiImport           LottoImport[]
   rapportiRiconciliazione  RapportoRiconciliazione[]
   sblocchiImport           SbloccoImport[]
+  annullamentiLottoImport  AnnullamentoLottoImport[]
   campioniRiconciliazione  CampioneRiconciliazione[]
   verbaliRiconciliazione   VerbaleRiconciliazione[]
   lettureAgentePesa     LetturaPesa[]
@@ -5359,6 +5360,7 @@ model LottoImport {
   automezziImportati       Automezzo[]
   giacenzeImportate        GiacenzaIniziale[]
   sblocchi                 SbloccoImport[]
+  annullamenti             AnnullamentoLottoImport[]
 
   @@unique([id, tenantId], map: "lotti_import_id_tenant_id_key")
   @@index([tenantId], map: "lotti_import_tenant_id_idx")
@@ -5478,6 +5480,30 @@ model SbloccoImport {
   @@unique([lottoImportId], map: "sblocchi_import_lotto_import_id_key")
   @@index([tenantId], map: "sblocchi_import_tenant_id_idx")
   @@map("sblocchi_import")
+}
+
+/// Import dal gestionale precedente, I10: la traccia dell'annullamento di un lotto (chi, quando, motivo, stato precedente,
+/// righe cancellate per tabella). Una riga per lotto (unico nel database), insert-only e scritta SOLO dalla funzione
+/// `annulla_lotto_import` (SECURITY DEFINER): il ruolo applicativo la legge soltanto. Funzione, trigger, CHECK e RLS stanno
+/// solo nella migration `20261204190000_import_annullamento`.
+model AnnullamentoLottoImport {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  lottoImportId   String   @map("lotto_import_id") @db.Uuid
+  annullatoDa     String   @map("annullato_da") @db.Uuid
+  annullatoIl     DateTime @default(now()) @map("annullato_il") @db.Timestamptz(3)
+  motivo          String   @db.VarChar(500)
+  /// `COMPLETATO` o `FALLITO` (CHECK).
+  statoPrecedente String   @map("stato_precedente") @db.VarChar(20)
+  /// Righe cancellate per tabella, come le ha contate la funzione.
+  conteggi        Json
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "annullamenti_lotto_import_tenant_fkey")
+  lotto  LottoImport @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "annullamenti_lotto_import_lotto_fkey")
+
+  @@unique([lottoImportId], map: "annullamenti_lotto_import_lotto_import_id_key")
+  @@index([tenantId], map: "annullamenti_lotto_import_tenant_id_idx")
+  @@map("annullamenti_lotto_import")
 }
 
 enum StatoRapportoRiconciliazione {
