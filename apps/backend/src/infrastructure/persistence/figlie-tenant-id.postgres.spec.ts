@@ -157,7 +157,7 @@ describe('tabelle figlie: tenant_id coerente col padre (Postgres reale)', () => 
           // E le trasmissioni dei dati dei pericolosi (FIR in viaggio P12).
           await tx.$executeRawUnsafe(
             `ALTER TABLE "fir_trasmissioni_rentri" DROP CONSTRAINT "fir_trasmissioni_rentri_fir_fkey"`
-            )
+          )
           // E le copie cartacee (FIR in viaggio, P11).
           await tx.$executeRawUnsafe(
             `ALTER TABLE "fir_copie_cartacee_rentri" DROP CONSTRAINT "fir_copie_cartacee_rentri_fir_fkey"`

@@ -1286,7 +1286,7 @@ interface OpzioneSede {
       }
       .fir-section__hint {
         margin: 0 0 var(--space-3, 12px);
-        color: var(--color-text-secondary);
+        color: var(--text-secondary);
         font-size: var(--font-size-sm);
       }
 

@@ -222,6 +222,7 @@ describe('C1 (T4) — credenziale CA-RENTRI per persona nel ciclo di firma, cont
       creaRateLimiter().servizio,
       sessioni,
       creaLogger(),
+      undefined,
       risolvi ? ({ risolvi } as any) : undefined
     )
     const rollbackReset = new RollbackEResetFirRentriUseCase(

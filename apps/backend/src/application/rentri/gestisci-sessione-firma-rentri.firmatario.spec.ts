@@ -34,6 +34,7 @@ describe('GestisciSessioneFirmaRentriUseCase - firmatario (C1)', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
       conServizio ? { firmatario } : undefined
     )
     const s = await sessioni.prenota({

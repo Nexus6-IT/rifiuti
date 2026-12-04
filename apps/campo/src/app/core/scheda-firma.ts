@@ -33,9 +33,7 @@ function dataIt(iso: string | null): string {
           }
         }
         @case ('non-disponibile') {
-          <p class="sotto" data-testid="firma-non-disponibile">
-            Non disponibile senza rete.
-          </p>
+          <p class="sotto" data-testid="firma-non-disponibile">Non disponibile senza rete.</p>
         }
         @default {
           <p class="sotto" role="status">Caricamento…</p>

@@ -347,6 +347,7 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       { acquisisci: jest.fn().mockResolvedValue({ rilascia: jest.fn() }) } as any,
       sessioni,
       logger(),
+      undefined,
       { risolvi } as any
     )
     const prima = await useCase.execute({ ...comando, utenteId: 'autista-1' })

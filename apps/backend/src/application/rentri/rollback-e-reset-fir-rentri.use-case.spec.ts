@@ -212,12 +212,10 @@ describe('RollbackEResetFirRentriUseCase', () => {
       const useCase = new RollbackEResetFirRentriUseCase(
         { findById: jest.fn().mockResolvedValue(fir), save: jest.fn() } as any,
         {
-          execute: jest
-            .fn()
-            .mockResolvedValue({
-              stato: 'FirmaDestinatarioSuccessivo',
-              azioni: [{ operazione: 'Reset' }],
-            }),
+          execute: jest.fn().mockResolvedValue({
+            stato: 'FirmaDestinatarioSuccessivo',
+            azioni: [{ operazione: 'Reset' }],
+          }),
         } as any,
         client as any,
         new SessioniFirmaRentriInMemoria(),

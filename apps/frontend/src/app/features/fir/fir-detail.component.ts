@@ -2313,9 +2313,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
       .firma-in-attesa {
         margin: 0 0 1rem;
         padding: 0.75rem 1rem;
-        border: 1px solid var(--p-yellow-400, #facc15);
+        border: 1px solid var(--stato-warn-edge);
         border-radius: 8px;
-        background: var(--p-yellow-50, #fefce8);
+        background: var(--stato-warn-bg);
       }
       .firma-in-attesa__testo {
         margin: 0 0 0.75rem;
@@ -2387,7 +2387,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
       }
 
       .storico-quando {
-        color: var(--color-text-secondary);
+        color: var(--text-secondary);
         font-variant-numeric: tabular-nums;
       }
 
