@@ -47,7 +47,7 @@ function corpoCopiaCartaceaValida(
   return {
     numero_fir: NUMERO_FIR,
     data_emissione: '2026-09-01T10:00:00Z',
-    file_content: Buffer.from('contenuto-pdf-di-prova').toString('base64'),
+    file_content: Buffer.from('%PDF-1.4 contenuto-pdf-di-prova').toString('base64'),
     nome_file: 'copia-fir.pdf',
     mime: 'application/pdf',
     produttore: { codice_fiscale: PRODUTTORE_CF, denominazione: 'Produttore Ambiente S.r.l.' },

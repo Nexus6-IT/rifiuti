@@ -65,6 +65,12 @@ import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
 import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
 import { RentriCopieController } from '../../api/rentri/rentri-copie.controller'
+import { RentriCopieCartaceeController } from '../../api/rentri/rentri-copie-cartacee.controller'
+import { ICopieCartaceeRentriRepository } from './copie-cartacee-rentri.port'
+import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
+import { AggiornaCopieCartaceeRentriUseCase } from './aggiorna-copie-cartacee-rentri.use-case'
+import { ConfermaCopiaCartaceaUseCase } from './conferma-copia-cartacea.use-case'
+import { ScaricaCopiaCartaceaUseCase } from './scarica-copia-cartacea.use-case'
 
 /**
  * DI smoke test per RentriSyncModule (R0 Task 4).
@@ -185,6 +191,13 @@ describe('RentriSyncModule (DI wiring)', () => {
     expect(moduleRef.get(ConfermaCopiaRicevutaUseCase)).toBeDefined()
     expect(moduleRef.get(LeggiCopieFirUseCase)).toBeDefined()
     expect(moduleRef.get(RentriCopieController)).toBeDefined()
+    // FIR in viaggio P11: copie cartacee.
+    expect(moduleRef.get(ICopieCartaceeRentriRepository)).toBeDefined()
+    expect(moduleRef.get(CaricaCopiaCartaceaUseCase)).toBeDefined()
+    expect(moduleRef.get(AggiornaCopieCartaceeRentriUseCase)).toBeDefined()
+    expect(moduleRef.get(ConfermaCopiaCartaceaUseCase)).toBeDefined()
+    expect(moduleRef.get(ScaricaCopiaCartaceaUseCase)).toBeDefined()
+    expect(moduleRef.get(RentriCopieCartaceeController)).toBeDefined()
     // Il job deve ricevere davvero lo use case delle copie (e' `@Optional()`: senza wiring non si aggiornerebbero mai).
     expect((moduleRef.get(RentriRiconciliazioneJob) as any).aggiornaCopie).toBeDefined()
     // WIRING REALE: il provider che l'emissione usa deve avere il repository del legame, altrimenti lo skip dei

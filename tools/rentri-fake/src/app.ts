@@ -30,7 +30,9 @@ declare module 'fastify' {
  * `app.inject()` senza occupare porte.
  */
 export function creaApp(): FastifyInstance {
-  const app = Fastify({ logger: false })
+  // Il default di Fastify (1 MiB) rifiuterebbe con 413 una copia cartacea valida: il contratto ammette un file di 5 MB,
+  // che in base64 dentro il JSON pesa circa 7 MB (formulari.yaml r. 3001). 8 MiB lasciano il margine del corpo.
+  const app = Fastify({ logger: false, bodyLimit: 8 * 1024 * 1024 })
 
   app.get('/__salute', async () => ({ servizio: 'rentri-fake', stato: 'ok' }))
 

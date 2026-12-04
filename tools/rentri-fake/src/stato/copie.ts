@@ -206,6 +206,11 @@ export class ArchivioCopie {
     })
   }
 
+  /** `true` se per il formulario esiste una copia digitale caricata (da qualunque unita' locale). */
+  haCopiaDigitale(numeroFir: string): boolean {
+    return [...this.digitali.values()].some(c => c.numeroFir === numeroFir)
+  }
+
   /** `true` se per lo stesso formulario e la stessa unita' locale risulta gia' caricato lo stesso xFIR. */
   xfirGiaCaricato(numeroFir: string, numIscrSito: string, xfir: string): boolean {
     return [...this.digitali.values()].some(

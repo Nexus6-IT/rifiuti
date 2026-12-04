@@ -101,7 +101,9 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // `application/rentri/destinatari-successivi.postgres.spec.ts`.
     // 107 dal FIR in viaggio (P9): `fir_xfir_rentri`, provata in `application/rentri/xfir-rentri.postgres.spec.ts`.
     // 108 dal FIR in viaggio (P10): `fir_copie_rentri`, provata in `application/rentri/copie-rentri.postgres.spec.ts`.
-    expect(righe.length).toBe(108)
+    // 109 dal FIR in viaggio (P11): `fir_copie_cartacee_rentri`, provata in
+    // `application/rentri/copie-cartacee-rentri.postgres.spec.ts`.
+    expect(righe.length).toBe(109)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

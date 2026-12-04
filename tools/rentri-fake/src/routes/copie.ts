@@ -13,6 +13,7 @@ import { numIscrSitoValido } from '../dominio/num-iscr-sito'
 import { numeroFirValido } from '../dominio/numero-fir'
 import { validaCopiaDigitale } from '../dominio/copia-digitale'
 import { validaCopiaCartacea } from '../dominio/copia-cartacea'
+import { validaFileCopiaCartacea } from '../dominio/copia-cartacea-file'
 import { validaCopiaCartaceaConferma } from '../dominio/copia-cartacea-conferma'
 import { inviaProblemDetails } from '../errori/problem-details'
 
@@ -277,6 +278,45 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
       return { attivo: copie.completamentoAutomatico }
     }
   )
+  // Canale di controllo (P11): una copia cartacea caricata da UN ALTRO trasportatore, resa disponibile all'azienda in
+  // prova (la fake non ha un secondo operatore autenticato). `file_content` e' base64; se manca si usa un PDF minimo.
+  app.post<{
+    Body: {
+      numero_fir: string
+      produttore: { codice_fiscale: string; denominazione: string }
+      trasportatori?: { codice_fiscale: string; denominazione: string }[]
+      intermediari?: { codice_fiscale: string; denominazione: string }[]
+      num_iscr_sito_caricamento?: string
+      nome_file?: string
+      mime?: string
+      file_content?: string
+      data_emissione?: string
+      note?: string
+    }
+  }>('/__controllo/copie/cartacea', async (richiesta, risposta) => {
+    const c = richiesta.body
+    if (!c?.numero_fir || !c.produttore?.codice_fiscale) {
+      return risposta
+        .status(400)
+        .send({ errore: 'numero_fir e produttore.codice_fiscale sono obbligatori' })
+    }
+    const id = archivio.creaTransazione()
+    copie.creaCopiaCartacea({
+      identificativo: id,
+      numeroFir: c.numero_fir,
+      numIscrSitoCaricamento: c.num_iscr_sito_caricamento ?? 'OP9999ZZZ999999-ZZ9999',
+      fileContent: c.file_content ?? Buffer.from('%PDF-1.4\nscansione di prova').toString('base64'),
+      nomeFile: c.nome_file ?? 'scansione.pdf',
+      mime: c.mime ?? 'application/pdf',
+      dataEmissione: c.data_emissione ?? new Date().toISOString(),
+      produttore: aSoggettoCopiaCartacea(c.produttore),
+      trasportatori: (c.trasportatori ?? []).map(aSoggettoCopiaCartacea),
+      intermediari: (c.intermediari ?? []).map(aSoggettoCopiaCartacea),
+      note: c.note ?? null,
+      codiceFiscaleCaricamento: c.trasportatori?.[0]?.codice_fiscale ?? null,
+    })
+    return risposta.status(201).send({ identificativo: id })
+  })
   app.post('/__controllo/copie/azzera', async () => {
     copie.azzera()
     return { azzerato: true }
@@ -614,6 +654,35 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
       }
 
       const corpo = richiesta.body as Record<string, unknown>
+
+      // Condizioni del contratto (formulari.yaml r. 3001): formato e dimensione del file (dal contenuto), data di
+      // emissione non futura, nessuna copia digitale gia' caricata per un FIR accettato per intero. Che la
+      // vidimazione non sia annullata NON si verifica: la fake non conserva i numeri vidimati degli altri.
+      const motivoFile = validaFileCopiaCartacea(String(corpo.file_content), String(corpo.mime))
+      if (motivoFile) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'File della copia non valido',
+          detail: motivoFile,
+        })
+      }
+      if (Date.parse(String(corpo.data_emissione)) > Date.now()) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Data di emissione non valida',
+          detail: 'La data di emissione non puo essere successiva alla data corrente.',
+        })
+      }
+      const formularioCartaceo = archivio.leggiFormulario(String(corpo.numero_fir))
+      if (
+        formularioCartaceo?.stato === 'Accettato' &&
+        copie.haCopiaDigitale(String(corpo.numero_fir))
+      ) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Copia digitale gia caricata',
+          detail:
+            'Per il formulario risulta gia caricata una copia digitale ed e accettato per intero.',
+        })
+      }
+
       // V. commento della POST digitale: l'id della transazione diventa
       // anche l'identificativo della copia.
       const id = archivio.creaTransazione()
@@ -635,6 +704,16 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
         note: typeof corpo.note === 'string' ? corpo.note : null,
         codiceFiscaleCaricamento: esitoAuth.soggetto,
       })
+
+      // Canale di controllo: come per la digitale, l'ente conclude subito se il completamento e' automatico.
+      if (copie.completamentoAutomatico) {
+        archivio.completaTransazione(id, {
+          esito: { identificativo: id },
+          tipo: 'CopiaCartacea',
+          validazione: [],
+          errore: false,
+        } as never)
+      }
 
       const rispostaConStato = risposta.status(202)
       if (!richiesta.headers['x-replyto']) {

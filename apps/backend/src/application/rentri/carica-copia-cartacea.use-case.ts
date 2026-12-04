@@ -1,0 +1,293 @@
+import { createHash } from 'crypto'
+import { Injectable } from '@nestjs/common'
+import { LoggerService } from '../../core/logger/logger.service'
+import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
+import { DomainException } from '../../domain/shared/domain-exception'
+import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import {
+  CopiaCartaceaSoggettoInfoCorpo,
+  RentriCopieClient,
+} from '../../infrastructure/rentri/rentri-copie.client'
+import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
+import { ModuliAttiviService } from '../admin/moduli-attivi.service'
+import {
+  SoggettoCopiaCartaceaInput,
+  verificaCondizioniCopiaCartacea,
+} from './copia-cartacea-condizioni'
+import { CopiaCartaceaRentri, ICopieCartaceeRentriRepository } from './copie-cartacee-rentri.port'
+import { ICopieRentriRepository } from './copie-rentri.port'
+import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
+import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
+import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
+
+export interface ComandoCaricaCopiaCartacea {
+  tenantId: string
+  /** Il file NON si registra nei log: qui entra solo per essere controllato e inviato all'ente. */
+  file: { nomeFile: string; contenuto: Buffer; mimeDichiarato?: string | null }
+  numeroFir: string
+  dataEmissione: Date
+  produttore: SoggettoCopiaCartaceaInput
+  trasportatori?: SoggettoCopiaCartaceaInput[]
+  intermediari?: SoggettoCopiaCartaceaInput[]
+  note?: string | null
+}
+
+export interface EsitoCaricaCopiaCartacea {
+  copia: CopiaCartaceaRentri
+  /** `true` se la stessa scansione per lo stesso FIR era gia' registrata: nessuna chiamata all'ente. */
+  giaPresente: boolean
+}
+
+function informazioni(s: SoggettoCopiaCartaceaInput): CopiaCartaceaSoggettoInfoCorpo {
+  const nazione = s.nazioneId?.trim().toUpperCase()
+  return {
+    codice_fiscale: normalizzaCodiceFiscaleSoggetto(s.codiceFiscale),
+    denominazione: s.denominazione.trim(),
+    ...(nazione && nazione !== 'IT' ? { nazione_id: nazione } : {}),
+    ...(s.numIscrSito ? { num_iscr_sito: s.numIscrSito } : {}),
+  }
+}
+
+/**
+ * Copia cartacea del FIR (FIR in viaggio, P11): il trasportatore carica la scansione del formulario cartaceo
+ * (`POST /copia-cartacea/caricamento/{num_iscr_sito}`, asincrono, con polling sull'esito); l'ente la rende
+ * disponibile a produttore, trasportatori e intermediari indicati.
+ *
+ * Le condizioni del contratto (r. 3001) si controllano PRIMA di chiamare l'ente: PDF/JPG/PNG riconosciuto dai primi
+ * byte, al massimo 5 MB, dati minimi, e — se il FIR e' in WasteFlow — niente copia cartacea quando c'e' gia' una copia
+ * digitale con il FIR accettato per intero. Il FIR puo' anche NON essere in WasteFlow (formulario cartaceo senza
+ * dettaglio digitale): allora non c'e' nulla da guardare in locale e decide l'ente. Che la vidimazione non sia
+ * annullata lo sa solo l'ente.
+ *
+ * Il file non finisce mai nei log ne' negli errori: si conservano solo nome, tipo, dimensione e impronta.
+ */
+@Injectable()
+export class CaricaCopiaCartaceaUseCase {
+  constructor(
+    private readonly firRepository: IFIRRepository,
+    private readonly copieClient: RentriCopieClient,
+    private readonly copieCartacee: ICopieCartaceeRentriRepository,
+    private readonly copieDigitali: ICopieRentriRepository,
+    private readonly unitaLocale: RentriUnitaLocaleService,
+    private readonly moduli: ModuliAttiviService,
+    private readonly prisma: PrismaService,
+    private readonly logger: LoggerService,
+    private readonly polling?: OpzioniPollingCopia
+  ) {
+    this.logger.setContext('CaricaCopiaCartaceaUseCase')
+  }
+
+  async execute(comando: ComandoCaricaCopiaCartacea): Promise<EsitoCaricaCopiaCartacea> {
+    const { tenantId } = comando
+
+    // --- Precondizioni locali, PRIMA di qualunque rete ---
+    if (!(await this.moduli.moduliAttivi(tenantId)).includes('rentri')) {
+      throw DomainException.businessRuleViolation(
+        'MODULO_NON_ATTIVO',
+        "Il modulo RENTRI non è attivo per l'azienda: la copia non può essere caricata."
+      )
+    }
+    const mime = verificaCondizioniCopiaCartacea({
+      nomeFile: comando.file.nomeFile,
+      contenuto: comando.file.contenuto,
+      mimeDichiarato: comando.file.mimeDichiarato,
+      numeroFir: comando.numeroFir,
+      dataEmissione: comando.dataEmissione,
+      produttore: comando.produttore,
+      trasportatori: comando.trasportatori,
+      intermediari: comando.intermediari,
+      note: comando.note,
+    })
+    const sede = await this.unitaLocale.getPrincipale(tenantId)
+    if (!sede) {
+      throw DomainException.businessRuleViolation(
+        'UNITA_LOCALE_MANCANTE',
+        'Configura prima la tua unità locale RENTRI: la copia si carica a nome di un’unità locale del trasportatore.'
+      )
+    }
+    const numeroFir = comando.numeroFir.trim()
+    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
+    if (fir) {
+      verificaFirNonBloccato(fir)
+      await this.verificaFirLocale(fir, tenantId)
+    }
+
+    // --- Stessa scansione gia' registrata: nessuna chiamata all'ente ---
+    const sha256 = createHash('sha256').update(comando.file.contenuto).digest('hex')
+    const esistente = (
+      await this.copieCartacee.elenca(tenantId, { verso: 'CARICATA', numeroFir })
+    ).find(c => c.sha256 === sha256)
+    if (esistente) return { copia: esistente, giaPresente: true }
+
+    // --- Caricamento (asincrono) ---
+    const corpo = {
+      file_content: comando.file.contenuto.toString('base64'),
+      nome_file: comando.file.nomeFile.trim(),
+      mime,
+      numero_fir: numeroFir,
+      data_emissione: comando.dataEmissione.toISOString(),
+      produttore: informazioni(comando.produttore),
+      ...(comando.trasportatori?.length
+        ? { trasportatori: comando.trasportatori.map(informazioni) }
+        : {}),
+      ...(comando.intermediari?.length
+        ? { intermediari: comando.intermediari.map(informazioni) }
+        : {}),
+      ...(comando.note?.trim() ? { note: comando.note.trim() } : {}),
+    }
+    let identificativo: string | null = null
+    try {
+      const avvio = await this.copieClient.caricaCopiaCartacea(
+        sede.numIscrSito,
+        corpo,
+        undefined,
+        tenantId
+      )
+      const esito = (await this.copieClient.attendiEsitoCaricamento(
+        avvio.transazioneId,
+        this.polling,
+        tenantId
+      )) as {
+        errore?: boolean
+        validazione?: unknown[]
+        esito?: { identificativo?: string | null }
+      } | null
+      if (esito?.errore) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE',
+          `L'ente ha rifiutato la copia: ${this.messaggi(esito.validazione)}`
+        )
+      }
+      identificativo = esito?.esito?.identificativo ?? null
+    } catch (errore) {
+      if (errore instanceof DomainException) throw errore
+      const status = (errore as { status?: unknown } | null)?.status
+      if (status === 400) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE',
+          `L'ente non accetta la copia: ${dettaglioErroreEnte(errore) || 'richiesta non valida'}.`
+        )
+      }
+      if (status === 403 || status === 404) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_NON_CONSENTITA',
+          "L'ente non consente a questa unità locale di caricare la copia (serve l'unità locale di un trasportatore iscritto, e la vidimazione del FIR non deve essere annullata)."
+        )
+      }
+      if (
+        errore instanceof Error &&
+        status === undefined &&
+        errore.message.startsWith('Superato il numero massimo di tentativi')
+      ) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+          "L'ente non ha ancora concluso il caricamento della copia: controlla fra qualche istante prima di ricaricarla."
+        )
+      }
+      // Un errore di rete porta con se' la richiesta (con il file): non deve risalire cosi' com'e'.
+      throw sanificaErroreEnte(errore)
+    }
+
+    // L'esito non porta l'identificativo: lo si cerca fra le copie caricate dall'unita' locale.
+    if (!identificativo) {
+      identificativo = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+    }
+    if (!identificativo) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
+        "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: controlla fra qualche istante prima di ricaricarla."
+      )
+    }
+
+    const adesso = new Date()
+    const copia = await this.copieCartacee.registra(tenantId, {
+      firId: fir?.id ?? null,
+      numeroFir,
+      verso: 'CARICATA',
+      ruolo: 'TRASPORTATORE',
+      stato: 'CARICATA',
+      identificativoEnte: identificativo,
+      numIscrSito: sede.numIscrSito,
+      nomeFile: comando.file.nomeFile.trim().slice(0, 255),
+      mime,
+      dimensioneByte: comando.file.contenuto.length,
+      sha256,
+      dataEmissione: comando.dataEmissione,
+      produttoreDenominazione: comando.produttore.denominazione.trim().slice(0, 255),
+      caricataIl: adesso,
+    })
+    // Nel log: solo il registro, mai il file, i codici fiscali o i nomi.
+    this.logger.info('Copia cartacea del formulario caricata', {
+      tenantId,
+      firId: fir?.id ?? null,
+      dimensioneByte: comando.file.contenuto.length,
+      mime,
+    })
+    return { copia, giaPresente: false }
+  }
+
+  /** Condizioni sul FIR locale: azienda fra i trasportatori, nessuna copia digitale con FIR accettato per intero. */
+  private async verificaFirLocale(fir: FIR, tenantId: string): Promise<void> {
+    const identificativi = await identificativiTenant(this.prisma, tenantId)
+    const trasportatori = [fir.trasportatore, ...fir.trasportatoriAggiuntivi].filter(
+      (t): t is NonNullable<typeof t> => !!t
+    )
+    const conIdentita = trasportatori.filter(t => t.partitaIva || t.codiceFiscale)
+    if (
+      conIdentita.length > 0 &&
+      !conIdentita.some(t => soggettoCoincide(identificativi, t.partitaIva, t.codiceFiscale))
+    ) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_CARTACEA_SOLO_TRASPORTATORE',
+        'La copia cartacea la carica il trasportatore del formulario: la tua azienda non risulta fra i trasportatori di questo FIR.'
+      )
+    }
+    if (fir.rentriStatoFormulario === 'Accettato') {
+      const digitali = await this.copieDigitali.elenca(tenantId, fir.id)
+      if (digitali.some(c => c.ruolo === 'DESTINATARIO' && c.stato === 'CARICATA')) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_DIGITALE_GIA_CARICATA',
+          "Per questo FIR è già stata caricata la copia digitale e il formulario risulta accettato per intero: l'ente non ammette anche la copia cartacea."
+        )
+      }
+    }
+  }
+
+  private async cercaPresso(
+    numIscrSito: string,
+    numeroFir: string,
+    tenantId: string
+  ): Promise<string | null> {
+    try {
+      const elenco = await this.copieClient.elencaCopieCartaceeCaricate(
+        numIscrSito,
+        { numeroFir },
+        tenantId
+      )
+      // Piu' caricamenti dello stesso FIR: vale l'ultimo.
+      const voci = elenco.risultati
+        .filter(r => r.numero_fir === numeroFir && !!r.identificativo)
+        .sort((a, b) => (b.data_caricamento ?? '').localeCompare(a.data_caricamento ?? ''))
+      return voci[0]?.identificativo ?? null
+    } catch (errore) {
+      this.logger.warn('Ricerca della copia cartacea caricata non riuscita', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+      return null
+    }
+  }
+
+  private messaggi(validazione: unknown[] | undefined): string {
+    const testi = (validazione ?? [])
+      .map(m => {
+        const v = m as { campo?: string; codice_messaggio?: string }
+        return [v.campo, v.codice_messaggio].filter(Boolean).join(' ')
+      })
+      .filter(t => t !== '')
+    return testi.length > 0 ? testi.join('; ') : 'nessun dettaglio'
+  }
+}

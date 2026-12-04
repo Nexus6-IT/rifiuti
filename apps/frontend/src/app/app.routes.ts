@@ -485,6 +485,17 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/rentri/rentri-blocchi.component').then(m => m.RentriBlocchiComponent),
       },
+      {
+        // Copie cartacee dei FIR (FIR in viaggio, P11): carica del trasportatore, conferma o respingimento
+        // degli altri soggetti (SUPER_ADMIN/ADMIN/OPERATOR — enforcement lato componente + backend)
+        path: 'rentri/copie-cartacee',
+        canActivate: [moduloGuard],
+        data: { modulo: 'rentri' },
+        loadComponent: () =>
+          import('./features/rentri/rentri-copie-cartacee.component').then(
+            m => m.RentriCopieCartaceeComponent
+          ),
+      },
       // T179: Custom Role Management Routes
       {
         path: 'permissions',

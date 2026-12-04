@@ -1384,6 +1384,13 @@ export class LayoutComponent implements OnInit {
       feature: 'rentri',
     },
     {
+      // Copie cartacee dei FIR (FIR in viaggio, P11): backend @RichiedeModulo('rentri'), SUPER_ADMIN/ADMIN/OPERATOR.
+      label: 'Copie cartacee FIR',
+      route: '/rentri/copie-cartacee',
+      icon: 'pi pi-file-import',
+      feature: 'rentri',
+    },
+    {
       // Anagrafica degli autisti (app campo, P1): backend @RichiedeModulo('ritiri', 'campo').
       label: 'Autisti',
       route: '/autisti',

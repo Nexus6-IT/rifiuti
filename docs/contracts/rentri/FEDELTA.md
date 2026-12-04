@@ -871,6 +871,30 @@ Da chiedere alla demo: il messaggio esatto del 400 per una copia gia' caricata; 
 per ruolo coincidono con quanto qui; se l'identificativo del soggetto nell'elenco e' sempre il codice fiscale o puo'
 essere il numero di iscrizione; la tempistica con cui la copia diventa disponibile a produttore e trasportatori.
 
+### 8.10 Copie cartacee (2026-12-04, FIR in viaggio, P11)
+
+Le rotte `copia-cartacea` c'erano gia' (§ copie); P11 aggiunge le condizioni che l'ente applica e il modo di provare
+la visibilita' per un altro trasportatore:
+
+- **Condizioni del caricamento** (formulari.yaml r. 3001): il file e' accettato solo se e' PDF, JPG o PNG **dai primi
+  byte** (il `mime` dichiarato deve coincidere), non e' vuoto e non supera 5 MB (esattamente 5 MB passa); la
+  `data_emissione` non puo' essere futura; se il formulario e' `Accettato` e per lo stesso numero c'e' gia' una copia
+  digitale, la cartacea risponde 400 `problem+json`. **Non verificato**: che la vidimazione del FIR non sia annullata
+  (la fake non conserva i numeri vidimati degli altri operatori) e che l'unita' locale sia di un trasportatore.
+- **Completamento**: come per la digitale, di default la transazione resta «in elaborazione»; con
+  `/__controllo/copie/completamento-automatico {attivo:true}` si chiude subito con `esito.identificativo`.
+- **Copia di un altro trasportatore**: `POST /__controllo/copie/cartacea` (numero FIR, produttore, trasportatori,
+  intermediari, file facoltativo) crea una copia come se l'avesse caricata un altro operatore, cosi' un test puo'
+  provarne la visibilita' al produttore. `/__controllo/copie/azzera` svuota anche le cartacee.
+- **Conferma**: `PUT conferma/{cf}` col corpo `{identificativo, ruolo, num_iscr_sito?, respingi?}`. Divergenza: la
+  conferma e' tenuta **per codice fiscale** e non per ruolo, quindi un soggetto che e' produttore e trasportatore della
+  stessa copia ha una sola conferma (e `data_conferma` compare su entrambi i ruoli). `respingi: true` toglie la conferma
+  e risponde 204 anche se non ce n'era una (l'ente reale potrebbe rispondere 400: da provare).
+
+Da chiedere alla demo: il messaggio esatto del 400 per la copia digitale gia' caricata, e se l'ente verifica davvero la
+vidimazione annullata; cosa risponde `respingi` su una copia mai confermata; se `data_conferma` e' per ruolo o per
+soggetto; se il trasportatore che carica compare anche fra i destinatari della copia; i tempi del completamento.
+
 ## 9. Registri dell'operatore (2026-11-19, piano `2026-11-18-registro-eregi.md`, E1)
 
 Rotte aggiunte a `anagrafiche` (`routes/anagrafiche-registri.ts`, stato in
