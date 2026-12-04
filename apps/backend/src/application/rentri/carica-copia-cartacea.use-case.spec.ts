@@ -325,13 +325,47 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(e.metadata.details).toContain('produttore CF_KO')
     })
 
-    it('polling non concluso: errore chiaro, nessuna riga', async () => {
+    it('polling non concluso: errore chiaro, riga provvisoria', async () => {
       const { uc, cartacee } = costruisci(fir(), {
         esito: new Error('Superato il numero massimo di tentativi (2) in attesa'),
       })
       await expect(uc.execute(comando())).rejects.toMatchObject({
         metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
       })
+      expect(cartacee.righe).toHaveLength(1)
+      expect(cartacee.righe[0].identificativoEnte).toMatch(/^incerta:/)
+    })
+
+    it('5xx sul POST: un solo POST, riga provvisoria; il nuovo tentativo non ripete il POST', async () => {
+      const errore = Object.assign(new Error('Bad Gateway'), { status: 502 })
+      const { uc, client, cartacee } = costruisci(fir(), { avvio: errore })
+      await expect(uc.execute(comando())).rejects.toMatchObject({ status: 502 })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+      expect(cartacee.righe).toHaveLength(1)
+      expect(cartacee.righe[0].identificativoEnte).toMatch(/^incerta:/)
+      // L'ente non mostra ancora la copia e il tentativo e' recente: niente secondo POST.
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
+      })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+      // Quando l'ente la mostra, si registra al posto della provvisoria (nessun duplicato, nessun POST).
+      client.elencaCopieCartaceeCaricate.mockResolvedValue({
+        risultati: [
+          { identificativo: 'vero-1', numero_fir: NUMERO, data_emissione: '2026-11-20T00:00:00Z' },
+        ],
+        paging: {},
+      })
+      const esito = await uc.execute(comando())
+      expect(esito).toMatchObject({ giaPresente: true, copia: { identificativoEnte: 'vero-1' } })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+      expect(cartacee.righe).toHaveLength(1)
+    })
+
+    it('429/423 non sono stati elaborati: nessuna riga provvisoria', async () => {
+      const { uc, cartacee } = costruisci(fir(), {
+        avvio: Object.assign(new Error('troppe richieste'), { status: 429 }),
+      })
+      await expect(uc.execute(comando())).rejects.toMatchObject({ status: 429 })
       expect(cartacee.righe).toHaveLength(0)
     })
 
@@ -390,7 +424,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       await expect(uc.execute(comando())).rejects.toMatchObject({
         metadata: { rule: 'COPIA_CARTACEA_ESITO_ILLEGGIBILE' },
       })
-      expect(cartacee.righe).toHaveLength(0)
+      expect(cartacee.righe).toHaveLength(1) // riga provvisoria
     })
   })
 })

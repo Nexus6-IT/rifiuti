@@ -18,11 +18,19 @@ import {
   nomeFileSicuro,
   verificaCondizioniCopiaCartacea,
 } from './copia-cartacea-condizioni'
-import { CopiaCartaceaRentri, ICopieCartaceeRentriRepository } from './copie-cartacee-rentri.port'
+import {
+  CopiaCartaceaRentri,
+  ICopieCartaceeRentriRepository,
+  PREFISSO_ESITO_INCERTO,
+  eEsitoIncerto,
+} from './copie-cartacee-rentri.port'
 import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
 import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
+
+/** Dopo un esito incerto non si ripete il POST finche' l'ente potrebbe ancora elaborarlo. */
+const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
 
 export interface ComandoCaricaCopiaCartacea {
   tenantId: string
@@ -118,18 +126,19 @@ export class CaricaCopiaCartaceaUseCase {
 
     // --- Stessa scansione gia' registrata: nessuna chiamata all'ente ---
     const sha256 = createHash('sha256').update(comando.file.contenuto).digest('hex')
-    const esistente = (
-      await this.copieCartacee.elenca(tenantId, { verso: 'CARICATA', numeroFir })
-    ).find(c => c.sha256 === sha256)
+    const giaLocali = await this.copieCartacee.elenca(tenantId, { verso: 'CARICATA', numeroFir })
+    const esistente = giaLocali.find(c => c.sha256 === sha256 && !eEsitoIncerto(c))
     if (esistente) return { copia: esistente, giaPresente: true }
+    // Un tentativo precedente dall'esito incerto (riga provvisoria): si risolve cercando la copia presso l'ente.
+    const incerta = giaLocali.find(c => c.sha256 === sha256 && eEsitoIncerto(c))
+    const reali = giaLocali.filter(c => !eEsitoIncerto(c))
 
     const nomeFile = nomeFileSicuro(comando.file.nomeFile, mime)
 
     // --- Esito incerto di un tentativo precedente (polling scaduto, copia non ritrovata, 5xx): senza nessuna copia
     // registrata per questo FIR si guarda se l'ente ce l'ha gia' (stesso FIR, stessa data di emissione, caricata da
     // questa unita' locale) e la si registra senza ricaricarla: un secondo POST duplicherebbe la copia per il produttore.
-    const giaLocali = await this.copieCartacee.elenca(tenantId, { verso: 'CARICATA', numeroFir })
-    if (giaLocali.length === 0) {
+    if (reali.length === 0) {
       const trovata = await this.cercaGiaCaricata(
         sede.numIscrSito,
         numeroFir,
@@ -144,6 +153,7 @@ export class CaricaCopiaCartaceaUseCase {
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: trovata,
+          sostituisceIdentificativo: incerta?.identificativoEnte,
           numIscrSito: sede.numIscrSito,
           nomeFile,
           mime,
@@ -155,6 +165,36 @@ export class CaricaCopiaCartaceaUseCase {
         })
         return { copia, giaPresente: true }
       }
+      // L'ente non la mostra ancora e il tentativo precedente e' recente: potrebbe essere in elaborazione. Non si
+      // ripete il POST (duplicherebbe la copia): si aspetta; passato il margine, se non c'e', si puo' riprovare.
+      if (
+        incerta?.caricataIl &&
+        Date.now() - incerta.caricataIl.getTime() < MARGINE_ESITO_INCERTO_MS
+      ) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+          "L'ente non ha ancora concluso il caricamento di questa copia: riprova fra qualche minuto, non verrà caricata due volte."
+        )
+      }
+    }
+    const segnaIncerto = async (): Promise<void> => {
+      if (incerta) return
+      await this.copieCartacee.registra(tenantId, {
+        firId: fir?.id ?? null,
+        numeroFir,
+        verso: 'CARICATA',
+        ruolo: 'TRASPORTATORE',
+        stato: 'CARICATA',
+        identificativoEnte: `${PREFISSO_ESITO_INCERTO}${sha256.slice(0, 32)}`,
+        numIscrSito: sede.numIscrSito,
+        nomeFile,
+        mime,
+        dimensioneByte: comando.file.contenuto.length,
+        sha256,
+        dataEmissione: comando.dataEmissione,
+        produttoreDenominazione: comando.produttore.denominazione.trim().slice(0, 255),
+        caricataIl: new Date(),
+      })
     }
 
     // --- Caricamento (asincrono) ---
@@ -217,11 +257,15 @@ export class CaricaCopiaCartaceaUseCase {
         status === undefined &&
         errore.message.startsWith('Superato il numero massimo di tentativi')
       ) {
+        await segnaIncerto()
         throw DomainException.businessRuleViolation(
           'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
           "L'ente non ha ancora concluso il caricamento della copia: controlla fra qualche istante prima di ricaricarla."
         )
       }
+      // 5xx, timeout o rete dopo l'invio: l'ente puo' avere acquisito la richiesta (il POST non si ritenta). Si lascia
+      // una riga provvisoria; 429/423 invece non sono stati elaborati.
+      if (status !== 429 && status !== 423) await segnaIncerto()
       // Un errore di rete porta con se' la richiesta (con il file): non deve risalire cosi' com'e'.
       throw sanificaErroreEnte(errore)
     }
@@ -231,6 +275,7 @@ export class CaricaCopiaCartaceaUseCase {
       identificativo = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
     }
     if (!identificativo) {
+      await segnaIncerto()
       throw DomainException.businessRuleViolation(
         'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
         "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: controlla fra qualche istante prima di ricaricarla."
@@ -245,6 +290,7 @@ export class CaricaCopiaCartaceaUseCase {
       ruolo: 'TRASPORTATORE',
       stato: 'CARICATA',
       identificativoEnte: identificativo,
+      sostituisceIdentificativo: incerta?.identificativoEnte,
       numIscrSito: sede.numIscrSito,
       nomeFile,
       mime,

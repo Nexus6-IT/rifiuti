@@ -55,7 +55,16 @@ export interface CopiaCartaceaRentri {
   aggiornataIl: Date
 }
 
+/** Prefisso dell'identificativo provvisorio di un caricamento dall'esito incerto (l'ente potrebbe averlo acquisito). */
+export const PREFISSO_ESITO_INCERTO = 'incerta:'
+
+export function eEsitoIncerto(c: { identificativoEnte: string }): boolean {
+  return c.identificativoEnte.startsWith(PREFISSO_ESITO_INCERTO)
+}
+
 export interface NuovaCopiaCartacea {
+  /** Identificativo provvisorio da sostituire con quello vero dell'ente (stessa riga, nessun duplicato). */
+  sostituisceIdentificativo?: string
   firId?: string | null
   numeroFir: string
   verso: VersoCopiaCartacea

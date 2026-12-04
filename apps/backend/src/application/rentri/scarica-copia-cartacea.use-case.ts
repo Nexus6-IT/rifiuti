@@ -5,7 +5,11 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
-import { ICopieCartaceeRentriRepository, MimeCopiaCartacea } from './copie-cartacee-rentri.port'
+import {
+  ICopieCartaceeRentriRepository,
+  MimeCopiaCartacea,
+  eEsitoIncerto,
+} from './copie-cartacee-rentri.port'
 import { codiceFiscaleDaInterrogare } from './soggetto-tenant-rentri'
 
 export interface DocumentoCopiaCartacea {
@@ -32,6 +36,12 @@ export class ScaricaCopiaCartaceaUseCase {
   async execute(tenantId: string, copiaId: string): Promise<DocumentoCopiaCartacea> {
     const copia = await this.copie.trova(tenantId, copiaId)
     if (!copia) throw DomainException.notFound('Copia cartacea', copiaId)
+    if (eEsitoIncerto(copia)) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_CARTACEA_NON_DISPONIBILE',
+        "L'ente non ha ancora confermato il caricamento di questa copia: non c'è ancora un documento da scaricare."
+      )
+    }
     if (!(await this.moduli.moduliAttivi(tenantId)).includes('rentri')) {
       throw DomainException.businessRuleViolation(
         'MODULO_NON_ATTIVO',

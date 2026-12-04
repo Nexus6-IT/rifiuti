@@ -19,13 +19,14 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     const gia = this.righe.find(
       r =>
         r.tenantId === tenantId &&
-        r.identificativoEnte === dati.identificativoEnte &&
+        r.identificativoEnte === (dati.sostituisceIdentificativo ?? dati.identificativoEnte) &&
         r.verso === dati.verso &&
         r.ruolo === dati.ruolo
     )
     const { stato, confermataIl } = risolviStatoCopiaCartacea(gia, dati)
     if (gia) {
       gia.numeroFir = dati.numeroFir
+      gia.identificativoEnte = dati.identificativoEnte
       gia.stato = stato
       gia.confermataIl = confermataIl
       if (dati.firId !== undefined) gia.firId = dati.firId

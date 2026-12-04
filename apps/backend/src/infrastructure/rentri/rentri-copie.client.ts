@@ -49,6 +49,9 @@ export class RentriCopieClient {
   private static readonly BACKOFF_BASE_MS = 1000
   private static readonly BACKOFF_MAX_MS = 30000
 
+  /** Tetto sulla risposta di un documento cartaceo: 5 MB in base64 piu' il JSON attorno (il contratto ammette 5 MB). */
+  private static readonly MAX_BYTE_DOCUMENTO_CARTACEO = 8 * 1024 * 1024
+
   private static readonly PAGING_PAGE_DEFAULT = 1
   private static readonly PAGING_PAGE_SIZE_DEFAULT = 100
 
@@ -242,7 +245,8 @@ export class RentriCopieClient {
       contesto,
       corpo as unknown as Record<string, unknown>,
       opzioni?.replyTo,
-      tenantId
+      tenantId,
+      { senzaRitentativiSu5xx: true }
     )
   }
 
@@ -304,7 +308,9 @@ export class RentriCopieClient {
     const response = await this.get(
       `${RentriCopieClient.FORMULARI_PATH}${contesto}`,
       tenantId,
-      contesto
+      contesto,
+      undefined,
+      RentriCopieClient.MAX_BYTE_DOCUMENTO_CARTACEO
     )
     return response.status === 204 ? null : response.data
   }
@@ -373,7 +379,9 @@ export class RentriCopieClient {
     const response = await this.get(
       `${RentriCopieClient.FORMULARI_PATH}${contesto}`,
       tenantId,
-      contesto
+      contesto,
+      undefined,
+      RentriCopieClient.MAX_BYTE_DOCUMENTO_CARTACEO
     )
     return response.status === 204 ? null : response.data
   }
@@ -550,7 +558,8 @@ export class RentriCopieClient {
     contesto: string,
     corpo: Record<string, unknown>,
     replyTo: string | undefined,
-    tenantId?: string
+    tenantId?: string,
+    opzioni?: { senzaRitentativiSu5xx?: boolean }
   ): Promise<{ transazioneId: string; urlStato?: string }> {
     const rawBody = JSON.stringify(corpo)
     const url = `${this.config.baseUrl}${RentriCopieClient.FORMULARI_PATH}${contesto}`
@@ -589,6 +598,17 @@ export class RentriCopieClient {
         // 400 (modello dati non valido) non e' rimappato su un errore
         // dedicato — stesso principio di `RentriTrasmissioniClient['post']`.
 
+        // POST non idempotente (copia cartacea con un file): un 5xx non dice se l'ente ha gia' acquisito la richiesta,
+        // e ripeterla potrebbe duplicare la copia. Nessun ritentativo: l'esito incerto lo risolve chi chiama cercando
+        // la copia presso l'ente. 429/423 restano ritentabili (l'ente non ha elaborato la richiesta).
+        if (opzioni?.senzaRitentativiSu5xx && risposta.status >= 500) {
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriCopieClient.etichetta(contesto),
+            error_type: 'HTTP',
+          })
+          throw new RentriApiError(risposta.status, 'Errore dell’ente', 'Esito incerto', true)
+        }
+
         await gestisciRispostaErroreRentri(
           risposta,
           RentriCopieClient.etichetta(contesto),
@@ -613,7 +633,8 @@ export class RentriCopieClient {
     path: string,
     tenantId: string | undefined,
     contesto: string,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    maxContentLength?: number
   ) {
     const url = `${this.config.baseUrl}${path}`
 
@@ -622,7 +643,13 @@ export class RentriCopieClient {
 
       try {
         return await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
-          firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout }))
+          firstValueFrom(
+            this.httpService.get(url, {
+              headers,
+              timeout: this.timeout,
+              ...(maxContentLength ? { maxContentLength } : {}),
+            })
+          )
         )
       } catch (error: any) {
         const risposta = error?.response

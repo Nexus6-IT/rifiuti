@@ -47,6 +47,7 @@ import {
   CopiaCartaceaRentri,
   ICopieCartaceeRentriRepository,
   StatoCopiaCartacea,
+  eEsitoIncerto,
   VersoCopiaCartacea,
 } from '../../application/rentri/copie-cartacee-rentri.port'
 import { CopiaCartaceaInterceptor } from './copia-cartacea-upload'
@@ -165,7 +166,7 @@ export class RentriCopieCartaceeController {
       verso: verso as VersoCopiaCartacea | undefined,
       stato: stato as StatoCopiaCartacea | undefined,
     })
-    return righe.map(vista)
+    return righe.filter(c => !eEsitoIncerto(c)).map(vista)
   }
 
   /** «Controlla le copie»: rilegge dall'ente le copie rese disponibili all'azienda e aggiorna il registro. */
@@ -183,7 +184,7 @@ export class RentriCopieCartaceeController {
       return {
         lette: esito.lette,
         daConfermare: esito.daConfermare.length,
-        copie: copie.map(vista),
+        copie: copie.filter(c => !eEsitoIncerto(c)).map(vista),
       }
     } catch (error) {
       this.registraErrore('Aggiornamento copie cartacee RENTRI non riuscito', error, {

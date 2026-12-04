@@ -56,7 +56,7 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
       const gia = await tx.firCopiaCartaceaRentri.findFirst({
         where: {
           tenantId,
-          identificativoEnte: dati.identificativoEnte,
+          identificativoEnte: dati.sostituisceIdentificativo ?? dati.identificativoEnte,
           verso: dati.verso,
           ruolo: dati.ruolo,
         },
@@ -89,6 +89,7 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
         where: { id: gia.id },
         data: {
           numeroFir: dati.numeroFir,
+          identificativoEnte: dati.identificativoEnte,
           stato,
           confermataIl,
           ...(dati.firId !== undefined ? { firId: dati.firId } : {}),

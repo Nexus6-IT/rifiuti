@@ -287,7 +287,7 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
     await expect(carica.execute(comando())).rejects.toMatchObject({
       metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
     })
-    expect(cartacee.righe).toHaveLength(0)
+    expect(cartacee.righe).toHaveLength(1) // riga provvisoria
   })
 
   it('il produttore la vede (mai in automatico confermata), la scarica, la conferma e poi la respinge', async () => {
@@ -333,7 +333,7 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
     await expect(mittente.carica.execute(comando())).rejects.toMatchObject({
       metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
     })
-    expect(mittente.cartacee.righe).toHaveLength(0)
+    expect(mittente.cartacee.righe).toHaveLength(1) // riga provvisoria
     const elenco1 = await mittente.client.copie.elencaCopieCartaceeCaricate(
       SITO_TRASP,
       undefined,
@@ -351,6 +351,7 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
     )
     expect(elenco2.risultati).toHaveLength(1)
     expect(mittente.cartacee.righe).toHaveLength(1)
+    expect(mittente.cartacee.righe[0].identificativoEnte).not.toMatch(/^incerta:/)
   })
 
   it('la conferma data sul portale (altrove) si legge dall ente e chiude la voce locale', async () => {
