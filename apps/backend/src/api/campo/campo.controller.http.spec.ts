@@ -12,6 +12,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
 import { PushCampoService } from '../../application/campo/push-campo.service'
 import { AutistiService } from '../../application/campo/autisti.service'
+import { CredenzialiFirmaPersonaService } from '../../application/rentri/credenziali-firma-persona.service'
 import {
   AutistaDatiNonValidiError,
   AutistaDuplicatoError,
@@ -93,6 +94,7 @@ describe('Campo - catena HTTP', () => {
   let autisti: Record<string, jest.Mock>
   let ritiri: Record<string, jest.Mock>
   let push: Record<string, jest.Mock>
+  let credenziali: Record<string, jest.Mock>
 
   beforeEach(async () => {
     utente = { id: UTENTE, tenantId: TENANT, role: 'AUTISTA' }
@@ -128,6 +130,14 @@ describe('Campo - catena HTTP', () => {
       aggiorna: jest.fn().mockResolvedValue({ id: ID }),
     }
     push = { liberaDiAutista: jest.fn().mockResolvedValue(2) }
+    credenziali = {
+      mia: jest.fn().mockResolvedValue({
+        presente: true,
+        origine: 'PERSONA',
+        finale: '123',
+        verificataIl: '2026-12-01T08:00:00.000Z',
+      }),
+    }
     ritiri = { elenca: jest.fn().mockResolvedValue({ righe: [], totale: 0 }) }
     const logger: any = {
       setContext: jest.fn(),
@@ -145,6 +155,7 @@ describe('Campo - catena HTTP', () => {
         { provide: AutistiService, useValue: autisti },
         { provide: RitiriService, useValue: ritiri },
         { provide: PushCampoService, useValue: push },
+        { provide: CredenzialiFirmaPersonaService, useValue: credenziali },
         { provide: GENERA_FIR_DA_RITIRI, useValue: { genera: jest.fn() } },
         {
           provide: RuoloEffettivoService,
@@ -627,6 +638,27 @@ describe('Campo - catena HTTP', () => {
       moduliAttivi = ['fir']
       const r = await http().get('/autisti').expect(403)
       expect(JSON.stringify(r.body)).toContain('MODULO_NON_ATTIVO')
+    })
+  })
+
+  describe('C1 - GET /campo/credenziale-firma', () => {
+    it('l\'autista legge solo la propria origine e la data di verifica, mai il codice', async () => {
+      const r = await request(app.getHttpServer()).get('/campo/credenziale-firma').expect(200)
+
+      expect(r.body).toEqual({ origine: 'PERSONA', verificataIl: '2026-12-01T08:00:00.000Z' })
+      expect(JSON.stringify(r.body)).not.toContain('123')
+      expect(credenziali.mia).toHaveBeenCalledWith(TENANT, UTENTE)
+    })
+
+    it('un utente d\'ufficio riceve 403 e il servizio non gira', async () => {
+      utente.role = 'ADMIN'
+      await request(app.getHttpServer()).get('/campo/credenziale-firma').expect(403)
+      expect(credenziali.mia).not.toHaveBeenCalled()
+    })
+
+    it('senza il modulo campo: 403', async () => {
+      moduliAttivi = ['ritiri']
+      await request(app.getHttpServer()).get('/campo/credenziale-firma').expect(403)
     })
   })
 })

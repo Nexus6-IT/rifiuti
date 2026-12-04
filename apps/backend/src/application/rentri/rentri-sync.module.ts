@@ -39,6 +39,7 @@ import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { CompletaOperazioneConFirmaUseCase } from './completa-operazione-con-firma.use-case'
 import { RisolviCredenzialeFirma } from './risolvi-credenziale-firma'
+import { CredenzialiPersonaController } from '../../api/rentri/credenziali-persona.controller'
 import {
   CREDENZIALE_AZIENDA_FIRMA,
   CredenzialiFirmaPersonaService,
@@ -230,6 +231,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     RentriCredentialController,
     // FIR in viaggio P7: trasbordo parziale (crea il figlio, lo trasmette, lo dichiara sull'origine).
     RentriTrasbordoParzialeController,
+    // App campo C1: credenziale CA-RENTRI per persona.
+    CredenzialiPersonaController,
   ],
   providers: [
     FIRPrismaRepository,

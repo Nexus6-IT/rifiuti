@@ -23,6 +23,7 @@ import { AllegatiCampoService } from '../../application/campo/allegati-campo.ser
 import { EventiCampoService } from '../../application/campo/eventi-campo.service'
 import { RicevuteRitiroService } from '../../application/campo/ricevute-ritiro.service'
 import { GiroService } from '../../application/campo/giro.service'
+import { CredenzialiFirmaPersonaService } from '../../application/rentri/credenziali-firma-persona.service'
 import { EventoCampoDto, FotoCampoDto, GiroQueryDto, RicevutaCampoDto } from './dto/campo.dto'
 import { FotoCampoInterceptor, type FotoMulter } from './foto-campo-upload'
 import { comeHttpCampo } from './errori-http'
@@ -43,7 +44,8 @@ export class CampoController {
     private readonly giroService: GiroService,
     private readonly eventi: EventiCampoService,
     private readonly ricevute: RicevuteRitiroService,
-    private readonly foto: AllegatiCampoService
+    private readonly foto: AllegatiCampoService,
+    private readonly credenziali: CredenzialiFirmaPersonaService
   ) {}
 
   @Get('giro')
@@ -97,6 +99,28 @@ export class CampoController {
    * telefono). Il PDF lo genera il server: la ricevuta e' una firma elettronica SEMPLICE e non
    * sostituisce il FIR.
    */
+  /**
+   * Con quale credenziale CA-RENTRI firmero' (C1), in SOLA LETTURA: la mia, quella dell'azienda o nessuna.
+   * Sempre e solo per se stesso. Non restituisce mai il codice della credenziale, nemmeno mascherato:
+   * la scheda dell'app mostra solo l'origine e la data dell'ultima verifica.
+   */
+  @Get('credenziale-firma')
+  @ApiOperation({ summary: 'Con quale credenziale firmo (la mia, dell’azienda o nessuna)' })
+  @ApiResponse({ status: 403, description: 'GIRO_RISERVATO_AGLI_AUTISTI' })
+  async credenzialeFirma(@Req() req: any) {
+    if (req.user?.role !== 'AUTISTA') {
+      throw new ForbiddenException({
+        message: 'Questa scheda è riservata agli autisti.',
+        error: 'GIRO_RISERVATO_AGLI_AUTISTI',
+      })
+    }
+    const tenantId = requireRequestTenantId(req)
+    const { origine, verificataIl } = await comeHttpCampo(() =>
+      this.credenziali.mia(tenantId, req.user.id)
+    )
+    return { origine, verificataIl }
+  }
+
   @Post('ricevute')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Registra una ricevuta di ritiro firmata (idempotente sull’id)' })

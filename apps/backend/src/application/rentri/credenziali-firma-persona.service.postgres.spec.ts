@@ -23,6 +23,7 @@ import {
 import type { EsitoStatoCredenzialiFirma } from '../../infrastructure/rentri/rentri-api.client'
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
 import { creaAziendaCampo, type AziendaCampo } from '../../test-support/campo-di-test'
+import { AutistiService } from '../campo/autisti.service'
 import { RisolviCredenzialeFirma } from './risolvi-credenziale-firma'
 import {
   AZIONE_REGISTRATA,
@@ -422,6 +423,39 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
         )
       )
       expect(esito).toBe(false)
+      expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(0)
+    })
+
+    it('disattivare l\'autista revoca la sua credenziale nella stessa transazione, con audit (D5)', async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const autisti = new AutistiService(app, servizio())
+
+      await nelTenant(a.t, () =>
+        autisti.aggiorna(a.t, a.autista1, { nome: 'Uno', cognome: 'Prova', attivo: false }, a.admin)
+      )
+
+      expect((await righe(a))[0]).toMatchObject({ stato: 'REVOCATA', motivoRevoca: 'autista disattivato' })
+      expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(1)
+    })
+
+    it('un autista senza credenziale, o ancora attivo, non tocca nulla', async () => {
+      const a = await azienda()
+      await enteOk(a.utente1)
+      await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
+      const autisti = new AutistiService(app, servizio())
+
+      // ancora attivo: nessun effetto
+      await nelTenant(a.t, () =>
+        autisti.aggiorna(a.t, a.autista1, { nome: 'Uno', cognome: 'Prova', attivo: true }, a.admin)
+      )
+      // altro autista (senza credenziale) disattivato: nessun effetto sulla credenziale del primo
+      await nelTenant(a.t, () =>
+        autisti.aggiorna(a.t, a.autista2, { nome: 'Due', cognome: 'Prova', attivo: false }, a.admin)
+      )
+
+      expect((await righe(a))[0].stato).toBe('ATTIVA')
       expect(await log(a, AZIONE_REVOCATA_AUTOMATICA)).toHaveLength(0)
     })
 

@@ -29,19 +29,26 @@ export class RisolviCredenzialeFirma {
    * attivo (autista disattivato) viene ignorato anche se la revoca automatica non e' ancora passata.
    * Ritorna `null` se non c'e' ne' la personale ne' quella dell'azienda.
    */
-  async risolvi(tenantId: string, utenteId?: string | null): Promise<CredenzialeFirmaScelta | null> {
+  async risolvi(
+    tenantId: string,
+    utenteId?: string | null
+  ): Promise<CredenzialeFirmaScelta | null> {
     if (utenteId) {
-      const personale = await nelContestoTenant(tenantId, () =>
-        this.prisma.credenzialeFirmaPersona.findFirst({
-          where: {
-            tenantId,
-            utenteId,
-            stato: 'ATTIVA',
-            // Persona attiva: non e' un autista, oppure ne ha uno attivo.
-            utente: { OR: [{ autisti: { none: {} } }, { autisti: { some: { attivo: true } } }] },
-          },
-          select: { id: true, credentialsId: true },
-        })
+      // `async`/`await` dentro il contesto: una PrismaPromise e' pigra e partirebbe fuori dal contesto
+      // dell'azienda (senza `app.tenant_id` la RLS non mostra nulla).
+      const personale = await nelContestoTenant(
+        tenantId,
+        async () =>
+          await this.prisma.credenzialeFirmaPersona.findFirst({
+            where: {
+              tenantId,
+              utenteId,
+              stato: 'ATTIVA',
+              // Persona attiva: non e' un autista, oppure ne ha uno attivo.
+              utente: { OR: [{ autisti: { none: {} } }, { autisti: { some: { attivo: true } } }] },
+            },
+            select: { id: true, credentialsId: true },
+          })
       )
       if (personale) {
         return {

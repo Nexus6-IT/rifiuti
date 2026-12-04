@@ -15,6 +15,7 @@ import {
   HttpStatus,
   BadRequestException,
   ConflictException,
+  UnprocessableEntityException,
   NotFoundException,
   ForbiddenException,
   ParseUUIDPipe,
@@ -617,6 +618,13 @@ export class FIRControllerV2 {
     ) {
       return new ConflictException({
         statusCode: 409,
+        codice: rule,
+        message: error.metadata?.details ?? error.message,
+      })
+    }
+    if (rule === 'CREDENZIALE_PERSONA_NON_ATTIVA') {
+      return new UnprocessableEntityException({
+        statusCode: 422,
         codice: rule,
         message: error.metadata?.details ?? error.message,
       })
