@@ -158,8 +158,9 @@ describe('RentriCopieController', () => {
       Object.assign(new Error('x'), { status: 423 }),
       Object.assign(new Error('x'), { status: 429 }),
       Object.assign(new Error('x'), { status: 500 }),
-      new Error('timeout of 30000ms exceeded'),
+      Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' }),
       Object.assign(new Error('boom'), { code: 'ECONNRESET' }),
+      Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }),
     ]) {
       conferma.execute.mockRejectedValue(errore)
       await expect(

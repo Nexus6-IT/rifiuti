@@ -11,7 +11,6 @@ import {
   Query,
   Req,
   Res,
-  ServiceUnavailableException,
   UnauthorizedException,
   UploadedFile,
   UseGuards,
@@ -41,6 +40,7 @@ import { nomeUtf8, FileMulter } from '../pese/allegato-upload'
 import { leggiDatiMultipart } from '../pese/multipart-dati'
 import { CaricaCopiaCartaceaUseCase } from '../../application/rentri/carica-copia-cartacea.use-case'
 import { AggiornaCopieCartaceeRentriUseCase } from '../../application/rentri/aggiorna-copie-cartacee-rentri.use-case'
+import { traduciErroreEnte } from './traduci-errore-ente'
 import { ConfermaCopiaCartaceaUseCase } from '../../application/rentri/conferma-copia-cartacea.use-case'
 import { ScaricaCopiaCartaceaUseCase } from '../../application/rentri/scarica-copia-cartacea.use-case'
 import {
@@ -337,35 +337,7 @@ export class RentriCopieCartaceeController {
       })
     }
     if (!(error instanceof DomainException)) {
-      // L'ente ha risposto con un errore (5xx esaurito i tentativi, 423, 429, timeout): messaggio chiaro, non un 500.
-      const e = error as {
-        status?: unknown
-        code?: unknown
-        message?: unknown
-        problemDetail?: unknown
-      }
-      const status = typeof e?.status === 'number' ? e.status : null
-      const messaggio = String(e?.message ?? '')
-      const inDifficolta =
-        (status !== null && (status >= 500 || status === 423 || status === 429)) ||
-        (status === null &&
-          (['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND'].includes(
-            String(e?.code)
-          ) ||
-            /timeout|Superato il numero massimo/i.test(messaggio)))
-      if (inDifficolta) {
-        return new ServiceUnavailableException(
-          "L'ente non risponde in questo momento: riprova fra qualche minuto."
-        )
-      }
-      if (status !== null && status >= 400) {
-        return new BadRequestException(
-          typeof e.problemDetail === 'string' && e.problemDetail !== ''
-            ? e.problemDetail
-            : messaggio
-        )
-      }
-      return error as Error
+      return traduciErroreEnte(error)
     }
     if (error.code === 'NOT_FOUND') return new NotFoundException(error.message)
     if (error.code === 'UNAUTHORIZED') return new UnauthorizedException(error.message)

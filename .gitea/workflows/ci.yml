@@ -116,6 +116,35 @@ jobs:
           XMLSEC1_OBBLIGATORIO: '1'
         run: npm run test:cov
 
+      # Test di CONFORMITA' RENTRI contro l'oracolo (tools/rentri-fake): gli stessi del quality gate di
+      # deploy.yml, ma sui branch. Senza questo passo un test rosso dell'oracolo emergeva solo sul gate di
+      # master. Redis come in deploy.yml: `docker run` su porta host assegnata dal kernel
+      # (scripts/ci/redis-job.sh, esporta REDIS_CI_PORT; il nome del container include GITHUB_JOB, quindi non
+      # collide con quello del job E2E). Niente `services:` ne' porta fissa: runner in rete host.
+      # `tools/*` non e' un workspace npm: la fake ha il suo `npm ci`.
+      - name: Install dipendenze fake RENTRI (oracolo di conformita')
+        working-directory: tools/rentri-fake
+        run: npm ci
+
+      - name: Avvia Redis di test (porta assegnata dal kernel)
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/ci/redis-job.sh avvia
+
+      - name: Test di conformita' RENTRI contro l'oracolo
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-dummy-jwt-secret-not-used-in-prod
+          RENTRI_RATELIMIT_TEST_REDIS_HOST: 127.0.0.1
+        run: |
+          export RENTRI_RATELIMIT_TEST_REDIS_PORT="${REDIS_CI_PORT:?REDIS_CI_PORT non impostata}"
+          npm run test:oracolo
+
+      # Cleanup garantito del Redis, anche se un passo precedente e' fallito.
+      - name: Rimuovi il Redis di test (sempre)
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/ci/redis-job.sh ferma
+
       # Provider SDI finto (tools/sdi-fake): solo moduli built-in di Node, nessun install. Pochi secondi.
       - name: Test tools/sdi-fake (node --test)
         working-directory: tools/sdi-fake
