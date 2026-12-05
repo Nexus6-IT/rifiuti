@@ -240,7 +240,7 @@ export const inserisciContrattiImport: InserisciBlocco<RecordContrattoImport> = 
          ${[...r.annotazioni]}::varchar(45)[], ${r.ritenutaPercentuale}::numeric, ${r.rinnovoAutomatico},
          ${r.codiceRinnovo}, ${r.sogliaDal}::date, ${r.sogliaImporto}::numeric, ${r.sogliaIvaEsclusa},
          ${r.commessa}, ${r.validitaQuantita}::int, ${r.validitaUnita}, ${r.incrementoIstat},
-         ${r.motivoAnnullo}, ${r.stato === 'ANNULLATO' ? new Date() : null}::timestamp, now(),
+         ${r.motivoAnnullo}, ${r.stato === 'ANNULLATO' ? (r.dataFine ?? r.dataInizio) : null}::date::timestamp, now(),
          'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid)
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING

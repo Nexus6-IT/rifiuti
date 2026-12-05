@@ -1,4 +1,6 @@
 import {
+  bisestile,
+  formatta,
   giorniDelMese,
   type PeriodoFatturazione,
 } from '../../contratti-cliente/periodi-fatturazione'
@@ -117,12 +119,10 @@ export function decodificaDecimaleIt(
 ): Esito<string | null, 'IMPORTO_NON_VALIDO'> {
   const t = TRIMMA(valore)
   if (t === '') return ok(null)
-  let intero: string
-  let dec = ''
   const m = /^(\d+|\d{1,3}(\.\d{3})+)(?:,(\d+))?$/.exec(t)
   if (m === null) return errore('IMPORTO_NON_VALIDO', 'importo it-IT con virgola decimale')
-  intero = m[1].replace(/\./g, '').replace(/^0+(?=\d)/, '')
-  dec = (m[3] ?? '').replace(/0+$/, '')
+  const intero = m[1].replace(/\./g, '').replace(/^0+(?=\d)/, '')
+  const dec = (m[3] ?? '').replace(/0+$/, '')
   if (dec.length > opzioni.decimaliMax || intero.length > opzioni.cifreIntereMax) {
     return errore('IMPORTO_NON_VALIDO', 'importo con troppe cifre')
   }
@@ -276,19 +276,43 @@ export function menoDodiciMesi(data: string): string {
 }
 
 /**
+ * Fine (`AAAA-MM-GG`) dell'ultimo periodo di fatturazione del contratto che termina entro il taglio, nell'anno
+ * del taglio o nel precedente; `null` se il contratto non ha periodi. Il gestionale precedente fattura un
+ * periodo nell'elaborazione in cui cade la sua FINE: un periodo che attraversa il taglio non era ancora
+ * stato fatturato e lo fatturera' WasteFlow per intero.
+ */
+export function fineUltimoPeriodoConcluso(
+  periodi: readonly PeriodoFatturazione[],
+  dataTaglio: string
+): string | null {
+  const anno = Number(dataTaglio.slice(0, 4))
+  let migliore: string | null = null
+  for (const y of [anno, anno - 1]) {
+    for (const p of periodi) {
+      // il 28/02 di fine periodo diventa 29/02 negli anni bisestili (come `periodi-fatturazione`)
+      const giorno = p.meseFine === 2 && p.giornoFine === 28 && bisestile(y) ? 29 : p.giornoFine
+      const fine = formatta(y, p.meseFine, giorno)
+      if (fine <= dataTaglio && (migliore === null || fine > migliore)) migliore = fine
+    }
+  }
+  return migliore
+}
+
+/**
  * Marcatori «gia' fatturato fino al taglio» di una riga (decisione del 05/12: l'import li scrive, la
  * fatturazione li legge come sempre). Solo per gli addebiti fissi `F` con quantita' diversa da zero.
  *
- *  - CANONE (nessuna scadenza): il periodo `inizio del contratto / min(taglio, fine del contratto)` e' gia'
- *    fatturato. Non c'e' traccia nel gestionale precedente (i canoni senza scadenze non lasciano marcatori):
- *    si ASSUME che il contratto sia stato fatturato fino al taglio. Un periodo richiesto che inizia dopo il
- *    taglio non si sovrappone e si fattura; uno che inizia prima dà `CANONE_PERIODO_SOVRAPPOSTO`, cioe' un
- *    errore da risolvere a mano, mai una doppia fatturazione.
- *  - SCADENZE: una scadenza e' fatturata se il suo `GIAFn` e' valorizzato. Le scadenze con anno esplicito
- *    fatturate (anche dopo il taglio, se fatturate in anticipo) e quelle «ogni anno» che cadono nei 12 mesi
- *    che precedono il primo giorno dopo il taglio (la finestra degli arretrati di `righeFisse`) ricevono un
- *    marcatore. Una scadenza non fatturata nella finestra NON riceve il marcatore e viene contata: la
- *    fatturazione la proporra' come arretrato (`ARRETRATI_PRESENTI`), com'e' giusto.
+ *  - CANONE (nessuna scadenza): il periodo `inizio del contratto / fine dell'ultimo periodo concluso entro il
+ *    taglio` (o fine del contratto, se prima) e' gia' fatturato; senza periodi, fino al taglio. Un periodo che
+ *    attraversa il taglio resta fuori e lo fattura WasteFlow per intero. Non c'e' traccia nel gestionale
+ *    precedente (i canoni senza scadenze non lasciano marcatori): si ASSUME il contratto fatturato fino a li'.
+ *  - SCADENZE: una scadenza e' fatturata se il suo `GIAFn` e' valorizzato. Anno esplicito: marcatore sempre
+ *    (anche dopo il taglio, se fatturata in anticipo). «Ogni anno» (`??`): marcatore per OGNI occorrenza dal
+ *    primo giorno del contratto al taglio (e' innocuo, e protegge anche un'elaborazione di un periodo
+ *    precedente al taglio, la cui finestra di arretrati scende piu' indietro). Il flag `GIAFn` di una `??` vale
+ *    per l'anno dell'archivio: chi chiama deve garantire un taglio al 31/12 (la preparazione lo impone).
+ *    Una scadenza non fatturata nei 12 mesi che precedono il giorno dopo il taglio NON ha il marcatore e viene
+ *    contata: la fatturazione la proporra' come arretrato (`ARRETRATI_PRESENTI`), com'e' giusto.
  */
 export function marcatoriPregresso(i: {
   tipo: string
@@ -296,7 +320,11 @@ export function marcatoriPregresso(i: {
   scadenze: readonly Scadenza[]
   /** Per `ordine` della scadenza: `true` se `GIAFn` e' valorizzato. */
   fatturate: ReadonlyMap<number, boolean>
-  contratto: { dataInizio: string; dataFine: string | null }
+  contratto: {
+    dataInizio: string
+    dataFine: string | null
+    periodi: readonly PeriodoFatturazione[]
+  }
   dataTaglio: string
 }): { marcatori: MarcatorePregressoDominio[]; scadenzeNonFatturate: number } {
   const vuoto = { marcatori: [] as MarcatorePregressoDominio[], scadenzeNonFatturate: 0 }
@@ -304,10 +332,8 @@ export function marcatoriPregresso(i: {
   if (i.quantitaFissa !== null && /^0+(\.0+)?$/.test(i.quantitaFissa)) return vuoto
 
   if (i.scadenze.length === 0) {
-    const fine =
-      i.contratto.dataFine !== null && i.contratto.dataFine < i.dataTaglio
-        ? i.contratto.dataFine
-        : i.dataTaglio
+    let fine = fineUltimoPeriodoConcluso(i.contratto.periodi, i.dataTaglio) ?? i.dataTaglio
+    if (i.contratto.dataFine !== null && i.contratto.dataFine < fine) fine = i.contratto.dataFine
     if (i.contratto.dataInizio > fine) return vuoto
     return {
       marcatori: [
@@ -324,7 +350,9 @@ export function marcatoriPregresso(i: {
   for (const s of i.scadenze) {
     const fatturata = i.fatturate.get(s.ordine) === true
     const [dal, al] =
-      s.anno === null ? [dalFinestra, i.dataTaglio] : [iso(s.anno, 1, 1), iso(s.anno, 12, 31)]
+      s.anno === null
+        ? [fatturata ? i.contratto.dataInizio : dalFinestra, i.dataTaglio]
+        : [iso(s.anno, 1, 1), iso(s.anno, 12, 31)]
     for (const t of scadenzeNelPeriodoLegacy([s], dal, al, i.contratto)) {
       const nellaFinestra = t.data >= dalFinestra && t.data <= i.dataTaglio
       if (fatturata && !viste.has(t.data)) {

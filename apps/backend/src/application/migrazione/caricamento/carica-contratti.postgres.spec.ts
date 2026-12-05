@@ -41,8 +41,11 @@ import {
   scriviStagingContrattiProva,
   sezioneAddebitiDiProva,
   sezioneContrattiDiProva,
+  TAGLIO_DI_PROVA,
 } from '../../../test-support/migrazione/staging-contratti-di-prova'
 import { selezionaElaborazione } from '../../fatturazione/selezione-fatturazione'
+import { ElenchiAddebitiService } from '../../listino/elenchi-addebiti.service'
+import { RigheAddebitoService } from '../../listino/righe-addebito.service'
 import { apriPacchetto, PacchettoAperto } from '../pacchetto/lettore-pacchetto'
 import { validaMappa } from '../pacchetto/mappa-import'
 import { preparaPacchetto } from '../pacchetto/prepara-pacchetto'
@@ -111,7 +114,7 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
 
   async function pacchettoPer(
     az: Az,
-    opzioni: { righe?: Parameters<typeof scriviStagingContrattiProva>[2] } = {}
+    opzioni: { righe?: Parameters<typeof scriviStagingContrattiProva>[2]; taglio?: string } = {}
   ): Promise<PacchettoAperto> {
     const st = await scriviStagingContrattiProva(
       await mkdtemp(join(radice, 'st-')),
@@ -121,6 +124,7 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
     const mappa = validaMappa({
       ...mappaValida(),
       tenantId: az.tenantId,
+      dataTaglio: opzioni.taglio ?? TAGLIO_DI_PROVA,
       registri: [],
       unitaLocali: [],
       causali: [],
@@ -228,11 +232,11 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
     expect(await contaTabelle(az)).toEqual({
       clienti: 1,
       contratti: 4,
-      elenchi: 3,
-      righe: 8,
+      elenchi: 4,
+      righe: 10,
       scaglioni: 3,
       scadenze: 4,
-      marcatori: 6, // 3 canoni (righe 2, 7, 8) e 3 scadenze fatturate (riga 3)
+      marcatori: 10, // 5 canoni (righe 2, 7, 8, 13, 14) e 5 scadenze fatturate (riga 3)
       periodi: 16,
     })
   })
@@ -375,12 +379,16 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
     await caricaTutto(az, await pacchettoPer(az))
     const m = await marcatori(az)
     expect(m.map(x => [x.riga, x.tipo, x.chiave])).toEqual([
-      [2, 'PERIODO_CANONE', '2024-01-01/2026-06-30'],
+      [2, 'PERIODO_CANONE', '2024-01-01/2026-12-31'],
+      [3, 'SCADENZA_FISSO', '2024-09-30'],
       [3, 'SCADENZA_FISSO', '2025-09-30'],
       [3, 'SCADENZA_FISSO', '2026-03-15'],
+      [3, 'SCADENZA_FISSO', '2026-09-30'],
       [3, 'SCADENZA_FISSO', '2026-12-31'],
-      [7, 'PERIODO_CANONE', '2024-01-01/2026-06-30'],
-      [8, 'PERIODO_CANONE', '2025-03-01/2026-06-30'],
+      [7, 'PERIODO_CANONE', '2024-01-01/2026-12-31'],
+      [8, 'PERIODO_CANONE', '2025-03-01/2026-12-31'],
+      [13, 'PERIODO_CANONE', '2024-01-01/2026-12-31'],
+      [14, 'PERIODO_CANONE', '2024-01-01/2026-12-31'],
     ])
     for (const x of m) {
       expect(x.documento).toBeNull()
@@ -416,7 +424,7 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
         })
       ).descrizione
     ).toBe('Modificato a mano')
-    expect(await marcatori(az)).toHaveLength(6)
+    expect(await marcatori(az)).toHaveLength(10)
   })
 
   it('un registro IVA della mappa che non esiste: caricamento fermo, contratti non scritti, nessun codice creato', async () => {
@@ -631,7 +639,7 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
     const periodo = (dal: string, al: string) => ({
       periodoDal: dal,
       periodoAl: al,
-      dataDocumento: '2026-10-05',
+      dataDocumento: '2027-04-05',
       raggruppamento: 'PER_CONTRATTO' as const,
       includiArretrati: true,
       filtri: {},
@@ -643,57 +651,56 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
         })
       )
     /** Caricamento + «fatturazione da» al giorno dopo il taglio (lo imposta l'operatore, non l'import). */
-    async function pronta(opzioni: { tutteFatturate?: boolean } = {}): Promise<Az> {
+    async function pronta(
+      opzioni: { tutteFatturate?: boolean; taglio?: string; senzaAnnuali?: boolean } = {}
+    ): Promise<Az> {
       const az = await azienda()
-      const righe =
-        opzioni.tutteFatturate === true
-          ? RIGHE_ADDEBCON_PROVA.map(r => (r.COD === '3' ? { ...r, GIAF3: '0000126' } : r))
-          : undefined
-      await caricaTutto(az, await pacchettoPer(az, righe === undefined ? {} : { righe: { righe } }))
+      const righe = RIGHE_ADDEBCON_PROVA.filter(
+        r => opzioni.senzaAnnuali !== true || r.COD !== '3'
+      ).map(r =>
+        opzioni.tutteFatturate === true && r.COD === '3' ? { ...r, GIAF3: '000012626' } : r
+      )
+      const taglio = opzioni.taglio ?? TAGLIO_DI_PROVA
+      await caricaTutto(az, await pacchettoPer(az, { righe: { righe }, taglio }))
       await completaCedenteDiTest(owner, az.tenantId, { registroIvaPredefinitoId: az.registroId })
-      await impostaFatturazioneDaDiTest(owner, az.tenantId, '2026-07-01')
+      const giornoDopo = new Date(`${taglio}T00:00:00Z`)
+      giornoDopo.setUTCDate(giornoDopo.getUTCDate() + 1)
+      await impostaFatturazioneDaDiTest(owner, az.tenantId, giornoDopo.toISOString().slice(0, 10))
       return az
     }
     const del = (s: Awaited<ReturnType<typeof seleziona>>, numero: string) =>
       s.documenti.find(d => d.contrattoNumero === numero)
+    const fisse = (c: ReturnType<typeof calcolaDocumento>) =>
+      c.righe
+        .filter(r => r.tipoRiga === 'FISSO')
+        .map(r => `${r.marcatore?.tipo}|${r.marcatore?.chiaveCompetenza}`)
+        .sort()
 
-    it('terzo trimestre: solo canoni e scadenze nuovi, nessun arretrato falso', async () => {
+    it('primo trimestre dopo il taglio: solo canoni e scadenza nuovi, nessun arretrato falso', async () => {
       const az = await pronta({ tutteFatturate: true })
-      const s = await seleziona(az, '2026-07-01', '2026-09-30')
-      const d = del(s, '000001-001')
-      expect(d).toBeDefined()
-      const calcolato = calcolaDocumento(d!.input)
-      const fisse = calcolato.righe.filter(r => r.tipoRiga === 'FISSO')
-      // canoni delle righe 2 e 7 per il nuovo periodo + la scadenza del 30/09/2026 della riga 3
-      expect(fisse.map(r => r.marcatore?.tipo).sort()).toEqual([
-        'PERIODO_CANONE',
-        'PERIODO_CANONE',
-        'SCADENZA_FISSO',
+      const s = await seleziona(az, '2027-01-01', '2027-03-31')
+      const calcolato = calcolaDocumento(del(s, '000001-001')!.input)
+      // canoni delle righe 2, 7, 13 e 14 per il nuovo periodo + la scadenza del 31/03/2027 della riga 3
+      expect(fisse(calcolato)).toEqual([
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'SCADENZA_FISSO|2027-03-31',
       ])
-      expect(
-        fisse
-          .filter(r => r.marcatore?.tipo === 'SCADENZA_FISSO')
-          .map(r => r.marcatore?.chiaveCompetenza)
-      ).toEqual(['2026-09-30'])
-      expect(
-        fisse
-          .filter(r => r.marcatore?.tipo === 'PERIODO_CANONE')
-          .map(r => r.marcatore?.chiaveCompetenza)
-      ).toEqual(['2026-07-01/2026-09-30', '2026-07-01/2026-09-30'])
       expect(calcolato.avvisi.map(a => a.codice)).not.toContain('ARRETRATI_PRESENTI')
       expect(calcolato.errori.map(e => e.codice)).not.toContain('CANONE_PERIODO_SOVRAPPOSTO')
     })
 
     it('una scadenza davvero non fatturata nel gestionale precedente e un arretrato vero, uno solo', async () => {
       const az = await pronta() // 31/03 ogni anno senza GIAF
-      const s = await seleziona(az, '2026-07-01', '2026-09-30')
+      const s = await seleziona(az, '2027-01-01', '2027-03-31')
       const calcolato = calcolaDocumento(del(s, '000001-001')!.input)
       expect(calcolato.avvisi.map(a => a.codice)).toContain('ARRETRATI_PRESENTI')
-      const arretrati = calcolato.righe
-        .filter(r => r.marcatore?.tipo === 'SCADENZA_FISSO')
-        .map(r => r.marcatore?.chiaveCompetenza)
-        .sort()
-      expect(arretrati).toEqual(['2026-03-31', '2026-09-30'])
+      expect(fisse(calcolato).filter(x => x.startsWith('SCADENZA_FISSO'))).toEqual([
+        'SCADENZA_FISSO|2026-03-31',
+        'SCADENZA_FISSO|2027-03-31',
+      ])
     })
 
     it('senza i marcatori dell import il pregresso verrebbe rifatturato (prova del contrario)', async () => {
@@ -702,33 +709,95 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
         `DELETE FROM marcatori_addebiti_fatturati WHERE tenant_id = $1::uuid`,
         az.tenantId
       )
-      const s = await seleziona(az, '2026-07-01', '2026-09-30')
+      const s = await seleziona(az, '2027-01-01', '2027-03-31')
       const calcolato = calcolaDocumento(del(s, '000001-001')!.input)
       expect(calcolato.avvisi.map(a => a.codice)).toContain('ARRETRATI_PRESENTI')
-      const date = calcolato.righe
-        .filter(r => r.marcatore?.tipo === 'SCADENZA_FISSO')
-        .map(r => r.marcatore?.chiaveCompetenza)
-        .sort()
-      // le tre scadenze gia fatturate nel gestionale precedente rientrerebbero in fattura
-      expect(date).toEqual(expect.arrayContaining(['2025-09-30', '2026-03-15']))
+      expect(fisse(calcolato)).toEqual(
+        expect.arrayContaining([
+          'SCADENZA_FISSO|2026-03-15',
+          'SCADENZA_FISSO|2026-03-31',
+          'SCADENZA_FISSO|2026-09-30',
+        ])
+      )
     })
 
-    it('un periodo che attraversa il taglio non fattura il canone due volte: errore da risolvere a mano', async () => {
-      const az = await pronta({ tutteFatturate: true })
-      const s = await seleziona(az, '2026-04-01', '2026-06-30')
+    it('periodo che attraversa davvero il taglio: il canone non e marcato oltre il periodo concluso, WasteFlow lo fattura per intero', async () => {
+      // taglio a meta' del secondo trimestre; senza scadenze «ogni anno» (con un taglio infrannuale bloccherebbero)
+      const az = await pronta({ taglio: '2026-05-15', senzaAnnuali: true })
+      const m = await marcatori(az)
+      expect(m.filter(x => x.riga === 2).map(x => x.chiave)).toEqual(['2024-01-01/2026-03-31'])
+      const s = await seleziona(az, '2026-04-01', '2026-06-30') // il trimestre che contiene il taglio
       const calcolato = calcolaDocumento(del(s, '000001-001')!.input)
-      expect(calcolato.errori.map(e => e.codice)).toContain('CANONE_PERIODO_SOVRAPPOSTO')
-      expect(calcolato.righe.filter(r => r.marcatore?.tipo === 'PERIODO_CANONE')).toHaveLength(0)
+      expect(calcolato.errori.map(e => e.codice)).not.toContain('CANONE_PERIODO_SOVRAPPOSTO')
+      expect(fisse(calcolato)).toEqual([
+        'PERIODO_CANONE|2026-04-01/2026-06-30',
+        'PERIODO_CANONE|2026-04-01/2026-06-30',
+        'PERIODO_CANONE|2026-04-01/2026-06-30',
+        'PERIODO_CANONE|2026-04-01/2026-06-30',
+      ])
     })
 
-    it('annullato: nessun documento; sospeso: documento con l errore del motore, nessuna riga fatturata', async () => {
+    it('un periodo precedente al taglio non rifattura le scadenze «ogni anno» gia fatturate (L1)', async () => {
       const az = await pronta({ tutteFatturate: true })
-      const s = await seleziona(az, '2026-07-01', '2026-09-30')
-      expect(s.documenti.map(d => d.contrattoNumero).sort()).toEqual(['000001-001', '000001-002'])
-      // lo stato importato lo governa il motore di sempre: un contratto sospeso non si fattura
-      const calcolato = calcolaDocumento(del(s, '000001-002')!.input)
-      expect(calcolato.errori.map(e => e.codice)).toContain('CONTRATTO_SOSPESO')
-      expect(calcolato.righe).toEqual([])
+      const s = await seleziona(az, '2025-07-01', '2025-09-30')
+      const calcolato = calcolaDocumento(del(s, '000001-001')!.input)
+      expect(fisse(calcolato).filter(x => x.startsWith('SCADENZA_FISSO'))).toEqual([])
+    })
+
+    it('annullato, sospeso scaduto o senza righe: nessun documento; il contratto attivo si', async () => {
+      const az = await pronta({ tutteFatturate: true })
+      const s = await seleziona(az, '2027-01-01', '2027-03-31')
+      expect(s.documenti.map(d => d.contrattoNumero)).toEqual(['000001-001'])
+    })
+  })
+
+  describe('M2: righe fisse ed elenchi importati restano eliminabili dall app', () => {
+    async function conUtente(az: Az) {
+      const u = await owner.user.create({
+        data: {
+          tenantId: az.tenantId,
+          keycloakId: `keycloak-i12b-${contatore}-${Date.now()}`,
+          fiscalCode: 'RSSMRA80A01H501U',
+          firstName: 'Mario',
+          lastName: 'Rossi',
+          email: `i12b-${contatore}-${Date.now()}@example.com`,
+          role: 'ADMIN',
+        },
+      })
+      return u.id
+    }
+    const nel = <R>(tenantId: string, fn: () => Promise<R>) =>
+      TenantContext.run({ tenantId }, async () => await fn())
+
+    it('una riga F con il canone importato si elimina e porta via i suoi marcatori', async () => {
+      const az = await azienda()
+      await caricaTutto(az, await pacchettoPer(az))
+      const utenteId = await conUtente(az)
+      const riga = await owner.rigaAddebito.findFirstOrThrow({
+        where: { tenantId: az.tenantId, legacyKey: '0001|RIG|2' },
+      })
+      expect((await marcatori(az)).filter(x => x.riga === 2)).toHaveLength(1)
+      await nel(az.tenantId, () =>
+        new RigheAddebitoService(app).elimina(az.tenantId, utenteId, riga.id, riga.versione)
+      )
+      expect(await owner.rigaAddebito.count({ where: { id: riga.id } })).toBe(0)
+      expect((await marcatori(az)).filter(x => x.riga === 2)).toHaveLength(0)
+      expect((await marcatori(az)).length).toBe(9) // gli altri marcatori non si toccano
+    })
+
+    it('un elenco con righe fisse importate si elimina con i marcatori delle sue righe', async () => {
+      const az = await azienda()
+      await caricaTutto(az, await pacchettoPer(az))
+      const utenteId = await conUtente(az)
+      const elenco = await owner.elencoAddebiti.findFirstOrThrow({
+        where: { tenantId: az.tenantId, legacyKey: '0001|ELE|000001|001|001' },
+      })
+      await nel(az.tenantId, () =>
+        new ElenchiAddebitiService(app).elimina(az.tenantId, utenteId, elenco.id, elenco.versione)
+      )
+      expect(await owner.elencoAddebiti.count({ where: { id: elenco.id } })).toBe(0)
+      // restano solo i marcatori delle righe degli altri elenchi (7, 8, 13 e 14)
+      expect((await marcatori(az)).map(x => x.riga).sort((a, b) => a - b)).toEqual([7, 8, 13, 14])
     })
   })
 })

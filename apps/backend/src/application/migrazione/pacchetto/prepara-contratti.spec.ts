@@ -8,6 +8,7 @@ import {
   scriviStagingContrattiProva,
   sezioneAddebitiDiProva,
   sezioneContrattiDiProva,
+  TAGLIO_DI_PROVA,
 } from '../../../test-support/migrazione/staging-contratti-di-prova'
 import { apriStaging } from '../staging/lettore-staging'
 import { PacchettoError } from './errori-pacchetto'
@@ -26,9 +27,11 @@ describe('I12b: preparaContratti (trasformazione pura)', () => {
   let cartella: string
   let r: RisultatoContrattiPacchetto
   const seme = 7_300_000 + (Date.now() % 100_000)
+  let taglio = TAGLIO_DI_PROVA
   const mappa = (sezione: Record<string, unknown> | null = sezioneContrattiDiProva()) =>
     validaMappa({
       ...mappaValida(),
+      dataTaglio: taglio,
       addebiti: sezioneAddebitiDiProva(),
       ...(sezione === null ? {} : { contratti: sezione }),
     })
@@ -118,6 +121,7 @@ describe('I12b: preparaContratti (trasformazione pura)', () => {
       '0001|ELE|000001|001|001',
       '0001|ELE|000001|001|002',
       '0001|ELE|000001|002|001',
+      '0001|ELE|000001|001|PRE',
     ])
     expect(r.elenchi[0]).toMatchObject({ descrizione: 'Elenco servizi', nota1: 'nota uno' })
     expect(scarto('ELENCHIADDEB', 'CONTRATTO_ASSENTE')).toBe(1)
@@ -125,7 +129,7 @@ describe('I12b: preparaContratti (trasformazione pura)', () => {
 
   it('righe: scarti tipati; D seguita da A ha il suo codice', () => {
     expect(r.righe.map(x => x.legacyKey)).toEqual(
-      [1, 2, 3, 4, 7, 8, 11, 12].map(n => `0001|RIG|${n}`)
+      [1, 2, 3, 4, 7, 8, 11, 12, 13, 14].map(n => `0001|RIG|${n}`)
     )
     expect(scarto('ADDEBCON', 'SCAGLIONI_DW_SEGUITI_DA_AX')).toBe(1)
     expect(scarto('ADDEBCON', 'GIA_FATTURATO_NON_TRADUCIBILE')).toBe(1)
@@ -176,27 +180,29 @@ describe('I12b: preparaContratti (trasformazione pura)', () => {
   })
 
   describe('marcatori del pregresso (decisione del 05/12)', () => {
-    it('canone senza scadenze: dal primo giorno del contratto al taglio', () => {
+    it('canone senza scadenze: dal primo giorno del contratto alla fine dell ultimo periodo concluso', () => {
       expect(riga(2).marcatori).toEqual([
-        { tipo: 'PERIODO_CANONE', chiaveCompetenza: '2024-01-01/2026-06-30' },
+        { tipo: 'PERIODO_CANONE', chiaveCompetenza: '2024-01-01/2026-12-31' },
       ])
-      // contratto 2 sospeso, inizio 2025-03-01
+      // contratto 2: fine contratto 2026-12-31, inizio 2025-03-01
       expect(riga(8).marcatori).toEqual([
-        { tipo: 'PERIODO_CANONE', chiaveCompetenza: '2025-03-01/2026-06-30' },
+        { tipo: 'PERIODO_CANONE', chiaveCompetenza: '2025-03-01/2026-12-31' },
       ])
     })
 
-    it('scadenze fatturate (GIAF valorizzato): una per data, anche in anticipo dopo il taglio', () => {
+    it('scadenze fatturate (GIAF): una per data; «ogni anno» dall inizio del contratto al taglio', () => {
       expect(riga(3).scadenze.map(s => [s.ordine, s.giorno, s.mese, s.anno])).toEqual([
         [1, 15, 3, 2026],
         [2, 31, 12, 2026],
         [3, 31, 3, null],
         [4, 30, 9, null],
       ])
-      expect(riga(3).marcatori).toEqual([
-        { tipo: 'SCADENZA_FISSO', chiaveCompetenza: '2026-03-15' },
-        { tipo: 'SCADENZA_FISSO', chiaveCompetenza: '2026-12-31' },
-        { tipo: 'SCADENZA_FISSO', chiaveCompetenza: '2025-09-30' },
+      expect(riga(3).marcatori.map(m => m.chiaveCompetenza)).toEqual([
+        '2026-03-15',
+        '2026-12-31',
+        '2024-09-30',
+        '2025-09-30',
+        '2026-09-30',
       ])
       // 31/03 ogni anno non fatturata nei 12 mesi: nessun marcatore, contata (sara' un arretrato)
       expect(avviso('SCADENZA_NON_FATTURATA_NELLA_FINESTRA')).toBe(1)
@@ -209,8 +215,67 @@ describe('I12b: preparaContratti (trasformazione pura)', () => {
     })
 
     it('conteggi di canoni e scadenze nel rapporto', () => {
-      expect(avviso('MARCATORI_CANONE_PREGRESSO')).toBe(3) // righe 2, 7 e 8
-      expect(avviso('MARCATORI_SCADENZE_PREGRESSO')).toBe(3)
+      expect(avviso('MARCATORI_CANONE_PREGRESSO')).toBe(5) // righe 2, 7, 8, 13 e 14
+      expect(avviso('MARCATORI_SCADENZE_PREGRESSO')).toBe(5)
+    })
+
+    it('taglio infrannuale con scadenze «ogni anno»: la preparazione si ferma con un errore chiaro', async () => {
+      taglio = '2026-06-30'
+      try {
+        const e = await preparaContratti(await apriStaging(cartella), mappa()).catch(
+          (x: unknown) => x
+        )
+        expect(e).toBeInstanceOf(PacchettoError)
+        expect((e as PacchettoError).codice).toBe('TAGLIO_INFRANNUALE_SCADENZE_ANNUALI')
+        expect((e as PacchettoError).dettaglio).toContain('31/12')
+      } finally {
+        taglio = TAGLIO_DI_PROVA
+      }
+    })
+
+    it('taglio infrannuale senza scadenze «ogni anno»: si prepara, il canone finisce all ultimo periodo concluso', async () => {
+      const dir = await mkdtemp(join(radice, 'infra-'))
+      const senza = RIGHE_ADDEBCON_PROVA.filter(x => x.COD !== '3')
+      const st = await scriviStagingContrattiProva(dir, seme + 5, { righe: senza })
+      taglio = '2026-05-15' // a meta' del secondo trimestre
+      try {
+        const x = await preparaContratti(await apriStaging(st.cartella), mappa())
+        const r2 = x.righe.find(y => y.legacyKey === '0001|RIG|2')!
+        expect(r2.marcatori).toEqual([
+          { tipo: 'PERIODO_CANONE', chiaveCompetenza: '2024-01-01/2026-03-31' },
+        ])
+      } finally {
+        taglio = TAGLIO_DI_PROVA
+      }
+    })
+  })
+
+  describe('elenco predefinito, GIAF e contratti da completare', () => {
+    it('righe con elenco 000 o vuoto: elenco PRE del contratto, creato una volta sola (avviso)', () => {
+      const pre = r.elenchi.filter(e => e.codice === 'PRE')
+      expect(pre).toEqual([
+        expect.objectContaining({
+          legacyKey: '0001|ELE|000001|001|PRE',
+          contrattoKey: '0001|CTR|000001|001',
+          descrizione: 'Elenco predefinito',
+        }),
+      ])
+      expect(riga(13).elencoKey).toBe('0001|ELE|000001|001|PRE')
+      expect(riga(14).elencoKey).toBe('0001|ELE|000001|001|PRE')
+      expect(avviso('ELENCO_PREDEFINITO_CREATO')).toBe(1)
+      expect(scarto('ADDEBCON', 'ELENCO_NON_VALIDO')).toBe(0)
+    })
+
+    it('GIAF di forma sconosciuta: riga scartata', async () => {
+      const dir = await mkdtemp(join(radice, 'giaf-'))
+      const righe = RIGHE_ADDEBCON_PROVA.map(x => (x.COD === '3' ? { ...x, GIAF1: '123' } : x))
+      const st = await scriviStagingContrattiProva(dir, seme + 6, { righe })
+      const x = await preparaContratti(await apriStaging(st.cartella), mappa())
+      expect(x.scarti.find(s => s.codice === 'GIAF_NON_VALIDO')?.conteggio).toBe(1)
+    })
+
+    it('contratti attivi: avviso «da completare» (banca, agente, spese e bollo non importati)', () => {
+      expect(avviso('CONTRATTO_ATTIVO_DA_COMPLETARE')).toBe(1)
     })
   })
 
@@ -283,6 +348,6 @@ describe('I12b: preparaContratti (trasformazione pura)', () => {
 
   it('le righe di prova sono sintetiche e coerenti con le attese', () => {
     expect(RIGHE_CONTRATTI_PROVA).toHaveLength(8)
-    expect(RIGHE_ADDEBCON_PROVA).toHaveLength(12)
+    expect(RIGHE_ADDEBCON_PROVA).toHaveLength(14)
   })
 })

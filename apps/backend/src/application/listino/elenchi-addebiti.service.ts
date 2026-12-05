@@ -381,6 +381,14 @@ export class ElenchiAddebitiService {
           confrontaVersione(prima.versione, versione, ENTITA)
           const righe = await tx.rigaAddebito.count({ where: { tenantId, elencoId: id } })
           const usi = (await contaUsiListinoPerOrigine(tx, tenantId, [id], COLONNE_ELENCO)).get(id)
+          // Marcatori del pregresso importato (senza documento) delle righe dell'elenco: si tolgono con
+          // l'elenco (se risulta in uso la transazione si annulla e restano).
+          await tx.$executeRaw`
+            DELETE FROM "marcatori_addebiti_fatturati"
+            WHERE "tenant_id" = ${tenantId}::uuid AND "documento_id" IS NULL
+              AND "riga_addebito_id" IN (
+                SELECT "id" FROM "righe_addebito"
+                WHERE "tenant_id" = ${tenantId}::uuid AND "elenco_id" = ${id}::uuid)`
           if (usi && usi.totale > 0) {
             throw new ConflictException({
               error: IN_USO.codice,

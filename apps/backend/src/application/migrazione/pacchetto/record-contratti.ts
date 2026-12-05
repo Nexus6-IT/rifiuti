@@ -550,7 +550,12 @@ export function validaRecordRigaImport(valore: unknown, mappa: MappaImport): Rec
     }
     return {
       ordine: g.ordine as number,
-      finoA: g.finoA === null ? null : typeof g.finoA === 'string' ? g.finoA : riga(f, 'FORMA'),
+      finoA:
+        g.finoA === null
+          ? null
+          : typeof g.finoA === 'string' && /^\d{1,11}(\.\d{1,3})?$/.test(g.finoA)
+            ? g.finoA
+            : riga(f, 'FORMA'),
       prezzo: g.prezzo,
       sconto: cascata(g.sconto),
       provvigione: cascata(g.provvigione),
@@ -580,6 +585,24 @@ export function validaRecordRigaImport(valore: unknown, mappa: MappaImport): Rec
     }
     return { tipo: g.tipo, chiaveCompetenza: g.chiaveCompetenza as string }
   })
+  // Un marcatore deve coincidere con la riga: `PERIODO_CANONE` solo senza scadenze, `SCADENZA_FISSO` solo su una
+  // scadenza della riga (giorno e mese uguali, 29/02 -> 28/02, anno uguale se esplicito).
+  for (const m of marcatori) {
+    if (m.tipo === 'PERIODO_CANONE') {
+      if (scadenze.length > 0 || !m.chiaveCompetenza.includes('/')) return riga(f, 'MARCATORE')
+    } else {
+      const g = Number(m.chiaveCompetenza.slice(8, 10))
+      const me = Number(m.chiaveCompetenza.slice(5, 7))
+      const a = Number(m.chiaveCompetenza.slice(0, 4))
+      const trovata = scadenze.some(
+        x =>
+          x.mese === me &&
+          (x.giorno === g || (x.giorno === 29 && me === 2 && g === 28)) &&
+          (x.anno === null || x.anno === a)
+      )
+      if (m.chiaveCompetenza.includes('/') || !trovata) return riga(f, 'MARCATORE')
+    }
+  }
   // I marcatori nascono solo dagli addebiti fissi (scadenze e canoni): su altri tipi sono un errore.
   if (marcatori.length > 0 && o.tipo !== 'F') return riga(f, 'MARCATORE')
 

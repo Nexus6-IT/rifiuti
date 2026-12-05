@@ -667,6 +667,12 @@ export class RigheAddebitoService {
           await impostaTimeoutLock(tx)
           const { riga } = await this.bloccaRiga(tx, tenantId, id, {})
           confrontaVersione(riga.versione, versione, ENTITA)
+          // I marcatori del pregresso importato (senza documento) non sono un uso: senza la riga non si
+          // fattura niente. Si tolgono qui; se la riga risulta in uso per altro la transazione si annulla.
+          await tx.$executeRaw`
+            DELETE FROM "marcatori_addebiti_fatturati"
+            WHERE "tenant_id" = ${tenantId}::uuid AND "riga_addebito_id" = ${id}::uuid
+              AND "documento_id" IS NULL`
           // Fasce e scadenze vanno a cascata (FK ON DELETE CASCADE).
           // Decisione 8 (4.3): una riga citata da un legame non si elimina (la FK la difende comunque).
           const usi = (

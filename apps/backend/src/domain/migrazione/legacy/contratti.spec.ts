@@ -11,6 +11,7 @@ import {
   decodificaScaglioniLegacy,
   decodificaStatoContratto,
   decodificaTipoQuantita,
+  fineUltimoPeriodoConcluso,
   giornoDopo,
   marcatoriPregresso,
   menoDodiciMesi,
@@ -153,7 +154,13 @@ describe('decodifica dei contratti del gestionale precedente (I12b)', () => {
 })
 
 describe('pregresso gia fatturato (I12b T3)', () => {
-  const contratto = { dataInizio: '2024-01-01', dataFine: null }
+  const contratto = { dataInizio: '2024-01-01', dataFine: null, periodi: [] }
+  const trimestrali = [
+    { giornoInizio: 1, meseInizio: 1, giornoFine: 31, meseFine: 3 },
+    { giornoInizio: 1, meseInizio: 4, giornoFine: 30, meseFine: 6 },
+    { giornoInizio: 1, meseInizio: 7, giornoFine: 30, meseFine: 9 },
+    { giornoInizio: 1, meseInizio: 10, giornoFine: 31, meseFine: 12 },
+  ]
   const base = {
     tipo: 'F',
     quantitaFissa: null,
@@ -177,15 +184,17 @@ describe('pregresso gia fatturato (I12b T3)', () => {
     expect(
       marcatoriPregresso({
         ...base,
-        contratto: { dataInizio: '2024-01-01', dataFine: '2025-12-31' },
+        contratto: { dataInizio: '2024-01-01', dataFine: '2025-12-31', periodi: [] },
       }).marcatori
     ).toEqual([{ tipo: 'PERIODO_CANONE', chiaveCompetenza: '2024-01-01/2025-12-31' }])
   })
 
   it('canone di un contratto che inizia dopo il taglio: nessun marcatore', () => {
     expect(
-      marcatoriPregresso({ ...base, contratto: { dataInizio: '2026-09-01', dataFine: null } })
-        .marcatori
+      marcatoriPregresso({
+        ...base,
+        contratto: { dataInizio: '2026-09-01', dataFine: null, periodi: [] },
+      }).marcatori
     ).toEqual([])
   })
 
@@ -197,18 +206,56 @@ describe('pregresso gia fatturato (I12b T3)', () => {
     expect(marcatoriPregresso({ ...base, quantitaFissa: '2' }).marcatori).toHaveLength(1)
   })
 
-  it('scadenze: con il flag fatturata hanno il marcatore, senza no (e vengono contate)', () => {
+  it('scadenze «ogni anno»: fatturata = un marcatore per ogni occorrenza dal contratto al taglio; non fatturata no (e conta)', () => {
     const r = marcatoriPregresso({
       ...base,
+      dataTaglio: '2026-12-31',
       scadenze: [
         { ordine: 1, giorno: 31, mese: 3, anno: null },
         { ordine: 2, giorno: 30, mese: 9, anno: null },
       ],
       fatturate: new Map([[2, true]]),
     })
-    // finestra: 2025-07-01 .. 2026-06-30 -> 2026-03-31 (non fatturata) e 2025-09-30 (fatturata)
-    expect(r.marcatori).toEqual([{ tipo: 'SCADENZA_FISSO', chiaveCompetenza: '2025-09-30' }])
+    expect(r.marcatori.map(m => m.chiaveCompetenza)).toEqual([
+      '2024-09-30',
+      '2025-09-30',
+      '2026-09-30',
+    ])
+    // 31/03 non fatturata: solo quella dei 12 mesi prima del taglio e' un arretrato recuperabile
     expect(r.scadenzeNonFatturate).toBe(1)
+  })
+
+  describe('canone a cavallo del taglio (M1)', () => {
+    it('ultimo periodo concluso entro il taglio', () => {
+      expect(fineUltimoPeriodoConcluso(trimestrali, '2026-05-15')).toBe('2026-03-31')
+      expect(fineUltimoPeriodoConcluso(trimestrali, '2026-06-30')).toBe('2026-06-30')
+      expect(fineUltimoPeriodoConcluso(trimestrali, '2026-12-31')).toBe('2026-12-31')
+      expect(fineUltimoPeriodoConcluso([], '2026-05-15')).toBeNull()
+      // un periodo annuale 01/07-30/06 con taglio a maggio: l'ultimo concluso e' quello dell'anno prima
+      expect(
+        fineUltimoPeriodoConcluso(
+          [{ giornoInizio: 1, meseInizio: 7, giornoFine: 30, meseFine: 6 }],
+          '2026-05-15'
+        )
+      ).toBe('2025-06-30')
+    })
+
+    it('il marcatore si ferma prima del periodo che attraversa il taglio', () => {
+      const r = marcatoriPregresso({
+        ...base,
+        dataTaglio: '2026-05-15',
+        contratto: { dataInizio: '2024-01-01', dataFine: null, periodi: trimestrali },
+      })
+      expect(r.marcatori).toEqual([
+        { tipo: 'PERIODO_CANONE', chiaveCompetenza: '2024-01-01/2026-03-31' },
+      ])
+    })
+
+    it('febbraio bisestile: il 28/02 di fine periodo vale 29/02', () => {
+      const bimestrale = [{ giornoInizio: 1, meseInizio: 1, giornoFine: 28, meseFine: 2 }]
+      expect(fineUltimoPeriodoConcluso(bimestrale, '2028-03-10')).toBe('2028-02-29')
+      expect(fineUltimoPeriodoConcluso(bimestrale, '2026-03-10')).toBe('2026-02-28')
+    })
   })
 
   it('scadenza con anno fatturata in anticipo dopo il taglio: marcatore; fuori finestra non fatturata: nulla', () => {
@@ -227,7 +274,7 @@ describe('pregresso gia fatturato (I12b T3)', () => {
   it('una scadenza fuori dal contratto non produce marcatori', () => {
     const r = marcatoriPregresso({
       ...base,
-      contratto: { dataInizio: '2026-01-01', dataFine: '2026-06-30' },
+      contratto: { dataInizio: '2026-01-01', dataFine: '2026-06-30', periodi: [] },
       scadenze: [{ ordine: 1, giorno: 30, mese: 9, anno: null }],
       fatturate: new Map([[1, true]]),
     })

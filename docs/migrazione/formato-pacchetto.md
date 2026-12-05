@@ -230,7 +230,10 @@ importata dalle ANAGRAFICHE, sede legale `ditta|C|<COD>|SL`), `contratti` (`CONT
   fatturata nella finestra NON ha il marcatore e viene contata (`SCADENZA_NON_FATTURATA_NELLA_FINESTRA`): sara' un
   arretrato vero. La fatturazione legge i marcatori come sempre e `righeFisse` non cambia. ASSUNZIONE sui canoni: il
   gestionale precedente non lascia traccia dei canoni senza scadenze, si ipotizza fatturati fino al taglio. Un periodo
-  richiesto a cavallo del taglio da' `CANONE_PERIODO_SOVRAPPOSTO` (da risolvere a mano, mai una doppia fattura).
+  richiesto a cavallo del taglio NON e' marcato: il marcatore del canone finisce alla fine dell'ultimo periodo del contratto concluso entro il taglio, e il periodo che attraversa il taglio lo fattura WasteFlow per intero (come avrebbe fatto il gestionale precedente, che fattura un periodo quando cade la sua fine).
+- **Taglio infrannuale e scadenze «ogni anno» (`??`)**: `GIAFn` di una `??` vale per l'anno dell'archivio, quindi con un taglio diverso dal 31/12 il pregresso non e' ricostruibile in modo sicuro: la preparazione si ferma (`TAGLIO_INFRANNUALE_SCADENZE_ANNUALI`, uscita 2). Usare un taglio al 31/12 o importare anche l'archivio dell'anno precedente. Per le `??` fatturate i marcatori coprono ogni occorrenza dal primo giorno del contratto al taglio (protegge anche un'elaborazione di un periodo precedente al taglio). `GIAFn` ha la forma 7 cifre + 2 cifre dell'anno: altro e' `GIAF_NON_VALIDO` (riga scartata).
+- **Elenco predefinito**: le righe con elenco `000` o vuoto vanno nell'elenco `PRE` («Elenco predefinito») del contratto, creato una volta sola (avviso `ELENCO_PREDEFINITO_CREATO`).
+- **Eliminazione**: i marcatori importati non rendono «in uso» una riga o un elenco: eliminandoli dall'app se ne vanno con loro.
 - **Righe**: `TIPO` `CER` (`ADDEB` = CER a sei cifre; l'asterisco lo decide il catalogo, assente = bloccante), `V`, `F`, `T*`,
   `N*`, `M*`, `$A/$D/$R` con gli stessi controlli di `validaRiga`. `QTA`: `P/L/V/X` per `CER`/`V`, quantita' fissa per `F`.
   `PREZZO` `S` = prezzo speciale: `SPECIAL` (sette fasce da cinque campi separati da `§`), `INTEND` 1-4, `DATAC`, `SOMMA`
@@ -246,6 +249,15 @@ importata dalle ANAGRAFICHE, sede legale `ditta|C|<COD>|SL`), `contratti` (`CONT
   (valore di enum `CONTRATTI`) e `20261205100100_contratti_provenienza` (provenienza su `clienti`, `contratti_cliente`,
   `elenchi_addebiti`, `righe_addebito`, `marcatori_addebiti_fatturati`; `documento_id` e `riga_documento_id` dei marcatori
   diventano nullable con CHECK «documento oppure provenienza»; WS016 esteso a `CONTRATTI`).
+
+**Checklist operativa dopo l'import dei contratti** (il rapporto segnala `CONTRATTO_ATTIVO_DA_COMPLETARE` e `CAMPO_CONTRATTO_NON_IMPORTATO`):
+1. Un contratto `ATTIVO` e' fatturabile subito, ma banca d'appoggio, agente, spese di incasso, bollo e testo di fatturazione
+   NON sono importati: completarli sui contratti prima della prima elaborazione (altrimenti le fatture escono senza bollo
+   ne' spese d'incasso).
+2. Impostare «fatturazione da» al giorno dopo il taglio (l'import non lo fa).
+3. Controllare `SCADENZA_NON_FATTURATA_NELLA_FINESTRA` (saranno arretrati veri) e le righe scartate
+   (`GIA_FATTURATO_NON_TRADUCIBILE`: acconti, detrazioni e conguagli gia' fatturati da rifare a mano).
+4. Verificare i periodi di fatturazione di ogni contratto (`PERIODI_ASSENTI`) e i contratti `SOSPESO`.
 
 FORME PRESUNTE (nessun `.bak`; T0 le conferma): date `aaaammgg`, periodi `ddmm-ddmm;`, posizioni di `C3`, `PRECOD` di
 `ELENCHIADDEB` a 9 caratteri (cliente 6 + contratto 3), `SCAn` come `ggmmaa`, `SPECIAL` come sopra.

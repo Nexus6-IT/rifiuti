@@ -5,7 +5,8 @@
  * (date `aaaammgg`, periodi `ddmm-ddmm;`, `C3` con `§`, `SPECIAL` a cinque campi per sette fasce, `SCAn` come
  * `ggmmaa`): T0 le conferma sui dati del cliente.
  *
- * Il taglio della mappa di prova e' il 2026-06-30: la fatturazione riparte dal 2026-07-01.
+ * Il taglio usato dai test di I12b e' il 2026-12-31 (con un taglio infrannuale le scadenze `??` bloccano la
+ * preparazione): la fatturazione riparte dal 2027-01-01.
  * Mappa usata (`sezioneContrattiDiProva`): condizione `BB30`; registro IVA `V1`->`01`; categoria `10`->`010`;
  * tipo `T1`->`T01`; IVA `22`->`22`, `10`->`10`.
  *
@@ -137,7 +138,7 @@ export const RIGHE_ADDEBCON_PROVA: readonly CampiRigaCon[] = [
   riga('3', {
     TIPO: 'F', ADDEB: '00002', UM: 'NR', PREZZO: '250', RIFER: 'ABB',
     SCA1: '150326', SCA2: '311226', SCA3: '3103??', SCA4: '3009??',
-    GIAF1: '0000123', GIAF2: '0000124', GIAF3: '', GIAF4: '0000125',
+    GIAF1: '000012326', GIAF2: '000012426', GIAF3: '', GIAF4: '000012526',
   }), // prettier-ignore
   // 4: prezzo speciale a fasce (A, A, oltre A), periodo
   riga('4', {
@@ -171,7 +172,13 @@ export const RIGHE_ADDEBCON_PROVA: readonly CampiRigaCon[] = [
   riga('11', { TIPO: 'TS', ADDEB: '00003', UM: 'TON', PREZZO: '80', RIFER: 'TS' }),
   // 12: quantita' fissa zero: non fattura, nessun marcatore
   riga('12', { TIPO: 'F', ADDEB: '00002', UM: 'NR', PREZZO: '10', QTA: '0', RIFER: 'ZERO' }),
+  // 13 e 14: elenco `000` e vuoto = predefinito del gestionale precedente: finiscono nell'elenco `PRE`
+  riga('13', { TIPO: 'F', ADDEB: '00002', UM: 'NR', PREZZO: '20', ELENCO: '000', RIFER: 'P13' }),
+  riga('14', { TIPO: 'F', ADDEB: '00002', UM: 'NR', PREZZO: '30', ELENCO: '', RIFER: 'P14' }),
 ]
+
+/** Taglio a fine anno: l'unico che ammette le scadenze «ogni anno» (`??`). */
+export const TAGLIO_DI_PROVA = '2026-12-31'
 
 /** Corrispondenze della mappa coerenti con le righe di prova. */
 export function sezioneContrattiDiProva(): Record<string, unknown> {

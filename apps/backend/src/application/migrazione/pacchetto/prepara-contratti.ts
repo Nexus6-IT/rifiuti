@@ -35,6 +35,7 @@ import { validaContrattoCliente } from '../../../domain/contratti-cliente/regole
 import { normalizzaElenco, validaElenco } from '../../../domain/listino/elenco-addebiti'
 import { validaRiga } from '../../../domain/listino/riga-addebito'
 import { famigliaTipo, tipoAddebitoValido } from '../../../domain/listino/tipi-addebito'
+import type { PeriodoFatturazione } from '../../../domain/contratti-cliente/periodi-fatturazione'
 import type { Scadenza } from '../../../domain/listino/scadenze-fisse'
 import { cerSoloCifre } from '../../../domain/waste-movement/cer-registro'
 import {
@@ -97,6 +98,7 @@ export type CodiceScartoContratti =
   | 'INTEND_NON_VALIDO'
   | 'DATAC_NON_VALIDA'
   | 'SCADENZA_NON_VALIDA'
+  | 'GIAF_NON_VALIDO'
   | 'RIGA_NON_VALIDA'
 
 export type CodiceAvvisoContratti =
@@ -114,6 +116,8 @@ export type CodiceAvvisoContratti =
   | 'MARCATORI_CANONE_PREGRESSO'
   | 'MARCATORI_SCADENZE_PREGRESSO'
   | 'SCADENZA_NON_FATTURATA_NELLA_FINESTRA'
+  | 'ELENCO_PREDEFINITO_CREATO'
+  | 'CONTRATTO_ATTIVO_DA_COMPLETARE'
 
 export interface RisultatoContrattiPacchetto {
   readonly clienti: readonly RecordClienteContratto[]
@@ -250,12 +254,17 @@ export async function preparaContratti(
     return codice
   }
   const dataTaglio = mappa.dataTaglio
+  const taglioAFineAnno = dataTaglio.endsWith('-12-31')
+  let righeAnnualiConTaglioInfrannuale = 0
 
   // ---------------------------------------------------------------------------------------------
   // CONTRATTI
   // ---------------------------------------------------------------------------------------------
   const contratti: RecordContrattoImport[] = []
-  const periodiPerContratto = new Map<string, { dataInizio: string; dataFine: string | null }>()
+  const periodiPerContratto = new Map<
+    string,
+    { dataInizio: string; dataFine: string | null; periodi: readonly PeriodoFatturazione[] }
+  >()
   const clientiNecessari = new Set<string>()
   if (haContratti) {
     richiediColonne('CONTRATTI', staging.colonne('CONTRATTI'), ['PRECOD', 'COD', 'DES', 'DATAI'])
@@ -387,10 +396,13 @@ export async function preparaContratti(
         if (campoC3(t('C3'), pos) !== '') avviso('CAMPO_C3_NON_IMPORTATO')
       }
       if (t('IVAS').toUpperCase() === 'S') avviso('IVA_SOSPESA_NON_IMPORTATA')
+      // Un contratto attivo resta fatturabile subito, ma senza banca, agente, spese e bollo: da completare (checklist).
+      if (record.stato === 'ATTIVO') avviso('CONTRATTO_ATTIVO_DA_COMPLETARE')
       contratti.push(record)
       periodiPerContratto.set(record.legacyKey, {
         dataInizio: record.dataInizio,
         dataFine: record.dataFine,
+        periodi: record.periodi,
       })
       clientiNecessari.add(clie)
       if (clienteFat !== null) clientiNecessari.add(clienteFat)
@@ -468,12 +480,31 @@ export async function preparaContratti(
       const categoria = traduci(mappe.categoriaRiga, 'CATEGORIA', t('CATEG'))
       const centroRicavo = traduci(mappe.centroRicavo, 'CENTRO_RICAVO', t('CCR'))
 
-      const elencoCod = codiceElenco(t('ELENCO'))
-      if (t('CONTR') === '' || t('ELENCO') === '' || elencoCod === '000') {
+      // Elenco `000` o vuoto = «predefinito» del gestionale precedente: si importa in un elenco `PRE` del contratto.
+      const predefinito = t('ELENCO') === '' || codiceElenco(t('ELENCO')) === '000'
+      const elencoCod = predefinito ? 'PRE' : codiceElenco(t('ELENCO'))
+      if (t('CONTR') === '' || t('CONTR').includes('|')) {
         scarto('ADDEBCON', 'ELENCO_NON_VALIDO')
         continue
       }
       const elencoKey = chiaveElenco(mappa.ditta, clie, t('CONTR'), elencoCod)
+      if (predefinito && !elenchiChiavi.has(elencoKey)) {
+        const contrattoDelPre = chiaveContratto(mappa.ditta, clie, t('CONTR'))
+        if (!periodiPerContratto.has(contrattoDelPre)) {
+          scarto('ADDEBCON', 'CONTRATTO_ASSENTE')
+          continue
+        }
+        elenchiChiavi.add(elencoKey)
+        elenchi.push({
+          legacyKey: elencoKey,
+          contrattoKey: contrattoDelPre,
+          codice: 'PRE',
+          descrizione: 'Elenco predefinito',
+          nota1: null,
+          nota2: null,
+        })
+        avviso('ELENCO_PREDEFINITO_CREATO')
+      }
       if (!elenchiChiavi.has(elencoKey)) {
         scarto('ADDEBCON', 'ELENCO_ASSENTE')
         continue
@@ -613,12 +644,20 @@ export async function preparaContratti(
           }
           if (sc.valore !== null) {
             scadenze.push(sc.valore)
+            // `GIAFn` = codice della registrazione (7 cifre) + ultime due cifre dell'anno: altro e' un valore sconosciuto.
+            if (t(`GIAF${n}`) !== '' && !/^\d{9}$/.test(t(`GIAF${n}`))) {
+              scadenzaInvalida = true
+              break
+            }
             fatturate.set(n, t(`GIAF${n}`) !== '')
           }
         }
       }
       if (scadenzaInvalida) {
-        scarto('ADDEBCON', 'SCADENZA_NON_VALIDA')
+        scarto(
+          'ADDEBCON',
+          fatturate.size < scadenze.length ? 'GIAF_NON_VALIDO' : 'SCADENZA_NON_VALIDA'
+        )
         continue
       }
 
@@ -667,6 +706,9 @@ export async function preparaContratti(
         scarto('ADDEBCON', dw ? 'SCAGLIONI_DW_SEGUITI_DA_AX' : 'RIGA_NON_VALIDA')
         continue
       }
+      if (famiglia === 'FISSO' && scadenze.some(x => x.anno === null) && !taglioAFineAnno) {
+        righeAnnualiConTaglioInfrannuale++
+      }
       const pregresso = marcatoriPregresso({
         tipo: tipoRiga,
         quantitaFissa,
@@ -692,6 +734,16 @@ export async function preparaContratti(
     throw new PacchettoError(
       'CODICE_NON_MAPPATO',
       `CONTRATTI: valori senza corrispondenza nella mappa (sezione contratti): ${nonMappati.descrivi()}`
+    )
+  }
+
+  if (righeAnnualiConTaglioInfrannuale > 0) {
+    // `GIAFn` di una scadenza «ogni anno» vale per l'anno dell'archivio letto: con un taglio a meta' anno la
+    // finestra degli arretrati attraversa due anni e il flag non dice quale occorrenza e' fatturata.
+    throw new PacchettoError(
+      'TAGLIO_INFRANNUALE_SCADENZE_ANNUALI',
+      `CONTRATTI: ${righeAnnualiConTaglioInfrannuale} righe fisse con scadenze «ogni anno» (anno ??) e data di taglio diversa dal 31/12: ` +
+        "il pregresso gia' fatturato non e' ricostruibile in modo sicuro. Usare un taglio al 31/12 o importare anche l'archivio dell'anno precedente"
     )
   }
 
