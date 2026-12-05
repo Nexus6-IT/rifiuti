@@ -1,4 +1,4 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common'
+import { BadRequestException, HttpException, ServiceUnavailableException } from '@nestjs/common'
 
 /** Codici di errore di rete (Node e axios) che indicano un ente irraggiungibile o lento. */
 const CODICI_RETE: ReadonlySet<string> = new Set([
@@ -22,6 +22,8 @@ const PREFISSO_POLLING_ESAURITO = 'Superato il numero massimo di tentativi'
  * qualunque altro errore passa invariato (e' un guasto nostro: 500).
  */
 export function traduciErroreEnte(error: unknown): Error {
+  // Le nostre eccezioni Nest (hanno `status` a runtime) non sono errori dell'ente: mai riclassificarle.
+  if (error instanceof HttpException) return error
   const e = error as {
     status?: unknown
     code?: unknown

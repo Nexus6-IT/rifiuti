@@ -1,4 +1,10 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common'
+import {
+  BadRequestException,
+  HttpException,
+  InternalServerErrorException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common'
 import { traduciErroreEnte } from './traduci-errore-ente'
 
 describe('traduciErroreEnte', () => {
@@ -58,6 +64,16 @@ describe('traduciErroreEnte', () => {
     })
     expect(e).toBeInstanceOf(BadRequestException)
     expect(e.message).toBe('dato errato')
+  })
+
+  it('le nostre HttpException passano invariate (404 resta 404, 500 resta 500)', () => {
+    for (const e of [
+      new NotFoundException('x'),
+      new InternalServerErrorException('y'),
+      new HttpException('z', 502),
+    ]) {
+      expect(traduciErroreEnte(e)).toBe(e)
+    }
   })
 
   it('un errore nostro passa invariato', () => {
