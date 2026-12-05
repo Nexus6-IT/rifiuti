@@ -84,6 +84,8 @@ export interface RecordElencoImport {
   readonly descrizione: string
   readonly nota1: string | null
   readonly nota2: string | null
+  /** `true` solo per l'elenco `PRE` creato dall'import (righe con elenco `000` o vuoto). */
+  readonly predefinito: boolean
 }
 
 export type TipoMarcatoreImport = 'SCADENZA_FISSO' | 'PERIODO_CANONE'
@@ -382,7 +384,7 @@ export function validaRecordElencoImport(valore: unknown, mappa: MappaImport): R
   const f = 'elenchi'
   const o = esatto(
     valore,
-    ['legacyKey', 'contrattoKey', 'codice', 'descrizione', 'nota1', 'nota2'],
+    ['legacyKey', 'contrattoKey', 'codice', 'descrizione', 'nota1', 'nota2', 'predefinito'],
     f
   )
   sezione(mappa, f)
@@ -407,7 +409,10 @@ export function validaRecordElencoImport(valore: unknown, mappa: MappaImport): R
     nota1: o.nota1,
     nota2: o.nota2,
   })
+  if (typeof o.predefinito !== 'boolean') return riga(f, 'FORMA')
   if (dati.codice !== o.codice || validaElenco(dati).length > 0) return riga(f, 'ELENCO')
+  // `PRE` e' riservato all'elenco predefinito creato dall'import, e solo quello e' predefinito.
+  if ((dati.codice === 'PRE') !== o.predefinito) return riga(f, 'ELENCO')
   return {
     legacyKey: o.legacyKey,
     contrattoKey: o.contrattoKey,
@@ -415,6 +420,7 @@ export function validaRecordElencoImport(valore: unknown, mappa: MappaImport): R
     descrizione: dati.descrizione,
     nota1: dati.nota1,
     nota2: dati.nota2,
+    predefinito: o.predefinito,
   }
 }
 

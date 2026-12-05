@@ -55,7 +55,9 @@ import {
   decodificaScaglioniLegacy,
   decodificaStatoContratto,
   decodificaTipoQuantita,
+  giornoDopo,
   marcatoriPregresso,
+  menoDodiciMesi,
 } from '../../../domain/migrazione/legacy/contratti'
 import { StagingAperto } from '../staging/lettore-staging'
 import { richiediColonne, sorgenteDa } from '../staging/parser/scarti'
@@ -99,6 +101,7 @@ export type CodiceScartoContratti =
   | 'DATAC_NON_VALIDA'
   | 'SCADENZA_NON_VALIDA'
   | 'GIAF_NON_VALIDO'
+  | 'ELENCO_PRE_RISERVATO'
   | 'RIGA_NON_VALIDA'
 
 export type CodiceAvvisoContratti =
@@ -117,6 +120,7 @@ export type CodiceAvvisoContratti =
   | 'MARCATORI_SCADENZE_PREGRESSO'
   | 'SCADENZA_NON_FATTURATA_NELLA_FINESTRA'
   | 'ELENCO_PREDEFINITO_CREATO'
+  | 'GIAF_DI_ANNO_PRECEDENTE'
   | 'CONTRATTO_ATTIVO_DA_COMPLETARE'
 
 export interface RisultatoContrattiPacchetto {
@@ -254,6 +258,8 @@ export async function preparaContratti(
     return codice
   }
   const dataTaglio = mappa.dataTaglio
+  const dalFinestraArretrati = menoDodiciMesi(giornoDopo(mappa.dataTaglio))
+  const annoArchivio = mappa.anno % 100
   const taglioAFineAnno = dataTaglio.endsWith('-12-31')
   let righeAnnualiConTaglioInfrannuale = 0
 
@@ -263,7 +269,12 @@ export async function preparaContratti(
   const contratti: RecordContrattoImport[] = []
   const periodiPerContratto = new Map<
     string,
-    { dataInizio: string; dataFine: string | null; periodi: readonly PeriodoFatturazione[] }
+    {
+      dataInizio: string
+      dataFine: string | null
+      periodi: readonly PeriodoFatturazione[]
+      stato: string
+    }
   >()
   const clientiNecessari = new Set<string>()
   if (haContratti) {
@@ -403,6 +414,7 @@ export async function preparaContratti(
         dataInizio: record.dataInizio,
         dataFine: record.dataFine,
         periodi: record.periodi,
+        stato: record.stato,
       })
       clientiNecessari.add(clie)
       if (clienteFat !== null) clientiNecessari.add(clienteFat)
@@ -440,6 +452,11 @@ export async function preparaContratti(
         scarto('ELENCHIADDEB', 'ELENCO_NON_VALIDO')
         continue
       }
+      if (dati.codice === 'PRE') {
+        // `PRE` e' riservato all'elenco predefinito creato dall'import: un elenco legacy con quel codice non si fonde.
+        scarto('ELENCHIADDEB', 'ELENCO_PRE_RISERVATO')
+        continue
+      }
       const legacyKey = chiaveElenco(mappa.ditta, p.cliente, p.contratto, dati.codice)
       if (elenchiChiavi.has(legacyKey)) {
         scarto('ELENCHIADDEB', 'ELENCO_NON_VALIDO')
@@ -453,6 +470,7 @@ export async function preparaContratti(
         descrizione: dati.descrizione,
         nota1: dati.nota1,
         nota2: dati.nota2,
+        predefinito: false,
       })
     }
   }
@@ -502,6 +520,7 @@ export async function preparaContratti(
           descrizione: 'Elenco predefinito',
           nota1: null,
           nota2: null,
+          predefinito: true,
         })
         avviso('ELENCO_PREDEFINITO_CREATO')
       }
@@ -649,7 +668,12 @@ export async function preparaContratti(
               scadenzaInvalida = true
               break
             }
-            fatturate.set(n, t(`GIAF${n}`) !== '')
+            // Il suffisso (anno dell'archivio della registrazione) deve essere quello del pacchetto o successivo: un
+            // flag di un anno precedente non dice che l'occorrenza dell'anno corrente sia fatturata.
+            const giaf = t(`GIAF${n}`)
+            const attuale = giaf !== '' && Number(giaf.slice(7)) >= annoArchivio
+            if (giaf !== '' && !attuale) avviso('GIAF_DI_ANNO_PRECEDENTE')
+            fatturate.set(n, attuale)
           }
         }
       }
@@ -706,7 +730,18 @@ export async function preparaContratti(
         scarto('ADDEBCON', dw ? 'SCAGLIONI_DW_SEGUITI_DA_AX' : 'RIGA_NON_VALIDA')
         continue
       }
-      if (famiglia === 'FISSO' && scadenze.some(x => x.anno === null) && !taglioAFineAnno) {
+      // Blocca solo se la riga produrrebbe marcatori: quantita' diversa da zero, contratto non annullato e non
+      // finito prima della finestra degli arretrati.
+      const daMarcare =
+        !(quantitaFissa !== null && /^0+(\.0+)?$/.test(quantitaFissa)) &&
+        contratto.stato !== 'ANNULLATO' &&
+        (contratto.dataFine === null || contratto.dataFine >= dalFinestraArretrati)
+      if (
+        famiglia === 'FISSO' &&
+        daMarcare &&
+        scadenze.some(x => x.anno === null) &&
+        !taglioAFineAnno
+      ) {
         righeAnnualiConTaglioInfrannuale++
       }
       const pregresso = marcatoriPregresso({

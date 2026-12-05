@@ -5,6 +5,7 @@ import { mappaValida } from '../../../test-support/migrazione/mappa-di-prova'
 import {
   RIGHE_ADDEBCON_PROVA,
   RIGHE_CONTRATTI_PROVA,
+  RIGHE_ELENCHI_PROVA,
   scriviStagingContrattiProva,
   sezioneAddebitiDiProva,
   sezioneContrattiDiProva,
@@ -251,6 +252,44 @@ describe('I12b: preparaContratti (trasformazione pura)', () => {
   })
 
   describe('elenco predefinito, GIAF e contratti da completare', () => {
+    it('l elenco PRE creato dall import e predefinito; un elenco legacy con quel codice e scartato', async () => {
+      expect(r.elenchi.find(e => e.codice === 'PRE')?.predefinito).toBe(true)
+      expect(r.elenchi.filter(e => e.codice !== 'PRE').every(e => !e.predefinito)).toBe(true)
+      const dir = await mkdtemp(join(radice, 'pre-'))
+      const st = await scriviStagingContrattiProva(dir, seme + 7, {
+        elenchi: [...RIGHE_ELENCHI_PROVA, ['000001001', 'PRE', 'Elenco legacy PRE', null, null]],
+      })
+      const x = await preparaContratti(await apriStaging(st.cartella), mappa())
+      expect(x.scarti.find(v => v.codice === 'ELENCO_PRE_RISERVATO')?.conteggio).toBe(1)
+    })
+
+    it('GIAF di un anno precedente a quello del pacchetto: non vale come fatturato (avviso)', async () => {
+      const dir = await mkdtemp(join(radice, 'giaf-anno-'))
+      const righe = RIGHE_ADDEBCON_PROVA.map(x =>
+        x.COD === '3' ? { ...x, GIAF4: '000012525' } : x
+      )
+      const st = await scriviStagingContrattiProva(dir, seme + 8, { righe })
+      const x = await preparaContratti(await apriStaging(st.cartella), mappa())
+      expect(x.avvisi.find(v => v.codice === 'GIAF_DI_ANNO_PRECEDENTE')?.conteggio).toBe(1)
+      const marcatoriRiga3 = x.righe.find(y => y.legacyKey === '0001|RIG|3')!.marcatori
+      // la `??` del 30/09 non e' piu' fatturata: restano solo le due scadenze con anno esplicito
+      expect(marcatoriRiga3.map(m => m.chiaveCompetenza)).toEqual(['2026-03-15', '2026-12-31'])
+    })
+
+    it('B1: non blocca il taglio infrannuale per righe che non produrrebbero marcatori', async () => {
+      const dir = await mkdtemp(join(radice, 'b1-'))
+      // quantita' zero, oppure contratto annullato (C3 con codice di annullo)
+      const righe = RIGHE_ADDEBCON_PROVA.map(x => (x.COD === '3' ? { ...x, QTA: '0' } : x))
+      const st = await scriviStagingContrattiProva(dir, seme + 9, { righe })
+      taglio = '2026-06-30'
+      try {
+        const x = await preparaContratti(await apriStaging(st.cartella), mappa())
+        expect(x.righe.some(y => y.legacyKey === '0001|RIG|3')).toBe(true)
+      } finally {
+        taglio = TAGLIO_DI_PROVA
+      }
+    })
+
     it('righe con elenco 000 o vuoto: elenco PRE del contratto, creato una volta sola (avviso)', () => {
       const pre = r.elenchi.filter(e => e.codice === 'PRE')
       expect(pre).toEqual([

@@ -298,7 +298,7 @@ export const inserisciElenchiImport: InserisciBlocco<RecordElencoImport> = async
          "updated_at", "import_source", "legacy_key", "lotto_import_id")
       VALUES
         (${c.tenantId}::uuid, ${contrattoId}::uuid, ${r.codice}, ${r.descrizione}, ${r.nota1},
-         ${r.nota2}, false, now(), 'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid)
+         ${r.nota2}, ${r.predefinito}, now(), 'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid)
       ON CONFLICT ("tenant_id", "import_source", "legacy_key") WHERE "import_source" IS NOT NULL
       DO NOTHING
       RETURNING "id"::text AS id`

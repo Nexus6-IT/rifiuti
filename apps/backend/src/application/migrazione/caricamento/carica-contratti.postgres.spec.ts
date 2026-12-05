@@ -6,6 +6,7 @@
  * RLS e immutabilita' della provenienza, e (T4) una prima elaborazione dopo l'import che non rifattura il
  * pregresso.
  */
+import { ConflictException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -769,35 +770,75 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
     const nel = <R>(tenantId: string, fn: () => Promise<R>) =>
       TenantContext.run({ tenantId }, async () => await fn())
 
-    it('una riga F con il canone importato si elimina e porta via i suoi marcatori', async () => {
+    it('una riga F con il pregresso importato NON si elimina: 409 dedicato, marcatori e riga intatti', async () => {
+      const az = await azienda()
+      await caricaTutto(az, await pacchettoPer(az))
+      const utenteId = await conUtente(az)
+      const prima = (await marcatori(az)).length
+      for (const n of [2, 3]) {
+        const riga = await owner.rigaAddebito.findFirstOrThrow({
+          where: { tenantId: az.tenantId, legacyKey: `0001|RIG|${n}` },
+        })
+        const e = await nel(az.tenantId, () =>
+          new RigheAddebitoService(app).elimina(az.tenantId, utenteId, riga.id, riga.versione)
+        ).then(
+          () => null,
+          (x: unknown) => x
+        )
+        expect(e).toBeInstanceOf(ConflictException)
+        expect((e as ConflictException).getResponse()).toMatchObject({
+          error: 'RIGA_CON_PREGRESSO_IMPORTATO',
+          message: expect.stringContaining('gestionale precedente'),
+        })
+        expect(await owner.rigaAddebito.count({ where: { id: riga.id } })).toBe(1)
+      }
+      expect((await marcatori(az)).length).toBe(prima)
+    })
+
+    it('una riga importata senza marcatori (quantita zero) resta eliminabile', async () => {
       const az = await azienda()
       await caricaTutto(az, await pacchettoPer(az))
       const utenteId = await conUtente(az)
       const riga = await owner.rigaAddebito.findFirstOrThrow({
-        where: { tenantId: az.tenantId, legacyKey: '0001|RIG|2' },
+        where: { tenantId: az.tenantId, legacyKey: '0001|RIG|12' },
       })
-      expect((await marcatori(az)).filter(x => x.riga === 2)).toHaveLength(1)
       await nel(az.tenantId, () =>
         new RigheAddebitoService(app).elimina(az.tenantId, utenteId, riga.id, riga.versione)
       )
       expect(await owner.rigaAddebito.count({ where: { id: riga.id } })).toBe(0)
-      expect((await marcatori(az)).filter(x => x.riga === 2)).toHaveLength(0)
-      expect((await marcatori(az)).length).toBe(9) // gli altri marcatori non si toccano
     })
 
-    it('un elenco con righe fisse importate si elimina con i marcatori delle sue righe', async () => {
+    it('un elenco con righe che portano il pregresso NON si elimina', async () => {
       const az = await azienda()
       await caricaTutto(az, await pacchettoPer(az))
       const utenteId = await conUtente(az)
+      const prima = (await marcatori(az)).length
       const elenco = await owner.elencoAddebiti.findFirstOrThrow({
         where: { tenantId: az.tenantId, legacyKey: '0001|ELE|000001|001|001' },
       })
-      await nel(az.tenantId, () =>
+      const e = await nel(az.tenantId, () =>
         new ElenchiAddebitiService(app).elimina(az.tenantId, utenteId, elenco.id, elenco.versione)
+      ).then(
+        () => null,
+        (x: unknown) => x
       )
-      expect(await owner.elencoAddebiti.count({ where: { id: elenco.id } })).toBe(0)
-      // restano solo i marcatori delle righe degli altri elenchi (7, 8, 13 e 14)
-      expect((await marcatori(az)).map(x => x.riga).sort((a, b) => a - b)).toEqual([7, 8, 13, 14])
+      expect((e as ConflictException).getResponse()).toMatchObject({
+        error: 'ELENCO_CON_PREGRESSO_IMPORTATO',
+      })
+      expect(await owner.elencoAddebiti.count({ where: { id: elenco.id } })).toBe(1)
+      expect((await marcatori(az)).length).toBe(prima)
+    })
+
+    it('l elenco PRE creato dall import e predefinito', async () => {
+      const az = await azienda()
+      await caricaTutto(az, await pacchettoPer(az))
+      const pre = await owner.elencoAddebiti.findFirstOrThrow({
+        where: { tenantId: az.tenantId, codice: 'PRE' },
+      })
+      expect(pre.predefinito).toBe(true)
+      expect(
+        await owner.elencoAddebiti.count({ where: { tenantId: az.tenantId, predefinito: true } })
+      ).toBe(1)
     })
   })
 })
