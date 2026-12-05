@@ -42,3 +42,19 @@ export async function cancellaAziendeDiProva(
     await tx.tenant.deleteMany({ where: { id: { in: elenco } } })
   })
 }
+
+/**
+ * Cancella righe importate (I10): una riga con provenienza non si cancella con un DELETE diretto
+ * (trigger `<tabella>_importato_no_delete`), salvo dalla funzione di annullamento o, per le pulizie di
+ * prova, con lo stesso flag delle aziende, accettato solo da un superuser. `fn` riceve la transazione
+ * del proprietario con il flag impostato (`SET LOCAL`: vale solo per quella transazione).
+ */
+export async function cancellaRigheImportateDiProva(
+  owner: Pick<PrismaClient, '$transaction'>,
+  fn: (tx: Prisma.TransactionClient) => Promise<unknown>
+): Promise<void> {
+  await owner.$transaction(async tx => {
+    await tx.$executeRawUnsafe(`SET LOCAL ${GUC_CONSENTI_CANCELLAZIONE_AZIENDA} = 'on'`)
+    await fn(tx)
+  })
+}

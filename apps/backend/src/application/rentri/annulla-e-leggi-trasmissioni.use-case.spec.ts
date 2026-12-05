@@ -235,5 +235,28 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
       expect((await uc.elenca(TENANT, { firId: f.id, perPagina: 1 })).righe).toHaveLength(1)
       expect((await uc.elenca('altro', {})).totale).toBe(0)
     })
+    it("la lettura e l'elenco non chiamano mai l'ente: solo dati locali", async () => {
+      const f = fir()
+      const { repo } = await conTrasmessa(f)
+      const destinatarioCorrente = {
+        aziendaEDestinatarioLocale: jest.fn().mockResolvedValue(false),
+        // Variante che puo' interrogare l'ente: in lettura non deve essere usata.
+        aziendaEDestinatario: jest.fn(),
+      }
+      const prisma = {
+        tenant: {
+          findUnique: jest.fn().mockResolvedValue({ codiceFiscale: null, partitaIva: PIVA }),
+        },
+      }
+      const uc = new LeggiTrasmissioniFirUseCase(
+        { findById: jest.fn().mockResolvedValue(f) } as any,
+        repo,
+        prisma as any,
+        destinatarioCorrente as any
+      )
+      await uc.perFir(f.id, TENANT)
+      await uc.elenca(TENANT, {})
+      expect(destinatarioCorrente.aziendaEDestinatario).not.toHaveBeenCalled()
+    })
   })
 })

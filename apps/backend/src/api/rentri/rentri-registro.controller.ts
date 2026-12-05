@@ -64,6 +64,7 @@ import {
   EscludiInvioAutomaticoDto,
   ImpostaRegistroRentriDto,
   TrasmettiRentriDto,
+  TrasmettiImportatiRentriDto,
   TrasmettiStoricoRentriDto,
 } from './dto/rentri-registro.dto'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
@@ -240,7 +241,8 @@ export class RentriRegistroController {
     esito: EsitoAccodamento
   ): Promise<AvvioInvio> {
     const giaInCoda = esito.saltatePerStato.DA_TRASMETTERE ?? 0
-    if (esito.accodate + esito.riaccodate === 0 && giaInCoda === 0) return 'NIENTE_DA_INVIARE'
+    if (esito.accodate + esito.riaccodate + (esito.rilasciate ?? 0) === 0 && giaInCoda === 0)
+      return 'NIENTE_DA_INVIARE'
     return await this.avviaInvio(tenantId, registroId)
   }
 
@@ -256,7 +258,7 @@ export class RentriRegistroController {
     if (predecessore > 0) {
       saltate.push({ motivo: MOTIVO_SALTATA_PREDECESSORE_DA_RICONCILIARE, numero: predecessore })
     }
-    return { accodate: esito.accodate + esito.riaccodate, saltate }
+    return { accodate: esito.accodate + esito.riaccodate + (esito.rilasciate ?? 0), saltate }
   }
 
   // --- Rotte ---
@@ -350,6 +352,30 @@ export class RentriRegistroController {
     await this.richiediAdmin(req, tenantId)
     const esito = await this.conErrori(() =>
       this.accoda.accodaStorico(tenantId, req.user.id, dto.registroId, dto.anno, dto.conferma)
+    )
+    const risposta = this.rispostaAccodamento(esito)
+    return { ...risposta, avvio: await this.avvioDopoAccodamento(tenantId, dto.registroId, esito) }
+  }
+
+  @Post('trasmetti-importati')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary:
+      'Rilascia i movimenti importati fermi dopo lo sblocco e avvia l invio (amministratori)',
+    description:
+      'I9: le righe importate sbloccate non partono col giro periodico. Qui si rilasciano in ordine ' +
+      "di protocollo (fino a 1000 per volta); l'invio resta soggetto all'interruttore e al certificato.",
+  })
+  @ApiResponse({ status: 202, description: '{ accodate, saltate[], avvio }' })
+  @ApiResponse({ status: 403, description: "Non amministratore nell'azienda selezionata" })
+  async trasmettiImportati(
+    @Body() dto: TrasmettiImportatiRentriDto,
+    @Req() req: any
+  ): Promise<RispostaAccodamento> {
+    const tenantId = requireRequestTenantId(req)
+    const ruolo = await this.richiediAdmin(req, tenantId)
+    const esito = await this.conErrori(() =>
+      this.accoda.rilasciaImportatiFermi(tenantId, req.user.id, ruolo, dto.registroId, dto.conferma)
     )
     const risposta = this.rispostaAccodamento(esito)
     return { ...risposta, avvio: await this.avvioDopoAccodamento(tenantId, dto.registroId, esito) }

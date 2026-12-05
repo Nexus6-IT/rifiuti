@@ -24,6 +24,7 @@ function registro(p: Partial<ImpostazioniRegistroRentri> = {}): ImpostazioniRegi
     perStato: {},
     nonTrasmessi: 7,
     escluse: 0,
+    importatiFermi: 0,
     haCertificato: true,
     scadenzaTrasmissione: null,
     numIscrSito: 'OP0001XX000001-MI0001',
@@ -70,6 +71,7 @@ describe('RentriRegistroPannelloComponent', () => {
       'registri',
       'trasmetti',
       'trasmettiStorico',
+      'trasmettiImportati',
       'allineamento',
       'imposta',
       'dichiaraGiaSuRentri',
@@ -249,6 +251,46 @@ describe('RentriRegistroPannelloComponent', () => {
       fixture.detectChanges()
       expect(si().disabled).withContext(String(anno)).toBeTrue()
     }
+  })
+
+  describe('importati sbloccati e fermi (I9)', () => {
+    it('conteggio a parte, non fra le escluse dall invio automatico', () => {
+      apri(elenco({ importatiFermi: 3, perStato: { DA_TRASMETTERE: 3 } }))
+      expect(q('rentri-conteggio-importati-fermi')!.textContent).toContain('3')
+      expect(q('rentri-conteggio-importati-fermi')!.textContent).toContain('Trasmetti')
+      expect(q('rentri-conteggio-escluse')).toBeNull()
+    })
+
+    it('«Trasmetti gli importati fermi»: solo ADMIN e solo se ce ne sono', () => {
+      apri(elenco({ importatiFermi: 0 }))
+      expect(q('rentri-importati')).toBeNull()
+      fixture.destroy()
+      apri(elenco({ importatiFermi: 3 }, { puoConfigurare: false }))
+      expect(q('rentri-importati')).toBeNull()
+      fixture.destroy()
+      apri(elenco({ importatiFermi: 3 }))
+      expect(q('rentri-importati')!.textContent).toContain('(3)')
+    })
+
+    it('chiede conferma col numero e l ordine di protocollo, poi rilascia e notifica la pagina', () => {
+      servizio.trasmettiImportati.and.returnValue(
+        of({ accodate: 3, saltate: [], avvio: 'SOSPESO' })
+      )
+      apri(elenco({ importatiFermi: 3 }))
+      let aggiornato = 0
+      fixture.componentInstance.aggiornato.subscribe(() => aggiornato++)
+      clic('rentri-importati')
+      fixture.detectChanges()
+      const testo = q('rentri-conferma')!.textContent!
+      expect(testo).toContain('3 movimenti importati')
+      expect(testo).toContain('ordine di protocollo')
+      expect(servizio.trasmettiImportati).not.toHaveBeenCalled()
+      clic('rentri-conferma-si')
+      expect(servizio.trasmettiImportati).toHaveBeenCalledWith('r1')
+      // Interruttore spento: il toast dice che non e' partito nulla.
+      expect(toast.warn.calls.mostRecent().args[0]).toContain('sospesi')
+      expect(aggiornato).toBe(1)
+    })
   })
 
   it('al cambio di registro i dati del precedente spariscono e il pannello si rilegge', () => {
@@ -575,6 +617,72 @@ describe('RentriRigaAzioniComponent', () => {
       clic('rentri-includi-m1')
       expect(servizio.includiInvioAutomatico).toHaveBeenCalledWith('m1')
       expect(cambiato).toBe(1)
+    })
+  })
+
+  describe('importata sbloccata e ferma (I9)', () => {
+    const ferma = { origine: 'IMPORTAZIONE', escluso: true, puoConfigurare: true }
+    const MOTIVO_IMPORT = 'Importato: parte solo con Trasmetti ora'
+
+    it('etichetta e tooltip propri; niente «Includi di nuovo», «Escludi», «Togli dalla coda»', () => {
+      riga('DA_TRASMETTERE', MOTIVO_IMPORT, true, ferma)
+      expect(q('rentri-stato-m1')!.textContent).toContain('Importata, ferma')
+      expect(q('rentri-stato-m1')!.textContent).not.toContain("Escluso dall'invio automatico")
+      expect(q('rentri-motivo-m1')!.textContent).toContain('Trasmetti ora')
+      for (const azione of ['includi', 'escludi', 'togli', 'riprova']) {
+        expect(q(`rentri-${azione}-m1`))
+          .withContext(azione)
+          .toBeNull()
+      }
+      expect(q('rentri-trasmetti-ora-m1')).not.toBeNull()
+    })
+
+    it('«Trasmetti ora» chiede conferma, poi accoda la sola riga e notifica la pagina', () => {
+      servizio.trasmetti.and.returnValue(of({ accodate: 1, saltate: [], avvio: 'AVVIATO' }))
+      riga('DA_TRASMETTERE', MOTIVO_IMPORT, true, { ...ferma, puoConfigurare: false })
+      let cambiato = 0
+      fixture.componentInstance.cambiato.subscribe(() => cambiato++)
+      clic('rentri-trasmetti-ora-m1')
+      fixture.detectChanges()
+      expect(servizio.trasmetti).not.toHaveBeenCalled()
+      expect(q('rentri-trasmetti-ora-conferma-m1')!.textContent).toContain('2026/12')
+      clic('rentri-trasmetti-ora-si-m1')
+      expect(servizio.trasmetti).toHaveBeenCalledWith('r1', ['m1'])
+      expect(toast.info).toHaveBeenCalled()
+      expect(cambiato).toBe(1)
+    })
+
+    it('importata già rilasciata: niente «Escludi», «Togli dalla coda» per ADMIN e operatore', () => {
+      const rilasciata = { origine: 'IMPORTAZIONE', escluso: false }
+      for (const puoConfigurare of [true, false]) {
+        riga('DA_TRASMETTERE', null, true, { ...rilasciata, puoConfigurare })
+        expect(q('rentri-stato-m1')!.textContent).toContain('Da trasmettere')
+        expect(q('rentri-escludi-m1')).withContext(String(puoConfigurare)).toBeNull()
+        expect(q('rentri-togli-m1')).withContext(String(puoConfigurare)).not.toBeNull()
+        expect(q('rentri-trasmetti-ora-m1')).toBeNull()
+        fixture.destroy()
+      }
+    })
+
+    it('«Togli dalla coda» sull importata rilasciata: la riporta ferma e lo dice', () => {
+      servizio.togliDallaCoda.and.returnValue(of(undefined))
+      riga('DA_TRASMETTERE', null, true, {
+        origine: 'IMPORTAZIONE',
+        escluso: false,
+        puoConfigurare: true,
+      })
+      let cambiato = 0
+      fixture.componentInstance.cambiato.subscribe(() => cambiato++)
+      clic('rentri-togli-m1')
+      expect(servizio.togliDallaCoda).toHaveBeenCalledWith('m1')
+      expect(toast.success.calls.mostRecent().args[0]).toContain('ferm')
+      expect(cambiato).toBe(1)
+    })
+
+    it('chi non può trasmettere vede lo stato ma nessuna azione', () => {
+      riga('DA_TRASMETTERE', MOTIVO_IMPORT, false, ferma)
+      expect(q('rentri-stato-m1')!.textContent).toContain('Importata, ferma')
+      expect(q('rentri-trasmetti-ora-m1')).toBeNull()
     })
   })
 

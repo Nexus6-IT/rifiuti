@@ -63,6 +63,7 @@ describe('RentriRegistroController — catena HTTP', () => {
   let accoda: Record<
     | 'accoda'
     | 'accodaStorico'
+    | 'rilasciaImportatiFermi'
     | 'togliDallaCoda'
     | 'dichiaraGiaSuRentri'
     | 'escludiDaInvioAutomatico'
@@ -95,6 +96,15 @@ describe('RentriRegistroController — catena HTTP', () => {
         predecessori: 0,
         saltate: 0,
         saltatePerStato: {},
+      }),
+      rilasciaImportatiFermi: jest.fn().mockResolvedValue({
+        accodate: 0,
+        riaccodate: 0,
+        rilasciate: 7,
+        predecessori: 0,
+        saltate: 0,
+        saltatePerStato: {},
+        saltateEscluse: 0,
       }),
       togliDallaCoda: jest.fn().mockResolvedValue(undefined),
       escludiDaInvioAutomatico: jest.fn().mockResolvedValue(undefined),
@@ -444,6 +454,39 @@ describe('RentriRegistroController — catena HTTP', () => {
       )
       expect(no.status).toBe(400)
       expect(no.body.message.join(' ')).toMatch(/conferma/i)
+    })
+
+    it('importati fermi (I9, ADMIN): 202, le rilasciate contano come accodate e avviano l invio', async () => {
+      await avvia('ADMIN')
+      const r = await cliente(
+        http()
+          .post('/rentri/registro/trasmetti-importati')
+          .send({ registroId: REGISTRO, conferma: true })
+      )
+      expect(r.status).toBe(202)
+      expect(accoda.rilasciaImportatiFermi).toHaveBeenCalledWith(
+        CLIENTE,
+        CONSULENTE,
+        'ADMIN',
+        REGISTRO,
+        true
+      )
+      expect(r.body).toEqual({ accodate: 7, saltate: [], avvio: 'AVVIATO' })
+      const no = await cliente(
+        http().post('/rentri/registro/trasmetti-importati').send({ registroId: REGISTRO })
+      )
+      expect(no.status).toBe(400)
+    })
+
+    it('importati fermi: un operatore riceve 403 e nulla viene rilasciato', async () => {
+      await avvia('OPERATOR')
+      const r = await cliente(
+        http()
+          .post('/rentri/registro/trasmetti-importati')
+          .send({ registroId: REGISTRO, conferma: true })
+      )
+      expect(r.status).toBe(403)
+      expect(accoda.rilasciaImportatiFermi).not.toHaveBeenCalled()
     })
 
     it('dichiara (ADMIN): passa il ruolo effettivo; motivo vuoto o oltre 500: 400', async () => {

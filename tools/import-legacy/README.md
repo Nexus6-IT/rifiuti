@@ -48,6 +48,23 @@ WASTEFLOW_MSSQL_PASSWORD=... npm run estrai -- \
 cd ../../apps/backend && npm run migrazione:analizza -- ~/staging-legacy/WW00012026
 ```
 
+**Anni precedenti al taglio (archivio, I11).** Per ogni anno da archiviare si estrae lo staging dell'anno
+e, se serve il MUD storico, anche il database MUD `ww<ditta>MU<aa>` ripristinato sullo stesso server
+(stesso login di sola lettura, stessa ditta e stesso anno): `MUDAZ` e `MUDTERZI` finiscono nello stesso staging.
+
+```bash
+WASTEFLOW_MSSQL_PASSWORD=... npm run estrai -- \
+  --server 127.0.0.1 --porta 1433 --database WW00012022 --database-mud ww0001MU22 --utente lettore \
+  --out ~/staging-legacy
+cd ../../apps/backend && npm run migrazione:prepara -- ~/staging-legacy/WW00012022 \
+  --mappa mappa-2022.json --destinazione ~/pacchetti --archivio --documenti ~/documenti-2022
+```
+
+`--documenti` porta i file forniti dal cliente (sottocartelle `mud-telematico`, `ricevute`, `altro`,
+estensioni `.xml`, `.pdf`, `.zip`, `.txt`, al massimo 20 MB): non si ricostruiscono, si conservano con la loro
+impronta SHA-256. La mappa dell'anno puo' avere `registri`, `unitaLocali`, `causali` e `agganci` vuoti
+(l'archivio non crea nulla di vivo).
+
 La password passa **solo dall'ambiente**. Creare un login dedicato:
 
 ```sql

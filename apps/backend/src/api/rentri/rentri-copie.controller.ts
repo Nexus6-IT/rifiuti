@@ -8,7 +8,6 @@ import {
   Param,
   Post,
   Req,
-  ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common'
@@ -26,6 +25,7 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
 import { CaricaQuartaCopiaUseCase } from '../../application/rentri/carica-quarta-copia.use-case'
 import { AggiornaCopieRentriUseCase } from '../../application/rentri/aggiorna-copie-rentri.use-case'
+import { traduciErroreEnte } from './traduci-errore-ente'
 import { ConfermaCopiaRicevutaUseCase } from '../../application/rentri/conferma-copia-ricevuta.use-case'
 import { LeggiCopieFirUseCase } from '../../application/rentri/leggi-copie-fir.use-case'
 import { CopiaRentri, ICopieRentriRepository } from '../../application/rentri/copie-rentri.port'
@@ -244,36 +244,7 @@ export class RentriCopieController {
       })
     }
     if (!(error instanceof DomainException)) {
-      // L'ente ha risposto con un errore (5xx esaurito i tentativi, 423, ...): messaggio chiaro, non un 500 generico.
-      const e = error as {
-        status?: unknown
-        code?: unknown
-        message?: unknown
-        problemDetail?: unknown
-      }
-      const status = typeof e?.status === 'number' ? e.status : null
-      const messaggio = String(e?.message ?? '')
-      const inDifficolta =
-        (status !== null && (status >= 500 || status === 423 || status === 429)) ||
-        (status === null &&
-          (['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND'].includes(
-            String(e?.code)
-          ) ||
-            /timeout|Superato il numero massimo/i.test(messaggio)))
-      if (inDifficolta) {
-        return new ServiceUnavailableException(
-          "L'ente non risponde in questo momento: riprova fra qualche minuto."
-        )
-      }
-      // Un rifiuto 4xx dell'ente (es. 400) resta un errore del client, col suo messaggio.
-      if (status !== null && status >= 400) {
-        return new BadRequestException(
-          typeof e.problemDetail === 'string' && e.problemDetail !== ''
-            ? e.problemDetail
-            : messaggio
-        )
-      }
-      return error as Error
+      return traduciErroreEnte(error)
     }
     if (error.code === 'NOT_FOUND') {
       return new NotFoundException(error.message)

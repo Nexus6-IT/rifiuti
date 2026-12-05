@@ -34,11 +34,19 @@ const PROFONDITA_MASSIMA_CATENA = 1000
 /** Stati da cui un'annotazione si puo' riportare in coda a mano. */
 const RIACCODABILI: StatoTrasmissioneRentri[] = ['RIFIUTATA', 'NON_TRASMISSIBILE']
 
+/**
+ * Motivo con cui lo sblocco dell'import (I9) esclude dall'invio automatico le righe `DA_TRASMETTERE`: il giro
+ * periodico non le prende, le rilascia «Trasmetti ora» quando sono scelte esplicitamente.
+ */
+export const MOTIVO_ESCLUSIONE_IMPORT = 'Importato: parte solo con Trasmetti ora'
+
 export interface EsitoAccodamento {
   /** Righe nuove create `DA_TRASMETTERE`. */
   accodate: number
   /** Righe `RIFIUTATA`/`NON_TRASMISSIBILE` riportate `DA_TRASMETTERE`. */
   riaccodate: number
+  /** Righe importate (I9) scelte e rilasciate dall'esclusione dello sblocco: partono col giro di questo «Trasmetti ora». */
+  rilasciate?: number
   /** Predecessori non trasmessi delle correzioni, accodati insieme (compresi in accodate/riaccodate). */
   predecessori: number
   /** Annotazioni scelte ma non accodabili (gia' in coda, in volo, incerte o trasmesse). */
@@ -135,6 +143,7 @@ export class AccodaTrasmissioneRentriUseCase {
       const {
         accodate,
         riaccodate,
+        rilasciate,
         predecessoriAccodati,
         saltate,
         saltatePerStato,
@@ -142,6 +151,7 @@ export class AccodaTrasmissioneRentriUseCase {
         saltatePredecessoreDaRiconciliare,
         nuove,
         daRiportare,
+        rilasciatiIds,
       } = await this.applicaAccodamento(
         tx,
         tenantId,
@@ -154,6 +164,7 @@ export class AccodaTrasmissioneRentriUseCase {
       const esito: EsitoAccodamento = {
         accodate,
         riaccodate,
+        ...(rilasciate > 0 ? { rilasciate } : {}),
         predecessori: predecessoriAccodati,
         saltate,
         saltatePerStato,
@@ -171,14 +182,110 @@ export class AccodaTrasmissioneRentriUseCase {
           tenantId,
           userId: utenteId,
           action: 'RENTRI_REGISTRO_ACCODATI',
-          description: `Annotazioni accodate per RENTRI: ${accodate + riaccodate}, saltate: ${saltate}`,
+          description: `Annotazioni accodate per RENTRI: ${accodate + riaccodate + rilasciate}, saltate: ${saltate}`,
           metadata: {
             registroId,
             ...esito,
-            movimentoIds: [...nuove, ...daRiportare].slice(0, MAX_ID_IN_AUDIT),
+            movimentoIds: [...nuove, ...daRiportare, ...rilasciatiIds].slice(0, MAX_ID_IN_AUDIT),
           },
         },
       })
+      await this.auditRilascio(tx, tenantId, utenteId, registroId, rilasciatiIds)
+      return esito
+    })
+  }
+
+  /** I9: audit dedicato delle righe importate rilasciate dall'esclusione dello sblocco (nessuna riga se zero). */
+  private async auditRilascio(
+    tx: Tx,
+    tenantId: string,
+    utenteId: string,
+    registroId: string,
+    rilasciatiIds: string[]
+  ): Promise<void> {
+    if (rilasciatiIds.length === 0) return
+    await tx.activityLog.create({
+      data: {
+        tenantId,
+        userId: utenteId,
+        action: 'RENTRI_REGISTRO_IMPORTATI_RILASCIATI',
+        description: `Movimenti importati rilasciati per l'invio a RENTRI: ${rilasciatiIds.length}`,
+        metadata: {
+          registroId,
+          rilasciate: rilasciatiIds.length,
+          movimentoIds: rilasciatiIds.slice(0, MAX_ID_IN_AUDIT),
+        },
+      },
+    })
+  }
+
+  /**
+   * «Trasmetti gli importati fermi» (I9, ADMIN, con conferma): rilascia in ordine di protocollo le righe
+   * importate ancora escluse dallo sblocco, fino a {@link MAX_MOVIMENTI_PER_ACCODAMENTO} per volta. E' lo
+   * stesso rilascio di «Trasmetti ora» su quelle righe scelte una per una: l'invio resta soggetto
+   * all'interruttore e al certificato, e l'ordine d'invio lo decide la prenotazione.
+   * @throws RuoloNonAutorizzatoRentriError se il ruolo non e' amministratore
+   * @throws RichiestaTrasmissioneNonValidaError senza `conferma: true`
+   */
+  async rilasciaImportatiFermi(
+    tenantId: string,
+    utenteId: string,
+    ruolo: string,
+    registroId: string,
+    conferma: boolean
+  ): Promise<EsitoAccodamento> {
+    richiediAmministratore(ruolo)
+    if (conferma !== true) {
+      throw new RichiestaTrasmissioneNonValidaError(
+        "Per trasmettere i movimenti importati fermi serve la conferma esplicita dell'operazione."
+      )
+    }
+    return this.nelTenant(tenantId, async tx => {
+      await this.registroDellAzienda(tx, tenantId, registroId)
+      const fermi = await tx.movimentoTrasmissioneRentri.findMany({
+        where: {
+          tenantId,
+          registroId,
+          origine: 'IMPORTAZIONE',
+          stato: 'DA_TRASMETTERE',
+          esclusoIl: { not: null },
+        },
+        select: { movimentoId: true },
+        orderBy: [
+          { movimento: { progressiveYear: 'asc' } },
+          { movimento: { progressiveNumber: 'asc' } },
+        ],
+        take: MAX_MOVIMENTI_PER_ACCODAMENTO,
+      })
+      const ids = fermi.map(f => f.movimentoId)
+      const movimenti =
+        ids.length > 0
+          ? await tx.wasteMovement.findMany({
+              where: { id: { in: ids }, tenantId, registroId },
+              select: { id: true, type: true, movimentoRettificatoId: true },
+            })
+          : []
+      const r =
+        movimenti.length > 0
+          ? await this.applicaAccodamento(
+              tx,
+              tenantId,
+              utenteId,
+              registroId,
+              movimenti,
+              new Set(ids)
+            )
+          : null
+      const esito: EsitoAccodamento = {
+        accodate: r?.accodate ?? 0,
+        riaccodate: r?.riaccodate ?? 0,
+        rilasciate: r?.rilasciate ?? 0,
+        predecessori: r?.predecessoriAccodati ?? 0,
+        saltate: r?.saltate ?? 0,
+        saltatePerStato: r?.saltatePerStato ?? {},
+        saltateEscluse: r?.saltateEscluse ?? 0,
+      }
+      await this.auditRilascio(tx, tenantId, utenteId, registroId, r?.rilasciatiIds ?? [])
       return esito
     })
   }
@@ -220,9 +327,17 @@ export class AccodaTrasmissioneRentriUseCase {
 
     const righe = await tx.movimentoTrasmissioneRentri.findMany({
       where: { tenantId, movimentoId: { in: [...tutti.keys()] } },
-      select: { movimentoId: true, stato: true, esclusoIl: true },
+      select: { movimentoId: true, stato: true, esclusoIl: true, origine: true },
     })
     const statoDi = new Map(righe.map(r => [r.movimentoId, r.stato]))
+    // I9: una riga importata esclusa dallo sblocco si rilascia solo se scelta; non e' un'esclusione dell'amministratore.
+    const importateEscluse = new Set(
+      righe
+        .filter(
+          r => r.origine === 'IMPORTAZIONE' && r.stato === 'DA_TRASMETTERE' && r.esclusoIl !== null
+        )
+        .map(r => r.movimentoId)
+    )
     const escluse = new Set(righe.filter(r => r.esclusoIl !== null).map(r => r.movimentoId))
 
     // Fase 3: una correzione la cui catena passa da un importato `DA_RICONCILIARE` non si accoda
@@ -240,6 +355,7 @@ export class AccodaTrasmissioneRentriUseCase {
 
     const nuove: string[] = []
     const daRiportare: string[] = []
+    const daRilasciare: string[] = []
     const saltatePerStato: Partial<Record<StatoTrasmissioneRentri, number>> = {}
     let saltate = 0
     let saltateEscluse = 0
@@ -253,6 +369,9 @@ export class AccodaTrasmissioneRentriUseCase {
           saltate++
           saltatePredecessoreDaRiconciliare++
         }
+      } else if (importateEscluse.has(id)) {
+        // Importata sbloccata (I9): la rilascia «Trasmetti ora» scegliendola. Se non e' scelta resta ferma.
+        if (eScelto) daRilasciare.push(id)
       } else if (escluse.has(id)) {
         // Esclusa dall'invio automatico: si riabilita solo con la reinclusione (ADMIN).
         if (eScelto) {
@@ -304,9 +423,28 @@ export class AccodaTrasmissioneRentriUseCase {
       riaccodate = r.count
     }
 
+    let rilasciate = 0
+    if (daRilasciare.length > 0) {
+      const r = await tx.movimentoTrasmissioneRentri.updateMany({
+        where: {
+          tenantId,
+          movimentoId: { in: daRilasciare },
+          origine: 'IMPORTAZIONE',
+          stato: 'DA_TRASMETTERE',
+          esclusoIl: { not: null },
+        },
+        data: { esclusoIl: null, esclusoDa: null, motivoEsclusione: null, accodatoDa: utenteId },
+      })
+      rilasciate = r.count
+      // Il lock del registro (preso da `registroDellAzienda`) impedisce che la riga cambi fra lettura e
+      // UPDATE: le righe scelte sono quelle rilasciate.
+      this.logger.info('Righe importate rilasciate da Trasmetti ora', { tenantId, rilasciate })
+    }
+
     return {
       accodate,
       riaccodate,
+      rilasciate,
       predecessoriAccodati,
       saltate,
       saltatePerStato,
@@ -314,6 +452,7 @@ export class AccodaTrasmissioneRentriUseCase {
       saltatePredecessoreDaRiconciliare,
       nuove,
       daRiportare,
+      rilasciatiIds: rilasciate > 0 ? daRilasciare : [],
     }
   }
 
@@ -404,7 +543,8 @@ export class AccodaTrasmissioneRentriUseCase {
 
   /**
    * Toglie un'annotazione dalla coda: si cancella la riga solo se `DA_TRASMETTERE` e accodata a mano
-   * (origine `MANUALE`). Una riga `AUTOMATICA`/`CORREZIONE` il job la riadotterebbe: per quella un
+   * (origine `MANUALE`). Un importato rilasciato (I9, origine `IMPORTAZIONE`, non escluso) torna invece
+   * fermo, con audit `RENTRI_REGISTRO_IMPORTATO_FERMATO`. Una riga `AUTOMATICA`/`CORREZIONE` il job la riadotterebbe: per quella un
    * amministratore, passando `{ ruolo, motivo }`, ottiene invece l'esclusione dall'invio
    * automatico ({@link escludiDaInvioAutomatico}); senza ruolo ADMIN o senza motivo resta 409.
    * @throws TrasmissioneNonModificabileError (409) se la riga e' in un altro stato (intatta)
@@ -412,6 +552,44 @@ export class AccodaTrasmissioneRentriUseCase {
    */
   async togliDallaCoda(tenantId: string, utenteId: string, movimentoId: string): Promise<void> {
     await this.nelTenant(tenantId, async tx => {
+      // I9: un importato gia' rilasciato (in coda, non ancora partito) non si cancella: torna fermo,
+      // escluso col motivo dello sblocco, e riparte solo scegliendolo di nuovo. Stessa chiave di
+      // `prenota`: una prenotazione in corso si completa prima e non vede la riga cambiare.
+      const importata = await tx.movimentoTrasmissioneRentri.findFirst({
+        where: { tenantId, movimentoId, origine: 'IMPORTAZIONE' },
+        select: { registroId: true },
+      })
+      if (importata) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rentri-registro|' + importata.registroId}))`
+        const fermata = await tx.movimentoTrasmissioneRentri.updateMany({
+          where: {
+            tenantId,
+            movimentoId,
+            origine: 'IMPORTAZIONE',
+            stato: 'DA_TRASMETTERE',
+            bloccatoInvio: false,
+            esclusoIl: null,
+          },
+          data: {
+            esclusoIl: new Date(),
+            esclusoDa: utenteId,
+            motivoEsclusione: MOTIVO_ESCLUSIONE_IMPORT,
+          },
+        })
+        if (fermata.count === 1) {
+          await tx.activityLog.create({
+            data: {
+              tenantId,
+              userId: utenteId,
+              action: 'RENTRI_REGISTRO_IMPORTATO_FERMATO',
+              description:
+                'Movimento importato tolto dalla coda: torna fermo, parte solo con «Trasmetti ora»',
+              metadata: { movimentoId },
+            },
+          })
+          return
+        }
+      }
       // Solo le righe accodate a mano: le AUTOMATICHE/CORREZIONE le riadotterebbe il job.
       const r = await tx.movimentoTrasmissioneRentri.deleteMany({
         where: { tenantId, movimentoId, stato: 'DA_TRASMETTERE', origine: 'MANUALE' },
@@ -423,6 +601,11 @@ export class AccodaTrasmissioneRentriUseCase {
         })
         if (!esiste) throw new MovimentoNonTrovatoError()
         if (esiste.stato === 'DA_TRASMETTERE') {
+          if (esiste.origine === 'IMPORTAZIONE' && esiste.esclusoIl) {
+            throw new TrasmissioneNonModificabileError(
+              'Movimento importato sbloccato: è fermo e parte solo con «Trasmetti ora»; finché non lo scegli non viene inviato.'
+            )
+          }
           if (esiste.esclusoIl) {
             throw new TrasmissioneNonModificabileError(
               "L'annotazione è già esclusa dall'invio automatico."
@@ -529,9 +712,19 @@ export class AccodaTrasmissioneRentriUseCase {
             "Movimento importato da un altro programma: non si esclude, resta fuori dall'invio finché non è riconciliato."
           )
         }
+        if (riga.origine === 'IMPORTAZIONE' && riga.esclusoIl) {
+          throw new TrasmissioneNonModificabileError(
+            'Movimento importato sbloccato: è fermo e parte solo con «Trasmetti ora»; non serve escluderlo.'
+          )
+        }
         if (riga.esclusoIl) {
           throw new TrasmissioneNonModificabileError(
             "L'annotazione è già esclusa dall'invio automatico."
+          )
+        }
+        if (riga.stato === 'DA_TRASMETTERE' && riga.origine === 'IMPORTAZIONE') {
+          throw new TrasmissioneNonModificabileError(
+            'Movimento importato già rilasciato: è in coda e parte al prossimo invio. Per fermarlo usa «Togli dalla coda»: torna fermo e parte solo con «Trasmetti ora».'
           )
         }
         if (riga.stato === 'DA_TRASMETTERE' && riga.origine === 'MANUALE') {
@@ -602,9 +795,15 @@ export class AccodaTrasmissioneRentriUseCase {
       if (r.count === 0) {
         const riga = await tx.movimentoTrasmissioneRentri.findFirst({
           where: { tenantId, movimentoId },
-          select: { id: true },
+          select: { id: true, stato: true, origine: true, esclusoIl: true },
         })
         if (!riga) throw new MovimentoNonTrovatoError()
+        if (riga.origine === 'IMPORTAZIONE' && riga.stato === 'DA_TRASMETTERE' && riga.esclusoIl) {
+          // I9: l'importato sbloccato non ha un invio automatico a cui tornare; parte scegliendolo.
+          throw new TrasmissioneNonModificabileError(
+            'Movimento importato sbloccato: è fermo e parte solo con «Trasmetti ora»; sceglilo nel registro e premi «Trasmetti selezionati».'
+          )
+        }
         throw new TrasmissioneNonModificabileError(
           "L'annotazione non è esclusa dall'invio automatico."
         )
@@ -718,19 +917,28 @@ export class AccodaTrasmissioneRentriUseCase {
         dichiarate += r.count
       }
       if (daRiportare.length > 0) {
-        const r = await tx.movimentoTrasmissioneRentri.updateMany({
-          where: {
-            tenantId,
-            movimentoId: { in: daRiportare.map(m => m.id) },
-            OR: [
-              { stato: { in: RIACCODABILI } },
-              { stato: 'DA_TRASMETTERE', esclusoIl: { not: null } },
-            ],
-          },
-          // Il CHECK ammette l'esclusione solo con `DA_TRASMETTERE`: passando a GIA_SU_RENTRI si azzera.
-          data: { ...dati, esclusoIl: null, esclusoDa: null, motivoEsclusione: null },
+        const dove = {
+          tenantId,
+          movimentoId: { in: daRiportare.map(m => m.id) },
+          OR: [
+            { stato: { in: RIACCODABILI } },
+            { stato: 'DA_TRASMETTERE' as const, esclusoIl: { not: null } },
+          ],
+        }
+        // Il CHECK ammette l'esclusione solo con `DA_TRASMETTERE`: passando a GIA_SU_RENTRI si azzera.
+        const azzera = { esclusoIl: null, esclusoDa: null, motivoEsclusione: null }
+        // I9: su una riga importata l'origine `IMPORTAZIONE` non cambia mai (trigger): si cambiano solo
+        // stato, blocco e motivo. Due UPDATE separati; il secondo vede solo le righe non ancora dichiarate.
+        const { origine: _origine, ...senzaOrigine } = dati
+        const importate = await tx.movimentoTrasmissioneRentri.updateMany({
+          where: { ...dove, origine: 'IMPORTAZIONE' },
+          data: { ...senzaOrigine, ...azzera },
         })
-        dichiarate += r.count
+        const altre = await tx.movimentoTrasmissioneRentri.updateMany({
+          where: { ...dove, origine: { not: 'IMPORTAZIONE' } },
+          data: { ...dati, ...azzera },
+        })
+        dichiarate += importate.count + altre.count
       }
       // Comprende le righe comparse nel frattempo (adozione automatica): non dichiarate.
       const saltate = movimenti.length - dichiarate

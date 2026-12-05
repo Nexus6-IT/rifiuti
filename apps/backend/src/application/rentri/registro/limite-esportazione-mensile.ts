@@ -46,6 +46,8 @@ export async function piuVecchiaNonConfermataPerRegistro(
   // Stesso predicato del termine E0, MA senza le righe escluse dall'invio da un ADMIN (si
   // trasmettono per altra via: non arrivera' mai una conferma) e senza le NON_TRASMISSIBILE (non
   // si confermano da sole): altrimenti una sola riga cosi' fermerebbe l'esportazione per sempre.
+  // Gli importati sbloccati ancora fermi (I9, origine `IMPORTAZIONE`) invece pesano: aspettano solo
+  // «Trasmetti ora» e la loro conferma arrivera'.
   const righe = await tx.$queryRaw<Array<{ registro_id: string; piu_vecchia: Date }>>`
     SELECT m."registro_id", MIN(m."registration_date") AS "piu_vecchia"
     FROM "waste_movements" m
@@ -56,7 +58,9 @@ export async function piuVecchiaNonConfermataPerRegistro(
       ON t."movimento_id" = m."id" AND t."tenant_id" = m."tenant_id"
     WHERE m."tenant_id" = ${tenantId}::uuid
       AND r."rentri_chiuso_il" IS NULL
-      AND (t."id" IS NULL OR (t."escluso_il" IS NULL AND t."stato"::text <> 'NON_TRASMISSIBILE'))
+      AND (t."id" IS NULL OR (
+        (t."escluso_il" IS NULL OR t."origine"::text = 'IMPORTAZIONE')
+        AND t."stato"::text <> 'NON_TRASMISSIBILE'))
       AND ${PREDICATO_DA_TRASMETTERE}
     GROUP BY m."registro_id"`
   const risultato = new Map(righe.map(g => [g.registro_id, g.piu_vecchia]))

@@ -42,7 +42,10 @@ import {
 } from '../../infrastructure/persistence/prisma.service'
 import { RENTRISyncQueue } from '../../infrastructure/queue/rentri-sync.queue'
 import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
-import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
+import {
+  cancellaAziendeDiProva,
+  cancellaRigheImportateDiProva,
+} from '../../test-support/cancella-azienda-di-prova'
 import { mappaValida } from '../../test-support/migrazione/mappa-di-prova'
 import { scriviStagingFirProva } from '../../test-support/migrazione/staging-fir-di-prova'
 import { CaricaPacchettoService } from '../migrazione/caricamento/carica-pacchetto.service'
@@ -225,7 +228,9 @@ describe('Pezzo I5 T4: non-trasmissione dei FIR caricati dal pacchetto — Postg
   })
   afterAll(async () => {
     if (tenantCreati.length > 0) {
-      await owner.fIR.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+      await cancellaRigheImportateDiProva(owner, tx =>
+        tx.fIR.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+      )
       await cancellaAziendeDiProva(owner, tenantCreati)
     }
     await app.onModuleDestroy()

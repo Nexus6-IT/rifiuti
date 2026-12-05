@@ -1,6 +1,6 @@
 /**
  * Fase 3 (3.1), Task 3: colonne di provenienza immutabili su registro, FIR, anagrafiche e giacenze iniziali contro un
- * Postgres reale. Una sola descrizione parametrica su nove tabelle. Il proprietario (`wasteflow`)
+ * Postgres reale. Una sola descrizione parametrica su dieci tabelle. Il proprietario (`wasteflow`)
  * prepara e prova anche gli UPDATE (i trigger fermano pure lui). Un movimento importato nasce con la
  * sua riga di blocco (D3, Task 4) nella stessa transazione: il helper lo fa gia' ora, cosi' la spec
  * resta valida dopo la migration del blocco. La pulizia cancella SOLO le aziende create qui.
@@ -25,7 +25,7 @@ interface Tabella {
   aggiorna: string
 }
 
-describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)', () => {
+describe('Fase 3 (3.1): provenienza di import su dieci tabelle (Postgres reale)', () => {
   const owner = new PrismaClient()
   const tenantCreati: string[] = []
   let n = 0
@@ -42,6 +42,7 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
     'destinatari',
     'automezzi',
     'giacenze_iniziali',
+    'addebiti',
   ]
 
   async function contesto(): Promise<Contesto> {
@@ -286,6 +287,34 @@ describe('Fase 3 (3.1): provenienza di import su nove tabelle (Postgres reale)',
               dataRiferimento: new Date('2026-12-31T00:00:00.000Z'),
               impostatoDa: c.user,
               provenienza: prov.importSource ? 'IMPORTAZIONE' : 'MANUALE',
+              ...prov,
+            },
+          })
+        ).id
+      },
+    },
+    {
+      // Pezzo I12a: provenienza anche sul catalogo addebiti (migration 20261204170000). Ogni riga ha un
+      // codice diverso (unico `(tenant, codice)`); il gruppo e' obbligatorio e si crea per azienda.
+      nome: 'addebiti',
+      aggiorna: `nota_uso_interno = 'rivista'`,
+      crea: async (c, prov = {}) => {
+        n++
+        const gruppo =
+          (await owner.codificaAddebito.findFirst({
+            where: { tenantId: c.t, genere: 'GRUPPO', codice: '001' },
+          })) ??
+          (await owner.codificaAddebito.create({
+            data: { tenantId: c.t, genere: 'GRUPPO', codice: '001', descrizione: 'Gruppo' },
+          }))
+        return (
+          await owner.addebito.create({
+            data: {
+              tenantId: c.t,
+              codice: String(10_000 + (n % 80_000)).padStart(5, '0'),
+              descrizione: 'Addebito di prova',
+              gruppoId: gruppo.id,
+              unitaMisura: 'NR',
               ...prov,
             },
           })

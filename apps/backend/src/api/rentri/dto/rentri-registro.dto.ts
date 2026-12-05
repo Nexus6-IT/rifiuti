@@ -81,6 +81,20 @@ export class TrasmettiStoricoRentriDto {
   conferma: true
 }
 
+/** `POST /rentri/registro/trasmetti-importati` (I9, solo amministratori). */
+export class TrasmettiImportatiRentriDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('all', { message: 'Il registro indicato non è valido.' })
+  registroId: string
+
+  @ApiProperty({ example: true })
+  @Equals(true, {
+    message:
+      "Per trasmettere i movimenti importati fermi serve la conferma esplicita dell'operazione.",
+  })
+  conferma: true
+}
+
 /** `POST /rentri/registro/dichiara-gia-trasmessi` (solo amministratori). */
 export class DichiaraGiaTrasmessiDto {
   @ApiProperty({ format: 'uuid' })

@@ -53,6 +53,7 @@ una le corrispondenze `OPER` -> causale `dedotta` (`confermata: true`).
 age -r <chiave-pubblica-del-server> -o WW00012026.tar.age <(tar -C ~/pacchetti-legacy -c WW00012026)
 scp WW00012026.tar.age <server>:...
 ```
+
 Sul server: decifrare in una cartella 0700 su disco cifrato, `tar -x`. Controllare le impronte: il
 caricamento le verifica da solo (impronte, righe, mappa) e rifiuta un pacchetto alterato.
 
@@ -77,7 +78,7 @@ restano e vengono saltati.
 ## 4b. Riconciliare (prima dello sblocco dell'invio)
 
 I movimenti e i FIR importati restano bloccati all'invio a RENTRI finche' la riconciliazione non e'
-chiusa (lo sblocco e' di I9). Il rapporto si genera sul server, nell'immagine del backend, col ruolo
+chiusa e lo sblocco non e' eseguito (vedi §4c). Il rapporto si genera sul server, nell'immagine del backend, col ruolo
 applicativo, un'azienda alla volta:
 
 ```
@@ -108,6 +109,99 @@ node dist/cli/migrazione-riconcilia.js --tenant <uuid> --rapporto-sorgente <rapp
 
 Codici di uscita: 0 rapporto generato (anche se non chiudibile: lo dice l'ultima riga), 1 errore
 imprevisto, 2 input non valido o lotti inesistenti, 64 uso errato.
+
+## 4c. Sbloccare l'invio (un lotto alla volta, SUPER_ADMIN)
+
+Prima di sbloccare, nella stessa pagina, il SUPER_ADMIN imposta per l'azienda la **data d'inizio dell'obbligo**
+di trasmissione del registro a RENTRI (campo `tenants.obbligo_registro_rentri_dal`, API
+`PUT admin/import/aziende/:tenantId/obbligo-rentri`). Non c'e' un default: senza data lo sblocco rifiuta.
+La pagina propone i tre scaglioni del D.M. 59/2023 (13/02/2025, 14/08/2025, 13/02/2026) come suggerimento, da
+confermare col consulente: conta la data d'iscrizione effettiva dell'azienda.
+
+Poi, a rapporto **chiuso** e con il **verbale firmato** della stessa versione caricato, ogni lotto di registro o FIR
+ha il pulsante «Sblocca l'invio» (API `POST admin/import/lotti/:id/sblocca/anteprima` e `.../sblocca`). Due
+passaggi: il primo mostra i conteggi e la data dell'obbligo usata (anteprima: la stessa funzione del database,
+poi annullata), il secondo, con la conferma esplicita, sblocca. Il pulsante resta visibile e disabilitato, con la
+ragione scritta, se manca il verbale o la data. Si sblocca una volta sola per lotto e non si annulla; la traccia (chi,
+quando, rapporto, verbale, conteggi, data dell'obbligo) e' nella tabella `sblocchi_import`, insert-only.
+
+Lo sblocco **rifiuta** il lotto se contiene movimenti senza identificativo RENTRI in un registro non collegato a
+RENTRI, chiuso o in chiusura: va sistemato il registro prima. Poi ogni riga passa in uno stato solo (funzione
+`sblocca_importati`, nel database):
+
+- movimento con identificativo RENTRI noto: `GIA_SU_RENTRI`, resta bloccato e non parte mai (l'identificativo e'
+  quello importato: la verifica in sola lettura su RENTRI, confronto 5, va cablata in `migrazione:riconcilia`
+  prima del primo cliente reale);
+- movimento senza identificativo con data (giorno di Roma) dall'inizio dell'obbligo dell'azienda: `DA_TRASMETTERE`,
+  **nata esclusa dall'invio automatico**: il giro periodico non la prende;
+- movimento con data precedente: `NON_TRASMISSIBILE` (si puo' riaccodare);
+- FIR importati del lotto: `bloccato_invio = false` (tutti quelli del lotto: il rapporto chiuso garantisce la
+  riconciliazione; una differenza accettata non riguarda singoli FIR).
+
+Lo sblocco **non invia nulla**. Le righe `DA_TRASMETTERE` partono solo quando si scelgono con «Trasmetti ora»
+e solo con l'interruttore `RENTRI_REGISTRO_INVII_ATTIVI` acceso e un certificato RENTRI dell'azienda. Nel registro
+(pagina «Registro», sede filtrata) la riga importata ferma ha l'etichetta «Importata, ferma» e si puo':
+
+- sceglierla con la casella e premere «Trasmetti selezionati», oppure usare «Trasmetti ora» sulla riga (chi trasmette);
+- rilasciarle tutte con «Trasmetti gli importati fermi (N)…» nel pannello RENTRI (amministratore dell'azienda, con
+  conferma; API `POST rentri/registro/trasmetti-importati`, al piu' 1000 per volta).
+
+`accoda` le rilascia in ordine di protocollo, con un audit dedicato `RENTRI_REGISTRO_IMPORTATI_RILASCIATI`. Con
+l'interruttore spento le righe restano rilasciate in coda e partono col primo giro dopo la riaccensione. Le non
+scelte restano ferme (e le loro correzioni aspettano); se si rilascia un movimento successivo senza il precedente,
+parte prima il successivo. «Includi di nuovo» non vale per gli importati (risponde che partono con «Trasmetti ora»). Un importato rilasciato ma non ancora partito si ferma di nuovo con «Togli dalla coda» (audit
+`RENTRI_REGISTRO_IMPORTATO_FERMATO`); «Escludi dall'invio automatico» non vale per gli importati.
+Le correzioni rimaste ferme sugli importati diventano accodabili. «Dichiara gia trasmessi» funziona anche sugli
+importati (l'origine resta `IMPORTAZIONE`).
+
+Gli importati fermi sono **arretrato da trasmettere**: contano nel termine di trasmissione mensile (E0), impediscono
+la chiusura del registro su RENTRI (E3) e trattengono l'esportazione XML mensile (E7) come ogni annotazione non
+confermata. Il pannello RENTRI li conta a parte («Importati fermi»), non fra le escluse dall'invio automatico.
+
+L'inizio dell'obbligo dell'azienda (`PUT admin/import/aziende/:tenantId/obbligo-rentri`, SUPER_ADMIN) lascia a ogni
+modifica un audit `RENTRI_OBBLIGO_REGISTRO_IMPOSTATO` (valore prima e dopo, chi) nell'azienda interessata.
+
+## 4d. Annullare un lotto sbagliato (prima dello sblocco, SUPER_ADMIN)
+
+Un lotto caricato per errore (archivio sbagliato, mappa sbagliata) si **annulla** invece di correggerlo riga per
+riga, ma solo **prima dello sblocco dell'invio** e solo se **nulla dipende dal lotto**. Nella pagina «Riconciliazione
+import», sezione «Annullamento di un lotto», ogni lotto `COMPLETATO` non sbloccato ha il pulsante «Annulla il lotto»
+(API `POST admin/import/lotti/:id/annulla/anteprima` e `.../annulla`). Due passaggi: si scrive il **motivo** (da 10
+a 500 caratteri, finisce nella traccia) e si preme «Controlla cosa cancella»: il database esegue la stessa funzione e
+poi annulla la transazione, quindi mostra le righe che cancellerebbe per tabella oppure le **dipendenze** che lo
+impediscono. Solo dopo, con «Conferma l'annullamento» (conferma esplicita), si annulla davvero.
+
+La funzione `annulla_lotto_import` (nel database, col proprietario; il ruolo applicativo non ha altra via per cancellare
+righe importate) rifiuta il lotto se:
+
+- non e' `COMPLETATO` o `FALLITO`, oppure e' gia' `ANNULLATO`;
+- una riga e' **sbloccata** (esiste `sblocchi_import`, una riga di blocco non e' piu' `DA_RICONCILIARE`, un FIR e' sbloccato):
+  lo sblocco non si disfa;
+- qualcosa **dipende** dal lotto: correzioni F2-3 dei suoi movimenti, legami commerciali, abbinamenti carico-scarico,
+  ricopie di suoi FIR nel registro, FIR del lotto collegati da movimenti di altri lotti, righe di altri lotti o record non
+  importati che puntano a sue ditte, sedi, ruoli, automezzi o giacenze (ogni chiave esterna e' cercata nel catalogo,
+  quindi anche quelle future), numeri FIR vidimati, tratte e righe di fattura che citano righe del lotto. L'errore
+  elenca le categorie con il numero di righe: va tolta prima la dipendenza.
+
+Se passa tutti i controlli, cancella in ordine di dipendenza (riga di blocco dei movimenti, movimenti, FIR, giacenze,
+automezzi, ruoli, sedi, ditte), porta il lotto a `ANNULLATO` e scrive la traccia `annullamenti_lotto_import` (chi,
+quando, motivo, stato precedente, righe cancellate per tabella; insert-only, scritta solo dalla funzione) e l'audit
+`IMPORT_LOTTO_ANNULLATO` nell'azienda, nella stessa transazione. Tutto o niente. I **rapporti di riconciliazione, i
+campioni e i verbali non si toccano**: restano come prova di cio' che era stato caricato.
+
+**Ricaricare dopo l'annullamento**: le chiavi legacy tornano libere. Si lancia di nuovo `migrazione:carica` con lo
+stesso pacchetto (o uno corretto): nasce un lotto nuovo e le righe si inseriscono di nuovo. Poi si rifa' la
+riconciliazione sul lotto nuovo (un rapporto che comprende un lotto annullato non e' piu' utilizzabile per lo sblocco).
+I dati legali importati (movimenti, FIR, giacenze iniziali) non si cancellano con un `DELETE` diretto da nessuno (trigger
+`<tabella>_importato_no_delete`; l'app risponde 409 con un messaggio chiaro): le pulizie di prova passano dal flag
+`app.consenti_cancellazione_azienda` di un superuser. Le **anagrafiche importate** (ditte, sedi, produttori, trasportatori,
+destinatari, automezzi) si eliminano dall'app come le altre, con i controlli di sempre.
+
+Un lotto **FALLITO** non sta in nessun rapporto: si annulla dalla sezione «Lotti falliti» della stessa pagina (dopo «Cerca
+rapporti»), con gli stessi due passaggi (API `GET admin/import/lotti/falliti?tenantId=`). Un lotto di **giacenze** non si
+annulla se uno scarico dello stesso registro e CER e' stato registrato dopo l'apertura (anche senza abbinamento): categoria
+`giacenze_usate`. Rischio residuo: i riferimenti senza chiave esterna (ricopie, FIR collegati, numeri vidimati, tratte, righe
+di fattura) nati nel frattempo non sono bloccati dal lock delle righe; l'annullamento di un lotto si fa a lotto fermo.
 
 ## 5. Cancellazione
 

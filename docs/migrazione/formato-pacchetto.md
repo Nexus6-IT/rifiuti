@@ -31,7 +31,7 @@ WW00012026/
 | `hashStaging` | SHA-256 del `manifest.json` dello staging d'origine |
 | `hashMappa` | impronta canonica della mappa (SHA-256 del JSON con chiavi ordinate e senza spazi) |
 | `creatoIl` | istante ISO 8601 |
-| `file[]` | `{ ambito, fase, file, righe, sha256 }`: `ambito` fra `ANAGRAFICHE`, `REGISTRO`, `GIACENZE`, `FIR`; `file` solo il nome; `righe` = righe non vuote; `sha256` = byte del file |
+| `file[]` | `{ ambito, fase, file, righe, sha256 }`: `ambito` fra `ANAGRAFICHE`, `REGISTRO`, `GIACENZE`, `FIR`, `ARCHIVIO`, `ADDEBITI`; `file` solo il nome; `righe` = righe non vuote; `sha256` = byte del file |
 
 Un file JSON Lines per fase: una riga = un oggetto JSON (UTF-8, `\n`, U+2028/2029 escapati) nella
 forma dei modelli di WasteFlow, con `legacyKey` (stesse chiavi di `chiavi-legacy.ts`).
@@ -164,6 +164,48 @@ le famiglie gia' importate con la stessa chiave. Dopo il caricamento lo scarico 
 FORME PRESUNTE (nessun `.bak`, da riverificare sul primo): il magazzino di un carico (`MAG1`/`MAG2` per
 classe), il magazzino dei segmenti G/P, `SF` di `[GIACENZE RIFIUTI]` uguale a `FISI` dei movimenti.
 
+### Ambito `ADDEBITI` (I12a): catalogo addebiti e sei listini
+
+Fase `addebiti`, da `ADDEBITI` (+ controllo di `CONDIZIONI DI PAGAMENTO`): una riga per addebito, chiave legacy
+`ditta|ADD|<COD a cinque cifre>`. Record: `{ legacyKey, codice, descrizione, unitaMisura, tipo, tipoProvvigione,
+codiceIva|null, gruppo, categoria|null, centroRicavo|null, categoriaStatistica1|null, categoriaStatistica2|null,
+notaUsoInterno|null, appunti|null, listini[6] }` con `listini[i] = { numero 1..6, prezzo|null, sconto|null,
+provvigione|null }`. Prezzi sempre STRINGHE decimali esatte (punto, al piu' otto cifre intere e sei decimali: oltre
+la sesta decimale arrotondamento meta' per eccesso, contato come avviso `PREZZO_ARROTONDATO`); sconto e provvigione
+sono cascate `10+5` (al massimo tre termini fino a 99,99). Nessun `number`.
+
+- **Corrispondenze solo dalla mappa** (sezione facoltativa `addebiti`, vedi sotto): codice IVA, gruppo, categoria,
+  centro di ricavo, categorie statistiche e condizioni di pagamento puntano a codici che ESISTONO gia' in azienda.
+  L'import non crea mai codici IVA, condizioni di pagamento o codifiche.
+- **Valore non mappato = blocco.** `migrazione:prepara` esce con 2 (`CODICE_NON_MAPPATO`, nessun pacchetto scritto)
+  e elenca i valori da aggiungere alla mappa, anche se la loro riga sarebbe scartata per altro. Lato server, un codice
+  della mappa che non esiste in azienda e' bloccante in `--verifica` (`CODICE_IVA_O_CODIFICA_INESISTENTE`,
+  `CONDIZIONE_PAGAMENTO_INESISTENTE`) e, saltando la verifica, fa FALLIRE il blocco senza scrivere nulla.
+- **Prezzo zero = nessun prezzo** (decisione di Graziano del 04/12): `0`, `0,00` diventano `null` con avviso
+  `PREZZO_ZERO` per listino (un listino a zero risulterebbe «pieno» per la proposta di prezzo E7). Da riconfermare col
+  `.bak` reale (T0).
+- **Un valore non mappato blocca TUTTO `migrazione:prepara`** (anche anagrafiche, FIR, giacenze): per preparare gli
+  altri ambiti togliere la sezione `addebiti` dalla mappa. Il messaggio elenca i valori da mappare (eccezione dichiarata
+  alla regola «mai valori»: sono codici di catalogo, sulla workstation).
+- **Senza sezione `addebiti` nella mappa l'ambito non si prepara** (avviso `SEZIONE_MAPPA_ASSENTE`): gli altri ambiti
+  non cambiano.
+- **Scarti tipati** (mai correzioni silenziose, la riga non va nel pacchetto): `CODICE_NON_VALIDO`, `CODICE_DUPLICATO`
+  (`1` e `00001` sono lo stesso addebito: la prima riga valida vince), `DESCRIZIONE_ASSENTE`/`_TROPPO_LUNGA`/`_NON_VALIDA`,
+  `GRUPPO_ASSENTE`, `UNITA_MISURA_NON_VALIDA`, `TIPO_NON_AMMESSO`, `TIPO_PROVVIGIONE_NON_VALIDO`, `PREZZO_NON_VALIDO`,
+  `CASCATA_NON_VALIDA`, `APPUNTI_NON_VALIDI`.
+- **Non importati** (avvisi contati): contropartita `CONTROP` (4.4), articolo di magazzino `ARTICMAG`/`VARIANTE`, `C3`.
+  `IVA` vuota = nessun codice (avviso `IVA_ASSENTE`). Nota d'uso interno = primo campo di `C4` (separatore `§`); se
+  supera 45 caratteri passa negli appunti (avviso). Appunti = `C1` e `C2`.
+- **Caricamento**: `--ambito ADDEBITI`, senza `--operatore`. L'addebito e i suoi sei prezzi stanno nello stesso blocco
+  (una transazione). La riesecuzione salta gli addebiti gia' importati con la stessa chiave e NON riscrive nulla,
+  nemmeno i prezzi, anche se corretti a mano. Un addebito creato a mano con lo stesso codice e' bloccante
+  (`CODICE_ADDEBITO_GIA_PRESENTE_NON_IMPORTATO`) e non si sovrascrive. Migration: `20261204165900` (valore di enum
+  `ADDEBITI`) e `20261204170000_addebiti_provenienza` (colonne di provenienza su `addebiti`; i prezzi cadono con l'addebito).
+- Fuori da I12a: `CONTRATTI`, `ELENCHIADDEB`, `ADDEBCON` (I12b), che useranno la stessa sezione per le condizioni di pagamento.
+
+FORME PRESUNTE (nessun `.bak`; T0 le conferma): prezzo it-IT con virgola decimale, `TIPOPROVV` `1`/`2`, `GRUPPO` e
+`CATADD`/`CENTROCR`/`CATSTAT1`/`CATSTAT2` come testi o codici da tradurre per corrispondenza, `C4` con `§`, `C1`/`C2` appunti.
+
 ### Regole di trasformazione (I4)
 
 - **Duplicati segnalati, mai fusi in silenzio**: `DITTA_DUPLICATA` (stessa P.IVA o CF), `TARGA_DUPLICATA`,
@@ -222,7 +264,12 @@ La scrive l'operatore; viaggia col pacchetto; la sua impronta identifica la scel
   "registri":    [{ "legacy": "REG1", "registroId": "<uuid>" }],
   "unitaLocali": [{ "legacy": "X1.1", "sedeId": "<uuid>", "unitaLocaleId": "<uuid>|null" }],
   "causali":     [{ "oper": "10", "causale": "INGRESSO_ESTERNO", "verso": "CARICO", "confermata": true }],
-  "agganci":     [{ "partitaIva": "<11 cifre>", "dittaId": "<uuid>" }]
+  "agganci":     [{ "partitaIva": "<11 cifre>", "dittaId": "<uuid>" }],
+  "addebiti": {
+    "codiciIva":           [{ "legacy": "22", "codice": "22" }],
+    "condizioniPagamento": [{ "legacy": "BB30", "codice": "BB30" }],
+    "codifiche":           [{ "genere": "GRUPPO", "legacy": "SERVIZI", "codice": "001" }]
+  }
 }
 ```
 
@@ -231,6 +278,10 @@ La scrive l'operatore; viaggia col pacchetto; la sua impronta identifica la scel
 - `causali`: `OPER` -> causale F2-5 (`causali_registro`) con il verso. Le corrispondenze `dedotta` di
   `oper.ts` vanno confermate una per una: finche' `confermata` e' `false`, `--verifica` segnala un bloccante.
 - `agganci`: ditta gia' presente in WasteFlow (P.IVA uguale): si usa l'id esistente, non si inserisce.
+- `addebiti` (facoltativa, I12a): corrispondenze per il catalogo addebiti verso codici GIA' presenti in azienda: `codiciIva`
+  (`codici_iva.codice`), `condizioniPagamento` (`condizioni_pagamento.codice`), `codifiche` (`genere` fra `GRUPPO`,
+  `CATEGORIA`, `CATEGORIA_STATISTICA_1`, `CATEGORIA_STATISTICA_2`, `CENTRO_RICAVO`; `codice` a 1-3 cifre, riempito a tre).
+  Senza la sezione la chiave non compare e l'impronta della mappa non cambia.
 - `tenantId` lega la mappa a UNA azienda: con `--tenant` diverso `migrazione:carica` (anche `--verifica`) esce 2 con `BLOCCANTE TENANT_DIVERSO` senza leggere nulla dell'altra azienda.
 - La data di taglio e' `AAAA-MM-GG` e deve cadere nell'anno della mappa.
 
@@ -295,3 +346,48 @@ di `--verifica` (tenant della mappa, riferimenti della mappa, collisioni con dit
 duplicati di P.IVA o codice fiscale dentro il pacchetto `DUPLICATO_NEL_PACCHETTO`): con un
 bloccante esce 2 senza lotto. `prepara` scarta le righe CLIFOR che condividono P.IVA o codice
 fiscale con una gia' scritta (`DITTA_DUPLICATA`).
+
+### Ambito `ARCHIVIO` (I11): anni precedenti al taglio, sola consultazione
+
+`migrazione:prepara --archivio [--documenti <cartella>]` prepara, da uno staging di un anno PRECEDENTE al
+taglio, un pacchetto che non crea nulla di vivo: niente anagrafiche, FIR, registro o giacenze. Si carica con
+`migrazione:carica --ambito ARCHIVIO` (nessun `--operatore`) e finisce in tre tabelle insert-only
+(`archivi_importati`, `righe_archivio_importato`, `documenti_archivio_importato`). La mappa dell'anno puo'
+avere `registri`, `unitaLocali`, `causali` e `agganci` vuoti.
+
+Una fase per tabella sorgente, nome del file `archivio-<fase>.jsonl`:
+
+| Fase | Tabella sorgente | Chiave (`cod`) |
+|---|---|---|
+| `movimenti` | `MOVIMENTI` | `COD` |
+| `formulari` | `FORMULARI` | `COD` |
+| `ren-registrazioni` | `RENregistrazioni` | `REGISTRO\|PROTOCOLLO` |
+| `giacenze-fine-anno` | `MOVIMENTI` + `[GIACENZE RIFIUTI]` | `magazzino\|CER 6 cifre\|stato fisico o -`, al 31/12 |
+| `mudaz`, `mudterzi` | `MUDAZ`, `MUDTERZI` (database MUD, `estrai --database-mud`) | `COD` |
+| `documenti` | file del cliente | impronta SHA-256 |
+
+Record di riga: `{ tabella, cod, data, protocollo, registro, cer, causale, quantitaKg, controparte, dati }`.
+`dati.campi` ha tutte le colonne non vuote del gestionale precedente; per `MOVIMENTI` e `FORMULARI`
+`dati.decodificato` e' il record decodificato e `dati.scarto` il motivo per cui il decodificatore non
+l'ha interpretato (la riga entra lo stesso: l'archivio e' una copia). Si escludono, contandole nel
+rapporto, solo le righe senza chiave o con chiave ripetuta (la prima vince).
+
+Record di documento: `{ tipo (MUD_TELEMATICO|RICEVUTA|ALTRO), annoRiferimento, nomeFile, mime, dimensione,
+sha256, contenutoBase64 }`. I byte sono quelli del file del cliente (mai ricostruiti); il server ricalcola
+impronta e dimensione. Tetto di 20 MB per file, mime `application/pdf|xml`, `text/xml`, `application/zip`,
+`text/plain`.
+
+Lo stesso anno gia' caricato con un pacchetto diverso (impronta del manifest diversa) e' un bloccante di
+`--verifica`: l'archivio e' insert-only, un contenuto diverso si carica solo dopo l'annullamento del
+lotto (I10). Lo stesso pacchetto e' una riesecuzione e salta cio' che c'e' gia'.
+
+Dal database: `GET /archivio-importato/anni`, `.../:archivioId/righe` (ricerca per CER, data, protocollo,
+controparte), `.../righe/:id`, `.../:archivioId/documenti`, `.../documenti/:id/contenuto` e
+`.../:archivioId/pacchetto` (ZIP: `csv/<fase>.csv` con separatore `;`, `registro/registro-<anno>-parte-NN.pdf`,
+`documenti/...` e `manifest.json` con SHA-256 e dimensione di ogni file e l'impronta del pacchetto caricato).
+Solo GET, ruoli ADMIN e OPERATOR (e il super admin con un'azienda selezionata), modulo `registro`.
+
+Limiti e note dell'ARCHIVIO (dopo la review finale):
+- **Anno precedente al taglio**: `prepara --archivio` rifiuta una mappa con `<anno>-12-31` dopo `dataTaglio`; `--verifica` lo rende bloccante (`ARCHIVIO_ANNO_VIVO`) insieme a un lotto non ARCHIVIO e non ANNULLATO dello stesso archivio d'origine. Con taglio al 31/12 l'anno del taglio e' archiviabile.
+- **Esportazione**: tetto di 50.000 righe e 100 MB di documenti per ZIP (413 oltre). Letture a lotti con paginazione keyset su `cod`, ognuna in una transazione breve; CSV in ordine di `cod`; PDF a parti da 1.000 righe, generate cedendo il thread fra una parte e l'altra. Lo ZIP e' costruito in memoria (stima 100-300 MB di heap al tetto); oltre il tetto serve uno streaming, pezzo a parte.
+- **Dati personali**: `dati.campi` conserva tutte le colonne non vuote del gestionale precedente, quindi anche eventuali nominativi e note di persone fisiche (autisti, legali rappresentanti). E' una copia d'archivio, coerente col piano; va citato nel DPA. La redazione delle colonne sensibili resta all'estrazione.

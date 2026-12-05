@@ -943,6 +943,7 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       'addebiti_tenant_id_centro_ricavo_id_idx',
       'addebiti_tenant_id_codice_iva_id_idx',
       'addebiti_tenant_id_codice_key',
+      'addebiti_tenant_import_legacy_key',
       'addebiti_tenant_id_gruppo_id_idx',
       'addebiti_tenant_id_idx',
       'allegati_elenco_addebiti_elenco_id_posizione_key',
@@ -989,6 +990,7 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       'addebiti_centro_ricavo_fkey',
       'addebiti_codice_iva_fkey',
       'addebiti_gruppo_fkey',
+      'addebiti_lotto_import_fkey',
       'addebiti_tenant_id_fkey',
       'allegati_elenco_addebiti_elenco_fkey',
       'allegati_elenco_addebiti_tenant_id_fkey',
@@ -1050,10 +1052,10 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
         TABELLE_LISTINO
       )
       expect(r.map(x => x.indexname)).toEqual([...indiciAttesi].sort())
-      // Nessun indice parziale sulle tabelle del listino.
+      // Nessun indice parziale sulle tabelle del listino, salvo l'unico della provenienza dell'import (I12a): `(tenant, legacy_key)` solo per le righe importate.
       const parziali = await owner.$queryRawUnsafe<{ indexname: string }[]>(
         `SELECT indexname FROM pg_indexes
-         WHERE schemaname = 'public' AND indexdef LIKE '% WHERE %' AND tablename = ANY($1::text[])`,
+         WHERE schemaname = 'public' AND indexdef LIKE '% WHERE %' AND indexname <> 'addebiti_tenant_import_legacy_key' AND tablename = ANY($1::text[])`,
         TABELLE_LISTINO
       )
       expect(parziali).toEqual([])

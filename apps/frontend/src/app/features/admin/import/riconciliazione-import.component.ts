@@ -7,9 +7,13 @@ import { ButtonModule } from 'primeng/button'
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import {
+  AnteprimaAnnullamento,
+  AnteprimaSblocco,
   CampioneRiga,
   ConfrontoRiconciliazione,
   EsitoCampione,
+  LottoDelRapporto,
+  LottoFallito,
   RapportoRiconciliazione,
   RiconciliazioneImportService,
   RiepilogoRapporto,
@@ -20,6 +24,20 @@ import {
 const RUOLI_AMMESSI = ['SUPER_ADMIN']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MOTIVO_MINIMO = 5
+/** Il motivo dell'annullamento di un lotto finisce nella traccia: da 10 a 500 caratteri. */
+const MOTIVO_ANNULLAMENTO_MINIMO = 10
+const MOTIVO_ANNULLAMENTO_MASSIMO = 500
+/** Gli ambiti che portano movimenti o FIR: solo per questi lotti c'e' un invio da sbloccare. */
+/**
+ * Scaglioni del D.M. 59/2023 come SUGGERIMENTO per la data d'inizio dell'obbligo: da confermare col consulente
+ * dell'azienda (conta la data d'iscrizione effettiva). Non c'e' un default: la data la sceglie il SUPER_ADMIN.
+ */
+export const SCAGLIONI_OBBLIGO: ReadonlyArray<{ etichetta: string; data: string }> = [
+  { etichetta: '1° scaglione (oltre 50 dipendenti, gestori): 13/02/2025', data: '2025-02-13' },
+  { etichetta: '2° scaglione (11-50 dipendenti): 14/08/2025', data: '2025-08-14' },
+  { etichetta: '3° scaglione (fino a 10 dipendenti): 13/02/2026', data: '2026-02-13' },
+]
+const AMBITI_SBLOCCABILI: ReadonlyArray<LottoDelRapporto['ambito']> = ['REGISTRO', 'FIR']
 
 const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
   OK: 'Coincide',
@@ -38,6 +56,15 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
  * 2. La chiusura chiede una conferma in due passaggi e invia la versione letta: se nel frattempo il
  *    rapporto e' cambiato il backend risponde 409 e la pagina lo rilegge.
  * 3. Una differenza si accetta solo con un motivo (minimo 5 caratteri) e crea una versione nuova.
+ *
+ * SBLOCCO DELL'INVIO (I9): a rapporto chiuso, per ogni lotto di registro o FIR. «Sblocca l'invio» e'
+ * sempre mostrato e disabilitato con la ragione scritta se manca il verbale firmato. Due passaggi: il
+ * primo mostra l'anteprima (conteggi per esito), il secondo, con la conferma esplicita, sblocca. Lo
+ * sblocco non invia nulla: i movimenti in coda partono solo col giro di trasmissione del registro.
+ *
+ * ANNULLAMENTO DEL LOTTO (I10): per ogni lotto `COMPLETATO` non sbloccato. Due passaggi: il primo chiede il
+ * motivo e mostra l'anteprima (righe che cancellerebbe, o le dipendenze che lo impediscono), il secondo, con
+ * la conferma esplicita, annulla. Un lotto sbloccato non si annulla (lo sblocco non si disfa).
  */
 @Component({
   selector: 'app-riconciliazione-import',
@@ -100,6 +127,99 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
         <p *ngIf="errore()" class="mt-3" role="alert" data-testid="riconciliazione-errore">
           {{ errore() }}
         </p>
+
+        <ng-template #boxAnnulla let-l>
+          <ng-container *ngIf="annullamentoInCorso()?.lotto?.id === l.id">
+            <div *ngIf="annullamentoInCorso() as c" data-testid="annulla-box">
+              <label for="annulla-motivo"><strong>Motivo dell'annullamento</strong></label>
+              <textarea
+                id="annulla-motivo"
+                class="p-inputtext w-full"
+                rows="2"
+                maxlength="500"
+                [ngModel]="c.motivo"
+                (ngModelChange)="impostaMotivoAnnullamento($event)"
+                data-testid="annulla-motivo"
+              ></textarea>
+              <p class="text-secondary">
+                Da {{ motivoAnnullamentoMinimo }} a {{ motivoAnnullamentoMassimo }} caratteri:
+                finisce nella traccia.
+              </p>
+              <p-button
+                label="Controlla cosa cancella"
+                icon="pi pi-search"
+                [disabled]="!motivoAnnullamentoValido()"
+                (onClick)="controllaAnnullamento()"
+                data-testid="annulla-controlla"
+              ></p-button>
+              <p-button
+                label="Chiudi"
+                [text]="true"
+                (onClick)="chiudiAnnullamento()"
+                data-testid="annulla-chiudi"
+              ></p-button>
+              <div *ngIf="c.dipendenze as dip" data-testid="annulla-dipendenze">
+                <p>
+                  Il lotto non si puo annullare: qualcosa dipende dalle sue righe. Eliminare prima
+                  le dipendenze, oppure lasciare il lotto cosi.
+                </p>
+                <ul>
+                  <li *ngFor="let d of dipendenzeElenco(dip)">
+                    {{ etichettaCategoria(d.categoria) }}: {{ d.n }}
+                  </li>
+                </ul>
+              </div>
+              <div *ngIf="c.anteprima as a" data-testid="annulla-conferma-box">
+                <p>L'annullamento cancella le righe importate di questo lotto e non si annulla:</p>
+                <ul>
+                  <li *ngFor="let d of dipendenzeElenco(a.cancellate)">
+                    {{ etichettaCategoria(d.categoria) }}: {{ d.n }}
+                  </li>
+                </ul>
+                <p-button
+                  label="Conferma l'annullamento"
+                  icon="pi pi-check"
+                  severity="danger"
+                  [disabled]="annullamentoInviato()"
+                  (onClick)="confermaAnnullamento()"
+                  data-testid="annulla-conferma"
+                ></p-button>
+              </div>
+            </div>
+          </ng-container>
+        </ng-template>
+
+        <section
+          *ngIf="falliti() as lf"
+          [hidden]="lf.length === 0"
+          class="surface-card mt-4"
+          data-testid="falliti-sezione"
+        >
+          <h2>Lotti falliti</h2>
+          <p class="text-secondary">
+            Un lotto fallito lascia righe parziali (bloccate all'invio) e non sta in nessun
+            rapporto: si annulla da qui, con gli stessi due passaggi, e poi si ricarica il
+            pacchetto.
+          </p>
+          <ul class="list-none p-0">
+            <li *ngFor="let l of lf" class="py-2" [attr.data-testid]="'falliti-riga-' + l.id">
+              <span>Lotto {{ etichettaAmbito(l.ambito) }} {{ l.archivio }} — {{ l.stato }}</span>
+              <span *ngIf="l.errore" class="text-secondary"> ({{ l.errore }})</span>
+              <p-button
+                *ngIf="annullabile(l.ambito) && annullamentoInCorso()?.lotto?.id !== l.id"
+                label="Annulla il lotto"
+                icon="pi pi-trash"
+                severity="danger"
+                [outlined]="true"
+                (onClick)="apriAnnullamento(l)"
+                [attr.data-testid]="'annulla-avvia-' + l.id"
+              ></p-button>
+              <ng-container
+                *ngTemplateOutlet="boxAnnulla; context: { $implicit: l }"
+              ></ng-container>
+            </li>
+          </ul>
+        </section>
 
         <section
           *ngIf="elenco() as righe"
@@ -274,6 +394,148 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
               </ng-container>
             </div>
           </section>
+
+          <section
+            *ngIf="r.stato === 'CHIUSO'"
+            class="surface-card mt-4"
+            data-testid="sblocco-sezione"
+          >
+            <h3>Sblocco dell'invio a RENTRI</h3>
+            <p class="text-secondary">
+              Lo sblocco decide cosa fare di ogni riga importata: gia presente su RENTRI (non parte
+              mai), in coda se la data e dall'inizio dell'obbligo dell'azienda, oppure fuori
+              obbligo. Non invia nulla: le righe in coda nascono ferme, il giro periodico non le
+              prende, e partono solo quando le scegli con «Trasmetti ora» nel registro (una per una,
+              oppure tutte con «Trasmetti gli importati fermi») e con l'interruttore degli invii
+              acceso. Finché restano ferme contano nel termine di trasmissione e il registro non si
+              chiude.
+            </p>
+            <div class="flex align-items-center gap-2 flex-wrap" data-testid="sblocco-obbligo">
+              <label for="obbligo-dal"><strong>Obbligo RENTRI dal</strong></label>
+              <input
+                id="obbligo-dal"
+                type="date"
+                class="p-inputtext"
+                [ngModel]="obbligoDaImpostare() ?? r.obbligoRegistroRentriDal ?? ''"
+                (ngModelChange)="obbligoDaImpostare.set($event || null)"
+                data-testid="sblocco-obbligo-data"
+              />
+              <select
+                class="p-inputtext"
+                (change)="scegliScaglione($any($event.target).value)"
+                data-testid="sblocco-obbligo-scaglione"
+              >
+                <option value="">Scaglione suggerito...</option>
+                <option *ngFor="let sc of scaglioni" [value]="sc.data">{{ sc.etichetta }}</option>
+              </select>
+              <p-button
+                label="Salva data"
+                [text]="true"
+                [disabled]="!obbligoDaImpostare()"
+                (onClick)="salvaObbligo()"
+                data-testid="sblocco-obbligo-salva"
+              ></p-button>
+            </div>
+            <p *ngIf="motivoBloccoSblocco(r) as m" data-testid="sblocco-motivo-blocco">{{ m }}</p>
+            <p *ngIf="lottiSbloccabili(r).length === 0">
+              Nessun lotto di registro o FIR in questo rapporto.
+            </p>
+            <ul class="list-none p-0">
+              <li *ngFor="let l of lottiSbloccabili(r)" class="py-2">
+                <span
+                  >Lotto {{ l.ambito === 'FIR' ? 'FIR' : 'registro' }} {{ l.archivio }} —
+                  {{ l.stato }}</span
+                >
+                <p *ngIf="l.sblocco as s" class="mt-1" [attr.data-testid]="'sblocco-fatto-' + l.id">
+                  Invio sbloccato il {{ s.sbloccatoIl | date: 'dd/MM/yyyy HH:mm' }}:
+                  {{ s.giaSuRentri }} gia su RENTRI, {{ s.daTrasmettere }} in coda,
+                  {{ s.nonTrasmissibili }} fuori obbligo, {{ s.firSbloccati }} FIR sbloccati.
+                </p>
+                <ng-container *ngIf="!l.sblocco">
+                  <p-button
+                    *ngIf="sbloccoInCorso()?.lotto?.id !== l.id"
+                    label="Sblocca l'invio"
+                    icon="pi pi-lock-open"
+                    [disabled]="!!motivoBloccoSblocco(r) || l.stato !== 'COMPLETATO'"
+                    (onClick)="avviaSblocco(l)"
+                    [attr.data-testid]="'sblocco-avvia-' + l.id"
+                  ></p-button>
+                  <div
+                    *ngIf="sbloccoInCorso() as c"
+                    [hidden]="c.lotto.id !== l.id"
+                    data-testid="sblocco-conferma-box"
+                  >
+                    <p>
+                      Lo sblocco di questo lotto non si annulla. Obbligo RENTRI dal
+                      {{ c.anteprima.obbligoDal }} (impostazione dell'azienda):
+                      {{ c.anteprima.giaSuRentri }} righe gia su RENTRI (restano bloccate e non
+                      partono mai), <strong>{{ c.anteprima.daTrasmettere }}</strong> in coda ma
+                      ferme finche non le scegli con «Trasmetti ora» nel registro,
+                      {{ c.anteprima.nonTrasmissibili }} fuori obbligo (data precedente),
+                      {{ c.anteprima.firSbloccati }} FIR sbloccati. Nessun invio parte ora.
+                    </p>
+                    <div class="flex align-items-center gap-2">
+                      <p-button
+                        label="Conferma lo sblocco"
+                        icon="pi pi-check"
+                        severity="danger"
+                        [disabled]="sbloccoInviato()"
+                        (onClick)="confermaSblocco()"
+                        data-testid="sblocco-conferma"
+                      ></p-button>
+                      <p-button
+                        label="Annulla"
+                        [text]="true"
+                        (onClick)="annullaSblocco()"
+                        data-testid="sblocco-annulla"
+                      ></p-button>
+                    </div>
+                  </div>
+                </ng-container>
+              </li>
+            </ul>
+          </section>
+
+          <section
+            *ngIf="r.lotti.length > 0"
+            class="surface-card mt-4"
+            data-testid="annulla-sezione"
+          >
+            <h3>Annullamento di un lotto</h3>
+            <p class="text-secondary">
+              Se un lotto e sbagliato si puo annullare prima dello sblocco dell'invio: le righe
+              importate si cancellano e il lotto resta «Annullato». Si annulla solo se nulla dipende
+              dal lotto (correzioni, legami, abbinamenti, ricopie, FIR usati altrove). Poi si
+              ricarica il pacchetto: nasce un lotto nuovo con le stesse chiavi.
+            </p>
+            <ul class="list-none p-0">
+              <li
+                *ngFor="let l of r.lotti"
+                class="py-2"
+                [attr.data-testid]="'annulla-riga-' + l.id"
+              >
+                <span>Lotto {{ etichettaAmbito(l.ambito) }} {{ l.archivio }} — {{ l.stato }}</span>
+                <p *ngIf="l.stato === 'ANNULLATO'" class="mt-1">
+                  Annullato: le righe importate sono state cancellate.
+                </p>
+                <p *ngIf="l.sblocco" class="mt-1">Invio sbloccato: il lotto non si annulla.</p>
+                <ng-container *ngIf="l.stato === 'COMPLETATO' && !l.sblocco">
+                  <p-button
+                    *ngIf="annullabile(l.ambito) && annullamentoInCorso()?.lotto?.id !== l.id"
+                    label="Annulla il lotto"
+                    icon="pi pi-trash"
+                    severity="danger"
+                    [outlined]="true"
+                    (onClick)="apriAnnullamento(l)"
+                    [attr.data-testid]="'annulla-avvia-' + l.id"
+                  ></p-button>
+                  <ng-container
+                    *ngTemplateOutlet="boxAnnulla; context: { $implicit: l }"
+                  ></ng-container>
+                </ng-container>
+              </li>
+            </ul>
+          </section>
         </ng-container>
       </ng-container>
     </div>
@@ -288,7 +550,33 @@ export class RiconciliazioneImportComponent {
   readonly elenco = signal<RiepilogoRapporto[] | null>(null)
   readonly rapporto = signal<RapportoRiconciliazione | null>(null)
   readonly errore = signal<string | null>(null)
+  /** Lotti FALLITO dell'azienda (I10): fuori dai rapporti, si annullano da una sezione propria. */
+  readonly falliti = signal<LottoFallito[] | null>(null)
   readonly confermaChiusura = signal(false)
+  /** Secondo passaggio dello sblocco: il lotto e l'anteprima che l'operatore sta guardando. */
+  /** Doppio clic: dopo il primo POST di sblocco il pulsante resta disabilitato fino alla risposta. */
+  readonly sbloccoInviato = signal(false)
+  /** Data d'inizio dell'obbligo digitata e non ancora salvata. */
+  readonly obbligoDaImpostare = signal<string | null>(null)
+  readonly scaglioni = SCAGLIONI_OBBLIGO
+  readonly sbloccoInCorso = signal<{ lotto: LottoDelRapporto; anteprima: AnteprimaSblocco } | null>(
+    null
+  )
+  readonly motivoAnnullamentoMinimo = MOTIVO_ANNULLAMENTO_MINIMO
+  readonly motivoAnnullamentoMassimo = MOTIVO_ANNULLAMENTO_MASSIMO
+  /** Doppio clic: dopo il primo POST di annullamento il pulsante resta disabilitato fino alla risposta. */
+  readonly annullamentoInviato = signal(false)
+  /**
+   * Annullamento di un lotto in corso: il lotto, il motivo digitato, e dopo il controllo o l'anteprima
+   * (righe che cancellerebbe) o le dipendenze che lo impediscono. Se il motivo cambia dopo l'anteprima,
+   * l'anteprima decade: si ricontrolla prima di confermare.
+   */
+  readonly annullamentoInCorso = signal<{
+    lotto: LottoDelRapporto | LottoFallito
+    motivo: string
+    anteprima: AnteprimaAnnullamento | null
+    dipendenze: Record<string, number> | null
+  } | null>(null)
   private readonly motivi = signal<Record<string, string>>({})
 
   readonly autorizzato = computed(() => {
@@ -311,6 +599,88 @@ export class RiconciliazioneImportComponent {
       ragioni.push(`${v.campioniNonCorrispondono} campioni non corrispondenti (da correggere)`)
     return ragioni.length > 0 ? `Non si puo chiudere: ${ragioni.join(', ')}.` : null
   })
+
+  /** I lotti del rapporto che portano movimenti o FIR (gli altri non hanno un invio da sbloccare). */
+  lottiSbloccabili(r: RapportoRiconciliazione): LottoDelRapporto[] {
+    return r.lotti.filter(l => AMBITI_SBLOCCABILI.includes(l.ambito))
+  }
+
+  /** Perche' lo sblocco e' disabilitato, o `null` se si puo' sbloccare (rapporto chiuso e verbale della versione). */
+  motivoBloccoSblocco(r: RapportoRiconciliazione): string | null {
+    if (r.stato !== 'CHIUSO') return 'Il rapporto non e chiuso.'
+    if (!r.verbali.some(v => v.versioneRapporto === r.versione))
+      return 'Manca il verbale firmato dal cliente: caricalo sul rapporto prima di sbloccare.'
+    if (!r.obbligoRegistroRentriDal)
+      return "Manca la data d'inizio dell'obbligo RENTRI dell'azienda: impostala qui sopra prima di sbloccare."
+    return null
+  }
+
+  etichettaAmbito(a: LottoDelRapporto['ambito']): string {
+    switch (a) {
+      case 'FIR':
+        return 'FIR'
+      case 'REGISTRO':
+        return 'registro'
+      case 'GIACENZE':
+        return 'giacenze'
+      case 'ADDEBITI':
+        return 'addebiti'
+      case 'ARCHIVIO':
+        return 'archivio'
+      default:
+        return 'anagrafiche'
+    }
+  }
+
+  /** I lotti ADDEBITI e ARCHIVIO non hanno ancora un annullamento: la funzione del database li rifiuta. */
+  annullabile(a: LottoDelRapporto['ambito']): boolean {
+    return a !== 'ADDEBITI' && a !== 'ARCHIVIO'
+  }
+
+  /** Categoria -> conteggio, in ordine alfabetico, solo i conteggi positivi. */
+  dipendenzeElenco(m: Record<string, number>): Array<{ categoria: string; n: number }> {
+    return Object.entries(m)
+      .filter(([, n]) => n > 0)
+      .map(([categoria, n]) => ({ categoria, n }))
+      .sort((a, b) => a.categoria.localeCompare(b.categoria))
+  }
+
+  /** Categorie delle dipendenze in italiano; una categoria sconosciuta si mostra com'e'. */
+  etichettaCategoria(chiave: string): string {
+    const fisse: Record<string, string> = {
+      correzioni: 'correzioni (rettifiche e annullamenti dei movimenti)',
+      legami: 'legami commerciali',
+      abbinamenti: 'abbinamenti carico-scarico',
+      ricopie: 'ricopie di FIR nel registro',
+      fir_collegati: 'movimenti di altri lotti collegati a FIR del lotto',
+      altri_lotti: 'righe di altri lotti che puntano a questo lotto',
+      giacenze_usate: 'giacenze iniziali gia consumate da scarichi',
+      waste_movements: 'movimenti',
+      firs: 'FIR',
+      ditte: 'ditte',
+      sedi_ditte: 'sedi',
+      produttori: 'produttori',
+      trasportatori: 'trasportatori',
+      destinatari: 'destinatari',
+      automezzi: 'automezzi',
+      giacenze_iniziali: 'giacenze iniziali',
+      movimenti_trasmissione_rentri: 'righe di trasmissione RENTRI',
+      righe_documento_fattura: 'righe di fattura',
+      activity_logs: 'registro delle attivita (audit)',
+      fir_transporters: 'tratte dei FIR',
+      rentri_numeri_vidimati: 'numeri FIR vidimati',
+      clienti: 'clienti',
+    }
+    const [base, tabella] = chiave.split(':')
+    if (base === 'non_importati' && tabella)
+      return `record non importati: ${fisse[tabella] ?? tabella}`
+    return fisse[chiave] ?? chiave
+  }
+
+  motivoAnnullamentoValido(): boolean {
+    const m = (this.annullamentoInCorso()?.motivo ?? '').trim()
+    return m.length >= MOTIVO_ANNULLAMENTO_MINIMO && m.length <= MOTIVO_ANNULLAMENTO_MASSIMO
+  }
 
   etichettaConfronto(e: ConfrontoRiconciliazione['esito']): string {
     return ETICHETTA_CONFRONTO[e]
@@ -339,9 +709,17 @@ export class RiconciliazioneImportComponent {
   caricaElenco(): void {
     this.errore.set(null)
     this.rapporto.set(null)
+    this.caricaFalliti()
     this.servizio.elenca(this.tenantId()).subscribe({
       next: righe => this.elenco.set(righe),
       error: e => this.errore.set(this.messaggio(e)),
+    })
+  }
+
+  private caricaFalliti(): void {
+    this.servizio.lottiFalliti(this.tenantId()).subscribe({
+      next: lotti => this.falliti.set(lotti),
+      error: () => this.falliti.set(null),
     })
   }
 
@@ -352,6 +730,8 @@ export class RiconciliazioneImportComponent {
   private rileggi(radiceId: string): void {
     this.errore.set(null)
     this.confermaChiusura.set(false)
+    this.sbloccoInCorso.set(null)
+    this.annullamentoInCorso.set(null)
     this.servizio.leggi(this.tenantId(), radiceId).subscribe({
       next: r => {
         this.rapporto.set(r)
@@ -401,10 +781,144 @@ export class RiconciliazioneImportComponent {
     })
   }
 
+  /** Primo passaggio: i conteggi che lo sblocco produrrebbe. Non cambia nulla. */
+  avviaSblocco(lotto: LottoDelRapporto): void {
+    const r = this.rapporto()
+    if (!r || this.motivoBloccoSblocco(r)) return
+    this.errore.set(null)
+    this.servizio.anteprimaSblocco(this.tenantId(), lotto.id, r.radiceId, r.versione).subscribe({
+      next: anteprima => this.sbloccoInCorso.set({ lotto, anteprima }),
+      error: e => this.gestisciErrore(e, r.radiceId),
+    })
+  }
+
+  scegliScaglione(data: string): void {
+    if (data) this.obbligoDaImpostare.set(data)
+  }
+
+  salvaObbligo(): void {
+    const r = this.rapporto()
+    const data = this.obbligoDaImpostare()
+    if (!r || !data) return
+    this.servizio.impostaObbligo(this.tenantId(), data).subscribe({
+      next: () => {
+        this.obbligoDaImpostare.set(null)
+        this.toast.success("Data d'inizio dell'obbligo salvata")
+        this.rileggi(r.radiceId)
+      },
+      error: e => this.errore.set(this.messaggio(e)),
+    })
+  }
+
+  apriAnnullamento(lotto: LottoDelRapporto | LottoFallito): void {
+    this.errore.set(null)
+    this.annullamentoInCorso.set({ lotto, motivo: '', anteprima: null, dipendenze: null })
+  }
+
+  impostaMotivoAnnullamento(testo: string): void {
+    this.annullamentoInCorso.update(c =>
+      c ? { ...c, motivo: testo, anteprima: null, dipendenze: null } : c
+    )
+  }
+
+  chiudiAnnullamento(): void {
+    this.annullamentoInCorso.set(null)
+  }
+
+  /** Primo passaggio: le righe che l'annullamento cancellerebbe, o le dipendenze. Non cambia nulla. */
+  controllaAnnullamento(): void {
+    const c = this.annullamentoInCorso()
+    if (!c || !this.motivoAnnullamentoValido()) return
+    this.errore.set(null)
+    const motivo = c.motivo.trim()
+    this.servizio.anteprimaAnnullamento(this.tenantId(), c.lotto.id, motivo).subscribe({
+      next: anteprima =>
+        this.annullamentoInCorso.update(x =>
+          x && x.lotto.id === c.lotto.id ? { ...x, anteprima, dipendenze: null } : x
+        ),
+      error: e => this.gestisciErroreAnnullamento(e, c.lotto),
+    })
+  }
+
+  /** Secondo passaggio: la conferma esplicita parte solo da qui, e solo dopo un'anteprima per QUEL motivo. */
+  confermaAnnullamento(): void {
+    const c = this.annullamentoInCorso()
+    const r = this.rapporto()
+    if (!c || !c.anteprima || !this.motivoAnnullamentoValido() || this.annullamentoInviato()) return
+    this.annullamentoInviato.set(true)
+    this.servizio.annullaLotto(this.tenantId(), c.lotto.id, c.motivo.trim(), true).subscribe({
+      next: () => {
+        this.annullamentoInviato.set(false)
+        this.annullamentoInCorso.set(null)
+        this.toast.success(
+          'Lotto annullato: le righe importate sono state cancellate. Puoi ricaricare il pacchetto'
+        )
+        this.caricaFalliti()
+        if (r) this.rileggi(r.radiceId)
+      },
+      error: e => {
+        this.annullamentoInviato.set(false)
+        this.gestisciErroreAnnullamento(e, c.lotto)
+      },
+    })
+  }
+
+  /** 409 con dipendenze: si elencano. 409 di lotto sbloccato o gia annullato: si rilegge. Il resto: il messaggio. */
+  private gestisciErroreAnnullamento(e: unknown, lotto: LottoDelRapporto | LottoFallito): void {
+    const r = this.rapporto()
+    if (e instanceof HttpErrorResponse && e.status === 409) {
+      const corpo = (e.error ?? {}) as {
+        codice?: string
+        message?: string
+        dipendenze?: Record<string, number>
+      }
+      if (corpo.codice === 'LOTTO_CON_DIPENDENZE') {
+        this.annullamentoInCorso.update(x =>
+          x && x.lotto.id === lotto.id
+            ? { ...x, anteprima: null, dipendenze: corpo.dipendenze ?? {} }
+            : x
+        )
+        return
+      }
+      this.caricaFalliti()
+      if (r) this.rileggi(r.radiceId)
+      this.errore.set(corpo.message ?? 'Il lotto e cambiato: ricaricato, ricontrolla.')
+      return
+    }
+    this.errore.set(this.messaggio(e))
+  }
+
+  annullaSblocco(): void {
+    this.sbloccoInCorso.set(null)
+  }
+
+  /** Secondo passaggio: la conferma esplicita parte solo da qui, mai dal primo clic. */
+  confermaSblocco(): void {
+    const r = this.rapporto()
+    const corso = this.sbloccoInCorso()
+    if (!r || !corso || this.motivoBloccoSblocco(r) || this.sbloccoInviato()) return
+    this.sbloccoInviato.set(true)
+    this.servizio.sblocca(this.tenantId(), corso.lotto.id, r.radiceId, r.versione, true).subscribe({
+      next: () => {
+        this.sbloccoInviato.set(false)
+        this.sbloccoInCorso.set(null)
+        this.toast.success(
+          "Invio sbloccato: le righe in coda restano ferme finche' non le scegli con «Trasmetti ora» nel registro"
+        )
+        this.rileggi(r.radiceId)
+      },
+      error: e => {
+        this.sbloccoInviato.set(false)
+        this.gestisciErrore(e, r.radiceId)
+      },
+    })
+  }
+
   private dopoModifica(nuovo: RapportoRiconciliazione, messaggio: string): void {
     this.rapporto.set(nuovo)
     this.motivi.set({})
     this.confermaChiusura.set(false)
+    this.sbloccoInCorso.set(null)
     this.toast.success(messaggio)
   }
 

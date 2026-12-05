@@ -119,6 +119,11 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['registro'],
     motivo: 'Causali del registro cronologico',
   },
+  // archivio degli anni precedenti dell'import (I11)
+  'api/archivio-importato/archivio-importato.controller.ts': {
+    chiavi: ['registro'],
+    motivo: "Archivio degli anni precedenti al taglio (sola consultazione): e' il registro storico",
+  },
   // mud
   'api/mud/mud.controller.ts': { chiavi: ['mud'], motivo: 'Dichiarazione MUD' },
   'api/comunicazioni/comunicazioni.controller.ts': {
@@ -332,8 +337,11 @@ export const BASE: Record<string, string> = {
   'api/me/me-features.controller.ts': 'Dice al frontend quali moduli sono attivi',
   'api/me/membership.controller.ts': "Appartenenza dell'utente alle aziende e selezione azienda",
   'api/admin/access-request-admin.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
+  'api/admin/annullamento-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/audit-piattaforma.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/riconciliazione-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
+  'api/admin/obbligo-rentri-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
+  'api/admin/sblocco-import.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/system-health.controller.ts': 'Amministrazione di piattaforma (SUPER_ADMIN)',
   'api/admin/tenant.controller.ts': 'Gestione delle aziende e dei loro moduli (SUPER_ADMIN)',
   'api/admin/user-admin.controller.ts': 'Gestione utenti',

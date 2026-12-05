@@ -13,7 +13,11 @@ import { destinazioneAmmessa } from './destinazione'
  *
  *   WASTEFLOW_MSSQL_PASSWORD=... npm run estrai -- \
  *     --server 127.0.0.1 --porta 14339 --database WW00012026 --utente lettore \
- *     --out ~/staging-legacy [--fidati-del-certificato]
+ *     --out ~/staging-legacy [--database-mud ww0001MU26] [--fidati-del-certificato]
+ *
+ * `--database-mud` (archivio degli anni precedenti, I11): il database MUD separato `ww<ditta>MU<aa>`
+ * della stessa ditta e anno, ripristinato sullo stesso server con lo stesso login di sola lettura.
+ * Da li si leggono `MUDAZ` e `MUDTERZI`, che finiscono nello stesso staging. Senza, restano fuori.
  *
  * La password si passa SOLO dall'ambiente (mai da riga di comando). Il login
  * deve essere di sola lettura: con permessi di scrittura l'estrazione non parte.
@@ -45,11 +49,11 @@ async function main(): Promise<number> {
     return 64
   }
   const richiesti = ['server', 'database', 'utente', 'out']
-  const mancanti = richiesti.filter((k) => !o.has(k))
+  const mancanti = richiesti.filter(k => !o.has(k))
   const password = process.env.WASTEFLOW_MSSQL_PASSWORD
   if (mancanti.length > 0 || !password) {
     process.stderr.write(
-      `uso: WASTEFLOW_MSSQL_PASSWORD=... estrai --server H [--porta 1433] --database WWddddaaaa --utente U --out DIR [--fidati-del-certificato] [--forza]\nmancano: ${[...mancanti.map((k) => `--${k}`), ...(password ? [] : ['WASTEFLOW_MSSQL_PASSWORD'])].join(', ')}\n`
+      `uso: WASTEFLOW_MSSQL_PASSWORD=... estrai --server H [--porta 1433] --database WWddddaaaa --utente U --out DIR [--fidati-del-certificato] [--forza]\nmancano: ${[...mancanti.map(k => `--${k}`), ...(password ? [] : ['WASTEFLOW_MSSQL_PASSWORD'])].join(', ')}\n`
     )
     return 64
   }
@@ -60,16 +64,23 @@ async function main(): Promise<number> {
     )
     return 64
   }
-  const sorgente = await apriSorgente({
+  const connessione = {
     server: o.get('server') as string,
     porta: Number(o.get('porta') ?? 1433),
-    database: o.get('database') as string,
     utente: o.get('utente') as string,
     password,
     fidatiDelCertificato: o.has('fidati-del-certificato'),
-  })
+  }
+  const sorgente = await apriSorgente({ ...connessione, database: o.get('database') as string })
+  let sorgenteMud: Awaited<ReturnType<typeof apriSorgente>> | undefined
   try {
-    const r = await estraiStaging(sorgente, resolve(out), { svuota: o.has('forza') })
+    // Aperta dentro il try: se fallisce, la connessione principale si chiude comunque.
+    if (o.has('database-mud'))
+      sorgenteMud = await apriSorgente({
+        ...connessione,
+        database: o.get('database-mud') as string,
+      })
+    const r = await estraiStaging(sorgente, resolve(out), { svuota: o.has('forza'), sorgenteMud })
     process.stdout.write(`staging scritto in ${r.cartella}\n`)
     for (const [nome, t] of Object.entries(r.manifest.tabelle)) {
       process.stdout.write(`  ${nome}: ${t.righe} righe\n`)
@@ -86,13 +97,14 @@ async function main(): Promise<number> {
     throw e
   } finally {
     await sorgente.chiudi()
+    await sorgenteMud?.chiudi()
   }
 }
 
 if (require.main === module) {
   main().then(
-    (c) => process.exit(c),
-    (e) => {
+    c => process.exit(c),
+    e => {
       process.stderr.write(`errore: ${e instanceof Error ? e.message : String(e)}\n`)
       process.exit(1)
     }

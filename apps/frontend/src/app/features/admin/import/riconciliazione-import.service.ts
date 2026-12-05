@@ -46,6 +46,55 @@ export interface ValutazioneChiusura {
   campioniNonCorrispondono: number
 }
 
+/** Un lotto del rapporto con lo stato dello sblocco dell'invio (I9). */
+export interface LottoDelRapporto {
+  id: string
+  ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI' | 'ARCHIVIO'
+  archivio: string
+  stato: 'IN_CORSO' | 'COMPLETATO' | 'FALLITO' | 'ANNULLATO'
+  sblocco: {
+    sbloccatoIl: string
+    sbloccatoDa: string
+    giaSuRentri: number
+    daTrasmettere: number
+    nonTrasmissibili: number
+    firSbloccati: number
+  } | null
+}
+
+/** Cosa produrrebbe lo sblocco: i conteggi per esito, senza cambiare nulla. */
+export interface AnteprimaSblocco {
+  giaSuRentri: number
+  daTrasmettere: number
+  nonTrasmissibili: number
+  firSbloccati: number
+  /** Inizio dell'obbligo dell'azienda usato (`YYYY-MM-DD`). */
+  obbligoDal: string
+}
+
+export interface EsitoSblocco extends AnteprimaSblocco {
+  sbloccoId: string
+}
+
+/** Cosa cancellerebbe l'annullamento di un lotto (I10), per tabella, senza cambiare nulla. */
+export interface AnteprimaAnnullamento {
+  cancellate: Record<string, number>
+}
+
+export interface EsitoAnnullamento extends AnteprimaAnnullamento {
+  annullamentoId: string
+}
+
+/** Un lotto FALLITO dell'azienda (non sta in nessun rapporto): righe parziali da annullare. */
+export interface LottoFallito {
+  id: string
+  ambito: LottoDelRapporto['ambito']
+  archivio: string
+  stato: 'FALLITO'
+  errore: string | null
+  avviatoIl: string
+}
+
 export interface RapportoRiconciliazione {
   id: string
   radiceId: string
@@ -70,6 +119,9 @@ export interface RapportoRiconciliazione {
     createdAt: string
   }>
   valutazione: ValutazioneChiusura
+  lotti: LottoDelRapporto[]
+  /** Inizio dell'obbligo RENTRI dell'azienda (`YYYY-MM-DD`), null se non impostato. */
+  obbligoRegistroRentriDal: string | null
 }
 
 export interface RiepilogoRapporto {
@@ -86,13 +138,14 @@ export interface RiepilogoRapporto {
 }
 
 /**
- * Client HTTP di `admin/import/rapporti` (SUPER_ADMIN; prefix globale gia' in `apiUrl`). L'azienda si
+ * Client HTTP di `admin/import/rapporti` e `admin/import/lotti` (SUPER_ADMIN; prefix globale gia' in `apiUrl`). L'azienda si
  * indica sempre: il backend esegue ogni operazione nel suo contesto, con la sua RLS.
  */
 @Injectable({ providedIn: 'root' })
 export class RiconciliazioneImportService {
   private readonly http = inject(HttpClient)
   private readonly API_URL = `${environment.apiUrl}/admin/import/rapporti`
+  private readonly URL_LOTTI = `${environment.apiUrl}/admin/import/lotti`
 
   elenca(tenantId: string): Observable<RiepilogoRapporto[]> {
     return this.http.get<RiepilogoRapporto[]>(this.API_URL, {
@@ -162,5 +215,79 @@ export class RiconciliazioneImportService {
         .set('versione', String(versione))
         .set('nomeFile', file.name),
     })
+  }
+
+  /** Primo passaggio dello sblocco: i conteggi che produrrebbe, senza cambiare nulla. */
+  anteprimaSblocco(
+    tenantId: string,
+    lottoId: string,
+    radiceId: string,
+    versione: number
+  ): Observable<AnteprimaSblocco> {
+    return this.http.post<AnteprimaSblocco>(`${this.URL_LOTTI}/${lottoId}/sblocca/anteprima`, {
+      tenantId,
+      rapportoId: radiceId,
+      versione,
+    })
+  }
+
+  /** Secondo passaggio: sblocca l'invio del lotto. `conferma` e' true solo dopo il clic esplicito. */
+  sblocca(
+    tenantId: string,
+    lottoId: string,
+    radiceId: string,
+    versione: number,
+    conferma: boolean
+  ): Observable<EsitoSblocco> {
+    return this.http.post<EsitoSblocco>(`${this.URL_LOTTI}/${lottoId}/sblocca`, {
+      tenantId,
+      rapportoId: radiceId,
+      versione,
+      conferma,
+    })
+  }
+
+  /** I lotti FALLITO dell'azienda (I10): si annullano come gli altri, ma non stanno in nessun rapporto. */
+  lottiFalliti(tenantId: string): Observable<LottoFallito[]> {
+    return this.http.get<LottoFallito[]>(`${this.URL_LOTTI}/falliti`, {
+      params: new HttpParams().set('tenantId', tenantId),
+    })
+  }
+
+  /** Primo passaggio dell'annullamento (I10): le righe che cancellerebbe, o le dipendenze (409). Non cambia nulla. */
+  anteprimaAnnullamento(
+    tenantId: string,
+    lottoId: string,
+    motivo: string
+  ): Observable<AnteprimaAnnullamento> {
+    return this.http.post<AnteprimaAnnullamento>(`${this.URL_LOTTI}/${lottoId}/annulla/anteprima`, {
+      tenantId,
+      motivo,
+    })
+  }
+
+  /** Secondo passaggio: annulla il lotto. `conferma` e' true solo dopo il clic esplicito. */
+  annullaLotto(
+    tenantId: string,
+    lottoId: string,
+    motivo: string,
+    conferma: boolean
+  ): Observable<EsitoAnnullamento> {
+    return this.http.post<EsitoAnnullamento>(`${this.URL_LOTTI}/${lottoId}/annulla`, {
+      tenantId,
+      motivo,
+      conferma,
+    })
+  }
+
+  /** Imposta (o toglie, con null) il giorno d'inizio dell'obbligo RENTRI dell'azienda (SUPER_ADMIN). */
+  impostaObbligo(
+    tenantId: string,
+    obbligoDal: string | null
+  ): Observable<{ obbligoDal: string | null }> {
+    return this.http.put<{ obbligoDal: string | null }>(
+      `${environment.apiUrl}/admin/import/aziende/${tenantId}/obbligo-rentri`,
+      { obbligoDal }
+    )
   }
 }

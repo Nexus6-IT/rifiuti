@@ -6,7 +6,7 @@
  * pezzo I4, sedi, produttori, trasportatori, destinatari e automezzi (vedi `prepara-anagrafiche.ts`).
  * Dal pezzo I5, ambito FIR: `fir` e `fir-digitali` (vedi `prepara-fir.ts`). Le fasi vuote non vengono
  * scritte (tranne `ditte`). Dal pezzo I6, ambito GIACENZE: `giacenze` (vedi `prepara-giacenze.ts`).
- * Il registro (I7) si aggiunge qui: il formato non cambia.
+ * Dal pezzo I12a, ambito ADDEBITI: `addebiti` (vedi `prepara-addebiti.ts`). Il registro (I7) si aggiunge qui: il formato non cambia.
  *
  * Scarti: tipati e contati per tabella e codice, mai con valori. Un duplicato e' SEGNALATO, mai fuso
  * in silenzio.
@@ -15,6 +15,7 @@ import { StagingAperto } from '../staging/lettore-staging'
 import { PacchettoError } from './errori-pacchetto'
 import { ManifestPacchetto } from './manifest-pacchetto'
 import { MappaImport } from './mappa-import'
+import { CodiceAvvisoAddebiti, preparaAddebiti } from './prepara-addebiti'
 import { CodiceAvvisoFir, preparaFir } from './prepara-fir'
 import { CodiceAvvisoGiacenze, preparaGiacenze } from './prepara-giacenze'
 import type {
@@ -29,14 +30,22 @@ import {
 } from './prepara-anagrafiche'
 import { FaseDaScrivere, scriviPacchetto } from './scrittore-pacchetto'
 
-export type { CodiceAvvisoFir, CodiceAvvisoGiacenze, CodiceAvvisoPrepara, CodiceScartoPrepara }
+export type {
+  CodiceAvvisoAddebiti,
+  CodiceAvvisoFir,
+  CodiceAvvisoGiacenze,
+  CodiceAvvisoPrepara,
+  CodiceScartoPrepara,
+}
 
 export interface RapportoPrepara {
   readonly manifest: ManifestPacchetto
   readonly scarti: ReadonlyArray<VoceConteggio<CodiceScartoPrepara | string>>
   /** Scelte dedotte e note che non sono scarti: da controllare con l'operatore. */
   readonly avvisi: ReadonlyArray<
-    VoceConteggio<CodiceAvvisoPrepara | CodiceAvvisoFir | CodiceAvvisoGiacenze>
+    VoceConteggio<
+      CodiceAvvisoPrepara | CodiceAvvisoFir | CodiceAvvisoGiacenze | CodiceAvvisoAddebiti
+    >
   >
   /**
    * Carichi per cui `GIASCAR` non coincide col ricalcolo da `RELAZ` (>= 0,001 kg): `COD` del carico e
@@ -78,6 +87,7 @@ export async function preparaPacchetto(
   const r = await preparaAnagrafiche(staging, mappa)
   const f = await preparaFir(staging, mappa, r)
   const g = await preparaGiacenze(staging, mappa)
+  const a = await preparaAddebiti(staging, mappa)
   const fasi: FaseDaScrivere[] = [
     { ambito: 'ANAGRAFICHE', fase: 'ditte', record: r.ditte },
     ...(
@@ -103,6 +113,9 @@ export async function preparaPacchetto(
     ...(g.giacenze.length > 0
       ? [{ ambito: 'GIACENZE' as const, fase: 'giacenze', record: g.giacenze }]
       : []),
+    ...(a.addebiti.length > 0
+      ? [{ ambito: 'ADDEBITI' as const, fase: 'addebiti', record: a.addebiti }]
+      : []),
   ]
   const manifest = await scriviPacchetto({
     cartella: cartellaPacchetto,
@@ -115,8 +128,8 @@ export async function preparaPacchetto(
     manifest,
     agganciate: r.agganciate,
     duplicati: r.duplicati,
-    scarti: [...r.scarti, ...f.scarti, ...g.scarti],
-    avvisi: [...r.avvisi, ...f.avvisi, ...g.avvisi],
+    scarti: [...r.scarti, ...f.scarti, ...g.scarti, ...a.scarti],
+    avvisi: [...r.avvisi, ...f.avvisi, ...g.avvisi, ...a.avvisi],
     differenzeGiascar: g.differenzeGiascar,
     caricoAltraUl: g.caricoAltraUl,
     firDigitali: f.firDigitali.map(d => ({ numero: d.numeroFir, idRentri: d.idRentri })),

@@ -100,6 +100,26 @@ export interface RapportoLetto {
     createdAt: Date
   }>
   readonly valutazione: ValutazioneChiusura
+  /** I lotti del rapporto con lo stato dello sblocco dell'invio (I9): serve alla pagina per il pulsante. */
+  readonly lotti: ReadonlyArray<LottoDelRapporto>
+  /** Inizio dell'obbligo RENTRI dell'azienda (`YYYY-MM-DD`), o null se non impostato: lo sblocco lo pretende. */
+  readonly obbligoRegistroRentriDal: string | null
+}
+
+export interface LottoDelRapporto {
+  readonly id: string
+  readonly ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI' | 'ARCHIVIO'
+  readonly archivio: string
+  readonly stato: 'IN_CORSO' | 'COMPLETATO' | 'FALLITO' | 'ANNULLATO'
+  /** Presente se l'invio del lotto e' stato sbloccato. */
+  readonly sblocco: {
+    readonly sbloccatoIl: Date
+    readonly sbloccatoDa: string
+    readonly giaSuRentri: number
+    readonly daTrasmettere: number
+    readonly nonTrasmissibili: number
+    readonly firSbloccati: number
+  } | null
 }
 
 export interface RiepilogoRapporto {
@@ -538,7 +558,7 @@ export class RiconciliazioneService {
     return await this.nelTenant(tenantId, async tx =>
       (
         await tx.lottoImport.findMany({
-          where: { tenantId, archivio, stato: 'COMPLETATO' },
+          where: { tenantId, archivio, stato: 'COMPLETATO', ambito: { not: 'ARCHIVIO' } },
           select: { id: true },
           orderBy: { id: 'asc' },
         })
@@ -580,7 +600,7 @@ export class RiconciliazioneService {
     tenantId: string,
     v: NonNullable<Awaited<ReturnType<RiconciliazioneService['ultimaVersione']>>>
   ): Promise<RapportoLetto> {
-    const [campioni, verbali] = await Promise.all([
+    const [campioni, verbali, lottiLetti, azienda] = await Promise.all([
       tx.campioneRiconciliazione.findMany({
         where: { tenantId, rapportoRadiceId: v.radiceId },
         orderBy: [{ tipo: 'asc' }, { riferimentoId: 'asc' }],
@@ -605,7 +625,44 @@ export class RiconciliazioneService {
           createdAt: true,
         },
       }),
+      tx.lottoImport.findMany({
+        where: { tenantId, id: { in: [...v.lottiImportIds] } },
+        orderBy: [{ ambito: 'asc' }, { avviatoIl: 'asc' }],
+        select: {
+          id: true,
+          ambito: true,
+          archivio: true,
+          stato: true,
+          sblocchi: {
+            select: {
+              sbloccatoIl: true,
+              sbloccatoDa: true,
+              movimentiGiaSuRentri: true,
+              movimentiDaTrasmettere: true,
+              movimentiNonTrasmissibili: true,
+              firSbloccati: true,
+            },
+          },
+        },
+      }),
+      tx.tenant.findUnique({ where: { id: tenantId }, select: { obbligoRegistroRentriDal: true } }),
     ])
+    const lotti: LottoDelRapporto[] = lottiLetti.map(l => ({
+      id: l.id,
+      ambito: l.ambito,
+      archivio: l.archivio,
+      stato: l.stato,
+      sblocco: l.sblocchi[0]
+        ? {
+            sbloccatoIl: l.sblocchi[0].sbloccatoIl,
+            sbloccatoDa: l.sblocchi[0].sbloccatoDa,
+            giaSuRentri: l.sblocchi[0].movimentiGiaSuRentri,
+            daTrasmettere: l.sblocchi[0].movimentiDaTrasmettere,
+            nonTrasmissibili: l.sblocchi[0].movimentiNonTrasmissibili,
+            firSbloccati: l.sblocchi[0].firSbloccati,
+          }
+        : null,
+    }))
     const stato: StatoCampioni = {
       totale: campioni.length,
       senzaEsito: campioni.filter(c => c.esito === null).length,
@@ -625,6 +682,9 @@ export class RiconciliazioneService {
       campioni,
       verbali,
       valutazione: valutaChiusura(esiti, stato),
+      lotti,
+      obbligoRegistroRentriDal:
+        azienda?.obbligoRegistroRentriDal?.toISOString().slice(0, 10) ?? null,
     }
   }
 }

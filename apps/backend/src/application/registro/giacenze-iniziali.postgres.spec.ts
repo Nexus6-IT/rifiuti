@@ -557,6 +557,39 @@ describe('Giacenze iniziali — Postgres reale, ruolo wasteflow_app', () => {
       expect(Number(dopo?.quantita)).toBe(Number(prima?.quantita))
     })
 
+    it('l eliminazione di una giacenza importata è respinta con 409 chiaro, non con un 500', async () => {
+      const az = await aziendaConRegistro()
+      const lotto = await owner.lottoImport.create({
+        data: {
+          tenantId: az.tenantId,
+          importSource: 'LEGACY',
+          archivio: 'WW00012026',
+          ambito: 'GIACENZE',
+          formatoStaging: 'legacy-staging/1',
+          hashStaging: 'a'.repeat(64),
+        },
+      })
+      const g = await owner.giacenzaIniziale.create({
+        data: {
+          tenantId: az.tenantId,
+          registroId: az.registroId,
+          cerCode: CER,
+          quantita: 5,
+          unita: 'KG',
+          dataRiferimento: new Date('2025-12-31T00:00:00.000Z'),
+          impostatoDa: userId,
+          provenienza: 'IMPORTAZIONE',
+          importSource: 'LEGACY',
+          legacyKey: '0001|2026|GIACENZE|elim-1',
+          lottoImportId: lotto.id,
+        } as never,
+      })
+      await expect(
+        nelTenant(az.tenantId, () => servizio.elimina(az.tenantId, userId, g.id))
+      ).rejects.toMatchObject({ status: 409 })
+      expect(await owner.giacenzaIniziale.count({ where: { id: g.id } })).toBe(1)
+    })
+
     it('l eliminazione di una giacenza abbinata è respinta con 409', async () => {
       const { az, giacenza } = await giacenzaAbbinata()
       await expect(

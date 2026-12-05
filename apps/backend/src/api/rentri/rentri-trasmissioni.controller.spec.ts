@@ -173,6 +173,7 @@ describe('RentriTrasmissioniController', () => {
       { status: 502, message: 'x' },
       { status: 423, message: 'x' },
       { code: 'ETIMEDOUT', message: 'x' },
+      { code: 'ERR_NETWORK', message: 'Network Error' },
     ]) {
       trasmetti.execute.mockRejectedValueOnce(errore)
       await expect(controller.trasmettiDati('f', 'B', 'u1', REQ, {})).rejects.toBeInstanceOf(

@@ -32,6 +32,9 @@ model Tenant {
   codiceFiscale               String? @map("codice_fiscale") @db.VarChar(16)
   ragioneSociale              String  @map("ragione_sociale") @db.VarChar(255)
   pec                         String? @db.VarChar(255)
+  /// Import I9: giorno da cui l'azienda e' soggetta alla trasmissione del registro a RENTRI (scaglione del D.M. 59/2023 o data
+  /// d'iscrizione effettiva). La imposta il SUPER_ADMIN; senza data lo sblocco dell'invio dell'import rifiuta. Nessun default.
+  obbligoRegistroRentriDal    DateTime? @map("obbligo_registro_rentri_dal") @db.Date
   telefono                    String? @db.VarChar(20)
   // Codice attività economica ISTAT (ATECO 2007), per il MUD. 6 cifre senza punti.
   atecoCode                   String? @map("ateco_code") @db.VarChar(10)
@@ -156,12 +159,17 @@ model Tenant {
   agentiPesa                      AgentePesa[]
   lottiImport                     LottoImport[]
   rapportiRiconciliazione         RapportoRiconciliazione[]
+  sblocchiImport                  SbloccoImport[]
+  annullamentiLottoImport         AnnullamentoLottoImport[]
   campioniRiconciliazione         CampioneRiconciliazione[]
   verbaliRiconciliazione          VerbaleRiconciliazione[]
   lettureAgentePesa               LetturaPesa[]
   abbinamentiCaricoScarico        AbbinamentoCaricoScarico[]
   madre                           Tenant?                           @relation("GruppoAziende", fields: [parentTenantId], references: [id], onDelete: Restrict)
   figlie                          Tenant[]                          @relation("GruppoAziende")
+  archiviImportati         ArchivioImportato[]
+  righeArchivioImportato   RigaArchivioImportato[]
+  documentiArchivioImportato DocumentoArchivioImportato[]
   // Fase 2 pezzo 10
   ditte                           Ditta[]
   sediDitte                       SedeDitta[]
@@ -3958,6 +3966,13 @@ model Addebito {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  /// Fase 3 (I12a): provenienza di un addebito importato (tutte e tre o nessuna, immutabili: trigger e CHECK
+  /// nella migration `20261204170000_addebiti_provenienza`; unico parziale solo SQL).
+  importSource  String?      @map("import_source") @db.VarChar(30)
+  legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  lottoImportId String?      @map("lotto_import_id") @db.Uuid
+  lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "addebiti_lotto_import_fkey")
+
   tenant               Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "addebiti_tenant_id_fkey")
   gruppo               CodificaAddebito  @relation("GruppoAddebito", fields: [gruppoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "addebiti_gruppo_fkey")
   codiceIva            CodiceIva?        @relation(fields: [codiceIvaId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "addebiti_codice_iva_fkey")
@@ -5350,6 +5365,9 @@ enum AmbitoLottoImport {
   REGISTRO
   GIACENZE
   FIR
+  /// I11: anni precedenti al taglio, sola consultazione (migration `20261204180000`).
+  ARCHIVIO
+  ADDEBITI
 
   @@map("ambito_lotto_import")
 }
@@ -5399,6 +5417,10 @@ model LottoImport {
   destinatariImportati   Destinatario[]
   automezziImportati     Automezzo[]
   giacenzeImportate      GiacenzaIniziale[]
+  sblocchi               SbloccoImport[]
+  annullamenti           AnnullamentoLottoImport[]
+  archiviImportati         ArchivioImportato[]
+  addebitiImportati        Addebito[]
 
   @@unique([id, tenantId], map: "lotti_import_id_tenant_id_key")
   @@index([tenantId], map: "lotti_import_tenant_id_idx")
@@ -5433,6 +5455,7 @@ model RapportoRiconciliazione {
   versioni RapportoRiconciliazione[] @relation("VersioniRapporto")
   campioni CampioneRiconciliazione[]
   verbali  VerbaleRiconciliazione[]
+  sblocchi SbloccoImport[]
 
   @@unique([id, tenantId], map: "rapporti_riconciliazione_id_tenant_id_key")
   @@unique([radiceId, versione], map: "rapporti_riconciliazione_radice_versione_key")
@@ -5486,6 +5509,61 @@ model VerbaleRiconciliazione {
   @@unique([rapportoRadiceId, sha256], map: "verbali_riconciliazione_sha256_key")
   @@index([tenantId], map: "verbali_riconciliazione_tenant_id_idx")
   @@map("verbali_riconciliazione")
+}
+
+/// Import dal gestionale precedente, I9: la traccia dello sblocco dell'invio di un lotto (chi, quando, rapporto e verbale, data
+/// dell'obbligo, conteggi per esito). Una riga per lotto (unico nel database), insert-only e scritta SOLO dalla funzione
+/// `sblocca_importati` (SECURITY DEFINER): il ruolo applicativo la legge soltanto. Funzione, trigger, CHECK e RLS stanno solo
+/// nella migration `20261204160000_import_sblocco`.
+model SbloccoImport {
+  id                        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                  String   @map("tenant_id") @db.Uuid
+  lottoImportId             String   @map("lotto_import_id") @db.Uuid
+  rapportoRadiceId          String   @map("rapporto_radice_id") @db.Uuid
+  rapportoVersione          Int      @map("rapporto_versione")
+  /// Verbale firmato (`verbali_riconciliazione.id`) e sua impronta al momento dello sblocco; niente FK, i verbali non si cancellano.
+  verbaleId                 String   @map("verbale_id") @db.Uuid
+  verbaleSha256             String   @map("verbale_sha256") @db.Char(64)
+  sbloccatoDa               String   @map("sbloccato_da") @db.Uuid
+  sbloccatoIl               DateTime @default(now()) @map("sbloccato_il") @db.Timestamptz(3)
+  /// Giorno da cui un movimento senza identificativo RENTRI e' soggetto all'obbligo (Q4 del piano).
+  obbligoDal                DateTime @map("obbligo_dal") @db.Date
+  movimentiGiaSuRentri      Int      @map("movimenti_gia_su_rentri")
+  movimentiDaTrasmettere    Int      @map("movimenti_da_trasmettere")
+  movimentiNonTrasmissibili Int      @map("movimenti_non_trasmissibili")
+  firSbloccati              Int      @map("fir_sbloccati")
+
+  tenant   Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "sblocchi_import_tenant_fkey")
+  lotto    LottoImport             @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "sblocchi_import_lotto_fkey")
+  rapporto RapportoRiconciliazione @relation(fields: [rapportoRadiceId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "sblocchi_import_rapporto_fkey")
+
+  @@unique([lottoImportId], map: "sblocchi_import_lotto_import_id_key")
+  @@index([tenantId], map: "sblocchi_import_tenant_id_idx")
+  @@map("sblocchi_import")
+}
+
+/// Import dal gestionale precedente, I10: la traccia dell'annullamento di un lotto (chi, quando, motivo, stato precedente,
+/// righe cancellate per tabella). Una riga per lotto (unico nel database), insert-only e scritta SOLO dalla funzione
+/// `annulla_lotto_import` (SECURITY DEFINER): il ruolo applicativo la legge soltanto. Funzione, trigger, CHECK e RLS stanno
+/// solo nella migration `20261204190000_import_annullamento`.
+model AnnullamentoLottoImport {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  lottoImportId   String   @map("lotto_import_id") @db.Uuid
+  annullatoDa     String   @map("annullato_da") @db.Uuid
+  annullatoIl     DateTime @default(now()) @map("annullato_il") @db.Timestamptz(3)
+  motivo          String   @db.VarChar(500)
+  /// `COMPLETATO` o `FALLITO` (CHECK).
+  statoPrecedente String   @map("stato_precedente") @db.VarChar(20)
+  /// Righe cancellate per tabella, come le ha contate la funzione.
+  conteggi        Json
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "annullamenti_lotto_import_tenant_fkey")
+  lotto  LottoImport @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "annullamenti_lotto_import_lotto_fkey")
+
+  @@unique([lottoImportId], map: "annullamenti_lotto_import_lotto_import_id_key")
+  @@index([tenantId], map: "annullamenti_lotto_import_tenant_id_idx")
+  @@map("annullamenti_lotto_import")
 }
 
 enum StatoRapportoRiconciliazione {
@@ -5749,4 +5827,81 @@ model FirCopiaCartaceaRentri {
 
   @@unique([tenantId, identificativoEnte, verso, ruolo], map: "fir_copie_cartacee_rentri_chiave_key")
   @@map("fir_copie_cartacee_rentri")
+}
+
+/// Import gestionale precedente, I11 (piano import 4.3): archivio di un anno precedente al taglio, in sola
+/// consultazione. Una riga per azienda e archivio d'origine (`WW<ditta><anno>`), portata da un lotto di
+/// ambito ARCHIVIO. Insert-only (trigger e privilegi nella migration `20261204180100_archivio_importato`):
+/// nessun movimento vivo, nessuna giacenza, nessun legame col registro corrente.
+model ArchivioImportato {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  lottoImportId String   @map("lotto_import_id") @db.Uuid
+  archivio      String   @db.VarChar(10)
+  anno          Int
+  hashPacchetto String   @map("hash_pacchetto") @db.Char(64)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "archivi_importati_tenant_fkey")
+  lotto  LottoImport @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "archivi_importati_lotto_import_fkey")
+
+  righe     RigaArchivioImportato[]
+  documenti DocumentoArchivioImportato[]
+
+  @@unique([id, tenantId], map: "archivi_importati_id_tenant_id_key")
+  @@unique([tenantId, archivio], map: "archivi_importati_tenant_archivio_key")
+  @@index([tenantId], map: "archivi_importati_tenant_id_idx")
+  @@map("archivi_importati")
+}
+
+/// I11: una riga decodificata di una tabella sorgente (MOVIMENTI, FORMULARI, REN_REGISTRAZIONI,
+/// GIACENZE_FINE_ANNO, MUDAZ, MUDTERZI). I campi di ricerca sono colonne; la riga intera, decodificata,
+/// sta in `dati`. Insert-only.
+model RigaArchivioImportato {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  archivioId  String    @map("archivio_id") @db.Uuid
+  tabella     String    @db.VarChar(30)
+  cod         String    @db.VarChar(80)
+  data        DateTime? @db.Date
+  protocollo  String?   @db.VarChar(40)
+  registro    String?   @db.VarChar(20)
+  cer         String?   @db.VarChar(12)
+  causale     String?   @db.VarChar(20)
+  quantitaKg  Decimal?  @map("quantita_kg") @db.Decimal(18, 3)
+  controparte String?   @db.VarChar(200)
+  dati        Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "righe_archivio_importato_tenant_fkey")
+  archivio ArchivioImportato @relation(fields: [archivioId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "righe_archivio_importato_archivio_fkey")
+
+  @@unique([archivioId, tabella, cod], map: "righe_archivio_importato_chiave_key")
+  @@index([tenantId], map: "righe_archivio_importato_tenant_id_idx")
+  @@index([archivioId, tabella, data, protocollo], map: "righe_archivio_importato_data_idx")
+  @@index([archivioId, tabella, cer], map: "righe_archivio_importato_cer_idx")
+  @@map("righe_archivio_importato")
+}
+
+/// I11: file forniti dal cliente (MUD telematici, ricevute), NON ricostruiti. Il contenuto sta nella riga
+/// (niente storage a oggetti nel progetto, come i verbali dell'I8) con impronta SHA-256. Insert-only.
+model DocumentoArchivioImportato {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  archivioId      String   @map("archivio_id") @db.Uuid
+  tipo            String   @db.VarChar(20)
+  annoRiferimento Int?     @map("anno_riferimento")
+  nomeFile        String   @map("nome_file") @db.VarChar(255)
+  mime            String   @db.VarChar(100)
+  dimensione      Int
+  sha256          String   @db.Char(64)
+  contenuto       Bytes
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "documenti_archivio_importato_tenant_fkey")
+  archivio ArchivioImportato @relation(fields: [archivioId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "documenti_archivio_importato_archivio_fkey")
+
+  @@unique([archivioId, sha256], map: "documenti_archivio_importato_sha256_key")
+  @@index([tenantId], map: "documenti_archivio_importato_tenant_id_idx")
+  @@map("documenti_archivio_importato")
 }

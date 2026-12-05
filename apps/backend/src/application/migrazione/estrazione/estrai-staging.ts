@@ -213,6 +213,12 @@ export interface OpzioniEstrazione {
   readonly estrattore?: { readonly nome: string; readonly versione: string }
   /** Svuota la cartella di destinazione se non e' vuota (altrimenti `CARTELLA_NON_VUOTA`). */
   readonly svuota?: boolean
+  /**
+   * Database MUD separato `ww<ditta>MU<aa>` (I11): da qui si leggono `MUDAZ` e `MUDTERZI`. Stesso login di
+   * sola lettura della sorgente principale, stessa ditta e stesso anno (ultime due cifre). Senza,
+   * le tabelle MUD restano fuori dallo staging.
+   */
+  readonly sorgenteMud?: SorgenteSql
 }
 
 export interface EsitoEstrazione {
@@ -242,14 +248,33 @@ export async function estraiStaging(
       `il login ha permessi di scrittura (${[...new Set(permessi)].sort().join(', ')}): usare un login di sola lettura`
     )
   }
+  const sorgenteMud = opzioni.sorgenteMud
+  if (sorgenteMud) {
+    const mud = /^ww(\d{4})MU(\d{2})$/i.exec(sorgenteMud.database)
+    if (!mud || mud[1] !== ditta || mud[2] !== anno.slice(2)) {
+      throw new EstrazioneError(
+        'DATABASE_NON_VALIDO',
+        'il database MUD deve chiamarsi ww<ditta 4>MU<aa> della stessa ditta e anno dell archivio'
+      )
+    }
+    const permessiMud = (await sorgenteMud.permessiEffettivi()).filter(eScrittura)
+    if (permessiMud.length > 0) {
+      throw new EstrazioneError(
+        'LOGIN_CON_SCRITTURA',
+        `il login del database MUD ha permessi di scrittura (${[...new Set(permessiMud)].sort().join(', ')}): usare un login di sola lettura`
+      )
+    }
+  }
 
   const tabelle: TabellaDaScrivere[] = []
   const assenti: string[] = []
   const schema: { tabella: string; colonne: ColonnaSql[] }[] = []
   for (const t of TABELLE_DOCUMENTATE) {
-    // MUDAZ/MUDTERZI stanno nel database MUD (ww<azienda>MU<aa>), non in WW<ditta><anno>.
-    if (t.database === 'MUD') continue
-    const tutte = await sorgente.elencaColonne(t.nome)
+    // MUDAZ/MUDTERZI stanno nel database MUD (ww<azienda>MU<aa>), non in WW<ditta><anno>: si leggono
+    // solo se l'operatore indica quel database.
+    if (t.database === 'MUD' && !sorgenteMud) continue
+    const da = t.database === 'MUD' && sorgenteMud ? sorgenteMud : sorgente
+    const tutte = await da.elencaColonne(t.nome)
     if (tutte.length === 0) {
       assenti.push(t.nome)
       continue
@@ -262,8 +287,7 @@ export async function estraiStaging(
       nome: t.nome,
       colonne: colonne.map(c => c.nome),
       righe: (async function* () {
-        for await (const valori of sorgente.leggiRighe(select))
-          yield redigiRiga(t.nome, colonne, valori)
+        for await (const valori of da.leggiRighe(select)) yield redigiRiga(t.nome, colonne, valori)
       })(),
     })
   }
