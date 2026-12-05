@@ -3,7 +3,11 @@ import {
   LUNGHEZZA_MASSIMA_CHIAVE_LEGACY,
   chiaveAddebito,
   chiaveAutomezzo,
+  chiaveContratto,
   chiaveDitta,
+  chiaveElenco,
+  chiaveMarcatore,
+  chiaveRigaAddebito,
   chiaveGiacenza,
   chiaveMovimento,
   chiaveRecordAnnuale,
@@ -207,5 +211,34 @@ describe('chiaveAddebito', () => {
     expect(() => chiaveAddebito('0001', '12')).toThrow(ChiaveLegacyError)
     expect(() => chiaveAddebito('0001', '0001A')).toThrow(ChiaveLegacyError)
     expect(() => chiaveAddebito('1', '00012')).toThrow(ChiaveLegacyError)
+  })
+})
+
+describe('chiavi dei contratti (I12b)', () => {
+  it('contratto, elenco, riga e marcatore', () => {
+    expect(chiaveContratto('0001', '000001', '001')).toBe('0001|CTR|000001|001')
+    expect(chiaveElenco('0001', '000001', '001', 'A1')).toBe('0001|ELE|000001|001|A1')
+    expect(chiaveRigaAddebito('0001', 12)).toBe('0001|RIG|12')
+    expect(chiaveMarcatore('0001', 12, 'PERIODO_CANONE', '2024-01-01/2026-06-30')).toBe(
+      '0001|RIG|12|MRC|PERIODO_CANONE|2024-01-01/2026-06-30'
+    )
+  })
+  it('componenti non validi', () => {
+    expect(() => chiaveContratto('1', '000001', '001')).toThrow(ChiaveLegacyError)
+    expect(() => chiaveContratto('0001', '000001', '0001')).toThrow(ChiaveLegacyError)
+    expect(() => chiaveElenco('0001', 'a|b', '001', '001')).toThrow(ChiaveLegacyError)
+    expect(() => chiaveRigaAddebito('0001', 0)).toThrow(ChiaveLegacyError)
+    expect(() => chiaveMarcatore('0001', 1, 'SCADENZA_FISSO', 'domani')).toThrow(ChiaveLegacyError)
+  })
+  it('le chiavi rispettano il pattern del CHECK del database', () => {
+    const re = new RegExp(CHIAVE_LEGACY_PATTERN)
+    for (const k of [
+      chiaveContratto('0001', '000001', '001'),
+      chiaveElenco('0001', '000001', '001', '001'),
+      chiaveRigaAddebito('0001', 7),
+      chiaveMarcatore('0001', 7, 'SCADENZA_FISSO', '2026-03-15'),
+    ]) {
+      expect(re.test(k)).toBe(true)
+    }
   })
 })

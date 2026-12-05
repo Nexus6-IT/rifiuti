@@ -176,7 +176,7 @@ describe('AnnullaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
     ).toBe(0)
   })
 
-  it.each(['ADDEBITI', 'ARCHIVIO'] as const)(
+  it.each(['ADDEBITI', 'CONTRATTI', 'ARCHIVIO'] as const)(
     'lotto %s: rifiutato con un errore chiaro, lotto e righe invariati',
     async ambito => {
       const { l, richiesta } = await scenario()

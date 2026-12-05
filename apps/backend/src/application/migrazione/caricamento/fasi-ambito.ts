@@ -2,7 +2,7 @@
  * Registro delle fasi di ogni ambito del pacchetto: per ciascuna, come si rivalida un record (il
  * pacchetto non e' fidato), come si scrive un blocco e quali collisioni controlla `--verifica`.
  * Oggi: ANAGRAFICHE (ditte, sedi, produttori, trasportatori, destinatari, automezzi), FIR (I5: `fir`),
- * GIACENZE (I6: `giacenze`), ADDEBITI (I12a: `addebiti`) e ARCHIVIO (I11: una fase per tabella sorgente piu' `documenti`, solo
+ * GIACENZE (I6: `giacenze`), ADDEBITI (I12a: `addebiti`), CONTRATTI (I12b: `clienti`, `contratti`, `elenchi`, `righe`) e ARCHIVIO (I11: una fase per tabella sorgente piu' `documenti`, solo
  * consultazione: nessuna fase scrive nel registro, nelle giacenze, nei FIR o nelle anagrafiche). Il pezzo I7 aggiunge qui il registro. L'ORDINE delle fasi e' quello dell'elenco: le parti
  * si legano per chiave legacy, quindi ditte -> sedi -> ruoli -> automezzi.
  */
@@ -22,6 +22,28 @@ import {
 } from '../pacchetto/record-anagrafiche'
 import { RecordDitta, validaRecordDitta } from '../pacchetto/record-ditta'
 import { RecordAddebito, validaRecordAddebito } from '../pacchetto/record-addebiti'
+import {
+  RecordClienteContratto,
+  RecordContrattoImport,
+  RecordElencoImport,
+  RecordRigaImport,
+  validaRecordClienteContratto,
+  validaRecordContrattoImport,
+  validaRecordElencoImport,
+  validaRecordRigaImport,
+} from '../pacchetto/record-contratti'
+import {
+  collisioniClientiContratti,
+  collisioniContrattiImport,
+  collisioniElenchiImport,
+  collisioniRigheImport,
+} from './collisioni-contratti'
+import {
+  inserisciClientiContratti,
+  inserisciContrattiImport,
+  inserisciElenchiImport,
+  inserisciRigheImport,
+} from './inserisci-contratti'
 import { RecordFir, validaRecordFir } from '../pacchetto/record-fir'
 import { RecordGiacenza, validaRecordGiacenza } from '../pacchetto/record-giacenze'
 import { CodiceNonMappatoError, inserisciAddebiti, risolviRiferimenti } from './inserisci-addebiti'
@@ -365,6 +387,7 @@ export const FASI_SOLO_ELENCO: Readonly<Record<AmbitoPacchetto, readonly string[
   FIR: ['fir-digitali', FASE_FIR_SENZA_PESO],
   ARCHIVIO: [],
   ADDEBITI: [],
+  CONTRATTI: [],
 }
 
 export const FASI_AMBITO: Readonly<Record<AmbitoPacchetto, ReadonlyArray<DefinizioneFase<any>>>> = {
@@ -422,6 +445,32 @@ export const FASI_AMBITO: Readonly<Record<AmbitoPacchetto, ReadonlyArray<Definiz
       inserisciBlocco: inserisciAddebiti,
       collisioni: collisioniAddebiti,
     } satisfies DefinizioneFase<RecordAddebito>,
+  ],
+  CONTRATTI: [
+    {
+      nome: 'clienti',
+      valida: (g, mappa) => validaRecordClienteContratto(g, mappa),
+      inserisciBlocco: inserisciClientiContratti,
+      collisioni: collisioniClientiContratti,
+    } satisfies DefinizioneFase<RecordClienteContratto>,
+    {
+      nome: 'contratti',
+      valida: (g, mappa) => validaRecordContrattoImport(g, mappa),
+      inserisciBlocco: inserisciContrattiImport,
+      collisioni: collisioniContrattiImport,
+    } satisfies DefinizioneFase<RecordContrattoImport>,
+    {
+      nome: 'elenchi',
+      valida: (g, mappa) => validaRecordElencoImport(g, mappa),
+      inserisciBlocco: inserisciElenchiImport,
+      collisioni: collisioniElenchiImport,
+    } satisfies DefinizioneFase<RecordElencoImport>,
+    {
+      nome: 'righe',
+      valida: (g, mappa) => validaRecordRigaImport(g, mappa),
+      inserisciBlocco: inserisciRigheImport,
+      collisioni: collisioniRigheImport,
+    } satisfies DefinizioneFase<RecordRigaImport>,
   ],
   FIR: [
     {

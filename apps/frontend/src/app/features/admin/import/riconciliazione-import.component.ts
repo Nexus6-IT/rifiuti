@@ -625,6 +625,8 @@ export class RiconciliazioneImportComponent {
         return 'giacenze'
       case 'ADDEBITI':
         return 'addebiti'
+      case 'CONTRATTI':
+        return 'contratti'
       case 'ARCHIVIO':
         return 'archivio'
       default:
@@ -632,9 +634,9 @@ export class RiconciliazioneImportComponent {
     }
   }
 
-  /** I lotti ADDEBITI e ARCHIVIO non hanno ancora un annullamento: la funzione del database li rifiuta. */
+  /** I lotti ADDEBITI, CONTRATTI e ARCHIVIO non hanno ancora un annullamento: la funzione del database li rifiuta. */
   annullabile(a: LottoDelRapporto['ambito']): boolean {
-    return a !== 'ADDEBITI' && a !== 'ARCHIVIO'
+    return a !== 'ADDEBITI' && a !== 'CONTRATTI' && a !== 'ARCHIVIO'
   }
 
   /** Categoria -> conteggio, in ordine alfabetico, solo i conteggi positivi. */

@@ -83,6 +83,26 @@ export interface MappaAddebiti {
   readonly codifiche: readonly MappaCodifica[]
 }
 
+/** Corrispondenza semplice «valore del gestionale precedente -> codice di WasteFlow che esiste gia'». */
+export interface MappaCorrispondenza {
+  readonly legacy: string
+  readonly codice: string
+}
+/**
+ * Corrispondenze dei contratti (pezzo I12b), tutte verso codici che ESISTONO gia' in azienda: l'import
+ * non crea mai condizioni di pagamento, registri IVA, categorie o tipi di contratto, codici IVA o
+ * codifiche. Facoltativa: senza sezione l'ambito CONTRATTI non si prepara. `codiciIva` e `codifiche`
+ * (categoria e centro di ricavo) servono alle righe di addebito.
+ */
+export interface MappaContratti {
+  readonly condizioniPagamento: readonly MappaCorrispondenza[]
+  readonly registriIva: readonly MappaCorrispondenza[]
+  readonly categorieContratto: readonly MappaCorrispondenza[]
+  readonly tipiContratto: readonly MappaCorrispondenza[]
+  readonly codiciIva: readonly MappaCorrispondenza[]
+  readonly codifiche: readonly MappaCodifica[]
+}
+
 export interface MappaImport {
   readonly formato: typeof FORMATO_MAPPA
   /** Azienda di WasteFlow a cui appartiene la mappa (UUID: non e' un dato personale). */
@@ -98,6 +118,8 @@ export interface MappaImport {
   readonly agganci: readonly MappaAggancio[]
   /** Solo se la mappa la contiene (I12a): assente, la chiave non compare e l'impronta non cambia. */
   readonly addebiti?: MappaAddebiti
+  /** Solo se la mappa la contiene (I12b): assente, la chiave non compare e l'impronta non cambia. */
+  readonly contratti?: MappaContratti
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -222,6 +244,73 @@ function validaMappaAddebiti(v: unknown): MappaAddebiti {
   return { codiciIva, condizioniPagamento, codifiche }
 }
 
+const CHIAVI_CONTRATTI = [
+  'condizioniPagamento',
+  'registriIva',
+  'categorieContratto',
+  'tipiContratto',
+  'codiciIva',
+  'codifiche',
+] as const
+
+function corrispondenze(
+  v: unknown,
+  dove: string,
+  patternCodice: RegExp
+): readonly MappaCorrispondenza[] {
+  const voci = lista(v, dove).map((r, i) => {
+    const x = oggetto(r, `${dove}[${i}]`, ['legacy', 'codice'])
+    return {
+      legacy: stringa(x.legacy, `${dove}[${i}].legacy`, CODICE_CORTO),
+      codice: stringa(x.codice, `${dove}[${i}].codice`, patternCodice),
+    }
+  })
+  senzaDuplicati(
+    voci.map(c => c.legacy.trim().toUpperCase()),
+    dove
+  )
+  return voci
+}
+
+function validaMappaContratti(v: unknown): MappaContratti {
+  const o = oggetto(v, 'contratti', CHIAVI_CONTRATTI)
+  const codifiche = lista(o.codifiche, 'contratti.codifiche').map((r, i): MappaCodifica => {
+    const x = oggetto(r, `contratti.codifiche[${i}]`, ['genere', 'legacy', 'codice'])
+    // Alle righe servono solo categoria e centro di ricavo.
+    if (x.genere !== 'CATEGORIA' && x.genere !== 'CENTRO_RICAVO') {
+      errore(`contratti.codifiche[${i}].genere`, 'genere non ammesso (CATEGORIA o CENTRO_RICAVO)')
+    }
+    return {
+      genere: x.genere as GenereCodificaMappa,
+      legacy: stringa(x.legacy, `contratti.codifiche[${i}].legacy`, VALORE_CODIFICA_LEGACY),
+      codice: stringa(x.codice, `contratti.codifiche[${i}].codice`, CODICE_CODIFICA).padStart(
+        3,
+        '0'
+      ),
+    }
+  })
+  senzaDuplicati(
+    codifiche.map(c => `${c.genere}|${c.legacy.toUpperCase()}`),
+    'contratti.codifiche'
+  )
+  return {
+    condizioniPagamento: corrispondenze(
+      o.condizioniPagamento,
+      'contratti.condizioniPagamento',
+      CODICE_CORTO
+    ),
+    registriIva: corrispondenze(o.registriIva, 'contratti.registriIva', CODICE_CORTO),
+    categorieContratto: corrispondenze(
+      o.categorieContratto,
+      'contratti.categorieContratto',
+      CODICE_CORTO
+    ),
+    tipiContratto: corrispondenze(o.tipiContratto, 'contratti.tipiContratto', CODICE_CORTO),
+    codiciIva: corrispondenze(o.codiciIva, 'contratti.codiciIva', /^[A-Za-z0-9]{1,3}$/),
+    codifiche,
+  }
+}
+
 /** Valida una mappa gia' letta da JSON. @throws PacchettoError `MAPPA_NON_VALIDA` */
 export function validaMappa(json: unknown): MappaImport {
   const m = oggetto(json, 'mappa', [
@@ -235,6 +324,7 @@ export function validaMappa(json: unknown): MappaImport {
     'causali',
     'agganci',
     ...(json !== null && typeof json === 'object' && 'addebiti' in json ? ['addebiti'] : []),
+    ...(json !== null && typeof json === 'object' && 'contratti' in json ? ['contratti'] : []),
   ])
   if (m.formato !== FORMATO_MAPPA) {
     throw new PacchettoError('FORMATO_SCONOSCIUTO', `la mappa non e' ${FORMATO_MAPPA}`)
@@ -313,6 +403,7 @@ export function validaMappa(json: unknown): MappaImport {
   )
 
   const addebiti = 'addebiti' in m ? validaMappaAddebiti(m.addebiti) : undefined
+  const contratti = 'contratti' in m ? validaMappaContratti(m.contratti) : undefined
 
   // Difesa in profondita': nessuna stringa della mappa (salvo la P.IVA degli agganci, gia' validata
   // per intero) puo' somigliare a un dato personale.
@@ -337,6 +428,12 @@ export function validaMappa(json: unknown): MappaImport {
       daControllare.push([`addebiti.codifiche[${i}].legacy`, c.legacy])
     })
   }
+  if (contratti !== undefined) {
+    for (const chiave of CHIAVI_CONTRATTI) {
+      const voci = contratti[chiave] as ReadonlyArray<{ legacy: string }>
+      voci.forEach((c, i) => daControllare.push([`contratti.${chiave}[${i}].legacy`, c.legacy]))
+    }
+  }
   for (const [dove, valore] of daControllare) nessunDatoPersonale(valore, dove)
 
   return {
@@ -350,6 +447,7 @@ export function validaMappa(json: unknown): MappaImport {
     causali,
     agganci,
     ...(addebiti === undefined ? {} : { addebiti }),
+    ...(contratti === undefined ? {} : { contratti }),
   }
 }
 

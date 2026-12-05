@@ -201,10 +201,54 @@ sono cascate `10+5` (al massimo tre termini fino a 99,99). Nessun `number`.
   nemmeno i prezzi, anche se corretti a mano. Un addebito creato a mano con lo stesso codice e' bloccante
   (`CODICE_ADDEBITO_GIA_PRESENTE_NON_IMPORTATO`) e non si sovrascrive. Migration: `20261204165900` (valore di enum
   `ADDEBITI`) e `20261204170000_addebiti_provenienza` (colonne di provenienza su `addebiti`; i prezzi cadono con l'addebito).
-- Fuori da I12a: `CONTRATTI`, `ELENCHIADDEB`, `ADDEBCON` (I12b), che useranno la stessa sezione per le condizioni di pagamento.
+- Contratti, elenchi e righe: ambito `CONTRATTI` (I12b), qui sotto.
 
 FORME PRESUNTE (nessun `.bak`; T0 le conferma): prezzo it-IT con virgola decimale, `TIPOPROVV` `1`/`2`, `GRUPPO` e
 `CATADD`/`CENTROCR`/`CATSTAT1`/`CATSTAT2` come testi o codici da tradurre per corrispondenza, `C4` con `§`, `C1`/`C2` appunti.
+
+### Ambito `CONTRATTI` (I12b): clienti, contratti, elenchi, righe e pregresso gia' fatturato
+
+Quattro fasi nell'ordine, sullo stesso lotto: `clienti` (da `CONTRATTI`: un cliente per ditta citata, la ditta e' quella
+importata dalle ANAGRAFICHE, sede legale `ditta|C|<COD>|SL`), `contratti` (`CONTRATTI`), `elenchi` (`ELENCHIADDEB`),
+`righe` (`ADDEBCON`, con prezzo speciale, scadenze e marcatori). Chiavi legacy: `ditta|C|<COD>`, `ditta|CTR|<cliente>|<contratto>`,
+`ditta|ELE|<cliente>|<contratto>|<elenco>`, `ditta|RIG|<COD>`; i marcatori `ditta|RIG|<COD>|MRC|<tipo>|<chiave>`.
+
+- **Precondizioni**: prima ANAGRAFICHE (le ditte) e ADDEBITI (le righe citano gli addebiti importati per chiave legacy,
+  mai per codice). `--verifica` le segnala (`SEDE_ANAGRAFICA_INESISTENTE`, `ADDEBITO_NON_IMPORTATO`).
+- **Corrispondenze solo dalla mappa** (sezione facoltativa `contratti`): condizione di pagamento, registro IVA (`C1`),
+  categoria (`CODCAT`) e tipo (`CODTIP`) del contratto, codice IVA, categoria e centro di ricavo delle righe. Un valore
+  non vuoto senza corrispondenza BLOCCA la preparazione (`CODICE_NON_MAPPATO`, uscita 2). L'import non crea mai codici.
+- **Stato dei contratti (Q9)**: `SOSP` 0 = `ATTIVO`, 1 = `SOSPESO`, 2 = `SOSPESO_MOVIMENTI`; codice di annullo in `C3` =
+  `ANNULLATO` (motivo fisso «Annullato nel gestionale precedente»). Un contratto «chiuso» resta `ATTIVO` con la sua data
+  di fine. Rinnovo: `RINNOVO` 0/1, codice rinnovo `O` e `S` -> `S`, `N` -> `N`. Il numero e' `NUM`; vuoto, ripetuto o
+  oltre 50 caratteri prende `<cliente>-<contratto>` (avviso). Le regole sono quelle di `validaContrattoCliente`.
+- **`fatturazioneDa` NON si imposta** (lo fa l'operatore: giorno dopo il taglio). L'import scrive invece i **marcatori
+  del pregresso** in `marcatori_addebiti_fatturati` (senza documento, con provenienza `LEGACY`): per ogni riga `F`
+  (quantita' diversa da zero) senza scadenze un `PERIODO_CANONE` `inizio contratto / min(taglio, fine contratto)`; con le
+  scadenze `SCAn`, un `SCADENZA_FISSO` per ogni scadenza con `GIAFn` valorizzato (anno esplicito: sempre, anche dopo il
+  taglio; «ogni anno»: i 12 mesi che precedono il giorno dopo il taglio, la finestra degli arretrati). Una scadenza non
+  fatturata nella finestra NON ha il marcatore e viene contata (`SCADENZA_NON_FATTURATA_NELLA_FINESTRA`): sara' un
+  arretrato vero. La fatturazione legge i marcatori come sempre e `righeFisse` non cambia. ASSUNZIONE sui canoni: il
+  gestionale precedente non lascia traccia dei canoni senza scadenze, si ipotizza fatturati fino al taglio. Un periodo
+  richiesto a cavallo del taglio da' `CANONE_PERIODO_SOVRAPPOSTO` (da risolvere a mano, mai una doppia fattura).
+- **Righe**: `TIPO` `CER` (`ADDEB` = CER a sei cifre; l'asterisco lo decide il catalogo, assente = bloccante), `V`, `F`, `T*`,
+  `N*`, `M*`, `$A/$D/$R` con gli stessi controlli di `validaRiga`. `QTA`: `P/L/V/X` per `CER`/`V`, quantita' fissa per `F`.
+  `PREZZO` `S` = prezzo speciale: `SPECIAL` (sette fasce da cinque campi separati da `§`), `INTEND` 1-4, `DATAC`, `SOMMA`
+  (condizioni) e `CONDIZ`. **`SCAn`/`GIAFn` sono le scadenze dei fissi e il loro flag «fatturato», NON scaglioni di
+  prezzo** (il piano 4.4 li dava per scaglioni: smentito dalla documentazione della fatturazione); gli scaglioni stanno
+  in `SPECIAL`. Tabelle con una fascia D/W seguita da una A/X: scarto `SCAGLIONI_DW_SEGUITI_DA_AX`. Acconti, detrazioni e
+  conguagli gia' fatturati (`FACC`, `FDET`, `CFATT`): scarto `GIA_FATTURATO_NON_TRADUCIBILE` (una riga rimasta da
+  fatturare sarebbe fatturata due volte). `IVA` vuota = quella dell'addebito.
+- **Non importati** (avvisi contati): `BAN`, `AGE`, `SPB`, `BOLLO`, `TFAT`, `IVAS`, campi `C3` non tradotti, `CONTROP`,
+  `TIPOLOG`, `CATQ`, `DES`, `C1`-`C3` delle righe.
+- **Caricamento**: `--ambito CONTRATTI`, senza `--operatore`. Idempotente sulla chiave legacy; un cliente gia' presente per
+  la ditta si riusa. Il lotto non si annulla ancora (`WS016`, come ADDEBITI e ARCHIVIO). Migration: `20261205100000`
+  (valore di enum `CONTRATTI`) e `20261205100100_contratti_provenienza` (provenienza su `clienti`, `contratti_cliente`,
+  `elenchi_addebiti`, `righe_addebito`, `marcatori_addebiti_fatturati`; `documento_id` e `riga_documento_id` dei marcatori
+  diventano nullable con CHECK «documento oppure provenienza»; WS016 esteso a `CONTRATTI`).
+
+FORME PRESUNTE (nessun `.bak`; T0 le conferma): date `aaaammgg`, periodi `ddmm-ddmm;`, posizioni di `C3`, `PRECOD` di
+`ELENCHIADDEB` a 9 caratteri (cliente 6 + contratto 3), `SCAn` come `ggmmaa`, `SPECIAL` come sopra.
 
 ### Regole di trasformazione (I4)
 
@@ -269,6 +313,14 @@ La scrive l'operatore; viaggia col pacchetto; la sua impronta identifica la scel
     "codiciIva":           [{ "legacy": "22", "codice": "22" }],
     "condizioniPagamento": [{ "legacy": "BB30", "codice": "BB30" }],
     "codifiche":           [{ "genere": "GRUPPO", "legacy": "SERVIZI", "codice": "001" }]
+  },
+  "contratti": {
+    "condizioniPagamento": [{ "legacy": "BB30", "codice": "BB30" }],
+    "registriIva":         [{ "legacy": "V1", "codice": "01" }],
+    "categorieContratto":  [{ "legacy": "10", "codice": "001" }],
+    "tipiContratto":       [{ "legacy": "T1", "codice": "001" }],
+    "codiciIva":           [{ "legacy": "22", "codice": "22" }],
+    "codifiche":           [{ "genere": "CATEGORIA", "legacy": "10", "codice": "010" }]
   }
 }
 ```
@@ -282,6 +334,7 @@ La scrive l'operatore; viaggia col pacchetto; la sua impronta identifica la scel
   (`codici_iva.codice`), `condizioniPagamento` (`condizioni_pagamento.codice`), `codifiche` (`genere` fra `GRUPPO`,
   `CATEGORIA`, `CATEGORIA_STATISTICA_1`, `CATEGORIA_STATISTICA_2`, `CENTRO_RICAVO`; `codice` a 1-3 cifre, riempito a tre).
   Senza la sezione la chiave non compare e l'impronta della mappa non cambia.
+- `contratti` (facoltativa, I12b): corrispondenze per contratti e righe verso codici GIA' presenti in azienda: `condizioniPagamento`, `registriIva` (`registri_iva.codice`), `categorieContratto` e `tipiContratto` (`codifiche_contratto`), `codiciIva`, `codifiche` (solo `CATEGORIA` e `CENTRO_RICAVO`). Senza la sezione la chiave non compare e l'impronta non cambia.
 - `tenantId` lega la mappa a UNA azienda: con `--tenant` diverso `migrazione:carica` (anche `--verifica`) esce 2 con `BLOCCANTE TENANT_DIVERSO` senza leggere nulla dell'altra azienda.
 - La data di taglio e' `AAAA-MM-GG` e deve cadere nell'anno della mappa.
 

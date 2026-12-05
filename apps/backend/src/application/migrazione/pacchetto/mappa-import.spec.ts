@@ -273,4 +273,53 @@ describe('mappa di import', () => {
       })
     })
   })
+
+  describe('sezione facoltativa `contratti` (I12b)', () => {
+    const sezione = () => ({
+      condizioniPagamento: [{ legacy: 'BB30', codice: 'BB30' }],
+      registriIva: [{ legacy: 'V1', codice: '01' }],
+      categorieContratto: [{ legacy: '10', codice: '010' }],
+      tipiContratto: [{ legacy: 'T1', codice: 'T01' }],
+      codiciIva: [{ legacy: '22', codice: '22' }],
+      codifiche: [{ genere: 'CATEGORIA', legacy: '10', codice: '10' }],
+    })
+    const con = (s: unknown) => ({ ...mappaValida(), contratti: s })
+
+    it('una mappa senza la sezione resta valida e con la stessa impronta di prima', () => {
+      const m = validaMappa(mappaValida())
+      expect('contratti' in m).toBe(false)
+      expect(improntaMappa(m)).toBe(improntaMappa(validaMappa(mappaValida())))
+    })
+
+    it('accetta la sezione, porta le codifiche a tre cifre e cambia l impronta', () => {
+      const m = validaMappa(con(sezione()))
+      expect(m.contratti?.codifiche[0].codice).toBe('010')
+      expect(improntaMappa(m)).not.toBe(improntaMappa(validaMappa(mappaValida())))
+    })
+
+    it('schema chiuso: chiave mancante o non prevista, voci duplicate per maiuscole, genere non ammesso', () => {
+      const { codifiche: _c, ...senza } = sezione()
+      rifiutata(con(senza))
+      rifiutata(con({ ...sezione(), altro: [] }))
+      rifiutata(
+        con({
+          ...sezione(),
+          registriIva: [
+            { legacy: 'v1', codice: '01' },
+            { legacy: 'V1', codice: '02' },
+          ],
+        })
+      )
+      rifiutata(con({ ...sezione(), codifiche: [{ genere: 'GRUPPO', legacy: '1', codice: '1' }] }))
+    })
+
+    it('dato personale nei valori legacy: rifiutato', () => {
+      rifiutata(
+        con({ ...sezione(), tipiContratto: [{ legacy: 'mario@esempio.it', codice: 'T01' }] })
+      )
+      rifiutata(
+        con({ ...sezione(), registriIva: [{ legacy: 'V1', codice: 'testo libero lungo' }] })
+      )
+    })
+  })
 })

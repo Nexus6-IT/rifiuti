@@ -944,6 +944,8 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       'addebiti_tenant_id_codice_iva_id_idx',
       'addebiti_tenant_id_codice_key',
       'addebiti_tenant_import_legacy_key',
+      'elenchi_addebiti_tenant_import_legacy_key',
+      'righe_addebito_tenant_import_legacy_key',
       'addebiti_tenant_id_gruppo_id_idx',
       'addebiti_tenant_id_idx',
       'allegati_elenco_addebiti_elenco_id_posizione_key',
@@ -991,6 +993,8 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       'addebiti_codice_iva_fkey',
       'addebiti_gruppo_fkey',
       'addebiti_lotto_import_fkey',
+      'elenchi_addebiti_lotto_import_fkey',
+      'righe_addebito_lotto_import_fkey',
       'addebiti_tenant_id_fkey',
       'allegati_elenco_addebiti_elenco_fkey',
       'allegati_elenco_addebiti_tenant_id_fkey',
@@ -1016,6 +1020,7 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       'elenchi_addebiti_codice_ammesso',
       'elenchi_addebiti_codice_non_000',
       'elenchi_addebiti_documento_pa_coerente',
+      'elenchi_addebiti_provenienza_check',
       'elenchi_addebiti_validita_coerente',
       'elenchi_addebiti_versione_positiva',
       'righe_addebito_addebito_coerente',
@@ -1027,6 +1032,7 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       'righe_addebito_periodo_scadenze_ammesso',
       'righe_addebito_prezzo_ammesso',
       'righe_addebito_prezzo_presente',
+      'righe_addebito_provenienza_check',
       'righe_addebito_proposte_ammesse',
       'righe_addebito_quantita_fissa_ammessa',
       'righe_addebito_riferimento_ammesso',
@@ -1055,7 +1061,7 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       // Nessun indice parziale sulle tabelle del listino, salvo l'unico della provenienza dell'import (I12a): `(tenant, legacy_key)` solo per le righe importate.
       const parziali = await owner.$queryRawUnsafe<{ indexname: string }[]>(
         `SELECT indexname FROM pg_indexes
-         WHERE schemaname = 'public' AND indexdef LIKE '% WHERE %' AND indexname <> 'addebiti_tenant_import_legacy_key' AND tablename = ANY($1::text[])`,
+         WHERE schemaname = 'public' AND indexdef LIKE '% WHERE %' AND indexname NOT IN ('addebiti_tenant_import_legacy_key', 'elenchi_addebiti_tenant_import_legacy_key', 'righe_addebito_tenant_import_legacy_key') AND tablename = ANY($1::text[])`,
         TABELLE_LISTINO
       )
       expect(parziali).toEqual([])
