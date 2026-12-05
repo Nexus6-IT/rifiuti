@@ -10,12 +10,44 @@ describe('traduciErroreEnte', () => {
     expect(traduciErroreEnte({ code: 'ETIMEDOUT', message: 'x' })).toBeInstanceOf(
       ServiceUnavailableException
     )
-    expect(traduciErroreEnte(new Error('timeout of 30000ms exceeded'))).toBeInstanceOf(
-      ServiceUnavailableException
-    )
+    expect(
+      traduciErroreEnte(
+        Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' })
+      )
+    ).toBeInstanceOf(ServiceUnavailableException)
     expect(
       traduciErroreEnte(new Error('Superato il numero massimo di tentativi (3)'))
     ).toBeInstanceOf(ServiceUnavailableException)
+  })
+
+  it.each([
+    'ECONNRESET',
+    'ECONNREFUSED',
+    'ETIMEDOUT',
+    'ECONNABORTED',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'ERR_NETWORK',
+  ])('il codice di rete %s diventa 503 (anche senza risposta, stile axios)', code => {
+    expect(traduciErroreEnte(Object.assign(new Error('Network Error'), { code }))).toBeInstanceOf(
+      ServiceUnavailableException
+    )
+  })
+
+  it('lo stato letto da response.status (errore axios) vale come quello diretto', () => {
+    expect(traduciErroreEnte({ message: 'x', response: { status: 502 } })).toBeInstanceOf(
+      ServiceUnavailableException
+    )
+    expect(traduciErroreEnte({ message: 'x', response: { status: 404 } })).toBeInstanceOf(
+      BadRequestException
+    )
+  })
+
+  it('un nostro errore che contiene la parola timeout NON viene riclassificato', () => {
+    const e = new Error('timeout nel calcolo del totale')
+    expect(traduciErroreEnte(e)).toBe(e)
+    const e2 = new Error('Superato il tempo: timeout')
+    expect(traduciErroreEnte(e2)).toBe(e2)
   })
 
   it('un 4xx dell’ente resta 4xx, col motivo dell’ente', () => {
