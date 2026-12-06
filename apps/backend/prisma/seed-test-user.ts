@@ -99,6 +99,31 @@ async function main() {
 
   console.log(`✅ Created user: ${viewerUser.email}`)
 
+  // SUPER_ADMIN di collaudo (decisione D9 del piano seguiti, 2026-12-06): serve ai test API reali
+  // delle rotte riservate al SUPER_ADMIN (sblocco dell'invio degli importati, e2e/tests/admin).
+  // Si entra solo col bypass dev-login (nessuna password, mai in produzione). Il ruolo e' quello della
+  // colonna `role`: il SUPER_ADMIN non ha assegnazioni di ruolo per azienda, quindi non compare nei
+  // conteggi dei ruoli sotto. NON e' in e2e/utils/env.ts (getDevLoginSeedEmail): le spec che
+  // richiedono un `superAdmin` con credenziali (impersonation, cambio azienda) restano in skip.
+  const superAdminUser = await prisma.user.upsert({
+    where: { keycloakId: 'dev-user-superadmin' },
+    update: {
+      email: 'superadmin@test.com',
+      role: 'SUPER_ADMIN',
+    },
+    create: {
+      tenantId: testTenant.id,
+      keycloakId: 'dev-user-superadmin',
+      fiscalCode: 'TSTSAD00A01H501Z',
+      firstName: 'Super',
+      lastName: 'Admin Test',
+      email: 'superadmin@test.com',
+      role: 'SUPER_ADMIN',
+    },
+  })
+
+  console.log(`✅ Created user: ${superAdminUser.email}`)
+
   // 3. Create/recreate the SQL function first (workaround for function update issues)
   console.log('\n🔧 Creating SQL function for role seeding...')
 
@@ -283,7 +308,7 @@ async function main() {
 
   console.log('\n📊 Summary:')
   console.log(`   Tenant: ${testTenant.ragioneSociale}`)
-  console.log(`   Users: 3 (1 ADMIN, 1 OPERATOR, 1 VIEWER)`)
+  console.log(`   Users: 4 (1 ADMIN, 1 OPERATOR, 1 VIEWER, 1 SUPER_ADMIN)`)
   console.log(`   System Roles: ${rolesResult.length} (ADMIN, OPERATOR, VIEWER, CONSULTANT, COMPLIANCE_OFFICER)`)
   console.log(`   Permissions: 60+ seeded via SQL`)
   console.log('\n🎉 Test data created successfully with NEW Roles & Permissions system!')
@@ -291,6 +316,7 @@ async function main() {
   console.log('   - admin@test.com (ADMIN - full access)')
   console.log('   - operator@test.com (OPERATOR - facility-scoped)')
   console.log('   - viewer@test.com (VIEWER - read-only)')
+  console.log('   - superadmin@test.com (SUPER_ADMIN - solo collaudo, rotte riservate)')
   console.log('\n💡 Note: These users use keycloakId bypass for development')
 }
 
