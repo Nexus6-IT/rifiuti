@@ -38,6 +38,7 @@ import {
   ArchivioDiversoError,
   CampioneInesistenteError,
   CampioneNonValidoError,
+  LottoAnnullatoError,
   LottoNonCompletatoError,
   DifferenzaInesistenteError,
   MotivoNonValidoError,
@@ -122,6 +123,11 @@ export interface LottoDelRapporto {
   readonly sblocco: {
     readonly sbloccatoIl: Date
     readonly sbloccatoDa: string
+    /**
+     * Nome (o email) di chi ha sbloccato, `null` se l'utente non c'e' piu'. Lo legge solo la pagina di
+     * riconciliazione, che e' riservata al SUPER_ADMIN (`@Roles('SUPER_ADMIN')` del controller).
+     */
+    readonly sbloccatoDaNome: string | null
     readonly giaSuRentri: number
     readonly daTrasmettere: number
     readonly nonTrasmissibili: number
@@ -187,6 +193,8 @@ export class RiconciliazioneService {
     )
 
     // B1: solo lotti COMPLETATO. M4: stesso archivio del rapporto sorgente.
+    const annullati = destinazione.lotti.filter(l => l.stato === 'ANNULLATO')
+    if (annullati.length > 0) throw new LottoAnnullatoError(annullati.length)
     const nonFiniti = destinazione.lotti.filter(l => l.stato !== 'COMPLETATO')
     if (nonFiniti.length > 0) {
       const stati: Record<string, number> = {}
@@ -654,6 +662,19 @@ export class RiconciliazioneService {
       }),
       tx.tenant.findUnique({ where: { id: tenantId }, select: { obbligoRegistroRentriDal: true } }),
     ])
+    const idUtenti = [...new Set(lottiLetti.flatMap(l => l.sblocchi.map(x => x.sbloccatoDa)))]
+    const utenti =
+      idUtenti.length === 0
+        ? []
+        : await tx.user.findMany({
+            where: { tenantId, id: { in: idUtenti } },
+            select: { id: true, firstName: true, lastName: true, email: true },
+          })
+    const nomeUtente = (id: string): string | null => {
+      const u = utenti.find(x => x.id === id)
+      if (!u) return null
+      return `${u.firstName} ${u.lastName}`.trim() || u.email
+    }
     const lotti: LottoDelRapporto[] = lottiLetti.map(l => ({
       id: l.id,
       ambito: l.ambito,
@@ -663,6 +684,7 @@ export class RiconciliazioneService {
         ? {
             sbloccatoIl: l.sblocchi[0].sbloccatoIl,
             sbloccatoDa: l.sblocchi[0].sbloccatoDa,
+            sbloccatoDaNome: nomeUtente(l.sblocchi[0].sbloccatoDa),
             giaSuRentri: l.sblocchi[0].movimentiGiaSuRentri,
             daTrasmettere: l.sblocchi[0].movimentiDaTrasmettere,
             nonTrasmissibili: l.sblocchi[0].movimentiNonTrasmissibili,

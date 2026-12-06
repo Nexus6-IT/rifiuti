@@ -83,6 +83,22 @@ export class LottoNonCompletatoError extends Error {
   }
 }
 
+/**
+ * Un lotto del rapporto e stato annullato (I10): il rapporto non ha piu nulla da confrontare. Estende
+ * `LottoNonCompletatoError`, cosi' i punti che gia' mappano quell'errore (CLI, API) restano validi, ma il
+ * messaggio dice cosa fare.
+ */
+export class LottoAnnullatoError extends LottoNonCompletatoError {
+  constructor(readonly annullati: number) {
+    super({ ANNULLATO: annullati })
+    this.message =
+      annullati === 1
+        ? 'lotto annullato: genera un nuovo rapporto sul lotto ricaricato'
+        : `${annullati} lotti annullati: genera un nuovo rapporto sui lotti ricaricati`
+    this.name = 'LottoAnnullatoError'
+  }
+}
+
 /** M4: il rapporto sorgente e i lotti devono essere dello stesso archivio. */
 export class ArchivioDiversoError extends Error {
   constructor() {

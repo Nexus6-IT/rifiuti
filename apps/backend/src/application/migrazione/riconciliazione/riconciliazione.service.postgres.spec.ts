@@ -5,7 +5,8 @@
  * rapporto chiudibile e uno non chiudibile per una differenza iniettata, accettazione una per una con
  * motivo, versioni, campione riproducibile, verbale, chiusura, e che la verifica RENTRI non invia mai.
  */
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
+import { randomUUID } from 'crypto'
 import { mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -53,6 +54,7 @@ import {
   AccettazioneNonConsentitaError,
   ArchivioDiversoError,
   CampioneNonValidoError,
+  LottoAnnullatoError,
   LottoNonCompletatoError,
   RapportoChiusoError,
   RapportoNonChiudibileError,
@@ -848,10 +850,70 @@ describe('Riconciliazione dell import — Postgres reale, ruolo wasteflow_app', 
             hashSorgente: hashCanonico(sorgente),
           })
         ).rejects.toBeInstanceOf(LottoNonCompletatoError)
+        if (stato === 'ANNULLATO') {
+          // 4.7: messaggio dedicato, ma resta un LottoNonCompletatoError per chi lo mappa gia'
+          const e = await riconcilia
+            .genera({
+              tenantId: az.tenantId,
+              lottiIds: [lottoId],
+              sorgente,
+              hashSorgente: hashCanonico(sorgente),
+            })
+            .catch(x => x)
+          expect(e).toBeInstanceOf(LottoAnnullatoError)
+          expect((e as Error).message).toBe(
+            'lotto annullato: genera un nuovo rapporto sul lotto ricaricato'
+          )
+        }
         expect(
           await owner.rapportoRiconciliazione.count({ where: { tenantId: az.tenantId } })
         ).toBe(0)
       }
+    })
+
+    it('4.2: il lotto sbloccato mostra chi lo ha sbloccato (nome), o null se l utente non esiste piu', async () => {
+      const { az, lottoId } = await conMovimenti(1)
+      const sorgente = sorgenteMovimenti(1, 0)
+      const { rapporto } = await riconcilia.genera({
+        tenantId: az.tenantId,
+        lottiIds: [lottoId],
+        sorgente,
+        hashSorgente: hashCanonico(sorgente),
+        dimensioneCampione: 1,
+      })
+      const sblocco = (sbloccatoDa: string) => ({
+        tenantId: az.tenantId,
+        lottoImportId: lottoId,
+        rapportoRadiceId: rapporto.radiceId,
+        rapportoVersione: rapporto.versione,
+        verbaleId: randomUUID(),
+        verbaleSha256: 'c'.repeat(64),
+        sbloccatoDa,
+        obbligoDal: new Date('2026-01-01'),
+        movimentiGiaSuRentri: 0,
+        movimentiDaTrasmettere: 1,
+        movimentiNonTrasmissibili: 0,
+        firSbloccati: 0,
+      })
+      // la tabella si scrive solo dalla funzione di sblocco: qui si ricrea lo stato a trigger spenti
+      const scrivi = (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+        owner.$transaction(async tx => {
+          await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`)
+          await fn(tx)
+        })
+      await scrivi(tx => tx.sbloccoImport.create({ data: sblocco(az.operatoreId) }))
+      const letto = await riconcilia.leggi(az.tenantId, rapporto.radiceId)
+      expect(letto.lotti[0].sblocco).toMatchObject({
+        sbloccatoDa: az.operatoreId,
+        sbloccatoDaNome: 'Operatore Import',
+      })
+      await scrivi(async tx => {
+        await tx.sbloccoImport.deleteMany({ where: { tenantId: az.tenantId } })
+        await tx.sbloccoImport.create({ data: sblocco(randomUUID()) })
+      })
+      const orfano = await riconcilia.leggi(az.tenantId, rapporto.radiceId)
+      expect(orfano.lotti[0].sblocco?.sbloccatoDaNome).toBeNull()
+      await scrivi(tx => tx.sbloccoImport.deleteMany({ where: { tenantId: az.tenantId } }))
     })
 
     it('M4: l archivio del rapporto sorgente deve essere quello dei lotti', async () => {
