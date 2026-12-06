@@ -88,11 +88,13 @@ describe('RigheAddebitoService (Prisma finto)', () => {
   let catalogo: string[]
   let principale: string | null
   let elencoBloccabile: boolean
+  let pregressoImportato: number
 
   beforeEach(() => {
     stato = 'ATTIVO'
     principale = null
     elencoBloccabile = true
+    pregressoImportato = 0
     catalogo = ['20 03 01', '20 01 21*']
     tx = {
       $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
@@ -105,6 +107,7 @@ describe('RigheAddebitoService (Prisma finto)', () => {
         if (s.includes('elenchi_addebiti')) return elencoBloccabile ? [{ id: E }] : []
         if (s.includes('codici_iva')) return [{ id: I, attivo: true }]
         if (s.includes('"addebiti"')) return [{ attivo: true, tipo: 'V' }]
+        if (s.includes('marcatori_addebiti_fatturati')) return [{ n: BigInt(pregressoImportato) }]
         return []
       }),
       $executeRaw: jest.fn().mockResolvedValue(1),
@@ -384,6 +387,19 @@ describe('RigheAddebitoService (Prisma finto)', () => {
         where: { id: R, tenantId: T, versione: 1 },
       })
       expect(tx.activityLog.create.mock.calls[0][0].data.action).toBe('RIGA_ADDEBITO_ELIMINATA')
+    })
+
+    it('riga con il fatturato importato dal gestionale precedente: 409 e nessuna cancellazione', async () => {
+      tx.rigaAddebito.findFirst.mockImplementation(async ({ select }: any) =>
+        select
+          ? { elencoId: E, tipo: 'CER', unitaMisura: 'KG', elenco: { contrattoId: C } }
+          : rigaDb()
+      )
+      pregressoImportato = 2
+      const e = await errore(service.elimina(T, U, R, 1))
+      expect(e.getStatus()).toBe(409)
+      expect((e.getResponse() as any).error).toBe('RIGA_CON_PREGRESSO_IMPORTATO')
+      expect(tx.rigaAddebito.deleteMany).not.toHaveBeenCalled()
     })
 
     describe('m9: righe che citano la condizione (avviso, non blocco)', () => {
