@@ -103,6 +103,25 @@ describe('copie cartacee ricevute', () => {
   }
 
   describe('aggiornamento', () => {
+    it('le righe locali si leggono una volta per giro: le query non dipendono dal numero di voci', async () => {
+      const voci = (n: number) =>
+        Array.from({ length: n }, (_, i) =>
+          voce({
+            identificativo: `cart-${i}`,
+            numero_fir: NUMERO,
+            trasportatori: [{ codice_fiscale: PIVA, denominazione: 'Noi SRL' }],
+          })
+        )
+      const conta = async (n: number): Promise<number> => {
+        const { aggiorna, cartacee, firRepo } = costruisci({ elenco: voci(n) })
+        const elenca = jest.spyOn(cartacee, 'elenca')
+        await aggiorna.execute(TENANT)
+        expect(firRepo.findByRentriNumeroFir).toHaveBeenCalledTimes(1) // stesso FIR: una lettura
+        return elenca.mock.calls.length
+      }
+      expect(await conta(1)).toBe(await conta(8))
+    })
+
     it('registra la copia da confermare, interrogando l ente col solo codice fiscale', async () => {
       const { aggiorna, client, cartacee } = costruisci({ elenco: [voce()] })
       const esito = await aggiorna.execute(TENANT)
