@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { cerCanonico } from '../../domain/waste-movement/cer-registro'
 import {
@@ -114,6 +115,21 @@ const STATO_FISICO_DA_RENTRI: Record<string, string> = {
  * legame (e la sua origine `ACQUISITO_DA_TERZI`) è responsabilità esclusiva
  * del chiamante, non di questo use case.
  *
+ * ## Decisione 5 — le controparti si risolvono nelle anagrafiche locali del tenant
+ *
+ * `FIR.produttoreId/trasportatoreId/destinatarioId` e `ParteFIR.registroId`
+ * sono id (UUID) delle righe di ruolo locali (`produttori`/`trasportatori`/
+ * `destinatari`), non codici fiscali: scriverci il `codice_fiscale` RENTRI
+ * faceva fallire l'upsert («Error creating UUID, invalid length»). Qui la
+ * ditta del tenant si cerca per P.IVA o codice fiscale (stessa chiave di
+ * `DittaRepository.cercaPerIdentificativi`) e se ne prende la riga del ruolo
+ * richiesto. Se la controparte NON esiste in locale (o la ditta c'è ma senza
+ * quel ruolo) l'aggancio è rifiutato con `CONTROPARTE_NON_TROVATA`, prima di
+ * scrivere qualsiasi cosa: il piano R2 non prevede la creazione automatica di
+ * anagrafiche a partire da un formulario di terzi (decisione di prodotto
+ * aperta). Più righe di ruolo per lo stesso identificativo → `CONTROPARTE_AMBIGUA`.
+ * Le tratte aggiuntive restano solo snapshot (`trasportatoreId` opzionale).
+ *
  * Non persiste (nessuna dipendenza da `IFIRRepository`/Prisma): il chiamante
  * salva il FIR restituito DOPO l'aggancio (v. sopra) — riusa così
  * `IFIRRepository.save`/`FIRPrismaRepository` come unico punto di
@@ -121,6 +137,8 @@ const STATO_FISICO_DA_RENTRI: Record<string, string> = {
  */
 @Injectable()
 export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTRIPort {
+  constructor(private readonly prisma: PrismaService) {}
+
   async creaDaDettaglio(
     tenantId: string,
     userId: string,
@@ -143,6 +161,26 @@ export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTR
     const produttore = this.mappaParte(produttoreRentri, 'dati_partenza.produttore')
     const destinatario = this.mappaParte(destinatarioRentri, 'dati_partenza.destinatario')
     const trasportatore = this.mappaParte(trasportatorePrincipale, 'dati_partenza.trasportatori[0]')
+
+    // Decisione 5: id locali delle tre controparti (o rifiuto, prima di costruire il FIR).
+    const produttoreLocaleId = await this.risolviControparte(
+      tenantId,
+      'produttore',
+      produttoreRentri.codice_fiscale
+    )
+    const trasportatoreLocaleId = await this.risolviControparte(
+      tenantId,
+      'trasportatore',
+      trasportatorePrincipale.codice_fiscale
+    )
+    const destinatarioLocaleId = await this.risolviControparte(
+      tenantId,
+      'destinatario',
+      destinatarioRentri.codice_fiscale
+    )
+    produttore.registroId = produttoreLocaleId
+    trasportatore.registroId = trasportatoreLocaleId
+    destinatario.registroId = destinatarioLocaleId
     const rifiuto = this.mappaRifiuto(rifiutoRentri, destinatarioRentri)
 
     // Le tratte successive alla prima (già mappata come trasportatore
@@ -156,9 +194,9 @@ export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTR
     const props: CreateFIRProps = {
       tenantId,
       creatoDaUserId: userId,
-      produttoreId: produttoreRentri.codice_fiscale,
-      trasportatoreId: trasportatorePrincipale.codice_fiscale,
-      destinatarioId: destinatarioRentri.codice_fiscale,
+      produttoreId: produttoreLocaleId,
+      trasportatoreId: trasportatoreLocaleId,
+      destinatarioId: destinatarioLocaleId,
       produttore,
       trasportatore,
       destinatario,
@@ -168,6 +206,53 @@ export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTR
     }
 
     return FIR.create(props)
+  }
+
+  /**
+   * Id della riga di ruolo locale del tenant per una controparte RENTRI
+   * (Decisione 5). Cerca la ditta per P.IVA o codice fiscale e filtra per
+   * `tenantId` (il client `db` applica anche la RLS).
+   */
+  private async risolviControparte(
+    tenantId: string,
+    modello: 'produttore' | 'trasportatore' | 'destinatario',
+    codiceFiscale: string
+  ): Promise<string> {
+    const identificativo = codiceFiscale.trim()
+    const ruolo = modello.toUpperCase()
+    // I tre delegate hanno la stessa forma per questa query: un'unica firma evita l'unione di tipi.
+    const delegato = this.prisma.db[modello] as unknown as {
+      findMany(args: {
+        where: Record<string, unknown>
+        select: { id: true }
+        orderBy: { id: 'asc' }
+      }): Promise<Array<{ id: string }>>
+    }
+    const righe = await delegato.findMany({
+      where: {
+        tenantId,
+        ditta: { OR: [{ partitaIva: identificativo }, { codiceFiscale: identificativo }] },
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    })
+    if (righe.length === 0) {
+      throw DomainException.validationFailed(
+        'CONTROPARTE_NON_TROVATA',
+        `La controparte con codice ${identificativo} non è presente in anagrafica come ${modello}: ` +
+          'censiscila prima di agganciare il formulario',
+        { ruolo, codiceFiscale: identificativo }
+      )
+    }
+    if (righe.length > 1) {
+      throw DomainException.validationFailed(
+        'CONTROPARTE_AMBIGUA',
+        `Più anagrafiche (${righe.length}) corrispondono al codice ${identificativo} come ${modello}: ` +
+          'risolvi il duplicato prima di agganciare il formulario',
+        { ruolo, codiceFiscale: identificativo }
+      )
+    }
+    return righe[0].id
   }
 
   /** Legge un sotto-oggetto obbligatorio del dettaglio, o rifiuta con un errore leggibile se assente. */

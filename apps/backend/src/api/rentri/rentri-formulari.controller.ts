@@ -44,6 +44,7 @@ import {
   BadRequestException,
   ForbiddenException,
   ConflictException,
+  UnprocessableEntityException,
   HttpException,
   Req,
 } from '@nestjs/common'
@@ -322,6 +323,23 @@ export class RentriFormulariController {
           return new BadRequestException(traduciErroreRentri({ errorCode: rule }).messaggio)
         }
         return new BadRequestException(dettaglio)
+      }
+
+      // Controparte del formulario assente (o duplicata) nelle anagrafiche locali: non e' un
+      // input malformato (400) ma un dato locale da sistemare — 422 se manca, 409 se ambigua.
+      if (error.code === 'CONTROPARTE_NON_TROVATA') {
+        return new UnprocessableEntityException({
+          message: error.message,
+          error: error.code,
+          ...error.metadata,
+        })
+      }
+      if (error.code === 'CONTROPARTE_AMBIGUA') {
+        return new ConflictException({
+          message: error.message,
+          error: error.code,
+          ...error.metadata,
+        })
       }
 
       // validationFailed (NUMERO_FIR_MANCANTE, CAMPO_RENTRI_MANCANTE, ...):
