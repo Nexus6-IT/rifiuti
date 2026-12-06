@@ -46,7 +46,13 @@ import {
 } from './inserisci-contratti'
 import { RecordFir, validaRecordFir } from '../pacchetto/record-fir'
 import { RecordGiacenza, validaRecordGiacenza } from '../pacchetto/record-giacenze'
-import { CodiceNonMappatoError, inserisciAddebiti, risolviRiferimenti } from './inserisci-addebiti'
+import {
+  CodiceNonMappatoError,
+  codiciUsati,
+  inserisciAddebiti,
+  risolviRiferimenti,
+} from './inserisci-addebiti'
+import type { GenereCodificaMappa } from '../pacchetto/mappa-import'
 import {
   FASE_DOCUMENTI,
   FASI_ARCHIVIO,
@@ -95,7 +101,12 @@ export interface DefinizioneFase<R = unknown> {
     tenantId: string,
     righe: readonly R[],
     contesto?: ContestoCollisioni
-  ) => Promise<{ collisioni: Collisione[]; giaCaricate: number }>
+  ) => Promise<{
+    collisioni: Collisione[]
+    giaCaricate: number
+    /** Segnalazioni NON bloccanti: finiscono fra le informazioni della verifica, il caricamento procede. */
+    avvisi?: Collisione[]
+  }>
 }
 
 /** Righe del pacchetto che condividono P.IVA o codice fiscale con un'altra riga (violerebbero gli unici). */
@@ -344,6 +355,30 @@ async function collisioniDocumentiArchivio(
  * l'unico `(tenant, codice)` ed e' BLOCCANTE: un addebito manuale non si sovrascrive. Un codice IVA o
  * una codifica della mappa che non esiste in azienda e' BLOCCANTE: l'import non ne crea mai.
  */
+/** Codici IVA e codifiche usati dal blocco che esistono nell'azienda ma sono disattivati (distinti). */
+async function contaDisattivati(
+  tx: Tx,
+  tenantId: string,
+  righe: readonly RecordAddebito[]
+): Promise<number> {
+  const { iva, per } = codiciUsati(righe)
+  const [ivaOff] = await tx.$queryRaw<Array<{ n: bigint }>>`
+    SELECT count(*)::bigint AS n FROM "codici_iva"
+    WHERE "tenant_id" = ${tenantId}::uuid AND "codice" = ANY(${[...iva]}::text[])
+      AND "attivo" = false`
+  let n = Number(ivaOff.n)
+  for (const genere of Object.keys(per) as GenereCodificaMappa[]) {
+    const codici = [...per[genere]]
+    if (codici.length === 0) continue
+    const [off] = await tx.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*)::bigint AS n FROM "codifiche_addebito"
+      WHERE "tenant_id" = ${tenantId}::uuid AND "genere" = ${genere}::"genere_codifica_addebito"
+        AND "codice" = ANY(${codici}::text[]) AND "attiva" = false`
+    n += Number(off.n)
+  }
+  return n
+}
+
 async function collisioniAddebiti(tx: Tx, tenantId: string, righe: readonly RecordAddebito[]) {
   const chiavi = righe.map(r => r.legacyKey)
   const codici = righe.map(r => r.codice)
@@ -368,8 +403,14 @@ async function collisioniAddebiti(tx: Tx, tenantId: string, righe: readonly Reco
   } catch (e) {
     if (!(e instanceof CodiceNonMappatoError)) throw e
     out.push({ codice: 'CODICE_IVA_O_CODIFICA_INESISTENTE', conteggio: 1 })
+    return { collisioni: out, giaCaricate: Number(carico.n) }
   }
-  return { collisioni: out, giaCaricate: Number(carico.n) }
+  // Un codice IVA o una codifica che esistono ma sono disattivati non bloccano (D3): l'addebito
+  // nasce collegato a un codice che l'ufficio non propone piu', quindi lo si segnala.
+  const disattivati = await contaDisattivati(tx, tenantId, righe)
+  const avvisi: Collisione[] =
+    disattivati > 0 ? [{ codice: 'CODICE_IVA_O_CODIFICA_DISATTIVATA', conteggio: disattivati }] : []
+  return { collisioni: out, giaCaricate: Number(carico.n), avvisi }
 }
 
 /**

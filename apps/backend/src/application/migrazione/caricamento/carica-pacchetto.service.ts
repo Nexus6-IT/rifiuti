@@ -259,6 +259,7 @@ export class CaricaPacchettoService {
           })
           informazioni[`gia_caricate.${def.nome}`] = esito.giaCaricate
           bloccanti.push(...esito.collisioni)
+          for (const a of esito.avvisi ?? []) informazioni[`avviso.${a.codice}`] = a.conteggio
         }
       })
     )
