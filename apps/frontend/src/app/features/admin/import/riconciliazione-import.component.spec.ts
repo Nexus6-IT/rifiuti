@@ -384,6 +384,7 @@ describe('RiconciliazioneImportComponent', () => {
             sblocco: {
               sbloccatoIl: '2026-12-04T10:00:00.000Z',
               sbloccatoDa: 'u1',
+              sbloccatoDaNome: 'Mario Rossi',
               giaSuRentri: 2,
               daTrasmettere: 5,
               nonTrasmissibili: 1,
@@ -399,6 +400,7 @@ describe('RiconciliazioneImportComponent', () => {
       expect(riga).toContain('5 in coda')
       expect(riga).toContain('1 fuori obbligo')
       expect(riga).toContain('3 FIR')
+      expect(riga).toContain('da Mario Rossi')
     })
 
     it('primo passaggio: chiede l anteprima con la versione letta e la mostra, senza sbloccare', () => {
@@ -542,6 +544,7 @@ describe('RiconciliazioneImportComponent', () => {
           sblocco: {
             sbloccatoIl: '2026-12-01T10:00:00.000Z',
             sbloccatoDa: 'u1',
+            sbloccatoDaNome: null,
             giaSuRentri: 0,
             daTrasmettere: 1,
             nonTrasmissibili: 0,
@@ -558,6 +561,54 @@ describe('RiconciliazioneImportComponent', () => {
       apriConLotti([lotto({ stato: 'ANNULLATO' })])
       expect(el(`annulla-avvia-${LOTTO}`)).toBeNull()
       expect(el(`annulla-riga-${LOTTO}`)!.textContent).toContain('Annullato')
+    })
+
+    it('4.7: un rapporto con un lotto annullato dice di generarne uno nuovo sul lotto ricaricato', () => {
+      setup('SUPER_ADMIN')
+      apriConLotti([lotto({ stato: 'ANNULLATO' })])
+      expect(el('lotto-annullato-avviso')!.textContent).toContain(
+        'genera un nuovo rapporto sul lotto ricaricato'
+      )
+      apriConLotti([lotto()])
+      expect(el('lotto-annullato-avviso')).toBeNull()
+    })
+
+    describe('D7: il verbale firmato decade', () => {
+      function portaAllaConferma(): void {
+        service.anteprimaAnnullamento.and.returnValue(of(prevista))
+        component.apriAnnullamento(lotto())
+        component.impostaMotivoAnnullamento(MOTIVO)
+        component.controllaAnnullamento()
+        fixture.detectChanges()
+      }
+
+      it('rapporto CHIUSO con verbale: la conferma avvisa che il verbale decade e serve un nuovo rapporto', () => {
+        setup('SUPER_ADMIN')
+        apriConLotti([lotto()], { stato: 'CHIUSO', valutazione: chiudibile, verbali: [verbale] })
+        portaAllaConferma()
+        const avviso = el('annulla-avviso-verbale')!.textContent!.replace(/\s+/g, ' ')
+        expect(avviso).toContain('il verbale decade')
+        expect(avviso).toContain('nuovo rapporto')
+        // l'annullamento resta ammesso
+        expect(el('annulla-conferma')).not.toBeNull()
+      })
+
+      it('rapporto APERTO: nessun avviso sul verbale', () => {
+        setup('SUPER_ADMIN')
+        apriConLotti([lotto()])
+        portaAllaConferma()
+        expect(el('annulla-conferma-box')).not.toBeNull()
+        expect(el('annulla-avviso-verbale')).toBeNull()
+      })
+
+      it('lotto FALLITO (fuori da ogni rapporto): nessun avviso', () => {
+        setup('SUPER_ADMIN')
+        service.leggi.and.returnValue(
+          of(rapporto({ stato: 'CHIUSO', valutazione: chiudibile, verbali: [verbale] }))
+        )
+        apriRapporto()
+        expect(component.verbaleDecade(fallito)).toBeFalse()
+      })
     })
 
     it('un lotto in corso non ha il pulsante', () => {

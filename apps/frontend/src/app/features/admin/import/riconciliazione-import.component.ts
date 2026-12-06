@@ -170,6 +170,16 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
                 </ul>
               </div>
               <div *ngIf="c.anteprima as a" data-testid="annulla-conferma-box">
+                <p
+                  *ngIf="verbaleDecade(c.lotto)"
+                  class="font-bold"
+                  role="alert"
+                  data-testid="annulla-avviso-verbale"
+                >
+                  Il rapporto di riconciliazione di questo lotto e chiuso con un verbale firmato:
+                  annullando il lotto il verbale decade e servira un nuovo rapporto sul lotto
+                  ricaricato, con un nuovo verbale.
+                </p>
                 <p>L'annullamento cancella le righe importate di questo lotto e non si annulla:</p>
                 <ul>
                   <li *ngFor="let d of dipendenzeElenco(a.cancellate)">
@@ -447,8 +457,9 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
                   {{ l.stato }}</span
                 >
                 <p *ngIf="l.sblocco as s" class="mt-1" [attr.data-testid]="'sblocco-fatto-' + l.id">
-                  Invio sbloccato il {{ s.sbloccatoIl | date: 'dd/MM/yyyy HH:mm' }}:
-                  {{ s.giaSuRentri }} gia su RENTRI, {{ s.daTrasmettere }} in coda,
+                  Invio sbloccato il {{ s.sbloccatoIl | date: 'dd/MM/yyyy HH:mm' }}
+                  <ng-container *ngIf="s.sbloccatoDaNome">da {{ s.sbloccatoDaNome }}</ng-container
+                  >: {{ s.giaSuRentri }} gia su RENTRI, {{ s.daTrasmettere }} in coda,
                   {{ s.nonTrasmissibili }} fuori obbligo, {{ s.firSbloccati }} FIR sbloccati.
                 </p>
                 <ng-container *ngIf="!l.sblocco">
@@ -502,6 +513,10 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
             data-testid="annulla-sezione"
           >
             <h3>Annullamento di un lotto</h3>
+            <p *ngIf="haLottoAnnullato(r)" role="alert" data-testid="lotto-annullato-avviso">
+              Lotto annullato: genera un nuovo rapporto sul lotto ricaricato. Questo rapporto non si
+              puo piu ricalcolare.
+            </p>
             <p class="text-secondary">
               Se un lotto e sbagliato si puo annullare prima dello sblocco dell'invio: le righe
               importate si cancellano e il lotto resta «Annullato». Si annulla solo se nulla dipende
@@ -632,6 +647,22 @@ export class RiconciliazioneImportComponent {
       default:
         return 'anagrafiche'
     }
+  }
+
+  /** Almeno un lotto del rapporto e stato annullato: il rapporto non si ricalcola, ne serve uno nuovo. */
+  haLottoAnnullato(r: RapportoRiconciliazione): boolean {
+    return r.lotti.some(l => l.stato === 'ANNULLATO')
+  }
+
+  /**
+   * Un rapporto CHIUSO con verbale firmato che contiene il lotto: annullarlo e ammesso, ma il verbale
+   * decade (D7) e serve un nuovo rapporto. Per i lotti FALLITO (fuori da ogni rapporto) non vale.
+   */
+  verbaleDecade(lotto: { id: string }): boolean {
+    const r = this.rapporto()
+    return (
+      !!r && r.stato === 'CHIUSO' && r.verbali.length > 0 && r.lotti.some(l => l.id === lotto.id)
+    )
   }
 
   /** I lotti ADDEBITI, CONTRATTI e ARCHIVIO non hanno ancora un annullamento: la funzione del database li rifiuta. */
