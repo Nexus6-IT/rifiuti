@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -21,7 +22,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard'
 import { Roles } from '../../auth/decorators/roles.decorator'
 import { RuoloEffettivoService } from '../me/ruolo-effettivo.service'
-import { richiediRuoloEffettivo } from '../me/richiedi-ruolo-effettivo'
+import { RUOLI_AMMINISTRATIVI, richiediRuoloEffettivo } from '../me/richiedi-ruolo-effettivo'
 import { LoggerService } from '../../core/logger/logger.service'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -54,6 +55,7 @@ const RULE_CONFLITTO = new Set([
   'TRASMISSIONE_PER_CONTO_NON_AMMESSA',
   'TRASMISSIONE_PRODUTTORE_NON_VALIDO',
   'TRASMISSIONE_GIA_PRESENTE',
+  'TRASMISSIONE_IN_CORSO',
   'TRASMISSIONE_ESTRAZIONE_RIFIUTATA',
   'TRASMISSIONE_RIFIUTATA_DALL_ENTE',
   'TRASMISSIONE_NON_CONSENTITA',
@@ -243,6 +245,7 @@ export class RentriTrasmissioniController {
     summary: 'Annulla una trasmissione dei dati presso l’ente (non reversibile)',
   })
   @ApiResponse({ status: 200, description: 'Trasmissione annullata' })
+  @ApiResponse({ status: 403, description: 'Solo un amministratore dell’azienda annulla' })
   @ApiResponse({ status: 404, description: 'Trasmissione non trovata' })
   @ApiResponse({ status: 409, description: 'TRASMISSIONE_NON_ANNULLABILE, ...' })
   async annullaTrasmissione(
@@ -250,9 +253,15 @@ export class RentriTrasmissioniController {
     @TenantId() tenantId: string,
     @Req() req: any
   ): Promise<{ trasmissione: TrasmissioneVista; giaAnnullataPressoEnte: boolean }> {
-    await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
+    // Non reversibile presso l'ente: solo un amministratore (come la sostituzione delle esportazioni eREGI E6).
+    const ruolo = await richiediRuoloEffettivo(
+      this.ruoloEffettivo,
+      req.user,
+      tenantId,
+      RUOLI_AMMINISTRATIVI
+    )
     try {
-      const esito = await this.annulla.execute({ trasmissioneId: id, tenantId })
+      const esito = await this.annulla.execute({ trasmissioneId: id, tenantId, ruolo })
       return {
         trasmissione: vista(esito.trasmissione),
         giaAnnullataPressoEnte: esito.giaAnnullataPressoEnte,
@@ -285,6 +294,9 @@ export class RentriTrasmissioniController {
     }
     if (error.code === 'BUSINESS_RULE_VIOLATION') {
       const rule = error.metadata?.rule as string | undefined
+      if (rule === 'TRASMISSIONE_ANNULLAMENTO_SOLO_ADMIN') {
+        return new ForbiddenException(error.metadata?.details ?? error.message)
+      }
       if (rule && RULE_CONFLITTO.has(rule)) {
         return new ConflictException({
           statusCode: 409,

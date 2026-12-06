@@ -353,6 +353,65 @@ describe('TrasmettiFirPericolosoUseCase', () => {
     })
   })
 
+  describe('trasmissione gia in corso (P12 B1)', () => {
+    const seme = (trasmissioni: TrasmissioniRentriInMemoria, f: FIR, etaMs: number) =>
+      trasmissioni
+        .creaEstratta(TENANT, { firId: f.id, numeroFir: NUMERO, numIscrSito: SITO })
+        .then(riga => {
+          const r = trasmissioni.righe.find(x => x.id === riga.id)!
+          r.creataIl = new Date(Date.now() - etaMs)
+        })
+
+    it('una ESTRATTA piu giovane di 10 minuti: 409 TRASMISSIONE_IN_CORSO, l ente non si chiama', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f)
+      await seme(trasmissioni, f, 60_000)
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_IN_CORSO')
+      expect(client.estraiDatiXfir).not.toHaveBeenCalled()
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+    })
+
+    it('una ESTRATTA piu vecchia di 10 minuti non blocca: si riparte', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f)
+      await seme(trasmissioni, f, 11 * 60_000)
+      expect((await uc.execute(cmd(f))).trasmissione.stato).toBe('TRASMESSA')
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+    })
+
+    it('un altra unita locale dello stesso FIR non e bloccata', async () => {
+      const f = fir()
+      const { uc, trasmissioni } = costruisci(f)
+      const altra = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: 'OP1234ABC000003-AB0003',
+      })
+      expect(altra.stato).toBe('ESTRATTA')
+      expect((await uc.execute(cmd(f))).trasmissione.stato).toBe('TRASMESSA')
+    })
+
+    it('due richieste in parallelo: una sola estrae e trasmette, l altra riceve 409', async () => {
+      const f = fir()
+      const { uc, client } = costruisci(f)
+      const esiti = await Promise.allSettled([uc.execute(cmd(f)), uc.execute(cmd(f))])
+      const riuscite = esiti.filter(e => e.status === 'fulfilled')
+      const respinte = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
+      expect(riuscite).toHaveLength(1)
+      expect(respinte).toHaveLength(1)
+      expect((respinte[0].reason as DomainException).metadata?.rule).toBe('TRASMISSIONE_IN_CORSO')
+      expect(client.estraiDatiXfir).toHaveBeenCalledTimes(1)
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+    })
+
+    it('la transazione di estrazione si registra sulla riga', async () => {
+      const f = fir()
+      const { uc, trasmissioni } = costruisci(f)
+      await uc.execute(cmd(f))
+      expect(trasmissioni.righe[0].transazioneEstrazioneId).toBe('tx-1')
+    })
+  })
+
   describe('esiti dell’ente', () => {
     it("estrazione rifiutata (errore: true): nessuna riga, nessun invio, messaggi dell'ente", async () => {
       const f = fir()
@@ -369,7 +428,9 @@ describe('TrasmettiFirPericolosoUseCase', () => {
         },
       })
       expect(client.inviaTrasmissione).not.toHaveBeenCalled()
-      expect(trasmissioni.righe).toHaveLength(0)
+      // Il tentativo resta tracciato: la riga riservata prima dell'estrazione passa a ERRORE e non blocca piu'.
+      expect(trasmissioni.righe).toHaveLength(1)
+      expect(trasmissioni.righe[0]).toMatchObject({ stato: 'ERRORE' })
     })
 
     it('estrazione senza i dati nell’esito: illeggibile, nulla da trasmettere', async () => {

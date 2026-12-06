@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import {
+  FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
   NuovaTrasmissione,
@@ -40,6 +41,38 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     }
     this.righe.push(nuova)
     return { ...nuova }
+  }
+
+  async riservaEstratta(
+    tenantId: string,
+    dati: NuovaTrasmissione
+  ): Promise<TrasmissioneRentri | null> {
+    if (this.errore) throw this.errore
+    const limite = Date.now() - FINESTRA_TRASMISSIONE_IN_CORSO_MS
+    const inCorso = this.righe.some(
+      r =>
+        r.tenantId === tenantId &&
+        r.firId === dati.firId &&
+        r.numIscrSito === dati.numIscrSito &&
+        r.stato === 'ESTRATTA' &&
+        r.creataIl.getTime() > limite
+    )
+    if (inCorso) return null
+    // Senza await fra il controllo e l'inserimento: in memoria l'atomicita' e' quella del singolo tick.
+    return this.creaEstratta(tenantId, dati)
+  }
+
+  async collegaTransazione(
+    tenantId: string,
+    id: string,
+    transazioneEstrazioneId: string
+  ): Promise<void> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (riga && riga.stato === 'ESTRATTA') {
+      riga.transazioneEstrazioneId = transazioneEstrazioneId
+      riga.aggiornataIl = new Date()
+    }
   }
 
   async segnaTrasmessa(

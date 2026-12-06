@@ -183,26 +183,51 @@ export class TrasmettiFirPericolosoUseCase {
       )
     }
 
-    // --- Estrazione dei dati (asincrona) ---
-    const { transazioneId, formulario } = await this.estrai(
-      sede.numIscrSito,
-      numeroFir,
-      xfir.contenuto.toString('base64'),
-      tenantId
-    )
-
-    // I dati sono in mano nostra: da qui in poi ogni esito resta tracciato in una riga.
+    // --- Riserva dell'estrazione, PRIMA di chiamare l'ente ---
+    // Atomica per FIR: un secondo invio parallelo (doppio clic, due schede) non estrae e non trasmette due volte.
     const codiceEer = fir.rifiuto.cerCode.replace(/\s+/g, '').slice(0, 10)
-    const riga = await this.trasmissioni.creaEstratta(tenantId, {
+    const riga = await this.trasmissioni.riservaEstratta(tenantId, {
       firId,
       numeroFir,
       numIscrSito: sede.numIscrSito,
       numIscrSitoProduttore: numIscrSitoProduttore ?? null,
-      transazioneEstrazioneId: transazioneId,
       xfirSha256: xfir.sha256,
       codiceEer,
       utenteId: comando.utenteId ?? null,
     })
+    if (!riga) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_IN_CORSO',
+        'Per questo formulario c’è già una trasmissione in corso: attendi qualche minuto e controlla l’elenco prima di riprovare.'
+      )
+    }
+
+    // --- Estrazione dei dati (asincrona) ---
+    let formulario: Record<string, unknown>
+    try {
+      const estratto = await this.estrai(
+        sede.numIscrSito,
+        numeroFir,
+        xfir.contenuto.toString('base64'),
+        tenantId,
+        transazioneId => this.trasmissioni.collegaTransazione(tenantId, riga.id, transazioneId)
+      )
+      formulario = estratto.formulario
+    } catch (errore) {
+      // L'estrazione non e' andata a buon fine: il tentativo resta tracciato e non blocca il prossimo.
+      try {
+        await this.trasmissioni.segnaErrore(
+          tenantId,
+          riga.id,
+          errore instanceof DomainException
+            ? String(errore.metadata?.details ?? errore.message)
+            : 'Estrazione non riuscita'
+        )
+      } catch {
+        // Il motivo originale e' piu' utile di un secondo errore di scrittura.
+      }
+      throw errore
+    }
 
     // --- Trasmissione (sincrona) ---
     let identificativo: string | null
@@ -285,7 +310,8 @@ export class TrasmettiFirPericolosoUseCase {
     numIscrSito: string,
     numeroFir: string,
     xfirBase64: string,
-    tenantId: string
+    tenantId: string,
+    registraTransazione: (transazioneId: string) => Promise<void>
   ): Promise<{ transazioneId: string; formulario: Record<string, unknown> }> {
     let transazioneId: string
     let esito: unknown
@@ -298,6 +324,7 @@ export class TrasmettiFirPericolosoUseCase {
         tenantId
       )
       transazioneId = avvio.transazioneId
+      await registraTransazione(transazioneId)
       esito = await this.client.attendiEsitoEstrazione(transazioneId, this.polling, tenantId)
     } catch (errore) {
       throw this.traduciErroreEstrazione(errore)

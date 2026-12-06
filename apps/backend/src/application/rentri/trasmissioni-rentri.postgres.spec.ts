@@ -190,6 +190,44 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     ).toBeNull()
   })
 
+  it('riservaEstratta: due richieste in parallelo, una sola riga ESTRATTA e l altra riceve null', async () => {
+    const a = await azienda()
+    const esiti = await Promise.all([
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a))),
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a))),
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a))),
+    ])
+    expect(esiti.filter(e => e !== null)).toHaveLength(1)
+    const righe = await nelTenant(a.t, () => repo.elencaDelFir(a.t, a.fir))
+    expect(righe.filter(r => r.stato === 'ESTRATTA')).toHaveLength(1)
+  })
+
+  it('riservaEstratta: una ESTRATTA oltre i 10 minuti non blocca, un altra unita locale nemmeno', async () => {
+    const a = await azienda()
+    const vecchia = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a)))
+    expect(vecchia).not.toBeNull()
+    expect(await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a)))).toBeNull()
+    expect(
+      await nelTenant(a.t, () =>
+        repo.riservaEstratta(a.t, da(a, { numIscrSito: 'OP1234ABC000003-AB0003' }))
+      )
+    ).not.toBeNull()
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_trasmissioni_rentri SET creata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
+      vecchia!.id
+    )
+    expect(await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a)))).not.toBeNull()
+  })
+
+  it('collegaTransazione: la transazione di estrazione si registra sulla riga ESTRATTA', async () => {
+    const a = await azienda()
+    const r = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.collegaTransazione(a.t, r!.id, 'tx-77'))
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, r!.id)))?.transazioneEstrazioneId).toBe(
+      'tx-77'
+    )
+  })
+
   it('elenco con filtri e paginazione', async () => {
     const a = await azienda()
     for (let i = 0; i < 3; i++) {

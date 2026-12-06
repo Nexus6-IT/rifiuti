@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import {
+  FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
   NuovaTrasmissione,
@@ -64,6 +65,55 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
       },
     })
     return aTrasmissione(riga)
+  }
+
+  async riservaEstratta(
+    tenantId: string,
+    dati: NuovaTrasmissione
+  ): Promise<TrasmissioneRentri | null> {
+    return this.prisma.$transaction(async tx => {
+      // Serializza per FIR (stesso blocco di `segnaTrasmessa`): due richieste parallele non passano entrambe il controllo.
+      await tx.$queryRaw`
+        SELECT 1 FROM firs WHERE id = ${dati.firId}::uuid AND tenant_id = ${tenantId}::uuid
+        FOR NO KEY UPDATE`
+      const inCorso = await tx.firTrasmissioneRentri.findFirst({
+        where: {
+          tenantId,
+          firId: dati.firId,
+          numIscrSito: dati.numIscrSito,
+          stato: 'ESTRATTA',
+          creataIl: { gt: new Date(Date.now() - FINESTRA_TRASMISSIONE_IN_CORSO_MS) },
+        },
+        select: { id: true },
+      })
+      if (inCorso) return null
+      const riga = await tx.firTrasmissioneRentri.create({
+        data: {
+          tenantId,
+          firId: dati.firId,
+          numeroFir: dati.numeroFir,
+          numIscrSito: dati.numIscrSito,
+          numIscrSitoProduttore: dati.numIscrSitoProduttore ?? null,
+          transazioneEstrazioneId: dati.transazioneEstrazioneId ?? null,
+          xfirSha256: dati.xfirSha256 ?? null,
+          codiceEer: dati.codiceEer ?? null,
+          utenteId: dati.utenteId ?? null,
+          stato: 'ESTRATTA',
+        },
+      })
+      return aTrasmissione(riga)
+    })
+  }
+
+  async collegaTransazione(
+    tenantId: string,
+    id: string,
+    transazioneEstrazioneId: string
+  ): Promise<void> {
+    await this.prisma.firTrasmissioneRentri.updateMany({
+      where: { tenantId, id, stato: 'ESTRATTA' },
+      data: { transazioneEstrazioneId, aggiornataIl: new Date() },
+    })
   }
 
   async segnaTrasmessa(

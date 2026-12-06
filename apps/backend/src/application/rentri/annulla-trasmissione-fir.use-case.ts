@@ -7,9 +7,14 @@ import { RentriTrasmissioniClient } from '../../infrastructure/rentri/rentri-tra
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { ITrasmissioniRentriRepository, TrasmissioneRentri } from './trasmissioni-rentri.port'
 
+/** Chi puo' annullare una trasmissione: l'operazione non e' reversibile presso l'ente (come la sostituzione eREGI E6). */
+export const RUOLI_ANNULLA_TRASMISSIONE: readonly string[] = ['SUPER_ADMIN', 'ADMIN']
+
 export interface ComandoAnnullaTrasmissione {
   trasmissioneId: string
   tenantId: string
+  /** Ruolo EFFETTIVO dell'utente nell'azienda selezionata: solo un amministratore annulla. */
+  ruolo: string
 }
 
 export interface EsitoAnnullaTrasmissione {
@@ -38,6 +43,12 @@ export class AnnullaTrasmissioneFirUseCase {
 
   async execute(comando: ComandoAnnullaTrasmissione): Promise<EsitoAnnullaTrasmissione> {
     const { trasmissioneId, tenantId } = comando
+    if (!RUOLI_ANNULLA_TRASMISSIONE.includes(comando.ruolo)) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_ANNULLAMENTO_SOLO_ADMIN',
+        'Solo un amministratore dell’azienda può annullare una trasmissione: l’annullamento presso l’ente non si può annullare a sua volta.'
+      )
+    }
     const riga = await this.trasmissioni.leggi(tenantId, trasmissioneId)
     if (!riga) throw DomainException.notFound('Trasmissione', trasmissioneId)
     if (!(await this.moduli.moduliAttivi(tenantId)).includes('rentri')) {

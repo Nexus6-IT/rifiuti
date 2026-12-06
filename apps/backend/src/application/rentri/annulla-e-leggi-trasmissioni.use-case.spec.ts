@@ -69,10 +69,26 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
       const esito = await costruisci(f, repo, annulla).execute({
         trasmissioneId: t.id,
         tenantId: TENANT,
+        ruolo: 'ADMIN',
       })
       expect(annulla).toHaveBeenCalledWith(SITO, 'tr-ente-1', TENANT)
       expect(esito.trasmissione.stato).toBe('ANNULLATA')
       expect(esito.giaAnnullataPressoEnte).toBe(false)
+    })
+
+    it('solo un amministratore annulla: OPERATOR e VIEWER non chiamano l ente', async () => {
+      const f = fir()
+      const { repo, t } = await conTrasmessa(f)
+      const annulla = jest.fn().mockResolvedValue(undefined)
+      for (const ruolo of ['OPERATOR', 'VIEWER', 'CONSULTANT']) {
+        expect(
+          await regola(
+            costruisci(f, repo, annulla).execute({ trasmissioneId: t.id, tenantId: TENANT, ruolo })
+          )
+        ).toBe('TRASMISSIONE_ANNULLAMENTO_SOLO_ADMIN')
+      }
+      expect(annulla).not.toHaveBeenCalled()
+      expect((await repo.leggi(TENANT, t.id))?.stato).toBe('TRASMESSA')
     })
 
     it('400 dell’ente (gia annullata): il registro si allinea senza errore', async () => {
@@ -84,6 +100,7 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
       const esito = await costruisci(f, repo, annulla).execute({
         trasmissioneId: t.id,
         tenantId: TENANT,
+        ruolo: 'ADMIN',
       })
       expect(esito).toMatchObject({ giaAnnullataPressoEnte: true })
       expect(esito.trasmissione.stato).toBe('ANNULLATA')
@@ -92,7 +109,7 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
     it('404 e 403 dell’ente: regole dedicate, la riga resta TRASMESSA', async () => {
       const f = fir()
       const { repo, t } = await conTrasmessa(f)
-      const cmd = { trasmissioneId: t.id, tenantId: TENANT }
+      const cmd = { trasmissioneId: t.id, tenantId: TENANT, ruolo: 'ADMIN' }
       expect(
         await regola(
           costruisci(
@@ -124,10 +141,12 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
       })
       const annulla = jest.fn()
       const uc = costruisci(f, repo, annulla)
-      expect(await regola(uc.execute({ trasmissioneId: e.id, tenantId: TENANT }))).toBe(
-        'TRASMISSIONE_NON_ANNULLABILE'
-      )
-      await expect(uc.execute({ trasmissioneId: e.id, tenantId: 'altro' })).rejects.toMatchObject({
+      expect(
+        await regola(uc.execute({ trasmissioneId: e.id, tenantId: TENANT, ruolo: 'ADMIN' }))
+      ).toBe('TRASMISSIONE_NON_ANNULLABILE')
+      await expect(
+        uc.execute({ trasmissioneId: e.id, tenantId: 'altro', ruolo: 'ADMIN' })
+      ).rejects.toMatchObject({
         code: 'NOT_FOUND',
       })
       expect(annulla).not.toHaveBeenCalled()
