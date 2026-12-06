@@ -30,6 +30,7 @@ import {
   creaPrismaServiceApplicativo,
 } from '../../../infrastructure/persistence/prisma.service'
 import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
+import { pulisciTenantDiTest } from '../../../test-support/legami-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
 import {
   completaCedenteDiTest,
@@ -45,6 +46,8 @@ import {
   TAGLIO_DI_PROVA,
 } from '../../../test-support/migrazione/staging-contratti-di-prova'
 import { selezionaElaborazione } from '../../fatturazione/selezione-fatturazione'
+import { creaBancoT19, PARAMETRI_T19 } from '../../../test-support/fatturazione-t19-di-test'
+import type { AziendaT18 } from '../../../test-support/fatturazione-t18-di-test'
 import { ElenchiAddebitiService } from '../../listino/elenchi-addebiti.service'
 import { RigheAddebitoService } from '../../listino/righe-addebito.service'
 import { apriPacchetto, PacchettoAperto } from '../pacchetto/lettore-pacchetto'
@@ -65,6 +68,7 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
     error: jest.fn(),
   }
   const tenantCreati: string[] = []
+  const tenantConDefinitiva: string[] = []
   let radice: string
   let contatore = 0
   const seme = 7_400_000 + (Date.now() % 40_000)
@@ -219,7 +223,12 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
   })
   beforeEach(() => jest.clearAllMocks())
   afterAll(async () => {
-    await cancellaAziendeDiProva(owner, tenantCreati)
+    // le aziende con una definitiva hanno documenti non cancellabili con la pulizia comune
+    await pulisciTenantDiTest(owner, tenantConDefinitiva)
+    await cancellaAziendeDiProva(
+      owner,
+      tenantCreati.filter(t => !tenantConDefinitiva.includes(t))
+    )
     await app.onModuleDestroy()
     await owner.$disconnect()
     await rm(radice, { recursive: true, force: true })
@@ -720,6 +729,94 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
           'SCADENZA_FISSO|2026-09-30',
         ])
       )
+    })
+
+    it('4.6 giro completo: import, definitiva, seconda elaborazione. I marcatori veri convivono con quelli importati e nulla si rifattura', async () => {
+      const az = await pronta({ tutteFatturate: true })
+      tenantConDefinitiva.push(az.tenantId)
+      const utente = await owner.user.create({
+        data: {
+          tenantId: az.tenantId,
+          keycloakId: `keycloak-i12b-giro-${contatore}-${Date.now()}`,
+          fiscalCode: 'RSSMRA80A01H501U',
+          firstName: 'Mario',
+          lastName: 'Rossi',
+          email: `giro-${contatore}-${Date.now()}@example.com`,
+          role: 'ADMIN',
+        },
+      })
+      await owner.$executeRawUnsafe(
+        `UPDATE impostazioni_fatturazione SET definitive_attive = true WHERE tenant_id = $1::uuid`,
+        az.tenantId
+      )
+      // L'operatore completa il contratto importato (avviso CONTRATTO_ATTIVO_DA_COMPLETARE): pagamento con
+      // bonifico sul conto del cedente, nessuna ritenuta, e toglie la riga TS che il motore non calcola.
+      await owner.$transaction(async tx => {
+        await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`)
+        await tx.$executeRawUnsafe(
+          `UPDATE contratti_cliente SET ritenuta_percentuale = NULL,
+             condizione_pagamento_id = (SELECT id FROM condizioni_pagamento WHERE tenant_id = $1::uuid AND codice = 'BB30'),
+             conto_corrente_id = (SELECT id FROM conti_correnti WHERE tenant_id = $1::uuid AND codice = 'C1')
+           WHERE tenant_id = $1::uuid`,
+          az.tenantId
+        )
+        await tx.$executeRawUnsafe(
+          `DELETE FROM righe_addebito WHERE tenant_id = $1::uuid AND tipo = 'TS'`,
+          az.tenantId
+        )
+      })
+      const banco = creaBancoT19({
+        owner,
+        app,
+        tenantCreati,
+        nomeApplicazione: 'carica-contratti-giro',
+      })
+      banco.reset()
+      banco.servizio.orologio = () => new Date('2027-04-10T10:00:00.000Z')
+      const aziendaT19 = { tenantId: az.tenantId, utenteId: utente.id } as AziendaT18
+      const periodo = {
+        ...PARAMETRI_T19,
+        periodoDal: '2027-01-01',
+        periodoAl: '2027-03-31',
+        dataDocumento: '2027-04-05',
+        includiArretrati: true,
+      }
+
+      const importati = (await marcatori(az)).filter(m => m.fonte === 'LEGACY')
+      expect(importati.length).toBeGreaterThan(0)
+      expect((await marcatori(az)).every(m => m.documento === null)).toBe(true)
+
+      // definitiva sul primo trimestre dopo il taglio
+      const e = await banco.pronta(aziendaT19, periodo)
+      const esito = await banco.definitiva(aziendaT19, e)
+      expect(esito.esito).toBe('DEFINITIVA')
+
+      // marcatori veri (col documento) accanto a quelli importati (senza documento, con provenienza)
+      const dopo = await marcatori(az)
+      const veri = dopo.filter(m => m.documento !== null)
+      expect(veri.map(m => `${m.tipo}|${m.chiave}`).sort()).toEqual([
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'PERIODO_CANONE|2027-01-01/2027-03-31',
+        'SCADENZA_FISSO|2027-03-31',
+      ])
+      expect(veri.every(m => m.fonte === null)).toBe(true)
+      expect(dopo.filter(m => m.fonte === 'LEGACY')).toEqual(importati)
+      expect(dopo).toHaveLength(importati.length + veri.length)
+
+      // seconda elaborazione sullo stesso periodo: nulla da fatturare di nuovo
+      const seconda = await seleziona(az, '2027-01-01', '2027-03-31')
+      const rifatti = seconda.documenti
+        .filter(d => d.contrattoNumero === '000001-001')
+        .flatMap(d => calcolaDocumento(d.input).righe.filter(r => r.tipoRiga === 'FISSO'))
+      expect(rifatti).toEqual([])
+      // e il trimestre successivo riparte dai soli canoni e dalla scadenza nuovi
+      const successivo = await seleziona(az, '2027-04-01', '2027-06-30')
+      const fisse2 = calcolaDocumento(del(successivo, '000001-001')!.input).righe.filter(
+        r => r.tipoRiga === 'FISSO'
+      )
+      expect(fisse2.filter(r => r.marcatore?.tipo === 'PERIODO_CANONE')).toHaveLength(4)
     })
 
     it('periodo che attraversa davvero il taglio: il canone non e marcato oltre il periodo concluso, WasteFlow lo fattura per intero', async () => {
