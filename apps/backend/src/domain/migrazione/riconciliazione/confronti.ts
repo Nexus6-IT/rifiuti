@@ -155,6 +155,9 @@ export function confronto1(i: IngressiConfronti): ConfrontoRiconciliazione {
     ['REGISTRO', ['WasteMovement']],
     ['GIACENZE', ['GiacenzaIniziale']],
     ['FIR', ['FIR']],
+    ['ADDEBITI', ['Addebito']],
+    // Le tabelle che il caricatore conta in `inserite` (clienti, contratti, elenchi, righe): i marcatori no.
+    ['CONTRATTI', ['Cliente', 'ContrattoCliente', 'ElencoAddebiti', 'RigaAddebito']],
   ]
   for (const [ambito, tabelle] of tabellePerAmbito) {
     if (!ambiti.has(ambito)) continue

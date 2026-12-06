@@ -7,7 +7,7 @@
 /** Soglia sotto la quale due quantita' in kg si considerano uguali (confronto 3 e totali). */
 export const SOGLIA_KG = 0.001
 
-/** `ADDEBITI` (I12a) e `CONTRATTI` (I12b) esistono come ambiti di lotto ma la riconciliazione non lo confronta (catalogo, non registro). */
+/** `ADDEBITI` (I12a) e `CONTRATTI` (I12b): il confronto 1 ne controlla la coerenza interna (righe col id del lotto contro le inserite), senza confronto con la sorgente. */
 export type AmbitoLotto =
   | 'ANAGRAFICHE'
   | 'REGISTRO'
