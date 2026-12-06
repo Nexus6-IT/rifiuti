@@ -596,6 +596,8 @@ export function validaRecordRigaImport(valore: unknown, mappa: MappaImport): Rec
   for (const m of marcatori) {
     if (m.tipo === 'PERIODO_CANONE') {
       if (scadenze.length > 0 || !m.chiaveCompetenza.includes('/')) return riga(f, 'MARCATORE')
+      // Il pregresso finisce al taglio: un canone «gia' fatturato» oltre il taglio sopprimerebbe fatture future.
+      if (m.chiaveCompetenza.slice(11) > mappa.dataTaglio) return riga(f, 'MARCATORE')
     } else {
       const g = Number(m.chiaveCompetenza.slice(8, 10))
       const me = Number(m.chiaveCompetenza.slice(5, 7))
@@ -607,6 +609,9 @@ export function validaRecordRigaImport(valore: unknown, mappa: MappaImport): Rec
           (x.anno === null || x.anno === a)
       )
       if (m.chiaveCompetenza.includes('/') || !trovata) return riga(f, 'MARCATORE')
+      // Una scadenza con anno esplicito dopo il taglio non e' pregresso (senza anno la data e' quella del contratto).
+      const esplicita = scadenze.some(x => x.anno === a && x.mese === me)
+      if (esplicita && m.chiaveCompetenza > mappa.dataTaglio) return riga(f, 'MARCATORE')
     }
   }
   // I marcatori nascono solo dagli addebiti fissi (scadenze e canoni): su altri tipi sono un errore.
