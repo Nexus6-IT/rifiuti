@@ -137,6 +137,15 @@ export class SbloccaLottoUseCase {
     if (ultima.versione !== r.versione) throw new VersioneCambiataError(r.versione, ultima.versione)
     if (ultima.stato !== 'CHIUSO') throw new RapportoNonChiusoError('non e chiuso')
     // D7: se un lotto del rapporto e stato annullato il verbale decade, anche per i lotti fratelli.
+    // Si bloccano prima i lotti del rapporto (ordine per id): un annullamento concorrente, che tiene
+    // il lock sul suo lotto, o finisce prima del conteggio o aspetta questa transazione. Il lock e FOR
+    // UPDATE e non FOR SHARE: due sblocchi dello stesso lotto con FOR SHARE andrebbero in deadlock sul
+    // successivo FOR UPDATE di `sblocca_importati`. Nessun ciclo con `annulla_lotto_import`, che prende
+    // solo il proprio lotto (FOR UPDATE) e poi le righe figlie, mai altri lotti.
+    await tx.$queryRaw`
+      SELECT id FROM lotti_import
+      WHERE tenant_id = ${r.tenantId}::uuid AND id = ANY(${[...ultima.lottiImportIds]}::uuid[])
+      ORDER BY id FOR UPDATE`
     const annullati = await tx.lottoImport.count({
       where: { tenantId: r.tenantId, id: { in: [...ultima.lottiImportIds] }, stato: 'ANNULLATO' },
     })
