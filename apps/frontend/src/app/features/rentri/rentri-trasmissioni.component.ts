@@ -216,7 +216,7 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
                   >trasmessa il {{ t.trasmessaIl | date: 'dd/MM/yyyy HH:mm' }}</ng-container
                 >
                 <ng-container *ngIf="!t.trasmessaIl && t.interrotta"
-                  >interrotta (avviata il {{ t.creataIl | date: 'dd/MM/yyyy HH:mm' }}):
+                  >interrotta il {{ t.creataIl | date: 'dd/MM/yyyy HH:mm' }}:
                   ritrasmetti</ng-container
                 >
                 <ng-container *ngIf="!t.trasmessaIl && !t.interrotta"

@@ -52,6 +52,8 @@ describe('controllaFileCopiaCartacea', () => {
 describe('giornoLocale', () => {
   it('«oggi» subito dopo mezzanotte e il giorno locale, non quello UTC', () => {
     // 00:30 locali del 21/11: in un fuso a est di UTC l'istante UTC e' ancora il 20.
+    // Karma gira con TZ=Europe/Rome: 23:30Z del 20/11 sono le 00:30 del 21/11 a Roma.
+    expect(giornoLocale(new Date('2026-11-20T23:30:00Z'))).toBe('2026-11-21')
     expect(giornoLocale(new Date(2026, 10, 21, 0, 30))).toBe('2026-11-21')
     expect(giornoLocale(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
   })
