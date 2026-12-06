@@ -588,7 +588,7 @@ describe('Sblocco dell invio, end-to-end — Postgres reale + RENTRI finto', () 
     const chiusura = await nelTenant(s.az.tenantId, tx =>
       contaDaTrasmettereRegistro(tx, s.az.tenantId, s.az.registroId)
     )
-    expect(chiusura).toEqual({ DA_TRASMETTERE: 3 })
+    expect(chiusura).toEqual({ IMPORTATO_FERMO: 3 })
 
     const limite = await nelTenant(s.az.tenantId, tx =>
       piuVecchiaNonConfermataPerRegistro(tx, s.az.tenantId)
