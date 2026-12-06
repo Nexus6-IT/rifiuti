@@ -21,6 +21,8 @@ export interface TrasmissionePericolosi {
   trasmessaIl: string | null
   annullataIl: string | null
   creataIl: string
+  /** `true` per un tentativo «Dati estratti» rimasto orfano da oltre 24 ore: da ritrasmettere. */
+  interrotta: boolean
 }
 
 export interface ElencoTrasmissioni {

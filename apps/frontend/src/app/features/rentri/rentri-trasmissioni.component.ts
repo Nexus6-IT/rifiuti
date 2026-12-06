@@ -215,7 +215,11 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
                 <ng-container *ngIf="t.trasmessaIl"
                   >trasmessa il {{ t.trasmessaIl | date: 'dd/MM/yyyy HH:mm' }}</ng-container
                 >
-                <ng-container *ngIf="!t.trasmessaIl"
+                <ng-container *ngIf="!t.trasmessaIl && t.interrotta"
+                  >interrotta (avviata il {{ t.creataIl | date: 'dd/MM/yyyy HH:mm' }}):
+                  ritrasmetti</ng-container
+                >
+                <ng-container *ngIf="!t.trasmessaIl && !t.interrotta"
                   >avviata il {{ t.creataIl | date: 'dd/MM/yyyy HH:mm' }}</ng-container
                 >
                 <ng-container *ngIf="t.identificativoEnte">
@@ -228,20 +232,31 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
               <span *ngIf="t.errore" class="trasmissioni-errore-riga">{{ t.errore }}</span>
             </div>
             <p-tag
-              [severity]="gravita(t.stato)"
-              [value]="etichetta(t.stato)"
+              [severity]="t.interrotta ? 'secondary' : gravita(t.stato)"
+              [value]="t.interrotta ? 'Interrotta' : etichetta(t.stato)"
               [attr.data-testid]="'trasmissioni-stato-' + t.id"
             ></p-tag>
-            <div class="trasmissioni-riga__azioni" *ngIf="puoScrivere() && t.stato === 'TRASMESSA'">
+            <div
+              class="trasmissioni-riga__azioni"
+              *ngIf="puoScrivere() && (t.stato === 'TRASMESSA' || t.interrotta)"
+            >
               <p-button
                 label="Ritrasmetti"
                 icon="pi pi-refresh"
                 [text]="true"
                 size="small"
-                (onClick)="apriTrasmissione(t.firId, t.numeroFir, true, t.numIscrSitoProduttore)"
+                (onClick)="
+                  apriTrasmissione(
+                    t.firId,
+                    t.numeroFir,
+                    t.stato === 'TRASMESSA',
+                    t.numIscrSitoProduttore
+                  )
+                "
                 [attr.data-testid]="'trasmissioni-ritrasmetti-' + t.id"
               ></p-button>
               <p-button
+                *ngIf="t.stato === 'TRASMESSA' && puoAnnullare()"
                 label="Annulla trasmissione"
                 icon="pi pi-times"
                 severity="danger"
@@ -435,6 +450,11 @@ export class RentriTrasmissioniComponent implements OnInit {
   readonly puoScrivere = computed(() => {
     const role = this.auth.currentUser()?.role
     return !!role && RUOLI_SCRITTURA.includes(role)
+  })
+  /** L'annullamento presso l'ente non e' reversibile: solo un amministratore (lo impone anche il backend). */
+  readonly puoAnnullare = computed(() => {
+    const role = this.auth.currentUser()?.role
+    return role === 'ADMIN' || role === 'SUPER_ADMIN'
   })
 
   /** Nota sul termine: «indicativo», mai «di legge» (non è confermato). */

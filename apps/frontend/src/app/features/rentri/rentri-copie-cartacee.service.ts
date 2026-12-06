@@ -111,3 +111,12 @@ export class RentriCopieCartaceeService {
     })
   }
 }
+
+/**
+ * Il giorno di calendario LOCALE (del browser, in Italia quello di Roma) nel formato 'AAAA-MM-GG'. Non si usa
+ * `toISOString()`: darebbe il giorno UTC, che subito dopo mezzanotte e' ancora quello prima.
+ */
+export function giornoLocale(istante: Date): string {
+  const due = (n: number): string => String(n).padStart(2, '0')
+  return `${istante.getFullYear()}-${due(istante.getMonth() + 1)}-${due(istante.getDate())}`
+}

@@ -238,6 +238,31 @@ describe('annullamento e lettura delle trasmissioni dei FIR pericolosi', () => {
       expect(f.id).toBeDefined()
     })
 
+    it('una riga ESTRATTA oltre le 24 ore e interrotta; una recente o una TRASMESSA no', async () => {
+      const f = fir()
+      const { repo } = await conTrasmessa(f) // TRASMESSA recente
+      const orfana = await repo.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: 'OP1234ABC000003-AB0003',
+      })
+      const recente = await repo.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: 'OP1234ABC000004-AB0004',
+      })
+      repo.righe.find(r => r.id === orfana.id)!.creataIl = new Date(Date.now() - 25 * 3600_000)
+      repo.righe.find(r => r.id === recente.id)!.creataIl = new Date(Date.now() - 23 * 3600_000)
+      const uc = costruisci(f, repo)
+      const delFir = await uc.perFir(f.id, TENANT)
+      const per = (id: string) => delFir.trasmissioni.find(t => t.id === id)!.interrotta
+      expect(per(orfana.id)).toBe(true)
+      expect(per(recente.id)).toBe(false)
+      expect(delFir.trasmissioni.filter(t => t.stato === 'TRASMESSA')[0].interrotta).toBe(false)
+      const elenco = await uc.elenca(TENANT, {})
+      expect(elenco.righe.filter(r => r.interrotta).map(r => r.id)).toEqual([orfana.id])
+    })
+
     it('FIR di un altro tenant: NOT_FOUND', async () => {
       const f = fir()
       await expect(

@@ -85,9 +85,11 @@ export interface TrasmissioneVista {
   trasmessaIl: Date | null
   annullataIl: Date | null
   creataIl: Date
+  /** `true` per un tentativo `ESTRATTA` rimasto orfano da oltre 24 ore: da ritrasmettere, non «in corso». */
+  interrotta: boolean
 }
 
-function vista(t: TrasmissioneRentri): TrasmissioneVista {
+function vista(t: TrasmissioneRentri & { interrotta?: boolean }): TrasmissioneVista {
   return {
     id: t.id,
     firId: t.firId,
@@ -102,6 +104,7 @@ function vista(t: TrasmissioneRentri): TrasmissioneVista {
     trasmessaIl: t.trasmessaIl,
     annullataIl: t.annullataIl,
     creataIl: t.creataIl,
+    interrotta: t.interrotta === true,
   }
 }
 
