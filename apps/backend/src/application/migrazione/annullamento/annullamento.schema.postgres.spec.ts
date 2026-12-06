@@ -23,6 +23,7 @@ import {
   PrismaService,
   creaPrismaServiceApplicativo,
 } from '../../../infrastructure/persistence/prisma.service'
+import { chiaveLockGiacenza } from '../../registro/chiave-lock-giacenza'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
 import {
   dittaImportata,
@@ -614,7 +615,7 @@ describe('Annullamento del lotto di import, schema — Postgres reale, ruolo was
       const pronto = new Promise<void>(r => (letto = r))
       // Sequenza di `verificaGiacenza`: advisory della giacenza, lettura dell'apertura, (pausa), INSERT dello scarico.
       const scarico = owner.$transaction(async tx => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`giacenza|${l.az.registroId}|20 03 01`}))`
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${chiaveLockGiacenza(l.az.registroId, '20 03 01')}))`
         const [g] = await tx.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*) AS n FROM giacenze_iniziali
             WHERE tenant_id = ${l.az.tenantId}::uuid AND registro_id = ${l.az.registroId}::uuid
