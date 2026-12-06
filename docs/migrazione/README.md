@@ -200,8 +200,17 @@ destinatari, automezzi) si eliminano dall'app come le altre, con i controlli di 
 Un lotto **FALLITO** non sta in nessun rapporto: si annulla dalla sezione «Lotti falliti» della stessa pagina (dopo «Cerca
 rapporti»), con gli stessi due passaggi (API `GET admin/import/lotti/falliti?tenantId=`). Un lotto di **giacenze** non si
 annulla se uno scarico dello stesso registro e CER e' stato registrato dopo l'apertura (anche senza abbinamento): categoria
-`giacenze_usate`. Rischio residuo: i riferimenti senza chiave esterna (ricopie, FIR collegati, numeri vidimati, tratte, righe
-di fattura) nati nel frattempo non sono bloccati dal lock delle righe; l'annullamento di un lotto si fa a lotto fermo.
+`giacenze_usate`.
+
+**Ordine inverso**: se il registro e le giacenze sono stati caricati con lotti diversi, si annulla prima il lotto REGISTRO e poi
+il lotto GIACENZE: gli scarichi del lotto REGISTRO contano come consumo e, finche' esistono, bloccano l'annullamento delle
+giacenze (`giacenze_usate`). Lo stesso ordine vale per ogni lotto da cui un altro dipende.
+
+**Cosa e' garantito dal lock**: la funzione blocca i registri delle giacenze del lotto (`FOR UPDATE`) prima delle righe del
+lotto. Uno scarico inserito mentre il lotto si annulla (l'INSERT prende un lock sul registro) **aspetta** la fine
+dell'annullamento; se questo e' gia' confermato, lo scarico trova le giacenze sparite, e se lo scarico conferma per primo
+l'annullamento esce con `giacenze_usate`. Rischio residuo: restano **a lotto fermo** soltanto i riferimenti senza chiave
+esterna (ricopie, FIR collegati, numeri vidimati, tratte, righe di fattura), nati nel frattempo e non bloccati dai lock.
 
 ## 5. Cancellazione
 
