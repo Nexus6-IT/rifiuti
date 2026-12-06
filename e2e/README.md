@@ -97,15 +97,19 @@ npm run backend:dev                              # terminale 1, porta 3000
 cd apps/frontend && npm start                    # terminale 2, porta 4200
 
 # 4. Esegui la suite (esclusa tests/rentri/, che richiede la fake RENTRI
-#    separata — vedi sezione dedicata sotto)
+#    e i dati dell'azienda di test — vedi sezione "Fake API RENTRI" sotto)
 npx playwright test -c e2e/playwright.config.ts --project=chromium \
   tests/auth tests/rbac tests/fir tests/admin tests/registro tests/registry tests/scadenze
 ```
 
 **Ruolo `superAdmin`: resta sempre skippato senza credenziali Keycloak vere.**
-Il seed di sviluppo (`apps/backend/prisma/seed-test-user.ts`) crea solo
-ADMIN/OPERATOR/VIEWER, mai un utente SUPER_ADMIN — è una scelta del seed, non
-un difetto di questa suite. I test che lo richiedono (`tests/admin/*`, parte
+Il seed di sviluppo (`apps/backend/prisma/seed-test-user.ts`) crea
+ADMIN/OPERATOR/VIEWER per il dev-login e, dal 2026-12-06, anche
+`superadmin@test.com` (SUPER_ADMIN): lo usa SOLO
+`tests/admin/sblocco-import-api.spec.ts` (API reale dello sblocco degli
+importati) chiamando `devLoginTokens` direttamente. NON è in
+`getDevLoginSeedEmail`: `hasRoleCredentials('superAdmin')` resta falso, quindi
+le spec che richiedono il ruolo con login da browser restano skippate. I test che lo richiedono (`tests/admin/*`, parte
 di `tests/scadenze/flusso-scadenze.spec.ts`) fanno skip con un messaggio che
 lo dice esplicitamente (`skipReason('superAdmin')`), mai "credenziali
 mancanti" generico. Per eseguirli serve `E2E_SUPERADMIN_USER`/`_PASS` puntate
@@ -259,6 +263,15 @@ docker compose up -d rentri-fake
 ```
 
 URL configurabile con `E2E_RENTRI_FAKE_URL` (default `http://localhost:4010`).
+
+**In CI** (job `e2e`, passata 3) la fake parte da `scripts/ci/rentri-fake-job.sh`
+su una porta libera, il backend la usa come `RENTRI_API_URL` e, prima della
+passata, `e2e/scripts/prepara-rentri.ts` prepara i dati dell'azienda seed
+(modulo `rentri`, unità locale, credenziale con il certificato EC di prova,
+firma remota, un formulario in attesa di firma di partenza agganciato a un FIR).
+In locale, con backend e fake già avviati e `DATABASE_URL` locale:
+`npx ts-node --project e2e/tsconfig.json e2e/scripts/prepara-rentri.ts`
+(idempotente), poi `npx playwright test -c e2e/playwright.config.ts --project=chromium tests/rentri`.
 La fake è l'oracolo di conformità: rifiuta ciò che RENTRI rifiuterebbe. Il suo
 verdetto di fedeltà è in `docs/contracts/rentri/FEDELTA.md`.
 
