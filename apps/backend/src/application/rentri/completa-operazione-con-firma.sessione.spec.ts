@@ -433,6 +433,20 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       nessunaChiamataAzienda(client)
     })
 
+    it('M1 sessione NUOVA: revocata durante l attesa della conferma: niente sign-hash, ANNULLATA, nessuna ricaduta sull azienda', async () => {
+      const { useCase, client, sessioni, credenzialePersonaAttiva } = conPersonale(false)
+      client.verificaAutorizzazioneFirma.mockResolvedValue({ stato: 'AUTORIZZATA', sad: 'sad-1' })
+
+      await expect(useCase.execute({ ...comando, utenteId: 'autista-1' })).rejects.toMatchObject({
+        metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
+      })
+      expect(credenzialePersonaAttiva).toHaveBeenCalledWith(TENANT, 'cp-1')
+      expect(client.autorizzaFirmaRemota).toHaveBeenCalledTimes(1)
+      expect(client.firmaHashRemoto).not.toHaveBeenCalled()
+      expect(sessioni.righe[0].stato).toBe('ANNULLATA')
+      nessunaChiamataAzienda(client)
+    })
+
     it('credenziale personale ancora attiva: la ripresa prosegue', async () => {
       const { useCase, client, credenzialePersonaAttiva } = conPersonale(true)
       await useCase.execute({ ...comando, utenteId: 'autista-1' })
