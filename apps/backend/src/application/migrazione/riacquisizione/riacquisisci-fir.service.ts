@@ -184,9 +184,11 @@ export class RiacquisisciFirService {
           const codice =
             e instanceof RentriApiError
               ? `HTTP_${e.status}`
-              : e instanceof Error
-                ? e.name
-                : 'SCONOSCIUTO'
+              : e instanceof DomainException && e.code?.startsWith('CONTROPARTE_')
+                ? e.code
+                : e instanceof Error
+                  ? e.name
+                  : 'SCONOSCIUTO'
           registra(d.numeroFir, 'FALLITO', codice)
           this.logger.warn('Riacquisizione FIR fallita', { tenantId: r.tenantId, errore: codice })
         }
