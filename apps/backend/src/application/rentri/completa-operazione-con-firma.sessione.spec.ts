@@ -1,6 +1,8 @@
 import { CompletaOperazioneConFirmaUseCase } from './completa-operazione-con-firma.use-case'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { CertificatoFirmaRemotaNonValidoError } from '../../infrastructure/rentri/rentri-api.client'
+import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 
 /**
  * FIR in viaggio P1, T1-T2 — la firma remota e' RIPRENDIBILE: due invocazioni sullo stesso FIR e
@@ -348,7 +350,7 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       sessioni,
       logger(),
       undefined,
-      { risolvi } as any
+      { risolvi, credenzialePersonaAttiva: jest.fn().mockResolvedValue(true) } as any
     )
     const prima = await useCase.execute({ ...comando, utenteId: 'autista-1' })
     expect(prima.esito).toBe('IN_ATTESA')
@@ -362,5 +364,135 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       TENANT,
       expect.objectContaining({ credentialsId: 'PERSONA01' })
     )
+  })
+
+  describe('D4: ripresa dopo la revoca della credenziale personale', () => {
+    function conPersonale(attiva: boolean) {
+      const base = ambiente()
+      const credenzialePersonaAttiva = jest.fn().mockResolvedValue(attiva)
+      const risolvi = jest.fn().mockResolvedValue({
+        credentialsId: 'PERSONA01',
+        origine: 'PERSONA',
+        credenzialePersonaId: 'cp-1',
+      })
+      const useCase = new CompletaOperazioneConFirmaUseCase(
+        base.firRepository as any,
+        { getCredentialsIdFirmaRemota: jest.fn().mockResolvedValue(null) } as any,
+        base.client,
+        { acquisisci: jest.fn().mockResolvedValue({ rilascia: jest.fn() }) } as any,
+        base.sessioni,
+        logger(),
+        undefined,
+        { risolvi, credenzialePersonaAttiva } as any
+      )
+      return { ...base, useCase, credenzialePersonaAttiva }
+    }
+
+    it('credenziale personale REVOCATA: 422 CREDENZIALE_PERSONA_NON_ATTIVA, nessuna chiamata all ente, sessione chiusa', async () => {
+      const { useCase, client, sessioni, credenzialePersonaAttiva } = conPersonale(true)
+      const prima = await useCase.execute({ ...comando, utenteId: 'autista-1' })
+      expect(prima.esito).toBe('IN_ATTESA')
+      client.leggiCertificatoFirmaRemota.mockClear()
+      client.verificaAutorizzazioneFirma.mockClear()
+
+      credenzialePersonaAttiva.mockResolvedValue(false)
+      const ripresa = useCase.execute({ ...comando, utenteId: 'autista-1' })
+      await expect(ripresa).rejects.toMatchObject({
+        metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
+      })
+      expect(client.leggiCertificatoFirmaRemota).not.toHaveBeenCalled()
+      expect(client.verificaAutorizzazioneFirma).toHaveBeenCalledTimes(0)
+      expect(client.firmaHashRemoto).not.toHaveBeenCalled()
+      expect(sessioni.righe[0].stato).toBe('ANNULLATA')
+    })
+
+    it('credenziale personale ancora attiva: la ripresa prosegue', async () => {
+      const { useCase, client, credenzialePersonaAttiva } = conPersonale(true)
+      await useCase.execute({ ...comando, utenteId: 'autista-1' })
+      client.verificaAutorizzazioneFirma.mockResolvedValue({ stato: 'AUTORIZZATA', sad: 'sad-1' })
+      const seconda = await useCase.execute({ ...comando, utenteId: 'autista-1' })
+      expect(seconda.esito).toBe('COMPLETATA')
+      expect(credenzialePersonaAttiva).toHaveBeenCalledWith(TENANT, 'cp-1')
+    })
+  })
+
+  describe('2.3: rifiuti dell ente sulla credenziale personale', () => {
+    function conPersonale(clientExtra: Record<string, unknown>) {
+      const base = ambiente(clientExtra)
+      const useCase = new CompletaOperazioneConFirmaUseCase(
+        base.firRepository as any,
+        { getCredentialsIdFirmaRemota: jest.fn().mockResolvedValue(null) } as any,
+        base.client,
+        { acquisisci: jest.fn().mockResolvedValue({ rilascia: jest.fn() }) } as any,
+        base.sessioni,
+        logger(),
+        undefined,
+        {
+          risolvi: jest.fn().mockResolvedValue({
+            credentialsId: 'PERSONA01',
+            origine: 'PERSONA',
+            credenzialePersonaId: 'cp-1',
+          }),
+          credenzialePersonaAttiva: jest.fn().mockResolvedValue(true),
+        } as any
+      )
+      return { useCase }
+    }
+    const comandoPersona = { ...comando, utenteId: 'autista-1' }
+
+    it('certificato non valido (errore tipizzato, non il testo): CREDENZIALE_PERSONA_NON_ATTIVA', async () => {
+      const { useCase } = conPersonale({
+        leggiCertificatoFirmaRemota: jest
+          .fn()
+          .mockRejectedValue(new CertificatoFirmaRemotaNonValidoError('Revoked')),
+      })
+      await expect(useCase.execute(comandoPersona)).rejects.toMatchObject({
+        metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
+      })
+    })
+
+    it('un Error con lo stesso testo ma non tipizzato passa invariato (niente confronto sul testo)', async () => {
+      const { useCase } = conPersonale({
+        leggiCertificatoFirmaRemota: jest
+          .fn()
+          .mockRejectedValue(
+            new Error('Il certificato di firma remota non è valido (stato: Revoked)')
+          ),
+      })
+      await expect(useCase.execute(comandoPersona)).rejects.toThrow(/non è valido/)
+    })
+
+    it('403 su credentials/info NON vale come credenziale non attiva', async () => {
+      const errore = new RentriApiError(403, 'Forbidden', undefined, false)
+      const { useCase } = conPersonale({
+        leggiCertificatoFirmaRemota: jest.fn().mockRejectedValue(errore),
+      })
+      await expect(useCase.execute(comandoPersona)).rejects.toBe(errore)
+    })
+
+    it('403 su authorize: CREDENZIALE_PERSONA_NON_ATTIVA con messaggio neutro', async () => {
+      const { useCase } = conPersonale({
+        autorizzaFirmaRemota: jest
+          .fn()
+          .mockRejectedValue(new RentriApiError(403, 'Forbidden', undefined, false)),
+      })
+      const errore = await useCase.execute(comandoPersona).catch((e: unknown) => e)
+      expect(errore).toMatchObject({
+        metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
+      })
+      expect((errore as Error).message).not.toMatch(/non risulta attiva/)
+    })
+
+    it('403 su sign-hash: CREDENZIALE_PERSONA_NON_ATTIVA', async () => {
+      const { useCase } = conPersonale({
+        autorizzaFirmaRemota: jest.fn().mockResolvedValue({ handle: 'h', sad: 'sad-1' }),
+        firmaHashRemoto: jest
+          .fn()
+          .mockRejectedValue(new RentriApiError(403, 'Forbidden', undefined, false)),
+      })
+      await expect(useCase.execute(comandoPersona)).rejects.toMatchObject({
+        metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
+      })
+    })
   })
 })

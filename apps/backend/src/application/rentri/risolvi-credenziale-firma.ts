@@ -61,4 +61,20 @@ export class RisolviCredenzialeFirma {
     const aziendale = await this.azienda.getCredentialsIdFirmaRemota(tenantId)
     return aziendale ? { credentialsId: aziendale, origine: 'AZIENDA' } : null
   }
+
+  /**
+   * La credenziale personale e' ancora ATTIVA? Serve alla ripresa di una sessione di firma (D4): se nel frattempo
+   * e' stata revocata, la persona deve farsela ricollegare prima di confermare e firmare.
+   */
+  async credenzialePersonaAttiva(tenantId: string, credenzialePersonaId: string): Promise<boolean> {
+    const riga = await nelContestoTenant(
+      tenantId,
+      async () =>
+        await this.prisma.credenzialeFirmaPersona.findFirst({
+          where: { id: credenzialePersonaId, tenantId, stato: 'ATTIVA' },
+          select: { id: true },
+        })
+    )
+    return riga !== null
+  }
 }

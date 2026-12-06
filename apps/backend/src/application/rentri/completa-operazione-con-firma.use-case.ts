@@ -8,6 +8,7 @@ import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.int
 import {
   RENTRIApiClient,
   EsitoVerificaAutorizzazione,
+  CertificatoFirmaRemotaNonValidoError,
 } from '../../infrastructure/rentri/rentri-api.client'
 import { RentriCredentialService } from '../../infrastructure/rentri/rentri-credential.service'
 import { RentriRateLimiterService } from '../../infrastructure/rentri/rentri-rate-limiter.service'
@@ -361,6 +362,16 @@ export class CompletaOperazioneConFirmaUseCase {
         credentialsId = aziendale
         credenzialePersonaId = null
       }
+      // D4: una sessione aperta con la credenziale personale non si riprende se nel frattempo e' stata
+      // revocata: la persona se la fa ricollegare. La sessione si chiude, il FIR non resta bloccato.
+      if (
+        credenzialePersonaId &&
+        this.risolviCredenziale &&
+        !(await this.risolviCredenziale.credenzialePersonaAttiva(tenantId, credenzialePersonaId))
+      ) {
+        await this.chiudiSessione(sessione, 'ANNULLATA', 'Credenziale personale revocata')
+        throw this.credenzialeNonAttiva()
+      }
       certificato = await this.leggiCertificato(tenantId, credentialsId, credenzialePersonaId)
       digestToSign = sessione.digestToSign ?? ''
       token = sessione.tokenAcquisizione ?? ''
@@ -445,7 +456,7 @@ export class CompletaOperazioneConFirmaUseCase {
             description: descrizioneAutorizzazioneFirma(numeroFir, tipoOperazione),
           })
           .catch((errore: unknown) => {
-            throw this.rifiutoSuPersonale(errore, credenzialePersonaId)
+            throw this.rifiutoSuPersonale(errore, credenzialePersonaId, 'AUTORIZZAZIONE')
           })
         handle = autorizzazione.handle
         sadImmediato = autorizzazione.sad
@@ -592,7 +603,7 @@ export class CompletaOperazioneConFirmaUseCase {
           digestToSign,
         })
         .catch((errore: unknown) => {
-          throw this.rifiutoSuPersonale(errore, credenzialePersonaId)
+          throw this.rifiutoSuPersonale(errore, credenzialePersonaId, 'FIRMA')
         })
 
       // --- 7. Verifica locale: SEMPRE eseguita, MAI bloccante ---
@@ -711,21 +722,45 @@ export class CompletaOperazioneConFirmaUseCase {
     return this.rentriApiClient
       .leggiCertificatoFirmaRemota(tenantId, credentialsId)
       .catch((errore: unknown) => {
-        throw this.rifiutoSuPersonale(errore, credenzialePersonaId)
+        throw this.rifiutoSuPersonale(errore, credenzialePersonaId, 'LETTURA_CERTIFICATO')
       })
   }
 
-  private rifiutoSuPersonale(errore: unknown, credenzialePersonaId: string | null): unknown {
+  /**
+   * `fase`: il 403 vale come «credenziale non attiva» solo su authorize e sign-hash; su `credentials/info` un 403
+   * puo' avere altre cause (permessi del chiamante), quindi passa invariato.
+   */
+  private rifiutoSuPersonale(
+    errore: unknown,
+    credenzialePersonaId: string | null,
+    fase: 'LETTURA_CERTIFICATO' | 'AUTORIZZAZIONE' | 'FIRMA'
+  ): unknown {
     if (!credenzialePersonaId) return errore
-    const rifiutata =
-      // `credentials/info` con un certificato non piu' valido (revocato, scaduto, sospeso).
-      (errore instanceof Error &&
-        errore.message.startsWith('Il certificato di firma remota non è valido')) ||
-      (errore instanceof RispostaRentriInattesaError &&
-        errore.status === 400 &&
-        /credenzial/i.test(`${errore.problemTitle ?? ''} ${errore.problemDetail ?? ''}`)) ||
-      (errore instanceof RentriApiError && errore.status === 403 && !errore.retryable)
-    if (!rifiutata) return errore
+    // `credentials/info` con un certificato non piu' valido (revocato, scaduto, sospeso).
+    if (errore instanceof CertificatoFirmaRemotaNonValidoError) return this.credenzialeNonAttiva()
+    if (
+      errore instanceof RispostaRentriInattesaError &&
+      errore.status === 400 &&
+      /credenzial/i.test(`${errore.problemTitle ?? ''} ${errore.problemDetail ?? ''}`)
+    ) {
+      return this.credenzialeNonAttiva()
+    }
+    if (
+      fase !== 'LETTURA_CERTIFICATO' &&
+      errore instanceof RentriApiError &&
+      errore.status === 403 &&
+      !errore.retryable
+    ) {
+      // Messaggio neutro: un 403 non dice che la credenziale e' revocata, solo che l'ente ha rifiutato.
+      return DomainException.businessRuleViolation(
+        'CREDENZIALE_PERSONA_NON_ATTIVA',
+        'L’ente ha rifiutato la richiesta di firma con la tua credenziale: contatta l’ufficio per verificarla o ricollegarla.'
+      )
+    }
+    return errore
+  }
+
+  private credenzialeNonAttiva(): DomainException {
     return DomainException.businessRuleViolation(
       'CREDENZIALE_PERSONA_NON_ATTIVA',
       'La tua credenziale di firma non risulta attiva presso l’ente: contatta l’ufficio per ricollegarla.'
