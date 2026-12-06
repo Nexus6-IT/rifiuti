@@ -18,6 +18,7 @@ import {
   VersioneCambiataError,
 } from '../../application/migrazione/riconciliazione/errori'
 import type { CurrentUserPayload } from '../../auth/decorators/current-user.decorator'
+import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard'
 import {
@@ -46,7 +47,7 @@ describe('RiconciliazioneImportController', () => {
   beforeEach(async () => {
     servizio = {
       elenca: jest.fn().mockResolvedValue([]),
-      leggi: jest.fn().mockResolvedValue({ id: 'x' }),
+      leggi: jest.fn().mockResolvedValue({ id: 'x', lotti: [] }),
       registraEsitoCampione: jest.fn().mockResolvedValue(undefined),
       accettaDifferenza: jest.fn().mockResolvedValue({ versione: 2 }),
       chiudi: jest.fn().mockResolvedValue({ stato: 'CHIUSO' }),
@@ -62,6 +63,42 @@ describe('RiconciliazioneImportController', () => {
       .useValue({ canActivate: () => true })
       .compile()
     controller = ref.get(RiconciliazioneImportController)
+  })
+
+  it('M1: il nome di chi ha sbloccato si legge dal client di sistema (SUPER_ADMIN di piattaforma, altro tenant)', async () => {
+    const findMany = jest
+      .fn()
+      .mockResolvedValue([{ id: 'u-sa', firstName: 'Super', lastName: 'Admin', email: 'sa@x.it' }])
+    servizio.leggi.mockResolvedValue({
+      id: 'x',
+      lotti: [
+        { id: 'l1', sblocco: { sbloccatoDa: 'u-sa', sbloccatoDaNome: null } },
+        { id: 'l2', sblocco: { sbloccatoDa: 'u-az', sbloccatoDaNome: 'Gia Letto' } },
+        { id: 'l3', sblocco: null },
+      ],
+    })
+    const ref = await Test.createTestingModule({
+      controllers: [RiconciliazioneImportController],
+      providers: [
+        { provide: RiconciliazioneService, useValue: servizio },
+        { provide: PrismaSistemaService, useValue: { user: { findMany } } },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile()
+    const c = ref.get(RiconciliazioneImportController)
+    const r = await c.leggi(R, { tenantId: T } as never)
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ['u-sa'] } } })
+    )
+    expect(r.lotti.map(l => l.sblocco?.sbloccatoDaNome ?? null)).toEqual([
+      'Super Admin',
+      'Gia Letto',
+      null,
+    ])
   })
 
   it('solo SUPER_ADMIN: il decoratore sta sulla classe', () => {

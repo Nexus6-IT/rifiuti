@@ -155,13 +155,16 @@ export function confronto1(i: IngressiConfronti): ConfrontoRiconciliazione {
     ['REGISTRO', ['WasteMovement']],
     ['GIACENZE', ['GiacenzaIniziale']],
     ['FIR', ['FIR']],
+    ['ADDEBITI', ['Addebito']],
+    // Le tabelle che il caricatore conta in `inserite` (clienti, contratti, elenchi, righe): i marcatori no.
+    ['CONTRATTI', ['Cliente', 'ContrattoCliente', 'ElencoAddebiti', 'RigaAddebito']],
   ]
   for (const [ambito, tabelle] of tabellePerAmbito) {
     if (!ambiti.has(ambito)) continue
     voci.push(
       voce(
         `lotto-${ambito.toLowerCase()}`,
-        `Righe con l'id del lotto ${ambito} contro le inserite dal caricatore`,
+        `Righe con l'id del lotto ${ambito} contro le inserite dal caricatore (le cancellazioni fatte dopo l'import contano come differenza)`,
         perAmbito(ambito),
         righe(tabelle)
       )

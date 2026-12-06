@@ -71,6 +71,8 @@ const ETICHETTE: Record<string, string> = {
   RIFIUTATA: 'rifiutate da RENTRI',
   NON_TRASMISSIBILE: 'non trasmissibili',
   SENZA_RIGA: 'registrate e non ancora in coda',
+  IMPORTATO_FERMO:
+    'importati fermi (falli partire con «Trasmetti ora» o «Trasmetti gli importati fermi»)',
 }
 
 type MotivoAnnullamento = 'RIFIUTATA' | 'NON_CHIUSO' | 'GUARDIA'

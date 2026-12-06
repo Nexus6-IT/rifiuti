@@ -5,7 +5,8 @@
  * rapporto chiudibile e uno non chiudibile per una differenza iniettata, accettazione una per una con
  * motivo, versioni, campione riproducibile, verbale, chiusura, e che la verifica RENTRI non invia mai.
  */
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
+import { randomUUID } from 'crypto'
 import { mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -21,6 +22,7 @@ process.env.DATABASE_URL = urlComeRuolo(
 )
 
 import { eseguiCli } from '../../../cli/migrazione-carica'
+import { TenantContext } from '../../../core/context/tenant-context'
 import { eseguiCli as eseguiRiconcilia } from '../../../cli/migrazione-riconcilia'
 import { scegliCampione } from '../../../domain/migrazione/riconciliazione/campione'
 import { hashCanonico } from '../../../domain/migrazione/riconciliazione/hash-rapporto'
@@ -52,11 +54,13 @@ import {
   AccettazioneNonConsentitaError,
   ArchivioDiversoError,
   CampioneNonValidoError,
+  LottoAnnullatoError,
   LottoNonCompletatoError,
   RapportoChiusoError,
   RapportoNonChiudibileError,
   VersioneCambiataError,
 } from './errori'
+import { leggiDestinazione } from './leggi-destinazione'
 import { RiconciliazioneService } from './riconciliazione.service'
 import { LettoreRentri } from './verifica-rentri'
 
@@ -210,7 +214,9 @@ describe('Riconciliazione dell import — Postgres reale, ruolo wasteflow_app', 
   afterAll(async () => {
     if (tenantCreati.length > 0) {
       await cancellaRigheImportateDiProva(owner, tx =>
-        tx.giacenzaIniziale.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+        tx.giacenzaIniziale
+          .deleteMany({ where: { tenantId: { in: tenantCreati } } })
+          .then(() => tx.addebito.deleteMany({ where: { tenantId: { in: tenantCreati } } }))
       )
       await owner.activityLog.deleteMany({ where: { tenantId: { in: tenantCreati } } })
     }
@@ -512,6 +518,113 @@ describe('Riconciliazione dell import — Postgres reale, ruolo wasteflow_app', 
     expect(rapporto.valutazione.differenzeAperte).toEqual(['3:non-verificato'])
   })
 
+  describe('4.3 e 4.4: ambiti ADDEBITI e CONTRATTI, anno dei totali', () => {
+    const letta = (tenantId: string, lottiIds: string[]) =>
+      TenantContext.run({ tenantId }, async () =>
+        app.$transaction(tx => leggiDestinazione(tx, tenantId, lottiIds))
+      )
+    const sorgenteVuota = sorgenteMovimenti(0, 0)
+    const lottoCompletato = async (
+      tenantId: string,
+      ambito: 'ADDEBITI' | 'CONTRATTI',
+      inserite: number
+    ) => {
+      const l = await owner.lottoImport.create({
+        data: {
+          tenantId,
+          importSource: 'LEGACY',
+          archivio: 'WW00012026',
+          ambito,
+          formatoStaging: 'legacy-staging/1',
+          hashStaging: 'b'.repeat(64),
+          stato: 'COMPLETATO',
+          conteggi: { lette: inserite, inserite, saltate: 0, scartate: 0, blocchi: 1 },
+        },
+      })
+      return l.id
+    }
+    const voceDi = async (az: Az, lottoId: string, chiave: string) => {
+      const { rapporto } = await riconcilia.genera({
+        tenantId: az.tenantId,
+        lottiIds: [lottoId],
+        sorgente: sorgenteVuota,
+        hashSorgente: hashCanonico(sorgenteVuota),
+      })
+      return rapporto.esiti.confronti[0].voci.find(v => v.chiave === chiave)
+    }
+
+    it('un lotto ADDEBITI ha la sua voce di coerenza: le righe col id del lotto sono le inserite', async () => {
+      const az = await azienda()
+      const lottoId = await lottoCompletato(az.tenantId, 'ADDEBITI', 1)
+      const gruppo = await owner.codificaAddebito.create({
+        data: { tenantId: az.tenantId, genere: 'GRUPPO', codice: '001', descrizione: 'Gruppo' },
+      })
+      const addebito = await owner.addebito.create({
+        data: {
+          tenantId: az.tenantId,
+          codice: '00001',
+          descrizione: 'Addebito importato',
+          gruppoId: gruppo.id,
+          unitaMisura: 'KG',
+          importSource: 'LEGACY',
+          legacyKey: '0001|ADD|00001',
+          lottoImportId: lottoId,
+        },
+      })
+      expect(await voceDi(az, lottoId, 'lotto-addebiti')).toMatchObject({
+        sorgente: 1,
+        destinazione: 1,
+        esito: 'OK',
+      })
+      // una riga importata cancellata (trigger spenti) e' una differenza
+      await cancellaRigheImportateDiProva(owner, async tx => {
+        await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`)
+        await tx.addebito.delete({ where: { id: addebito.id } })
+      })
+      expect(await voceDi(az, lottoId, 'lotto-addebiti')).toMatchObject({
+        sorgente: 1,
+        destinazione: 0,
+        esito: 'DIFFERENZA',
+      })
+    })
+
+    it('un lotto CONTRATTI conta clienti, contratti, elenchi e righe: inserite senza righe e una differenza', async () => {
+      const az = await azienda()
+      const vuoto = await lottoCompletato(az.tenantId, 'CONTRATTI', 0)
+      expect(await voceDi(az, vuoto, 'lotto-contratti')).toMatchObject({
+        sorgente: 0,
+        destinazione: 0,
+        esito: 'OK',
+      })
+      const perso = await lottoCompletato(az.tenantId, 'CONTRATTI', 4)
+      expect(await voceDi(az, perso, 'lotto-contratti')).toMatchObject({
+        sorgente: 4,
+        destinazione: 0,
+        esito: 'DIFFERENZA',
+      })
+    })
+
+    it('4.4: un movimento delle 23:30Z del 31/12 cade nell anno nuovo (ora di Roma)', async () => {
+      const az = await azienda()
+      const lottoId = await lottoDiProva(owner, az.tenantId)
+      await creaMovimentoImportato(owner, {
+        tenantId: az.tenantId,
+        registroId: az.registroA,
+        lottoId,
+      })
+      await creaMovimentoImportato(
+        owner,
+        { tenantId: az.tenantId, registroId: az.registroA, lottoId },
+        { movementDate: new Date('2026-12-31T23:30:00Z') }
+      )
+      const d = await letta(az.tenantId, [lottoId])
+      expect(d.totali.map(t => [t.anno, t.movimenti]).sort((a, b) => a[0] - b[0])).toEqual([
+        [2026, 1],
+        [2027, 1],
+      ])
+    })
+  })
+
   describe('movimenti importati: confronti del registro, campione, RENTRI in sola lettura', () => {
     async function conMovimenti(n: number, conIdentificativo = false) {
       const az = await azienda()
@@ -737,10 +850,72 @@ describe('Riconciliazione dell import — Postgres reale, ruolo wasteflow_app', 
             hashSorgente: hashCanonico(sorgente),
           })
         ).rejects.toBeInstanceOf(LottoNonCompletatoError)
+        if (stato === 'ANNULLATO') {
+          // 4.7: messaggio dedicato, ma resta un LottoNonCompletatoError per chi lo mappa gia'
+          const e = await riconcilia
+            .genera({
+              tenantId: az.tenantId,
+              lottiIds: [lottoId],
+              sorgente,
+              hashSorgente: hashCanonico(sorgente),
+            })
+            .catch(x => x)
+          expect(e).toBeInstanceOf(LottoAnnullatoError)
+          expect((e as Error).message).toBe(
+            'lotto annullato: genera un nuovo rapporto sul lotto ricaricato'
+          )
+        }
         expect(
           await owner.rapportoRiconciliazione.count({ where: { tenantId: az.tenantId } })
         ).toBe(0)
       }
+    })
+
+    it('4.2: il lotto sbloccato mostra chi lo ha sbloccato (nome), o null se l utente non esiste piu', async () => {
+      const { az, lottoId } = await conMovimenti(1)
+      const sorgente = sorgenteMovimenti(1, 0)
+      const { rapporto } = await riconcilia.genera({
+        tenantId: az.tenantId,
+        lottiIds: [lottoId],
+        sorgente,
+        hashSorgente: hashCanonico(sorgente),
+        dimensioneCampione: 1,
+      })
+      const sblocco = (sbloccatoDa: string) => ({
+        tenantId: az.tenantId,
+        lottoImportId: lottoId,
+        rapportoRadiceId: rapporto.radiceId,
+        rapportoVersione: rapporto.versione,
+        verbaleId: randomUUID(),
+        verbaleSha256: 'c'.repeat(64),
+        sbloccatoDa,
+        obbligoDal: new Date('2026-01-01'),
+        movimentiGiaSuRentri: 0,
+        movimentiDaTrasmettere: 1,
+        movimentiNonTrasmissibili: 0,
+        firSbloccati: 0,
+      })
+      // la tabella si scrive solo dalla funzione di sblocco: qui si ricrea lo stato a trigger spenti
+      const scrivi = (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+        owner.$transaction(async tx => {
+          await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`)
+          await fn(tx)
+        })
+      await scrivi(tx => tx.sbloccoImport.create({ data: sblocco(az.operatoreId) }))
+      const letto = await riconcilia.leggi(az.tenantId, rapporto.radiceId)
+      expect(letto.lotti[0].sblocco).toMatchObject({
+        sbloccatoDa: az.operatoreId,
+        sbloccatoDaNome: 'Operatore Import',
+      })
+      await scrivi(async tx => {
+        await tx.sbloccoImport.deleteMany({ where: { tenantId: az.tenantId } })
+        await tx.sbloccoImport.create({ data: sblocco(randomUUID()) })
+      })
+      const orfano = await riconcilia.leggi(az.tenantId, rapporto.radiceId)
+      expect(orfano.lotti[0].sblocco?.sbloccatoDaNome).toBeNull()
+      await scrivi(tx => tx.sbloccoImport.deleteMany({ where: { tenantId: az.tenantId } }))
+
+      await scrivi(tx => tx.sbloccoImport.deleteMany({ where: { tenantId: az.tenantId } }))
     })
 
     it('M4: l archivio del rapporto sorgente deve essere quello dei lotti', async () => {

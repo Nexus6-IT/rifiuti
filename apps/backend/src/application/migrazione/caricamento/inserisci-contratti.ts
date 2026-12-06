@@ -58,6 +58,14 @@ export class RiferimentoPadreMancanteError extends ErroreSenzaDati {
     this.name = 'RiferimentoPadreMancanteError'
   }
 }
+export class MarcatoreFuoriContrattoError extends ErroreSenzaDati {
+  constructor() {
+    super(
+      'un marcatore del pregresso (periodo del canone) cade fuori dalle date del contratto: il pacchetto e alterato o la data del contratto e cambiata'
+    )
+    this.name = 'MarcatoreFuoriContrattoError'
+  }
+}
 export class AddebitoNonImportatoError extends ErroreSenzaDati {
   constructor() {
     super(
@@ -453,6 +461,21 @@ export const inserisciRigheImport: InserisciBlocco<RecordRigaImport> = async (
         VALUES (${c.tenantId}::uuid, ${rigaId}::uuid, ${s.ordine}, ${s.giorno}, ${s.mese}, ${s.anno}::smallint)`
     }
     // Pregresso gia' fatturato: nessun documento, la provenienza dice «fuori da WasteFlow».
+    if (r.marcatori.some(m => m.tipo === 'PERIODO_CANONE')) {
+      // Un canone «gia' fatturato» fuori dalle date del contratto sopprimerebbe fatture legittime.
+      const [date] = await tx.$queryRaw<Array<{ dal: string; al: string | null }>>`
+        SELECT c."data_inizio"::text AS dal, c."data_fine"::text AS al
+        FROM "elenchi_addebiti" e
+        JOIN "contratti_cliente" c ON c."id" = e."contratto_id" AND c."tenant_id" = e."tenant_id"
+        WHERE e."id" = ${elencoId}::uuid AND e."tenant_id" = ${c.tenantId}::uuid`
+      for (const m of r.marcatori) {
+        if (m.tipo !== 'PERIODO_CANONE') continue
+        const [dal, al] = m.chiaveCompetenza.split('/')
+        if (date === undefined || dal < date.dal || (date.al !== null && al > date.al)) {
+          throw new MarcatoreFuoriContrattoError()
+        }
+      }
+    }
     for (const m of r.marcatori) {
       const numero = Number(r.legacyKey.split('|')[2])
       const chiave = chiaveMarcatore(ditta(r.legacyKey), numero, m.tipo, m.chiaveCompetenza)

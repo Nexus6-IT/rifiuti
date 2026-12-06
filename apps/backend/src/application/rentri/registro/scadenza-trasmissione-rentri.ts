@@ -100,7 +100,8 @@ export const PREDICATO_DA_TRASMETTERE = Prisma.sql`(
  * con `SENZA_RIGA` per quelle che l'adozione automatica adottera'. Le righe escluse dall'invio
  * automatico (decisione esplicita di un ADMIN) non contano. Contano invece gli importati sbloccati
  * ancora fermi (origine `IMPORTAZIONE`, esclusi dallo sblocco I9): sono arretrato in attesa di
- * «Trasmetti ora», e dopo la chiusura non partirebbero piu'.
+ * «Trasmetti ora», e dopo la chiusura non partirebbero piu'. Hanno una chiave a parte,
+ * `IMPORTATO_FERMO`, cosi' il 409 li distingue dalle altre righe da trasmettere.
  */
 export async function contaDaTrasmettereRegistro(
   tx: Prisma.TransactionClient,
@@ -108,7 +109,11 @@ export async function contaDaTrasmettereRegistro(
   registroId: string
 ): Promise<Record<string, number>> {
   const righe = await tx.$queryRaw<Array<{ stato: string; n: bigint }>>`
-    SELECT COALESCE(t."stato"::text, 'SENZA_RIGA') AS "stato", COUNT(*) AS "n"
+    SELECT CASE
+             WHEN t."escluso_il" IS NOT NULL AND t."origine"::text = 'IMPORTAZIONE'
+               THEN 'IMPORTATO_FERMO'
+             ELSE COALESCE(t."stato"::text, 'SENZA_RIGA')
+           END AS "stato", COUNT(*) AS "n"
     FROM "waste_movements" m
     JOIN "registri_rifiuti" r ON r."id" = m."registro_id" AND r."tenant_id" = m."tenant_id"
     LEFT JOIN "waste_movements" p

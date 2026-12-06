@@ -17,6 +17,7 @@ import {
   HttpCode,
   HttpStatus,
   NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -30,6 +31,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import type { Request } from 'express'
 import { CurrentUser, CurrentUserPayload } from '../../auth/decorators/current-user.decorator'
 import { Roles } from '../../auth/decorators/roles.decorator'
+import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard'
 import {
@@ -104,7 +106,15 @@ export async function leggiCorpoGrezzo(req: Request, massimo: number): Promise<B
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('SUPER_ADMIN')
 export class RiconciliazioneImportController {
-  constructor(private readonly servizio: RiconciliazioneService) {}
+  constructor(
+    private readonly servizio: RiconciliazioneService,
+    /**
+     * Client di sistema solo per nome ed email di chi ha sbloccato: e' un SUPER_ADMIN di piattaforma, con un
+     * tenant diverso da quello dell'azienda, quindi la lettura nel contesto RLS dell'azienda non lo trova.
+     * La vista e' riservata al SUPER_ADMIN (decoratore sulla classe).
+     */
+    @Optional() private readonly sistema?: PrismaSistemaService
+  ) {}
 
   private async esegui<R>(fn: () => Promise<R>): Promise<R> {
     try {
@@ -131,7 +141,38 @@ export class RiconciliazioneImportController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() q: TenantRiconciliazioneQuery
   ): Promise<RapportoLetto> {
-    return await this.esegui(() => this.servizio.leggi(q.tenantId, id))
+    return await this.esegui(async () => {
+      const rapporto = await this.servizio.leggi(q.tenantId, id)
+      return await this.completaNomiSblocco(rapporto)
+    })
+  }
+
+  /** Riempie `sbloccatoDaNome` per gli utenti fuori dall'azienda (SUPER_ADMIN di piattaforma). */
+  private async completaNomiSblocco(r: RapportoLetto): Promise<RapportoLetto> {
+    const mancanti = [
+      ...new Set(
+        r.lotti.flatMap(l =>
+          l.sblocco !== null && l.sblocco.sbloccatoDaNome === null ? [l.sblocco.sbloccatoDa] : []
+        )
+      ),
+    ]
+    if (mancanti.length === 0 || !this.sistema) return r
+    const utenti = await this.sistema.user.findMany({
+      where: { id: { in: mancanti } },
+      select: { id: true, firstName: true, lastName: true, email: true },
+    })
+    const nome = (id: string): string | null => {
+      const u = utenti.find(x => x.id === id)
+      return u ? `${u.firstName} ${u.lastName}`.trim() || u.email : null
+    }
+    return {
+      ...r,
+      lotti: r.lotti.map(l =>
+        l.sblocco !== null && l.sblocco.sbloccatoDaNome === null
+          ? { ...l, sblocco: { ...l.sblocco, sbloccatoDaNome: nome(l.sblocco.sbloccatoDa) } }
+          : l
+      ),
+    }
   }
 
   @Post(':id/campioni/:campioneId/esito')
