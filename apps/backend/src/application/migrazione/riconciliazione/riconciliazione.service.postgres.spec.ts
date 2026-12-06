@@ -914,6 +914,8 @@ describe('Riconciliazione dell import — Postgres reale, ruolo wasteflow_app', 
       const orfano = await riconcilia.leggi(az.tenantId, rapporto.radiceId)
       expect(orfano.lotti[0].sblocco?.sbloccatoDaNome).toBeNull()
       await scrivi(tx => tx.sbloccoImport.deleteMany({ where: { tenantId: az.tenantId } }))
+
+      await scrivi(tx => tx.sbloccoImport.deleteMany({ where: { tenantId: az.tenantId } }))
     })
 
     it('M4: l archivio del rapporto sorgente deve essere quello dei lotti', async () => {

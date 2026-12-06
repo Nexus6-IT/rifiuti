@@ -364,6 +364,20 @@ describe('RiconciliazioneImportComponent', () => {
       expect(component.motivoBloccoSblocco(component.rapporto()!)).toContain('verbale firmato')
     })
 
+    it('D7: con un lotto annullato nel rapporto il verbale e decaduto e i lotti fratelli non si sbloccano', () => {
+      setup('SUPER_ADMIN')
+      apriChiuso({
+        lotti: [
+          lotto({ id: 'l-annullato', stato: 'ANNULLATO' }),
+          lotto({ id: 'l-fratello', ambito: 'FIR' }),
+        ],
+      })
+      expect(el('sblocco-motivo-blocco')!.textContent).toContain('Verbale decaduto')
+      expect(el('sblocco-avvia-l-fratello')!.querySelector('button')!.disabled).toBeTrue()
+      component.avviaSblocco(lotto({ id: 'l-fratello', ambito: 'FIR' }))
+      expect(service.anteprimaSblocco).not.toHaveBeenCalled()
+    })
+
     it('i lotti che non portano registro ne FIR non hanno il pulsante', () => {
       setup('SUPER_ADMIN')
       apriChiuso({

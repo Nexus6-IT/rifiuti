@@ -625,6 +625,7 @@ export class RiconciliazioneImportComponent {
     if (r.stato !== 'CHIUSO') return 'Il rapporto non e chiuso.'
     if (!r.verbali.some(v => v.versioneRapporto === r.versione))
       return 'Manca il verbale firmato dal cliente: caricalo sul rapporto prima di sbloccare.'
+    if (this.haLottoAnnullato(r)) return 'Verbale decaduto: genera un nuovo rapporto.'
     if (!r.obbligoRegistroRentriDal)
       return "Manca la data d'inizio dell'obbligo RENTRI dell'azienda: impostala qui sopra prima di sbloccare."
     return null

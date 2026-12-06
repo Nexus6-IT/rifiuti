@@ -40,6 +40,7 @@ import {
   RegistroNonCollegatoError,
   SbloccoNonConsentitoError,
   SbloccoSenzaConfermaError,
+  VerbaleDecadutoError,
   VerbaleMancanteError,
 } from './errori-sblocco'
 import { SbloccaLottoUseCase } from './sblocca-lotto.use-case'
@@ -155,6 +156,18 @@ describe('SbloccaLottoUseCase — Postgres reale, ruolo wasteflow_app', () => {
       nonTrasmissibili: 1,
       firSbloccati: 0,
     })
+  })
+
+  it('D7: con un lotto annullato nel rapporto il verbale e decaduto: VerbaleDecadutoError, nulla cambia', async () => {
+    const s = await scenario()
+    await owner.$transaction(async tx => {
+      await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`)
+      await tx.lottoImport.update({ where: { id: s.lotto }, data: { stato: 'ANNULLATO' } })
+    })
+    await expect(uc.sblocca({ ...s.richiesta, conferma: true })).rejects.toBeInstanceOf(
+      VerbaleDecadutoError
+    )
+    expect(await owner.sbloccoImport.count({ where: { tenantId: s.az.tenantId } })).toBe(0)
   })
 
   it('la data d inizio dell obbligo e quella dell azienda, e finisce nella traccia', async () => {

@@ -609,9 +609,6 @@ export function validaRecordRigaImport(valore: unknown, mappa: MappaImport): Rec
           (x.anno === null || x.anno === a)
       )
       if (m.chiaveCompetenza.includes('/') || !trovata) return riga(f, 'MARCATORE')
-      // Una scadenza con anno esplicito dopo il taglio non e' pregresso (senza anno la data e' quella del contratto).
-      const esplicita = scadenze.some(x => x.anno === a && x.mese === me)
-      if (esplicita && m.chiaveCompetenza > mappa.dataTaglio) return riga(f, 'MARCATORE')
     }
   }
   // I marcatori nascono solo dagli addebiti fissi (scadenze e canoni): su altri tipi sono un errore.

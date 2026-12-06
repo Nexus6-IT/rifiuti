@@ -184,6 +184,8 @@ export class RiconciliazioneService {
       ? await this.nelTenant(tenantId, tx => this.ultimaVersione(tx, tenantId, richiesta.radiceId!))
       : null
     if (richiesta.radiceId && !precedente) throw new RapportoNonTrovatoError()
+    // Con un rapporto CHIUSO l'errore e' questo anche se un lotto e annullato (D7): il FE mostra comunque
+    // l'avviso dedicato dallo stato del lotto; `LottoAnnullatoError` vale per la prima generazione.
     if (precedente?.stato === 'CHIUSO') throw new RapportoChiusoError()
     const lottiIds = precedente
       ? precedente.lottiImportIds

@@ -164,7 +164,7 @@ export function confronto1(i: IngressiConfronti): ConfrontoRiconciliazione {
     voci.push(
       voce(
         `lotto-${ambito.toLowerCase()}`,
-        `Righe con l'id del lotto ${ambito} contro le inserite dal caricatore`,
+        `Righe con l'id del lotto ${ambito} contro le inserite dal caricatore (le cancellazioni fatte dopo l'import contano come differenza)`,
         perAmbito(ambito),
         righe(tabelle)
       )

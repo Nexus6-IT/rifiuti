@@ -29,6 +29,7 @@ import {
   LottoNonSbloccabileError,
   LottoNonTrovatoError,
   RapportoNonChiusoError,
+  VerbaleDecadutoError,
   RegistroNonCollegatoError,
   SbloccoNonConsentitoError,
   SbloccoSenzaConfermaError,
@@ -135,6 +136,11 @@ export class SbloccaLottoUseCase {
     if (!ultima) throw new RapportoNonTrovatoError()
     if (ultima.versione !== r.versione) throw new VersioneCambiataError(r.versione, ultima.versione)
     if (ultima.stato !== 'CHIUSO') throw new RapportoNonChiusoError('non e chiuso')
+    // D7: se un lotto del rapporto e stato annullato il verbale decade, anche per i lotti fratelli.
+    const annullati = await tx.lottoImport.count({
+      where: { tenantId: r.tenantId, id: { in: [...ultima.lottiImportIds] }, stato: 'ANNULLATO' },
+    })
+    if (annullati > 0) throw new VerbaleDecadutoError()
     const righe = await tx.$queryRaw<Array<{ esito: EsitoSblocco }>>`
       SELECT sblocca_importati(
         ${r.tenantId}::uuid, ${r.lottoId}::uuid, ${r.radiceId}::uuid, ${r.versione}::int,

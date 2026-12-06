@@ -32,6 +32,7 @@ import {
   LottoNonSbloccabileError,
   LottoNonTrovatoError,
   RapportoNonChiusoError,
+  VerbaleDecadutoError,
   RegistroNonCollegatoError,
   SbloccoNonConsentitoError,
   SbloccoSenzaConfermaError,
@@ -55,6 +56,8 @@ export function comeEccezioneSblocco(e: unknown): unknown {
   if (e instanceof LottoNonTrovatoError || e instanceof RapportoNonTrovatoError)
     return new NotFoundException(e.message)
   if (e instanceof LottoGiaSbloccatoError) return new ConflictException(e.message)
+  if (e instanceof VerbaleDecadutoError)
+    return new ConflictException({ message: e.message, codice: 'VERBALE_DECADUTO' })
   if (e instanceof VersioneCambiataError)
     return new ConflictException({
       message: e.message,

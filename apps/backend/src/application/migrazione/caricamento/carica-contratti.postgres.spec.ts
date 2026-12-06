@@ -850,6 +850,43 @@ describe('Pezzo I12b T1-T4: contratti, elenchi, righe — Postgres reale, ruolo 
       ).toBe(0)
     })
 
+    it('4.5: bordi del controllo sulle date del contratto (inizio anteriore rifiutato, senza fine ammesso)', async () => {
+      const az = await azienda()
+      const p = await pacchettoPer(az)
+      await caricaTutto(az, p)
+      const ricarica = async (contratto: string) => {
+        await owner.$transaction(async tx => {
+          await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`)
+          await tx.$executeRawUnsafe(
+            `DELETE FROM marcatori_addebiti_fatturati WHERE riga_addebito_id IN
+               (SELECT id FROM righe_addebito WHERE tenant_id = $1::uuid AND legacy_key = '0001|RIG|2')`,
+            az.tenantId
+          )
+          await tx.$executeRawUnsafe(
+            `DELETE FROM righe_addebito WHERE tenant_id = $1::uuid AND legacy_key = '0001|RIG|2'`,
+            az.tenantId
+          )
+          await tx.$executeRawUnsafe(
+            `UPDATE contratti_cliente SET ${contratto} WHERE tenant_id = $1::uuid`,
+            az.tenantId
+          )
+        })
+        return await carica(az, p, 'CONTRATTI')
+      }
+      // il contratto comincia DOPO l'inizio del canone marcato: rifiutato
+      const prima = await ricarica(`data_inizio = '2024-06-01'`)
+      expect(prima.codice).not.toBe(0)
+      expect(prima.err.join('\n')).toContain('fuori dalle date del contratto')
+      // inizio uguale (bordo incluso) e nessuna data di fine: passa
+      const dopo = await ricarica(`data_inizio = '2024-01-01', data_fine = NULL`)
+      expect(dopo.codice).toBe(0)
+      expect(
+        await owner.rigaAddebito.count({
+          where: { tenantId: az.tenantId, legacyKey: '0001|RIG|2' },
+        })
+      ).toBe(1)
+    })
+
     it('periodo che attraversa davvero il taglio: il canone non e marcato oltre il periodo concluso, WasteFlow lo fattura per intero', async () => {
       // taglio a meta' del secondo trimestre; senza scadenze «ogni anno» (con un taglio infrannuale bloccherebbero)
       const az = await pronta({ taglio: '2026-05-15', senzaAnnuali: true })

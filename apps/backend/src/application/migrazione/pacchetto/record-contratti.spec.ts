@@ -48,7 +48,7 @@ describe('validaRecordRigaImport: marcatori oltre il taglio', () => {
     expect(() => validaRecordRigaImport(marcatore(dopoIlTaglio), m)).toThrow(PacchettoError)
   })
 
-  it('una SCADENZA_FISSO con anno esplicito dopo il taglio e rifiutata', () => {
+  it('una SCADENZA_FISSO con anno esplicito dopo il taglio e ACCETTATA (fatturata in anticipo dal gestionale precedente)', () => {
     const m = mappa()
     const base = riga(3)
     const alterata = {
@@ -59,8 +59,11 @@ describe('validaRecordRigaImport: marcatori oltre il taglio', () => {
       ],
       marcatori: [{ tipo: 'SCADENZA_FISSO' as const, chiaveCompetenza: dopoIlTaglio }],
     }
-    expect(() => validaRecordRigaImport(alterata, m)).toThrow(PacchettoError)
-    // il pacchetto genuino resta valido
+    expect(() => validaRecordRigaImport(alterata, m)).not.toThrow()
+    // ma il marcatore deve comunque coincidere con una scadenza della riga
+    expect(() => validaRecordRigaImport({ ...alterata, scadenze: base.scadenze }, m)).toThrow(
+      PacchettoError
+    )
     expect(() => validaRecordRigaImport(base, m)).not.toThrow()
   })
 })
