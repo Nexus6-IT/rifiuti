@@ -10,6 +10,7 @@ import { RentriSignatureService } from './rentri-signature.service'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 
 /**
  * Client del gruppo `Copia FIR digitale`/`Copia FIR cartaceo` del servizio
@@ -424,8 +425,8 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione RENTRI ${transazioneId}.`
+    throw new PollingNonConclusoError(
+      `(${maxTentativi}) in attesa dell'esito della transazione RENTRI`
     )
   }
 
@@ -434,7 +435,8 @@ export class RentriCopieClient {
     tenantId?: string
   ): Promise<{ pronto: boolean; urlEsito?: string }> {
     const url = `${this.config.baseUrl}${RentriCopieClient.FORMULARI_PATH}/${transazioneId}/status`
-    const contesto = `/${transazioneId}/status`
+    // Solo per log, metriche ed errori: l'identificativo della transazione non ci finisce.
+    const contesto = '/{p1}/status'
 
     for (let tentativo = 1; tentativo <= RentriCopieClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
       const headers = await this.buildAuthHeaders(tenantId)
@@ -468,9 +470,7 @@ export class RentriCopieClient {
       )
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi interrogando ${contesto} per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   private async leggiEsitoTransazione(
@@ -506,7 +506,7 @@ export class RentriCopieClient {
       )
     }
 
-    throw new Error(`Superato il numero massimo di tentativi leggendo /result (${url}).`)
+    throw new PollingNonConclusoError('leggendo /result')
   }
 
   // ---- Meccanica HTTP condivisa ---------------------------------------------
@@ -623,9 +623,7 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
-    )
+    throw new PollingNonConclusoError(`verso ${RentriCopieClient.etichetta(contesto)}`)
   }
 
   /** GET con Bearer self-issued. 404 intercettato per un messaggio di dominio chiaro. */
@@ -677,9 +675,7 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
-    )
+    throw new PollingNonConclusoError(`verso ${RentriCopieClient.etichetta(contesto)}`)
   }
 
   /** DELETE con Bearer self-issued, nessuna firma (nessun corpo dichiarato dal contratto). */
@@ -722,9 +718,7 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
-    )
+    throw new PollingNonConclusoError(`verso ${RentriCopieClient.etichetta(contesto)}`)
   }
 
   /** PUT senza corpo (conferma digitale: solo query/path). */
@@ -783,9 +777,7 @@ export class RentriCopieClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi verso ${RentriCopieClient.etichetta(contesto)}.`
-    )
+    throw new PollingNonConclusoError(`verso ${RentriCopieClient.etichetta(contesto)}`)
   }
 
   /**

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { TenantContext } from '../../core/context/tenant-context'
 import { LoggerService } from '../../core/logger/logger.service'
+import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -14,6 +15,7 @@ import {
   ICopieCartaceeRentriRepository,
   RuoloCopiaCartacea,
 } from './copie-cartacee-rentri.port'
+import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
 
 export interface EsitoAggiornaCopieCartacee {
@@ -25,9 +27,18 @@ export interface EsitoAggiornaCopieCartacee {
   confermateDallEnte: number
 }
 
-/** Pagine lette al massimo per richiesta: oltre, il giro dopo continua. */
+/**
+ * Pagine lette al massimo per richiesta. Il giro dopo riparte dalla prima pagina: oltre il tetto le copie NON si
+ * leggono, finche' non si restringe la ricerca (numero FIR). Se il tetto e' raggiunto si scrive un avviso.
+ */
 const MAX_PAGINE = 10
 const DIMENSIONE_PAGINA = 100
+
+/** Cio' che si legge una volta sola per giro. */
+interface ContestoGiro {
+  ricevute: CopiaCartaceaRentri[]
+  fir: Map<string, FIR | null>
+}
 
 /**
  * Le copie cartacee rese disponibili all'azienda (FIR in viaggio, P11): interroga l'ente
@@ -86,13 +97,18 @@ export class AggiornaCopieCartaceeRentriUseCase {
       return esito
     }
 
+    // Le righe locali si leggono UNA volta per giro (il numero di query non dipende dal numero di voci).
     const nostre = new Set(
       (await this.copie.elenca(tenantId, { verso: 'CARICATA' })).map(c => c.identificativoEnte)
     )
+    const contesto: ContestoGiro = {
+      ricevute: await this.copie.elenca(tenantId, { verso: 'RICEVUTA' }),
+      fir: new Map(),
+    }
     for (const item of letti) {
       esito.lette++
       if (item.identificativo && nostre.has(item.identificativo)) continue
-      await this.applica(tenantId, identificativi, item, esito)
+      await this.applica(tenantId, identificativi, item, esito, contesto)
     }
     esito.daConfermare = await this.copie.elenca(tenantId, {
       verso: 'RICEVUTA',
@@ -121,6 +137,15 @@ export class AggiornaCopieCartaceeRentriUseCase {
       )
       tutte.push(...r.risultati)
       if (page >= r.paging.pageCount) break
+      if (page === MAX_PAGINE) {
+        this.logger.warn(
+          'Copie cartacee oltre il tetto di pagine: restringi la ricerca per numero FIR',
+          {
+            tenantId,
+            pagine: r.paging.pageCount,
+          }
+        )
+      }
     }
     return tutte
   }
@@ -129,9 +154,12 @@ export class AggiornaCopieCartaceeRentriUseCase {
     tenantId: string,
     identificativi: readonly string[],
     item: CopiaCartaceaResultModel,
-    esito: EsitoAggiornaCopieCartacee
+    esito: EsitoAggiornaCopieCartacee,
+    contesto: ContestoGiro
   ): Promise<void> {
     if (!item.numero_fir || !item.identificativo) return
+    // Il numero come lo conserviamo noi (l'ente puo' restituirlo con separatori).
+    const numero = normalizzaNumeroFir(item.numero_fir)
     const sono = (r: CopiaCartaceaRuoloModel | null | undefined): boolean =>
       !!r?.codice_fiscale &&
       identificativi.includes(normalizzaCodiceFiscaleSoggetto(r.codice_fiscale))
@@ -147,15 +175,21 @@ export class AggiornaCopieCartaceeRentriUseCase {
     }
     if (ruoli.length === 0) return
 
-    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, item.numero_fir)
+    if (!contesto.fir.has(numero)) {
+      contesto.fir.set(numero, await this.firRepository.findByRentriNumeroFir(tenantId, numero))
+    }
+    const fir = contesto.fir.get(numero) ?? null
     for (const { ruolo, voce } of ruoli) {
       const confermataIl = voce.data_conferma ? new Date(voce.data_conferma) : null
-      const precedente = (
-        await this.copie.elenca(tenantId, { verso: 'RICEVUTA', numeroFir: item.numero_fir })
-      ).find(c => c.identificativoEnte === item.identificativo && c.ruolo === ruolo)
+      const precedente = contesto.ricevute.find(
+        c =>
+          c.numeroFir === numero &&
+          c.identificativoEnte === item.identificativo &&
+          c.ruolo === ruolo
+      )
       const registrata = await this.copie.registra(tenantId, {
         firId: fir?.id ?? null,
-        numeroFir: item.numero_fir,
+        numeroFir: numero,
         verso: 'RICEVUTA',
         ruolo,
         stato: confermataIl ? 'CONFERMATA' : 'DA_CONFERMARE',
@@ -166,6 +200,9 @@ export class AggiornaCopieCartaceeRentriUseCase {
         caricataIl: item.data_caricamento ? new Date(item.data_caricamento) : null,
         confermataIl,
       })
+      const i = contesto.ricevute.findIndex(c => c.id === registrata.id)
+      if (i >= 0) contesto.ricevute[i] = registrata
+      else contesto.ricevute.push(registrata)
       if (
         confermataIl &&
         precedente?.stato === 'DA_CONFERMARE' &&

@@ -13,6 +13,7 @@ import {
   DatiCopiaCartacea,
   RentriCopieCartaceeService,
   controllaFileCopiaCartacea,
+  giornoLocale,
 } from './rentri-copie-cartacee.service'
 
 /** Ruoli con visibilità sulla pagina (stessi di blocchi, formulari e diagnostica RENTRI). */
@@ -448,7 +449,7 @@ export class RentriCopieCartaceeComponent implements OnInit {
   private readonly fileScelto = signal(false)
 
   /** Ultimo giorno ammesso per la data di emissione (non puo' essere futura). */
-  readonly oggi = new Date().toISOString().slice(0, 10)
+  readonly oggi = giornoLocale(new Date())
 
   readonly form = this.fb.nonNullable.group({
     numeroFir: ['', [Validators.required, Validators.maxLength(50)]],

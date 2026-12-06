@@ -14,6 +14,7 @@ import {
 import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import {
+  normalizzaNumeroFir,
   SoggettoCopiaCartaceaInput,
   nomeFileSicuro,
   verificaCondizioniCopiaCartacea,
@@ -28,6 +29,7 @@ import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
 import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Dopo un esito incerto non si ripete il POST finche' l'ente potrebbe ancora elaborarlo. */
 const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
@@ -103,7 +105,7 @@ export class CaricaCopiaCartaceaUseCase {
       nomeFile: comando.file.nomeFile,
       contenuto: comando.file.contenuto,
       mimeDichiarato: comando.file.mimeDichiarato,
-      numeroFir: comando.numeroFir,
+      numeroFir: normalizzaNumeroFir(comando.numeroFir),
       dataEmissione: comando.dataEmissione,
       produttore: comando.produttore,
       trasportatori: comando.trasportatori,
@@ -117,7 +119,7 @@ export class CaricaCopiaCartaceaUseCase {
         'Configura prima la tua unità locale RENTRI: la copia si carica a nome di un’unità locale del trasportatore.'
       )
     }
-    const numeroFir = comando.numeroFir.trim()
+    const numeroFir = normalizzaNumeroFir(comando.numeroFir)
     const fir = await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
     if (fir) {
       verificaFirNonBloccato(fir)
@@ -131,18 +133,27 @@ export class CaricaCopiaCartaceaUseCase {
     if (esistente) return { copia: esistente, giaPresente: true }
     // Un tentativo precedente dall'esito incerto (riga provvisoria): si risolve cercando la copia presso l'ente.
     const incerta = giaLocali.find(c => c.sha256 === sha256 && eEsitoIncerto(c))
-    const reali = giaLocali.filter(c => !eEsitoIncerto(c))
+    // Gli identificativi che abbiamo gia' registrati non sono «copie trovate»: sono le nostre.
+    const giaRegistrati = new Set(
+      giaLocali.filter(c => !eEsitoIncerto(c)).map(c => c.identificativoEnte)
+    )
 
     const nomeFile = nomeFileSicuro(comando.file.nomeFile, mime)
 
-    // --- Esito incerto di un tentativo precedente (polling scaduto, copia non ritrovata, 5xx): senza nessuna copia
-    // registrata per questo FIR si guarda se l'ente ce l'ha gia' (stesso FIR, stessa data di emissione, caricata da
-    // questa unita' locale) e la si registra senza ricaricarla: un secondo POST duplicherebbe la copia per il produttore.
-    if (reali.length === 0) {
+    // --- Esito incerto di un tentativo precedente (polling scaduto, copia non ritrovata, 5xx): si guarda se l'ente ce
+    // l'ha gia' (stesso FIR, stessa data di emissione, stesso produttore, caricata da questa unita' locale e non fra
+    // quelle che abbiamo gia' registrate) e la si registra senza ricaricarla: un secondo POST duplicherebbe la copia
+    // per il produttore. Vale se non c'e' nessuna copia registrata OPPURE se c'e' un tentativo incerto di QUESTA
+    // scansione, anche quando altre copie sono gia' registrate. Con altre copie e nessun tentativo incerto una nuova
+    // scansione e' un caricamento voluto: non si adotta una copia che l'ente ha per altre vie.
+    if (giaRegistrati.size === 0 || incerta) {
       const trovata = await this.cercaGiaCaricata(
         sede.numIscrSito,
         numeroFir,
         comando.dataEmissione,
+        comando.produttore.codiceFiscale,
+        giaRegistrati,
+        incerta?.caricataIl ?? null,
         tenantId
       )
       if (trovata) {
@@ -252,11 +263,7 @@ export class CaricaCopiaCartaceaUseCase {
           "L'ente non consente a questa unità locale di caricare la copia (serve l'unità locale di un trasportatore iscritto, e la vidimazione del FIR non deve essere annullata)."
         )
       }
-      if (
-        errore instanceof Error &&
-        status === undefined &&
-        errore.message.startsWith('Superato il numero massimo di tentativi')
-      ) {
+      if (errore instanceof PollingNonConclusoError) {
         await segnaIncerto()
         throw DomainException.businessRuleViolation(
           'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
@@ -342,6 +349,9 @@ export class CaricaCopiaCartaceaUseCase {
     numIscrSito: string,
     numeroFir: string,
     dataEmissione: Date,
+    produttoreCf: string,
+    giaRegistrati: ReadonlySet<string>,
+    tentativoIncertoIl: Date | null,
     tenantId: string
   ): Promise<string | null> {
     try {
@@ -351,12 +361,22 @@ export class CaricaCopiaCartaceaUseCase {
         tenantId
       )
       const giorno = dataEmissione.toISOString().slice(0, 10)
+      const cf = produttoreCf.trim().toUpperCase()
+      // Il contratto non espone il nome del file nell'elenco (CopiaCartaceaResult): fra i dati che l'ente restituisce
+      // l'unico discriminante in piu' e' il produttore, se indicato.
       const voci = elenco.risultati
         .filter(
           r =>
-            r.numero_fir === numeroFir &&
+            normalizzaNumeroFir(r.numero_fir) === numeroFir &&
             !!r.identificativo &&
-            (r.data_emissione ?? '').slice(0, 10) === giorno
+            !giaRegistrati.has(r.identificativo) &&
+            // Con un tentativo incerto: solo copie caricate dopo di lui (non una caricata prima dal portale).
+            (!tentativoIncertoIl ||
+              !r.data_caricamento ||
+              new Date(r.data_caricamento).getTime() >= tentativoIncertoIl.getTime() - 60_000) &&
+            (r.data_emissione ?? '').slice(0, 10) === giorno &&
+            (!r.produttore?.codice_fiscale ||
+              r.produttore.codice_fiscale.trim().toUpperCase() === cf)
         )
         .sort((a, b) => (b.data_caricamento ?? '').localeCompare(a.data_caricamento ?? ''))
       return voci[0]?.identificativo ?? null
@@ -383,7 +403,7 @@ export class CaricaCopiaCartaceaUseCase {
       )
       // Piu' caricamenti dello stesso FIR: vale l'ultimo.
       const voci = elenco.risultati
-        .filter(r => r.numero_fir === numeroFir && !!r.identificativo)
+        .filter(r => normalizzaNumeroFir(r.numero_fir) === numeroFir && !!r.identificativo)
         .sort((a, b) => (b.data_caricamento ?? '').localeCompare(a.data_caricamento ?? ''))
       return voci[0]?.identificativo ?? null
     } catch (errore) {

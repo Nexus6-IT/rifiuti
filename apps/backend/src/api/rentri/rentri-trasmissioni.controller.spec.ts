@@ -126,13 +126,29 @@ describe('RentriTrasmissioniController', () => {
   })
 
   it('DELETE trasmissioni/:id: ruolo effettivo e vista', async () => {
+    ruolo.ruoloEffettivo.mockResolvedValue('ADMIN')
     annulla.execute.mockResolvedValue({
       trasmissione: riga({ stato: 'ANNULLATA' }),
       giaAnnullataPressoEnte: true,
     })
     const r = await controller.annullaTrasmissione('t1', 'B', REQ)
-    expect(annulla.execute).toHaveBeenCalledWith({ trasmissioneId: 't1', tenantId: 'B' })
+    expect(annulla.execute).toHaveBeenCalledWith({
+      trasmissioneId: 't1',
+      tenantId: 'B',
+      ruolo: 'ADMIN',
+    })
     expect(r).toMatchObject({ giaAnnullataPressoEnte: true, trasmissione: { stato: 'ANNULLATA' } })
+  })
+
+  it('DELETE trasmissioni/:id: un OPERATOR effettivo non annulla (solo ADMIN), prima dello use case', async () => {
+    ruolo.ruoloEffettivo.mockResolvedValue('OPERATOR')
+    await expect(controller.annullaTrasmissione('t1', 'B', REQ)).rejects.toBeInstanceOf(
+      ForbiddenException
+    )
+    expect(annulla.execute).not.toHaveBeenCalled()
+    // Lo stesso ruolo puo invece trasmettere.
+    trasmetti.execute.mockResolvedValue({ trasmissione: riga(), sostituita: null })
+    await expect(controller.trasmettiDati('f', 'B', 'u1', REQ, {})).resolves.toBeDefined()
   })
 
   it('un ruolo effettivo senza permessi blocca prima dello use case', async () => {
@@ -163,9 +179,24 @@ describe('RentriTrasmissioniController', () => {
       NotFoundException
     )
 
+    ruolo.ruoloEffettivo.mockResolvedValue('ADMIN')
     annulla.execute.mockRejectedValueOnce(new FirBloccatoAllInvioError('f', null))
     const b = await controller.annullaTrasmissione('t1', 'B', REQ).catch(x => x)
     expect(b.getResponse()).toMatchObject({ codice: FirBloccatoAllInvioError.CODICE })
+
+    // Il rifiuto dello use case (difesa in profondita') e' un 403, non un 409.
+    annulla.execute.mockRejectedValueOnce(
+      DomainException.businessRuleViolation('TRASMISSIONE_ANNULLAMENTO_SOLO_ADMIN', 'Solo admin.')
+    )
+    await expect(controller.annullaTrasmissione('t1', 'B', REQ)).rejects.toBeInstanceOf(
+      ForbiddenException
+    )
+
+    trasmetti.execute.mockRejectedValueOnce(
+      DomainException.businessRuleViolation('TRASMISSIONE_IN_CORSO', 'In corso.')
+    )
+    const c = await controller.trasmettiDati('f', 'B', 'u1', REQ, {}).catch(x => x)
+    expect(c.getResponse()).toMatchObject({ codice: 'TRASMISSIONE_IN_CORSO' })
   })
 
   it('errori dell’ente: 5xx, 423 e timeout diventano 503; un 4xx resta 4xx', async () => {
@@ -180,6 +211,7 @@ describe('RentriTrasmissioniController', () => {
         ServiceUnavailableException
       )
     }
+    ruolo.ruoloEffettivo.mockResolvedValue('ADMIN')
     annulla.execute.mockRejectedValueOnce({ status: 400, message: 'no', problemDetail: 'motivo' })
     await expect(controller.annullaTrasmissione('t1', 'B', REQ)).rejects.toBeInstanceOf(
       BadRequestException

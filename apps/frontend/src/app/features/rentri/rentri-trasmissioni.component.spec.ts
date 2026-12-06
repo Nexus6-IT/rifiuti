@@ -29,6 +29,7 @@ function trasmissione(over: Partial<TrasmissionePericolosi> = {}): TrasmissioneP
     trasmessaIl: '2026-12-01T10:00:00.000Z',
     annullataIl: null,
     creataIl: '2026-12-01T09:59:00.000Z',
+    interrotta: false,
     ...over,
   }
 }
@@ -201,6 +202,51 @@ describe('RentriTrasmissioniComponent', () => {
     expect(html().querySelector('[data-testid="trasmissioni-stato-t3"]')?.textContent).toContain(
       'Non riuscita'
     )
+  })
+
+  it('un OPERATOR trasmette e ritrasmette ma non vede «Annulla trasmissione» (solo ADMIN)', () => {
+    setup('OPERATOR')
+    service.elenco.and.returnValue(of(elenco([trasmissione()])))
+    fixture.detectChanges()
+    expect(html().querySelector('[data-testid="trasmissioni-ritrasmetti-t1"]')).not.toBeNull()
+    expect(html().querySelector('[data-testid="trasmissioni-annulla-t1"]')).toBeNull()
+  })
+
+  it('una riga «Dati estratti» orfana si mostra «interrotta, ritrasmetti», non «avviata il»', () => {
+    setup('OPERATOR')
+    service.elenco.and.returnValue(
+      of(
+        elenco([
+          trasmissione({
+            id: 't9',
+            stato: 'ESTRATTA',
+            identificativoEnte: null,
+            trasmessaIl: null,
+            interrotta: true,
+          }),
+          trasmissione({
+            id: 't8',
+            stato: 'ESTRATTA',
+            identificativoEnte: null,
+            trasmessaIl: null,
+            interrotta: false,
+          }),
+        ])
+      )
+    )
+    fixture.detectChanges()
+    const orfana = html().querySelector('[data-testid="trasmissioni-riga-t9"]')?.textContent ?? ''
+    expect(orfana).toContain('interrotta')
+    expect(orfana).toContain('ritrasmetti')
+    expect(orfana).not.toContain('avviata il')
+    expect(html().querySelector('[data-testid="trasmissioni-stato-t9"]')?.textContent).toContain(
+      'Interrotta'
+    )
+    expect(html().querySelector('[data-testid="trasmissioni-ritrasmetti-t9"]')).not.toBeNull()
+    expect(html().querySelector('[data-testid="trasmissioni-annulla-t9"]')).toBeNull()
+    const recente = html().querySelector('[data-testid="trasmissioni-riga-t8"]')?.textContent ?? ''
+    expect(recente).toContain('avviata il')
+    expect(html().querySelector('[data-testid="trasmissioni-ritrasmetti-t8"]')).toBeNull()
   })
 
   it('i filtri vanno al servizio', () => {
