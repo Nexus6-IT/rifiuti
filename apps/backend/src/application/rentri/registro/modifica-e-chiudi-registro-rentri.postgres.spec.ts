@@ -8,6 +8,10 @@
  * della chiusura nessun lotto parte piu' verso il registro; le guardie bloccano la chiusura con
  * righe in volo o da trasmettere; un esito incerto si risolve per lettura.
  */
+import {
+  creaMovimentoImportato,
+  lottoDiProva,
+} from '../../../test-support/migrazione/movimento-importato'
 import { PrismaClient, type StatoTrasmissioneRentri } from '@prisma/client'
 import { urlComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
@@ -675,6 +679,43 @@ describe('Modificare e chiudere il registro RENTRI — Postgres reale, ruolo was
         expect((errore as ChiusuraRegistroNonPossibileError).conteggi).toEqual({ [stato]: 1 })
       }
       expect(finto.chiamateDelete).toHaveLength(0)
+    })
+
+    it('I9: un importato sbloccato ancora fermo blocca la chiusura con la sua chiave IMPORTATO_FERMO', async () => {
+      const a = await azienda()
+      // importato sbloccato: stato DA_TRASMETTERE, escluso dall'invio automatico (decisione dello sblocco)
+      const lottoId = await lottoDiProva(owner, a.tenantId)
+      const { movimentoId } = await creaMovimentoImportato(owner, { ...a, lottoId })
+      // lo stato dello sblocco si ricrea senza passare dalla riconciliazione: trigger spenti nella transazione
+      await owner.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+        await tx.movimentoTrasmissioneRentri.update({
+          where: { movimentoId },
+          data: {
+            stato: 'DA_TRASMETTERE',
+            bloccatoInvio: false,
+            motivoBlocco: null,
+            esclusoIl: new Date(),
+            esclusoDa: utenteId,
+            motivoEsclusione: 'importato',
+          },
+        })
+      })
+      // una riga automatica esclusa da un ADMIN non conta, e non va confusa con l'importato fermo
+      await riga(a, 'DA_TRASMETTERE', {
+        origine: 'AUTOMATICA',
+        esclusoIl: new Date(),
+        esclusoDa: utenteId,
+        motivoEsclusione: 'prova',
+      })
+      const errore = await chiudi
+        .esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, ID)
+        .catch(e => e)
+      expect(errore).toBeInstanceOf(ChiusuraRegistroNonPossibileError)
+      expect((errore as ChiusuraRegistroNonPossibileError).conteggi).toEqual({
+        IMPORTATO_FERMO: 1,
+      })
+      expect((errore as Error).message).toContain('importati fermi')
     })
 
     it("I2: un'annotazione appena registrata che l'invio automatico adotterebbe blocca (SENZA_RIGA)", async () => {
