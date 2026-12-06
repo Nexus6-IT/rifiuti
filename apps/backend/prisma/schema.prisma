@@ -645,6 +645,8 @@ model FIR {
   /// nella migration `20261114140200_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `firs_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_lotto_import_fkey")
 
@@ -1066,6 +1068,8 @@ model GiacenzaIniziale {
   /// Chi importa scrive anche `provenienza = IMPORTAZIONE`.
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `giacenze_iniziali_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "giacenze_iniziali_lotto_import_fkey")
 
@@ -1456,6 +1460,8 @@ model Produttore {
   /// nella migration `20261114140200_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `produttori_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "produttori_lotto_import_fkey")
 
@@ -1510,6 +1516,8 @@ model Trasportatore {
   /// nella migration `20261114140200_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `trasportatori_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "trasportatori_lotto_import_fkey")
 
@@ -1562,6 +1570,8 @@ model Destinatario {
   /// nella migration `20261114140200_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `destinatari_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "destinatari_lotto_import_fkey")
 
@@ -2192,6 +2202,8 @@ model WasteMovement {
   /// nella migration `20261114140200_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `waste_movements_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "waste_movements_lotto_import_fkey")
 
@@ -2735,6 +2747,8 @@ model Ditta {
   /// nella migration `20261114140200_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `ditte_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "ditte_lotto_import_fkey")
 
@@ -2784,6 +2798,8 @@ model SedeDitta {
   /// nella migration `20261114140200_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `sedi_ditte_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "sedi_ditte_lotto_import_fkey")
 
@@ -2987,6 +3003,8 @@ model Automezzo {
   /// nella migration `20261122110000_automezzi_provenienza_import`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `automezzi_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "automezzi_lotto_import_fkey")
 
@@ -3713,6 +3731,8 @@ model Cliente {
   /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `clienti_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation("ClientiImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "clienti_lotto_import_fkey")
 
@@ -3794,6 +3814,8 @@ model ContrattoCliente {
   /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `contratti_cliente_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation("ContrattiImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "contratti_cliente_lotto_import_fkey")
 
@@ -3982,6 +4004,8 @@ model Addebito {
   /// nella migration `20261204170000_addebiti_provenienza`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `addebiti_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation(fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "addebiti_lotto_import_fkey")
 
@@ -4087,6 +4111,8 @@ model ElencoAddebiti {
   /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `elenchi_addebiti_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation("ElenchiImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "elenchi_addebiti_lotto_import_fkey")
 
@@ -4176,6 +4202,8 @@ model RigaAddebito {
   /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `righe_addebito_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation("RigheImportate", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "righe_addebito_lotto_import_fkey")
 
@@ -4883,6 +4911,8 @@ model MarcatoreAddebitoFatturato {
   /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
   importSource  String?      @map("import_source") @db.VarChar(30)
   legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  /// Indice parziale `marcatori_addebiti_fatturati_tenant_lotto_import_idx` su (tenant_id, lotto_import_id) WHERE lotto_import_id IS NOT NULL: solo SQL
+  /// (migration `20261206100000_import_indici_lotto`).
   lottoImportId String?      @map("lotto_import_id") @db.Uuid
   lottoImport   LottoImport? @relation("MarcatoriImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_lotto_import_fkey")
 
