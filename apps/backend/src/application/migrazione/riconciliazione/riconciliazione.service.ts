@@ -108,7 +108,14 @@ export interface RapportoLetto {
 
 export interface LottoDelRapporto {
   readonly id: string
-  readonly ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI' | 'ARCHIVIO'
+  readonly ambito:
+    | 'ANAGRAFICHE'
+    | 'REGISTRO'
+    | 'GIACENZE'
+    | 'FIR'
+    | 'ADDEBITI'
+    | 'CONTRATTI'
+    | 'ARCHIVIO'
   readonly archivio: string
   readonly stato: 'IN_CORSO' | 'COMPLETATO' | 'FALLITO' | 'ANNULLATO'
   /** Presente se l'invio del lotto e' stato sbloccato. */

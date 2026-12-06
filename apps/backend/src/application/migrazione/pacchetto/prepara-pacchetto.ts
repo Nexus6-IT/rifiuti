@@ -6,7 +6,7 @@
  * pezzo I4, sedi, produttori, trasportatori, destinatari e automezzi (vedi `prepara-anagrafiche.ts`).
  * Dal pezzo I5, ambito FIR: `fir` e `fir-digitali` (vedi `prepara-fir.ts`). Le fasi vuote non vengono
  * scritte (tranne `ditte`). Dal pezzo I6, ambito GIACENZE: `giacenze` (vedi `prepara-giacenze.ts`).
- * Dal pezzo I12a, ambito ADDEBITI: `addebiti` (vedi `prepara-addebiti.ts`). Il registro (I7) si aggiunge qui: il formato non cambia.
+ * Dal pezzo I12a, ambito ADDEBITI: `addebiti` (vedi `prepara-addebiti.ts`). Dal pezzo I12b, ambito CONTRATTI: `clienti`, `contratti`, `elenchi`, `righe` (vedi `prepara-contratti.ts`). Il registro (I7) si aggiunge qui: il formato non cambia.
  *
  * Scarti: tipati e contati per tabella e codice, mai con valori. Un duplicato e' SEGNALATO, mai fuso
  * in silenzio.
@@ -16,6 +16,7 @@ import { PacchettoError } from './errori-pacchetto'
 import { ManifestPacchetto } from './manifest-pacchetto'
 import { MappaImport } from './mappa-import'
 import { CodiceAvvisoAddebiti, preparaAddebiti } from './prepara-addebiti'
+import { CodiceAvvisoContratti, preparaContratti } from './prepara-contratti'
 import { CodiceAvvisoFir, preparaFir } from './prepara-fir'
 import { CodiceAvvisoGiacenze, preparaGiacenze } from './prepara-giacenze'
 import type {
@@ -32,6 +33,7 @@ import { FaseDaScrivere, scriviPacchetto } from './scrittore-pacchetto'
 
 export type {
   CodiceAvvisoAddebiti,
+  CodiceAvvisoContratti,
   CodiceAvvisoFir,
   CodiceAvvisoGiacenze,
   CodiceAvvisoPrepara,
@@ -44,7 +46,11 @@ export interface RapportoPrepara {
   /** Scelte dedotte e note che non sono scarti: da controllare con l'operatore. */
   readonly avvisi: ReadonlyArray<
     VoceConteggio<
-      CodiceAvvisoPrepara | CodiceAvvisoFir | CodiceAvvisoGiacenze | CodiceAvvisoAddebiti
+      | CodiceAvvisoPrepara
+      | CodiceAvvisoFir
+      | CodiceAvvisoGiacenze
+      | CodiceAvvisoAddebiti
+      | CodiceAvvisoContratti
     >
   >
   /**
@@ -88,6 +94,7 @@ export async function preparaPacchetto(
   const f = await preparaFir(staging, mappa, r)
   const g = await preparaGiacenze(staging, mappa)
   const a = await preparaAddebiti(staging, mappa)
+  const c = await preparaContratti(staging, mappa)
   const fasi: FaseDaScrivere[] = [
     { ambito: 'ANAGRAFICHE', fase: 'ditte', record: r.ditte },
     ...(
@@ -116,6 +123,16 @@ export async function preparaPacchetto(
     ...(a.addebiti.length > 0
       ? [{ ambito: 'ADDEBITI' as const, fase: 'addebiti', record: a.addebiti }]
       : []),
+    ...(
+      [
+        ['clienti', c.clienti],
+        ['contratti', c.contratti],
+        ['elenchi', c.elenchi],
+        ['righe', c.righe],
+      ] as const
+    )
+      .filter(([, record]) => record.length > 0)
+      .map(([fase, record]) => ({ ambito: 'CONTRATTI' as const, fase, record })),
   ]
   const manifest = await scriviPacchetto({
     cartella: cartellaPacchetto,
@@ -128,8 +145,8 @@ export async function preparaPacchetto(
     manifest,
     agganciate: r.agganciate,
     duplicati: r.duplicati,
-    scarti: [...r.scarti, ...f.scarti, ...g.scarti, ...a.scarti],
-    avvisi: [...r.avvisi, ...f.avvisi, ...g.avvisi, ...a.avvisi],
+    scarti: [...r.scarti, ...f.scarti, ...g.scarti, ...a.scarti, ...c.scarti],
+    avvisi: [...r.avvisi, ...f.avvisi, ...g.avvisi, ...a.avvisi, ...c.avvisi],
     differenzeGiascar: g.differenzeGiascar,
     caricoAltraUl: g.caricoAltraUl,
     firDigitali: f.firDigitali.map(d => ({ numero: d.numeroFir, idRentri: d.idRentri })),

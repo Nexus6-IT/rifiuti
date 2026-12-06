@@ -49,7 +49,7 @@ export interface ValutazioneChiusura {
 /** Un lotto del rapporto con lo stato dello sblocco dell'invio (I9). */
 export interface LottoDelRapporto {
   id: string
-  ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI' | 'ARCHIVIO'
+  ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI' | 'CONTRATTI' | 'ARCHIVIO'
   archivio: string
   stato: 'IN_CORSO' | 'COMPLETATO' | 'FALLITO' | 'ANNULLATO'
   sblocco: {

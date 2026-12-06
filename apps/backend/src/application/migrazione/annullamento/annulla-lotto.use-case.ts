@@ -54,7 +54,14 @@ export interface AnteprimaAnnullamento {
 /** Un lotto FALLITO dell'azienda: righe parziali da annullare (non entra in nessun rapporto). */
 export interface LottoFallito {
   readonly id: string
-  readonly ambito: 'ANAGRAFICHE' | 'REGISTRO' | 'GIACENZE' | 'FIR' | 'ADDEBITI' | 'ARCHIVIO'
+  readonly ambito:
+    | 'ANAGRAFICHE'
+    | 'REGISTRO'
+    | 'GIACENZE'
+    | 'FIR'
+    | 'ADDEBITI'
+    | 'CONTRATTI'
+    | 'ARCHIVIO'
   readonly archivio: string
   readonly stato: 'FALLITO'
   readonly errore: string | null

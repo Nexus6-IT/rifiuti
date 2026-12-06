@@ -667,6 +667,19 @@ export class RigheAddebitoService {
           await impostaTimeoutLock(tx)
           const { riga } = await this.bloccaRiga(tx, tenantId, id, {})
           confrontaVersione(riga.versione, versione, ENTITA)
+          // Una riga che porta il «gia' fatturato» importato dal gestionale precedente non si elimina: ricrearla
+          // lo perderebbe e le scadenze gia' fatturate tornerebbero in fattura.
+          const [pregresso] = await tx.$queryRaw<Array<{ n: bigint }>>`
+            SELECT count(*)::bigint AS n FROM "marcatori_addebiti_fatturati"
+            WHERE "tenant_id" = ${tenantId}::uuid AND "riga_addebito_id" = ${id}::uuid
+              AND "documento_id" IS NULL`
+          if (Number(pregresso.n) > 0) {
+            throw new ConflictException({
+              error: 'RIGA_CON_PREGRESSO_IMPORTATO',
+              message:
+                'La riga porta il fatturato del gestionale precedente: modificala o disattivala invece di eliminarla.',
+            })
+          }
           // Fasce e scadenze vanno a cascata (FK ON DELETE CASCADE).
           // Decisione 8 (4.3): una riga citata da un legame non si elimina (la FK la difende comunque).
           const usi = (

@@ -16,6 +16,7 @@ export const AMBITI_PACCHETTO = [
   'FIR',
   'ARCHIVIO',
   'ADDEBITI',
+  'CONTRATTI',
 ] as const
 export type AmbitoPacchetto = (typeof AMBITI_PACCHETTO)[number]
 

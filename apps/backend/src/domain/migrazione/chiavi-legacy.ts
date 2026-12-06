@@ -191,3 +191,54 @@ export function chiaveAddebito(ditta: string, cod: string): string {
   }
   return `${ditta}|ADD|${cod}`
 }
+
+/**
+ * Contratto (`CONTRATTI`, pezzo I12b): `ditta|CTR|<cliente>|<contratto>`; «CTR» non e' un anno ne' C/F/MEZ/ADD/GIACENZE/FISC.
+ * Il cliente e' il COD di CLIFOR (fino a 6 caratteri), il contratto il COD del contratto (fino a 3).
+ */
+export function chiaveContratto(ditta: string, cliente: string, contratto: string): string {
+  verificaDitta(ditta)
+  componente(cliente, 6, 'cliente del contratto')
+  componente(contratto, 3, 'COD contratto')
+  return `${ditta}|CTR|${cliente}|${contratto}`
+}
+
+/** Elenco di addebiti (`ELENCHIADDEB`): `ditta|ELE|<cliente>|<contratto>|<elenco>`. */
+export function chiaveElenco(
+  ditta: string,
+  cliente: string,
+  contratto: string,
+  elenco: string
+): string {
+  verificaDitta(ditta)
+  componente(cliente, 6, 'cliente del contratto')
+  componente(contratto, 3, 'COD contratto')
+  componente(elenco, 3, 'COD elenco')
+  return `${ditta}|ELE|${cliente}|${contratto}|${elenco}`
+}
+
+/** Riga di addebito (`ADDEBCON`, `COD` identity): `ditta|RIG|<COD>`. */
+export function chiaveRigaAddebito(ditta: string, cod: number): string {
+  verificaDitta(ditta)
+  if (!Number.isInteger(cod) || cod < 1 || cod > INT_MAX) {
+    throw new ChiaveLegacyError('COD_NON_VALIDO', 'COD intero positivo (int di SQL Server)')
+  }
+  return `${ditta}|RIG|${cod}`
+}
+
+/**
+ * Marcatore «gia' fatturato» di una riga: `ditta|RIG|<COD>|MRC|<tipo>|<chiave di competenza>`. La chiave
+ * di competenza e' `AAAA-MM-GG` o `AAAA-MM-GG/AAAA-MM-GG`, senza `|`.
+ */
+export function chiaveMarcatore(
+  ditta: string,
+  cod: number,
+  tipo: 'SCADENZA_FISSO' | 'PERIODO_CANONE',
+  chiaveCompetenza: string
+): string {
+  const riga = chiaveRigaAddebito(ditta, cod)
+  if (!/^\d{4}-\d{2}-\d{2}(\/\d{4}-\d{2}-\d{2})?$/.test(chiaveCompetenza)) {
+    throw new ChiaveLegacyError('COMPONENTE_NON_VALIDO', 'chiave di competenza non valida')
+  }
+  return `${riga}|MRC|${tipo}|${chiaveCompetenza}`
+}

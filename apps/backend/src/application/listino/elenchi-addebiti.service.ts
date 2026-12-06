@@ -381,6 +381,19 @@ export class ElenchiAddebitiService {
           confrontaVersione(prima.versione, versione, ENTITA)
           const righe = await tx.rigaAddebito.count({ where: { tenantId, elencoId: id } })
           const usi = (await contaUsiListinoPerOrigine(tx, tenantId, [id], COLONNE_ELENCO)).get(id)
+          // Un elenco con righe che portano il «gia' fatturato» importato non si elimina (ricrearlo lo perderebbe).
+          const [pregresso] = await tx.$queryRaw<Array<{ n: bigint }>>`
+            SELECT count(*)::bigint AS n FROM "marcatori_addebiti_fatturati" m
+            JOIN "righe_addebito" r ON r."id" = m."riga_addebito_id" AND r."tenant_id" = m."tenant_id"
+            WHERE m."tenant_id" = ${tenantId}::uuid AND m."documento_id" IS NULL
+              AND r."elenco_id" = ${id}::uuid`
+          if (Number(pregresso.n) > 0) {
+            throw new ConflictException({
+              error: 'ELENCO_CON_PREGRESSO_IMPORTATO',
+              message:
+                'Alcune righe dell’elenco portano il fatturato del gestionale precedente: modificale o disattivale invece di eliminare l’elenco.',
+            })
+          }
           if (usi && usi.totale > 0) {
             throw new ConflictException({
               error: IN_USO.codice,

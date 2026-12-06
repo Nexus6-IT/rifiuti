@@ -28,21 +28,21 @@ model Tenant {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Company identification
-  partitaIva                  String  @unique @map("partita_iva") @db.VarChar(11)
-  codiceFiscale               String? @map("codice_fiscale") @db.VarChar(16)
-  ragioneSociale              String  @map("ragione_sociale") @db.VarChar(255)
-  pec                         String? @db.VarChar(255)
+  partitaIva                  String    @unique @map("partita_iva") @db.VarChar(11)
+  codiceFiscale               String?   @map("codice_fiscale") @db.VarChar(16)
+  ragioneSociale              String    @map("ragione_sociale") @db.VarChar(255)
+  pec                         String?   @db.VarChar(255)
   /// Import I9: giorno da cui l'azienda e' soggetta alla trasmissione del registro a RENTRI (scaglione del D.M. 59/2023 o data
   /// d'iscrizione effettiva). La imposta il SUPER_ADMIN; senza data lo sblocco dell'invio dell'import rifiuta. Nessun default.
   obbligoRegistroRentriDal    DateTime? @map("obbligo_registro_rentri_dal") @db.Date
-  telefono                    String? @db.VarChar(20)
+  telefono                    String?   @db.VarChar(20)
   // Codice attività economica ISTAT (ATECO 2007), per il MUD. 6 cifre senza punti.
-  atecoCode                   String? @map("ateco_code") @db.VarChar(10)
+  atecoCode                   String?   @map("ateco_code") @db.VarChar(10)
   // Dati per il MUD (dichiarante)
-  reaNumber                   String? @map("rea_number") @db.VarChar(9)
-  numeroAddetti               Int?    @map("numero_addetti")
-  legaleRappresentanteNome    String? @map("legale_rappresentante_nome") @db.VarChar(25)
-  legaleRappresentanteCognome String? @map("legale_rappresentante_cognome") @db.VarChar(25)
+  reaNumber                   String?   @map("rea_number") @db.VarChar(9)
+  numeroAddetti               Int?      @map("numero_addetti")
+  legaleRappresentanteNome    String?   @map("legale_rappresentante_nome") @db.VarChar(25)
+  legaleRappresentanteCognome String?   @map("legale_rappresentante_cognome") @db.VarChar(25)
 
   // Address (opzionale nel DB: il signup self-service non raccoglie questi campi;
   // i DTO admin continuano a richiedere questi valori per la creazione manuale)
@@ -167,9 +167,9 @@ model Tenant {
   abbinamentiCaricoScarico        AbbinamentoCaricoScarico[]
   madre                           Tenant?                           @relation("GruppoAziende", fields: [parentTenantId], references: [id], onDelete: Restrict)
   figlie                          Tenant[]                          @relation("GruppoAziende")
-  archiviImportati         ArchivioImportato[]
-  righeArchivioImportato   RigaArchivioImportato[]
-  documentiArchivioImportato DocumentoArchivioImportato[]
+  archiviImportati                ArchivioImportato[]
+  righeArchivioImportato          RigaArchivioImportato[]
+  documentiArchivioImportato      DocumentoArchivioImportato[]
   // Fase 2 pezzo 10
   ditte                           Ditta[]
   sediDitte                       SedeDitta[]
@@ -299,16 +299,16 @@ model User {
   signatureCertificateHash String?   @map("signature_certificate_hash") @db.VarChar(64)
   signatureValidUntil      DateTime? @map("signature_valid_until")
 
-  tenant                  Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  producedFIRs            FIR[]                    @relation("ProducerUser")
-  carrierFIRs             FIR[]                    @relation("CarrierUser")
-  receiverFIRs            FIR[]                    @relation("ReceiverUser")
+  tenant                  Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  producedFIRs            FIR[]                     @relation("ProducerUser")
+  carrierFIRs             FIR[]                     @relation("CarrierUser")
+  receiverFIRs            FIR[]                     @relation("ReceiverUser")
   firSignatures           FIRSignature[]
   notifications           Notification[]
   activityLogs            ActivityLog[]
-  createdBackupSchedules  BackupSchedule[]         @relation("CreatedByUser")
-  executedBackupHistories BackupHistory[]          @relation("ExecutedByUser")
-  recordedMovements       WasteMovement[]          @relation("RecordedMovements")
+  createdBackupSchedules  BackupSchedule[]          @relation("CreatedByUser")
+  executedBackupHistories BackupHistory[]           @relation("ExecutedByUser")
+  recordedMovements       WasteMovement[]           @relation("RecordedMovements")
   allegatiRentriCaricati  FIRAllegatoRentri[]
   autisti                 Autista[]
   eventiCampo             EventoCampo[]
@@ -608,21 +608,21 @@ model FIR {
   /// `Json?` parallelo a rappresentare la stessa cosa.
   attachmentUrls Json? @map("attachment_urls")
 
-  tenant                Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  producerUser          User                        @relation("ProducerUser", fields: [producerUserId], references: [id])
-  carrierUser           User?                       @relation("CarrierUser", fields: [carrierUserId], references: [id])
-  receiverUser          User?                       @relation("ReceiverUser", fields: [receiverUserId], references: [id])
-  signatures            FIRSignature[]
-  activityLogs          ActivityLog[]
-  rentriSyncLogs        RENTRISyncLog[]
-  allegatiRentri        FIRAllegatoRentri[]
-  sessioniFirmaRentri   FirSessioneFirmaRentri[]
-  eventiRentri          FirEventoRentri[]
-  destinatariSuccessivi FirDestinatarioSuccessivo[]
-  xfirRentri            FirXfirRentri[]
-  copieRentri           FirCopiaRentri[]
+  tenant                 Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  producerUser           User                        @relation("ProducerUser", fields: [producerUserId], references: [id])
+  carrierUser            User?                       @relation("CarrierUser", fields: [carrierUserId], references: [id])
+  receiverUser           User?                       @relation("ReceiverUser", fields: [receiverUserId], references: [id])
+  signatures             FIRSignature[]
+  activityLogs           ActivityLog[]
+  rentriSyncLogs         RENTRISyncLog[]
+  allegatiRentri         FIRAllegatoRentri[]
+  sessioniFirmaRentri    FirSessioneFirmaRentri[]
+  eventiRentri           FirEventoRentri[]
+  destinatariSuccessivi  FirDestinatarioSuccessivo[]
+  xfirRentri             FirXfirRentri[]
+  copieRentri            FirCopiaRentri[]
   trasmissioniPericolosi FirTrasmissioneRentri[]
-  copieCartacee         FirCopiaCartaceaRentri[]
+  copieCartacee          FirCopiaCartaceaRentri[]
 
   /// FIR in viaggio P7: origine di questo FIR (se e' figlio di un trasbordo parziale) e figli che ne derivano.
   trasbordoOrigine FIR?  @relation("TrasbordoParziale", fields: [rentriTrasbordoOrigineFirId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_trasbordo_origine_fkey")
@@ -3710,6 +3710,12 @@ model Cliente {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
+  importSource  String?      @map("import_source") @db.VarChar(30)
+  legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  lottoImportId String?      @map("lotto_import_id") @db.Uuid
+  lottoImport   LottoImport? @relation("ClientiImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "clienti_lotto_import_fkey")
+
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "clienti_tenant_id_fkey")
   ditta               Ditta                @relation(fields: [dittaId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "clienti_ditta_fkey")
   sede                SedeDitta            @relation(fields: [sedeId, dittaId, tenantId], references: [id, dittaId, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "clienti_sede_fkey")
@@ -3784,6 +3790,12 @@ model ContrattoCliente {
   versione  Int      @default(1)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+
+  /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
+  importSource  String?      @map("import_source") @db.VarChar(30)
+  legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  lottoImportId String?      @map("lotto_import_id") @db.Uuid
+  lottoImport   LottoImport? @relation("ContrattiImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "contratti_cliente_lotto_import_fkey")
 
   tenant                Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "contratti_cliente_tenant_id_fkey")
   cliente               Cliente              @relation("ClienteDelContratto", fields: [clienteId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "contratti_cliente_cliente_fkey")
@@ -4072,6 +4084,12 @@ model ElencoAddebiti {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
+  importSource  String?      @map("import_source") @db.VarChar(30)
+  legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  lottoImportId String?      @map("lotto_import_id") @db.Uuid
+  lottoImport   LottoImport? @relation("ElenchiImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "elenchi_addebiti_lotto_import_fkey")
+
   tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "elenchi_addebiti_tenant_id_fkey")
   contratto ContrattoCliente @relation(fields: [contrattoId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "elenchi_addebiti_contratto_fkey")
 
@@ -4154,6 +4172,12 @@ model RigaAddebito {
   versione  Int      @default(1)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+
+  /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
+  importSource  String?      @map("import_source") @db.VarChar(30)
+  legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  lottoImportId String?      @map("lotto_import_id") @db.Uuid
+  lottoImport   LottoImport? @relation("RigheImportate", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "righe_addebito_lotto_import_fkey")
 
   tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "righe_addebito_tenant_id_fkey")
   elenco       ElencoAddebiti    @relation(fields: [elencoId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "righe_addebito_elenco_fkey")
@@ -4851,14 +4875,21 @@ model MarcatoreAddebitoFatturato {
   rigaAddebitoId   String                @map("riga_addebito_id") @db.Uuid
   tipo             TipoMarcatoreAddebito
   chiaveCompetenza String                @map("chiave_competenza") @db.VarChar(25)
-  documentoId      String                @map("documento_id") @db.Uuid
-  rigaDocumentoId  String                @map("riga_documento_id") @db.Uuid
+  /// Nulli SOLO per i marcatori del pregresso importato (`import_source` valorizzato): fatturati fuori da WasteFlow, nessun documento. CHECK `marcatori_documento_o_provenienza`.
+  documentoId      String?               @map("documento_id") @db.Uuid
+  rigaDocumentoId  String?               @map("riga_documento_id") @db.Uuid
   createdAt        DateTime              @default(now()) @map("created_at")
 
-  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "marcatori_addebiti_fatturati_tenant_id_fkey")
-  rigaAddebito  RigaAddebito         @relation(fields: [rigaAddebitoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_riga_addebito_fkey")
-  documento     DocumentoFattura     @relation(fields: [documentoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_documento_fkey")
-  rigaDocumento RigaDocumentoFattura @relation(fields: [rigaDocumentoId, documentoId, tenantId], references: [id, documentoId, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_riga_documento_fkey")
+  /// Fase 3 (I12b): provenienza di una riga importata (tutte e tre o nessuna, immutabili: trigger e CHECK nella migration `20261205100100_contratti_provenienza`; unico parziale solo SQL).
+  importSource  String?      @map("import_source") @db.VarChar(30)
+  legacyKey     String?      @map("legacy_key") @db.VarChar(200)
+  lottoImportId String?      @map("lotto_import_id") @db.Uuid
+  lottoImport   LottoImport? @relation("MarcatoriImportati", fields: [lottoImportId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_lotto_import_fkey")
+
+  tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "marcatori_addebiti_fatturati_tenant_id_fkey")
+  rigaAddebito  RigaAddebito          @relation(fields: [rigaAddebitoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_riga_addebito_fkey")
+  documento     DocumentoFattura?     @relation(fields: [documentoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_documento_fkey")
+  rigaDocumento RigaDocumentoFattura? @relation(fields: [rigaDocumentoId, documentoId, tenantId], references: [id, documentoId, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "marcatori_addebiti_fatturati_riga_documento_fkey")
 
   @@unique([tenantId, rigaAddebitoId, tipo, chiaveCompetenza], map: "marcatori_addebiti_fatturati_unico_key")
   @@index([tenantId, documentoId], map: "marcatori_addebiti_fatturati_tenant_id_documento_id_idx")
@@ -5368,6 +5399,8 @@ enum AmbitoLottoImport {
   /// I11: anni precedenti al taglio, sola consultazione (migration `20261204180000`).
   ARCHIVIO
   ADDEBITI
+  /// I12b: clienti, contratti, elenchi e righe di addebito, con i marcatori del pregresso (migration `20261205100000`).
+  CONTRATTI
 
   @@map("ambito_lotto_import")
 }
@@ -5419,8 +5452,13 @@ model LottoImport {
   giacenzeImportate      GiacenzaIniziale[]
   sblocchi               SbloccoImport[]
   annullamenti           AnnullamentoLottoImport[]
-  archiviImportati         ArchivioImportato[]
-  addebitiImportati        Addebito[]
+  archiviImportati       ArchivioImportato[]
+  addebitiImportati      Addebito[]
+  clientiImportati       Cliente[]                    @relation("ClientiImportati")
+  contrattiImportati     ContrattoCliente[]           @relation("ContrattiImportati")
+  elenchiImportati       ElencoAddebiti[]             @relation("ElenchiImportati")
+  righeImportate         RigaAddebito[]               @relation("RigheImportate")
+  marcatoriImportati     MarcatoreAddebitoFatturato[] @relation("MarcatoriImportati")
 
   @@unique([id, tenantId], map: "lotti_import_id_tenant_id_key")
   @@index([tenantId], map: "lotti_import_tenant_id_idx")
@@ -5607,27 +5645,27 @@ enum StatoSessioneFirmaRentri {
 /// `/hash`, serve a `acquisizione-firma`: da solo non firma nulla (manca il `sad`, che arriva solo dalla
 /// conferma sul telefono), vive al massimo 120 s e non esce mai dal backend.
 model FirSessioneFirmaRentri {
-  id                String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId          String                   @map("tenant_id") @db.Uuid
-  firId             String                   @map("fir_id") @db.Uuid
-  tipoOperazione    String                   @map("tipo_operazione") @db.VarChar(60)
-  handle            String?                  @db.VarChar(255)
-  tokenHash         String?                  @map("token_hash") @db.VarChar(64)
-  tokenAcquisizione String?                  @map("token_acquisizione")
-  digestToSign      String?                  @map("digest_to_sign")
-  scadenza          DateTime                 @db.Timestamptz(3)
-  stato             StatoSessioneFirmaRentri @default(IN_AVVIO)
-  dettaglioEnte     String?                  @map("dettaglio_ente")
-  utenteId          String?                  @map("utente_id") @db.Uuid
+  id                   String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String                   @map("tenant_id") @db.Uuid
+  firId                String                   @map("fir_id") @db.Uuid
+  tipoOperazione       String                   @map("tipo_operazione") @db.VarChar(60)
+  handle               String?                  @db.VarChar(255)
+  tokenHash            String?                  @map("token_hash") @db.VarChar(64)
+  tokenAcquisizione    String?                  @map("token_acquisizione")
+  digestToSign         String?                  @map("digest_to_sign")
+  scadenza             DateTime                 @db.Timestamptz(3)
+  stato                StatoSessioneFirmaRentri @default(IN_AVVIO)
+  dettaglioEnte        String?                  @map("dettaglio_ente")
+  utenteId             String?                  @map("utente_id") @db.Uuid
   /// Credenziale CA-RENTRI con cui si firma (C1). NULL = sessione precedente a C1 (credenziale dell'azienda). In ripresa si usa SEMPRE questa.
   credentialsId        String?                  @map("credentials_id") @db.VarChar(9)
   credenzialePersonaId String?                  @map("credenziale_persona_id") @db.Uuid
-  createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  fir    FIR    @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_sessioni_firma_rentri_fir_fkey")
-  utente User?  @relation(fields: [utenteId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fir_sessioni_firma_rentri_utente_fkey")
+  tenant             Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fir                FIR                      @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_sessioni_firma_rentri_fir_fkey")
+  utente             User?                    @relation(fields: [utenteId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fir_sessioni_firma_rentri_utente_fkey")
   credenzialePersona CredenzialeFirmaPersona? @relation(fields: [credenzialePersonaId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fir_sessioni_firma_rentri_cred_persona_fkey")
 
   @@unique([id, tenantId], map: "fir_sessioni_firma_rentri_id_tenant_id_key")
