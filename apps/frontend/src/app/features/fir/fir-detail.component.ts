@@ -85,6 +85,8 @@ const ORIGINI_RILASCIABILI = ['ACQUISITO_DA_TERZI', 'AGGANCIO_MANUALE']
 
 /** Ruoli autorizzati a trasmettere/confermare verso RENTRI (v. RENTRISyncController backend). */
 const RENTRI_ROLES = ['SUPER_ADMIN', 'ADMIN', 'OPERATOR']
+/** Ruoli ammessi dal backend alla sola lettura locale di xFIR e copie (allineati a `rentri-xfir.controller`). */
+const RENTRI_ROLES_LETTURA = [...RENTRI_ROLES, 'VIEWER']
 
 /** Istante ISO (UTC) mostrato nel fuso del browser, in italiano: «18/11/2026, 11:00». */
 function formattaIstante(iso: string): string {
@@ -2905,11 +2907,11 @@ export class FirDetailComponent implements OnInit {
 
   /**
    * Sola lettura locale (versioni archiviate dell'xFIR, copie): ogni ruolo con il modulo rentri, VIEWER compreso.
-   * L'AUTISTA no: il backend risponde 403 a quegli endpoint, quindi non si carica nemmeno l'elenco.
+   * Allowlist dei ruoli ammessi dal backend (l'AUTISTA no: 403): non si carica nemmeno l'elenco.
    */
   private canViewRENTRI(): boolean {
     const role = this.authService.currentUser()?.role
-    return this.ff.has('rentri') && !!role && role !== 'AUTISTA'
+    return this.ff.has('rentri') && !!role && RENTRI_ROLES_LETTURA.includes(role)
   }
 
   canTrasmettereRentri(fir: FIR): boolean {

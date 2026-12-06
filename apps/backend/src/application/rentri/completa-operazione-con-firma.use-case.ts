@@ -596,6 +596,17 @@ export class CompletaOperazioneConFirmaUseCase {
     try {
       // --- 6. Firma vera e propria, lato HSM RENTRI ---
 
+      // M1: l'attesa della conferma sul telefono puo' durare minuti; se nel frattempo la personale e' stata
+      // revocata (autista disattivato) non si firma, e non si ricade mai sull'azienda. Il catch qui sotto
+      // chiude la sessione ANNULLATA e rilancia.
+      if (
+        credenzialePersonaId &&
+        this.risolviCredenziale &&
+        !(await this.risolviCredenziale.credenzialePersonaAttiva(tenantId, credenzialePersonaId))
+      ) {
+        throw this.credenzialeNonAttiva()
+      }
+
       const firma = await this.rentriApiClient
         .firmaHashRemoto(tenantId, {
           credentialsId,

@@ -73,6 +73,17 @@ describe('LimiteRitentativiXfirRedis', () => {
     expect(logger.warn).toHaveBeenCalled()
   })
 
+  it('con Redis giu l avviso non si ripete a ogni giro (al massimo uno al minuto)', async () => {
+    const redis = new RedisFinto()
+    redis.errore = new Error('ECONNREFUSED')
+    const warn = jest.fn()
+    const l = new LimiteRitentativiXfirRedis(async () => redis as any, { warn } as any)
+    await l.provaAcquisire('t-1', 'a', 60_000)
+    await l.rilascia('t-1', 'a')
+    await l.provaAcquisire('t-1', 'b', 60_000)
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
   it('anche se non si riesce nemmeno a ottenere il client si ripiega', async () => {
     const l = new LimiteRitentativiXfirRedis(async () => {
       throw new Error('niente client')

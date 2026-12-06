@@ -366,6 +366,15 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
     )
   })
 
+  /** Nessuna chiamata all'ente deve usare la credenziale dell'azienda (mai ricaduta dopo un rifiuto o una revoca). */
+  function nessunaChiamataAzienda(client: any): void {
+    for (const nome of ['leggiCertificatoFirmaRemota', 'autorizzaFirmaRemota', 'firmaHashRemoto']) {
+      for (const chiamata of client[nome].mock.calls) {
+        expect(JSON.stringify(chiamata)).not.toContain('AZIENDA01')
+      }
+    }
+  }
+
   describe('D4: ripresa dopo la revoca della credenziale personale', () => {
     function conPersonale(attiva: boolean) {
       const base = ambiente()
@@ -377,7 +386,7 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       })
       const useCase = new CompletaOperazioneConFirmaUseCase(
         base.firRepository as any,
-        { getCredentialsIdFirmaRemota: jest.fn().mockResolvedValue(null) } as any,
+        { getCredentialsIdFirmaRemota: jest.fn().mockResolvedValue('AZIENDA01') } as any,
         base.client,
         { acquisisci: jest.fn().mockResolvedValue({ rilascia: jest.fn() }) } as any,
         base.sessioni,
@@ -404,6 +413,24 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       expect(client.verificaAutorizzazioneFirma).toHaveBeenCalledTimes(0)
       expect(client.firmaHashRemoto).not.toHaveBeenCalled()
       expect(sessioni.righe[0].stato).toBe('ANNULLATA')
+      nessunaChiamataAzienda(client)
+    })
+
+    it('M1: revocata DURANTE l attesa della conferma: niente sign-hash, sessione ANNULLATA, nessuna ricaduta sull azienda', async () => {
+      const { useCase, client, sessioni, credenzialePersonaAttiva } = conPersonale(true)
+      const prima = await useCase.execute({ ...comando, utenteId: 'autista-1' })
+      expect(prima.esito).toBe('IN_ATTESA')
+      // Attiva al controllo d'ingresso della ripresa, revocata subito prima della firma.
+      credenzialePersonaAttiva.mockReset()
+      credenzialePersonaAttiva.mockResolvedValueOnce(true).mockResolvedValue(false)
+      client.verificaAutorizzazioneFirma.mockResolvedValue({ stato: 'AUTORIZZATA', sad: 'sad-1' })
+
+      await expect(useCase.execute({ ...comando, utenteId: 'autista-1' })).rejects.toMatchObject({
+        metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
+      })
+      expect(client.firmaHashRemoto).not.toHaveBeenCalled()
+      expect(sessioni.righe[0].stato).toBe('ANNULLATA')
+      nessunaChiamataAzienda(client)
     })
 
     it('credenziale personale ancora attiva: la ripresa prosegue', async () => {
@@ -421,7 +448,7 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       const base = ambiente(clientExtra)
       const useCase = new CompletaOperazioneConFirmaUseCase(
         base.firRepository as any,
-        { getCredentialsIdFirmaRemota: jest.fn().mockResolvedValue(null) } as any,
+        { getCredentialsIdFirmaRemota: jest.fn().mockResolvedValue('AZIENDA01') } as any,
         base.client,
         { acquisisci: jest.fn().mockResolvedValue({ rilascia: jest.fn() }) } as any,
         base.sessioni,
@@ -436,12 +463,12 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
           credenzialePersonaAttiva: jest.fn().mockResolvedValue(true),
         } as any
       )
-      return { useCase }
+      return { useCase, client: base.client }
     }
     const comandoPersona = { ...comando, utenteId: 'autista-1' }
 
     it('certificato non valido (errore tipizzato, non il testo): CREDENZIALE_PERSONA_NON_ATTIVA', async () => {
-      const { useCase } = conPersonale({
+      const { useCase, client } = conPersonale({
         leggiCertificatoFirmaRemota: jest
           .fn()
           .mockRejectedValue(new CertificatoFirmaRemotaNonValidoError('Revoked')),
@@ -449,10 +476,12 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       await expect(useCase.execute(comandoPersona)).rejects.toMatchObject({
         metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
       })
+      expect(client.autorizzaFirmaRemota).not.toHaveBeenCalled()
+      nessunaChiamataAzienda(client)
     })
 
     it('un Error con lo stesso testo ma non tipizzato passa invariato (niente confronto sul testo)', async () => {
-      const { useCase } = conPersonale({
+      const { useCase, client } = conPersonale({
         leggiCertificatoFirmaRemota: jest
           .fn()
           .mockRejectedValue(
@@ -460,18 +489,20 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
           ),
       })
       await expect(useCase.execute(comandoPersona)).rejects.toThrow(/non è valido/)
+      nessunaChiamataAzienda(client)
     })
 
     it('403 su credentials/info NON vale come credenziale non attiva', async () => {
       const errore = new RentriApiError(403, 'Forbidden', undefined, false)
-      const { useCase } = conPersonale({
+      const { useCase, client } = conPersonale({
         leggiCertificatoFirmaRemota: jest.fn().mockRejectedValue(errore),
       })
       await expect(useCase.execute(comandoPersona)).rejects.toBe(errore)
+      nessunaChiamataAzienda(client)
     })
 
     it('403 su authorize: CREDENZIALE_PERSONA_NON_ATTIVA con messaggio neutro', async () => {
-      const { useCase } = conPersonale({
+      const { useCase, client } = conPersonale({
         autorizzaFirmaRemota: jest
           .fn()
           .mockRejectedValue(new RentriApiError(403, 'Forbidden', undefined, false)),
@@ -481,10 +512,11 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
         metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
       })
       expect((errore as Error).message).not.toMatch(/non risulta attiva/)
+      nessunaChiamataAzienda(client)
     })
 
     it('403 su sign-hash: CREDENZIALE_PERSONA_NON_ATTIVA', async () => {
-      const { useCase } = conPersonale({
+      const { useCase, client } = conPersonale({
         autorizzaFirmaRemota: jest.fn().mockResolvedValue({ handle: 'h', sad: 'sad-1' }),
         firmaHashRemoto: jest
           .fn()
@@ -493,6 +525,7 @@ describe('CompletaOperazioneConFirmaUseCase — sessione di firma riprendibile',
       await expect(useCase.execute(comandoPersona)).rejects.toMatchObject({
         metadata: { rule: 'CREDENZIALE_PERSONA_NON_ATTIVA' },
       })
+      nessunaChiamataAzienda(client)
     })
   })
 })

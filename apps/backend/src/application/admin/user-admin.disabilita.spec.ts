@@ -50,7 +50,9 @@ describe('UserAdminService.setEnabled(false): incoerenza dopo disableUser', () =
     expect(logger.error).toHaveBeenCalledTimes(1)
     const [messaggio, errore, contesto] = logger.error.mock.calls[0]
     expect(messaggio).toMatch(/disabilitato su Keycloak/)
-    expect(errore).toBe(guasto)
+    // Del guasto si loggano solo nome e codice, mai il messaggio (puo' contenere valori della query).
+    expect(errore).toMatchObject({ name: 'Error' })
+    expect((errore as Error).message).not.toContain('connessione persa')
     expect(contesto).toEqual({ userId: 'utente-1', tenantId: TENANT, keycloakId: 'kc-1' })
     // Nessun dato personale.
     expect(JSON.stringify(logger.error.mock.calls[0])).not.toContain('mario@esempio.it')

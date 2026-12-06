@@ -46,6 +46,9 @@ export class LimiteRitentativiXfirInMemoria implements ILimiteRitentativiXfir {
   }
 }
 
+/** Frequenza massima dell'avviso «Redis non disponibile». */
+const INTERVALLO_AVVISO_MS = 60_000
+
 type ClienteRedisMinimo = Pick<Redis, 'set' | 'del'>
 
 /**
@@ -87,7 +90,13 @@ export class LimiteRitentativiXfirRedis implements ILimiteRitentativiXfir {
     }
   }
 
+  /** Ultimo avviso: con Redis giu' ogni passata di sync lo ripeterebbe (una volta ogni minuto basta). */
+  private ultimoAvvisoMs = 0
+
   private avvisaRipiego(errore: unknown): void {
+    const adesso = Date.now()
+    if (adesso - this.ultimoAvvisoMs < INTERVALLO_AVVISO_MS) return
+    this.ultimoAvvisoMs = adesso
     this.logger.warn(
       'Redis non disponibile per il limite dei ritentativi xFIR: uso la memoria locale',
       {

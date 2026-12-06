@@ -266,7 +266,11 @@ export class UserAdminService {
         // Solo gli id nel log; si rilancia, e ripetere la disabilitazione completa la revoca (e' idempotente).
         this.logger.error(
           'Utente disabilitato su Keycloak ma revoca della credenziale RENTRI personale fallita: ripetere la disabilitazione',
-          error instanceof Error ? error : new Error(String(error)),
+          // Solo nome e codice dell'errore: il messaggio di un errore Prisma puo' contenere valori della query.
+          Object.assign(new Error('revoca fallita'), {
+            name: error instanceof Error ? error.name : 'Errore',
+            code: (error as { code?: unknown } | null)?.code,
+          }),
           { userId: user.id, tenantId: user.tenantId, keycloakId: user.keycloakId }
         )
         throw error
