@@ -104,6 +104,22 @@ describe('Annullamento del lotto di import, schema — Postgres reale, ruolo was
     })
   }
 
+  /**
+   * Attende (max 10 s) che una sessione sia ferma su un lock dentro `annulla_lotto_import`: sincronizza il test
+   * sul catalogo invece che su un ritardo fisso.
+   */
+  async function attendiAttesaSuLock(): Promise<void> {
+    for (let i = 0; i < 200; i++) {
+      const [r] = await owner.$queryRaw<Array<{ c: bigint }>>`
+        SELECT count(*) AS c FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid()
+            AND wait_event_type = 'Lock' AND query LIKE '%annulla_lotto_import(%'`
+      if (Number(r.c) > 0) return
+      await new Promise(r2 => setTimeout(r2, 50))
+    }
+    throw new Error('annulla_lotto_import non si e fermata su un lock entro 10 s')
+  }
+
   const statoLotto = async (id: string) =>
     (await owner.lottoImport.findUniqueOrThrow({ where: { id } })).stato
 
@@ -470,7 +486,7 @@ describe('Annullamento del lotto di import, schema — Postgres reale, ruolo was
         () => 'riuscito',
         (e: Error) => String(e.message)
       )
-      await new Promise(r => setTimeout(r, 400))
+      await attendiAttesaSuLock()
       rilascia()
       await altra
       const r = await esito
@@ -495,6 +511,111 @@ describe('Annullamento del lotto di import, schema — Postgres reale, ruolo was
           )
         )
       ).toMatch(/annull|23000|23514/)
+    })
+  })
+
+  describe('G3: indici del lotto e rinforzo dell annullamento', () => {
+    const TABELLE = [
+      'firs',
+      'waste_movements',
+      'giacenze_iniziali',
+      'ditte',
+      'sedi_ditte',
+      'produttori',
+      'trasportatori',
+      'destinatari',
+      'automezzi',
+      'addebiti',
+      'clienti',
+      'contratti_cliente',
+      'elenchi_addebiti',
+      'righe_addebito',
+      'marcatori_addebiti_fatturati',
+    ]
+
+    it('3.1: ogni tabella con lotto_import_id ha l indice parziale (tenant_id, lotto_import_id)', async () => {
+      const righe = await owner.$queryRaw<Array<{ tablename: string; indexdef: string }>>`
+        SELECT tablename, indexdef FROM pg_indexes
+          WHERE schemaname = 'public' AND indexname LIKE '%\_tenant\_lotto\_import\_idx'`
+      const per = Object.fromEntries(righe.map(r => [r.tablename, r.indexdef]))
+      expect(Object.keys(per).sort()).toEqual([...TABELLE].sort())
+      for (const t of TABELLE) {
+        expect(per[t]).toMatch(/\(tenant_id, lotto_import_id\)/)
+        expect(per[t]).toMatch(/WHERE \(lotto_import_id IS NOT NULL\)/)
+      }
+    })
+
+    it('3.1: la ricerca delle righe di un lotto usa l indice', async () => {
+      const piano = await owner.$transaction(async tx => {
+        await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off')
+        return await tx.$queryRawUnsafe<Array<{ 'QUERY PLAN': string }>>(
+          `EXPLAIN SELECT 1 FROM waste_movements
+             WHERE tenant_id = '${randomUUID()}' AND lotto_import_id = '${randomUUID()}'`
+        )
+      })
+      expect(piano.map(r => r['QUERY PLAN']).join('\n')).toContain(
+        'waste_movements_tenant_lotto_import_idx'
+      )
+    })
+
+    it('3.2: uno scarico inserito mentre il lotto si annulla aspetta; poi l annullamento esce con giacenze_usate', async () => {
+      const l = await nuovo()
+      let rilascia!: () => void
+      const tenuta = new Promise<void>(r => (rilascia = r))
+      let inserito!: () => void
+      const pronto = new Promise<void>(r => (inserito = r))
+      // Lo scarico (stesso registro e CER della giacenza) non e' ancora confermato: prende FOR KEY SHARE sul registro.
+      const altra = owner.$transaction(async tx => {
+        await tx.wasteMovement.create({
+          data: {
+            tenantId: l.az.tenantId,
+            registroId: l.az.registroId,
+            progressiveYear: 2026,
+            progressiveNumber: 900_000 + (Date.now() % 90_000),
+            type: 'SCARICO',
+            movementDate: new Date('2026-04-02T10:00:00Z'),
+            registrationDate: new Date('2026-04-02T10:00:00Z'),
+            causale: 'PRODUZIONE_INTERNA',
+            cerCode: '20 03 01',
+            wastePhysicalState: 'Solido',
+            quantity: 1,
+            unit: 'KG',
+          } as never,
+        })
+        inserito()
+        await tenuta
+      })
+      await pronto
+      let finito = false
+      const esito = annulla(l).then(
+        () => 'riuscito',
+        (e: Error) => String(e.message)
+      )
+      void esito.then(() => (finito = true))
+      await attendiAttesaSuLock()
+      expect(finito).toBe(false)
+      rilascia()
+      await altra
+      const r = await esito
+      expect(r).toMatch(/dipendenze|WS014/)
+      expect(r).toContain('giacenze_usate')
+      expect(await statoLotto(l.lotto)).toBe('COMPLETATO')
+    })
+
+    it('3.3: un flag di sblocco impostato a mano non passa dentro annulla_lotto_import', async () => {
+      const l = await nuovo()
+      const dopo = await owner.$transaction(async tx => {
+        await tx.$executeRaw`SELECT set_config('app.tenant_id', ${l.az.tenantId}, true)`
+        await tx.$executeRaw`SELECT set_config('app.sblocco_import', ${l.lotto}, true)`
+        await tx.$queryRaw`
+          SELECT annulla_lotto_import(${l.az.tenantId}::uuid, ${l.lotto}::uuid,
+            ${l.az.utenteId}::uuid, ${MOTIVO}::text)`
+        return await tx.$queryRaw<Array<{ s: string | null; a: string | null }>>`
+          SELECT current_setting('app.sblocco_import', true) AS s,
+                 current_setting('app.annullamento_import', true) AS a`
+      })
+      expect(dopo[0].s ?? '').toBe('')
+      expect(dopo[0].a ?? '').toBe('')
     })
   })
 
