@@ -103,7 +103,13 @@ import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { ValidaXfirUseCase } from './valida-xfir.use-case'
 import { ElencaXfirUseCase } from './elenca-xfir.use-case'
 import { LeggiXfirArchiviatoUseCase } from './leggi-xfir-archiviato.use-case'
-import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
+import { ArchiviaXfirAEsitoFinale, PAUSA_RITENTATIVO_XFIR_MS } from './archivia-xfir-a-esito-finale'
+import {
+  ILimiteRitentativiXfir,
+  LIMITE_RITENTATIVI_XFIR,
+  LimiteRitentativiXfirProvider,
+} from './limite-ritentativi-xfir'
+import { RedisConfig } from '../../infrastructure/cache/redis.config'
 import { RentriXfirClient } from '../../infrastructure/rentri/xfir/rentri-xfir.client'
 import { RentriXfirController } from '../../api/rentri/rentri-xfir.controller'
 import { ICopieRentriRepository } from './copie-rentri.port'
@@ -629,15 +635,21 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
       useFactory: (prisma: PrismaService) => new ElencaFirPericolosiDaTrasmettereUseCase(prisma),
       inject: [PrismaService],
     },
+    // Limite dei ritentativi del download xFIR: su Redis (condiviso fra istanze, resta dopo un riavvio), con ripiego in memoria.
+    // `RedisConfig` come provider diretto, come in `RentriModule` e `PermissionsModule`.
+    RedisConfig,
+    { provide: LIMITE_RITENTATIVI_XFIR, useClass: LimiteRitentativiXfirProvider },
     // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
     {
       provide: ArchiviaXfirAEsitoFinale,
       useFactory: (
         scarica: ScaricaXfirUseCase,
         archivio: IXfirRentriRepository,
-        logger: LoggerService
-      ) => new ArchiviaXfirAEsitoFinale(scarica, archivio, logger),
-      inject: [ScaricaXfirUseCase, IXfirRentriRepository, LoggerService],
+        logger: LoggerService,
+        limite: ILimiteRitentativiXfir
+      ) =>
+        new ArchiviaXfirAEsitoFinale(scarica, archivio, logger, PAUSA_RITENTATIVO_XFIR_MS, limite),
+      inject: [ScaricaXfirUseCase, IXfirRentriRepository, LoggerService, LIMITE_RITENTATIVI_XFIR],
     },
     // Costruisce il corpo di POST /formulari dal FIR: legge le anagrafiche
     // dai registri, l'unita' locale del tenant e risolve il codice comune.

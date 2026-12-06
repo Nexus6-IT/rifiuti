@@ -53,6 +53,9 @@ import { RentriTrasbordoParzialeController } from '../../api/rentri/rentri-trasb
 import { NuovoDestinatarioRentriUseCase } from './nuovo-destinatario-rentri.use-case'
 import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
 import { RentriNuovoDestinatarioController } from '../../api/rentri/rentri-nuovo-destinatario.controller'
+import { CompletaOperazioneConFirmaUseCase } from './completa-operazione-con-firma.use-case'
+import { GestisciSessioneFirmaRentriUseCase } from './gestisci-sessione-firma-rentri.use-case'
+import { LimiteRitentativiXfirProvider } from './limite-ritentativi-xfir'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { ValidaXfirUseCase } from './valida-xfir.use-case'
 import { ElencaXfirUseCase } from './elenca-xfir.use-case'
@@ -253,6 +256,34 @@ describe('RentriSyncModule (DI wiring)', () => {
 
     // Nessun moduleRef.close(): onModuleInit non è mai stato invocato
     // (niente connessioni reali aperte), quindi non c'è nulla da chiudere.
+  })
+
+  /**
+   * I costruttori di questi due use case hanno parametri opzionali in coda: un `useFactory` con l'ordine sbagliato
+   * compilerebbe lo stesso e darebbe `undefined` a runtime (la firma con credenziale personale sparirebbe in silenzio).
+   */
+  it('la DI blinda l ordine dei parametri opzionali di firma (archiviaXfir, risolviCredenziale, credenziali)', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), RentriSyncModule],
+    }).compile()
+
+    const completa = moduleRef.get(CompletaOperazioneConFirmaUseCase) as unknown as Record<
+      string,
+      unknown
+    >
+    expect(completa.archiviaXfir).toBeInstanceOf(ArchiviaXfirAEsitoFinale)
+    expect(completa.risolviCredenziale).toBeDefined()
+
+    const sessione = moduleRef.get(GestisciSessioneFirmaRentriUseCase) as unknown as Record<
+      string,
+      unknown
+    >
+    expect(sessione.credenziali).toBeDefined()
+    expect(sessione.completaOperazioneConFirma).toBe(completa)
+
+    // Il limite dei ritentativi xFIR e' quello su Redis (con ripiego), non la mappa in memoria.
+    const archivia = moduleRef.get(ArchiviaXfirAEsitoFinale) as unknown as Record<string, unknown>
+    expect(archivia.limite).toBeInstanceOf(LimiteRitentativiXfirProvider)
   })
 
   /**

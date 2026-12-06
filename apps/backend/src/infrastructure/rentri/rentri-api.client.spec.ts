@@ -3,6 +3,7 @@ import {
   RentriApiError,
   TrasmissioneRentriIncertaError,
   TransazioneRentriNonTrovataError,
+  CertificatoFirmaRemotaNonValidoError,
 } from './rentri-api.client'
 import { of, throwError } from 'rxjs'
 import { AxiosResponse } from 'axios'
@@ -1646,6 +1647,18 @@ describe('RENTRIApiClient', () => {
       await expect(client.leggiCertificatoFirmaRemota('tenant-1', 'CRED00001')).rejects.toThrow(
         'Il certificato di firma remota non è valido (stato: Expired)'
       )
+    })
+
+    it('credentials/info con cert.status Revoked → CertificatoFirmaRemotaNonValidoError tipizzato, con lo stato', async () => {
+      mockHttpService.get.mockReturnValue(
+        of(rispostaInfo({ cert: { status: 'Revoked', certificates: ['CERT-B64'] } }))
+      )
+
+      const errore = await client
+        .leggiCertificatoFirmaRemota('tenant-1', 'CRED00001')
+        .catch((e: unknown) => e)
+      expect(errore).toBeInstanceOf(CertificatoFirmaRemotaNonValidoError)
+      expect((errore as CertificatoFirmaRemotaNonValidoError).statoCertificato).toBe('Revoked')
     })
   })
 
