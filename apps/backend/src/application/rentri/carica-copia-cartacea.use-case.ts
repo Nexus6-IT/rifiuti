@@ -153,6 +153,7 @@ export class CaricaCopiaCartaceaUseCase {
         comando.dataEmissione,
         comando.produttore.codiceFiscale,
         giaRegistrati,
+        incerta?.caricataIl ?? null,
         tenantId
       )
       if (trovata) {
@@ -350,6 +351,7 @@ export class CaricaCopiaCartaceaUseCase {
     dataEmissione: Date,
     produttoreCf: string,
     giaRegistrati: ReadonlySet<string>,
+    tentativoIncertoIl: Date | null,
     tenantId: string
   ): Promise<string | null> {
     try {
@@ -365,9 +367,13 @@ export class CaricaCopiaCartaceaUseCase {
       const voci = elenco.risultati
         .filter(
           r =>
-            r.numero_fir === numeroFir &&
+            normalizzaNumeroFir(r.numero_fir) === numeroFir &&
             !!r.identificativo &&
             !giaRegistrati.has(r.identificativo) &&
+            // Con un tentativo incerto: solo copie caricate dopo di lui (non una caricata prima dal portale).
+            (!tentativoIncertoIl ||
+              !r.data_caricamento ||
+              new Date(r.data_caricamento).getTime() >= tentativoIncertoIl.getTime() - 60_000) &&
             (r.data_emissione ?? '').slice(0, 10) === giorno &&
             (!r.produttore?.codice_fiscale ||
               r.produttore.codice_fiscale.trim().toUpperCase() === cf)
@@ -397,7 +403,7 @@ export class CaricaCopiaCartaceaUseCase {
       )
       // Piu' caricamenti dello stesso FIR: vale l'ultimo.
       const voci = elenco.risultati
-        .filter(r => r.numero_fir === numeroFir && !!r.identificativo)
+        .filter(r => normalizzaNumeroFir(r.numero_fir) === numeroFir && !!r.identificativo)
         .sort((a, b) => (b.data_caricamento ?? '').localeCompare(a.data_caricamento ?? ''))
       return voci[0]?.identificativo ?? null
     } catch (errore) {

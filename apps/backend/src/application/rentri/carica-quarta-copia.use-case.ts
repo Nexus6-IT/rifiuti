@@ -9,6 +9,7 @@ import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-uni
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { CopiaRentri, ICopieRentriRepository } from './copie-rentri.port'
+import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { IXfirRentriRepository } from './xfir-rentri.port'
@@ -228,7 +229,9 @@ export class CaricaQuartaCopiaUseCase {
         { numeroFir },
         tenantId
       )
-      const voce = elenco.risultati.find(r => r.numero_fir === numeroFir && !!r.identificativo)
+      const voce = elenco.risultati.find(
+        r => normalizzaNumeroFir(r.numero_fir ?? '') === numeroFir && !!r.identificativo
+      )
       return voce?.identificativo ?? null
     } catch (errore) {
       this.logger.warn('Ricerca della copia digitale gia caricata non riuscita', {

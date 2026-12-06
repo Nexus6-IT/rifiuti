@@ -15,6 +15,7 @@ import {
   ICopieCartaceeRentriRepository,
   RuoloCopiaCartacea,
 } from './copie-cartacee-rentri.port'
+import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
 
 export interface EsitoAggiornaCopieCartacee {
@@ -157,6 +158,8 @@ export class AggiornaCopieCartaceeRentriUseCase {
     contesto: ContestoGiro
   ): Promise<void> {
     if (!item.numero_fir || !item.identificativo) return
+    // Il numero come lo conserviamo noi (l'ente puo' restituirlo con separatori).
+    const numero = normalizzaNumeroFir(item.numero_fir)
     const sono = (r: CopiaCartaceaRuoloModel | null | undefined): boolean =>
       !!r?.codice_fiscale &&
       identificativi.includes(normalizzaCodiceFiscaleSoggetto(r.codice_fiscale))
@@ -172,24 +175,21 @@ export class AggiornaCopieCartaceeRentriUseCase {
     }
     if (ruoli.length === 0) return
 
-    if (!contesto.fir.has(item.numero_fir)) {
-      contesto.fir.set(
-        item.numero_fir,
-        await this.firRepository.findByRentriNumeroFir(tenantId, item.numero_fir)
-      )
+    if (!contesto.fir.has(numero)) {
+      contesto.fir.set(numero, await this.firRepository.findByRentriNumeroFir(tenantId, numero))
     }
-    const fir = contesto.fir.get(item.numero_fir) ?? null
+    const fir = contesto.fir.get(numero) ?? null
     for (const { ruolo, voce } of ruoli) {
       const confermataIl = voce.data_conferma ? new Date(voce.data_conferma) : null
       const precedente = contesto.ricevute.find(
         c =>
-          c.numeroFir === item.numero_fir &&
+          c.numeroFir === numero &&
           c.identificativoEnte === item.identificativo &&
           c.ruolo === ruolo
       )
       const registrata = await this.copie.registra(tenantId, {
         firId: fir?.id ?? null,
-        numeroFir: item.numero_fir,
+        numeroFir: numero,
         verso: 'RICEVUTA',
         ruolo,
         stato: confermataIl ? 'CONFERMATA' : 'DA_CONFERMARE',

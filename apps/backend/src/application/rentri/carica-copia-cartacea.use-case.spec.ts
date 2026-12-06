@@ -454,6 +454,43 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
     })
 
+    it('l ente restituisce il numero FIR con separatori: la copia si aggancia comunque', async () => {
+      const { uc, client } = costruisci(fir(), {
+        elenco: [
+          {
+            identificativo: 'con-sep',
+            numero_fir: 'BCDFG 000001-BC',
+            data_emissione: '2026-11-20T00:00:00Z',
+          },
+        ],
+      })
+      const esito = await uc.execute(comando())
+      expect(esito).toMatchObject({ giaPresente: true, copia: { identificativoEnte: 'con-sep' } })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('con un tentativo incerto non adotta una copia caricata prima di lui (dal portale)', async () => {
+      const { uc, client } = costruisci(fir(), {
+        avvio: Object.assign(new Error('Bad Gateway'), { status: 502 }),
+      })
+      await expect(uc.execute(comando())).rejects.toMatchObject({ status: 502 })
+      client.elencaCopieCartaceeCaricate.mockResolvedValue({
+        risultati: [
+          {
+            identificativo: 'del-portale',
+            numero_fir: NUMERO,
+            data_emissione: '2026-11-20T00:00:00Z',
+            data_caricamento: '2020-01-01T00:00:00Z',
+          },
+        ],
+        paging: {},
+      })
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
+      })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+    })
+
     it('copia trovata dall ente con un altro produttore: non adottata', async () => {
       const { uc, client } = costruisci(fir(), {
         elenco: [

@@ -103,6 +103,15 @@ describe('copie cartacee ricevute', () => {
   }
 
   describe('aggiornamento', () => {
+    it('il numero FIR restituito con separatori si aggancia al FIR locale e si registra normalizzato', async () => {
+      const { aggiorna, firRepo, cartacee } = costruisci({
+        elenco: [voce({ numero_fir: 'BCDFG-000001 BC' })],
+      })
+      await aggiorna.execute(TENANT)
+      expect(firRepo.findByRentriNumeroFir).toHaveBeenCalledWith(TENANT, NUMERO)
+      expect(cartacee.righe[0].numeroFir).toBe(NUMERO)
+    })
+
     it('le righe locali si leggono una volta per giro: le query non dipendono dal numero di voci', async () => {
       const voci = (n: number) =>
         Array.from({ length: n }, (_, i) =>

@@ -360,6 +360,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
         .then(riga => {
           const r = trasmissioni.righe.find(x => x.id === riga.id)!
           r.creataIl = new Date(Date.now() - etaMs)
+          r.aggiornataIl = r.creataIl
         })
 
     it('una ESTRATTA piu giovane di 10 minuti: 409 TRASMISSIONE_IN_CORSO, l ente non si chiama', async () => {
@@ -402,6 +403,31 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect((respinte[0].reason as DomainException).metadata?.rule).toBe('TRASMISSIONE_IN_CORSO')
       expect(client.estraiDatiXfir).toHaveBeenCalledTimes(1)
       expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+    })
+
+    it('un altra richiesta trasmette mentre questa aspetta: 409, l ente non si chiama, nessuna sostituzione', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f)
+      // Simula B: ha letto inVigore=null, poi A ha trasmesso prima della riserva di B.
+      const letta = trasmissioni.inVigore.bind(trasmissioni)
+      let prima = true
+      jest.spyOn(trasmissioni, 'inVigore').mockImplementation(async (...a) => {
+        const r = await letta(...a)
+        if (prima) {
+          prima = false
+          const e = await trasmissioni.creaEstratta(TENANT, {
+            firId: f.id,
+            numeroFir: NUMERO,
+            numIscrSito: SITO,
+          })
+          await trasmissioni.segnaTrasmessa(TENANT, e.id, 'di-A')
+        }
+        return r
+      })
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_GIA_PRESENTE')
+      expect(client.estraiDatiXfir).not.toHaveBeenCalled()
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      expect((await trasmissioni.inVigore(TENANT, f.id))?.identificativoEnte).toBe('di-A')
     })
 
     it('la transazione di estrazione si registra sulla riga', async () => {

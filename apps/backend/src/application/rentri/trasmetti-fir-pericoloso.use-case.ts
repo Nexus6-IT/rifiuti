@@ -186,21 +186,35 @@ export class TrasmettiFirPericolosoUseCase {
     // --- Riserva dell'estrazione, PRIMA di chiamare l'ente ---
     // Atomica per FIR: un secondo invio parallelo (doppio clic, due schede) non estrae e non trasmette due volte.
     const codiceEer = fir.rifiuto.cerCode.replace(/\s+/g, '').slice(0, 10)
-    const riga = await this.trasmissioni.riservaEstratta(tenantId, {
-      firId,
-      numeroFir,
-      numIscrSito: sede.numIscrSito,
-      numIscrSitoProduttore: numIscrSitoProduttore ?? null,
-      xfirSha256: xfir.sha256,
-      codiceEer,
-      utenteId: comando.utenteId ?? null,
-    })
-    if (!riga) {
+    const riserva = await this.trasmissioni.riservaEstratta(
+      tenantId,
+      {
+        firId,
+        numeroFir,
+        numIscrSito: sede.numIscrSito,
+        numIscrSitoProduttore: numIscrSitoProduttore ?? null,
+        xfirSha256: xfir.sha256,
+        codiceEer,
+        utenteId: comando.utenteId ?? null,
+      },
+      inVigore?.id ?? null
+    )
+    if (riserva.esito === 'IN_CORSO') {
       throw DomainException.businessRuleViolation(
         'TRASMISSIONE_IN_CORSO',
         'Per questo formulario c’è già una trasmissione in corso: attendi qualche minuto e controlla l’elenco prima di riprovare.'
       )
     }
+    if (riserva.esito === 'CAMBIATA') {
+      // Un'altra richiesta ha trasmesso (o sostituito) mentre questa aspettava: la scelta si rifa' sullo stato nuovo.
+      throw DomainException.businessRuleViolation(
+        comando.sostituisci ? 'TRASMISSIONE_IN_CORSO' : 'TRASMISSIONE_GIA_PRESENTE',
+        comando.sostituisci
+          ? 'La trasmissione di questo formulario è cambiata mentre la richiedevi: ricarica l’elenco e conferma di nuovo la sostituzione.'
+          : 'I dati di questo FIR sono stati trasmessi proprio ora: ricarica l’elenco. Una nuova trasmissione annulla e sostituisce la precedente e va confermata.'
+      )
+    }
+    const riga = riserva.riga
 
     // --- Estrazione dei dati (asincrona) ---
     let formulario: Record<string, unknown>
