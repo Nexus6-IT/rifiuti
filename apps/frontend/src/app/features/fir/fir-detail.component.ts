@@ -2835,6 +2835,30 @@ export class FirDetailComponent implements OnInit {
     return message || fallback
   }
 
+  /**
+   * Come {@link extractError}, ma per le chiamate con `responseType: 'blob'`: in caso di errore HTTP il corpo
+   * (il JSON del backend con `message`) arriva come `Blob`, quindi va letto come testo prima.
+   */
+  private async extractErrorBlob(err: unknown, fallback: string): Promise<string> {
+    const corpo = (err as { error?: unknown })?.error
+    if (corpo instanceof Blob) {
+      try {
+        const json: unknown = JSON.parse(await corpo.text())
+        return this.extractError({ error: json }, fallback)
+      } catch {
+        return fallback
+      }
+    }
+    return this.extractError(err, fallback)
+  }
+
+  /** Mostra l'errore di una chiamata `blob` (messaggio vero del backend, non il generico). */
+  private mostraErroreBlob(err: unknown, fallback: string): void {
+    void this.extractErrorBlob(err, fallback).then(detail =>
+      this.messageService.add({ severity: 'error', summary: 'Errore', detail })
+    )
+  }
+
   goBack(): void {
     this.router.navigate(['/fir'])
   }
@@ -2879,9 +2903,13 @@ export class FirDetailComponent implements OnInit {
     return !!role && RENTRI_ROLES.includes(role)
   }
 
-  /** Sola lettura locale (versioni archiviate dell'xFIR): ogni ruolo con il modulo rentri, VIEWER compreso. */
+  /**
+   * Sola lettura locale (versioni archiviate dell'xFIR, copie): ogni ruolo con il modulo rentri, VIEWER compreso.
+   * L'AUTISTA no: il backend risponde 403 a quegli endpoint, quindi non si carica nemmeno l'elenco.
+   */
   private canViewRENTRI(): boolean {
-    return this.ff.has('rentri') && !!this.authService.currentUser()?.role
+    const role = this.authService.currentUser()?.role
+    return this.ff.has('rentri') && !!role && role !== 'AUTISTA'
   }
 
   canTrasmettereRentri(fir: FIR): boolean {
@@ -4959,11 +4987,7 @@ export class FirDetailComponent implements OnInit {
       },
       error: err => {
         this.pdfScaricamentoInCorso.set(false)
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Errore',
-          detail: this.extractError(err, 'Errore nello scaricamento del PDF da RENTRI'),
-        })
+        this.mostraErroreBlob(err, 'Errore nello scaricamento del PDF da RENTRI')
       },
     })
   }
@@ -4996,11 +5020,7 @@ export class FirDetailComponent implements OnInit {
       },
       error: err => {
         this.xfirScaricamentoInCorso.set(false)
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Errore',
-          detail: this.extractError(err, "Errore nello scaricamento dell'xFIR da RENTRI"),
-        })
+        this.mostraErroreBlob(err, "Errore nello scaricamento dell'xFIR da RENTRI")
       },
     })
   }
@@ -5019,11 +5039,7 @@ export class FirDetailComponent implements OnInit {
         )
       },
       error: err => {
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Errore',
-          detail: this.extractError(err, "Errore nello scaricamento dell'xFIR archiviato"),
-        })
+        this.mostraErroreBlob(err, "Errore nello scaricamento dell'xFIR archiviato")
       },
     })
   }
