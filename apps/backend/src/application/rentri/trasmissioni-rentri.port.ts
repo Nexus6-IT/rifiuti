@@ -110,6 +110,8 @@ export abstract class ITrasmissioniRentriRepository {
     id: string,
     transazioneEstrazioneId: string
   ): Promise<void>
+  /** Rinnova la finestra «in corso» di una riga ancora `ESTRATTA` (l'operazione avanza): `aggiornata_il = now()` del database. */
+  abstract rinnovaFinestra(tenantId: string, id: string): Promise<void>
   /**
    * L'ente ha accettato la trasmissione: la riga diventa `TRASMESSA` e, nella stessa transazione, la `TRASMESSA`
    * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`. `null` se la

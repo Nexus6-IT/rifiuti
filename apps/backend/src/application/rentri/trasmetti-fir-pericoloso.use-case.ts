@@ -243,6 +243,9 @@ export class TrasmettiFirPericolosoUseCase {
       throw errore
     }
 
+    // Estrazione conclusa: l'operazione avanza, la finestra «in corso» riparte prima dell'invio (che puo' essere lungo).
+    await this.trasmissioni.rinnovaFinestra(tenantId, riga.id)
+
     // --- Trasmissione (sincrona) ---
     let identificativo: string | null
     try {

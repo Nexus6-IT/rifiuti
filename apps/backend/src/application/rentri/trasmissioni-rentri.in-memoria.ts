@@ -76,6 +76,12 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     }
   }
 
+  async rinnovaFinestra(tenantId: string, id: string): Promise<void> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (riga && riga.stato === 'ESTRATTA') riga.aggiornataIl = new Date()
+  }
+
   async segnaTrasmessa(
     tenantId: string,
     id: string,

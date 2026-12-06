@@ -121,10 +121,17 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
     id: string,
     transazioneEstrazioneId: string
   ): Promise<void> {
-    await this.prisma.firTrasmissioneRentri.updateMany({
-      where: { tenantId, id, stato: 'ESTRATTA' },
-      data: { transazioneEstrazioneId, aggiornataIl: new Date() },
-    })
+    // `aggiornata_il` con l'orologio del database: la finestra «in corso» confronta tempi dello stesso orologio.
+    await this.prisma.$executeRaw`
+      UPDATE fir_trasmissioni_rentri
+      SET transazione_estrazione_id = ${transazioneEstrazioneId}, aggiornata_il = now()
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato = 'ESTRATTA'`
+  }
+
+  async rinnovaFinestra(tenantId: string, id: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE fir_trasmissioni_rentri SET aggiornata_il = now()
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato = 'ESTRATTA'`
   }
 
   async segnaTrasmessa(

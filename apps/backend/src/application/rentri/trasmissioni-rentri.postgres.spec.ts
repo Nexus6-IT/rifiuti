@@ -241,6 +241,25 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     )
   })
 
+  it('rinnovaFinestra: porta aggiornata_il a now() del database e tiene bloccato il secondo invio', async () => {
+    const a = await azienda()
+    const r = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))
+    if (r.esito !== 'OK') throw new Error('attesa OK')
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_trasmissioni_rentri SET aggiornata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    await nelTenant(a.t, () => repo.rinnovaFinestra(a.t, r.riga.id))
+    const [riga] = await owner.$queryRawUnsafe<{ vicina: boolean }[]>(
+      `SELECT (now() - aggiornata_il) < interval '5 seconds' AS vicina FROM fir_trasmissioni_rentri WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    expect(riga.vicina).toBe(true)
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe(
+      'IN_CORSO'
+    )
+  })
+
   it('riservaEstratta: con la TRASMESSA in vigore cambiata sotto il blocco restituisce CAMBIATA', async () => {
     const a = await azienda()
     // B ha letto inVigore=null; nel frattempo A ha riservato e trasmesso.
