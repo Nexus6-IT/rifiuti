@@ -28,6 +28,7 @@ import {
 } from '../../infrastructure/persistence/prisma.service'
 import { FormularioModel } from '../../infrastructure/rentri/rentri-api.client'
 import { creaDittaConRuolo, partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
+import { AcquisisciFormularioRENTRIUseCase } from './acquisisci-formulario-rentri.use-case'
 import { CreaFIRDaDettaglioRENTRIUseCase } from './crea-fir-da-dettaglio-rentri.use-case'
 
 describe('CreaFIRDaDettaglioRENTRIUseCase — Postgres reale, ruolo wasteflow_app', () => {
@@ -37,10 +38,11 @@ describe('CreaFIRDaDettaglioRENTRIUseCase — Postgres reale, ruolo wasteflow_ap
   let firRepo: FIRPrismaRepository
   const tenantCreati: string[] = []
 
-  async function azienda(): Promise<{ t: string; utente: string }> {
+  async function azienda(): Promise<{ t: string; utente: string; piva: string }> {
+    const piva = partitaIvaUnica()
     const t = (
       await owner.tenant.create({
-        data: { partitaIva: partitaIvaUnica(), ragioneSociale: 'Aggancio SRL', country: 'IT' },
+        data: { partitaIva: piva, ragioneSociale: 'Aggancio SRL', country: 'IT' },
       })
     ).id
     tenantCreati.push(t)
@@ -58,7 +60,7 @@ describe('CreaFIRDaDettaglioRENTRIUseCase — Postgres reale, ruolo wasteflow_ap
         },
       })
     ).id
-    return { t, utente }
+    return { t, utente, piva }
   }
 
   function dettaglio(cf: { p: string; t: string; d: string }): FormularioModel {
@@ -183,5 +185,128 @@ describe('CreaFIRDaDettaglioRENTRIUseCase — Postgres reale, ruolo wasteflow_ap
       )
     )
     expect((esito as DomainException).code).toBe('CONTROPARTE_NON_TROVATA')
+  })
+  it("la parte che e' l'azienda stessa, senza riga di ruolo, si salva con id null (come l'import)", async () => {
+    const { t, utente, piva } = await azienda()
+    const cf = { p: partitaIvaUnica(), t: partitaIvaUnica(), d: piva } // il tenant e' il destinatario
+    await creaDittaConRuolo(owner, t, 'PRODUTTORE', { partitaIva: cf.p })
+    await creaDittaConRuolo(owner, t, 'TRASPORTATORE', { partitaIva: cf.t })
+
+    const id = await nelTenant(t, utente, async () => {
+      const fir = await useCase.creaDaDettaglio(t, utente, dettaglio(cf), 'RENTRI-5')
+      await firRepo.save(fir)
+      return fir.id
+    })
+
+    const riga = await owner.fIR.findUnique({ where: { id } })
+    expect(riga!.receiverId).toBeNull()
+    expect(riga!.producerId).not.toBeNull()
+  })
+
+  it('percorso di riacquisizione: AcquisisciFormularioRENTRIUseCase salva il FIR con la parte propria senza ruolo', async () => {
+    const { t, utente, piva } = await azienda()
+    const cf = { p: partitaIvaUnica(), t: piva, d: partitaIvaUnica() } // il tenant e' il trasportatore
+    await creaDittaConRuolo(owner, t, 'PRODUTTORE', { partitaIva: cf.p })
+    await creaDittaConRuolo(owner, t, 'DESTINATARIO', { partitaIva: cf.d })
+    const client = {
+      acquisisciVisibilita: jest.fn(),
+      leggiFormulario: jest.fn(async () => dettaglio(cf)),
+    }
+    const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+    const acquisisci = new AcquisisciFormularioRENTRIUseCase(
+      firRepo,
+      client as never,
+      app,
+      useCase,
+      logger as never
+    )
+
+    const esito = await nelTenant(t, utente, () =>
+      acquisisci.execute({
+        tenantId: t,
+        userId: utente,
+        userRole: 'ADMIN',
+        numeroFir: 'RENTRI-RIAC-1',
+        numIscrSito: 'SITO1',
+        visibilitaGiaAcquisita: true,
+        scelta: { tipo: 'NUOVO' },
+      })
+    )
+
+    const riga = await owner.fIR.findUnique({ where: { id: esito.firId } })
+    expect(riga!.carrierId).toBeNull()
+    expect(riga!.rentriNumeroFir).toBe('RENTRI-RIAC-1')
+    expect(logger.error).not.toHaveBeenCalled()
+  })
+
+  it('riacquisizione con controparte terza assente: warn senza dati, nessun log di incoerenza', async () => {
+    const { t, utente } = await azienda()
+    const cf = { p: partitaIvaUnica(), t: partitaIvaUnica(), d: partitaIvaUnica() }
+    const client = {
+      acquisisciVisibilita: jest.fn(),
+      leggiFormulario: jest.fn(async () => dettaglio(cf)),
+    }
+    const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+    const acquisisci = new AcquisisciFormularioRENTRIUseCase(
+      firRepo,
+      client as never,
+      app,
+      useCase,
+      logger as never
+    )
+
+    const esito = await nelTenant(t, utente, () =>
+      acquisisci
+        .execute({
+          tenantId: t,
+          userId: utente,
+          userRole: 'ADMIN',
+          numeroFir: 'RENTRI-RIAC-2',
+          numIscrSito: 'SITO1',
+          visibilitaGiaAcquisita: true,
+          scelta: { tipo: 'NUOVO' },
+        })
+        .then(
+          () => null,
+          (e: unknown) => e
+        )
+    )
+
+    expect((esito as DomainException).code).toBe('CONTROPARTE_NON_TROVATA')
+    expect(logger.error).not.toHaveBeenCalled()
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(cf.p)
+  })
+
+  it("due ditte distinte con lo stesso identificativo (P.IVA di una, CF dell'altra): CONTROPARTE_AMBIGUA", async () => {
+    const { t, utente } = await azienda()
+    const cf = { p: partitaIvaUnica(), t: partitaIvaUnica(), d: partitaIvaUnica() }
+    await creaDittaConRuolo(owner, t, 'PRODUTTORE', { partitaIva: cf.p })
+    await creaDittaConRuolo(owner, t, 'TRASPORTATORE', { partitaIva: cf.t })
+    await creaDittaConRuolo(owner, t, 'DESTINATARIO', { partitaIva: cf.d })
+    await creaDittaConRuolo(owner, t, 'DESTINATARIO', { partitaIva: null, codiceFiscale: cf.d })
+
+    const esito = await nelTenant(t, utente, () =>
+      useCase.creaDaDettaglio(t, utente, dettaglio(cf), 'RENTRI-6').then(
+        () => null,
+        (e: unknown) => e
+      )
+    )
+    expect((esito as DomainException).code).toBe('CONTROPARTE_AMBIGUA')
+  })
+
+  it('codice fiscale di persona fisica (16 caratteri) in minuscolo si risolve', async () => {
+    const { t, utente } = await azienda()
+    const cf = { p: 'RSSMRA80A01H501U', t: partitaIvaUnica(), d: partitaIvaUnica() }
+    const p = await creaDittaConRuolo(owner, t, 'PRODUTTORE', {
+      partitaIva: null,
+      codiceFiscale: cf.p,
+    })
+    await creaDittaConRuolo(owner, t, 'TRASPORTATORE', { partitaIva: cf.t })
+    await creaDittaConRuolo(owner, t, 'DESTINATARIO', { partitaIva: cf.d })
+
+    const fir = await nelTenant(t, utente, () =>
+      useCase.creaDaDettaglio(t, utente, dettaglio({ ...cf, p: cf.p.toLowerCase() }), 'RENTRI-7')
+    )
+    expect(fir.produttoreId).toBe(p.ruoloId)
   })
 })

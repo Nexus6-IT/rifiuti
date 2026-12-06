@@ -43,6 +43,13 @@ describe('CreaFIRDaDettaglioRENTRIUseCase', () => {
       destinatario: { '09876543210': ['00000000-0000-4000-8000-0000000000c1'] },
     }
     const prisma = {
+      // Azienda di prova: P.IVA e CF propri, mai presenti come righe di ruolo.
+      tenant: {
+        findUnique: jest.fn(async () => ({
+          partitaIva: '55566677788',
+          codiceFiscale: 'TNTCFS80A01H501Z',
+        })),
+      },
       db: {
         produttore: delegato('produttore'),
         trasportatore: delegato('trasportatore'),
@@ -351,10 +358,30 @@ describe('CreaFIRDaDettaglioRENTRIUseCase', () => {
 
       expect(esito).toBeInstanceOf(DomainException)
       expect((esito as DomainException).code).toBe('CONTROPARTE_NON_TROVATA')
-      expect((esito as DomainException).metadata).toMatchObject({
-        ruolo: 'DESTINATARIO',
-        codiceFiscale: '09876543210',
-      })
+      expect((esito as DomainException).metadata).toEqual({ ruolo: 'DESTINATARIO' })
+      // il codice fiscale (puo' essere di una persona fisica) non compare mai nel messaggio
+      expect((esito as DomainException).message).not.toContain('09876543210')
+    })
+
+    it("la parte che e' l'azienda stessa, senza riga di ruolo, ha id vuoto e non viene rifiutata", async () => {
+      anagrafica.destinatario = {}
+      const dettaglio = dettaglioCompleto()
+      dettaglio.dati_partenza!.destinatario!.codice_fiscale = 'it55566677788' // prefisso IT e minuscolo
+
+      const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglio, NUMERO_FIR)
+
+      expect(fir.destinatarioId).toBe('')
+      expect(fir.destinatario?.registroId).toBeUndefined()
+      expect(fir.produttoreId).toBe('00000000-0000-4000-8000-0000000000a1')
+    })
+
+    it('il CF in minuscolo o con prefisso IT si normalizza prima della ricerca', async () => {
+      const dettaglio = dettaglioCompleto()
+      dettaglio.dati_partenza!.produttore!.codice_fiscale = 'IT01234567890'
+
+      const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglio, NUMERO_FIR)
+
+      expect(fir.produttoreId).toBe('00000000-0000-4000-8000-0000000000a1')
     })
 
     it("piu' righe di ruolo per lo stesso identificativo: CONTROPARTE_AMBIGUA, non una scelta a caso", async () => {

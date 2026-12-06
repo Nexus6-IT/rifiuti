@@ -331,14 +331,14 @@ export class RentriFormulariController {
         return new UnprocessableEntityException({
           message: error.message,
           error: error.code,
-          ...error.metadata,
+          ruolo: error.metadata?.ruolo,
         })
       }
       if (error.code === 'CONTROPARTE_AMBIGUA') {
         return new ConflictException({
           message: error.message,
           error: error.code,
-          ...error.metadata,
+          ruolo: error.metadata?.ruolo,
         })
       }
 

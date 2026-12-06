@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { DomainException } from '../../domain/shared/domain-exception'
+import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
 import { cerCanonico } from '../../domain/waste-movement/cer-registro'
 import {
   CreateFIRProps,
@@ -130,6 +131,16 @@ const STATO_FISICO_DA_RENTRI: Record<string, string> = {
  * aperta). Più righe di ruolo per lo stesso identificativo → `CONTROPARTE_AMBIGUA`.
  * Le tratte aggiuntive restano solo snapshot (`trasportatoreId` opzionale).
  *
+ * La parte che è l'azienda stessa (CF/P.IVA normalizzati uguali a quelli del
+ * tenant) NON è una controparte terza: l'import non crea righe di ruolo per le
+ * unità locali proprie (`UNITA_LOCALE_PROPRIA`, formato-pacchetto.md), quindi
+ * senza riga di ruolo l'id resta vuoto (colonna nullable, scritta `null` dal
+ * repository) esattamente come fa l'import. Il 422 vale solo per le terze parti.
+ * Il codice fiscale NON compare mai in messaggi o metadata dell'errore (può
+ * essere di una persona fisica): solo il ruolo. `producer_sede_id`/
+ * `receiver_sede_id` restano null (lo snapshot RENTRI porta solo l'indirizzo
+ * testuale, non una sede locale): limite noto, non bloccante.
+ *
  * Non persiste (nessuna dipendenza da `IFIRRepository`/Prisma): il chiamante
  * salva il FIR restituito DOPO l'aggancio (v. sopra) — riusa così
  * `IFIRRepository.save`/`FIRPrismaRepository` come unico punto di
@@ -162,19 +173,23 @@ export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTR
     const destinatario = this.mappaParte(destinatarioRentri, 'dati_partenza.destinatario')
     const trasportatore = this.mappaParte(trasportatorePrincipale, 'dati_partenza.trasportatori[0]')
 
-    // Decisione 5: id locali delle tre controparti (o rifiuto, prima di costruire il FIR).
+    // Decisione 5: id locali delle tre parti (o rifiuto, prima di costruire il FIR).
+    const identificativiTenant = await this.identificativiTenant(tenantId)
     const produttoreLocaleId = await this.risolviControparte(
       tenantId,
+      identificativiTenant,
       'produttore',
       produttoreRentri.codice_fiscale
     )
     const trasportatoreLocaleId = await this.risolviControparte(
       tenantId,
+      identificativiTenant,
       'trasportatore',
       trasportatorePrincipale.codice_fiscale
     )
     const destinatarioLocaleId = await this.risolviControparte(
       tenantId,
+      identificativiTenant,
       'destinatario',
       destinatarioRentri.codice_fiscale
     )
@@ -194,9 +209,9 @@ export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTR
     const props: CreateFIRProps = {
       tenantId,
       creatoDaUserId: userId,
-      produttoreId: produttoreLocaleId,
-      trasportatoreId: trasportatoreLocaleId,
-      destinatarioId: destinatarioLocaleId,
+      produttoreId: produttoreLocaleId ?? '',
+      trasportatoreId: trasportatoreLocaleId ?? '',
+      destinatarioId: destinatarioLocaleId ?? '',
       produttore,
       trasportatore,
       destinatario,
@@ -208,17 +223,30 @@ export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTR
     return FIR.create(props)
   }
 
+  /** CF e P.IVA dell'azienda (normalizzati), per riconoscere la parte che è l'azienda stessa. */
+  private async identificativiTenant(tenantId: string): Promise<string[]> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { partitaIva: true, codiceFiscale: true },
+    })
+    return [tenant?.partitaIva, tenant?.codiceFiscale]
+      .map(v => normalizzaCodiceFiscaleSoggetto(v))
+      .filter(v => v.length > 0)
+  }
+
   /**
-   * Id della riga di ruolo locale del tenant per una controparte RENTRI
-   * (Decisione 5). Cerca la ditta per P.IVA o codice fiscale e filtra per
-   * `tenantId` (il client `db` applica anche la RLS).
+   * Id della riga di ruolo locale del tenant per una parte del formulario
+   * (Decisione 5). Cerca la ditta per P.IVA o codice fiscale normalizzati e
+   * filtra per `tenantId` (il client `db` applica anche la RLS). Ritorna
+   * `undefined` solo per la parte che è l'azienda stessa e non ha riga di ruolo.
    */
   private async risolviControparte(
     tenantId: string,
+    identificativiTenant: string[],
     modello: 'produttore' | 'trasportatore' | 'destinatario',
     codiceFiscale: string
-  ): Promise<string> {
-    const identificativo = codiceFiscale.trim()
+  ): Promise<string | undefined> {
+    const identificativo = normalizzaCodiceFiscaleSoggetto(codiceFiscale)
     const ruolo = modello.toUpperCase()
     // I tre delegate hanno la stessa forma per questa query: un'unica firma evita l'unione di tipi.
     const delegato = this.prisma.db[modello] as unknown as {
@@ -237,19 +265,18 @@ export class CreaFIRDaDettaglioRENTRIUseCase implements CreaFIRDaFormularioRENTR
       orderBy: { id: 'asc' },
     })
     if (righe.length === 0) {
+      if (identificativiTenant.includes(identificativo)) return undefined
       throw DomainException.validationFailed(
         'CONTROPARTE_NON_TROVATA',
-        `La controparte con codice ${identificativo} non è presente in anagrafica come ${modello}: ` +
-          'censiscila prima di agganciare il formulario',
-        { ruolo, codiceFiscale: identificativo }
+        `Il ${modello} del formulario non è presente in anagrafica: censiscilo prima di agganciare il formulario`,
+        { ruolo }
       )
     }
     if (righe.length > 1) {
       throw DomainException.validationFailed(
         'CONTROPARTE_AMBIGUA',
-        `Più anagrafiche (${righe.length}) corrispondono al codice ${identificativo} come ${modello}: ` +
-          'risolvi il duplicato prima di agganciare il formulario',
-        { ruolo, codiceFiscale: identificativo }
+        `Più anagrafiche corrispondono al ${modello} del formulario: risolvi il duplicato prima di agganciare il formulario`,
+        { ruolo }
       )
     }
     return righe[0].id

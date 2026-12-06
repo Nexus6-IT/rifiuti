@@ -9,6 +9,7 @@ import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { FIR } from '../../../domain/fir/aggregates/fir.aggregate'
+import { DomainException } from '../../../domain/shared/domain-exception'
 import { UnitaMisura } from '../../../domain/fir/value-objects/quantita'
 import { TenantSenzaCertificatoRentriError } from '../../../infrastructure/rentri/rentri-credential.resolver'
 import { RentriApiError } from '../../../infrastructure/rentri/rentri-http-resilienza'
@@ -256,6 +257,19 @@ describe('RiacquisisciFirService (client RENTRI finto)', () => {
       })
       expect(r.esiti.find(e => e.esito === 'FALLITO')?.codice).toBe('HTTP_400')
       expect(chiamate).not.toContain('acquisisciVisibilita')
+    })
+
+    it('controparte da censire: FALLITO con il codice tipizzato, non con il nome della classe', async () => {
+      const p = await pacchetto([dig(1)])
+      const { servizio } = costruisci({
+        leggi: async () => {
+          throw DomainException.validationFailed('CONTROPARTE_NON_TROVATA', 'Da censire', {
+            ruolo: 'DESTINATARIO',
+          })
+        },
+      })
+      const r = await servizio.esegui(richiesta(p))
+      expect(r.esiti.find(e => e.esito === 'FALLITO')?.codice).toBe('CONTROPARTE_NON_TROVATA')
     })
 
     it('I-2: 401 o certificato mancante e un problema SISTEMICO: stop al primo, il resto RINVIATO', async () => {
