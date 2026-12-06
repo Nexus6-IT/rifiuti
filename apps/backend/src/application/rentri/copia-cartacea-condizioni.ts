@@ -1,3 +1,4 @@
+import { giornoItaliano } from '../../core/time/anno-italiano'
 import { riconosciTipoFile } from '../../domain/pese/allegato-pesa'
 import { codiceFiscaleSoggettoValido } from '../../domain/shared/codice-fiscale-soggetto'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -9,6 +10,15 @@ export const DIMENSIONE_MASSIMA_COPIA_CARTACEA = 5 * 1024 * 1024
 /** Pattern di `CopiaCartaceaModel.numero_fir` (formulari.yaml r. 6381-6439). */
 export const PATTERN_NUMERO_FIR_CARTACEO =
   /^([BCDFGHJKLMNPQRSTVWXYZ]{4,6})[ \t-/_]*([0-9]+)[ \t-/_]*([BCDFGHJKLMNPQRSTVWXYZ]{1,2})$/
+
+/**
+ * Il numero FIR nella forma con cui l'ente lo conserva e lo restituisce: senza spazi, trattini, barre e underscore,
+ * in maiuscolo. Il contratto accetta i separatori in ingresso, ma `findByRentriNumeroFir` e i confronti con l'elenco
+ * dell'ente lavorano sulla forma compatta.
+ */
+export function normalizzaNumeroFir(numero: string | null | undefined): string {
+  return (numero ?? '').replace(/[\s\-/_]/g, '').toUpperCase()
+}
 
 /** Pattern del numero di iscrizione dell'unita' locale (`CopiaCartaceaSoggettoInfo.num_iscr_sito`). */
 export const PATTERN_NUM_ISCR_SITO = /^OP[0-9]{4}[A-Z0-9]{3}[0-9]{6}-[A-Z]{2}[0-9]{4}$/
@@ -135,7 +145,9 @@ export function verificaCondizioniCopiaCartacea(
   if (Number.isNaN(dati.dataEmissione?.getTime?.() ?? NaN)) {
     throw violazione('COPIA_CARTACEA_DATI_NON_VALIDI', 'La data di emissione non è valida.')
   }
-  if (dati.dataEmissione.getTime() > adesso.getTime()) {
+  // Si confronta il GIORNO di calendario di Roma: «oggi» e' ammesso anche subito dopo mezzanotte, quando l'istante
+  // della data scelta (mezzanotte UTC) e' ancora nel futuro.
+  if (giornoItaliano(dati.dataEmissione) > giornoItaliano(adesso)) {
     throw violazione(
       'COPIA_CARTACEA_DATI_NON_VALIDI',
       'La data di emissione non può essere successiva a oggi.'
