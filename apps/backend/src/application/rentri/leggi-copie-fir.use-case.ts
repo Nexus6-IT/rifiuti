@@ -15,7 +15,7 @@ export interface CopieDelFir {
 
 /**
  * Le copie digitali di un FIR e che cosa puo' farne l'azienda (FIR in viaggio, P10). Solo lettura locale: nessuna
- * chiamata all'ente. Un FIR di un altro tenant risponde NOT_FOUND.
+ * chiamata all'ente (chi non e' un altro soggetto noto del FIR vede il pulsante: all'azione decide l'ente). Un FIR di un altro tenant risponde NOT_FOUND.
  */
 @Injectable()
 export class LeggiCopieFirUseCase {
@@ -34,7 +34,7 @@ export class LeggiCopieFirUseCase {
     let puoRestituire = false
     if (fir.rentriNumeroFir && haEsitoFinale(fir.rentriStatoFormulario) && !fir.bloccatoInvio) {
       puoRestituire =
-        (await this.destinatarioCorrente.aziendaEDestinatarioLocale(fir, tenantId)) &&
+        (await this.destinatarioCorrente.aziendaPuoEssereDestinatario(fir, tenantId)) &&
         !copie.some(c => c.ruolo === 'DESTINATARIO')
     }
     return {

@@ -28,6 +28,7 @@ import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
 import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Dopo un esito incerto non si ripete il POST finche' l'ente potrebbe ancora elaborarlo. */
 const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
@@ -252,11 +253,7 @@ export class CaricaCopiaCartaceaUseCase {
           "L'ente non consente a questa unità locale di caricare la copia (serve l'unità locale di un trasportatore iscritto, e la vidimazione del FIR non deve essere annullata)."
         )
       }
-      if (
-        errore instanceof Error &&
-        status === undefined &&
-        errore.message.startsWith('Superato il numero massimo di tentativi')
-      ) {
+      if (errore instanceof PollingNonConclusoError) {
         await segnaIncerto()
         throw DomainException.businessRuleViolation(
           'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',

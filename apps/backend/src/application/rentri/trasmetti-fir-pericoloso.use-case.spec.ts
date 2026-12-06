@@ -5,6 +5,7 @@ import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilien
 import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
 import { TrasmissioniRentriInMemoria } from './trasmissioni-rentri.in-memoria'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Unitario di `TrasmettiFirPericolosoUseCase` (FIR in viaggio P12): ente e archivi simulati, nessuna rete. */
 describe('TrasmettiFirPericolosoUseCase', () => {
@@ -381,7 +382,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
     it('polling scaduto: elaborazione non conclusa, si riprova', async () => {
       const f = fir()
       const { uc } = costruisci(f, {
-        esito: new Error('Superato il numero massimo di tentativi (2) in attesa dell’esito'),
+        esito: new PollingNonConclusoError('(2) in attesa'),
       })
       expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_ELABORAZIONE_NON_CONCLUSA')
     })

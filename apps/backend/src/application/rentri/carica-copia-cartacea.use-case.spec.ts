@@ -4,6 +4,7 @@ import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilien
 import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
 import { CopieCartaceeRentriInMemoria } from './copie-cartacee-rentri.in-memoria'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Unitario di `CaricaCopiaCartaceaUseCase` (FIR in viaggio P11): ente e archivi simulati, nessuna rete. */
 describe('CaricaCopiaCartaceaUseCase', () => {
@@ -327,7 +328,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
     it('polling non concluso: errore chiaro, riga provvisoria', async () => {
       const { uc, cartacee } = costruisci(fir(), {
-        esito: new Error('Superato il numero massimo di tentativi (2) in attesa'),
+        esito: new PollingNonConclusoError('(2) in attesa'),
       })
       await expect(uc.execute(comando())).rejects.toMatchObject({
         metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },

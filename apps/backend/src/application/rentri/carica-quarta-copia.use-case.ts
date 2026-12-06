@@ -12,6 +12,7 @@ import { CopiaRentri, ICopieRentriRepository } from './copie-rentri.port'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { IXfirRentriRepository } from './xfir-rentri.port'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 export interface ComandoCaricaQuartaCopia {
   firId: string
@@ -175,11 +176,7 @@ export class CaricaQuartaCopiaUseCase {
           'COPIA_NON_CONSENTITA',
           "L'ente non consente a questa unità locale di restituire la copia (serve un'unità di recupero, smaltimento o centro di raccolta, destinataria del formulario)."
         )
-      } else if (
-        errore instanceof Error &&
-        status === undefined &&
-        errore.message.startsWith('Superato il numero massimo di tentativi')
-      ) {
+      } else if (errore instanceof PollingNonConclusoError) {
         throw DomainException.businessRuleViolation(
           'COPIA_ELABORAZIONE_NON_CONCLUSA',
           "L'ente non ha ancora concluso il caricamento della copia: riprova fra qualche istante."
@@ -207,7 +204,8 @@ export class CaricaQuartaCopiaUseCase {
       stato: 'CARICATA',
       identificativoEnte: identificativo,
       numIscrSito: sede.numIscrSito,
-      xfirSha256: xfir.sha256,
+      // Copia gia' presso l'ente: non si sa quale xFIR contenga, quindi niente sha di quello corrente.
+      xfirSha256: giaPresente ? null : xfir.sha256,
       caricataIl: new Date(),
     })
     this.logger.info('Copia digitale del formulario restituita', {

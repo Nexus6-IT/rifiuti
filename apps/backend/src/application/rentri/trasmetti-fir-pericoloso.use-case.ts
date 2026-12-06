@@ -17,6 +17,7 @@ import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { ITrasmissioniRentriRepository, TrasmissioneRentri } from './trasmissioni-rentri.port'
 import { IXfirRentriRepository } from './xfir-rentri.port'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 export interface ComandoTrasmettiFirPericoloso {
   firId: string
@@ -375,11 +376,7 @@ export class TrasmettiFirPericolosoUseCase {
         "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario (l'azienda deve essere uno dei suoi soggetti)."
       )
     }
-    if (
-      errore instanceof Error &&
-      status === undefined &&
-      errore.message.startsWith('Superato il numero massimo di tentativi')
-    ) {
+    if (errore instanceof PollingNonConclusoError) {
       return DomainException.businessRuleViolation(
         'TRASMISSIONE_ELABORAZIONE_NON_CONCLUSA',
         "L'ente non ha ancora concluso l'estrazione dei dati: riprova fra qualche istante."
