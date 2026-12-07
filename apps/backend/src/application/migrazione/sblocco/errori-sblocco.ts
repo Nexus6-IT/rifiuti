@@ -72,3 +72,11 @@ export class RegistroNonCollegatoError extends Error {
     this.name = 'RegistroNonCollegatoError'
   }
 }
+
+/** Un lotto del rapporto e stato annullato (D7): il verbale firmato e decaduto, serve un nuovo rapporto. */
+export class VerbaleDecadutoError extends Error {
+  constructor() {
+    super('verbale decaduto: genera un nuovo rapporto')
+    this.name = 'VerbaleDecadutoError'
+  }
+}

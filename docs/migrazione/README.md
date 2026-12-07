@@ -200,8 +200,22 @@ destinatari, automezzi) si eliminano dall'app come le altre, con i controlli di 
 Un lotto **FALLITO** non sta in nessun rapporto: si annulla dalla sezione «Lotti falliti» della stessa pagina (dopo «Cerca
 rapporti»), con gli stessi due passaggi (API `GET admin/import/lotti/falliti?tenantId=`). Un lotto di **giacenze** non si
 annulla se uno scarico dello stesso registro e CER e' stato registrato dopo l'apertura (anche senza abbinamento): categoria
-`giacenze_usate`. Rischio residuo: i riferimenti senza chiave esterna (ricopie, FIR collegati, numeri vidimati, tratte, righe
-di fattura) nati nel frattempo non sono bloccati dal lock delle righe; l'annullamento di un lotto si fa a lotto fermo.
+`giacenze_usate`.
+
+**Ordine inverso**: se il registro e le giacenze sono stati caricati con lotti diversi, si annulla prima il lotto REGISTRO e poi
+il lotto GIACENZE: gli scarichi del lotto REGISTRO contano come consumo e, finche' esistono, bloccano l'annullamento delle
+giacenze (`giacenze_usate`). Lo stesso ordine vale per ogni lotto da cui un altro dipende.
+
+**Cosa e' garantito dai lock**: la funzione prende, nell'ordine dello scarico, (1) gli advisory lock delle giacenze del lotto
+(stessa chiave `giacenza|<registro>|<CER>` che prende lo scarico quando controlla la giacenza), poi (2) il lock `FOR UPDATE` sui
+registri delle giacenze, poi le righe del lotto. Quindi: uno scarico di massa che ha gia' letto la giacenza fa aspettare
+l'annullamento, che poi esce con `giacenze_usate`; uno scarico che parte dopo aspetta l'annullamento e rilegge la giacenza
+cancellata. Gli scarichi che non prendono l'advisory (unita' non di massa) e ogni altro INSERT nel registro sono coperti solo
+dal lock sul registro: se l'INSERT e' gia' fatto l'annullamento aspetta e poi rifiuta, ma non e' coperto il caso di un
+controllo gia' superato senza advisory. Il registro resta bloccato per la durata dell'annullamento (breve). Se una
+transazione scrive in piu' registri in ordine diverso puo' finire in stallo (`40P01`) con l'annullamento: si ripete.
+Restano **a lotto fermo** i riferimenti senza chiave esterna (ricopie, FIR collegati, numeri vidimati, tratte, righe di
+fattura) nati nel frattempo.
 
 ## 5. Cancellazione
 

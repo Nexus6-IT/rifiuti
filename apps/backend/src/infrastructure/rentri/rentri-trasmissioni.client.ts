@@ -10,6 +10,7 @@ import { RentriSignatureService } from './rentri-signature.service'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 
 /**
  * Client del gruppo `Trasmissione dati operatore` del servizio `formulari`
@@ -294,8 +295,8 @@ export class RentriTrasmissioniClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione RENTRI ${transazioneId}.`
+    throw new PollingNonConclusoError(
+      `(${maxTentativi}) in attesa dell'esito della transazione RENTRI`
     )
   }
 
@@ -304,7 +305,7 @@ export class RentriTrasmissioniClient {
     tenantId?: string
   ): Promise<{ pronto: boolean; urlEsito?: string }> {
     const url = `${this.config.baseUrl}${RentriTrasmissioniClient.FORMULARI_PATH}/${transazioneId}/status`
-    const contesto = `/${transazioneId}/status`
+    const contesto = RentriTrasmissioniClient.etichetta(`/${transazioneId}/status`)
 
     for (
       let tentativo = 1;
@@ -346,9 +347,7 @@ export class RentriTrasmissioniClient {
       // 'ritenta': si riprova il ciclo (l'attesa e' gia' stata eseguita sopra).
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi interrogando ${contesto} per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   private async leggiEsitoTransazione(
@@ -391,7 +390,7 @@ export class RentriTrasmissioniClient {
       )
     }
 
-    throw new Error(`Superato il numero massimo di tentativi leggendo /result (${url}).`)
+    throw new PollingNonConclusoError('leggendo /result')
   }
 
   /**
@@ -400,7 +399,8 @@ export class RentriTrasmissioniClient {
    * intercettato esplicitamente per un messaggio di dominio chiaro, stesso
    * trattamento di {@link RentriAnagraficheClient}.
    */
-  private async post(path: string, body: unknown, contesto: string, tenantId?: string) {
+  private async post(path: string, body: unknown, contestoPath: string, tenantId?: string) {
+    const contesto = RentriTrasmissioniClient.etichetta(contestoPath)
     const url = `${this.config.baseUrl}${path}`
     const rawBody = JSON.stringify(body)
 
@@ -449,16 +449,17 @@ export class RentriTrasmissioniClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${contesto}`)
   }
 
   /** GET con Bearer self-issued. V. {@link post} per il trattamento del 404. */
   private async get(
     path: string,
     tenantId: string | undefined,
-    contesto: string,
+    contestoPath: string,
     extraHeaders?: Record<string, string>
   ) {
+    const contesto = RentriTrasmissioniClient.etichetta(contestoPath)
     const url = `${this.config.baseUrl}${path}`
 
     for (
@@ -498,7 +499,7 @@ export class RentriTrasmissioniClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${contesto}`)
   }
 
   /**
@@ -506,7 +507,8 @@ export class RentriTrasmissioniClient {
    * non documenta un corpo per `.../annulla` (solo path/header) — stesso
    * principio di `RENTRIApiClient['delete_']`.
    */
-  private async delete_(path: string, contesto: string, tenantId?: string) {
+  private async delete_(path: string, contestoPath: string, tenantId?: string) {
+    const contesto = RentriTrasmissioniClient.etichetta(contestoPath)
     const url = `${this.config.baseUrl}${path}`
 
     for (
@@ -553,7 +555,28 @@ export class RentriTrasmissioniClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${contesto}`)
+  }
+
+  /**
+   * Il path a template per log, metriche ed errori: `/trasmissioni/operatore/{p1}/{p2}/annulla`. I segmenti variabili
+   * sono identificativi (unita' locale, numero FIR, trasmissione, transazione): dati personali nei log e serie
+   * Prometheus senza limite se finiscono in una label.
+   */
+  static etichetta(contesto: string): string {
+    const seg = contesto.split('/')
+    if (seg[1] === 'trasmissioni') {
+      // ['', 'trasmissioni', 'operatore', sito, id?, 'annulla'|'estrai'?]
+      let k = 0
+      return seg
+        .map((s, i) => (i >= 3 && s !== 'annulla' && s !== 'estrai' ? `{p${++k}}` : s))
+        .join('/')
+    }
+    // ['', transazione, 'status'|'result']
+    if (seg.length === 3 && (seg[2] === 'status' || seg[2] === 'result')) {
+      return `/{p1}/${seg[2]}`
+    }
+    return contesto
   }
 
   private async buildAuthHeaders(tenantId?: string): Promise<Record<string, string>> {

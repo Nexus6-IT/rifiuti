@@ -400,13 +400,13 @@ jobs:
   # in ops/setup-gitea-runner.sh): gia' vera oggi con backend/frontend/
   # test-postgres/security nello stesso workflow, non introdotta da questo job.
   #
-  # SCOPE (aggiornato 2026-09-14): due passate di Playwright, non una sola.
+  # SCOPE (aggiornato 2026-12-06): tre passate di Playwright, non una sola.
   # La prima (tests/public) e' quella storica, invariata. La seconda copre
-  # tutto il resto TRANNE tests/rentri/, che resta fuori perche' richiede la
-  # fake RENTRI (tools/rentri-fake) non avviata in questo job — cablarla e'
-  # un task a parte, non di questo commit; includerla oggi significherebbe un
-  # job rosso permanente su quelle spec, il difetto che questo job esiste
-  # apposta per evitare. La seconda passata e' resa possibile dal bypass
+  # tutto il resto TRANNE tests/rentri/, che ha una terza passata (dal
+  # 2026-12-06): la fake RENTRI (tools/rentri-fake) parte come processo del
+  # job (scripts/ci/rentri-fake-job.sh), il backend della passata 2 la usa
+  # come RENTRI_API_URL, e prima della passata 3 e2e/scripts/prepara-rentri.ts
+  # prepara i dati dell'azienda di test. La seconda passata e' resa possibile dal bypass
   # dev-login (POST /auth/dev/login, vedi e2e/fixtures/auth.ts e
   # apps/backend/src/auth/controllers/dev-auth.controller.ts): prima di
   # questo task TUTTA la suite autenticata era skip permanente per mancanza
@@ -556,6 +556,12 @@ jobs:
       - name: Avvia sdi-fake (porta assegnata dal kernel)
         run: bash scripts/ci/sdi-fake-job.sh avvia
 
+      # Fake RENTRI (tools/rentri-fake, l'oracolo di conformita'): un processo Node su porta libera, con
+      # il suo `npm ci` + `tsc` (tools/* non e' un workspace). Esporta E2E_RENTRI_FAKE_URL, che il
+      # backend della passata 2 usa come RENTRI_API_URL e che le spec di tests/rentri leggono gia'.
+      - name: Avvia rentri-fake (porta assegnata dal kernel)
+        run: bash scripts/ci/rentri-fake-job.sh avvia
+
       - name: Build backend (nest build)
         working-directory: apps/backend
         run: npm run build
@@ -575,10 +581,11 @@ jobs:
       # Utenti del bypass dev-login (admin@test.com/operator@test.com/
       # viewer@test.com — vedi apps/backend/prisma/seed-test-user.ts): NON
       # compilato in dist/, eseguito via ts-node come in sviluppo locale.
-      # Nessun utente SUPER_ADMIN in questo seed: le spec che lo richiedono
-      # (impersonation, tenant-switch) restano skip anche in questa run — e'
-      # il comportamento corretto (vedi skipReason('superAdmin') in
-      # e2e/fixtures/auth.ts), non una lacuna di questo step.
+      # Dal 2026-12-06 il seed crea anche superadmin@test.com (SUPER_ADMIN), usato
+      # SOLO da e2e/tests/admin/sblocco-import-api.spec.ts via devLoginTokens: non e'
+      # in getDevLoginSeedEmail, quindi le spec che richiedono un `superAdmin`
+      # (impersonation, tenant-switch) restano skip anche in questa run (vedi
+      # skipReason('superAdmin') in e2e/fixtures/auth.ts).
       - name: Seed utenti di test per il dev-login
         working-directory: apps/backend
         run: npx ts-node prisma/seed-test-user.ts
@@ -763,9 +770,16 @@ jobs:
           # Chiave di cifratura delle credenziali SDI: l'e2e tests/sdi salva la configurazione (PUT
           # /sdi/configurazione, 503 SDI_CHIAVE_CIFRATURA_ASSENTE senza). Valore finto, solo collaudo.
           SDI_CREDENTIAL_ENC_KEY: ci-dummy-sdi-credential-key-not-used-in-prod
+          # RENTRI: il backend parla con la fake (tools/rentri-fake), mai con l'ente. Il certificato e'
+          # per azienda e lo carica e2e/scripts/prepara-rentri.ts via API dopo la passata 2: qui solo
+          # l'indirizzo, l'operatore accreditato nella fake (`operatore-test`) e la chiave che cifra a
+          # riposo le credenziali per azienda (valore finto, solo collaudo).
+          RENTRI_CLIENT_ID: operatore-test
+          RENTRI_CREDENTIAL_ENC_KEY: ci-dummy-rentri-credential-key-not-used-in-prod
         run: |
           # Porta scelta a runtime da porta-libera.sh (non fissa: run parallele).
           export PORT="${E2E_BACKEND_PORT:?E2E_BACKEND_PORT non impostata}"
+          export RENTRI_API_URL="${E2E_RENTRI_FAKE_URL:?E2E_RENTRI_FAKE_URL non impostata}"
           export REDIS_HOST=127.0.0.1 REDIS_PORT="${REDIS_CI_PORT:?REDIS_CI_PORT non impostata}"
           export REDIS_CLUSTER_NODES="127.0.0.1:$REDIS_PORT"
           nohup node dist/main.js > /tmp/backend-e2e-devlogin.log 2>&1 &
@@ -787,8 +801,8 @@ jobs:
           exit 1
 
       # Ambito: tutte le sottocartelle di tests/ tranne public/ (gia' coperta
-      # dalla passata 1) e rentri/ (fake RENTRI non avviata qui — vedi
-      # commento "SCOPE" sopra). Calcolato dinamicamente, non elencato a mano:
+      # dalla passata 1) e rentri/ (ha la sua passata 3, sotto: serve la
+      # preparazione dei dati RENTRI). Calcolato dinamicamente, non elencato a mano:
       # una nuova sottocartella sotto e2e/tests/ entra automaticamente nello
       # scope senza dover ricordarsi di aggiornare questo step.
       - name: Esegui la suite E2E — passata 2 (resto, autenticata via dev-login)
@@ -797,6 +811,18 @@ jobs:
           echo "Cartelle incluse nella passata 2:"
           echo "$dirs"
           npx playwright test -c e2e/playwright.config.ts --project=chromium $dirs
+
+      # Passata 3: tests/rentri, contro la fake RENTRI. Prima si preparano i dati dell'azienda di test
+      # (modulo rentri, unita' locale, credenziale propria con certificato EC di prova, firma remota,
+      # un formulario in attesa di firma di partenza agganciato a un FIR): senza, quasi tutte le spec
+      # andrebbero in `test.skip` a runtime. Il backend e' lo stesso della passata 2 (dev-login, fake).
+      - name: Prepara i dati RENTRI dell'azienda di test
+        run: npx ts-node --project e2e/tsconfig.json e2e/scripts/prepara-rentri.ts
+
+      - name: Esegui la suite E2E — passata 3 (tests/rentri, fake RENTRI)
+        # Un solo worker: le spec consumano i formulari preparati (ordine alfabetico, un FIR a testa) e
+        # condividono gli stessi utenti, la cui sessione e' unica (un login invalida il precedente).
+        run: npx playwright test -c e2e/playwright.config.ts --project=chromium --workers=1 tests/rentri
 
       # Pubblica il report SOLO se il job fallisce: un fallimento E2E senza
       # traccia costringe a riprodurlo a mano. actions/upload-artifact@v3
@@ -824,6 +850,7 @@ jobs:
           bash scripts/ci/postgres-job.sh ferma || true
           bash scripts/ci/redis-job.sh ferma || true
           bash scripts/ci/sdi-fake-job.sh ferma || true
+          bash scripts/ci/rentri-fake-job.sh ferma || true
           docker rm -f "$FRONTEND_CI_CONTAINER" 2>/dev/null || true
           # Due possibili backend in vita a seconda di dove si e' fermato il
           # job (passata 1 sola, o anche la 2): entrambi i pid file, kill

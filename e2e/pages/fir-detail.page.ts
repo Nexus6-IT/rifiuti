@@ -179,9 +179,12 @@ export class FirDetailPage {
     this.rentriVediCertificato = page.getByTestId('fir-detail-rentri-vedi-certificato')
     this.rentriConfermaLegame = page.getByTestId('fir-detail-rentri-conferma-legame')
     this.rentriRilasciaLegame = page.getByTestId('fir-detail-rentri-rilascia-legame')
-    this.rentriRilasciaLegameConfirmDialog = page.getByTestId(
-      'fir-detail-rentri-rilascia-legame-confirm-dialog'
-    )
+    // Il data-testid sta sull'host `<p-confirmDialog>`/`<p-dialog>`, che non ha una propria
+    // scatola (la maschera e' `position: fixed`): per Playwright e' sempre «hidden». Si guarda il
+    // dialog vero, che PrimeNG toglie dal DOM alla chiusura (quindi `toBeHidden` resta valido).
+    this.rentriRilasciaLegameConfirmDialog = page
+      .getByTestId('fir-detail-rentri-rilascia-legame-confirm-dialog')
+      .locator('.p-dialog')
 
     this.syncLogs = page.getByTestId('rentri-sync-logs')
     this.syncLogsTable = page.getByTestId('rentri-sync-logs-table')
@@ -189,7 +192,9 @@ export class FirDetailPage {
     this.syncLogsEmpty = page.getByTestId('rentri-sync-logs-empty')
 
     this.rentriAccettaCarico = page.getByTestId('fir-detail-rentri-accetta-carico')
-    this.rentriAccettazioneDialog = page.getByTestId('fir-detail-rentri-accettazione-dialog')
+    this.rentriAccettazioneDialog = page
+      .getByTestId('fir-detail-rentri-accettazione-dialog')
+      .locator('.p-dialog')
     this.rentriAccettazioneCompleta = page.getByTestId('fir-detail-rentri-accettazione-completa')
     this.rentriAccettazioneParziale = page.getByTestId('fir-detail-rentri-accettazione-parziale')
     this.rentriAccettazioneRespingi = page.getByTestId('fir-detail-rentri-accettazione-respingi')
@@ -228,37 +233,49 @@ export class FirDetailPage {
     this.firmaPartenzaBanner = page.getByTestId('fir-detail-firma-partenza-banner')
     this.firmaPartenza = page.getByTestId('fir-detail-firma-partenza')
     this.aggiungiAnnotazione = page.getByTestId('fir-detail-rentri-aggiungi-annotazione')
-    this.annotazioneDialog = page.getByTestId('fir-detail-rentri-annotazione-dialog')
+    this.annotazioneDialog = page
+      .getByTestId('fir-detail-rentri-annotazione-dialog')
+      .locator('.p-dialog')
     this.annotazioneTesto = page.getByTestId('fir-detail-rentri-annotazione-testo')
     this.annotazioneContatore = page.getByTestId('fir-detail-rentri-annotazione-contatore')
-    this.annotazioneConferma = page.getByTestId('fir-detail-rentri-annotazione-confirm')
+    this.annotazioneConferma = page
+      .getByTestId('fir-detail-rentri-annotazione-confirm')
+      .locator('button')
     this.annotazioneErrore = page.getByTestId('fir-detail-rentri-annotazione-errore')
     this.firmaAnnotazioneBanner = page.getByTestId('fir-detail-firma-annotazione-banner')
     this.dichiaraSostaTecnica = page.getByTestId('fir-detail-rentri-dichiara-sosta-tecnica')
-    this.sostaDialog = page.getByTestId('fir-detail-rentri-sosta-dialog')
+    this.sostaDialog = page.getByTestId('fir-detail-rentri-sosta-dialog').locator('.p-dialog')
     this.sostaLuogo = page.getByTestId('fir-detail-rentri-sosta-luogo')
     this.sostaContatore = page.getByTestId('fir-detail-rentri-sosta-contatore')
     this.sostaSospensione = page.getByTestId('fir-detail-rentri-sosta-sospensione')
     this.sostaRipresa = page.getByTestId('fir-detail-rentri-sosta-ripresa')
-    this.sostaConferma = page.getByTestId('fir-detail-rentri-sosta-confirm')
+    this.sostaConferma = page.getByTestId('fir-detail-rentri-sosta-confirm').locator('button')
     this.sostaErrore = page.getByTestId('fir-detail-rentri-sosta-errore')
     this.sostaDateErrore = page.getByTestId('fir-detail-rentri-sosta-date-errore')
     this.firmaSostaTecnicaBanner = page.getByTestId('fir-detail-firma-sosta-tecnica-banner')
     this.dichiaraTrasbordoTotale = page.getByTestId('fir-detail-rentri-dichiara-trasbordo-totale')
-    this.trasbordoDialog = page.getByTestId('fir-detail-rentri-trasbordo-dialog')
+    this.trasbordoDialog = page
+      .getByTestId('fir-detail-rentri-trasbordo-dialog')
+      .locator('.p-dialog')
     this.trasbordoTrasportatore = page.getByTestId('fir-detail-rentri-trasbordo-trasportatore')
     this.trasbordoNome = page.getByTestId('fir-detail-rentri-trasbordo-nome')
     this.trasbordoCognome = page.getByTestId('fir-detail-rentri-trasbordo-cognome')
     this.trasbordoTarga = page.getByTestId('fir-detail-rentri-trasbordo-targa')
     this.trasbordoInizio = page.getByTestId('fir-detail-rentri-trasbordo-inizio')
-    this.trasbordoConferma = page.getByTestId('fir-detail-rentri-trasbordo-confirm')
+    this.trasbordoConferma = page
+      .getByTestId('fir-detail-rentri-trasbordo-confirm')
+      .locator('button')
     this.trasbordoErrore = page.getByTestId('fir-detail-rentri-trasbordo-errore')
     this.trasbordoInAttesa = page.getByTestId('fir-detail-trasbordo-totale-in-attesa')
     this.firmaTrasbordoTotaleBanner = page.getByTestId('fir-detail-firma-trasbordo-totale-banner')
     this.indicaNuovoDestinatario = page.getByTestId('fir-detail-rentri-indica-nuovo-destinatario')
-    this.destinatarioDialog = page.getByTestId('fir-detail-rentri-destinatario-dialog')
+    this.destinatarioDialog = page
+      .getByTestId('fir-detail-rentri-destinatario-dialog')
+      .locator('.p-dialog')
     this.destinatarioScelta = page.getByTestId('fir-detail-rentri-destinatario-scelta')
-    this.destinatarioConferma = page.getByTestId('fir-detail-rentri-destinatario-confirm')
+    this.destinatarioConferma = page
+      .getByTestId('fir-detail-rentri-destinatario-confirm')
+      .locator('button')
     this.destinatarioErrore = page.getByTestId('fir-detail-rentri-destinatario-errore')
     this.firmaDestinatarioSuccessivoBanner = page.getByTestId(
       'fir-detail-firma-destinatario-successivo-banner'
@@ -277,12 +294,12 @@ export class FirDetailPage {
     this.dichiaraTrasbordoParziale = page.getByTestId(
       'fir-detail-rentri-dichiara-trasbordo-parziale'
     )
-    this.parzialeDialog = page.getByTestId('fir-detail-rentri-parziale-dialog')
+    this.parzialeDialog = page.getByTestId('fir-detail-rentri-parziale-dialog').locator('.p-dialog')
     this.parzialeTrasportatore = page.getByTestId('fir-detail-rentri-parziale-trasportatore')
     this.parzialeQuantita = page.getByTestId('fir-detail-rentri-parziale-quantita')
     this.parzialeCausale = page.getByTestId('fir-detail-rentri-parziale-causale')
     this.parzialeRinfusa = page.getByTestId('fir-detail-rentri-parziale-rinfusa')
-    this.parzialeConferma = page.getByTestId('fir-detail-rentri-parziale-confirm')
+    this.parzialeConferma = page.getByTestId('fir-detail-rentri-parziale-confirm').locator('button')
     this.parzialeErrore = page.getByTestId('fir-detail-rentri-parziale-errore')
     this.parzialeLegami = page.getByTestId('fir-detail-trasbordo-parziale-legami')
     this.parzialeNonDichiarato = page.getByTestId('fir-detail-trasbordo-parziale-non-dichiarato')
@@ -292,18 +309,24 @@ export class FirDetailPage {
     )
     this.indicaQuantita = page.getByTestId('fir-detail-rentri-indica-quantita')
     this.indicaTrasporto = page.getByTestId('fir-detail-rentri-indica-trasporto')
-    this.quantitaDialog = page.getByTestId('fir-detail-rentri-quantita-dialog')
+    this.quantitaDialog = page.getByTestId('fir-detail-rentri-quantita-dialog').locator('.p-dialog')
     this.quantitaValore = page.getByTestId('fir-detail-rentri-quantita-valore').locator('input')
     this.quantitaColli = page.getByTestId('fir-detail-rentri-quantita-colli').locator('input')
     this.quantitaRinfusa = page.getByTestId('fir-detail-rentri-quantita-rinfusa')
-    this.quantitaConferma = page.getByTestId('fir-detail-rentri-quantita-confirm')
-    this.trasportoDialog = page.getByTestId('fir-detail-rentri-trasporto-dialog')
+    this.quantitaConferma = page.getByTestId('fir-detail-rentri-quantita-confirm').locator('button')
+    this.trasportoDialog = page
+      .getByTestId('fir-detail-rentri-trasporto-dialog')
+      .locator('.p-dialog')
     this.trasportoNome = page.getByTestId('fir-detail-rentri-trasporto-nome')
     this.trasportoCognome = page.getByTestId('fir-detail-rentri-trasporto-cognome')
     this.trasportoTarga = page.getByTestId('fir-detail-rentri-trasporto-targa')
-    this.trasportoConferma = page.getByTestId('fir-detail-rentri-trasporto-confirm')
+    this.trasportoConferma = page
+      .getByTestId('fir-detail-rentri-trasporto-confirm')
+      .locator('button')
     this.storicoViaggio = page.getByTestId('fir-detail-storico-viaggio')
-    this.rentriAnnullaDialog = page.getByTestId('fir-detail-rentri-annulla-dialog')
+    this.rentriAnnullaDialog = page
+      .getByTestId('fir-detail-rentri-annulla-dialog')
+      .locator('.p-dialog')
     this.rentriAnnullaMotivoInput = page.getByTestId('fir-detail-rentri-annulla-motivo-input')
     this.rentriAnnullaCancelButton = page.getByTestId('fir-detail-rentri-annulla-cancel-button')
     // Stesso principio del blocco sopra: host `<p-button>`

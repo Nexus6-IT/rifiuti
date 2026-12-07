@@ -190,6 +190,102 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     ).toBeNull()
   })
 
+  it('riservaEstratta: tre richieste in parallelo, una sola riserva e le altre IN_CORSO', async () => {
+    const a = await azienda()
+    const esiti = await Promise.all([
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null)),
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null)),
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null)),
+    ])
+    expect(esiti.filter(e => e.esito === 'OK')).toHaveLength(1)
+    expect(esiti.filter(e => e.esito === 'IN_CORSO')).toHaveLength(2)
+    const righe = await nelTenant(a.t, () => repo.elencaDelFir(a.t, a.fir))
+    expect(righe.filter(r => r.stato === 'ESTRATTA')).toHaveLength(1)
+  })
+
+  it('riservaEstratta: una ESTRATTA non aggiornata da 11 minuti non blocca, un altra unita locale nemmeno', async () => {
+    const a = await azienda()
+    const prima = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))
+    if (prima.esito !== 'OK') throw new Error('attesa OK')
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe(
+      'IN_CORSO'
+    )
+    expect(
+      (
+        await nelTenant(a.t, () =>
+          repo.riservaEstratta(a.t, da(a, { numIscrSito: 'OP1234ABC000003-AB0003' }), null)
+        )
+      ).esito
+    ).toBe('OK')
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_trasmissioni_rentri SET aggiornata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
+      prima.riga.id
+    )
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe('OK')
+  })
+
+  it('riservaEstratta: collegaTransazione rinnova la finestra (un invio lungo non lascia passare il secondo)', async () => {
+    const a = await azienda()
+    const r = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))
+    if (r.esito !== 'OK') throw new Error('attesa OK')
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_trasmissioni_rentri SET aggiornata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    await nelTenant(a.t, () => repo.collegaTransazione(a.t, r.riga.id, 'tx-77'))
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, r.riga.id)))?.transazioneEstrazioneId).toBe(
+      'tx-77'
+    )
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe(
+      'IN_CORSO'
+    )
+  })
+
+  it('rinnovaFinestra: porta aggiornata_il a now() del database e tiene bloccato il secondo invio', async () => {
+    const a = await azienda()
+    const r = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))
+    if (r.esito !== 'OK') throw new Error('attesa OK')
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_trasmissioni_rentri SET aggiornata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    await nelTenant(a.t, () => repo.rinnovaFinestra(a.t, r.riga.id))
+    const [riga] = await owner.$queryRawUnsafe<{ vicina: boolean }[]>(
+      `SELECT (now() - aggiornata_il) < interval '5 seconds' AS vicina FROM fir_trasmissioni_rentri WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    expect(riga.vicina).toBe(true)
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe(
+      'IN_CORSO'
+    )
+  })
+
+  it('riservaEstratta: con la TRASMESSA in vigore cambiata sotto il blocco restituisce CAMBIATA', async () => {
+    const a = await azienda()
+    // B ha letto inVigore=null; nel frattempo A ha riservato e trasmesso.
+    const rA = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))
+    if (rA.esito !== 'OK') throw new Error('attesa OK')
+    await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, rA.riga.id, 'ente-A'))
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe(
+      'CAMBIATA'
+    )
+    // Con l'atteso corretto (sostituzione confermata sullo stato vero) si riserva.
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), rA.riga.id))).esito).toBe(
+      'OK'
+    )
+    // Nessuna seconda TRASMESSA e nessun annullamento di quella di A senza consenso.
+    expect((await nelTenant(a.t, () => repo.inVigore(a.t, a.fir)))?.id).toBe(rA.riga.id)
+  })
+
+  it('riservaEstratta: due richieste concorrenti con inVigore=null, una sola passa', async () => {
+    const a = await azienda()
+    const [x, y] = await Promise.all([
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null)),
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null)),
+    ])
+    expect([x.esito, y.esito].sort()).toEqual(['IN_CORSO', 'OK'])
+  })
+
   it('elenco con filtri e paginazione', async () => {
     const a = await azienda()
     for (let i = 0; i < 3; i++) {

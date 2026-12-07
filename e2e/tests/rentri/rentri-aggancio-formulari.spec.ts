@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { RentriFormulariPage } from '../../pages/rentri-formulari.page'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
@@ -40,7 +41,7 @@ async function getAccessToken(page: import('@playwright/test').Page): Promise<st
 
 async function listFirs(page: import('@playwright/test').Page, limit = 50): Promise<FIRSummary[]> {
   const token = await getAccessToken(page)
-  const response = await page.request.get(`${getApiUrl()}/fir?limit=${limit}`, {
+  const response = await getConRetry(page, `${getApiUrl()}/fir?limit=${limit}`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   expect(response.ok(), `GET /fir ha risposto ${response.status()}`).toBeTruthy()
@@ -195,7 +196,10 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
     await loginAndSaveState(page, context, 'operator')
 
     const firs = await listFirs(page)
-    const firAgganciato = firs.find(f => !!f.rentriNumeroFir)
+    // Il FIR preparato per questo scenario: il rilascio lo consuma, nessun'altra spec lo usa.
+    const firAgganciato = firs.find(
+      f => f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI.rilascioLegame)
+    )
     test.skip(
       !firAgganciato,
       'Nessun FIR con un legame RENTRI rilasciabile (aggancio manuale/da terzi) nel tenant di test.'
@@ -225,7 +229,8 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
     // numero_fir RENTRI mostrato.
     await detail.goto(firAgganciato!.id)
     await detail.expectLoaded()
-    await expect(detail.rentriNumeroUfficiale).toBeHidden()
+    // Il campo resta nella pagina con «Non ancora assegnato»: non deve piu' mostrare il numero rilasciato.
+    await expect(detail.rentriNumeroUfficiale).not.toContainText(firAgganciato!.rentriNumeroFir!)
   })
 
   test('un secondo tentativo di aggancio sullo stesso formulario mostra un messaggio leggibile, non un codice HTTP grezzo', async ({

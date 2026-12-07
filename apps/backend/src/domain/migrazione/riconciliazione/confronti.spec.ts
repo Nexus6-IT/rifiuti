@@ -132,6 +132,52 @@ describe('confronti 1-5 della riconciliazione', () => {
     ])
   })
 
+  it('4.3: i lotti ADDEBITI e CONTRATTI hanno la loro voce di coerenza', () => {
+    const lotto = (ambito: 'ADDEBITI' | 'CONTRATTI', inserite: number) => ({
+      id: `l-${ambito}`,
+      ambito,
+      archivio: 'WW00012026',
+      stato: 'COMPLETATO',
+      inserite,
+      lette: inserite,
+      saltate: 0,
+    })
+    const dest = (righePerTabella: Record<string, number>): RapportoDestinazione => ({
+      ...destinazione,
+      lotti: [...destinazione.lotti, lotto('ADDEBITI', 3), lotto('CONTRATTI', 10)],
+      righePerTabella: { ...destinazione.righePerTabella, ...righePerTabella },
+    })
+    const coerente = confronto1({
+      ...base,
+      destinazione: dest({
+        Addebito: 3,
+        Cliente: 2,
+        ContrattoCliente: 3,
+        ElencoAddebiti: 1,
+        RigaAddebito: 4,
+      }),
+    })
+    expect(coerente.voci.find(v => v.chiave === 'lotto-addebiti')).toMatchObject({
+      sorgente: 3,
+      destinazione: 3,
+      esito: 'OK',
+    })
+    expect(coerente.voci.find(v => v.chiave === 'lotto-contratti')).toMatchObject({
+      sorgente: 10,
+      destinazione: 10,
+      esito: 'OK',
+    })
+    const perso = confronto1({
+      ...base,
+      destinazione: dest({ Addebito: 2, Cliente: 2, ContrattoCliente: 3, ElencoAddebiti: 1 }),
+    })
+    expect(perso.esito).toBe('DIFFERENZE')
+    expect(perso.voci.filter(v => v.esito === 'DIFFERENZA').map(v => v.chiave)).toEqual([
+      'lotto-addebiti',
+      'lotto-contratti',
+    ])
+  })
+
   it('kg e m3 sono voci separate: i m3 non si sommano ai kg', () => {
     const c = confronto2(base)
     const chiavi = c.voci.map(v => v.chiave)

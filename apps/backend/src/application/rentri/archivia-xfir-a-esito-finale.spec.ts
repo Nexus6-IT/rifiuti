@@ -1,5 +1,6 @@
 import { ArchiviaXfirAEsitoFinale, haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
+import { LimiteRitentativiXfirInMemoria } from './limite-ritentativi-xfir'
 
 describe('ArchiviaXfirAEsitoFinale (FIR in viaggio P9, T3)', () => {
   const logger: any = {
@@ -10,8 +11,12 @@ describe('ArchiviaXfirAEsitoFinale (FIR in viaggio P9, T3)', () => {
     error: jest.fn(),
   }
   const fir = { id: 'fir-1', tenantId: 't-1' }
-  const costruisci = (scarica: any, archivio = new XfirRentriInMemoria(), pausaMs?: number) =>
-    new ArchiviaXfirAEsitoFinale(scarica, archivio, logger, pausaMs)
+  const costruisci = (
+    scarica: any,
+    archivio = new XfirRentriInMemoria(),
+    pausaMs?: number,
+    limite?: LimiteRitentativiXfirInMemoria
+  ) => new ArchiviaXfirAEsitoFinale(scarica, archivio, logger, pausaMs, limite)
   const versione = (archivio: XfirRentriInMemoria) =>
     archivio.salva('t-1', 'fir-1', {
       numeroFir: 'N',
@@ -127,6 +132,52 @@ describe('ArchiviaXfirAEsitoFinale (FIR in viaggio P9, T3)', () => {
       await a.dopoCambioStato(fir, 'Accettato', 'Accettato')
       await a.dopoCambioStato(fir, 'FirmaAccettazione', 'Accettato')
       expect(scarica.execute).toHaveBeenCalledTimes(2)
+    })
+
+    it('limite condiviso: una seconda istanza sullo stesso limite non ritenta nella pausa', async () => {
+      const limite = new LimiteRitentativiXfirInMemoria()
+      const scarica = { execute: jest.fn().mockRejectedValue(new Error('ente giu')) }
+      const a = costruisci(scarica, new XfirRentriInMemoria(), 60_000, limite)
+      const b = costruisci(scarica, new XfirRentriInMemoria(), 60_000, limite)
+      await a.dopoCambioStato(fir, 'Accettato', 'Accettato')
+      await b.dopoCambioStato(fir, 'Accettato', 'Accettato')
+      expect(scarica.execute).toHaveBeenCalledTimes(1)
+    })
+
+    it('download riuscito: la voce del limite si cancella (la mappa non cresce)', async () => {
+      const limite = new LimiteRitentativiXfirInMemoria()
+      const scarica = { execute: jest.fn().mockResolvedValue({}) }
+      await costruisci(scarica, new XfirRentriInMemoria(), 60_000, limite).dopoCambioStato(
+        fir,
+        'Accettato',
+        'Accettato'
+      )
+      expect(limite.dimensione).toBe(0)
+    })
+
+    it('download fallito: la voce resta fino alla fine della pausa', async () => {
+      const limite = new LimiteRitentativiXfirInMemoria()
+      const scarica = { execute: jest.fn().mockRejectedValue(new Error('ente giu')) }
+      await costruisci(scarica, new XfirRentriInMemoria(), 60_000, limite).dopoCambioStato(
+        fir,
+        'Accettato',
+        'Accettato'
+      )
+      expect(limite.dimensione).toBe(1)
+    })
+
+    it('versione finale gia archiviata: nessun download e nessuna voce residua', async () => {
+      const limite = new LimiteRitentativiXfirInMemoria()
+      const archivio = new XfirRentriInMemoria()
+      await versione(archivio)
+      const scarica = { execute: jest.fn() }
+      await costruisci(scarica, archivio, 60_000, limite).dopoCambioStato(
+        fir,
+        'Accettato',
+        'Accettato'
+      )
+      expect(scarica.execute).not.toHaveBeenCalled()
+      expect(limite.dimensione).toBe(0)
     })
 
     it('un errore dell archivio nel controllo non si propaga', async () => {

@@ -23,6 +23,8 @@ import {
   creaPrismaServiceApplicativo,
 } from '../../../infrastructure/persistence/prisma.service'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import { ROLES_KEY } from '../../../auth/decorators/roles.decorator'
+import { SbloccoImportController } from '../../../api/admin/sblocco-import.controller'
 import {
   aziendaPerSblocco,
   AziendaSblocco,
@@ -591,6 +593,37 @@ describe('Sblocco dell invio dell import, schema — Postgres reale, ruolo waste
         SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE proname = 'sblocca_importati'`
       expect(p.definer).toBe(true)
       expect((p.config ?? []).join(' ')).toMatch(/search_path=pg_catalog, public, pg_temp/)
+    })
+  })
+  describe('flag di transazione e controllo del ruolo', () => {
+    it('G3 3.3: un flag di annullamento impostato a mano non passa dentro sblocca_importati', async () => {
+      const az = await nuova()
+      const lotto = await lottoConcluso(owner, az.tenantId, 'REGISTRO')
+      await movimentoPerSblocco(owner, az, lotto)
+      await concludiLotto(owner, lotto)
+      const rap = await rapportoChiusoDiProva(owner, az, [lotto])
+      const dopo = await owner.$transaction(async tx => {
+        await tx.$executeRaw`SELECT set_config('app.tenant_id', ${az.tenantId}, true)`
+        await tx.$executeRaw`SELECT set_config('app.annullamento_import', ${lotto}, true)`
+        await tx.$queryRaw`
+          SELECT sblocca_importati(${az.tenantId}::uuid, ${lotto}::uuid, ${rap.radiceId}::uuid,
+            ${rap.versione}::int, ${az.utenteId}::uuid)`
+        return await tx.$queryRaw<Array<{ a: string | null; s: string | null }>>`
+          SELECT current_setting('app.annullamento_import', true) AS a,
+                 current_setting('app.sblocco_import', true) AS s`
+      })
+      // L'ingresso azzera il flag dell'altra funzione; quello proprio si azzera a fine funzione.
+      expect(dopo[0].a ?? '').toBe('')
+      expect(dopo[0].s ?? '').toBe('')
+    })
+
+    it('D6: il controllo SUPER_ADMIN lo impongono controller e caso d uso, non la funzione SQL', async () => {
+      // Controller: tutta la classe richiede SUPER_ADMIN (RolesGuard legge questo metadato).
+      expect(Reflect.getMetadata(ROLES_KEY, SbloccoImportController)).toEqual(['SUPER_ADMIN'])
+      // La funzione SQL lo dichiara nel commento, cosi' chi la legge non lo cerca li'.
+      const [def] = await owner.$queryRaw<Array<{ d: string }>>`
+        SELECT pg_get_functiondef('sblocca_importati(uuid,uuid,uuid,integer,uuid)'::regprocedure) AS d`
+      expect(def.d).toMatch(/SUPER_ADMIN.*controller.*caso d.uso/is)
     })
   })
 })

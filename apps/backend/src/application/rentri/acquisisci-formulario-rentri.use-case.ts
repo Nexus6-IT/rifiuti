@@ -185,6 +185,23 @@ export class AcquisisciFormularioRENTRIUseCase {
         origine = RentriOrigineLegame.AGGANCIO_MANUALE
       }
     } catch (error) {
+      // Rifiuto previsto (controparte da censire/duplicata): non e' un'incoerenza, la scrittura
+      // locale non e' neppure iniziata. Solo warn, senza messaggio (niente dati) e senza
+      // la dicitura di riconciliazione manuale.
+      if (
+        error instanceof DomainException &&
+        (error.code === 'CONTROPARTE_NON_TROVATA' || error.code === 'CONTROPARTE_AMBIGUA')
+      ) {
+        this.logger.warn(
+          'Aggancio rifiutato: controparte del formulario da sistemare in anagrafica',
+          {
+            tenantId: input.tenantId,
+            codice: error.code,
+            ruolo: error.metadata?.ruolo,
+          }
+        )
+        throw error
+      }
       // v. commento di classe: la visibilità è ORMAI acquisita su RENTRI,
       // non annullabile da qui. Log esplicito per la riconciliazione manuale
       // + segnale automatico (la prossima ricerca mostrerà questo

@@ -55,6 +55,8 @@ export interface LottoDelRapporto {
   sblocco: {
     sbloccatoIl: string
     sbloccatoDa: string
+    /** Nome (o email) di chi ha sbloccato; `null` se l'utente non c'e' piu'. */
+    sbloccatoDaNome: string | null
     giaSuRentri: number
     daTrasmettere: number
     nonTrasmissibili: number

@@ -246,20 +246,35 @@ export class UserAdminService {
       await this.keycloak.disableUser(user.keycloakId)
       // D5 (C1): l'utente disabilitato esce dal perimetro; la sua credenziale CA-RENTRI personale
       // ATTIVA viene revocata in una transazione, con audit `_REVOCATA_AUTOMATICA`. Idempotente.
-      await this.inAziendaDi(
-        currentUser,
-        user.tenantId,
-        async () =>
-          await this.prisma.$transaction(async tx => {
-            await this.credenzialiFirma.revocaPerUtente(
-              tx,
-              user.tenantId,
-              user.id,
-              'utente disabilitato',
-              currentUser.id
-            )
-          })
-      )
+      try {
+        await this.inAziendaDi(
+          currentUser,
+          user.tenantId,
+          async () =>
+            await this.prisma.$transaction(async tx => {
+              await this.credenzialiFirma.revocaPerUtente(
+                tx,
+                user.tenantId,
+                user.id,
+                'utente disabilitato',
+                currentUser.id
+              )
+            })
+        )
+      } catch (error: unknown) {
+        // Incoerenza: l'utente e' gia' disabilitato su Keycloak ma la sua credenziale personale e' ancora attiva.
+        // Solo gli id nel log; si rilancia, e ripetere la disabilitazione completa la revoca (e' idempotente).
+        this.logger.error(
+          'Utente disabilitato su Keycloak ma revoca della credenziale RENTRI personale fallita: ripetere la disabilitazione',
+          // Solo nome e codice dell'errore: il messaggio di un errore Prisma puo' contenere valori della query.
+          Object.assign(new Error('revoca fallita'), {
+            name: error instanceof Error ? error.name : 'Errore',
+            code: (error as { code?: unknown } | null)?.code,
+          }),
+          { userId: user.id, tenantId: user.tenantId, keycloakId: user.keycloakId }
+        )
+        throw error
+      }
     }
     // NB: la riabilitazione su Keycloak richiederebbe un updateUser con
     // { enabled: true }; non esposto dall'adapter al momento, lasciato come

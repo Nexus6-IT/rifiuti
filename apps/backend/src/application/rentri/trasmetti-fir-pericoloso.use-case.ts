@@ -17,6 +17,7 @@ import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { ITrasmissioniRentriRepository, TrasmissioneRentri } from './trasmissioni-rentri.port'
 import { IXfirRentriRepository } from './xfir-rentri.port'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 export interface ComandoTrasmettiFirPericoloso {
   firId: string
@@ -182,26 +183,68 @@ export class TrasmettiFirPericolosoUseCase {
       )
     }
 
-    // --- Estrazione dei dati (asincrona) ---
-    const { transazioneId, formulario } = await this.estrai(
-      sede.numIscrSito,
-      numeroFir,
-      xfir.contenuto.toString('base64'),
-      tenantId
-    )
-
-    // I dati sono in mano nostra: da qui in poi ogni esito resta tracciato in una riga.
+    // --- Riserva dell'estrazione, PRIMA di chiamare l'ente ---
+    // Atomica per FIR: un secondo invio parallelo (doppio clic, due schede) non estrae e non trasmette due volte.
     const codiceEer = fir.rifiuto.cerCode.replace(/\s+/g, '').slice(0, 10)
-    const riga = await this.trasmissioni.creaEstratta(tenantId, {
-      firId,
-      numeroFir,
-      numIscrSito: sede.numIscrSito,
-      numIscrSitoProduttore: numIscrSitoProduttore ?? null,
-      transazioneEstrazioneId: transazioneId,
-      xfirSha256: xfir.sha256,
-      codiceEer,
-      utenteId: comando.utenteId ?? null,
-    })
+    const riserva = await this.trasmissioni.riservaEstratta(
+      tenantId,
+      {
+        firId,
+        numeroFir,
+        numIscrSito: sede.numIscrSito,
+        numIscrSitoProduttore: numIscrSitoProduttore ?? null,
+        xfirSha256: xfir.sha256,
+        codiceEer,
+        utenteId: comando.utenteId ?? null,
+      },
+      inVigore?.id ?? null
+    )
+    if (riserva.esito === 'IN_CORSO') {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_IN_CORSO',
+        'Per questo formulario c’è già una trasmissione in corso: attendi qualche minuto e controlla l’elenco prima di riprovare.'
+      )
+    }
+    if (riserva.esito === 'CAMBIATA') {
+      // Un'altra richiesta ha trasmesso (o sostituito) mentre questa aspettava: la scelta si rifa' sullo stato nuovo.
+      throw DomainException.businessRuleViolation(
+        comando.sostituisci ? 'TRASMISSIONE_IN_CORSO' : 'TRASMISSIONE_GIA_PRESENTE',
+        comando.sostituisci
+          ? 'La trasmissione di questo formulario è cambiata mentre la richiedevi: ricarica l’elenco e conferma di nuovo la sostituzione.'
+          : 'I dati di questo FIR sono stati trasmessi proprio ora: ricarica l’elenco. Una nuova trasmissione annulla e sostituisce la precedente e va confermata.'
+      )
+    }
+    const riga = riserva.riga
+
+    // --- Estrazione dei dati (asincrona) ---
+    let formulario: Record<string, unknown>
+    try {
+      const estratto = await this.estrai(
+        sede.numIscrSito,
+        numeroFir,
+        xfir.contenuto.toString('base64'),
+        tenantId,
+        transazioneId => this.trasmissioni.collegaTransazione(tenantId, riga.id, transazioneId)
+      )
+      formulario = estratto.formulario
+    } catch (errore) {
+      // L'estrazione non e' andata a buon fine: il tentativo resta tracciato e non blocca il prossimo.
+      try {
+        await this.trasmissioni.segnaErrore(
+          tenantId,
+          riga.id,
+          errore instanceof DomainException
+            ? String(errore.metadata?.details ?? errore.message)
+            : 'Estrazione non riuscita'
+        )
+      } catch {
+        // Il motivo originale e' piu' utile di un secondo errore di scrittura.
+      }
+      throw errore
+    }
+
+    // Estrazione conclusa: l'operazione avanza, la finestra «in corso» riparte prima dell'invio (che puo' essere lungo).
+    await this.trasmissioni.rinnovaFinestra(tenantId, riga.id)
 
     // --- Trasmissione (sincrona) ---
     let identificativo: string | null
@@ -284,7 +327,8 @@ export class TrasmettiFirPericolosoUseCase {
     numIscrSito: string,
     numeroFir: string,
     xfirBase64: string,
-    tenantId: string
+    tenantId: string,
+    registraTransazione: (transazioneId: string) => Promise<void>
   ): Promise<{ transazioneId: string; formulario: Record<string, unknown> }> {
     let transazioneId: string
     let esito: unknown
@@ -297,6 +341,7 @@ export class TrasmettiFirPericolosoUseCase {
         tenantId
       )
       transazioneId = avvio.transazioneId
+      await registraTransazione(transazioneId)
       esito = await this.client.attendiEsitoEstrazione(transazioneId, this.polling, tenantId)
     } catch (errore) {
       throw this.traduciErroreEstrazione(errore)
@@ -375,11 +420,7 @@ export class TrasmettiFirPericolosoUseCase {
         "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario (l'azienda deve essere uno dei suoi soggetti)."
       )
     }
-    if (
-      errore instanceof Error &&
-      status === undefined &&
-      errore.message.startsWith('Superato il numero massimo di tentativi')
-    ) {
+    if (errore instanceof PollingNonConclusoError) {
       return DomainException.businessRuleViolation(
         'TRASMISSIONE_ELABORAZIONE_NON_CONCLUSA',
         "L'ente non ha ancora concluso l'estrazione dei dati: riprova fra qualche istante."

@@ -80,11 +80,23 @@ export const inserisciGiacenze: InserisciBlocco<RecordGiacenza> = async (
     WHERE "id" = ${c.lottoId}::uuid AND "tenant_id" = ${c.tenantId}::uuid`
   const operatore = lotto?.operatore ?? null
   if (operatore === null) throw new OperatoreAssenteError()
-  let inserite = 0
+  // Prima si risolvono i CER, poi si prendono TUTTI gli advisory lock in ordine di chiave (lo stesso ordine di
+  // `annulla_lotto_import`): due transazioni che bloccano piu' chiavi in ordine diverso andrebbero in stallo (40P01).
+  const cerDelleRighe: string[] = []
   for (const r of righe) {
     const cer = await cerDelCatalogo(tx, r.cerCode)
     if (cer === null) throw new CerNonInCatalogoError()
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${chiaveLockGiacenza(r.registroId, cer)}))`
+    cerDelleRighe.push(cer)
+  }
+  const chiavi = [
+    ...new Set(righe.map((r, i) => chiaveLockGiacenza(r.registroId, cerDelleRighe[i]))),
+  ].sort()
+  for (const chiave of chiavi) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${chiave}))`
+  }
+  let inserite = 0
+  for (const [i, r] of righe.entries()) {
+    const cer = cerDelleRighe[i]
     // Gia' importata con questa chiave: saltata (la riesecuzione non confronta ne' riscrive).
     const [gia] = await tx.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*)::bigint AS n FROM "giacenze_iniziali"

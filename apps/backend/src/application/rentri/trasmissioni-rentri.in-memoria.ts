@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto'
 import {
+  EsitoRiserva,
+  FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
   NuovaTrasmissione,
@@ -40,6 +42,44 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     }
     this.righe.push(nuova)
     return { ...nuova }
+  }
+
+  async riservaEstratta(
+    tenantId: string,
+    dati: NuovaTrasmissione,
+    inVigoreAtteso: string | null
+  ): Promise<EsitoRiserva> {
+    if (this.errore) throw this.errore
+    const limite = Date.now() - FINESTRA_TRASMISSIONE_IN_CORSO_MS
+    const dellUnita = this.righe.filter(
+      r => r.tenantId === tenantId && r.firId === dati.firId && r.numIscrSito === dati.numIscrSito
+    )
+    if (dellUnita.some(r => r.stato === 'ESTRATTA' && r.aggiornataIl.getTime() > limite)) {
+      return { esito: 'IN_CORSO' }
+    }
+    const attuale = dellUnita.find(r => r.stato === 'TRASMESSA')?.id ?? null
+    if (attuale !== inVigoreAtteso) return { esito: 'CAMBIATA' }
+    // Senza await fra il controllo e l'inserimento: in memoria l'atomicita' e' quella del singolo tick.
+    return { esito: 'OK', riga: await this.creaEstratta(tenantId, dati) }
+  }
+
+  async collegaTransazione(
+    tenantId: string,
+    id: string,
+    transazioneEstrazioneId: string
+  ): Promise<void> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (riga && riga.stato === 'ESTRATTA') {
+      riga.transazioneEstrazioneId = transazioneEstrazioneId
+      riga.aggiornataIl = new Date()
+    }
+  }
+
+  async rinnovaFinestra(tenantId: string, id: string): Promise<void> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (riga && riga.stato === 'ESTRATTA') riga.aggiornataIl = new Date()
   }
 
   async segnaTrasmessa(

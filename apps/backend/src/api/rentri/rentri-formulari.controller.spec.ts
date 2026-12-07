@@ -267,6 +267,37 @@ describe('RentriFormulariController', () => {
       })
     })
 
+    it('mappa CONTROPARTE_NON_TROVATA su 422 con il suo codice, non su 400 generico', async () => {
+      acquisisciUseCase.execute.mockRejectedValue(
+        DomainException.validationFailed('CONTROPARTE_NON_TROVATA', 'Controparte assente', {
+          ruolo: 'DESTINATARIO',
+          codiceFiscale: '09876543210',
+        })
+      )
+
+      const errore = await controller.aggancia('TVXYZ1234AB', dtoNuovo, user, req).catch(e => e)
+
+      expect(errore.status).toBe(422)
+      expect(errore.getResponse()).toMatchObject({
+        error: 'CONTROPARTE_NON_TROVATA',
+        message: 'Controparte assente',
+        ruolo: 'DESTINATARIO',
+      })
+    })
+
+    it('mappa CONTROPARTE_AMBIGUA su 409', async () => {
+      acquisisciUseCase.execute.mockRejectedValue(
+        DomainException.validationFailed('CONTROPARTE_AMBIGUA', 'Duplicata', {
+          ruolo: 'PRODUTTORE',
+        })
+      )
+
+      const errore = await controller.aggancia('TVXYZ1234AB', dtoNuovo, user, req).catch(e => e)
+
+      expect(errore.status).toBe(409)
+      expect(errore.getResponse()).toMatchObject({ error: 'CONTROPARTE_AMBIGUA' })
+    })
+
     it('mappa un 403 RENTRI (non tra i soggetti coinvolti) su 403 con un messaggio distinto da RENTRI_FORBIDDEN', async () => {
       acquisisciUseCase.execute.mockRejectedValue(
         new RentriApiError(403, 'Forbidden', undefined, false)

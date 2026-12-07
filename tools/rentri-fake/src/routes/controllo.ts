@@ -70,6 +70,16 @@ export function registraRotteControllo(app: FastifyInstance, archivio: Archivio)
     return { salvato: true }
   })
 
+  // Ente automatico (solo CI e2e): le transazioni delle operazioni su un formulario esistente si
+  // concludono da sole con esito positivo. Vedi `Archivio.completamentoAutomatico`.
+  app.post<{ Body?: { attivo?: boolean } }>(
+    '/__controllo/completamento-automatico',
+    async richiesta => {
+      archivio.completamentoAutomatico = richiesta.body?.attivo !== false
+      return { attivo: archivio.completamentoAutomatico }
+    }
+  )
+
   app.post('/__controllo/azzera', async () => {
     archivio.azzera()
     return { azzerato: true }

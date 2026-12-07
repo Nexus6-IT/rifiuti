@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import {
+  EsitoRiserva,
+  FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
   NuovaTrasmissione,
@@ -64,6 +66,72 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
       },
     })
     return aTrasmissione(riga)
+  }
+
+  async riservaEstratta(
+    tenantId: string,
+    dati: NuovaTrasmissione,
+    inVigoreAtteso: string | null
+  ): Promise<EsitoRiserva> {
+    return this.prisma.$transaction(async tx => {
+      // Serializza per FIR (stesso blocco di `segnaTrasmessa`): due richieste parallele non passano entrambe il controllo.
+      await tx.$queryRaw`
+        SELECT 1 FROM firs WHERE id = ${dati.firId}::uuid AND tenant_id = ${tenantId}::uuid
+        FOR NO KEY UPDATE`
+      // La finestra si calcola con l'orologio del database (lo stesso che scrive `aggiornata_il`) e sull'ultimo
+      // aggiornamento, non sulla creazione: un'estrazione lunga che avanza non lascia passare un secondo invio.
+      const inCorso = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM fir_trasmissioni_rentri
+        WHERE tenant_id = ${tenantId}::uuid AND fir_id = ${dati.firId}::uuid
+          AND num_iscr_sito = ${dati.numIscrSito} AND stato = 'ESTRATTA'
+          AND aggiornata_il > now() - make_interval(secs => ${FINESTRA_TRASMISSIONE_IN_CORSO_MS / 1000})
+        LIMIT 1`
+      if (inCorso.length > 0) return { esito: 'IN_CORSO' as const }
+      // La trasmissione in vigore riletta SOTTO il blocco: se non e' quella vista dal chiamante e' cambiata.
+      const attuale = await tx.firTrasmissioneRentri.findFirst({
+        where: {
+          tenantId,
+          firId: dati.firId,
+          numIscrSito: dati.numIscrSito,
+          stato: 'TRASMESSA',
+        },
+        select: { id: true },
+      })
+      if ((attuale?.id ?? null) !== inVigoreAtteso) return { esito: 'CAMBIATA' as const }
+      const riga = await tx.firTrasmissioneRentri.create({
+        data: {
+          tenantId,
+          firId: dati.firId,
+          numeroFir: dati.numeroFir,
+          numIscrSito: dati.numIscrSito,
+          numIscrSitoProduttore: dati.numIscrSitoProduttore ?? null,
+          transazioneEstrazioneId: dati.transazioneEstrazioneId ?? null,
+          xfirSha256: dati.xfirSha256 ?? null,
+          codiceEer: dati.codiceEer ?? null,
+          utenteId: dati.utenteId ?? null,
+          stato: 'ESTRATTA',
+        },
+      })
+      return { esito: 'OK' as const, riga: aTrasmissione(riga) }
+    })
+  }
+
+  async collegaTransazione(
+    tenantId: string,
+    id: string,
+    transazioneEstrazioneId: string
+  ): Promise<void> {
+    // `aggiornata_il` con l'orologio del database: la finestra «in corso» confronta tempi dello stesso orologio.
+    await this.prisma.$executeRaw`
+      UPDATE fir_trasmissioni_rentri
+      SET transazione_estrazione_id = ${transazioneEstrazioneId}, aggiornata_il = now()
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato = 'ESTRATTA'`
+  }
+
+  async rinnovaFinestra(tenantId: string, id: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE fir_trasmissioni_rentri SET aggiornata_il = now()
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato = 'ESTRATTA'`
   }
 
   async segnaTrasmessa(

@@ -23,9 +23,40 @@ describe('CreaFIRDaDettaglioRENTRIUseCase', () => {
   const NUMERO_FIR = 'RENTRI-000999'
 
   let useCase: CreaFIRDaDettaglioRENTRIUseCase
+  /** Righe di ruolo presenti nell'anagrafica locale finta, per modello: codice fiscale/P.IVA -> id. */
+  let anagrafica: Record<'produttore' | 'trasportatore' | 'destinatario', Record<string, string[]>>
+
+  const delegato = (modello: 'produttore' | 'trasportatore' | 'destinatario') => ({
+    findMany: jest.fn(
+      async (args: { where: { ditta: { OR: Array<{ partitaIva?: string }> } } }) => {
+        const valore = args.where.ditta.OR[0].partitaIva as string
+        return (anagrafica[modello][valore] ?? []).map(id => ({ id }))
+      }
+    ),
+  })
 
   beforeEach(() => {
-    useCase = new CreaFIRDaDettaglioRENTRIUseCase()
+    // Default: ogni controparte del dettaglio esiste in anagrafica con un id locale (UUID).
+    anagrafica = {
+      produttore: { '01234567890': ['00000000-0000-4000-8000-0000000000a1'] },
+      trasportatore: { '11122233344': ['00000000-0000-4000-8000-0000000000b1'] },
+      destinatario: { '09876543210': ['00000000-0000-4000-8000-0000000000c1'] },
+    }
+    const prisma = {
+      // Azienda di prova: P.IVA e CF propri, mai presenti come righe di ruolo.
+      tenant: {
+        findUnique: jest.fn(async () => ({
+          partitaIva: '55566677788',
+          codiceFiscale: 'TNTCFS80A01H501Z',
+        })),
+      },
+      db: {
+        produttore: delegato('produttore'),
+        trasportatore: delegato('trasportatore'),
+        destinatario: delegato('destinatario'),
+      },
+    }
+    useCase = new CreaFIRDaDettaglioRENTRIUseCase(prisma as never)
   })
 
   function dettaglioCompleto(overrides: Partial<FormularioModel> = {}): FormularioModel {
@@ -261,6 +292,7 @@ describe('CreaFIRDaDettaglioRENTRIUseCase', () => {
   it('un produttore con codice fiscale di 16 caratteri va in codiceFiscale e la P.IVA resta vuota', async () => {
     const dettaglio = dettaglioCompleto()
     dettaglio.dati_partenza!.produttore!.codice_fiscale = 'RSSMRA80A01H501U'
+    anagrafica.produttore['RSSMRA80A01H501U'] = ['00000000-0000-4000-8000-0000000000a9']
 
     const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglio, NUMERO_FIR)
 
@@ -281,6 +313,8 @@ describe('CreaFIRDaDettaglioRENTRIUseCase', () => {
     const dettaglio = dettaglioCompleto()
     dettaglio.dati_partenza!.trasportatori![0].codice_fiscale = 'BNCLRA85M41F205C'
     dettaglio.dati_partenza!.destinatario!.codice_fiscale = 'RSSMRA80A01H501U'
+    anagrafica.trasportatore['BNCLRA85M41F205C'] = ['00000000-0000-4000-8000-0000000000b9']
+    anagrafica.destinatario['RSSMRA80A01H501U'] = ['00000000-0000-4000-8000-0000000000c9']
 
     const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglio, NUMERO_FIR)
 
@@ -297,5 +331,68 @@ describe('CreaFIRDaDettaglioRENTRIUseCase', () => {
     const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglio, NUMERO_FIR)
 
     expect(fir.rifiuto.quantita.unitaMisura).toBe(UnitaMisura.LITRI)
+  })
+
+  describe('risoluzione delle controparti nelle anagrafiche locali', () => {
+    it('produttoreId/trasportatoreId/destinatarioId sono gli id locali, mai il codice fiscale RENTRI', async () => {
+      const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglioCompleto(), NUMERO_FIR)
+
+      expect(fir.produttoreId).toBe('00000000-0000-4000-8000-0000000000a1')
+      expect(fir.trasportatoreId).toBe('00000000-0000-4000-8000-0000000000b1')
+      expect(fir.destinatarioId).toBe('00000000-0000-4000-8000-0000000000c1')
+      // lo snapshot punta alla riga di registro di provenienza
+      expect(fir.produttore?.registroId).toBe('00000000-0000-4000-8000-0000000000a1')
+      expect(fir.trasportatore?.registroId).toBe('00000000-0000-4000-8000-0000000000b1')
+      expect(fir.destinatario?.registroId).toBe('00000000-0000-4000-8000-0000000000c1')
+    })
+
+    it('controparte non trovata: DomainException CONTROPARTE_NON_TROVATA con ruolo e codice', async () => {
+      anagrafica.destinatario = {}
+
+      const esito = await useCase
+        .creaDaDettaglio(TENANT_ID, USER_ID, dettaglioCompleto(), NUMERO_FIR)
+        .then(
+          () => null,
+          (e: unknown) => e
+        )
+
+      expect(esito).toBeInstanceOf(DomainException)
+      expect((esito as DomainException).code).toBe('CONTROPARTE_NON_TROVATA')
+      expect((esito as DomainException).metadata).toEqual({ ruolo: 'DESTINATARIO' })
+      // il codice fiscale (puo' essere di una persona fisica) non compare mai nel messaggio
+      expect((esito as DomainException).message).not.toContain('09876543210')
+    })
+
+    it("la parte che e' l'azienda stessa, senza riga di ruolo, ha id vuoto e non viene rifiutata", async () => {
+      anagrafica.destinatario = {}
+      const dettaglio = dettaglioCompleto()
+      dettaglio.dati_partenza!.destinatario!.codice_fiscale = 'it55566677788' // prefisso IT e minuscolo
+
+      const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglio, NUMERO_FIR)
+
+      expect(fir.destinatarioId).toBe('')
+      expect(fir.destinatario?.registroId).toBeUndefined()
+      expect(fir.produttoreId).toBe('00000000-0000-4000-8000-0000000000a1')
+    })
+
+    it('il CF in minuscolo o con prefisso IT si normalizza prima della ricerca', async () => {
+      const dettaglio = dettaglioCompleto()
+      dettaglio.dati_partenza!.produttore!.codice_fiscale = 'IT01234567890'
+
+      const fir = await useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglio, NUMERO_FIR)
+
+      expect(fir.produttoreId).toBe('00000000-0000-4000-8000-0000000000a1')
+    })
+
+    it("piu' righe di ruolo per lo stesso identificativo: CONTROPARTE_AMBIGUA, non una scelta a caso", async () => {
+      anagrafica.produttore['01234567890'] = [
+        '00000000-0000-4000-8000-0000000000a1',
+        '00000000-0000-4000-8000-0000000000a2',
+      ]
+
+      await expect(
+        useCase.creaDaDettaglio(TENANT_ID, USER_ID, dettaglioCompleto(), NUMERO_FIR)
+      ).rejects.toMatchObject({ code: 'CONTROPARTE_AMBIGUA' })
+    })
   })
 })

@@ -8,6 +8,24 @@
 
 export type StatoTrasmissione = 'ESTRATTA' | 'TRASMESSA' | 'ANNULLATA' | 'ERRORE'
 
+/**
+ * Entro questo tempo una riga `ESTRATTA` (estrazione in corso, o interrotta da poco) impedisce una seconda
+ * trasmissione dello stesso FIR dalla stessa unita' locale: due invii paralleli estrarrebbero e trasmetterebbero due
+ * volte. Oltre, si presume l'estrazione abbandonata e si puo' ripartire.
+ */
+export const FINESTRA_TRASMISSIONE_IN_CORSO_MS = 10 * 60 * 1000
+
+/** Una riga `ESTRATTA` piu' vecchia di cosi' e' orfana: non e' piu' «in corso», e' un tentativo interrotto. */
+export const SOGLIA_TRASMISSIONE_INTERROTTA_MS = 24 * 60 * 60 * 1000
+
+/** Esito di {@link ITrasmissioniRentriRepository.riservaEstratta}. */
+export type EsitoRiserva =
+  | { esito: 'OK'; riga: TrasmissioneRentri }
+  /** Un'altra estrazione dello stesso FIR e unita' locale e' in corso (o interrotta da poco). */
+  | { esito: 'IN_CORSO' }
+  /** La trasmissione in vigore non e' piu' quella letta dal chiamante: qualcuno ha trasmesso nel frattempo. */
+  | { esito: 'CAMBIATA' }
+
 export const STATI_TRASMISSIONE: readonly StatoTrasmissione[] = [
   'ESTRATTA',
   'TRASMESSA',
@@ -74,6 +92,26 @@ export interface PaginaTrasmissioni {
 export abstract class ITrasmissioniRentriRepository {
   /** Registra l'estrazione dei dati: nasce `ESTRATTA`, senza identificativo dell'ente. */
   abstract creaEstratta(tenantId: string, dati: NuovaTrasmissione): Promise<TrasmissioneRentri>
+  /**
+   * Riserva l'estrazione PRIMA di chiamare l'ente: in modo atomico (serializzato per FIR) crea la riga `ESTRATTA`
+   * solo se per lo stesso FIR e la stessa unita' locale non c'e' gia' una `ESTRATTA` aggiornata da meno di
+   * {@link FINESTRA_TRASMISSIONE_IN_CORSO_MS} (`IN_CORSO`) e se la `TRASMESSA` in vigore riletta sotto il blocco e'
+   * ancora quella che il chiamante ha visto, `inVigoreAtteso` (`CAMBIATA` altrimenti: senza questo una richiesta
+   * ferma in coda trasmetterebbe una seconda volta e sostituirebbe la trasmissione appena fatta da un'altra).
+   */
+  abstract riservaEstratta(
+    tenantId: string,
+    dati: NuovaTrasmissione,
+    inVigoreAtteso: string | null
+  ): Promise<EsitoRiserva>
+  /** Dopo l'avvio dell'estrazione presso l'ente: registra la transazione sulla riga riservata (ancora `ESTRATTA`). */
+  abstract collegaTransazione(
+    tenantId: string,
+    id: string,
+    transazioneEstrazioneId: string
+  ): Promise<void>
+  /** Rinnova la finestra «in corso» di una riga ancora `ESTRATTA` (l'operazione avanza): `aggiornata_il = now()` del database. */
+  abstract rinnovaFinestra(tenantId: string, id: string): Promise<void>
   /**
    * L'ente ha accettato la trasmissione: la riga diventa `TRASMESSA` e, nella stessa transazione, la `TRASMESSA`
    * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`. `null` se la

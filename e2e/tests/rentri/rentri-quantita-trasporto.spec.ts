@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
 import { attendiAbilitato } from '../../utils/attese'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -33,14 +34,19 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 /** Primo FIR legato a RENTRI per cui l'ente propone una delle `operazioni` indicate. */
 async function trovaFirConAzione(
   page: import('@playwright/test').Page,
-  operazioni: string[]
+  operazioni: string[],
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
-  const lista = await page.request.get(`${getApiUrl()}/fir?limit=100`, { headers: bearer })
+  const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
-    const r = await page.request.get(`${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
+  for (const fir of firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )) {
+    const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
       headers: bearer,
     })
     if (!r.ok()) continue
@@ -62,7 +68,7 @@ test.describe('RENTRI — quantita e dati di trasporto del FIR in viaggio', () =
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFirConAzione(page, ['DatiQuantita', 'DatiQuantitaUpdate'])
+    const fir = await trovaFirConAzione(page, ['DatiQuantita', 'DatiQuantitaUpdate'], 'quantita')
     test.skip(
       !fir,
       "Nessun FIR legato a RENTRI per cui l'ente proponga la quantità (fase iniziale o correzione)."
@@ -93,7 +99,7 @@ test.describe('RENTRI — quantita e dati di trasporto del FIR in viaggio', () =
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFirConAzione(page, ['Trasporto', 'TrasportoUpdate'])
+    const fir = await trovaFirConAzione(page, ['Trasporto', 'TrasportoUpdate'], 'trasporto')
     test.skip(
       !fir,
       "Nessun FIR legato a RENTRI per cui l'ente proponga i dati di trasporto (fase iniziale o correzione)."
@@ -130,11 +136,11 @@ test.describe('RENTRI — quantita e dati di trasporto del FIR in viaggio', () =
   }) => {
     await loginAndSaveState(page, context, 'operator')
     const bearer = { Authorization: `Bearer ${await token(page)}` }
-    const lista = await page.request.get(`${getApiUrl()}/fir?limit=100`, { headers: bearer })
+    const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
     const firs = ((await lista.json()).items ?? []) as FirSommario[]
     let candidato: FirSommario | null = null
     for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
-      const r = await page.request.get(`${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
+      const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
         headers: bearer,
       })
       if (!r.ok()) continue

@@ -7,6 +7,7 @@ import {
   getRoleCredentials,
   hasRoleCredentials,
 } from '../../utils/env'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -45,12 +46,18 @@ async function token(page: Page): Promise<string> {
   return t
 }
 
-async function trovaFirConFirmaPartenza(page: Page, bearer: Record<string, string>) {
-  const lista = await page.request.get(`${getApiUrl()}/fir?limit=100`, { headers: bearer })
+async function trovaFirConFirmaPartenza(
+  page: Page,
+  bearer: Record<string, string>,
+  chiave: keyof typeof FIR_PREPARATI
+) {
+  const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as Array<{ id: string; rentriNumeroFir?: string }>
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
-    const r = await page.request.get(`${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
+  for (const fir of firs.filter(
+    f => f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[chiave])
+  )) {
+    const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
       headers: bearer,
     })
     if (!r.ok()) continue
@@ -60,15 +67,20 @@ async function trovaFirConFirmaPartenza(page: Page, bearer: Record<string, strin
   return null
 }
 
-/** Conferma sulla fake tutte le richieste di firma in attesa (come farebbe l'app sul telefono). */
-async function confermaSuTelefono(page: Page): Promise<void> {
+/**
+ * Conferma sulla fake l'ULTIMA richiesta di firma in attesa della credenziale indicata (come farebbe l'app
+ * sul telefono). Solo l'ultima: altre richieste in attesa della stessa credenziale appartengono ad altre
+ * spec (es. «firma in attesa») e non vanno confermate da qui.
+ */
+async function confermaSuTelefono(page: Page, credentialsId: string): Promise<void> {
   const fake = getRentriFakeUrl()
   const { sessioni } = (await (
     await page.request.get(`${fake}/__controllo/ca-rentri/sessioni`)
-  ).json()) as { sessioni: Array<{ handle: string; stato: string }> }
-  for (const s of sessioni.filter(x => x.stato === 'IN_ATTESA')) {
-    await page.request.post(`${fake}/__controllo/ca-rentri/autorizza/${s.handle}`)
-  }
+  ).json()) as { sessioni: Array<{ handle: string; stato: string; credentials_id: string }> }
+  const ultima = sessioni
+    .filter(x => x.stato === 'IN_ATTESA' && x.credentials_id === credentialsId)
+    .pop()
+  if (ultima) await page.request.post(`${fake}/__controllo/ca-rentri/autorizza/${ultima.handle}`)
 }
 
 test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () => {
@@ -96,7 +108,7 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
       'La fake RENTRI non risponde: avviare tools/rentri-fake (E2E_RENTRI_FAKE_URL).'
     )
 
-    const stato = await page.request.get(`${api}/rentri/credential`, { headers: bearer })
+    const stato = await getConRetry(page, `${api}/rentri/credential`, { headers: bearer })
     const credenzialeAzienda = stato.ok()
       ? ((await stato.json()) as { credentialsIdFirmaRemota?: string | null })
       : {}
@@ -105,7 +117,7 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
       "L'azienda di test non ha la credenziale di firma remota RENTRI: non c'e' una credenziale d'azienda con cui confrontare."
     )
 
-    const fir = await trovaFirConFirmaPartenza(page, bearer)
+    const fir = await trovaFirConFirmaPartenza(page, bearer, 'credenzialePersona')
     test.skip(
       !fir,
       "Nessun FIR legato a RENTRI per cui l'ente proponga la firma di partenza (stato Firma*Iniziale)."
@@ -113,14 +125,14 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
 
     // La persona di prova e' l'amministratore stesso: il suo codice fiscale e' quello che la fake deve restituire.
     const emailAdmin = getRoleCredentials('admin')?.email ?? getDevLoginSeedEmail('admin')
-    const utenti = await page.request.get(`${api}/admin/users`, { headers: bearer })
+    const utenti = await getConRetry(page, `${api}/admin/users`, { headers: bearer })
     expect(utenti.ok(), `GET /admin/users ha risposto ${utenti.status()}`).toBeTruthy()
     const persona = ((await utenti.json()) as UtenteAdmin[]).find(u => u.email === emailAdmin)
     test.skip(!persona, "L'utente amministratore di prova non e' fra quelli dell'azienda.")
 
     // Parte pulito: nessuna credenziale personale attiva per questa persona.
     const elenco0 = (await (
-      await page.request.get(`${api}/rentri/credenziali-persona`, { headers: bearer })
+      await getConRetry(page, `${api}/rentri/credenziali-persona`, { headers: bearer })
     ).json()) as { righe: Array<{ id: string; utenteId: string; stato: string }> }
     for (const r of elenco0.righe.filter(x => x.utenteId === persona!.id && x.stato === 'ATTIVA')) {
       await page.request.post(`${api}/rentri/credenziali-persona/${r.id}/revoca`, {
@@ -144,7 +156,7 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
     })
     expect(collega.status(), await collega.text()).toBe(201)
     const credenziale = (await collega.json()) as { id: string; credentialsIdMascherato: string }
-    expect(credenziale.credentialsIdMascherato).toBe('******001')
+    expect(credenziale.credentialsIdMascherato).toBe('******S01')
 
     // Un PIN non entra mai: un campo `pin` e' rifiutato.
     const conPin = await page.request.post(`${api}/rentri/credenziali-persona`, {
@@ -167,7 +179,7 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
     )
 
     // 3. La conferma sul telefono e la ripresa: la fake ha visto firmare il credentials_id PERSONALE.
-    await confermaSuTelefono(page)
+    await confermaSuTelefono(page, CODICE_PERSONALE)
     await detail.firmaRiprendi.click()
     await expect
       .poll(
@@ -183,18 +195,18 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
 
     // 4. Revoca dalla pagina d'ufficio: la riga passa a «Revocata» e «Firmerai con» torna all'azienda.
     await page.goto('/rentri/credenziali-persona')
-    await expect(page.getByTestId(`cp-riga-${credenziale.id}`)).toContainText('******001')
+    await expect(page.getByTestId(`cp-riga-${credenziale.id}`)).toContainText('******S01')
     await page.getByTestId(`cp-revoca-${credenziale.id}`).click()
     await page.getByTestId('cp-conferma').click()
     await expect(page.getByTestId(`cp-stato-${credenziale.id}`)).toContainText('Revocata')
 
     const mia = (await (
-      await page.request.get(`${api}/rentri/credenziali-persona/mia`, { headers: bearer })
+      await getConRetry(page, `${api}/rentri/credenziali-persona/mia`, { headers: bearer })
     ).json()) as { origine: string }
     expect(mia.origine).toBe('AZIENDA')
 
     // 5. La firma successiva (se c'e' un altro FIR da firmare) usa la credenziale dell'azienda, mai la personale.
-    const altro = await trovaFirConFirmaPartenza(page, bearer)
+    const altro = await trovaFirConFirmaPartenza(page, bearer, 'credenzialePersonaSecondo')
     if (altro && altro.id !== fir!.id) {
       const prima = (
         (await (await page.request.get(`${fake}/__controllo/ca-rentri/firme`)).json()) as {
@@ -208,7 +220,7 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
       )
       await detail.firmaPartenza.click()
       await expect(detail.firmaInAttesa).toBeVisible({ timeout: 30_000 })
-      await confermaSuTelefono(page)
+      await confermaSuTelefono(page, credenzialeAzienda.credentialsIdFirmaRemota!)
       await detail.firmaRiprendi.click()
       await expect
         .poll(

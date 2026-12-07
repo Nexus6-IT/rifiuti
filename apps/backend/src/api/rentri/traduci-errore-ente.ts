@@ -1,4 +1,5 @@
 import { BadRequestException, HttpException, ServiceUnavailableException } from '@nestjs/common'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Codici di errore di rete (Node e axios) che indicano un ente irraggiungibile o lento. */
 const CODICI_RETE: ReadonlySet<string> = new Set([
@@ -14,7 +15,8 @@ const CODICI_RETE: ReadonlySet<string> = new Set([
   'ERR_NETWORK',
 ])
 
-const PREFISSO_POLLING_ESAURITO = 'Superato il numero massimo di tentativi'
+/** Ripiego per un errore ricostruito altrove (il testo dei client e' quello di `PollingNonConclusoError`). */
+const PREFISSO_POLLING_ESAURITO = PollingNonConclusoError.PREFISSO
 
 /**
  * Traduce un errore NON di dominio arrivato dal client RENTRI (FIR in viaggio): 503 se l'ente e' in difficolta' (5xx
@@ -36,12 +38,13 @@ export function traduciErroreEnte(error: unknown): Error {
   const status = statusDiretto ?? statusRisposta
   const messaggio = String(e?.message ?? '')
   // Niente ricerca di "timeout" nel testo: un nostro errore con quella parola non e' un guasto dell'ente.
-  // I timeout veri arrivano con un codice di rete; il polling esaurito e' l'unico errore nostro riconosciuto, per
-  // prefisso esatto del messaggio (lo lanciano i client RENTRI come Error semplice).
+  // I timeout veri arrivano con un codice di rete; il polling esaurito e' l'unico errore nostro riconosciuto: per
+  // tipo (`PollingNonConclusoError`) e, come ripiego, per prefisso del messaggio.
   const inDifficolta =
     (status !== null && (status >= 500 || status === 423 || status === 429)) ||
     (status === null &&
-      ((typeof e?.code === 'string' && CODICI_RETE.has(e.code)) ||
+      (error instanceof PollingNonConclusoError ||
+        (typeof e?.code === 'string' && CODICI_RETE.has(e.code)) ||
         messaggio.startsWith(PREFISSO_POLLING_ESAURITO)))
   if (inDifficolta) {
     return new ServiceUnavailableException(

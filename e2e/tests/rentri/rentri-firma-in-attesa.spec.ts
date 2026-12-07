@@ -1,6 +1,12 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
+import {
+  FIR_PREPARATI,
+  numeroFirPreparato,
+  trovaFirPreparato,
+  getConRetry,
+} from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -35,14 +41,19 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 /** Primo FIR legato a RENTRI con una sessione di firma aperta (e non scaduta, se richiesto). */
 async function trovaFirConFirmaInAttesa(
   page: import('@playwright/test').Page,
-  scaduta: boolean
+  scaduta: boolean,
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
-  const lista = await page.request.get(`${getApiUrl()}/fir?limit=100`, { headers: bearer })
+  const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
-    const r = await page.request.get(`${getApiUrl()}/rentri/fir/${fir.id}/firme/in-attesa`, {
+  for (const fir of firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )) {
+    const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/firme/in-attesa`, {
       headers: bearer,
     })
     if (!r.ok()) continue
@@ -59,28 +70,47 @@ test.describe('RENTRI — firma in attesa: banner, ripresa e annullamento della 
     page,
     context,
   }) => {
+    // La richiesta di firma scade dopo pochi minuti: va fatta partire ORA (la preparazione dei dati puo'
+    // precedere questa spec di molto) e la risposta arriva dopo il polling dell'ente (decine di secondi).
+    test.setTimeout(120_000)
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFirConFirmaInAttesa(page, false)
+    const preparato = await trovaFirPreparato(page, 'firmaInAttesa')
     test.skip(
-      !fir,
-      'Nessun FIR legato a RENTRI con una firma in attesa di conferma: serve un FIR su cui sia partita ' +
-        'una firma remota non ancora confermata (es. «Accetta il carico» sulla fake senza confermare).'
+      !preparato,
+      "Il formulario preparato per questa spec non c'e' (e2e/scripts/prepara-rentri.ts non e' stato eseguito)."
     )
+    const avvio = await page.request.post(
+      `${getApiUrl()}/rentri/fir/${preparato!.id}/firma-partenza`,
+      {
+        headers: { Authorization: `Bearer ${await token(page)}` },
+        data: {},
+        timeout: 90_000,
+      }
+    )
+    expect(
+      avvio.ok(),
+      `firma-partenza ha risposto ${avvio.status()}: ${await avvio.text()}`
+    ).toBeTruthy()
+    const fir = await trovaFirConFirmaInAttesa(page, false, 'firmaInAttesa')
+    test.skip(!fir, 'La richiesta di firma appena avviata non risulta in attesa di conferma.')
 
     const detail = new FirDetailPage(page)
     await detail.goto(fir!.id)
     await detail.expectLoaded()
 
     await expect(detail.firmaInAttesa).toBeVisible()
+    // «tua» se la firma e' dell'utente; senza («della conferma ... con la credenziale dell'azienda» o della
+    // persona collegata) se il firmatario e' un altro: il testo dipende dal firmatario della sessione.
     await expect(detail.firmaInAttesa).toContainText(
-      "In attesa della tua conferma sull'app RENTRI FIR Digitale"
+      /In attesa della (tua )?conferma[\s\S]*sull'app RENTRI FIR Digitale/
     )
     await expect(detail.firmaRiprendi).toBeVisible()
     await expect(detail.firmaAnnullaRichiesta).toBeVisible()
 
     // «Ho confermato, controlla» senza aver confermato sul telefono: un messaggio, il banner resta.
     await detail.firmaRiprendi.click()
-    await expect(page.getByText(/firma non ancora confermata/i)).toBeVisible({ timeout: 15_000 })
+    // Il controllo passa dal polling verso l'ente (qui ~20 s): il pulsante resta disabilitato fino alla risposta.
+    await expect(page.getByText(/firma non ancora confermata/i)).toBeVisible({ timeout: 60_000 })
     await expect(detail.firmaInAttesa).toBeVisible()
   })
 
@@ -92,8 +122,9 @@ test.describe('RENTRI — firma in attesa: banner, ripresa e annullamento della 
       currentTargetIsProduction(),
       "Il reset cancella dati sull'ente: mai contro produzione."
     )
+    test.setTimeout(120_000)
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFirConFirmaInAttesa(page, false)
+    const fir = await trovaFirConFirmaInAttesa(page, false, 'firmaInAttesa')
     test.skip(!fir, 'Nessun FIR legato a RENTRI con una firma in attesa di conferma.')
 
     const detail = new FirDetailPage(page)
@@ -104,7 +135,7 @@ test.describe('RENTRI — firma in attesa: banner, ripresa e annullamento della 
     await detail.firmaAnnullaRichiesta.click()
     await page.getByRole('button', { name: 'Annulla la richiesta' }).last().click()
 
-    await expect(page.getByText(/richiesta annullata/i)).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(/richiesta annullata/i)).toBeVisible({ timeout: 60_000 })
     await expect(detail.firmaInAttesa).toBeHidden()
   })
 

@@ -342,6 +342,32 @@ describe('Pezzo I12a T1-T2: catalogo addebiti — Postgres reale, ruolo wasteflo
       expect(await conteggiCodici(az)).toEqual(prima)
     })
 
+    it('un codice IVA o una codifica DISATTIVATI non bloccano: --verifica li segnala come avviso', async () => {
+      const az = await azienda()
+      await owner.codiceIva.updateMany({
+        where: { tenantId: az.tenantId, codice: '22' },
+        data: { attivo: false },
+      })
+      await owner.codificaAddebito.updateMany({
+        where: { tenantId: az.tenantId, genere: 'GRUPPO', codice: '001' },
+        data: { attiva: false },
+      })
+      const p = await pacchettoPer(az)
+      const v = await carica(az, p, '--verifica')
+      expect(v.codice).toBe(0)
+      expect(v.out.join('\n')).toContain('avviso.CODICE_IVA_O_CODIFICA_DISATTIVATA: 2')
+      expect(v.err.join('\n')).not.toContain('BLOCCANTE')
+      // l'avviso non impedisce il caricamento
+      expect((await carica(az, p)).codice).toBe(0)
+      expect(await addebitiDi(az)).toHaveLength(3)
+    })
+
+    it('con codici tutti attivi nessun avviso', async () => {
+      const az = await azienda()
+      const v = await carica(az, await pacchettoPer(az), '--verifica')
+      expect(v.out.join('\n')).not.toContain('CODICE_IVA_O_CODIFICA_DISATTIVATA')
+    })
+
     it('anche saltando la verifica il blocco FALLISCE con un errore chiaro e non scrive nulla', async () => {
       const az = await azienda({ senzaIva10: true })
       const p = await pacchettoPer(az)

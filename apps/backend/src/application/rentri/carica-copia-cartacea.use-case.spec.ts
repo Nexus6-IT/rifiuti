@@ -4,6 +4,7 @@ import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilien
 import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
 import { CopieCartaceeRentriInMemoria } from './copie-cartacee-rentri.in-memoria'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Unitario di `CaricaCopiaCartaceaUseCase` (FIR in viaggio P11): ente e archivi simulati, nessuna rete. */
 describe('CaricaCopiaCartaceaUseCase', () => {
@@ -327,7 +328,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
     it('polling non concluso: errore chiaro, riga provvisoria', async () => {
       const { uc, cartacee } = costruisci(fir(), {
-        esito: new Error('Superato il numero massimo di tentativi (2) in attesa'),
+        esito: new PollingNonConclusoError('(2) in attesa'),
       })
       await expect(uc.execute(comando())).rejects.toMatchObject({
         metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
@@ -417,6 +418,101 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(esito.copia.identificativoEnte).toBe('gia-1')
       expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
       expect(cartacee.righe).toHaveLength(1)
+    })
+
+    it('seconda scansione dall esito incerto con un altra copia gia registrata: nessun secondo POST', async () => {
+      const { uc, client, cartacee } = costruisci(fir(), {
+        avvio: Object.assign(new Error('Bad Gateway'), { status: 502 }),
+      })
+      // Una copia vera, registrata prima (contenuto diverso).
+      await cartacee.registra(TENANT, {
+        firId: null,
+        numeroFir: NUMERO,
+        verso: 'CARICATA',
+        ruolo: 'TRASPORTATORE',
+        stato: 'CARICATA',
+        identificativoEnte: 'vera-0',
+        numIscrSito: SITO,
+        nomeFile: 'altra.pdf',
+        mime: 'application/pdf',
+        dimensioneByte: 3,
+        sha256: 'b'.repeat(64),
+        dataEmissione: new Date('2026-11-20T00:00:00Z'),
+        caricataIl: new Date(),
+      } as any)
+      await expect(uc.execute(comando())).rejects.toMatchObject({ status: 502 })
+      client.elencaCopieCartaceeCaricate.mockResolvedValue({
+        risultati: [
+          { identificativo: 'vera-0', numero_fir: NUMERO, data_emissione: '2026-11-20T00:00:00Z' },
+          { identificativo: 'vero-1', numero_fir: NUMERO, data_emissione: '2026-11-20T00:00:00Z' },
+        ],
+        paging: {},
+      })
+      const esito = await uc.execute(comando())
+      // Adotta quella dell'ente non ancora registrata, scartando la nostra gia' registrata.
+      expect(esito).toMatchObject({ giaPresente: true, copia: { identificativoEnte: 'vero-1' } })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+    })
+
+    it('l ente restituisce il numero FIR con separatori: la copia si aggancia comunque', async () => {
+      const { uc, client } = costruisci(fir(), {
+        elenco: [
+          {
+            identificativo: 'con-sep',
+            numero_fir: 'BCDFG 000001-BC',
+            data_emissione: '2026-11-20T00:00:00Z',
+          },
+        ],
+      })
+      const esito = await uc.execute(comando())
+      expect(esito).toMatchObject({ giaPresente: true, copia: { identificativoEnte: 'con-sep' } })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('con un tentativo incerto non adotta una copia caricata prima di lui (dal portale)', async () => {
+      const { uc, client } = costruisci(fir(), {
+        avvio: Object.assign(new Error('Bad Gateway'), { status: 502 }),
+      })
+      await expect(uc.execute(comando())).rejects.toMatchObject({ status: 502 })
+      client.elencaCopieCartaceeCaricate.mockResolvedValue({
+        risultati: [
+          {
+            identificativo: 'del-portale',
+            numero_fir: NUMERO,
+            data_emissione: '2026-11-20T00:00:00Z',
+            data_caricamento: '2020-01-01T00:00:00Z',
+          },
+        ],
+        paging: {},
+      })
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
+      })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+    })
+
+    it('copia trovata dall ente con un altro produttore: non adottata', async () => {
+      const { uc, client } = costruisci(fir(), {
+        elenco: [
+          {
+            identificativo: 'altrui',
+            numero_fir: NUMERO,
+            data_emissione: '2026-11-20T00:00:00Z',
+            produttore: { codice_fiscale: '99999999999' },
+          },
+        ],
+      })
+      const esito = await uc.execute(comando())
+      expect(esito.giaPresente).toBe(false)
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+    })
+
+    it('un numero FIR con separatori aggancia il FIR locale e si registra normalizzato', async () => {
+      const { uc, firRepo, client, cartacee } = costruisci(fir())
+      await uc.execute(comando({ numeroFir: 'bcdfg 000001-bc' }))
+      expect(firRepo.findByRentriNumeroFir).toHaveBeenCalledWith(TENANT, NUMERO)
+      expect(client.caricaCopiaCartacea.mock.calls[0][1]).toMatchObject({ numero_fir: NUMERO })
+      expect(cartacee.righe[0].numeroFir).toBe(NUMERO)
     })
 
     it('senza identificativo e senza copia fra quelle caricate: errore, nessuna riga', async () => {

@@ -317,7 +317,14 @@ export interface CredenzialeFirma {
   nomeCognome: string
   /** Valori dell'enum `Stato` di ca-rentri.yaml. */
   stato: string
-  siti: Array<{ num_iscr_sito?: string; nome?: string; indirizzo?: string; civico?: string; comune_id?: string; provincia_id?: string }>
+  siti: Array<{
+    num_iscr_sito?: string
+    nome?: string
+    indirizzo?: string
+    civico?: string
+    comune_id?: string
+    provincia_id?: string
+  }>
   abbinataSoloSoggetto: boolean
 }
 
@@ -740,7 +747,8 @@ export class Archivio {
    */
   creaTransazione(
     richiestaCreazione?: Record<string, unknown>,
-    contestoOperazione?: Transazione['contestoOperazione']
+    contestoOperazione?: Transazione['contestoOperazione'],
+    esitoAutomatico?: unknown
   ): string {
     const id = randomUUID()
     this.transazioni.set(id, {
@@ -749,7 +757,33 @@ export class Archivio {
       richiestaCreazione,
       contestoOperazione,
     })
+    // «Ente automatico»: solo per la CI end-to-end, dove nessun test conclude a mano le transazioni.
+    // Le CREAZIONI (`richiestaCreazione`) restano sempre manuali: il loro esito porta il numero del FIR.
+    if (this.completamentoAutomatico && !richiestaCreazione) {
+      this.completaTransazione(id, {
+        esito: esitoAutomatico ?? {},
+        validazione: [],
+        errore: false,
+      })
+    }
     return id
+  }
+
+  /**
+   * Se attivo, le transazioni delle OPERAZIONI su un formulario esistente (hash, firma, quantita',
+   * trasporto, annullamento, ...) si concludono da sole con esito positivo, come farebbe l'ente senza
+   * guasti. Default spento: la fake non decide da sola l'esito di una scrittura (i test di conformita'
+   * lo concludono dal canale di controllo). Lo accende la CI e2e (`RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO=1`
+   * all'avvio, oppure `POST /__controllo/completamento-automatico`).
+   */
+  completamentoAutomatico = process.env.RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO === '1'
+
+  private contatoreAllegatiAutomatici = 0
+
+  /** Identificativo intero dell'allegato per l'ente automatico (progressivo di processo). */
+  prossimoAllegatoIdAutomatico(): number {
+    this.contatoreAllegatiAutomatici += 1
+    return this.contatoreAllegatiAutomatici
   }
 
   leggiTransazione(id: string): Transazione | undefined {

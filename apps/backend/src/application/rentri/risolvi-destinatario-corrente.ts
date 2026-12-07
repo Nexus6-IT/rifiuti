@@ -5,7 +5,11 @@ import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RENTRIApiClient } from '../../infrastructure/rentri/rentri-api.client'
 import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
 import { IDestinatariSuccessiviRepository } from './destinatari-successivi.port'
-import { aziendaEDestinatarioCorrente, identificativiTenant } from './soggetto-tenant-rentri'
+import {
+  aziendaEDestinatarioCorrente,
+  identificativiTenant,
+  soggettoCoincide,
+} from './soggetto-tenant-rentri'
 
 /**
  * Dice se l'azienda e' il destinatario CORRENTE del formulario (FIR in viaggio P10, dopo un nuovo destinatario P8).
@@ -31,6 +35,29 @@ export class RisolviDestinatarioCorrente {
   async aziendaEDestinatarioLocale(fir: FIR, tenantId: string): Promise<boolean> {
     const identificativi = await identificativiTenant(this.prisma, tenantId)
     return aziendaEDestinatarioCorrente(identificativi, fir, this.successivi)
+  }
+
+  /**
+   * Deduzione locale per la LETTURA del dettaglio (mai l'ente): `true` se l'azienda e' il destinatario corrente noto
+   * in locale, oppure se NON coincide con nessun altro soggetto noto del FIR (produttore, trasportatori, destinatario
+   * di partenza): puo' essere un destinatario successivo di un altro tenant, che non ha righe locali. In quel caso
+   * il pulsante «Restituisci la copia» e' visibile e all'azione decide l'ente (`aziendaEDestinatario`).
+   * Senza identificativi dell'azienda non si deduce nulla.
+   */
+  async aziendaPuoEssereDestinatario(fir: FIR, tenantId: string): Promise<boolean> {
+    const identificativi = await identificativiTenant(this.prisma, tenantId)
+    if (await aziendaEDestinatarioCorrente(identificativi, fir, this.successivi)) return true
+    if (identificativi.length === 0) return false
+    const altri = [
+      fir.produttore,
+      fir.trasportatore,
+      fir.destinatario,
+      ...fir.trasportatoriAggiuntivi,
+    ]
+    const coincideConAltro = altri.some(
+      parte => !!parte && soggettoCoincide(identificativi, parte.codiceFiscale, parte.partitaIva)
+    )
+    return !coincideConAltro
   }
 
   async aziendaEDestinatario(fir: FIR, tenantId: string): Promise<boolean> {

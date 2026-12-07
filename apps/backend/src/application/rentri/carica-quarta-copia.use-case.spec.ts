@@ -6,6 +6,7 @@ import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Unitario di `CaricaQuartaCopiaUseCase` (FIR in viaggio P10): ente e archivi simulati, nessuna rete. */
 describe('CaricaQuartaCopiaUseCase', () => {
@@ -242,6 +243,8 @@ describe('CaricaQuartaCopiaUseCase', () => {
     const esito = await uc.execute(cmd(f))
     expect(esito.giaPresente).toBe(true)
     expect(copie.righe[0].identificativoEnte).toBe('gia-su-ente')
+    // La copia c'era gia' presso l'ente: non si sa quale xFIR contenga, quindi niente sha dell'xFIR corrente.
+    expect(copie.righe[0].xfirSha256).toBeNull()
   })
 
   it('senza unita locale: 409 UNITA_LOCALE_MANCANTE', async () => {
@@ -341,7 +344,7 @@ describe('CaricaQuartaCopiaUseCase', () => {
   it('polling non concluso: 409 COPIA_ELABORAZIONE_NON_CONCLUSA, nulla registrato', async () => {
     const f = fir()
     const { uc, copie } = costruisci(f, {
-      esito: new Error('Superato il numero massimo di tentativi (2) in attesa dell esito'),
+      esito: new PollingNonConclusoError('(2) in attesa'),
     })
     await expect(uc.execute(cmd(f))).rejects.toMatchObject({
       metadata: { rule: 'COPIA_ELABORAZIONE_NON_CONCLUSA' },

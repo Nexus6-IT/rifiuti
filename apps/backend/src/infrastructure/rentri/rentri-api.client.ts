@@ -1195,7 +1195,7 @@ export class RENTRIApiClient {
     const cert = risposta.data?.cert
     const stato = cert?.status
     if (stato !== undefined && stato !== null && stato !== 'Valid') {
-      throw new Error(`Il certificato di firma remota non è valido (stato: ${stato})`)
+      throw new CertificatoFirmaRemotaNonValidoError(stato)
     }
 
     const certificato = cert?.certificates?.[0]
@@ -1962,6 +1962,17 @@ export class TrasmissioneRentriIncertaError extends Error {
             : `RENTRI ha risposto alla ${oggetto} senza transazione_id: esito della trasmissione incerto`
     )
     this.name = 'TrasmissioneRentriIncertaError'
+  }
+}
+
+/**
+ * Il certificato della credenziale di firma remota non e' valido (`credentials/info` con `cert.status` diverso da
+ * `Valid`: Expired, Revoked, Suspended). Tipizzato perche' il chiamante lo distingue senza confrontare il testo.
+ */
+export class CertificatoFirmaRemotaNonValidoError extends Error {
+  constructor(readonly statoCertificato: string) {
+    super(`Il certificato di firma remota non è valido (stato: ${statoCertificato})`)
+    this.name = 'CertificatoFirmaRemotaNonValidoError'
   }
 }
 

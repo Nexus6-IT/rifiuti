@@ -1,6 +1,7 @@
 import { LoggerService } from '../../core/logger/logger.service'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { IXfirRentriRepository } from './xfir-rentri.port'
+import { ILimiteRitentativiXfir, LimiteRitentativiXfirInMemoria } from './limite-ritentativi-xfir'
 
 /**
  * Stati del formulario con cui il ciclo di vita si chiude presso l'ente: l'xFIR e' completo di tutte le firme.
@@ -32,13 +33,12 @@ export class ArchiviaXfirAEsitoFinale {
     private readonly scarica: ScaricaXfirUseCase,
     private readonly archivio: IXfirRentriRepository,
     private readonly logger: LoggerService,
-    private readonly pausaRitentativoMs: number = PAUSA_RITENTATIVO_XFIR_MS
+    private readonly pausaRitentativoMs: number = PAUSA_RITENTATIVO_XFIR_MS,
+    /** Limite dei ritentativi: in produzione su Redis (condiviso fra istanze e riavvii), di norma in memoria nei test. */
+    private readonly limite: ILimiteRitentativiXfir = new LimiteRitentativiXfirInMemoria()
   ) {
     this.logger.setContext('ArchiviaXfirAEsitoFinale')
   }
-
-  /** Ultimo ritentativo per FIR (solo in memoria: al riavvio si riparte, al piu' un tentativo in piu'). */
-  private readonly ultimoRitentativo = new Map<string, number>()
 
   /**
    * Lancia {@link dopoCambioStato} SENZA attenderlo: chi chiama risponde subito. Non lancia mai e non logga dati
@@ -66,14 +66,16 @@ export class ArchiviaXfirAEsitoFinale {
     if (!haEsitoFinale(statoDopo)) return
     try {
       if (statoPrima === statoDopo) {
-        const chiave = `${fir.tenantId}:${fir.id}`
-        const adesso = Date.now()
-        const ultimo = this.ultimoRitentativo.get(chiave)
-        if (ultimo !== undefined && adesso - ultimo < this.pausaRitentativoMs) return
-        if (await this.archivio.haVersioneConStato(fir.tenantId, fir.id, [...STATI_FINALI])) return
-        this.ultimoRitentativo.set(chiave, adesso)
+        if (!(await this.limite.provaAcquisire(fir.tenantId, fir.id, this.pausaRitentativoMs)))
+          return
+        if (await this.archivio.haVersioneConStato(fir.tenantId, fir.id, [...STATI_FINALI])) {
+          await this.limite.rilascia(fir.tenantId, fir.id)
+          return
+        }
       }
       await this.scarica.execute({ firId: fir.id, tenantId: fir.tenantId, origine: 'AUTOMATICO' })
+      // Scaricato: la voce non serve piu' (e non si accumula).
+      await this.limite.rilascia(fir.tenantId, fir.id)
     } catch (errore) {
       this.logger.warn(
         "Download automatico dell'xFIR all'esito finale non riuscito: si potra' scaricare a mano",

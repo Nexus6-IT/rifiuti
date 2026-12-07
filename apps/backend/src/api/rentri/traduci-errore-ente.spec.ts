@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common'
 import { traduciErroreEnte } from './traduci-errore-ente'
+import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 describe('traduciErroreEnte', () => {
   it.each([[500], [503], [423], [429]])('lo stato %i dell’ente diventa 503', status => {
@@ -24,6 +25,12 @@ describe('traduciErroreEnte', () => {
     expect(
       traduciErroreEnte(new Error('Superato il numero massimo di tentativi (3)'))
     ).toBeInstanceOf(ServiceUnavailableException)
+  })
+
+  it('PollingNonConclusoError diventa 503 per tipo, qualunque sia il testo', () => {
+    const e = new PollingNonConclusoError('verso /x')
+    e.message = 'testo diverso'
+    expect(traduciErroreEnte(e)).toBeInstanceOf(ServiceUnavailableException)
   })
 
   it.each([

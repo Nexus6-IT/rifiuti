@@ -38,7 +38,7 @@ const chiaveCodifica = (genere: GenereCodificaMappa, codice: string): string =>
   `${genere}|${codice}`
 
 /** Codici distinti usati dal blocco, per genere. */
-function codiciUsati(righe: readonly RecordAddebito[]) {
+export function codiciUsati(righe: readonly RecordAddebito[]) {
   const iva = new Set<string>()
   const per: Record<GenereCodificaMappa, Set<string>> = {
     GRUPPO: new Set(),

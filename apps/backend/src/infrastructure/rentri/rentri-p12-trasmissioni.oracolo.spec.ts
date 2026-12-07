@@ -316,7 +316,11 @@ describe('trasmissione dei dati dei FIR pericolosi — contro la fake RENTRI (in
     const { firDest, trasmetti, annulla, trasmissioni, client } = ambiente()
     const { trasmissione } = await trasmetti.execute({ firId: firDest.id, tenantId: T_DEST })
 
-    const esito = await annulla.execute({ trasmissioneId: trasmissione.id, tenantId: T_DEST })
+    const esito = await annulla.execute({
+      trasmissioneId: trasmissione.id,
+      tenantId: T_DEST,
+      ruolo: 'ADMIN',
+    })
     expect(esito.trasmissione.stato).toBe('ANNULLATA')
     expect(esito.giaAnnullataPressoEnte).toBe(false)
     expect(
@@ -329,12 +333,16 @@ describe('trasmissione dei dati dei FIR pericolosi — contro la fake RENTRI (in
     const riga = trasmissioni.righe[0]
     riga.stato = 'TRASMESSA'
     riga.annullataIl = null
-    const di_nuovo = await annulla.execute({ trasmissioneId: trasmissione.id, tenantId: T_DEST })
+    const di_nuovo = await annulla.execute({
+      trasmissioneId: trasmissione.id,
+      tenantId: T_DEST,
+      ruolo: 'ADMIN',
+    })
     expect(di_nuovo).toMatchObject({ giaAnnullataPressoEnte: true })
     expect(di_nuovo.trasmissione.stato).toBe('ANNULLATA')
   })
 
-  it('xFIR che l ente non accetta per l estrazione: nessuna trasmissione e nessuna riga', async () => {
+  it('xFIR che l ente non accetta per l estrazione: nessuna trasmissione, il tentativo resta come ERRORE', async () => {
     await semina()
     const { firDest, trasmetti, trasmissioni, xfirArchivio } = ambiente()
     // Archivio con un contenuto che non e' un container valido: l'ente risponde con errore di validazione.
@@ -350,7 +358,8 @@ describe('trasmissione dei dati dei FIR pericolosi — contro la fake RENTRI (in
     await expect(trasmetti.execute({ firId: firDest.id, tenantId: T_DEST })).rejects.toMatchObject({
       metadata: { rule: 'TRASMISSIONE_ESTRAZIONE_RIFIUTATA' },
     })
-    expect(trasmissioni.righe).toHaveLength(0)
+    // Il tentativo resta tracciato come ERRORE (riga riservata prima dell'estrazione) e non blocca il prossimo invio.
+    expect(trasmissioni.righe.map(r => r.stato)).toEqual(['ERRORE'])
   })
 
   it('FIR non pericoloso o non accettato: rifiutato in locale, l ente non vede nulla', async () => {

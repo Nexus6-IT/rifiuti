@@ -52,6 +52,10 @@
 -- va al solo ruolo applicativo (stesso schema della sonda della fatturazione, piu' sotto).
 -- `annullamenti_lotto_import` (import I10): la traccia dell'annullamento di un lotto la scrive solo la funzione
 -- `annulla_lotto_import` (SECURITY DEFINER, col proprietario): i due ruoli la leggono soltanto (`v_sola_lettura`).
+-- Chiave legata al proprietario (I9, I10): i flag `app.sblocco_import` e `app.annullamento_import` aprono i trigger solo se
+-- chi scrive e' il proprietario della funzione SECURITY DEFINER corrispondente (`sblocco_importati_consentito`,
+-- `annullamento_import_consentito`): il ruolo applicativo puo' impostare un flag a mano ma non diventa il proprietario.
+-- Le due funzioni azzerano il flag dell'altra all'ingresso (migration `20261206100100`): nessuna eredita il flag altrui.
 -- I dati legali importati (movimenti, FIR, giacenze iniziali) non si cancellano con un DELETE diretto neppure col GRANT
 -- (trigger `<tabella>_importato_no_delete`): si cancellano solo annullando il lotto. Le anagrafiche importate no.
 -- TABELLE IN SOLO INSERIMENTO (pese, Fase 4 pezzo 8a; `letture_pesa` dal pezzo 8b): `v_solo_inserimento`

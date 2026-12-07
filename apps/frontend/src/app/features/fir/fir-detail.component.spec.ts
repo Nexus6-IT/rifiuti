@@ -1865,6 +1865,67 @@ describe('FirDetailComponent', () => {
       })
     })
 
+    describe('2.5: errori Blob e ruolo AUTISTA', () => {
+      const attendi = async (cond: () => boolean): Promise<void> => {
+        for (let i = 0; i < 50 && !cond(); i++) await new Promise(r => setTimeout(r, 10))
+      }
+
+      it('un 409 del download archiviato (corpo Blob) mostra il messaggio vero del backend', async () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        const add = spyOn(fixture.debugElement.injector.get(MessageService), 'add')
+        rentriFirLifecycleService.scaricaXfirArchiviato.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: new Blob([JSON.stringify({ message: 'La versione non e piu disponibile' })], {
+              type: 'application/json',
+            }),
+          }))
+        )
+        component.scaricaXfirArchiviato(firLegatoRentri, {
+          id: 'x1',
+          nomeFile: null,
+        } as any)
+        await attendi(() => add.calls.count() > 0)
+        expect(add).toHaveBeenCalledWith(
+          jasmine.objectContaining({
+            severity: 'error',
+            detail: 'La versione non e piu disponibile',
+          })
+        )
+      })
+
+      it('un corpo Blob che non e JSON ripiega sul messaggio generico', async () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        const add = spyOn(fixture.debugElement.injector.get(MessageService), 'add')
+        rentriFirLifecycleService.scaricaXfirArchiviato.and.returnValue(
+          throwError(() => ({ status: 500, error: new Blob(['<html>boom</html>']) }))
+        )
+        component.scaricaXfirArchiviato(firLegatoRentri, { id: 'x1', nomeFile: null } as any)
+        await attendi(() => add.calls.count() > 0)
+        expect(add).toHaveBeenCalledWith(
+          jasmine.objectContaining({ detail: "Errore nello scaricamento dell'xFIR archiviato" })
+        )
+      })
+
+      it('l AUTISTA non carica ne le versioni xFIR ne le copie', () => {
+        setup({ role: 'AUTISTA' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        expect(rentriFirLifecycleService.xfirVersioni).not.toHaveBeenCalled()
+      })
+
+      it('il VIEWER le carica ancora', () => {
+        setup({ role: 'VIEWER' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        expect(rentriFirLifecycleService.xfirVersioni).toHaveBeenCalledWith('fir-1')
+      })
+    })
+
     it("'Aggiorna lo stato' chiama /azioni ESPLICITAMENTE (azione utente) e ricarica il FIR", () => {
       setup({ role: 'OPERATOR' })
       firService.getFIRById.and.returnValue(of(firLegatoRentri))

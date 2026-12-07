@@ -10,11 +10,35 @@ import {
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
   PaginaTrasmissioni,
+  SOGLIA_TRASMISSIONE_INTERROTTA_MS,
   TrasmissioneRentri,
 } from './trasmissioni-rentri.port'
 
+/** Una trasmissione come la mostra l'interfaccia: `interrotta` per le righe `ESTRATTA` rimaste orfane. */
+export type TrasmissioneLetta = TrasmissioneRentri & { interrotta: boolean }
+
+/**
+ * Una riga `ESTRATTA` piu' vecchia di 24 ore e' un tentativo interrotto (processo caduto, richiesta persa): non e'
+ * «avviata il ...» ma da ritrasmettere.
+ */
+export function conInterruzione(
+  t: TrasmissioneRentri,
+  adesso: Date = new Date()
+): TrasmissioneLetta {
+  return {
+    ...t,
+    interrotta:
+      t.stato === 'ESTRATTA' &&
+      adesso.getTime() - t.creataIl.getTime() > SOGLIA_TRASMISSIONE_INTERROTTA_MS,
+  }
+}
+
+export interface PaginaTrasmissioniLette extends Omit<PaginaTrasmissioni, 'righe'> {
+  righe: TrasmissioneLetta[]
+}
+
 export interface TrasmissioniDelFir {
-  trasmissioni: TrasmissioneRentri[]
+  trasmissioni: TrasmissioneLetta[]
   /** `true` se il rifiuto del FIR e' pericoloso (EER con asterisco o HP): solo questi si trasmettono. */
   pericoloso: boolean
   /** `true` se l'azienda puo' trasmettere ora: FIR pericoloso, legato, in stato finale, non bloccato, soggetto del FIR. */
@@ -79,7 +103,7 @@ export class LeggiTrasmissioniFirUseCase {
       puoTrasmetterePerConto = primo
     }
     return {
-      trasmissioni,
+      trasmissioni: trasmissioni.map(t => conInterruzione(t)),
       pericoloso,
       puoTrasmettere,
       puoTrasmetterePerConto,
@@ -87,7 +111,8 @@ export class LeggiTrasmissioniFirUseCase {
     }
   }
 
-  async elenca(tenantId: string, filtri: FiltriTrasmissioni): Promise<PaginaTrasmissioni> {
-    return this.trasmissioni.elenca(tenantId, filtri)
+  async elenca(tenantId: string, filtri: FiltriTrasmissioni): Promise<PaginaTrasmissioniLette> {
+    const pagina = await this.trasmissioni.elenca(tenantId, filtri)
+    return { ...pagina, righe: pagina.righe.map(t => conInterruzione(t)) }
   }
 }

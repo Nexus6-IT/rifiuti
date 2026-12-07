@@ -78,6 +78,11 @@ export async function leggiDestinazione(
     movimenti,
     giacenzeRighe,
     fir,
+    addebiti,
+    clienti,
+    contratti,
+    elenchi,
+    righeAddebito,
   ] = await Promise.all([
     tx.ditta.count({ where: dove }),
     tx.sedeDitta.count({ where: dove }),
@@ -91,6 +96,11 @@ export async function leggiDestinazione(
       select: { registroId: true, cerCode: true, statoFisico: true, quantita: true, unita: true },
     }),
     tx.fIR.count({ where: dove }),
+    tx.addebito.count({ where: dove }),
+    tx.cliente.count({ where: dove }),
+    tx.contrattoCliente.count({ where: dove }),
+    tx.elencoAddebiti.count({ where: dove }),
+    tx.rigaAddebito.count({ where: dove }),
   ])
 
   const giacenze: GiacenzaDestinazione[] = giacenzeRighe.map(g => {
@@ -124,7 +134,7 @@ export async function leggiDestinazione(
         m3: unknown
       }>
     >`
-    SELECT EXTRACT(YEAR FROM (movement_date AT TIME ZONE 'Europe/Rome'))::int AS anno,
+    SELECT EXTRACT(YEAR FROM ((movement_date AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Rome'))::int AS anno,
            cer_code AS cer, type::text AS verso, count(*) AS n,
            COALESCE(sum(CASE UPPER(TRIM(unit)) WHEN 'KG' THEN quantity WHEN 'T' THEN quantity * 1000 END), 0) AS kg,
            COALESCE(sum(CASE UPPER(TRIM(unit)) WHEN 'M3' THEN quantity END), 0) AS m3
@@ -222,6 +232,11 @@ export async function leggiDestinazione(
       WasteMovement: movimenti,
       GiacenzaIniziale: giacenzeRighe.length,
       FIR: fir,
+      Addebito: addebiti,
+      Cliente: clienti,
+      ContrattoCliente: contratti,
+      ElencoAddebiti: elenchi,
+      RigaAddebito: righeAddebito,
     },
     movimentiPerVerso,
     totali,

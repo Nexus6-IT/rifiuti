@@ -944,8 +944,11 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
       'addebiti_tenant_id_codice_iva_id_idx',
       'addebiti_tenant_id_codice_key',
       'addebiti_tenant_import_legacy_key',
+      'addebiti_tenant_lotto_import_idx',
       'elenchi_addebiti_tenant_import_legacy_key',
+      'elenchi_addebiti_tenant_lotto_import_idx',
       'righe_addebito_tenant_import_legacy_key',
+      'righe_addebito_tenant_lotto_import_idx',
       'addebiti_tenant_id_gruppo_id_idx',
       'addebiti_tenant_id_idx',
       'allegati_elenco_addebiti_elenco_id_posizione_key',
@@ -1058,10 +1061,11 @@ describe('Listino, elenchi e righe: schema (Postgres reale, ruolo wasteflow_app)
         TABELLE_LISTINO
       )
       expect(r.map(x => x.indexname)).toEqual([...indiciAttesi].sort())
-      // Nessun indice parziale sulle tabelle del listino, salvo l'unico della provenienza dell'import (I12a): `(tenant, legacy_key)` solo per le righe importate.
+      // Nessun indice parziale sulle tabelle del listino, salvo l'unico della provenienza dell'import (I12a): `(tenant, legacy_key)` solo per le righe importate,
+      // e l'indice `(tenant, lotto_import_id)` delle righe importate, usato dall'annullamento del lotto.
       const parziali = await owner.$queryRawUnsafe<{ indexname: string }[]>(
         `SELECT indexname FROM pg_indexes
-         WHERE schemaname = 'public' AND indexdef LIKE '% WHERE %' AND indexname NOT IN ('addebiti_tenant_import_legacy_key', 'elenchi_addebiti_tenant_import_legacy_key', 'righe_addebito_tenant_import_legacy_key') AND tablename = ANY($1::text[])`,
+         WHERE schemaname = 'public' AND indexdef LIKE '% WHERE %' AND indexname NOT IN ('addebiti_tenant_import_legacy_key', 'elenchi_addebiti_tenant_import_legacy_key', 'righe_addebito_tenant_import_legacy_key', 'addebiti_tenant_lotto_import_idx', 'elenchi_addebiti_tenant_lotto_import_idx', 'righe_addebito_tenant_lotto_import_idx') AND tablename = ANY($1::text[])`,
         TABELLE_LISTINO
       )
       expect(parziali).toEqual([])
