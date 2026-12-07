@@ -442,6 +442,29 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       await nessunaScrittura(a)
     })
 
+    it.each([
+      ['produttore', { produttoreId: '' }],
+      ['destinatario', { destinatarioId: '' }],
+    ])(
+      'origine senza riferimento al registro del %s: errore in italiano prima della prenotazione e di /azioni',
+      async (parteMancante, buchi) => {
+        const origine = creaFir(ORIGINE_ID, 1000, NUMERO_ORIGINE)
+        Object.assign(origine, {
+          _produttoreId: (buchi as { produttoreId?: string }).produttoreId ?? 'p',
+          _destinatarioId: (buchi as { destinatarioId?: string }).destinatarioId ?? 'd',
+        })
+        const a = ambiente({ origine })
+        const errore = await a.useCase.invia(comando()).catch((e: unknown) => e)
+        expect(errore).toMatchObject({
+          metadata: { rule: 'TRASBORDO_PARZIALE_PARTE_SENZA_REGISTRO' },
+        })
+        expect((errore as Error).message).toContain(parteMancante)
+        expect((errore as Error).message).toContain('anagrafica')
+        expect(a.getAzioni.execute).not.toHaveBeenCalled()
+        await nessunaScrittura(a)
+      }
+    )
+
     it('senza scorta vidimata (MANUALE o senza certificato) il figlio non nasce', async () => {
       const a = ambiente({ scorta: false })
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({

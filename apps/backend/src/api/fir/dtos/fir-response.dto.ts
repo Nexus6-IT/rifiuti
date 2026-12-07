@@ -340,7 +340,7 @@ export class FIRResponseDto {
       versione: fir.versione,
       modificabile: motivoNonModificabile === null,
       motivoNonModificabile,
-      motivoAnnullamento: fir.motivoAnnullamento,
+      motivoAnnullamento: fir.stato === FIRStato.ANNULLATO ? fir.motivoAnnullamento : null,
       provenienza: fir.provenienza,
       tipoTrattaPrincipale: fir.tipoTrattaPrincipale,
       datiViaggio: fir.datiViaggio,

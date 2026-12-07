@@ -185,6 +185,13 @@ describe('FIRResponseDto.fromDomain — campi per la modifica (D12)', () => {
     expect(dto.motivoAnnullamento).toBe('Rifiuto errato: ritiro cancellato dal cliente')
   })
 
+  it('un motivo residuo su un FIR non annullato non esce dal mapper', () => {
+    const fir = FIR.create(createValidFIRProps())
+    Object.assign(fir, { _motivoAnnullamento: 'residuo' })
+    expect(fir.stato).not.toBe('ANNULLATO')
+    expect(FIRResponseDto.fromDomain(fir).motivoAnnullamento).toBeNull()
+  })
+
   it('le tratte aggiuntive espongono trasportatoreId', () => {
     const fir = FIR.create({
       ...createValidFIRProps(),

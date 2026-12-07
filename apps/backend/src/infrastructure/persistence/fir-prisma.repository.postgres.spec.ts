@@ -197,13 +197,12 @@ describe('FIRPrismaRepository — vincolo di unicità (tenant_id, rentri_numero_
   })
 
   describe('FIR senza riferimento al registro (importato o agganciato con la parte propria)', () => {
-    // findById usa this.prisma.db: serve un client con la proprietà `db`.
+    // findById usa this.prisma.db: serve un client con la proprietà `db`. Un oggetto che
+    // delega al client senza modificarlo: il `prisma` condiviso dalla suite resta com'e'.
     let repoLettura: FIRPrismaRepository
     beforeAll(() => {
-      repoLettura = new FIRPrismaRepository(
-        Object.assign(prisma, { db: prisma }) as any,
-        prisma as any
-      )
+      const clientConDb = Object.create(prisma, { db: { value: prisma } })
+      repoLettura = new FIRPrismaRepository(clientConDb as any, prisma as any)
     })
 
     /** Come l'import e l'aggancio NUOVO: nessun id di registro per le parti, utente creatore valorizzato. */
@@ -254,6 +253,29 @@ describe('FIRPrismaRepository — vincolo di unicità (tenant_id, rentri_numero_
       await repoLettura.save(riletto)
 
       const riga = await prisma.fIR.findUniqueOrThrow({ where: { id: fir.id } })
+      expect(riga.carrierId).toBeNull()
+      expect(riga.receiverId).toBeNull()
+    })
+
+    it('bozza legacy con producer_id NULL: la modifica non scrive un id di utente o di azienda ne una stringa vuota', async () => {
+      const fir = firSenzaRegistro(`RENTRI-SR-${Date.now()}-D`)
+      // Bozza non legata: come un FIR creato prima che il riferimento fosse obbligatorio.
+      Object.assign(fir, { _rentriNumeroFir: null })
+      await repoLettura.save(fir)
+      await prisma.fIR.update({ where: { id: fir.id }, data: { rentriNumeroFir: null } })
+      const riletto = (await repoLettura.findById(fir.id))!
+      expect(riletto.produttoreId).toBe('')
+      expect(riletto.trasportatoreId).toBe('')
+      expect(riletto.destinatarioId).toBe('')
+
+      await repoLettura.salvaModificaBozza(riletto, riletto.versione, {
+        userId,
+        campiModificati: ['quantita'],
+        partiRisnapshottate: [],
+      })
+
+      const riga = await prisma.fIR.findUniqueOrThrow({ where: { id: fir.id } })
+      expect(riga.producerId).toBeNull()
       expect(riga.carrierId).toBeNull()
       expect(riga.receiverId).toBeNull()
     })
