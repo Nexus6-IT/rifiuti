@@ -85,6 +85,14 @@ export class FIRResponseDto {
   })
   motivoNonModificabile: MotivoNonModificabile | null
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      "Motivo dell'annullamento (annullamento locale) o note di annullamento trasmesse a RENTRI; null se il FIR non è annullato",
+  })
+  motivoAnnullamento: string | null
+
   @ApiPropertyOptional({
     enum: ProvenienzaRifiuto,
     nullable: true,
@@ -332,6 +340,7 @@ export class FIRResponseDto {
       versione: fir.versione,
       modificabile: motivoNonModificabile === null,
       motivoNonModificabile,
+      motivoAnnullamento: fir.motivoAnnullamento,
       provenienza: fir.provenienza,
       tipoTrattaPrincipale: fir.tipoTrattaPrincipale,
       datiViaggio: fir.datiViaggio,
