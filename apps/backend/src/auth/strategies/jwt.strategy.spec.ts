@@ -221,6 +221,41 @@ describe('JwtStrategy', () => {
     })
   })
 
+  describe('tipo del token', () => {
+    const ok = async (payload: Record<string, unknown>) => {
+      prismaService.user.findUnique.mockResolvedValue(createMockUser({ id: 'user-123' }) as any)
+      return strategy.validate(richiestaCon('t'), payload as never)
+    }
+
+    it('rifiuta un refresh token usato come bearer', async () => {
+      await expect(ok(createMockJwtPayload({ type: 'refresh' }))).rejects.toThrow(
+        UnauthorizedException
+      )
+      expect(prismaService.user.findUnique).not.toHaveBeenCalled()
+    })
+
+    it("rifiuta il refresh token lungo dell'app campo", async () => {
+      await expect(ok(createMockJwtPayload({ type: 'refresh', canale: 'campo' }))).rejects.toThrow(
+        UnauthorizedException
+      )
+    })
+
+    it('rifiuta un token senza type', async () => {
+      const { type: _t, ...senzaType } = createMockJwtPayload()
+      await expect(ok(senzaType)).rejects.toThrow(UnauthorizedException)
+    })
+
+    it('accetta un access token', async () => {
+      expect((await ok(createMockJwtPayload({ type: 'access' }))).id).toBe('user-123')
+    })
+
+    it("accetta un access token dell'app campo (ruolo AUTISTA)", async () => {
+      expect((await ok(createMockJwtPayload({ type: 'access', role: 'AUTISTA' }))).id).toBe(
+        'user-123'
+      )
+    })
+  })
+
   describe('lista di revoca', () => {
     it('rifiuta un access token presente nella lista di revoca', async () => {
       const mockPayload = createMockJwtPayload()
