@@ -113,7 +113,10 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // 114-116 dall'archivio degli anni precedenti (I11): `archivi_importati`, `righe_archivio_importato` e
     // `documenti_archivio_importato`, provate per nome in
     // `application/migrazione/archivio/archivio-importato.schema.postgres.spec.ts`.
-    expect(righe.length).toBe(116)
+    // 117-120 dalla conservazione a norma (C1): `configurazioni_conservazione`, `pacchetti_conservazione`,
+    // `documenti_pacchetto_conservazione` e `eventi_pacchetto_conservazione`, provate per nome in
+    // `application/conservazione/conservazione.schema.postgres.spec.ts`.
+    expect(righe.length).toBe(120)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,
