@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
 import { firstValueFrom } from 'rxjs'
 import { LoggerService } from '../../core/logger/logger.service'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { TenantContext } from '../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from './rentri-config'
@@ -488,7 +489,7 @@ export class RentriAnagraficheClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**
@@ -551,7 +552,7 @@ export class RentriAnagraficheClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**

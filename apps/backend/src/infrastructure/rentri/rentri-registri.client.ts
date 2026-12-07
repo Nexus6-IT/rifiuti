@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
 import { firstValueFrom } from 'rxjs'
 import { LoggerService } from '../../core/logger/logger.service'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { TenantContext } from '../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from './rentri-config'
@@ -43,12 +44,12 @@ export interface EsitoMovimentiRentri {
 }
 
 /** Polling esaurito con la transazione ancora in elaborazione: non e' un errore di RENTRI, si riprova. */
-export class EsitoRentriNonDisponibileError extends Error {
-  constructor(transazioneId: string, maxTentativi: number) {
-    super(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione RENTRI ${transazioneId}.`
-    )
+export class EsitoRentriNonDisponibileError extends PollingNonConclusoError {
+  /** `_transazioneId` resta nella firma per i chiamanti, ma non entra nel messaggio (log e risposte HTTP). */
+  constructor(_transazioneId: string, maxTentativi: number) {
+    super(`(${maxTentativi}) in attesa dell'esito della transazione RENTRI`)
     this.name = 'EsitoRentriNonDisponibileError'
+    Object.setPrototypeOf(this, EsitoRentriNonDisponibileError.prototype)
   }
 }
 
@@ -355,7 +356,7 @@ export class RentriRegistriClient {
         tenantId ?? this.tenantIdCorrente()
       )
     }
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**
@@ -465,7 +466,8 @@ export class RentriRegistriClient {
     tenantId?: string
   ): Promise<{ pronto: boolean; urlEsito?: string }> {
     const url = `${this.config.baseUrl}${RentriRegistriClient.DATI_REGISTRI_PATH}/${transazioneId}/status`
-    const contesto = `/${transazioneId}/status`
+    // Template: la transazione non deve finire in log ne' in una label delle metriche.
+    const contesto = '/{p1}/status'
 
     for (
       let tentativo = 1;
@@ -505,9 +507,7 @@ export class RentriRegistriClient {
       )
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi interrogando ${contesto} per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   private async leggiEsitoTransazione(
@@ -548,7 +548,7 @@ export class RentriRegistriClient {
       )
     }
 
-    throw new Error(`Superato il numero massimo di tentativi leggendo /result (${url}).`)
+    throw new PollingNonConclusoError('leggendo /result')
   }
 
   /** POST con Bearer self-issued + firma di integrita' Agid-JWT-Signature. 404 intercettato esplicitamente. */
@@ -608,7 +608,7 @@ export class RentriRegistriClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**
@@ -684,7 +684,7 @@ export class RentriRegistriClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /** GET con Bearer self-issued. V. {@link post} per il trattamento del 404. */
@@ -736,7 +736,7 @@ export class RentriRegistriClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   private async buildAuthHeaders(tenantId?: string): Promise<Record<string, string>> {

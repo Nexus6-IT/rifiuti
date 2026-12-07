@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
 import type { AxiosResponse } from 'axios'
 import { LoggerService } from '../../core/logger/logger.service'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { firstValueFrom } from 'rxjs'
 import { TenantContext } from '../../core/context/tenant-context'
@@ -474,7 +475,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -488,7 +489,7 @@ export class RENTRIApiClient {
     const dati = estraiDatiPerFirmaDaEsito(esito)
     if (!dati) {
       throw new Error(
-        `L'esito di ${contesto} non contiene 'digest_to_sign'/'token' nella forma prevista da EsitoGetHashPerFirmaModel: impossibile proseguire con la firma.`
+        `L'esito di ${RENTRIApiClient.etichetta(contesto)} non contiene 'digest_to_sign'/'token' nella forma prevista da EsitoGetHashPerFirmaModel: impossibile proseguire con la firma.`
       )
     }
 
@@ -531,7 +532,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -594,7 +595,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -633,7 +634,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -860,7 +861,7 @@ export class RENTRIApiClient {
         )
       }
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -932,7 +933,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -974,7 +975,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -1044,7 +1045,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -1082,7 +1083,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -1201,7 +1202,7 @@ export class RENTRIApiClient {
     const certificato = cert?.certificates?.[0]
     if (typeof certificato !== 'string' || certificato.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di 'cert.certificates': impossibile richiedere il digest da firmare.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di 'cert.certificates': impossibile richiedere il digest da firmare.`
       )
     }
     return certificato
@@ -1255,7 +1256,7 @@ export class RENTRIApiClient {
     const handle = risposta.data?.handle
     if (typeof handle !== 'string' || handle.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di 'handle': l'autorizzazione alla firma non è utilizzabile.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di 'handle': l'autorizzazione alla firma non è utilizzabile.`
       )
     }
 
@@ -1361,7 +1362,7 @@ export class RENTRIApiClient {
         const sad = response.data?.sad
         if (typeof sad !== 'string' || sad.trim() === '') {
           throw new Error(
-            `Risposta di ${contesto} con 200 ma priva di 'sad': l'autorizzazione alla firma non è utilizzabile.`
+            `Risposta di ${RENTRIApiClient.etichetta(contesto)} con 200 ma priva di 'sad': l'autorizzazione alla firma non è utilizzabile.`
           )
         }
         const expiresIn = Number(response.data?.expires_in)
@@ -1393,8 +1394,8 @@ export class RENTRIApiClient {
       // 'ritenta': si riprova il ciclo (l'attesa è già stata eseguita sopra).
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto} per l'autorizzazione ${handle}.`
+    throw new PollingNonConclusoError(
+      `(${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto} per l'autorizzazione`
     )
   }
 
@@ -1457,8 +1458,8 @@ export class RENTRIApiClient {
       await this.gestisciRispostaNonPrevista(response, contesto, tentativo)
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto}.`
+    throw new PollingNonConclusoError(
+      `(${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto}`
     )
   }
 
@@ -1498,7 +1499,7 @@ export class RENTRIApiClient {
     const firma = Array.isArray(firme) ? firme[0] : undefined
     if (typeof firma !== 'string' || firma.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di 'signatures[0]': nessuna firma da trasmettere all'ente.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di 'signatures[0]': nessuna firma da trasmettere all'ente.`
       )
     }
     return firma
@@ -1561,8 +1562,8 @@ export class RENTRIApiClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione RENTRI ${transazioneId}.`
+    throw new PollingNonConclusoError(
+      `(${maxTentativi}) in attesa dell'esito della transazione RENTRI`
     )
   }
 
@@ -1622,9 +1623,7 @@ export class RENTRIApiClient {
       // 'ritenta': si riprova il ciclo (l'attesa è già stata eseguita sopra).
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando /status per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   /**
@@ -1676,9 +1675,18 @@ export class RENTRIApiClient {
       // 'ritenta': si riprova il ciclo (l'attesa è già stata eseguita sopra).
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) leggendo /result (${url}).`
-    )
+    throw new PollingNonConclusoError('leggendo /result')
+  }
+
+  /**
+   * Il contesto di una richiesta senza gli identificativi: `/formulari/{p1}/allegato/{p2}`. Numero FIR, allegato e
+   * transazione sono dati dell'azienda nei log e serie Prometheus senza limite se finiscono in una label.
+   */
+  static etichetta(contesto: string): string {
+    return contesto
+      .replace(/^\/formulari\/[^/\s]+/, '/formulari/{p1}')
+      .replace(/\/allegato\/[^/\s]+/, '/allegato/{p2}')
+      .replace(/\(transazione [^)]*\)/, '(transazione {p1})')
   }
 
   /** Attesa non bloccante tra un tentativo e l'altro del polling/retry. */
@@ -1714,7 +1722,7 @@ export class RENTRIApiClient {
   ): Promise<'ritenta'> {
     return gestisciRispostaErroreRentri(
       risposta,
-      contesto,
+      RENTRIApiClient.etichetta(contesto),
       tentativo,
       RENTRIApiClient.MAX_TENTATIVI_RESILIENZA,
       this.logger,
@@ -1781,7 +1789,7 @@ export class RENTRIApiClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${RENTRIApiClient.etichetta(contesto)}`)
   }
 
   /**
@@ -1812,7 +1820,10 @@ export class RENTRIApiClient {
         this.httpService.post(url, body, { headers, timeout: this.timeout })
       )
     } catch (error: any) {
-      this.metrics.rentriApiErrors.inc({ endpoint: metricEndpoint, error_type: 'HTTP' })
+      this.metrics.rentriApiErrors.inc({
+        endpoint: RENTRIApiClient.etichetta(metricEndpoint),
+        error_type: 'HTTP',
+      })
       // Marca l'errore come rifiuto della chiamata HTTP vera e propria (la
       // richiesta è partita): v. `eseguiRichiestaConResilienza`, opzione creazione.
       if (error && typeof error === 'object') {
@@ -1872,7 +1883,10 @@ export class RENTRIApiClient {
       this.metrics.rentriTenantLocked.set({ tenant_id: tenantId ?? this.tenantIdCorrente() }, 0)
       return response
     } catch (error: any) {
-      this.metrics.rentriApiErrors.inc({ endpoint: metricEndpoint, error_type: 'HTTP' })
+      this.metrics.rentriApiErrors.inc({
+        endpoint: RENTRIApiClient.etichetta(metricEndpoint),
+        error_type: 'HTTP',
+      })
       throw error
     }
   }
