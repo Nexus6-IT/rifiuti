@@ -1,5 +1,7 @@
 import { NotFoundException } from '@nestjs/common'
 import { AvviaVidimazioneScortaUseCase } from './avvia-vidimazione-scorta.use-case'
+import { EsitoIncertoEnteError } from '../../../infrastructure/rentri/esito-incerto.error'
+import { PollingNonConclusoError } from '../../../infrastructure/rentri/polling-non-concluso.error'
 
 describe('AvviaVidimazioneScortaUseCase', () => {
   const TENANT = 'tenant-1'
@@ -8,6 +10,10 @@ describe('AvviaVidimazioneScortaUseCase', () => {
     const vidimazioneClient = {
       vidimaFir: jest.fn(),
       attendiEsitoVidimazione: jest.fn(),
+      elencaFirVidimati: jest.fn().mockResolvedValue({
+        risultati: [],
+        paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: 0 },
+      }),
       elencaBlocchi: jest.fn().mockResolvedValue({
         risultati: overrides.blocchiEsistenti ?? [{ codice_blocco: 'BLK-A' }],
         paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: 0 },
@@ -15,6 +21,8 @@ describe('AvviaVidimazioneScortaUseCase', () => {
     }
     const scortaRepo = {
       inserisciDisponibile: jest.fn().mockResolvedValue(undefined),
+      inserisciSeAssente: jest.fn().mockResolvedValue(true),
+      massimoProgressivo: jest.fn().mockResolvedValue(null),
     }
     const logger = {
       setContext: jest.fn(),
@@ -80,7 +88,7 @@ describe('AvviaVidimazioneScortaUseCase', () => {
       qrCodeBytes: 'YmFzZTY0',
       dataVidimazione: new Date('2026-09-11T10:00:00Z'),
     })
-    expect(risultato).toEqual({ richiesti: 3, riusciti: 3, falliti: 0 })
+    expect(risultato).toEqual({ richiesti: 3, riusciti: 3, falliti: 0, recuperati: 0 })
   })
 
   it('un fallimento su un numero non interrompe gli altri (isolamento per numero)', async () => {
@@ -96,7 +104,7 @@ describe('AvviaVidimazioneScortaUseCase', () => {
     const risultato = await useCase.execute(TENANT, 'BLK-A', 3)
 
     expect(scortaRepo.inserisciDisponibile).toHaveBeenCalledTimes(2)
-    expect(risultato).toEqual({ richiesti: 3, riusciti: 2, falliti: 1 })
+    expect(risultato).toEqual({ richiesti: 3, riusciti: 2, falliti: 1, recuperati: 0 })
   })
 
   it('esito con errore=true non viene persistito come disponibile', async () => {
@@ -111,7 +119,7 @@ describe('AvviaVidimazioneScortaUseCase', () => {
     const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
 
     expect(scortaRepo.inserisciDisponibile).not.toHaveBeenCalled()
-    expect(risultato).toEqual({ richiesti: 1, riusciti: 0, falliti: 1 })
+    expect(risultato).toEqual({ richiesti: 1, riusciti: 0, falliti: 1, recuperati: 0 })
   })
 
   it('rifiuta con 404 un codiceBlocco inesistente presso l’ente, PRIMA di scrivere (fail-closed)', async () => {
@@ -171,9 +179,195 @@ describe('AvviaVidimazioneScortaUseCase', () => {
 
       const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
 
-      expect(risultato).toEqual({ richiesti: 1, riusciti: 1, falliti: 0 })
+      expect(risultato).toEqual({ richiesti: 1, riusciti: 1, falliti: 0, recuperati: 0 })
       expect(scortaRepo.inserisciDisponibile).toHaveBeenCalledTimes(1)
       expect(logger.warn).toHaveBeenCalled()
+    })
+  })
+
+  describe('esito incerto: recupero dei numeri dall elenco dell ente (pila 6 A.4)', () => {
+    const adesso = () => new Date().toISOString()
+    const vidimato = (progressivo: number, extra: Record<string, unknown> = {}) => ({
+      progressivo,
+      numero_fir: `FIR${progressivo}`,
+      qr_code_bytes: 'YmFzZTY0',
+      num_iscr_sito: 'OP1234ABC123456-RM1234',
+      codice_blocco: 'BLK-A',
+      data_richiesta: adesso(),
+      is_annullato: false,
+      ...extra,
+    })
+    const elenco = (risultati: unknown[], pageCount = 1) => ({
+      risultati,
+      paging: { page: 1, pageSize: 100, pageCount, totalRecordCount: risultati.length },
+    })
+
+    it('polling scaduto: un solo POST per numero, poi il numero vidimato finisce nella scorta', async () => {
+      const { useCase, vidimazioneClient, scortaRepo } = build()
+      vidimazioneClient.vidimaFir.mockResolvedValue({ transazioneId: 'tx-1' })
+      vidimazioneClient.attendiEsitoVidimazione.mockRejectedValue(
+        new PollingNonConclusoError('in attesa dell’esito della vidimazione')
+      )
+      scortaRepo.massimoProgressivo.mockResolvedValue(4)
+      vidimazioneClient.elencaFirVidimati.mockResolvedValue(elenco([vidimato(5)]))
+
+      const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(vidimazioneClient.vidimaFir).toHaveBeenCalledTimes(1)
+      expect(vidimazioneClient.elencaFirVidimati).toHaveBeenCalledWith(
+        'BLK-A',
+        expect.objectContaining({ progressivoIniziale: 5 }),
+        TENANT
+      )
+      expect(scortaRepo.inserisciSeAssente).toHaveBeenCalledWith(TENANT, {
+        numIscrSito: 'OP1234ABC123456-RM1234',
+        codiceBlocco: 'BLK-A',
+        progressivo: 5,
+        numeroFir: 'FIR5',
+        qrCodeBytes: 'YmFzZTY0',
+        dataVidimazione: expect.any(Date),
+      })
+      expect(risultato).toEqual({ richiesti: 1, riusciti: 0, falliti: 1, recuperati: 1 })
+    })
+
+    it('5xx sul POST (esito incerto): niente ritentativo, il numero eventualmente vidimato si recupera', async () => {
+      const { useCase, vidimazioneClient, scortaRepo } = build()
+      vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError(503))
+      vidimazioneClient.elencaFirVidimati.mockResolvedValue(elenco([vidimato(1)]))
+
+      const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(vidimazioneClient.vidimaFir).toHaveBeenCalledTimes(1)
+      expect(vidimazioneClient.attendiEsitoVidimazione).not.toHaveBeenCalled()
+      expect(scortaRepo.inserisciSeAssente).toHaveBeenCalledTimes(1)
+      expect(risultato.recuperati).toBe(1)
+    })
+
+    it('un buco nel lotto si recupera: il massimo e quello PRIMA del lotto, non quello a fine ciclo', async () => {
+      const { useCase, vidimazioneClient, scortaRepo } = build()
+      scortaRepo.massimoProgressivo.mockResolvedValueOnce(4).mockResolvedValue(7)
+      vidimazioneClient.vidimaFir
+        .mockResolvedValueOnce({ transazioneId: 'tx-1' })
+        .mockRejectedValueOnce(new EsitoIncertoEnteError(502))
+        .mockResolvedValueOnce({ transazioneId: 'tx-3' })
+      vidimazioneClient.attendiEsitoVidimazione
+        .mockResolvedValueOnce(esitoOk(5))
+        .mockResolvedValueOnce(esitoOk(7))
+      vidimazioneClient.elencaFirVidimati.mockResolvedValue(
+        elenco([vidimato(5), vidimato(6), vidimato(7)])
+      )
+      scortaRepo.inserisciSeAssente.mockImplementation(
+        async (_t: string, n: { progressivo: number }) => n.progressivo === 6
+      )
+
+      const risultato = await useCase.execute(TENANT, 'BLK-A', 3)
+
+      expect(vidimazioneClient.elencaFirVidimati).toHaveBeenCalledWith(
+        'BLK-A',
+        expect.objectContaining({ progressivoIniziale: 5 }),
+        TENANT
+      )
+      expect(risultato).toEqual({ richiesti: 3, riusciti: 2, falliti: 1, recuperati: 1 })
+    })
+
+    it('un numero del portale piu vecchio del lotto (meno 60 s), annullato o incompleto non si inserisce', async () => {
+      const { useCase, vidimazioneClient, scortaRepo } = build()
+      vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError())
+      const vecchio = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+      vidimazioneClient.elencaFirVidimati.mockResolvedValue(
+        elenco([
+          vidimato(1, { data_richiesta: vecchio }),
+          vidimato(2, { is_annullato: true }),
+          vidimato(3, { qr_code_bytes: null }),
+          vidimato(4, { numero_fir: null }),
+          vidimato(5, { codice_blocco: 'BLK-ALTRO' }),
+          vidimato(6, { data_richiesta: 'non-una-data' }),
+        ])
+      )
+
+      const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(scortaRepo.inserisciSeAssente).not.toHaveBeenCalled()
+      expect(risultato.recuperati).toBe(0)
+    })
+
+    it('un numero gia in scorta (inserisciSeAssente = false) non conta come recuperato', async () => {
+      const { useCase, vidimazioneClient, scortaRepo } = build()
+      vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError(500))
+      vidimazioneClient.elencaFirVidimati.mockResolvedValue(elenco([vidimato(1)]))
+      scortaRepo.inserisciSeAssente.mockResolvedValue(false)
+
+      const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(risultato.recuperati).toBe(0)
+    })
+
+    it('senza esiti incerti l elenco dell ente non viene letto', async () => {
+      const { useCase, vidimazioneClient, scortaRepo } = build()
+      vidimazioneClient.vidimaFir.mockResolvedValue({ transazioneId: 'tx-1' })
+      vidimazioneClient.attendiEsitoVidimazione.mockResolvedValue(esitoOk(1))
+
+      await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(vidimazioneClient.elencaFirVidimati).not.toHaveBeenCalled()
+      expect(scortaRepo.inserisciSeAssente).not.toHaveBeenCalled()
+    })
+
+    it('un rifiuto definitivo dell ente (esito errore=true) non e un esito incerto', async () => {
+      const { useCase, vidimazioneClient } = build()
+      vidimazioneClient.vidimaFir.mockResolvedValue({ transazioneId: 'tx-1' })
+      vidimazioneClient.attendiEsitoVidimazione.mockResolvedValue({
+        errore: true,
+        transazione_id: 'tx-1',
+        esito: null,
+      })
+
+      await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(vidimazioneClient.elencaFirVidimati).not.toHaveBeenCalled()
+    })
+
+    it('la lettura dell elenco fallisce: nessun errore al chiamante, recuperati = 0, errore loggato', async () => {
+      const { useCase, vidimazioneClient, logger } = build()
+      vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError(503))
+      vidimazioneClient.elencaFirVidimati.mockRejectedValue(new Error('rete giu'))
+
+      const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(risultato).toEqual({ richiesti: 1, riusciti: 0, falliti: 1, recuperati: 0 })
+      expect(logger.warn).toHaveBeenCalled()
+    })
+
+    it('legge tutte le pagine dell elenco', async () => {
+      const { useCase, vidimazioneClient, scortaRepo } = build()
+      vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError(503))
+      vidimazioneClient.elencaFirVidimati
+        .mockResolvedValueOnce(elenco([vidimato(1)], 2))
+        .mockResolvedValueOnce(elenco([vidimato(2)], 2))
+
+      const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
+
+      expect(vidimazioneClient.elencaFirVidimati).toHaveBeenCalledTimes(2)
+      expect(vidimazioneClient.elencaFirVidimati.mock.calls[1][1]).toMatchObject({
+        paging: { page: 2 },
+      })
+      expect(scortaRepo.inserisciSeAssente).toHaveBeenCalledTimes(2)
+      expect(risultato.recuperati).toBe(2)
+    })
+
+    it('i log non portano transazione ne blocco nel messaggio', async () => {
+      const { useCase, vidimazioneClient, logger } = build()
+      vidimazioneClient.vidimaFir.mockResolvedValue({ transazioneId: 'tx-segreta-9' })
+      vidimazioneClient.attendiEsitoVidimazione.mockRejectedValue(
+        new PollingNonConclusoError('in attesa dell’esito della vidimazione')
+      )
+      await useCase.execute(TENANT, 'BLK-A', 1)
+      const messaggi = [
+        ...logger.warn.mock.calls,
+        ...logger.error.mock.calls,
+        ...logger.info.mock.calls,
+      ].map((c: unknown[]) => String(c[0]))
+      for (const m of messaggi) expect(m).not.toMatch(/tx-segreta-9|BLK-A/)
     })
   })
 })

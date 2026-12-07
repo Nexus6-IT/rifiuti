@@ -101,6 +101,42 @@ export class RentriScortaRepository {
     })
   }
 
+  /**
+   * Inserisce un numero vidimato dall'ente SOLO se `(tenant, blocco, progressivo)` non c'e' ancora: idempotente, per
+   * il recupero dopo un esito incerto (lo stesso numero puo' arrivare due volte, o essere gia' stato usato). Un numero
+   * gia' presente non si tocca: mai un USATO riportato a DISPONIBILE. Ritorna `true` se ha inserito.
+   *
+   * `createMany` con `skipDuplicates` si traduce in `INSERT ... ON CONFLICT DO NOTHING` sull'unico, quindi due
+   * chiamate concorrenti non producono ne' un doppione ne' un errore.
+   */
+  async inserisciSeAssente(tenantId: string, input: NuovoNumeroVidimato): Promise<boolean> {
+    const { count } = await this.prisma.rentriNumeroVidimato.createMany({
+      data: [
+        {
+          tenantId,
+          numIscrSito: input.numIscrSito,
+          codiceBlocco: input.codiceBlocco,
+          progressivo: input.progressivo,
+          numeroFir: input.numeroFir,
+          qrCodeBytes: input.qrCodeBytes,
+          dataVidimazione: input.dataVidimazione,
+          stato: RentriNumeroVidimatoStato.DISPONIBILE,
+        },
+      ],
+      skipDuplicates: true,
+    })
+    return count > 0
+  }
+
+  /** Il progressivo piu' alto noto in locale per il blocco (in qualunque stato), `null` se non ce n'e'. */
+  async massimoProgressivo(tenantId: string, codiceBlocco: string): Promise<number | null> {
+    const { _max } = await this.prisma.rentriNumeroVidimato.aggregate({
+      where: { tenantId, codiceBlocco },
+      _max: { progressivo: true },
+    })
+    return _max.progressivo
+  }
+
   /** Totale dei numeri DISPONIBILI del tenant, opzionalmente filtrato per unità locale. */
   async contaTotaleDisponibili(tenantId: string, numIscrSito?: string): Promise<number> {
     return this.prisma.rentriNumeroVidimato.count({

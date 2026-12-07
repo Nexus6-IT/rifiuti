@@ -126,4 +126,100 @@ describe('RentriScortaRepository — consumo concorrente su Postgres reale', () 
 
     expect(secondo).toBeNull()
   })
+
+  describe('inserisciSeAssente e massimoProgressivo (recupero dopo un esito incerto)', () => {
+    const nuovo = (progressivo: number, extra: Record<string, unknown> = {}) => ({
+      numIscrSito: NUM_ISCR_SITO,
+      codiceBlocco: CODICE_BLOCCO,
+      progressivo,
+      numeroFir: `TSTB${String(progressivo).padStart(5, '0')}XY`,
+      qrCodeBytes: Buffer.from(`qr-${progressivo}`).toString('base64'),
+      dataVidimazione: new Date(),
+      ...extra,
+    })
+
+    it('un doppio inserimento dello stesso progressivo produce una sola riga e dice quale ha inserito', async () => {
+      expect(await repo.inserisciSeAssente(tenantId, nuovo(7))).toBe(true)
+      expect(await repo.inserisciSeAssente(tenantId, nuovo(7))).toBe(false)
+      expect(
+        await prisma.rentriNumeroVidimato.count({
+          where: { tenantId, codiceBlocco: CODICE_BLOCCO, progressivo: 7 },
+        })
+      ).toBe(1)
+    })
+
+    it('due inserimenti simultanei: una sola riga, nessun errore', async () => {
+      const esiti = await Promise.all([
+        repo.inserisciSeAssente(tenantId, nuovo(9)),
+        repo.inserisciSeAssente(tenantId, nuovo(9)),
+        repo.inserisciSeAssente(tenantId, nuovo(9)),
+      ])
+      expect(esiti.filter(Boolean)).toHaveLength(1)
+      expect(await prisma.rentriNumeroVidimato.count({ where: { tenantId, progressivo: 9 } })).toBe(
+        1
+      )
+    })
+
+    it('non tocca un numero gia presente (nemmeno se USATO): niente numero riportato a DISPONIBILE', async () => {
+      await popolaScorta(1)
+      const usato = await repo.consumaProssimoDisponibile(tenantId, {
+        numIscrSito: NUM_ISCR_SITO,
+        firId: randomUUID(),
+      })
+      expect(usato?.stato).toBe('USATO')
+      expect(
+        await repo.inserisciSeAssente(tenantId, nuovo(1, { numeroFir: 'ALTRO000001XY' }))
+      ).toBe(false)
+      const riga = await prisma.rentriNumeroVidimato.findFirstOrThrow({
+        where: { tenantId, progressivo: 1 },
+      })
+      expect(riga).toMatchObject({ stato: 'USATO', numeroFir: usato?.numeroFir })
+    })
+
+    it('la riga inserita e DISPONIBILE con i dati dell ente; blocco e azienda diversi non confliggono', async () => {
+      const altroTenant = await prisma.tenant.create({
+        data: { partitaIva: partitaIvaUnica(), ragioneSociale: 'Altra Scorta SRL', country: 'IT' },
+      })
+      try {
+        expect(await repo.inserisciSeAssente(tenantId, nuovo(3))).toBe(true)
+        expect(await repo.inserisciSeAssente(altroTenant.id, nuovo(3))).toBe(true)
+        expect(
+          await repo.inserisciSeAssente(tenantId, nuovo(3, { codiceBlocco: 'BLK-ALTRO' }))
+        ).toBe(true)
+        const riga = await prisma.rentriNumeroVidimato.findFirstOrThrow({
+          where: { tenantId, progressivo: 3, codiceBlocco: CODICE_BLOCCO },
+        })
+        expect(riga).toMatchObject({
+          stato: 'DISPONIBILE',
+          numeroFir: 'TSTB00003XY',
+          numIscrSito: NUM_ISCR_SITO,
+        })
+      } finally {
+        await prisma.rentriNumeroVidimato.deleteMany({ where: { tenantId: altroTenant.id } })
+        await cancellaAziendeDiProva(prisma, altroTenant.id).catch(() => undefined)
+        await prisma.rentriNumeroVidimato.deleteMany({
+          where: { tenantId, codiceBlocco: 'BLK-ALTRO' },
+        })
+      }
+    })
+
+    it('massimoProgressivo: null senza righe, altrimenti il massimo del blocco (anche USATI), solo dell azienda', async () => {
+      expect(await repo.massimoProgressivo(tenantId, CODICE_BLOCCO)).toBeNull()
+      await popolaScorta(3)
+      await repo.consumaProssimoDisponibile(tenantId, {
+        numIscrSito: NUM_ISCR_SITO,
+        firId: randomUUID(),
+      })
+      await repo.inserisciSeAssente(tenantId, nuovo(40, { codiceBlocco: 'BLK-ALTRO' }))
+      try {
+        expect(await repo.massimoProgressivo(tenantId, CODICE_BLOCCO)).toBe(3)
+        expect(await repo.massimoProgressivo(tenantId, 'BLK-ALTRO')).toBe(40)
+        expect(await repo.massimoProgressivo(randomUUID(), CODICE_BLOCCO)).toBeNull()
+      } finally {
+        await prisma.rentriNumeroVidimato.deleteMany({
+          where: { tenantId, codiceBlocco: 'BLK-ALTRO' },
+        })
+      }
+    })
+  })
 })
