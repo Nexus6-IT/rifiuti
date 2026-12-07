@@ -18,6 +18,7 @@ import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import {
   TrasmissioneRentriIncertaError,
   TransazioneRentriNonTrovataError,
+  etichettaPath,
 } from './rentri-api.client'
 
 const UUID_RENTRI = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -343,7 +344,7 @@ export class RentriRegistriClient {
       }
       await gestisciRispostaErroreRentri(
         response,
-        contesto,
+        RentriRegistriClient.etichetta(contesto),
         tentativo,
         RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
         this.logger,
@@ -493,7 +494,7 @@ export class RentriRegistriClient {
 
       await gestisciRispostaErroreRentri(
         response,
-        contesto,
+        RentriRegistriClient.etichetta(contesto),
         tentativo,
         RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
         this.logger,
@@ -551,6 +552,22 @@ export class RentriRegistriClient {
     throw new PollingNonConclusoError('leggendo /result')
   }
 
+  private static readonly LETTERALI_PATH: ReadonlySet<string> = new Set([
+    'operatore',
+    'movimenti',
+    'movimento',
+    'count',
+    'valida',
+    'last-transazione-id',
+    'status',
+    'result',
+  ])
+
+  /** Il contesto di una richiesta senza identificativi (registro, codice fiscale, sito, movimento): `{pN}`. */
+  static etichetta(contesto: string): string {
+    return etichettaPath(contesto, RentriRegistriClient.LETTERALI_PATH)
+  }
+
   /** POST con Bearer self-issued + firma di integrita' Agid-JWT-Signature. 404 intercettato esplicitamente. */
   private async post(
     path: string,
@@ -587,13 +604,16 @@ export class RentriRegistriClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriRegistriClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', 'Registro non trovato', false)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriRegistriClient.etichetta(contesto),
           tentativo,
           RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -647,26 +667,38 @@ export class RentriRegistriClient {
         } catch (error: any) {
           const risposta = error?.response
           if (!risposta || typeof risposta.status !== 'number') {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new TrasmissioneRentriIncertaError('NESSUNA_RISPOSTA')
           }
           if (risposta.status >= 500) {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new TrasmissioneRentriIncertaError('HTTP_5XX', risposta.status)
           }
           if (risposta.status === 404) {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'NOT_FOUND',
+            })
             throw new RentriApiError(404, 'Non trovato', 'Registro non trovato', false)
           }
           if (risposta.status !== 403 && risposta.status !== 429 && risposta.status !== 423) {
             const problema = estraiProblemDetailsRentri(risposta.data)
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new RentriApiError(risposta.status, problema.title, problema.detail, false)
           }
           // 403 solleva; 429/423 attendono e si riprova (nuovo giro, nuova firma).
           await gestisciRispostaErroreRentri(
             risposta,
-            contesto,
+            RentriRegistriClient.etichetta(contesto),
             tentativo,
             RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
             this.logger,
@@ -710,7 +742,10 @@ export class RentriRegistriClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriRegistriClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(
             404,
             'Non trovato',
@@ -721,7 +756,7 @@ export class RentriRegistriClient {
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriRegistriClient.etichetta(contesto),
           tentativo,
           RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,

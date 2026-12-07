@@ -4,6 +4,8 @@ import { of, throwError } from 'rxjs'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { RENTRIApiClient } from './rentri-api.client'
 import { RentriRegistriClient, EsitoRentriNonDisponibileError } from './rentri-registri.client'
+import { RentriAnagraficheClient } from './rentri-anagrafiche.client'
+import { RentriCodificheClient } from './codifiche/rentri-codifiche.client'
 import { RentriXfirClient, XfirPollingScadutoError } from './xfir/rentri-xfir.client'
 import { traduciErroreEnte } from '../../api/rentri/traduci-errore-ente'
 
@@ -236,6 +238,99 @@ describe('Client RENTRI: polling tipizzato e path a template', () => {
         .catch((e: unknown) => e)
       expect(errore).toBeDefined()
       expect(visto(errore, s.logger, s.metrics)).not.toContain(TX)
+    })
+  })
+
+  describe('etichetta di registri, anagrafiche e codifiche', () => {
+    const REG = 'R1234ABCDEF'
+    const CF = 'RSSMRA80A01F205X'
+    it('registri: segmenti non letterali a template', () => {
+      expect(RentriRegistriClient.etichetta(`/operatore/${REG}/movimenti`)).toBe(
+        '/operatore/{p1}/movimenti'
+      )
+      expect(RentriRegistriClient.etichetta(`/operatore/${REG}/movimento/2026/15`)).toBe(
+        '/operatore/{p1}/movimento/{p2}/{p3}'
+      )
+      expect(RentriRegistriClient.etichetta(`/${REG}/last-transazione-id`)).toBe(
+        '/{p1}/last-transazione-id'
+      )
+      expect(RentriRegistriClient.etichetta('/{p1}/status')).toBe('/{p1}/status')
+    })
+    it('anagrafiche: codice fiscale, sito e registro a template, anche con "/" o spazi', () => {
+      expect(RentriAnagraficheClient.etichetta(`/operatore/${CF}/controllo-iscrizione`)).toBe(
+        '/operatore/{p1}/controllo-iscrizione'
+      )
+      expect(RentriAnagraficheClient.etichetta('/operatore/AB/CD 9/siti/XY/registri')).toBe(
+        '/operatore/{p1}/{p2}/siti/{p3}/registri'
+      )
+    })
+    it('codifiche: nome tabella e provincia a template', () => {
+      expect(RentriCodificheClient.etichetta('/lookup/stati-fisici')).toBe('/lookup/{p1}')
+      expect(RentriCodificheClient.etichetta('/lookup/comuni/MI')).toBe('/lookup/comuni/{p1}')
+      expect(RentriCodificheClient.etichetta('/lookup/codici-eer')).toBe('/lookup/codici-eer')
+    })
+    it('numero FIR con "/" e spazi: nessun pezzo in chiaro nelle label', async () => {
+      const STRANO = 'ZXQ/SEGRETO 99/zzz'
+      const s = strumenti()
+      const c = new RENTRIApiClient(
+        { get: () => erroreHttp(503) } as any,
+        s.logger,
+        s.metrics,
+        { baseUrl: 'https://x.test' } as any,
+        s.auth,
+        s.firma
+      )
+      const errore = await c.leggiFormulario('t1', STRANO).catch((e: unknown) => e)
+      const v = visto(errore, s.logger, s.metrics)
+      for (const pezzo of ['ZXQ', 'SEGRETO', 'zzz']) expect(v).not.toContain(pezzo)
+    })
+
+    const client = (http: Record<string, unknown>) => {
+      const s = strumenti()
+      return { s, http, c: { s } }
+    }
+    it('registri: 5xx su GET e POST senza identificativi in log e metriche', async () => {
+      const { s } = client({})
+      const c = new RentriRegistriClient(
+        { get: () => erroreHttp(503), post: () => erroreHttp(429) } as any,
+        s.logger,
+        s.metrics,
+        { baseUrl: 'https://x.test' } as any,
+        s.auth,
+        s.firma
+      )
+      const e1 = await c
+        .dettaglioMovimentoPerAnnoProgressivo(REG, 2026, 7, undefined, 't1')
+        .catch((e: unknown) => e)
+      const e2 = await c.inviaMovimenti(REG, [{}], 't1').catch((e: unknown) => e)
+      for (const e of [e1, e2]) expect(visto(e, s.logger, s.metrics)).not.toContain(REG)
+      expect(s.metrics.rentriApiErrors.inc.mock.calls.map((x: any[]) => x[0].endpoint)).toContain(
+        '/operatore/{p1}/movimento/{p2}/{p3}'
+      )
+    })
+    it('anagrafiche: 5xx senza codice fiscale in log e metriche', async () => {
+      const { s } = client({})
+      const c = new RentriAnagraficheClient(
+        { get: () => erroreHttp(503) } as any,
+        s.logger,
+        s.metrics,
+        { baseUrl: 'https://x.test' } as any,
+        s.auth
+      )
+      const e = await c.controlloIscrizione(CF, 't1').catch((x: unknown) => x)
+      expect(visto(e, s.logger, s.metrics)).not.toContain(CF)
+    })
+    it('codifiche: 5xx senza provincia ne nome tabella nelle label', async () => {
+      const { s } = client({})
+      const c = new RentriCodificheClient(
+        { get: () => erroreHttp(503) } as any,
+        s.logger,
+        s.metrics,
+        { baseUrl: 'https://x.test' } as any,
+        s.auth
+      )
+      const e = await c.comuniProvincia('PROVSEGRETA', undefined, 't1').catch((x: unknown) => x)
+      expect(visto(e, s.logger, s.metrics)).not.toContain('PROVSEGRETA')
     })
   })
 

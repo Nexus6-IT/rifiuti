@@ -44,6 +44,21 @@ const erroriChiamataHttp = new WeakSet<object>()
  * ATTIVARE: caricare certificato + completare iscrizione RENTRI (area operatori).
  */
 
+/**
+ * Il path di una richiesta senza identificativi: ogni segmento che non e' un letterale noto diventa `{pN}`. Funziona
+ * per segmento intero, quindi un identificativo con `/` o spazi non lascia pezzi in chiaro.
+ */
+export function etichettaPath(contesto: string, letterali: ReadonlySet<string>): string {
+  let k = 0
+  return contesto
+    .replace(/\(transazione [^)]*\)/, '(transazione {p1})')
+    .split('/')
+    .map((seg, i) =>
+      i === 0 || seg === '' || letterali.has(seg) || /^\{p\d+\}$/.test(seg) ? seg : `{p${++k}}`
+    )
+    .join('/')
+}
+
 @Injectable()
 export class RENTRIApiClient {
   /** Timeout (ms) di ogni singola richiesta HTTP verso l'ente. */
@@ -186,7 +201,7 @@ export class RENTRIApiClient {
   async leggiFormulario(tenantId: string, numeroFir: string): Promise<FormularioModel> {
     const response = await this.eseguiRichiestaConResilienza(
       () => this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}`, tenantId),
-      `/formulari/${numeroFir}`,
+      `/formulari/${encodeURIComponent(numeroFir)}`,
       tenantId
     )
     return response.data
@@ -208,7 +223,7 @@ export class RENTRIApiClient {
   async leggiStato(tenantId: string, numeroFir: string): Promise<InfoFormularioResult> {
     const response = await this.eseguiRichiestaConResilienza(
       () => this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/stato`, tenantId),
-      `/formulari/${numeroFir}/stato`,
+      `/formulari/${encodeURIComponent(numeroFir)}/stato`,
       tenantId
     )
     return response.data
@@ -249,7 +264,7 @@ export class RENTRIApiClient {
           `${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/azioni?${query.toString()}`,
           tenantId
         ),
-      `/formulari/${numeroFir}/azioni`,
+      `/formulari/${encodeURIComponent(numeroFir)}/azioni`,
       tenantId
     )
     return response.data
@@ -460,7 +475,7 @@ export class RENTRIApiClient {
     certificatoBase64: string,
     opzioni?: OpzioniPollingEsito
   ): Promise<DatiPerFirma> {
-    const contesto = `/formulari/${numeroFir}/hash`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/hash`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -517,7 +532,7 @@ export class RENTRIApiClient {
     firma: { certificato: string; token: string; firma: string },
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/acquisizione-firma`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/acquisizione-firma`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -563,7 +578,7 @@ export class RENTRIApiClient {
     dati: DatiAccettazionePayload,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/accettazione`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/accettazione`
     const corpo: Record<string, unknown> = {
       tipo_accettazione: dati.tipoAccettazione,
       data_ora_arrivo: dati.dataOraArrivo,
@@ -619,7 +634,7 @@ export class RENTRIApiClient {
     numeroFir: string,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/annulla-fir`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/annulla-fir`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -823,7 +838,7 @@ export class RENTRIApiClient {
     corpo: Record<string, unknown>,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/${operazione}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/${operazione}`
     // Annotazione, sosta tecnica e trasbordo totale si AGGIUNGONO (non sovrascrivono come quantita'/trasporto): 5xx o nessuna
     // risposta non provano che l'ente non le abbia registrate, quindi niente ritentativo cieco (come la creazione).
     const oggettoNonIdempotente =
@@ -918,7 +933,7 @@ export class RENTRIApiClient {
     operazione: 'rollback-firma' | 'reset',
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/${operazione}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/${operazione}`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -960,7 +975,7 @@ export class RENTRIApiClient {
     note: string,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/note-annullamento`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/note-annullamento`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -1023,7 +1038,7 @@ export class RENTRIApiClient {
     dati: DatiAllegatoPayload,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/allegato`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/allegato`
     const corpo = {
       content_type: dati.contentType,
       nome_file: dati.nomeFile,
@@ -1069,7 +1084,7 @@ export class RENTRIApiClient {
     allegatoId: number,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/allegato/${allegatoId}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/allegato/${encodeURIComponent(allegatoId)}`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.delete_(
@@ -1104,7 +1119,7 @@ export class RENTRIApiClient {
     numeroFir: string,
     allegatoId: number
   ): Promise<AllegatoScaricato> {
-    const contesto = `/formulari/${numeroFir}/allegato/${allegatoId}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/allegato/${encodeURIComponent(allegatoId)}`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/allegato/${allegatoId}`, tenantId),
@@ -1141,7 +1156,7 @@ export class RENTRIApiClient {
    * come qualunque altro errore di questa famiglia.
    */
   async scaricaPdf(tenantId: string, numeroFir: string): Promise<PdfFormularioScaricato> {
-    const contesto = `/formulari/${numeroFir}/pdf`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/pdf`
     const risposta = await this.eseguiRichiestaConResilienza(
       () => this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/pdf`, tenantId),
       contesto

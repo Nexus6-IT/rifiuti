@@ -135,7 +135,7 @@ export class RentriXfirClient {
       )
     }
 
-    const contesto = `/formulari/${numeroFir}/xfir (upload)`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/xfir (upload)`
     const risposta = await this.eseguiConResilienza(
       () =>
         this.post(
@@ -165,7 +165,7 @@ export class RentriXfirClient {
     const query = identificativoDestinatario
       ? `?identificativo_destinatario=${encodeURIComponent(identificativoDestinatario)}`
       : ''
-    const contesto = `/formulari/${numeroFir}/xfir (download)`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/xfir (download)`
     const risposta = await this.eseguiConResilienza(
       () =>
         this.get(`${RentriXfirClient.FORMULARI_PATH}/${numeroFir}/xfir${query}`, tenantId, {
