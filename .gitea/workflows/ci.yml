@@ -820,7 +820,9 @@ jobs:
         run: npx ts-node --project e2e/tsconfig.json e2e/scripts/prepara-rentri.ts
 
       - name: Esegui la suite E2E — passata 3 (tests/rentri, fake RENTRI)
-        run: npx playwright test -c e2e/playwright.config.ts --project=chromium tests/rentri
+        # Un solo worker: le spec consumano i formulari preparati (ordine alfabetico, un FIR a testa) e
+        # condividono gli stessi utenti, la cui sessione e' unica (un login invalida il precedente).
+        run: npx playwright test -c e2e/playwright.config.ts --project=chromium --workers=1 tests/rentri
 
       # Pubblica il report SOLO se il job fallisce: un fallimento E2E senza
       # traccia costringe a riprodurlo a mano. actions/upload-artifact@v3

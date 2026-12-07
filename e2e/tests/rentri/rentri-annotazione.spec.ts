@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
 import { attendiAbilitato } from '../../utils/attese'
+import { getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -37,11 +38,11 @@ async function trovaFir(
   conAnnotazione: boolean
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
-  const lista = await page.request.get(`${getApiUrl()}/fir?limit=100`, { headers: bearer })
+  const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
   for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
-    const r = await page.request.get(`${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
+    const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
       headers: bearer,
     })
     if (!r.ok()) continue

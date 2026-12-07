@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -54,7 +55,7 @@ async function getAccessToken(page: import('@playwright/test').Page): Promise<st
 
 async function listFirs(page: import('@playwright/test').Page, limit = 100): Promise<FIRSummary[]> {
   const token = await getAccessToken(page)
-  const response = await page.request.get(`${getApiUrl()}/fir?limit=${limit}`, {
+  const response = await getConRetry(page, `${getApiUrl()}/fir?limit=${limit}`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   expect(response.ok(), `GET /fir ha risposto ${response.status()}`).toBeTruthy()
@@ -68,7 +69,7 @@ async function getAzioniDisponibili(
   firId: string
 ): Promise<{ stato: string; azioni: AzioneRentri[] } | null> {
   const token = await getAccessToken(page)
-  const response = await page.request.get(`${getApiUrl()}/rentri/fir/${firId}/azioni`, {
+  const response = await getConRetry(page, `${getApiUrl()}/rentri/fir/${firId}/azioni`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!response.ok()) {
@@ -87,10 +88,15 @@ async function getAzioniDisponibili(
 async function trovaFirConAzione(
   page: import('@playwright/test').Page,
   operazione: string,
-  deveContenerla: boolean
+  deveContenerla: boolean,
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FIRSummary | null> {
   const firs = await listFirs(page)
-  const legati = firs.filter(f => !!f.rentriNumeroFir)
+  const legati = firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )
 
   for (const fir of legati) {
     const risultato = await getAzioniDisponibili(page, fir.id)
@@ -182,7 +188,7 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     )
     await loginAndSaveState(page, context, 'operator')
 
-    const firAnnullabile = await trovaFirConAzione(page, 'Annulla', true)
+    const firAnnullabile = await trovaFirConAzione(page, 'Annulla', true, 'annullamento')
     test.skip(
       !firAnnullabile,
       "Nessun FIR legato a RENTRI con 'Annulla' fra le azioni disponibili ORA: nessuna fixture nota in " +
@@ -202,7 +208,10 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     await expect(detail.rentriAnnullaConfirmButton).toBeEnabled()
     await detail.rentriAnnullaConfirmButton.click()
 
-    await expect(detail.rentriAnnullaDialog).toBeHidden()
+    // L'annullamento passa dalla firma remota: la richiesta all'ente (polling) dura una ventina di
+    // secondi, poi il dialog si chiude, compare il toast «Formulario annullato» e il banner della firma
+    // in attesa (la conferma sul telefono e' un gesto dell'utente, qui non simulato).
+    await expect(detail.rentriAnnullaDialog).toBeHidden({ timeout: 60_000 })
     await expect(page.getByText(/formulario annullato/i)).toBeVisible({ timeout: 15_000 })
 
     // --- Verifica "compaia nella cronologia": NON verificabile in UI ---
@@ -257,7 +266,9 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     await loginAndSaveState(page, context, 'operator')
 
     const firs = await listFirs(page)
-    const firConLegame = firs.find(f => !!f.rentriNumeroFir)
+    const firConLegame = firs.find(
+      f => f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI.allegati)
+    )
     test.skip(
       !firConLegame,
       'Nessun FIR legato a RENTRI nel tenant di test: nessuna fixture nota in anticipo per prepararne uno.'
@@ -296,6 +307,8 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     const allegatoId = testIdRiga!.replace('fir-detail-allegati-row-', '')
 
     await detail.allegatoEliminaButton(allegatoId).click()
+    // L'eliminazione chiede conferma (`p-confirmDialog`, «Elimina allegato»).
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Elimina' }).click()
     await expect(detail.allegatoRow(allegatoId)).toBeHidden({ timeout: 20_000 })
   })
 
@@ -303,7 +316,9 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     await loginAndSaveState(page, context, 'operator')
 
     const firs = await listFirs(page)
-    const firConLegame = firs.find(f => !!f.rentriNumeroFir)
+    const firConLegame = firs.find(
+      f => f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI.allegati)
+    )
     test.skip(
       !firConLegame,
       'Nessun FIR legato a RENTRI nel tenant di test: nessuna fixture nota in anticipo per prepararne uno.'

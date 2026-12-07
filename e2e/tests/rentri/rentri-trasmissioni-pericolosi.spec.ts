@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
+import { getConRetry } from '../../utils/rentri-dati'
 import { RentriTrasmissioniPage } from '../../pages/rentri-trasmissioni.page'
 
 /**
@@ -32,7 +33,7 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 async function primoDaTrasmettere(
   page: import('@playwright/test').Page
 ): Promise<FirDaTrasmettere | null> {
-  const r = await page.request.get(`${getApiUrl()}/rentri/trasmissioni/da-trasmettere`, {
+  const r = await getConRetry(page, `${getApiUrl()}/rentri/trasmissioni/da-trasmettere`, {
     headers: { Authorization: `Bearer ${await token(page)}` },
   })
   expect(r.ok(), `GET trasmissioni/da-trasmettere ha risposto ${r.status()}`).toBeTruthy()

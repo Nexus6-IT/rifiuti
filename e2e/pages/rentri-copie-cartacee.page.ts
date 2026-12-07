@@ -42,13 +42,14 @@ export class RentriCopieCartaceePage {
     this.trasportatoreDenominazione = page.getByTestId(
       'copie-cartacee-trasportatore-denominazione-0'
     )
-    this.invia = page.getByTestId('copie-cartacee-invia')
+    // Host `<p-button>`: lo stato disabilitato sta sul `<button>` nativo (sull'host c'e' solo la classe).
+    this.invia = page.getByTestId('copie-cartacee-invia').locator('button')
     this.erroreInvio = page.getByTestId('copie-cartacee-errore-invio')
     this.elenco = page.getByTestId('copie-cartacee-elenco')
     this.tabella = page.getByTestId('copie-cartacee-tabella')
     this.vuoto = page.getByTestId('copie-cartacee-vuoto')
     this.controlla = page.getByTestId('copie-cartacee-controlla')
-    this.dialogRespingi = page.getByTestId('copie-cartacee-dialog-respingi')
+    this.dialogRespingi = page.getByTestId('copie-cartacee-dialog-respingi').locator('.p-dialog')
     this.respingiConferma = page.getByTestId('copie-cartacee-respingi-conferma')
   }
 

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason } from '../../fixtures/auth'
-import { hasRoleCredentials } from '../../utils/env'
+import { getApiUrl, hasRoleCredentials } from '../../utils/env'
+import { getConRetry } from '../../utils/rentri-dati'
 
 /**
  * Verifica end-to-end R4 (unità locali dall'ente, autocomplete CER,
@@ -31,6 +32,14 @@ test.describe('Area RENTRI — unità locali, autocomplete CER, aggiornamento ma
     await expect(page.getByTestId('rentri-siti-loading')).toBeHidden({ timeout: 15_000 })
 
     const nonConfigurato = page.getByTestId('rentri-siti-non-configurato')
+    // Si attende che la pagina decida (invito a configurare oppure tabella/azione): `isVisible()` immediato
+    // leggeva lo stato prima del rendering.
+    await expect(
+      nonConfigurato
+        .or(page.getByTestId('rentri-siti-tabella'))
+        .or(page.getByTestId('rentri-siti-aggiorna-btn'))
+        .first()
+    ).toBeVisible()
     test.skip(
       await nonConfigurato.isVisible(),
       'Tenant admin senza numero di iscrizione RENTRI configurato: nessuna unità locale da leggere in questo ambiente.'
@@ -55,10 +64,12 @@ test.describe('Area RENTRI — unità locali, autocomplete CER, aggiornamento ma
     await loginAndSaveState(page, context, 'operator')
 
     await page.goto('/fir')
-    const nuovoBtn = page.getByRole('button', { name: /nuovo formulario|crea fir|nuovo fir/i })
-    if (await nuovoBtn.isVisible().catch(() => false)) {
-      await nuovoBtn.click()
-    }
+    // Il pulsante compare dopo il caricamento della lista: va atteso (un `isVisible()` immediato lo
+    // mancava e il dialog di creazione, con l'autocomplete CER, non si apriva mai).
+    await page
+      .getByRole('button', { name: /nuovo fir/i })
+      .first()
+      .click()
 
     const richiestaCer = page.waitForRequest(
       req => req.url().includes('/cer/search') && req.method() === 'GET',
@@ -85,6 +96,14 @@ test.describe('Area RENTRI — unità locali, autocomplete CER, aggiornamento ma
     await expect(page.getByTestId('rentri-siti-loading')).toBeHidden({ timeout: 15_000 })
 
     const nonConfigurato = page.getByTestId('rentri-siti-non-configurato')
+    // Si attende che la pagina decida (invito a configurare oppure tabella/azione): `isVisible()` immediato
+    // leggeva lo stato prima del rendering.
+    await expect(
+      nonConfigurato
+        .or(page.getByTestId('rentri-siti-tabella'))
+        .or(page.getByTestId('rentri-siti-aggiorna-btn'))
+        .first()
+    ).toBeVisible()
     test.skip(
       await nonConfigurato.isVisible(),
       "Tenant admin senza numero di iscrizione RENTRI configurato: azione «Aggiorna dall'ente» non disponibile."
@@ -93,22 +112,20 @@ test.describe('Area RENTRI — unità locali, autocomplete CER, aggiornamento ma
     const aggiornaBtn = page.getByTestId('rentri-siti-aggiorna-btn')
     await expect(aggiornaBtn).toBeVisible()
 
-    // Valore PRIMA del click: l'assert finale deve dimostrare un CAMBIAMENTO,
-    // non solo che la cella non sia vuota (altrimenti il test passerebbe
-    // identico anche se il bottone non aggiornasse nulla). Se la tabella non
-    // è ancora renderizzata (nessuna unità locale letta finora, empty-state),
-    // non c'è una cella da leggere: il valore precedente resta stringa vuota.
-    const tabellaPrimaDelClick = page.getByTestId('rentri-siti-tabella')
-    let valorePrecedente = ''
-    if (await tabellaPrimaDelClick.isVisible().catch(() => false)) {
-      const celleUltimoAggiornamentoPrima = await tabellaPrimaDelClick
-        .locator('tbody tr')
-        .first()
-        .locator('td')
-        .nth(3)
-        .textContent()
-      valorePrecedente = (celleUltimoAggiornamentoPrima ?? '').trim()
-    }
+    // Istante PRIMA del click, letto dall'API (millisecondi): la cella della tabella ha la granularita' del
+    // minuto e, subito dopo il caricamento della pagina (che puo' gia' allineare dall'ente), un confronto sul
+    // testo della cella darebbe «uguale» anche se il pulsante ha aggiornato.
+    const accessToken = await page.evaluate(() => localStorage.getItem('accessToken'))
+    const ultimoAggiornamento = (items: Array<{ updatedAt: string }>): number =>
+      Math.max(0, ...items.map(i => Date.parse(i.updatedAt)))
+    const lettura = await getConRetry(page, `${getApiUrl()}/rentri/siti`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    const istantePrima = lettura.ok()
+      ? ultimoAggiornamento(
+          ((await lettura.json()) as { items: Array<{ updatedAt: string }> }).items
+        )
+      : 0
 
     const rispostaAggiorna = page.waitForResponse(
       resp => resp.url().includes('/rentri/siti/aggiorna') && resp.request().method() === 'POST',
@@ -118,26 +135,15 @@ test.describe('Area RENTRI — unità locali, autocomplete CER, aggiornamento ma
     const risposta = await rispostaAggiorna
     expect(risposta.ok()).toBeTruthy()
 
-    // La rilettura completa (aggiornaDaEnte -> load()) rimpiazza la tabella:
-    // dopo la risposta, la tabella torna visibile con righe che riportano una
-    // colonna "Ultimo aggiornamento" AGGIORNATA da questo stesso ciclo di
-    // sincronizzazione — non solo "non vuota" (un valore invariato passerebbe
-    // comunque quell'assert anche se il bottone non avesse aggiornato nulla).
-    await expect(page.getByTestId('rentri-siti-loading')).toBeHidden({ timeout: 15_000 })
-
-    const tabella = page.getByTestId('rentri-siti-tabella')
-    const empty = page.getByTestId('rentri-siti-empty-state')
+    // Le unita' locali riscritte dall'ente portano un `updatedAt` successivo a quello letto prima del click.
+    const dopo = ((await risposta.json()) as { items: Array<{ updatedAt: string }> }).items
     test.skip(
-      await empty.isVisible().catch(() => false),
+      dopo.length === 0,
       "L'ente non ha restituito alcuna unità locale per questo operatore in questo ambiente."
     )
-    await expect(tabella).toBeVisible()
-    const primaColonnaData = tabella.locator('tbody tr').first().locator('td').nth(3)
-    // Il timestamp del ciclo appena eseguito deve differire dal valore letto
-    // prima del click — se `valorePrecedente` fosse vuoto (prima lettura),
-    // il confronto resta comunque significativo: verifica che ORA sia
-    // valorizzato E diverso dal (non-)valore precedente.
-    await expect(primaColonnaData).not.toHaveText('')
-    await expect(primaColonnaData).not.toHaveText(valorePrecedente)
+    expect(ultimoAggiornamento(dopo)).toBeGreaterThan(istantePrima)
+
+    await expect(page.getByTestId('rentri-siti-loading')).toBeHidden({ timeout: 15_000 })
+    await expect(page.getByTestId('rentri-siti-tabella')).toBeVisible()
   })
 })

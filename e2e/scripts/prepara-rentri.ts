@@ -22,14 +22,18 @@ import { join } from 'path'
 import { devLoginTokens } from '../utils/api-client'
 import { clientDbLocale, MOTIVO_DB_NON_LOCALE } from '../utils/azienda-di-test'
 import { partitaIvaCasualeValida } from '../utils/partita-iva'
+import {
+  STATO_INIZIALE_FAKE,
+  FIR_PREPARATI,
+  numeroFirPreparato as numeroFir,
+  QUANTI_FORMULARI,
+} from '../utils/rentri-dati'
 import { getApiUrl, getDevLoginSeedEmail, getRentriFakeUrl, isProductionTarget } from '../utils/env'
 
 const PARTITA_IVA_SEED = '12345678901'
 const NUM_ISCR_SITO = 'OP1234ABC000001-AB0001'
 /** 9 caratteri, come vuole `/__controllo/ca-rentri/credenziali`. */
 const CREDENTIALS_ID_AZIENDA = 'E2EAZIEN1'
-/** Numero FIR nel formato RENTRI (consonanti + progressivo + consonanti): solo l'alfabeto senza vocali. */
-const NUMERO_FIR = 'BCDF000001XY'
 const CLIENT_ID_OPERATORE = 'operatore-test'
 
 const FIXTURE_EC = join(__dirname, '..', '..', 'tools', 'rentri-fake', 'test', 'fixture', 'ec')
@@ -109,6 +113,8 @@ async function main(): Promise<void> {
         privateKeyPem: readFileSync(join(FIXTURE_EC, 'operatore-test-ec.key'), 'utf8'),
         environment: 'DEMO',
         numIscrSito: NUM_ISCR_SITO,
+        // Operatore delle anagrafiche di fixture della fake: abilita «Unita' locali» / «Aggiorna dall'ente».
+        numIscrOperatore: 'MI00001234',
         credentialsIdFirmaRemota: CREDENTIALS_ID_AZIENDA,
       },
     })
@@ -126,59 +132,7 @@ async function main(): Promise<void> {
     })
     if (cred.stato !== 200) fallisci('fake: credenziale di firma', cred.stato, cred.testo)
 
-    // 4b. Fake: un formulario in attesa di firma di partenza, con la sua anagrafica di partenza.
-    const gia = await db.fIR.findFirst({
-      where: { tenantId: tenant.id, rentriNumeroFir: NUMERO_FIR },
-      select: { id: true },
-    })
-    if (gia) return
-
-    const formulario = await chiama('POST', `${fake}/__controllo/formulario`, {
-      corpo: {
-        numero_fir: NUMERO_FIR,
-        stato: 'FirmaProduttoreTrasportatoreIniziale',
-        produttore: 'Azienda Test SRL',
-        identificativo_soggetto: PARTITA_IVA_SEED,
-        num_iscr_sito: NUM_ISCR_SITO,
-        soggetti_cf: {
-          produttore: PARTITA_IVA_SEED,
-          destinatario: '00000000002',
-          trasportatori: ['00000000001'],
-          intermediari: [],
-        },
-        codice_eer: '150106',
-        data_emissione: new Date().toISOString(),
-        versione: 1,
-        dati_partenza: {
-          produttore: {
-            denominazione: 'Azienda Test SRL',
-            codice_fiscale: PARTITA_IVA_SEED,
-            indirizzo: { indirizzo: 'Via Roma', civico: '123' },
-          },
-          destinatario: {
-            denominazione: 'Destinatario E2E SRL',
-            codice_fiscale: '00000000002',
-            attivita: 'R13',
-            indirizzo: { indirizzo: 'Via delle Prove', civico: '2' },
-          },
-          trasportatori: [
-            {
-              denominazione: 'Trasportatore E2E SRL',
-              codice_fiscale: '00000000001',
-              tipo_trasporto: 'Terrestre',
-            },
-          ],
-          rifiuto: {
-            codice_eer: '150106',
-            provenienza: 'S',
-            stato_fisico: 'S',
-            quantita: { valore: 100, unita_misura: 'kg' },
-          },
-        },
-      },
-    })
-    if (formulario.stato !== 200) fallisci('fake: formulario', formulario.stato, formulario.testo)
-
+    // 4b. Anagrafiche (una volta) e, per ogni formulario, la copia sulla fake + un FIR locale in bozza.
     // Il FIR locale da completare: anagrafiche e FIR in bozza creati via API nell'azienda dell'admin.
     // Si aggancia come ESISTENTE e non come NUOVO: l'aggancio NUOVO non riesce a salvare il FIR perche'
     // `CreaFIRDaDettaglioRENTRIUseCase` passa il codice fiscale dove il database vuole l'UUID
@@ -205,34 +159,94 @@ async function main(): Promise<void> {
       ragioneSociale: 'Trasportatore RENTRI E2E',
       partitaIVA: partitaIvaCasualeValida(),
       sedeLegale: sede,
-      numeroIscrizione: 'MI/123456',
+      numeroIscrizione: `MI/${Math.floor(Math.random() * 900000 + 100000)}`,
     })
     const destinatarioId = await crea('destinatari', {
       ragioneSociale: 'Destinatario RENTRI E2E',
       partitaIVA: partitaIvaCasualeValida(),
       sede,
-      numeroAutorizzazione: `AUT/${anno}/1234`,
+      numeroAutorizzazione: `AUT/${anno}/${Math.floor(Math.random() * 9000 + 1000)}`,
     })
-    const bozza = await chiama('POST', `${api}/fir`, {
-      token,
-      corpo: {
-        produttoreId,
-        trasportatoreId,
-        destinatarioId,
-        rifiuto: { cerCode: '15 01 06', quantita: 100, unitaMisura: 'kg' },
-        provenienza: 'SPECIALE',
-        tipoTrattaPrincipale: 'TERRESTRE',
-      },
-    })
-    if (bozza.stato !== 201) fallisci('POST /fir', bozza.stato, bozza.testo)
-    const firId = (bozza.json as { id: string }).id
+    for (let i = 1; i <= QUANTI_FORMULARI; i++) {
+      const NUMERO_FIR = numeroFir(i)
+      const chiave = (Object.keys(FIR_PREPARATI) as Array<keyof typeof FIR_PREPARATI>).find(
+        k => FIR_PREPARATI[k] === i
+      )
+      const gia = await db.fIR.findFirst({
+        where: { tenantId: tenant.id, rentriNumeroFir: NUMERO_FIR },
+        select: { id: true },
+      })
+      if (gia) continue
 
-    const aggancio = await chiama(
-      'POST',
-      `${api}/rentri/formulari/${encodeURIComponent(NUMERO_FIR)}/aggancia`,
-      { token, corpo: { modalita: 'ESISTENTE', firId } }
-    )
-    if (aggancio.stato !== 200) fallisci('aggancio del formulario', aggancio.stato, aggancio.testo)
+      const formulario = await chiama('POST', `${fake}/__controllo/formulario`, {
+        corpo: {
+          numero_fir: NUMERO_FIR,
+          stato: (chiave && STATO_INIZIALE_FAKE[chiave]) || 'FirmaProduttoreTrasportatoreIniziale',
+          produttore: 'Azienda Test SRL',
+          identificativo_soggetto: PARTITA_IVA_SEED,
+          num_iscr_sito: NUM_ISCR_SITO,
+          soggetti_cf: {
+            produttore: PARTITA_IVA_SEED,
+            destinatario: '00000000002',
+            trasportatori: ['00000000001'],
+            intermediari: [],
+          },
+          codice_eer: '150106',
+          data_emissione: new Date().toISOString(),
+          versione: 1,
+          dati_partenza: {
+            produttore: {
+              denominazione: 'Azienda Test SRL',
+              codice_fiscale: PARTITA_IVA_SEED,
+              indirizzo: { indirizzo: 'Via Roma', civico: '123' },
+            },
+            destinatario: {
+              denominazione: 'Destinatario E2E SRL',
+              codice_fiscale: '00000000002',
+              attivita: 'R13',
+              indirizzo: { indirizzo: 'Via delle Prove', civico: '2' },
+            },
+            trasportatori: [
+              {
+                denominazione: 'Trasportatore E2E SRL',
+                codice_fiscale: '00000000001',
+                tipo_trasporto: 'Terrestre',
+              },
+            ],
+            rifiuto: {
+              codice_eer: '150106',
+              provenienza: 'S',
+              stato_fisico: 'S',
+              quantita: { valore: 100, unita_misura: 'kg' },
+            },
+          },
+        },
+      })
+      if (formulario.stato !== 200) fallisci('fake: formulario', formulario.stato, formulario.testo)
+
+      const bozza = await chiama('POST', `${api}/fir`, {
+        token,
+        corpo: {
+          produttoreId,
+          trasportatoreId,
+          destinatarioId,
+          rifiuto: { cerCode: '15 01 06', quantita: 100, unitaMisura: 'kg' },
+          provenienza: 'SPECIALE',
+          tipoTrattaPrincipale: 'TERRESTRE',
+        },
+      })
+      if (bozza.stato !== 201) fallisci('POST /fir', bozza.stato, bozza.testo)
+      const firId = (bozza.json as { id: string }).id
+
+      const aggancio = await chiama(
+        'POST',
+        `${api}/rentri/formulari/${encodeURIComponent(NUMERO_FIR)}/aggancia`,
+        { token, corpo: { modalita: 'ESISTENTE', firId } }
+      )
+      if (aggancio.stato !== 200) {
+        fallisci('aggancio del formulario', aggancio.stato, aggancio.testo)
+      }
+    }
   } finally {
     await db.$disconnect()
   }
