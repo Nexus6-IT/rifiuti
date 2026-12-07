@@ -1,5 +1,6 @@
 import { BadRequestException, HttpException, ServiceUnavailableException } from '@nestjs/common'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
+import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
 
 /** Codici di errore di rete (Node e axios) che indicano un ente irraggiungibile o lento. */
 const CODICI_RETE: ReadonlySet<string> = new Set([
@@ -26,6 +27,10 @@ const PREFISSO_POLLING_ESAURITO = PollingNonConclusoError.PREFISSO
 export function traduciErroreEnte(error: unknown): Error {
   // Le nostre eccezioni Nest (hanno `status` a runtime) non sono errori dell'ente: mai riclassificarle.
   if (error instanceof HttpException) return error
+  // Il POST e' partito ma l'ente non ha confermato: non si ripete, si verifica fra qualche minuto (mai un 500).
+  if (error instanceof EsitoIncertoEnteError) {
+    return new ServiceUnavailableException('Esito incerto: verifica tra qualche minuto.')
+  }
   const e = error as {
     status?: unknown
     code?: unknown

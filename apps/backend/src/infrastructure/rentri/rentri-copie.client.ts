@@ -11,6 +11,7 @@ import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
+import { EsitoIncertoEnteError } from './esito-incerto.error'
 
 /**
  * Client del gruppo `Copia FIR digitale`/`Copia FIR cartaceo` del servizio
@@ -99,7 +100,10 @@ export class RentriCopieClient {
     const corpo: Record<string, unknown> = { num_iscr_sito: numIscrSito, xfir: xfirBase64 }
     if (opzioni?.note) corpo.note = opzioni.note
 
-    return this.postAsync(contesto, corpo, opzioni?.replyTo, tenantId)
+    // POST non idempotente: un 5xx non si ripete (potrebbe duplicare la copia), l'esito incerto lo risolve chi chiama.
+    return this.postAsync(contesto, corpo, opzioni?.replyTo, tenantId, {
+      senzaRitentativiSu5xx: true,
+    })
   }
 
   /**
@@ -576,17 +580,32 @@ export class RentriCopieClient {
         ...(replyTo ? { 'X-ReplyTo': replyTo } : {}),
       }
 
+      // Vero solo dopo l'acquisizione del permesso del limitatore: un guasto precedente non e' un esito incerto.
+      let partita = false
       try {
-        const response = await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
-          firstValueFrom(this.httpService.post(url, corpo, { headers, timeout: this.timeout }))
-        )
+        const response = await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () => {
+          partita = true
+          return firstValueFrom(
+            this.httpService.post(url, corpo, { headers, timeout: this.timeout })
+          )
+        })
         const urlStato = (response.headers?.location ?? response.headers?.Location) as
           | string
           | undefined
         return { transazioneId: response.data?.transazione_id, urlStato }
       } catch (error: any) {
         const risposta = error?.response
-        if (!risposta || typeof risposta.status !== 'number') throw error
+        if (!risposta || typeof risposta.status !== 'number') {
+          // POST non idempotente: timeout o connessione chiusa non dicono se l'ente ha acquisito la richiesta.
+          if (opzioni?.senzaRitentativiSu5xx && partita) {
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriCopieClient.etichetta(contesto),
+              error_type: 'NETWORK',
+            })
+            throw new EsitoIncertoEnteError()
+          }
+          throw error
+        }
 
         if (risposta.status === 404) {
           this.metrics.rentriApiErrors.inc({
@@ -606,7 +625,7 @@ export class RentriCopieClient {
             endpoint: RentriCopieClient.etichetta(contesto),
             error_type: 'HTTP',
           })
-          throw new RentriApiError(risposta.status, 'Errore dell’ente', 'Esito incerto', true)
+          throw new EsitoIncertoEnteError(risposta.status)
         }
 
         await gestisciRispostaErroreRentri(
