@@ -947,9 +947,13 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
   private toDomain(record: any): FIR {
     // Reconstitute the FIR aggregate from the persisted columns, including the
     // frozen anagrafica snapshots. produttoreId/trasportatoreId/destinatarioId
-    // are the registry references (fallback to legacy columns for old rows).
+    // are the registry references and nothing else: se la colonna e' NULL (FIR
+    // importato o agganciato con la parte propria, senza riga di ruolo) il
+    // riferimento resta vuoto. Non si ripiega su producerUserId/tenantId/
+    // carrierUserId/receiverUserId: sono id di utente o di azienda, e al primo
+    // salvataggio toPersistence li scriverebbe nel riferimento al registro.
     const fir = FIR.create({
-      produttoreId: record.producerId || record.producerUserId || record.tenantId,
+      produttoreId: record.producerId || '',
       tenantId: record.tenantId,
       rifiuto: {
         cerCode: record.cerCode,
@@ -963,8 +967,8 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
         tipoOperazione: record.wasteOperationType || undefined,
         codiceOperazione: record.wasteOperationCode || undefined,
       },
-      trasportatoreId: record.carrierId || record.carrierUserId || '',
-      destinatarioId: record.receiverId || record.receiverUserId || '',
+      trasportatoreId: record.carrierId || '',
+      destinatarioId: record.receiverId || '',
       creatoDaUserId: record.producerUserId || undefined,
       produttore: this.partyFromRecord(
         record.producerId,

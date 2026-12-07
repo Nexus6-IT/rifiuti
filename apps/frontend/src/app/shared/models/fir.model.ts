@@ -87,6 +87,8 @@ export interface FIR {
   modificabile?: boolean
   /** Perché il FIR non è modificabile; null se lo è. */
   motivoNonModificabile?: MotivoNonModificabile | null
+  /** Motivo dell'annullamento (locale o note trasmesse a RENTRI); null se il FIR non è annullato. */
+  motivoAnnullamento?: string | null
   /** Provenienza del rifiuto (Campo 1 FIR). */
   provenienza?: 'URBANO' | 'SPECIALE' | null
   /** Modalità di trasporto della tratta principale. */
