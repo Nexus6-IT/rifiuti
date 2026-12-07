@@ -36,7 +36,9 @@ case "${1:-}" in
     npm run build
     # Il server ascolta su 0.0.0.0 (server.ts): in CI e' un processo su un runner in rete host, ma la
     # porta e' scelta dal kernel e vive solo per il job. Il backend e Playwright lo raggiungono su 127.0.0.1.
-    PORT="$PORTA" nohup node dist/server.js > "$LOG_FILE" 2>&1 &
+    # Ente automatico: nessun test conclude a mano le transazioni delle operazioni (hash, firma, quantita',
+    # annullamento...), quindi senza questo il backend aspetta 30 giri di polling e si arrende.
+    RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO=1 PORT="$PORTA" nohup node dist/server.js > "$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"
     for i in $(seq 1 30); do
       if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORTA}/__salute" || true)" = "200" ]; then

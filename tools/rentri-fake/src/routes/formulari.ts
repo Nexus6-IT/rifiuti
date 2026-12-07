@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'crypto'
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { verificaJwt } from '../auth/jwt-verifier'
 import { Archivio } from '../stato/archivio'
@@ -262,7 +263,21 @@ export function registraRotteFormulari(app: FastifyInstance, archivio: Archivio)
         // `operazione`: non ha effetto di dominio da applicare.
         const id = archivio.creaTransazione(
           undefined,
-          operazione ? { numeroFir, operazione, corpo } : undefined
+          operazione ? { numeroFir, operazione, corpo } : undefined,
+          // Esito di `hash` con l'ente automatico: i dati da firmare (HashModel, formulari.yaml).
+          segmento === 'hash'
+            ? {
+                hash_algorithm: '2.16.840.1.101.3.4.2.1',
+                digest_to_sign: createHash('sha256')
+                  .update(`${numeroFir}:${randomUUID()}`)
+                  .digest('base64'),
+                token: randomUUID(),
+                versione: 1,
+              }
+            : segmento === 'allegato'
+              ? // AllegatoModel: l'ente assegna l'identificativo (intero) dell'allegato caricato.
+                { allegato_id: archivio.prossimoAllegatoIdAutomatico() }
+              : undefined
         )
         return risposta
           .status(202)
