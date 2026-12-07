@@ -36,23 +36,25 @@ const conBearer = (t: string, ip = '10.0.0.1') => ({
 
 describe('ThrottlerUtenteGuard.getTracker', () => {
   it("token valido: conta sull'utente", async () => {
-    expect(await tracker(guardCon(), conBearer(token({ sub: 'u1' })))).toBe('utente:u1')
+    expect(await tracker(guardCon(), conBearer(token({ sub: 'u1', type: 'access' })))).toBe(
+      'utente:u1'
+    )
   })
 
   it('due utenti sullo stesso IP hanno tracker diversi', async () => {
     const g = guardCon()
-    const a = await tracker(g, conBearer(token({ sub: 'u1' })))
-    const b = await tracker(g, conBearer(token({ sub: 'u2' })))
+    const a = await tracker(g, conBearer(token({ sub: 'u1', type: 'access' })))
+    const b = await tracker(g, conBearer(token({ sub: 'u2', type: 'access' })))
     expect(a).not.toBe(b)
   })
 
   it("token scaduto: conta sull'IP", async () => {
-    const t = token({ sub: 'u1' }, SEGRETO, { expiresIn: -10 })
+    const t = token({ sub: 'u1', type: 'access' }, SEGRETO, { expiresIn: -10 })
     expect(await tracker(guardCon(), conBearer(t))).toBe('ip:10.0.0.1')
   })
 
   it("firmato con un'altra chiave: conta sull'IP", async () => {
-    const t = token({ sub: 'u1' }, 'un-altra-chiave-0123456789abcdef0123456789')
+    const t = token({ sub: 'u1', type: 'access' }, 'un-altra-chiave-0123456789abcdef0123456789')
     expect(await tracker(guardCon(), conBearer(t))).toBe('ip:10.0.0.1')
   })
 
@@ -63,21 +65,29 @@ describe('ThrottlerUtenteGuard.getTracker', () => {
   })
 
   it("algoritmo diverso da HS256 (HS512 con la stessa chiave): conta sull'IP", async () => {
-    const t = token({ sub: 'u1' }, SEGRETO, { algorithm: 'HS512' })
+    const t = token({ sub: 'u1', type: 'access' }, SEGRETO, { algorithm: 'HS512' })
     expect(await tracker(guardCon(), conBearer(t))).toBe('ip:10.0.0.1')
   })
 
   it("emittente o destinatario sbagliati: conta sull'IP", async () => {
     expect(
-      await tracker(guardCon(), conBearer(token({ sub: 'u1' }, SEGRETO, { issuer: 'altro' })))
+      await tracker(
+        guardCon(),
+        conBearer(token({ sub: 'u1', type: 'access' }, SEGRETO, { issuer: 'altro' }))
+      )
     ).toBe('ip:10.0.0.1')
     expect(
-      await tracker(guardCon(), conBearer(token({ sub: 'u1' }, SEGRETO, { audience: 'altro' })))
+      await tracker(
+        guardCon(),
+        conBearer(token({ sub: 'u1', type: 'access' }, SEGRETO, { audience: 'altro' }))
+      )
     ).toBe('ip:10.0.0.1')
   })
 
   it("token senza sub: conta sull'IP", async () => {
-    expect(await tracker(guardCon(), conBearer(token({ email: 'a@b.it' })))).toBe('ip:10.0.0.1')
+    expect(await tracker(guardCon(), conBearer(token({ email: 'a@b.it', type: 'access' })))).toBe(
+      'ip:10.0.0.1'
+    )
   })
 
   it("senza intestazione, con schema diverso o spazzatura: conta sull'IP", async () => {
@@ -90,10 +100,18 @@ describe('ThrottlerUtenteGuard.getTracker', () => {
   })
 
   it('senza JWT_SECRET configurato non si fida di nessun token', async () => {
-    expect(await tracker(guardCon({}), conBearer(token({ sub: 'u1' })))).toBe('ip:10.0.0.1')
+    expect(await tracker(guardCon({}), conBearer(token({ sub: 'u1', type: 'access' })))).toBe(
+      'ip:10.0.0.1'
+    )
   })
 
   it('senza IP: ripiega su un valore fisso', async () => {
     expect(await tracker(guardCon(), { headers: {} })).toBe('ip:ignoto')
+  })
+
+  it("refresh token o token senza type: conta sull'IP", async () => {
+    const g = guardCon()
+    expect(await tracker(g, conBearer(token({ sub: 'u1', type: 'refresh' })))).toBe('ip:10.0.0.1')
+    expect(await tracker(g, conBearer(token({ sub: 'u1' })))).toBe('ip:10.0.0.1')
   })
 })

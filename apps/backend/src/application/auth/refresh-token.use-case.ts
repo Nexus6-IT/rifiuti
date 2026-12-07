@@ -76,6 +76,7 @@ export class RefreshTokenUseCase {
         roles: user.getRoles(),
         spidLevel: user.getSpidLevel(),
         canSignDocuments: user.canSignDocuments(),
+        type: 'access' as const,
       }
 
       const newAccessToken = this.jwtService.sign(accessPayload, {

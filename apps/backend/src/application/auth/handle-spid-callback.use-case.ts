@@ -163,6 +163,7 @@ export class HandleSPIDCallbackUseCase {
       roles: user.getRoles(),
       spidLevel: user.getSpidLevel(),
       canSignDocuments: user.canSignDocuments(),
+      type: 'access' as const,
     }
 
     const accessToken = this.jwtService.sign(payload, {

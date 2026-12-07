@@ -44,6 +44,9 @@ export class ThrottlerUtenteGuard extends ThrottlerGuard {
         audience: this.config.get<string>('JWT_AUDIENCE', 'wasteflow-api'),
       })
       if (typeof payload === 'string') return null
+      // Solo gli access token (15 minuti): un refresh token rubato non deve consumare i contatori
+      // dell'utente per settimane.
+      if (payload.type !== 'access') return null
       const sub = payload.sub
       return typeof sub === 'string' && sub.length > 0 ? sub : null
     } catch {

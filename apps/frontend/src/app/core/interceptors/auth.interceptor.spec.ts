@@ -93,6 +93,22 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
     expect(contesto.selectedTenantId()).toBe('tenant-cliente')
     expect(router.navigate).not.toHaveBeenCalled()
   })
+
+  it('refresh respinto dal limite di frequenza (429): nessun logout, sessione e selezione restano', () => {
+    contesto.set('tenant-cliente', 'Cliente Srl')
+    let errore: any
+    http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+
+    backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+    backend
+      .expectOne(urlRefresh)
+      .flush({ message: 'Too Many Requests' }, { status: 429, statusText: 'Too Many Requests' })
+
+    expect(errore?.status).toBe(429)
+    expect(localStorage.getItem('refreshToken')).toBe('refresh-dello-switch')
+    expect(contesto.selectedTenantId()).toBe('tenant-cliente')
+    expect(router.navigate).not.toHaveBeenCalled()
+  })
 })
 
 describe('authInterceptor — endpoint pubblico /verify', () => {

@@ -31,7 +31,11 @@ class ProvaController {
 }
 
 const tk = (sub: string, chiave = SEGRETO) =>
-  sign({ sub }, chiave, { issuer: 'wasteflow.it', audience: 'wasteflow-api', expiresIn: '15m' })
+  sign({ sub, type: 'access' }, chiave, {
+    issuer: 'wasteflow.it',
+    audience: 'wasteflow-api',
+    expiresIn: '15m',
+  })
 
 describe('limite di frequenza globale per utente (Supertest)', () => {
   let app: INestApplication
