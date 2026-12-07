@@ -2,10 +2,12 @@ import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
 import { firstValueFrom } from 'rxjs'
 import { LoggerService } from '../../../core/logger/logger.service'
+import { PollingNonConclusoError } from '../polling-non-concluso.error'
 import { MetricsService } from '../../../core/metrics/metrics.service'
 import { TenantContext } from '../../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from '../rentri-config'
 import { RentriAuthService } from '../rentri-auth.service'
+import { etichettaPath } from '../rentri-api.client'
 import { gestisciRispostaErroreRentri, attendiMs } from '../rentri-http-resilienza'
 import {
   CodificaItem,
@@ -227,6 +229,17 @@ export class RentriCodificheClient {
    * di riusare quella del tentativo precedente — stesso comportamento di
    * {@link RENTRIApiClient.eseguiRichiestaConResilienza}.
    */
+  private static readonly LETTERALI_PATH: ReadonlySet<string> = new Set([
+    'lookup',
+    'comuni',
+    'codici-eer',
+  ])
+
+  /** Il contesto di una richiesta senza identificativi (registro, codice fiscale, sito, movimento): `{pN}`. */
+  static etichetta(contesto: string): string {
+    return etichettaPath(contesto, RentriCodificheClient.LETTERALI_PATH)
+  }
+
   private async get(path: string, tenantId: string | undefined, contesto: string) {
     const url = `${this.config.baseUrl}${path}`
 
@@ -250,7 +263,7 @@ export class RentriCodificheClient {
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriCodificheClient.etichetta(contesto),
           tentativo,
           RentriCodificheClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -265,7 +278,7 @@ export class RentriCodificheClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${RentriCodificheClient.etichetta(contesto)}`)
   }
 
   /**
