@@ -10,6 +10,8 @@ const SRC = join(__dirname, '..', '..')
  * Aggiungere un file qui e' una decisione da motivare, non una formalita'.
  */
 const PUNTI_DI_SISTEMA: Record<string, string> = {
+  'api/admin/riconciliazione-import.controller.ts':
+    "nome ed email del SUPER_ADMIN di piattaforma che ha sbloccato un lotto d'import: l'utente sta fuori dall'azienda del contesto",
   'api/me/membership.service.ts':
     "aziende possedute, associate e figlie: elenco prima di conoscere l'azienda di destinazione",
   'api/me/ruolo-effettivo.service.ts':
