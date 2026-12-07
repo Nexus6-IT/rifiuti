@@ -9,13 +9,18 @@
 --   3. crea `pacchetti_conservazione` (PdV): un pacchetto per tentativo di versamento di una chiave naturale.
 --      Unici: (azienda, chiave, versione) e, PARZIALE, un solo pacchetto «vivo» per chiave (`stato` non in
 --      RIFIUTATO/ERRORE_VERSAMENTO: un CONSERVATO resta vivo, la stessa chiave non si riversa). CHECK di
---      coerenza fra stato, id del versamento, rapporto ed errore, e sulle impronte (sha256 dei byte);
+--      coerenza fra stato, id del versamento, rapporto ed errore, versione 1 <=> nessun predecessore. L'impronta
+--      sha256 dei byte (indice, rapporto) NON e' un CHECK (si ricalcolerebbe a ogni UPDATE): la verificano i trigger
+--      una volta sola, all'inserimento dell'indice e alla prima scrittura del rapporto;
 --   4. crea `documenti_pacchetto_conservazione` ed `eventi_pacchetto_conservazione`: SOLO INSERIMENTO;
 --   5. trigger (fuori da Prisma, `migrate diff` non li confronta):
---      - pacchetti: le transizioni di stato ammesse sono quelle del piano §4.4 (la stessa tabella di
+--      - pacchetti, INSERT: un pacchetto nasce DA_VERSARE e senza esiti (id del versamento, rapporto, errori, tentativi,
+--        prenotazioni vuoti) e con l'impronta dell'indice giusta;
+--      - pacchetti, UPDATE: le transizioni di stato ammesse sono quelle del piano §4.4 (la stessa tabella di
 --        `transizioneAmmessa` nel dominio); gli stati terminali non cambiano; chiave, versione, tipo, indice e
 --        impronta, conservatore/ambiente/archivio e periodo non si modificano mai; `id_versamento` e le
---        colonne `rapporto*` si scrivono una volta sola; DELETE diretto e TRUNCATE vietati (la cascata
+--        colonne `rapporto*` si scrivono una volta sola e solo in VERSATO o CONSERVATO; la prenotazione
+--        (DA_VERSARE -> IN_VERSAMENTO) richiede tanti documenti quanti ne dichiara `numero_documenti`; DELETE diretto e TRUNCATE vietati (la cascata
 --        dell'azienda passa);
 --      - un pacchetto che «sostituisce» un altro: stessa azienda (FK composta), stessa chiave e tipo,
 --        predecessore RIFIUTATO o ERRORE_VERSAMENTO;
@@ -35,7 +40,7 @@
 -- `SELECT count(*) FROM pacchetti_conservazione WHERE stato <> 'DA_VERSARE'`):
 --   DROP TABLE eventi_pacchetto_conservazione, documenti_pacchetto_conservazione,
 --     pacchetti_conservazione, configurazioni_conservazione;
---   DROP FUNCTION pacchetti_conservazione_transizione(), pacchetti_conservazione_sostituzione(),
+--   DROP FUNCTION pacchetti_conservazione_inserimento(), pacchetti_conservazione_transizione(), pacchetti_conservazione_sostituzione(),
 --     pacchetti_conservazione_no_delete(), documenti_pacchetto_conservazione_pacchetto_aperto(),
 --     conservazione_solo_inserimento_no_modifica(), conservazione_solo_inserimento_no_delete(),
 --     conservazione_no_truncate();
@@ -138,11 +143,13 @@ CREATE TABLE "pacchetti_conservazione" (
     CHECK (char_length("chiave_naturale") > char_length("tipo_documento"::text) + 1
       AND left("chiave_naturale", char_length("tipo_documento"::text) + 1) = "tipo_documento"::text || ':'),
   CONSTRAINT "pacchetti_conservazione_versione_check" CHECK ("versione" >= 1),
+  -- La versione 1 non ha predecessore e ogni versione > 1 ne ha uno: solo «Riprova» (C7) crea versioni successive,
+  -- il job di preparazione crea sempre la v1 (un RIFIUTATO non si riversa da solo).
   CONSTRAINT "pacchetti_conservazione_sostituisce_check"
-    CHECK ("sostituisce_id" IS NULL OR "versione" > 1),
+    CHECK (("versione" = 1) = ("sostituisce_id" IS NULL)),
   CONSTRAINT "pacchetti_conservazione_periodo_check" CHECK ("periodo_da" <= "periodo_a"),
   CONSTRAINT "pacchetti_conservazione_indice_check"
-    CHECK ("indice_sha256" ~ '^[0-9a-f]{64}$' AND "indice_sha256" = encode(sha256("indice"), 'hex')),
+    CHECK ("indice_sha256" ~ '^[0-9a-f]{64}$'),
   CONSTRAINT "pacchetti_conservazione_numeri_check"
     CHECK ("numero_documenti" >= 1 AND "dimensione_byte" >= 0 AND "tentativi" >= 0),
   CONSTRAINT "pacchetti_conservazione_versato_check"
@@ -153,8 +160,7 @@ CREATE TABLE "pacchetti_conservazione" (
     CHECK ("stato" NOT IN ('ERRORE_VERSAMENTO', 'RIFIUTATO') OR "ultimo_errore_codice" IS NOT NULL),
   CONSTRAINT "pacchetti_conservazione_rapporto_check"
     CHECK (("rapporto" IS NULL) = ("rapporto_sha256" IS NULL)
-      AND ("rapporto_sha256" IS NULL
-        OR ("rapporto_sha256" ~ '^[0-9a-f]{64}$' AND "rapporto_sha256" = encode(sha256("rapporto"), 'hex'))))
+      AND ("rapporto_sha256" IS NULL OR "rapporto_sha256" ~ '^[0-9a-f]{64}$'))
 );
 
 CREATE UNIQUE INDEX "pacchetti_conservazione_id_tenant_id_key" ON "pacchetti_conservazione"("id", "tenant_id");
@@ -254,12 +260,40 @@ ALTER TABLE "eventi_pacchetto_conservazione"
 
 -- 5. Trigger. Fuori da Prisma.
 
+-- 5.0 Pacchetti, INSERT: si entra solo da DA_VERSARE e senza esiti (il diagramma §4.4 parte da `[*] --> DA_VERSARE`).
+-- Senza questo, il ruolo applicativo (ha INSERT) potrebbe creare un pacchetto gia' CONSERVATO o RIFIUTATO.
+CREATE FUNCTION pacchetti_conservazione_inserimento() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+BEGIN
+  IF NEW.stato <> 'DA_VERSARE'
+     OR NEW.id_versamento IS NOT NULL
+     OR NEW.rapporto IS NOT NULL OR NEW.rapporto_sha256 IS NOT NULL OR NEW.rapporto_tipo_mime IS NOT NULL
+     OR NEW.rapporto_firmato IS NOT NULL OR NEW.rapporto_ricevuto_il IS NOT NULL
+     OR NEW.rapporto_corrisponde IS NOT NULL OR NEW.preso_in_carico_il IS NOT NULL
+     OR NEW.ultimo_errore_codice IS NOT NULL OR NEW.ultimo_errore_messaggio IS NOT NULL
+     OR NEW.tentativi <> 0 OR NEW.prenotato_il IS NOT NULL OR NEW.prossimo_tentativo_il IS NOT NULL THEN
+    RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto nasce DA_VERSARE e senza esiti (stato, versamento, rapporto, errori e tentativi si scrivono solo con le transizioni)'
+      USING ERRCODE = '23514';
+  END IF;
+  -- L'impronta dell'indice si verifica una sola volta, qui (l'indice non cambia piu': trigger di transizione).
+  IF NEW.indice_sha256 IS DISTINCT FROM encode(sha256(NEW.indice), 'hex') THEN
+    RAISE EXCEPTION 'pacchetti_conservazione: l''impronta dell''indice non corrisponde ai suoi byte'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+
+CREATE TRIGGER "pacchetti_conservazione_inserimento"
+  BEFORE INSERT ON "pacchetti_conservazione"
+  FOR EACH ROW EXECUTE FUNCTION pacchetti_conservazione_inserimento();
+
 -- 5a. Pacchetti: transizioni di stato e immutabilita'. La tabella delle coppie ammesse e' quella del piano
 -- §4.4 e di `transizioneAmmessa` nel dominio (stesso elenco, copiato nello spec Postgres).
 -- Gli stati terminali (CONSERVATO, RIFIUTATO, ERRORE_VERSAMENTO) non hanno uscite: un nuovo tentativo e' un
 -- pacchetto nuovo (versione + 1).
 CREATE FUNCTION pacchetti_conservazione_transizione() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
   IF NEW.id IS DISTINCT FROM OLD.id
      OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
@@ -294,7 +328,32 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  -- Il rapporto esiste solo in VERSATO (arrivato) o CONSERVATO: mai su un pacchetto rifiutato, in errore o in corso.
+  IF NEW.stato NOT IN ('VERSATO', 'CONSERVATO')
+     AND (NEW.rapporto IS DISTINCT FROM OLD.rapporto
+          OR NEW.rapporto_sha256 IS DISTINCT FROM OLD.rapporto_sha256
+          OR NEW.rapporto_tipo_mime IS DISTINCT FROM OLD.rapporto_tipo_mime
+          OR NEW.rapporto_firmato IS DISTINCT FROM OLD.rapporto_firmato
+          OR NEW.rapporto_ricevuto_il IS DISTINCT FROM OLD.rapporto_ricevuto_il
+          OR NEW.rapporto_corrisponde IS DISTINCT FROM OLD.rapporto_corrisponde) THEN
+    RAISE EXCEPTION 'pacchetti_conservazione: il rapporto si scrive solo in VERSATO o CONSERVATO'
+      USING ERRCODE = '23514';
+  END IF;
+  -- L'impronta del rapporto si verifica alla sua prima scrittura (poi non cambia): niente sha256 a ogni UPDATE.
+  IF OLD.rapporto IS NULL AND NEW.rapporto IS NOT NULL AND NEW.rapporto_sha256 IS NOT NULL
+     AND NEW.rapporto_sha256 <> encode(sha256(NEW.rapporto), 'hex') THEN
+    RAISE EXCEPTION 'pacchetti_conservazione: l''impronta del rapporto non corrisponde ai suoi byte'
+      USING ERRCODE = '23514';
+  END IF;
+
   IF NEW.stato IS DISTINCT FROM OLD.stato THEN
+    -- Prenotazione: il pacchetto ha tutti i documenti che dichiara (nessun pacchetto vuoto o incompleto).
+    IF OLD.stato = 'DA_VERSARE' AND NEW.stato = 'IN_VERSAMENTO'
+       AND (SELECT count(*) FROM public.documenti_pacchetto_conservazione d
+            WHERE d.pacchetto_id = OLD.id AND d.tenant_id = OLD.tenant_id) <> OLD.numero_documenti THEN
+      RAISE EXCEPTION 'pacchetti_conservazione: i documenti del pacchetto non sono quanti ne dichiara numero_documenti'
+        USING ERRCODE = '23514';
+    END IF;
     IF NOT ((OLD.stato::text, NEW.stato::text) IN (
       ('DA_VERSARE', 'IN_VERSAMENTO'),
       ('IN_VERSAMENTO', 'VERSATO'),
@@ -332,7 +391,7 @@ CREATE TRIGGER "pacchetti_conservazione_transizione"
 -- Il pacchetto che «sostituisce» un altro e' un nuovo tentativo della STESSA chiave, dopo un esito che lo
 -- consente (RIFIUTATO o ERRORE_VERSAMENTO). La FK composta garantisce la stessa azienda.
 CREATE FUNCTION pacchetti_conservazione_sostituzione() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 DECLARE
   v_chiave text;
   v_tipo text;
@@ -344,7 +403,7 @@ BEGIN
   END IF;
   SELECT p.chiave_naturale, p.tipo_documento::text, p.versione, p.stato::text
     INTO v_chiave, v_tipo, v_versione, v_stato
-    FROM pacchetti_conservazione p WHERE p.id = NEW.sostituisce_id AND p.tenant_id = NEW.tenant_id;
+    FROM public.pacchetti_conservazione p WHERE p.id = NEW.sostituisce_id AND p.tenant_id = NEW.tenant_id;
   IF NOT FOUND THEN
     RETURN NEW; -- predecessore inesistente o di un'altra azienda: lo respinge la FK composta
   END IF;
@@ -352,8 +411,8 @@ BEGIN
     RAISE EXCEPTION 'pacchetti_conservazione: il pacchetto sostituito e'' di un''altra chiave'
       USING ERRCODE = '23514';
   END IF;
-  IF NEW.versione <= v_versione THEN
-    RAISE EXCEPTION 'pacchetti_conservazione: la versione deve superare quella del pacchetto sostituito'
+  IF NEW.versione <> v_versione + 1 THEN
+    RAISE EXCEPTION 'pacchetti_conservazione: la versione deve essere quella successiva al pacchetto sostituito'
       USING ERRCODE = '23514';
   END IF;
   IF v_stato NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO') THEN
@@ -373,7 +432,7 @@ CREATE TRIGGER "pacchetti_conservazione_sostituzione"
 -- NB: il bypass vale per OGNI DELETE a profondita' > 1: nessun trigger futuro deve cancellare righe di
 -- queste tabelle.
 CREATE FUNCTION pacchetti_conservazione_no_delete() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
   IF pg_trigger_depth() = 1 THEN
     RAISE EXCEPTION '%: non si cancella (e'' la prova di cio'' che e'' stato versato)', TG_TABLE_NAME
@@ -388,14 +447,14 @@ CREATE TRIGGER "pacchetti_conservazione_no_delete" BEFORE DELETE ON "pacchetti_c
 
 -- 5b. Documenti ed eventi: solo inserimento, anche per il proprietario.
 CREATE FUNCTION conservazione_solo_inserimento_no_modifica() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
   RAISE EXCEPTION '%: solo inserimento, la riga non si modifica', TG_TABLE_NAME USING ERRCODE = '23514';
 END
 $fn$;
 
 CREATE FUNCTION conservazione_solo_inserimento_no_delete() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
   IF pg_trigger_depth() = 1 THEN
     RAISE EXCEPTION '%: solo inserimento, la riga non si cancella', TG_TABLE_NAME USING ERRCODE = '23514';
@@ -405,7 +464,7 @@ END
 $fn$;
 
 CREATE FUNCTION conservazione_no_truncate() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
   RAISE EXCEPTION '%: non si svuota', TG_TABLE_NAME USING ERRCODE = '23514';
 END
@@ -431,12 +490,13 @@ CREATE TRIGGER "eventi_pacchetto_conservazione_no_truncate" BEFORE TRUNCATE ON "
 -- I documenti si aggiungono solo a un pacchetto ancora DA_VERSARE: dopo la prenotazione la composizione
 -- non cambia (l'indice e il numero di documenti sono gia' fissati).
 CREATE FUNCTION documenti_pacchetto_conservazione_pacchetto_aperto() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 DECLARE
   v_stato text;
 BEGIN
   SELECT p.stato::text INTO v_stato
-    FROM pacchetti_conservazione p WHERE p.id = NEW.pacchetto_id AND p.tenant_id = NEW.tenant_id;
+    FROM public.pacchetti_conservazione p WHERE p.id = NEW.pacchetto_id AND p.tenant_id = NEW.tenant_id
+    FOR SHARE OF p;
   IF NOT FOUND THEN
     RETURN NEW; -- pacchetto inesistente o di un'altra azienda: lo respinge la FK composta
   END IF;

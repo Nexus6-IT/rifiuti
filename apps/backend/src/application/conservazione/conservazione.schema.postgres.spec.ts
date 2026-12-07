@@ -89,14 +89,9 @@ describe('Conservazione, schema — Postgres reale', () => {
     throw new Error('attesa una violazione, non e arrivata')
   }
 
-  /** Dati di un pacchetto valido nello stato dato (soddisfa i CHECK di quello stato). */
-  function datiPacchetto(
-    tenantId: string,
-    stato: StatoPacchetto = 'DA_VERSARE',
-    extra: Record<string, unknown> = {}
-  ) {
+  /** Dati di un pacchetto nuovo: nasce sempre DA_VERSARE e senza esiti (trigger BEFORE INSERT). */
+  function datiPacchetto(tenantId: string, extra: Record<string, unknown> = {}) {
     const indice = Buffer.from(`<indice>${randomUUID()}</indice>`)
-    const rapporto = Buffer.from('<rapporto/>')
     const base: Record<string, unknown> = {
       tenantId,
       tipoDocumento: 'REGISTRO',
@@ -111,24 +106,39 @@ describe('Conservazione, schema — Postgres reale', () => {
       indiceSha256: sha(indice),
       numeroDocumenti: 1,
       dimensioneByte: BigInt(123),
-      stato,
+      stato: 'DA_VERSARE',
     }
-    if (stato === 'VERSATO' || stato === 'CONSERVATO') base.idVersamento = 'VERS-1'
-    if (stato === 'CONSERVATO') {
-      base.rapporto = rapporto
-      base.rapportoSha256 = sha(rapporto)
-    }
-    if (stato === 'RIFIUTATO' || stato === 'ERRORE_VERSAMENTO') base.ultimoErroreCodice = 'E_PROVA'
     return { ...base, ...extra } as Parameters<
       typeof owner.pacchettoConservazione.create
     >[0]['data']
   }
 
-  const nuovoPacchetto = (
+  /** Percorso di transizioni ammesse da DA_VERSARE a ogni stato. */
+  const PERCORSO: Record<StatoPacchetto, StatoPacchetto[]> = {
+    DA_VERSARE: [],
+    IN_VERSAMENTO: ['IN_VERSAMENTO'],
+    INCERTO: ['IN_VERSAMENTO', 'INCERTO'],
+    VERSATO: ['IN_VERSAMENTO', 'VERSATO'],
+    CONSERVATO: ['IN_VERSAMENTO', 'VERSATO', 'CONSERVATO'],
+    RIFIUTATO: ['IN_VERSAMENTO', 'RIFIUTATO'],
+    ERRORE_VERSAMENTO: ['IN_VERSAMENTO', 'ERRORE_VERSAMENTO'],
+  }
+
+  /** Crea il pacchetto DA_VERSARE (con i suoi documenti) e lo porta allo stato voluto passando dalle transizioni. */
+  async function nuovoPacchetto(
     tenantId: string,
     stato: StatoPacchetto = 'DA_VERSARE',
     extra: Record<string, unknown> = {}
-  ) => owner.pacchettoConservazione.create({ data: datiPacchetto(tenantId, stato, extra) })
+  ) {
+    const p = await owner.pacchettoConservazione.create({ data: datiPacchetto(tenantId, extra) })
+    if (stato === 'DA_VERSARE') return p
+    for (let i = 1; i <= p.numeroDocumenti; i++)
+      await owner.documentoPacchettoConservazione.create({
+        data: documento(tenantId, p.id, { ordine: i, nomeFile: `d${i}.xml` }),
+      })
+    for (const passo of PERCORSO[stato]) await aggiornaStato(p.id, passo)
+    return owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: p.id } })
+  }
 
   /** UPDATE della sola colonna `stato` con quanto richiesto dai CHECK dello stato di arrivo. */
   function aggiornaStato(id: string, a: StatoPacchetto) {
@@ -323,9 +333,7 @@ describe('Conservazione, schema — Postgres reale', () => {
       const pA = await nuovoPacchetto(a)
       expect(
         await errore(
-          nelTenant(b, () =>
-            app.db.pacchettoConservazione.create({ data: datiPacchetto(a, 'DA_VERSARE') })
-          )
+          nelTenant(b, () => app.db.pacchettoConservazione.create({ data: datiPacchetto(a) }))
         )
       ).toMatch(/row-level security|violates/)
       expect(
@@ -339,6 +347,9 @@ describe('Conservazione, schema — Postgres reale', () => {
       const t = await azienda()
       const p = await nelTenant(t, () =>
         app.db.pacchettoConservazione.create({ data: datiPacchetto(t) })
+      )
+      await nelTenant(t, () =>
+        app.db.documentoPacchettoConservazione.create({ data: documento(t, p.id) })
       )
       const u = await nelTenant(t, () =>
         app.db.pacchettoConservazione.update({
@@ -436,12 +447,10 @@ describe('Conservazione, schema — Postgres reale', () => {
     it('un secondo pacchetto vivo per la stessa chiave e 23505', async () => {
       const t = await azienda()
       const p = await nuovoPacchetto(t)
+      // Una versione > 1 senza `sostituisce_id` non esiste (M2): il pacchetto vivo si duplica solo con la v1.
       expect(
-        await errore(
-          nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: p.chiaveNaturale, versione: 2 })
-        )
-      ).toMatch(/pacchetti_conservazione_chiave_viva_key|Unique/)
-      // Stessa versione: anche l'unico completo scatta (23505 in ogni caso).
+        await errore(nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: p.chiaveNaturale }))
+      ).toMatch(/pacchetti_conservazione_chiave_versione_key|Unique/)
       expect(
         await errore(nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: p.chiaveNaturale }))
       ).toMatch(/Unique/)
@@ -464,10 +473,45 @@ describe('Conservazione, schema — Postgres reale', () => {
       const t = await azienda()
       const c = await nuovoPacchetto(t, 'CONSERVATO')
       expect(
+        await errore(nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: c.chiaveNaturale }))
+      ).toMatch(/Unique|chiave_versione_key/)
+    })
+
+    it('la versione 1 non ha predecessore e una versione > 1 lo ha sempre (CHECK nei due versi)', async () => {
+      const t = await azienda()
+      const rifiutato = await nuovoPacchetto(t, 'RIFIUTATO')
+      // Versione > 1 senza `sostituisce_id`: il job non puo' riversare da solo un RIFIUTATO.
+      expect(
         await errore(
-          nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: c.chiaveNaturale, versione: 2 })
+          nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: rifiutato.chiaveNaturale, versione: 2 })
         )
-      ).toMatch(/Unique|chiave_viva_key/)
+      ).toMatch(/pacchetti_conservazione_sostituisce_check/)
+      // Versione 1 con `sostituisce_id`.
+      expect(
+        await errore(
+          nuovoPacchetto(t, 'DA_VERSARE', {
+            chiaveNaturale: rifiutato.chiaveNaturale,
+            versione: 1,
+            sostituisceId: rifiutato.id,
+          })
+        )
+      ).toMatch(/pacchetti_conservazione_sostituisce_check|deve essere quella successiva/)
+      // La versione 2 con predecessore e' ammessa; la 4 no (deve essere pred + 1).
+      expect(
+        await errore(
+          nuovoPacchetto(t, 'DA_VERSARE', {
+            chiaveNaturale: rifiutato.chiaveNaturale,
+            versione: 4,
+            sostituisceId: rifiutato.id,
+          })
+        )
+      ).toMatch(/deve essere quella successiva/)
+      const v2 = await nuovoPacchetto(t, 'DA_VERSARE', {
+        chiaveNaturale: rifiutato.chiaveNaturale,
+        versione: 2,
+        sostituisceId: rifiutato.id,
+      })
+      expect(v2.versione).toBe(2)
     })
 
     it('chi sostituisce: stessa chiave, versione maggiore, predecessore RIFIUTATO o in errore, una sola volta', async () => {
@@ -497,7 +541,7 @@ describe('Conservazione, schema — Postgres reale', () => {
             sostituisceId: rifiutato.id,
           })
         )
-      ).toMatch(/pacchetti_conservazione_sostituisce_check|versione deve superare/)
+      ).toMatch(/pacchetti_conservazione_sostituisce_check|deve essere quella successiva/)
       // Una sostituzione valida, poi una seconda sullo stesso predecessore: no (la catena non si biforca).
       await nuovoPacchetto(t, 'ERRORE_VERSAMENTO', {
         chiaveNaturale: rifiutato.chiaveNaturale,
@@ -508,7 +552,7 @@ describe('Conservazione, schema — Postgres reale', () => {
         await errore(
           nuovoPacchetto(t, 'DA_VERSARE', {
             chiaveNaturale: rifiutato.chiaveNaturale,
-            versione: 3,
+            versione: 2,
             sostituisceId: rifiutato.id,
           })
         )
@@ -535,6 +579,8 @@ describe('Conservazione, schema — Postgres reale', () => {
     it.each(TRANSIZIONI_AMMESSE.map(([da, a]) => [da, a]))('ammessa: %s -> %s', async (da, a) => {
       const t = await azienda()
       const p = await nuovoPacchetto(t, da as StatoPacchetto)
+      if (da === 'DA_VERSARE')
+        await owner.documentoPacchettoConservazione.create({ data: documento(t, p.id) })
       await aggiornaStato(p.id, a as StatoPacchetto)
       const r = await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: p.id } })
       expect(r.stato).toBe(a)
@@ -679,33 +725,48 @@ describe('Conservazione, schema — Postgres reale', () => {
 
     it('CHECK: VERSATO senza id_versamento, CONSERVATO senza rapporto, errore mancante, impronte incoerenti', async () => {
       const t = await azienda()
-      expect(await errore(nuovoPacchetto(t, 'VERSATO', { idVersamento: null }))).toMatch(
-        /versato_check/
-      )
-      expect(
-        await errore(nuovoPacchetto(t, 'CONSERVATO', { rapporto: null, rapportoSha256: null }))
-      ).toMatch(/conservato_check/)
-      expect(await errore(nuovoPacchetto(t, 'RIFIUTATO', { ultimoErroreCodice: null }))).toMatch(
-        /errore_check/
-      )
-      expect(
-        await errore(nuovoPacchetto(t, 'ERRORE_VERSAMENTO', { ultimoErroreCodice: null }))
-      ).toMatch(/errore_check/)
-      // L'impronta dell'indice e il rapporto devono corrispondere ai loro byte.
-      expect(await errore(nuovoPacchetto(t, 'DA_VERSARE', { indiceSha256: sha('x') }))).toMatch(
-        /indice_check/
-      )
+      const inCorso = async () => (await nuovoPacchetto(t, 'IN_VERSAMENTO')).id
+      const versato = async () => (await nuovoPacchetto(t, 'VERSATO')).id
+      const rawStato = (id: string, a: string) =>
+        owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = '${a}'::stato_pacchetto_conservazione WHERE id = $1::uuid`,
+          id
+        )
+      expect(await errore(rawStato(await inCorso(), 'VERSATO'))).toMatch(/versato_check/)
+      expect(await errore(rawStato(await versato(), 'CONSERVATO'))).toMatch(/conservato_check/)
+      expect(await errore(rawStato(await inCorso(), 'RIFIUTATO'))).toMatch(/errore_check/)
+      expect(await errore(rawStato(await inCorso(), 'ERRORE_VERSAMENTO'))).toMatch(/errore_check/)
+      // Il rapporto e la sua impronta vanno insieme e l'impronta e' quella dei byte.
       expect(
         await errore(
-          nuovoPacchetto(t, 'VERSATO', { rapporto: Buffer.from('r'), rapportoSha256: null })
+          owner.pacchettoConservazione.update({
+            where: { id: await versato() },
+            data: { rapporto: Buffer.from('r') },
+          })
         )
       ).toMatch(/rapporto_check/)
       expect(
         await errore(
-          nuovoPacchetto(t, 'VERSATO', { rapporto: Buffer.from('r'), rapportoSha256: sha('s') })
+          owner.pacchettoConservazione.update({
+            where: { id: await versato() },
+            data: { rapporto: Buffer.from('r'), rapportoSha256: sha('s') },
+          })
         )
-      ).toMatch(/rapporto_check/)
-      // Coerenza chiave/tipo e periodo.
+      ).toMatch(/impronta del rapporto/)
+      // L'impronta dell'indice e' esadecimale e coincide con i byte (controllo all'inserimento).
+      expect(
+        await errore(
+          owner.pacchettoConservazione.create({ data: datiPacchetto(t, { indiceSha256: 'XYZ' }) })
+        )
+      ).toMatch(/indice_check|impronta dell'indice/)
+      expect(
+        await errore(
+          owner.pacchettoConservazione.create({
+            data: datiPacchetto(t, { indiceSha256: sha('x') }),
+          })
+        )
+      ).toMatch(/impronta dell'indice/)
+      // Coerenza chiave/tipo, periodo, numero di documenti.
       expect(await errore(nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: 'FIR:1:2' }))).toMatch(
         /chiave_check/
       )
@@ -717,6 +778,126 @@ describe('Conservazione, schema — Postgres reale', () => {
           })
         )
       ).toMatch(/periodo_check/)
+      expect(await errore(nuovoPacchetto(t, 'DA_VERSARE', { numeroDocumenti: 0 }))).toMatch(
+        /numeri_check/
+      )
+    })
+
+    it('M1: un pacchetto nasce DA_VERSARE e senza esiti, qualunque ruolo lo inserisca', async () => {
+      const t = await azienda()
+      const rapporto = Buffer.from('<rapporto/>')
+      const casi: Array<Record<string, unknown>> = [
+        { stato: 'IN_VERSAMENTO' },
+        { stato: 'INCERTO' },
+        { stato: 'VERSATO', idVersamento: 'V' },
+        { stato: 'CONSERVATO', idVersamento: 'V', rapporto, rapportoSha256: sha(rapporto) },
+        { stato: 'RIFIUTATO', ultimoErroreCodice: 'E' },
+        { stato: 'ERRORE_VERSAMENTO', ultimoErroreCodice: 'E' },
+        { idVersamento: 'V' },
+        { rapporto, rapportoSha256: sha(rapporto) },
+        { rapportoCorrisponde: true },
+        { tentativi: 1 },
+        { prenotatoIl: new Date() },
+        { presoInCaricoIl: new Date() },
+        { prossimoTentativoIl: new Date() },
+        { ultimoErroreCodice: 'E' },
+      ]
+      for (const extra of casi)
+        expect([
+          Object.keys(extra),
+          await errore(owner.pacchettoConservazione.create({ data: datiPacchetto(t, extra) })),
+        ]).toEqual([Object.keys(extra), expect.stringMatching(/nasce DA_VERSARE/)])
+      // Lo stesso per il ruolo applicativo, dentro il suo tenant.
+      expect(
+        await errore(
+          nelTenant(t, () =>
+            app.db.pacchettoConservazione.create({
+              data: datiPacchetto(t, {
+                stato: 'CONSERVATO',
+                idVersamento: 'V',
+                rapporto,
+                rapportoSha256: sha(rapporto),
+              }),
+            })
+          )
+        )
+      ).toMatch(/nasce DA_VERSARE/)
+      // Il predecessore di una sostituzione non si fabbrica con un insert: resta uno stato raggiunto per transizioni.
+      expect(await owner.pacchettoConservazione.count({ where: { tenantId: t } })).toBe(0)
+    })
+
+    it('B3: il rapporto si scrive solo in VERSATO o CONSERVATO, mai su stati che non lo prevedono', async () => {
+      const t = await azienda()
+      const rapporto = Buffer.from('<rapporto/>')
+      for (const stato of ['IN_VERSAMENTO', 'INCERTO', 'RIFIUTATO', 'ERRORE_VERSAMENTO'] as const) {
+        const p = await nuovoPacchetto(t, stato)
+        for (const data of [
+          { rapporto, rapportoSha256: sha(rapporto) },
+          { rapportoCorrisponde: true },
+          { rapportoFirmato: false },
+          { rapportoTipoMime: 'application/xml' },
+          { rapportoRicevutoIl: new Date() },
+        ])
+          expect([
+            stato,
+            await errore(owner.pacchettoConservazione.update({ where: { id: p.id }, data })),
+          ]).toEqual([stato, expect.stringMatching(/rapporto/)])
+      }
+      // VERSATO -> RIFIUTATO non porta con se' un rapporto.
+      const v = await nuovoPacchetto(t, 'VERSATO')
+      expect(
+        await errore(
+          owner.pacchettoConservazione.update({
+            where: { id: v.id },
+            data: {
+              stato: 'RIFIUTATO',
+              ultimoErroreCodice: 'E',
+              rapporto,
+              rapportoSha256: sha(rapporto),
+            },
+          })
+        )
+      ).toMatch(/rapporto/)
+    })
+
+    it('B6: si prenota solo con tanti documenti quanti ne dichiara numero_documenti', async () => {
+      const t = await azienda()
+      const vuoto = await nuovoPacchetto(t, 'DA_VERSARE')
+      expect(await errore(aggiornaStato(vuoto.id, 'IN_VERSAMENTO'))).toMatch(/documenti/)
+      const due = await nuovoPacchetto(t, 'DA_VERSARE', { numeroDocumenti: 2 })
+      await owner.documentoPacchettoConservazione.create({ data: documento(t, due.id) })
+      expect(await errore(aggiornaStato(due.id, 'IN_VERSAMENTO'))).toMatch(/documenti/)
+      await owner.documentoPacchettoConservazione.create({
+        data: documento(t, due.id, { ordine: 2, nomeFile: 'b.xml' }),
+      })
+      await aggiornaStato(due.id, 'IN_VERSAMENTO')
+      const r = await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: due.id } })
+      expect(r.stato).toBe('IN_VERSAMENTO')
+    })
+
+    it('B1/B2: le funzioni trigger fissano il search_path e il controllo dei documenti blocca la riga (FOR SHARE)', async () => {
+      const f = await owner.$queryRaw<
+        Array<{ proname: string; cfg: string[] | null; src: string }>
+      >`
+        SELECT p.proname, p.proconfig AS cfg, p.prosrc AS src FROM pg_proc p
+        WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (${[
+          'pacchetti_conservazione_inserimento',
+          'pacchetti_conservazione_transizione',
+          'pacchetti_conservazione_sostituzione',
+          'pacchetti_conservazione_no_delete',
+          'documenti_pacchetto_conservazione_pacchetto_aperto',
+          'conservazione_solo_inserimento_no_modifica',
+          'conservazione_solo_inserimento_no_delete',
+          'conservazione_no_truncate',
+        ]}::text[])`
+      expect(f).toHaveLength(8)
+      for (const x of f)
+        expect([x.proname, x.cfg]).toEqual([
+          x.proname,
+          expect.arrayContaining(['search_path=pg_catalog, public, pg_temp']),
+        ])
+      const aperto = f.find(x => x.proname === 'documenti_pacchetto_conservazione_pacchetto_aperto')
+      expect(aperto?.src).toMatch(/FOR SHARE/)
     })
 
     it('le chiavi naturali dei tre tipi sono accettate', async () => {
