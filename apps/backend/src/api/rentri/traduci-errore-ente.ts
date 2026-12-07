@@ -29,7 +29,7 @@ export function traduciErroreEnte(error: unknown): Error {
   if (error instanceof HttpException) return error
   // Il POST e' partito ma l'ente non ha confermato: non si ripete, si verifica fra qualche minuto (mai un 500).
   if (error instanceof EsitoIncertoEnteError) {
-    return new ServiceUnavailableException('Esito incerto: verifica tra qualche minuto.')
+    return new ServiceUnavailableException('esito incerto: verifica tra qualche minuto')
   }
   const e = error as {
     status?: unknown

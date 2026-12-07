@@ -173,6 +173,20 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
     })
   }
 
+  async segnaIncerta(
+    tenantId: string,
+    id: string,
+    motivo: string
+  ): Promise<TrasmissioneRentri | null> {
+    // Resta ESTRATTA: `aggiornata_il` con l'orologio del database (lo stesso che la finestra di `riservaEstratta`
+    // confronta), in un solo statement, cosi' un secondo invio nei 10 minuti successivi trova la riga «in corso».
+    const aggiornate = await this.prisma.$executeRaw`
+      UPDATE fir_trasmissioni_rentri
+      SET errore = ${motivo.slice(0, 1000)}, aggiornata_il = now()
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato = 'ESTRATTA'`
+    return aggiornate > 0 ? this.leggi(tenantId, id) : null
+  }
+
   async segnaErrore(
     tenantId: string,
     id: string,

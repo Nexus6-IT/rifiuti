@@ -6,6 +6,7 @@ import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-ca
 import { TrasmissioniRentriInMemoria } from './trasmissioni-rentri.in-memoria'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
+import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
 
 /** Unitario di `TrasmettiFirPericolosoUseCase` (FIR in viaggio P12): ente e archivi simulati, nessuna rete. */
 describe('TrasmettiFirPericolosoUseCase', () => {
@@ -73,6 +74,8 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       esito?: any
       invio?: any
       vidimato?: boolean
+      /** Risposta di `elencaTrasmissioni` (o un errore) per la ricerca dopo un esito incerto. */
+      elenco?: any
     } = {}
   ) {
     const firRepo = { findById: jest.fn().mockResolvedValue(f) }
@@ -80,7 +83,16 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       estraiDatiXfir: jest.fn(),
       attendiEsitoEstrazione: jest.fn(),
       inviaTrasmissione: jest.fn(),
+      elencaTrasmissioni: jest.fn(),
     }
+    if (opzioni.elenco instanceof Error) client.elencaTrasmissioni.mockRejectedValue(opzioni.elenco)
+    else
+      client.elencaTrasmissioni.mockResolvedValue(
+        opzioni.elenco ?? {
+          risultati: [],
+          paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: 0 },
+        }
+      )
     if (opzioni.avvio instanceof Error) client.estraiDatiXfir.mockRejectedValue(opzioni.avvio)
     else client.estraiDatiXfir.mockResolvedValue(opzioni.avvio ?? { transazioneId: 'tx-1' })
     if (opzioni.esito instanceof Error)
@@ -517,6 +529,176 @@ describe('TrasmettiFirPericolosoUseCase', () => {
         'TRASMISSIONE_RIFIUTATA_DALL_ENTE'
       )
       expect((await trasmissioni.inVigore(TENANT, f.id))?.id).toBe(prima.trasmissione.id)
+    })
+  })
+
+  describe('esito incerto dell invio (pila 6 A.3)', () => {
+    const ora = () => new Date().toISOString()
+    const voce = (identificativo: string, extra: object = {}) => ({
+      identificativo,
+      numero_fir: 'BCDFG-000001-BC',
+      stato: 'Attivo',
+      data_trasmissione: ora(),
+      ...extra,
+    })
+    const pagina = (risultati: unknown[], totale = risultati.length) => ({
+      risultati,
+      paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: totale },
+    })
+    const incerto = () => new EsitoIncertoEnteError(503)
+
+    it('un solo POST: l esito incerto non ritenta, cerca presso l ente e, senza candidati, lascia la riga ESTRATTA', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f, { invio: incerto() })
+      const e = await uc.execute(cmd(f)).catch(x => x)
+      expect(e).toBeInstanceOf(EsitoIncertoEnteError)
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+      expect(client.elencaTrasmissioni).toHaveBeenCalledWith(
+        SITO,
+        { numeroFir: NUMERO, stato: 'Attivo' },
+        TENANT
+      )
+      expect(trasmissioni.righe).toHaveLength(1)
+      expect(trasmissioni.righe[0]).toMatchObject({ stato: 'ESTRATTA', errore: 'esito incerto' })
+      expect(await trasmissioni.inVigore(TENANT, f.id)).toBeNull()
+    })
+
+    it('doppio clic: nei 10 minuti successivi il secondo invio e bloccato (IN_CORSO) e l ente non e richiamato', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f, { invio: incerto() })
+      await uc.execute(cmd(f)).catch(() => undefined)
+      // Anche se la riga era vecchia: segnaIncerta riporta aggiornata_il a adesso.
+      client.inviaTrasmissione.mockClear()
+      client.estraiDatiXfir.mockClear()
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_IN_CORSO')
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      expect(client.estraiDatiXfir).not.toHaveBeenCalled()
+      expect(trasmissioni.righe).toHaveLength(1)
+    })
+
+    it('una sola trasmissione attiva sconosciuta in locale e piu recente del tentativo: adottata', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f, {
+        invio: incerto(),
+        elenco: pagina([voce('tr-ente-77')]),
+      })
+      const esito = await uc.execute(cmd(f))
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+      expect(esito.trasmissione).toMatchObject({
+        stato: 'TRASMESSA',
+        identificativoEnte: 'tr-ente-77',
+      })
+      expect((await trasmissioni.inVigore(TENANT, f.id))?.identificativoEnte).toBe('tr-ente-77')
+    })
+
+    it('piu candidati: nessuna adozione, riga ESTRATTA incerta', async () => {
+      const f = fir()
+      const { uc, trasmissioni } = costruisci(f, {
+        invio: incerto(),
+        elenco: pagina([voce('tr-a'), voce('tr-b')]),
+      })
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+      expect(trasmissioni.righe[0]).toMatchObject({ stato: 'ESTRATTA', errore: 'esito incerto' })
+    })
+
+    it('un candidato piu vecchio del tentativo (meno 60 s), annullato, di un altro FIR o senza data non conta', async () => {
+      const f = fir()
+      const vecchia = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+      const { uc, trasmissioni } = costruisci(f, {
+        invio: incerto(),
+        elenco: pagina([
+          voce('tr-vecchia', { data_trasmissione: vecchia }),
+          voce('tr-annullata', { stato: 'Annullato' }),
+          voce('tr-altro-fir', { numero_fir: 'ZZZZZ000009ZZ' }),
+          voce('tr-senza-data', { data_trasmissione: null }),
+          voce('tr-senza-id', { identificativo: null }),
+        ]),
+      })
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+      expect(trasmissioni.righe[0].stato).toBe('ESTRATTA')
+    })
+
+    it('una trasmissione gia nota in locale (anche annullata) non e un candidato', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f)
+      const prima = await uc.execute(cmd(f))
+      client.inviaTrasmissione.mockRejectedValue(incerto())
+      client.elencaTrasmissioni.mockResolvedValue(
+        pagina([voce(prima.trasmissione.identificativoEnte as string)])
+      )
+      await expect(uc.execute(cmd(f, { sostituisci: true }))).rejects.toBeInstanceOf(
+        EsitoIncertoEnteError
+      )
+      expect((await trasmissioni.inVigore(TENANT, f.id))?.id).toBe(prima.trasmissione.id)
+    })
+
+    it('un tentativo dentro i 60 s di tolleranza (orologi dell ente indietro) vale', async () => {
+      const f = fir()
+      const poco = new Date(Date.now() - 30 * 1000).toISOString()
+      const { uc } = costruisci(f, {
+        invio: incerto(),
+        elenco: pagina([voce('tr-ente-5', { data_trasmissione: poco })]),
+      })
+      expect((await uc.execute(cmd(f))).trasmissione.identificativoEnte).toBe('tr-ente-5')
+    })
+
+    it('piu risultati di quelli letti (paginazione): ambiguo, nessuna adozione', async () => {
+      const f = fir()
+      const { uc } = costruisci(f, {
+        invio: incerto(),
+        elenco: pagina([voce('tr-a')], 3),
+      })
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+    })
+
+    it('la ricerca presso l ente fallisce: si resta nell incertezza, senza nascondere l errore originale', async () => {
+      const f = fir()
+      const { uc, trasmissioni } = costruisci(f, {
+        invio: incerto(),
+        elenco: new Error('rete giu'),
+      })
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+      expect(trasmissioni.righe[0]).toMatchObject({ stato: 'ESTRATTA', errore: 'esito incerto' })
+    })
+
+    it('per conto del produttore la ricerca include le trasmissioni per conto', async () => {
+      const f = fir({ ruolo: 'trasportatore' })
+      const { uc, client } = costruisci(f, { invio: incerto(), vidimato: true })
+      await uc.execute(cmd(f, { numIscrSitoProduttore: SITO_PRODUTTORE })).catch(() => undefined)
+      expect(client.elencaTrasmissioni).toHaveBeenCalledWith(
+        SITO,
+        { numeroFir: NUMERO, stato: 'Attivo', includiTrasportatorePerContoProduttore: true },
+        TENANT
+      )
+    })
+
+    it('segnaIncerta che fallisce non maschera l esito incerto', async () => {
+      const f = fir()
+      const { uc, trasmissioni } = costruisci(f, { invio: incerto() })
+      jest.spyOn(trasmissioni, 'segnaIncerta').mockRejectedValue(new Error('db giu'))
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+    })
+
+    it('i messaggi persistiti e loggati non contengono identificativi dell ente', async () => {
+      const f = fir()
+      const { uc, trasmissioni } = costruisci(f, {
+        invio: incerto(),
+        elenco: pagina([voce('tr-ente-1'), voce('tr-ente-2')]),
+      })
+      await uc.execute(cmd(f)).catch(() => undefined)
+      expect(JSON.stringify([trasmissioni.righe[0].errore, logger.warn.mock.calls])).not.toMatch(
+        /tr-ente-|tx-1/
+      )
+    })
+
+    it('429 e 423 esauriti (l ente non ha elaborato) restano ERRORE come prima, nessuna ricerca', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f, {
+        invio: new RentriApiError(429, 'Troppe richieste', undefined, true),
+      })
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(RentriApiError)
+      expect(client.elencaTrasmissioni).not.toHaveBeenCalled()
+      expect(trasmissioni.righe[0].stato).toBe('ERRORE')
     })
   })
 })

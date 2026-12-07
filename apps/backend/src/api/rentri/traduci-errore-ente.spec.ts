@@ -94,7 +94,7 @@ describe('traduciErroreEnte', () => {
     status => {
       const tradotto = traduciErroreEnte(new EsitoIncertoEnteError(status))
       expect(tradotto).toBeInstanceOf(ServiceUnavailableException)
-      expect(tradotto.message).toBe('Esito incerto: verifica tra qualche minuto.')
+      expect(tradotto.message).toBe('esito incerto: verifica tra qualche minuto')
     }
   )
 })

@@ -112,6 +112,19 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     return { ...riga }
   }
 
+  async segnaIncerta(
+    tenantId: string,
+    id: string,
+    motivo: string
+  ): Promise<TrasmissioneRentri | null> {
+    if (this.errore) throw this.errore
+    const riga = this.trova(tenantId, id)
+    if (!riga || riga.stato !== 'ESTRATTA') return null
+    riga.errore = motivo.slice(0, 1000)
+    riga.aggiornataIl = new Date()
+    return { ...riga }
+  }
+
   async segnaErrore(
     tenantId: string,
     id: string,

@@ -123,6 +123,17 @@ export abstract class ITrasmissioniRentriRepository {
     identificativoEnte: string
   ): Promise<TrasmissioneRentri | null>
   /**
+   * L'invio e' partito ma l'esito presso l'ente e' incerto (5xx, timeout, connessione chiusa) e non si e' potuto
+   * ritrovare: la riga RESTA `ESTRATTA` con il motivo e `aggiornata_il = now()` del database, cosi' la finestra di
+   * {@link FINESTRA_TRASMISSIONE_IN_CORSO_MS} blocca un secondo invio finche' l'ente potrebbe ancora elaborare il
+   * primo. `null` se la riga non c'e' o non e' piu' `ESTRATTA`.
+   */
+  abstract segnaIncerta(
+    tenantId: string,
+    id: string,
+    motivo: string
+  ): Promise<TrasmissioneRentri | null>
+  /**
    * La trasmissione non e' andata a buon fine: `ERRORE` con il motivo. Una riga gia' `TRASMESSA` non si tocca.
    * `identificativoEnte`, se noto, si conserva: l'ente ha accettato ma il registro non e' riuscito a promuovere la riga.
    */
