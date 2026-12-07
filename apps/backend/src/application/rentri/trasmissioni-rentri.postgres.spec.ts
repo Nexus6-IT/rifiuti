@@ -255,6 +255,28 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe('OK')
   })
 
+  it('segnaTrasmessa chiude come ERRORE «superata» le righe ESTRATTA incerte dello stesso FIR e sito, non le altre', async () => {
+    const a = await azienda()
+    const incerta = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.segnaIncerta(a.t, incerta.id, 'esito incerto'))
+    const altroSito = await nelTenant(a.t, () =>
+      repo.creaEstratta(a.t, da(a, { numIscrSito: 'OP1234ABC000003-AB0003' }))
+    )
+    await nelTenant(a.t, () => repo.segnaIncerta(a.t, altroSito.id, 'esito incerto'))
+    const inCorso = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    const nuova = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+
+    await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, nuova.id, 'ente-5'))
+
+    const chiusa = await nelTenant(a.t, () => repo.leggi(a.t, incerta.id))
+    expect(chiusa?.stato).toBe('ERRORE')
+    expect(chiusa?.errore).toMatch(/superata/i)
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, altroSito.id)))?.stato).toBe('ESTRATTA')
+    // Una ESTRATTA non incerta (estrazione in corso) non si tocca.
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, inCorso.id)))?.stato).toBe('ESTRATTA')
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, nuova.id)))?.stato).toBe('TRASMESSA')
+  })
+
   it('segnaIncerta: non tocca una riga gia TRASMESSA, ERRORE o di un altra azienda; il motivo si tronca a 1000', async () => {
     const a = await azienda()
     const b = await azienda()

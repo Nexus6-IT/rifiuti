@@ -691,6 +691,83 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       )
     })
 
+    it('B1: una trasmissione successiva riuscita chiude come ERRORE «superata» le righe incerte dello stesso FIR e sito', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f, { invio: incerto() })
+      await uc.execute(cmd(f)).catch(() => undefined)
+      expect(trasmissioni.righe[0]).toMatchObject({ stato: 'ESTRATTA', errore: 'esito incerto' })
+      // La finestra di 10 minuti e' scaduta: si puo' ritrasmettere.
+      trasmissioni.righe[0].aggiornataIl = new Date(Date.now() - 11 * 60 * 1000)
+      client.inviaTrasmissione.mockResolvedValue({ identificativo: 'tr-ente-9' })
+      await uc.execute(cmd(f))
+      const incerta = trasmissioni.righe.find(r => r.id === trasmissioni.righe[0].id)!
+      expect(incerta.stato).toBe('ERRORE')
+      expect(incerta.errore).toMatch(/superata/i)
+      expect((await trasmissioni.inVigore(TENANT, f.id))?.identificativoEnte).toBe('tr-ente-9')
+    })
+
+    it('B2: per conto del produttore si adotta solo la trasmissione con il sito oggetto del produttore', async () => {
+      const f = fir({ ruolo: 'trasportatore' })
+      const propria = voce('tr-propria', {
+        sito_oggetto_trasmissione: { num_iscr_sito: SITO },
+      })
+      const { uc } = costruisci(f, {
+        invio: incerto(),
+        vidimato: true,
+        elenco: pagina([propria]),
+      })
+      await expect(
+        uc.execute(cmd(f, { numIscrSitoProduttore: SITO_PRODUTTORE }))
+      ).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+
+      const f2 = fir({ ruolo: 'trasportatore' })
+      const giusta = voce('tr-per-conto', {
+        sito_oggetto_trasmissione: { num_iscr_sito: SITO_PRODUTTORE },
+      })
+      const ok = costruisci(f2, { invio: incerto(), vidimato: true, elenco: pagina([giusta]) })
+      const esito = await ok.uc.execute(cmd(f2, { numIscrSitoProduttore: SITO_PRODUTTORE }))
+      expect(esito.trasmissione.identificativoEnte).toBe('tr-per-conto')
+    })
+
+    it('B2: senza produttore, una trasmissione di un altro sito oggetto non e un candidato', async () => {
+      const f = fir()
+      const { uc } = costruisci(f, {
+        invio: incerto(),
+        elenco: pagina([
+          voce('tr-altro-sito', { sito_oggetto_trasmissione: { num_iscr_sito: SITO_PRODUTTORE } }),
+        ]),
+      })
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+    })
+
+    describe('B3: date dell ente senza offset = ora di Roma', () => {
+      const localeRoma = (d: Date) =>
+        new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'Europe/Rome',
+          dateStyle: 'short',
+          timeStyle: 'medium',
+        })
+          .format(d)
+          .replace(' ', 'T')
+      it('l ora di Roma senza offset, che e adesso, vale', async () => {
+        const f = fir()
+        const { uc } = costruisci(f, {
+          invio: incerto(),
+          elenco: pagina([voce('tr-ok', { data_trasmissione: localeRoma(new Date()) })]),
+        })
+        expect((await uc.execute(cmd(f))).trasmissione.identificativoEnte).toBe('tr-ok')
+      })
+      it('un orario senza offset che letto come Roma e un ora o due fa non vale', async () => {
+        const f = fir()
+        const utcSenzaZ = new Date().toISOString().replace(/\.\d+Z$/, '')
+        const { uc } = costruisci(f, {
+          invio: incerto(),
+          elenco: pagina([voce('tr-no', { data_trasmissione: utcSenzaZ })]),
+        })
+        await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+      })
+    })
+
     it('429 e 423 esauriti (l ente non ha elaborato) restano ERRORE come prima, nessuna ricerca', async () => {
       const f = fir()
       const { uc, client, trasmissioni } = costruisci(f, {

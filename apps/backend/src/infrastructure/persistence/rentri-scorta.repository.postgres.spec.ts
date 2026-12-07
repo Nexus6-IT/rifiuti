@@ -203,6 +203,26 @@ describe('RentriScortaRepository — consumo concorrente su Postgres reale', () 
       }
     })
 
+    it('progressiviNoti: solo quelli gia presenti per quell azienda e blocco, in qualunque stato', async () => {
+      await popolaScorta(3)
+      await repo.consumaProssimoDisponibile(tenantId, {
+        numIscrSito: NUM_ISCR_SITO,
+        firId: randomUUID(),
+      })
+      await repo.inserisciSeAssente(tenantId, nuovo(2, { codiceBlocco: 'BLK-ALTRO' }))
+      try {
+        expect(await repo.progressiviNoti(tenantId, CODICE_BLOCCO, [1, 2, 3, 4, 5])).toEqual(
+          new Set([1, 2, 3])
+        )
+        expect(await repo.progressiviNoti(tenantId, CODICE_BLOCCO, [])).toEqual(new Set())
+        expect(await repo.progressiviNoti(randomUUID(), CODICE_BLOCCO, [1, 2])).toEqual(new Set())
+      } finally {
+        await prisma.rentriNumeroVidimato.deleteMany({
+          where: { tenantId, codiceBlocco: 'BLK-ALTRO' },
+        })
+      }
+    })
+
     it('massimoProgressivo: null senza righe, altrimenti il massimo del blocco (anche USATI), solo dell azienda', async () => {
       expect(await repo.massimoProgressivo(tenantId, CODICE_BLOCCO)).toBeNull()
       await popolaScorta(3)

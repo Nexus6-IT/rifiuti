@@ -600,11 +600,13 @@ export class RentriVidimazioneClient {
    * identificativi (dati personali, cardinalita' delle serie Prometheus), non vanno in una label.
    */
   static etichetta(contesto: string): string {
+    if (contesto === '/') return contesto
     const seg = contesto.split('/')
     if (seg[1] === 'status' || seg[1] === 'result') return contesto
     if (seg[1] === 'verifica' || seg[1] === 'certificati') return `/${seg[1]}/{p1}`
     if (seg.length === 3 && (seg[2] === 'status' || seg[2] === 'result')) return `/{p1}/${seg[2]}`
-    if (seg.length === 4 && seg[3] === 'annulla') return '/{p1}/{p2}/annulla'
+    // `/{blocco}/{progressivo}/annulla`, `/{blocco}/{progressivo}/pdf`, ...
+    if (seg.length === 4) return `/{p1}/{p2}/${seg[3]}`
     if (seg.length === 3) return '/{p1}/{p2}'
     if (seg.length === 2) return '/{p1}'
     return contesto

@@ -4,6 +4,8 @@ import {
   FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
+  MOTIVO_ESITO_INCERTO,
+  MOTIVO_INCERTA_SUPERATA,
   NuovaTrasmissione,
   PaginaTrasmissioni,
   TrasmissioneRentri,
@@ -102,6 +104,20 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
         precedente.sostituitaDaId = riga.id
         precedente.annullataIl = adesso
         precedente.aggiornataIl = adesso
+      }
+    }
+    for (const incerta of this.righe) {
+      if (
+        incerta.id !== riga.id &&
+        incerta.tenantId === tenantId &&
+        incerta.firId === riga.firId &&
+        incerta.numIscrSito === riga.numIscrSito &&
+        incerta.stato === 'ESTRATTA' &&
+        incerta.errore === MOTIVO_ESITO_INCERTO
+      ) {
+        incerta.stato = 'ERRORE'
+        incerta.errore = MOTIVO_INCERTA_SUPERATA
+        incerta.aggiornataIl = adesso
       }
     }
     riga.stato = 'TRASMESSA'

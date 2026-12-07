@@ -6,6 +6,12 @@
  * e sostituisce la precedente, come fa l'ente (formulari.yaml r. 5302).
  */
 
+/** Motivo registrato sulla riga `ESTRATTA` quando l'invio e' partito ma l'esito presso l'ente e' incerto. */
+export const MOTIVO_ESITO_INCERTO = 'esito incerto'
+
+/** Motivo con cui una riga incerta passa a `ERRORE` quando una trasmissione successiva dello stesso FIR riesce. */
+export const MOTIVO_INCERTA_SUPERATA = 'esito incerto: superata da una trasmissione successiva'
+
 export type StatoTrasmissione = 'ESTRATTA' | 'TRASMESSA' | 'ANNULLATA' | 'ERRORE'
 
 /**
@@ -114,8 +120,10 @@ export abstract class ITrasmissioniRentriRepository {
   abstract rinnovaFinestra(tenantId: string, id: string): Promise<void>
   /**
    * L'ente ha accettato la trasmissione: la riga diventa `TRASMESSA` e, nella stessa transazione, la `TRASMESSA`
-   * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`. `null` se la
-   * riga non c'e' o non e' piu' `ESTRATTA`.
+   * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`; le righe
+   * `ESTRATTA` rimaste con l'esito incerto ({@link MOTIVO_ESITO_INCERTO}) dello stesso FIR e unita' locale passano a
+   * `ERRORE` ({@link MOTIVO_INCERTA_SUPERATA}): l'incertezza e' risolta. `null` se la riga non c'e' o non e' piu'
+   * `ESTRATTA`.
    */
   abstract segnaTrasmessa(
     tenantId: string,

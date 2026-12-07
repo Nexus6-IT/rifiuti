@@ -128,6 +128,20 @@ export class RentriScortaRepository {
     return count > 0
   }
 
+  /** Fra i progressivi indicati, quelli gia' presenti in locale per il blocco (in qualunque stato). */
+  async progressiviNoti(
+    tenantId: string,
+    codiceBlocco: string,
+    progressivi: readonly number[]
+  ): Promise<Set<number>> {
+    if (progressivi.length === 0) return new Set()
+    const righe = await this.prisma.rentriNumeroVidimato.findMany({
+      where: { tenantId, codiceBlocco, progressivo: { in: [...progressivi] } },
+      select: { progressivo: true },
+    })
+    return new Set(righe.map(r => r.progressivo))
+  }
+
   /** Il progressivo piu' alto noto in locale per il blocco (in qualunque stato), `null` se non ce n'e'. */
   async massimoProgressivo(tenantId: string, codiceBlocco: string): Promise<number | null> {
     const { _max } = await this.prisma.rentriNumeroVidimato.aggregate({

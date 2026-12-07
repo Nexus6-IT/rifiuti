@@ -5,6 +5,8 @@ import {
   FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
+  MOTIVO_ESITO_INCERTO,
+  MOTIVO_INCERTA_SUPERATA,
   NuovaTrasmissione,
   PaginaTrasmissioni,
   StatoTrasmissione,
@@ -158,6 +160,18 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
           NOT: { id },
         },
         data: { stato: 'ANNULLATA', sostituitaDaId: id, annullataIl: adesso, aggiornataIl: adesso },
+      })
+      // Le righe rimaste «incerte» per questo FIR e unita' locale: ora l'esito e' noto, non sono piu' «in corso».
+      await tx.firTrasmissioneRentri.updateMany({
+        where: {
+          tenantId,
+          firId: riga.firId,
+          numIscrSito: riga.numIscrSito,
+          stato: 'ESTRATTA',
+          errore: MOTIVO_ESITO_INCERTO,
+          NOT: { id },
+        },
+        data: { stato: 'ERRORE', errore: MOTIVO_INCERTA_SUPERATA, aggiornataIl: adesso },
       })
       const aggiornata = await tx.firTrasmissioneRentri.update({
         where: { id },

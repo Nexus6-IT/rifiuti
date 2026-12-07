@@ -15,10 +15,18 @@ import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
-import { ITrasmissioniRentriRepository, TrasmissioneRentri } from './trasmissioni-rentri.port'
+import {
+  ITrasmissioniRentriRepository,
+  MOTIVO_ESITO_INCERTO,
+  TrasmissioneRentri,
+} from './trasmissioni-rentri.port'
 import { IXfirRentriRepository } from './xfir-rentri.port'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
-import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
+import {
+  EsitoIncertoEnteError,
+  TOLLERANZA_OROLOGI_MS,
+  dataEnteInMs,
+} from '../../infrastructure/rentri/esito-incerto.error'
 import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 
 export interface ComandoTrasmettiFirPericoloso {
@@ -48,15 +56,6 @@ export interface OpzioniPollingTrasmissione {
   intervalloMs?: number
   maxTentativi?: number
 }
-
-/** Motivo registrato sulla riga quando l'invio e' partito ma l'esito presso l'ente e' incerto. */
-const MOTIVO_ESITO_INCERTO = 'esito incerto'
-
-/**
- * Tolleranza fra l'orologio dell'ente e il nostro nel confronto fra la data di una trasmissione trovata presso
- * l'ente e l'inizio del tentativo.
- */
-const TOLLERANZA_OROLOGI_MS = 60 * 1000
 
 /** Messaggio dell'ente su una risposta 400, per l'utente. */
 function dettaglioEnte(errore: unknown): string {
@@ -274,7 +273,7 @@ export class TrasmettiFirPericolosoUseCase {
           riga,
           sede.numIscrSito,
           numeroFir,
-          !!numIscrSitoProduttore,
+          numIscrSitoProduttore ?? null,
           tenantId
         )
         if (!trovato) {
@@ -387,7 +386,7 @@ export class TrasmettiFirPericolosoUseCase {
     riga: TrasmissioneRentri,
     numIscrSito: string,
     numeroFir: string,
-    perConto: boolean,
+    numIscrSitoProduttore: string | null,
     tenantId: string
   ): Promise<string | null> {
     try {
@@ -396,7 +395,7 @@ export class TrasmettiFirPericolosoUseCase {
         {
           numeroFir,
           stato: 'Attivo',
-          ...(perConto ? { includiTrasportatorePerContoProduttore: true } : {}),
+          ...(numIscrSitoProduttore ? { includiTrasportatorePerContoProduttore: true } : {}),
         },
         tenantId
       )
@@ -415,7 +414,15 @@ export class TrasmettiFirPericolosoUseCase {
         if (!voce.identificativo || voce.stato === 'Annullato') return false
         if (normalizzaNumeroFir(voce.numero_fir) !== attesoNumero) return false
         if (note.has(voce.identificativo)) return false
-        const quando = voce.data_trasmissione ? Date.parse(voce.data_trasmissione) : Number.NaN
+        // Sito oggetto: per conto del produttore e' quello del produttore (e non se ne puo' fare a meno: una
+        // trasmissione propria nella finestra non e' la nostra); altrimenti, se l'ente lo riporta, e' il nostro.
+        const sitoOggetto = voce.sito_oggetto_trasmissione?.num_iscr_sito ?? null
+        if (numIscrSitoProduttore) {
+          if (sitoOggetto !== numIscrSitoProduttore) return false
+        } else if (sitoOggetto !== null && sitoOggetto !== numIscrSito) {
+          return false
+        }
+        const quando = dataEnteInMs(voce.data_trasmissione)
         return Number.isFinite(quando) && quando >= dal
       })
       return candidati.length === 1 ? (candidati[0].identificativo as string) : null

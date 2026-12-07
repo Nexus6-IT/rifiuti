@@ -92,4 +92,16 @@ describe('RentriVidimazioneClient.vidimaFir: esito incerto', () => {
     expect(e).toBeInstanceOf(PollingNonConclusoError)
     expect(String(e.message)).not.toContain(TX)
   })
+
+  it('B6: etichetta mette a template ogni forma di path con blocco e progressivo (anche /pdf)', () => {
+    const e = RentriVidimazioneClient.etichetta.bind(RentriVidimazioneClient)
+    expect(e('/BLK-1/5/pdf')).toBe('/{p1}/{p2}/pdf')
+    expect(e('/BLK-1/5/annulla')).toBe('/{p1}/{p2}/annulla')
+    expect(e('/BLK-1/5')).toBe('/{p1}/{p2}')
+    expect(e('/BLK-1')).toBe('/{p1}')
+    expect(e('/')).toBe('/')
+    expect(e('/status')).toBe('/status')
+    expect(e('/tx-9/status')).toBe('/{p1}/status')
+    expect(e('/verifica/BCDFG000001BC')).toBe('/verifica/{p1}')
+  })
 })

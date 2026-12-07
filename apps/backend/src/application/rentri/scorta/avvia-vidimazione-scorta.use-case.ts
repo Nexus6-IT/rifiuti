@@ -1,10 +1,24 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { Inject, Injectable, NotFoundException, Optional, OnModuleDestroy } from '@nestjs/common'
 import {
   RentriVidimazioneClient,
   BloccoModel,
   EfirPublicModel,
 } from '../../../infrastructure/rentri/rentri-vidimazione.client'
-import { EsitoIncertoEnteError } from '../../../infrastructure/rentri/esito-incerto.error'
+import {
+  EsitoIncertoEnteError,
+  TOLLERANZA_OROLOGI_MS,
+  dataEnteInMs,
+} from '../../../infrastructure/rentri/esito-incerto.error'
+import { RedisConfig } from '../../../infrastructure/cache/redis.config'
+import {
+  ETA_MASSIMA_RECUPERO_MS,
+  IStoreRecuperoVidimazione,
+  MarcatoreRecuperoVidimazione,
+  OPZIONI_RECUPERO_VIDIMAZIONE,
+  OpzioniRecuperoVidimazione,
+  StoreRecuperoVidimazioneRedis,
+  unisciMarcatori,
+} from './avvia-vidimazione-scorta.recupero'
 import { RentriScortaRepository } from '../../../infrastructure/persistence/rentri-scorta.repository'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
@@ -21,10 +35,19 @@ export interface EsitoAvvioVidimazioneScorta {
   recuperati: number
 }
 
-/** Tolleranza fra l'orologio dell'ente e il nostro nel confronto con l'inizio del lotto. */
-const TOLLERANZA_OROLOGI_MS = 60 * 1000
 const DIMENSIONE_PAGINA_RECUPERO = 100
 const MAX_PAGINE_RECUPERO = 20
+/** Dettagli (uno per numero) che un singolo recupero legge per verificare l'origine: oltre, e' un caso anomalo. */
+const MAX_DETTAGLI_RECUPERO = 50
+const ATTESA_RILETTURA_MS = 60 * 1000
+const TENTATIVI_RILETTURA = 3
+
+/** Esito di una lettura dell'elenco dell'ente in cerca dei numeri persi. */
+interface EsitoRecupero {
+  recuperati: number
+  /** Piu' numeri API dei posti: non si adotta nulla, e rileggere non risolve. */
+  ambiguo: boolean
+}
 
 /**
  * Avvia (e attende, uno alla volta) la vidimazione di un lotto di numeri sul
@@ -81,14 +104,45 @@ const MAX_PAGINE_RECUPERO = 20
  * fail-closed sulle scritture, non il silenzio sui guasti di rete.
  */
 @Injectable()
-export class AvviaVidimazioneScortaUseCase {
+export class AvviaVidimazioneScortaUseCase implements OnModuleDestroy {
+  private readonly store: IStoreRecuperoVidimazione | null
+  private readonly attesaRilettura: number
+  private readonly tentativiRilettura: number
+  private clienteRedis: ReturnType<RedisConfig['createClient']> | null = null
+
   constructor(
     private readonly vidimazioneClient: RentriVidimazioneClient,
     private readonly scortaRepo: RentriScortaRepository,
     private readonly logger: LoggerService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    // Stessa `RedisConfig` del limitatore RENTRI: senza Redis il recupero ripiega sulle riletture ritardate.
+    @Optional() redisConfig?: RedisConfig,
+    @Optional()
+    @Inject(OPZIONI_RECUPERO_VIDIMAZIONE)
+    opzioni?: OpzioniRecuperoVidimazione
   ) {
     this.logger.setContext('AvviaVidimazioneScortaUseCase')
+    this.attesaRilettura = opzioni?.attesaMs ?? ATTESA_RILETTURA_MS
+    this.tentativiRilettura = opzioni?.tentativi ?? TENTATIVI_RILETTURA
+    if (opzioni && opzioni.store !== undefined) {
+      this.store = opzioni.store
+    } else if (redisConfig) {
+      this.store = new StoreRecuperoVidimazioneRedis(() => {
+        if (!this.clienteRedis) {
+          const nuovo = redisConfig.createClient()
+          // Un errore di connessione non deve diventare un'eccezione non gestita: i comandi falliscono e si ripiega.
+          nuovo.on('error', () => undefined)
+          this.clienteRedis = nuovo
+        }
+        return this.clienteRedis
+      })
+    } else {
+      this.store = null
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.clienteRedis?.quit().catch(() => undefined)
   }
 
   /**
@@ -141,13 +195,15 @@ export class AvviaVidimazioneScortaUseCase {
     codiceBlocco: string,
     quantita: number
   ): Promise<EsitoAvvioVidimazioneScorta> {
-    const inizioLotto = new Date()
+    const inizioLotto = Date.now()
     await this.verificaBlocco(tenantId, codiceBlocco)
 
     let riusciti = 0
     let falliti = 0
-    // Almeno un numero di cui non si conosce l'esito: a fine ciclo si ritrovano dall'elenco dell'ente.
-    let esitoIncerto = false
+    // Numeri di cui non si conosce l'esito: a fine ciclo si ritrovano dall'elenco dell'ente, al massimo tanti quanti.
+    let incerti = 0
+    // Recupero lasciato in sospeso da un giro precedente (stessa finestra e stessi limiti di allora).
+    let recuperati = await this.riprendiRecuperoPendente(tenantId, codiceBlocco)
     // Il massimo noto PRIMA del lotto: un numero perso a meta' lotto, con altri riusciti dopo, resta sopra questa
     // soglia (quello a fine ciclo lo scavalcherebbe).
     const massimoPrima = await this.massimoLocale(tenantId, codiceBlocco)
@@ -182,7 +238,7 @@ export class AvviaVidimazioneScortaUseCase {
         if (!efir.numero_fir || !efir.qr_code_bytes || !efir.num_iscr_sito) {
           falliti++
           // Il numero esiste presso l'ente ma l'esito e' incompleto: si ritrova dall'elenco.
-          esitoIncerto = true
+          incerti++
           this.logger.error(
             'Esito di vidimazione RENTRI privo di campi obbligatori (numero_fir/qr_code_bytes/num_iscr_sito)',
             new Error('Esito vidimazione incompleto'),
@@ -191,7 +247,7 @@ export class AvviaVidimazioneScortaUseCase {
           continue
         }
 
-        await this.scortaRepo.inserisciDisponibile(tenantId, {
+        await this.scortaRepo.inserisciSeAssente(tenantId, {
           numIscrSito: efir.num_iscr_sito,
           codiceBlocco,
           progressivo: efir.progressivo,
@@ -204,7 +260,7 @@ export class AvviaVidimazioneScortaUseCase {
         falliti++
         // 5xx/timeout sul POST, oppure un guasto dopo che il numero e' stato richiesto (polling scaduto, scrittura
         // non riuscita): il numero puo' esistere presso l'ente senza essere entrato nella scorta.
-        if (error instanceof EsitoIncertoEnteError || richiestoAllEnte) esitoIncerto = true
+        if (error instanceof EsitoIncertoEnteError || richiestoAllEnte) incerti++
         this.logger.error(
           'Vidimazione RENTRI non riuscita per un numero del lotto, si prosegue con gli altri',
           error instanceof Error ? error : new Error(String(error)),
@@ -213,9 +269,17 @@ export class AvviaVidimazioneScortaUseCase {
       }
     }
 
-    const recuperati = esitoIncerto
-      ? await this.recuperaDallEnte(tenantId, codiceBlocco, inizioLotto, massimoPrima)
-      : 0
+    if (incerti > 0) {
+      recuperati += await this.recuperaDopoIncerto(tenantId, codiceBlocco, {
+        inizioLotto,
+        massimoPrima:
+          massimoPrima === undefined
+            ? ((await this.massimoLocale(tenantId, codiceBlocco)) ?? null)
+            : massimoPrima,
+        rimanenti: incerti,
+        creatoIl: Date.now(),
+      })
+    }
 
     this.logger.info('Rifornimento scorta RENTRI completato', {
       tenantId,
@@ -246,60 +310,206 @@ export class AvviaVidimazioneScortaUseCase {
   }
 
   /**
-   * Dopo un esito incerto: i numeri che l'ente ha vidimato ma di cui non si e' avuto l'esito (5xx dopo
-   * l'accettazione, polling scaduto) esistono presso l'ente e non entrerebbero mai nella scorta. Si leggono dall'elenco
-   * dell'ente, dal progressivo successivo al massimo noto prima del lotto, e si inseriscono quelli richiesti dal lotto
-   * (`data_richiesta` non anteriore all'inizio del lotto, meno la tolleranza degli orologi) con l'inserimento
-   * idempotente: un numero gia' presente non si tocca. Un errore di lettura non fa fallire il lotto.
+   * Fine lotto con numeri di cui non si conosce l'esito: una lettura subito; se ne restano da ritrovare (la
+   * vidimazione e' asincrona, l'ente puo' non averli ancora in elenco) si lascia un marcatore «recupero da fare» per
+   * il giro successivo e, se non si puo' salvarlo (Redis non disponibile), si rilegge qualche volta a distanza di un
+   * minuto. Ritorna quanti numeri sono entrati nella scorta.
+   */
+  private async recuperaDopoIncerto(
+    tenantId: string,
+    codiceBlocco: string,
+    marcatore: MarcatoreRecuperoVidimazione
+  ): Promise<number> {
+    let esito = await this.recuperaDallEnte(tenantId, codiceBlocco, marcatore)
+    let recuperati = esito.recuperati
+    let rimanenti = marcatore.rimanenti - recuperati
+    if (rimanenti <= 0 || esito.ambiguo) return recuperati
+
+    if (await this.salvaMarcatore(tenantId, codiceBlocco, { ...marcatore, rimanenti })) {
+      return recuperati
+    }
+    for (let t = 1; t <= this.tentativiRilettura && rimanenti > 0; t++) {
+      await new Promise(r => setTimeout(r, this.attesaRilettura))
+      esito = await this.recuperaDallEnte(tenantId, codiceBlocco, { ...marcatore, rimanenti })
+      recuperati += esito.recuperati
+      rimanenti -= esito.recuperati
+      if (esito.ambiguo) break
+    }
+    if (rimanenti > 0) {
+      this.logger.warn(
+        'Numeri vidimati non ritrovati presso l’ente dopo un esito incerto: da verificare a mano',
+        { tenantId, rimanenti }
+      )
+    }
+    return recuperati
+  }
+
+  /** Un recupero lasciato in sospeso da un giro precedente: stessa finestra, stessi limiti. Non lancia mai. */
+  private async riprendiRecuperoPendente(tenantId: string, codiceBlocco: string): Promise<number> {
+    if (!this.store) return 0
+    let marcatore: MarcatoreRecuperoVidimazione | null
+    try {
+      marcatore = await this.store.leggi(tenantId, codiceBlocco)
+    } catch (error: unknown) {
+      this.avvisaStore('lettura', tenantId, error)
+      return 0
+    }
+    if (!marcatore) return 0
+
+    if (Date.now() - marcatore.creatoIl > ETA_MASSIMA_RECUPERO_MS) {
+      this.logger.warn(
+        'Recupero dei numeri vidimati abbandonato dopo 24 ore: da verificare a mano sul portale',
+        { tenantId, rimanenti: marcatore.rimanenti }
+      )
+      await this.rimuoviMarcatore(tenantId, codiceBlocco)
+      return 0
+    }
+
+    const esito = await this.recuperaDallEnte(tenantId, codiceBlocco, marcatore)
+    const rimanenti = marcatore.rimanenti - esito.recuperati
+    if (rimanenti <= 0 || esito.ambiguo) {
+      await this.rimuoviMarcatore(tenantId, codiceBlocco)
+    } else if (esito.recuperati > 0) {
+      await this.salvaMarcatore(tenantId, codiceBlocco, { ...marcatore, rimanenti }, false)
+    }
+    return esito.recuperati
+  }
+
+  /** Salva il marcatore unendolo a uno ancora aperto. `false` se lo store non c'e' o non risponde. */
+  private async salvaMarcatore(
+    tenantId: string,
+    codiceBlocco: string,
+    marcatore: MarcatoreRecuperoVidimazione,
+    unisci = true
+  ): Promise<boolean> {
+    if (!this.store) return false
+    try {
+      const esistente = unisci ? await this.store.leggi(tenantId, codiceBlocco) : null
+      await this.store.salva(tenantId, codiceBlocco, unisciMarcatori(esistente, marcatore))
+      return true
+    } catch (error: unknown) {
+      this.avvisaStore('scrittura', tenantId, error)
+      return false
+    }
+  }
+
+  private async rimuoviMarcatore(tenantId: string, codiceBlocco: string): Promise<void> {
+    try {
+      await this.store?.rimuovi(tenantId, codiceBlocco)
+    } catch (error: unknown) {
+      this.avvisaStore('rimozione', tenantId, error)
+    }
+  }
+
+  private avvisaStore(operazione: string, tenantId: string, error: unknown): void {
+    this.logger.warn(
+      `Marcatore del recupero della vidimazione non disponibile (${operazione}): si ripiega sulle riletture ritardate`,
+      { tenantId, errore: error instanceof Error ? error.message : String(error) }
+    )
+  }
+
+  /**
+   * Legge dall'elenco dell'ente i numeri che il lotto ha richiesto e di cui non si e' avuto l'esito, e li inserisce
+   * nella scorta. Adozione prudente (regola Q3 della trasmissione, estesa qui):
+   * - solo numeri completi, non annullati, del blocco, richiesti dal lotto (`data_richiesta` non anteriore all'inizio
+   *   del lotto meno la tolleranza degli orologi) e sconosciuti in locale;
+   * - solo se il dettaglio dell'ente dice `origine === 'Api'`: un numero vidimato dal portale o da un altro programma
+   *   non e' nostro (finirebbe su un formulario compilato altrove). Origine non determinabile = non si adotta;
+   * - al massimo `rimanenti` numeri (gli esiti incerti): con piu' numeri API dei posti non si adotta nulla.
+   * Un errore di lettura non fa fallire il lotto: non si adotta nulla e il marcatore resta.
    */
   private async recuperaDallEnte(
     tenantId: string,
     codiceBlocco: string,
-    inizioLotto: Date,
-    massimoPrima: number | null | undefined
-  ): Promise<number> {
-    let recuperati = 0
+    marcatore: MarcatoreRecuperoVidimazione
+  ): Promise<EsitoRecupero> {
     try {
-      const massimo =
-        massimoPrima === undefined
-          ? await this.scortaRepo.massimoProgressivo(tenantId, codiceBlocco)
-          : massimoPrima
-      const progressivoIniziale = (massimo ?? 0) + 1
-      const dal = inizioLotto.getTime() - TOLLERANZA_OROLOGI_MS
+      const progressivoIniziale = (marcatore.massimoPrima ?? 0) + 1
+      const dal = marcatore.inizioLotto - TOLLERANZA_OROLOGI_MS
 
+      const candidati: EfirPublicModel[] = []
       for (let page = 1; page <= MAX_PAGINE_RECUPERO; page++) {
         const pagina = await this.vidimazioneClient.elencaFirVidimati(
           codiceBlocco,
           { progressivoIniziale, paging: { page, pageSize: DIMENSIONE_PAGINA_RECUPERO } },
           tenantId
         )
-        for (const efir of pagina.risultati) {
-          if (!this.eDelLotto(efir, codiceBlocco, dal)) continue
-          const inserito = await this.scortaRepo.inserisciSeAssente(tenantId, {
-            numIscrSito: efir.num_iscr_sito as string,
-            codiceBlocco,
-            progressivo: efir.progressivo,
-            numeroFir: efir.numero_fir as string,
-            qrCodeBytes: efir.qr_code_bytes as string,
-            dataVidimazione: new Date(efir.data_richiesta),
-          })
-          if (inserito) recuperati++
-        }
+        candidati.push(...pagina.risultati.filter(e => this.eDelLotto(e, codiceBlocco, dal)))
         if (page >= pagina.paging.pageCount) break
+        if (page === MAX_PAGINE_RECUPERO) {
+          this.logger.warn(
+            'Recupero dei numeri vidimati: raggiunto il limite di pagine dell’elenco, i numeri piu’ recenti potrebbero non essere stati letti',
+            { tenantId, pagine: MAX_PAGINE_RECUPERO, pagineTotali: pagina.paging.pageCount }
+          )
+        }
       }
+      if (candidati.length === 0) return { recuperati: 0, ambiguo: false }
+
+      const noti = await this.scortaRepo.progressiviNoti(
+        tenantId,
+        codiceBlocco,
+        candidati.map(c => c.progressivo)
+      )
+      const ignoti = candidati.filter(c => !noti.has(c.progressivo))
+      if (ignoti.length === 0) return { recuperati: 0, ambiguo: false }
+
+      const verificati: EfirPublicModel[] = []
+      let nonVerificabili = 0
+      for (const efir of ignoti.slice(0, MAX_DETTAGLI_RECUPERO)) {
+        try {
+          const dettaglio = await this.vidimazioneClient.dettaglioFir(
+            codiceBlocco,
+            efir.progressivo,
+            undefined,
+            tenantId
+          )
+          if (dettaglio?.origine === 'Api') verificati.push(efir)
+          else if (dettaglio?.origine !== 'Portale') nonVerificabili++
+        } catch {
+          nonVerificabili++
+        }
+      }
+      if (nonVerificabili > 0) {
+        this.logger.warn(
+          'Recupero dei numeri vidimati: origine non determinabile per alcuni numeri, non adottati',
+          { tenantId, numeri: nonVerificabili }
+        )
+      }
+
+      if (verificati.length > marcatore.rimanenti) {
+        this.logger.warn(
+          'Recupero dei numeri vidimati ambiguo: piu numeri di origine API degli esiti incerti, non si adotta nulla',
+          { tenantId, numeriApi: verificati.length, esitiIncerti: marcatore.rimanenti }
+        )
+        return { recuperati: 0, ambiguo: true }
+      }
+
+      let recuperati = 0
+      for (const efir of verificati) {
+        const inserito = await this.scortaRepo.inserisciSeAssente(tenantId, {
+          numIscrSito: efir.num_iscr_sito as string,
+          codiceBlocco,
+          progressivo: efir.progressivo,
+          numeroFir: efir.numero_fir as string,
+          qrCodeBytes: efir.qr_code_bytes as string,
+          dataVidimazione: new Date(dataEnteInMs(efir.data_richiesta)),
+        })
+        if (inserito) recuperati++
+      }
+      if (recuperati > 0) {
+        this.logger.info('Numeri vidimati ritrovati presso l’ente dopo un esito incerto', {
+          tenantId,
+          recuperati,
+        })
+      }
+      return { recuperati, ambiguo: false }
     } catch (error: unknown) {
       this.logger.warn(
         'Recupero dei numeri vidimati dopo un esito incerto non riuscito: restano da ritrovare',
         { tenantId, errore: error instanceof Error ? error.message : String(error) }
       )
+      return { recuperati: 0, ambiguo: false }
     }
-    if (recuperati > 0) {
-      this.logger.info('Numeri vidimati ritrovati presso l’ente dopo un esito incerto', {
-        tenantId,
-        recuperati,
-      })
-    }
-    return recuperati
   }
 
   /** Il numero e' completo, non annullato, del blocco e richiesto dal lotto (non anteriore a `dalMs`). */
@@ -307,7 +517,7 @@ export class AvviaVidimazioneScortaUseCase {
     if (!efir.numero_fir || !efir.qr_code_bytes || !efir.num_iscr_sito) return false
     if (efir.is_annullato) return false
     if (efir.codice_blocco && efir.codice_blocco !== codiceBlocco) return false
-    const richiesta = Date.parse(efir.data_richiesta)
+    const richiesta = dataEnteInMs(efir.data_richiesta)
     return Number.isFinite(richiesta) && richiesta >= dalMs
   }
 }
