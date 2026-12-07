@@ -5894,6 +5894,7 @@ model FirCopiaCartaceaRentri {
   fir    FIR?   @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_copie_cartacee_rentri_fir_fkey")
 
   @@unique([tenantId, identificativoEnte, verso, ruolo], map: "fir_copie_cartacee_rentri_chiave_key")
+  @@index([tenantId, numeroFir], map: "fir_copie_cartacee_rentri_numero_idx")
   @@map("fir_copie_cartacee_rentri")
 }
 
