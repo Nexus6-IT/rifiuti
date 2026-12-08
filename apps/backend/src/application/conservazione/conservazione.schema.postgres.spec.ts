@@ -896,11 +896,12 @@ describe('Conservazione, schema — Postgres reale', () => {
             `UPDATE pacchetti_conservazione SET ${set} WHERE id = $1::uuid`,
             id
           )
-        // Da RIFIUTATO valgono anche SORGENTE_SUPERATA e TIPO_DISATTIVATO (riconciliazione, estensione di D5).
-        const ammessi: readonly string[] =
-          da === 'RIFIUTATO'
-            ? ['SORGENTE_ALTERATA', 'SORGENTE_SUPERATA', 'TIPO_DISATTIVATO']
-            : ['SORGENTE_ALTERATA']
+        // Da RIFIUTATO e da ERRORE_VERSAMENTO (migration 20261209100000) valgono anche SORGENTE_SUPERATA e TIPO_DISATTIVATO (riconciliazione, estensione di D5).
+        const ammessi: readonly string[] = [
+          'SORGENTE_ALTERATA',
+          'SORGENTE_SUPERATA',
+          'TIPO_DISATTIVATO',
+        ]
         for (const motivo of MOTIVI_ANNULLAMENTO.filter(m => !ammessi.includes(m))) {
           const e = await nuovoPacchetto(t, da)
           expect([
@@ -938,7 +939,7 @@ describe('Conservazione, schema — Postgres reale', () => {
     )
 
     it.each(['SORGENTE_SUPERATA', 'TIPO_DISATTIVATO'])(
-      'RIFIUTATO -> ANNULLATO con %s e` ammesso; da ERRORE_VERSAMENTO no',
+      'RIFIUTATO e ERRORE_VERSAMENTO -> ANNULLATO con %s e` ammesso',
       async motivo => {
         const t = await azienda()
         const r = await nuovoPacchetto(t, 'RIFIUTATO')
@@ -950,14 +951,13 @@ describe('Conservazione, schema — Postgres reale', () => {
           (await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: r.id } })).stato
         ).toBe('ANNULLATO')
         const e = await nuovoPacchetto(t, 'ERRORE_VERSAMENTO')
+        await owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = '${motivo}' WHERE id = $1::uuid`,
+          e.id
+        )
         expect(
-          await errore(
-            owner.$executeRawUnsafe(
-              `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = '${motivo}' WHERE id = $1::uuid`,
-              e.id
-            )
-          )
-        ).toMatch(/ERRORE_VERSAMENTO si annulla solo/)
+          (await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: e.id } })).stato
+        ).toBe('ANNULLATO')
       }
     )
 

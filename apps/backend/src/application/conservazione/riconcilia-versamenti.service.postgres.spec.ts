@@ -843,6 +843,99 @@ describe('RiconciliaVersamentiService — Postgres reale, ruolo wasteflow_app, c
     })
   })
 
+  describe('ERRORE_VERSAMENTO superati o di un tipo non piu attivo (R1 dell integrazione)', () => {
+    const inErrore = async (id: string, codice = 'TENTATIVI_ESAURITI') => {
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'IN_VERSAMENTO', prenotato_il = now() WHERE id = $1::uuid`,
+        id
+      )
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'ERRORE_VERSAMENTO', ultimo_errore_codice = $2 WHERE id = $1::uuid`,
+        id,
+        codice
+      )
+    }
+    async function dueXfirErrore(codice?: string) {
+      const s = await creaAziendaRegistro(owner, {
+        annotazioni: 1,
+        config: { idArchivio: 'ARCH-0', tipiAttivi: ['FIR'] },
+      })
+      tenantCreati.push(s.tenantId)
+      await credenziali(s.tenantId)
+      const f = await creaFir(owner, s.tenantId, s.userId)
+      await creaXfir(owner, s.tenantId, f.firId, { testo: 'v1' })
+      const vecchio = (await prepara.preparaAzienda(s.tenantId)).pacchetti[0].id
+      await creaXfir(owner, s.tenantId, f.firId, { testo: 'v2', origine: 'MANUALE' })
+      const nuovo = (await prepara.preparaAzienda(s.tenantId)).pacchetti[0].id
+      await inErrore(vecchio, codice)
+      return { tenantId: s.tenantId, vecchio, nuovo }
+    }
+
+    it.each(['TENTATIVI_ESAURITI', 'SORGENTE_ALTERATA'])(
+      'un FIR in ERRORE_VERSAMENTO (%s) con un pacchetto piu recente di un altro xFIR dello stesso formulario diventa ANNULLATO SORGENTE_SUPERATA con evento',
+      async codice => {
+        const { tenantId, vecchio, nuovo } = await dueXfirErrore(codice)
+        expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ superati: 1 })
+        expect(await leggi(vecchio)).toMatchObject({
+          stato: 'ANNULLATO',
+          motivo: 'SORGENTE_SUPERATA',
+          errore_codice: codice,
+        })
+        expect((await leggi(nuovo)).stato).toBe('DA_VERSARE')
+        expect((await eventi(vecchio)).at(-1)).toMatchObject({
+          tipo: 'ANNULLATO',
+          da: 'ERRORE_VERSAMENTO',
+          codice: 'SORGENTE_SUPERATA',
+        })
+        expect(await riconcilio(tenantId, dopo(2))).toMatchObject({ superati: 0 })
+      }
+    )
+
+    it('un ERRORE_VERSAMENTO con il piu recente ANNULLATO non si tocca', async () => {
+      const a = await dueXfirErrore()
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = 'MANUALE' WHERE id = $1::uuid`,
+        a.nuovo
+      )
+      expect(await riconcilio(a.tenantId, dopo(1))).toMatchObject({ superati: 0 })
+      expect((await leggi(a.vecchio)).stato).toBe('ERRORE_VERSAMENTO')
+    })
+
+    it('un REGISTRO in ERRORE_VERSAMENTO di un tipo non piu attivo diventa ANNULLATO TIPO_DISATTIVATO; con il tipo attivo resta', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      await inErrore(ids[0], 'CLASSE_NON_CONFIGURATA')
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ disattivati: 0 })
+      expect((await leggi(ids[0])).stato).toBe('ERRORE_VERSAMENTO')
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET tipi_attivi = '{FIR}' WHERE tenant_id = $1::uuid`,
+        tenantId
+      )
+      expect(await riconcilio(tenantId, dopo(2))).toMatchObject({ disattivati: 1 })
+      expect(await leggi(ids[0])).toMatchObject({ stato: 'ANNULLATO', motivo: 'TIPO_DISATTIVATO' })
+      expect((await eventi(ids[0])).at(-1)).toMatchObject({
+        tipo: 'ANNULLATO',
+        da: 'ERRORE_VERSAMENTO',
+        codice: 'TIPO_DISATTIVATO',
+      })
+    })
+
+    it('R2: un tipo disattivato e poi riattivato: l ERRORE annullato libera la chiave e la preparazione crea la versione successiva da sola (senza Riprova)', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      await inErrore(ids[0])
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET tipi_attivi = '{FIR}' WHERE tenant_id = $1::uuid`,
+        tenantId
+      )
+      await riconcilio(tenantId, dopo(1))
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET tipi_attivi = '{REGISTRO,FIR}' WHERE tenant_id = $1::uuid`,
+        tenantId
+      )
+      const giro = await prepara.preparaAzienda(tenantId, { creatoDa: null })
+      expect(giro.pacchetti.find(p => p.tipo === 'REGISTRO')).toMatchObject({ versione: 2 })
+    })
+  })
+
   describe('percorso unico DA_VERSARE -> CONSERVATO (preparazione, versamento, riconciliazione)', () => {
     it('con il fake: DA_VERSARE -> IN_VERSAMENTO -> VERSATO -> CONSERVATO, una cronologia completa e coerente', async () => {
       const { tenantId, ids } = await scenario('ARCH-0')

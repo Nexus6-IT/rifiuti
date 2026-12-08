@@ -395,11 +395,16 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
       expect(await notifiche(az.tenantId)).toHaveLength(0)
     })
 
-    it('un RIFIUTATO annullato dalla riconciliazione (TIPO_DISATTIVATO, SORGENTE_SUPERATA) non fa rumore', async () => {
-      for (const motivo of ['TIPO_DISATTIVATO', 'SORGENTE_SUPERATA']) {
+    it('un RIFIUTATO o ERRORE_VERSAMENTO annullato dalla riconciliazione (TIPO_DISATTIVATO, SORGENTE_SUPERATA) non fa rumore', async () => {
+      for (const [da, motivo] of [
+        ['RIFIUTATO', 'TIPO_DISATTIVATO'],
+        ['RIFIUTATO', 'SORGENTE_SUPERATA'],
+        ['ERRORE_VERSAMENTO', 'TIPO_DISATTIVATO'],
+        ['ERRORE_VERSAMENTO', 'SORGENTE_SUPERATA'],
+      ] as const) {
         const az = await azienda()
         const id = await pacchettoRegistro(az)
-        await portaA(id, 'RIFIUTATO')
+        await portaA(id, da)
         await owner.$executeRawUnsafe(
           `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = $2 WHERE id = $1::uuid`,
           id,
