@@ -19,7 +19,10 @@ export const STATI_PACCHETTO = [
 ] as const
 export type StatoPacchetto = (typeof STATI_PACCHETTO)[number]
 
-/** Stati da cui non si esce: si rifà un pacchetto nuovo (versione successiva). */
+/**
+ * Stati da cui non si esce: si rifà un pacchetto nuovo (versione successiva). Unica eccezione (B1 di C8):
+ * ERRORE_VERSAMENTO e RIFIUTATO -> ANNULLATO, solo ADMIN e solo con la sorgente alterata (motivo SORGENTE_ALTERATA).
+ */
 export const STATI_TERMINALI: readonly StatoPacchetto[] = [
   'CONSERVATO',
   'RIFIUTATO',
@@ -28,7 +31,9 @@ export const STATI_TERMINALI: readonly StatoPacchetto[] = [
 ]
 
 /**
- * Perché un pacchetto DA_VERSARE è stato annullato (unica uscita da DA_VERSARE oltre alla prenotazione).
+ * Perché un pacchetto è stato annullato. Da DA_VERSARE (unica uscita oltre alla prenotazione) valgono tutti tranne
+ * `SORGENTE_ALTERATA`; da ERRORE_VERSAMENTO e RIFIUTATO (B1 di C8, solo ADMIN) vale solo `SORGENTE_ALTERATA`.
+ * `SORGENTE_SUPERATA`: un FIR DA_VERSARE sostituito da un pacchetto piu' recente dello stesso formulario (riconciliazione).
  * Obbligatorio con lo stato ANNULLATO, vuoto altrimenti (CHECK nel database).
  */
 export const MOTIVI_ANNULLAMENTO = [
@@ -38,6 +43,8 @@ export const MOTIVI_ANNULLAMENTO = [
   'TIPO_DISATTIVATO',
   'CAMBIO_CLASSE',
   'MANUALE',
+  'SORGENTE_ALTERATA',
+  'SORGENTE_SUPERATA',
 ] as const
 export type MotivoAnnullamento = (typeof MOTIVI_ANNULLAMENTO)[number]
 

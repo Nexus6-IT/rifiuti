@@ -71,7 +71,11 @@ const PUNTI_DI_SISTEMA: Record<string, string> = {
     'elenco delle aziende attive con configurazione SDI, poi ogni azienda nel suo contesto',
   'infrastructure/jobs/sdi-invio.job.ts':
     'elenco delle aziende attive con configurazione SDI, poi ogni azienda nel suo contesto',
+  'infrastructure/jobs/conservazione-avvisi.job.ts':
+    'elenco delle aziende attive con configurazione della conservazione e modulo, poi ogni azienda nel suo contesto (avvisi agli ADMIN)',
   'infrastructure/jobs/conservazione-preparazione.job.ts':
+    'elenco delle aziende attive con configurazione della conservazione, poi ogni azienda nel suo contesto',
+  'infrastructure/jobs/conservazione-riconciliazione.job.ts':
     'elenco delle aziende attive con configurazione della conservazione, poi ogni azienda nel suo contesto',
   'infrastructure/jobs/conservazione-versamento.job.ts':
     'elenco delle aziende attive con configurazione della conservazione, poi ogni azienda nel suo contesto',

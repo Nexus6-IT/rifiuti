@@ -13,14 +13,18 @@
 --      sha256 dei byte (indice, rapporto) NON e' un CHECK (si ricalcolerebbe a ogni UPDATE): la verificano i trigger
 --      una volta sola, all'inserimento dell'indice e alla prima scrittura del rapporto;
 --      ANNULLATO (D5): unica uscita da DA_VERSARE oltre alla prenotazione, terminale, con `motivo_annullamento`
---      obbligatorio (CHECK su elenco chiuso) solo in quello stato; non occupa la chiave naturale;
+--      obbligatorio (CHECK su elenco chiuso) solo in quello stato; non occupa la chiave naturale. B1 (C8): si raggiunge
+--      anche da ERRORE_VERSAMENTO e da RIFIUTATO, ma solo col motivo SORGENTE_ALTERATA (e quel motivo solo da quegli
+--      due stati): l'ADMIN scioglie una chiave bloccata da una sorgente manomessa (il service verifica le impronte) e
+--      la preparazione ricostruisce da dati correnti.
+--      SORGENTE_SUPERATA: un FIR DA_VERSARE sostituito da uno piu' recente dello stesso formulario (riconciliazione);
 --   4. crea `documenti_pacchetto_conservazione` ed `eventi_pacchetto_conservazione`: SOLO INSERIMENTO (gli eventi hanno
 --      `creato_il` con precisione al microsecondo e `ordine`, un identity BIGINT unico che fissa l'ordine della cronologia);
 --   5. trigger (fuori da Prisma, `migrate diff` non li confronta):
 --      - pacchetti, INSERT: un pacchetto nasce DA_VERSARE e senza esiti (id del versamento, rapporto, errori, tentativi,
 --        prenotazioni vuoti) e con l'impronta dell'indice giusta;
 --      - pacchetti, UPDATE: le transizioni di stato ammesse sono quelle del piano §4.4 (la stessa tabella di
---        `transizioneAmmessa` nel dominio); gli stati terminali non cambiano; chiave, versione, tipo, indice e
+--        `transizioneAmmessa` nel dominio); gli stati terminali non cambiano (salvo ERRORE_VERSAMENTO e RIFIUTATO -> ANNULLATO, B1); chiave, versione, tipo, indice e
 --        impronta, conservatore/ambiente/archivio e periodo non si modificano mai; `id_versamento` e le
 --        colonne `rapporto*` si scrivono una volta sola e solo in VERSATO o CONSERVATO; la prenotazione
 --        (DA_VERSARE -> IN_VERSAMENTO) richiede tanti documenti quanti ne dichiara `numero_documenti`; DELETE diretto e TRUNCATE vietati (la cascata
@@ -49,6 +53,9 @@
 --     conservazione_no_truncate();
 --   DROP TYPE stato_pacchetto_conservazione, tipo_documento_conservazione;
 --   DELETE FROM _prisma_migrations WHERE migration_name = '20261208100000_conservazione_pacchetti';
+--   (B1/C8: i pacchetti ANNULLATO con motivo SORGENTE_ALTERATA o SORGENTE_SUPERATA e i loro eventi sono prova di una
+--   manomissione o di una sostituzione: se ce ne sono, esportarli prima del DROP; i nuovi motivi non esistono in
+--   nessuna tabella oltre a questa, quindi il DROP li porta via con il resto, senza altri passi.)
 --
 -- Da migration fallita (P3009): lo script e' transazionale; se `to_regclass('public.pacchetti_conservazione')`
 -- e' NULL: `npx prisma migrate resolve --rolled-back 20261208100000_conservazione_pacchetti`, poi si rilancia.
@@ -162,11 +169,12 @@ CREATE TABLE "pacchetti_conservazione" (
     CHECK ("stato" <> 'CONSERVATO' OR ("rapporto" IS NOT NULL AND "rapporto_sha256" IS NOT NULL)),
   CONSTRAINT "pacchetti_conservazione_errore_check"
     CHECK ("stato" NOT IN ('ERRORE_VERSAMENTO', 'RIFIUTATO') OR "ultimo_errore_codice" IS NOT NULL),
-  -- ANNULLATO (terminale, solo da DA_VERSARE): il motivo e' obbligatorio con quello stato e vuoto con ogni altro.
+  -- ANNULLATO (terminale; da DA_VERSARE, o da ERRORE_VERSAMENTO/RIFIUTATO col solo motivo SORGENTE_ALTERATA): il motivo e' obbligatorio con quello stato e vuoto con ogni altro.
   CONSTRAINT "pacchetti_conservazione_motivo_check"
     CHECK (("stato" = 'ANNULLATO') = ("motivo_annullamento" IS NOT NULL)
       AND ("motivo_annullamento" IS NULL OR "motivo_annullamento" IN
-        ('CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'CAMBIO_CLASSE', 'MANUALE'))),
+        ('CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'CAMBIO_CLASSE', 'MANUALE',
+         'SORGENTE_ALTERATA', 'SORGENTE_SUPERATA'))),
   CONSTRAINT "pacchetti_conservazione_rapporto_check"
     CHECK (("rapporto" IS NULL) = ("rapporto_sha256" IS NULL)
       AND ("rapporto_sha256" IS NULL OR "rapporto_sha256" ~ '^[0-9a-f]{64}$'))
@@ -312,7 +320,7 @@ CREATE TRIGGER "pacchetti_conservazione_inserimento"
 -- 5a. Pacchetti: transizioni di stato e immutabilita'. La tabella delle coppie ammesse e' quella del piano
 -- §4.4 e di `transizioneAmmessa` nel dominio (stesso elenco, copiato nello spec Postgres).
 -- Gli stati terminali (CONSERVATO, RIFIUTATO, ERRORE_VERSAMENTO, ANNULLATO) non hanno uscite: un nuovo tentativo e' un
--- pacchetto nuovo (versione + 1).
+-- pacchetto nuovo (versione + 1). Eccezioni (B1, C8): ERRORE_VERSAMENTO e RIFIUTATO -> ANNULLATO con motivo SORGENTE_ALTERATA.
 CREATE FUNCTION pacchetti_conservazione_transizione() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
@@ -386,10 +394,25 @@ BEGIN
       ('INCERTO', 'DA_VERSARE'),
       ('VERSATO', 'CONSERVATO'),
       ('VERSATO', 'RIFIUTATO'),
-      ('DA_VERSARE', 'ANNULLATO')
+      ('DA_VERSARE', 'ANNULLATO'),
+      ('ERRORE_VERSAMENTO', 'ANNULLATO'),
+      ('RIFIUTATO', 'ANNULLATO')
     )) THEN
       RAISE EXCEPTION 'pacchetti_conservazione: transizione di stato non ammessa (% -> %)', OLD.stato, NEW.stato
         USING ERRCODE = '23514';
+    END IF;
+    -- B1: l'uscita da ERRORE_VERSAMENTO e da RIFIUTATO e' ammessa solo con il motivo SORGENTE_ALTERATA (qualunque sia
+    -- l'ultimo errore), e quel motivo non vale altrove. Che la sorgente sia davvero alterata lo verifica il service
+    -- (impronte dei documenti contro le sorgenti): il trigger non puo' leggere i byte delle sorgenti.
+    IF NEW.stato = 'ANNULLATO' THEN
+      IF OLD.stato IN ('ERRORE_VERSAMENTO', 'RIFIUTATO') AND NEW.motivo_annullamento IS DISTINCT FROM 'SORGENTE_ALTERATA' THEN
+        RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto in % si annulla solo con il motivo SORGENTE_ALTERATA', OLD.stato
+          USING ERRCODE = '23514';
+      END IF;
+      IF OLD.stato = 'DA_VERSARE' AND NEW.motivo_annullamento = 'SORGENTE_ALTERATA' THEN
+        RAISE EXCEPTION 'pacchetti_conservazione: il motivo SORGENTE_ALTERATA vale solo da ERRORE_VERSAMENTO o RIFIUTATO'
+          USING ERRCODE = '23514';
+      END IF;
     END IF;
   ELSIF OLD.stato IN ('CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO')
         AND (NEW.id_versamento IS DISTINCT FROM OLD.id_versamento

@@ -176,4 +176,38 @@ describe('SystemHealthService', () => {
     await sdi?.verifica()
     expect(evidenze.verificaTrasmissioniSdi).toHaveBeenCalledTimes(1)
   })
+  it('espone fra i controlli la sonda dei pacchetti di conservazione', async () => {
+    const evidenze = {
+      verificaConnessione: jest.fn(),
+      verificaCatalogoCausali: jest.fn(),
+      verificaNumerazioneFatturazione: jest.fn(),
+      verificaTrasmissioniSdi: jest.fn(),
+      verificaPacchettiConservazione: jest.fn().mockResolvedValue('ok'),
+    }
+    const s = new SystemHealthService(
+      evidenze as never,
+      {} as never,
+      { get: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      codeProbe as never,
+      jobProbe as never,
+      infraProbe as never,
+      freschezzaProbe as never,
+      credenzialiProbe as never,
+      flagProbe as never,
+      new Map()
+    )
+    await s.stato()
+    const controlli = infraProbe.raccogli.mock.calls[0][0] as {
+      key: string
+      configurato: boolean
+      verifica: () => Promise<string>
+    }[]
+    const conservazione = controlli.find(c => c.key === 'conservazione-pacchetti')
+    expect(conservazione).toBeDefined()
+    expect(conservazione?.configurato).toBe(true)
+    await conservazione?.verifica()
+    expect(evidenze.verificaPacchettiConservazione).toHaveBeenCalledTimes(1)
+  })
 })

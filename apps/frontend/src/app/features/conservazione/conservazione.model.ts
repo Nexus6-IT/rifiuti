@@ -283,14 +283,15 @@ export function puoRiprovare(p: PacchettoRiga, role: string | null | undefined):
   )
 }
 
-/** Annullo a mano: da `DA_VERSARE` con motivo `MANUALE`, da `ERRORE_VERSAMENTO` per sorgente alterata. */
+/** Annullo a mano: da `DA_VERSARE` con motivo `MANUALE`; da `RIFIUTATO` e `ERRORE_VERSAMENTO` (qualunque errore) con motivo `SORGENTE_ALTERATA`. */
 export function motivoAnnullabile(
   p: PacchettoRiga,
   role: string | null | undefined
 ): MotivoAnnullamentoManuale | null {
   if (!puoAmministrareConservazione(role)) return null
   if (p.stato === 'DA_VERSARE') return 'MANUALE'
-  if (eSorgenteAlterata(p)) return CODICE_SORGENTE_ALTERATA
+  // Il backend controlla le impronte: se la sorgente e' integra risponde 409 SORGENTE_INTEGRA.
+  if (p.stato === 'RIFIUTATO' || p.stato === 'ERRORE_VERSAMENTO') return CODICE_SORGENTE_ALTERATA
   return null
 }
 
@@ -306,6 +307,8 @@ export const MESSAGGI_CODICI_CONSERVAZIONE: Record<string, string> = {
   NON_RIPROVABILE: 'Questo pacchetto non si può riprovare.',
   SORGENTE_ALTERATA:
     'Bloccato: sorgente alterata. Il documento è cambiato dopo la preparazione del pacchetto.',
+  SORGENTE_INTEGRA:
+    'La sorgente risulta integra: il pacchetto non si può annullare per alterazione',
   NON_ANNULLABILE: 'Questo pacchetto non si può più annullare.',
   CONFIGURAZIONE_ASSENTE: 'Configura prima il conservatore.',
   TIPO_NON_ATTIVO: 'Il tipo di documento non è attivo nella configurazione.',
