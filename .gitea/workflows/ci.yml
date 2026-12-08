@@ -798,6 +798,17 @@ jobs:
           # Chiave di cifratura delle credenziali SDI: l'e2e tests/sdi salva la configurazione (PUT
           # /sdi/configurazione, 503 SDI_CHIAVE_CIFRATURA_ASSENTE senza). Valore finto, solo collaudo.
           SDI_CREDENTIAL_ENC_KEY: ci-dummy-sdi-credential-key-not-used-in-prod
+          # Versamento al conservatore (C6): l'interruttore globale e' SPENTO di default (solo il testo
+          # `true` accende); solo questo backend di collaudo (conservatore `fake` in-process, mai
+          # ammesso in produzione) lo accende, per l'e2e tests/conservazione. Mai in produzione.
+          CONSERVAZIONE_VERSAMENTI_ATTIVI: "true"
+          # Chiave di cifratura delle credenziali del conservatore: l'e2e tests/conservazione salva la
+          # configurazione (PUT /conservazione/configurazione: senza chiave risponde 409
+          # CONSERVAZIONE_CHIAVE_CIFRATURA_ASSENTE). Valore finto, solo collaudo.
+          CONSERVAZIONE_CREDENTIAL_ENC_KEY: ci-dummy-conservazione-credential-key-not-used-in-prod
+          # Giro della riconciliazione ogni 10 secondi invece di 15 minuti (solo collaudo): l'e2e attende
+          # «Conservato», che richiede due giri. Senza questa variabile l'attesa sarebbe di ~30 minuti.
+          CONSERVAZIONE_RICONCILIAZIONE_CRON: "*/10 * * * * *"
           # RENTRI: il backend parla con la fake (tools/rentri-fake), mai con l'ente. Il certificato e'
           # per azienda e lo carica e2e/scripts/prepara-rentri.ts via API dopo la passata 2: qui solo
           # l'indirizzo, l'operatore accreditato nella fake (`operatore-test`) e la chiave che cifra a

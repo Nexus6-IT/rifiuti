@@ -123,6 +123,8 @@ const NON_PASSATE: Record<string, string> = {
     "nessun conservatore reale in produzione: da passare con `:?` all'accensione",
   CONSERVAZIONE_VERSAMENTI_ATTIVI:
     "default nel codice: SPENTO, si accende solo dopo l'adattatore reale e la verifica legale",
+  CONSERVAZIONE_RICONCILIAZIONE_CRON:
+    "solo collaudo (accorcia il giro della riconciliazione nell'e2e): in produzione vale il default ogni 15 minuti",
   SDI_INVII_ATTIVI:
     'default nel codice: SPENTO (solo il letterale true li accende); si accende al pilota, 4.5f. Passata nuda o con default true lo accenderebbe',
   RENTRI_API_URL: RENTRI_DEMO,
