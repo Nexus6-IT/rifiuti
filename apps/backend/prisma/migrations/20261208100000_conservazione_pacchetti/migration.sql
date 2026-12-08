@@ -18,7 +18,8 @@
 --      due stati): l'ADMIN scioglie una chiave bloccata da una sorgente manomessa (il service verifica le impronte) e
 --      la preparazione ricostruisce da dati correnti.
 --      SORGENTE_SUPERATA: un FIR DA_VERSARE sostituito da uno piu' recente dello stesso formulario (riconciliazione);
---   4. crea `documenti_pacchetto_conservazione` ed `eventi_pacchetto_conservazione`: SOLO INSERIMENTO;
+--   4. crea `documenti_pacchetto_conservazione` ed `eventi_pacchetto_conservazione`: SOLO INSERIMENTO (gli eventi hanno
+--      `creato_il` con precisione al microsecondo e `ordine`, un identity BIGINT unico che fissa l'ordine della cronologia);
 --   5. trigger (fuori da Prisma, `migrate diff` non li confronta):
 --      - pacchetti, INSERT: un pacchetto nasce DA_VERSARE e senza esiti (id del versamento, rapporto, errori, tentativi,
 --        prenotazioni vuoti) e con l'impronta dell'indice giusta;
@@ -44,7 +45,7 @@
 -- Rollback (a mano, solo se nessun pacchetto e' stato versato o se il cliente ha gia' il pacchetto presso il
 -- conservatore (la colonna `ambiente` e i due unici per ambiente nascono con la tabella e se ne vanno con lei): sono la prova di cio' che e' stato consegnato; controllare prima
 -- `SELECT count(*) FROM pacchetti_conservazione WHERE stato <> 'DA_VERSARE'`):
---   DROP TABLE eventi_pacchetto_conservazione, documenti_pacchetto_conservazione,
+--   DROP TABLE eventi_pacchetto_conservazione, documenti_pacchetto_conservazione,  -- (con loro se ne va la sequenza identity di `ordine`)
 --     pacchetti_conservazione, configurazioni_conservazione;
 --   DROP FUNCTION pacchetti_conservazione_inserimento(), pacchetti_conservazione_transizione(), pacchetti_conservazione_sostituzione(),
 --     pacchetti_conservazione_no_delete(), documenti_pacchetto_conservazione_pacchetto_aperto(),
@@ -261,8 +262,13 @@ CREATE TABLE "eventi_pacchetto_conservazione" (
   "codice" VARCHAR(100),
   "messaggio" VARCHAR(500),
   "utente_id" UUID,
-  "creato_il" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "creato_il" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- Ordine di inserimento, monotono e non modificabile (trigger solo inserimento): la cronologia di un pacchetto si legge
+  -- ordinando per `ordine` (o per `creato_il, ordine`), MAI per `creato_il` da solo, perche' piu' eventi della stessa
+  -- transazione condividono lo stesso istante. `creato_il` resta il tempo vero dell'evento, senza ritocchi.
+  "ordine" BIGINT GENERATED ALWAYS AS IDENTITY,
   CONSTRAINT "eventi_pacchetto_conservazione_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "eventi_pacchetto_conservazione_ordine_key" UNIQUE ("ordine"),
   CONSTRAINT "eventi_pacchetto_conservazione_tipo_check" CHECK ("tipo" IN (
     'CREATO', 'PRENOTATO', 'VERSATO', 'TRANSITORIO', 'INCERTO', 'TROVATO', 'NON_TROVATO',
     'RIFIUTATO', 'ERRORE', 'RAPPORTO_RICEVUTO', 'RAPPORTO_NON_CORRISPONDENTE', 'SORGENTE_ALTERATA',
@@ -270,7 +276,7 @@ CREATE TABLE "eventi_pacchetto_conservazione" (
 );
 
 CREATE INDEX "eventi_pacchetto_conservazione_cronologia_idx"
-  ON "eventi_pacchetto_conservazione"("tenant_id", "pacchetto_id", "creato_il");
+  ON "eventi_pacchetto_conservazione"("tenant_id", "pacchetto_id", "creato_il", "ordine");
 
 ALTER TABLE "eventi_pacchetto_conservazione"
   ADD CONSTRAINT "eventi_pacchetto_conservazione_tenant_fkey"

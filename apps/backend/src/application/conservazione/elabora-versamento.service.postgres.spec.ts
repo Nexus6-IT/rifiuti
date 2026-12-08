@@ -147,7 +147,7 @@ describe('ElaboraVersamentoService — Postgres reale, ruolo wasteflow_app, cons
         { tipo: string; da: string | null; a: string | null; codice: string | null }[]
       >(
         `SELECT tipo, stato_da::text AS da, stato_a::text AS a, codice
-           FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY creato_il, id`,
+           FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY ordine`,
         id
       )
     ).filter(e => e.tipo !== 'CREATO')

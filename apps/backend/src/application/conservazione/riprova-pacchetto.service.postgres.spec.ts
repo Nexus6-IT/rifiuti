@@ -167,7 +167,7 @@ describe('RiprovaPacchettoService — Postgres reale', () => {
           { pacchetto_id: string; tipo: string; utente_id: string | null }[]
         >(
           `SELECT pacchetto_id::text, tipo, utente_id::text FROM eventi_pacchetto_conservazione
-           WHERE pacchetto_id = ANY($1::uuid[]) ORDER BY creato_il, tipo`,
+           WHERE pacchetto_id = ANY($1::uuid[]) ORDER BY ordine`,
           [registro, nuovo.id]
         )
         const tipiDi = (id: string) =>
@@ -411,7 +411,7 @@ describe('RiprovaPacchettoService — Postgres reale', () => {
       await portaA(registro, 'RIFIUTATO')
       const nuovo = await servizio.riprova(s.tenantId, UTENTE, registro)
       const eventi = await owner.$queryRawUnsafe<{ tipo: string }[]>(
-        `SELECT tipo FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY creato_il, id`,
+        `SELECT tipo FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY ordine`,
         nuovo.id
       )
       expect(eventi.map(e => e.tipo)).toEqual(['CREATO', 'RIPROVATO'])

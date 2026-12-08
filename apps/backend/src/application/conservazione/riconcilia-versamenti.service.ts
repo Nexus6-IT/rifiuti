@@ -383,14 +383,14 @@ export class RiconciliaVersamentiService {
           INSERT INTO eventi_pacchetto_conservazione
             (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, creato_il)
           SELECT ${tenantId}::uuid, id, e.tipo, 'VERSATO'::stato_pacchetto_conservazione,
-                 'CONSERVATO'::stato_pacchetto_conservazione, e.codice, e.messaggio, e.creato_il
+                 'CONSERVATO'::stato_pacchetto_conservazione, e.codice, e.messaggio, clock_timestamp()
           FROM agg,
                LATERAL (VALUES
-                 ('RAPPORTO_RICEVUTO', NULL::text, NULL::text, clock_timestamp()),
-                 ('RAPPORTO_NON_CORRISPONDENTE', 'IMPRONTE_DIVERSE', ${differenze}::text,
-                  clock_timestamp() + interval '1 millisecond')
-               ) AS e(tipo, codice, messaggio, creato_il)
-          WHERE e.tipo = 'RAPPORTO_RICEVUTO' OR ${!valutato.rapportoCorrisponde}::boolean`
+                 (1, 'RAPPORTO_RICEVUTO', NULL::text, NULL::text),
+                 (2, 'RAPPORTO_NON_CORRISPONDENTE', 'IMPRONTE_DIVERSE', ${differenze}::text)
+               ) AS e(n, tipo, codice, messaggio)
+          WHERE e.tipo = 'RAPPORTO_RICEVUTO' OR ${!valutato.rapportoCorrisponde}::boolean
+          ORDER BY e.n`
     )
     return scritti > 0
   }

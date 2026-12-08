@@ -1141,6 +1141,60 @@ describe('Conservazione, schema — Postgres reale', () => {
   })
 
   describe('documenti ed eventi: solo inserimento', () => {
+    it('eventi: `ordine` e` un identity monotono, unico, non modificabile ne` assegnabile; creato_il ha precisione al microsecondo', async () => {
+      const t = await azienda()
+      const p = await nuovoPacchetto(t)
+      // piu' eventi nella stessa transazione condividono `creato_il`: `ordine` fissa comunque la sequenza
+      const eventi = await owner.$transaction([
+        owner.eventoPacchettoConservazione.create({ data: evento(t, p.id, { codice: 'A' }) }),
+        owner.eventoPacchettoConservazione.create({ data: evento(t, p.id, { codice: 'B' }) }),
+        owner.eventoPacchettoConservazione.create({ data: evento(t, p.id, { codice: 'C' }) }),
+      ])
+      const ordini = eventi.map(e => e.ordine)
+      expect(ordini[0]).toBeLessThan(ordini[1])
+      expect(ordini[1]).toBeLessThan(ordini[2])
+      const [col] = await owner.$queryRawUnsafe<{ p: number; gen: string }[]>(
+        `SELECT datetime_precision AS p, is_generated || '/' || identity_generation AS gen
+           FROM information_schema.columns
+          WHERE table_name = 'eventi_pacchetto_conservazione' AND column_name = 'creato_il'`
+      )
+      expect(col.p).toBe(6)
+      expect(
+        await errore(
+          owner.$executeRawUnsafe(
+            `UPDATE eventi_pacchetto_conservazione SET ordine = 0 WHERE id = $1::uuid`,
+            eventi[0].id
+          )
+        )
+      ).toMatch(/identity|solo inserimento/)
+      // anche con DEFAULT (consentito dall'identity) il trigger solo-inserimento nega l'UPDATE
+      expect(
+        await errore(
+          owner.$executeRawUnsafe(
+            `UPDATE eventi_pacchetto_conservazione SET ordine = DEFAULT WHERE id = $1::uuid`,
+            eventi[0].id
+          )
+        )
+      ).toMatch(/solo inserimento/)
+      expect(
+        await errore(
+          owner.$executeRawUnsafe(
+            `INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, ordine)
+             VALUES ($1::uuid, $2::uuid, 'CREATO', 1)`,
+            t,
+            p.id
+          )
+        )
+      ).toMatch(/identity|ordine/)
+      const [id] = await owner.$queryRawUnsafe<
+        { identity_generation: string; is_nullable: string }[]
+      >(
+        `SELECT identity_generation, is_nullable FROM information_schema.columns
+          WHERE table_name = 'eventi_pacchetto_conservazione' AND column_name = 'ordine'`
+      )
+      expect(id).toEqual({ identity_generation: 'ALWAYS', is_nullable: 'NO' })
+    })
+
     it('UPDATE e DELETE sono negati anche al proprietario; TRUNCATE pure', async () => {
       const t = await azienda()
       const p = await nuovoPacchetto(t)
