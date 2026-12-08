@@ -339,7 +339,6 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
 export const BASE: Record<string, string> = {
   'auth/controllers/auth.controller.ts': 'Login, refresh e logout: precedono ogni azienda',
   'auth/controllers/dev-auth.controller.ts': 'Login di sviluppo: precede ogni azienda',
-  'api/auth/auth.controller.ts': 'Autenticazione: precede ogni azienda',
   'api/access-request/access-request.controller.ts':
     'Richiesta di accesso (lead): pubblica, senza utente',
   'api/agenti-pesa/ingresso-agente.controller.ts':
