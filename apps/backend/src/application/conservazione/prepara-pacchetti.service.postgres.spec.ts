@@ -494,14 +494,16 @@ describe('PreparaPacchettiService — Postgres reale', () => {
       const r = await prepara(s.tenantId)
       expect(r.creati).toBe(1)
       const tutti = await pacchetti(s.tenantId)
-      expect(tutti.map(p => p.chiave)).toEqual([
-        `FIR:formulario:${f.firId}:${x1.id}`,
-        `FIR:formulario:${f.firId}:${x2.id}`,
-      ])
-      expect(tutti[1]).toMatchObject({ versione: 1, sostituisce: null })
+      // l'ordine per chiave dipende dagli uuid casuali: si cerca per chiave, mai per posizione
+      const chiave1 = `FIR:formulario:${f.firId}:${x1.id}`
+      const chiave2 = `FIR:formulario:${f.firId}:${x2.id}`
+      expect(tutti.map(p => p.chiave).sort()).toEqual([chiave1, chiave2].sort())
+      const nuovo = tutti.find(p => p.chiave === chiave2)
+      if (!nuovo) throw new Error('pacchetto della versione nuova assente')
+      expect(nuovo).toMatchObject({ versione: 1, sostituisce: null })
       const [ev] = await owner.$queryRawUnsafe<{ tipo: string; messaggio: string }[]>(
         `SELECT tipo, messaggio FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid`,
-        tutti[1].id
+        nuovo.id
       )
       expect(ev.tipo).toBe('CREATO')
       expect(ev.messaggio).toContain(primo.id)
