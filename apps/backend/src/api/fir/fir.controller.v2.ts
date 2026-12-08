@@ -58,7 +58,6 @@ import {
   RUOLI_PARTE_FIR,
   RuoloParteFir,
 } from '../../application/fir/use-cases/collega-parte-registro.use-case'
-import { FIRPrismaRepository } from '../../infrastructure/persistence/fir-prisma.repository'
 import { GetFIRByIdQueryHandler } from '../../application/fir/queries/get-fir-by-id.handler'
 import { ListFIRsQueryHandler } from '../../application/fir/queries/list-firs.handler'
 import { CreateFIRCommand } from '../../application/fir/commands/create-fir.command'
@@ -186,13 +185,8 @@ export class FIRControllerV2 {
     private readonly modificaFIRUseCase: ModificaFIRUseCase,
     private readonly collegamentiAccesso: CollegamentiAccessoService,
     private readonly firmaPartenza: FirmaPartenzaRentriUseCase,
-    firRepository: FIRPrismaRepository
-  ) {
-    // FIRPrismaRepository soddisfa la porta del collegamento: stessa classe, nessun provider nuovo.
-    this.collegaParteRegistro = new CollegaParteRegistroUseCase(firRepository)
-  }
-
-  private readonly collegaParteRegistro: CollegaParteRegistroUseCase
+    private readonly collegaParteRegistro: CollegaParteRegistroUseCase
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

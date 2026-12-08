@@ -18,7 +18,7 @@ describe('FIRControllerV2 - collega parte all anagrafica', () => {
     user: { id: 'user-1', email: 'c@example.com', tenantId: 'A', role },
   })
 
-  let repo: { leggiCandidati: jest.Mock; collegaParte: jest.Mock }
+  let useCase: { candidati: jest.Mock; collega: jest.Mock }
   let dettaglio: { execute: jest.Mock }
   let enforcement: { assertNotSuspended: jest.Mock }
 
@@ -36,14 +36,14 @@ describe('FIRControllerV2 - collega parte all anagrafica', () => {
       {} as any,
       {} as any,
       {} as any,
-      repo as any
+      useCase as any
     )
 
   beforeEach(() => {
     jest.spyOn(FIRResponseDto, 'fromDomain').mockImplementation((fir: any) => fir)
-    repo = {
-      leggiCandidati: jest.fn(),
-      collegaParte: jest.fn().mockResolvedValue({ versione: 4 }),
+    useCase = {
+      candidati: jest.fn().mockResolvedValue([]),
+      collega: jest.fn().mockResolvedValue({ versione: 4 }),
     }
     dettaglio = { execute: jest.fn().mockResolvedValue(Result.ok({ id: FIR_ID })) }
     enforcement = { assertNotSuspended: jest.fn().mockResolvedValue(undefined) }
@@ -67,16 +67,13 @@ describe('FIRControllerV2 - collega parte all anagrafica', () => {
       { ruolo: 'PRODUTTORE', registroId: ANAG_ID },
       richiesta('OPERATOR') as any
     )
-    expect(repo.collegaParte).toHaveBeenCalledWith(
-      {
-        tenantId: 'B',
-        firId: FIR_ID,
-        ruolo: 'PRODUTTORE',
-        registroId: ANAG_ID,
-        userId: 'user-1',
-      },
-      expect.any(Function)
-    )
+    expect(useCase.collega).toHaveBeenCalledWith({
+      tenantId: 'B',
+      firId: FIR_ID,
+      ruolo: 'PRODUTTORE',
+      registroId: ANAG_ID,
+      userId: 'user-1',
+    })
     expect(enforcement.assertNotSuspended).toHaveBeenCalledWith('B')
     expect(r).toEqual({ id: FIR_ID })
   })
@@ -93,8 +90,8 @@ describe('FIRControllerV2 - collega parte all anagrafica', () => {
     await expect(
       c.candidatiParte(FIR_ID, 'PRODUTTORE', richiesta('ADMIN') as any)
     ).rejects.toBeInstanceOf(ForbiddenException)
-    expect(repo.collegaParte).not.toHaveBeenCalled()
-    expect(repo.leggiCandidati).not.toHaveBeenCalled()
+    expect(useCase.collega).not.toHaveBeenCalled()
+    expect(useCase.candidati).not.toHaveBeenCalled()
   })
 
   it('abbonamento sospeso: nessuna scrittura', async () => {
@@ -106,7 +103,7 @@ describe('FIRControllerV2 - collega parte all anagrafica', () => {
         richiesta('OPERATOR') as any
       )
     ).rejects.toBeInstanceOf(ForbiddenException)
-    expect(repo.collegaParte).not.toHaveBeenCalled()
+    expect(useCase.collega).not.toHaveBeenCalled()
   })
 
   it('candidati: ruolo sconosciuto -> 400', async () => {

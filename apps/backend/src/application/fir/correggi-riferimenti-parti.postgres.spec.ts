@@ -1,14 +1,11 @@
 /**
  * Script di correzione dei riferimenti sporchi (G9, pila 7) contro un Postgres reale. Lettura COME
  * proprietario (vede tutte le aziende), scrittura COME `wasteflow_app` dentro il `TenantContext`.
- *
- * Questa spec sta accanto allo script, fuori da `src`: il suo `rootDir` non la raccoglie, quindi la
- * suite `test:postgres` non la lancia. Si esegue a mano, da apps/backend:
- *   npx jest -c jest.postgres.config.js --rootDir . --forceExit scripts/correggi-riferimenti-parti-fir
+ * La logica e' in `correggi-riferimenti-parti.ts`; la CLI in `scripts/` e' un involucro sottile.
  */
 import { PrismaClient } from '@prisma/client'
-import { urlComeRuolo } from '../src/infrastructure/database/client-come-ruolo'
-import { eDatabaseDiTestLocale } from '../src/test-support/database-di-test'
+import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
+import { eDatabaseDiTestLocale } from '../../test-support/database-di-test'
 
 const urlProprietario =
   process.env.DATABASE_URL ??
@@ -20,25 +17,21 @@ const urlApp = urlComeRuolo(
 )
 process.env.DATABASE_URL = urlApp
 
-import { FIR } from '../src/domain/fir/aggregates/fir.aggregate'
-import { FIRPrismaRepository } from '../src/infrastructure/persistence/fir-prisma.repository'
+import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
+import { FIRPrismaRepository } from '../../infrastructure/persistence/fir-prisma.repository'
 import {
   creaPrismaServiceApplicativo,
   PrismaService,
-} from '../src/infrastructure/persistence/prisma.service'
-import { cancellaAziendeDiProva } from '../src/test-support/cancella-azienda-di-prova'
+} from '../../infrastructure/persistence/prisma.service'
+import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
 import {
   CF_PERSONA_VALIDO,
   creaDittaConRuolo,
   partitaIvaUnica,
-} from '../src/test-support/anagrafiche-di-test'
-import {
-  censisci,
-  correggiRiferimentiPartiFir,
-  leggiArgomenti,
-} from './correggi-riferimenti-parti-fir'
+} from '../../test-support/anagrafiche-di-test'
+import { censisci, correggiRiferimentiPartiFir, leggiArgomenti } from './correggi-riferimenti-parti'
 
-describe('correggi-riferimenti-parti-fir - Postgres reale', () => {
+describe('correggi-riferimenti-parti - Postgres reale', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
   const clientApp = new PrismaClient({ datasourceUrl: urlApp })
   let app: PrismaService

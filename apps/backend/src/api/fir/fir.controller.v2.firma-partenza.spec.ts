@@ -41,7 +41,7 @@ describe('FIRControllerV2 — firma di partenza su RENTRI', () => {
       {} as any, // ModificaFIRUseCase
       {} as any, // CollegamentiAccessoService
       firmaPartenza as any,
-      {} as any // FIRPrismaRepository
+      {} as any // CollegaParteRegistroUseCase
     )
 
   beforeEach(() => {

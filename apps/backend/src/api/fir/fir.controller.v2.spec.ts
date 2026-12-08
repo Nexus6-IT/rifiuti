@@ -51,7 +51,7 @@ describe('FIRControllerV2 — azienda selezionata e ruolo effettivo', () => {
       modifica as any,
       {} as any,
       {} as any, // FirmaPartenzaRentriUseCase
-      {} as any // FIRPrismaRepository
+      {} as any // CollegaParteRegistroUseCase
     )
 
   beforeEach(() => {
