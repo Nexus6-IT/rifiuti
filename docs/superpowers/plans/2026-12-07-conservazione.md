@@ -345,6 +345,7 @@ sequenceDiagram
 | `GET /conservazione/pacchetti/:id/indice` | lettura | C7 | Download dell'indice XML. |
 | `GET /conservazione/pacchetti/:id/rapporto` | lettura | C7 | Download del rapporto, 404 se assente. |
 | `POST /conservazione/pacchetti/:id/riprova` | ADMIN | C7 | §4.7. |
+| `POST /conservazione/pacchetti/:id/annulla` | ADMIN | C7 | `{ motivo: 'MANUALE', nota? }`; solo da `DA_VERSARE` (§4.4), evento `ANNULLATO`. 409 da ogni altro stato. |
 | `GET /conservazione/riepilogo` | lettura | C7 | Conteggi per stato e tipo, prossima scadenza del registro. |
 
 ### 4.9 Avvisi e sonda
@@ -451,6 +452,16 @@ Con la RAM della workstation (16 GB): al massimo 3 pezzi con Postgres insieme. C
 - **Test (TDD):** ogni esito di §4.1 guidato dall'ultimo carattere di `idArchivio`; la stessa `chiaveIdempotenza` due volte → un solo versamento (stesso `idVersamento`); `cerca()` dopo un INCERTO `3` → trovato, `4` → null; `stato()`: `IN_ELABORAZIONE` alla prima, `PRESO_IN_CARICO` alla seconda con impronte uguali a quelle versate (diverse con `5`); `verifica()` ok con credenziali non vuote; registro: `fake` rifiutato con `NODE_ENV=production`, `aruba` → `SCONOSCIUTO` finché non c'è l'adattatore, codice duplicato → errore.
 - **Fatto quando:** CI verde; il fake non fa I/O e non usa timer reali (orologio iniettabile).
 - **Review finale opus:** no.
+
+### Vincoli trasversali dalle review di C1 e C2 (07-08/12)
+
+Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
+
+- **C4:** alla PUT che cambia ambiente, conservatore, archivio o tipi attivi, porta ad `ANNULLATO` con il motivo corrispondente i pacchetti `WHERE stato = 'DA_VERSARE'` dell'azienda (nella stessa transazione, con evento).
+- **C5:** crea sempre la versione 1. Una versione > 1 nasce in C5 **solo** per sostituire un predecessore `ANNULLATO` (versione + 1, `sostituisce_id`); dopo un `RIFIUTATO` la nuova versione nasce solo da «Riprova» (C7). Il DB non distingue i due casi: lo garantiscono il codice e un test. Prende un lock sulla configurazione dell'azienda (`FOR SHARE`) mentre prepara.
+- **C6:** prenota una riga alla volta (un pacchetto incompleto, per il vincolo su `numero_documenti`, non deve far fallire la prenotazione di tutta l'azienda); prima di versare verifica che la configurazione sia invariata rispetto alla preparazione, altrimenti non versa; porta il pacchetto in `IN_VERSAMENTO` prima di registrare un errore. Backoff: esaurito al 6° fallimento transitorio (5 ritentativi con attese 1-5-15-60-240 minuti), quindi il test «TRANSITORIO ×5» va letto come ×6.
+- **C7:** rotta `annulla` (tabella §4.8).
+- **C9:** gli `ANNULLATO` sono esclusi da avvisi, conteggi d'allarme e sonda.
 
 ### C4 — Configurazione per azienda e modulo (onda 2, M)
 - **File:** nuovi `apps/backend/src/application/conservazione/configurazione-conservazione.service.ts` (+ spec Postgres), `apps/backend/src/api/conservazione/configurazione-conservazione.controller.ts` (+ spec), `apps/backend/src/api/conservazione/dto/configurazione-conservazione.dto.ts`, `apps/backend/src/api/conservazione/conservazione.module.ts`, `apps/backend/src/api/conservazione/conservazione-configurazione.module.ts`; **tre scheletri vuoti** (solo `@Module({ imports: [ConservazioneConfigurazioneModule] })`, importati da `conservazione.module.ts`): `apps/backend/src/api/conservazione/conservazione-versamento.module.ts` (poi di C6 nell'onda 3 e di C8 nell'onda 4), `apps/backend/src/api/conservazione/conservazione-lettura.module.ts` (poi di C7), `apps/backend/src/api/conservazione/conservazione-avvisi.module.ts` (poi di C9). Gli scheletri servono a tenere disgiunti i file delle onde 3 e 4. Modificati: `apps/backend/src/app.module.ts`, `apps/backend/src/application/admin/feature-catalog.ts` (+ spec se esiste), `apps/backend/src/core/config/infrastruttura-prod.guard.spec.ts`.
