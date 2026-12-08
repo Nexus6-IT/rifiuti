@@ -83,7 +83,7 @@ describe('SorgenteRegistro — Postgres reale', () => {
       anno: 2025,
       da: 1,
       a: 1,
-      dataCreazione: new Date('2025-12-31T23:00:00Z'),
+      dataCreazione: new Date('2025-12-31T22:30:00Z'),
     })
     const validata = await creaEsportazione(owner, s, { anno: 2026, da: 1, a: 2 })
     const conAvvisi = await creaEsportazione(owner, s, {
@@ -102,6 +102,15 @@ describe('SorgenteRegistro — Postgres reale', () => {
     const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
     expect(candidati.map(c => c.sorgenteId).sort()).toEqual([validata, conAvvisi].sort())
     expect(candidati[0].chiave).toBe(`REGISTRO:esportazione:${candidati[0].sorgenteId}`)
+  })
+
+  it('il filtro della data di inizio e` in ora italiana: le 00:30 del 1 gennaio (23:30 UTC) sono dentro (B1)', async () => {
+    const s = await azienda()
+    const id = await creaEsportazione(owner, s, {
+      dataCreazione: new Date('2025-12-31T23:30:00Z'),
+    })
+    const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
+    expect(candidati.map(c => c.sorgenteId)).toEqual([id])
   })
 
   it('il documento e` l`XML decompresso; l`impronta e` quella dell`XML; metadati della catena e scadenza', async () => {

@@ -33,10 +33,30 @@ export function termineDichiarazione(annoFattura: number): Date {
 /** Esiti fiscali che chiudono la storia della fattura: dopo, le notifiche non cambiano piu' il documento. */
 const ESITI_DEFINITIVI = ['EMESSA', 'RIFIUTATA_DAL_COMMITTENTE'] as const
 
+/**
+ * Fatture verso la PA (formato `FPA12`): la storia si chiude solo con l'esito del committente (`NE`, entro 15
+ * giorni) o con la decorrenza dei termini; `CONSEGNATA` e `NON_CONSEGNATA` non bastano (piano §4.5).
+ */
+export const FORMATO_FATTURA_PA = 'FPA12'
+export const STATI_DEFINITIVI_PA: readonly string[] = [
+  'ACCETTATA',
+  'RIFIUTATA',
+  'DECORSI_TERMINI',
+  'NON_RECAPITABILE',
+]
+
+/**
+ * Finestra fra `emesso_il` e la creazione della trasmissione SDI: l'invio le scrive in due transazioni separate.
+ * Una fattura senza trasmissione e' «emessa a mano» (canale ESTERNO) solo dopo questo tempo.
+ */
+export const FINESTRA_EMISSIONE_ESTERNA_ORE = 24
+
 interface RigaElenco {
   id: string
   trasmissione_id: string | null
   stato_trasmissione: string | null
+  formato_trasmissione: string
+  oltre_finestra: boolean
 }
 
 interface RigaDocumento {
@@ -55,6 +75,8 @@ interface RigaDocumento {
   stato_trasmissione: string | null
   nome_file_sdi: string | null
   id_sdi: string | null
+  formato_trasmissione: string
+  oltre_finestra: boolean
 }
 
 interface RigaNotifica {
@@ -91,15 +113,27 @@ export type EsitoSelezioneFattura =
   | { tipo: 'ESTERNO' }
   | { tipo: 'SDI'; esito: 'EMESSA' | 'RIFIUTATA_DAL_COMMITTENTE' }
   | { tipo: 'NON_DEFINITIVO'; esito: string }
+  /** Senza trasmissione, ma ancora dentro la finestra: l'invio SDI potrebbe non averla ancora scritta. */
+  | { tipo: 'NON_PRONTA' }
 
 /**
  * Quale fattura entra nel pacchetto (§4.5). Con una trasmissione SDI conta l'ULTIMA: se il suo esito fiscale
- * non e' definitivo (in corso, o non emessa) la fattura non si versa ancora. Senza nessuna trasmissione il
- * documento e' stato emesso fuori dallo SDI (canale ESTERNO): basta l'XML.
+ * non e' definitivo (in corso, o non emessa) la fattura non si versa ancora; per la PA e' definitivo solo l'esito
+ * del committente o la decorrenza dei termini. Senza nessuna trasmissione il documento e' stato emesso fuori
+ * dallo SDI (canale ESTERNO) se `emesso_il` e' piu' vecchio della finestra; prima non e' ancora pronta.
  */
-export function selezionaFattura(statoUltimaTrasmissione: string | null): EsitoSelezioneFattura {
-  if (statoUltimaTrasmissione === null) return { tipo: 'ESTERNO' }
+export function selezionaFattura(
+  statoUltimaTrasmissione: string | null,
+  opzioni: { formato?: string; oltreFinestra?: boolean } = {}
+): EsitoSelezioneFattura {
+  if (statoUltimaTrasmissione === null) {
+    return opzioni.oltreFinestra === false ? { tipo: 'NON_PRONTA' } : { tipo: 'ESTERNO' }
+  }
   const esito = esitoFiscale(statoUltimaTrasmissione as StatoTrasmissioneSdi)
+  const pa = opzioni.formato === FORMATO_FATTURA_PA
+  if (pa && !STATI_DEFINITIVI_PA.includes(statoUltimaTrasmissione)) {
+    return { tipo: 'NON_DEFINITIVO', esito }
+  }
   if ((ESITI_DEFINITIVI as readonly string[]).includes(esito)) {
     return { tipo: 'SDI', esito: esito as 'EMESSA' | 'RIFIUTATA_DAL_COMMITTENTE' }
   }
@@ -113,7 +147,9 @@ export class SorgenteFatture implements Sorgente {
   async elenca(tx: Tx, ctx: ContestoSorgente): Promise<ElencoCandidati> {
     // Solo le fatture DEFINITIVE e davvero emesse (XML congelato, `emesso_il` scritto), con l'ULTIMA trasmissione.
     const righe = await tx.$queryRaw<RigaElenco[]>`
-      SELECT d.id::text AS id, t.id::text AS trasmissione_id, t.stato::text AS stato_trasmissione
+      SELECT d.id::text AS id, t.id::text AS trasmissione_id, t.stato::text AS stato_trasmissione,
+             d.formato_trasmissione,
+             d.emesso_il < now() - make_interval(hours => ${FINESTRA_EMISSIONE_ESTERNA_ORE}::int) AS oltre_finestra
       FROM documenti_fattura d
       LEFT JOIN LATERAL (
         SELECT s.id, s.stato FROM trasmissioni_sdi s
@@ -129,7 +165,13 @@ export class SorgenteFatture implements Sorgente {
     let nonDefinitive = 0
     const risultato: RiferimentoSorgente[] = []
     for (const r of righe) {
-      if (selezionaFattura(r.stato_trasmissione).tipo === 'NON_DEFINITIVO') {
+      const tipo = selezionaFattura(r.stato_trasmissione, {
+        formato: r.formato_trasmissione,
+        oltreFinestra: r.oltre_finestra,
+      }).tipo
+      // Dentro la finestra non e' ancora pronta: ne' pacchetto ne' esclusione.
+      if (tipo === 'NON_PRONTA') continue
+      if (tipo === 'NON_DEFINITIVO') {
         nonDefinitive++
         continue
       }
@@ -158,7 +200,8 @@ export class SorgenteFatture implements Sorgente {
              d.fotografia #>> '{cessionario,partitaIva}' AS cessionario_piva,
              d.fotografia #>> '{cessionario,codiceFiscale}' AS cessionario_cf,
              t.id::text AS trasmissione_id, t.stato::text AS stato_trasmissione,
-             t.nome_file AS nome_file_sdi, t.id_sdi
+             t.nome_file AS nome_file_sdi, t.id_sdi, d.formato_trasmissione,
+             d.emesso_il < now() - make_interval(hours => ${FINESTRA_EMISSIONE_ESTERNA_ORE}::int) AS oltre_finestra
       FROM documenti_fattura d
       LEFT JOIN LATERAL (
         SELECT s.id, s.stato, s.nome_file, s.id_sdi FROM trasmissioni_sdi s
@@ -186,7 +229,14 @@ export class SorgenteFatture implements Sorgente {
         esiti.push({ tipo: 'SALTATO', chiave: rif.chiave, motivo: 'SORGENTE_SPARITA' })
         continue
       }
-      const selezione = selezionaFattura(d.stato_trasmissione)
+      const selezione = selezionaFattura(d.stato_trasmissione, {
+        formato: d.formato_trasmissione,
+        oltreFinestra: d.oltre_finestra,
+      })
+      if (selezione.tipo === 'NON_PRONTA') {
+        esiti.push({ tipo: 'SALTATO', chiave: rif.chiave, motivo: 'FATTURA_NON_PRONTA' })
+        continue
+      }
       if (selezione.tipo === 'NON_DEFINITIVO') {
         esiti.push({ tipo: 'SALTATO', chiave: rif.chiave, motivo: 'ESITO_FISCALE_NON_DEFINITIVO' })
         continue

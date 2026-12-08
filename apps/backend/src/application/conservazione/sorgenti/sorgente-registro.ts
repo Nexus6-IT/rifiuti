@@ -5,7 +5,6 @@ import { scadenzaVersamento } from '../../../domain/conservazione/scadenze'
 import {
   breve,
   giorno,
-  inizioGiornoUtc,
   nomeFileSicuro,
   type ContestoSorgente,
   type ElencoCandidati,
@@ -78,7 +77,7 @@ export class SorgenteRegistro implements Sorgente {
       FROM esportazioni_registro_rentri e
       WHERE e.tenant_id = ${ctx.tenantId}::uuid
         AND e.stato::text = ANY(${[...STATI_ESPORTAZIONE_VERSABILI]}::text[])
-        AND e.data_creazione >= ${inizioGiornoUtc(ctx.dataInizio)}::timestamptz
+        AND e.data_creazione >= (${giorno(ctx.dataInizio)}::date)::timestamp AT TIME ZONE 'Europe/Rome'
       ORDER BY e.data_creazione, e.id`
     return {
       candidati: righe.map(r => ({

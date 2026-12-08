@@ -93,11 +93,6 @@ export function giorno(d: Date): string {
   return d.toISOString().slice(0, 10)
 }
 
-/** Mezzanotte UTC del giorno, come stringa ISO completa (per i confronti con colonne `timestamptz`). */
-export function inizioGiornoUtc(d: Date): string {
-  return `${giorno(d)}T00:00:00.000Z`
-}
-
 /** Nome file sicuro e lungo al piu' 255 caratteri. */
 export function nomeFileSicuro(nome: string): string {
   const pulito = nome.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '')

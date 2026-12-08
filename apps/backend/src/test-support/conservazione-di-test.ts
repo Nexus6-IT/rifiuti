@@ -219,6 +219,10 @@ export interface OpzioniFattura {
   /** `false` = DEFINITIVO ma mai emesso (nessun XML confermato). */
   emessa?: boolean
   dataDocumento?: string
+  /** Da quante ore e` stata emessa (`emesso_il`); default 48, fuori dalla finestra dei 24 h. */
+  emessaOreFa?: number
+  /** `FPR12` (default) o `FPA12`. */
+  formato?: string
   cessionarioPiva?: string | null
   /** Trasmissioni SDI da creare, dalla piu' vecchia alla piu' recente. */
   trasmissioni?: {
@@ -253,9 +257,10 @@ export async function creaFattura(
     },
   }
   await owner.$executeRawUnsafe(
-    `UPDATE documenti_fattura SET fotografia = $2::jsonb, updated_at = now() WHERE id = $1::uuid`,
+    `UPDATE documenti_fattura SET fotografia = $2::jsonb, formato_trasmissione = $3, updated_at = now() WHERE id = $1::uuid`,
     documentoId,
-    JSON.stringify(foto)
+    JSON.stringify(foto),
+    o.formato ?? 'FPR12'
   )
   if (stato === 'BOZZA') return { documentoId, xml }
   const [mx] = await owner.$queryRawUnsafe<{ n: number }[]>(
@@ -273,13 +278,14 @@ export async function creaFattura(
   if (o.emessa !== false) {
     await owner.$executeRawUnsafe(
       `UPDATE documenti_fattura
-          SET xml = $2, xml_sha256 = $3, xml_generato_il = now(), emesso_il = now(),
+          SET xml = $2, xml_sha256 = $3, xml_generato_il = now(), emesso_il = now() - make_interval(hours => $5::int),
               progressivo_file = $4, updated_at = now()
         WHERE id = $1::uuid`,
       documentoId,
       xml,
       sha(xml),
-      String(mx.n).padStart(5, '0')
+      String(mx.n).padStart(5, '0'),
+      o.emessaOreFa ?? 48
     )
   }
   for (const t of o.trasmissioni ?? []) {

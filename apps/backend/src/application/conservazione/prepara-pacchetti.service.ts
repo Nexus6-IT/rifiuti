@@ -47,10 +47,7 @@ export function sorgentiPredefinite(): SorgentiPerTipo {
 }
 
 /** Quanti pacchetti nuovi per tipo e per giro: il resto viene al giro dopo (il job gira ogni ora). */
-export const LIMITE_PACCHETTI_PER_TIPO = 200
-
-/** Segnaposto del metadato `classe_documentale` quando la classe del tipo non e' ancora configurata. */
-export const CLASSE_NON_CONFIGURATA = 'NON_CONFIGURATA'
+export const LIMITE_PACCHETTI_PER_TIPO = 50
 
 export type MotivoSaltato =
   | 'MODULO_ASSENTE'
@@ -59,6 +56,9 @@ export type MotivoSaltato =
   | 'VERSAMENTO_NON_ATTIVO'
   | 'DATA_INIZIO_ASSENTE'
   | 'TIPO_NON_ATTIVO'
+  | 'CLASSE_NON_CONFIGURATA'
+  | 'FIR_SENZA_XFIR'
+  | 'FATTURA_NON_PRONTA'
   | 'GIA_PREPARATO'
   | 'DA_RIPROVARE'
   | 'LIMITE_RAGGIUNTO'
@@ -261,6 +261,12 @@ export class PreparaPacchettiService {
         conta(esito.saltati, 'TIPO_NON_ATTIVO')
         continue
       }
+      // La classe e' scritta nei metadati dell'indice, che poi non si corregge piu': senza classe non si prepara
+      // nulla (un cambio di classe successivo lo gestisce C4, annullando i DA_VERSARE con CAMBIO_CLASSE).
+      if (!classi[tipo]) {
+        conta(esito.saltati, 'CLASSE_NON_CONFIGURATA')
+        continue
+      }
       const sorgente = this.sorgenti[tipo]
       const { candidati, esclusi } = await sorgente.elenca(tx, ctx)
       for (const [motivo, n] of Object.entries(esclusi)) conta(esito.saltati, motivo, n)
@@ -398,7 +404,7 @@ export class PreparaPacchettiService {
         formato: d.tipoMime,
         versione: scelta.versione,
         tempo_conservazione_anni: terminiConservazioneAnni(tipo),
-        classe_documentale: classi[tipo] ?? CLASSE_NON_CONFIGURATA,
+        classe_documentale: classi[tipo],
         responsabile_nome: config.responsabile_nome,
         responsabile_ruolo: config.responsabile_ruolo,
       })

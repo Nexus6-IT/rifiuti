@@ -34,6 +34,7 @@ import {
 import {
   PreparaPacchettiService,
   VERIFICA_MODULO_CONSERVAZIONE,
+  sorgentiPredefinite,
   type EsitoPreparazione,
 } from './prepara-pacchetti.service'
 
@@ -172,15 +173,13 @@ describe('PreparaPacchettiService — Postgres reale', () => {
       expect(r.saltati).toMatchObject({ TIPO_NON_ATTIVO: 2 })
     })
 
-    it('classe documentale mancante: il pacchetto si crea (il versamento fallira` in C6) con il segnaposto', async () => {
-      const s = await azienda({ classi: {} })
+    it('classe documentale mancante: il tipo si salta con motivo e non si scrive nessun pacchetto (M3)', async () => {
+      const s = await azienda({ classi: { FIR: 'CL-FIR' } })
       await creaEsportazione(owner, s)
-      expect((await prepara(s.tenantId)).creati).toBe(1)
-      const [d] = await owner.$queryRawUnsafe<{ metadati: Record<string, string> }[]>(
-        `SELECT metadati FROM documenti_pacchetto_conservazione WHERE tenant_id = $1::uuid`,
-        s.tenantId
-      )
-      expect(d.metadati['classe_documentale']).toBe('NON_CONFIGURATA')
+      const r = await prepara(s.tenantId)
+      expect(r.creati).toBe(0)
+      expect(r.saltati).toMatchObject({ CLASSE_NON_CONFIGURATA: 2 })
+      expect(await conta('pacchetti_conservazione', s.tenantId)).toBe(0)
     })
 
     it('metadato obbligatorio mancante: il candidato salta con motivo, gli altri passano', async () => {
@@ -308,11 +307,38 @@ describe('PreparaPacchettiService — Postgres reale', () => {
       expect(await conta('eventi_pacchetto_conservazione', s.tenantId)).toBe(1)
     })
 
-    it('due preparazioni insieme sulla stessa sorgente: un pacchetto, un documento, un evento', async () => {
+    it('due preparazioni davvero insieme (barriera dopo l`elenco): un pacchetto, un documento, un evento', async () => {
       const s = await azienda()
       for (let i = 0; i < 3; i++) await creaEsportazione(owner, s)
-      const [a, b] = await Promise.all([prepara(s.tenantId), prepara(s.tenantId)])
+      // Entrambe le transazioni leggono lo stesso elenco e si fermano qui finche' non sono arrivate tutte e due:
+      // poi inseriscono insieme, quindi la seconda si scontra davvero con l'INSERT della prima.
+      let arrivate = 0
+      let apri!: () => void
+      const barriera = new Promise<void>(r => (apri = r))
+      const reale = sorgentiPredefinite()
+      const conBarriera = {
+        ...reale,
+        REGISTRO: {
+          tipo: 'REGISTRO' as const,
+          elenca: async (tx: never, ctx: never) => {
+            const e = await reale.REGISTRO.elenca(tx, ctx)
+            if (++arrivate === 2) apri()
+            await barriera
+            return e
+          },
+          costruisci: reale.REGISTRO.costruisci.bind(reale.REGISTRO),
+        },
+      }
+      const svc = new PreparaPacchettiService(app, { attivo: async () => true }, conBarriera)
+      const [a, b] = await Promise.all([
+        svc.preparaAzienda(s.tenantId, { creatoDa: null }),
+        svc.preparaAzienda(s.tenantId, { creatoDa: null }),
+      ])
+      expect(arrivate).toBe(2)
       expect(a.creati + b.creati).toBe(3)
+      expect((a.saltati['GIA_PREPARATO'] ?? 0) + (b.saltati['GIA_PREPARATO'] ?? 0)).toBeGreaterThan(
+        0
+      )
       expect(await conta('pacchetti_conservazione', s.tenantId)).toBe(3)
       expect(await conta('documenti_pacchetto_conservazione', s.tenantId)).toBe(3)
       expect(await conta('eventi_pacchetto_conservazione', s.tenantId)).toBe(3)

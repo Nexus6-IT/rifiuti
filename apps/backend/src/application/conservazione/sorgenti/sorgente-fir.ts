@@ -3,7 +3,6 @@ import { sha256Hex } from '../../../domain/conservazione/impronte'
 import {
   breve,
   giorno,
-  inizioGiornoUtc,
   nomeFileSicuro,
   type ContestoSorgente,
   type ElencoCandidati,
@@ -20,9 +19,6 @@ import {
  * quella funzione, cosi' un cambiamento li' rompe il test qui. D4: i FIR cartacei (senza xFIR) sono fuori.
  */
 export const STATI_FORMULARIO_FINALI = ['Accettato', 'RespintoAccettatoParzialmente'] as const
-
-/** Solo l'xFIR letto dall'ente all'esito finale: una copia chiesta a mano dall'utente non e' il documento da conservare. */
-export const ORIGINE_XFIR_VERSABILE = 'AUTOMATICO' as const
 
 const RUOLI = ['PRODUTTORE', 'TRASPORTATORE', 'DESTINATARIO'] as const
 
@@ -63,7 +59,7 @@ export const leggiContenutiFir: LettoreContenuti = async (tx, tenantId, ids) => 
 
 /** Chiave del pacchetto: una per xFIR (§4.3), non una per formulario. */
 export function chiaveFir(firId: string, xfirId: string): string {
-  return `${chiaveNaturale('FIR', { tipo: 'FIR', formularioId: firId })}:${xfirId}`
+  return chiaveNaturale('FIR', { tipo: 'FIR', formularioId: firId, xfirId })
 }
 
 export function prefissoChiaviFir(firId: string): string {
@@ -95,16 +91,30 @@ export class SorgenteFir implements Sorgente {
   readonly tipo = 'FIR' as const
 
   async elenca(tx: Tx, ctx: ContestoSorgente): Promise<ElencoCandidati> {
-    // L'ultima versione AUTOMATICA di ogni formulario in stato finale, creata dalla data di inizio in poi.
+    // L'ultima versione di ogni formulario in stato finale presso l'ente, QUALUNQUE sia l'origine (AUTOMATICO o
+    // MANUALE): i byte sono quelli dell'ente in entrambi i casi, e un xFIR finale scaricato a mano ferma i ritentativi
+    // automatici (`haVersioneConStato`), quindi escluderlo lascerebbe il formulario fuori dalla conservazione.
+    // Conta lo stato del formulario ALLA versione (`x.stato_formulario`), non solo quello attuale del FIR.
+    const finali = [...STATI_FORMULARIO_FINALI]
     const righe = await tx.$queryRaw<RigaElenco[]>`
       SELECT DISTINCT ON (x.fir_id) x.id::text AS xfir_id, x.fir_id::text AS fir_id
       FROM fir_xfir_rentri x
       JOIN firs f ON f.id = x.fir_id AND f.tenant_id = x.tenant_id
       WHERE x.tenant_id = ${ctx.tenantId}::uuid
-        AND x.origine = ${ORIGINE_XFIR_VERSABILE}
-        AND f.rentri_stato_formulario::text = ANY(${[...STATI_FORMULARIO_FINALI]}::text[])
-        AND x.created_at >= ${inizioGiornoUtc(ctx.dataInizio)}::timestamptz
+        AND f.rentri_stato_formulario::text = ANY(${finali}::text[])
+        AND x.stato_formulario = ANY(${finali}::text[])
+        AND x.created_at >= (${giorno(ctx.dataInizio)}::date)::timestamp AT TIME ZONE 'Europe/Rome'
       ORDER BY x.fir_id, x.scaricato_il DESC, x.created_at DESC, x.id DESC`
+    // Formulari in stato finale (dalla data di inizio) senza nessun xFIR versabile: un buco da segnalare.
+    const [senza] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n
+      FROM firs f
+      WHERE f.tenant_id = ${ctx.tenantId}::uuid
+        AND f.rentri_stato_formulario::text = ANY(${finali}::text[])
+        AND COALESCE(f.submitted_at, f.created_at) >= (${giorno(ctx.dataInizio)}::date)::timestamp AT TIME ZONE 'Europe/Rome'
+        AND NOT EXISTS (
+          SELECT 1 FROM fir_xfir_rentri x
+          WHERE x.tenant_id = f.tenant_id AND x.fir_id = f.id AND x.stato_formulario = ANY(${finali}::text[]))`
     const candidati = righe
       .map(r => ({
         chiave: chiaveFir(r.fir_id, r.xfir_id),
@@ -112,7 +122,7 @@ export class SorgenteFir implements Sorgente {
         prefissoCorrelati: prefissoChiaviFir(r.fir_id),
       }))
       .sort((a, b) => (a.chiave < b.chiave ? -1 : a.chiave > b.chiave ? 1 : 0))
-    return { candidati, esclusi: {} }
+    return { candidati, esclusi: senza.n > 0 ? { FIR_SENZA_XFIR: senza.n } : {} }
   }
 
   async costruisci(
@@ -171,9 +181,9 @@ export class SorgenteFir implements Sorgente {
               metadatiTipo: {
                 numero_fir: r.fir_numero_rentri ?? r.numero_fir,
                 data_emissione: giorno(emesso),
-                produttore_id_fiscale: r.produttore_cf ?? r.produttore_piva,
-                trasportatore_id_fiscale: r.trasportatore_cf ?? r.trasportatore_piva,
-                destinatario_id_fiscale: r.destinatario_cf ?? r.destinatario_piva,
+                produttore_id_fiscale: r.produttore_piva || r.produttore_cf,
+                trasportatore_id_fiscale: r.trasportatore_piva || r.trasportatore_cf,
+                destinatario_id_fiscale: r.destinatario_piva || r.destinatario_cf,
                 stato_ente: r.stato_formulario ?? r.fir_stato_ente,
                 ruolo_azienda: ruoloAzienda(ctx.titolare, {
                   produttore: { piva: r.produttore_piva, cf: r.produttore_cf },

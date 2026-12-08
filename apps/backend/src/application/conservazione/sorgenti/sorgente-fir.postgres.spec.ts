@@ -54,7 +54,7 @@ describe('SorgenteFir — Postgres reale', () => {
     return s
   }
 
-  it('solo i formulari in stato finale, con xFIR AUTOMATICO; un FIR senza xFIR non produce nulla', async () => {
+  it('solo i formulari in stato finale con un xFIR finale (anche MANUALE); un FIR senza xFIR non produce nulla', async () => {
     const s = await azienda()
     const finale = await creaFir(owner, s.tenantId, s.userId, { stato: 'Accettato' })
     const parziale = await creaFir(owner, s.tenantId, s.userId, {
@@ -66,31 +66,70 @@ describe('SorgenteFir — Postgres reale', () => {
     const x1 = await creaXfir(owner, s.tenantId, finale.firId)
     const x2 = await creaXfir(owner, s.tenantId, parziale.firId)
     await creaXfir(owner, s.tenantId, inCorso.firId)
-    await creaXfir(owner, s.tenantId, soloManuale.firId, { origine: 'MANUALE' })
+    const xm = await creaXfir(owner, s.tenantId, soloManuale.firId, { origine: 'MANUALE' })
     expect(senzaXfir.firId).toBeDefined()
     const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
-    expect(candidati.map(c => c.sorgenteId).sort()).toEqual([x1.id, x2.id].sort())
+    expect(candidati.map(c => c.sorgenteId).sort()).toEqual([x1.id, x2.id, xm.id].sort())
     expect(candidati.find(c => c.sorgenteId === x1.id)?.chiave).toBe(chiaveFir(finale.firId, x1.id))
   })
 
-  it('di un formulario conta l`ultima versione AUTOMATICA (una manuale piu` recente non la sostituisce)', async () => {
+  it('di un formulario conta l`ultima versione in stato finale, qualunque sia l`origine (A1)', async () => {
     const s = await azienda()
     const f = await creaFir(owner, s.tenantId, s.userId)
     await creaXfir(owner, s.tenantId, f.firId, {
       testo: 'vecchia',
       scaricatoIl: new Date('2026-02-01T00:00:00Z'),
     })
-    const nuova = await creaXfir(owner, s.tenantId, f.firId, {
-      testo: 'nuova',
-      scaricatoIl: new Date('2026-03-01T00:00:00Z'),
-    })
-    await creaXfir(owner, s.tenantId, f.firId, {
+    const manuale = await creaXfir(owner, s.tenantId, f.firId, {
       testo: 'manuale',
       origine: 'MANUALE',
       scaricatoIl: new Date('2026-04-01T00:00:00Z'),
     })
+    // una versione piu` recente ma NON finale non sostituisce quella finale
+    await creaXfir(owner, s.tenantId, f.firId, {
+      testo: 'parziale',
+      stato: 'FirmaProduttore',
+      scaricatoIl: new Date('2026-05-01T00:00:00Z'),
+    })
     const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
-    expect(candidati.map(c => c.sorgenteId)).toEqual([nuova.id])
+    expect(candidati.map(c => c.sorgenteId)).toEqual([manuale.id])
+  })
+
+  it('un xFIR finale solo MANUALE si conserva (A1)', async () => {
+    const s = await azienda()
+    const f = await creaFir(owner, s.tenantId, s.userId)
+    const x = await creaXfir(owner, s.tenantId, f.firId, { origine: 'MANUALE' })
+    const { candidati, esclusi } = await nelTenant(s.tenantId, tx =>
+      sorgente.elenca(tx, ctx(s.tenantId))
+    )
+    expect(candidati.map(c => c.sorgenteId)).toEqual([x.id])
+    expect(esclusi).toEqual({})
+  })
+
+  it('un FIR in stato finale senza xFIR versabile finisce fra gli esclusi (FIR_SENZA_XFIR)', async () => {
+    const s = await azienda()
+    await creaFir(owner, s.tenantId, s.userId) // finale, nessun xFIR
+    const parziale = await creaFir(owner, s.tenantId, s.userId)
+    await creaXfir(owner, s.tenantId, parziale.firId, { stato: 'FirmaProduttore' }) // xFIR non finale
+    const ok = await creaFir(owner, s.tenantId, s.userId)
+    await creaXfir(owner, s.tenantId, ok.firId)
+    await creaFir(owner, s.tenantId, s.userId, { stato: 'FirmaProduttore' }) // non finale: non e` un buco
+    const { candidati, esclusi } = await nelTenant(s.tenantId, tx =>
+      sorgente.elenca(tx, ctx(s.tenantId))
+    )
+    expect(candidati).toHaveLength(1)
+    expect(esclusi).toEqual({ FIR_SENZA_XFIR: 2 })
+  })
+
+  it('il filtro della data di inizio e` in ora italiana (B1)', async () => {
+    const s = await azienda()
+    const f = await creaFir(owner, s.tenantId, s.userId)
+    // 00:30 italiane del 1 gennaio = 23:30 UTC del 31 dicembre: dentro
+    const x = await creaXfir(owner, s.tenantId, f.firId, {
+      creatoIl: new Date('2025-12-31T23:30:00Z'),
+    })
+    const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
+    expect(candidati.map(c => c.sorgenteId)).toEqual([x.id])
   })
 
   it('solo gli xFIR creati dalla data di inizio (D3)', async () => {

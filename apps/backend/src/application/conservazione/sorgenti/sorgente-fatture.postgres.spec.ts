@@ -177,6 +177,60 @@ describe('SorgenteFatture — Postgres reale', () => {
     expect(elenco.candidati.map(c => c.sorgenteId)).toEqual([f.documentoId])
   })
 
+  it('finestra di 24 h: senza trasmissione e emessa da poco non e` ancora pronta (ne` pacchetto ne` esclusione)', async () => {
+    const az = await azienda()
+    await creaFattura(owner, az.tenantId, az.registroIvaId, { emessaOreFa: 1 })
+    const dentro = await elencaECostruisci(az.tenantId)
+    expect(dentro.elenco.candidati).toHaveLength(0)
+    expect(dentro.elenco.esclusi).toEqual({})
+    const vecchia = await creaFattura(owner, az.tenantId, az.registroIvaId, { emessaOreFa: 25 })
+    const fuori = await elencaECostruisci(az.tenantId)
+    expect(fuori.elenco.candidati.map(c => c.sorgenteId)).toEqual([vecchia.documentoId])
+  })
+
+  it('con una trasmissione la finestra non conta: entra anche se emessa da pochi minuti', async () => {
+    const az = await azienda()
+    const f = await creaFattura(owner, az.tenantId, az.registroIvaId, {
+      emessaOreFa: 0,
+      trasmissioni: [{ stato: 'CONSEGNATA' }],
+    })
+    const { elenco } = await elencaECostruisci(az.tenantId)
+    expect(elenco.candidati.map(c => c.sorgenteId)).toEqual([f.documentoId])
+  })
+
+  it('PA (FPA12): CONSEGNATA non basta, servono l`esito del committente o la decorrenza dei termini (M2)', async () => {
+    const az = await azienda()
+    await creaFattura(owner, az.tenantId, az.registroIvaId, {
+      formato: 'FPA12',
+      trasmissioni: [{ stato: 'CONSEGNATA' }],
+    })
+    await creaFattura(owner, az.tenantId, az.registroIvaId, {
+      formato: 'FPA12',
+      trasmissioni: [{ stato: 'NON_CONSEGNATA' }],
+    })
+    const accettata = await creaFattura(owner, az.tenantId, az.registroIvaId, {
+      formato: 'FPA12',
+      trasmissioni: [{ stato: 'ACCETTATA' }],
+    })
+    const rifiutata = await creaFattura(owner, az.tenantId, az.registroIvaId, {
+      formato: 'FPA12',
+      trasmissioni: [{ stato: 'RIFIUTATA' }],
+    })
+    const dt = await creaFattura(owner, az.tenantId, az.registroIvaId, {
+      formato: 'FPA12',
+      trasmissioni: [{ stato: 'DECORSI_TERMINI' }],
+    })
+    // B2B: CONSEGNATA e` gia` definitiva
+    const b2b = await creaFattura(owner, az.tenantId, az.registroIvaId, {
+      trasmissioni: [{ stato: 'CONSEGNATA' }],
+    })
+    const { elenco } = await elencaECostruisci(az.tenantId)
+    expect(elenco.candidati.map(c => c.sorgenteId).sort()).toEqual(
+      [accettata, rifiutata, dt, b2b].map(f => f.documentoId).sort()
+    )
+    expect(elenco.esclusi).toEqual({ ESITO_FISCALE_NON_DEFINITIVO: 2 })
+  })
+
   it('un XML con impronta diversa da quella registrata non entra (SHA_NON_CORRISPONDE)', async () => {
     const az = await azienda()
     const f = await creaFattura(owner, az.tenantId, az.registroIvaId)
