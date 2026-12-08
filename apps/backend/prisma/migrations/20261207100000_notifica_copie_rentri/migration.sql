@@ -1,0 +1,11 @@
+-- FIR in viaggio P10/P11, avviso delle copie da gestire: aggiunge a notification_type il tipo generato dal giro
+-- delle copie RENTRI (una notifica per azienda a ogni cambio dei conteggi, solo agli ADMIN, solo conteggi).
+-- Additiva: nessun valore rimosso o rinominato. ADD VALUE non puo' stare in un blocco transazionale insieme
+-- all'uso del nuovo valore: la migration contiene solo questa istruzione (come le precedenti aggiunte di enum).
+--
+-- RIPRISTINO (rollback). PostgreSQL non sa togliere un valore da un enum. Se serve annullare:
+--   1. DELETE FROM "notifications" WHERE "type" = 'COPIE_RENTRI_DA_GESTIRE';
+--   2. il valore inutilizzato nell'enum e' innocuo e puo' restare; per toglierlo davvero si ricrea il tipo
+--      (CREATE TYPE ... senza il valore, ALTER TABLE "notifications" ALTER COLUMN "type" TYPE ... USING "type"::text::...,
+--      DROP TYPE vecchio) durante una finestra di manutenzione.
+ALTER TYPE "notification_type" ADD VALUE IF NOT EXISTS 'COPIE_RENTRI_DA_GESTIRE';

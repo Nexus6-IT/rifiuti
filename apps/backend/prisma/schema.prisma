@@ -992,6 +992,8 @@ enum NotificationType {
   DESTINATARIO_AUTORIZZAZIONE_IN_SCADENZA
   /// eREGI E0: termine mensile di trasmissione del registro a RENTRI vicino o superato.
   TRASMISSIONE_REGISTRO_IN_SCADENZA
+  /// FIR in viaggio P10/P11: copie RENTRI da confermare o senza FIR locale (una notifica per cambio dei conteggi).
+  COPIE_RENTRI_DA_GESTIRE
 
   @@map("notification_type")
 }

@@ -15,6 +15,7 @@ import {
   ICopieCartaceeRentriRepository,
   RuoloCopiaCartacea,
 } from './copie-cartacee-rentri.port'
+import { AvvisoCopieRentri, VISTA_SENZA_FIR_PREDEFINITA } from './aggiorna-copie-rentri.avviso'
 import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
 
@@ -59,7 +60,12 @@ export class AggiornaCopieCartaceeRentriUseCase {
     private readonly copieClient: RentriCopieClient,
     private readonly copie: ICopieCartaceeRentriRepository,
     private readonly prisma: PrismaService,
-    private readonly logger: LoggerService
+    private readonly logger: LoggerService,
+    private readonly avvisi: Pick<AvvisoCopieRentri, 'valuta'> = new AvvisoCopieRentri(
+      prisma,
+      VISTA_SENZA_FIR_PREDEFINITA,
+      logger
+    )
   ) {
     this.logger.setContext('AggiornaCopieCartaceeRentriUseCase')
   }
@@ -119,6 +125,17 @@ export class AggiornaCopieCartaceeRentriUseCase {
         tenantId,
         daConfermare: esito.daConfermare.length,
       })
+    }
+    // Solo il giro completo: con il numero FIR si legge una parte sola e i conteggi non sarebbero quelli dell'azienda.
+    if (!numeroFir) {
+      try {
+        await this.avvisi.valuta(tenantId)
+      } catch (errore) {
+        this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
+          tenantId,
+          errore: errore instanceof Error ? errore.message : String(errore),
+        })
+      }
     }
     return esito
   }

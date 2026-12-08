@@ -9,16 +9,17 @@ import {
   CopiaDigitaleRuoloModel,
   RentriCopieClient,
 } from '../../infrastructure/rentri/rentri-copie.client'
+import {
+  AvvisoCopieRentri,
+  CopiaSenzaFirLocale,
+  IVistaSenzaFirLocale,
+  VISTA_SENZA_FIR_PREDEFINITA,
+} from './aggiorna-copie-rentri.avviso'
 import { CopiaRentri, ICopieRentriRepository, RuoloCopia } from './copie-rentri.port'
 import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
 import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 
-/** Una copia che l'ente ci mostra e di cui non c'e' un FIR locale: si riferisce, non si registra. */
-export interface CopiaSenzaFirLocale {
-  numeroFir: string
-  identificativoEnte: string
-  ruolo: RuoloCopia
-}
+export type { CopiaSenzaFirLocale }
 
 export interface EsitoAggiornaCopie {
   /** Copie lette dall'ente. */
@@ -62,9 +63,29 @@ export class AggiornaCopieRentriUseCase {
     private readonly copieClient: RentriCopieClient,
     private readonly copie: ICopieRentriRepository,
     private readonly prisma: PrismaService,
-    private readonly logger: LoggerService
+    private readonly logger: LoggerService,
+    /** Ultima vista delle copie senza FIR locale (Redis in produzione, memoria del processo come ripiego). */
+    private readonly vista: IVistaSenzaFirLocale = VISTA_SENZA_FIR_PREDEFINITA,
+    private readonly avvisi: Pick<AvvisoCopieRentri, 'valuta'> = new AvvisoCopieRentri(
+      prisma,
+      vista,
+      logger
+    )
   ) {
     this.logger.setContext('AggiornaCopieRentriUseCase')
+  }
+
+  /** Le copie digitali senza FIR locale lette dall'ultimo giro completo (dato locale: nessuna chiamata all'ente). */
+  async senzaFirLocale(tenantId: string): Promise<CopiaSenzaFirLocale[]> {
+    try {
+      return await this.vista.leggi(tenantId)
+    } catch (errore) {
+      this.logger.warn('Vista delle copie senza FIR locale non leggibile', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+      return []
+    }
   }
 
   /** Il chiamante puo' essere un job (nessuna richiesta HTTP): apre qui il contesto dell'azienda. */
@@ -138,7 +159,22 @@ export class AggiornaCopieRentriUseCase {
         senzaFirLocale: esito.senzaFirLocale.length,
       })
     }
+    // Solo il giro completo conosce tutte le copie dell'azienda: la lettura di un FIR non sostituisce la vista.
+    if (!firId) await this.aggiornaVistaEAvvisa(tenantId, esito)
     return esito
+  }
+
+  /** Best effort: un guasto di Redis o delle notifiche non fa mai fallire il giro delle copie. */
+  private async aggiornaVistaEAvvisa(tenantId: string, esito: EsitoAggiornaCopie): Promise<void> {
+    try {
+      await this.vista.salva(tenantId, esito.senzaFirLocale)
+      await this.avvisi.valuta(tenantId)
+    } catch (errore) {
+      this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+    }
   }
 
   private async leggiTutte(

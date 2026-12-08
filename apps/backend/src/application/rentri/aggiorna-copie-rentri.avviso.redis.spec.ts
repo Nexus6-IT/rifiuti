@@ -1,0 +1,39 @@
+import Redis from 'ioredis'
+import {
+  TTL_VISTA_SENZA_FIR_S,
+  VistaSenzaFirLocaleRedis,
+  chiaveVistaSenzaFirLocale,
+} from './aggiorna-copie-rentri.avviso'
+
+/** Vista delle copie senza FIR locale su un Redis reale (npm run test:redis). Porta di prova: 56601. */
+const REDIS_HOST = process.env.RENTRI_AVVISO_TEST_REDIS_HOST ?? '127.0.0.1'
+const REDIS_PORT = Number(process.env.RENTRI_AVVISO_TEST_REDIS_PORT ?? 56601)
+
+describe('VistaSenzaFirLocaleRedis su Redis reale', () => {
+  let redis: Redis
+  let vista: VistaSenzaFirLocaleRedis
+  const TENANT = `t-avviso-${process.pid}`
+
+  beforeAll(async () => {
+    redis = new Redis({ host: REDIS_HOST, port: REDIS_PORT, maxRetriesPerRequest: 1 })
+    await redis.ping()
+    vista = new VistaSenzaFirLocaleRedis(() => redis)
+  })
+
+  afterAll(async () => {
+    await redis.del(chiaveVistaSenzaFirLocale(TENANT))
+    await redis.quit()
+  })
+
+  it('salva, rilegge e sostituisce; la chiave scade da sola entro 7 giorni', async () => {
+    expect(await vista.leggi(TENANT)).toEqual([])
+    const copie = [{ numeroFir: 'X1', identificativoEnte: 'e1', ruolo: 'PRODUTTORE' as const }]
+    await vista.salva(TENANT, copie)
+    expect(await vista.leggi(TENANT)).toEqual(copie)
+    const ttl = await redis.ttl(chiaveVistaSenzaFirLocale(TENANT))
+    expect(ttl).toBeGreaterThan(6 * 24 * 3600)
+    expect(ttl).toBeLessThanOrEqual(TTL_VISTA_SENZA_FIR_S)
+    await vista.salva(TENANT, [])
+    expect(await vista.leggi(TENANT)).toEqual([])
+  })
+})
