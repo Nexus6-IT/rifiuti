@@ -12,6 +12,7 @@ const AMMESSE: [StatoPacchetto, StatoPacchetto][] = [
   ['INCERTO', 'DA_VERSARE'],
   ['VERSATO', 'CONSERVATO'],
   ['VERSATO', 'RIFIUTATO'],
+  ['DA_VERSARE', 'ANNULLATO'],
 ]
 
 describe('transizioneAmmessa', () => {
@@ -26,8 +27,8 @@ describe('transizioneAmmessa', () => {
     expect(transizioneAmmessa(da, a)).toBe(false)
   })
 
-  it('copre tutte le coppie degli stati (7 x 7)', () => {
-    expect(AMMESSE.length + vietate.length).toBe(49)
+  it('copre tutte le coppie degli stati (8 x 8)', () => {
+    expect(AMMESSE.length + vietate.length).toBe(64)
   })
 
   it("l'elenco esportato coincide con la tabella del piano", () => {
@@ -35,7 +36,7 @@ describe('transizioneAmmessa', () => {
   })
 
   it('dagli stati terminali non si esce', () => {
-    for (const da of ['CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO'] as const) {
+    for (const da of ['CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO'] as const) {
       for (const a of STATI_PACCHETTO) expect(transizioneAmmessa(da, a)).toBe(false)
     }
   })

@@ -15,6 +15,7 @@ export const TRANSIZIONI_AMMESSE: readonly (readonly [StatoPacchetto, StatoPacch
   ['INCERTO', 'DA_VERSARE'],
   ['VERSATO', 'CONSERVATO'],
   ['VERSATO', 'RIFIUTATO'],
+  ['DA_VERSARE', 'ANNULLATO'],
 ]
 
 export function transizioneAmmessa(da: StatoPacchetto, a: StatoPacchetto): boolean {
