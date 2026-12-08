@@ -21,7 +21,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
-import { ModuleRef } from '@nestjs/core'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
@@ -64,32 +63,68 @@ export class RiscaricaXfirService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduli: ModuliAttiviService,
-    // Il caso d'uso vive in RentriSyncModule, che non lo esporta: lo si risolve all'uso, a livello di applicazione.
-    private readonly moduleRef: ModuleRef
+    private readonly scarica: ScaricaXfirUseCase
   ) {}
 
-  async riscarica(tenantId: string, _utenteId: string, id: string): Promise<EsitoRiscaricoXfir> {
-    const firId = await this.verifica(tenantId, id)
+  async riscarica(tenantId: string, utenteId: string, id: string): Promise<EsitoRiscaricoXfir> {
+    const { firId, stato } = await this.verifica(tenantId, id)
     if (!(await this.moduli.tenantConModulo([tenantId], 'rentri')).has(tenantId)) {
       throw new ForbiddenException({
         error: 'MODULO_NON_ATTIVO',
         message: 'Il modulo RENTRI non è attivo per questa azienda.',
       })
     }
-    const scarica = this.moduleRef.get(ScaricaXfirUseCase, { strict: false })
+    let esito: Awaited<ReturnType<ScaricaXfirUseCase['execute']>>
     try {
-      const esito = await nelContestoTenant(tenantId, () =>
-        scarica.execute({ firId, tenantId, origine: 'MANUALE', riscaricoDopoAlterazione: true })
+      esito = await nelContestoTenant(tenantId, () =>
+        this.scarica.execute({
+          firId,
+          tenantId,
+          origine: 'MANUALE',
+          riscaricoDopoAlterazione: true,
+        })
       )
-      // `xfir` e' sempre valorizzato senza filtro per destinatario.
-      return { xfirId: esito.xfir?.id as string, riscarico: esito.xfir?.riscarico ?? 0 }
     } catch (errore) {
+      // Il download e' avvenuto ma l'archivio era integro: nulla di nuovo, ma resta la traccia della richiesta.
+      if (errore instanceof DomainException && errore.metadata?.rule === 'XFIR_INTEGRO') {
+        await this.registraEvento(tenantId, utenteId, id, stato, 'XFIR_INTEGRO', {
+          messaggio: 'xFIR riscaricato dall’ente: l’archivio era già integro, nessuna nuova copia',
+        })
+      }
       throw this.traduci(errore)
     }
+    // `xfir` e' sempre valorizzato senza filtro per destinatario.
+    const riscarico = esito.xfir?.riscarico ?? 0
+    await this.registraEvento(tenantId, utenteId, id, stato, 'XFIR_RISCARICATO', {
+      messaggio: `xFIR riscaricato dall’ente: nuova copia archiviata (riscarico ${riscarico})`,
+    })
+    return { xfirId: esito.xfir?.id as string, riscarico }
+  }
+
+  /** Evento di audit sul pacchetto (solo inserimento): nessun cambio di stato, utente a prova, nessun identificativo. */
+  private async registraEvento(
+    tenantId: string,
+    utenteId: string,
+    pacchettoId: string,
+    stato: string,
+    codice: 'XFIR_RISCARICATO' | 'XFIR_INTEGRO',
+    { messaggio }: { messaggio: string }
+  ): Promise<void> {
+    await nelContestoTenant(tenantId, () =>
+      this.prisma.$transaction(async tx => {
+        await tx.$executeRaw`
+        INSERT INTO eventi_pacchetto_conservazione
+          (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, utente_id, creato_il)
+        VALUES
+          (${tenantId}::uuid, ${pacchettoId}::uuid, 'XFIR_RISCARICATO',
+           ${stato}::stato_pacchetto_conservazione, ${stato}::stato_pacchetto_conservazione,
+           ${codice}, ${messaggio}, ${utenteId}::uuid, clock_timestamp())`
+      })
+    )
   }
 
   /** Controlla il pacchetto e le impronte; restituisce il FIR a cui appartiene l'xFIR. Transazione breve, solo letture. */
-  private async verifica(tenantId: string, id: string): Promise<string> {
+  private async verifica(tenantId: string, id: string): Promise<{ firId: string; stato: string }> {
     return await nelContestoTenant(tenantId, async () =>
       this.prisma.$transaction(async tx => {
         await impostaTimeoutLock(tx)
@@ -134,7 +169,7 @@ export class RiscaricaXfirService {
         if (!doc?.fir_id) {
           throw conflitto('NON_RISCARICABILE', 'Il pacchetto non è legato a un formulario.')
         }
-        return doc.fir_id
+        return { firId: doc.fir_id, stato: p.stato }
       }, OPZIONI_LETTURA)
     )
   }

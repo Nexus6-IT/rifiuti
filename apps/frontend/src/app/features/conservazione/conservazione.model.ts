@@ -99,6 +99,7 @@ export const EVENTI_ETICHETTE: Record<string, string> = {
   RIPROVATO: 'Nuova versione creata',
   NOTIFICATO: 'Avviso inviato',
   ANNULLATO: 'Annullato',
+  XFIR_RISCARICATO: 'xFIR riscaricato da RENTRI',
 }
 
 export const CODICE_SORGENTE_ALTERATA = 'SORGENTE_ALTERATA'

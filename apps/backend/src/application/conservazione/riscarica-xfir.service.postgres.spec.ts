@@ -171,6 +171,21 @@ describe('RiscaricaXfirService — Postgres reale', () => {
       tenantId,
       firId
     )
+  const eventiRiscarico = (pacchettoId: string) =>
+    owner.$queryRawUnsafe<
+      {
+        stato_da: string
+        stato_a: string
+        codice: string
+        messaggio: string
+        utente_id: string
+      }[]
+    >(
+      `SELECT stato_da::text, stato_a::text, codice, messaggio, utente_id::text
+       FROM eventi_pacchetto_conservazione
+       WHERE pacchetto_id = $1::uuid AND tipo = 'XFIR_RISCARICATO' ORDER BY ordine`,
+      pacchettoId
+    )
   const pacchettiFir = (tenantId: string) =>
     owner.$queryRawUnsafe<{ id: string; versione: number; stato: string; chiave: string }[]>(
       `SELECT id::text, versione, stato::text, chiave_naturale AS chiave FROM pacchetti_conservazione
@@ -192,6 +207,17 @@ describe('RiscaricaXfirService — Postgres reale', () => {
     const esito = await servizio.riscarica(s.tenantId, UTENTE, pacchetto)
     expect(esito).toMatchObject({ riscarico: 1 })
     expect(chiamateEnte).toBe(1)
+    // Audit: un evento sul pacchetto, con l'utente, senza cambio di stato e senza identificativi.
+    const eventi = await eventiRiscarico(pacchetto)
+    expect(eventi).toEqual([
+      {
+        stato_da: 'ANNULLATO',
+        stato_a: 'ANNULLATO',
+        codice: 'XFIR_RISCARICATO',
+        messaggio: 'xFIR riscaricato dall’ente: nuova copia archiviata (riscarico 1)',
+        utente_id: UTENTE,
+      },
+    ])
     const righe = await righeXfir(s.tenantId, f.firId)
     expect(righe.map(r => [r.riscarico, r.origine])).toEqual([
       [0, 'AUTOMATICO'],
@@ -226,6 +252,9 @@ describe('RiscaricaXfirService — Postgres reale', () => {
       riscarico: 1,
     })
     expect(await righeXfir(s.tenantId, f.firId)).toHaveLength(2)
+    expect(await eventiRiscarico(pacchetto)).toMatchObject([
+      { stato_da: 'ERRORE_VERSAMENTO', stato_a: 'ERRORE_VERSAMENTO' },
+    ])
   })
 
   it('un secondo riscarico con la riga nuova integra: 409 XFIR_INTEGRO, nulla di nuovo', async () => {
@@ -238,6 +267,10 @@ describe('RiscaricaXfirService — Postgres reale', () => {
       response: { error: 'XFIR_INTEGRO' },
     })
     expect(await righeXfir(s.tenantId, f.firId)).toHaveLength(2)
+    // Anche il download che non archivia nulla lascia traccia: due eventi, il secondo con l'esito.
+    const eventi = await eventiRiscarico(pacchetto)
+    expect(eventi.map(e => e.codice)).toEqual(['XFIR_RISCARICATO', 'XFIR_INTEGRO'])
+    expect(eventi.every(e => e.utente_id === UTENTE && e.stato_da === e.stato_a)).toBe(true)
   })
 
   it('riga riscritta con il suo hash (autoconsistente) ma diversa dal pacchetto: il riscarico archivia i byte dell ente', async () => {
@@ -344,6 +377,8 @@ describe('RiscaricaXfirService — Postgres reale', () => {
       response: { error: 'ENTE_NON_DISPONIBILE' },
     })
     expect(await righeXfir(s.tenantId, f.firId)).toHaveLength(1)
+    // L'ente non ha restituito nulla: nessun riscarico, nessun evento.
+    expect(await eventiRiscarico(pacchetto)).toHaveLength(0)
   })
 
   it('nei messaggi di errore non compaiono identificativi', async () => {

@@ -64,5 +64,7 @@ export const TIPI_EVENTO_PACCHETTO = [
   'RIPROVATO',
   'NOTIFICATO',
   'ANNULLATO',
+  /** Ogni riscarico dell'xFIR dall'ente chiesto dall'ADMIN su un pacchetto FIR con sorgente alterata. */
+  'XFIR_RISCARICATO',
 ] as const
 export type TipoEventoPacchetto = (typeof TIPI_EVENTO_PACCHETTO)[number]
