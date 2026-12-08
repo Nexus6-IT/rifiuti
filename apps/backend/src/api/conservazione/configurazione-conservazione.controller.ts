@@ -92,7 +92,8 @@ export class ConfigurazioneConservazioneController {
   })
   @ApiResponse({
     status: 409,
-    description: 'NON_VERIFICATA, ONBOARDING_INCOMPLETO o VERSIONE_SUPERATA',
+    description:
+      'NON_VERIFICATA, ONBOARDING_INCOMPLETO, CLASSI_MANCANTI, VERSIONE_SUPERATA o OPERAZIONE_CONCORRENTE; 422 DATA_INIZIO_OBBLIGATORIA',
   })
   async impostaVersamentoAttivo(@Req() req: any, @Body() dto: ImpostaVersamentoAttivoDto) {
     return this.configurazione.impostaVersamentoAttivo(

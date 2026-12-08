@@ -80,7 +80,7 @@ export class ImpostaConfigurazioneConservazioneDto {
     nullable: true,
     example: '2026-01-01',
     description:
-      'Documenti prodotti da questa data in poi (AAAA-MM-GG), al massimo l’inizio dell’anno in corso (D3). null = rimossa.',
+      'Documenti prodotti da questa data in poi (AAAA-MM-GG), dall’inizio dell’anno in corso a oggi (fuso Europe/Rome, D3). null = rimossa: serve per attivare il versamento.',
   })
   @IsOptional()
   @IsString()

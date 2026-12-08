@@ -11,6 +11,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Prisma } from '@prisma/client'
@@ -153,6 +154,64 @@ function eDataIso(v: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
 
+/** Data di calendario `YYYY-MM-DD` nel fuso Europe/Rome (non UTC: nella prima ora dell'anno italiano l'anno UTC e' ancora il precedente). */
+export function dataRoma(d: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Rome',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d)
+}
+
+/** Toglie i valori delle credenziali da un testo e lo tronca a 300 caratteri (il dettaglio della verifica arriva da un servizio esterno). */
+export function ripulisciDettaglio(testo: string, credenziali: CredenzialiConservatore): string {
+  let out = testo
+  for (const v of Object.values(credenziali)) {
+    if (typeof v === 'string' && v.length >= 3) out = out.split(v).join('***')
+  }
+  return out.slice(0, 300)
+}
+
+/**
+ * Cio' che impedisce di tenere acceso il versamento (null = niente): checklist incompleta (409), data di
+ * inizio assente (422, D3), nessun tipo attivo o tipo senza classe documentale (409).
+ */
+function ostacoloAlVersamento(c: {
+  onboarding: Record<string, unknown> | null
+  dataInizio: string | null
+  tipiAttivi: string[]
+  classiDocumentali: Record<string, string> | null
+}): { stato: 409 | 422; error: string; message: string; details?: Record<string, unknown> } | null {
+  const mancanti = PASSI_ONBOARDING_CONSERVAZIONE.filter(p => !c.onboarding?.[p])
+  if (mancanti.length > 0)
+    return {
+      stato: 409,
+      error: 'ONBOARDING_INCOMPLETO',
+      message: 'Completa la checklist di onboarding prima di attivare il versamento.',
+      details: { passiMancanti: mancanti },
+    }
+  if (c.dataInizio === null)
+    return {
+      stato: 422,
+      error: 'DATA_INIZIO_OBBLIGATORIA',
+      message:
+        'Indica la data da cui versare i documenti (dall’inizio dell’anno in corso a oggi) prima di attivare il versamento.',
+    }
+  const senzaClasse = c.tipiAttivi.filter(t => !eNonVuota(c.classiDocumentali?.[t]))
+  if (c.tipiAttivi.length === 0 || senzaClasse.length > 0)
+    return {
+      stato: 409,
+      error: 'CLASSI_MANCANTI',
+      message:
+        c.tipiAttivi.length === 0
+          ? 'Attiva almeno un tipo di documento prima di attivare il versamento.'
+          : 'Indica la classe documentale di ogni tipo di documento attivo prima di attivare il versamento.',
+      details: { tipiSenzaClasse: senzaClasse },
+    }
+  return null
+}
+
 function vista(
   r: RigaConfigurazione,
   conservatoriDisponibili: CodiceConservatore[]
@@ -180,6 +239,9 @@ function vista(
 
 @Injectable()
 export class ConfigurazioneConservazioneService {
+  /** Orologio sostituibile nei test (confine dell'anno in Europe/Rome). */
+  adesso: () => Date = () => new Date()
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -331,6 +393,19 @@ export class ConfigurazioneConservazioneService {
           const onboarding =
             dati.onboarding === undefined ? undefined : spunte(attuale.onboarding ?? {})
 
+          const onboardingFinale = onboarding ?? attuale.onboarding ?? {}
+          const dataInizioFinale =
+            dati.dataInizio === undefined ? attuale.data_inizio : dati.dataInizio
+          const ostacolo = ostacoloAlVersamento({
+            onboarding: onboardingFinale,
+            dataInizio: dataInizioFinale,
+            tipiAttivi: dati.tipiAttivi ?? attuale.tipi_attivi,
+            classiDocumentali: dati.classiDocumentali ?? attuale.classi_documentali,
+          })
+          // Invariante: acceso solo con verifica e requisiti completi. Se il PUT li toglie, si spegne qui.
+          const spegneVersamento =
+            attuale.versamento_attivo && (cambiaConnessione || ostacolo !== null)
+
           const campi: string[] = []
           if (cambiaConservatore) campi.push('conservatore')
           if (cambiaAmbiente) campi.push('ambiente')
@@ -384,12 +459,18 @@ export class ConfigurazioneConservazioneService {
                 ? { onboarding: onboarding as Prisma.InputJsonValue }
                 : {}),
               ...(dataInizio !== undefined ? { dataInizio } : {}),
-              ...(cambiaConnessione
-                ? { verificataIl: null, ultimoEsitoVerifica: null, versamentoAttivo: false }
-                : {}),
+              ...(cambiaConnessione ? { verificataIl: null, ultimoEsitoVerifica: null } : {}),
+              ...(spegneVersamento ? { versamentoAttivo: false } : {}),
               versione: { increment: 1 },
             },
           })
+          if (spegneVersamento) {
+            await this.audit(tx, tenantId, utenteId, 'CONSERVAZIONE_VERSAMENTO_ATTIVO_MODIFICATO', {
+              precedente: true,
+              nuovo: false,
+              motivo: cambiaConnessione ? 'CONNESSIONE_MODIFICATA' : ostacolo?.error,
+            })
+          }
 
           const annullati = await this.annullaPacchettiInAttesa(tx, tenantId, utenteId, [
             ...(cambiaConservatore ? [{ motivo: 'CAMBIO_CONSERVATORE' as const, tipi: null }] : []),
@@ -405,7 +486,7 @@ export class ConfigurazioneConservazioneService {
           }
           await this.audit(tx, tenantId, utenteId, 'CONSERVAZIONE_CONFIGURAZIONE_MODIFICATA', {
             campi,
-            versamentoSpentoPerCambio: cambiaConnessione && attuale.versamento_attivo,
+            versamentoSpento: spegneVersamento,
             pacchettiAnnullati: annullati,
           })
           return {
@@ -448,15 +529,17 @@ export class ConfigurazioneConservazioneService {
     })
 
     const conservatore = this.trovaConservatore(riga.conservatore)
-    const esito = await conservatore.verifica(
+    const credenziali = this.decifraCredenziali(riga.credenziali_cifrate)
+    const grezzo = await conservatore.verifica(
       {
         ambiente: riga.ambiente as AmbienteConservazione,
-        credenziali: this.decifraCredenziali(riga.credenziali_cifrate),
+        credenziali,
         idArchivio: riga.id_archivio,
       },
       titolare
     )
-    const dettaglio = esito.dettaglio.slice(0, 300)
+    const dettaglio = ripulisciDettaglio(grezzo.dettaglio, credenziali)
+    const esito: EsitoVerificaConservatore = { ok: grezzo.ok, dettaglio }
     const disponibili = this.registro.codiciDisponibili()
 
     return nelContestoTenant(tenantId, () =>
@@ -473,6 +556,13 @@ export class ConfigurazioneConservazioneService {
             },
           })
           if (aggiornate.count === 0) throw versioneSuperata()
+          if (!esito.ok && riga.versamento_attivo) {
+            await this.audit(tx, tenantId, utenteId, 'CONSERVAZIONE_VERSAMENTO_ATTIVO_MODIFICATO', {
+              precedente: true,
+              nuovo: false,
+              motivo: 'VERIFICA_FALLITA',
+            })
+          }
           await this.audit(tx, tenantId, utenteId, 'CONSERVAZIONE_CONFIGURAZIONE_VERIFICATA', {
             ok: esito.ok,
             conservatore: riga.conservatore,
@@ -515,13 +605,21 @@ export class ConfigurazioneConservazioneService {
                   'Verifica la connessione con il conservatore prima di attivare il versamento.',
               })
             }
-            const mancanti = PASSI_ONBOARDING_CONSERVAZIONE.filter(p => !attuale.onboarding?.[p])
-            if (mancanti.length > 0) {
-              throw new ConflictException({
-                error: 'ONBOARDING_INCOMPLETO',
-                message: 'Completa la checklist di onboarding prima di attivare il versamento.',
-                details: { passiMancanti: mancanti },
-              })
+            const ostacolo = ostacoloAlVersamento({
+              onboarding: attuale.onboarding,
+              dataInizio: attuale.data_inizio,
+              tipiAttivi: attuale.tipi_attivi,
+              classiDocumentali: attuale.classi_documentali,
+            })
+            if (ostacolo) {
+              const corpo = {
+                error: ostacolo.error,
+                message: ostacolo.message,
+                details: ostacolo.details,
+              }
+              throw ostacolo.stato === 422
+                ? new UnprocessableEntityException(corpo)
+                : new ConflictException(corpo)
             }
           }
           if (attuale.versamento_attivo === dati.attivo) return vista(attuale, disponibili)
@@ -665,8 +763,15 @@ export class ConfigurazioneConservazioneService {
     }
     if (d.dataInizio !== undefined && d.dataInizio !== null) {
       if (!eDataIso(d.dataInizio)) errore('dataInizio', 'Data di inizio non valida (AAAA-MM-GG).')
-      else if (d.dataInizio > `${new Date().getUTCFullYear()}-01-01`)
-        errore('dataInizio', 'La data di inizio può essere al massimo l’inizio dell’anno in corso.')
+      else {
+        const oggi = dataRoma(this.adesso())
+        const inizioAnno = `${oggi.slice(0, 4)}-01-01`
+        if (d.dataInizio < inizioAnno || d.dataInizio > oggi)
+          errore(
+            'dataInizio',
+            `La data di inizio deve essere compresa tra l’inizio dell’anno in corso (${inizioAnno}) e oggi (${oggi}).`
+          )
+      }
     }
     if (errori.length > 0) {
       throw new BadRequestException({
@@ -705,8 +810,21 @@ export class ConfigurazioneConservazioneService {
 
   private traduci(err: unknown): never {
     // Due prime configurazioni insieme (versione 0): l'unico del tenant fa perdere la seconda.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      throw versioneSuperata()
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+      if (err.code === 'P2002') throw versioneSuperata()
+      // Lock timeout (per esempio C5 tiene la configurazione FOR SHARE), deadlock, transazione scaduta.
+      const codiceDb = (err.meta as { code?: unknown } | undefined)?.code
+      if (
+        err.code === 'P2028' ||
+        err.code === 'P2034' ||
+        codiceDb === '40P01' ||
+        codiceDb === '55P03'
+      ) {
+        throw new ConflictException({
+          error: 'OPERAZIONE_CONCORRENTE',
+          message: 'Un’altra operazione sta usando la configurazione: riprova tra poco.',
+        })
+      }
     }
     throw err
   }

@@ -30,6 +30,8 @@ import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-p
 import {
   ConfigurazioneConservazioneService,
   PASSI_ONBOARDING_CONSERVAZIONE,
+  dataRoma,
+  ripulisciDettaglio,
   type DatiConfigurazioneConservazione,
 } from './configurazione-conservazione.service'
 import { RegistroConservatori } from './registro-conservatori'
@@ -129,10 +131,45 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
       .then(r => r[0])
 
   /** Configurazione verificata e con onboarding completo: pronta ad accendere il versamento. */
+  const OGGI = () => dataRoma(new Date())
+  /** Configurazione verificata e con tutti i requisiti per accendere il versamento. */
   async function pronta(a: Az, extra: Partial<DatiConfigurazioneConservazione> = {}) {
-    await crea(a, { onboarding: TUTTI_I_PASSI, ...extra })
+    await crea(a, {
+      onboarding: TUTTI_I_PASSI,
+      dataInizio: `${OGGI().slice(0, 4)}-01-01`,
+      tipiAttivi: ['REGISTRO'],
+      classiDocumentali: { REGISTRO: 'REG' },
+      ...extra,
+    })
     const { configurazione } = await nel(a.tenantId, () => service.verifica(a.tenantId, a.utenteId))
     return configurazione
+  }
+  const accendi = (a: Az, versione: number) =>
+    nel(a.tenantId, () =>
+      service.impostaVersamentoAttivo(a.tenantId, a.utenteId, { attivo: true, versione })
+    )
+  const conOrologio = async <R>(iso: string, fn: () => Promise<R>): Promise<R> => {
+    const prima = service.adesso
+    service.adesso = () => new Date(iso)
+    try {
+      return await fn()
+    } finally {
+      service.adesso = prima
+    }
+  }
+
+  /** Servizio con un conservatore `fake` che rifiuta la verifica (esito e dettaglio a scelta). */
+  async function conVerificaKo<R>(
+    fn: (svc: ConfigurazioneConservazioneService) => Promise<R>,
+    esito: { ok: false; dettaglio: string } = { ok: false, dettaglio: 'Credenziali rifiutate' }
+  ): Promise<R> {
+    const rifiuta = Object.assign(new ConservatoreFake(), { verifica: async () => esito })
+    const svc = new ConfigurazioneConservazioneService(
+      app,
+      { get: () => CHIAVE } as unknown as ConfigService,
+      new RegistroConservatori([rifiuta])
+    )
+    return fn(svc)
   }
 
   async function pacchetto(
@@ -323,24 +360,53 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
     expect(await riga(a.tenantId)).toBeUndefined()
   })
 
-  it('data di inizio (D3): al massimo l inizio dell anno in corso', async () => {
-    const anno = new Date().getUTCFullYear()
+  it('data di inizio (D3): da inizio anno a oggi; prima o dopo e rifiutata; null e omessa si distinguono', async () => {
+    const anno = OGGI().slice(0, 4)
     const a = await azienda()
-    await expect(crea(a, { dataInizio: `${anno}-01-02` })).rejects.toMatchObject({
-      response: { error: 'CONFIGURAZIONE_CONSERVAZIONE_NON_VALIDA' },
-    })
-    await expect(crea(a, { dataInizio: `${anno + 1}-01-01` })).rejects.toMatchObject({
-      status: 400,
-    })
-    const v = await crea(a, { dataInizio: `${anno}-01-01` })
-    expect(v.dataInizio).toBe(`${anno}-01-01`)
-    const piuVecchia = await modifica(a, v.versione, { dataInizio: `${anno - 2}-06-15` })
-    expect(piuVecchia.dataInizio).toBe(`${anno - 2}-06-15`)
-    const tolta = await modifica(a, piuVecchia.versione, { dataInizio: null })
+    const rifiutata = (d: string) =>
+      expect(crea(a, { dataInizio: d })).rejects.toMatchObject({
+        status: 400,
+        response: { error: 'CONFIGURAZIONE_CONSERVAZIONE_NON_VALIDA' },
+      })
+    await rifiutata('2016-01-01')
+    await rifiutata(`${Number(anno) - 1}-12-31`)
+    const domani = dataRoma(new Date(Date.now() + 36 * 3600_000))
+    await rifiutata(domani)
+    const v = await conOrologio('2026-07-15T10:00:00Z', () => crea(a, { dataInizio: '2026-01-01' }))
+    expect(v.dataInizio).toBe('2026-01-01')
+    const meta = await conOrologio('2026-07-15T10:00:00Z', () =>
+      modifica(a, v.versione, { dataInizio: '2026-04-20' })
+    )
+    expect(meta.dataInizio).toBe('2026-04-20')
+    const oggi = await conOrologio('2026-07-15T10:00:00Z', () =>
+      modifica(a, meta.versione, { dataInizio: '2026-07-15' })
+    )
+    expect(oggi.dataInizio).toBe('2026-07-15')
+    const tolta = await modifica(a, oggi.versione, { dataInizio: null })
     expect(tolta.dataInizio).toBeNull()
-    // omessa = invariata
     const lasciata = await modifica(a, tolta.versione, { responsabileNome: 'Mario' })
     expect(lasciata.dataInizio).toBeNull()
+  })
+
+  it('data di inizio: il confine dell anno e in Europe/Rome, non UTC', async () => {
+    // 31/12 23:30 a Roma (22:30 UTC): l'anno e ancora il 2026, il 2027-01-01 e nel futuro.
+    const a = await azienda()
+    const prima = '2026-12-31T22:30:00Z'
+    await expect(
+      conOrologio(prima, () => crea(a, { dataInizio: '2027-01-01' }))
+    ).rejects.toMatchObject({ status: 400 })
+    const v = await conOrologio(prima, () => crea(a, { dataInizio: '2026-12-31' }))
+    expect(v.dataInizio).toBe('2026-12-31')
+    // 01/01 00:30 a Roma (23:30 UTC del 31/12): e gia il 2027, il 2026-12-31 e fuori.
+    const dopo = '2026-12-31T23:30:00Z'
+    expect(dataRoma(new Date(dopo))).toBe('2027-01-01')
+    await expect(
+      conOrologio(dopo, () => modifica(a, v.versione, { dataInizio: '2026-12-31' }))
+    ).rejects.toMatchObject({ status: 400 })
+    const nuovo = await conOrologio(dopo, () =>
+      modifica(a, v.versione, { dataInizio: '2027-01-01' })
+    )
+    expect(nuovo.dataInizio).toBe('2027-01-01')
   })
 
   it('conservatore aruba si puo preparare; in produzione il fake e rifiutato (409)', async () => {
@@ -446,6 +512,176 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
     })
     expect(audit).toHaveLength(2)
   })
+
+  it('versamento-attivo: senza data di inizio 422 DATA_INIZIO_OBBLIGATORIA, con messaggio in italiano', async () => {
+    const a = await azienda()
+    const v = await pronta(a, { dataInizio: undefined })
+    await expect(accendi(a, v.versione)).rejects.toMatchObject({
+      status: 422,
+      response: { error: 'DATA_INIZIO_OBBLIGATORIA' },
+    })
+    await expect(accendi(a, v.versione)).rejects.toThrow(/Indica la data da cui versare/)
+  })
+
+  it('versamento-attivo: senza tipi attivi o con un tipo senza classe 409 CLASSI_MANCANTI', async () => {
+    const a = await azienda()
+    const v = await pronta(a, { tipiAttivi: [], classiDocumentali: {} })
+    await expect(accendi(a, v.versione)).rejects.toMatchObject({
+      status: 409,
+      response: { error: 'CLASSI_MANCANTI' },
+    })
+    const b = await azienda()
+    const vb = await pronta(b, {
+      tipiAttivi: ['REGISTRO', 'FIR'],
+      classiDocumentali: { REGISTRO: 'R' },
+    })
+    await expect(accendi(b, vb.versione)).rejects.toMatchObject({
+      status: 409,
+      response: { error: 'CLASSI_MANCANTI', details: { tipiSenzaClasse: ['FIR'] } },
+    })
+  })
+
+  describe('versamento acceso: cio che lo invalida lo spegne nella stessa transazione, con evento', () => {
+    const eventiSpegnimento = (tenantId: string) =>
+      owner.activityLog.findMany({
+        where: { tenantId, action: 'CONSERVAZIONE_VERSAMENTO_ATTIVO_MODIFICATO' },
+        orderBy: { createdAt: 'asc' },
+      })
+    async function accesa() {
+      const a = await azienda()
+      const v = await pronta(a)
+      const acceso = await accendi(a, v.versione)
+      expect(acceso.versamentoAttivo).toBe(true)
+      return { a, acceso }
+    }
+
+    it('togliere un passo di onboarding', async () => {
+      const { a, acceso } = await accesa()
+      const r = await modifica(a, acceso.versione, {
+        tipiAttivi: ['REGISTRO'],
+        classiDocumentali: { REGISTRO: 'REG' },
+        dataInizio: acceso.dataInizio,
+        onboarding: { [PASSI_ONBOARDING_CONSERVAZIONE[0]]: false },
+      })
+      expect(r.versamentoAttivo).toBe(false)
+      expect((await riga(a.tenantId)).versamento_attivo).toBe(false)
+      const ev = await eventiSpegnimento(a.tenantId)
+      expect(ev).toHaveLength(2)
+      expect(ev[1].metadata).toMatchObject({
+        precedente: true,
+        nuovo: false,
+        motivo: 'ONBOARDING_INCOMPLETO',
+      })
+    })
+
+    it('togliere la data di inizio o la classe di un tipo attivo', async () => {
+      const x = await accesa()
+      const senzaData = await modifica(x.a, x.acceso.versione, { dataInizio: null })
+      expect(senzaData.versamentoAttivo).toBe(false)
+      const y = await accesa()
+      const senzaClasse = await modifica(y.a, y.acceso.versione, { classiDocumentali: {} })
+      expect(senzaClasse.versamentoAttivo).toBe(false)
+    })
+
+    it('invalidare la verifica (credenziali sostituite) lascia traccia nell audit', async () => {
+      const { a, acceso } = await accesa()
+      const r = await modifica(a, acceso.versione, { credenziali: { apiKey: 'altra' } })
+      expect(r).toMatchObject({ versamentoAttivo: false, verificataIl: null })
+      const ev = await eventiSpegnimento(a.tenantId)
+      expect(ev[1].metadata).toMatchObject({ nuovo: false, motivo: 'CONNESSIONE_MODIFICATA' })
+    })
+
+    it('una modifica che non tocca i requisiti lo lascia acceso', async () => {
+      const { a, acceso } = await accesa()
+      const r = await modifica(a, acceso.versione, {
+        responsabileNome: 'Mario',
+        classiDocumentali: { REGISTRO: 'REG', FIR: 'F' },
+        tipiAttivi: ['REGISTRO'],
+        dataInizio: acceso.dataInizio,
+      })
+      expect(r.versamentoAttivo).toBe(true)
+    })
+  })
+
+  it('verifica fallita su configurazione accesa: spento, con evento', async () => {
+    const a = await azienda()
+    const v = await pronta(a)
+    const acceso = await accendi(a, v.versione)
+    const ko = await conVerificaKo(async svc => {
+      return nel(a.tenantId, () => svc.verifica(a.tenantId, a.utenteId))
+    })
+    expect(ko.esito.ok).toBe(false)
+    expect(ko.configurazione).toMatchObject({ versamentoAttivo: false, verificataIl: null })
+    expect(acceso.versione).toBe(v.versione + 1)
+    const ev = await owner.activityLog.findMany({
+      where: { tenantId: a.tenantId, action: 'CONSERVAZIONE_VERSAMENTO_ATTIVO_MODIFICATO' },
+    })
+    expect(ev.map(e => (e.metadata as { motivo?: string }).motivo)).toContain('VERIFICA_FALLITA')
+  })
+
+  it('il dettaglio della verifica e troncato e ripulito dalle credenziali', async () => {
+    const a = await azienda()
+    await crea(a, { credenziali: { apiKey: SEGRETO } })
+    const r = await conVerificaKo(
+      svc => nel(a.tenantId, () => svc.verifica(a.tenantId, a.utenteId)),
+      {
+        ok: false,
+        dettaglio: `HTTP 401 per ${SEGRETO} ${'x'.repeat(1000)}`,
+      }
+    )
+    expect(r.esito.dettaglio.length).toBeLessThanOrEqual(300)
+    expect(r.esito.dettaglio).not.toContain(SEGRETO)
+    expect(r.esito.dettaglio).toContain('***')
+    expect(r.configurazione.ultimoEsitoVerifica).toBe(r.esito.dettaglio)
+    expect(ripulisciDettaglio('abc segreto abc', { k: 'segreto' })).toBe('abc *** abc')
+  })
+
+  it('PUT di modifica verso il fake in produzione: 409 e niente scritto', async () => {
+    const a = await azienda()
+    const v = await crea(a, { conservatore: 'aruba' })
+    const prima = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      await expect(modifica(a, v.versione, { conservatore: 'fake' })).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'CONSERVATORE_NON_DISPONIBILE' },
+      })
+    } finally {
+      process.env.NODE_ENV = prima
+    }
+    expect((await riga(a.tenantId)).versione).toBe(v.versione)
+  })
+
+  it('lock timeout (la configurazione e tenuta FOR SHARE, come fara C5): 409 OPERAZIONE_CONCORRENTE, non 500', async () => {
+    const a = await azienda()
+    const v = await crea(a)
+    let rilascia!: () => void
+    const tenuto = new Promise<void>(r => (rilascia = r))
+    let bloccata!: () => void
+    const pronto = new Promise<void>(r => (bloccata = r))
+    const occupante = owner.$transaction(
+      async tx => {
+        await tx.$queryRawUnsafe(
+          `SELECT id FROM configurazioni_conservazione WHERE tenant_id = $1::uuid FOR SHARE`,
+          a.tenantId
+        )
+        bloccata()
+        await tenuto
+      },
+      { timeout: 30_000 }
+    )
+    await pronto
+    try {
+      await expect(modifica(a, v.versione, { responsabileNome: 'X' })).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'OPERAZIONE_CONCORRENTE' },
+      })
+    } finally {
+      rilascia()
+      await occupante
+    }
+    expect((await riga(a.tenantId)).versione).toBe(v.versione)
+  }, 40_000)
 
   it('l onboarding si spunta con data e utente e si toglie; un passo nuovo non cancella i vecchi', async () => {
     const a = await azienda()
