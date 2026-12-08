@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import Redis from 'ioredis'
-import { ThrottlerStorageRedis } from './throttler-storage-redis'
+import { ThrottlerStorageRedis, creaThrottlerStorage } from './throttler-storage-redis'
 
 /**
  * INTEGRAZIONE su un Redis reale per lo store del limitatore: lo script Lua, la scadenza delle chiavi e la
@@ -98,5 +100,26 @@ describe('ThrottlerStorageRedis: Redis reale', () => {
     expect((await s.increment(k, 60_000, 1, 60_000, 'short')).isBlocked).toBe(true)
     expect(logger.warn).toHaveBeenCalledTimes(1)
     morto.disconnect()
+  })
+
+  it("avvio: il PRIMO colpo usa gia' Redis (nessun ripiego, nessun warning spurio)", async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const prefisso = `e2e-${process.pid}-${Date.now()}`
+    const config = new ConfigService({
+      REDIS_HOST,
+      REDIS_PORT: String(REDIS_PORT),
+      THROTTLER_REDIS_PREFIX: prefisso,
+    })
+    const s = creaThrottlerStorage(config)
+    try {
+      const r = await s.increment('primo', 60_000, 5, 60_000, 'short')
+      expect(r.totalHits).toBe(1)
+      expect(await redis.exists(`limitatore:${prefisso}:{primo}:hit`)).toBe(1)
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+      await s.onApplicationShutdown()
+      await redis.del(`limitatore:${prefisso}:{primo}:hit`)
+    }
   })
 })

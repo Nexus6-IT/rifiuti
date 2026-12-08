@@ -129,6 +129,8 @@ export interface OpzioniThrottlerStorageRedis {
   /** Dopo un errore di Redis, per quanto non lo si interroga (default 5 s). */
   riprovaDopoMs?: number
   adesso?: () => number
+  /** Prefisso delle chiavi (default `limitatore`); vedi {@link prefissoLimitatore}. */
+  prefisso?: string
   /** Chiusura del client alla fine dell'applicazione. */
   chiudi?: () => Promise<void> | void
 }
@@ -137,6 +139,7 @@ export class ThrottlerStorageRedis implements ThrottlerStorage {
   private readonly ripiego: ThrottlerStorageMemoria
   private readonly riprovaDopoMs: number
   private readonly adesso: () => number
+  private readonly prefisso: string
   private nonRiprovareFinoA = 0
   private inRipiego = false
 
@@ -147,6 +150,7 @@ export class ThrottlerStorageRedis implements ThrottlerStorage {
   ) {
     this.riprovaDopoMs = opzioni.riprovaDopoMs ?? 5000
     this.adesso = opzioni.adesso ?? Date.now
+    this.prefisso = opzioni.prefisso ?? 'limitatore'
     this.ripiego = new ThrottlerStorageMemoria(this.adesso)
   }
 
@@ -163,8 +167,8 @@ export class ThrottlerStorageRedis implements ThrottlerStorage {
         const risposta = await redis.eval(
           SCRIPT_INCREMENTA,
           2,
-          `limitatore:{${key}}:hit`,
-          `limitatore:{${key}}:blocco`,
+          `${this.prefisso}:{${key}}:hit`,
+          `${this.prefisso}:{${key}}:blocco`,
           Math.max(1, ttl),
           limit,
           Math.max(1, blockDuration)
@@ -214,12 +218,32 @@ export class ThrottlerStorageRedis implements ThrottlerStorage {
 }
 
 /**
+ * Prefisso delle chiavi Redis del limitatore.
+ * - Produzione: `limitatore` (invariato).
+ * - Altri ambienti: `limitatore:<NODE_ENV>`, cosi' un Redis locale condiviso non mescola i contatori di
+ *   ambienti diversi.
+ * - `THROTTLER_REDIS_PREFIX` (opzionale) ha la precedenza ovunque: `limitatore:<valore>`.
+ *
+ * I contatori sopravvivono al riavvio del backend (e' voluto: sono condivisi fra istanze). In locale, se una
+ * suite e2e ripetuta entro 15 minuti da' 429, si azzerano con:
+ *   redis-cli --scan --pattern 'limitatore:*' | xargs -r redis-cli del
+ * oppure si usa un `THROTTLER_REDIS_PREFIX` nuovo per ogni giro.
+ */
+export function prefissoLimitatore(config: Pick<ConfigService, 'get'>): string {
+  const esplicito = config.get<string>('THROTTLER_REDIS_PREFIX')
+  if (esplicito) return `limitatore:${esplicito}`
+  const ambiente = config.get<string>('NODE_ENV') || 'development'
+  return ambiente === 'production' ? 'limitatore' : `limitatore:${ambiente}`
+}
+
+/**
  * Store di produzione: client ioredis pigro (si connette al primo uso), senza coda offline e con timeout
  * breve per comando, cosi' un Redis giu' fallisce subito invece di accodare le richieste.
  */
 export function creaThrottlerStorage(config: ConfigService): ThrottlerStorageRedis {
   let client: Redis | undefined
-  const ottieni = (): Redis => {
+  let connessione: Promise<void> | undefined
+  const ottieni = async (): Promise<Redis> => {
     if (!client) {
       client = new Redis({
         host: config.get<string>('REDIS_HOST', 'localhost'),
@@ -237,13 +261,21 @@ export function creaThrottlerStorage(config: ConfigService): ThrottlerStorageRed
       // come eventi non gestiti.
       client.on('error', () => undefined)
     }
+    // Primo uso: si ATTENDE la connessione (al massimo `connectTimeout`), cosi' il primo colpo dopo l'avvio
+    // va gia' su Redis, senza ripiego ne' warning spurio. Se la connessione fallisce davvero, il rifiuto
+    // arriva a `increment`, che ripiega e avvisa. Dopo una caduta ioredis riconnette da solo e, nel frattempo,
+    // i comandi falliscono subito (coda offline spenta).
     if (client.status === 'wait') {
-      // Primo uso: avvia la connessione senza attenderla (il primo colpo ripiega, poi Redis e' pronto).
-      client.connect().catch(() => undefined)
+      connessione = client.connect().finally(() => {
+        connessione = undefined
+      })
+      connessione.catch(() => undefined)
     }
+    if (connessione) await connessione
     return client
   }
   return new ThrottlerStorageRedis(ottieni, new Logger('ThrottlerStorageRedis'), {
+    prefisso: prefissoLimitatore(config),
     chiudi: async () => {
       if (client) await client.quit().catch(() => client?.disconnect())
     },

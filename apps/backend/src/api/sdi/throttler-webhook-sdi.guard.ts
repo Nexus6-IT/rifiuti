@@ -16,7 +16,8 @@ export const LimiteWebhookSdi = (): MethodDecorator & ClassDecorator =>
  * limitatore, `default`, che il `ThrottlerGuard` globale non conosce: il controller dichiara
  * `@SkipThrottle({ short, medium, long })` per escludere il globale. Il token NON e' la chiave del
  * contatore: un attaccante che prova token a caso creerebbe una voce in memoria per ciascuno.
- * Lo storage e' in memoria: con piu' processi `backend` va spostato su Redis.
+ * Lo storage e' quello globale su Redis (`core/http/throttler-storage-redis.ts`), condiviso fra i
+ * processi `backend`; se Redis non risponde ripiega sulla memoria del singolo processo.
  */
 @Injectable()
 export class ThrottlerWebhookSdiGuard extends ThrottlerGuard {

@@ -1,4 +1,8 @@
-import { ThrottlerStorageMemoria, ThrottlerStorageRedis } from './throttler-storage-redis'
+import {
+  ThrottlerStorageMemoria,
+  ThrottlerStorageRedis,
+  prefissoLimitatore,
+} from './throttler-storage-redis'
 
 const logger = () => ({ warn: jest.fn(), log: jest.fn() })
 
@@ -118,5 +122,33 @@ describe('ThrottlerStorageRedis', () => {
     eval_.mockResolvedValue('boh')
     const s = new ThrottlerStorageRedis(() => cliente, logger())
     expect((await s.increment('k', 1000, 5, 1000, 'short')).totalHits).toBe(1)
+  })
+})
+
+describe('prefissoLimitatore (namespace delle chiavi Redis)', () => {
+  const config = (env: Record<string, string>) => ({ get: (k: string) => env[k] })
+
+  it('in produzione le chiavi non cambiano', () => {
+    expect(prefissoLimitatore(config({ NODE_ENV: 'production' }))).toBe('limitatore')
+  })
+
+  it("fuori produzione porta l'ambiente, cosi' un Redis locale non mescola i contatori di ambienti diversi", () => {
+    expect(prefissoLimitatore(config({ NODE_ENV: 'development' }))).toBe('limitatore:development')
+    expect(prefissoLimitatore(config({}))).toBe('limitatore:development')
+  })
+
+  it('THROTTLER_REDIS_PREFIX ha la precedenza ovunque', () => {
+    expect(
+      prefissoLimitatore(config({ NODE_ENV: 'production', THROTTLER_REDIS_PREFIX: 'e2e-7' }))
+    ).toBe('limitatore:e2e-7')
+  })
+
+  it('il prefisso entra nelle chiavi', async () => {
+    const { cliente, eval_ } = redisFinto()
+    eval_.mockResolvedValue([1, 1000, 0, 0])
+    const s = new ThrottlerStorageRedis(() => cliente, logger(), { prefisso: 'limitatore:e2e' })
+    await s.increment('abc', 1000, 5, 1000, 'short')
+    expect(eval_.mock.calls[0][2]).toBe('limitatore:e2e:{abc}:hit')
+    expect(eval_.mock.calls[0][3]).toBe('limitatore:e2e:{abc}:blocco')
   })
 })

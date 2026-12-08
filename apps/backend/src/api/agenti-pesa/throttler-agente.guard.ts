@@ -20,8 +20,9 @@ export const LimiteAgente = (limite: number): MethodDecorator & ClassDecorator =
  * Usa un solo limitatore, `default`, che il `ThrottlerGuard` globale (`short`/`medium`/`long`) non
  * conosce: il controller dell'agente dichiara `@SkipThrottle({ short: true, medium: true, long: true })`
  * per escludere il globale (per IP) e `@LimiteAgente(n)` sulle rotte per fissare il proprio limite.
- * Con `Throttle({ default })` l'intestazione di un 429 e' `Retry-After`. Lo storage e' in memoria:
- * con piu' processi `backend` va spostato su Redis (rischio R6).
+ * Con `Throttle({ default })` l'intestazione di un 429 e' `Retry-After`. Lo storage e' quello
+ * globale su Redis (`core/http/throttler-storage-redis.ts`), condiviso fra i processi `backend`; se Redis
+ * non risponde ripiega sulla memoria del singolo processo.
  */
 @Injectable()
 export class ThrottlerAgenteGuard extends ThrottlerGuard {
