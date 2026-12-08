@@ -24,7 +24,7 @@ export interface EsitoGiroGlobaleRiconciliazione {
 /**
  * Riconciliazione dei versamenti (C8, piano §4.7), ogni 15 minuti, sul modello di `SdiRiconciliazioneJob` e di
  * `ConservazioneVersamentoJob`. Il client di sistema serve SOLO a elencare le aziende candidate (con configurazione e
- * modulo `conservazione`); tutto il resto passa da `RiconciliaVersamentiService` nel contesto dell'azienda. Un flag in
+ * modulo `conservazione`, piu' quelle con pacchetti VERSATO o INCERTO anche senza modulo, M4); tutto il resto passa da `RiconciliaVersamentiService` nel contesto dell'azienda. Un flag in
  * memoria evita due giri sovrapposti nello stesso processo; fra processi bastano gli UPDATE condizionati allo stato.
  *
  * Gira SEMPRE, anche con `CONSERVAZIONE_VERSAMENTI_ATTIVI` spento (default): non versa nulla, chiude solo cio' che e'
@@ -66,6 +66,8 @@ export class ConservazioneRiconciliazioneJob {
   }
 
   private async giro(): Promise<EsitoGiroGlobaleRiconciliazione> {
+    // Aziende col modulo `conservazione` e un abbonamento operativo (stesso criterio degli altri job: serve per i
+    // FIR superati e per i pacchetti nuovi)...
     const candidati = await this.sistema.tenant.findMany({
       where: escludiPiattaforma({
         OR: ABBONAMENTO_OPERATIVO_DEL_GRUPPO,
@@ -73,12 +75,26 @@ export class ConservazioneRiconciliazioneJob {
       }),
       select: { id: true },
     })
-    // Solo le aziende col modulo `conservazione`: UNA query per tutte, senza N+1.
+    // ...UNA query per il modulo, senza N+1.
     const conModulo = await this.moduli.tenantConModulo(
       candidati.map(t => t.id),
       'conservazione'
     )
-    const tenants = candidati.filter(t => conModulo.has(t.id))
+    // M4: piu' ogni azienda con pacchetti gia' partiti (VERSATO o INCERTO), anche senza modulo o abbonamento operativo,
+    // come `RentriTrasmissioniSospeseJob` fa per le trasmissioni RENTRI: il rapporto di versamento e' la prova e va
+    // raccolto, e un esito incerto va risolto. La riconciliazione non invia nulla di nuovo.
+    const avviati = await this.sistema.tenant.findMany({
+      where: escludiPiattaforma({
+        configurazioneConservazione: { isNot: null },
+        pacchettiConservazione: { some: { stato: { in: ['VERSATO', 'INCERTO'] } } },
+      }),
+      select: { id: true },
+    })
+    const ids = new Set<string>([
+      ...candidati.filter(t => conModulo.has(t.id)).map(t => t.id),
+      ...avviati.map(t => t.id),
+    ])
+    const tenants = [...ids].map(id => ({ id }))
     const totale: EsitoGiroGlobaleRiconciliazione = {
       aziende: tenants.length,
       aziendeInErrore: 0,
@@ -115,10 +131,11 @@ export class ConservazioneRiconciliazioneJob {
         esito.trovati +
         esito.nonTrovati +
         esito.superati +
+        esito.saltati +
         esito.errori
       if (mosso > 0) {
         this.logger.log(
-          `Riconciliazione conservazione azienda ${tenant.id}: conservati ${esito.conservati}, non corrispondenti ${esito.nonCorrispondenti}, rifiutati ${esito.rifiutati}, trovati ${esito.trovati}, non trovati ${esito.nonTrovati}, superati ${esito.superati}, errori ${esito.errori}`
+          `Riconciliazione conservazione azienda ${tenant.id}: conservati ${esito.conservati}, non corrispondenti ${esito.nonCorrispondenti}, rifiutati ${esito.rifiutati}, trovati ${esito.trovati}, non trovati ${esito.nonTrovati}, superati ${esito.superati}, saltati ${esito.saltati}, errori ${esito.errori}`
         )
       }
     }

@@ -61,6 +61,7 @@ const TRANSIZIONI_AMMESSE: ReadonlyArray<readonly [StatoPacchetto, StatoPacchett
   ['DA_VERSARE', 'ANNULLATO'],
   // B1 (C8): dopo SORGENTE_ALTERATA l'ADMIN annulla un ERRORE_VERSAMENTO.
   ['ERRORE_VERSAMENTO', 'ANNULLATO'],
+  ['RIFIUTATO', 'ANNULLATO'],
 ]
 
 const TRANSIZIONI_VIETATE = STATI_PACCHETTO.flatMap(da =>
@@ -154,7 +155,7 @@ describe('Conservazione, schema — Postgres reale', () => {
          rapporto = CASE WHEN $2 = 'CONSERVATO' THEN COALESCE(rapporto, '\\x41'::bytea) ELSE rapporto END,
          rapporto_sha256 = CASE WHEN $2 = 'CONSERVATO'
            THEN COALESCE(rapporto_sha256, encode(sha256('\\x41'::bytea), 'hex')) ELSE rapporto_sha256 END,
-         motivo_annullamento = CASE WHEN $2 = 'ANNULLATO' THEN COALESCE(motivo_annullamento, CASE WHEN stato = 'ERRORE_VERSAMENTO' THEN 'SORGENTE_ALTERATA' ELSE 'MANUALE' END) ELSE motivo_annullamento END,
+         motivo_annullamento = CASE WHEN $2 = 'ANNULLATO' THEN COALESCE(motivo_annullamento, CASE WHEN stato IN ('ERRORE_VERSAMENTO','RIFIUTATO') THEN 'SORGENTE_ALTERATA' ELSE 'MANUALE' END) ELSE motivo_annullamento END,
          ultimo_errore_codice = CASE WHEN $2 IN ('RIFIUTATO','ERRORE_VERSAMENTO')
            THEN COALESCE(ultimo_errore_codice, 'E_PROVA') ELSE ultimo_errore_codice END
        WHERE id = $1::uuid`,
@@ -636,8 +637,8 @@ describe('Conservazione, schema — Postgres reale', () => {
       expect(r.stato).toBe(a)
     })
 
-    it('le transizioni vietate sono tutte le altre coppie (44) e ognuna e respinta', async () => {
-      expect(TRANSIZIONI_VIETATE).toHaveLength(44)
+    it('le transizioni vietate sono tutte le altre coppie (43) e ognuna e respinta', async () => {
+      expect(TRANSIZIONI_VIETATE).toHaveLength(43)
       const t = await azienda()
       for (const [da, a] of TRANSIZIONI_VIETATE) {
         const p = await nuovoPacchetto(t, da)
@@ -662,10 +663,14 @@ describe('Conservazione, schema — Postgres reale', () => {
         expect(TRANSIZIONI_VIETATE.some(([x, y]) => x === da && y === a)).toBe(true)
     })
 
-    it('dagli stati terminali non si esce verso nessun altro stato (unica eccezione: ERRORE_VERSAMENTO -> ANNULLATO)', () => {
+    it('dagli stati terminali non si esce verso nessun altro stato (uniche eccezioni: ERRORE_VERSAMENTO e RIFIUTATO -> ANNULLATO)', () => {
       for (const da of STATI_TERMINALI)
         expect(TRANSIZIONI_AMMESSE.filter(([x]) => x === da)).toEqual(
-          da === 'ERRORE_VERSAMENTO' ? [['ERRORE_VERSAMENTO', 'ANNULLATO']] : []
+          da === 'ERRORE_VERSAMENTO'
+            ? [['ERRORE_VERSAMENTO', 'ANNULLATO']]
+            : da === 'RIFIUTATO'
+              ? [['RIFIUTATO', 'ANNULLATO']]
+              : []
         )
     })
 
@@ -882,44 +887,61 @@ describe('Conservazione, schema — Postgres reale', () => {
       ).toMatch(/nasce DA_VERSARE|motivo_check/)
     })
 
-    it('B1: ERRORE_VERSAMENTO -> ANNULLATO solo con motivo SORGENTE_ALTERATA; SORGENTE_ALTERATA solo da ERRORE_VERSAMENTO', async () => {
-      const t = await azienda()
-      const raw = (id: string, set: string) =>
-        owner.$executeRawUnsafe(`UPDATE pacchetti_conservazione SET ${set} WHERE id = $1::uuid`, id)
-      for (const motivo of MOTIVI_ANNULLAMENTO.filter(m => m !== 'SORGENTE_ALTERATA')) {
-        const e = await nuovoPacchetto(t, 'ERRORE_VERSAMENTO')
-        expect([
-          motivo,
-          await errore(raw(e.id, `stato = 'ANNULLATO', motivo_annullamento = '${motivo}'`)),
-        ]).toEqual([motivo, expect.stringMatching(/ERRORE_VERSAMENTO si annulla solo/)])
-        expect(
-          (await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: e.id } })).stato
-        ).toBe('ERRORE_VERSAMENTO')
+    it.each(['ERRORE_VERSAMENTO', 'RIFIUTATO'] as const)(
+      'B1: %s -> ANNULLATO solo con motivo SORGENTE_ALTERATA (con qualunque codice di errore); SORGENTE_ALTERATA solo da quegli stati',
+      async da => {
+        const t = await azienda()
+        const raw = (id: string, set: string) =>
+          owner.$executeRawUnsafe(
+            `UPDATE pacchetti_conservazione SET ${set} WHERE id = $1::uuid`,
+            id
+          )
+        for (const motivo of MOTIVI_ANNULLAMENTO.filter(m => m !== 'SORGENTE_ALTERATA')) {
+          const e = await nuovoPacchetto(t, da)
+          expect([
+            motivo,
+            await errore(raw(e.id, `stato = 'ANNULLATO', motivo_annullamento = '${motivo}'`)),
+          ]).toEqual([
+            motivo,
+            expect.stringMatching(/si annulla solo con il motivo SORGENTE_ALTERATA/),
+          ])
+          expect(
+            (await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: e.id } })).stato
+          ).toBe(da)
+        }
+        // Con il codice di errore del helper (E_PROVA, non SORGENTE_ALTERATA): il trigger non verifica le impronte,
+        // che controlla il service; il trigger fissa solo stati e motivo.
+        {
+          const e = await nuovoPacchetto(t, da)
+          await owner.$executeRawUnsafe(
+            `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_ALTERATA' WHERE id = $1::uuid`,
+            e.id
+          )
+          const r = await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: e.id } })
+          // Il codice dell'ultimo errore resta (e' la prova del perche').
+          expect([r.stato, r.motivoAnnullamento, r.ultimoErroreCodice]).toEqual([
+            'ANNULLATO',
+            'SORGENTE_ALTERATA',
+            'E_PROVA',
+          ])
+          // E' terminale: da ANNULLATO non si esce.
+          expect(await errore(aggiornaStato(e.id, 'DA_VERSARE'))).toMatch(
+            /transizione di stato non ammessa/
+          )
+        }
       }
-      // Da DA_VERSARE il motivo SORGENTE_ALTERATA non vale: la sorgente non e' ancora stata letta.
+    )
+
+    it('B1: SORGENTE_ALTERATA non vale da DA_VERSARE (la sorgente non e ancora stata letta)', async () => {
+      const t = await azienda()
       expect(
         await errore(
-          raw(
-            (await nuovoPacchetto(t)).id,
-            "stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_ALTERATA'"
+          owner.$executeRawUnsafe(
+            `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_ALTERATA' WHERE id = $1::uuid`,
+            (await nuovoPacchetto(t)).id
           )
         )
       ).toMatch(/SORGENTE_ALTERATA vale solo/)
-      const ok = await nuovoPacchetto(t, 'ERRORE_VERSAMENTO', {
-        chiaveNaturale: 'REGISTRO:esportazione:b1',
-      })
-      await raw(ok.id, "stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_ALTERATA'")
-      const r = await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: ok.id } })
-      // Il codice dell'ultimo errore resta (e' la prova del perche').
-      expect([r.stato, r.motivoAnnullamento, r.ultimoErroreCodice]).toEqual([
-        'ANNULLATO',
-        'SORGENTE_ALTERATA',
-        'E_PROVA',
-      ])
-      // E' terminale: da ANNULLATO non si esce.
-      expect(await errore(aggiornaStato(ok.id, 'DA_VERSARE'))).toMatch(
-        /transizione di stato non ammessa/
-      )
     })
 
     it('ANNULLATO libera la chiave: la catena riparte con la versione successiva e il predecessore ANNULLATO', async () => {

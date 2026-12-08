@@ -51,7 +51,7 @@ export class AnnullaPacchettoDto {
   @ApiProperty({
     enum: ['MANUALE', 'SORGENTE_ALTERATA'],
     description:
-      'MANUALE da DA_VERSARE; SORGENTE_ALTERATA da ERRORE_VERSAMENTO (solo se l ultimo errore e` SORGENTE_ALTERATA). Gli altri motivi sono automatici',
+      'MANUALE da DA_VERSARE; SORGENTE_ALTERATA da RIFIUTATO o ERRORE_VERSAMENTO (solo se il controllo delle impronte conferma la sorgente alterata, altrimenti 409 SORGENTE_INTEGRA). Gli altri motivi sono automatici',
   })
   @IsIn(['MANUALE', 'SORGENTE_ALTERATA'])
   motivo: 'MANUALE' | 'SORGENTE_ALTERATA'

@@ -125,11 +125,11 @@ export class PacchettiConservazioneController {
   @Roles(...RUOLI_AMMINISTRATORI)
   @ApiOperation({
     summary:
-      'Annulla a mano un pacchetto DA_VERSARE (motivo MANUALE) o in ERRORE_VERSAMENTO per sorgente alterata (motivo SORGENTE_ALTERATA)',
+      'Annulla a mano un pacchetto DA_VERSARE (motivo MANUALE) o RIFIUTATO/ERRORE_VERSAMENTO con sorgente alterata (motivo SORGENTE_ALTERATA)',
   })
   @ApiResponse({
     status: 409,
-    description: 'NON_ANNULLABILE, MOTIVO_NON_AMMESSO o OPERAZIONE_CONCORRENTE',
+    description: 'NON_ANNULLABILE, MOTIVO_NON_AMMESSO, SORGENTE_INTEGRA o OPERAZIONE_CONCORRENTE',
   })
   async annulla(@Req() req: any, @Param() p: PacchettoParamDto, @Body() dto: AnnullaPacchettoDto) {
     const tenantId = await this.con(req, RUOLI_AMMINISTRATIVI)

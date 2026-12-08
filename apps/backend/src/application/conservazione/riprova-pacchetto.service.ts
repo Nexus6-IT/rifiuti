@@ -12,9 +12,9 @@
  *   Dopo un `RIFIUTATO` la preparazione (C5) non crea mai una versione nuova: nasce solo da qui.
  *   Una sola transazione: configurazione `FOR SHARE` (come C5: la PUT di C4 aspetta) e pacchetto `FOR UPDATE`,
  *   cosi' due «Riprova» insieme producono una sola versione nuova (la seconda trova il successore e risponde 409).
- * - Annulla: da `DA_VERSARE` a `ANNULLATO` con motivo `MANUALE` (D5); da `ERRORE_VERSAMENTO` (B1 di C8) solo con
- *   motivo `SORGENTE_ALTERATA` e solo se l'ultimo errore e' `SORGENTE_ALTERATA`: libera la chiave, la preparazione (C5)
- *   crea la versione successiva da dati correnti. Evento `ANNULLATO` con l'utente in entrambi i casi.
+ * - Annulla: da `DA_VERSARE` a `ANNULLATO` con motivo `MANUALE` (D5); da `RIFIUTATO` o `ERRORE_VERSAMENTO` (B1 di C8)
+ *   solo con motivo `SORGENTE_ALTERATA` e solo se il controllo delle impronte conferma la sorgente alterata: libera la
+ *   chiave, la preparazione (C5) crea la versione successiva da dati correnti. Evento `ANNULLATO` con l'utente.
  *
  * Nei log nulla: la cronologia degli eventi e' la traccia di audit.
  */
@@ -30,7 +30,7 @@ import { Prisma } from '@prisma/client'
 import type { StatoPacchetto, TipoDocumentoConservazione } from '../../domain/conservazione/codici'
 import { MetadatoMancanteError } from '../../domain/conservazione/metadati'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
-import { impostaTimeoutLock, OPZIONI_TRANSAZIONE_SCRITTURA } from '../listino/lock-listino'
+import { impostaTimeoutLock } from '../listino/lock-listino'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import {
   NomeFileDuplicatoError,
@@ -171,9 +171,13 @@ export class RiprovaPacchettoService {
             }
             throw errore
           }
-          const [titolare] = await tx.$queryRaw<
-            { partita_iva: string; codice_fiscale: string | null }[]
-          >`SELECT partita_iva, codice_fiscale FROM tenants WHERE id = ${tenantId}::uuid`
+          const azienda = await tx.tenant.findUnique({
+            where: { id: tenantId },
+            select: { partitaIva: true, codiceFiscale: true },
+          })
+          const titolare = azienda
+            ? { partita_iva: azienda.partitaIva, codice_fiscale: azienda.codiceFiscale }
+            : undefined
           if (!titolare) throw nonTrovato()
 
           // Stessa selezione e stesso costruttore della preparazione (C5): data di inizio, periodo del registro,
@@ -263,10 +267,13 @@ export class RiprovaPacchettoService {
   /**
    * Annulla a mano un pacchetto (D5 e B1 di C8).
    * - `DA_VERSARE` con motivo `MANUALE`;
-   * - `ERRORE_VERSAMENTO` con motivo `SORGENTE_ALTERATA`, solo se l'ultimo errore e' `SORGENTE_ALTERATA` (la chiave
-   *   bloccata da una sorgente manomessa si scioglie cosi', con l'evento e l'utente a prova).
+   * - `RIFIUTATO` o `ERRORE_VERSAMENTO` (qualunque ultimo errore) con motivo `SORGENTE_ALTERATA`, ma solo se il
+   *   controllo delle impronte conferma che una sorgente e' alterata o sparita (stesso controllo di «Riprova»): la
+   *   chiave bloccata da una sorgente manomessa si scioglie cosi', con evento e utente a prova. Con la sorgente
+   *   integra: 409 `SORGENTE_INTEGRA` (si usa «Riprova»).
    * Ogni altro stato: 409 `NON_ANNULLABILE`; stato giusto ma motivo sbagliato: 409 `MOTIVO_NON_AMMESSO`; motivo fuori
-   * dai due: 400. La condizione sullo stato sta anche nell'UPDATE: contro una prenotazione del job decide il DB.
+   * dai due: 400. La condizione sullo stato sta anche nell'UPDATE e la riga e' bloccata `FOR UPDATE`: contro una
+   * prenotazione del job decide il DB.
    */
   async annulla(
     tenantId: string,
@@ -286,27 +293,45 @@ export class RiprovaPacchettoService {
       this.prisma
         .$transaction(async tx => {
           await impostaTimeoutLock(tx)
-          const [riga] = await tx.$queryRaw<{ stato: string; errore: string | null }[]>`
-            SELECT stato::text AS stato, ultimo_errore_codice AS errore
+          const [riga] = await tx.$queryRaw<{ stato: string }[]>`
+            SELECT stato::text AS stato
             FROM pacchetti_conservazione
             WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
             FOR UPDATE`
           if (!riga) throw nonTrovato()
-          const daErrore = riga.stato === 'ERRORE_VERSAMENTO' && riga.errore === 'SORGENTE_ALTERATA'
-          if (riga.stato !== 'DA_VERSARE' && !daErrore) {
+          const daSorgente = riga.stato === 'ERRORE_VERSAMENTO' || riga.stato === 'RIFIUTATO'
+          if (riga.stato !== 'DA_VERSARE' && !daSorgente) {
             throw conflitto(
               'NON_ANNULLABILE',
-              'Si annulla solo un pacchetto ancora da versare, o in errore per una sorgente alterata.'
+              'Si annulla solo un pacchetto ancora da versare, o rifiutato o in errore per una sorgente alterata.'
             )
           }
-          const motivoAtteso: MotivoAnnullamentoManuale = daErrore ? 'SORGENTE_ALTERATA' : 'MANUALE'
+          const motivoAtteso: MotivoAnnullamentoManuale = daSorgente
+            ? 'SORGENTE_ALTERATA'
+            : 'MANUALE'
           if (motivo !== motivoAtteso) {
             throw conflitto(
               'MOTIVO_NON_AMMESSO',
-              daErrore
-                ? 'Un pacchetto in errore per sorgente alterata si annulla con il motivo SORGENTE_ALTERATA.'
+              daSorgente
+                ? 'Un pacchetto rifiutato o in errore si annulla con il motivo SORGENTE_ALTERATA.'
                 : 'Un pacchetto da versare si annulla con il motivo MANUALE.'
             )
+          }
+          if (daSorgente) {
+            // La prova: i byte delle sorgenti non coincidono piu' con le impronte del pacchetto (o sono spariti).
+            let alterata = false
+            try {
+              await ricostruisciDocumenti(tx, tenantId, id)
+            } catch (errore) {
+              if (!(errore instanceof SorgenteAlteraError)) throw errore
+              alterata = true
+            }
+            if (!alterata) {
+              throw conflitto(
+                'SORGENTE_INTEGRA',
+                'Le sorgenti coincidono con il pacchetto: non c`e` nulla da sciogliere, si usa Riprova.'
+              )
+            }
           }
           const statoDa = riga.stato
           const annullati = await tx.$queryRaw<{ id: string }[]>`
@@ -325,7 +350,7 @@ export class RiprovaPacchettoService {
                     'ANNULLATO'::stato_pacchetto_conservazione, ${motivo},
                     ${nota && nota !== '' ? nota : 'Annullato a mano'}, ${utenteId}::uuid)`
           return { id, stato: 'ANNULLATO' as const, motivoAnnullamento: motivo }
-        }, OPZIONI_TRANSAZIONE_SCRITTURA)
+        }, OPZIONI_TRANSAZIONE_RIPROVA)
         .catch(errore => this.traduci(errore))
     )
   }

@@ -328,6 +328,95 @@ describe('RiconciliaVersamentiService — Postgres reale, ruolo wasteflow_app, c
     })
   })
 
+  describe('rapporto: differenze, tetto di durata e ABA (finding bassi della review)', () => {
+    const rapportoCon = (impronte: Record<string, string>) =>
+      ({
+        tipo: 'PRESO_IN_CARICO',
+        rapporto: {
+          file: Buffer.from('<rapporto/>'),
+          tipoMime: 'application/xml',
+          firmato: false,
+          impronte,
+          presoInCaricoIl: T0,
+        },
+      }) as const
+    const nomiFile = async (id: string) =>
+      (
+        await owner.$queryRawUnsafe<{ nome_file: string; sha256: string }[]>(
+          `SELECT nome_file, sha256 FROM documenti_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY ordine`,
+          id
+        )
+      ).map(d => [d.nome_file, d.sha256] as const)
+
+    it('documento MANCANTE nel rapporto: CONSERVATO con rapporto_corrisponde=false e MANCANTE:<nome> nell evento', async () => {
+      const { tenantId, ids } = await versato()
+      const [[nome]] = await nomiFile(ids[0])
+      jest.spyOn(fake, 'stato').mockResolvedValue(rapportoCon({}))
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({
+        conservati: 1,
+        nonCorrispondenti: 1,
+      })
+      expect(await leggi(ids[0])).toMatchObject({
+        stato: 'CONSERVATO',
+        rapporto_corrisponde: false,
+      })
+      const ev = (await eventi(ids[0])).find(e => e.tipo === 'RAPPORTO_NON_CORRISPONDENTE')
+      expect(ev?.msg).toBe(`MANCANTE:${nome}`)
+    })
+
+    it('documento IN_PIU nel rapporto: il nome file del conservatore e ripulito (email, numeri di 11 cifre) e troncato nell evento', async () => {
+      const { tenantId, ids } = await versato()
+      const attesi = Object.fromEntries(await nomiFile(ids[0]))
+      const sporco = `mario.rossi@example.com_12345678901_${'x'.repeat(300)}.xml`
+      jest
+        .spyOn(fake, 'stato')
+        .mockResolvedValue(rapportoCon({ ...attesi, [sporco]: 'a'.repeat(64) }))
+      await riconcilio(tenantId, dopo(1))
+      const ev = (await eventi(ids[0])).find(e => e.tipo === 'RAPPORTO_NON_CORRISPONDENTE')
+      expect(ev?.msg).toMatch(/^IN_PIU:/)
+      expect(ev?.msg).not.toContain('example.com')
+      expect(ev?.msg).not.toContain('12345678901')
+      expect((ev?.msg ?? '').length).toBeLessThanOrEqual(130)
+    })
+
+    it('tetto di durata: stato() appeso oltre il timeout = errore contato, il pacchetto resta VERSATO', async () => {
+      const { tenantId, ids } = await versato()
+      riconcilia.timeoutConservatoreMs = 20
+      jest.spyOn(fake, 'stato').mockImplementation(() => new Promise(() => undefined))
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ errori: 1, conservati: 0 })
+      expect((await leggi(ids[0])).stato).toBe('VERSATO')
+    })
+
+    it('tetto di durata: cerca() appesa oltre il timeout = errore contato, il pacchetto resta INCERTO', async () => {
+      const { tenantId, ids } = await scenario('ARCH-4')
+      await versa(tenantId)
+      riconcilia.timeoutConservatoreMs = 20
+      jest.spyOn(fake, 'cerca').mockImplementation(() => new Promise(() => undefined))
+      expect(await riconcilio(tenantId, dopo(11))).toMatchObject({ errori: 1, nonTrovati: 0 })
+      expect((await leggi(ids[0])).stato).toBe('INCERTO')
+    })
+
+    it('ABA su INCERTO: se mentre cerca() risponde il pacchetto fa INCERTO -> DA_VERSARE -> IN_VERSAMENTO -> INCERTO, l esito vecchio non si scrive', async () => {
+      const { tenantId, ids } = await scenario('ARCH-4')
+      await versa(tenantId)
+      jest.spyOn(fake, 'cerca').mockImplementation(async () => {
+        for (const stato of ['DA_VERSARE', 'IN_VERSAMENTO', 'INCERTO']) {
+          await owner.$executeRawUnsafe(
+            `UPDATE pacchetti_conservazione SET stato = $2::stato_pacchetto_conservazione,
+               prenotato_il = CASE WHEN $2 = 'IN_VERSAMENTO' THEN now() ELSE prenotato_il END,
+               versione_riga = versione_riga + 1, updated_at = now() WHERE id = $1::uuid`,
+            ids[0],
+            stato
+          )
+        }
+        return null
+      })
+      expect(await riconcilio(tenantId, dopo(11))).toMatchObject({ nonTrovati: 0, errori: 0 })
+      expect((await leggi(ids[0])).stato).toBe('INCERTO')
+      expect(await tipiEventi(ids[0])).not.toContain('NON_TROVATO')
+    })
+  })
+
   describe('INCERTO: cerca() e margine di sicurezza', () => {
     it('trovato (archivio …3): INCERTO -> VERSATO con id_versamento e evento TROVATO; poi il rapporto lo porta a CONSERVATO', async () => {
       const { tenantId, ids } = await scenario('ARCH-3')

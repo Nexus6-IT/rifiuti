@@ -102,6 +102,8 @@ interface RigaPacchettoRemoto {
   id_archivio: string
   id_versamento: string | null
   indice_sha256: string
+  /** Letta con la riga: gli UPDATE di esito la ricontrollano (ABA: la riga puo' aver fatto un giro intero nel frattempo). */
+  versione_riga: number
 }
 
 interface RigaImpronta {
@@ -127,7 +129,8 @@ function rapportoValido(r: RapportoVersamento | undefined | null): r is Rapporto
 
 /** Elenco delle differenze per l'evento: solo tipo e nome file, mai impronte o contenuti; al massimo 500 caratteri. */
 function descriviDifferenze(differenze: readonly DifferenzaImpronta[]): string {
-  const voci = differenze.map(d => `${d.tipo}:${d.nomeFile}`)
+  // Il nome file di un documento IN_PIU e' testo del conservatore: mascherato e corto, come ogni suo messaggio.
+  const voci = differenze.map(d => `${d.tipo}:${mascheraDatiPersonali(d.nomeFile).slice(0, 120)}`)
   let testo = ''
   let inclusi = 0
   for (const voce of voci) {
@@ -243,7 +246,8 @@ export class RiconciliaVersamentiService {
       tenantId,
       async () =>
         await this.prisma.$queryRaw<RigaPacchettoRemoto[]>`
-          SELECT id::text AS id, conservatore, ambiente, id_archivio, id_versamento, indice_sha256
+          SELECT id::text AS id, conservatore, ambiente, id_archivio, id_versamento, indice_sha256,
+                 versione_riga::int AS versione_riga
           FROM pacchetti_conservazione
           WHERE tenant_id = ${tenantId}::uuid AND stato = 'VERSATO'
             AND (prossimo_tentativo_il IS NULL OR prossimo_tentativo_il <= ${ora}::timestamptz)
@@ -324,7 +328,7 @@ export class RiconciliaVersamentiService {
           !Number.isNaN(rapporto.presoInCaricoIl.getTime())
             ? rapporto.presoInCaricoIl
             : ora
-        const scritto = await this.scriviRapporto(tenantId, p.id, rapporto, presoIl, ora, valutato)
+        const scritto = await this.scriviRapporto(tenantId, p, rapporto, presoIl, ora, valutato)
         if (scritto) {
           esito.conservati++
           if (!valutato.rapportoCorrisponde) esito.nonCorrispondenti++
@@ -339,7 +343,7 @@ export class RiconciliaVersamentiService {
         )
         const scritto = await this.rifiuta(
           tenantId,
-          p.id,
+          p,
           codice === '' ? 'RIFIUTATO_DAL_CONSERVATORE' : codice,
           messaggio,
           ora
@@ -355,7 +359,7 @@ export class RiconciliaVersamentiService {
   /** `VERSATO` -> `CONSERVATO` con il rapporto e gli eventi, in un solo statement condizionato allo stato. */
   private async scriviRapporto(
     tenantId: string,
-    id: string,
+    p: RigaPacchettoRemoto,
     rapporto: RapportoVersamento,
     presoIl: Date,
     ora: Date,
@@ -373,7 +377,8 @@ export class RiconciliaVersamentiService {
                 preso_in_carico_il = ${presoIl}::timestamptz, rapporto_ricevuto_il = ${ora}::timestamptz,
                 rapporto_corrisponde = ${valutato.rapportoCorrisponde}, prossimo_tentativo_il = NULL,
                 versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
-            WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'VERSATO'
+            WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'VERSATO'
+              AND versione_riga = ${p.versione_riga}::int
             RETURNING id)
           INSERT INTO eventi_pacchetto_conservazione
             (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, creato_il)
@@ -392,7 +397,7 @@ export class RiconciliaVersamentiService {
 
   private async rifiuta(
     tenantId: string,
-    id: string,
+    p: RigaPacchettoRemoto,
     codice: string,
     messaggio: string,
     ora: Date
@@ -405,7 +410,8 @@ export class RiconciliaVersamentiService {
             UPDATE pacchetti_conservazione
             SET stato = 'RIFIUTATO', ultimo_errore_codice = ${codice}, ultimo_errore_messaggio = ${messaggio},
                 prossimo_tentativo_il = NULL, versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
-            WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'VERSATO'
+            WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'VERSATO'
+              AND versione_riga = ${p.versione_riga}::int
             RETURNING id)
           INSERT INTO eventi_pacchetto_conservazione
             (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio)
@@ -442,7 +448,8 @@ export class RiconciliaVersamentiService {
       tenantId,
       async () =>
         await this.prisma.$queryRaw<RigaPacchettoRemoto[]>`
-          SELECT id::text AS id, conservatore, ambiente, id_archivio, id_versamento, indice_sha256
+          SELECT id::text AS id, conservatore, ambiente, id_archivio, id_versamento, indice_sha256,
+                 versione_riga::int AS versione_riga
           FROM pacchetti_conservazione
           WHERE tenant_id = ${tenantId}::uuid AND stato = 'INCERTO'
             AND GREATEST(prenotato_il, updated_at) <= ${soglia}::timestamptz
@@ -461,14 +468,14 @@ export class RiconciliaVersamentiService {
         )
         const adesso = quando()
         if (trovato === null) {
-          if (await this.nonTrovato(tenantId, p.id, adesso)) esito.nonTrovati++
+          if (await this.nonTrovato(tenantId, p, adesso)) esito.nonTrovati++
           continue
         }
         const id = comeTesto(trovato?.idVersamento).trim()
         if (id === '' || id.length > LUNGHEZZA_MASSIMA_ID_VERSAMENTO) {
           throw new Error('id_versamento inutilizzabile')
         }
-        if (await this.trovato(tenantId, p.id, id, adesso)) esito.trovati++
+        if (await this.trovato(tenantId, p, id, adesso)) esito.trovati++
       } catch (e) {
         esito.errori++
         this.logger.error(
@@ -484,7 +491,7 @@ export class RiconciliaVersamentiService {
   /** `INCERTO` -> `VERSATO`: l'errore dell'incertezza non vale piu', resta nell'evento `INCERTO` della cronologia. */
   private async trovato(
     tenantId: string,
-    id: string,
+    p: RigaPacchettoRemoto,
     idVersamento: string,
     ora: Date
   ): Promise<boolean> {
@@ -497,7 +504,8 @@ export class RiconciliaVersamentiService {
             SET stato = 'VERSATO', id_versamento = ${idVersamento}, ultimo_errore_codice = NULL,
                 ultimo_errore_messaggio = NULL, prossimo_tentativo_il = NULL,
                 versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
-            WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'INCERTO'
+            WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'INCERTO'
+              AND versione_riga = ${p.versione_riga}::int
             RETURNING id)
           INSERT INTO eventi_pacchetto_conservazione
             (tenant_id, pacchetto_id, tipo, stato_da, stato_a, messaggio)
@@ -509,7 +517,7 @@ export class RiconciliaVersamentiService {
   }
 
   /** `INCERTO` -> `DA_VERSARE`: il conservatore non ha nulla, il versamento riparte con la stessa chiave. */
-  private async nonTrovato(tenantId: string, id: string, ora: Date): Promise<boolean> {
+  private async nonTrovato(tenantId: string, p: RigaPacchettoRemoto, ora: Date): Promise<boolean> {
     const scritti = await nelContestoTenant(
       tenantId,
       async () =>
@@ -518,7 +526,8 @@ export class RiconciliaVersamentiService {
             UPDATE pacchetti_conservazione
             SET stato = 'DA_VERSARE', prossimo_tentativo_il = NULL,
                 versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
-            WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'INCERTO'
+            WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'INCERTO'
+              AND versione_riga = ${p.versione_riga}::int
             RETURNING id)
           INSERT INTO eventi_pacchetto_conservazione
             (tenant_id, pacchetto_id, tipo, stato_da, stato_a, messaggio)

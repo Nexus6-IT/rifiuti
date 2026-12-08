@@ -176,12 +176,12 @@ export const STATI_PACCHETTO = [
 ] as const
 export type StatoPacchetto = (typeof STATI_PACCHETTO)[number]
 
-/** Stati da cui non si esce: si rifà un pacchetto nuovo (versione successiva). Unica eccezione (B1): ERRORE_VERSAMENTO -> ANNULLATO. */
+/** Stati da cui non si esce: si rifà un pacchetto nuovo (versione successiva). Eccezioni (B1): ERRORE_VERSAMENTO e RIFIUTATO -> ANNULLATO. */
 export const STATI_TERMINALI: readonly StatoPacchetto[] = ['CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO']
 
 /**
  * Perché un pacchetto è stato annullato (D5, B1 di C8). Obbligatorio con ANNULLATO, vuoto altrimenti.
- * Da DA_VERSARE valgono tutti tranne SORGENTE_ALTERATA; da ERRORE_VERSAMENTO vale solo SORGENTE_ALTERATA.
+ * Da DA_VERSARE valgono tutti tranne SORGENTE_ALTERATA; da ERRORE_VERSAMENTO e RIFIUTATO vale solo SORGENTE_ALTERATA.
  */
 export const MOTIVI_ANNULLAMENTO = [
   'CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'CAMBIO_CLASSE', 'MANUALE',
@@ -256,13 +256,14 @@ stateDiagram-v2
   VERSATO --> RIFIUTATO: stato() RIFIUTATO
   RIFIUTATO --> [*]: «Riprova» = pacchetto nuovo, versione + 1
   ERRORE_VERSAMENTO --> [*]: «Riprova» = pacchetto nuovo, versione + 1
-  ERRORE_VERSAMENTO --> ANNULLATO: ADMIN a mano, solo dopo SORGENTE_ALTERATA (B1)
+  ERRORE_VERSAMENTO --> ANNULLATO: ADMIN a mano, sorgente alterata (B1)
+  RIFIUTATO --> ANNULLATO: ADMIN a mano, sorgente alterata (B1)
   DA_VERSARE --> ANNULLATO: FIR superato da uno più recente (SORGENTE_SUPERATA, riconciliazione)
   ANNULLATO --> [*]: la preparazione crea la versione successiva, che sostituisce l'annullato
   CONSERVATO --> [*]
 ```
 
-- **`ANNULLATO` (D5, esteso da B1)**: unica uscita da `DA_VERSARE` oltre alla prenotazione (un pacchetto già prenotato o versato non si annulla); **eccezione B1 (C8, decisa da Graziano)**: anche da `ERRORE_VERSAMENTO`, solo ADMIN, solo col motivo `SORGENTE_ALTERATA` e solo se l'ultimo errore è `SORGENTE_ALTERATA`, con evento `ANNULLATO` e utente (trigger: quel motivo solo da `ERRORE_VERSAMENTO`, e da lì solo quello). Libera la chiave: la preparazione (C5) crea la versione successiva ricostruita dai dati correnti **se la sorgente supera i suoi controlli** (un xFIR il cui contenuto non coincide più con la sua impronta salvata viene saltato con `SHA_NON_CORRISPONDE`: nessuna versione nuova finché la sorgente non torna coerente). Terminale, non occupa la chiave naturale. Il pacchetto che lo segue ha la **versione successiva** (pred + 1) con `sostituisce_id` = l'annullato (la v1 non si rifà: resta l'unico `(chiave, versione)` e ogni versione > 1 ha un predecessore); lo crea la preparazione (C5), non «Riprova». Chi lo innesca: **automaticamente** a ogni cambio di configurazione che invalida i pacchetti in attesa (PUT di C4: ambiente → `CAMBIO_AMBIENTE`, conservatore → `CAMBIO_CONSERVATORE`, archivio → `CAMBIO_ARCHIVIO`, tipo tolto da `tipi_attivi` → `TIPO_DISATTIVATO`, classe documentale cambiata → `CAMBIO_CLASSE`, solo per i pacchetti del tipo la cui classe è cambiata: l'indice immutabile porta la classe vecchia) nella stessa transazione del PUT; **a mano** solo ADMIN (`MANUALE`); **dalla riconciliazione** (C8) un FIR `DA_VERSARE` superato da un pacchetto più recente dello stesso formulario e ambiente (`SORGENTE_SUPERATA`, B5 di C6). Ogni annullamento scrive l'evento `ANNULLATO` (`codice` = motivo, `utente_id` se manuale). **Escluso dagli avvisi** (C9) e dalla sonda: non è un guasto.
+- **`ANNULLATO` (D5, esteso da B1)**: unica uscita da `DA_VERSARE` oltre alla prenotazione (un pacchetto già prenotato o versato non si annulla); **eccezione B1 (C8, decisa da Graziano)**: anche da `ERRORE_VERSAMENTO` (qualunque ultimo errore) e da `RIFIUTATO`, solo ADMIN, solo col motivo `SORGENTE_ALTERATA` e solo se il controllo delle impronte (lo stesso di «Riprova», rieseguito da `annulla`) conferma la sorgente alterata o sparita (altrimenti 409 `SORGENTE_INTEGRA`), con evento `ANNULLATO` e utente. Il trigger fissa stati e motivo (quel motivo solo da quei due stati, e da lì solo quello): non può leggere i byte delle sorgenti, quindi la prova sta nel service. Libera la chiave: la preparazione (C5) crea la versione successiva ricostruita dai dati correnti **se la sorgente supera i suoi controlli** (un xFIR il cui contenuto non coincide più con la sua impronta salvata viene saltato con `SHA_NON_CORRISPONDE`: nessuna versione nuova finché la sorgente non torna coerente). Terminale, non occupa la chiave naturale. Il pacchetto che lo segue ha la **versione successiva** (pred + 1) con `sostituisce_id` = l'annullato (la v1 non si rifà: resta l'unico `(chiave, versione)` e ogni versione > 1 ha un predecessore); lo crea la preparazione (C5), non «Riprova». Chi lo innesca: **automaticamente** a ogni cambio di configurazione che invalida i pacchetti in attesa (PUT di C4: ambiente → `CAMBIO_AMBIENTE`, conservatore → `CAMBIO_CONSERVATORE`, archivio → `CAMBIO_ARCHIVIO`, tipo tolto da `tipi_attivi` → `TIPO_DISATTIVATO`, classe documentale cambiata → `CAMBIO_CLASSE`, solo per i pacchetti del tipo la cui classe è cambiata: l'indice immutabile porta la classe vecchia) nella stessa transazione del PUT; **a mano** solo ADMIN (`MANUALE`); **dalla riconciliazione** (C8) un FIR `DA_VERSARE` superato da un pacchetto più recente dello stesso formulario e ambiente (`SORGENTE_SUPERATA`, B5 di C6). Ogni annullamento scrive l'evento `ANNULLATO` (`codice` = motivo, `utente_id` se manuale). **Escluso dagli avvisi** (C9) e dalla sonda: non è un guasto.
 - **Funzione pura `transizioneAmmessa(da, a)`** con la stessa tabella del trigger. Il test del dominio e quello Postgres usano lo stesso elenco di coppie, scritto una volta nel dominio e copiato nel test Postgres (il trigger SQL non può importare TypeScript).
 - **Rapporto non corrispondente**: se le impronte del rapporto non coincidono con quelle dell'indice (documento mancante, sha diverso, documento in più), il pacchetto va comunque in `CONSERVATO` con `rapporto_corrisponde = false`, evento `RAPPORTO_NON_CORRISPONDENTE` e avviso agli ADMIN. Non si riversa da soli: il conservatore ha preso in carico qualcosa, e decide il responsabile della conservazione.
 - **Backoff**: 1, 5, 15, 60, 240 minuti; al massimo 5 tentativi; `ritentaDopoMs` del conservatore vince se più lungo.
@@ -354,7 +355,7 @@ sequenceDiagram
 | `GET /conservazione/pacchetti/:id/indice` | lettura | C7 | Download dell'indice XML. |
 | `GET /conservazione/pacchetti/:id/rapporto` | lettura | C7 | Download del rapporto, 404 se assente. |
 | `POST /conservazione/pacchetti/:id/riprova` | ADMIN | C7 | §4.7. |
-| `POST /conservazione/pacchetti/:id/annulla` | ADMIN | C7, B1 in C8 | `{ motivo: 'MANUALE' \| 'SORGENTE_ALTERATA', nota? }`; `MANUALE` solo da `DA_VERSARE`, `SORGENTE_ALTERATA` solo da `ERRORE_VERSAMENTO` quando l'ultimo errore è `SORGENTE_ALTERATA` (§4.4), evento `ANNULLATO` con utente. 400 per ogni altro motivo, 409 `MOTIVO_NON_AMMESSO` (stato giusto, motivo sbagliato) o `NON_ANNULLABILE` (ogni altro stato o altro errore). |
+| `POST /conservazione/pacchetti/:id/annulla` | ADMIN | C7, B1 in C8 | `{ motivo: 'MANUALE' \| 'SORGENTE_ALTERATA', nota? }`; `MANUALE` solo da `DA_VERSARE`, `SORGENTE_ALTERATA` solo da `RIFIUTATO` o `ERRORE_VERSAMENTO` e solo se le impronte confermano la sorgente alterata (§4.4), evento `ANNULLATO` con utente. 400 per ogni altro motivo, 409 `MOTIVO_NON_AMMESSO` (stato giusto, motivo sbagliato) o `NON_ANNULLABILE` (ogni altro stato o altro errore). |
 | `GET /conservazione/riepilogo` | lettura | C7 | Conteggi per stato e tipo, prossima scadenza del registro. |
 
 ### 4.9 Avvisi e sonda
@@ -533,7 +534,8 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
 
 ### C8 — Riconciliazione e rapporto di versamento (onda 4, M)
 - **File:** nuovi `apps/backend/src/application/conservazione/riconcilia-versamenti.service.ts` (+ spec Postgres), `apps/backend/src/infrastructure/jobs/conservazione-riconciliazione.job.ts` (+ spec). Modificato: `apps/backend/src/api/conservazione/conservazione-versamento.module.ts`.
-- **Migration:** nessuna nuova: B1 modifica **sul posto** quella di C1 `20261208100000_conservazione_pacchetti` (non applicata altrove): CHECK dei motivi (+ `SORGENTE_ALTERATA`, `SORGENTE_SUPERATA`) e trigger di transizione (+ `ERRORE_VERSAMENTO → ANNULLATO` con i vincoli sui motivi); il commento di rollback è aggiornato.
+- **Migration:** nessuna nuova: B1 modifica **sul posto** quella di C1 `20261208100000_conservazione_pacchetti` (non applicata altrove): CHECK dei motivi (+ `SORGENTE_ALTERATA`, `SORGENTE_SUPERATA`) e trigger di transizione (+ `ERRORE_VERSAMENTO → ANNULLATO` e `RIFIUTATO → ANNULLATO` con i vincoli sui motivi); il commento di rollback è aggiornato.
+- **Job per ogni azienda con VERSATO o INCERTO (M4):** la riconciliazione gira anche senza modulo o abbonamento operativo (come `rentri-trasmissioni-sospese.job.ts`): non invia nulla di nuovo, raccoglie il rapporto e risolve gli incerti.
 - **Altri file (B1 e riconciliazione):** `domain/conservazione/{codici,stati}.ts` (+ spec), spec Postgres dello schema C1, `riprova-pacchetto.service.ts` + `pacchetti-conservazione.controller.ts` + DTO (annulla da `ERRORE_VERSAMENTO`), `infrastructure/persistence/punti-di-sistema.spec.ts` (una riga per il nuovo job).
 - **Test (TDD):**
   - `VERSATO` + `IN_ELABORAZIONE` → resta `VERSATO`; + `PRESO_IN_CARICO` → `CONSERVATO` con byte e sha del rapporto, `preso_in_carico_il`, `rapporto_corrisponde = true`, evento `RAPPORTO_RICEVUTO`;
@@ -544,7 +546,7 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
   - job: stesso schema di C6 (Proxy, una query per il modulo, errori isolati).
   - **Margine (R2-B2 di C6):** `INCERTO` dopo `TIMEOUT_VERSAMENTO` (o stallo) → niente `cerca()` prima di 10 minuti dall'ultimo tentativo (`MARGINE_INCERTO_MS`, il più recente fra prenotazione e passaggio a `INCERTO`).
   - **FIR superato (B5 di C6):** un FIR `DA_VERSARE` con un pacchetto più recente dello stesso formulario e ambiente (stato diverso da `ANNULLATO`) → `ANNULLATO` con motivo `SORGENTE_SUPERATA` ed evento; REGISTRO/FATTURA, FIR già prenotati e pacchetti di altri ambienti non si toccano.
-  - **B1:** `annulla` da `ERRORE_VERSAMENTO` solo con `SORGENTE_ALTERATA` e solo se l'ultimo errore lo è; poi la preparazione crea la versione successiva con `sostituisce_id`; schema Postgres: coppia ammessa e vincoli sui motivi.
+  - **B1:** `annulla` da `RIFIUTATO` o `ERRORE_VERSAMENTO` solo con `SORGENTE_ALTERATA` e solo con sorgente realmente alterata (409 `SORGENTE_INTEGRA` altrimenti); poi la preparazione crea la versione successiva con `sostituisce_id`; schema Postgres: coppia ammessa e vincoli sui motivi.
 - **Fatto quando:** CI verde; con il fake il percorso `DA_VERSARE → CONSERVATO` passa in un test Postgres unico (preparazione, versamento, riconciliazione).
 - **B1 (da C7, deciso da Graziano): uscita da `ERRORE_VERSAMENTO` dopo `SORGENTE_ALTERATA`** = `ANNULLATO` esteso (vedi §4.4, §4.8). «Riprova» resta 409 (le sorgenti sono immutabili, quindi il caso indica una manomissione); l'ADMIN annulla con motivo `SORGENTE_ALTERATA`, la chiave si libera e la preparazione ricostruisce dai dati correnti.
 - **Review finale opus:** **sì** (stato legale finale, verifica delle impronte).
@@ -594,6 +596,7 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
 4. **Esibizione, restituzione (PdD) e procedura di uscita** dal conservatore.
 5. **Storage a oggetti** per xFIR, rapporti e indici se il volume cresce (ADR 2026-12-04).
 6. Perimetro successivo: contratti, MUD, pesate, fatture passive.
+7. **«Riscarica xFIR da RENTRI»** (pezzo successivo): dopo l'annullamento B1 di un FIR con xFIR alterato la preparazione salta la sorgente (`SHA_NON_CORRISPONDE`, C9 avvisa); l'azione riscarica l'xFIR con il caso d'uso di archiviazione esistente e inserisce una riga NUOVA (le sorgenti sono immutabili): chiave nuova, il vecchio xFIR esce dai candidati.
 
 ## 7. Rischi
 

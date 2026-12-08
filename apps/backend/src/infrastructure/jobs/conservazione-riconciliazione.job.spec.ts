@@ -28,13 +28,20 @@ describe('ConservazioneRiconciliazioneJob', () => {
   let giroAzienda: jest.Mock
   let tenantConModulo: jest.Mock
   let findMany: jest.Mock
+  let conAbbonamento: { id: string }[]
+  let conPacchetti: { id: string }[]
   let job: ConservazioneRiconciliazioneJob
 
   beforeEach(() => {
     delete process.env.CONSERVAZIONE_VERSAMENTI_ATTIVI
     giroAzienda = jest.fn().mockResolvedValue(VUOTO)
     tenantConModulo = jest.fn().mockResolvedValue(new Set(['a', 'c']))
-    findMany = jest.fn().mockResolvedValue([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+    // Due letture: aziende con abbonamento operativo e aziende con pacchetti VERSATO o INCERTO (qualunque modulo).
+    conAbbonamento = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+    conPacchetti = []
+    findMany = jest.fn(async (arg: { where: unknown }) =>
+      JSON.stringify(arg.where).includes('VERSATO') ? conPacchetti : conAbbonamento
+    )
     job = new ConservazioneRiconciliazioneJob(
       { tenant: { findMany } } as never,
       { tenantConModulo } as never,
@@ -56,11 +63,22 @@ describe('ConservazioneRiconciliazioneJob', () => {
 
   it('elabora solo le aziende con configurazione e modulo conservazione, con UNA query sui moduli', async () => {
     await job.eseguiRiconciliazione()
-    expect(findMany).toHaveBeenCalledTimes(1)
+    expect(findMany).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(findMany.mock.calls[0][0].where)).toContain('configurazioneConservazione')
     expect(tenantConModulo).toHaveBeenCalledTimes(1)
     expect(tenantConModulo).toHaveBeenCalledWith(['a', 'b', 'c'], 'conservazione')
     expect(giroAzienda.mock.calls.map(c => c[0])).toEqual(['a', 'c'])
+  })
+
+  it('M4: un azienda SENZA modulo (o senza abbonamento) ma con pacchetti VERSATO o INCERTO si riconcilia lo stesso', async () => {
+    conPacchetti = [{ id: 'b' }, { id: 'd' }]
+    await job.eseguiRiconciliazione()
+    const seconda = JSON.stringify(findMany.mock.calls[1][0].where)
+    expect(seconda).toContain('VERSATO')
+    expect(seconda).toContain('INCERTO')
+    expect(seconda).toContain('configurazioneConservazione')
+    // a, c: col modulo; b e d: con pacchetti avviati, senza modulo; nessun doppione
+    expect(giroAzienda.mock.calls.map(c => c[0]).sort()).toEqual(['a', 'b', 'c', 'd'])
   })
 
   it('un errore su un azienda non ferma le altre, si conta e si segnala', async () => {
@@ -102,6 +120,18 @@ describe('ConservazioneRiconciliazioneJob', () => {
     await expect(job.eseguiRiconciliazione()).resolves.toMatchObject({ aziende: 2 })
   })
 
+  it('un giro che salta pacchetti (altro ambiente, conservatore o archivio) lo scrive nel log', async () => {
+    const { Logger } = await import('@nestjs/common')
+    const righe: string[] = []
+    const spia = jest.spyOn(Logger.prototype, 'log').mockImplementation((...a: unknown[]) => {
+      righe.push(a.map(String).join(' '))
+    })
+    giroAzienda.mockResolvedValue({ ...VUOTO, saltati: 2 })
+    await job.eseguiRiconciliazione()
+    spia.mockRestore()
+    expect(righe.join('\n')).toContain('saltati 2')
+  })
+
   it('nei log solo id e conteggi, mai altri campi dell esito ne messaggi', async () => {
     const { Logger } = await import('@nestjs/common')
     const righe: string[] = []
@@ -115,6 +145,7 @@ describe('ConservazioneRiconciliazioneJob', () => {
     spie.forEach(x => x.mockRestore())
     const testo = righe.join('\n')
     expect(testo).toContain('Riconciliazione conservazione azienda a: conservati 1')
+    expect(testo).toContain('saltati')
     expect(testo).not.toContain('SEGRETO-XYZ')
     expect(testo).not.toContain('<?xml')
   })
