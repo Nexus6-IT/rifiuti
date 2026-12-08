@@ -121,7 +121,7 @@ export function decidiVersione(esistenti: readonly PacchettoEsistente[]): Decisi
   return { azione: 'SALTA', motivo: 'GIA_PREPARATO' }
 }
 
-interface RigaConfigurazione {
+export interface RigaConfigurazione {
   conservatore: CodiceConservatore
   ambiente: AmbienteConservazione
   id_archivio: string
@@ -142,7 +142,7 @@ interface RigaPacchetto {
   created_at: Date
 }
 
-interface PacchettoDaInserire {
+export interface PacchettoDaInserire {
   id: string
   tipo: TipoDocumentoConservazione
   chiave: string
@@ -165,6 +165,188 @@ interface PacchettoDaInserire {
   eventoMessaggio: string | null
 }
 
+/** Costruisce il pacchetto (documenti, metadati, indice) di un candidato: unico punto, usato da preparazione e «Riprova». */
+export function componiPacchetto(
+  tipo: TipoDocumentoConservazione,
+  candidato: PacchettoCandidato,
+  scelta: { rif: RiferimentoSorgente; versione: number; sostituisceId: string | null },
+  correlati: readonly RigaPacchetto[],
+  config: RigaConfigurazione,
+  classi: Record<string, string>,
+  titolare: { partita_iva: string; codice_fiscale: string | null },
+  adesso: Date
+): PacchettoDaInserire {
+  const id = randomUUID()
+  const nomi = new Set<string>()
+  const documenti = candidato.documenti.map((d, i) => {
+    if (nomi.has(d.nomeFile)) throw new NomeFileDuplicatoError(d.nomeFile)
+    nomi.add(d.nomeFile)
+    const sha256 = sha256Hex(d.contenuto)
+    const ordine = i + 1
+    const metadati = costruisciMetadati(tipo, {
+      ...d.metadatiTipo,
+      identificativo: `${id}:${ordine}`,
+      data_documento: d.dataDocumento,
+      tipo_documentale: d.tipoDocumentale,
+      titolare_partita_iva: titolare.partita_iva,
+      // Senza codice fiscale registrato si usa la partita IVA (per le societa' coincidono).
+      titolare_codice_fiscale: titolare.codice_fiscale ?? titolare.partita_iva,
+      impronta_sha256: sha256,
+      formato: d.tipoMime,
+      versione: scelta.versione,
+      tempo_conservazione_anni: terminiConservazioneAnni(tipo),
+      classe_documentale: classi[tipo],
+      responsabile_nome: config.responsabile_nome,
+      responsabile_ruolo: config.responsabile_ruolo,
+    })
+    return {
+      ordine,
+      nomeFile: d.nomeFile,
+      tipoMime: d.tipoMime,
+      sha256,
+      dimensione: d.contenuto.length,
+      metadati,
+      sorgenteTabella: d.sorgenteTabella,
+      sorgenteId: d.sorgenteId,
+    }
+  })
+  const indice = generaIndice({
+    id,
+    tipo,
+    versione: scelta.versione,
+    chiaveNaturale: candidato.chiave,
+    titolare: {
+      partitaIva: titolare.partita_iva,
+      codiceFiscale: titolare.codice_fiscale ?? undefined,
+    },
+    periodo: { da: candidato.periodoDa, a: candidato.periodoA },
+    creatoIl: adesso,
+    documenti: documenti.map(d => ({
+      nomeFile: d.nomeFile,
+      tipoMime: d.tipoMime,
+      dimensione: d.dimensione,
+      sha256: d.sha256,
+      metadati: d.metadati,
+    })),
+  })
+
+  let eventoCodice: string | null = null
+  let eventoMessaggio: string | null = null
+  if (scelta.sostituisceId !== null) {
+    eventoCodice = 'SOSTITUISCE_ANNULLATO'
+    eventoMessaggio = `Sostituisce il pacchetto annullato ${scelta.sostituisceId}`
+  } else if (scelta.rif.prefissoCorrelati) {
+    const precedente = correlati
+      .filter(
+        c =>
+          c.chiave_naturale !== candidato.chiave &&
+          c.chiave_naturale.startsWith(scelta.rif.prefissoCorrelati as string)
+      )
+      .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())[0]
+    if (precedente) {
+      eventoCodice = 'NUOVA_VERSIONE_SORGENTE'
+      eventoMessaggio = `Nuova versione della sorgente; pacchetto precedente ${precedente.id}`
+    }
+  }
+  return {
+    id,
+    tipo,
+    chiave: candidato.chiave,
+    versione: scelta.versione,
+    sostituisceId: scelta.sostituisceId,
+    candidato,
+    indice: indice.xml,
+    indiceSha256: indice.sha256,
+    documenti,
+    eventoCodice,
+    eventoMessaggio,
+  }
+}
+
+/** Tre INSERT in blocco (pacchetti, documenti, eventi CREATO), a prescindere da quanti pacchetti sono. */
+export async function inserisciPacchetti(
+  tx: Tx,
+  tenantId: string,
+  config: RigaConfigurazione,
+  pacchetti: readonly PacchettoDaInserire[],
+  creatoDa: string | null
+): Promise<Set<string>> {
+  const righePacchetti = JSON.stringify(
+    pacchetti.map(p => ({
+      id: p.id,
+      tipo: p.tipo,
+      chiave: p.chiave,
+      versione: p.versione,
+      sostituisce_id: p.sostituisceId,
+      periodo_da: giorno(p.candidato.periodoDa),
+      periodo_a: giorno(p.candidato.periodoA),
+      scadenza: p.candidato.scadenza ? giorno(p.candidato.scadenza) : null,
+      indice_b64: p.indice.toString('base64'),
+      indice_sha256: p.indiceSha256,
+      numero_documenti: p.documenti.length,
+      dimensione_byte: p.documenti.reduce((s, d) => s + d.dimensione, 0),
+    }))
+  )
+  const inseriti = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO pacchetti_conservazione
+      (id, tenant_id, tipo_documento, chiave_naturale, versione, sostituisce_id, conservatore, ambiente,
+       id_archivio, periodo_da, periodo_a, scadenza_versamento, indice, indice_sha256, numero_documenti,
+       dimensione_byte, creato_da, updated_at)
+    SELECT x.id, ${tenantId}::uuid, x.tipo::tipo_documento_conservazione, x.chiave, x.versione,
+           x.sostituisce_id, ${config.conservatore}, ${config.ambiente}, ${config.id_archivio},
+           x.periodo_da, x.periodo_a, x.scadenza, decode(x.indice_b64, 'base64'), x.indice_sha256,
+           x.numero_documenti, x.dimensione_byte, ${creatoDa}::uuid, now()
+    FROM jsonb_to_recordset(${righePacchetti}::jsonb) AS x(
+      id uuid, tipo text, chiave text, versione int, sostituisce_id uuid, periodo_da date, periodo_a date,
+      scadenza date, indice_b64 text, indice_sha256 text, numero_documenti int, dimensione_byte bigint)
+    ON CONFLICT DO NOTHING
+    RETURNING id::text AS id`
+  const ids = inseriti.map(r => r.id)
+  if (ids.length === 0) return new Set()
+
+  const righeDocumenti = JSON.stringify(
+    pacchetti.flatMap(p =>
+      p.documenti.map(d => ({
+        pacchetto_id: p.id,
+        ordine: d.ordine,
+        nome_file: d.nomeFile,
+        tipo_mime: d.tipoMime,
+        sha256: d.sha256,
+        dimensione: d.dimensione,
+        metadati: d.metadati,
+        sorgente_tabella: d.sorgenteTabella,
+        sorgente_id: d.sorgenteId,
+      }))
+    )
+  )
+  await tx.$executeRaw`
+    INSERT INTO documenti_pacchetto_conservazione
+      (tenant_id, pacchetto_id, ordine, nome_file, tipo_mime, sha256, dimensione, metadati, sorgente_tabella,
+       sorgente_id)
+    SELECT ${tenantId}::uuid, x.pacchetto_id, x.ordine, x.nome_file, x.tipo_mime, x.sha256, x.dimensione,
+           x.metadati, x.sorgente_tabella, x.sorgente_id
+    FROM jsonb_to_recordset(${righeDocumenti}::jsonb) AS x(
+      pacchetto_id uuid, ordine int, nome_file text, tipo_mime text, sha256 text, dimensione bigint,
+      metadati jsonb, sorgente_tabella text, sorgente_id uuid)
+    WHERE x.pacchetto_id = ANY(${ids}::uuid[])`
+
+  const righeEventi = JSON.stringify(
+    pacchetti.map(p => ({
+      pacchetto_id: p.id,
+      codice: p.eventoCodice,
+      messaggio: p.eventoMessaggio,
+    }))
+  )
+  await tx.$executeRaw`
+    INSERT INTO eventi_pacchetto_conservazione
+      (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, utente_id)
+    SELECT ${tenantId}::uuid, x.pacchetto_id, 'CREATO', NULL, 'DA_VERSARE'::stato_pacchetto_conservazione,
+           x.codice, x.messaggio, ${creatoDa}::uuid
+    FROM jsonb_to_recordset(${righeEventi}::jsonb) AS x(pacchetto_id uuid, codice text, messaggio text)
+    WHERE x.pacchetto_id = ANY(${ids}::uuid[])`
+  return new Set(ids)
+}
+
 const vuoto = (): EsitoPreparazione => ({
   creati: 0,
   creatiPerTipo: { REGISTRO: 0, FIR: 0, FATTURA: 0 },
@@ -176,7 +358,7 @@ const conta = (saltati: Record<string, number>, motivo: string, n = 1) => {
   if (n > 0) saltati[motivo] = (saltati[motivo] ?? 0) + n
 }
 
-function classiDocumentali(valore: unknown): Record<string, string> {
+export function classiDocumentali(valore: unknown): Record<string, string> {
   const r: Record<string, string> = {}
   if (valore !== null && typeof valore === 'object' && !Array.isArray(valore)) {
     for (const [k, v] of Object.entries(valore))
@@ -313,7 +495,7 @@ export class PreparaPacchettiService {
         if (!scelta) continue
         try {
           daInserire.push(
-            this.componi(tipo, c.pacchetto, scelta, correlati, config, classi, titolare, adesso)
+            componiPacchetto(tipo, c.pacchetto, scelta, correlati, config, classi, titolare, adesso)
           )
         } catch (errore) {
           if (errore instanceof MetadatoMancanteError) {
@@ -330,7 +512,7 @@ export class PreparaPacchettiService {
     }
 
     if (daInserire.length === 0) return esito
-    const inseriti = await this.inserisci(tx, tenantId, config, daInserire, opzioni.creatoDa)
+    const inseriti = await inserisciPacchetti(tx, tenantId, config, daInserire, opzioni.creatoDa)
     for (const p of daInserire) {
       if (!inseriti.has(p.id)) {
         // Una preparazione concomitante ha scritto la stessa chiave un attimo prima.
@@ -380,190 +562,9 @@ export class PreparaPacchettiService {
         AND EXISTS (SELECT 1 FROM unnest(${[...new Set(prefissi)]}::text[]) AS pre(v)
                     WHERE left(p.chiave_naturale, length(pre.v)) = pre.v)`
   }
-
-  private componi(
-    tipo: TipoDocumentoConservazione,
-    candidato: PacchettoCandidato,
-    scelta: { rif: RiferimentoSorgente; versione: number; sostituisceId: string | null },
-    correlati: readonly RigaPacchetto[],
-    config: RigaConfigurazione,
-    classi: Record<string, string>,
-    titolare: { partita_iva: string; codice_fiscale: string | null },
-    adesso: Date
-  ): PacchettoDaInserire {
-    const id = randomUUID()
-    const nomi = new Set<string>()
-    const documenti = candidato.documenti.map((d, i) => {
-      if (nomi.has(d.nomeFile)) throw new NomeFileDuplicatoError(d.nomeFile)
-      nomi.add(d.nomeFile)
-      const sha256 = sha256Hex(d.contenuto)
-      const ordine = i + 1
-      const metadati = costruisciMetadati(tipo, {
-        ...d.metadatiTipo,
-        identificativo: `${id}:${ordine}`,
-        data_documento: d.dataDocumento,
-        tipo_documentale: d.tipoDocumentale,
-        titolare_partita_iva: titolare.partita_iva,
-        // Senza codice fiscale registrato si usa la partita IVA (per le societa' coincidono).
-        titolare_codice_fiscale: titolare.codice_fiscale ?? titolare.partita_iva,
-        impronta_sha256: sha256,
-        formato: d.tipoMime,
-        versione: scelta.versione,
-        tempo_conservazione_anni: terminiConservazioneAnni(tipo),
-        classe_documentale: classi[tipo],
-        responsabile_nome: config.responsabile_nome,
-        responsabile_ruolo: config.responsabile_ruolo,
-      })
-      return {
-        ordine,
-        nomeFile: d.nomeFile,
-        tipoMime: d.tipoMime,
-        sha256,
-        dimensione: d.contenuto.length,
-        metadati,
-        sorgenteTabella: d.sorgenteTabella,
-        sorgenteId: d.sorgenteId,
-      }
-    })
-    const indice = generaIndice({
-      id,
-      tipo,
-      versione: scelta.versione,
-      chiaveNaturale: candidato.chiave,
-      titolare: {
-        partitaIva: titolare.partita_iva,
-        codiceFiscale: titolare.codice_fiscale ?? undefined,
-      },
-      periodo: { da: candidato.periodoDa, a: candidato.periodoA },
-      creatoIl: adesso,
-      documenti: documenti.map(d => ({
-        nomeFile: d.nomeFile,
-        tipoMime: d.tipoMime,
-        dimensione: d.dimensione,
-        sha256: d.sha256,
-        metadati: d.metadati,
-      })),
-    })
-
-    let eventoCodice: string | null = null
-    let eventoMessaggio: string | null = null
-    if (scelta.sostituisceId !== null) {
-      eventoCodice = 'SOSTITUISCE_ANNULLATO'
-      eventoMessaggio = `Sostituisce il pacchetto annullato ${scelta.sostituisceId}`
-    } else if (scelta.rif.prefissoCorrelati) {
-      const precedente = correlati
-        .filter(
-          c =>
-            c.chiave_naturale !== candidato.chiave &&
-            c.chiave_naturale.startsWith(scelta.rif.prefissoCorrelati as string)
-        )
-        .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())[0]
-      if (precedente) {
-        eventoCodice = 'NUOVA_VERSIONE_SORGENTE'
-        eventoMessaggio = `Nuova versione della sorgente; pacchetto precedente ${precedente.id}`
-      }
-    }
-    return {
-      id,
-      tipo,
-      chiave: candidato.chiave,
-      versione: scelta.versione,
-      sostituisceId: scelta.sostituisceId,
-      candidato,
-      indice: indice.xml,
-      indiceSha256: indice.sha256,
-      documenti,
-      eventoCodice,
-      eventoMessaggio,
-    }
-  }
-
-  /** Tre INSERT in blocco (pacchetti, documenti, eventi), a prescindere da quanti pacchetti sono. */
-  private async inserisci(
-    tx: Tx,
-    tenantId: string,
-    config: RigaConfigurazione,
-    pacchetti: readonly PacchettoDaInserire[],
-    creatoDa: string | null
-  ): Promise<Set<string>> {
-    const righePacchetti = JSON.stringify(
-      pacchetti.map(p => ({
-        id: p.id,
-        tipo: p.tipo,
-        chiave: p.chiave,
-        versione: p.versione,
-        sostituisce_id: p.sostituisceId,
-        periodo_da: giorno(p.candidato.periodoDa),
-        periodo_a: giorno(p.candidato.periodoA),
-        scadenza: p.candidato.scadenza ? giorno(p.candidato.scadenza) : null,
-        indice_b64: p.indice.toString('base64'),
-        indice_sha256: p.indiceSha256,
-        numero_documenti: p.documenti.length,
-        dimensione_byte: p.documenti.reduce((s, d) => s + d.dimensione, 0),
-      }))
-    )
-    const inseriti = await tx.$queryRaw<{ id: string }[]>`
-      INSERT INTO pacchetti_conservazione
-        (id, tenant_id, tipo_documento, chiave_naturale, versione, sostituisce_id, conservatore, ambiente,
-         id_archivio, periodo_da, periodo_a, scadenza_versamento, indice, indice_sha256, numero_documenti,
-         dimensione_byte, creato_da, updated_at)
-      SELECT x.id, ${tenantId}::uuid, x.tipo::tipo_documento_conservazione, x.chiave, x.versione,
-             x.sostituisce_id, ${config.conservatore}, ${config.ambiente}, ${config.id_archivio},
-             x.periodo_da, x.periodo_a, x.scadenza, decode(x.indice_b64, 'base64'), x.indice_sha256,
-             x.numero_documenti, x.dimensione_byte, ${creatoDa}::uuid, now()
-      FROM jsonb_to_recordset(${righePacchetti}::jsonb) AS x(
-        id uuid, tipo text, chiave text, versione int, sostituisce_id uuid, periodo_da date, periodo_a date,
-        scadenza date, indice_b64 text, indice_sha256 text, numero_documenti int, dimensione_byte bigint)
-      ON CONFLICT DO NOTHING
-      RETURNING id::text AS id`
-    const ids = inseriti.map(r => r.id)
-    if (ids.length === 0) return new Set()
-
-    const righeDocumenti = JSON.stringify(
-      pacchetti.flatMap(p =>
-        p.documenti.map(d => ({
-          pacchetto_id: p.id,
-          ordine: d.ordine,
-          nome_file: d.nomeFile,
-          tipo_mime: d.tipoMime,
-          sha256: d.sha256,
-          dimensione: d.dimensione,
-          metadati: d.metadati,
-          sorgente_tabella: d.sorgenteTabella,
-          sorgente_id: d.sorgenteId,
-        }))
-      )
-    )
-    await tx.$executeRaw`
-      INSERT INTO documenti_pacchetto_conservazione
-        (tenant_id, pacchetto_id, ordine, nome_file, tipo_mime, sha256, dimensione, metadati, sorgente_tabella,
-         sorgente_id)
-      SELECT ${tenantId}::uuid, x.pacchetto_id, x.ordine, x.nome_file, x.tipo_mime, x.sha256, x.dimensione,
-             x.metadati, x.sorgente_tabella, x.sorgente_id
-      FROM jsonb_to_recordset(${righeDocumenti}::jsonb) AS x(
-        pacchetto_id uuid, ordine int, nome_file text, tipo_mime text, sha256 text, dimensione bigint,
-        metadati jsonb, sorgente_tabella text, sorgente_id uuid)
-      WHERE x.pacchetto_id = ANY(${ids}::uuid[])`
-
-    const righeEventi = JSON.stringify(
-      pacchetti.map(p => ({
-        pacchetto_id: p.id,
-        codice: p.eventoCodice,
-        messaggio: p.eventoMessaggio,
-      }))
-    )
-    await tx.$executeRaw`
-      INSERT INTO eventi_pacchetto_conservazione
-        (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, utente_id)
-      SELECT ${tenantId}::uuid, x.pacchetto_id, 'CREATO', NULL, 'DA_VERSARE'::stato_pacchetto_conservazione,
-             x.codice, x.messaggio, ${creatoDa}::uuid
-      FROM jsonb_to_recordset(${righeEventi}::jsonb) AS x(pacchetto_id uuid, codice text, messaggio text)
-      WHERE x.pacchetto_id = ANY(${ids}::uuid[])`
-    return new Set(ids)
-  }
 }
 
-class NomeFileDuplicatoError extends Error {
+export class NomeFileDuplicatoError extends Error {
   constructor(nomeFile: string) {
     super(`Nome file duplicato nel pacchetto: ${nomeFile}`)
     this.name = 'NomeFileDuplicatoError'

@@ -16,6 +16,7 @@ process.env.DATABASE_URL = urlComeRuolo(
 
 import { createHash } from 'crypto'
 import { Test } from '@nestjs/testing'
+import { TenantContext } from '../../core/context/tenant-context'
 import type { StatoPacchetto } from '../../domain/conservazione/codici'
 import {
   PrismaService,
@@ -28,7 +29,7 @@ import {
   creaFir,
   creaXfir,
 } from '../../test-support/conservazione-di-test'
-import { LetturaConservazioneService } from './lettura-conservazione.service'
+import { LetturaConservazioneService, tipoMimeRapporto } from './lettura-conservazione.service'
 import { PreparaPacchettiService, VERIFICA_MODULO_CONSERVAZIONE } from './prepara-pacchetti.service'
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
@@ -183,7 +184,7 @@ describe('LetturaConservazioneService — Postgres reale', () => {
       registro
     )
     const cento = await conta(() => lettura.lista(s.tenantId, { dimensione: 100 }))
-    expect(unoSolo).toBe(2)
+    expect(unoSolo).toBe(1)
     expect(cento).toBe(unoSolo)
     const r = await lettura.lista(s.tenantId, { dimensione: 100 })
     expect(r.totale).toBe(102)
@@ -257,6 +258,8 @@ describe('LetturaConservazioneService — Postgres reale', () => {
     expect(f.contenuto.equals(xml)).toBe(true)
     expect(sha(f.contenuto)).toBe(sha(xml))
     expect(f.tipoMime).toBe('application/xml')
+    expect(tipoMimeRapporto('text/html; charset=x')).toBe('application/octet-stream')
+    expect(tipoMimeRapporto('Application/PDF; q=1')).toBe('application/pdf')
     expect(f.nomeFile).toBe(`rapporto-${registro}-v1.xml`)
     const d = await lettura.dettaglio(s.tenantId, registro)
     expect(d).toMatchObject({
@@ -299,6 +302,14 @@ describe('LetturaConservazioneService — Postgres reale', () => {
     expect(dopo.prossimaScadenzaRegistro).toBeNull()
   })
 
+  it('B3: un registro ANNULLATO e non ancora sostituito tiene viva la scadenza del riepilogo', async () => {
+    const { s, registro } = await scenario()
+    await portaA(registro, 'ANNULLATO')
+    const r = await lettura.riepilogo(s.tenantId)
+    expect(r.perStato.ANNULLATO).toBe(1)
+    expect(r.prossimaScadenzaRegistro?.pacchettoId).toBe(registro)
+  })
+
   it('RLS: un`altra azienda vede elenco e riepilogo vuoti e non scarica nulla', async () => {
     const { s, registro } = await scenario()
     await portaA(registro, 'CONSERVATO')
@@ -316,6 +327,18 @@ describe('LetturaConservazioneService — Postgres reale', () => {
     ]) {
       await expect(fn(b.tenantId, registro)).rejects.toMatchObject({ status: 404 })
     }
+    // B7: la policy isola da sola, anche senza il filtro `tenant_id` scritto nelle query.
+    const grezzo = await TenantContext.run(
+      { tenantId: b.tenantId },
+      () => app.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pacchetti_conservazione`
+    )
+    expect(grezzo[0].n).toBe(0)
+    const rls = await owner.$queryRawUnsafe<{ relname: string; relforcerowsecurity: boolean }[]>(
+      `SELECT relname, relforcerowsecurity FROM pg_class
+       WHERE relname IN ('pacchetti_conservazione','documenti_pacchetto_conservazione','eventi_pacchetto_conservazione')`
+    )
+    expect(rls).toHaveLength(3)
+    expect(rls.every(r => r.relforcerowsecurity)).toBe(true)
     // L'azienda proprietaria li vede ancora.
     expect((await lettura.lista(s.tenantId)).totale).toBe(2)
     expect((await lettura.dettaglio(s.tenantId, registro)).id).toBe(registro)

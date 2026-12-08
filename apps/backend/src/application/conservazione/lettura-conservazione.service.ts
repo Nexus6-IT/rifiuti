@@ -205,6 +205,20 @@ function dataValida(valore: string | undefined, campo: string): void {
   }
 }
 
+/** Tipi MIME che il rapporto puo' dichiarare; qualunque altro valore del conservatore diventa octet-stream (B5). */
+const MIME_RAPPORTO = [
+  'application/xml',
+  'text/xml',
+  'application/pdf',
+  'application/pkcs7-mime',
+  'application/json',
+] as const
+
+export function tipoMimeRapporto(dichiarato: string | null): string {
+  const base = (dichiarato ?? '').toLowerCase().split(';')[0].trim()
+  return (MIME_RAPPORTO as readonly string[]).includes(base) ? base : 'application/octet-stream'
+}
+
 /** Estensione del nome del rapporto dal tipo MIME (solo per il nome del file scaricato). */
 function estensione(tipoMime: string): string {
   const m = tipoMime.toLowerCase().split(';')[0].trim()
@@ -220,7 +234,7 @@ function estensione(tipoMime: string): string {
 export class LetturaConservazioneService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Elenco con filtri e paginazione: due query (conteggio e pagina), qualunque sia il numero di pacchetti. */
+  /** Elenco con filtri e paginazione: una query (due oltre l'ultima pagina), qualunque sia il numero di pacchetti. */
   async lista(tenantId: string, filtri: FiltriPacchetti = {}): Promise<ListaPacchetti> {
     dataValida(filtri.da, 'da')
     dataValida(filtri.a, 'a')
@@ -237,15 +251,21 @@ export class LetturaConservazioneService {
     const dove = Prisma.join(condizioni, ' AND ')
 
     return await nelContestoTenant(tenantId, async () => {
-      const [conteggio] = await this.prisma.$queryRaw<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM pacchetti_conservazione p WHERE ${dove}`
-      const righe = await this.prisma.$queryRaw<RigaElenco[]>`
-        SELECT ${COLONNE_ELENCO}
+      // Una sola query: il totale viene dallo stesso snapshot della pagina (`count(*) OVER ()`).
+      const righe = await this.prisma.$queryRaw<(RigaElenco & { totale: number })[]>`
+        SELECT ${COLONNE_ELENCO}, (count(*) OVER ())::int AS totale
         FROM pacchetti_conservazione p
         WHERE ${dove}
         ORDER BY p.periodo_a DESC, p.created_at DESC, p.id
         LIMIT ${dimensione} OFFSET ${(pagina - 1) * dimensione}`
-      return { elementi: righe.map(riga), totale: conteggio?.n ?? 0, pagina, dimensione }
+      let totale = righe[0]?.totale ?? 0
+      if (righe.length === 0 && pagina > 1) {
+        // Pagina oltre la fine: il totale non e' nelle righe, serve il conteggio.
+        const [c] = await this.prisma.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pacchetti_conservazione p WHERE ${dove}`
+        totale = c?.n ?? 0
+      }
+      return { elementi: righe.map(riga), totale, pagina, dimensione }
     })
   }
 
@@ -288,7 +308,7 @@ export class LetturaConservazioneService {
                e.messaggio, e.utente_id::text AS utente_id, e.creato_il
         FROM eventi_pacchetto_conservazione e
         WHERE e.tenant_id = ${tenantId}::uuid AND e.pacchetto_id = ${id}::uuid
-        ORDER BY e.creato_il, e.id`
+        ORDER BY e.creato_il, (e.tipo <> 'CREATO'), e.id`
       return {
         ...riga(p),
         conservatore: p.conservatore,
@@ -374,7 +394,7 @@ export class LetturaConservazioneService {
           error: 'RAPPORTO_ALTERATO',
         })
       }
-      const tipoMime = p.rapporto_tipo_mime ?? 'application/octet-stream'
+      const tipoMime = tipoMimeRapporto(p.rapporto_tipo_mime)
       return {
         nomeFile: `rapporto-${id}-v${p.versione}.${estensione(tipoMime)}`,
         tipoMime,
@@ -391,7 +411,8 @@ export class LetturaConservazioneService {
         FROM pacchetti_conservazione
         WHERE tenant_id = ${tenantId}::uuid
         GROUP BY 1, 2`
-      // Registro ancora da versare o da rifare (non versato, non annullato) e senza una versione successiva.
+      // Registro ancora da versare o da rifare (non versato; un ANNULLATO conta finche' non e' sostituito: l'obbligo
+      // di legge resta) e senza una versione successiva.
       const [scadenza] = await this.prisma.$queryRaw<
         { id: string; chiave_naturale: string; scadenza: string }[]
       >`
@@ -399,7 +420,7 @@ export class LetturaConservazioneService {
         FROM pacchetti_conservazione p
         WHERE p.tenant_id = ${tenantId}::uuid AND p.tipo_documento = 'REGISTRO'
           AND p.scadenza_versamento IS NOT NULL
-          AND p.stato::text NOT IN ('VERSATO', 'CONSERVATO', 'ANNULLATO')
+          AND p.stato::text NOT IN ('VERSATO', 'CONSERVATO')
           AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
                           WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)
         ORDER BY p.scadenza_versamento, p.id

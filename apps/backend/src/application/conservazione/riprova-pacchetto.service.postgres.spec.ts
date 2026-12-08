@@ -254,7 +254,8 @@ describe('RiprovaPacchettoService — Postgres reale', () => {
       const respinti = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
       expect(riusciti).toHaveLength(1)
       expect(respinti).toHaveLength(2)
-      for (const r of respinti) expect(r.reason).toMatchObject({ status: 409 })
+      for (const r of respinti)
+        expect(r.reason).toMatchObject({ status: 409, response: { error: 'NON_RIPROVABILE' } })
       const righe = await versioni(s.tenantId, 'REGISTRO:')
       expect(righe.map(r => r.versione)).toEqual([1, 2])
       const [{ n }] = await owner.$queryRawUnsafe<{ n: number }[]>(
@@ -321,6 +322,98 @@ describe('RiprovaPacchettoService — Postgres reale', () => {
       await expect(servizio.riprova(s.tenantId, UTENTE, fir)).rejects.toMatchObject({
         response: { error: 'TIPO_NON_ATTIVO' },
       })
+    })
+
+    it('M1: metadati e indice ricostruiti con i dati di oggi (titolare coerente fra indice e metadati)', async () => {
+      const { s, registro } = await scenario()
+      await portaA(registro, 'RIFIUTATO')
+      await owner.$executeRawUnsafe(
+        `UPDATE tenants SET codice_fiscale = 'VRDLGU70A01H501Z' WHERE id = $1::uuid`,
+        s.tenantId
+      )
+      const nuovo = await servizio.riprova(s.tenantId, UTENTE, registro)
+      const [doc] = await owner.$queryRawUnsafe<{ metadati: Record<string, string> }[]>(
+        `SELECT metadati FROM documenti_pacchetto_conservazione WHERE pacchetto_id = $1::uuid`,
+        nuovo.id
+      )
+      expect(doc.metadati['titolare_codice_fiscale']).toBe('VRDLGU70A01H501Z')
+      const [p] = await owner.$queryRawUnsafe<{ indice: Buffer }[]>(
+        `SELECT indice FROM pacchetti_conservazione WHERE id = $1::uuid`,
+        nuovo.id
+      )
+      expect(Buffer.from(p.indice).toString('utf8')).toContain('VRDLGU70A01H501Z')
+    })
+
+    it('M2: data_inizio spostata in avanti, xFIR superato o config senza data: 409 NON_PIU_SELEZIONABILE e nessuna versione', async () => {
+      const { s, registro, fir } = await scenario()
+      await portaA(registro, 'RIFIUTATO')
+      await portaA(fir, 'RIFIUTATO')
+      // Un xFIR piu` recente per lo stesso formulario: il vecchio e` superato (chiave diversa).
+      const [{ fir_id }] = await owner.$queryRawUnsafe<{ fir_id: string }[]>(
+        `SELECT fir_id::text FROM fir_xfir_rentri WHERE tenant_id = $1::uuid LIMIT 1`,
+        s.tenantId
+      )
+      await creaXfir(owner, s.tenantId, fir_id, {
+        scaricatoIl: new Date(Date.now() + 60_000),
+        creatoIl: new Date(Date.now() + 60_000),
+      })
+      await expect(servizio.riprova(s.tenantId, UTENTE, fir)).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'NON_PIU_SELEZIONABILE' },
+      })
+      expect(await versioni(s.tenantId, 'FIR:')).toHaveLength(1)
+      // D3: data di inizio dopo il periodo del registro.
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET data_inizio = '2099-01-01' WHERE tenant_id = $1::uuid`,
+        s.tenantId
+      )
+      await expect(servizio.riprova(s.tenantId, UTENTE, registro)).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'NON_PIU_SELEZIONABILE' },
+      })
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET data_inizio = NULL WHERE tenant_id = $1::uuid`,
+        s.tenantId
+      )
+      await expect(servizio.riprova(s.tenantId, UTENTE, registro)).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'DATA_INIZIO_ASSENTE' },
+      })
+      expect(await versioni(s.tenantId, 'REGISTRO:')).toHaveLength(1)
+    })
+
+    it('P1: ambiente cambiato dopo il rifiuto: 409 AMBIENTE_CAMBIATO; stesso ambiente: la versione nasce nel suo ambiente', async () => {
+      const { s, registro } = await scenario()
+      await portaA(registro, 'RIFIUTATO')
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET ambiente = 'PRODUZIONE' WHERE tenant_id = $1::uuid`,
+        s.tenantId
+      )
+      await expect(servizio.riprova(s.tenantId, UTENTE, registro)).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'AMBIENTE_CAMBIATO' },
+      })
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET ambiente = 'TEST' WHERE tenant_id = $1::uuid`,
+        s.tenantId
+      )
+      const nuovo = await servizio.riprova(s.tenantId, UTENTE, registro)
+      const [p] = await owner.$queryRawUnsafe<{ ambiente: string }[]>(
+        `SELECT ambiente FROM pacchetti_conservazione WHERE id = $1::uuid`,
+        nuovo.id
+      )
+      expect(p.ambiente).toBe('TEST')
+    })
+
+    it('B2: CREATO precede RIPROVATO nella cronologia del nuovo pacchetto, sempre', async () => {
+      const { s, registro } = await scenario()
+      await portaA(registro, 'RIFIUTATO')
+      const nuovo = await servizio.riprova(s.tenantId, UTENTE, registro)
+      const eventi = await owner.$queryRawUnsafe<{ tipo: string }[]>(
+        `SELECT tipo FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY creato_il, id`,
+        nuovo.id
+      )
+      expect(eventi.map(e => e.tipo)).toEqual(['CREATO', 'RIPROVATO'])
     })
 
     it('RLS: un`altra azienda non riprova il pacchetto (404) e quello originale non cambia', async () => {

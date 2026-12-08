@@ -1,5 +1,6 @@
 import { ConfigModule } from '@nestjs/config'
 import { Test } from '@nestjs/testing'
+import { RedisService } from '../../auth/services/redis.service'
 import { LetturaConservazioneService } from '../../application/conservazione/lettura-conservazione.service'
 import { RiprovaPacchettoService } from '../../application/conservazione/riprova-pacchetto.service'
 import { ConservazioneLetturaModule } from './conservazione-lettura.module'
@@ -12,7 +13,11 @@ describe('ConservazioneLetturaModule (DI wiring)', () => {
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
         ConservazioneLetturaModule,
       ],
-    }).compile()
+    })
+      // Redis finto: il vero RedisService apre una connessione e, senza server, il test resta appeso.
+      .overrideProvider(RedisService)
+      .useValue({ onModuleDestroy: jest.fn() })
+      .compile()
 
     expect(moduleRef.get(PacchettiConservazioneController)).toBeDefined()
     expect(moduleRef.get(LetturaConservazioneService)).toBeDefined()

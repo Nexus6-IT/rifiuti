@@ -1,9 +1,14 @@
 /**
  * «Riprova» e «Annulla» di un pacchetto di conservazione (C7, §4.4 e §4.7). Solo scritture dell'ADMIN.
  *
- * - Riprova: da `RIFIUTATO` o `ERRORE_VERSAMENTO` crea la versione successiva della STESSA chiave, ricostruita
- *   dalle sorgenti (`ricostruisciDocumenti` di C5: rilegge i byte e ne ricontrolla le impronte, non li copia)
- *   con indice e metadati rigenerati dal dominio C2 (nuova versione, identificativi, configurazione di oggi).
+ * - Riprova: da `RIFIUTATO` o `ERRORE_VERSAMENTO` crea la versione successiva della STESSA chiave e dello STESSO
+ *   ambiente. Non copia nulla dal pacchetto rifiutato: riapplica la selezione di C5 (`elenca`: data di inizio,
+ *   periodo del registro, xFIR superato o non finale, esito PA, finestra ESTERNO, FIR cartacei) e ricostruisce
+ *   documenti, metadati e indice con lo stesso costruttore della preparazione (`componiPacchetto`), con titolare,
+ *   classe e responsabile di oggi. Se la sorgente non qualifica piu': 409 `NON_PIU_SELEZIONABILE`, nessuna versione.
+ *   Prima ricontrolla le impronte dei byte del pacchetto rifiutato (`ricostruisciDocumenti`): una sorgente alterata
+ *   o sparita da' 409 `SORGENTE_ALTERATA` e la chiave resta bloccata (stato finale, da gestire in C8: oggi le sorgenti
+ *   sono immutabili per trigger, quindi il caso indica una manomissione; Annulla vale solo da `DA_VERSARE`, §4.4).
  *   Dopo un `RIFIUTATO` la preparazione (C5) non crea mai una versione nuova: nasce solo da qui.
  *   Una sola transazione: configurazione `FOR SHARE` (come C5: la PUT di C4 aspetta) e pacchetto `FOR UPDATE`,
  *   cosi' due «Riprova» insieme producono una sola versione nuova (la seconda trova il successore e risponde 409).
@@ -14,18 +19,29 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
-import { randomUUID } from 'crypto'
 import type { StatoPacchetto, TipoDocumentoConservazione } from '../../domain/conservazione/codici'
-import { generaIndice } from '../../domain/conservazione/indice-pacchetto'
-import { costruisciMetadati } from '../../domain/conservazione/metadati'
-import { terminiConservazioneAnni } from '../../domain/conservazione/scadenze'
+import { MetadatoMancanteError } from '../../domain/conservazione/metadati'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { impostaTimeoutLock, OPZIONI_TRANSAZIONE_SCRITTURA } from '../listino/lock-listino'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
+import {
+  NomeFileDuplicatoError,
+  SORGENTI_CONSERVAZIONE,
+  classiDocumentali,
+  componiPacchetto,
+  inserisciPacchetti,
+  sorgentiPredefinite,
+  type PacchettoDaInserire,
+  type RigaConfigurazione,
+  type SorgentiPerTipo,
+} from './prepara-pacchetti.service'
+import { giorno, type ContestoSorgente } from './sorgenti/sorgente'
 import { SorgenteAlteraError, ricostruisciDocumenti } from './ricostruisci-documenti'
 
 export interface PacchettoRiprovato {
@@ -51,13 +67,16 @@ interface RigaPacchetto {
   chiave_naturale: string
   versione: number
   stato: string
-  periodo_da: string
-  periodo_a: string
-  scadenza: string | null
+  ambiente: string
 }
 
 const nonTrovato = () =>
   new NotFoundException({ message: 'Pacchetto non trovato.', error: 'PACCHETTO_NON_TROVATO' })
+
+const motivi = (esclusi: Record<string, number>): string => {
+  const k = Object.keys(esclusi)
+  return k.length > 0 ? ` (${k.join(', ')})` : ''
+}
 
 const conflitto = (error: string, message: string) => new ConflictException({ error, message })
 
@@ -66,7 +85,12 @@ export class RiprovaPacchettoService {
   /** Sostituibile nei test. */
   orologio: () => Date = () => new Date()
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(SORGENTI_CONSERVAZIONE)
+    private readonly sorgenti: SorgentiPerTipo = sorgentiPredefinite()
+  ) {}
 
   async riprova(tenantId: string, utenteId: string, id: string): Promise<PacchettoRiprovato> {
     return await nelContestoTenant(tenantId, async () =>
@@ -74,26 +98,15 @@ export class RiprovaPacchettoService {
         .$transaction(async tx => {
           await impostaTimeoutLock(tx)
           // Stesso ordine dei lock di C5: prima la configurazione (FOR SHARE), poi i pacchetti.
-          const [config] = await tx.$queryRaw<
-            {
-              conservatore: string
-              ambiente: string
-              id_archivio: string
-              classi_documentali: unknown
-              tipi_attivi: string[]
-              responsabile_nome: string | null
-              responsabile_ruolo: string | null
-            }[]
-          >`
+          const [config] = await tx.$queryRaw<RigaConfigurazione[]>`
             SELECT conservatore, ambiente, id_archivio, classi_documentali, tipi_attivi, responsabile_nome,
-                   responsabile_ruolo
+                   responsabile_ruolo, versamento_attivo, verificata_il, data_inizio
             FROM configurazioni_conservazione
             WHERE tenant_id = ${tenantId}::uuid
             FOR SHARE`
           const [vecchio] = await tx.$queryRaw<RigaPacchetto[]>`
-            SELECT id::text AS id, tipo_documento::text AS tipo, chiave_naturale, versione, stato::text AS stato,
-                   periodo_da::text AS periodo_da, periodo_a::text AS periodo_a,
-                   scadenza_versamento::text AS scadenza
+            SELECT id::text AS id, tipo_documento::text AS tipo, chiave_naturale, versione, ambiente,
+                   stato::text AS stato
             FROM pacchetti_conservazione
             WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
             FOR UPDATE`
@@ -106,8 +119,8 @@ export class RiprovaPacchettoService {
           }
           const [successore] = await tx.$queryRaw<{ id: string }[]>`
             SELECT id::text AS id FROM pacchetti_conservazione
-            WHERE tenant_id = ${tenantId}::uuid AND chiave_naturale = ${vecchio.chiave_naturale}
-              AND versione > ${vecchio.versione}
+            WHERE tenant_id = ${tenantId}::uuid AND ambiente = ${vecchio.ambiente}
+              AND chiave_naturale = ${vecchio.chiave_naturale} AND versione > ${vecchio.versione}
             LIMIT 1`
           if (successore) {
             throw conflitto(
@@ -116,25 +129,30 @@ export class RiprovaPacchettoService {
             )
           }
           if (!config) throw conflitto('CONFIGURAZIONE_ASSENTE', 'Conservazione non configurata.')
+          // La versione successiva nasce nello stesso ambiente del predecessore (P1): il pacchetto di un
+          // altro ambiente non si riprova qui.
+          if (config.ambiente !== vecchio.ambiente) {
+            throw conflitto(
+              'AMBIENTE_CAMBIATO',
+              'Il pacchetto appartiene a un altro ambiente rispetto a quello configurato.'
+            )
+          }
           const tipo = vecchio.tipo as TipoDocumentoConservazione
           if (!config.tipi_attivi.includes(tipo)) {
             throw conflitto('TIPO_NON_ATTIVO', 'Il tipo di documento non e` attivo.')
           }
-          const classi =
-            config.classi_documentali !== null &&
-            typeof config.classi_documentali === 'object' &&
-            !Array.isArray(config.classi_documentali)
-              ? (config.classi_documentali as Record<string, unknown>)
-              : {}
-          const classe = classi[tipo]
-          if (typeof classe !== 'string' || classe.trim() === '') {
+          const classi = classiDocumentali(config.classi_documentali)
+          if (!classi[tipo]) {
             throw conflitto('CLASSE_NON_CONFIGURATA', 'Manca la classe documentale del tipo.')
           }
+          if (config.data_inizio === null) {
+            throw conflitto('DATA_INIZIO_ASSENTE', 'Manca la data di inizio della conservazione.')
+          }
 
-          // Byte riletti dalle sorgenti, con le impronte ricontrollate contro quelle del pacchetto rifiutato.
-          let contenuti: Awaited<ReturnType<typeof ricostruisciDocumenti>>
+          // I byte devono essere ancora quelli del pacchetto rifiutato (impronte ricontrollate).
+          // Un pacchetto con una sorgente alterata o sparita non si riprova: vedi il report C7 (B1).
           try {
-            contenuti = await ricostruisciDocumenti(tx, tenantId, vecchio.id)
+            await ricostruisciDocumenti(tx, tenantId, vecchio.id)
           } catch (errore) {
             if (errore instanceof SorgenteAlteraError) {
               throw conflitto(
@@ -144,105 +162,87 @@ export class RiprovaPacchettoService {
             }
             throw errore
           }
-          const righeDocumenti = await tx.$queryRaw<
-            { sorgente_tabella: string; sorgente_id: string; metadati: unknown }[]
-          >`
-            SELECT sorgente_tabella, sorgente_id::text AS sorgente_id, metadati
-            FROM documenti_pacchetto_conservazione
-            WHERE tenant_id = ${tenantId}::uuid AND pacchetto_id = ${vecchio.id}::uuid
-            ORDER BY ordine`
-          if (righeDocumenti.length !== contenuti.length) {
-            throw new Error('Documenti del pacchetto incoerenti con la ricostruzione')
-          }
           const [titolare] = await tx.$queryRaw<
             { partita_iva: string; codice_fiscale: string | null }[]
           >`SELECT partita_iva, codice_fiscale FROM tenants WHERE id = ${tenantId}::uuid`
           if (!titolare) throw nonTrovato()
 
-          const nuovoId = randomUUID()
-          const versione = vecchio.versione + 1
-          const documenti = contenuti.map((d, i) => {
-            const ordine = i + 1
-            const metadati = costruisciMetadati(tipo, {
-              ...d.metadati,
-              identificativo: `${nuovoId}:${ordine}`,
-              versione,
-              tempo_conservazione_anni: terminiConservazioneAnni(tipo),
-              classe_documentale: classe,
-              responsabile_nome: config.responsabile_nome,
-              responsabile_ruolo: config.responsabile_ruolo,
-            })
-            return {
-              ordine,
-              nome_file: d.nomeFile,
-              tipo_mime: d.tipoMime,
-              sha256: d.sha256,
-              dimensione: d.contenuto.length,
-              metadati,
-              sorgente_tabella: righeDocumenti[i].sorgente_tabella,
-              sorgente_id: righeDocumenti[i].sorgente_id,
+          // Stessa selezione e stesso costruttore della preparazione (C5): data di inizio, periodo del registro,
+          // xFIR superato o non finale, esito PA, finestra ESTERNO, FIR cartacei. Se la sorgente non ne soddisfa
+          // piu` le regole, nessuna versione.
+          const sorgente = this.sorgenti[tipo]
+          const ctx: ContestoSorgente = {
+            tenantId,
+            dataInizio: new Date(`${giorno(config.data_inizio)}T00:00:00.000Z`),
+            titolare: { partitaIva: titolare.partita_iva, codiceFiscale: titolare.codice_fiscale },
+          }
+          const { candidati, esclusi } = await sorgente.elenca(tx, ctx)
+          const rif = candidati.find(c => c.chiave === vecchio.chiave_naturale)
+          if (!rif) {
+            throw conflitto(
+              'NON_PIU_SELEZIONABILE',
+              `La sorgente non rispetta piu' le regole di selezione${motivi(esclusi)}.`
+            )
+          }
+          const [costruito] = await sorgente.costruisci(tx, ctx, [rif])
+          if (!costruito || costruito.tipo === 'SALTATO') {
+            throw conflitto(
+              'NON_PIU_SELEZIONABILE',
+              `La sorgente non e' piu' versabile${costruito ? ` (${costruito.motivo})` : ''}.`
+            )
+          }
+          const nuovoVersione = vecchio.versione + 1
+          let nuovo: PacchettoDaInserire
+          try {
+            nuovo = componiPacchetto(
+              tipo,
+              costruito.pacchetto,
+              { rif, versione: nuovoVersione, sostituisceId: vecchio.id },
+              [],
+              config,
+              classi,
+              titolare,
+              this.orologio()
+            )
+          } catch (errore) {
+            if (errore instanceof MetadatoMancanteError) {
+              throw conflitto(
+                'METADATO_MANCANTE',
+                `Metadato obbligatorio mancante: ${errore.nome}.`
+              )
             }
-          })
-          const indice = generaIndice({
-            id: nuovoId,
-            tipo,
-            versione,
-            chiaveNaturale: vecchio.chiave_naturale,
-            titolare: {
-              partitaIva: titolare.partita_iva,
-              codiceFiscale: titolare.codice_fiscale ?? undefined,
-            },
-            periodo: {
-              da: new Date(`${vecchio.periodo_da}T00:00:00.000Z`),
-              a: new Date(`${vecchio.periodo_a}T00:00:00.000Z`),
-            },
-            creatoIl: this.orologio(),
-            documenti: documenti.map(d => ({
-              nomeFile: d.nome_file,
-              tipoMime: d.tipo_mime,
-              dimensione: d.dimensione,
-              sha256: d.sha256,
-              metadati: d.metadati,
-            })),
-          })
-
-          await tx.$executeRaw`
-            INSERT INTO pacchetti_conservazione
-              (id, tenant_id, tipo_documento, chiave_naturale, versione, sostituisce_id, conservatore, ambiente,
-               id_archivio, periodo_da, periodo_a, scadenza_versamento, indice, indice_sha256, numero_documenti,
-               dimensione_byte, creato_da, updated_at)
-            VALUES (${nuovoId}::uuid, ${tenantId}::uuid, ${tipo}::tipo_documento_conservazione,
-                    ${vecchio.chiave_naturale}, ${versione}, ${vecchio.id}::uuid, ${config.conservatore},
-                    ${config.ambiente}, ${config.id_archivio}, ${vecchio.periodo_da}::date,
-                    ${vecchio.periodo_a}::date, ${vecchio.scadenza}::date,
-                    decode(${indice.xml.toString('base64')}, 'base64'), ${indice.sha256}, ${documenti.length},
-                    ${documenti.reduce((s, d) => s + d.dimensione, 0)}, ${utenteId}::uuid, now())`
-          await tx.$executeRaw`
-            INSERT INTO documenti_pacchetto_conservazione
-              (tenant_id, pacchetto_id, ordine, nome_file, tipo_mime, sha256, dimensione, metadati,
-               sorgente_tabella, sorgente_id)
-            SELECT ${tenantId}::uuid, ${nuovoId}::uuid, x.ordine, x.nome_file, x.tipo_mime, x.sha256,
-                   x.dimensione, x.metadati, x.sorgente_tabella, x.sorgente_id
-            FROM jsonb_to_recordset(${JSON.stringify(documenti)}::jsonb) AS x(
-              ordine int, nome_file text, tipo_mime text, sha256 text, dimensione bigint, metadati jsonb,
-              sorgente_tabella text, sorgente_id uuid)`
+            if (errore instanceof NomeFileDuplicatoError) {
+              throw conflitto('NOME_FILE_DUPLICATO', 'Due documenti con lo stesso nome file.')
+            }
+            throw errore
+          }
+          nuovo.eventoCodice = 'RIPROVA'
+          nuovo.eventoMessaggio = `Nuova versione del pacchetto ${vecchio.id}`
+          const inseriti = await inserisciPacchetti(tx, tenantId, config, [nuovo], utenteId)
+          if (!inseriti.has(nuovo.id)) {
+            throw conflitto(
+              'OPERAZIONE_CONCORRENTE',
+              'Un’altra operazione ha gia` preparato questo pacchetto: riprova tra poco.'
+            )
+          }
+          // `clock_timestamp()`: i RIPROVATO vengono dopo il CREATO (che ha `now()` di inizio transazione),
+          // quindi la cronologia ha un ordine fisso.
           await tx.$executeRaw`
             INSERT INTO eventi_pacchetto_conservazione
-              (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, utente_id)
+              (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, utente_id, creato_il)
             VALUES
-              (${tenantId}::uuid, ${nuovoId}::uuid, 'CREATO', NULL, 'DA_VERSARE'::stato_pacchetto_conservazione,
-               'RIPROVA', ${`Nuova versione del pacchetto ${vecchio.id}`}, ${utenteId}::uuid),
-              (${tenantId}::uuid, ${nuovoId}::uuid, 'RIPROVATO', NULL,
+              (${tenantId}::uuid, ${nuovo.id}::uuid, 'RIPROVATO', NULL,
                'DA_VERSARE'::stato_pacchetto_conservazione, 'RIPROVA',
-               ${`Riprova del pacchetto ${vecchio.id} (versione ${vecchio.versione})`}, ${utenteId}::uuid),
+               ${`Riprova del pacchetto ${vecchio.id} (versione ${vecchio.versione})`}, ${utenteId}::uuid,
+               clock_timestamp()),
               (${tenantId}::uuid, ${vecchio.id}::uuid, 'RIPROVATO', ${vecchio.stato}::stato_pacchetto_conservazione,
                ${vecchio.stato}::stato_pacchetto_conservazione, 'RIPROVATO_COME',
-               ${`Sostituito dal pacchetto ${nuovoId}`}, ${utenteId}::uuid)`
+               ${`Sostituito dal pacchetto ${nuovo.id}`}, ${utenteId}::uuid, clock_timestamp())`
           return {
-            id: nuovoId,
+            id: nuovo.id,
             tipo,
             chiaveNaturale: vecchio.chiave_naturale,
-            versione,
+            versione: nuovoVersione,
             stato: 'DA_VERSARE' as const,
             sostituisceId: vecchio.id,
           }
