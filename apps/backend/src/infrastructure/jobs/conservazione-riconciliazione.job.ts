@@ -131,11 +131,12 @@ export class ConservazioneRiconciliazioneJob {
         esito.trovati +
         esito.nonTrovati +
         esito.superati +
+        esito.disattivati +
         esito.saltati +
         esito.errori
       if (mosso > 0) {
         this.logger.log(
-          `Riconciliazione conservazione azienda ${tenant.id}: conservati ${esito.conservati}, non corrispondenti ${esito.nonCorrispondenti}, rifiutati ${esito.rifiutati}, trovati ${esito.trovati}, non trovati ${esito.nonTrovati}, superati ${esito.superati}, saltati ${esito.saltati}, errori ${esito.errori}`
+          `Riconciliazione conservazione azienda ${tenant.id}: conservati ${esito.conservati}, non corrispondenti ${esito.nonCorrispondenti}, rifiutati ${esito.rifiutati}, trovati ${esito.trovati}, non trovati ${esito.nonTrovati}, superati ${esito.superati}, disattivati ${esito.disattivati}, saltati ${esito.saltati}, errori ${esito.errori}`
         )
       }
     }

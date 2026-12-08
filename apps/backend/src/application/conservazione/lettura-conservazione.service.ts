@@ -45,6 +45,8 @@ export interface PacchettoRiga {
   chiaveNaturale: string
   versione: number
   sostituisceId: string | null
+  /** Esiste una versione successiva (Riprova o preparazione dopo un annullo): «Riprova» e «Annulla» non hanno piu' senso. */
+  sostituito: boolean
   periodoDa: string
   periodoA: string
   scadenzaVersamento: string | null
@@ -127,6 +129,7 @@ interface RigaElenco {
   chiave_naturale: string
   versione: number
   sostituisce_id: string | null
+  sostituito: boolean
   periodo_da: string
   periodo_a: string
   scadenza_versamento: string | null
@@ -160,7 +163,10 @@ interface RigaDettaglio extends RigaElenco {
 /** Colonne comuni a elenco e dettaglio: mai `indice` ne' `rapporto`. */
 const COLONNE_ELENCO = Prisma.sql`
   p.id::text AS id, p.ambiente, p.tipo_documento::text AS tipo, p.chiave_naturale, p.versione,
-  p.sostituisce_id::text AS sostituisce_id, p.periodo_da::text AS periodo_da, p.periodo_a::text AS periodo_a,
+  p.sostituisce_id::text AS sostituisce_id,
+  EXISTS (SELECT 1 FROM pacchetti_conservazione s
+          WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id) AS sostituito,
+  p.periodo_da::text AS periodo_da, p.periodo_a::text AS periodo_a,
   p.scadenza_versamento::text AS scadenza_versamento, p.stato::text AS stato, p.motivo_annullamento,
   p.numero_documenti, p.dimensione_byte::text AS dimensione_byte, p.tentativi, p.prossimo_tentativo_il,
   p.ultimo_errore_codice, p.ultimo_errore_messaggio, p.id_versamento,
@@ -175,6 +181,7 @@ function riga(r: RigaElenco): PacchettoRiga {
     chiaveNaturale: r.chiave_naturale,
     versione: r.versione,
     sostituisceId: r.sostituisce_id,
+    sostituito: r.sostituito,
     periodoDa: r.periodo_da,
     periodoA: r.periodo_a,
     scadenzaVersamento: r.scadenza_versamento,
@@ -314,7 +321,7 @@ export class LetturaConservazioneService {
                e.messaggio, e.utente_id::text AS utente_id, e.creato_il
         FROM eventi_pacchetto_conservazione e
         WHERE e.tenant_id = ${tenantId}::uuid AND e.pacchetto_id = ${id}::uuid
-        ORDER BY e.creato_il, e.ordine`
+        ORDER BY e.ordine`
       return {
         ...riga(p),
         conservatore: p.conservatore,

@@ -31,6 +31,7 @@ import {
 } from '../../test-support/conservazione-di-test'
 import { LetturaConservazioneService, tipoMimeRapporto } from './lettura-conservazione.service'
 import { PreparaPacchettiService, VERIFICA_MODULO_CONSERVAZIONE } from './prepara-pacchetti.service'
+import { RiprovaPacchettoService } from './riprova-pacchetto.service'
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
@@ -39,6 +40,7 @@ describe('LetturaConservazioneService — Postgres reale', () => {
   let app: PrismaService
   let lettura: LetturaConservazioneService
   let prepara: PreparaPacchettiService
+  let riprova: RiprovaPacchettoService
   const tenantCreati: string[] = []
 
   beforeAll(async () => {
@@ -48,12 +50,14 @@ describe('LetturaConservazioneService — Postgres reale', () => {
       providers: [
         LetturaConservazioneService,
         PreparaPacchettiService,
+        RiprovaPacchettoService,
         { provide: PrismaService, useValue: app },
         { provide: VERIFICA_MODULO_CONSERVAZIONE, useValue: { attivo: async () => true } },
       ],
     }).compile()
     lettura = modulo.get(LetturaConservazioneService)
     prepara = modulo.get(PreparaPacchettiService)
+    riprova = modulo.get(RiprovaPacchettoService)
   })
   afterAll(async () => {
     if (tenantCreati.length > 0) await cancellaAziendeDiProva(owner, tenantCreati)
@@ -193,12 +197,33 @@ describe('LetturaConservazioneService — Postgres reale', () => {
     expect(await conta(() => lettura.riepilogo(s.tenantId))).toBe(3)
   })
 
-  it('dettaglio: documenti (senza byte) ed eventi in ordine', async () => {
+  it('sostituito: vero solo per il pacchetto che ha una versione successiva (elenco e dettaglio)', async () => {
+    const { s, registro } = await scenario()
+    expect((await lettura.dettaglio(s.tenantId, registro)).sostituito).toBe(false)
+    await owner.$executeRawUnsafe(
+      `UPDATE pacchetti_conservazione SET stato = 'IN_VERSAMENTO', prenotato_il = now() WHERE id = $1::uuid`,
+      registro
+    )
+    await owner.$executeRawUnsafe(
+      `UPDATE pacchetti_conservazione SET stato = 'RIFIUTATO', ultimo_errore_codice = 'E' WHERE id = $1::uuid`,
+      registro
+    )
+    const nuovo = await riprova.riprova(s.tenantId, '5a5a5a5a-0000-4000-8000-0000000000aa', registro)
+    expect((await lettura.dettaglio(s.tenantId, registro)).sostituito).toBe(true)
+    expect((await lettura.dettaglio(s.tenantId, nuovo.id)).sostituito).toBe(false)
+    const lista = await lettura.lista(s.tenantId, {})
+    expect(Object.fromEntries(lista.elementi.map(e => [e.id, e.sostituito]))).toMatchObject({
+      [registro]: true,
+      [nuovo.id]: false,
+    })
+  })
+
+  it('dettaglio: documenti (senza byte) ed eventi nell ordine di scrittura (`ordine`), anche se `creato_il` dice altro (M2)', async () => {
     const { s, registro } = await scenario()
     await owner.$executeRawUnsafe(
       `INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, codice, creato_il)
-       VALUES ($1::uuid, $2::uuid, 'ERRORE', 'E1', now() + interval '1 minute'),
-              ($1::uuid, $2::uuid, 'TRANSITORIO', 'E0', now() + interval '30 seconds')`,
+       VALUES ($1::uuid, $2::uuid, 'TRANSITORIO', 'E0', now() + interval '1 minute'),
+              ($1::uuid, $2::uuid, 'ERRORE', 'E1', now() + interval '30 seconds')`,
       s.tenantId,
       registro
     )

@@ -32,7 +32,7 @@ export const STATI_TERMINALI: readonly StatoPacchetto[] = [
 
 /**
  * Perché un pacchetto è stato annullato. Da DA_VERSARE (unica uscita oltre alla prenotazione) valgono tutti tranne
- * `SORGENTE_ALTERATA`; da ERRORE_VERSAMENTO e RIFIUTATO (B1 di C8, solo ADMIN) vale solo `SORGENTE_ALTERATA`.
+ * `SORGENTE_ALTERATA`; da ERRORE_VERSAMENTO (B1 di C8, solo ADMIN) vale solo `SORGENTE_ALTERATA`; da RIFIUTATO valgono `SORGENTE_ALTERATA` (ADMIN, B1), `SORGENTE_SUPERATA` e `TIPO_DISATTIVATO` (riconciliazione).
  * `SORGENTE_SUPERATA`: un FIR DA_VERSARE sostituito da un pacchetto piu' recente dello stesso formulario (riconciliazione).
  * Obbligatorio con lo stato ANNULLATO, vuoto altrimenti (CHECK nel database).
  */

@@ -12,6 +12,7 @@ jest.mock('@sentry/node', () => ({ captureException: jest.fn() }))
 
 const VUOTO: EsitoRiconciliazione = {
   superati: 0,
+  disattivati: 0,
   ancoraInElaborazione: 0,
   conservati: 0,
   nonCorrispondenti: 0,

@@ -23,6 +23,11 @@ const SRC = join(__dirname, '..', '..')
 type Scelta = 'vigenti' | 'ordinarie' | 'tutte'
 
 const LETTORI: Record<string, { scelta: Scelta; motivo: string }> = {
+  'application/conservazione/sorgenti/sorgente-registro.ts': {
+    scelta: 'tutte',
+    motivo:
+      "date della prima e dell'ultima registrazione coperte da UN'esportazione RENTRI gia' validata (intervallo di progressivi fissato dall'esportazione): selezione del periodo e scadenza del versamento; nessun conteggio ne' giacenza",
+  },
   'application/abbinamenti/abbinamenti-correzioni.ts': {
     scelta: 'tutte',
     motivo:

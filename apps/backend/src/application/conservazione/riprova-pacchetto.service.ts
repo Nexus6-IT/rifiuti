@@ -293,14 +293,17 @@ export class RiprovaPacchettoService {
       this.prisma
         .$transaction(async tx => {
           await impostaTimeoutLock(tx)
-          const [riga] = await tx.$queryRaw<{ stato: string }[]>`
-            SELECT stato::text AS stato
-            FROM pacchetti_conservazione
-            WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
-            FOR UPDATE`
+          const [riga] = await tx.$queryRaw<{ stato: string; sostituito: boolean }[]>`
+            SELECT stato::text AS stato,
+                   EXISTS (SELECT 1 FROM pacchetti_conservazione s
+                           WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id) AS sostituito
+            FROM pacchetti_conservazione p
+            WHERE p.tenant_id = ${tenantId}::uuid AND p.id = ${id}::uuid
+            FOR UPDATE OF p`
           if (!riga) throw nonTrovato()
           const daSorgente = riga.stato === 'ERRORE_VERSAMENTO' || riga.stato === 'RIFIUTATO'
-          if (riga.stato !== 'DA_VERSARE' && !daSorgente) {
+          // Un pacchetto gia' sostituito da una versione successiva e' chiuso: annullarlo non libera nulla.
+          if ((riga.stato !== 'DA_VERSARE' && !daSorgente) || riga.sostituito) {
             throw conflitto(
               'NON_ANNULLABILE',
               'Si annulla solo un pacchetto ancora da versare, o rifiutato o in errore per una sorgente alterata.'

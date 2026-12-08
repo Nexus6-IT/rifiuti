@@ -80,6 +80,7 @@ export const MOTIVI_ANNULLAMENTO_ETICHETTE: Record<string, string> = {
   CAMBIO_CLASSE: 'Cambio di classe documentale',
   MANUALE: 'Annullato a mano',
   SORGENTE_ALTERATA: 'Sorgente alterata',
+  SORGENTE_SUPERATA: 'Superato da un pacchetto piu recente',
 }
 
 export const EVENTI_ETICHETTE: Record<string, string> = {
@@ -164,6 +165,8 @@ export interface PacchettoRiga {
   chiaveNaturale: string
   versione: number
   sostituisceId: string | null
+  /** Esiste una versione successiva: «Riprova» e «Annulla» non hanno piu senso. */
+  sostituito: boolean
   periodoDa: string
   periodoA: string
   scadenzaVersamento: string | null
@@ -279,6 +282,7 @@ export function puoRiprovare(p: PacchettoRiga, role: string | null | undefined):
   return (
     puoAmministrareConservazione(role) &&
     (p.stato === 'RIFIUTATO' || p.stato === 'ERRORE_VERSAMENTO') &&
+    !p.sostituito &&
     !eSorgenteAlterata(p)
   )
 }
@@ -291,6 +295,7 @@ export function motivoAnnullabile(
   if (!puoAmministrareConservazione(role)) return null
   if (p.stato === 'DA_VERSARE') return 'MANUALE'
   // Il backend controlla le impronte: se la sorgente e' integra risponde 409 SORGENTE_INTEGRA.
+  if (p.sostituito) return null
   if (p.stato === 'RIFIUTATO' || p.stato === 'ERRORE_VERSAMENTO') return CODICE_SORGENTE_ALTERATA
   return null
 }

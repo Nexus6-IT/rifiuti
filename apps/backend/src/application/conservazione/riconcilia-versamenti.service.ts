@@ -2,7 +2,7 @@
 // `ConservazioneRiconciliazioneJob` azienda per azienda (ogni 15 minuti); i test la chiamano direttamente.
 //
 // Un giro fa, in quest'ordine:
-//   1. FIR superati (B5 di C6): un pacchetto FIR `DA_VERSARE` che ha un pacchetto PIU' RECENTE dello stesso formulario
+//   1. FIR superati (B5 di C6): un pacchetto FIR `DA_VERSARE` (o `RIFIUTATO`, se superato da un altro xFIR) che ha un pacchetto PIU' RECENTE dello stesso formulario
 //      e dello stesso ambiente (in qualunque stato tranne `ANNULLATO`) non si versa mai (C6 lo salta alla prenotazione):
 //      qui passa a `ANNULLATO` con motivo `SORGENTE_SUPERATA` ed evento. Non chiama il conservatore e non dipende dalla
 //      configurazione.
@@ -29,6 +29,7 @@
 // segno di rotazione: il giro dopo parte dagli altri e un pacchetto bloccato non ne affama nessuno. Nei log solo id e
 // conteggi: mai XML, rapporto, credenziali ne' messaggi del conservatore.
 import { Injectable, Logger } from '@nestjs/common'
+import type { TipoDocumentoConservazione } from '../../domain/conservazione/codici'
 import { sha256Hex, type DifferenzaImpronta } from '../../domain/conservazione/impronte'
 import { valutaRapporto } from '../../domain/conservazione/rapporto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -44,7 +45,8 @@ import type {
   RapportoVersamento,
   StatoVersamentoRemoto,
 } from './conservatore.port'
-import { mascheraDatiPersonali } from './elabora-versamento.service'
+import { mascheraDatiPersonali, valutaConfigurazione } from './elabora-versamento.service'
+import { impostaTimeoutLock, OPZIONI_TRANSAZIONE_SCRITTURA } from '../listino/lock-listino'
 import { ConservatoreNonDisponibileError, RegistroConservatori } from './registro-conservatori'
 
 /** Margine fra l'ultimo tentativo di versamento e la prima `cerca()` su un pacchetto `INCERTO` (R2-B2). */
@@ -60,8 +62,10 @@ const LUNGHEZZA_MASSIMA_ID_VERSAMENTO = 200
 const LUNGHEZZA_MASSIMA_ELENCO = 480
 
 export interface EsitoRiconciliazione {
-  /** FIR `DA_VERSARE` annullati perche' superati da un pacchetto piu' recente. */
+  /** FIR `DA_VERSARE` o `RIFIUTATO` annullati perche' superati da un pacchetto piu' recente. */
   superati: number
+  /** `RIFIUTATO` annullati perche' il tipo di documento non e' piu' attivo (`TIPO_DISATTIVATO`). */
+  disattivati: number
   /** `VERSATO` ancora in elaborazione presso il conservatore. */
   ancoraInElaborazione: number
   /** `VERSATO` -> `CONSERVATO`. */
@@ -84,6 +88,7 @@ export interface EsitoRiconciliazione {
 
 const vuoto = (): EsitoRiconciliazione => ({
   superati: 0,
+  disattivati: 0,
   ancoraInElaborazione: 0,
   conservati: 0,
   nonCorrispondenti: 0,
@@ -110,6 +115,14 @@ interface RigaImpronta {
   pacchetto_id: string
   nome_file: string
   sha256: string
+}
+
+const comeClassi = (v: unknown): Record<string, string> => {
+  const r: Record<string, string> = {}
+  if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+    for (const [k, x] of Object.entries(v)) if (typeof x === 'string') r[k] = x
+  }
+  return r
 }
 
 const comeTesto = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -166,6 +179,12 @@ export class RiconciliaVersamentiService {
 
     const config = await this.configurazione.leggiPerVersamento(tenantId)
     if (!config) return esito
+    esito.disattivati = await this.annullaTipiDisattivati(
+      tenantId,
+      config.contesto.ambiente,
+      config.tipiAttivi,
+      quando()
+    )
     let conservatore: Conservatore
     try {
       conservatore = this.registro.trova(config.conservatore)
@@ -204,15 +223,19 @@ export class RiconciliaVersamentiService {
       async () =>
         await this.prisma.$executeRaw`
           WITH superati AS (
-            SELECT p.id
+            SELECT p.id, p.stato::text AS stato_da
             FROM pacchetti_conservazione p
-            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato = 'DA_VERSARE' AND p.tipo_documento = 'FIR'
+            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('DA_VERSARE', 'RIFIUTATO')
+              AND p.tipo_documento = 'FIR'
               AND EXISTS (
                 SELECT 1 FROM pacchetti_conservazione n
                 WHERE n.tenant_id = p.tenant_id AND n.tipo_documento = 'FIR' AND n.id <> p.id
                   AND n.ambiente = p.ambiente AND n.stato <> 'ANNULLATO'
                   AND (n.created_at, n.id) > (p.created_at, p.id)
-                  AND starts_with(n.chiave_naturale, regexp_replace(p.chiave_naturale, '[^:]*$', '')))
+                  AND starts_with(n.chiave_naturale, regexp_replace(p.chiave_naturale, '[^:]*$', ''))
+                  -- Un RIFIUTATO e' superato solo da un altro xFIR (chiave diversa): la sua versione successiva
+                  -- (Riprova, stessa chiave) lo ha gia' sostituito e lo lascia com'e'.
+                  AND (p.stato = 'DA_VERSARE' OR n.chiave_naturale <> p.chiave_naturale))
             ORDER BY p.created_at, p.id
             FOR UPDATE OF p SKIP LOCKED),
           annullati AS (
@@ -220,12 +243,49 @@ export class RiconciliaVersamentiService {
             SET stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_SUPERATA', prossimo_tentativo_il = NULL,
                 versione_riga = p.versione_riga + 1, updated_at = ${ora}::timestamptz
             FROM superati
-            WHERE p.id = superati.id AND p.tenant_id = ${tenantId}::uuid AND p.stato = 'DA_VERSARE'
+            WHERE p.id = superati.id AND p.tenant_id = ${tenantId}::uuid AND p.stato::text = superati.stato_da
+            RETURNING p.id, superati.stato_da)
+          INSERT INTO eventi_pacchetto_conservazione
+            (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio)
+          SELECT ${tenantId}::uuid, id, 'ANNULLATO', stato_da::stato_pacchetto_conservazione, 'ANNULLATO',
+                 'SORGENTE_SUPERATA',
+                 'Superato da un pacchetto piu recente dello stesso formulario: non si versa'
+          FROM annullati`
+    )
+  }
+
+  /**
+   * `RIFIUTATO` di un tipo non piu' attivo -> `ANNULLATO` `TIPO_DISATTIVATO` (nell'ambiente corrente): un rifiutato che
+   * nessuno puo' piu' riprovare (`TIPO_NON_ATTIVO`) non resta un problema aperto per sempre. Estensione di D5.
+   */
+  private async annullaTipiDisattivati(
+    tenantId: string,
+    ambiente: string,
+    tipiAttivi: readonly string[],
+    ora: Date
+  ): Promise<number> {
+    return await nelContestoTenant(
+      tenantId,
+      async () =>
+        await this.prisma.$executeRaw`
+          WITH disattivati AS (
+            SELECT p.id
+            FROM pacchetti_conservazione p
+            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato = 'RIFIUTATO' AND p.ambiente = ${ambiente}
+              AND NOT (p.tipo_documento::text = ANY(${[...tipiAttivi]}::text[]))
+            ORDER BY p.created_at, p.id
+            FOR UPDATE OF p SKIP LOCKED),
+          annullati AS (
+            UPDATE pacchetti_conservazione p
+            SET stato = 'ANNULLATO', motivo_annullamento = 'TIPO_DISATTIVATO', prossimo_tentativo_il = NULL,
+                versione_riga = p.versione_riga + 1, updated_at = ${ora}::timestamptz
+            FROM disattivati
+            WHERE p.id = disattivati.id AND p.tenant_id = ${tenantId}::uuid AND p.stato = 'RIFIUTATO'
             RETURNING p.id)
           INSERT INTO eventi_pacchetto_conservazione
             (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio)
-          SELECT ${tenantId}::uuid, id, 'ANNULLATO', 'DA_VERSARE', 'ANNULLATO', 'SORGENTE_SUPERATA',
-                 'Superato da un pacchetto piu recente dello stesso formulario: non si versa'
+          SELECT ${tenantId}::uuid, id, 'ANNULLATO', 'RIFIUTATO', 'ANNULLATO', 'TIPO_DISATTIVATO',
+                 'Il tipo di documento non e piu attivo: il pacchetto rifiutato non si riprova'
           FROM annullati`
     )
   }
@@ -516,26 +576,91 @@ export class RiconciliaVersamentiService {
     return scritti > 0
   }
 
-  /** `INCERTO` -> `DA_VERSARE`: il conservatore non ha nulla, il versamento riparte con la stessa chiave. */
+  /**
+   * `INCERTO` -> `DA_VERSARE`: il conservatore non ha nulla, il versamento riparte con la stessa chiave.
+   * M1 (review finale): `cerca()` gira fuori transazione e la configurazione puo' cambiare nel frattempo (PUT di C4: ambiente,
+   * conservatore, archivio, tipo, classe). Come `riponi` di C6: configurazione `FOR SHARE` PRIMA del pacchetto (ordine dei
+   * lock), e se non e' piu' quella della preparazione il pacchetto non resta `DA_VERSARE` nel vecchio ambiente (nessuno lo
+   * annullerebbe piu') ma passa subito ad `ANNULLATO` col motivo di C4, con il suo evento.
+   */
   private async nonTrovato(tenantId: string, p: RigaPacchettoRemoto, ora: Date): Promise<boolean> {
-    const scritti = await nelContestoTenant(
+    return await nelContestoTenant(
       tenantId,
       async () =>
-        await this.prisma.$executeRaw`
-          WITH agg AS (
+        await this.prisma.$transaction(async tx => {
+          await impostaTimeoutLock(tx)
+          const [c] = await tx.$queryRaw<
+            {
+              conservatore: string
+              ambiente: string
+              id_archivio: string
+              tipi_attivi: string[]
+              classi_documentali: unknown
+              versamento_attivo: boolean
+              verificata_il: Date | null
+            }[]
+          >`
+            SELECT conservatore, ambiente, id_archivio, tipi_attivi, classi_documentali, versamento_attivo,
+                   verificata_il
+            FROM configurazioni_conservazione
+            WHERE tenant_id = ${tenantId}::uuid
+            FOR SHARE`
+          const [riga] = await tx.$queryRaw<
+            { stato: string; versione_riga: number; tipo: string; classe: string | null }[]
+          >`
+            SELECT p.stato::text AS stato, p.versione_riga::int AS versione_riga, p.tipo_documento::text AS tipo,
+                   (SELECT d.metadati ->> 'classe_documentale' FROM documenti_pacchetto_conservazione d
+                    WHERE d.tenant_id = p.tenant_id AND d.pacchetto_id = p.id ORDER BY d.ordine LIMIT 1) AS classe
+            FROM pacchetti_conservazione p
+            WHERE p.id = ${p.id}::uuid AND p.tenant_id = ${tenantId}::uuid
+            FOR UPDATE`
+          if (!riga || riga.stato !== 'INCERTO' || riga.versione_riga !== p.versione_riga) {
+            return false
+          }
+          const verdetto = c
+            ? valutaConfigurazione(
+                {
+                  tipo: riga.tipo as TipoDocumentoConservazione,
+                  conservatore: p.conservatore,
+                  ambiente: p.ambiente,
+                  idArchivio: p.id_archivio,
+                  classeDocumentale: riga.classe,
+                },
+                {
+                  conservatore: c.conservatore,
+                  ambiente: c.ambiente,
+                  idArchivio: c.id_archivio,
+                  tipiAttivi: c.tipi_attivi,
+                  classiDocumentali: comeClassi(c.classi_documentali),
+                  versamentoAttivo: c.versamento_attivo,
+                  verificata: c.verificata_il !== null,
+                }
+              )
+            : null
+          await tx.$executeRaw`
             UPDATE pacchetti_conservazione
             SET stato = 'DA_VERSARE', prossimo_tentativo_il = NULL,
                 versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
-            WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'INCERTO'
-              AND versione_riga = ${p.versione_riga}::int
-            RETURNING id)
-          INSERT INTO eventi_pacchetto_conservazione
-            (tenant_id, pacchetto_id, tipo, stato_da, stato_a, messaggio)
-          SELECT ${tenantId}::uuid, id, 'NON_TROVATO', 'INCERTO', 'DA_VERSARE',
-                 'Nessun versamento presso il conservatore: si riprova con la stessa chiave'
-          FROM agg`
+            WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'INCERTO'`
+          await tx.$executeRaw`
+            INSERT INTO eventi_pacchetto_conservazione
+              (tenant_id, pacchetto_id, tipo, stato_da, stato_a, messaggio, creato_il)
+            VALUES (${tenantId}::uuid, ${p.id}::uuid, 'NON_TROVATO', 'INCERTO', 'DA_VERSARE',
+                    'Nessun versamento presso il conservatore: si riprova con la stessa chiave', clock_timestamp())`
+          if (verdetto?.esito !== 'ANNULLA') return true
+          await tx.$executeRaw`
+            UPDATE pacchetti_conservazione
+            SET stato = 'ANNULLATO', motivo_annullamento = ${verdetto.motivo}, prossimo_tentativo_il = NULL,
+                versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
+            WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'DA_VERSARE'`
+          await tx.$executeRaw`
+            INSERT INTO eventi_pacchetto_conservazione
+              (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, creato_il)
+            VALUES (${tenantId}::uuid, ${p.id}::uuid, 'ANNULLATO', 'DA_VERSARE', 'ANNULLATO', ${verdetto.motivo},
+                    'Configurazione cambiata durante la ricerca: il pacchetto non viene riversato', clock_timestamp())`
+          return true
+        }, OPZIONI_TRANSAZIONE_SCRITTURA)
     )
-    return scritti > 0
   }
 
   // ---------------------------------------------------------------------------------------------

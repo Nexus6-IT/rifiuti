@@ -14,8 +14,8 @@
 --      una volta sola, all'inserimento dell'indice e alla prima scrittura del rapporto;
 --      ANNULLATO (D5): unica uscita da DA_VERSARE oltre alla prenotazione, terminale, con `motivo_annullamento`
 --      obbligatorio (CHECK su elenco chiuso) solo in quello stato; non occupa la chiave naturale. B1 (C8): si raggiunge
---      anche da ERRORE_VERSAMENTO e da RIFIUTATO, ma solo col motivo SORGENTE_ALTERATA (e quel motivo solo da quegli
---      due stati): l'ADMIN scioglie una chiave bloccata da una sorgente manomessa (il service verifica le impronte) e
+--      anche da ERRORE_VERSAMENTO (solo SORGENTE_ALTERATA) e da RIFIUTATO (SORGENTE_ALTERATA, SORGENTE_SUPERATA o
+--      TIPO_DISATTIVATO; gli ultimi due li scrive la riconciliazione), e SORGENTE_ALTERATA solo da quegli due stati: l'ADMIN scioglie una chiave bloccata da una sorgente manomessa (il service verifica le impronte) e
 --      la preparazione ricostruisce da dati correnti.
 --      SORGENTE_SUPERATA: un FIR DA_VERSARE sostituito da uno piu' recente dello stesso formulario (riconciliazione);
 --   4. crea `documenti_pacchetto_conservazione` ed `eventi_pacchetto_conservazione`: SOLO INSERIMENTO (gli eventi hanno
@@ -264,8 +264,8 @@ CREATE TABLE "eventi_pacchetto_conservazione" (
   "utente_id" UUID,
   "creato_il" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   -- Ordine di inserimento, monotono e non modificabile (trigger solo inserimento): la cronologia di un pacchetto si legge
-  -- ordinando per `ordine` (o per `creato_il, ordine`), MAI per `creato_il` da solo, perche' piu' eventi della stessa
-  -- transazione condividono lo stesso istante. `creato_il` resta il tempo vero dell'evento, senza ritocchi.
+  -- ordinando per `ordine` e basta, MAI per `creato_il` (nemmeno come primo criterio): piu' eventi della stessa
+  -- transazione condividono lo stesso istante e una transazione iniziata prima puo' scrivere dopo. `creato_il` resta il tempo vero dell'evento, senza ritocchi.
   "ordine" BIGINT GENERATED ALWAYS AS IDENTITY,
   CONSTRAINT "eventi_pacchetto_conservazione_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "eventi_pacchetto_conservazione_ordine_key" UNIQUE ("ordine"),
@@ -405,8 +405,16 @@ BEGIN
     -- l'ultimo errore), e quel motivo non vale altrove. Che la sorgente sia davvero alterata lo verifica il service
     -- (impronte dei documenti contro le sorgenti): il trigger non puo' leggere i byte delle sorgenti.
     IF NEW.stato = 'ANNULLATO' THEN
-      IF OLD.stato IN ('ERRORE_VERSAMENTO', 'RIFIUTATO') AND NEW.motivo_annullamento IS DISTINCT FROM 'SORGENTE_ALTERATA' THEN
-        RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto in % si annulla solo con il motivo SORGENTE_ALTERATA', OLD.stato
+      IF OLD.stato = 'ERRORE_VERSAMENTO' AND NEW.motivo_annullamento IS DISTINCT FROM 'SORGENTE_ALTERATA' THEN
+        RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto in ERRORE_VERSAMENTO si annulla solo con il motivo SORGENTE_ALTERATA'
+          USING ERRCODE = '23514';
+      END IF;
+      -- RIFIUTATO: anche SORGENTE_SUPERATA (un pacchetto piu' recente dello stesso formulario) e TIPO_DISATTIVATO
+      -- (il tipo non e' piu' attivo): li scrive la riconciliazione, perche' un rifiutato non piu' riprovabile non
+      -- resti un problema aperto per sempre.
+      IF OLD.stato = 'RIFIUTATO'
+         AND NEW.motivo_annullamento NOT IN ('SORGENTE_ALTERATA', 'SORGENTE_SUPERATA', 'TIPO_DISATTIVATO') THEN
+        RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto in RIFIUTATO si annulla solo con i motivi SORGENTE_ALTERATA, SORGENTE_SUPERATA o TIPO_DISATTIVATO'
           USING ERRCODE = '23514';
       END IF;
       IF OLD.stato = 'DA_VERSARE' AND NEW.motivo_annullamento = 'SORGENTE_ALTERATA' THEN

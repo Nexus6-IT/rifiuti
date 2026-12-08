@@ -288,7 +288,9 @@ export function ordinaAziendePerGruppo(
       <ul class="nav-group" role="list">
         @for (item of navMain; track item.route) {
           <!-- La Dashboard è sempre visibile; le altre voci dipendono dalla feature. -->
-          @if (!item.feature || ff.has(item.feature)) {
+          @if (
+            (!item.feature || ff.has(item.feature)) && (!item.adminOnly || canSeeAdminSection())
+          ) {
             <li>
               <a
                 [routerLink]="item.route"
@@ -1261,6 +1263,8 @@ export class LayoutComponent implements OnInit {
     route: string
     icon: string
     feature?: string
+    /** Voce visibile ai soli ruoli amministrativi (SUPER_ADMIN/ADMIN), come in Impostazioni. */
+    adminOnly?: boolean
     /** Mostra accanto all'etichetta il numero dei movimenti «Da collegare». */
     contatoreLegami?: boolean
   }[] = [
@@ -1341,6 +1345,8 @@ export class LayoutComponent implements OnInit {
       route: '/conservazione/configurazione',
       icon: 'pi pi-cog',
       feature: 'conservazione',
+      // La configurazione e' solo ADMIN (GET compreso): agli altri ruoli darebbe 403.
+      adminOnly: true,
     },
     { label: 'ESG / CO₂', route: '/esg', icon: 'pi pi-chart-line', feature: 'esg' },
     {

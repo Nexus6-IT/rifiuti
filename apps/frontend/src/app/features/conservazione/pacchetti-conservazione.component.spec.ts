@@ -35,6 +35,7 @@ export const riga = (
   chiaveNaturale: `reg-2026-${n}`,
   versione: 1,
   sostituisceId: null,
+  sostituito: false,
   periodoDa: '2026-01-01',
   periodoA: '2026-12-31',
   scadenzaVersamento: null,

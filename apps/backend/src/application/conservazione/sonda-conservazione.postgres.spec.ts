@@ -186,6 +186,20 @@ describe('Sonda conservazione-pacchetti — Postgres reale, ruolo wasteflow_sist
     expect((await leggi()).conteggi).toEqual(prima)
   })
 
+  it('un RIFIUTATO annullato dalla riconciliazione (SORGENTE_SUPERATA, TIPO_DISATTIVATO) non conta', async () => {
+    const prima = (await leggi()).conteggi
+    for (const motivo of ['SORGENTE_SUPERATA', 'TIPO_DISATTIVATO']) {
+      const p = await nuovoPacchetto()
+      await portaA(p.id, 'RIFIUTATO')
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = $2 WHERE id = $1::uuid`,
+        p.id,
+        motivo
+      )
+    }
+    expect((await leggi()).conteggi).toEqual(prima)
+  })
+
   it('un RIFIUTATO sostituito da «Riprova» non conta piu: resta solo la versione nuova (DA_VERSARE)', async () => {
     const prima = (await leggi()).conteggi
     const p = await nuovoPacchetto()

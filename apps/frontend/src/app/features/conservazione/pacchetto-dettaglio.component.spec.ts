@@ -22,6 +22,7 @@ const dettaglio = (
   chiaveNaturale: 'fir-1',
   versione: 1,
   sostituisceId: null,
+  sostituito: false,
   periodoDa: '2026-01-01',
   periodoA: '2026-01-31',
   scadenzaVersamento: null,

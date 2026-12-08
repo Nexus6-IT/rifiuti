@@ -509,6 +509,42 @@ describe('RiconciliaVersamentiService — Postgres reale, ruolo wasteflow_app, c
       expect(JSON.stringify(await eventi(ids[0]))).not.toContain(SEGRETO)
     })
 
+    it('M1: se mentre cerca() risponde «non trovato» l ambiente della configurazione cambia, il pacchetto NON torna DA_VERSARE nel vecchio ambiente: ANNULLATO con CAMBIO_AMBIENTE ed evento', async () => {
+      const { tenantId, ids } = await scenario('ARCH-4')
+      await versa(tenantId)
+      jest.spyOn(fake, 'cerca').mockImplementation(async () => {
+        await owner.$executeRawUnsafe(
+          `UPDATE configurazioni_conservazione SET ambiente = 'PRODUZIONE' WHERE tenant_id = $1::uuid`,
+          tenantId
+        )
+        return null
+      })
+      const esito = await riconcilio(tenantId, dopo(11))
+      expect(esito).toMatchObject({ errori: 0 })
+      expect(await leggi(ids[0])).toMatchObject({ stato: 'ANNULLATO', motivo: 'CAMBIO_AMBIENTE' })
+      const ev = await eventi(ids[0])
+      expect(ev.map(e => [e.tipo, e.a, e.codice])).toEqual([
+        ['PRENOTATO', 'IN_VERSAMENTO', null],
+        ['INCERTO', 'INCERTO', 'ESITO_INCERTO'],
+        ['NON_TROVATO', 'DA_VERSARE', null],
+        ['ANNULLATO', 'ANNULLATO', 'CAMBIO_AMBIENTE'],
+      ])
+    })
+
+    it('M1: con la configurazione invariata il «non trovato» riporta a DA_VERSARE come prima; con il tipo disattivato nel frattempo: ANNULLATO TIPO_DISATTIVATO', async () => {
+      const { tenantId, ids } = await scenario('ARCH-4')
+      await versa(tenantId)
+      jest.spyOn(fake, 'cerca').mockImplementation(async () => {
+        await owner.$executeRawUnsafe(
+          `UPDATE configurazioni_conservazione SET tipi_attivi = '{FIR}' WHERE tenant_id = $1::uuid`,
+          tenantId
+        )
+        return null
+      })
+      await riconcilio(tenantId, dopo(11))
+      expect(await leggi(ids[0])).toMatchObject({ stato: 'ANNULLATO', motivo: 'TIPO_DISATTIVATO' })
+    })
+
     it('un id_versamento inutilizzabile restituito da cerca() resta un errore: nulla cambia', async () => {
       const { tenantId, ids } = await scenario('ARCH-4')
       await versa(tenantId)
@@ -718,6 +754,92 @@ describe('RiconciliaVersamentiService — Postgres reale, ruolo wasteflow_app, c
       )
       expect(await riconcilio(a.tenantId, dopo(1))).toMatchObject({ superati: 1, errori: 0 })
       expect((await leggi(altra.vecchio)).stato).toBe('DA_VERSARE')
+    })
+  })
+
+  describe('RIFIUTATO superati o di un tipo non piu attivo (M3 d integrazione, estensione di D5)', () => {
+    const rifiuta = async (id: string) => {
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'IN_VERSAMENTO', prenotato_il = now() WHERE id = $1::uuid`,
+        id
+      )
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'RIFIUTATO', ultimo_errore_codice = 'E_PROVA' WHERE id = $1::uuid`,
+        id
+      )
+    }
+    async function dueXfirRifiutato() {
+      const s = await creaAziendaRegistro(owner, {
+        annotazioni: 1,
+        config: { idArchivio: 'ARCH-0', tipiAttivi: ['FIR'] },
+      })
+      tenantCreati.push(s.tenantId)
+      await credenziali(s.tenantId)
+      const f = await creaFir(owner, s.tenantId, s.userId)
+      await creaXfir(owner, s.tenantId, f.firId, { testo: 'v1' })
+      const vecchio = (await prepara.preparaAzienda(s.tenantId)).pacchetti[0].id
+      await creaXfir(owner, s.tenantId, f.firId, { testo: 'v2', origine: 'MANUALE' })
+      const nuovo = (await prepara.preparaAzienda(s.tenantId)).pacchetti[0].id
+      await rifiuta(vecchio)
+      return { tenantId: s.tenantId, vecchio, nuovo }
+    }
+
+    it('un FIR RIFIUTATO con un pacchetto piu recente di un altro xFIR dello stesso formulario diventa ANNULLATO SORGENTE_SUPERATA con evento', async () => {
+      const { tenantId, vecchio, nuovo } = await dueXfirRifiutato()
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ superati: 1 })
+      expect(await leggi(vecchio)).toMatchObject({
+        stato: 'ANNULLATO',
+        motivo: 'SORGENTE_SUPERATA',
+        errore_codice: 'E_PROVA',
+      })
+      expect(await leggi(nuovo)).toMatchObject({ stato: 'DA_VERSARE' })
+      expect((await eventi(vecchio)).at(-1)).toMatchObject({
+        tipo: 'ANNULLATO',
+        da: 'RIFIUTATO',
+        a: 'ANNULLATO',
+        codice: 'SORGENTE_SUPERATA',
+      })
+      expect(await riconcilio(tenantId, dopo(2))).toMatchObject({ superati: 0 })
+    })
+
+    it('un RIFIUTATO gia sostituito dalla sua versione successiva (Riprova, stessa chiave) o con il piu recente ANNULLATO non si tocca', async () => {
+      const a = await dueXfirRifiutato()
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = 'MANUALE' WHERE id = $1::uuid`,
+        a.nuovo
+      )
+      expect(await riconcilio(a.tenantId, dopo(1))).toMatchObject({ superati: 0 })
+      expect((await leggi(a.vecchio)).stato).toBe('RIFIUTATO')
+    })
+
+    it('un REGISTRO RIFIUTATO resta RIFIUTATO se il tipo e attivo; con il tipo tolto da tipi_attivi diventa ANNULLATO TIPO_DISATTIVATO con evento', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      await rifiuta(ids[0])
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ disattivati: 0 })
+      expect((await leggi(ids[0])).stato).toBe('RIFIUTATO')
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET tipi_attivi = '{FIR}' WHERE tenant_id = $1::uuid`,
+        tenantId
+      )
+      expect(await riconcilio(tenantId, dopo(2))).toMatchObject({ disattivati: 1 })
+      expect(await leggi(ids[0])).toMatchObject({ stato: 'ANNULLATO', motivo: 'TIPO_DISATTIVATO' })
+      expect((await eventi(ids[0])).at(-1)).toMatchObject({
+        tipo: 'ANNULLATO',
+        da: 'RIFIUTATO',
+        codice: 'TIPO_DISATTIVATO',
+      })
+    })
+
+    it('TIPO_DISATTIVATO non tocca i RIFIUTATO di un altro ambiente ne i pacchetti in altri stati', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0', 2)
+      await rifiuta(ids[0])
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET tipi_attivi = '{FIR}', ambiente = 'PRODUZIONE' WHERE tenant_id = $1::uuid`,
+        tenantId
+      )
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ disattivati: 0 })
+      expect((await leggi(ids[0])).stato).toBe('RIFIUTATO')
+      expect((await leggi(ids[1])).stato).toBe('DA_VERSARE')
     })
   })
 

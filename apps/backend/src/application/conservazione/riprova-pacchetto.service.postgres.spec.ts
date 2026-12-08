@@ -620,6 +620,17 @@ describe('RiprovaPacchettoService — Postgres reale', () => {
       }
     })
 
+    it('un pacchetto gia sostituito da una versione successiva non si annulla (409 NON_ANNULLABILE)', async () => {
+      const { s, x, fir } = await scenario()
+      await portaA(fir, 'RIFIUTATO')
+      await servizio.riprova(s.tenantId, UTENTE, fir)
+      await altera(x.id)
+      await expect(
+        servizio.annulla(s.tenantId, UTENTE, fir, { motivo: 'SORGENTE_ALTERATA' })
+      ).rejects.toMatchObject({ status: 409, response: { error: 'NON_ANNULLABILE' } })
+      expect((await statoEMotivo(fir)).stato).toBe('RIFIUTATO')
+    })
+
     it('B1: SORGENTE_ALTERATA da DA_VERSARE e` 409 MOTIVO_NON_AMMESSO; da ogni altro stato (non RIFIUTATO/ERRORE) 409 NON_ANNULLABILE', async () => {
       const { s, registro } = await scenario()
       await expect(
