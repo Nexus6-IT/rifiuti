@@ -52,12 +52,10 @@ import { FatturazionePage } from '../../pages/fatturazione.page'
  *  - B, archivio `...1`: «Rifiutato», «Riprova» e nuova versione, sorgente alterata e annullamento;
  *  - C: invariante dell'ambiente (cambio TEST -> PRODUZIONE con pacchetti in piu' stati).
  *
- * TEMPI. «Conservato» richiede DUE giri del job di riconciliazione (cron ogni 15 minuti: il fake risponde
- * «in elaborazione» alla prima lettura dello stato e «preso in carico» alla seconda), quindi fino a ~30
- * minuti dal versamento. Non c'e' una rotta per lanciare il job a mano: l'ultimo test attende il cron
- * (vedi il report del pezzo per la proposta di un gancio di prova). Per questo i test sono in sequenza
- * e quello lungo e' l'ultimo; sul resto del file l'attesa e' dell'ordine dei minuti (job di versamento
- * ogni minuto).
+ * TEMPI. «Conservato» richiede DUE giri del job di riconciliazione (il fake risponde «in elaborazione» alla
+ * prima lettura dello stato e «preso in carico» alla seconda). Il cron e' ogni 15 minuti, ma il backend
+ * dell'e2e lo accorcia con `CONSERVAZIONE_RICONCILIAZIONE_CRON` (un giro ogni 10 secondi). Su un backend
+ * col cron di produzione impostare `E2E_CONSERVAZIONE_CRON_LENTO=1` (attesa fino a ~38 minuti).
  *
  * Senza un database locale (`DATABASE_URL`) lo spec si salta. Pacchetti ed eventi sono immutabili e
  * restano, riconoscibili dall'azienda con il prefisso della run; i formulari li toglie il teardown globale.
@@ -67,8 +65,13 @@ const db = clientDbLocale()
 
 const UNICO = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const ATTESA_JOB_MS = 170_000
-/** Due giri del cron di riconciliazione (15 minuti) piu' margine. */
-const ATTESA_CONSERVATO_MS = 38 * 60_000
+/**
+ * Due giri della riconciliazione. Nella CI il backend dell'e2e li accorcia a 10 secondi
+ * (`CONSERVAZIONE_RICONCILIAZIONE_CRON`); senza, il cron e' ogni 15 minuti (due giri = fino a ~30 minuti).
+ * Il tetto copre entrambi i casi con margine; il test finisce appena il badge cambia.
+ */
+const ATTESA_CONSERVATO_MS =
+  process.env.E2E_CONSERVAZIONE_CRON_LENTO === '1' ? 38 * 60_000 : 4 * 60_000
 
 const riga = (page: Page, chiave: string) => page.getByTestId('pk-riga').filter({ hasText: chiave })
 
@@ -234,7 +237,11 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
 
     // Il job di versamento (cron ogni minuto) lo prende: il badge passa a «Versato» senza ricaricare
     // (la pagina si rilegge da sola finche' ci sono pacchetti in corso).
-    await expect(mia.getByTestId('pk-stato')).toContainText('Versato', { timeout: ATTESA_JOB_MS })
+    // Con il cron della riconciliazione accorciato dell'e2e il pacchetto puo' passare a «Conservato» in
+    // pochi secondi: il badge «Versato» puo' non farsi vedere, quindi basta uno dei due.
+    await expect(mia.getByTestId('pk-stato')).toContainText(/Versato|Conservato/, {
+      timeout: ATTESA_JOB_MS,
+    })
 
     const [p] = await pacchettoDi(tok.a, firA.firId, firA.xfirId)
     expect(p.versione).toBe(1)
@@ -248,13 +255,14 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
     expect(indice.stato).toBe(200)
     expect(indice.tipo).toContain('xml')
     expect(indice.sha256).toBe(dett.indiceSha256)
-    // Il rapporto non c'e' ancora: 404, non un file vuoto.
-    expect((await scaricaAllegato(tok.a, p.id, 'rapporto')).stato).toBe(404)
+    // Il rapporto o non c'e' ancora (404, non un file vuoto) o e' gia' arrivato (200): mai altro.
+    expect([200, 404]).toContain((await scaricaAllegato(tok.a, p.id, 'rapporto')).stato)
 
     await mia.getByTestId('pk-apri').click()
-    await expect(page.getByTestId('pd-stato')).toContainText('Versato', { timeout: ATTESA_SERVER })
+    await expect(page.getByTestId('pd-stato')).toContainText(/Versato|Conservato/, {
+      timeout: ATTESA_SERVER,
+    })
     await expect(page.getByTestId('pd-impronta-documento')).toHaveText(firA.sha256)
-    await expect(page.getByTestId('pd-scarica-rapporto')).toHaveCount(0)
     await expect(page.getByTestId('pd-riprova')).toHaveCount(0)
   })
 
@@ -443,14 +451,53 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
 
     await attendiPacchetti(
       tok.b,
-      elenco => elenco.some(p => p.id === versioni[1].id && p.stato === 'VERSATO'),
-      'la versione 2 del FIR b1 in stato VERSATO',
+      elenco =>
+        elenco.some(p => p.id === versioni[1].id && ['VERSATO', 'CONSERVATO'].includes(p.stato)),
+      'la versione 2 del FIR b1 versata',
       ATTESA_JOB_MS
     )
     // Un pacchetto VERSATO non si riprova (409).
     expect(
       (await chiama('POST', `/conservazione/pacchetti/${versioni[1].id}/riprova`, tok.b, {})).stato
     ).toBe(409)
+  })
+
+  test('B: ERRORE_VERSAMENTO — se la sorgente cambia dopo la preparazione il job non versa e la UI blocca «Riprova»', async () => {
+    const page = pageB
+    tok.b = await new FatturazionePage(page).accedi(aziendaB, 'admin')
+    const b3 = await creaFirConcluso(owner, tok.b, aziendaB.tenantId, anagB)
+    await preparaOra(tok.b)
+    // Subito dopo la preparazione (prima del giro al minuto del job) l'xFIR salvato viene alterato: il job
+    // rilegge la sorgente, vede l'impronta diversa e NON chiama il conservatore.
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_xfir_rentri SET contenuto = $2 WHERE id = $1::uuid`,
+      b3.xfirId,
+      Buffer.from('PK-xfir-ALTERATO-DOPO-LA-PREPARAZIONE')
+    )
+    await attendiPacchetti(
+      tok.b,
+      e => e.some(p => p.chiaveNaturale.endsWith(b3.xfirId) && p.stato === 'ERRORE_VERSAMENTO'),
+      'il pacchetto del FIR b3 in ERRORE_VERSAMENTO',
+      ATTESA_JOB_MS
+    )
+    const [p3] = await pacchettoDi(tok.b, b3.firId, b3.xfirId)
+    expect(p3.ultimoErroreCodice).toBe('SORGENTE_ALTERATA')
+    expect(p3.idVersamento, 'nessun versamento e` partito').toBeNull()
+
+    await page.goto(`/conservazione/pacchetti/${p3.id}`)
+    await expect(page.getByTestId('pd-stato')).toContainText('Errore di versamento', {
+      timeout: ATTESA_SERVER,
+    })
+    await expect(page.getByTestId('pd-bloccato')).toBeVisible()
+    await expect(page.getByTestId('pd-riprova')).toHaveCount(0)
+    expect(
+      (await chiama('POST', `/conservazione/pacchetti/${p3.id}/riprova`, tok.b, {})).stato
+    ).toBe(409)
+    // L'ADMIN lo chiude con SORGENTE_ALTERATA (la sorgente e` davvero alterata).
+    const annullato = await chiama('POST', `/conservazione/pacchetti/${p3.id}/annulla`, tok.b, {
+      motivo: 'SORGENTE_ALTERATA',
+    })
+    expect(annullato.stato).toBe(200)
   })
 
   // ------------------------------------------------------------------------------------------------
@@ -492,7 +539,12 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
     expect((await preparaOra(tok.c)).creati).toBe(1)
     await attendiPacchetti(
       tok.c,
-      e => e.some(p => p.chiaveNaturale.endsWith(cVersato.xfirId) && p.stato === 'VERSATO'),
+      e =>
+        e.some(
+          p =>
+            p.chiaveNaturale.endsWith(cVersato.xfirId) &&
+            ['VERSATO', 'CONSERVATO'].includes(p.stato)
+        ),
       'il pacchetto del FIR c3 in stato VERSATO',
       ATTESA_JOB_MS
     )
@@ -619,7 +671,7 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
       await expect(riga(page, firA.firId).getByTestId('pk-stato')).toContainText('Conservato', {
         timeout: 5_000,
       })
-    }).toPass({ timeout: ATTESA_CONSERVATO_MS, intervals: [20_000, 30_000, 60_000] })
+    }).toPass({ timeout: ATTESA_CONSERVATO_MS, intervals: [5_000, 10_000, 20_000] })
 
     // Dopo ~20 minuti il token dell'ADMIN e' scaduto (la UI lo rinnova da sola): per le letture API si usa
     // un login fresco del VIEWER, che puo' leggere dettaglio e rapporto e non invalida la sessione dell'ADMIN.

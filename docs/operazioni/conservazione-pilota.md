@@ -268,9 +268,16 @@ dipende dall'**ultimo carattere** dell'identificativo dell'archivio:
 | `5`              | accettato, ma il rapporto riporta un'impronta diversa              |
 | altro            | accettato; il rapporto arriva alla **seconda** lettura dello stato |
 
-Nella CI il backend dell'e2e gira con `CONSERVAZIONE_VERSAMENTI_ATTIVI=true` e una
-`CONSERVAZIONE_CREDENTIAL_ENC_KEY` finta (solo collaudo, mai in produzione). Il rapporto richiede due giri
-del job di riconciliazione (cron ogni 15 minuti): l'e2e di «Conservato» dura fino a ~30 minuti.
+Nella CI il backend dell'e2e gira con `CONSERVAZIONE_VERSAMENTI_ATTIVI=true`, una
+`CONSERVAZIONE_CREDENTIAL_ENC_KEY` finta e `CONSERVAZIONE_RICONCILIAZIONE_CRON="*/10 * * * * *"` (solo
+collaudo, mai in produzione).
+
+`CONSERVAZIONE_RICONCILIAZIONE_CRON` è l'espressione cron del giro di riconciliazione, **sei campi con i secondi**.
+Default (variabile assente): `0 */15 * * * *`, ogni 15 minuti. Il rapporto richiede due giri (il fake risponde
+«in elaborazione» alla prima lettura), quindi senza la variabile «Conservato» arriva dopo 15-30 minuti.
+Un valore non valido non spegne nulla: all'avvio il backend scrive un avviso e usa il default. In produzione non va
+impostata (è elencata in `NON_PASSATE` di `infrastruttura-prod.guard.spec.ts`). Per provare l'e2e contro un
+backend col cron normale: `E2E_CONSERVAZIONE_CRON_LENTO=1` allunga l'attesa del test a 38 minuti.
 
 ## 8. Cosa manca prima dell'accensione
 
@@ -296,6 +303,4 @@ Nessuna di queste voci è fatta; senza, non si accende nulla in produzione.
 7. **«Riscarica xFIR da RENTRI»:** dopo l'annullamento di un FIR con xFIR alterato la preparazione salta la
    sorgente (`SHA_NON_CORRISPONDE`); l'azione deve riscaricare l'xFIR con il caso d'uso di archiviazione
    esistente e inserire una riga nuova.
-8. **Gancio per lanciare a mano la riconciliazione nei test** (proposta, non decisa): senza, l'e2e di
-   «Conservato» attende il cron. Vedi il report del pezzo C11.
-9. Perimetro successivo: contratti, MUD, pesate, fatture passive.
+8. Perimetro successivo: contratti, MUD, pesate, fatture passive.

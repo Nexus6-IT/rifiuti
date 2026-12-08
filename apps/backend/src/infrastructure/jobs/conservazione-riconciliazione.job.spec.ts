@@ -6,7 +6,35 @@ import {
 } from '../../application/conservazione/riconcilia-versamenti.service'
 import { PrismaService } from '../persistence/prisma.service'
 import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
-import { ConservazioneRiconciliazioneJob } from './conservazione-riconciliazione.job'
+import {
+  CRON_RICONCILIAZIONE_PREDEFINITO,
+  ConservazioneRiconciliazioneJob,
+  espressioneCronRiconciliazione,
+} from './conservazione-riconciliazione.job'
+
+describe('espressioneCronRiconciliazione', () => {
+  const avvisa = jest.fn()
+  beforeEach(() => avvisa.mockClear())
+
+  it.each([undefined, '', '   '])('assente (%j): default, senza avviso', v => {
+    expect(espressioneCronRiconciliazione(v, avvisa)).toBe(CRON_RICONCILIAZIONE_PREDEFINITO)
+    expect(avvisa).not.toHaveBeenCalled()
+  })
+  it('il default e` ogni 15 minuti', () => {
+    expect(CRON_RICONCILIAZIONE_PREDEFINITO).toBe('0 */15 * * * *')
+  })
+  it('un valore valido a sei campi si usa', () => {
+    expect(espressioneCronRiconciliazione(' */10 * * * * * ', avvisa)).toBe('*/10 * * * * *')
+    expect(avvisa).not.toHaveBeenCalled()
+  })
+  it.each(['*/10 * * * *', 'ogni minuto', '*/10 * * * * * *', '*/x * * * * *', '$(rm) * * * * *'])(
+    'non valido (%j): default con avviso',
+    v => {
+      expect(espressioneCronRiconciliazione(v, avvisa)).toBe(CRON_RICONCILIAZIONE_PREDEFINITO)
+      expect(avvisa).toHaveBeenCalledTimes(1)
+    }
+  )
+})
 
 jest.mock('@sentry/node', () => ({ captureException: jest.fn() }))
 

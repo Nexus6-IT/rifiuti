@@ -10,6 +10,28 @@ import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 
+export const CRON_RICONCILIAZIONE_PREDEFINITO = '0 */15 * * * *'
+
+/**
+ * Espressione cron del giro di riconciliazione. `CONSERVAZIONE_RICONCILIAZIONE_CRON` serve solo al collaudo (l'e2e la
+ * accorcia per non attendere 30 minuti); in produzione resta il default. Si valida all'avvio: sei campi (secondi
+ * compresi) fatti solo di numeri, `*`, `/`, `,` e `-`. Se non e' valida si torna al default con un avviso: un errore
+ * di battitura non deve spegnere la riconciliazione.
+ */
+export function espressioneCronRiconciliazione(
+  valore: string | undefined,
+  avvisa: (messaggio: string) => void = m =>
+    new Logger(ConservazioneRiconciliazioneJob.name).warn(m)
+): string {
+  if (valore === undefined || valore.trim() === '') return CRON_RICONCILIAZIONE_PREDEFINITO
+  const campi = valore.trim().split(/\s+/)
+  if (campi.length === 6 && campi.every(c => /^[0-9*/,-]+$/.test(c))) return campi.join(' ')
+  avvisa(
+    `CONSERVAZIONE_RICONCILIAZIONE_CRON non valida (servono 6 campi cron): uso ${CRON_RICONCILIAZIONE_PREDEFINITO}`
+  )
+  return CRON_RICONCILIAZIONE_PREDEFINITO
+}
+
 export interface EsitoGiroGlobaleRiconciliazione {
   aziende: number
   aziendeInErrore: number
@@ -44,7 +66,7 @@ export class ConservazioneRiconciliazioneJob {
     private readonly riconcilia: RiconciliaVersamentiService
   ) {}
 
-  @Cron('0 */15 * * * *')
+  @Cron(espressioneCronRiconciliazione(process.env.CONSERVAZIONE_RICONCILIAZIONE_CRON))
   async eseguiRiconciliazione(): Promise<EsitoGiroGlobaleRiconciliazione | null> {
     if (this.inEsecuzione) {
       this.logger.warn('Giro di riconciliazione conservazione ancora in corso: salto questo')

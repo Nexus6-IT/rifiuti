@@ -778,6 +778,9 @@ jobs:
           # configurazione (PUT /conservazione/configurazione: senza chiave risponde 409
           # CONSERVAZIONE_CHIAVE_CIFRATURA_ASSENTE). Valore finto, solo collaudo.
           CONSERVAZIONE_CREDENTIAL_ENC_KEY: ci-dummy-conservazione-credential-key-not-used-in-prod
+          # Giro della riconciliazione ogni 10 secondi invece di 15 minuti (solo collaudo): l'e2e attende
+          # «Conservato», che richiede due giri. Senza questa variabile l'attesa sarebbe di ~30 minuti.
+          CONSERVAZIONE_RICONCILIAZIONE_CRON: "*/10 * * * * *"
           # RENTRI: il backend parla con la fake (tools/rentri-fake), mai con l'ente. Il certificato e'
           # per azienda e lo carica e2e/scripts/prepara-rentri.ts via API dopo la passata 2: qui solo
           # l'indirizzo, l'operatore accreditato nella fake (`operatore-test`) e la chiave che cifra a
