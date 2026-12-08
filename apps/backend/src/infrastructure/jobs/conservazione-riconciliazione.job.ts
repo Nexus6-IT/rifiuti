@@ -13,23 +13,38 @@ import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 export const CRON_RICONCILIAZIONE_PREDEFINITO = '0 */15 * * * *'
 
 /**
+ * Valida l'espressione cron di una variabile d'ambiente: sei campi (secondi compresi) fatti solo di numeri, `*`, `/`,
+ * `,` e `-`. Se non e' valida si torna al valore predefinito con un avviso: un errore di battitura non deve spegnere il
+ * giro. Condivisa dai job della conservazione.
+ */
+export function espressioneCronValida(
+  valore: string | undefined,
+  predefinito: string,
+  nomeVariabile: string,
+  avvisa: (messaggio: string) => void
+): string {
+  if (valore === undefined || valore.trim() === '') return predefinito
+  const campi = valore.trim().split(/\s+/)
+  if (campi.length === 6 && campi.every(c => /^[0-9*/,-]+$/.test(c))) return campi.join(' ')
+  avvisa(`${nomeVariabile} non valida (servono 6 campi cron): uso ${predefinito}`)
+  return predefinito
+}
+
+/**
  * Espressione cron del giro di riconciliazione. `CONSERVAZIONE_RICONCILIAZIONE_CRON` serve solo al collaudo (l'e2e la
- * accorcia per non attendere 30 minuti); in produzione resta il default. Si valida all'avvio: sei campi (secondi
- * compresi) fatti solo di numeri, `*`, `/`, `,` e `-`. Se non e' valida si torna al default con un avviso: un errore
- * di battitura non deve spegnere la riconciliazione.
+ * accorcia per non attendere 30 minuti); in produzione resta il default. Si valida all'avvio (v. `espressioneCronValida`).
  */
 export function espressioneCronRiconciliazione(
   valore: string | undefined,
   avvisa: (messaggio: string) => void = m =>
     new Logger(ConservazioneRiconciliazioneJob.name).warn(m)
 ): string {
-  if (valore === undefined || valore.trim() === '') return CRON_RICONCILIAZIONE_PREDEFINITO
-  const campi = valore.trim().split(/\s+/)
-  if (campi.length === 6 && campi.every(c => /^[0-9*/,-]+$/.test(c))) return campi.join(' ')
-  avvisa(
-    `CONSERVAZIONE_RICONCILIAZIONE_CRON non valida (servono 6 campi cron): uso ${CRON_RICONCILIAZIONE_PREDEFINITO}`
+  return espressioneCronValida(
+    valore,
+    CRON_RICONCILIAZIONE_PREDEFINITO,
+    'CONSERVAZIONE_RICONCILIAZIONE_CRON',
+    avvisa
   )
-  return CRON_RICONCILIAZIONE_PREDEFINITO
 }
 
 export interface EsitoGiroGlobaleRiconciliazione {

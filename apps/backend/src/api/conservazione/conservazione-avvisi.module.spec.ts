@@ -1,6 +1,7 @@
 import { ConfigModule } from '@nestjs/config'
 import { Test } from '@nestjs/testing'
 import { AvvisiConservazioneService } from '../../application/conservazione/avvisi-conservazione.service'
+import { RiepilogoEmailConservazioneService } from '../../application/conservazione/riepilogo-email-conservazione.service'
 import { RedisService } from '../../auth/services/redis.service'
 import { ConservazioneAvvisiJob } from '../../infrastructure/jobs/conservazione-avvisi.job'
 import { ConservazioneAvvisiModule } from './conservazione-avvisi.module'
@@ -22,6 +23,7 @@ describe('ConservazioneAvvisiModule (DI wiring)', () => {
       .compile()
 
     expect(moduleRef.get(AvvisiConservazioneService)).toBeDefined()
+    expect(moduleRef.get(RiepilogoEmailConservazioneService)).toBeDefined()
     expect(moduleRef.get(ConservazioneAvvisiJob, { strict: false })).toBeDefined()
 
     await moduleRef.close()

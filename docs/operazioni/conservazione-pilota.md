@@ -139,8 +139,7 @@ chiesto a lui.
 - I pacchetti `ANNULLATO` non sono un guasto: restano fuori da avvisi, conteggi d'allarme e sonda.
 - **Bugsink** (`error.ignicraft.com`): i job `conservazione-*` segnalano lì gli errori dei giri.
 
-Gli avvisi sono solo in-app e **non** partono per email (filtro per tipo, per evitare k² email con k ADMIN).
-È una lacuna nota prima dell'accensione: vedi la sezione 8.
+Gli avvisi sono in-app (nessuna email per notifica, per evitare k² email con k ADMIN); in più, ogni mattina alle 07:00 di Roma (`CONSERVAZIONE_RIEPILOGO_CRON`, sei campi, solo se `CONSERVAZIONE_VERSAMENTI_ATTIVI=true`) parte UNA email di soli conteggi per azienda agli ADMIN dell'azienda (non ai SUPER_ADMIN), con errori, rifiutati o registri in scadenza ancora aperti e il link all'elenco dei pacchetti; nessuna se è tutto a zero.
 
 ### Una nota sugli avvisi del registro (revisione di C9)
 
@@ -295,11 +294,8 @@ Nessuna di queste voci è fatta; senza, non si accende nulla in produzione.
    contratto con il cliente.
 4. **Esibizione, restituzione e procedura di uscita** dal conservatore.
 5. **Storage a oggetti** per xFIR, rapporti e indici se il volume cresce (ADR 2026-12-04).
-6. **Email riepilogativa giornaliera per azienda** agli ADMIN: oggi gli avvisi sono solo in-app. Un obbligo
-   con termine (registro: 12 mesi) non può dipendere da chi apre l'app. Una email al giorno per azienda,
-   solo se ci sono avvisi di errore, rifiuto o scadenza nuovi o ancora aperti, con soli conteggi e un link
-   a `/conservazione/pacchetti`; niente email per incerto o esclusioni. Da fare insieme alla nota sul
-   registro della sezione 5.
+6. ~~Email riepilogativa giornaliera per azienda~~ **fatta (G1)**: vedi la sezione 5. Prima dell'accensione
+   resta da provare in CI con l'interruttore acceso e da verificare in produzione il trasportatore SMTP.
 7. **«Riscarica xFIR da RENTRI»:** dopo l'annullamento di un FIR con xFIR alterato la preparazione salta la
    sorgente (`SHA_NON_CORRISPONDE`); l'azione deve riscaricare l'xFIR con il caso d'uso di archiviazione
    esistente e inserire una riga nuova.
