@@ -96,7 +96,9 @@ describe('EvidenzeDbService', () => {
   describe('verificaPacchettiConservazione', () => {
     it('senza pacchetti in difficolta la voce e\x27 sana', async () => {
       const sistema = {
-        $queryRaw: jest.fn().mockResolvedValue([{ incerti: 0, errori: 0, rifiutati: 0, fermi: 0 }]),
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([{ incerti: 0, errori: 0, rifiutati: 0, fermi: 0, da_gestire: 0 }]),
       }
       const service = new EvidenzeDbService(sistema as never)
       await expect(service.verificaPacchettiConservazione()).resolves.toContain('nessun')
@@ -104,12 +106,26 @@ describe('EvidenzeDbService', () => {
 
     it('con pacchetti in difficolta solleva riportando solo i conteggi', async () => {
       const sistema = {
-        $queryRaw: jest.fn().mockResolvedValue([{ incerti: 2, errori: 1, rifiutati: 3, fermi: 4 }]),
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([{ incerti: 2, errori: 1, rifiutati: 3, fermi: 4, da_gestire: 0 }]),
       }
       const service = new EvidenzeDbService(sistema as never)
       const errore = await service.verificaPacchettiConservazione().catch((e: Error) => e)
       expect((errore as Error).message).toBe(
-        'Pacchetti di conservazione in difficolta: 2 incerti, 1 in errore di versamento, 3 rifiutati, 4 in versamento da oltre 15 minuti'
+        "Pacchetti di conservazione in difficolta: 2 incerti da oltre un'ora, 1 in errore di versamento, 3 rifiutati, 4 in versamento da oltre 15 minuti"
+      )
+    })
+
+    it('la sorgente alterata si conta a parte: voce sana, con la nota «da gestire»', async () => {
+      const sistema = {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([{ incerti: 0, errori: 0, rifiutati: 0, fermi: 0, da_gestire: 2 }]),
+      }
+      const service = new EvidenzeDbService(sistema as never)
+      await expect(service.verificaPacchettiConservazione()).resolves.toContain(
+        '2 da gestire a mano (sorgente alterata)'
       )
     })
   })

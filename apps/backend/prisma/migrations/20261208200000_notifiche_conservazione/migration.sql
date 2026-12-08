@@ -2,14 +2,21 @@
 --   CONSERVAZIONE_VERSAMENTO_FALLITO: pacchetto in errore, rifiutato, incerto da oltre un'ora, con rapporto non
 --     corrispondente o versato senza rapporto da oltre 48 ore; anche documenti esclusi dalla preparazione.
 --   CONSERVAZIONE_IN_SCADENZA: registro dell'anno non ancora conservato a 30 giorni dalla scadenza del versamento.
--- Additiva: nessun valore rimosso o rinominato. Va applicata FUORI da una transazione (come le altre migration su
--- questo enum): un valore aggiunto non e' utilizzabile nella stessa transazione che lo crea, e `IF NOT EXISTS` la
--- rende ripetibile.
+-- Additiva: nessun valore rimosso o rinominato; `IF NOT EXISTS` la rende ripetibile. La migration contiene solo
+-- queste istruzioni e non usa i nuovi valori: da PostgreSQL 12 `ADD VALUE` e' ammesso anche dentro una transazione
+-- purche' il valore non venga usato nella stessa transazione, quindi `prisma migrate deploy` la applica senza accorgimenti.
 --
--- ROLLBACK: PostgreSQL non permette di togliere un valore da un enum. Se serve tornare indietro, le righe di
--- `notifications` con questi tipi vanno prima cancellate (`DELETE FROM notifications WHERE type::text LIKE
--- 'CONSERVAZIONE_%'`); poi il tipo si ricrea senza i due valori (CREATE TYPE ... nuovo, ALTER TABLE notifications
--- ALTER COLUMN type TYPE ... USING type::text::..., DROP TYPE vecchio). In pratica i due valori inutilizzati sono
--- innocui e si lasciano: basta spegnere il job `conservazione-avvisi`.
+-- RIPRISTINO (rollback). PostgreSQL non sa togliere un valore da un enum. Se serve annullare, IN QUEST'ORDINE:
+--   1. ritirare PRIMA il codice di questo gruppo (job `conservazione-avvisi`, servizio degli avvisi, sonda e client
+--      Prisma generato): se resta in esecuzione continua a inserire notifiche coi nuovi valori, e un client piu'
+--      vecchio non riconosce le righe che li hanno;
+--   2. DELETE FROM "notifications" WHERE "type"::text IN ('CONSERVAZIONE_VERSAMENTO_FALLITO', 'CONSERVAZIONE_IN_SCADENZA');
+--   3. i valori inutilizzati nell'enum sono innocui e possono restare. Per toglierli davvero si ricrea il tipo in una
+--      finestra di manutenzione: CREATE TYPE "notification_type_new" senza i due valori; se la colonna "type" ha un
+--      DEFAULT, ALTER COLUMN "type" DROP DEFAULT; ALTER TABLE "notifications" ALTER COLUMN "type" TYPE
+--      "notification_type_new" USING "type"::text::"notification_type_new"; ripristinare il DEFAULT;
+--      DROP TYPE "notification_type"; ALTER TYPE "notification_type_new" RENAME TO "notification_type".
+--   Gli eventi NOTIFICATO dei pacchetti (a solo inserimento) restano: sono cronologia, non dipendono dall'enum.
+--   I conteggi delle esclusioni stanno in Redis (`conservazione:esclusioni:*`, scadono da soli): nulla da ripulire.
 ALTER TYPE "notification_type" ADD VALUE IF NOT EXISTS 'CONSERVAZIONE_VERSAMENTO_FALLITO';
 ALTER TYPE "notification_type" ADD VALUE IF NOT EXISTS 'CONSERVAZIONE_IN_SCADENZA';

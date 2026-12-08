@@ -4,6 +4,7 @@ import {
   PreparaPacchettiService,
   type EsitoPreparazione,
 } from '../../application/conservazione/prepara-pacchetti.service'
+import { EsclusioniConservazioneStore } from '../../application/conservazione/esclusioni-conservazione.store'
 import { PrismaService } from '../persistence/prisma.service'
 import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 import {
@@ -26,15 +27,18 @@ describe('ConservazionePreparazioneJob', () => {
   let tenantConModulo: jest.Mock
   let findMany: jest.Mock
   let job: ConservazionePreparazioneJob
+  let salva: jest.Mock
 
   beforeEach(() => {
     preparaAzienda = jest.fn().mockResolvedValue(VUOTO)
     tenantConModulo = jest.fn().mockResolvedValue(new Set(['a', 'c']))
     findMany = jest.fn().mockResolvedValue([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+    salva = jest.fn().mockResolvedValue(undefined)
     job = new ConservazionePreparazioneJob(
       { tenant: { findMany } } as never,
       { tenantConModulo } as never,
-      { preparaAzienda } as never
+      { preparaAzienda } as never,
+      { salva } as never
     )
   })
   afterEach(() => {
@@ -100,6 +104,24 @@ describe('ConservazionePreparazioneJob', () => {
     await expect(job.eseguiPreparazione()).resolves.toMatchObject({ aziende: 2 })
   })
 
+  it('M2: consegna agli avvisi i conteggi `saltati` di ogni azienda preparata', async () => {
+    preparaAzienda.mockResolvedValue({
+      ...VUOTO,
+      saltati: { METADATO_MANCANTE: 2, GIA_PREPARATO: 7 },
+    })
+    await job.eseguiPreparazione()
+    expect(salva.mock.calls.map(c => c[0])).toEqual(['a', 'c'])
+    expect(salva.mock.calls[0][1]).toEqual({ METADATO_MANCANTE: 2, GIA_PREPARATO: 7 })
+  })
+
+  it('M2: se la preparazione di un azienda fallisce non si salva nulla per lei; se Redis fallisce il giro prosegue', async () => {
+    preparaAzienda.mockRejectedValueOnce(new Error('guasto')).mockResolvedValueOnce(VUOTO)
+    salva.mockRejectedValue(new Error('redis giu'))
+    const esito = await job.eseguiPreparazione()
+    expect(salva.mock.calls.map(c => c[0])).toEqual(['c'])
+    expect(esito).toMatchObject({ aziende: 2, aziendeInErrore: 1 })
+  })
+
   it('il client applicativo NON e` iniettato (Proxy che lancia)', async () => {
     const applicativoVietato = new Proxy(
       {},
@@ -121,6 +143,7 @@ describe('ConservazionePreparazioneJob', () => {
           provide: ModuliAttiviService,
           useValue: { tenantConModulo: async () => new Set(['t1']) },
         },
+        { provide: EsclusioniConservazioneStore, useValue: { salva: jest.fn() } },
         {
           provide: PreparaPacchettiService,
           useValue: { preparaAzienda: jest.fn().mockResolvedValue(VUOTO) },

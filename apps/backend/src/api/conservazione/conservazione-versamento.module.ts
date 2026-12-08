@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common'
 import { ModuliAttiviModule } from '../../application/admin/moduli-attivi.module'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
+import { EsclusioniConservazioneStore } from '../../application/conservazione/esclusioni-conservazione.store'
 import { ElaboraVersamentoService } from '../../application/conservazione/elabora-versamento.service'
 import {
   PreparaPacchettiService,
@@ -42,6 +43,7 @@ import { PreparaConservazioneController } from './prepara-conservazione.controll
     },
     PreparaPacchettiService,
     ElaboraVersamentoService,
+    EsclusioniConservazioneStore,
     ConservazionePreparazioneJob,
     ConservazioneVersamentoJob,
   ],

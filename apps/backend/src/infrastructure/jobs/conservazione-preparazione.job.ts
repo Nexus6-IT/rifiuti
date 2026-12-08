@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
 import { ABBONAMENTO_OPERATIVO_DEL_GRUPPO } from '../../application/billing/contratto-gruppo.service'
+import { EsclusioniConservazioneStore } from '../../application/conservazione/esclusioni-conservazione.store'
 import { PreparaPacchettiService } from '../../application/conservazione/prepara-pacchetti.service'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
@@ -41,7 +42,8 @@ export class ConservazionePreparazioneJob {
   constructor(
     private readonly sistema: PrismaSistemaService,
     private readonly moduli: ModuliAttiviService,
-    private readonly prepara: PreparaPacchettiService
+    private readonly prepara: PreparaPacchettiService,
+    private readonly esclusioni: EsclusioniConservazioneStore
   ) {}
 
   @Cron(CronExpression.EVERY_HOUR)
@@ -91,6 +93,15 @@ export class ConservazionePreparazioneJob {
           limitePerTipo: LIMITE_PREPARAZIONE_JOB_PER_TIPO,
         })
         totale.creati += esito.creati
+        // C9: i conteggi dei documenti saltati (metadati mancanti, FIR senza xFIR, sorgente alterata...) vanno agli
+        // avvisi via Redis. Un guasto di Redis non deve fermare la preparazione.
+        try {
+          await this.esclusioni.salva(tenant.id, esito.saltati)
+        } catch (errore: unknown) {
+          this.logger.warn(
+            `Conteggi delle esclusioni non salvati per l'azienda ${tenant.id}: ${errore instanceof Error ? errore.message : 'errore'}`
+          )
+        }
         if (esito.creati > 0) {
           this.logger.log(
             `Preparazione conservazione azienda ${tenant.id}: creati ${esito.creati} (registro ${esito.creatiPerTipo.REGISTRO}, FIR ${esito.creatiPerTipo.FIR}, fatture ${esito.creatiPerTipo.FATTURA})`

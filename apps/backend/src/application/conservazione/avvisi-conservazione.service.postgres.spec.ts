@@ -31,6 +31,7 @@ import {
   type OpzioniConfigurazione,
 } from '../../test-support/conservazione-di-test'
 import { AvvisiConservazioneService } from './avvisi-conservazione.service'
+import { EsclusioniConservazioneStore } from './esclusioni-conservazione.store'
 import { PreparaPacchettiService, VERIFICA_MODULO_CONSERVAZIONE } from './prepara-pacchetti.service'
 import { RiprovaPacchettoService } from './riprova-pacchetto.service'
 
@@ -38,21 +39,45 @@ const MINUTO = 60_000
 const ORA = 60 * MINUTO
 const GIORNO = 24 * ORA
 
+/** Sostituisce Redis: stessa interfaccia del registro dei conteggi di esclusione. */
+class StoreInMemoria {
+  private conteggi = new Map<string, Record<string, number>>()
+  private avvisati = new Map<string, number>()
+  salva(tenantId: string, c: Record<string, number>): Promise<void> {
+    this.conteggi.set(tenantId, c)
+    return Promise.resolve()
+  }
+  leggi(tenantId: string): Promise<Record<string, number> | null> {
+    return Promise.resolve(this.conteggi.get(tenantId) ?? null)
+  }
+  leggiAvvisato(tenantId: string, motivo: string): Promise<number | null> {
+    return Promise.resolve(this.avvisati.get(`${tenantId}:${motivo}`) ?? null)
+  }
+  scriviAvvisato(tenantId: string, motivo: string, n: number | null): Promise<void> {
+    if (n === null) this.avvisati.delete(`${tenantId}:${motivo}`)
+    else this.avvisati.set(`${tenantId}:${motivo}`, n)
+    return Promise.resolve()
+  }
+}
+
 describe('AvvisiConservazioneService — Postgres reale', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
   let app: PrismaService
   let avvisi: AvvisiConservazioneService
   let prepara: PreparaPacchettiService
   let riprova: RiprovaPacchettoService
+  let store: StoreInMemoria
   const tenantCreati: string[] = []
   const T0 = new Date('2026-06-15T12:00:00.000Z')
 
   beforeAll(async () => {
     app = creaPrismaServiceApplicativo()
     await app.onModuleInit()
+    store = new StoreInMemoria()
     const modulo = await Test.createTestingModule({
       providers: [
         AvvisiConservazioneService,
+        { provide: EsclusioniConservazioneStore, useValue: store },
         PreparaPacchettiService,
         RiprovaPacchettoService,
         { provide: PrismaService, useValue: app },
@@ -123,7 +148,8 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
     id: string,
     stato: StatoPacchetto,
     da: Date = new Date(T0.getTime() - 5 * GIORNO),
-    rapportoCorrisponde: boolean | null = null
+    rapportoCorrisponde: boolean | null = null,
+    codiceErrore = 'E_PROVA'
   ): Promise<void> {
     for (const a of PERCORSO[stato]) {
       await owner.$executeRawUnsafe(
@@ -134,17 +160,44 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
            rapporto_sha256 = CASE WHEN $2 = 'CONSERVATO' THEN COALESCE(rapporto_sha256, encode(sha256('\\x41'::bytea), 'hex')) ELSE rapporto_sha256 END,
            rapporto_corrisponde = CASE WHEN $2 = 'CONSERVATO' THEN $3::boolean ELSE rapporto_corrisponde END,
            motivo_annullamento = CASE WHEN $2 = 'ANNULLATO' THEN 'MANUALE' ELSE motivo_annullamento END,
-           ultimo_errore_codice = CASE WHEN $2 IN ('RIFIUTATO','ERRORE_VERSAMENTO') THEN 'E_PROVA' ELSE ultimo_errore_codice END
+           ultimo_errore_codice = CASE WHEN $2 IN ('RIFIUTATO','ERRORE_VERSAMENTO') THEN $4 ELSE ultimo_errore_codice END
          WHERE id = $1::uuid`,
         id,
         a,
-        rapportoCorrisponde
+        rapportoCorrisponde,
+        codiceErrore
       )
     }
+    // Come C6: ogni transizione scrive il suo evento, con l'istante di ingresso nello stato...
+    for (const a of PERCORSO[stato]) await eventoStato(id, a, da)
+    // ...e la riga viene poi «toccata» dalla riconciliazione (updated_at = adesso) senza cambiare stato (M1).
     await owner.$executeRawUnsafe(
       `UPDATE pacchetti_conservazione SET updated_at = $2::timestamptz WHERE id = $1::uuid`,
       id,
-      da
+      T0
+    )
+  }
+
+  const TIPO_EVENTO: Record<StatoPacchetto, string> = {
+    DA_VERSARE: 'RIPROVATO',
+    IN_VERSAMENTO: 'PRENOTATO',
+    INCERTO: 'INCERTO',
+    VERSATO: 'VERSATO',
+    CONSERVATO: 'RAPPORTO_RICEVUTO',
+    RIFIUTATO: 'RIFIUTATO',
+    ERRORE_VERSAMENTO: 'ERRORE',
+    ANNULLATO: 'ANNULLATO',
+  }
+  /** Scrive l'evento di ingresso in `stato` all'istante `quando`. */
+  async function eventoStato(id: string, stato: StatoPacchetto, quando: Date): Promise<void> {
+    await owner.$executeRawUnsafe(
+      `INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, stato_a, creato_il)
+       SELECT tenant_id, id, $2, $3::stato_pacchetto_conservazione, $4::timestamptz
+         FROM pacchetti_conservazione WHERE id = $1::uuid`,
+      id,
+      TIPO_EVENTO[stato],
+      stato,
+      quando
     )
   }
 
@@ -193,7 +246,7 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
         expect(n.map(x => x.user_id).sort()).toEqual([...az.admin].sort())
         expect(n[0]).toMatchObject({
           type: 'CONSERVAZIONE_VERSAMENTO_FALLITO',
-          severity: 'ERROR',
+          severity: 'INFO',
           related_entity_type: 'PacchettoConservazione',
           related_entity_id: id,
         })
@@ -208,35 +261,54 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
 
     it('INCERTO da 59 minuti: niente; da 61: una notifica, una sola volta', async () => {
       const az = await azienda()
-      const id = await pacchettoRegistro(az)
-      await portaA(id, 'INCERTO', new Date(T0.getTime() - 59 * MINUTO))
+      const recente = await pacchettoRegistro(az)
+      await portaA(recente, 'INCERTO', new Date(T0.getTime() - 59 * MINUTO))
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(0)
       expect(await notifiche(az.tenantId)).toHaveLength(0)
 
-      await owner.$executeRawUnsafe(
-        `UPDATE pacchetti_conservazione SET updated_at = $2::timestamptz WHERE id = $1::uuid`,
-        id,
-        new Date(T0.getTime() - 61 * MINUTO)
-      )
+      const vecchio = await pacchettoRegistro(az)
+      await portaA(vecchio, 'INCERTO', new Date(T0.getTime() - 61 * MINUTO))
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(1)
       expect(await notifiche(az.tenantId)).toHaveLength(2)
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(0)
-      expect(await eventiNotificato(id)).toEqual([{ codice: 'INCERTO' }])
+      expect(await eventiNotificato(vecchio)).toEqual([{ codice: 'INCERTO' }])
+      expect(await eventiNotificato(recente)).toEqual([])
+    })
+
+    it('M1: un giro di riconciliazione che tocca la riga senza cambiare stato non sposta la soglia', async () => {
+      const az = await azienda()
+      const id = await pacchettoRegistro(az)
+      await portaA(id, 'INCERTO', new Date(T0.getTime() - 120 * MINUTO))
+      // portaA ha gia' toccato la riga (updated_at = T0); ancora un tocco con tentativi e versione_riga
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET tentativi = tentativi + 1, versione_riga = versione_riga + 1,
+           updated_at = $2::timestamptz WHERE id = $1::uuid`,
+        id,
+        T0
+      )
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(1)
+    })
+
+    it('M4: nessun avviso di conservazione ha severita WARNING o ERROR (l escalation email le moltiplicherebbe per ADMIN)', async () => {
+      const az = await azienda()
+      for (const stato of ['ERRORE_VERSAMENTO', 'RIFIUTATO'] as const)
+        await portaA(await pacchettoRegistro(az), stato)
+      await avvisi.giroAzienda(az.tenantId, T0)
+      const n = await notifiche(az.tenantId)
+      expect(n.length).toBeGreaterThan(0)
+      expect(n.every(x => x.severity === 'INFO')).toBe(true)
     })
 
     it('VERSATO senza rapporto: a 47 ore niente, a 49 ore una notifica', async () => {
       const az = await azienda()
-      const id = await pacchettoRegistro(az)
-      await portaA(id, 'VERSATO', new Date(T0.getTime() - 47 * ORA))
+      const recente = await pacchettoRegistro(az)
+      await portaA(recente, 'VERSATO', new Date(T0.getTime() - 47 * ORA))
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(0)
 
-      await owner.$executeRawUnsafe(
-        `UPDATE pacchetti_conservazione SET updated_at = $2::timestamptz WHERE id = $1::uuid`,
-        id,
-        new Date(T0.getTime() - 49 * ORA)
-      )
+      const vecchio = await pacchettoRegistro(az)
+      await portaA(vecchio, 'VERSATO', new Date(T0.getTime() - 49 * ORA))
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(1)
-      expect(await eventiNotificato(id)).toEqual([{ codice: 'VERSATO_SENZA_RAPPORTO' }])
+      expect(await eventiNotificato(vecchio)).toEqual([{ codice: 'VERSATO_SENZA_RAPPORTO' }])
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(0)
     })
 
@@ -278,11 +350,7 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
       expect(e.creati).toBe(2)
       const [annullato, attesa] = e.pacchetti.map(p => p.id)
       await portaA(annullato, 'ANNULLATO')
-      await owner.$executeRawUnsafe(
-        `UPDATE pacchetti_conservazione SET updated_at = $2::timestamptz WHERE id = $1::uuid`,
-        attesa,
-        new Date(T0.getTime() - 90 * GIORNO)
-      )
+      expect(attesa).toBeDefined()
       const r = await avvisi.giroAzienda(az.tenantId, T0)
       expect(r).toMatchObject({ avvisiPacchetto: 0, avvisiScadenza: 0 })
       expect(await notifiche(az.tenantId)).toHaveLength(0)
@@ -454,74 +522,160 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
     })
   })
 
-  describe('documenti esclusi dalla preparazione', () => {
+  describe('documenti esclusi dalla preparazione (conteggi del giro di preparazione, M2)', () => {
     const esclusioni = (tenantId: string) => notifiche(tenantId, 'CONSERVAZIONE_VERSAMENTO_FALLITO')
+    const snapshot = (tenantId: string, c: Record<string, number>) => store.salva(tenantId, c)
 
-    it('formulari senza xFIR: un avviso con il conteggio, uguale al giro dopo = nessun avviso, conteggio cambiato = nuovo', async () => {
+    it('senza conteggi del giro di preparazione non avvisa e non legge le sorgenti', async () => {
       const az = await azienda()
       await creaFir(owner, az.tenantId, az.userId)
-      await creaFir(owner, az.tenantId, az.userId)
-      const r1 = await avvisi.giroAzienda(az.tenantId, T0)
-      expect(r1.avvisiEsclusioni).toBe(1)
-      const n = await esclusioni(az.tenantId)
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+    })
+
+    it('avvisa quando il conteggio SALE; a conteggio uguale o piu basso tace; una sola notifica viva per ADMIN e motivo', async () => {
+      const az = await azienda()
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 2 })
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(1)
+      let n = await esclusioni(az.tenantId)
       expect(n).toHaveLength(2)
-      expect(n[0].message).toContain('2')
+      expect(n[0].message).toMatch(/^2 /)
       expect(n[0].related_entity_type).toBe('ConservazioneEsclusione')
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
 
-      await creaFir(owner, az.tenantId, az.userId)
+      // sale a 3: nuovo avviso che SOSTITUISCE il vecchio (non si accumulano)
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 3 })
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(1)
+      n = await esclusioni(az.tenantId)
+      expect(n).toHaveLength(2)
+      expect(n.every(x => x.message.startsWith('3 '))).toBe(true)
+
+      // scende a 1: nessun avviso, il testo vivo si aggiorna al conteggio vero
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 1 })
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+      n = await esclusioni(az.tenantId)
+      expect(n).toHaveLength(2)
+      expect(n.every(x => x.message.startsWith('1 '))).toBe(true)
+
+      // torna a 3: e' un aumento rispetto a 1, quindi avvisa (A -> B -> A non resta muto)
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 3 })
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(1)
+    })
+
+    it('un motivo nuovo avvisa, e ogni motivo ha la sua notifica viva', async () => {
+      const az = await azienda()
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 1 })
+      await avvisi.giroAzienda(az.tenantId, T0)
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 1, CLASSE_NON_CONFIGURATA: 2 })
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(1)
       expect(await esclusioni(az.tenantId)).toHaveLength(4)
     })
 
-    it('un FIR con xFIR non e un buco', async () => {
+    it('conteggio a zero: l avviso vivo si chiude e un nuovo problema avvisa di nuovo', async () => {
+      const az = await azienda()
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 2 })
+      await avvisi.giroAzienda(az.tenantId, T0)
+      await snapshot(az.tenantId, {})
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+      expect(await esclusioni(az.tenantId)).toHaveLength(0)
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 1 })
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(1)
+    })
+
+    it('se gli ADMIN cancellano l avviso, a conteggio invariato non torna ogni ora', async () => {
+      const az = await azienda()
+      await snapshot(az.tenantId, { METADATO_MANCANTE: 2 })
+      await avvisi.giroAzienda(az.tenantId, T0)
+      await owner.$executeRawUnsafe(
+        `DELETE FROM notifications WHERE tenant_id = $1::uuid`,
+        az.tenantId
+      )
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+      expect(await esclusioni(az.tenantId)).toHaveLength(0)
+    })
+
+    it('SHA_NON_CORRISPONDE (segnale di manomissione) avvisa, senza dati dei documenti', async () => {
+      const az = await azienda()
+      await snapshot(az.tenantId, { SHA_NON_CORRISPONDE: 1 })
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(1)
+      const [n] = await esclusioni(az.tenantId)
+      expect(n.title).toMatch(/impront/i)
+      expect(n.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
+    })
+
+    it('FIR_SENZA_XFIR con tolleranza: un FIR finale da meno di 48 ore non conta, da piu si', async () => {
+      const az = await azienda()
+      const recente = await creaFir(owner, az.tenantId, az.userId)
+      expect(recente.firId).toBeDefined()
+      await snapshot(az.tenantId, { FIR_SENZA_XFIR: 1 })
+      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+
+      const vecchio = await creaFir(owner, az.tenantId, az.userId)
+      await owner.$executeRawUnsafe(
+        `UPDATE firs SET updated_at = $2::timestamptz WHERE id = $1::uuid`,
+        vecchio.firId,
+        new Date(Date.now() - 49 * ORA)
+      )
+      await snapshot(az.tenantId, { FIR_SENZA_XFIR: 2 })
+      expect((await avvisi.giroAzienda(az.tenantId, new Date())).avvisiEsclusioni).toBe(1)
+      const [n] = await esclusioni(az.tenantId)
+      expect(n.message).toMatch(/^1 /)
+    })
+
+    it('un FIR con xFIR non e un buco nemmeno se vecchio', async () => {
       const az = await azienda()
       const f = await creaFir(owner, az.tenantId, az.userId)
       await creaXfir(owner, az.tenantId, f.firId)
-      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+      await owner.$executeRawUnsafe(
+        `UPDATE firs SET updated_at = $2::timestamptz WHERE id = $1::uuid`,
+        f.firId,
+        new Date(Date.now() - 72 * ORA)
+      )
+      await snapshot(az.tenantId, { FIR_SENZA_XFIR: 1 })
+      expect((await avvisi.giroAzienda(az.tenantId, new Date())).avvisiEsclusioni).toBe(0)
     })
+  })
 
-    it('metadato obbligatorio mancante: avviso con il conteggio, senza dati del documento', async () => {
+  describe('collegamenti e rotte', () => {
+    it('actionUrl: il pacchetto apre il suo dettaglio, scadenza ed esclusioni la lista, la classe la configurazione', async () => {
       const az = await azienda()
-      await creaEsportazione(owner, az)
-      await creaEsportazione(owner, az, { transazione: null })
-      const r = await avvisi.giroAzienda(az.tenantId, T0)
-      expect(r.avvisiEsclusioni).toBe(1)
-      const [n] = await esclusioni(az.tenantId)
-      expect(n.message).toMatch(/1/)
-      expect(n.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
-      // l'esportazione valida non e stata preparata dall'avviso: la sola lettura non scrive pacchetti
-      const [{ n: pacchetti }] = await owner.$queryRawUnsafe<{ n: number }[]>(
-        `SELECT count(*)::int AS n FROM pacchetti_conservazione WHERE tenant_id = $1::uuid`,
+      const id = await pacchettoRegistro(az)
+      await portaA(id, 'ERRORE_VERSAMENTO')
+      await store.salva(az.tenantId, { CLASSE_NON_CONFIGURATA: 1, METADATO_MANCANTE: 1 })
+      await avvisi.giroAzienda(az.tenantId, T0)
+      const url = await owner.$queryRawUnsafe<{ title: string; action_url: string }[]>(
+        `SELECT DISTINCT title, action_url FROM notifications WHERE tenant_id = $1::uuid`,
         az.tenantId
       )
-      expect(pacchetti).toBe(0)
+      const perTitolo = new Map(url.map(u => [u.title, u.action_url]))
+      expect(perTitolo.get('Conservazione: versamento non riuscito')).toBe(
+        `/conservazione/pacchetti/${id}`
+      )
+      expect(perTitolo.get('Conservazione: classe documentale non configurata')).toBe(
+        '/conservazione/configurazione'
+      )
+      expect(perTitolo.get('Conservazione: documenti esclusi per metadati mancanti')).toBe(
+        '/conservazione/pacchetti'
+      )
     })
 
-    it('classe documentale mancante: avviso con il numero di tipi', async () => {
-      const az = await azienda({ classi: { FIR: 'CL-FIR' } })
-      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(1)
-      const [n] = await esclusioni(az.tenantId)
-      expect(n.message).toContain('2')
+    it('B5: il preavviso di 30 giorni conta sul giorno di Roma (00:30 del 16 giugno = 22:30 UTC del 15)', async () => {
+      const az = await azienda()
+      const id = await pacchettoRegistro(az)
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET scadenza_versamento = '2026-07-16' WHERE id = $1::uuid`,
+        id
+      )
+      const mezzanotteRoma = new Date('2026-06-15T22:30:00.000Z')
+      expect((await avvisi.giroAzienda(az.tenantId, mezzanotteRoma)).avvisiScadenza).toBe(1)
     })
 
-    it.each([
-      ['configurazione non verificata', { verificata: false, versamentoAttivo: false }],
-      ['versamento non attivo', { versamentoAttivo: false }],
-      ['data di inizio assente', { dataInizio: null }],
-    ] as const)(
-      '%s: la preparazione non parte, quindi nessun avviso di esclusione',
-      async (_n, config) => {
-        const az = await azienda(config as OpzioniConfigurazione)
-        await creaFir(owner, az.tenantId, az.userId)
-        expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
-      }
-    )
-
-    it('tipo non attivo: non conta come buco', async () => {
-      const az = await azienda({ tipiAttivi: ['REGISTRO'] })
-      await creaFir(owner, az.tenantId, az.userId)
-      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+    it('B8: il codice d errore del conservatore e ripulito prima di finire nel testo', async () => {
+      const az = await azienda()
+      const id = await pacchettoRegistro(az)
+      await portaA(id, 'RIFIUTATO', undefined, null, 'cod <b>x</b> mario.rossi@example.test')
+      await avvisi.giroAzienda(az.tenantId, T0)
+      const [n] = await notifiche(az.tenantId)
+      expect(n.message).not.toMatch(/mario|<b>|@/)
     })
   })
 })

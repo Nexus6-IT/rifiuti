@@ -198,23 +198,41 @@ export class EvidenzeDbService implements LettoreEvidenze {
 
   /**
    * Voce di stato dei pacchetti di conservazione (C9, §4.9): solleva se, su tutte le aziende, ci sono pacchetti
-   * `INCERTO`, `ERRORE_VERSAMENTO` o `RIFIUTATO`, o `IN_VERSAMENTO` fermi da oltre 15 minuti (il job di versamento e'
-   * morto a meta'). Contano SOLO i pacchetti dell'ambiente corrente della configurazione e solo l'ultimo di ogni
-   * catena (un `RIFIUTATO` gia' sostituito da «Riprova» non e' piu' un guasto); `ANNULLATO` non e' mai un guasto. Il
-   * lavoro per l'azienda (rifiuti, errori) ha gli avvisi in-app agli ADMIN: qui sono la spia per la piattaforma. Solo
+   * `INCERTO` da oltre un'ora, `ERRORE_VERSAMENTO` o `RIFIUTATO`, o `IN_VERSAMENTO` fermi da oltre 15 minuti (il job
+   * di versamento e' morto a meta'). Contano SOLO i pacchetti dell'ambiente corrente della configurazione e solo
+   * l'ultimo di ogni catena (un `RIFIUTATO` gia' sostituito da «Riprova» non e' piu' un guasto); `ANNULLATO` non e' mai
+   * un guasto. Un `ERRORE_VERSAMENTO` per `SORGENTE_ALTERATA` NON e' un guasto della piattaforma e «Riprova» non lo
+   * sblocca (serve una decisione umana): si conta a parte come «da gestire» e non tiene la voce rossa per sempre.
+   * «Da quanto» dell'INCERTO e' l'ultimo evento di ingresso nello stato (non `updated_at`, che la riconciliazione tocca
+   * a ogni giro). Il lavoro per l'azienda ha gli avvisi in-app agli ADMIN: qui e' la spia per la piattaforma. Solo
    * conteggi, mai id, nomi o contenuti.
    */
   async verificaPacchettiConservazione(): Promise<string> {
     const [r] = await this.sistema.$queryRaw<
-      { incerti: number; errori: number; rifiutati: number; fermi: number }[]
+      {
+        incerti: number
+        errori: number
+        rifiutati: number
+        fermi: number
+        da_gestire: number
+      }[]
     >`
-      SELECT count(*) FILTER (WHERE p.stato = 'INCERTO')::int AS incerti,
-             count(*) FILTER (WHERE p.stato = 'ERRORE_VERSAMENTO')::int AS errori,
+      SELECT count(*) FILTER (WHERE p.stato = 'INCERTO'
+                                AND COALESCE(ev.ingresso, p.created_at) < now() - interval '1 hour')::int AS incerti,
+             count(*) FILTER (WHERE p.stato = 'ERRORE_VERSAMENTO'
+                                AND p.ultimo_errore_codice IS DISTINCT FROM 'SORGENTE_ALTERATA')::int AS errori,
              count(*) FILTER (WHERE p.stato = 'RIFIUTATO')::int AS rifiutati,
              count(*) FILTER (WHERE p.stato = 'IN_VERSAMENTO'
-                                AND COALESCE(p.prenotato_il, p.updated_at) < now() - interval '15 minutes')::int AS fermi
+                                AND COALESCE(p.prenotato_il, p.updated_at) < now() - interval '15 minutes')::int AS fermi,
+             count(*) FILTER (WHERE p.stato = 'ERRORE_VERSAMENTO'
+                                AND p.ultimo_errore_codice = 'SORGENTE_ALTERATA')::int AS da_gestire
       FROM pacchetti_conservazione p
       JOIN configurazioni_conservazione c ON c.tenant_id = p.tenant_id AND c.ambiente = p.ambiente
+      LEFT JOIN LATERAL (
+        SELECT max(e.creato_il) AS ingresso
+        FROM eventi_pacchetto_conservazione e
+        WHERE e.tenant_id = p.tenant_id AND e.pacchetto_id = p.id AND e.stato_a = p.stato
+      ) ev ON true
       WHERE p.stato IN ('INCERTO', 'ERRORE_VERSAMENTO', 'RIFIUTATO', 'IN_VERSAMENTO')
         AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
                         WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)`
@@ -222,12 +240,14 @@ export class EvidenzeDbService implements LettoreEvidenze {
     const errori = Number(r?.errori ?? 0)
     const rifiutati = Number(r?.rifiutati ?? 0)
     const fermi = Number(r?.fermi ?? 0)
+    const daGestire = Number(r?.da_gestire ?? 0)
+    const nota = daGestire > 0 ? `; ${daGestire} da gestire a mano (sorgente alterata)` : ''
     if (incerti + errori + rifiutati + fermi > 0) {
       throw new Error(
-        `Pacchetti di conservazione in difficolta: ${incerti} incerti, ${errori} in errore di versamento, ${rifiutati} rifiutati, ${fermi} in versamento da oltre 15 minuti`
+        `Pacchetti di conservazione in difficolta: ${incerti} incerti da oltre un'ora, ${errori} in errore di versamento, ${rifiutati} rifiutati, ${fermi} in versamento da oltre 15 minuti${nota}`
       )
     }
-    return 'nessun pacchetto di conservazione incerto, in errore, rifiutato o fermo in versamento'
+    return `nessun pacchetto di conservazione incerto, in errore, rifiutato o fermo in versamento${nota}`
   }
 
   private async misuraBackup(): Promise<MisuraFreschezza> {

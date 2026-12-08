@@ -33,7 +33,10 @@ interface Conteggi {
   errori: number
   rifiutati: number
   fermi: number
+  daGestire: number
 }
+
+const leggiNota = (testo: string): number => Number(/(\d+) da gestire a mano/.exec(testo)?.[1] ?? 0)
 
 describe('Sonda conservazione-pacchetti — Postgres reale, ruolo wasteflow_sistema', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -74,15 +77,27 @@ describe('Sonda conservazione-pacchetti — Postgres reale, ruolo wasteflow_sist
   async function leggi(): Promise<{ conteggi: Conteggi; testo: string }> {
     try {
       const testo = await sonda.verificaPacchettiConservazione()
-      return { conteggi: { incerti: 0, errori: 0, rifiutati: 0, fermi: 0 }, testo }
+      return {
+        conteggi: { incerti: 0, errori: 0, rifiutati: 0, fermi: 0, daGestire: leggiNota(testo) },
+        testo,
+      }
     } catch (e) {
       const testo = (e as Error).message
       const m =
-        /: (\d+) incerti, (\d+) in errore di versamento, (\d+) rifiutati, (\d+) in versamento/.exec(
+        /: (\d+) incerti da oltre un'ora, (\d+) in errore di versamento, (\d+) rifiutati, (\d+) in versamento/.exec(
           testo
         )
       if (!m) throw e
-      return { conteggi: { incerti: +m[1], errori: +m[2], rifiutati: +m[3], fermi: +m[4] }, testo }
+      return {
+        conteggi: {
+          incerti: +m[1],
+          errori: +m[2],
+          rifiutati: +m[3],
+          fermi: +m[4],
+          daGestire: leggiNota(testo),
+        },
+        testo,
+      }
     }
   }
 
@@ -101,20 +116,38 @@ describe('Sonda conservazione-pacchetti — Postgres reale, ruolo wasteflow_sist
     ERRORE_VERSAMENTO: ['IN_VERSAMENTO', 'ERRORE_VERSAMENTO'],
     ANNULLATO: ['ANNULLATO'],
   }
-  async function portaA(id: string, stato: keyof typeof PERCORSO, minutiFa = 0) {
+  async function portaA(
+    id: string,
+    stato: keyof typeof PERCORSO,
+    minutiFa = 0,
+    codiceErrore = 'E_PROVA'
+  ) {
     for (const a of PERCORSO[stato]) {
       await owner.$executeRawUnsafe(
         `UPDATE pacchetti_conservazione SET stato = $2::stato_pacchetto_conservazione,
            motivo_annullamento = CASE WHEN $2 = 'ANNULLATO' THEN 'MANUALE' ELSE motivo_annullamento END,
-           ultimo_errore_codice = CASE WHEN $2 IN ('RIFIUTATO','ERRORE_VERSAMENTO') THEN 'E_PROVA' ELSE ultimo_errore_codice END
+           ultimo_errore_codice = CASE WHEN $2 IN ('RIFIUTATO','ERRORE_VERSAMENTO') THEN $3 ELSE ultimo_errore_codice END
          WHERE id = $1::uuid`,
         id,
-        a
+        a,
+        codiceErrore
+      )
+      // l'evento di ingresso nello stato, all'istante `minutiFa` (come C6)
+      await owner.$executeRawUnsafe(
+        `INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, stato_a, creato_il)
+         SELECT tenant_id, id, CASE $2 WHEN 'INCERTO' THEN 'INCERTO' WHEN 'IN_VERSAMENTO' THEN 'PRENOTATO'
+                  WHEN 'RIFIUTATO' THEN 'RIFIUTATO' WHEN 'ERRORE_VERSAMENTO' THEN 'ERRORE' ELSE 'ANNULLATO' END,
+                $2::stato_pacchetto_conservazione, now() - make_interval(mins => $3::int)
+           FROM pacchetti_conservazione WHERE id = $1::uuid`,
+        id,
+        a,
+        minutiFa
       )
     }
+    // la riconciliazione tocca la riga: updated_at = adesso, senza cambiare stato
     await owner.$executeRawUnsafe(
       `UPDATE pacchetti_conservazione
-          SET updated_at = now() - make_interval(mins => $2::int),
+          SET updated_at = now(),
               prenotato_il = CASE WHEN stato = 'IN_VERSAMENTO' THEN now() - make_interval(mins => $2::int) ELSE prenotato_il END
         WHERE id = $1::uuid`,
       id,
@@ -124,7 +157,8 @@ describe('Sonda conservazione-pacchetti — Postgres reale, ruolo wasteflow_sist
 
   it('conta INCERTO, ERRORE_VERSAMENTO e RIFIUTATO, e gli IN_VERSAMENTO fermi da oltre 15 minuti', async () => {
     const prima = (await leggi()).conteggi
-    await portaA((await nuovoPacchetto()).id, 'INCERTO')
+    await portaA((await nuovoPacchetto()).id, 'INCERTO', 90)
+    await portaA((await nuovoPacchetto()).id, 'INCERTO', 30)
     await portaA((await nuovoPacchetto()).id, 'ERRORE_VERSAMENTO')
     await portaA((await nuovoPacchetto()).id, 'RIFIUTATO')
     await portaA((await nuovoPacchetto()).id, 'IN_VERSAMENTO', 16)
@@ -135,6 +169,7 @@ describe('Sonda conservazione-pacchetti — Postgres reale, ruolo wasteflow_sist
       errori: prima.errori + 1,
       rifiutati: prima.rifiutati + 1,
       fermi: prima.fermi + 1,
+      daGestire: prima.daGestire,
     })
     expect(testo).toMatch(/^Pacchetti di conservazione in difficolta: /)
   })
@@ -169,5 +204,13 @@ describe('Sonda conservazione-pacchetti — Postgres reale, ruolo wasteflow_sist
     const { testo } = await leggi()
     expect(testo).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
     expect(testo).not.toMatch(/REGISTRO:|FIR:|FATTURA:/)
+  })
+
+  it('ERRORE_VERSAMENTO per SORGENTE_ALTERATA: «da gestire», non un guasto (la voce non resta rossa per sempre)', async () => {
+    const prima = (await leggi()).conteggi
+    await portaA((await nuovoPacchetto()).id, 'ERRORE_VERSAMENTO', 0, 'SORGENTE_ALTERATA')
+    const { conteggi } = await leggi()
+    expect(conteggi.errori).toBe(prima.errori)
+    expect(conteggi.daGestire).toBe(prima.daGestire + 1)
   })
 })
