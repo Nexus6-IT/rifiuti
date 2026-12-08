@@ -17,7 +17,7 @@ import { InputNumberModule } from 'primeng/inputnumber'
 import { InputTextModule } from 'primeng/inputtext'
 import { CheckboxModule } from 'primeng/checkbox'
 import { ConfirmationService, MessageService } from 'primeng/api'
-import { FirService } from './fir.service'
+import { CandidatoParteFir, FirService, RuoloParteFir } from './fir.service'
 import { puoModificareFir } from './fir-permissions'
 import { testoMotivoNonModificabile } from './fir-form'
 import {
@@ -278,6 +278,16 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               @if (f.produttore?.indirizzo) {
                 <p class="parte-dettaglio">{{ f.produttore?.indirizzo }}</p>
               }
+              @if (puoCollegareParte(f, 'PRODUTTORE')) {
+                <p-button
+                  label="Collega all'anagrafica"
+                  icon="pi pi-link"
+                  size="small"
+                  [outlined]="true"
+                  (onClick)="apriCollegaParte('PRODUTTORE')"
+                  data-testid="fir-detail-collega-produttore"
+                />
+              }
             </div>
             <div class="parte-card" data-testid="fir-detail-trasportatore">
               <h3>Trasportatore</h3>
@@ -286,6 +296,16 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               @if (f.trasportatore?.targaVeicolo) {
                 <p class="parte-dettaglio">Targa {{ f.trasportatore?.targaVeicolo }}</p>
               }
+              @if (puoCollegareParte(f, 'TRASPORTATORE')) {
+                <p-button
+                  label="Collega all'anagrafica"
+                  icon="pi pi-link"
+                  size="small"
+                  [outlined]="true"
+                  (onClick)="apriCollegaParte('TRASPORTATORE')"
+                  data-testid="fir-detail-collega-trasportatore"
+                />
+              }
             </div>
             <div class="parte-card" data-testid="fir-detail-destinatario">
               <h3>Destinatario</h3>
@@ -293,6 +313,16 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               <p class="parte-dettaglio">{{ identificativi(f.destinatario) }}</p>
               @if (f.destinatario?.indirizzo) {
                 <p class="parte-dettaglio">{{ f.destinatario?.indirizzo }}</p>
+              }
+              @if (puoCollegareParte(f, 'DESTINATARIO')) {
+                <p-button
+                  label="Collega all'anagrafica"
+                  icon="pi pi-link"
+                  size="small"
+                  [outlined]="true"
+                  (onClick)="apriCollegaParte('DESTINATARIO')"
+                  data-testid="fir-detail-collega-destinatario"
+                />
               }
             </div>
           </div>
@@ -2191,6 +2221,68 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
       </ng-template>
     </p-dialog>
 
+    <!-- Collega una parte del FIR all'anagrafica: imposta solo il riferimento, lo snapshot firmato non cambia -->
+    @if (collegaRuolo(); as ruoloCollega) {
+      <p-dialog
+        header="Collega all'anagrafica"
+        [visible]="true"
+        (visibleChange)="$event ? null : chiudiCollegaParte()"
+        [modal]="true"
+        [style]="{ width: '34rem' }"
+        data-testid="fir-detail-collega-dialog"
+      >
+        <p class="collega-nota">
+          Parte: {{ etichettaRuoloParte(ruoloCollega) }}. Il formulario resta com'è stato firmato:
+          si collega soltanto la ditta in anagrafica, che deve avere la stessa partita IVA o lo
+          stesso codice fiscale.
+        </p>
+        @if (collegaCaricamento()) {
+          <p-progressSpinner styleClass="w-2rem h-2rem" />
+        } @else if (collegaCandidate().length === 0 && !collegaErrore()) {
+          <div data-testid="fir-detail-collega-nessuna">
+            <p>Nessuna ditta in anagrafica corrisponde a questa parte.</p>
+            <a
+              [routerLink]="percorsoAnagrafica(ruoloCollega)"
+              data-testid="fir-detail-collega-censisci"
+            >
+              Censisci la ditta in anagrafica
+            </a>
+            <span> e poi torna qui a collegarla.</span>
+          </div>
+        } @else {
+          <ul class="collega-elenco">
+            @for (c of collegaCandidate(); track c.id) {
+              <li class="collega-riga" data-testid="fir-detail-collega-candidata">
+                <span class="collega-nome">{{ c.ragioneSociale }}</span>
+                <span class="parte-dettaglio">{{ identificativiCandidata(c) }}</span>
+                <p-button
+                  label="Collega"
+                  icon="pi pi-check"
+                  size="small"
+                  [loading]="collegaInCorso()"
+                  [disabled]="collegaInCorso()"
+                  (onClick)="collegaParte(c)"
+                  data-testid="fir-detail-collega-conferma"
+                />
+              </li>
+            }
+          </ul>
+        }
+        @if (collegaErrore(); as errore) {
+          <p-message severity="error" [text]="errore" data-testid="fir-detail-collega-errore" />
+        }
+        <ng-template pTemplate="footer">
+          <p-button
+            label="Chiudi"
+            icon="pi pi-times"
+            [outlined]="true"
+            (onClick)="chiudiCollegaParte()"
+            data-testid="fir-detail-collega-chiudi"
+          />
+        </ng-template>
+      </p-dialog>
+    }
+
     <!-- Conferma consegna del destinatario: la firma e' l'effetto della conferma -->
     <p-dialog
       header="Conferma consegna"
@@ -2307,6 +2399,32 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
         gap: var(--spacing-base);
+      }
+
+      .collega-nota {
+        color: var(--text-color-secondary);
+        margin-bottom: 0.75rem;
+      }
+
+      .collega-elenco {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+      }
+
+      .collega-riga {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+
+      .collega-nome {
+        font-weight: 600;
       }
 
       .parte-card {
@@ -2496,6 +2614,13 @@ export class FirDetailComponent implements OnInit {
   protected accettazioneQuantitaKg: number | null = null
   protected accettazioneCausale: 'NC' | 'IR' | 'A' | null = null
   protected accettazioneMotivo = ''
+
+  // --- Collega una parte all'anagrafica (G9): solo il riferimento, lo snapshot firmato non cambia ---
+  protected readonly collegaRuolo = signal<RuoloParteFir | null>(null)
+  protected readonly collegaCandidate = signal<CandidatoParteFir[]>([])
+  protected readonly collegaCaricamento = signal(false)
+  protected readonly collegaInCorso = signal(false)
+  protected readonly collegaErrore = signal<string | null>(null)
 
   // --- Annullamento del formulario, con nota (R3 Task 5) ---
   protected readonly annullamentoDialogVisible = signal(false)
@@ -3037,6 +3162,94 @@ export class FirDetailComponent implements OnInit {
     return s.oltreSoglia
       ? `scostamento ${base}: oltre la soglia del ${SOGLIA_AVVISO_SCOSTAMENTO_PESO_PERCENTO}%`
       : `scostamento ${base}`
+  }
+
+  /**
+   * «Collega all'anagrafica» per una parte priva di riferimento al registro (FIR importato o con la
+   * parte propria). Come il backend: non su una bozza (si corregge con la modifica) né su un FIR
+   * annullato, e solo per chi può modificare i FIR.
+   */
+  puoCollegareParte(fir: FIR, ruolo: RuoloParteFir): boolean {
+    if (fir.stato === FIRStato.BOZZA || fir.stato === FIRStato.ANNULLATO) return false
+    if (!puoModificareFir(this.authService.currentUser()?.role)) return false
+    const [snapshot, riferimento] =
+      ruolo === 'PRODUTTORE'
+        ? [fir.produttore, fir.produttoreId]
+        : ruolo === 'TRASPORTATORE'
+          ? [fir.trasportatore, fir.trasportatoreId]
+          : [fir.destinatario, fir.destinatarioId]
+    return !!snapshot && !riferimento
+  }
+
+  etichettaRuoloParte(ruolo: RuoloParteFir): string {
+    return ruolo === 'PRODUTTORE'
+      ? 'il produttore'
+      : ruolo === 'TRASPORTATORE'
+        ? 'il trasportatore'
+        : 'il destinatario'
+  }
+
+  /** Pagina dell'anagrafica dove censire la ditta mancante. */
+  percorsoAnagrafica(ruolo: RuoloParteFir): string {
+    return ruolo === 'PRODUTTORE'
+      ? '/produttori'
+      : ruolo === 'TRASPORTATORE'
+        ? '/trasportatori'
+        : '/destinatari'
+  }
+
+  identificativiCandidata(c: CandidatoParteFir): string {
+    return etichettaIdentificativiCompleta(c.partitaIva ?? undefined, c.codiceFiscale ?? undefined)
+  }
+
+  apriCollegaParte(ruolo: RuoloParteFir): void {
+    const fir = this.fir()
+    if (!fir) return
+    this.collegaRuolo.set(ruolo)
+    this.collegaCandidate.set([])
+    this.collegaErrore.set(null)
+    this.collegaCaricamento.set(true)
+    this.firService.candidatiParteFir(fir.id, ruolo).subscribe({
+      next: candidate => {
+        this.collegaCandidate.set(candidate)
+        this.collegaCaricamento.set(false)
+      },
+      error: err => {
+        this.collegaCaricamento.set(false)
+        this.collegaErrore.set(this.extractError(err, 'Impossibile cercare le anagrafiche.'))
+      },
+    })
+  }
+
+  chiudiCollegaParte(): void {
+    this.collegaRuolo.set(null)
+    this.collegaCandidate.set([])
+    this.collegaErrore.set(null)
+  }
+
+  collegaParte(candidata: CandidatoParteFir): void {
+    const fir = this.fir()
+    const ruolo = this.collegaRuolo()
+    if (!fir || !ruolo || this.collegaInCorso()) return
+    this.collegaInCorso.set(true)
+    this.collegaErrore.set(null)
+    this.firService.collegaParteFir(fir.id, ruolo, candidata.id).subscribe({
+      next: aggiornato => {
+        this.collegaInCorso.set(false)
+        this.fir.set(aggiornato)
+        this.chiudiCollegaParte()
+        this.messageService.add({
+          severity: 'success',
+          summary: 'Parte collegata',
+          detail: `${candidata.ragioneSociale} è ora collegata all'anagrafica.`,
+        })
+      },
+      error: err => {
+        // Il dialog resta aperto con il motivo del server (422 identificativi diversi, 409 gia' collegata...).
+        this.collegaInCorso.set(false)
+        this.collegaErrore.set(this.extractError(err, 'Impossibile collegare la parte.'))
+      },
+    })
   }
 
   /** «Conferma consegna» solo su un FIR in transito NON legato a RENTRI (lì comanda RENTRI). */

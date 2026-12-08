@@ -5,6 +5,7 @@
  * lasci passare al filtro (409/404) e che i corpi di errore non contengano id di tenant.
  */
 
+import { FIRPrismaRepository } from '../../infrastructure/persistence/fir-prisma.repository'
 import { FirmaPartenzaRentriUseCase } from '../../application/rentri/firma-partenza-rentri.use-case'
 import { Test } from '@nestjs/testing'
 import {
@@ -140,6 +141,8 @@ describe('PUT /fir/:id — catena HTTP con azienda selezionata', () => {
           useValue: { tenantSeLegatoRentri: jest.fn().mockResolvedValue(null) },
         },
         { provide: AnnullaFIRUseCase, useValue: annulla },
+        // Porta del collegamento parte-anagrafica (G9): qui non si esercita.
+        { provide: FIRPrismaRepository, useValue: {} },
         { provide: ModificaFIRUseCase, useValue: modifica },
         { provide: GetFIRByIdQueryHandler, useValue: leggi },
         { provide: ListFIRsQueryHandler, useValue: { execute: jest.fn() } },
