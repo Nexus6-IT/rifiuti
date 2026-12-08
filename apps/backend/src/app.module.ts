@@ -4,10 +4,11 @@
  */
 
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common'
-import { ConfigModule } from '@nestjs/config'
+import { ConfigModule, ConfigService } from '@nestjs/config'
 import { EventEmitterModule } from '@nestjs/event-emitter'
 import { LIMITI_GLOBALI } from './core/http/limiti-globali'
 import { ThrottlerModule } from '@nestjs/throttler'
+import { creaThrottlerStorage } from './core/http/throttler-storage-redis'
 import { ThrottlerUtenteGuard } from './core/http/throttler-utente.guard'
 import { ScheduleModule } from '@nestjs/schedule'
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core'
@@ -97,7 +98,15 @@ import { AccessRequestModule } from './application/access-request/access-request
     ScheduleModule.forRoot(),
 
     // Security: Rate Limiting (T254)
-    ThrottlerModule.forRoot(LIMITI_GLOBALI),
+    // Store su Redis con scadenza delle chiavi e ripiego in memoria se Redis non risponde
+    // (vedi `core/http/throttler-storage-redis.ts`).
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        throttlers: LIMITI_GLOBALI,
+        storage: creaThrottlerStorage(config),
+      }),
+    }),
 
     // Infrastructure
     PrismaModule,
