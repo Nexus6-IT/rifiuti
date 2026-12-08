@@ -28,13 +28,13 @@
 //   - il «gia' avvisato a quota N» sta in Redis, non nella notifica: se gli ADMIN la cancellano non torna ogni ora;
 //   - `FIR_SENZA_XFIR` ha una tolleranza di 48 ore (il download dell'xFIR e' asincrono e best effort): il conteggio del
 //     giro e' solo il cancello, il numero che si avvisa e' ricontato qui con la tolleranza (una COUNT leggera, nessuna
-//     lettura di byte); `updated_at` del FIR approssima «finale da»: ogni modifica successiva ritarda l'avviso, mai
-//     lo anticipa;
+//     lettura di byte), sull'emissione del FIR (`submitted_at`), non su `updated_at` (v. `firSenzaXfirOltreTolleranza`);
 //   - `SHA_NON_CORRISPONDE` e' un segnale di manomissione della sorgente e avvisa come gli altri.
-// Severita: tutti gli avvisi sono `INFO`. L'escalation email esistente (`NotificationEscalationService`) inoltra a TUTTI
-// gli ADMIN ogni notifica WARNING (24 h) o ERROR (4 h) non letta e crea per ciascuno una notifica con la stessa severita'
-// (che a sua volta si escala): con k ADMIN e una copia per ADMIN sono k^2 email e k^2 notifiche per problema. Gli avvisi
-// sono gia' indirizzati agli ADMIN, quindi l'escalation non ha nulla da aggiungere: restano in-app e non partono email.
+// Severita: ERROR per versamento non riuscito e rifiutato, WARNING per il resto (incerto, rapporto in ritardo o non
+// corrispondente, scadenza del registro, esclusioni). L'escalation email esistente (`NotificationEscalationService`) NON
+// inoltra i due tipi `CONSERVAZIONE_*` (filtro per tipo nel suo servizio): gli avvisi sono gia' indirizzati a tutti gli
+// ADMIN e k copie darebbero k^2 email. Resta da fare, prima dell'accensione (piano §6), un'email riepilogativa al giorno
+// per azienda: un obbligo con termine non puo' dipendere da chi apre l'app.
 // Un pacchetto che rientra in uno stato gia' avvisato (per esempio INCERTO dopo un NON_TROVATO) non si riavvisa: la
 // deduplica e' per (pacchetto, motivo). Destinatari: ADMIN e SUPER_ADMIN dell'azienda, come per gli avvisi SDI.
 import { Injectable, Logger } from '@nestjs/common'
@@ -109,35 +109,35 @@ function codice(errore: string | null): string {
 
 const TESTI_PACCHETTO: Record<
   MotivoPacchetto,
-  { titolo: string; gravita: 'INFO'; frase: (p: RigaPacchettoDaAvvisare) => string }
+  { titolo: string; gravita: 'WARNING' | 'ERROR'; frase: (p: RigaPacchettoDaAvvisare) => string }
 > = {
   ERRORE_VERSAMENTO: {
     titolo: 'Conservazione: versamento non riuscito',
-    gravita: 'INFO',
+    gravita: 'ERROR',
     frase: p =>
       `Il pacchetto ${ETICHETTA_TIPO[p.tipo]} (versione ${p.versione}) non è stato versato${codice(p.errore)}: i tentativi sono finiti o la sorgente risulta alterata. Apri il pacchetto per leggere la cronologia e valuta «Riprova».`,
   },
   RIFIUTATO: {
     titolo: 'Conservazione: pacchetto rifiutato dal conservatore',
-    gravita: 'INFO',
+    gravita: 'ERROR',
     frase: p =>
       `Il conservatore ha rifiutato il pacchetto ${ETICHETTA_TIPO[p.tipo]} (versione ${p.versione})${codice(p.errore)}. Apri il pacchetto per leggere il motivo e valuta «Riprova».`,
   },
   INCERTO: {
     titolo: 'Conservazione: esito del versamento incerto',
-    gravita: 'INFO',
+    gravita: 'WARNING',
     frase: p =>
       `Non è noto se il conservatore abbia ricevuto il pacchetto ${ETICHETTA_TIPO[p.tipo]} (versione ${p.versione}): l'esito è incerto da oltre un'ora. Il sistema continua a cercarlo; se non si risolve apri il pacchetto.`,
   },
   RAPPORTO_NON_CORRISPONDENTE: {
     titolo: 'Conservazione: rapporto di versamento non corrispondente',
-    gravita: 'INFO',
+    gravita: 'WARNING',
     frase: p =>
       `Il rapporto del conservatore per il pacchetto ${ETICHETTA_TIPO[p.tipo]} (versione ${p.versione}) non corrisponde alle impronte inviate. Il pacchetto è conservato ma va verificato dal responsabile della conservazione.`,
   },
   VERSATO_SENZA_RAPPORTO: {
     titolo: 'Conservazione: rapporto di versamento in ritardo',
-    gravita: 'INFO',
+    gravita: 'WARNING',
     frase: p =>
       `Il pacchetto ${ETICHETTA_TIPO[p.tipo]} (versione ${p.versione}) è stato versato da oltre 48 ore ma il conservatore non ha ancora emesso il rapporto di versamento. Controlla lo stato presso il conservatore.`,
   },
@@ -177,6 +177,11 @@ function formattaGiorno(d: Date): string {
   return `${g}/${m}/${a}`
 }
 
+interface StatoEsclusioni {
+  conteggi: ConteggiEsclusioni
+  avvisati: ReadonlyMap<MotivoEsclusione, number | null>
+}
+
 interface OperazioneMarcatore {
   motivo: MotivoEsclusione
   conteggio: number | null
@@ -194,7 +199,8 @@ export class AvvisiConservazioneService {
   async giroAzienda(tenantId: string, ora: Date): Promise<EsitoGiroAvvisi> {
     const nullo: EsitoGiroAvvisi = { avvisiPacchetto: 0, avvisiScadenza: 0, avvisiEsclusioni: 0 }
     // I conteggi dell'ultimo giro di preparazione stanno in Redis: si leggono prima e fuori dalla transazione.
-    const conteggi = await this.esclusioni.leggi(tenantId)
+    // Redis giu = niente avvisi di esclusione (ne' chiusure), ma gli altri avvisi non ne hanno bisogno e partono.
+    const stato = await this.leggiStatoEsclusioni(tenantId)
     const marcatori: OperazioneMarcatore[] = []
     const esito = await TenantContext.run({ tenantId }, async () => {
       return await this.prisma.$transaction(
@@ -224,7 +230,7 @@ export class AvvisiConservazioneService {
               ids,
               ora,
               config.data_inizio,
-              conteggi,
+              stato,
               marcatori
             ),
           }
@@ -233,8 +239,33 @@ export class AvvisiConservazioneService {
       )
     })
     // I marcatori «gia' avvisato» si scrivono solo a transazione confermata: se fallisce, il giro dopo riprova.
-    for (const m of marcatori) await this.esclusioni.scriviAvvisato(tenantId, m.motivo, m.conteggio)
+    for (const m of marcatori) {
+      try {
+        await this.esclusioni.scriviAvvisato(tenantId, m.motivo, m.conteggio)
+      } catch (errore: unknown) {
+        this.logger.warn(
+          `Marcatore degli avvisi di esclusione non scritto per l'azienda ${tenantId}: ${errore instanceof Error ? errore.message : 'errore'}`
+        )
+      }
+    }
     return esito
+  }
+
+  /** Conteggi dell'ultimo giro di preparazione e marcatori «gia' avvisato». `null` se Redis non risponde. */
+  private async leggiStatoEsclusioni(tenantId: string): Promise<StatoEsclusioni | null> {
+    try {
+      const conteggi = await this.esclusioni.leggi(tenantId)
+      if (conteggi === null) return null
+      const avvisati = new Map<MotivoEsclusione, number | null>()
+      for (const motivo of MOTIVI_ESCLUSIONE)
+        avvisati.set(motivo, await this.esclusioni.leggiAvvisato(tenantId, motivo))
+      return { conteggi, avvisati }
+    } catch (errore: unknown) {
+      this.logger.warn(
+        `Conteggi delle esclusioni non leggibili per l'azienda ${tenantId}: ${errore instanceof Error ? errore.message : 'errore'}`
+      )
+      return null
+    }
   }
 
   // ---- 1. per pacchetto ---------------------------------------------------------------------------------------
@@ -350,7 +381,7 @@ export class AvvisiConservazioneService {
         type: 'CONSERVAZIONE_IN_SCADENZA',
         title: `Registro: versamento in conservazione in scadenza (anno ${g.anno})`,
         message: `Il versamento in conservazione del registro dell'anno ${g.anno} scade il ${formattaGiorno(g.scadenza)} e ${g.aperti === 1 ? 'resta 1 pacchetto non ancora conservato' : `restano ${g.aperti} pacchetti non ancora conservati`}. Apri la conservazione e controlla lo stato dei versamenti.`,
-        severity: 'INFO',
+        severity: 'WARNING',
         relatedEntityId: g.registro_id,
         relatedEntityType: 'RegistroRentri',
         actionUrl: URL_LISTA,
@@ -362,7 +393,12 @@ export class AvvisiConservazioneService {
   // ---- 3. esclusioni della preparazione -----------------------------------------------------------------------
 
   /**
-   * FIR in stato finale senza nessun xFIR versabile, finali da oltre 48 ore (tolleranza sul download asincrono).
+   * FIR in stato finale senza nessun xFIR versabile, emessi da oltre 48 ore (tolleranza sul download asincrono).
+   * L'orologio della tolleranza e' `submitted_at` (ripiego `created_at`): fisso, nessun processo lo riscrive. NON
+   * `updated_at`: `@updatedAt` lo riscrive a ogni update, e la riconciliazione RENTRI tocca ogni FIR SYNCED ogni
+   * poche ore (anche i finali), quindi la soglia non scatterebbe mai. Non esiste un timestamp di ingresso nello stato
+   * finale; il download dell'xFIR parte subito al passaggio a finale, quindi i soli falsi positivi sono i FIR
+   * diventati finali da pochi minuti ed emessi da piu' di 48 ore, e li filtra gia' il conteggio del giro (cancello).
    * Stessa selezione di `SorgenteFir.elenca` (stati finali, dalla `data_inizio`), una COUNT senza lettura di byte.
    */
   private async firSenzaXfirOltreTolleranza(
@@ -379,7 +415,7 @@ export class AvvisiConservazioneService {
       WHERE f.tenant_id = ${tenantId}::uuid
         AND f.rentri_stato_formulario::text = ANY(${finali}::text[])
         AND COALESCE(f.submitted_at, f.created_at) >= (${giornoItaliano(dataInizio)}::date)::timestamp AT TIME ZONE 'Europe/Rome'
-        AND f.updated_at < ${soglia}::timestamptz
+        AND COALESCE(f.submitted_at, f.created_at) < ${soglia}::timestamptz
         AND NOT EXISTS (
           SELECT 1 FROM fir_xfir_rentri x
           WHERE x.tenant_id = f.tenant_id AND x.fir_id = f.id AND x.stato_formulario = ANY(${finali}::text[]))`
@@ -392,11 +428,12 @@ export class AvvisiConservazioneService {
     admin: readonly string[],
     ora: Date,
     dataInizio: Date | null,
-    conteggi: ConteggiEsclusioni | null,
+    stato: StatoEsclusioni | null,
     marcatori: OperazioneMarcatore[]
   ): Promise<number> {
-    // Nessun giro di preparazione recente: ne' avvisi ne' chiusure (il dato e' scaduto, non il problema).
-    if (conteggi === null) return 0
+    // Nessun giro di preparazione recente, o Redis giu: ne' avvisi ne' chiusure (il dato manca, non il problema).
+    if (stato === null) return 0
+    const { conteggi } = stato
     let avvisati = 0
     for (const motivo of MOTIVI_ESCLUSIONE) {
       let n = conteggi[motivo] ?? 0
@@ -412,7 +449,7 @@ export class AvvisiConservazioneService {
         relatedEntityType: 'ConservazioneEsclusione',
         title: titolo,
       }
-      const avvisato = await this.esclusioni.leggiAvvisato(tenantId, motivo)
+      const avvisato = stato.avvisati.get(motivo) ?? null
       if (n === 0) {
         // Risolto: si chiude l'avviso vivo e si dimentica il marcatore.
         await tx.notification.deleteMany({ where: viva })
@@ -436,7 +473,7 @@ export class AvvisiConservazioneService {
         type: 'CONSERVAZIONE_VERSAMENTO_FALLITO',
         title: titolo,
         message: messaggioEsclusione(motivo, n),
-        severity: 'INFO',
+        severity: 'WARNING',
         relatedEntityId: null,
         relatedEntityType: 'ConservazioneEsclusione',
         actionUrl: URL_ESCLUSIONE[motivo],
@@ -455,7 +492,7 @@ export class AvvisiConservazioneService {
       type: 'CONSERVAZIONE_VERSAMENTO_FALLITO' | 'CONSERVAZIONE_IN_SCADENZA'
       title: string
       message: string
-      severity: 'INFO'
+      severity: 'WARNING' | 'ERROR'
       relatedEntityId: string | null
       relatedEntityType: string
       actionUrl: string

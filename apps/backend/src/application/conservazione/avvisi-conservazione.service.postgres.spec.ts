@@ -41,19 +41,28 @@ const GIORNO = 24 * ORA
 
 /** Sostituisce Redis: stessa interfaccia del registro dei conteggi di esclusione. */
 class StoreInMemoria {
+  /** Simula Redis non raggiungibile. */
+  guasto = false
+  private controlla(): void {
+    if (this.guasto) throw new Error('redis giu')
+  }
   private conteggi = new Map<string, Record<string, number>>()
   private avvisati = new Map<string, number>()
   salva(tenantId: string, c: Record<string, number>): Promise<void> {
+    this.controlla()
     this.conteggi.set(tenantId, c)
     return Promise.resolve()
   }
   leggi(tenantId: string): Promise<Record<string, number> | null> {
+    this.controlla()
     return Promise.resolve(this.conteggi.get(tenantId) ?? null)
   }
   leggiAvvisato(tenantId: string, motivo: string): Promise<number | null> {
+    this.controlla()
     return Promise.resolve(this.avvisati.get(`${tenantId}:${motivo}`) ?? null)
   }
   scriviAvvisato(tenantId: string, motivo: string, n: number | null): Promise<void> {
+    this.controlla()
     if (n === null) this.avvisati.delete(`${tenantId}:${motivo}`)
     else this.avvisati.set(`${tenantId}:${motivo}`, n)
     return Promise.resolve()
@@ -246,7 +255,7 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
         expect(n.map(x => x.user_id).sort()).toEqual([...az.admin].sort())
         expect(n[0]).toMatchObject({
           type: 'CONSERVAZIONE_VERSAMENTO_FALLITO',
-          severity: 'INFO',
+          severity: 'ERROR',
           related_entity_type: 'PacchettoConservazione',
           related_entity_id: id,
         })
@@ -289,14 +298,44 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiPacchetto).toBe(1)
     })
 
-    it('M4: nessun avviso di conservazione ha severita WARNING o ERROR (l escalation email le moltiplicherebbe per ADMIN)', async () => {
+    it('severita: ERROR per errore e rifiutato, WARNING per incerto, rapporto non corrispondente e senza rapporto', async () => {
       const az = await azienda()
-      for (const stato of ['ERRORE_VERSAMENTO', 'RIFIUTATO'] as const)
-        await portaA(await pacchettoRegistro(az), stato)
+      const casi: [StatoPacchetto, string][] = [
+        ['ERRORE_VERSAMENTO', 'ERROR'],
+        ['RIFIUTATO', 'ERROR'],
+        ['INCERTO', 'WARNING'],
+        ['VERSATO', 'WARNING'],
+        ['CONSERVATO', 'WARNING'],
+      ]
+      const atteso = new Map<string, string>()
+      for (const [stato, gravita] of casi) {
+        const id = await pacchettoRegistro(az)
+        await portaA(id, stato, new Date(T0.getTime() - 60 * ORA), false)
+        atteso.set(id, gravita)
+      }
       await avvisi.giroAzienda(az.tenantId, T0)
       const n = await notifiche(az.tenantId)
-      expect(n.length).toBeGreaterThan(0)
-      expect(n.every(x => x.severity === 'INFO')).toBe(true)
+      expect(n).toHaveLength(casi.length * 2)
+      for (const x of n) expect(x.severity).toBe(atteso.get(x.related_entity_id as string))
+    })
+
+    it('Redis giu: gli avvisi per pacchetto e la scadenza partono lo stesso, saltano solo quelli delle esclusioni', async () => {
+      const az = await azienda()
+      const id = await pacchettoRegistro(az)
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET scadenza_versamento = $2::date WHERE id = $1::uuid`,
+        id,
+        new Date(T0.getTime() + 5 * GIORNO)
+      )
+      await portaA(id, 'ERRORE_VERSAMENTO')
+      store.guasto = true
+      try {
+        const r = await avvisi.giroAzienda(az.tenantId, T0)
+        expect(r).toEqual({ avvisiPacchetto: 1, avvisiScadenza: 1, avvisiEsclusioni: 0 })
+      } finally {
+        store.guasto = false
+      }
+      expect(await notifiche(az.tenantId)).toHaveLength(4)
     })
 
     it('VERSATO senza rapporto: a 47 ore niente, a 49 ore una notifica', async () => {
@@ -468,6 +507,7 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
       const n = await inScadenza(az.tenantId)
       expect(n).toHaveLength(2)
       expect(n[0]).toMatchObject({
+        severity: 'WARNING',
         type: 'CONSERVAZIONE_IN_SCADENZA',
         related_entity_type: 'RegistroRentri',
         related_entity_id: az.registroId,
@@ -540,6 +580,7 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
       expect(n).toHaveLength(2)
       expect(n[0].message).toMatch(/^2 /)
       expect(n[0].related_entity_type).toBe('ConservazioneEsclusione')
+      expect(n[0].severity).toBe('WARNING')
       expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
 
       // sale a 3: nuovo avviso che SOSTITUISCE il vecchio (non si accumulano)
@@ -602,18 +643,23 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
       expect(n.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
     })
 
-    it('FIR_SENZA_XFIR con tolleranza: un FIR finale da meno di 48 ore non conta, da piu si', async () => {
+    it('FIR_SENZA_XFIR con tolleranza sull emissione, non su updated_at: la riconciliazione RENTRI lo tocca ogni 6 ore', async () => {
       const az = await azienda()
+      // emesso da poco, ma `updated_at` vecchio: non conta (la tolleranza non guarda updated_at)
       const recente = await creaFir(owner, az.tenantId, az.userId)
-      expect(recente.firId).toBeDefined()
+      await owner.$executeRawUnsafe(
+        `UPDATE firs SET submitted_at = now(), updated_at = now() - interval '72 hours' WHERE id = $1::uuid`,
+        recente.firId
+      )
       await snapshot(az.tenantId, { FIR_SENZA_XFIR: 1 })
-      expect((await avvisi.giroAzienda(az.tenantId, T0)).avvisiEsclusioni).toBe(0)
+      expect((await avvisi.giroAzienda(az.tenantId, new Date())).avvisiEsclusioni).toBe(0)
 
+      // emesso da 49 ore, `updated_at` toccato un'ora fa (riconciliazione): conta
       const vecchio = await creaFir(owner, az.tenantId, az.userId)
       await owner.$executeRawUnsafe(
-        `UPDATE firs SET updated_at = $2::timestamptz WHERE id = $1::uuid`,
-        vecchio.firId,
-        new Date(Date.now() - 49 * ORA)
+        `UPDATE firs SET submitted_at = now() - interval '49 hours', updated_at = now() - interval '1 hour',
+                rentri_last_reconciled_at = now() - interval '1 hour' WHERE id = $1::uuid`,
+        vecchio.firId
       )
       await snapshot(az.tenantId, { FIR_SENZA_XFIR: 2 })
       expect((await avvisi.giroAzienda(az.tenantId, new Date())).avvisiEsclusioni).toBe(1)

@@ -583,7 +583,8 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
 3. **Verifica legale**: ruoli (§3), atto di nomina/delega, termini di conservazione (3 anni registro/FIR da fonte secondaria; 10 anni fatture), scadenza del versamento delle fatture, set minimo di metadati (Allegato 5 AgID), coerenza del DPA §7.2 e del contratto con il cliente.
 4. **Esibizione, restituzione (PdD) e procedura di uscita** dal conservatore.
 5. **Storage a oggetti** per xFIR, rapporti e indici se il volume cresce (ADR 2026-12-04).
-6. Perimetro successivo: contratti, MUD, pesate, fatture passive.
+6. **Email riepilogativa giornaliera per azienda** agli ADMIN (prima dell'accensione): gli avvisi di C9 sono solo in-app e restano fuori dall'escalation email (filtro per tipo, per evitare k² email); un obbligo con termine (registro: 12 mesi) non può dipendere da chi apre l'app. Una email al giorno per azienda, solo se ci sono avvisi di errore, rifiuto o scadenza nuovi o ancora aperti, con soli conteggi e un link a `/conservazione/pacchetti`; niente email per incerto o esclusioni.
+7. Perimetro successivo: contratti, MUD, pesate, fatture passive.
 
 ## 7. Rischi
 
