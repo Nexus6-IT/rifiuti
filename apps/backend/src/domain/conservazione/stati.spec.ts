@@ -13,6 +13,8 @@ const AMMESSE: [StatoPacchetto, StatoPacchetto][] = [
   ['VERSATO', 'CONSERVATO'],
   ['VERSATO', 'RIFIUTATO'],
   ['DA_VERSARE', 'ANNULLATO'],
+  // B1 (C8): uscita da ERRORE_VERSAMENTO dopo SORGENTE_ALTERATA, solo ADMIN.
+  ['ERRORE_VERSAMENTO', 'ANNULLATO'],
 ]
 
 describe('transizioneAmmessa', () => {
@@ -35,9 +37,12 @@ describe('transizioneAmmessa', () => {
     expect([...TRANSIZIONI_AMMESSE].sort()).toEqual([...AMMESSE].sort())
   })
 
-  it('dagli stati terminali non si esce', () => {
+  it('dagli stati terminali non si esce (unica eccezione: ERRORE_VERSAMENTO -> ANNULLATO)', () => {
     for (const da of ['CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO'] as const) {
-      for (const a of STATI_PACCHETTO) expect(transizioneAmmessa(da, a)).toBe(false)
+      for (const a of STATI_PACCHETTO) {
+        const eccezione = da === 'ERRORE_VERSAMENTO' && a === 'ANNULLATO'
+        expect(transizioneAmmessa(da, a)).toBe(eccezione)
+      }
     }
   })
 })

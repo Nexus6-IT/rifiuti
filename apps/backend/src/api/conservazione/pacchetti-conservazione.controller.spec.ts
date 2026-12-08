@@ -259,7 +259,7 @@ describe('PacchettiConservazioneController', () => {
       expect(JSON.stringify(r.body)).toContain('NON_RIPROVABILE')
     })
 
-    it('annulla: solo il motivo MANUALE, nota facoltativa e corta', async () => {
+    it('annulla: solo i motivi MANUALE e SORGENTE_ALTERATA, nota facoltativa e corta', async () => {
       await http()
         .post(`/conservazione/pacchetti/${ID}/annulla`)
         .send({ motivo: 'MANUALE', nota: 'errore di configurazione' })
@@ -269,9 +269,18 @@ describe('PacchettiConservazioneController', () => {
         nota: 'errore di configurazione',
       })
       scrittura.annulla.mockClear()
+      await http()
+        .post(`/conservazione/pacchetti/${ID}/annulla`)
+        .send({ motivo: 'SORGENTE_ALTERATA' })
+        .expect(200)
+      expect(scrittura.annulla).toHaveBeenCalledWith(TENANT, 'utente-1', ID, {
+        motivo: 'SORGENTE_ALTERATA',
+      })
+      scrittura.annulla.mockClear()
       for (const corpo of [
         {},
         { motivo: 'CAMBIO_AMBIENTE' },
+        { motivo: 'SORGENTE_SUPERATA' },
         { motivo: 'MANUALE', nota: 'x'.repeat(401) },
         { motivo: 'MANUALE', altro: 1 },
       ]) {

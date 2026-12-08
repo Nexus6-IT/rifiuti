@@ -7,12 +7,14 @@
  *   documenti, metadati e indice con lo stesso costruttore della preparazione (`componiPacchetto`), con titolare,
  *   classe e responsabile di oggi. Se la sorgente non qualifica piu': 409 `NON_PIU_SELEZIONABILE`, nessuna versione.
  *   Prima ricontrolla le impronte dei byte del pacchetto rifiutato (`ricostruisciDocumenti`): una sorgente alterata
- *   o sparita da' 409 `SORGENTE_ALTERATA` e la chiave resta bloccata (stato finale, da gestire in C8: oggi le sorgenti
- *   sono immutabili per trigger, quindi il caso indica una manomissione; Annulla vale solo da `DA_VERSARE`, §4.4).
+ *   o sparita da' 409 `SORGENTE_ALTERATA` e la chiave resta bloccata finche' un ADMIN non annulla il pacchetto con
+ *   motivo `SORGENTE_ALTERATA` (B1 di C8: le sorgenti sono immutabili per trigger, quindi il caso indica una manomissione).
  *   Dopo un `RIFIUTATO` la preparazione (C5) non crea mai una versione nuova: nasce solo da qui.
  *   Una sola transazione: configurazione `FOR SHARE` (come C5: la PUT di C4 aspetta) e pacchetto `FOR UPDATE`,
  *   cosi' due «Riprova» insieme producono una sola versione nuova (la seconda trova il successore e risponde 409).
- * - Annulla: da `DA_VERSARE` a `ANNULLATO` con motivo `MANUALE` (D5) ed evento `ANNULLATO`.
+ * - Annulla: da `DA_VERSARE` a `ANNULLATO` con motivo `MANUALE` (D5); da `ERRORE_VERSAMENTO` (B1 di C8) solo con
+ *   motivo `SORGENTE_ALTERATA` e solo se l'ultimo errore e' `SORGENTE_ALTERATA`: libera la chiave, la preparazione (C5)
+ *   crea la versione successiva da dati correnti. Evento `ANNULLATO` con l'utente in entrambi i casi.
  *
  * Nei log nulla: la cronologia degli eventi e' la traccia di audit.
  */
@@ -53,10 +55,14 @@ export interface PacchettoRiprovato {
   sostituisceId: string
 }
 
+/** Motivi con cui un ADMIN annulla a mano: `MANUALE` da DA_VERSARE, `SORGENTE_ALTERATA` da ERRORE_VERSAMENTO (B1 di C8). */
+export type MotivoAnnullamentoManuale = 'MANUALE' | 'SORGENTE_ALTERATA'
+const MOTIVI_MANUALI: readonly MotivoAnnullamentoManuale[] = ['MANUALE', 'SORGENTE_ALTERATA']
+
 export interface PacchettoAnnullato {
   id: string
   stato: 'ANNULLATO'
-  motivoAnnullamento: 'MANUALE'
+  motivoAnnullamento: MotivoAnnullamentoManuale
 }
 
 /** `elenca` scorre l'intera azienda: tetto della transazione come la preparazione (C5), il lock timeout resta di 10 s. */
@@ -255,47 +261,70 @@ export class RiprovaPacchettoService {
   }
 
   /**
-   * Annulla a mano (D5) un pacchetto `DA_VERSARE`: il motivo e' sempre `MANUALE`, gli altri sono automatici (PUT di C4).
-   * Un pacchetto gia' prenotato, versato o chiuso non si annulla (409 `NON_ANNULLABILE`).
+   * Annulla a mano un pacchetto (D5 e B1 di C8).
+   * - `DA_VERSARE` con motivo `MANUALE`;
+   * - `ERRORE_VERSAMENTO` con motivo `SORGENTE_ALTERATA`, solo se l'ultimo errore e' `SORGENTE_ALTERATA` (la chiave
+   *   bloccata da una sorgente manomessa si scioglie cosi', con l'evento e l'utente a prova).
+   * Ogni altro stato: 409 `NON_ANNULLABILE`; stato giusto ma motivo sbagliato: 409 `MOTIVO_NON_AMMESSO`; motivo fuori
+   * dai due: 400. La condizione sullo stato sta anche nell'UPDATE: contro una prenotazione del job decide il DB.
    */
   async annulla(
     tenantId: string,
     utenteId: string,
     id: string,
-    dati: { motivo: 'MANUALE'; nota?: string }
+    dati: { motivo: MotivoAnnullamentoManuale; nota?: string }
   ): Promise<PacchettoAnnullato> {
-    if ((dati.motivo as string) !== 'MANUALE') {
+    if (!MOTIVI_MANUALI.includes(dati.motivo)) {
       throw new BadRequestException({
         error: 'MOTIVO_NON_AMMESSO',
-        message: 'A mano si annulla solo con il motivo MANUALE.',
+        message: 'A mano si annulla solo con il motivo MANUALE o SORGENTE_ALTERATA.',
       })
     }
+    const motivo = dati.motivo
     const nota = dati.nota?.trim()
     return await nelContestoTenant(tenantId, async () =>
       this.prisma
         .$transaction(async tx => {
           await impostaTimeoutLock(tx)
-          // La condizione sullo stato e' nell'UPDATE: contro una prenotazione concomitante del job decide il DB.
+          const [riga] = await tx.$queryRaw<{ stato: string; errore: string | null }[]>`
+            SELECT stato::text AS stato, ultimo_errore_codice AS errore
+            FROM pacchetti_conservazione
+            WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
+            FOR UPDATE`
+          if (!riga) throw nonTrovato()
+          const daErrore = riga.stato === 'ERRORE_VERSAMENTO' && riga.errore === 'SORGENTE_ALTERATA'
+          if (riga.stato !== 'DA_VERSARE' && !daErrore) {
+            throw conflitto(
+              'NON_ANNULLABILE',
+              'Si annulla solo un pacchetto ancora da versare, o in errore per una sorgente alterata.'
+            )
+          }
+          const motivoAtteso: MotivoAnnullamentoManuale = daErrore ? 'SORGENTE_ALTERATA' : 'MANUALE'
+          if (motivo !== motivoAtteso) {
+            throw conflitto(
+              'MOTIVO_NON_AMMESSO',
+              daErrore
+                ? 'Un pacchetto in errore per sorgente alterata si annulla con il motivo SORGENTE_ALTERATA.'
+                : 'Un pacchetto da versare si annulla con il motivo MANUALE.'
+            )
+          }
+          const statoDa = riga.stato
           const annullati = await tx.$queryRaw<{ id: string }[]>`
             UPDATE pacchetti_conservazione
-            SET stato = 'ANNULLATO', motivo_annullamento = 'MANUALE',
+            SET stato = 'ANNULLATO', motivo_annullamento = ${motivo},
                 versione_riga = versione_riga + 1, updated_at = now()
-            WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato = 'DA_VERSARE'
+            WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato::text = ${statoDa}
             RETURNING id::text AS id`
           if (annullati.length === 0) {
-            const [esistente] = await tx.$queryRaw<{ id: string }[]>`
-              SELECT id::text AS id FROM pacchetti_conservazione
-              WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid`
-            if (!esistente) throw nonTrovato()
-            throw conflitto('NON_ANNULLABILE', 'Si annulla solo un pacchetto ancora da versare.')
+            throw conflitto('NON_ANNULLABILE', 'Il pacchetto e` cambiato nel frattempo.')
           }
           await tx.$executeRaw`
             INSERT INTO eventi_pacchetto_conservazione
               (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, utente_id)
-            VALUES (${tenantId}::uuid, ${id}::uuid, 'ANNULLATO', 'DA_VERSARE'::stato_pacchetto_conservazione,
-                    'ANNULLATO'::stato_pacchetto_conservazione, 'MANUALE',
+            VALUES (${tenantId}::uuid, ${id}::uuid, 'ANNULLATO', ${statoDa}::stato_pacchetto_conservazione,
+                    'ANNULLATO'::stato_pacchetto_conservazione, ${motivo},
                     ${nota && nota !== '' ? nota : 'Annullato a mano'}, ${utenteId}::uuid)`
-          return { id, stato: 'ANNULLATO' as const, motivoAnnullamento: 'MANUALE' as const }
+          return { id, stato: 'ANNULLATO' as const, motivoAnnullamento: motivo }
         }, OPZIONI_TRANSAZIONE_SCRITTURA)
         .catch(errore => this.traduci(errore))
     )

@@ -16,6 +16,8 @@ export const TRANSIZIONI_AMMESSE: readonly (readonly [StatoPacchetto, StatoPacch
   ['VERSATO', 'CONSERVATO'],
   ['VERSATO', 'RIFIUTATO'],
   ['DA_VERSARE', 'ANNULLATO'],
+  // B1 (C8): dopo SORGENTE_ALTERATA l'ADMIN annulla, la chiave si libera e la preparazione ricostruisce.
+  ['ERRORE_VERSAMENTO', 'ANNULLATO'],
 ]
 
 export function transizioneAmmessa(da: StatoPacchetto, a: StatoPacchetto): boolean {
