@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
-import { hasRoleCredentials, getApiUrl } from '../../utils/env'
+import { hasRoleCredentials, getApiUrl, getRentriFakeUrl } from '../../utils/env'
 import {
   FIR_PREPARATI,
   numeroFirPreparato,
@@ -8,6 +8,7 @@ import {
   getConRetry,
 } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { senzaAutorizzazioneAutomatica } from '../../utils/rentri-fake'
 
 /**
  * FIR RENTRI in viaggio, P1 — firma in attesa di conferma sul dispositivo: il banner con «Ho
@@ -64,6 +65,8 @@ async function trovaFirConFirmaInAttesa(
 }
 
 test.describe('RENTRI — firma in attesa: banner, ripresa e annullamento della richiesta', () => {
+  // Prova l'ATTESA della conferma sul telefono: qui la fake non conferma da sola.
+  senzaAutorizzazioneAutomatica()
   test.skip(!hasRoleCredentials('operator'), skipReason('operator'))
 
   test('il banner compare con i due pulsanti e «Ho confermato, controlla» non lancia una seconda richiesta', async ({
@@ -91,6 +94,9 @@ test.describe('RENTRI — firma in attesa: banner, ripresa e annullamento della 
       avvio.ok(),
       `firma-partenza ha risposto ${avvio.status()}: ${await avvio.text()}`
     ).toBeTruthy()
+    // La richiesta e' durata decine di secondi (e, con il limitatore, di piu'): si ricarica la pagina perche' l'app
+    // rinnovi il token prima di rileggere i FIR.
+    await page.reload()
     const fir = await trovaFirConFirmaInAttesa(page, false, 'firmaInAttesa')
     test.skip(!fir, 'La richiesta di firma appena avviata non risulta in attesa di conferma.')
 
@@ -135,7 +141,7 @@ test.describe('RENTRI — firma in attesa: banner, ripresa e annullamento della 
     await detail.firmaAnnullaRichiesta.click()
     await page.getByRole('button', { name: 'Annulla la richiesta' }).last().click()
 
-    await expect(page.getByText(/richiesta annullata/i)).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/richiesta annullata/i).first()).toBeVisible({ timeout: 60_000 })
     await expect(detail.firmaInAttesa).toBeHidden()
   })
 
@@ -143,9 +149,57 @@ test.describe('RENTRI — firma in attesa: banner, ripresa e annullamento della 
     page,
     context,
   }) => {
+    test.setTimeout(150_000)
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFirConFirmaInAttesa(page, true)
-    test.skip(!fir, 'Nessun FIR con una richiesta di firma scaduta ancora aperta.')
+    // La richiesta di firma e' la sua: parte dal formulario preparato e la fake la fa scadere (stesso gesto del
+    // tempo che passa), senza attendere i minuti di `expires_in`.
+    const preparato = await trovaFirPreparato(page, 'firmaScaduta')
+    test.skip(
+      !preparato,
+      "Il formulario preparato per questa spec non c'e' (e2e/scripts/prepara-rentri.ts non e' stato eseguito)."
+    )
+    const avvio = await page.request.post(
+      `${getApiUrl()}/rentri/fir/${preparato!.id}/firma-partenza`,
+      {
+        headers: { Authorization: `Bearer ${await token(page)}` },
+        data: {},
+        timeout: 90_000,
+      }
+    )
+    expect(
+      avvio.ok(),
+      `firma-partenza ha risposto ${avvio.status()}: ${await avvio.text()}`
+    ).toBeTruthy()
+    const fake = getRentriFakeUrl()
+    const { sessioni } = (await (
+      await page.request.get(`${fake}/__controllo/ca-rentri/sessioni`)
+    ).json()) as { sessioni: Array<{ handle: string; stato: string }> }
+    const ultima = sessioni.filter(x => x.stato === 'IN_ATTESA').pop()
+    expect(ultima, 'la fake non ha una richiesta di firma in attesa').toBeTruthy()
+    const scadenza = await page.request.post(
+      `${fake}/__controllo/ca-rentri/scadi/${ultima!.handle}`
+    )
+    expect(scadenza.ok()).toBeTruthy()
+
+    // Il backend la sa scaduta solo quando la riprende: «Ho confermato, controlla» interroga l'ente, che risponde
+    // «autorizzazione scaduta», e la sessione si chiude.
+    await page.reload()
+    const inAttesa = await getConRetry(
+      page,
+      `${getApiUrl()}/rentri/fir/${preparato!.id}/firme/in-attesa`,
+      {
+        headers: { Authorization: `Bearer ${await token(page)}` },
+      }
+    )
+    const sessioneId = ((await inAttesa.json()) as { sessione: { id: string } | null }).sessione?.id
+    expect(sessioneId, 'nessuna sessione di firma in attesa sul FIR preparato').toBeTruthy()
+    await page.request.post(
+      `${getApiUrl()}/rentri/fir/${preparato!.id}/firme/${sessioneId}/riprendi`,
+      { headers: { Authorization: `Bearer ${await token(page)}` }, data: {}, timeout: 90_000 }
+    )
+
+    const fir = await trovaFirConFirmaInAttesa(page, true, 'firmaScaduta')
+    test.skip(!fir, 'La richiesta di firma appena fatta scadere non risulta scaduta.')
 
     const detail = new FirDetailPage(page)
     await detail.goto(fir!.id)

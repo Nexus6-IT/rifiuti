@@ -3,6 +3,7 @@ import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
 import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { apriDropdown } from '../../utils/attese'
 
 /**
  * R3 Task 10 — ciclo di vita del formulario RENTRI: accettazione/
@@ -79,6 +80,24 @@ async function getAzioniDisponibili(
 }
 
 /**
+ * Stato del formulario presso l'ente, letto da `/azioni`. Dopo l'invio la UI mostra un toast breve che cambia con
+ * l'esito della firma («Carico accettato» se la conferma e' in attesa, «Firma completata» se l'ente la registra
+ * subito): non e' un'asserzione affidabile, lo stato del formulario si'.
+ */
+async function attendiStatoFormulario(
+  page: import('@playwright/test').Page,
+  firId: string,
+  atteso: RegExp
+): Promise<void> {
+  await expect
+    .poll(async () => (await getAzioniDisponibili(page, firId))?.stato ?? '', {
+      timeout: 30_000,
+      message: `Lo stato del formulario non e' diventato ${atteso}`,
+    })
+    .toMatch(atteso)
+}
+
+/**
  * Trova, fra i FIR legati a RENTRI del tenant, il primo il cui `/azioni`
  * contiene `operazione` (o non la contiene, se `deveContenerla` è `false`).
  * Nessun dato inventato: interroga davvero l'API con lo stesso token della
@@ -119,7 +138,12 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     )
     await loginAndSaveState(page, context, 'operator')
 
-    const firAccettabile = await trovaFirConAzione(page, 'Accettazione', true)
+    const firAccettabile = await trovaFirConAzione(
+      page,
+      'Accettazione',
+      true,
+      'accettazioneCompleta'
+    )
     test.skip(
       !firAccettabile,
       "Nessun FIR legato a RENTRI con 'Accettazione' fra le azioni disponibili ORA (serve un formulario " +
@@ -139,7 +163,7 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     await detail.rentriAccettazioneConfirmButton.click()
 
     await expect(detail.rentriAccettazioneDialog).toBeHidden()
-    await expect(page.getByText(/carico accettato/i)).toBeVisible({ timeout: 15_000 })
+    await attendiStatoFormulario(page, firAccettabile!.id, /^Accettato$/)
   })
 
   test('respingi parzialmente il carico con motivazione', async ({ page, context }) => {
@@ -149,7 +173,12 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     )
     await loginAndSaveState(page, context, 'operator')
 
-    const firAccettabile = await trovaFirConAzione(page, 'Accettazione', true)
+    const firAccettabile = await trovaFirConAzione(
+      page,
+      'Accettazione',
+      true,
+      'accettazioneParziale'
+    )
     test.skip(
       !firAccettabile,
       "Nessun FIR legato a RENTRI con 'Accettazione' fra le azioni disponibili ORA: nessuna fixture nota " +
@@ -166,7 +195,7 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
 
     await detail.rentriAccettazioneParziale.click()
     await detail.rentriAccettazioneQuantitaInput.locator('input').fill('40')
-    await detail.rentriAccettazioneCausaleSelect.click()
+    await apriDropdown(detail.rentriAccettazioneCausaleSelect)
     const causaleOpzione = page.locator('.p-dropdown-item').first()
     await expect(causaleOpzione).toBeVisible()
     await causaleOpzione.click()
@@ -178,7 +207,7 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     await detail.rentriAccettazioneConfirmButton.click()
 
     await expect(detail.rentriAccettazioneDialog).toBeHidden()
-    await expect(page.getByText(/carico accettato/i)).toBeVisible({ timeout: 15_000 })
+    await attendiStatoFormulario(page, firAccettabile!.id, /^RespintoAccettatoParzialmente$/)
   })
 
   test('annulla un formulario con nota', async ({ page, context }) => {
@@ -208,11 +237,11 @@ test.describe('RENTRI — ciclo di vita del formulario (accettazione, annullamen
     await expect(detail.rentriAnnullaConfirmButton).toBeEnabled()
     await detail.rentriAnnullaConfirmButton.click()
 
-    // L'annullamento passa dalla firma remota: la richiesta all'ente (polling) dura una ventina di
-    // secondi, poi il dialog si chiude, compare il toast «Formulario annullato» e il banner della firma
-    // in attesa (la conferma sul telefono e' un gesto dell'utente, qui non simulato).
+    // L'annullamento passa dalla firma remota. In CI la fake conferma subito (autorizzazione automatica): il dialog
+    // si chiude in un paio di secondi e il formulario risulta Annullato. Se la conferma fosse a mano, il backend
+    // aspetterebbe fino a 20 s prima di lasciare la richiesta «in attesa» (`ATTESA_MASSIMA_INVOCAZIONE_MS`).
     await expect(detail.rentriAnnullaDialog).toBeHidden({ timeout: 60_000 })
-    await expect(page.getByText(/formulario annullato/i)).toBeVisible({ timeout: 15_000 })
+    await attendiStatoFormulario(page, firAnnullabile!.id, /^Annullato$/)
 
     // --- Verifica "compaia nella cronologia": NON verificabile in UI ---
     //

@@ -1,6 +1,7 @@
 import { Component, OnInit, signal, computed } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { HttpClient } from '@angular/common/http'
+import { Router } from '@angular/router'
 import { firstValueFrom } from 'rxjs'
 import { ButtonModule } from 'primeng/button'
 import { TagModule } from 'primeng/tag'
@@ -15,6 +16,8 @@ interface Notification {
   message: string
   read: boolean
   createdAt: string
+  /** Pagina interna a cui porta la notifica (percorso relativo). */
+  actionUrl?: string
   metadata?: Record<string, unknown>
 }
 
@@ -85,8 +88,18 @@ interface Notification {
             </h2>
             <p class="notification-message">{{ notification.message }}</p>
             <small class="notification-time">{{ formatDate(notification.createdAt) }}</small>
-            <div class="notification-actions" *ngIf="!notification.read">
+            <div class="notification-actions" *ngIf="!notification.read || vaiA(notification)">
               <p-button
+                *ngIf="vaiA(notification) as destinazione"
+                label="Apri"
+                icon="pi pi-arrow-right"
+                size="small"
+                (onClick)="apri(notification, destinazione)"
+                [attr.aria-label]="'Apri la pagina della notifica: ' + notification.title"
+                data-testid="apri-notifica"
+              ></p-button>
+              <p-button
+                *ngIf="!notification.read"
                 label="Segna come letta"
                 icon="pi pi-check"
                 [outlined]="true"
@@ -161,6 +174,8 @@ interface Notification {
       }
 
       .notification-actions {
+        display: flex;
+        gap: var(--spacing-sm);
         margin-top: var(--spacing-sm);
       }
 
@@ -179,7 +194,10 @@ export class NotificationsPageComponent implements OnInit {
   protected readonly errore = signal(false)
   private readonly apiUrl = `${environment.apiUrl}/notifications`
 
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly http: HttpClient,
+    private readonly router: Router
+  ) {}
 
   ngOnInit(): void {
     this.loadNotifications()
@@ -197,6 +215,17 @@ export class NotificationsPageComponent implements OnInit {
     } finally {
       this.caricamento.set(false)
     }
+  }
+
+  /** Il percorso interno della notifica, o null: un indirizzo esterno o «//host» non si apre da qui. */
+  protected vaiA(n: Notification): string | null {
+    const u = n.actionUrl
+    return u && u.startsWith('/') && !u.startsWith('//') ? u : null
+  }
+
+  protected async apri(n: Notification, destinazione: string): Promise<void> {
+    if (!n.read) await this.markAsRead(n.id)
+    await this.router.navigateByUrl(destinazione)
   }
 
   protected async markAsRead(id: string): Promise<void> {
@@ -235,6 +264,7 @@ export class NotificationsPageComponent implements OnInit {
       TRASPORTATORE_ISCRIZIONE_IN_SCADENZA: 'pi pi-clock',
       DESTINATARIO_AUTORIZZAZIONE_IN_SCADENZA: 'pi pi-clock',
       TRASMISSIONE_REGISTRO_IN_SCADENZA: 'pi pi-clock',
+      COPIE_RENTRI_DA_GESTIRE: 'pi pi-copy',
       SYSTEM_ERROR: 'pi pi-exclamation-triangle',
       FIR_SIGNATURE_REQUIRED: 'pi pi-file-edit',
       FIR_COMPLETED: 'pi pi-check-circle',

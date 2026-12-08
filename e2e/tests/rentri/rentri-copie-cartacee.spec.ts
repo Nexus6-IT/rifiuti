@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
-import { hasRoleCredentials } from '../../utils/env'
+import { hasRoleCredentials, getRentriFakeUrl } from '../../utils/env'
 import { RentriCopieCartaceePage } from '../../pages/rentri-copie-cartacee.page'
 
 /**
@@ -99,16 +99,30 @@ test.describe('RENTRI — copie cartacee (FIR in viaggio)', () => {
   test('«Controlla le copie» e la conferma sono gesti dell’utente: nulla si conferma da solo', async ({
     page,
     context,
+    request,
   }) => {
     await loginAndSaveState(page, context, 'operator')
+    // La copia ricevuta da decidere la carica sulla fake un ALTRO trasportatore (la fake non ha un secondo
+    // operatore autenticato: lo fa il canale di controllo). L'azienda di prova e' il produttore: tocca a lei
+    // confermare la presa visione.
+    const caricata = await request.post(`${getRentriFakeUrl()}/__controllo/copie/cartacea`, {
+      data: {
+        numero_fir: numeroFirUnico(),
+        produttore: { codice_fiscale: '12345678903', denominazione: 'Azienda Test SRL' },
+        trasportatori: [{ codice_fiscale: '01234567897', denominazione: 'Trasporti E2E SRL' }],
+      },
+    })
+    expect(caricata.status(), 'la fake non ha accettato la copia cartacea di prova').toBe(201)
     const copie = new RentriCopieCartaceePage(page)
     await copie.goto()
     await copie.controlla.click()
     const daConfermare = copie.tabella.locator('tr', { hasText: 'Da confermare' }).first()
-    test.skip(
-      !(await daConfermare.isVisible({ timeout: 10_000 }).catch(() => false)),
-      'Nessuna copia cartacea ricevuta in attesa di questa azienda.'
-    )
+    // `isVisible` non attende (il suo `timeout` e' ignorato): si aspetta la riga dopo «Controlla le copie».
+    const presente = await daConfermare
+      .waitFor({ state: 'visible', timeout: 15_000 })
+      .then(() => true)
+      .catch(() => false)
+    test.skip(!presente, 'Nessuna copia cartacea ricevuta in attesa di questa azienda.')
     await expect(daConfermare).toContainText('Da confermare')
     await daConfermare.getByRole('button', { name: /Conferma/ }).click()
     await expect(copie.tabella.getByText('Confermata').first()).toBeVisible({ timeout: 30_000 })

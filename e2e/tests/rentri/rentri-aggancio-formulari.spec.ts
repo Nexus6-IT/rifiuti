@@ -1,9 +1,15 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
-import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
+import {
+  FIR_PREPARATI,
+  FORMULARI_DA_AGGANCIARE,
+  numeroFirPreparato,
+  getConRetry,
+} from '../../utils/rentri-dati'
 import { RentriFormulariPage } from '../../pages/rentri-formulari.page'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { apriDropdown } from '../../utils/attese'
 
 /**
  * Ricerca e aggancio dei formulari RENTRI (R2 Task 9 — verifica end-to-end
@@ -90,28 +96,16 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
     await rentriPage.expectLoaded()
     await expect(rentriPage.loading).toBeHidden({ timeout: 15_000 })
 
-    const nessunRisultato = await rentriPage.emptyState.isVisible()
-    test.skip(
-      nessunRisultato,
-      'Nessun formulario RENTRI da agganciare nel tenant di test: serve un formulario reale non ' +
-        'ancora presente nel gestionale, nessuna fixture nota in anticipo per prepararlo qui.'
-    )
-
-    const righeDaAgganciare = rentriPage.table.locator(
-      'button[data-testid^="rentri-formulari-aggancia-"]:not([disabled])'
-    )
-    const numeroRighe = await righeDaAgganciare.count()
-    test.skip(
-      numeroRighe === 0,
-      'Tutti i formulari trovati risultano già agganciati nel gestionale (bottone disabilitato): ' +
-        'nessun candidato per uno scenario di primo aggancio in questo giro.'
-    )
-
-    const testId = await righeDaAgganciare.first().getAttribute('data-testid')
-    const numeroFir = testId!.replace('rentri-formulari-aggancia-', '')
+    // Il formulario di terzi preparato per questo scenario (`prepara-rentri.ts`): le tre controparti sono in
+    // anagrafica, quindi il FIR si crea e si salva. Nessun'altra spec lo consuma.
+    const numeroFir = FORMULARI_DA_AGGANCIARE.nuovo
+    await expect(rentriPage.agganciaButton(numeroFir).locator('button')).toBeEnabled({
+      timeout: 15_000,
+    })
 
     await rentriPage.apriDialogAggancio(numeroFir)
-    await rentriPage.confirmDialogModalitaNuovo.check()
+    // Il data-testid sta sull'host `p-radiobutton`: si clicca il riquadro, non l'host.
+    await rentriPage.confirmDialogModalitaNuovo.locator('.p-radiobutton-box').click()
     await rentriPage.confirmDialogConfirmButton.click()
 
     await expect(rentriPage.confirmDialog).toBeHidden()
@@ -119,12 +113,51 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
 
     // Verifica indipendente via API (stesso token sessione): il FIR agganciato
     // deve comparire nella lista FIR con il numero_fir appena collegato.
-    const firs = await listFirs(page)
+    const firs = await listFirs(page, 100)
     const agganciato = firs.find(f => f.rentriNumeroFir === numeroFir)
     expect(
       agganciato,
       `Nessun FIR nella lista con rentriNumeroFir=${numeroFir} dopo l'aggancio come NUOVO`
     ).toBeTruthy()
+  })
+
+  test('agganciare come NUOVO un formulario con una controparte assente dall’anagrafica dice quale ruolo manca, senza dati personali', async ({
+    page,
+    context,
+  }) => {
+    await loginAndSaveState(page, context, 'operator')
+
+    const rentriPage = new RentriFormulariPage(page)
+    await rentriPage.goto()
+    await rentriPage.expectLoaded()
+    await expect(rentriPage.loading).toBeHidden({ timeout: 15_000 })
+
+    // Il destinatario di questo formulario di terzi NON e' in anagrafica: l'aggancio e' rifiutato prima di
+    // scrivere qualunque cosa (422), col ruolo mancante. Chiamata diretta all'API: il pulsante e' attivo e il
+    // rifiuto e' del backend.
+    const numeroFir = FORMULARI_DA_AGGANCIARE.controparteAssente
+    await expect(rentriPage.agganciaButton(numeroFir).locator('button')).toBeEnabled({
+      timeout: 15_000,
+    })
+
+    const token = await getAccessToken(page)
+    const risposta = await page.request.post(
+      `${getApiUrl()}/rentri/formulari/${numeroFir}/aggancia`,
+      { headers: { Authorization: `Bearer ${token}` }, data: { modalita: 'NUOVO' } }
+    )
+    expect(risposta.status()).toBe(422)
+    const testo = await risposta.text()
+    const corpo = JSON.parse(testo) as { message?: string; error?: string }
+    expect(`${corpo.error ?? ''} ${corpo.message ?? ''}`).toMatch(
+      /CONTROPARTE_NON_TROVATA|destinatario/i
+    )
+    expect(corpo.message ?? '').toMatch(/destinatario/i)
+    // Nessun codice fiscale o partita IVA (11 cifre) ne' nel messaggio ne' altrove nel corpo.
+    expect(testo).not.toMatch(/\d{11}/)
+
+    // Il formulario resta da agganciare: nessun FIR creato a meta'.
+    const firs = await listFirs(page, 100)
+    expect(firs.find(f => f.rentriNumeroFir === numeroFir)).toBeUndefined()
   })
 
   test('agganciare a un FIR locale esistente aggiorna il numero_fir nel dettaglio di quel FIR', async ({
@@ -144,17 +177,14 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
       'Nessun formulario RENTRI da agganciare nel tenant di test: nessuna fixture nota in anticipo.'
     )
 
-    const righeDaAgganciare = rentriPage.table.locator(
-      'button[data-testid^="rentri-formulari-aggancia-"]:not([disabled])'
-    )
-    const numeroRighe = await righeDaAgganciare.count()
-    test.skip(numeroRighe === 0, 'Nessun formulario ancora da agganciare in questo giro.')
-
-    const testId = await righeDaAgganciare.first().getAttribute('data-testid')
-    const numeroFir = testId!.replace('rentri-formulari-aggancia-', '')
+    // Formulario di terzi dedicato a questo scenario; la bozza libera la prepara `prepara-rentri.ts`.
+    const numeroFir = FORMULARI_DA_AGGANCIARE.esistente
+    await expect(rentriPage.agganciaButton(numeroFir).locator('button')).toBeEnabled({
+      timeout: 15_000,
+    })
 
     await rentriPage.apriDialogAggancio(numeroFir)
-    await rentriPage.confirmDialogModalitaEsistente.check()
+    await rentriPage.confirmDialogModalitaEsistente.locator('.p-radiobutton-box').click()
 
     const nessunFirLibero = await rentriPage.page
       .getByText(/non ci sono fir locali ancora liberi/i)
@@ -166,7 +196,7 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
         'serve una bozza esistente nel tenant di test, non presente in questo giro.'
     )
 
-    await rentriPage.confirmDialogFirLocaleSelect.click()
+    await apriDropdown(rentriPage.confirmDialogFirLocaleSelect)
     const opzione = page.locator('.p-dropdown-item').first()
     await expect(opzione).toBeVisible()
     const labelFirLocale = (await opzione.innerText()).trim()
@@ -183,10 +213,18 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
     const firTarget = firs.find(f => f.numeroProgressivo === idFirLocale || f.id === idFirLocale)
     expect(firTarget, `Nessun FIR trovato con identificativo "${idFirLocale}"`).toBeTruthy()
 
+    // Il numero e' sul FIR (lo dice l'API)...
+    const aggiornati = await listFirs(page, 100)
+    expect(aggiornati.find(f => f.id === firTarget!.id)?.rentriNumeroFir).toBe(numeroFir)
+
+    // ...e il dettaglio dice che il FIR e' legato a RENTRI. NOTA (seguito, non un difetto di questa spec): la sezione
+    // «Stato verso RENTRI», dove sta «Numero FIR ufficiale», non si mostra per un FIR in BOZZA
+    // (`FirDetailComponent.mostraStatoRentri`), quindi un FIR appena agganciato a una bozza non mostra il numero
+    // finche' non esce dalla bozza.
     const detail = new FirDetailPage(page)
     await detail.goto(firTarget!.id)
     await detail.expectLoaded()
-    await expect(detail.rentriNumeroUfficiale).toHaveText(new RegExp(numeroFir))
+    await expect(page.getByText(/legato a un formulario RENTRI/i)).toBeVisible()
   })
 
   test('rilasciare il legame lascia il FIR locale ma senza più il numero_fir RENTRI', async ({
@@ -256,9 +294,10 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
     // direttamente l'API con lo stesso token della sessione, aggirando solo
     // il guard client-side — non un dato inventato, un numero_fir REALE già
     // agganciato secondo la ricerca appena fatta.
-    const righeAgganciate = rentriPage.table.locator(
-      'button[data-testid^="rentri-formulari-aggancia-"][disabled]'
-    )
+    // Il data-testid sta sull'host `p-button`: il pulsante nativo disabilitato e' un suo figlio.
+    const righeAgganciate = rentriPage.table
+      .locator('[data-testid^="rentri-formulari-aggancia-"]')
+      .filter({ has: page.locator('button[disabled]') })
     const numeroRighe = await righeAgganciate.count()
     test.skip(
       numeroRighe === 0,

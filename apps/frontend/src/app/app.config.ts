@@ -9,6 +9,7 @@ import { routes } from './app.routes'
 import { authInterceptor } from './core/interceptors/auth.interceptor'
 import { tenantInterceptor } from './core/interceptors/tenant.interceptor'
 import { moduloNonAttivoInterceptor } from './core/interceptors/modulo-non-attivo.interceptor'
+import { troppeRichiesteInterceptor } from './core/interceptors/troppe-richieste.interceptor'
 import { loadingInterceptor } from './core/interceptors/loading.interceptor'
 import { applicaTraduzionePrimeng } from './core/config/primeng-it'
 import { GlobalErrorHandler } from './core/services/error-handler.service'
@@ -26,6 +27,7 @@ export const appConfig: ApplicationConfig = {
         authInterceptor,
         tenantInterceptor,
         moduloNonAttivoInterceptor,
+        troppeRichiesteInterceptor,
       ])
     ),
     provideAnimations(),

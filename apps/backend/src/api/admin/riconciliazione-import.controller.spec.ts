@@ -55,7 +55,10 @@ describe('RiconciliazioneImportController', () => {
     }
     const ref = await Test.createTestingModule({
       controllers: [RiconciliazioneImportController],
-      providers: [{ provide: RiconciliazioneService, useValue: servizio }],
+      providers: [
+        { provide: RiconciliazioneService, useValue: servizio },
+        { provide: PrismaSistemaService, useValue: { user: { findMany: jest.fn() } } },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
@@ -99,6 +102,20 @@ describe('RiconciliazioneImportController', () => {
       'Gia Letto',
       null,
     ])
+  })
+
+  it('senza il client di sistema il controller non si costruisce: l avvio fallisce, niente null silenzioso', async () => {
+    await expect(
+      Test.createTestingModule({
+        controllers: [RiconciliazioneImportController],
+        providers: [{ provide: RiconciliazioneService, useValue: servizio }],
+      })
+        .overrideGuard(JwtAuthGuard)
+        .useValue({ canActivate: () => true })
+        .overrideGuard(RolesGuard)
+        .useValue({ canActivate: () => true })
+        .compile()
+    ).rejects.toThrow(/PrismaSistemaService/)
   })
 
   it('solo SUPER_ADMIN: il decoratore sta sulla classe', () => {

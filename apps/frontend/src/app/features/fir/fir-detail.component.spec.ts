@@ -2010,6 +2010,51 @@ describe('FirDetailComponent', () => {
     })
   })
 
+  describe("Motivo dell'annullamento", () => {
+    it('un FIR annullato mostra il motivo accanto allo stato', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({
+          ...baseFIR,
+          stato: FIRStato.ANNULLATO,
+          motivoAnnullamento: 'Ritiro cancellato dal cliente',
+        })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(
+        el.querySelector('[data-testid="fir-detail-motivo-annullamento"]')?.textContent
+      ).toContain('Ritiro cancellato dal cliente')
+    })
+
+    it('senza motivo (o con FIR non annullato) non mostra la riga', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.ANNULLATO, motivoAnnullamento: null })
+      )
+      fixture.detectChanges()
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="fir-detail-motivo-annullamento"]'
+        )
+      ).toBeNull()
+    })
+
+    it('un FIR emesso con un motivo residuo non lo mostra', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.EMESSO, motivoAnnullamento: 'vecchio' })
+      )
+      fixture.detectChanges()
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="fir-detail-motivo-annullamento"]'
+        )
+      ).toBeNull()
+    })
+  })
+
   describe('Modifica della bozza', () => {
     const bozza = (extra: Partial<FIR> = {}): FIR => ({
       ...baseFIR,

@@ -5,6 +5,8 @@ import {
   FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   FiltriTrasmissioni,
   ITrasmissioniRentriRepository,
+  MOTIVO_ESITO_INCERTO,
+  MOTIVO_INCERTA_SUPERATA,
   NuovaTrasmissione,
   PaginaTrasmissioni,
   StatoTrasmissione,
@@ -159,6 +161,18 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
         },
         data: { stato: 'ANNULLATA', sostituitaDaId: id, annullataIl: adesso, aggiornataIl: adesso },
       })
+      // Le righe rimaste «incerte» per questo FIR e unita' locale: ora l'esito e' noto, non sono piu' «in corso».
+      await tx.firTrasmissioneRentri.updateMany({
+        where: {
+          tenantId,
+          firId: riga.firId,
+          numIscrSito: riga.numIscrSito,
+          stato: 'ESTRATTA',
+          errore: MOTIVO_ESITO_INCERTO,
+          NOT: { id },
+        },
+        data: { stato: 'ERRORE', errore: MOTIVO_INCERTA_SUPERATA, aggiornataIl: adesso },
+      })
       const aggiornata = await tx.firTrasmissioneRentri.update({
         where: { id },
         data: {
@@ -171,6 +185,20 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
       })
       return aTrasmissione(aggiornata)
     })
+  }
+
+  async segnaIncerta(
+    tenantId: string,
+    id: string,
+    motivo: string
+  ): Promise<TrasmissioneRentri | null> {
+    // Resta ESTRATTA: `aggiornata_il` con l'orologio del database (lo stesso che la finestra di `riservaEstratta`
+    // confronta), in un solo statement, cosi' un secondo invio nei 10 minuti successivi trova la riga «in corso».
+    const aggiornate = await this.prisma.$executeRaw`
+      UPDATE fir_trasmissioni_rentri
+      SET errore = ${motivo.slice(0, 1000)}, aggiornata_il = now()
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND stato = 'ESTRATTA'`
+    return aggiornate > 0 ? this.leggi(tenantId, id) : null
   }
 
   async segnaErrore(

@@ -15,9 +15,19 @@ import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
-import { ITrasmissioniRentriRepository, TrasmissioneRentri } from './trasmissioni-rentri.port'
+import {
+  ITrasmissioniRentriRepository,
+  MOTIVO_ESITO_INCERTO,
+  TrasmissioneRentri,
+} from './trasmissioni-rentri.port'
 import { IXfirRentriRepository } from './xfir-rentri.port'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
+import {
+  EsitoIncertoEnteError,
+  TOLLERANZA_OROLOGI_MS,
+  dataEnteInMs,
+} from '../../infrastructure/rentri/esito-incerto.error'
+import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 
 export interface ComandoTrasmettiFirPericoloso {
   firId: string
@@ -257,15 +267,57 @@ export class TrasmettiFirPericolosoUseCase {
       )
       identificativo = risposta?.identificativo ?? null
     } catch (errore) {
-      const traduzione = this.traduciErroreInvio(errore)
-      await this.trasmissioni.segnaErrore(
-        tenantId,
-        riga.id,
-        traduzione instanceof DomainException
-          ? String(traduzione.metadata?.details ?? traduzione.message)
-          : 'Trasmissione non riuscita'
-      )
-      throw traduzione
+      if (errore instanceof EsitoIncertoEnteError) {
+        // Il POST e' partito (uno solo, mai ripetuto) ma non si sa se l'ente l'ha acquisito: si cerca presso l'ente.
+        const trovato = await this.cercaTrasmissionePresso(
+          riga,
+          sede.numIscrSito,
+          numeroFir,
+          numIscrSitoProduttore ?? null,
+          tenantId
+        )
+        if (!trovato) {
+          // Niente da adottare: la riga RESTA `ESTRATTA` con `aggiornata_il = now()`, cosi' la finestra di 10 minuti
+          // blocca un secondo invio finche' l'ente potrebbe ancora elaborare il primo.
+          try {
+            await this.trasmissioni.segnaIncerta(tenantId, riga.id, MOTIVO_ESITO_INCERTO)
+          } catch (erroreScrittura) {
+            this.logger.warn('Esito incerto della trasmissione non registrato sulla riga', {
+              firId,
+              tenantId,
+              errore:
+                erroreScrittura instanceof Error
+                  ? erroreScrittura.message
+                  : String(erroreScrittura),
+            })
+          }
+          this.logger.warn(
+            'Trasmissione dei dati: esito incerto presso l’ente, nessun nuovo invio',
+            {
+              firId,
+              tenantId,
+              numeroFir,
+            }
+          )
+          throw errore
+        }
+        this.logger.info('Trasmissione dei dati ritrovata presso l’ente dopo un esito incerto', {
+          firId,
+          tenantId,
+          numeroFir,
+        })
+        identificativo = trovato
+      } else {
+        const traduzione = this.traduciErroreInvio(errore)
+        await this.trasmissioni.segnaErrore(
+          tenantId,
+          riga.id,
+          traduzione instanceof DomainException
+            ? String(traduzione.metadata?.details ?? traduzione.message)
+            : 'Trasmissione non riuscita'
+        )
+        throw traduzione
+      }
     }
     if (!identificativo) {
       await this.trasmissioni.segnaErrore(
@@ -320,6 +372,66 @@ export class TrasmettiFirPericolosoUseCase {
     return {
       trasmissione: trasmessa,
       sostituita: sostituita && sostituita.stato === 'ANNULLATA' ? sostituita : null,
+    }
+  }
+
+  /**
+   * Dopo un esito incerto dell'invio: cerca presso l'ente la trasmissione che il nostro POST potrebbe aver creato.
+   * Si adotta SOLO se c'e' esattamente UN candidato: attivo, per questo FIR, sconosciuto in locale e piu' recente del
+   * tentativo (creazione della riga, meno {@link TOLLERANZA_OROLOGI_MS}). Con zero o piu' candidati, un elenco
+   * incompleto o un errore di lettura non si adotta nulla (restituisce `null`): meglio un'incertezza dichiarata che una
+   * trasmissione di altri attribuita al tentativo.
+   */
+  private async cercaTrasmissionePresso(
+    riga: TrasmissioneRentri,
+    numIscrSito: string,
+    numeroFir: string,
+    numIscrSitoProduttore: string | null,
+    tenantId: string
+  ): Promise<string | null> {
+    try {
+      const elenco = await this.client.elencaTrasmissioni(
+        numIscrSito,
+        {
+          numeroFir,
+          stato: 'Attivo',
+          ...(numIscrSitoProduttore ? { includiTrasportatorePerContoProduttore: true } : {}),
+        },
+        tenantId
+      )
+      // Elenco incompleto (altre pagine): non si puo' dire che il candidato sia l'unico.
+      if (elenco.paging.totalRecordCount > elenco.risultati.length || elenco.paging.pageCount > 1) {
+        return null
+      }
+      const note = new Set(
+        (await this.trasmissioni.elencaDelFir(tenantId, riga.firId))
+          .map(t => t.identificativoEnte)
+          .filter((i): i is string => !!i)
+      )
+      const dal = riga.creataIl.getTime() - TOLLERANZA_OROLOGI_MS
+      const attesoNumero = normalizzaNumeroFir(numeroFir)
+      const candidati = elenco.risultati.filter(voce => {
+        if (!voce.identificativo || voce.stato === 'Annullato') return false
+        if (normalizzaNumeroFir(voce.numero_fir) !== attesoNumero) return false
+        if (note.has(voce.identificativo)) return false
+        // Sito oggetto: per conto del produttore e' quello del produttore (e non se ne puo' fare a meno: una
+        // trasmissione propria nella finestra non e' la nostra); altrimenti, se l'ente lo riporta, e' il nostro.
+        const sitoOggetto = voce.sito_oggetto_trasmissione?.num_iscr_sito ?? null
+        if (numIscrSitoProduttore) {
+          if (sitoOggetto !== numIscrSitoProduttore) return false
+        } else if (sitoOggetto !== null && sitoOggetto !== numIscrSito) {
+          return false
+        }
+        const quando = dataEnteInMs(voce.data_trasmissione)
+        return Number.isFinite(quando) && quando >= dal
+      })
+      return candidati.length === 1 ? (candidati[0].identificativo as string) : null
+    } catch (errore) {
+      this.logger.warn('Ricerca della trasmissione presso l’ente non riuscita', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+      return null
     }
   }
 

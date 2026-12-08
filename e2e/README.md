@@ -275,6 +275,21 @@ In locale, con backend e fake già avviati e `DATABASE_URL` locale:
 La fake è l'oracolo di conformità: rifiuta ciò che RENTRI rifiuterebbe. Il suo
 verdetto di fedeltà è in `docs/contracts/rentri/FEDELTA.md`.
 
+**Ente automatico e autorizzazione automatica.** In CI la fake parte con
+`RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO=1` (le transazioni delle operazioni su un
+formulario esistente si concludono da sole) e con
+`RENTRI_FAKE_AUTORIZZAZIONE_AUTOMATICA=1` (ogni richiesta di firma remota nasce già
+confermata, come se l'utente toccasse subito il telefono). Senza la seconda ogni
+operazione con firma restava ad aspettare per i 20 s di
+`ATTESA_MASSIMA_INVOCAZIONE_MS` del backend (misurato: 20,2 s contro 2,3 s su un
+annullamento). Le spec che provano proprio l'ATTESA (banner «in attesa», ripresa,
+conferma a mano) la spengono per la loro durata con `senzaAutorizzazioneAutomatica()`
+(`e2e/utils/rentri-fake.ts`). Entrambe sono spente di default.
+
+**Oracolo e Redis in locale.** `bash scripts/test-oracolo-locale.sh` avvia un Redis
+usa e getta, lancia `npm run test:oracolo` e `npm run test:redis` nel backend e lo
+ferma in un `trap` (serve Docker; `REDIS_CI_PORT` già impostata usa quel Redis).
+
 Nota: il test sul rifiuto di una chiamata non autenticata verifica **403**,
 non 401 — il contratto ufficiale documenta 403 "Operazione non consentita"
 per credenziale mancante o non valida (mai 401); la fake è stata corretta

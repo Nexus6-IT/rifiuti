@@ -1,5 +1,6 @@
 import { Observable } from 'rxjs'
 import { AxiosResponse } from 'axios'
+import { EsitoIncertoEnteError } from './esito-incerto.error'
 import { RentriTrasmissioniClient } from './rentri-trasmissioni.client'
 import { RentriAuthService } from './rentri-auth.service'
 import { RentriCredentialResolver } from './rentri-credential.resolver'
@@ -255,4 +256,55 @@ describe('RentriTrasmissioniClient — contro la fake RENTRI (in-process)', () =
       validazione: [],
     })
   }, 15000)
+
+  describe('POST non idempotente: esito incerto (pila 6 A.1)', () => {
+    afterEach(async () => {
+      await app.inject({ method: 'POST', url: '/__controllo/azzera' })
+    })
+
+    /** Conta i POST che il client manda davvero alla fake (il guasto risponde prima dell'elaborazione). */
+    function contaPost(client: unknown): { conteggio: () => number } {
+      const http = (client as { httpService: { post: (...a: unknown[]) => unknown } }).httpService
+      const originale = http.post.bind(http)
+      let n = 0
+      http.post = (...argomenti: unknown[]) => {
+        n++
+        return originale(...argomenti)
+      }
+      return { conteggio: () => n }
+    }
+
+    it.each([500, 503])(
+      'inviaTrasmissione: un 5xx ({}) produce UN solo POST e un esito incerto, mai un ritentativo',
+      async stato => {
+        const client = creaClient()
+        const posts = contaPost(client)
+        await app.inject({
+          method: 'POST',
+          url: '/__controllo/guasto',
+          payload: { stato, volte: 5 },
+        })
+
+        await expect(
+          client.inviaTrasmissione(NUM_ISCR_SITO, corpoTrasmissioneDatiValido())
+        ).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+        expect(posts.conteggio()).toBe(1)
+      }
+    )
+
+    it('inviaTrasmissione: il 429 resta ritentabile (l ente non ha elaborato) e il secondo POST riesce', async () => {
+      const client = creaClient()
+      const posts = contaPost(client)
+      await app.inject({
+        method: 'POST',
+        url: '/__controllo/guasto',
+        payload: { stato: 429, volte: 1 },
+      })
+
+      await expect(
+        client.inviaTrasmissione(NUM_ISCR_SITO, corpoTrasmissioneDatiValido())
+      ).resolves.toBeDefined()
+      expect(posts.conteggio()).toBe(2)
+    }, 30000)
+  })
 })

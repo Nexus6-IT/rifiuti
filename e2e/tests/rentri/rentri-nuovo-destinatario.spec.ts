@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
-import { getConRetry } from '../../utils/rentri-dati'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { apriDropdown, scegliVoceDropdown } from '../../utils/attese'
 
 /**
  * FIR RENTRI in viaggio, P8 — nuovo destinatario dal dettaglio del FIR, contro la fake RENTRI, DOPO UN
@@ -37,13 +38,18 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 
 async function trovaFir(
   page: import('@playwright/test').Page,
-  conNuovoDestinatario: boolean
+  conNuovoDestinatario: boolean,
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
   const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
+  for (const fir of firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )) {
     const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
       headers: bearer,
     })
@@ -67,7 +73,7 @@ test.describe('RENTRI — nuovo destinatario dopo un respingimento (FIR in viagg
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFir(page, true)
+    const fir = await trovaFir(page, true, 'nuovoDestinatario')
     test.skip(
       !fir,
       "Nessun FIR legato a RENTRI respinto per cui l'ente proponga un nuovo destinatario."
@@ -84,10 +90,17 @@ test.describe('RENTRI — nuovo destinatario dopo un respingimento (FIR in viagg
     // Senza un destinatario scelto l'invio resta disabilitato.
     await expect(detail.destinatarioConferma).toBeDisabled()
 
-    await detail.destinatarioScelta.click()
+    await apriDropdown(detail.destinatarioScelta)
     const opzioni = page.getByRole('option')
+    // Il pannello si popola dopo la lettura dell'anagrafica: si attende la prima voce prima di contare.
+    await opzioni
+      .first()
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .catch(() => undefined)
     test.skip((await opzioni.count()) === 0, 'Nessun destinatario nel registro per questa azienda.')
-    await opzioni.first().click()
+    await scegliVoceDropdown(detail.destinatarioScelta, 'Destinatario RENTRI E2E', {
+      giaAperto: true,
+    })
     await expect(detail.destinatarioConferma).toBeEnabled()
     await detail.destinatarioConferma.click()
 

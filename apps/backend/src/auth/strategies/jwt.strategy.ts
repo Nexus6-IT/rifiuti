@@ -55,6 +55,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
    * revoca ma nessuno la legge, e il token resta valido fino a scadenza.
    */
   async validate(req: Request, payload: JwtPayload): Promise<CurrentUserPayload> {
+    // Solo gli access token aprono l'API: un refresh token (7 giorni, 30 per l'app campo) e' firmato
+    // con la stessa chiave, ma serve unicamente a /auth/refresh. Fail-closed: senza `type` si rifiuta.
+    if (payload.type !== 'access') {
+      throw new UnauthorizedException('Tipo di token non valido')
+    }
+
     // 0. Un token nella lista di revoca (es. dopo logout) non deve nemmeno
     // arrivare a interrogare il database: si rifiuta subito.
     const token = ExtractJwt.fromAuthHeaderAsBearerToken()(req)

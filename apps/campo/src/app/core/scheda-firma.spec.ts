@@ -8,6 +8,9 @@ const flush = () => new Promise<void>((r) => setTimeout(r));
 const URL = '/api/v1/campo/credenziale-firma';
 
 describe('SchedaFirma (C1, sola lettura)', () => {
+  // Il primo test compila il componente: sul runner CI carico supera i 5 s predefiniti.
+  beforeAll(() => vi.setConfig({ testTimeout: 20_000 }));
+  afterAll(() => vi.resetConfig());
   let http: HttpTestingController;
   function monta(online = true) {
     TestBed.configureTestingModule({

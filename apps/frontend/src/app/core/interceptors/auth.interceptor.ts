@@ -72,7 +72,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
           // 503 VERIFICA_AZIENDA_NON_DISPONIBILE: il backend non ha potuto verificare l'azienda
           // (database). Il refresh token resta valido e la selezione pure: si riprova, niente
           // logout.
-          if (erroreRefresh instanceof HttpErrorResponse && erroreRefresh.status === 503) {
+          // 429: limite di frequenza, non un refresh token invalido: stessa gestione, niente logout.
+          if (
+            erroreRefresh instanceof HttpErrorResponse &&
+            (erroreRefresh.status === 503 || erroreRefresh.status === 429)
+          ) {
             return throwError(() => erroreRefresh)
           }
           // Refresh fallito/revocato: logout pulito.

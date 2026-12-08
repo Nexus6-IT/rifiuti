@@ -17,7 +17,6 @@ import {
   HttpCode,
   HttpStatus,
   NotFoundException,
-  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -113,7 +112,7 @@ export class RiconciliazioneImportController {
      * tenant diverso da quello dell'azienda, quindi la lettura nel contesto RLS dell'azienda non lo trova.
      * La vista e' riservata al SUPER_ADMIN (decoratore sulla classe).
      */
-    @Optional() private readonly sistema?: PrismaSistemaService
+    private readonly sistema: PrismaSistemaService
   ) {}
 
   private async esegui<R>(fn: () => Promise<R>): Promise<R> {
@@ -156,7 +155,7 @@ export class RiconciliazioneImportController {
         )
       ),
     ]
-    if (mancanti.length === 0 || !this.sistema) return r
+    if (mancanti.length === 0) return r
     const utenti = await this.sistema.user.findMany({
       where: { id: { in: mancanti } },
       select: { id: true, firstName: true, lastName: true, email: true },

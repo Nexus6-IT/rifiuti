@@ -196,6 +196,106 @@ describe('FIRPrismaRepository — vincolo di unicità (tenant_id, rentri_numero_
     })
   })
 
+  describe('FIR senza riferimento al registro (importato o agganciato con la parte propria)', () => {
+    // findById usa this.prisma.db: serve un client con la proprietà `db`. Un oggetto che
+    // delega al client senza modificarlo: il `prisma` condiviso dalla suite resta com'e'.
+    let repoLettura: FIRPrismaRepository
+    beforeAll(() => {
+      const clientConDb = Object.create(prisma, { db: { value: prisma } })
+      repoLettura = new FIRPrismaRepository(clientConDb as any, prisma as any)
+    })
+
+    /** Come l'import e l'aggancio NUOVO: nessun id di registro per le parti, utente creatore valorizzato. */
+    function firSenzaRegistro(numeroFir: string): FIR {
+      const fir = FIR.create({
+        produttoreId: '',
+        rifiuto: { cerCode: '150101', quantita: 70 },
+        trasportatoreId: '',
+        destinatarioId: '',
+        tenantId,
+        creatoDaUserId: userId,
+      })
+      fir.agganciaFormularioAcquisito(numeroFir)
+      return fir
+    }
+
+    it('riletto e risalvato resta con producer_id, carrier_id e receiver_id NULL', async () => {
+      const fir = firSenzaRegistro(`RENTRI-SR-${Date.now()}-A`)
+      await repoLettura.save(fir)
+      const riletto = (await repoLettura.findById(fir.id))!
+      // I riferimenti al registro non si inventano con l'id dell'utente o dell'azienda.
+      expect(riletto.produttoreId).toBe('')
+      expect(riletto.trasportatoreId).toBe('')
+      expect(riletto.destinatarioId).toBe('')
+      riletto.applyRentriStato('Accettato') // un salvataggio per un altro motivo
+      await repoLettura.save(riletto)
+
+      const riga = await prisma.fIR.findUniqueOrThrow({ where: { id: fir.id } })
+      expect(riga.producerId).toBeNull()
+      expect(riga.carrierId).toBeNull()
+      expect(riga.receiverId).toBeNull()
+      expect(riga.producerUserId).toBe(userId)
+      expect(riga.rentriStatoFormulario).toBe('Accettato')
+    })
+
+    it('una riga con producer_id NULL e carrier_user_id valorizzato non porta lo user id nel riferimento', async () => {
+      const fir = firSenzaRegistro(`RENTRI-SR-${Date.now()}-B`)
+      await repoLettura.save(fir)
+      // Riga legacy: user id nelle colonne *_user_id.
+      await prisma.fIR.update({
+        where: { id: fir.id },
+        data: { carrierUserId: userId, receiverUserId: userId },
+      })
+      const riletto = (await repoLettura.findById(fir.id))!
+      expect(riletto.trasportatoreId).toBe('')
+      expect(riletto.destinatarioId).toBe('')
+      riletto.applyRentriStato('Accettato')
+      await repoLettura.save(riletto)
+
+      const riga = await prisma.fIR.findUniqueOrThrow({ where: { id: fir.id } })
+      expect(riga.carrierId).toBeNull()
+      expect(riga.receiverId).toBeNull()
+    })
+
+    it('bozza legacy con producer_id NULL: la modifica non scrive un id di utente o di azienda ne una stringa vuota', async () => {
+      const fir = firSenzaRegistro(`RENTRI-SR-${Date.now()}-D`)
+      // Bozza non legata: come un FIR creato prima che il riferimento fosse obbligatorio.
+      Object.assign(fir, { _rentriNumeroFir: null })
+      await repoLettura.save(fir)
+      await prisma.fIR.update({ where: { id: fir.id }, data: { rentriNumeroFir: null } })
+      const riletto = (await repoLettura.findById(fir.id))!
+      expect(riletto.produttoreId).toBe('')
+      expect(riletto.trasportatoreId).toBe('')
+      expect(riletto.destinatarioId).toBe('')
+
+      await repoLettura.salvaModificaBozza(riletto, riletto.versione, {
+        userId,
+        campiModificati: ['quantita'],
+        partiRisnapshottate: [],
+      })
+
+      const riga = await prisma.fIR.findUniqueOrThrow({ where: { id: fir.id } })
+      expect(riga.producerId).toBeNull()
+      expect(riga.carrierId).toBeNull()
+      expect(riga.receiverId).toBeNull()
+    })
+
+    it('un FIR con registro mantiene i riferimenti e il filtro per produttore continua a trovarlo', async () => {
+      const fir = buildFirAgganciato(`RENTRI-SR-${Date.now()}-C`)
+      await repoLettura.save(fir)
+      const riletto = (await repoLettura.findById(fir.id))!
+      expect(riletto.produttoreId).toBe(REGISTRO_PRODUTTORE)
+      riletto.applyRentriStato('Accettato')
+      await repoLettura.save(riletto)
+
+      const riga = await prisma.fIR.findUniqueOrThrow({ where: { id: fir.id } })
+      expect(riga.producerId).toBe(REGISTRO_PRODUTTORE)
+      expect(riga.carrierId).toBe(REGISTRO_TRASPORTATORE)
+      expect(riga.receiverId).toBe(REGISTRO_DESTINATARIO)
+      expect(await repoLettura.count({ produttoreId: REGISTRO_PRODUTTORE })).toBeGreaterThan(0)
+    })
+  })
+
   describe('annullamento locale concorrente a un salvataggio con dati vecchi', () => {
     // findById usa this.prisma.db: serve un client con la proprietà `db`.
     let repoLettura: FIRPrismaRepository

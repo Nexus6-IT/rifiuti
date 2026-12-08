@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
 import { firstValueFrom } from 'rxjs'
 import { LoggerService } from '../../core/logger/logger.service'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { TenantContext } from '../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from './rentri-config'
@@ -14,7 +15,7 @@ import {
 } from './rentri-http-resilienza'
 import { RentriSignatureService } from './rentri-signature.service'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
-import { TrasmissioneRentriIncertaError } from './rentri-api.client'
+import { TrasmissioneRentriIncertaError, etichettaPath } from './rentri-api.client'
 import { EsitoRentriMalformatoError } from './rentri-registri.client'
 
 /**
@@ -405,6 +406,19 @@ export class RentriAnagraficheClient {
    * mancante, auth, firma, rate limiter) si rilanciano invariati: RENTRI non è
    * stato raggiunto.
    */
+  private static readonly LETTERALI_PATH: ReadonlySet<string> = new Set([
+    'operatore',
+    'siti',
+    'registri',
+    'controllo-iscrizione',
+    'xml',
+  ])
+
+  /** Il contesto di una richiesta senza identificativi (registro, codice fiscale, sito, movimento): `{pN}`. */
+  static etichetta(contesto: string): string {
+    return etichettaPath(contesto, RentriAnagraficheClient.LETTERALI_PATH)
+  }
+
   private async scrivi(
     metodo: 'POST' | 'PUT' | 'DELETE',
     path: string,
@@ -450,27 +464,39 @@ export class RentriAnagraficheClient {
         } catch (error: any) {
           const risposta = error?.response
           if (!risposta || typeof risposta.status !== 'number') {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriAnagraficheClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new TrasmissioneRentriIncertaError('NESSUNA_RISPOSTA')
           }
           if (risposta.status >= 500 && opzioni.nonIdempotente) {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriAnagraficheClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new TrasmissioneRentriIncertaError('HTTP_5XX', risposta.status)
           }
           if (risposta.status === 404) {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriAnagraficheClient.etichetta(contesto),
+              error_type: 'NOT_FOUND',
+            })
             throw new RentriApiError(404, 'Non trovato', opzioni.messaggio404, false)
           }
           if (risposta.status === 400) {
             const problema = estraiProblemDetailsRentri(risposta.data)
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriAnagraficheClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new RentriApiError(400, problema.title, problema.detail, false)
           }
 
           // 403 solleva; 429/423/5xx (solo PUT) attendono e si riprova (nuovo giro, nuova firma).
           await gestisciRispostaErroreRentri(
             risposta,
-            contesto,
+            RentriAnagraficheClient.etichetta(contesto),
             tentativo,
             RentriAnagraficheClient.MAX_TENTATIVI_RESILIENZA,
             this.logger,
@@ -488,7 +514,7 @@ export class RentriAnagraficheClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**
@@ -530,13 +556,16 @@ export class RentriAnagraficheClient {
         }
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriAnagraficheClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', messaggio404, false)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriAnagraficheClient.etichetta(contesto),
           tentativo,
           RentriAnagraficheClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -551,7 +580,7 @@ export class RentriAnagraficheClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**

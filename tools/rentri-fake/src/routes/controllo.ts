@@ -93,6 +93,45 @@ export function registraRotteControllo(app: FastifyInstance, archivio: Archivio)
     return { rimosso }
   })
 
+  // Sito aggiuntivo (solo CI e2e): il backend accetta numeri di sito nel formato dell'ente (`OP1234ABC123456-RM1234`)
+  // mentre la fixture ha solo `MI00001234-001/002`. Questo canale aggiunge all'operatore di fixture un'unita' locale
+  // col numero chiesto, cosi' i registri dell'azienda di prova hanno una sede nota alla fake. Idempotente.
+  app.post<{ Body?: { num_iscr_sito?: string } }>(
+    '/__controllo/sito',
+    async (richiesta, risposta) => {
+      const numero = richiesta.body?.num_iscr_sito?.trim()
+      if (!numero) {
+        return inviaProblemDetails(risposta, 400, {
+          title: 'Parametro non valido',
+          detail: "'num_iscr_sito' e' obbligatorio.",
+        })
+      }
+      if (siti.some(s => s.numIscrSito === numero)) {
+        return { num_iscr_sito: numero, aggiunto: false }
+      }
+      const modello = siti[0]
+      siti.push({
+        ...modello,
+        numIscrSito: numero,
+        nome: `Sede di prova ${numero}`,
+        isSedeLegale: false,
+        autorizzazioni: [],
+        delegatoDaNumIscrAss: [],
+      })
+      return { num_iscr_sito: numero, aggiunto: true }
+    }
+  )
+
+  // Autorizzazione automatica: ogni nuova richiesta di firma remota nasce gia' confermata, come se l'utente
+  // toccasse subito il telefono. Solo per la CI e2e; le spec dell'attesa (T9) lo spengono per la loro durata.
+  app.post<{ Body?: { attivo?: boolean } }>(
+    '/__controllo/autorizzazione-automatica',
+    async richiesta => {
+      archivio.autorizzazioneAutomatica = richiesta.body?.attivo !== false
+      return { attivo: archivio.autorizzazioneAutomatica }
+    }
+  )
+
   // R3 Task 3 — firma remota (`ca-rentri`). Simula la conferma dell'utente
   // sul PROPRIO dispositivo con l'app ufficiale RENTRI: e' l'unico modo per
   // far passare una sessione a `AUTORIZZATA`, perche' quel gesto e' per

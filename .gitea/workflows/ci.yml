@@ -139,6 +139,26 @@ jobs:
           export RENTRI_RATELIMIT_TEST_REDIS_PORT="${REDIS_CI_PORT:?REDIS_CI_PORT non impostata}"
           npm run test:oracolo
 
+      # Suite su un Redis REALE (npm run test:redis): rate limiter RENTRI (finestra scorrevole), limite dei
+      # ritentativi xFIR (SET NX PX fra due istanze) e job di fatturazione (BullMQ). Prima non girava in
+      # nessun workflow: l'atomicita' provata solo con un Redis finto. Stesso Redis dell'oracolo, stesse
+      # variabili lette dalle spec.
+      - name: Test su Redis reale (rate limiter, limite xFIR, fatturazione)
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-dummy-jwt-secret-not-used-in-prod
+          RENTRI_RATELIMIT_TEST_REDIS_HOST: 127.0.0.1
+          RENTRI_RECUPERO_TEST_REDIS_HOST: 127.0.0.1
+          RENTRI_AVVISO_TEST_REDIS_HOST: 127.0.0.1
+          FATT_T18_REDIS_HOST: 127.0.0.1
+        run: |
+          export RENTRI_RATELIMIT_TEST_REDIS_PORT="${REDIS_CI_PORT:?REDIS_CI_PORT non impostata}"
+          # Recupero della vidimazione (pila 6, A) e avviso delle copie RENTRI (pila 6, G).
+          export RENTRI_RECUPERO_TEST_REDIS_PORT="${REDIS_CI_PORT}"
+          export RENTRI_AVVISO_TEST_REDIS_PORT="${REDIS_CI_PORT}"
+          export FATT_T18_REDIS_PORT="${REDIS_CI_PORT}"
+          npm run test:redis
+
       # Cleanup garantito del Redis, anche se un passo precedente e' fallito.
       - name: Rimuovi il Redis di test (sempre)
         if: always()
@@ -351,7 +371,15 @@ jobs:
       # sorelle, gerarchia tenant, repository Prisma (CER, FIR, RENTRI).
       # Selezione dei file via jest.postgres.config.js (testRegex
       # *.postgres.spec.ts), non toccato da questo commit.
-      - name: Test integrazione Postgres (*.postgres.spec.ts)
+      # La CLI di migrazione COMPILATA (node dist/cli/migrazione-carica.js, come nell'immagine del backend)
+      # ha bisogno di dist/: carica-cli-compilata.postgres.spec.ts e' opt-in e senza il build resterebbe
+      # sempre in skip. Il build gira qui, dopo le migrazioni, perche' la spec esige anche i ruoli DB.
+      - name: Build backend (per la CLI compilata)
+        run: npm run build
+
+      - name: Test integrazione Postgres (*.postgres.spec.ts, CLI compilata inclusa)
+        env:
+          WASTEFLOW_TEST_CLI_COMPILATA: '1'
         run: npm run test:postgres
 
       # Backup verificato e ripristino di prova contro il PostgreSQL reale del

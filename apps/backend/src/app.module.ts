@@ -7,7 +7,8 @@ import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { EventEmitterModule } from '@nestjs/event-emitter'
 import { LIMITI_GLOBALI } from './core/http/limiti-globali'
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler'
+import { ThrottlerModule } from '@nestjs/throttler'
+import { ThrottlerUtenteGuard } from './core/http/throttler-utente.guard'
 import { ScheduleModule } from '@nestjs/schedule'
 import { APP_GUARD, APP_INTERCEPTOR, APP_FILTER } from '@nestjs/core'
 import { PrometheusModule } from '@willsoto/nestjs-prometheus'
@@ -195,10 +196,10 @@ import { AccessRequestModule } from './application/access-request/access-request
       provide: APP_FILTER,
       useClass: HttpExceptionFilter,
     },
-    // Apply rate limiting globally (T254)
+    // Rate limiting globale (T254): per utente autenticato (token verificato), per IP senza utente
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: ThrottlerUtenteGuard,
     },
     // Fail-closed per il ruolo AUTISTA (app campo): entra solo nelle rotte `@ConsentitoAutista()`.
     // DEVE stare PRIMA di TenantSwitchInterceptor (c'e' un test sull'ordine).

@@ -41,6 +41,11 @@ test.describe('RENTRI — blocchi e scorta vidimata (superficie raggiungibile)',
     await blocchiPage.expectLoaded()
     await expect(blocchiPage.loading).toBeHidden({ timeout: 15_000 })
 
+    // I blocchi arrivano dall'ente dopo il primo rendering: `isVisible`/`count` non attendono, quindi si aspetta la
+    // sezione prima di decidere se saltare.
+    await blocchiPage.listDisattivati
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .catch(() => undefined)
     const nessunDisattivato = !(await blocchiPage.listDisattivati.isVisible().catch(() => false))
     test.skip(
       nessunDisattivato,
@@ -81,6 +86,11 @@ test.describe('RENTRI — blocchi e scorta vidimata (superficie raggiungibile)',
     await blocchiPage.expectLoaded()
     await expect(blocchiPage.loading).toBeHidden({ timeout: 15_000 })
 
+    await blocchiPage
+      .vidimaButtons()
+      .first()
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .catch(() => undefined)
     const numeroBottoniVidima = await blocchiPage.vidimaButtons().count()
     test.skip(
       numeroBottoniVidima === 0,

@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
-import { attendiAbilitato } from '../../utils/attese'
-import { getConRetry } from '../../utils/rentri-dati'
+import { apriDropdown, attendiAbilitato, scegliVoceDropdown } from '../../utils/attese'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -41,13 +41,18 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 
 async function trovaFir(
   page: import('@playwright/test').Page,
-  conTrasbordo: boolean
+  conTrasbordo: boolean,
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
   const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
+  for (const fir of firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )) {
     const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
       headers: bearer,
     })
@@ -71,7 +76,7 @@ test.describe('RENTRI — trasbordo parziale del FIR in viaggio (come trasportat
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFir(page, true)
+    const fir = await trovaFir(page, true, 'trasbordoParziale')
     test.skip(
       !fir,
       "Nessun FIR legato a RENTRI in viaggio per cui l'ente proponga il trasbordo parziale."
@@ -91,11 +96,19 @@ test.describe('RENTRI — trasbordo parziale del FIR in viaggio (come trasportat
     await expect(detail.parzialeConferma).toBeVisible()
     await expect(detail.parzialeConferma).toBeDisabled()
 
-    await detail.parzialeTrasportatore.click()
+    await apriDropdown(detail.parzialeTrasportatore)
     const opzioni = page.getByRole('option')
+    // Il pannello si popola dopo la lettura dell'anagrafica: si attende la prima voce prima di contare.
+    await opzioni
+      .first()
+      .waitFor({ state: 'visible', timeout: 10_000 })
+      .catch(() => undefined)
     const nOpzioni = await opzioni.count()
     test.skip(nOpzioni === 0, 'Nessun trasportatore in anagrafica per questa azienda.')
-    await opzioni.first().click()
+    // Il nuovo trasportatore e' un'altra ditta (non l'azienda stessa, che ha gia' in carico il rifiuto).
+    await scegliVoceDropdown(detail.parzialeTrasportatore, 'Trasportatore RENTRI E2E', {
+      giaAperto: true,
+    })
     // La parte trasbordata e' un decimo del carico: sull'origine resta sempre qualcosa.
     await detail.parzialeQuantita.locator('input').fill(String(Math.max(0.01, quantita / 10)))
     await detail.parzialeCausale.fill('Guasto al mezzo')

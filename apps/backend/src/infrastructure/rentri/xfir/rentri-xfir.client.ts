@@ -3,6 +3,7 @@ import { HttpService } from '@nestjs/axios'
 import { firstValueFrom } from 'rxjs'
 import type { AxiosResponse } from 'axios'
 import { LoggerService } from '../../../core/logger/logger.service'
+import { PollingNonConclusoError } from '../polling-non-concluso.error'
 import { MetricsService } from '../../../core/metrics/metrics.service'
 import { TenantContext } from '../../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from '../rentri-config'
@@ -46,12 +47,12 @@ import { gestisciRispostaErroreRentri, attendiMs } from '../rentri-http-resilien
  * Il polling della validazione non ha concluso entro il numero di tentativi: l'ente sta ancora elaborando.
  * Tipizzato (non si riconosce dal testo del messaggio) per distinguerlo dall'esaurimento dei ritentativi su 5xx.
  */
-export class XfirPollingScadutoError extends Error {
-  constructor(transazioneId: string, maxTentativi: number) {
-    super(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione xFIR ${transazioneId}.`
-    )
+export class XfirPollingScadutoError extends PollingNonConclusoError {
+  /** `_transazioneId` resta nella firma per i chiamanti, ma non entra nel messaggio (log e risposte HTTP). */
+  constructor(_transazioneId: string, maxTentativi: number) {
+    super(`(${maxTentativi}) in attesa dell'esito della transazione xFIR`)
     this.name = 'XfirPollingScadutoError'
+    Object.setPrototypeOf(this, XfirPollingScadutoError.prototype)
   }
 }
 
@@ -134,7 +135,7 @@ export class RentriXfirClient {
       )
     }
 
-    const contesto = `/formulari/${numeroFir}/xfir (upload)`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/xfir (upload)`
     const risposta = await this.eseguiConResilienza(
       () =>
         this.post(
@@ -164,7 +165,7 @@ export class RentriXfirClient {
     const query = identificativoDestinatario
       ? `?identificativo_destinatario=${encodeURIComponent(identificativoDestinatario)}`
       : ''
-    const contesto = `/formulari/${numeroFir}/xfir (download)`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/xfir (download)`
     const risposta = await this.eseguiConResilienza(
       () =>
         this.get(`${RentriXfirClient.FORMULARI_PATH}/${numeroFir}/xfir${query}`, tenantId, {
@@ -227,7 +228,7 @@ export class RentriXfirClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RentriXfirClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
     const urlStato = (risposta.headers?.location ?? risposta.headers?.Location) as
@@ -271,9 +272,7 @@ export class RentriXfirClient {
       )
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RentriXfirClient.MAX_TENTATIVI_RESILIENZA}) interrogando /status per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   private async leggiEsitoTransazione(
@@ -304,9 +303,7 @@ export class RentriXfirClient {
       await this.gestisciRispostaNonPrevista(response, '/result', tentativo, tenantId)
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RentriXfirClient.MAX_TENTATIVI_RESILIENZA}) leggendo /result (${url}).`
-    )
+    throw new PollingNonConclusoError('leggendo /result')
   }
 
   private async gestisciRispostaNonPrevista(
@@ -317,7 +314,7 @@ export class RentriXfirClient {
   ): Promise<'ritenta'> {
     return gestisciRispostaErroreRentri(
       risposta,
-      contesto,
+      RentriXfirClient.etichetta(contesto),
       tentativo,
       RentriXfirClient.MAX_TENTATIVI_RESILIENZA,
       this.logger,
@@ -346,7 +343,7 @@ export class RentriXfirClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${RentriXfirClient.etichetta(contesto)}`)
   }
 
   /**
@@ -384,6 +381,16 @@ export class RentriXfirClient {
     return this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
       firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout, ...opzioni }))
     )
+  }
+
+  /**
+   * Il contesto di una richiesta senza gli identificativi: `/formulari/{p1}/xfir (download)`. Numero FIR e
+   * transazione sono dati dell'azienda nei log e serie Prometheus senza limite se finiscono in una label.
+   */
+  static etichetta(contesto: string): string {
+    return contesto
+      .replace(/^\/formulari\/[^/\s]+/, '/formulari/{p1}')
+      .replace(/\(transazione [^)]*\)/, '(transazione {p1})')
   }
 
   private async buildAuthHeaders(tenantId?: string): Promise<Record<string, string>> {

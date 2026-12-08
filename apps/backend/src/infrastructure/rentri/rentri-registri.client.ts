@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
 import { firstValueFrom } from 'rxjs'
 import { LoggerService } from '../../core/logger/logger.service'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { TenantContext } from '../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from './rentri-config'
@@ -17,6 +18,7 @@ import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import {
   TrasmissioneRentriIncertaError,
   TransazioneRentriNonTrovataError,
+  etichettaPath,
 } from './rentri-api.client'
 
 const UUID_RENTRI = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -43,12 +45,12 @@ export interface EsitoMovimentiRentri {
 }
 
 /** Polling esaurito con la transazione ancora in elaborazione: non e' un errore di RENTRI, si riprova. */
-export class EsitoRentriNonDisponibileError extends Error {
-  constructor(transazioneId: string, maxTentativi: number) {
-    super(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione RENTRI ${transazioneId}.`
-    )
+export class EsitoRentriNonDisponibileError extends PollingNonConclusoError {
+  /** `_transazioneId` resta nella firma per i chiamanti, ma non entra nel messaggio (log e risposte HTTP). */
+  constructor(_transazioneId: string, maxTentativi: number) {
+    super(`(${maxTentativi}) in attesa dell'esito della transazione RENTRI`)
     this.name = 'EsitoRentriNonDisponibileError'
+    Object.setPrototypeOf(this, EsitoRentriNonDisponibileError.prototype)
   }
 }
 
@@ -342,7 +344,7 @@ export class RentriRegistriClient {
       }
       await gestisciRispostaErroreRentri(
         response,
-        contesto,
+        RentriRegistriClient.etichetta(contesto),
         tentativo,
         RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
         this.logger,
@@ -355,7 +357,7 @@ export class RentriRegistriClient {
         tenantId ?? this.tenantIdCorrente()
       )
     }
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**
@@ -465,7 +467,8 @@ export class RentriRegistriClient {
     tenantId?: string
   ): Promise<{ pronto: boolean; urlEsito?: string }> {
     const url = `${this.config.baseUrl}${RentriRegistriClient.DATI_REGISTRI_PATH}/${transazioneId}/status`
-    const contesto = `/${transazioneId}/status`
+    // Template: la transazione non deve finire in log ne' in una label delle metriche.
+    const contesto = '/{p1}/status'
 
     for (
       let tentativo = 1;
@@ -491,7 +494,7 @@ export class RentriRegistriClient {
 
       await gestisciRispostaErroreRentri(
         response,
-        contesto,
+        RentriRegistriClient.etichetta(contesto),
         tentativo,
         RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
         this.logger,
@@ -505,9 +508,7 @@ export class RentriRegistriClient {
       )
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi interrogando ${contesto} per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   private async leggiEsitoTransazione(
@@ -548,7 +549,23 @@ export class RentriRegistriClient {
       )
     }
 
-    throw new Error(`Superato il numero massimo di tentativi leggendo /result (${url}).`)
+    throw new PollingNonConclusoError('leggendo /result')
+  }
+
+  private static readonly LETTERALI_PATH: ReadonlySet<string> = new Set([
+    'operatore',
+    'movimenti',
+    'movimento',
+    'count',
+    'valida',
+    'last-transazione-id',
+    'status',
+    'result',
+  ])
+
+  /** Il contesto di una richiesta senza identificativi (registro, codice fiscale, sito, movimento): `{pN}`. */
+  static etichetta(contesto: string): string {
+    return etichettaPath(contesto, RentriRegistriClient.LETTERALI_PATH)
   }
 
   /** POST con Bearer self-issued + firma di integrita' Agid-JWT-Signature. 404 intercettato esplicitamente. */
@@ -587,13 +604,16 @@ export class RentriRegistriClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriRegistriClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(404, 'Non trovato', 'Registro non trovato', false)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriRegistriClient.etichetta(contesto),
           tentativo,
           RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -608,7 +628,7 @@ export class RentriRegistriClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /**
@@ -647,26 +667,38 @@ export class RentriRegistriClient {
         } catch (error: any) {
           const risposta = error?.response
           if (!risposta || typeof risposta.status !== 'number') {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new TrasmissioneRentriIncertaError('NESSUNA_RISPOSTA')
           }
           if (risposta.status >= 500) {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new TrasmissioneRentriIncertaError('HTTP_5XX', risposta.status)
           }
           if (risposta.status === 404) {
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'NOT_FOUND',
+            })
             throw new RentriApiError(404, 'Non trovato', 'Registro non trovato', false)
           }
           if (risposta.status !== 403 && risposta.status !== 429 && risposta.status !== 423) {
             const problema = estraiProblemDetailsRentri(risposta.data)
-            this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+            this.metrics.rentriApiErrors.inc({
+              endpoint: RentriRegistriClient.etichetta(contesto),
+              error_type: 'HTTP',
+            })
             throw new RentriApiError(risposta.status, problema.title, problema.detail, false)
           }
           // 403 solleva; 429/423 attendono e si riprova (nuovo giro, nuova firma).
           await gestisciRispostaErroreRentri(
             risposta,
-            contesto,
+            RentriRegistriClient.etichetta(contesto),
             tentativo,
             RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
             this.logger,
@@ -684,7 +716,7 @@ export class RentriRegistriClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   /** GET con Bearer self-issued. V. {@link post} per il trattamento del 404. */
@@ -710,7 +742,10 @@ export class RentriRegistriClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({
+            endpoint: RentriRegistriClient.etichetta(contesto),
+            error_type: 'NOT_FOUND',
+          })
           throw new RentriApiError(
             404,
             'Non trovato',
@@ -721,7 +756,7 @@ export class RentriRegistriClient {
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          RentriRegistriClient.etichetta(contesto),
           tentativo,
           RentriRegistriClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -736,7 +771,7 @@ export class RentriRegistriClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError("verso l'ente")
   }
 
   private async buildAuthHeaders(tenantId?: string): Promise<Record<string, string>> {
