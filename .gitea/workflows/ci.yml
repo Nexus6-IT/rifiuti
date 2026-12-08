@@ -148,9 +148,14 @@ jobs:
           NODE_ENV: test
           JWT_SECRET: ci-dummy-jwt-secret-not-used-in-prod
           RENTRI_RATELIMIT_TEST_REDIS_HOST: 127.0.0.1
+          RENTRI_RECUPERO_TEST_REDIS_HOST: 127.0.0.1
+          RENTRI_AVVISO_TEST_REDIS_HOST: 127.0.0.1
           FATT_T18_REDIS_HOST: 127.0.0.1
         run: |
           export RENTRI_RATELIMIT_TEST_REDIS_PORT="${REDIS_CI_PORT:?REDIS_CI_PORT non impostata}"
+          # Recupero della vidimazione (pila 6, A) e avviso delle copie RENTRI (pila 6, G).
+          export RENTRI_RECUPERO_TEST_REDIS_PORT="${REDIS_CI_PORT}"
+          export RENTRI_AVVISO_TEST_REDIS_PORT="${REDIS_CI_PORT}"
           export FATT_T18_REDIS_PORT="${REDIS_CI_PORT}"
           npm run test:redis
 
