@@ -139,7 +139,7 @@ chiesto a lui.
 - I pacchetti `ANNULLATO` non sono un guasto: restano fuori da avvisi, conteggi d'allarme e sonda.
 - **Bugsink** (`error.ignicraft.com`): i job `conservazione-*` segnalano lì gli errori dei giri.
 
-Gli avvisi sono in-app (nessuna email per notifica, per evitare k² email con k ADMIN); in più, ogni mattina alle 07:00 di Roma (`CONSERVAZIONE_RIEPILOGO_CRON`, sei campi, solo se `CONSERVAZIONE_VERSAMENTI_ATTIVI=true`) parte UNA email di soli conteggi per azienda agli ADMIN, con errori, rifiutati o registri in scadenza ancora aperti e il link all'elenco dei pacchetti; nessuna se è tutto a zero.
+Gli avvisi sono in-app (nessuna email per notifica, per evitare k² email con k ADMIN); in più, ogni mattina alle 07:00 di Roma (`CONSERVAZIONE_RIEPILOGO_CRON`, sei campi, solo se `CONSERVAZIONE_VERSAMENTI_ATTIVI=true`) parte UNA email di soli conteggi per azienda agli ADMIN dell'azienda (non ai SUPER_ADMIN), con errori, rifiutati o registri in scadenza ancora aperti e il link all'elenco dei pacchetti; nessuna se è tutto a zero.
 
 ### Una nota sugli avvisi del registro (revisione di C9)
 

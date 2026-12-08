@@ -15,7 +15,8 @@
 //
 // Una sola email al giorno (giorno di Roma) per azienda anche con piu' istanze: `SET NX EX` su Redis. Se Redis non
 // risponde non si invia (un giorno saltato e' meglio di due email) e si riprova al giro dopo. Un errore SMTP rilascia
-// la chiave. Destinatari: stesso criterio degli avvisi in-app, ADMIN e SUPER_ADMIN dell'azienda, una email a testa.
+// la chiave. Destinatari: SOLO gli ADMIN dell'azienda, una email a testa (SUPER_ADMIN e' un ruolo di piattaforma, non
+// l'amministratore dell'azienda; gli avvisi in-app di C9 non cambiano).
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import type { Cluster, Redis } from 'ioredis'
 import { TenantContext } from '../../core/context/tenant-context'
@@ -39,7 +40,7 @@ export interface ConteggiRiepilogo {
 
 export interface StatoRiepilogo {
   conteggi: ConteggiRiepilogo
-  /** Indirizzi degli ADMIN e SUPER_ADMIN dell'azienda. */
+  /** Indirizzi degli ADMIN dell'azienda. */
   destinatari: string[]
 }
 
@@ -276,7 +277,7 @@ export class RiepilogoEmailConservazioneService {
               GROUP BY e.registro_id, e.anno
             ) g`
           const admin = await tx.user.findMany({
-            where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+            where: { tenantId, role: 'ADMIN' },
             select: { email: true },
             orderBy: { email: 'asc' },
           })

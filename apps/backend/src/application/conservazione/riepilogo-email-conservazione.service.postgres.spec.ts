@@ -169,7 +169,7 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
       new Date(T0.getTime() + giorni * GIORNO)
     )
 
-  it('2 rifiutati e 1 registro in scadenza: conteggi esatti, destinatari ADMIN e SUPER_ADMIN (non l OPERATOR)', async () => {
+  it('2 rifiutati e 1 registro in scadenza: conteggi esatti, destinatari SOLO gli ADMIN (non SUPER_ADMIN ne OPERATOR)', async () => {
     const az = await azienda()
     const a = await pacchettoRegistro(az)
     const b = await pacchettoRegistro(az)
@@ -185,7 +185,8 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
       pacchettiRifiutati: 2,
       registriInScadenza: 1,
     })
-    expect(stato?.destinatari.sort()).toEqual([...az.emailAdmin].sort())
+    expect(stato?.destinatari).toEqual([az.emailAdmin[0]])
+    expect(stato?.destinatari).not.toContain(az.emailAdmin[1])
   })
 
   it('un errore di versamento conta a parte; anche se C9 l ha gia avvisato (nuovi E ancora aperti)', async () => {
@@ -263,7 +264,7 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
       pacchettiRifiutati: 0,
       registriInScadenza: 0,
     })
-    expect(statoB?.destinatari.sort()).toEqual([...b.emailAdmin].sort())
+    expect(statoB?.destinatari).toEqual([b.emailAdmin[0]])
     for (const e of a.emailAdmin) expect(statoB?.destinatari).not.toContain(e)
     sendEmail.mockClear()
     expect((await riepilogo.giroAzienda(b.tenantId, T0)).esito).toBe('NESSUN_AVVISO')
@@ -276,14 +277,14 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
     expect((await riepilogo.giroAzienda(az.tenantId, T0)).esito).toBe('NON_APPLICABILE')
   })
 
-  it('giro completo: una email per ADMIN con soli conteggi, il secondo giro dello stesso giorno nessuna', async () => {
+  it('giro completo: una email all ADMIN con soli conteggi, il secondo giro dello stesso giorno nessuna', async () => {
     const az = await azienda()
     const id = await pacchettoRegistro(az)
     await portaA(id, 'RIFIUTATO')
     sendEmail.mockClear()
     expect((await riepilogo.giroAzienda(az.tenantId, T0)).esito).toBe('INVIATA')
-    expect(sendEmail.mock.calls.map(c => c[0].to).sort()).toEqual([...az.emailAdmin].sort())
+    expect(sendEmail.mock.calls.map(c => c[0].to)).toEqual([az.emailAdmin[0]])
     expect((await riepilogo.giroAzienda(az.tenantId, T0)).esito).toBe('GIA_INVIATA')
-    expect(sendEmail).toHaveBeenCalledTimes(2)
+    expect(sendEmail).toHaveBeenCalledTimes(1)
   })
 })
