@@ -1330,6 +1330,18 @@ export class LayoutComponent implements OnInit {
       feature: 'contratti',
     },
     { label: 'Invio SDI', route: '/sdi/configurazione', icon: 'pi pi-send', feature: 'sdi' },
+    {
+      label: 'Pacchetti di conservazione',
+      route: '/conservazione/pacchetti',
+      icon: 'pi pi-box',
+      feature: 'conservazione',
+    },
+    {
+      label: 'Configurazione conservazione',
+      route: '/conservazione/configurazione',
+      icon: 'pi pi-cog',
+      feature: 'conservazione',
+    },
     { label: 'ESG / CO₂', route: '/esg', icon: 'pi pi-chart-line', feature: 'esg' },
     {
       label: 'Anomalie',

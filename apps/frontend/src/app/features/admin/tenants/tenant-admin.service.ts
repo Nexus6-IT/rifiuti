@@ -24,6 +24,7 @@ export type FeatureFlag =
   | 'comunicazioni'
   | 'campo'
   | 'sdi'
+  | 'conservazione'
 
 /** Stato dell'abbonamento del tenant. */
 export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'SUSPENDED' | 'CANCELLED' | 'EXPIRED' | string

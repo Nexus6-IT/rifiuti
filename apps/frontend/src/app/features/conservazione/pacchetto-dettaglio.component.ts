@@ -1,0 +1,325 @@
+import { CommonModule } from '@angular/common'
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
+import { FormsModule } from '@angular/forms'
+import { ActivatedRoute, Router, RouterLink } from '@angular/router'
+import { ButtonModule } from 'primeng/button'
+import { TagModule } from 'primeng/tag'
+import { AuthService } from '../../core/services/auth.service'
+import { ToastService } from '../../core/services/toast.service'
+import { erroreDaBlob, salvaFile } from '../fatturazione/download-fatturazione'
+import { FileScaricato } from '../fatturazione/fatturazione.service'
+import { Observable } from 'rxjs'
+import {
+  AMBIENTI_ETICHETTE,
+  EVENTI_ETICHETTE,
+  MOTIVI_ANNULLAMENTO_ETICHETTE,
+  NOTA_ANNULLAMENTO_MAX,
+  PacchettoDettaglio,
+  STATI_PACCHETTO_VOCI,
+  StatoPacchetto,
+  TIPI_DOCUMENTO_ETICHETTE,
+  eSorgenteAlterata,
+  motivoAnnullabile,
+  puoRiprovare,
+  testoErroreConservazione,
+} from './conservazione.model'
+import { PacchettiConservazioneService } from './pacchetti-conservazione.service'
+
+type SeveritaTag = 'success' | 'info' | 'warning' | 'danger'
+const SEVERITA_TAG = {
+  successo: 'success',
+  info: 'info',
+  avviso: 'warning',
+  errore: 'danger',
+} as const satisfies Record<string, SeveritaTag>
+
+/**
+ * Dettaglio di un pacchetto (C10): stato, documenti con le impronte, cronologia degli eventi, download
+ * dell'indice e del rapporto, «Riprova» e «Annulla» (solo ADMIN). Un pacchetto fermo per sorgente
+ * alterata non si riprova: si mostra «bloccato: sorgente alterata» e l'ADMIN puo' annullarlo.
+ */
+@Component({
+  selector: 'app-pacchetto-dettaglio',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, TagModule],
+  template: `
+    <div class="page pagina-lavoro">
+      <header class="page-header">
+        <div class="page-header__titles">
+          <h1 class="page-title">Pacchetto di conservazione</h1>
+          <p class="page-subtitle">
+            <a routerLink="/conservazione/pacchetti" data-testid="pd-indietro"
+              >← Tutti i pacchetti</a
+            >
+          </p>
+        </div>
+      </header>
+
+      <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="pd-errore">{{ e }}</p>
+      <section *ngIf="!pacchetto() && !errore()" class="surface-card" data-testid="pd-caricamento">
+        <p role="status">Caricamento in corso...</p>
+      </section>
+
+      <ng-container *ngIf="pacchetto() as p">
+        <section class="surface-card" aria-label="Riepilogo del pacchetto">
+          <p>
+            <p-tag
+              [value]="voce(p.stato).etichetta"
+              [severity]="severita(p.stato)"
+              data-testid="pd-stato"
+            />
+            {{ tipi[p.tipo] }} · <strong>{{ p.chiaveNaturale }}</strong> · v{{ p.versione }} ·
+            ambiente <span data-testid="pd-ambiente">{{ ambienti[p.ambiente] }}</span>
+          </p>
+          <p class="nota-pagina">
+            Periodo {{ p.periodoDa | date: 'dd/MM/yyyy' }} – {{ p.periodoA | date: 'dd/MM/yyyy' }} ·
+            {{ p.numeroDocumenti }} documenti · conservatore {{ p.conservatore }}
+            <ng-container *ngIf="p.idVersamento"> · versamento {{ p.idVersamento }}</ng-container>
+          </p>
+          <p *ngIf="p.motivoAnnullamento" class="nota-pagina" data-testid="pd-motivo">
+            Motivo dell’annullamento: {{ motivo(p.motivoAnnullamento) }}
+          </p>
+          <p *ngIf="bloccato()" class="field-error" role="status" data-testid="pd-bloccato">
+            Bloccato: sorgente alterata. Il documento è cambiato dopo la preparazione del pacchetto:
+            non si può riprovare.
+          </p>
+          <p
+            *ngIf="p.ultimoErroreCodice && !bloccato()"
+            class="field-error"
+            data-testid="pd-ultimo-errore"
+          >
+            Ultimo errore ({{ p.ultimoErroreCodice }}): {{ p.ultimoErroreMessaggio }}
+          </p>
+          <p
+            *ngIf="p.rapportoPresente && p.rapportoCorrisponde === false"
+            class="field-error"
+            role="status"
+            data-testid="pd-rapporto-non-corrisponde"
+          >
+            Il rapporto del conservatore non corrisponde all’indice: decide il responsabile della
+            conservazione.
+          </p>
+          <p class="nota-pagina" data-testid="pd-impronta-indice">
+            Impronta dell’indice (SHA-256): <code>{{ p.indiceSha256 }}</code>
+          </p>
+
+          <div class="riga-azioni">
+            <p-button
+              label="Scarica l’indice"
+              icon="pi pi-download"
+              [outlined]="true"
+              [disabled]="inScarico()"
+              (onClick)="scarica('indice')"
+              data-testid="pd-scarica-indice"
+            />
+            <p-button
+              *ngIf="p.rapportoPresente"
+              label="Scarica il rapporto"
+              icon="pi pi-download"
+              [outlined]="true"
+              [disabled]="inScarico()"
+              (onClick)="scarica('rapporto')"
+              data-testid="pd-scarica-rapporto"
+            />
+            <p-button
+              *ngIf="puoRiprovareOra()"
+              label="Riprova"
+              icon="pi pi-refresh"
+              styleClass="wf-primario"
+              [disabled]="inCorso()"
+              (onClick)="riprova()"
+              data-testid="pd-riprova"
+            />
+          </div>
+
+          <div *ngIf="motivoDaAnnullare() as m" class="campo">
+            <label for="pd-nota">Nota di annullamento (facoltativa)</label>
+            <textarea
+              id="pd-nota"
+              rows="2"
+              [maxLength]="notaMax"
+              [(ngModel)]="nota"
+              aria-describedby="pd-nota-aiuto"
+              data-testid="pd-nota"
+            ></textarea>
+            <small id="pd-nota-aiuto" class="nota-pagina" data-testid="pd-nota-aiuto">
+              Non scrivere dati personali. Al massimo {{ notaMax }} caratteri: la nota resta nella
+              cronologia dell’azienda.
+            </small>
+            <p-button
+              label="Annulla il pacchetto"
+              icon="pi pi-times"
+              severity="danger"
+              [outlined]="true"
+              [disabled]="inCorso()"
+              (onClick)="annulla(m)"
+              data-testid="pd-annulla"
+            />
+          </div>
+        </section>
+
+        <section class="surface-card" aria-label="Documenti del pacchetto">
+          <h2>Documenti</h2>
+          <table class="tabella-semplice">
+            <caption class="sr-only">
+              Documenti del pacchetto con le impronte
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">File</th>
+                <th scope="col">Tipo</th>
+                <th scope="col">Dimensione</th>
+                <th scope="col">Impronta SHA-256</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let d of p.documenti" data-testid="pd-documento">
+                <td>{{ d.nomeFile }}</td>
+                <td>{{ d.tipoMime }}</td>
+                <td>{{ d.dimensione }} byte</td>
+                <td>
+                  <code data-testid="pd-impronta-documento">{{ d.sha256 }}</code>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="surface-card" aria-label="Cronologia del pacchetto">
+          <h2>Cronologia</h2>
+          <ol class="elenco-passi">
+            <li *ngFor="let e of p.eventi" data-testid="pd-evento">
+              {{ e.creatoIl | date: 'dd/MM/yyyy HH:mm:ss' }} — {{ evento(e.tipo) }}
+              <ng-container *ngIf="e.statoA"> ({{ voce(e.statoA).etichetta }})</ng-container>
+              <ng-container *ngIf="e.messaggio"> · {{ e.messaggio }}</ng-container>
+            </li>
+          </ol>
+        </section>
+      </ng-container>
+    </div>
+  `,
+})
+export class PacchettoDettaglioComponent implements OnInit {
+  private readonly servizio = inject(PacchettiConservazioneService)
+  private readonly auth = inject(AuthService)
+  private readonly toast = inject(ToastService)
+  private readonly route = inject(ActivatedRoute)
+  private readonly router = inject(Router)
+  private readonly destroyRef = inject(DestroyRef)
+
+  readonly pacchetto = signal<PacchettoDettaglio | null>(null)
+  readonly errore = signal<string | null>(null)
+  readonly inCorso = signal(false)
+  readonly inScarico = signal(false)
+  nota = ''
+
+  readonly tipi = TIPI_DOCUMENTO_ETICHETTE
+  readonly ambienti = AMBIENTI_ETICHETTE
+  readonly notaMax = NOTA_ANNULLAMENTO_MAX
+
+  private readonly ruolo = () => this.auth.currentUser()?.role
+  readonly bloccato = computed(() => {
+    const p = this.pacchetto()
+    return !!p && eSorgenteAlterata(p)
+  })
+  readonly puoRiprovareOra = computed(() => {
+    const p = this.pacchetto()
+    return !!p && puoRiprovare(p, this.ruolo())
+  })
+  readonly motivoDaAnnullare = computed(() => {
+    const p = this.pacchetto()
+    return p ? motivoAnnullabile(p, this.ruolo()) : null
+  })
+
+  readonly voce = (s: StatoPacchetto) => STATI_PACCHETTO_VOCI[s]
+  readonly severita = (s: StatoPacchetto): SeveritaTag =>
+    SEVERITA_TAG[STATI_PACCHETTO_VOCI[s].severita]
+  readonly evento = (t: string) => EVENTI_ETICHETTE[t] ?? t
+  readonly motivo = (m: string) => MOTIVI_ANNULLAMENTO_ETICHETTE[m] ?? m
+
+  ngOnInit(): void {
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(m => {
+      const id = m.get('id')
+      if (id) this.carica(id)
+    })
+  }
+
+  private carica(id: string): void {
+    this.pacchetto.set(null)
+    this.errore.set(null)
+    this.servizio
+      .dettaglio(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: p => this.pacchetto.set(p),
+        error: err =>
+          this.errore.set(testoErroreConservazione(err, 'Impossibile caricare il pacchetto.')),
+      })
+  }
+
+  scarica(quale: 'indice' | 'rapporto'): void {
+    const p = this.pacchetto()
+    if (!p || this.inScarico()) return
+    this.inScarico.set(true)
+    this.errore.set(null)
+    const chiamata: Observable<FileScaricato> =
+      quale === 'indice' ? this.servizio.scaricaIndice(p.id) : this.servizio.scaricaRapporto(p.id)
+    chiamata.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: f => {
+        this.inScarico.set(false)
+        salvaFile(f, quale === 'indice' ? `indice-${p.id}.xml` : `rapporto-${p.id}.xml`)
+      },
+      error: async err => {
+        this.inScarico.set(false)
+        this.errore.set(
+          testoErroreConservazione(await erroreDaBlob(err), 'Impossibile scaricare il file.')
+        )
+      },
+    })
+  }
+
+  riprova(): void {
+    const p = this.pacchetto()
+    if (!p || this.inCorso()) return
+    this.inCorso.set(true)
+    this.errore.set(null)
+    this.servizio
+      .riprova(p.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: nuovo => {
+          this.inCorso.set(false)
+          this.toast.success(`Creata la versione ${nuovo.versione}.`, 'Conservazione')
+          void this.router.navigate(['/conservazione/pacchetti', nuovo.id])
+        },
+        error: err => {
+          this.inCorso.set(false)
+          this.errore.set(testoErroreConservazione(err, 'Impossibile riprovare il pacchetto.'))
+        },
+      })
+  }
+
+  annulla(motivo: 'MANUALE' | 'SORGENTE_ALTERATA'): void {
+    const p = this.pacchetto()
+    if (!p || this.inCorso()) return
+    const nota = this.nota.trim()
+    this.inCorso.set(true)
+    this.errore.set(null)
+    this.servizio
+      .annulla(p.id, { motivo, ...(nota ? { nota } : {}) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.inCorso.set(false)
+          this.nota = ''
+          this.toast.success('Pacchetto annullato.', 'Conservazione')
+          this.carica(p.id)
+        },
+        error: err => {
+          this.inCorso.set(false)
+          this.errore.set(testoErroreConservazione(err, 'Impossibile annullare il pacchetto.'))
+        },
+      })
+  }
+}

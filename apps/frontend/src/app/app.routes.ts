@@ -278,6 +278,34 @@ export const routes: Routes = [
           ),
       },
       {
+        // Versamento al conservatore (C10): backend @RichiedeModulo('conservazione').
+        path: 'conservazione/configurazione',
+        canActivate: [moduloGuard],
+        data: { modulo: 'conservazione' },
+        loadComponent: () =>
+          import('./features/conservazione/configurazione-conservazione.component').then(
+            m => m.ConfigurazioneConservazioneComponent
+          ),
+      },
+      {
+        path: 'conservazione/pacchetti',
+        canActivate: [moduloGuard],
+        data: { modulo: 'conservazione' },
+        loadComponent: () =>
+          import('./features/conservazione/pacchetti-conservazione.component').then(
+            m => m.PacchettiConservazioneComponent
+          ),
+      },
+      {
+        path: 'conservazione/pacchetti/:id',
+        canActivate: [moduloGuard],
+        data: { modulo: 'conservazione' },
+        loadComponent: () =>
+          import('./features/conservazione/pacchetto-dettaglio.component').then(
+            m => m.PacchettoDettaglioComponent
+          ),
+      },
+      {
         // Ritiri programmati (4.7): backend @RichiedeModulo('ritiri').
         path: 'ritiri',
         canActivate: [moduloGuard],
