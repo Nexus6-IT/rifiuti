@@ -7,6 +7,7 @@ import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
+import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
 
 /** Unitario di `CaricaQuartaCopiaUseCase` (FIR in viaggio P10): ente e archivi simulati, nessuna rete. */
 describe('CaricaQuartaCopiaUseCase', () => {
@@ -307,6 +308,45 @@ describe('CaricaQuartaCopiaUseCase', () => {
     expect(copie.righe[0]).toMatchObject({
       identificativoEnte: 'copia-esistente',
       stato: 'CARICATA',
+    })
+  })
+
+  describe('esito incerto del POST (pila 6 A.2)', () => {
+    it('trovata presso l ente: adotta la copia, un solo POST, giaPresente', async () => {
+      const f = fir()
+      const { uc, client, copie } = costruisci(f, {
+        avvio: new EsitoIncertoEnteError(503),
+        elenco: [{ numero_fir: 'BCDFG000001BC', identificativo: 'copia-trovata' }],
+      })
+      const esito = await uc.execute(cmd(f))
+      expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+      expect(client.attendiEsitoCaricamento).not.toHaveBeenCalled()
+      expect(esito.giaPresente).toBe(true)
+      expect(copie.righe[0]).toMatchObject({
+        identificativoEnte: 'copia-trovata',
+        stato: 'CARICATA',
+        xfirSha256: null,
+      })
+    })
+
+    it('non trovata: l esito incerto risale (503 dal controller), nulla registrato, nessun secondo POST', async () => {
+      const f = fir()
+      const { uc, client, copie } = costruisci(f, {
+        avvio: new EsitoIncertoEnteError(),
+        elenco: [],
+      })
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+      expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+      expect(copie.righe).toHaveLength(0)
+    })
+
+    it('ricerca fallita: l esito incerto risale, nulla registrato', async () => {
+      const f = fir()
+      const { uc, client, copie } = costruisci(f, { avvio: new EsitoIncertoEnteError(500) })
+      client.elencaCopieDigitaliCaricate.mockRejectedValue(new Error('rete giu'))
+      await expect(uc.execute(cmd(f))).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+      expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+      expect(copie.righe).toHaveLength(0)
     })
   })
 

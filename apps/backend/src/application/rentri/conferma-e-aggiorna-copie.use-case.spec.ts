@@ -116,6 +116,35 @@ describe('copie digitali ricevute (produttore, trasportatore, intermediario)', (
       )
     })
 
+    it('un numero dell ente con separatori e minuscole aggancia il FIR locale (forma compatta)', async () => {
+      const f = fir()
+      const { aggiorna, copie, firRepo } = costruisci([f], () => [
+        item({ numero_fir: 'bcdfg-000001 bc' }),
+      ])
+      const esito = await aggiorna.execute(TENANT)
+      expect(firRepo.findByRentriNumeroFir).toHaveBeenCalledWith(TENANT, NUMERO)
+      expect(esito.senzaFirLocale).toEqual([])
+      expect(copie.righe).toHaveLength(1)
+      expect(copie.righe[0]).toMatchObject({
+        firId: f.id,
+        numeroFir: NUMERO,
+        stato: 'DA_CONFERMARE',
+      })
+    })
+
+    it('le chiavi viste usano il numero compatto: la copia attesa non viene riletta se l ente la mostra con separatori', async () => {
+      const f = fir()
+      const chiamate: any[] = []
+      const { aggiorna, copie } = costruisci([f], filtro => {
+        chiamate.push(filtro)
+        return filtro.confermate === false ? [item({ numero_fir: 'BCDFG-000001-BC' })] : []
+      })
+      await aggiorna.execute(TENANT)
+      expect(copie.righe[0].stato).toBe('DA_CONFERMARE')
+      // Dopo il giro l'attesa e' nota: nessuna lettura mirata per numero.
+      expect(chiamate.filter(c => c.numeroFir)).toEqual([])
+    })
+
     it('ignora i soggetti che non sono l azienda', async () => {
       const f = fir()
       const { aggiorna, copie } = costruisci([f], () => [

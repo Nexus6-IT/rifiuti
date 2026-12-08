@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common'
 import { traduciErroreEnte } from './traduci-errore-ente'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
+import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
 
 describe('traduciErroreEnte', () => {
   it.each([[500], [503], [423], [429]])('lo stato %i dell’ente diventa 503', status => {
@@ -87,4 +88,13 @@ describe('traduciErroreEnte', () => {
     const e = new Error('bug')
     expect(traduciErroreEnte(e)).toBe(e)
   })
+
+  it.each([[503], [undefined]])(
+    'EsitoIncertoEnteError (stato %s) diventa 503 con il messaggio dedicato, mai 500',
+    status => {
+      const tradotto = traduciErroreEnte(new EsitoIncertoEnteError(status))
+      expect(tradotto).toBeInstanceOf(ServiceUnavailableException)
+      expect(tradotto.message).toBe('esito incerto: verifica tra qualche minuto')
+    }
+  )
 })

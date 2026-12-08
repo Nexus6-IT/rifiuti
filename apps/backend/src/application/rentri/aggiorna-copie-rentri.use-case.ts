@@ -11,6 +11,7 @@ import {
 } from '../../infrastructure/rentri/rentri-copie.client'
 import { CopiaRentri, ICopieRentriRepository, RuoloCopia } from './copie-rentri.port'
 import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
+import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
 
 /** Una copia che l'ente ci mostra e di cui non c'e' un FIR locale: si riferisce, non si registra. */
 export interface CopiaSenzaFirLocale {
@@ -122,7 +123,7 @@ export class AggiornaCopieRentriUseCase {
       // Quelle che localmente aspettavano la conferma e ora non sono piu' nell'elenco: forse confermate altrove.
       const attese = await this.copie.elencaDaConfermare(tenantId)
       for (const riga of attese) {
-        if (viste.has(`${riga.numeroFir}|${riga.ruolo}`)) continue
+        if (viste.has(`${normalizzaNumeroFir(riga.numeroFir)}|${riga.ruolo}`)) continue
         await leggi({ numeroFir: riga.numeroFir })
       }
     }
@@ -182,12 +183,14 @@ export class AggiornaCopieRentriUseCase {
     }
     if (ruoli.length === 0) return
 
-    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, item.numero_fir)
+    // Il contratto accetta i separatori nel numero: in locale e nelle chiavi si lavora sulla forma compatta.
+    const numeroFir = normalizzaNumeroFir(item.numero_fir)
+    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
     for (const { ruolo, voce } of ruoli) {
-      viste.add(`${item.numero_fir}|${ruolo}`)
+      viste.add(`${numeroFir}|${ruolo}`)
       if (!fir) {
         esito.senzaFirLocale.push({
-          numeroFir: item.numero_fir,
+          numeroFir,
           identificativoEnte: item.identificativo,
           ruolo,
         })
@@ -197,7 +200,7 @@ export class AggiornaCopieRentriUseCase {
       const precedente = (await this.copie.elenca(tenantId, fir.id)).find(c => c.ruolo === ruolo)
       await this.copie.registra(tenantId, {
         firId: fir.id,
-        numeroFir: item.numero_fir,
+        numeroFir,
         ruolo,
         stato: confermataIl ? 'CONFERMATA' : 'DA_CONFERMARE',
         identificativoEnte: item.identificativo,

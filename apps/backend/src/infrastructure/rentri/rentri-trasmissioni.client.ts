@@ -11,6 +11,7 @@ import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
+import { EsitoIncertoEnteError } from './esito-incerto.error'
 
 /**
  * Client del gruppo `Trasmissione dati operatore` del servizio `formulari`
@@ -419,17 +420,38 @@ export class RentriTrasmissioniClient {
         ...integrityHeaders,
       }
 
+      // Vero solo dopo l'acquisizione del permesso del limitatore: un guasto precedente non e' un esito incerto.
+      let partita = false
       try {
-        return await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
-          firstValueFrom(this.httpService.post(url, body, { headers, timeout: this.timeout }))
-        )
+        return await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () => {
+          partita = true
+          return firstValueFrom(
+            this.httpService.post(url, body, { headers, timeout: this.timeout })
+          )
+        })
       } catch (error: any) {
         const risposta = error?.response
-        if (!risposta || typeof risposta.status !== 'number') throw error
+        // POST non idempotente: timeout o connessione chiusa non dicono se l'ente ha acquisito la richiesta.
+        if (!risposta || typeof risposta.status !== 'number') {
+          if (!partita) throw error
+          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NETWORK' })
+          throw new EsitoIncertoEnteError()
+        }
 
         if (risposta.status === 404) {
           this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
           throw new RentriApiError(404, 'Non trovato', 'Unita locale non trovata', false)
+        }
+
+        // Un 5xx non dice se l'ente ha gia' acquisito la richiesta: ripeterla potrebbe duplicare la trasmissione.
+        // Un solo POST, mai un ritentativo; chi chiama cerca l'esito presso l'ente. 429 e 423 restano ritentabili
+        // (l'ente non ha elaborato la richiesta).
+        if (risposta.status >= 500) {
+          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'HTTP' })
+          this.logger.warn(
+            `RENTRI ha risposto ${risposta.status} a ${contesto}: esito incerto, nessun nuovo tentativo`
+          )
+          throw new EsitoIncertoEnteError(risposta.status)
         }
 
         await gestisciRispostaErroreRentri(

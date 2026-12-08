@@ -8,6 +8,10 @@ import { RentriConfig, RENTRI_CONFIG } from './rentri-config'
 import { RentriAuthService } from './rentri-auth.service'
 import { RentriSignatureService } from './rentri-signature.service'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
+import { RentriRateLimiterService } from './rentri-rate-limiter.service'
+import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
+import { EsitoIncertoEnteError } from './esito-incerto.error'
 
 /**
  * Client del servizio `vidimazione-formulari`
@@ -59,7 +63,10 @@ export class RentriVidimazioneClient {
     private readonly metrics: MetricsService,
     @Inject(RENTRI_CONFIG) private readonly config: RentriConfig,
     private readonly auth: RentriAuthService,
-    private readonly signature: RentriSignatureService
+    private readonly signature: RentriSignatureService,
+    // Limitatore preventivo per tenant, OPZIONALE come negli altri client RENTRI (le costruzioni dirette nei test non
+    // lo passano); il modulo lo inietta sempre. Vale per il solo POST di vidimazione.
+    private readonly rateLimiter?: RentriRateLimiterService
   ) {
     this.logger.setContext('RentriVidimazioneClient')
   }
@@ -176,9 +183,7 @@ export class RentriVidimazioneClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della vidimazione RENTRI ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('in attesa dell’esito della vidimazione')
   }
 
   /**
@@ -330,7 +335,8 @@ export class RentriVidimazioneClient {
     tenantId?: string
   ): Promise<{ pronto: boolean; urlEsito?: string }> {
     const url = `${this.config.baseUrl}${RentriVidimazioneClient.VIDIMAZIONE_PATH}/${transazioneId}/status`
-    const contesto = `/${transazioneId}/status`
+    // Etichetta a template per log e metriche: la transazione non vi deve comparire.
+    const contesto = RentriVidimazioneClient.etichetta(`/${transazioneId}/status`)
 
     for (
       let tentativo = 1;
@@ -369,9 +375,7 @@ export class RentriVidimazioneClient {
       )
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi interrogando ${contesto} per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   private async leggiEsitoTransazione(
@@ -412,7 +416,7 @@ export class RentriVidimazioneClient {
       )
     }
 
-    throw new Error(`Superato il numero massimo di tentativi leggendo /result (${url}).`)
+    throw new PollingNonConclusoError('leggendo /result')
   }
 
   /** GET con Bearer self-issued. 404 intercettato esplicitamente, stesso trattamento di {@link RentriTrasmissioniClient}. */
@@ -423,6 +427,7 @@ export class RentriVidimazioneClient {
     extraHeaders?: Record<string, string>
   ) {
     const url = `${this.config.baseUrl}${path}`
+    const etichetta = RentriVidimazioneClient.etichetta(contesto)
 
     for (
       let tentativo = 1;
@@ -438,13 +443,13 @@ export class RentriVidimazioneClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({ endpoint: etichetta, error_type: 'NOT_FOUND' })
           throw new RentriApiError(404, 'Non trovato', 'Risorsa non trovata', false)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          etichetta,
           tentativo,
           RentriVidimazioneClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -459,7 +464,7 @@ export class RentriVidimazioneClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${etichetta}`)
   }
 
   /**
@@ -476,6 +481,8 @@ export class RentriVidimazioneClient {
     extraHeaders?: Record<string, string>
   ) {
     const url = `${this.config.baseUrl}${path}`
+    // Il codice del blocco e' nel path: nei log e nelle metriche va il path a template.
+    const etichetta = RentriVidimazioneClient.etichetta(contesto)
 
     for (
       let tentativo = 1;
@@ -484,22 +491,42 @@ export class RentriVidimazioneClient {
     ) {
       const headers = { ...(await this.buildAuthHeaders(tenantId)), ...extraHeaders }
 
+      // Vero solo dopo l'acquisizione del permesso del limitatore: un guasto precedente non e' un esito incerto.
+      let partita = false
       try {
-        return await firstValueFrom(
-          this.httpService.post(url, undefined, { headers, timeout: this.timeout })
-        )
+        return await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () => {
+          partita = true
+          return firstValueFrom(
+            this.httpService.post(url, undefined, { headers, timeout: this.timeout })
+          )
+        })
       } catch (error: any) {
         const risposta = error?.response
-        if (!risposta || typeof risposta.status !== 'number') throw error
+        // POST non idempotente (consuma un numero): timeout o connessione chiusa non dicono se l'ente l'ha acquisito.
+        if (!risposta || typeof risposta.status !== 'number') {
+          if (!partita) throw error
+          this.metrics.rentriApiErrors.inc({ endpoint: etichetta, error_type: 'NETWORK' })
+          throw new EsitoIncertoEnteError()
+        }
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({ endpoint: etichetta, error_type: 'NOT_FOUND' })
           throw new RentriApiError(404, 'Non trovato', 'Blocco non trovato', false)
+        }
+
+        // Un 5xx non dice se l'ente ha gia' vidimato il numero: ripetere il POST ne consumerebbe un altro. Un solo
+        // POST, mai un ritentativo; chi chiama ritrova i numeri dall'elenco dell'ente. 429 e 423 restano ritentabili.
+        if (risposta.status >= 500) {
+          this.metrics.rentriApiErrors.inc({ endpoint: etichetta, error_type: 'HTTP' })
+          this.logger.warn(
+            `RENTRI ha risposto ${risposta.status} a ${etichetta}: esito incerto, nessun nuovo tentativo`
+          )
+          throw new EsitoIncertoEnteError(risposta.status)
         }
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          etichetta,
           tentativo,
           RentriVidimazioneClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -514,7 +541,7 @@ export class RentriVidimazioneClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${etichetta}`)
   }
 
   /**
@@ -524,6 +551,7 @@ export class RentriVidimazioneClient {
    */
   private async put(path: string, contesto: string, tenantId?: string) {
     const url = `${this.config.baseUrl}${path}`
+    const etichetta = RentriVidimazioneClient.etichetta(contesto)
 
     for (
       let tentativo = 1;
@@ -541,7 +569,7 @@ export class RentriVidimazioneClient {
         if (!risposta || typeof risposta.status !== 'number') throw error
 
         if (risposta.status === 404) {
-          this.metrics.rentriApiErrors.inc({ endpoint: contesto, error_type: 'NOT_FOUND' })
+          this.metrics.rentriApiErrors.inc({ endpoint: etichetta, error_type: 'NOT_FOUND' })
           throw new RentriApiError(404, 'Non trovato', 'FIR vidimato non trovato', false)
         }
         // 400 (es. FIR gia' annullato) NON rimappato su un errore tipizzato:
@@ -549,7 +577,7 @@ export class RentriVidimazioneClient {
 
         await gestisciRispostaErroreRentri(
           risposta,
-          contesto,
+          etichetta,
           tentativo,
           RentriVidimazioneClient.MAX_TENTATIVI_RESILIENZA,
           this.logger,
@@ -564,7 +592,28 @@ export class RentriVidimazioneClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${etichetta}`)
+  }
+
+  /**
+   * Il path a template per log, metriche ed errori: codice del blocco, progressivo, numero FIR e transazione sono
+   * identificativi (dati personali, cardinalita' delle serie Prometheus), non vanno in una label.
+   */
+  static etichetta(contesto: string): string {
+    if (contesto === '/') return contesto
+    const seg = contesto.split('/')
+    if (seg[1] === 'status' || seg[1] === 'result') return contesto
+    if (seg[1] === 'verifica' || seg[1] === 'certificati') return `/${seg[1]}/{p1}`
+    if (seg.length === 3 && (seg[2] === 'status' || seg[2] === 'result')) return `/{p1}/${seg[2]}`
+    // `/{blocco}/{progressivo}/annulla`, `/{blocco}/{progressivo}/pdf`, ...
+    if (seg.length === 4) return `/{p1}/{p2}/${seg[3]}`
+    if (seg.length === 3) return '/{p1}/{p2}'
+    if (seg.length === 2) return '/{p1}'
+    return contesto
+  }
+
+  private conRateLimiter<T>(tenantId: string, azione: () => Promise<T>): Promise<T> {
+    return conRateLimiterPerTenant(this.rateLimiter, this.metrics, tenantId, azione)
   }
 
   private async buildAuthHeaders(tenantId?: string): Promise<Record<string, string>> {
