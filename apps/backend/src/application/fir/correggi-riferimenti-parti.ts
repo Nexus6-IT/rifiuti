@@ -31,10 +31,7 @@ import {
   corrispondeAlloSnapshot,
 } from './use-cases/collega-parte-registro.use-case'
 import { FIRPrismaRepository } from '../../infrastructure/persistence/fir-prisma.repository'
-import {
-  PrismaService,
-  creaPrismaServiceApplicativo,
-} from '../../infrastructure/persistence/prisma.service'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 
 export type TipoRiferimentoSporco = 'tenant_id' | 'users.id'
 
@@ -153,10 +150,10 @@ async function candidateUniche(lettura: Lettore, riga: RigaSporca): Promise<Arra
   const righe = await lettura.$queryRawUnsafe<
     Array<{ id: string; partita_iva: string | null; codice_fiscale: string | null }>
   >(
-    `SELECT r.id::text AS id, d.partita_iva, d.codice_fiscale
-       FROM ${c.tabella} r JOIN ditte d ON d.id = r.ditta_id AND d.tenant_id = r.tenant_id
+    `SELECT r.id::text AS id, dit.partita_iva, dit.codice_fiscale
+       FROM ${c.tabella} r JOIN ditte dit ON dit.id = r.ditta_id AND dit.tenant_id = r.tenant_id
       WHERE r.tenant_id = $1::uuid
-        AND (($2 <> '' AND upper(d.partita_iva) = upper($2)) OR ($3 <> '' AND upper(d.codice_fiscale) = upper($3)))`,
+        AND (($2 <> '' AND upper(dit.partita_iva) = upper($2)) OR ($3 <> '' AND upper(dit.codice_fiscale) = upper($3)))`,
     riga.tenantId,
     snapshot.partitaIva,
     snapshot.codiceFiscale ?? ''
