@@ -6,6 +6,10 @@
 //      e dello stesso ambiente (in qualunque stato tranne `ANNULLATO`) non si versa mai (C6 lo salta alla prenotazione):
 //      qui passa a `ANNULLATO` con motivo `SORGENTE_SUPERATA` ed evento. Non chiama il conservatore e non dipende dalla
 //      configurazione.
+//   1b. FATTURE «emesse a mano» poi passate dallo SDI (G10, decisione Q3): un pacchetto FATTURA `DA_VERSARE` che dichiara
+//      il canale ESTERNO per una fattura che ha ormai una trasmissione SDI passa a `ANNULLATO` con motivo
+//      `SORGENTE_SUPERATA` ed evento; la preparazione lo rifa' come SDI quando l'esito fiscale e' definitivo. Un pacchetto
+//      gia' `VERSATO` o `CONSERVATO` NON si tocca qui: la preparazione ne versa la versione successiva con canale SDI.
 //   2. `VERSATO`: `stato(id_versamento)`. `IN_ELABORAZIONE` = si aspetta; `PRESO_IN_CARICO` -> `CONSERVATO` con byte e
 //      sha256 del rapporto, `preso_in_carico_il`, `rapporto_corrisponde` (impronte del rapporto contro quelle dei
 //      documenti del pacchetto) ed evento `RAPPORTO_RICEVUTO` (+ `RAPPORTO_NON_CORRISPONDENTE` con le differenze, solo
@@ -62,7 +66,10 @@ const LUNGHEZZA_MASSIMA_ID_VERSAMENTO = 200
 const LUNGHEZZA_MASSIMA_ELENCO = 480
 
 export interface EsitoRiconciliazione {
-  /** FIR `DA_VERSARE`, `RIFIUTATO` o `ERRORE_VERSAMENTO` annullati perche' superati da un pacchetto piu' recente. */
+  /**
+   * Annullati con motivo `SORGENTE_SUPERATA`: FIR `DA_VERSARE`, `RIFIUTATO` o `ERRORE_VERSAMENTO` superati da un pacchetto
+   * piu' recente, e fatture `DA_VERSARE` dichiarate ESTERNO e passate dallo SDI (si rifanno come SDI, G10).
+   */
   superati: number
   /** `RIFIUTATO` o `ERRORE_VERSAMENTO` annullati perche' il tipo di documento non e' piu' attivo (`TIPO_DISATTIVATO`). */
   disattivati: number
@@ -175,7 +182,9 @@ export class RiconciliaVersamentiService {
     const quando = typeof ora === 'function' ? ora : () => ora
     const esito = vuoto()
 
-    esito.superati = await this.annullaSuperati(tenantId, quando())
+    esito.superati =
+      (await this.annullaSuperati(tenantId, quando())) +
+      (await this.annullaFattureEsternoSuperate(tenantId, quando()))
 
     const config = await this.configurazione.leggiPerVersamento(tenantId)
     if (!config) return esito
@@ -252,6 +261,47 @@ export class RiconciliaVersamentiService {
           SELECT ${tenantId}::uuid, id, 'ANNULLATO', stato_da::stato_pacchetto_conservazione, 'ANNULLATO',
                  'SORGENTE_SUPERATA',
                  'Superato da un pacchetto piu recente dello stesso formulario: non si versa'
+          FROM annullati`
+    )
+  }
+
+  /**
+   * G10 (Q3): un pacchetto FATTURA `DA_VERSARE` che dichiara il canale ESTERNO per una fattura con una trasmissione SDI
+   * (di qualunque stato: il documento fiscale e' ormai quello dello SDI) non si versa: `ANNULLATO` `SORGENTE_SUPERATA`,
+   * senza chiamare il conservatore e senza dipendere dalla configurazione. Se l'esito non e' ancora definitivo la
+   * preparazione aspetta; a esito definitivo ne crea uno nuovo (versione successiva, canale SDI). `SKIP LOCKED` e UPDATE
+   * condizionato allo stato come per i FIR superati: un pacchetto che il versamento sta prenotando si lascia al giro dopo
+   * (e, se arriva a `VERSATO`, lo sostituisce la preparazione).
+   */
+  private async annullaFattureEsternoSuperate(tenantId: string, ora: Date): Promise<number> {
+    return await nelContestoTenant(
+      tenantId,
+      async () =>
+        await this.prisma.$executeRaw`
+          WITH superati AS (
+            SELECT p.id
+            FROM pacchetti_conservazione p
+            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato = 'DA_VERSARE' AND p.tipo_documento = 'FATTURA'
+              AND EXISTS (
+                SELECT 1 FROM documenti_pacchetto_conservazione d
+                WHERE d.tenant_id = p.tenant_id AND d.pacchetto_id = p.id
+                  AND d.sorgente_tabella = 'documenti_fattura' AND d.metadati ->> 'canale' = 'ESTERNO'
+                  AND EXISTS (
+                    SELECT 1 FROM trasmissioni_sdi t
+                    WHERE t.tenant_id = d.tenant_id AND t.documento_id = d.sorgente_id AND t.direzione::text = 'EMESSA'))
+            ORDER BY p.created_at, p.id
+            FOR UPDATE OF p SKIP LOCKED),
+          annullati AS (
+            UPDATE pacchetti_conservazione p
+            SET stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_SUPERATA', prossimo_tentativo_il = NULL,
+                versione_riga = p.versione_riga + 1, updated_at = ${ora}::timestamptz
+            FROM superati
+            WHERE p.id = superati.id AND p.tenant_id = ${tenantId}::uuid AND p.stato = 'DA_VERSARE'
+            RETURNING p.id)
+          INSERT INTO eventi_pacchetto_conservazione
+            (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio)
+          SELECT ${tenantId}::uuid, id, 'ANNULLATO', 'DA_VERSARE', 'ANNULLATO', 'SORGENTE_SUPERATA',
+                 'La fattura e passata dallo SDI: il pacchetto emessa a mano non si versa, si rifa con il canale SDI'
           FROM annullati`
     )
   }

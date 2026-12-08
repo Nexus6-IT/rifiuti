@@ -6095,6 +6095,9 @@ model PacchettoConservazione {
   rapportoCorrisponde   Boolean?                    @map("rapporto_corrisponde")
   /// Perche' e' ANNULLATO (CHECK nella migration: obbligatorio con quello stato, vuoto altrimenti).
   motivoAnnullamento    String?                     @map("motivo_annullamento") @db.VarChar(40)
+  /// Solo FATTURA VERSATA/CONSERVATA: conservata come «emessa a mano» (ESTERNO) e poi sostituita da una versione con
+  /// canale SDI (G10). Scritta una volta sola; il pacchetto resta cio' che e' stato consegnato ma non e' piu' «vivo».
+  sostituitoIl          DateTime?                   @map("sostituito_il") @db.Timestamptz(3)
   /// Null = creato dal job.
   creatoDa              String?                     @map("creato_da") @db.Uuid
   /// Versione della riga per il controllo ottimistico (diversa da `versione`, quella del pacchetto).

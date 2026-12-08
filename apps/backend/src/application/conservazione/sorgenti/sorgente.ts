@@ -34,6 +34,11 @@ export interface RiferimentoSorgente {
    * dello stesso formulario): serve a citare il pacchetto precedente nell'evento `CREATO`.
    */
   prefissoCorrelati?: string
+  /**
+   * Solo FATTURA: il canale con cui la sorgente dichiara oggi la fattura (`SDI` con esito definitivo, `ESTERNO` se
+   * emessa a mano). Serve a riconoscere un pacchetto conservato come ESTERNO che oggi sarebbe SDI.
+   */
+  canale?: 'SDI' | 'ESTERNO'
 }
 
 export interface DocumentoCandidato {

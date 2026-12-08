@@ -94,10 +94,21 @@ export interface PacchettoEsistente {
   id: string
   versione: number
   stato: StatoPacchetto
+  /** Canale dichiarato dal documento del pacchetto (solo FATTURA: `SDI` o `ESTERNO`); assente per gli altri tipi. */
+  canale?: string | null
 }
 
 export type DecisioneVersione =
-  | { azione: 'CREA'; versione: number; sostituisceId: string | null }
+  | {
+      azione: 'CREA'
+      versione: number
+      sostituisceId: string | null
+      /**
+       * La versione sostituisce un pacchetto `VERSATO` o `CONSERVATO` (non uno annullato): il predecessore va marcato
+       * come sostituito PRIMA dell'inserimento, altrimenti l'unico «un pacchetto vivo per chiave» lo respinge.
+       */
+      sostituisceVersato?: true
+    }
   | { azione: 'SALTA'; motivo: 'GIA_PREPARATO' | 'DA_RIPROVARE' }
 
 /**
@@ -107,9 +118,16 @@ export type DecisioneVersione =
  * - l'ultimo e' `ANNULLATO`: crea la versione successiva, che lo sostituisce;
  * - l'ultimo e' `RIFIUTATO` o `ERRORE_VERSAMENTO`: NON crea nulla, la nuova versione nasce solo da «Riprova» (C7).
  *   Il DB ammette anche questo caso (`sostituisce` accetta RIFIUTATO ed ERRORE_VERSAMENTO): lo vieta il codice;
+ * - l'ultimo e' `VERSATO` o `CONSERVATO` e dichiara il canale `ESTERNO` (fattura conservata come «emessa a mano»), ma la
+ *   sorgente oggi dice `SDI` (la fattura e' poi passata dallo SDI con esito definitivo): crea la versione successiva con
+ *   il canale SDI e le notifiche, che sostituisce la precedente (G10, decisione Q3 = A). Il predecessore resta com'e'
+ *   (e' cio' che e' stato consegnato) e viene solo marcato come sostituito;
  * - qualunque altro stato (vivo o `CONSERVATO`): gia' preparato, la chiave non si riversa.
  */
-export function decidiVersione(esistenti: readonly PacchettoEsistente[]): DecisioneVersione {
+export function decidiVersione(
+  esistenti: readonly PacchettoEsistente[],
+  canaleSorgente?: 'SDI' | 'ESTERNO'
+): DecisioneVersione {
   if (esistenti.length === 0) return { azione: 'CREA', versione: 1, sostituisceId: null }
   const ultimo = esistenti.reduce((a, b) => (b.versione > a.versione ? b : a))
   if (ultimo.stato === 'ANNULLATO') {
@@ -117,6 +135,18 @@ export function decidiVersione(esistenti: readonly PacchettoEsistente[]): Decisi
   }
   if (ultimo.stato === 'RIFIUTATO' || ultimo.stato === 'ERRORE_VERSAMENTO') {
     return { azione: 'SALTA', motivo: 'DA_RIPROVARE' }
+  }
+  if (
+    (ultimo.stato === 'VERSATO' || ultimo.stato === 'CONSERVATO') &&
+    ultimo.canale === 'ESTERNO' &&
+    canaleSorgente === 'SDI'
+  ) {
+    return {
+      azione: 'CREA',
+      versione: ultimo.versione + 1,
+      sostituisceId: ultimo.id,
+      sostituisceVersato: true,
+    }
   }
   return { azione: 'SALTA', motivo: 'GIA_PREPARATO' }
 }
@@ -140,6 +170,7 @@ interface RigaPacchetto {
   versione: number
   stato: StatoPacchetto
   created_at: Date
+  canale?: string | null
 }
 
 export interface PacchettoDaInserire {
@@ -163,13 +194,20 @@ export interface PacchettoDaInserire {
   }[]
   eventoCodice: string | null
   eventoMessaggio: string | null
+  /** Vedi `DecisioneVersione.sostituisceVersato`. */
+  sostituisceVersato: boolean
 }
 
 /** Costruisce il pacchetto (documenti, metadati, indice) di un candidato: unico punto, usato da preparazione e «Riprova». */
 export function componiPacchetto(
   tipo: TipoDocumentoConservazione,
   candidato: PacchettoCandidato,
-  scelta: { rif: RiferimentoSorgente; versione: number; sostituisceId: string | null },
+  scelta: {
+    rif: RiferimentoSorgente
+    versione: number
+    sostituisceId: string | null
+    sostituisceVersato?: boolean
+  },
   correlati: readonly RigaPacchetto[],
   config: RigaConfigurazione,
   classi: Record<string, string>,
@@ -232,7 +270,10 @@ export function componiPacchetto(
 
   let eventoCodice: string | null = null
   let eventoMessaggio: string | null = null
-  if (scelta.sostituisceId !== null) {
+  if (scelta.sostituisceId !== null && scelta.sostituisceVersato === true) {
+    eventoCodice = 'SOSTITUISCE_VERSATO'
+    eventoMessaggio = `Fattura passata dallo SDI: sostituisce il pacchetto ${scelta.sostituisceId} versato come emessa a mano`
+  } else if (scelta.sostituisceId !== null) {
     eventoCodice = 'SOSTITUISCE_ANNULLATO'
     eventoMessaggio = `Sostituisce il pacchetto annullato ${scelta.sostituisceId}`
   } else if (scelta.rif.prefissoCorrelati) {
@@ -260,6 +301,7 @@ export function componiPacchetto(
     documenti,
     eventoCodice,
     eventoMessaggio,
+    sostituisceVersato: scelta.sostituisceVersato === true,
   }
 }
 
@@ -466,13 +508,22 @@ export class PreparaPacchettiService {
         config.ambiente,
         candidati.map(c => c.chiave)
       )
-      const nuovi: { rif: RiferimentoSorgente; versione: number; sostituisceId: string | null }[] =
-        []
+      const nuovi: {
+        rif: RiferimentoSorgente
+        versione: number
+        sostituisceId: string | null
+        sostituisceVersato: boolean
+      }[] = []
       for (const rif of candidati) {
-        const decisione = decidiVersione(esistenti.get(rif.chiave) ?? [])
+        const decisione = decidiVersione(esistenti.get(rif.chiave) ?? [], rif.canale)
         if (decisione.azione === 'SALTA') conta(esito.saltati, decisione.motivo)
         else
-          nuovi.push({ rif, versione: decisione.versione, sostituisceId: decisione.sostituisceId })
+          nuovi.push({
+            rif,
+            versione: decisione.versione,
+            sostituisceId: decisione.sostituisceId,
+            sostituisceVersato: decisione.sostituisceVersato === true,
+          })
       }
       if (nuovi.length === 0) continue
       const scelti = nuovi.slice(0, limite)
@@ -517,6 +568,13 @@ export class PreparaPacchettiService {
     }
 
     if (daInserire.length === 0) return esito
+    // Prima di inserire una versione che sostituisce un VERSATO/CONSERVATO, quel pacchetto esce dall'unico «vivo».
+    await this.marcaSostituiti(
+      tx,
+      tenantId,
+      daInserire.flatMap(p => (p.sostituisceVersato && p.sostituisceId ? [p] : [])),
+      adesso
+    )
     const inseriti = await inserisciPacchetti(tx, tenantId, config, daInserire, opzioni.creatoDa)
     for (const p of daInserire) {
       if (!inseriti.has(p.id)) {
@@ -531,6 +589,35 @@ export class PreparaPacchettiService {
     return esito
   }
 
+  /**
+   * Marca come sostituiti i pacchetti `VERSATO`/`CONSERVATO` di cui si sta per inserire la versione successiva e lascia
+   * l'evento `SOSTITUITO` (solo inserimento). La marcatura e' scritta una volta sola (trigger): se un'altra
+   * preparazione l'ha gia' fatta, l'UPDATE non tocca la riga e non nasce nessun evento.
+   */
+  private async marcaSostituiti(
+    tx: Tx,
+    tenantId: string,
+    sostituzioni: readonly PacchettoDaInserire[],
+    ora: Date
+  ): Promise<void> {
+    if (sostituzioni.length === 0) return
+    const righe = JSON.stringify(
+      sostituzioni.map(p => ({ id: p.sostituisceId, versione: p.versione }))
+    )
+    await tx.$executeRaw`
+      WITH marcati AS (
+        UPDATE pacchetti_conservazione p
+        SET sostituito_il = ${ora}::timestamptz, versione_riga = p.versione_riga + 1, updated_at = ${ora}::timestamptz
+        FROM jsonb_to_recordset(${righe}::jsonb) AS x(id uuid, versione int)
+        WHERE p.id = x.id AND p.tenant_id = ${tenantId}::uuid
+          AND p.stato IN ('VERSATO', 'CONSERVATO') AND p.sostituito_il IS NULL
+        RETURNING p.id, x.versione)
+      INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, codice, messaggio)
+      SELECT ${tenantId}::uuid, id, 'SOSTITUITO', 'SDI_DEFINITIVO',
+             'La fattura e passata dallo SDI: sostituito dalla versione ' || versione || ' con canale SDI e notifiche'
+      FROM marcati`
+  }
+
   private async leggiEsistenti(
     tx: Tx,
     tenantId: string,
@@ -538,14 +625,18 @@ export class PreparaPacchettiService {
     chiavi: readonly string[]
   ): Promise<Map<string, PacchettoEsistente[]>> {
     const righe = await tx.$queryRaw<RigaPacchetto[]>`
-      SELECT p.id::text AS id, p.chiave_naturale, p.versione, p.stato::text AS stato, p.created_at
+      SELECT p.id::text AS id, p.chiave_naturale, p.versione, p.stato::text AS stato, p.created_at,
+             -- Solo le fatture hanno un canale (nei metadati del documento principale).
+             (SELECT d.metadati ->> 'canale' FROM documenti_pacchetto_conservazione d
+              WHERE d.tenant_id = p.tenant_id AND d.pacchetto_id = p.id AND d.sorgente_tabella = 'documenti_fattura'
+              ORDER BY d.ordine LIMIT 1) AS canale
       FROM pacchetti_conservazione p
       WHERE p.tenant_id = ${tenantId}::uuid AND p.ambiente = ${ambiente}
         AND p.chiave_naturale = ANY(${[...chiavi]}::text[])`
     const perChiave = new Map<string, PacchettoEsistente[]>()
     for (const r of righe) {
       const lista = perChiave.get(r.chiave_naturale) ?? []
-      lista.push({ id: r.id, versione: r.versione, stato: r.stato })
+      lista.push({ id: r.id, versione: r.versione, stato: r.stato, canale: r.canale ?? null })
       perChiave.set(r.chiave_naturale, lista)
     }
     return perChiave

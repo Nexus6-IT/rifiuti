@@ -66,5 +66,7 @@ export const TIPI_EVENTO_PACCHETTO = [
   'ANNULLATO',
   /** Ogni riscarico dell'xFIR dall'ente chiesto dall'ADMIN su un pacchetto FIR con sorgente alterata. */
   'XFIR_RISCARICATO',
+  /** Una fattura VERSATA o CONSERVATA come «emessa a mano» e poi sostituita da una versione con canale SDI (G10). */
+  'SOSTITUITO',
 ] as const
 export type TipoEventoPacchetto = (typeof TIPI_EVENTO_PACCHETTO)[number]

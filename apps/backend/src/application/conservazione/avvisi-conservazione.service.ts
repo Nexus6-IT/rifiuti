@@ -8,6 +8,10 @@
 //   2. registro in scadenza (`CONSERVAZIONE_IN_SCADENZA`): a 30 giorni dalla `scadenza_versamento` con pacchetti
 //      dell'anno non ancora `CONSERVATO`, una volta per registro e anno (evento `NOTIFICATO` / `IN_SCADENZA` su uno dei
 //      pacchetti del gruppo);
+//      Quarto motivo, a parte (G10): `FATTURA_SOSTITUITA_DA_SDI`, sul pacchetto NUOVO di una fattura conservata come
+//      «emessa a mano» (canale ESTERNO, VERSATA o CONSERVATA) e poi passata dallo SDI: la versione con canale SDI
+//      sostituisce la precedente e l'ADMIN lo sa. Una sola volta per pacchetto (evento `NOTIFICATO`), indipendente
+//      dall'esito della versione nuova, che puo' dare i suoi avvisi con gli altri motivi;
 //   3. documenti ESCLUSI dalla preparazione (`METADATO_MANCANTE`, `FIR_SENZA_XFIR`, `CLASSE_NON_CONFIGURATA`), che
 //      altrimenti restano solo nel risultato di un giro di preparazione.
 //
@@ -141,6 +145,12 @@ const TESTI_PACCHETTO: Record<
     frase: p =>
       `Il pacchetto ${ETICHETTA_TIPO[p.tipo]} (versione ${p.versione}) è stato versato da oltre 48 ore ma il conservatore non ha ancora emesso il rapporto di versamento. Controlla lo stato presso il conservatore.`,
   },
+}
+
+const TESTO_FATTURA_SOSTITUITA = {
+  titolo: 'Conservazione: fattura sostituita dalla versione con canale SDI',
+  frase: (versione: number) =>
+    `Una fattura conservata come «emessa a mano» è poi passata dallo SDI: la versione ${versione} del pacchetto, con il canale SDI e le notifiche, sostituisce la precedente. Il pacchetto precedente resta conservato com'è. Apri il pacchetto per controllare la cronologia.`,
 }
 
 const TITOLO_ESCLUSIONE: Record<MotivoEsclusione, string> = {
@@ -324,6 +334,46 @@ export class AvvisiConservazioneService {
         title: testo.titolo,
         message: testo.frase(p),
         severity: testo.gravita,
+        relatedEntityId: p.id,
+        relatedEntityType: 'PacchettoConservazione',
+        actionUrl: `${URL_LISTA}/${p.id}`,
+      })
+    }
+    return righe.length + (await this.avvisiFatturaSostituita(tx, tenantId, ambiente, admin))
+  }
+
+  /**
+   * G10: un avviso per ogni pacchetto che sostituisce una fattura `VERSATA` o `CONSERVATA` marcata come sostituita
+   * (conservata come «emessa a mano» e poi passata dallo SDI). Separato dagli altri motivi perche' non e' un guasto e non
+   * deve nascondere l'esito della versione nuova: la deduplica e' sullo stesso evento `NOTIFICATO`, con il suo codice.
+   */
+  private async avvisiFatturaSostituita(
+    tx: Tx,
+    tenantId: string,
+    ambiente: string,
+    admin: readonly string[]
+  ): Promise<number> {
+    const righe = await tx.$queryRaw<{ id: string; versione: number }[]>`
+      SELECT p.id::text AS id, p.versione
+      FROM pacchetti_conservazione p
+      JOIN pacchetti_conservazione prec
+        ON prec.tenant_id = p.tenant_id AND prec.id = p.sostituisce_id AND prec.sostituito_il IS NOT NULL
+      WHERE p.tenant_id = ${tenantId}::uuid AND p.ambiente = ${ambiente}
+        AND p.tipo_documento = 'FATTURA' AND p.stato <> 'ANNULLATO'
+        AND NOT EXISTS (SELECT 1 FROM eventi_pacchetto_conservazione e
+                        WHERE e.tenant_id = p.tenant_id AND e.pacchetto_id = p.id
+                          AND e.tipo = 'NOTIFICATO' AND e.codice = 'FATTURA_SOSTITUITA_DA_SDI')
+      ORDER BY p.created_at, p.id
+      LIMIT ${LIMITE_PER_GIRO}::int`
+    for (const p of righe) {
+      await tx.$executeRaw`
+        INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, codice)
+        VALUES (${tenantId}::uuid, ${p.id}::uuid, 'NOTIFICATO', 'FATTURA_SOSTITUITA_DA_SDI')`
+      await this.notifica(tx, tenantId, admin, {
+        type: 'CONSERVAZIONE_VERSAMENTO_FALLITO',
+        title: TESTO_FATTURA_SOSTITUITA.titolo,
+        message: TESTO_FATTURA_SOSTITUITA.frase(p.versione),
+        severity: 'WARNING',
         relatedEntityId: p.id,
         relatedEntityType: 'PacchettoConservazione',
         actionUrl: `${URL_LISTA}/${p.id}`,
