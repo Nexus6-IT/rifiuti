@@ -3,7 +3,7 @@
  * La logica, testata in CI, sta in `application/fir/correggi-riferimenti-parti.ts`: qui solo
  * argomenti, connessione, rapporto e codice di uscita.
  *
- *   node dist/cli/correggi-riferimenti-parti-fir.js [--verifica | --applica] [--rapporto=<file.json>]
+ *   node dist/cli/correggi-riferimenti-parti-fir.js [--verifica | --applica --backup=<file>] [--rapporto=<file.json>]
  *
  * Di DEFAULT non scrive nulla (`--verifica`); scrive solo con `--applica`, esplicito. Il ruolo del
  * database e' `wasteflow_sistema` (DATABASE_URL): con un altro ruolo la CLI si rifiuta di partire.
@@ -20,6 +20,7 @@ import {
   Rapporto,
   correggiRiferimentiPartiFir,
   leggiArgomenti,
+  verificaFileBackup,
 } from '../application/fir/correggi-riferimenti-parti'
 
 const RUOLO_RICHIESTO = 'wasteflow_sistema'
@@ -32,7 +33,13 @@ async function main(): Promise<number> {
     console.error(e instanceof Error ? e.message : e)
     return 64
   }
-  const { applica, rapporto } = argomenti
+  const { applica, rapporto, backup } = argomenti
+  try {
+    if (applica && backup) verificaFileBackup(backup)
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e)
+    return 64
+  }
   const lettura = new PrismaClient()
   try {
     const [{ utente }] = await lettura.$queryRawUnsafe<Array<{ utente: string }>>(

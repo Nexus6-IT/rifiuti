@@ -3,6 +3,9 @@
  * `wasteflow_sistema` (il ruolo di produzione: vede tutte le aziende), la scrittura dentro il `TenantContext`.
  * La logica e' in `correggi-riferimenti-parti.ts`; la CLI in `scripts/` e' un involucro sottile.
  */
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { PrismaClient } from '@prisma/client'
 import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
 import { eDatabaseDiTestLocale } from '../../test-support/database-di-test'
@@ -34,7 +37,12 @@ import {
   creaDittaConRuolo,
   partitaIvaUnica,
 } from '../../test-support/anagrafiche-di-test'
-import { censisci, correggiRiferimentiPartiFir, leggiArgomenti } from './correggi-riferimenti-parti'
+import {
+  censisci,
+  correggiRiferimentiPartiFir,
+  leggiArgomenti,
+  verificaFileBackup,
+} from './correggi-riferimenti-parti'
 
 describe('correggi-riferimenti-parti - Postgres reale', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -276,16 +284,23 @@ describe('correggi-riferimenti-parti - Postgres reale', () => {
     }
     const prima = await riga(firs[1])
 
-    const r = await correggiRiferimentiPartiFir({
-      lettura: sistema,
-      scrittura: app,
-      applica: true,
-      // guasto forzato sulla seconda riga, DOPO l'azzeramento e prima del ricollegamento
-      provaInTransazione: async rg => {
-        if (rg.firId === firs[1])
+    // Guasto forzato sulla seconda riga, DOPO l'azzeramento e prima del ricollegamento: nessun
+    // aggancio nel codice di produzione, si intercetta il metodo del repository.
+    const originale = FIRPrismaRepository.prototype.collegaParteInTx
+    const spia = jest
+      .spyOn(FIRPrismaRepository.prototype, 'collegaParteInTx')
+      .mockImplementation(async function (this: FIRPrismaRepository, tx, input, verifica) {
+        if (input.firId === firs[1]) {
           throw Object.assign(new Error('guasto con dato 12345678903'), { code: 'GUASTO_PROVA' })
-      },
-    })
+        }
+        return await originale.call(this, tx, input, verifica)
+      })
+    let r: Awaited<ReturnType<typeof correggiRiferimentiPartiFir>>
+    try {
+      r = await correggiRiferimentiPartiFir({ lettura: sistema, scrittura: app, applica: true })
+    } finally {
+      spia.mockRestore()
+    }
 
     const per = (id: string) => r.righe.find(x => x.firId === id)
     expect(per(firs[0])?.esito).toBe('AZZERATO_E_RICOLLEGATO')
@@ -309,6 +324,39 @@ describe('correggi-riferimenti-parti - Postgres reale', () => {
     expect(dopo.righe.find(x => x.firId === firs[1])?.esito).toBe('AZZERATO_E_RICOLLEGATO')
   })
 
+  it('un FIR annullato dopo il censimento e prima del lock non si tocca (ricontrollo sotto lock)', async () => {
+    const az = await azienda()
+    const piva = partitaIvaUnica()
+    await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', { partitaIva: piva })
+    const id = await fir(az, { piva })
+    await owner.fIR.update({ where: { id }, data: { producerId: az.tenantId } })
+    const prima = await riga(id)
+
+    // Un lettore che, appena restituito il censimento, fa annullare il FIR all'ente.
+    const lettura = new Proxy(sistema, {
+      get(bersaglio, nome, ricevente) {
+        if (nome !== '$queryRawUnsafe') return Reflect.get(bersaglio, nome, ricevente)
+        return async (sql: string, ...argomenti: unknown[]) => {
+          const righe = await (bersaglio.$queryRawUnsafe as (...a: unknown[]) => Promise<unknown>)(
+            sql,
+            ...argomenti
+          )
+          if (sql.includes('UNION ALL')) {
+            await owner.fIR.update({ where: { id }, data: { rentriStatoFormulario: 'Annullato' } })
+          }
+          return righe
+        }
+      },
+    })
+    const r = await correggiRiferimentiPartiFir({ lettura, scrittura: app, applica: true })
+
+    expect(r.righe.find(x => x.firId === id)?.esito).toBe('SALTATO_ANNULLATO')
+    const dopo = await riga(id)
+    expect(dopo.producerId).toBe(az.tenantId)
+    expect(dopo.versione).toBe(prima.versione)
+    expect(await owner.activityLog.count({ where: { firId: id } })).toBe(0)
+  })
+
   it('con un ruolo che non vede le aziende (RLS) si ferma invece di dichiarare 0 sporchi', async () => {
     await expect(
       correggiRiferimentiPartiFir({ lettura: clientApp, applica: false })
@@ -317,14 +365,35 @@ describe('correggi-riferimenti-parti - Postgres reale', () => {
 
   describe('argomenti', () => {
     it('senza argomenti e in sola verifica', () => {
-      expect(leggiArgomenti([])).toEqual({ applica: false, rapporto: null })
-      expect(leggiArgomenti(['--verifica'])).toEqual({ applica: false, rapporto: null })
+      expect(leggiArgomenti([])).toEqual({ applica: false, rapporto: null, backup: null })
+      expect(leggiArgomenti(['--verifica'])).toEqual({
+        applica: false,
+        rapporto: null,
+        backup: null,
+      })
     })
     it('--applica e esplicito, il rapporto e opzionale', () => {
-      expect(leggiArgomenti(['--applica', '--rapporto=/tmp/r.json'])).toEqual({
+      expect(leggiArgomenti(['--applica', '--backup=/b.csv', '--rapporto=/tmp/r.json'])).toEqual({
         applica: true,
         rapporto: '/tmp/r.json',
+        backup: '/b.csv',
       })
+    })
+    it('--applica senza --backup=<file> e rifiutato', () => {
+      expect(() => leggiArgomenti(['--applica'])).toThrow(/--backup/)
+      expect(() => leggiArgomenti(['--applica', '--backup='])).toThrow()
+    })
+    it('il file di backup deve esistere, essere un file e non essere vuoto', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-'))
+      const pieno = path.join(dir, 'pieno.csv')
+      const vuoto = path.join(dir, 'vuoto.csv')
+      fs.writeFileSync(pieno, 'id,tenant_id\n1,2\n')
+      fs.writeFileSync(vuoto, '')
+      expect(() => verificaFileBackup(pieno)).not.toThrow()
+      expect(() => verificaFileBackup(vuoto)).toThrow(/vuoto/)
+      expect(() => verificaFileBackup(path.join(dir, 'manca.csv'))).toThrow(/non esiste/)
+      expect(() => verificaFileBackup(dir)).toThrow(/non e' un file/)
+      fs.rmSync(dir, { recursive: true, force: true })
     })
     it('rifiuta combinazioni e argomenti sconosciuti', () => {
       expect(() => leggiArgomenti(['--applica', '--verifica'])).toThrow()

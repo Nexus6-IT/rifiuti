@@ -27,15 +27,24 @@ Un errore su una riga annulla quella riga per intero (azzeramento compreso), la 
 
 L'immagine di produzione contiene solo `dist` e non ha `ts-node`: si lancia la CLI compilata, come quella della migrazione.
 
+**La password non va MAI sulla riga di comando** (resterebbe in `ps`, nella history e nei log). La connessione sta in un file env dedicato, creato una volta con permessi 600:
+
 ```bash
-# sul VPS, nella cartella dello stack, con il backend dello STESSO SHA del deploy
-docker compose -p <stack> run --rm \
-  -e DATABASE_URL='postgresql://wasteflow_sistema:<password>@<host-db>:5432/<db>?schema=public' \
-  -v /opt/<stack>/correzione:/rapporti \
-  backend node dist/cli/correggi-riferimenti-parti-fir.js --verifica --rapporto=/rapporti/verifica.json
+# /opt/<stack>/correzione.env  (chmod 600, proprietario root; contiene SOLO questa riga)
+DATABASE_URL=postgresql://wasteflow_sistema:<password da DB_SISTEMA_PASSWORD del .env dello stack>@<host-db>:5432/<db>?schema=public
 ```
 
-La password di `wasteflow_sistema` sta nel `.env` dello stack (`DB_SISTEMA_PASSWORD`), mai nella riga di comando visibile ad altri: usare un file env (`--env-file`) con permessi 600.
+Si carica nell'ambiente della shell e si passa al container per NOME (senza valore), cosi' non compare negli argomenti:
+
+```bash
+set -a; . /opt/<stack>/correzione.env; set +a
+docker compose -p <stack> run --rm -e DATABASE_URL \
+  -v /opt/<stack>/correzione:/rapporti \
+  backend node dist/cli/correggi-riferimenti-parti-fir.js --verifica --rapporto=/rapporti/verifica.json
+unset DATABASE_URL
+```
+
+Alternativa: un `.pgpass` (chmod 600) nel container o sul host per `wasteflow_sistema`, e una `DATABASE_URL` senza password. A fine intervento si cancella `correzione.env`.
 
 ## Procedura
 
@@ -48,8 +57,8 @@ La password di `wasteflow_sistema` sta nel `.env` dello stack (`DB_SISTEMA_PASSW
            WHERE id IN (<id FIR del rapporto di verifica, esclusi i SALTATO_ANNULLATO>))
      TO '/rapporti/firs-prima.csv' CSV HEADER
    ```
-   In alternativa un `pg_dump -Fc -t firs` dell'intero database prima dell'applica. Senza questo file l'applica non parte.
-4. **Applica**: stesso comando con `--applica --rapporto=/rapporti/applica.json`. Codice di uscita 0 se tutto bene, 1 se almeno una riga è in errore (esito `ERRORE`, col solo codice).
+   In alternativa un `pg_dump -Fc -t firs` dell'intero database prima dell'applica.
+4. **Applica**: stesso comando con `--applica --backup=/rapporti/firs-prima.csv --rapporto=/rapporti/applica.json`. La CLI **rifiuta `--applica` senza `--backup=<file>`** e se il file non esiste, non è un file o è vuoto (codice 64): è un freno contro la dimenticanza. Non può sapere se il file contiene le righe giuste: quel controllo è tuo (apri il CSV e confronta il numero di righe con il rapporto di verifica). Codice di uscita 0 se tutto bene, 1 se almeno una riga è in errore (esito `ERRORE`, col solo codice).
 5. **Controlli dopo**: rilanciare `--verifica` (le righe in `ERRORE` riappaiono; gli annullati restano) e il censimento C.2 (`docs`/report della pila 6, parte C): 0 righe tranne i soli annullati. Controllare a campione due FIR in dettaglio: la parte ricollegata mostra l'anagrafica, le altre mostrano «Collega all'anagrafica».
 6. Conservare i rapporti e il CSV del punto 3.
 

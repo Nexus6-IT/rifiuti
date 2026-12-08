@@ -305,6 +305,27 @@ describe('Collega parte FIR all anagrafica - Postgres reale, ruolo wasteflow_app
     expect((await riga(firId)).producerId).toBe(a.ruoloId)
   })
 
+  it('una bozza con firme (non modificabile) si collega', async () => {
+    const az = await azienda()
+    const piva = partitaIvaUnica()
+    const firId = await firSenzaRiferimenti(az, { pivaProduttore: piva, stato: 'DRAFT' })
+    await owner.fIRSignature.create({
+      data: {
+        firId,
+        tenantId: az.tenantId,
+        userId: az.userId,
+        role: 'PRODUTTORE',
+        signedAt: new Date(),
+        signatureValue: 'firma-di-prova',
+        certificateHash: 'a'.repeat(64),
+        documentHash: 'b'.repeat(64),
+      },
+    })
+    const a = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', { partitaIva: piva })
+    await collega(az, firId, 'PRODUTTORE', a.ruoloId)
+    expect((await riga(firId)).producerId).toBe(a.ruoloId)
+  })
+
   it('una bozza legata a RENTRI (non modificabile) si collega', async () => {
     const az = await azienda()
     const piva = partitaIvaUnica()

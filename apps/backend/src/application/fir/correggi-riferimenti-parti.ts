@@ -30,6 +30,7 @@
  * Linea di comando compilata: `node dist/cli/correggi-riferimenti-parti-fir.js` (v. il runbook in
  * `docs/operazioni/correzione-riferimenti-parti-fir.md`).
  */
+import * as fs from 'fs'
 import { PrismaClient } from '@prisma/client'
 import type { Prisma } from '@prisma/client'
 import { TenantContext } from '../../core/context/tenant-context'
@@ -172,13 +173,26 @@ const annullata = (r: RigaSporca): boolean =>
     rentriStatoFormulario: r.rentriStatoFormulario,
   })
 
-/** Azzera il riferimento sotto lock se e' ancora sporco. Vero se ha scritto. */
-async function azzeraInTx(tx: Prisma.TransactionClient, riga: RigaSporca): Promise<boolean> {
+/**
+ * Azzera il riferimento sotto lock se e' ancora sporco e il FIR non e' annullato: lo stato letto al
+ * censimento puo' essere gia' vecchio (`firAnnullato` si ricontrolla qui, sulla riga bloccata).
+ */
+async function azzeraInTx(
+  tx: Prisma.TransactionClient,
+  riga: RigaSporca
+): Promise<'SCRITTO' | 'GIA_CORRETTO' | 'ANNULLATO'> {
   const c = CONFIG[riga.ruolo]
   const [fir] = await tx.$queryRawUnsafe<
-    Array<{ rif: string | null; versione: number; sporco: boolean }>
+    Array<{
+      rif: string | null
+      versione: number
+      sporco: boolean
+      status: string
+      rentri_stato: string | null
+    }>
   >(
-    `SELECT f.${c.rif}::text AS rif, f.versione,
+    `SELECT f.${c.rif}::text AS rif, f.versione, f.status::text AS status,
+            f.rentri_stato_formulario::text AS rentri_stato,
             (f.${c.rif} IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM ${c.tabella} r WHERE r.id = f.${c.rif})
              AND (f.${c.rif} = f.tenant_id OR EXISTS (SELECT 1 FROM users u WHERE u.id = f.${c.rif}))) AS sporco
@@ -186,7 +200,17 @@ async function azzeraInTx(tx: Prisma.TransactionClient, riga: RigaSporca): Promi
     riga.firId,
     riga.tenantId
   )
-  if (!fir?.sporco) return false
+  if (!fir?.sporco) return 'GIA_CORRETTO'
+  if (
+    firAnnullato({
+      id: riga.firId,
+      firNumber: null,
+      status: fir.status,
+      rentriStatoFormulario: fir.rentri_stato,
+    })
+  ) {
+    return 'ANNULLATO'
+  }
   const [dopo] = await tx.$queryRawUnsafe<Array<{ versione: number }>>(
     `UPDATE firs SET ${c.rif} = NULL, versione = versione + 1, updated_at = now()
       WHERE id = $1::uuid AND tenant_id = $2::uuid RETURNING versione`,
@@ -208,7 +232,7 @@ async function azzeraInTx(tx: Prisma.TransactionClient, riga: RigaSporca): Promi
       },
     },
   })
-  return true
+  return 'SCRITTO'
 }
 
 export interface Dipendenze {
@@ -217,11 +241,6 @@ export interface Dipendenze {
   /** Scrive dentro `TenantContext.run`, come l'applicazione. Solo in applica. */
   scrittura?: PrismaService
   applica: boolean
-  /**
-   * Solo per i test: chiamata DENTRO la transazione di ogni riga, dopo l'azzeramento e prima del
-   * ricollegamento. Se lancia, la riga deve annullarsi per intero.
-   */
-  provaInTransazione?: (riga: RigaSporca) => Promise<void> | void
 }
 
 /** Codice sicuro di un errore: mai il messaggio, che potrebbe contenere dati. */
@@ -281,10 +300,13 @@ export async function correggiRiferimentiPartiFir(d: Dipendenze): Promise<Rappor
       const esito = await TenantContext.run({ tenantId: riga.tenantId }, () =>
         d.scrittura!.$transaction(
           async (tx): Promise<RigaRapporto> => {
-            if (!(await azzeraInTx(tx, riga))) {
+            const azzerata = await azzeraInTx(tx, riga)
+            if (azzerata === 'GIA_CORRETTO') {
               return { ...base, esito: 'GIA_CORRETTO', candidataId: null, candidate: 0 }
             }
-            if (d.provaInTransazione) await d.provaInTransazione(riga)
+            if (azzerata === 'ANNULLATO') {
+              return { ...base, esito: 'SALTATO_ANNULLATO', candidataId: null, candidate: 0 }
+            }
             const l = await repoScrittura!.leggiCandidatiInTx(
               tx,
               riga.tenantId,
@@ -359,17 +381,47 @@ export async function correggiRiferimentiPartiFir(d: Dipendenze): Promise<Rappor
   }
 }
 
-export function leggiArgomenti(argv: string[]): { applica: boolean; rapporto: string | null } {
+export interface ArgomentiCli {
+  applica: boolean
+  rapporto: string | null
+  /** File del backup delle righe che si toccano: obbligatorio con `--applica`. */
+  backup: string | null
+}
+
+export function leggiArgomenti(argv: string[]): ArgomentiCli {
   let applica = false
   let verifica = false
   let rapporto: string | null = null
+  let backup: string | null = null
   for (const a of argv) {
     if (a === '--applica') applica = true
     else if (a === '--verifica') verifica = true
     else if (a.startsWith('--rapporto=') && a.length > '--rapporto='.length) {
       rapporto = a.slice('--rapporto='.length)
+    } else if (a.startsWith('--backup=') && a.length > '--backup='.length) {
+      backup = a.slice('--backup='.length)
     } else throw new Error(`Argomento non riconosciuto: ${a}`)
   }
   if (applica && verifica) throw new Error('--verifica e --applica si escludono')
-  return { applica, rapporto }
+  if (applica && !backup) {
+    throw new Error(
+      '--applica richiede --backup=<file del backup delle righe che si toccano> (v. il runbook).'
+    )
+  }
+  return { applica, rapporto, backup }
+}
+
+/**
+ * Il backup deve esistere, essere un file e non essere vuoto. Non puo' sapere se contiene le righe
+ * giuste: quello e' il controllo umano del runbook. Impedisce pero' di partire "senza backup".
+ */
+export function verificaFileBackup(percorso: string): void {
+  let st: fs.Stats
+  try {
+    st = fs.statSync(percorso)
+  } catch {
+    throw new Error('Il file di backup indicato non esiste.')
+  }
+  if (!st.isFile()) throw new Error("Il percorso del backup non e' un file.")
+  if (st.size === 0) throw new Error('Il file di backup e vuoto.')
 }
