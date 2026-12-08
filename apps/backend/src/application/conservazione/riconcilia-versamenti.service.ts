@@ -2,7 +2,7 @@
 // `ConservazioneRiconciliazioneJob` azienda per azienda (ogni 15 minuti); i test la chiamano direttamente.
 //
 // Un giro fa, in quest'ordine:
-//   1. FIR superati (B5 di C6): un pacchetto FIR `DA_VERSARE` (o `RIFIUTATO`, se superato da un altro xFIR) che ha un pacchetto PIU' RECENTE dello stesso formulario
+//   1. FIR superati (B5 di C6): un pacchetto FIR `DA_VERSARE` (o `RIFIUTATO`/`ERRORE_VERSAMENTO`, se superato da un altro xFIR) che ha un pacchetto PIU' RECENTE dello stesso formulario
 //      e dello stesso ambiente (in qualunque stato tranne `ANNULLATO`) non si versa mai (C6 lo salta alla prenotazione):
 //      qui passa a `ANNULLATO` con motivo `SORGENTE_SUPERATA` ed evento. Non chiama il conservatore e non dipende dalla
 //      configurazione.
@@ -62,9 +62,9 @@ const LUNGHEZZA_MASSIMA_ID_VERSAMENTO = 200
 const LUNGHEZZA_MASSIMA_ELENCO = 480
 
 export interface EsitoRiconciliazione {
-  /** FIR `DA_VERSARE` o `RIFIUTATO` annullati perche' superati da un pacchetto piu' recente. */
+  /** FIR `DA_VERSARE`, `RIFIUTATO` o `ERRORE_VERSAMENTO` annullati perche' superati da un pacchetto piu' recente. */
   superati: number
-  /** `RIFIUTATO` annullati perche' il tipo di documento non e' piu' attivo (`TIPO_DISATTIVATO`). */
+  /** `RIFIUTATO` o `ERRORE_VERSAMENTO` annullati perche' il tipo di documento non e' piu' attivo (`TIPO_DISATTIVATO`). */
   disattivati: number
   /** `VERSATO` ancora in elaborazione presso il conservatore. */
   ancoraInElaborazione: number
@@ -225,15 +225,17 @@ export class RiconciliaVersamentiService {
           WITH superati AS (
             SELECT p.id, p.stato::text AS stato_da
             FROM pacchetti_conservazione p
-            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('DA_VERSARE', 'RIFIUTATO')
+            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('DA_VERSARE', 'RIFIUTATO', 'ERRORE_VERSAMENTO')
               AND p.tipo_documento = 'FIR'
+              -- Una manomissione (ultimo errore SORGENTE_ALTERATA) non si chiude in automatico: la chiude un ADMIN.
+              AND p.ultimo_errore_codice IS DISTINCT FROM 'SORGENTE_ALTERATA'
               AND EXISTS (
                 SELECT 1 FROM pacchetti_conservazione n
                 WHERE n.tenant_id = p.tenant_id AND n.tipo_documento = 'FIR' AND n.id <> p.id
                   AND n.ambiente = p.ambiente AND n.stato <> 'ANNULLATO'
                   AND (n.created_at, n.id) > (p.created_at, p.id)
                   AND starts_with(n.chiave_naturale, regexp_replace(p.chiave_naturale, '[^:]*$', ''))
-                  -- Un RIFIUTATO e' superato solo da un altro xFIR (chiave diversa): la sua versione successiva
+                  -- Un RIFIUTATO o ERRORE_VERSAMENTO e' superato solo da un altro xFIR (chiave diversa): la sua versione successiva
                   -- (Riprova, stessa chiave) lo ha gia' sostituito e lo lascia com'e'.
                   AND (p.stato = 'DA_VERSARE' OR n.chiave_naturale <> p.chiave_naturale))
             ORDER BY p.created_at, p.id
@@ -255,7 +257,7 @@ export class RiconciliaVersamentiService {
   }
 
   /**
-   * `RIFIUTATO` di un tipo non piu' attivo -> `ANNULLATO` `TIPO_DISATTIVATO` (nell'ambiente corrente): un rifiutato che
+   * `RIFIUTATO` o `ERRORE_VERSAMENTO` di un tipo non piu' attivo -> `ANNULLATO` `TIPO_DISATTIVATO` (nell'ambiente corrente): un pacchetto chiuso che
    * nessuno puo' piu' riprovare (`TIPO_NON_ATTIVO`) non resta un problema aperto per sempre. Estensione di D5.
    */
   private async annullaTipiDisattivati(
@@ -269,9 +271,10 @@ export class RiconciliaVersamentiService {
       async () =>
         await this.prisma.$executeRaw`
           WITH disattivati AS (
-            SELECT p.id
+            SELECT p.id, p.stato::text AS stato_da
             FROM pacchetti_conservazione p
-            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato = 'RIFIUTATO' AND p.ambiente = ${ambiente}
+            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('RIFIUTATO', 'ERRORE_VERSAMENTO') AND p.ambiente = ${ambiente}
+              AND p.ultimo_errore_codice IS DISTINCT FROM 'SORGENTE_ALTERATA'
               AND NOT (p.tipo_documento::text = ANY(${[...tipiAttivi]}::text[]))
             ORDER BY p.created_at, p.id
             FOR UPDATE OF p SKIP LOCKED),
@@ -280,12 +283,13 @@ export class RiconciliaVersamentiService {
             SET stato = 'ANNULLATO', motivo_annullamento = 'TIPO_DISATTIVATO', prossimo_tentativo_il = NULL,
                 versione_riga = p.versione_riga + 1, updated_at = ${ora}::timestamptz
             FROM disattivati
-            WHERE p.id = disattivati.id AND p.tenant_id = ${tenantId}::uuid AND p.stato = 'RIFIUTATO'
-            RETURNING p.id)
+            WHERE p.id = disattivati.id AND p.tenant_id = ${tenantId}::uuid AND p.stato::text = disattivati.stato_da
+            RETURNING p.id, disattivati.stato_da)
           INSERT INTO eventi_pacchetto_conservazione
             (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio)
-          SELECT ${tenantId}::uuid, id, 'ANNULLATO', 'RIFIUTATO', 'ANNULLATO', 'TIPO_DISATTIVATO',
-                 'Il tipo di documento non e piu attivo: il pacchetto rifiutato non si riprova'
+          SELECT ${tenantId}::uuid, id, 'ANNULLATO', stato_da::stato_pacchetto_conservazione, 'ANNULLATO',
+                 'TIPO_DISATTIVATO',
+                 'Il tipo di documento non e piu attivo: il pacchetto chiuso non si riprova'
           FROM annullati`
     )
   }

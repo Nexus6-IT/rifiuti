@@ -896,11 +896,12 @@ describe('Conservazione, schema — Postgres reale', () => {
             `UPDATE pacchetti_conservazione SET ${set} WHERE id = $1::uuid`,
             id
           )
-        // Da RIFIUTATO valgono anche SORGENTE_SUPERATA e TIPO_DISATTIVATO (riconciliazione, estensione di D5).
-        const ammessi: readonly string[] =
-          da === 'RIFIUTATO'
-            ? ['SORGENTE_ALTERATA', 'SORGENTE_SUPERATA', 'TIPO_DISATTIVATO']
-            : ['SORGENTE_ALTERATA']
+        // Da RIFIUTATO e da ERRORE_VERSAMENTO (migration 20261209100000) valgono anche SORGENTE_SUPERATA e TIPO_DISATTIVATO (riconciliazione, estensione di D5).
+        const ammessi: readonly string[] = [
+          'SORGENTE_ALTERATA',
+          'SORGENTE_SUPERATA',
+          'TIPO_DISATTIVATO',
+        ]
         for (const motivo of MOTIVI_ANNULLAMENTO.filter(m => !ammessi.includes(m))) {
           const e = await nuovoPacchetto(t, da)
           expect([
@@ -938,7 +939,7 @@ describe('Conservazione, schema — Postgres reale', () => {
     )
 
     it.each(['SORGENTE_SUPERATA', 'TIPO_DISATTIVATO'])(
-      'RIFIUTATO -> ANNULLATO con %s e` ammesso; da ERRORE_VERSAMENTO no',
+      'RIFIUTATO e ERRORE_VERSAMENTO -> ANNULLATO con %s e` ammesso',
       async motivo => {
         const t = await azienda()
         const r = await nuovoPacchetto(t, 'RIFIUTATO')
@@ -950,14 +951,54 @@ describe('Conservazione, schema — Postgres reale', () => {
           (await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: r.id } })).stato
         ).toBe('ANNULLATO')
         const e = await nuovoPacchetto(t, 'ERRORE_VERSAMENTO')
+        await owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = '${motivo}' WHERE id = $1::uuid`,
+          e.id
+        )
+        expect(
+          (await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: e.id } })).stato
+        ).toBe('ANNULLATO')
+      }
+    )
+
+    it.each(['SORGENTE_SUPERATA', 'TIPO_DISATTIVATO'])(
+      'B-b: ERRORE_VERSAMENTO con ultimo errore SORGENTE_ALTERATA non passa ad ANNULLATO con %s (solo con SORGENTE_ALTERATA, da un ADMIN)',
+      async motivo => {
+        const t = await azienda()
+        const e = await nuovoPacchetto(t, 'ERRORE_VERSAMENTO')
+        // ultimo errore = SORGENTE_ALTERATA: si scrive con la transizione verso ERRORE (stato terminale: non si ritocca dopo)
+        const manomesso = await nuovoPacchetto(t, 'DA_VERSARE', {
+          chiaveNaturale: `REGISTRO:esportazione:bb-${motivo}`,
+        })
+        for (let i = 1; i <= manomesso.numeroDocumenti; i++)
+          await owner.documentoPacchettoConservazione.create({
+            data: documento(t, manomesso.id, { ordine: i, nomeFile: `d${i}.xml` }),
+          })
+        await owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = 'IN_VERSAMENTO', prenotato_il = now() WHERE id = $1::uuid`,
+          manomesso.id
+        )
+        await owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = 'ERRORE_VERSAMENTO', ultimo_errore_codice = 'SORGENTE_ALTERATA' WHERE id = $1::uuid`,
+          manomesso.id
+        )
         expect(
           await errore(
             owner.$executeRawUnsafe(
               `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = '${motivo}' WHERE id = $1::uuid`,
-              e.id
+              manomesso.id
             )
           )
-        ).toMatch(/ERRORE_VERSAMENTO si annulla solo/)
+        ).toMatch(/SORGENTE_ALTERATA/)
+        // con un altro codice e` ammesso; con SORGENTE_ALTERATA come motivo (ADMIN) anche per il manomesso
+        await owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = '${motivo}' WHERE id = $1::uuid`,
+          e.id
+        )
+        await owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_ALTERATA' WHERE id = $1::uuid`,
+          manomesso.id
+        )
       }
     )
 
