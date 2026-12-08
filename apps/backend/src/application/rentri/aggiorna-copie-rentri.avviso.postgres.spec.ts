@@ -25,7 +25,11 @@ import {
   creaPrismaServiceApplicativo,
 } from '../../infrastructure/persistence/prisma.service'
 import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
-import { AvvisoCopieRentri, VistaSenzaFirLocaleInMemoria } from './aggiorna-copie-rentri.avviso'
+import {
+  AvvisoCopieRentri,
+  VistaSenzaFirLocaleInMemoria,
+  VistaSenzaFirLocaleNonDisponibile,
+} from './aggiorna-copie-rentri.avviso'
 
 describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -258,5 +262,57 @@ describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app
       throw new Error('Redis giu')
     }
     expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(0)
+  })
+
+  it('se il commit fallisce la firma non si salva e il giro dopo avvisa', async () => {
+    const a = await azienda()
+    await digitale(a, 'PRODUTTORE')
+    const vista = new VistaSenzaFirLocaleInMemoria()
+    await vista.salva(a.t, [])
+    const dbCheFallisce = {
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+        await app.$transaction(async tx => {
+          await fn(tx)
+          throw new Error('commit fallito') // annulla tutto: come un commit che non riesce
+        })
+      },
+    }
+    const rotto = new AvvisoCopieRentri(dbCheFallisce as never, vista, logger as never)
+    await expect(nelTenant(a.t, () => rotto.valuta(a.t))).rejects.toThrow('commit fallito')
+    expect(await notifiche(a.t)).toHaveLength(0)
+    expect(await vista.leggiFirma(a.t)).toBeNull()
+    const buono = new AvvisoCopieRentri(app, vista, logger as never)
+    expect(await nelTenant(a.t, () => buono.valuta(a.t))).toBe(1)
+    expect(await vista.leggiFirma(a.t)).toBe('copie-rentri:1.0.0')
+  })
+
+  it('digitali non disponibili: avvisa con le sole cartacee, senza leggere la vista', async () => {
+    const a = await azienda()
+    await digitale(a, 'PRODUTTORE') // non deve contare
+    await cartacea(a, a.fir)
+    await cartacea(a, null)
+    const servizio = new AvvisoCopieRentri(
+      app,
+      new VistaSenzaFirLocaleNonDisponibile(),
+      logger as never
+    )
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t, { digitaliNonDisponibili: true }))).toBe(
+      1
+    )
+    const [n] = await notifiche(a.t)
+    expect(n.message).toContain('copie digitali non disponibili')
+    expect(n.message).toContain('1 copia cartacea')
+    expect(n.message).toContain('1 copia senza FIR')
+    expect(n.relatedEntityType).toBe('copie-rentri:?.1.1')
+    // stessi conteggi: nessun doppione; poi le digitali tornano e la firma cambia
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t, { digitaliNonDisponibili: true }))).toBe(
+      0
+    )
+    expect(await notifiche(a.t)).toHaveLength(1)
+    const vista = new VistaSenzaFirLocaleInMemoria()
+    await vista.salva(a.t, [])
+    expect(
+      await nelTenant(a.t, () => new AvvisoCopieRentri(app, vista, logger as never).valuta(a.t))
+    ).toBe(1)
   })
 })

@@ -1,5 +1,6 @@
 import Redis from 'ioredis'
 import {
+  chiaveGiriIncompleti,
   TTL_FIRMA_AVVISO_S,
   chiaveFirmaAvviso,
   TTL_VISTA_SENZA_FIR_S,
@@ -23,7 +24,11 @@ describe('VistaSenzaFirLocaleRedis su Redis reale', () => {
   })
 
   afterAll(async () => {
-    await redis.del(chiaveVistaSenzaFirLocale(TENANT), chiaveFirmaAvviso(TENANT))
+    await redis.del(
+      chiaveVistaSenzaFirLocale(TENANT),
+      chiaveFirmaAvviso(TENANT),
+      chiaveGiriIncompleti(TENANT)
+    )
     await redis.quit()
   })
 
@@ -46,6 +51,15 @@ describe('VistaSenzaFirLocaleRedis su Redis reale', () => {
     const ttl = await redis.ttl(chiaveFirmaAvviso(TENANT))
     expect(ttl).toBeGreaterThan(30 * 24 * 3600)
     expect(ttl).toBeLessThanOrEqual(TTL_FIRMA_AVVISO_S)
+  })
+
+  it('il contatore dei giri incompleti conta, scade da solo e si azzera', async () => {
+    await vista.azzeraGiriIncompleti(TENANT)
+    expect(await vista.incrementaGiriIncompleti(TENANT)).toBe(1)
+    expect(await vista.incrementaGiriIncompleti(TENANT)).toBe(2)
+    expect(await redis.ttl(chiaveGiriIncompleti(TENANT))).toBeGreaterThan(0)
+    await vista.azzeraGiriIncompleti(TENANT)
+    expect(await vista.incrementaGiriIncompleti(TENANT)).toBe(1)
   })
 
   it('con Redis irraggiungibile la vista lancia (nessuna memoria locale al suo posto)', async () => {

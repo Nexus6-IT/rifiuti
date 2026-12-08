@@ -6,6 +6,9 @@ import {
   chiaveFirmaAvviso,
   TTL_FIRMA_AVVISO_S,
   firmaConteggi,
+  AvvisoCopieRentri,
+  SOGLIA_GIRI_DIGITALI_INCOMPLETI,
+  chiaveGiriIncompleti,
   VistaSenzaFirLocaleNonDisponibile,
   TTL_VISTA_SENZA_FIR_S,
 } from './aggiorna-copie-rentri.avviso'
@@ -120,6 +123,130 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
     })
   })
 
+  describe('conteggio dei giri digitali incompleti', () => {
+    it('in memoria: incrementa, azzera, per azienda', async () => {
+      const v = new VistaSenzaFirLocaleInMemoria()
+      expect(await v.incrementaGiriIncompleti(TENANT)).toBe(1)
+      expect(await v.incrementaGiriIncompleti(TENANT)).toBe(2)
+      expect(await v.incrementaGiriIncompleti('altra')).toBe(1)
+      await v.azzeraGiriIncompleti(TENANT)
+      expect(await v.incrementaGiriIncompleti(TENANT)).toBe(1)
+    })
+
+    it('su Redis: INCR con scadenza, DEL all azzeramento', async () => {
+      const cliente = {
+        incr: jest.fn().mockResolvedValue(3),
+        expire: jest.fn().mockResolvedValue(1),
+        del: jest.fn().mockResolvedValue(1),
+      }
+      const v = new VistaSenzaFirLocaleRedis(() => cliente as any)
+      expect(await v.incrementaGiriIncompleti(TENANT)).toBe(3)
+      expect(cliente.incr).toHaveBeenCalledWith(chiaveGiriIncompleti(TENANT))
+      expect(cliente.expire).toHaveBeenCalledWith(chiaveGiriIncompleti(TENANT), expect.any(Number))
+      await v.azzeraGiriIncompleti(TENANT)
+      expect(cliente.del).toHaveBeenCalledWith(chiaveGiriIncompleti(TENANT))
+    })
+
+    it('la soglia e di 4 giri (24 ore con il giro ogni 6)', () => {
+      expect(SOGLIA_GIRI_DIGITALI_INCOMPLETI).toBe(4)
+    })
+
+    it('segnaGiro del use case: giro completo azzera, incompleto conta; un guasto di Redis vale 0', async () => {
+      const vista = new VistaSenzaFirLocaleInMemoria()
+      const uc = new AggiornaCopieRentriUseCase(
+        {} as any,
+        {} as any,
+        new CopieRentriInMemoria(),
+        prisma,
+        logger,
+        vista
+      )
+      expect(await uc.segnaGiro(TENANT, false)).toBe(1)
+      expect(await uc.segnaGiro(TENANT, false)).toBe(2)
+      expect(await uc.segnaGiro(TENANT, true)).toBe(0)
+      expect(await uc.segnaGiro(TENANT, false)).toBe(1)
+      const rotto = new AggiornaCopieRentriUseCase(
+        {} as any,
+        {} as any,
+        new CopieRentriInMemoria(),
+        prisma,
+        logger,
+        new VistaSenzaFirLocaleNonDisponibile()
+      )
+      expect(await rotto.segnaGiro(TENANT, false)).toBe(0)
+    })
+  })
+
+  describe('avviso: nessuna chiamata a Redis dentro la transazione del database', () => {
+    it('legge prima, scrive la firma solo dopo il commit', async () => {
+      const eventi: string[] = []
+      const vista = {
+        leggi: jest.fn(async () => (eventi.push('leggi'), [])),
+        leggiFirma: jest.fn(async () => (eventi.push('leggiFirma'), null)),
+        salvaFirma: jest.fn(async () => void eventi.push('salvaFirma')),
+        salva: jest.fn(),
+      }
+      const tx = {
+        $executeRaw: jest.fn(async () => void eventi.push('lock')),
+        firCopiaRentri: { count: jest.fn().mockResolvedValue(1) },
+        firCopiaCartaceaRentri: { count: jest.fn().mockResolvedValue(0) },
+        notification: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          createMany: jest.fn(async () => void eventi.push('createMany')),
+          updateMany: jest.fn(),
+        },
+        user: { findMany: jest.fn().mockResolvedValue([{ id: 'u1' }]) },
+      }
+      const db = {
+        $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => {
+          eventi.push('tx-inizio')
+          const r = await fn(tx)
+          eventi.push('commit')
+          return r
+        }),
+      }
+      const a = new AvvisoCopieRentri(db as any, vista as any, logger)
+      expect(await a.valuta(TENANT)).toBe(1)
+      expect(eventi).toEqual([
+        'leggi',
+        'leggiFirma',
+        'tx-inizio',
+        'lock',
+        'createMany',
+        'commit',
+        'salvaFirma',
+      ])
+    })
+
+    it('se il commit fallisce la firma non si salva', async () => {
+      const vista = {
+        leggi: jest.fn().mockResolvedValue([]),
+        leggiFirma: jest.fn().mockResolvedValue(null),
+        salvaFirma: jest.fn(),
+      }
+      const tx = {
+        $executeRaw: jest.fn(),
+        firCopiaRentri: { count: jest.fn().mockResolvedValue(1) },
+        firCopiaCartaceaRentri: { count: jest.fn().mockResolvedValue(0) },
+        notification: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          createMany: jest.fn(),
+          updateMany: jest.fn(),
+        },
+        user: { findMany: jest.fn().mockResolvedValue([{ id: 'u1' }]) },
+      }
+      const db = {
+        $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => {
+          await fn(tx)
+          throw new Error('commit fallito')
+        }),
+      }
+      const a = new AvvisoCopieRentri(db as any, vista as any, logger)
+      await expect(a.valuta(TENANT)).rejects.toThrow('commit fallito')
+      expect(vista.salvaFirma).not.toHaveBeenCalled()
+    })
+  })
+
   describe('Redis non disponibile: mai una memoria locale che diverge', () => {
     it('la vista senza Redis non salva e non legge: lancia', async () => {
       const v = new VistaSenzaFirLocaleNonDisponibile()
@@ -211,7 +338,7 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
       ])
       expect(await uc.senzaFirLocale(TENANT)).toHaveLength(1)
       expect(avvisi.valuta).toHaveBeenCalledTimes(1)
-      expect(avvisi.valuta).toHaveBeenCalledWith(TENANT)
+      expect(avvisi.valuta).toHaveBeenCalledWith(TENANT, undefined)
     })
 
     it('la vista e sostituita a ogni giro: l orfana scomparsa non resta', async () => {
@@ -329,7 +456,7 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
       expect((await uc.execute(TENANT, { avvisa: false })).completo).toBe(true)
       expect(avvisi.valuta).not.toHaveBeenCalled()
       await uc.avvisa(TENANT)
-      expect(avvisi.valuta).toHaveBeenCalledWith(TENANT)
+      expect(avvisi.valuta).toHaveBeenCalledWith(TENANT, undefined)
     })
 
     it('un giro completo chiede l avviso; con il numero FIR no', async () => {
@@ -337,7 +464,7 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
       await uc.execute(TENANT, { numeroFir: NUMERO })
       expect(avvisi.valuta).not.toHaveBeenCalled()
       await uc.execute(TENANT)
-      expect(avvisi.valuta).toHaveBeenCalledWith(TENANT)
+      expect(avvisi.valuta).toHaveBeenCalledWith(TENANT, undefined)
     })
 
     it('un guasto dell avviso non fa fallire il giro', async () => {

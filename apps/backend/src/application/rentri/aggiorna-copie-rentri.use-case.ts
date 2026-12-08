@@ -107,14 +107,34 @@ export class AggiornaCopieRentriUseCase {
    * Valuta l'avviso agli ADMIN (una notifica per cambio dei conteggi). Il job lo chiama UNA volta dopo i due giri
    * (digitali e cartacee) con `avvisa: false` sui due `execute`. Non lancia mai.
    */
-  async avvisa(tenantId: string): Promise<void> {
+  async avvisa(tenantId: string, opzioni?: { digitaliNonDisponibili?: boolean }): Promise<void> {
     try {
-      await TenantContext.run({ tenantId }, () => this.avvisi.valuta(tenantId))
+      await TenantContext.run({ tenantId }, () => this.avvisi.valuta(tenantId, opzioni))
     } catch (errore) {
       this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
         tenantId,
         errore: errore instanceof Error ? errore.message : String(errore),
       })
+    }
+  }
+
+  /**
+   * Il job registra l'esito del giro digitale: completo azzera il contatore dei giri incompleti di fila, incompleto
+   * lo aumenta. Restituisce i giri incompleti di fila (0 se completo o se Redis non risponde: nessuna scorciatoia).
+   */
+  async segnaGiro(tenantId: string, completo: boolean): Promise<number> {
+    try {
+      if (completo) {
+        await this.vista.azzeraGiriIncompleti(tenantId)
+        return 0
+      }
+      return await this.vista.incrementaGiriIncompleti(tenantId)
+    } catch (errore) {
+      this.logger.warn('Contatore dei giri digitali incompleti non aggiornato', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+      return 0
     }
   }
 

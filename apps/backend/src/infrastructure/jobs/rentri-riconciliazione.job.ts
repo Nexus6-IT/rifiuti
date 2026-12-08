@@ -8,6 +8,7 @@ import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 import { TenantContext } from '../../core/context/tenant-context'
 import { RiconciliaStatoRentriUseCase } from '../../application/rentri/riconcilia-stato-rentri.use-case'
 import { AggiornaCopieRentriUseCase } from '../../application/rentri/aggiorna-copie-rentri.use-case'
+import { SOGLIA_GIRI_DIGITALI_INCOMPLETI } from '../../application/rentri/aggiorna-copie-rentri.avviso'
 import { AggiornaCopieCartaceeRentriUseCase } from '../../application/rentri/aggiorna-copie-cartacee-rentri.use-case'
 import { RentriCredentialResolver } from '../rentri/rentri-credential.resolver'
 import { EsitoGiroRentri } from './esito-giro-rentri'
@@ -150,18 +151,25 @@ export class RentriRiconciliazioneJob {
    * non sarebbero affidabili e la firma dell'ultimo avviso resta com'era. Nessuna conferma automatica.
    */
   private async aggiornaCopieEAvvisa(tenantId: string): Promise<void> {
-    let completo = true
-    let eseguiti = 0
+    let digitaliComplete = true
+    let incompletiDiFila = 0
     if (this.aggiornaCopie) {
-      eseguiti++
-      completo = (await this.segnalaCopieDaConfermare(tenantId)) && completo
+      digitaliComplete = await this.segnalaCopieDaConfermare(tenantId)
+      incompletiDiFila = await this.aggiornaCopie.segnaGiro(tenantId, digitaliComplete)
     }
+    let cartaceeComplete = true
     if (this.aggiornaCopieCartacee) {
-      eseguiti++
-      completo = (await this.segnalaCopieCartaceeDaConfermare(tenantId)) && completo
+      cartaceeComplete = await this.segnalaCopieCartaceeDaConfermare(tenantId)
     }
-    if (eseguiti === 0 || !completo) return
-    await (this.aggiornaCopie ?? this.aggiornaCopieCartacee)!.avvisa(tenantId)
+    if (!this.aggiornaCopie && !this.aggiornaCopieCartacee) return
+    if (!cartaceeComplete) return
+    const avvisante = (this.aggiornaCopie ?? this.aggiornaCopieCartacee)!
+    if (digitaliComplete) {
+      await avvisante.avvisa(tenantId)
+    } else if (incompletiDiFila >= SOGLIA_GIRI_DIGITALI_INCOMPLETI) {
+      // L'ente non completa il giro digitale da molte ore: non si lasciano senza avviso anche le cartacee.
+      await avvisante.avvisa(tenantId, { digitaliNonDisponibili: true })
+    }
   }
 
   /**

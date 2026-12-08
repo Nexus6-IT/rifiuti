@@ -210,7 +210,7 @@ describe('RentriRiconciliazioneJob', () => {
         mockLogger,
         mockResolver,
         mockModuli as any,
-        { execute, avvisa: jest.fn() } as any
+        { execute, avvisa: jest.fn(), segnaGiro: jest.fn().mockResolvedValue(0) } as any
       )
     }
     const statoOk = { controllati: 0, corretti: 0, segnalati: 0, nessunaDivergenza: 0 }
@@ -262,7 +262,7 @@ describe('RentriRiconciliazioneJob', () => {
         mockLogger,
         mockResolver,
         mockModuli as any,
-        { execute: digitali, avvisa: jest.fn() } as any,
+        { execute: digitali, avvisa: jest.fn(), segnaGiro: jest.fn().mockResolvedValue(0) } as any,
         { execute: cartacee, avvisa: jest.fn() } as any
       )
       const esito = await j.riconcilia()
@@ -275,11 +275,16 @@ describe('RentriRiconciliazioneJob', () => {
     })
 
     describe('un solo avviso per azienda e giro', () => {
+      const segna = jest.fn()
+      let incompleti = 0
       function costruisci(
         digitali: Record<string, unknown> | Error,
         cartacee: Record<string, unknown> | Error
       ) {
         const avvisaD = jest.fn().mockResolvedValue(undefined)
+        segna.mockImplementation(async (_t: string, completo: boolean) =>
+          completo ? 0 : ++incompleti
+        )
         const avvisaC = jest.fn().mockResolvedValue(undefined)
         const esegui = (r: Record<string, unknown> | Error) =>
           r instanceof Error ? jest.fn().mockRejectedValue(r) : jest.fn().mockResolvedValue(r)
@@ -289,7 +294,7 @@ describe('RentriRiconciliazioneJob', () => {
           mockLogger,
           mockResolver,
           mockModuli as any,
-          { execute: esegui(digitali), avvisa: avvisaD } as any,
+          { execute: esegui(digitali), avvisa: avvisaD, segnaGiro: segna } as any,
           { execute: esegui(cartacee), avvisa: avvisaC } as any
         )
         return { j, avvisaD, avvisaC }
@@ -303,6 +308,7 @@ describe('RentriRiconciliazioneJob', () => {
       }
 
       beforeEach(() => {
+        incompleti = 0
         mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }])
         mockRiconciliaStatoRentri.execute.mockResolvedValue(statoOk)
       })
@@ -315,7 +321,26 @@ describe('RentriRiconciliazioneJob', () => {
         expect(avvisaC).not.toHaveBeenCalled()
       })
 
+      it('digitali incompleti per 4 giri di fila: valuta le cartacee da sole, con le digitali «non disponibili»', async () => {
+        mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }])
+        const { j, avvisaD } = costruisci({ ...ok, completo: false }, ok)
+        for (let giro = 1; giro <= 3; giro++) await j.riconcilia()
+        expect(avvisaD).not.toHaveBeenCalled()
+        await j.riconcilia()
+        expect(avvisaD).toHaveBeenCalledTimes(1)
+        expect(avvisaD).toHaveBeenCalledWith('t1', { digitaliNonDisponibili: true })
+      })
+
+      it('con le cartacee incomplete non valuta nemmeno dopo 4 giri digitali incompleti', async () => {
+        mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }])
+        incompleti = 10
+        const { j, avvisaD } = costruisci({ ...ok, completo: false }, { ...ok, completo: false })
+        await j.riconcilia()
+        expect(avvisaD).not.toHaveBeenCalled()
+      })
+
       it('se un giro e parziale non valuta', async () => {
+        incompleti = 0
         const { j, avvisaD } = costruisci(ok, { ...ok, completo: false })
         await j.riconcilia()
         expect(avvisaD).not.toHaveBeenCalled()

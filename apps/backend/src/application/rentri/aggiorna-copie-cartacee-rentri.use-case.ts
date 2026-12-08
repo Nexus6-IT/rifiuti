@@ -82,9 +82,9 @@ export class AggiornaCopieCartaceeRentriUseCase {
   }
 
   /** Valuta l'avviso agli ADMIN; il job lo chiama una volta dopo i due giri. Non lancia mai. */
-  async avvisa(tenantId: string): Promise<void> {
+  async avvisa(tenantId: string, opzioni?: { digitaliNonDisponibili?: boolean }): Promise<void> {
     try {
-      await TenantContext.run({ tenantId }, () => this.avvisi.valuta(tenantId))
+      await TenantContext.run({ tenantId }, () => this.avvisi.valuta(tenantId, opzioni))
     } catch (errore) {
       this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
         tenantId,
