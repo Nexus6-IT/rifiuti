@@ -91,6 +91,9 @@ export class SorgenteFir implements Sorgente {
     // MANUALE): i byte sono quelli dell'ente in entrambi i casi, e un xFIR finale scaricato a mano ferma i ritentativi
     // automatici (`haVersioneConStato`), quindi escluderlo lascerebbe il formulario fuori dalla conservazione.
     // Conta lo stato del formulario ALLA versione (`x.stato_formulario`), non solo quello attuale del FIR.
+    // Una riga SUPERATA da un riscarico (stesso hash, `riscarico` piu' alto) non e' candidata: i suoi byte non
+    // coincidono piu' con l'hash. Il riscarico conta solo fra righe dello stesso hash: un hash diverso e piu' recente
+    // (l'ente ha cambiato l'xFIR) resta la versione vincente come prima.
     const finali = [...STATI_FORMULARIO_FINALI]
     const righe = await tx.$queryRaw<RigaElenco[]>`
       SELECT DISTINCT ON (x.fir_id) x.id::text AS xfir_id, x.fir_id::text AS fir_id
@@ -100,6 +103,10 @@ export class SorgenteFir implements Sorgente {
         AND f.rentri_stato_formulario::text = ANY(${finali}::text[])
         AND x.stato_formulario = ANY(${finali}::text[])
         AND x.created_at >= (${giorno(ctx.dataInizio)}::date)::timestamp AT TIME ZONE 'Europe/Rome'
+        AND NOT EXISTS (
+          SELECT 1 FROM fir_xfir_rentri y
+          WHERE y.tenant_id = x.tenant_id AND y.fir_id = x.fir_id AND y.sha256 = x.sha256
+            AND y.riscarico > x.riscarico)
       ORDER BY x.fir_id, x.scaricato_il DESC, x.created_at DESC, x.id DESC`
     // Formulari in stato finale (dalla data di inizio) senza nessun xFIR versabile: un buco da segnalare.
     const [senza] = await tx.$queryRaw<{ n: number }[]>`

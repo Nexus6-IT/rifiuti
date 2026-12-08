@@ -95,6 +95,37 @@ describe('SorgenteFir — Postgres reale', () => {
     expect(candidati.map(c => c.sorgenteId)).toEqual([manuale.id])
   })
 
+  it('G2: due righe con lo stesso hash (riscarico 0 e 1): candidata quella con il riscarico piu alto, anche se la vecchia e` piu recente per data', async () => {
+    const s = await azienda()
+    const f = await creaFir(owner, s.tenantId, s.userId, { stato: 'Accettato' })
+    const vecchia = await creaXfir(owner, s.tenantId, f.firId, {
+      testo: 'riscarico',
+      scaricatoIl: new Date('2026-12-05T10:00:00Z'),
+    })
+    const [nuova] = await owner.$queryRawUnsafe<{ id: string }[]>(
+      `INSERT INTO fir_xfir_rentri
+         (tenant_id, fir_id, numero_fir, contenuto, sha256, dimensione, nome_file, stato_formulario, origine,
+          riscarico, scaricato_il, created_at)
+       SELECT tenant_id, fir_id, numero_fir, $3, sha256, dimensione, nome_file, stato_formulario, 'MANUALE', 1,
+              '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z'
+       FROM fir_xfir_rentri WHERE id = $1::uuid AND tenant_id = $2::uuid
+       RETURNING id::text AS id`,
+      vecchia.id,
+      s.tenantId,
+      vecchia.contenuto
+    )
+    const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
+    expect(candidati).toHaveLength(1)
+    expect(candidati[0].sorgenteId).toBe(nuova.id)
+    expect(candidati[0].chiave).toBe(chiaveFir(f.firId, nuova.id))
+    // Un hash DIVERSO e piu recente (l'ente ha cambiato l'xFIR) vince come prima, anche contro un riscarico piu alto.
+    const ultima = await creaXfir(owner, s.tenantId, f.firId, {
+      scaricatoIl: new Date('2026-12-07T10:00:00Z'),
+    })
+    const dopo = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
+    expect(dopo.candidati.map(c => c.sorgenteId)).toEqual([ultima.id])
+  })
+
   it('un xFIR finale solo MANUALE si conserva (A1)', async () => {
     const s = await azienda()
     const f = await creaFir(owner, s.tenantId, s.userId)

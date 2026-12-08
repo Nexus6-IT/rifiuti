@@ -184,4 +184,82 @@ describe('ScaricaXfirUseCase', () => {
       uc.execute({ firId: 'x', tenantId: TENANT, origine: 'MANUALE' })
     ).rejects.toBeInstanceOf(DomainException)
   })
+
+  it('il log dell archiviazione non riporta id del FIR ne numero del formulario', async () => {
+    const fir = firLegato()
+    logger.info.mockClear()
+    const { uc } = costruisci(fir, rispostaZip())
+    await uc.execute({ firId: fir.id, tenantId: TENANT, origine: 'MANUALE' })
+    expect(logger.info).toHaveBeenCalledTimes(1)
+    const dati = JSON.stringify(logger.info.mock.calls[0])
+    expect(dati).not.toContain(fir.id)
+    expect(dati).not.toContain('BCDFG000001BC')
+    expect(logger.info.mock.calls[0][1]).not.toHaveProperty('firId')
+    expect(logger.info.mock.calls[0][1]).not.toHaveProperty('numeroFir')
+  })
+
+  describe('riscaricoDopoAlterazione', () => {
+    const riscarica = (fir: FIR) => ({
+      firId: fir.id,
+      tenantId: TENANT,
+      origine: 'MANUALE' as const,
+      riscaricoDopoAlterazione: true,
+    })
+
+    it('riga archiviata alterata: nasce una riga nuova con riscarico 1 e i byte dell ente, la vecchia resta', async () => {
+      const fir = firLegato()
+      const { uc, archivio } = costruisci(fir, rispostaZip())
+      await uc.execute({ firId: fir.id, tenantId: TENANT, origine: 'AUTOMATICO' })
+      archivio.righe[0].contenuto = Buffer.from('byte manomessi')
+      const esito = await uc.execute(riscarica(fir))
+      expect(esito.creato).toBe(true)
+      expect(esito.archiviato).toBe(true)
+      expect(esito.xfir?.riscarico).toBe(1)
+      expect(archivio.righe).toHaveLength(2)
+      expect(archivio.righe[0].contenuto.toString()).toBe('byte manomessi')
+      expect(archivio.righe[1].contenuto.equals(ZIP)).toBe(true)
+      expect(archivio.righe[1].origine).toBe('MANUALE')
+    })
+
+    it('riga archiviata integra: 409 XFIR_INTEGRO e nulla di nuovo', async () => {
+      const fir = firLegato()
+      const { uc, archivio } = costruisci(fir, rispostaZip())
+      await uc.execute({ firId: fir.id, tenantId: TENANT, origine: 'AUTOMATICO' })
+      await expect(uc.execute(riscarica(fir))).rejects.toMatchObject({
+        metadata: { rule: 'XFIR_INTEGRO' },
+      })
+      expect(archivio.righe).toHaveLength(1)
+    })
+
+    it('ente giu: l errore tradotto arriva e l archivio non cambia', async () => {
+      const fir = firLegato()
+      const { uc, archivio } = costruisci(
+        fir,
+        new RentriApiError(404, 'Non trovato', undefined, false)
+      )
+      await expect(uc.execute(riscarica(fir))).rejects.toMatchObject({
+        metadata: { rule: 'XFIR_NON_TROVATO' },
+      })
+      expect(archivio.righe).toHaveLength(0)
+    })
+
+    it('un xFIR filtrato per destinatario non si riscarica: richiesta incoerente', async () => {
+      const fir = firLegato()
+      const { uc, client } = costruisci(fir, rispostaZip())
+      await expect(
+        uc.execute({ ...riscarica(fir), identificativoDestinatario: 'ABC' })
+      ).rejects.toMatchObject({ metadata: { rule: 'RISCARICO_NON_FILTRABILE' } })
+      expect(client.scaricaXfir).not.toHaveBeenCalled()
+    })
+
+    it('senza l opzione il comportamento resta quello di sempre: stesso hash, nessuna riga nuova', async () => {
+      const fir = firLegato()
+      const { uc, archivio } = costruisci(fir, rispostaZip())
+      await uc.execute({ firId: fir.id, tenantId: TENANT, origine: 'AUTOMATICO' })
+      archivio.righe[0].contenuto = Buffer.from('byte manomessi')
+      const esito = await uc.execute({ firId: fir.id, tenantId: TENANT, origine: 'MANUALE' })
+      expect(esito.creato).toBe(false)
+      expect(archivio.righe).toHaveLength(1)
+    })
+  })
 })

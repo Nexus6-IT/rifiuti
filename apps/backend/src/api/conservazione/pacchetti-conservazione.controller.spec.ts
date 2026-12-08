@@ -15,6 +15,7 @@ import { Test } from '@nestjs/testing'
 import request from 'supertest'
 import { LetturaConservazioneService } from '../../application/conservazione/lettura-conservazione.service'
 import { RiprovaPacchettoService } from '../../application/conservazione/riprova-pacchetto.service'
+import { RiscaricaXfirService } from '../../application/conservazione/riscarica-xfir.service'
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RICHIEDE_MODULO } from '../../core/decorators/richiede-modulo.decorator'
@@ -43,7 +44,8 @@ describe('PacchettiConservazioneController', () => {
       for (const n of ['lista', 'dettaglio', 'indice', 'rapporto', 'riepilogo']) {
         expect(ruoli(n)).toEqual(LETTURA)
       }
-      for (const n of ['riprovaPacchetto', 'annulla']) expect(ruoli(n)).toEqual(AMMINISTRATORI)
+      for (const n of ['riprovaPacchetto', 'annulla', 'riscaricaXfir'])
+        expect(ruoli(n)).toEqual(AMMINISTRATORI)
     })
 
     it('ogni rotta pubblica ha @Roles esplicito', () => {
@@ -62,6 +64,7 @@ describe('PacchettiConservazioneController', () => {
           'rapporto',
           'riepilogo',
           'riprovaPacchetto',
+          'riscaricaXfir',
         ].sort()
       )
       for (const n of metodi) expect(ruoli(n)?.length).toBeGreaterThan(0)
@@ -72,6 +75,7 @@ describe('PacchettiConservazioneController', () => {
     let app: INestApplication
     let lettura: Record<string, jest.Mock>
     let scrittura: Record<string, jest.Mock>
+    let riscarica: Record<string, jest.Mock>
     let ruolo = 'ADMIN'
     let ruoloEffettivo: jest.Mock
 
@@ -97,6 +101,7 @@ describe('PacchettiConservazioneController', () => {
         riprova: jest.fn().mockResolvedValue({ id: 'nuovo', versione: 2 }),
         annulla: jest.fn().mockResolvedValue({ id: ID, stato: 'ANNULLATO' }),
       }
+      riscarica = { riscarica: jest.fn().mockResolvedValue({ xfirId: 'x-nuovo', riscarico: 1 }) }
       const logger: any = {
         setContext: jest.fn(),
         info: jest.fn(),
@@ -108,6 +113,7 @@ describe('PacchettiConservazioneController', () => {
         providers: [
           { provide: LetturaConservazioneService, useValue: lettura },
           { provide: RiprovaPacchettoService, useValue: scrittura },
+          { provide: RiscaricaXfirService, useValue: riscarica },
           { provide: RuoloEffettivoService, useValue: { accesso: jest.fn(), ruoloEffettivo } },
           { provide: APP_FILTER, useValue: new HttpExceptionFilter(logger) },
         ],
@@ -190,23 +196,27 @@ describe('PacchettiConservazioneController', () => {
       await http().get(`/conservazione/pacchetti/${ID}/rapporto`).expect(200)
       await http().get('/conservazione/riepilogo').expect(200)
       await http().post(`/conservazione/pacchetti/${ID}/riprova`).expect(403)
+      await http().post(`/conservazione/pacchetti/${ID}/riscarica-xfir`).expect(403)
       await http()
         .post(`/conservazione/pacchetti/${ID}/annulla`)
         .send({ motivo: 'MANUALE' })
         .expect(403)
       expect(scrittura.riprova).not.toHaveBeenCalled()
       expect(scrittura.annulla).not.toHaveBeenCalled()
+      expect(riscarica.riscarica).not.toHaveBeenCalled()
     })
 
     it('un ADMIN del token ma solo VIEWER nell azienda scelta non riprova ne annulla', async () => {
       ruoloEffettivo.mockResolvedValue('VIEWER')
       await http().post(`/conservazione/pacchetti/${ID}/riprova`).expect(403)
+      await http().post(`/conservazione/pacchetti/${ID}/riscarica-xfir`).expect(403)
       await http()
         .post(`/conservazione/pacchetti/${ID}/annulla`)
         .send({ motivo: 'MANUALE' })
         .expect(403)
       expect(scrittura.riprova).not.toHaveBeenCalled()
       expect(scrittura.annulla).not.toHaveBeenCalled()
+      expect(riscarica.riscarica).not.toHaveBeenCalled()
     })
 
     it('senza azienda selezionata: errore e servizi mai chiamati', async () => {
@@ -257,6 +267,21 @@ describe('PacchettiConservazioneController', () => {
       const r = await http().post(`/conservazione/pacchetti/${ID}/riprova`)
       expect(r.status).toBe(409)
       expect(JSON.stringify(r.body)).toContain('NON_RIPROVABILE')
+    })
+
+    it('riscarica-xfir: azienda selezionata, utente e id al servizio; 201; i 409 e i 502 nel body; id non UUID 400', async () => {
+      const r = await http().post(`/conservazione/pacchetti/${ID}/riscarica-xfir`).expect(201)
+      expect(riscarica.riscarica).toHaveBeenCalledWith(TENANT, 'utente-1', ID)
+      expect(r.body).toEqual({ xfirId: 'x-nuovo', riscarico: 1 })
+      riscarica.riscarica.mockRejectedValue(
+        new ConflictException({ error: 'XFIR_INTEGRO', message: 'Integro' })
+      )
+      const c = await http().post(`/conservazione/pacchetti/${ID}/riscarica-xfir`)
+      expect(c.status).toBe(409)
+      expect(JSON.stringify(c.body)).toContain('XFIR_INTEGRO')
+      riscarica.riscarica.mockClear()
+      await http().post('/conservazione/pacchetti/non-un-uuid/riscarica-xfir').expect(400)
+      expect(riscarica.riscarica).not.toHaveBeenCalled()
     })
 
     it('annulla: solo i motivi MANUALE e SORGENTE_ALTERATA, nota facoltativa e corta', async () => {

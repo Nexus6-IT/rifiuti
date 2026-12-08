@@ -94,6 +94,7 @@ describe('PacchettoDettaglioComponent', () => {
       'scaricaRapporto',
       'riprova',
       'annulla',
+      'riscaricaXfir',
     ])
     servizio.dettaglio.and.returnValue(of(d))
     await TestBed.configureTestingModule({
@@ -325,5 +326,108 @@ describe('PacchettoDettaglioComponent', () => {
     expect(q('pd-errore')?.textContent).toContain(
       'La sorgente risulta integra: il pacchetto non si può annullare per alterazione'
     )
+  })
+
+  describe('Riscarica xFIR da RENTRI', () => {
+    const alterato = () =>
+      dettaglio('ERRORE_VERSAMENTO', { ultimoErroreCodice: 'SORGENTE_ALTERATA' })
+    const annullato = () =>
+      dettaglio('ANNULLATO', { motivoAnnullamento: 'SORGENTE_ALTERATA', ultimoErroreCodice: null })
+
+    it('compare solo per l ADMIN, su un pacchetto FIR annullato o in errore per sorgente alterata', async () => {
+      await crea('ADMIN', alterato())
+      expect(q('pd-riscarica-xfir')).not.toBeNull()
+      fixture.destroy()
+      TestBed.resetTestingModule()
+      await crea('ADMIN', annullato())
+      expect(q('pd-riscarica-xfir')).not.toBeNull()
+      for (const [ruolo, d] of [
+        ['USER', alterato()],
+        ['ADMIN', dettaglio('ERRORE_VERSAMENTO', { ultimoErroreCodice: 'E_ALTRO' })],
+        ['ADMIN', dettaglio('RIFIUTATO')],
+        ['ADMIN', dettaglio('DA_VERSARE')],
+        ['ADMIN', { ...alterato(), tipo: 'REGISTRO' as const }],
+        ['ADMIN', dettaglio('ANNULLATO', { motivoAnnullamento: 'MANUALE' })],
+      ] as const) {
+        fixture.destroy()
+        TestBed.resetTestingModule()
+        await crea(ruolo, d)
+        expect(q('pd-riscarica-xfir')).toBeNull()
+      }
+    })
+
+    it('chiede conferma, chiama il servizio, avvisa e ricarica il dettaglio', async () => {
+      await crea('ADMIN', annullato())
+      servizio.riscaricaXfir.and.returnValue(of({ xfirId: 'x1', riscarico: 1 }))
+      bottone('pd-riscarica-xfir')!.click()
+      await stabilizza(fixture)
+      expect(servizio.riscaricaXfir).not.toHaveBeenCalled()
+      accettaConferma()
+      await stabilizza(fixture)
+      expect(servizio.riscaricaXfir).toHaveBeenCalledWith('p1')
+      expect(servizio.dettaglio).toHaveBeenCalledTimes(2)
+      expect(q('pd-errore')).toBeNull()
+    })
+
+    it('B1: dopo un riscarico riuscito il pulsante sparisce; sparisce anche se la cronologia ha gia l evento', async () => {
+      await crea('ADMIN', annullato())
+      servizio.riscaricaXfir.and.returnValue(of({ xfirId: 'x1', riscarico: 1 }))
+      bottone('pd-riscarica-xfir')!.click()
+      await stabilizza(fixture)
+      accettaConferma()
+      await stabilizza(fixture)
+      expect(servizio.riscaricaXfir).toHaveBeenCalledTimes(1)
+      expect(q('pd-riscarica-xfir')).toBeNull()
+      fixture.destroy()
+      TestBed.resetTestingModule()
+      const evento = {
+        id: 'e9',
+        tipo: 'XFIR_RISCARICATO',
+        statoDa: 'ANNULLATO' as const,
+        statoA: 'ANNULLATO' as const,
+        codice: 'XFIR_RISCARICATO',
+        messaggio: null,
+        utenteId: null,
+        creatoIl: '2026-12-02T10:00:00Z',
+      }
+      const d = annullato()
+      await crea('ADMIN', { ...d, eventi: [...d.eventi, evento] })
+      expect(q('pd-riscarica-xfir')).toBeNull()
+      // Un tentativo andato a vuoto (XFIR_INTEGRO) non nasconde il pulsante.
+      fixture.destroy()
+      TestBed.resetTestingModule()
+      await crea('ADMIN', { ...d, eventi: [...d.eventi, { ...evento, codice: 'XFIR_INTEGRO' }] })
+      expect(q('pd-riscarica-xfir')).not.toBeNull()
+    })
+
+    it('xFIR gia integro (409): messaggio italiano, nessun testo inglese del backend', async () => {
+      await crea('ADMIN', alterato())
+      servizio.riscaricaXfir.and.returnValue(conflitto('XFIR_INTEGRO'))
+      bottone('pd-riscarica-xfir')!.click()
+      await stabilizza(fixture)
+      accettaConferma()
+      await stabilizza(fixture)
+      expect(q('pd-errore')?.textContent).toContain('integro')
+      expect(q('pd-errore')?.textContent).not.toContain('english')
+    })
+
+    it('ente non raggiungibile (502): messaggio dedicato', async () => {
+      await crea('ADMIN', alterato())
+      servizio.riscaricaXfir.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 502,
+              error: { error: 'ENTE_NON_DISPONIBILE', message: 'english' },
+            })
+        )
+      )
+      bottone('pd-riscarica-xfir')!.click()
+      await stabilizza(fixture)
+      accettaConferma()
+      await stabilizza(fixture)
+      expect(q('pd-errore')?.textContent).toContain('RENTRI')
+      expect(q('pd-errore')?.textContent).not.toContain('english')
+    })
   })
 })

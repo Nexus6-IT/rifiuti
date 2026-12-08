@@ -33,6 +33,7 @@ describe('codici della conservazione', () => {
     expect(STATI_PACCHETTO).toContain('ANNULLATO')
     expect(STATI_TERMINALI).toContain('ANNULLATO')
     expect(TIPI_EVENTO_PACCHETTO).toContain('ANNULLATO')
+    expect(TIPI_EVENTO_PACCHETTO).toContain('XFIR_RISCARICATO')
     expect([...MOTIVI_ANNULLAMENTO]).toEqual([
       'CAMBIO_AMBIENTE',
       'CAMBIO_CONSERVATORE',
