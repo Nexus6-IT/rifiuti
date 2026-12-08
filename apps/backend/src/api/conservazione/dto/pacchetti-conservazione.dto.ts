@@ -48,9 +48,13 @@ export class ListaPacchettiQueryDto extends PaginaQueryDto {
 }
 
 export class AnnullaPacchettoDto {
-  @ApiProperty({ enum: ['MANUALE'], description: 'Solo MANUALE: gli altri motivi sono automatici' })
-  @IsIn(['MANUALE'])
-  motivo: 'MANUALE'
+  @ApiProperty({
+    enum: ['MANUALE', 'SORGENTE_ALTERATA'],
+    description:
+      'MANUALE da DA_VERSARE; SORGENTE_ALTERATA da RIFIUTATO o ERRORE_VERSAMENTO (solo se il controllo delle impronte conferma la sorgente alterata, altrimenti 409 SORGENTE_INTEGRA). Gli altri motivi sono automatici',
+  })
+  @IsIn(['MANUALE', 'SORGENTE_ALTERATA'])
+  motivo: 'MANUALE' | 'SORGENTE_ALTERATA'
 
   @ApiPropertyOptional({ maxLength: 400, description: 'Nota libera, senza dati personali' })
   @IsOptional()

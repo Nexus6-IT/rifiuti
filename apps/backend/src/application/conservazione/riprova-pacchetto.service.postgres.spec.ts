@@ -1,7 +1,8 @@
 /**
  * `RiprovaPacchettoService` (C7) contro un Postgres reale, COME `wasteflow_app` (RLS FORCE): «Riprova» solo da
  * RIFIUTATO e ERRORE_VERSAMENTO (versione + 1 ricostruita dalle sorgenti, `sostituisce_id`, evento `RIPROVATO` su
- * entrambi), «Annulla» solo da DA_VERSARE, due «Riprova» insieme = una sola versione nuova, isolamento fra aziende.
+ * entrambi), «Annulla» da DA_VERSARE (MANUALE) e, B1 di C8, da ERRORE_VERSAMENTO dopo SORGENTE_ALTERATA (solo quel
+ * motivo), due «Riprova» insieme = una sola versione nuova, isolamento fra aziende.
  */
 import { PrismaClient } from '@prisma/client'
 import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
@@ -473,6 +474,187 @@ describe('RiprovaPacchettoService — Postgres reale', () => {
       })
     })
 
+    /** Porta un DA_VERSARE a ERRORE_VERSAMENTO con il codice di ultimo errore indicato (come fa il versamento). */
+    async function portaAErrore(id: string, codice: string): Promise<void> {
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'IN_VERSAMENTO', prenotato_il = now() WHERE id = $1::uuid`,
+        id
+      )
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'ERRORE_VERSAMENTO', ultimo_errore_codice = $2 WHERE id = $1::uuid`,
+        id,
+        codice
+      )
+    }
+    const statoEMotivo = async (id: string) =>
+      (
+        await owner.$queryRawUnsafe<{ stato: string; motivo: string | null }[]>(
+          `SELECT stato::text, motivo_annullamento AS motivo FROM pacchetti_conservazione WHERE id = $1::uuid`,
+          id
+        )
+      )[0]
+
+    it('B1: da ERRORE_VERSAMENTO dopo SORGENTE_ALTERATA: ANNULLATO col motivo SORGENTE_ALTERATA, evento con utente; la preparazione ricostruisce da dati correnti', async () => {
+      const { s, x, fir } = await scenario()
+      await portaAErrore(fir, 'SORGENTE_ALTERATA')
+      const [prima] = await versioni(s.tenantId, 'FIR:')
+      // La sorgente e` stata riscritta (contenuto E impronta, da superutente: per trigger non succede per vie normali).
+      const nuovo = Buffer.from('contenuto riscritto')
+      await owner.$executeRawUnsafe(
+        `UPDATE fir_xfir_rentri SET contenuto = $2, sha256 = $3, dimensione = $4::int WHERE id = $1::uuid`,
+        x.id,
+        nuovo,
+        sha(nuovo),
+        nuovo.length
+      )
+      // Riprova resta bloccata: i byte non sono piu` quelli del pacchetto.
+      await expect(servizio.riprova(s.tenantId, UTENTE, fir)).rejects.toMatchObject({ status: 409 })
+
+      const r = await servizio.annulla(s.tenantId, UTENTE, fir, {
+        motivo: 'SORGENTE_ALTERATA',
+        nota: 'Manomissione verificata',
+      })
+      expect(r).toEqual({ id: fir, stato: 'ANNULLATO', motivoAnnullamento: 'SORGENTE_ALTERATA' })
+      expect(await statoEMotivo(fir)).toEqual({ stato: 'ANNULLATO', motivo: 'SORGENTE_ALTERATA' })
+      const [e] = await owner.$queryRawUnsafe<
+        {
+          stato_da: string
+          stato_a: string
+          codice: string
+          messaggio: string
+          utente_id: string
+        }[]
+      >(
+        `SELECT stato_da::text, stato_a::text, codice, messaggio, utente_id::text
+         FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid AND tipo = 'ANNULLATO'`,
+        fir
+      )
+      expect(e).toEqual({
+        stato_da: 'ERRORE_VERSAMENTO',
+        stato_a: 'ANNULLATO',
+        codice: 'SORGENTE_ALTERATA',
+        messaggio: 'Manomissione verificata',
+        utente_id: UTENTE,
+      })
+
+      // La chiave e` libera: la preparazione crea la v2 che sostituisce l'annullato, con i byte di oggi.
+      const giro = await prepara.preparaAzienda(s.tenantId, { creatoDa: null })
+      expect(giro.pacchetti.find(p => p.tipo === 'FIR')).toMatchObject({ versione: 2 })
+      const righe = await versioni(s.tenantId, 'FIR:')
+      expect(righe.map(v => [v.versione, v.stato, v.sostituisce_id])).toEqual([
+        [1, 'ANNULLATO', null],
+        [2, 'DA_VERSARE', fir],
+      ])
+      expect(righe[1].indice_sha256).not.toBe(prima.indice_sha256)
+      const [doc] = await owner.$queryRawUnsafe<{ sha256: string }[]>(
+        `SELECT sha256 FROM documenti_pacchetto_conservazione WHERE pacchetto_id = $1::uuid`,
+        righe[1].id
+      )
+      expect(doc.sha256).toBe(sha(nuovo))
+    })
+
+    it('B1: se la sorgente resta incoerente (contenuto diverso dalla sua impronta) la chiave si libera ma la preparazione NON ricostruisce (SHA_NON_CORRISPONDE)', async () => {
+      const { s, x, fir } = await scenario()
+      await portaAErrore(fir, 'SORGENTE_ALTERATA')
+      await owner.$executeRawUnsafe(
+        `UPDATE fir_xfir_rentri SET contenuto = $2 WHERE id = $1::uuid`,
+        x.id,
+        Buffer.from('contenuto manomesso')
+      )
+      await servizio.annulla(s.tenantId, UTENTE, fir, { motivo: 'SORGENTE_ALTERATA' })
+      const giro = await prepara.preparaAzienda(s.tenantId, { creatoDa: null })
+      expect(giro.pacchetti.find(p => p.tipo === 'FIR')).toBeUndefined()
+      expect(giro.saltati).toMatchObject({ SHA_NON_CORRISPONDE: 1 })
+      expect((await versioni(s.tenantId, 'FIR:')).map(v => [v.versione, v.stato])).toEqual([
+        [1, 'ANNULLATO'],
+      ])
+    })
+
+    const altera = (xfirId: string) =>
+      owner.$executeRawUnsafe(
+        `UPDATE fir_xfir_rentri SET contenuto = $2 WHERE id = $1::uuid`,
+        xfirId,
+        Buffer.from('contenuto manomesso')
+      )
+
+    it.each([
+      ['RIFIUTATO', 'E_PROVA'],
+      ['ERRORE_VERSAMENTO', 'TENTATIVI_ESAURITI'],
+      ['ERRORE_VERSAMENTO', 'CLASSE_NON_CONFIGURATA'],
+    ] as const)(
+      'M3: da %s (codice %s) con la sorgente alterata: ANNULLATO col motivo SORGENTE_ALTERATA; con la sorgente integra: 409 SORGENTE_INTEGRA, nulla cambia',
+      async (stato, codice) => {
+        const integro = await scenario()
+        if (stato === 'RIFIUTATO') await portaA(integro.fir, 'RIFIUTATO')
+        else await portaAErrore(integro.fir, codice)
+        await expect(
+          servizio.annulla(integro.s.tenantId, UTENTE, integro.fir, { motivo: 'SORGENTE_ALTERATA' })
+        ).rejects.toMatchObject({ status: 409, response: { error: 'SORGENTE_INTEGRA' } })
+        expect((await statoEMotivo(integro.fir)).stato).toBe(stato)
+
+        const { s, x, fir } = await scenario()
+        if (stato === 'RIFIUTATO') await portaA(fir, 'RIFIUTATO')
+        else await portaAErrore(fir, codice)
+        await altera(x.id)
+        const r = await servizio.annulla(s.tenantId, UTENTE, fir, { motivo: 'SORGENTE_ALTERATA' })
+        expect(r).toEqual({ id: fir, stato: 'ANNULLATO', motivoAnnullamento: 'SORGENTE_ALTERATA' })
+        expect(await statoEMotivo(fir)).toEqual({ stato: 'ANNULLATO', motivo: 'SORGENTE_ALTERATA' })
+        const [e] = await owner.$queryRawUnsafe<{ stato_da: string; utente_id: string }[]>(
+          `SELECT stato_da::text, utente_id::text FROM eventi_pacchetto_conservazione
+           WHERE pacchetto_id = $1::uuid AND tipo = 'ANNULLATO'`,
+          fir
+        )
+        expect(e).toEqual({ stato_da: stato, utente_id: UTENTE })
+      }
+    )
+
+    it('M3: da RIFIUTATO o ERRORE_VERSAMENTO il motivo MANUALE e` 409 MOTIVO_NON_AMMESSO (nulla cambia)', async () => {
+      for (const stato of ['RIFIUTATO', 'ERRORE_VERSAMENTO'] as const) {
+        const { s, x, fir } = await scenario()
+        await portaA(fir, stato)
+        await altera(x.id)
+        await expect(
+          servizio.annulla(s.tenantId, UTENTE, fir, { motivo: 'MANUALE' })
+        ).rejects.toMatchObject({ status: 409, response: { error: 'MOTIVO_NON_AMMESSO' } })
+        expect((await statoEMotivo(fir)).stato).toBe(stato)
+      }
+    })
+
+    it('B1: SORGENTE_ALTERATA da DA_VERSARE e` 409 MOTIVO_NON_AMMESSO; da ogni altro stato (non RIFIUTATO/ERRORE) 409 NON_ANNULLABILE', async () => {
+      const { s, registro } = await scenario()
+      await expect(
+        servizio.annulla(s.tenantId, UTENTE, registro, { motivo: 'SORGENTE_ALTERATA' })
+      ).rejects.toMatchObject({ status: 409, response: { error: 'MOTIVO_NON_AMMESSO' } })
+      expect(await statoEMotivo(registro)).toEqual({ stato: 'DA_VERSARE', motivo: null })
+      for (const stato of STATI_PACCHETTO.filter(
+        st => !['DA_VERSARE', 'ERRORE_VERSAMENTO', 'RIFIUTATO'].includes(st)
+      )) {
+        const altro = await scenario()
+        await portaA(altro.registro, stato)
+        await expect(
+          servizio.annulla(altro.s.tenantId, UTENTE, altro.registro, {
+            motivo: 'SORGENTE_ALTERATA',
+          })
+        ).rejects.toMatchObject({ status: 409, response: { error: 'NON_ANNULLABILE' } })
+      }
+    })
+
+    it('B1: due Annulla insieme da ERRORE_VERSAMENTO con la sorgente alterata: uno solo riesce, un solo evento', async () => {
+      const { s, x, fir } = await scenario()
+      await portaAErrore(fir, 'SORGENTE_ALTERATA')
+      await altera(x.id)
+      const esiti = await Promise.allSettled([
+        servizio.annulla(s.tenantId, UTENTE, fir, { motivo: 'SORGENTE_ALTERATA' }),
+        servizio.annulla(s.tenantId, UTENTE, fir, { motivo: 'SORGENTE_ALTERATA' }),
+      ])
+      expect(esiti.filter(e => e.status === 'fulfilled')).toHaveLength(1)
+      const [{ n }] = await owner.$queryRawUnsafe<{ n: number }[]>(
+        `SELECT count(*)::int AS n FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid AND tipo = 'ANNULLATO'`,
+        fir
+      )
+      expect(n).toBe(1)
+    })
+
     it('la preparazione dopo l`annullamento crea la versione successiva che lo sostituisce (D5)', async () => {
       const { s, registro } = await scenario()
       await servizio.annulla(s.tenantId, UTENTE, registro, { motivo: 'MANUALE' })
@@ -481,8 +663,10 @@ describe('RiprovaPacchettoService — Postgres reale', () => {
       expect(v2).toMatchObject({ versione: 2 })
     })
 
-    it('da ogni altro stato: 409 NON_ANNULLABILE e il pacchetto non cambia', async () => {
-      for (const stato of STATI_PACCHETTO.filter(st => st !== 'DA_VERSARE')) {
+    it('da ogni altro stato (tranne RIFIUTATO/ERRORE_VERSAMENTO, che vogliono il motivo SORGENTE_ALTERATA): 409 NON_ANNULLABILE e il pacchetto non cambia', async () => {
+      for (const stato of STATI_PACCHETTO.filter(
+        st => !['DA_VERSARE', 'ERRORE_VERSAMENTO', 'RIFIUTATO'].includes(st)
+      )) {
         const { s, registro } = await scenario()
         await portaA(registro, stato)
         await expect(

@@ -426,8 +426,13 @@ export class PreparaPacchettiService {
     // D3: senza una data di inizio scelta dall'ADMIN non si prepara nulla (fail-closed: niente alluvione di storico).
     if (config.data_inizio === null) return { ...esito, saltati: { DATA_INIZIO_ASSENTE: 1 } }
 
-    const [titolare] = await tx.$queryRaw<{ partita_iva: string; codice_fiscale: string | null }[]>`
-      SELECT partita_iva, codice_fiscale FROM tenants WHERE id = ${tenantId}::uuid`
+    const azienda = await tx.tenant.findUnique({
+      where: { id: tenantId },
+      select: { partitaIva: true, codiceFiscale: true },
+    })
+    const titolare = azienda
+      ? { partita_iva: azienda.partitaIva, codice_fiscale: azienda.codiceFiscale }
+      : undefined
     if (!titolare) return { ...esito, saltati: { CONFIGURAZIONE_ASSENTE: 1 } }
     const ctx: ContestoSorgente = {
       tenantId,

@@ -40,6 +40,8 @@ describe('codici della conservazione', () => {
       'TIPO_DISATTIVATO',
       'CAMBIO_CLASSE',
       'MANUALE',
+      'SORGENTE_ALTERATA',
+      'SORGENTE_SUPERATA',
     ])
   })
 
