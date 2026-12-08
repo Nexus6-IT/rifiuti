@@ -35,6 +35,8 @@ describe('conservazione.model', () => {
     expect(motivoAnnullabile(riga({}), 'ADMIN')).toBe('SORGENTE_ALTERATA')
     expect(puoRiprovare(riga({ sostituito: true }), 'ADMIN')).toBe(false)
     expect(motivoAnnullabile(riga({ sostituito: true }), 'ADMIN')).toBeNull()
-    expect(motivoAnnullabile(riga({ stato: 'ERRORE_VERSAMENTO', sostituito: true }), 'ADMIN')).toBeNull()
+    expect(
+      motivoAnnullabile(riga({ stato: 'ERRORE_VERSAMENTO', sostituito: true }), 'ADMIN')
+    ).toBeNull()
   })
 })

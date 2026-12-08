@@ -208,7 +208,11 @@ describe('LetturaConservazioneService — Postgres reale', () => {
       `UPDATE pacchetti_conservazione SET stato = 'RIFIUTATO', ultimo_errore_codice = 'E' WHERE id = $1::uuid`,
       registro
     )
-    const nuovo = await riprova.riprova(s.tenantId, '5a5a5a5a-0000-4000-8000-0000000000aa', registro)
+    const nuovo = await riprova.riprova(
+      s.tenantId,
+      '5a5a5a5a-0000-4000-8000-0000000000aa',
+      registro
+    )
     expect((await lettura.dettaglio(s.tenantId, registro)).sostituito).toBe(true)
     expect((await lettura.dettaglio(s.tenantId, nuovo.id)).sostituito).toBe(false)
     const lista = await lettura.lista(s.tenantId, {})
