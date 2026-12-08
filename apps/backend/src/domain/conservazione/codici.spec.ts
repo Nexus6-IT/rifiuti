@@ -38,6 +38,7 @@ describe('codici della conservazione', () => {
       'CAMBIO_CONSERVATORE',
       'CAMBIO_ARCHIVIO',
       'TIPO_DISATTIVATO',
+      'CAMBIO_CLASSE',
       'MANUALE',
     ])
   })

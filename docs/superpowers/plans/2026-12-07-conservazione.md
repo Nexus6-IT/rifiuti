@@ -181,7 +181,7 @@ export const STATI_TERMINALI: readonly StatoPacchetto[] = ['CONSERVATO', 'RIFIUT
 
 /** Perché un pacchetto DA_VERSARE è stato annullato (D5). Obbligatorio con ANNULLATO, vuoto altrimenti. */
 export const MOTIVI_ANNULLAMENTO = [
-  'CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'MANUALE',
+  'CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'CAMBIO_CLASSE', 'MANUALE',
 ] as const
 export type MotivoAnnullamento = (typeof MOTIVI_ANNULLAMENTO)[number]
 
@@ -256,7 +256,7 @@ stateDiagram-v2
   CONSERVATO --> [*]
 ```
 
-- **`ANNULLATO` (D5)**: unica uscita da `DA_VERSARE` oltre alla prenotazione, e solo da lì (un pacchetto già prenotato o versato non si annulla). Terminale, non occupa la chiave naturale. Il pacchetto che lo segue ha la **versione successiva** (pred + 1) con `sostituisce_id` = l'annullato (la v1 non si rifà: resta l'unico `(chiave, versione)` e ogni versione > 1 ha un predecessore); lo crea la preparazione (C5), non «Riprova». Chi lo innesca: **automaticamente** a ogni cambio di configurazione che invalida i pacchetti in attesa (PUT di C4: ambiente → `CAMBIO_AMBIENTE`, conservatore → `CAMBIO_CONSERVATORE`, archivio → `CAMBIO_ARCHIVIO`, tipo tolto da `tipi_attivi` → `TIPO_DISATTIVATO`) nella stessa transazione del PUT; **a mano** solo ADMIN (`MANUALE`). Ogni annullamento scrive l'evento `ANNULLATO` (`codice` = motivo, `utente_id` se manuale). **Escluso dagli avvisi** (C9) e dalla sonda: non è un guasto.
+- **`ANNULLATO` (D5)**: unica uscita da `DA_VERSARE` oltre alla prenotazione, e solo da lì (un pacchetto già prenotato o versato non si annulla). Terminale, non occupa la chiave naturale. Il pacchetto che lo segue ha la **versione successiva** (pred + 1) con `sostituisce_id` = l'annullato (la v1 non si rifà: resta l'unico `(chiave, versione)` e ogni versione > 1 ha un predecessore); lo crea la preparazione (C5), non «Riprova». Chi lo innesca: **automaticamente** a ogni cambio di configurazione che invalida i pacchetti in attesa (PUT di C4: ambiente → `CAMBIO_AMBIENTE`, conservatore → `CAMBIO_CONSERVATORE`, archivio → `CAMBIO_ARCHIVIO`, tipo tolto da `tipi_attivi` → `TIPO_DISATTIVATO`, classe documentale cambiata → `CAMBIO_CLASSE`, solo per i pacchetti del tipo la cui classe è cambiata: l'indice immutabile porta la classe vecchia) nella stessa transazione del PUT; **a mano** solo ADMIN (`MANUALE`). Ogni annullamento scrive l'evento `ANNULLATO` (`codice` = motivo, `utente_id` se manuale). **Escluso dagli avvisi** (C9) e dalla sonda: non è un guasto.
 - **Funzione pura `transizioneAmmessa(da, a)`** con la stessa tabella del trigger. Il test del dominio e quello Postgres usano lo stesso elenco di coppie, scritto una volta nel dominio e copiato nel test Postgres (il trigger SQL non può importare TypeScript).
 - **Rapporto non corrispondente**: se le impronte del rapporto non coincidono con quelle dell'indice (documento mancante, sha diverso, documento in più), il pacchetto va comunque in `CONSERVATO` con `rapporto_corrisponde = false`, evento `RAPPORTO_NON_CORRISPONDENTE` e avviso agli ADMIN. Non si riversa da soli: il conservatore ha preso in carico qualcosa, e decide il responsabile della conservazione.
 - **Backoff**: 1, 5, 15, 60, 240 minuti; al massimo 5 tentativi; `ritentaDopoMs` del conservatore vince se più lungo.
@@ -457,7 +457,7 @@ Con la RAM della workstation (16 GB): al massimo 3 pezzi con Postgres insieme. C
 
 Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
 
-- **C4:** alla PUT che cambia ambiente, conservatore, archivio o tipi attivi, porta ad `ANNULLATO` con il motivo corrispondente i pacchetti `WHERE stato = 'DA_VERSARE'` dell'azienda (nella stessa transazione, con evento).
+- **C4:** alla PUT che cambia ambiente, conservatore, archivio, tipi attivi o la classe documentale di un tipo (solo i pacchetti di quel tipo, motivo `CAMBIO_CLASSE`), porta ad `ANNULLATO` con il motivo corrispondente i pacchetti `WHERE stato = 'DA_VERSARE'` dell'azienda (nella stessa transazione, con evento).
 - **C5:** crea sempre la versione 1. Una versione > 1 nasce in C5 **solo** per sostituire un predecessore `ANNULLATO` (versione + 1, `sostituisce_id`); dopo un `RIFIUTATO` la nuova versione nasce solo da «Riprova» (C7). Il DB non distingue i due casi: lo garantiscono il codice e un test. Prende un lock sulla configurazione dell'azienda (`FOR SHARE`) mentre prepara.
 - **C6:** prenota una riga alla volta (un pacchetto incompleto, per il vincolo su `numero_documenti`, non deve far fallire la prenotazione di tutta l'azienda); prima di versare verifica che la configurazione sia invariata rispetto alla preparazione, altrimenti non versa; porta il pacchetto in `IN_VERSAMENTO` prima di registrare un errore. Backoff: esaurito al 6° fallimento transitorio (5 ritentativi con attese 1-5-15-60-240 minuti), quindi il test «TRANSITORIO ×5» va letto come ×6.
 - **C7:** rotta `annulla` (tabella §4.8).
@@ -615,4 +615,4 @@ I pezzi partono con l'opzione consigliata; tra parentesi il pezzo che cambia se 
 3. Rimandare la scelta al parere del legale.
 
 **D5. Annullare un pacchetto in attesa (decisa da Graziano).** (C1, C4, C5, C9)
-Nuovo stato terminale `ANNULLATO`, raggiunto solo da `DA_VERSARE`, con motivo obbligatorio (`CAMBIO_AMBIENTE`, `CAMBIO_CONSERVATORE`, `CAMBIO_ARCHIVIO`, `TIPO_DISATTIVATO`, `MANUALE`). Scatta in automatico a un cambio di configurazione (PUT di C4) e a mano solo per gli ADMIN; è escluso dagli avvisi e dalla sonda. Libera la chiave naturale: la preparazione (C5) crea la versione successiva con `sostituisce_id` = l'annullato.
+Nuovo stato terminale `ANNULLATO`, raggiunto solo da `DA_VERSARE`, con motivo obbligatorio (`CAMBIO_AMBIENTE`, `CAMBIO_CONSERVATORE`, `CAMBIO_ARCHIVIO`, `TIPO_DISATTIVATO`, `CAMBIO_CLASSE`, `MANUALE`). Scatta in automatico a un cambio di configurazione (PUT di C4) e a mano solo per gli ADMIN; è escluso dagli avvisi e dalla sonda. Libera la chiave naturale: la preparazione (C5) crea la versione successiva con `sostituisce_id` = l'annullato.

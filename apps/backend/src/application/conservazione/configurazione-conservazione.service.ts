@@ -168,7 +168,17 @@ export function dataRoma(d: Date): string {
 export function ripulisciDettaglio(testo: string, credenziali: CredenzialiConservatore): string {
   let out = testo
   for (const v of Object.values(credenziali)) {
-    if (typeof v === 'string' && v.length >= 3) out = out.split(v).join('***')
+    if (typeof v !== 'string' || v.length < 3) continue
+    const b64 = Buffer.from(v, 'utf8').toString('base64')
+    const forme = new Set([
+      v,
+      encodeURIComponent(v),
+      encodeURI(v),
+      b64,
+      b64.replace(/=+$/, ''),
+      Buffer.from(v, 'utf8').toString('base64url'),
+    ])
+    for (const f of forme) if (f.length >= 3) out = out.split(f).join('***')
   }
   return out.slice(0, 300)
 }
@@ -177,30 +187,38 @@ export function ripulisciDettaglio(testo: string, credenziali: CredenzialiConser
  * Cio' che impedisce di tenere acceso il versamento (null = niente): checklist incompleta (409), data di
  * inizio assente (422, D3), nessun tipo attivo o tipo senza classe documentale (409).
  */
-function ostacoloAlVersamento(c: {
+type Ostacolo = {
+  stato: 409 | 422
+  error: string
+  message: string
+  details?: Record<string, unknown>
+}
+
+function ostacoliAlVersamento(c: {
   onboarding: Record<string, unknown> | null
   dataInizio: string | null
   tipiAttivi: string[]
   classiDocumentali: Record<string, string> | null
-}): { stato: 409 | 422; error: string; message: string; details?: Record<string, unknown> } | null {
+}): Ostacolo[] {
+  const out: Ostacolo[] = []
   const mancanti = PASSI_ONBOARDING_CONSERVAZIONE.filter(p => !c.onboarding?.[p])
   if (mancanti.length > 0)
-    return {
+    out.push({
       stato: 409,
       error: 'ONBOARDING_INCOMPLETO',
       message: 'Completa la checklist di onboarding prima di attivare il versamento.',
       details: { passiMancanti: mancanti },
-    }
+    })
   if (c.dataInizio === null)
-    return {
+    out.push({
       stato: 422,
       error: 'DATA_INIZIO_OBBLIGATORIA',
       message:
         'Indica la data da cui versare i documenti (dall’inizio dell’anno in corso a oggi) prima di attivare il versamento.',
-    }
+    })
   const senzaClasse = c.tipiAttivi.filter(t => !eNonVuota(c.classiDocumentali?.[t]))
   if (c.tipiAttivi.length === 0 || senzaClasse.length > 0)
-    return {
+    out.push({
       stato: 409,
       error: 'CLASSI_MANCANTI',
       message:
@@ -208,9 +226,13 @@ function ostacoloAlVersamento(c: {
           ? 'Attiva almeno un tipo di documento prima di attivare il versamento.'
           : 'Indica la classe documentale di ogni tipo di documento attivo prima di attivare il versamento.',
       details: { tipiSenzaClasse: senzaClasse },
-    }
-  return null
+    })
+  return out
 }
+
+/** Il primo ostacolo (null = niente). */
+const ostacoloAlVersamento = (c: Parameters<typeof ostacoliAlVersamento>[0]): Ostacolo | null =>
+  ostacoliAlVersamento(c)[0] ?? null
 
 function vista(
   r: RigaConfigurazione,
@@ -328,6 +350,10 @@ export class ConfigurazioneConservazioneService {
             WHERE tenant_id = ${tenantId}::uuid FOR UPDATE`
           const attuale = righe[0]
           if ((attuale?.versione ?? 0) !== dati.versione) throw versioneSuperata()
+          // D3: l'intervallo si controlla solo se la data cambia (o e' la prima): un PUT che rimanda la data
+          // gia salvata resta valido anche dopo il cambio d'anno.
+          if (dati.dataInizio && dati.dataInizio !== (attuale?.data_inizio ?? null))
+            this.validaIntervalloDataInizio(dati.dataInizio)
           const adesso = new Date().toISOString()
           const spunte = (precedenti: RigaConfigurazione['onboarding']) => {
             const nuovo = { ...precedenti }
@@ -396,7 +422,7 @@ export class ConfigurazioneConservazioneService {
           const onboardingFinale = onboarding ?? attuale.onboarding ?? {}
           const dataInizioFinale =
             dati.dataInizio === undefined ? attuale.data_inizio : dati.dataInizio
-          const ostacolo = ostacoloAlVersamento({
+          const ostacoli = ostacoliAlVersamento({
             onboarding: onboardingFinale,
             dataInizio: dataInizioFinale,
             tipiAttivi: dati.tipiAttivi ?? attuale.tipi_attivi,
@@ -404,8 +430,12 @@ export class ConfigurazioneConservazioneService {
           })
           // Invariante: acceso solo con verifica e requisiti completi. Se il PUT li toglie, si spegne qui.
           const spegneVersamento =
-            attuale.versamento_attivo && (cambiaConnessione || ostacolo !== null)
+            attuale.versamento_attivo && (cambiaConnessione || ostacoli.length > 0)
 
+          const motiviSpegnimento = [
+            ...(cambiaConnessione ? ['CONNESSIONE_MODIFICATA'] : []),
+            ...ostacoli.map(o => o.error),
+          ]
           const campi: string[] = []
           if (cambiaConservatore) campi.push('conservatore')
           if (cambiaAmbiente) campi.push('ambiente')
@@ -468,16 +498,30 @@ export class ConfigurazioneConservazioneService {
             await this.audit(tx, tenantId, utenteId, 'CONSERVAZIONE_VERSAMENTO_ATTIVO_MODIFICATO', {
               precedente: true,
               nuovo: false,
-              motivo: cambiaConnessione ? 'CONNESSIONE_MODIFICATA' : ostacolo?.error,
+              motivo: motiviSpegnimento[0],
+              motivi: motiviSpegnimento,
             })
           }
 
+          // Classe documentale cambiata (o impostata per la prima volta): i pacchetti del tipo hanno la classe
+          // vecchia nell'indice immutabile. Si guardano solo i tipi la cui classe e' davvero diversa.
+          const tipiClasseCambiata =
+            dati.classiDocumentali === undefined
+              ? []
+              : TIPI_DOCUMENTO_CONSERVAZIONE.filter(
+                  t =>
+                    (dati.classiDocumentali![t] ?? null) !==
+                    ((attuale.classi_documentali ?? {})[t] ?? null)
+                )
           const annullati = await this.annullaPacchettiInAttesa(tx, tenantId, utenteId, [
             ...(cambiaConservatore ? [{ motivo: 'CAMBIO_CONSERVATORE' as const, tipi: null }] : []),
             ...(cambiaAmbiente ? [{ motivo: 'CAMBIO_AMBIENTE' as const, tipi: null }] : []),
             ...(cambiaArchivio ? [{ motivo: 'CAMBIO_ARCHIVIO' as const, tipi: null }] : []),
             ...(tipiTolti.length > 0
               ? [{ motivo: 'TIPO_DISATTIVATO' as const, tipi: tipiTolti }]
+              : []),
+            ...(tipiClasseCambiata.length > 0
+              ? [{ motivo: 'CAMBIO_CLASSE' as const, tipi: [...tipiClasseCambiata] }]
               : []),
           ])
 
@@ -763,15 +807,6 @@ export class ConfigurazioneConservazioneService {
     }
     if (d.dataInizio !== undefined && d.dataInizio !== null) {
       if (!eDataIso(d.dataInizio)) errore('dataInizio', 'Data di inizio non valida (AAAA-MM-GG).')
-      else {
-        const oggi = dataRoma(this.adesso())
-        const inizioAnno = `${oggi.slice(0, 4)}-01-01`
-        if (d.dataInizio < inizioAnno || d.dataInizio > oggi)
-          errore(
-            'dataInizio',
-            `La data di inizio deve essere compresa tra l’inizio dell’anno in corso (${inizioAnno}) e oggi (${oggi}).`
-          )
-      }
     }
     if (errori.length > 0) {
       throw new BadRequestException({
@@ -782,6 +817,19 @@ export class ConfigurazioneConservazioneService {
     }
     // Il registro rifiuta il fake in produzione; `aruba` si puo' preparare (409 solo alla verifica).
     if (d.conservatore === 'fake') this.trovaConservatore(d.conservatore)
+  }
+
+  /** D3: dall'inizio dell'anno in corso a oggi, in Europe/Rome. */
+  private validaIntervalloDataInizio(dataInizio: string): void {
+    const oggi = dataRoma(this.adesso())
+    const inizioAnno = `${oggi.slice(0, 4)}-01-01`
+    if (dataInizio >= inizioAnno && dataInizio <= oggi) return
+    const messaggio = `La data di inizio deve essere compresa tra l’inizio dell’anno in corso (${inizioAnno}) e oggi (${oggi}).`
+    throw new BadRequestException({
+      error: 'CONFIGURAZIONE_CONSERVAZIONE_NON_VALIDA',
+      message: [messaggio],
+      details: { errori: [{ campo: 'dataInizio', messaggio }] },
+    })
   }
 
   private async rileggi(tx: Prisma.TransactionClient, id: string): Promise<RigaConfigurazione> {

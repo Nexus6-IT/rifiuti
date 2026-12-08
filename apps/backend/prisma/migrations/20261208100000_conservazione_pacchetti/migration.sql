@@ -165,7 +165,7 @@ CREATE TABLE "pacchetti_conservazione" (
   CONSTRAINT "pacchetti_conservazione_motivo_check"
     CHECK (("stato" = 'ANNULLATO') = ("motivo_annullamento" IS NOT NULL)
       AND ("motivo_annullamento" IS NULL OR "motivo_annullamento" IN
-        ('CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'MANUALE'))),
+        ('CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'CAMBIO_CLASSE', 'MANUALE'))),
   CONSTRAINT "pacchetti_conservazione_rapporto_check"
     CHECK (("rapporto" IS NULL) = ("rapporto_sha256" IS NULL)
       AND ("rapporto_sha256" IS NULL OR "rapporto_sha256" ~ '^[0-9a-f]{64}$'))

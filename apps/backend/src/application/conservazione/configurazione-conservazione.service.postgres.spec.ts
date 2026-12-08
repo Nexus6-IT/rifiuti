@@ -38,6 +38,7 @@ import { RegistroConservatori } from './registro-conservatori'
 
 const CHIAVE = 'chiave-di-cifratura-di-prova-conservazione'
 const SEGRETO = 'apikey-SEGRETISSIMA-98765'
+const CLASSI = { REGISTRO: 'CL-REG', FIR: 'CL-FIR', FATTURA: 'CL-FAT' }
 const TUTTI_I_PASSI = Object.fromEntries(PASSI_ONBOARDING_CONSERVAZIONE.map(p => [p, true]))
 
 describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow_app', () => {
@@ -401,7 +402,7 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
     const dopo = '2026-12-31T23:30:00Z'
     expect(dataRoma(new Date(dopo))).toBe('2027-01-01')
     await expect(
-      conOrologio(dopo, () => modifica(a, v.versione, { dataInizio: '2026-12-31' }))
+      conOrologio(dopo, () => modifica(a, v.versione, { dataInizio: '2026-12-30' }))
     ).rejects.toMatchObject({ status: 400 })
     const nuovo = await conOrologio(dopo, () =>
       modifica(a, v.versione, { dataInizio: '2027-01-01' })
@@ -511,6 +512,55 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
       where: { tenantId: a.tenantId, action: 'CONSERVAZIONE_VERSAMENTO_ATTIVO_MODIFICATO' },
     })
     expect(audit).toHaveLength(2)
+  })
+
+  it('D3: un PUT che rimanda la data gia salvata resta valido dopo il cambio d anno; una data nuova no', async () => {
+    const a = await azienda()
+    const v = await conOrologio('2026-07-15T10:00:00Z', () => crea(a, { dataInizio: '2026-03-01' }))
+    const nuovoAnno = '2027-01-10T10:00:00Z'
+    const stessa = await conOrologio(nuovoAnno, () =>
+      modifica(a, v.versione, { dataInizio: '2026-03-01', responsabileNome: 'Mario' })
+    )
+    expect(stessa.dataInizio).toBe('2026-03-01')
+    await expect(
+      conOrologio(nuovoAnno, () => modifica(a, stessa.versione, { dataInizio: '2026-12-31' }))
+    ).rejects.toMatchObject({ status: 400 })
+    const nuova = await conOrologio(nuovoAnno, () =>
+      modifica(a, stessa.versione, { dataInizio: '2027-01-05' })
+    )
+    expect(nuova.dataInizio).toBe('2027-01-05')
+  })
+
+  it('l audit di spegnimento elenca tutti i motivi', async () => {
+    const a = await azienda()
+    const v = await pronta(a)
+    const acceso = await accendi(a, v.versione)
+    await modifica(a, acceso.versione, {
+      credenziali: { apiKey: 'altra' },
+      dataInizio: null,
+      onboarding: { [PASSI_ONBOARDING_CONSERVAZIONE[0]]: false },
+      classiDocumentali: {},
+    })
+    const ev = await owner.activityLog.findMany({
+      where: { tenantId: a.tenantId, action: 'CONSERVAZIONE_VERSAMENTO_ATTIVO_MODIFICATO' },
+      orderBy: { createdAt: 'desc' },
+    })
+    expect((ev[0].metadata as { motivi: string[] }).motivi.sort()).toEqual(
+      [
+        'CLASSI_MANCANTI',
+        'CONNESSIONE_MODIFICATA',
+        'DATA_INIZIO_OBBLIGATORIA',
+        'ONBOARDING_INCOMPLETO',
+      ].sort()
+    )
+  })
+
+  it('il dettaglio ripulito toglie anche le forme base64 e URL-encoded del valore', () => {
+    const v = 'pa ss/wö+rd'
+    const b64 = Buffer.from(v).toString('base64')
+    const testo = `a ${v} b ${encodeURIComponent(v)} c ${b64} d ${b64.replace(/=+$/, '')} e`
+    const out = ripulisciDettaglio(testo, { k: v })
+    for (const f of [v, encodeURIComponent(v), b64.replace(/=+$/, '')]) expect(out).not.toContain(f)
   })
 
   it('versamento-attivo: senza data di inizio 422 DATA_INIZIO_OBBLIGATORIA, con messaggio in italiano', async () => {
@@ -767,7 +817,10 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
     /** Azienda configurata con tre pacchetti in attesa e due che non si possono annullare. */
     async function conPacchetti() {
       const a = await azienda()
-      const v = await crea(a, { tipiAttivi: ['REGISTRO', 'FIR', 'FATTURA'] })
+      const v = await crea(a, {
+        tipiAttivi: ['REGISTRO', 'FIR', 'FATTURA'],
+        classiDocumentali: CLASSI,
+      })
       const reg = await pacchetto(a.tenantId, 'REGISTRO')
       const fir = await pacchetto(a.tenantId, 'FIR')
       const fat = await pacchetto(a.tenantId, 'FATTURA')
@@ -830,7 +883,7 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
       const { a, v, reg, fir, fat } = await conPacchetti()
       const r = await modifica(a, v.versione, {
         tipiAttivi: ['REGISTRO', 'FIR', 'FATTURA'],
-        classiDocumentali: { REGISTRO: 'X' },
+        classiDocumentali: { ...CLASSI },
         responsabileNome: 'Mario',
         onboarding: TUTTI_I_PASSI,
         credenziali: { apiKey: 'altra' },
@@ -852,6 +905,46 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
       await modifica(b, vb.versione, { idArchivio: 'ALTRO', tipiAttivi: ['REGISTRO', 'FATTURA'] })
       expect((await statoDi(regB)).motivoAnnullamento).toBe('CAMBIO_ARCHIVIO')
       expect((await statoDi(firB)).motivoAnnullamento).toBe('CAMBIO_ARCHIVIO')
+    })
+
+    it('cambio di classe di un tipo: annulla solo i DA_VERSARE di quel tipo, CAMBIO_CLASSE, con evento', async () => {
+      const { a, v, reg, fir, fat, inVers } = await conPacchetti()
+      const r = await modifica(a, v.versione, {
+        tipiAttivi: ['REGISTRO', 'FIR', 'FATTURA'],
+        classiDocumentali: { ...CLASSI, FIR: 'CL-FIR-NUOVA' },
+      })
+      expect(r.pacchettiAnnullati).toBe(1)
+      expect(await statoDi(fir)).toEqual({
+        stato: 'ANNULLATO',
+        motivoAnnullamento: 'CAMBIO_CLASSE',
+      })
+      expect((await eventi(a.tenantId, fir))[0]).toMatchObject({
+        tipo: 'ANNULLATO',
+        codice: 'CAMBIO_CLASSE',
+        utenteId: a.utenteId,
+      })
+      for (const id of [reg, fat, inVers]) expect((await statoDi(id)).stato).not.toBe('ANNULLATO')
+    })
+
+    it('un PUT con le stesse classi non annulla nulla', async () => {
+      const { a, v, reg, fir, fat } = await conPacchetti()
+      const r = await modifica(a, v.versione, {
+        tipiAttivi: ['REGISTRO', 'FIR', 'FATTURA'],
+        classiDocumentali: { FATTURA: 'CL-FAT', REGISTRO: 'CL-REG', FIR: 'CL-FIR' },
+        responsabileNome: 'Mario',
+      })
+      expect(r.pacchettiAnnullati).toBe(0)
+      for (const id of [reg, fir, fat]) expect((await statoDi(id)).stato).toBe('DA_VERSARE')
+    })
+
+    it('tipo disattivato e classe cambiata insieme: il tipo tolto prende TIPO_DISATTIVATO', async () => {
+      const { a, v, fir, reg } = await conPacchetti()
+      await modifica(a, v.versione, {
+        tipiAttivi: ['REGISTRO', 'FATTURA'],
+        classiDocumentali: { ...CLASSI, FIR: 'ALTRA', REGISTRO: 'ALTRA2' },
+      })
+      expect((await statoDi(fir)).motivoAnnullamento).toBe('TIPO_DISATTIVATO')
+      expect((await statoDi(reg)).motivoAnnullamento).toBe('CAMBIO_CLASSE')
     })
 
     it('stessa transazione: se l audit fallisce non cambia ne la configurazione ne i pacchetti', async () => {

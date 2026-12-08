@@ -36,6 +36,7 @@ export const MOTIVI_ANNULLAMENTO = [
   'CAMBIO_CONSERVATORE',
   'CAMBIO_ARCHIVIO',
   'TIPO_DISATTIVATO',
+  'CAMBIO_CLASSE',
   'MANUALE',
 ] as const
 export type MotivoAnnullamento = (typeof MOTIVI_ANNULLAMENTO)[number]
