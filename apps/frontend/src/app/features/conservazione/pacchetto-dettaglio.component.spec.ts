@@ -292,4 +292,37 @@ describe('PacchettoDettaglioComponent', () => {
     expect(document.body.querySelector('.p-confirm-dialog')).not.toBeNull()
     expect(servizio.annulla).not.toHaveBeenCalled()
   })
+
+  for (const stato of ['RIFIUTATO', 'ERRORE_VERSAMENTO'] as const) {
+    it(`«Annulla» per sorgente alterata anche da ${stato} con un altro errore, con conferma`, async () => {
+      await crea('ADMIN', dettaglio(stato, { ultimoErroreCodice: 'TIMEOUT' }))
+      expect(q('pd-riprova')).not.toBeNull()
+      servizio.annulla.and.returnValue(
+        of({ id: 'p1', stato: 'ANNULLATO', motivoAnnullamento: 'SORGENTE_ALTERATA' })
+      )
+      bottone('pd-annulla')!.click()
+      await stabilizza(fixture)
+      expect(servizio.annulla).not.toHaveBeenCalled()
+      accettaConferma()
+      await stabilizza(fixture)
+      expect(servizio.annulla).toHaveBeenCalledWith('p1', { motivo: 'SORGENTE_ALTERATA' })
+    })
+  }
+
+  it('un lettore non vede «Annulla» da RIFIUTATO', async () => {
+    await crea('USER', dettaglio('RIFIUTATO'))
+    expect(q('pd-annulla')).toBeNull()
+  })
+
+  it('409 SORGENTE_INTEGRA: messaggio in italiano', async () => {
+    await crea('ADMIN', dettaglio('RIFIUTATO'))
+    servizio.annulla.and.returnValue(conflitto('SORGENTE_INTEGRA'))
+    bottone('pd-annulla')!.click()
+    await stabilizza(fixture)
+    accettaConferma()
+    await stabilizza(fixture)
+    expect(q('pd-errore')?.textContent).toContain(
+      'La sorgente risulta integra: il pacchetto non si può annullare per alterazione'
+    )
+  })
 })
