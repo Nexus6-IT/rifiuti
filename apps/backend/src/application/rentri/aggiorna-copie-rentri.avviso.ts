@@ -19,11 +19,24 @@ export interface CopiaSenzaFirLocale {
  */
 export interface IVistaSenzaFirLocale {
   salva(tenantId: string, copie: readonly CopiaSenzaFirLocale[]): Promise<void>
-  leggi(tenantId: string): Promise<CopiaSenzaFirLocale[]>
+  /** `null` = vista mai salvata o scaduta (non si sa): diverso da `[]` = «nessuna copia senza FIR». */
+  leggi(tenantId: string): Promise<CopiaSenzaFirLocale[] | null>
+  /**
+   * La firma dei conteggi dell'ULTIMO avviso mandato all'azienda, tenuta qui e non solo nella notifica: se l'utente
+   * cancella la notifica, o la pulizia dopo 30 giorni la toglie, a parita' di conteggi non si riavvisa.
+   */
+  leggiFirma(tenantId: string): Promise<string | null>
+  salvaFirma(tenantId: string, firma: string): Promise<void>
 }
 
 export const chiaveVistaSenzaFirLocale = (tenantId: string): string =>
   `rentri:copie-digitali:senza-fir:${tenantId}`
+
+export const chiaveFirmaAvviso = (tenantId: string): string =>
+  `rentri:copie-avviso:firma:${tenantId}`
+
+/** Piu' della pulizia delle notifiche (30 giorni): la firma deve sopravvivere alla notifica che descrive. */
+export const TTL_FIRMA_AVVISO_S = 90 * 24 * 3600
 
 /** Il giro e' ogni 6 ore: se per una settimana nessun giro riesce, la vista non e' piu' affidabile e sparisce. */
 export const TTL_VISTA_SENZA_FIR_S = 7 * 24 * 3600
@@ -31,6 +44,7 @@ export const TTL_VISTA_SENZA_FIR_S = 7 * 24 * 3600
 /** In memoria del processo: SOLO per i test. In produzione una memoria per processo divergerebbe (job e API). */
 export class VistaSenzaFirLocaleInMemoria implements IVistaSenzaFirLocale {
   private readonly dati = new Map<string, { copie: CopiaSenzaFirLocale[]; scade: number }>()
+  private readonly firme = new Map<string, string>()
 
   async salva(tenantId: string, copie: readonly CopiaSenzaFirLocale[]): Promise<void> {
     this.dati.set(tenantId, {
@@ -39,10 +53,18 @@ export class VistaSenzaFirLocaleInMemoria implements IVistaSenzaFirLocale {
     })
   }
 
-  async leggi(tenantId: string): Promise<CopiaSenzaFirLocale[]> {
+  async leggi(tenantId: string): Promise<CopiaSenzaFirLocale[] | null> {
     const v = this.dati.get(tenantId)
-    if (!v || v.scade <= Date.now()) return []
+    if (!v || v.scade <= Date.now()) return null
     return v.copie.map(c => ({ ...c }))
+  }
+
+  async leggiFirma(tenantId: string): Promise<string | null> {
+    return this.firme.get(tenantId) ?? null
+  }
+
+  async salvaFirma(tenantId: string, firma: string): Promise<void> {
+    this.firme.set(tenantId, firma)
   }
 }
 
@@ -52,12 +74,24 @@ export class VistaSenzaFirLocaleInMemoria implements IVistaSenzaFirLocale {
  * non esiste una memoria locale che diverge in silenzio dalle altre istanze.
  */
 export class VistaSenzaFirLocaleNonDisponibile implements IVistaSenzaFirLocale {
-  async salva(_tenantId: string, _copie: readonly CopiaSenzaFirLocale[]): Promise<void> {
+  private nonDisponibile(): never {
     throw new Error('Vista delle copie senza FIR locale non disponibile: Redis non configurato')
   }
 
-  async leggi(_tenantId: string): Promise<CopiaSenzaFirLocale[]> {
-    throw new Error('Vista delle copie senza FIR locale non disponibile: Redis non configurato')
+  async salva(_tenantId: string, _copie: readonly CopiaSenzaFirLocale[]): Promise<void> {
+    this.nonDisponibile()
+  }
+
+  async leggi(_tenantId: string): Promise<CopiaSenzaFirLocale[] | null> {
+    return this.nonDisponibile()
+  }
+
+  async leggiFirma(_tenantId: string): Promise<string | null> {
+    return this.nonDisponibile()
+  }
+
+  async salvaFirma(_tenantId: string, _firma: string): Promise<void> {
+    this.nonDisponibile()
   }
 }
 
@@ -78,15 +112,23 @@ export class VistaSenzaFirLocaleRedis implements IVistaSenzaFirLocale {
     )
   }
 
-  async leggi(tenantId: string): Promise<CopiaSenzaFirLocale[]> {
+  async leggi(tenantId: string): Promise<CopiaSenzaFirLocale[] | null> {
     const grezzo = await this.cliente().get(chiaveVistaSenzaFirLocale(tenantId))
-    if (!grezzo) return []
+    if (!grezzo) return null
     try {
       const v = JSON.parse(grezzo) as unknown
-      return Array.isArray(v) ? (v as CopiaSenzaFirLocale[]) : []
+      return Array.isArray(v) ? (v as CopiaSenzaFirLocale[]) : null
     } catch {
-      return []
+      return null
     }
+  }
+
+  async leggiFirma(tenantId: string): Promise<string | null> {
+    return (await this.cliente().get(chiaveFirmaAvviso(tenantId))) ?? null
+  }
+
+  async salvaFirma(tenantId: string, firma: string): Promise<void> {
+    await this.cliente().set(chiaveFirmaAvviso(tenantId), firma, 'EX', TTL_FIRMA_AVVISO_S)
   }
 }
 
@@ -104,8 +146,16 @@ export class VistaSenzaFirLocaleProvider implements IVistaSenzaFirLocale, OnModu
     return this.delega.salva(tenantId, copie)
   }
 
-  leggi(tenantId: string): Promise<CopiaSenzaFirLocale[]> {
+  leggi(tenantId: string): Promise<CopiaSenzaFirLocale[] | null> {
     return this.delega.leggi(tenantId)
+  }
+
+  leggiFirma(tenantId: string): Promise<string | null> {
+    return this.delega.leggiFirma(tenantId)
+  }
+
+  salvaFirma(tenantId: string, firma: string): Promise<void> {
+    return this.delega.salvaFirma(tenantId, firma)
   }
 
   private cliente(): ClienteRedisMinimo {
@@ -161,11 +211,25 @@ export class AvvisoCopieRentri {
     private readonly logger: Pick<LoggerService, 'warn'>
   ) {}
 
-  /** Le notifiche create (0 se i conteggi non sono cambiati). Va chiamato nel contesto dell'azienda. */
+  /**
+   * Le notifiche create (0 se i conteggi non sono cambiati). Va chiamato nel contesto dell'azienda.
+   *
+   * Che cosa si e' gia' comunicato lo dicono DUE fonti, e basta che una combaci per non riavvisare:
+   * la firma salvata con la vista (sopravvive alla cancellazione o alla pulizia della notifica) e l'ultima notifica
+   * dell'azienda, anche se gia' letta (copre Redis che non risponde). Un cambio vero avvisa sempre, anche in calo.
+   * La vista si legge DENTRO il lock, cosi' i conteggi sono quelli di un solo istante; se manca o e' scaduta
+   * (`null`) non si sa quante siano le copie senza FIR: nessun avviso e firma intatta.
+   */
   async valuta(tenantId: string): Promise<number> {
-    const orfaneDigitali = await this.vista.leggi(tenantId)
     return await this.prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`copie_rentri_avviso:${tenantId}`}, 0))`
+      const orfaneDigitali = await this.vista.leggi(tenantId)
+      if (orfaneDigitali === null) {
+        this.logger.warn('Copie RENTRI da gestire: vista non disponibile, nessun avviso', {
+          tenantId,
+        })
+        return 0
+      }
       const [digitaliDaConfermare, cartaceeDaConfermare, cartaceeOrfane] = await Promise.all([
         tx.firCopiaRentri.count({ where: { tenantId, stato: 'DA_CONFERMARE' } }),
         tx.firCopiaCartaceaRentri.count({
@@ -191,15 +255,17 @@ export class AvvisoCopieRentri {
           },
           data: { relatedEntityType: FIRMA_ZERO },
         })
+        await this.salvaFirma(tenantId, FIRMA_ZERO)
         return 0
       }
 
+      const firmaSalvata = await this.leggiFirmaSalvata(tenantId)
       const ultima = await tx.notification.findFirst({
         where: { tenantId, type: 'COPIE_RENTRI_DA_GESTIRE' },
         orderBy: { createdAt: 'desc' },
         select: { relatedEntityType: true },
       })
-      if (ultima?.relatedEntityType === firma) return 0
+      if (firma === firmaSalvata || firma === ultima?.relatedEntityType) return 0
 
       const admin = await tx.user.findMany({
         where: { tenantId, role: 'ADMIN' },
@@ -229,7 +295,27 @@ export class AvvisoCopieRentri {
           isRead: false,
         })),
       })
+      await this.salvaFirma(tenantId, firma)
       return admin.length
     })
+  }
+
+  private async leggiFirmaSalvata(tenantId: string): Promise<string | null> {
+    try {
+      return await this.vista.leggiFirma(tenantId)
+    } catch {
+      return null // Redis non risponde: resta l'ultima notifica
+    }
+  }
+
+  private async salvaFirma(tenantId: string, firma: string): Promise<void> {
+    try {
+      await this.vista.salvaFirma(tenantId, firma)
+    } catch (errore) {
+      this.logger.warn('Firma dell avviso delle copie RENTRI non salvata', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+    }
   }
 }

@@ -210,7 +210,7 @@ describe('RentriRiconciliazioneJob', () => {
         mockLogger,
         mockResolver,
         mockModuli as any,
-        { execute } as any
+        { execute, avvisa: jest.fn() } as any
       )
     }
     const statoOk = { controllati: 0, corretti: 0, segnalati: 0, nessunaDivergenza: 0 }
@@ -225,7 +225,7 @@ describe('RentriRiconciliazioneJob', () => {
         senzaFirLocale: [],
       })
       await conCopie(execute).riconcilia()
-      expect(execute).toHaveBeenCalledWith('t1')
+      expect(execute).toHaveBeenCalledWith('t1', { avvisa: false })
       expect(mockLogger.info).toHaveBeenCalledWith(
         'Copie digitali del FIR da confermare',
         expect.objectContaining({ tenantId: 't1', daConfermare: 1 })
@@ -262,16 +262,70 @@ describe('RentriRiconciliazioneJob', () => {
         mockLogger,
         mockResolver,
         mockModuli as any,
-        { execute: digitali } as any,
-        { execute: cartacee } as any
+        { execute: digitali, avvisa: jest.fn() } as any,
+        { execute: cartacee, avvisa: jest.fn() } as any
       )
       const esito = await j.riconcilia()
-      expect(cartacee).toHaveBeenCalledWith('t1')
-      expect(cartacee).toHaveBeenCalledWith('t2')
+      expect(cartacee).toHaveBeenCalledWith('t1', { avvisa: false })
+      expect(cartacee).toHaveBeenCalledWith('t2', { avvisa: false })
       expect(digitali).toHaveBeenCalledTimes(2)
       expect(esito.tenantConErrore).toBe(0)
       expect(Sentry.captureException).not.toHaveBeenCalled()
       expect(mockLogger.warn).toHaveBeenCalled()
+    })
+
+    describe('un solo avviso per azienda e giro', () => {
+      function costruisci(
+        digitali: Record<string, unknown> | Error,
+        cartacee: Record<string, unknown> | Error
+      ) {
+        const avvisaD = jest.fn().mockResolvedValue(undefined)
+        const avvisaC = jest.fn().mockResolvedValue(undefined)
+        const esegui = (r: Record<string, unknown> | Error) =>
+          r instanceof Error ? jest.fn().mockRejectedValue(r) : jest.fn().mockResolvedValue(r)
+        const j = new RentriRiconciliazioneJob(
+          mockPrisma,
+          mockRiconciliaStatoRentri,
+          mockLogger,
+          mockResolver,
+          mockModuli as any,
+          { execute: esegui(digitali), avvisa: avvisaD } as any,
+          { execute: esegui(cartacee), avvisa: avvisaC } as any
+        )
+        return { j, avvisaD, avvisaC }
+      }
+      const ok = {
+        lette: 0,
+        daConfermare: [],
+        confermateDallEnte: 0,
+        senzaFirLocale: [],
+        completo: true,
+      }
+
+      beforeEach(() => {
+        mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }])
+        mockRiconciliaStatoRentri.execute.mockResolvedValue(statoOk)
+      })
+
+      it('dopo i due giri valuta UNA volta per azienda (non una per giro)', async () => {
+        const { j, avvisaD, avvisaC } = costruisci(ok, { ...ok })
+        await j.riconcilia()
+        expect(avvisaD).toHaveBeenCalledTimes(2)
+        expect(avvisaD).toHaveBeenCalledWith('t1')
+        expect(avvisaC).not.toHaveBeenCalled()
+      })
+
+      it('se un giro e parziale non valuta', async () => {
+        const { j, avvisaD } = costruisci(ok, { ...ok, completo: false })
+        await j.riconcilia()
+        expect(avvisaD).not.toHaveBeenCalled()
+      })
+
+      it('se un giro fallisce non valuta', async () => {
+        const { j, avvisaD } = costruisci(new Error('ente giu'), ok)
+        await j.riconcilia()
+        expect(avvisaD).not.toHaveBeenCalled()
+      })
     })
 
     it('senza lo use case delle copie il giro funziona come prima', async () => {

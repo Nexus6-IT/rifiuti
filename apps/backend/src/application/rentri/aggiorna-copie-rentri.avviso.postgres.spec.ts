@@ -84,8 +84,11 @@ describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app
   const nelTenant = <R>(tenantId: string, fn: () => Promise<R>) =>
     TenantContext.run({ tenantId }, async () => await fn())
 
-  const avviso = (vista = new VistaSenzaFirLocaleInMemoria()) =>
-    new AvvisoCopieRentri(app, vista, logger as never)
+  /** La vista dell'azienda e' gia' stata scritta da un giro completo (altrimenti l'avviso non valuta). */
+  const avviso = async (t: string, vista = new VistaSenzaFirLocaleInMemoria()) => {
+    if ((await vista.leggi(t)) === null) await vista.salva(t, [])
+    return new AvvisoCopieRentri(app, vista, logger as never)
+  }
 
   const notifiche = (t: string) =>
     owner.notification.findMany({ where: { tenantId: t, type: 'COPIE_RENTRI_DA_GESTIRE' } })
@@ -145,7 +148,7 @@ describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app
 
   it('senza copie da gestire non crea niente', async () => {
     const a = await azienda()
-    expect(await nelTenant(a.t, () => avviso().valuta(a.t))).toBe(0)
+    expect(await nelTenant(a.t, async () => (await avviso(a.t)).valuta(a.t))).toBe(0)
     expect(await notifiche(a.t)).toHaveLength(0)
   })
 
@@ -157,7 +160,7 @@ describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app
     await cartacea(a, null)
     const vista = new VistaSenzaFirLocaleInMemoria()
     await vista.salva(a.t, [{ numeroFir: 'ZZZ999', identificativoEnte: 'x', ruolo: 'PRODUTTORE' }])
-    const servizio = avviso(vista)
+    const servizio = await avviso(a.t, vista)
 
     expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(1)
     const n = await notifiche(a.t)
@@ -177,7 +180,7 @@ describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app
   it('una nuova notifica solo quando i conteggi cambiano; tornati a zero, un nuovo giro riavvisa', async () => {
     const a = await azienda()
     await digitale(a, 'PRODUTTORE')
-    const servizio = avviso()
+    const servizio = await avviso(a.t)
     expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(1)
     await digitale(a, 'TRASPORTATORE')
     expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(1)
@@ -194,7 +197,7 @@ describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app
   it('due giri insieme producono una sola notifica', async () => {
     const a = await azienda()
     await digitale(a, 'PRODUTTORE')
-    const servizio = avviso()
+    const servizio = await avviso(a.t)
     const esiti = await Promise.all(
       [1, 2, 3, 4].map(() => nelTenant(a.t, () => servizio.valuta(a.t)))
     )
@@ -206,9 +209,54 @@ describe('Avviso copie RENTRI da gestire — Postgres reale, ruolo wasteflow_app
     const a = await azienda()
     const b = await azienda()
     await digitale(b, 'PRODUTTORE')
-    expect(await nelTenant(a.t, () => avviso().valuta(a.t))).toBe(0)
-    await nelTenant(b.t, () => avviso().valuta(b.t))
+    expect(await nelTenant(a.t, async () => (await avviso(a.t)).valuta(a.t))).toBe(0)
+    await nelTenant(b.t, async () => (await avviso(b.t)).valuta(b.t))
     expect((await notifiche(b.t)).map(n => n.userId)).toEqual([b.admin])
     expect(await notifiche(a.t)).toHaveLength(0)
+  })
+
+  it('vista assente o scaduta (null): non valuta, non avvisa e non tocca la firma', async () => {
+    const a = await azienda()
+    await digitale(a, 'PRODUTTORE')
+    const vista = new VistaSenzaFirLocaleInMemoria() // mai salvata
+    const servizio = new AvvisoCopieRentri(app, vista, logger as never)
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(0)
+    expect(await notifiche(a.t)).toHaveLength(0)
+    expect(await vista.leggiFirma(a.t)).toBeNull()
+  })
+
+  it('la notifica cancellata o ripulita non fa riavvisare: conta la firma salvata con la vista', async () => {
+    const a = await azienda()
+    await digitale(a, 'PRODUTTORE')
+    const vista = new VistaSenzaFirLocaleInMemoria()
+    const servizio = await avviso(a.t, vista)
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(1)
+    expect(await vista.leggiFirma(a.t)).toBe('copie-rentri:1.0.0')
+    await owner.notification.deleteMany({ where: { tenantId: a.t } })
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(0)
+    expect(await notifiche(a.t)).toHaveLength(0)
+    // un cambio vero avvisa comunque, anche in calo
+    await digitale(a, 'TRASPORTATORE')
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(1)
+    await owner.firCopiaRentri.deleteMany({
+      where: { tenantId: a.t, ruolo: 'TRASPORTATORE' },
+    })
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(1)
+  })
+
+  it('se la firma non si legge da Redis si ripiega sull ultima notifica, anche letta', async () => {
+    const a = await azienda()
+    await digitale(a, 'PRODUTTORE')
+    const vista = new VistaSenzaFirLocaleInMemoria()
+    const servizio = await avviso(a.t, vista)
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(1)
+    await owner.notification.updateMany({
+      where: { tenantId: a.t },
+      data: { isRead: true, readAt: new Date() },
+    })
+    vista.leggiFirma = async () => {
+      throw new Error('Redis giu')
+    }
+    expect(await nelTenant(a.t, () => servizio.valuta(a.t))).toBe(0)
   })
 })

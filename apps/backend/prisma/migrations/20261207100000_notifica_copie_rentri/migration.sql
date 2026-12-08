@@ -3,9 +3,15 @@
 -- Additiva: nessun valore rimosso o rinominato. ADD VALUE non puo' stare in un blocco transazionale insieme
 -- all'uso del nuovo valore: la migration contiene solo questa istruzione (come le precedenti aggiunte di enum).
 --
--- RIPRISTINO (rollback). PostgreSQL non sa togliere un valore da un enum. Se serve annullare:
---   1. DELETE FROM "notifications" WHERE "type" = 'COPIE_RENTRI_DA_GESTIRE';
---   2. il valore inutilizzato nell'enum e' innocuo e puo' restare; per toglierlo davvero si ricrea il tipo
---      (CREATE TYPE ... senza il valore, ALTER TABLE "notifications" ALTER COLUMN "type" TYPE ... USING "type"::text::...,
---      DROP TYPE vecchio) durante una finestra di manutenzione.
+-- RIPRISTINO (rollback). PostgreSQL non sa togliere un valore da un enum. Se serve annullare, IN QUEST'ORDINE:
+--   1. ritirare PRIMA il codice di questo gruppo (job delle copie RENTRI, use case `aggiorna-copie-*` e client Prisma
+--      generato): se resta in esecuzione continua a inserire notifiche col nuovo valore, e un client piu' vecchio non
+--      riconosce le righe che lo hanno;
+--   2. DELETE FROM "notifications" WHERE "type" = 'COPIE_RENTRI_DA_GESTIRE';
+--   3. il valore inutilizzato nell'enum e' innocuo e puo' restare. Per toglierlo davvero si ricrea il tipo in una
+--      finestra di manutenzione: CREATE TYPE "notification_type_new" senza il valore; se la colonna "type" ha un DEFAULT,
+--      ALTER COLUMN "type" DROP DEFAULT; ALTER TABLE "notifications" ALTER COLUMN "type" TYPE "notification_type_new"
+--      USING "type"::text::"notification_type_new"; ripristinare il DEFAULT; DROP TYPE "notification_type";
+--      ALTER TYPE "notification_type_new" RENAME TO "notification_type".
+--   La firma dell'ultimo avviso sta in Redis (`rentri:copie-avviso:firma:*`, scade da sola): nulla da ripulire.
 ALTER TYPE "notification_type" ADD VALUE IF NOT EXISTS 'COPIE_RENTRI_DA_GESTIRE';

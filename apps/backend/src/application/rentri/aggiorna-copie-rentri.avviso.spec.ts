@@ -3,6 +3,8 @@ import {
   VistaSenzaFirLocaleInMemoria,
   VistaSenzaFirLocaleRedis,
   chiaveVistaSenzaFirLocale,
+  chiaveFirmaAvviso,
+  TTL_FIRMA_AVVISO_S,
   firmaConteggi,
   VistaSenzaFirLocaleNonDisponibile,
   TTL_VISTA_SENZA_FIR_S,
@@ -56,6 +58,18 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
   describe('vista delle copie senza FIR locale', () => {
     const copie = [{ numeroFir: 'X1', identificativoEnte: 'e1', ruolo: 'PRODUTTORE' as const }]
 
+    it('mai salvata (o scaduta) vale null, non un elenco vuoto: non si confonde con «nessuna copia»', async () => {
+      expect(await new VistaSenzaFirLocaleInMemoria().leggi(TENANT)).toBeNull()
+    })
+
+    it('in memoria: la firma dell ultimo avviso si salva e si rilegge per azienda', async () => {
+      const v = new VistaSenzaFirLocaleInMemoria()
+      expect(await v.leggiFirma(TENANT)).toBeNull()
+      await v.salvaFirma(TENANT, 'copie-rentri:1.0.0')
+      expect(await v.leggiFirma(TENANT)).toBe('copie-rentri:1.0.0')
+      expect(await v.leggiFirma('altra')).toBeNull()
+    })
+
     it('in memoria: salva sostituendo il giro prima, una per azienda', async () => {
       const v = new VistaSenzaFirLocaleInMemoria()
       await v.salva(TENANT, copie)
@@ -82,8 +96,27 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
       expect(TTL_VISTA_SENZA_FIR_S).toBe(7 * 24 * 3600)
       expect(await v.leggi(TENANT)).toEqual(copie)
       dati.set(chiaveVistaSenzaFirLocale(TENANT), '{non json')
-      expect(await v.leggi(TENANT)).toEqual([])
-      expect(await v.leggi('altra')).toEqual([])
+      expect(await v.leggi(TENANT)).toBeNull()
+      expect(await v.leggi('altra')).toBeNull()
+    })
+
+    it('su Redis: la firma sta in una chiave a parte, con una scadenza lunga', async () => {
+      const dati = new Map<string, string>()
+      const cliente = {
+        set: jest.fn(async (k: string, v: string) => void dati.set(k, v)),
+        get: jest.fn(async (k: string) => dati.get(k) ?? null),
+      }
+      const v = new VistaSenzaFirLocaleRedis(() => cliente as any)
+      expect(await v.leggiFirma(TENANT)).toBeNull()
+      await v.salvaFirma(TENANT, 'copie-rentri:2.0.1')
+      expect(cliente.set).toHaveBeenCalledWith(
+        chiaveFirmaAvviso(TENANT),
+        'copie-rentri:2.0.1',
+        'EX',
+        TTL_FIRMA_AVVISO_S
+      )
+      expect(await v.leggiFirma(TENANT)).toBe('copie-rentri:2.0.1')
+      expect(chiaveFirmaAvviso(TENANT)).not.toBe(chiaveVistaSenzaFirLocale(TENANT))
     })
   })
 
@@ -92,6 +125,8 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
       const v = new VistaSenzaFirLocaleNonDisponibile()
       await expect(v.salva(TENANT, [])).rejects.toThrow(/Redis/)
       await expect(v.leggi(TENANT)).rejects.toThrow(/Redis/)
+      await expect(v.leggiFirma(TENANT)).rejects.toThrow(/Redis/)
+      await expect(v.salvaFirma(TENANT, 'x')).rejects.toThrow(/Redis/)
     })
 
     it('la vista su Redis lancia quando Redis e giu (non finge un elenco vuoto)', async () => {
@@ -160,7 +195,7 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
         vista,
         avvisi as any
       )
-      return { uc, vista, avvisi }
+      return { uc, vista, avvisi, client }
     }
     const orfana = {
       identificativo: 'copia-9',
@@ -195,8 +230,62 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
         { numeroFir: 'PRIMA', identificativoEnte: 'p', ruolo: 'PRODUTTORE' },
       ])
       await uc.execute(TENANT, { firId: f.id })
-      expect((await vista.leggi(TENANT)).map(c => c.numeroFir)).toEqual(['PRIMA'])
+      expect((await vista.leggi(TENANT))?.map(c => c.numeroFir)).toEqual(['PRIMA'])
       expect(avvisi.valuta).not.toHaveBeenCalled()
+    })
+
+    it('un giro parziale (400/403/404 assorbito) NON sovrascrive la vista e NON avvisa', async () => {
+      const f = fir()
+      const { uc, vista, avvisi, client } = costruisci([f], [orfana])
+      await vista.salva(TENANT, [
+        { numeroFir: 'PRIMA', identificativoEnte: 'p', ruolo: 'PRODUTTORE' },
+      ])
+      client.elencaCopieDigitaliPerSoggetto.mockRejectedValue(
+        Object.assign(new Error('vietato'), { status: 403 })
+      )
+      const esito = await uc.execute(TENANT)
+      expect(esito.completo).toBe(false)
+      expect((await vista.leggi(TENANT))?.map(c => c.numeroFir)).toEqual(['PRIMA'])
+      expect(avvisi.valuta).not.toHaveBeenCalled()
+    })
+
+    it('un giro completo e marcato completo', async () => {
+      const { uc } = costruisci([fir()], [])
+      expect((await uc.execute(TENANT)).completo).toBe(true)
+    })
+
+    it('con avvisa:false salva la vista ma non avvisa; avvisa() lo fa una volta, senza lanciare', async () => {
+      const { uc, vista, avvisi } = costruisci([fir()], [orfana])
+      await uc.execute(TENANT, { avvisa: false })
+      expect(await vista.leggi(TENANT)).toHaveLength(1)
+      expect(avvisi.valuta).not.toHaveBeenCalled()
+      await uc.avvisa(TENANT)
+      expect(avvisi.valuta).toHaveBeenCalledTimes(1)
+      avvisi.valuta.mockRejectedValue(new Error('db giu'))
+      await expect(uc.avvisa(TENANT)).resolves.toBeUndefined()
+    })
+
+    it('se la vista non si salva (Redis giu) il giro e parziale: nessun avviso', async () => {
+      const { uc, avvisi } = costruisci([fir()], [orfana])
+      const vistaRotta = new VistaSenzaFirLocaleNonDisponibile()
+      const rotto = new AggiornaCopieRentriUseCase(
+        {
+          findByRentriNumeroFir: jest.fn().mockResolvedValue(null),
+        } as any,
+        {
+          elencaCopieDigitaliPerSoggetto: jest
+            .fn()
+            .mockResolvedValue({ risultati: [orfana], paging }),
+        } as any,
+        new CopieRentriInMemoria(),
+        prisma,
+        logger,
+        vistaRotta,
+        avvisi as any
+      )
+      expect((await rotto.execute(TENANT)).completo).toBe(false)
+      expect(avvisi.valuta).not.toHaveBeenCalled()
+      void uc
     })
 
     it('un guasto dell avviso non fa fallire il giro', async () => {
@@ -223,6 +312,25 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
       )
       return { uc, avvisi }
     }
+
+    it('un giro parziale (403 assorbito) e marcato non completo e non avvisa', async () => {
+      const { uc, avvisi } = costruisci()
+      const client = (uc as any).copieClient
+      client.elencaCopieCartaceePerSoggetto.mockRejectedValue(
+        Object.assign(new Error('vietato'), { status: 403 })
+      )
+      const esito = await uc.execute(TENANT)
+      expect(esito.completo).toBe(false)
+      expect(avvisi.valuta).not.toHaveBeenCalled()
+    })
+
+    it('con avvisa:false non avvisa; avvisa() si', async () => {
+      const { uc, avvisi } = costruisci()
+      expect((await uc.execute(TENANT, { avvisa: false })).completo).toBe(true)
+      expect(avvisi.valuta).not.toHaveBeenCalled()
+      await uc.avvisa(TENANT)
+      expect(avvisi.valuta).toHaveBeenCalledWith(TENANT)
+    })
 
     it('un giro completo chiede l avviso; con il numero FIR no', async () => {
       const { uc, avvisi } = costruisci()

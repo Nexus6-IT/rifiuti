@@ -84,4 +84,13 @@ describe('RentriCopieDaGestireComponent', () => {
     expect(q('da-gestire-errore')).not.toBeNull()
     expect(q('da-gestire-da-confermare')).toBeNull()
   })
+
+  it('i titoli delle sezioni hanno lo stile del componente stesso (non quello della pagina padre)', () => {
+    setup(of(dati()))
+    const titolo = el().querySelector('h2.cc-titolo') as HTMLElement
+    expect(getComputedStyle(titolo).marginBottom).not.toBe('')
+    expect(getComputedStyle(titolo).fontFamily).toBeTruthy()
+    expect(parseFloat(getComputedStyle(titolo).marginTop)).toBe(0)
+    expect(parseFloat(getComputedStyle(titolo).marginBottom)).toBeGreaterThan(0)
+  })
 })

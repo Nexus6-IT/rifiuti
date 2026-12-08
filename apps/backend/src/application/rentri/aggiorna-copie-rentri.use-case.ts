@@ -30,6 +30,11 @@ export interface EsitoAggiornaCopie {
   confermateDallEnte: number
   /** Copie disponibili per noi di formulari che non conosciamo. */
   senzaFirLocale: CopiaSenzaFirLocale[]
+  /**
+   * `false` se il giro e' parziale (una lettura rifiutata dall'ente con 400/403/404, vista non salvata, azienda senza
+   * identificativi): la vista e l'avviso restano quelli di prima, e chi coordina il giro non avvisa.
+   */
+  completo: boolean
 }
 
 /** Pagine lette al massimo per ogni richiesta: oltre, il giro dopo continua (e' un controllo periodico). */
@@ -78,7 +83,7 @@ export class AggiornaCopieRentriUseCase {
   /** Le copie digitali senza FIR locale lette dall'ultimo giro completo (dato locale: nessuna chiamata all'ente). */
   async senzaFirLocale(tenantId: string): Promise<CopiaSenzaFirLocale[]> {
     try {
-      return await this.vista.leggi(tenantId)
+      return (await this.vista.leggi(tenantId)) ?? []
     } catch (errore) {
       this.logger.warn('Vista delle copie senza FIR locale non leggibile', {
         tenantId,
@@ -89,25 +94,52 @@ export class AggiornaCopieRentriUseCase {
   }
 
   /** Il chiamante puo' essere un job (nessuna richiesta HTTP): apre qui il contesto dell'azienda. */
-  async execute(tenantId: string, opzioni?: { firId?: string }): Promise<EsitoAggiornaCopie> {
-    return TenantContext.run({ tenantId }, () => this.eseguiNelContesto(tenantId, opzioni?.firId))
+  async execute(
+    tenantId: string,
+    opzioni?: { firId?: string; avvisa?: boolean }
+  ): Promise<EsitoAggiornaCopie> {
+    return TenantContext.run({ tenantId }, () =>
+      this.eseguiNelContesto(tenantId, opzioni?.firId, opzioni?.avvisa ?? true)
+    )
   }
 
-  private async eseguiNelContesto(tenantId: string, firId?: string): Promise<EsitoAggiornaCopie> {
+  /**
+   * Valuta l'avviso agli ADMIN (una notifica per cambio dei conteggi). Il job lo chiama UNA volta dopo i due giri
+   * (digitali e cartacee) con `avvisa: false` sui due `execute`. Non lancia mai.
+   */
+  async avvisa(tenantId: string): Promise<void> {
+    try {
+      await TenantContext.run({ tenantId }, () => this.avvisi.valuta(tenantId))
+    } catch (errore) {
+      this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+    }
+  }
+
+  private async eseguiNelContesto(
+    tenantId: string,
+    firId: string | undefined,
+    avvisa: boolean
+  ): Promise<EsitoAggiornaCopie> {
     const identificativi = await identificativiTenant(this.prisma, tenantId)
     const esito: EsitoAggiornaCopie = {
       lette: 0,
       daConfermare: [],
       confermateDallEnte: 0,
       senzaFirLocale: [],
+      completo: true,
     }
     const cfEnte = await codiceFiscaleDaInterrogare(this.prisma, tenantId)
-    if (identificativi.length === 0 || !cfEnte) return esito
+    if (identificativi.length === 0 || !cfEnte) return { ...esito, completo: false }
 
     let numeroFirFiltro: string | undefined
     if (firId) {
       const fir = await this.firRepository.findById(firId)
-      if (!fir || fir.tenantId !== tenantId || !fir.rentriNumeroFir) return esito
+      if (!fir || fir.tenantId !== tenantId || !fir.rentriNumeroFir) {
+        return { ...esito, completo: false }
+      }
       numeroFirFiltro = fir.rentriNumeroFir
     }
 
@@ -123,6 +155,7 @@ export class AggiornaCopieRentriUseCase {
         // (423/429, 5xx a tentativi esauriti, timeout, rete) ferma il giro dell'azienda con l'errore vero: con l'ente
         // in difficolta' non si moltiplicano le chiamate e l'utente non riceve un messaggio fuorviante.
         if (status !== 400 && status !== 403 && status !== 404) throw errore
+        esito.completo = false
         this.logger.warn('Lettura delle copie digitali dall ente rifiutata: richiesta saltata', {
           tenantId,
           numeroFir: filtro.numeroFir,
@@ -159,22 +192,38 @@ export class AggiornaCopieRentriUseCase {
         senzaFirLocale: esito.senzaFirLocale.length,
       })
     }
-    // Solo il giro completo conosce tutte le copie dell'azienda: la lettura di un FIR non sostituisce la vista.
-    if (!firId) await this.aggiornaVistaEAvvisa(tenantId, esito)
+    // Solo il giro completo conosce tutte le copie dell'azienda: la lettura di un FIR non sostituisce la vista, e un
+    // giro parziale (lettura rifiutata, vista non salvabile) lascia vista, firma e avviso come erano.
+    if (!firId) await this.aggiornaVistaEAvvisa(tenantId, esito, avvisa)
     return esito
   }
 
   /** Best effort: un guasto di Redis o delle notifiche non fa mai fallire il giro delle copie. */
-  private async aggiornaVistaEAvvisa(tenantId: string, esito: EsitoAggiornaCopie): Promise<void> {
+  private async aggiornaVistaEAvvisa(
+    tenantId: string,
+    esito: EsitoAggiornaCopie,
+    avvisa: boolean
+  ): Promise<void> {
+    if (!esito.completo) {
+      this.logger.warn(
+        'Giro delle copie digitali parziale: vista e avviso restano quelli di prima',
+        {
+          tenantId,
+        }
+      )
+      return
+    }
     try {
       await this.vista.salva(tenantId, esito.senzaFirLocale)
-      await this.avvisi.valuta(tenantId)
     } catch (errore) {
-      this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
+      esito.completo = false
+      this.logger.warn('Vista delle copie senza FIR locale non salvata: nessun avviso', {
         tenantId,
         errore: errore instanceof Error ? errore.message : String(errore),
       })
+      return
     }
+    if (avvisa) await this.avvisa(tenantId)
   }
 
   private async leggiTutte(

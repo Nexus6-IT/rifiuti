@@ -102,8 +102,7 @@ export class RentriRiconciliazioneJob {
           // Il use case apre da se il contesto dell'azienda (TenantContext.run al suo interno)
           const risultato = await this.riconciliaStatoRentri.execute(tenant.id)
           tenantConSuccesso++
-          await this.segnalaCopieDaConfermare(tenant.id)
-          await this.segnalaCopieCartaceeDaConfermare(tenant.id)
+          await this.aggiornaCopieEAvvisa(tenant.id)
 
           this.logger.info('Riconciliazione RENTRI completata per il tenant', {
             tenantId: tenant.id,
@@ -146,13 +145,33 @@ export class RentriRiconciliazioneJob {
   }
 
   /**
+   * Copie digitali (P10) e cartacee (P11): i due giri registrano senza avvisare, poi UNA valutazione per azienda con i
+   * conteggi di entrambe (una notifica per azienda e giro). Se un giro e' fallito o parziale non si valuta: i conteggi
+   * non sarebbero affidabili e la firma dell'ultimo avviso resta com'era. Nessuna conferma automatica.
+   */
+  private async aggiornaCopieEAvvisa(tenantId: string): Promise<void> {
+    let completo = true
+    let eseguiti = 0
+    if (this.aggiornaCopie) {
+      eseguiti++
+      completo = (await this.segnalaCopieDaConfermare(tenantId)) && completo
+    }
+    if (this.aggiornaCopieCartacee) {
+      eseguiti++
+      completo = (await this.segnalaCopieCartaceeDaConfermare(tenantId)) && completo
+    }
+    if (eseguiti === 0 || !completo) return
+    await (this.aggiornaCopie ?? this.aggiornaCopieCartacee)!.avvisa(tenantId)
+  }
+
+  /**
    * Copie digitali del FIR rese disponibili all'azienda (P10): le segnala (log e registro locale) e NON le conferma
    * mai. Best effort e isolato: un errore qui non rende fallito il giro dello stato.
    */
-  private async segnalaCopieDaConfermare(tenantId: string): Promise<void> {
-    if (!this.aggiornaCopie) return
+  private async segnalaCopieDaConfermare(tenantId: string): Promise<boolean> {
+    if (!this.aggiornaCopie) return true
     try {
-      const r = await this.aggiornaCopie.execute(tenantId)
+      const r = await this.aggiornaCopie.execute(tenantId, { avvisa: false })
       if (r.daConfermare.length > 0 || r.confermateDallEnte > 0) {
         this.logger.info('Copie digitali del FIR da confermare', {
           tenantId,
@@ -161,6 +180,7 @@ export class RentriRiconciliazioneJob {
           senzaFirLocale: r.senzaFirLocale.length,
         })
       }
+      return r.completo !== false
     } catch (error: unknown) {
       this.logger.warn(
         'Aggiornamento delle copie digitali RENTRI non riuscito: si riprova al giro dopo',
@@ -169,6 +189,7 @@ export class RentriRiconciliazioneJob {
           errore: error instanceof Error ? error.message : String(error),
         }
       )
+      return false
     }
   }
 
@@ -176,10 +197,10 @@ export class RentriRiconciliazioneJob {
    * Copie cartacee del FIR rese disponibili all'azienda (P11): le registra e, con le digitali, alimenta l'avviso agli
    * ADMIN. Non conferma ne' respinge mai. Best effort e isolato come le digitali.
    */
-  private async segnalaCopieCartaceeDaConfermare(tenantId: string): Promise<void> {
-    if (!this.aggiornaCopieCartacee) return
+  private async segnalaCopieCartaceeDaConfermare(tenantId: string): Promise<boolean> {
+    if (!this.aggiornaCopieCartacee) return true
     try {
-      const r = await this.aggiornaCopieCartacee.execute(tenantId)
+      const r = await this.aggiornaCopieCartacee.execute(tenantId, { avvisa: false })
       if (r.daConfermare.length > 0 || r.confermateDallEnte > 0) {
         this.logger.info('Copie cartacee del FIR da confermare', {
           tenantId,
@@ -187,11 +208,13 @@ export class RentriRiconciliazioneJob {
           confermateDallEnte: r.confermateDallEnte,
         })
       }
+      return r.completo !== false
     } catch (error: unknown) {
       this.logger.warn(
         'Aggiornamento delle copie cartacee RENTRI non riuscito: si riprova al giro dopo',
         { tenantId, errore: error instanceof Error ? error.message : String(error) }
       )
+      return false
     }
   }
 }

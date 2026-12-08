@@ -94,6 +94,16 @@ interface RigaDaConfermare extends CopiaDaConfermare {
       </div>
     </section>
   `,
+  // Gli stili del componente padre non arrivano qui (incapsulamento): il titolo di sezione lo stilizziamo noi.
+  styles: [
+    `
+      .cc-titolo {
+        font-family: var(--font-display);
+        font-size: var(--font-size-lg);
+        margin: 0 0 var(--space-2, 0.5rem);
+      }
+    `,
+  ],
 })
 export class RentriCopieDaGestireComponent implements OnInit {
   private readonly service = inject(RentriCopieDaGestireService)

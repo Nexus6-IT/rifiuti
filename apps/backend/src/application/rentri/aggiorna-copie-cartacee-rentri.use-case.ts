@@ -26,6 +26,8 @@ export interface EsitoAggiornaCopieCartacee {
   daConfermare: CopiaCartaceaRentri[]
   /** Quante sono passate a «confermata» perche' l'ente mostra la presa visione (non data da noi). */
   confermateDallEnte: number
+  /** `false` se il giro e' parziale (lettura rifiutata dall'ente con 400/403/404, azienda senza identificativi). */
+  completo: boolean
 }
 
 /**
@@ -72,22 +74,40 @@ export class AggiornaCopieCartaceeRentriUseCase {
 
   async execute(
     tenantId: string,
-    opzioni?: { numeroFir?: string }
+    opzioni?: { numeroFir?: string; avvisa?: boolean }
   ): Promise<EsitoAggiornaCopieCartacee> {
     return TenantContext.run({ tenantId }, () =>
-      this.eseguiNelContesto(tenantId, opzioni?.numeroFir)
+      this.eseguiNelContesto(tenantId, opzioni?.numeroFir, opzioni?.avvisa ?? true)
     )
+  }
+
+  /** Valuta l'avviso agli ADMIN; il job lo chiama una volta dopo i due giri. Non lancia mai. */
+  async avvisa(tenantId: string): Promise<void> {
+    try {
+      await TenantContext.run({ tenantId }, () => this.avvisi.valuta(tenantId))
+    } catch (errore) {
+      this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+    }
   }
 
   private async eseguiNelContesto(
     tenantId: string,
-    numeroFir?: string
+    numeroFir: string | undefined,
+    avvisa: boolean
   ): Promise<EsitoAggiornaCopieCartacee> {
-    const esito: EsitoAggiornaCopieCartacee = { lette: 0, daConfermare: [], confermateDallEnte: 0 }
+    const esito: EsitoAggiornaCopieCartacee = {
+      lette: 0,
+      daConfermare: [],
+      confermateDallEnte: 0,
+      completo: true,
+    }
     const identificativi = await identificativiTenant(this.prisma, tenantId)
     // Verso l'ente SOLO il codice fiscale; CF e P.IVA servono a riconoscere l'azienda fra i soggetti.
     const cfEnte = await codiceFiscaleDaInterrogare(this.prisma, tenantId)
-    if (identificativi.length === 0 || !cfEnte) return esito
+    if (identificativi.length === 0 || !cfEnte) return { ...esito, completo: false }
 
     let letti: CopiaCartaceaResultModel[]
     try {
@@ -100,7 +120,7 @@ export class AggiornaCopieCartaceeRentriUseCase {
         status,
         errore: errore instanceof Error ? errore.message : String(errore),
       })
-      return esito
+      return { ...esito, completo: false }
     }
 
     // Le righe locali si leggono UNA volta per giro (il numero di query non dipende dal numero di voci).
@@ -127,16 +147,7 @@ export class AggiornaCopieCartaceeRentriUseCase {
       })
     }
     // Solo il giro completo: con il numero FIR si legge una parte sola e i conteggi non sarebbero quelli dell'azienda.
-    if (!numeroFir) {
-      try {
-        await this.avvisi.valuta(tenantId)
-      } catch (errore) {
-        this.logger.warn('Avviso delle copie RENTRI da gestire non aggiornato', {
-          tenantId,
-          errore: errore instanceof Error ? errore.message : String(errore),
-        })
-      }
-    }
+    if (!numeroFir && avvisa) await this.avvisa(tenantId)
     return esito
   }
 

@@ -950,6 +950,8 @@ model Notification {
   severity NotificationSeverity @default(INFO)
 
   relatedEntityId   String? @map("related_entity_id") @db.Uuid
+  /// ECCEZIONE per il tipo COPIE_RENTRI_DA_GESTIRE: qui sta la firma dei conteggi dell'avviso (`copie-rentri:D.C.S`), usata per non
+  /// riavvisare a conteggi invariati. Nessun altro lettore. Un secondo avviso «a firma di stato» giustifica una colonna dedicata.
   relatedEntityType String? @map("related_entity_type") @db.VarChar(50)
   actionUrl         String? @map("action_url") @db.VarChar(500)
 

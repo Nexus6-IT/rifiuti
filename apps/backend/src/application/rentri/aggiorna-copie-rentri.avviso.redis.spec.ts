@@ -1,5 +1,7 @@
 import Redis from 'ioredis'
 import {
+  TTL_FIRMA_AVVISO_S,
+  chiaveFirmaAvviso,
   TTL_VISTA_SENZA_FIR_S,
   VistaSenzaFirLocaleRedis,
   chiaveVistaSenzaFirLocale,
@@ -21,12 +23,12 @@ describe('VistaSenzaFirLocaleRedis su Redis reale', () => {
   })
 
   afterAll(async () => {
-    await redis.del(chiaveVistaSenzaFirLocale(TENANT))
+    await redis.del(chiaveVistaSenzaFirLocale(TENANT), chiaveFirmaAvviso(TENANT))
     await redis.quit()
   })
 
   it('salva, rilegge e sostituisce; la chiave scade da sola entro 7 giorni', async () => {
-    expect(await vista.leggi(TENANT)).toEqual([])
+    expect(await vista.leggi(TENANT)).toBeNull()
     const copie = [{ numeroFir: 'X1', identificativoEnte: 'e1', ruolo: 'PRODUTTORE' as const }]
     await vista.salva(TENANT, copie)
     expect(await vista.leggi(TENANT)).toEqual(copie)
@@ -35,6 +37,15 @@ describe('VistaSenzaFirLocaleRedis su Redis reale', () => {
     expect(ttl).toBeLessThanOrEqual(TTL_VISTA_SENZA_FIR_S)
     await vista.salva(TENANT, [])
     expect(await vista.leggi(TENANT)).toEqual([])
+  })
+
+  it('la firma dell ultimo avviso sopravvive alla vista e scade dopo piu di 30 giorni', async () => {
+    expect(await vista.leggiFirma(TENANT)).toBeNull()
+    await vista.salvaFirma(TENANT, 'copie-rentri:1.2.3')
+    expect(await vista.leggiFirma(TENANT)).toBe('copie-rentri:1.2.3')
+    const ttl = await redis.ttl(chiaveFirmaAvviso(TENANT))
+    expect(ttl).toBeGreaterThan(30 * 24 * 3600)
+    expect(ttl).toBeLessThanOrEqual(TTL_FIRMA_AVVISO_S)
   })
 
   it('con Redis irraggiungibile la vista lancia (nessuna memoria locale al suo posto)', async () => {
