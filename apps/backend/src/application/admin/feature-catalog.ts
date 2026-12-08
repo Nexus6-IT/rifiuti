@@ -29,6 +29,7 @@ export const FEATURE_KEYS = [
   'comunicazioni',
   'campo',
   'sdi',
+  'conservazione',
 ] as const
 
 /** Tipo della singola chiave feature. */
@@ -52,13 +53,14 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   comunicazioni: 'Comunicazioni a consorzi e osservatori',
   campo: 'App campo per gli autisti',
   sdi: 'Emissione fatture allo SDI (tramite provider)',
+  conservazione: 'Conservazione a norma (tramite conservatore del cliente)',
 }
 
 /**
  * Feature abilitate di default da ciascun piano.
  *   - TRIAL:        funzionalità di base (formulari, CER, anagrafiche).
  *   - PROFESSIONAL: TRIAL + moduli operativi avanzati.
- *   - ENTERPRISE:   tutte le feature del catalogo.
+ *   - ENTERPRISE:   tutte le feature del catalogo, TRANNE i moduli a pagamento aggiuntivi (`conservazione`).
  */
 // Il registro cronologico C/S è un adempimento OBBLIGATORIO di legge (art. 190
 // D.Lgs 152/2006) per qualsiasi operatore, come il FIR: fa parte delle feature
@@ -76,10 +78,19 @@ const PROFESSIONAL_FEATURES: FeatureKey[] = [
   'ritiri',
 ]
 
+/**
+ * Moduli AGGIUNTIVI A PAGAMENTO: in nessun piano, nemmeno ENTERPRISE (decisione di Graziano, 01/11). Si accendono per
+ * azienda con `featureFlags` (il meccanismo dei «moduli aggiunti», da amministrazione aziende) e si tolgono con
+ * `featureTolte`. `conservazione`: conservazione a norma tramite il conservatore del cliente.
+ */
+const MODULI_AGGIUNTIVI_A_PAGAMENTO: readonly FeatureKey[] = ['conservazione']
+
 export const PLAN_FEATURES: Record<SubscriptionTier, FeatureKey[]> = {
   [SubscriptionTier.TRIAL]: TRIAL_FEATURES,
   [SubscriptionTier.PROFESSIONAL]: PROFESSIONAL_FEATURES,
-  [SubscriptionTier.ENTERPRISE]: [...FEATURE_KEYS],
+  [SubscriptionTier.ENTERPRISE]: FEATURE_KEYS.filter(
+    k => !MODULI_AGGIUNTIVI_A_PAGAMENTO.includes(k)
+  ),
 }
 
 /** Type guard: la chiave è una feature valida del catalogo? */

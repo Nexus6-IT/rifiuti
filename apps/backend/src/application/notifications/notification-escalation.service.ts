@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import type { NotificationType } from '@prisma/client'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
@@ -6,6 +7,16 @@ import { TenantContext } from '../../core/context/tenant-context'
 import { EmailService } from '../../infrastructure/email/email.service'
 import { LoggerService } from '../../core/logger/logger.service'
 import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
+
+/**
+ * Tipi di notifica che l'escalation NON inoltra: gli avvisi della conservazione (C9) sono gia' indirizzati a tutti gli
+ * ADMIN dell'azienda, con una copia ciascuno. L'escalation li reinoltrerebbe a tutti gli ADMIN per ogni copia non letta
+ * (k ADMIN = k^2 email) e creerebbe notifiche con la stessa severita', che si riescalerebbero a loro volta.
+ */
+export const TIPI_ESCLUSI_DALL_ESCALATION: NotificationType[] = [
+  'CONSERVAZIONE_VERSAMENTO_FALLITO',
+  'CONSERVAZIONE_IN_SCADENZA',
+]
 
 /**
  * Notification Escalation Service
@@ -60,6 +71,7 @@ export class NotificationEscalationService {
     const unreadWarnings = await this.sistema.notification.findMany({
       where: {
         severity: 'WARNING',
+        type: { notIn: TIPI_ESCLUSI_DALL_ESCALATION },
         isRead: false,
         createdAt: {
           lt: threshold,
@@ -96,6 +108,7 @@ export class NotificationEscalationService {
     const unreadErrors = await this.sistema.notification.findMany({
       where: {
         severity: 'ERROR',
+        type: { notIn: TIPI_ESCLUSI_DALL_ESCALATION },
         isRead: false,
         createdAt: {
           lt: threshold,

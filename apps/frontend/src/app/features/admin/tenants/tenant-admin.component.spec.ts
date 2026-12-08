@@ -352,6 +352,32 @@ describe('TenantAdminComponent - moduli (feature flags) azienda', () => {
     expect(component.form.featureFlags).not.toContain('registro')
   })
 
+  it('passare a ENTERPRISE non accende la conservazione (modulo a pagamento aggiuntivo); se gia aggiunta, resta', async () => {
+    await apriModifica(
+      tenant({
+        subscriptionTier: 'TRIAL',
+        moduliEffettivi: ['fir', 'cer', 'anagrafiche', 'registro'],
+      })
+    )
+    component.onTierChange('ENTERPRISE')
+    fixture.detectChanges()
+    await fixture.whenStable()
+    expect(component.form.featureFlags).toContain('comunicazioni')
+    expect(component.form.featureFlags).not.toContain('conservazione')
+
+    await apriModifica(
+      tenant({
+        subscriptionTier: 'TRIAL',
+        moduliEffettivi: ['fir', 'cer', 'anagrafiche', 'registro', 'conservazione'],
+        featureFlags: ['conservazione'],
+      })
+    )
+    component.onTierChange('ENTERPRISE')
+    fixture.detectChanges()
+    await fixture.whenStable()
+    expect(component.form.featureFlags).toContain('conservazione')
+  })
+
   it('azienda figlia: caselle disabilitate, nota visibile, save senza featureFlags', async () => {
     await apriModifica(tenant({ parentTenantId: 'madre-1', moduliEffettivi: ['fir'] }))
 

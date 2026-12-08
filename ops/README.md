@@ -1262,3 +1262,20 @@ docker logs rifiuti-backend-1 2>&1 | grep -iE "SMTP|Missing credentials"
 
 Ma «pronto» non è «consegnato»: per una prova vera, inviare un messaggio e
 controllare che arrivi davvero in casella.
+
+## Conservazione a norma: tabelle e privilegi (piano H, C1)
+
+La migration `20261208100000_conservazione_pacchetti` crea quattro tabelle con RLS (catalogo 120) e nessun
+dato. Dopo ogni `migrate deploy` rilanciare `ops/db-ruoli.sh` (i privilegi stanno in `prisma/sql/ruoli-db.sql`).
+
+- **`configurazioni_conservazione`**: CRUD. Le credenziali stanno cifrate; non si loggano e l'API non le restituisce.
+- **`pacchetti_conservazione`**: SELECT, INSERT, UPDATE ai due ruoli, mai DELETE/TRUNCATE (`v_senza_cancellazione`).
+  I trigger valgono anche per il proprietario: si nasce `DA_VERSARE` e senza esiti, le transizioni di stato sono
+  solo quelle di §4.4 (compreso ANNULLATO, solo da DA_VERSARE e con motivo, che libera la chiave), indice e chiave non si modificano, `id_versamento` e `rapporto*` si scrivono una volta sola,
+  la prenotazione richiede tutti i documenti dichiarati, il DELETE diretto e' negato.
+- **`documenti_pacchetto_conservazione`** ed **`eventi_pacchetto_conservazione`**: solo inserimento
+  (`v_solo_inserimento`), nessun UPDATE, DELETE diretto o TRUNCATE nemmeno per il proprietario. I documenti si
+  aggiungono solo a un pacchetto `DA_VERSARE`.
+- **Cancellazione di un'azienda**: la cascata da `tenants` passa i trigger (profondita' > 1). Nessun altro
+  codice deve cancellare righe di queste tabelle.
+- **Rollback**: elenco completo nel commento in testa alla migration; solo se nessun pacchetto e' stato versato.

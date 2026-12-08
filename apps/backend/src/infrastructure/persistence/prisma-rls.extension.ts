@@ -113,6 +113,11 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'ArchivioImportato',
   'RigaArchivioImportato',
   'DocumentoArchivioImportato',
+  // Conservazione a norma (C1): configurazione, pacchetti di versamento, loro documenti ed eventi, dato dell'azienda.
+  'ConfigurazioneConservazione',
+  'PacchettoConservazione',
+  'DocumentoPacchettoConservazione',
+  'EventoPacchettoConservazione',
   // Abbinamenti carico-scarico (4.6): dato dell'azienda.
   'AbbinamentoCaricoScarico',
   // Tabelle di fatturazione (Fase 4 pezzo 1): dato dell'azienda.

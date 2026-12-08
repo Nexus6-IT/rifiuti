@@ -67,6 +67,7 @@ import { ModelliStampaModule } from './api/modelli-stampa/modelli-stampa.module'
 import { FatturazioneModule } from './api/fatturazione/fatturazione.module'
 import { LegamiMovimentoModule } from './api/legami-movimento/legami-movimento.module'
 import { SdiModule } from './api/sdi/sdi.module'
+import { ConservazioneModule } from './api/conservazione/conservazione.module'
 // Billing SaaS (WS-F): Stripe + enforcement limiti di piano
 import { BillingModule } from './application/billing/billing.module'
 // Richiesta di accesso (lead capture): il form pubblico NON crea più un tenant.
@@ -174,6 +175,8 @@ import { AccessRequestModule } from './application/access-request/access-request
     ModelliStampaModule,
     LegamiMovimentoModule,
     SdiModule,
+    // Conservazione a norma tramite il conservatore del cliente (piano H, C4): configurazione per azienda.
+    ConservazioneModule,
     FatturazioneModule,
 
     // Billing SaaS (WS-F): Stripe checkout/webhook/portal + enforcement limiti piano

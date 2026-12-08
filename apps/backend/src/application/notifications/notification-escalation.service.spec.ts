@@ -97,4 +97,17 @@ describe('NotificationEscalationService — client di sistema e contesto per azi
     expect(flag).toEqual(['t1', 't2'])
     expect(creazioni).toEqual(['t1', 't2'])
   })
+
+  it('checkEscalations: gli avvisi della conservazione (gia indirizzati agli ADMIN) restano fuori dall escalation email', async () => {
+    const { service, sistema } = await costruisci()
+
+    await service.checkEscalations()
+
+    for (const [args] of sistema.notification.findMany.mock.calls) {
+      expect(args.where.type).toEqual({
+        notIn: ['CONSERVAZIONE_VERSAMENTO_FALLITO', 'CONSERVAZIONE_IN_SCADENZA'],
+      })
+    }
+    expect(sistema.notification.findMany).toHaveBeenCalledTimes(2)
+  })
 })

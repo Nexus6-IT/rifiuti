@@ -59,6 +59,17 @@ describe('NotificationsPageComponent (stile)', () => {
 
   afterEach(() => http.verify())
 
+  it("i tipi della conservazione hanno un'icona propria (non il campanello)", async () => {
+    const el = await monta([
+      { ...notifica('a', false, 5), type: 'CONSERVAZIONE_VERSAMENTO_FALLITO' },
+      { ...notifica('b', false, 5), type: 'CONSERVAZIONE_IN_SCADENZA' },
+    ])
+    const icone = Array.from(
+      el.querySelectorAll<HTMLElement>('[data-testid="notifica"] .notification-icon i')
+    ).map(i => i.className)
+    expect(icone).toEqual(['pi pi-exclamation-triangle', 'pi pi-clock'])
+  })
+
   describe('notifica con un collegamento (actionUrl)', () => {
     const conLink = (actionUrl: string | undefined, type = 'COPIE_RENTRI_DA_GESTIRE') => ({
       ...notifica('x', false, 5),
@@ -89,6 +100,18 @@ describe('NotificationsPageComponent (stile)', () => {
       const el = await monta([conLink('/rentri/copie-cartacee?scheda=da-gestire')])
       const icona = el.querySelector('.notification-icon i')!
       expect(icona.className).toContain('pi-copy')
+    })
+
+    it('le notifiche della conservazione (collegamento al pacchetto) hanno il pulsante «Apri»', async () => {
+      const el = await monta([
+        conLink('/conservazione/pacchetti/p1', 'CONSERVAZIONE_VERSAMENTO_FALLITO'),
+      ])
+      const router = TestBed.inject(Router)
+      const naviga = spyOn(router, 'navigateByUrl').and.resolveTo(true)
+      el.querySelector<HTMLElement>('[data-testid="apri-notifica"] button')!.click()
+      http.expectOne(`${url}/x/mark-read`).flush({})
+      await ciclo()
+      expect(naviga).toHaveBeenCalledWith('/conservazione/pacchetti/p1')
     })
   })
 

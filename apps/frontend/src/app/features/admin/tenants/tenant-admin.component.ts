@@ -52,6 +52,7 @@ const FEATURE_CATALOG: { key: FeatureFlag; label: string }[] = [
   { key: 'comunicazioni', label: 'Comunicazioni a consorzi e osservatori' },
   { key: 'campo', label: 'App campo per gli autisti' },
   { key: 'sdi', label: 'Emissione fatture allo SDI' },
+  { key: 'conservazione', label: 'Versamento al conservatore' },
 ]
 
 /** Feature del piano: allineate a `PLAN_FEATURES` del backend (feature-catalog.ts). */
@@ -59,7 +60,8 @@ const TRIAL_FEATURES: FeatureFlag[] = ['fir', 'cer', 'anagrafiche', 'registro']
 const TIER_DEFAULT_FEATURES: Record<string, FeatureFlag[]> = {
   TRIAL: TRIAL_FEATURES,
   PROFESSIONAL: [...TRIAL_FEATURES, 'mud', 'giacenze', 'contratti', 'esg', 'anomalie', 'pese'],
-  ENTERPRISE: FEATURE_CATALOG.map(f => f.key),
+  // Tutto il catalogo tranne i moduli aggiuntivi a pagamento (`conservazione`): si aggiungono per azienda.
+  ENTERPRISE: FEATURE_CATALOG.map(f => f.key).filter(k => k !== 'conservazione'),
 }
 
 /** Etichette in italiano per gli stati abbonamento noti. */

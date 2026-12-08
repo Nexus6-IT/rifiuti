@@ -271,6 +271,8 @@ export class NotificationsPageComponent implements OnInit {
       RENTRI_SYNC_FAILED: 'pi pi-exclamation-triangle',
       RENTRI_SYNC_SUCCESS: 'pi pi-check',
       COMPLIANCE_ALERT: 'pi pi-shield',
+      CONSERVAZIONE_VERSAMENTO_FALLITO: 'pi pi-exclamation-triangle',
+      CONSERVAZIONE_IN_SCADENZA: 'pi pi-clock',
       SYSTEM_NOTIFICATION: 'pi pi-info-circle',
     }
     return icons[type] || 'pi pi-bell'

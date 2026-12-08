@@ -118,6 +118,16 @@ describe('LayoutComponent: voce di menu «Fatture per periodo»', () => {
     expect(nav[i - 1].route).toBe('/legami/da-collegare')
   })
 
+  it('«Configurazione conservazione» e solo per gli amministratori, i «Pacchetti» no (la configurazione risponde 403 agli altri)', () => {
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    const nav = TestBed.createComponent(LayoutComponent).componentInstance.navMain
+    expect(nav.find(v => v.route === '/conservazione/configurazione')?.adminOnly).toBe(true)
+    expect(nav.find(v => v.route === '/conservazione/pacchetti')?.adminOnly).toBeFalsy()
+  })
+
   it('«Scostamenti» ed «Export contabile» stanno con le altre voci di fatturazione, prima di «Fatturazione da»', () => {
     TestBed.configureTestingModule({
       imports: [LayoutComponent, HttpClientTestingModule],
