@@ -233,7 +233,7 @@ describe('AvvisiConservazioneService — Postgres reale', () => {
   const eventiNotificato = (pacchettoId: string) =>
     owner.$queryRawUnsafe<{ codice: string }[]>(
       `SELECT codice FROM eventi_pacchetto_conservazione
-        WHERE pacchetto_id = $1::uuid AND tipo = 'NOTIFICATO' ORDER BY creato_il`,
+        WHERE pacchetto_id = $1::uuid AND tipo = 'NOTIFICATO' ORDER BY ordine`,
       pacchettoId
     )
 

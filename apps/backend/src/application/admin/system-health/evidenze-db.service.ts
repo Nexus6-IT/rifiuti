@@ -229,9 +229,10 @@ export class EvidenzeDbService implements LettoreEvidenze {
       FROM pacchetti_conservazione p
       JOIN configurazioni_conservazione c ON c.tenant_id = p.tenant_id AND c.ambiente = p.ambiente
       LEFT JOIN LATERAL (
-        SELECT max(e.creato_il) AS ingresso
+        SELECT e.creato_il AS ingresso
         FROM eventi_pacchetto_conservazione e
         WHERE e.tenant_id = p.tenant_id AND e.pacchetto_id = p.id AND e.stato_a = p.stato
+        ORDER BY e.ordine DESC LIMIT 1
       ) ev ON true
       WHERE p.stato IN ('INCERTO', 'ERRORE_VERSAMENTO', 'RIFIUTATO', 'IN_VERSAMENTO')
         AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s

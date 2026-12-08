@@ -179,7 +179,7 @@ describe('RiconciliaVersamentiService — Postgres reale, ruolo wasteflow_app, c
         }[]
       >(
         `SELECT tipo, stato_da::text AS da, stato_a::text AS a, codice, messaggio AS msg
-           FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY creato_il, id`,
+           FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid ORDER BY ordine`,
         id
       )
     ).filter(e => e.tipo !== 'CREATO')
@@ -740,7 +740,7 @@ describe('RiconciliaVersamentiService — Postgres reale, ruolo wasteflow_app, c
         { tipo: string; da: string | null; a: string | null }[]
       >(
         `SELECT tipo, stato_da::text AS da, stato_a::text AS a FROM eventi_pacchetto_conservazione
-          WHERE pacchetto_id = $1::uuid ORDER BY creato_il, id`,
+          WHERE pacchetto_id = $1::uuid ORDER BY ordine`,
         ids[0]
       )
       expect(tutti).toEqual([

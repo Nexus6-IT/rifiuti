@@ -296,9 +296,10 @@ export class AvvisiConservazioneService {
                END AS motivo
         FROM pacchetti_conservazione p
         LEFT JOIN LATERAL (
-          SELECT max(e.creato_il) AS ingresso
+          SELECT e.creato_il AS ingresso
           FROM eventi_pacchetto_conservazione e
           WHERE e.tenant_id = p.tenant_id AND e.pacchetto_id = p.id AND e.stato_a = p.stato
+          ORDER BY e.ordine DESC LIMIT 1
         ) ev ON true
         WHERE p.tenant_id = ${tenantId}::uuid
           AND p.ambiente = ${ambiente}
