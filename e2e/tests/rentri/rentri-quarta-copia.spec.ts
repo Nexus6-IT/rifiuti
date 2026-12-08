@@ -1,7 +1,12 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
-import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
+import {
+  FIR_PREPARATI,
+  numeroFirPreparato,
+  getConRetry,
+  trovaFirPreparato,
+} from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -10,9 +15,9 @@ import { FirDetailPage } from '../../pages/fir-detail.page'
  * pulsante per ruolo). La conferma non e' mai automatica: la riconciliazione segnala, l'utente conferma.
  *
  * Premessa: un FIR legato a RENTRI chiuso presso l'ente (`Accettato` o `RespintoAccettatoParzialmente`) per cui
- * l'azienda dell'utente di test e' destinataria (per restituire) o ha una copia da confermare. La ricerca del FIR
- * avviene via API e lo scenario va in `skip` a runtime se non ce n'e' uno: mai un dato inventato. Va in `skip`
- * anche senza E2E_OPERATOR_USER/PASS. Scritture reali sull'ente: mai contro produzione.
+ * l'azienda dell'utente di test e' destinataria (per restituire) o ha una copia da confermare. Il formulario della
+ * copia ricevuta lo prepara `prepara-rentri.ts` (copia digitale seminata sulla fake, caricata da un altro soggetto);
+ * «Conferma» non va mai in `skip`: se il dato manca la spec fallisce. Va in `skip` senza E2E_OPERATOR_USER/PASS. Scritture reali sull'ente: mai contro produzione.
  *
  * NB: questa spec non gira nel job e2e della CI (l'intera cartella `tests/rentri` e' esclusa perche' la fake non e'
  * avviata li'); la copertura del percorso in CI la da l'oracolo `rentri-p10-copie.oracolo.spec.ts`.
@@ -99,8 +104,17 @@ test.describe('RENTRI — quarta copia digitale (FIR in viaggio)', () => {
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFir(page, c => c.ruoliDaConfermare.length > 0)
-    test.skip(!fir, 'Nessun FIR con una copia in attesa della conferma di questa azienda.')
+    // La copia l'ha caricata il destinatario (un altro soggetto, seminato sulla fake da `prepara-rentri.ts`): per
+    // l'azienda esiste solo presso l'ente, finche' non si rilegge. E' lo stesso gesto di «Controlla le copie».
+    const preparato = await trovaFirPreparato(page, 'copiaRicevuta')
+    expect(preparato, 'Il formulario della copia ricevuta non e preparato').not.toBeNull()
+    const aggiorna = await page.request.post(
+      `${getApiUrl()}/rentri/fir/${preparato!.id}/copie/aggiorna`,
+      { headers: { Authorization: `Bearer ${await token(page)}` } }
+    )
+    expect(aggiorna.ok(), `POST copie/aggiorna ha risposto ${aggiorna.status()}`).toBeTruthy()
+    const fir = await trovaFir(page, c => c.ruoliDaConfermare.length > 0, 'copiaRicevuta')
+    expect(fir, 'Nessuna copia in attesa della conferma dopo la rilettura dall’ente').not.toBeNull()
 
     const detail = new FirDetailPage(page)
     await detail.goto(fir!.id)

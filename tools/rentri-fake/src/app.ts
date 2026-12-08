@@ -34,6 +34,15 @@ export function creaApp(): FastifyInstance {
   // che in base64 dentro il JSON pesa circa 7 MB (formulari.yaml r. 3001). 8 MiB lasciano il margine del corpo.
   const app = Fastify({ logger: false, bodyLimit: 8 * 1024 * 1024 })
 
+  // `POST /vidimazione-formulari/v1.0/{codice_blocco}` non ha corpo: il client del backend (axios, `post(url, undefined)`)
+  // manda `application/x-www-form-urlencoded` di default e l'ente lo accetta. Fastify risponderebbe 415: si accetta il
+  // tipo, ignorando il contenuto (nessuna rotta della fake legge un corpo form).
+  app.addContentTypeParser(
+    'application/x-www-form-urlencoded',
+    { parseAs: 'string' },
+    (_r, body, fatto) => fatto(null, body)
+  )
+
   app.get('/__salute', async () => ({ servizio: 'rentri-fake', stato: 'ok' }))
 
   const archivio = new Archivio()

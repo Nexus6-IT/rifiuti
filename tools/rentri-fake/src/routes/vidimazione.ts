@@ -188,6 +188,15 @@ export function registraRotteVidimazione(app: FastifyInstance): void {
     return { completata: true }
   })
 
+  // Ente automatico (solo e2e): ogni vidimazione si conclude da sola con un numero valido. Spento di default.
+  app.post<{ Body?: { attivo?: boolean } }>(
+    '/__controllo/vidimazione/completamento-automatico',
+    async richiesta => {
+      vidimazione.completamentoAutomatico = richiesta.body?.attivo !== false
+      return { attivo: vidimazione.completamentoAutomatico }
+    }
+  )
+
   app.post('/__controllo/vidimazione/azzera', async () => {
     vidimazione.azzera()
     return { azzerato: true }
