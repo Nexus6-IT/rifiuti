@@ -21,6 +21,7 @@ import {
 import { PacchettiConservazioneService } from './pacchetti-conservazione.service'
 import {
   INTERVALLO_POLLING_PACCHETTI_MS,
+  MAX_LETTURE_PACCHETTI,
   PacchettiConservazioneComponent,
 } from './pacchetti-conservazione.component'
 
@@ -156,6 +157,35 @@ describe('PacchettiConservazioneComponent', () => {
     tick(INTERVALLO_POLLING_PACCHETTI_MS * 3)
     expect(servizio.lista.calls.count()).toBe(alla)
     discardPeriodicTasks()
+  }))
+
+  it('polling: oltre il tetto di letture avvisa e «Aggiorna» riparte da zero', fakeAsync(() => {
+    prepara('ADMIN', [riga('IN_VERSAMENTO')])
+    fixture.detectChanges()
+    tick(INTERVALLO_POLLING_PACCHETTI_MS * (MAX_LETTURE_PACCHETTI + 5))
+    fixture.detectChanges()
+    expect(servizio.lista.calls.count()).toBe(MAX_LETTURE_PACCHETTI)
+    expect(q('pk-polling-sospeso')?.textContent).toContain('Aggiornamento automatico')
+    const n = servizio.lista.calls.count()
+    tick(INTERVALLO_POLLING_PACCHETTI_MS * 5)
+    expect(servizio.lista.calls.count()).toBe(n)
+
+    bottone('pk-polling-riprendi')!.click()
+    fixture.detectChanges()
+    tick(0)
+    fixture.detectChanges()
+    expect(servizio.lista.calls.count()).toBeGreaterThan(n)
+    expect(q('pk-polling-sospeso')).toBeNull()
+    fixture.destroy()
+    discardPeriodicTasks()
+  }))
+
+  it('polling: con tutti gli stati finali non compare nessun avviso di sospensione', fakeAsync(() => {
+    prepara('ADMIN', [riga('CONSERVATO')])
+    fixture.detectChanges()
+    tick(INTERVALLO_POLLING_PACCHETTI_MS * 3)
+    fixture.detectChanges()
+    expect(q('pk-polling-sospeso')).toBeNull()
   }))
 
   it('polling: nessuna rilettura se tutti i pacchetti sono in stato finale', fakeAsync(() => {

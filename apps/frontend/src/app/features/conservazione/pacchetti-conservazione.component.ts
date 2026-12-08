@@ -88,6 +88,23 @@ interface Lettura {
 
       <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="pk-errore">{{ e }}</p>
 
+      <p
+        *ngIf="pollingSospeso()"
+        role="status"
+        class="nota-pagina"
+        data-testid="pk-polling-sospeso"
+      >
+        Aggiornamento automatico sospeso dopo {{ maxLetture }} letture: lo stato dei pacchetti
+        potrebbe non essere aggiornato.
+        <p-button
+          label="Aggiorna"
+          icon="pi pi-refresh"
+          [text]="true"
+          (onClick)="carica()"
+          data-testid="pk-polling-riprendi"
+        />
+      </p>
+
       <section
         *ngIf="riepilogo() as r"
         class="surface-card"
@@ -242,6 +259,9 @@ export class PacchettiConservazioneComponent implements OnInit {
   readonly errore = signal<string | null>(null)
   readonly caricamento = signal(false)
   readonly inCorso = signal(false)
+  /** Il tetto di letture automatiche e' stato raggiunto con pacchetti ancora in corso. */
+  readonly pollingSospeso = signal(false)
+  readonly maxLetture = MAX_LETTURE_PACCHETTI
 
   readonly tipi = TIPI_DOCUMENTO
   readonly stati = STATI_PACCHETTO
@@ -285,6 +305,8 @@ export class PacchettiConservazioneComponent implements OnInit {
     this.lettura?.unsubscribe()
     this.caricamento.set(true)
     this.errore.set(null)
+    this.pollingSospeso.set(false)
+    let ultimaInCorso = false
     const filtri: FiltriPacchetti = { ...this.filtri, pagina: this.pagina }
     this.lettura = pollingTransitorio<Lettura>(
       () =>
@@ -301,7 +323,12 @@ export class PacchettiConservazioneComponent implements OnInit {
           this.lista.set(v.lista)
           this.riepilogo.set(v.riepilogo)
           this.caricamento.set(false)
+          ultimaInCorso = v.lista.elementi.some((p: PacchettoRiga) =>
+            STATI_PACCHETTO_IN_CORSO.includes(p.stato)
+          )
         },
+        // Il take() chiude il flusso anche con pacchetti ancora in corso: non va in silenzio.
+        complete: () => this.pollingSospeso.set(ultimaInCorso),
         error: err => {
           this.caricamento.set(false)
           this.errore.set(testoErroreConservazione(err, 'Impossibile caricare i pacchetti.'))
