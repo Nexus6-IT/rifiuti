@@ -142,13 +142,22 @@ export function registraRotteVidimazione(app: FastifyInstance): void {
   // --- Canale di controllo -------------------------------------------------
 
   app.post<{
-    Body: { codice_blocco: string; identificativo_soggetto: string; num_iscr_sito?: string }
+    Body: {
+      codice_blocco: string
+      identificativo_soggetto: string
+      num_iscr_sito?: string
+      descrizione?: string
+      /** Blocco disattivato: compare solo con `anche_disattivi=true`. */
+      disattivo?: boolean
+    }
   }>('/__controllo/vidimazione/blocco', async richiesta => {
     vidimazione.registraBlocco(
       richiesta.body.codice_blocco,
       richiesta.body.identificativo_soggetto,
       {
         numIscrSito: richiesta.body.num_iscr_sito,
+        descrizione: richiesta.body.descrizione,
+        disattivo: richiesta.body.disattivo,
       }
     )
     return { registrato: true }

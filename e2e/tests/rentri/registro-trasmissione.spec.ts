@@ -2,6 +2,8 @@ import { test, expect, type Page } from '@playwright/test'
 import { loginAndSaveState, skipReason } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl, getRentriFakeUrl } from '../../utils/env'
 import { giornoItaliano } from '../../utils/legami-api'
+import { attendiMovimentoTrasmesso, filtraPerSede } from '../../utils/registro-sede'
+import { ultimaTransazioneRegistro } from '../../utils/rentri-fake'
 
 /**
  * F2-9 — trasmissione del registro carico/scarico a RENTRI, sulla fake.
@@ -20,6 +22,7 @@ interface RegistroRentri {
   registroId: string
   identificativoRentri: string | null
   haCertificato: boolean
+  numIscrSito: string | null
 }
 
 async function token(page: Page): Promise<string> {
@@ -39,7 +42,7 @@ function identificativoCasuale(): string {
 test.describe('RENTRI — trasmissione del registro (sulla fake)', () => {
   test.skip(!hasRoleCredentials('admin'), skipReason('admin'))
 
-  test('un carico DT viene trasmesso e passa a "Trasmessa" solo dopo la conferma della fake', async ({
+  test('un carico viene trasmesso e passa a "Trasmessa" solo dopo la conferma della fake', async ({
     page,
     context,
     request,
@@ -93,43 +96,39 @@ test.describe('RENTRI — trasmissione del registro (sulla fake)', () => {
       data: {
         type: 'CARICO',
         movementDate: oggi,
-        causale: 'DT',
+        causale: 'PRODUZIONE_INTERNA',
         cerCode: '20 03 01',
         quantity: 10,
+        wastePhysicalState: 'Solido',
         registroId: registro.registroId,
       },
     })
     test.skip(
       !crea.ok(),
-      `Carico DT non registrabile in questo tenant (${crea.status()}): servono sede e dati di partenza.`
+      `Carico non registrabile in questo tenant (${crea.status()}): servono sede e dati di partenza.`
     )
     const movimentoId = (await crea.json()).id as string
 
     // UI: selezione della riga e "Trasmetti".
     await page.goto('/registro')
+    // Con piu' sedi la selezione delle righe vale solo con la sede filtrata.
+    await filtraPerSede(page, registro.numIscrSito)
     const checkbox = page.getByTestId(`registro-rentri-sel-${movimentoId}`)
     await expect(checkbox).toBeVisible({ timeout: 15_000 })
     await checkbox.click()
+    // Le transazioni di una spec precedente restano sulla fake: si parte da quella di prima e si attende la nuova.
+    const transazionePrima = await ultimaTransazioneRegistro(request, identificativo)
     await page.getByTestId('rentri-trasmetti').click()
     await page.getByTestId('rentri-conferma-si').click()
 
     // L'invio è accettato ma NON confermato: la fake tiene la transazione in attesa.
     await expect
-      .poll(
-        async () => {
-          const r = await request.get(
-            `${getRentriFakeUrl()}/__controllo/dati-registri/ultima-transazione/${identificativo}`,
-            { failOnStatusCode: false }
-          )
-          return r.ok() ? ((await r.json()).transazione_id as string) : null
-        },
-        { timeout: 30_000, message: 'La fake non ha ricevuto alcuna transazione Movimenti' }
-      )
-      .not.toBeNull()
-    const r = await request.get(
-      `${getRentriFakeUrl()}/__controllo/dati-registri/ultima-transazione/${identificativo}`
-    )
-    const transazioneId = (await r.json()).transazione_id as string
+      .poll(() => ultimaTransazioneRegistro(request, identificativo), {
+        timeout: 30_000,
+        message: 'La fake non ha ricevuto alcuna nuova transazione Movimenti',
+      })
+      .not.toBe(transazionePrima)
+    const transazioneId = (await ultimaTransazioneRegistro(request, identificativo)) as string
 
     await expect(page.getByTestId(`rentri-stato-${movimentoId}`)).not.toHaveText(
       /^\s*Trasmessa\s*$/
@@ -142,14 +141,11 @@ test.describe('RENTRI — trasmissione del registro (sulla fake)', () => {
     )
     expect(completa.ok()).toBeTruthy()
 
-    const verifica = page.getByTestId(`rentri-verifica-${movimentoId}`)
-    if (await verifica.isVisible().catch(() => false)) await verifica.click()
-    await expect(page.getByTestId(`rentri-stato-${movimentoId}`)).toHaveText(/Trasmessa/, {
-      timeout: 90_000,
-    })
+    await attendiMovimentoTrasmesso(page, movimentoId, registro.numIscrSito)
 
     // Una annotazione confermata non si ritrasmette: la checkbox è disabilitata.
     await page.reload()
+    await filtraPerSede(page, registro.numIscrSito)
     await expect(page.getByTestId(`registro-rentri-sel-${movimentoId}`)).toBeDisabled()
   })
 })

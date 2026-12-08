@@ -41,7 +41,8 @@ export class RentriFormulariPage {
     this.table = page.getByTestId('rentri-formulari-table')
     this.sediLink = page.getByTestId('rentri-formulari-sedi-link')
 
-    this.confirmDialog = page.getByTestId('rentri-formulari-confirm-dialog')
+    // Il dialog e' `appendTo="body"`: il pannello non sta sotto l'host col data-testid, si cerca per ruolo e titolo.
+    this.confirmDialog = page.getByRole('dialog', { name: 'Aggancia formulario' })
     this.confirmDialogModalitaNuovo = page.getByTestId(
       'rentri-formulari-confirm-dialog-modalita-nuovo'
     )

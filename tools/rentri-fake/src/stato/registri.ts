@@ -94,12 +94,15 @@ export class Registri {
   private transazioni = new Map<string, TransazioneRegistri>()
   /** Ultima transazione di trasmissione movimenti per registro (`last-transazione-id`). */
   private ultimaTransazioneMovimenti = new Map<string, string>()
+  /** Ultima transazione `ValidaRegistro` per registro: solo per il canale di controllo (`ultima-validazione`). */
+  private ultimaTransazioneValidazione = new Map<string, string>()
 
   azzera(): void {
     this.registriConosciuti.clear()
     this.movimentiPerRegistro.clear()
     this.transazioni.clear()
     this.ultimaTransazioneMovimenti.clear()
+    this.ultimaTransazioneValidazione.clear()
   }
 
   /**
@@ -140,7 +143,13 @@ export class Registri {
       stato: 'in_elaborazione',
       contesto: { tipo: 'ValidaRegistro', identificativoRegistro, richiesta },
     })
+    this.ultimaTransazioneValidazione.set(identificativoRegistro, id)
     return id
+  }
+
+  /** Ultima transazione di validazione del registro (canale di controllo): `undefined` se non ce n'e' mai stata una. */
+  ultimaTransazioneValidazioneDi(identificativoRegistro: string): string | undefined {
+    return this.ultimaTransazioneValidazione.get(identificativoRegistro)
   }
 
   leggiTransazione(id: string): TransazioneRegistri | undefined {

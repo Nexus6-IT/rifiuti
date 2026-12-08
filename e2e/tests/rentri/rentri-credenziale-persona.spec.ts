@@ -9,6 +9,7 @@ import {
 } from '../../utils/env'
 import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { senzaAutorizzazioneAutomatica } from '../../utils/rentri-fake'
 
 /**
  * App campo C1 — credenziale CA-RENTRI per persona, sulla fake RENTRI:
@@ -84,6 +85,8 @@ async function confermaSuTelefono(page: Page, credentialsId: string): Promise<vo
 }
 
 test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () => {
+  // Prova l'ATTESA della conferma sul telefono: qui la fake non conferma da sola.
+  senzaAutorizzazioneAutomatica()
   test.skip(!hasRoleCredentials('admin'), skipReason('admin'))
   test.skip(
     currentTargetIsProduction(),
@@ -94,6 +97,8 @@ test.describe('RENTRI — credenziale CA-RENTRI per persona (sulla fake)', () =>
     page,
     context,
   }) => {
+    // Due attese della conferma sul telefono (20 s ciascuna, volute) e due firme: oltre il minuto di default.
+    test.setTimeout(150_000)
     await loginAndSaveState(page, context, 'admin')
     const bearer = { Authorization: `Bearer ${await token(page)}` }
     const api = getApiUrl()

@@ -2,8 +2,9 @@ import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
 import { attendiAbilitato } from '../../utils/attese'
-import { getConRetry } from '../../utils/rentri-dati'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { senzaAutorizzazioneAutomatica } from '../../utils/rentri-fake'
 
 /**
  * FIR RENTRI in viaggio, P4 — annotazione dal dettaglio del FIR, contro la fake RENTRI:
@@ -35,13 +36,18 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 
 async function trovaFir(
   page: import('@playwright/test').Page,
-  conAnnotazione: boolean
+  conAnnotazione: boolean,
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
   const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
+  for (const fir of firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )) {
     const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
       headers: bearer,
     })
@@ -54,6 +60,8 @@ async function trovaFir(
 }
 
 test.describe('RENTRI — annotazione del FIR in viaggio', () => {
+  // Prova l'ATTESA della conferma sul telefono (banner, ripresa): qui la fake non conferma da sola.
+  senzaAutorizzazioneAutomatica()
   test.skip(!hasRoleCredentials('operator'), skipReason('operator'))
   test.skip(currentTargetIsProduction(), "L'annotazione scrive sull'ente: mai contro produzione.")
 
@@ -62,7 +70,7 @@ test.describe('RENTRI — annotazione del FIR in viaggio', () => {
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFir(page, true)
+    const fir = await trovaFir(page, true, 'annotazione')
     test.skip(
       !fir,
       "Nessun FIR legato a RENTRI per cui l'ente proponga l'annotazione (viaggio avviato o accettato)."

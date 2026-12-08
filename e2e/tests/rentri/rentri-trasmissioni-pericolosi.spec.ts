@@ -63,7 +63,10 @@ test.describe('RENTRI — trasmissione dei dati dei FIR pericolosi', () => {
     page,
     context,
   }) => {
-    await loginAndSaveState(page, context, 'operator')
+    // L'annullamento presso l'ente non e' reversibile e lo fa solo un amministratore (pulsante e backend): tutto lo
+    // scenario gira con quel ruolo.
+    test.skip(!hasRoleCredentials('admin'), skipReason('admin'))
+    await loginAndSaveState(page, context, 'admin')
     const fir = await primoDaTrasmettere(page)
     test.skip(!fir, 'Nessun FIR pericoloso accettato in attesa di trasmissione per questa azienda.')
 

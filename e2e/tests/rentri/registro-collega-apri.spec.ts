@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { loginAndSaveState, skipReason } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl, getRentriFakeUrl } from '../../utils/env'
+import { filtraPerSede } from '../../utils/registro-sede'
 
 /**
  * eREGI E2 — collegare o aprire il registro RENTRI da WasteFlow, sulla fake.
@@ -49,12 +50,48 @@ async function registroCollegabile(
   return registri.find(r => r.numIscrSito && !r.identificativoRentri && r.haCertificato)
 }
 
-async function apriDialog(page: Page): Promise<void> {
+async function apriDialog(page: Page, numIscrSito: string | null): Promise<void> {
   await page.goto('/registro')
+  // Con piu' sedi il pannello apre il registro predefinito: si sceglie quello da collegare.
+  await filtraPerSede(page, numIscrSito)
   const pulsante = page.getByTestId('rentri-impostazioni')
   await expect(pulsante).toBeVisible({ timeout: 15_000 })
   await pulsante.click()
   await expect(page.getByTestId('rentri-col')).toBeVisible()
+}
+
+/**
+ * A collegamento riuscito la pagina ricarica il registro e puo' chiudere il dialog: l'identificativo salvato si
+ * rilegge dall'API (fonte di verita'), poi la pagina lo mostra (se il dialog si e' chiuso lo si riapre).
+ */
+async function verificaCollegato(
+  page: Page,
+  request: APIRequestContext,
+  auth: Record<string, string>,
+  registro: RegistroRentri,
+  atteso: RegExp | string
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const dopo = await request.get(`${getApiUrl()}/rentri/registro/registri`, { headers: auth })
+        const salvato = ((await dopo.json()).registri as RegistroRentri[]).find(
+          r => r.registroId === registro.registroId
+        )
+        return salvato?.identificativoRentri ?? null
+      },
+      { timeout: 20_000 }
+    )
+    .toMatch(atteso instanceof RegExp ? atteso : new RegExp(`^${atteso}$`))
+
+  const attuale = page.getByTestId('rentri-col-attuale')
+  if (!(await attuale.isVisible().catch(() => false))) {
+    await apriDialog(page, registro.numIscrSito)
+  }
+  await expect(attuale).toContainText(atteso instanceof RegExp ? /R[0-9A-Z]{10}/ : atteso, {
+    timeout: 15_000,
+  })
+  await expect(page.getByTestId('rentri-col-errore')).toHaveCount(0)
 }
 
 test.describe('RENTRI — collegare o aprire il registro (sulla fake)', () => {
@@ -80,23 +117,13 @@ test.describe('RENTRI — collegare o aprire il registro (sulla fake)', () => {
     })
     test.skip(!sonda.ok(), 'La sede del registro non è fra quelle note alla fake RENTRI.')
 
-    await apriDialog(page)
+    await apriDialog(page, registro!.numIscrSito)
     await page.getByTestId('rentri-col-apri-nuovo').click()
     await page.getByTestId('rentri-col-att-Produzione').check()
     await page.getByTestId('rentri-col-apri-avvia').locator('button').click()
     await page.getByTestId('rentri-col-conferma-si').locator('button').click()
 
-    await expect(page.getByTestId('rentri-col-attuale')).toContainText(/R[0-9A-Z]{10}/, {
-      timeout: 15_000,
-    })
-    await expect(page.getByTestId('rentri-col-errore')).toHaveCount(0)
-
-    // Il backend ha salvato l'identificativo: la pagina lo rilegge dall'API.
-    const dopo = await request.get(`${getApiUrl()}/rentri/registro/registri`, { headers: auth })
-    const salvato = ((await dopo.json()).registri as RegistroRentri[]).find(
-      r => r.registroId === registro!.registroId
-    )
-    expect(salvato?.identificativoRentri).toMatch(/^R[0-9A-Z]{10}$/)
+    await verificaCollegato(page, request, auth, registro!, /^R[0-9A-Z]{10}$/)
   })
 
   test("«Scegli dall'elenco»: un registro del portale compare fra i candidati e si collega", async ({
@@ -123,14 +150,12 @@ test.describe('RENTRI — collegare o aprire il registro (sulla fake)', () => {
     test.skip(!crea.ok(), 'La sede del registro non è fra quelle note alla fake RENTRI.')
     const identificativo = (await crea.json()).identificativo as string
 
-    await apriDialog(page)
+    await apriDialog(page, registro!.numIscrSito)
     await page.getByTestId('rentri-col-elenco').locator('button').click()
     await expect(page.getByTestId(`rentri-col-cand-${identificativo}`)).toBeVisible({
       timeout: 15_000,
     })
     await page.getByTestId(`rentri-col-collega-${identificativo}`).locator('button').click()
-    await expect(page.getByTestId('rentri-col-attuale')).toContainText(identificativo, {
-      timeout: 15_000,
-    })
+    await verificaCollegato(page, request, auth, registro!, identificativo)
   })
 })
