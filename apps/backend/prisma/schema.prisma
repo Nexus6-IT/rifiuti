@@ -6140,11 +6140,13 @@ model EventoPacchettoConservazione {
   codice      String?                      @db.VarChar(100)
   messaggio   String?                      @db.VarChar(500)
   utenteId    String?                      @map("utente_id") @db.Uuid
-  creatoIl    DateTime                     @default(now()) @map("creato_il") @db.Timestamptz(3)
+  creatoIl    DateTime                     @default(now()) @map("creato_il") @db.Timestamptz(6)
+  /// Ordine di inserimento (identity, non modificabile): la cronologia si legge per `ordine`, mai per `creatoIl` da solo.
+  ordine      BigInt                       @unique(map: "eventi_pacchetto_conservazione_ordine_key") @default(autoincrement())
 
   tenant    Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "eventi_pacchetto_conservazione_tenant_fkey")
   pacchetto PacchettoConservazione @relation(fields: [pacchettoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "eventi_pacchetto_conservazione_pacchetto_fkey")
 
-  @@index([tenantId, pacchettoId, creatoIl], map: "eventi_pacchetto_conservazione_cronologia_idx")
+  @@index([tenantId, pacchettoId, creatoIl, ordine], map: "eventi_pacchetto_conservazione_cronologia_idx")
   @@map("eventi_pacchetto_conservazione")
 }

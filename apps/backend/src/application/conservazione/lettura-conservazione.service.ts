@@ -314,7 +314,7 @@ export class LetturaConservazioneService {
                e.messaggio, e.utente_id::text AS utente_id, e.creato_il
         FROM eventi_pacchetto_conservazione e
         WHERE e.tenant_id = ${tenantId}::uuid AND e.pacchetto_id = ${id}::uuid
-        ORDER BY e.creato_il, (e.tipo <> 'CREATO'), e.id`
+        ORDER BY e.creato_il, e.ordine`
       return {
         ...riga(p),
         conservatore: p.conservatore,
