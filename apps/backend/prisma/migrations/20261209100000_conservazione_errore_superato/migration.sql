@@ -3,7 +3,8 @@
 --
 -- Perche': come per RIFIUTATO (20261208100000), un ERRORE_VERSAMENTO di un FIR superato da un pacchetto piu' recente
 -- dello stesso formulario, o di un tipo di documento non piu' attivo, non e' piu' riprovabile e terrebbe la sonda e gli
--- avvisi rossi per sempre. La riconciliazione lo porta ad ANNULLATO con evento.
+-- avvisi rossi per sempre. La riconciliazione lo porta ad ANNULLATO con evento. Eccezione: un ERRORE_VERSAMENTO per
+-- SORGENTE_ALTERATA (manomissione) non si chiude in automatico, solo l'ADMIN con il motivo SORGENTE_ALTERATA.
 --
 -- Cosa fa: sostituisce SOLO il corpo della funzione `pacchetti_conservazione_transizione()` (il trigger BEFORE UPDATE
 -- resta quello creato da 20261208100000). Nessuna tabella, colonna, CHECK o indice cambia: i motivi
@@ -101,9 +102,10 @@ BEGIN
       RAISE EXCEPTION 'pacchetti_conservazione: transizione di stato non ammessa (% -> %)', OLD.stato, NEW.stato
         USING ERRCODE = '23514';
     END IF;
-    -- B1: l'uscita da ERRORE_VERSAMENTO e da RIFIUTATO e' ammessa solo con il motivo SORGENTE_ALTERATA (qualunque sia
-    -- l'ultimo errore), e quel motivo non vale altrove. Che la sorgente sia davvero alterata lo verifica il service
-    -- (impronte dei documenti contro le sorgenti): il trigger non puo' leggere i byte delle sorgenti.
+    -- B1: il motivo SORGENTE_ALTERATA vale solo da ERRORE_VERSAMENTO o RIFIUTATO e lo scrive un ADMIN dopo la verifica
+    -- delle impronte (il service); SORGENTE_SUPERATA e TIPO_DISATTIVATO li scrive la riconciliazione, ma mai su un
+    -- ERRORE_VERSAMENTO per SORGENTE_ALTERATA (manomissione: la chiude solo l'ADMIN). Il trigger non legge i byte
+    -- delle sorgenti.
     IF NEW.stato = 'ANNULLATO' THEN
       -- RIFIUTATO ed ERRORE_VERSAMENTO: SORGENTE_ALTERATA (ADMIN, dopo la verifica delle impronte) oppure
       -- SORGENTE_SUPERATA (un pacchetto piu' recente dello stesso formulario) e TIPO_DISATTIVATO (il tipo non e'
@@ -112,6 +114,11 @@ BEGIN
       IF OLD.stato IN ('ERRORE_VERSAMENTO', 'RIFIUTATO')
          AND NEW.motivo_annullamento NOT IN ('SORGENTE_ALTERATA', 'SORGENTE_SUPERATA', 'TIPO_DISATTIVATO') THEN
         RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto in % si annulla solo con i motivi SORGENTE_ALTERATA, SORGENTE_SUPERATA o TIPO_DISATTIVATO', OLD.stato
+          USING ERRCODE = '23514';
+      END IF;
+      IF OLD.stato = 'ERRORE_VERSAMENTO' AND OLD.ultimo_errore_codice = 'SORGENTE_ALTERATA'
+         AND NEW.motivo_annullamento IN ('SORGENTE_SUPERATA', 'TIPO_DISATTIVATO') THEN
+        RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto in ERRORE_VERSAMENTO per SORGENTE_ALTERATA si annulla solo con il motivo SORGENTE_ALTERATA (decisione di un ADMIN)'
           USING ERRCODE = '23514';
       END IF;
       IF OLD.stato = 'DA_VERSARE' AND NEW.motivo_annullamento = 'SORGENTE_ALTERATA' THEN

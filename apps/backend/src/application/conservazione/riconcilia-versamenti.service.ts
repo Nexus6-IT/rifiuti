@@ -227,6 +227,8 @@ export class RiconciliaVersamentiService {
             FROM pacchetti_conservazione p
             WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('DA_VERSARE', 'RIFIUTATO', 'ERRORE_VERSAMENTO')
               AND p.tipo_documento = 'FIR'
+              -- Una manomissione (ultimo errore SORGENTE_ALTERATA) non si chiude in automatico: la chiude un ADMIN.
+              AND p.ultimo_errore_codice IS DISTINCT FROM 'SORGENTE_ALTERATA'
               AND EXISTS (
                 SELECT 1 FROM pacchetti_conservazione n
                 WHERE n.tenant_id = p.tenant_id AND n.tipo_documento = 'FIR' AND n.id <> p.id
@@ -272,6 +274,7 @@ export class RiconciliaVersamentiService {
             SELECT p.id, p.stato::text AS stato_da
             FROM pacchetti_conservazione p
             WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('RIFIUTATO', 'ERRORE_VERSAMENTO') AND p.ambiente = ${ambiente}
+              AND p.ultimo_errore_codice IS DISTINCT FROM 'SORGENTE_ALTERATA'
               AND NOT (p.tipo_documento::text = ANY(${[...tipiAttivi]}::text[]))
             ORDER BY p.created_at, p.id
             FOR UPDATE OF p SKIP LOCKED),

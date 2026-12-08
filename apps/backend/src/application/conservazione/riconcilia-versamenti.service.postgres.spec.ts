@@ -871,25 +871,35 @@ describe('RiconciliaVersamentiService — Postgres reale, ruolo wasteflow_app, c
       return { tenantId: s.tenantId, vecchio, nuovo }
     }
 
-    it.each(['TENTATIVI_ESAURITI', 'SORGENTE_ALTERATA'])(
-      'un FIR in ERRORE_VERSAMENTO (%s) con un pacchetto piu recente di un altro xFIR dello stesso formulario diventa ANNULLATO SORGENTE_SUPERATA con evento',
-      async codice => {
-        const { tenantId, vecchio, nuovo } = await dueXfirErrore(codice)
-        expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ superati: 1 })
-        expect(await leggi(vecchio)).toMatchObject({
-          stato: 'ANNULLATO',
-          motivo: 'SORGENTE_SUPERATA',
-          errore_codice: codice,
-        })
-        expect((await leggi(nuovo)).stato).toBe('DA_VERSARE')
-        expect((await eventi(vecchio)).at(-1)).toMatchObject({
-          tipo: 'ANNULLATO',
-          da: 'ERRORE_VERSAMENTO',
-          codice: 'SORGENTE_SUPERATA',
-        })
-        expect(await riconcilio(tenantId, dopo(2))).toMatchObject({ superati: 0 })
-      }
-    )
+    it('un FIR in ERRORE_VERSAMENTO (altro errore) con un pacchetto piu recente di un altro xFIR dello stesso formulario diventa ANNULLATO SORGENTE_SUPERATA con evento', async () => {
+      const { tenantId, vecchio, nuovo } = await dueXfirErrore('TENTATIVI_ESAURITI')
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ superati: 1 })
+      expect(await leggi(vecchio)).toMatchObject({
+        stato: 'ANNULLATO',
+        motivo: 'SORGENTE_SUPERATA',
+        errore_codice: 'TENTATIVI_ESAURITI',
+      })
+      expect((await leggi(nuovo)).stato).toBe('DA_VERSARE')
+      expect((await eventi(vecchio)).at(-1)).toMatchObject({
+        tipo: 'ANNULLATO',
+        da: 'ERRORE_VERSAMENTO',
+        codice: 'SORGENTE_SUPERATA',
+      })
+      expect(await riconcilio(tenantId, dopo(2))).toMatchObject({ superati: 0 })
+    })
+
+    it('B-b: un ERRORE_VERSAMENTO per SORGENTE_ALTERATA (manomissione) resta tale anche se superato o di un tipo disattivato: lo chiude solo un ADMIN', async () => {
+      const { tenantId, vecchio } = await dueXfirErrore('SORGENTE_ALTERATA')
+      expect(await riconcilio(tenantId, dopo(1))).toMatchObject({ superati: 0 })
+      expect((await leggi(vecchio)).stato).toBe('ERRORE_VERSAMENTO')
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET tipi_attivi = '{REGISTRO}' WHERE tenant_id = $1::uuid`,
+        tenantId
+      )
+      expect(await riconcilio(tenantId, dopo(2))).toMatchObject({ disattivati: 0 })
+      expect((await leggi(vecchio)).stato).toBe('ERRORE_VERSAMENTO')
+      expect(await tipiEventi(vecchio)).not.toContain('ANNULLATO')
+    })
 
     it('un ERRORE_VERSAMENTO con il piu recente ANNULLATO non si tocca', async () => {
       const a = await dueXfirErrore()
