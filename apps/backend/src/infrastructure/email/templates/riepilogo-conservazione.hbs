@@ -1,0 +1,23 @@
+<div class="alert alert-warning">
+  <strong>Conservazione a norma: ci sono pacchetti da controllare</strong>
+</div>
+
+<p>Gentile amministratore,</p>
+
+<p>
+  nella conservazione a norma della tua azienda risultano ancora aperti:
+</p>
+
+<ul>
+  {{#each righe}}
+  <li>{{this}}</li>
+  {{/each}}
+</ul>
+
+<p>
+  <a href="{{pannelloUrl}}" class="button">Apri la conservazione</a>
+</p>
+
+<p><strong>Cosa fare:</strong> apri l'elenco dei pacchetti, leggi la cronologia di quelli in errore o rifiutati e valuta «Riprova». Per i registri in scadenza controlla che tutti i pacchetti siano versati prima del termine.</p>
+
+<p>Questo riepilogo parte al massimo una volta al giorno e contiene solo i conteggi: i dettagli sono nell'applicazione.</p>
