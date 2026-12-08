@@ -766,11 +766,14 @@ export class ElaboraVersamentoService {
         SET stato = 'ANNULLATO', motivo_annullamento = ${verdetto.motivo}, prossimo_tentativo_il = NULL,
             versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
         WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'DA_VERSARE'`
+      // `creato_il` e' TIMESTAMPTZ(3): due eventi della stessa transazione cadrebbero nello stesso millisecondo e la
+      // cronologia (ordinata per `creato_il`) non avrebbe un ordine. L'annullo segue il rilascio di almeno 1 ms.
       await tx.$executeRaw`
         INSERT INTO eventi_pacchetto_conservazione
           (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, creato_il)
         VALUES (${tenantId}::uuid, ${p.id}::uuid, 'ANNULLATO', 'DA_VERSARE', 'ANNULLATO', ${verdetto.motivo},
-                'Configurazione cambiata dopo la preparazione: il pacchetto non e stato versato', clock_timestamp())`
+                'Configurazione cambiata dopo la preparazione: il pacchetto non e stato versato',
+                clock_timestamp() + interval '2 milliseconds')`
       return 'ANNULLATO'
     })
   }
