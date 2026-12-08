@@ -119,6 +119,8 @@ const NON_PASSATE: Record<string, string> = {
   STRIPE_PRICE_ID_ENTERPRISE: 'billing non attivo in produzione',
   SDI_CREDENTIAL_ENC_KEY:
     'nessun provider SDI reale in produzione (il fake e rifiutato): da passare con :? alla 4.5f, prima del pilota',
+  CONSERVAZIONE_CREDENTIAL_ENC_KEY:
+    "nessun conservatore reale in produzione: da passare con `:?` all'accensione",
   SDI_INVII_ATTIVI:
     'default nel codice: SPENTO (solo il letterale true li accende); si accende al pilota, 4.5f. Passata nuda o con default true lo accenderebbe',
   RENTRI_API_URL: RENTRI_DEMO,
@@ -161,6 +163,11 @@ describe('docker-compose.prod.yml: variabili del backend', () => {
 
   it('la chiave di cifratura SDI e letta dal codice: se sparisce, NON_PASSATE e da aggiornare', () => {
     expect(variabiliLetteDalCodice().has('SDI_CREDENTIAL_ENC_KEY')).toBe(true)
+  })
+
+  it('la chiave di cifratura della conservazione e letta dal codice, separata da RENTRI e SDI', () => {
+    expect(variabiliLetteDalCodice().has('CONSERVAZIONE_CREDENTIAL_ENC_KEY')).toBe(true)
+    expect(NON_PASSATE.CONSERVAZIONE_CREDENTIAL_ENC_KEY).toMatch(/nessun conservatore reale/)
   })
 
   it('passa SENTRY_DSN e APP_VERSION', () => {

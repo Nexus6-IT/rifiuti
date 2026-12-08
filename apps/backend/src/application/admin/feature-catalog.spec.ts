@@ -153,3 +153,22 @@ describe('feature-catalog: sdi', () => {
     ).toContain('sdi')
   })
 })
+
+describe('feature-catalog: conservazione', () => {
+  it('il modulo conservazione ha la sua etichetta, e solo in ENTERPRISE e si aggiunge ai piani via featureFlags', () => {
+    expect(FEATURE_KEYS).toContain('conservazione')
+    expect(isFeatureKey('conservazione')).toBe(true)
+    expect(FEATURE_LABELS.conservazione).toBe(
+      'Conservazione a norma (tramite conservatore del cliente)'
+    )
+    expect(PLAN_FEATURES[SubscriptionTier.ENTERPRISE]).toContain('conservazione')
+    expect(PLAN_FEATURES[SubscriptionTier.PROFESSIONAL]).not.toContain('conservazione')
+    expect(PLAN_FEATURES[SubscriptionTier.TRIAL]).not.toContain('conservazione')
+    expect(
+      effectiveFeatures({
+        subscriptionTier: SubscriptionTier.PROFESSIONAL,
+        featureFlags: ['conservazione'],
+      })
+    ).toContain('conservazione')
+  })
+})

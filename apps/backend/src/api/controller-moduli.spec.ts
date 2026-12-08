@@ -189,6 +189,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
   'api/legami-movimento/impostazioni-fatturazione.controller.ts': CONTRATTI(
     'Impostazioni di fatturazione e legami'
   ),
+  'api/conservazione/configurazione-conservazione.controller.ts': {
+    chiavi: ['conservazione'],
+    motivo: 'Configurazione della conservazione a norma (C4)',
+  },
   'api/sdi/configurazione-sdi.controller.ts': {
     chiavi: ['sdi'],
     motivo: 'Configurazione dell’emissione SDI (4.5a)',

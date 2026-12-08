@@ -29,6 +29,7 @@ export const FEATURE_KEYS = [
   'comunicazioni',
   'campo',
   'sdi',
+  'conservazione',
 ] as const
 
 /** Tipo della singola chiave feature. */
@@ -52,6 +53,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   comunicazioni: 'Comunicazioni a consorzi e osservatori',
   campo: 'App campo per gli autisti',
   sdi: 'Emissione fatture allo SDI (tramite provider)',
+  conservazione: 'Conservazione a norma (tramite conservatore del cliente)',
 }
 
 /**
