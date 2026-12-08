@@ -600,6 +600,8 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
 7. **«Riscarica xFIR da RENTRI»** (pezzo successivo): dopo l'annullamento B1 di un FIR con xFIR alterato la preparazione salta la sorgente (`SHA_NON_CORRISPONDE`, C9 avvisa); l'azione riscarica l'xFIR con il caso d'uso di archiviazione esistente e inserisce una riga NUOVA (le sorgenti sono immutabili): chiave nuova, il vecchio xFIR esce dai candidati.
 8. Perimetro successivo: contratti, MUD, pesate, fatture passive.
 
+9. **Prima di accendere l'email riepilogativa (review G1 della pila 7):** (M1) gli ADMIN disabilitati la ricevono ancora, perché `users` non ha uno stato attivo (la disabilitazione vive solo in Keycloak): serve lo stato locale o la lettura da Keycloak; (M2) definire i destinatari oltre agli ADMIN dell'azienda (proprietario self-service, consulenti ADMIN, ADMIN della madre) e segnalare in Bugsink un'azienda `SENZA_DESTINATARI`; l'email non nomina l'azienda (B3).
+
 ## 7. Rischi
 
 - **R1 API del conservatore non documentate pubblicamente** (Aruba: web service solo nel Premium, specifiche non trovate). Mitigazione: la porta è piccola (verifica, versa, cerca, stato) e l'indice resta nostro.
