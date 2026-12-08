@@ -6001,6 +6001,8 @@ enum StatoPacchettoConservazione {
   RIFIUTATO
   /// Tentativi esauriti o sorgente alterata. Terminale: «Riprova» = pacchetto nuovo.
   ERRORE_VERSAMENTO
+  /// Annullato prima della prenotazione (cambio di configurazione o a mano). Terminale, libera la chiave.
+  ANNULLATO
 
   @@map("stato_pacchetto_conservazione")
 }
@@ -6076,6 +6078,8 @@ model PacchettoConservazione {
   presoInCaricoIl       DateTime?                   @map("preso_in_carico_il") @db.Timestamptz(3)
   rapportoRicevutoIl    DateTime?                   @map("rapporto_ricevuto_il") @db.Timestamptz(3)
   rapportoCorrisponde   Boolean?                    @map("rapporto_corrisponde")
+  /// Perche' e' ANNULLATO (CHECK nella migration: obbligatorio con quello stato, vuoto altrimenti).
+  motivoAnnullamento    String?                     @map("motivo_annullamento") @db.VarChar(40)
   /// Null = creato dal job.
   creatoDa              String?                     @map("creato_da") @db.Uuid
   /// Versione della riga per il controllo ottimistico (diversa da `versione`, quella del pacchetto).
@@ -6124,7 +6128,7 @@ model DocumentoPacchettoConservazione {
 }
 
 /// Conservazione a norma (C1): cronologia e audit del pacchetto. SOLO INSERIMENTO. `tipo` e' in elenco chiuso
-/// (CHECK nella migration, stessi valori di `TIPI_EVENTO_PACCHETTO`).
+/// (CHECK nella migration, stessi valori di `TIPI_EVENTO_PACCHETTO`, ANNULLATO compreso).
 model EventoPacchettoConservazione {
   id          String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId    String                       @map("tenant_id") @db.Uuid

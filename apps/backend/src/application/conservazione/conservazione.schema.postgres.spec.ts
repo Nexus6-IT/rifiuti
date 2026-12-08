@@ -28,6 +28,7 @@ import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-p
 import {
   AMBIENTI_CONSERVAZIONE,
   CODICI_CONSERVATORE,
+  MOTIVI_ANNULLAMENTO,
   STATI_PACCHETTO,
   STATI_TERMINALI,
   TIPI_DOCUMENTO_CONSERVAZIONE,
@@ -57,6 +58,7 @@ const TRANSIZIONI_AMMESSE: ReadonlyArray<readonly [StatoPacchetto, StatoPacchett
   ['INCERTO', 'DA_VERSARE'],
   ['VERSATO', 'CONSERVATO'],
   ['VERSATO', 'RIFIUTATO'],
+  ['DA_VERSARE', 'ANNULLATO'],
 ]
 
 const TRANSIZIONI_VIETATE = STATI_PACCHETTO.flatMap(da =>
@@ -122,6 +124,7 @@ describe('Conservazione, schema — Postgres reale', () => {
     CONSERVATO: ['IN_VERSAMENTO', 'VERSATO', 'CONSERVATO'],
     RIFIUTATO: ['IN_VERSAMENTO', 'RIFIUTATO'],
     ERRORE_VERSAMENTO: ['IN_VERSAMENTO', 'ERRORE_VERSAMENTO'],
+    ANNULLATO: ['ANNULLATO'],
   }
 
   /** Crea il pacchetto DA_VERSARE (con i suoi documenti) e lo porta allo stato voluto passando dalle transizioni. */
@@ -149,6 +152,7 @@ describe('Conservazione, schema — Postgres reale', () => {
          rapporto = CASE WHEN $2 = 'CONSERVATO' THEN COALESCE(rapporto, '\\x41'::bytea) ELSE rapporto END,
          rapporto_sha256 = CASE WHEN $2 = 'CONSERVATO'
            THEN COALESCE(rapporto_sha256, encode(sha256('\\x41'::bytea), 'hex')) ELSE rapporto_sha256 END,
+         motivo_annullamento = CASE WHEN $2 = 'ANNULLATO' THEN COALESCE(motivo_annullamento, 'MANUALE') ELSE motivo_annullamento END,
          ultimo_errore_codice = CASE WHEN $2 IN ('RIFIUTATO','ERRORE_VERSAMENTO')
            THEN COALESCE(ultimo_errore_codice, 'E_PROVA') ELSE ultimo_errore_codice END
        WHERE id = $1::uuid`,
@@ -458,7 +462,7 @@ describe('Conservazione, schema — Postgres reale', () => {
 
     it('un RIFIUTATO piu uno nuovo con versione + 1 e ammesso; lo stesso per ERRORE_VERSAMENTO', async () => {
       const t = await azienda()
-      for (const stato of ['RIFIUTATO', 'ERRORE_VERSAMENTO'] as const) {
+      for (const stato of ['RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO'] as const) {
         const v1 = await nuovoPacchetto(t, stato)
         const v2 = await nuovoPacchetto(t, 'DA_VERSARE', {
           chiaveNaturale: v1.chiaveNaturale,
@@ -586,8 +590,8 @@ describe('Conservazione, schema — Postgres reale', () => {
       expect(r.stato).toBe(a)
     })
 
-    it('le transizioni vietate sono tutte le altre coppie (32) e ognuna e respinta', async () => {
-      expect(TRANSIZIONI_VIETATE).toHaveLength(32)
+    it('le transizioni vietate sono tutte le altre coppie (45) e ognuna e respinta', async () => {
+      expect(TRANSIZIONI_VIETATE).toHaveLength(45)
       const t = await azienda()
       for (const [da, a] of TRANSIZIONI_VIETATE) {
         const p = await nuovoPacchetto(t, da)
@@ -783,6 +787,111 @@ describe('Conservazione, schema — Postgres reale', () => {
       )
     })
 
+    it('ANNULLATO: motivo obbligatorio e in elenco, solo su un pacchetto ANNULLATO, scritto una volta sola', async () => {
+      const t = await azienda()
+      const raw = (id: string, set: string) =>
+        owner.$executeRawUnsafe(`UPDATE pacchetti_conservazione SET ${set} WHERE id = $1::uuid`, id)
+      // Senza motivo: no. Con un codice estraneo: no.
+      expect(await errore(raw((await nuovoPacchetto(t)).id, "stato = 'ANNULLATO'"))).toMatch(
+        /motivo_check/
+      )
+      expect(
+        await errore(
+          raw((await nuovoPacchetto(t)).id, "stato = 'ANNULLATO', motivo_annullamento = 'A_CASO'")
+        )
+      ).toMatch(/motivo_check|motivo_annullamento/)
+      // Il motivo senza lo stato ANNULLATO: no (neppure su un pacchetto vivo).
+      expect(
+        await errore(raw((await nuovoPacchetto(t)).id, "motivo_annullamento = 'MANUALE'"))
+      ).toMatch(/motivo_check/)
+      // Ogni codice del dominio e' accettato.
+      for (const motivo of MOTIVI_ANNULLAMENTO) {
+        const p = await nuovoPacchetto(t)
+        await raw(p.id, `stato = 'ANNULLATO', motivo_annullamento = '${motivo}'`)
+        const r = await owner.pacchettoConservazione.findUniqueOrThrow({ where: { id: p.id } })
+        expect([r.stato, r.motivoAnnullamento]).toEqual(['ANNULLATO', motivo])
+      }
+      // Dopo l'annullamento nulla cambia: motivo, errori, tentativi, prenotazioni.
+      const a = await nuovoPacchetto(t, 'ANNULLATO')
+      for (const data of [
+        { motivoAnnullamento: 'CAMBIO_AMBIENTE' },
+        { ultimoErroreCodice: 'E' },
+        { tentativi: 1 },
+        { prenotatoIl: new Date() },
+      ])
+        expect([
+          Object.keys(data),
+          await errore(owner.pacchettoConservazione.update({ where: { id: a.id }, data })),
+        ]).toEqual([Object.keys(data), expect.stringMatching(/stato terminale|una volta sola/)])
+      // Alla nascita il motivo e' vuoto.
+      expect(
+        await errore(
+          owner.pacchettoConservazione.create({
+            data: datiPacchetto(t, { motivoAnnullamento: 'MANUALE' }),
+          })
+        )
+      ).toMatch(/nasce DA_VERSARE|motivo_check/)
+    })
+
+    it('ANNULLATO libera la chiave: la catena riparte con la versione successiva e il predecessore ANNULLATO', async () => {
+      const t = await azienda()
+      const a = await nuovoPacchetto(t, 'ANNULLATO')
+      // La v1 non si rifa' (l'unico (chiave, versione) resta): serve la v2 che sostituisce l'annullato.
+      expect(
+        await errore(nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: a.chiaveNaturale }))
+      ).toMatch(/Unique|chiave_versione_key/)
+      expect(
+        await errore(
+          nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: a.chiaveNaturale, versione: 2 })
+        )
+      ).toMatch(/sostituisce_check/)
+      const v2 = await nuovoPacchetto(t, 'DA_VERSARE', {
+        chiaveNaturale: a.chiaveNaturale,
+        versione: 2,
+        sostituisceId: a.id,
+      })
+      expect(v2.stato).toBe('DA_VERSARE')
+      // Un solo pacchetto vivo per chiave: l'annullato non conta, il nuovo si.
+      const [{ n }] = await owner.$queryRaw<Array<{ n: bigint }>>`
+        SELECT count(*) AS n FROM pacchetti_conservazione
+        WHERE tenant_id = ${t}::uuid AND chiave_naturale = ${a.chiaveNaturale}
+          AND stato NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO')`
+      expect(Number(n)).toBe(1)
+      // Il nuovo, a sua volta, si puo' annullare e rifare (v3).
+      await aggiornaStato(v2.id, 'ANNULLATO')
+      await nuovoPacchetto(t, 'DA_VERSARE', {
+        chiaveNaturale: a.chiaveNaturale,
+        versione: 3,
+        sostituisceId: v2.id,
+      })
+    })
+
+    it('ANNULLATO: l evento ANNULLATO si scrive, anche con il ruolo applicativo nel suo tenant', async () => {
+      const t = await azienda()
+      const p = await nelTenant(t, () =>
+        app.db.pacchettoConservazione.create({ data: datiPacchetto(t) })
+      )
+      await nelTenant(t, async () => {
+        await app.db.pacchettoConservazione.update({
+          where: { id: p.id },
+          data: { stato: 'ANNULLATO', motivoAnnullamento: 'CAMBIO_AMBIENTE' },
+        })
+        await app.db.eventoPacchettoConservazione.create({
+          data: evento(t, p.id, {
+            tipo: 'ANNULLATO',
+            statoDa: 'DA_VERSARE',
+            statoA: 'ANNULLATO',
+            codice: 'CAMBIO_AMBIENTE',
+          }),
+        })
+      })
+      expect(
+        await owner.eventoPacchettoConservazione.count({
+          where: { pacchettoId: p.id, tipo: 'ANNULLATO' },
+        })
+      ).toBe(1)
+    })
+
     it('M1: un pacchetto nasce DA_VERSARE e senza esiti, qualunque ruolo lo inserisca', async () => {
       const t = await azienda()
       const rapporto = Buffer.from('<rapporto/>')
@@ -829,7 +938,13 @@ describe('Conservazione, schema — Postgres reale', () => {
     it('B3: il rapporto si scrive solo in VERSATO o CONSERVATO, mai su stati che non lo prevedono', async () => {
       const t = await azienda()
       const rapporto = Buffer.from('<rapporto/>')
-      for (const stato of ['IN_VERSAMENTO', 'INCERTO', 'RIFIUTATO', 'ERRORE_VERSAMENTO'] as const) {
+      for (const stato of [
+        'IN_VERSAMENTO',
+        'INCERTO',
+        'RIFIUTATO',
+        'ERRORE_VERSAMENTO',
+        'ANNULLATO',
+      ] as const) {
         const p = await nuovoPacchetto(t, stato)
         for (const data of [
           { rapporto, rapportoSha256: sha(rapporto) },
@@ -992,7 +1107,13 @@ describe('Conservazione, schema — Postgres reale', () => {
 
     it('un documento si aggiunge solo a un pacchetto ancora DA_VERSARE', async () => {
       const t = await azienda()
-      for (const stato of ['IN_VERSAMENTO', 'VERSATO', 'CONSERVATO', 'RIFIUTATO'] as const) {
+      for (const stato of [
+        'IN_VERSAMENTO',
+        'VERSATO',
+        'CONSERVATO',
+        'RIFIUTATO',
+        'ANNULLATO',
+      ] as const) {
         const p = await nuovoPacchetto(t, stato)
         expect(
           await errore(owner.documentoPacchettoConservazione.create({ data: documento(t, p.id) }))

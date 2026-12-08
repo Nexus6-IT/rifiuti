@@ -1271,7 +1271,7 @@ dato. Dopo ogni `migrate deploy` rilanciare `ops/db-ruoli.sh` (i privilegi stann
 - **`configurazioni_conservazione`**: CRUD. Le credenziali stanno cifrate; non si loggano e l'API non le restituisce.
 - **`pacchetti_conservazione`**: SELECT, INSERT, UPDATE ai due ruoli, mai DELETE/TRUNCATE (`v_senza_cancellazione`).
   I trigger valgono anche per il proprietario: si nasce `DA_VERSARE` e senza esiti, le transizioni di stato sono
-  solo quelle di §4.4, indice e chiave non si modificano, `id_versamento` e `rapporto*` si scrivono una volta sola,
+  solo quelle di §4.4 (compreso ANNULLATO, solo da DA_VERSARE e con motivo, che libera la chiave), indice e chiave non si modificano, `id_versamento` e `rapporto*` si scrivono una volta sola,
   la prenotazione richiede tutti i documenti dichiarati, il DELETE diretto e' negato.
 - **`documenti_pacchetto_conservazione`** ed **`eventi_pacchetto_conservazione`**: solo inserimento
   (`v_solo_inserimento`), nessun UPDATE, DELETE diretto o TRUNCATE nemmeno per il proprietario. I documenti si

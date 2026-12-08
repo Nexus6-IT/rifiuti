@@ -8,10 +8,12 @@
 --      sottoinsieme di REGISTRO/FIR/FATTURA; conservatore e ambiente in elenco chiuso;
 --   3. crea `pacchetti_conservazione` (PdV): un pacchetto per tentativo di versamento di una chiave naturale.
 --      Unici: (azienda, chiave, versione) e, PARZIALE, un solo pacchetto «vivo» per chiave (`stato` non in
---      RIFIUTATO/ERRORE_VERSAMENTO: un CONSERVATO resta vivo, la stessa chiave non si riversa). CHECK di
+--      RIFIUTATO/ERRORE_VERSAMENTO/ANNULLATO: un CONSERVATO resta vivo, la stessa chiave non si riversa). CHECK di
 --      coerenza fra stato, id del versamento, rapporto ed errore, versione 1 <=> nessun predecessore. L'impronta
 --      sha256 dei byte (indice, rapporto) NON e' un CHECK (si ricalcolerebbe a ogni UPDATE): la verificano i trigger
 --      una volta sola, all'inserimento dell'indice e alla prima scrittura del rapporto;
+--      ANNULLATO (D5): unica uscita da DA_VERSARE oltre alla prenotazione, terminale, con `motivo_annullamento`
+--      obbligatorio (CHECK su elenco chiuso) solo in quello stato; non occupa la chiave naturale;
 --   4. crea `documenti_pacchetto_conservazione` ed `eventi_pacchetto_conservazione`: SOLO INSERIMENTO;
 --   5. trigger (fuori da Prisma, `migrate diff` non li confronta):
 --      - pacchetti, INSERT: un pacchetto nasce DA_VERSARE e senza esiti (id del versamento, rapporto, errori, tentativi,
@@ -23,7 +25,7 @@
 --        (DA_VERSARE -> IN_VERSAMENTO) richiede tanti documenti quanti ne dichiara `numero_documenti`; DELETE diretto e TRUNCATE vietati (la cascata
 --        dell'azienda passa);
 --      - un pacchetto che «sostituisce» un altro: stessa azienda (FK composta), stessa chiave e tipo,
---        predecessore RIFIUTATO o ERRORE_VERSAMENTO;
+--        predecessore RIFIUTATO, ERRORE_VERSAMENTO o ANNULLATO, versione = predecessore + 1;
 --      - documenti: si aggiungono solo a un pacchetto DA_VERSARE (la composizione del pacchetto non cambia
 --        dopo la prenotazione); nessun UPDATE, nessun DELETE diretto, nessun TRUNCATE, anche per il proprietario;
 --      - eventi: nessun UPDATE, nessun DELETE diretto, nessun TRUNCATE, anche per il proprietario;
@@ -55,7 +57,7 @@ SET LOCAL lock_timeout = '5s';
 -- 1. Enum.
 CREATE TYPE "tipo_documento_conservazione" AS ENUM ('REGISTRO', 'FIR', 'FATTURA');
 CREATE TYPE "stato_pacchetto_conservazione" AS ENUM (
-  'DA_VERSARE', 'IN_VERSAMENTO', 'INCERTO', 'VERSATO', 'CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO'
+  'DA_VERSARE', 'IN_VERSAMENTO', 'INCERTO', 'VERSATO', 'CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO'
 );
 
 -- 2. Configurazione (una per azienda).
@@ -132,6 +134,7 @@ CREATE TABLE "pacchetti_conservazione" (
   "preso_in_carico_il" TIMESTAMPTZ(3),
   "rapporto_ricevuto_il" TIMESTAMPTZ(3),
   "rapporto_corrisponde" BOOLEAN,
+  "motivo_annullamento" VARCHAR(40),
   "creato_da" UUID,
   "versione_riga" INTEGER NOT NULL DEFAULT 1,
   "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -158,6 +161,11 @@ CREATE TABLE "pacchetti_conservazione" (
     CHECK ("stato" <> 'CONSERVATO' OR ("rapporto" IS NOT NULL AND "rapporto_sha256" IS NOT NULL)),
   CONSTRAINT "pacchetti_conservazione_errore_check"
     CHECK ("stato" NOT IN ('ERRORE_VERSAMENTO', 'RIFIUTATO') OR "ultimo_errore_codice" IS NOT NULL),
+  -- ANNULLATO (terminale, solo da DA_VERSARE): il motivo e' obbligatorio con quello stato e vuoto con ogni altro.
+  CONSTRAINT "pacchetti_conservazione_motivo_check"
+    CHECK (("stato" = 'ANNULLATO') = ("motivo_annullamento" IS NOT NULL)
+      AND ("motivo_annullamento" IS NULL OR "motivo_annullamento" IN
+        ('CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'MANUALE'))),
   CONSTRAINT "pacchetti_conservazione_rapporto_check"
     CHECK (("rapporto" IS NULL) = ("rapporto_sha256" IS NULL)
       AND ("rapporto_sha256" IS NULL OR "rapporto_sha256" ~ '^[0-9a-f]{64}$'))
@@ -168,9 +176,12 @@ CREATE UNIQUE INDEX "pacchetti_conservazione_chiave_versione_key"
   ON "pacchetti_conservazione"("tenant_id", "chiave_naturale", "versione");
 -- Unico PARZIALE: un solo pacchetto «vivo» per chiave (Prisma non conosce il WHERE: nello schema.prisma non compare).
 -- Un CONSERVATO resta vivo: la stessa chiave non si riversa. RIFIUTATO ed ERRORE_VERSAMENTO escono: «Riprova».
+-- ANNULLATO esce anch'esso: un nuovo pacchetto della stessa chiave e' la versione SUCCESSIVA (pred + 1) che
+-- «sostituisce» l'annullato; la v1 non si rifa' perche' resta l'unico completo (chiave, versione) e, per il CHECK
+-- `sostituisce_check`, ogni versione > 1 ha un predecessore. Cosi' la catena di una chiave e' sempre lineare.
 CREATE UNIQUE INDEX "pacchetti_conservazione_chiave_viva_key"
   ON "pacchetti_conservazione"("tenant_id", "chiave_naturale")
-  WHERE "stato" NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO');
+  WHERE "stato" NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO');
 CREATE INDEX "pacchetti_conservazione_job_idx"
   ON "pacchetti_conservazione"("tenant_id", "stato", "prossimo_tentativo_il");
 CREATE INDEX "pacchetti_conservazione_lista_idx"
@@ -244,7 +255,7 @@ CREATE TABLE "eventi_pacchetto_conservazione" (
   CONSTRAINT "eventi_pacchetto_conservazione_tipo_check" CHECK ("tipo" IN (
     'CREATO', 'PRENOTATO', 'VERSATO', 'TRANSITORIO', 'INCERTO', 'TROVATO', 'NON_TROVATO',
     'RIFIUTATO', 'ERRORE', 'RAPPORTO_RICEVUTO', 'RAPPORTO_NON_CORRISPONDENTE', 'SORGENTE_ALTERATA',
-    'RIPROVATO', 'NOTIFICATO'))
+    'RIPROVATO', 'NOTIFICATO', 'ANNULLATO'))
 );
 
 CREATE INDEX "eventi_pacchetto_conservazione_cronologia_idx"
@@ -271,6 +282,7 @@ BEGIN
      OR NEW.rapporto_firmato IS NOT NULL OR NEW.rapporto_ricevuto_il IS NOT NULL
      OR NEW.rapporto_corrisponde IS NOT NULL OR NEW.preso_in_carico_il IS NOT NULL
      OR NEW.ultimo_errore_codice IS NOT NULL OR NEW.ultimo_errore_messaggio IS NOT NULL
+     OR NEW.motivo_annullamento IS NOT NULL
      OR NEW.tentativi <> 0 OR NEW.prenotato_il IS NOT NULL OR NEW.prossimo_tentativo_il IS NOT NULL THEN
     RAISE EXCEPTION 'pacchetti_conservazione: un pacchetto nasce DA_VERSARE e senza esiti (stato, versamento, rapporto, errori e tentativi si scrivono solo con le transizioni)'
       USING ERRCODE = '23514';
@@ -290,7 +302,7 @@ CREATE TRIGGER "pacchetti_conservazione_inserimento"
 
 -- 5a. Pacchetti: transizioni di stato e immutabilita'. La tabella delle coppie ammesse e' quella del piano
 -- §4.4 e di `transizioneAmmessa` nel dominio (stesso elenco, copiato nello spec Postgres).
--- Gli stati terminali (CONSERVATO, RIFIUTATO, ERRORE_VERSAMENTO) non hanno uscite: un nuovo tentativo e' un
+-- Gli stati terminali (CONSERVATO, RIFIUTATO, ERRORE_VERSAMENTO, ANNULLATO) non hanno uscite: un nuovo tentativo e' un
 -- pacchetto nuovo (versione + 1).
 CREATE FUNCTION pacchetti_conservazione_transizione() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
@@ -364,19 +376,21 @@ BEGIN
       ('INCERTO', 'VERSATO'),
       ('INCERTO', 'DA_VERSARE'),
       ('VERSATO', 'CONSERVATO'),
-      ('VERSATO', 'RIFIUTATO')
+      ('VERSATO', 'RIFIUTATO'),
+      ('DA_VERSARE', 'ANNULLATO')
     )) THEN
       RAISE EXCEPTION 'pacchetti_conservazione: transizione di stato non ammessa (% -> %)', OLD.stato, NEW.stato
         USING ERRCODE = '23514';
     END IF;
-  ELSIF OLD.stato IN ('CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO')
+  ELSIF OLD.stato IN ('CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO')
         AND (NEW.id_versamento IS DISTINCT FROM OLD.id_versamento
              OR NEW.ultimo_errore_codice IS DISTINCT FROM OLD.ultimo_errore_codice
              OR NEW.ultimo_errore_messaggio IS DISTINCT FROM OLD.ultimo_errore_messaggio
              OR NEW.tentativi IS DISTINCT FROM OLD.tentativi
              OR NEW.prossimo_tentativo_il IS DISTINCT FROM OLD.prossimo_tentativo_il
              OR NEW.prenotato_il IS DISTINCT FROM OLD.prenotato_il
-             OR NEW.preso_in_carico_il IS DISTINCT FROM OLD.preso_in_carico_il) THEN
+             OR NEW.preso_in_carico_il IS DISTINCT FROM OLD.preso_in_carico_il
+             OR NEW.motivo_annullamento IS DISTINCT FROM OLD.motivo_annullamento) THEN
     RAISE EXCEPTION 'pacchetti_conservazione: uno stato terminale (%) non cambia piu'' (un nuovo tentativo e'' un pacchetto nuovo)', OLD.stato
       USING ERRCODE = '23514';
   END IF;
@@ -389,7 +403,7 @@ CREATE TRIGGER "pacchetti_conservazione_transizione"
   FOR EACH ROW EXECUTE FUNCTION pacchetti_conservazione_transizione();
 
 -- Il pacchetto che «sostituisce» un altro e' un nuovo tentativo della STESSA chiave, dopo un esito che lo
--- consente (RIFIUTATO o ERRORE_VERSAMENTO). La FK composta garantisce la stessa azienda.
+-- consente (RIFIUTATO, ERRORE_VERSAMENTO o ANNULLATO). La FK composta garantisce la stessa azienda.
 CREATE FUNCTION pacchetti_conservazione_sostituzione() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 DECLARE
@@ -415,8 +429,8 @@ BEGIN
     RAISE EXCEPTION 'pacchetti_conservazione: la versione deve essere quella successiva al pacchetto sostituito'
       USING ERRCODE = '23514';
   END IF;
-  IF v_stato NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO') THEN
-    RAISE EXCEPTION 'pacchetti_conservazione: si sostituisce solo un pacchetto RIFIUTATO o in ERRORE_VERSAMENTO'
+  IF v_stato NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO') THEN
+    RAISE EXCEPTION 'pacchetti_conservazione: si sostituisce solo un pacchetto RIFIUTATO, ANNULLATO o in ERRORE_VERSAMENTO'
       USING ERRCODE = '23514';
   END IF;
   RETURN NEW;

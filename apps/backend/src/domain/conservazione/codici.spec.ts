@@ -3,6 +3,7 @@ import { join } from 'path'
 import {
   AMBIENTI_CONSERVAZIONE,
   CODICI_CONSERVATORE,
+  MOTIVI_ANNULLAMENTO,
   STATI_PACCHETTO,
   STATI_TERMINALI,
   TIPI_DOCUMENTO_CONSERVAZIONE,
@@ -17,6 +18,7 @@ describe('codici della conservazione', () => {
     ['STATI_PACCHETTO', STATI_PACCHETTO],
     ['STATI_TERMINALI', STATI_TERMINALI],
     ['TIPI_EVENTO_PACCHETTO', TIPI_EVENTO_PACCHETTO],
+    ['MOTIVI_ANNULLAMENTO', MOTIVI_ANNULLAMENTO],
   ])('%s non ha duplicati', (_nome, elenco) => {
     expect(new Set(elenco).size).toBe(elenco.length)
   })
@@ -25,6 +27,19 @@ describe('codici della conservazione', () => {
     for (const stato of STATI_TERMINALI) {
       expect(STATI_PACCHETTO).toContain(stato)
     }
+  })
+
+  it('ANNULLATO e il solo stato terminale raggiunto da DA_VERSARE, con evento e motivi propri', () => {
+    expect(STATI_PACCHETTO).toContain('ANNULLATO')
+    expect(STATI_TERMINALI).toContain('ANNULLATO')
+    expect(TIPI_EVENTO_PACCHETTO).toContain('ANNULLATO')
+    expect([...MOTIVI_ANNULLAMENTO]).toEqual([
+      'CAMBIO_AMBIENTE',
+      'CAMBIO_CONSERVATORE',
+      'CAMBIO_ARCHIVIO',
+      'TIPO_DISATTIVATO',
+      'MANUALE',
+    ])
   })
 
   it('la porta non importa da @nestjs o @prisma', () => {
