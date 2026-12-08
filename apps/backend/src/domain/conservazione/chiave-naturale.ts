@@ -3,7 +3,8 @@ import type { TipoDocumentoConservazione } from './codici'
 /** Identità della sorgente da conservare, per tipo. */
 export type SorgenteConservazione =
   | { tipo: 'REGISTRO'; esportazioneId: string }
-  | { tipo: 'FIR'; formularioId: string }
+  /** `xfirId`: una chiave per versione dell'xFIR archiviato (piano §4.3); senza, e' il prefisso del formulario. */
+  | { tipo: 'FIR'; formularioId: string; xfirId?: string }
   | { tipo: 'FATTURA'; documentoId: string }
 
 /**
@@ -21,7 +22,9 @@ export function chiaveNaturale(
     case 'REGISTRO':
       return `REGISTRO:esportazione:${vincola(sorgente.esportazioneId)}`
     case 'FIR':
-      return `FIR:formulario:${vincola(sorgente.formularioId)}`
+      return sorgente.xfirId === undefined
+        ? `FIR:formulario:${vincola(sorgente.formularioId)}`
+        : `FIR:formulario:${vincola(sorgente.formularioId)}:${vincola(sorgente.xfirId)}`
     case 'FATTURA':
       return `FATTURA:documento:${vincola(sorgente.documentoId)}`
   }

@@ -32,4 +32,16 @@ describe('chiaveNaturale', () => {
   it.each(['', ' x', 'a b'])('rifiuta id non valido "%s"', id => {
     expect(() => chiaveNaturale('FIR', { tipo: 'FIR', formularioId: id })).toThrow(/non valido/)
   })
+
+  it("FIR: la chiave di una versione dell'xFIR estende quella del formulario e non collide fra versioni", () => {
+    const f = chiaveNaturale('FIR', { tipo: 'FIR', formularioId: 'f1' })
+    const a = chiaveNaturale('FIR', { tipo: 'FIR', formularioId: 'f1', xfirId: 'x1' })
+    const b = chiaveNaturale('FIR', { tipo: 'FIR', formularioId: 'f1', xfirId: 'x2' })
+    expect(a).toBe('FIR:formulario:f1:x1')
+    expect(a.startsWith(`${f}:`)).toBe(true)
+    expect(new Set([f, a, b]).size).toBe(3)
+    expect(() => chiaveNaturale('FIR', { tipo: 'FIR', formularioId: 'f1', xfirId: ' x' })).toThrow(
+      /non valido/
+    )
+  })
 })
