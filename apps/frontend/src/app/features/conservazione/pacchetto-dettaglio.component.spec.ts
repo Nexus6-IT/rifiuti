@@ -369,6 +369,37 @@ describe('PacchettoDettaglioComponent', () => {
       expect(q('pd-errore')).toBeNull()
     })
 
+    it('B1: dopo un riscarico riuscito il pulsante sparisce; sparisce anche se la cronologia ha gia l evento', async () => {
+      await crea('ADMIN', annullato())
+      servizio.riscaricaXfir.and.returnValue(of({ xfirId: 'x1', riscarico: 1 }))
+      bottone('pd-riscarica-xfir')!.click()
+      await stabilizza(fixture)
+      accettaConferma()
+      await stabilizza(fixture)
+      expect(servizio.riscaricaXfir).toHaveBeenCalledTimes(1)
+      expect(q('pd-riscarica-xfir')).toBeNull()
+      fixture.destroy()
+      TestBed.resetTestingModule()
+      const evento = {
+        id: 'e9',
+        tipo: 'XFIR_RISCARICATO',
+        statoDa: 'ANNULLATO' as const,
+        statoA: 'ANNULLATO' as const,
+        codice: 'XFIR_RISCARICATO',
+        messaggio: null,
+        utenteId: null,
+        creatoIl: '2026-12-02T10:00:00Z',
+      }
+      const d = annullato()
+      await crea('ADMIN', { ...d, eventi: [...d.eventi, evento] })
+      expect(q('pd-riscarica-xfir')).toBeNull()
+      // Un tentativo andato a vuoto (XFIR_INTEGRO) non nasconde il pulsante.
+      fixture.destroy()
+      TestBed.resetTestingModule()
+      await crea('ADMIN', { ...d, eventi: [...d.eventi, { ...evento, codice: 'XFIR_INTEGRO' }] })
+      expect(q('pd-riscarica-xfir')).not.toBeNull()
+    })
+
     it('xFIR gia integro (409): messaggio italiano, nessun testo inglese del backend', async () => {
       await crea('ADMIN', alterato())
       servizio.riscaricaXfir.and.returnValue(conflitto('XFIR_INTEGRO'))

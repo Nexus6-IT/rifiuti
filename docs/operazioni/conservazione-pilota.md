@@ -235,7 +235,10 @@ uscita è l'annullamento da parte di un ADMIN, che chiude il pacchetto e libera 
    dedicata). Nella cronologia del pacchetto compare l'evento «xFIR riscaricato da RENTRI» con l'utente.
    Se l'xFIR archiviato è in realtà integro risponde 409 `XFIR_INTEGRO` (nessuna riga nuova), se i
    byte non risultano alterati 409 `SORGENTE_INTEGRA`; se l'ente non risponde 502
-   `ENTE_NON_DISPONIBILE`. Poi la preparazione crea il pacchetto con la chiave del nuovo xFIR.
+   `ENTE_NON_DISPONIBILE` (anche con credenziali RENTRI mancanti). Se il pacchetto era in `ERRORE_VERSAMENTO`,
+   lo stesso riscarico lo porta ad `ANNULLATO` (motivo `SORGENTE_ALTERATA`, con evento e utente dell'ADMIN
+   che ha agito): non serve «Annulla» a parte e non resta nessun errore rosso. Poi la preparazione crea il
+   pacchetto con la chiave del nuovo xFIR. Dopo un riscarico riuscito il pulsante non si offre più.
 
 ### `SHA_NON_CORRISPONDE` (sorgente saltata dalla preparazione)
 

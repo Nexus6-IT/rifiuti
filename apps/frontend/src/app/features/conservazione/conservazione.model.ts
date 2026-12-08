@@ -308,6 +308,17 @@ export function puoRiscaricareXfir(p: PacchettoRiga, role: string | null | undef
   )
 }
 
+/**
+ * La cronologia ha gia' un riscarico andato a buon fine (evento `XFIR_RISCARICATO` con quel codice): il pulsante non
+ * serve piu'. Un tentativo a vuoto (codice `XFIR_INTEGRO`) non conta.
+ */
+export function xfirGiaRiscaricato(p: PacchettoDettaglio): boolean {
+  return (
+    Array.isArray(p.eventi) &&
+    p.eventi.some(e => e.tipo === 'XFIR_RISCARICATO' && e.codice === 'XFIR_RISCARICATO')
+  )
+}
+
 /** Annullo a mano: da `DA_VERSARE` con motivo `MANUALE`; da `RIFIUTATO` e `ERRORE_VERSAMENTO` (qualunque errore) con motivo `SORGENTE_ALTERATA`. */
 export function motivoAnnullabile(
   p: PacchettoRiga,

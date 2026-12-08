@@ -257,6 +257,69 @@ describe('RiscaricaXfirService — Postgres reale', () => {
     ])
   })
 
+  it('M1: da ERRORE_VERSAMENTO il riscarico chiude anche il vecchio pacchetto (ANNULLATO, SORGENTE_ALTERATA, evento con l ADMIN); dopo la preparazione un solo pacchetto vivo e nessun errore rosso', async () => {
+    const { s, x, pacchetto } = await scenario()
+    await portaAErrore(pacchetto, 'SORGENTE_ALTERATA')
+    await altera(x.id)
+    await servizio.riscarica(s.tenantId, UTENTE, pacchetto)
+    const [vecchio] = await owner.$queryRawUnsafe<{ stato: string; motivo: string | null }[]>(
+      `SELECT stato::text, motivo_annullamento AS motivo FROM pacchetti_conservazione WHERE id = $1::uuid`,
+      pacchetto
+    )
+    expect(vecchio).toEqual({ stato: 'ANNULLATO', motivo: 'SORGENTE_ALTERATA' })
+    const annullo = await owner.$queryRawUnsafe<
+      { stato_da: string; stato_a: string; codice: string; utente_id: string }[]
+    >(
+      `SELECT stato_da::text, stato_a::text, codice, utente_id::text
+       FROM eventi_pacchetto_conservazione WHERE pacchetto_id = $1::uuid AND tipo = 'ANNULLATO'`,
+      pacchetto
+    )
+    expect(annullo).toEqual([
+      {
+        stato_da: 'ERRORE_VERSAMENTO',
+        stato_a: 'ANNULLATO',
+        codice: 'SORGENTE_ALTERATA',
+        utente_id: UTENTE,
+      },
+    ])
+    await prepara.preparaAzienda(s.tenantId, { creatoDa: null })
+    const dopo = await pacchettiFir(s.tenantId)
+    expect(dopo.map(p => p.stato).sort()).toEqual(['ANNULLATO', 'DA_VERSARE'])
+    expect(dopo.filter(p => p.stato === 'ERRORE_VERSAMENTO')).toHaveLength(0)
+  })
+
+  it('B2: un errore senza status (credenziali mancanti) diventa 502 con un messaggio chiaro, non 500', async () => {
+    const { s, x, f, pacchetto } = await scenario()
+    await portaAErrore(pacchetto, 'SORGENTE_ALTERATA')
+    await altera(x.id)
+    risposta = async () => {
+      throw new Error('credenziali RENTRI assenti')
+    }
+    await expect(servizio.riscarica(s.tenantId, UTENTE, pacchetto)).rejects.toMatchObject({
+      status: 502,
+      response: { error: 'ENTE_NON_DISPONIBILE' },
+    })
+    // Nessuna riga, nessun annullamento del vecchio pacchetto.
+    expect(await righeXfir(s.tenantId, f.firId)).toHaveLength(1)
+    expect(await eventiRiscarico(pacchetto)).toHaveLength(0)
+    const [vecchio] = await pacchettiFir(s.tenantId)
+    expect(vecchio.stato).toBe('ERRORE_VERSAMENTO')
+  })
+
+  it('B5: se l evento XFIR_INTEGRO non si scrive, resta l errore originale (409)', async () => {
+    const { s, x, pacchetto } = await scenario()
+    await portaAErrore(pacchetto, 'SORGENTE_ALTERATA')
+    await altera(x.id)
+    await servizio.riscarica(s.tenantId, UTENTE, pacchetto)
+    jest
+      .spyOn(servizio as unknown as { registraEvento: () => Promise<void> }, 'registraEvento')
+      .mockRejectedValueOnce(new Error('database non raggiungibile'))
+    await expect(servizio.riscarica(s.tenantId, UTENTE, pacchetto)).rejects.toMatchObject({
+      status: 409,
+      response: { error: 'XFIR_INTEGRO' },
+    })
+  })
+
   it('un secondo riscarico con la riga nuova integra: 409 XFIR_INTEGRO, nulla di nuovo', async () => {
     const { s, f, x, pacchetto } = await scenario()
     await portaAErrore(pacchetto, 'SORGENTE_ALTERATA')

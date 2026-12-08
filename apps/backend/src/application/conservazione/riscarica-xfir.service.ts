@@ -16,6 +16,8 @@
  */
 import {
   BadGatewayException,
+  HttpException,
+  Logger,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -60,6 +62,8 @@ interface RigaPacchetto {
 
 @Injectable()
 export class RiscaricaXfirService {
+  private readonly logger = new Logger('RiscaricaXfirService')
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly moduli: ModuliAttiviService,
@@ -87,16 +91,25 @@ export class RiscaricaXfirService {
     } catch (errore) {
       // Il download e' avvenuto ma l'archivio era integro: nulla di nuovo, ma resta la traccia della richiesta.
       if (errore instanceof DomainException && errore.metadata?.rule === 'XFIR_INTEGRO') {
-        await this.registraEvento(tenantId, utenteId, id, stato, 'XFIR_INTEGRO', {
-          messaggio: 'xFIR riscaricato dall’ente: l’archivio era già integro, nessuna nuova copia',
-        })
+        try {
+          await this.registraEvento(tenantId, utenteId, id, stato, 'XFIR_INTEGRO', {
+            messaggio:
+              'xFIR riscaricato dall’ente: l’archivio era già integro, nessuna nuova copia',
+          })
+        } catch {
+          // La traccia e' accessoria: all'utente resta l'errore vero (409 XFIR_INTEGRO), non un 500.
+          this.logger.warn('Evento del riscarico non scritto (archivio gia integro)')
+        }
       }
       throw this.traduci(errore)
     }
     // `xfir` e' sempre valorizzato senza filtro per destinatario.
     const riscarico = esito.xfir?.riscarico ?? 0
+    // Dopo un riscarico riuscito da ERRORE_VERSAMENTO l'ADMIN che ha agito chiude anche il vecchio pacchetto
+    // (ANNULLATO, SORGENTE_ALTERATA), con evento e utente: la riconciliazione non lo fa da sola per una manomissione.
     await this.registraEvento(tenantId, utenteId, id, stato, 'XFIR_RISCARICATO', {
       messaggio: `xFIR riscaricato dall’ente: nuova copia archiviata (riscarico ${riscarico})`,
+      annullaSeInErrore: true,
     })
     return { xfirId: esito.xfir?.id as string, riscarico }
   }
@@ -108,7 +121,7 @@ export class RiscaricaXfirService {
     pacchettoId: string,
     stato: string,
     codice: 'XFIR_RISCARICATO' | 'XFIR_INTEGRO',
-    { messaggio }: { messaggio: string }
+    { messaggio, annullaSeInErrore = false }: { messaggio: string; annullaSeInErrore?: boolean }
   ): Promise<void> {
     await nelContestoTenant(tenantId, () =>
       this.prisma.$transaction(async tx => {
@@ -119,6 +132,23 @@ export class RiscaricaXfirService {
           (${tenantId}::uuid, ${pacchettoId}::uuid, 'XFIR_RISCARICATO',
            ${stato}::stato_pacchetto_conservazione, ${stato}::stato_pacchetto_conservazione,
            ${codice}, ${messaggio}, ${utenteId}::uuid, clock_timestamp())`
+        if (!annullaSeInErrore || stato !== 'ERRORE_VERSAMENTO') return
+        // Idempotente: la condizione sullo stato sta nell'UPDATE; se il pacchetto e' gia' cambiato non si fa nulla.
+        const annullati = await tx.$queryRaw<{ id: string }[]>`
+          UPDATE pacchetti_conservazione
+          SET stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_ALTERATA',
+              versione_riga = versione_riga + 1, updated_at = now()
+          WHERE tenant_id = ${tenantId}::uuid AND id = ${pacchettoId}::uuid
+            AND stato = 'ERRORE_VERSAMENTO'::stato_pacchetto_conservazione
+          RETURNING id::text AS id`
+        if (annullati.length === 0) return
+        await tx.$executeRaw`
+          INSERT INTO eventi_pacchetto_conservazione
+            (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, utente_id)
+          VALUES (${tenantId}::uuid, ${pacchettoId}::uuid, 'ANNULLATO',
+                  'ERRORE_VERSAMENTO'::stato_pacchetto_conservazione,
+                  'ANNULLATO'::stato_pacchetto_conservazione, 'SORGENTE_ALTERATA',
+                  'Chiuso con il riscarico dell’xFIR', ${utenteId}::uuid)`
       })
     )
   }
@@ -189,18 +219,18 @@ export class RiscaricaXfirService {
       }
       return errore
     }
-    // Errori dell'ente (HTTP 5xx o tentativi di resilienza esauriti, rete assente): non e' colpa dell'utente.
-    const status = (errore as { status?: unknown } | null)?.status
-    const codiceRete = (errore as { code?: unknown } | null)?.code
-    if (
-      (typeof status === 'number' && status >= 400) ||
-      (typeof codiceRete === 'string' && /^(ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)/.test(codiceRete))
-    ) {
-      return new BadGatewayException({
-        error: 'ENTE_NON_DISPONIBILE',
-        message: "L'ente (RENTRI) non risponde o ha rifiutato la richiesta: riprova più tardi.",
-      })
-    }
-    return errore
+    // Gia' una risposta HTTP significativa (es. credenziali mancanti segnalate come richiesta errata): resta com'e'.
+    if (errore instanceof HttpException) return errore
+    // Il resto, con o senza `status` (credenziali RENTRI mancanti o non valide, polling non concluso, rete assente,
+    // 5xx a tentativi esauriti), viene dall'ente o dal suo collegamento: per l'utente e' «ente non disponibile».
+    // Nel log solo il tipo dell'errore, mai il messaggio (potrebbe contenere identificativi).
+    this.logger.warn(
+      `Download dell'xFIR non riuscito (${errore instanceof Error ? errore.name : 'errore sconosciuto'})`
+    )
+    return new BadGatewayException({
+      error: 'ENTE_NON_DISPONIBILE',
+      message:
+        "Impossibile contattare l'ente (RENTRI): controlla le credenziali RENTRI dell'azienda o riprova più tardi.",
+    })
   }
 }

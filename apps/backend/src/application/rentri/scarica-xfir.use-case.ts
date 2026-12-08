@@ -110,10 +110,9 @@ export class ScaricaXfirUseCase {
       )
     }
 
+    // Nel log nessun id del FIR ne' numero del formulario: solo l'azienda e gli esiti.
     this.logger.info('xFIR del formulario RENTRI archiviato', {
-      firId,
       tenantId,
-      numeroFir,
       creato,
       origine,
       riscarico: xfir.riscarico,

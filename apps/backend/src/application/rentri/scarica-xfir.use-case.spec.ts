@@ -185,6 +185,19 @@ describe('ScaricaXfirUseCase', () => {
     ).rejects.toBeInstanceOf(DomainException)
   })
 
+  it('il log dell archiviazione non riporta id del FIR ne numero del formulario', async () => {
+    const fir = firLegato()
+    logger.info.mockClear()
+    const { uc } = costruisci(fir, rispostaZip())
+    await uc.execute({ firId: fir.id, tenantId: TENANT, origine: 'MANUALE' })
+    expect(logger.info).toHaveBeenCalledTimes(1)
+    const dati = JSON.stringify(logger.info.mock.calls[0])
+    expect(dati).not.toContain(fir.id)
+    expect(dati).not.toContain('BCDFG000001BC')
+    expect(logger.info.mock.calls[0][1]).not.toHaveProperty('firId')
+    expect(logger.info.mock.calls[0][1]).not.toHaveProperty('numeroFir')
+  })
+
   describe('riscaricoDopoAlterazione', () => {
     const riscarica = (fir: FIR) => ({
       firId: fir.id,

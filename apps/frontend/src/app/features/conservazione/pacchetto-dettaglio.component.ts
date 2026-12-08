@@ -25,6 +25,7 @@ import {
   motivoAnnullabile,
   puoRiprovare,
   puoRiscaricareXfir,
+  xfirGiaRiscaricato,
   testoErroreConservazione,
 } from './conservazione.model'
 import { PacchettiConservazioneService } from './pacchetti-conservazione.service'
@@ -242,9 +243,13 @@ export class PacchettoDettaglioComponent implements OnInit {
     const p = this.pacchetto()
     return !!p && puoRiprovare(p, this.ruolo())
   })
+  /** Vero dopo un riscarico riuscito in questa pagina (la cronologia si ricarica, ma il pulsante non deve ricomparire). */
+  private readonly riscaricato = signal(false)
   readonly puoRiscaricareOra = computed(() => {
     const p = this.pacchetto()
-    return !!p && puoRiscaricareXfir(p, this.ruolo())
+    return (
+      !!p && !this.riscaricato() && !xfirGiaRiscaricato(p) && puoRiscaricareXfir(p, this.ruolo())
+    )
   })
   readonly motivoDaAnnullare = computed(() => {
     const p = this.pacchetto()
@@ -260,7 +265,10 @@ export class PacchettoDettaglioComponent implements OnInit {
   ngOnInit(): void {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(m => {
       const id = m.get('id')
-      if (id) this.carica(id)
+      if (id) {
+        this.riscaricato.set(false)
+        this.carica(id)
+      }
     })
   }
 
@@ -343,6 +351,7 @@ export class PacchettoDettaglioComponent implements OnInit {
       .subscribe({
         next: () => {
           this.inCorso.set(false)
+          this.riscaricato.set(true)
           this.toast.success(
             'xFIR riscaricato: la prossima preparazione rifà il pacchetto.',
             'Conservazione'
