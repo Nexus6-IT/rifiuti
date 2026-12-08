@@ -176,7 +176,8 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
   async function pacchetto(
     tenantId: string,
     tipo: 'REGISTRO' | 'FIR' | 'FATTURA',
-    stato: 'DA_VERSARE' | 'IN_VERSAMENTO' | 'VERSATO' = 'DA_VERSARE'
+    stato: 'DA_VERSARE' | 'IN_VERSAMENTO' | 'VERSATO' = 'DA_VERSARE',
+    ambiente: 'TEST' | 'PRODUZIONE' = 'TEST'
   ) {
     const indice = Buffer.from(`<indice>${randomUUID()}</indice>`)
     const p = await owner.pacchettoConservazione.create({
@@ -186,7 +187,7 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
         chiaveNaturale: `${tipo}:${randomUUID()}`,
         versione: 1,
         conservatore: 'fake',
-        ambiente: 'TEST',
+        ambiente,
         idArchivio: 'ARCHIVIO-7',
         periodoDa: new Date('2026-01-01'),
         periodoA: new Date('2026-01-31'),
@@ -877,6 +878,20 @@ describe('ConfigurazioneConservazioneService — Postgres reale, ruolo wasteflow
       })
       expect((await statoDi(reg)).stato).toBe('DA_VERSARE')
       expect((await statoDi(fat)).stato).toBe('DA_VERSARE')
+    })
+
+    it('P1: il cambio di ambiente annulla solo i DA_VERSARE dell ambiente di PARTENZA, non quelli del nuovo', async () => {
+      const { a, v, reg, fir } = await conPacchetti()
+      // Un pacchetto gia' presente nell'ambiente di arrivo (non nasce con la configurazione corrente: lo scrive il proprietario).
+      const inProd = await pacchetto(a.tenantId, 'REGISTRO', 'DA_VERSARE', 'PRODUZIONE')
+      const r = await modifica(a, v.versione, {
+        tipiAttivi: ['REGISTRO', 'FIR', 'FATTURA'],
+        ambiente: 'PRODUZIONE',
+      })
+      expect(r.pacchettiAnnullati).toBe(3)
+      expect((await statoDi(reg)).motivoAnnullamento).toBe('CAMBIO_AMBIENTE')
+      expect((await statoDi(fir)).motivoAnnullamento).toBe('CAMBIO_AMBIENTE')
+      expect((await statoDi(inProd)).stato).toBe('DA_VERSARE')
     })
 
     it('tipo aggiunto, classi, responsabile, onboarding o credenziali: nessun annullamento', async () => {
