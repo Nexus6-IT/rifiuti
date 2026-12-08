@@ -28,6 +28,9 @@ import { DomainException } from '../../domain/shared/domain-exception'
  * - familyName (or surname)
  * - email (or emailAddress)
  * - spidCode (or spidLevel): 1, 2, or 3
+ *
+ * NOTA (08/12/2026): questa strategy NON e' registrata in nessun modulo. Si conserva perche' e' codice
+ * di autenticazione che potrebbe essere collegato in futuro; prima di usarla va cablata in un modulo.
  */
 @Injectable()
 export class KeycloakSamlStrategy extends PassportStrategy(SamlStrategy, 'saml') {

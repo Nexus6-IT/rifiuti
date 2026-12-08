@@ -12,7 +12,8 @@ export const LIMITE_ABBINAMENTO_GLOBALE = 30
  * Limite di frequenza di `POST /agenti-pesa/abbinamento` (D10): per IP **e** globale della rotta.
  * Il codice ha 60 bit e vive 15 minuti: con 30 tentativi al minuto la forza bruta non e' praticabile.
  * Sostituisce il limite globale per IP (il controller dichiara `@SkipThrottle` di short/medium/long).
- * Lo storage e' in memoria: con piu' processi `backend` va spostato su Redis (rischio R6).
+ * Lo storage e' quello globale su Redis (`core/http/throttler-storage-redis.ts`), condiviso fra i
+ * processi `backend`; se Redis non risponde ripiega sulla memoria del singolo processo.
  */
 @Injectable()
 export class ThrottlerAbbinamentoGuard extends ThrottlerGuard {

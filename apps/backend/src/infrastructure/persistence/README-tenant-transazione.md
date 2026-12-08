@@ -238,7 +238,7 @@ password e `GRANT wasteflow_lettura TO rifiuti_testing` si rifanno a mano.
   - race sulla catena di hash dell'audit con concorrenza 10;
   - rotte del super admin che usano solo `RolesGuard` e non scrivono audit;
   - codice SAML morto da cancellare: `infrastructure/keycloak/keycloak-saml.strategy.ts`,
-    `application/auth/handle-spid-callback.use-case.ts`, `api/auth/auth.controller.ts`;
+    `application/auth/handle-spid-callback.use-case.ts`;
   - cruscotto di gruppo e `listTenants` non chiamano `escludiPiattaforma`: oggi la piattaforma resta fuori
     perche' non ha madre ne' associazioni, e un test lo verifica (se questo cambia, aggiungere l'helper);
   - `sola_lettura` copre anche `rentri_credentials` e `users`: da valutare con il minimo privilegio.

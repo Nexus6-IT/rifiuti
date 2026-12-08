@@ -2,7 +2,7 @@ import type { ThrottlerOptions } from '@nestjs/throttler'
 
 /**
  * Limiti di frequenza globali dell'API (T254), per IP. Sono l'UNICA configurazione di
- * `ThrottlerModule.forRoot`: nessun altro modulo deve chiamarlo, perche' un secondo `forRoot`
+ * `ThrottlerModule.forRootAsync` (app.module): nessun altro modulo deve configurarlo, perche' un secondo `forRoot`
  * sostituirebbe queste opzioni in tutta l'applicazione (il modulo e' globale).
  */
 export const LIMITI_GLOBALI: ThrottlerOptions[] = [
