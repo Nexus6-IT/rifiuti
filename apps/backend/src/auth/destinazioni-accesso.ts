@@ -33,6 +33,28 @@ const RELAY_STATE_CON_NONCE = /^([a-z]+)\.([A-Za-z0-9_-]{16,32})$/
 export interface RelayStateLetto {
   destinazione: DestinazioneAccesso | null
   nonce: string | null
+  /** Percorso interno dell'app d'ufficio a cui tornare dopo il login (mai un URL esterno). */
+  percorsoRitorno: string | null
+}
+
+const LUNGHEZZA_MASSIMA_RITORNO = 256
+/** Pagine del flusso di accesso: tornarci dopo il login creerebbe un giro a vuoto. */
+const PERCORSI_ACCESSO = /^\/(login|auth\/callback)(?:[/?#]|$)/
+const RELAY_STATE_RITORNO = /^ritorno\.([A-Za-z0-9_-]{1,400})$/
+
+/**
+ * Accetta solo un percorso interno all'app: inizia con una sola «/», niente «//», backslash
+ * (i browser lo trattano come «/»), schemi, spazi o caratteri di controllo. Altrimenti null.
+ * Stessa regola del frontend (`percorso-interno.ts`).
+ */
+export function percorsoRitornoValido(valore: unknown): string | null {
+  if (typeof valore !== 'string') return null
+  if (valore.length < 2 || valore.length > LUNGHEZZA_MASSIMA_RITORNO) return null
+  if (!valore.startsWith('/') || valore.startsWith('//')) return null
+  // eslint-disable-next-line no-control-regex
+  if (/[\\\u0000-\u0020\u007f]/.test(valore)) return null
+  if (PERCORSI_ACCESSO.test(valore)) return null
+  return valore
 }
 
 function perChiave(chiave: string): DestinazioneAccesso | null {
@@ -42,15 +64,21 @@ function perChiave(chiave: string): DestinazioneAccesso | null {
 
 /** Legge il RelayState ricevuto dall'IdP: solo chiavi dell'elenco chiuso, nonce solo se ben formato. */
 export function leggiRelayState(valore: unknown): RelayStateLetto {
-  const nessuna: RelayStateLetto = { destinazione: null, nonce: null }
+  const nessuna: RelayStateLetto = { destinazione: null, nonce: null, percorsoRitorno: null }
   if (typeof valore !== 'string') return nessuna
+  // Ritorno alla pagina richiesta: il percorso viaggia codificato, ma conta solo se e' valido.
+  const ritorno = RELAY_STATE_RITORNO.exec(valore)
+  if (ritorno) {
+    const percorso = percorsoRitornoValido(Buffer.from(ritorno[1], 'base64url').toString('utf8'))
+    return { ...nessuna, percorsoRitorno: percorso }
+  }
   const conNonce = RELAY_STATE_CON_NONCE.exec(valore)
   if (conNonce) {
     const destinazione = perChiave(conNonce[1])
-    return destinazione ? { destinazione, nonce: conNonce[2] } : nessuna
+    return destinazione ? { destinazione, nonce: conNonce[2], percorsoRitorno: null } : nessuna
   }
   const destinazione = perChiave(valore)
-  return destinazione ? { destinazione, nonce: null } : nessuna
+  return destinazione ? { destinazione, nonce: null, percorsoRitorno: null } : nessuna
 }
 
 /** Restituisce la destinazione per il RelayState ricevuto, oppure null se non e' nell'elenco. */

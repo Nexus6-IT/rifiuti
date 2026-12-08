@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
-import { ActivatedRoute, provideRouter } from '@angular/router'
+import { ActivatedRoute, Router, provideRouter } from '@angular/router'
+import { of } from 'rxjs'
 import { Type } from '@angular/core'
 import { MessageService } from 'primeng/api'
 import { AuthService } from '../../core/services/auth.service'
@@ -10,20 +11,20 @@ import { SpidCallbackComponent } from './spid-callback/spid-callback.component'
 
 const authStub = {
   login: () => ({ subscribe: () => undefined }),
-  loginWithSPID: () => undefined,
+  loginWithSPID: jasmine.createSpy('loginWithSPID'),
   loginWithCIE: () => undefined,
   completeSpidLogin: () => ({ subscribe: () => undefined }),
   handleCallback: () => ({ subscribe: () => undefined }),
 }
 
-function crea<T>(tipo: Type<T>): ComponentFixture<T> {
+function crea<T>(tipo: Type<T>, queryParams: Record<string, string> = {}): ComponentFixture<T> {
   TestBed.configureTestingModule({
     imports: [tipo],
     providers: [
       provideRouter([]),
       MessageService,
       { provide: AuthService, useValue: authStub },
-      { provide: ActivatedRoute, useValue: { snapshot: { queryParams: {} } } },
+      { provide: ActivatedRoute, useValue: { snapshot: { queryParams } } },
     ],
   })
   const fixture = TestBed.createComponent(tipo)
@@ -138,6 +139,59 @@ describe('pagine di callback e SPID: sfondo piatto', () => {
       )
       fixture.nativeElement.remove()
       expect(conGradiente.length).toBe(0)
+    })
+  }
+})
+
+describe('LoginComponent: ritorno alla pagina richiesta', () => {
+  beforeEach(() => authStub.loginWithSPID.calls.reset())
+
+  it('«Accedi» passa il returnUrl al login', () => {
+    const fixture = crea(LoginComponent, { returnUrl: '/fir' })
+    ;(fixture.nativeElement.querySelector('p-button button') as HTMLButtonElement).click()
+    expect(authStub.loginWithSPID).toHaveBeenCalledWith('/fir')
+    fixture.nativeElement.remove()
+  })
+
+  it('senza returnUrl non ne inventa uno esterno', () => {
+    const fixture = crea(LoginComponent, { returnUrl: '//evil.example' })
+    ;(fixture.nativeElement.querySelector('p-button button') as HTMLButtonElement).click()
+    expect(authStub.loginWithSPID).toHaveBeenCalledWith(undefined)
+    fixture.nativeElement.remove()
+  })
+})
+
+describe('AuthCallbackComponent: atterraggio dopo il login', () => {
+  const atterra = (frammento: string): string[] => {
+    const navigate = jasmine.createSpy('navigate')
+    const originale = window.location.hash
+    history.replaceState(null, '', `${window.location.pathname}#${frammento}`)
+    TestBed.resetTestingModule()
+    TestBed.configureTestingModule({
+      imports: [AuthCallbackComponent],
+      providers: [
+        { provide: AuthService, useValue: { ...authStub, completeSpidLogin: () => of({}) } },
+        { provide: Router, useValue: { navigate } },
+      ],
+    })
+    TestBed.createComponent(AuthCallbackComponent).detectChanges()
+    history.replaceState(null, '', `${window.location.pathname}${originale}`)
+    return navigate.calls.mostRecent().args[0]
+  }
+
+  it('con returnUrl interno atterra li', () => {
+    expect(atterra('accessToken=a&refreshToken=r&returnUrl=%2Ffir%3Fx%3D1')).toEqual(['/fir?x=1'])
+  })
+
+  it('senza returnUrl atterra su /dashboard', () => {
+    expect(atterra('accessToken=a&refreshToken=r')).toEqual(['/dashboard'])
+  })
+
+  for (const rifiutato of ['//evil.example', 'https://evil.example', '/\\evil.example', '/a b']) {
+    it(`returnUrl non interno ${JSON.stringify(rifiutato)}: atterra su /dashboard`, () => {
+      expect(
+        atterra(`accessToken=a&refreshToken=r&returnUrl=${encodeURIComponent(rifiutato)}`)
+      ).toEqual(['/dashboard'])
     })
   }
 })

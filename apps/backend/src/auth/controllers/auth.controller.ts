@@ -143,6 +143,10 @@ export class AuthController {
     }
     // Il nonce del browser torna indietro cosi' com'e': l'app accetta i token solo se coincide.
     if (relay.nonce !== null) parametri.nonce = relay.nonce
+    // Pagina richiesta prima del login: gia' validata come percorso interno, la SPA la rivalida.
+    if (destinazione === null && relay.percorsoRitorno !== null) {
+      parametri.returnUrl = relay.percorsoRitorno
+    }
     const fragment = new URLSearchParams(parametri).toString()
     const percorso = destinazione?.percorso ?? PERCORSO_ACCESSO_PREDEFINITO
     return res.redirect(302, `${frontendUrl}${percorso}#${fragment}`)

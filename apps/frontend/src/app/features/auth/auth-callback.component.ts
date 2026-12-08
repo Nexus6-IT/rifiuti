@@ -3,12 +3,13 @@ import { CommonModule } from '@angular/common'
 import { Router } from '@angular/router'
 import { ProgressSpinnerModule } from 'primeng/progressspinner'
 import { AuthService } from '../../core/services/auth.service'
+import { percorsoInterno } from '../../core/percorso-interno'
 
 /**
  * Riceve i token dopo il login SAML/Keycloak.
  * Il backend reindirizza qui con i token nel fragment:
  *   /auth/callback#accessToken=...&refreshToken=...&expiresIn=...
- * Li salva, carica la sessione e porta alla dashboard.
+ * Li salva, carica la sessione e porta alla pagina richiesta prima del login, altrimenti alla dashboard.
  */
 @Component({
   selector: 'app-auth-callback',
@@ -115,6 +116,8 @@ export class AuthCallbackComponent implements OnInit {
     const params = new URLSearchParams(hash)
     const accessToken = params.get('accessToken')
     const refreshToken = params.get('refreshToken')
+    // Pagina richiesta prima del login: il backend la rimanda gia' validata, qui si rivalida.
+    const destinazione = percorsoInterno(params.get('returnUrl')) ?? '/dashboard'
 
     if (!accessToken || !refreshToken) {
       this.router.navigate(['/login'])
@@ -123,9 +126,9 @@ export class AuthCallbackComponent implements OnInit {
 
     this.authService.completeSpidLogin(accessToken, refreshToken).subscribe({
       next: () => {
-        // Pulisce il fragment (token) dall'URL e va alla dashboard
+        // Pulisce il fragment (token) dall'URL e va alla pagina richiesta (o alla dashboard)
         history.replaceState(null, '', window.location.pathname)
-        this.router.navigate(['/dashboard'])
+        this.router.navigate([destinazione])
       },
       error: () => {
         this.message = 'Accesso non riuscito. Reindirizzamento…'

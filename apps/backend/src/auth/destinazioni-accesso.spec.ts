@@ -1,8 +1,68 @@
 import {
   DESTINAZIONI_ACCESSO,
   leggiRelayState,
+  percorsoRitornoValido,
   risolviDestinazioneAccesso,
 } from './destinazioni-accesso'
+
+const codifica = (percorso: string) =>
+  `ritorno.${Buffer.from(percorso, 'utf8').toString('base64url')}`
+
+describe('percorsoRitornoValido (solo percorsi interni, niente open redirect)', () => {
+  it.each(['/fir', '/fir/abc-123?tab=2', '/dashboard#sezione', '/a/b/c'])('accetta %p', p => {
+    expect(percorsoRitornoValido(p)).toBe(p)
+  })
+
+  it.each([
+    undefined,
+    null,
+    42,
+    '',
+    '/',
+    'fir',
+    '//evil.example',
+    '/\\evil.example',
+    '/\\/evil.example',
+    'https://evil.example/',
+    'javascript:alert(1)',
+    '/fir con spazio',
+    '/fir\n',
+    '/fir\u0000',
+    '/fir\u007f',
+    '/auth/callback',
+    '/login',
+    `/${'a'.repeat(300)}`,
+  ])('rifiuta %p', p => {
+    expect(percorsoRitornoValido(p)).toBeNull()
+  })
+})
+
+describe('leggiRelayState: ritorno a un percorso interno', () => {
+  it('«ritorno.<base64url>» restituisce il percorso, senza destinazione ne nonce', () => {
+    expect(leggiRelayState(codifica('/fir?x=1'))).toEqual({
+      destinazione: null,
+      nonce: null,
+      percorsoRitorno: '/fir?x=1',
+    })
+  })
+
+  it.each([
+    codifica('//evil.example'),
+    codifica('https://evil.example'),
+    codifica('/\\evil.example'),
+    codifica('/fir con spazio'),
+    'ritorno.',
+    'ritorno.!!!',
+    `ritorno.${codifica('/fir').slice(8)}.x`,
+    'ritorno',
+  ])('RelayState %p non produce alcun ritorno', valore => {
+    expect(leggiRelayState(valore).percorsoRitorno).toBeNull()
+  })
+
+  it('le chiavi di canale restano senza percorso di ritorno', () => {
+    expect(leggiRelayState('campo').percorsoRitorno).toBeNull()
+  })
+})
 
 describe('risolviDestinazioneAccesso (elenco chiuso, niente open redirect)', () => {
   it('«campo» porta a /campo/accesso con refresh di 30 giorni', () => {
@@ -40,6 +100,7 @@ describe('leggiRelayState (chiave + nonce anti login-CSRF)', () => {
     expect(leggiRelayState(`campo.${NONCE}`)).toEqual({
       destinazione: DESTINAZIONI_ACCESSO.campo,
       nonce: NONCE,
+      percorsoRitorno: null,
     })
     expect(risolviDestinazioneAccesso(`campo.${NONCE}`)).toEqual(DESTINAZIONI_ACCESSO.campo)
   })
@@ -48,6 +109,7 @@ describe('leggiRelayState (chiave + nonce anti login-CSRF)', () => {
     expect(leggiRelayState('campo')).toEqual({
       destinazione: DESTINAZIONI_ACCESSO.campo,
       nonce: null,
+      percorsoRitorno: null,
     })
   })
 
@@ -71,6 +133,10 @@ describe('leggiRelayState (chiave + nonce anti login-CSRF)', () => {
     null,
     42,
   ])('rifiuta %p', valore => {
-    expect(leggiRelayState(valore)).toEqual({ destinazione: null, nonce: null })
+    expect(leggiRelayState(valore)).toEqual({
+      destinazione: null,
+      nonce: null,
+      percorsoRitorno: null,
+    })
   })
 })
