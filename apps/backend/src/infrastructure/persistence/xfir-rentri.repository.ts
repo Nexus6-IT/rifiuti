@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
+import { createHash } from 'crypto'
 import {
   EsitoSalvataggioXfir,
   EsitoValidazioneXfirArchiviato,
@@ -26,6 +27,7 @@ const SENZA_CONTENUTO = {
   statoFormulario: true,
   scaricatoIl: true,
   origine: true,
+  riscarico: true,
   esitoValidazione: true,
   validatoIl: true,
   createdAt: true,
@@ -43,6 +45,7 @@ function aSintesi(r: RigaSintesi): XfirArchiviatoSintesi {
     statoFormulario: r.statoFormulario,
     scaricatoIl: r.scaricatoIl,
     origine: r.origine as OrigineXfir,
+    riscarico: r.riscarico,
     esitoValidazione: (r.esitoValidazione as EsitoValidazioneXfirArchiviato | null) ?? null,
     validatoIl: r.validatoIl,
   }
@@ -65,11 +68,27 @@ export class XfirRentriPrismaRepository extends IXfirRentriRepository {
       await tx.$queryRaw`
         SELECT 1 FROM firs WHERE id = ${firId}::uuid AND tenant_id = ${tenantId}::uuid
         FOR NO KEY UPDATE`
+      // Con piu' righe dello stesso hash (riscarichi) vale la piu' recente: l'ultima copia scaricata.
       const gia = await tx.firXfirRentri.findFirst({
         where: { tenantId, firId, sha256: dati.sha256 },
-        select: { id: true },
+        orderBy: { riscarico: 'desc' },
+        select: dati.riscaricoDopoAlterazione
+          ? { id: true, riscarico: true, sha256: true, contenuto: true }
+          : { id: true, riscarico: true },
       })
-      if (gia) {
+      let riscarico = 0
+      if (gia && dati.riscaricoDopoAlterazione) {
+        const g = gia as { id: string; riscarico: number; sha256: string; contenuto: Uint8Array }
+        const integro = createHash('sha256').update(g.contenuto).digest('hex') === g.sha256
+        if (integro) {
+          const riga = await tx.firXfirRentri.findUniqueOrThrow({
+            where: { id: g.id },
+            select: SENZA_CONTENUTO,
+          })
+          return { creato: false, xfir: aSintesi(riga), integro: true }
+        }
+        riscarico = g.riscarico + 1
+      } else if (gia) {
         const riga = await tx.firXfirRentri.update({
           where: { id: gia.id },
           data: { scaricatoIl: new Date(), statoFormulario: dati.statoFormulario },
@@ -88,6 +107,7 @@ export class XfirRentriPrismaRepository extends IXfirRentriRepository {
           nomeFile: dati.nomeFile,
           statoFormulario: dati.statoFormulario,
           origine: dati.origine,
+          riscarico,
         },
         select: SENZA_CONTENUTO,
       })

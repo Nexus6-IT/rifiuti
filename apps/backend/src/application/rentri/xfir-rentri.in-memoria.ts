@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import {
   EsitoSalvataggioXfir,
   EsitoValidazioneXfirArchiviato,
@@ -22,10 +22,16 @@ export class XfirRentriInMemoria extends IXfirRentriRepository {
   async salva(tenantId: string, firId: string, dati: NuovoXfir): Promise<EsitoSalvataggioXfir> {
     if (this.errore) throw this.errore
     const adesso = new Date(Date.now() + this.orologio++)
-    const gia = this.righe.find(
-      r => r.tenantId === tenantId && r.firId === firId && r.sha256 === dati.sha256
-    )
-    if (gia) {
+    const stessoHash = this.righe
+      .filter(r => r.tenantId === tenantId && r.firId === firId && r.sha256 === dati.sha256)
+      .sort((a, b) => b.riscarico - a.riscarico)
+    const gia = stessoHash[0]
+    let riscarico = 0
+    if (gia && dati.riscaricoDopoAlterazione) {
+      const integro = createHash('sha256').update(gia.contenuto).digest('hex') === gia.sha256
+      if (integro) return { creato: false, xfir: sintesi(gia), integro: true }
+      riscarico = gia.riscarico + 1
+    } else if (gia) {
       gia.scaricatoIl = adesso
       gia.statoFormulario = dati.statoFormulario
       return { creato: false, xfir: sintesi(gia) }
@@ -42,6 +48,7 @@ export class XfirRentriInMemoria extends IXfirRentriRepository {
       statoFormulario: dati.statoFormulario,
       scaricatoIl: adesso,
       origine: dati.origine,
+      riscarico,
       esitoValidazione: null,
       validatoIl: null,
     }

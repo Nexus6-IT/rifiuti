@@ -2,6 +2,7 @@ import { ConfigModule } from '@nestjs/config'
 import { Test } from '@nestjs/testing'
 import { RedisService } from '../../auth/services/redis.service'
 import { LetturaConservazioneService } from '../../application/conservazione/lettura-conservazione.service'
+import { RiscaricaXfirService } from '../../application/conservazione/riscarica-xfir.service'
 import { RiprovaPacchettoService } from '../../application/conservazione/riprova-pacchetto.service'
 import { ConservazioneLetturaModule } from './conservazione-lettura.module'
 import { PacchettiConservazioneController } from './pacchetti-conservazione.controller'
@@ -27,6 +28,7 @@ describe('ConservazioneLetturaModule (DI wiring)', () => {
     expect(moduleRef.get(PacchettiConservazioneController)).toBeDefined()
     expect(moduleRef.get(LetturaConservazioneService)).toBeDefined()
     expect(moduleRef.get(RiprovaPacchettoService)).toBeDefined()
+    expect(moduleRef.get(RiscaricaXfirService)).toBeDefined()
 
     await moduleRef.close()
   })

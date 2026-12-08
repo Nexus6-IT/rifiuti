@@ -257,6 +257,12 @@ export interface PacchettoRiprovato {
   sostituisceId: string
 }
 
+/** Esito di «Riscarica xFIR»: la riga nuova dell'archivio xFIR (nessun byte di documento). */
+export interface EsitoRiscaricoXfir {
+  xfirId: string
+  riscarico: number
+}
+
 export type MotivoAnnullamentoManuale = 'MANUALE' | typeof CODICE_SORGENTE_ALTERATA
 
 export interface DatiAnnullamento {
@@ -284,6 +290,20 @@ export function puoRiprovare(p: PacchettoRiga, role: string | null | undefined):
     (p.stato === 'RIFIUTATO' || p.stato === 'ERRORE_VERSAMENTO') &&
     !p.sostituito &&
     !eSorgenteAlterata(p)
+  )
+}
+
+/**
+ * «Riscarica xFIR da RENTRI» (solo ADMIN): un pacchetto FIR annullato con motivo `SORGENTE_ALTERATA` o in errore di
+ * versamento per `SORGENTE_ALTERATA`. Il backend ricontrolla le impronte (409 `SORGENTE_INTEGRA`) e che l'xFIR
+ * archiviato non sia integro (409 `XFIR_INTEGRO`).
+ */
+export function puoRiscaricareXfir(p: PacchettoRiga, role: string | null | undefined): boolean {
+  return (
+    puoAmministrareConservazione(role) &&
+    p.tipo === 'FIR' &&
+    ((p.stato === 'ANNULLATO' && p.motivoAnnullamento === CODICE_SORGENTE_ALTERATA) ||
+      (p.stato === 'ERRORE_VERSAMENTO' && p.ultimoErroreCodice === CODICE_SORGENTE_ALTERATA))
   )
 }
 
@@ -320,6 +340,17 @@ export const MESSAGGI_CODICI_CONSERVAZIONE: Record<string, string> = {
   CLASSE_NON_CONFIGURATA: 'Manca la classe documentale di questo tipo di documento.',
   NON_PIU_SELEZIONABILE: 'La sorgente non rispetta più le regole di selezione.',
   DATA_INIZIO_ASSENTE: 'Manca la data di inizio della conservazione.',
+  NON_RISCARICABILE:
+    'L’xFIR si riscarica solo per un pacchetto FIR annullato o in errore per una sorgente alterata.',
+  XFIR_INTEGRO: 'L’xFIR archiviato è integro: non c’è nulla da riscaricare.',
+  XFIR_NON_TROVATO: 'L’ente non trova il formulario: l’xFIR non è disponibile.',
+  XFIR_NON_DISPONIBILE: 'L’ente non ha ancora un xFIR per questo formulario.',
+  XFIR_NON_CONSENTITO: 'L’ente non consente a questa azienda di scaricare l’xFIR del formulario.',
+  XFIR_NON_VALIDO: 'Il file ricevuto dall’ente non è un archivio xFIR valido.',
+  XFIR_TROPPO_GRANDE: 'L’xFIR supera il limite di 3 MB: non viene archiviato.',
+  FIR_NON_LEGATO_RENTRI: 'Questo FIR non è legato a un formulario RENTRI.',
+  ENTE_NON_DISPONIBILE: 'RENTRI non risponde o ha rifiutato la richiesta: riprova più tardi.',
+  MODULO_NON_ATTIVO: 'Il modulo RENTRI non è attivo per questa azienda.',
 }
 
 /** Testo italiano di un errore delle rotte `/conservazione`: prima il vocabolario dei codici, poi il messaggio del backend. */

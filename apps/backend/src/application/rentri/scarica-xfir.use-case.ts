@@ -21,6 +21,12 @@ export interface ComandoScaricaXfir {
    * riconducibili a lui. Un xFIR cosi' filtrato e' PARZIALE: non entra nell'archivio del FIR.
    */
   identificativoDestinatario?: string
+  /**
+   * Riscarico dopo una sorgente alterata (conservazione): se la riga archiviata con lo stesso hash ha byte che non
+   * corrispondono piu' al suo hash, archivia una riga NUOVA (`riscarico` + 1) con i byte dell'ente; se e' integra
+   * risponde `XFIR_INTEGRO` e non crea nulla. Incompatibile con l'xFIR filtrato per destinatario (parziale).
+   */
+  riscaricoDopoAlterazione?: boolean
 }
 
 export interface EsitoScaricaXfir {
@@ -52,7 +58,14 @@ export class ScaricaXfirUseCase {
   }
 
   async execute(comando: ComandoScaricaXfir): Promise<EsitoScaricaXfir> {
-    const { firId, tenantId, origine, identificativoDestinatario } = comando
+    const { firId, tenantId, origine, identificativoDestinatario, riscaricoDopoAlterazione } =
+      comando
+    if (riscaricoDopoAlterazione && identificativoDestinatario) {
+      throw DomainException.businessRuleViolation(
+        'RISCARICO_NON_FILTRABILE',
+        "Il riscarico riguarda l'xFIR intero: non si combina con il filtro per destinatario."
+      )
+    }
 
     const fir = await this.firRepository.findById(firId)
     if (!fir || fir.tenantId !== tenantId) {
@@ -81,14 +94,21 @@ export class ScaricaXfirUseCase {
     }
 
     const sha256 = createHash('sha256').update(contenuto).digest('hex')
-    const { creato, xfir } = await this.archivio.salva(tenantId, firId, {
+    const { creato, xfir, integro } = await this.archivio.salva(tenantId, firId, {
       numeroFir,
       contenuto,
       sha256,
       nomeFile,
       statoFormulario: fir.rentriStatoFormulario ?? null,
       origine,
+      riscaricoDopoAlterazione,
     })
+    if (riscaricoDopoAlterazione && integro) {
+      throw DomainException.businessRuleViolation(
+        'XFIR_INTEGRO',
+        "L'xFIR archiviato è integro: non c'è nulla da riscaricare."
+      )
+    }
 
     this.logger.info('xFIR del formulario RENTRI archiviato', {
       firId,
@@ -96,6 +116,7 @@ export class ScaricaXfirUseCase {
       numeroFir,
       creato,
       origine,
+      riscarico: xfir.riscarico,
       dimensione: contenuto.length,
     })
 

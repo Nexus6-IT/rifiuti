@@ -34,6 +34,8 @@ export interface XfirArchiviatoSintesi {
   statoFormulario: string | null
   scaricatoIl: Date
   origine: OrigineXfir
+  /** 0 = prima copia di quell'hash; n = n-esimo riscarico dall'ente dopo un'alterazione della riga precedente. */
+  riscarico: number
   esitoValidazione: EsitoValidazioneXfirArchiviato | null
   validatoIl: Date | null
 }
@@ -50,18 +52,28 @@ export interface NuovoXfir {
   nomeFile: string | null
   statoFormulario: string | null
   origine: OrigineXfir
+  /**
+   * Riscarico dopo una sorgente alterata: se esiste gia' una riga con lo stesso hash i cui byte NON corrispondono piu'
+   * al suo hash, si archivia una riga NUOVA (`riscarico` = massimo + 1) e la vecchia non si tocca (le sorgenti sono
+   * immutabili); se i byte sono integri non si crea nulla e l'esito dice `integro`. Senza una riga con quell'hash
+   * si salva come sempre.
+   */
+  riscaricoDopoAlterazione?: boolean
 }
 
 export interface EsitoSalvataggioXfir {
   /** `false` se la stessa versione (stesso hash) era gia' in archivio: nessuna riga nuova. */
   creato: boolean
   xfir: XfirArchiviatoSintesi
+  /** Solo con `riscaricoDopoAlterazione`: la riga con quell'hash e' integra, non c'era nulla da rimpiazzare. */
+  integro?: boolean
 }
 
 export abstract class IXfirRentriRepository {
   /**
    * Salva una versione. **Idempotente sull'hash**: lo stesso contenuto per lo stesso FIR non crea una seconda riga,
-   * ma ne rinfresca `scaricatoIl` e `statoFormulario` (e' l'ultima versione scaricata). Serializzata per FIR.
+   * ma ne rinfresca `scaricatoIl` e `statoFormulario` (e' l'ultima versione scaricata; con piu' righe dello stesso
+   * hash, quella col `riscarico` piu' alto). Serializzata per FIR. Vedi `riscaricoDopoAlterazione`.
    */
   abstract salva(tenantId: string, firId: string, dati: NuovoXfir): Promise<EsitoSalvataggioXfir>
   /** L'ultima versione scaricata (con il contenuto), o `null`. */
