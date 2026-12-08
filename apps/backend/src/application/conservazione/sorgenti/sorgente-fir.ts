@@ -1,4 +1,4 @@
-import { chiaveNaturale } from '../../../domain/conservazione/chiave-naturale'
+import { chiaveNaturale, prefissoChiaviFir } from '../../../domain/conservazione/chiave-naturale'
 import { sha256Hex } from '../../../domain/conservazione/impronte'
 import {
   breve,
@@ -60,10 +60,6 @@ export const leggiContenutiFir: LettoreContenuti = async (tx, tenantId, ids) => 
 /** Chiave del pacchetto: una per xFIR (§4.3), non una per formulario. */
 export function chiaveFir(firId: string, xfirId: string): string {
   return chiaveNaturale('FIR', { tipo: 'FIR', formularioId: firId, xfirId })
-}
-
-export function prefissoChiaviFir(firId: string): string {
-  return `${chiaveNaturale('FIR', { tipo: 'FIR', formularioId: firId })}:`
 }
 
 /** Ruolo dell'azienda nel formulario, riconosciuto dalla partita IVA o dal codice fiscale. */

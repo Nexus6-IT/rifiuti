@@ -23,6 +23,7 @@ import {
   creaPrismaServiceApplicativo,
 } from '../../../infrastructure/persistence/prisma.service'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import { aggiungiAnnotazioni } from '../../../test-support/esportazioni-registro-di-prova'
 import {
   XML_REGISTRO,
   creaAziendaRegistro,
@@ -104,9 +105,69 @@ describe('SorgenteRegistro — Postgres reale', () => {
     expect(candidati[0].chiave).toBe(`REGISTRO:esportazione:${candidati[0].sorgenteId}`)
   })
 
+  /** Porta le registrazioni `da`..`a` dell'anno alla data indicata (col proprietario). */
+  async function datare(tenantId: string, anno: number, da: number, a: number, giorno: string) {
+    await owner.$executeRawUnsafe(
+      `UPDATE waste_movements SET registration_date = $5::timestamp
+        WHERE tenant_id = $1::uuid AND progressive_year = $2::int AND progressive_number BETWEEN $3::int AND $4::int`,
+      tenantId,
+      anno,
+      da,
+      a,
+      `${giorno}T10:00:00`
+    )
+  }
+
+  describe('selezione per PERIODO delle registrazioni (B2)', () => {
+    it('l`esportazione di dicembre, creata e validata a gennaio, resta fuori; quella di gennaio entra', async () => {
+      const s = await creaAziendaRegistro(owner, { annotazioni: 4, anno: 2026 })
+      tenantCreati.push(s.tenantId)
+      await aggiungiAnnotazioni(owner, s, 2025, 1, 2)
+      await datare(s.tenantId, 2025, 1, 2, '2025-12-10')
+      await datare(s.tenantId, 2026, 1, 4, '2026-01-12')
+      // dicembre 2025: creata e validata a gennaio 2026
+      await creaEsportazione(owner, s, {
+        anno: 2025,
+        da: 1,
+        a: 2,
+        dataCreazione: new Date('2026-01-05T10:00:00Z'),
+      })
+      const gennaio = await creaEsportazione(owner, s, {
+        anno: 2026,
+        da: 1,
+        a: 4,
+        dataCreazione: new Date('2026-02-05T10:00:00Z'),
+      })
+      const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))
+      expect(candidati.map(c => c.sorgenteId)).toEqual([gennaio])
+    })
+
+    it('data di inizio a meta` anno: entra se il periodo e` tutto dopo la data; se la attraversa entra comunque', async () => {
+      const s = await creaAziendaRegistro(owner, { annotazioni: 6, anno: 2026 })
+      tenantCreati.push(s.tenantId)
+      await datare(s.tenantId, 2026, 1, 2, '2026-05-20') // tutto prima del 1 giugno
+      await datare(s.tenantId, 2026, 3, 4, '2026-05-25') // attraversa: fino al 5 giugno
+      await datare(s.tenantId, 2026, 4, 4, '2026-06-05')
+      await datare(s.tenantId, 2026, 5, 6, '2026-06-20') // tutto dopo
+      const prima = await creaEsportazione(owner, s, { da: 1, a: 2 })
+      const attraversa = await creaEsportazione(owner, s, { da: 3, a: 4 })
+      const dopo = await creaEsportazione(owner, s, { da: 5, a: 6 })
+      const { candidati } = await nelTenant(s.tenantId, tx =>
+        sorgente.elenca(tx, ctx(s.tenantId, '2026-06-01'))
+      )
+      // L'esportazione che attraversa la data di inizio si include (scelta dichiarata): conta la fine del periodo.
+      expect(candidati.map(c => c.sorgenteId).sort()).toEqual([attraversa, dopo].sort())
+      expect(candidati.map(c => c.sorgenteId)).not.toContain(prima)
+    })
+  })
+
   it('il filtro della data di inizio e` in ora italiana: le 00:30 del 1 gennaio (23:30 UTC) sono dentro (B1)', async () => {
     const s = await azienda()
+    // senza registrazioni del periodo (anno 2025 vuoto) vale la data di creazione
     const id = await creaEsportazione(owner, s, {
+      anno: 2025,
+      da: 1,
+      a: 1,
       dataCreazione: new Date('2025-12-31T23:30:00Z'),
     })
     const { candidati } = await nelTenant(s.tenantId, tx => sorgente.elenca(tx, ctx(s.tenantId)))

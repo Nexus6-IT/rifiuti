@@ -1,5 +1,6 @@
+import { prefissoChiaviFir } from '../../../domain/conservazione/chiave-naturale'
 import { haEsitoFinale } from '../../rentri/archivia-xfir-a-esito-finale'
-import { STATI_FORMULARIO_FINALI, chiaveFir, prefissoChiaviFir, ruoloAzienda } from './sorgente-fir'
+import { STATI_FORMULARIO_FINALI, chiaveFir, ruoloAzienda } from './sorgente-fir'
 
 describe('sorgente FIR (unita`)', () => {
   it('gli stati finali coincidono con haEsitoFinale dell`archivio xFIR', () => {

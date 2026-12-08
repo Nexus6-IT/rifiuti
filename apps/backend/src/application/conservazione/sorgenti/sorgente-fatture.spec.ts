@@ -2,7 +2,12 @@ import { selezionaFattura, termineDichiarazione } from './sorgente-fatture'
 
 describe('sorgente fatture (unita`)', () => {
   it('senza trasmissione la fattura e` ESTERNA (emessa a mano): basta l`XML', () => {
-    expect(selezionaFattura(null)).toEqual({ tipo: 'ESTERNO' })
+    expect(selezionaFattura(null, { oltreFinestra: true })).toEqual({ tipo: 'ESTERNO' })
+  })
+
+  it('senza indicazione sulla finestra non e` mai ESTERNA: di default non e` pronta', () => {
+    expect(selezionaFattura(null)).toEqual({ tipo: 'NON_PRONTA' })
+    expect(selezionaFattura(null, {})).toEqual({ tipo: 'NON_PRONTA' })
   })
 
   it.each([

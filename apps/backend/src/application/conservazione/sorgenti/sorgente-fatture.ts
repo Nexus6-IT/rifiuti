@@ -127,7 +127,8 @@ export function selezionaFattura(
   opzioni: { formato?: string; oltreFinestra?: boolean } = {}
 ): EsitoSelezioneFattura {
   if (statoUltimaTrasmissione === null) {
-    return opzioni.oltreFinestra === false ? { tipo: 'NON_PRONTA' } : { tipo: 'ESTERNO' }
+    // Senza l'indicazione esplicita di essere fuori dalla finestra non si assume mai il canale ESTERNO.
+    return opzioni.oltreFinestra === true ? { tipo: 'ESTERNO' } : { tipo: 'NON_PRONTA' }
   }
   const esito = esitoFiscale(statoUltimaTrasmissione as StatoTrasmissioneSdi)
   const pa = opzioni.formato === FORMATO_FATTURA_PA

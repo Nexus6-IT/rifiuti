@@ -77,7 +77,14 @@ export class SorgenteRegistro implements Sorgente {
       FROM esportazioni_registro_rentri e
       WHERE e.tenant_id = ${ctx.tenantId}::uuid
         AND e.stato::text = ANY(${[...STATI_ESPORTAZIONE_VERSABILI]}::text[])
-        AND e.data_creazione >= (${giorno(ctx.dataInizio)}::date)::timestamp AT TIME ZONE 'Europe/Rome'
+        -- Per PERIODO delle registrazioni (B2): conta la fine del periodo coperto, non la data di creazione. Un
+        -- periodo che attraversa la data di inizio entra; senza registrazioni vale la data di creazione.
+        AND COALESCE(
+              (SELECT MAX(m.registration_date) FROM waste_movements m
+                WHERE m.tenant_id = e.tenant_id AND m.registro_id = e.registro_id
+                  AND m.progressive_year = e.anno
+                  AND m.progressive_number BETWEEN e.progressivo_da AND e.progressivo_a) AT TIME ZONE 'UTC',
+              e.data_creazione) >= (${giorno(ctx.dataInizio)}::date)::timestamp AT TIME ZONE 'Europe/Rome'
       ORDER BY e.data_creazione, e.id`
     return {
       candidati: righe.map(r => ({
