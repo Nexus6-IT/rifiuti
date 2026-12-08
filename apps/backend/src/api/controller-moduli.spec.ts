@@ -197,6 +197,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['conservazione'],
     motivo: 'Pacchetti di conservazione a norma: lettura, Riprova, Annulla (C7)',
   },
+  'api/conservazione/prepara-conservazione.controller.ts': {
+    chiavi: ['conservazione'],
+    motivo: 'Prepara ora i pacchetti della conservazione a norma (C6)',
+  },
   'api/sdi/configurazione-sdi.controller.ts': {
     chiavi: ['sdi'],
     motivo: 'Configurazione dell’emissione SDI (4.5a)',
