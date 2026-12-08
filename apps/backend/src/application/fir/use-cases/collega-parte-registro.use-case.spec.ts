@@ -6,11 +6,13 @@ import {
   IFirCollegaParteRepository,
   LetturaCollegamentoParte,
   corrispondeAlloSnapshot,
+  corrispondeEsatta,
   motivoNonCollegabile,
 } from './collega-parte-registro.use-case'
 
 const ANAG: AnagraficaCandidata = {
   id: 'a1',
+  dittaId: 'dit-1',
   ragioneSociale: 'Rossi SRL',
   partitaIva: '01234567897',
   codiceFiscale: null,
@@ -48,19 +50,54 @@ describe('corrispondeAlloSnapshot', () => {
   })
 })
 
+describe('corrispondeEsatta (usata dallo script per il ricollegamento automatico)', () => {
+  it('serve che ogni identificativo presente nello snapshot coincida', () => {
+    expect(corrispondeEsatta({ partitaIva: '01234567897', codiceFiscale: null }, ANAG)).toBe(true)
+  })
+
+  it('un identificativo dello snapshot assente nell anagrafica non basta (Gruppo IVA)', () => {
+    const a = { ...ANAG, codiceFiscale: null }
+    expect(
+      corrispondeEsatta({ partitaIva: '01234567897', codiceFiscale: 'RSSMRA80A01H501U' }, a)
+    ).toBe(false)
+  })
+
+  it('senza identificativi nello snapshot non corrisponde', () => {
+    expect(corrispondeEsatta({ partitaIva: '', codiceFiscale: null }, ANAG)).toBe(false)
+  })
+})
+
 describe('motivoNonCollegabile', () => {
+  const l = (statoDb: string, rentri: string | null = null, mod = false) => ({
+    statoDb,
+    rentriStatoFormulario: rentri,
+    bozzaModificabile: mod,
+  })
+
+  it('una bozza modificabile va corretta con la modifica', () => {
+    expect(motivoNonCollegabile(l('DRAFT', null, true))).toBe('BOZZA')
+  })
+
   it.each([
-    ['DRAFT', 'BOZZA'],
-    ['AWAITING_PRODUCER', 'BOZZA'],
-    ['CANCELLED', 'ANNULLATO'],
-  ])('%s -> %s', (stato, motivo) => {
-    expect(motivoNonCollegabile(stato)).toBe(motivo)
+    ['AWAITING_PRODUCER', false],
+    ['DRAFT', false], // legata a RENTRI o firmata: la modifica non e' possibile
+  ])('%s non modificabile (%s): si puo collegare', (stato, mod) => {
+    expect(motivoNonCollegabile(l(stato, null, mod))).toBeNull()
+  })
+
+  it('annullato in locale', () => {
+    expect(motivoNonCollegabile(l('CANCELLED'))).toBe('ANNULLATO')
+  })
+
+  it('annullato all ente anche se lo stato locale e ancora emesso o completato (firAnnullato)', () => {
+    expect(motivoNonCollegabile(l('COMPLETED', 'Annullato'))).toBe('ANNULLATO')
+    expect(motivoNonCollegabile(l('AWAITING_CARRIER', 'Annullato'))).toBe('ANNULLATO')
   })
 
   it.each(['AWAITING_CARRIER', 'AWAITING_RECEIVER', 'COMPLETED', 'SYNCED_TO_RENTRI'])(
     '%s si puo collegare',
     stato => {
-      expect(motivoNonCollegabile(stato)).toBeNull()
+      expect(motivoNonCollegabile(l(stato, 'Accettato'))).toBeNull()
     }
   )
 })
@@ -68,8 +105,11 @@ describe('motivoNonCollegabile', () => {
 describe('CollegaParteRegistroUseCase', () => {
   const lettura = (o: Partial<LetturaCollegamentoParte> = {}): LetturaCollegamentoParte => ({
     statoDb: 'AWAITING_CARRIER',
+    rentriStatoFormulario: null,
+    bozzaModificabile: false,
     riferimentoAttuale: null,
     snapshot: { partitaIva: '01234567897', codiceFiscale: null },
+    sedeDittaId: null,
     anagrafica: ANAG,
     ...o,
   })
@@ -92,7 +132,7 @@ describe('CollegaParteRegistroUseCase', () => {
     })
 
   beforeEach(() => {
-    repo = { leggiCandidati: jest.fn(), collegaParte: jest.fn() }
+    repo = { leggiCandidati: jest.fn(), collegaParte: jest.fn(), collegaParteInTx: jest.fn() }
     uc = new CollegaParteRegistroUseCase(repo)
   })
 
@@ -102,11 +142,39 @@ describe('CollegaParteRegistroUseCase', () => {
   })
 
   it('FIR in bozza: 409 FIR_PARTE_BOZZA', async () => {
-    conLettura(lettura({ statoDb: 'DRAFT' }))
+    conLettura(lettura({ statoDb: 'DRAFT', bozzaModificabile: true }))
     await expect(uc.collega(cmd)).rejects.toMatchObject({
       response: expect.objectContaining({ codice: 'FIR_PARTE_BOZZA' }),
     })
     await expect(uc.collega(cmd)).rejects.toBeInstanceOf(ConflictException)
+  })
+
+  it('bozza non modificabile (legata o firmata): si collega', async () => {
+    conLettura(lettura({ statoDb: 'DRAFT', bozzaModificabile: false }))
+    await expect(uc.collega(cmd)).resolves.toEqual({ versione: 8 })
+  })
+
+  it('il messaggio della bozza indica la modifica', async () => {
+    conLettura(lettura({ statoDb: 'DRAFT', bozzaModificabile: true }))
+    const e = await uc.collega(cmd).catch((x: ConflictException) => x)
+    expect(JSON.stringify((e as ConflictException).getResponse())).toMatch(/modifica/i)
+  })
+
+  it('FIR annullato all ente (stato locale completato): 409 FIR_PARTE_ANNULLATO', async () => {
+    conLettura(lettura({ statoDb: 'COMPLETED', rentriStatoFormulario: 'Annullato' }))
+    await expect(uc.collega(cmd)).rejects.toMatchObject({
+      response: expect.objectContaining({ codice: 'FIR_PARTE_ANNULLATO' }),
+    })
+  })
+
+  it('la sede del FIR appartiene a un altra ditta: 422', async () => {
+    conLettura(lettura({ sedeDittaId: 'altra-ditta' }))
+    await expect(uc.collega(cmd)).rejects.toBeInstanceOf(UnprocessableEntityException)
+  })
+
+  it('la sede del FIR appartiene alla stessa ditta: si collega', async () => {
+    conLettura(lettura({ sedeDittaId: 'dit-1' }))
+    await expect(uc.collega(cmd)).resolves.toEqual({ versione: 8 })
   })
 
   it('FIR annullato: 409 FIR_PARTE_ANNULLATO', async () => {
@@ -144,19 +212,39 @@ describe('CollegaParteRegistroUseCase', () => {
     it('restituisce solo le anagrafiche che corrispondono allo snapshot', async () => {
       repo.leggiCandidati.mockResolvedValue({
         statoDb: 'AWAITING_CARRIER',
+        rentriStatoFormulario: null,
+        bozzaModificabile: false,
         riferimentoAttuale: null,
         snapshot: { partitaIva: '01234567897', codiceFiscale: null },
+        sedeDittaId: null,
         potenziali: [ANAG, { ...ANAG, id: 'a2', partitaIva: '99999999999' }],
       })
       const r = await uc.candidati({ tenantId: 't1', firId: 'f1', ruolo: 'PRODUTTORE' })
       expect(r.map(c => c.id)).toEqual(['a1'])
     })
 
+    it('esclude le candidate di una ditta diversa da quella della sede del FIR', async () => {
+      repo.leggiCandidati.mockResolvedValue({
+        statoDb: 'AWAITING_CARRIER',
+        rentriStatoFormulario: null,
+        bozzaModificabile: false,
+        riferimentoAttuale: null,
+        snapshot: { partitaIva: '01234567897', codiceFiscale: null },
+        sedeDittaId: 'altra-ditta',
+        potenziali: [ANAG],
+      })
+      const r = await uc.candidati({ tenantId: 't1', firId: 'f1', ruolo: 'PRODUTTORE' })
+      expect(r).toEqual([])
+    })
+
     it('parte gia collegata: 409', async () => {
       repo.leggiCandidati.mockResolvedValue({
         statoDb: 'AWAITING_CARRIER',
+        rentriStatoFormulario: null,
+        bozzaModificabile: false,
         riferimentoAttuale: 'x',
         snapshot: { partitaIva: '01234567897', codiceFiscale: null },
+        sedeDittaId: null,
         potenziali: [],
       })
       await expect(
@@ -167,8 +255,11 @@ describe('CollegaParteRegistroUseCase', () => {
     it('FIR in bozza: 409', async () => {
       repo.leggiCandidati.mockResolvedValue({
         statoDb: 'DRAFT',
+        rentriStatoFormulario: null,
+        bozzaModificabile: true,
         riferimentoAttuale: null,
         snapshot: { partitaIva: '01234567897', codiceFiscale: null },
+        sedeDittaId: null,
         potenziali: [],
       })
       await expect(

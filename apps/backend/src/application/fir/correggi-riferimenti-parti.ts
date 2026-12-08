@@ -3,32 +3,44 @@
  *
  * Fino alla pila 6 un FIR senza riferimento al registro salvava nel riferimento (`producer_id`,
  * `carrier_id`, `receiver_id`) l'id dell'azienda o di un utente. Il censimento (runbook C.2, report
- * pila 6 C) li conta; questo script li corregge:
+ * pila 6 C) li conta; questo modulo li corregge, UNA RIGA ALLA VOLTA, ciascuna in una sola
+ * transazione:
  *   1. porta a NULL il riferimento che punta a `tenant_id` o a `users.id` e non e' una riga del
- *      ruolo (audit `FIR_RIFERIMENTO_PARTE_AZZERATO`, versione +1);
- *   2. se UNA SOLA riga del ruolo ha gli stessi identificativi fiscali dello snapshot, la ricollega
- *      con la stessa regola dell'azione «Collega all'anagrafica» (stato ammesso, identificativi
- *      coerenti, audit `FIR_PARTE_COLLEGATA_ANAGRAFICA`). Con zero o piu' candidate resta NULL: lo
+ *      ruolo (audit `FIR_RIFERIMENTO_PARTE_AZZERATO` con il valore precedente, versione +1);
+ *   2. se UNA SOLA riga del ruolo coincide in pieno con lo snapshot (ogni identificativo presente
+ *      nello snapshot, e la sede se indicata), la ricollega con la regola dell'azione «Collega
+ *      all'anagrafica». Con zero o piu' candidate, o con una corrispondenza parziale, resta NULL: lo
  *      risolve l'utente dal dettaglio del FIR.
- * Lo snapshot anagrafico del FIR non si tocca mai.
+ * Un errore su una riga annulla SOLO quella riga (azzeramento compreso), la registra col solo codice
+ * e il giro prosegue: il rapporto c'e' sempre. Una riga annullata si ritrova alla esecuzione dopo,
+ * perche' il suo riferimento sporco e' ancora li'.
  *
- * Di DEFAULT non scrive nulla (`--verifica`): stampa il censimento e cosa farebbe. Scrive solo con
- * `--applica`, esplicito. Un rapporto JSON (solo id e esiti, nessun identificativo fiscale) va su
- * `--rapporto=<file>`.
+ * I FIR annullati (in locale o all'ente) NON si toccano: sono documenti chiusi, e un riferimento
+ * sporco li' non e' letto da nessuno.
  *
- * Ruolo del database: deve vedere TUTTE le aziende (proprietario o `wasteflow_sistema` per la
- * verifica; in applica serve poter scrivere: proprietario). MAI `wasteflow_app` come lettore: con
- * FORCE RLS e senza azienda vede 0 righe e il censimento sembrerebbe pulito; lo script lo rileva
- * (controllo di plausibilita') e si ferma.
+ * Lo snapshot anagrafico del FIR non si tocca mai. Di DEFAULT non scrive nulla (`--verifica`); scrive
+ * solo con `--applica`, esplicito. Il rapporto contiene solo id ed esiti, nessun identificativo
+ * fiscale.
  *
- * Linea di comando: `apps/backend/scripts/correggi-riferimenti-parti-fir.ts` (sottile, chiama questo modulo).
+ * Ruolo del database: `wasteflow_sistema` (vede tutte le aziende, scrive; MAI il superuser) sia in
+ * verifica sia in applica. MAI `wasteflow_app`: con FORCE RLS e senza azienda vede 0 righe e il
+ * censimento sembrerebbe pulito; il controllo di plausibilita' lo rileva e si ferma. Con questo ruolo
+ * la RLS non protegge le scritture: restano i filtri espliciti su `tenant_id` di ogni query.
+ *
+ * Linea di comando compilata: `node dist/cli/correggi-riferimenti-parti-fir.js` (v. il runbook in
+ * `docs/operazioni/correzione-riferimenti-parti-fir.md`).
  */
 import { PrismaClient } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import { TenantContext } from '../../core/context/tenant-context'
+import { firAnnullato } from '../../domain/fir/stati-fir'
 import {
+  AnagraficaCandidata,
   CollegaParteRegistroUseCase,
+  LetturaCandidati,
   RuoloParteFir,
-  corrispondeAlloSnapshot,
+  corrispondeEsatta,
+  motivoNonCollegabile,
 } from './use-cases/collega-parte-registro.use-case'
 import { FIRPrismaRepository } from '../../infrastructure/persistence/fir-prisma.repository'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -40,22 +52,36 @@ export interface RigaSporca {
   tenantId: string
   ruolo: RuoloParteFir
   riferimentoE: TipoRiferimentoSporco
+  /** Il valore sporco (id di azienda o di utente: non e' un dato fiscale). */
+  riferimentoPrecedente: string
+  statoDb: string
+  rentriStatoFormulario: string | null
+  bozzaModificabile: boolean
 }
 
 export type EsitoRiga =
-  | 'DA_AZZERARE' // verifica: lo farebbe
+  | 'DA_AZZERARE_E_RICOLLEGARE' // verifica: lo farebbe
+  | 'DA_AZZERARE_SOLO' // verifica: azzererebbe e basta
   | 'AZZERATO_E_RICOLLEGATO'
   | 'AZZERATO_NESSUNA_CANDIDATA'
   | 'AZZERATO_PIU_CANDIDATE'
   | 'AZZERATO_STATO_NON_AMMESSO'
+  | 'SALTATO_ANNULLATO' // documento chiuso: non si tocca
   | 'GIA_CORRETTO' // riletto sotto lock: non e' piu' sporco
+  | 'ERRORE' // la riga e' stata annullata per intero; `errore` ha il codice
 
-export interface RigaRapporto extends RigaSporca {
+export interface RigaRapporto
+  extends Pick<
+    RigaSporca,
+    'firId' | 'tenantId' | 'ruolo' | 'riferimentoE' | 'riferimentoPrecedente'
+  > {
   esito: EsitoRiga
   /** Riga di ruolo scelta (se ricollegato) o candidata unica (in verifica). */
   candidataId: string | null
-  /** Candidate trovate: 0, 1 o piu'. */
+  /** Candidate a corrispondenza piena: 0, 1 o piu'. */
   candidate: number
+  /** Solo per `ERRORE`: codice o nome dell'errore, mai il messaggio. */
+  errore?: string
 }
 
 export interface Rapporto {
@@ -63,41 +89,31 @@ export interface Rapporto {
   firsTotali: number
   aziende: number
   sporche: number
+  errori: number
   righe: RigaRapporto[]
   riepilogo: Record<string, number>
 }
 
 const CONFIG = {
-  PRODUTTORE: {
-    tabella: 'produttori',
-    rif: 'producer_id',
-    piva: 'producer_partita_iva',
-    cf: 'producer_codice_fiscale',
-  },
-  TRASPORTATORE: {
-    tabella: 'trasportatori',
-    rif: 'carrier_id',
-    piva: 'carrier_partita_iva',
-    cf: 'carrier_codice_fiscale',
-  },
-  DESTINATARIO: {
-    tabella: 'destinatari',
-    rif: 'receiver_id',
-    piva: 'receiver_partita_iva',
-    cf: 'receiver_codice_fiscale',
-  },
+  PRODUTTORE: { tabella: 'produttori', rif: 'producer_id' },
+  TRASPORTATORE: { tabella: 'trasportatori', rif: 'carrier_id' },
+  DESTINATARIO: { tabella: 'destinatari', rif: 'receiver_id' },
 } as const
 
 const RUOLI = Object.keys(CONFIG) as RuoloParteFir[]
 
 type Lettore = Pick<PrismaClient, '$queryRawUnsafe'>
 
-/** Il censimento C.2, una riga per FIR e ruolo. Sola lettura. */
+/** Il censimento C.2, una riga per FIR e ruolo, con lo stato che serve a decidere. Sola lettura. */
 export async function censisci(db: Lettore): Promise<RigaSporca[]> {
   const parti = RUOLI.map(ruolo => {
     const c = CONFIG[ruolo]
     return `SELECT '${ruolo}' AS ruolo, f.id::text AS fir_id, f.tenant_id::text AS tenant_id,
-        CASE WHEN f.${c.rif} = f.tenant_id THEN 'tenant_id' ELSE 'users.id' END AS riferimento_e
+        CASE WHEN f.${c.rif} = f.tenant_id THEN 'tenant_id' ELSE 'users.id' END AS riferimento_e,
+        f.${c.rif}::text AS riferimento, f.status::text AS status,
+        f.rentri_stato_formulario::text AS rentri_stato,
+        (f.status = 'DRAFT' AND f.rentri_numero_fir IS NULL
+         AND NOT EXISTS (SELECT 1 FROM fir_signatures s WHERE s.fir_id = f.id)) AS bozza_modificabile
       FROM firs f
       WHERE f.${c.rif} IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM ${c.tabella} r WHERE r.id = f.${c.rif})
@@ -109,6 +125,10 @@ export async function censisci(db: Lettore): Promise<RigaSporca[]> {
       fir_id: string
       tenant_id: string
       riferimento_e: TipoRiferimentoSporco
+      riferimento: string
+      status: string
+      rentri_stato: string | null
+      bozza_modificabile: boolean
     }>
   >(`${parti.join('\nUNION ALL\n')}\nORDER BY tenant_id, fir_id, ruolo`)
   return righe.map(r => ({
@@ -116,6 +136,10 @@ export async function censisci(db: Lettore): Promise<RigaSporca[]> {
     tenantId: r.tenant_id,
     ruolo: r.ruolo,
     riferimentoE: r.riferimento_e,
+    riferimentoPrecedente: r.riferimento,
+    statoDb: r.status,
+    rentriStatoFormulario: r.rentri_stato,
+    bozzaModificabile: r.bozza_modificabile,
   }))
 }
 
@@ -127,155 +151,212 @@ export async function plausibilita(db: Lettore): Promise<{ firsTotali: number; a
   return { firsTotali: Number(r.firs), aziende: Number(r.aziende) }
 }
 
-interface Dipendenze {
+/** Candidate a corrispondenza PIENA (e coerenti con la sede del FIR) fra quelle trovate. */
+function candidatePiene(l: LetturaCandidati): AnagraficaCandidata[] {
+  return l.potenziali.filter(
+    p => corrispondeEsatta(l.snapshot, p) && (!l.sedeDittaId || l.sedeDittaId === p.dittaId)
+  )
+}
+
+const statoDi = (r: RigaSporca) => ({
+  statoDb: r.statoDb,
+  rentriStatoFormulario: r.rentriStatoFormulario,
+  bozzaModificabile: r.bozzaModificabile,
+})
+
+const annullata = (r: RigaSporca): boolean =>
+  firAnnullato({
+    id: r.firId,
+    firNumber: null,
+    status: r.statoDb,
+    rentriStatoFormulario: r.rentriStatoFormulario,
+  })
+
+/** Azzera il riferimento sotto lock se e' ancora sporco. Vero se ha scritto. */
+async function azzeraInTx(tx: Prisma.TransactionClient, riga: RigaSporca): Promise<boolean> {
+  const c = CONFIG[riga.ruolo]
+  const [fir] = await tx.$queryRawUnsafe<
+    Array<{ rif: string | null; versione: number; sporco: boolean }>
+  >(
+    `SELECT f.${c.rif}::text AS rif, f.versione,
+            (f.${c.rif} IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM ${c.tabella} r WHERE r.id = f.${c.rif})
+             AND (f.${c.rif} = f.tenant_id OR EXISTS (SELECT 1 FROM users u WHERE u.id = f.${c.rif}))) AS sporco
+       FROM firs f WHERE f.id = $1::uuid AND f.tenant_id = $2::uuid FOR NO KEY UPDATE OF f`,
+    riga.firId,
+    riga.tenantId
+  )
+  if (!fir?.sporco) return false
+  const [dopo] = await tx.$queryRawUnsafe<Array<{ versione: number }>>(
+    `UPDATE firs SET ${c.rif} = NULL, versione = versione + 1, updated_at = now()
+      WHERE id = $1::uuid AND tenant_id = $2::uuid RETURNING versione`,
+    riga.firId,
+    riga.tenantId
+  )
+  await tx.activityLog.create({
+    data: {
+      tenantId: riga.tenantId,
+      firId: riga.firId,
+      action: 'FIR_RIFERIMENTO_PARTE_AZZERATO',
+      description: 'Riferimento della parte del FIR azzerato: non puntava a una anagrafica',
+      metadata: {
+        ruolo: riga.ruolo,
+        riferimentoEra: riga.riferimentoE,
+        riferimentoPrecedente: fir.rif,
+        versionePrecedente: fir.versione,
+        versioneNuova: dopo.versione,
+      },
+    },
+  })
+  return true
+}
+
+export interface Dipendenze {
   /** Vede tutte le aziende (censimento e candidate in verifica). */
   lettura: PrismaClient
   /** Scrive dentro `TenantContext.run`, come l'applicazione. Solo in applica. */
   scrittura?: PrismaService
   applica: boolean
+  /**
+   * Solo per i test: chiamata DENTRO la transazione di ogni riga, dopo l'azzeramento e prima del
+   * ricollegamento. Se lancia, la riga deve annullarsi per intero.
+   */
+  provaInTransazione?: (riga: RigaSporca) => Promise<void> | void
 }
 
-async function candidateUniche(lettura: Lettore, riga: RigaSporca): Promise<Array<{ id: string }>> {
-  const c = CONFIG[riga.ruolo]
-  const [fir] = await lettura.$queryRawUnsafe<Array<{ piva: string | null; cf: string | null }>>(
-    `SELECT f.${c.piva} AS piva, f.${c.cf} AS cf FROM firs f WHERE f.id = $1::uuid`,
-    riga.firId
-  )
-  if (!fir) return []
-  const snapshot = {
-    partitaIva: (fir.piva ?? '').trim(),
-    codiceFiscale: (fir.cf ?? '').trim() || null,
-  }
-  if (snapshot.partitaIva === '' && !snapshot.codiceFiscale) return []
-  const righe = await lettura.$queryRawUnsafe<
-    Array<{ id: string; partita_iva: string | null; codice_fiscale: string | null }>
-  >(
-    `SELECT r.id::text AS id, dit.partita_iva, dit.codice_fiscale
-       FROM ${c.tabella} r JOIN ditte dit ON dit.id = r.ditta_id AND dit.tenant_id = r.tenant_id
-      WHERE r.tenant_id = $1::uuid
-        AND (($2 <> '' AND upper(dit.partita_iva) = upper($2)) OR ($3 <> '' AND upper(dit.codice_fiscale) = upper($3)))`,
-    riga.tenantId,
-    snapshot.partitaIva,
-    snapshot.codiceFiscale ?? ''
-  )
-  return righe
-    .filter(r =>
-      corrispondeAlloSnapshot(snapshot, {
-        partitaIva: r.partita_iva,
-        codiceFiscale: r.codice_fiscale,
-      })
-    )
-    .map(r => ({ id: r.id }))
-}
-
-/** Azzera il riferimento sotto lock se e' ancora sporco. Vero se ha scritto. */
-async function azzera(scrittura: PrismaService, riga: RigaSporca): Promise<boolean> {
-  const c = CONFIG[riga.ruolo]
-  return await TenantContext.run({ tenantId: riga.tenantId }, async () => {
-    return await scrittura.$transaction(
-      async tx => {
-        const [fir] = await tx.$queryRawUnsafe<
-          Array<{ rif: string | null; versione: number; sporco: boolean }>
-        >(
-          `SELECT f.${c.rif}::text AS rif, f.versione,
-                  (f.${c.rif} IS NOT NULL
-                   AND NOT EXISTS (SELECT 1 FROM ${c.tabella} r WHERE r.id = f.${c.rif})
-                   AND (f.${c.rif} = f.tenant_id OR EXISTS (SELECT 1 FROM users u WHERE u.id = f.${c.rif}))) AS sporco
-             FROM firs f WHERE f.id = $1::uuid AND f.tenant_id = $2::uuid FOR NO KEY UPDATE OF f`,
-          riga.firId,
-          riga.tenantId
-        )
-        if (!fir?.sporco) return false
-        const [dopo] = await tx.$queryRawUnsafe<Array<{ versione: number }>>(
-          `UPDATE firs SET ${c.rif} = NULL, versione = versione + 1, updated_at = now()
-            WHERE id = $1::uuid AND tenant_id = $2::uuid RETURNING versione`,
-          riga.firId,
-          riga.tenantId
-        )
-        await tx.activityLog.create({
-          data: {
-            tenantId: riga.tenantId,
-            firId: riga.firId,
-            action: 'FIR_RIFERIMENTO_PARTE_AZZERATO',
-            description: 'Riferimento della parte del FIR azzerato: non puntava a una anagrafica',
-            metadata: {
-              ruolo: riga.ruolo,
-              riferimentoEra: riga.riferimentoE,
-              versionePrecedente: fir.versione,
-              versioneNuova: dopo.versione,
-            },
-          },
-        })
-        return true
-      },
-      { timeout: 15000 }
-    )
-  })
+/** Codice sicuro di un errore: mai il messaggio, che potrebbe contenere dati. */
+function codiceErrore(e: unknown): string {
+  const x = e as { response?: { codice?: string }; code?: string; name?: string }
+  return x?.response?.codice ?? x?.code ?? x?.name ?? 'ERRORE'
 }
 
 export async function correggiRiferimentiPartiFir(d: Dipendenze): Promise<Rapporto> {
   const { firsTotali, aziende } = await plausibilita(d.lettura)
   if (firsTotali === 0 || aziende === 0) {
     throw new Error(
-      'Controllo di plausibilita\' fallito: il ruolo non vede nessun FIR (RLS?). Usa il proprietario o wasteflow_sistema: un censimento a 0 con questo ruolo non significa "nessun FIR sporco".'
+      'Controllo di plausibilita\' fallito: il ruolo non vede nessun FIR (RLS?). Usa wasteflow_sistema: un censimento a 0 con un altro ruolo non significa "nessun FIR sporco".'
     )
   }
   if (d.applica && !d.scrittura) throw new Error('--applica richiede un client di scrittura')
 
   const sporche = await censisci(d.lettura)
-  const useCase =
-    d.applica && d.scrittura
-      ? new CollegaParteRegistroUseCase(new FIRPrismaRepository(d.scrittura, d.lettura as never))
-      : null
+  const repoLettura = new FIRPrismaRepository(d.lettura as never, d.lettura as never)
+  const repoScrittura = d.scrittura
+    ? new FIRPrismaRepository(d.scrittura, d.lettura as never)
+    : null
+  const useCase = repoScrittura ? new CollegaParteRegistroUseCase(repoScrittura) : null
 
   const righe: RigaRapporto[] = []
   for (const riga of sporche) {
-    const candidate = await candidateUniche(d.lettura, riga)
-    const unica = candidate.length === 1 ? candidate[0].id : null
-    const base = { ...riga, candidate: candidate.length }
-
-    if (!d.applica || !d.scrittura || !useCase) {
-      righe.push({ ...base, esito: 'DA_AZZERARE', candidataId: unica })
-      continue
+    const base = {
+      firId: riga.firId,
+      tenantId: riga.tenantId,
+      ruolo: riga.ruolo,
+      riferimentoE: riga.riferimentoE,
+      riferimentoPrecedente: riga.riferimentoPrecedente,
     }
-    const scritto = await azzera(d.scrittura, riga)
-    if (!scritto) {
-      righe.push({ ...base, esito: 'GIA_CORRETTO', candidataId: null })
-      continue
-    }
-    if (candidate.length === 0) {
-      righe.push({ ...base, esito: 'AZZERATO_NESSUNA_CANDIDATA', candidataId: null })
-      continue
-    }
-    if (!unica) {
-      righe.push({ ...base, esito: 'AZZERATO_PIU_CANDIDATE', candidataId: null })
+    if (annullata(riga)) {
+      righe.push({ ...base, esito: 'SALTATO_ANNULLATO', candidataId: null, candidate: 0 })
       continue
     }
     try {
-      await TenantContext.run({ tenantId: riga.tenantId }, () =>
-        useCase.collega({
-          tenantId: riga.tenantId,
-          firId: riga.firId,
-          ruolo: riga.ruolo,
-          registroId: unica,
-          userId: null,
+      if (!d.applica || !d.scrittura || !useCase) {
+        // Anteprima: stesse regole dell'applica, nessuna scrittura.
+        const l = await d.lettura.$transaction(tx =>
+          repoLettura.leggiCandidatiInTx(tx, riga.tenantId, riga.firId, riga.ruolo, {
+            ignoraRiferimento: true,
+          })
+        )
+        const piene = candidatePiene(l)
+        const ricollegabile = piene.length === 1 && motivoNonCollegabile(statoDi(riga)) === null
+        righe.push({
+          ...base,
+          esito: ricollegabile ? 'DA_AZZERARE_E_RICOLLEGARE' : 'DA_AZZERARE_SOLO',
+          candidataId: piene.length === 1 ? piene[0].id : null,
+          candidate: piene.length,
         })
-      )
-      righe.push({ ...base, esito: 'AZZERATO_E_RICOLLEGATO', candidataId: unica })
-    } catch (errore) {
-      // Bozza o annullato: la regola dell'azione non ammette il collegamento, il riferimento resta NULL.
-      const codice = (errore as { response?: { codice?: string } }).response?.codice
-      if (codice === 'FIR_PARTE_BOZZA' || codice === 'FIR_PARTE_ANNULLATO') {
-        righe.push({ ...base, esito: 'AZZERATO_STATO_NON_AMMESSO', candidataId: null })
         continue
       }
-      throw errore
+
+      const esito = await TenantContext.run({ tenantId: riga.tenantId }, () =>
+        d.scrittura!.$transaction(
+          async (tx): Promise<RigaRapporto> => {
+            if (!(await azzeraInTx(tx, riga))) {
+              return { ...base, esito: 'GIA_CORRETTO', candidataId: null, candidate: 0 }
+            }
+            if (d.provaInTransazione) await d.provaInTransazione(riga)
+            const l = await repoScrittura!.leggiCandidatiInTx(
+              tx,
+              riga.tenantId,
+              riga.firId,
+              riga.ruolo
+            )
+            const piene = candidatePiene(l)
+            if (piene.length === 0) {
+              return {
+                ...base,
+                esito: 'AZZERATO_NESSUNA_CANDIDATA',
+                candidataId: null,
+                candidate: 0,
+              }
+            }
+            if (piene.length > 1) {
+              return {
+                ...base,
+                esito: 'AZZERATO_PIU_CANDIDATE',
+                candidataId: null,
+                candidate: piene.length,
+              }
+            }
+            if (motivoNonCollegabile(l) !== null) {
+              return {
+                ...base,
+                esito: 'AZZERATO_STATO_NON_AMMESSO',
+                candidataId: null,
+                candidate: 1,
+              }
+            }
+            await useCase.collegaInTx(tx, {
+              tenantId: riga.tenantId,
+              firId: riga.firId,
+              ruolo: riga.ruolo,
+              registroId: piene[0].id,
+              userId: null,
+            })
+            return {
+              ...base,
+              esito: 'AZZERATO_E_RICOLLEGATO',
+              candidataId: piene[0].id,
+              candidate: 1,
+            }
+          },
+          { timeout: 30000 }
+        )
+      )
+      righe.push(esito)
+    } catch (errore) {
+      // La transazione della riga e' annullata (azzeramento compreso): si registra il codice e si prosegue.
+      righe.push({
+        ...base,
+        esito: 'ERRORE',
+        candidataId: null,
+        candidate: 0,
+        errore: codiceErrore(errore),
+      })
     }
   }
 
   const riepilogo: Record<string, number> = {}
   for (const r of righe) riepilogo[r.esito] = (riepilogo[r.esito] ?? 0) + 1
-  return { applicato: d.applica, firsTotali, aziende, sporche: sporche.length, righe, riepilogo }
+  return {
+    applicato: d.applica,
+    firsTotali,
+    aziende,
+    sporche: sporche.length,
+    errori: riepilogo.ERRORE ?? 0,
+    righe,
+    riepilogo,
+  }
 }
 
 export function leggiArgomenti(argv: string[]): { applica: boolean; rapporto: string | null } {

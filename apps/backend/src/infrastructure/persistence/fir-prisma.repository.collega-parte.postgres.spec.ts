@@ -280,7 +280,6 @@ describe('Collega parte FIR all anagrafica - Postgres reale, ruolo wasteflow_app
 
   it.each([
     ['DRAFT', 'FIR_PARTE_BOZZA'],
-    ['AWAITING_PRODUCER', 'FIR_PARTE_BOZZA'],
     ['CANCELLED', 'FIR_PARTE_ANNULLATO'],
   ] as const)('FIR %s: 409 %s e nessuna scrittura', async (stato, codice) => {
     const az = await azienda()
@@ -292,6 +291,82 @@ describe('Collega parte FIR all anagrafica - Postgres reale, ruolo wasteflow_app
       response: expect.objectContaining({ codice }),
     })
     expect((await riga(firId)).producerId).toBeNull()
+  })
+
+  it('una bozza non modificabile (in attesa della firma del produttore) si collega', async () => {
+    const az = await azienda()
+    const piva = partitaIvaUnica()
+    const firId = await firSenzaRiferimenti(az, {
+      pivaProduttore: piva,
+      stato: 'AWAITING_PRODUCER',
+    })
+    const a = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', { partitaIva: piva })
+    await collega(az, firId, 'PRODUTTORE', a.ruoloId)
+    expect((await riga(firId)).producerId).toBe(a.ruoloId)
+  })
+
+  it('una bozza legata a RENTRI (non modificabile) si collega', async () => {
+    const az = await azienda()
+    const piva = partitaIvaUnica()
+    const firId = await firSenzaRiferimenti(az, { pivaProduttore: piva, stato: 'DRAFT' })
+    await owner.fIR.update({
+      where: { id: firId },
+      data: { rentriNumeroFir: `RENTRI-${Date.now()}` },
+    })
+    const a = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', { partitaIva: piva })
+    await collega(az, firId, 'PRODUTTORE', a.ruoloId)
+    expect((await riga(firId)).producerId).toBe(a.ruoloId)
+  })
+
+  it.each(['COMPLETED', 'AWAITING_CARRIER'] as const)(
+    'FIR %s annullato all ente (rentri_stato_formulario Annullato): 409 FIR_PARTE_ANNULLATO',
+    async stato => {
+      const az = await azienda()
+      const piva = partitaIvaUnica()
+      const firId = await firSenzaRiferimenti(az, { pivaProduttore: piva, stato })
+      await owner.fIR.update({ where: { id: firId }, data: { rentriStatoFormulario: 'Annullato' } })
+      const a = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', { partitaIva: piva })
+
+      await expect(collega(az, firId, 'PRODUTTORE', a.ruoloId)).rejects.toMatchObject({
+        response: expect.objectContaining({ codice: 'FIR_PARTE_ANNULLATO' }),
+      })
+      expect((await riga(firId)).producerId).toBeNull()
+    }
+  )
+
+  it('la sede del FIR e di un altra ditta: 422, e le candidate la escludono', async () => {
+    const az = await azienda()
+    const piva = partitaIvaUnica()
+    const firId = await firSenzaRiferimenti(az, {
+      pivaProduttore: piva,
+      cfProduttore: CF_PERSONA_VALIDO,
+    })
+    const perPiva = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', { partitaIva: piva })
+    const perCf = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', {
+      partitaIva: null,
+      codiceFiscale: CF_PERSONA_VALIDO,
+    })
+    await owner.fIR.update({ where: { id: firId }, data: { producerSedeId: perCf.sedeId } })
+
+    await expect(collega(az, firId, 'PRODUTTORE', perPiva.ruoloId)).rejects.toMatchObject({
+      response: expect.objectContaining({ codice: 'ANAGRAFICA_SEDE_NON_CORRISPONDE' }),
+    })
+    const c = await nel(az.tenantId, () =>
+      uc.candidati({ tenantId: az.tenantId, firId, ruolo: 'PRODUTTORE' })
+    )
+    expect(c.map(x => x.id)).toEqual([perCf.ruoloId])
+    await collega(az, firId, 'PRODUTTORE', perCf.ruoloId)
+    expect((await riga(firId)).producerId).toBe(perCf.ruoloId)
+  })
+
+  it('dopo il collegamento il FIR riletto espone il riferimento (il trasbordo parziale lo esige)', async () => {
+    const az = await azienda()
+    const piva = partitaIvaUnica()
+    const firId = await firSenzaRiferimenti(az, { pivaProduttore: piva })
+    const a = await creaDittaConRuolo(owner, az.tenantId, 'PRODUTTORE', { partitaIva: piva })
+    await collega(az, firId, 'PRODUTTORE', a.ruoloId)
+    const riletto = await nel(az.tenantId, () => repo.findById(firId))
+    expect(riletto?.produttoreId).toBe(a.ruoloId)
   })
 
   it.each(['AWAITING_CARRIER', 'COMPLETED'] as const)('FIR %s: ammesso', async stato => {

@@ -3166,11 +3166,13 @@ export class FirDetailComponent implements OnInit {
 
   /**
    * «Collega all'anagrafica» per una parte priva di riferimento al registro (FIR importato o con la
-   * parte propria). Come il backend: non su una bozza (si corregge con la modifica) né su un FIR
-   * annullato, e solo per chi può modificare i FIR.
+   * parte propria). Come il backend: non su una bozza ancora modificabile (si corregge con la
+   * modifica), né su un FIR annullato (in locale o all'ente), e solo per chi può modificare i FIR.
    */
   puoCollegareParte(fir: FIR, ruolo: RuoloParteFir): boolean {
-    if (fir.stato === FIRStato.BOZZA || fir.stato === FIRStato.ANNULLATO) return false
+    if (fir.stato === FIRStato.ANNULLATO || fir.rentriStatoFormulario === 'Annullato') return false
+    // Una bozza non modificabile (legata a RENTRI, firmata, in attesa di firma) non ha altra strada.
+    if (fir.stato === FIRStato.BOZZA && fir.modificabile !== false) return false
     if (!puoModificareFir(this.authService.currentUser()?.role)) return false
     const [snapshot, riferimento] =
       ruolo === 'PRODUTTORE'

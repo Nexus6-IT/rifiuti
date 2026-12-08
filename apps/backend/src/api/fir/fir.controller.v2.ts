@@ -28,6 +28,7 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
+  ApiProperty,
   ApiPropertyOptional,
 } from '@nestjs/swagger'
 import {
@@ -148,11 +149,11 @@ export class AnnullaFIRDto {
 }
 
 export class CollegaParteRegistroDto {
-  @ApiPropertyOptional({ enum: RUOLI_PARTE_FIR, description: 'Parte del FIR da collegare' })
+  @ApiProperty({ enum: RUOLI_PARTE_FIR, description: 'Parte del FIR da collegare' })
   @IsIn(RUOLI_PARTE_FIR as readonly string[])
   ruolo: RuoloParteFir
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     description: 'Id della riga di anagrafica (produttore, trasportatore o destinatario)',
   })
   @IsUUID('all', { message: 'Anagrafica non valida.' })

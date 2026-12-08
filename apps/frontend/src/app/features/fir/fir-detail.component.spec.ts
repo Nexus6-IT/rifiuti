@@ -2103,6 +2103,33 @@ describe('FirDetailComponent', () => {
       })
     }
 
+    it('un FIR annullato all ente (stato locale ancora emesso) non offre l azione', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...senzaProduttore, stato: FIRStato.EMESSO, rentriStatoFormulario: 'Annullato' })
+      )
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).toBeNull()
+    })
+
+    it('una bozza non modificabile (legata o firmata) offre l azione', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...senzaProduttore, stato: FIRStato.BOZZA, modificabile: false })
+      )
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).not.toBeNull()
+    })
+
+    it('una bozza modificabile non offre l azione: si corregge con la modifica', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...senzaProduttore, stato: FIRStato.BOZZA, modificabile: true })
+      )
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).toBeNull()
+    })
+
     it('un VIEWER non vede l azione', () => {
       setup({ role: 'VIEWER' })
       firService.getFIRById.and.returnValue(of(senzaProduttore))
