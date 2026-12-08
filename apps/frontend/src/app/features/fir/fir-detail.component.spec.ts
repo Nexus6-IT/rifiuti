@@ -384,6 +384,66 @@ describe('FirDetailComponent', () => {
     expect(el.querySelector('[data-testid="fir-detail-rentri-status"]')).toBeFalsy()
   })
 
+  describe('numero FIR ufficiale di una bozza legata', () => {
+    const numero = (el: HTMLElement) =>
+      el.querySelector('[data-testid="fir-detail-rentri-numero-ufficiale"]')?.textContent ?? ''
+
+    it('una BOZZA agganciata mostra il numero e l origine, ma non il badge di sync', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({
+          ...baseFIR,
+          stato: FIRStato.BOZZA,
+          rentriNumeroFir: 'RENTRI-000777',
+          rentriOrigineLegame: 'AGGANCIO_MANUALE',
+        })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(numero(el)).toContain('RENTRI-000777')
+      expect(el.querySelector('[data-testid="fir-detail-rentri-origine"]')).toBeTruthy()
+      expect(el.querySelector('[data-testid="fir-detail-rentri-status"]')).toBeFalsy()
+    })
+
+    it('una BOZZA libera non mostra alcun blocco RENTRI', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.BOZZA, rentriNumeroFir: null })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(el.querySelector('[data-testid="fir-detail-rentri-numero-ufficiale"]')).toBeFalsy()
+    })
+
+    it('un FIR emesso mostra il numero una volta sola, con il badge di sync', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.EMESSO, rentriNumeroFir: 'RENTRI-000888' })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(el.querySelectorAll('[data-testid="fir-detail-rentri-numero-ufficiale"]').length).toBe(
+        1
+      )
+      expect(numero(el)).toContain('RENTRI-000888')
+      expect(el.querySelector('[data-testid="fir-detail-rentri-status"]')).toBeTruthy()
+    })
+
+    it('un FIR annullato non mostra il blocco RENTRI', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.ANNULLATO, rentriNumeroFir: 'RENTRI-000999' })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(el.querySelector('[data-testid="fir-detail-rentri-numero-ufficiale"]')).toBeFalsy()
+    })
+  })
+
   it('mostra "Trasmetti a RENTRI" per OPERATOR quando il FIR è trasmissibile', () => {
     setup({ role: 'OPERATOR' })
     firService.getFIRById.and.returnValue(of(baseFIR))

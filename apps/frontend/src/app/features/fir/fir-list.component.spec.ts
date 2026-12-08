@@ -1670,3 +1670,91 @@ describe('FirListComponent — Esc nel sub-dialog anagrafica', () => {
     expect(component.displayCreateDialog).toBeTrue()
   })
 })
+
+/** Colonna RENTRI per una bozza legata: solo il numero ufficiale, senza stato di sync. */
+describe('FirListComponent — numero RENTRI di una bozza legata', () => {
+  const bozza = (extra: Partial<FIR> = {}): FIR =>
+    ({
+      id: 'f1',
+      numeroProgressivo: null,
+      anno: 2026,
+      stato: FIRStato.BOZZA,
+      versione: 1,
+      modificabile: true,
+      motivoNonModificabile: null,
+      produttoreId: 'p1',
+      trasportatoreId: 't1',
+      destinatarioId: 'd1',
+      provenienza: 'SPECIALE',
+      tipoTrattaPrincipale: 'TERRESTRE',
+      rifiuto: {
+        cerCode: '150101',
+        quantita: 10,
+        unitaMisura: 't',
+        descrizione: 'Imballaggi',
+        categoria: 'URBANI',
+        tipoOperazione: 'RECOVERY',
+      },
+      createdAt: '2026-07-01T10:00:00.000Z',
+      ...extra,
+    }) as FIR
+
+  function setup(righe: FIR[]): HTMLElement {
+    const firService = jasmine.createSpyObj('FirService', ['getFIRList', 'getFIRById'])
+    firService.getFIRList.and.returnValue(
+      of({ items: righe, total: righe.length, page: 1, limit: 10, totalPages: 1 }) as any
+    )
+    const registryService = jasmine.createSpyObj('RegistryService', [
+      'getProduttori',
+      'getTrasportatori',
+      'getDestinatari',
+    ])
+    registryService.getProduttori.and.returnValue(of({ items: [], total: 0 }))
+    registryService.getTrasportatori.and.returnValue(of({ items: [], total: 0 }))
+    registryService.getDestinatari.and.returnValue(of({ items: [], total: 0 }))
+    TestBed.configureTestingModule({
+      imports: [FirListComponent, NoopAnimationsModule, HttpClientTestingModule],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap({}) } },
+        },
+        { provide: FirService, useValue: firService },
+        { provide: RegistryService, useValue: registryService },
+        {
+          provide: AuthService,
+          useValue: { currentUser: () => ({ id: 'u1', email: 'u@x.it', role: 'ADMIN' }) },
+        },
+        { provide: FeatureFlagsService, useValue: { has: () => true } },
+        {
+          provide: RentriBlocchiService,
+          useValue: jasmine.createSpyObj('RentriBlocchiService', ['emissionePossibile']),
+        },
+        {
+          provide: RENTRISyncService,
+          useValue: jasmine.createSpyObj('RENTRISyncService', ['syncFIR', 'confermaLegame']),
+        },
+        MessageService,
+        ConfirmationService,
+        ExportService,
+      ],
+    })
+    const fixture = TestBed.createComponent(FirListComponent)
+    fixture.detectChanges()
+    return fixture.nativeElement as HTMLElement
+  }
+
+  it('una bozza legata mostra il numero ufficiale e nessun badge di sync', () => {
+    const el = setup([bozza({ rentriNumeroFir: 'RENTRI-000777' })])
+    const cella = el.querySelector('td.f-rentri')
+    expect(cella?.textContent).toContain('RENTRI-000777')
+    expect(el.querySelector('td.f-rentri app-rentri-sync-badge')).toBeNull()
+  })
+
+  it('una bozza libera resta con il trattino', () => {
+    const el = setup([bozza({ rentriNumeroFir: null })])
+    const cella = el.querySelector('td.f-rentri')
+    expect(cella?.textContent?.trim()).toBe('—')
+  })
+})

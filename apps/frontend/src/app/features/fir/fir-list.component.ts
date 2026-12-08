@@ -218,7 +218,10 @@ interface OpzioneSede {
                     [attr.data-testid]="'fir-stato-' + fir.id"
                   />
                 </td>
-                <td class="f-rentri" [class.m-hide]="!mostraStatoRentri(fir)">
+                <td
+                  class="f-rentri"
+                  [class.m-hide]="!mostraStatoRentri(fir) && !mostraNumeroUfficiale(fir)"
+                >
                   <app-rentri-sync-badge
                     *ngIf="mostraStatoRentri(fir)"
                     [numeroFir]="fir.numeroProgressivo || fir.id"
@@ -229,7 +232,17 @@ interface OpzioneSede {
                     [lastSyncError]="fir.rentriLastSyncError"
                     [messaggioErrore]="fir.rentriMessaggioErrore"
                   />
-                  <span *ngIf="!mostraStatoRentri(fir)" class="row-actions__none">—</span>
+                  <span
+                    *ngIf="mostraNumeroUfficiale(fir)"
+                    class="cell-mono"
+                    [attr.data-testid]="'fir-rentri-numero-' + (fir.numeroProgressivo || fir.id)"
+                    >{{ fir.rentriNumeroFir }}</span
+                  >
+                  <span
+                    *ngIf="!mostraStatoRentri(fir) && !mostraNumeroUfficiale(fir)"
+                    class="row-actions__none"
+                    >—</span
+                  >
                 </td>
                 <td class="cell-nowrap f-data">{{ fir.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
                 <td class="azioni-col">
@@ -2654,6 +2667,11 @@ export class FirListComponent implements OnInit {
    */
   mostraStatoRentri(fir: FIR): boolean {
     return this.ff.has('rentri') && fir.stato !== FIRStato.BOZZA && fir.stato !== FIRStato.ANNULLATO
+  }
+
+  /** Bozza già agganciata a un formulario dell'ente: solo il numero, senza stato di sync. */
+  mostraNumeroUfficiale(fir: FIR): boolean {
+    return this.ff.has('rentri') && fir.stato === FIRStato.BOZZA && !!fir.rentriNumeroFir
   }
 
   /** Ruoli SUPER_ADMIN/ADMIN/OPERATOR: stessi ruoli richiesti dal backend su RENTRISyncController. */

@@ -695,39 +695,50 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </div>
               </div>
             }
-            <div class="detail-grid">
-              <div class="detail-field">
-                <span class="detail-label">Numero FIR ufficiale</span>
-                <span
-                  class="detail-value"
-                  [class.cell-mono]="!!f.rentriNumeroFir"
-                  data-testid="fir-detail-rentri-numero-ufficiale"
-                >
-                  {{ f.rentriNumeroFir || 'Non ancora assegnato' }}
-                </span>
-              </div>
-              @if (f.rentriNumeroFirProposto && !f.rentriNumeroFir) {
-                <div class="detail-field">
-                  <span class="detail-label">Numero proposto (da confermare)</span>
-                  <span
-                    class="detail-value cell-mono"
-                    data-testid="fir-detail-rentri-numero-proposto"
-                  >
-                    {{ f.rentriNumeroFirProposto }}
-                  </span>
-                </div>
-              }
-              @if (f.rentriOrigineLegame) {
-                <div class="detail-field">
-                  <span class="detail-label">Origine del legame</span>
-                  <span class="detail-value" data-testid="fir-detail-rentri-origine">
-                    {{ getOrigineLegameLabel(f.rentriOrigineLegame) }}
-                  </span>
-                </div>
-              }
-            </div>
+            <ng-container *ngTemplateOutlet="numeroUfficialeTpl; context: { $implicit: f }" />
           </section>
         }
+
+        @if (mostraNumeroUfficiale(f)) {
+          <section class="surface-card detail-section" aria-label="Legame RENTRI">
+            <h2 class="section-title">Legame RENTRI</h2>
+            <ng-container *ngTemplateOutlet="numeroUfficialeTpl; context: { $implicit: f }" />
+          </section>
+        }
+
+        <ng-template #numeroUfficialeTpl let-f>
+          <div class="detail-grid">
+            <div class="detail-field">
+              <span class="detail-label">Numero FIR ufficiale</span>
+              <span
+                class="detail-value"
+                [class.cell-mono]="!!f.rentriNumeroFir"
+                data-testid="fir-detail-rentri-numero-ufficiale"
+              >
+                {{ f.rentriNumeroFir || 'Non ancora assegnato' }}
+              </span>
+            </div>
+            @if (f.rentriNumeroFirProposto && !f.rentriNumeroFir) {
+              <div class="detail-field">
+                <span class="detail-label">Numero proposto (da confermare)</span>
+                <span
+                  class="detail-value cell-mono"
+                  data-testid="fir-detail-rentri-numero-proposto"
+                >
+                  {{ f.rentriNumeroFirProposto }}
+                </span>
+              </div>
+            }
+            @if (f.rentriOrigineLegame) {
+              <div class="detail-field">
+                <span class="detail-label">Origine del legame</span>
+                <span class="detail-value" data-testid="fir-detail-rentri-origine">
+                  {{ getOrigineLegameLabel(f.rentriOrigineLegame) }}
+                </span>
+              </div>
+            }
+          </div>
+        </ng-template>
 
         <!-- Azioni disponibili -->
         @if (haAzioni(f)) {
@@ -2900,6 +2911,14 @@ export class FirDetailComponent implements OnInit {
   /** V. fir-list.component.ts: lo stato RENTRI non ha senso prima dell'emissione o dopo l'annullo. */
   mostraStatoRentri(fir: FIR): boolean {
     return this.ff.has('rentri') && fir.stato !== FIRStato.BOZZA && fir.stato !== FIRStato.ANNULLATO
+  }
+
+  /**
+   * Una BOZZA agganciata a un formulario dell'ente ha già il numero ufficiale: va letto, anche se la
+   * sezione «Stato verso RENTRI» (sync, azioni verso l'ente) prima dell'emissione non ha senso.
+   */
+  mostraNumeroUfficiale(fir: FIR): boolean {
+    return this.ff.has('rentri') && fir.stato === FIRStato.BOZZA && !!fir.rentriNumeroFir
   }
 
   /** Ruoli SUPER_ADMIN/ADMIN/OPERATOR: stessi ruoli richiesti dal backend su RENTRISyncController. */
