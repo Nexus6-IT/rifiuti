@@ -8,6 +8,7 @@ import {
   getBaseUrl,
   getDevLoginSeedEmail,
   canUseDevLogin,
+  DEV_LOGIN_SUPERADMIN_EMAIL,
   isProductionTarget,
   type Role,
   type RoleCredentials,
@@ -87,6 +88,18 @@ export async function loginAndSaveState(
   )
 }
 
+/**
+ * Login del SUPER_ADMIN: Keycloak reale se ci sono E2E_SUPERADMIN_USER/PASS, altrimenti dev-login con
+ * l'utente del seed (`superadmin@test.com`). Da usare dietro `test.skip(!canLoginSuperAdmin(), ...)`.
+ */
+export async function loginSuperAdmin(page: Page, context: BrowserContext): Promise<void> {
+  if (getRoleCredentials('superAdmin')) {
+    await loginAndSaveState(page, context, 'superAdmin')
+    return
+  }
+  await loginViaDevBypass(page, context, 'superAdmin', DEV_LOGIN_SUPERADMIN_EMAIL)
+}
+
 async function loginViaKeycloak(
   page: Page,
   context: BrowserContext,
@@ -137,8 +150,13 @@ async function loginViaKeycloak(
  * ripartire AuthService.initializeAuth() (nel costruttore, al bootstrap
  * dell'app) esattamente come al refresh di una pagina con sessione attiva.
  */
-async function loginViaDevBypass(page: Page, context: BrowserContext, role: Role): Promise<void> {
-  const email = getDevLoginSeedEmail(role)
+async function loginViaDevBypass(
+  page: Page,
+  context: BrowserContext,
+  role: Role,
+  emailEsplicita?: string
+): Promise<void> {
+  const email = emailEsplicita ?? getDevLoginSeedEmail(role)
   if (!email) {
     // Difesa in profondità: canUseDevLogin(role) (verificato dal chiamante)
     // garantisce già che questo branch non scatti mai per "superAdmin".

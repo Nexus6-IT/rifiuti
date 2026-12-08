@@ -61,13 +61,36 @@ for (const role of nonAdminRoles) {
   })
 }
 
-// Comportamento UI dopo il 403 (redirect a /permissions/denied? messaggio?
-// pagina vuota?) non è deducibile dal solo routing (vedi audit §3) — da
-// osservare empiricamente con le prime credenziali reali.
-test.fixme(
-  'la UI gestisce il 403 su rotta admin mostrando un feedback coerente (redirect a /permissions/denied o messaggio)',
-  async () => {
-    // Da completare quando le credenziali OPERATOR/VIEWER saranno disponibili
-    // e si potrà osservare il comportamento reale (vedi TODO in fixtures/auth.ts).
-  }
-)
+// Comportamento UI dopo il 403, osservato il 2026-12-08 (backend vero, dev-login): nessuna route
+// guard e nessun redirect a /permissions/denied. La pagina resta sull'URL richiesto, la chiamata
+// risponde 403 e la UI lo dice con un toast di errore («Errore nel caricamento ...»), senza
+// mostrare dati. E' questo il feedback coerente che si verifica. `/rentri/certificato` e' escluso:
+// il suo esito dipende dal modulo `rentri` dell'azienda (con modulo spento si viene rimandati alla
+// dashboard con un avviso, con modulo acceso decide il backend).
+const feedbackSu403: { route: string; messaggio: RegExp }[] = [
+  { route: '/admin/tenants', messaggio: /errore nel caricamento dei tenant/i },
+  { route: '/admin/utenti', messaggio: /errore nel caricamento degli utenti/i },
+]
+
+for (const role of nonAdminRoles) {
+  test.describe(`Feedback UI sul 403 su rotte admin come ${role}`, () => {
+    test.skip(!hasRoleCredentials(role), skipReason(role))
+
+    for (const { route, messaggio } of feedbackSu403) {
+      test(`${route} — la UI mostra un errore e nessun dato`, async ({ page, context }) => {
+        await loginAndSaveState(page, context, role)
+
+        const rispostaApi = page.waitForResponse(
+          r => r.url().includes('/api/v1/admin/') && r.request().method() === 'GET'
+        )
+        await page.goto(route)
+        const risposta = await rispostaApi
+        expect([401, 403]).toContain(risposta.status())
+
+        await expect(page.locator('.p-toast-message').filter({ hasText: messaggio })).toBeVisible()
+        // Nessuna riga di dati: al massimo la riga di intestazione o lo stato vuoto.
+        await expect(page.getByRole('row').filter({ hasText: /@test\.com/ })).toHaveCount(0)
+      })
+    }
+  })
+}

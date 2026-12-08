@@ -120,6 +120,21 @@ export function hasRoleCredentials(role: Role): boolean {
   return getRoleCredentials(role) !== null || canUseDevLogin(role)
 }
 
+/**
+ * Email del SUPER_ADMIN del seed di sviluppo (`prisma/seed-test-user.ts`, dal 2026-12-06). Non e' in
+ * `DEV_LOGIN_SEED_EMAILS` di proposito: aggiungerla farebbe girare tutte le spec che oggi saltano
+ * per `superAdmin`. Le spec che ne hanno bisogno la usano esplicitamente con `canLoginSuperAdmin`.
+ */
+export const DEV_LOGIN_SUPERADMIN_EMAIL = 'superadmin@test.com'
+
+/**
+ * true se il SUPER_ADMIN e' autenticabile in questa run: credenziali Keycloak reali, oppure il
+ * dev-login con l'utente del seed (mai su un target di produzione).
+ */
+export function canLoginSuperAdmin(): boolean {
+  return getRoleCredentials('superAdmin') !== null || !isProductionTarget()
+}
+
 export function hasAnyCredentials(): boolean {
   return (['admin', 'operator', 'viewer', 'superAdmin'] as Role[]).some(hasRoleCredentials)
 }
