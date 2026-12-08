@@ -109,7 +109,7 @@ ADMIN/OPERATOR/VIEWER per il dev-login e, dal 2026-12-06, anche
 `tests/admin/sblocco-import-api.spec.ts` (API reale dello sblocco degli
 importati) chiamando `devLoginTokens` direttamente. NON è in
 `getDevLoginSeedEmail`: `hasRoleCredentials('superAdmin')` resta falso, quindi
-le spec che richiedono il ruolo con login da browser restano skippate. I test che lo richiedono (`tests/admin/*`, parte
+le spec che richiedono il ruolo con login da browser restano skippate. Eccezione: `tests/admin/impersonation` e `tests/admin/tenant-switch` usano `loginSuperAdmin` (`fixtures/auth.ts`) e `canLoginSuperAdmin` (`utils/env.ts`), che fanno dev-login con `superadmin@test.com` su un target non di produzione. I test che lo richiedono (`tests/admin/*`, parte
 di `tests/scadenze/flusso-scadenze.spec.ts`) fanno skip con un messaggio che
 lo dice esplicitamente (`skipReason('superAdmin')`), mai "credenziali
 mancanti" generico. Per eseguirli serve `E2E_SUPERADMIN_USER`/`_PASS` puntate
