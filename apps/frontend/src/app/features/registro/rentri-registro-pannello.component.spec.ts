@@ -387,6 +387,113 @@ describe('RentriRegistroPannelloComponent', () => {
   })
 })
 
+describe('RentriRegistroPannelloComponent: esito senza ricaricare (G6)', () => {
+  let servizio: jasmine.SpyObj<RentriRegistroService>
+  let toast: jasmine.SpyObj<ToastService>
+  let fixture: ComponentFixture<RentriRegistroPannelloComponent>
+  let stato: Partial<ImpostazioniRegistroRentri>
+  let versione: number
+
+  /** Apre il pannello e fa da pagina: a ogni `aggiornato` incrementa `aggiornamento`. */
+  function apriConPagina(): void {
+    servizio.registri.and.callFake(() => of(elenco(stato)))
+    fixture = TestBed.createComponent(RentriRegistroPannelloComponent)
+    fixture.componentRef.setInput('registroId', 'r1')
+    fixture.componentRef.setInput('selezionati', ['m1'])
+    fixture.componentRef.setInput('annoCorrente', 2026)
+    fixture.componentRef.setInput('aggiornamento', 0)
+    fixture.detectChanges()
+    fixture.componentInstance.aggiornato.subscribe(() => {
+      fixture.componentRef.setInput('aggiornamento', ++versione)
+      fixture.detectChanges()
+    })
+  }
+
+  function trasmettiUno(): void {
+    clic('rentri-trasmetti')
+    fixture.detectChanges()
+    clic('rentri-conferma-si')
+    fixture.detectChanges()
+  }
+
+  beforeEach(() => {
+    versione = 0
+    stato = { perStato: {} }
+    servizio = jasmine.createSpyObj<RentriRegistroService>('RentriRegistroService', [
+      'registri',
+      'trasmetti',
+    ])
+    servizio.trasmetti.and.returnValue(of({ accodate: 1, saltate: [], avvio: 'AVVIATO' }))
+    toast = jasmine.createSpyObj<ToastService>('ToastService', ['error', 'success', 'info', 'warn'])
+    TestBed.configureTestingModule({
+      imports: [RentriRegistroPannelloComponent, HttpClientTestingModule],
+      providers: [
+        provideNoopAnimations(),
+        { provide: RentriRegistroService, useValue: servizio },
+        { provide: ToastService, useValue: toast },
+      ],
+    })
+  })
+  afterEach(() => fixture?.destroy())
+
+  it("dopo un 202 rilegge con backoff finche' l'esito e' terminale, senza ricaricare", fakeAsync(() => {
+    apriConPagina()
+    stato = { perStato: { IN_INVIO: 1 } }
+    trasmettiUno()
+    expect(q('rentri-conteggio-IN_INVIO')).not.toBeNull()
+    const letture = servizio.registri.calls.count()
+    tick(2000)
+    expect(servizio.registri.calls.count()).toBe(letture + 1)
+    tick(3999)
+    expect(servizio.registri.calls.count()).toBe(letture + 1) // il secondo giro attende 4 s
+    stato = { perStato: { TRASMESSA: 1 } }
+    tick(1)
+    fixture.detectChanges()
+    expect(servizio.registri.calls.count()).toBe(letture + 2)
+    expect(q('rentri-conteggio-TRASMESSA')).not.toBeNull()
+    expect(q('rentri-conteggio-IN_INVIO')).toBeNull()
+    tick(8000) // il giro dopo si accorge dell'esito terminale e si ferma
+    const finali = servizio.registri.calls.count()
+    tick(300000)
+    expect(servizio.registri.calls.count()).toBe(finali)
+    expect(q('rentri-esito-lento')).toBeNull()
+  }))
+
+  it('oltre i 2 minuti senza esito si ferma e dice di ricaricare piu tardi', fakeAsync(() => {
+    apriConPagina()
+    stato = { perStato: { IN_INVIO: 1 } }
+    trasmettiUno()
+    tick(120000)
+    fixture.detectChanges()
+    expect(q('rentri-esito-lento')?.textContent).toContain(
+      "L'esito arriverà più tardi: ricarica fra qualche minuto"
+    )
+    const finali = servizio.registri.calls.count()
+    tick(600000)
+    expect(servizio.registri.calls.count()).toBe(finali)
+  }))
+
+  it('alla distruzione del componente le riletture si fermano', fakeAsync(() => {
+    apriConPagina()
+    stato = { perStato: { IN_INVIO: 1 } }
+    trasmettiUno()
+    tick(2000)
+    fixture.destroy()
+    const finali = servizio.registri.calls.count()
+    tick(600000)
+    expect(servizio.registri.calls.count()).toBe(finali)
+  }))
+
+  it("senza invii in corso all'apertura non parte nessun polling", fakeAsync(() => {
+    stato = { perStato: { ATTESA_ESITO: 2 } }
+    apriConPagina()
+    const letture = servizio.registri.calls.count()
+    tick(600000)
+    expect(servizio.registri.calls.count()).toBe(letture)
+    expect(q('rentri-esito-lento')).toBeNull()
+  }))
+})
+
 describe('RentriRigaAzioniComponent', () => {
   let servizio: jasmine.SpyObj<RentriRegistroService>
   let toast: jasmine.SpyObj<ToastService>
