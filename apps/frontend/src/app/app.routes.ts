@@ -278,6 +278,12 @@ export const routes: Routes = [
           ),
       },
       {
+        // actionUrl delle notifiche della conservazione: porta all'elenco dei pacchetti.
+        path: 'conservazione',
+        pathMatch: 'full',
+        redirectTo: 'conservazione/pacchetti',
+      },
+      {
         // Versamento al conservatore (C10): backend @RichiedeModulo('conservazione').
         path: 'conservazione/configurazione',
         canActivate: [moduloGuard],

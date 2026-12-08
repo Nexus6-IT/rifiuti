@@ -14,6 +14,8 @@ import {
   AMBIENTI_ETICHETTE,
   AmbienteConservazione,
   CONSERVATORI_ETICHETTE,
+  IN_PRODUZIONE,
+  conservatoriOfferti,
   CodiceConservatore,
   ConfigurazioneConservazione,
   PASSI_ONBOARDING_ETICHETTE,
@@ -29,7 +31,7 @@ const MESSAGGIO_VERSIONE =
 
 /** Configurazione ancora inesistente (404): il modulo si compila da zero, versione 0. */
 const VUOTA: ConfigurazioneConservazione = {
-  conservatore: 'fake',
+  conservatore: 'aruba',
   ambiente: 'TEST',
   credenzialiImpostate: false,
   idArchivio: '',
@@ -318,6 +320,7 @@ export class ConfigurazioneConservazioneComponent implements OnInit {
   private readonly auth = inject(AuthService)
   private readonly toast = inject(ToastService)
   private readonly destroyRef = inject(DestroyRef)
+  private readonly inProduzione = inject(IN_PRODUZIONE)
 
   readonly cfg = signal<ConfigurazioneConservazione | null>(null)
   readonly esiste = signal(false)
@@ -365,7 +368,11 @@ export class ConfigurazioneConservazioneComponent implements OnInit {
         error: err => {
           if ((err as { status?: number } | null)?.status === 404) {
             this.esiste.set(false)
-            this.applica(VUOTA)
+            this.applica({
+              ...VUOTA,
+              conservatoriDisponibili: conservatoriOfferti(this.inProduzione),
+              conservatore: conservatoriOfferti(this.inProduzione)[0],
+            })
             this.errore.set(null)
             return
           }

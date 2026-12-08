@@ -3,7 +3,9 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router, RouterLink } from '@angular/router'
+import { ConfirmationService } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
+import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { TagModule } from 'primeng/tag'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
@@ -42,7 +44,8 @@ const SEVERITA_TAG = {
 @Component({
   selector: 'app-pacchetto-dettaglio',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, TagModule],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, ConfirmDialogModule, TagModule],
+  providers: [ConfirmationService],
   template: `
     <div class="page pagina-lavoro">
       <header class="page-header">
@@ -153,7 +156,7 @@ const SEVERITA_TAG = {
               severity="danger"
               [outlined]="true"
               [disabled]="inCorso()"
-              (onClick)="annulla(m)"
+              (onClick)="chiediAnnulla(m)"
               data-testid="pd-annulla"
             />
           </div>
@@ -197,6 +200,7 @@ const SEVERITA_TAG = {
           </ol>
         </section>
       </ng-container>
+      <p-confirmDialog />
     </div>
   `,
 })
@@ -207,6 +211,7 @@ export class PacchettoDettaglioComponent implements OnInit {
   private readonly route = inject(ActivatedRoute)
   private readonly router = inject(Router)
   private readonly destroyRef = inject(DestroyRef)
+  private readonly conferma = inject(ConfirmationService)
 
   readonly pacchetto = signal<PacchettoDettaglio | null>(null)
   readonly errore = signal<string | null>(null)
@@ -300,7 +305,19 @@ export class PacchettoDettaglioComponent implements OnInit {
       })
   }
 
-  annulla(motivo: 'MANUALE' | 'SORGENTE_ALTERATA'): void {
+  chiediAnnulla(motivo: 'MANUALE' | 'SORGENTE_ALTERATA'): void {
+    this.conferma.confirm({
+      header: 'Annulla il pacchetto',
+      message: 'L’annullamento non si può disfare. Vuoi annullare questo pacchetto?',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Annulla il pacchetto',
+      rejectLabel: 'Indietro',
+      defaultFocus: 'reject',
+      accept: () => this.annulla(motivo),
+    })
+  }
+
+  private annulla(motivo: 'MANUALE' | 'SORGENTE_ALTERATA'): void {
     const p = this.pacchetto()
     if (!p || this.inCorso()) return
     const nota = this.nota.trim()

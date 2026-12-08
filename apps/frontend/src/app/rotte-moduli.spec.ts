@@ -218,3 +218,10 @@ describe('menu e rotte: ogni voce con feature porta a una rotta protetta dal suo
     expect(layout.navImpostazioni.length).toBeGreaterThan(0)
   })
 })
+
+describe('rotta /conservazione (actionUrl delle notifiche)', () => {
+  it('porta ai pacchetti di conservazione', () => {
+    const r = routes.flatMap(x => [x, ...(x.children ?? [])]).find(x => x.path === 'conservazione')
+    expect(r?.redirectTo).toBe('conservazione/pacchetti')
+  })
+})

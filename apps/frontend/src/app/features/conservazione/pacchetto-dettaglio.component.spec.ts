@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { MessageService } from 'primeng/api'
 import { of, throwError } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
-import { bottone, q, stabilizza } from '../clienti/tabelle/tabelle-test-utils'
+import { accettaConferma, bottone, q, stabilizza } from '../clienti/tabelle/tabelle-test-utils'
 import { PacchettoDettaglio, StatoPacchetto } from './conservazione.model'
 import { PacchettiConservazioneService } from './pacchetti-conservazione.service'
 import { PacchettoDettaglioComponent } from './pacchetto-dettaglio.component'
@@ -230,6 +230,8 @@ describe('PacchettoDettaglioComponent', () => {
     )
     bottone('pd-annulla')!.click()
     await stabilizza(fixture)
+    accettaConferma()
+    await stabilizza(fixture)
     expect(servizio.annulla).toHaveBeenCalledWith('p1', { motivo: 'SORGENTE_ALTERATA' })
     fixture.destroy()
     TestBed.resetTestingModule()
@@ -242,6 +244,8 @@ describe('PacchettoDettaglioComponent', () => {
     await crea('ADMIN', dettaglio('ERRORE_VERSAMENTO', { ultimoErroreCodice: 'SORGENTE_ALTERATA' }))
     servizio.annulla.and.returnValue(conflitto('NON_ANNULLABILE'))
     bottone('pd-annulla')!.click()
+    await stabilizza(fixture)
+    accettaConferma()
     await stabilizza(fixture)
     expect(q('pd-errore')?.textContent).toContain('non si può più annullare')
   })
@@ -261,6 +265,8 @@ describe('PacchettoDettaglioComponent', () => {
     await stabilizza(fixture)
     bottone('pd-annulla')!.click()
     await stabilizza(fixture)
+    accettaConferma()
+    await stabilizza(fixture)
     expect(servizio.annulla).toHaveBeenCalledWith('p1', {
       motivo: 'MANUALE',
       nota: 'Archivio sbagliato',
@@ -274,6 +280,16 @@ describe('PacchettoDettaglioComponent', () => {
     )
     bottone('pd-annulla')!.click()
     await stabilizza(fixture)
+    accettaConferma()
+    await stabilizza(fixture)
     expect(servizio.annulla).toHaveBeenCalledWith('p1', { motivo: 'MANUALE' })
+  })
+
+  it('«Annulla il pacchetto» chiede conferma: senza conferma non parte nessuna chiamata', async () => {
+    await crea('ADMIN', dettaglio('DA_VERSARE'))
+    bottone('pd-annulla')!.click()
+    await stabilizza(fixture)
+    expect(document.body.querySelector('.p-confirm-dialog')).not.toBeNull()
+    expect(servizio.annulla).not.toHaveBeenCalled()
   })
 })

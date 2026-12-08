@@ -3,6 +3,8 @@
  * (DTO e servizi di lettura del backend, C4 e C7). Nessuna risposta porta byte di documenti.
  */
 
+import { InjectionToken } from '@angular/core'
+import { environment } from '../../../environments/environment'
 import { codiceErrore, leggiErroriAzione } from '../listino/errori-azione'
 
 export type CodiceConservatore = 'fake' | 'aruba'
@@ -317,4 +319,15 @@ export function testoErroreConservazione(err: unknown, ripiego: string): string 
   const codice = codiceErrore(err)
   if (codice && MESSAGGI_CODICI_CONSERVAZIONE[codice]) return MESSAGGI_CODICI_CONSERVAZIONE[codice]
   return leggiErroriAzione(err, ripiego).messaggi.join(' ')
+}
+
+/** Vero nella build di produzione: li' il conservatore di prova (`fake`) non si offre. */
+export const IN_PRODUZIONE = new InjectionToken<boolean>('IN_PRODUZIONE', {
+  providedIn: 'root',
+  factory: () => environment.production,
+})
+
+/** Conservatori da offrire quando la configurazione non esiste ancora (con una configurazione li dice il server). */
+export function conservatoriOfferti(produzione: boolean): CodiceConservatore[] {
+  return produzione ? ['aruba'] : ['fake', 'aruba']
 }

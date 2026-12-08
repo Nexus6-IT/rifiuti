@@ -7,7 +7,11 @@ import { AuthService } from '../../core/services/auth.service'
 import { bottone, q, stabilizza } from '../clienti/tabelle/tabelle-test-utils'
 import { ConfigurazioneConservazioneComponent } from './configurazione-conservazione.component'
 import { ConfigurazioneConservazioneService } from './configurazione-conservazione.service'
-import { ConfigurazioneConservazione } from './conservazione.model'
+import {
+  ConfigurazioneConservazione,
+  IN_PRODUZIONE,
+  conservatoriOfferti,
+} from './conservazione.model'
 
 const PASSI = [
   'CONTRATTO_CONSERVATORE',
@@ -43,7 +47,8 @@ describe('ConfigurazioneConservazioneComponent', () => {
 
   async function crea(
     ruolo: string,
-    iniziale: ConfigurazioneConservazione | 'assente' = configurata
+    iniziale: ConfigurazioneConservazione | 'assente' = configurata,
+    produzione = false
   ): Promise<void> {
     servizio = jasmine.createSpyObj('ConfigurazioneConservazioneService', [
       'leggi',
@@ -67,6 +72,7 @@ describe('ConfigurazioneConservazioneComponent', () => {
       providers: [
         provideNoopAnimations(),
         MessageService,
+        { provide: IN_PRODUZIONE, useValue: produzione },
         { provide: ConfigurazioneConservazioneService, useValue: servizio },
         { provide: AuthService, useValue: { currentUser: () => ({ role: ruolo }) } },
       ],
@@ -236,5 +242,27 @@ describe('ConfigurazioneConservazioneComponent', () => {
     await crea('USER')
     expect(bottone('cons-salva')?.disabled).toBeTrue()
     expect(q<HTMLInputElement>('cons-archivio')!.disabled).toBeTrue()
+  })
+
+  it('senza configurazione, in collaudo si offre anche il fake', async () => {
+    await crea('ADMIN', 'assente', false)
+    const valori = Array.from(
+      document.body.querySelectorAll<HTMLOptionElement>('[data-testid="cons-conservatore"] option')
+    ).map(o => o.value)
+    expect(valori).toContain('fake')
+    expect(valori).toContain('aruba')
+  })
+
+  it('senza configurazione, in produzione il fake non si offre', async () => {
+    await crea('ADMIN', 'assente', true)
+    const valori = Array.from(
+      document.body.querySelectorAll<HTMLOptionElement>('[data-testid="cons-conservatore"] option')
+    ).map(o => o.value)
+    expect(valori).toEqual(['aruba'])
+  })
+
+  it('conservatoriOfferti: fake solo fuori produzione', () => {
+    expect(conservatoriOfferti(false)).toEqual(['fake', 'aruba'])
+    expect(conservatoriOfferti(true)).toEqual(['aruba'])
   })
 })
