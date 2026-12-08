@@ -7,7 +7,9 @@ import { OverlayPanelModule } from 'primeng/overlaypanel'
 import { TagModule } from 'primeng/tag'
 import { HttpClient } from '@angular/common/http'
 import { environment } from '../../../../environments/environment'
+import { Router } from '@angular/router'
 import { interval } from 'rxjs'
+import { iconaNotifica, percorsoInternoNotifica } from '../../notifiche/percorso-notifica'
 
 @Component({
   selector: 'app-notification-bell',
@@ -43,10 +45,10 @@ import { interval } from 'rxjs'
               *ngFor="let n of notifications()"
               class="notification-item"
               [class.unread]="!n.read"
-              (click)="markRead(n.id)"
+              (click)="apri(n); op.hide()"
             >
               <div class="flex gap-2">
-                <i [class]="getIcon(n.severity)" [style.color]="getColor(n.severity)"></i>
+                <i [class]="icona(n)" [style.color]="getColor(n.severity)"></i>
                 <div class="flex-1">
                   <p class="font-semibold mb-1">{{ n.title }}</p>
                   <p class="text-sm text-gray-600">{{ n.message }}</p>
@@ -96,6 +98,7 @@ import { interval } from 'rxjs'
 export class NotificationBellComponent implements OnInit {
   private readonly http = inject(HttpClient)
   private readonly distruzione = inject(DestroyRef)
+  private readonly router = inject(Router)
   private readonly apiUrl = `${environment.apiUrl}/notifications`
 
   protected readonly notifications = signal<any[]>([])
@@ -136,14 +139,15 @@ export class NotificationBellComponent implements OnInit {
     this.loadNotifications()
   }
 
-  protected getIcon(severity: string): string {
-    const icons: Record<string, string> = {
-      INFO: 'pi pi-info-circle',
-      WARNING: 'pi pi-exclamation-triangle',
-      ERROR: 'pi pi-times-circle',
-      SUCCESS: 'pi pi-check-circle',
-    }
-    return icons[severity] || 'pi pi-bell'
+  protected icona(n: { type: string; severity: string }): string {
+    return iconaNotifica(n.type, n.severity)
+  }
+
+  /** Segna letta la notifica e, se ha un percorso interno valido, ci naviga. */
+  protected async apri(n: { id: string; actionUrl?: string | null }): Promise<void> {
+    const destinazione = percorsoInternoNotifica(n.actionUrl)
+    await this.markRead(n.id)
+    if (destinazione) await this.router.navigateByUrl(destinazione)
   }
 
   protected getColor(severity: string): string {

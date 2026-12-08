@@ -8,6 +8,7 @@ import { TagModule } from 'primeng/tag'
 import { TooltipModule } from 'primeng/tooltip'
 import { AvvisiTelefonoComponent } from '../avvisi-telefono.component'
 import { environment } from '../../../../environments/environment'
+import { iconaNotifica, percorsoInternoNotifica } from '../../../core/notifiche/percorso-notifica'
 
 interface Notification {
   id: string
@@ -219,8 +220,7 @@ export class NotificationsPageComponent implements OnInit {
 
   /** Il percorso interno della notifica, o null: un indirizzo esterno o «//host» non si apre da qui. */
   protected vaiA(n: Notification): string | null {
-    const u = n.actionUrl
-    return u && u.startsWith('/') && !u.startsWith('//') ? u : null
+    return percorsoInternoNotifica(n.actionUrl)
   }
 
   protected async apri(n: Notification, destinazione: string): Promise<void> {
@@ -253,29 +253,7 @@ export class NotificationsPageComponent implements OnInit {
   }
 
   protected getNotificationIcon(type: string): string {
-    const icons: Record<string, string> = {
-      // Tipi veri del backend (enum NotificationType) e quelli storici della pagina.
-      SIGNATURE_REQUIRED: 'pi pi-file-edit',
-      FIR_DEADLINE_APPROACHING: 'pi pi-clock',
-      MUD_DEADLINE_APPROACHING: 'pi pi-clock',
-      SUBSCRIPTION_EXPIRING: 'pi pi-credit-card',
-      AUTORIZZAZIONE_IN_SCADENZA: 'pi pi-clock',
-      CERTIFICATO_RENTRI_IN_SCADENZA: 'pi pi-clock',
-      TRASPORTATORE_ISCRIZIONE_IN_SCADENZA: 'pi pi-clock',
-      DESTINATARIO_AUTORIZZAZIONE_IN_SCADENZA: 'pi pi-clock',
-      TRASMISSIONE_REGISTRO_IN_SCADENZA: 'pi pi-clock',
-      COPIE_RENTRI_DA_GESTIRE: 'pi pi-copy',
-      SYSTEM_ERROR: 'pi pi-exclamation-triangle',
-      FIR_SIGNATURE_REQUIRED: 'pi pi-file-edit',
-      FIR_COMPLETED: 'pi pi-check-circle',
-      RENTRI_SYNC_FAILED: 'pi pi-exclamation-triangle',
-      RENTRI_SYNC_SUCCESS: 'pi pi-check',
-      COMPLIANCE_ALERT: 'pi pi-shield',
-      CONSERVAZIONE_VERSAMENTO_FALLITO: 'pi pi-exclamation-triangle',
-      CONSERVAZIONE_IN_SCADENZA: 'pi pi-clock',
-      SYSTEM_NOTIFICATION: 'pi pi-info-circle',
-    }
-    return icons[type] || 'pi pi-bell'
+    return iconaNotifica(type)
   }
 
   protected hasNoUnreadNotifications(): boolean {
