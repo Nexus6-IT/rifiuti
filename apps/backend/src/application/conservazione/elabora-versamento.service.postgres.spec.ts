@@ -35,6 +35,7 @@ import {
   type OpzioniConfigurazione,
 } from '../../test-support/conservazione-di-test'
 import { ConfigurazioneConservazioneService } from './configurazione-conservazione.service'
+import * as ricostruzione from './ricostruisci-documenti'
 import type { EsitoVersamento } from './conservatore.port'
 import {
   ElaboraVersamentoService,
@@ -420,6 +421,12 @@ describe('ElaboraVersamentoService — Postgres reale, ruolo wasteflow_app, cons
         expect(await leggi(ids[0])).toMatchObject({ stato: 'ANNULLATO', motivo })
         expect(await eventi(ids[0])).toEqual([
           { tipo: 'PRENOTATO', da: 'DA_VERSARE', a: 'IN_VERSAMENTO', codice: null },
+          {
+            tipo: 'ERRORE',
+            da: 'IN_VERSAMENTO',
+            a: 'DA_VERSARE',
+            codice: 'CONFIGURAZIONE_CAMBIATA',
+          },
           { tipo: 'ANNULLATO', da: 'DA_VERSARE', a: 'ANNULLATO', codice: motivo },
         ])
       }
@@ -456,6 +463,13 @@ describe('ElaboraVersamentoService — Postgres reale, ruolo wasteflow_app, cons
       await giro(tenantId)
       expect(versa).not.toHaveBeenCalled()
       expect((await leggi(ids[0])).stato).toBe('DA_VERSARE')
+      // B1: anche il ritorno a DA_VERSARE lascia l'evento
+      expect(await eventi(ids[0])).toContainEqual({
+        tipo: 'ERRORE',
+        da: 'IN_VERSAMENTO',
+        a: 'DA_VERSARE',
+        codice: 'VERSAMENTO_NON_ATTIVO',
+      })
     })
 
     it('data_inizio: un pacchetto con periodo prima della data (o data assente) non si prenota', async () => {
@@ -744,6 +758,257 @@ describe('ElaboraVersamentoService — Postgres reale, ruolo wasteflow_app, cons
       expect(tutto).not.toContain('<indice')
       expect(tutto).not.toContain('Archivio non abilitato')
       expect(ids.length).toBe(1)
+    })
+  })
+
+  describe('round 2 della review', () => {
+    const MIN_ = 60_000
+
+    it('M1: versa() appeso oltre il tetto -> INCERTO (non un ritentativo), il giro termina, avviso nel log, gli altri pacchetti proseguono', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0', 2)
+      servizio.timeoutVersamentoMs = 100
+      const avviso = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      const originale = fake.versa.bind(fake)
+      let n = 0
+      const versa = jest.spyOn(fake, 'versa').mockImplementation(async (ctx, p) => {
+        if (++n === 1) return await new Promise<never>(() => undefined)
+        return originale(ctx, p)
+      })
+      const inizio = Date.now()
+      const esito = await giro(tenantId)
+      expect(Date.now() - inizio).toBeLessThan(5_000)
+      expect(esito).toMatchObject({ incerti: 1, versati: 1 })
+      expect(versa).toHaveBeenCalledTimes(2)
+      const stati = [(await leggi(ids[0])).stato, (await leggi(ids[1])).stato].sort()
+      expect(stati).toEqual(['INCERTO', 'VERSATO'])
+      const incerto = (await leggi(ids[0])).stato === 'INCERTO' ? ids[0] : ids[1]
+      expect((await eventi(incerto)).map(e => [e.tipo, e.codice])).toEqual([
+        ['PRENOTATO', null],
+        ['INCERTO', 'TIMEOUT_VERSAMENTO'],
+      ])
+      expect(avviso.mock.calls.map(c => String(c[0])).join('\n')).toContain(incerto)
+    })
+
+    async function firDueVersioni(ambiente = 'TEST') {
+      const s = await creaAziendaRegistro(owner, {
+        annotazioni: 1,
+        config: { idArchivio: 'ARCH-0', ambiente },
+      })
+      tenantCreati.push(s.tenantId)
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET credenziali_cifrate = $2 WHERE tenant_id = $1::uuid`,
+        s.tenantId,
+        cifraSegreto(
+          JSON.stringify({ apiKey: SEGRETO }),
+          CHIAVE,
+          'CONSERVAZIONE_CREDENTIAL_ENC_KEY'
+        )
+      )
+      const f = await creaFir(owner, s.tenantId, s.userId)
+      await creaXfir(owner, s.tenantId, f.firId, { testo: 'v1' })
+      const r1 = await prepara.preparaAzienda(s.tenantId)
+      return { s, f, vecchio: r1.pacchetti.find(p => p.tipo === 'FIR')?.id as string }
+    }
+
+    it.each(['RIFIUTATO', 'ERRORE_VERSAMENTO', 'CONSERVATO'])(
+      'M2: se il pacchetto FIR piu` recente e` %s il vecchio NON torna prenotabile (la versione superata non si versa mai)',
+      async stato => {
+        const { s, f, vecchio } = await firDueVersioni()
+        await creaXfir(owner, s.tenantId, f.firId, { testo: 'v2', origine: 'MANUALE' })
+        const r2 = await prepara.preparaAzienda(s.tenantId)
+        const nuovo = r2.pacchetti.find(p => p.tipo === 'FIR')?.id as string
+        // porta il nuovo nello stato terminale con transizioni lecite
+        await owner.$executeRawUnsafe(
+          `UPDATE pacchetti_conservazione SET stato = 'IN_VERSAMENTO', updated_at = now() WHERE id = $1::uuid`,
+          nuovo
+        )
+        if (stato === 'CONSERVATO') {
+          await owner.$executeRawUnsafe(
+            `UPDATE pacchetti_conservazione SET stato = 'VERSATO', id_versamento = 'V', updated_at = now() WHERE id = $1::uuid`,
+            nuovo
+          )
+          await owner.$executeRawUnsafe(
+            `UPDATE pacchetti_conservazione SET stato = 'CONSERVATO', rapporto = $2, rapporto_sha256 = $3, updated_at = now() WHERE id = $1::uuid`,
+            nuovo,
+            Buffer.from('<r/>'),
+            sha('<r/>')
+          )
+        } else {
+          await owner.$executeRawUnsafe(
+            `UPDATE pacchetti_conservazione SET stato = $2::stato_pacchetto_conservazione, ultimo_errore_codice = 'X', updated_at = now() WHERE id = $1::uuid`,
+            nuovo,
+            stato
+          )
+        }
+        const versa = jest.spyOn(fake, 'versa')
+        await giro(s.tenantId)
+        expect(versa.mock.calls.map(c => c[1].chiaveIdempotenza)).not.toContain(vecchio)
+        expect((await leggi(vecchio)).stato).toBe('DA_VERSARE')
+      }
+    )
+
+    it('M2: un pacchetto piu` recente ANNULLATO non supera il vecchio', async () => {
+      const { s, f, vecchio } = await firDueVersioni()
+      await creaXfir(owner, s.tenantId, f.firId, { testo: 'v2', origine: 'MANUALE' })
+      const r2 = await prepara.preparaAzienda(s.tenantId)
+      const nuovo = r2.pacchetti.find(p => p.tipo === 'FIR')?.id as string
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'ANNULLATO', motivo_annullamento = 'MANUALE', updated_at = now() WHERE id = $1::uuid`,
+        nuovo
+      )
+      await giro(s.tenantId)
+      expect((await leggi(vecchio)).stato).toBe('VERSATO')
+    })
+
+    it('P1: un pacchetto FIR piu` recente dell ALTRO ambiente non supera quello giusto', async () => {
+      const { s, f, vecchio } = await firDueVersioni('PRODUZIONE')
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET ambiente = 'TEST' WHERE tenant_id = $1::uuid`,
+        s.tenantId
+      )
+      await creaXfir(owner, s.tenantId, f.firId, { testo: 'v2', origine: 'MANUALE' })
+      const r2 = await prepara.preparaAzienda(s.tenantId)
+      const altroAmbiente = r2.pacchetti.find(p => p.tipo === 'FIR')?.id as string
+      expect(altroAmbiente).toBeDefined()
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET ambiente = 'PRODUZIONE' WHERE tenant_id = $1::uuid`,
+        s.tenantId
+      )
+      const versa = jest.spyOn(fake, 'versa')
+      await giro(s.tenantId)
+      const inviati = versa.mock.calls.map(c => c[1].chiaveIdempotenza)
+      expect(inviati).toContain(vecchio)
+      expect(inviati).not.toContain(altroAmbiente)
+      expect(versa.mock.calls[0][0].ambiente).toBe('PRODUZIONE')
+    })
+
+    it('P1: ambiente del pacchetto diverso da quello della configurazione: non si versa (annullato CAMBIO_AMBIENTE)', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      const versa = jest.spyOn(fake, 'versa')
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET ambiente = 'PRODUZIONE' WHERE tenant_id = $1::uuid`,
+        tenantId
+      )
+      await giro(tenantId)
+      expect(versa).not.toHaveBeenCalled()
+      expect((await leggi(ids[0])).stato).toBe('DA_VERSARE')
+    })
+
+    it('M3: la configurazione cambia DURANTE la ricostruzione dei documenti (dopo la prima rilettura): non si versa', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      const versa = jest.spyOn(fake, 'versa')
+      const reale = ricostruzione.ricostruisciDocumenti
+      jest.spyOn(ricostruzione, 'ricostruisciDocumenti').mockImplementation(async (tx, t, id) => {
+        const r = await reale(tx, t, id)
+        await owner.$executeRawUnsafe(
+          `UPDATE configurazioni_conservazione SET id_archivio = 'ARCH-MOSSO' WHERE tenant_id = $1::uuid`,
+          t
+        )
+        return r
+      })
+      const esito = await giro(tenantId)
+      expect(versa).not.toHaveBeenCalled()
+      expect(esito).toMatchObject({ annullati: 1, versati: 0 })
+      expect(await leggi(ids[0])).toMatchObject({ stato: 'ANNULLATO', motivo: 'CAMBIO_ARCHIVIO' })
+    })
+
+    it('B3: un guasto pre-invio ripetuto segue il backoff e si chiude in ERRORE_VERSAMENTO al 6° (niente giro infinito)', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      const originale = configurazione.leggiPerVersamento.bind(configurazione)
+      let n = 0
+      jest.spyOn(configurazione, 'leggiPerVersamento').mockImplementation(async t => {
+        // 1ª lettura di ogni giro = inizio giro (ok); 2ª = prima dell'invio (guasta)
+        if (++n % 2 === 0) throw new Error('db guasto')
+        return originale(t)
+      })
+      const versa = jest.spyOn(fake, 'versa')
+      let ora = T0
+      for (const attesa of [1, 5, 15, 60, 240]) {
+        await giro(tenantId, ora)
+        const p = await leggi(ids[0])
+        expect(p.stato).toBe('DA_VERSARE')
+        expect(p.prossimo?.getTime()).toBe(ora.getTime() + attesa * MIN_)
+        ora = new Date(ora.getTime() + attesa * MIN_)
+      }
+      await giro(tenantId, ora)
+      expect(await leggi(ids[0])).toMatchObject({
+        stato: 'ERRORE_VERSAMENTO',
+        errore_codice: 'PRE_INVIO_FALLITO',
+      })
+      expect(versa).not.toHaveBeenCalled()
+      expect((await eventi(ids[0])).length).toBeLessThanOrEqual(14)
+    })
+
+    it.each([
+      ['vuoto', ''],
+      ['troppo lungo', 'x'.repeat(201)],
+    ])(
+      'B4: idVersamento %s dal conservatore -> INCERTO ID_VERSAMENTO_NON_VALIDO (non si tronca)',
+      async (_n, id) => {
+        const { tenantId, ids } = await scenario('ARCH-0')
+        jest.spyOn(fake, 'versa').mockResolvedValue({ tipo: 'ACCETTATO', idVersamento: id })
+        await giro(tenantId)
+        expect(await leggi(ids[0])).toMatchObject({ stato: 'INCERTO', id_versamento: null })
+        expect((await eventi(ids[0])).pop()).toMatchObject({
+          tipo: 'INCERTO',
+          codice: 'ID_VERSAMENTO_NON_VALIDO',
+        })
+      }
+    )
+
+    it.each([Number.POSITIVE_INFINITY, Number.NaN, 10 ** 15])(
+      'B4: ritentaDopoMs %s dal conservatore: tetto di 24 ore o ignorato, mai una data invalida',
+      async valore => {
+        const { tenantId, ids } = await scenario('ARCH-0')
+        jest
+          .spyOn(fake, 'versa')
+          .mockResolvedValue({ tipo: 'TRANSITORIO', codice: 'HTTP_429', ritentaDopoMs: valore })
+        await giro(tenantId, T0)
+        const p = await leggi(ids[0])
+        expect(p.stato).toBe('DA_VERSARE')
+        const attesa = (p.prossimo?.getTime() ?? 0) - T0.getTime()
+        expect(attesa).toBeGreaterThanOrEqual(MIN_)
+        expect(attesa).toBeLessThanOrEqual(24 * 60 * MIN_)
+      }
+    )
+
+    it('B5: il messaggio del conservatore e` troncato e senza codici fiscali, partite IVA ed email', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      jest.spyOn(fake, 'versa').mockResolvedValue({
+        tipo: 'RIFIUTATO',
+        codice: 'DATI',
+        messaggio: `CF RSSMRA80A01H501U non valido, PIVA 01234567897, mail mario.rossi@example.it ${'x'.repeat(600)}`,
+      })
+      await giro(tenantId)
+      const m = (await leggi(ids[0])).errore_messaggio as string
+      expect(m).not.toMatch(/RSSMRA80A01H501U|01234567897|mario\.rossi/)
+      expect(m.length).toBeLessThanOrEqual(300)
+      expect(m).toContain('***')
+    })
+
+    it('B2: l orologio si rilegge a ogni pacchetto (ora come funzione)', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0', 2)
+      let t = T0.getTime()
+      const orologio = () => new Date((t += 10 * MIN_))
+      await servizio.giroAzienda(tenantId, orologio, { versamenti: true })
+      const prenotazioni = await owner.$queryRawUnsafe<{ prenotato_il: Date }[]>(
+        `SELECT prenotato_il FROM pacchetti_conservazione WHERE id = ANY($1::uuid[]) ORDER BY prenotato_il`,
+        ids
+      )
+      expect(prenotazioni[1].prenotato_il.getTime()).toBeGreaterThan(
+        prenotazioni[0].prenotato_il.getTime()
+      )
+    })
+
+    it('B6: segnaStalli e` chiamabile da solo (per le aziende senza modulo o abbonamento)', async () => {
+      const { tenantId, ids } = await scenario('ARCH-0')
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'IN_VERSAMENTO', prenotato_il = $2::timestamptz, updated_at = now() WHERE id = $1::uuid`,
+        ids[0],
+        dopo(-20)
+      )
+      expect(await servizio.segnaStalli(tenantId, T0)).toBe(1)
+      expect((await leggi(ids[0])).stato).toBe('INCERTO')
     })
   })
 

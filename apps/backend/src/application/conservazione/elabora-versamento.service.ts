@@ -60,8 +60,26 @@ import type { Tx } from './sorgenti/sorgente'
 export const SOGLIA_STALLO_VERSAMENTO_MS = 15 * 60_000
 /** Pacchetti versati al massimo per azienda e per giro: ognuno e' una chiamata esterna, il giro gira ogni minuto. */
 export const LIMITE_VERSAMENTI_PER_GIRO = 10
-/** Attesa dopo un guasto nostro prima dell'invio (configurazione illeggibile, conservatore non disponibile). */
-const ATTESA_GUASTO_PRE_INVIO_MS = 5 * 60_000
+/**
+ * Tetto di durata di `versa()` (predefinito 120 s, modificabile per istanza con `timeoutVersamentoMs`). Deve restare
+ * ben sotto la soglia di stallo: oltre, l'esito e' INCERTO (non si sa se i documenti sono arrivati), mai un ritentativo.
+ */
+export const TIMEOUT_VERSAMENTO_PREDEFINITO_MS = 120_000
+/** Tetto all'attesa chiesta dal conservatore (`ritentaDopoMs`): un valore assurdo non rinvia un pacchetto di anni. */
+export const ATTESA_MASSIMA_CONSERVATORE_MS = 24 * 60 * 60_000
+const LUNGHEZZA_MASSIMA_ID_VERSAMENTO = 200
+
+/**
+ * Toglie dal testo di un conservatore i dati personali piu' comuni (codici fiscali, partite IVA/numeri di 11 cifre,
+ * email): `ultimo_errore_messaggio` e gli eventi non devono contenerne (§4.3). Poi tronca a 300 caratteri.
+ */
+export function mascheraDatiPersonali(testo: string): string {
+  return testo
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '***')
+    .replace(/\b[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]\b/gi, '***')
+    .replace(/\b\d{11}\b/g, '***')
+    .slice(0, 300)
+}
 
 export interface EsitoGiroVersamento {
   stalli: number
@@ -176,6 +194,8 @@ const comeClassi = (v: unknown): Record<string, string> => {
 @Injectable()
 export class ElaboraVersamentoService {
   private readonly logger = new Logger(ElaboraVersamentoService.name)
+  /** Tetto di durata di `versa()`: sostituibile (test, configurazione). */
+  timeoutVersamentoMs = TIMEOUT_VERSAMENTO_PREDEFINITO_MS
 
   constructor(
     private readonly prisma: PrismaService,
@@ -189,11 +209,13 @@ export class ElaboraVersamentoService {
    */
   async giroAzienda(
     tenantId: string,
-    ora: Date,
+    ora: Date | (() => Date),
     opzioni: { versamenti: boolean }
   ): Promise<EsitoGiroVersamento> {
+    // L'orologio si rilegge a ogni pacchetto: un giro lungo non deve scrivere prenotazioni e attese «vecchie».
+    const quando = typeof ora === 'function' ? ora : () => ora
     const esito = vuoto()
-    esito.stalli = await this.segnaStalli(tenantId, ora)
+    esito.stalli = await this.segnaStalli(tenantId, quando())
     if (!opzioni.versamenti) return esito
 
     // Lettura di inizio giro (credenziali decifrate solo qui e in `versaUno`, mai loggate).
@@ -210,10 +232,10 @@ export class ElaboraVersamentoService {
     }
 
     for (let i = 0; i < LIMITE_VERSAMENTI_PER_GIRO; i++) {
-      const p = await this.prenota(tenantId, ora)
+      const p = await this.prenota(tenantId, quando())
       if (!p) break
       try {
-        await this.versaUno(tenantId, p, ora, esito)
+        await this.versaUno(tenantId, p, quando, esito)
       } catch (e) {
         esito.errori++
         // Il pacchetto resta `IN_VERSAMENTO` (e diventa `INCERTO` allo stallo): l'invio potrebbe essere partito.
@@ -240,7 +262,8 @@ export class ElaboraVersamentoService {
     )
   }
 
-  private async segnaStalli(tenantId: string, ora: Date): Promise<number> {
+  /** Pubblico: il job lo chiama anche per le aziende senza modulo o abbonamento (pacchetti rimasti a meta'). */
+  async segnaStalli(tenantId: string, ora: Date): Promise<number> {
     const soglia = new Date(ora.getTime() - SOGLIA_STALLO_VERSAMENTO_MS)
     return await nelContestoTenant(
       tenantId,
@@ -289,14 +312,16 @@ export class ElaboraVersamentoService {
             -- Un pacchetto incompleto (il trigger rifiuterebbe la prenotazione) non deve bloccare gli altri.
             AND (SELECT count(*) FROM documenti_pacchetto_conservazione d
                  WHERE d.tenant_id = p.tenant_id AND d.pacchetto_id = p.id) = p.numero_documenti
-            -- B5: un FIR con un pacchetto piu' recente ancora vivo (altra versione dell'xFIR) non si versa.
+            -- B5/M2: un FIR con un pacchetto PIU' RECENTE dello stesso formulario e dello stesso ambiente, in
+            -- qualunque stato tranne ANNULLATO, e' superato e non si versa mai (nemmeno se il nuovo e' RIFIUTATO:
+            -- per rifarlo c'e' «Riprova», che crea una versione ancora piu' recente). Il prefisso e' la chiave senza
+            -- l'ultimo segmento (id dell'xFIR), a prescindere da quanti ':' contenga.
             AND NOT (p.tipo_documento = 'FIR' AND EXISTS (
               SELECT 1 FROM pacchetti_conservazione n
               WHERE n.tenant_id = p.tenant_id AND n.tipo_documento = 'FIR' AND n.id <> p.id
-                AND n.stato NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO')
+                AND n.ambiente = p.ambiente AND n.stato <> 'ANNULLATO'
                 AND (n.created_at, n.id) > (p.created_at, p.id)
-                AND left(n.chiave_naturale, length(p.chiave_naturale) - length(split_part(p.chiave_naturale, ':', 4)))
-                  = left(p.chiave_naturale, length(p.chiave_naturale) - length(split_part(p.chiave_naturale, ':', 4)))))
+                AND starts_with(n.chiave_naturale, regexp_replace(p.chiave_naturale, '[^:]*$', ''))))
           ORDER BY p.scadenza_versamento NULLS LAST, p.created_at, p.id
           FOR UPDATE OF p SKIP LOCKED
           LIMIT 1)
@@ -319,10 +344,10 @@ export class ElaboraVersamentoService {
   private async versaUno(
     tenantId: string,
     p: PacchettoPrenotato,
-    ora: Date,
+    quando: () => Date,
     esito: EsitoGiroVersamento
   ): Promise<void> {
-    // Fino a `versa()` nulla e' partito: un guasto nostro riporta il pacchetto a `DA_VERSARE` (con una pausa).
+    // Fino a `versa()` nulla e' partito: un guasto nostro riporta il pacchetto a `DA_VERSARE` (con backoff).
     let conservatore: Conservatore
     let dati: PacchettoDaVersare
     let credenzialiNote: Record<string, string | undefined> = {}
@@ -330,18 +355,43 @@ export class ElaboraVersamentoService {
     try {
       const letto = await this.leggiPacchetto(tenantId, p.id)
       if (!letto) {
-        esito.rilasciati += await this.rilascia(tenantId, p, ora, null, ATTESA_GUASTO_PRE_INVIO_MS)
+        esito.rilasciati += await this.rilascia(tenantId, p, quando(), 'PACCHETTO_NON_LETTO')
         return
+      }
+      // M3: i byte si rileggono PRIMA del controllo della configurazione, che sta subito prima di `versa()`: la
+      // finestra in cui la PUT di C4 (che salta i pacchetti IN_VERSAMENTO) puo' cambiare archivio o ambiente e'
+      // quella fra il controllo e la chiamata, cioe' pochi millisecondi. Non si tiene un lock durante `versa()`.
+      let documenti: DocumentoDaVersare[]
+      try {
+        documenti = await this.nelleTransazioniLettura(tenantId, tx =>
+          ricostruisciDocumenti(tx, tenantId, p.id)
+        )
+      } catch (e) {
+        if (e instanceof SorgenteAlteraError) {
+          if (
+            await this.chiudi(tenantId, p, quando(), 'ERRORE_VERSAMENTO', 'SORGENTE_ALTERATA', {
+              codice: 'SORGENTE_ALTERATA',
+              messaggio:
+                e.motivo === 'MANCANTE' ? 'Sorgente non piu leggibile' : 'Impronta diversa',
+              tentativi: p.tentativi,
+            })
+          ) {
+            esito.falliti++
+          }
+          return
+        }
+        throw e
       }
       // Controllo "configurazione invariata" subito prima di versare (lettura fresca, credenziali comprese).
       const fresca = await this.configurazione.leggiPerVersamento(tenantId)
       if (!fresca) {
-        esito.rilasciati += await this.rilascia(tenantId, p, ora, null, ATTESA_GUASTO_PRE_INVIO_MS)
+        esito.rilasciati += await this.rilascia(tenantId, p, quando(), 'CONFIGURAZIONE_NON_LETTA')
         return
       }
       const verdetto = valutaConfigurazione(
         {
           tipo: p.tipo,
+          // L'ambiente e' quello del PACCHETTO (colonna del pacchetto), confrontato con quello attuale della configurazione.
           conservatore: p.conservatore,
           ambiente: p.ambiente,
           idArchivio: p.idArchivio,
@@ -358,18 +408,25 @@ export class ElaboraVersamentoService {
         }
       )
       if (verdetto.esito === 'ANNULLA') {
-        const r = await this.riponi(tenantId, p, ora, null, p.tentativi, null)
+        const r = await this.riponi(
+          tenantId,
+          p,
+          quando(),
+          { tipo: 'ERRORE', codice: 'CONFIGURAZIONE_CAMBIATA' },
+          p.tentativi,
+          null
+        )
         if (r === 'ANNULLATO') esito.annullati++
         else if (r === 'RIPOSTO') esito.rilasciati++
         return
       }
       if (verdetto.esito === 'ATTENDI') {
-        esito.rilasciati += await this.rilascia(tenantId, p, ora, null, null)
+        esito.rilasciati += await this.rilascia(tenantId, p, quando(), verdetto.motivo)
         return
       }
       if (verdetto.esito === 'CLASSE_MANCANTE') {
         if (
-          await this.chiudi(tenantId, p, ora, 'ERRORE_VERSAMENTO', 'ERRORE', {
+          await this.chiudi(tenantId, p, quando(), 'ERRORE_VERSAMENTO', 'ERRORE', {
             codice: 'CLASSE_NON_CONFIGURATA',
             messaggio: 'Nessuna classe documentale configurata per il tipo di documento',
             tentativi: p.tentativi,
@@ -383,28 +440,6 @@ export class ElaboraVersamentoService {
       conservatore = this.registro.trova(fresca.conservatore)
       credenzialiNote = fresca.contesto.credenziali
       contesto = fresca.contesto
-
-      let documenti: DocumentoDaVersare[]
-      try {
-        documenti = await this.nelleTransazioniLettura(tenantId, tx =>
-          ricostruisciDocumenti(tx, tenantId, p.id)
-        )
-      } catch (e) {
-        if (e instanceof SorgenteAlteraError) {
-          if (
-            await this.chiudi(tenantId, p, ora, 'ERRORE_VERSAMENTO', 'SORGENTE_ALTERATA', {
-              codice: 'SORGENTE_ALTERATA',
-              messaggio:
-                e.motivo === 'MANCANTE' ? 'Sorgente non piu leggibile' : 'Impronta diversa',
-              tentativi: p.tentativi,
-            })
-          ) {
-            esito.falliti++
-          }
-          return
-        }
-        throw e
-      }
       dati = {
         chiaveIdempotenza: p.id,
         tipoDocumento: p.tipo,
@@ -414,57 +449,101 @@ export class ElaboraVersamentoService {
         documenti,
       }
     } catch (e) {
-      if (e instanceof ConservatoreNonDisponibileError) {
-        esito.rilasciati += await this.rilascia(
-          tenantId,
-          p,
-          ora,
-          { tipo: 'ERRORE', codice: 'CONSERVATORE_NON_DISPONIBILE' },
-          ATTESA_GUASTO_PRE_INVIO_MS
+      const codice =
+        e instanceof ConservatoreNonDisponibileError
+          ? 'CONSERVATORE_NON_DISPONIBILE'
+          : 'PRE_INVIO_FALLITO'
+      if (codice === 'PRE_INVIO_FALLITO') {
+        esito.errori++
+        this.logger.error(
+          `Preparazione del versamento fallita per il pacchetto ${p.id} (azienda ${tenantId}): ${
+            e instanceof Error ? e.name : 'errore'
+          }`
         )
+      }
+      // B3: i guasti ripetuti seguono lo stesso backoff dei transitori e finiscono in ERRORE_VERSAMENTO.
+      const fallimenti = p.tentativi + 1
+      const attesa = prossimoTentativo(fallimenti)
+      if (attesa.esaurito) {
+        if (
+          await this.chiudi(tenantId, p, quando(), 'ERRORE_VERSAMENTO', 'ERRORE', {
+            codice,
+            messaggio: 'Guasto ripetuto prima dell invio: nessun documento e stato inviato',
+            tentativi: fallimenti,
+          })
+        ) {
+          esito.falliti++
+        }
         return
       }
-      // Guasto nostro prima dell'invio (database, decifrazione): nulla e' partito, si riprova fra qualche minuto.
-      esito.errori++
-      this.logger.error(
-        `Preparazione del versamento fallita per il pacchetto ${p.id} (azienda ${tenantId}): ${
-          e instanceof Error ? e.name : 'errore'
-        }`
-      )
-      await this.rilascia(
+      const r = await this.riponi(
         tenantId,
         p,
-        ora,
-        { tipo: 'ERRORE', codice: 'PRE_INVIO_FALLITO' },
-        ATTESA_GUASTO_PRE_INVIO_MS
+        quando(),
+        { tipo: 'ERRORE', codice },
+        fallimenti,
+        new Date(quando().getTime() + attesa.ritardoMs)
       )
+      if (r === 'ANNULLATO') esito.annullati++
+      else if (r === 'RIPOSTO') esito.rilasciati++
       return
     }
 
-    let risposta: EsitoVersamento
+    let risposta: EsitoVersamento | 'TIMEOUT'
     try {
-      risposta = await conservatore.versa(contesto, dati)
+      risposta = await this.versaConTetto(conservatore, contesto, dati)
     } catch {
       // Eccezione dell'adattatore: non si sa se i documenti sono partiti. Mai assumere «non inviato».
       risposta = { tipo: 'INCERTO' }
     }
+    const ora = quando()
 
+    if (risposta === 'TIMEOUT') {
+      this.logger.warn(
+        `Versamento del pacchetto ${p.id} (azienda ${tenantId}) senza risposta entro ${this.timeoutVersamentoMs} ms: esito incerto`
+      )
+      if (
+        await this.chiudi(tenantId, p, ora, 'INCERTO', 'INCERTO', {
+          codice: 'TIMEOUT_VERSAMENTO',
+          tentativi: p.tentativi,
+        })
+      ) {
+        esito.incerti++
+      }
+      return
+    }
     switch (risposta.tipo) {
-      case 'ACCETTATO':
+      case 'ACCETTATO': {
+        const id = typeof risposta.idVersamento === 'string' ? risposta.idVersamento.trim() : ''
+        if (id === '' || id.length > LUNGHEZZA_MASSIMA_ID_VERSAMENTO) {
+          // Un id inutilizzabile romperebbe `stato()` di C8: si tratta come INCERTO (`cerca()` per chiave lo ritrovera').
+          if (
+            await this.chiudi(tenantId, p, ora, 'INCERTO', 'INCERTO', {
+              codice: 'ID_VERSAMENTO_NON_VALIDO',
+              tentativi: p.tentativi,
+            })
+          ) {
+            esito.incerti++
+          }
+          return
+        }
         if (
           await this.chiudi(tenantId, p, ora, 'VERSATO', 'VERSATO', {
-            idVersamento: risposta.idVersamento.slice(0, 200),
+            idVersamento: id,
             tentativi: p.tentativi,
           })
         ) {
           esito.versati++
         }
         return
+      }
       case 'RIFIUTATO':
         if (
           await this.chiudi(tenantId, p, ora, 'RIFIUTATO', 'RIFIUTATO', {
-            codice: risposta.codice.slice(0, 100),
-            messaggio: ripulisciDettaglio(risposta.messaggio, credenzialiNote).slice(0, 300),
+            codice: mascheraDatiPersonali(String(risposta.codice)).slice(0, 100),
+            messaggio: mascheraDatiPersonali(
+              ripulisciDettaglio(String(risposta.messaggio), credenzialiNote)
+            ),
             tentativi: p.tentativi,
           })
         ) {
@@ -483,8 +562,13 @@ export class ElaboraVersamentoService {
         return
       case 'TRANSITORIO': {
         const fallimenti = p.tentativi + 1
-        const codice = risposta.codice.slice(0, 100)
-        const attesa = prossimoTentativo(fallimenti, risposta.ritentaDopoMs)
+        const codice = mascheraDatiPersonali(String(risposta.codice)).slice(0, 100)
+        const richiesto = risposta.ritentaDopoMs
+        const ritentaDopoMs =
+          typeof richiesto === 'number' && Number.isFinite(richiesto) && richiesto > 0
+            ? Math.min(richiesto, ATTESA_MASSIMA_CONSERVATORE_MS)
+            : undefined
+        const attesa = prossimoTentativo(fallimenti, ritentaDopoMs)
         if (attesa.esaurito) {
           if (
             await this.chiudi(tenantId, p, ora, 'ERRORE_VERSAMENTO', 'ERRORE', {
@@ -509,6 +593,25 @@ export class ElaboraVersamentoService {
         else if (r === 'RIPOSTO') esito.ritentati++
         return
       }
+    }
+  }
+
+  /** `versa()` con un tetto di durata: allo scadere `'TIMEOUT'` (esito incerto), e la chiamata appesa si lascia andare. */
+  private async versaConTetto(
+    conservatore: Conservatore,
+    contesto: ContestoConservatore,
+    dati: PacchettoDaVersare
+  ): Promise<EsitoVersamento | 'TIMEOUT'> {
+    const chiamata = conservatore.versa(contesto, dati)
+    chiamata.catch(() => undefined)
+    let timer: NodeJS.Timeout | undefined
+    const scaduto = new Promise<'TIMEOUT'>(risolvi => {
+      timer = setTimeout(() => risolvi('TIMEOUT'), this.timeoutVersamentoMs)
+    })
+    try {
+      return await Promise.race([chiamata, scaduto])
+    } finally {
+      if (timer) clearTimeout(timer)
     }
   }
 
@@ -582,22 +685,14 @@ export class ElaboraVersamentoService {
     return scritti > 0
   }
 
-  /** `riponi` senza ritardo ne' annullo che interessi al chiamante: 1 se riposto, 0 altrimenti. */
+  /** Rilascio senza aver versato e senza penalita': `IN_VERSAMENTO` -> `DA_VERSARE` con il suo evento. 1 se riposto. */
   private async rilascia(
     tenantId: string,
     p: PacchettoPrenotato,
     ora: Date,
-    evento: { tipo: 'TRANSITORIO' | 'ERRORE'; codice: string } | null,
-    ritardoMs: number | null
+    codice: string
   ): Promise<number> {
-    const r = await this.riponi(
-      tenantId,
-      p,
-      ora,
-      evento,
-      p.tentativi,
-      ritardoMs === null ? null : new Date(ora.getTime() + ritardoMs)
-    )
+    const r = await this.riponi(tenantId, p, ora, { tipo: 'ERRORE', codice }, p.tentativi, null)
     return r === 'RIPOSTO' ? 1 : 0
   }
 
@@ -611,7 +706,7 @@ export class ElaboraVersamentoService {
     tenantId: string,
     p: PacchettoPrenotato,
     ora: Date,
-    evento: { tipo: 'TRANSITORIO' | 'ERRORE'; codice: string } | null,
+    evento: { tipo: 'TRANSITORIO' | 'ERRORE'; codice: string },
     tentativi: number,
     prossimo: Date | null
   ): Promise<'RIPOSTO' | 'ANNULLATO' | 'PERSO'> {
@@ -656,14 +751,14 @@ export class ElaboraVersamentoService {
         UPDATE pacchetti_conservazione
         SET stato = 'DA_VERSARE', prossimo_tentativo_il = ${prossimo}::timestamptz,
             tentativi = ${tentativi}::int,
-            ultimo_errore_codice = COALESCE(${evento?.codice ?? null}, ultimo_errore_codice),
+            ultimo_errore_codice = ${evento.codice},
             versione_riga = versione_riga + 1, updated_at = ${ora}::timestamptz
         WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'IN_VERSAMENTO'`
-      if (evento) {
+      {
         await tx.$executeRaw`
           INSERT INTO eventi_pacchetto_conservazione
-            (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice)
-          VALUES (${tenantId}::uuid, ${p.id}::uuid, ${evento.tipo}, 'IN_VERSAMENTO', 'DA_VERSARE', ${evento.codice})`
+            (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, creato_il)
+          VALUES (${tenantId}::uuid, ${p.id}::uuid, ${evento.tipo}, 'IN_VERSAMENTO', 'DA_VERSARE', ${evento.codice}, clock_timestamp())`
       }
       if (verdetto?.esito !== 'ANNULLA') return 'RIPOSTO'
       await tx.$executeRaw`
@@ -673,9 +768,9 @@ export class ElaboraVersamentoService {
         WHERE id = ${p.id}::uuid AND tenant_id = ${tenantId}::uuid AND stato = 'DA_VERSARE'`
       await tx.$executeRaw`
         INSERT INTO eventi_pacchetto_conservazione
-          (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio)
+          (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio, creato_il)
         VALUES (${tenantId}::uuid, ${p.id}::uuid, 'ANNULLATO', 'DA_VERSARE', 'ANNULLATO', ${verdetto.motivo},
-                'Configurazione cambiata dopo la preparazione: il pacchetto non e stato versato')`
+                'Configurazione cambiata dopo la preparazione: il pacchetto non e stato versato', clock_timestamp())`
       return 'ANNULLATO'
     })
   }

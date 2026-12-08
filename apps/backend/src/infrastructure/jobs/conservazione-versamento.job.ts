@@ -64,6 +64,11 @@ export class ConservazioneVersamentoJob {
 
   private async giro(): Promise<EsitoGiroGlobaleVersamento> {
     const versamenti = versamentiConservazioneAttivi()
+    // Tutte le aziende con una configurazione: servono agli stalli (B6), che non dipendono da modulo e abbonamento.
+    const conConfigurazione = await this.sistema.tenant.findMany({
+      where: escludiPiattaforma({ configurazioneConservazione: { isNot: null } }),
+      select: { id: true },
+    })
     const candidati = await this.sistema.tenant.findMany({
       where: escludiPiattaforma({
         OR: ABBONAMENTO_OPERATIVO_DEL_GRUPPO,
@@ -83,10 +88,25 @@ export class ConservazioneVersamentoJob {
       versati: 0,
       rifiutati: 0,
     }
+    // B6: se il modulo o l'abbonamento sono stati tolti con pacchetti rimasti IN_VERSAMENTO, gli stalli si segnano lo stesso.
+    const attive = new Set(tenants.map(t => t.id))
+    for (const tenant of conConfigurazione) {
+      if (attive.has(tenant.id)) continue
+      try {
+        await this.elabora.segnaStalli(tenant.id, this.orologio())
+      } catch (errore: unknown) {
+        totale.aziendeInErrore++
+        this.logger.error(
+          `Stalli conservazione non segnati per l'azienda ${tenant.id}`,
+          errore instanceof Error ? errore.stack : undefined
+        )
+        segnalaErroreJob('eseguiVersamento', errore, { tenantId: tenant.id })
+      }
+    }
     for (const tenant of tenants) {
       let esito: EsitoGiroVersamento
       try {
-        esito = await this.elabora.giroAzienda(tenant.id, this.orologio(), { versamenti })
+        esito = await this.elabora.giroAzienda(tenant.id, () => this.orologio(), { versamenti })
       } catch (errore: unknown) {
         totale.aziendeInErrore++
         this.logger.error(
