@@ -8,6 +8,8 @@ import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 import { TenantContext } from '../../core/context/tenant-context'
 import { RiconciliaStatoRentriUseCase } from '../../application/rentri/riconcilia-stato-rentri.use-case'
 import { AggiornaCopieRentriUseCase } from '../../application/rentri/aggiorna-copie-rentri.use-case'
+import { SOGLIA_GIRI_DIGITALI_INCOMPLETI } from '../../application/rentri/aggiorna-copie-rentri.avviso'
+import { AggiornaCopieCartaceeRentriUseCase } from '../../application/rentri/aggiorna-copie-cartacee-rentri.use-case'
 import { RentriCredentialResolver } from '../rentri/rentri-credential.resolver'
 import { EsitoGiroRentri } from './esito-giro-rentri'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
@@ -42,7 +44,9 @@ export class RentriRiconciliazioneJob {
     private readonly moduli: ModuliAttiviService,
     // FIR in viaggio P10: aggiorna le copie digitali da confermare. Opzionale: i test e gli script che costruiscono il
     // job a mano non lo passano.
-    @Optional() private readonly aggiornaCopie?: AggiornaCopieRentriUseCase
+    @Optional() private readonly aggiornaCopie?: AggiornaCopieRentriUseCase,
+    // FIR in viaggio P11: stesso giro per le copie cartacee (e stesso avviso agli ADMIN, con i conteggi di entrambe).
+    @Optional() private readonly aggiornaCopieCartacee?: AggiornaCopieCartaceeRentriUseCase
   ) {
     this.logger.setContext(RentriRiconciliazioneJob.name)
   }
@@ -99,7 +103,7 @@ export class RentriRiconciliazioneJob {
           // Il use case apre da se il contesto dell'azienda (TenantContext.run al suo interno)
           const risultato = await this.riconciliaStatoRentri.execute(tenant.id)
           tenantConSuccesso++
-          await this.segnalaCopieDaConfermare(tenant.id)
+          await this.aggiornaCopieEAvvisa(tenant.id)
 
           this.logger.info('Riconciliazione RENTRI completata per il tenant', {
             tenantId: tenant.id,
@@ -142,13 +146,40 @@ export class RentriRiconciliazioneJob {
   }
 
   /**
+   * Copie digitali (P10) e cartacee (P11): i due giri registrano senza avvisare, poi UNA valutazione per azienda con i
+   * conteggi di entrambe (una notifica per azienda e giro). Se un giro e' fallito o parziale non si valuta: i conteggi
+   * non sarebbero affidabili e la firma dell'ultimo avviso resta com'era. Nessuna conferma automatica.
+   */
+  private async aggiornaCopieEAvvisa(tenantId: string): Promise<void> {
+    let digitaliComplete = true
+    let incompletiDiFila = 0
+    if (this.aggiornaCopie) {
+      digitaliComplete = await this.segnalaCopieDaConfermare(tenantId)
+      incompletiDiFila = await this.aggiornaCopie.segnaGiro(tenantId, digitaliComplete)
+    }
+    let cartaceeComplete = true
+    if (this.aggiornaCopieCartacee) {
+      cartaceeComplete = await this.segnalaCopieCartaceeDaConfermare(tenantId)
+    }
+    if (!this.aggiornaCopie && !this.aggiornaCopieCartacee) return
+    if (!cartaceeComplete) return
+    const avvisante = (this.aggiornaCopie ?? this.aggiornaCopieCartacee)!
+    if (digitaliComplete) {
+      await avvisante.avvisa(tenantId)
+    } else if (incompletiDiFila >= SOGLIA_GIRI_DIGITALI_INCOMPLETI) {
+      // L'ente non completa il giro digitale da molte ore: non si lasciano senza avviso anche le cartacee.
+      await avvisante.avvisa(tenantId, { digitaliNonDisponibili: true })
+    }
+  }
+
+  /**
    * Copie digitali del FIR rese disponibili all'azienda (P10): le segnala (log e registro locale) e NON le conferma
    * mai. Best effort e isolato: un errore qui non rende fallito il giro dello stato.
    */
-  private async segnalaCopieDaConfermare(tenantId: string): Promise<void> {
-    if (!this.aggiornaCopie) return
+  private async segnalaCopieDaConfermare(tenantId: string): Promise<boolean> {
+    if (!this.aggiornaCopie) return true
     try {
-      const r = await this.aggiornaCopie.execute(tenantId)
+      const r = await this.aggiornaCopie.execute(tenantId, { avvisa: false })
       if (r.daConfermare.length > 0 || r.confermateDallEnte > 0) {
         this.logger.info('Copie digitali del FIR da confermare', {
           tenantId,
@@ -157,6 +188,7 @@ export class RentriRiconciliazioneJob {
           senzaFirLocale: r.senzaFirLocale.length,
         })
       }
+      return r.completo !== false
     } catch (error: unknown) {
       this.logger.warn(
         'Aggiornamento delle copie digitali RENTRI non riuscito: si riprova al giro dopo',
@@ -165,6 +197,32 @@ export class RentriRiconciliazioneJob {
           errore: error instanceof Error ? error.message : String(error),
         }
       )
+      return false
+    }
+  }
+
+  /**
+   * Copie cartacee del FIR rese disponibili all'azienda (P11): le registra e, con le digitali, alimenta l'avviso agli
+   * ADMIN. Non conferma ne' respinge mai. Best effort e isolato come le digitali.
+   */
+  private async segnalaCopieCartaceeDaConfermare(tenantId: string): Promise<boolean> {
+    if (!this.aggiornaCopieCartacee) return true
+    try {
+      const r = await this.aggiornaCopieCartacee.execute(tenantId, { avvisa: false })
+      if (r.daConfermare.length > 0 || r.confermateDallEnte > 0) {
+        this.logger.info('Copie cartacee del FIR da confermare', {
+          tenantId,
+          daConfermare: r.daConfermare.length,
+          confermateDallEnte: r.confermateDallEnte,
+        })
+      }
+      return r.completo !== false
+    } catch (error: unknown) {
+      this.logger.warn(
+        'Aggiornamento delle copie cartacee RENTRI non riuscito: si riprova al giro dopo',
+        { tenantId, errore: error instanceof Error ? error.message : String(error) }
+      )
+      return false
     }
   }
 }

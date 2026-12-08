@@ -56,6 +56,7 @@ import { RentriNuovoDestinatarioController } from '../../api/rentri/rentri-nuovo
 import { CompletaOperazioneConFirmaUseCase } from './completa-operazione-con-firma.use-case'
 import { GestisciSessioneFirmaRentriUseCase } from './gestisci-sessione-firma-rentri.use-case'
 import { LimiteRitentativiXfirProvider } from './limite-ritentativi-xfir'
+import { VISTA_SENZA_FIR_LOCALE, VistaSenzaFirLocaleProvider } from './aggiorna-copie-rentri.avviso'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { ValidaXfirUseCase } from './valida-xfir.use-case'
 import { ElencaXfirUseCase } from './elenca-xfir.use-case'
@@ -284,6 +285,23 @@ describe('RentriSyncModule (DI wiring)', () => {
     // Il limite dei ritentativi xFIR e' quello su Redis (con ripiego), non la mappa in memoria.
     const archivia = moduleRef.get(ArchiviaXfirAEsitoFinale) as unknown as Record<string, unknown>
     expect(archivia.limite).toBeInstanceOf(LimiteRitentativiXfirProvider)
+
+    // La vista delle copie senza FIR locale e' UNA sola, su Redis: controller, job e use case la condividono.
+    const vista = moduleRef.get(VISTA_SENZA_FIR_LOCALE)
+    expect(vista).toBeInstanceOf(VistaSenzaFirLocaleProvider)
+    const digitali = moduleRef.get(AggiornaCopieRentriUseCase) as unknown as Record<string, unknown>
+    const cartacee = moduleRef.get(AggiornaCopieCartaceeRentriUseCase) as unknown as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(digitali.vista).toBe(vista)
+    expect((digitali.avvisi as unknown as Record<string, unknown>).vista).toBe(vista)
+    expect(cartacee.avvisi.vista).toBe(vista)
+    const controller = moduleRef.get(RentriCopieController) as unknown as Record<string, unknown>
+    expect(controller.aggiornaCopie).toBe(digitali)
+    const job = moduleRef.get(RentriRiconciliazioneJob) as unknown as Record<string, unknown>
+    expect(job.aggiornaCopie).toBe(digitali)
+    expect(job.aggiornaCopieCartacee).toBe(cartacee)
   })
 
   /**

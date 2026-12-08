@@ -950,6 +950,8 @@ model Notification {
   severity NotificationSeverity @default(INFO)
 
   relatedEntityId   String? @map("related_entity_id") @db.Uuid
+  /// ECCEZIONE per il tipo COPIE_RENTRI_DA_GESTIRE: qui sta la firma dei conteggi dell'avviso (`copie-rentri:D.C.S`), usata per non
+  /// riavvisare a conteggi invariati. Nessun altro lettore. Un secondo avviso «a firma di stato» giustifica una colonna dedicata.
   relatedEntityType String? @map("related_entity_type") @db.VarChar(50)
   actionUrl         String? @map("action_url") @db.VarChar(500)
 
@@ -992,6 +994,8 @@ enum NotificationType {
   DESTINATARIO_AUTORIZZAZIONE_IN_SCADENZA
   /// eREGI E0: termine mensile di trasmissione del registro a RENTRI vicino o superato.
   TRASMISSIONE_REGISTRO_IN_SCADENZA
+  /// FIR in viaggio P10/P11: copie RENTRI da confermare o senza FIR locale (una notifica per cambio dei conteggi).
+  COPIE_RENTRI_DA_GESTIRE
 
   @@map("notification_type")
 }

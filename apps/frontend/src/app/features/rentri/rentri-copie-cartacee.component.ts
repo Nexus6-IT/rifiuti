@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
-import { RouterLink } from '@angular/router'
+import { ActivatedRoute, RouterLink } from '@angular/router'
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms'
 import { ButtonModule } from 'primeng/button'
 import { TagModule } from 'primeng/tag'
@@ -8,6 +8,7 @@ import { DialogModule } from 'primeng/dialog'
 import { TableModule } from 'primeng/table'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
+import { RentriCopieDaGestireComponent } from './rentri-copie-da-gestire.component'
 import {
   CopiaCartacea,
   DatiCopiaCartacea,
@@ -51,6 +52,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
     TagModule,
     DialogModule,
     TableModule,
+    RentriCopieDaGestireComponent,
   ],
   template: `
     <div class="page">
@@ -76,7 +78,38 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
         </div>
       </section>
 
-      <ng-container *ngIf="isAutorizzato()">
+      <nav
+        *ngIf="isAutorizzato()"
+        class="cc-schede"
+        role="tablist"
+        aria-label="Sezioni delle copie RENTRI"
+        data-testid="copie-schede"
+      >
+        <button
+          type="button"
+          role="tab"
+          class="p-button p-button-text"
+          [attr.aria-selected]="scheda() === 'cartacee'"
+          (click)="scheda.set('cartacee')"
+          data-testid="scheda-cartacee"
+        >
+          Copie cartacee
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="p-button p-button-text"
+          [attr.aria-selected]="scheda() === 'da-gestire'"
+          (click)="scheda.set('da-gestire')"
+          data-testid="scheda-da-gestire"
+        >
+          Da gestire
+        </button>
+      </nav>
+
+      <app-rentri-copie-da-gestire *ngIf="isAutorizzato() && scheda() === 'da-gestire'" />
+
+      <ng-container *ngIf="isAutorizzato() && scheda() === 'cartacee'">
         <section class="surface-card mb-4" data-testid="copie-cartacee-carica">
           <h2 class="cc-titolo">Carica la copia cartacea</h2>
           <p class="text-secondary">
@@ -432,6 +465,12 @@ export class RentriCopieCartaceeComponent implements OnInit {
   private readonly auth = inject(AuthService)
   private readonly toast = inject(ToastService)
   private readonly fb = inject(FormBuilder)
+  private readonly route = inject(ActivatedRoute)
+
+  /** `?scheda=da-gestire` arriva dalla notifica delle copie da gestire. */
+  readonly scheda = signal<'cartacee' | 'da-gestire'>(
+    this.route.snapshot.queryParamMap.get('scheda') === 'da-gestire' ? 'da-gestire' : 'cartacee'
+  )
 
   readonly copie = signal<CopiaCartacea[]>([])
   readonly loading = signal(false)
