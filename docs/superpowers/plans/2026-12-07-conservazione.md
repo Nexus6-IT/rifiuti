@@ -172,17 +172,23 @@ export const TIPI_DOCUMENTO_CONSERVAZIONE = ['REGISTRO', 'FIR', 'FATTURA'] as co
 export type TipoDocumentoConservazione = (typeof TIPI_DOCUMENTO_CONSERVAZIONE)[number]
 
 export const STATI_PACCHETTO = [
-  'DA_VERSARE', 'IN_VERSAMENTO', 'INCERTO', 'VERSATO', 'CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO',
+  'DA_VERSARE', 'IN_VERSAMENTO', 'INCERTO', 'VERSATO', 'CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO',
 ] as const
 export type StatoPacchetto = (typeof STATI_PACCHETTO)[number]
 
 /** Stati da cui non si esce: si rifà un pacchetto nuovo (versione successiva). */
-export const STATI_TERMINALI: readonly StatoPacchetto[] = ['CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO']
+export const STATI_TERMINALI: readonly StatoPacchetto[] = ['CONSERVATO', 'RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO']
+
+/** Perché un pacchetto DA_VERSARE è stato annullato (D5). Obbligatorio con ANNULLATO, vuoto altrimenti. */
+export const MOTIVI_ANNULLAMENTO = [
+  'CAMBIO_AMBIENTE', 'CAMBIO_CONSERVATORE', 'CAMBIO_ARCHIVIO', 'TIPO_DISATTIVATO', 'MANUALE',
+] as const
+export type MotivoAnnullamento = (typeof MOTIVI_ANNULLAMENTO)[number]
 
 export const TIPI_EVENTO_PACCHETTO = [
   'CREATO', 'PRENOTATO', 'VERSATO', 'TRANSITORIO', 'INCERTO', 'TROVATO', 'NON_TROVATO',
   'RIFIUTATO', 'ERRORE', 'RAPPORTO_RICEVUTO', 'RAPPORTO_NON_CORRISPONDENTE', 'SORGENTE_ALTERATA',
-  'RIPROVATO', 'NOTIFICATO',
+  'RIPROVATO', 'NOTIFICATO', 'ANNULLATO',
 ] as const
 export type TipoEventoPacchetto = (typeof TIPI_EVENTO_PACCHETTO)[number]
 ```
@@ -213,8 +219,8 @@ Quattro tabelle con `tenant_id`, **RLS ENABLE + FORCE**, le due policy standard 
    - `rapporto` BYTEA NULL, `rapporto_sha256` CHAR(64) NULL, `rapporto_tipo_mime`, `rapporto_firmato` BOOLEAN NULL, `preso_in_carico_il`, `rapporto_ricevuto_il`, `rapporto_corrisponde` BOOLEAN NULL.
    - `creato_da` UUID NULL (null = job), `versione_riga`, timestamp.
    - UNIQUE `(tenant_id, chiave_naturale, versione)`.
-   - **Unico parziale**: un solo pacchetto «vivo» per chiave, `UNIQUE (tenant_id, chiave_naturale) WHERE stato NOT IN ('RIFIUTATO','ERRORE_VERSAMENTO')`. Un `CONSERVATO` resta vivo: la stessa chiave non si riversa (le rettifiche del registro stanno nelle esportazioni successive, che hanno chiave propria).
-   - CHECK: `VERSATO`/`CONSERVATO` hanno `id_versamento`; `CONSERVATO` ha `rapporto` e `rapporto_sha256`; `ERRORE_VERSAMENTO`/`RIFIUTATO` hanno `ultimo_errore_codice`.
+   - **Unico parziale**: un solo pacchetto «vivo» per chiave, `UNIQUE (tenant_id, chiave_naturale) WHERE stato NOT IN ('RIFIUTATO','ERRORE_VERSAMENTO','ANNULLATO')`. Un `CONSERVATO` resta vivo: la stessa chiave non si riversa (le rettifiche del registro stanno nelle esportazioni successive, che hanno chiave propria).
+   - CHECK: `VERSATO`/`CONSERVATO` hanno `id_versamento`; `CONSERVATO` ha `rapporto` e `rapporto_sha256`; `ERRORE_VERSAMENTO`/`RIFIUTATO` hanno `ultimo_errore_codice`; `motivo_annullamento` (elenco chiuso `MOTIVI_ANNULLAMENTO`) è obbligatorio con `ANNULLATO` e vuoto con ogni altro stato. Un pacchetto nasce sempre `DA_VERSARE` e senza esiti (trigger BEFORE INSERT).
    - Indici `(tenant_id, stato, prossimo_tentativo_il)` per il job, `(tenant_id, tipo_documento, periodo_da)` per la lista.
    - Trigger di transizione (stessa eccezione dichiarata della 4.5a): rifiuta le transizioni fuori da §4.4 e ogni modifica di `chiave_naturale`, `versione`, `tipo_documento`, `indice`, `indice_sha256`; `rapporto*` si scrivono una volta sola; DELETE negato.
 3. **`documenti_pacchetto_conservazione`** (**solo inserimento**)
@@ -234,6 +240,7 @@ Quattro tabelle con `tenant_id`, **RLS ENABLE + FORCE**, le due policy standard 
 stateDiagram-v2
   [*] --> DA_VERSARE: preparazione (job o «Prepara ora»)
   DA_VERSARE --> IN_VERSAMENTO: job prenota (FOR UPDATE SKIP LOCKED)
+  DA_VERSARE --> ANNULLATO: cambio di configurazione (PUT C4) o ADMIN a mano, con motivo
   IN_VERSAMENTO --> VERSATO: ACCETTATO (id_versamento)
   IN_VERSAMENTO --> DA_VERSARE: TRANSITORIO (backoff, max 5)
   IN_VERSAMENTO --> ERRORE_VERSAMENTO: 5 tentativi superati o SORGENTE_ALTERATA
@@ -245,9 +252,11 @@ stateDiagram-v2
   VERSATO --> RIFIUTATO: stato() RIFIUTATO
   RIFIUTATO --> [*]: «Riprova» = pacchetto nuovo, versione + 1
   ERRORE_VERSAMENTO --> [*]: «Riprova» = pacchetto nuovo, versione + 1
+  ANNULLATO --> [*]: la preparazione crea la versione successiva, che sostituisce l'annullato
   CONSERVATO --> [*]
 ```
 
+- **`ANNULLATO` (D5)**: unica uscita da `DA_VERSARE` oltre alla prenotazione, e solo da lì (un pacchetto già prenotato o versato non si annulla). Terminale, non occupa la chiave naturale. Il pacchetto che lo segue ha la **versione successiva** (pred + 1) con `sostituisce_id` = l'annullato (la v1 non si rifà: resta l'unico `(chiave, versione)` e ogni versione > 1 ha un predecessore); lo crea la preparazione (C5), non «Riprova». Chi lo innesca: **automaticamente** a ogni cambio di configurazione che invalida i pacchetti in attesa (PUT di C4: ambiente → `CAMBIO_AMBIENTE`, conservatore → `CAMBIO_CONSERVATORE`, archivio → `CAMBIO_ARCHIVIO`, tipo tolto da `tipi_attivi` → `TIPO_DISATTIVATO`) nella stessa transazione del PUT; **a mano** solo ADMIN (`MANUALE`). Ogni annullamento scrive l'evento `ANNULLATO` (`codice` = motivo, `utente_id` se manuale). **Escluso dagli avvisi** (C9) e dalla sonda: non è un guasto.
 - **Funzione pura `transizioneAmmessa(da, a)`** con la stessa tabella del trigger. Il test del dominio e quello Postgres usano lo stesso elenco di coppie, scritto una volta nel dominio e copiato nel test Postgres (il trigger SQL non può importare TypeScript).
 - **Rapporto non corrispondente**: se le impronte del rapporto non coincidono con quelle dell'indice (documento mancante, sha diverso, documento in più), il pacchetto va comunque in `CONSERVATO` con `rapporto_corrisponde = false`, evento `RAPPORTO_NON_CORRISPONDENTE` e avviso agli ADMIN. Non si riversa da soli: il conservatore ha preso in carico qualcosa, e decide il responsabile della conservazione.
 - **Backoff**: 1, 5, 15, 60, 240 minuti; al massimo 5 tentativi; `ritentaDopoMs` del conservatore vince se più lungo.
@@ -593,3 +602,6 @@ I pezzi partono con l'opzione consigliata; tra parentesi il pezzo che cambia se 
 1. **Fuori: l'obbligo resta sull'originale cartaceo e la scansione non lo sostituisce (consigliata)**; la UI lo dice nella scheda di configurazione.
 2. Versare la scansione come copia, con un tipo documentale a parte e la dicitura «copia».
 3. Rimandare la scelta al parere del legale.
+
+**D5. Annullare un pacchetto in attesa (decisa da Graziano).** (C1, C4, C5, C9)
+Nuovo stato terminale `ANNULLATO`, raggiunto solo da `DA_VERSARE`, con motivo obbligatorio (`CAMBIO_AMBIENTE`, `CAMBIO_CONSERVATORE`, `CAMBIO_ARCHIVIO`, `TIPO_DISATTIVATO`, `MANUALE`). Scatta in automatico a un cambio di configurazione (PUT di C4) e a mano solo per gli ADMIN; è escluso dagli avvisi e dalla sonda. Libera la chiave naturale: la preparazione (C5) crea la versione successiva con `sostituisce_id` = l'annullato.

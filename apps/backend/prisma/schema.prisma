@@ -170,6 +170,10 @@ model Tenant {
   archiviImportati                ArchivioImportato[]
   righeArchivioImportato          RigaArchivioImportato[]
   documentiArchivioImportato      DocumentoArchivioImportato[]
+  configurazioneConservazione     ConfigurazioneConservazione?
+  pacchettiConservazione          PacchettoConservazione[]
+  documentiPacchettoConservazione DocumentoPacchettoConservazione[]
+  eventiPacchettoConservazione    EventoPacchettoConservazione[]
   // Fase 2 pezzo 10
   ditte                           Ditta[]
   sediDitte                       SedeDitta[]
@@ -5972,4 +5976,174 @@ model DocumentoArchivioImportato {
   @@unique([archivioId, sha256], map: "documenti_archivio_importato_sha256_key")
   @@index([tenantId], map: "documenti_archivio_importato_tenant_id_idx")
   @@map("documenti_archivio_importato")
+}
+
+enum TipoDocumentoConservazione {
+  REGISTRO
+  FIR
+  FATTURA
+
+  @@map("tipo_documento_conservazione")
+}
+
+enum StatoPacchettoConservazione {
+  /// Preparato, in attesa del job.
+  DA_VERSARE
+  /// Prenotato dal job (FOR UPDATE SKIP LOCKED).
+  IN_VERSAMENTO
+  /// Esito del versamento non noto: si cerca presso il conservatore.
+  INCERTO
+  /// Accettato dal conservatore (c'e' `id_versamento`), rapporto non ancora ricevuto.
+  VERSATO
+  /// Rapporto ricevuto. Terminale.
+  CONSERVATO
+  /// Rifiutato dal conservatore. Terminale: «Riprova» = pacchetto nuovo.
+  RIFIUTATO
+  /// Tentativi esauriti o sorgente alterata. Terminale: «Riprova» = pacchetto nuovo.
+  ERRORE_VERSAMENTO
+  /// Annullato prima della prenotazione (cambio di configurazione o a mano). Terminale, libera la chiave.
+  ANNULLATO
+
+  @@map("stato_pacchetto_conservazione")
+}
+
+/// Conservazione a norma (C1): configurazione del conservatore dell'azienda, una per azienda. Le credenziali
+/// stanno cifrate (`iv:tag:ct`) e non escono mai dall'API. CHECK (conservatore/ambiente in elenco chiuso,
+/// `tipi_attivi` sottoinsieme di REGISTRO/FIR/FATTURA, `versamento_attivo` richiede `verificata_il`) solo nella migration.
+model ConfigurazioneConservazione {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String    @unique @map("tenant_id") @db.Uuid
+  conservatore        String    @db.VarChar(20)
+  ambiente            String    @db.VarChar(20)
+  credenzialiCifrate  String    @map("credenziali_cifrate")
+  idArchivio          String    @map("id_archivio") @db.VarChar(200)
+  /// Tipo documento -> classe documentale presso il conservatore.
+  classiDocumentali   Json      @default("{}") @map("classi_documentali")
+  tipiAttivi          String[]  @default([]) @map("tipi_attivi")
+  responsabileNome    String?   @map("responsabile_nome") @db.VarChar(200)
+  responsabileRuolo   String?   @map("responsabile_ruolo") @db.VarChar(200)
+  /// Passi della checklist spuntati, con data e utente.
+  onboarding          Json      @default("{}")
+  versamentoAttivo    Boolean   @default(false) @map("versamento_attivo")
+  /// Documenti prodotti da questa data in poi (D3).
+  dataInizio          DateTime? @map("data_inizio") @db.Date
+  verificataIl        DateTime? @map("verificata_il") @db.Timestamptz(3)
+  ultimoEsitoVerifica String?   @map("ultimo_esito_verifica") @db.VarChar(500)
+  versione            Int       @default(1)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "configurazioni_conservazione_tenant_fkey")
+
+  @@unique([id, tenantId], map: "configurazioni_conservazione_id_tenant_id_key")
+  @@map("configurazioni_conservazione")
+}
+
+/// Conservazione a norma (C1): pacchetto di versamento (PdV), uno per tentativo di versamento di una chiave
+/// naturale. Il unico PARZIALE «un solo pacchetto vivo per chiave», i CHECK di coerenza (stato, id del versamento,
+/// rapporto, errore, impronte) e i trigger (transizioni di stato, immutabilita', scrittura unica del rapporto,
+/// nessun DELETE) stanno solo nella migration: Prisma non li conosce, `migrate diff` resta pulito.
+model PacchettoConservazione {
+  id                    String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId              String                      @map("tenant_id") @db.Uuid
+  tipoDocumento         TipoDocumentoConservazione  @map("tipo_documento")
+  /// `REGISTRO:<esportazione_id>`, `FIR:<fir_id>:<xfir_id>`, `FATTURA:<documento_id>`.
+  chiaveNaturale        String                      @map("chiave_naturale") @db.VarChar(200)
+  versione              Int                         @default(1)
+  /// Pacchetto precedente della stessa chiave (RIFIUTATO o ERRORE_VERSAMENTO).
+  sostituisceId         String?                     @map("sostituisce_id") @db.Uuid
+  conservatore          String                      @db.VarChar(20)
+  ambiente              String                      @db.VarChar(20)
+  idArchivio            String                      @map("id_archivio") @db.VarChar(200)
+  periodoDa             DateTime                    @map("periodo_da") @db.Date
+  periodoA              DateTime                    @map("periodo_a") @db.Date
+  scadenzaVersamento    DateTime?                   @map("scadenza_versamento") @db.Date
+  /// XML dell'indice (serializzazione deterministica).
+  indice                Bytes
+  indiceSha256          String                      @map("indice_sha256") @db.Char(64)
+  numeroDocumenti       Int                         @map("numero_documenti")
+  dimensioneByte        BigInt                      @map("dimensione_byte")
+  stato                 StatoPacchettoConservazione @default(DA_VERSARE)
+  idVersamento          String?                     @map("id_versamento") @db.VarChar(200)
+  tentativi             Int                         @default(0)
+  prossimoTentativoIl   DateTime?                   @map("prossimo_tentativo_il") @db.Timestamptz(3)
+  prenotatoIl           DateTime?                   @map("prenotato_il") @db.Timestamptz(3)
+  ultimoErroreCodice    String?                     @map("ultimo_errore_codice") @db.VarChar(100)
+  /// Troncato a 500, senza dati personali.
+  ultimoErroreMessaggio String?                     @map("ultimo_errore_messaggio") @db.VarChar(500)
+  rapporto              Bytes?
+  rapportoSha256        String?                     @map("rapporto_sha256") @db.Char(64)
+  rapportoTipoMime      String?                     @map("rapporto_tipo_mime") @db.VarChar(100)
+  rapportoFirmato       Boolean?                    @map("rapporto_firmato")
+  presoInCaricoIl       DateTime?                   @map("preso_in_carico_il") @db.Timestamptz(3)
+  rapportoRicevutoIl    DateTime?                   @map("rapporto_ricevuto_il") @db.Timestamptz(3)
+  rapportoCorrisponde   Boolean?                    @map("rapporto_corrisponde")
+  /// Perche' e' ANNULLATO (CHECK nella migration: obbligatorio con quello stato, vuoto altrimenti).
+  motivoAnnullamento    String?                     @map("motivo_annullamento") @db.VarChar(40)
+  /// Null = creato dal job.
+  creatoDa              String?                     @map("creato_da") @db.Uuid
+  /// Versione della riga per il controllo ottimistico (diversa da `versione`, quella del pacchetto).
+  versioneRiga          Int                         @default(1) @map("versione_riga")
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant                            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "pacchetti_conservazione_tenant_fkey")
+  sostituisce PacchettoConservazione?           @relation("SostituzionePacchetto", fields: [sostituisceId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "pacchetti_conservazione_sostituisce_fkey")
+  /// Al massimo uno (unico parziale su `sostituisce_id`); lista perche' Prisma non vede l'unico parziale.
+  sostituiti  PacchettoConservazione[]          @relation("SostituzionePacchetto")
+  documenti   DocumentoPacchettoConservazione[]
+  eventi      EventoPacchettoConservazione[]
+
+  @@unique([id, tenantId], map: "pacchetti_conservazione_id_tenant_id_key")
+  @@unique([tenantId, chiaveNaturale, versione], map: "pacchetti_conservazione_chiave_versione_key")
+  @@index([tenantId, stato, prossimoTentativoIl], map: "pacchetti_conservazione_job_idx")
+  @@index([tenantId, tipoDocumento, periodoDa], map: "pacchetti_conservazione_lista_idx")
+  @@map("pacchetti_conservazione")
+}
+
+/// Conservazione a norma (C1): un documento del pacchetto. SOLO INSERIMENTO. I byte NON si copiano: le sorgenti
+/// sono gia' immutabili, qui restano nome, impronta e riferimento alla sorgente.
+model DocumentoPacchettoConservazione {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  pacchettoId     String   @map("pacchetto_id") @db.Uuid
+  ordine          Int
+  nomeFile        String   @map("nome_file") @db.VarChar(255)
+  tipoMime        String   @map("tipo_mime") @db.VarChar(100)
+  sha256          String   @db.Char(64)
+  dimensione      BigInt
+  metadati        Json     @default("{}")
+  /// `esportazioni_registro_rentri`, `fir_xfir_rentri`, `documenti_fattura` o `notifiche_sdi` (CHECK nella migration).
+  sorgenteTabella String   @map("sorgente_tabella") @db.VarChar(50)
+  sorgenteId      String   @map("sorgente_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant    Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "documenti_pacchetto_conservazione_tenant_fkey")
+  pacchetto PacchettoConservazione @relation(fields: [pacchettoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "documenti_pacchetto_conservazione_pacchetto_fkey")
+
+  @@unique([tenantId, pacchettoId, ordine], map: "documenti_pacchetto_conservazione_ordine_key")
+  @@unique([tenantId, pacchettoId, nomeFile], map: "documenti_pacchetto_conservazione_nome_key")
+  @@index([pacchettoId, tenantId], map: "documenti_pacchetto_conservazione_pacchetto_idx")
+  @@map("documenti_pacchetto_conservazione")
+}
+
+/// Conservazione a norma (C1): cronologia e audit del pacchetto. SOLO INSERIMENTO. `tipo` e' in elenco chiuso
+/// (CHECK nella migration, stessi valori di `TIPI_EVENTO_PACCHETTO`, ANNULLATO compreso).
+model EventoPacchettoConservazione {
+  id          String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String                       @map("tenant_id") @db.Uuid
+  pacchettoId String                       @map("pacchetto_id") @db.Uuid
+  tipo        String                       @db.VarChar(40)
+  statoDa     StatoPacchettoConservazione? @map("stato_da")
+  statoA      StatoPacchettoConservazione? @map("stato_a")
+  codice      String?                      @db.VarChar(100)
+  messaggio   String?                      @db.VarChar(500)
+  utenteId    String?                      @map("utente_id") @db.Uuid
+  creatoIl    DateTime                     @default(now()) @map("creato_il") @db.Timestamptz(3)
+
+  tenant    Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "eventi_pacchetto_conservazione_tenant_fkey")
+  pacchetto PacchettoConservazione @relation(fields: [pacchettoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "eventi_pacchetto_conservazione_pacchetto_fkey")
+
+  @@index([tenantId, pacchettoId, creatoIl], map: "eventi_pacchetto_conservazione_cronologia_idx")
+  @@map("eventi_pacchetto_conservazione")
 }

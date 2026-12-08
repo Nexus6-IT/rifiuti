@@ -15,6 +15,7 @@ export const STATI_PACCHETTO = [
   'CONSERVATO',
   'RIFIUTATO',
   'ERRORE_VERSAMENTO',
+  'ANNULLATO',
 ] as const
 export type StatoPacchetto = (typeof STATI_PACCHETTO)[number]
 
@@ -23,7 +24,21 @@ export const STATI_TERMINALI: readonly StatoPacchetto[] = [
   'CONSERVATO',
   'RIFIUTATO',
   'ERRORE_VERSAMENTO',
+  'ANNULLATO',
 ]
+
+/**
+ * Perché un pacchetto DA_VERSARE è stato annullato (unica uscita da DA_VERSARE oltre alla prenotazione).
+ * Obbligatorio con lo stato ANNULLATO, vuoto altrimenti (CHECK nel database).
+ */
+export const MOTIVI_ANNULLAMENTO = [
+  'CAMBIO_AMBIENTE',
+  'CAMBIO_CONSERVATORE',
+  'CAMBIO_ARCHIVIO',
+  'TIPO_DISATTIVATO',
+  'MANUALE',
+] as const
+export type MotivoAnnullamento = (typeof MOTIVI_ANNULLAMENTO)[number]
 
 export const TIPI_EVENTO_PACCHETTO = [
   'CREATO',
@@ -40,5 +55,6 @@ export const TIPI_EVENTO_PACCHETTO = [
   'SORGENTE_ALTERATA',
   'RIPROVATO',
   'NOTIFICATO',
+  'ANNULLATO',
 ] as const
 export type TipoEventoPacchetto = (typeof TIPI_EVENTO_PACCHETTO)[number]
