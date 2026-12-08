@@ -52,6 +52,7 @@ const FEATURE_CATALOG: { key: FeatureFlag; label: string }[] = [
   { key: 'comunicazioni', label: 'Comunicazioni a consorzi e osservatori' },
   { key: 'campo', label: 'App campo per gli autisti' },
   { key: 'sdi', label: 'Emissione fatture allo SDI' },
+  { key: 'conservazione', label: 'Versamento al conservatore' },
 ]
 
 /** Feature del piano: allineate a `PLAN_FEATURES` del backend (feature-catalog.ts). */

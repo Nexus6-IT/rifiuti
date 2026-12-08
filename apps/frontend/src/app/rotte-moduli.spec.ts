@@ -40,6 +40,9 @@ const MAPPA_MODULI: Record<string, string | string[]> = {
   'clienti/fatturazione': 'contratti',
   'legami/da-collegare': 'contratti',
   'sdi/configurazione': 'sdi',
+  'conservazione/configurazione': 'conservazione',
+  'conservazione/pacchetti': 'conservazione',
+  'conservazione/pacchetti/:id': 'conservazione',
   'contratti-clienti': 'contratti',
   'contratti-clienti/:id/listino': 'contratti',
   fatturazione: 'contratti',
@@ -213,5 +216,12 @@ describe('menu e rotte: ogni voce con feature porta a una rotta protetta dal suo
   it('il test vede davvero le voci di menu (sanità)', () => {
     expect(layout.navMain.filter(v => v.feature).length).toBeGreaterThan(10)
     expect(layout.navImpostazioni.length).toBeGreaterThan(0)
+  })
+})
+
+describe('rotta /conservazione (actionUrl delle notifiche)', () => {
+  it('porta ai pacchetti di conservazione', () => {
+    const r = routes.flatMap(x => [x, ...(x.children ?? [])]).find(x => x.path === 'conservazione')
+    expect(r?.redirectTo).toBe('conservazione/pacchetti')
   })
 })
