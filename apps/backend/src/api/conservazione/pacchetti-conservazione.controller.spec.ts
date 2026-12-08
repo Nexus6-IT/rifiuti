@@ -148,7 +148,7 @@ describe('PacchettiConservazioneController', () => {
     it('lista: filtri e paginazione passano al servizio con l azienda selezionata', async () => {
       await http()
         .get(
-          '/conservazione/pacchetti?tipo=REGISTRO&stato=RIFIUTATO&da=2026-01-01&a=2026-12-31&pagina=2&dimensione=20'
+          '/conservazione/pacchetti?tipo=REGISTRO&stato=RIFIUTATO&ambiente=TEST&da=2026-01-01&a=2026-12-31&pagina=2&dimensione=20'
         )
         .expect(200)
       expect(lettura.lista).toHaveBeenCalledWith(
@@ -156,6 +156,7 @@ describe('PacchettiConservazioneController', () => {
         expect.objectContaining({
           tipo: 'REGISTRO',
           stato: 'RIFIUTATO',
+          ambiente: 'TEST',
           da: '2026-01-01',
           a: '2026-12-31',
           pagina: 2,
@@ -168,6 +169,7 @@ describe('PacchettiConservazioneController', () => {
       for (const q of [
         'tipo=ALTRO',
         'stato=ALTRO',
+        'ambiente=ALTRO',
         'da=ieri',
         'a=2026-1-1',
         'pagina=0',

@@ -536,6 +536,7 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
   - la riconciliazione gira anche con l'interruttore spento; due istanze in parallelo → un solo aggiornamento (UPDATE condizionato sullo stato);
   - job: stesso schema di C6 (Proxy, una query per il modulo, errori isolati).
 - **Fatto quando:** CI verde; con il fake il percorso `DA_VERSARE → CONSERVATO` passa in un test Postgres unico (preparazione, versamento, riconciliazione).
+- **B1 (da C7): uscita da `ERRORE_VERSAMENTO` dopo `SORGENTE_ALTERATA`.** «Riprova» risponde 409 e la chiave resta bloccata (le sorgenti sono immutabili, quindi indica una manomissione). Decisione di prodotto prima dell'accensione: ricostruzione forzata ADMIN con evento, oppure `ANNULLATO` esteso (migration).
 - **Review finale opus:** **sì** (stato legale finale, verifica delle impronte).
 
 ### C9 — Avvisi, notifiche e sonda (onda 4, M)
@@ -560,6 +561,7 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
   - dettaglio: impronte, cronologia, download con il nome file, «Riprova» solo per ADMIN e solo negli stati ammessi;
   - rotte con `data: { modulo: 'conservazione' }`; voce di menu con `feature: 'conservazione'`.
 - **Fatto quando:** Karma verde sui file toccati, build di produzione verde, nessuna dicitura che chiami «conservazione a norma» l'archivio di WasteFlow.
+- **B6 (da C7): la nota di annullamento non deve contenere dati personali** (regola di UI: testo d'aiuto accanto al campo; la nota resta negli eventi del tenant, max 400 caratteri). La UI mostra «bloccato: sorgente alterata», senza «Riprova», per `SORGENTE_ALTERATA`.
 - **Review finale opus:** no.
 
 ### C11 — e2e e runbook (onda 5, S-M)

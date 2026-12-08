@@ -10,7 +10,12 @@ describe('ConservazioneLetturaModule (DI wiring)', () => {
   it('risolve controller e servizi di lettura, Riprova e Annulla con la DI di Nest', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          // Non dipende dall'ambiente della macchina: JWT_SECRET serve solo a costruire il modulo di auth.
+          load: [() => ({ JWT_SECRET: 'test-secret-di-prova-0123456789abcdef0123456789' })],
+        }),
         ConservazioneLetturaModule,
       ],
     })

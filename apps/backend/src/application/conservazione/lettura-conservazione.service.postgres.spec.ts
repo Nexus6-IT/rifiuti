@@ -190,7 +190,7 @@ describe('LetturaConservazioneService — Postgres reale', () => {
     expect(r.totale).toBe(102)
     expect(r.elementi).toHaveLength(100)
     // Il riepilogo e il dettaglio non dipendono dal numero di pacchetti.
-    expect(await conta(() => lettura.riepilogo(s.tenantId))).toBe(2)
+    expect(await conta(() => lettura.riepilogo(s.tenantId))).toBe(3)
   })
 
   it('dettaglio: documenti (senza byte) ed eventi in ordine', async () => {
@@ -302,12 +302,50 @@ describe('LetturaConservazioneService — Postgres reale', () => {
     expect(dopo.prossimaScadenzaRegistro).toBeNull()
   })
 
-  it('B3: un registro ANNULLATO e non ancora sostituito tiene viva la scadenza del riepilogo', async () => {
+  it('R2-M1: RIFIUTATO e ANNULLATO non definiscono la prossima scadenza del registro', async () => {
     const { s, registro } = await scenario()
-    await portaA(registro, 'ANNULLATO')
-    const r = await lettura.riepilogo(s.tenantId)
+    await portaA(registro, 'RIFIUTATO')
+    expect((await lettura.riepilogo(s.tenantId)).prossimaScadenzaRegistro).toBeNull()
+    const altro = await scenario()
+    await portaA(altro.registro, 'ANNULLATO')
+    const r = await lettura.riepilogo(altro.s.tenantId)
     expect(r.perStato.ANNULLATO).toBe(1)
-    expect(r.prossimaScadenzaRegistro?.pacchettoId).toBe(registro)
+    expect(r.prossimaScadenzaRegistro).toBeNull()
+  })
+
+  it('R2-M1: il riepilogo vale solo per l`ambiente corrente della configurazione', async () => {
+    const { s, registro } = await scenario()
+    await portaA(registro, 'RIFIUTATO')
+    expect((await lettura.riepilogo(s.tenantId)).ambiente).toBe('TEST')
+    await owner.$executeRawUnsafe(
+      `UPDATE configurazioni_conservazione SET ambiente = 'PRODUZIONE' WHERE tenant_id = $1::uuid`,
+      s.tenantId
+    )
+    const r = await lettura.riepilogo(s.tenantId)
+    expect(r.ambiente).toBe('PRODUZIONE')
+    expect(r.totale).toBe(0)
+    expect(r.prossimaScadenzaRegistro).toBeNull()
+    // I pacchetti di TEST restano nell'elenco, con il loro ambiente, e si filtrano.
+    const tutti = await lettura.lista(s.tenantId)
+    expect(tutti.totale).toBe(2)
+    expect(tutti.elementi.every(e => e.ambiente === 'TEST')).toBe(true)
+    expect((await lettura.lista(s.tenantId, { ambiente: 'PRODUZIONE' })).totale).toBe(0)
+    expect((await lettura.lista(s.tenantId, { ambiente: 'TEST' })).totale).toBe(2)
+    // Un registro DA_VERSARE nell'ambiente corrente definisce la scadenza.
+    await owner.$executeRawUnsafe(
+      `INSERT INTO pacchetti_conservazione
+         (id, tenant_id, tipo_documento, chiave_naturale, versione, conservatore, ambiente, id_archivio, periodo_da,
+          periodo_a, scadenza_versamento, indice, indice_sha256, numero_documenti, dimensione_byte, updated_at)
+       SELECT gen_random_uuid(), tenant_id, tipo_documento, chiave_naturale, 1, conservatore, 'PRODUZIONE',
+              id_archivio, periodo_da, periodo_a, scadenza_versamento, indice, indice_sha256, numero_documenti,
+              dimensione_byte, now()
+       FROM pacchetti_conservazione WHERE id = $1::uuid`,
+      registro
+    )
+    const dopo = await lettura.riepilogo(s.tenantId)
+    expect(dopo.totale).toBe(1)
+    expect(dopo.perStato.DA_VERSARE).toBe(1)
+    expect(dopo.prossimaScadenzaRegistro).not.toBeNull()
   })
 
   it('RLS: un`altra azienda vede elenco e riepilogo vuoti e non scarica nulla', async () => {

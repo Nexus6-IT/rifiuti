@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client'
 import {
   STATI_PACCHETTO,
   TIPI_DOCUMENTO_CONSERVAZIONE,
+  type AmbienteConservazione,
   type StatoPacchetto,
   type TipoDocumentoConservazione,
 } from '../../domain/conservazione/codici'
@@ -27,6 +28,7 @@ export const DIMENSIONE_PAGINA_MASSIMA = 100
 export interface FiltriPacchetti {
   tipo?: TipoDocumentoConservazione
   stato?: StatoPacchetto
+  ambiente?: AmbienteConservazione
   /** `AAAA-MM-GG`: il periodo del pacchetto finisce non prima di questo giorno. */
   da?: string
   /** `AAAA-MM-GG`: il periodo del pacchetto inizia non dopo questo giorno. */
@@ -38,6 +40,7 @@ export interface FiltriPacchetti {
 /** Riga dell'elenco: nessun byte. */
 export interface PacchettoRiga {
   id: string
+  ambiente: AmbienteConservazione
   tipo: TipoDocumentoConservazione
   chiaveNaturale: string
   versione: number
@@ -91,7 +94,6 @@ export interface EventoPacchettoVista {
 
 export interface PacchettoDettaglio extends PacchettoRiga {
   conservatore: string
-  ambiente: string
   idArchivio: string
   indiceSha256: string
   rapportoSha256: string | null
@@ -109,6 +111,8 @@ export interface FileScaricabile {
 }
 
 export interface RiepilogoConservazione {
+  /** Ambiente corrente della configurazione: i conteggi e la scadenza valgono solo per questo; null senza configurazione. */
+  ambiente: AmbienteConservazione | null
   totale: number
   perStato: Record<StatoPacchetto, number>
   perTipo: Record<TipoDocumentoConservazione, Record<StatoPacchetto, number>>
@@ -118,6 +122,7 @@ export interface RiepilogoConservazione {
 
 interface RigaElenco {
   id: string
+  ambiente: string
   tipo: string
   chiave_naturale: string
   versione: number
@@ -144,7 +149,6 @@ interface RigaElenco {
 
 interface RigaDettaglio extends RigaElenco {
   conservatore: string
-  ambiente: string
   id_archivio: string
   indice_sha256: string
   rapporto_sha256: string | null
@@ -155,7 +159,7 @@ interface RigaDettaglio extends RigaElenco {
 
 /** Colonne comuni a elenco e dettaglio: mai `indice` ne' `rapporto`. */
 const COLONNE_ELENCO = Prisma.sql`
-  p.id::text AS id, p.tipo_documento::text AS tipo, p.chiave_naturale, p.versione,
+  p.id::text AS id, p.ambiente, p.tipo_documento::text AS tipo, p.chiave_naturale, p.versione,
   p.sostituisce_id::text AS sostituisce_id, p.periodo_da::text AS periodo_da, p.periodo_a::text AS periodo_a,
   p.scadenza_versamento::text AS scadenza_versamento, p.stato::text AS stato, p.motivo_annullamento,
   p.numero_documenti, p.dimensione_byte::text AS dimensione_byte, p.tentativi, p.prossimo_tentativo_il,
@@ -166,6 +170,7 @@ const COLONNE_ELENCO = Prisma.sql`
 function riga(r: RigaElenco): PacchettoRiga {
   return {
     id: r.id,
+    ambiente: r.ambiente as AmbienteConservazione,
     tipo: r.tipo as TipoDocumentoConservazione,
     chiaveNaturale: r.chiave_naturale,
     versione: r.versione,
@@ -245,6 +250,7 @@ export class LetturaConservazioneService {
     )
     const condizioni: Prisma.Sql[] = [Prisma.sql`p.tenant_id = ${tenantId}::uuid`]
     if (filtri.tipo) condizioni.push(Prisma.sql`p.tipo_documento::text = ${filtri.tipo}`)
+    if (filtri.ambiente) condizioni.push(Prisma.sql`p.ambiente = ${filtri.ambiente}`)
     if (filtri.stato) condizioni.push(Prisma.sql`p.stato::text = ${filtri.stato}`)
     if (filtri.da) condizioni.push(Prisma.sql`p.periodo_a >= ${filtri.da}::date`)
     if (filtri.a) condizioni.push(Prisma.sql`p.periodo_da <= ${filtri.a}::date`)
@@ -273,7 +279,7 @@ export class LetturaConservazioneService {
   async dettaglio(tenantId: string, id: string): Promise<PacchettoDettaglio> {
     return await nelContestoTenant(tenantId, async () => {
       const [p] = await this.prisma.$queryRaw<RigaDettaglio[]>`
-        SELECT ${COLONNE_ELENCO}, p.conservatore, p.ambiente, p.id_archivio, p.indice_sha256,
+        SELECT ${COLONNE_ELENCO}, p.conservatore, p.id_archivio, p.indice_sha256,
                p.rapporto_sha256, p.rapporto_tipo_mime, p.rapporto_firmato, p.creato_da::text AS creato_da
         FROM pacchetti_conservazione p
         WHERE p.tenant_id = ${tenantId}::uuid AND p.id = ${id}::uuid`
@@ -312,7 +318,6 @@ export class LetturaConservazioneService {
       return {
         ...riga(p),
         conservatore: p.conservatore,
-        ambiente: p.ambiente,
         idArchivio: p.id_archivio,
         indiceSha256: p.indice_sha256,
         rapportoSha256: p.rapporto_sha256,
@@ -403,34 +408,43 @@ export class LetturaConservazioneService {
     })
   }
 
-  /** Conteggi per stato e per tipo e la prossima scadenza del registro. */
+  /**
+   * Conteggi per stato e tipo e prossima scadenza del registro, SOLO per l'ambiente corrente della configurazione
+   * (R2-M1: i pacchetti di un altro ambiente non sono la situazione di oggi). La scadenza e' quella del registro
+   * ancora in corso (DA_VERSARE, IN_VERSAMENTO, INCERTO) e senza versione successiva: un RIFIUTATO, un in errore o un
+   * ANNULLATO non definiscono la prossima scadenza.
+   */
   async riepilogo(tenantId: string): Promise<RiepilogoConservazione> {
     return await nelContestoTenant(tenantId, async () => {
-      const conteggi = await this.prisma.$queryRaw<{ tipo: string; stato: string; n: number }[]>`
-        SELECT tipo_documento::text AS tipo, stato::text AS stato, count(*)::int AS n
-        FROM pacchetti_conservazione
-        WHERE tenant_id = ${tenantId}::uuid
-        GROUP BY 1, 2`
-      // Registro ancora da versare o da rifare (non versato; un ANNULLATO conta finche' non e' sostituito: l'obbligo
-      // di legge resta) e senza una versione successiva.
-      const [scadenza] = await this.prisma.$queryRaw<
-        { id: string; chiave_naturale: string; scadenza: string }[]
-      >`
-        SELECT p.id::text AS id, p.chiave_naturale, p.scadenza_versamento::text AS scadenza
-        FROM pacchetti_conservazione p
-        WHERE p.tenant_id = ${tenantId}::uuid AND p.tipo_documento = 'REGISTRO'
-          AND p.scadenza_versamento IS NOT NULL
-          AND p.stato::text NOT IN ('VERSATO', 'CONSERVATO')
-          AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
-                          WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)
-        ORDER BY p.scadenza_versamento, p.id
-        LIMIT 1`
+      const [config] = await this.prisma.$queryRaw<{ ambiente: string }[]>`
+        SELECT ambiente FROM configurazioni_conservazione WHERE tenant_id = ${tenantId}::uuid`
+      const ambiente = (config?.ambiente ?? null) as AmbienteConservazione | null
       const vuotoStati = () =>
         Object.fromEntries(STATI_PACCHETTO.map(s => [s, 0])) as Record<StatoPacchetto, number>
       const perStato = vuotoStati()
       const perTipo = Object.fromEntries(
         TIPI_DOCUMENTO_CONSERVAZIONE.map(t => [t, vuotoStati()])
       ) as Record<TipoDocumentoConservazione, Record<StatoPacchetto, number>>
+      if (ambiente === null) {
+        return { ambiente, totale: 0, perStato, perTipo, prossimaScadenzaRegistro: null }
+      }
+      const conteggi = await this.prisma.$queryRaw<{ tipo: string; stato: string; n: number }[]>`
+        SELECT tipo_documento::text AS tipo, stato::text AS stato, count(*)::int AS n
+        FROM pacchetti_conservazione
+        WHERE tenant_id = ${tenantId}::uuid AND ambiente = ${ambiente}
+        GROUP BY 1, 2`
+      const [scadenza] = await this.prisma.$queryRaw<
+        { id: string; chiave_naturale: string; scadenza: string }[]
+      >`
+        SELECT p.id::text AS id, p.chiave_naturale, p.scadenza_versamento::text AS scadenza
+        FROM pacchetti_conservazione p
+        WHERE p.tenant_id = ${tenantId}::uuid AND p.ambiente = ${ambiente} AND p.tipo_documento = 'REGISTRO'
+          AND p.scadenza_versamento IS NOT NULL
+          AND p.stato::text IN ('DA_VERSARE', 'IN_VERSAMENTO', 'INCERTO')
+          AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
+                          WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)
+        ORDER BY p.scadenza_versamento, p.id
+        LIMIT 1`
       let totale = 0
       for (const c of conteggi) {
         perStato[c.stato as StatoPacchetto] += c.n
@@ -438,6 +452,7 @@ export class LetturaConservazioneService {
         totale += c.n
       }
       return {
+        ambiente,
         totale,
         perStato,
         perTipo,

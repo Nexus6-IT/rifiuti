@@ -59,6 +59,9 @@ export interface PacchettoAnnullato {
   motivoAnnullamento: 'MANUALE'
 }
 
+/** `elenca` scorre l'intera azienda: tetto della transazione come la preparazione (C5), il lock timeout resta di 10 s. */
+const OPZIONI_TRANSAZIONE_RIPROVA = { timeout: 120_000, maxWait: 5_000 } as const
+
 const STATI_RIPROVABILI: readonly StatoPacchetto[] = ['RIFIUTATO', 'ERRORE_VERSAMENTO']
 
 interface RigaPacchetto {
@@ -246,7 +249,7 @@ export class RiprovaPacchettoService {
             stato: 'DA_VERSARE' as const,
             sostituisceId: vecchio.id,
           }
-        }, OPZIONI_TRANSAZIONE_SCRITTURA)
+        }, OPZIONI_TRANSAZIONE_RIPROVA)
         .catch(errore => this.traduci(errore))
     )
   }

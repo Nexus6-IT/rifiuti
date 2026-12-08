@@ -5,7 +5,11 @@
  */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator'
-import { STATI_PACCHETTO, TIPI_DOCUMENTO_CONSERVAZIONE } from '../../../domain/conservazione/codici'
+import {
+  AMBIENTI_CONSERVAZIONE,
+  STATI_PACCHETTO,
+  TIPI_DOCUMENTO_CONSERVAZIONE,
+} from '../../../domain/conservazione/codici'
 import { PaginaQueryDto } from '../../fatturazione/dto/lista-elaborazioni.dto'
 
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -26,6 +30,11 @@ export class ListaPacchettiQueryDto extends PaginaQueryDto {
   @IsOptional()
   @IsIn(STATI_PACCHETTO as unknown as string[])
   stato?: (typeof STATI_PACCHETTO)[number]
+
+  @ApiPropertyOptional({ enum: AMBIENTI_CONSERVAZIONE as unknown as string[] })
+  @IsOptional()
+  @IsIn(AMBIENTI_CONSERVAZIONE as unknown as string[])
+  ambiente?: (typeof AMBIENTI_CONSERVAZIONE)[number]
 
   @ApiPropertyOptional({ example: '2026-01-01', description: 'Periodo del pacchetto: fine >= da' })
   @IsOptional()
