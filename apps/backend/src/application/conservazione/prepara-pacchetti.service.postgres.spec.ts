@@ -412,6 +412,34 @@ describe('PreparaPacchettiService — Postgres reale', () => {
       expect(await pacchetti(s.tenantId)).toHaveLength(2)
     })
 
+    it('P1: un pacchetto CONSERVATO in TEST non blocca la preparazione in PRODUZIONE (e viceversa)', async () => {
+      const { s, p } = await conUnPacchetto()
+      await portaA(p.id, 'CONSERVATO')
+      const ambienti = () =>
+        owner.$queryRawUnsafe<{ ambiente: string; versione: number; stato: string }[]>(
+          `SELECT ambiente, versione, stato::text FROM pacchetti_conservazione
+            WHERE tenant_id = $1::uuid ORDER BY ambiente DESC, versione`,
+          s.tenantId
+        )
+      const passaA = (ambiente: string) =>
+        owner.$executeRawUnsafe(
+          `UPDATE configurazioni_conservazione SET ambiente = $2 WHERE tenant_id = $1::uuid`,
+          s.tenantId,
+          ambiente
+        )
+      await passaA('PRODUZIONE')
+      expect(await prepara(s.tenantId)).toMatchObject({ creati: 1 })
+      expect(await ambienti()).toEqual([
+        { ambiente: 'TEST', versione: 1, stato: 'CONSERVATO' },
+        { ambiente: 'PRODUZIONE', versione: 1, stato: 'DA_VERSARE' },
+      ])
+      // Ripreparando in PRODUZIONE non si ripete; tornando a TEST il CONSERVATO di TEST resta tale.
+      expect(await prepara(s.tenantId)).toMatchObject({ creati: 0, saltati: { GIA_PREPARATO: 1 } })
+      await passaA('TEST')
+      expect(await prepara(s.tenantId)).toMatchObject({ creati: 0, saltati: { GIA_PREPARATO: 1 } })
+      expect(await ambienti()).toHaveLength(2)
+    })
+
     it('due ANNULLATO di fila: versione 3 che sostituisce la 2', async () => {
       const { s, p } = await conUnPacchetto()
       await portaA(p.id, 'ANNULLATO')

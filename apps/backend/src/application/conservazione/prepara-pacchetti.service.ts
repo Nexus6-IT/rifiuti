@@ -101,7 +101,8 @@ export type DecisioneVersione =
   | { azione: 'SALTA'; motivo: 'GIA_PREPARATO' | 'DA_RIPROVARE' }
 
 /**
- * Che cosa fa la preparazione davanti ai pacchetti gia' presenti per una chiave (§4.4, vincolo C5):
+ * Che cosa fa la preparazione davanti ai pacchetti gia' presenti per una chiave NELL'AMBIENTE della configurazione
+ * (i pacchetti dell'altro ambiente non contano: TEST non blocca PRODUZIONE e viceversa) (§4.4, vincolo C5):
  * - nessun pacchetto: crea la versione 1;
  * - l'ultimo e' `ANNULLATO`: crea la versione successiva, che lo sostituisce;
  * - l'ultimo e' `RIFIUTATO` o `ERRORE_VERSAMENTO`: NON crea nulla, la nuova versione nasce solo da «Riprova» (C7).
@@ -275,6 +276,7 @@ export class PreparaPacchettiService {
       const esistenti = await this.leggiEsistenti(
         tx,
         tenantId,
+        config.ambiente,
         candidati.map(c => c.chiave)
       )
       const nuovi: { rif: RiferimentoSorgente; versione: number; sostituisceId: string | null }[] =
@@ -298,6 +300,7 @@ export class PreparaPacchettiService {
         tx,
         tenantId,
         tipo,
+        config.ambiente,
         scelti.flatMap(s => (s.rif.prefissoCorrelati ? [s.rif.prefissoCorrelati] : []))
       )
       const perChiave = new Map(scelti.map(s => [s.rif.chiave, s]))
@@ -344,12 +347,14 @@ export class PreparaPacchettiService {
   private async leggiEsistenti(
     tx: Tx,
     tenantId: string,
+    ambiente: AmbienteConservazione,
     chiavi: readonly string[]
   ): Promise<Map<string, PacchettoEsistente[]>> {
     const righe = await tx.$queryRaw<RigaPacchetto[]>`
       SELECT p.id::text AS id, p.chiave_naturale, p.versione, p.stato::text AS stato, p.created_at
       FROM pacchetti_conservazione p
-      WHERE p.tenant_id = ${tenantId}::uuid AND p.chiave_naturale = ANY(${[...chiavi]}::text[])`
+      WHERE p.tenant_id = ${tenantId}::uuid AND p.ambiente = ${ambiente}
+        AND p.chiave_naturale = ANY(${[...chiavi]}::text[])`
     const perChiave = new Map<string, PacchettoEsistente[]>()
     for (const r of righe) {
       const lista = perChiave.get(r.chiave_naturale) ?? []
@@ -364,13 +369,14 @@ export class PreparaPacchettiService {
     tx: Tx,
     tenantId: string,
     tipo: TipoDocumentoConservazione,
+    ambiente: AmbienteConservazione,
     prefissi: readonly string[]
   ): Promise<RigaPacchetto[]> {
     if (prefissi.length === 0) return []
     return await tx.$queryRaw<RigaPacchetto[]>`
       SELECT p.id::text AS id, p.chiave_naturale, p.versione, p.stato::text AS stato, p.created_at
       FROM pacchetti_conservazione p
-      WHERE p.tenant_id = ${tenantId}::uuid AND p.tipo_documento::text = ${tipo}
+      WHERE p.tenant_id = ${tenantId}::uuid AND p.tipo_documento::text = ${tipo} AND p.ambiente = ${ambiente}
         AND EXISTS (SELECT 1 FROM unnest(${[...new Set(prefissi)]}::text[]) AS pre(v)
                     WHERE left(p.chiave_naturale, length(pre.v)) = pre.v)`
   }

@@ -6053,6 +6053,7 @@ model PacchettoConservazione {
   /// Pacchetto precedente della stessa chiave (RIFIUTATO o ERRORE_VERSAMENTO).
   sostituisceId         String?                     @map("sostituisce_id") @db.Uuid
   conservatore          String                      @db.VarChar(20)
+  /// Parte dell'identita': la chiave naturale e la catena di versioni valgono dentro un ambiente (TEST/PRODUZIONE).
   ambiente              String                      @db.VarChar(20)
   idArchivio            String                      @map("id_archivio") @db.VarChar(200)
   periodoDa             DateTime                    @map("periodo_da") @db.Date
@@ -6095,7 +6096,7 @@ model PacchettoConservazione {
   eventi      EventoPacchettoConservazione[]
 
   @@unique([id, tenantId], map: "pacchetti_conservazione_id_tenant_id_key")
-  @@unique([tenantId, chiaveNaturale, versione], map: "pacchetti_conservazione_chiave_versione_key")
+  @@unique([tenantId, ambiente, chiaveNaturale, versione], map: "pacchetti_conservazione_chiave_versione_key")
   @@index([tenantId, stato, prossimoTentativoIl], map: "pacchetti_conservazione_job_idx")
   @@index([tenantId, tipoDocumento, periodoDa], map: "pacchetti_conservazione_lista_idx")
   @@map("pacchetti_conservazione")
