@@ -269,13 +269,11 @@ export class SpidReauthModalComponent implements OnInit {
     // Store pending operation in sessionStorage for retrieval after SPID redirect
     if (this.pendingOperation) {
       sessionStorage.setItem('pendingOperation', 'retry')
-      sessionStorage.setItem('returnUrl', window.location.pathname)
     }
 
     // Redirect to SPID authentication endpoint
     // The backend will handle the SPID flow and redirect back
-    window.location.href =
-      '/api/v1/auth/spid/login?returnUrl=' + encodeURIComponent(window.location.pathname)
+    window.location.href = '/api/v1/auth/spid/login'
   }
 
   /**

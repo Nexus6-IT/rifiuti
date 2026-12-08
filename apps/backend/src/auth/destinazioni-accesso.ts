@@ -1,9 +1,11 @@
 /**
  * Destinazioni ammesse per il ritorno del login SPID/CIE (RelayState SAML).
  *
- * Elenco CHIUSO di chiavi: il valore ricevuto dal browser non e' mai un URL ne' un percorso, e'
- * solo la chiave di questa tabella. Qualunque altro valore (assente, sconosciuto, URL, oggetto)
- * cade sul percorso predefinito del frontend d'ufficio: nessun open redirect possibile.
+ * Canale di accesso: elenco CHIUSO di chiavi (qui sotto). Il valore ricevuto dal browser non e'
+ * mai usato come URL: o e' la chiave di questa tabella, o (RelayState «ritorno.<base64url>») un
+ * percorso interno all'app che `percorsoRitornoValido` rivalida e che il callback mette solo nel
+ * fragment, sempre sull'origine `FRONTEND_URL`. Qualunque altro valore cade sul percorso
+ * predefinito: nessun open redirect possibile.
  */
 export interface DestinazioneAccesso {
   /** Percorso sull'origine del frontend (`FRONTEND_URL`), a cui si aggiunge il fragment coi token. */

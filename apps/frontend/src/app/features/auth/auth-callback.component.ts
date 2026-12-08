@@ -128,7 +128,8 @@ export class AuthCallbackComponent implements OnInit {
       next: () => {
         // Pulisce il fragment (token) dall'URL e va alla pagina richiesta (o alla dashboard)
         history.replaceState(null, '', window.location.pathname)
-        this.router.navigate([destinazione])
+        // navigateByUrl: con navigate([...]) «?» e «#» finirebbero codificati nel segmento.
+        this.router.navigateByUrl(destinazione)
       },
       error: () => {
         this.message = 'Accesso non riuscito. Reindirizzamento…'
