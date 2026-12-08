@@ -58,6 +58,17 @@ describe('NotificationsPageComponent (stile)', () => {
 
   afterEach(() => http.verify())
 
+  it("i tipi della conservazione hanno un'icona propria (non il campanello)", async () => {
+    const el = await monta([
+      { ...notifica('a', false, 5), type: 'CONSERVAZIONE_VERSAMENTO_FALLITO' },
+      { ...notifica('b', false, 5), type: 'CONSERVAZIONE_IN_SCADENZA' },
+    ])
+    const icone = Array.from(
+      el.querySelectorAll<HTMLElement>('[data-testid="notifica"] .notification-icon i')
+    ).map(i => i.className)
+    expect(icone).toEqual(['pi pi-exclamation-triangle', 'pi pi-clock'])
+  })
+
   it('ha un solo h1 («Notifiche»)', async () => {
     const el = await monta([notifica('a', false, 5)])
     expect(el.querySelectorAll('h1').length).toBe(1)
