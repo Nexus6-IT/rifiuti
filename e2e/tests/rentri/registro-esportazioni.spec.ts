@@ -3,6 +3,11 @@ import { loginAndSaveState, skipReason } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl, getRentriFakeUrl } from '../../utils/env'
 import { giornoItaliano } from '../../utils/legami-api'
 import { attendiAbilitato, cliccaEAttendi } from '../../utils/attese'
+import { attendiMovimentoTrasmesso, filtraPerSede } from '../../utils/registro-sede'
+import {
+  concludiUltimaValidazioneRegistro,
+  ultimaTransazioneRegistro,
+} from '../../utils/rentri-fake'
 
 /**
  * eREGI E7 — esportazione XML firmata del registro, sulla fake.
@@ -42,9 +47,13 @@ async function fakeViva(request: APIRequestContext): Promise<boolean> {
     .catch(() => false)
 }
 
-/** Numero di `Reference` XMLDSig del file: il primo punta all'eREGI, gli altri ai file precedenti. */
+/**
+ * Numero di riferimenti della catena nel file: `reg:Ref` dentro `RiferimentiPrecedenti` (il primo e' il digest
+ * dell'eREGI, gli altri quelli delle esportazioni precedenti). NON sono le `Reference` della firma XMLDSig: quelle
+ * restano due in ogni file (l'eREGI e il documento).
+ */
 function contaReference(xml: string): number {
-  return (xml.match(/<(?:\w+:)?Reference[\s>]/g) ?? []).length
+  return (xml.match(/<(?:\w+:)?Ref\s/g) ?? []).length
 }
 
 test.describe('RENTRI — esportazione XML del registro (sulla fake)', () => {
@@ -96,50 +105,39 @@ test.describe('RENTRI — esportazione XML del registro (sulla fake)', () => {
       data: {
         type: 'CARICO',
         movementDate: giornoItaliano(),
-        causale: 'DT',
+        causale: 'PRODUZIONE_INTERNA',
         cerCode: '20 03 01',
         quantity: 10,
+        wastePhysicalState: 'Solido',
         registroId: registro!.registroId,
       },
     })
-    test.skip(!crea.ok(), `Carico DT non registrabile in questo tenant (${crea.status()}).`)
+    test.skip(!crea.ok(), `Carico non registrabile in questo tenant (${crea.status()}).`)
     const movimentoId = (await crea.json()).id as string
 
     // 1. Trasmissione dalla UI; la fake conferma dal canale di controllo.
     await page.goto('/registro')
+    // Con piu' sedi la selezione delle righe vale solo con la sede filtrata.
+    await filtraPerSede(page, registro!.numIscrSito)
     const sel = page.getByTestId(`registro-rentri-sel-${movimentoId}`)
     await expect(sel).toBeVisible({ timeout: 15_000 })
     await sel.click()
+    // Le transazioni di una spec precedente restano sulla fake: si parte da quella di prima e si attende la nuova.
+    const transazionePrima = await ultimaTransazioneRegistro(request, identificativo)
     await page.getByTestId('rentri-trasmetti').click()
     await page.getByTestId('rentri-conferma-si').click()
     await expect
-      .poll(
-        async () => {
-          const r = await request.get(
-            `${fake}/__controllo/dati-registri/ultima-transazione/${identificativo}`,
-            { failOnStatusCode: false }
-          )
-          return r.ok() ? ((await r.json()).transazione_id as string) : null
-        },
-        { timeout: 30_000, message: 'La fake non ha ricevuto alcuna transazione Movimenti' }
-      )
-      .not.toBeNull()
-    const ultima = await request.get(
-      `${fake}/__controllo/dati-registri/ultima-transazione/${identificativo}`
-    )
+      .poll(() => ultimaTransazioneRegistro(request, identificativo), {
+        timeout: 30_000,
+        message: 'La fake non ha ricevuto alcuna nuova transazione Movimenti',
+      })
+      .not.toBe(transazionePrima)
+    const transazioneId = await ultimaTransazioneRegistro(request, identificativo)
     const completa = await request.post(`${fake}/__controllo/dati-registri/completa-transazione`, {
-      data: {
-        transazione_id: (await ultima.json()).transazione_id,
-        errore: false,
-        validazione: [],
-      },
+      data: { transazione_id: transazioneId, errore: false, validazione: [] },
     })
     expect(completa.ok()).toBeTruthy()
-    const verifica = page.getByTestId(`rentri-verifica-${movimentoId}`)
-    if (await verifica.isVisible().catch(() => false)) await verifica.click()
-    await expect(page.getByTestId(`rentri-stato-${movimentoId}`)).toHaveText(/Trasmessa/, {
-      timeout: 90_000,
-    })
+    await attendiMovimentoTrasmesso(page, movimentoId, registro!.numIscrSito)
 
     // 2. Esportazione dal pannello. Se il tenant ne ha già (run precedenti) ci si limita ad
     // aggiungere: il confronto è sul NUMERO di righe prima e dopo.
@@ -159,16 +157,25 @@ test.describe('RENTRI — esportazione XML del registro (sulla fake)', () => {
     const nuova = righe.first()
     const idPrima = (await nuova.getAttribute('data-testid'))!.replace('rentri-esp-riga-', '')
 
-    // 3. Validazione: la fake risponde; se l'esito non è ancora arrivato si riprova dalla UI.
+    // 3. Validazione: la fake tiene la transazione di `POST .../valida` in elaborazione finche' non la conclude il test
+    // (come per i movimenti: l'esito e' una decisione del test). Si conclude, poi, se l'esito non e' ancora arrivato,
+    // si riprova dalla UI.
     const stato = page.getByTestId(`rentri-esp-stato-${idPrima}`)
     await expect
       .poll(
         async () => {
           const testo = (await stato.textContent())?.trim() ?? ''
           if (/Validata/.test(testo) || /Rifiutata/.test(testo)) return testo
+          await concludiUltimaValidazioneRegistro(request, identificativo)
           const rivalida = page.getByTestId(`rentri-esp-rivalida-${idPrima}`)
-          if (await rivalida.isVisible().catch(() => false)) {
-            await rivalida.locator('button').click()
+          // Il pulsante e' disattivo finche' una validazione e' in corso: si preme solo quando e' attivo.
+          if (
+            await rivalida
+              .locator('button')
+              .isEnabled()
+              .catch(() => false)
+          ) {
+            await rivalida.locator('button').click({ timeout: 5_000 })
           }
           return testo
         },
@@ -195,9 +202,10 @@ test.describe('RENTRI — esportazione XML del registro (sulla fake)', () => {
       data: {
         motivo: 'Quantità errata in fase di registrazione',
         movementDate: giornoItaliano(),
-        causale: 'DT',
+        causale: 'PRODUZIONE_INTERNA',
         cerCode: '20 03 01',
         quantity: 12,
+        wastePhysicalState: 'Solido',
         unit: 'KG',
       },
     })

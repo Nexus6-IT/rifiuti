@@ -212,6 +212,16 @@ export function registraRotteDatiRegistri(app: FastifyInstance): void {
     }
   )
 
+  // Come `ultima-transazione`, ma per la transazione di validazione di un'esportazione (`POST .../valida`).
+  app.get<{ Params: { identificativo: string } }>(
+    '/__controllo/dati-registri/ultima-validazione/:identificativo',
+    async (richiesta, risposta) => {
+      const id = registri.ultimaTransazioneValidazioneDi(richiesta.params.identificativo)
+      if (!id) return inviaProblemDetails(risposta, 404, { title: 'Nessuna validazione' })
+      return { transazione_id: id }
+    }
+  )
+
   app.post('/__controllo/dati-registri/azzera', async () => {
     registri.azzera()
     return { azzerato: true }

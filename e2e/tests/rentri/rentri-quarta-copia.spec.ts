@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
-import { getConRetry } from '../../utils/rentri-dati'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -36,13 +36,18 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 
 async function trovaFir(
   page: import('@playwright/test').Page,
-  filtro: (c: Copie) => boolean
+  filtro: (c: Copie) => boolean,
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
   const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
+  for (const fir of firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )) {
     const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/copie`, {
       headers: bearer,
     })
@@ -64,7 +69,7 @@ test.describe('RENTRI — quarta copia digitale (FIR in viaggio)', () => {
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFir(page, c => c.puoRestituire)
+    const fir = await trovaFir(page, c => c.puoRestituire, 'restituzioneCopia')
     test.skip(
       !fir,
       'Nessun FIR chiuso di cui questa azienda sia destinataria senza copia restituita.'

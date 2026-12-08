@@ -23,15 +23,32 @@ import { devLoginTokens } from '../utils/api-client'
 import { clientDbLocale, MOTIVO_DB_NON_LOCALE } from '../utils/azienda-di-test'
 import { partitaIvaCasualeValida } from '../utils/partita-iva'
 import {
-  STATO_INIZIALE_FAKE,
+  AZIENDA_DESTINATARIO,
+  AZIENDA_TRASPORTATORE,
+  CER_PERICOLOSO,
   FIR_PREPARATI,
-  numeroFirPreparato as numeroFir,
+  FORMULARI_DA_AGGANCIARE,
   QUANTI_FORMULARI,
+  STATO_INIZIALE_FAKE,
+  numeroFirPreparato as numeroFir,
 } from '../utils/rentri-dati'
 import { getApiUrl, getDevLoginSeedEmail, getRentriFakeUrl, isProductionTarget } from '../utils/env'
 
 const PARTITA_IVA_SEED = '12345678901'
+/**
+ * Codice fiscale dell'azienda di prova per RENTRI. Diverso dalla partita IVA del seed (cifra di controllo errata, quindi
+ * non registrabile in anagrafica): serve una partita IVA valida perche' le azioni di chi ha in carico il rifiuto
+ * (annotazione, trasbordi, sosta tecnica, restituzione della copia) confrontano il codice fiscale dell'azienda con i
+ * trasportatori e il destinatario del FIR locale, che stanno in anagrafica.
+ */
+const CF_AZIENDA = '12345678903'
+/**
+ * Unita' locali dell'azienda di prova, nel formato che il backend accetta. La prima e' la sede principale (e quella dei
+ * formulari); la seconda serve alle spec che collegano un registro nuovo. La fake le conosce SOLO dopo
+ * `POST /__controllo/sito` (la sua fixture ha altri numeri), cioe' dopo il passo 3b sotto.
+ */
 const NUM_ISCR_SITO = 'OP1234ABC000001-AB0001'
+const NUM_ISCR_SITO_SECONDO = 'OP1234ABC000002-AB0002'
 /** 9 caratteri, come vuole `/__controllo/ca-rentri/credenziali`. */
 const CREDENTIALS_ID_AZIENDA = 'E2EAZIEN1'
 const CLIENT_ID_OPERATORE = 'operatore-test'
@@ -47,22 +64,31 @@ async function chiama(
   url: string,
   opzioni: { token?: string; corpo?: unknown } = {}
 ): Promise<{ stato: number; testo: string; json: unknown }> {
-  const risposta = await fetch(url, {
-    method: metodo,
-    headers: {
-      'content-type': 'application/json',
-      ...(opzioni.token ? { Authorization: `Bearer ${opzioni.token}` } : {}),
-    },
-    body: opzioni.corpo === undefined ? undefined : JSON.stringify(opzioni.corpo),
-  })
-  const testo = await risposta.text()
-  let json: unknown = null
-  try {
-    json = testo ? JSON.parse(testo) : null
-  } catch {
-    json = null
+  // Il limitatore globale del backend (100 richieste al minuto per IP, o per utente dopo il gruppo D) risponde 429
+  // quando si preparano molti formulari di fila: si aspetta `Retry-After` e si riprova.
+  for (let tentativo = 0; ; tentativo++) {
+    const risposta = await fetch(url, {
+      method: metodo,
+      headers: {
+        'content-type': 'application/json',
+        ...(opzioni.token ? { Authorization: `Bearer ${opzioni.token}` } : {}),
+      },
+      body: opzioni.corpo === undefined ? undefined : JSON.stringify(opzioni.corpo),
+    })
+    if (risposta.status === 429 && tentativo < 8) {
+      const attesa = Number(risposta.headers.get('retry-after')) || 5
+      await new Promise(resolve => setTimeout(resolve, Math.min(attesa, 30) * 1000))
+      continue
+    }
+    const testo = await risposta.text()
+    let json: unknown = null
+    try {
+      json = testo ? JSON.parse(testo) : null
+    } catch {
+      json = null
+    }
+    return { stato: risposta.status, testo, json }
   }
-  return { stato: risposta.status, testo, json }
 }
 
 async function main(): Promise<void> {
@@ -81,7 +107,7 @@ async function main(): Promise<void> {
     await db.tenant.update({
       where: { id: tenant.id },
       data: {
-        codiceFiscale: PARTITA_IVA_SEED,
+        codiceFiscale: CF_AZIENDA,
         featureFlags: Array.from(new Set([...flag, 'rentri', 'comunicazioni'])),
       },
     })
@@ -96,10 +122,14 @@ async function main(): Promise<void> {
     const elenco = ((sedi.json as { items?: Array<{ numIscrSito: string }> }).items ?? []).map(
       s => s.numIscrSito
     )
-    if (!elenco.includes(NUM_ISCR_SITO)) {
+    for (const [numIscrSito, denominazione] of [
+      [NUM_ISCR_SITO, 'Sede di prova E2E'],
+      [NUM_ISCR_SITO_SECONDO, 'Deposito di prova E2E'],
+    ]) {
+      if (elenco.includes(numIscrSito)) continue
       const creata = await chiama('POST', `${api}/rentri/unita-locali`, {
         token,
-        corpo: { numIscrSito: NUM_ISCR_SITO, denominazione: 'Sede di prova E2E' },
+        corpo: { numIscrSito, denominazione },
       })
       if (creata.stato !== 201) fallisci('POST /rentri/unita-locali', creata.stato, creata.testo)
     }
@@ -120,6 +150,32 @@ async function main(): Promise<void> {
     })
     if (credenziale.stato !== 200)
       fallisci('PUT /rentri/credential', credenziale.stato, credenziale.testo)
+
+    // 3b. Fake: le due sedi sono note all'ente (altrimenti nessun registro ha una sede valida sulla fake).
+    for (const numero of [NUM_ISCR_SITO, NUM_ISCR_SITO_SECONDO]) {
+      const sito = await chiama('POST', `${fake}/__controllo/sito`, {
+        corpo: { num_iscr_sito: numero },
+      })
+      if (sito.stato !== 200) fallisci('fake: sito', sito.stato, sito.testo)
+    }
+
+    // 3c. Fake: due blocchi di vidimazione dell'azienda, uno attivo e uno disattivato (la pagina dei blocchi mostra
+    // i disattivati attenuati, non nascosti). I blocchi si creano solo sul portale: qui li crea il canale di controllo.
+    for (const [codiceBlocco, disattivo] of [
+      ['BLOCCOE2E001', false],
+      ['BLOCCOE2E002', true],
+    ] as const) {
+      const blocco = await chiama('POST', `${fake}/__controllo/vidimazione/blocco`, {
+        corpo: {
+          codice_blocco: codiceBlocco,
+          identificativo_soggetto: CF_AZIENDA,
+          num_iscr_sito: NUM_ISCR_SITO,
+          descrizione: `Blocco di prova ${codiceBlocco}`,
+          disattivo,
+        },
+      })
+      if (blocco.stato !== 200) fallisci('fake: blocco', blocco.stato, blocco.testo)
+    }
 
     // 4a. Fake: la credenziale di firma dell'azienda esiste ed e' attiva presso l'ente.
     const cred = await chiama('POST', `${fake}/__controllo/ca-rentri/credenziali`, {
@@ -167,54 +223,86 @@ async function main(): Promise<void> {
       sede,
       numeroAutorizzazione: `AUT/${anno}/${Math.floor(Math.random() * 9000 + 1000)}`,
     })
-    for (let i = 1; i <= QUANTI_FORMULARI; i++) {
-      const NUMERO_FIR = numeroFir(i)
-      const chiave = (Object.keys(FIR_PREPARATI) as Array<keyof typeof FIR_PREPARATI>).find(
-        k => FIR_PREPARATI[k] === i
-      )
-      const gia = await db.fIR.findFirst({
-        where: { tenantId: tenant.id, rentriNumeroFir: NUMERO_FIR },
-        select: { id: true },
-      })
-      if (gia) continue
+    // L'azienda di prova come trasportatore e come destinatario (stessa ditta, due ruoli): per i formulari in cui
+    // l'ente la riconosce come tale e il FIR locale deve dirlo (trasbordi, sosta tecnica, annotazione, copia).
+    const aziendaTrasportatriceId = await crea('trasportatori', {
+      ragioneSociale: 'Azienda Test SRL',
+      partitaIVA: CF_AZIENDA,
+      sedeLegale: sede,
+      numeroIscrizione: `MI/${Math.floor(Math.random() * 900000 + 100000)}`,
+    })
+    const aziendaDestinatariaId = await crea('destinatari', {
+      ragioneSociale: 'Azienda Test SRL',
+      partitaIVA: CF_AZIENDA,
+      sede,
+      numeroAutorizzazione: `AUT/${anno}/${Math.floor(Math.random() * 9000 + 1000)}`,
+    })
+    // Una persona fisica o una ditta di terzi: partita IVA nota (anche alla fake) e riga di anagrafica opzionale.
+    interface Soggetto {
+      cf: string
+      denominazione: string
+    }
+    const terzo = (denominazione: string): Soggetto => ({
+      cf: partitaIvaCasualeValida(),
+      denominazione,
+    })
+    const azienda: Soggetto = { cf: CF_AZIENDA, denominazione: 'Azienda Test SRL' }
+    const trasportatoreFittizio: Soggetto = {
+      cf: '00000000001',
+      denominazione: 'Trasportatore E2E SRL',
+    }
+    const destinatarioFittizio: Soggetto = {
+      cf: '00000000002',
+      denominazione: 'Destinatario E2E SRL',
+    }
 
+    interface ParametriFormulario {
+      numero: string
+      stato: string
+      produttore: Soggetto
+      trasportatore: Soggetto
+      destinatario: Soggetto
+      codiceEer: string
+    }
+    /** Crea sulla fake il formulario (visibile all'azienda di prova) con le parti indicate. */
+    const creaSullaFake = async (p: ParametriFormulario): Promise<void> => {
       const formulario = await chiama('POST', `${fake}/__controllo/formulario`, {
         corpo: {
-          numero_fir: NUMERO_FIR,
-          stato: (chiave && STATO_INIZIALE_FAKE[chiave]) || 'FirmaProduttoreTrasportatoreIniziale',
-          produttore: 'Azienda Test SRL',
-          identificativo_soggetto: PARTITA_IVA_SEED,
+          numero_fir: p.numero,
+          stato: p.stato,
+          produttore: p.produttore.denominazione,
+          identificativo_soggetto: CF_AZIENDA,
           num_iscr_sito: NUM_ISCR_SITO,
           soggetti_cf: {
-            produttore: PARTITA_IVA_SEED,
-            destinatario: '00000000002',
-            trasportatori: ['00000000001'],
+            produttore: p.produttore.cf,
+            destinatario: p.destinatario.cf,
+            trasportatori: [p.trasportatore.cf],
             intermediari: [],
           },
-          codice_eer: '150106',
+          codice_eer: p.codiceEer,
           data_emissione: new Date().toISOString(),
           versione: 1,
           dati_partenza: {
             produttore: {
-              denominazione: 'Azienda Test SRL',
-              codice_fiscale: PARTITA_IVA_SEED,
+              denominazione: p.produttore.denominazione,
+              codice_fiscale: p.produttore.cf,
               indirizzo: { indirizzo: 'Via Roma', civico: '123' },
             },
             destinatario: {
-              denominazione: 'Destinatario E2E SRL',
-              codice_fiscale: '00000000002',
+              denominazione: p.destinatario.denominazione,
+              codice_fiscale: p.destinatario.cf,
               attivita: 'R13',
               indirizzo: { indirizzo: 'Via delle Prove', civico: '2' },
             },
             trasportatori: [
               {
-                denominazione: 'Trasportatore E2E SRL',
-                codice_fiscale: '00000000001',
+                denominazione: p.trasportatore.denominazione,
+                codice_fiscale: p.trasportatore.cf,
                 tipo_trasporto: 'Terrestre',
               },
             ],
             rifiuto: {
-              codice_eer: '150106',
+              codice_eer: p.codiceEer,
               provenienza: 'S',
               stato_fisico: 'S',
               quantita: { valore: 100, unita_misura: 'kg' },
@@ -223,29 +311,151 @@ async function main(): Promise<void> {
         },
       })
       if (formulario.stato !== 200) fallisci('fake: formulario', formulario.stato, formulario.testo)
+    }
 
+    /** Bozza di FIR locale con le anagrafiche indicate (o le tre di base). */
+    const creaBozza = async (
+      cerCode: string,
+      ids = { produttoreId, trasportatoreId, destinatarioId }
+    ) => {
       const bozza = await chiama('POST', `${api}/fir`, {
         token,
         corpo: {
-          produttoreId,
-          trasportatoreId,
-          destinatarioId,
-          rifiuto: { cerCode: '15 01 06', quantita: 100, unitaMisura: 'kg' },
+          ...ids,
+          rifiuto: { cerCode, quantita: 100, unitaMisura: 'kg' },
           provenienza: 'SPECIALE',
           tipoTrattaPrincipale: 'TERRESTRE',
         },
       })
       if (bozza.stato !== 201) fallisci('POST /fir', bozza.stato, bozza.testo)
-      const firId = (bozza.json as { id: string }).id
+      return (bozza.json as { id: string }).id
+    }
 
+    const agganciaEsistente = async (numero: string, firId: string): Promise<void> => {
       const aggancio = await chiama(
         'POST',
-        `${api}/rentri/formulari/${encodeURIComponent(NUMERO_FIR)}/aggancia`,
-        { token, corpo: { modalita: 'ESISTENTE', firId } }
+        `${api}/rentri/formulari/${encodeURIComponent(numero)}/aggancia`,
+        {
+          token,
+          corpo: { modalita: 'ESISTENTE', firId },
+        }
       )
-      if (aggancio.stato !== 200) {
+      if (aggancio.stato !== 200)
         fallisci('aggancio del formulario', aggancio.stato, aggancio.testo)
+      // Lo stato del formulario presso l'ente entra nel FIR locale alla prima lettura di `/azioni` (e' cio' che fa la
+      // sincronizzazione): senza, un formulario gia' accettato non risulterebbe tale per le liste che lo cercano.
+      const azioni = await chiama('GET', `${api}/rentri/fir/${firId}/azioni`, { token })
+      if (azioni.stato !== 200) fallisci('lettura di /azioni', azioni.stato, azioni.testo)
+    }
+
+    // Formulari preparati e AGGANCIATI (uno per spec che li consuma).
+    const chiavi = Object.keys(FIR_PREPARATI) as Array<keyof typeof FIR_PREPARATI>
+    for (let i = 1; i <= QUANTI_FORMULARI; i++) {
+      const NUMERO_FIR = numeroFir(i)
+      const chiave = chiavi.find(k => FIR_PREPARATI[k] === i)
+      const gia = await db.fIR.findFirst({
+        where: { tenantId: tenant.id, rentriNumeroFir: NUMERO_FIR },
+        select: { id: true },
+      })
+      if (gia) continue
+
+      const codiceEer = chiave === 'pericoloso' ? CER_PERICOLOSO.replace(/ /g, '') : '150106'
+      await creaSullaFake({
+        numero: NUMERO_FIR,
+        stato: (chiave && STATO_INIZIALE_FAKE[chiave]) || 'FirmaProduttoreTrasportatoreIniziale',
+        produttore: azienda,
+        trasportatore:
+          chiave && AZIENDA_TRASPORTATORE.includes(chiave) ? azienda : trasportatoreFittizio,
+        destinatario:
+          chiave && AZIENDA_DESTINATARIO.includes(chiave) ? azienda : destinatarioFittizio,
+        codiceEer,
+      })
+      // Si aggancia come ESISTENTE a una bozza locale: l'aggancio NUOVO e' provato dai formulari di terzi sotto.
+      await agganciaEsistente(
+        NUMERO_FIR,
+        await creaBozza(chiave === 'pericoloso' ? CER_PERICOLOSO : '15 01 06', {
+          produttoreId,
+          trasportatoreId:
+            chiave && AZIENDA_TRASPORTATORE.includes(chiave)
+              ? aziendaTrasportatriceId
+              : trasportatoreId,
+          destinatarioId:
+            chiave && AZIENDA_DESTINATARIO.includes(chiave)
+              ? aziendaDestinatariaId
+              : destinatarioId,
+        })
+      )
+    }
+
+    // Formulari di TERZI, non agganciati (spec di aggancio). Con le controparti in anagrafica (`nuovo`), con il
+    // destinatario assente dall'anagrafica (`controparteAssente`), e uno da agganciare a una bozza libera.
+    const creaAnagraficaTerzo = async (
+      segmento: 'produttori' | 'trasportatori' | 'destinatari',
+      soggetto: Soggetto
+    ): Promise<void> => {
+      const corpo: Record<string, unknown> = {
+        ragioneSociale: soggetto.denominazione,
+        partitaIVA: soggetto.cf,
+        ...(segmento === 'destinatari' ? { sede } : { sedeLegale: sede }),
+        ...(segmento === 'trasportatori'
+          ? { numeroIscrizione: `MI/${Math.floor(Math.random() * 900000 + 100000)}` }
+          : {}),
+        ...(segmento === 'destinatari'
+          ? { numeroAutorizzazione: `AUT/${anno}/${Math.floor(Math.random() * 9000 + 1000)}` }
+          : {}),
       }
+      const r = await chiama('POST', `${api}/registry/${segmento}`, { token, corpo })
+      if (r.stato !== 201) fallisci(`POST /registry/${segmento}`, r.stato, r.testo)
+    }
+    const daAgganciare = async (
+      numero: string,
+      anagrafica: { produttore: boolean; trasportatore: boolean; destinatario: boolean }
+    ): Promise<void> => {
+      const gia = await db.fIR.findFirst({
+        where: { tenantId: tenant.id, rentriNumeroFir: numero },
+        select: { id: true },
+      })
+      if (gia) return
+      const produttore = terzo('Produttore di terzi E2E')
+      const trasportatore = terzo('Trasportatore di terzi E2E')
+      const destinatario = terzo('Destinatario di terzi E2E')
+      if (anagrafica.produttore) await creaAnagraficaTerzo('produttori', produttore)
+      if (anagrafica.trasportatore) await creaAnagraficaTerzo('trasportatori', trasportatore)
+      if (anagrafica.destinatario) await creaAnagraficaTerzo('destinatari', destinatario)
+      await creaSullaFake({
+        numero,
+        stato: 'FirmaProduttoreTrasportatoreIniziale',
+        produttore,
+        trasportatore,
+        destinatario,
+        codiceEer: '150106',
+      })
+    }
+    await daAgganciare(FORMULARI_DA_AGGANCIARE.nuovo, {
+      produttore: true,
+      trasportatore: true,
+      destinatario: true,
+    })
+    await daAgganciare(FORMULARI_DA_AGGANCIARE.controparteAssente, {
+      produttore: true,
+      trasportatore: true,
+      destinatario: false,
+    })
+    // Da agganciare a una bozza libera: la bozza e' l'unica locale senza numero RENTRI.
+    const esistenteGia = await db.fIR.findFirst({
+      where: { tenantId: tenant.id, rentriNumeroFir: FORMULARI_DA_AGGANCIARE.esistente },
+      select: { id: true },
+    })
+    if (!esistenteGia) {
+      await creaSullaFake({
+        numero: FORMULARI_DA_AGGANCIARE.esistente,
+        stato: 'FirmaProduttoreTrasportatoreIniziale',
+        produttore: azienda,
+        trasportatore: trasportatoreFittizio,
+        destinatario: destinatarioFittizio,
+        codiceEer: '150106',
+      })
+      await creaBozza('15 01 06')
     }
   } finally {
     await db.$disconnect()

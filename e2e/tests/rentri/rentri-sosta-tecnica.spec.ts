@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
-import { getConRetry } from '../../utils/rentri-dati'
+import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { senzaAutorizzazioneAutomatica } from '../../utils/rentri-fake'
 
 /**
  * FIR RENTRI in viaggio, P5 — sosta tecnica dal dettaglio del FIR, contro la fake RENTRI, COME TRASPORTATORE:
@@ -36,13 +37,18 @@ async function token(page: import('@playwright/test').Page): Promise<string> {
 
 async function trovaFir(
   page: import('@playwright/test').Page,
-  conSosta: boolean
+  conSosta: boolean,
+  soloPreparato?: keyof typeof FIR_PREPARATI
 ): Promise<FirSommario | null> {
   const bearer = { Authorization: `Bearer ${await token(page)}` }
   const lista = await getConRetry(page, `${getApiUrl()}/fir?limit=100`, { headers: bearer })
   expect(lista.ok(), `GET /fir ha risposto ${lista.status()}`).toBeTruthy()
   const firs = ((await lista.json()).items ?? []) as FirSommario[]
-  for (const fir of firs.filter(f => !!f.rentriNumeroFir)) {
+  for (const fir of firs.filter(
+    f =>
+      !!f.rentriNumeroFir &&
+      (!soloPreparato || f.rentriNumeroFir === numeroFirPreparato(FIR_PREPARATI[soloPreparato]))
+  )) {
     const r = await getConRetry(page, `${getApiUrl()}/rentri/fir/${fir.id}/azioni`, {
       headers: bearer,
     })
@@ -55,6 +61,8 @@ async function trovaFir(
 }
 
 test.describe('RENTRI — sosta tecnica del FIR in viaggio (come trasportatore)', () => {
+  // Prova l'ATTESA della conferma sul telefono (banner, ripresa): qui la fake non conferma da sola.
+  senzaAutorizzazioneAutomatica()
   test.skip(!hasRoleCredentials('operator'), skipReason('operator'))
   test.skip(
     currentTargetIsProduction(),
@@ -66,7 +74,7 @@ test.describe('RENTRI — sosta tecnica del FIR in viaggio (come trasportatore)'
     context,
   }) => {
     await loginAndSaveState(page, context, 'operator')
-    const fir = await trovaFir(page, true)
+    const fir = await trovaFir(page, true, 'sostaTecnica')
     test.skip(
       !fir,
       "Nessun FIR legato a RENTRI in viaggio per cui l'ente proponga la sosta tecnica."

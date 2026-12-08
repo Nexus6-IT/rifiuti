@@ -36,10 +36,10 @@ export class RentriTrasmissioniPage {
     this.filtroNumero = page.getByTestId('trasmissioni-filtro-numero')
     this.cerca = page.getByTestId('trasmissioni-cerca').locator('button')
 
-    this.dialogTrasmetti = page.getByTestId('trasmissioni-dialog-trasmetti')
+    this.dialogTrasmetti = page.getByTestId('trasmissioni-dialog-trasmetti').locator('.p-dialog')
     this.avvisoSostituzione = page.getByTestId('trasmissioni-avviso-sostituzione')
     this.confermaTrasmetti = page.getByTestId('trasmissioni-conferma-trasmetti').locator('button')
-    this.dialogAnnulla = page.getByTestId('trasmissioni-dialog-annulla')
+    this.dialogAnnulla = page.getByTestId('trasmissioni-dialog-annulla').locator('.p-dialog')
     this.confermaAnnulla = page.getByTestId('trasmissioni-conferma-annulla').locator('button')
   }
 

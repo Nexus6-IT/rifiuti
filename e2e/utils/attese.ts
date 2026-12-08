@@ -152,3 +152,41 @@ export async function aggiungiRata(dlg: Locator, giorni: string): Promise<void> 
     await expect(chip).toHaveCount(1, { timeout: 2_000 })
   }).toPass({ timeout: 20_000 })
 }
+
+/**
+ * Apre un `p-dropdown` di PrimeNG. Il `data-testid` sta sull'host `<p-dropdown>`: un `click()` sull'host cade fuori
+ * dall'elemento che ascolta il clic e il pannello non si apre (verificato 2026-12-07, pila 6). Si clicca il
+ * contenitore interno `.p-dropdown`.
+ */
+export async function apriDropdown(host: Locator): Promise<void> {
+  await host.locator('.p-dropdown').click()
+}
+
+/**
+ * Sceglie una voce di un `p-dropdown` per testo e verifica che l'etichetta del campo sia cambiata. Il pannello e'
+ * dentro l'host: un `toContainText` sull'host passerebbe anche con il pannello aperto e nessuna scelta, per questo si
+ * guarda `.p-dropdown-label`. Con il filtro attivo (`[filter]="true"`) si restringe l'elenco scrivendo il testo.
+ */
+export async function scegliVoceDropdown(
+  host: Locator,
+  testo: RegExp | string,
+  opzioni: { giaAperto?: boolean } = {}
+): Promise<void> {
+  const pagina = host.page()
+  let primoGiro = true
+  // Capita che il pannello si richiuda senza aver registrato la scelta (l'elenco delle voci viene ricaricato mentre
+  // si clicca): si controlla l'etichetta del campo e, se e' ancora quella di prima, si riapre e si riprova.
+  await expect(async () => {
+    const pannello = pagina.locator('.p-dropdown-panel')
+    if (!(primoGiro && opzioni.giaAperto) && !(await pannello.isVisible().catch(() => false))) {
+      await apriDropdown(host)
+    }
+    primoGiro = false
+    const filtro = pagina.locator('.p-dropdown-filter')
+    if (await filtro.isVisible().catch(() => false)) {
+      await filtro.fill(typeof testo === 'string' ? testo : testo.source)
+    }
+    await pagina.getByRole('option', { name: testo }).first().click()
+    await expect(host.locator('.p-dropdown-label')).toContainText(testo, { timeout: 3_000 })
+  }).toPass({ timeout: 30_000, intervals: [500, 1_000] })
+}
