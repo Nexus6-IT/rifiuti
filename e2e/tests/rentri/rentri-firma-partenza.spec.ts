@@ -3,6 +3,7 @@ import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
 import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
 import { FirDetailPage } from '../../pages/fir-detail.page'
+import { senzaAutorizzazioneAutomatica } from '../../utils/rentri-fake'
 
 /**
  * FIR RENTRI in viaggio, P3 — firme di partenza dal dettaglio del FIR, contro la fake RENTRI:
@@ -64,6 +65,8 @@ async function trovaFir(
 }
 
 test.describe('RENTRI — firme di partenza del FIR in viaggio', () => {
+  // Prova l'ATTESA della conferma sul telefono (banner, ripresa): qui la fake non conferma da sola.
+  senzaAutorizzazioneAutomatica()
   test.skip(!hasRoleCredentials('operator'), skipReason('operator'))
   test.skip(
     currentTargetIsProduction(),

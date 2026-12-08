@@ -224,6 +224,75 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe('OK')
   })
 
+  it('segnaIncerta: la riga resta ESTRATTA con il motivo, aggiornata_il = now() del database, e blocca il secondo invio', async () => {
+    const a = await azienda()
+    const r = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))
+    if (r.esito !== 'OK') throw new Error('attesa OK')
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_trasmissioni_rentri SET aggiornata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    // Con la finestra scaduta il secondo invio passerebbe: l'esito incerto la deve riaprire.
+    const riga = await nelTenant(a.t, () => repo.segnaIncerta(a.t, r.riga.id, 'esito incerto'))
+    expect(riga).toMatchObject({
+      stato: 'ESTRATTA',
+      errore: 'esito incerto',
+      identificativoEnte: null,
+    })
+    const [t] = await owner.$queryRawUnsafe<{ vicina: boolean }[]>(
+      `SELECT (now() - aggiornata_il) < interval '5 seconds' AS vicina FROM fir_trasmissioni_rentri WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    expect(t.vicina).toBe(true)
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe(
+      'IN_CORSO'
+    )
+    // Dopo la finestra di 10 minuti il blocco cade da solo.
+    await owner.$executeRawUnsafe(
+      `UPDATE fir_trasmissioni_rentri SET aggiornata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
+      r.riga.id
+    )
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))).esito).toBe('OK')
+  })
+
+  it('segnaTrasmessa chiude come ERRORE «superata» le righe ESTRATTA incerte dello stesso FIR e sito, non le altre', async () => {
+    const a = await azienda()
+    const incerta = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.segnaIncerta(a.t, incerta.id, 'esito incerto'))
+    const altroSito = await nelTenant(a.t, () =>
+      repo.creaEstratta(a.t, da(a, { numIscrSito: 'OP1234ABC000003-AB0003' }))
+    )
+    await nelTenant(a.t, () => repo.segnaIncerta(a.t, altroSito.id, 'esito incerto'))
+    const inCorso = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    const nuova = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+
+    await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, nuova.id, 'ente-5'))
+
+    const chiusa = await nelTenant(a.t, () => repo.leggi(a.t, incerta.id))
+    expect(chiusa?.stato).toBe('ERRORE')
+    expect(chiusa?.errore).toMatch(/superata/i)
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, altroSito.id)))?.stato).toBe('ESTRATTA')
+    // Una ESTRATTA non incerta (estrazione in corso) non si tocca.
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, inCorso.id)))?.stato).toBe('ESTRATTA')
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, nuova.id)))?.stato).toBe('TRASMESSA')
+  })
+
+  it('segnaIncerta: non tocca una riga gia TRASMESSA, ERRORE o di un altra azienda; il motivo si tronca a 1000', async () => {
+    const a = await azienda()
+    const b = await azienda()
+    const e = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    expect(await nelTenant(b.t, () => repo.segnaIncerta(b.t, e.id, 'x'))).toBeNull()
+    expect(
+      (await nelTenant(a.t, () => repo.segnaIncerta(a.t, e.id, 'y'.repeat(2000))))?.errore
+    ).toHaveLength(1000)
+    await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, e.id, 'ente-1'))
+    expect(await nelTenant(a.t, () => repo.segnaIncerta(a.t, e.id, 'z'))).toBeNull()
+    const f = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.segnaErrore(a.t, f.id, 'rifiutata'))
+    expect(await nelTenant(a.t, () => repo.segnaIncerta(a.t, f.id, 'z'))).toBeNull()
+    expect((await nelTenant(a.t, () => repo.leggi(a.t, f.id)))?.errore).toBe('rifiutata')
+  })
+
   it('riservaEstratta: collegaTransazione rinnova la finestra (un invio lungo non lascia passare il secondo)', async () => {
     const a = await azienda()
     const r = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))

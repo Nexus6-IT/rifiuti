@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
 import type { AxiosResponse } from 'axios'
 import { LoggerService } from '../../core/logger/logger.service'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { firstValueFrom } from 'rxjs'
 import { TenantContext } from '../../core/context/tenant-context'
@@ -42,6 +43,21 @@ const erroriChiamataHttp = new WeakSet<object>()
  *
  * ATTIVARE: caricare certificato + completare iscrizione RENTRI (area operatori).
  */
+
+/**
+ * Il path di una richiesta senza identificativi: ogni segmento che non e' un letterale noto diventa `{pN}`. Funziona
+ * per segmento intero, quindi un identificativo con `/` o spazi non lascia pezzi in chiaro.
+ */
+export function etichettaPath(contesto: string, letterali: ReadonlySet<string>): string {
+  let k = 0
+  return contesto
+    .replace(/\(transazione [^)]*\)/, '(transazione {p1})')
+    .split('/')
+    .map((seg, i) =>
+      i === 0 || seg === '' || letterali.has(seg) || /^\{p\d+\}$/.test(seg) ? seg : `{p${++k}}`
+    )
+    .join('/')
+}
 
 @Injectable()
 export class RENTRIApiClient {
@@ -185,7 +201,7 @@ export class RENTRIApiClient {
   async leggiFormulario(tenantId: string, numeroFir: string): Promise<FormularioModel> {
     const response = await this.eseguiRichiestaConResilienza(
       () => this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}`, tenantId),
-      `/formulari/${numeroFir}`,
+      `/formulari/${encodeURIComponent(numeroFir)}`,
       tenantId
     )
     return response.data
@@ -207,7 +223,7 @@ export class RENTRIApiClient {
   async leggiStato(tenantId: string, numeroFir: string): Promise<InfoFormularioResult> {
     const response = await this.eseguiRichiestaConResilienza(
       () => this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/stato`, tenantId),
-      `/formulari/${numeroFir}/stato`,
+      `/formulari/${encodeURIComponent(numeroFir)}/stato`,
       tenantId
     )
     return response.data
@@ -248,7 +264,7 @@ export class RENTRIApiClient {
           `${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/azioni?${query.toString()}`,
           tenantId
         ),
-      `/formulari/${numeroFir}/azioni`,
+      `/formulari/${encodeURIComponent(numeroFir)}/azioni`,
       tenantId
     )
     return response.data
@@ -459,7 +475,7 @@ export class RENTRIApiClient {
     certificatoBase64: string,
     opzioni?: OpzioniPollingEsito
   ): Promise<DatiPerFirma> {
-    const contesto = `/formulari/${numeroFir}/hash`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/hash`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -474,7 +490,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -488,7 +504,7 @@ export class RENTRIApiClient {
     const dati = estraiDatiPerFirmaDaEsito(esito)
     if (!dati) {
       throw new Error(
-        `L'esito di ${contesto} non contiene 'digest_to_sign'/'token' nella forma prevista da EsitoGetHashPerFirmaModel: impossibile proseguire con la firma.`
+        `L'esito di ${RENTRIApiClient.etichetta(contesto)} non contiene 'digest_to_sign'/'token' nella forma prevista da EsitoGetHashPerFirmaModel: impossibile proseguire con la firma.`
       )
     }
 
@@ -516,7 +532,7 @@ export class RENTRIApiClient {
     firma: { certificato: string; token: string; firma: string },
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/acquisizione-firma`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/acquisizione-firma`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -531,7 +547,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -562,7 +578,7 @@ export class RENTRIApiClient {
     dati: DatiAccettazionePayload,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/accettazione`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/accettazione`
     const corpo: Record<string, unknown> = {
       tipo_accettazione: dati.tipoAccettazione,
       data_ora_arrivo: dati.dataOraArrivo,
@@ -594,7 +610,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -618,7 +634,7 @@ export class RENTRIApiClient {
     numeroFir: string,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/annulla-fir`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/annulla-fir`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -633,7 +649,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -822,7 +838,7 @@ export class RENTRIApiClient {
     corpo: Record<string, unknown>,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/${operazione}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/${operazione}`
     // Annotazione, sosta tecnica e trasbordo totale si AGGIUNGONO (non sovrascrivono come quantita'/trasporto): 5xx o nessuna
     // risposta non provano che l'ente non le abbia registrate, quindi niente ritentativo cieco (come la creazione).
     const oggettoNonIdempotente =
@@ -860,7 +876,7 @@ export class RENTRIApiClient {
         )
       }
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -917,7 +933,7 @@ export class RENTRIApiClient {
     operazione: 'rollback-firma' | 'reset',
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/${operazione}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/${operazione}`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -932,7 +948,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -959,7 +975,7 @@ export class RENTRIApiClient {
     note: string,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/note-annullamento`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/note-annullamento`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.post(
@@ -974,7 +990,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -1022,7 +1038,7 @@ export class RENTRIApiClient {
     dati: DatiAllegatoPayload,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/allegato`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/allegato`
     const corpo = {
       content_type: dati.contentType,
       nome_file: dati.nomeFile,
@@ -1044,7 +1060,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -1068,7 +1084,7 @@ export class RENTRIApiClient {
     allegatoId: number,
     opzioni?: OpzioniPollingEsito
   ): Promise<EsitoFormulario> {
-    const contesto = `/formulari/${numeroFir}/allegato/${allegatoId}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/allegato/${encodeURIComponent(allegatoId)}`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.delete_(
@@ -1082,7 +1098,7 @@ export class RENTRIApiClient {
     const transazioneId = risposta.data?.transazione_id
     if (typeof transazioneId !== 'string' || transazioneId.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di transazione_id: il ciclo NONBLOCK_PULL non può proseguire.`
       )
     }
 
@@ -1103,7 +1119,7 @@ export class RENTRIApiClient {
     numeroFir: string,
     allegatoId: number
   ): Promise<AllegatoScaricato> {
-    const contesto = `/formulari/${numeroFir}/allegato/${allegatoId}`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/allegato/${encodeURIComponent(allegatoId)}`
     const risposta = await this.eseguiRichiestaConResilienza(
       () =>
         this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/allegato/${allegatoId}`, tenantId),
@@ -1140,7 +1156,7 @@ export class RENTRIApiClient {
    * come qualunque altro errore di questa famiglia.
    */
   async scaricaPdf(tenantId: string, numeroFir: string): Promise<PdfFormularioScaricato> {
-    const contesto = `/formulari/${numeroFir}/pdf`
+    const contesto = `/formulari/${encodeURIComponent(numeroFir)}/pdf`
     const risposta = await this.eseguiRichiestaConResilienza(
       () => this.get(`${RENTRIApiClient.FORMULARI_PATH}/${numeroFir}/pdf`, tenantId),
       contesto
@@ -1201,7 +1217,7 @@ export class RENTRIApiClient {
     const certificato = cert?.certificates?.[0]
     if (typeof certificato !== 'string' || certificato.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di 'cert.certificates': impossibile richiedere il digest da firmare.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di 'cert.certificates': impossibile richiedere il digest da firmare.`
       )
     }
     return certificato
@@ -1255,7 +1271,7 @@ export class RENTRIApiClient {
     const handle = risposta.data?.handle
     if (typeof handle !== 'string' || handle.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di 'handle': l'autorizzazione alla firma non è utilizzabile.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di 'handle': l'autorizzazione alla firma non è utilizzabile.`
       )
     }
 
@@ -1361,7 +1377,7 @@ export class RENTRIApiClient {
         const sad = response.data?.sad
         if (typeof sad !== 'string' || sad.trim() === '') {
           throw new Error(
-            `Risposta di ${contesto} con 200 ma priva di 'sad': l'autorizzazione alla firma non è utilizzabile.`
+            `Risposta di ${RENTRIApiClient.etichetta(contesto)} con 200 ma priva di 'sad': l'autorizzazione alla firma non è utilizzabile.`
           )
         }
         const expiresIn = Number(response.data?.expires_in)
@@ -1393,8 +1409,8 @@ export class RENTRIApiClient {
       // 'ritenta': si riprova il ciclo (l'attesa è già stata eseguita sopra).
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto} per l'autorizzazione ${handle}.`
+    throw new PollingNonConclusoError(
+      `(${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto} per l'autorizzazione`
     )
   }
 
@@ -1457,8 +1473,8 @@ export class RENTRIApiClient {
       await this.gestisciRispostaNonPrevista(response, contesto, tentativo)
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto}.`
+    throw new PollingNonConclusoError(
+      `(${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando ${contesto}`
     )
   }
 
@@ -1498,7 +1514,7 @@ export class RENTRIApiClient {
     const firma = Array.isArray(firme) ? firme[0] : undefined
     if (typeof firma !== 'string' || firma.trim() === '') {
       throw new Error(
-        `Risposta di ${contesto} priva di 'signatures[0]': nessuna firma da trasmettere all'ente.`
+        `Risposta di ${RENTRIApiClient.etichetta(contesto)} priva di 'signatures[0]': nessuna firma da trasmettere all'ente.`
       )
     }
     return firma
@@ -1561,8 +1577,8 @@ export class RENTRIApiClient {
       }
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${maxTentativi}) in attesa dell'esito della transazione RENTRI ${transazioneId}.`
+    throw new PollingNonConclusoError(
+      `(${maxTentativi}) in attesa dell'esito della transazione RENTRI`
     )
   }
 
@@ -1622,9 +1638,7 @@ export class RENTRIApiClient {
       // 'ritenta': si riprova il ciclo (l'attesa è già stata eseguita sopra).
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) interrogando /status per la transazione ${transazioneId}.`
-    )
+    throw new PollingNonConclusoError('interrogando /status per la transazione')
   }
 
   /**
@@ -1676,9 +1690,18 @@ export class RENTRIApiClient {
       // 'ritenta': si riprova il ciclo (l'attesa è già stata eseguita sopra).
     }
 
-    throw new Error(
-      `Superato il numero massimo di tentativi (${RENTRIApiClient.MAX_TENTATIVI_RESILIENZA}) leggendo /result (${url}).`
-    )
+    throw new PollingNonConclusoError('leggendo /result')
+  }
+
+  /**
+   * Il contesto di una richiesta senza gli identificativi: `/formulari/{p1}/allegato/{p2}`. Numero FIR, allegato e
+   * transazione sono dati dell'azienda nei log e serie Prometheus senza limite se finiscono in una label.
+   */
+  static etichetta(contesto: string): string {
+    return contesto
+      .replace(/^\/formulari\/[^/\s]+/, '/formulari/{p1}')
+      .replace(/\/allegato\/[^/\s]+/, '/allegato/{p2}')
+      .replace(/\(transazione [^)]*\)/, '(transazione {p1})')
   }
 
   /** Attesa non bloccante tra un tentativo e l'altro del polling/retry. */
@@ -1714,7 +1737,7 @@ export class RENTRIApiClient {
   ): Promise<'ritenta'> {
     return gestisciRispostaErroreRentri(
       risposta,
-      contesto,
+      RENTRIApiClient.etichetta(contesto),
       tentativo,
       RENTRIApiClient.MAX_TENTATIVI_RESILIENZA,
       this.logger,
@@ -1781,7 +1804,7 @@ export class RENTRIApiClient {
       }
     }
 
-    throw new Error(`Superato il numero massimo di tentativi verso ${contesto}.`)
+    throw new PollingNonConclusoError(`verso ${RENTRIApiClient.etichetta(contesto)}`)
   }
 
   /**
@@ -1812,7 +1835,10 @@ export class RENTRIApiClient {
         this.httpService.post(url, body, { headers, timeout: this.timeout })
       )
     } catch (error: any) {
-      this.metrics.rentriApiErrors.inc({ endpoint: metricEndpoint, error_type: 'HTTP' })
+      this.metrics.rentriApiErrors.inc({
+        endpoint: RENTRIApiClient.etichetta(metricEndpoint),
+        error_type: 'HTTP',
+      })
       // Marca l'errore come rifiuto della chiamata HTTP vera e propria (la
       // richiesta è partita): v. `eseguiRichiestaConResilienza`, opzione creazione.
       if (error && typeof error === 'object') {
@@ -1872,7 +1898,10 @@ export class RENTRIApiClient {
       this.metrics.rentriTenantLocked.set({ tenant_id: tenantId ?? this.tenantIdCorrente() }, 0)
       return response
     } catch (error: any) {
-      this.metrics.rentriApiErrors.inc({ endpoint: metricEndpoint, error_type: 'HTTP' })
+      this.metrics.rentriApiErrors.inc({
+        endpoint: RENTRIApiClient.etichetta(metricEndpoint),
+        error_type: 'HTTP',
+      })
       throw error
     }
   }

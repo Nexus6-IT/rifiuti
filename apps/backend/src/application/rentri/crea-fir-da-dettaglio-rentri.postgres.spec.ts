@@ -203,6 +203,29 @@ describe('CreaFIRDaDettaglioRENTRIUseCase — Postgres reale, ruolo wasteflow_ap
     expect(riga!.producerId).not.toBeNull()
   })
 
+  it("il produttore e' l'azienda stessa senza ruolo: dopo rilettura e un nuovo salvataggio producer_id resta NULL (non diventa l'id dell'azienda o dell'utente)", async () => {
+    const { t, utente, piva } = await azienda()
+    const cf = { p: piva, t: partitaIvaUnica(), d: partitaIvaUnica() } // il tenant e' il produttore
+    await creaDittaConRuolo(owner, t, 'TRASPORTATORE', { partitaIva: cf.t })
+    await creaDittaConRuolo(owner, t, 'DESTINATARIO', { partitaIva: cf.d })
+
+    const id = await nelTenant(t, utente, async () => {
+      const fir = await useCase.creaDaDettaglio(t, utente, dettaglio(cf), 'RENTRI-6')
+      await firRepo.save(fir)
+      const riletto = (await firRepo.findById(fir.id))!
+      expect(riletto.produttoreId).toBe('')
+      riletto.agganciaFormularioAcquisito('RENTRI-6') // salvataggio per un altro motivo (aggancio)
+      await firRepo.save(riletto)
+      return fir.id
+    })
+
+    const riga = await owner.fIR.findUniqueOrThrow({ where: { id } })
+    expect(riga.producerId).toBeNull()
+    expect(riga.receiverId).not.toBeNull()
+    expect(riga.carrierId).not.toBeNull()
+    expect(riga.rentriNumeroFir).toBe('RENTRI-6')
+  })
+
   it('percorso di riacquisizione: AcquisisciFormularioRENTRIUseCase salva il FIR con la parte propria senza ruolo', async () => {
     const { t, utente, piva } = await azienda()
     const cf = { p: partitaIvaUnica(), t: piva, d: partitaIvaUnica() } // il tenant e' il trasportatore

@@ -37,7 +37,8 @@ export class RentriBlocchiPage {
     this.listAttivi = page.getByTestId('rentri-blocchi-list-attivi')
     this.listDisattivati = page.getByTestId('rentri-blocchi-list-disattivati')
 
-    this.vidimaDialog = page.getByTestId('rentri-blocchi-vidima-dialog')
+    // Il data-testid sta sull'host `p-dialog` (senza riquadro): si guarda il pannello `.p-dialog`, montato a dialog aperto.
+    this.vidimaDialog = page.getByTestId('rentri-blocchi-vidima-dialog').locator('.p-dialog')
     // `data-testid="rentri-blocchi-vidima-input-quantita"` è un attributo
     // statico sul tag host `<p-inputNumber>` nel componente, non
     // sull'`<input>` nativo che PrimeNG genera al suo interno (quello ha

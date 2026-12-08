@@ -7,6 +7,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { environment } from '../../../../environments/environment'
 import { PORTA_PUSH_UFFICIO } from '../../../core/services/push-ufficio.service'
 import { portaFinta } from '../../../core/services/push-ufficio.testing'
+import { Router } from '@angular/router'
 import { NotificationsPageComponent } from './notifications-page.component'
 
 /** Task 15: la pagina Notifiche — un solo h1, nessun arancio fuori dal primario, stati veri. */
@@ -57,6 +58,39 @@ describe('NotificationsPageComponent (stile)', () => {
   }
 
   afterEach(() => http.verify())
+
+  describe('notifica con un collegamento (actionUrl)', () => {
+    const conLink = (actionUrl: string | undefined, type = 'COPIE_RENTRI_DA_GESTIRE') => ({
+      ...notifica('x', false, 5),
+      type,
+      actionUrl,
+    })
+
+    it('il pulsante «Apri» porta alla pagina indicata e segna la notifica come letta', async () => {
+      const el = await monta([conLink('/rentri/copie-cartacee?scheda=da-gestire')])
+      const router = TestBed.inject(Router)
+      const naviga = spyOn(router, 'navigateByUrl').and.resolveTo(true)
+      el.querySelector<HTMLElement>('[data-testid="apri-notifica"] button')!.click()
+      http.expectOne(`${url}/x/mark-read`).flush({})
+      await ciclo()
+      expect(naviga).toHaveBeenCalledWith('/rentri/copie-cartacee?scheda=da-gestire')
+    })
+
+    it('senza actionUrl, o con un indirizzo esterno, non c e il pulsante', async () => {
+      const el = await monta([
+        conLink(undefined),
+        { ...conLink('https://altro.example/x'), id: 'y' },
+        { ...conLink('//altro.example/x'), id: 'z' },
+      ])
+      expect(el.querySelectorAll('[data-testid="apri-notifica"]').length).toBe(0)
+    })
+
+    it('il tipo delle copie RENTRI da gestire ha la sua icona, non la campanella', async () => {
+      const el = await monta([conLink('/rentri/copie-cartacee?scheda=da-gestire')])
+      const icona = el.querySelector('.notification-icon i')!
+      expect(icona.className).toContain('pi-copy')
+    })
+  })
 
   it('ha un solo h1 («Notifiche»)', async () => {
     const el = await monta([notifica('a', false, 5)])

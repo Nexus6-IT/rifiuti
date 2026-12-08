@@ -24,7 +24,10 @@ import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
 import { CaricaQuartaCopiaUseCase } from '../../application/rentri/carica-quarta-copia.use-case'
-import { AggiornaCopieRentriUseCase } from '../../application/rentri/aggiorna-copie-rentri.use-case'
+import {
+  AggiornaCopieRentriUseCase,
+  CopiaSenzaFirLocale,
+} from '../../application/rentri/aggiorna-copie-rentri.use-case'
 import { traduciErroreEnte } from './traduci-errore-ente'
 import { ConfermaCopiaRicevutaUseCase } from '../../application/rentri/conferma-copia-ricevuta.use-case'
 import { LeggiCopieFirUseCase } from '../../application/rentri/leggi-copie-fir.use-case'
@@ -142,6 +145,18 @@ export class RentriCopieController {
       ...vista(c),
       firId: c.firId,
     }))
+  }
+
+  /**
+   * Le copie digitali che l'ente mostra all'azienda e di cui non c'e' un FIR in WasteFlow, come risultavano
+   * all'ultimo giro completo. Solo dato locale: nessuna chiamata all'ente.
+   */
+  @Get('copie/senza-fir-locale')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
+  @ApiOperation({ summary: 'Copie digitali senza FIR locale (ultimo giro)' })
+  @ApiResponse({ status: 200, description: 'Elenco, anche vuoto' })
+  async senzaFirLocale(@TenantId() tenantId: string): Promise<CopiaSenzaFirLocale[]> {
+    return await this.aggiornaCopie.senzaFirLocale(tenantId)
   }
 
   /** Rilegge dall'ente le copie rese disponibili all'azienda per questo FIR e aggiorna il registro locale. */

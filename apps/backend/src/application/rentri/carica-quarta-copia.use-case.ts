@@ -14,6 +14,7 @@ import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { IXfirRentriRepository } from './xfir-rentri.port'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
+import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
 
 export interface ComandoCaricaQuartaCopia {
   firId: string
@@ -161,7 +162,15 @@ export class CaricaQuartaCopiaUseCase {
     } catch (errore) {
       if (errore instanceof DomainException) throw errore
       const status = (errore as { status?: unknown } | null)?.status
-      if (status === 400) {
+      if (errore instanceof EsitoIncertoEnteError) {
+        // Il POST e' partito una volta sola (5xx, timeout o connessione chiusa: mai ripetuto) e non si sa se l'ente
+        // l'ha acquisito: come per il «gia' caricata», se la copia c'e' presso l'ente e' quella. Altrimenti (o se la
+        // ricerca non riesce) l'esito resta incerto e risale: nulla si registra.
+        const trovata = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+        if (!trovata) throw errore
+        identificativo = trovata
+        giaPresente = true
+      } else if (status === 400) {
         // «Gia' caricata» (o altro 400): si cerca la copia presso l'ente. Se c'e', e' quella.
         const trovata = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
         if (!trovata) {

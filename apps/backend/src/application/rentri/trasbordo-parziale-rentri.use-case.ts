@@ -223,6 +223,7 @@ export class TrasbordoParzialeRentriUseCase {
       throw DomainException.notFound('Trasportatore', comando.trasportatoreId)
     }
     const causale = this.validaCausale(comando.causale)
+    this.verificaPartiConRegistro(origine)
     if (!(await this.sorgenteNumeroVidimato.perTenant(tenantId))) {
       throw DomainException.businessRuleViolation(
         'TRASBORDO_PARZIALE_SENZA_NUMERO_VIDIMATO',
@@ -592,6 +593,24 @@ export class TrasbordoParzialeRentriUseCase {
     // Dichiarazione sull'origine: SOLO ORA.
     const statoDopo = await this.dichiara(origine, figlio, contesto)
     return { figlio, statoDopo }
+  }
+
+  /**
+   * Il figlio eredita produttore e destinatario dell'origine: se uno dei due non ha un riferimento
+   * al registro (FIR importato, o parte propria senza riga di ruolo) la creazione fallirebbe piu'
+   * avanti, dopo la prenotazione e la chiamata all'ente, con un messaggio generico.
+   */
+  private verificaPartiConRegistro(origine: FIR): void {
+    const mancanti: string[] = []
+    if (!origine.produttoreId) mancanti.push('produttore')
+    if (!origine.destinatarioId) mancanti.push('destinatario')
+    if (mancanti.length === 0) return
+    throw DomainException.businessRuleViolation(
+      'TRASBORDO_PARZIALE_PARTE_SENZA_REGISTRO',
+      `Il formulario non ha il riferimento in anagrafica per: ${mancanti.join(', ')}. ` +
+        "Censisci la ditta nell'anagrafica con il ruolo corrispondente (produttore o destinatario), poi ripeti il " +
+        "trasbordo parziale. Nessun formulario e' stato creato e l'ente non e' stato contattato."
+    )
   }
 
   /** Crea il figlio in locale e lo lega all'origine PRIMA di qualunque chiamata all'ente. */

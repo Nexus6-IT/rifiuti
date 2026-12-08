@@ -6,6 +6,12 @@
  * e sostituisce la precedente, come fa l'ente (formulari.yaml r. 5302).
  */
 
+/** Motivo registrato sulla riga `ESTRATTA` quando l'invio e' partito ma l'esito presso l'ente e' incerto. */
+export const MOTIVO_ESITO_INCERTO = 'esito incerto'
+
+/** Motivo con cui una riga incerta passa a `ERRORE` quando una trasmissione successiva dello stesso FIR riesce. */
+export const MOTIVO_INCERTA_SUPERATA = 'esito incerto: superata da una trasmissione successiva'
+
 export type StatoTrasmissione = 'ESTRATTA' | 'TRASMESSA' | 'ANNULLATA' | 'ERRORE'
 
 /**
@@ -114,13 +120,26 @@ export abstract class ITrasmissioniRentriRepository {
   abstract rinnovaFinestra(tenantId: string, id: string): Promise<void>
   /**
    * L'ente ha accettato la trasmissione: la riga diventa `TRASMESSA` e, nella stessa transazione, la `TRASMESSA`
-   * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`. `null` se la
-   * riga non c'e' o non e' piu' `ESTRATTA`.
+   * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`; le righe
+   * `ESTRATTA` rimaste con l'esito incerto ({@link MOTIVO_ESITO_INCERTO}) dello stesso FIR e unita' locale passano a
+   * `ERRORE` ({@link MOTIVO_INCERTA_SUPERATA}): l'incertezza e' risolta. `null` se la riga non c'e' o non e' piu'
+   * `ESTRATTA`.
    */
   abstract segnaTrasmessa(
     tenantId: string,
     id: string,
     identificativoEnte: string
+  ): Promise<TrasmissioneRentri | null>
+  /**
+   * L'invio e' partito ma l'esito presso l'ente e' incerto (5xx, timeout, connessione chiusa) e non si e' potuto
+   * ritrovare: la riga RESTA `ESTRATTA` con il motivo e `aggiornata_il = now()` del database, cosi' la finestra di
+   * {@link FINESTRA_TRASMISSIONE_IN_CORSO_MS} blocca un secondo invio finche' l'ente potrebbe ancora elaborare il
+   * primo. `null` se la riga non c'e' o non e' piu' `ESTRATTA`.
+   */
+  abstract segnaIncerta(
+    tenantId: string,
+    id: string,
+    motivo: string
   ): Promise<TrasmissioneRentri | null>
   /**
    * La trasmissione non e' andata a buon fine: `ERRORE` con il motivo. Una riga gia' `TRASMESSA` non si tocca.

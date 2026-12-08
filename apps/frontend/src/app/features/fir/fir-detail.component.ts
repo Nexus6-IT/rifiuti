@@ -221,6 +221,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   motivo
                 }}</small>
               }
+              @if (f.stato === FIRStato.ANNULLATO && f.motivoAnnullamento) {
+                <small class="detail-hint" data-testid="fir-detail-motivo-annullamento"
+                  >Motivo dell'annullamento: {{ f.motivoAnnullamento }}</small
+                >
+              }
             </div>
             <div class="detail-field">
               <span class="detail-label">Data creazione</span>

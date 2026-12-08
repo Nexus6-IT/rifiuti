@@ -545,7 +545,7 @@ export class Archivio {
       sad: randomUUID(),
       credentialsId,
       hashes,
-      stato: 'IN_ATTESA',
+      stato: this.autorizzazioneAutomatica ? 'AUTORIZZATA' : 'IN_ATTESA',
       scadenzaMs: Date.now() + expiresInSecondi * 1000,
     }
     this.sessioniFirma.set(sessione.handle, sessione)
@@ -777,6 +777,16 @@ export class Archivio {
    * all'avvio, oppure `POST /__controllo/completamento-automatico`).
    */
   completamentoAutomatico = process.env.RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO === '1'
+
+  /**
+   * Se attivo, ogni richiesta di autorizzazione alla firma remota nasce gia' `AUTORIZZATA`: simula l'utente che
+   * conferma subito sul telefono. Senza, il backend aspetta la conferma fino a `ATTESA_MASSIMA_INVOCAZIONE_MS`
+   * (20 s) prima di rispondere `IN_ATTESA`: e' il tempo che le operazioni con firma impiegavano nella CI e2e.
+   * Default spento (la conferma e' un gesto fuori dal backend e i test di conformita' devono poter vedere
+   * `IN_ATTESA`); lo accende `RENTRI_FAKE_AUTORIZZAZIONE_AUTOMATICA=1` o
+   * `POST /__controllo/autorizzazione-automatica`. Le spec che provano proprio l'attesa lo spengono.
+   */
+  autorizzazioneAutomatica = process.env.RENTRI_FAKE_AUTORIZZAZIONE_AUTOMATICA === '1'
 
   private contatoreAllegatiAutomatici = 0
 

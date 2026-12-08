@@ -15,7 +15,7 @@ describe('RentriCopieController', () => {
   const REQ = { user: { id: 'u1', role: 'ADMIN', tenantId: 'A', email: 'mario@azienda.it' } }
   const ruolo = { ruoloEffettivo: jest.fn() }
   const carica = { execute: jest.fn() }
-  const aggiorna = { execute: jest.fn() }
+  const aggiorna = { execute: jest.fn(), senzaFirLocale: jest.fn() }
   const conferma = { execute: jest.fn() }
   const leggi = { execute: jest.fn() }
   const copie = { elencaDaConfermare: jest.fn() }
@@ -70,6 +70,14 @@ describe('RentriCopieController', () => {
     const r = await controller.daConfermare('B')
     expect(r).toHaveLength(1)
     expect(r[0].firId).toBe('f')
+  })
+
+  it('GET copie/senza-fir-locale: le copie dell ultimo giro, dai dati locali', async () => {
+    const orfane = [{ numeroFir: 'X1', identificativoEnte: 'e1', ruolo: 'PRODUTTORE' }]
+    aggiorna.senzaFirLocale.mockResolvedValue(orfane)
+    expect(await controller.senzaFirLocale('B')).toEqual(orfane)
+    expect(aggiorna.senzaFirLocale).toHaveBeenCalledWith('B')
+    expect(aggiorna.execute).not.toHaveBeenCalled()
   })
 
   it('POST restituisci: ruolo effettivo, note allo use case, vista della copia', async () => {
@@ -182,6 +190,7 @@ describe('RentriCopieController', () => {
       Reflect.getMetadata(ROLES_KEY, RentriCopieController.prototype[metodo] as any)
     expect(ruoli('copieDelFir')).toContain('VIEWER')
     expect(ruoli('daConfermare')).toContain('VIEWER')
+    expect(ruoli('senzaFirLocale')).toContain('VIEWER')
     for (const m of ['aggiorna', 'restituisci', 'conferma'] as const) {
       expect(ruoli(m)).toBeUndefined() // eredita la classe: senza VIEWER
     }

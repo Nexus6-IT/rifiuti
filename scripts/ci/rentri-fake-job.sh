@@ -38,7 +38,11 @@ case "${1:-}" in
     # porta e' scelta dal kernel e vive solo per il job. Il backend e Playwright lo raggiungono su 127.0.0.1.
     # Ente automatico: nessun test conclude a mano le transazioni delle operazioni (hash, firma, quantita',
     # annullamento...), quindi senza questo il backend aspetta 30 giri di polling e si arrende.
-    RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO=1 PORT="$PORTA" nohup node dist/server.js > "$LOG_FILE" 2>&1 &
+    # Autorizzazione automatica: l'utente che conferma subito sul telefono. Senza, ogni operazione con firma
+    # remota aspettava la conferma per i 20 s di ATTESA_MASSIMA_INVOCAZIONE_MS (diagnosi F.4, pila 6: 20,2 s
+    # contro 2,3 s misurati su un annullamento). Le spec dell'attesa la spengono per la loro durata.
+    RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO=1 RENTRI_FAKE_AUTORIZZAZIONE_AUTOMATICA=1 PORT="$PORTA" \
+      nohup node dist/server.js > "$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"
     for i in $(seq 1 30); do
       if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORTA}/__salute" || true)" = "200" ]; then

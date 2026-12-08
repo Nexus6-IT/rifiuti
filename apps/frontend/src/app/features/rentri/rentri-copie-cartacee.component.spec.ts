@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { signal } from '@angular/core'
 import { HttpHeaders, HttpResponse } from '@angular/common/http'
-import { provideRouter } from '@angular/router'
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router'
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { of, throwError } from 'rxjs'
 import { RentriCopieCartaceeComponent } from './rentri-copie-cartacee.component'
@@ -11,6 +11,7 @@ import {
   controllaFileCopiaCartacea,
   giornoLocale,
 } from './rentri-copie-cartacee.service'
+import { RentriCopieDaGestireService } from './rentri-copie-da-gestire.service'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 
@@ -296,5 +297,66 @@ describe('RentriCopieCartaceeComponent', () => {
     expect(service.scarica).toHaveBeenCalledWith('c1')
     expect(url).toHaveBeenCalledWith(blob)
     expect(click).toHaveBeenCalled()
+  })
+})
+
+describe('RentriCopieCartaceeComponent: scheda «Da gestire»', () => {
+  function monta(query: Record<string, string>) {
+    const service = jasmine.createSpyObj<RentriCopieCartaceeService>('RentriCopieCartaceeService', [
+      'elenco',
+    ])
+    service.elenco.and.returnValue(of([]))
+    const dettaglio = jasmine.createSpyObj<RentriCopieDaGestireService>(
+      'RentriCopieDaGestireService',
+      ['carica']
+    )
+    dettaglio.carica.and.returnValue(
+      of({ digitaliDaConfermare: [], cartaceeDaConfermare: [], senzaFirLocale: [] })
+    )
+    TestBed.configureTestingModule({
+      imports: [RentriCopieCartaceeComponent, NoopAnimationsModule],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap(query) } },
+        },
+        { provide: RentriCopieCartaceeService, useValue: service },
+        { provide: RentriCopieDaGestireService, useValue: dettaglio },
+        {
+          provide: AuthService,
+          useValue: { currentUser: signal({ id: 'u1', email: 'u@test.com', role: 'ADMIN' }) },
+        },
+        { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['success']) },
+      ],
+    })
+    const fixture = TestBed.createComponent(RentriCopieCartaceeComponent)
+    fixture.detectChanges()
+    return { fixture, dettaglio }
+  }
+  const q = (f: ComponentFixture<unknown>, id: string): HTMLElement | null =>
+    (f.nativeElement as HTMLElement).querySelector(`[data-testid="${id}"]`)
+
+  it('di default mostra le copie cartacee e non legge «Da gestire»', () => {
+    const { fixture, dettaglio } = monta({})
+    expect(q(fixture, 'copie-cartacee-carica')).not.toBeNull()
+    expect(dettaglio.carica).not.toHaveBeenCalled()
+  })
+
+  it('con ?scheda=da-gestire (dalla notifica) apre «Da gestire»', () => {
+    const { fixture, dettaglio } = monta({ scheda: 'da-gestire' })
+    expect(dettaglio.carica).toHaveBeenCalled()
+    expect(q(fixture, 'copie-cartacee-carica')).toBeNull()
+    expect(q(fixture, 'da-gestire-vuoto')).not.toBeNull()
+  })
+
+  it('il pulsante della scheda passa da una all altra', () => {
+    const { fixture, dettaglio } = monta({})
+    ;(q(fixture, 'scheda-da-gestire') as HTMLButtonElement).click()
+    fixture.detectChanges()
+    expect(dettaglio.carica).toHaveBeenCalled()
+    ;(q(fixture, 'scheda-cartacee') as HTMLButtonElement).click()
+    fixture.detectChanges()
+    expect(q(fixture, 'copie-cartacee-carica')).not.toBeNull()
   })
 })

@@ -384,7 +384,7 @@ describe('RLS: percorsi reali col ruolo applicativo (Postgres reale)', () => {
         redis as never
       )
       const req = { headers: {} } as never
-      const utente = await strategia.validate(req, { sub: utenteCliente } as never)
+      const utente = await strategia.validate(req, { sub: utenteCliente, type: 'access' } as never)
       expect(utente.id).toBe(utenteCliente)
       expect(utente.tenantId).toBe(cliente)
       expect(utente.permissions).toEqual([])
