@@ -122,13 +122,15 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
 
   test.afterAll(async () => {
     try {
-      for (const [token, creati, nome] of [
-        [tok.a, creatiA, 'A'],
-        [tok.b, creatiB, 'B'],
-        [tok.c, creatiC, 'C'],
+      // I token del beforeAll possono essere scaduti (l'ultimo test dura mezz'ora): si rifa' il login.
+      // Un nuovo accesso invalida la sessione precedente dello stesso utente, ma a questo punto la UI non serve piu'.
+      for (const [azienda, creati, nome] of [
+        [aziendaA, creatiA, 'A'],
+        [aziendaB, creatiB, 'B'],
+        [aziendaC, creatiC, 'C'],
       ] as const) {
-        if (!token) continue
-        const errori = await eliminaAnagrafiche(token, creati)
+        if (!azienda) continue
+        const errori = await eliminaAnagrafiche(await tokenAzienda(azienda, 'admin'), creati)
         if (errori.length > 0) console.warn(`[pulizia conservazione ${nome}] ${errori.join('; ')}`)
       }
       // Le aziende restano nel database di test: pacchetti ed eventi sono immutabili.
@@ -211,6 +213,7 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
 
   test('A: FIR concluso con xFIR — «Prepara ora» crea il pacchetto e il job lo versa (badge «Versato»)', async () => {
     const page = pageA
+    tok.a = await new FatturazionePage(page).accedi(aziendaA, 'admin')
     firA = await creaFirConcluso(owner, tok.a, aziendaA.tenantId, anagA)
 
     await page.goto('/conservazione/pacchetti')
@@ -339,6 +342,8 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
   })
 
   test('B: sorgente alterata — annullare con SORGENTE_ALTERATA vale solo se l`xFIR e` davvero cambiato, poi la preparazione lo salta', async () => {
+    // Il token dura 15 minuti: dopo le attese dei job si rifa' il login (la UI riparte con la sessione nuova).
+    tok.b = await new FatturazionePage(pageB).accedi(aziendaB, 'admin')
     const [p2] = await pacchettoDi(tok.b, b2.firId, b2.xfirId)
     expect(p2.stato).toBe('RIFIUTATO')
 
@@ -405,6 +410,7 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
 
   test('B: «Riprova» dopo aver corretto l`archivio — nuova versione che sostituisce la rifiutata e viene versata', async () => {
     const page = pageB
+    tok.b = await new FatturazionePage(page).accedi(aziendaB, 'admin')
     const [v1] = await pacchettoDi(tok.b, b1.firId, b1.xfirId)
     expect(v1.stato).toBe('RIFIUTATO')
 
@@ -453,6 +459,7 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
 
   test('C: cambio ambiente TEST -> PRODUZIONE — niente DA_VERSARE nel vecchio ambiente, gli altri stati restano e PRODUZIONE riparte da v1', async () => {
     test.setTimeout(14 * 60_000)
+    tok.c = await tokenAzienda(aziendaC, 'admin')
     await creaConfigurazione(tok.c, idArchivio(UNICO, '1'), { onboardingCompleto: true })
     await verificaEAttiva(tok.c)
 
@@ -604,12 +611,20 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
     const page = pageA
     await expect(async () => {
       await page.goto('/conservazione/pacchetti')
+      // La sessione puo' scadere in una pausa lunga (macchina in sospensione, Redis svuotato): si rientra.
+      if (page.url().includes('/login')) {
+        tok.a = await new FatturazionePage(page).accedi(aziendaA, 'admin')
+        await page.goto('/conservazione/pacchetti')
+      }
       await expect(riga(page, firA.firId).getByTestId('pk-stato')).toContainText('Conservato', {
         timeout: 5_000,
       })
     }).toPass({ timeout: ATTESA_CONSERVATO_MS, intervals: [20_000, 30_000, 60_000] })
 
-    const dett = await dettaglioPacchetto(tok.a, pacchettoA.id)
+    // Dopo ~20 minuti il token dell'ADMIN e' scaduto (la UI lo rinnova da sola): per le letture API si usa
+    // un login fresco del VIEWER, che puo' leggere dettaglio e rapporto e non invalida la sessione dell'ADMIN.
+    const lettura = await tokenAzienda(aziendaA, 'viewer')
+    const dett = await dettaglioPacchetto(lettura, pacchettoA.id)
     expect(dett.stato).toBe('CONSERVATO')
     expect(dett.rapportoPresente).toBe(true)
     expect(dett.rapportoCorrisponde).toBe(true)
@@ -630,7 +645,7 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
     // Il rapporto del fake elenca nome file e impronta dei documenti presi in carico.
     expect(byte.toString('utf8')).toContain(`sha256="${firA.sha256}"`)
     // E' lo stesso file che l'API serve, con la stessa impronta.
-    const api = await scaricaAllegato(tok.a, pacchettoA.id, 'rapporto')
+    const api = await scaricaAllegato(lettura, pacchettoA.id, 'rapporto')
     expect(api.stato).toBe(200)
     expect(api.byte.equals(byte)).toBe(true)
   })
