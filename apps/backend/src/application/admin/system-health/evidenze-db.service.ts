@@ -196,6 +196,40 @@ export class EvidenzeDbService implements LettoreEvidenze {
     return "nessuna trasmissione SDI ferma da oltre un'ora"
   }
 
+  /**
+   * Voce di stato dei pacchetti di conservazione (C9, §4.9): solleva se, su tutte le aziende, ci sono pacchetti
+   * `INCERTO`, `ERRORE_VERSAMENTO` o `RIFIUTATO`, o `IN_VERSAMENTO` fermi da oltre 15 minuti (il job di versamento e'
+   * morto a meta'). Contano SOLO i pacchetti dell'ambiente corrente della configurazione e solo l'ultimo di ogni
+   * catena (un `RIFIUTATO` gia' sostituito da «Riprova» non e' piu' un guasto); `ANNULLATO` non e' mai un guasto. Il
+   * lavoro per l'azienda (rifiuti, errori) ha gli avvisi in-app agli ADMIN: qui sono la spia per la piattaforma. Solo
+   * conteggi, mai id, nomi o contenuti.
+   */
+  async verificaPacchettiConservazione(): Promise<string> {
+    const [r] = await this.sistema.$queryRaw<
+      { incerti: number; errori: number; rifiutati: number; fermi: number }[]
+    >`
+      SELECT count(*) FILTER (WHERE p.stato = 'INCERTO')::int AS incerti,
+             count(*) FILTER (WHERE p.stato = 'ERRORE_VERSAMENTO')::int AS errori,
+             count(*) FILTER (WHERE p.stato = 'RIFIUTATO')::int AS rifiutati,
+             count(*) FILTER (WHERE p.stato = 'IN_VERSAMENTO'
+                                AND COALESCE(p.prenotato_il, p.updated_at) < now() - interval '15 minutes')::int AS fermi
+      FROM pacchetti_conservazione p
+      JOIN configurazioni_conservazione c ON c.tenant_id = p.tenant_id AND c.ambiente = p.ambiente
+      WHERE p.stato IN ('INCERTO', 'ERRORE_VERSAMENTO', 'RIFIUTATO', 'IN_VERSAMENTO')
+        AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
+                        WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)`
+    const incerti = Number(r?.incerti ?? 0)
+    const errori = Number(r?.errori ?? 0)
+    const rifiutati = Number(r?.rifiutati ?? 0)
+    const fermi = Number(r?.fermi ?? 0)
+    if (incerti + errori + rifiutati + fermi > 0) {
+      throw new Error(
+        `Pacchetti di conservazione in difficolta: ${incerti} incerti, ${errori} in errore di versamento, ${rifiutati} rifiutati, ${fermi} in versamento da oltre 15 minuti`
+      )
+    }
+    return 'nessun pacchetto di conservazione incerto, in errore, rifiutato o fermo in versamento'
+  }
+
   private async misuraBackup(): Promise<MisuraFreschezza> {
     const pianificazione = await this.sistema.backupSchedule.findFirst({
       where: { isActive: true },

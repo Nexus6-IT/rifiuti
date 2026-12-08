@@ -147,6 +147,12 @@ export class SystemHealthService {
         verifica: () => this.evidenze.verificaTrasmissioniSdi(),
       },
       {
+        key: 'conservazione-pacchetti',
+        label: 'Pacchetti di conservazione incerti, in errore o rifiutati',
+        configurato: true,
+        verifica: () => this.evidenze.verificaPacchettiConservazione(),
+      },
+      {
         key: 'catalogo-causali',
         label: 'Catalogo causali del registro',
         configurato: true,
