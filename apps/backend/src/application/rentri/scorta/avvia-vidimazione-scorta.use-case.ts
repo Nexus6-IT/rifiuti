@@ -17,7 +17,6 @@ import {
   OPZIONI_RECUPERO_VIDIMAZIONE,
   OpzioniRecuperoVidimazione,
   StoreRecuperoVidimazioneRedis,
-  unisciMarcatori,
 } from './avvia-vidimazione-scorta.recupero'
 import { RentriScortaRepository } from '../../../infrastructure/persistence/rentri-scorta.repository'
 import { LoggerService } from '../../../core/logger/logger.service'
@@ -39,6 +38,8 @@ const DIMENSIONE_PAGINA_RECUPERO = 100
 const MAX_PAGINE_RECUPERO = 20
 /** Dettagli (uno per numero) che un singolo recupero legge per verificare l'origine: oltre, e' un caso anomalo. */
 const MAX_DETTAGLI_RECUPERO = 50
+/** Oltre questa eta' un recupero ancora irrisolto si segnala come «sta per scadere» (l'abbandono e' a 24 ore). */
+const ETA_AVVISO_RECUPERO_MS = 20 * 60 * 60 * 1000
 const ATTESA_RILETTURA_MS = 60 * 1000
 const TENTATIVI_RILETTURA = 3
 
@@ -325,7 +326,7 @@ export class AvviaVidimazioneScortaUseCase implements OnModuleDestroy {
     let rimanenti = marcatore.rimanenti - recuperati
     if (rimanenti <= 0 || esito.ambiguo) return recuperati
 
-    if (await this.salvaMarcatore(tenantId, codiceBlocco, { ...marcatore, rimanenti })) {
+    if (await this.aggiungiMarcatore(tenantId, codiceBlocco, { ...marcatore, rimanenti })) {
       return recuperati
     }
     for (let t = 1; t <= this.tentativiRilettura && rimanenti > 0; t++) {
@@ -356,36 +357,39 @@ export class AvviaVidimazioneScortaUseCase implements OnModuleDestroy {
     }
     if (!marcatore) return 0
 
-    if (Date.now() - marcatore.creatoIl > ETA_MASSIMA_RECUPERO_MS) {
+    const eta = Date.now() - marcatore.creatoIl
+    if (eta > ETA_MASSIMA_RECUPERO_MS) {
       this.logger.warn(
         'Recupero dei numeri vidimati abbandonato dopo 24 ore: da verificare a mano sul portale',
-        { tenantId, rimanenti: marcatore.rimanenti }
+        { tenantId, codiceBlocco, rimanenti: marcatore.rimanenti }
       )
-      await this.rimuoviMarcatore(tenantId, codiceBlocco)
+      await this.sottraiMarcatore(tenantId, codiceBlocco, marcatore.rimanenti)
       return 0
+    }
+    if (eta > ETA_AVVISO_RECUPERO_MS) {
+      this.logger.warn(
+        'Recupero dei numeri vidimati ancora irrisolto: sta per scadere, da verificare a mano sul portale',
+        { tenantId, codiceBlocco, rimanenti: marcatore.rimanenti }
+      )
     }
 
     const esito = await this.recuperaDallEnte(tenantId, codiceBlocco, marcatore)
-    const rimanenti = marcatore.rimanenti - esito.recuperati
-    if (rimanenti <= 0 || esito.ambiguo) {
-      await this.rimuoviMarcatore(tenantId, codiceBlocco)
-    } else if (esito.recuperati > 0) {
-      await this.salvaMarcatore(tenantId, codiceBlocco, { ...marcatore, rimanenti }, false)
-    }
+    // Si scala solo quanto questo giro ha trattato: un lotto concorrente che ha aggiunto il suo contributo non si
+    // perde. Con un'ambiguita' (rileggere non risolve) si scala tutto quello che si e' letto.
+    const trattati = esito.ambiguo ? marcatore.rimanenti : esito.recuperati
+    if (trattati > 0) await this.sottraiMarcatore(tenantId, codiceBlocco, trattati)
     return esito.recuperati
   }
 
-  /** Salva il marcatore unendolo a uno ancora aperto. `false` se lo store non c'e' o non risponde. */
-  private async salvaMarcatore(
+  /** Unisce il marcatore a quello aperto, in modo atomico. `false` se lo store non c'e' o non risponde. */
+  private async aggiungiMarcatore(
     tenantId: string,
     codiceBlocco: string,
-    marcatore: MarcatoreRecuperoVidimazione,
-    unisci = true
+    marcatore: MarcatoreRecuperoVidimazione
   ): Promise<boolean> {
     if (!this.store) return false
     try {
-      const esistente = unisci ? await this.store.leggi(tenantId, codiceBlocco) : null
-      await this.store.salva(tenantId, codiceBlocco, unisciMarcatori(esistente, marcatore))
+      await this.store.aggiungi(tenantId, codiceBlocco, marcatore)
       return true
     } catch (error: unknown) {
       this.avvisaStore('scrittura', tenantId, error)
@@ -393,11 +397,15 @@ export class AvviaVidimazioneScortaUseCase implements OnModuleDestroy {
     }
   }
 
-  private async rimuoviMarcatore(tenantId: string, codiceBlocco: string): Promise<void> {
+  private async sottraiMarcatore(
+    tenantId: string,
+    codiceBlocco: string,
+    quanti: number
+  ): Promise<void> {
     try {
-      await this.store?.rimuovi(tenantId, codiceBlocco)
+      await this.store?.sottrai(tenantId, codiceBlocco, quanti)
     } catch (error: unknown) {
-      this.avvisaStore('rimozione', tenantId, error)
+      this.avvisaStore('aggiornamento', tenantId, error)
     }
   }
 
@@ -469,11 +477,16 @@ export class AvviaVidimazioneScortaUseCase implements OnModuleDestroy {
           nonVerificabili++
         }
       }
+      // Oltre il limite dei dettagli letti, i numeri non esaminati sono altrettanti non verificabili.
+      nonVerificabili += Math.max(0, ignoti.length - MAX_DETTAGLI_RECUPERO)
       if (nonVerificabili > 0) {
+        // Anche uno solo: adottarne altri farebbe scendere i posti a zero e il nostro numero, di cui non si vede
+        // l'origine, resterebbe perso. Non si adotta nulla; il marcatore resta per il giro successivo.
         this.logger.warn(
-          'Recupero dei numeri vidimati: origine non determinabile per alcuni numeri, non adottati',
+          'Recupero dei numeri vidimati sospeso: origine non determinabile per alcuni numeri, non si adotta nulla',
           { tenantId, numeri: nonVerificabili }
         )
+        return { recuperati: 0, ambiguo: false }
       }
 
       if (verificati.length > marcatore.rimanenti) {

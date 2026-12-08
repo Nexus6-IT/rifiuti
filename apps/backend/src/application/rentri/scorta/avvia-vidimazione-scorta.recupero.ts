@@ -23,14 +23,24 @@ export const ETA_MASSIMA_RECUPERO_MS = 24 * 60 * 60 * 1000
 /** TTL del marcatore su Redis: largamente sopra {@link ETA_MASSIMA_RECUPERO_MS}, e' solo una rete di sicurezza. */
 export const TTL_MARCATORE_RECUPERO_S = 48 * 60 * 60
 
-/** Le operazioni LANCIANO se lo store non e' raggiungibile: chi chiama ripiega sulle riletture ritardate. */
+/**
+ * Le operazioni LANCIANO se lo store non e' raggiungibile: chi chiama ripiega sulle riletture ritardate.
+ *
+ * Unione e consumo sono ATOMICI (due `execute` sullo stesso blocco possono intrecciarsi: cron e `POST /scorta/vidima`,
+ * o due giri sovrapposti): non c'e' un «leggi, modifica, scrivi» lato chiamante, quindi un marcatore gia' risolto non
+ * riappare e il contributo di un lotto concorrente non si perde.
+ */
 export interface IStoreRecuperoVidimazione {
   leggi(tenantId: string, codiceBlocco: string): Promise<MarcatoreRecuperoVidimazione | null>
-  salva(
+  /** Unisce il marcatore a quello aperto (finestra piu' larga, limiti sommati) o lo crea. */
+  aggiungi(
     tenantId: string,
     codiceBlocco: string,
     marcatore: MarcatoreRecuperoVidimazione
   ): Promise<void>
+  /** Scala `quanti` dai rimanenti; a zero o meno cancella. Su un marcatore assente non fa nulla (non lo ricrea). */
+  sottrai(tenantId: string, codiceBlocco: string, quanti: number): Promise<void>
+  /** Cancellazione incondizionata (manutenzione e test). */
   rimuovi(tenantId: string, codiceBlocco: string): Promise<void>
 }
 
@@ -79,12 +89,22 @@ export class StoreRecuperoVidimazioneInMemoria implements IStoreRecuperoVidimazi
     return m ? { ...m } : null
   }
 
-  async salva(
+  async aggiungi(
     tenantId: string,
     codiceBlocco: string,
     marcatore: MarcatoreRecuperoVidimazione
   ): Promise<void> {
-    this.dati.set(chiaveRecuperoVidimazione(tenantId, codiceBlocco), { ...marcatore })
+    const chiave = chiaveRecuperoVidimazione(tenantId, codiceBlocco)
+    this.dati.set(chiave, unisciMarcatori(this.dati.get(chiave) ?? null, marcatore))
+  }
+
+  async sottrai(tenantId: string, codiceBlocco: string, quanti: number): Promise<void> {
+    const chiave = chiaveRecuperoVidimazione(tenantId, codiceBlocco)
+    const m = this.dati.get(chiave)
+    if (!m) return
+    const rimanenti = m.rimanenti - quanti
+    if (rimanenti <= 0) this.dati.delete(chiave)
+    else this.dati.set(chiave, { ...m, rimanenti })
   }
 
   async rimuovi(tenantId: string, codiceBlocco: string): Promise<void> {
@@ -92,9 +112,51 @@ export class StoreRecuperoVidimazioneInMemoria implements IStoreRecuperoVidimazi
   }
 }
 
-type ClienteRedisMinimo = Pick<Redis | Cluster, 'get' | 'set' | 'del'>
+type ClienteRedisMinimo = Pick<Redis | Cluster, 'get' | 'del' | 'eval'>
 
-/** Store su Redis: `SET chiave json EX 48h`, nessuna migration. */
+/**
+ * Unione atomica. KEYS[1] = chiave; ARGV[1] = marcatore nuovo (JSON), ARGV[2] = TTL in secondi.
+ * Stessa regola di {@link unisciMarcatori}: `inizioLotto` e `creatoIl` il minimo, `massimoPrima` il minimo con `null`
+ * (blocco vuoto) che prevale, `rimanenti` la somma.
+ */
+const LUA_AGGIUNGI = `
+local nuovo = cjson.decode(ARGV[1])
+local grezzo = redis.call('GET', KEYS[1])
+if grezzo then
+  local es = cjson.decode(grezzo)
+  nuovo.inizioLotto = math.min(es.inizioLotto, nuovo.inizioLotto)
+  nuovo.creatoIl = math.min(es.creatoIl, nuovo.creatoIl)
+  nuovo.rimanenti = es.rimanenti + nuovo.rimanenti
+  if es.massimoPrima == cjson.null or nuovo.massimoPrima == cjson.null then
+    nuovo.massimoPrima = cjson.null
+  else
+    nuovo.massimoPrima = math.min(es.massimoPrima, nuovo.massimoPrima)
+  end
+end
+redis.call('SET', KEYS[1], cjson.encode(nuovo), 'EX', tonumber(ARGV[2]))
+return nuovo.rimanenti
+`
+
+/** Consumo atomico. ARGV[1] = quanti; il TTL residuo si conserva; a zero o meno cancella; assente = nulla. */
+const LUA_SOTTRAI = `
+local grezzo = redis.call('GET', KEYS[1])
+if not grezzo then return -1 end
+local m = cjson.decode(grezzo)
+m.rimanenti = m.rimanenti - tonumber(ARGV[1])
+if m.rimanenti <= 0 then
+  redis.call('DEL', KEYS[1])
+  return 0
+end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl > 0 then
+  redis.call('SET', KEYS[1], cjson.encode(m), 'PX', ttl)
+else
+  redis.call('SET', KEYS[1], cjson.encode(m), 'EX', tonumber(ARGV[2]))
+end
+return m.rimanenti
+`
+
+/** Store su Redis: marcatore JSON con TTL di 48 ore, unione e consumo con script Lua (atomici). Nessuna migration. */
 export class StoreRecuperoVidimazioneRedis implements IStoreRecuperoVidimazione {
   constructor(private readonly cliente: () => ClienteRedisMinimo) {}
 
@@ -121,16 +183,27 @@ export class StoreRecuperoVidimazioneRedis implements IStoreRecuperoVidimazione 
     }
   }
 
-  async salva(
+  async aggiungi(
     tenantId: string,
     codiceBlocco: string,
     marcatore: MarcatoreRecuperoVidimazione
   ): Promise<void> {
-    await this.cliente().set(
+    await this.cliente().eval(
+      LUA_AGGIUNGI,
+      1,
       chiaveRecuperoVidimazione(tenantId, codiceBlocco),
       JSON.stringify(marcatore),
-      'EX',
-      TTL_MARCATORE_RECUPERO_S
+      String(TTL_MARCATORE_RECUPERO_S)
+    )
+  }
+
+  async sottrai(tenantId: string, codiceBlocco: string, quanti: number): Promise<void> {
+    await this.cliente().eval(
+      LUA_SOTTRAI,
+      1,
+      chiaveRecuperoVidimazione(tenantId, codiceBlocco),
+      String(quanti),
+      String(TTL_MARCATORE_RECUPERO_S)
     )
   }
 

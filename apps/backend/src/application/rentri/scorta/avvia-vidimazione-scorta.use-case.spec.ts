@@ -478,6 +478,59 @@ describe('AvviaVidimazioneScortaUseCase', () => {
       })
     })
 
+    describe('R1: un numero non verificabile sospende ogni adozione', () => {
+      it('un candidato con dettaglio in errore e un altro numero Api: non si adotta nulla e il marcatore resta', async () => {
+        const { useCase, vidimazioneClient, scortaRepo, store } = build()
+        vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError(503))
+        vidimazioneClient.elencaFirVidimati.mockResolvedValue(elenco([vidimato(8), vidimato(9)]))
+        vidimazioneClient.dettaglioFir
+          .mockRejectedValueOnce(new Error('rete giu'))
+          .mockResolvedValueOnce({ origine: 'Api' })
+
+        const risultato = await useCase.execute(TENANT, 'BLK-A', 1)
+
+        expect(scortaRepo.inserisciSeAssente).not.toHaveBeenCalled()
+        expect(risultato.recuperati).toBe(0)
+        expect(await store.leggi(TENANT, 'BLK-A')).toMatchObject({ rimanenti: 1 })
+      })
+
+      it('oltre il limite di 50 dettagli: non si adotta nulla e il marcatore resta', async () => {
+        const { useCase, vidimazioneClient, scortaRepo, store } = build()
+        vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError(503))
+        vidimazioneClient.elencaFirVidimati.mockResolvedValue(
+          elenco(Array.from({ length: 51 }, (_v, i) => vidimato(100 + i)))
+        )
+
+        const risultato = await useCase.execute(TENANT, 'BLK-A', 51)
+
+        expect(vidimazioneClient.dettaglioFir.mock.calls.length).toBeLessThanOrEqual(50)
+        expect(scortaRepo.inserisciSeAssente).not.toHaveBeenCalled()
+        expect(risultato.recuperati).toBe(0)
+        expect(await store.leggi(TENANT, 'BLK-A')).toMatchObject({ rimanenti: 51 })
+      })
+    })
+
+    describe('R3: avviso prima che un recupero irrisolto si perda', () => {
+      it('un marcatore vicino alla scadenza (oltre 20 ore) lo segnala con tenant e blocco', async () => {
+        const { useCase, vidimazioneClient, store, logger } = build()
+        vidimazioneClient.elencaFirVidimati.mockResolvedValue(elenco([]))
+        await store.aggiungi(TENANT, 'BLK-A', {
+          inizioLotto: Date.now() - 21 * 3600 * 1000,
+          massimoPrima: 4,
+          rimanenti: 1,
+          creatoIl: Date.now() - 21 * 3600 * 1000,
+        })
+
+        await useCase.execute(TENANT, 'BLK-A', 0)
+
+        const avviso = logger.warn.mock.calls.find((c: unknown[]) =>
+          /sta per scadere/i.test(String(c[0]))
+        )
+        expect(avviso?.[1]).toMatchObject({ tenantId: TENANT, codiceBlocco: 'BLK-A' })
+        expect(await store.leggi(TENANT, 'BLK-A')).not.toBeNull()
+      })
+    })
+
     describe('M2: il numero non ancora elaborato dall ente si ritrova al giro successivo (marcatore)', () => {
       it('polling scaduto sull ultimo numero, l elenco non lo contiene ancora: marcatore; al giro dopo compare e si adotta', async () => {
         const { useCase, vidimazioneClient, scortaRepo, store } = build()
@@ -534,7 +587,7 @@ describe('AvviaVidimazioneScortaUseCase', () => {
       })
 
       it('il marcatore ancora irrisolto si conserva (con i limiti) al giro successivo, e cade dopo 24 ore', async () => {
-        const { useCase, vidimazioneClient, store } = build()
+        const { useCase, vidimazioneClient, store, logger } = build()
         vidimazioneClient.vidimaFir.mockRejectedValue(new EsitoIncertoEnteError(503))
         vidimazioneClient.elencaFirVidimati.mockResolvedValue(elenco([]))
         await useCase.execute(TENANT, 'BLK-A', 1)
@@ -545,18 +598,26 @@ describe('AvviaVidimazioneScortaUseCase', () => {
         const m1 = await store.leggi(TENANT, 'BLK-A')
         expect(m1).toMatchObject({ rimanenti: 1 })
         // Oltre 24 ore: si rinuncia, con un avviso.
-        await store.salva(TENANT, 'BLK-A', {
+        await store.rimuovi(TENANT, 'BLK-A')
+        await store.aggiungi(TENANT, 'BLK-A', {
           ...(m1 as object),
           creatoIl: Date.now() - 25 * 3600 * 1000,
         } as never)
+        logger.warn.mockClear()
         await useCase.execute(TENANT, 'BLK-A', 0)
         expect(await store.leggi(TENANT, 'BLK-A')).toBeNull()
+        // R3: l'abbandono si segnala con tenant e blocco (nessun dato del FIR).
+        const avviso = logger.warn.mock.calls.find((c: unknown[]) =>
+          /abbandonato/i.test(String(c[0]))
+        )
+        expect(avviso?.[1]).toMatchObject({ tenantId: TENANT, codiceBlocco: 'BLK-A' })
       })
 
       it('Redis non disponibile: riletture ritardate nel giro stesso, e l elenco che si popola dopo un po vale', async () => {
         const guasto: IStoreRecuperoVidimazione = {
           leggi: jest.fn().mockRejectedValue(new Error('redis giu')),
-          salva: jest.fn().mockRejectedValue(new Error('redis giu')),
+          aggiungi: jest.fn().mockRejectedValue(new Error('redis giu')),
+          sottrai: jest.fn().mockRejectedValue(new Error('redis giu')),
           rimuovi: jest.fn().mockRejectedValue(new Error('redis giu')),
         }
         const { useCase, vidimazioneClient, scortaRepo } = build({ store: guasto })
