@@ -14,6 +14,7 @@ import {
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { PushUfficioService } from './push-ufficio.service'
+import { urlAvvioLogin } from '../percorso-interno'
 
 export interface User {
   id: string
@@ -165,15 +166,11 @@ export class AuthService {
   }
 
   loginWithSPID(returnUrl?: string): void {
-    const params = new URLSearchParams({ provider: 'spid' })
-    if (returnUrl) params.set('returnUrl', returnUrl)
-    window.location.href = `${this.apiUrl}/auth/spid/login?${params}`
+    window.location.href = urlAvvioLogin(this.apiUrl, 'spid', returnUrl)
   }
 
   loginWithCIE(returnUrl?: string): void {
-    const params = new URLSearchParams({ provider: 'cie' })
-    if (returnUrl) params.set('returnUrl', returnUrl)
-    window.location.href = `${this.apiUrl}/auth/spid/login?${params}`
+    window.location.href = urlAvvioLogin(this.apiUrl, 'cie', returnUrl)
   }
 
   handleCallback(samlResponse: string): Observable<AuthResponse> {

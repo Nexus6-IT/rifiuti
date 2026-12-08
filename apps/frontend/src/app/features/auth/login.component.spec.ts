@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
-import { ActivatedRoute, provideRouter } from '@angular/router'
-import { Type } from '@angular/core'
+import { ActivatedRoute, Params, Router, provideRouter } from '@angular/router'
+import { of } from 'rxjs'
+import { Component, Type } from '@angular/core'
 import { MessageService } from 'primeng/api'
 import { AuthService } from '../../core/services/auth.service'
 import { LoginComponent } from './login.component'
@@ -10,20 +11,20 @@ import { SpidCallbackComponent } from './spid-callback/spid-callback.component'
 
 const authStub = {
   login: () => ({ subscribe: () => undefined }),
-  loginWithSPID: () => undefined,
+  loginWithSPID: jasmine.createSpy('loginWithSPID'),
   loginWithCIE: () => undefined,
   completeSpidLogin: () => ({ subscribe: () => undefined }),
   handleCallback: () => ({ subscribe: () => undefined }),
 }
 
-function crea<T>(tipo: Type<T>): ComponentFixture<T> {
+function crea<T>(tipo: Type<T>, queryParams: Record<string, string> = {}): ComponentFixture<T> {
   TestBed.configureTestingModule({
     imports: [tipo],
     providers: [
       provideRouter([]),
       MessageService,
       { provide: AuthService, useValue: authStub },
-      { provide: ActivatedRoute, useValue: { snapshot: { queryParams: {} } } },
+      { provide: ActivatedRoute, useValue: { snapshot: { queryParams } } },
     ],
   })
   const fixture = TestBed.createComponent(tipo)
@@ -138,6 +139,75 @@ describe('pagine di callback e SPID: sfondo piatto', () => {
       )
       fixture.nativeElement.remove()
       expect(conGradiente.length).toBe(0)
+    })
+  }
+})
+
+describe('LoginComponent: ritorno alla pagina richiesta', () => {
+  beforeEach(() => authStub.loginWithSPID.calls.reset())
+
+  it('«Accedi» passa il returnUrl al login', () => {
+    const fixture = crea(LoginComponent, { returnUrl: '/fir' })
+    ;(fixture.nativeElement.querySelector('p-button button') as HTMLButtonElement).click()
+    expect(authStub.loginWithSPID).toHaveBeenCalledWith('/fir')
+    fixture.nativeElement.remove()
+  })
+
+  it('senza returnUrl non ne inventa uno esterno', () => {
+    const fixture = crea(LoginComponent, { returnUrl: '//evil.example' })
+    ;(fixture.nativeElement.querySelector('p-button button') as HTMLButtonElement).click()
+    expect(authStub.loginWithSPID).toHaveBeenCalledWith(undefined)
+    fixture.nativeElement.remove()
+  })
+})
+
+describe('AuthCallbackComponent: atterraggio dopo il login (router vero)', () => {
+  @Component({ standalone: true, template: '' })
+  class PaginaFinta {}
+
+  // Atterra con un fragment di callback e restituisce l'URL finale del router vero.
+  const atterra = async (frammento: string): Promise<{ path: string; query: Params }> => {
+    history.replaceState(null, '', `${window.location.pathname}#${frammento}`)
+    TestBed.resetTestingModule()
+    TestBed.configureTestingModule({
+      imports: [AuthCallbackComponent],
+      providers: [
+        provideRouter([
+          { path: 'fir', component: PaginaFinta },
+          { path: 'dashboard', component: PaginaFinta },
+          { path: 'login', component: PaginaFinta },
+          { path: '**', redirectTo: 'dashboard' },
+        ]),
+        { provide: AuthService, useValue: { ...authStub, completeSpidLogin: () => of({}) } },
+      ],
+    })
+    const router = TestBed.inject(Router)
+    TestBed.createComponent(AuthCallbackComponent).detectChanges()
+    await new Promise(r => setTimeout(r, 50))
+    const url = router.parseUrl(router.url)
+    return {
+      path: '/' + url.root.children['primary']?.segments.map(x => x.path).join('/'),
+      query: url.queryParams,
+    }
+  }
+
+  it('con returnUrl interno e query atterra su /fir con x=1', async () => {
+    const r = await atterra('accessToken=a&refreshToken=r&returnUrl=%2Ffir%3Fx%3D1')
+    expect(r.path).toBe('/fir')
+    expect(r.query).toEqual({ x: '1' })
+  })
+
+  it('senza returnUrl atterra su /dashboard', async () => {
+    expect((await atterra('accessToken=a&refreshToken=r')).path).toBe('/dashboard')
+  })
+
+  for (const rifiutato of ['//evil.example', 'https://evil.example', '/\\evil.example', '/a b']) {
+    it(`returnUrl non interno ${JSON.stringify(rifiutato)}: atterra su /dashboard`, async () => {
+      const r = await atterra(
+        `accessToken=a&refreshToken=r&returnUrl=${encodeURIComponent(rifiutato)}`
+      )
+      expect(r.path).toBe('/dashboard')
+      expect(r.query).toEqual({})
     })
   }
 })

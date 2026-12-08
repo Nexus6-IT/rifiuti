@@ -257,6 +257,48 @@ describe('AuthController', () => {
         expect(new URLSearchParams(url.split('#')[1]).has('nonce')).toBe(false)
       })
 
+      describe('ritorno alla pagina richiesta (RelayState «ritorno.<percorso>»)', () => {
+        const rs = (percorso: string) =>
+          `ritorno.${Buffer.from(percorso, 'utf8').toString('base64url')}`
+
+        it('percorso interno valido: finisce nel fragment, i token restano quelli di 7 giorni', async () => {
+          preparaUtente('ADMIN')
+          const url = await chiama(rs('/fir?tab=2'))
+          expect(url.startsWith(`${FRONTEND}/auth/callback#`)).toBe(true)
+          const frammento = new URLSearchParams(url.split('#')[1])
+          expect(frammento.get('returnUrl')).toBe('/fir?tab=2')
+          expect(frammento.get('accessToken')).toBe('mock-access-token-jwt-string')
+          expect(redisService.storeRefreshToken).toHaveBeenCalledWith(
+            'user-123',
+            'mock-refresh-token-jwt-string',
+            7 * 24 * 60 * 60
+          )
+        })
+
+        it.each(['//evil.example', 'https://evil.example', '/\\evil.example', '/a b'])(
+          'percorso non interno %p: nessun returnUrl nel fragment',
+          async percorso => {
+            preparaUtente('ADMIN')
+            const url = await chiama(rs(percorso))
+            expect(new URLSearchParams(url.split('#')[1]).has('returnUrl')).toBe(false)
+            expect(url.startsWith(`${FRONTEND}/auth/callback#`)).toBe(true)
+          }
+        )
+
+        it('sessione unica invariata anche con il ritorno', async () => {
+          preparaUtente('ADMIN')
+          await chiama(rs('/fir'))
+          expect(redisService.revokeAllRefreshTokens).toHaveBeenCalledWith('user-123')
+          expect(redisService.impostaEpocaSessione).toHaveBeenCalledWith('user-123')
+        })
+
+        it('il canale campo non porta mai un returnUrl', async () => {
+          preparaUtente('AUTISTA')
+          const url = await chiama('campo')
+          expect(new URLSearchParams(url.split('#')[1]).has('returnUrl')).toBe(false)
+        })
+      })
+
       it("la sessione unica resta: anche dal canale campo si revoca e si alza l'epoca", async () => {
         preparaUtente('AUTISTA')
         await chiama('campo')

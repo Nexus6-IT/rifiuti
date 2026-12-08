@@ -102,8 +102,9 @@ export class AuthController {
       role,
     })
 
-    // Canale di ritorno: il RelayState SAML e' solo la CHIAVE di un elenco chiuso (mai un URL),
-    // quindi non c'e' open redirect. Il refresh lungo vale solo per il canale che lo prevede E
+    // Canale di ritorno: il RelayState SAML porta o la CHIAVE di un elenco chiuso (canale campo)
+    // o un percorso interno rivalidato qui (`percorsoRitornoValido`): mai un URL, quindi non c'e'
+    // open redirect (il redirect resta sempre su FRONTEND_URL). Il refresh lungo vale solo per il canale che lo prevede E
     // solo per il ruolo indicato (app campo: AUTISTA, 30 giorni); tutti gli altri restano a 7.
     const relay = leggiRelayState(req.body?.RelayState)
     const destinazione = relay.destinazione
@@ -143,6 +144,10 @@ export class AuthController {
     }
     // Il nonce del browser torna indietro cosi' com'e': l'app accetta i token solo se coincide.
     if (relay.nonce !== null) parametri.nonce = relay.nonce
+    // Pagina richiesta prima del login: gia' validata come percorso interno, la SPA la rivalida.
+    if (destinazione === null && relay.percorsoRitorno !== null) {
+      parametri.returnUrl = relay.percorsoRitorno
+    }
     const fragment = new URLSearchParams(parametri).toString()
     const percorso = destinazione?.percorso ?? PERCORSO_ACCESSO_PREDEFINITO
     return res.redirect(302, `${frontendUrl}${percorso}#${fragment}`)
