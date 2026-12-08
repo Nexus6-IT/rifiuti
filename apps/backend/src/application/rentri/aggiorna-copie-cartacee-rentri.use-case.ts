@@ -61,7 +61,7 @@ export class AggiornaCopieCartaceeRentriUseCase {
     private readonly copie: ICopieCartaceeRentriRepository,
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
-    private readonly avvisi: Pick<AvvisoCopieRentri, 'valuta'> = new AvvisoCopieRentri(
+    readonly avvisi: Pick<AvvisoCopieRentri, 'valuta'> = new AvvisoCopieRentri(
       prisma,
       VISTA_SENZA_FIR_PREDEFINITA,
       logger

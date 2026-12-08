@@ -4,6 +4,7 @@ import {
   VistaSenzaFirLocaleRedis,
   chiaveVistaSenzaFirLocale,
   firmaConteggi,
+  VistaSenzaFirLocaleNonDisponibile,
   TTL_VISTA_SENZA_FIR_S,
 } from './aggiorna-copie-rentri.avviso'
 import { AggiornaCopieCartaceeRentriUseCase } from './aggiorna-copie-cartacee-rentri.use-case'
@@ -83,6 +84,57 @@ describe('copie RENTRI da gestire: vista e avviso', () => {
       dati.set(chiaveVistaSenzaFirLocale(TENANT), '{non json')
       expect(await v.leggi(TENANT)).toEqual([])
       expect(await v.leggi('altra')).toEqual([])
+    })
+  })
+
+  describe('Redis non disponibile: mai una memoria locale che diverge', () => {
+    it('la vista senza Redis non salva e non legge: lancia', async () => {
+      const v = new VistaSenzaFirLocaleNonDisponibile()
+      await expect(v.salva(TENANT, [])).rejects.toThrow(/Redis/)
+      await expect(v.leggi(TENANT)).rejects.toThrow(/Redis/)
+    })
+
+    it('la vista su Redis lancia quando Redis e giu (non finge un elenco vuoto)', async () => {
+      const cliente = {
+        get: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+        set: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+      }
+      const v = new VistaSenzaFirLocaleRedis(() => cliente as any)
+      await expect(v.leggi(TENANT)).rejects.toThrow('ECONNREFUSED')
+      await expect(v.salva(TENANT, [])).rejects.toThrow('ECONNREFUSED')
+    })
+
+    it('senzaFirLocale del use case: elenco vuoto e un avviso, mai un errore', async () => {
+      const uc = new AggiornaCopieRentriUseCase(
+        {} as any,
+        {} as any,
+        new CopieRentriInMemoria(),
+        prisma,
+        logger,
+        new VistaSenzaFirLocaleNonDisponibile()
+      )
+      logger.warn.mockClear()
+      expect(await uc.senzaFirLocale(TENANT)).toEqual([])
+      expect(logger.warn).toHaveBeenCalled()
+    })
+
+    it('il giro con Redis giu non avvisa (i conteggi non sarebbero quelli veri) e non fallisce', async () => {
+      const firRepo = { findByRentriNumeroFir: jest.fn().mockResolvedValue(null) }
+      const client = {
+        elencaCopieDigitaliPerSoggetto: jest.fn().mockResolvedValue({ risultati: [], paging }),
+      }
+      const avvisi = { valuta: jest.fn() }
+      const uc = new AggiornaCopieRentriUseCase(
+        firRepo as any,
+        client as any,
+        new CopieRentriInMemoria(),
+        prisma,
+        logger,
+        new VistaSenzaFirLocaleNonDisponibile(),
+        avvisi as any
+      )
+      await expect(uc.execute(TENANT)).resolves.toMatchObject({ lette: 0 })
+      expect(avvisi.valuta).not.toHaveBeenCalled()
     })
   })
 

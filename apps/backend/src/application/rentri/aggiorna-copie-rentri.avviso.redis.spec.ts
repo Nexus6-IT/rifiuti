@@ -36,4 +36,20 @@ describe('VistaSenzaFirLocaleRedis su Redis reale', () => {
     await vista.salva(TENANT, [])
     expect(await vista.leggi(TENANT)).toEqual([])
   })
+
+  it('con Redis irraggiungibile la vista lancia (nessuna memoria locale al suo posto)', async () => {
+    const giu = new Redis({
+      host: REDIS_HOST,
+      port: 56699,
+      maxRetriesPerRequest: 0,
+      enableOfflineQueue: false,
+      lazyConnect: true,
+      retryStrategy: () => null,
+    })
+    giu.on('error', () => undefined)
+    const v = new VistaSenzaFirLocaleRedis(() => giu)
+    await expect(v.leggi(TENANT)).rejects.toBeDefined()
+    await expect(v.salva(TENANT, [])).rejects.toBeDefined()
+    giu.disconnect()
+  })
 })

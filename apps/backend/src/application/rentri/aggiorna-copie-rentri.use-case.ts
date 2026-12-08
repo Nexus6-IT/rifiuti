@@ -64,9 +64,9 @@ export class AggiornaCopieRentriUseCase {
     private readonly copie: ICopieRentriRepository,
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
-    /** Ultima vista delle copie senza FIR locale (Redis in produzione, memoria del processo come ripiego). */
-    private readonly vista: IVistaSenzaFirLocale = VISTA_SENZA_FIR_PREDEFINITA,
-    private readonly avvisi: Pick<AvvisoCopieRentri, 'valuta'> = new AvvisoCopieRentri(
+    /** Ultima vista delle copie senza FIR locale (Redis in produzione; senza, non disponibile e mai una memoria locale). */
+    readonly vista: IVistaSenzaFirLocale = VISTA_SENZA_FIR_PREDEFINITA,
+    readonly avvisi: Pick<AvvisoCopieRentri, 'valuta'> = new AvvisoCopieRentri(
       prisma,
       vista,
       logger

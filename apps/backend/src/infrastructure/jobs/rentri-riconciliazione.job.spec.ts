@@ -243,6 +243,37 @@ describe('RentriRiconciliazioneJob', () => {
       expect(mockLogger.warn).toHaveBeenCalled()
     })
 
+    it('aggiorna anche le copie cartacee di ogni azienda, e un loro errore non ferma il giro', async () => {
+      mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }])
+      mockRiconciliaStatoRentri.execute.mockResolvedValue(statoOk)
+      const digitali = jest.fn().mockResolvedValue({
+        lette: 0,
+        daConfermare: [],
+        confermateDallEnte: 0,
+        senzaFirLocale: [],
+      })
+      const cartacee = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('ente giu'))
+        .mockResolvedValue({ lette: 2, daConfermare: [{ id: 'c' }], confermateDallEnte: 0 })
+      const j = new RentriRiconciliazioneJob(
+        mockPrisma,
+        mockRiconciliaStatoRentri,
+        mockLogger,
+        mockResolver,
+        mockModuli as any,
+        { execute: digitali } as any,
+        { execute: cartacee } as any
+      )
+      const esito = await j.riconcilia()
+      expect(cartacee).toHaveBeenCalledWith('t1')
+      expect(cartacee).toHaveBeenCalledWith('t2')
+      expect(digitali).toHaveBeenCalledTimes(2)
+      expect(esito.tenantConErrore).toBe(0)
+      expect(Sentry.captureException).not.toHaveBeenCalled()
+      expect(mockLogger.warn).toHaveBeenCalled()
+    })
+
     it('senza lo use case delle copie il giro funziona come prima', async () => {
       mockPrisma.tenant.findMany.mockResolvedValue([{ id: 't1' }])
       mockRiconciliaStatoRentri.execute.mockResolvedValue(statoOk)

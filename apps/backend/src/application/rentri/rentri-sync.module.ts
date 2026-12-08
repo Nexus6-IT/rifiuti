@@ -116,6 +116,12 @@ import { ICopieRentriRepository } from './copie-rentri.port'
 import { CopieRentriPrismaRepository } from '../../infrastructure/persistence/copie-rentri.repository'
 import { CaricaQuartaCopiaUseCase } from './carica-quarta-copia.use-case'
 import { AggiornaCopieRentriUseCase } from './aggiorna-copie-rentri.use-case'
+import {
+  AvvisoCopieRentri,
+  IVistaSenzaFirLocale,
+  VISTA_SENZA_FIR_LOCALE,
+  VistaSenzaFirLocaleProvider,
+} from './aggiorna-copie-rentri.avviso'
 import { ConfermaCopiaRicevutaUseCase } from './conferma-copia-ricevuta.use-case'
 import { LeggiCopieFirUseCase } from './leggi-copie-fir.use-case'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
@@ -407,14 +413,16 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         copieClient: RentriCopieClient,
         copie: ICopieRentriRepository,
         prisma: PrismaService,
-        logger: LoggerService
-      ) => new AggiornaCopieRentriUseCase(firRepo, copieClient, copie, prisma, logger),
+        logger: LoggerService,
+        vista: IVistaSenzaFirLocale
+      ) => new AggiornaCopieRentriUseCase(firRepo, copieClient, copie, prisma, logger, vista),
       inject: [
         FIRPrismaRepository,
         RentriCopieClient,
         ICopieRentriRepository,
         PrismaService,
         LoggerService,
+        VISTA_SENZA_FIR_LOCALE,
       ],
     },
     {
@@ -487,14 +495,24 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         copieClient: RentriCopieClient,
         cartacee: ICopieCartaceeRentriRepository,
         prisma: PrismaService,
-        logger: LoggerService
-      ) => new AggiornaCopieCartaceeRentriUseCase(firRepo, copieClient, cartacee, prisma, logger),
+        logger: LoggerService,
+        vista: IVistaSenzaFirLocale
+      ) =>
+        new AggiornaCopieCartaceeRentriUseCase(
+          firRepo,
+          copieClient,
+          cartacee,
+          prisma,
+          logger,
+          new AvvisoCopieRentri(prisma, vista, logger)
+        ),
       inject: [
         FIRPrismaRepository,
         RentriCopieClient,
         ICopieCartaceeRentriRepository,
         PrismaService,
         LoggerService,
+        VISTA_SENZA_FIR_LOCALE,
       ],
     },
     {
@@ -639,6 +657,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     // `RedisConfig` come provider diretto, come in `RentriModule` e `PermissionsModule`.
     RedisConfig,
     { provide: LIMITE_RITENTATIVI_XFIR, useClass: LimiteRitentativiXfirProvider },
+    // Vista delle copie digitali senza FIR locale (P10, avviso delle copie da gestire): UNA su Redis per use case, controller e job.
+    { provide: VISTA_SENZA_FIR_LOCALE, useClass: VistaSenzaFirLocaleProvider },
     // Download automatico dell'xFIR all'esito finale letto dall'ente (best effort, mai bloccante).
     {
       provide: ArchiviaXfirAEsitoFinale,

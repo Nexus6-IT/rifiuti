@@ -1,4 +1,6 @@
+import { Injectable, OnModuleDestroy } from '@nestjs/common'
 import type { Cluster, Redis } from 'ioredis'
+import { RedisConfig } from '../../infrastructure/cache/redis.config'
 import { LoggerService } from '../../core/logger/logger.service'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import type { RuoloCopia } from './copie-rentri.port'
@@ -26,7 +28,7 @@ export const chiaveVistaSenzaFirLocale = (tenantId: string): string =>
 /** Il giro e' ogni 6 ore: se per una settimana nessun giro riesce, la vista non e' piu' affidabile e sparisce. */
 export const TTL_VISTA_SENZA_FIR_S = 7 * 24 * 3600
 
-/** In memoria del processo: ripiego e implementazione dei test. */
+/** In memoria del processo: SOLO per i test. In produzione una memoria per processo divergerebbe (job e API). */
 export class VistaSenzaFirLocaleInMemoria implements IVistaSenzaFirLocale {
   private readonly dati = new Map<string, { copie: CopiaSenzaFirLocale[]; scade: number }>()
 
@@ -44,12 +46,26 @@ export class VistaSenzaFirLocaleInMemoria implements IVistaSenzaFirLocale {
   }
 }
 
-/** Vista condivisa fra i due use case dello stesso processo, quando non ne viene passata una su Redis. */
-export const VISTA_SENZA_FIR_PREDEFINITA = new VistaSenzaFirLocaleInMemoria()
+/**
+ * Predefinita quando nessuno passa una vista (script e test che costruiscono i use case a mano): niente Redis,
+ * quindi niente vista. Lancia, cosi' chi legge risponde con un elenco vuoto e un avviso e chi avvisa salta il giro:
+ * non esiste una memoria locale che diverge in silenzio dalle altre istanze.
+ */
+export class VistaSenzaFirLocaleNonDisponibile implements IVistaSenzaFirLocale {
+  async salva(_tenantId: string, _copie: readonly CopiaSenzaFirLocale[]): Promise<void> {
+    throw new Error('Vista delle copie senza FIR locale non disponibile: Redis non configurato')
+  }
+
+  async leggi(_tenantId: string): Promise<CopiaSenzaFirLocale[]> {
+    throw new Error('Vista delle copie senza FIR locale non disponibile: Redis non configurato')
+  }
+}
+
+export const VISTA_SENZA_FIR_PREDEFINITA = new VistaSenzaFirLocaleNonDisponibile()
 
 type ClienteRedisMinimo = Pick<Redis | Cluster, 'get' | 'set'>
 
-/** Su Redis: `SET chiave json EX 7gg`, nessuna migration. Un errore di Redis non ferma mai il giro. */
+/** Su Redis: `SET chiave json EX 7gg`, nessuna migration. Con Redis giu' lancia: lo gestiscono i chiamanti. */
 export class VistaSenzaFirLocaleRedis implements IVistaSenzaFirLocale {
   constructor(private readonly cliente: () => ClienteRedisMinimo) {}
 
@@ -71,6 +87,39 @@ export class VistaSenzaFirLocaleRedis implements IVistaSenzaFirLocale {
     } catch {
       return []
     }
+  }
+}
+
+export const VISTA_SENZA_FIR_LOCALE = Symbol('VISTA_SENZA_FIR_LOCALE')
+
+/** Provider Nest: UNA vista su Redis per tutto il processo (use case, controller, job), client creato in modo pigro. */
+@Injectable()
+export class VistaSenzaFirLocaleProvider implements IVistaSenzaFirLocale, OnModuleDestroy {
+  private client: Redis | Cluster | null = null
+  private readonly delega = new VistaSenzaFirLocaleRedis(() => this.cliente())
+
+  constructor(private readonly redisConfig: RedisConfig) {}
+
+  salva(tenantId: string, copie: readonly CopiaSenzaFirLocale[]): Promise<void> {
+    return this.delega.salva(tenantId, copie)
+  }
+
+  leggi(tenantId: string): Promise<CopiaSenzaFirLocale[]> {
+    return this.delega.leggi(tenantId)
+  }
+
+  private cliente(): ClienteRedisMinimo {
+    if (!this.client) {
+      const nuovo = this.redisConfig.createClient()
+      // Un errore di connessione non e' un'eccezione non gestita: i comandi falliscono e i chiamanti lo sanno.
+      nuovo.on('error', () => undefined)
+      this.client = nuovo
+    }
+    return this.client as ClienteRedisMinimo
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.client) await this.client.quit().catch(() => undefined)
   }
 }
 
@@ -108,7 +157,7 @@ const plurale = (n: number, uno: string, molti: string): string => `${n} ${n ===
 export class AvvisoCopieRentri {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly vista: IVistaSenzaFirLocale,
+    readonly vista: IVistaSenzaFirLocale,
     private readonly logger: Pick<LoggerService, 'warn'>
   ) {}
 
