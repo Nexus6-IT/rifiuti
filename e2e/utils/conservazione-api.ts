@@ -58,6 +58,25 @@ export const PASSI_ONBOARDING = [
   'DPA_ACCETTATO',
 ] as const
 
+/**
+ * La conservazione e' un modulo AGGIUNTIVO A PAGAMENTO: non e' in nessun piano, nemmeno ENTERPRISE. Per l'azienda di
+ * test si accende con `featureFlags` (lo stesso meccanismo dei «moduli aggiunti» dell'amministrazione aziende).
+ */
+export async function abilitaModuloConservazione(
+  owner: PrismaClient,
+  tenantId: string
+): Promise<void> {
+  const t = await owner.tenant.findUniqueOrThrow({
+    where: { id: tenantId },
+    select: { featureFlags: true },
+  })
+  const flag = Array.isArray(t.featureFlags) ? (t.featureFlags as string[]) : []
+  await owner.tenant.update({
+    where: { id: tenantId },
+    data: { featureFlags: Array.from(new Set([...flag, 'conservazione'])) },
+  })
+}
+
 /** Identificativo di archivio unico per run; l'ultimo carattere sceglie lo scenario del fake. */
 export function idArchivio(unico: string, scenario: '0' | '1' | '4'): string {
   return `arch-e2e-${unico}-${scenario}`

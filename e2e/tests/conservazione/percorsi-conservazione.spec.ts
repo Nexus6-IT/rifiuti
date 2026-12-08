@@ -14,6 +14,7 @@ import {
   cambiaConfigurazione,
   chiama,
   creaConfigurazione,
+  abilitaModuloConservazione,
   creaFirConcluso,
   dettaglioPacchetto,
   elencoPacchetti,
@@ -110,6 +111,9 @@ test.describe('Conservazione (interfaccia, conservatore fake)', () => {
     aziendaA = await creaAziendaDiTest(owner, 'Conservazione A', 'ENTERPRISE')
     aziendaB = await creaAziendaDiTest(owner, 'Conservazione B', 'ENTERPRISE')
     aziendaC = await creaAziendaDiTest(owner, 'Conservazione C', 'ENTERPRISE')
+    // Modulo a pagamento: non e' in ENTERPRISE di default, lo si accende per azienda (featureFlags).
+    for (const a of [aziendaA, aziendaB, aziendaC])
+      await abilitaModuloConservazione(owner, a.tenantId)
 
     // Una sola sessione per utente: il token del login della UI e' quello da usare anche per l'API.
     pageA = await (await browser.newContext()).newPage()

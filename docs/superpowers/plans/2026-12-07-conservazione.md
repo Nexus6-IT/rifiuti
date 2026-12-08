@@ -482,7 +482,7 @@ Valgono per i pezzi indicati e vanno ripetuti nei loro brief.
   - chiave `CONSERVAZIONE_CREDENTIAL_ENC_KEY` assente → 409/500 con messaggio chiaro, nessuna scrittura;
   - `versamento-attivo` senza verifica → 409 `NON_VERIFICATA`; con verifica e onboarding incompleto → 409 `ONBOARDING_INCOMPLETO`; VIEWER → 403; `versione` superata → 409;
   - verifica con il fake: esito salvato; conservatore `aruba` → 409 `CONSERVATORE_NON_DISPONIBILE`;
-  - modulo `conservazione` nel catalogo con etichetta «Conservazione a norma (tramite conservatore del cliente)», solo in ENTERPRISE (automatico) e come aggiuntivo;
+  - modulo `conservazione` nel catalogo con etichetta «Conservazione a norma (tramite conservatore del cliente)», modulo AGGIUNTIVO A PAGAMENTO (decisione di Graziano, 01/11): in nessun piano, nemmeno ENTERPRISE; si accende per azienda con `featureFlags`;
   - `NON_PASSATE` con `CONSERVAZIONE_CREDENTIAL_ENC_KEY` e il motivo di §4.6. Solo questa: `CONSERVAZIONE_VERSAMENTI_ATTIVI` la legge il codice di C6, che aggiunge la sua riga (il test «variabili non più lette» fallirebbe se la mettesse C4).
 - **Fatto quando:** CI verde; `app.module.ts` importa `ConservazioneModule`; nessuna azienda configurabile in produzione (nessun conservatore reale disponibile).
 - **Review finale opus:** **sì** (credenziali, cifratura, ruoli).

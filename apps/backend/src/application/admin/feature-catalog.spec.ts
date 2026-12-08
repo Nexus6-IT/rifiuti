@@ -155,20 +155,52 @@ describe('feature-catalog: sdi', () => {
 })
 
 describe('feature-catalog: conservazione', () => {
-  it('il modulo conservazione ha la sua etichetta, e solo in ENTERPRISE e si aggiunge ai piani via featureFlags', () => {
+  it('il modulo conservazione ha la sua etichetta ed e un modulo AGGIUNTIVO A PAGAMENTO: in nessun piano, nemmeno ENTERPRISE', () => {
     expect(FEATURE_KEYS).toContain('conservazione')
     expect(isFeatureKey('conservazione')).toBe(true)
     expect(FEATURE_LABELS.conservazione).toBe(
       'Conservazione a norma (tramite conservatore del cliente)'
     )
-    expect(PLAN_FEATURES[SubscriptionTier.ENTERPRISE]).toContain('conservazione')
-    expect(PLAN_FEATURES[SubscriptionTier.PROFESSIONAL]).not.toContain('conservazione')
-    expect(PLAN_FEATURES[SubscriptionTier.TRIAL]).not.toContain('conservazione')
+    for (const piano of Object.values(SubscriptionTier)) {
+      expect(PLAN_FEATURES[piano]).not.toContain('conservazione')
+    }
+    // Il resto del catalogo resta tutto in ENTERPRISE.
+    expect(PLAN_FEATURES[SubscriptionTier.ENTERPRISE]).toEqual(
+      FEATURE_KEYS.filter(k => k !== 'conservazione')
+    )
+  })
+
+  it('un tenant ENTERPRISE senza il flag non ha la conservazione; con il flag in featureFlags si', () => {
+    expect(effectiveFeatures({ subscriptionTier: SubscriptionTier.ENTERPRISE })).not.toContain(
+      'conservazione'
+    )
     expect(
       effectiveFeatures({
-        subscriptionTier: SubscriptionTier.PROFESSIONAL,
-        featureFlags: ['conservazione'],
+        subscriptionTier: SubscriptionTier.ENTERPRISE,
+        featureFlags: ['pese'],
       })
-    ).toContain('conservazione')
+    ).not.toContain('conservazione')
+    for (const piano of Object.values(SubscriptionTier)) {
+      expect(
+        effectiveFeatures({ subscriptionTier: piano, featureFlags: ['conservazione'] })
+      ).toContain('conservazione')
+    }
+    // «tolta» prevale anche sul flag aggiunto.
+    expect(
+      effectiveFeatures({
+        subscriptionTier: SubscriptionTier.ENTERPRISE,
+        featureFlags: ['conservazione'],
+        featureTolte: ['conservazione'],
+      })
+    ).not.toContain('conservazione')
+  })
+
+  it('calcolaDeltaModuli: scegliere la conservazione su ENTERPRISE la aggiunge al delta', () => {
+    expect(
+      calcolaDeltaModuli(SubscriptionTier.ENTERPRISE, [
+        ...PLAN_FEATURES[SubscriptionTier.ENTERPRISE],
+        'conservazione',
+      ])
+    ).toEqual({ aggiunti: ['conservazione'], tolti: [] })
   })
 })
