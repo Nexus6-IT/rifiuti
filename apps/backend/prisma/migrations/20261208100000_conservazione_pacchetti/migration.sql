@@ -7,7 +7,7 @@
 --      il responsabile, l'onboarding. CHECK: `versamento_attivo` richiede `verificata_il`; `tipi_attivi`
 --      sottoinsieme di REGISTRO/FIR/FATTURA; conservatore e ambiente in elenco chiuso;
 --   3. crea `pacchetti_conservazione` (PdV): un pacchetto per tentativo di versamento di una chiave naturale.
---      Unici: (azienda, chiave, versione) e, PARZIALE, un solo pacchetto «vivo» per chiave (`stato` non in
+--      Unici: (azienda, ambiente, chiave, versione) e, PARZIALE, un solo pacchetto «vivo» per chiave E ambiente (`stato` non in
 --      RIFIUTATO/ERRORE_VERSAMENTO/ANNULLATO: un CONSERVATO resta vivo, la stessa chiave non si riversa). CHECK di
 --      coerenza fra stato, id del versamento, rapporto ed errore, versione 1 <=> nessun predecessore. L'impronta
 --      sha256 dei byte (indice, rapporto) NON e' un CHECK (si ricalcolerebbe a ogni UPDATE): la verificano i trigger
@@ -25,7 +25,7 @@
 --        (DA_VERSARE -> IN_VERSAMENTO) richiede tanti documenti quanti ne dichiara `numero_documenti`; DELETE diretto e TRUNCATE vietati (la cascata
 --        dell'azienda passa);
 --      - un pacchetto che «sostituisce» un altro: stessa azienda (FK composta), stessa chiave e tipo,
---        predecessore RIFIUTATO, ERRORE_VERSAMENTO o ANNULLATO, versione = predecessore + 1;
+--        stesso ambiente, predecessore RIFIUTATO, ERRORE_VERSAMENTO o ANNULLATO, versione = predecessore + 1;
 --      - documenti: si aggiungono solo a un pacchetto DA_VERSARE (la composizione del pacchetto non cambia
 --        dopo la prenotazione); nessun UPDATE, nessun DELETE diretto, nessun TRUNCATE, anche per il proprietario;
 --      - eventi: nessun UPDATE, nessun DELETE diretto, nessun TRUNCATE, anche per il proprietario;
@@ -38,7 +38,7 @@
 -- mette documenti ed eventi in `v_solo_inserimento` e i pacchetti in `v_senza_cancellazione`.
 --
 -- Rollback (a mano, solo se nessun pacchetto e' stato versato o se il cliente ha gia' il pacchetto presso il
--- conservatore: sono la prova di cio' che e' stato consegnato; controllare prima
+-- conservatore (la colonna `ambiente` e i due unici per ambiente nascono con la tabella e se ne vanno con lei): sono la prova di cio' che e' stato consegnato; controllare prima
 -- `SELECT count(*) FROM pacchetti_conservazione WHERE stato <> 'DA_VERSARE'`):
 --   DROP TABLE eventi_pacchetto_conservazione, documenti_pacchetto_conservazione,
 --     pacchetti_conservazione, configurazioni_conservazione;
@@ -173,14 +173,17 @@ CREATE TABLE "pacchetti_conservazione" (
 
 CREATE UNIQUE INDEX "pacchetti_conservazione_id_tenant_id_key" ON "pacchetti_conservazione"("id", "tenant_id");
 CREATE UNIQUE INDEX "pacchetti_conservazione_chiave_versione_key"
-  ON "pacchetti_conservazione"("tenant_id", "chiave_naturale", "versione");
--- Unico PARZIALE: un solo pacchetto «vivo» per chiave (Prisma non conosce il WHERE: nello schema.prisma non compare).
+  ON "pacchetti_conservazione"("tenant_id", "ambiente", "chiave_naturale", "versione");
+-- L'AMBIENTE (TEST/PRODUZIONE) e' parte dell'identita' del pacchetto: la chiave naturale vale dentro un ambiente. Un
+-- pacchetto CONSERVATO, VERSATO o in corso in TEST non deve impedire di versare lo stesso documento in PRODUZIONE
+-- (e viceversa): ogni ambiente ha la sua catena di versioni e il suo pacchetto vivo.
+-- Unico PARZIALE: un solo pacchetto «vivo» per chiave e ambiente (Prisma non conosce il WHERE: nello schema.prisma non compare).
 -- Un CONSERVATO resta vivo: la stessa chiave non si riversa. RIFIUTATO ed ERRORE_VERSAMENTO escono: «Riprova».
 -- ANNULLATO esce anch'esso: un nuovo pacchetto della stessa chiave e' la versione SUCCESSIVA (pred + 1) che
 -- «sostituisce» l'annullato; la v1 non si rifa' perche' resta l'unico completo (chiave, versione) e, per il CHECK
 -- `sostituisce_check`, ogni versione > 1 ha un predecessore. Cosi' la catena di una chiave e' sempre lineare.
 CREATE UNIQUE INDEX "pacchetti_conservazione_chiave_viva_key"
-  ON "pacchetti_conservazione"("tenant_id", "chiave_naturale")
+  ON "pacchetti_conservazione"("tenant_id", "ambiente", "chiave_naturale")
   WHERE "stato" NOT IN ('RIFIUTATO', 'ERRORE_VERSAMENTO', 'ANNULLATO');
 CREATE INDEX "pacchetti_conservazione_job_idx"
   ON "pacchetti_conservazione"("tenant_id", "stato", "prossimo_tentativo_il");
@@ -402,27 +405,33 @@ CREATE TRIGGER "pacchetti_conservazione_transizione"
   BEFORE UPDATE ON "pacchetti_conservazione"
   FOR EACH ROW EXECUTE FUNCTION pacchetti_conservazione_transizione();
 
--- Il pacchetto che «sostituisce» un altro e' un nuovo tentativo della STESSA chiave, dopo un esito che lo
+-- Il pacchetto che «sostituisce» un altro e' un nuovo tentativo della STESSA chiave e lo STESSO ambiente, dopo un esito che lo
 -- consente (RIFIUTATO, ERRORE_VERSAMENTO o ANNULLATO). La FK composta garantisce la stessa azienda.
 CREATE FUNCTION pacchetti_conservazione_sostituzione() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 DECLARE
   v_chiave text;
   v_tipo text;
+  v_ambiente text;
   v_versione integer;
   v_stato text;
 BEGIN
   IF NEW.sostituisce_id IS NULL THEN
     RETURN NEW;
   END IF;
-  SELECT p.chiave_naturale, p.tipo_documento::text, p.versione, p.stato::text
-    INTO v_chiave, v_tipo, v_versione, v_stato
+  SELECT p.chiave_naturale, p.tipo_documento::text, p.ambiente, p.versione, p.stato::text
+    INTO v_chiave, v_tipo, v_ambiente, v_versione, v_stato
     FROM public.pacchetti_conservazione p WHERE p.id = NEW.sostituisce_id AND p.tenant_id = NEW.tenant_id;
   IF NOT FOUND THEN
     RETURN NEW; -- predecessore inesistente o di un'altra azienda: lo respinge la FK composta
   END IF;
   IF v_chiave IS DISTINCT FROM NEW.chiave_naturale OR v_tipo IS DISTINCT FROM NEW.tipo_documento::text THEN
     RAISE EXCEPTION 'pacchetti_conservazione: il pacchetto sostituito e'' di un''altra chiave'
+      USING ERRCODE = '23514';
+  END IF;
+  -- La catena resta dentro lo stesso ambiente: un pacchetto di TEST non e' il predecessore di uno di PRODUZIONE.
+  IF v_ambiente IS DISTINCT FROM NEW.ambiente THEN
+    RAISE EXCEPTION 'pacchetti_conservazione: il pacchetto sostituito e'' di un altro ambiente'
       USING ERRCODE = '23514';
   END IF;
   IF NEW.versione <> v_versione + 1 THEN

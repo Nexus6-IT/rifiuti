@@ -563,6 +563,50 @@ describe('Conservazione, schema — Postgres reale', () => {
       ).toMatch(/Unique|sostituisce_key/)
     })
 
+    it('P1: l ambiente fa parte dell identita: un CONSERVATO in TEST non blocca la stessa chiave in PRODUZIONE', async () => {
+      const t = await azienda()
+      const test = await nuovoPacchetto(t, 'CONSERVATO')
+      const prod = await nuovoPacchetto(t, 'DA_VERSARE', {
+        chiaveNaturale: test.chiaveNaturale,
+        ambiente: 'PRODUZIONE',
+      })
+      expect([prod.ambiente, prod.versione, prod.sostituisceId]).toEqual(['PRODUZIONE', 1, null])
+      // Due pacchetti vivi nello stesso ambiente: no (23505), in TEST come in PRODUZIONE.
+      for (const ambiente of ['TEST', 'PRODUZIONE'])
+        expect(
+          await errore(
+            nuovoPacchetto(t, 'DA_VERSARE', { chiaveNaturale: test.chiaveNaturale, ambiente })
+          )
+        ).toMatch(/Unique|chiave_versione_key/)
+      // Un pacchetto vivo in PRODUZIONE non blocca nemmeno un annullato in TEST che riparte.
+      const annTest = await nuovoPacchetto(t, 'ANNULLATO')
+      await nuovoPacchetto(t, 'DA_VERSARE', {
+        chiaveNaturale: annTest.chiaveNaturale,
+        ambiente: 'PRODUZIONE',
+      })
+      const v2 = await nuovoPacchetto(t, 'DA_VERSARE', {
+        chiaveNaturale: annTest.chiaveNaturale,
+        versione: 2,
+        sostituisceId: annTest.id,
+      })
+      expect([v2.ambiente, v2.versione]).toEqual(['TEST', 2])
+    })
+
+    it('P1: la catena di sostituzione non attraversa gli ambienti', async () => {
+      const t = await azienda()
+      const ann = await nuovoPacchetto(t, 'ANNULLATO')
+      expect(
+        await errore(
+          nuovoPacchetto(t, 'DA_VERSARE', {
+            chiaveNaturale: ann.chiaveNaturale,
+            versione: 2,
+            sostituisceId: ann.id,
+            ambiente: 'PRODUZIONE',
+          })
+        )
+      ).toMatch(/altro ambiente/)
+    })
+
     it('un pacchetto non sostituisce quello di un altra azienda (FK composta)', async () => {
       const a = await azienda()
       const b = await azienda()
@@ -649,6 +693,7 @@ describe('Conservazione, schema — Postgres reale', () => {
       ['tipoDocumento', { tipoDocumento: 'FIR' }],
       ['sostituisceId', { sostituisceId: randomUUID() }],
       ['conservatore', { conservatore: 'aruba' }],
+      ['ambiente', { ambiente: 'PRODUZIONE' }],
       ['idArchivio', { idArchivio: 'ALTRO' }],
       ['periodoA', { periodoA: new Date('2026-02-28') }],
       ['numeroDocumenti', { numeroDocumenti: 2 }],

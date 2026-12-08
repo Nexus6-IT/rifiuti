@@ -513,17 +513,25 @@ export class ConfigurazioneConservazioneService {
                     (dati.classiDocumentali![t] ?? null) !==
                     ((attuale.classi_documentali ?? {})[t] ?? null)
                 )
-          const annullati = await this.annullaPacchettiInAttesa(tx, tenantId, utenteId, [
-            ...(cambiaConservatore ? [{ motivo: 'CAMBIO_CONSERVATORE' as const, tipi: null }] : []),
-            ...(cambiaAmbiente ? [{ motivo: 'CAMBIO_AMBIENTE' as const, tipi: null }] : []),
-            ...(cambiaArchivio ? [{ motivo: 'CAMBIO_ARCHIVIO' as const, tipi: null }] : []),
-            ...(tipiTolti.length > 0
-              ? [{ motivo: 'TIPO_DISATTIVATO' as const, tipi: tipiTolti }]
-              : []),
-            ...(tipiClasseCambiata.length > 0
-              ? [{ motivo: 'CAMBIO_CLASSE' as const, tipi: [...tipiClasseCambiata] }]
-              : []),
-          ])
+          const annullati = await this.annullaPacchettiInAttesa(
+            tx,
+            tenantId,
+            utenteId,
+            attuale.ambiente as AmbienteConservazione,
+            [
+              ...(cambiaConservatore
+                ? [{ motivo: 'CAMBIO_CONSERVATORE' as const, tipi: null }]
+                : []),
+              ...(cambiaAmbiente ? [{ motivo: 'CAMBIO_AMBIENTE' as const, tipi: null }] : []),
+              ...(cambiaArchivio ? [{ motivo: 'CAMBIO_ARCHIVIO' as const, tipi: null }] : []),
+              ...(tipiTolti.length > 0
+                ? [{ motivo: 'TIPO_DISATTIVATO' as const, tipi: tipiTolti }]
+                : []),
+              ...(tipiClasseCambiata.length > 0
+                ? [{ motivo: 'CAMBIO_CLASSE' as const, tipi: [...tipiClasseCambiata] }]
+                : []),
+            ]
+          )
 
           if (sostituisceCredenziali) {
             await this.audit(tx, tenantId, utenteId, 'CONSERVAZIONE_CREDENZIALI_SOSTITUITE', {})
@@ -684,12 +692,15 @@ export class ConfigurazioneConservazioneService {
   /**
    * Annulla (D5) i pacchetti DA_VERSARE, un motivo per volta nell'ordine ricevuto: ogni pacchetto
    * prende il PRIMO motivo che lo riguarda (un `UPDATE` successivo non vede piu' i gia' annullati).
+   * Solo quelli dell'ambiente di PARTENZA (la configurazione prima del PUT): un pacchetto dell'altro ambiente
+   * (per esempio uno preparato quando la configurazione era li') non e' toccato da un cambio verso quell'ambiente.
    * `tipi` null = tutti i tipi. Scrive l'evento `ANNULLATO` per ciascuno. Ritorna quanti ne ha annullati.
    */
   private async annullaPacchettiInAttesa(
     tx: Prisma.TransactionClient,
     tenantId: string,
     utenteId: string,
+    ambientePartenza: AmbienteConservazione,
     cause: { motivo: MotivoAnnullamento; tipi: TipoDocumentoConservazione[] | null }[]
   ): Promise<number> {
     let totale = 0
@@ -700,7 +711,8 @@ export class ConfigurazioneConservazioneService {
         UPDATE "pacchetti_conservazione"
         SET stato = 'ANNULLATO', motivo_annullamento = ${motivo},
             versione_riga = versione_riga + 1, updated_at = now()
-        WHERE tenant_id = ${tenantId}::uuid AND stato = 'DA_VERSARE' ${filtroTipo}
+        WHERE tenant_id = ${tenantId}::uuid AND stato = 'DA_VERSARE'
+          AND ambiente = ${ambientePartenza} ${filtroTipo}
         RETURNING id::text AS id`
       if (annullati.length === 0) continue
       await tx.eventoPacchettoConservazione.createMany({
