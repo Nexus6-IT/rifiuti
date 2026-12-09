@@ -6,6 +6,7 @@ import {
   type EsitoValutazione,
 } from '../../application/rentri/stato-ente/stato-ente-rentri.service'
 import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
+import { cronSondaRentri, cronValutazioneRentri } from './rentri-cron-collaudo'
 
 /**
  * Giri dello stato dell'ente (K5).
@@ -13,6 +14,7 @@ import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
  *   `RENTRI_SONDA_ENTE_ATTIVA=true` il servizio non esce verso l'ente (il job gira a vuoto).
  * - `eseguiValutazione`, ogni minuto: valuta finestra passiva (K4) e sonda, scrive stato ed eventi.
  *   Legge solo Redis: gira anche a sonda spenta, altrimenti lo stato passivo non verrebbe mai scritto.
+ * I due cron si accorciano solo nel collaudo (`RENTRI_SONDA_CRON`, `RENTRI_VALUTAZIONE_CRON`, v. `rentri-cron-collaudo.ts`).
  * Ogni giro salta se il precedente e' ancora in corso; fra istanze decide il lock Redis del servizio.
  */
 @Injectable()
@@ -23,7 +25,7 @@ export class RentriSondaEnteJob {
 
   constructor(private readonly stato: StatoEnteRentriService) {}
 
-  @Cron('0 */2 * * * *')
+  @Cron(cronSondaRentri(process.env.RENTRI_SONDA_CRON))
   async eseguiSonda(): Promise<EsitoSondaGiro | null> {
     if (this.sondaInCorso) {
       this.logger.warn('Sonda ente ancora in corso: salto questo giro')
@@ -41,7 +43,7 @@ export class RentriSondaEnteJob {
     }
   }
 
-  @Cron('30 * * * * *')
+  @Cron(cronValutazioneRentri(process.env.RENTRI_VALUTAZIONE_CRON))
   async eseguiValutazione(): Promise<EsitoValutazione | null> {
     if (this.valutazioneInCorso) {
       this.logger.warn('Valutazione stato ente ancora in corso: salto questo giro')

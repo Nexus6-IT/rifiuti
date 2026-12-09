@@ -824,10 +824,31 @@ jobs:
           # riposo le credenziali per azienda (valore finto, solo collaudo).
           RENTRI_CLIENT_ID: operatore-test
           RENTRI_CREDENTIAL_ENC_KEY: ci-dummy-rentri-credential-key-not-used-in-prod
+          # Continuita' RENTRI (pila 8): SOLO in questo backend di collaudo la sonda dell'ente e' accesa (in
+          # produzione resta spenta: v. infrastruttura-prod.guard.spec.ts) e i giri del rilevamento e del
+          # riallineamento sono accorciati, per l'e2e tests/rentri/rentri-continuita.spec.ts, che porta davvero
+          # l'ente giu' e su dalla fake. Il rilevamento e' quello vero, con isteresi: sonda e valutazione ogni
+          # 5 secondi (default 2 minuti e 1 minuto), riallineamento ogni 10 (default 5 minuti). Soglie: una
+          # risposta oltre 1,5 s e' «lenta» (default 5 s); rientro da «in ripresa» dopo 4 s (default 10 minuti);
+          # finestra passiva 20 s (default 5 minuti); ripartenza dei job 1 minuto (default 15). Documentate in
+          # docs/rentri/continuita-runbook.md. La sonda esce solo verso la fake (RENTRI_API_URL qui sotto).
+          RENTRI_SONDA_ENTE_ATTIVA: "true"
+          RENTRI_SONDA_CRON: "*/5 * * * * *"
+          RENTRI_VALUTAZIONE_CRON: "*/5 * * * * *"
+          RENTRI_RIALLINEAMENTO_CRON: "*/10 * * * * *"
+          RENTRI_CONTINUITA_LATENZA_LENTA_MS: "1500"
+          RENTRI_CONTINUITA_RIENTRO_S: "4"
+          RENTRI_CONTINUITA_FINESTRA_S: "20"
+          RENTRI_RIPARTENZA_MINUTI: "1"
         run: |
           # Porta scelta a runtime da porta-libera.sh (non fissa: run parallele).
           export PORT="${E2E_BACKEND_PORT:?E2E_BACKEND_PORT non impostata}"
           export RENTRI_API_URL="${E2E_RENTRI_FAKE_URL:?E2E_RENTRI_FAKE_URL non impostata}"
+          # La sonda interroga l'ente con la credenziale di un'azienda: quella di prova (la sua credenziale la
+          # carica prepara-rentri.ts dopo l'avvio; fino ad allora la sonda non e' valutabile e non cambia nulla).
+          RENTRI_ENV_TENANT_ID="$(docker exec "${POSTGRES_CI_CONTAINER:?}" psql -U wasteflow -d wasteflow_ci -Atc "select id from tenants where partita_iva = '12345678901'")"
+          test -n "$RENTRI_ENV_TENANT_ID" || { echo "azienda di prova assente (seed-test-user.ts)" >&2; exit 1; }
+          export RENTRI_ENV_TENANT_ID
           export REDIS_HOST=127.0.0.1 REDIS_PORT="${REDIS_CI_PORT:?REDIS_CI_PORT non impostata}"
           export REDIS_CLUSTER_NODES="127.0.0.1:$REDIS_PORT"
           nohup node dist/main.js > /tmp/backend-e2e-devlogin.log 2>&1 &
