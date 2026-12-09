@@ -40,23 +40,27 @@ describe('RentriStatoEnteController', () => {
 
   it('la dichiarazione passa utente e corpo e risponde per servizio', async () => {
     const execute = jest.fn().mockResolvedValue([
-      { servizio: 'FORMULARI', evento: { id: 'e' } },
-      { servizio: 'CA_RENTRI', evento: null },
+      { servizio: 'FORMULARI', esito: 'TRANSIZIONE', evento: { id: 'e' } },
+      { servizio: 'CA_RENTRI', esito: 'GIA_IN_STATO', evento: null },
     ])
     const c = new RentriStatoEnteController({} as any, { execute } as any)
     const r = await c.dichiarazione(
-      { stato: 'NON_DISPONIBILE', servizi: ['FORMULARI', 'CA_RENTRI'], messaggio: 'avviso' },
+      {
+        stato: 'NON_DISPONIBILE',
+        servizi: ['FORMULARI', 'CA_RENTRI'],
+        motivo: 'avviso ufficiale del RENTRI',
+      },
       { user: { id: 'u1' } }
     )
     expect(execute).toHaveBeenCalledWith({
       servizi: ['FORMULARI', 'CA_RENTRI'],
       stato: 'NON_DISPONIBILE',
-      messaggio: 'avviso',
+      motivo: 'avviso ufficiale del RENTRI',
       utenteId: 'u1',
     })
     expect(r.servizi).toEqual([
-      { servizio: 'FORMULARI', stato: 'NON_DISPONIBILE', transizione: true },
-      { servizio: 'CA_RENTRI', stato: 'NON_DISPONIBILE', transizione: false },
+      { servizio: 'FORMULARI', esito: 'TRANSIZIONE' },
+      { servizio: 'CA_RENTRI', esito: 'GIA_IN_STATO' },
     ])
   })
 
@@ -64,21 +68,22 @@ describe('RentriStatoEnteController', () => {
     const errori = async (corpo: object) =>
       (await validate(plainToInstance(DichiarazioneDisservizioDto, corpo))).map(e => e.property)
 
-    it('accetta stato e servizi validi', async () => {
-      expect(await errori({ stato: 'OPERATIVO' })).toEqual([])
-      expect(
-        await errori({ stato: 'NON_DISPONIBILE', servizi: ['FORMULARI'], messaggio: 'x' })
-      ).toEqual([])
+    const M = 'motivo abbastanza lungo'
+    it('accetta stato, servizi e motivo validi', async () => {
+      expect(await errori({ stato: 'REVOCA', motivo: M })).toEqual([])
+      expect(await errori({ stato: 'NON_DISPONIBILE', servizi: ['FORMULARI'], motivo: M })).toEqual(
+        []
+      )
     })
-    it('rifiuta stati e servizi non ammessi, doppioni e messaggi troppo lunghi', async () => {
-      expect(await errori({ stato: 'LENTO' })).toContain('stato')
-      expect(await errori({ stato: 'OPERATIVO', servizi: ['ALTRO'] })).toContain('servizi')
-      expect(await errori({ stato: 'OPERATIVO', servizi: ['FORMULARI', 'FORMULARI'] })).toContain(
-        'servizi'
-      )
-      expect(await errori({ stato: 'OPERATIVO', messaggio: 'x'.repeat(501) })).toContain(
-        'messaggio'
-      )
+    it('rifiuta stati e servizi non ammessi, doppioni, motivo mancante, corto o troppo lungo', async () => {
+      expect(await errori({ stato: 'OPERATIVO', motivo: M })).toContain('stato')
+      expect(await errori({ stato: 'REVOCA', servizi: ['ALTRO'], motivo: M })).toContain('servizi')
+      expect(
+        await errori({ stato: 'REVOCA', servizi: ['FORMULARI', 'FORMULARI'], motivo: M })
+      ).toContain('servizi')
+      expect(await errori({ stato: 'REVOCA' })).toContain('motivo')
+      expect(await errori({ stato: 'REVOCA', motivo: 'corto' })).toContain('motivo')
+      expect(await errori({ stato: 'REVOCA', motivo: 'x'.repeat(501) })).toContain('motivo')
     })
   })
 })

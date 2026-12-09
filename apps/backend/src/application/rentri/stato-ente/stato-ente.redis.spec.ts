@@ -71,6 +71,36 @@ describe('Stato ente su Redis reale', () => {
     })
   })
 
+  describe('stato del rilevatore letto dallo store di K5', () => {
+    it('nessuno stato -> null; dopo scriviStato di K4 -> stato e data', async () => {
+      const s = await store()
+      expect(await s.leggiStatoGrezzo('FORMULARI')).toBeNull()
+      const disp = new DisponibilitaRentriService(config(), {
+        rentriApiErrors: { inc: jest.fn() },
+      } as unknown as MetricsService)
+      await disp.onModuleInit()
+      const dal = new Date('2026-12-09T10:00:00.000Z')
+      await disp.scriviStato('FORMULARI', 'IN_RIPRESA', dal, 'NON_DISPONIBILE')
+      expect(await s.leggiStatoGrezzo('FORMULARI')).toEqual({ stato: 'IN_RIPRESA', dal })
+      await disp.onModuleDestroy()
+    })
+
+    it('Redis che non risponde: l errore si propaga (non e «nessuno stato»)', async () => {
+      const morto = new Redis({
+        host: HOST,
+        port: 1,
+        maxRetriesPerRequest: 0,
+        enableOfflineQueue: false,
+        lazyConnect: true,
+        retryStrategy: () => null,
+      })
+      aperti.push(morto)
+      const s = new StatoEnteRedis({ createClient: () => morto } as unknown as RedisConfig)
+      await s.onModuleInit()
+      await expect(s.leggiStatoGrezzo('FORMULARI')).rejects.toBeDefined()
+    })
+  })
+
   describe('sonda', () => {
     const T = 1_800_000_000_000
 
@@ -155,6 +185,8 @@ describe('Stato ente su Redis reale', () => {
         // Inserimento lento: allarga la finestra di corsa.
         inserisci: async (n: NuovoEventoStatoEnte) => {
           await new Promise(r => setTimeout(r, 150))
+          const ultimoStato = [...eventi].reverse().find(x => x.servizio === n.servizio)?.statoA
+          if ((ultimoStato ?? 'SCONOSCIUTO') !== n.statoDa) return null
           const e = {
             id: `ev-${eventi.length}`,
             messaggioEnte: null,

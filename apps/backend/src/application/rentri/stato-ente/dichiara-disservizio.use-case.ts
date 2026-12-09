@@ -4,36 +4,49 @@ import {
   type ServizioRentri,
   type StatoEnte,
 } from '../../../domain/rentri/continuita/codici'
+import { PermissionAuditLog } from '../../../domain/identity-access/permission-audit-log.entity'
+import { AZIENDA_PIATTAFORMA_ID } from '../../../core/context/azienda-piattaforma'
+import { TenantContext } from '../../../core/context/tenant-context'
+import { PrismaPermissionAuditLogRepository } from '../../../infrastructure/persistence/permission-audit-log.repository'
 import { DisponibilitaRentriService } from '../../../infrastructure/rentri/disponibilita/disponibilita-rentri.service'
 import { sanificaMessaggioEnte } from '../../../infrastructure/rentri/rentri-status.client'
 import { EventiStatoEnteRepository, type EventoStatoEnte } from './eventi-stato-ente.repository'
 import { StatoEnteRentriService } from './stato-ente-rentri.service'
 
-export type StatoDichiarabile = Extract<StatoEnte, 'NON_DISPONIBILE' | 'OPERATIVO'>
+/** `NON_DISPONIBILE` dichiara il disservizio; `REVOCA` torna alla valutazione automatica. */
+export type StatoDichiarabile = 'NON_DISPONIBILE' | 'REVOCA'
+
+export const AZIONE_AUDIT_DICHIARAZIONE = 'RENTRI_DICHIARA_STATO_ENTE'
 
 export interface DichiarazioneDisservizio {
   /** Vuoto o assente: tutti i servizi. */
   servizi?: readonly ServizioRentri[]
   stato: StatoDichiarabile
-  /** Testo libero (es. avviso ufficiale dell'ente): sanificato, al massimo 500 caratteri. */
-  messaggio?: string
+  /** Il perche' (obbligatorio): finisce nell'evento, nell'audit e nell'avviso agli ADMIN. */
+  motivo: string
   /** Utente SUPER_ADMIN che dichiara. */
   utenteId: string
 }
 
 export interface EsitoDichiarazioneServizio {
   servizio: ServizioRentri
+  esito: 'TRANSIZIONE' | 'GIA_IN_STATO'
   /** `null` se il servizio era gia' in quello stato (nessuna transizione da registrare). */
   evento: EventoStatoEnte | null
 }
 
 /**
- * Un SUPER_ADMIN dichiara il disservizio (o il ritorno alla normalita') dell'ente per tutta la
- * piattaforma (Q1). Non accende la continuita' di nessuna azienda: scrive lo stato (Redis, K4) e un
- * evento `DICHIARAZIONE` con l'utente, e avvisa gli ADMIN come per un guasto rilevato. Una
- * dichiarazione di NON_DISPONIBILE non si scioglie da sola: resta fino a una dichiarazione OPERATIVO.
- * Se il servizio e' gia' in quello stato non c'e' transizione (la tabella vieta `stato_da = stato_a`):
- * nessun evento, e quindi nemmeno la tenuta della dichiarazione.
+ * Un SUPER_ADMIN dichiara il disservizio dell'ente per tutta la piattaforma, oppure lo revoca (Q1).
+ * Non accende la continuita' di nessuna azienda. E' una segnalazione della PIATTAFORMA, non una
+ * comunicazione dell'ente: l'avviso agli ADMIN la presenta cosi' e il motivo e' obbligatorio.
+ *
+ * - `NON_DISPONIBILE`: scrive lo stato (K4) e un evento `DICHIARAZIONE`; resta finche' non e' revocata
+ *   (la valutazione automatica non la scioglie). Se il servizio e' gia' NON_DISPONIBILE la tabella non
+ *   ammette una transizione (`stato_da <> stato_a`): esito `GIA_IN_STATO`, nessun evento.
+ * - `REVOCA`: NON afferma che l'ente funzioni; porta lo stato a SCONOSCIUTO e da li' decide la
+ *   valutazione normale (evidenza reale). Vale solo per un disservizio dichiarato.
+ * - Ogni chiamata lascia una riga di audit generale (chi, quando, perche', esito per servizio), anche
+ *   quando non cambia nulla.
  */
 @Injectable()
 export class DichiaraDisservizioUseCase {
@@ -42,40 +55,24 @@ export class DichiaraDisservizioUseCase {
   constructor(
     private readonly stato: StatoEnteRentriService,
     private readonly eventi: EventiStatoEnteRepository,
-    private readonly disponibilita: DisponibilitaRentriService
+    private readonly disponibilita: DisponibilitaRentriService,
+    private readonly audit: PrismaPermissionAuditLogRepository
   ) {}
 
   async execute(d: DichiarazioneDisservizio): Promise<EsitoDichiarazioneServizio[]> {
     const servizi =
       d.servizi && d.servizi.length > 0 ? [...new Set(d.servizi)] : [...SERVIZI_RENTRI]
-    const messaggio = d.messaggio ? sanificaMessaggioEnte(d.messaggio) || null : null
+    const motivo = sanificaMessaggioEnte(d.motivo)
+    if (motivo.length < 10) {
+      throw new ConflictException(
+        'Il motivo della dichiarazione è obbligatorio (almeno 10 caratteri).'
+      )
+    }
 
     const esiti = await this.stato.conLockValutazione(async () => {
       const fatti: EsitoDichiarazioneServizio[] = []
       for (const servizio of servizi) {
-        const ultimo = await this.eventi.ultimoPerServizio(servizio)
-        const statoDa: StatoEnte = ultimo?.statoA ?? 'SCONOSCIUTO'
-        if (statoDa === d.stato) {
-          fatti.push({ servizio, evento: null })
-          continue
-        }
-        const ora = new Date()
-        // Prima lo stato (idempotente), poi lo storico: se Redis non risponde (esito incerto) non si
-        // registra nulla e il SUPER_ADMIN riprova; la riconciliazione ripara il caso inverso.
-        await this.disponibilita.scriviStato(servizio, d.stato, ora, statoDa)
-        const evento = await this.eventi.inserisci({
-          servizio,
-          statoDa,
-          statoA: d.stato,
-          fonte: 'DICHIARAZIONE',
-          riepilogo: { dichiarazione: true },
-          messaggioEnte: messaggio,
-          dichiaratoDa: d.utenteId,
-          createdAt: ora,
-        })
-        this.logger.log(`Stato ente ${servizio}: dichiarato ${d.stato} (era ${statoDa})`)
-        await this.stato.avvisaSeNonDisponibile(evento)
-        fatti.push({ servizio, evento })
+        fatti.push(await this.dichiaraServizio(servizio, d.stato, motivo, d.utenteId))
       }
       return fatti
     })
@@ -84,6 +81,82 @@ export class DichiaraDisservizioUseCase {
         'Una valutazione dello stato dell’ente è in corso: riprova fra qualche secondo.'
       )
     }
+    await this.registraAudit(d, motivo, esiti)
     return esiti
+  }
+
+  private async dichiaraServizio(
+    servizio: ServizioRentri,
+    richiesto: StatoDichiarabile,
+    motivo: string,
+    utenteId: string
+  ): Promise<EsitoDichiarazioneServizio> {
+    const gia: EsitoDichiarazioneServizio = { servizio, esito: 'GIA_IN_STATO', evento: null }
+    const ultimo = await this.eventi.ultimoPerServizio(servizio)
+    const statoDa: StatoEnte = ultimo?.statoA ?? 'SCONOSCIUTO'
+    let statoA: StatoEnte
+    if (richiesto === 'NON_DISPONIBILE') {
+      if (statoDa === 'NON_DISPONIBILE') return gia
+      statoA = 'NON_DISPONIBILE'
+    } else {
+      // Si revoca solo un disservizio dichiarato: il rilevato non e' nostro da sciogliere.
+      if (!(ultimo?.fonte === 'DICHIARAZIONE' && statoDa === 'NON_DISPONIBILE')) return gia
+      statoA = 'SCONOSCIUTO'
+    }
+    const ora = this.stato.orologio()
+    // Prima lo stato (idempotente), poi lo storico: se Redis non risponde (esito incerto) non si
+    // registra nulla e il SUPER_ADMIN riprova; la riconciliazione ripara il caso inverso.
+    await this.disponibilita.scriviStato(servizio, statoA, ora, statoDa)
+    const evento = await this.eventi.inserisci({
+      servizio,
+      statoDa,
+      statoA,
+      fonte: 'DICHIARAZIONE',
+      riepilogo: { dichiarazione: true, motivo },
+      dichiaratoDa: utenteId,
+      createdAt: ora,
+    })
+    if (!evento) return gia
+    this.logger.log(`Stato ente ${servizio}: dichiarazione ${statoDa} -> ${statoA}`)
+    await this.stato.avvisaSeNonDisponibile(evento)
+    return { servizio, esito: 'TRANSIZIONE', evento }
+  }
+
+  /**
+   * Audit generale dell'azienda piattaforma (catena di hash come le altre azioni del SUPER_ADMIN). La
+   * tabella non ha una colonna per il motivo: va nel testo dell'azione (255 caratteri, coperto dall'hash).
+   * Un errore qui non annulla la dichiarazione gia' fatta: si segnala nel log.
+   */
+  private async registraAudit(
+    d: DichiarazioneDisservizio,
+    motivo: string,
+    esiti: EsitoDichiarazioneServizio[]
+  ): Promise<void> {
+    try {
+      const sintesi = esiti
+        .map(e => `${e.servizio}=${e.esito === 'TRANSIZIONE' ? 'T' : 'G'}`)
+        .join(',')
+      const azione = `${AZIONE_AUDIT_DICHIARAZIONE} ${d.stato} [${sintesi}] ${motivo}`.slice(0, 255)
+      await TenantContext.run({ tenantId: AZIENDA_PIATTAFORMA_ID }, async () => {
+        const precedente = await this.audit.getLatestLog(AZIENDA_PIATTAFORMA_ID)
+        await this.audit.save(
+          PermissionAuditLog.create({
+            userId: d.utenteId,
+            tenantId: AZIENDA_PIATTAFORMA_ID,
+            actionAttempted: azione,
+            resourceType: 'rentri-stato-ente',
+            decision: 'ALLOW',
+            spidFiscalCode: '',
+            sessionId: '',
+            previousHash: precedente?.hash ?? '0',
+          })
+        )
+      })
+    } catch (errore: unknown) {
+      this.logger.error(
+        'Audit della dichiarazione di disservizio non scritto',
+        errore instanceof Error ? errore.stack : undefined
+      )
+    }
   }
 }

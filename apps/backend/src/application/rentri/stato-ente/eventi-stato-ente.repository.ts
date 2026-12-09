@@ -42,20 +42,36 @@ export interface NuovoEventoStatoEnte {
 export class EventiStatoEnteRepository {
   constructor(private readonly sistema: PrismaSistemaService) {}
 
-  async inserisci(evento: NuovoEventoStatoEnte): Promise<EventoStatoEnte> {
-    const riga = await this.sistema.rentriStatoEnteEvento.create({
-      data: {
-        servizio: evento.servizio,
-        statoDa: evento.statoDa,
-        statoA: evento.statoA,
-        fonte: evento.fonte,
-        riepilogo: evento.riepilogo as Prisma.InputJsonObject,
-        messaggioEnte: evento.messaggioEnte ?? null,
-        dichiaratoDa: evento.dichiaratoDa ?? null,
-        createdAt: evento.createdAt,
-      },
+  /**
+   * Inserisce l'evento, UNA sola volta per transizione anche con due istanze che giocano insieme (il lock
+   * Redis dei giri scade dopo 50 s e non si rinnova): nella stessa transaction prende un advisory lock per
+   * servizio e verifica che l'ultimo evento del servizio abbia ancora `statoDa` come stato di arrivo
+   * (nessun evento = `SCONOSCIUTO`). Se non e' cosi' la transizione l'ha gia' scritta un altro e ritorna
+   * `null`: nessun inserimento, nessun avviso da fare.
+   */
+  async inserisci(evento: NuovoEventoStatoEnte): Promise<EventoStatoEnte | null> {
+    const riga = await this.sistema.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rentri_stato_ente:' + evento.servizio}))`
+      const ultimo = await tx.rentriStatoEnteEvento.findFirst({
+        where: { servizio: evento.servizio },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { statoA: true },
+      })
+      if ((ultimo?.statoA ?? 'SCONOSCIUTO') !== evento.statoDa) return null
+      return tx.rentriStatoEnteEvento.create({
+        data: {
+          servizio: evento.servizio,
+          statoDa: evento.statoDa,
+          statoA: evento.statoA,
+          fonte: evento.fonte,
+          riepilogo: evento.riepilogo as Prisma.InputJsonObject,
+          messaggioEnte: evento.messaggioEnte ?? null,
+          dichiaratoDa: evento.dichiaratoDa ?? null,
+          createdAt: evento.createdAt,
+        },
+      })
     })
-    return this.mappa(riga)
+    return riga ? this.mappa(riga) : null
   }
 
   /** Ultimo evento del servizio: lo stato durevole (Redis ne e' la copia veloce). `null` se nessuno. */

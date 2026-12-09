@@ -4,7 +4,13 @@ import { RentriStatusClient, esitoSonda, type EsitoStatus } from './rentri-statu
 import { RentriAuthService } from './rentri-auth.service'
 import { RentriCredentialResolver } from './rentri-credential.resolver'
 import { RentriConfig } from './rentri-config'
-import { SERVIZI_RENTRI } from '../../domain/rentri/continuita/codici'
+import {
+  SERVIZI_RENTRI,
+  type ServizioRentri,
+  type StatoEnte,
+} from '../../domain/rentri/continuita/codici'
+import { StatoEnteRentriService } from '../../application/rentri/stato-ente/stato-ente-rentri.service'
+import { SONDA_VUOTA } from '../../application/rentri/stato-ente/stato-ente.redis'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { creaApp } = require('../../../../../tools/rentri-fake/src/app')
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -175,4 +181,98 @@ describe('Sonda /status contro la fake RENTRI (in-process)', () => {
     expect(['ERRORE_RETE', 'RISPOSTA']).toContain(esito.tipo)
     if (esito.tipo === 'ERRORE_RETE') expect(esitoSonda(esito, 5000).esito).toBe('FALLITA')
   })
+
+  it('scenario del servizio intero: guasto formulari 503 -> NON_DISPONIBILE (un evento, un avviso); guasto tolto -> IN_RIPRESA -> OPERATIVO', async () => {
+    process.env.RENTRI_SONDA_ENTE_ATTIVA = 'true'
+    try {
+      const T0 = new Date('2026-12-09T10:00:00Z')
+      let ora = T0
+      const stati = new Map<ServizioRentri, { stato: StatoEnte; dal: Date }>()
+      const sonde = new Map<ServizioRentri, any>()
+      const eventi: any[] = []
+      const disp: any = {
+        finestra: async () => ({
+          totale: 0,
+          ok: 0,
+          lenti: 0,
+          indisponibili: 0,
+          aziendeConIndisponibili: 0,
+          okConsecutivi: 0,
+          ultimoIndisponibileIl: null,
+        }),
+        scriviStato: async (sv: ServizioRentri, stato: StatoEnte, dal: Date) =>
+          void stati.set(sv, { stato, dal }),
+      }
+      const redis: any = {
+        leggiStatoGrezzo: async (sv: ServizioRentri) => stati.get(sv) ?? null,
+        acquisisciLock: async () => 't',
+        rilasciaLock: async () => undefined,
+        leggiSonda: async (sv: ServizioRentri) => sonde.get(sv) ?? { ...SONDA_VUOTA },
+        registraSonda: async (sv: ServizioRentri, d: any) => {
+          const a = sonde.get(sv) ?? { ...SONDA_VUOTA }
+          sonde.set(sv, {
+            ...a,
+            fallitiConsecutivi: d.esito === 'FALLITA' ? a.fallitiConsecutivi + 1 : 0,
+            okConsecutivi: d.esito === 'OK' ? a.okConsecutivi + 1 : 0,
+            warning: d.esito === 'LENTA',
+            ultimaValidaMs: d.ora,
+            ultimoEsito: d.esito,
+            ultimoEsitoMs: d.ora,
+            warnings: d.warnings,
+            planned: d.planned,
+          })
+        },
+      }
+      const repo: any = {
+        ultimoPerServizio: async (sv: string) =>
+          [...eventi].reverse().find(e => e.servizio === sv) ?? null,
+        inserisci: async (n: any) => {
+          const e = { id: `ev-${eventi.length}`, messaggioEnte: null, dichiaratoDa: null, ...n }
+          eventi.push(e)
+          return e
+        },
+      }
+      const avvisi: any = {
+        avvisaNonDisponibile: jest.fn(async () => ({ aziende: 1, avvisiCreati: 1 })),
+        promemoriaContinuita: jest.fn(async () => ({ aziende: 0, avvisiCreati: 0 })),
+      }
+      const svc = new StatoEnteRentriService(disp, redis, repo, avvisi, creaClient(true))
+      svc.orologio = () => ora
+      const giro = async () => {
+        await svc.eseguiSonda()
+        ora = new Date(ora.getTime() + 30_000)
+        await svc.valuta()
+        ora = new Date(ora.getTime() + 90_000)
+      }
+      const di = (sv: string) => eventi.filter(e => e.servizio === sv).map(e => e.statoA)
+
+      await giro() // tutto OK: SCONOSCIUTO -> OPERATIVO
+      expect(di('FORMULARI')).toEqual(['OPERATIVO'])
+
+      await app.inject({
+        method: 'POST',
+        url: '/__controllo/guasto',
+        payload: { stato: 503, volte: -1, servizio: '/formulari' },
+      })
+      await giro()
+      expect(di('FORMULARI')).toEqual(['OPERATIVO'])
+      await giro()
+      expect(di('FORMULARI')).toEqual(['OPERATIVO', 'NON_DISPONIBILE'])
+      expect(eventi.at(-1)).toMatchObject({ servizio: 'FORMULARI', fonte: 'SONDA' })
+      expect(avvisi.avvisaNonDisponibile).toHaveBeenCalledTimes(1)
+      // Gli altri servizi non si sono mossi.
+      expect(di('CODIFICHE')).toEqual(['OPERATIVO'])
+
+      await app.inject({ method: 'DELETE', url: '/__controllo/guasto' })
+      await giro()
+      await giro()
+      expect(di('FORMULARI')).toEqual(['OPERATIVO', 'NON_DISPONIBILE', 'IN_RIPRESA'])
+      ora = new Date(ora.getTime() + 700_000)
+      await giro()
+      expect(di('FORMULARI')).toEqual(['OPERATIVO', 'NON_DISPONIBILE', 'IN_RIPRESA', 'OPERATIVO'])
+      expect(avvisi.avvisaNonDisponibile).toHaveBeenCalledTimes(1)
+    } finally {
+      delete process.env.RENTRI_SONDA_ENTE_ATTIVA
+    }
+  }, 180_000)
 })

@@ -31,6 +31,9 @@ export const INTERVALLO_SONDA_MS = 120_000
 export const VALIDITA_SONDA_MS = 3 * INTERVALLO_SONDA_MS
 const TTL_LOCK_VALUTAZIONE_MS = 50_000
 const TTL_LOCK_SONDA_MS = 100_000
+/** Gli avvisi di un evento si garantiscono per 24 h dalla transizione. */
+const FINESTRA_AVVISI_MS = 24 * 3_600_000
+const INTERVALLO_CONTROLLO_AVVISI_MS = 5 * 60_000
 
 export interface EsitoSondaGiro {
   sondati: number
@@ -85,8 +88,8 @@ export interface StatoEnteVista {
 export class StatoEnteRentriService {
   private readonly logger = new Logger(StatoEnteRentriService.name)
   private readonly avvisiVisti = new Set<string>()
-  /** Avvisi non consegnati (errore su un'azienda): si ripetono ai giri successivi, sono idempotenti. */
-  private readonly avvisiDaRiprovare = new Map<string, EventoStatoEnte>()
+  /** Evento -> ultimo controllo degli avvisi riuscito (solo per non ripetere la verifica ad ogni giro). */
+  private readonly avvisiControllati = new Map<string, number>()
   /** Sostituibile nei test. */
   orologio: () => Date = () => new Date()
 
@@ -154,10 +157,12 @@ export class StatoEnteRentriService {
       const soglie = this.soglie()
       const esito: EsitoValutazione = { valutati: 0, saltati: 0, transizioni: [] }
       const stati = new Map<ServizioRentri, StatoEnte>()
+      const ultimi = new Map<ServizioRentri, EventoStatoEnte>()
       for (const servizio of SERVIZI_RENTRI) {
         try {
           const r = await this.valutaServizio(servizio, ora, soglie)
           stati.set(servizio, r.stato)
+          if (r.ultimo) ultimi.set(servizio, r.ultimo)
           esito.valutati++
           if (r.transizione) {
             esito.transizioni.push({ servizio, da: r.transizione.da, a: r.transizione.a })
@@ -171,7 +176,7 @@ export class StatoEnteRentriService {
           segnalaErroreJob('valutaStatoEnte', errore, { servizio })
         }
       }
-      await this.ripetiAvvisi()
+      await this.riallineaAvvisi(ora, stati, ultimi)
       await this.promemoria(ora, stati)
       return esito
     } finally {
@@ -208,49 +213,67 @@ export class StatoEnteRentriService {
     servizio: ServizioRentri,
     ora: Date,
     soglie: Soglie
-  ): Promise<{ stato: StatoEnte; transizione: { da: StatoEnte; a: StatoEnte } | null }> {
-    // Prima la finestra: se Redis e' giu' propaga l'errore e il servizio si salta (esito incerto).
+  ): Promise<{
+    stato: StatoEnte
+    ultimo: EventoStatoEnte | null
+    transizione: { da: StatoEnte; a: StatoEnte } | null
+  }> {
+    // Prima la finestra e lo stato di Redis: se Redis e' giu' (errore, NON «nessuno stato») propagano
+    // l'errore e il servizio si salta (esito incerto): mai un'azione basata su un Redis che non risponde.
     const finestra = await this.disponibilita.finestra(servizio, ora)
     const ultimo = await this.eventi.ultimoPerServizio(servizio)
-    const corrente = await this.disponibilita.leggiStato(servizio)
+    const corrente = await this.redis.leggiStatoGrezzo(servizio)
 
-    let statoDurevole: StatoEnte = ultimo?.statoA ?? 'SCONOSCIUTO'
+    let ultimoAgg = ultimo
     let precedente: StatoPrecedente
-    if (corrente.dal !== null) {
-      // Redis ha uno stato scritto: se lo storico non lo conosce, registra l'evento mancante.
+    if (corrente && (!ultimo || corrente.dal.getTime() > ultimo.createdAt.getTime())) {
+      // Redis e' PIU' NUOVO dello storico (scriviStato riuscita, insert no): se gli stati divergono si
+      // registra l'evento mancante, dichiarato come ricostruito (la fonte e' una supposizione).
+      const statoDurevole: StatoEnte = ultimo?.statoA ?? 'SCONOSCIUTO'
       if (corrente.stato !== statoDurevole) {
         const mancante = await this.eventi.inserisci({
           servizio,
           statoDa: statoDurevole,
           statoA: corrente.stato,
           fonte: 'PASSIVO',
-          riepilogo: { riconciliato: true },
+          riepilogo: { riconciliato: true, fonteIncerta: true },
           createdAt: corrente.dal,
         })
-        this.logger.warn(
-          `Stato ente ${servizio}: storico riallineato a Redis (${statoDurevole} -> ${corrente.stato})`
-        )
-        await this.avvisaSeNonDisponibile(mancante)
-        statoDurevole = corrente.stato
+        if (mancante) {
+          this.logger.warn(
+            `Stato ente ${servizio}: storico riallineato a Redis (${statoDurevole} -> ${corrente.stato})`
+          )
+          ultimoAgg = mancante
+          await this.avvisaSeNonDisponibile(mancante)
+        } else {
+          ultimoAgg = await this.eventi.ultimoPerServizio(servizio)
+        }
       }
       precedente = { stato: corrente.stato, dal: corrente.dal }
     } else if (ultimo) {
-      // Redis senza stato (svuotato) ma lo storico lo conosce: vale lo storico, e Redis si ripristina
-      // (altrimenti K7/K8b leggerebbero SCONOSCIUTO con l'ente giu'). Se la scrittura fallisce: esito incerto.
-      await this.disponibilita.scriviStato(
-        servizio,
-        ultimo.statoA,
-        ultimo.createdAt,
-        ultimo.statoDa
-      )
+      // Redis assente (svuotato) o NON piu' nuovo dello storico (ripristinato da uno snapshot): vale lo
+      // storico e Redis si riallinea, senza nuovi eventi e senza avvisi. Una transizione piu' nuova
+      // di quella dello storico non si tocca mai (ramo precedente).
+      const disallineato =
+        !corrente ||
+        corrente.stato !== ultimo.statoA ||
+        Math.abs(corrente.dal.getTime() - ultimo.createdAt.getTime()) > 1000
+      if (disallineato) {
+        await this.disponibilita.scriviStato(
+          servizio,
+          ultimo.statoA,
+          ultimo.createdAt,
+          ultimo.statoDa
+        )
+      }
       precedente = { stato: ultimo.statoA, dal: ultimo.createdAt }
     } else {
       precedente = { stato: 'SCONOSCIUTO', dal: ora }
     }
 
-    // Disservizio dichiarato da un SUPER_ADMIN: resta finche' non lo si dichiara chiuso.
-    if (ultimo?.fonte === 'DICHIARAZIONE' && precedente.stato === 'NON_DISPONIBILE') {
-      return { stato: precedente.stato, transizione: null }
+    // Disservizio dichiarato da un SUPER_ADMIN: resta finche' non viene revocato.
+    if (ultimoAgg?.fonte === 'DICHIARAZIONE' && precedente.stato === 'NON_DISPONIBILE') {
+      return { stato: precedente.stato, ultimo: ultimoAgg, transizione: null }
     }
 
     const sonda = await this.redis.leggiSonda(servizio).catch(errore => {
@@ -261,26 +284,54 @@ export class StatoEnteRentriService {
       return { ...SONDA_VUOTA }
     })
     const sonde = this.sondeRecenti(sonda, ora)
-    const r = valutaStatoEnte(precedente, finestra, sonde, ora, soglie)
-    if (!r.cambiato) return { stato: precedente.stato, transizione: null }
+    let r = valutaStatoEnte(precedente, finestra, sonde, ora, soglie)
+    let riepilogoExtra: Record<string, unknown> = {}
+
+    // Senza sonda attiva un NON_DISPONIBILE non trova da solo l'uscita (i job del servizio sono in pausa,
+    // quindi non c'e' traffico): senza nuovi fallimenti per una finestra torna a SCONOSCIUTO, cosi' i job
+    // riprendono; se l'ente e' ancora giu', i nuovi fallimenti lo riportano a NON_DISPONIBILE.
+    if (!r.cambiato && precedente.stato === 'NON_DISPONIBILE' && !sonde.attiva) {
+      const ultimaEvidenza = Math.max(
+        precedente.dal.getTime(),
+        finestra.ultimoIndisponibileIl?.getTime() ?? 0
+      )
+      if ((ora.getTime() - ultimaEvidenza) / 1000 >= soglie.scadenzaPassivoS) {
+        r = { stato: 'SCONOSCIUTO', dal: ora, cambiato: true, motivo: 'NESSUNA' }
+        riepilogoExtra = { motivo: 'NESSUNA_EVIDENZA_RECENTE' }
+      }
+    }
+    if (!r.cambiato) return { stato: precedente.stato, ultimo: ultimoAgg, transizione: null }
 
     // Esito incerto: se scriviStato rifiuta (o scade) non si registra nessuna transizione.
-    // `precedente` serve a K7: ridurre i lotti solo dopo un vero disservizio (OPERATIVO dopo IN_RIPRESA/NON_DISPONIBILE).
+    // `precedente` serve a K7: ridurre i lotti solo dopo un vero disservizio.
     await this.disponibilita.scriviStato(servizio, r.stato, r.dal, precedente.stato)
     const evento = await this.eventi.inserisci({
       servizio,
-      statoDa: statoDurevole,
+      statoDa: precedente.stato,
       statoA: r.stato,
-      fonte: this.fonte(r, finestra, sonde, soglie, precedente),
-      riepilogo: this.riepilogo(r, finestra, sonde),
+      fonte: riepilogoExtra.motivo ? 'PASSIVO' : this.fonte(r, finestra, sonde, soglie, precedente),
+      riepilogo: { ...this.riepilogo(r, finestra, sonde), ...riepilogoExtra },
       messaggioEnte: this.messaggioEnte(sonda),
       createdAt: ora,
     })
+    if (!evento) {
+      // La stessa transizione l'ha gia' scritta un'altra istanza (lock del giro scaduto): nessun doppione.
+      this.logger.warn(`Stato ente ${servizio}: transizione gia' registrata da un'altra istanza`)
+      return {
+        stato: r.stato,
+        ultimo: await this.eventi.ultimoPerServizio(servizio),
+        transizione: null,
+      }
+    }
     this.logger.log(
-      `Stato ente ${servizio}: ${statoDurevole} -> ${r.stato} (${r.motivo}, fonte ${evento.fonte})`
+      `Stato ente ${servizio}: ${precedente.stato} -> ${r.stato} (${r.motivo}, fonte ${evento.fonte})`
     )
     await this.avvisaSeNonDisponibile(evento)
-    return { stato: r.stato, transizione: { da: statoDurevole, a: r.stato } }
+    return {
+      stato: r.stato,
+      ultimo: evento,
+      transizione: { da: precedente.stato, a: r.stato },
+    }
   }
 
   private sondeRecenti(s: SondaLetta, ora: Date): SondeRecenti {
@@ -360,14 +411,18 @@ export class StatoEnteRentriService {
 
   // --------------------------------------------------------------- avvisi
 
-  /** Avvisa gli ADMIN di una transizione a NON_DISPONIBILE; un errore non si propaga, si riprova ai giri dopo. */
+  /**
+   * Avvisa gli ADMIN di una transizione a NON_DISPONIBILE; un errore non si propaga. Gli avvisi si
+   * ricavano dallo STORICO, non da una coda in memoria: `riallineaAvvisi` li riprova ad ogni giro finche'
+   * l'evento e' recente, quindi un riavvio o un cambio di istanza non ne perde nessuno.
+   */
   async avvisaSeNonDisponibile(evento: EventoStatoEnte): Promise<void> {
     if (evento.statoA !== 'NON_DISPONIBILE') return
     try {
       await this.avvisi.avvisaNonDisponibile(evento)
-      this.avvisiDaRiprovare.delete(evento.id)
+      this.avvisiControllati.set(evento.id, this.orologio().getTime())
     } catch (errore: unknown) {
-      this.avvisiDaRiprovare.set(evento.id, evento)
+      this.avvisiControllati.delete(evento.id)
       this.logger.error(
         `Avvisi dell'evento ${evento.id} non consegnati a tutte le aziende, si riprova`,
         errore instanceof Error ? errore.stack : undefined
@@ -375,9 +430,31 @@ export class StatoEnteRentriService {
     }
   }
 
-  private async ripetiAvvisi(): Promise<void> {
-    for (const evento of [...this.avvisiDaRiprovare.values()]) {
+  /**
+   * Per ogni servizio che e' ancora NON_DISPONIBILE per l'ultimo evento (recente), avvisa gli ADMIN che
+   * non hanno ancora la notifica. Idempotente (chiave evento + utente); il controllo non si ripete piu'
+   * di una volta ogni 5 minuti dopo un esito buono.
+   */
+  private async riallineaAvvisi(
+    ora: Date,
+    stati: Map<ServizioRentri, StatoEnte>,
+    ultimi: Map<ServizioRentri, EventoStatoEnte>
+  ): Promise<void> {
+    for (const [servizio, evento] of ultimi) {
+      if (evento.statoA !== 'NON_DISPONIBILE' || stati.get(servizio) !== 'NON_DISPONIBILE') continue
+      if (ora.getTime() - evento.createdAt.getTime() > FINESTRA_AVVISI_MS) continue
+      const ultimoControllo = this.avvisiControllati.get(evento.id)
+      if (
+        ultimoControllo !== undefined &&
+        ora.getTime() - ultimoControllo < INTERVALLO_CONTROLLO_AVVISI_MS
+      ) {
+        continue
+      }
       await this.avvisaSeNonDisponibile(evento)
+    }
+    // Memoria limitata: via gli eventi non piu' recenti.
+    for (const [id, quando] of this.avvisiControllati) {
+      if (ora.getTime() - quando > FINESTRA_AVVISI_MS) this.avvisiControllati.delete(id)
     }
   }
 

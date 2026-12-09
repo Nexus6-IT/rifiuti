@@ -23,7 +23,13 @@ function mondo() {
   const sonde = new Map<ServizioRentri, SondaLetta>()
   const eventi: EventoStatoEnte[] = []
   const locks = new Set<string>()
-  const w = { scriviStatoRifiuta: false, finestraRifiuta: false, lockRifiutato: false }
+  const w = {
+    scriviStatoRifiuta: false,
+    finestraRifiuta: false,
+    lockRifiutato: false,
+    statoIllegibile: false,
+    insertDuplicato: false,
+  }
   let esitoStatus: EsitoStatus = {
     tipo: 'RISPOSTA',
     status: 200,
@@ -47,6 +53,11 @@ function mondo() {
     }),
   }
   const redis: any = {
+    leggiStatoGrezzo: jest.fn(async (s: ServizioRentri) => {
+      if (w.statoIllegibile) throw new Error('Redis non risponde')
+      const x = stati.get(s)
+      return x && x.dal ? { stato: x.stato, dal: x.dal } : null
+    }),
     acquisisciLock: jest.fn(async (g: string) => {
       if (w.lockRifiutato || locks.has(g)) return null
       locks.add(g)
@@ -74,6 +85,8 @@ function mondo() {
       async (s: ServizioRentri) => [...eventi].reverse().find(e => e.servizio === s) ?? null
     ),
     inserisci: jest.fn(async (n: NuovoEventoStatoEnte) => {
+      const ultimoStato = [...eventi].reverse().find(x => x.servizio === n.servizio)?.statoA
+      if (w.insertDuplicato || (ultimoStato ?? 'SCONOSCIUTO') !== n.statoDa) return null
       const e: EventoStatoEnte = {
         id: `ev-${eventi.length + 1}`,
         messaggioEnte: null,
@@ -319,7 +332,7 @@ describe('StatoEnteRentriService', () => {
       expect(m.avvisi.avvisaNonDisponibile).toHaveBeenCalledTimes(1)
     })
 
-    it('Redis svuotato: vale lo storico e Redis si ripristina', async () => {
+    it('Redis svuotato: vale lo storico e Redis si ripristina (senza nuovi eventi)', async () => {
       const m = mondo()
       m.eventi.push({
         id: 'ev-0',
@@ -390,6 +403,223 @@ describe('StatoEnteRentriService', () => {
       )
       await m.svc.valuta()
       expect(m.avvisi.promemoriaContinuita).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('Redis e storico (B1)', () => {
+    const evento = (
+      servizio: ServizioRentri,
+      statoA: StatoEnte,
+      createdAt: Date,
+      extra = {}
+    ): EventoStatoEnte => ({
+      id: `ev-${servizio}-${statoA}`,
+      servizio,
+      statoDa: 'OPERATIVO',
+      statoA,
+      fonte: 'PASSIVO',
+      riepilogo: {},
+      messaggioEnte: null,
+      dichiaratoDa: null,
+      createdAt,
+      ...extra,
+    })
+
+    it('Redis PIU VECCHIO dello storico (snapshot): nessun evento e nessun avviso su piu giri, Redis riallineato', async () => {
+      const m = mondo()
+      const t5 = new Date(T0.getTime() - 60_000)
+      m.eventi.push(evento('FORMULARI', 'OPERATIVO', t5))
+      m.stati.set('FORMULARI', {
+        stato: 'NON_DISPONIBILE',
+        dal: new Date(T0.getTime() - 3_600_000),
+      })
+      for (let i = 0; i < 3; i++) {
+        await m.svc.valuta()
+        m.avanza(60_000)
+      }
+      expect(m.eventi.filter(e => e.servizio === 'FORMULARI')).toHaveLength(1)
+      expect(m.avvisi.avvisaNonDisponibile).not.toHaveBeenCalled()
+      expect(m.stati.get('FORMULARI')).toMatchObject({ stato: 'OPERATIVO', dal: t5 })
+    })
+
+    it('Redis piu NUOVO dello storico con stato diverso: evento ricostruito, dichiarato incerto', async () => {
+      const m = mondo()
+      m.eventi.push(evento('FORMULARI', 'OPERATIVO', new Date(T0.getTime() - 120_000)))
+      m.stati.set('FORMULARI', { stato: 'NON_DISPONIBILE', dal: new Date(T0.getTime() - 60_000) })
+      await m.svc.valuta()
+      const nuovi = m.eventi.filter(e => e.servizio === 'FORMULARI')
+      expect(nuovi).toHaveLength(2)
+      expect(nuovi[1]).toMatchObject({
+        statoA: 'NON_DISPONIBILE',
+        riepilogo: { riconciliato: true, fonteIncerta: true },
+      })
+      // La transizione piu nuova di Redis non e mai sovrascritta.
+      expect(m.stati.get('FORMULARI')?.stato).toBe('NON_DISPONIBILE')
+    })
+
+    it('Redis illeggibile (errore, non «nessuno stato»): il servizio si salta, nessuna scrittura', async () => {
+      const m = mondo()
+      m.eventi.push(evento('FORMULARI', 'OPERATIVO', new Date(T0.getTime() - 60_000)))
+      m.w.statoIllegibile = true
+      const r = await m.svc.valuta()
+      expect(r).toMatchObject({ valutati: 0, saltati: 6 })
+      expect(m.disponibilita.scriviStato).not.toHaveBeenCalled()
+      expect(m.repo.inserisci).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('scadenza del passivo senza sonda (I1)', () => {
+    const giu = (
+      m: ReturnType<typeof mondo>,
+      fonte: 'PASSIVO' | 'SONDA' | 'DICHIARAZIONE' = 'PASSIVO'
+    ) => {
+      m.eventi.push({
+        id: 'ev-giu',
+        servizio: 'FORMULARI',
+        statoDa: 'OPERATIVO',
+        statoA: 'NON_DISPONIBILE',
+        fonte,
+        riepilogo: {},
+        messaggioEnte: null,
+        dichiaratoDa: fonte === 'DICHIARAZIONE' ? 'u' : null,
+        createdAt: T0,
+      })
+      m.stati.set('FORMULARI', { stato: 'NON_DISPONIBILE', dal: T0 })
+    }
+    beforeEach(() => {
+      delete process.env.RENTRI_SONDA_ENTE_ATTIVA
+    })
+
+    it('prima di 15 minuti resta NON_DISPONIBILE; dopo 15 minuti senza fallimenti torna SCONOSCIUTO con un evento', async () => {
+      const m = mondo()
+      giu(m)
+      m.avanza(14 * 60_000)
+      await m.svc.valuta()
+      expect(m.stati.get('FORMULARI')?.stato).toBe('NON_DISPONIBILE')
+      m.avanza(2 * 60_000)
+      await m.svc.valuta()
+      expect(m.stati.get('FORMULARI')?.stato).toBe('SCONOSCIUTO')
+      const e = m.eventi.at(-1)
+      expect(e).toMatchObject({
+        servizio: 'FORMULARI',
+        statoDa: 'NON_DISPONIBILE',
+        statoA: 'SCONOSCIUTO',
+        riepilogo: { motivo: 'NESSUNA_EVIDENZA_RECENTE' },
+      })
+      expect(m.disponibilita.scriviStato).toHaveBeenCalledWith(
+        'FORMULARI',
+        'SCONOSCIUTO',
+        expect.any(Date),
+        'NON_DISPONIBILE'
+      )
+      // Nessun avviso di «non disponibile» per la scadenza.
+      expect(m.avvisi.avvisaNonDisponibile).not.toHaveBeenCalledTimes(2)
+    })
+
+    it('con un fallimento recente nella finestra resta NON_DISPONIBILE', async () => {
+      const m = mondo()
+      giu(m)
+      m.avanza(20 * 60_000)
+      m.finestre.set('FORMULARI', {
+        ...vuota(),
+        totale: 2,
+        indisponibili: 2,
+        ultimoIndisponibileIl: new Date(T0.getTime() + 19 * 60_000),
+      })
+      await m.svc.valuta()
+      expect(m.stati.get('FORMULARI')?.stato).toBe('NON_DISPONIBILE')
+    })
+
+    it('un disservizio dichiarato non scade', async () => {
+      const m = mondo()
+      giu(m, 'DICHIARAZIONE')
+      m.avanza(3_600_000)
+      await m.svc.valuta()
+      expect(m.stati.get('FORMULARI')?.stato).toBe('NON_DISPONIBILE')
+    })
+
+    it('con la sonda attiva vale la valutazione normale (nessuna scadenza)', async () => {
+      process.env.RENTRI_SONDA_ENTE_ATTIVA = 'true'
+      const m = mondo()
+      giu(m, 'SONDA')
+      m.avanza(20 * 60_000)
+      m.sonde.set('FORMULARI', {
+        ...SONDA_VUOTA,
+        fallitiConsecutivi: 3,
+        ultimaValidaMs: m.svc.orologio().getTime(),
+      })
+      await m.svc.valuta()
+      expect(m.stati.get('FORMULARI')?.stato).toBe('NON_DISPONIBILE')
+    })
+  })
+
+  describe('avvisi ricavati dallo storico (I3, I2)', () => {
+    it('una nuova istanza (nessuna memoria) riavvisa le aziende mancanti dell evento recente', async () => {
+      const m = mondo()
+      m.eventi.push({
+        id: 'ev-r',
+        servizio: 'FORMULARI',
+        statoDa: 'OPERATIVO',
+        statoA: 'NON_DISPONIBILE',
+        fonte: 'SONDA',
+        riepilogo: {},
+        messaggioEnte: null,
+        dichiaratoDa: null,
+        createdAt: new Date(T0.getTime() - 600_000),
+      })
+      m.stati.set('FORMULARI', { stato: 'NON_DISPONIBILE', dal: new Date(T0.getTime() - 600_000) })
+      await m.svc.valuta()
+      expect(m.avvisi.avvisaNonDisponibile).toHaveBeenCalledTimes(1)
+      expect(m.avvisi.avvisaNonDisponibile.mock.calls[0][0].id).toBe('ev-r')
+      // Dopo un esito buono, non si ripete ad ogni giro.
+      m.avanza(60_000)
+      await m.svc.valuta()
+      expect(m.avvisi.avvisaNonDisponibile).toHaveBeenCalledTimes(1)
+    })
+
+    it('evento piu vecchio di 24 h: nessun avviso', async () => {
+      const m = mondo()
+      const vecchio = new Date(T0.getTime() - 25 * 3_600_000)
+      m.eventi.push({
+        id: 'ev-v',
+        servizio: 'FORMULARI',
+        statoDa: 'OPERATIVO',
+        statoA: 'NON_DISPONIBILE',
+        fonte: 'SONDA',
+        riepilogo: {},
+        messaggioEnte: null,
+        dichiaratoDa: null,
+        createdAt: vecchio,
+      })
+      m.stati.set('FORMULARI', { stato: 'NON_DISPONIBILE', dal: vecchio })
+      await m.svc.valuta()
+      expect(m.avvisi.avvisaNonDisponibile).not.toHaveBeenCalled()
+    })
+
+    it('transizione gia scritta da un altra istanza (insert guardato): nessun doppione e nessun avviso', async () => {
+      process.env.RENTRI_SONDA_ENTE_ATTIVA = 'true'
+      const m = mondo()
+      m.stati.set('FORMULARI', { stato: 'OPERATIVO', dal: new Date(T0.getTime() - 1_000_000) })
+      m.eventi.push({
+        id: 'ev-o',
+        servizio: 'FORMULARI',
+        statoDa: 'SCONOSCIUTO',
+        statoA: 'OPERATIVO',
+        fonte: 'PASSIVO',
+        riepilogo: {},
+        messaggioEnte: null,
+        dichiaratoDa: null,
+        createdAt: new Date(T0.getTime() - 1_000_000),
+      })
+      m.sonde.set('FORMULARI', {
+        ...SONDA_VUOTA,
+        fallitiConsecutivi: 3,
+        ultimaValidaMs: T0.getTime(),
+      })
+      m.w.insertDuplicato = true
+      await m.svc.valuta()
+      expect(m.eventi.filter(e => e.servizio === 'FORMULARI')).toHaveLength(1)
+      expect(m.avvisi.avvisaNonDisponibile).not.toHaveBeenCalled()
     })
   })
 

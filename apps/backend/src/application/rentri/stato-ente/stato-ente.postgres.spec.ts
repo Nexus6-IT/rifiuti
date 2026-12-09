@@ -6,6 +6,7 @@
  * La tabella e' append-only: le righe di prova restano. Per non dipendere dai residui di altre esecuzioni
  * gli istanti di prova stanno nel futuro (anno 2200+), crescenti fra una esecuzione e l'altra.
  */
+import { randomUUID } from 'crypto'
 import { PrismaClient } from '@prisma/client'
 import {
   PrismaService,
@@ -122,6 +123,22 @@ describe('Stato ente RENTRI — Postgres reale', () => {
     return { id: t.id, admin }
   }
 
+  /** Porta il servizio allo stato `a` nello storico (se non ci e' gia'), con istanti nel futuro. */
+  async function portaA(servizio: ServizioRentri, a: StatoEnte): Promise<void> {
+    const ultimo = await repo.ultimoPerServizio(servizio)
+    const da = ultimo?.statoA ?? 'SCONOSCIUTO'
+    if (da === a) return
+    const e = await repo.inserisci({
+      servizio,
+      statoDa: da,
+      statoA: a,
+      fonte: 'PASSIVO',
+      riepilogo: {},
+      createdAt: istante(),
+    })
+    expect(e).not.toBeNull()
+  }
+
   const avvisiDi = (az: Az, entitaId?: string) =>
     owner.notification.findMany({
       where: {
@@ -133,16 +150,7 @@ describe('Stato ente RENTRI — Postgres reale', () => {
 
   describe('storico degli eventi', () => {
     it('il ruolo di sistema inserisce e rilegge l ultimo; il corpo non porta id di azienda', async () => {
-      const t1 = istante()
-      const e1 = await repo.inserisci({
-        servizio: 'ANAGRAFICHE',
-        statoDa: 'SCONOSCIUTO',
-        statoA: 'OPERATIVO',
-        fonte: 'SONDA',
-        riepilogo: { finestra: { totale: 0 } },
-        createdAt: t1,
-      })
-      const t2 = istante()
+      await portaA('ANAGRAFICHE', 'OPERATIVO')
       const e2 = await repo.inserisci({
         servizio: 'ANAGRAFICHE',
         statoDa: 'OPERATIVO',
@@ -150,12 +158,11 @@ describe('Stato ente RENTRI — Postgres reale', () => {
         fonte: 'PASSIVO',
         riepilogo: { motivo: 'QUOTA_INDISPONIBILE' },
         messaggioEnte: 'Guasto',
-        createdAt: t2,
+        createdAt: istante(),
       })
-      expect(e1.id).not.toBe(e2.id)
-      const ultimo = await repo.ultimoPerServizio('ANAGRAFICHE')
-      expect(ultimo).toMatchObject({
-        id: e2.id,
+      expect(e2).not.toBeNull()
+      expect(await repo.ultimoPerServizio('ANAGRAFICHE')).toMatchObject({
+        id: e2!.id,
         statoA: 'NON_DISPONIBILE',
         messaggioEnte: 'Guasto',
         riepilogo: { motivo: 'QUOTA_INDISPONIBILE' },
@@ -163,10 +170,11 @@ describe('Stato ente RENTRI — Postgres reale', () => {
     })
 
     it('la DICHIARAZIONE esige l utente e solo lei lo ammette (CHECK della tabella)', async () => {
+      await portaA('CODIFICHE', 'OPERATIVO')
       await expect(
         repo.inserisci({
           servizio: 'CODIFICHE',
-          statoDa: 'SCONOSCIUTO',
+          statoDa: 'OPERATIVO',
           statoA: 'NON_DISPONIBILE',
           fonte: 'DICHIARAZIONE',
           riepilogo: {},
@@ -177,26 +185,55 @@ describe('Stato ente RENTRI — Postgres reale', () => {
       if (su) {
         const e = await repo.inserisci({
           servizio: 'CODIFICHE',
-          statoDa: 'SCONOSCIUTO',
+          statoDa: 'OPERATIVO',
           statoA: 'NON_DISPONIBILE',
           fonte: 'DICHIARAZIONE',
-          riepilogo: { dichiarazione: true },
+          riepilogo: { dichiarazione: true, motivo: 'prova' },
           dichiaratoDa: su.id,
           createdAt: istante(),
         })
-        expect(e.dichiaratoDa).toBe(su.id)
+        expect(e?.dichiaratoDa).toBe(su.id)
       }
     })
 
-    it('append-only anche per il sistema; l applicativo legge ma non scrive', async () => {
+    it('due inserimenti concorrenti della stessa transizione: un solo evento (advisory lock + guardia)', async () => {
+      await portaA('DATI_REGISTRI', 'OPERATIVO')
+      const prima = await owner.rentriStatoEnteEvento.count({
+        where: { servizio: 'DATI_REGISTRI' },
+      })
+      const t = istante()
+      const nuovo = () =>
+        repo.inserisci({
+          servizio: 'DATI_REGISTRI',
+          statoDa: 'OPERATIVO',
+          statoA: 'NON_DISPONIBILE',
+          fonte: 'SONDA',
+          riepilogo: {},
+          createdAt: t,
+        })
+      const esiti = await Promise.all([nuovo(), nuovo(), nuovo(), nuovo()])
+      expect(esiti.filter(e => e !== null)).toHaveLength(1)
+      expect(
+        await owner.rentriStatoEnteEvento.count({ where: { servizio: 'DATI_REGISTRI' } })
+      ).toBe(prima + 1)
+    })
+
+    it('statoDa diverso dall ultimo stato noto: non inserisce', async () => {
+      await portaA('VIDIMAZIONE_FORMULARI', 'OPERATIVO')
       const e = await repo.inserisci({
-        servizio: 'DATI_REGISTRI',
-        statoDa: 'SCONOSCIUTO',
-        statoA: 'OPERATIVO',
+        servizio: 'VIDIMAZIONE_FORMULARI',
+        statoDa: 'LENTO',
+        statoA: 'NON_DISPONIBILE',
         fonte: 'PASSIVO',
         riepilogo: {},
         createdAt: istante(),
       })
+      expect(e).toBeNull()
+    })
+
+    it('append-only anche per il sistema; l applicativo legge ma non scrive', async () => {
+      await portaA('DATI_REGISTRI', 'OPERATIVO')
+      const e = (await repo.ultimoPerServizio('DATI_REGISTRI'))!
       await expect(
         sistema.$executeRawUnsafe(
           `UPDATE rentri_stato_ente_eventi SET fonte='SONDA' WHERE id = $1::uuid`,
@@ -222,7 +259,8 @@ describe('Stato ente RENTRI — Postgres reale', () => {
 
   describe('avvisi agli ADMIN', () => {
     async function evento(servizio: ServizioRentri = 'FORMULARI') {
-      return repo.inserisci({
+      await portaA(servizio, 'OPERATIVO')
+      const e = await repo.inserisci({
         servizio,
         statoDa: 'OPERATIVO',
         statoA: 'NON_DISPONIBILE',
@@ -231,6 +269,7 @@ describe('Stato ente RENTRI — Postgres reale', () => {
         messaggioEnte: 'Manutenzione straordinaria',
         createdAt: istante(),
       })
+      return e!
     }
 
     it('solo le aziende col modulo rentri, solo gli ADMIN, una volta per evento', async () => {
@@ -246,13 +285,36 @@ describe('Stato ente RENTRI — Postgres reale', () => {
         title: 'Servizio RENTRI non disponibile',
         relatedEntityType: 'RentriStatoEnteEvento',
       })
+      expect(a[0].message).toContain('Secondo le verifiche di WasteFlow')
       expect(a[0].message).toContain('Formulari')
-      expect(a[0].message).toContain('Manutenzione straordinaria')
+      expect(a[0].message).toContain(
+        'Messaggio pubblicato dall’ente sul servizio: Manutenzione straordinaria'
+      )
+      expect(a[0].message).not.toContain('Comunicazione dell’ente')
       expect(await avvisiDi(senza, ev.id)).toHaveLength(0)
 
       // Ripetere non duplica.
       await avvisi.avvisaNonDisponibile(ev)
       expect(await avvisiDi(con, ev.id)).toHaveLength(2)
+    })
+
+    it('dichiarazione del SUPER_ADMIN: «Segnalazione della piattaforma» con il motivo, mai «Comunicazione dell ente»', async () => {
+      const az = await azienda('ENTERPRISE')
+      await portaA('ANAGRAFICHE', 'OPERATIVO')
+      const e = await repo.inserisci({
+        servizio: 'ANAGRAFICHE',
+        statoDa: 'OPERATIVO',
+        statoA: 'NON_DISPONIBILE',
+        fonte: 'DICHIARAZIONE',
+        riepilogo: { dichiarazione: true, motivo: 'Avviso ufficiale del 9 dicembre' },
+        dichiaratoDa: randomUUID(),
+        createdAt: istante(),
+      })
+      await avvisi.avvisaNonDisponibile(e!)
+      const [n] = await avvisiDi(az, e!.id)
+      expect(n.message).toContain('Segnalazione della piattaforma WasteFlow')
+      expect(n.message).toContain('Motivo: Avviso ufficiale del 9 dicembre')
+      expect(n.message).not.toMatch(/Secondo le verifiche|Comunicazione dell/)
     })
 
     it('un nuovo evento (nuova transizione) avvisa di nuovo; una ripresa non avvisa', async () => {
@@ -339,6 +401,7 @@ describe('Stato ente RENTRI — Postgres reale', () => {
             void stati.set(s, { stato, dal: da }),
         }
         const redis: any = {
+          leggiStatoGrezzo: async (s: ServizioRentri) => stati.get(s) ?? null,
           acquisisciLock: async () => 'tok',
           rilasciaLock: async () => undefined,
           leggiSonda: async (s: ServizioRentri) => sonde.get(s) ?? { ...SONDA_VUOTA },

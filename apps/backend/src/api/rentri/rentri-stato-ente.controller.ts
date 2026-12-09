@@ -1,6 +1,14 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger'
-import { ArrayUnique, IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator'
+import {
+  ArrayUnique,
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard'
 import { Roles } from '../../auth/decorators/roles.decorator'
@@ -16,8 +24,11 @@ import {
 } from '../../application/rentri/stato-ente/stato-ente-rentri.service'
 
 export class DichiarazioneDisservizioDto {
-  @ApiProperty({ enum: ['NON_DISPONIBILE', 'OPERATIVO'] })
-  @IsIn(['NON_DISPONIBILE', 'OPERATIVO'])
+  @ApiProperty({
+    enum: ['NON_DISPONIBILE', 'REVOCA'],
+    description: 'REVOCA non afferma che l’ente funzioni: torna alla valutazione automatica.',
+  })
+  @IsIn(['NON_DISPONIBILE', 'REVOCA'])
   stato!: StatoDichiarabile
 
   @ApiProperty({ enum: SERVIZI_RENTRI, isArray: true, required: false })
@@ -27,15 +38,18 @@ export class DichiarazioneDisservizioDto {
   @IsIn(SERVIZI_RENTRI as readonly string[], { each: true })
   servizi?: ServizioRentri[]
 
-  @ApiProperty({ required: false, maxLength: 500 })
-  @IsOptional()
+  @ApiProperty({ minLength: 10, maxLength: 500, description: 'Il perche’ (obbligatorio)' })
   @IsString()
+  @MinLength(10)
   @MaxLength(500)
-  messaggio?: string
+  motivo!: string
 }
 
 export interface RispostaDichiarazione {
-  servizi: Array<{ servizio: ServizioRentri; stato: StatoDichiarabile; transizione: boolean }>
+  servizi: Array<{
+    servizio: ServizioRentri
+    esito: 'TRANSIZIONE' | 'GIA_IN_STATO'
+  }>
 }
 
 /**
@@ -77,15 +91,11 @@ export class RentriStatoEnteController {
     const esiti = await this.dichiara.execute({
       servizi: dto.servizi,
       stato: dto.stato,
-      messaggio: dto.messaggio,
+      motivo: dto.motivo,
       utenteId: req.user.id,
     })
     return {
-      servizi: esiti.map(e => ({
-        servizio: e.servizio,
-        stato: dto.stato,
-        transizione: e.evento !== null,
-      })),
+      servizi: esiti.map(e => ({ servizio: e.servizio, esito: e.esito })),
     }
   }
 }

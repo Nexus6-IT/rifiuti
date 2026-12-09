@@ -58,4 +58,11 @@ describe('leggiSoglie', () => {
       leggiSoglie({ RENTRI_CONTINUITA_QUOTA_INDISPONIBILE_PCT: '40' }).quotaIndisponibile
     ).toBe(0.4)
   })
+
+  it('la scadenza del passivo vale 15 minuti di default e si legge dall ambiente', () => {
+    expect(SOGLIE_DEFAULT.scadenzaPassivoS).toBe(900)
+    expect(leggiSoglie({}).scadenzaPassivoS).toBe(900)
+    expect(leggiSoglie({ RENTRI_CONTINUITA_SCADENZA_PASSIVO_S: '120' }).scadenzaPassivoS).toBe(120)
+    expect(leggiSoglie({ RENTRI_CONTINUITA_SCADENZA_PASSIVO_S: 'x' }).scadenzaPassivoS).toBe(900)
+  })
 })

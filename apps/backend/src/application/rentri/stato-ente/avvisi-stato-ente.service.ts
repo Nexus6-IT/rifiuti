@@ -37,11 +37,14 @@ const EFFETTI: Readonly<Record<ServizioRentri, string>> = {
   CODIFICHE: 'I cataloghi non si aggiornano.',
 }
 
-const ORA_ROMA = new Intl.DateTimeFormat('it-IT', {
-  timeZone: 'Europe/Rome',
-  hour: '2-digit',
-  minute: '2-digit',
-})
+/** «09/12 alle 10:30», fuso di Roma: un avviso puo' arrivare un altro giorno (ripetuto o riconciliato). */
+const QUANDO_ROMA = {
+  format(data: Date): string {
+    const f = (opzioni: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', ...opzioni }).format(data)
+    return `${f({ day: '2-digit', month: '2-digit' })} alle ${f({ hour: '2-digit', minute: '2-digit' })}`
+  },
+}
 
 export interface EsitoAvvisi {
   aziende: number
@@ -80,10 +83,29 @@ export class AvvisiStatoEnteService {
     )
     const testo = this.testoNonDisponibile(evento)
 
+    // Percorso veloce (il controllo si ripete ad ogni giro finche' l'evento e' recente): quali aziende
+    // hanno ancora un ADMIN senza l'avviso di QUESTO evento. Due query per tutte le aziende.
+    const admin = await this.sistema.user.findMany({
+      where: { tenantId: { in: [...conModulo] }, role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+      select: { id: true, tenantId: true },
+    })
+    const gia = await this.sistema.notification.findMany({
+      where: {
+        type: 'RENTRI_ENTE_NON_DISPONIBILE',
+        relatedEntityType: TIPO_ENTITA_EVENTO_STATO_ENTE,
+        relatedEntityId: evento.id,
+        title: TITOLO_AVVISO_ENTE_NON_DISPONIBILE,
+        userId: { in: admin.map(u => u.id) },
+      },
+      select: { userId: true },
+    })
+    const avvisati = new Set(gia.map(n => n.userId))
+    const daFare = new Set(admin.filter(u => !avvisati.has(u.id)).map(u => u.tenantId))
+
     const totale: EsitoAvvisi = { aziende: 0, avvisiCreati: 0 }
     let errori = 0
     for (const { id: tenantId } of candidati) {
-      if (!conModulo.has(tenantId)) continue
+      if (!daFare.has(tenantId)) continue
       totale.aziende++
       try {
         totale.avvisiCreati += await this.creaPerAdmin(tenantId, {
@@ -150,16 +172,27 @@ export class AvvisiStatoEnteService {
   }
 
   private testoNonDisponibile(evento: EventoStatoEnte): string {
-    const dalle = ORA_ROMA.format(evento.createdAt)
+    const quando = QUANDO_ROMA.format(evento.createdAt)
+    const servizio = ETICHETTE[evento.servizio]
     const consiglia = serviziCheProponganoContinuita().includes(evento.servizio)
     const seguito = consiglia
       ? ' Se l’interruzione dura, un amministratore può passare alla continuità con FIR cartaceo vidimato.'
       : ''
-    const ente = evento.messaggioEnte ? ` Comunicazione dell’ente: ${evento.messaggioEnte}` : ''
+    const comune = `${EFFETTI[evento.servizio]} Non ripetere le operazioni: vengono riprese al ritorno dell’ente.${seguito}`
+    if (evento.fonte === 'DICHIARAZIONE') {
+      const motivo = typeof evento.riepilogo.motivo === 'string' ? evento.riepilogo.motivo : ''
+      return (
+        `Segnalazione della piattaforma WasteFlow: il servizio «${servizio}» dell’ente RENTRI risulta non disponibile dal ${quando}.` +
+        (motivo ? ` Motivo: ${motivo}.` : '') +
+        ` ${comune}`
+      )
+    }
+    const ente = evento.messaggioEnte
+      ? ` Messaggio pubblicato dall’ente sul servizio: ${evento.messaggioEnte}`
+      : ''
     return (
-      `Il servizio «${ETICHETTE[evento.servizio]}» dell’ente RENTRI non è disponibile dalle ${dalle}. ` +
-      `${EFFETTI[evento.servizio]} Non ripetere le operazioni: vengono riprese al ritorno dell’ente.` +
-      seguito +
+      `Secondo le verifiche di WasteFlow il servizio «${servizio}» dell’ente RENTRI non risponde dal ${quando}. ` +
+      comune +
       ente
     )
   }

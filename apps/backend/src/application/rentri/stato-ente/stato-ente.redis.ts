@@ -2,7 +2,12 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { randomUUID } from 'node:crypto'
 import type { Cluster, Redis } from 'ioredis'
 import { RedisConfig } from '../../../infrastructure/cache/redis.config'
-import type { ServizioRentri } from '../../../domain/rentri/continuita/codici'
+import {
+  STATI_ENTE,
+  type ServizioRentri,
+  type StatoEnte,
+} from '../../../domain/rentri/continuita/codici'
+import { FinestraEsitiRedis } from '../../../infrastructure/rentri/disponibilita/finestra-esiti.redis'
 import type { EsitoSondaServizio } from '../../../infrastructure/rentri/rentri-status.client'
 
 /** Tetto di attesa di ogni comando Redis: con Redis muto il giro salta, non resta appeso. */
@@ -116,6 +121,25 @@ export class StatoEnteRedis implements OnModuleInit, OnModuleDestroy {
   }
   static chiaveLock(giro: string): string {
     return `rentri:stato-ente:lock:${giro}`
+  }
+
+  /**
+   * Stato scritto dal rilevatore (hash `{stato, dal}` di K4) letto in modo che un ERRORE di Redis si
+   * propaghi: `leggiStato` di K4 lo maschera in `SCONOSCIUTO`, e K5 non deve confondere «Redis non
+   * risponde» con «nessuno stato scritto». `null` = nessuno stato (o illeggibile nel contenuto).
+   */
+  async leggiStatoGrezzo(
+    servizio: ServizioRentri
+  ): Promise<{ stato: StatoEnte; dal: Date } | null> {
+    const h = await conTimeout(
+      this.redis().hgetall(FinestraEsitiRedis.chiaveStato(servizio)),
+      `lettura stato ${servizio}`
+    )
+    if (!h || !h.stato || !h.dal) return null
+    if (!(STATI_ENTE as readonly string[]).includes(h.stato)) return null
+    const dal = new Date(h.dal)
+    if (Number.isNaN(dal.getTime())) return null
+    return { stato: h.stato as StatoEnte, dal }
   }
 
   /** Token del lock, o `null` se un'altra istanza ha gia' il giro. Un errore Redis si propaga. */
