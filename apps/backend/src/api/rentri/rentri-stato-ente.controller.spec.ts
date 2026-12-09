@@ -1,0 +1,84 @@
+import { GUARDS_METADATA } from '@nestjs/common/constants'
+import { Reflector } from '@nestjs/core'
+import { validate } from 'class-validator'
+import { plainToInstance } from 'class-transformer'
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator'
+import { RICHIEDE_MODULO, SENZA_MODULO } from '../../core/decorators/richiede-modulo.decorator'
+import {
+  DichiarazioneDisservizioDto,
+  RentriStatoEnteController,
+} from './rentri-stato-ente.controller'
+
+describe('RentriStatoEnteController', () => {
+  const reflector = new Reflector()
+  const proto = RentriStatoEnteController.prototype
+
+  it('la lettura e per chi ha il modulo rentri, in sola lettura anche per VIEWER', () => {
+    expect(reflector.get(RICHIEDE_MODULO, RentriStatoEnteController)).toEqual(['rentri'])
+    expect(reflector.get(ROLES_KEY, proto.leggi)).toEqual([
+      'SUPER_ADMIN',
+      'ADMIN',
+      'OPERATOR',
+      'VIEWER',
+    ])
+    expect(Reflect.getMetadata(GUARDS_METADATA, RentriStatoEnteController)).toHaveLength(2)
+  })
+
+  it('la dichiarazione e SOLO del SUPER_ADMIN e non dipende dal modulo', () => {
+    expect(reflector.get(ROLES_KEY, proto.dichiarazione)).toEqual(['SUPER_ADMIN'])
+    expect(reflector.get(SENZA_MODULO, proto.dichiarazione)).toEqual(expect.any(String))
+  })
+
+  it('leggi delega al servizio', async () => {
+    const vista = { servizi: [], continuitaConsigliata: false, aggiornatoIl: 'x' }
+    const c = new RentriStatoEnteController(
+      { leggi: jest.fn().mockResolvedValue(vista) } as any,
+      {} as any
+    )
+    await expect(c.leggi()).resolves.toBe(vista)
+  })
+
+  it('la dichiarazione passa utente e corpo e risponde per servizio', async () => {
+    const execute = jest.fn().mockResolvedValue([
+      { servizio: 'FORMULARI', evento: { id: 'e' } },
+      { servizio: 'CA_RENTRI', evento: null },
+    ])
+    const c = new RentriStatoEnteController({} as any, { execute } as any)
+    const r = await c.dichiarazione(
+      { stato: 'NON_DISPONIBILE', servizi: ['FORMULARI', 'CA_RENTRI'], messaggio: 'avviso' },
+      { user: { id: 'u1' } }
+    )
+    expect(execute).toHaveBeenCalledWith({
+      servizi: ['FORMULARI', 'CA_RENTRI'],
+      stato: 'NON_DISPONIBILE',
+      messaggio: 'avviso',
+      utenteId: 'u1',
+    })
+    expect(r.servizi).toEqual([
+      { servizio: 'FORMULARI', stato: 'NON_DISPONIBILE', transizione: true },
+      { servizio: 'CA_RENTRI', stato: 'NON_DISPONIBILE', transizione: false },
+    ])
+  })
+
+  describe('DTO della dichiarazione', () => {
+    const errori = async (corpo: object) =>
+      (await validate(plainToInstance(DichiarazioneDisservizioDto, corpo))).map(e => e.property)
+
+    it('accetta stato e servizi validi', async () => {
+      expect(await errori({ stato: 'OPERATIVO' })).toEqual([])
+      expect(
+        await errori({ stato: 'NON_DISPONIBILE', servizi: ['FORMULARI'], messaggio: 'x' })
+      ).toEqual([])
+    })
+    it('rifiuta stati e servizi non ammessi, doppioni e messaggi troppo lunghi', async () => {
+      expect(await errori({ stato: 'LENTO' })).toContain('stato')
+      expect(await errori({ stato: 'OPERATIVO', servizi: ['ALTRO'] })).toContain('servizi')
+      expect(await errori({ stato: 'OPERATIVO', servizi: ['FORMULARI', 'FORMULARI'] })).toContain(
+        'servizi'
+      )
+      expect(await errori({ stato: 'OPERATIVO', messaggio: 'x'.repeat(501) })).toContain(
+        'messaggio'
+      )
+    })
+  })
+})
