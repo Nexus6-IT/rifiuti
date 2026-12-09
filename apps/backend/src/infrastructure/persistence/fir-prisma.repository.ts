@@ -379,7 +379,7 @@ export class FIRPrismaRepository
   private async salvaCon(
     client: Prisma.TransactionClient,
     fir: FIR,
-    opzioni?: OpzioniSalvataggioFir
+    opzioni?: OpzioniSalvataggioFir & { continuitaPeriodoId?: string }
   ): Promise<number> {
     // Il controllo sulle firme precede ogni scrittura: un FIR con una firma
     // senza utente non deve nemmeno arrivare all'upsert.
@@ -438,7 +438,11 @@ export class FIRPrismaRepository
       await client.fIR.upsert({
         where: { id: fir.id },
         create: createData,
-        update: scalarsAggiornamento,
+        // Continuita' RENTRI (K6): il periodo si scrive solo con la transizione di stato dell'emissione
+        // (trigger `firs_continuita_periodo`: da bozza a emesso nello stesso UPDATE, poi immutabile).
+        update: opzioni?.continuitaPeriodoId
+          ? { ...scalarsAggiornamento, continuitaPeriodoId: opzioni.continuitaPeriodoId }
+          : scalarsAggiornamento,
       })
     } catch (error) {
       // Le traduzioni del ritiro di origine valgono solo in creazione: su un UPDATE (emissione
@@ -797,7 +801,10 @@ export class FIRPrismaRepository
         // Un'eccezione del dominio qui annulla l'intera transaction.
         applicaEmissione(numero)
         // Il FOR UPDATE sopra tiene la riga: la versione letta dall'aggregate deve essere ancora quella.
-        nuovaVersione = await this.salvaCon(tx, fir, { verificaVersione: true })
+        nuovaVersione = await this.salvaCon(tx, fir, {
+          verificaVersione: true,
+          continuitaPeriodoId: opzioni?.numeroVidimato?.continuitaPeriodoId,
+        })
         return numero
       },
       // Lock, verifica, massimo, upsert e firme: più round trip del default di 5 s.

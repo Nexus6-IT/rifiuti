@@ -36,6 +36,7 @@ import {
   CODICE_SCORTA_RENTRI_VUOTA,
   eScortaRentriVuota,
 } from '../../../domain/rentri/scorta-rentri-vuota'
+import { MESSAGGIO_SCORTA_VUOTA_IN_CONTINUITA } from '../../rentri/continuita/continuita-errori'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { annoSolareItaliano } from '../../../core/time/anno-italiano'
 import {
@@ -110,8 +111,12 @@ export class EmettiFIRUseCase {
     } catch (error) {
       // Scorta vidimata esaurita: errore chiaro per l'utente (cosa fare), non un 500.
       if (eScortaRentriVuota(error)) {
+        // In continuita' (K6) l'ente non puo' vidimare: il messaggio dice di seguire la sua procedura.
+        const inContinuita = richiestaNumero?.continuitaPeriodoId !== undefined
         return Result.fail<FIR>(
-          error.metadata?.details ?? error.message,
+          inContinuita
+            ? MESSAGGIO_SCORTA_VUOTA_IN_CONTINUITA
+            : (error.metadata?.details ?? error.message),
           CODICE_SCORTA_RENTRI_VUOTA
         )
       }

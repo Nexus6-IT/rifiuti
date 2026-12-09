@@ -90,6 +90,7 @@ import { CaricaAllegatoFirRentriDto } from './dto/carica-allegato-fir-rentri.dto
 import { DomainException } from '../../domain/shared/domain-exception'
 import { traduciErroreRentri } from '../../application/rentri/rentri-error-presentation'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` di `DomainException.businessRuleViolation` per cui esiste una
@@ -266,6 +267,7 @@ export class RentriFirLifecycleController {
    * (`CompletaOperazioneConFirmaUseCase`, R3 Task 3) e ne propaga l'esito.
    */
   @Post(':id/accettazione')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Accetta o respingi (anche parzialmente) il carico',
     description:
@@ -326,6 +328,7 @@ export class RentriFirLifecycleController {
    * nota.
    */
   @Post(':id/annullamento')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Annulla il formulario RENTRI',
     description:
@@ -404,6 +407,7 @@ export class RentriFirLifecycleController {
    * l'allegato non la richiede.
    */
   @Post(':id/allegati')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Aggiungi un allegato al formulario',
     description:
@@ -586,6 +590,7 @@ export class RentriFirLifecycleController {
    * `nuovaSessione: true`.
    */
   @Post(':id/firme/:sessioneId/riprendi')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Riprendi la firma in attesa di conferma',
     description:
@@ -628,6 +633,7 @@ export class RentriFirLifecycleController {
    * precedente. La disponibilita' la decide l'ente (`/azioni`); se manca, 409 senza chiamate.
    */
   @Post(':id/rollback-firma')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Annulla l'ultima firma apposta",
     description:
@@ -651,6 +657,7 @@ export class RentriFirLifecycleController {
    * del banner di firma in attesa: chiude la sessione aperta come ANNULLATA.
    */
   @Post(':id/reset')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Annulla l'ultima richiesta non ancora firmata (reset)",
     description:
@@ -704,6 +711,7 @@ export class RentriFirLifecycleController {
    * locale si aggiorna solo dopo il suo esito positivo.
    */
   @Post(':id/quantita')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Indica o correggi la quantità del rifiuto',
     description:
@@ -747,6 +755,7 @@ export class RentriFirLifecycleController {
    * {@link inviaQuantita}.
    */
   @Post(':id/trasporto')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Indica o correggi i dati del trasporto',
     description:
@@ -795,6 +804,7 @@ export class RentriFirLifecycleController {
    * sessione aperta), e lo stato di viaggio e' RILETTO dall'ente.
    */
   @Post(':id/firma-partenza')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Firma la partenza su RENTRI',
     description:
@@ -838,6 +848,7 @@ export class RentriFirLifecycleController {
    * conclude l'annotazione resta registrata presso l'ente e si firma dopo da `firma-annotazione`.
    */
   @Post(':id/annotazione')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Aggiungi un'annotazione al formulario",
     description:
@@ -881,6 +892,7 @@ export class RentriFirLifecycleController {
    * (conferma sul telefono mancata, rete) o va richiesta di nuovo. Una sola richiesta sul telefono.
    */
   @Post(':id/firma-annotazione')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Firma l'annotazione su RENTRI",
     description:
@@ -922,6 +934,7 @@ export class RentriFirLifecycleController {
    * conclude la sosta resta registrata presso l'ente e si firma dopo da `firma-sosta-tecnica`.
    */
   @Post(':id/sosta-tecnica')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Dichiara una sosta tecnica del formulario',
     description:
@@ -967,6 +980,7 @@ export class RentriFirLifecycleController {
    * (conferma sul telefono mancata, rete) o va richiesta di nuovo. Una sola richiesta sul telefono.
    */
   @Post(':id/firma-sosta-tecnica')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Firma la sosta tecnica su RENTRI',
     description:
@@ -1008,6 +1022,7 @@ export class RentriFirLifecycleController {
    * La nuova tratta del FIR nasce solo dopo l'esito positivo dell'ente. La firma e' del nuovo trasportatore.
    */
   @Post(':id/trasbordo-totale')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Dichiara il trasbordo totale del rifiuto a un nuovo trasportatore',
     description:
@@ -1059,6 +1074,7 @@ export class RentriFirLifecycleController {
    * trasbordo non firmato a suo nome. Una sola richiesta sul telefono.
    */
   @Post(':id/firma-trasbordo-totale')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Firma il trasbordo totale su RENTRI come nuovo trasportatore',
     description:
@@ -1100,6 +1116,7 @@ export class RentriFirLifecycleController {
    * la riconciliazione (lettura presso l'ente, tratta locale se il trasbordo c'e'): nessun nuovo invio, nessuna firma.
    */
   @Post(':id/trasbordo-totale/verifica')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Verifica con l’ente un trasbordo totale rimasto senza esito',
     description:

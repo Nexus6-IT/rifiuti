@@ -30,6 +30,7 @@ import { ValidaXfirUseCase } from '../../application/rentri/valida-xfir.use-case
 import { LeggiXfirArchiviatoUseCase } from '../../application/rentri/leggi-xfir-archiviato.use-case'
 import { ElencaXfirUseCase } from '../../application/rentri/elenca-xfir.use-case'
 import { XfirArchiviatoSintesi } from '../../application/rentri/xfir-rentri.port'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` degli xFIR che l'interfaccia deve poter distinguere come CONFLITTO (409): l'ente non ha (ancora) l'xFIR, non
@@ -126,6 +127,7 @@ export class RentriXfirController {
    * da firme riconducibili a quel destinatario: un file parziale, consegnato ma NON archiviato.
    */
   @Get(':id/xfir')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Scarica l'xFIR del formulario",
     description:

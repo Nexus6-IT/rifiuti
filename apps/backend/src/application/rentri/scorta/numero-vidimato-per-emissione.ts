@@ -10,6 +10,11 @@ export interface RichiestaNumeroVidimato {
    * = `SCORTA_RENTRI_VUOTA` (AUTOMATICA/IBRIDA, e la continuita' di K6).
    */
   obbligatorio?: boolean
+  /**
+   * Periodo di continuita' RENTRI aperto per l'azienda (K6): l'emissione lo scrive su `firs.continuita_periodo_id`
+   * nella stessa transaction. Presente solo in continuita'; il consumo e' sempre obbligatorio.
+   */
+  continuitaPeriodoId?: string
 }
 
 /** Il consumo blocca l'emissione se la scorta e' vuota (default: si). */

@@ -32,7 +32,13 @@ export interface OpzioniSalvataggioFir {
  */
 export interface OpzioniEmissioneConNumerazione {
   /** `obbligatorio: false` = scorta vuota non blocca l'emissione (cartaceo in MANUALE). */
-  numeroVidimato?: { numIscrSito: string; codiceBlocco?: string; obbligatorio?: boolean }
+  numeroVidimato?: {
+    numIscrSito: string
+    codiceBlocco?: string
+    obbligatorio?: boolean
+    /** Continuita' RENTRI (K6): periodo in cui il FIR nasce, scritto con la transizione di stato dell'emissione. */
+    continuitaPeriodoId?: string
+  }
 }
 
 export interface IFIRRepository {

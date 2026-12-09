@@ -3,6 +3,7 @@ import { FIR } from '../../../domain/fir/aggregates/fir.aggregate'
 import { ModuliAttiviService } from '../../admin/moduli-attivi.service'
 import { RentriModalitaLegameService } from '../../../infrastructure/rentri/rentri-modalita-legame.service'
 import { RentriUnitaLocaleService } from '../../../infrastructure/rentri/rentri-unita-locale.service'
+import { ContinuitaAttivaService } from '../continuita/continuita-attiva.service'
 import {
   consumoObbligatorio,
   RichiestaNumeroVidimato,
@@ -26,7 +27,12 @@ export class RisolviNumeroVidimatoPerEmissione extends SorgenteNumeroVidimato {
   constructor(
     private readonly moduli: ModuliAttiviService,
     private readonly modalitaLegame: RentriModalitaLegameService,
-    private readonly unitaLocale: RentriUnitaLocaleService
+    private readonly unitaLocale: RentriUnitaLocaleService,
+    /**
+     * Continuita' RENTRI (K6). Con un periodo aperto il consumo e' SEMPRE obbligatorio (anche in MANUALE) e il
+     * periodo viaggia con la richiesta. Assente = nessuna continuita' (test e contesti senza K6).
+     */
+    private readonly continuita?: ContinuitaAttivaService
   ) {
     super()
   }
@@ -61,10 +67,18 @@ export class RisolviNumeroVidimatoPerEmissione extends SorgenteNumeroVidimato {
     const sede = await this.unitaLocale.getPrincipale(tenantId)
     if (!sede?.numIscrSito) return null
 
+    // Piano §4.1/§4.2: in continuita' l'emissione consuma un numero della scorta come in AUTOMATICA, e a scorta
+    // vuota non emette. Problemi della sola azienda (certificato) restano fuori: ritornano `null` qui sopra (Q4).
+    const periodo = await this.continuita?.perTenant(tenantId)
+
     return {
       numIscrSito: sede.numIscrSito,
       ...(sede.codiceBloccoPredefinito ? { codiceBlocco: sede.codiceBloccoPredefinito } : {}),
-      ...(manuale ? { obbligatorio: false } : {}),
+      ...(periodo
+        ? { obbligatorio: true, continuitaPeriodoId: periodo.id }
+        : manuale
+          ? { obbligatorio: false }
+          : {}),
     }
   }
 }

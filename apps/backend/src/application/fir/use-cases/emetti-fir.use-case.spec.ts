@@ -725,6 +725,48 @@ describe('EmettiFIRUseCase', () => {
       })
     })
 
+    describe('continuita (K6)', () => {
+      const richiestaContinuita = {
+        numIscrSito: 'SITO-1',
+        obbligatorio: true,
+        continuitaPeriodoId: 'periodo-1',
+      }
+
+      it('il periodo viaggia nella richiesta verso la transaction (nessun campo perso)', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue(richiestaContinuita),
+        })
+        const spy = jest.spyOn(repository, 'emettiConNumerazione')
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isSuccess).toBe(true)
+        expect(spy.mock.calls[0][3]).toEqual({ numeroVidimato: richiestaContinuita })
+      })
+
+      it('scorta vuota in continuita: 400 SCORTA_RENTRI_VUOTA col messaggio di continuita (cosa fare), FIR in bozza', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue(richiestaContinuita),
+        })
+        jest.spyOn(repository, 'emettiConNumerazione').mockRejectedValue(scortaRentriVuota())
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isFailure).toBe(true)
+        expect(r.code).toBe('SCORTA_RENTRI_VUOTA')
+        expect(r.error).toMatch(/nessun numero vidimato disponibile/i)
+        expect(r.error).toMatch(/l'ente non può vidimarne/i)
+        expect(r.error).toMatch(/procedura dell'ente per l'indisponibilità/i)
+        expect(r.error).not.toContain('vidima un lotto')
+        expect((await repository.findById(fir.id))?.stato).toBe(FIRStato.BOZZA)
+      })
+
+      it('fuori dalla continuita il messaggio di scorta vuota resta quello di prima', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue({ numIscrSito: 'SITO-1' }),
+        })
+        jest.spyOn(repository, 'emettiConNumerazione').mockRejectedValue(scortaRentriVuota())
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.error).toContain('vidima un lotto')
+      })
+    })
+
     it('FIR non soggetto a RENTRI: nessuna opzione, emissione come prima', async () => {
       const sorgente = { perEmissione: jest.fn().mockResolvedValue(null) }
       const fir = preparaConSorgente(sorgente)
