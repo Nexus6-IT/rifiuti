@@ -1336,6 +1336,8 @@ export class FIRPrismaRepository
       // Fase 3: blocco all'invio a RENTRI (sola lettura, lo scrive solo l'import).
       _bloccatoInvio: record.bloccatoInvio ?? false,
       _motivoBloccoInvio: record.motivoBloccoInvio ?? null,
+      // K6b: FIR emesso in continuita' RENTRI (sola lettura).
+      _continuitaPeriodoId: record.continuitaPeriodoId ?? null,
     })
     // FIR in viaggio P2: dati di quantita' e trasporto della tratta principale (sola lettura).
     fir.impostaDatiViaggio({
