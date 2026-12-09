@@ -111,6 +111,9 @@ interface CorpoSignHash {
 }
 
 export function registraRotteCaRentri(app: FastifyInstance, archivio: Archivio): void {
+  // GET /status del servizio (senza autenticazione, come gli altri `/status`): stato impostabile, default `Ok`.
+  app.get(`${PREFISSO}/status`, async () => archivio.statoApi('ca-rentri'))
+
   // GET /credentials/{credentials_id}/status (ca-rentri.yaml:754) — stato di
   // una credenziale REGISTRATA dal canale di controllo (C1: credenziale per
   // persona). Risposta `CredentialsStatusResponse` (:3009,
@@ -227,7 +230,8 @@ export function registraRotteCaRentri(app: FastifyInstance, archivio: Archivio):
       if (registrata && registrata.stato !== 'Attivo') {
         return inviaProblemDetails(risposta, 400, {
           title: 'Credenziali non valide',
-          detail: 'Le credenziali non attive non possono autorizzare firme: credenziali non attive.',
+          detail:
+            'Le credenziali non attive non possono autorizzare firme: credenziali non attive.',
         })
       }
       const hashes = corpoUfficiale.hashes as string[]

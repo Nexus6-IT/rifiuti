@@ -12,8 +12,64 @@ import { applicaNumeroRichiesto } from '../dominio/esito-creazione'
  * l'elaborazione asincrona.
  */
 export function registraRotteControllo(app: FastifyInstance, archivio: Archivio): void {
-  app.post<{ Body: { stato: number; volte: number } }>('/__controllo/guasto', async richiesta => {
-    archivio.impostaGuasto({ stato: richiesta.body.stato, volte: richiesta.body.volte })
+  // Guasto: il corpo storico `{stato, volte}` resta valido (tutti i servizi, N richieste). Estensioni: `servizio`
+  // (prefisso), `ritardo_ms`, `tipo: 'connessione'`, `per_secondi` (scade da solo), `volte: -1` (finche' non si toglie).
+  app.post<{
+    Body: {
+      stato?: number
+      volte?: number
+      servizio?: string
+      ritardo_ms?: number
+      tipo?: string
+      per_secondi?: number
+    }
+  }>('/__controllo/guasto', async (richiesta, risposta) => {
+    const c = richiesta.body ?? {}
+    if (c.stato === undefined && c.ritardo_ms === undefined && c.tipo === undefined) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "Serve almeno uno fra 'stato', 'ritardo_ms' e 'tipo'.",
+      })
+    }
+    if (c.tipo !== undefined && c.tipo !== 'connessione') {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "'tipo' ammette solo 'connessione'.",
+      })
+    }
+    const servizio = c.servizio?.replace(/^\/+|\/+$/g, '') || undefined
+    archivio.impostaGuasto({
+      stato: c.stato,
+      volte: c.volte ?? (c.per_secondi !== undefined ? -1 : 1),
+      servizio,
+      ritardoMs: c.ritardo_ms,
+      tipo: c.tipo === 'connessione' ? 'connessione' : undefined,
+      scadeAlMs: c.per_secondi !== undefined ? Date.now() + c.per_secondi * 1000 : undefined,
+    })
+    return { impostato: true }
+  })
+
+  app.delete('/__controllo/guasto', async () => {
+    archivio.impostaGuasto(null)
+    return { rimosso: true }
+  })
+
+  // Stato del `GET /status` di un servizio (`Ok`/`Warning`/`Planned`...). Senza `status` torna `Ok` e vuoto.
+  app.post<{
+    Body: { servizio?: string; status?: string; warnings?: string[]; planned_notices?: string[] }
+  }>('/__controllo/stato-api', async (richiesta, risposta) => {
+    const c = richiesta.body ?? {}
+    if (!c.servizio) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "'servizio' e' obbligatorio.",
+      })
+    }
+    archivio.impostaStatoApi(c.servizio, {
+      status: c.status ?? 'Ok',
+      warnings: c.warnings ?? [],
+      planned_notices: c.planned_notices ?? [],
+    })
     return { impostato: true }
   })
 

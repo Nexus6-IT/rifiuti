@@ -143,6 +143,6 @@ export function registraRotteCodifiche(app: FastifyInstance, archivio: Archivio)
   // tra le risposte: la fake lo serve senza richiedere autenticazione,
   // simmetrico a quanto già fatto per /formulari/v1.0/status.
   app.get(`${PREFISSO}/status`, async () => {
-    return { status: 'Ok', warnings: [], planned_notices: [] }
+    return archivio.statoApi('codifiche')
   })
 }

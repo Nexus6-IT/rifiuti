@@ -1,3 +1,4 @@
+import { Archivio } from '../stato/archivio'
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { verificaJwt, RegistroReplayMemoria } from '../auth/jwt-verifier'
 import { inviaProblemDetails } from '../errori/problem-details'
@@ -136,7 +137,7 @@ interface QueryElencoFir {
  * documentato in `formulari.ts`/`trasmissioni-dati.ts`. Il path esterno resta
  * identico al contratto, cambia solo il nome interno del parametro.
  */
-export function registraRotteVidimazione(app: FastifyInstance): void {
+export function registraRotteVidimazione(app: FastifyInstance, archivio: Archivio): void {
   const vidimazione = new Vidimazione()
 
   // --- Canale di controllo -------------------------------------------------
@@ -422,7 +423,7 @@ export function registraRotteVidimazione(app: FastifyInstance): void {
   // il meccanismo per simulare 429/423/403/503).
   app.get(`${PREFISSO}/status`, async (richiesta, risposta) => {
     if (!(await autentica(richiesta, risposta)).ok) return
-    return { status: 'Ok', warnings: [], planned_notices: [] }
+    return archivio.statoApi('vidimazione-formulari')
   })
 
   // GET /certificati/{certificato_id} (righe "Certificato di firma"):

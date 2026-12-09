@@ -114,12 +114,7 @@ export function registraRotteFormulari(app: FastifyInstance, archivio: Archivio)
   // GET /status (formulari.yaml riga 4578, "Verifica dello stato dell'API")
   // non richiede autenticazione nel contratto: nessun 403 e' documentato
   // per questa operazione.
-  app.get(`${PREFISSO}/status`, async (_richiesta, risposta) => {
-    return inviaProblemDetails(risposta, 501, {
-      title: 'Non implementato nella fake',
-      detail: `GET ${PREFISSO}/status e' un path ufficiale del contratto ma non e' implementato in questa fake (v. FEDELTA.md).`,
-    })
-  })
+  app.get(`${PREFISSO}/status`, async () => archivio.statoApi('formulari'))
 
   // GET /{numero_fir}/stato (formulari.yaml riga 2265, "Consultazione dello
   // stato del formulario"): risposta 200 = InfoFormulario

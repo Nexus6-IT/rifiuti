@@ -58,8 +58,23 @@ export function creaApp(): FastifyInstance {
       return
     }
 
-    const guasto = archivio.guastoAttivo()
-    if (guasto) {
+    const percorso = richiesta.url.split('?')[0]
+    const guasto = archivio.guastoAttivo(percorso)
+    if (!guasto) {
+      return
+    }
+
+    if (guasto.ritardoMs && guasto.ritardoMs > 0) {
+      await new Promise<void>(resolve => setTimeout(resolve, guasto.ritardoMs))
+    }
+
+    if (guasto.tipo === 'connessione') {
+      // Socket chiuso senza risposta: il client vede ECONNRESET / "socket hang up".
+      richiesta.raw.socket.destroy()
+      return risposta.hijack()
+    }
+
+    if (guasto.stato !== undefined) {
       // Punto 8 della correzione: il 429 dichiarato dal contratto porta
       // sempre l'header Retry-After (formulari.yaml righe 176-180 e
       // analoghi), pilotabile qui perché il canale di controllo consente di
@@ -87,8 +102,8 @@ export function creaApp(): FastifyInstance {
   registraRotteCaRentri(app, archivio)
   registraRotteTrasmissioniDati(app, archivio)
   registraRotteCopie(app, archivio)
-  registraRotteDatiRegistri(app)
-  registraRotteVidimazione(app)
+  registraRotteDatiRegistri(app, archivio)
+  registraRotteVidimazione(app, archivio)
 
   return app
 }

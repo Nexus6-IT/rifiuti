@@ -193,7 +193,7 @@ export function registraRotteAnagrafiche(app: FastifyInstance, archivio: Archivi
   // GET /status (anagrafiche.yaml riga 1628): stessa semantica di
   // codifiche.ts, nessuna autenticazione richiesta nel contratto.
   app.get(`${PREFISSO}/status`, async () => {
-    return { status: 'Ok', warnings: [], planned_notices: [] }
+    return archivio.statoApi('anagrafiche')
   })
 
   // Sotto-albero /operatore/:identificativoOperatore/... — un solo nome di
