@@ -41,6 +41,16 @@ export interface OpzioniEmissioneConNumerazione {
   }
 }
 
+/**
+ * Tolleranza OPT-IN degli elenchi. Di default `findByTenant`/`findByIds` lanciano se UNA riga non si
+ * ricostruisce (completezza: stampe in serie, export e job non devono omettere FIR in silenzio).
+ * Con `onNonLeggibile` la riga viene saltata, segnalata a Bugsink e notificata al chiamante: solo per
+ * la lista dell'interfaccia e il batch sync, che mostrano il salto all'utente.
+ */
+export interface OpzioniElencoFir {
+  onNonLeggibile?: (firId: string) => void
+}
+
 export interface IFIRRepository {
   /**
    * Find FIR by ID
@@ -61,14 +71,18 @@ export interface IFIRRepository {
   /**
    * Find FIRs by tenant (produttore, trasportatore, destinatario)
    */
-  findByTenant(tenantId: string, filters?: FIRSearchFilters): Promise<FIR[]>
+  findByTenant(
+    tenantId: string,
+    filters?: FIRSearchFilters,
+    opzioni?: OpzioniElencoFir
+  ): Promise<FIR[]>
 
   /**
    * Find multiple FIRs by ID, filtrando per tenant (isolamento multi-tenant).
    * Usato dal sync batch verso RENTRI per validare in un colpo solo che tutti
    * gli ID richiesti esistano e appartengano al tenant chiamante.
    */
-  findByIds(ids: string[], tenantId: string): Promise<FIR[]>
+  findByIds(ids: string[], tenantId: string, opzioni?: OpzioniElencoFir): Promise<FIR[]>
 
   /**
    * Trova il FIR del tenant già agganciato a questo numero_fir RENTRI, se

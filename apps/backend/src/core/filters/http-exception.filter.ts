@@ -16,6 +16,7 @@ import {
   FirNonPiuInBozzaError,
   FirModificatoNelFrattempoError,
   FirNonModificabileError,
+  FirLegameDaConfermareError,
   FirNonTrovatoError,
   IdentificativoNonCorrispondenteError,
   SedeNonModificabileError,
@@ -139,6 +140,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
       statusCode = HttpStatus.CONFLICT
       errorCode = FirBloccatoAllInvioError.CODICE
       message = FirBloccatoAllInvioError.MESSAGGIO_UTENTE
+    }
+    // Legame RENTRI solo proposto (IBRIDA): va confermato o rifiutato prima di ogni altra operazione.
+    else if (exception instanceof FirLegameDaConfermareError) {
+      statusCode = HttpStatus.CONFLICT
+      errorCode = FirLegameDaConfermareError.CODICE
+      message = exception.message
     }
     // Bozza non modificabile: 409 col messaggio del motivo (senza id).
     else if (exception instanceof FirNonModificabileError) {

@@ -6,7 +6,7 @@
 import { FIR } from '../../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../../domain/fir/repositories/fir-repository.interface'
 import { Result } from '../../../core/application/result'
-import { FirNonTrovatoError } from '../../../core/domain/errors'
+import { FirNonTrovatoError, FirLegameDaConfermareError } from '../../../core/domain/errors'
 import { AnnullaFIRCommand } from '../commands/annulla-fir.command'
 
 export class AnnullaFIRUseCase {
@@ -23,6 +23,8 @@ export class AnnullaFIRUseCase {
     try {
       fir.annulla(command.motivo)
     } catch (error) {
+      // Legame solo proposto: 409 dal filtro, non un 400 generico.
+      if (error instanceof FirLegameDaConfermareError) throw error
       return Result.fail<FIR>(`Failed to annull FIR: ${error.message}`)
     }
 

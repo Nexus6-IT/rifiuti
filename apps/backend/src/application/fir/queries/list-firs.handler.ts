@@ -13,7 +13,12 @@ export class ListFIRsQueryHandler {
 
   async execute(query: ListFIRsQuery): Promise<Result<PaginatedResult<FIR>>> {
     // 1. Get all FIRs for tenant (with filters)
-    const allFirs = await this.firRepository.findByTenant(query.tenantId, query.filters)
+    // Solo la lista dell'interfaccia tollera un FIR non leggibile (segnalato a Bugsink dal
+    // repository): il numero va nella risposta e la UI lo mostra.
+    const nonLeggibili: string[] = []
+    const allFirs = await this.firRepository.findByTenant(query.tenantId, query.filters, {
+      onNonLeggibile: id => nonLeggibili.push(id),
+    })
 
     // 2. Apply pagination
     const page = query.pagination?.page || 1
@@ -32,6 +37,7 @@ export class ListFIRsQueryHandler {
       page,
       limit,
       totalPages,
+      nonLeggibili: nonLeggibili.length,
     }
 
     return Result.ok(result)

@@ -29,7 +29,10 @@ import { PrismaSistemaService } from './prisma-sistema.service'
 import { FIRPrismaRepository } from './fir-prisma.repository'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { ConfermaLegameRENTRIUseCase } from '../../application/rentri/conferma-legame-rentri.use-case'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
+
+jest.mock('../../core/monitoring/segnala-errore-job', () => ({ segnalaErroreJob: jest.fn() }))
 
 describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_app)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -149,11 +152,67 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
     expect(r.rentriNumeroFirProposto).toBeNull()
   })
 
-  it('un FIR SYNCED senza alcun numero (ne confermato ne proposto) non fa fallire la lista', async () => {
-    const id = await firConProposta()
-    await owner.fIR.update({ where: { id }, data: { rentriNumeroFirProposto: null } })
-    const lista = await nelTenant(() => repo.findByTenant(tenantId))
-    expect(lista.length).toBeGreaterThan(0)
-    expect(lista.find(f => f.id === id)).toBeUndefined()
+  it('round-trip dal dominio: proposta, save, rilettura e nuovo save non scrivono il proposto come confermato', async () => {
+    const fir = bozza()
+    fir.emetti('2026/FIR-PROP-' + sfx, {
+      firmatario: 'Mario Rossi',
+      timestamp: new Date(),
+      certificato: 'x',
+      userId,
+    } as never)
+    fir.avviaTentativoRentri(new Date())
+    fir.proporreLegameRENTRI(NUMERO)
+    await nelTenant(() => repo.save(fir))
+
+    const riletto = (await nelTenant(() => repo.findById(fir.id)))!
+    await nelTenant(() => repo.save(riletto))
+
+    const r = await owner.fIR.findUniqueOrThrow({ where: { id: fir.id } })
+    expect(r.rentriNumeroFir).toBeNull()
+    expect(r.rentriNumeroFirProposto).toBe(NUMERO)
+    expect(r.rentriSyncStatus).toBe('SYNCED')
+  })
+
+  describe('FIR SYNCED senza alcun numero (riga malformata)', () => {
+    let rottoId = ''
+    beforeEach(async () => {
+      jest.mocked(segnalaErroreJob).mockClear()
+      rottoId = await firConProposta()
+      await owner.fIR.update({ where: { id: rottoId }, data: { rentriNumeroFirProposto: null } })
+    })
+
+    it('findById e le liste (default) falliscono in modo esplicito: niente omissioni silenziose', async () => {
+      await expect(nelTenant(() => repo.findById(rottoId))).rejects.toThrow(/protocol number/)
+      await expect(nelTenant(() => repo.findByTenant(tenantId))).rejects.toThrow(/protocol number/)
+      await expect(nelTenant(() => repo.findByIds([rottoId], tenantId))).rejects.toThrow(
+        /protocol number/
+      )
+    })
+
+    it("con onNonLeggibile la riga e' saltata, notificata e segnalata a Bugsink", async () => {
+      const buono = bozza()
+      await nelTenant(() => repo.save(buono))
+      const visti: string[] = []
+
+      const lista = await nelTenant(() =>
+        repo.findByTenant(tenantId, undefined, { onNonLeggibile: id => visti.push(id) })
+      )
+      expect(lista.find(f => f.id === rottoId)).toBeUndefined()
+      expect(lista.find(f => f.id === buono.id)).toBeDefined()
+      // Altre righe malformate create dai test precedenti sullo stesso tenant restano segnalate.
+      expect(visti).toContain(rottoId)
+      expect(segnalaErroreJob).toHaveBeenCalledWith(
+        'fir-non-ricostruibile',
+        expect.any(Error),
+        expect.objectContaining({ firId: rottoId, tenantId })
+      )
+
+      const perId: string[] = []
+      const batch = await nelTenant(() =>
+        repo.findByIds([rottoId, buono.id], tenantId, { onNonLeggibile: id => perId.push(id) })
+      )
+      expect(batch.map(f => f.id)).toEqual([buono.id])
+      expect(perId).toEqual([rottoId])
+    })
   })
 })

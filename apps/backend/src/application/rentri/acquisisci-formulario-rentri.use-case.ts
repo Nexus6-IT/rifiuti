@@ -4,6 +4,7 @@ import {
   verificaFirNonCartaceoContinuita,
 } from '../../domain/fir/guardia-invio-rentri'
 import { LoggerService } from '../../core/logger/logger.service'
+import { FirLegameDaConfermareError } from '../../core/domain/errors'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FIR, RentriOrigineLegame } from '../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
@@ -145,6 +146,10 @@ export class AcquisisciFormularioRENTRIUseCase {
       // (nessun `import_source`, `bloccatoInvio` falso): non passa da qui.
       verificaFirNonBloccato(firTarget)
       verificaFirNonCartaceoContinuita(firTarget)
+      if (firTarget.rentriNumeroFirProposto && !firTarget.rentriNumeroFir) {
+        // Prima di ogni chiamata all'ente: il formulario proposto esiste gia' presso RENTRI.
+        throw new FirLegameDaConfermareError(firTarget.rentriNumeroFirProposto, 'aggancio')
+      }
       if (firTarget.rentriNumeroFir) {
         throw DomainException.businessRuleViolation(
           'FIR_GIA_LEGATO',

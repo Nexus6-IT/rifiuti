@@ -360,6 +360,7 @@ export class FIRControllerV2 {
       page: result.value.page,
       limit: result.value.limit,
       totalPages: result.value.totalPages,
+      nonLeggibili: result.value.nonLeggibili ?? 0,
     }
   }
 

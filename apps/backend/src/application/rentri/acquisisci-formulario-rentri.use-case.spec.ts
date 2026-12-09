@@ -1,4 +1,5 @@
 import { AcquisisciFormularioRENTRIUseCase } from './acquisisci-formulario-rentri.use-case'
+import { FirLegameDaConfermareError } from '../../core/domain/errors'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriOrigineLegame } from '../../domain/fir/aggregates/fir.aggregate'
 
@@ -112,6 +113,25 @@ describe('AcquisisciFormularioRENTRIUseCase', () => {
 
     await expect(useCase.execute(inputBase())).rejects.toThrow(DomainException)
     expect(mockRentriApiClient.acquisisciVisibilita).not.toHaveBeenCalled()
+  })
+
+  // --- FIR con legame solo PROPOSTO (IBRIDA) ---
+
+  it('rifiuta con FirLegameDaConfermareError un FIR in proposta PRIMA di scrivere su RENTRI', async () => {
+    mockFirRepository.findById.mockResolvedValue(
+      firEsistenteFinto({ rentriNumeroFirProposto: 'RENTRI-PROPOSTO-9' })
+    )
+
+    const esito = useCase.execute({
+      ...inputBase(),
+      scelta: { tipo: 'COLLEGA_ESISTENTE' as const, firId: 'fir-esistente-1' },
+    })
+    await expect(esito).rejects.toBeInstanceOf(FirLegameDaConfermareError)
+    await expect(esito).rejects.toThrow(
+      'conferma o rifiuta prima il legame proposto (n. RENTRI-PROPOSTO-9)'
+    )
+    expect(mockRentriApiClient.acquisisciVisibilita).not.toHaveBeenCalled()
+    expect(mockFirRepository.save).not.toHaveBeenCalled()
   })
 
   // --- Ramo COLLEGA_ESISTENTE ---

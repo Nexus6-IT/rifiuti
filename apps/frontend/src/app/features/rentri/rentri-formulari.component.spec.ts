@@ -213,6 +213,40 @@ describe('RentriFormulariComponent', () => {
     expect(component.firLiberiTroncati()).toBeFalse()
   })
 
+  it('il selettore non offre un FIR con legame solo PROPOSTO (da confermare o rifiutare prima)', () => {
+    setup('ADMIN')
+    service.cerca.and.returnValue(
+      of({
+        risultati: [formulario()],
+        paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: 1 },
+      })
+    )
+    fixture.detectChanges()
+
+    firService.getFIRList.and.returnValue(
+      of({
+        items: [
+          firLocale({ id: 'fir-libero', rentriNumeroFir: null }),
+          firLocale({
+            id: 'fir-in-proposta',
+            rentriNumeroFir: null,
+            rentriNumeroFirProposto: 'N-1',
+          }),
+        ],
+        total: 2,
+        page: 1,
+        limit: 200,
+        totalPages: 1,
+      })
+    )
+
+    component.apriDialogAggancio(formulario())
+    component.modalitaScelta = 'ESISTENTE'
+    component.onModalitaEsistenteScelta()
+
+    expect(component.firLiberi().map(f => f.id)).toEqual(['fir-libero'])
+  })
+
   // Il selettore carica una sola pagina di FIR e filtra sul client. Se
   // l'azienda ha piu' formulari di quella pagina, quelli non caricati sono
   // invisibili: senza avviso l'utente concluderebbe che il FIR cercato non

@@ -11,7 +11,7 @@
 import { FIR, FirmaDigitale } from '../../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../../domain/fir/repositories/fir-repository.interface'
 import { Result } from '../../../core/application/result'
-import { FirNonTrovatoError } from '../../../core/domain/errors'
+import { FirNonTrovatoError, FirLegameDaConfermareError } from '../../../core/domain/errors'
 import { ConfermaConsegnaFIRCommand } from '../commands/conferma-consegna-fir.command'
 import { FIRRepository as CryptoFIRRepository } from '../../../domain/fir/fir.repository'
 import { DigitalSignatureService } from '../../signatures/digital-signature.service'
@@ -44,6 +44,8 @@ export class ConfermaConsegnaFIRUseCase {
     try {
       fir.confermaConsegna(command.pesoEffettivo, firma)
     } catch (error) {
+      // Legame solo proposto: 409 dal filtro, non un 400 generico.
+      if (error instanceof FirLegameDaConfermareError) throw error
       return Result.fail<FIR>(`Failed to confirm delivery of FIR: ${error.message}`)
     }
 

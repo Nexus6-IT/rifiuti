@@ -20,4 +20,10 @@ export class PaginatedFIRResponseDto {
 
   @ApiProperty({ example: 3, description: 'Numero totale di pagine' })
   totalPages: number
+
+  @ApiProperty({
+    example: 0,
+    description: 'FIR non leggibili, esclusi da items e total (segnalati a Bugsink)',
+  })
+  nonLeggibili: number
 }

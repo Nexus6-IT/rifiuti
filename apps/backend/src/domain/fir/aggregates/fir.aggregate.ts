@@ -10,6 +10,7 @@ import {
   InvalidStateTransitionError,
   FIRNonLegatoRentriError,
   MetodoLocaleNonConsentitoSuFirLegatoError,
+  FirLegameDaConfermareError,
   FirNonModificabileError,
   MotivoFirNonModificabile,
 } from '../../../core/domain/errors'
@@ -661,6 +662,7 @@ export class FIR extends AggregateRoot {
    * @returns i nomi dei campi cambiati (`[]` = nessun cambiamento, niente da salvare).
    */
   modificaBozza(contenuto: ContenutoBozzaFIR): string[] {
+    this.assertNessunLegameProposto('modificaBozza')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'modificaBozza',
@@ -801,6 +803,7 @@ export class FIR extends AggregateRoot {
   }
 
   presaInCarico(data: Date, firmaTrasportatore: FirmaDigitale): void {
+    this.assertNessunLegameProposto('presaInCarico')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'presaInCarico',
@@ -824,6 +827,7 @@ export class FIR extends AggregateRoot {
     firmaDestinatario: FirmaDigitale,
     noteDestinatario?: string
   ): void {
+    this.assertNessunLegameProposto('confermaConsegna')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'confermaConsegna',
@@ -868,6 +872,7 @@ export class FIR extends AggregateRoot {
    * il parametro era scartato, il motivo dell'annullamento andava perduto).
    */
   annulla(motivo: string): void {
+    this.assertNessunLegameProposto('annulla')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'annulla',
@@ -1121,6 +1126,13 @@ export class FIR extends AggregateRoot {
       throw new DomainError('Nessun legame RENTRI in attesa di conferma per questo FIR')
     }
 
+    if (this._rentriNumeroFir) {
+      // Mai sovrascrivere in silenzio un legame diverso (o gia' uguale): va rilasciato prima.
+      throw new DomainError(
+        `FIR già legato al numero RENTRI ${this._rentriNumeroFir}: impossibile confermare la proposta ${this._rentriNumeroFirProposto}`
+      )
+    }
+
     const numeroFir = this._rentriNumeroFirProposto
     this._rentriNumeroFir = numeroFir
     this._rentriOrigineLegame = RentriOrigineLegame.TRASMESSO_DA_NOI
@@ -1231,12 +1243,25 @@ export class FIR extends AggregateRoot {
   }
 
   /**
+   * UN SOLO punto della regola: un FIR con un legame solo PROPOSTO (IBRIDA, `proporreLegameRENTRI`)
+   * ha gia' un formulario vivo presso l'ente, quindi va confermato o rifiutato prima di ogni
+   * operazione locale. Con un legame gia' confermato (`rentriNumeroFir`) valgono le guardie di
+   * ciascun metodo.
+   */
+  private assertNessunLegameProposto(operazione: string): void {
+    if (this._rentriNumeroFirProposto && !this._rentriNumeroFir) {
+      throw new FirLegameDaConfermareError(this._rentriNumeroFirProposto, operazione)
+    }
+  }
+
+  /**
    * Precondizione comune ai due metodi di aggancio sopra: rifiuta se il FIR
    * ha già un legame, citando l'origine esistente nel messaggio (utile
    * all'utente e al log) — un formulario legato non si ri-lega, va prima
    * rilasciato con `rilasciaLegameRENTRI`.
    */
   private assertNonGiaLegatoRENTRI(): void {
+    this.assertNessunLegameProposto('aggancio')
     if (this._rentriNumeroFir) {
       throw new DomainError(
         `FIR già legato al numero RENTRI ${this._rentriNumeroFir} (origine: ${this._rentriOrigineLegame}): ` +

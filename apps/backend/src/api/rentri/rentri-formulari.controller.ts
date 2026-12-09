@@ -62,6 +62,7 @@ import { LoggerService } from '../../core/logger/logger.service'
 import { DomainException } from '../../domain/shared/domain-exception'
 import {
   DomainError,
+  FirLegameDaConfermareError,
   FirAnnullatoNelFrattempoError,
   FormularioGiaAgganciatoError,
 } from '../../core/domain/errors'
@@ -383,6 +384,13 @@ export class RentriFormulariController {
     if (error instanceof FirBloccatoAllInvioError) {
       const { codice, messaggio } = descriviBloccoInvio(error)
       return new ConflictException({ message: messaggio, error: codice })
+    }
+
+    if (error instanceof FirLegameDaConfermareError) {
+      return new ConflictException({
+        message: error.message,
+        error: FirLegameDaConfermareError.CODICE,
+      })
     }
 
     if (error instanceof DomainError) {

@@ -5,6 +5,7 @@
 
 import { ABBONAMENTO_OPERATIVO_DEL_GRUPPO } from '../../application/billing/contratto-gruppo.service'
 import { Injectable, Logger } from '@nestjs/common'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { createHash } from 'crypto'
 import { Prisma } from '@prisma/client'
 import {
@@ -26,6 +27,7 @@ import {
 import {
   IFIRRepository,
   FIRSearchFilters,
+  OpzioniElencoFir,
   OpzioniSalvataggioFir,
   OpzioniEmissioneConNumerazione,
 } from '../../domain/fir/repositories/fir-repository.interface'
@@ -207,7 +209,11 @@ export class FIRPrismaRepository
     return this.toDomain(record)
   }
 
-  async findByTenant(tenantId: string, filters?: FIRSearchFilters): Promise<FIR[]> {
+  async findByTenant(
+    tenantId: string,
+    filters?: FIRSearchFilters,
+    opzioni?: OpzioniElencoFir
+  ): Promise<FIR[]> {
     const where: any = {
       tenantId: tenantId,
     }
@@ -233,10 +239,10 @@ export class FIRPrismaRepository
     })
 
     await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
-    return this.ricostruisciElenco(records)
+    return this.ricostruisciElenco(records, opzioni)
   }
 
-  async findByIds(ids: string[], tenantId: string): Promise<FIR[]> {
+  async findByIds(ids: string[], tenantId: string, opzioni?: OpzioniElencoFir): Promise<FIR[]> {
     if (ids.length === 0) return []
 
     const records = await this.prisma.fIR.findMany({
@@ -245,15 +251,18 @@ export class FIRPrismaRepository
     })
 
     await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
-    return this.ricostruisciElenco(records)
+    return this.ricostruisciElenco(records, opzioni)
   }
 
   /**
-   * Ricostruisce un elenco di FIR senza farlo fallire per intero se UNA riga non si ricostruisce
-   * (invariante del dominio violata da dati malformati): la riga viene saltata e segnalata nel log.
-   * Il dettaglio (`findById`) continua invece a fallire in modo esplicito.
+   * Ricostruisce un elenco di FIR. Di default una riga non ricostruibile fa fallire l'elenco (come
+   * prima). Con `opzioni.onNonLeggibile` la riga viene saltata, segnalata a Bugsink (tag firId e
+   * tenantId) e notificata al chiamante, che la mostra all'utente.
    */
-  private ricostruisciElenco(records: any[]): FIR[] {
+  private ricostruisciElenco(records: any[], opzioni?: OpzioniElencoFir): FIR[] {
+    if (!opzioni?.onNonLeggibile) {
+      return records.map((r: any) => this.toDomain(r))
+    }
     const risultato: FIR[] = []
     for (const r of records) {
       try {
@@ -264,6 +273,11 @@ export class FIRPrismaRepository
             error instanceof Error ? error.message : String(error)
           }`
         )
+        segnalaErroreJob('fir-non-ricostruibile', error, {
+          firId: String(r?.id),
+          tenantId: String(r?.tenantId),
+        })
+        opzioni.onNonLeggibile(String(r?.id))
       }
     }
     return risultato
