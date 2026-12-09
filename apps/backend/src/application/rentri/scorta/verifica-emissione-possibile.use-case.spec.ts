@@ -11,6 +11,11 @@ describe('VerificaEmissionePossibileRentriUseCase', () => {
     unitaLocaliTenant?: unknown[]
     /** false = l'emissione non consuma scorta (MANUALE, senza certificato, modulo spento...). */
     scortaRichiesta?: boolean
+    /** Periodo di continuita' aperto (K10); assente = fuori continuita'. */
+    periodoContinuita?: { id: string } | null
+    /** Stato del servizio di vidimazione dell'ente (default OPERATIVO). */
+    statoVidimazione?: string
+    statoIllegibile?: boolean
   }) {
     const unitaLocaleService = {
       getPrincipale: jest.fn().mockResolvedValue(
@@ -54,6 +59,18 @@ describe('VerificaEmissionePossibileRentriUseCase', () => {
             .mockResolvedValue(
               overrides.scortaRichiesta === false ? null : { numIscrSito: 'OP1234ABC123456-RM1234' }
             ),
+        } as any,
+        { perTenant: jest.fn().mockResolvedValue(overrides.periodoContinuita ?? null) } as any,
+        {
+          leggiTutti: jest.fn().mockImplementation(async () => {
+            if (overrides.statoIllegibile) throw new Error('Redis giu')
+            return {
+              VIDIMAZIONE_FORMULARI: {
+                stato: overrides.statoVidimazione ?? 'OPERATIVO',
+                dal: null,
+              },
+            }
+          }),
         } as any
       ),
     }
@@ -177,6 +194,53 @@ describe('VerificaEmissionePossibileRentriUseCase', () => {
       })
       const r = await useCase.execute(TENANT)
       expect(r.scortaRichiesta).toBe(false)
+    })
+  })
+
+  describe('continuita (K10)', () => {
+    it('fuori continuita: nessun campo `continuita` nella risposta', async () => {
+      const { useCase } = build({ disponibili: 3 })
+      expect(await useCase.execute(TENANT)).not.toHaveProperty('continuita')
+    })
+
+    it('in continuita con la vidimazione operativa: scorta rifornibile', async () => {
+      const { useCase } = build({ disponibili: 3, periodoContinuita: { id: 'p-1' } })
+      const r = await useCase.execute(TENANT)
+      expect(r.continuita).toEqual({ vidimazioneNonRifornibile: false })
+      expect(r.numeriDisponibili).toBe(3)
+    })
+
+    it('in continuita con la vidimazione NON_DISPONIBILE: non rifornibile', async () => {
+      const { useCase } = build({
+        disponibili: 2,
+        periodoContinuita: { id: 'p-1' },
+        statoVidimazione: 'NON_DISPONIBILE',
+      })
+      expect((await useCase.execute(TENANT)).continuita).toEqual({
+        vidimazioneNonRifornibile: true,
+      })
+    })
+
+    it('stato dell ente illeggibile: non si afferma che non e rifornibile', async () => {
+      const { useCase } = build({
+        disponibili: 2,
+        periodoContinuita: { id: 'p-1' },
+        statoIllegibile: true,
+      })
+      expect((await useCase.execute(TENANT)).continuita).toEqual({
+        vidimazioneNonRifornibile: false,
+      })
+    })
+
+    it('in continuita con scorta vuota e vidimazione giu: il motivo dice non rifornibile', async () => {
+      const { useCase } = build({
+        disponibili: 0,
+        periodoContinuita: { id: 'p-1' },
+        statoVidimazione: 'NON_DISPONIBILE',
+      })
+      const r = await useCase.execute(TENANT)
+      expect(r.possibile).toBe(false)
+      expect(r.continuita?.vidimazioneNonRifornibile).toBe(true)
     })
   })
 })

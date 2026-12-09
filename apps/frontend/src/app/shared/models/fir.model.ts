@@ -195,6 +195,16 @@ export interface FIR {
     | 'VERIFICA_SU_RENTRI'
     | 'RILEGGI_ESITO'
     | null
+  /**
+   * Continuita' RENTRI (K10): periodo in cui il FIR e' nato come cartaceo vidimato (id e istante di apertura,
+   * ISO 8601). `null`/assente fuori continuita'.
+   */
+  continuita?: { periodoId: string; dal: string } | null
+  /**
+   * Numero vidimato della scorta consumato da questo FIR (cartaceo vidimato, anche fuori continuita'), o `null`.
+   * Distinto da `rentriNumeroFir`, che e' il legame con il formulario dell'ente.
+   */
+  numeroVidimatoConsumato?: string | null
   /** Numero di tentativi di trasmissione effettuati. */
   rentriSyncAttempts?: number
   /** Se true, il FIR è trasmissibile ora a RENTRI (stato + non già legato + nessun fallimento permanente). */

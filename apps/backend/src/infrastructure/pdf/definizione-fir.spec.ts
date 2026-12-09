@@ -310,6 +310,67 @@ describe('PDFService - PDF reale', () => {
       })
     })
 
+    describe('filigrana ANNULLATO', () => {
+      const annullato = (numero: string) => ({ ...fir(numero), status: 'CANCELLED' })
+
+      it('un FIR annullato ha la filigrana «ANNULLATO»', () => {
+        const d = definizioneFir(annullato('FIR-2026-000009'))
+        expect(d.watermark).toEqual(expect.objectContaining({ text: 'ANNULLATO' }))
+        expect((d.watermark as { opacity: number }).opacity).toBeLessThanOrEqual(0.2)
+      })
+
+      it("un FIR annullato all'ente (stato formulario «Annullato») ha la stessa filigrana", () => {
+        const d = definizioneFir({ ...fir('FIR-2026-000010'), rentriStatoFormulario: 'Annullato' })
+        expect(d.watermark).toEqual(expect.objectContaining({ text: 'ANNULLATO' }))
+      })
+
+      it("un annullato con QR resta annullato: la filigrana c'e' anche con il QR vidimato", () => {
+        const d = definizioneFir(annullato('FIR-2026-000011'), 'data:image/png;base64,AAAA')
+        expect(d.watermark).toBeDefined()
+      })
+
+      it('serie di soli annullati: filigrana di documento', () => {
+        const d = definizioneFirInSerie([{ fir: annullato('A') }, { fir: annullato('B') }])
+        expect(d.watermark).toEqual(expect.objectContaining({ text: 'ANNULLATO' }))
+        expect(d.background).toBeUndefined()
+      })
+
+      it('serie mista emesso + annullato: filigrana per pagina col testo giusto e dicitura nel blocco', () => {
+        const pagine: PagineDeiBlocchi = new Map()
+        const d = definizioneFirInSerie([{ fir: fir('A') }, { fir: annullato('B') }], null, pagine)
+        expect(d.watermark).toBeUndefined()
+        for (const [i, p] of [
+          [0, 1],
+          [1, 2],
+        ])
+          d.pageBreakBefore!(
+            { id: `fir-blocco-${i}`, startPosition: { pageNumber: p } } as never,
+            [],
+            [],
+            []
+          )
+        const dim = { width: 595, height: 842 }
+        const sulla = (p: number) => (d.background as (p: number, s: typeof dim) => unknown)(p, dim)
+        expect(sulla(1)).toBeNull()
+        expect(JSON.stringify(sulla(2))).toContain('ANNULLATO')
+        expect(JSON.stringify(sulla(2))).not.toContain('BOZZA')
+      })
+
+      it('serie mista bozza + annullato: ogni pagina ha la sua dicitura', () => {
+        const d = definizioneFirInSerie([
+          { fir: { ...fir('A'), status: 'DRAFT' } },
+          { fir: annullato('B') },
+        ])
+        expect(typeof d.background).toBe('function')
+        expect(testo(d)).toContain('BOZZA – NON VALIDO')
+        expect(testo(d)).toContain('ANNULLATO')
+      })
+
+      it('un FIR emesso valido non ha mai la dicitura ANNULLATO', () => {
+        expect(testo(definizioneFir(fir('Z')))).not.toContain('ANNULLATO')
+      })
+    })
+
     it('in serie di soli emessi nessuna traccia di bozza', () => {
       const d = definizioneFirInSerie([{ fir: fir('A') }, { fir: fir('B') }])
       expect(testo(d)).not.toContain('BOZZA')
