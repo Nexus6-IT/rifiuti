@@ -24,8 +24,8 @@ export const VOCI_PER_AZIENDA_PER_GIRO = 20
  * Per ogni giro: le aziende con voci aperte o con elenchi da ricostruire, in giro (al massimo
  * `RENTRI_RIALLINEAMENTO_AZIENDE_PER_GIRO`, a rotazione), ciascuna nel suo contesto:
  * 1. ricostruisce gli elenchi (periodi chiusi senza elenco completo e FIR annullati dopo la chiusura senza voce);
- * 2. esegue le voci automatiche nell'ordine di §5.3, solo per i servizi dell'ente `OPERATIVO` (K7: in pausa o in
- *    ripresa non si chiama l'ente; dopo il rientro vale la quota di ripartenza) e solo se l'azienda NON e' in
+ * 2. esegue le voci automatiche nell'ordine di §5.3, solo per i servizi dell'ente `OPERATIVO` o `SCONOSCIUTO` (nessuna
+ *    evidenza di guasto, come K7; con `LENTO`, `IN_RIPRESA` o `NON_DISPONIBILE` non si chiama l'ente; dopo il rientro vale la quota di ripartenza) e solo se l'azienda NON e' in
  *    continuita'; i controlli locali (FIR annullato, copia gia' registrata) girano sempre.
  * Nessuna chiamata all'ente parte da qui direttamente: ogni voce passa dai casi d'uso esistenti. Un errore su una
  * voce, un periodo o un'azienda non ferma gli altri. Fra processi regge il lock della voce; nel processo un flag
@@ -123,7 +123,18 @@ export class RentriRiallineamentoJob {
     quota: number
   ): Promise<void> {
     // 1. Elenchi: prima i periodi senza elenco completo, poi gli annulli successivi alla chiusura.
-    for (const periodoId of await this.repository.periodiChiusiSenzaElenco(tenantId)) {
+    let daCostruire: string[] = []
+    try {
+      daCostruire = await this.repository.periodiChiusiSenzaElenco(tenantId)
+    } catch (errore) {
+      // Un guasto nella ricostruzione non deve saltare le voci dell'azienda (M4).
+      this.logger.error(
+        `Elenchi di riallineamento non letti (azienda ${tenantId})`,
+        errore instanceof Error ? errore.stack : String(errore)
+      )
+      segnalaErroreJob('eseguiRiallineamento', errore, { tenantId })
+    }
+    for (const periodoId of daCostruire) {
       try {
         await this.costruisci.execute({ tenantId, periodoId })
       } catch (errore) {
@@ -134,7 +145,11 @@ export class RentriRiallineamentoJob {
         segnalaErroreJob('eseguiRiallineamento', errore, { tenantId, periodoId })
       }
     }
-    await this.costruisci.ricostruisciPerAnnulliMancanti(tenantId)
+    try {
+      await this.costruisci.ricostruisciPerAnnulliMancanti(tenantId)
+    } catch (errore) {
+      segnalaErroreJob('eseguiRiallineamento', errore, { tenantId })
+    }
 
     // 2. Voci. Con la continuita' riaccesa le automatiche si sospendono (l'elenco resta e si completa dopo).
     const inContinuita = (await this.continuita.perTenant(tenantId)) !== null

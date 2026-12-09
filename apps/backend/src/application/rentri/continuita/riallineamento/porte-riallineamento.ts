@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core'
 import { Prisma } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import { TenantContext } from '../../../../core/context/tenant-context'
+import { FirModificatoNelFrattempoError } from '../../../../core/domain/errors'
 import { IFIRRepository } from '../../../../domain/fir/repositories/fir-repository.interface'
 import { FIRPrismaRepository } from '../../../../infrastructure/persistence/fir-prisma.repository'
 import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
@@ -54,6 +55,7 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
           status: true,
           rentriSyncStatus: true,
           rentriNumeroFir: true,
+          rentriNumeroFirProposto: true,
           rentriTransazioneInAttesa: true,
           rentriSyncAvviatoAt: true,
           rentriLastSyncErrorCode: true,
@@ -68,6 +70,8 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
         status: fir.status,
         syncStatus: fir.rentriSyncStatus,
         numeroFir: fir.rentriNumeroFir,
+        numeroProposto: fir.rentriNumeroFirProposto,
+        modalita: (await this.modalitaLegame.getForTenant(tenantId)).modalitaLegame,
         transazioneInAttesa: fir.rentriTransazioneInAttesa,
         syncAvviatoAt: fir.rentriSyncAvviatoAt,
         erroreCodice: fir.rentriLastSyncErrorCode,
@@ -103,16 +107,26 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
     }
   }
 
-  async adottaFormulario(tenantId: string, firId: string, numeroFir: string): Promise<void> {
-    await TenantContext.run({ tenantId }, async () => {
+  async adottaFormulario(tenantId: string, firId: string, numeroFir: string): Promise<boolean> {
+    return TenantContext.run({ tenantId }, async () => {
       const repo = this.repoFir()
       const fir = await repo.findById(firId)
       if (!fir || fir.tenantId !== tenantId) throw new Error('FIR non trovato per l’adozione')
+      // Solo un FIR con la trasmissione chiusa male: mai uno in corso (la sync lo porta a INCERTA da sola) o gia' legato.
+      const stato = fir.rentriSyncStatus.getStatus()
+      if (stato === 'SYNCING' || stato === 'SYNCED' || stato === 'PENDING') return false
       const correlazione = `riallineamento-${randomUUID()}`
       const { modalitaLegame } = await this.modalitaLegame.getForTenant(tenantId)
       if (modalitaLegame === 'IBRIDA') fir.proporreLegameRENTRI(numeroFir, undefined, correlazione)
       else fir.markRENTRISynced(numeroFir, undefined, correlazione)
-      await repo.save(fir)
+      try {
+        // La riga deve essere ancora quella letta: se la sync o un utente l'ha toccata nel frattempo non si scrive.
+        await repo.save(fir, { verificaVersione: true })
+      } catch (errore) {
+        if (errore instanceof FirModificatoNelFrattempoError) return false
+        throw errore
+      }
+      return true
     })
   }
 
@@ -127,6 +141,22 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
   }
 
   async annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number> {
+    return this.contaAnnotazioni(tenantId, registroId, Prisma.empty)
+  }
+
+  async annotazioniDaPersona(tenantId: string, registroId: string): Promise<number> {
+    return this.contaAnnotazioni(
+      tenantId,
+      registroId,
+      Prisma.sql`AND t."stato"::text IN ('RIFIUTATA', 'NON_TRASMISSIBILE', 'INCERTA')`
+    )
+  }
+
+  private async contaAnnotazioni(
+    tenantId: string,
+    registroId: string,
+    extra: Prisma.Sql
+  ): Promise<number> {
     return TenantContext.run({ tenantId }, async () => {
       // Limite: la chiusura piu' recente dei periodi dell'azienda (contratto K8a). Senza periodi chiusi, nulla.
       const periodo = await this.prisma.rentriContinuitaPeriodo.aggregate({
@@ -148,7 +178,8 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
            AND r."rentri_chiuso_il" IS NULL
            AND (t."id" IS NULL OR t."escluso_il" IS NULL)
            AND (${PREDICATO_DA_TRASMETTERE} OR t."stato"::text IN ('IN_INVIO', 'ATTESA_ESITO'))
-           AND m."created_at" <= ${entro}`)
+           AND m."created_at" <= ${entro}
+           ${extra}`)
       return Number(righe[0]?.n ?? 0)
     })
   }

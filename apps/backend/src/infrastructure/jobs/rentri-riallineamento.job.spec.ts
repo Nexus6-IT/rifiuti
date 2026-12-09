@@ -162,6 +162,15 @@ describe('RentriRiallineamentoJob', () => {
     expect(Sentry.captureException).toHaveBeenCalledTimes(2)
   })
 
+  it("M4: un guasto nella ricostruzione degli elenchi non salta le voci dell'azienda", async () => {
+    const { job, esegui, repository, costruisciElenco } = costruisci(OK)
+    repository.periodiChiusiSenzaElenco.mockRejectedValue(new Error('lettura fallita'))
+    costruisciElenco.ricostruisciPerAnnulliMancanti.mockRejectedValue(new Error('annulli'))
+    const esito = await job.giro()
+    expect(esegui.eseguiAzienda).toHaveBeenCalledTimes(1)
+    expect(esito).toEqual({ tenantTotali: 1, tenantConErrore: 0 })
+  })
+
   it('due giri sovrapposti nello stesso processo: il secondo salta', async () => {
     const { job, esegui } = costruisci(OK)
     let sblocca!: () => void

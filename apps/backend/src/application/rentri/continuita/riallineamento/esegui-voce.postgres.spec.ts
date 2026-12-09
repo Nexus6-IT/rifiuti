@@ -162,6 +162,7 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
         UPDATE firs SET status = 'AWAITING_CARRIER'::fir_status,
                rentri_sync_status = ${o.sync}::rentri_sync_status,
                rentri_last_sync_error_code = ${o.errore ?? null},
+               rentri_last_sync_error = ${o.errore ? 'errore di prova' : null},
                rentri_sync_attempts = ${o.tentativi ?? 1}
          WHERE id = ${f.id}::uuid`
     }
@@ -178,7 +179,8 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
       leggiFirDigitale: async () => null,
       firAnnullato: async () => (stato.firAnnullato as boolean | undefined) ?? false,
       formularioPressoEnte: async () => false,
-      adottaFormulario: async () => undefined,
+      adottaFormulario: async () => true,
+      annotazioniDaPersona: async () => 0,
       copiaCartaceaRegistrata: async () => (stato.copiaRegistrata as boolean | undefined) ?? false,
       annotazioniDaTrasmettere: async () => 0,
       trasmettiRegistro: async () => undefined,
@@ -545,8 +547,140 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
 
   describe('porte: le query SQL su dati veri', () => {
     let porte: PorteRiallineamentoRentri
+    let modalita: 'MANUALE' | 'AUTOMATICA' | 'IBRIDA' = 'AUTOMATICA'
     beforeAll(() => {
-      porte = new PorteRiallineamentoRentri(app, {} as never, {} as never, {} as never, {} as never)
+      const repoFir = new FIRPrismaRepository(app, sistema)
+      porte = new PorteRiallineamentoRentri(
+        app,
+        {} as never,
+        { getForTenant: async () => ({ modalitaLegame: modalita }) } as never,
+        {} as never,
+        { get: () => repoFir } as never
+      )
+    })
+    beforeEach(() => {
+      modalita = 'AUTOMATICA'
+    })
+
+    const statoFir = (id: string) =>
+      owner.fIR.findUniqueOrThrow({
+        where: { id },
+        select: {
+          rentriSyncStatus: true,
+          rentriNumeroFir: true,
+          rentriNumeroFirProposto: true,
+          rentriOrigineLegame: true,
+          rentriTransazioneInAttesa: true,
+        },
+      })
+
+    it('I3: adottaFormulario (AUTOMATICA): il FIR incerto diventa SYNCED col numero, transazione azzerata, origine TRASMESSO_DA_NOI', async () => {
+      const a = await azienda('Adozione AUTO SRL')
+      const fir = await creaFir(a, {
+        sync: 'PERMANENTLY_FAILED',
+        errore: 'RENTRI_TRASMISSIONE_INCERTA',
+      })
+      expect(await porte.adottaFormulario(a.tenantId, fir, 'BCDFGH00001JK')).toBe(true)
+      expect(await statoFir(fir)).toMatchObject({
+        rentriSyncStatus: 'SYNCED',
+        rentriNumeroFir: 'BCDFGH00001JK',
+        rentriTransazioneInAttesa: null,
+        rentriOrigineLegame: 'TRASMESSO_DA_NOI',
+      })
+    })
+
+    it('I3: adottaFormulario (IBRIDA): solo una proposta di legame, il numero ufficiale resta vuoto', async () => {
+      modalita = 'IBRIDA'
+      const a = await azienda('Adozione IBRIDA SRL')
+      const fir = await creaFir(a, {
+        sync: 'PERMANENTLY_FAILED',
+        errore: 'RENTRI_TRASMISSIONE_INCERTA',
+      })
+      expect(await porte.adottaFormulario(a.tenantId, fir, 'BCDFGH00002JK')).toBe(true)
+      expect(await statoFir(fir)).toMatchObject({
+        rentriSyncStatus: 'SYNCED',
+        rentriNumeroFir: null,
+        rentriNumeroFirProposto: 'BCDFGH00002JK',
+      })
+      // I1: ora e una proposta in attesa; l'esecutore non la adotta mai (SYNCED), la legge soltanto.
+      const letto = await porte.leggiFirDigitale(a.tenantId, fir)
+      expect(letto).toMatchObject({
+        syncStatus: 'SYNCED',
+        numeroFir: null,
+        numeroProposto: 'BCDFGH00002JK',
+        modalita: 'IBRIDA',
+      })
+    })
+
+    it('I3: adottaFormulario non adotta un FIR in SYNCING o gia SYNCED', async () => {
+      const a = await azienda('Adozione NO SRL')
+      const syncing = await creaFir(a, { sync: 'SYNCING' })
+      expect(await porte.adottaFormulario(a.tenantId, syncing, 'BCDFGH00003JK')).toBe(false)
+      expect((await statoFir(syncing)).rentriSyncStatus).toBe('SYNCING')
+      expect((await statoFir(syncing)).rentriNumeroFir).toBeNull()
+    })
+
+    it('I3: adottaFormulario con il FIR modificato fra lettura e scrittura (verificaVersione): false, nulla scritto', async () => {
+      const a = await azienda('Adozione VERSIONE SRL')
+      const fir = await creaFir(a, {
+        sync: 'PERMANENTLY_FAILED',
+        errore: 'RENTRI_TRASMISSIONE_INCERTA',
+      })
+      const repoFir = new FIRPrismaRepository(app, sistema)
+      const originale = repoFir.findById.bind(repoFir)
+      // Un altro attore tocca la riga subito dopo la lettura dell'adozione.
+      jest.spyOn(repoFir, 'findById').mockImplementationOnce(async id => {
+        const f = await originale(id)
+        await owner.$executeRaw`UPDATE firs SET versione = versione + 1 WHERE id = ${id}::uuid`
+        return f
+      })
+      const porteVersione = new PorteRiallineamentoRentri(
+        app,
+        {} as never,
+        { getForTenant: async () => ({ modalitaLegame: 'AUTOMATICA' }) } as never,
+        {} as never,
+        { get: () => repoFir } as never
+      )
+      expect(await porteVersione.adottaFormulario(a.tenantId, fir, 'BCDFGH00004JK')).toBe(false)
+      expect((await statoFir(fir)).rentriNumeroFir).toBeNull()
+    })
+
+    it('I4: annotazioniDaPersona conta solo rifiutate, non trasmissibili e incerte', async () => {
+      const a = await azienda('Da persona SRL')
+      const riga = async (stato: string) => {
+        const m = await owner.wasteMovement.create({
+          data: {
+            tenantId: a.tenantId,
+            registroId: a.registroId,
+            progressiveYear: 2026,
+            progressiveNumber: ++n,
+            cerCode: '15 01 01',
+            unit: 'KG',
+            wastePhysicalState: 'Solido',
+            type: 'CARICO',
+            movementDate: new Date(),
+            registrationDate: new Date(),
+            causale: 'PRODUZIONE_INTERNA',
+            quantity: 100,
+          } as never,
+        })
+        await owner.movimentoTrasmissioneRentri.create({
+          data: {
+            tenantId: a.tenantId,
+            movimentoId: m.id,
+            registroId: a.registroId,
+            tipo: 'CARICO',
+            origine: 'MANUALE',
+            stato,
+          } as never,
+        })
+      }
+      await riga('DA_TRASMETTERE')
+      await riga('RIFIUTATA')
+      await riga('NON_TRASMISSIBILE')
+      await chiudiPeriodo(a)
+      expect(await porte.annotazioniDaTrasmettere(a.tenantId, a.registroId)).toBe(3)
+      expect(await porte.annotazioniDaPersona(a.tenantId, a.registroId)).toBe(2)
     })
 
     it("copiaCartaceaRegistrata: solo la copia caricata da noi e registrata, non l'esito incerto", async () => {
@@ -622,10 +756,13 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
 
     it('leggiFirDigitale e firAnnullato leggono lo stato locale', async () => {
       const a = await azienda('Porte FIR SRL')
-      const fir = await creaFir(a, { sync: 'FAILED', errore: 'RENTRI_TRASMISSIONE_INCERTA' })
+      const fir = await creaFir(a, {
+        sync: 'PERMANENTLY_FAILED',
+        errore: 'RENTRI_TRASMISSIONE_INCERTA',
+      })
       const s = await porte.leggiFirDigitale(a.tenantId, fir)
       expect(s).toMatchObject({
-        syncStatus: 'FAILED',
+        syncStatus: 'PERMANENTLY_FAILED',
         erroreCodice: 'RENTRI_TRASMISSIONE_INCERTA',
         numeroFir: null,
         numeroVidimato: null,
@@ -641,11 +778,20 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
   describe('n3: FIR_DIGITALE_DA_VERIFICARE solo per gli incerti veri', () => {
     it('un fallimento definitivo (contenuto rifiutato) non genera la voce, un esito incerto si', async () => {
       const a = await azienda('N3 SRL')
-      const incerto = await creaFir(a, { sync: 'FAILED', errore: 'RENTRI_TRASMISSIONE_INCERTA' })
-      const senzaNumero = await creaFir(a, { sync: 'FAILED', errore: 'RENTRI_MISSING_NUMERO_FIR' })
+      const incerto = await creaFir(a, {
+        sync: 'PERMANENTLY_FAILED',
+        errore: 'RENTRI_TRASMISSIONE_INCERTA',
+      })
+      const senzaNumero = await creaFir(a, {
+        sync: 'PERMANENTLY_FAILED',
+        errore: 'RENTRI_MISSING_NUMERO_FIR',
+      })
       const inCorso = await creaFir(a, { sync: 'SYNCING', errore: undefined })
-      const validazione = await creaFir(a, { sync: 'FAILED', errore: 'RENTRI_VALIDATION_ERROR' })
-      const permessi = await creaFir(a, { sync: 'FAILED', errore: 'RENTRI_FORBIDDEN' })
+      const validazione = await creaFir(a, {
+        sync: 'PERMANENTLY_FAILED',
+        errore: 'RENTRI_VALIDATION_ERROR',
+      })
+      const permessi = await creaFir(a, { sync: 'PERMANENTLY_FAILED', errore: 'RENTRI_FORBIDDEN' })
       const certificato = await creaFir(a, {
         sync: 'FAILED',
         errore: 'RENTRI_CERTIFICATO_MANCANTE',

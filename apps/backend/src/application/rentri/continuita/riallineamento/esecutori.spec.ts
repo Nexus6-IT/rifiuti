@@ -8,8 +8,6 @@ import {
 } from './esecutori'
 import type { VoceEsecuzione } from './esecuzione-riallineamento.repository'
 
-const ORA = new Date('2026-12-10T10:00:00Z')
-
 const voce = (tipo: VoceEsecuzione['tipo'] = 'FIR_DIGITALE_DA_VERIFICARE'): VoceEsecuzione => ({
   id: 'v1',
   tenantId: 't1',
@@ -26,8 +24,10 @@ const voce = (tipo: VoceEsecuzione['tipo'] = 'FIR_DIGITALE_DA_VERIFICARE'): Voce
 
 const fir = (o: Partial<StatoFirDigitale> = {}): StatoFirDigitale => ({
   status: 'AWAITING_CARRIER',
-  syncStatus: 'FAILED',
+  syncStatus: 'PERMANENTLY_FAILED',
   numeroFir: null,
+  numeroProposto: null,
+  modalita: 'AUTOMATICA',
   transazioneInAttesa: null,
   syncAvviatoAt: null,
   erroreCodice: 'RENTRI_TRASMISSIONE_INCERTA',
@@ -40,9 +40,10 @@ function porte(o: Partial<PorteRiallineamento> = {}): jest.Mocked<PorteRiallinea
     leggiFirDigitale: jest.fn().mockResolvedValue(fir()),
     firAnnullato: jest.fn().mockResolvedValue(false),
     formularioPressoEnte: jest.fn().mockResolvedValue(true),
-    adottaFormulario: jest.fn().mockResolvedValue(undefined),
+    adottaFormulario: jest.fn().mockResolvedValue(true),
     copiaCartaceaRegistrata: jest.fn().mockResolvedValue(false),
     annotazioniDaTrasmettere: jest.fn().mockResolvedValue(0),
+    annotazioniDaPersona: jest.fn().mockResolvedValue(0),
     trasmettiRegistro: jest.fn().mockResolvedValue(undefined),
     inviiRegistroAttivi: jest.fn().mockReturnValue(true),
     ...o,
@@ -63,7 +64,7 @@ describe('creaEsecutori', () => {
 
 describe('VerificaFirDigitaleEsecutore', () => {
   const esegui = (p: PorteRiallineamento) =>
-    new VerificaFirDigitaleEsecutore(p, () => ORA).esegui({ tenantId: 't1', voce: voce() })
+    new VerificaFirDigitaleEsecutore(p).esegui({ tenantId: 't1', voce: voce() })
 
   it("esito incerto, formulario presso l'ente col numero vidimato: lo adotta e la voce e FATTA", async () => {
     const p = porte()
@@ -129,35 +130,140 @@ describe('VerificaFirDigitaleEsecutore', () => {
     expect(await esegui(diverso)).toMatchObject({ codice: 'RENTRI_NUMERO_FIR_DIVERSO' })
   })
 
-  it('annullato: NON_DOVUTA; sync viva o ritentativo previsto: RIMANDATA; rifiuto definitivo: NON_DOVUTA', async () => {
-    const con = (o: Partial<StatoFirDigitale>) =>
-      esegui(porte({ leggiFirDigitale: jest.fn().mockResolvedValue(fir(o)) }))
-    expect((await con({ status: 'CANCELLED' })).tipo).toBe('NON_DOVUTA')
-    expect(
-      (
-        await con({
-          syncStatus: 'SYNCING',
-          erroreCodice: null,
-          syncAvviatoAt: new Date(ORA.getTime() - 60_000),
-        })
-      ).tipo
-    ).toBe('RIMANDATA')
-    expect((await con({ syncStatus: 'PENDING', erroreCodice: null })).tipo).toBe('RIMANDATA')
-    expect((await con({ erroreCodice: 'RENTRI_RATE_LIMITED' })).tipo).toBe('RIMANDATA')
-    expect((await con({ erroreCodice: 'RENTRI_VALIDATION_ERROR' })).tipo).toBe('NON_DOVUTA')
+  it("annullato senza incertezza: NON_DOVUTA, senza chiamare l'ente", async () => {
+    const p = porte({
+      leggiFirDigitale: jest
+        .fn()
+        .mockResolvedValue(fir({ status: 'CANCELLED', syncStatus: 'SYNCED', erroreCodice: null })),
+    })
+    expect((await esegui(p)).tipo).toBe('NON_DOVUTA')
+    expect(p.formularioPressoEnte).not.toHaveBeenCalled()
   })
 
-  it("SYNCING stallato (oltre 15 minuti): si verifica presso l'ente", async () => {
+  it("I5: annullato ma con esito incerto, formulario presente presso l'ente: IN_ERRORE, annullarlo sul portale", async () => {
+    const p = porte({
+      leggiFirDigitale: jest.fn().mockResolvedValue(fir({ status: 'CANCELLED' })),
+    })
+    expect(await esegui(p)).toMatchObject({
+      tipo: 'ERRORE',
+      codice: 'RENTRI_FORMULARIO_PRESENTE_FIR_ANNULLATO',
+    })
+    expect(p.formularioPressoEnte).toHaveBeenCalledWith('t1', 'XYZ 123456/24 AB1')
+    expect(p.adottaFormulario).not.toHaveBeenCalled()
+  })
+
+  it('I5: annullato con esito incerto (SYNCING, transazione in attesa) e formulario assente: NON_DOVUTA', async () => {
+    for (const o of [
+      { syncStatus: 'SYNCING', erroreCodice: null },
+      { syncStatus: 'FAILED', erroreCodice: null, transazioneInAttesa: 'tx1' },
+    ]) {
+      const p = porte({
+        leggiFirDigitale: jest.fn().mockResolvedValue(fir({ status: 'CANCELLED', ...o })),
+        formularioPressoEnte: jest.fn().mockResolvedValue(false),
+      })
+      expect((await esegui(p)).tipo).toBe('NON_DOVUTA')
+      expect(p.formularioPressoEnte).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it("I3: SYNCING e sempre RIMANDATA, anche se stallato; nessuna chiamata all'ente", async () => {
     const p = porte({
       leggiFirDigitale: jest.fn().mockResolvedValue(
         fir({
           syncStatus: 'SYNCING',
           erroreCodice: null,
-          syncAvviatoAt: new Date(ORA.getTime() - 20 * 60_000),
+          syncAvviatoAt: new Date(Date.now() - 60 * 60_000),
         })
       ),
     })
-    expect((await esegui(p)).tipo).toBe('FATTA')
+    expect((await esegui(p)).tipo).toBe('RIMANDATA')
+    expect(p.formularioPressoEnte).not.toHaveBeenCalled()
+  })
+
+  it('I3: adozione non riuscita perche il FIR e cambiato nel frattempo: RIMANDATA', async () => {
+    const p = porte({ adottaFormulario: jest.fn().mockResolvedValue(false) })
+    expect((await esegui(p)).tipo).toBe('RIMANDATA')
+  })
+
+  it('I1: IBRIDA, proposta di legame in attesa (SYNCED, solo numero proposto): RIMANDATA, nessuna adozione; confermato: FATTA_ALTROVE', async () => {
+    const inAttesa = porte({
+      leggiFirDigitale: jest.fn().mockResolvedValue(
+        fir({
+          syncStatus: 'SYNCED',
+          erroreCodice: null,
+          numeroProposto: 'BCDFGH00001JK',
+          numeroVidimato: null,
+          modalita: 'IBRIDA',
+        })
+      ),
+    })
+    expect((await esegui(inAttesa)).tipo).toBe('RIMANDATA')
+    expect(inAttesa.formularioPressoEnte).not.toHaveBeenCalled()
+    expect(inAttesa.adottaFormulario).not.toHaveBeenCalled()
+    const confermato = porte({
+      leggiFirDigitale: jest.fn().mockResolvedValue(
+        fir({
+          syncStatus: 'SYNCED',
+          erroreCodice: null,
+          numeroFir: 'BCDFGH00001JK',
+          numeroVidimato: null,
+        })
+      ),
+    })
+    expect((await esegui(confermato)).tipo).toBe('FATTA_ALTROVE')
+  })
+
+  it('I1: SYNCED senza alcun numero non si adotta mai', async () => {
+    const p = porte({
+      leggiFirDigitale: jest
+        .fn()
+        .mockResolvedValue(fir({ syncStatus: 'SYNCED', erroreCodice: null })),
+    })
+    expect((await esegui(p)).tipo).toBe('RIMANDATA')
+    expect(p.adottaFormulario).not.toHaveBeenCalled()
+  })
+
+  it('I2: PERMANENTLY_FAILED con rifiuto definitivo: NON_DOVUTA; FAILED ritentabile: RIMANDATA; PERMANENTLY_FAILED transitorio (tentativi finiti): si cerca', async () => {
+    const con = (o: Partial<StatoFirDigitale>, p = porte()) => {
+      p.leggiFirDigitale.mockResolvedValue(fir(o))
+      return esegui(p)
+    }
+    expect((await con({ erroreCodice: 'RENTRI_VALIDATION_ERROR' })).tipo).toBe('NON_DOVUTA')
+    expect((await con({ erroreCodice: 'RENTRI_FORBIDDEN' })).tipo).toBe('NON_DOVUTA')
+    expect((await con({ syncStatus: 'FAILED', erroreCodice: 'RENTRI_RATE_LIMITED' })).tipo).toBe(
+      'RIMANDATA'
+    )
+    const cerca = porte()
+    expect((await con({ erroreCodice: 'RENTRI_RATE_LIMITED' }, cerca)).tipo).toBe('FATTA')
+    expect(cerca.formularioPressoEnte).toHaveBeenCalledTimes(1)
+  })
+
+  it('M8: numero del FIR diverso dal vidimato fuori da SYNCED: errore, nessuna adozione', async () => {
+    const p = porte({
+      leggiFirDigitale: jest
+        .fn()
+        .mockResolvedValue(fir({ numeroFir: 'ZZZ 9', numeroVidimato: 'BCDFGH00001JK' })),
+    })
+    expect(await esegui(p)).toMatchObject({ codice: 'RENTRI_NUMERO_FIR_DIVERSO' })
+    expect(p.adottaFormulario).not.toHaveBeenCalled()
+  })
+
+  it('I4: PENDING in MANUALE richiede una persona; in AUTOMATICA/IBRIDA e RIMANDATA', async () => {
+    const con = (modalita: 'MANUALE' | 'AUTOMATICA' | 'IBRIDA') =>
+      esegui(
+        porte({
+          leggiFirDigitale: jest
+            .fn()
+            .mockResolvedValue(fir({ syncStatus: 'PENDING', erroreCodice: null, modalita })),
+        })
+      )
+    expect(await con('MANUALE')).toMatchObject({
+      tipo: 'ERRORE',
+      codice: 'RIALLINEAMENTO_RICHIEDE_INTERVENTO',
+    })
+    expect(((await con('MANUALE')) as { definitivo?: boolean }).definitivo).toBeUndefined()
+    expect((await con('AUTOMATICA')).tipo).toBe('RIMANDATA')
+    expect((await con('IBRIDA')).tipo).toBe('RIMANDATA')
   })
 
   it('FIR non trovato: errore definitivo', async () => {
@@ -191,6 +297,24 @@ describe('TrasmissioneRegistroEsecutore', () => {
     expect((await esegui(p)).tipo).toBe('RIMANDATA')
   })
 
+  it('I4: restano solo righe che chiedono una persona: ERRORE non definitivo', async () => {
+    const p = porte({
+      annotazioniDaTrasmettere: jest.fn().mockResolvedValue(2),
+      annotazioniDaPersona: jest.fn().mockResolvedValue(2),
+    })
+    const r = await esegui(p)
+    expect(r).toMatchObject({ tipo: 'ERRORE', codice: 'RIALLINEAMENTO_RICHIEDE_INTERVENTO' })
+    expect((r as { definitivo?: boolean }).definitivo).toBeUndefined()
+  })
+
+  it('I4: righe in coda e righe da persona insieme: RIMANDATA (la coda si smaltisce)', async () => {
+    const p = porte({
+      annotazioniDaTrasmettere: jest.fn().mockResolvedValue(3),
+      annotazioniDaPersona: jest.fn().mockResolvedValue(1),
+    })
+    expect((await esegui(p)).tipo).toBe('RIMANDATA')
+  })
+
   it('interruttore degli invii spento: RIMANDATA, nessun giro', async () => {
     const p = porte({
       annotazioniDaTrasmettere: jest.fn().mockResolvedValue(2),
@@ -206,14 +330,12 @@ describe('CONTROLLI_LOCALI', () => {
 
   it('FIR annullato: pericoloso, copia e FIR digitale non sono piu dovuti; NUMERO_DA_ANNULLARE e SOSPESA non hanno controlli', async () => {
     const p = porte({ firAnnullato: jest.fn().mockResolvedValue(true) })
-    for (const tipo of [
-      'TRASMISSIONE_PERICOLOSO',
-      'COPIA_CARTACEA',
-      'FIR_DIGITALE_DA_VERIFICARE',
-    ] as const) {
+    for (const tipo of ['TRASMISSIONE_PERICOLOSO', 'COPIA_CARTACEA'] as const) {
       const c = CONTROLLI_LOCALI[tipo]
       expect(await c?.(ctx(tipo), p)).toMatchObject({ tipo: 'NON_DOVUTA' })
     }
+    // FIR digitale: l'annullo non scioglie l'incertezza, decide l'esecutore (I5).
+    expect(CONTROLLI_LOCALI.FIR_DIGITALE_DA_VERIFICARE).toBeUndefined()
     expect(CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE).toBeUndefined()
     expect(CONTROLLI_LOCALI.OPERAZIONE_SOSPESA).toBeUndefined()
     expect(CONTROLLI_LOCALI.TRASMISSIONE_REGISTRO).toBeUndefined()

@@ -271,6 +271,7 @@ describe('Riallineamento RENTRI contro la fake (K8b, oracolo)', () => {
       copiaCartaceaRegistrata: async () => false,
       adottaFormulario: async (_t: string, firId: string, numero: string) => {
         adozioni.push({ firId, numero })
+        return true
       },
     })
   }
@@ -299,8 +300,10 @@ describe('Riallineamento RENTRI contro la fake (K8b, oracolo)', () => {
 
   const firIncerto = (o: Partial<StatoFirDigitale> = {}): StatoFirDigitale => ({
     status: 'AWAITING_CARRIER',
-    syncStatus: 'FAILED',
+    syncStatus: 'PERMANENTLY_FAILED',
     numeroFir: null,
+    numeroProposto: null,
+    modalita: 'AUTOMATICA',
     transazioneInAttesa: null,
     syncAvviatoAt: null,
     erroreCodice: 'RENTRI_TRASMISSIONE_INCERTA',
@@ -382,6 +385,26 @@ describe('Riallineamento RENTRI contro la fake (K8b, oracolo)', () => {
     const v = archivio.voci.get(id) as Riga
     expect([v.stato, v.ultimoErroreCodice]).toEqual(['IN_ERRORE', 'RENTRI_FORMULARIO_NON_TROVATO'])
     expect(adozioni).toHaveLength(0)
+  })
+
+  it("I5: FIR annullato in locale con esito incerto e formulario presente presso l'ente: IN_ERRORE, mai adozione", async () => {
+    await seminaFormulario(NUMERO)
+    firLocali.set('f1', firIncerto({ status: 'CANCELLED' }))
+    const id = archivio.aggiungi('FIR_DIGITALE_DA_VERIFICARE', 'f1')
+    await costruisciJob().giro()
+    const v = archivio.voci.get(id) as Riga
+    expect([v.stato, v.ultimoErroreCodice]).toEqual([
+      'IN_ERRORE',
+      'RENTRI_FORMULARIO_PRESENTE_FIR_ANNULLATO',
+    ])
+    expect(adozioni).toHaveLength(0)
+  })
+
+  it('I5: FIR annullato con esito incerto e formulario assente: NON_DOVUTA', async () => {
+    firLocali.set('f1', firIncerto({ status: 'CANCELLED' }))
+    const id = archivio.aggiungi('FIR_DIGITALE_DA_VERIFICARE', 'f1')
+    await costruisciJob().giro()
+    expect(archivio.voci.get(id)?.stato).toBe('NON_DOVUTA')
   })
 
   it("dato gia presente (FIR legato, p.es. dal portale): FATTA_ALTROVE, senza chiamare l'ente", async () => {

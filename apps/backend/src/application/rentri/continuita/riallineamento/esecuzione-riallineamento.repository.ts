@@ -18,6 +18,12 @@ export const TIPI_GESTITI_DAL_JOB: readonly RiallineamentoTipo[] = [
   'COPIA_CARTACEA',
 ]
 
+/** Tipi con un esecutore automatico: si leggono a parte, cosi' le voci a gesto (tante) non li nascondono. */
+const TIPI_AUTOMATICI: readonly RiallineamentoTipo[] = [
+  'FIR_DIGITALE_DA_VERIFICARE',
+  'TRASMISSIONE_REGISTRO',
+]
+
 /** Una voce aperta come serve all'esecuzione. */
 export interface VoceEsecuzione {
   id: string
@@ -130,18 +136,25 @@ export class EsecuzioneRiallineamentoRepository {
   /** Le voci aperte dell'azienda (da fare o con il lock scaduto), dei tipi gestiti dal job. */
   async vociAperte(tenantId: string, adesso: Date): Promise<VoceEsecuzione[]> {
     return this.nelTenant(tenantId, async () => {
-      const righe = await this.prisma.rentriRiallineamento.findMany({
-        where: {
-          tenantId,
-          tipo: { in: [...TIPI_GESTITI_DAL_JOB] },
-          OR: [
-            { stato: 'DA_FARE' },
-            { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
-          ],
+      const aperta = [
+        { stato: 'DA_FARE' as const },
+        {
+          stato: 'IN_CORSO' as const,
+          OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }],
         },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        take: 500,
-      })
+      ]
+      // Automatiche e a gesto in due letture: oltre 500 voci a gesto non devono nascondere le automatiche (M6).
+      const [automatiche, aGesto] = await Promise.all(
+        [[...TIPI_AUTOMATICI], TIPI_GESTITI_DAL_JOB.filter(t => !TIPI_AUTOMATICI.includes(t))].map(
+          tipi =>
+            this.prisma.rentriRiallineamento.findMany({
+              where: { tenantId, tipo: { in: tipi }, OR: aperta },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              take: 500,
+            })
+        )
+      )
+      const righe = [...automatiche, ...aGesto]
       const idFir = righe.filter(r => r.oggettoTipo === 'FIR').map(r => r.oggettoId)
       const date = idFir.length
         ? await this.prisma.fIR.findMany({
@@ -180,7 +193,9 @@ export class EsecuzioneRiallineamentoRepository {
       const lock = new Date(Date.now() + durataLockMs)
       const righe = await this.prisma.$queryRaw<Array<{ id: string }>>`
         UPDATE "rentri_riallineamenti"
-           SET "stato" = 'IN_CORSO', "bloccata_fino" = ${lock}, "updated_at" = now()
+           SET "stato" = 'IN_CORSO', "bloccata_fino" = ${lock}, "updated_at" = now(),
+               -- Riprendere un IN_CORSO scaduto (worker caduto) conta come un tentativo: il tetto vale anche qui (M5).
+               "tentativi" = "tentativi" + CASE WHEN "stato"::text = 'IN_CORSO' THEN 1 ELSE 0 END
          WHERE "id" = (
            SELECT "id" FROM "rentri_riallineamenti"
             WHERE "tenant_id" = ${tenantId}::uuid AND "id" = ${voceId}::uuid

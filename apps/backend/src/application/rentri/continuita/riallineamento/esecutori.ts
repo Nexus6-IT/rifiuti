@@ -26,6 +26,10 @@ export interface StatoFirDigitale {
   status: string
   syncStatus: string
   numeroFir: string | null
+  /** Numero di una proposta di legame in attesa di conferma (modalita' IBRIDA), se c'e'. */
+  numeroProposto: string | null
+  /** Modalita' di legame dell'azienda: in MANUALE la sync non riparte senza un clic. */
+  modalita: 'MANUALE' | 'AUTOMATICA' | 'IBRIDA'
   transazioneInAttesa: string | null
   syncAvviatoAt: Date | null
   erroreCodice: string | null
@@ -40,12 +44,17 @@ export interface PorteRiallineamento {
   firAnnullato(tenantId: string, firId: string): Promise<boolean>
   /** Lettura per numero presso l'ente (`GET /{numero_fir}`): `false` se l'ente risponde 404. */
   formularioPressoEnte(tenantId: string, numeroFir: string): Promise<boolean>
-  /** Lega il FIR al formulario trovato (stessi metodi di dominio della sync e della riconciliazione). */
-  adottaFormulario(tenantId: string, firId: string, numeroFir: string): Promise<void>
+  /**
+   * Lega il FIR al formulario trovato (stessi metodi di dominio della sync e della riconciliazione). `false` = il FIR
+   * non e' piu' adottabile (cambiato nel frattempo, sync in corso o gia' legata): non si e' scritto nulla.
+   */
+  adottaFormulario(tenantId: string, firId: string, numeroFir: string): Promise<boolean>
   /** Una copia del FIR cartaceo caricata da noi e registrata presso l'ente (non un esito incerto). */
   copiaCartaceaRegistrata(tenantId: string, firId: string): Promise<boolean>
   /** Annotazioni del registro ancora da trasmettere (o in invio) nate fino alla chiusura dell'ultimo periodo. */
   annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number>
+  /** Fra quelle da trasmettere, le righe ferme in uno stato che chiede una persona (rifiutata, non trasmissibile, incerta). */
+  annotazioniDaPersona(tenantId: string, registroId: string): Promise<number>
   /** Un giro di trasmissione del registro (caso d'uso F2-9, rispetta l'interruttore degli invii). */
   trasmettiRegistro(tenantId: string, registroId: string): Promise<void>
   /** Gli invii del registro sono accesi (`RENTRI_REGISTRO_INVII_ATTIVI`)? */
@@ -101,10 +110,7 @@ export const CONTROLLI_LOCALI: Readonly<Partial<Record<RiallineamentoTipo, Contr
       ? { tipo: 'FATTA', prova: "Copia cartacea gia' registrata presso l'ente" }
       : null
   },
-  FIR_DIGITALE_DA_VERIFICARE: firAnnullatoNonDovuta,
 }
-
-const SOGLIA_STALLO_MS = 15 * 60 * 1000
 
 /** Fallimenti dopo i quali il formulario potrebbe esistere gia' presso l'ente: si cerca. */
 const CODICI_DA_VERIFICARE: ReadonlySet<string> = new Set([
@@ -120,6 +126,9 @@ const CODICI_RIFIUTO_DEFINITIVO: ReadonlySet<string> = new Set([
   'RENTRI_CERTIFICATO_MANCANTE',
 ])
 
+/** Serve una persona: non e' un errore tecnico, ma la voce deve arrivare in IN_ERRORE perche' l'utente la veda. */
+export const CODICE_RICHIEDE_INTERVENTO = 'RIALLINEAMENTO_RICHIEDE_INTERVENTO'
+
 /**
  * `FIR_DIGITALE_DA_VERIFICARE`: un FIR digitale rimasto incerto alla chiusura.
  * - risolto in locale (legato e senza transazione aperta): `FATTA_ALTROVE`;
@@ -131,10 +140,7 @@ const CODICI_RIFIUTO_DEFINITIVO: ReadonlySet<string> = new Set([
 export class VerificaFirDigitaleEsecutore implements EsecutoreVoce {
   readonly servizio = 'FORMULARI' as const
 
-  constructor(
-    private readonly porte: PorteRiallineamento,
-    private readonly adesso: () => Date = () => new Date()
-  ) {}
+  constructor(private readonly porte: PorteRiallineamento) {}
 
   async esegui({ tenantId, voce }: ContestoEsecuzione): Promise<EsitoEsecuzione> {
     const fir = await this.porte.leggiFirDigitale(tenantId, voce.oggettoId)
@@ -146,51 +152,83 @@ export class VerificaFirDigitaleEsecutore implements EsecutoreVoce {
         definitivo: true,
       }
     }
-    if (fir.status === 'CANCELLED') {
-      return { tipo: 'NON_DOVUTA', motivo: 'FIR annullato dopo la nascita della voce' }
-    }
     if (fir.erroreCodice === 'RENTRI_NUMERO_FIR_DIVERSO') {
-      return {
-        tipo: 'ERRORE',
-        codice: 'RENTRI_NUMERO_FIR_DIVERSO',
-        messaggio:
-          "L'ente ha attribuito un numero diverso da quello vidimato: verificare sul portale RENTRI",
-        definitivo: true,
-      }
+      return this.numeroDiverso(
+        "L'ente ha attribuito un numero diverso da quello vidimato: verificare sul portale RENTRI"
+      )
     }
-    if (fir.syncStatus === 'SYNCED' && fir.numeroFir && !fir.transazioneInAttesa) {
-      if (fir.numeroVidimato && !stessoNumeroFir(fir.numeroVidimato, fir.numeroFir)) {
+    const incerto =
+      CODICI_DA_VERIFICARE.has(fir.erroreCodice ?? '') ||
+      fir.syncStatus === 'SYNCING' ||
+      fir.transazioneInAttesa !== null
+
+    // L'annullo locale non scioglie l'incertezza: il formulario puo' esistere presso l'ente e restare orfano (I5).
+    if (fir.status === 'CANCELLED') {
+      const numero = fir.numeroFir ?? fir.numeroVidimato
+      if (!incerto || !numero) {
+        return { tipo: 'NON_DOVUTA', motivo: 'FIR annullato dopo la nascita della voce' }
+      }
+      return (await this.porte.formularioPressoEnte(tenantId, numero))
+        ? {
+            tipo: 'ERRORE',
+            codice: 'RENTRI_FORMULARIO_PRESENTE_FIR_ANNULLATO',
+            messaggio: `Il FIR e' annullato in locale ma l'ente ha il formulario ${numero}: annullarlo sul portale RENTRI`,
+            definitivo: true,
+          }
+        : { tipo: 'NON_DOVUTA', motivo: "FIR annullato; nessun formulario presso l'ente" }
+    }
+
+    // Il numero effettivo del FIR (legato o proposto) deve coincidere con quello vidimato, in ogni stato (M8).
+    const effettivo = fir.numeroFir ?? fir.numeroProposto
+    if (effettivo && fir.numeroVidimato && !stessoNumeroFir(fir.numeroVidimato, effettivo)) {
+      return this.numeroDiverso(
+        "Il numero del FIR e' diverso da quello vidimato: verificare sul portale RENTRI"
+      )
+    }
+
+    switch (fir.syncStatus) {
+      case 'SYNCED':
+        // Mai un'adozione su un FIR gia' trasmesso (I1): legato = risolto; proposta in attesa = serve la conferma.
+        if (fir.numeroFir && !fir.transazioneInAttesa) {
+          return {
+            tipo: 'FATTA_ALTROVE',
+            prova: `FIR gia' legato all'ente col numero ${fir.numeroFir}`,
+          }
+        }
         return {
-          tipo: 'ERRORE',
-          codice: 'RENTRI_NUMERO_FIR_DIVERSO',
-          messaggio:
-            "Il numero del FIR legato all'ente e' diverso da quello vidimato: verificare sul portale RENTRI",
-          definitivo: true,
+          tipo: 'RIMANDATA',
+          motivo: fir.numeroProposto
+            ? 'Proposta di legame in attesa di conferma'
+            : 'Esito della trasmissione da chiudere',
+        }
+      case 'SYNCING':
+        // Lo stallo e' della sync (lo porta a INCERTA): niente adozione in corsa con la sua ripresa (I3).
+        return { tipo: 'RIMANDATA', motivo: 'Trasmissione in corso' }
+      case 'PENDING':
+        return fir.modalita === 'MANUALE'
+          ? this.richiedeIntervento(
+              "Il FIR non e' ancora stato trasmesso: in modalita' manuale serve «Trasmetti a RENTRI»"
+            )
+          : { tipo: 'RIMANDATA', motivo: 'In attesa della prima trasmissione' }
+      case 'FAILED':
+      case 'PERMANENTLY_FAILED':
+        break
+      default:
+        return { tipo: 'RIMANDATA', motivo: `Stato di trasmissione ${fir.syncStatus}` }
+    }
+
+    // FAILED / PERMANENTLY_FAILED (lo stato reale dei fallimenti non ritentabili e del quinto tentativo).
+    if (!CODICI_DA_VERIFICARE.has(fir.erroreCodice ?? '')) {
+      if (CODICI_RIFIUTO_DEFINITIVO.has(fir.erroreCodice ?? '')) {
+        return {
+          tipo: 'NON_DOVUTA',
+          motivo: "Trasmissione rifiutata dall'ente: nessun formulario da verificare",
         }
       }
-      return {
-        tipo: 'FATTA_ALTROVE',
-        prova: `FIR gia' legato all'ente col numero ${fir.numeroFir}`,
+      // Errore transitorio: se la sync ritenta (FAILED) tocca a lei; a tentativi finiti si cerca presso l'ente.
+      if (fir.syncStatus === 'FAILED') {
+        return { tipo: 'RIMANDATA', motivo: 'In attesa del ritentativo automatico' }
       }
-    }
-    // Una sync viva o con un ritentativo previsto non si pesta: ci pensa il suo job.
-    const stallato =
-      !fir.syncAvviatoAt || this.adesso().getTime() - fir.syncAvviatoAt.getTime() > SOGLIA_STALLO_MS
-    if (fir.syncStatus === 'SYNCING' && !stallato) {
-      return { tipo: 'RIMANDATA', motivo: 'Trasmissione in corso' }
-    }
-    if (fir.syncStatus === 'PENDING') {
-      return { tipo: 'RIMANDATA', motivo: 'In attesa della prima trasmissione' }
-    }
-    if (fir.syncStatus === 'FAILED' && !CODICI_DA_VERIFICARE.has(fir.erroreCodice ?? '')) {
-      // Il rifiuto e' definitivo (contenuto, permessi, certificato): il formulario non c'e' e non c'e' nulla da
-      // verificare; oppure e' un errore transitorio e il ritentativo e' della sync.
-      return CODICI_RIFIUTO_DEFINITIVO.has(fir.erroreCodice ?? '')
-        ? {
-            tipo: 'NON_DOVUTA',
-            motivo: "Trasmissione rifiutata dall'ente: nessun formulario da verificare",
-          }
-        : { tipo: 'RIMANDATA', motivo: 'In attesa del ritentativo automatico' }
     }
 
     const numero = fir.numeroFir ?? fir.numeroVidimato
@@ -202,8 +240,7 @@ export class VerificaFirDigitaleEsecutore implements EsecutoreVoce {
         definitivo: true,
       }
     }
-    const presente = await this.porte.formularioPressoEnte(tenantId, numero)
-    if (!presente) {
+    if (!(await this.porte.formularioPressoEnte(tenantId, numero))) {
       return {
         tipo: 'ERRORE',
         codice: 'RENTRI_FORMULARIO_NON_TROVATO',
@@ -211,8 +248,23 @@ export class VerificaFirDigitaleEsecutore implements EsecutoreVoce {
         definitivo: true,
       }
     }
-    await this.porte.adottaFormulario(tenantId, voce.oggettoId, numero)
+    if (!(await this.porte.adottaFormulario(tenantId, voce.oggettoId, numero))) {
+      return { tipo: 'RIMANDATA', motivo: 'Il FIR e cambiato durante la verifica: si riprova' }
+    }
     return { tipo: 'FATTA', prova: `Formulario ${numero} trovato presso l'ente e adottato` }
+  }
+
+  private numeroDiverso(messaggio: string): EsitoEsecuzione {
+    return {
+      tipo: 'ERRORE',
+      codice: 'RENTRI_NUMERO_FIR_DIVERSO',
+      messaggio,
+      definitivo: true,
+    }
+  }
+
+  private richiedeIntervento(messaggio: string): EsitoEsecuzione {
+    return { tipo: 'ERRORE', codice: CODICE_RICHIEDE_INTERVENTO, messaggio }
   }
 }
 
@@ -235,9 +287,18 @@ export class TrasmissioneRegistroEsecutore implements EsecutoreVoce {
       return { tipo: 'RIMANDATA', motivo: 'Invii del registro sospesi (interruttore)' }
     }
     await this.porte.trasmettiRegistro(tenantId, registroId)
-    return (await this.porte.annotazioniDaTrasmettere(tenantId, registroId)) === 0
-      ? { tipo: 'FATTA', prova: 'Annotazioni trasmesse' }
-      : { tipo: 'RIMANDATA', motivo: 'Annotazioni ancora in coda o in attesa di esito' }
+    const restanti = await this.porte.annotazioniDaTrasmettere(tenantId, registroId)
+    if (restanti === 0) return { tipo: 'FATTA', prova: 'Annotazioni trasmesse' }
+    // Righe rifiutate, non trasmissibili o incerte: F2-9 non le ritrasmette da solo, serve una persona (I4).
+    if ((await this.porte.annotazioniDaPersona(tenantId, registroId)) >= restanti) {
+      return {
+        tipo: 'ERRORE',
+        codice: CODICE_RICHIEDE_INTERVENTO,
+        messaggio:
+          'Restano annotazioni rifiutate, non trasmissibili o dall’esito incerto: vanno verificate dal dettaglio del registro',
+      }
+    }
+    return { tipo: 'RIMANDATA', motivo: 'Annotazioni ancora in coda o in attesa di esito' }
   }
 }
 
