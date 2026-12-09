@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { BehaviorSubject, Subject, of } from 'rxjs'
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
-import { ContinuitaComponent, messaggioServizio } from './continuita.component'
+import { ContinuitaComponent, messaggioServizio, motivoLeggibile } from './continuita.component'
 import {
   ContinuitaService,
   ElencoRiallineamento,
@@ -51,6 +51,30 @@ describe('messaggioServizio', () => {
       testo: 'Manutenzione',
     })
     expect(messaggioServizio(servizio())).toBeNull()
+  })
+})
+
+describe('motivoLeggibile', () => {
+  const t = (fonte: TransizioneStorico['fonte'], motivo: string | null): TransizioneStorico => ({
+    id: 'x',
+    servizio: 'FORMULARI',
+    da: 'NON_DISPONIBILE',
+    a: 'SCONOSCIUTO',
+    quando: '2026-12-09T09:00:00.000Z',
+    fonte,
+    motivo,
+    messaggioEnte: null,
+  })
+  it('con fonte SCADENZA non mostra il motivo', () => {
+    expect(motivoLeggibile(t('SCADENZA', 'NESSUNA_EVIDENZA_RECENTE'))).toBeNull()
+  })
+  it('traduce i codici noti e nasconde i codici grezzi sconosciuti', () => {
+    expect(motivoLeggibile(t('PASSIVO', 'NESSUNA_EVIDENZA_RECENTE'))).toContain('nessuna evidenza')
+    expect(motivoLeggibile(t('PASSIVO', 'ALTRO_CODICE_X'))).toBeNull()
+  })
+  it('mostra il testo libero di una dichiarazione', () => {
+    expect(motivoLeggibile(t('DICHIARAZIONE', 'comunicato ufficiale'))).toBe('comunicato ufficiale')
+    expect(motivoLeggibile(t('DICHIARAZIONE', null))).toBeNull()
   })
 })
 

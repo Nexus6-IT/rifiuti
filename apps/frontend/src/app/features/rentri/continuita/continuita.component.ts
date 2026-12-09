@@ -47,6 +47,18 @@ export const ETICHETTA_FONTE: Readonly<Record<FonteStato, string>> = {
   SCADENZA: 'Scadenza automatica di una segnalazione senza nuove evidenze',
 }
 
+const MOTIVI_NOTI: Readonly<Record<string, string>> = {
+  NESSUNA_EVIDENZA_RECENTE: 'nessuna evidenza recente di disservizio',
+}
+
+/** Motivo di una transizione in forma leggibile: mai un codice grezzo; il testo libero (dichiarazioni) si mostra. */
+export function motivoLeggibile(t: TransizioneStorico): string | null {
+  if (t.fonte === 'SCADENZA' || !t.motivo) return null
+  const noto = MOTIVI_NOTI[t.motivo]
+  if (noto) return noto
+  return /^[A-Z0-9_]+$/.test(t.motivo) ? null : t.motivo
+}
+
 /** Messaggio da mostrare per un servizio: una dichiarazione si riconosce dal campo `fonte`, non dal testo. */
 export function messaggioServizio(
   s: StatoServizio
@@ -217,8 +229,8 @@ function dataOra(iso: string | null): string {
               <li data-testid="cont-storico-riga">
                 {{ ora(t.quando) }} — {{ servizio(t.servizio) }}: {{ statoEnte(t.da) }} →
                 {{ statoEnte(t.a) }}. {{ fonte(t) }}
-                @if (t.motivo) {
-                  . Motivo: {{ t.motivo }}
+                @if (motivoTransizione(t); as m) {
+                  . Motivo: {{ m }}
                 }
                 @if (t.messaggioEnte) {
                   . Messaggio pubblicato dall’ente: {{ t.messaggioEnte }}
@@ -359,6 +371,9 @@ export class ContinuitaComponent implements OnInit {
   }
   statoEnte(s: StatoEnte): string {
     return ETICHETTA_STATO_ENTE[s]
+  }
+  motivoTransizione(t: TransizioneStorico): string | null {
+    return motivoLeggibile(t)
   }
   fonte(t: TransizioneStorico): string {
     return ETICHETTA_FONTE[t.fonte]

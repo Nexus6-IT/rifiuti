@@ -6,6 +6,8 @@ import {
   codiceErrore,
   inContinuita,
   messaggioErroreContinuita,
+  motivoPredefinito,
+  StatoEnteVista,
 } from './continuita.service'
 
 const periodo = (chiuso: string | null): PeriodoContinuita => ({
@@ -29,6 +31,31 @@ describe('inContinuita', () => {
     expect(inContinuita({ periodoAperto: periodo('2026-12-09T10:00:00.000Z') })).toBeFalse()
     expect(inContinuita(periodo(null))).toBeTrue()
     expect(inContinuita(periodo('2026-12-09T10:00:00.000Z'))).toBeFalse()
+  })
+})
+
+describe('motivoPredefinito', () => {
+  const vista = (fonte: 'PASSIVO' | 'DICHIARAZIONE'): StatoEnteVista => ({
+    aggiornatoIl: '2026-12-09T10:00:00.000Z',
+    continuitaConsigliata: true,
+    servizi: [
+      {
+        servizio: 'FORMULARI',
+        stato: 'NON_DISPONIBILE',
+        dal: '2026-12-09T09:15:00.000Z',
+        fonte,
+        ultimoEsitoIl: null,
+        messaggioEnte: null,
+        manutenzioni: [],
+        continuitaConsigliata: true,
+      },
+    ],
+  })
+  it('rilevato da WasteFlow per le verifiche, segnalato dall’amministrazione per una dichiarazione', () => {
+    expect(motivoPredefinito(vista('PASSIVO'))).toMatch(/, rilevato da WasteFlow$/)
+    expect(motivoPredefinito(vista('DICHIARAZIONE'))).toMatch(
+      /, segnalato dall'amministrazione di WasteFlow$/
+    )
   })
 })
 

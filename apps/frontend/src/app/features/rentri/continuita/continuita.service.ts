@@ -143,7 +143,9 @@ export function motivoPredefinito(stato: StatoEnteVista | null): string {
     .filter((d): d is string => !!d)
     .sort()[0]
   if (serviziGiu(stato).length === 0) return ''
-  return `Ente non disponibile${dal ? ` dalle ${oraLocale(dal)}` : ''}, rilevato da WasteFlow`
+  const dichiarato = serviziGiu(stato).some(s => s.fonte === 'DICHIARAZIONE')
+  const chi = dichiarato ? "segnalato dall'amministrazione di WasteFlow" : 'rilevato da WasteFlow'
+  return `Ente non disponibile${dal ? ` dalle ${oraLocale(dal)}` : ''}, ${chi}`
 }
 
 /** Codice macchina di un errore HTTP del backend (il filtro globale lo mette in `error.error`). */
