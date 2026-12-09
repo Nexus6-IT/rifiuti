@@ -18,6 +18,15 @@ import { LeggiContinuitaUseCase } from './leggi-continuita.use-case'
 import { PeriodiContinuitaRepository } from './periodi-continuita.repository'
 import { StatoEnteLettore } from './stato-ente-lettore.port'
 import { StatoEnteDaDisponibilita } from './stato-ente-da-disponibilita'
+import { RentriRiallineamentoController } from '../../../api/rentri/rentri-riallineamento.controller'
+import { AvvisiRiallineamentoService } from './riallineamento/avvisi-riallineamento.service'
+import { CostruisciElencoUseCase } from './riallineamento/costruisci-elenco.use-case'
+import {
+  RiprovaVoceRiallineamentoUseCase,
+  SegnaVoceNonDovutaUseCase,
+} from './riallineamento/gestisci-voce-riallineamento.use-case'
+import { LeggiElencoRiallineamentoUseCase } from './riallineamento/leggi-elenco.use-case'
+import { RiallineamentiRepository } from './riallineamento/riallineamenti.repository'
 
 /**
  * DI smoke test (senza `.init()`: nessuna connessione, nessuno scheduler): i provider reali si risolvono, e i
@@ -38,11 +47,31 @@ describe('ContinuitaRentriModule (DI wiring)', () => {
       AttivaContinuitaUseCase,
       DisattivaContinuitaUseCase,
       RentriContinuitaController,
+      RiallineamentiRepository,
+      AvvisiRiallineamentoService,
+      CostruisciElencoUseCase,
+      LeggiElencoRiallineamentoUseCase,
+      SegnaVoceNonDovutaUseCase,
+      RiprovaVoceRiallineamentoUseCase,
+      RentriRiallineamentoController,
     ]) {
       expect(moduleRef.get(token, { strict: false })).toBeDefined()
     }
     expect(moduleRef.get(StatoEnteLettore, { strict: false })).toBeInstanceOf(
       StatoEnteDaDisponibilita
+    )
+  })
+
+  it('la chiusura riceve la costruzione dell elenco di riallineamento (stessa istanza)', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        ContinuitaRentriModule,
+      ],
+    }).compile()
+    const disattiva = moduleRef.get(DisattivaContinuitaUseCase, { strict: false })
+    expect((disattiva as unknown as { elenco: unknown }).elenco).toBe(
+      moduleRef.get(CostruisciElencoUseCase, { strict: false })
     )
   })
 

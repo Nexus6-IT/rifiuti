@@ -303,6 +303,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['rentri'],
     motivo: 'RENTRI: continuita per azienda (attiva, disattiva, stato)',
   },
+  'api/rentri/rentri-riallineamento.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: elenco di riallineamento dopo la continuita (voci, non dovuta, riprova)',
+  },
   'api/rentri/rentri-copie-cartacee.controller.ts': {
     chiavi: ['rentri'],
     motivo:
