@@ -1,5 +1,5 @@
-import { Injectable, OnModuleInit } from '@nestjs/common'
-import { Worker, Job, UnrecoverableError } from 'bullmq'
+import { Injectable, OnModuleInit, Optional } from '@nestjs/common'
+import { Worker, Job, UnrecoverableError, DelayedError } from 'bullmq'
 import { ConfigService } from '@nestjs/config'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { MetricsService } from '../../../core/metrics/metrics.service'
@@ -9,6 +9,8 @@ import { ModuliAttiviService } from '../../../application/admin/moduli-attivi.se
 import { MODULO_NON_ATTIVO } from '../../../core/context/modulo-non-attivo-errore'
 import { TenantContext } from '../../../core/context/tenant-context'
 import { FirBloccatoAllInvioError } from '../../../domain/fir/guardia-invio-rentri'
+import { DisponibilitaRentriService } from '../../rentri/disponibilita/disponibilita-rentri.service'
+import { pausaPerServizio, ritardoRinvioMs } from '../../rentri/disponibilita/pausa-per-servizio'
 
 /**
  * RENTRI Sync Job Processor
@@ -41,7 +43,9 @@ export class RENTRISyncJobProcessor implements OnModuleInit {
     private readonly metrics: MetricsService,
     private readonly syncFIRUseCase: SyncFIRToRENTRIUseCase,
     private readonly rentriSyncQueue: RENTRISyncQueue,
-    private readonly moduli: ModuliAttiviService
+    private readonly moduli: ModuliAttiviService,
+    // K7: stato dell'ente per servizio. Opzionale: senza, nessuna pausa (comportamento di prima).
+    @Optional() private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext('RENTRISyncJobProcessor')
   }
@@ -54,18 +58,22 @@ export class RENTRISyncJobProcessor implements OnModuleInit {
     const redisPort = this.configService.get<number>('REDIS_PORT') || 6379
     const redisPassword = this.configService.get<string>('REDIS_PASSWORD')
 
-    this.worker = new Worker('rentri-sync', async (job: Job) => this.processJob(job), {
-      connection: {
-        host: redisHost,
-        port: redisPort,
-        password: redisPassword,
-      },
-      concurrency: this.configService.get<number>('RENTRI_SYNC_CONCURRENCY') || 5,
-      limiter: {
-        max: 10, // Max 10 jobs per interval
-        duration: 1000, // 1 second interval
-      },
-    })
+    this.worker = new Worker(
+      'rentri-sync',
+      async (job: Job, token?: string) => this.processJob(job, token),
+      {
+        connection: {
+          host: redisHost,
+          port: redisPort,
+          password: redisPassword,
+        },
+        concurrency: this.configService.get<number>('RENTRI_SYNC_CONCURRENCY') || 5,
+        limiter: {
+          max: 10, // Max 10 jobs per interval
+          duration: 1000, // 1 second interval
+        },
+      }
+    )
 
     // Setup event listeners
     this.setupEventListeners()
@@ -80,7 +88,7 @@ export class RENTRISyncJobProcessor implements OnModuleInit {
   /**
    * Process a job
    */
-  private async processJob(job: Job): Promise<any> {
+  private async processJob(job: Job, token?: string): Promise<any> {
     const { type, firId, firIds, tenantId, correlationId } = job.data
 
     this.logger.info('Processing RENTRI sync job', {
@@ -117,6 +125,25 @@ export class RENTRISyncJobProcessor implements OnModuleInit {
       throw new UnrecoverableError(
         `${MODULO_NON_ATTIVO}: il modulo rentri non e' attivo per l'azienda del job`
       )
+    }
+
+    // K7: con il servizio dei formulari in pausa (ente NON_DISPONIBILE o IN_RIPRESA) il job non parla con
+    // l'ente: si rimanda con ritardo e jitter. `moveToDelayed` + `DelayedError` e' l'API di BullMQ 5 per
+    // spostare il job in `delayed` senza passare da un fallimento: `attemptsMade` non cambia, quindi il
+    // job non consuma i suoi 5 tentativi. Gli altri stati (OPERATIVO, LENTO, SCONOSCIUTO) non cambiano nulla.
+    const pausa = await pausaPerServizio(this.disponibilita, 'FORMULARI')
+    if (pausa.inPausa) {
+      const ritardoMs = ritardoRinvioMs()
+      this.logger.info('Job RENTRI sync rimandato: ente in pausa', {
+        jobId: job.id,
+        type,
+        tenantId,
+        stato: pausa.stato,
+        ritardoMs,
+        attemptsMade: job.attemptsMade,
+      })
+      await job.moveToDelayed(Date.now() + ritardoMs, token)
+      throw new DelayedError()
     }
 
     try {

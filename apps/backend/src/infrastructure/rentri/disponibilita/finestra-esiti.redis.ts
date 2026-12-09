@@ -43,6 +43,11 @@ export interface StatoCorrente {
   stato: StatoEnte
   /** Da quando; `null` se mai scritto o illeggibile. */
   dal: Date | null
+  /**
+   * Stato prima dell'ultima transizione, se chi ha scritto lo ha indicato (K5). Assente = non noto:
+   * chi legge deve trattarlo in modo conservativo.
+   */
+  precedente?: StatoEnte
 }
 
 type RedisClient = Redis | Cluster
@@ -132,13 +137,25 @@ export class FinestraEsitiRedis {
       ? (h.stato as StatoEnte)
       : 'SCONOSCIUTO'
     const dal = h?.dal ? new Date(h.dal) : null
-    return { stato, dal: dal && !Number.isNaN(dal.getTime()) ? dal : null }
+    const letto: StatoCorrente = { stato, dal: dal && !Number.isNaN(dal.getTime()) ? dal : null }
+    if ((STATI_ENTE as readonly string[]).includes(h?.precedente ?? '')) {
+      letto.precedente = h.precedente as StatoEnte
+    }
+    return letto
   }
 
-  async scriviStato(servizio: ServizioRentri, stato: StatoEnte, da: Date): Promise<void> {
+  async scriviStato(
+    servizio: ServizioRentri,
+    stato: StatoEnte,
+    da: Date,
+    precedente?: StatoEnte
+  ): Promise<void> {
+    // Un solo HSET (atomico): `precedente` assente si scrive vuoto, cosi' non resta quello di una
+    // transizione vecchia; in lettura il vuoto vale «non noto».
     await this.redis.hset(FinestraEsitiRedis.chiaveStato(servizio), {
       stato,
       dal: da.toISOString(),
+      precedente: precedente ?? '',
     })
   }
 

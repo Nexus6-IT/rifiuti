@@ -132,9 +132,17 @@ export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleIni
     }
   }
 
-  /** Scrive lo stato corrente del servizio. Solo K5. Propaga gli errori di Redis. */
-  async scriviStato(servizio: ServizioRentri, stato: StatoEnte, da: Date): Promise<void> {
-    await conTimeout(this.store.scriviStato(servizio, stato, da), `scrittura stato ${servizio}`)
+  /** Scrive lo stato corrente del servizio, con lo stato `precedente` alla transizione se noto. Solo K5. Propaga gli errori di Redis. */
+  async scriviStato(
+    servizio: ServizioRentri,
+    stato: StatoEnte,
+    da: Date,
+    precedente?: StatoEnte
+  ): Promise<void> {
+    await conTimeout(
+      this.store.scriviStato(servizio, stato, da, precedente),
+      `scrittura stato ${servizio}`
+    )
   }
 
   private registraErrore(contesto: string, errore: unknown): void {

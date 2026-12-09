@@ -52,6 +52,15 @@ describe('DisponibilitaRentriService', () => {
   })
   afterEach(() => jest.restoreAllMocks())
 
+  it('scriviStato accetta `precedente` e lo passa allo store', async () => {
+    const { service } = await crea()
+    const store = (service as unknown as { store: { scriviStato: jest.Mock } }).store
+    store.scriviStato = jest.fn().mockResolvedValue(undefined)
+    const da = new Date()
+    await service.scriviStato('FORMULARI', 'OPERATIVO', da, 'IN_RIPRESA')
+    expect(store.scriviStato).toHaveBeenCalledWith('FORMULARI', 'OPERATIVO', da, 'IN_RIPRESA')
+  })
+
   it('osserva un 503: scrive esiti e aziende (INDISPONIBILE)', async () => {
     const { service, redis, inc } = await crea()
     await service.osserva({ servizio: 'FORMULARI', tenantId: 't1', esito: 503, durataMs: 10 })
