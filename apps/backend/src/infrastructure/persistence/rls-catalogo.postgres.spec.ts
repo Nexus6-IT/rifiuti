@@ -116,7 +116,9 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // 117-120 dalla conservazione a norma (C1): `configurazioni_conservazione`, `pacchetti_conservazione`,
     // `documenti_pacchetto_conservazione` e `eventi_pacchetto_conservazione`, provate per nome in
     // `application/conservazione/conservazione.schema.postgres.spec.ts`.
-    expect(righe.length).toBe(120)
+    // 121-122 dalla continuita' RENTRI (pila 8, K3): `rentri_continuita_periodi` e `rentri_riallineamenti`, provate per nome in
+    // `application/rentri/continuita/continuita.schema.postgres.spec.ts`. `rentri_stato_ente_eventi` e' globale (senza tenant): fuori.
+    expect(righe.length).toBe(122)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,
