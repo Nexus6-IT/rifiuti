@@ -1,0 +1,221 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { provideRouter } from '@angular/router'
+import { of, throwError } from 'rxjs'
+import { ToastService } from '../../../core/services/toast.service'
+import {
+  ContinuitaService,
+  ElencoRiallineamento,
+  StatoVoce,
+  TipoVoce,
+  VoceRiallineamento,
+} from './continuita.service'
+import {
+  RiallineamentoComponent,
+  azioneUtente,
+  ordinaPerLavorazione,
+} from './riallineamento.component'
+
+function voce(
+  id: string,
+  tipo: TipoVoce,
+  stato: StatoVoce,
+  extra: Partial<VoceRiallineamento> = {}
+): VoceRiallineamento {
+  return {
+    id,
+    periodoId: 'p1',
+    daPeriodoPrecedente: false,
+    tipo,
+    oggettoTipo: 'FIR',
+    oggettoId: `fir-${id}`,
+    stato,
+    scadenza: null,
+    scadenzaIndicativa: true,
+    esecuzione: [
+      'COPIA_CARTACEA',
+      'TRASMISSIONE_PERICOLOSO',
+      'NUMERO_DA_ANNULLARE',
+      'OPERAZIONE_SOSPESA',
+    ].includes(tipo)
+      ? 'GESTO'
+      : 'AUTOMATICA',
+    motivoChiusura: null,
+    tentativi: 0,
+    ultimoErroreCodice: null,
+    ultimoErrore: null,
+    creataIl: '2026-12-09T10:00:00.000Z',
+    aggiornataIl: '2026-12-09T10:00:00.000Z',
+    ...extra,
+  }
+}
+
+function elenco(voci: VoceRiallineamento[]): ElencoRiallineamento {
+  return {
+    periodo: { id: 'p1' } as ElencoRiallineamento['periodo'],
+    terminiIndicativi: true,
+    tipiNonGenerati: ['OPERAZIONE_SOSPESA'],
+    conteggi: { DA_FARE: 0, IN_CORSO: 0, FATTA: 0, IN_ERRORE: 0, NON_DOVUTA: 0, FATTA_ALTROVE: 0 },
+    voci,
+  }
+}
+
+describe('ordinaPerLavorazione', () => {
+  it('tiene le voci aperte prima delle chiuse, senza scambiare l’ordine del backend dentro ciascun gruppo', () => {
+    const v = [
+      voce('a', 'COPIA_CARTACEA', 'FATTA'),
+      voce('b', 'TRASMISSIONE_REGISTRO', 'DA_FARE'),
+      voce('c', 'COPIA_CARTACEA', 'NON_DOVUTA'),
+      voce('d', 'COPIA_CARTACEA', 'IN_ERRORE'),
+    ]
+    expect(ordinaPerLavorazione(v).map(x => x.id)).toEqual(['b', 'd', 'a', 'c'])
+  })
+})
+
+describe('azioneUtente', () => {
+  it('dice cosa fare per ogni voce a gesto e niente per quelle chiuse', () => {
+    expect(azioneUtente(voce('1', 'COPIA_CARTACEA', 'DA_FARE'))).toContain('scansione')
+    expect(azioneUtente(voce('2', 'OPERAZIONE_SOSPESA', 'DA_FARE'))).toContain('dettaglio del FIR')
+    expect(azioneUtente(voce('3', 'NUMERO_DA_ANNULLARE', 'DA_FARE'))).toContain('amministratore')
+    expect(azioneUtente(voce('4', 'TRASMISSIONE_PERICOLOSO', 'DA_FARE'))).toContain(
+      'Trasmissioni pericolosi'
+    )
+    expect(azioneUtente(voce('5', 'COPIA_CARTACEA', 'FATTA'))).toBeNull()
+  })
+})
+
+describe('RiallineamentoComponent', () => {
+  let fixture: ComponentFixture<RiallineamentoComponent>
+  let service: jasmine.SpyObj<ContinuitaService>
+  let toast: jasmine.SpyObj<ToastService>
+
+  function setup(e: ElencoRiallineamento, input: Partial<RiallineamentoComponent> = {}): void {
+    service = jasmine.createSpyObj<ContinuitaService>('ContinuitaService', [
+      'elenco',
+      'riprova',
+      'nonDovuta',
+    ])
+    service.elenco.and.returnValue(of(e))
+    toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error'])
+    TestBed.configureTestingModule({
+      imports: [RiallineamentoComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ContinuitaService, useValue: service },
+        { provide: ToastService, useValue: toast },
+      ],
+    })
+    fixture = TestBed.createComponent(RiallineamentoComponent)
+    Object.assign(fixture.componentInstance, input)
+    fixture.componentInstance.ngOnChanges()
+    fixture.detectChanges()
+  }
+  const el = (): HTMLElement => fixture.nativeElement as HTMLElement
+  const tutti = (id: string): HTMLElement[] =>
+    Array.from(el().querySelectorAll(`[data-testid="${id}"]`))
+  const q = (id: string): HTMLElement | null => el().querySelector(`[data-testid="${id}"]`)
+
+  it('mostra le voci in ordine con badge di stato, scadenza «indicativa» e l’azione per le voci a gesto', () => {
+    setup(
+      elenco([
+        voce('a', 'COPIA_CARTACEA', 'FATTA'),
+        voce('b', 'COPIA_CARTACEA', 'DA_FARE', { scadenza: '2027-01-08' }),
+      ])
+    )
+    const voci = tutti('ria-voce')
+    expect(voci.length).toBe(2)
+    expect(voci[0].getAttribute('data-voce')).toBe('b')
+    expect(voci[0].querySelector('[data-testid="ria-stato"]')?.textContent?.trim()).toBe('Da fare')
+    expect(voci[0].querySelector('[data-testid="ria-scadenza"]')?.textContent).toContain(
+      'Scadenza indicativa: 08/01/2027'
+    )
+    expect(voci[0].querySelector('[data-testid="ria-azione"]')?.textContent).toContain('scansione')
+    expect(voci[0].querySelector('[data-testid="ria-gesto"]')).not.toBeNull()
+    expect(voci[1].querySelector('[data-testid="ria-stato"]')?.textContent?.trim()).toBe('Fatta')
+    expect(voci[1].querySelector('[data-testid="ria-azione"]')).toBeNull()
+  })
+
+  it('dice che le operazioni sospese non sono nell’elenco e vanno ripetute dal dettaglio del FIR', () => {
+    setup(elenco([]))
+    expect(q('ria-nota-sospese')?.textContent?.toLowerCase()).toContain(
+      'le operazioni rifiutate durante la continuità vanno ripetute dal dettaglio del fir'
+    )
+    expect(q('ria-vuoto')).not.toBeNull()
+  })
+
+  it('nessun periodo: niente voci né note sulle sospese mancanti', () => {
+    setup({ ...elenco([]), periodo: null })
+    expect(q('ria-nessun-periodo')).not.toBeNull()
+  })
+
+  it('evidenzia la voce del FIR indicato', () => {
+    setup(
+      elenco([voce('a', 'COPIA_CARTACEA', 'DA_FARE'), voce('b', 'COPIA_CARTACEA', 'DA_FARE')]),
+      {
+        firEvidenziato: 'fir-b',
+      }
+    )
+    const evidenziate = el().querySelectorAll('.ria__voce--evidenza')
+    expect(evidenziate.length).toBe(1)
+    expect(evidenziate[0].getAttribute('data-voce')).toBe('b')
+  })
+
+  it('«Riprova» solo per le voci in errore e solo a chi può; richiama l’elenco', () => {
+    setup(elenco([voce('a', 'TRASMISSIONE_REGISTRO', 'IN_ERRORE', { ultimoErrore: 'ente giù' })]), {
+      puoRiprovare: true,
+    })
+    service.riprova.and.returnValue(of(voce('a', 'TRASMISSIONE_REGISTRO', 'DA_FARE')))
+    expect(q('ria-errore-voce')?.textContent).toContain('ente giù')
+    ;(q('ria-riprova') as HTMLButtonElement).click()
+    expect(service.riprova).toHaveBeenCalledWith('a')
+    expect(service.elenco).toHaveBeenCalledTimes(2)
+  })
+
+  it('senza permesso non ci sono «Riprova» né «non dovuta»', () => {
+    setup(elenco([voce('a', 'TRASMISSIONE_REGISTRO', 'IN_ERRORE')]))
+    expect(q('ria-riprova')).toBeNull()
+    expect(q('ria-non-dovuta')).toBeNull()
+  })
+
+  it('«non dovuta» chiede un motivo obbligatorio e lo invia', async () => {
+    setup(elenco([voce('a', 'COPIA_CARTACEA', 'DA_FARE'), voce('b', 'COPIA_CARTACEA', 'FATTA')]), {
+      isAdmin: true,
+    })
+    expect(tutti('ria-non-dovuta').length).toBe(1)
+    service.nonDovuta.and.returnValue(of(voce('a', 'COPIA_CARTACEA', 'NON_DOVUTA')))
+    ;(q('ria-non-dovuta') as HTMLButtonElement).click()
+    fixture.detectChanges()
+    await new Promise(r => setTimeout(r))
+    expect((q('ria-conferma') as HTMLButtonElement).disabled).toBeTrue()
+    const area = q('ria-motivo') as HTMLTextAreaElement
+    area.value = 'Il cliente ha annullato il ritiro'
+    area.dispatchEvent(new Event('input'))
+    fixture.detectChanges()
+    ;(q('ria-conferma') as HTMLButtonElement).click()
+    expect(service.nonDovuta).toHaveBeenCalledWith('a', 'Il cliente ha annullato il ritiro')
+    expect(toast.success).toHaveBeenCalled()
+  })
+
+  it('un errore di lettura mostra il messaggio', () => {
+    service = jasmine.createSpyObj<ContinuitaService>('ContinuitaService', [
+      'elenco',
+      'riprova',
+      'nonDovuta',
+    ])
+    service.elenco.and.returnValue(throwError(() => ({ status: 500 })))
+    TestBed.configureTestingModule({
+      imports: [RiallineamentoComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ContinuitaService, useValue: service },
+        {
+          provide: ToastService,
+          useValue: jasmine.createSpyObj('ToastService', ['success', 'error']),
+        },
+      ],
+    })
+    fixture = TestBed.createComponent(RiallineamentoComponent)
+    fixture.componentInstance.ngOnChanges()
+    fixture.detectChanges()
+    expect(q('ria-errore')?.textContent).toContain('Impossibile leggere')
+  })
+})
