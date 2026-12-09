@@ -233,7 +233,7 @@ export class FIRPrismaRepository
     })
 
     await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
-    return records.map((r: any) => this.toDomain(r))
+    return this.ricostruisciElenco(records)
   }
 
   async findByIds(ids: string[], tenantId: string): Promise<FIR[]> {
@@ -245,7 +245,28 @@ export class FIRPrismaRepository
     })
 
     await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
-    return records.map((r: any) => this.toDomain(r))
+    return this.ricostruisciElenco(records)
+  }
+
+  /**
+   * Ricostruisce un elenco di FIR senza farlo fallire per intero se UNA riga non si ricostruisce
+   * (invariante del dominio violata da dati malformati): la riga viene saltata e segnalata nel log.
+   * Il dettaglio (`findById`) continua invece a fallire in modo esplicito.
+   */
+  private ricostruisciElenco(records: any[]): FIR[] {
+    const risultato: FIR[] = []
+    for (const r of records) {
+      try {
+        risultato.push(this.toDomain(r))
+      } catch (error) {
+        FIRPrismaRepository.logger.error(
+          `FIR ${String(r?.id)} non ricostruibile, saltato dall'elenco: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+      }
+    }
+    return risultato
   }
 
   /**
@@ -1571,13 +1592,19 @@ export class FIRPrismaRepository
    * `markRENTRISynced`, con `rentriNumeroFir`: è il valore passato a
    * `markAsSynced(numeroFir)` al momento dell'aggancio, non il deprecato
    * `rentriProtocolNumber` (mai valorizzato, vedi commento nello schema).
+   *
+   * In modalita' IBRIDA un FIR SYNCED ha solo la PROPOSTA (`rentriNumeroFirProposto`) e
+   * `rentriNumeroFir` NULL (v. `proporreLegameRENTRI`, che passa a `markAsSynced` il numero
+   * proposto): il VO esige un numero con SYNCED, quindi si ricostruisce col proposto. Resta
+   * una proposta: il legame ufficiale e' solo `rentriNumeroFir` (impostato da
+   * `confermaLegameRENTRI`), che nessun codice deduce da `protocolNumber`.
    */
   private rentriSyncStatusFromRecord(record: any): RENTRISyncStatus {
     return RENTRISyncStatus.reconstitute({
       status: record.rentriSyncStatus,
       attempts: record.rentriSyncAttempts ?? 0,
       lastError: record.rentriLastSyncError ?? undefined,
-      protocolNumber: record.rentriNumeroFir ?? undefined,
+      protocolNumber: record.rentriNumeroFir ?? record.rentriNumeroFirProposto ?? undefined,
       syncedAt: record.rentriSyncedAt ?? undefined,
       lastErrorCode: record.rentriLastSyncErrorCode ?? undefined,
     })
