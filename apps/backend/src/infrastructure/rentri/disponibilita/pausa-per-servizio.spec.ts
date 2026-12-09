@@ -4,6 +4,7 @@ import {
   RINVIO_BASE_MS,
   RINVIO_JITTER_MS,
   limitaPerQuota,
+  ruotaPerQuota,
   pausaPerServizio,
   ritardoRinvioMs,
   type LettoreStatoEnte,
@@ -12,8 +13,8 @@ import {
 const ADESSO = new Date('2026-12-09T10:00:00Z')
 const minutiFa = (m: number) => new Date(ADESSO.getTime() - m * 60_000)
 
-function lettore(stato: StatoEnte, dal: Date | null): LettoreStatoEnte {
-  return { leggiStato: jest.fn().mockResolvedValue({ stato, dal }) }
+function lettore(stato: StatoEnte, dal: Date | null, precedente?: StatoEnte): LettoreStatoEnte {
+  return { leggiStato: jest.fn().mockResolvedValue({ stato, dal, precedente }) }
 }
 
 describe('pausaPerServizio', () => {
@@ -35,7 +36,7 @@ describe('pausaPerServizio', () => {
 
   it('OPERATIVO da poco: ripartenza graduale (un quarto)', async () => {
     const r = await pausaPerServizio(
-      lettore('OPERATIVO', minutiFa(14)),
+      lettore('OPERATIVO', minutiFa(14), 'IN_RIPRESA'),
       'DATI_REGISTRI',
       ADESSO,
       {}
@@ -54,11 +55,29 @@ describe('pausaPerServizio', () => {
   })
 
   it("RENTRI_RIPARTENZA_MINUTI letto dall'ambiente a ogni chiamata", async () => {
-    const r = await pausaPerServizio(lettore('OPERATIVO', minutiFa(20)), 'FORMULARI', ADESSO, {
-      RENTRI_RIPARTENZA_MINUTI: '30',
-    })
+    const r = await pausaPerServizio(
+      lettore('OPERATIVO', minutiFa(20), 'IN_RIPRESA'),
+      'FORMULARI',
+      ADESSO,
+      {
+        RENTRI_RIPARTENZA_MINUTI: '30',
+      }
+    )
     expect(r.quota).toBe(QUOTA_RIPARTENZA)
   })
+
+  it.each<[StatoEnte | undefined]>([['LENTO'], ['SCONOSCIUTO'], [undefined]])(
+    'OPERATIVO da poco ma con precedente %s: nessuna ripartenza (quota 1)',
+    async precedente => {
+      const r = await pausaPerServizio(
+        lettore('OPERATIVO', minutiFa(2), precedente),
+        'FORMULARI',
+        ADESSO,
+        {}
+      )
+      expect(r.quota).toBe(1)
+    }
+  )
 
   it('OPERATIVO senza data: nessuna ripartenza inventata', async () => {
     const r = await pausaPerServizio(lettore('OPERATIVO', null), 'FORMULARI', ADESSO, {})
@@ -78,6 +97,22 @@ describe('pausaPerServizio', () => {
     const l = lettore('OPERATIVO', null)
     await pausaPerServizio(l, 'VIDIMAZIONE_FORMULARI', ADESSO, {})
     expect(l.leggiStato).toHaveBeenCalledWith('VIDIMAZIONE_FORMULARI')
+  })
+})
+
+describe('ruotaPerQuota', () => {
+  const voci = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+  it('quota 1: tutte, ordine invariato', () => {
+    expect(ruotaPerQuota(voci, 1, 5)).toEqual(voci)
+  })
+  it('quota ridotta: un quarto, partendo da un offset che avanza a ogni giro', () => {
+    expect(ruotaPerQuota(voci, 0.25, 0)).toEqual(['a', 'b'])
+    expect(ruotaPerQuota(voci, 0.25, 2)).toEqual(['c', 'd'])
+    expect(ruotaPerQuota(voci, 0.25, 7)).toEqual(['h', 'a'])
+    expect(ruotaPerQuota(voci, 0.25, 8)).toEqual(['a', 'b'])
+  })
+  it('elenco vuoto', () => {
+    expect(ruotaPerQuota([], 0.25, 3)).toEqual([])
   })
 })
 

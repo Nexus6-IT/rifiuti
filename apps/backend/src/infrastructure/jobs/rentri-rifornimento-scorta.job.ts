@@ -12,7 +12,7 @@ import { RentriScortaRepository } from '../persistence/rentri-scorta.repository'
 import { AvviaVidimazioneScortaUseCase } from '../../application/rentri/scorta/avvia-vidimazione-scorta.use-case'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
-import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
+import { pausaPerServizio, ruotaPerQuota } from '../rentri/disponibilita/pausa-per-servizio'
 
 /**
  * Rifornisce periodicamente la scorta di numeri FIR pre-vidimati (R6): per
@@ -39,6 +39,9 @@ import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-
  */
 @Injectable()
 export class RentriRifornimentoScortaJob {
+  /** K7: avanza a ogni giro ridotto della ripartenza, cosi' le aziende ruotano. */
+  private offsetRipartenza = 0
+
   constructor(
     private readonly sistema: PrismaSistemaService,
     private readonly unitaLocaleService: RentriUnitaLocaleService,
@@ -79,9 +82,10 @@ export class RentriRifornimentoScortaJob {
         'rentri'
       )
       const conModuloTutti = candidati.filter(t => conModulo.has(t.id))
-      // Ripartenza graduale: un quarto delle aziende per giro (le altre al giro dopo).
-      const tenants = conModuloTutti.slice(0, limitaPerQuota(conModuloTutti.length, pausa.quota))
+      // Ripartenza graduale: un quarto delle aziende per giro (a rotazione: l'offset avanza a ogni giro ridotto).
+      const tenants = ruotaPerQuota(conModuloTutti, pausa.quota, this.offsetRipartenza)
       if (tenants.length < conModuloTutti.length) {
+        this.offsetRipartenza += tenants.length
         this.logger.info('Rifornimento scorta RENTRI in ripartenza: giro ridotto', {
           aziende: tenants.length,
           aziendeTotali: conModuloTutti.length,

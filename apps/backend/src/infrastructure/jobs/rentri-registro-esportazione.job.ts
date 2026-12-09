@@ -24,7 +24,7 @@ import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 import { PrismaService } from '../persistence/prisma.service'
 import { RentriCredentialResolver } from '../rentri/rentri-credential.resolver'
 import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
-import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
+import { pausaPerServizio, ruotaPerQuota } from '../rentri/disponibilita/pausa-per-servizio'
 
 /** Stati di un'esportazione che hanno ancora bisogno di un esito da RENTRI. */
 const STATI_SENZA_ESITO = ['GENERATA', 'IN_VALIDAZIONE', 'VALIDAZIONE_NON_DISPONIBILE'] as const
@@ -54,6 +54,9 @@ const STATI_CONFERMATI = ['VALIDATA', 'VALIDATA_CON_AVVISI']
  */
 @Injectable()
 export class RentriRegistroEsportazioneJob {
+  /** K7: avanza a ogni giro ridotto della ripartenza, cosi' le aziende ruotano. */
+  private offsetRipartenza = 0
+
   private inEsecuzione = false
 
   constructor(
@@ -108,9 +111,10 @@ export class RentriRegistroEsportazioneJob {
         'rentri'
       )
       const conModuloTutti = candidati.filter(t => conModulo.has(t.id))
-      // Ripartenza graduale: un quarto delle aziende per giro (le altre al giro dopo).
-      const tenants = conModuloTutti.slice(0, limitaPerQuota(conModuloTutti.length, pausa.quota))
+      // Ripartenza graduale: un quarto delle aziende per giro (a rotazione: l'offset avanza a ogni giro ridotto).
+      const tenants = ruotaPerQuota(conModuloTutti, pausa.quota, this.offsetRipartenza)
       if (tenants.length < conModuloTutti.length) {
+        this.offsetRipartenza += tenants.length
         this.logger.info('Esportazione del registro RENTRI in ripartenza: giro ridotto', {
           aziende: tenants.length,
           aziendeTotali: conModuloTutti.length,

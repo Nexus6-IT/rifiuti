@@ -1,5 +1,6 @@
 import { RentriTrasmissioniSospeseJob } from './rentri-trasmissioni-sospese.job'
-import { RentriRiconciliazioneJob } from './rentri-riconciliazione.job'
+import * as Sentry from '@sentry/node'
+import { RentriRiconciliazioneJob, RiconciliazioneInPausaError } from './rentri-riconciliazione.job'
 import { RentriRifornimentoScortaJob } from './rentri-rifornimento-scorta.job'
 import { RentriRegistroTrasmissioneJob } from './rentri-registro-trasmissione.job'
 import { RentriRegistroEsportazioneJob } from './rentri-registro-esportazione.job'
@@ -23,11 +24,12 @@ const logger: any = {
 
 const minutiFa = (m: number) => new Date(Date.now() - m * 60_000)
 
-type Stato = { stato: StatoEnte; dal: Date | null }
+type Stato = { stato: StatoEnte; dal: Date | null; precedente?: StatoEnte }
 const GIU: Stato = { stato: 'NON_DISPONIBILE', dal: minutiFa(30) }
 const RIPRESA: Stato = { stato: 'IN_RIPRESA', dal: minutiFa(2) }
 const OK: Stato = { stato: 'OPERATIVO', dal: minutiFa(120) }
-const RIPARTENZA: Stato = { stato: 'OPERATIVO', dal: minutiFa(3) }
+const RIPARTENZA: Stato = { stato: 'OPERATIVO', dal: minutiFa(3), precedente: 'IN_RIPRESA' }
+const FLAP: Stato = { stato: 'OPERATIVO', dal: minutiFa(3), precedente: 'LENTO' }
 
 function disponibilita(stato: Stato) {
   return { leggiStato: jest.fn(async (_s: ServizioRentri) => stato) }
@@ -99,10 +101,13 @@ describe('K7 - RentriRiconciliazioneJob', () => {
   it("ente giu' o in ripresa: nessuna chiamata al client, nemmeno l'elenco delle aziende", async () => {
     for (const stato of [GIU, RIPRESA]) {
       const { job, execute, sistema } = build(stato)
-      const esito = await job.riconcilia()
+      // Il rilancio manuale vede un esito esplicito di giro non eseguito, non uno 0/0 che sembra un successo.
+      await expect(job.riconcilia()).rejects.toBeInstanceOf(RiconciliazioneInPausaError)
       expect(execute).not.toHaveBeenCalled()
       expect(sistema.tenant.findMany).not.toHaveBeenCalled()
-      expect(esito).toEqual({ tenantTotali: 0, tenantConErrore: 0 })
+      // Il cron invece non segnala l'errore a Bugsink (stato atteso)
+      await expect(job.eseguiRiconciliazione()).resolves.toBeUndefined()
+      expect(Sentry.captureException).not.toHaveBeenCalled()
     }
   })
 
@@ -113,6 +118,59 @@ describe('K7 - RentriRiconciliazioneJob', () => {
     const rip = build(RIPARTENZA)
     await rip.job.riconcilia()
     expect(rip.execute).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('K7 - rotazione delle aziende in ripartenza', () => {
+  it('giri ridotti consecutivi coprono aziende diverse (offset che avanza), non sempre le prime', async () => {
+    const execute = jest.fn().mockResolvedValue({
+      controllati: 0,
+      corretti: 0,
+      segnalati: 0,
+      nessunaDivergenza: 0,
+    })
+    const job = new RentriRiconciliazioneJob(
+      { tenant: { findMany: jest.fn().mockResolvedValue(aziende(8)) } } as any,
+      { execute } as any,
+      logger,
+      { haCredenziale: jest.fn().mockResolvedValue(true) } as any,
+      moduli() as any,
+      undefined,
+      undefined,
+      disponibilita(RIPARTENZA) as any
+    )
+    for (let i = 0; i < 4; i++) await job.riconcilia()
+    expect(execute.mock.calls.map(c => c[0])).toEqual([
+      't1',
+      't2',
+      't3',
+      't4',
+      't5',
+      't6',
+      't7',
+      't8',
+    ])
+  })
+
+  it('flap LENTO->OPERATIVO: nessuna riduzione del lotto', async () => {
+    const execute = jest.fn().mockResolvedValue({
+      controllati: 0,
+      corretti: 0,
+      segnalati: 0,
+      nessunaDivergenza: 0,
+    })
+    const job = new RentriRiconciliazioneJob(
+      { tenant: { findMany: jest.fn().mockResolvedValue(aziende(8)) } } as any,
+      { execute } as any,
+      logger,
+      { haCredenziale: jest.fn().mockResolvedValue(true) } as any,
+      moduli() as any,
+      undefined,
+      undefined,
+      disponibilita(FLAP) as any
+    )
+    await job.riconcilia()
+    expect(execute).toHaveBeenCalledTimes(8)
   })
 })
 

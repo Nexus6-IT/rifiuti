@@ -13,8 +13,16 @@ import { AggiornaCopieCartaceeRentriUseCase } from '../../application/rentri/agg
 import { RentriCredentialResolver } from '../rentri/rentri-credential.resolver'
 import { EsitoGiroRentri } from './esito-giro-rentri'
 import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
-import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
+import { pausaPerServizio, ruotaPerQuota } from '../rentri/disponibilita/pausa-per-servizio'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
+
+/** K7: giro non eseguito perche' l'ente e' in pausa (NON_DISPONIBILE o IN_RIPRESA). */
+export class RiconciliazioneInPausaError extends Error {
+  constructor(stato: string) {
+    super(`Riconciliazione RENTRI non eseguita: ente in pausa (${stato})`)
+    this.name = 'RiconciliazioneInPausaError'
+  }
+}
 
 /**
  * Job di riconciliazione periodica dello stato RENTRI (R5, Task 4).
@@ -38,6 +46,9 @@ import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
  */
 @Injectable()
 export class RentriRiconciliazioneJob {
+  /** K7: avanza a ogni giro ridotto della ripartenza, cosi' le aziende ruotano. */
+  private offsetRipartenza = 0
+
   constructor(
     private readonly sistema: PrismaSistemaService,
     private readonly riconciliaStatoRentri: RiconciliaStatoRentriUseCase,
@@ -61,6 +72,8 @@ export class RentriRiconciliazioneJob {
     try {
       await this.riconcilia()
     } catch (error: unknown) {
+      // Pausa dell'ente: stato atteso, non un errore da segnalare a Bugsink.
+      if (error instanceof RiconciliazioneInPausaError) return
       segnalaErroreJob('eseguiRiconciliazione', error)
     }
   }
@@ -73,14 +86,15 @@ export class RentriRiconciliazioneJob {
   async riconcilia(): Promise<EsitoGiroRentri> {
     this.logger.info('Avvio riconciliazione periodica stato RENTRI')
 
-    try {
-      // K7: ente fermo o in ripresa -> il giro si salta (la diagnostica legge l'ultimo risultato noto).
-      const pausa = await pausaPerServizio(this.disponibilita, 'FORMULARI')
-      if (pausa.inPausa) {
-        this.logger.info('Riconciliazione RENTRI saltata: ente in pausa', { stato: pausa.stato })
-        return { tenantTotali: 0, tenantConErrore: 0 }
-      }
+    // K7: ente fermo o in ripresa -> il giro si salta (la diagnostica legge l'ultimo risultato noto).
+    const pausa = await pausaPerServizio(this.disponibilita, 'FORMULARI')
+    if (pausa.inPausa) {
+      this.logger.info('Riconciliazione RENTRI saltata: ente in pausa', { stato: pausa.stato })
+      // Non un successo con 0 aziende: il rilancio manuale lo registra come non eseguito.
+      throw new RiconciliazioneInPausaError(pausa.stato)
+    }
 
+    try {
       // Sistema: elenco di tutte le aziende attive, senza un'azienda nota in partenza
       const candidati = await this.sistema.tenant.findMany({
         where: escludiPiattaforma({ OR: ABBONAMENTO_OPERATIVO_DEL_GRUPPO }),
@@ -93,9 +107,10 @@ export class RentriRiconciliazioneJob {
         'rentri'
       )
       const conModuloTutti = candidati.filter(t => conModulo.has(t.id))
-      // Ripartenza graduale: un quarto delle aziende per giro (le altre al giro dopo).
-      const tenants = conModuloTutti.slice(0, limitaPerQuota(conModuloTutti.length, pausa.quota))
+      // Ripartenza graduale: un quarto delle aziende per giro (a rotazione: l'offset avanza a ogni giro ridotto).
+      const tenants = ruotaPerQuota(conModuloTutti, pausa.quota, this.offsetRipartenza)
       if (tenants.length < conModuloTutti.length) {
+        this.offsetRipartenza += tenants.length
         this.logger.info('Riconciliazione RENTRI in ripartenza: giro ridotto', {
           aziende: tenants.length,
           aziendeTotali: conModuloTutti.length,

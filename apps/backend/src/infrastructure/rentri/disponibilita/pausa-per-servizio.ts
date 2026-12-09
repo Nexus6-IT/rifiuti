@@ -8,7 +8,8 @@ import { leggiSoglie } from '../../../domain/rentri/continuita/soglie'
  * - `NON_DISPONIBILE` e `IN_RIPRESA`: il servizio e' in pausa (nessuna chiamata all'ente);
  * - `SCONOSCIUTO`, `OPERATIVO`, `LENTO`: nessuna pausa (un ente lento non e' un ente fermo, e senza
  *   informazioni non si ferma nulla);
- * - `OPERATIVO` da meno di `RENTRI_RIPARTENZA_MINUTI` (15): ripartenza graduale, un quarto del lotto.
+ * - `OPERATIVO` da meno di `RENTRI_RIPARTENZA_MINUTI` (15) e con `precedente` IN_RIPRESA/NON_DISPONIBILE:
+ *   ripartenza graduale, un quarto del lotto (senza `precedente` il lotto e' intero).
  *
  * Con lo stato letto da Redis, `leggiStato` non rifiuta mai (Redis giu' o timeout -> `SCONOSCIUTO`);
  * il try/catch qui sotto e' una cintura in piu'.
@@ -18,7 +19,9 @@ import { leggiSoglie } from '../../../domain/rentri/continuita/soglie'
 export const QUOTA_RIPARTENZA = 0.25
 
 export interface LettoreStatoEnte {
-  leggiStato(servizio: ServizioRentri): Promise<{ stato: StatoEnte; dal: Date | null }>
+  leggiStato(
+    servizio: ServizioRentri
+  ): Promise<{ stato: StatoEnte; dal: Date | null; precedente?: StatoEnte }>
 }
 
 export interface PausaServizio {
@@ -38,7 +41,7 @@ export async function pausaPerServizio(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<PausaServizio> {
   if (!lettore) return NESSUNA_PAUSA
-  let letto: { stato: StatoEnte; dal: Date | null }
+  let letto: { stato: StatoEnte; dal: Date | null; precedente?: StatoEnte }
   try {
     letto = await lettore.leggiStato(servizio)
   } catch {
@@ -51,7 +54,11 @@ export async function pausaPerServizio(
     case 'OPERATIVO': {
       const { ripartenzaMinuti } = leggiSoglie(env)
       const dal = letto.dal
-      if (dal && ora.getTime() - dal.getTime() < ripartenzaMinuti * 60_000) {
+      // Solo dopo un disservizio vero (precedente IN_RIPRESA o NON_DISPONIBILE): un flap LENTO->OPERATIVO
+      // o il primo OPERATIVO dopo SCONOSCIUTO non riducono nulla. `precedente` assente = quota 1.
+      const dopoDisservizio =
+        letto.precedente === 'IN_RIPRESA' || letto.precedente === 'NON_DISPONIBILE'
+      if (dopoDisservizio && dal && ora.getTime() - dal.getTime() < ripartenzaMinuti * 60_000) {
         return { inPausa: false, quota: QUOTA_RIPARTENZA, stato: 'OPERATIVO' }
       }
       return { inPausa: false, quota: 1, stato: 'OPERATIVO' }
@@ -65,6 +72,17 @@ export async function pausaPerServizio(
 export function limitaPerQuota(totale: number, quota: number): number {
   if (quota >= 1 || totale <= 0) return totale
   return Math.max(1, Math.ceil(totale * quota))
+}
+
+/**
+ * Sceglie la quota delle voci partendo da `offset` (circolare). Con quota 1 restituisce tutto.
+ * Chi chiama avanza l'offset del numero di voci scelte, cosi' i giri ridotti coprono tutte le aziende.
+ */
+export function ruotaPerQuota<T>(voci: readonly T[], quota: number, offset: number): T[] {
+  if (voci.length === 0 || quota >= 1) return [...voci]
+  const n = limitaPerQuota(voci.length, quota)
+  const inizio = ((offset % voci.length) + voci.length) % voci.length
+  return Array.from({ length: n }, (_, i) => voci[(inizio + i) % voci.length])
 }
 
 /** Ritardo di rinvio di un job in pausa: base 60 s piu' un jitter fino a 30 s (evita il rientro a ondata). */

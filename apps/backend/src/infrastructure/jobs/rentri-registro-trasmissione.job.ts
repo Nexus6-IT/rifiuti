@@ -14,7 +14,7 @@ import { inviiRegistroAttivi } from '../../application/rentri/registro/invii-reg
 import { TrasmettiLottoRegistroUseCase } from '../../application/rentri/registro/trasmetti-lotto-registro.use-case'
 import { SOGLIA_STALLO_RENTRI_MS } from '../../application/rentri/sync-fir-to-rentri.use-case'
 import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
-import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
+import { pausaPerServizio, ruotaPerQuota } from '../rentri/disponibilita/pausa-per-servizio'
 
 /** Movimenti adottati al massimo per giro e per tipo (D14). */
 const LIMITE_ADOZIONE = 1000
@@ -36,6 +36,9 @@ const LIMITE_ADOZIONE = 1000
  */
 @Injectable()
 export class RentriRegistroTrasmissioneJob {
+  /** K7: avanza a ogni giro ridotto della ripartenza, cosi' le aziende ruotano. */
+  private offsetRipartenza = 0
+
   private inEsecuzione = false
 
   constructor(
@@ -88,12 +91,13 @@ export class RentriRegistroTrasmissioneJob {
         'rentri'
       )
       const conModuloTutti = candidati.filter(t => conModulo.has(t.id))
-      // Ripartenza graduale: un quarto delle aziende per giro (le altre al giro dopo).
+      // Ripartenza graduale: un quarto delle aziende per giro (a rotazione: l'offset avanza a ogni giro ridotto).
       // In pausa le fasi locali girano per tutte le aziende (non toccano l'ente): la quota vale solo fuori pausa.
       const tenants = pausa.inPausa
         ? conModuloTutti
-        : conModuloTutti.slice(0, limitaPerQuota(conModuloTutti.length, pausa.quota))
+        : ruotaPerQuota(conModuloTutti, pausa.quota, this.offsetRipartenza)
       if (!pausa.inPausa && tenants.length < conModuloTutti.length) {
+        this.offsetRipartenza += tenants.length
         this.logger.info('Registro RENTRI in ripartenza: giro ridotto', {
           aziende: tenants.length,
           aziendeTotali: conModuloTutti.length,
