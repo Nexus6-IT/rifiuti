@@ -90,6 +90,19 @@ export class EventiStatoEnteRepository {
     return riga ? this.mappa(riga) : null
   }
 
+  /** Ultime transizioni (piu' recenti per prime), per un servizio o per tutti. `limite` e' gia' validato da chi chiama. */
+  async ultimiEventi(
+    servizio: ServizioRentri | undefined,
+    limite: number
+  ): Promise<EventoStatoEnte[]> {
+    const righe = await this.sistema.rentriStatoEnteEvento.findMany({
+      where: servizio ? { servizio } : {},
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limite,
+    })
+    return righe.map(r => this.mappa(r))
+  }
+
   private mappa(r: {
     id: string
     servizio: string
