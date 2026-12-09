@@ -12,7 +12,10 @@ export class StatoEnteDaDisponibilita extends StatoEnteLettore {
 
   async leggiTutti(): Promise<StatoEntePerServizio> {
     const letti = await Promise.all(
-      SERVIZI_RENTRI.map(async s => [s, (await this.disponibilita.leggiStato(s)).stato] as const)
+      SERVIZI_RENTRI.map(async s => {
+        const { stato, dal } = await this.disponibilita.leggiStato(s)
+        return [s, { stato, dal }] as const
+      })
     )
     return Object.fromEntries(letti)
   }

@@ -355,6 +355,27 @@ describe('TrasmettiFIRSecondoModalitaUseCase', () => {
       expect(mockRentriSyncQueue.addSyncJob).toHaveBeenCalledTimes(1)
     })
 
+    it('I1: la decisione presa dall emissione (inContinuita) vale senza rileggere la cache', async () => {
+      mockModalitaLegameService.getForTenant.mockResolvedValue({
+        modalitaLegame: 'AUTOMATICA',
+        certificatoConfigurato: true,
+      })
+      const { useCase: uc, continuita } = conContinuita(null) // la cache direbbe «non attiva»
+      const si = await uc.eseguiSeAutomatica({
+        firId: FIR_ID,
+        tenantId: TENANT_ID,
+        inContinuita: true,
+      })
+      expect(si).toEqual({ avviata: false, motivo: 'CONTINUITA' })
+      const no = await uc.eseguiSeAutomatica({
+        firId: FIR_ID,
+        tenantId: TENANT_ID,
+        inContinuita: false,
+      })
+      expect(no.avviata).toBe(true)
+      expect(continuita.perTenant).not.toHaveBeenCalled()
+    })
+
     it('modulo rentri non attivo: resta MODULO_NON_ATTIVO, senza leggere la continuita', async () => {
       mockModuli.moduliAttivi.mockResolvedValue(['fir'])
       const { useCase: uc, continuita } = conContinuita({ id: 'periodo-1' })

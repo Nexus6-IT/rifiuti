@@ -5,8 +5,14 @@ import {
   type StatoEnte,
 } from '../../../domain/rentri/continuita/codici'
 
+/** Stato di un servizio e da quando (null se mai scritto o illeggibile). */
+export interface StatoServizioEnte {
+  stato: StatoEnte
+  dal: Date | null
+}
+
 /** Stato corrente dell'ente per servizio. Un servizio assente vale `SCONOSCIUTO`. */
-export type StatoEntePerServizio = Readonly<Partial<Record<ServizioRentri, StatoEnte>>>
+export type StatoEntePerServizio = Readonly<Partial<Record<ServizioRentri, StatoServizioEnte>>>
 
 /**
  * Porta di lettura dello stato dell'ente (K4/K5). K6 la usa solo per decidere se per accendere la continuita'
@@ -21,6 +27,8 @@ export abstract class StatoEnteLettore {
 @Injectable()
 export class StatoEnteSconosciuto extends StatoEnteLettore {
   async leggiTutti(): Promise<StatoEntePerServizio> {
-    return Object.fromEntries(SERVIZI_RENTRI.map(s => [s, 'SCONOSCIUTO'])) as StatoEntePerServizio
+    return Object.fromEntries(
+      SERVIZI_RENTRI.map(s => [s, { stato: 'SCONOSCIUTO', dal: null }])
+    ) as StatoEntePerServizio
   }
 }

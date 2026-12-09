@@ -19,3 +19,20 @@ export class ContinuitaNonAttivaError extends Error {
 /** Emissione in continuita' con la scorta vuota (piano §4.2): niente numero inventato, niente PDF «vidimato» senza QR. */
 export const MESSAGGIO_SCORTA_VUOTA_IN_CONTINUITA =
   "Nessun numero vidimato disponibile e l'ente non può vidimarne: vedi la procedura dell'ente per l'indisponibilità."
+
+/** L'emissione ha trovato chiuso il periodo di continuita' deciso poco prima (chiusura concorrente): si ritenta. */
+export class ContinuitaCambiataError extends Error {
+  readonly code = 'CONTINUITA_CAMBIATA'
+  constructor() {
+    super("La continuità RENTRI è appena cambiata: l'emissione va ripetuta.")
+    this.name = 'ContinuitaCambiataError'
+  }
+}
+
+/** In continuita' l'emissione non puo' ottenere un numero vidimato (es. nessuna sede principale): mai un FIR senza numero. */
+export class NumeroVidimatoNonOttenibileInContinuitaError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NumeroVidimatoNonOttenibileInContinuitaError'
+  }
+}

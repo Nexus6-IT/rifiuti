@@ -31,6 +31,7 @@ const TABELLA: Riga[] = [
       'accettaORespingi',
       'annulla',
       'caricaAllegato',
+      'eliminaAllegato',
       'riprendiFirma',
       'rollbackFirma',
       'reset',
@@ -49,7 +50,8 @@ const TABELLA: Riga[] = [
       'ultimoTrasporto',
       'getAzioniDisponibili',
       'elencaAllegati',
-      'eliminaAllegato',
+      // `getAzioniDisponibili` e `scaricaPdf` leggono dall'ente ma non scrivono nulla: se l'ente e' giu'
+      // rispondono con il loro errore, e il FIR gia' archiviato si stampa come oggi (§4.3).
       'scaricaPdf',
       'firmaInAttesa',
       'elencaEventi',
@@ -82,8 +84,8 @@ const TABELLA: Riga[] = [
   },
   {
     controller: RentriXfirController,
-    bloccate: ['scarica'],
-    libere: ['versioni', 'scaricaUltimaArchiviata', 'scaricaVersioneArchiviata', 'valida'],
+    bloccate: ['scarica', 'valida'],
+    libere: ['versioni', 'scaricaUltimaArchiviata', 'scaricaVersioneArchiviata'],
   },
   {
     controller: RentriFormulariController,
@@ -97,8 +99,8 @@ const TABELLA: Riga[] = [
   },
   {
     controller: RentriTrasmissioniController,
-    bloccate: ['trasmettiDati'],
-    libere: ['delFir', 'elenco', 'elencoDaTrasmettere', 'annullaTrasmissione'],
+    bloccate: ['trasmettiDati', 'annullaTrasmissione'],
+    libere: ['delFir', 'elenco', 'elencoDaTrasmettere'],
   },
 ]
 

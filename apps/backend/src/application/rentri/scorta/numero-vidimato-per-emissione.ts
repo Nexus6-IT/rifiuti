@@ -104,4 +104,7 @@ export abstract class SorgenteNumeroVidimato {
 
   /** Le stesse condizioni senza un FIR (avvisi preventivi: form e cruscotto). */
   abstract perTenant(tenantId: string): Promise<RichiestaNumeroVidimato | null>
+
+  /** Continuita' RENTRI (K6): la decisione presa potrebbe essere vecchia, la prossima lettura va fresca. */
+  continuitaCambiata(_tenantId: string): void {}
 }

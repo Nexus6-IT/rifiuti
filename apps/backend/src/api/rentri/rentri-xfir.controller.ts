@@ -253,6 +253,7 @@ export class RentriXfirController {
    * La validazione e' solo quella dell'ente: in locale non si legge il contenuto dello ZIP.
    */
   @Post(':id/xfir/valida')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Valida l'xFIR del formulario presso l'ente",
     description:

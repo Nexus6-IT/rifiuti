@@ -1,4 +1,5 @@
 import { RisolviNumeroVidimatoPerEmissione } from './risolvi-numero-vidimato-per-emissione'
+import { NumeroVidimatoNonOttenibileInContinuitaError } from '../continuita/continuita-errori'
 
 const fir = (bloccato = false) => ({ bloccatoInvio: bloccato }) as any
 
@@ -167,14 +168,48 @@ describe('RisolviNumeroVidimatoPerEmissione', () => {
       expect(await costruisci().perEmissione(fir(), 't1')).toEqual({ numIscrSito: 'SITO-1' })
     })
 
-    it.each([
-      ['modulo rentri non attivo', { moduli: ['fatturazione'] }],
-      ['AUTOMATICA senza certificato (problema della sola azienda, Q4)', { certificato: false }],
-      ['nessuna sede principale', { sede: null }],
-    ])('%s: nessun consumo nemmeno in continuita', async (_nome, opts) => {
+    it('modulo rentri non attivo: nessun consumo nemmeno in continuita', async () => {
       expect(
-        await costruisci({ ...opts, continuita: inContinuita() }).perEmissione(fir(), 't1')
+        await costruisci({ moduli: ['fatturazione'], continuita: inContinuita() }).perEmissione(
+          fir(),
+          't1'
+        )
       ).toBeNull()
+    })
+
+    it('I3: AUTOMATICA/IBRIDA senza certificato in continuita: consumo obbligatorio dalla scorta, il certificato non serve', async () => {
+      for (const modalita of ['AUTOMATICA', 'IBRIDA']) {
+        const r = await costruisci({
+          modalita,
+          certificato: false,
+          continuita: inContinuita(),
+        }).perEmissione(fir(), 't1')
+        expect(r).toEqual({
+          numIscrSito: 'SITO-1',
+          obbligatorio: true,
+          continuitaPeriodoId: 'periodo-1',
+        })
+      }
+    })
+
+    it('I3: senza sede principale in continuita l emissione non puo nascere: errore chiaro, mai null', async () => {
+      const e = await costruisci({ sede: null, continuita: inContinuita() })
+        .perEmissione(fir(), 't1')
+        .catch((x: unknown) => x)
+      expect(e).toBeInstanceOf(NumeroVidimatoNonOttenibileInContinuitaError)
+      expect((e as Error).message).toMatch(/sede principale/i)
+    })
+
+    it('I3: l avviso preventivo (perTenant) senza sede in continuita non lancia: null', async () => {
+      expect(
+        await costruisci({ sede: null, continuita: inContinuita() }).perTenant('t1')
+      ).toBeNull()
+    })
+
+    it('continuitaCambiata() invalida la cache dell azienda', () => {
+      const c = { perTenant: jest.fn(), invalida: jest.fn() }
+      costruisci({ continuita: c as never }).continuitaCambiata('t1')
+      expect(c.invalida).toHaveBeenCalledWith('t1')
     })
 
     it('FIR importato: nessun consumo, senza leggere la continuita', async () => {

@@ -3,7 +3,17 @@
  * modalita' «FIR cartacei vidimati» e, a ente tornato, la spegne. La gestione stessa NON e' mai bloccata in
  * continuita' (si deve poter spegnere). Lo stato dell'ente e le dichiarazioni del SUPER_ADMIN sono di K5.
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards, Req } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UnauthorizedException,
+  UseGuards,
+  Req,
+} from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard'
@@ -18,6 +28,13 @@ import {
 } from '../../application/rentri/continuita/leggi-continuita.use-case'
 import { PeriodoContinuita } from '../../application/rentri/continuita/periodi-continuita.repository'
 import { MotivoContinuitaDto } from './dto/continuita-rentri.dto'
+
+/** `aperto_da`/`chiuso_da` sono l'evidenza legale del cambio: mai un cambio «del sistema» per un utente senza id. */
+function utenteRichiesto(req: { user?: { id?: string } }): string {
+  const id = req.user?.id
+  if (!id) throw new UnauthorizedException()
+  return id
+}
 
 @ApiTags('rentri')
 @ApiBearerAuth()
@@ -46,7 +63,7 @@ export class RentriContinuitaController {
   @ApiOperation({
     summary: 'Attiva la continuità RENTRI (FIR cartacei vidimati)',
     description:
-      'Solo ADMIN. Motivo obbligatorio se il RENTRI non risulta non disponibile. Le rotte che chiamano ' +
+      'Solo ADMIN. Motivo facoltativo solo se FORMULARI o CA_RENTRI risultano non disponibili; altrimenti obbligatorio. Le rotte che chiamano ' +
       "l'ente rispondono 409 RENTRI_IN_CONTINUITA finche' la continuità resta accesa.",
   })
   @ApiResponse({ status: 200, description: 'Periodo aperto' })
@@ -59,7 +76,7 @@ export class RentriContinuitaController {
   ): Promise<PeriodoContinuita> {
     return this.attiva.execute({
       tenantId: requireRequestTenantId(req),
-      userId: req.user?.id as string,
+      userId: utenteRichiesto(req),
       motivo: dto.motivo,
     })
   }
@@ -81,7 +98,7 @@ export class RentriContinuitaController {
   ): Promise<PeriodoContinuita> {
     return this.disattiva.execute({
       tenantId: requireRequestTenantId(req),
-      userId: req.user?.id as string,
+      userId: utenteRichiesto(req),
       motivo: dto.motivo,
     })
   }

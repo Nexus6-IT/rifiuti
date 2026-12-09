@@ -37,7 +37,11 @@ import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
 import { AttivaContinuitaUseCase } from './attiva-continuita.use-case'
 import { ContinuitaAttivaService } from './continuita-attiva.service'
-import { ContinuitaGiaAttivaError, ContinuitaNonAttivaError } from './continuita-errori'
+import {
+  ContinuitaCambiataError,
+  ContinuitaGiaAttivaError,
+  ContinuitaNonAttivaError,
+} from './continuita-errori'
 import { DisattivaContinuitaUseCase } from './disattiva-continuita.use-case'
 import { PeriodiContinuitaRepository } from './periodi-continuita.repository'
 import { StatoEnteSconosciuto } from './stato-ente-lettore.port'
@@ -318,6 +322,68 @@ describe('Continuita RENTRI per azienda (Postgres reale, ruolo wasteflow_app)', 
       const f = await bozza(tenantA, userA)
       await emetti(tenantA, userA, f, { numIscrSito: SEDE })
       expect(await periodoDelFir(f.id)).toBeNull()
+    })
+
+    it('I1: periodo gia chiuso quando l emissione parte: ContinuitaCambiataError, FIR in bozza, numero ancora disponibile', async () => {
+      await scorta(tenantA, 1)
+      const p = await periodi.apri(tenantA, { apertoDa: userA, motivo: 'x', statoEnte: STATO })
+      await periodi.chiudi(tenantA, { chiusoDa: userA, motivo: null })
+      const f = await bozza(tenantA, userA)
+      const errore = await emetti(tenantA, userA, f, {
+        numIscrSito: SEDE,
+        obbligatorio: true,
+        continuitaPeriodoId: p.id,
+      }).catch(e => e)
+      expect(errore).toBeInstanceOf(ContinuitaCambiataError)
+      expect((await owner.fIR.findUnique({ where: { id: f.id } }))?.status).toBe('DRAFT')
+      expect(await periodoDelFir(f.id)).toBeNull()
+      expect(
+        await owner.rentriNumeroVidimato.count({
+          where: { tenantId: tenantA, stato: 'DISPONIBILE' },
+        })
+      ).toBe(1)
+    })
+
+    it('I1: la chiusura concorrente aspetta l emissione in corso (FOR SHARE): il FIR nasce in continuita', async () => {
+      await scorta(tenantA, 1)
+      const p = await periodi.apri(tenantA, { apertoDa: userA, motivo: 'x', statoEnte: STATO })
+      const f = await bozza(tenantA, userA)
+      let rilascia!: () => void
+      const gate = new Promise<void>(r => (rilascia = r))
+      let dentro!: () => void
+      const dentroPronto = new Promise<void>(r => (dentro = r))
+
+      // L'emissione passa il controllo del periodo (FOR SHARE), poi resta ferma prima di salvare, a transaction aperta.
+      const originale = (firRepo as any).salvaCon.bind(firRepo)
+      const spia = jest
+        .spyOn(firRepo as any, 'salvaCon')
+        .mockImplementation(async (...args: any[]) => {
+          dentro()
+          await gate
+          return originale(...args)
+        })
+      try {
+        const emissione = emetti(tenantA, userA, f, {
+          numIscrSito: SEDE,
+          obbligatorio: true,
+          continuitaPeriodoId: p.id,
+        })
+        await dentroPronto
+        let chiusa = false
+        const chiusura = periodi
+          .chiudi(tenantA, { chiusoDa: userA, motivo: null })
+          .then(r => ((chiusa = true), r))
+        await new Promise(r => setTimeout(r, 1500))
+        expect(chiusa).toBe(false) // la chiusura aspetta l'emissione in corso
+        rilascia()
+        await emissione
+        const chiuso = await chiusura
+        expect(chiuso.chiusoIl).toBeInstanceOf(Date)
+        expect(await periodoDelFir(f.id)).toBe(p.id) // nato in continuita', non digitale
+      } finally {
+        rilascia()
+        spia.mockRestore()
+      }
     })
 
     it('il periodo di un altra azienda non si scrive: emissione annullata, il numero resta disponibile', async () => {

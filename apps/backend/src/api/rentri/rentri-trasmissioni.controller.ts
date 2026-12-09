@@ -246,6 +246,7 @@ export class RentriTrasmissioniController {
 
   /** Annulla una trasmissione presso l'ente. NON e' reversibile. */
   @Delete('trasmissioni/:id')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Annulla una trasmissione dei dati presso l’ente (non reversibile)',
   })

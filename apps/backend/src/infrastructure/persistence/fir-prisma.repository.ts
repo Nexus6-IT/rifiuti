@@ -64,6 +64,7 @@ import type {
 import { PrismaService } from './prisma.service'
 import { consumaProssimoDisponibileCon } from './rentri-scorta.repository'
 import { scortaRentriVuota } from '../../domain/rentri/scorta-rentri-vuota'
+import { ContinuitaCambiataError } from '../../application/rentri/continuita/continuita-errori'
 import { PrismaSistemaService } from './prisma-sistema.service'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 
@@ -783,6 +784,19 @@ export class FIRPrismaRepository
           FROM firs
           WHERE tenant_id = ${tenantId}::uuid AND fir_number LIKE ${'FIR-' + anno + '-%'}`
         const numero = formattaNumeroFir(anno, (max_num ?? 0) + 1)
+
+        // Continuita' RENTRI (K6): il periodo deciso fuori dalla transaction deve essere ANCORA aperto, e FOR SHARE
+        // fa aspettare la chiusura (UPDATE, FOR NO KEY UPDATE) fino al commit di questa emissione: il FIR o nasce
+        // in continuita' o, se la chiusura ha vinto, l'emissione si ripete come digitale senza periodo. Prima del
+        // consumo e di `applicaEmissione`: un tentativo respinto non muta nulla.
+        if (opzioni?.numeroVidimato?.continuitaPeriodoId) {
+          const aperto = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id::text AS id FROM rentri_continuita_periodi
+            WHERE id = ${opzioni.numeroVidimato.continuitaPeriodoId}::uuid
+              AND tenant_id = ${tenantId}::uuid AND chiuso_il IS NULL
+            FOR SHARE`
+          if (aperto.length === 0) throw new ContinuitaCambiataError()
+        }
 
         // Numero dell'ente (scorta vidimata): consumato nella stessa transaction, DOPO i controlli
         // di stato (una corsa persa non consuma nulla) e PRIMA di applicare l'emissione. Se la

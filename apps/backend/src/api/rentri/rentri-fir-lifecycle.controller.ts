@@ -459,6 +459,7 @@ export class RentriFirLifecycleController {
    * fallimento a metà propaga come errore esplicito, mai in silenzio.
    */
   @Delete(':id/allegati/:allegatoId')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Rimuovi un allegato dal formulario',
     description:

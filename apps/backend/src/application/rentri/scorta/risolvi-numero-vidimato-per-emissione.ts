@@ -4,6 +4,7 @@ import { ModuliAttiviService } from '../../admin/moduli-attivi.service'
 import { RentriModalitaLegameService } from '../../../infrastructure/rentri/rentri-modalita-legame.service'
 import { RentriUnitaLocaleService } from '../../../infrastructure/rentri/rentri-unita-locale.service'
 import { ContinuitaAttivaService } from '../continuita/continuita-attiva.service'
+import { NumeroVidimatoNonOttenibileInContinuitaError } from '../continuita/continuita-errori'
 import {
   consumoObbligatorio,
   RichiestaNumeroVidimato,
@@ -49,13 +50,45 @@ export class RisolviNumeroVidimatoPerEmissione extends SorgenteNumeroVidimato {
    * errore): niente da promettere, quindi `null`.
    */
   async perTenant(tenantId: string): Promise<RichiestaNumeroVidimato | null> {
-    const richiesta = await this.risolvi(tenantId)
-    return richiesta && consumoObbligatorio(richiesta) ? richiesta : null
+    try {
+      const richiesta = await this.risolvi(tenantId)
+      return richiesta && consumoObbligatorio(richiesta) ? richiesta : null
+    } catch (errore) {
+      // Avviso preventivo: in continuita' senza sede non c'e' nulla da promettere, l'emissione dara' l'errore.
+      if (errore instanceof NumeroVidimatoNonOttenibileInContinuitaError) return null
+      throw errore
+    }
+  }
+
+  continuitaCambiata(tenantId: string): void {
+    this.continuita?.invalida(tenantId)
   }
 
   private async risolvi(tenantId: string): Promise<RichiestaNumeroVidimato | null> {
     const attivi = await this.moduli.moduliAttivi(tenantId)
     if (!attivi.includes('rentri')) return null
+
+    // Continuita' (K6, §4.1): letta PRIMA del certificato. Con un periodo aperto il numero si consuma dalla scorta
+    // locale (obbligatorio, come in MANUALE) e il certificato non serve; senza sede principale l'emissione non puo'
+    // nascere (mai un FIR senza numero e senza periodo).
+    const periodo = await this.continuita?.perTenant(tenantId)
+    if (periodo) {
+      const sedeContinuita = await this.unitaLocale.getPrincipale(tenantId)
+      if (!sedeContinuita?.numIscrSito) {
+        throw new NumeroVidimatoNonOttenibileInContinuitaError(
+          "In continuità l'emissione consuma un numero vidimato della sede principale, ma l'azienda non ha una " +
+            'sede principale con numero di iscrizione al sito: configurala prima di emettere.'
+        )
+      }
+      return {
+        numIscrSito: sedeContinuita.numIscrSito,
+        ...(sedeContinuita.codiceBloccoPredefinito
+          ? { codiceBlocco: sedeContinuita.codiceBloccoPredefinito }
+          : {}),
+        obbligatorio: true,
+        continuitaPeriodoId: periodo.id,
+      }
+    }
 
     const { modalitaLegame, certificatoConfigurato } =
       await this.modalitaLegame.getForTenant(tenantId)
@@ -67,18 +100,10 @@ export class RisolviNumeroVidimatoPerEmissione extends SorgenteNumeroVidimato {
     const sede = await this.unitaLocale.getPrincipale(tenantId)
     if (!sede?.numIscrSito) return null
 
-    // Piano §4.1/§4.2: in continuita' l'emissione consuma un numero della scorta come in AUTOMATICA, e a scorta
-    // vuota non emette. Problemi della sola azienda (certificato) restano fuori: ritornano `null` qui sopra (Q4).
-    const periodo = await this.continuita?.perTenant(tenantId)
-
     return {
       numIscrSito: sede.numIscrSito,
       ...(sede.codiceBloccoPredefinito ? { codiceBlocco: sede.codiceBloccoPredefinito } : {}),
-      ...(periodo
-        ? { obbligatorio: true, continuitaPeriodoId: periodo.id }
-        : manuale
-          ? { obbligatorio: false }
-          : {}),
+      ...(manuale ? { obbligatorio: false } : {}),
     }
   }
 }

@@ -6,8 +6,9 @@ export class MotivoContinuitaDto {
   @ApiPropertyOptional({
     maxLength: 500,
     description:
-      "Motivo del cambio. All'attivazione e obbligatorio se il RENTRI non risulta non disponibile " +
-      "(es. comunicazione ufficiale di un disservizio dell'ente); alla chiusura e facoltativo.",
+      "Motivo del cambio. All'attivazione e facoltativo solo se FORMULARI o CA_RENTRI risultano non " +
+      'disponibili secondo WasteFlow; altrimenti e obbligatorio (es. comunicazione ufficiale di un ' +
+      "disservizio dell'ente). Alla chiusura e facoltativo.",
   })
   @IsOptional()
   @IsString()
