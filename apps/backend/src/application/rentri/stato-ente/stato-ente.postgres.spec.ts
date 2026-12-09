@@ -226,6 +226,37 @@ describe('Stato ente RENTRI — Postgres reale', () => {
       ).toBe(prima + 1)
     })
 
+    it('ultimiEventi: ordine decrescente, filtro per servizio e limite', async () => {
+      await portaA('ANAGRAFICHE', 'OPERATIVO')
+      const t1 = istante()
+      const a = await repo.inserisci({
+        servizio: 'ANAGRAFICHE',
+        statoDa: 'OPERATIVO',
+        statoA: 'LENTO',
+        fonte: 'SONDA',
+        riepilogo: {},
+        createdAt: t1,
+      })
+      const b = await repo.inserisci({
+        servizio: 'ANAGRAFICHE',
+        statoDa: 'LENTO',
+        statoA: 'OPERATIVO',
+        fonte: 'PASSIVO',
+        riepilogo: {},
+        createdAt: istante(),
+      })
+      const due = await repo.ultimiEventi('ANAGRAFICHE', 2)
+      expect(due.map(e => e.id)).toEqual([b!.id, a!.id])
+      expect(due.every(e => e.servizio === 'ANAGRAFICHE')).toBe(true)
+      const tutti = await repo.ultimiEventi(undefined, 200)
+      expect(tutti.length).toBeGreaterThanOrEqual(2)
+      for (let i = 1; i < tutti.length; i++) {
+        expect(tutti[i - 1].createdAt.getTime()).toBeGreaterThanOrEqual(
+          tutti[i].createdAt.getTime()
+        )
+      }
+    })
+
     it('statoDa diverso dall ultimo stato noto: non inserisce', async () => {
       await portaA('VIDIMAZIONE_FORMULARI', 'OPERATIVO')
       const e = await repo.inserisci({
