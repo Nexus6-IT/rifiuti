@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto'
 import {
   FirBloccatoAllInvioError,
   verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
 } from '../../domain/fir/guardia-invio-rentri'
 import { LoggerService } from '../../core/logger/logger.service'
 import { DomainEventsService } from '../../core/domain-events.service'
@@ -144,6 +145,7 @@ export class SyncFIRToRENTRIUseCase {
       // Fase 3 (D4): un FIR importato e' bloccato all'invio fino alla riconciliazione, PRIMA di
       // ogni altra decisione (anche del ramo `eraSyncing` e della ripresa di una transazione).
       verificaFirNonBloccato(fir)
+      verificaFirNonCartaceoContinuita(fir)
 
       // Un SYNCING non passa canSyncToRENTRI ma può essere uno stallo da
       // riprendere: lo decide la prenotazione, sulla soglia. Resta quello della

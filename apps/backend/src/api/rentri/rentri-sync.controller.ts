@@ -33,7 +33,10 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { RENTRISyncQueue } from '../../infrastructure/queue/rentri-sync.queue'
 import { RENTRISyncLogRepository } from '../../infrastructure/persistence/rentri-sync-log.repository'
 import { FIRPrismaRepository } from '../../infrastructure/persistence/fir-prisma.repository'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { traduciErroreRentri } from '../../application/rentri/rentri-error-presentation'
 import {
   SyncFIRRequestDto,
@@ -188,7 +191,11 @@ export class RENTRISyncController {
     // (anche della riapertura di sotto), cosi' nessun job parte per un FIR bloccato. Un FIR
     // inesistente o di un'altra azienda non cambia comportamento (lo decide il job).
     const firDaInviare = await this.firRepository.findById(firId)
-    if (firDaInviare && firDaInviare.tenantId === tenantId) verificaFirNonBloccato(firDaInviare)
+    if (firDaInviare && firDaInviare.tenantId === tenantId) {
+      verificaFirNonBloccato(firDaInviare)
+      // K6b: un FIR emesso in continuita' e' cartaceo per sempre, anche a periodo chiuso.
+      verificaFirNonCartaceoContinuita(firDaInviare)
+    }
 
     if (dto.confermaNuovaTrasmissione === true) {
       if (!RUOLI_NUOVA_TRASMISSIONE.includes(ruolo)) {

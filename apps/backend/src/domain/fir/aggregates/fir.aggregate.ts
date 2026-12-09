@@ -571,6 +571,12 @@ export class FIR extends AggregateRoot {
   private _bloccatoInvio = false
   private _motivoBloccoInvio: string | null = null
 
+  /**
+   * K6b: periodo di continuita' RENTRI in cui il FIR e' stato emesso (sola lettura, lo scrive l'emissione). Un FIR
+   * emesso in continuita' resta cartaceo per sempre: mai un formulario digitale presso l'ente.
+   */
+  private _continuitaPeriodoId: string | null = null
+
   /** Dati di viaggio in sola lettura (FIR in viaggio, P2): valorizzati da `toDomain` o dal caso d'uso di creazione. */
   private _datiViaggio: DatiViaggioFIR | null = null
 
@@ -942,7 +948,10 @@ export class FIR extends AggregateRoot {
    */
   canSyncToRENTRI(): boolean {
     return (
-      !this._bloccatoInvio && this.emessoENonGiaLegatoARentri() && this._rentriSyncStatus.canRetry()
+      !this._bloccatoInvio &&
+      !this._continuitaPeriodoId &&
+      this.emessoENonGiaLegatoARentri() &&
+      this._rentriSyncStatus.canRetry()
     )
   }
 
@@ -970,6 +979,7 @@ export class FIR extends AggregateRoot {
     const ripresaDaStallo = this._rentriSyncStatus.getStatus() === 'SYNCING'
     if (
       this._bloccatoInvio ||
+      this._continuitaPeriodoId ||
       !this.emessoENonGiaLegatoARentri() ||
       !(ripresaDaStallo || this._rentriSyncStatus.canRetry())
     ) {
@@ -1553,6 +1563,11 @@ export class FIR extends AggregateRoot {
   /** Fase 3: il FIR e' bloccato all'invio a RENTRI (importato, in attesa di riconciliazione). */
   get bloccatoInvio(): boolean {
     return this._bloccatoInvio
+  }
+
+  /** K6b: periodo di continuita' in cui e' nato il FIR (cartaceo per sempre), o null. */
+  get continuitaPeriodoId(): string | null {
+    return this._continuitaPeriodoId
   }
 
   get motivoBloccoInvio(): string | null {

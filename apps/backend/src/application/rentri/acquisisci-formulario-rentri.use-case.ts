@@ -1,5 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { LoggerService } from '../../core/logger/logger.service'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FIR, RentriOrigineLegame } from '../../domain/fir/aggregates/fir.aggregate'
@@ -141,6 +144,7 @@ export class AcquisisciFormularioRENTRIUseCase {
       // riconciliazione: bloccato. Il ramo NUOVO crea un FIR che nasce legato e NON e' un import
       // (nessun `import_source`, `bloccatoInvio` falso): non passa da qui.
       verificaFirNonBloccato(firTarget)
+      verificaFirNonCartaceoContinuita(firTarget)
       if (firTarget.rentriNumeroFir) {
         throw DomainException.businessRuleViolation(
           'FIR_GIA_LEGATO',

@@ -108,6 +108,10 @@ export class TriggerBatchSyncUseCase {
       return 'FIR importato: invio a RENTRI bloccato fino alla riconciliazione'
     }
 
+    if (fir.continuitaPeriodoId) {
+      return 'FIR emesso in continuità RENTRI: cartaceo, non si trasmette in digitale'
+    }
+
     const statoEmesso =
       fir.stato === FIRStato.EMESSO ||
       fir.stato === FIRStato.IN_TRANSITO ||

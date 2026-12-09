@@ -357,6 +357,8 @@ export class FIRPrismaRepository
       FROM firs
       WHERE tenant_id::text = ANY(${[...tenantAmmessi]}::text[])
         AND NOT bloccato_invio
+        -- K6b: un FIR emesso in continuita' e' cartaceo per sempre, mai riaccodato ne' nel LIMIT del lotto.
+        AND continuita_periodo_id IS NULL
         -- FIR in viaggio P7: il figlio di un trasbordo parziale lo trasmette solo l'operazione del trasbordo
         -- («Riprova»), in sequenza con la dichiarazione sull'origine: il recupero automatico lo salta.
         AND rentri_trasbordo_origine_fir_id IS NULL
@@ -1373,6 +1375,8 @@ export class FIRPrismaRepository
       // Fase 3: blocco all'invio a RENTRI (sola lettura, lo scrive solo l'import).
       _bloccatoInvio: record.bloccatoInvio ?? false,
       _motivoBloccoInvio: record.motivoBloccoInvio ?? null,
+      // K6b: FIR emesso in continuita' RENTRI (sola lettura).
+      _continuitaPeriodoId: record.continuitaPeriodoId ?? null,
     })
     // FIR in viaggio P2: dati di quantita' e trasporto della tratta principale (sola lettura).
     fir.impostaDatiViaggio({

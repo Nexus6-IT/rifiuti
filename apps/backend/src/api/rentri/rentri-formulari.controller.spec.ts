@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing'
-import { INestApplication, ExecutionContext } from '@nestjs/common'
+import { INestApplication, ExecutionContext, ConflictException } from '@nestjs/common'
+import { FirCartaceoContinuitaError } from '../../domain/fir/guardia-invio-rentri'
 import request from 'supertest'
 import { RentriFormulariController } from './rentri-formulari.controller'
 import { CercaFormulariRENTRIUseCase } from '../../application/rentri/cerca-formulari-rentri.use-case'
@@ -135,6 +136,14 @@ describe('RentriFormulariController', () => {
         scelta: { tipo: 'NUOVO' },
         correlationId: undefined,
       })
+    })
+
+    it('K6b I2: aggancio su un FIR cartaceo di continuita: 409 col codice del cartaceo, mai un 400 con l id', async () => {
+      acquisisciUseCase.execute.mockRejectedValue(new FirCartaceoContinuitaError('fir-segreto'))
+      const e: any = await controller.aggancia('TVXYZ1234AB', dtoEsistente, user, req).catch(x => x)
+      expect(e).toBeInstanceOf(ConflictException)
+      expect(e.getResponse()).toMatchObject({ error: 'RENTRI_FIR_CARTACEO_CONTINUITA' })
+      expect(JSON.stringify(e.getResponse())).not.toMatch(/importato|fir-segreto/)
     })
 
     it('aggancia come ESISTENTE passando il firId scelto', async () => {

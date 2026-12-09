@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { FIR, StatoFormulario } from '../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -176,6 +179,7 @@ export class FirmaPartenzaRentriUseCase {
     }
     // Fase 3 (D4): FIR importato = nessuna scrittura verso RENTRI prima della riconciliazione.
     verificaFirNonBloccato(fir)
+    verificaFirNonCartaceoContinuita(fir)
     if (!fir.rentriNumeroFir) {
       throw DomainException.businessRuleViolation(
         'FIR_NON_LEGATO_RENTRI',
@@ -281,6 +285,8 @@ export class FirmaPartenzaRentriUseCase {
       if (!(await this.moduli.moduliAttivi(tenantId)).includes('rentri')) {
         return { stato: 'NON_APPLICABILE' }
       }
+      // K6b: un cartaceo di continuita' non avra' mai un formulario digitale: niente promessa di una firma futura.
+      if (fir.continuitaPeriodoId) return { stato: 'NON_APPLICABILE' }
       if (!fir.rentriNumeroFir) {
         return {
           stato: 'NON_ANCORA_LEGATO',

@@ -432,6 +432,16 @@ describe('FirmaPartenzaRentriUseCase', () => {
     })
   })
 
+  describe('FIR cartaceo di continuita (K6b M3)', () => {
+    it('dopoAzioneLocale: NON_APPLICABILE, mai la promessa «appena sarà registrato»', async () => {
+      const { useCase, completa, fir } = ambiente({ legato: false })
+      Object.assign(fir, { _continuitaPeriodoId: 'periodo-chiuso' })
+      const esito = await useCase.dopoAzioneLocale(comando)
+      expect(esito).toEqual({ stato: 'NON_APPLICABILE' })
+      expect(completa.execute).not.toHaveBeenCalled()
+    })
+  })
+
   describe('FIR non ancora legato con modulo rentri (M1)', () => {
     it('dopoAzioneLocale: NON_ANCORA_LEGATO con il messaggio, nessuna chiamata all ente', async () => {
       const { useCase, getAzioni, completa } = ambiente({ legato: false })

@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common'
 import { LoggerService } from '../../core/logger/logger.service'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -84,6 +87,7 @@ export class CaricaQuartaCopiaUseCase {
     const fir = await this.leggiFir(firId, tenantId)
     await this.verificaModulo(tenantId)
     verificaFirNonBloccato(fir)
+    verificaFirNonCartaceoContinuita(fir)
     const numeroFir = fir.rentriNumeroFir as string
     if (!haEsitoFinale(fir.rentriStatoFormulario)) {
       throw DomainException.businessRuleViolation(

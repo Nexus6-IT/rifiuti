@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { StatoFormulario } from '../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -79,6 +82,7 @@ export class RollbackEResetFirRentriUseCase {
     }
     // Fase 3 (D4): FIR importato = nessuna scrittura verso RENTRI prima della riconciliazione.
     verificaFirNonBloccato(fir)
+    verificaFirNonCartaceoContinuita(fir)
     if (!fir.rentriNumeroFir) {
       throw DomainException.businessRuleViolation(
         'FIR_NON_LEGATO_RENTRI',
