@@ -74,7 +74,22 @@ export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleIni
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.client?.quit().catch(() => undefined)
+    // quit() puo' non restituire una promise (client simulato nei test) e non
+    // deve mai trattenere lo spegnimento: errori ignorati, attesa al massimo 1 s.
+    let timer: NodeJS.Timeout | undefined
+    try {
+      await Promise.race([
+        Promise.resolve(this.client?.quit()),
+        new Promise<void>(risolvi => {
+          timer = setTimeout(risolvi, 1000)
+          timer.unref?.()
+        }),
+      ])
+    } catch {
+      // chiusura best effort
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
   /** Soglie lette a ogni uso; un valore non valido avvisa una volta sola per messaggio. */
