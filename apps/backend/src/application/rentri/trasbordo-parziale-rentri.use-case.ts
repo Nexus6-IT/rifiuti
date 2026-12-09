@@ -608,8 +608,9 @@ export class TrasbordoParzialeRentriUseCase {
     throw DomainException.businessRuleViolation(
       'TRASBORDO_PARZIALE_PARTE_SENZA_REGISTRO',
       `Il formulario non ha il riferimento in anagrafica per: ${mancanti.join(', ')}. ` +
-        "Censisci la ditta nell'anagrafica con il ruolo corrispondente (produttore o destinatario), poi ripeti il " +
-        "trasbordo parziale. Nessun formulario e' stato creato e l'ente non e' stato contattato."
+        "Apri il dettaglio del formulario e usa «Collega all'anagrafica» sulla parte indicata (se la ditta non e' " +
+        'ancora in anagrafica, censiscila prima con il ruolo corrispondente), poi ripeti il trasbordo parziale. ' +
+        "Nessun formulario e' stato creato e l'ente non e' stato contattato."
     )
   }
 

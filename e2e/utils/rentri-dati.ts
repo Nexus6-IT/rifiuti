@@ -38,6 +38,8 @@ export const FIR_PREPARATI = {
   restituzioneCopia: 18,
   /** In firma del trasportatore: la spec avvia la richiesta e la fa scadere dalla fake. */
   firmaScaduta: 19,
+  /** Accettato, l'azienda e' il produttore e il destinatario ha caricato la copia digitale: da confermare. */
+  copiaRicevuta: 20,
 } as const
 
 /**
@@ -61,6 +63,7 @@ export const STATO_INIZIALE_FAKE: Partial<Record<keyof typeof FIR_PREPARATI, str
   pericoloso: 'Accettato',
   restituzioneCopia: 'Accettato',
   firmaScaduta: 'FirmaTrasportatoreIniziale',
+  copiaRicevuta: 'Accettato',
 }
 
 /** Chiavi dei formulari dove l'azienda dell'utente di prova e' il TRASPORTATORE in carico (non solo il produttore). */
@@ -91,6 +94,14 @@ export const FORMULARI_DA_AGGANCIARE = {
   controparteAssente: 'BCDF000102XY',
   esistente: 'BCDF000103XY',
 } as const
+
+/**
+ * Blocco virtuale della scorta del trasbordo parziale: il figlio prende un numero vidimato. Il codice e' fatto di sole
+ * consonanti (come vuole il formato del numero FIR) e non coincide con quelli della pagina dei blocchi.
+ */
+export const BLOCCO_SCORTA = 'VDMBLK'
+/** Quanti numeri vidima `prepara-rentri.ts` in scorta (un trasbordo parziale ne consuma uno). */
+export const NUMERI_IN_SCORTA = 3
 
 /** Codice EER con asterisco: rifiuto pericoloso (FIR da trasmettere a RENTRI). */
 export const CER_PERICOLOSO = '15 01 10*'

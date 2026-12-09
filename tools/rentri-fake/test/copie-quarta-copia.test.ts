@@ -264,3 +264,75 @@ describe('Copia FIR digitale — quarta copia (P10)', () => {
     })
   })
 })
+
+describe('copia digitale caricata da un altro soggetto (canale di controllo, solo e2e)', () => {
+  const SITO_ALTRUI = 'OP9999ZZZ999999-ZZ9999'
+
+  it('semina una copia leggibile dal produttore, ancora da confermare, e poi confermabile', async () => {
+    const app = creaApp()
+    const seme = await app.inject({
+      method: 'POST',
+      url: '/__controllo/copie/digitale',
+      payload: {
+        numero_fir: NUMERO_FIR,
+        produttore_cf: CF_PRODUTTORE,
+        trasportatori_cf: [CF_TRASPORTATORE],
+      },
+    })
+    expect(seme.statusCode).toBe(201)
+    const id = seme.json().identificativo
+    expect(typeof id).toBe('string')
+
+    const elenco = await app.inject({
+      method: 'GET',
+      url: `/formulari/v1.0/copia-digitale/conferma/${CF_PRODUTTORE}?confermate=false`,
+      headers: await intestazioni(),
+    })
+    expect(elenco.statusCode).toBe(200)
+    expect(elenco.json()).toHaveLength(1)
+    expect(elenco.json()[0]).toMatchObject({ identificativo: id, numero_fir: NUMERO_FIR })
+    expect(elenco.json()[0].produttore.data_conferma).toBeNull()
+
+    const conferma = await app.inject({
+      method: 'PUT',
+      url: `/formulari/v1.0/copia-digitale/conferma/${SITO_ALTRUI}/${id}?ruolo=Produttore`,
+      headers: await intestazioni(),
+    })
+    expect(conferma.statusCode).toBeLessThan(300)
+    const dopo = await app.inject({
+      method: 'GET',
+      url: `/formulari/v1.0/copia-digitale/conferma/${CF_PRODUTTORE}/${id}`,
+      headers: await intestazioni(),
+    })
+    expect(dopo.json().produttore.data_conferma).not.toBeNull()
+    await app.close()
+  })
+
+  it('senza numero_fir o produttore_cf risponde 400 e non semina nulla', async () => {
+    const app = creaApp()
+    const r = await app.inject({
+      method: 'POST',
+      url: '/__controllo/copie/digitale',
+      payload: { numero_fir: NUMERO_FIR },
+    })
+    expect(r.statusCode).toBe(400)
+    await app.close()
+  })
+
+  it('azzera cancella anche le copie digitali seminate', async () => {
+    const app = creaApp()
+    await app.inject({
+      method: 'POST',
+      url: '/__controllo/copie/digitale',
+      payload: { numero_fir: NUMERO_FIR, produttore_cf: CF_PRODUTTORE },
+    })
+    await app.inject({ method: 'POST', url: '/__controllo/copie/azzera' })
+    const elenco = await app.inject({
+      method: 'GET',
+      url: `/formulari/v1.0/copia-digitale/conferma/${CF_PRODUTTORE}`,
+      headers: await intestazioni(),
+    })
+    expect(elenco.json()).toEqual([])
+    await app.close()
+  })
+})

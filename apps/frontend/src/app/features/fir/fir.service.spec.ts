@@ -243,6 +243,31 @@ describe('FirService', () => {
     })
   })
 
+  describe('collegamento di una parte all anagrafica', () => {
+    it('candidatiParteFir: GET /fir/:id/parti/:ruolo/candidati', () => {
+      let esito: unknown
+      service.candidatiParteFir('fir-1', 'PRODUTTORE').subscribe(r => (esito = r))
+      const req = httpMock.expectOne(`${FIR_API_URL}/fir-1/parti/PRODUTTORE/candidati`)
+      expect(req.request.method).toBe('GET')
+      req.flush({
+        candidati: [{ id: 'a1', ragioneSociale: 'Rossi', partitaIva: '123', codiceFiscale: null }],
+      })
+      expect(esito).toEqual([
+        { id: 'a1', ragioneSociale: 'Rossi', partitaIva: '123', codiceFiscale: null },
+      ])
+    })
+
+    it('collegaParteFir: POST /fir/:id/collega-parte con ruolo e anagrafica, risponde col FIR', () => {
+      let esito: FIR | undefined
+      service.collegaParteFir('fir-1', 'DESTINATARIO', 'a1').subscribe(r => (esito = r))
+      const req = httpMock.expectOne(`${FIR_API_URL}/fir-1/collega-parte`)
+      expect(req.request.method).toBe('POST')
+      expect(req.request.body).toEqual({ ruolo: 'DESTINATARIO', registroId: 'a1' })
+      req.flush(mockFIR)
+      expect(esito).toEqual(mockFIR)
+    })
+  })
+
   describe('modificaFIR', () => {
     it('invia un PUT su /fir/:id con tutti i campi e la versione letta', () => {
       const dto = {

@@ -460,6 +460,8 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         })
         expect((errore as Error).message).toContain(parteMancante)
         expect((errore as Error).message).toContain('anagrafica')
+        // L'azione vera: il dettaglio del FIR collega la parte, senza ricreare nulla.
+        expect((errore as Error).message).toContain("«Collega all'anagrafica»")
         expect(a.getAzioni.execute).not.toHaveBeenCalled()
         await nessunaScrittura(a)
       }

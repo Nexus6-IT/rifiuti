@@ -1,11 +1,23 @@
 import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs'
+import { map } from 'rxjs/operators'
 import { FIR, PaginatedFIRResponse, FIRStato } from '../../shared/models/fir.model'
 import { environment } from '../../../environments/environment'
 
 /** Esattamente uno: il peso verificato a mano oppure l'accesso di pesa da cui prenderlo. */
 export type DatiConsegnaFIR = { pesoEffettivo: number } | { accessoId: string }
+
+/** Parte di un FIR collegabile alla anagrafica (G9). */
+export type RuoloParteFir = 'PRODUTTORE' | 'TRASPORTATORE' | 'DESTINATARIO'
+
+/** Riga di anagrafica con gli stessi identificativi fiscali della parte nel FIR. */
+export interface CandidatoParteFir {
+  id: string
+  ragioneSociale: string
+  partitaIva: string | null
+  codiceFiscale: string | null
+}
 
 export type TipoTratta = 'TERRESTRE' | 'FERROVIARIA' | 'MARITTIMA'
 
@@ -154,6 +166,24 @@ export class FirService {
    */
   annullaFIR(id: string, motivo: string): Observable<FIR> {
     return this.http.post<FIR>(`${this.API_URL}/${id}/annulla`, { motivo })
+  }
+
+  /**
+   * Anagrafiche del ruolo con la stessa partita IVA o lo stesso codice fiscale della parte nel FIR.
+   * Il backend risponde 409 se la parte e' gia' collegata o il FIR e' una bozza o annullato.
+   */
+  candidatiParteFir(id: string, ruolo: RuoloParteFir): Observable<CandidatoParteFir[]> {
+    return this.http
+      .get<{ candidati: CandidatoParteFir[] }>(`${this.API_URL}/${id}/parti/${ruolo}/candidati`)
+      .pipe(map(r => r.candidati))
+  }
+
+  /**
+   * Collega una parte del FIR a una riga di anagrafica. Imposta SOLO il riferimento: lo snapshot
+   * firmato del FIR non cambia. Risponde col FIR aggiornato.
+   */
+  collegaParteFir(id: string, ruolo: RuoloParteFir, registroId: string): Observable<FIR> {
+    return this.http.post<FIR>(`${this.API_URL}/${id}/collega-parte`, { ruolo, registroId })
   }
 
   /**

@@ -100,12 +100,30 @@ function generaCheckSum(): string {
   return randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase()
 }
 
+/**
+ * Checksum per la vidimazione automatica: 2 consonanti, cosi' il `numero_fir` (codice del blocco + progressivo +
+ * checksum) rispetta il formato del contratto e il backend lo accetta. Quello di `generaCheckSum` (4 alfanumerici) no.
+ */
+function generaCheckSumConsonanti(): string {
+  const consonanti = 'BCDFGHJKLMNPQRSTVWXYZ'
+  const byte = randomUUID().replace(/-/g, '')
+  const lettera = (i: number): string =>
+    consonanti[parseInt(byte.slice(i * 2, i * 2 + 2), 16) % consonanti.length]
+  return lettera(0) + lettera(1)
+}
+
 export class Vidimazione {
+  /**
+   * Canale di controllo (solo e2e, spento di default): ogni vidimazione si conclude da sola con esito positivo,
+   * come l'ente che risponde subito. Senza, la transazione resta «in elaborazione» finche' un test non la completa.
+   */
+  completamentoAutomatico = false
   private blocchi = new Map<string, BloccoRegistrato>()
   private firPerBlocco = new Map<string, FirVidimato[]>()
   private transazioni = new Map<string, TransazioneVidimazione>()
 
   azzera(): void {
+    this.completamentoAutomatico = false
     this.blocchi.clear()
     this.firPerBlocco.clear()
     this.transazioni.clear()
@@ -156,6 +174,12 @@ export class Vidimazione {
   creaTransazioneVidimazione(codiceBlocco: string): string {
     const id = randomUUID()
     this.transazioni.set(id, { id, codiceBlocco, stato: 'in_elaborazione' })
+    if (this.completamentoAutomatico) {
+      this.completaTransazione(id, {
+        errore: false,
+        esito: { checkSum: generaCheckSumConsonanti() },
+      })
+    }
     return id
   }
 
