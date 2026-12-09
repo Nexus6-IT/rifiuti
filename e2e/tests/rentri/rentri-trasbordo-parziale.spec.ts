@@ -13,14 +13,12 @@ import { FirDetailPage } from '../../pages/fir-detail.page'
  *
  * Premessa: un FIR legato a RENTRI in viaggio per cui l'ente propone `TrasbordoParziale`, il cui trasportatore e'
  * l'azienda dell'utente di test, con modalita' automatica/ibrida, certificato, una scorta vidimata e almeno un
- * trasportatore in anagrafica. Se manca una di queste condizioni il backend risponde 409 (nessuna scrittura, nessun
- * figlio) e lo scenario va in `skip`. La ricerca del FIR avviene via API e lo scenario va in `skip` a runtime se
- * non ce n'e' uno: mai un dato inventato. Va in `skip` anche senza E2E_OPERATOR_USER/PASS. Scritture reali
- * sull'ente: mai contro produzione.
+ * trasportatore in anagrafica. Tutto lo prepara `prepara-rentri.ts` (compresa la vidimazione di tre numeri sulla fake):
+ * se manca una condizione il backend risponde 409 e la spec FALLISCE, non va in `skip`. Va in `skip` solo senza
+ * E2E_OPERATOR_USER/PASS. Scritture reali sull'ente: mai contro produzione.
  *
  * NB: questa spec non gira nel job e2e della CI (l'intera cartella `tests/rentri` e' esclusa perche' la fake
  * non e' avviata li'); la copertura del percorso in CI la da l'oracolo `rentri-p7-trasbordo-parziale.oracolo.spec.ts`.
- * SCRITTA E NON ESEGUITA.
  */
 
 interface FirSommario {
@@ -77,12 +75,15 @@ test.describe('RENTRI — trasbordo parziale del FIR in viaggio (come trasportat
   }) => {
     await loginAndSaveState(page, context, 'operator')
     const fir = await trovaFir(page, true, 'trasbordoParziale')
-    test.skip(
-      !fir,
-      "Nessun FIR legato a RENTRI in viaggio per cui l'ente proponga il trasbordo parziale."
-    )
+    expect(
+      fir,
+      "Il formulario del trasbordo parziale non e preparato o l'ente non lo propone"
+    ).not.toBeNull()
     const quantita = fir!.rifiuto?.quantita ?? 0
-    test.skip(quantita < 2, 'Serve un FIR con almeno 2 unita di rifiuto da dividere.')
+    expect(
+      quantita,
+      'Serve un FIR con almeno 2 unita di rifiuto da dividere'
+    ).toBeGreaterThanOrEqual(2)
 
     const detail = new FirDetailPage(page)
     await detail.goto(fir!.id)
@@ -103,8 +104,10 @@ test.describe('RENTRI — trasbordo parziale del FIR in viaggio (come trasportat
       .first()
       .waitFor({ state: 'visible', timeout: 10_000 })
       .catch(() => undefined)
-    const nOpzioni = await opzioni.count()
-    test.skip(nOpzioni === 0, 'Nessun trasportatore in anagrafica per questa azienda.')
+    expect(
+      await opzioni.count(),
+      'Nessun trasportatore in anagrafica per questa azienda'
+    ).toBeGreaterThan(0)
     // Il nuovo trasportatore e' un'altra ditta (non l'azienda stessa, che ha gia' in carico il rifiuto).
     await scegliVoceDropdown(detail.parzialeTrasportatore, 'Trasportatore RENTRI E2E', {
       giaAperto: true,
@@ -116,16 +119,13 @@ test.describe('RENTRI — trasbordo parziale del FIR in viaggio (come trasportat
     await attendiAbilitato(detail.parzialeConferma)
     await detail.parzialeConferma.click()
 
-    // Se mancano scorta, certificato o modalita' il figlio non nasce e il dialog lo dice (409, nessuna scrittura):
-    // lo scenario non e' applicabile. Un solo localizzatore (`or`), non due `waitFor` in gara.
+    // La scorta la prepara `prepara-rentri.ts`: se il figlio non nasce (409, nessuna scrittura) la spec fallisce col
+    // messaggio del dialog, non va in skip. Un solo localizzatore (`or`), non due `waitFor` in gara.
     await expect(detail.parzialeLegami.or(detail.parzialeErrore)).toBeVisible({ timeout: 45_000 })
     if (await detail.parzialeErrore.isVisible()) {
-      const messaggio = (await detail.parzialeErrore.textContent()) ?? ''
-      test.skip(
-        /numero vidimato|scorta|non compare fra i trasportatori|non consente ora/i.test(messaggio),
-        `Scenario non applicabile a questo FIR: ${messaggio}`
+      throw new Error(
+        `Trasbordo parziale rifiutato: ${(await detail.parzialeErrore.textContent()) ?? ''}`
       )
-      throw new Error(`Trasbordo parziale rifiutato: ${messaggio}`)
     }
 
     // Il dettaglio mostra il figlio legato all'origine (dichiarato, oppure da portare a termine con «Riprova»).

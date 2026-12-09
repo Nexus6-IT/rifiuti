@@ -27,7 +27,9 @@ import {
   AZIENDA_TRASPORTATORE,
   CER_PERICOLOSO,
   FIR_PREPARATI,
+  BLOCCO_SCORTA,
   FORMULARI_DA_AGGANCIARE,
+  NUMERI_IN_SCORTA,
   QUANTI_FORMULARI,
   STATO_INIZIALE_FAKE,
   numeroFirPreparato as numeroFir,
@@ -60,7 +62,7 @@ function fallisci(passo: string, stato: number, corpo: string): never {
 }
 
 async function chiama(
-  metodo: 'GET' | 'POST' | 'PUT',
+  metodo: 'GET' | 'POST' | 'PUT' | 'PATCH',
   url: string,
   opzioni: { token?: string; corpo?: unknown } = {}
 ): Promise<{ stato: number; testo: string; json: unknown }> {
@@ -175,6 +177,63 @@ async function main(): Promise<void> {
         },
       })
       if (blocco.stato !== 200) fallisci('fake: blocco', blocco.stato, blocco.testo)
+    }
+
+    // 3c bis. Modalita' di legame IBRIDA: senza (default MANUALE) nessun FIR porta un numero vidimato e il trasbordo
+    // parziale, che crea un formulario figlio con un numero della scorta, risponde 409 prima di scrivere. Serve il
+    // certificato, configurato qui sopra.
+    const modalita = await chiama('PATCH', `${api}/rentri/modalita-legame`, {
+      token,
+      corpo: { modalitaLegame: 'IBRIDA' },
+    })
+    if (modalita.stato !== 200)
+      fallisci('PATCH /rentri/modalita-legame', modalita.stato, modalita.testo)
+
+    // 3d. Scorta vidimata: il trasbordo parziale crea un formulario figlio che prende un numero dalla scorta (senza,
+    // il backend risponde 409 prima di scrivere). Il blocco ha un codice di sole consonanti, cosi' il numero risultante
+    // ha il formato del contratto. La vidimazione e' asincrona: la fake la conclude da sola per il tempo del lotto.
+    const blocco = await chiama('POST', `${fake}/__controllo/vidimazione/blocco`, {
+      corpo: {
+        codice_blocco: BLOCCO_SCORTA,
+        identificativo_soggetto: CF_AZIENDA,
+        num_iscr_sito: NUM_ISCR_SITO,
+        descrizione: 'Blocco della scorta di prova',
+      },
+    })
+    if (blocco.stato !== 200) fallisci('fake: blocco della scorta', blocco.stato, blocco.testo)
+    const disponibili = async (): Promise<number> => {
+      const scorta = await chiama('GET', `${api}/rentri/scorta`, { token })
+      if (scorta.stato !== 200) fallisci('GET /rentri/scorta', scorta.stato, scorta.testo)
+      return (scorta.json as { totaleDisponibili?: number }).totaleDisponibili ?? 0
+    }
+    if ((await disponibili()) < NUMERI_IN_SCORTA) {
+      const acceso = await chiama(
+        'POST',
+        `${fake}/__controllo/vidimazione/completamento-automatico`,
+        {
+          corpo: { attivo: true },
+        }
+      )
+      if (acceso.stato !== 200) fallisci('fake: vidimazione automatica', acceso.stato, acceso.testo)
+      try {
+        const vidima = await chiama('POST', `${api}/rentri/scorta/vidima`, {
+          token,
+          corpo: { codiceBlocco: BLOCCO_SCORTA, quantita: NUMERI_IN_SCORTA },
+        })
+        if (vidima.stato !== 202) fallisci('POST /rentri/scorta/vidima', vidima.stato, vidima.testo)
+        // Il backend vidima in background e risponde subito 202: si attende che i numeri entrino in scorta.
+        const scadenza = Date.now() + 90_000
+        while ((await disponibili()) < NUMERI_IN_SCORTA) {
+          if (Date.now() > scadenza) {
+            throw new Error(`prepara-rentri: la scorta non ha raggiunto ${NUMERI_IN_SCORTA} numeri`)
+          }
+          await new Promise(resolve => setTimeout(resolve, 1000))
+        }
+      } finally {
+        await chiama('POST', `${fake}/__controllo/vidimazione/completamento-automatico`, {
+          corpo: { attivo: false },
+        })
+      }
     }
 
     // 4a. Fake: la credenziale di firma dell'azienda esiste ed e' attiva presso l'ente.
@@ -322,7 +381,8 @@ async function main(): Promise<void> {
         token,
         corpo: {
           ...ids,
-          rifiuto: { cerCode, quantita: 100, unitaMisura: 'kg' },
+          // Lo stato fisico serve alla traduzione RENTRI: il formulario figlio di un trasbordo parziale lo eredita dal FIR.
+          rifiuto: { cerCode, quantita: 100, unitaMisura: 'kg', statoFisico: 'Solido' },
           provenienza: 'SPECIALE',
           tipoTrattaPrincipale: 'TERRESTRE',
         },
@@ -370,6 +430,14 @@ async function main(): Promise<void> {
           chiave && AZIENDA_DESTINATARIO.includes(chiave) ? azienda : destinatarioFittizio,
         codiceEer,
       })
+      // La copia digitale e' caricata dal destinatario (un altro soggetto): l'azienda, produttore, la trova da
+      // confermare dopo «Controlla le copie».
+      if (chiave === 'copiaRicevuta') {
+        const copia = await chiama('POST', `${fake}/__controllo/copie/digitale`, {
+          corpo: { numero_fir: NUMERO_FIR, produttore_cf: CF_AZIENDA },
+        })
+        if (copia.stato !== 201) fallisci('fake: copia digitale', copia.stato, copia.testo)
+      }
       // Si aggancia come ESISTENTE a una bozza locale: l'aggancio NUOVO e' provato dai formulari di terzi sotto.
       await agganciaEsistente(
         NUMERO_FIR,
