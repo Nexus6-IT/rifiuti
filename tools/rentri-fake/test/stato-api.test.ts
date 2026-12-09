@@ -1,11 +1,30 @@
 import { creaApp } from '../src/app'
+import { intestazioniAutenticate } from './aiuti/token'
 
-const SERVIZI = ['formulari', 'ca-rentri', 'codifiche', 'anagrafiche', 'dati-registri']
+const SERVIZI = [
+  'formulari',
+  'ca-rentri',
+  'codifiche',
+  'anagrafiche',
+  'dati-registri',
+  'vidimazione-formulari',
+]
 
 describe('GET /status pilotabile (K1)', () => {
-  it.each(SERVIZI)('%s risponde Ok di default', async servizio => {
+  it.each(SERVIZI)('%s senza credenziale risponde 403', async servizio => {
     const app = creaApp()
     const r = await app.inject({ method: 'GET', url: `/${servizio}/v1.0/status` })
+    expect(r.statusCode).toBe(403)
+    await app.close()
+  })
+
+  it.each(SERVIZI)('%s con credenziale risponde Ok di default', async servizio => {
+    const app = creaApp()
+    const r = await app.inject({
+      method: 'GET',
+      url: `/${servizio}/v1.0/status`,
+      headers: await intestazioniAutenticate(),
+    })
     expect(r.statusCode).toBe(200)
     expect(r.json()).toEqual({ status: 'Ok', warnings: [], planned_notices: [] })
     await app.close()
@@ -23,18 +42,26 @@ describe('GET /status pilotabile (K1)', () => {
         planned_notices: ['Manutenzione domenica'],
       },
     })
-    const f = await app.inject({ method: 'GET', url: '/formulari/v1.0/status' })
+    const f = await app.inject({
+      method: 'GET',
+      url: '/formulari/v1.0/status',
+      headers: await intestazioniAutenticate(),
+    })
     expect(f.json()).toEqual({
       status: 'Planned',
       warnings: ['w'],
       planned_notices: ['Manutenzione domenica'],
     })
-    const c = await app.inject({ method: 'GET', url: '/codifiche/v1.0/status' })
+    const c = await app.inject({
+      method: 'GET',
+      url: '/codifiche/v1.0/status',
+      headers: await intestazioniAutenticate(),
+    })
     expect(c.json().status).toBe('Ok')
     await app.close()
   })
 
-  it('senza servizio risponde 400 e azzera ripristina Ok', async () => {
+  it('senza servizio o con servizio sconosciuto risponde 400; azzera ripristina Ok', async () => {
     const app = creaApp()
     expect(
       (await app.inject({ method: 'POST', url: '/__controllo/stato-api', payload: {} })).statusCode
@@ -45,9 +72,12 @@ describe('GET /status pilotabile (K1)', () => {
       payload: { servizio: 'codifiche', status: 'Warning' },
     })
     await app.inject({ method: 'POST', url: '/__controllo/azzera' })
-    expect((await app.inject({ method: 'GET', url: '/codifiche/v1.0/status' })).json().status).toBe(
-      'Ok'
-    )
+    const dopo = await app.inject({
+      method: 'GET',
+      url: '/codifiche/v1.0/status',
+      headers: await intestazioniAutenticate(),
+    })
+    expect(dopo.json().status).toBe('Ok')
     await app.close()
   })
 })

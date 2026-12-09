@@ -45,6 +45,7 @@ describe('/count e /status non sono piu mascherati dal segmento generico', () =>
     const risposta = await app.inject({
       method: 'GET',
       url: '/formulari/v1.0/status',
+      headers: { authorization: `Bearer ${await tokenValido()}` },
     })
 
     expect(risposta.statusCode).toBe(200)

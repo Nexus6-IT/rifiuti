@@ -190,9 +190,10 @@ export function registraRotteAnagrafiche(app: FastifyInstance, archivio: Archivi
     return archivio.elencaSoggettiDelegati().map(soggettoDelegatoAModello)
   })
 
-  // GET /status (anagrafiche.yaml riga 1628): stessa semantica di
-  // codifiche.ts, nessuna autenticazione richiesta nel contratto.
-  app.get(`${PREFISSO}/status`, async () => {
+  // GET /status (anagrafiche.yaml riga 1628): Bearer richiesto (security globale), stessa semantica di
+  // codifiche.ts (nessun `security: []` nel contratto: credenziale rifiutata = 403 come sugli altri percorsi).
+  app.get(`${PREFISSO}/status`, async (richiesta, risposta) => {
+    if (!(await autentica(richiesta, risposta, archivio))) return
     return archivio.statoApi('anagrafiche')
   })
 

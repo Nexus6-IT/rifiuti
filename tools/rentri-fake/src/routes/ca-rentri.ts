@@ -111,8 +111,11 @@ interface CorpoSignHash {
 }
 
 export function registraRotteCaRentri(app: FastifyInstance, archivio: Archivio): void {
-  // GET /status del servizio (senza autenticazione, come gli altri `/status`): stato impostabile, default `Ok`.
-  app.get(`${PREFISSO}/status`, async () => archivio.statoApi('ca-rentri'))
+  // GET /status del servizio (stato impostabile, default `Ok`; Bearer richiesto, 403 se rifiutato).
+  app.get(`${PREFISSO}/status`, async (richiesta, risposta) => {
+    if (!(await autentica(richiesta, risposta, archivio))) return
+    return archivio.statoApi('ca-rentri')
+  })
 
   // GET /credentials/{credentials_id}/status (ca-rentri.yaml:754) — stato di
   // una credenziale REGISTRATA dal canale di controllo (C1: credenziale per

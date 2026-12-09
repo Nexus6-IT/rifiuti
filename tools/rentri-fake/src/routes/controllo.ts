@@ -5,6 +5,16 @@ import { OperazioneRegistro } from '../stato/registri-operatore'
 import { siti } from '../stato/fixture-anagrafiche'
 import { applicaNumeroRichiesto } from '../dominio/esito-creazione'
 
+/** Servizi esposti dalla fake (prefisso del percorso). */
+const SERVIZI_FAKE = [
+  'formulari',
+  'ca-rentri',
+  'codifiche',
+  'anagrafiche',
+  'dati-registri',
+  'vidimazione-formulari',
+]
+
 /**
  * Apparato di prova: prefisso __controllo, inesistente in RENTRI e
  * deliberatamente riconoscibile. Non richiede autenticazione perche' serve
@@ -37,7 +47,31 @@ export function registraRotteControllo(app: FastifyInstance, archivio: Archivio)
         detail: "'tipo' ammette solo 'connessione'.",
       })
     }
+    const intero = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+    const errore =
+      (c.stato !== undefined && !(intero(c.stato) && c.stato >= 100 && c.stato <= 599)) ||
+      (c.volte !== undefined && !(intero(c.volte) && (c.volte >= 1 || c.volte === -1))) ||
+      (c.ritardo_ms !== undefined &&
+        !(
+          typeof c.ritardo_ms === 'number' &&
+          Number.isFinite(c.ritardo_ms) &&
+          c.ritardo_ms >= 0
+        )) ||
+      (c.per_secondi !== undefined &&
+        !(typeof c.per_secondi === 'number' && Number.isFinite(c.per_secondi) && c.per_secondi > 0))
+    if (errore) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "'stato' 100-599, 'volte' >= 1 o -1, 'ritardo_ms' >= 0, 'per_secondi' > 0.",
+      })
+    }
     const servizio = c.servizio?.replace(/^\/+|\/+$/g, '') || undefined
+    if (servizio && !SERVIZI_FAKE.includes(servizio)) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: `'servizio' deve essere uno fra: ${SERVIZI_FAKE.join(', ')}.`,
+      })
+    }
     archivio.impostaGuasto({
       stato: c.stato,
       volte: c.volte ?? (c.per_secondi !== undefined ? -1 : 1),
@@ -54,7 +88,7 @@ export function registraRotteControllo(app: FastifyInstance, archivio: Archivio)
     return { rimosso: true }
   })
 
-  // Stato del `GET /status` di un servizio (`Ok`/`Warning`/`Planned`...). Senza `status` torna `Ok` e vuoto.
+  // Stato del `GET /status` di un servizio (`Ok`/`Warning`/`Planned`...). Senza `status` torna `Ok` e vuoto (non c'e' un DELETE: si ripristina cosi' o con /azzera).
   app.post<{
     Body: { servizio?: string; status?: string; warnings?: string[]; planned_notices?: string[] }
   }>('/__controllo/stato-api', async (richiesta, risposta) => {
@@ -63,6 +97,12 @@ export function registraRotteControllo(app: FastifyInstance, archivio: Archivio)
       return inviaProblemDetails(risposta, 400, {
         title: 'Parametri non validi',
         detail: "'servizio' e' obbligatorio.",
+      })
+    }
+    if (!SERVIZI_FAKE.includes(c.servizio)) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: `'servizio' deve essere uno fra: ${SERVIZI_FAKE.join(', ')}.`,
       })
     }
     archivio.impostaStatoApi(c.servizio, {

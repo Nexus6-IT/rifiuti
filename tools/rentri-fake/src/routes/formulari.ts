@@ -112,9 +112,12 @@ export function registraRotteFormulari(app: FastifyInstance, archivio: Archivio)
   })
 
   // GET /status (formulari.yaml riga 4578, "Verifica dello stato dell'API")
-  // non richiede autenticazione nel contratto: nessun 403 e' documentato
-  // per questa operazione.
-  app.get(`${PREFISSO}/status`, async () => archivio.statoApi('formulari'))
+  // sta sotto la sicurezza globale del contratto (nessun `security: []`):
+  // Bearer richiesto, credenziale rifiutata = 403 come sugli altri percorsi.
+  app.get(`${PREFISSO}/status`, async (richiesta, risposta) => {
+    if (!(await autentica(richiesta, risposta, archivio))) return
+    return archivio.statoApi('formulari')
+  })
 
   // GET /{numero_fir}/stato (formulari.yaml riga 2265, "Consultazione dello
   // stato del formulario"): risposta 200 = InfoFormulario

@@ -153,8 +153,11 @@ interface QueryElencoMovimenti {
 export function registraRotteDatiRegistri(app: FastifyInstance, archivio: Archivio): void {
   const registri = new Registri()
 
-  // GET /status bare: stato impostabile dal canale di controllo (default `Ok`), senza autenticazione.
-  app.get(`${PREFISSO}/status`, async () => archivio.statoApi('dati-registri'))
+  // GET /status bare: stato impostabile dal canale di controllo (default `Ok`); Bearer richiesto come sugli altri percorsi (403 se rifiutato).
+  app.get(`${PREFISSO}/status`, async (richiesta, risposta) => {
+    if (!(await autentica(richiesta, risposta)).ok) return
+    return archivio.statoApi('dati-registri')
+  })
 
   // --- Canale di controllo (v. commento di testata) -----------------------
 

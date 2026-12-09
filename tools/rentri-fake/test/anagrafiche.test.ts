@@ -172,9 +172,15 @@ describe('Rotte anagrafiche', () => {
     await app.close()
   })
 
-  it('/status non richiede autenticazione', async () => {
+  it('/status richiede autenticazione (403 senza credenziale)', async () => {
     const app = creaApp()
-    const risposta = await app.inject({ method: 'GET', url: '/anagrafiche/v1.0/status' })
+    const anonima = await app.inject({ method: 'GET', url: '/anagrafiche/v1.0/status' })
+    expect(anonima.statusCode).toBe(403)
+    const risposta = await app.inject({
+      method: 'GET',
+      url: '/anagrafiche/v1.0/status',
+      headers: await intestazioniAutenticate(),
+    })
 
     expect(risposta.statusCode).toBe(200)
     expect(risposta.json()).toMatchObject({ status: 'Ok' })
