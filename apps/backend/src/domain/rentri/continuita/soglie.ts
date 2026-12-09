@@ -5,7 +5,12 @@
  * una norma ma da una stima prudente, e vanno confermati prima di accendere
  * qualcosa verso il RENTRI reale (L1, L4). Tutte le soglie si leggono
  * dall'ambiente a ogni valutazione; un valore non numerico, vuoto, non
- * finito o fuori intervallo ripiega sul default (con un avviso), mai NaN.
+ * finito, decimale, esadecimale o fuori intervallo ripiega sul default (con un
+ * avviso), mai NaN.
+ *
+ * IMPORTANTE: il dominio non puo' loggare. Chi chiama DEVE passare la callback
+ * `avviso`, altrimenti il ripiego sul default e' silenzioso (K4/K5 passeranno
+ * il Logger).
  */
 export interface Soglie {
   /** Finestra scorrevole del segnale passivo, secondi (default 300). */
@@ -67,8 +72,10 @@ function numero(
 ): number {
   const grezzo = env[nome]
   if (grezzo === undefined || grezzo.trim() === '') return predefinito
-  const n = Number(grezzo.trim())
-  if (!Number.isFinite(n) || n <= 0 || n > massimo) {
+  const testo = grezzo.trim()
+  // Solo interi decimali: niente "2.5", "0x10", "1e3".
+  const n = /^[0-9]+$/.test(testo) ? Number(testo) : Number.NaN
+  if (!Number.isSafeInteger(n) || n <= 0 || n > massimo) {
     avviso?.(`${nome}="${grezzo}" non valido: uso il default ${predefinito}`)
     return predefinito
   }

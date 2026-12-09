@@ -79,13 +79,13 @@ export function valutaStatoEnte(
   const quotaIndisp = finestra.totale > 0 ? finestra.indisponibili / finestra.totale : 0
   const quotaLenti = finestra.totale > 0 ? finestra.lenti / finestra.totale : 0
 
-  // Passivo: serve campione sufficiente e almeno 2 aziende; con una sola azienda
-  // vale solo se la sonda conferma (almeno un fallimento).
+  // Passivo: serve campione sufficiente e almeno `aziendeMin` aziende distinte.
+  // Con una sola azienda decide solo la sonda, dopo `sondeFallite` fallimenti
+  // consecutivi (`sondeGiu`), come da piano §3.3.
   const passivoGiu =
     decidibile &&
     quotaIndisp >= soglie.quotaIndisponibile &&
-    (finestra.aziendeConIndisponibili >= soglie.aziendeMin ||
-      (sonde.attiva && sonde.fallitiConsecutivi >= 1))
+    finestra.aziendeConIndisponibili >= soglie.aziendeMin
   const sondeGiu = sonde.attiva && sonde.fallitiConsecutivi >= soglie.sondeFallite
 
   switch (precedente.stato) {

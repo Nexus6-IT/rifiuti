@@ -16,7 +16,7 @@ describe('leggiSoglie', () => {
     expect(s.latenzaLentaMs).toBe(2500)
   })
 
-  it.each(['abc', '', '  ', 'NaN', '-5', '0', 'Infinity', '1e999'])(
+  it.each(['abc', '', '  ', 'NaN', '-5', '0', 'Infinity', '1e999', '0x10', '2.5', '1e3'])(
     'valore %p -> default e nessun NaN',
     v => {
       const avvisi: string[] = []

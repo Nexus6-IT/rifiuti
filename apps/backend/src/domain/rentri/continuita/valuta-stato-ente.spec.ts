@@ -1,3 +1,4 @@
+import { classificaEsito } from './classifica-esito'
 import { SOGLIE_DEFAULT } from './soglie'
 import {
   valutaStatoEnte,
@@ -71,13 +72,37 @@ describe('valutaStatoEnte: transizioni (§3.3)', () => {
     expect(r.stato).toBe('NON_DISPONIBILE')
   })
 
-  it('un solo tenant ma sonda che fallisce -> NON_DISPONIBILE', () => {
+  it('un solo tenant: la sonda porta a NON_DISPONIBILE solo dopo 2 fallimenti consecutivi', () => {
+    const fin = f({ totale: 8, indisponibili: 8, aziendeConIndisponibili: 1 })
+    expect(val(prec('OPERATIVO'), fin, sonda({ fallitiConsecutivi: 1 })).stato).toBe('OPERATIVO')
+    expect(val(prec('OPERATIVO'), fin, sonda({ fallitiConsecutivi: 2 })).stato).toBe(
+      'NON_DISPONIBILE'
+    )
+  })
+
+  it('SCONOSCIUTO -> NON_DISPONIBILE per via passiva (2 aziende)', () => {
     const r = val(
-      prec('OPERATIVO'),
-      f({ totale: 8, indisponibili: 8, aziendeConIndisponibili: 1 }),
+      prec('SCONOSCIUTO'),
+      f({ totale: 6, indisponibili: 6, aziendeConIndisponibili: 2 })
+    )
+    expect(r.stato).toBe('NON_DISPONIBILE')
+    expect(r.motivo).toBe('QUOTA_INDISPONIBILE')
+  })
+
+  it('LENTO -> NON_DISPONIBILE per sole sonde', () => {
+    expect(val(prec('LENTO'), finestraVuota, sonda({ fallitiConsecutivi: 2 })).stato).toBe(
+      'NON_DISPONIBILE'
+    )
+  })
+
+  it('IN_RIPRESA -> NON_DISPONIBILE con una sonda fallita', () => {
+    const r = val(
+      prec('IN_RIPRESA', minFa(5)),
+      f({ totale: 3, ok: 3, okConsecutivi: 3 }),
       sonda({ fallitiConsecutivi: 1 })
     )
     expect(r.stato).toBe('NON_DISPONIBILE')
+    expect(r.motivo).toBe('NUOVO_INDISPONIBILE')
   })
 
   it('OPERATIVO -> NON_DISPONIBILE con 2 sonde consecutive fallite', () => {
@@ -195,8 +220,15 @@ describe('valutaStatoEnte: non-transizioni', () => {
     resta(val(prec('SCONOSCIUTO'), finestraVuota), 'SCONOSCIUTO')
   })
 
-  it('i problemi dell azienda (401/403/423) non entrano nella finestra: nessun cambio', () => {
-    resta(val(prec('OPERATIVO'), f({ totale: 0 })), 'OPERATIVO')
+  it('401/403/423 classificati come PROBLEMA_AZIENDA non entrano nella finestra: nessun cambio', () => {
+    const esiti = [401, 403, 423, 401, 403, 423, 401, 403, 423, 401].map(s =>
+      classificaEsito(s, 50, SOGLIE_DEFAULT.latenzaLentaMs)
+    )
+    expect(new Set(esiti)).toEqual(new Set(['PROBLEMA_AZIENDA']))
+    // Chi aggrega scarta PROBLEMA_AZIENDA: la finestra dell ente resta vuota.
+    const contati = esiti.filter(e => e !== 'PROBLEMA_AZIENDA')
+    const fin = f({ totale: contati.length, indisponibili: contati.length })
+    resta(val(prec('OPERATIVO'), fin, sonda({ okConsecutivi: 1 })), 'OPERATIVO')
   })
 
   it('OPERATIVO non salta a IN_RIPRESA', () => {
