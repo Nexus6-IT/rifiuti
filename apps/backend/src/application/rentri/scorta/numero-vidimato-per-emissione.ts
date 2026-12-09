@@ -57,17 +57,40 @@ export async function leggiNumeriEnteDeiFir(
 }
 
 /**
- * Il FIR com'e' per la stampa: se l'ente ha dato un numero dalla scorta (cartaceo vidimato) e il
- * FIR non ne ha gia' uno legato/un QR proprio, il PDF porta numero e QR dell'ente. Senza numero
- * consumato il FIR esce identico (nessun QR di ripiego).
+ * Il contratto ammette separatori fra le tre parti del numero e l'ente puo' riscriverlo: due
+ * scritture della STESSA vidimazione non sono numeri diversi.
+ */
+export function stessoNumeroFir(a: string, b: string): boolean {
+  const normalizza = (n: string): string => n.replace(/[\s\-/_]/g, '').toUpperCase()
+  return normalizza(a) === normalizza(b)
+}
+
+/** Codice con cui la sync segna il FIR quando l'ente ha attribuito un numero diverso da quello inviato. */
+const CODICE_NUMERO_FIR_DIVERSO = 'RENTRI_NUMERO_FIR_DIVERSO'
+
+/**
+ * Il FIR com'e' per la stampa. Regola: il PDF porta numero + QR della vidimazione (scorta) quando il
+ * FIR non ha un numero proprio, oppure ne ha uno uguale a quello consumato; vale anche per i FIR
+ * digitali AUTOMATICA/IBRIDA, perche' il numero consumato e' quello che l'ente ricevera'. Numero e QR
+ * vengono SEMPRE dalla stessa fonte: se il FIR ha un numero proprio diverso da quello consumato
+ * (formulario del portale agganciato, acquisito, adottato) o e' in `RENTRI_NUMERO_FIR_DIVERSO`
+ * (l'ente non ha attribuito il numero consumato), la scorta non va sul PDF e il FIR esce com'e',
+ * senza QR di ripiego.
  */
 export function conNumeroEnte<
-  T extends { rentriNumeroFir?: string | null; rentriQrCodeBytes?: string | null },
+  T extends {
+    rentriNumeroFir?: string | null
+    rentriQrCodeBytes?: string | null
+    rentriLastSyncErrorCode?: string | null
+  },
 >(fir: T, ente: NumeroEnteDelFir | undefined): T {
   if (!ente) return fir
+  if (fir.rentriLastSyncErrorCode === CODICE_NUMERO_FIR_DIVERSO) return fir
+  const proprio = fir.rentriNumeroFir
+  if (proprio && !stessoNumeroFir(proprio, ente.numeroFir)) return fir
   return {
     ...fir,
-    rentriNumeroFir: fir.rentriNumeroFir || ente.numeroFir,
+    rentriNumeroFir: proprio || ente.numeroFir,
     rentriQrCodeBytes: fir.rentriQrCodeBytes || ente.qrCodeBytes,
   }
 }

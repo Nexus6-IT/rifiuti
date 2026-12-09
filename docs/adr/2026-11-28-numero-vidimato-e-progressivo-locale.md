@@ -49,14 +49,24 @@ FIR non bloccato all'invio (importato), sede principale presente. Sede = princip
 - Un FIR annullato dopo l'emissione LASCIA il numero consumato, che non viene mai riusato (decisione 28/11).
 - `num_iscr_sito` del corpo di creazione e' quello del numero consumato, non la sede principale al
   momento dell'invio.
-- **FIR cartaceo (K2, 09/12).** Un FIR stampato da WasteFlow nel formato vidimato virtualmente porta
-  sul PDF il numero dell'ente e il suo QR (`qr_code_bytes` in scorta, Base64 -> Base45 con
-  `contenutoQrVidimazione`). Il PDF (singolo, serie `POST /pdf/fir/serie`, stampa dei FIR dei
-  ritiri) legge il numero consumato dalla scorta (una sola query per serie) e lo usa al posto del
-  riferimento interno, che resta nel campo «Riferimento interno»; un numero o un QR gia' presenti sul
-  FIR hanno la precedenza. Un FIR senza numero consumato esce come prima, senza QR di ripiego. Un
-  FIR annullato dopo l'emissione lascia il numero USATO (mai riusato). La distinta dei ritiri non
-  cambia: mostra il riferimento interno.
+- **FIR cartaceo (K2, 09/12) e regola del PDF.** Un FIR stampato da WasteFlow nel formato vidimato
+  virtualmente porta sul PDF il numero dell'ente e il suo QR (`qr_code_bytes` in scorta, Base64 ->
+  Base45 con `contenutoQrVidimazione`). Il PDF (singolo, serie `POST /pdf/fir/serie`, stampa dei FIR
+  dei ritiri) legge il numero consumato dalla scorta (una sola query per serie). **Regola: il PDF porta
+  numero + QR della vidimazione quando il FIR non ha un numero proprio (e non e' in
+  `RENTRI_NUMERO_FIR_DIVERSO`) oppure ha lo stesso numero** (confronto senza separatori). Vale anche
+  per i FIR digitali AUTOMATICA/IBRIDA, prima e dopo il legame: il numero consumato e' quello che
+  l'ente ricevera'. **Numero e QR vengono sempre dalla stessa fonte:** se il FIR ha un numero proprio
+  diverso da quello consumato (formulario del portale agganciato, acquisito, adottato) o l'ente ha
+  attribuito un numero diverso (`RENTRI_NUMERO_FIR_DIVERSO`), la scorta non va sul PDF: il FIR esce
+  com'e', senza QR di ripiego. Il riferimento interno resta nel campo «Riferimento interno». Un FIR
+  annullato dopo l'emissione lascia il numero USATO (mai riusato).
+- **Aggancio di un formulario del portale a un FIR che ha consumato un numero.** Il numero consumato
+  non viaggia con quel FIR: `COLLEGA_ESISTENTE` lo segnala con un `warn` e con `avviso` nella
+  risposta («Il numero vidimato X consumato all'emissione non è stato usato»). Il riallineamento
+  dell'eventuale numero sprecato resta un seguito (K8a).
+- **Elenco ritiri e distinta.** Il numero della riga e' `COALESCE(numero legato, numero USATO della
+scorta, riferimento interno)`.
 - **Numero restituito diverso da quello inviato (decisione Graziano 28/11).** Il contratto attribuisce il
   numero richiesto, quindi non dovrebbe succedere. Se succede: nessun legame, FIR fermo con
   `RENTRI_NUMERO_FIR_DIVERSO` (non ritentabile) e l'avviso «verifica sul portale». L'utente annulla sul
