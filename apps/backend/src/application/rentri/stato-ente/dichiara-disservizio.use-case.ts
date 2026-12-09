@@ -1,13 +1,13 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common'
+import { InjectQueue } from '@nestjs/bullmq'
+import type { Queue } from 'bullmq'
 import {
   SERVIZI_RENTRI,
   type ServizioRentri,
   type StatoEnte,
 } from '../../../domain/rentri/continuita/codici'
-import { PermissionAuditLog } from '../../../domain/identity-access/permission-audit-log.entity'
 import { AZIENDA_PIATTAFORMA_ID } from '../../../core/context/azienda-piattaforma'
-import { TenantContext } from '../../../core/context/tenant-context'
-import { PrismaPermissionAuditLogRepository } from '../../../infrastructure/persistence/permission-audit-log.repository'
+import { AUDIT_QUEUE_JOB_OPTIONS } from '../../../infrastructure/jobs/audit-queue.options'
 import { DisponibilitaRentriService } from '../../../infrastructure/rentri/disponibilita/disponibilita-rentri.service'
 import { sanificaMessaggioEnte } from '../../../infrastructure/rentri/rentri-status.client'
 import { EventiStatoEnteRepository, type EventoStatoEnte } from './eventi-stato-ente.repository'
@@ -56,7 +56,7 @@ export class DichiaraDisservizioUseCase {
     private readonly stato: StatoEnteRentriService,
     private readonly eventi: EventiStatoEnteRepository,
     private readonly disponibilita: DisponibilitaRentriService,
-    private readonly audit: PrismaPermissionAuditLogRepository
+    @InjectQueue('audit-logging') private readonly auditQueue: Queue
   ) {}
 
   async execute(d: DichiarazioneDisservizio): Promise<EsitoDichiarazioneServizio[]> {
@@ -123,9 +123,10 @@ export class DichiaraDisservizioUseCase {
   }
 
   /**
-   * Audit generale dell'azienda piattaforma (catena di hash come le altre azioni del SUPER_ADMIN). La
-   * tabella non ha una colonna per il motivo: va nel testo dell'azione (255 caratteri, coperto dall'hash).
-   * Un errore qui non annulla la dichiarazione gia' fatta: si segnala nel log.
+   * Audit generale dell'azienda piattaforma: accoda un job `permission-check` sulla coda `audit-logging`,
+   * come gli altri audit; la riga con la catena di hash la scrive il processore della coda (nessuna
+   * scrittura diretta sulla tabella). La tabella non ha una colonna per il motivo: va nel testo
+   * dell'azione (255 caratteri, coperto dall'hash). Un errore qui non annulla la dichiarazione gia' fatta.
    */
   private async registraAudit(
     d: DichiarazioneDisservizio,
@@ -137,24 +138,26 @@ export class DichiaraDisservizioUseCase {
         .map(e => `${e.servizio}=${e.esito === 'TRANSIZIONE' ? 'T' : 'G'}`)
         .join(',')
       const azione = `${AZIONE_AUDIT_DICHIARAZIONE} ${d.stato} [${sintesi}] ${motivo}`.slice(0, 255)
-      await TenantContext.run({ tenantId: AZIENDA_PIATTAFORMA_ID }, async () => {
-        const precedente = await this.audit.getLatestLog(AZIENDA_PIATTAFORMA_ID)
-        await this.audit.save(
-          PermissionAuditLog.create({
-            userId: d.utenteId,
+      await this.auditQueue.add(
+        'permission-check',
+        {
+          type: 'permission-check',
+          data: {
             tenantId: AZIENDA_PIATTAFORMA_ID,
+            userId: d.utenteId,
             actionAttempted: azione,
             resourceType: 'rentri-stato-ente',
             decision: 'ALLOW',
             spidFiscalCode: '',
             sessionId: '',
-            previousHash: precedente?.hash ?? '0',
-          })
-        )
-      })
+            timestamp: this.stato.orologio().toISOString(),
+          },
+        },
+        { attempts: 3, backoff: { type: 'exponential', delay: 1000 }, ...AUDIT_QUEUE_JOB_OPTIONS }
+      )
     } catch (errore: unknown) {
       this.logger.error(
-        'Audit della dichiarazione di disservizio non scritto',
+        'Audit della dichiarazione di disservizio non accodato',
         errore instanceof Error ? errore.stack : undefined
       )
     }

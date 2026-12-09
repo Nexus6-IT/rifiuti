@@ -1,3 +1,5 @@
+import * as fs from 'fs'
+import * as path from 'path'
 import { ConflictException } from '@nestjs/common'
 import { AZIENDA_PIATTAFORMA_ID } from '../../../core/context/azienda-piattaforma'
 import {
@@ -25,8 +27,10 @@ function crea(ultimi: Record<string, any> = {}, lockOccupato = false) {
   const disp: any = { scriviStato: jest.fn(async () => undefined) }
   const salvati: any[] = []
   const audit: any = {
-    getLatestLog: jest.fn(async () => ({ hash: 'h0' })),
-    save: jest.fn(async (l: any) => void salvati.push(l)),
+    add: jest.fn(
+      async (nome: string, corpo: any, opzioni: any) =>
+        void salvati.push({ nome, ...corpo.data, corpo, opzioni })
+    ),
   }
   return {
     uc: new DichiaraDisservizioUseCase(stato, eventi, disp, audit),
@@ -124,32 +128,44 @@ describe('DichiaraDisservizioUseCase', () => {
     expect(esiti.map(e => e.esito)).toEqual(['GIA_IN_STATO', 'GIA_IN_STATO'])
   })
 
-  it('audit generale dell azienda piattaforma: chi, azione, esito per servizio, motivo', async () => {
-    const { uc, salvati, audit } = crea()
+  it('audit generale: accoda il job permission-check sulla coda audit-logging (chi, azione, esito, motivo)', async () => {
+    const { uc, salvati } = crea()
     await uc.execute({
       servizi: ['FORMULARI', 'CA_RENTRI'],
       stato: 'NON_DISPONIBILE',
       motivo: MOTIVO,
       utenteId: 'su-9',
     })
-    expect(audit.getLatestLog).toHaveBeenCalledWith(AZIENDA_PIATTAFORMA_ID)
     expect(salvati).toHaveLength(1)
     expect(salvati[0]).toMatchObject({
+      nome: 'permission-check',
       userId: 'su-9',
       tenantId: AZIENDA_PIATTAFORMA_ID,
       resourceType: 'rentri-stato-ente',
       decision: 'ALLOW',
-      previousHash: 'h0',
+      timestamp: T.toISOString(),
     })
+    expect(salvati[0].corpo.type).toBe('permission-check')
     expect(salvati[0].actionAttempted).toContain(AZIONE_AUDIT_DICHIARAZIONE)
     expect(salvati[0].actionAttempted).toContain('FORMULARI=T,CA_RENTRI=T')
     expect(salvati[0].actionAttempted).toContain(MOTIVO)
     expect(salvati[0].actionAttempted.length).toBeLessThanOrEqual(255)
+    expect(salvati[0].opzioni).toMatchObject({ attempts: 3 })
   })
 
-  it('un errore dell audit non annulla la dichiarazione', async () => {
+  it('K5 non scrive mai direttamente sull audit: nessun repository ne entity di audit nel codice', () => {
+    const cartella = __dirname
+    const sorgenti = fs
+      .readdirSync(cartella)
+      .filter(f => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
+      .map(f => fs.readFileSync(path.join(cartella, f), 'utf8'))
+      .join('\n')
+    expect(sorgenti).not.toMatch(/PermissionAuditLog|permissionAuditLog|AuditLogRepository/)
+  })
+
+  it('un errore dell accodamento non annulla la dichiarazione', async () => {
     const { uc, audit } = crea()
-    audit.save.mockRejectedValueOnce(new Error('db'))
+    audit.add.mockRejectedValueOnce(new Error('redis'))
     const esiti = await uc.execute({
       servizi: ['FORMULARI'],
       stato: 'NON_DISPONIBILE',

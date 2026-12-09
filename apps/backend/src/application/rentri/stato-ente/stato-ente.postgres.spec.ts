@@ -211,7 +211,15 @@ describe('Stato ente RENTRI — Postgres reale', () => {
           riepilogo: {},
           createdAt: t,
         })
-      const esiti = await Promise.all([nuovo(), nuovo(), nuovo(), nuovo()])
+      // Intreccio forzato: ogni inserimento attende 300 ms DOPO il controllo e PRIMA dell'insert. Senza
+      // l'advisory lock tutti leggerebbero lo stesso ultimo stato e inserirebbero (verificato togliendolo).
+      repo.pausaDopoControlloPerTest = () => new Promise(r => setTimeout(r, 300))
+      let esiti: Awaited<ReturnType<typeof nuovo>>[]
+      try {
+        esiti = await Promise.all([nuovo(), nuovo(), nuovo(), nuovo()])
+      } finally {
+        repo.pausaDopoControlloPerTest = null
+      }
       expect(esiti.filter(e => e !== null)).toHaveLength(1)
       expect(
         await owner.rentriStatoEnteEvento.count({ where: { servizio: 'DATI_REGISTRI' } })

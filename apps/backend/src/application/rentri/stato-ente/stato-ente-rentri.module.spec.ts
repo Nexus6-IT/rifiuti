@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing'
 import { ConfigModule } from '@nestjs/config'
+import { BullModule, getQueueToken } from '@nestjs/bullmq'
 import { StatoEnteRentriModule } from './stato-ente-rentri.module'
 import { StatoEnteRentriService } from './stato-ente-rentri.service'
 import { StatoEnteRedis } from './stato-ente.redis'
@@ -16,9 +17,14 @@ describe('StatoEnteRentriModule (DI wiring)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        // Radice di Bull come in produzione (PermissionsModule); la coda e' sostituita da un finto: niente Redis.
+        BullModule.forRoot({ connection: { host: '127.0.0.1', port: 1, lazyConnect: true } }),
         StatoEnteRentriModule,
       ],
-    }).compile()
+    })
+      .overrideProvider(getQueueToken('audit-logging'))
+      .useValue({ add: jest.fn(), close: jest.fn() })
+      .compile()
 
     for (const token of [
       StatoEnteRentriService,

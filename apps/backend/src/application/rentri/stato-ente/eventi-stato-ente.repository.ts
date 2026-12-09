@@ -40,6 +40,12 @@ export interface NuovoEventoStatoEnte {
  */
 @Injectable()
 export class EventiStatoEnteRepository {
+  /**
+   * SOLO PER I TEST: attesa dopo la lettura dell'ultimo evento e prima dell'insert, dentro la transaction.
+   * Serve a forzare l'intreccio di due inserimenti e a provare che l'advisory lock li serializza.
+   */
+  pausaDopoControlloPerTest: (() => Promise<void>) | null = null
+
   constructor(private readonly sistema: PrismaSistemaService) {}
 
   /**
@@ -58,6 +64,7 @@ export class EventiStatoEnteRepository {
         select: { statoA: true },
       })
       if ((ultimo?.statoA ?? 'SCONOSCIUTO') !== evento.statoDa) return null
+      if (this.pausaDopoControlloPerTest) await this.pausaDopoControlloPerTest()
       return tx.rentriStatoEnteEvento.create({
         data: {
           servizio: evento.servizio,

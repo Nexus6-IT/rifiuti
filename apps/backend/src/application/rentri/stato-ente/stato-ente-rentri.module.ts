@@ -6,7 +6,8 @@ import { RuoloEffettivoModule } from '../../../api/me/ruolo-effettivo.module'
 import { RentriStatoEnteController } from '../../../api/rentri/rentri-stato-ente.controller'
 import { RedisConfig } from '../../../infrastructure/cache/redis.config'
 import { RentriSondaEnteJob } from '../../../infrastructure/jobs/rentri-sonda-ente.job'
-import { PrismaPermissionAuditLogRepository } from '../../../infrastructure/persistence/permission-audit-log.repository'
+import { BullModule } from '@nestjs/bullmq'
+import { AUDIT_QUEUE_JOB_OPTIONS } from '../../../infrastructure/jobs/audit-queue.options'
 import { PrismaModule } from '../../../infrastructure/persistence/prisma.module'
 import { RentriModule } from '../../../infrastructure/rentri/rentri.module'
 import { RentriStatusClient } from '../../../infrastructure/rentri/rentri-status.client'
@@ -31,6 +32,8 @@ import { StatoEnteRentriService } from './stato-ente-rentri.service'
     ModuliAttiviModule,
     AuthModule,
     RuoloEffettivoModule,
+    // Audit generale delle dichiarazioni del SUPER_ADMIN: stesso job `permission-check` degli altri audit.
+    BullModule.registerQueue({ name: 'audit-logging', defaultJobOptions: AUDIT_QUEUE_JOB_OPTIONS }),
   ],
   controllers: [RentriStatoEnteController],
   providers: [
@@ -41,8 +44,6 @@ import { StatoEnteRentriService } from './stato-ente-rentri.service'
     AvvisiStatoEnteService,
     StatoEnteRentriService,
     DichiaraDisservizioUseCase,
-    // Audit generale delle dichiarazioni del SUPER_ADMIN (azienda piattaforma).
-    PrismaPermissionAuditLogRepository,
     RentriSondaEnteJob,
   ],
   exports: [StatoEnteRentriService],
