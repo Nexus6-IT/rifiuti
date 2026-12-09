@@ -10,6 +10,9 @@ import { NEVER, of, Subject, throwError } from 'rxjs'
 import { CredenzialiPersonaService } from '../rentri/credenziali-persona.service'
 import { FirDetailComponent } from './fir-detail.component'
 import { FirService } from './fir.service'
+import { ModelliStampaService } from '../impostazioni/modelli-stampa/modelli-stampa.service'
+import { ModelloStampaElenco } from '../impostazioni/modelli-stampa/modello-stampa.model'
+import { HttpHeaders, HttpResponse } from '@angular/common/http'
 import { AuthService } from '../../core/services/auth.service'
 import { RENTRISyncService } from './services/rentri-sync.service'
 import { RentriFormulariService } from '../rentri/rentri-formulari.service'
@@ -36,6 +39,7 @@ describe('FirDetailComponent', () => {
   let fixture: ComponentFixture<FirDetailComponent>
   let component: FirDetailComponent
   let firService: jasmine.SpyObj<FirService>
+  let modelliStampa: jasmine.SpyObj<ModelliStampaService>
   let rentriSyncService: jasmine.SpyObj<RENTRISyncService>
   let rentriFormulariService: jasmine.SpyObj<RentriFormulariService>
   let rentriFirLifecycleService: jasmine.SpyObj<RentriFirLifecycleService>
@@ -82,7 +86,13 @@ describe('FirDetailComponent', () => {
       'confermaConsegna',
       'candidatiParteFir',
       'collegaParteFir',
+      'inContinuita',
+      'scaricaPdfLocale',
     ])
+    // K10: fuori continuita' di default; i test della continuita' lo ridefiniscono prima del rendering.
+    firService.inContinuita.and.returnValue(of(false))
+    modelliStampa = jasmine.createSpyObj('ModelliStampaService', ['elenco'])
+    modelliStampa.elenco.and.returnValue(of([]))
     rentriSyncService = jasmine.createSpyObj('RENTRISyncService', [
       'syncFIR',
       'confermaLegame',
@@ -197,6 +207,7 @@ describe('FirDetailComponent', () => {
     const providers: unknown[] = [
       { provide: ActivatedRoute, useValue: activatedRouteStub },
       { provide: FirService, useValue: firService },
+      { provide: ModelliStampaService, useValue: modelliStampa },
       { provide: RENTRISyncService, useValue: rentriSyncService },
       { provide: RentriFormulariService, useValue: rentriFormulariService },
       { provide: RentriFirLifecycleService, useValue: rentriFirLifecycleService },
@@ -5253,6 +5264,255 @@ describe('FirDetailComponent', () => {
       expect(component.etichettaEvento('AcquisizioneFirmaTrasbordoParziale')).toBe(
         'Trasbordo parziale firmato'
       )
+    })
+  })
+})
+
+/** FIR in continuità RENTRI (K10): badge, numero vidimato, azioni digitali sospese con il motivo, stampa a 4 copie. */
+describe('FirDetailComponent — continuità RENTRI', () => {
+  // Il setup e' quello del describe principale: qui si riusa tramite una copia minima.
+  let fixture: ComponentFixture<FirDetailComponent>
+  let firService: jasmine.SpyObj<FirService>
+  let modelliStampa: jasmine.SpyObj<ModelliStampaService>
+  let messageAdd: jasmine.Spy
+
+  const emesso: FIR = {
+    id: 'fir-1',
+    numeroProgressivo: 'FIR-2026-000001',
+    anno: 2026,
+    stato: FIRStato.EMESSO,
+    produttoreId: 'p1',
+    trasportatoreId: 't1',
+    destinatarioId: 'd1',
+    produttore: { ragioneSociale: 'Acme SRL', partitaIva: '12345678903' },
+    trasportatore: { ragioneSociale: 'Trasporti SRL', partitaIva: '22345678902' },
+    destinatario: { ragioneSociale: 'Impianto SRL', partitaIva: '32345678901' },
+    rifiuto: { cerCode: '150101', quantita: 10, unitaMisura: 'kg' },
+    createdAt: '2026-12-09T10:00:00.000Z',
+    rentriSyncStatus: 'PENDING',
+    canSyncToRENTRI: true,
+  }
+  const inPeriodo: Partial<FIR> = {
+    continuita: { periodoId: 'per-1', dal: '2026-12-09T08:30:00Z' },
+    numeroVidimatoConsumato: 'MI-0001-000042',
+  }
+
+  function monta(fir: FIR, inContinuita: boolean): HTMLElement {
+    firService = jasmine.createSpyObj('FirService', [
+      'getFIRById',
+      'inContinuita',
+      'scaricaPdfLocale',
+    ])
+    firService.getFIRById.and.returnValue(of(fir))
+    firService.inContinuita.and.returnValue(of(inContinuita))
+    modelliStampa = jasmine.createSpyObj('ModelliStampaService', ['elenco'])
+    modelliStampa.elenco.and.returnValue(of([]))
+    // Tutte le letture silenziose del dettaglio falliscono (nessun dato RENTRI): restano le azioni locali.
+    const rentriFirLifecycleService = jasmine.createSpyObj(
+      'RentriFirLifecycleService',
+      Object.getOwnPropertyNames(RentriFirLifecycleService.prototype).filter(
+        n => n !== 'constructor'
+      )
+    )
+    for (const nome of Object.getOwnPropertyNames(RentriFirLifecycleService.prototype)) {
+      if (nome !== 'constructor') {
+        rentriFirLifecycleService[nome].and.returnValue(throwError(() => new Error('assente')))
+      }
+    }
+    const rentriSyncService = jasmine.createSpyObj('RENTRISyncService', ['getSyncLogs'])
+    rentriSyncService.getSyncLogs.and.returnValue(
+      of({ data: [], total: 0, page: 1, limit: 20, totalPages: 0 })
+    )
+    TestBed.configureTestingModule({
+      imports: [FirDetailComponent, HttpClientTestingModule, NoopAnimationsModule],
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { paramMap: convertToParamMap({ id: fir.id }) } },
+        },
+        { provide: FirService, useValue: firService },
+        { provide: ModelliStampaService, useValue: modelliStampa },
+        { provide: RENTRISyncService, useValue: rentriSyncService },
+        {
+          provide: RentriFormulariService,
+          useValue: jasmine.createSpyObj('RentriFormulariService', ['cerca']),
+        },
+        { provide: RentriFirLifecycleService, useValue: rentriFirLifecycleService },
+        { provide: CredenzialiPersonaService, useValue: { mia: () => of(null) } },
+        {
+          provide: AuthService,
+          useValue: { currentUser: () => ({ id: 'u1', email: 'u@x.it', role: 'ADMIN' }) },
+        },
+        { provide: RegistryService, useValue: jasmine.createSpyObj('RegistryService', ['x']) },
+        { provide: FeatureFlagsService, useValue: { has: () => true } },
+      ],
+    })
+    fixture = TestBed.createComponent(FirDetailComponent)
+    messageAdd = spyOn(
+      fixture.debugElement.injector.get(MessageService),
+      'add'
+    ) as unknown as jasmine.Spy
+    fixture.detectChanges()
+    return fixture.nativeElement as HTMLElement
+  }
+
+  const bottone = (el: HTMLElement, id: string) =>
+    el.querySelector(
+      `[data-testid="${id}"] button, button[data-testid="${id}"]`
+    ) as HTMLButtonElement | null
+
+  it('FIR in continuità: badge «Cartaceo, continuità del GG/MM» e «Cartaceo vidimato n. X»', () => {
+    const el = monta({ ...emesso, ...inPeriodo }, false)
+    expect(el.querySelector('[data-testid="fir-continuita-badge"]')?.textContent).toContain(
+      'Cartaceo, continuità del 09/12'
+    )
+    expect(el.querySelector('[data-testid="fir-numero-vidimato"]')?.textContent).toContain(
+      'Cartaceo vidimato n. MI-0001-000042'
+    )
+  })
+
+  it('M4: fuori continuità un FIR che ha consumato un numero mostra «Cartaceo vidimato n. X» senza badge di continuità', () => {
+    const el = monta({ ...emesso, numeroVidimatoConsumato: 'MI-0001-000077' }, false)
+    expect(el.querySelector('[data-testid="fir-numero-vidimato"]')?.textContent).toContain(
+      'Cartaceo vidimato n. MI-0001-000077'
+    )
+    expect(el.querySelector('[data-testid="fir-continuita-badge"]')).toBeNull()
+  })
+
+  it('un FIR normale non mostra né badge né numero vidimato', () => {
+    const el = monta(emesso, false)
+    expect(el.querySelector('[data-testid="fir-continuita-badge"]')).toBeNull()
+    expect(el.querySelector('[data-testid="fir-numero-vidimato"]')).toBeNull()
+    expect(el.querySelector('[data-testid="fir-detail-continuita-nota"]')).toBeNull()
+  })
+
+  it('continuità attiva: «Trasmetti a RENTRI» resta visibile, disabilitato, con la nota che dice perché', () => {
+    const el = monta(emesso, true)
+    const b = bottone(el, 'fir-detail-rentri-trasmetti')
+    expect(b).not.toBeNull()
+    expect(b!.disabled).toBeTrue()
+    const nota = el.querySelector('[data-testid="fir-detail-continuita-nota"]')
+    expect(nota?.getAttribute('role')).toBe('note')
+    expect(nota?.textContent).toMatch(/continuità RENTRI è attiva/)
+  })
+
+  it('FIR nato in continuità: azioni digitali disabilitate anche a continuità chiusa, nota con il riallineamento', () => {
+    const el = monta({ ...emesso, ...inPeriodo }, false)
+    expect(bottone(el, 'fir-detail-rentri-trasmetti')!.disabled).toBeTrue()
+    expect(el.querySelector('[data-testid="fir-detail-continuita-nota"]')?.textContent).toMatch(
+      /riallineamento/i
+    )
+  })
+
+  it('fuori continuità: «Trasmetti a RENTRI» abilitato', () => {
+    const el = monta(emesso, false)
+    expect(bottone(el, 'fir-detail-rentri-trasmetti')!.disabled).toBeFalse()
+  })
+
+  it('il link alla voce di riallineamento c e solo per un FIR nato in continuità', () => {
+    expect(
+      monta({ ...emesso, ...inPeriodo }, false).querySelector(
+        '[data-testid="fir-detail-riallineamento"]'
+      )
+    ).not.toBeNull()
+    TestBed.resetTestingModule()
+    expect(
+      monta(emesso, false).querySelector('[data-testid="fir-detail-riallineamento"]')
+    ).toBeNull()
+  })
+
+  describe('stampa del cartaceo a 4 copie', () => {
+    const modello = (o: Partial<ModelloStampaElenco>): ModelloStampaElenco => ({
+      id: 'm',
+      nome: 'M',
+      ambito: 'FIR',
+      copie: 4,
+      testoIntestazione: null,
+      testoPiePagina: null,
+      colorePrimario: '#000000',
+      coloreSecondario: '#000000',
+      predefinito: false,
+      versione: 1,
+      haLogo: false,
+      ...o,
+    })
+    const pdf = (): HttpResponse<Blob> =>
+      new HttpResponse({
+        body: new Blob(['%PDF']),
+        headers: new HttpHeaders({ 'content-disposition': 'attachment; filename="FIR-1.pdf"' }),
+      })
+
+    beforeEach(() => {
+      spyOn(window.URL, 'createObjectURL').and.returnValue('blob:x')
+      spyOn(window.URL, 'revokeObjectURL')
+      spyOn(HTMLAnchorElement.prototype, 'click')
+    })
+
+    it('il pulsante c e per un FIR emesso nato in continuità; non per una bozza o un annullato', () => {
+      expect(
+        bottone(monta({ ...emesso, ...inPeriodo }, false), 'fir-detail-stampa-cartaceo')
+      ).not.toBeNull()
+      TestBed.resetTestingModule()
+      expect(
+        bottone(
+          monta({ ...emesso, ...inPeriodo, stato: FIRStato.ANNULLATO }, false),
+          'fir-detail-stampa-cartaceo'
+        )
+      ).toBeNull()
+    })
+
+    it('stampa col modello a 4 copie predefinito e scarica il PDF', () => {
+      const el = monta({ ...emesso, ...inPeriodo }, false)
+      modelliStampa.elenco.and.returnValue(
+        of([
+          modello({ id: 'uno', copie: 1, predefinito: true }),
+          modello({ id: 'quattro', copie: 4 }),
+        ])
+      )
+      firService.scaricaPdfLocale.and.returnValue(of(pdf()))
+
+      bottone(el, 'fir-detail-stampa-cartaceo')!.click()
+
+      expect(firService.scaricaPdfLocale).toHaveBeenCalledWith('fir-1', 'quattro')
+      expect(window.URL.createObjectURL).toHaveBeenCalled()
+      expect(messageAdd).not.toHaveBeenCalled()
+    })
+
+    it('senza modello a 4 copie stampa col predefinito e avvisa come crearlo', () => {
+      const el = monta({ ...emesso, ...inPeriodo }, false)
+      modelliStampa.elenco.and.returnValue(
+        of([modello({ id: 'uno', copie: 1, predefinito: true })])
+      )
+      firService.scaricaPdfLocale.and.returnValue(of(pdf()))
+
+      bottone(el, 'fir-detail-stampa-cartaceo')!.click()
+
+      expect(firService.scaricaPdfLocale).toHaveBeenCalledWith('fir-1', undefined)
+      expect(messageAdd).toHaveBeenCalledWith(
+        jasmine.objectContaining({ severity: 'warn', detail: jasmine.stringMatching(/4 copie/) })
+      )
+    })
+
+    it('elenco dei modelli non leggibile: stampa lo stesso, col predefinito', () => {
+      const el = monta({ ...emesso, ...inPeriodo }, false)
+      modelliStampa.elenco.and.returnValue(throwError(() => new Error('rete')))
+      firService.scaricaPdfLocale.and.returnValue(of(pdf()))
+
+      bottone(el, 'fir-detail-stampa-cartaceo')!.click()
+
+      expect(firService.scaricaPdfLocale).toHaveBeenCalledWith('fir-1', undefined)
+    })
+
+    it('errore del PDF: messaggio e il pulsante torna disponibile', async () => {
+      const el = monta({ ...emesso, ...inPeriodo }, false)
+      firService.scaricaPdfLocale.and.returnValue(throwError(() => ({ status: 500 })))
+
+      bottone(el, 'fir-detail-stampa-cartaceo')!.click()
+      await fixture.whenStable()
+      fixture.detectChanges()
+
+      expect(messageAdd).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'error' }))
+      expect(bottone(el, 'fir-detail-stampa-cartaceo')!.disabled).toBeFalse()
     })
   })
 })

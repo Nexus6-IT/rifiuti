@@ -49,6 +49,8 @@ import { RentriFirLifecycleService } from '../rentri/rentri-fir-lifecycle.servic
 import { AuthService } from '../../core/services/auth.service'
 import { RentriBlocchiService } from '../rentri/rentri-blocchi.service'
 import { AvvisoScorta, avvisoScortaDa } from './avviso-scorta'
+import { motivoAzioneDigitale } from './continuita-fir'
+import { FirContinuitaBadgeComponent } from './components/fir-continuita-badge/fir-continuita-badge.component'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { ConsegnaDaAccessoComponent, SceltaConsegna } from './consegna-da-accesso.component'
 import { NumeroItalianoDirective } from '../../shared/directives/numero-it.directive'
@@ -88,6 +90,7 @@ interface OpzioneSede {
     AnagraficaFormDialogComponent,
     CerSelectComponent,
     RENTRISyncBadgeComponent,
+    FirContinuitaBadgeComponent,
   ],
   providers: [ConfirmationService],
   template: `
@@ -201,6 +204,7 @@ interface OpzioneSede {
               <tr [attr.data-testid]="'fir-riga-' + fir.id">
                 <td class="f-num">
                   <span class="cell-mono">{{ fir.numeroProgressivo || 'N/D' }}</span>
+                  <app-fir-continuita-badge [fir]="fir" />
                 </td>
                 <td class="f-cer">
                   <span class="cell-mono">{{ fir.rifiuto.cerCode }}</span>
@@ -304,6 +308,9 @@ interface OpzioneSede {
                       icon="pi pi-send"
                       size="small"
                       [outlined]="true"
+                      [disabled]="!!motivoDigitale(fir)"
+                      [pTooltip]="motivoDigitale(fir) ?? undefined"
+                      tooltipPosition="top"
                       (onClick)="trasmettiRENTRI(fir)"
                       [attr.data-testid]="
                         'fir-rentri-trasmetti-' + (fir.numeroProgressivo || fir.id)
@@ -319,6 +326,9 @@ interface OpzioneSede {
                       size="small"
                       severity="warning"
                       [outlined]="true"
+                      [disabled]="!!motivoDigitale(fir)"
+                      [pTooltip]="motivoDigitale(fir) ?? undefined"
+                      tooltipPosition="top"
                       (onClick)="trasmettiRENTRI(fir)"
                       [attr.data-testid]="'fir-rentri-riprova-' + (fir.numeroProgressivo || fir.id)"
                       [attr.aria-label]="
@@ -333,6 +343,9 @@ interface OpzioneSede {
                       size="small"
                       severity="info"
                       [outlined]="true"
+                      [disabled]="!!motivoDigitale(fir)"
+                      [pTooltip]="motivoDigitale(fir) ?? undefined"
+                      tooltipPosition="top"
                       (onClick)="confermaLegameRENTRI(fir)"
                       [attr.data-testid]="
                         'fir-rentri-conferma-legame-' + (fir.numeroProgressivo || fir.id)
@@ -1690,6 +1703,8 @@ export class FirListComponent implements OnInit {
    * nessun avviso (scorta abbondante, emissione che non consuma scorta, controllo non riuscito).
    */
   readonly avvisoScorta = signal<AvvisoScorta | null>(null)
+  /** Continuità RENTRI attiva adesso: sospende le azioni digitali (spiegate dal tooltip, mai nascoste). */
+  readonly inContinuita = signal(false)
   private richiestaAvvisoScorta = 0
   /** Pubblico: il template decide se offrire la consegna dal netto di un accesso di pesa. */
   readonly ff = inject(FeatureFlagsService)
@@ -1716,6 +1731,8 @@ export class FirListComponent implements OnInit {
 
   ngOnInit(): void {
     this.initializeExportMenu()
+    if (this.ff.has('rentri'))
+      this.firService.inContinuita().subscribe(v => this.inContinuita.set(v))
     this.loadAnagrafiche()
     this.loadFIRList({ first: 0, rows: this.pageSize })
     const idModifica = this.route.snapshot.queryParamMap.get('modifica')
@@ -2667,6 +2684,11 @@ export class FirListComponent implements OnInit {
    */
   mostraStatoRentri(fir: FIR): boolean {
     return this.ff.has('rentri') && fir.stato !== FIRStato.BOZZA && fir.stato !== FIRStato.ANNULLATO
+  }
+
+  /** Perché un'azione digitale verso l'ente è sospesa per questo FIR, o null se è libera (K10). */
+  motivoDigitale(fir: FIR): string | null {
+    return motivoAzioneDigitale(fir, this.inContinuita())
   }
 
   /** Bozza già agganciata a un formulario dell'ente: solo il numero, senza stato di sync. */

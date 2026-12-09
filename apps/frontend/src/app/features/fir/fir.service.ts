@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core'
-import { HttpClient, HttpParams } from '@angular/common/http'
-import { Observable } from 'rxjs'
-import { map } from 'rxjs/operators'
+import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http'
+import { Observable, of } from 'rxjs'
+import { catchError, map } from 'rxjs/operators'
 import { FIR, PaginatedFIRResponse, FIRStato } from '../../shared/models/fir.model'
 import { environment } from '../../../environments/environment'
 
@@ -228,5 +228,30 @@ export class FirService {
       .set('limit', limit.toString())
 
     return this.http.get<PaginatedFIRResponse>(this.API_URL, { params })
+  }
+
+  /**
+   * L'azienda e' in continuita' RENTRI adesso? (`GET /rentri/continuita`, periodo aperto). Un errore (modulo
+   * spento, ruolo, rete) vale «no»: serve solo a spiegare perche' un'azione digitale e' sospesa, e il backend
+   * resta comunque l'ultima parola (409 `RENTRI_IN_CONTINUITA`).
+   */
+  inContinuita(): Observable<boolean> {
+    return this.http
+      .get<{ periodoAperto: unknown | null }>(`${environment.apiUrl}/rentri/continuita`)
+      .pipe(
+        map(r => !!r?.periodoAperto),
+        catchError(() => of(false))
+      )
+  }
+
+  /** PDF del FIR com'e' in WasteFlow (`GET /pdf/fir/:id`), sul modello indicato o su quello predefinito. */
+  scaricaPdfLocale(id: string, modelloId?: string): Observable<HttpResponse<Blob>> {
+    let params = new HttpParams()
+    if (modelloId) params = params.set('modelloId', modelloId)
+    return this.http.get(`${environment.apiUrl}/pdf/fir/${id}`, {
+      params,
+      responseType: 'blob',
+      observe: 'response',
+    })
   }
 }

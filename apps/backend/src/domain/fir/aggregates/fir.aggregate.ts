@@ -329,6 +329,12 @@ export interface OrigineTrasbordoFIR {
 }
 
 // Domain Events
+/** Periodo di continuita' RENTRI in cui un FIR e' nato (K10): id e istante di apertura. */
+export interface ContinuitaDelFir {
+  periodoId: string
+  dal: Date
+}
+
 export class FIREmessoEvent implements DomainEvent {
   readonly occurredOn = new Date()
   readonly eventName = 'fir.emesso'
@@ -549,6 +555,10 @@ export class FIR extends AggregateRoot {
   ) {
     super()
   }
+
+  /** Dato di sola lettura, riempito dal repository (`Object.assign` in `toDomain`). */
+  private _continuita: ContinuitaDelFir | null = null
+  private _numeroVidimatoConsumato: string | null = null
 
   /** Le tratte aggiuntive sono cambiate nell'ultima `modificaBozza` (lo legge il repository). */
   private _tratteModificate = false
@@ -1486,6 +1496,22 @@ export class FIR extends AggregateRoot {
 
   get ritiroId(): string | null {
     return this._ritiroId
+  }
+
+  /**
+   * Continuita' RENTRI (K10, sola lettura): periodo in cui il FIR e' nato come cartaceo vidimato, o `null`.
+   * Lo valorizza il repository alla lettura (`firs.continuita_periodo_id`); non entra nel documento firmato.
+   */
+  get continuita(): ContinuitaDelFir | null {
+    return this._continuita
+  }
+
+  /**
+   * Numero dell'ente della scorta consumato da questo FIR (cartaceo vidimato, anche fuori continuita'),
+   * o `null`. Lo valorizza il repository alla lettura; distinto da `rentriNumeroFir` (legame con l'ente).
+   */
+  get numeroVidimatoConsumato(): string | null {
+    return this._numeroVidimatoConsumato
   }
 
   /** Campo 17 FIR (DM 59/2023): annotazioni libere. */
