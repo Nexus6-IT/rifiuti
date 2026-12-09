@@ -31,7 +31,7 @@ describe('Attiva / disattiva la continuita (K6)', () => {
   })
 
   describe('attiva', () => {
-    it('con un servizio di continuita non disponibile il motivo e facoltativo e ha un valore di ripiego', async () => {
+    it('con FORMULARI non disponibile il motivo e facoltativo e ha un valore di ripiego', async () => {
       lettore.leggiTutti.mockResolvedValue(stati('OPERATIVO', { FORMULARI: 'NON_DISPONIBILE' }))
       const p = await attiva.execute({ tenantId: TENANT, userId: UTENTE })
       expect(p.motivoApertura).toMatch(/non disponibile/i)
@@ -42,11 +42,6 @@ describe('Attiva / disattiva la continuita (K6)', () => {
           statoEnte: expect.objectContaining({ FORMULARI: 'NON_DISPONIBILE' }),
         })
       )
-    })
-
-    it('anche CA_RENTRI non disponibile basta', async () => {
-      lettore.leggiTutti.mockResolvedValue(stati('OPERATIVO', { CA_RENTRI: 'NON_DISPONIBILE' }))
-      await expect(attiva.execute({ tenantId: TENANT, userId: UTENTE })).resolves.toBeDefined()
     })
 
     it('con l ente operativo il motivo e obbligatorio (400, nulla scritto)', async () => {
@@ -61,17 +56,17 @@ describe('Attiva / disattiva la continuita (K6)', () => {
       expect(cache.invalida).not.toHaveBeenCalled()
     })
 
-    it('con lo stato sconosciuto (nessuna prova di indisponibilita) il motivo e obbligatorio', async () => {
-      await expect(attiva.execute({ tenantId: TENANT, userId: UTENTE })).rejects.toBeInstanceOf(
-        BadRequestException
-      )
-    })
+    it.each(['SCONOSCIUTO', 'LENTO', 'IN_RIPRESA'] as const)(
+      'con FORMULARI %s il motivo non e obbligatorio (nessun ente operativo da contraddire)',
+      async stato => {
+        lettore.leggiTutti.mockResolvedValue(stati('OPERATIVO', { FORMULARI: stato }))
+        await expect(attiva.execute({ tenantId: TENANT, userId: UTENTE })).resolves.toBeDefined()
+      }
+    )
 
-    it('un servizio non critico non disponibile (es. anagrafiche) non esonera dal motivo', async () => {
-      lettore.leggiTutti.mockResolvedValue(stati('OPERATIVO', { ANAGRAFICHE: 'NON_DISPONIBILE' }))
-      await expect(attiva.execute({ tenantId: TENANT, userId: UTENTE })).rejects.toBeInstanceOf(
-        BadRequestException
-      )
+    it('CA_RENTRI operativo ma FORMULARI giu: nessun motivo richiesto', async () => {
+      lettore.leggiTutti.mockResolvedValue(stati('OPERATIVO', { FORMULARI: 'NON_DISPONIBILE' }))
+      await expect(attiva.execute({ tenantId: TENANT, userId: UTENTE })).resolves.toBeDefined()
     })
 
     it('con il motivo accende, lo salva ripulito e invalida la cache', async () => {
@@ -97,14 +92,9 @@ describe('Attiva / disattiva la continuita (K6)', () => {
       expect(cache.invalida).toHaveBeenCalledWith(TENANT)
     })
 
-    it('se non si riesce a leggere lo stato dell ente vale come sconosciuto (motivo obbligatorio), non fallisce', async () => {
+    it('se lo stato non e leggibile vale come sconosciuto: non fallisce e non chiede il motivo', async () => {
       lettore.leggiTutti.mockRejectedValue(new Error('redis giu'))
-      await expect(attiva.execute({ tenantId: TENANT, userId: UTENTE })).rejects.toBeInstanceOf(
-        BadRequestException
-      )
-      await expect(
-        attiva.execute({ tenantId: TENANT, userId: UTENTE, motivo: 'ente giu' })
-      ).resolves.toBeDefined()
+      await expect(attiva.execute({ tenantId: TENANT, userId: UTENTE })).resolves.toBeDefined()
     })
   })
 

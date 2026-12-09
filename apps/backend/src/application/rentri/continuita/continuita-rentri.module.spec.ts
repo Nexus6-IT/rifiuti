@@ -16,7 +16,8 @@ import { ContinuitaRentriModule } from './continuita-rentri.module'
 import { DisattivaContinuitaUseCase } from './disattiva-continuita.use-case'
 import { LeggiContinuitaUseCase } from './leggi-continuita.use-case'
 import { PeriodiContinuitaRepository } from './periodi-continuita.repository'
-import { StatoEnteLettore, StatoEnteSconosciuto } from './stato-ente-lettore.port'
+import { StatoEnteLettore } from './stato-ente-lettore.port'
+import { StatoEnteDaDisponibilita } from './stato-ente-da-disponibilita'
 
 /**
  * DI smoke test (senza `.init()`: nessuna connessione, nessuno scheduler): i provider reali si risolvono, e i
@@ -40,10 +41,9 @@ describe('ContinuitaRentriModule (DI wiring)', () => {
     ]) {
       expect(moduleRef.get(token, { strict: false })).toBeDefined()
     }
-    // Finche' K4 non e' collegata, nessuna informazione sull'ente: tutto SCONOSCIUTO.
-    const lettore = moduleRef.get(StatoEnteLettore, { strict: false })
-    expect(lettore).toBeInstanceOf(StatoEnteSconosciuto)
-    expect(Object.values(await lettore.leggiTutti()).every(s => s === 'SCONOSCIUTO')).toBe(true)
+    expect(moduleRef.get(StatoEnteLettore, { strict: false })).toBeInstanceOf(
+      StatoEnteDaDisponibilita
+    )
   })
 
   it('RentriSyncModule: emissione e trasmissione ricevono il servizio di continuita', async () => {

@@ -8,16 +8,17 @@ import { ContinuitaAttivaService } from './continuita-attiva.service'
 import { DisattivaContinuitaUseCase } from './disattiva-continuita.use-case'
 import { LeggiContinuitaUseCase } from './leggi-continuita.use-case'
 import { PeriodiContinuitaRepository } from './periodi-continuita.repository'
-import { StatoEnteLettore, StatoEnteSconosciuto } from './stato-ente-lettore.port'
+import { StatoEnteLettore } from './stato-ente-lettore.port'
+import { StatoEnteDaDisponibilita } from './stato-ente-da-disponibilita'
+import { RentriModule } from '../../../infrastructure/rentri/rentri.module'
 
 /**
  * Continuita' RENTRI per azienda (pila 8, K6). Esporta `ContinuitaAttivaService` (blocco delle rotte, emissione,
- * trasmissione) e la porta `StatoEnteLettore`, oggi con l'implementazione «tutto SCONOSCIUTO»: il coordinatore la
- * sostituisce con quella di `DisponibilitaRentriService` (K4) quando e' in `feat/pila-8`.
+ * trasmissione) e la porta `StatoEnteLettore`, collegata a `DisponibilitaRentriService` (K4).
  * `AuthModule` e `RuoloEffettivoModule` servono ai guard del controller.
  */
 @Module({
-  imports: [PrismaModule, AuthModule, RuoloEffettivoModule],
+  imports: [PrismaModule, RentriModule, AuthModule, RuoloEffettivoModule],
   controllers: [RentriContinuitaController],
   providers: [
     PeriodiContinuitaRepository,
@@ -25,7 +26,7 @@ import { StatoEnteLettore, StatoEnteSconosciuto } from './stato-ente-lettore.por
     LeggiContinuitaUseCase,
     AttivaContinuitaUseCase,
     DisattivaContinuitaUseCase,
-    { provide: StatoEnteLettore, useClass: StatoEnteSconosciuto },
+    { provide: StatoEnteLettore, useClass: StatoEnteDaDisponibilita },
   ],
   exports: [ContinuitaAttivaService, StatoEnteLettore],
 })

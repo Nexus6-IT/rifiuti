@@ -1,8 +1,4 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common'
-import {
-  serviziCheProponganoContinuita,
-  type ServizioRentri,
-} from '../../../domain/rentri/continuita/codici'
 import { ContinuitaAttivaService } from './continuita-attiva.service'
 import { ContinuitaGiaAttivaError } from './continuita-errori'
 import { PeriodiContinuitaRepository, PeriodoContinuita } from './periodi-continuita.repository'
@@ -18,6 +14,7 @@ export interface AttivaContinuitaInput {
 }
 
 /**
+ * (regola del motivo: obbligatorio solo se FORMULARI e' OPERATIVO)
  * Accende la continuita' per un'azienda (ADMIN, piano §3.5). Il motivo e' facoltativo solo se l'ente risulta
  * non disponibile su un servizio che propone la continuita' (`formulari`, `ca-rentri`): con l'ente operativo
  * (comunicazione ufficiale di un disservizio) o di stato non noto va scritto, perche' e' l'evidenza del periodo.
@@ -36,13 +33,13 @@ export class AttivaContinuitaUseCase {
   async execute(input: AttivaContinuitaInput): Promise<PeriodoContinuita> {
     const stati = await this.leggiStato()
     const motivo = input.motivo?.trim() || null
-    const enteGiu = serviziCheProponganoContinuita().some(
-      (s: ServizioRentri) => stati[s] === 'NON_DISPONIBILE'
-    )
-    if (!motivo && !enteGiu) {
+    // §3.5: con l'ente operativo (es. comunicazione ufficiale di un disservizio) il motivo e' obbligatorio.
+    // Con stato sconosciuto, lento o in ripresa non c'e' un ente «operativo» da contraddire: vale il ripiego.
+    const enteOperativo = stati.FORMULARI === 'OPERATIVO'
+    if (!motivo && enteOperativo) {
       throw new BadRequestException({
         message:
-          'Indica il motivo: il RENTRI non risulta non disponibile, quindi la continuità si accende ' +
+          'Indica il motivo: il RENTRI risulta operativo, quindi la continuità si accende ' +
           'solo con una ragione scritta (per esempio la comunicazione ufficiale di un disservizio).',
         error: CODICE_MOTIVO_CONTINUITA_OBBLIGATORIO,
       })
