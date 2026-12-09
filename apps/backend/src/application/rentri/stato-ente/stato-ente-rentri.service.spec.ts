@@ -41,7 +41,7 @@ function mondo() {
     leggiStato: jest.fn(
       async (s: ServizioRentri) => stati.get(s) ?? { stato: 'SCONOSCIUTO', dal: null }
     ),
-    scriviStato: jest.fn(async (s: ServizioRentri, stato: StatoEnte, da: Date) => {
+    scriviStato: jest.fn(async (s: ServizioRentri, stato: StatoEnte, da: Date, _p?: StatoEnte) => {
       if (w.scriviStatoRifiuta) throw new Error('timeout')
       stati.set(s, { stato, dal: da })
     }),
@@ -252,6 +252,26 @@ describe('StatoEnteRentriService', () => {
         'NON_DISPONIBILE',
         'IN_RIPRESA',
         'OPERATIVO',
+      ])
+    })
+
+    it('ogni transizione scrive lo stato con il precedente (per K7)', async () => {
+      const m = mondo()
+      await giro(m, OK)
+      await giro(m, KO)
+      await giro(m, KO)
+      await giro(m, OK)
+      await giro(m, OK)
+      m.avanza(700_000)
+      await giro(m, OK)
+      const chiamate = m.disponibilita.scriviStato.mock.calls
+        .filter((c: any[]) => c[0] === 'FORMULARI')
+        .map((c: any[]) => [c[1], c[3]])
+      expect(chiamate).toEqual([
+        ['OPERATIVO', 'SCONOSCIUTO'],
+        ['NON_DISPONIBILE', 'OPERATIVO'],
+        ['IN_RIPRESA', 'NON_DISPONIBILE'],
+        ['OPERATIVO', 'IN_RIPRESA'],
       ])
     })
 

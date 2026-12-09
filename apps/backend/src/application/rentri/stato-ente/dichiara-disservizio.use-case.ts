@@ -62,7 +62,7 @@ export class DichiaraDisservizioUseCase {
         const ora = new Date()
         // Prima lo stato (idempotente), poi lo storico: se Redis non risponde (esito incerto) non si
         // registra nulla e il SUPER_ADMIN riprova; la riconciliazione ripara il caso inverso.
-        await this.disponibilita.scriviStato(servizio, d.stato, ora)
+        await this.disponibilita.scriviStato(servizio, d.stato, ora, statoDa)
         const evento = await this.eventi.inserisci({
           servizio,
           statoDa,

@@ -237,7 +237,12 @@ export class StatoEnteRentriService {
     } else if (ultimo) {
       // Redis senza stato (svuotato) ma lo storico lo conosce: vale lo storico, e Redis si ripristina
       // (altrimenti K7/K8b leggerebbero SCONOSCIUTO con l'ente giu'). Se la scrittura fallisce: esito incerto.
-      await this.disponibilita.scriviStato(servizio, ultimo.statoA, ultimo.createdAt)
+      await this.disponibilita.scriviStato(
+        servizio,
+        ultimo.statoA,
+        ultimo.createdAt,
+        ultimo.statoDa
+      )
       precedente = { stato: ultimo.statoA, dal: ultimo.createdAt }
     } else {
       precedente = { stato: 'SCONOSCIUTO', dal: ora }
@@ -260,9 +265,8 @@ export class StatoEnteRentriService {
     if (!r.cambiato) return { stato: precedente.stato, transizione: null }
 
     // Esito incerto: se scriviStato rifiuta (o scade) non si registra nessuna transizione.
-    // TODO(K7): quando `scriviStato` avra' il 4o argomento opzionale `precedente`, passare qui `precedente.stato`
-    // (accordo del coordinatore; dopo il merge di K7 in feat/pila-8). Non si tocca `disponibilita-rentri.service.ts`.
-    await this.disponibilita.scriviStato(servizio, r.stato, r.dal)
+    // `precedente` serve a K7: ridurre i lotti solo dopo un vero disservizio (OPERATIVO dopo IN_RIPRESA/NON_DISPONIBILE).
+    await this.disponibilita.scriviStato(servizio, r.stato, r.dal, precedente.stato)
     const evento = await this.eventi.inserisci({
       servizio,
       statoDa: statoDurevole,

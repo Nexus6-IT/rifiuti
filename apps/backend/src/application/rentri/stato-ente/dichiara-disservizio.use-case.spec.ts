@@ -27,7 +27,12 @@ describe('DichiaraDisservizioUseCase', () => {
       messaggio: ' Avviso\n ufficiale ',
       utenteId: 'su-1',
     })
-    expect(disp.scriviStato).toHaveBeenCalledWith('FORMULARI', 'NON_DISPONIBILE', expect.any(Date))
+    expect(disp.scriviStato).toHaveBeenCalledWith(
+      'FORMULARI',
+      'NON_DISPONIBILE',
+      expect.any(Date),
+      'SCONOSCIUTO'
+    )
     expect(inseriti[0]).toMatchObject({
       servizio: 'FORMULARI',
       statoDa: 'SCONOSCIUTO',
