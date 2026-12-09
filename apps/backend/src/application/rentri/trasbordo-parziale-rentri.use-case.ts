@@ -55,6 +55,7 @@ import { LIMITE_CAUSALE_TRASBORDO, mappaTrasbordoParziale } from './mappatura/ma
 import { DatoMancantePerRentriError } from './mappatura/mappa-parti'
 import { ValoreNonTraducibilePerRentriError } from './mappatura/mappa-rifiuto'
 import { traduciQuantita } from './mappatura/mappa-quantita'
+import { stessoNumeroFir } from '../../domain/rentri/numero-fir'
 
 /** `tipoOperazione` della sessione di firma del trasbordo (finisce nel testo letto sul telefono). */
 const TIPO_OPERAZIONE_TRASBORDO = 'TRASBORDO_PARZIALE'
@@ -1366,10 +1367,6 @@ function arrotonda2(valore: number): number {
 /** Il contratto ammette separatori fra le parti del numero: due scritture della STESSA vidimazione coincidono. */
 function normalizzaNumero(numero: string): string {
   return numero.replace(/[\s\-/_]/g, '').toUpperCase()
-}
-
-function stessoNumeroFir(a: string, b: string): boolean {
-  return normalizzaNumero(a) === normalizzaNumero(b)
 }
 
 function stessoNumeroFirOpt(a: string | null, b: string): boolean {

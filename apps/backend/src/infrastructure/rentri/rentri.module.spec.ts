@@ -13,6 +13,7 @@ import { RentriAnagraficheClient } from './rentri-anagrafiche.client'
 import { RentriRegistriClient } from './rentri-registri.client'
 import { RentriVidimazioneClient } from './rentri-vidimazione.client'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
+import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import { RentriXfirClient } from './xfir/rentri-xfir.client'
 import { RentriCopieClient } from './rentri-copie.client'
 import { RentriTrasmissioniClient } from './rentri-trasmissioni.client'
@@ -83,6 +84,36 @@ describe('RentriModule (DI wiring)', () => {
       // Il limitatore e' un parametro opzionale del costruttore: in produzione
       // deve arrivare dal container, non restare `undefined`.
       expect((client as unknown as { rateLimiter?: unknown }).rateLimiter).toBe(limitatore)
+    }
+
+    await moduleRef.close()
+  })
+
+  // K4: il rilevatore passivo e' un provider esportato e ogni client che parla con l'ente
+  // lo riceve dal container (parametro opzionale: senza, l'osservazione resterebbe spenta).
+  it('registra il rilevatore passivo e lo inietta in ogni client verso l ente', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        RuoloEffettivoModule,
+        RentriModule,
+      ],
+    }).compile()
+
+    const rilevatore = moduleRef.get(DisponibilitaRentriService)
+    expect(rilevatore).toBeInstanceOf(DisponibilitaRentriService)
+    for (const classe of [
+      RENTRIApiClient,
+      RentriVidimazioneClient,
+      RentriCodificheClient,
+      RentriAnagraficheClient,
+      RentriRegistriClient,
+      RentriXfirClient,
+      RentriCopieClient,
+      RentriTrasmissioniClient,
+    ]) {
+      const client = moduleRef.get(classe as never) as unknown as { disponibilita?: unknown }
+      expect(client.disponibilita).toBe(rilevatore)
     }
 
     await moduleRef.close()

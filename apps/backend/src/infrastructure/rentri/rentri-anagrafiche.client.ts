@@ -1,6 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
-import { firstValueFrom } from 'rxjs'
+import { firstValueFrom, type Observable } from 'rxjs'
 import { LoggerService } from '../../core/logger/logger.service'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
@@ -15,6 +15,8 @@ import {
 } from './rentri-http-resilienza'
 import { RentriSignatureService } from './rentri-signature.service'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
+import { osservaTentativo } from './disponibilita/osserva-esito-rentri'
+import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import { TrasmissioneRentriIncertaError, etichettaPath } from './rentri-api.client'
 import { EsitoRentriMalformatoError } from './rentri-registri.client'
 
@@ -113,7 +115,9 @@ export class RentriAnagraficheClient {
     // Opzionali come in RentriRegistriClient: le costruzioni dirette dei test di sola lettura restano valide.
     // Le scritture sui registri senza `signature` falliscono subito, prima di toccare la rete.
     private readonly signature?: RentriSignatureService,
-    private readonly rateLimiter?: RentriRateLimiterService
+    private readonly rateLimiter?: RentriRateLimiterService,
+    // K4: rilevatore passivo della disponibilita' dell'ente, OPZIONALE come il limitatore.
+    private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext('RentriAnagraficheClient')
   }
@@ -455,12 +459,12 @@ export class RentriAnagraficheClient {
         try {
           const opzioniHttp = { headers, timeout: this.timeout }
           if (metodo === 'POST') {
-            return await firstValueFrom(this.httpService.post(url, corpo, opzioniHttp))
+            return await this.osservaHttp(tenantId, this.httpService.post(url, corpo, opzioniHttp))
           }
           if (metodo === 'PUT') {
-            return await firstValueFrom(this.httpService.put(url, corpo, opzioniHttp))
+            return await this.osservaHttp(tenantId, this.httpService.put(url, corpo, opzioniHttp))
           }
-          return await firstValueFrom(this.httpService.delete(url, opzioniHttp))
+          return await this.osservaHttp(tenantId, this.httpService.delete(url, opzioniHttp))
         } catch (error: any) {
           const risposta = error?.response
           if (!risposta || typeof risposta.status !== 'number') {
@@ -547,7 +551,10 @@ export class RentriAnagraficheClient {
       }
 
       try {
-        return await firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout }))
+        return await this.osservaHttp(
+          tenantId,
+          this.httpService.get(url, { headers, timeout: this.timeout })
+        )
       } catch (error: any) {
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') {
@@ -581,6 +588,21 @@ export class RentriAnagraficheClient {
     }
 
     throw new PollingNonConclusoError("verso l'ente")
+  }
+
+  /**
+   * K4: osserva UN tentativo HTTP verso l'ente (servizio `ANAGRAFICHE`) per il
+   * rilevatore passivo. Nessun effetto sul risultato o sugli errori; senza
+   * `disponibilita` (costruzioni dirette nei test) esegue e basta.
+   */
+  private osservaHttp<T>(tenantId: string | undefined, richiesta: Observable<T>): Promise<T> {
+    if (!this.disponibilita) return firstValueFrom(richiesta)
+    return osservaTentativo(
+      this.disponibilita,
+      'ANAGRAFICHE',
+      tenantId ?? this.tenantIdCorrente(),
+      () => firstValueFrom(richiesta)
+    )
   }
 
   /**
