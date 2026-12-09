@@ -35,6 +35,11 @@ export interface Soglie {
   sondeOk: number
   /** Esiti OK reali consecutivi per IN_RIPRESA (3). */
   esitiOkRipresa: number
+  /**
+   * Senza sonda attiva, NON_DISPONIBILE senza nuovi fallimenti per questo tempo scade a SCONOSCIUTO,
+   * secondi (indicativo: 900). Con i job in pausa non arriva traffico che possa farlo uscire da solo.
+   */
+  scadenzaPassivoS: number
   /** Giorni per caricare la copia cartacea, indicativo (30) — L4. */
   copiaGiorni: number
   /** Aziende per giro del riallineamento (5). */
@@ -55,6 +60,7 @@ export const SOGLIE_DEFAULT: Readonly<Soglie> = Object.freeze({
   sondeFallite: 2,
   sondeOk: 2,
   esitiOkRipresa: 3,
+  scadenzaPassivoS: 900,
   copiaGiorni: 30,
   aziendePerGiro: 5,
   ripartenzaMinuti: 15,
@@ -116,6 +122,12 @@ export function leggiSoglie(env: Ambiente = process.env, avviso?: Avviso): Sogli
     sondeFallite: numero(env, 'RENTRI_CONTINUITA_SONDE_FALLITE', d.sondeFallite, avviso),
     sondeOk: numero(env, 'RENTRI_CONTINUITA_SONDE_OK', d.sondeOk, avviso),
     esitiOkRipresa: numero(env, 'RENTRI_CONTINUITA_ESITI_OK_RIPRESA', d.esitiOkRipresa, avviso),
+    scadenzaPassivoS: numero(
+      env,
+      'RENTRI_CONTINUITA_SCADENZA_PASSIVO_S',
+      d.scadenzaPassivoS,
+      avviso
+    ),
     copiaGiorni: numero(env, 'RENTRI_CONTINUITA_COPIA_GIORNI', d.copiaGiorni, avviso),
     aziendePerGiro: numero(env, 'RENTRI_RIALLINEAMENTO_AZIENDE_PER_GIRO', d.aziendePerGiro, avviso),
     ripartenzaMinuti: numero(env, 'RENTRI_RIPARTENZA_MINUTI', d.ripartenzaMinuti, avviso),

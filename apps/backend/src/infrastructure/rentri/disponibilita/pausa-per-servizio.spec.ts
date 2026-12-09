@@ -79,6 +79,30 @@ describe('pausaPerServizio', () => {
     }
   )
 
+  it.each<[StatoEnte]>([['NON_DISPONIBILE'], ['IN_RIPRESA']])(
+    'SCONOSCIUTO da poco con precedente %s (scadenza o revoca): ripartenza graduale',
+    async precedente => {
+      const r = await pausaPerServizio(
+        lettore('SCONOSCIUTO', minutiFa(5), precedente),
+        'FORMULARI',
+        ADESSO,
+        {}
+      )
+      expect(r).toEqual({ inPausa: false, quota: QUOTA_RIPARTENZA, stato: 'SCONOSCIUTO' })
+    }
+  )
+
+  it('SCONOSCIUTO con precedente NON_DISPONIBILE ma oltre la finestra di ripartenza, o senza precedente o senza data: lotto intero', async () => {
+    for (const l of [
+      lettore('SCONOSCIUTO', minutiFa(16), 'NON_DISPONIBILE'),
+      lettore('SCONOSCIUTO', minutiFa(2), 'OPERATIVO'),
+      lettore('SCONOSCIUTO', minutiFa(2)),
+      lettore('SCONOSCIUTO', null, 'NON_DISPONIBILE'),
+    ]) {
+      expect((await pausaPerServizio(l, 'FORMULARI', ADESSO, {})).quota).toBe(1)
+    }
+  })
+
   it('OPERATIVO senza data: nessuna ripartenza inventata', async () => {
     const r = await pausaPerServizio(lettore('OPERATIVO', null), 'FORMULARI', ADESSO, {})
     expect(r.quota).toBe(1)

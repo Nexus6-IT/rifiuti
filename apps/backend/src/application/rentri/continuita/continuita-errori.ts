@@ -31,6 +31,8 @@ export class ContinuitaCambiataError extends Error {
 
 /** In continuita' l'emissione non puo' ottenere un numero vidimato (es. nessuna sede principale): mai un FIR senza numero. */
 export class NumeroVidimatoNonOttenibileInContinuitaError extends Error {
+  /** Codice macchina dedicato (400): manca la sede principale da cui consumare. */
+  static readonly CODICE = 'RENTRI_SEDE_PRINCIPALE_MANCANTE'
   constructor(message: string) {
     super(message)
     this.name = 'NumeroVidimatoNonOttenibileInContinuitaError'
