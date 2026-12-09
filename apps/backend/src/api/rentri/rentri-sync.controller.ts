@@ -47,6 +47,7 @@ import {
   QueueMetricsResponseDto,
 } from './dto/sync-fir.dto'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /** Ruoli che possono confermare una nuova trasmissione dopo la verifica sul portale. */
 const RUOLI_NUOVA_TRASMISSIONE: readonly RuoloApplicativo[] = ['SUPER_ADMIN', 'ADMIN']
@@ -141,6 +142,7 @@ export class RENTRISyncController {
    * Trigger single FIR sync to RENTRI
    */
   @Post('fir/:id')
+  @BloccatoInContinuita()
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Sync single FIR to RENTRI',
@@ -273,6 +275,7 @@ export class RENTRISyncController {
    * Trigger batch FIR sync to RENTRI
    */
   @Post('batch')
+  @BloccatoInContinuita()
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Batch sync FIRs to RENTRI',

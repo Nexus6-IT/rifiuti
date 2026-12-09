@@ -40,6 +40,7 @@ import {
   ElencoTrasmissioniQueryDto,
   TrasmettiFirPericolosoDto,
 } from './dto/trasmissioni-fir-rentri.dto'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` delle trasmissioni che l'interfaccia deve poter distinguere come CONFLITTO (409): il messaggio e' gia'
@@ -200,6 +201,7 @@ export class RentriTrasmissioniController {
 
   /** «Trasmetti i dati»: estrae i dati dall'ultimo xFIR e li invia all'ente. */
   @Post('fir/:id/trasmissione')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Trasmette all'ente i dati del FIR con rifiuti pericolosi",
     description:
@@ -244,6 +246,7 @@ export class RentriTrasmissioniController {
 
   /** Annulla una trasmissione presso l'ente. NON e' reversibile. */
   @Delete('trasmissioni/:id')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Annulla una trasmissione dei dati presso l’ente (non reversibile)',
   })

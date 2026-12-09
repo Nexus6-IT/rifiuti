@@ -33,6 +33,7 @@ import { ConfermaCopiaRicevutaUseCase } from '../../application/rentri/conferma-
 import { LeggiCopieFirUseCase } from '../../application/rentri/leggi-copie-fir.use-case'
 import { CopiaRentri, ICopieRentriRepository } from '../../application/rentri/copie-rentri.port'
 import { ConfermaCopiaFirRentriDto, RestituisciCopiaFirRentriDto } from './dto/copie-fir-rentri.dto'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` delle copie che l'interfaccia deve poter distinguere come CONFLITTO (409): il messaggio e' gia' scritto per
@@ -161,6 +162,7 @@ export class RentriCopieController {
 
   /** Rilegge dall'ente le copie rese disponibili all'azienda per questo FIR e aggiorna il registro locale. */
   @Post('fir/:id/copie/aggiorna')
+  @BloccatoInContinuita()
   @ApiOperation({ summary: "Rilegge dall'ente le copie ricevute per il FIR" })
   @ApiResponse({ status: 201, description: 'Copie aggiornate' })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })
@@ -186,6 +188,7 @@ export class RentriCopieController {
 
   /** «Restituisci la copia»: il destinatario carica l'ultimo xFIR presso l'ente. */
   @Post('fir/:id/copia-digitale')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Restituisce la copia digitale del FIR all'ente (destinatario)",
     description:
@@ -220,6 +223,7 @@ export class RentriCopieController {
 
   /** «Conferma la copia ricevuta»: la presa visione, per UN ruolo. Sempre un gesto dell'utente. */
   @Post('fir/:id/copia-digitale/conferma')
+  @BloccatoInContinuita()
   @ApiOperation({ summary: 'Conferma la presa visione della copia ricevuta (un ruolo)' })
   @ApiResponse({ status: 201, description: 'Copia confermata (giaConfermata se lo era già)' })
   @ApiResponse({ status: 404, description: 'FIR non trovato' })

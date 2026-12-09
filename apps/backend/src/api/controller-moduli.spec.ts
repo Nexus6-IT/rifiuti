@@ -299,6 +299,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     motivo:
       'RENTRI: trasmissione dei dati dei FIR con rifiuti pericolosi (estrazione dall’xFIR, invio, annullamento; FIR in viaggio)',
   },
+  'api/rentri/rentri-continuita.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: continuita per azienda (attiva, disattiva, stato)',
+  },
   'api/rentri/rentri-copie-cartacee.controller.ts': {
     chiavi: ['rentri'],
     motivo:

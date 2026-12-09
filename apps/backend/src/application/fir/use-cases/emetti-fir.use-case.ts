@@ -36,6 +36,11 @@ import {
   CODICE_SCORTA_RENTRI_VUOTA,
   eScortaRentriVuota,
 } from '../../../domain/rentri/scorta-rentri-vuota'
+import {
+  ContinuitaCambiataError,
+  MESSAGGIO_SCORTA_VUOTA_IN_CONTINUITA,
+  NumeroVidimatoNonOttenibileInContinuitaError,
+} from '../../rentri/continuita/continuita-errori'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { annoSolareItaliano } from '../../../core/time/anno-italiano'
 import {
@@ -96,39 +101,63 @@ export class EmettiFIRUseCase {
     //    Se fallisce, `applicaEmissione` può aver già mutato `fir` in memoria: l'aggregate
     //    NON si riusa né si salva, si restituisce l'errore.
     const anno = annoSolareItaliano(new Date())
-    const richiestaNumero = await this.sorgenteNumeroVidimato?.perEmissione(
-      fir,
-      fir.tenantId ?? fir.produttoreId
-    )
-    try {
-      await this.firRepository.emettiConNumerazione(
-        fir,
-        anno,
-        numero => fir.emetti(numero, firma),
-        richiestaNumero ? { numeroVidimato: richiestaNumero } : undefined
-      )
-    } catch (error) {
-      // Scorta vidimata esaurita: errore chiaro per l'utente (cosa fare), non un 500.
-      if (eScortaRentriVuota(error)) {
-        return Result.fail<FIR>(
-          error.metadata?.details ?? error.message,
-          CODICE_SCORTA_RENTRI_VUOTA
-        )
-      }
-      // Conflitti di concorrenza: non sono un input sbagliato (400) ma una corsa persa (409,
-      // risposta del filtro globale).
-      if (
-        error instanceof FirModificatoNelFrattempoError ||
-        error instanceof FirAnnullatoNelFrattempoError ||
-        error instanceof FirNonPiuInBozzaError ||
-        error instanceof FirNonModificabileError
-      ) {
+    const tenantFir = fir.tenantId ?? fir.produttoreId
+    let richiestaNumero: Awaited<ReturnType<SorgenteNumeroVidimato['perEmissione']>> | undefined
+    // Continuita' RENTRI (K6): se il periodo risulta chiuso nella transaction (chiusura concorrente) si rilegge
+    // la decisione, fresca, UNA volta. Il tentativo fallito non muta l'aggregate (il controllo precede `applicaEmissione`).
+    for (let tentativo = 0; ; tentativo++) {
+      try {
+        richiestaNumero = await this.sorgenteNumeroVidimato?.perEmissione(fir, tenantFir)
+      } catch (error) {
+        // In continuita' senza numero ottenibile (es. nessuna sede principale): mai un FIR senza numero.
+        if (error instanceof NumeroVidimatoNonOttenibileInContinuitaError) {
+          return Result.fail<FIR>(
+            error.message,
+            NumeroVidimatoNonOttenibileInContinuitaError.CODICE
+          )
+        }
         throw error
       }
-      if (error instanceof DomainError) {
-        return Result.fail<FIR>(`Failed to emit FIR: ${error.message}`)
+      try {
+        await this.firRepository.emettiConNumerazione(
+          fir,
+          anno,
+          numero => fir.emetti(numero, firma),
+          richiestaNumero ? { numeroVidimato: richiestaNumero } : undefined
+        )
+        break
+      } catch (error) {
+        if (error instanceof ContinuitaCambiataError) {
+          this.sorgenteNumeroVidimato?.continuitaCambiata(tenantFir)
+          if (tentativo === 0) continue
+          return Result.fail<FIR>(error.message, error.code)
+        }
+        // Scorta vidimata esaurita: errore chiaro per l'utente (cosa fare), non un 500.
+        if (eScortaRentriVuota(error)) {
+          // In continuita' (K6) l'ente non puo' vidimare: il messaggio dice di seguire la sua procedura.
+          const inContinuita = richiestaNumero?.continuitaPeriodoId !== undefined
+          return Result.fail<FIR>(
+            inContinuita
+              ? MESSAGGIO_SCORTA_VUOTA_IN_CONTINUITA
+              : (error.metadata?.details ?? error.message),
+            CODICE_SCORTA_RENTRI_VUOTA
+          )
+        }
+        // Conflitti di concorrenza: non sono un input sbagliato (400) ma una corsa persa (409,
+        // risposta del filtro globale).
+        if (
+          error instanceof FirModificatoNelFrattempoError ||
+          error instanceof FirAnnullatoNelFrattempoError ||
+          error instanceof FirNonPiuInBozzaError ||
+          error instanceof FirNonModificabileError
+        ) {
+          throw error
+        }
+        if (error instanceof DomainError) {
+          return Result.fail<FIR>(`Failed to emit FIR: ${error.message}`)
+        }
+        throw error
       }
-      throw error
     }
 
     // 6. Publish domain events (TODO: event bus integration)
@@ -144,6 +173,11 @@ export class EmettiFIRUseCase {
       const esito = await this.trasmissioneRentri.eseguiSeAutomatica({
         firId: fir.id,
         tenantId: fir.tenantId ?? fir.produttoreId,
+        // Una sola decisione di continuita' per emissione: quella della transaction (nessuna seconda lettura).
+        // (senza sorgente non c'e' nessuna decisione: si omette e TrasmettiFIR ricade sulla sua lettura).
+        ...(this.sorgenteNumeroVidimato
+          ? { inContinuita: richiestaNumero?.continuitaPeriodoId !== undefined }
+          : {}),
       })
       esitoRegistrato = esito?.esitoRegistrato === true
     } catch (error: any) {

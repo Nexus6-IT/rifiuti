@@ -31,6 +31,7 @@ import {
 import { DestinatarioSuccessivo } from '../../application/rentri/destinatari-successivi.port'
 import { NuovoDestinatarioFirRentriDto } from './dto/nuovo-destinatario-fir-rentri.dto'
 import { FirmaPartenzaFirRentriDto } from './dto/firma-partenza-fir-rentri.dto'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` degli errori di VALIDAZIONE del nuovo destinatario (FIR in viaggio, P8): 400 con `codice` stabile e il
@@ -101,6 +102,7 @@ export class RentriNuovoDestinatarioController {
    * destinatario nasce solo dopo l'esito positivo dell'ente; il destinatario di partenza non cambia.
    */
   @Post(':id/destinatario-successivo')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Indica il nuovo destinatario di un rifiuto respinto o accettato parzialmente',
     description:
@@ -146,6 +148,7 @@ export class RentriNuovoDestinatarioController {
    * `AcquisizioneFirmaDestinatarioSuccessivo`. Una sola richiesta sul telefono.
    */
   @Post(':id/firma-destinatario-successivo')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Firma su RENTRI i dati del nuovo destinatario',
     description:
@@ -186,6 +189,7 @@ export class RentriNuovoDestinatarioController {
    * snapshot locale se il destinatario c'e'): nessun nuovo invio, nessuna firma.
    */
   @Post(':id/destinatario-successivo/verifica')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Verifica con l’ente un nuovo destinatario rimasto senza esito',
     description:

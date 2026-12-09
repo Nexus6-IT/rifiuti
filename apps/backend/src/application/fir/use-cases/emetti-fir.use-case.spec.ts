@@ -25,6 +25,10 @@ import { FIRRepository as CryptoFIRRepository } from '../../../domain/fir/fir.re
 import { DigitalSignatureService } from '../../signatures/digital-signature.service'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { scortaRentriVuota } from '../../../domain/rentri/scorta-rentri-vuota'
+import {
+  ContinuitaCambiataError,
+  NumeroVidimatoNonOttenibileInContinuitaError,
+} from '../../rentri/continuita/continuita-errori'
 import { annoSolareItaliano } from '../../../core/time/anno-italiano'
 import {
   FirAnnullatoNelFrattempoError,
@@ -679,7 +683,10 @@ describe('EmettiFIRUseCase', () => {
   })
 
   describe('numero vidimato dalla scorta RENTRI', () => {
-    const preparaConSorgente = (sorgente: { perEmissione: jest.Mock }) => {
+    const preparaConSorgente = (sorgente: {
+      perEmissione: jest.Mock
+      continuitaCambiata?: jest.Mock
+    }) => {
       const fir = createBozzaFIR()
       repository.addFIR(fir)
       cryptoRepository = new FakeCryptoFIRRepository(fir.id)
@@ -722,6 +729,115 @@ describe('EmettiFIRUseCase', () => {
       expect(r.isSuccess).toBe(true)
       expect(spy.mock.calls[0][3]).toEqual({
         numeroVidimato: { numIscrSito: 'SITO-1', obbligatorio: false },
+      })
+    })
+
+    describe('continuita (K6)', () => {
+      const richiestaContinuita = {
+        numIscrSito: 'SITO-1',
+        obbligatorio: true,
+        continuitaPeriodoId: 'periodo-1',
+      }
+
+      it('il periodo viaggia nella richiesta verso la transaction (nessun campo perso)', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue(richiestaContinuita),
+        })
+        const spy = jest.spyOn(repository, 'emettiConNumerazione')
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isSuccess).toBe(true)
+        expect(spy.mock.calls[0][3]).toEqual({ numeroVidimato: richiestaContinuita })
+      })
+
+      it('scorta vuota in continuita: 400 SCORTA_RENTRI_VUOTA col messaggio di continuita (cosa fare), FIR in bozza', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue(richiestaContinuita),
+        })
+        jest.spyOn(repository, 'emettiConNumerazione').mockRejectedValue(scortaRentriVuota())
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isFailure).toBe(true)
+        expect(r.code).toBe('SCORTA_RENTRI_VUOTA')
+        expect(r.error).toMatch(/nessun numero vidimato disponibile/i)
+        expect(r.error).toMatch(/l'ente non può vidimarne/i)
+        expect(r.error).toMatch(/procedura dell'ente per l'indisponibilità/i)
+        expect(r.error).not.toContain('vidima un lotto')
+        expect((await repository.findById(fir.id))?.stato).toBe(FIRStato.BOZZA)
+      })
+
+      it('I1: la decisione dell emissione viaggia a TrasmettiFIR (inContinuita true / false), niente seconda lettura', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue(richiestaContinuita),
+        })
+        await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(trasmissioneRentri.eseguiSeAutomatica).toHaveBeenCalledWith(
+          expect.objectContaining({ inContinuita: true })
+        )
+        trasmissioneRentri.eseguiSeAutomatica.mockClear()
+        const fir2 = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue({ numIscrSito: 'SITO-1' }),
+        })
+        await useCase.execute(new EmettiFIRCommand(fir2.id, 'user-123', 'Mario Rossi'))
+        expect(trasmissioneRentri.eseguiSeAutomatica).toHaveBeenCalledWith(
+          expect.objectContaining({ inContinuita: false })
+        )
+      })
+
+      it('I1: periodo chiuso durante l emissione: invalida la cache e riprova UNA volta, poi emette digitale senza periodo', async () => {
+        const perEmissione = jest
+          .fn()
+          .mockResolvedValueOnce(richiestaContinuita)
+          .mockResolvedValueOnce({ numIscrSito: 'SITO-1' })
+        const continuitaCambiata = jest.fn()
+        const fir = preparaConSorgente({ perEmissione, continuitaCambiata })
+        jest
+          .spyOn(repository, 'emettiConNumerazione')
+          .mockRejectedValueOnce(new ContinuitaCambiataError())
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isSuccess).toBe(true)
+        expect(continuitaCambiata).toHaveBeenCalledWith(TENANT_ID)
+        expect(perEmissione).toHaveBeenCalledTimes(2)
+        expect(trasmissioneRentri.eseguiSeAutomatica).toHaveBeenCalledWith(
+          expect.objectContaining({ inContinuita: false })
+        )
+      })
+
+      it('I1: se anche il secondo tentativo trova la continuita cambiata: fail CONTINUITA_CAMBIATA, FIR in bozza', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue(richiestaContinuita),
+          continuitaCambiata: jest.fn(),
+        })
+        jest
+          .spyOn(repository, 'emettiConNumerazione')
+          .mockRejectedValue(new ContinuitaCambiataError())
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isFailure).toBe(true)
+        expect(r.code).toBe('CONTINUITA_CAMBIATA')
+        expect(trasmissioneRentri.eseguiSeAutomatica).not.toHaveBeenCalled()
+      })
+
+      it('I3/n2: numero vidimato non ottenibile in continuita (nessuna sede): 400 RENTRI_SEDE_PRINCIPALE_MANCANTE col messaggio, FIR in bozza', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest
+            .fn()
+            .mockRejectedValue(
+              new NumeroVidimatoNonOttenibileInContinuitaError('Manca la sede principale.')
+            ),
+        })
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isFailure).toBe(true)
+        expect(r.code).toBe('RENTRI_SEDE_PRINCIPALE_MANCANTE')
+        expect(r.error).toBe('Manca la sede principale.')
+        expect((await repository.findById(fir.id))?.stato).toBe(FIRStato.BOZZA)
+        expect(trasmissioneRentri.eseguiSeAutomatica).not.toHaveBeenCalled()
+      })
+
+      it('fuori dalla continuita il messaggio di scorta vuota resta quello di prima', async () => {
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockResolvedValue({ numIscrSito: 'SITO-1' }),
+        })
+        jest.spyOn(repository, 'emettiConNumerazione').mockRejectedValue(scortaRentriVuota())
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.error).toContain('vidima un lotto')
       })
     })
 

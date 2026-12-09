@@ -5,6 +5,7 @@ import { RentriModalitaLegameService } from '../../infrastructure/rentri/rentri-
 import { RENTRISyncQueue } from '../../infrastructure/queue/rentri-sync.queue'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { ITrasbordoParzialeRepository } from './trasbordo-parziale.port'
+import { ContinuitaAttivaService } from './continuita/continuita-attiva.service'
 import { FirAnnullatoNelFrattempoError } from '../../core/domain/errors'
 import {
   CODICE_CERTIFICATO_MANCANTE,
@@ -59,7 +60,9 @@ export class TrasmettiFIRSecondoModalitaUseCase {
      * l'operazione del trasbordo, in sequenza (figlio, poi dichiarazione sull'origine): una trasmissione accodata
      * in parallelo (e in IBRIDA in attesa di conferma) romperebbe quell'ordine.
      */
-    private readonly trasbordi?: ITrasbordoParzialeRepository
+    private readonly trasbordi?: ITrasbordoParzialeRepository,
+    /** Continuita' RENTRI (K6): con un periodo aperto niente parte verso l'ente (motivo `CONTINUITA`). */
+    private readonly continuita?: ContinuitaAttivaService
   ) {
     this.logger.setContext('TrasmettiFIRSecondoModalitaUseCase')
   }
@@ -74,8 +77,13 @@ export class TrasmettiFIRSecondoModalitaUseCase {
     firId: string
     tenantId: string
     correlationId?: string
+    /**
+     * Decisione di continuita' gia' presa dall'emissione (nella stessa transaction del numero vidimato): se
+     * presente vale questa, senza rileggere la cache (una sola decisione per emissione).
+     */
+    inContinuita?: boolean
   }): Promise<EsitoOrchestrazioneRENTRI> {
-    const { firId, tenantId, correlationId } = params
+    const { firId, tenantId, correlationId, inContinuita } = params
 
     // D4b: senza il modulo `rentri` l'azienda si tratta come MANUALE, anche se la modalita'
     // e' rimasta su AUTOMATICA/IBRIDA da quando il modulo era attivo. L'emissione resta valida.
@@ -94,6 +102,16 @@ export class TrasmettiFIRSecondoModalitaUseCase {
         tenantId,
       })
       return { avviata: false, motivo: 'MODULO_NON_ATTIVO' }
+    }
+
+    // Continuita' (K6, piano §4.2): il FIR digitale non si trasmette. Prima di ogni altro controllo, cosi' non si
+    // scrive nemmeno l'esito «certificato mancante» (il FIR e' cartaceo, il riallineamento e' di K8).
+    if (inContinuita ?? !!(await this.continuita?.perTenant(tenantId))) {
+      this.logger.info('Continuità RENTRI attiva: nessuna trasmissione accodata', {
+        firId,
+        tenantId,
+      })
+      return { avviata: false, motivo: 'CONTINUITA' }
     }
 
     const { modalitaLegame, certificatoConfigurato } =
@@ -215,6 +233,7 @@ export interface EsitoOrchestrazioneRENTRI {
     | 'MODULO_NON_ATTIVO'
     | 'BLOCCATO_ALL_INVIO'
     | 'FIGLIO_TRASBORDO_PARZIALE'
+    | 'CONTINUITA'
   /** true se, a trasmissione riuscita, il legame richiederà conferma esplicita (modalità IBRIDA). */
   richiedeConferma?: boolean
   /** Identificativo del job accodato, quando avviata è true. */

@@ -19,6 +19,7 @@ import {
 } from '../../infrastructure/rentri/rentri-modalita-legame.service'
 import { SetRentriModalitaLegameDto } from './dto/set-rentri-modalita-legame.dto'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 @ApiTags('rentri')
 @ApiBearerAuth()
@@ -47,6 +48,7 @@ export class RentriModalitaLegameController {
   }
 
   @Patch()
+  @BloccatoInContinuita()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Imposta la modalità di legame RENTRI del tenant corrente',

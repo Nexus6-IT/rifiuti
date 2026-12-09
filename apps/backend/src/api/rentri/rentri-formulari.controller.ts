@@ -79,6 +79,7 @@ import { traduciErroreRentri } from '../../application/rentri/rentri-error-prese
 import { AgganciaFormularioRentriDto } from './dto/aggancia-formulario-rentri.dto'
 import { RilasciaLegameRentriDto } from './dto/rilascia-legame-rentri.dto'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /** Messaggio di dominio quando il tenant non ha ancora configurato nessuna unità locale RENTRI. */
 const UNITA_LOCALE_MANCANTE_RULE = 'UNITA_LOCALE_MANCANTE'
@@ -109,6 +110,7 @@ export class RentriFormulariController {
    * (`CercaFormulariRENTRIUseCase`, R2 Task 4).
    */
   @Get('rentri/formulari')
+  @BloccatoInContinuita()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Cerca formulari RENTRI per il CF del tenant corrente',
@@ -138,6 +140,7 @@ export class RentriFormulariController {
    * (`AcquisisciFormularioRENTRIUseCase`, R2 Task 4).
    */
   @Post('rentri/formulari/:numeroFir/aggancia')
+  @BloccatoInContinuita()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Aggancia un formulario RENTRI trovato',

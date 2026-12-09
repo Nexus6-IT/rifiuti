@@ -300,4 +300,97 @@ describe('TrasmettiFIRSecondoModalitaUseCase', () => {
       expect.objectContaining({ correlationId: 'correlazione-1' })
     )
   })
+
+  describe('continuita (K6)', () => {
+    const conContinuita = (periodo: unknown) => {
+      const continuita = { perTenant: jest.fn().mockResolvedValue(periodo) }
+      return {
+        continuita,
+        useCase: new TrasmettiFIRSecondoModalitaUseCase(
+          mockModalitaLegameService,
+          mockRentriSyncQueue,
+          mockFirRepository,
+          mockLogger,
+          mockModuli as any,
+          undefined,
+          continuita as any
+        ),
+      }
+    }
+
+    it.each(['AUTOMATICA', 'IBRIDA', 'MANUALE'])(
+      '%s con periodo aperto: CONTINUITA, nulla accodato, nessun esito scritto sul FIR',
+      async modalitaLegame => {
+        mockModalitaLegameService.getForTenant.mockResolvedValue({
+          modalitaLegame,
+          certificatoConfigurato: true,
+        })
+        const { useCase: uc } = conContinuita({ id: 'periodo-1' })
+        const esito = await uc.eseguiSeAutomatica({ firId: FIR_ID, tenantId: TENANT_ID })
+        expect(esito).toEqual({ avviata: false, motivo: 'CONTINUITA' })
+        expect(mockRentriSyncQueue.addSyncJob).not.toHaveBeenCalled()
+        expect(mockFirRepository.save).not.toHaveBeenCalled()
+      }
+    )
+
+    it('AUTOMATICA senza certificato in continuita: nessun esito «certificato mancante» scritto', async () => {
+      mockModalitaLegameService.getForTenant.mockResolvedValue({
+        modalitaLegame: 'AUTOMATICA',
+        certificatoConfigurato: false,
+      })
+      const { useCase: uc } = conContinuita({ id: 'periodo-1' })
+      const esito = await uc.eseguiSeAutomatica({ firId: FIR_ID, tenantId: TENANT_ID })
+      expect(esito.motivo).toBe('CONTINUITA')
+      expect(mockFirRepository.save).not.toHaveBeenCalled()
+    })
+
+    it('periodo non aperto: accoda come sempre', async () => {
+      mockModalitaLegameService.getForTenant.mockResolvedValue({
+        modalitaLegame: 'AUTOMATICA',
+        certificatoConfigurato: true,
+      })
+      const { useCase: uc } = conContinuita(null)
+      const esito = await uc.eseguiSeAutomatica({ firId: FIR_ID, tenantId: TENANT_ID })
+      expect(esito.avviata).toBe(true)
+      expect(mockRentriSyncQueue.addSyncJob).toHaveBeenCalledTimes(1)
+    })
+
+    it('I1: la decisione presa dall emissione (inContinuita) vale senza rileggere la cache', async () => {
+      mockModalitaLegameService.getForTenant.mockResolvedValue({
+        modalitaLegame: 'AUTOMATICA',
+        certificatoConfigurato: true,
+      })
+      const { useCase: uc, continuita } = conContinuita(null) // la cache direbbe «non attiva»
+      const si = await uc.eseguiSeAutomatica({
+        firId: FIR_ID,
+        tenantId: TENANT_ID,
+        inContinuita: true,
+      })
+      expect(si).toEqual({ avviata: false, motivo: 'CONTINUITA' })
+      const no = await uc.eseguiSeAutomatica({
+        firId: FIR_ID,
+        tenantId: TENANT_ID,
+        inContinuita: false,
+      })
+      expect(no.avviata).toBe(true)
+      expect(continuita.perTenant).not.toHaveBeenCalled()
+    })
+
+    it('modulo rentri non attivo: resta MODULO_NON_ATTIVO, senza leggere la continuita', async () => {
+      mockModuli.moduliAttivi.mockResolvedValue(['fir'])
+      const { useCase: uc, continuita } = conContinuita({ id: 'periodo-1' })
+      const esito = await uc.eseguiSeAutomatica({ firId: FIR_ID, tenantId: TENANT_ID })
+      expect(esito.motivo).toBe('MODULO_NON_ATTIVO')
+      expect(continuita.perTenant).not.toHaveBeenCalled()
+    })
+
+    it('se la lettura della continuita fallisce l errore si propaga: nulla accodato (l emissione lo isola)', async () => {
+      const { useCase: uc, continuita } = conContinuita(null)
+      continuita.perTenant.mockRejectedValue(new Error('db giu'))
+      await expect(uc.eseguiSeAutomatica({ firId: FIR_ID, tenantId: TENANT_ID })).rejects.toThrow(
+        'db giu'
+      )
+      expect(mockRentriSyncQueue.addSyncJob).not.toHaveBeenCalled()
+    })
+  })
 })

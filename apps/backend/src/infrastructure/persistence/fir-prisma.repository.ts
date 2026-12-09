@@ -64,6 +64,7 @@ import type {
 import { PrismaService } from './prisma.service'
 import { consumaProssimoDisponibileCon } from './rentri-scorta.repository'
 import { scortaRentriVuota } from '../../domain/rentri/scorta-rentri-vuota'
+import { ContinuitaCambiataError } from '../../application/rentri/continuita/continuita-errori'
 import { PrismaSistemaService } from './prisma-sistema.service'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 
@@ -379,7 +380,7 @@ export class FIRPrismaRepository
   private async salvaCon(
     client: Prisma.TransactionClient,
     fir: FIR,
-    opzioni?: OpzioniSalvataggioFir
+    opzioni?: OpzioniSalvataggioFir & { continuitaPeriodoId?: string }
   ): Promise<number> {
     // Il controllo sulle firme precede ogni scrittura: un FIR con una firma
     // senza utente non deve nemmeno arrivare all'upsert.
@@ -438,7 +439,11 @@ export class FIRPrismaRepository
       await client.fIR.upsert({
         where: { id: fir.id },
         create: createData,
-        update: scalarsAggiornamento,
+        // Continuita' RENTRI (K6): il periodo si scrive solo con la transizione di stato dell'emissione
+        // (trigger `firs_continuita_periodo`: da bozza a emesso nello stesso UPDATE, poi immutabile).
+        update: opzioni?.continuitaPeriodoId
+          ? { ...scalarsAggiornamento, continuitaPeriodoId: opzioni.continuitaPeriodoId }
+          : scalarsAggiornamento,
       })
     } catch (error) {
       // Le traduzioni del ritiro di origine valgono solo in creazione: su un UPDATE (emissione
@@ -780,6 +785,19 @@ export class FIRPrismaRepository
           WHERE tenant_id = ${tenantId}::uuid AND fir_number LIKE ${'FIR-' + anno + '-%'}`
         const numero = formattaNumeroFir(anno, (max_num ?? 0) + 1)
 
+        // Continuita' RENTRI (K6): il periodo deciso fuori dalla transaction deve essere ANCORA aperto, e FOR SHARE
+        // fa aspettare la chiusura (UPDATE, FOR NO KEY UPDATE) fino al commit di questa emissione: il FIR o nasce
+        // in continuita' o, se la chiusura ha vinto, l'emissione si ripete come digitale senza periodo. Prima del
+        // consumo e di `applicaEmissione`: un tentativo respinto non muta nulla.
+        if (opzioni?.numeroVidimato?.continuitaPeriodoId) {
+          const aperto = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id::text AS id FROM rentri_continuita_periodi
+            WHERE id = ${opzioni.numeroVidimato.continuitaPeriodoId}::uuid
+              AND tenant_id = ${tenantId}::uuid AND chiuso_il IS NULL
+            FOR SHARE`
+          if (aperto.length === 0) throw new ContinuitaCambiataError()
+        }
+
         // Numero dell'ente (scorta vidimata): consumato nella stessa transaction, DOPO i controlli
         // di stato (una corsa persa non consuma nulla) e PRIMA di applicare l'emissione. Se la
         // scorta e' vuota o l'emissione fallisce, il rollback lascia il numero DISPONIBILE.
@@ -797,7 +815,10 @@ export class FIRPrismaRepository
         // Un'eccezione del dominio qui annulla l'intera transaction.
         applicaEmissione(numero)
         // Il FOR UPDATE sopra tiene la riga: la versione letta dall'aggregate deve essere ancora quella.
-        nuovaVersione = await this.salvaCon(tx, fir, { verificaVersione: true })
+        nuovaVersione = await this.salvaCon(tx, fir, {
+          verificaVersione: true,
+          continuitaPeriodoId: opzioni?.numeroVidimato?.continuitaPeriodoId,
+        })
         return numero
       },
       // Lock, verifica, massimo, upsert e firme: più round trip del default di 5 s.
