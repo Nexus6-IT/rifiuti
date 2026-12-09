@@ -1,0 +1,307 @@
+import { Injectable } from '@nestjs/common'
+import { TenantContext } from '../../../../core/context/tenant-context'
+import {
+  type RiallineamentoStato,
+  type RiallineamentoTipo,
+} from '../../../../domain/rentri/continuita/codici'
+import { PrismaSistemaService } from '../../../../infrastructure/persistence/prisma-sistema.service'
+import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
+
+/** Dopo questi errori la voce resta `IN_ERRORE` e passa all'utente («Riprova», §5.3). */
+export const MAX_TENTATIVI_VOCE = 5
+
+/** Tipi di voce che il job guarda (le altre, `NUMERO_DA_ANNULLARE` e `OPERAZIONE_SOSPESA`, non le tocca mai). */
+export const TIPI_GESTITI_DAL_JOB: readonly RiallineamentoTipo[] = [
+  'FIR_DIGITALE_DA_VERIFICARE',
+  'TRASMISSIONE_PERICOLOSO',
+  'TRASMISSIONE_REGISTRO',
+  'COPIA_CARTACEA',
+]
+
+/** Una voce aperta come serve all'esecuzione. */
+export interface VoceEsecuzione {
+  id: string
+  tenantId: string
+  periodoId: string
+  tipo: RiallineamentoTipo
+  oggettoTipo: string
+  oggettoId: string
+  stato: RiallineamentoStato
+  scadenza: Date | null
+  tentativi: number
+  bloccataFino: Date | null
+  /** Data di trasporto del FIR (per l'ordine dei pericolosi), se la voce e' di un FIR. */
+  riferimento: Date | null
+}
+
+/** Esito di una chiusura: `PERSA` = la voce non e' piu' nostra (chiusa da altri o lock scaduto e ripreso). */
+export type EsitoScrittura = 'SCRITTA' | 'PERSA'
+
+export interface ChiusuraVoce {
+  stato: 'FATTA' | 'FATTA_ALTROVE' | 'NON_DOVUTA'
+  /** Prova o motivo di sistema (max 500 caratteri), in `motivo_chiusura`. */
+  motivo: string
+}
+
+export interface ErroreVoce {
+  codice: string
+  messaggio: string
+  /** `true` = serve una persona: la voce va subito `IN_ERRORE` senza aspettare i 5 tentativi. */
+  definitivo?: boolean
+}
+
+const tronca = (testo: string, max: number): string =>
+  testo.length > max ? `${testo.slice(0, max - 1)}…` : testo
+
+/** Una violazione dei trigger K3 (transizione non ammessa, voce terminale che non cambia): `23514`. */
+function eViolazioneTransizione(errore: unknown): boolean {
+  const e = errore as { code?: string; meta?: { code?: string }; message?: string } | null
+  if (!e) return false
+  return e.code === '23514' || e.meta?.code === '23514' || /23514/.test(e.message ?? '')
+}
+
+/**
+ * Accesso ai dati dell'esecuzione del riallineamento (K8b). Separato dal repository di K8a (elenco, scadenze, azioni
+ * dell'utente) perche' qui c'e' solo il ciclo di vita della voce: presa in carico con lock a scadenza, esito,
+ * rilascio. Ogni scrittura e' una UPDATE condizionata dal possesso del lock (`bloccata_fino` = valore messo da chi ha
+ * preso la voce): se la voce e' stata chiusa da altri (per esempio «non dovuta» su un lock scaduto) l'UPDATE non
+ * tocca nulla e il chiamante lo sa (`PERSA`).
+ */
+@Injectable()
+export class EsecuzioneRiallineamentoRepository {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sistema: PrismaSistemaService
+  ) {}
+
+  /** Aziende con almeno una voce da guardare (da fare o con il lock scaduto), ordine stabile per id. */
+  async tenantConVociAperte(adesso: Date): Promise<string[]> {
+    const righe = await this.sistema.rentriRiallineamento.findMany({
+      where: {
+        tipo: { in: [...TIPI_GESTITI_DAL_JOB] },
+        OR: [
+          { stato: 'DA_FARE' },
+          { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
+        ],
+      },
+      select: { tenantId: true },
+      distinct: ['tenantId'],
+      orderBy: { tenantId: 'asc' },
+      take: 5000,
+    })
+    return righe.map(r => r.tenantId)
+  }
+
+  /**
+   * Aziende con un periodo chiuso senza elenco completo o con un FIR annullato dopo la chiusura senza la sua voce
+   * `NUMERO_DA_ANNULLARE` (contratto K8a): vanno ricostruiti a ogni giro.
+   */
+  async tenantConElenchiDaRigenerare(): Promise<string[]> {
+    const righe = await this.sistema.$queryRaw<Array<{ tenant: string }>>`
+      SELECT DISTINCT p."tenant_id"::text AS "tenant"
+        FROM "rentri_continuita_periodi" p
+       WHERE p."chiuso_il" IS NOT NULL
+         AND (p."elenco_completo_il" IS NULL
+              OR EXISTS (
+                SELECT 1 FROM "firs" f
+                 WHERE f."continuita_periodo_id" = p."id" AND f."tenant_id" = p."tenant_id"
+                   AND f."status"::text = 'CANCELLED'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM "rentri_riallineamenti" v
+                      WHERE v."tenant_id" = f."tenant_id" AND v."periodo_id" = p."id"
+                        AND v."tipo"::text = 'NUMERO_DA_ANNULLARE' AND v."oggetto_id" = f."id")))
+       ORDER BY 1
+       LIMIT 5000`
+    return righe.map(r => r.tenant)
+  }
+
+  /** I periodi chiusi dell'azienda senza `elenco_completo_il` (la chiusura non e' riuscita a costruirlo). */
+  async periodiChiusiSenzaElenco(tenantId: string): Promise<string[]> {
+    return this.nelTenant(tenantId, async () => {
+      const righe = await this.prisma.rentriContinuitaPeriodo.findMany({
+        where: { tenantId, chiusoIl: { not: null }, elencoCompletoIl: null },
+        select: { id: true },
+        orderBy: { apertoIl: 'asc' },
+      })
+      return righe.map(r => r.id)
+    })
+  }
+
+  /** Le voci aperte dell'azienda (da fare o con il lock scaduto), dei tipi gestiti dal job. */
+  async vociAperte(tenantId: string, adesso: Date): Promise<VoceEsecuzione[]> {
+    return this.nelTenant(tenantId, async () => {
+      const righe = await this.prisma.rentriRiallineamento.findMany({
+        where: {
+          tenantId,
+          tipo: { in: [...TIPI_GESTITI_DAL_JOB] },
+          OR: [
+            { stato: 'DA_FARE' },
+            { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
+          ],
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 500,
+      })
+      const idFir = righe.filter(r => r.oggettoTipo === 'FIR').map(r => r.oggettoId)
+      const date = idFir.length
+        ? await this.prisma.fIR.findMany({
+            where: { tenantId, id: { in: idFir } },
+            select: { id: true, transportDate: true },
+          })
+        : []
+      const trasporto = new Map(date.map(f => [f.id, f.transportDate]))
+      return righe.map(r => ({
+        id: r.id,
+        tenantId: r.tenantId,
+        periodoId: r.periodoId,
+        tipo: r.tipo as RiallineamentoTipo,
+        oggettoTipo: r.oggettoTipo,
+        oggettoId: r.oggettoId,
+        stato: r.stato as RiallineamentoStato,
+        scadenza: r.scadenza,
+        tentativi: r.tentativi,
+        bloccataFino: r.bloccataFino,
+        riferimento: r.oggettoTipo === 'FIR' ? (trasporto.get(r.oggettoId) ?? null) : null,
+      }))
+    })
+  }
+
+  /**
+   * Presa in carico atomica: `DA_FARE` o `IN_CORSO` con il lock scaduto diventano `IN_CORSO` con un nuovo lock.
+   * `FOR UPDATE SKIP LOCKED`: due giri insieme non prendono la stessa voce. Ritorna il valore del lock (token di
+   * possesso) o `null` se la voce non e' disponibile.
+   */
+  async prendiInCarico(
+    tenantId: string,
+    voceId: string,
+    durataLockMs: number
+  ): Promise<Date | null> {
+    return this.nelTenant(tenantId, async () => {
+      const lock = new Date(Date.now() + durataLockMs)
+      const righe = await this.prisma.$queryRaw<Array<{ id: string }>>`
+        UPDATE "rentri_riallineamenti"
+           SET "stato" = 'IN_CORSO', "bloccata_fino" = ${lock}, "updated_at" = now()
+         WHERE "id" = (
+           SELECT "id" FROM "rentri_riallineamenti"
+            WHERE "tenant_id" = ${tenantId}::uuid AND "id" = ${voceId}::uuid
+              AND ("stato"::text = 'DA_FARE'
+                   OR ("stato"::text = 'IN_CORSO' AND ("bloccata_fino" IS NULL OR "bloccata_fino" < now())))
+              FOR UPDATE SKIP LOCKED)
+           AND "tenant_id" = ${tenantId}::uuid
+        RETURNING "id"::text AS "id"`
+      return righe.length === 1 ? lock : null
+    })
+  }
+
+  /** Chiude la voce che abbiamo in carico (`FATTA`, `FATTA_ALTROVE`, `NON_DOVUTA`), chiusa da sistema. */
+  async chiudi(
+    tenantId: string,
+    voceId: string,
+    lock: Date,
+    chiusura: ChiusuraVoce
+  ): Promise<EsitoScrittura> {
+    return this.nelTenant(tenantId, async () => {
+      try {
+        const righe = await this.prisma.$queryRaw<Array<{ id: string }>>`
+          UPDATE "rentri_riallineamenti"
+             SET "stato" = ${chiusura.stato}::rentri_riallineamento_stato,
+                 "motivo_chiusura" = ${tronca(chiusura.motivo, 500)},
+                 "bloccata_fino" = NULL, "ultimo_errore_codice" = NULL, "ultimo_errore" = NULL,
+                 "updated_at" = now()
+           WHERE "tenant_id" = ${tenantId}::uuid AND "id" = ${voceId}::uuid
+             AND "stato"::text = 'IN_CORSO' AND "bloccata_fino" = ${lock}
+          RETURNING "id"::text AS "id"`
+        return righe.length === 1 ? 'SCRITTA' : 'PERSA'
+      } catch (errore) {
+        // Contratto K8a: «non dovuta» puo' chiudere una voce con il lock scaduto; il nostro esito arriva tardi.
+        if (eViolazioneTransizione(errore)) return 'PERSA'
+        throw errore
+      }
+    })
+  }
+
+  /**
+   * Un errore: `IN_CORSO -> IN_ERRORE` se definitivo o al quinto tentativo, altrimenti torna `DA_FARE` con un
+   * tentativo in piu'. Ogni errore passa da `IN_CORSO` (`DA_FARE -> IN_ERRORE` e' vietata dal trigger K3).
+   */
+  async registraErrore(
+    tenantId: string,
+    voceId: string,
+    lock: Date,
+    errore: ErroreVoce
+  ): Promise<{ esito: EsitoScrittura; stato: RiallineamentoStato | null }> {
+    return this.nelTenant(tenantId, async () => {
+      try {
+        const righe = await this.prisma.$queryRaw<Array<{ stato: string }>>`
+          UPDATE "rentri_riallineamenti"
+             SET "tentativi" = "tentativi" + 1,
+                 "stato" = CASE WHEN ${errore.definitivo === true} OR "tentativi" + 1 >= ${MAX_TENTATIVI_VOCE}
+                                THEN 'IN_ERRORE'::rentri_riallineamento_stato
+                                ELSE 'DA_FARE'::rentri_riallineamento_stato END,
+                 "bloccata_fino" = NULL,
+                 "ultimo_errore_codice" = ${tronca(errore.codice, 100)},
+                 "ultimo_errore" = ${tronca(errore.messaggio, 500)},
+                 "updated_at" = now()
+           WHERE "tenant_id" = ${tenantId}::uuid AND "id" = ${voceId}::uuid
+             AND "stato"::text = 'IN_CORSO' AND "bloccata_fino" = ${lock}
+          RETURNING "stato"::text AS "stato"`
+        return righe.length === 1
+          ? { esito: 'SCRITTA' as const, stato: righe[0].stato as RiallineamentoStato }
+          : { esito: 'PERSA' as const, stato: null }
+      } catch (e) {
+        if (eViolazioneTransizione(e)) return { esito: 'PERSA' as const, stato: null }
+        throw e
+      }
+    })
+  }
+
+  /** Niente da fare adesso (in attesa di altro, nessun errore): torna `DA_FARE` senza contare un tentativo. */
+  async rilascia(tenantId: string, voceId: string, lock: Date): Promise<EsitoScrittura> {
+    return this.nelTenant(tenantId, async () => {
+      try {
+        const righe = await this.prisma.$queryRaw<Array<{ id: string }>>`
+          UPDATE "rentri_riallineamenti"
+             SET "stato" = 'DA_FARE', "bloccata_fino" = NULL, "updated_at" = now()
+           WHERE "tenant_id" = ${tenantId}::uuid AND "id" = ${voceId}::uuid
+             AND "stato"::text = 'IN_CORSO' AND "bloccata_fino" = ${lock}
+          RETURNING "id"::text AS "id"`
+        return righe.length === 1 ? 'SCRITTA' : 'PERSA'
+      } catch (e) {
+        if (eViolazioneTransizione(e)) return 'PERSA'
+        throw e
+      }
+    })
+  }
+
+  /**
+   * Chiusura locale senza passare da `IN_CORSO` (nessuna chiamata all'ente): `DA_FARE` o `IN_ERRORE` diventano
+   * terminali direttamente (transizioni ammesse dal trigger K3). Serve ai controlli locali (FIR annullato, copia
+   * cartacea gia' registrata), che valgono anche per le voci a gesto.
+   */
+  async chiudiLocale(
+    tenantId: string,
+    voceId: string,
+    chiusura: ChiusuraVoce
+  ): Promise<EsitoScrittura> {
+    return this.nelTenant(tenantId, async () => {
+      try {
+        const righe = await this.prisma.$queryRaw<Array<{ id: string }>>`
+          UPDATE "rentri_riallineamenti"
+             SET "stato" = ${chiusura.stato}::rentri_riallineamento_stato,
+                 "motivo_chiusura" = ${tronca(chiusura.motivo, 500)},
+                 "bloccata_fino" = NULL, "updated_at" = now()
+           WHERE "tenant_id" = ${tenantId}::uuid AND "id" = ${voceId}::uuid
+             AND "stato"::text IN ('DA_FARE', 'IN_ERRORE')
+          RETURNING "id"::text AS "id"`
+        return righe.length === 1 ? 'SCRITTA' : 'PERSA'
+      } catch (e) {
+        if (eViolazioneTransizione(e)) return 'PERSA'
+        throw e
+      }
+    })
+  }
+
+  private nelTenant<R>(tenantId: string, fn: () => Promise<R>): Promise<R> {
+    return TenantContext.run({ tenantId }, fn)
+  }
+}

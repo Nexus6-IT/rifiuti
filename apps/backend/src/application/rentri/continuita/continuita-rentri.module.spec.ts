@@ -27,6 +27,10 @@ import {
 } from './riallineamento/gestisci-voce-riallineamento.use-case'
 import { LeggiElencoRiallineamentoUseCase } from './riallineamento/leggi-elenco.use-case'
 import { RiallineamentiRepository } from './riallineamento/riallineamenti.repository'
+import { EsecuzioneRiallineamentoRepository } from './riallineamento/esecuzione-riallineamento.repository'
+import { EseguiVoceUseCase } from './riallineamento/esegui-voce.use-case'
+import { PorteRiallineamentoRentri } from './riallineamento/porte-riallineamento'
+import { RentriRiallineamentoJob } from '../../../infrastructure/jobs/rentri-riallineamento.job'
 
 /**
  * DI smoke test (senza `.init()`: nessuna connessione, nessuno scheduler): i provider reali si risolvono, e i
@@ -54,6 +58,10 @@ describe('ContinuitaRentriModule (DI wiring)', () => {
       SegnaVoceNonDovutaUseCase,
       RiprovaVoceRiallineamentoUseCase,
       RentriRiallineamentoController,
+      EsecuzioneRiallineamentoRepository,
+      PorteRiallineamentoRentri,
+      EseguiVoceUseCase,
+      RentriRiallineamentoJob,
     ]) {
       expect(moduleRef.get(token, { strict: false })).toBeDefined()
     }

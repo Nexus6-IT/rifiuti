@@ -36,6 +36,10 @@ const PUNTI_DI_SISTEMA: Record<string, string> = {
     "avvisi sullo stato dell'ente: elenca le aziende col modulo rentri e verifica quali ADMIN non hanno ancora l'avviso dell'evento (lettura cross-azienda); la creazione avviene nel contesto di ogni azienda; i periodi di continuita' aperti da oltre 24 h per il promemoria",
   'application/rentri/stato-ente/eventi-stato-ente.repository.ts':
     "storico GLOBALE dello stato dell'ente (rentri_stato_ente_eventi, senza tenant): solo il ruolo di sistema puo' inserire (GRANT K3), insert guardato da advisory lock",
+  'application/rentri/continuita/riallineamento/avvisi-riallineamento.service.ts':
+    "avvisi del riallineamento RENTRI (K8a): elenca le voci in scadenza di tutte le aziende (lettura cross-azienda); la creazione dell'avviso avviene nel contesto di ogni azienda",
+  'application/rentri/continuita/riallineamento/esecuzione-riallineamento.repository.ts':
+    'job di riallineamento RENTRI (K8b): elenca le aziende con voci aperte o con elenchi da ricostruire (lettura cross-azienda); presa in carico, esito e rilascio di ogni voce avvengono nel contesto della sua azienda',
   'application/pese/agenti/risoluzione-agente.service.ts':
     "token o codice dell'agente di pesa: l'azienda e' ignota prima della lettura",
   'application/registro/causali/catalogo-causali-avvio.service.ts':
