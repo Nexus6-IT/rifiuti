@@ -207,6 +207,8 @@ Alla chiusura del periodo (ADMIN «Disattiva») e, in sicurezza, a ogni giro del
 | `NUMERO_DA_ANNULLARE` | FIR cartaceo annullato in continuità | da L7: di default **gesto** ADMIN con conferma (`RentriVidimazioneClient.annullaFir`), mai automatico | nessuna |
 | `FIR_DIGITALE_DA_VERIFICARE` | FIR in `SYNCING`/incerto all'apertura del periodo | automatica: ricerca presso l'ente con la regola del 07/12 (adozione solo se candidato unico e più recente) | nessuna |
 
+**Note di K8a sull'elenco.** (1) `OPERAZIONE_SOSPESA` NON è generata: i 409 del periodo non si registrano (nessun dato persistente); l'API lo dichiara con `tipiNonGenerati: ['OPERAZIONE_SOSPESA']` e la UI deve dire «le operazioni rifiutate durante la continuità vanno ripetute dal dettaglio del FIR». `elenco_completo_il` significa «elenco costruito dai dati disponibili». (2) `FIR_DIGITALE_DA_VERIFICARE` nasce dai FIR digitali ancora incerti alla chiusura (SYNCING/FAILED, transazione in attesa, o nessun numero con almeno un tentativo), non dalla fotografia all'apertura. (3) I termini decorrono dalla chiusura del periodo (L4) e il registro usa il termine E0 ordinario, senza proroga. (4) Nessuna voce per i FIR cartacei RICEVUTI da altri durante il disservizio (azienda destinataria): perimetro «nato in continuità». (5) L'elenco si può ricostruire anche a elenco completo (idempotente); la voce `NUMERO_DA_ANNULLARE` di un FIR annullato dopo la chiusura nasce ricostruendo (`ricostruisciPerAnnulliMancanti`).
+
 Le copie RENTRI ricevute (P10/P11 «Da gestire») non sono voci: si rileggono con l'«Aggiorna» esistente, e il banner di ritorno lo suggerisce.
 
 ### 5.3 Ordine, idempotenza, conflitti
@@ -257,6 +259,7 @@ Nessuno di questi punti blocca la pila 8, che resta su fake. Tutti vanno chiusi 
 - **L5. Evidenza del disservizio.** Basta lo storico di WasteFlow (`rentri_stato_ente_eventi`, conservato quanto?) o serve una prova dell'ente (screenshot del portale, comunicazione)? La UI dice «secondo le verifiche di WasteFlow», mai «l'ente ha dichiarato».
 - **L6. Copie del FIR cartaceo.** Quattro copie, chi le tiene e per quanto, se la scansione caricata vale come trasmissione della copia, conservazione dell'originale (collegato alla D4 della conservazione).
 - **L7. Numero vidimato di un FIR annullato in continuità.** Va annullato presso l'ente al ritorno (`annullaFir`) o basta l'annullamento locale?
+- **L9. Dati di un FIR pericoloso cartaceo.** Come si trasmettono all'ente i dati di un FIR con rifiuti pericolosi emesso su carta: stesso endpoint con dati compilati in locale (il caso d'uso esistente richiede formulario Accettato e xFIR digitali, che un cartaceo non ha) oppure sono assorbiti dal registro? Finché non è chiuso, `TRASMISSIONE_PERICOLOSO` di un FIR cartaceo è una voce a gesto (`esecuzione: 'GESTO'`).
 - **L8. Responsabilità.** Il rilevamento di WasteFlow è un aiuto, non una dichiarazione: testo da validare per banner, PDF («emesso durante l'indisponibilità…») e contratto con il cliente.
 
 ---
@@ -385,6 +388,12 @@ RAM della workstation (16 GB): al massimo 3 pezzi con Postgres insieme, e2e uno 
 - **File (nuovi salvo indicazione):** `apps/backend/src/infrastructure/jobs/rentri-riallineamento.job.ts` (+ spec), `apps/backend/src/application/rentri/continuita/riallineamento/{esegui-voce.use-case,esecutori}.ts` (+ spec + `esegui-voce.postgres.spec.ts` + `riallineamento.oracolo.spec.ts` contro la fake), `apps/backend/src/application/rentri/continuita/continuita-rentri.module.ts`.
 - **Contenuto:** job ogni 5 min: aziende in giro (§5.3), voci automatiche in ordine, lock con scadenza, esecutori che chiamano solo casi d'uso esistenti (`TrasmettiFirPericolosoUseCase`, ricerca dopo incerto, stato F2-9, lettura delle copie registrate per chiudere `COPIA_CARTACEA`). Esito → stato della voce, conflitti come §5.3, 5 errori → `IN_ERRORE`. Si ferma se la continuità si riaccende o se il servizio non è `OPERATIVO`.
 - **Migration:** no.
+- **Contratti da K8a (obbligatori per K8b):**
+  - `TRASMISSIONE_PERICOLOSO` di un FIR cartaceo è **a gesto** finché L9 non è chiuso: l'esecutore automatico non la tocca.
+  - `TRASMISSIONE_REGISTRO` è `FATTA` solo quando il registro non ha annotazioni da trasmettere (`PREDICATO_DA_TRASMETTERE` più `IN_INVIO`/`ATTESA_ESITO`) con `created_at` ≤ massimo `chiuso_il` dei periodi dell'azienda: la voce aperta di un periodo precedente assorbe quelle dei periodi successivi (unico parziale) e K8a ne abbassa la scadenza a `LEAST`.
+  - A ogni giro, per azienda: ricostruire i periodi chiusi con FIR `CANCELLED` senza voce `NUMERO_DA_ANNULLARE` (`CostruisciElencoUseCase.ricostruisciPerAnnulliMancanti`), e i periodi chiusi senza `elenco_completo_il`.
+  - «Non dovuta» può chiudere una voce `IN_CORSO` con lock scaduto: se il worker è ancora vivo, il suo `FATTA` verrà respinto dal trigger (23514): gestirlo come «chiusa da altri». Ogni errore passa da `IN_CORSO` (`DA_FARE → IN_ERRORE` è vietata).
+  - Un FIR annullato dopo la nascita di una voce `TRASMISSIONE_PERICOLOSO`/`COPIA_CARTACEA` rende quella voce `NON_DOVUTA` (§5.3).
 - **Test (TDD):** oracolo con la fake: ente giù → nessuna voce toccata; ente tornato → pericoloso trasmesso una volta sola anche con due giri concorrenti; esito incerto (fake 503 dopo l'accettazione) → ricerca e adozione, nessun doppione; dato già presente all'ente → `FATTA_ALTROVE`; numero diverso → `IN_ERRORE` con `RENTRI_NUMERO_FIR_DIVERSO`; worker interrotto a metà → la voce si riprende dopo la scadenza del lock; voce `NUMERO_DA_ANNULLARE` mai eseguita in automatico.
 - **Fatto quando:** CI verde, oracolo nella suite `test:oracolo`.
 - **Review finale opus:** **sì** (idempotenza verso l'ente).

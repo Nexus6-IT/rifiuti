@@ -6300,6 +6300,8 @@ model RentriRiallineamento {
   ultimoErroreCodice String?                   @map("ultimo_errore_codice") @db.VarChar(100)
   /// Sanificato, troncato a 500.
   ultimoErrore       String?                   @map("ultimo_errore") @db.VarChar(500)
+  /// Motivo di una chiusura decisa da una persona («non dovuta», ADMIN); non e' un errore.
+  motivoChiusura     String?                   @map("motivo_chiusura") @db.VarChar(500)
   chiusaDa           String?                   @map("chiusa_da") @db.Uuid
   createdAt          DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)

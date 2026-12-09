@@ -290,4 +290,53 @@ describe('FirService', () => {
       expect(risposta?.versione).toBe(4)
     })
   })
+
+  describe('continuita (K10)', () => {
+    const RENTRI_API_URL = `${environment.apiUrl}/rentri`
+
+    it('statoContinuita: GET /rentri/continuita, true con un periodo aperto', () => {
+      let esito: boolean | undefined
+      service.inContinuita().subscribe(r => (esito = r))
+      const req = httpMock.expectOne(`${RENTRI_API_URL}/continuita`)
+      expect(req.request.method).toBe('GET')
+      req.flush({ periodoAperto: { id: 'p1' }, ultimiPeriodi: [] })
+      expect(esito).toBeTrue()
+    })
+
+    it('inContinuita: false senza periodo aperto', () => {
+      let esito: boolean | undefined
+      service.inContinuita().subscribe(r => (esito = r))
+      httpMock
+        .expectOne(`${RENTRI_API_URL}/continuita`)
+        .flush({ periodoAperto: null, ultimiPeriodi: [] })
+      expect(esito).toBeFalse()
+    })
+
+    it('inContinuita: un errore (modulo spento, 403, rete) vale false e non rompe la pagina', () => {
+      let esito: boolean | undefined
+      let errore: unknown
+      service.inContinuita().subscribe({ next: r => (esito = r), error: e => (errore = e) })
+      httpMock
+        .expectOne(`${RENTRI_API_URL}/continuita`)
+        .flush('no', { status: 403, statusText: 'Forbidden' })
+      expect(esito).toBeFalse()
+      expect(errore).toBeUndefined()
+    })
+
+    it('scaricaPdfLocale: GET /pdf/fir/:id con il modello scelto, come blob', () => {
+      service.scaricaPdfLocale('fir-1', 'mod-4').subscribe()
+      const req = httpMock.expectOne(r => r.url === `${environment.apiUrl}/pdf/fir/fir-1`)
+      expect(req.request.method).toBe('GET')
+      expect(req.request.params.get('modelloId')).toBe('mod-4')
+      expect(req.request.responseType).toBe('blob')
+      req.flush(new Blob(['x']))
+    })
+
+    it('scaricaPdfLocale senza modello: nessun parametro', () => {
+      service.scaricaPdfLocale('fir-1').subscribe()
+      const req = httpMock.expectOne(r => r.url === `${environment.apiUrl}/pdf/fir/fir-1`)
+      expect(req.request.params.has('modelloId')).toBeFalse()
+      req.flush(new Blob(['x']))
+    })
+  })
 })

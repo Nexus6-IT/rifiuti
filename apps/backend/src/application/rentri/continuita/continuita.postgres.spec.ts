@@ -218,7 +218,9 @@ describe('Continuita RENTRI per azienda (Postgres reale, ruolo wasteflow_app)', 
     it('attiva/disattiva con il servizio reale: la cache segue i cambi subito', async () => {
       const servizio = new ContinuitaAttivaService(periodi)
       const attiva = new AttivaContinuitaUseCase(periodi, new StatoEnteSconosciuto(), servizio)
-      const disattiva = new DisattivaContinuitaUseCase(periodi, servizio)
+      const disattiva = new DisattivaContinuitaUseCase(periodi, servizio, {
+        execute: jest.fn().mockResolvedValue({ nate: 0 }),
+      } as never)
       expect(await servizio.perTenant(tenantA)).toBeNull()
       await attiva.execute({ tenantId: tenantA, userId: userA, motivo: 'Comunicazione ufficiale' })
       expect(await servizio.perTenant(tenantA)).not.toBeNull()

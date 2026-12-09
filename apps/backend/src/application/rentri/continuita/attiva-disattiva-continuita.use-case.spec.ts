@@ -18,6 +18,7 @@ describe('Attiva / disattiva la continuita (K6)', () => {
   let repo: { apri: jest.Mock; chiudi: jest.Mock }
   let cache: { invalida: jest.Mock }
   let lettore: { leggiTutti: jest.Mock }
+  let elenco: { execute: jest.Mock }
   let attiva: AttivaContinuitaUseCase
   let disattiva: DisattivaContinuitaUseCase
 
@@ -29,7 +30,8 @@ describe('Attiva / disattiva la continuita (K6)', () => {
     cache = { invalida: jest.fn() }
     lettore = { leggiTutti: jest.fn().mockResolvedValue(stati('SCONOSCIUTO')) }
     attiva = new AttivaContinuitaUseCase(repo as never, lettore as never, cache as never)
-    disattiva = new DisattivaContinuitaUseCase(repo as never, cache as never)
+    elenco = { execute: jest.fn().mockResolvedValue({ nate: 0 }) }
+    disattiva = new DisattivaContinuitaUseCase(repo as never, cache as never, elenco as never)
   })
 
   describe('attiva', () => {
@@ -133,6 +135,25 @@ describe('Attiva / disattiva la continuita (K6)', () => {
     it('il motivo di chiusura e facoltativo', async () => {
       await disattiva.execute({ tenantId: TENANT, userId: UTENTE })
       expect(repo.chiudi).toHaveBeenCalledWith(TENANT, { chiusoDa: UTENTE, motivo: null })
+    })
+
+    it('alla chiusura costruisce l elenco di riallineamento del periodo chiuso', async () => {
+      await disattiva.execute({ tenantId: TENANT, userId: UTENTE })
+      expect(elenco.execute).toHaveBeenCalledWith({ tenantId: TENANT, periodoId: 'p1' })
+    })
+
+    it('se l elenco non si costruisce la chiusura resta valida (si ricostruisce dopo)', async () => {
+      elenco.execute.mockRejectedValue(new Error('database giu'))
+      await expect(disattiva.execute({ tenantId: TENANT, userId: UTENTE })).resolves.toEqual({
+        id: 'p1',
+      })
+      expect(cache.invalida).toHaveBeenCalledWith(TENANT)
+    })
+
+    it('senza periodo aperto non costruisce nessun elenco', async () => {
+      repo.chiudi.mockRejectedValue(new ContinuitaNonAttivaError())
+      await disattiva.execute({ tenantId: TENANT, userId: UTENTE }).catch(() => undefined)
+      expect(elenco.execute).not.toHaveBeenCalled()
     })
 
     it('senza periodo aperto: 409 CONTINUITA_NON_ATTIVA', async () => {

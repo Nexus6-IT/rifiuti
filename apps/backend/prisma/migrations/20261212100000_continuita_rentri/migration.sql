@@ -245,6 +245,8 @@ CREATE TABLE "rentri_riallineamenti" (
   "bloccata_fino" TIMESTAMPTZ(3),
   "ultimo_errore_codice" VARCHAR(100),
   "ultimo_errore" VARCHAR(500),
+  -- Motivo di una chiusura decisa da una persona (oggi: «non dovuta», ADMIN). Non e' un errore: non usa `ultimo_errore`.
+  "motivo_chiusura" VARCHAR(500),
   "chiusa_da" UUID,
   "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMPTZ(3) NOT NULL,
@@ -297,6 +299,7 @@ BEGIN
        OR NEW.bloccata_fino IS DISTINCT FROM OLD.bloccata_fino
        OR NEW.ultimo_errore_codice IS DISTINCT FROM OLD.ultimo_errore_codice
        OR NEW.ultimo_errore IS DISTINCT FROM OLD.ultimo_errore
+       OR NEW.motivo_chiusura IS DISTINCT FROM OLD.motivo_chiusura
        OR NEW.chiusa_da IS DISTINCT FROM OLD.chiusa_da THEN
       RAISE EXCEPTION 'rentri_riallineamenti: una voce in stato terminale (%) non cambia piu''', OLD.stato
         USING ERRCODE = '23514';

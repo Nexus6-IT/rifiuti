@@ -18,6 +18,9 @@ import { InputTextModule } from 'primeng/inputtext'
 import { CheckboxModule } from 'primeng/checkbox'
 import { ConfirmationService, MessageService } from 'primeng/api'
 import { CandidatoParteFir, FirService, RuoloParteFir } from './fir.service'
+import { motivoAzioneDigitale, modelloPerStampaCartacea } from './continuita-fir'
+import { FirContinuitaBadgeComponent } from './components/fir-continuita-badge/fir-continuita-badge.component'
+import { ModelliStampaService } from '../impostazioni/modelli-stampa/modelli-stampa.service'
 import { puoModificareFir } from './fir-permissions'
 import { testoMotivoNonModificabile } from './fir-form'
 import {
@@ -140,6 +143,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     NumeroItalianoDirective,
     RENTRISyncBadgeComponent,
     RENTRISyncLogsComponent,
+    FirContinuitaBadgeComponent,
   ],
   providers: [ConfirmationService, MessageService],
   template: `
@@ -227,6 +231,12 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 >
               }
             </div>
+            @if (f.continuita || f.numeroVidimatoConsumato) {
+              <div class="detail-field">
+                <span class="detail-label">Formulario cartaceo</span>
+                <app-fir-continuita-badge [fir]="f" [conNumeroVidimato]="true" />
+              </div>
+            }
             <div class="detail-field">
               <span class="detail-label">Data creazione</span>
               <span class="detail-value" data-testid="fir-detail-data-creazione">{{
@@ -441,6 +451,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 }
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Firma la partenza su RENTRI"
                     icon="pi pi-pencil"
                     [loading]="firmaInCorso()"
@@ -479,6 +492,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 }
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Firma l'annotazione"
                     icon="pi pi-pencil"
                     [loading]="firmaInCorso()"
@@ -517,6 +533,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 }
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Firma la sosta tecnica"
                     icon="pi pi-pencil"
                     [loading]="firmaInCorso()"
@@ -540,6 +559,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </p>
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Firma il trasbordo totale"
                     icon="pi pi-pencil"
                     [loading]="firmaInCorso()"
@@ -576,6 +598,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </p>
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Verifica con l'ente"
                     icon="pi pi-refresh"
                     [loading]="verificaTrasbordoInCorso()"
@@ -599,6 +624,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </p>
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Firma il nuovo destinatario"
                     icon="pi pi-pencil"
                     [loading]="firmaInCorso()"
@@ -621,6 +649,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </p>
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Verifica con l'ente"
                     icon="pi pi-refresh"
                     [loading]="verificaDestinatarioInCorso()"
@@ -645,6 +676,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 </p>
                 <div class="row-actions">
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Firma il trasbordo parziale"
                     icon="pi pi-pencil"
                     [loading]="firmaInCorso()"
@@ -698,6 +732,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 <div class="row-actions">
                   @if (sessione.scaduta) {
                     <p-button
+                      [disabled]="!!motivoDigitale()"
+                      [pTooltip]="motivoDigitale() ?? undefined"
+                      tooltipPosition="top"
                       label="Richiedi di nuovo la firma"
                       icon="pi pi-refresh"
                       [loading]="firmaInCorso()"
@@ -706,6 +743,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     />
                   } @else {
                     <p-button
+                      [disabled]="!!motivoDigitale()"
+                      [pTooltip]="motivoDigitale() ?? undefined"
+                      tooltipPosition="top"
                       label="Ho confermato, controlla"
                       icon="pi pi-check"
                       [loading]="firmaInCorso()"
@@ -718,7 +758,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     icon="pi pi-times"
                     severity="secondary"
                     [outlined]="true"
-                    [disabled]="firmaInCorso()"
+                    [disabled]="firmaInCorso() || !!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     (onClick)="annullaRichiestaFirma(f)"
                     data-testid="fir-detail-firma-annulla-richiesta"
                   />
@@ -774,7 +816,39 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
         @if (haAzioni(f)) {
           <section class="surface-card detail-section" aria-label="Azioni disponibili">
             <h2 class="section-title">Azioni disponibili</h2>
+            @if (motivoDigitale(); as motivo) {
+              <p class="continuita-nota" role="note" data-testid="fir-detail-continuita-nota">
+                <i class="pi pi-info-circle" aria-hidden="true"></i>
+                <span>Azioni digitali sospese. {{ motivo }}</span>
+              </p>
+            }
             <div class="row-actions" data-testid="fir-detail-actions">
+              @if (f.continuita && f.stato !== FIRStato.BOZZA && f.stato !== FIRStato.ANNULLATO) {
+                <p-button
+                  label="Stampa il FIR cartaceo (4 copie)"
+                  icon="pi pi-print"
+                  [loading]="stampaCartaceaInCorso()"
+                  (onClick)="stampaCartaceo(f)"
+                  data-testid="fir-detail-stampa-cartaceo"
+                  [attr.aria-label]="
+                    'Stampa il formulario cartaceo ' +
+                    (f.numeroProgressivo || f.id) +
+                    ' in quattro copie'
+                  "
+                />
+                <p-button
+                  label="Voce di riallineamento"
+                  icon="pi pi-list-check"
+                  [outlined]="true"
+                  routerLink="/rentri/continuita"
+                  [queryParams]="{ fir: f.id }"
+                  fragment="riallineamento"
+                  data-testid="fir-detail-riallineamento"
+                  [attr.aria-label]="
+                    'Apri la voce di riallineamento del FIR ' + (f.numeroProgressivo || f.id)
+                  "
+                />
+              }
               @if (puoModificare(f)) {
                 <p-button
                   label="Modifica"
@@ -833,6 +907,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canTrasmettereRentri(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Trasmetti a RENTRI"
                   icon="pi pi-send"
                   [outlined]="true"
@@ -843,6 +920,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canRiprovareRentri(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Riprova"
                   icon="pi pi-refresh"
                   severity="warning"
@@ -856,6 +936,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (mostraRitrasmettiDopoVerifica(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Ritrasmetti"
                   icon="pi pi-send"
                   severity="warning"
@@ -871,6 +954,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (mostraRileggiEsito(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Rileggi esito"
                   icon="pi pi-replay"
                   severity="warning"
@@ -921,6 +1007,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canAccettareCarico(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Accetta il carico"
                   icon="pi pi-inbox"
                   severity="success"
@@ -934,6 +1023,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canIndicareQuantita(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   [label]="etichettaQuantita()"
                   icon="pi pi-box"
                   [outlined]="true"
@@ -946,6 +1038,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canIndicareTrasporto(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   [label]="etichettaTrasporto()"
                   icon="pi pi-truck"
                   [outlined]="true"
@@ -959,6 +1054,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canAggiungereAnnotazione(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Aggiungi un'annotazione"
                   icon="pi pi-comment"
                   [outlined]="true"
@@ -971,6 +1069,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canDichiararSostaTecnica(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Dichiara una sosta tecnica"
                   icon="pi pi-clock"
                   [outlined]="true"
@@ -983,6 +1084,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canDichiararTrasbordoTotale(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Trasbordo totale"
                   icon="pi pi-arrow-right-arrow-left"
                   [outlined]="true"
@@ -995,6 +1099,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canIndicareNuovoDestinatario(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Nuovo destinatario"
                   icon="pi pi-truck"
                   [outlined]="true"
@@ -1007,6 +1114,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canDichiararTrasbordoParziale(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Trasbordo parziale"
                   icon="pi pi-share-alt"
                   [outlined]="true"
@@ -1019,6 +1129,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canAnnullareRentri(f)) {
                 <p-button
+                  [disabled]="!!motivoDigitale() && !f.continuita"
+                  [pTooltip]="(f.continuita ? null : motivoDigitale()) ?? undefined"
+                  tooltipPosition="top"
                   label="Annulla il formulario"
                   icon="pi pi-ban"
                   severity="danger"
@@ -1043,6 +1156,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   "
                 />
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Scarica xFIR"
                   icon="pi pi-download"
                   [outlined]="true"
@@ -1054,6 +1170,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   "
                 />
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Valida xFIR"
                   icon="pi pi-verified"
                   [outlined]="true"
@@ -1067,6 +1186,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 />
                 @if (copieFir()?.puoRestituire) {
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Restituisci la copia"
                     icon="pi pi-send"
                     [outlined]="true"
@@ -1081,6 +1203,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 }
                 @for (ruolo of copieFir()?.ruoliDaConfermare ?? []; track ruolo) {
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     [label]="etichettaConfermaCopia(ruolo)"
                     icon="pi pi-check-circle"
                     [outlined]="true"
@@ -1096,6 +1221,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   />
                 }
                 <p-button
+                  [disabled]="!!motivoDigitale()"
+                  [pTooltip]="motivoDigitale() ?? undefined"
+                  tooltipPosition="top"
                   label="Controlla le copie"
                   icon="pi pi-sync"
                   [outlined]="true"
@@ -1138,7 +1266,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 id="fir-allegati-upload"
                 type="file"
                 accept="application/pdf"
-                [disabled]="allegatiCaricamentoInCorso()"
+                [disabled]="allegatiCaricamentoInCorso() || !!motivoDigitale()"
+                [attr.title]="motivoDigitale()"
                 (change)="onFileSelezionatoAllegato($event, f)"
                 data-testid="fir-detail-allegati-upload-input"
                 aria-describedby="fir-allegati-upload-hint"
@@ -1163,6 +1292,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     >{{ (allegato.sizeBytes / 1024).toFixed(0) }} KB</span
                   >
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Elimina"
                     icon="pi pi-trash"
                     severity="danger"
@@ -1390,6 +1522,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   @if (!figlio.dichiarato && canRiprovareTrasbordoParziale(f)) {
                     <div class="row-actions">
                       <p-button
+                        [disabled]="!!motivoDigitale()"
+                        [pTooltip]="motivoDigitale() ?? undefined"
+                        tooltipPosition="top"
                         label="Riprova"
                         icon="pi pi-refresh"
                         [loading]="parzialeInCorso()"
@@ -2380,6 +2515,19 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
         font-size: var(--font-size-sm);
       }
 
+      .continuita-nota {
+        display: flex;
+        gap: 0.5rem;
+        align-items: flex-start;
+        margin: 0 0 var(--spacing-sm, 0.75rem);
+        padding: 0.5rem 0.75rem;
+        border: 1px solid var(--stato-todo-edge, var(--surface-border));
+        border-radius: var(--radius-sm, 6px);
+        background: var(--stato-todo-bg, transparent);
+        color: var(--stato-todo-ink, inherit);
+        font-size: var(--font-size-sm);
+      }
+
       .detail-hint {
         display: block;
         margin-top: 0.25rem;
@@ -2599,8 +2747,16 @@ export class FirDetailComponent implements OnInit {
   protected readonly ff = inject(FeatureFlagsService)
   private readonly confirmationService = inject(ConfirmationService)
   private readonly messageService = inject(MessageService)
+  private readonly modelliStampa = inject(ModelliStampaService)
 
   protected readonly fir = signal<FIR | null>(null)
+  /** Continuità RENTRI attiva adesso (`GET /rentri/continuita`): sospende le azioni digitali. */
+  protected readonly inContinuita = signal(false)
+  /** Perché le azioni digitali sono sospese per questo FIR, o null (pulsanti disabilitati con questo motivo). */
+  protected readonly motivoDigitale = computed(() =>
+    motivoAzioneDigitale(this.fir(), this.inContinuita())
+  )
+  protected readonly stampaCartaceaInCorso = signal(false)
   protected readonly loading = signal(true)
   protected readonly error = signal<string | null>(null)
 
@@ -2883,7 +3039,57 @@ export class FirDetailComponent implements OnInit {
       this.loading.set(false)
       return
     }
+    if (this.ff.has('rentri'))
+      this.firService.inContinuita().subscribe(v => this.inContinuita.set(v))
     this.loadFIR(id)
+  }
+
+  /**
+   * Stampa del FIR cartaceo (continuità): il PDF locale sul modello a 4 copie, con numero dell'ente e QR della
+   * vidimazione. Senza un modello a 4 copie stampa col predefinito e lo dice (mai un PDF a copia singola in silenzio).
+   */
+  protected stampaCartaceo(fir: FIR): void {
+    this.stampaCartaceaInCorso.set(true)
+    this.modelliStampa.elenco().subscribe({
+      next: modelli => this.scaricaCartaceo(fir, modelloPerStampaCartacea(modelli)),
+      // Elenco non leggibile: si stampa comunque, col predefinito.
+      error: () => this.scaricaCartaceo(fir, modelloPerStampaCartacea([])),
+    })
+  }
+
+  private scaricaCartaceo(fir: FIR, scelta: ReturnType<typeof modelloPerStampaCartacea>): void {
+    this.firService.scaricaPdfLocale(fir.id, scelta.modello?.id).subscribe({
+      next: risposta => {
+        this.stampaCartaceaInCorso.set(false)
+        if (!risposta.body) {
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Stampa non riuscita',
+            detail: 'Il PDF del formulario è vuoto. Riprova.',
+          })
+          return
+        }
+        if (scelta.avviso) {
+          this.messageService.add({
+            severity: 'warn',
+            summary: 'Modello a 4 copie mancante',
+            detail: scelta.avviso,
+            life: 10000,
+          })
+        }
+        const nomeFile = this.estraiNomeFileDaContentDisposition(
+          risposta.headers.get('content-disposition')
+        )
+        this.avviaDownloadBlob(
+          risposta.body,
+          nomeFile ?? `FIR-${fir.numeroProgressivo || fir.id}.pdf`
+        )
+      },
+      error: err => {
+        this.stampaCartaceaInCorso.set(false)
+        this.mostraErroreBlob(err, 'Errore nella stampa del formulario cartaceo')
+      },
+    })
   }
 
   private loadFIR(id: string): void {
