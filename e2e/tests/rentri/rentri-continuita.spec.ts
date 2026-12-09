@@ -11,6 +11,8 @@ import {
   attendiTuttiOperativi,
   chiudiContinuitaSeAperta,
   leggiElenco,
+  RIALLINEAMENTO_CRON_COLLAUDO_MS,
+  SONDA_CRON_COLLAUDO_MS,
   leggiStatoEnte,
   statoServizio,
   type ElencoApi,
@@ -79,20 +81,32 @@ test.describe("RENTRI — continuità con l'ente non disponibile", () => {
   test.skip(currentTargetIsProduction(), 'Guasti sulla fake: mai contro produzione.')
 
   test.afterEach(async ({ request }) => {
-    // Pulizia che gira SEMPRE: guasto tolto, continuita' chiusa, tutti i servizi operativi. L'ordine conta: senza il
-    // guasto tolto l'ente non torna su; senza continuita' chiusa le rotte dei file successivi rispondono 409.
-    await togliGuastoFake(request)
-    if (tokenSuper) {
-      // Una dichiarazione resta fino alla revoca (la valutazione automatica non la scioglie): si revoca sempre.
-      await chiama('POST', '/rentri/stato-ente/dichiarazione', tokenSuper, {
-        stato: 'REVOCA',
-        servizi: ['FORMULARI'],
-        motivo: 'Revoca di pulizia dell’e2e',
-      })
-    }
-    if (token) {
-      await chiudiContinuitaSeAperta(token)
-      await attendiTuttiOperativi(token, { traffico: true })
+    // Pulizia che gira SEMPRE: guasto tolto, continuita' chiusa, tutti i servizi operativi. Ogni passo e' in un
+    // try/finally: se uno fallisce i successivi partono lo stesso, e l'errore resta visibile. Senza il guasto tolto
+    // l'ente non torna su; senza continuita' chiusa le rotte dei file successivi rispondono 409. L'attesa finale
+    // puo' durare fino a 2 minuti: il timeout dell'hook e' alzato in modo esplicito.
+    test.setTimeout(150_000)
+    try {
+      await togliGuastoFake(request)
+    } finally {
+      try {
+        if (tokenSuper) {
+          // Una dichiarazione resta fino alla revoca (la valutazione automatica non la scioglie): si revoca sempre.
+          await chiama('POST', '/rentri/stato-ente/dichiarazione', tokenSuper, {
+            stato: 'REVOCA',
+            servizi: ['FORMULARI'],
+            motivo: 'Revoca di pulizia dell’e2e',
+          })
+        }
+      } finally {
+        if (token) {
+          try {
+            await chiudiContinuitaSeAperta(token)
+          } finally {
+            await attendiTuttiOperativi(token, { traffico: true, timeout: 120_000 })
+          }
+        }
+      }
     }
   })
 
@@ -243,7 +257,8 @@ test.describe("RENTRI — continuità con l'ente non disponibile", () => {
     await expect(page.getByTestId('cont-storico-riga').first()).toBeVisible()
 
     // Il giro del riallineamento (ogni 10 secondi nel collaudo) non esegue mai le voci a gesto.
-    await page.waitForTimeout(12_000)
+    // Un giro del riallineamento (cron di collaudo) piu' un margine: la voce a gesto non deve essere stata toccata.
+    await page.waitForTimeout(2 * RIALLINEAMENTO_CRON_COLLAUDO_MS)
     const rimasto = (await leggiElenco(token)).voci.filter(v => v.oggettoId === firId)
     expect(rimasto.map(v => v.stato)).toEqual(['DA_FARE', 'DA_FARE'])
 
@@ -315,7 +330,8 @@ test.describe("RENTRI — continuità con l'ente non disponibile", () => {
     )
 
     // Fissa: tre giri di sonda riusciti non la sciolgono.
-    await page.waitForTimeout(16_000)
+    // Tre giri di sonda (cron di collaudo) piu' un margine: la dichiarazione non deve essere sciolta.
+    await page.waitForTimeout(3 * SONDA_CRON_COLLAUDO_MS + 1_000)
     expect(await statoServizio(token, 'FORMULARI')).toBe('NON_DISPONIBILE')
 
     // Revoca: torna alla valutazione automatica e, con la sonda che risponde, a operativo.

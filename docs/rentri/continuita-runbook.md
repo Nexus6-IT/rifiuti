@@ -12,7 +12,7 @@ WasteFlow tiene uno stato per ciascuno dei sei servizi dell'ente: `FORMULARI`, `
 
 Due fonti, con isteresi (non si cambia stato al primo errore):
 
-- **sonda**: un `GET /status` per servizio ogni 2 minuti, con la credenziale di un'azienda (`RENTRI_ENV_TENANT_ID`). Due sonde fallite di fila = `NON_DISPONIBILE`; due sonde riuscite = `IN_RIPRESA`; dopo 10 minuti senza nuovi fallimenti = `OPERATIVO`. Una risposta più lenta della soglia (default 5 s) o un `Warning` dell'ente = `LENTO`. Con la sonda spenta questa fonte non esiste.
+- **sonda**: un `GET /status` per servizio ogni 2 minuti, con la credenziale dell'azienda pilota (`RENTRI_ENV_TENANT_ID`, con certificato proprio caricato). Due sonde fallite di fila = `NON_DISPONIBILE`; due sonde riuscite = `IN_RIPRESA`; dopo 10 minuti senza nuovi fallimenti = `OPERATIVO`. Una risposta più lenta della soglia (default 5 s) o un `Warning` dell'ente = `LENTO`. Con la sonda spenta questa fonte non esiste.
 - **passivo**: gli esiti reali delle chiamate delle aziende (finestra di 5 minuti). Conta solo con almeno 6 esiti e almeno 2 aziende diverse con errori, per non scambiare il problema di una sola azienda per un guasto dell'ente.
 
 Dove si vede:
@@ -85,6 +85,8 @@ L'ADMIN chiude la continuità quando l'ente è tornato (banner verde, o dalla pa
 | `OPERAZIONE_SOSPESA` | **a gesto** | Non viene generata (nessun dato da cui ricavarla: i 409 non si registrano). L'elenco lo dice in una nota: le operazioni rifiutate in continuità vanno ripetute dal dettaglio del FIR. |
 | `FIR_DIGITALE_DA_VERIFICARE` | automatica | FIR digitale rimasto a metà durante il guasto (sincronizzazione in corso o fallita, transazione in attesa, nessun numero): il job cerca il formulario per numero presso l'ente e, se c'è, lo adotta. Un rifiuto definitivo lo chiude come non dovuto. |
 | `TRASMISSIONE_REGISTRO` | automatica | Annotazioni del registro rimaste «da trasmettere»: il job le fa trasmettere con il caso d'uso del registro (solo se gli invii sono accesi) e verifica che non ne restino. |
+
+Le voci automatiche (`FIR_DIGITALE_DA_VERIFICARE`, `TRASMISSIONE_REGISTRO`) sono coperte dall'oracolo di K8b, non dall'E2E.
 
 Il job di riallineamento gira **ogni 5 minuti**, a rotazione sulle aziende (al massimo 5 per giro), solo con il servizio operativo e a continuità chiusa; con `LENTO` o `IN_RIPRESA` aspetta. Ogni voce è presa in carico con un lock a scadenza (10 minuti): un worker caduto lascia la voce riprendibile.
 

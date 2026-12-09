@@ -49,6 +49,10 @@ export interface ElencoApi {
   tipiNonGenerati: string[]
 }
 
+/** Intervalli dei cron del backend di collaudo (sonda ogni 5 s, riallineamento ogni 10 s, v. ci.yml): le attese negative li usano. */
+export const SONDA_CRON_COLLAUDO_MS = 5_000
+export const RIALLINEAMENTO_CRON_COLLAUDO_MS = 10_000
+
 /** Attesa massima di un passaggio di stato dell'ente: sonda e valutazione girano ogni 5 secondi nel collaudo. */
 export const ATTESA_STATO_ENTE_MS = 60_000
 
