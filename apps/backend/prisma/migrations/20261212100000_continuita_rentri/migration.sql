@@ -223,7 +223,11 @@ $fn$;
 
 CREATE TRIGGER "firs_continuita_periodo_inserimento" BEFORE INSERT ON "firs"
   FOR EACH ROW WHEN (NEW.continuita_periodo_id IS NOT NULL) EXECUTE FUNCTION firs_continuita_periodo();
-CREATE TRIGGER "firs_continuita_periodo_aggiornamento" BEFORE UPDATE OF "continuita_periodo_id" ON "firs"
+-- AFTER e non BEFORE, di proposito: un trigger BEFORE ROW fa leggere la riga con FOR UPDATE quando l'elenco SET dell'UPDATE
+-- contiene una colonna chiave (Prisma riscrive tutti gli scalari, compresa `id`), e quel lock confligge con il FOR KEY SHARE
+-- che l'inserimento di un movimento con fir_id prende sul FIR (spec «un salvataggio non aspetta il FOR KEY SHARE»). Un
+-- trigger AFTER non prende lock sulla riga; il RAISE annulla comunque l'intero UPDATE.
+CREATE TRIGGER "firs_continuita_periodo_aggiornamento" AFTER UPDATE OF "continuita_periodo_id" ON "firs"
   FOR EACH ROW WHEN (OLD.continuita_periodo_id IS DISTINCT FROM NEW.continuita_periodo_id)
   EXECUTE FUNCTION firs_continuita_periodo();
 
