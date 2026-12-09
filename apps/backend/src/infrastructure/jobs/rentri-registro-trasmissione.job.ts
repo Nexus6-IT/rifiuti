@@ -1,5 +1,5 @@
 import { ABBONAMENTO_OPERATIVO_DEL_GRUPPO } from '../../application/billing/contratto-gruppo.service'
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
 import { LoggerService } from '../../core/logger/logger.service'
@@ -13,6 +13,8 @@ import { TrasmissioniRegistroRepository } from '../../application/rentri/registr
 import { inviiRegistroAttivi } from '../../application/rentri/registro/invii-registro-attivi'
 import { TrasmettiLottoRegistroUseCase } from '../../application/rentri/registro/trasmetti-lotto-registro.use-case'
 import { SOGLIA_STALLO_RENTRI_MS } from '../../application/rentri/sync-fir-to-rentri.use-case'
+import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
+import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
 
 /** Movimenti adottati al massimo per giro e per tipo (D14). */
 const LIMITE_ADOZIONE = 1000
@@ -43,7 +45,9 @@ export class RentriRegistroTrasmissioneJob {
     private readonly repo: TrasmissioniRegistroRepository,
     private readonly trasmetti: TrasmettiLottoRegistroUseCase,
     private readonly logger: LoggerService,
-    private readonly moduli: ModuliAttiviService
+    private readonly moduli: ModuliAttiviService,
+    // K7: stato dell'ente (servizio DATI_REGISTRI). Opzionale: senza, nessuna pausa.
+    @Optional() private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext(RentriRegistroTrasmissioneJob.name)
   }
@@ -64,6 +68,15 @@ export class RentriRegistroTrasmissioneJob {
           'Invii RENTRI sospesi (RENTRI_REGISTRO_INVII_ATTIVI=false): si leggono solo gli esiti'
         )
       }
+      // K7, DOPO l'interruttore (che resta valutato prima e invariato): con l'ente fermo o in ripresa
+      // restano solo le fasi locali (stalli, adozione); ripresa degli esiti e invii parlano con l'ente
+      // e si saltano. Con l'ente operativo e gli invii spenti la ripresa degli esiti continua (21/11).
+      const pausa = await pausaPerServizio(this.disponibilita, 'DATI_REGISTRI')
+      if (pausa.inPausa) {
+        this.logger.info('Registro RENTRI: ente in pausa, nessuna chiamata (solo fasi locali)', {
+          stato: pausa.stato,
+        })
+      }
       const candidati = await this.sistema.tenant.findMany({
         where: escludiPiattaforma({ OR: ABBONAMENTO_OPERATIVO_DEL_GRUPPO }),
         select: { id: true },
@@ -74,10 +87,21 @@ export class RentriRegistroTrasmissioneJob {
         candidati.map(t => t.id),
         'rentri'
       )
-      const tenants = candidati.filter(t => conModulo.has(t.id))
+      const conModuloTutti = candidati.filter(t => conModulo.has(t.id))
+      // Ripartenza graduale: un quarto delle aziende per giro (le altre al giro dopo).
+      // In pausa le fasi locali girano per tutte le aziende (non toccano l'ente): la quota vale solo fuori pausa.
+      const tenants = pausa.inPausa
+        ? conModuloTutti
+        : conModuloTutti.slice(0, limitaPerQuota(conModuloTutti.length, pausa.quota))
+      if (!pausa.inPausa && tenants.length < conModuloTutti.length) {
+        this.logger.info('Registro RENTRI in ripartenza: giro ridotto', {
+          aziende: tenants.length,
+          aziendeTotali: conModuloTutti.length,
+        })
+      }
       let aziendeInErrore = 0
       for (const tenant of tenants) {
-        const ok = await this.giroAzienda(tenant.id, invii)
+        const ok = await this.giroAzienda(tenant.id, invii, pausa.inPausa)
         if (!ok) aziendeInErrore++
       }
       this.logger.info('Giro di trasmissione del registro RENTRI completato', {
@@ -96,7 +120,11 @@ export class RentriRegistroTrasmissioneJob {
   }
 
   /** @returns false se almeno una fase o un registro dell'azienda ha avuto un errore. */
-  private async giroAzienda(tenantId: string, invii: boolean): Promise<boolean> {
+  private async giroAzienda(
+    tenantId: string,
+    invii: boolean,
+    enteInPausa = false
+  ): Promise<boolean> {
     let pulito = true
     const errore = (fase: string, error: unknown) => {
       pulito = false
@@ -127,7 +155,15 @@ export class RentriRegistroTrasmissioneJob {
         'stalli',
         () => this.repo.stalliInInvio(tenantId, new Date(Date.now() - SOGLIA_STALLO_RENTRI_MS)),
       ],
-      ['ripresa', () => this.trasmetti.riprendiAttese(tenantId)],
+      // La ripresa degli esiti legge dall'ente: con l'ente in pausa si salta.
+      ...(enteInPausa
+        ? []
+        : [
+            ['ripresa', () => this.trasmetti.riprendiAttese(tenantId)] as [
+              string,
+              () => Promise<unknown>,
+            ],
+          ]),
       ['adozione automatiche', () => this.repo.adottaAutomatiche(tenantId, LIMITE_ADOZIONE)],
       ['adozione correzioni', () => this.repo.adottaCorrezioni(tenantId, LIMITE_ADOZIONE)],
     ]
@@ -139,7 +175,7 @@ export class RentriRegistroTrasmissioneJob {
       }
     }
 
-    if (!invii) return pulito
+    if (!invii || enteInPausa) return pulito
 
     let registri: Array<{ id: string }>
     try {

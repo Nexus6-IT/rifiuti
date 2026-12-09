@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import type { RentriModalitaLegame } from '@prisma/client'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
@@ -9,6 +9,8 @@ import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 import { FIRPrismaRepository } from '../persistence/fir-prisma.repository'
 import { RENTRISyncQueue } from '../queue/rentri-sync.queue'
+import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
+import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
 import { RentriModalitaLegameService } from '../rentri/rentri-modalita-legame.service'
 import {
   ETA_MASSIMA_PENDING_RENTRI_MS,
@@ -51,7 +53,9 @@ export class RentriTrasmissioniSospeseJob {
     private readonly logger: LoggerService,
     private readonly modalitaLegame: RentriModalitaLegameService,
     private readonly moduli: ModuliAttiviService,
-    private readonly sistema: PrismaSistemaService
+    private readonly sistema: PrismaSistemaService,
+    // K7: stato dell'ente (servizio FORMULARI). Opzionale: senza, nessuna pausa.
+    @Optional() private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext(RentriTrasmissioniSospeseJob.name)
   }
@@ -59,6 +63,16 @@ export class RentriTrasmissioniSospeseJob {
   @Cron(CronExpression.EVERY_30_MINUTES)
   async riprendi(): Promise<void> {
     try {
+      // K7: ente fermo o in ripresa -> niente riaccodamenti (il processor rimanderebbe comunque i job).
+      // In ripartenza (OPERATIVO da poco) il lotto si riduce a un quarto.
+      const pausa = await pausaPerServizio(this.disponibilita, 'FORMULARI')
+      if (pausa.inPausa) {
+        this.logger.info('Ripresa trasmissioni RENTRI sospese saltata: ente in pausa', {
+          stato: pausa.stato,
+        })
+        return
+      }
+      const limite = limitaPerQuota(RentriTrasmissioniSospeseJob.LIMITE, pausa.quota)
       // Solo le aziende col modulo rentri (D4b), scelte PRIMA della query dei FIR: il filtro sta
       // dentro la query, prima del LIMIT, cosi' i FIR di aziende senza modulo non affamano le altre.
       // Tutte le aziende, qualunque sia l'abbonamento: un FIR gia' SYNCING e' una trasmissione partita
@@ -74,7 +88,7 @@ export class RentriTrasmissioniSospeseJob {
       )
       const sospese = await this.firRepo.elencaTrasmissioniRentriSospese(
         new Date(Date.now() - SOGLIA_STALLO_RENTRI_MS),
-        RentriTrasmissioniSospeseJob.LIMITE,
+        limite,
         new Date(Date.now() - ETA_MASSIMA_PENDING_RENTRI_MS),
         [...conModulo]
       )
@@ -129,6 +143,7 @@ export class RentriTrasmissioniSospeseJob {
 
       this.logger.info('Ripresa trasmissioni RENTRI sospese completata', {
         trovate: sospese.length,
+        limite,
         accodate,
         inErrore,
       })

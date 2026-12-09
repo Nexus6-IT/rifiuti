@@ -1,5 +1,5 @@
 import { ABBONAMENTO_OPERATIVO_DEL_GRUPPO } from '../../application/billing/contratto-gruppo.service'
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
 import { LoggerService } from '../../core/logger/logger.service'
@@ -11,6 +11,8 @@ import { RentriUnitaLocaleService } from '../rentri/rentri-unita-locale.service'
 import { RentriScortaRepository } from '../persistence/rentri-scorta.repository'
 import { AvviaVidimazioneScortaUseCase } from '../../application/rentri/scorta/avvia-vidimazione-scorta.use-case'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
+import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
+import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
 
 /**
  * Rifornisce periodicamente la scorta di numeri FIR pre-vidimati (R6): per
@@ -44,7 +46,9 @@ export class RentriRifornimentoScortaJob {
     private readonly avviaVidimazione: AvviaVidimazioneScortaUseCase,
     private readonly logger: LoggerService,
     private readonly credenziali: RentriCredentialResolver,
-    private readonly moduli: ModuliAttiviService
+    private readonly moduli: ModuliAttiviService,
+    // K7: stato dell'ente (servizio VIDIMAZIONE_FORMULARI). Opzionale: senza, nessuna pausa.
+    @Optional() private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext(RentriRifornimentoScortaJob.name)
   }
@@ -54,6 +58,15 @@ export class RentriRifornimentoScortaJob {
     this.logger.info('Avvio rifornimento periodico scorta RENTRI')
 
     try {
+      // K7: vidimazione ferma o in ripresa -> niente rifornimento (si riprova al giro dopo, fra 30 minuti).
+      const pausa = await pausaPerServizio(this.disponibilita, 'VIDIMAZIONE_FORMULARI')
+      if (pausa.inPausa) {
+        this.logger.info('Rifornimento scorta RENTRI saltato: vidimazione in pausa', {
+          stato: pausa.stato,
+        })
+        return
+      }
+
       // Sistema: elenco di tutte le aziende attive, senza un'azienda nota in partenza
       const candidati = await this.sistema.tenant.findMany({
         where: escludiPiattaforma({ OR: ABBONAMENTO_OPERATIVO_DEL_GRUPPO }),
@@ -65,7 +78,15 @@ export class RentriRifornimentoScortaJob {
         candidati.map(t => t.id),
         'rentri'
       )
-      const tenants = candidati.filter(t => conModulo.has(t.id))
+      const conModuloTutti = candidati.filter(t => conModulo.has(t.id))
+      // Ripartenza graduale: un quarto delle aziende per giro (le altre al giro dopo).
+      const tenants = conModuloTutti.slice(0, limitaPerQuota(conModuloTutti.length, pausa.quota))
+      if (tenants.length < conModuloTutti.length) {
+        this.logger.info('Rifornimento scorta RENTRI in ripartenza: giro ridotto', {
+          aziende: tenants.length,
+          aziendeTotali: conModuloTutti.length,
+        })
+      }
 
       let sediRifornite = 0
       let sediInErrore = 0
