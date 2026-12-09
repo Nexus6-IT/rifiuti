@@ -7,6 +7,7 @@ import { RICHIEDE_MODULO, SENZA_MODULO } from '../../core/decorators/richiede-mo
 import {
   DichiarazioneDisservizioDto,
   RentriStatoEnteController,
+  StoricoQueryDto,
 } from './rentri-stato-ente.controller'
 
 describe('RentriStatoEnteController', () => {
@@ -22,6 +23,35 @@ describe('RentriStatoEnteController', () => {
       'VIEWER',
     ])
     expect(Reflect.getMetadata(GUARDS_METADATA, RentriStatoEnteController)).toHaveLength(2)
+  })
+
+  it('lo storico ha gli stessi permessi della lettura e delega al servizio', async () => {
+    expect(reflector.get(ROLES_KEY, proto.storico)).toEqual([
+      'SUPER_ADMIN',
+      'ADMIN',
+      'OPERATOR',
+      'VIEWER',
+    ])
+    expect(reflector.get(SENZA_MODULO, proto.storico)).toBeUndefined()
+    const storico = jest.fn().mockResolvedValue([{ id: 'e' }])
+    const c = new RentriStatoEnteController({ storico } as any, {} as any)
+    await expect(c.storico({ servizio: 'FORMULARI', limite: 10 })).resolves.toEqual([{ id: 'e' }])
+    expect(storico).toHaveBeenCalledWith({ servizio: 'FORMULARI', limite: 10 })
+  })
+
+  describe('DTO dello storico', () => {
+    const errori = async (q: object) =>
+      (await validate(plainToInstance(StoricoQueryDto, q))).map(e => e.property)
+    it('accetta niente, servizio valido e limite 1..200 (anche come stringa)', async () => {
+      expect(await errori({})).toEqual([])
+      expect(await errori({ servizio: 'CODIFICHE', limite: '200' })).toEqual([])
+    })
+    it('rifiuta servizio sconosciuto e limite fuori intervallo', async () => {
+      expect(await errori({ servizio: 'ALTRO' })).toContain('servizio')
+      expect(await errori({ limite: '0' })).toContain('limite')
+      expect(await errori({ limite: '201' })).toContain('limite')
+      expect(await errori({ limite: 'x' })).toContain('limite')
+    })
   })
 
   it('la dichiarazione e SOLO del SUPER_ADMIN e non dipende dal modulo', () => {

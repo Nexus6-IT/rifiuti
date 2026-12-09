@@ -29,10 +29,11 @@ const AZIENDA = '5a5a5a5a-0000-4000-8000-000000000001'
 const UTENTE = 'c1c1c1c1-0000-4000-8000-000000000002'
 const FIR_IMPORTATO = '7e7e7e7e-0000-4000-8000-000000000004'
 const FIR_NORMALE = '3b3b3b3b-0000-4000-8000-000000000006'
+const FIR_CARTACEO = '9c9c9c9c-0000-4000-8000-000000000007'
 
 jest.mock('../../core/monitoring/segnala-errore-job', () => ({ segnalaErroreJob: jest.fn() }))
 
-function firEmesso(id: string, bloccato: boolean): FIR {
+function firEmesso(id: string, bloccato: boolean, cartaceo = false): FIR {
   const fir = FIR.create({
     produttoreId: 'produttore-1',
     tenantId: AZIENDA,
@@ -50,6 +51,7 @@ function firEmesso(id: string, bloccato: boolean): FIR {
   } as any)
   Object.assign(fir, {
     _id: id,
+    ...(cartaceo ? { _continuitaPeriodoId: 'periodo-chiuso' } : {}),
     ...(bloccato
       ? { _bloccatoInvio: true, _motivoBloccoInvio: 'Importato: motivo interno da non esporre' }
       : {}),
@@ -73,7 +75,9 @@ describe('POST /rentri/sync/fir/:id: FIR importato', () => {
           ? firEmesso(id, true)
           : id === FIR_NORMALE
             ? firEmesso(id, false)
-            : null
+            : id === FIR_CARTACEO
+              ? firEmesso(id, false, true)
+              : null
       ),
     }
     const logger: any = {
@@ -154,6 +158,19 @@ describe('POST /rentri/sync/fir/:id: FIR importato', () => {
     expect(r.status).toBe(409)
     expect(riapri.execute).not.toHaveBeenCalled()
     expect(coda.addSyncJob).not.toHaveBeenCalled()
+  })
+
+  it('K6b I1: FIR cartaceo di continuita (periodo chiuso): 409 RENTRI_FIR_CARTACEO_CONTINUITA, nessun job, nessuna riapertura', async () => {
+    for (const corpo of [{}, { confermaNuovaTrasmissione: true }]) {
+      const r = await http().post(`/rentri/sync/fir/${FIR_CARTACEO}`).send(corpo)
+      expect(r.status).toBe(409)
+      expect(r.body.error).toBe('RENTRI_FIR_CARTACEO_CONTINUITA')
+      expect(r.body.message).toMatch(/cartaceo/i)
+      expect(r.body.message).not.toContain(FIR_CARTACEO)
+      expect(r.body.message).not.toMatch(/importato/i)
+    }
+    expect(coda.addSyncJob).not.toHaveBeenCalled()
+    expect(riapri.execute).not.toHaveBeenCalled()
   })
 
   it('prova di controllo: il FIR normale si accoda (202)', async () => {

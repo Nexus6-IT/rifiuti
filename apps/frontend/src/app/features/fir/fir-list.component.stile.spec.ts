@@ -13,6 +13,14 @@ import { ExportService } from '../../core/services/export.service'
 import { RENTRISyncService } from './services/rentri-sync.service'
 import { AuthService } from '../../core/services/auth.service'
 
+/** Spia di FirService con `inContinuita` (K10) gia' risolto a «no»: la lista lo chiede se il modulo rentri e' attivo. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function firServiceSpia(metodi: string[]): any {
+  const spia = jasmine.createSpyObj('FirService', [...metodi, 'inContinuita'])
+  spia.inContinuita.and.returnValue(of(false))
+  return spia
+}
+
 /**
  * Lista FIR, giro 2: stati con tono (pillola), un solo bottone primario, nessun paginatore sotto
  * una pagina, e lo stato vuoto leggibile per intero anche a 390 px (bug 31: la tabella larga
@@ -34,7 +42,7 @@ describe('FirListComponent: stile del giro 2', () => {
   let firService: jasmine.SpyObj<FirService>
 
   function monta(items: FIR[]): void {
-    firService = jasmine.createSpyObj('FirService', ['getFIRList'])
+    firService = firServiceSpia(['getFIRList'])
     firService.getFIRList.and.returnValue(of({ items, total: items.length }) as never)
     const reg = jasmine.createSpyObj('RegistryService', [
       'getProduttori',

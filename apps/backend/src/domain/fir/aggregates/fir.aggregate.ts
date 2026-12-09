@@ -329,6 +329,12 @@ export interface OrigineTrasbordoFIR {
 }
 
 // Domain Events
+/** Periodo di continuita' RENTRI in cui un FIR e' nato (K10): id e istante di apertura. */
+export interface ContinuitaDelFir {
+  periodoId: string
+  dal: Date
+}
+
 export class FIREmessoEvent implements DomainEvent {
   readonly occurredOn = new Date()
   readonly eventName = 'fir.emesso'
@@ -550,6 +556,10 @@ export class FIR extends AggregateRoot {
     super()
   }
 
+  /** Dato di sola lettura, riempito dal repository (`Object.assign` in `toDomain`). */
+  private _continuita: ContinuitaDelFir | null = null
+  private _numeroVidimatoConsumato: string | null = null
+
   /** Le tratte aggiuntive sono cambiate nell'ultima `modificaBozza` (lo legge il repository). */
   private _tratteModificate = false
 
@@ -560,6 +570,12 @@ export class FIR extends AggregateRoot {
    */
   private _bloccatoInvio = false
   private _motivoBloccoInvio: string | null = null
+
+  /**
+   * K6b: periodo di continuita' RENTRI in cui il FIR e' stato emesso (sola lettura, lo scrive l'emissione). Un FIR
+   * emesso in continuita' resta cartaceo per sempre: mai un formulario digitale presso l'ente.
+   */
+  private _continuitaPeriodoId: string | null = null
 
   /** Dati di viaggio in sola lettura (FIR in viaggio, P2): valorizzati da `toDomain` o dal caso d'uso di creazione. */
   private _datiViaggio: DatiViaggioFIR | null = null
@@ -932,7 +948,10 @@ export class FIR extends AggregateRoot {
    */
   canSyncToRENTRI(): boolean {
     return (
-      !this._bloccatoInvio && this.emessoENonGiaLegatoARentri() && this._rentriSyncStatus.canRetry()
+      !this._bloccatoInvio &&
+      !this._continuitaPeriodoId &&
+      this.emessoENonGiaLegatoARentri() &&
+      this._rentriSyncStatus.canRetry()
     )
   }
 
@@ -960,6 +979,7 @@ export class FIR extends AggregateRoot {
     const ripresaDaStallo = this._rentriSyncStatus.getStatus() === 'SYNCING'
     if (
       this._bloccatoInvio ||
+      this._continuitaPeriodoId ||
       !this.emessoENonGiaLegatoARentri() ||
       !(ripresaDaStallo || this._rentriSyncStatus.canRetry())
     ) {
@@ -1488,6 +1508,22 @@ export class FIR extends AggregateRoot {
     return this._ritiroId
   }
 
+  /**
+   * Continuita' RENTRI (K10, sola lettura): periodo in cui il FIR e' nato come cartaceo vidimato, o `null`.
+   * Lo valorizza il repository alla lettura (`firs.continuita_periodo_id`); non entra nel documento firmato.
+   */
+  get continuita(): ContinuitaDelFir | null {
+    return this._continuita
+  }
+
+  /**
+   * Numero dell'ente della scorta consumato da questo FIR (cartaceo vidimato, anche fuori continuita'),
+   * o `null`. Lo valorizza il repository alla lettura; distinto da `rentriNumeroFir` (legame con l'ente).
+   */
+  get numeroVidimatoConsumato(): string | null {
+    return this._numeroVidimatoConsumato
+  }
+
   /** Campo 17 FIR (DM 59/2023): annotazioni libere. */
   get annotazioni(): string | null {
     return this._annotazioni
@@ -1527,6 +1563,11 @@ export class FIR extends AggregateRoot {
   /** Fase 3: il FIR e' bloccato all'invio a RENTRI (importato, in attesa di riconciliazione). */
   get bloccatoInvio(): boolean {
     return this._bloccatoInvio
+  }
+
+  /** K6b: periodo di continuita' in cui e' nato il FIR (cartaceo per sempre), o null. */
+  get continuitaPeriodoId(): string | null {
+    return this._continuitaPeriodoId
   }
 
   get motivoBloccoInvio(): string | null {

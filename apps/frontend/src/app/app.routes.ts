@@ -540,6 +540,17 @@ export const routes: Routes = [
           import('./features/rentri/rentri-blocchi.component').then(m => m.RentriBlocchiComponent),
       },
       {
+        // Continuita' RENTRI (pila 8, K9): stato dell'ente, periodi, riallineamento. Accetta ?fir=<id> e #riallineamento.
+        // Lettura per tutti i ruoli d'ufficio; le azioni sono gated nel componente e nel backend.
+        path: 'rentri/continuita',
+        canActivate: [moduloGuard],
+        data: { modulo: 'rentri' },
+        loadComponent: () =>
+          import('./features/rentri/continuita/continuita.component').then(
+            m => m.ContinuitaComponent
+          ),
+      },
+      {
         // Trasmissione dei dati dei FIR con rifiuti pericolosi (FIR in viaggio, P12): lettura anche VIEWER,
         // scrittura solo SUPER_ADMIN/ADMIN/OPERATOR (gate nel componente e nel backend).
         path: 'rentri/trasmissioni',

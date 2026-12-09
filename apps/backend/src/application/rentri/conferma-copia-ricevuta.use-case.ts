@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common'
 import { LoggerService } from '../../core/logger/logger.service'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
@@ -73,6 +76,7 @@ export class ConfermaCopiaRicevutaUseCase {
       )
     }
     verificaFirNonBloccato(fir)
+    verificaFirNonCartaceoContinuita(fir)
 
     let copia = await this.trova(tenantId, firId, ruolo)
     if (!copia || copia.stato === 'DA_CONFERMARE') {

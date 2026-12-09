@@ -81,6 +81,12 @@ function mondo() {
     }),
   }
   const repo: any = {
+    ultimiEventi: jest.fn(async (servizio: ServizioRentri | undefined, limite: number) =>
+      [...eventi]
+        .filter(e => !servizio || e.servizio === servizio)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, limite)
+    ),
     ultimoPerServizio: jest.fn(
       async (s: ServizioRentri) => [...eventi].reverse().find(e => e.servizio === s) ?? null
     ),
@@ -632,6 +638,81 @@ describe('StatoEnteRentriService', () => {
       const v = await m.svc.leggi()
       expect(v.continuitaConsigliata).toBe(true)
       expect(v.servizi.find(s => s.servizio === 'CA_RENTRI')?.continuitaConsigliata).toBe(true)
+    })
+
+    describe('fonte dell ultimo evento', () => {
+      const ev = (servizio: ServizioRentri, fonte: any, riepilogo = {}): EventoStatoEnte => ({
+        id: `e-${servizio}-${fonte}`,
+        servizio,
+        statoDa: 'OPERATIVO',
+        statoA: 'NON_DISPONIBILE',
+        fonte,
+        riepilogo,
+        messaggioEnte: null,
+        dichiaratoDa: null,
+        createdAt: T0,
+      })
+      it('PASSIVO, SONDA, DICHIARAZIONE e SCADENZA (motivo NESSUNA_EVIDENZA_RECENTE); null senza eventi', async () => {
+        const m = mondo()
+        m.eventi.push(
+          ev('FORMULARI', 'PASSIVO'),
+          ev('CA_RENTRI', 'SONDA'),
+          ev('CODIFICHE', 'DICHIARAZIONE', { motivo: 'x' }),
+          ev('ANAGRAFICHE', 'PASSIVO', { motivo: 'NESSUNA_EVIDENZA_RECENTE' })
+        )
+        const v = await m.svc.leggi()
+        const f = (s: string) => v.servizi.find(x => x.servizio === s)?.fonte
+        expect(f('FORMULARI')).toBe('PASSIVO')
+        expect(f('CA_RENTRI')).toBe('SONDA')
+        expect(f('CODIFICHE')).toBe('DICHIARAZIONE')
+        expect(f('ANAGRAFICHE')).toBe('SCADENZA')
+        expect(f('DATI_REGISTRI')).toBeNull()
+      })
+    })
+
+    describe('storico', () => {
+      it('ultime transizioni in ordine decrescente, senza id di utente ne di azienda, con limite di default 50 e tetto 200', async () => {
+        const m = mondo()
+        for (let i = 0; i < 3; i++) {
+          m.eventi.push({
+            id: `s${i}`,
+            servizio: 'FORMULARI',
+            statoDa: 'OPERATIVO',
+            statoA: 'NON_DISPONIBILE',
+            fonte: i === 2 ? 'DICHIARAZIONE' : 'SONDA',
+            riepilogo:
+              i === 2
+                ? { dichiarazione: true, motivo: 'Avviso ufficiale' }
+                : { motivo: 'SONDE_FALLITE' },
+            messaggioEnte: i === 0 ? 'Guasto' : null,
+            dichiaratoDa: i === 2 ? 'utente-segreto' : null,
+            createdAt: new Date(T0.getTime() + i * 1000),
+          })
+        }
+        const r = await m.svc.storico({})
+        expect(r.map(x => x.id)).toEqual(['s2', 's1', 's0'])
+        expect(r[0]).toEqual({
+          id: 's2',
+          servizio: 'FORMULARI',
+          da: 'OPERATIVO',
+          a: 'NON_DISPONIBILE',
+          quando: new Date(T0.getTime() + 2000).toISOString(),
+          fonte: 'DICHIARAZIONE',
+          motivo: 'Avviso ufficiale',
+          messaggioEnte: null,
+        })
+        expect(JSON.stringify(r)).not.toContain('utente-segreto')
+        expect(r[2]).toMatchObject({
+          fonte: 'SONDA',
+          motivo: 'SONDE_FALLITE',
+          messaggioEnte: 'Guasto',
+        })
+        expect(m.repo.ultimiEventi).toHaveBeenLastCalledWith(undefined, 50)
+        await m.svc.storico({ servizio: 'CODIFICHE', limite: 9999 })
+        expect(m.repo.ultimiEventi).toHaveBeenLastCalledWith('CODIFICHE', 200)
+        await m.svc.storico({ limite: 0 })
+        expect(m.repo.ultimiEventi).toHaveBeenLastCalledWith(undefined, 1)
+      })
     })
   })
 })

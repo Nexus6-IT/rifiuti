@@ -1,6 +1,6 @@
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces'
 import { esaminaLogo } from '../../domain/modelli-stampa/logo'
-import { STATI_FIR_IN_BOZZA } from '../../domain/fir/stati-fir'
+import { STATI_FIR_IN_BOZZA, firAnnullato } from '../../domain/fir/stati-fir'
 import { formattaDataItaliana, formattaDataOraItaliana } from '../../core/time/anno-italiano'
 
 /** Ambiti di un modello di stampa (specchio dell'enum Prisma `AmbitoModelloStampa`). */
@@ -316,8 +316,23 @@ function coloreStato(status: string): string {
 /** Dicitura della filigrana e del banner dei FIR in bozza (decisione 12/11/2026). */
 export const DICITURA_BOZZA = 'BOZZA – NON VALIDO'
 
+/** Dicitura della filigrana e del banner dei FIR annullati: un annullato stampato non deve sembrare valido. */
+export const DICITURA_ANNULLATO = 'ANNULLATO'
+
 const eBozza = (fir: any): boolean =>
   (STATI_FIR_IN_BOZZA as readonly string[]).includes(fir?.status)
+
+const eAnnullato = (fir: any): boolean =>
+  firAnnullato({
+    id: String(fir?.id ?? ''),
+    status: fir?.status,
+    firNumber: null,
+    rentriStatoFormulario: fir?.rentriStatoFormulario,
+  })
+
+/** Dicitura da stampare in filigrana per questo FIR, o null se e' un documento valido. */
+export const dicituraFiligrana = (fir: any): string | null =>
+  eBozza(fir) ? DICITURA_BOZZA : eAnnullato(fir) ? DICITURA_ANNULLATO : null
 
 export interface FirConQr {
   fir: any
@@ -376,8 +391,8 @@ export type PagineDeiBlocchi = Map<number, number>
 
 /** Serie con bozze e FIR emessi insieme: solo qui la filigrana va decisa pagina per pagina. */
 export const eSerieMista = (elementi: readonly FirConQr[]): boolean => {
-  const bozze = elementi.filter(e => eBozza(e.fir)).length
-  return bozze > 0 && bozze < elementi.length
+  const diciture = elementi.map(e => dicituraFiligrana(e.fir))
+  return diciture.some(d => d !== null) && new Set(diciture).size > 1
 }
 
 const PREFISSO_BLOCCO = 'fir-blocco-'
@@ -392,7 +407,7 @@ export const escapeXml = (testo: string): string =>
     .replace(/'/g, '&apos;')
 
 /** Filigrana diagonale come contenuto di `background` (pdfmake ha `watermark` solo a livello documento). */
-function filigranaDiPagina(larghezza: number, altezza: number): Content {
+function filigranaDiPagina(larghezza: number, altezza: number, dicitura: string): Content {
   const cx = larghezza / 2
   const cy = altezza / 2
   return {
@@ -400,7 +415,7 @@ function filigranaDiPagina(larghezza: number, altezza: number): Content {
       `<svg xmlns="http://www.w3.org/2000/svg" width="${larghezza}" height="${altezza}">` +
       `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="Roboto" font-size="52" ` +
       `font-weight="bold" fill="#e74c3c" fill-opacity="0.15" ` +
-      `transform="rotate(-45 ${cx} ${cy})">${escapeXml(DICITURA_BOZZA)}</text></svg>`,
+      `transform="rotate(-45 ${cx} ${cy})">${escapeXml(dicitura)}</text></svg>`,
     absolutePosition: { x: 0, y: 0 },
   } as Content
 }
@@ -429,16 +444,18 @@ export function definizioneFirInSerie(
   }
   const copie = validaModello(modello)
 
-  const tutteBozze = elementi.every(e => eBozza(e.fir))
+  const diciture = elementi.map(e => dicituraFiligrana(e.fir))
+  const dicituraUnica = diciture[0] !== null && new Set(diciture).size === 1 ? diciture[0] : null
   const mista = eSerieMista(elementi)
-  const bozzaDelBlocco: boolean[] = []
+  const dicituraDelBlocco: Array<string | null> = []
   const content: Content[] = []
   for (const { fir, qrCodeDataUrl } of elementi) {
     for (let n = 1; n <= copie; n++) {
       const blocco: Content[] = []
-      // Serie mista: la bozza porta anche la dicitura nel testo (la filigrana dipende dalla passata di misura).
-      if (eBozza(fir) && !tutteBozze) {
-        blocco.push({ text: DICITURA_BOZZA, style: 'bozza' })
+      // Serie mista: il FIR non valido porta anche la dicitura nel testo (la filigrana dipende dalla passata di misura).
+      const dicitura = dicituraFiligrana(fir)
+      if (dicitura && !dicituraUnica) {
+        blocco.push({ text: dicitura, style: 'bozza' })
       }
       if (copie > 1) {
         blocco.push({ text: `Copia ${n} di ${copie}`, style: 'copia' })
@@ -447,11 +464,11 @@ export function definizioneFirInSerie(
       if (mista && blocco.length > 0) {
         // Marcatore del blocco: pdfmake gli associa le pagine in cui cade.
         blocco[0] = {
-          id: `${PREFISSO_BLOCCO}${bozzaDelBlocco.length}`,
+          id: `${PREFISSO_BLOCCO}${dicituraDelBlocco.length}`,
           stack: [blocco[0]],
         } as Content
       }
-      bozzaDelBlocco.push(eBozza(fir))
+      dicituraDelBlocco.push(dicitura)
       // Il primo elemento del documento non ha salto pagina davanti.
       if (content.length > 0 && blocco.length > 0) {
         blocco[0] = { stack: [blocco[0]], pageBreak: 'before' } as Content
@@ -474,9 +491,9 @@ export function definizioneFirInSerie(
     content,
     styles: stili(modello),
   }
-  if (tutteBozze) {
+  if (dicituraUnica) {
     doc.watermark = {
-      text: DICITURA_BOZZA,
+      text: dicituraUnica,
       color: '#e74c3c',
       opacity: 0.15,
       bold: true,
@@ -501,9 +518,8 @@ export function definizioneFirInSerie(
           inizio = pagina
         }
       }
-      return blocco >= 0 && bozzaDelBlocco[blocco]
-        ? filigranaDiPagina(dimensioni.width, dimensioni.height)
-        : null
+      const dicitura = blocco >= 0 ? dicituraDelBlocco[blocco] : null
+      return dicitura ? filigranaDiPagina(dimensioni.width, dimensioni.height, dicitura) : null
     }
   }
   return doc

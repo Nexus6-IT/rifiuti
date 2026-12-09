@@ -65,6 +65,10 @@ import { PrismaService } from './prisma.service'
 import { consumaProssimoDisponibileCon } from './rentri-scorta.repository'
 import { scortaRentriVuota } from '../../domain/rentri/scorta-rentri-vuota'
 import { ContinuitaCambiataError } from '../../application/rentri/continuita/continuita-errori'
+import {
+  ClienteScortaLettura,
+  leggiNumeriEnteDeiFir,
+} from '../../application/rentri/scorta/numero-vidimato-per-emissione'
 import { PrismaSistemaService } from './prisma-sistema.service'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 
@@ -106,6 +110,8 @@ export class FIRPrismaRepository
   private static readonly FIR_INCLUDE: any = {
     transportersAggiuntivi: { orderBy: { ordine: 'asc' } },
     signatures: { orderBy: { signedAt: 'asc' } },
+    // Continuita' RENTRI (K10): solo l'istante di apertura del periodo in cui il FIR e' nato.
+    continuitaPeriodo: { select: { apertoIl: true } },
   }
 
   // Mappatura stato dominio (italiano) <-> enum Prisma `FIRStatus` (inglese).
@@ -148,7 +154,30 @@ export class FIRPrismaRepository
 
     if (!record) return null
 
+    await this.aggiungiNumeriVidimati(this.prisma.db as unknown as ClienteScortaLettura, [record])
     return this.toDomain(record)
+  }
+
+  /**
+   * Numero vidimato consumato (K10, sola lettura): una query per elenco, mai una per FIR. Il dato sta in
+   * `_numeroVidimatoConsumato` del record, che `toDomain` passa all'aggregate. Non tocca le letture di
+   * sistema (rotta pubblica, job): non serve a loro.
+   */
+  private async aggiungiNumeriVidimati(
+    cliente: ClienteScortaLettura,
+    records: Array<{ id: string; tenantId: string; _numeroVidimatoConsumato?: string | null }>
+  ): Promise<void> {
+    if (records.length === 0) return
+    const perAzienda = new Map<string, string[]>()
+    for (const r of records)
+      perAzienda.set(r.tenantId, [...(perAzienda.get(r.tenantId) ?? []), r.id])
+    for (const [tenantId, ids] of perAzienda) {
+      const numeri = await leggiNumeriEnteDeiFir(cliente, tenantId, ids)
+      for (const r of records) {
+        if (r.tenantId === tenantId)
+          r._numeroVidimatoConsumato = numeri.get(r.id)?.numeroFir ?? null
+      }
+    }
   }
 
   async findByIdPublic(id: string): Promise<FIR | null> {
@@ -203,6 +232,7 @@ export class FIRPrismaRepository
       include: FIRPrismaRepository.FIR_INCLUDE,
     })
 
+    await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
     return records.map((r: any) => this.toDomain(r))
   }
 
@@ -214,6 +244,7 @@ export class FIRPrismaRepository
       include: FIRPrismaRepository.FIR_INCLUDE,
     })
 
+    await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
     return records.map((r: any) => this.toDomain(r))
   }
 
@@ -326,6 +357,8 @@ export class FIRPrismaRepository
       FROM firs
       WHERE tenant_id::text = ANY(${[...tenantAmmessi]}::text[])
         AND NOT bloccato_invio
+        -- K6b: un FIR emesso in continuita' e' cartaceo per sempre, mai riaccodato ne' nel LIMIT del lotto.
+        AND continuita_periodo_id IS NULL
         -- FIR in viaggio P7: il figlio di un trasbordo parziale lo trasmette solo l'operazione del trasbordo
         -- («Riprova»), in sequenza con la dichiarazione sull'origine: il recupero automatico lo salta.
         AND rentri_trasbordo_origine_fir_id IS NULL
@@ -1326,6 +1359,12 @@ export class FIRPrismaRepository
       _rentriSyncAvviatoAt: record.rentriSyncAvviatoAt ?? null,
       _rentriOrigineLegame: (record.rentriOrigineLegame as RentriOrigineLegame) || null,
       _rentriNumeroFirProposto: record.rentriNumeroFirProposto || null,
+      // Continuita' RENTRI e numero vidimato consumato (K10, sola lettura).
+      _continuita:
+        record.continuitaPeriodoId && record.continuitaPeriodo?.apertoIl
+          ? { periodoId: record.continuitaPeriodoId, dal: record.continuitaPeriodo.apertoIl }
+          : null,
+      _numeroVidimatoConsumato: record._numeroVidimatoConsumato ?? null,
       // Stato del formulario presso l'ente: stesso tranello (scrittura e lettura
       // dimenticate), la riconciliazione lo confrontava sempre con null.
       _rentriStatoFormulario: (record.rentriStatoFormulario as StatoFormulario | null) ?? null,
@@ -1336,6 +1375,8 @@ export class FIRPrismaRepository
       // Fase 3: blocco all'invio a RENTRI (sola lettura, lo scrive solo l'import).
       _bloccatoInvio: record.bloccatoInvio ?? false,
       _motivoBloccoInvio: record.motivoBloccoInvio ?? null,
+      // K6b: FIR emesso in continuita' RENTRI (sola lettura).
+      _continuitaPeriodoId: record.continuitaPeriodoId ?? null,
     })
     // FIR in viaggio P2: dati di quantita' e trasporto della tratta principale (sola lettura).
     fir.impostaDatiViaggio({

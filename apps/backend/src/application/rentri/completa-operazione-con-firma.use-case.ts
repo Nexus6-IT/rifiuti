@@ -1,6 +1,9 @@
 import { ArchiviaXfirAEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { Injectable, Optional } from '@nestjs/common'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { descrizioneAutorizzazioneFirma } from './descrizione-autorizzazione-firma'
 import { LoggerService } from '../../core/logger/logger.service'
 import { DomainException } from '../../domain/shared/domain-exception'
@@ -282,6 +285,7 @@ export class CompletaOperazioneConFirmaUseCase {
     }
     // Fase 3 (D4): FIR importato = nessuna scrittura verso RENTRI prima della riconciliazione.
     verificaFirNonBloccato(fir)
+    verificaFirNonCartaceoContinuita(fir)
 
     if (!fir.rentriNumeroFir) {
       throw DomainException.businessRuleViolation(

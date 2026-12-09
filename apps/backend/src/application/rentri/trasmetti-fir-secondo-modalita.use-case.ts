@@ -125,6 +125,17 @@ export class TrasmettiFIRSecondoModalitaUseCase {
       return { avviata: false, motivo: 'MANUALE' }
     }
 
+    // K6b (Q2): un FIR nato in continuita' e' cartaceo per sempre, anche a periodo chiuso. Dopo il ramo MANUALE (che non accoda mai) e prima del certificato:
+    // non si scrive nessun esito sul FIR e non si accoda nulla.
+    const firCartaceo = await this.firRepository.findById(firId)
+    if (firCartaceo?.continuitaPeriodoId) {
+      this.logger.info('FIR emesso in continuità RENTRI: cartaceo, nessuna trasmissione accodata', {
+        firId,
+        tenantId,
+      })
+      return { avviata: false, motivo: 'FIR_CARTACEO_CONTINUITA' }
+    }
+
     if (!certificatoConfigurato) {
       // Fail-closed. `RentriModalitaLegameService.setForTenant` impedisce già
       // di IMPOSTARE automatica/ibrida senza un certificato configurato, ma
@@ -147,7 +158,8 @@ export class TrasmettiFIRSecondoModalitaUseCase {
     }
 
     // Fase 3 (D4): un FIR importato non si accoda mai, ne' in AUTOMATICA ne' in IBRIDA.
-    const fir = await this.firRepository.findById(firId)
+    // (stessa lettura del controllo di K6b sopra: una sola per chiamata)
+    const fir = firCartaceo
     if (fir?.bloccatoInvio) {
       this.logger.info(
         "FIR bloccato all'invio a RENTRI (importato): nessuna trasmissione accodata",
@@ -234,6 +246,7 @@ export interface EsitoOrchestrazioneRENTRI {
     | 'BLOCCATO_ALL_INVIO'
     | 'FIGLIO_TRASBORDO_PARZIALE'
     | 'CONTINUITA'
+    | 'FIR_CARTACEO_CONTINUITA'
   /** true se, a trasmissione riuscita, il legame richiederà conferma esplicita (modalità IBRIDA). */
   richiedeConferma?: boolean
   /** Identificativo del job accodato, quando avviata è true. */

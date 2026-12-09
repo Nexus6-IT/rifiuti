@@ -87,7 +87,9 @@ describe('FIRPrismaRepository — persistenza firme lifecycle (fir_signatures)',
         fIR: {
           findFirst: jest.fn(),
         },
+        rentriNumeroVidimato: { findMany: jest.fn().mockResolvedValue([]) },
       },
+      rentriNumeroVidimato: { findMany: jest.fn().mockResolvedValue([]) },
       fIR: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
@@ -117,6 +119,50 @@ describe('FIRPrismaRepository — persistenza firme lifecycle (fir_signatures)',
       expect(elenco).toEqual([{ firId: 'f1', tenantId: 't1' }])
       expect(sistema.$queryRaw).toHaveBeenCalledTimes(1)
       expect(prisma.$queryRaw).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('continuita e numero vidimato in lettura (K10)', () => {
+    it('findById: periodo di continuita e numero consumato arrivano sull aggregate', async () => {
+      const dal = new Date('2026-12-09T08:30:00Z')
+      prisma.db.fIR.findFirst.mockResolvedValue(
+        buildFirRecord({ continuitaPeriodoId: 'p-1', continuitaPeriodo: { apertoIl: dal } })
+      )
+      prisma.db.rentriNumeroVidimato.findMany.mockResolvedValue([
+        { firId: 'fir-1', numeroFir: 'MI-0001-000042', qrCodeBytes: 'QQ==' },
+      ])
+
+      const fir = (await repo.findById('fir-1'))!
+
+      expect(fir.continuita).toEqual({ periodoId: 'p-1', dal })
+      expect(fir.numeroVidimatoConsumato).toBe('MI-0001-000042')
+      expect(prisma.db.rentriNumeroVidimato.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { tenantId: 'tenant-1', firId: { in: ['fir-1'] }, stato: 'USATO' },
+        })
+      )
+    })
+
+    it('findById: FIR senza periodo e senza numero consumato = null', async () => {
+      prisma.db.fIR.findFirst.mockResolvedValue(buildFirRecord())
+      const fir = (await repo.findById('fir-1'))!
+      expect(fir.continuita).toBeNull()
+      expect(fir.numeroVidimatoConsumato).toBeNull()
+    })
+
+    it('findByTenant: una sola query sulla scorta per tutto l elenco', async () => {
+      prisma.fIR.findMany.mockResolvedValue([
+        buildFirRecord({ id: 'a' }),
+        buildFirRecord({ id: 'b' }),
+      ])
+      prisma.rentriNumeroVidimato.findMany.mockResolvedValue([
+        { firId: 'b', numeroFir: 'N-B', qrCodeBytes: null },
+      ])
+
+      const elenco = await repo.findByTenant('tenant-1')
+
+      expect(prisma.rentriNumeroVidimato.findMany).toHaveBeenCalledTimes(1)
+      expect(elenco.map(f => f.numeroVidimatoConsumato)).toEqual([null, 'N-B'])
     })
   })
 

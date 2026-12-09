@@ -1,12 +1,26 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger'
+import { Type } from 'class-transformer'
 import {
   ArrayUnique,
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
@@ -21,6 +35,7 @@ import {
 import {
   StatoEnteRentriService,
   type StatoEnteVista,
+  type TransizioneStoricoVista,
 } from '../../application/rentri/stato-ente/stato-ente-rentri.service'
 
 export class DichiarazioneDisservizioDto {
@@ -43,6 +58,21 @@ export class DichiarazioneDisservizioDto {
   @MinLength(10)
   @MaxLength(500)
   motivo!: string
+}
+
+export class StoricoQueryDto {
+  @ApiProperty({ enum: SERVIZI_RENTRI, required: false })
+  @IsOptional()
+  @IsIn(SERVIZI_RENTRI as readonly string[])
+  servizio?: ServizioRentri
+
+  @ApiProperty({ required: false, minimum: 1, maximum: 200, default: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limite?: number
 }
 
 export interface RispostaDichiarazione {
@@ -74,6 +104,16 @@ export class RentriStatoEnteController {
   @ApiResponse({ status: 200, description: 'Stato per servizio e continuita consigliata' })
   leggi(): Promise<StatoEnteVista> {
     return this.stato.leggi()
+  }
+
+  @Get('storico')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'VIEWER')
+  @ApiOperation({
+    summary: "Ultime transizioni dello stato dell'ente (dati globali, nessuna azienda)",
+  })
+  @ApiResponse({ status: 200, description: 'Transizioni, piu recenti per prime' })
+  storico(@Query() q: StoricoQueryDto): Promise<TransizioneStoricoVista[]> {
+    return this.stato.storico({ servizio: q.servizio, limite: q.limite })
   }
 
   @Post('dichiarazione')

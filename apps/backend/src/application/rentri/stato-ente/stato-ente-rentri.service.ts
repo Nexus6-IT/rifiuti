@@ -48,6 +48,30 @@ export interface EsitoValutazione {
   transizioni: Array<{ servizio: ServizioRentri; da: StatoEnte; a: StatoEnte }>
 }
 
+export type FonteVista = FonteStato | 'SCADENZA'
+
+/** Una transizione dello storico per la pagina «Continuita' RENTRI»: dati globali, mai di aziende o utenti. */
+export interface TransizioneStoricoVista {
+  id: string
+  servizio: ServizioRentri
+  da: StatoEnte
+  a: StatoEnte
+  /** ISO 8601. */
+  quando: string
+  fonte: FonteVista
+  /** Motivo: della dichiarazione (testo libero) o codice del rilevamento (es. `SONDE_FALLITE`). */
+  motivo: string | null
+  /** Testo dell'ente (`warnings`/`planned_notices`), sanificato. */
+  messaggioEnte: string | null
+}
+
+export const STORICO_LIMITE_DEFAULT = 50
+export const STORICO_LIMITE_MAX = 200
+
+export function fonteVista(e: EventoStatoEnte): FonteVista {
+  return e.riepilogo.motivo === 'NESSUNA_EVIDENZA_RECENTE' ? 'SCADENZA' : e.fonte
+}
+
 export interface StatoServizioVista {
   servizio: ServizioRentri
   stato: StatoEnte
@@ -59,6 +83,11 @@ export interface StatoServizioVista {
   messaggioEnte: string | null
   /** Manutenzioni annunciate dall'ente (`planned_notices` dell'ultima sonda). */
   manutenzioni: string[]
+  /**
+   * Fonte dell'ultima transizione, letta dall'ultimo evento: `SCADENZA` = tornato a SCONOSCIUTO per
+   * mancanza di evidenza recente. `null` se non c'e' ancora nessun evento.
+   */
+  fonte: FonteVista | null
   /** Il servizio e' giu' e fra quelli che rendono proponibile la continuita'. */
   continuitaConsigliata: boolean
 }
@@ -482,6 +511,7 @@ export class StatoEnteRentriService {
       SERVIZI_RENTRI.map(async (servizio): Promise<StatoServizioVista> => {
         const stato = await this.disponibilita.leggiStato(servizio)
         const sonda = await this.redis.leggiSonda(servizio).catch(() => ({ ...SONDA_VUOTA }))
+        const ultimo = await this.eventi.ultimoPerServizio(servizio).catch(() => null)
         return {
           servizio,
           stato: stato.stato,
@@ -489,6 +519,7 @@ export class StatoEnteRentriService {
           ultimoEsitoIl: sonda.ultimoEsitoMs ? new Date(sonda.ultimoEsitoMs).toISOString() : null,
           messaggioEnte: this.messaggioEnte(sonda),
           manutenzioni: sonda.planned,
+          fonte: ultimo ? fonteVista(ultimo) : null,
           continuitaConsigliata: stato.stato === 'NON_DISPONIBILE' && propongono.has(servizio),
         }
       })
@@ -498,5 +529,25 @@ export class StatoEnteRentriService {
       continuitaConsigliata: servizi.some(s => s.continuitaConsigliata),
       aggiornatoIl: ora.toISOString(),
     }
+  }
+
+  /** Ultime transizioni dello stato dell'ente, piu' recenti per prime (limite 1..200, default 50). */
+  async storico(filtro: {
+    servizio?: ServizioRentri
+    limite?: number
+  }): Promise<TransizioneStoricoVista[]> {
+    const grezzo = filtro.limite ?? STORICO_LIMITE_DEFAULT
+    const limite = Math.min(Math.max(Math.trunc(grezzo) || 1, 1), STORICO_LIMITE_MAX)
+    const eventi = await this.eventi.ultimiEventi(filtro.servizio, limite)
+    return eventi.map(e => ({
+      id: e.id,
+      servizio: e.servizio,
+      da: e.statoDa,
+      a: e.statoA,
+      quando: e.createdAt.toISOString(),
+      fonte: fonteVista(e),
+      motivo: typeof e.riepilogo.motivo === 'string' ? e.riepilogo.motivo : null,
+      messaggioEnte: e.messaggioEnte,
+    }))
   }
 }

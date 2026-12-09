@@ -15,6 +15,14 @@ import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { AccessoRiepilogo, PeseService } from '../pese/pese.service'
 import { RentriBlocchiService, RentriEmissionePossibile } from '../rentri/rentri-blocchi.service'
 
+/** Spia di FirService con `inContinuita` (K10) gia' risolto a «no»: la lista lo chiede se il modulo rentri e' attivo. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function firServiceSpia(metodi: string[]): any {
+  const spia = jasmine.createSpyObj('FirService', [...metodi, 'inContinuita'])
+  spia.inContinuita.and.returnValue(of(false))
+  return spia
+}
+
 /**
  * TDD per i due nuovi campi obbligatori RENTRI nel form "Nuovo FIR":
  * provenienza del rifiuto (URBANO/SPECIALE) e modalità di trasporto
@@ -29,7 +37,7 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
   let registryService: jasmine.SpyObj<RegistryService>
 
   beforeEach(() => {
-    firService = jasmine.createSpyObj('FirService', [
+    firService = firServiceSpia([
       'getFIRList',
       'createFIR',
       'emettiFIR',
@@ -222,7 +230,7 @@ describe('FirListComponent — avviso scorta vidimata nel dialogo "Nuovo FIR"', 
   })
 
   function avvio(): void {
-    const firService = jasmine.createSpyObj('FirService', [
+    const firService = firServiceSpia([
       'getFIRList',
       'createFIR',
       'emettiFIR',
@@ -481,7 +489,7 @@ describe('FirListComponent — avviso di scadenza alla scelta della controparte'
   }
 
   beforeEach(() => {
-    firService = jasmine.createSpyObj('FirService', [
+    firService = firServiceSpia([
       'getFIRList',
       'createFIR',
       'emettiFIR',
@@ -606,7 +614,7 @@ describe('FirListComponent — dialog di consegna, quantità verificata e scosta
   } as any
 
   beforeEach(() => {
-    firService = jasmine.createSpyObj('FirService', ['getFIRList', 'confermaConsegna'])
+    firService = firServiceSpia(['getFIRList', 'confermaConsegna'])
     firService.getFIRList.and.returnValue(of({ items: [], total: 0 }) as any)
     const registry = jasmine.createSpyObj('RegistryService', [
       'getProduttori',
@@ -785,7 +793,7 @@ describe('FirListComponent — consegna dal netto di un accesso di pesa', () => 
 
   beforeEach(() => {
     featurePese = true
-    firService = jasmine.createSpyObj('FirService', ['getFIRList', 'confermaConsegna'])
+    firService = firServiceSpia(['getFIRList', 'confermaConsegna'])
     firService.getFIRList.and.returnValue(of({ items: [], total: 0 }) as any)
     pese = jasmine.createSpyObj('PeseService', ['elencaAccessi', 'dettaglioAccesso'])
     pese.elencaAccessi.and.returnValue(
@@ -988,7 +996,7 @@ describe('FirListComponent — modifica delle bozze', () => {
   })
 
   function setup(opts: { role?: string; modifica?: string; nuovo?: string; righe?: FIR[] } = {}) {
-    firService = jasmine.createSpyObj('FirService', [
+    firService = firServiceSpia([
       'getFIRList',
       'getFIRById',
       'createFIR',
@@ -1361,12 +1369,7 @@ describe('FirListComponent — sede delle parti e codice fiscale (F2-10)', () =>
   })
 
   function setup(fir?: FIR) {
-    firService = jasmine.createSpyObj('FirService', [
-      'getFIRList',
-      'getFIRById',
-      'createFIR',
-      'modificaFIR',
-    ])
+    firService = firServiceSpia(['getFIRList', 'getFIRById', 'createFIR', 'modificaFIR'])
     firService.getFIRList.and.returnValue(
       of({ items: [], total: 0, page: 1, limit: 10, totalPages: 1 }) as any
     )
@@ -1613,7 +1616,7 @@ describe('FirListComponent — Esc nel sub-dialog anagrafica', () => {
   let component: FirListComponent
 
   beforeEach(() => {
-    const firService = jasmine.createSpyObj('FirService', ['getFIRList'])
+    const firService = firServiceSpia(['getFIRList'])
     firService.getFIRList.and.returnValue(of({ items: [], total: 0 }))
     const registryService = jasmine.createSpyObj('RegistryService', [
       'getProduttori',
@@ -1700,7 +1703,7 @@ describe('FirListComponent — numero RENTRI di una bozza legata', () => {
     }) as FIR
 
   function setup(righe: FIR[]): HTMLElement {
-    const firService = jasmine.createSpyObj('FirService', ['getFIRList', 'getFIRById'])
+    const firService = firServiceSpia(['getFIRList', 'getFIRById'])
     firService.getFIRList.and.returnValue(
       of({ items: righe, total: righe.length, page: 1, limit: 10, totalPages: 1 }) as any
     )
@@ -1756,5 +1759,112 @@ describe('FirListComponent — numero RENTRI di una bozza legata', () => {
     const el = setup([bozza({ rentriNumeroFir: null })])
     const cella = el.querySelector('td.f-rentri')
     expect(cella?.textContent?.trim()).toBe('—')
+  })
+})
+
+/** FIR in continuità RENTRI (K10): badge solo con il periodo, azioni digitali disabilitate con il motivo. */
+describe('FirListComponent — FIR in continuità RENTRI', () => {
+  const emesso = (extra: Partial<FIR> = {}): FIR =>
+    ({
+      id: 'f1',
+      numeroProgressivo: 'FIR-2026-000001',
+      anno: 2026,
+      stato: FIRStato.EMESSO,
+      versione: 1,
+      produttoreId: 'p1',
+      trasportatoreId: 't1',
+      destinatarioId: 'd1',
+      rifiuto: { cerCode: '150101', quantita: 10, unitaMisura: 't' },
+      createdAt: '2026-12-09T10:00:00.000Z',
+      rentriSyncStatus: 'PENDING',
+      canSyncToRENTRI: true,
+      ...extra,
+    }) as FIR
+
+  function setup(righe: FIR[], inContinuita: boolean): HTMLElement {
+    const firService = firServiceSpia(['getFIRList', 'getFIRById'])
+    firService.getFIRList.and.returnValue(
+      of({ items: righe, total: righe.length, page: 1, limit: 10, totalPages: 1 }) as never
+    )
+    firService.inContinuita.and.returnValue(of(inContinuita))
+    const registryService = jasmine.createSpyObj('RegistryService', [
+      'getProduttori',
+      'getTrasportatori',
+      'getDestinatari',
+    ])
+    for (const m of ['getProduttori', 'getTrasportatori', 'getDestinatari'])
+      registryService[m].and.returnValue(of({ items: [], total: 0 }))
+    TestBed.configureTestingModule({
+      imports: [FirListComponent, NoopAnimationsModule, HttpClientTestingModule],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap({}) } },
+        },
+        { provide: FirService, useValue: firService },
+        { provide: RegistryService, useValue: registryService },
+        {
+          provide: AuthService,
+          useValue: { currentUser: () => ({ id: 'u1', email: 'u@x.it', role: 'ADMIN' }) },
+        },
+        { provide: FeatureFlagsService, useValue: { has: () => true } },
+        {
+          provide: RentriBlocchiService,
+          useValue: jasmine.createSpyObj('RentriBlocchiService', ['emissionePossibile']),
+        },
+        {
+          provide: RENTRISyncService,
+          useValue: jasmine.createSpyObj('RENTRISyncService', ['syncFIR', 'confermaLegame']),
+        },
+        MessageService,
+        ConfirmationService,
+        ExportService,
+      ],
+    })
+    const fixture = TestBed.createComponent(FirListComponent)
+    fixture.detectChanges()
+    return fixture.nativeElement as HTMLElement
+  }
+
+  const trasmetti = (el: HTMLElement) =>
+    el.querySelector(
+      '[data-testid="fir-rentri-trasmetti-FIR-2026-000001"] button'
+    ) as HTMLButtonElement
+
+  it('il badge «Cartaceo, continuità del GG/MM» c è solo con il periodo', () => {
+    const el = setup(
+      [
+        emesso({ id: 'a', continuita: { periodoId: 'p1', dal: '2026-12-09T08:30:00Z' } }),
+        emesso({ id: 'b', numeroProgressivo: 'FIR-2026-000002', continuita: null }),
+      ],
+      false
+    )
+    expect(
+      el.querySelector('[data-testid="fir-riga-a"] [data-testid="fir-continuita-badge"]')
+        ?.textContent
+    ).toContain('Cartaceo, continuità del 09/12')
+    expect(
+      el.querySelector('[data-testid="fir-riga-b"] [data-testid="fir-continuita-badge"]')
+    ).toBeNull()
+  })
+
+  it('continuità attiva: «Trasmetti a RENTRI» resta visibile ma disabilitato', () => {
+    const el = setup([emesso()], true)
+    expect(trasmetti(el)).not.toBeNull()
+    expect(trasmetti(el).disabled).toBeTrue()
+  })
+
+  it('FIR nato in continuità: «Trasmetti» disabilitato anche a continuità chiusa', () => {
+    const el = setup(
+      [emesso({ continuita: { periodoId: 'p1', dal: '2026-12-09T08:30:00Z' } })],
+      false
+    )
+    expect(trasmetti(el).disabled).toBeTrue()
+  })
+
+  it('fuori continuità e FIR normale: «Trasmetti» abilitato', () => {
+    const el = setup([emesso()], false)
+    expect(trasmetti(el).disabled).toBeFalse()
   })
 })
