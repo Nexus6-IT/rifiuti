@@ -124,6 +124,25 @@ describe('Rilevatore passivo su Redis reale', () => {
     expect(await redis.pttl(FinestraEsitiRedis.chiaveAziende('FORMULARI'))).toBeGreaterThan(0)
   })
 
+  it('stato: `precedente` opzionale, restituito se presente; assente (o non valido) non compare', async () => {
+    const dal = new Date(T0)
+    await store.scriviStato('FORMULARI', 'OPERATIVO', dal, 'IN_RIPRESA')
+    expect(await store.leggiStato('FORMULARI')).toEqual({
+      stato: 'OPERATIVO',
+      dal,
+      precedente: 'IN_RIPRESA',
+    })
+    // riscrittura senza precedente: il vecchio non resta attaccato
+    await store.scriviStato('FORMULARI', 'LENTO', dal)
+    expect(await store.leggiStato('FORMULARI')).toStrictEqual({ stato: 'LENTO', dal })
+    await redis.hset(FinestraEsitiRedis.chiaveStato('FORMULARI'), {
+      stato: 'OPERATIVO',
+      dal: dal.toISOString(),
+      precedente: 'BOH',
+    })
+    expect(await store.leggiStato('FORMULARI')).toStrictEqual({ stato: 'OPERATIVO', dal })
+  })
+
   it('stato: senza scrittura SCONOSCIUTO, poi scrivi/leggi, e valore corrotto -> SCONOSCIUTO', async () => {
     expect(await store.leggiStato('FORMULARI')).toEqual({ stato: 'SCONOSCIUTO', dal: null })
     const dal = new Date(T0)
