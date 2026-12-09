@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common'
-import { Cron, CronExpression } from '@nestjs/schedule'
+import { Cron } from '@nestjs/schedule'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
 import { ContinuitaAttivaService } from '../../application/rentri/continuita/continuita-attiva.service'
 import { CostruisciElencoUseCase } from '../../application/rentri/continuita/riallineamento/costruisci-elenco.use-case'
@@ -11,6 +11,7 @@ import { leggiSoglie } from '../../domain/rentri/continuita/soglie'
 import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
 import { limitaPerQuota, pausaPerServizio } from '../rentri/disponibilita/pausa-per-servizio'
 import type { EsitoGiroRentri } from './esito-giro-rentri'
+import { cronRiallineamentoRentri } from './rentri-cron-collaudo'
 
 /** Servizi dell'ente che le voci automatiche usano. */
 const SERVIZI_RIALLINEAMENTO: readonly ServizioRentri[] = ['FORMULARI', 'DATI_REGISTRI']
@@ -47,9 +48,13 @@ export class RentriRiallineamentoJob {
     @Optional() private readonly disponibilita?: DisponibilitaRentriService
   ) {}
 
-  @Cron(CronExpression.EVERY_5_MINUTES)
+  @Cron(cronRiallineamentoRentri(process.env.RENTRI_RIALLINEAMENTO_CRON))
   async eseguiRiallineamento(): Promise<void> {
-    await this.giro()
+    try {
+      await this.giro()
+    } catch (error: unknown) {
+      segnalaErroreJob('eseguiRiallineamento', error)
+    }
   }
 
   /** Un giro; separato dal `@Cron` per i test e per un rilancio. */
