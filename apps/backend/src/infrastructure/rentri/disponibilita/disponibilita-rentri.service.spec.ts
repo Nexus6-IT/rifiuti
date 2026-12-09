@@ -115,4 +115,40 @@ describe('DisponibilitaRentriService', () => {
     }
     expect(Logger.prototype.warn).toHaveBeenCalledTimes(1)
   })
+
+  it('Redis muto: leggiStato risponde SCONOSCIUTO entro il timeout; finestra e scriviStato falliscono esplicitamente', async () => {
+    const redis = redisFinto()
+    const mai = () => new Promise<never>(() => undefined)
+    redis.client.hgetall = mai
+    redis.client.hset = mai
+    const catena = redis.client.multi() as unknown as { exec: () => Promise<unknown> }
+    catena.exec = mai
+    const service = new DisponibilitaRentriService(
+      { createClient: () => redis.client } as unknown as RedisConfig,
+      { rentriApiErrors: { inc: jest.fn() } } as unknown as MetricsService
+    )
+    await service.onModuleInit()
+    const t0 = Date.now()
+    await expect(service.leggiStato('FORMULARI')).resolves.toEqual({
+      stato: 'SCONOSCIUTO',
+      dal: null,
+    })
+    await expect(service.finestra('FORMULARI')).rejects.toThrow(/non ha risposto/)
+    await expect(service.scriviStato('FORMULARI', 'OPERATIVO', new Date())).rejects.toThrow(
+      /non ha risposto/
+    )
+    await expect(
+      service.osserva({ servizio: 'FORMULARI', tenantId: 't', esito: 503, durataMs: 1 })
+    ).resolves.toBeUndefined()
+    expect(Date.now() - t0).toBeLessThan(3000)
+  })
+
+  it('tenant vuoto e piattaforma: esito in finestra ma non nelle aziende distinte', async () => {
+    const { service, redis } = await crea()
+    for (const tenantId of ['', 'piattaforma', 't1']) {
+      await service.osserva({ servizio: 'FORMULARI', tenantId, esito: 503, durataMs: 1 })
+    }
+    expect(redis.comandi.filter(c => c === 'zadd:rentri:disp:{FORMULARI}:esiti')).toHaveLength(3)
+    expect(redis.comandi.filter(c => c === 'zadd:rentri:disp:{FORMULARI}:az')).toHaveLength(1)
+  })
 })

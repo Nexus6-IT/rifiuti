@@ -32,6 +32,11 @@ export interface EsitoDaRegistrare {
   classe: ClasseEsito
   /** Istante in ms. */
   ora: number
+  /**
+   * Se `false` l'esito entra nella finestra ma NON nell'insieme delle aziende
+   * distinte (tenant vuoto o `piattaforma`: non sono aziende). Default `true`.
+   */
+  contaAzienda?: boolean
 }
 
 export interface StatoCorrente {
@@ -68,7 +73,7 @@ export class FinestraEsitiRedis {
       .zremrangebyrank(kEsiti, 0, -(MAX_ESITI_PER_SERVIZIO + 1))
       .pexpire(kEsiti, ttlMs)
 
-    if (e.classe === 'INDISPONIBILE') {
+    if (e.classe === 'INDISPONIBILE' && e.contaAzienda !== false) {
       const kAz = FinestraEsitiRedis.chiaveAziende(e.servizio)
       pipe
         .zadd(kAz, e.ora, e.tenantId)

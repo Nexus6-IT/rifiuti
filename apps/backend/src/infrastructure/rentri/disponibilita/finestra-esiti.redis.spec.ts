@@ -76,6 +76,20 @@ describe('Rilevatore passivo su Redis reale', () => {
     expect(f.aziendeConIndisponibili).toBe(2)
   })
 
+  it('pilota con e senza contesto: tenant vuoto e piattaforma non gonfiano le aziende', async () => {
+    const svc = new DisponibilitaRentriService(
+      { createClient: () => redis } as unknown as RedisConfig,
+      { rentriApiErrors: { inc: jest.fn() } } as unknown as MetricsService
+    )
+    await svc.onModuleInit()
+    for (const tenantId of ['pilota', '', 'piattaforma', 'pilota']) {
+      await svc.osserva({ servizio: 'FORMULARI', tenantId, esito: 503, durataMs: 1 })
+    }
+    const f = await svc.finestra('FORMULARI')
+    expect(f.indisponibili).toBe(4)
+    expect(f.aziendeConIndisponibili).toBe(1)
+  })
+
   it('la finestra scade: esiti piu vecchi di finestraS non contano', async () => {
     await store.registra(
       { servizio: 'FORMULARI', tenantId: 'a', classe: 'INDISPONIBILE', ora: T0 },

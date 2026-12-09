@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import type { Redis, Cluster } from 'ioredis'
 import { RedisConfig } from '../../cache/redis.config'
 import { MetricsService } from '../../../core/metrics/metrics.service'
@@ -8,6 +8,31 @@ import { leggiSoglie } from '../../../domain/rentri/continuita/soglie'
 import type { FinestraEsiti } from '../../../domain/rentri/continuita/valuta-stato-ente'
 import { FinestraEsitiRedis, type StatoCorrente } from './finestra-esiti.redis'
 import type { OsservatoreEsiti, OsservazioneEsito } from './osserva-esito-rentri'
+
+/**
+ * Tetto di attesa di ogni lettura/scrittura Redis del rilevatore. Il client di `RedisConfig`
+ * ha offline queue e nessun `commandTimeout`: con Redis muto un comando resterebbe in attesa
+ * 15 s o piu'. K7/K8b leggono lo stato a ogni giro: meglio una risposta conservativa subito.
+ */
+export const REDIS_TIMEOUT_MS = 500
+
+/** Tenant che non sono aziende: non contano nell'insieme delle aziende distinte (§3.3). */
+const TENANT_NON_AZIENDA = new Set(['', 'piattaforma'])
+
+class TimeoutRedisError extends Error {
+  constructor(operazione: string) {
+    super(`Redis non ha risposto entro ${REDIS_TIMEOUT_MS} ms (${operazione})`)
+    this.name = 'TimeoutRedisError'
+  }
+}
+
+function conTimeout<T>(promessa: Promise<T>, operazione: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const scadenza = new Promise<never>((_, rifiuta) => {
+    timer = setTimeout(() => rifiuta(new TimeoutRedisError(operazione)), REDIS_TIMEOUT_MS)
+  })
+  return Promise.race([promessa, scadenza]).finally(() => clearTimeout(timer))
+}
 
 /** Al massimo un log di errore Redis ogni tanto: con Redis giu' ogni chiamata all'ente fallirebbe l'osservazione. */
 const INTERVALLO_LOG_ERRORE_MS = 60_000
@@ -27,9 +52,10 @@ const INTERVALLO_LOG_ERRORE_MS = 60_000
  *   non mette in pausa nulla.
  */
 @Injectable()
-export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleInit {
+export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DisponibilitaRentriService.name)
   private store!: FinestraEsitiRedis
+  private client?: Redis | Cluster
   private ultimoLogErroreMs = 0
   private readonly avvisiGiaVisti = new Set<string>()
 
@@ -43,7 +69,12 @@ export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleIni
     redis.on('error', errore => {
       this.registraErrore('connessione Redis', errore)
     })
+    this.client = redis
     this.store = new FinestraEsitiRedis(redis)
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.client?.quit().catch(() => undefined)
   }
 
   /** Soglie lette a ogni uso; un valore non valido avvisa una volta sola per messaggio. */
@@ -65,14 +96,18 @@ export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleIni
       )
       // 401/403/423: problema dell'azienda, non dice nulla sull'ente (Q4).
       if (classe === 'PROBLEMA_AZIENDA') return
-      await this.store.registra(
-        {
-          servizio: osservazione.servizio,
-          tenantId: osservazione.tenantId,
-          classe,
-          ora: Date.now(),
-        },
-        soglie.finestraS
+      await conTimeout(
+        this.store.registra(
+          {
+            servizio: osservazione.servizio,
+            tenantId: osservazione.tenantId,
+            classe,
+            ora: Date.now(),
+            contaAzienda: !TENANT_NON_AZIENDA.has(osservazione.tenantId),
+          },
+          soglie.finestraS
+        ),
+        'osservazione'
       )
     } catch (errore) {
       this.registraErrore(`osservazione ${osservazione.servizio}`, errore)
@@ -81,13 +116,16 @@ export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleIni
 
   /** Conteggi della finestra scorrevole del servizio (per K5). Propaga gli errori di Redis. */
   async finestra(servizio: ServizioRentri, ora: Date = new Date()): Promise<FinestraEsiti> {
-    return this.store.leggi(servizio, ora.getTime(), this.soglie().finestraS)
+    return conTimeout(
+      this.store.leggi(servizio, ora.getTime(), this.soglie().finestraS),
+      `finestra ${servizio}`
+    )
   }
 
   /** Ultimo stato scritto (da K5). Mai scritto, illeggibile o Redis giu': `SCONOSCIUTO`. */
   async leggiStato(servizio: ServizioRentri): Promise<StatoCorrente> {
     try {
-      return await this.store.leggiStato(servizio)
+      return await conTimeout(this.store.leggiStato(servizio), `lettura stato ${servizio}`)
     } catch (errore) {
       this.registraErrore(`lettura stato ${servizio}`, errore)
       return { stato: 'SCONOSCIUTO', dal: null }
@@ -96,7 +134,7 @@ export class DisponibilitaRentriService implements OsservatoreEsiti, OnModuleIni
 
   /** Scrive lo stato corrente del servizio. Solo K5. Propaga gli errori di Redis. */
   async scriviStato(servizio: ServizioRentri, stato: StatoEnte, da: Date): Promise<void> {
-    await this.store.scriviStato(servizio, stato, da)
+    await conTimeout(this.store.scriviStato(servizio, stato, da), `scrittura stato ${servizio}`)
   }
 
   private registraErrore(contesto: string, errore: unknown): void {
