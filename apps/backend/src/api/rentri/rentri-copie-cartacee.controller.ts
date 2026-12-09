@@ -52,6 +52,7 @@ import {
 } from '../../application/rentri/copie-cartacee-rentri.port'
 import { CopiaCartaceaInterceptor } from './copia-cartacea-upload'
 import { CaricaCopiaCartaceaDto, DecidiCopiaCartaceaDto } from './dto/copie-cartacee-rentri.dto'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` delle copie cartacee che l'interfaccia deve poter distinguere come CONFLITTO (409): il messaggio e' gia'
@@ -171,6 +172,7 @@ export class RentriCopieCartaceeController {
 
   /** «Controlla le copie»: rilegge dall'ente le copie rese disponibili all'azienda e aggiorna il registro. */
   @Post('aggiorna')
+  @BloccatoInContinuita()
   @ApiOperation({ summary: "Rilegge dall'ente le copie cartacee ricevute" })
   @ApiResponse({ status: 201, description: 'Copie aggiornate' })
   async aggiorna(
@@ -196,6 +198,7 @@ export class RentriCopieCartaceeController {
 
   /** «Carica la copia cartacea»: il trasportatore invia la scansione (multipart: file `copia` + campo `dati`). */
   @Post()
+  @BloccatoInContinuita()
   @UseInterceptors(CopiaCartaceaInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -257,6 +260,7 @@ export class RentriCopieCartaceeController {
 
   /** Conferma (predefinito) o respinge una copia ricevuta. Sempre un gesto dell'utente. */
   @Post(':id/conferma')
+  @BloccatoInContinuita()
   @ApiOperation({ summary: 'Conferma o respinge una copia cartacea ricevuta' })
   @ApiResponse({ status: 201, description: 'Decisione registrata (giaDecisa se lo era già)' })
   @ApiResponse({ status: 404, description: 'Copia non trovata' })

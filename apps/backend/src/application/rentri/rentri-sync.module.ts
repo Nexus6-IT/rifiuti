@@ -33,6 +33,8 @@ import { CREA_FIR_DA_FORMULARIO_RENTRI_PORT } from './crea-fir-da-formulario-ren
 import { CreaFIRDaDettaglioRENTRIUseCase } from './crea-fir-da-dettaglio-rentri.use-case'
 import { RiconciliaStatoRentriUseCase } from './riconcilia-stato-rentri.use-case'
 import { ModuliAttiviModule } from '../admin/moduli-attivi.module'
+import { ContinuitaRentriModule } from './continuita/continuita-rentri.module'
+import { ContinuitaAttivaService } from './continuita/continuita-attiva.service'
 import { RentriRiconciliazioneJob } from '../../infrastructure/jobs/rentri-riconciliazione.job'
 import { RentriCertificatoScadenzaJob } from '../../infrastructure/jobs/rentri-certificato-scadenza.job'
 import { GetAzioniDisponibiliUseCase } from './get-azioni-disponibili.use-case'
@@ -274,6 +276,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     // FIR in viaggio P7: il trasbordo parziale emette il FIR figlio (firma del produttore, scorta, trasmissione).
     // `SignaturesModule` non importa questo modulo: nessun ciclo (a differenza di `FirModule`, che lo importa).
     SignaturesModule,
+    // Continuita' RENTRI (K6): l'emissione e la trasmissione leggono se l'azienda e' in continuita'.
+    ContinuitaRentriModule,
   ],
   controllers: [
     RENTRISyncController,
@@ -727,7 +731,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         firRepo: FIRPrismaRepository,
         logger: LoggerService,
         moduli: ModuliAttiviService,
-        trasbordi: ITrasbordoParzialeRepository
+        trasbordi: ITrasbordoParzialeRepository,
+        continuita: ContinuitaAttivaService
       ) =>
         new TrasmettiFIRSecondoModalitaUseCase(
           modalitaLegameService,
@@ -736,7 +741,9 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           logger,
           moduli,
           // P7: il figlio di un trasbordo parziale non si trasmette da solo all'emissione.
-          trasbordi
+          trasbordi,
+          // K6: con la continuita' accesa niente parte verso l'ente.
+          continuita
         ),
       inject: [
         RentriModalitaLegameService,
@@ -745,6 +752,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         LoggerService,
         ModuliAttiviService,
         ITrasbordoParzialeRepository,
+        ContinuitaAttivaService,
       ],
     },
     {
