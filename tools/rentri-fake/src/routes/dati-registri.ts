@@ -11,6 +11,7 @@ import {
   type MessaggioFirmaRegistro,
 } from '../dominio/verifica-firma-registro'
 import { validaElencoMovimenti, validaRichiestaValidaRegistro } from '../dominio/movimento'
+import { Archivio } from '../stato/archivio'
 import { Registri, MovimentoRegistrato, EsitoMessaggio } from '../stato/registri'
 
 const AUDIENCE = process.env.RENTRI_AUDIENCE ?? 'rentrigov.demo.api'
@@ -149,8 +150,14 @@ interface QueryElencoMovimenti {
  *   davvero la firma XMLDSig enveloped e il `Ref[0]` della catena
  *   (`dominio/verifica-firma-registro.ts`) e aggiunge i messaggi all'esito.
  */
-export function registraRotteDatiRegistri(app: FastifyInstance): void {
+export function registraRotteDatiRegistri(app: FastifyInstance, archivio: Archivio): void {
   const registri = new Registri()
+
+  // GET /status bare: stato impostabile dal canale di controllo (default `Ok`); Bearer richiesto come sugli altri percorsi (403 se rifiutato).
+  app.get(`${PREFISSO}/status`, async (richiesta, risposta) => {
+    if (!(await autentica(richiesta, risposta)).ok) return
+    return archivio.statoApi('dati-registri')
+  })
 
   // --- Canale di controllo (v. commento di testata) -----------------------
 

@@ -40,14 +40,15 @@ describe('/count e /status non sono piu mascherati dal segmento generico', () =>
     await app.close()
   })
 
-  it('GET /status risponde 501 riconoscibile, non 404 "Formulario non trovato"', async () => {
+  it('GET /status risponde 200 (K1), non 404 "Formulario non trovato"', async () => {
     const app = creaApp()
     const risposta = await app.inject({
       method: 'GET',
       url: '/formulari/v1.0/status',
+      headers: { authorization: `Bearer ${await tokenValido()}` },
     })
 
-    expect(risposta.statusCode).toBe(501)
+    expect(risposta.statusCode).toBe(200)
     const corpo = risposta.json()
     expect(corpo.title).not.toBe('Formulario non trovato')
 

@@ -137,12 +137,11 @@ export function registraRotteCodifiche(app: FastifyInstance, archivio: Archivio)
     }
   )
 
-  // /status: il contratto non documenta 403 su questo path — a differenza
-  // di formulari.yaml, qui non c'è alcuna dichiarazione di sicurezza per
-  // /status che lo escluda dallo schema globale, ma nemmeno un 403 elencato
-  // tra le risposte: la fake lo serve senza richiedere autenticazione,
-  // simmetrico a quanto già fatto per /formulari/v1.0/status.
-  app.get(`${PREFISSO}/status`, async () => {
-    return { status: 'Ok', warnings: [], planned_notices: [] }
+  // /status: il contratto non documenta 403 su questo path, ma nemmeno lo
+  // esclude dalla sicurezza globale (nessun `security: []`): la fake richiede
+  // il Bearer come sugli altri percorsi (credenziale rifiutata = 403).
+  app.get(`${PREFISSO}/status`, async (richiesta, risposta) => {
+    if (!(await autentica(richiesta, risposta, archivio))) return
+    return archivio.statoApi('codifiche')
   })
 }
