@@ -569,12 +569,23 @@ export class PreparaPacchettiService {
 
     if (daInserire.length === 0) return esito
     // Prima di inserire una versione che sostituisce un VERSATO/CONSERVATO, quel pacchetto esce dall'unico «vivo».
-    await this.marcaSostituiti(
+    // La marcatura e' atomica con l'inserimento (stessa transazione) e rilegge lo stato sotto lock: se nel frattempo il
+    // predecessore non e' piu' VERSATO/CONSERVATO (per esempio la riconciliazione lo ha rifiutato) o e' gia' marcato,
+    // la versione nuova NON si inserisce (nessuna v2 senza evento SOSTITUITO e senza avviso): ci pensa il giro dopo.
+    const marcati = await this.marcaSostituiti(
       tx,
       tenantId,
       daInserire.flatMap(p => (p.sostituisceVersato && p.sostituisceId ? [p] : [])),
       adesso
     )
+    for (let i = daInserire.length - 1; i >= 0; i--) {
+      const p = daInserire[i]
+      if (p.sostituisceVersato && p.sostituisceId && !marcati.has(p.sostituisceId)) {
+        conta(esito.saltati, 'GIA_PREPARATO')
+        daInserire.splice(i, 1)
+      }
+    }
+    if (daInserire.length === 0) return esito
     const inseriti = await inserisciPacchetti(tx, tenantId, config, daInserire, opzioni.creatoDa)
     for (const p of daInserire) {
       if (!inseriti.has(p.id)) {
@@ -599,23 +610,26 @@ export class PreparaPacchettiService {
     tenantId: string,
     sostituzioni: readonly PacchettoDaInserire[],
     ora: Date
-  ): Promise<void> {
-    if (sostituzioni.length === 0) return
+  ): Promise<Set<string>> {
+    if (sostituzioni.length === 0) return new Set()
     const righe = JSON.stringify(
       sostituzioni.map(p => ({ id: p.sostituisceId, versione: p.versione }))
     )
-    await tx.$executeRaw`
+    const marcati = await tx.$queryRaw<{ id: string }[]>`
       WITH marcati AS (
         UPDATE pacchetti_conservazione p
         SET sostituito_il = ${ora}::timestamptz, versione_riga = p.versione_riga + 1, updated_at = ${ora}::timestamptz
         FROM jsonb_to_recordset(${righe}::jsonb) AS x(id uuid, versione int)
         WHERE p.id = x.id AND p.tenant_id = ${tenantId}::uuid
           AND p.stato IN ('VERSATO', 'CONSERVATO') AND p.sostituito_il IS NULL
-        RETURNING p.id, x.versione)
-      INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, codice, messaggio)
-      SELECT ${tenantId}::uuid, id, 'SOSTITUITO', 'SDI_DEFINITIVO',
-             'La fattura e passata dallo SDI: sostituito dalla versione ' || versione || ' con canale SDI e notifiche'
-      FROM marcati`
+        RETURNING p.id, x.versione),
+      eventi AS (
+        INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, codice, messaggio)
+        SELECT ${tenantId}::uuid, id, 'SOSTITUITO', 'SDI_DEFINITIVO',
+               'La fattura e passata dallo SDI: sostituito dalla versione ' || versione || ' con canale SDI e notifiche'
+        FROM marcati)
+      SELECT id::text AS id FROM marcati`
+    return new Set(marcati.map(r => r.id))
   }
 
   private async leggiEsistenti(

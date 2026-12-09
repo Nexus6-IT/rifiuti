@@ -170,6 +170,13 @@ describe('G10: fattura emessa a mano e poi inviata allo SDI — Postgres reale',
     return t.id
   }
 
+  const chiaveDi = async (id: string) =>
+    (
+      await owner.$queryRawUnsafe<{ c: string }[]>(
+        `SELECT chiave_naturale AS c FROM pacchetti_conservazione WHERE id = $1::uuid`,
+        id
+      )
+    )[0].c
   const preparaOra = (az: Az) => prepara.preparaAzienda(az.tenantId)
   const riconcilio = (az: Az) => riconcilia.giroAzienda(az.tenantId, T0)
 
@@ -393,7 +400,7 @@ describe('G10: fattura emessa a mano e poi inviata allo SDI — Postgres reale',
       expect((await preparaOra(az)).creati).toBe(0)
     })
 
-    it('il predecessore VERSATO e sostituito puo` ancora andare a CONSERVATO o RIFIUTATO (la riconciliazione lo segue)', async () => {
+    it('il predecessore VERSATO e sostituito puo` ancora andare a CONSERVATO', async () => {
       const { az, f, v1 } = await esternoA('VERSATO')
       await inviaAlloSdi(az, f.documentoId, 'ACCETTATA', [{ tipo: 'NE', testo: '<NE/>' }])
       await preparaOra(az)
@@ -405,6 +412,103 @@ describe('G10: fattura emessa a mano e poi inviata allo SDI — Postgres reale',
         sha(rapporto)
       )
       expect((await pacchetti(az))[0]).toMatchObject({ stato: 'CONSERVATO' })
+    })
+  })
+
+  describe('round 2: predecessore sostituito, avviso senza pacchetto, race della marcatura', () => {
+    it('predecessore sostituito e poi RIFIUTATO, tipo FATTURA disattivato: il giro non fallisce e il RIFIUTATO resta com e` (storia intatta)', async () => {
+      const { az, f, v1 } = await esternoA('VERSATO')
+      await inviaAlloSdi(az, f.documentoId, 'ACCETTATA', [{ tipo: 'NE', testo: '<NE/>' }])
+      await preparaOra(az)
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'RIFIUTATO', ultimo_errore_codice = 'X', updated_at = now() WHERE id = $1::uuid`,
+        v1.id
+      )
+      await owner.$executeRawUnsafe(
+        `UPDATE configurazioni_conservazione SET tipi_attivi = '{REGISTRO}' WHERE tenant_id = $1::uuid`,
+        az.tenantId
+      )
+      const esito = await riconcilio(az)
+      expect(esito.errori).toBe(0)
+      const [vecchio, nuovo] = await pacchetti(az)
+      expect(vecchio).toMatchObject({ id: v1.id, stato: 'RIFIUTATO' })
+      expect(vecchio.sostituito_il).toBeInstanceOf(Date)
+      expect(nuovo).toMatchObject({ versione: 2, stato: 'DA_VERSARE' })
+    })
+
+    it('un passo di annullo che fallisce non ferma il giro (errori contati, il resto prosegue)', async () => {
+      const { az } = await esternoA('DA_VERSARE')
+      const spia = jest
+        .spyOn(
+          riconcilia as unknown as { annullaTipiDisattivati: () => Promise<number> },
+          'annullaTipiDisattivati'
+        )
+        .mockRejectedValueOnce(new Error('guasto di prova'))
+      const esito = await riconcilio(az)
+      spia.mockRestore()
+      expect(esito.errori).toBe(1)
+    })
+
+    it('SDI scartato o mai definitivo: dopo 30 giorni UN avviso per ADMIN senza dati, una volta sola; chiuso quando la fattura torna in conservazione', async () => {
+      const { az, f } = await esternoA('DA_VERSARE')
+      await inviaAlloSdi(az, f.documentoId, 'SCARTATA')
+      await riconcilio(az)
+      expect((await pacchetti(az))[0]).toMatchObject({
+        stato: 'ANNULLATO',
+        motivo: 'SORGENTE_SUPERATA',
+      })
+
+      const presto = new Date(Date.now() + 29 * 86_400_000)
+      expect(await avvisi.giroAzienda(az.tenantId, presto)).toMatchObject({ avvisiPacchetto: 0 })
+
+      const tardi = new Date(Date.now() + 31 * 86_400_000)
+      expect(await avvisi.giroAzienda(az.tenantId, tardi)).toMatchObject({ avvisiPacchetto: 1 })
+      const vive = () =>
+        owner.notification.findMany({
+          where: { tenantId: az.tenantId, relatedEntityType: 'ConservazioneFatturaSenzaPacchetto' },
+        })
+      const prime = await vive()
+      expect(prime).toHaveLength(2)
+      expect(prime[0]).toMatchObject({ severity: 'WARNING' })
+      expect(prime[0].message).toMatch(/^1 fattur/)
+      expect(prime[0].message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}|FATTURA:documento/)
+      // Una volta sola: il giro dopo non riavvisa e resta una notifica viva per ADMIN.
+      expect(await avvisi.giroAzienda(az.tenantId, tardi)).toMatchObject({ avvisiPacchetto: 0 })
+      expect(await vive()).toHaveLength(2)
+
+      // La fattura torna in conservazione: un nuovo invio con esito definitivo e la preparazione ne fa il pacchetto SDI.
+      await inviaAlloSdi(az, f.documentoId, 'ACCETTATA', [{ tipo: 'NE', testo: '<NE/>' }])
+      expect((await preparaOra(az)).creati).toBe(1)
+      await avvisi.giroAzienda(az.tenantId, tardi)
+      expect(await vive()).toHaveLength(0)
+    })
+
+    it('race: il predecessore passa a RIFIUTATO fra la lettura e la marcatura: nessuna versione 2 orfana', async () => {
+      const { az, f, v1 } = await esternoA('VERSATO')
+      await inviaAlloSdi(az, f.documentoId, 'ACCETTATA', [{ tipo: 'NE', testo: '<NE/>' }])
+      // La preparazione ha letto «VERSATO»; nel frattempo la riconciliazione lo porta a RIFIUTATO.
+      await owner.$executeRawUnsafe(
+        `UPDATE pacchetti_conservazione SET stato = 'RIFIUTATO', ultimo_errore_codice = 'X', updated_at = now() WHERE id = $1::uuid`,
+        v1.id
+      )
+      const spia = jest
+        .spyOn(
+          prepara as unknown as { leggiEsistenti: () => Promise<Map<string, unknown[]>> },
+          'leggiEsistenti'
+        )
+        .mockImplementation(async () => {
+          const chiave = (await pacchetti(az))[0].id
+          return new Map([
+            [
+              await chiaveDi(chiave),
+              [{ id: v1.id, versione: 1, stato: 'VERSATO', canale: 'ESTERNO' }],
+            ],
+          ])
+        })
+      const r = await preparaOra(az)
+      spia.mockRestore()
+      expect(r.creati).toBe(0)
+      expect(await pacchetti(az)).toHaveLength(1)
     })
   })
 

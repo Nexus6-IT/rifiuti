@@ -23,10 +23,19 @@
 -- (gli eventi restano di solo inserimento). Il pacchetto sostituito non cambia altro: resta CONSERVATO, con il suo
 -- rapporto, e la riconciliazione continua a seguirlo se e' ancora VERSATO.
 --
--- Rollback (a mano, solo se nessun pacchetto e' stato sostituito: la marcatura e le versioni SDI sono prova di
--- cio' che e' stato consegnato e non si cancellano):
+-- Il CHECK `sostituito_check` NON ammette ANNULLATO: un pacchetto sostituito resta com'e' (VERSATO, CONSERVATO o
+-- RIFIUTATO dal conservatore) per tutta la vita, perche' e' la storia di cio' che e' stato consegnato. Le passate
+-- automatiche della riconciliazione saltano i pacchetti che hanno una versione successiva.
+--
+-- Rollback (a mano, in UNA transazione e solo se nessun pacchetto e' stato sostituito: la marcatura e le versioni SDI sono
+-- prova di cio' che e' stato consegnato e non si cancellano). Va rimesso anche il codice precedente (quello nuovo legge la
+-- colonna). Le funzioni si ricreano PRIMA di togliere la colonna, altrimenti ogni UPDATE su `pacchetti_conservazione`
+-- fallisce con `record "new" has no field "sostituito_il"`:
 --   SELECT count(*) FROM pacchetti_conservazione WHERE sostituito_il IS NOT NULL;                -- deve dare 0
 --   SELECT count(*) FROM eventi_pacchetto_conservazione WHERE tipo = 'SOSTITUITO';               -- deve dare 0
+--   BEGIN;
+--   CREATE OR REPLACE FUNCTION pacchetti_conservazione_transizione() ...   -- corpo di 20261209100000
+--   CREATE OR REPLACE FUNCTION pacchetti_conservazione_sostituzione() ...  -- corpo di 20261208100000 (sezione 5a)
 --   DROP INDEX "pacchetti_conservazione_chiave_viva_key";
 --   CREATE UNIQUE INDEX "pacchetti_conservazione_chiave_viva_key"
 --     ON "pacchetti_conservazione"("tenant_id", "ambiente", "chiave_naturale")
@@ -38,9 +47,8 @@
 --     CHECK ("tipo" IN ('CREATO', 'PRENOTATO', 'VERSATO', 'TRANSITORIO', 'INCERTO', 'TROVATO', 'NON_TROVATO',
 --       'RIFIUTATO', 'ERRORE', 'RAPPORTO_RICEVUTO', 'RAPPORTO_NON_CORRISPONDENTE', 'SORGENTE_ALTERATA',
 --       'RIPROVATO', 'NOTIFICATO', 'ANNULLATO', 'XFIR_RISCARICATO'));
---   poi rieseguire `CREATE OR REPLACE FUNCTION pacchetti_conservazione_transizione()` e
---   `pacchetti_conservazione_sostituzione()` con i corpi di 20261209100000 e 20261208100000 (sezione 5a);
 --   DELETE FROM _prisma_migrations WHERE migration_name = '20261211100000_conservazione_fattura_sostituita';
+--   COMMIT;
 
 SET LOCAL lock_timeout = '5s';
 

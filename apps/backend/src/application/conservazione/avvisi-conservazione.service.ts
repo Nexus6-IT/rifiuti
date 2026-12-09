@@ -12,6 +12,11 @@
 //      «emessa a mano» (canale ESTERNO, VERSATA o CONSERVATA) e poi passata dallo SDI: la versione con canale SDI
 //      sostituisce la precedente e l'ADMIN lo sa. Una sola volta per pacchetto (evento `NOTIFICATO`), indipendente
 //      dall'esito della versione nuova, che puo' dare i suoi avvisi con gli altri motivi;
+//      Decisione (G10): dopo la sostituzione il pacchetto ESTERNO sostituito ha una versione successiva e non genera piu' gli
+//      avvisi per pacchetto (RIFIUTATO, rapporto non corrispondente, VERSATO senza rapporto): il capitolo e' chiuso e la
+//      versione corrente e' quella SDI, che li da' da se'. L'avviso `FATTURA_SOSTITUITA_DA_SDI` rimanda alla cronologia
+//      del pacchetto sostituito, che resta consultabile (e con il suo rapporto) nel dettaglio. Quinto avviso, aggregato per
+//      azienda: `FATTURA_SENZA_PACCHETTO` (una notifica viva, soglia `SOGLIA_FATTURA_SENZA_PACCHETTO_GIORNI`).
 //   3. documenti ESCLUSI dalla preparazione (`METADATO_MANCANTE`, `FIR_SENZA_XFIR`, `CLASSE_NON_CONFIGURATA`), che
 //      altrimenti restano solo nel risultato di un giro di preparazione.
 //
@@ -61,6 +66,14 @@ export const SOGLIA_INCERTO_MS = 3_600_000
 export const SOGLIA_SENZA_RAPPORTO_MS = 48 * 3_600_000
 /** Preavviso della scadenza del versamento del registro. */
 export const PREAVVISO_SCADENZA_GIORNI = 30
+/**
+ * Una fattura il cui pacchetto «emessa a mano» e' stato annullato perche' e' passata dallo SDI (G10) e che dopo cosi'
+ * tanti giorni non ha ancora un pacchetto nuovo (SDI scartato o mai definitivo) va guardata da una persona. Trenta giorni:
+ * per la PA l'esito del committente puo' arrivare fino a 15 giorni dopo la consegna e poi serve la decorrenza dei termini,
+ * quindi una soglia piu' bassa avviserebbe fatture ancora in corso; resta comunque ben dentro la scadenza di versamento
+ * (circa tre mesi dopo il termine della dichiarazione).
+ */
+export const SOGLIA_FATTURA_SENZA_PACCHETTO_GIORNI = 30
 const LIMITE_PER_GIRO = 100
 const GIORNO_MS = 86_400_000
 /** Un FIR finale senza xFIR conta come buco solo dopo questo tempo (il download dell'xFIR e' asincrono). */
@@ -339,7 +352,78 @@ export class AvvisiConservazioneService {
         actionUrl: `${URL_LISTA}/${p.id}`,
       })
     }
-    return righe.length + (await this.avvisiFatturaSostituita(tx, tenantId, ambiente, admin))
+    return (
+      righe.length +
+      (await this.avvisiFatturaSostituita(tx, tenantId, ambiente, admin)) +
+      (await this.avvisoFattureSenzaPacchetto(tx, tenantId, ambiente, admin, ora))
+    )
+  }
+
+  /**
+   * G10: fatture il cui ultimo pacchetto e' un ESTERNO annullato per `SORGENTE_SUPERATA` (la fattura e' passata dallo SDI)
+   * senza versione successiva da oltre `SOGLIA_FATTURA_SENZA_PACCHETTO_GIORNI`: la fattura non e' piu' in conservazione.
+   * UNA sola notifica viva per ADMIN, col conteggio e senza dati (niente numeri, nomi o chiavi). Un pacchetto si segnala
+   * una volta sola (evento `NOTIFICATO`, persistente); l'avviso vivo si sostituisce quando ne compare uno nuovo, si
+   * aggiorna se il conteggio scende e si chiude a zero (le fatture tornate in conservazione).
+   */
+  private async avvisoFattureSenzaPacchetto(
+    tx: Tx,
+    tenantId: string,
+    ambiente: string,
+    admin: readonly string[],
+    ora: Date
+  ): Promise<number> {
+    const soglia = new Date(ora.getTime() - SOGLIA_FATTURA_SENZA_PACCHETTO_GIORNI * GIORNO_MS)
+    const aperte = await tx.$queryRaw<{ id: string; avvisato: boolean }[]>`
+      SELECT p.id::text AS id,
+             EXISTS (SELECT 1 FROM eventi_pacchetto_conservazione e
+                     WHERE e.tenant_id = p.tenant_id AND e.pacchetto_id = p.id
+                       AND e.tipo = 'NOTIFICATO' AND e.codice = 'FATTURA_SENZA_PACCHETTO') AS avvisato
+      FROM pacchetti_conservazione p
+      WHERE p.tenant_id = ${tenantId}::uuid AND p.ambiente = ${ambiente}
+        AND p.tipo_documento = 'FATTURA' AND p.stato = 'ANNULLATO' AND p.motivo_annullamento = 'SORGENTE_SUPERATA'
+        AND EXISTS (SELECT 1 FROM documenti_pacchetto_conservazione d
+                    WHERE d.tenant_id = p.tenant_id AND d.pacchetto_id = p.id
+                      AND d.sorgente_tabella = 'documenti_fattura' AND d.metadati ->> 'canale' = 'ESTERNO')
+        AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
+                        WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)
+        AND COALESCE((SELECT max(e.creato_il) FROM eventi_pacchetto_conservazione e
+                      WHERE e.tenant_id = p.tenant_id AND e.pacchetto_id = p.id AND e.tipo = 'ANNULLATO'),
+                     p.updated_at) < ${soglia}::timestamptz
+      ORDER BY p.created_at, p.id`
+    const viva = {
+      tenantId,
+      type: 'CONSERVAZIONE_VERSAMENTO_FALLITO' as const,
+      relatedEntityType: 'ConservazioneFatturaSenzaPacchetto',
+    }
+    const testo = (n: number) =>
+      `${n} ${n === 1 ? 'fattura conservata come «emessa a mano» è passata dallo SDI ma non ha' : 'fatture conservate come «emesse a mano» sono passate dallo SDI ma non hanno'} ancora un pacchetto di conservazione: l'esito dello SDI non è definitivo (scartata o in sospeso) da oltre ${SOGLIA_FATTURA_SENZA_PACCHETTO_GIORNI} giorni. Controlla le trasmissioni SDI: finché non hanno esito definitivo la fattura non è in conservazione.`
+    if (aperte.length === 0) {
+      await tx.notification.deleteMany({ where: viva })
+      return 0
+    }
+    const nuove = aperte.filter(a => !a.avvisato)
+    if (nuove.length === 0) {
+      await tx.notification.updateMany({ where: viva, data: { message: testo(aperte.length) } })
+      return 0
+    }
+    for (const n of nuove) {
+      await tx.$executeRaw`
+        INSERT INTO eventi_pacchetto_conservazione (tenant_id, pacchetto_id, tipo, codice)
+        VALUES (${tenantId}::uuid, ${n.id}::uuid, 'NOTIFICATO', 'FATTURA_SENZA_PACCHETTO')`
+    }
+    // Una sola notifica viva per ADMIN: la nuova sostituisce la vecchia.
+    await tx.notification.deleteMany({ where: viva })
+    await this.notifica(tx, tenantId, admin, {
+      type: 'CONSERVAZIONE_VERSAMENTO_FALLITO',
+      title: 'Conservazione: fatture passate dallo SDI senza pacchetto',
+      message: testo(aperte.length),
+      severity: 'WARNING',
+      relatedEntityId: null,
+      relatedEntityType: 'ConservazioneFatturaSenzaPacchetto',
+      actionUrl: URL_LISTA,
+    })
+    return nuove.length
   }
 
   /**

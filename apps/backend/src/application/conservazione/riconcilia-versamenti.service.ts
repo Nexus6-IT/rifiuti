@@ -182,17 +182,20 @@ export class RiconciliaVersamentiService {
     const quando = typeof ora === 'function' ? ora : () => ora
     const esito = vuoto()
 
+    // Ogni passo di annullo e' isolato: un guasto (o una riga che un vincolo rifiuta) non deve fermare la
+    // riconciliazione dei VERSATO e degli INCERTO dell'azienda, che si ripeterebbe a ogni giro (G10, review).
     esito.superati =
-      (await this.annullaSuperati(tenantId, quando())) +
-      (await this.annullaFattureEsternoSuperate(tenantId, quando()))
+      (await this.passoIsolato(esito, tenantId, 'annullaSuperati', () =>
+        this.annullaSuperati(tenantId, quando())
+      )) +
+      (await this.passoIsolato(esito, tenantId, 'annullaFattureEsternoSuperate', () =>
+        this.annullaFattureEsternoSuperate(tenantId, quando())
+      ))
 
     const config = await this.configurazione.leggiPerVersamento(tenantId)
     if (!config) return esito
-    esito.disattivati = await this.annullaTipiDisattivati(
-      tenantId,
-      config.contesto.ambiente,
-      config.tipiAttivi,
-      quando()
+    esito.disattivati = await this.passoIsolato(esito, tenantId, 'annullaTipiDisattivati', () =>
+      this.annullaTipiDisattivati(tenantId, config.contesto.ambiente, config.tipiAttivi, quando())
     )
     let conservatore: Conservatore
     try {
@@ -215,6 +218,24 @@ export class RiconciliaVersamentiService {
     await this.riconciliaVersati(tenantId, conservatore, corrente, credenziali, quando, esito)
     await this.riconciliaIncerti(tenantId, conservatore, corrente, credenziali, quando, esito)
     return esito
+  }
+
+  /** Esegue un passo di annullo; se fallisce conta un errore, lo registra (solo azienda e passo) e prosegue. */
+  private async passoIsolato(
+    esito: EsitoRiconciliazione,
+    tenantId: string,
+    nome: string,
+    passo: () => Promise<number>
+  ): Promise<number> {
+    try {
+      return await passo()
+    } catch (errore: unknown) {
+      esito.errori++
+      this.logger.error(
+        `Riconciliazione conservazione, passo ${nome} fallito per l'azienda ${tenantId}: ${errore instanceof Error ? errore.message : 'errore'}`
+      )
+      return 0
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -326,6 +347,10 @@ export class RiconciliaVersamentiService {
             WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('RIFIUTATO', 'ERRORE_VERSAMENTO') AND p.ambiente = ${ambiente}
               AND p.ultimo_errore_codice IS DISTINCT FROM 'SORGENTE_ALTERATA'
               AND NOT (p.tipo_documento::text = ANY(${[...tipiAttivi]}::text[]))
+              -- Un pacchetto che ha gia' una versione successiva (per esempio la fattura ESTERNO sostituita da quella SDI) e'
+              -- un capitolo chiuso: resta com'e' (il CHECK sostituito_check non ammette ANNULLATO su un marcato).
+              AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
+                              WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)
             ORDER BY p.created_at, p.id
             FOR UPDATE OF p SKIP LOCKED),
           annullati AS (
