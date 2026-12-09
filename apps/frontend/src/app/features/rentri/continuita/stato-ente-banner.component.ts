@@ -37,7 +37,9 @@ export function varianteBanner(
   stato: StatoEnteVista | null,
   continuita: StatoContinuita | null
 ): VarianteBanner | null {
-  if (!stato) return inContinuita(continuita) ? 'VIOLA' : null
+  // Una risposta senza `servizi` (proxy, versione diversa del backend) vale come stato non letto: il banner sta
+  // nel layout, e un errore qui fermerebbe il rendering di ogni pagina.
+  if (!stato || !Array.isArray(stato.servizi)) return inContinuita(continuita) ? 'VIOLA' : null
   const chiavi = stato.servizi.filter(s => SERVIZI_CHE_PROPONGONO.includes(s.servizio))
   if (inContinuita(continuita)) {
     const tornato = chiavi.length > 0 && chiavi.every(s => s.stato === 'OPERATIVO')
@@ -51,7 +53,7 @@ export function varianteBanner(
   ) {
     return 'GIALLO'
   }
-  if (stato.servizi.some(s => s.manutenzioni.length > 0)) return 'BLU'
+  if (stato.servizi.some(s => (s.manutenzioni ?? []).length > 0)) return 'BLU'
   return null
 }
 
@@ -304,7 +306,12 @@ export class StatoEnteBannerComponent implements OnInit {
 
   /** Letture indipendenti: se una fallisce resta l'ultimo dato noto (il banner non deve sparire per un errore di rete). */
   leggi(): void {
-    this.service.statoEnte().subscribe({ next: s => this.stato.set(s), error: () => undefined })
+    this.service.statoEnte().subscribe({
+      next: s => {
+        if (Array.isArray(s?.servizi)) this.stato.set(s)
+      },
+      error: () => undefined,
+    })
     this.service
       .continuita()
       .subscribe({ next: c => this.continuita.set(c), error: () => undefined })

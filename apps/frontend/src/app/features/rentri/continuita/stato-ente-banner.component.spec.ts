@@ -74,6 +74,14 @@ const nessuna: StatoContinuita = { periodoAperto: null, ultimiPeriodi: [] }
 const attiva: StatoContinuita = { periodoAperto: periodo(), ultimiPeriodi: [periodo()] }
 
 describe('varianteBanner', () => {
+  it('una risposta senza servizi vale come stato non letto (nessuna eccezione nel layout)', () => {
+    const malformato = { data: [], items: [], total: 0 } as unknown as Parameters<
+      typeof varianteBanner
+    >[0]
+    expect(() => varianteBanner(malformato, null)).not.toThrow()
+    expect(varianteBanner(malformato, null)).toBeNull()
+  })
+
   it('nessun banner con tutto operativo e nessuna manutenzione', () => {
     expect(varianteBanner(vista(), nessuna)).toBeNull()
   })

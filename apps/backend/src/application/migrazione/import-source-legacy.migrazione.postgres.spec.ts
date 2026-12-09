@@ -264,6 +264,8 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
         motivoBloccoInvio: 'Importato: invio bloccato',
         ...prov('firs'),
       },
+      // Solo l'id: le colonne aggiunte dopo questa migration (continuita_periodo_id) non esistono ancora.
+      select: { id: true },
     })
 
     // Prima della migration il valore nuovo e' rifiutato (il vincolo ammette solo il vecchio).
