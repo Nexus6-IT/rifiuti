@@ -50,7 +50,11 @@ export class RentriRiallineamentoJob {
 
   @Cron(cronRiallineamentoRentri(process.env.RENTRI_RIALLINEAMENTO_CRON))
   async eseguiRiallineamento(): Promise<void> {
-    await this.giro()
+    try {
+      await this.giro()
+    } catch (error: unknown) {
+      segnalaErroreJob('eseguiRiallineamento', error)
+    }
   }
 
   /** Un giro; separato dal `@Cron` per i test e per un rilancio. */

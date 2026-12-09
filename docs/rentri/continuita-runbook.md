@@ -120,6 +120,17 @@ Nessuno di questi punti blocca la fake; tutti vanno chiusi **prima** di accender
 
 Per accendere la sonda in un ambiente reale, dopo il demo e dopo i punti di §8: `RENTRI_SONDA_ENTE_ATTIVA=true` e `RENTRI_ENV_TENANT_ID` di un'azienda con credenziale propria; poi tarare le soglie sui tempi veri.
 
+## 9-bis. Rilascio della migration
+
+La migration `20261212100000_continuita_rentri` imposta `lock_timeout = '5s'` e aggiunge una colonna e due indici su tabelle esistenti (`firs`, `rentri_numeri_vidimati`). Se durante il deploy un'altra transazione tiene il lock oltre 5 secondi, la migration fallisce e Prisma la segna come «failed»: il backend non riparte con le migration pendenti.
+
+Cosa fare:
+1. Leggere l'errore nel log del job di deploy (`lock timeout` atteso).
+2. Verificare che nessuna parte della migration sia rimasta applicata (è in una sola transazione: non dovrebbe).
+3. Segnarla come annullata con `npx prisma migrate resolve --rolled-back 20261212100000_continuita_rentri` (con lo stesso utente del deploy) e rilanciare il deploy in un momento di traffico basso.
+
+Non usare mai `migrate reset`.
+
 ## 10. Per chi mantiene l'e2e
 
 Lo spec è `e2e/tests/rentri/rentri-continuita.spec.ts`, nella passata 3 della CI (`tests/rentri`, un solo worker, fake RENTRI). Il rilevamento provato è quello vero: il backend del collaudo gira con la sonda accesa e gli intervalli accorciati, **solo** nel passo «Avvia il backend — passata 2» di `.gitea/workflows/ci.yml`.

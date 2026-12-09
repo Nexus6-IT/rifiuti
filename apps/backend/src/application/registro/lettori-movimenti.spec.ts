@@ -23,6 +23,11 @@ const SRC = join(__dirname, '..', '..')
 type Scelta = 'vigenti' | 'ordinarie' | 'tutte'
 
 const LETTORI: Record<string, { scelta: Scelta; motivo: string }> = {
+  'application/rentri/continuita/riallineamento/porte-riallineamento.ts': {
+    scelta: 'tutte',
+    motivo:
+      "esecuzione della voce TRASMISSIONE_REGISTRO: conta le annotazioni del registro ancora da trasmettere entro l'ultima chiusura (stesso predicato del termine E0, rettifiche comprese); nessuna giacenza",
+  },
   'application/rentri/continuita/riallineamento/riallineamenti.repository.ts': {
     scelta: 'tutte',
     motivo:
