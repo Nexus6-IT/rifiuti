@@ -135,7 +135,7 @@ describe('RentriCodificheClient', () => {
   })
 
   describe('stato', () => {
-    it('GET /status senza autenticazione', async () => {
+    it('GET /status autenticato come le altre rotte (Bearer globale del contratto)', async () => {
       mockHttpService.get.mockReturnValue(
         of({
           data: { status: 'Ok', warnings: [], planned_notices: [] },
@@ -153,8 +153,8 @@ describe('RentriCodificheClient', () => {
         'https://demoapi.rentri.gov.it/codifiche/v1.0/status',
         (expect as any).anything()
       )
-      expect(opzioni.headers).toBeUndefined()
-      expect(mockAuth.creaAuthorizationHeader).not.toHaveBeenCalled()
+      expect(opzioni.headers.Authorization).toBeDefined()
+      expect(mockAuth.creaAuthorizationHeader).toHaveBeenCalledTimes(1)
       expect(risultato.status).toBe('Ok')
     })
   })

@@ -174,14 +174,17 @@ export class RentriCodificheClient {
 
   /**
    * `GET /status`: stato del servizio `codifiche` (`Ok`/`Warning`/`Planned`).
-   * Il contratto non dichiara sicurezza su questo path (v. anche l'oracolo,
-   * `tools/rentri-fake/src/routes/codifiche.ts`): nessuna autenticazione.
+   * Il contratto dichiara il Bearer globale senza eccezioni per questo path:
+   * si autentica come le altre chiamate (la fake risponde 403 senza credenziale).
    */
-  async stato(): Promise<StatoServizioCodifiche> {
+  async stato(tenantId?: string): Promise<StatoServizioCodifiche> {
     const url = `${this.config.baseUrl}${RentriCodificheClient.CODIFICHE_PATH}/status`
+    const headers = {
+      Authorization: await this.auth.creaAuthorizationHeader(tenantId ?? this.tenantIdCorrente()),
+    }
     const response = await this.osservaHttp(
-      undefined,
-      this.httpService.get(url, { timeout: this.timeout })
+      tenantId,
+      this.httpService.get(url, { headers, timeout: this.timeout })
     )
     return response.data
   }
@@ -293,8 +296,8 @@ export class RentriCodificheClient {
 
   /**
    * K4: osserva UN tentativo HTTP verso l'ente (servizio `CODIFICHE`) per il
-   * rilevatore passivo. Nessun effetto sul risultato o sugli errori. Il
-   * `GET /status` e' senza tenant: si attribuisce alla piattaforma.
+   * rilevatore passivo. Nessun effetto sul risultato o sugli errori. Senza
+   * tenant esplicito l'esito si attribuisce alla piattaforma.
    */
   private osservaHttp<T>(tenantId: string | undefined, richiesta: Observable<T>): Promise<T> {
     if (!this.disponibilita) return firstValueFrom(richiesta)
