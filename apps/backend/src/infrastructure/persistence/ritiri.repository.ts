@@ -123,9 +123,12 @@ const SELECT_VISTA = Prisma.sql`
   LEFT JOIN autisti au ON au.id = r.autista_id AND au.tenant_id = r.tenant_id
   LEFT JOIN LATERAL (
     SELECT fx.id, fx.fir_number, fx.status, fx.rentri_numero_fir,
-           (SELECT nv.numero_fir FROM rentri_numeri_vidimati nv
-             WHERE nv.tenant_id = fx.tenant_id AND nv.fir_id = fx.id AND nv.stato = 'USATO'
-             LIMIT 1) AS numero_ente
+           -- Come sul PDF: se l'ente ha attribuito un numero diverso dal consumato, la scorta non conta.
+           CASE WHEN fx.rentri_last_sync_error_code IS DISTINCT FROM 'RENTRI_NUMERO_FIR_DIVERSO'
+             THEN (SELECT nv.numero_fir FROM rentri_numeri_vidimati nv
+                    WHERE nv.tenant_id = fx.tenant_id AND nv.fir_id = fx.id AND nv.stato = 'USATO'
+                    LIMIT 1)
+           END AS numero_ente
     FROM firs fx
     WHERE fx.tenant_id = r.tenant_id AND fx.ritiro_id = r.id AND fx.status::text <> 'CANCELLED'
     LIMIT 1

@@ -1,4 +1,5 @@
 import { FIR } from '../../../domain/fir/aggregates/fir.aggregate'
+import { stessoNumeroFir } from '../../../domain/rentri/numero-fir'
 
 /** Da dove consumare il numero vidimato all'emissione: sede e, se configurato, blocco. */
 export interface RichiestaNumeroVidimato {
@@ -54,15 +55,6 @@ export async function leggiNumeriEnteDeiFir(
     if (r.firId) mappa.set(r.firId, { numeroFir: r.numeroFir, qrCodeBytes: r.qrCodeBytes })
   }
   return mappa
-}
-
-/**
- * Il contratto ammette separatori fra le tre parti del numero e l'ente puo' riscriverlo: due
- * scritture della STESSA vidimazione non sono numeri diversi.
- */
-export function stessoNumeroFir(a: string, b: string): boolean {
-  const normalizza = (n: string): string => n.replace(/[\s\-/_]/g, '').toUpperCase()
-  return normalizza(a) === normalizza(b)
 }
 
 /** Codice con cui la sync segna il FIR quando l'ente ha attribuito un numero diverso da quello inviato. */

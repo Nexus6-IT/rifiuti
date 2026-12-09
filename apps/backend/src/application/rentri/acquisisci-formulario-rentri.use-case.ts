@@ -6,7 +6,7 @@ import { FIR, RentriOrigineLegame } from '../../domain/fir/aggregates/fir.aggreg
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RENTRIApiClient } from '../../infrastructure/rentri/rentri-api.client'
-import { stessoNumeroFir } from './scorta/numero-vidimato-per-emissione'
+import { stessoNumeroFir } from '../../domain/rentri/numero-fir'
 import { assertRuoloScritturaRentri } from './verifica-ruolo-scrittura-rentri'
 import {
   CREA_FIR_DA_FORMULARIO_RENTRI_PORT,

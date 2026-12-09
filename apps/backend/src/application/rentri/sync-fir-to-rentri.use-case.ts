@@ -1,3 +1,4 @@
+import { stessoNumeroFir } from '../../domain/rentri/numero-fir'
 import { Injectable } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import {
@@ -46,15 +47,6 @@ function numeroDaPayload(payload: Record<string, unknown> | null | undefined): s
   if (!partenza || typeof partenza !== 'object') return null
   const numero = (partenza as { numero_fir?: unknown }).numero_fir
   return typeof numero === 'string' && numero.trim() !== '' ? numero : null
-}
-
-/**
- * Il contratto ammette separatori fra le tre parti del numero (spazi, trattini, barre, underscore)
- * e l'ente puo' riscriverlo: due scritture della STESSA vidimazione non sono una discordanza.
- */
-function stessoNumeroFir(inviato: string, restituito: string): boolean {
-  const normalizza = (n: string): string => n.replace(/[\s\-/_]/g, '').toUpperCase()
-  return normalizza(inviato) === normalizza(restituito)
 }
 
 /**
