@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { randomUUID } from 'crypto'
 import {
   FirBloccatoAllInvioError,
   verificaFirNonBloccato,
@@ -848,7 +849,8 @@ export class SyncFIRToRENTRIUseCase {
    */
   private async createSyncLog(fir: FIR, _startTime: number, payload: Record<string, unknown>) {
     const syncLog = {
-      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      // Colonna `rentri_sync_logs.id` di tipo uuid: qualunque altro formato fa cadere l'insert.
+      id: randomUUID(),
       firId: fir.id,
       tenantId: fir.tenantId ?? '',
       attempt: fir.rentriSyncStatus.getAttempts() + 1,
