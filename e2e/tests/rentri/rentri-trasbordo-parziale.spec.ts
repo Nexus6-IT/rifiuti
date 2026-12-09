@@ -3,6 +3,7 @@ import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../
 import { hasRoleCredentials, getApiUrl } from '../../utils/env'
 import { apriDropdown, attendiAbilitato, scegliVoceDropdown } from '../../utils/attese'
 import { FIR_PREPARATI, numeroFirPreparato, getConRetry } from '../../utils/rentri-dati'
+import { conCreazioniAutomatiche } from '../../utils/rentri-fake'
 import { FirDetailPage } from '../../pages/fir-detail.page'
 
 /**
@@ -64,6 +65,8 @@ async function trovaFir(
 
 test.describe('RENTRI — trasbordo parziale del FIR in viaggio (come trasportatore in carico)', () => {
   test.skip(!hasRoleCredentials('operator'), skipReason('operator'))
+  // Il figlio e' una creazione: senza l'ente automatico il backend ne aspetta l'esito per 45 s e oltre.
+  conCreazioniAutomatiche()
   test.skip(
     currentTargetIsProduction(),
     'Il trasbordo parziale scrive sull’ente: mai contro produzione.'
