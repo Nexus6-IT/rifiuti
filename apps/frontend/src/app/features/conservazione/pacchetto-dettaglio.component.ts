@@ -24,6 +24,8 @@ import {
   eSorgenteAlterata,
   motivoAnnullabile,
   puoRiprovare,
+  puoRiscaricareXfir,
+  xfirGiaRiscaricato,
   testoErroreConservazione,
 } from './conservazione.model'
 import { PacchettiConservazioneService } from './pacchetti-conservazione.service'
@@ -38,7 +40,7 @@ const SEVERITA_TAG = {
 
 /**
  * Dettaglio di un pacchetto (C10): stato, documenti con le impronte, cronologia degli eventi, download
- * dell'indice e del rapporto, «Riprova» e «Annulla» (solo ADMIN). Un pacchetto fermo per sorgente
+ * dell'indice e del rapporto, «Riprova», «Annulla» e «Riscarica xFIR da RENTRI» (solo ADMIN). Un pacchetto fermo per sorgente
  * alterata non si riprova: si mostra «bloccato: sorgente alterata» e l'ADMIN puo' annullarlo.
  */
 @Component({
@@ -133,6 +135,15 @@ const SEVERITA_TAG = {
               [disabled]="inCorso()"
               (onClick)="riprova()"
               data-testid="pd-riprova"
+            />
+            <p-button
+              *ngIf="puoRiscaricareOra()"
+              label="Riscarica xFIR da RENTRI"
+              icon="pi pi-cloud-download"
+              [outlined]="true"
+              [disabled]="inCorso()"
+              (onClick)="chiediRiscaricaXfir()"
+              data-testid="pd-riscarica-xfir"
             />
           </div>
 
@@ -232,6 +243,14 @@ export class PacchettoDettaglioComponent implements OnInit {
     const p = this.pacchetto()
     return !!p && puoRiprovare(p, this.ruolo())
   })
+  /** Vero dopo un riscarico riuscito in questa pagina (la cronologia si ricarica, ma il pulsante non deve ricomparire). */
+  private readonly riscaricato = signal(false)
+  readonly puoRiscaricareOra = computed(() => {
+    const p = this.pacchetto()
+    return (
+      !!p && !this.riscaricato() && !xfirGiaRiscaricato(p) && puoRiscaricareXfir(p, this.ruolo())
+    )
+  })
   readonly motivoDaAnnullare = computed(() => {
     const p = this.pacchetto()
     return p ? motivoAnnullabile(p, this.ruolo()) : null
@@ -246,7 +265,10 @@ export class PacchettoDettaglioComponent implements OnInit {
   ngOnInit(): void {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(m => {
       const id = m.get('id')
-      if (id) this.carica(id)
+      if (id) {
+        this.riscaricato.set(false)
+        this.carica(id)
+      }
     })
   }
 
@@ -301,6 +323,44 @@ export class PacchettoDettaglioComponent implements OnInit {
         error: err => {
           this.inCorso.set(false)
           this.errore.set(testoErroreConservazione(err, 'Impossibile riprovare il pacchetto.'))
+        },
+      })
+  }
+
+  chiediRiscaricaXfir(): void {
+    this.conferma.confirm({
+      header: 'Riscarica xFIR da RENTRI',
+      message:
+        'L’xFIR del formulario viene scaricato di nuovo dall’ente e archiviato come copia nuova: quella alterata resta in archivio. Vuoi procedere?',
+      icon: 'pi pi-question-circle',
+      acceptLabel: 'Riscarica',
+      rejectLabel: 'Indietro',
+      defaultFocus: 'reject',
+      accept: () => this.riscaricaXfir(),
+    })
+  }
+
+  private riscaricaXfir(): void {
+    const p = this.pacchetto()
+    if (!p || this.inCorso()) return
+    this.inCorso.set(true)
+    this.errore.set(null)
+    this.servizio
+      .riscaricaXfir(p.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.inCorso.set(false)
+          this.riscaricato.set(true)
+          this.toast.success(
+            'xFIR riscaricato: la prossima preparazione rifà il pacchetto.',
+            'Conservazione'
+          )
+          this.carica(p.id)
+        },
+        error: err => {
+          this.inCorso.set(false)
+          this.errore.set(testoErroreConservazione(err, 'Impossibile riscaricare l’xFIR.'))
         },
       })
   }

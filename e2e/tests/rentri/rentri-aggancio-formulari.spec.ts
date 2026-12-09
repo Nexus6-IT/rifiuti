@@ -217,13 +217,11 @@ test.describe('RENTRI — ricerca e aggancio dei formulari', () => {
     const aggiornati = await listFirs(page, 100)
     expect(aggiornati.find(f => f.id === firTarget!.id)?.rentriNumeroFir).toBe(numeroFir)
 
-    // ...e il dettaglio dice che il FIR e' legato a RENTRI. NOTA (seguito, non un difetto di questa spec): la sezione
-    // «Stato verso RENTRI», dove sta «Numero FIR ufficiale», non si mostra per un FIR in BOZZA
-    // (`FirDetailComponent.mostraStatoRentri`), quindi un FIR appena agganciato a una bozza non mostra il numero
-    // finche' non esce dalla bozza.
+    // ...e il dettaglio dice che il FIR e' legato a RENTRI e mostra il numero dell'ente anche se e' ancora in bozza.
     const detail = new FirDetailPage(page)
     await detail.goto(firTarget!.id)
     await detail.expectLoaded()
+    await expect(detail.rentriNumeroUfficiale).toContainText(numeroFir)
     await expect(page.getByText(/legato a un formulario RENTRI/i)).toBeVisible()
   })
 

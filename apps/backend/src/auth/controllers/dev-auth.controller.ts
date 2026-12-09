@@ -18,11 +18,14 @@ import { RedisService } from '../services/redis.service'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
 import { DevLoginDto } from '../dto/dev-login.dto'
 import { ConsentiSelezioneNonValida } from '../../core/decorators/consenti-selezione-non-valida.decorator'
+import { LIMITI_GLOBALI } from '../../core/http/limiti-globali'
 
 // Login di sviluppo: come la sessione, non dipende dall'azienda selezionata.
 // Senza throttler: gli e2e fanno un dev-login per utente e il limite globale (100/min per IP)
 // li farebbe fallire a caso. Il controller non e' montato in produzione (vedi `auth.module.ts`).
-@SkipThrottle()
+// `@SkipThrottle()` senza argomenti salta solo il limitatore `default`, che non esiste: si saltano
+// tutti quelli con nome (short, medium, long), letti dalla configurazione per non lasciarli divergere.
+@SkipThrottle(Object.fromEntries(LIMITI_GLOBALI.map(l => [l.name, true])))
 @ConsentiSelezioneNonValida()
 @Controller('auth')
 export class DevAuthController {

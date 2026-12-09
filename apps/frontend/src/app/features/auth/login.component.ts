@@ -9,6 +9,7 @@ import { PasswordModule } from 'primeng/password'
 import { ButtonModule } from 'primeng/button'
 import { DividerModule } from 'primeng/divider'
 import { AuthService } from '../../core/services/auth.service'
+import { percorsoInterno } from '../../core/percorso-interno'
 import { SegnoMarchioComponent } from '../../shared/components/segno-marchio.component'
 
 @Component({
@@ -428,7 +429,11 @@ export class LoginComponent {
   }
 
   onSPIDLogin(): void {
-    this.authService.loginWithSPID()
+    // Il percorso richiesto prima del login (authGuard) torna dopo il login; se non e' un
+    // percorso interno non si manda nulla e si atterra sulla dashboard.
+    this.authService.loginWithSPID(
+      percorsoInterno(this.route.snapshot.queryParams['returnUrl']) ?? undefined
+    )
   }
 
   onCIELogin(): void {

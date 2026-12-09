@@ -258,4 +258,134 @@ describe('FIR in viaggio P9 — fir_xfir_rentri, Postgres reale, ruolo wasteflow
     ).rejects.toThrow(/permission denied/i)
     expect(await nelTenant(a.t, () => repo.elenca(a.t, a.fir))).toHaveLength(1)
   })
+
+  describe('riscarico dopo una sorgente alterata', () => {
+    /** Riscrive i byte della riga (da superutente: per le vie normali una sorgente non cambia). */
+    const altera = (id: string) =>
+      owner.$executeRawUnsafe(
+        `UPDATE fir_xfir_rentri SET contenuto = $2 WHERE id = $1::uuid`,
+        id,
+        Buffer.from('byte manomessi')
+      )
+    const righe = (t: string, fir: string) =>
+      owner.$queryRawUnsafe<{ id: string; riscarico: number; contenuto: Buffer }[]>(
+        `SELECT id::text, riscarico, contenuto FROM fir_xfir_rentri
+         WHERE tenant_id = $1::uuid AND fir_id = $2::uuid ORDER BY riscarico`,
+        t,
+        fir
+      )
+
+    it('l unico e (fir, tenant, hash, riscarico): lo stesso hash con riscarico 0 e 1 convive, un doppione no', async () => {
+      const a = await azienda()
+      const d = dati('uni')
+      const base = {
+        tenantId: a.t,
+        firId: a.fir,
+        numeroFir: d.numeroFir,
+        contenuto: d.contenuto,
+        sha256: d.sha256,
+        dimensione: d.contenuto.length,
+        origine: 'MANUALE',
+      }
+      const prima = await owner.firXfirRentri.create({ data: base })
+      expect(prima.riscarico).toBe(0)
+      await owner.firXfirRentri.create({ data: { ...base, riscarico: 1 } })
+      await expect(owner.firXfirRentri.create({ data: { ...base, riscarico: 1 } })).rejects.toThrow(
+        /Unique constraint/i
+      )
+      await expect(owner.firXfirRentri.create({ data: base })).rejects.toThrow(/Unique constraint/i)
+      await expect(
+        owner.firXfirRentri.create({ data: { ...base, riscarico: -1 } })
+      ).rejects.toThrow()
+    })
+
+    it('riga alterata: nasce una riga NUOVA con riscarico + 1 e i byte dell ente, la vecchia non si tocca', async () => {
+      const a = await azienda()
+      const d = dati('alt')
+      const { xfir: v0 } = await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
+      await altera(v0.id)
+      const esito = await nelTenant(a.t, () =>
+        repo.salva(a.t, a.fir, { ...d, origine: 'MANUALE', riscaricoDopoAlterazione: true })
+      )
+      expect(esito.creato).toBe(true)
+      expect(esito.integro).not.toBe(true)
+      expect(esito.xfir).toMatchObject({ riscarico: 1, sha256: d.sha256, origine: 'MANUALE' })
+      expect(esito.xfir.id).not.toBe(v0.id)
+      const r = await righe(a.t, a.fir)
+      expect(r.map(x => x.riscarico)).toEqual([0, 1])
+      expect(Buffer.from(r[0].contenuto).toString()).toBe('byte manomessi')
+      expect(Buffer.from(r[1].contenuto).equals(d.contenuto)).toBe(true)
+      // La nuova e' l ultima versione.
+      expect((await nelTenant(a.t, () => repo.ultimo(a.t, a.fir)))?.id).toBe(esito.xfir.id)
+    })
+
+    it('riga integra: nessuna riga nuova, integro = true', async () => {
+      const a = await azienda()
+      const d = dati('integra')
+      await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
+      const esito = await nelTenant(a.t, () =>
+        repo.salva(a.t, a.fir, { ...d, riscaricoDopoAlterazione: true })
+      )
+      expect(esito).toMatchObject({ creato: false, integro: true })
+      expect(await righe(a.t, a.fir)).toHaveLength(1)
+    })
+
+    it('due riscarichi insieme su una riga alterata producono una sola riga nuova', async () => {
+      const a = await azienda()
+      const d = dati('conc')
+      const { xfir } = await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
+      await altera(xfir.id)
+      const [x, y] = await Promise.all([
+        nelTenant(a.t, () => repo.salva(a.t, a.fir, { ...d, riscaricoDopoAlterazione: true })),
+        nelTenant(a.t, () => repo.salva(a.t, a.fir, { ...d, riscaricoDopoAlterazione: true })),
+      ])
+      expect([x.creato, y.creato].sort()).toEqual([false, true])
+      expect((await righe(a.t, a.fir)).map(r => r.riscarico)).toEqual([0, 1])
+    })
+
+    it('alterata di nuovo la riga di riscarico 1: la successiva e 2; un hash mai visto resta riscarico 0', async () => {
+      const a = await azienda()
+      const d = dati('due')
+      const { xfir: v0 } = await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
+      await altera(v0.id)
+      const { xfir: v1 } = await nelTenant(a.t, () =>
+        repo.salva(a.t, a.fir, { ...d, riscaricoDopoAlterazione: true })
+      )
+      await altera(v1.id)
+      const due = await nelTenant(a.t, () =>
+        repo.salva(a.t, a.fir, { ...d, riscaricoDopoAlterazione: true })
+      )
+      expect(due.xfir.riscarico).toBe(2)
+      const nuovoHash = await nelTenant(a.t, () =>
+        repo.salva(a.t, a.fir, { ...dati('altro'), riscaricoDopoAlterazione: true })
+      )
+      expect(nuovoHash).toMatchObject({ creato: true })
+      expect(nuovoHash.xfir.riscarico).toBe(0)
+    })
+
+    it('un salvataggio normale dopo il riscarico rinfresca la riga PIU recente, non la vecchia alterata', async () => {
+      const a = await azienda()
+      const d = dati('rinfresca')
+      const { xfir: v0 } = await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
+      await altera(v0.id)
+      const { xfir: v1 } = await nelTenant(a.t, () =>
+        repo.salva(a.t, a.fir, { ...d, riscaricoDopoAlterazione: true })
+      )
+      const normale = await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
+      expect(normale).toMatchObject({ creato: false })
+      expect(normale.xfir.id).toBe(v1.id)
+    })
+
+    it('isolamento: il riscarico di un altra azienda non vede la riga alterata', async () => {
+      const a = await azienda()
+      const b = await azienda()
+      const d = dati('iso')
+      const { xfir } = await nelTenant(a.t, () => repo.salva(a.t, a.fir, d))
+      await altera(xfir.id)
+      await expect(
+        nelTenant(b.t, () => repo.salva(a.t, a.fir, { ...d, riscaricoDopoAlterazione: true }))
+      ).rejects.toThrow()
+      expect(await righe(a.t, a.fir)).toHaveLength(1)
+    })
+  })
 })

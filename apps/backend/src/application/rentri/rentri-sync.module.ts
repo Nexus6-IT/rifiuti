@@ -1493,6 +1493,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
     AnnullaFIRRentriUseCase,
     GestisciAllegatiFIRUseCase,
     ScaricaPdfFirUseCase,
+    // Conservazione (G2 pila 7): «Riscarica xFIR da RENTRI» dopo una sorgente alterata.
+    ScaricaXfirUseCase,
     // FIR in viaggio P3: «Emetti» e «Presa in carico» (modulo `fir`) propongono la firma di partenza.
     FirmaPartenzaRentriUseCase,
     // FIR in viaggio P2: la creazione del FIR salva i dati noti del viaggio (modulo `fir`).

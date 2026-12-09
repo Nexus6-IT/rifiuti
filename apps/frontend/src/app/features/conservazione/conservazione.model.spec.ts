@@ -3,6 +3,7 @@ import {
   PacchettoRiga,
   motivoAnnullabile,
   puoRiprovare,
+  puoRiscaricareXfir,
 } from './conservazione.model'
 
 const riga = (extra: Partial<PacchettoRiga>): PacchettoRiga =>
@@ -38,5 +39,28 @@ describe('conservazione.model', () => {
     expect(
       motivoAnnullabile(riga({ stato: 'ERRORE_VERSAMENTO', sostituito: true }), 'ADMIN')
     ).toBeNull()
+  })
+
+  it('«Riscarica xFIR» solo ADMIN, su un FIR annullato o in errore per SORGENTE_ALTERATA', () => {
+    const alterato = riga({
+      tipo: 'FIR',
+      stato: 'ERRORE_VERSAMENTO',
+      ultimoErroreCodice: 'SORGENTE_ALTERATA',
+    })
+    const annullato = riga({
+      tipo: 'FIR',
+      stato: 'ANNULLATO',
+      motivoAnnullamento: 'SORGENTE_ALTERATA',
+      ultimoErroreCodice: null,
+    })
+    expect(puoRiscaricareXfir(alterato, 'ADMIN')).toBe(true)
+    expect(puoRiscaricareXfir(annullato, 'SUPER_ADMIN')).toBe(true)
+    expect(puoRiscaricareXfir(alterato, 'USER')).toBe(false)
+    expect(puoRiscaricareXfir(alterato, undefined)).toBe(false)
+    expect(puoRiscaricareXfir({ ...alterato, tipo: 'REGISTRO' }, 'ADMIN')).toBe(false)
+    expect(puoRiscaricareXfir({ ...alterato, ultimoErroreCodice: 'E' }, 'ADMIN')).toBe(false)
+    expect(puoRiscaricareXfir({ ...annullato, motivoAnnullamento: 'MANUALE' }, 'ADMIN')).toBe(false)
+    expect(puoRiscaricareXfir({ ...alterato, stato: 'RIFIUTATO' }, 'ADMIN')).toBe(false)
+    expect(puoRiscaricareXfir({ ...alterato, stato: 'DA_VERSARE' }, 'ADMIN')).toBe(false)
   })
 })

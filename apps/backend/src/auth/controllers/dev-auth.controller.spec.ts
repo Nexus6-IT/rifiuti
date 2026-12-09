@@ -6,6 +6,7 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { UnauthorizedException } from '@nestjs/common'
 import { DevAuthController } from './dev-auth.controller'
+import { LIMITI_GLOBALI } from '../../core/http/limiti-globali'
 import { JwtTokensService } from '../services/jwt-tokens.service'
 import { RedisService } from '../services/redis.service'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
@@ -126,7 +127,12 @@ describe('DevAuthController', () => {
     })
   })
 
-  it("non e' soggetto al throttler globale (gli e2e fanno un dev-login per utente)", () => {
-    expect(Reflect.getMetadata('THROTTLER:SKIPdefault', DevAuthController)).toBe(true)
+  it("non e' soggetto a NESSUN limitatore globale (gli e2e fanno un dev-login per utente)", () => {
+    // `@SkipThrottle()` senza argomenti salta solo il limitatore `default`, che qui non esiste: i limitatori
+    // veri sono quelli con nome. Si controllano tutti, leggendo i nomi dalla configurazione reale.
+    expect(LIMITI_GLOBALI.map(l => l.name)).toEqual(['short', 'medium', 'long'])
+    for (const { name } of LIMITI_GLOBALI) {
+      expect(Reflect.getMetadata(`THROTTLER:SKIP${name}`, DevAuthController)).toBe(true)
+    }
   })
 })

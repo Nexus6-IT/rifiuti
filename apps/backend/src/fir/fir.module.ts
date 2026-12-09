@@ -7,6 +7,7 @@ import { PeseModule } from '../api/pese/pese.module'
 import { Module } from '@nestjs/common'
 // Ciclo di vita FIR completo (create/list/get + emetti/presa-in-carico/conferma-consegna).
 // Sostituisce il controller base (solo create/list): entrambi userebbero la rotta @Controller('fir').
+import { CollegaParteRegistroUseCase } from '../application/fir/use-cases/collega-parte-registro.use-case'
 import { FIRControllerV2 } from '../api/fir/fir.controller.v2'
 import { CreateFIRUseCase } from '../application/fir/use-cases/create-fir.use-case'
 import { EmettiFIRUseCase } from '../application/fir/use-cases/emetti-fir.use-case'
@@ -180,6 +181,13 @@ import { RuoloEffettivoModule } from '../api/me/ruolo-effettivo.module'
       ],
     },
 
+    {
+      // FIRPrismaRepository soddisfa la porta IFirCollegaParteRepository: stessa classe, nessun token nuovo.
+      provide: CollegaParteRegistroUseCase,
+      useFactory: (firRepo: FIRPrismaRepository) => new CollegaParteRegistroUseCase(firRepo),
+      inject: [FIRPrismaRepository],
+    },
+
     // Queries
     {
       provide: ListFIRsQueryHandler,
@@ -203,6 +211,7 @@ import { RuoloEffettivoModule } from '../api/me/ruolo-effettivo.module'
     ConfermaConsegnaFIRUseCase,
     AnnullaFIRUseCase,
     ModificaFIRUseCase,
+    CollegaParteRegistroUseCase,
     ListFIRsQueryHandler,
     GetFIRByIdQueryHandler,
   ],

@@ -28,10 +28,12 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
+  ApiProperty,
   ApiPropertyOptional,
 } from '@nestjs/swagger'
 import {
   IsBoolean,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -52,6 +54,11 @@ import { EmettiFIRUseCase } from '../../application/fir/use-cases/emetti-fir.use
 import { PresaInCaricoFIRUseCase } from '../../application/fir/use-cases/presa-in-carico-fir.use-case'
 import { ConfermaConsegnaFIRUseCase } from '../../application/fir/use-cases/conferma-consegna-fir.use-case'
 import { AnnullaFIRUseCase } from '../../application/fir/use-cases/annulla-fir.use-case'
+import {
+  CollegaParteRegistroUseCase,
+  RUOLI_PARTE_FIR,
+  RuoloParteFir,
+} from '../../application/fir/use-cases/collega-parte-registro.use-case'
 import { GetFIRByIdQueryHandler } from '../../application/fir/queries/get-fir-by-id.handler'
 import { ListFIRsQueryHandler } from '../../application/fir/queries/list-firs.handler'
 import { CreateFIRCommand } from '../../application/fir/commands/create-fir.command'
@@ -141,6 +148,18 @@ export class AnnullaFIRDto {
   motivo: string
 }
 
+export class CollegaParteRegistroDto {
+  @ApiProperty({ enum: RUOLI_PARTE_FIR, description: 'Parte del FIR da collegare' })
+  @IsIn(RUOLI_PARTE_FIR as readonly string[])
+  ruolo: RuoloParteFir
+
+  @ApiProperty({
+    description: 'Id della riga di anagrafica (produttore, trasportatore o destinatario)',
+  })
+  @IsUUID('all', { message: 'Anagrafica non valida.' })
+  registroId: string
+}
+
 @ApiTags('fir')
 @Controller('fir')
 @RichiedeModulo('fir')
@@ -166,7 +185,8 @@ export class FIRControllerV2 {
     private readonly membership: RuoloEffettivoService,
     private readonly modificaFIRUseCase: ModificaFIRUseCase,
     private readonly collegamentiAccesso: CollegamentiAccessoService,
-    private readonly firmaPartenza: FirmaPartenzaRentriUseCase
+    private readonly firmaPartenza: FirmaPartenzaRentriUseCase,
+    private readonly collegaParteRegistro: CollegaParteRegistroUseCase
   ) {}
 
   @Post()
@@ -596,6 +616,99 @@ export class FIRControllerV2 {
       throw new BadRequestException(result.error)
     }
 
+    return FIRResponseDto.fromDomain(result.value)
+  }
+
+  /**
+   * Chi puo' collegare una parte all'anagrafica: stessa regola di creazione e modifica del FIR, sul
+   * ruolo EFFETTIVO nell'azienda selezionata (SUPER_ADMIN, ADMIN, OPERATOR). Un VIEWER vede il FIR
+   * ma non ne cambia i riferimenti.
+   */
+  private async tenantDelCollegamento(req: any): Promise<string> {
+    const user: CurrentUserPayload = req.user
+    const tenantId = requireRequestTenantId(req)
+    if (!RUOLI_CREAZIONE.includes(await this.membership.ruoloEffettivo(user, tenantId))) {
+      throw new ForbiddenException({
+        message:
+          "Solo un amministratore o un operatore dell'azienda può collegare una parte all'anagrafica.",
+        error: 'FIR_RISERVATO_OPERATORI',
+      })
+    }
+    return tenantId
+  }
+
+  private ruoloParteValido(ruolo: string): RuoloParteFir {
+    if (!(RUOLI_PARTE_FIR as readonly string[]).includes(ruolo)) {
+      throw new BadRequestException('Parte del FIR non valida.')
+    }
+    return ruolo as RuoloParteFir
+  }
+
+  @Get(':id/parti/:ruolo/candidati')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Anagrafiche candidate al collegamento di una parte del FIR',
+    description:
+      'Righe del registro dell’azienda con la stessa partita IVA o lo stesso codice fiscale della parte nel FIR. ' +
+      '409 se la parte è già collegata o il FIR è una bozza o è annullato.',
+  })
+  @ApiParam({ name: 'id', description: 'ID del FIR' })
+  @ApiParam({ name: 'ruolo', enum: RUOLI_PARTE_FIR })
+  async candidatiParte(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('ruolo') ruolo: string,
+    @Req() req: any
+  ): Promise<{
+    candidati: Array<{
+      id: string
+      ragioneSociale: string
+      partitaIva: string | null
+      codiceFiscale: string | null
+    }>
+  }> {
+    const tenantId = await this.tenantDelCollegamento(req)
+    const candidati = await this.collegaParteRegistro.candidati({
+      tenantId,
+      firId: id,
+      ruolo: this.ruoloParteValido(ruolo),
+    })
+    return { candidati }
+  }
+
+  @Post(':id/collega-parte')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'OPERATOR')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Collega una parte del FIR all’anagrafica',
+    description:
+      'Imposta SOLO il riferimento al registro di una parte che ne è priva; lo snapshot firmato del FIR non cambia. ' +
+      '404 FIR o anagrafica non trovati; 409 parte già collegata, FIR in bozza o annullato; ' +
+      '422 partita IVA o codice fiscale diversi da quelli della parte nel FIR.',
+  })
+  @ApiParam({ name: 'id', description: 'ID del FIR' })
+  @ApiResponse({ status: 200, description: 'Parte collegata', type: FIRResponseDto })
+  async collegaParte(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: CollegaParteRegistroDto,
+    @Req() req: any
+  ): Promise<FIRResponseDto> {
+    const user: CurrentUserPayload = req.user
+    const tenantId = await this.tenantDelCollegamento(req)
+    await this.enforcement.assertNotSuspended(tenantId)
+
+    await this.collegaParteRegistro.collega({
+      tenantId,
+      firId: id,
+      ruolo: dto.ruolo,
+      registroId: dto.registroId,
+      userId: user.id,
+    })
+
+    const result = await this.getFIRByIdHandler.execute(new GetFIRByIdQuery(id, user.id, tenantId))
+    if (result.isFailure) {
+      throw new NotFoundException(result.error)
+    }
     return FIRResponseDto.fromDomain(result.value)
   }
 

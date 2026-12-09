@@ -5,6 +5,7 @@ import * as codifiche from './fixture-codifiche'
 import { LookupItem } from './fixture-codifiche'
 import * as anagrafiche from './fixture-anagrafiche'
 import { RegistriOperatore } from './registri-operatore'
+import { applicaNumeroRichiesto } from '../dominio/esito-creazione'
 
 /**
  * Stato iniziale di un formulario creato con `POST /` (FIR in viaggio, P2). Il contratto non documenta la
@@ -469,6 +470,7 @@ export class Archivio {
     this.formulari.clear()
     this.transazioni.clear()
     this.guasto = null
+    this.creazioniAutomatiche = false
     this.codiciEerOverride = null
     this.sessioniFirma.clear()
     this.credenzialiFirma.clear()
@@ -765,6 +767,15 @@ export class Archivio {
         validazione: [],
         errore: false,
       })
+    } else if (this.completamentoAutomatico && this.creazioniAutomatiche && richiestaCreazione) {
+      // Opt-in (es. il trasbordo parziale, che crea un formulario figlio e ne aspetta l'esito): l'ente attribuisce il
+      // numero richiesto, come da contratto.
+      const verifica = applicaNumeroRichiesto(richiestaCreazione, {})
+      this.completaTransazione(id, {
+        esito: verifica.conforme ? verifica.esito : {},
+        validazione: [],
+        errore: false,
+      })
     }
     return id
   }
@@ -777,6 +788,13 @@ export class Archivio {
    * all'avvio, oppure `POST /__controllo/completamento-automatico`).
    */
   completamentoAutomatico = process.env.RENTRI_FAKE_COMPLETAMENTO_AUTOMATICO === '1'
+
+  /**
+   * Opt-in, solo con `completamentoAutomatico` acceso: anche le CREAZIONI si concludono da sole. Spento di default
+   * (le spec che completano a mano l'esito di una creazione lo trovano com'e'); lo accende, per la sua durata, la
+   * spec che ne ha bisogno, da `POST /__controllo/completamento-automatico` con `creazioni: true`.
+   */
+  creazioniAutomatiche = false
 
   /**
    * Se attivo, ogni richiesta di autorizzazione alla firma remota nasce gia' `AUTORIZZATA`: simula l'utente che

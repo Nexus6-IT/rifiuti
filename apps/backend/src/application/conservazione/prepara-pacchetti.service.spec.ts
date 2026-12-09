@@ -55,6 +55,66 @@ describe('decidiVersione (regole di versione della preparazione, vincolo C5)', (
   })
 })
 
+describe('decidiVersione: fattura conservata come «emessa a mano» e poi passata dallo SDI (G10, Q3)', () => {
+  const p = (
+    versione: number,
+    stato: StatoPacchetto,
+    canale: 'ESTERNO' | 'SDI' | null = 'ESTERNO',
+    id = `p${versione}`
+  ) => ({ id, versione, stato, canale })
+
+  it.each(['VERSATO', 'CONSERVATO'] as const)(
+    'ultimo %s dichiarato ESTERNO e sorgente SDI: nuova versione che lo sostituisce, marcandolo',
+    stato => {
+      expect(decidiVersione([p(1, stato)], 'SDI')).toEqual({
+        azione: 'CREA',
+        versione: 2,
+        sostituisceId: 'p1',
+        sostituisceVersato: true,
+      })
+    }
+  )
+
+  it('senza la sorgente SDI (ancora a mano, o canale non indicato) la chiave resta preparata', () => {
+    expect(decidiVersione([p(1, 'CONSERVATO')])).toEqual({
+      azione: 'SALTA',
+      motivo: 'GIA_PREPARATO',
+    })
+    expect(decidiVersione([p(1, 'CONSERVATO')], 'ESTERNO')).toEqual({
+      azione: 'SALTA',
+      motivo: 'GIA_PREPARATO',
+    })
+  })
+
+  it('un pacchetto gia` SDI, o di canale ignoto, non si sostituisce', () => {
+    expect(decidiVersione([p(1, 'CONSERVATO', 'SDI')], 'SDI')).toMatchObject({ azione: 'SALTA' })
+    expect(decidiVersione([p(1, 'VERSATO', null)], 'SDI')).toMatchObject({ azione: 'SALTA' })
+  })
+
+  it.each(['DA_VERSARE', 'IN_VERSAMENTO', 'INCERTO'] as const)(
+    'ultimo %s ESTERNO: si aspetta (annullo o esito li decide la riconciliazione)',
+    stato => {
+      expect(decidiVersione([p(1, stato)], 'SDI')).toEqual({
+        azione: 'SALTA',
+        motivo: 'GIA_PREPARATO',
+      })
+    }
+  )
+
+  it('un RIFIUTATO resta di «Riprova», anche se la sorgente e` passata allo SDI', () => {
+    expect(decidiVersione([p(1, 'RIFIUTATO')], 'SDI')).toEqual({
+      azione: 'SALTA',
+      motivo: 'DA_RIPROVARE',
+    })
+  })
+
+  it('dopo la sostituzione l`ultimo e` la versione SDI: nessun altro giro', () => {
+    expect(decidiVersione([p(1, 'CONSERVATO'), p(2, 'DA_VERSARE', 'SDI')], 'SDI')).toMatchObject({
+      azione: 'SALTA',
+    })
+  })
+})
+
 describe('perimetro del pezzo C5', () => {
   const radice = __dirname
   const file = (dir: string): string[] =>

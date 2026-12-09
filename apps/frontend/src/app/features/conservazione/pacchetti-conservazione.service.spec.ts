@@ -46,6 +46,14 @@ describe('PacchettiConservazioneService', () => {
     http.match(() => true).forEach(r => r.flush({}))
   })
 
+  it('riscaricaXfir: POST senza corpo sulla rotta del pacchetto', () => {
+    servizio.riscaricaXfir('p1').subscribe()
+    const r = http.expectOne(x => x.url.endsWith('/conservazione/pacchetti/p1/riscarica-xfir'))
+    expect(r.request.method).toBe('POST')
+    expect(r.request.body).toEqual({})
+    r.flush({ xfirId: 'x1', riscarico: 1 })
+  })
+
   it('annulla: POST con motivo e nota', () => {
     servizio.annulla('p1', { motivo: 'SORGENTE_ALTERATA', nota: 'x' }).subscribe()
     const r = http.expectOne(x => x.url.endsWith('/conservazione/pacchetti/p1/annulla'))

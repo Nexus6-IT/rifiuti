@@ -80,6 +80,8 @@ describe('FirDetailComponent', () => {
       'emettiFIR',
       'presaInCarico',
       'confermaConsegna',
+      'candidatiParteFir',
+      'collegaParteFir',
     ])
     rentriSyncService = jasmine.createSpyObj('RENTRISyncService', [
       'syncFIR',
@@ -382,6 +384,66 @@ describe('FirDetailComponent', () => {
 
     const el: HTMLElement = fixture.nativeElement
     expect(el.querySelector('[data-testid="fir-detail-rentri-status"]')).toBeFalsy()
+  })
+
+  describe('numero FIR ufficiale di una bozza legata', () => {
+    const numero = (el: HTMLElement) =>
+      el.querySelector('[data-testid="fir-detail-rentri-numero-ufficiale"]')?.textContent ?? ''
+
+    it('una BOZZA agganciata mostra il numero e l origine, ma non il badge di sync', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({
+          ...baseFIR,
+          stato: FIRStato.BOZZA,
+          rentriNumeroFir: 'RENTRI-000777',
+          rentriOrigineLegame: 'AGGANCIO_MANUALE',
+        })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(numero(el)).toContain('RENTRI-000777')
+      expect(el.querySelector('[data-testid="fir-detail-rentri-origine"]')).toBeTruthy()
+      expect(el.querySelector('[data-testid="fir-detail-rentri-status"]')).toBeFalsy()
+    })
+
+    it('una BOZZA libera non mostra alcun blocco RENTRI', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.BOZZA, rentriNumeroFir: null })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(el.querySelector('[data-testid="fir-detail-rentri-numero-ufficiale"]')).toBeFalsy()
+    })
+
+    it('un FIR emesso mostra il numero una volta sola, con il badge di sync', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.EMESSO, rentriNumeroFir: 'RENTRI-000888' })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(el.querySelectorAll('[data-testid="fir-detail-rentri-numero-ufficiale"]').length).toBe(
+        1
+      )
+      expect(numero(el)).toContain('RENTRI-000888')
+      expect(el.querySelector('[data-testid="fir-detail-rentri-status"]')).toBeTruthy()
+    })
+
+    it('un FIR annullato non mostra il blocco RENTRI', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...baseFIR, stato: FIRStato.ANNULLATO, rentriNumeroFir: 'RENTRI-000999' })
+      )
+      fixture.detectChanges()
+
+      const el: HTMLElement = fixture.nativeElement
+      expect(el.querySelector('[data-testid="fir-detail-rentri-numero-ufficiale"]')).toBeFalsy()
+    })
   })
 
   it('mostra "Trasmetti a RENTRI" per OPERATOR quando il FIR è trasmissibile', () => {
@@ -2007,6 +2069,135 @@ describe('FirDetailComponent', () => {
         el.querySelector('[data-testid="fir-detail-quantita-verificata"]')?.textContent?.trim()
       ).toBe('—')
       expect(el.querySelector('[data-testid="fir-detail-scostamento"]')).toBeNull()
+    })
+  })
+
+  describe("Collega all'anagrafica (parti senza riferimento al registro)", () => {
+    const senzaProduttore: FIR = { ...baseFIR, produttoreId: '' }
+    const el = () => fixture.nativeElement as HTMLElement
+    const q = (id: string) => el().querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+
+    it('offre l azione solo per la parte priva di riferimento', () => {
+      setup()
+      firService.getFIRById.and.returnValue(of(senzaProduttore))
+      fixture.detectChanges()
+
+      expect(q('fir-detail-collega-produttore')).not.toBeNull()
+      expect(q('fir-detail-collega-trasportatore')).toBeNull()
+      expect(q('fir-detail-collega-destinatario')).toBeNull()
+    })
+
+    it('un FIR con tutti i riferimenti non offre nulla', () => {
+      setup()
+      firService.getFIRById.and.returnValue(of(baseFIR))
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).toBeNull()
+    })
+
+    for (const stato of [FIRStato.BOZZA, FIRStato.ANNULLATO]) {
+      it(`un FIR ${stato} non offre l azione`, () => {
+        setup()
+        firService.getFIRById.and.returnValue(of({ ...senzaProduttore, stato }))
+        fixture.detectChanges()
+        expect(q('fir-detail-collega-produttore')).toBeNull()
+      })
+    }
+
+    it('un FIR annullato all ente (stato locale ancora emesso) non offre l azione', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...senzaProduttore, stato: FIRStato.EMESSO, rentriStatoFormulario: 'Annullato' })
+      )
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).toBeNull()
+    })
+
+    it('una bozza non modificabile (legata o firmata) offre l azione', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...senzaProduttore, stato: FIRStato.BOZZA, modificabile: false })
+      )
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).not.toBeNull()
+    })
+
+    it('una bozza modificabile non offre l azione: si corregge con la modifica', () => {
+      setup()
+      firService.getFIRById.and.returnValue(
+        of({ ...senzaProduttore, stato: FIRStato.BOZZA, modificabile: true })
+      )
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).toBeNull()
+    })
+
+    it('un VIEWER non vede l azione', () => {
+      setup({ role: 'VIEWER' })
+      firService.getFIRById.and.returnValue(of(senzaProduttore))
+      fixture.detectChanges()
+      expect(q('fir-detail-collega-produttore')).toBeNull()
+    })
+
+    it('mostra le candidate, collega quella scelta e aggiorna il dettaglio senza ricaricare', () => {
+      setup()
+      firService.getFIRById.and.returnValue(of(senzaProduttore))
+      firService.candidatiParteFir.and.returnValue(
+        of([
+          {
+            id: 'a1',
+            ragioneSociale: 'Acme Anagrafica SRL',
+            partitaIva: '12345678903',
+            codiceFiscale: null,
+          },
+        ])
+      )
+      firService.collegaParteFir.and.returnValue(of({ ...senzaProduttore, produttoreId: 'a1' }))
+      fixture.detectChanges()
+      ;(q('fir-detail-collega-produttore') as HTMLButtonElement).querySelector('button')?.click()
+      fixture.detectChanges()
+
+      expect(firService.candidatiParteFir).toHaveBeenCalledWith('fir-1', 'PRODUTTORE')
+      expect(q('fir-detail-collega-candidata')?.textContent).toContain('Acme Anagrafica SRL')
+      ;(q('fir-detail-collega-conferma') as HTMLElement).querySelector('button')?.click()
+      fixture.detectChanges()
+
+      expect(firService.collegaParteFir).toHaveBeenCalledWith('fir-1', 'PRODUTTORE', 'a1')
+      expect(q('fir-detail-collega-produttore')).toBeNull()
+      expect(q('fir-detail-collega-dialog')).toBeNull()
+    })
+
+    it('senza candidate rimanda a censire la ditta', () => {
+      setup()
+      firService.getFIRById.and.returnValue(of({ ...senzaProduttore, trasportatoreId: '' }))
+      firService.candidatiParteFir.and.returnValue(of([]))
+      fixture.detectChanges()
+      ;(q('fir-detail-collega-trasportatore') as HTMLElement).querySelector('button')?.click()
+      fixture.detectChanges()
+
+      expect(q('fir-detail-collega-nessuna')).not.toBeNull()
+      expect(q('fir-detail-collega-censisci')?.getAttribute('href')).toBe('/trasportatori')
+      expect(firService.collegaParteFir).not.toHaveBeenCalled()
+    })
+
+    it('un rifiuto del server (422) resta nel dialog con il messaggio, senza chiudere', () => {
+      setup()
+      firService.getFIRById.and.returnValue(of(senzaProduttore))
+      firService.candidatiParteFir.and.returnValue(
+        of([{ id: 'a1', ragioneSociale: 'Acme', partitaIva: '12345678903', codiceFiscale: null }])
+      )
+      firService.collegaParteFir.and.returnValue(
+        throwError(() => ({
+          status: 422,
+          error: { message: 'La partita IVA o il codice fiscale non corrispondono.' },
+        }))
+      )
+      fixture.detectChanges()
+      ;(q('fir-detail-collega-produttore') as HTMLElement).querySelector('button')?.click()
+      fixture.detectChanges()
+      ;(q('fir-detail-collega-conferma') as HTMLElement).querySelector('button')?.click()
+      fixture.detectChanges()
+
+      expect(q('fir-detail-collega-errore')?.textContent).toContain('non corrispondono')
+      expect(q('fir-detail-collega-dialog')).not.toBeNull()
     })
   })
 

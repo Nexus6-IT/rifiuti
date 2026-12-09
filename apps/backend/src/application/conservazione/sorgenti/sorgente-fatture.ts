@@ -179,6 +179,7 @@ export class SorgenteFatture implements Sorgente {
       risultato.push({
         chiave: chiaveNaturale('FATTURA', { tipo: 'FATTURA', documentoId: r.id }),
         sorgenteId: r.id,
+        canale: tipo,
       })
     }
     return {

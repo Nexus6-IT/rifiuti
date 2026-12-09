@@ -317,6 +317,38 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
     })
     return risposta.status(201).send({ identificativo: id })
   })
+  // Canale di controllo (quarta copia): una copia DIGITALE caricata da UN ALTRO soggetto (il destinatario), resa
+  // disponibile ai soggetti del formulario indicati; la fake non ha un secondo operatore autenticato. Solo e2e.
+  // Nessuna transazione da completare: l'identificativo e' quello di una transazione gia' conclusa.
+  app.post<{
+    Body: {
+      numero_fir: string
+      produttore_cf: string
+      trasportatori_cf?: string[]
+      intermediari_cf?: string[]
+      num_iscr_sito_caricamento?: string
+      xfir?: string
+      note?: string
+    }
+  }>('/__controllo/copie/digitale', async (richiesta, risposta) => {
+    const c = richiesta.body
+    if (!c?.numero_fir || !c.produttore_cf) {
+      return risposta.status(400).send({ errore: 'numero_fir e produttore_cf sono obbligatori' })
+    }
+    const id = archivio.creaTransazione()
+    copie.creaCopiaDigitale({
+      identificativo: id,
+      numeroFir: c.numero_fir,
+      numIscrSitoCaricamento: c.num_iscr_sito_caricamento ?? 'OP9999ZZZ999999-ZZ9999',
+      xfir: c.xfir ?? Buffer.from('xfir di prova').toString('base64'),
+      note: c.note ?? null,
+      codiceFiscaleCaricamento: null,
+      produttoreCodiceFiscale: c.produttore_cf,
+      trasportatoriCodiciFiscali: c.trasportatori_cf ?? [],
+      intermediariCodiciFiscali: c.intermediari_cf ?? [],
+    })
+    return risposta.status(201).send({ identificativo: id })
+  })
   app.post('/__controllo/copie/azzera', async () => {
     copie.azzera()
     return { azzerato: true }
@@ -853,7 +885,8 @@ export function registraRotteCopie(app: FastifyInstance, archivio: Archivio): vo
       if (esito === 'nessuna-conferma') {
         return inviaProblemDetails(risposta, 400, {
           title: 'Nessuna conferma da annullare',
-          detail: "La copia non risulta confermata da questo soggetto: non c'e' nulla da annullare.",
+          detail:
+            "La copia non risulta confermata da questo soggetto: non c'e' nulla da annullare.",
         })
       }
       if (esito === 'non-trovata' || esito === 'soggetto-non-pertinente') {

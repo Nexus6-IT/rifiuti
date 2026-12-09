@@ -1,15 +1,12 @@
+import type { NotificationType as PrismaNotificationType } from '@prisma/client'
+
 /**
  * Notification Entity
  *
  * Represents an in-app notification for users.
  * Supports multiple channels (in-app, email, SMS).
  *
- * Types:
- * - FIR_SIGNATURE_REQUIRED
- * - FIR_COMPLETED
- * - RENTRI_SYNC_FAILED
- * - COMPLIANCE_ALERT
- * - SYSTEM_ANNOUNCEMENT
+ * Tipi: vedi l'enum `NotificationType` dello schema Prisma.
  */
 export class Notification {
   private id: string
@@ -167,15 +164,8 @@ export class Notification {
   }
 }
 
-// Notification types - must match Prisma schema enum
-export type NotificationType =
-  | 'FIR_DEADLINE_APPROACHING'
-  | 'RENTRI_SYNC_FAILED'
-  | 'RENTRI_SYNC_SUCCESS'
-  | 'MUD_DEADLINE_APPROACHING'
-  | 'SUBSCRIPTION_EXPIRING'
-  | 'SIGNATURE_REQUIRED'
-  | 'SYSTEM_ERROR'
+// Il tipo deriva dall'enum Prisma: un valore nuovo nello schema non richiede modifiche qui.
+export type NotificationType = PrismaNotificationType
 
 // Notification severity - must match Prisma schema enum (no SUCCESS in Prisma)
 export type NotificationSeverity = 'INFO' | 'WARNING' | 'ERROR'

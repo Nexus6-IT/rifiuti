@@ -139,8 +139,7 @@ chiesto a lui.
 - I pacchetti `ANNULLATO` non sono un guasto: restano fuori da avvisi, conteggi d'allarme e sonda.
 - **Bugsink** (`error.ignicraft.com`): i job `conservazione-*` segnalano lì gli errori dei giri.
 
-Gli avvisi sono solo in-app e **non** partono per email (filtro per tipo, per evitare k² email con k ADMIN).
-È una lacuna nota prima dell'accensione: vedi la sezione 8.
+Gli avvisi sono in-app (nessuna email per notifica, per evitare k² email con k ADMIN); in più, ogni mattina alle 07:00 di Roma (`CONSERVAZIONE_RIEPILOGO_CRON`, sei campi, solo se `CONSERVAZIONE_VERSAMENTI_ATTIVI=true`) parte UNA email di soli conteggi per azienda agli ADMIN dell'azienda (non ai SUPER_ADMIN), con errori, rifiutati o registri in scadenza ancora aperti e il link all'elenco dei pacchetti; nessuna se è tutto a zero.
 
 ### Una nota sugli avvisi del registro (revisione di C9)
 
@@ -226,6 +225,19 @@ uscita è l'annullamento da parte di un ADMIN, che chiude il pacchetto e libera 
    dell'azienda).
 4. La preparazione successiva ricostruisce la versione seguente (`sostituisce_id` = il pacchetto
    annullato) dai dati correnti **solo se la sorgente supera i controlli**.
+5. Per un pacchetto **FIR** la sorgente si ripristina con «Riscarica xFIR da RENTRI» (pulsante nel
+   dettaglio del pacchetto, solo ADMIN, serve anche il modulo RENTRI): vale per un pacchetto
+   `ANNULLATO` con motivo `SORGENTE_ALTERATA` o `ERRORE_VERSAMENTO` con lo stesso codice
+   (`POST /conservazione/pacchetti/{id}/riscarica-xfir`). L'xFIR viene scaricato di nuovo dall'ente e
+   archiviato come **riga nuova**: quella alterata resta in archivio come prova. La riga nuova ha
+   origine `MANUALE` e `riscarico` maggiore di 0 (è questo il segno del riscarico, non un'origine
+   dedicata). Nella cronologia del pacchetto compare l'evento «xFIR riscaricato da RENTRI» con l'utente.
+   Se l'xFIR archiviato è in realtà integro risponde 409 `XFIR_INTEGRO` (nessuna riga nuova), se i
+   byte non risultano alterati 409 `SORGENTE_INTEGRA`; se l'ente non risponde 502
+   `ENTE_NON_DISPONIBILE` (anche con credenziali RENTRI mancanti). Se il pacchetto era in `ERRORE_VERSAMENTO`,
+   lo stesso riscarico lo porta ad `ANNULLATO` (motivo `SORGENTE_ALTERATA`, con evento e utente dell'ADMIN
+   che ha agito): non serve «Annulla» a parte e non resta nessun errore rosso. Poi la preparazione crea il
+   pacchetto con la chiave del nuovo xFIR. Dopo un riscarico riuscito il pulsante non si offre più.
 
 ### `SHA_NON_CORRISPONDE` (sorgente saltata dalla preparazione)
 
@@ -295,11 +307,8 @@ Nessuna di queste voci è fatta; senza, non si accende nulla in produzione.
    contratto con il cliente.
 4. **Esibizione, restituzione e procedura di uscita** dal conservatore.
 5. **Storage a oggetti** per xFIR, rapporti e indici se il volume cresce (ADR 2026-12-04).
-6. **Email riepilogativa giornaliera per azienda** agli ADMIN: oggi gli avvisi sono solo in-app. Un obbligo
-   con termine (registro: 12 mesi) non può dipendere da chi apre l'app. Una email al giorno per azienda,
-   solo se ci sono avvisi di errore, rifiuto o scadenza nuovi o ancora aperti, con soli conteggi e un link
-   a `/conservazione/pacchetti`; niente email per incerto o esclusioni. Da fare insieme alla nota sul
-   registro della sezione 5.
+6. ~~Email riepilogativa giornaliera per azienda~~ **fatta (G1)**: vedi la sezione 5. Prima dell'accensione
+   resta da provare in CI con l'interruttore acceso e da verificare in produzione il trasportatore SMTP.
 7. **«Riscarica xFIR da RENTRI»:** dopo l'annullamento di un FIR con xFIR alterato la preparazione salta la
    sorgente (`SHA_NON_CORRISPONDE`); l'azione deve riscaricare l'xFIR con il caso d'uso di archiviazione
    esistente e inserire una riga nuova.

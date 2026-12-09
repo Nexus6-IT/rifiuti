@@ -6,6 +6,10 @@
 //      e dello stesso ambiente (in qualunque stato tranne `ANNULLATO`) non si versa mai (C6 lo salta alla prenotazione):
 //      qui passa a `ANNULLATO` con motivo `SORGENTE_SUPERATA` ed evento. Non chiama il conservatore e non dipende dalla
 //      configurazione.
+//   1b. FATTURE «emesse a mano» poi passate dallo SDI (G10, decisione Q3): un pacchetto FATTURA `DA_VERSARE` che dichiara
+//      il canale ESTERNO per una fattura che ha ormai una trasmissione SDI passa a `ANNULLATO` con motivo
+//      `SORGENTE_SUPERATA` ed evento; la preparazione lo rifa' come SDI quando l'esito fiscale e' definitivo. Un pacchetto
+//      gia' `VERSATO` o `CONSERVATO` NON si tocca qui: la preparazione ne versa la versione successiva con canale SDI.
 //   2. `VERSATO`: `stato(id_versamento)`. `IN_ELABORAZIONE` = si aspetta; `PRESO_IN_CARICO` -> `CONSERVATO` con byte e
 //      sha256 del rapporto, `preso_in_carico_il`, `rapporto_corrisponde` (impronte del rapporto contro quelle dei
 //      documenti del pacchetto) ed evento `RAPPORTO_RICEVUTO` (+ `RAPPORTO_NON_CORRISPONDENTE` con le differenze, solo
@@ -33,6 +37,7 @@ import type { TipoDocumentoConservazione } from '../../domain/conservazione/codi
 import { sha256Hex, type DifferenzaImpronta } from '../../domain/conservazione/impronte'
 import { valutaRapporto } from '../../domain/conservazione/rapporto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import {
   ConfigurazioneConservazioneService,
@@ -62,7 +67,10 @@ const LUNGHEZZA_MASSIMA_ID_VERSAMENTO = 200
 const LUNGHEZZA_MASSIMA_ELENCO = 480
 
 export interface EsitoRiconciliazione {
-  /** FIR `DA_VERSARE`, `RIFIUTATO` o `ERRORE_VERSAMENTO` annullati perche' superati da un pacchetto piu' recente. */
+  /**
+   * Annullati con motivo `SORGENTE_SUPERATA`: FIR `DA_VERSARE`, `RIFIUTATO` o `ERRORE_VERSAMENTO` superati da un pacchetto
+   * piu' recente, e fatture `DA_VERSARE` dichiarate ESTERNO e passate dallo SDI (si rifanno come SDI, G10).
+   */
   superati: number
   /** `RIFIUTATO` o `ERRORE_VERSAMENTO` annullati perche' il tipo di documento non e' piu' attivo (`TIPO_DISATTIVATO`). */
   disattivati: number
@@ -175,15 +183,20 @@ export class RiconciliaVersamentiService {
     const quando = typeof ora === 'function' ? ora : () => ora
     const esito = vuoto()
 
-    esito.superati = await this.annullaSuperati(tenantId, quando())
+    // Ogni passo di annullo e' isolato: un guasto (o una riga che un vincolo rifiuta) non deve fermare la
+    // riconciliazione dei VERSATO e degli INCERTO dell'azienda, che si ripeterebbe a ogni giro (G10, review).
+    esito.superati =
+      (await this.passoIsolato(esito, tenantId, 'annullaSuperati', () =>
+        this.annullaSuperati(tenantId, quando())
+      )) +
+      (await this.passoIsolato(esito, tenantId, 'annullaFattureEsternoSuperate', () =>
+        this.annullaFattureEsternoSuperate(tenantId, quando())
+      ))
 
     const config = await this.configurazione.leggiPerVersamento(tenantId)
     if (!config) return esito
-    esito.disattivati = await this.annullaTipiDisattivati(
-      tenantId,
-      config.contesto.ambiente,
-      config.tipiAttivi,
-      quando()
+    esito.disattivati = await this.passoIsolato(esito, tenantId, 'annullaTipiDisattivati', () =>
+      this.annullaTipiDisattivati(tenantId, config.contesto.ambiente, config.tipiAttivi, quando())
     )
     let conservatore: Conservatore
     try {
@@ -206,6 +219,26 @@ export class RiconciliaVersamentiService {
     await this.riconciliaVersati(tenantId, conservatore, corrente, credenziali, quando, esito)
     await this.riconciliaIncerti(tenantId, conservatore, corrente, credenziali, quando, esito)
     return esito
+  }
+
+  /** Esegue un passo di annullo; se fallisce conta un errore, lo registra (solo azienda e passo) e prosegue. */
+  private async passoIsolato(
+    esito: EsitoRiconciliazione,
+    tenantId: string,
+    nome: string,
+    passo: () => Promise<number>
+  ): Promise<number> {
+    try {
+      return await passo()
+    } catch (errore: unknown) {
+      esito.errori++
+      this.logger.error(
+        `Riconciliazione conservazione, passo ${nome} fallito per l'azienda ${tenantId}: ${errore instanceof Error ? errore.message : 'errore'}`
+      )
+      // Oltre al log, l'errore deve arrivare a Bugsink come per gli altri errori dei job.
+      segnalaErroreJob(`riconciliazioneConservazione.${nome}`, errore, { tenantId })
+      return 0
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -257,6 +290,47 @@ export class RiconciliaVersamentiService {
   }
 
   /**
+   * G10 (Q3): un pacchetto FATTURA `DA_VERSARE` che dichiara il canale ESTERNO per una fattura con una trasmissione SDI
+   * (di qualunque stato: il documento fiscale e' ormai quello dello SDI) non si versa: `ANNULLATO` `SORGENTE_SUPERATA`,
+   * senza chiamare il conservatore e senza dipendere dalla configurazione. Se l'esito non e' ancora definitivo la
+   * preparazione aspetta; a esito definitivo ne crea uno nuovo (versione successiva, canale SDI). `SKIP LOCKED` e UPDATE
+   * condizionato allo stato come per i FIR superati: un pacchetto che il versamento sta prenotando si lascia al giro dopo
+   * (e, se arriva a `VERSATO`, lo sostituisce la preparazione).
+   */
+  private async annullaFattureEsternoSuperate(tenantId: string, ora: Date): Promise<number> {
+    return await nelContestoTenant(
+      tenantId,
+      async () =>
+        await this.prisma.$executeRaw`
+          WITH superati AS (
+            SELECT p.id
+            FROM pacchetti_conservazione p
+            WHERE p.tenant_id = ${tenantId}::uuid AND p.stato = 'DA_VERSARE' AND p.tipo_documento = 'FATTURA'
+              AND EXISTS (
+                SELECT 1 FROM documenti_pacchetto_conservazione d
+                WHERE d.tenant_id = p.tenant_id AND d.pacchetto_id = p.id
+                  AND d.sorgente_tabella = 'documenti_fattura' AND d.metadati ->> 'canale' = 'ESTERNO'
+                  AND EXISTS (
+                    SELECT 1 FROM trasmissioni_sdi t
+                    WHERE t.tenant_id = d.tenant_id AND t.documento_id = d.sorgente_id AND t.direzione::text = 'EMESSA'))
+            ORDER BY p.created_at, p.id
+            FOR UPDATE OF p SKIP LOCKED),
+          annullati AS (
+            UPDATE pacchetti_conservazione p
+            SET stato = 'ANNULLATO', motivo_annullamento = 'SORGENTE_SUPERATA', prossimo_tentativo_il = NULL,
+                versione_riga = p.versione_riga + 1, updated_at = ${ora}::timestamptz
+            FROM superati
+            WHERE p.id = superati.id AND p.tenant_id = ${tenantId}::uuid AND p.stato = 'DA_VERSARE'
+            RETURNING p.id)
+          INSERT INTO eventi_pacchetto_conservazione
+            (tenant_id, pacchetto_id, tipo, stato_da, stato_a, codice, messaggio)
+          SELECT ${tenantId}::uuid, id, 'ANNULLATO', 'DA_VERSARE', 'ANNULLATO', 'SORGENTE_SUPERATA',
+                 'La fattura e passata dallo SDI: il pacchetto emessa a mano non si versa, si rifa con il canale SDI'
+          FROM annullati`
+    )
+  }
+
+  /**
    * `RIFIUTATO` o `ERRORE_VERSAMENTO` di un tipo non piu' attivo -> `ANNULLATO` `TIPO_DISATTIVATO` (nell'ambiente corrente): un pacchetto chiuso che
    * nessuno puo' piu' riprovare (`TIPO_NON_ATTIVO`) non resta un problema aperto per sempre. Estensione di D5.
    */
@@ -276,6 +350,10 @@ export class RiconciliaVersamentiService {
             WHERE p.tenant_id = ${tenantId}::uuid AND p.stato IN ('RIFIUTATO', 'ERRORE_VERSAMENTO') AND p.ambiente = ${ambiente}
               AND p.ultimo_errore_codice IS DISTINCT FROM 'SORGENTE_ALTERATA'
               AND NOT (p.tipo_documento::text = ANY(${[...tipiAttivi]}::text[]))
+              -- Un pacchetto che ha gia' una versione successiva (per esempio la fattura ESTERNO sostituita da quella SDI) e'
+              -- un capitolo chiuso: resta com'e' (il CHECK sostituito_check non ammette ANNULLATO su un marcato).
+              AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
+                              WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)
             ORDER BY p.created_at, p.id
             FOR UPDATE OF p SKIP LOCKED),
           annullati AS (

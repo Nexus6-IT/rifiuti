@@ -12,13 +12,17 @@ export class DashboardPage {
   readonly mainNav: Locator
   readonly logoutButton: Locator
   readonly impersonationBanner: Locator
+  readonly exitImpersonationButton: Locator
 
   constructor(page: Page) {
     this.page = page
     this.mainNav = page.getByRole('navigation', { name: /navigazione principale/i })
     this.logoutButton = page.getByRole('button', { name: /esci|logout/i })
-    // Nessun data-testid noto sul banner di impersonificazione: fallback testuale.
-    this.impersonationBanner = page.getByText(/stai impersonando|torna al tuo account/i)
+    // Nessun data-testid sul banner di impersonificazione: ruolo `status` + testo. Il vecchio
+    // `getByText(/stai impersonando|torna al tuo account/)` risolveva piu' elementi (messaggio e
+    // bottone) e in modalita' stretta di Playwright lanciava.
+    this.impersonationBanner = page.getByRole('status').filter({ hasText: /stai impersonando/i })
+    this.exitImpersonationButton = page.getByRole('button', { name: /torna al tuo account/i })
   }
 
   async goto() {

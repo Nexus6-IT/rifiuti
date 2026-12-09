@@ -73,3 +73,19 @@ export async function concludiUltimaValidazioneRegistro(
   })
   return c.ok()
 }
+
+/**
+ * Da chiamare dentro un `test.describe`: per ogni test del blocco l'ente conclude da solo anche le CREAZIONI di
+ * formulari (di default restano manuali: il loro esito porta il numero). Serve a chi crea un formulario e ne aspetta
+ * l'esito, come il trasbordo parziale (il figlio). A fine test si torna al default.
+ */
+export function conCreazioniAutomatiche(): void {
+  const imposta = async (request: APIRequestContext, creazioni: boolean): Promise<void> => {
+    const r = await request.post(`${getRentriFakeUrl()}/__controllo/completamento-automatico`, {
+      data: { attivo: true, creazioni },
+    })
+    if (!r.ok()) throw new Error(`fake RENTRI: completamento-automatico ha risposto ${r.status()}`)
+  }
+  test.beforeEach(async ({ request }) => imposta(request, true))
+  test.afterEach(async ({ request }) => imposta(request, false))
+}

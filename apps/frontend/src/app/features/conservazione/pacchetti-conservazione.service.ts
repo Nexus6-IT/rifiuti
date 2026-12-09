@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment'
 import { FileScaricato, nomeFileDa } from '../fatturazione/fatturazione.service'
 import {
   DatiAnnullamento,
+  EsitoRiscaricoXfir,
   EsitoPreparazione,
   FiltriPacchetti,
   ListaPacchetti,
@@ -58,6 +59,17 @@ export class PacchettiConservazioneService {
   riprova(id: string): Observable<PacchettoRiprovato> {
     return this.http.post<PacchettoRiprovato>(
       `${this.base}/pacchetti/${encodeURIComponent(id)}/riprova`,
+      {}
+    )
+  }
+
+  /**
+   * Riscarica l'xFIR dall'ente dopo una sorgente alterata (solo ADMIN): archivia una riga nuova, la preparazione
+   * successiva rifa il pacchetto. 409 `XFIR_INTEGRO`, `SORGENTE_INTEGRA`, `NON_RISCARICABILE`; 502 `ENTE_NON_DISPONIBILE`.
+   */
+  riscaricaXfir(id: string): Observable<EsitoRiscaricoXfir> {
+    return this.http.post<EsitoRiscaricoXfir>(
+      `${this.base}/pacchetti/${encodeURIComponent(id)}/riscarica-xfir`,
       {}
     )
   }

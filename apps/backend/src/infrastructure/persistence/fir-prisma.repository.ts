@@ -54,6 +54,13 @@ import {
   STATO_FIR_ANNULLATO,
   STATO_RENTRI_ANNULLATO,
 } from '../../domain/fir/stati-fir'
+import type {
+  AnagraficaCandidata,
+  IFirCollegaParteRepository,
+  LetturaCandidati,
+  LetturaCollegamentoParte,
+  RuoloParteFir,
+} from '../../application/fir/use-cases/collega-parte-registro.use-case'
 import { PrismaService } from './prisma.service'
 import { consumaProssimoDisponibileCon } from './rentri-scorta.repository'
 import { scortaRentriVuota } from '../../domain/rentri/scorta-rentri-vuota'
@@ -61,7 +68,9 @@ import { PrismaSistemaService } from './prisma-sistema.service'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 
 @Injectable()
-export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRepository {
+export class FIRPrismaRepository
+  implements IFIRRepository, IFIRModificaBozzaRepository, IFirCollegaParteRepository
+{
   private static readonly logger = new Logger(FIRPrismaRepository.name)
 
   constructor(
@@ -881,6 +890,258 @@ export class FIRPrismaRepository implements IFIRRepository, IFIRModificaBozzaRep
       { timeout: 15000 }
     )
     fir.registraVersioneSalvata(nuovaVersione)
+  }
+
+  /**
+   * Colonne e tabella di ogni ruolo per il collegamento alla anagrafica (G9). Identificatori fissi,
+   * mai costruiti da input: entrano nelle query con `Prisma.raw`. `sede`: colonna della sede
+   * indicata nel FIR (il trasportatore non ne ha).
+   */
+  private static readonly PARTE_FIR: Record<
+    RuoloParteFir,
+    { tabella: string; riferimento: string; piva: string; cf: string; sede: string | null }
+  > = {
+    PRODUTTORE: {
+      tabella: 'produttori',
+      riferimento: 'producer_id',
+      piva: 'producer_partita_iva',
+      cf: 'producer_codice_fiscale',
+      sede: 'producer_sede_id',
+    },
+    TRASPORTATORE: {
+      tabella: 'trasportatori',
+      riferimento: 'carrier_id',
+      piva: 'carrier_partita_iva',
+      cf: 'carrier_codice_fiscale',
+      sede: null,
+    },
+    DESTINATARIO: {
+      tabella: 'destinatari',
+      riferimento: 'receiver_id',
+      piva: 'receiver_partita_iva',
+      cf: 'receiver_codice_fiscale',
+      sede: 'receiver_sede_id',
+    },
+  }
+
+  /** SELECT comune: stato del FIR, snapshot della parte, ditta della sua sede. Il lock lo aggiunge il chiamante. */
+  private selezionaParteFir(
+    ruolo: RuoloParteFir,
+    firId: string,
+    tenantId: string,
+    conLock: boolean
+  ): Prisma.Sql {
+    const c = FIRPrismaRepository.PARTE_FIR[ruolo]
+    const sedeDitta = c.sede
+      ? Prisma.sql`(SELECT sd.ditta_id::text FROM sedi_ditte sd
+                     WHERE sd.id = f.${Prisma.raw(c.sede)} AND sd.tenant_id = f.tenant_id)`
+      : Prisma.sql`NULL::text`
+    return Prisma.sql`
+      SELECT f.status::text AS status, f.versione, f.rentri_stato_formulario::text AS rentri_stato,
+             f.${Prisma.raw(c.riferimento)}::text AS riferimento,
+             f.${Prisma.raw(c.piva)} AS piva, f.${Prisma.raw(c.cf)} AS cf,
+             ${sedeDitta} AS sede_ditta_id,
+             (f.status = 'DRAFT' AND f.rentri_numero_fir IS NULL
+              AND NOT EXISTS (SELECT 1 FROM fir_signatures s WHERE s.fir_id = f.id)) AS bozza_modificabile
+      FROM firs f
+      WHERE f.id = ${firId}::uuid AND f.tenant_id = ${tenantId}::uuid
+      ${conLock ? Prisma.sql`FOR NO KEY UPDATE OF f` : Prisma.empty}`
+  }
+
+  /**
+   * Righe del ruolo la cui ditta ha la stessa partita IVA o lo stesso codice fiscale dello snapshot
+   * della parte (G9). Il caso d'uso scarta poi quelle con un identificativo in conflitto. Sola lettura.
+   */
+  async leggiCandidati(
+    tenantId: string,
+    firId: string,
+    ruolo: RuoloParteFir
+  ): Promise<LetturaCandidati> {
+    return await this.prisma.$transaction(tx => this.leggiCandidatiInTx(tx, tenantId, firId, ruolo))
+  }
+
+  /**
+   * `ignoraRiferimento`: cerca le candidate anche se la parte ha gia' un riferimento (lo script le
+   * calcola per un riferimento sporco che sta per azzerare).
+   */
+  async leggiCandidatiInTx(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    firId: string,
+    ruolo: RuoloParteFir,
+    opzioni: { ignoraRiferimento?: boolean } = {}
+  ): Promise<LetturaCandidati> {
+    const righe = await tx.$queryRaw<
+      Array<{
+        status: string
+        rentri_stato: string | null
+        riferimento: string | null
+        piva: string
+        cf: string | null
+        sede_ditta_id: string | null
+        bozza_modificabile: boolean
+      }>
+    >(this.selezionaParteFir(ruolo, firId, tenantId, false))
+    const fir = righe?.[0]
+    if (!fir) throw new FirNonTrovatoError()
+
+    const piva = (fir.piva ?? '').trim()
+    const cf = (fir.cf ?? '').trim()
+    const cerca = (opzioni.ignoraRiferimento || !fir.riferimento) && (piva !== '' || cf !== '')
+    return {
+      statoDb: fir.status,
+      rentriStatoFormulario: fir.rentri_stato,
+      bozzaModificabile: fir.bozza_modificabile,
+      riferimentoAttuale: fir.riferimento,
+      snapshot: { partitaIva: piva, codiceFiscale: cf === '' ? null : cf },
+      sedeDittaId: fir.sede_ditta_id,
+      potenziali: cerca ? await this.anagraficheCon(tx, tenantId, ruolo, piva, cf) : [],
+    }
+  }
+
+  private async anagraficheCon(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    ruolo: RuoloParteFir,
+    piva: string,
+    cf: string
+  ): Promise<AnagraficaCandidata[]> {
+    const c = FIRPrismaRepository.PARTE_FIR[ruolo]
+    const righe = await tx.$queryRaw<
+      Array<{
+        id: string
+        ditta_id: string
+        ragione_sociale: string
+        partita_iva: string | null
+        codice_fiscale: string | null
+      }>
+    >(Prisma.sql`
+      SELECT r.id::text AS id, dit.id::text AS ditta_id, dit.ragione_sociale, dit.partita_iva, dit.codice_fiscale
+      FROM ${Prisma.raw(c.tabella)} r
+      JOIN ditte dit ON dit.id = r.ditta_id AND dit.tenant_id = r.tenant_id
+      WHERE r.tenant_id = ${tenantId}::uuid
+        AND ((${piva} <> '' AND upper(dit.partita_iva) = upper(${piva}))
+          OR (${cf} <> '' AND upper(dit.codice_fiscale) = upper(${cf})))
+      ORDER BY dit.ragione_sociale, r.id`)
+    return righe.map(r => ({
+      id: r.id,
+      dittaId: r.ditta_id,
+      ragioneSociale: r.ragione_sociale,
+      partitaIva: r.partita_iva,
+      codiceFiscale: r.codice_fiscale,
+    }))
+  }
+
+  /**
+   * Imposta SOLO il riferimento al registro di una parte (G9), in una transaction: `FOR NO KEY UPDATE`
+   * serializza con modifica, emissione, firma e altri collegamenti; sotto lock `verifica` ricontrolla
+   * stato, riferimento, identificativi e sede (cio' che il caso d'uso ha letto puo' essere gia' vecchio).
+   * Lo snapshot del FIR non si tocca. La versione sale di uno, cosi' chi ha letto prima e salva dopo
+   * con il controllo di versione riceve 409 invece di riscrivere il riferimento vecchio. Audit
+   * `FIR_PARTE_COLLEGATA_ANAGRAFICA` nella stessa transaction, senza identificativi fiscali.
+   */
+  async collegaParte(
+    input: {
+      tenantId: string
+      firId: string
+      ruolo: RuoloParteFir
+      registroId: string
+      userId: string | null
+    },
+    verifica: (lettura: LetturaCollegamentoParte) => void
+  ): Promise<{ versione: number }> {
+    return await this.prisma.$transaction(tx => this.collegaParteInTx(tx, input, verifica), {
+      timeout: 15000,
+    })
+  }
+
+  /** Come `collegaParte`, dentro una transaction aperta dal chiamante (che ne decide commit e rollback). */
+  async collegaParteInTx(
+    tx: Prisma.TransactionClient,
+    input: {
+      tenantId: string
+      firId: string
+      ruolo: RuoloParteFir
+      registroId: string
+      userId: string | null
+    },
+    verifica: (lettura: LetturaCollegamentoParte) => void
+  ): Promise<{ versione: number }> {
+    const { tenantId, firId, ruolo, registroId, userId } = input
+    const c = FIRPrismaRepository.PARTE_FIR[ruolo]
+    const righe = await tx.$queryRaw<
+      Array<{
+        status: string
+        versione: number
+        rentri_stato: string | null
+        riferimento: string | null
+        piva: string
+        cf: string | null
+        sede_ditta_id: string | null
+        bozza_modificabile: boolean
+      }>
+    >(this.selezionaParteFir(ruolo, firId, tenantId, true))
+    const fir = righe?.[0]
+    if (!fir) throw new FirNonTrovatoError()
+
+    const anagrafiche = await tx.$queryRaw<
+      Array<{
+        id: string
+        ditta_id: string
+        ragione_sociale: string
+        partita_iva: string | null
+        codice_fiscale: string | null
+      }>
+    >(Prisma.sql`
+      SELECT r.id::text AS id, dit.id::text AS ditta_id, dit.ragione_sociale, dit.partita_iva, dit.codice_fiscale
+      FROM ${Prisma.raw(c.tabella)} r
+      JOIN ditte dit ON dit.id = r.ditta_id AND dit.tenant_id = r.tenant_id
+      WHERE r.id = ${registroId}::uuid AND r.tenant_id = ${tenantId}::uuid`)
+    const a = anagrafiche?.[0] ?? null
+
+    const cf = (fir.cf ?? '').trim()
+    verifica({
+      statoDb: fir.status,
+      rentriStatoFormulario: fir.rentri_stato,
+      bozzaModificabile: fir.bozza_modificabile,
+      riferimentoAttuale: fir.riferimento,
+      snapshot: { partitaIva: (fir.piva ?? '').trim(), codiceFiscale: cf === '' ? null : cf },
+      sedeDittaId: fir.sede_ditta_id,
+      anagrafica: a && {
+        id: a.id,
+        dittaId: a.ditta_id,
+        ragioneSociale: a.ragione_sociale,
+        partitaIva: a.partita_iva,
+        codiceFiscale: a.codice_fiscale,
+      },
+    })
+
+    const aggiornata = await tx.$queryRaw<Array<{ versione: number }>>(Prisma.sql`
+      UPDATE firs
+         SET ${Prisma.raw(c.riferimento)} = ${registroId}::uuid,
+             versione = versione + 1,
+             updated_at = now()
+       WHERE id = ${firId}::uuid AND tenant_id = ${tenantId}::uuid
+      RETURNING versione`)
+    const versioneNuova = aggiornata[0].versione
+
+    await tx.activityLog.create({
+      data: {
+        tenantId,
+        firId,
+        userId,
+        action: 'FIR_PARTE_COLLEGATA_ANAGRAFICA',
+        description: 'Parte del FIR collegata all’anagrafica',
+        metadata: {
+          ruolo,
+          registroId,
+          dittaId: a?.ditta_id ?? null,
+          versionePrecedente: fir.versione,
+          versioneNuova,
+        },
+      },
+    })
+    return { versione: versioneNuova }
   }
 
   /**

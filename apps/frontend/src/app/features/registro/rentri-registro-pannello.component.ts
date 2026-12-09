@@ -15,6 +15,7 @@ import {
   EventEmitter,
   Input,
   OnChanges,
+  OnDestroy,
   OnInit,
   Output,
   SimpleChanges,
@@ -84,6 +85,12 @@ function notificaAccodamento(toast: ToastService, r: RispostaAccodamento): void 
   if (r.avvio === 'AVVIATO') toast.info(completo)
   else toast.warn(completo)
 }
+
+/** Attese fra due riletture dopo un 202: 2, 4, 8 s, poi 16 s, finché non si arriva al tetto. */
+const ATTESA_INIZIALE_ESITO_MS = 2000
+const ATTESA_MASSIMA_ESITO_MS = 16000
+/** Tetto totale delle riletture automatiche dopo un 202. */
+export const DURATA_MASSIMA_ESITO_MS = 120000
 
 // ─── Azioni e stato della singola riga ──────────────────────────────────────
 
@@ -532,6 +539,10 @@ type TipoConferma = 'selezionati' | 'storico' | 'importati'
           Manca il certificato RENTRI dell'azienda: le annotazioni restano in coda e non partono.
         </p>
 
+        <p *ngIf="esitoLento()" role="status" data-testid="rentri-esito-lento">
+          L'esito arriverà più tardi: ricarica fra qualche minuto.
+        </p>
+
         <ul class="rentri-conteggi" aria-label="Annotazioni per stato di trasmissione">
           <li *ngFor="let c of conteggi()" [attr.data-testid]="'rentri-conteggio-' + c.stato">
             {{ c.etichetta }}: <strong>{{ c.numero }}</strong>
@@ -726,7 +737,7 @@ type TipoConferma = 'selezionati' | 'storico' | 'importati'
     `,
   ],
 })
-export class RentriRegistroPannelloComponent implements OnInit, OnChanges {
+export class RentriRegistroPannelloComponent implements OnInit, OnChanges, OnDestroy {
   private readonly servizio = inject(RentriRegistroService)
   private readonly toast = inject(ToastService)
 
@@ -750,9 +761,18 @@ export class RentriRegistroPannelloComponent implements OnInit, OnChanges {
   readonly occupato = signal(false)
   readonly verificando = signal(false)
   readonly allineamento = signal<AllineamentoRentri | null>(null)
+  /** Passato il tetto, qualche invio non ha ancora un esito: lo si dice, non si resta in silenzio. */
+  readonly esitoLento = signal(false)
   readonly conferma = signal<TipoConferma | null>(null)
   impostazioniVisibili = false
   annoStorico = this.annoCorrente
+
+  /** Timer della prossima rilettura; null se non si sta seguendo nessun esito. */
+  private timerEsito: ReturnType<typeof setTimeout> | null = null
+  /** Una rilettura chiesta da un'azione (non dal polling) deve far partire il controllo dell'esito. */
+  private azioneRecente = false
+  /** Rilevazioni di `aggiornato` emesse dal polling stesso, da non scambiare per azioni dell'utente. */
+  private proprieEmissioni = 0
 
   /** Tag del termine mensile: solo per un registro collegato e con annotazioni da trasmettere. */
   readonly termine = computed(() => {
@@ -787,12 +807,15 @@ export class RentriRegistroPannelloComponent implements OnInit, OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['registroId'] && !changes['registroId'].firstChange) {
+      this.fermaEsito()
       // Nessun dato del registro precedente resta visibile mentre arriva quello nuovo.
       this.elenco.set(null)
       this.allineamento.set(null)
       this.statoChange.emit({ collegato: false, puoTrasmettere: false })
       this.carica()
     } else if (changes['aggiornamento'] && !changes['aggiornamento'].firstChange) {
+      if (this.proprieEmissioni > 0) this.proprieEmissioni--
+      else this.azioneRecente = true
       this.carica()
     }
   }
@@ -808,6 +831,7 @@ export class RentriRegistroPannelloComponent implements OnInit, OnChanges {
           puoTrasmettere: e.puoTrasmettere,
           puoConfigurare: e.puoConfigurare,
         })
+        this.valutaEsito()
       },
       error: err => {
         this.elenco.set(null)
@@ -815,6 +839,61 @@ export class RentriRegistroPannelloComponent implements OnInit, OnChanges {
         this.statoChange.emit({ collegato: false, puoTrasmettere: false })
       },
     })
+  }
+
+  ngOnDestroy(): void {
+    this.fermaEsito()
+  }
+
+  /** Ci sono invii partiti ma senza esito (né accettato né rifiutato). */
+  private conInviiInCorso(): boolean {
+    const per = this.registro()?.perStato ?? {}
+    return (per.IN_INVIO ?? 0) > 0 || (per.ATTESA_ESITO ?? 0) > 0
+  }
+
+  /**
+   * Dopo un'azione dell'utente (il 202 di «Trasmetti», anche dalla riga) il backend lavora in coda:
+   * finché restano invii senza esito si fa rileggere la pagina con attese crescenti, fino a
+   * `DURATA_MASSIMA_ESITO_MS`. Il timer si ferma all'esito, alla distruzione o al cambio di registro.
+   */
+  private valutaEsito(): void {
+    if (!this.conInviiInCorso()) {
+      this.fermaEsito()
+      this.azioneRecente = false
+      return
+    }
+    if (this.azioneRecente && this.timerEsito === null) {
+      this.azioneRecente = false
+      this.esitoLento.set(false)
+      this.programmaEsito(ATTESA_INIZIALE_ESITO_MS, 0)
+    }
+  }
+
+  private programmaEsito(attesaMs: number, trascorsoMs: number): void {
+    this.timerEsito = setTimeout(() => {
+      const trascorso = trascorsoMs + attesaMs
+      if (!this.conInviiInCorso()) {
+        this.fermaEsito()
+        return
+      }
+      const prossima = Math.min(attesaMs * 2, ATTESA_MASSIMA_ESITO_MS)
+      if (trascorso + prossima > DURATA_MASSIMA_ESITO_MS) {
+        // Il giro dopo sforerebbe il tetto: ci si ferma qui e lo si dice.
+        this.timerEsito = null
+        this.esitoLento.set(true)
+        return
+      }
+      this.proprieEmissioni++
+      this.aggiornato.emit()
+      this.programmaEsito(prossima, trascorso)
+    }, attesaMs)
+  }
+
+  private fermaEsito(): void {
+    if (this.timerEsito !== null) clearTimeout(this.timerEsito)
+    this.timerEsito = null
+    this.esitoLento.set(false)
+    this.proprieEmissioni = 0
   }
 
   /** Le impostazioni o una dichiarazione sono cambiate: pannello ed elenco si rileggono. */
