@@ -1,6 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
-import { firstValueFrom } from 'rxjs'
+import { firstValueFrom, type Observable } from 'rxjs'
 import { LoggerService } from '../../core/logger/logger.service'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { MetricsService } from '../../core/metrics/metrics.service'
@@ -15,6 +15,8 @@ import {
   attendiMs,
 } from './rentri-http-resilienza'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
+import { osservaTentativo } from './disponibilita/osserva-esito-rentri'
+import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import {
   TrasmissioneRentriIncertaError,
   TransazioneRentriNonTrovataError,
@@ -137,7 +139,9 @@ export class RentriRegistriClient {
     private readonly auth: RentriAuthService,
     private readonly signature: RentriSignatureService,
     // Opzionale come in RENTRIApiClient: le costruzioni dirette dei test restano valide.
-    private readonly rateLimiter?: RentriRateLimiterService
+    private readonly rateLimiter?: RentriRateLimiterService,
+    // K4: rilevatore passivo della disponibilita' dell'ente, OPZIONALE come il limitatore.
+    private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext('RentriRegistriClient')
   }
@@ -324,7 +328,8 @@ export class RentriRegistriClient {
       tentativo++
     ) {
       const headers = await this.buildAuthHeaders(tenantId)
-      const response = await firstValueFrom(
+      const response = await this.osservaHttp(
+        tenantId,
         this.httpService.get(url, { headers, timeout: this.timeout, validateStatus: () => true })
       )
       if (response.status === 204) return null
@@ -476,7 +481,8 @@ export class RentriRegistriClient {
       tentativo++
     ) {
       const headers = await this.buildAuthHeaders(tenantId)
-      const response = await firstValueFrom(
+      const response = await this.osservaHttp(
+        tenantId,
         this.httpService.get(url, {
           headers,
           timeout: this.timeout,
@@ -526,7 +532,8 @@ export class RentriRegistriClient {
       tentativo++
     ) {
       const headers = await this.buildAuthHeaders(tenantId)
-      const response = await firstValueFrom(
+      const response = await this.osservaHttp(
+        tenantId,
         this.httpService.get(url, { headers, timeout: this.timeout, validateStatus: () => true })
       )
 
@@ -596,7 +603,8 @@ export class RentriRegistriClient {
       }
 
       try {
-        return await firstValueFrom(
+        return await this.osservaHttp(
+          tenantEffettivo,
           this.httpService.post(url, body, { headers, timeout: this.timeout })
         )
       } catch (error: any) {
@@ -661,7 +669,8 @@ export class RentriRegistriClient {
           ...integrityHeaders,
         }
         try {
-          return await firstValueFrom(
+          return await this.osservaHttp(
+            tenantId,
             this.httpService.post(url, body, { headers, timeout: this.timeout })
           )
         } catch (error: any) {
@@ -719,6 +728,21 @@ export class RentriRegistriClient {
     throw new PollingNonConclusoError("verso l'ente")
   }
 
+  /**
+   * K4: osserva UN tentativo HTTP verso l'ente (servizio `DATI_REGISTRI`) per il
+   * rilevatore passivo. Nessun effetto sul risultato o sugli errori; senza
+   * `disponibilita` (costruzioni dirette nei test) esegue e basta.
+   */
+  private osservaHttp<T>(tenantId: string | undefined, richiesta: Observable<T>): Promise<T> {
+    if (!this.disponibilita) return firstValueFrom(richiesta)
+    return osservaTentativo(
+      this.disponibilita,
+      'DATI_REGISTRI',
+      tenantId ?? this.tenantIdCorrente(),
+      () => firstValueFrom(richiesta)
+    )
+  }
+
   /** GET con Bearer self-issued. V. {@link post} per il trattamento del 404. */
   private async get(
     path: string,
@@ -736,7 +760,10 @@ export class RentriRegistriClient {
       const headers = { ...(await this.buildAuthHeaders(tenantId)), ...extraHeaders }
 
       try {
-        return await firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout }))
+        return await this.osservaHttp(
+          tenantId,
+          this.httpService.get(url, { headers, timeout: this.timeout })
+        )
       } catch (error: any) {
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') throw error

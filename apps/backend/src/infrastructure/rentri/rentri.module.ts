@@ -21,6 +21,7 @@ import { RentriXfirClient } from './xfir/rentri-xfir.client'
 import { RentriCopieClient } from './rentri-copie.client'
 import { RentriTrasmissioniClient } from './rentri-trasmissioni.client'
 import { RedisConfig } from '../cache/redis.config'
+import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import { SincronizzaSitiUseCase } from '../../application/rentri/use-cases/sincronizza-siti.use-case'
 import { GetRentriDiagnosticaUseCase } from '../../application/rentri/get-rentri-diagnostica.use-case'
 import { RentriModalitaLegameController } from '../../api/rentri/rentri-modalita-legame.controller'
@@ -81,6 +82,9 @@ import { RentriDiagnosticaController } from '../../api/rentri/rentri-diagnostica
     // è dichiarato come provider diretto, come già fa `PermissionsModule`.
     RedisConfig,
     RentriRateLimiterService,
+    // K4: rilevatore passivo della disponibilita' dell'ente (finestra scorrevole + stato per servizio
+    // in Redis). Osserva ogni tentativo HTTP dei client; un guasto di Redis non tocca mai la chiamata.
+    DisponibilitaRentriService,
     // Diagnostica di sola lettura (R5 Task 3): NON dipende da RENTRIApiClient
     // (v. commento nell'use case) — deliberatamente, non un'omissione.
     GetRentriDiagnosticaUseCase,
@@ -102,6 +106,7 @@ import { RentriDiagnosticaController } from '../../api/rentri/rentri-diagnostica
     RentriUnitaLocaleService,
     SincronizzaSitiUseCase,
     RentriRateLimiterService,
+    DisponibilitaRentriService,
     RENTRI_CONFIG,
   ],
 })

@@ -1,6 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
-import { firstValueFrom } from 'rxjs'
+import { firstValueFrom, type Observable } from 'rxjs'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { PollingNonConclusoError } from '../polling-non-concluso.error'
 import { MetricsService } from '../../../core/metrics/metrics.service'
@@ -9,6 +9,8 @@ import { RentriConfig, RENTRI_CONFIG } from '../rentri-config'
 import { RentriAuthService } from '../rentri-auth.service'
 import { etichettaPath } from '../rentri-api.client'
 import { gestisciRispostaErroreRentri, attendiMs } from '../rentri-http-resilienza'
+import { osservaTentativo } from '../disponibilita/osserva-esito-rentri'
+import { DisponibilitaRentriService } from '../disponibilita/disponibilita-rentri.service'
 import {
   CodificaItem,
   FiltriCodiciEer,
@@ -88,7 +90,9 @@ export class RentriCodificheClient {
     private readonly logger: LoggerService,
     private readonly metrics: MetricsService,
     @Inject(RENTRI_CONFIG) private readonly config: RentriConfig,
-    private readonly auth: RentriAuthService
+    private readonly auth: RentriAuthService,
+    // K4: rilevatore passivo della disponibilita' dell'ente, OPZIONALE (costruzioni dirette nei test).
+    private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext('RentriCodificheClient')
   }
@@ -175,7 +179,10 @@ export class RentriCodificheClient {
    */
   async stato(): Promise<StatoServizioCodifiche> {
     const url = `${this.config.baseUrl}${RentriCodificheClient.CODIFICHE_PATH}/status`
-    const response = await firstValueFrom(this.httpService.get(url, { timeout: this.timeout }))
+    const response = await this.osservaHttp(
+      undefined,
+      this.httpService.get(url, { timeout: this.timeout })
+    )
     return response.data
   }
 
@@ -253,7 +260,10 @@ export class RentriCodificheClient {
       }
 
       try {
-        return await firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout }))
+        return await this.osservaHttp(
+          tenantId,
+          this.httpService.get(url, { headers, timeout: this.timeout })
+        )
       } catch (error: any) {
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') {
@@ -279,6 +289,18 @@ export class RentriCodificheClient {
     }
 
     throw new PollingNonConclusoError(`verso ${RentriCodificheClient.etichetta(contesto)}`)
+  }
+
+  /**
+   * K4: osserva UN tentativo HTTP verso l'ente (servizio `CODIFICHE`) per il
+   * rilevatore passivo. Nessun effetto sul risultato o sugli errori. Il
+   * `GET /status` e' senza tenant: si attribuisce alla piattaforma.
+   */
+  private osservaHttp<T>(tenantId: string | undefined, richiesta: Observable<T>): Promise<T> {
+    if (!this.disponibilita) return firstValueFrom(richiesta)
+    return osservaTentativo(this.disponibilita, 'CODIFICHE', tenantId ?? 'piattaforma', () =>
+      firstValueFrom(richiesta)
+    )
   }
 
   /**
