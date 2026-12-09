@@ -20,6 +20,7 @@ process.env.DATABASE_URL = urlComeRuolo(
   urlProprietario
 )
 
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { ConfigService } from '@nestjs/config'
 import { Test } from '@nestjs/testing'
 import { randomUUID } from 'crypto'
@@ -42,6 +43,8 @@ import { EsclusioniConservazioneStore } from './esclusioni-conservazione.store'
 import { PreparaPacchettiService, VERIFICA_MODULO_CONSERVAZIONE } from './prepara-pacchetti.service'
 import { RegistroConservatori } from './registro-conservatori'
 import { RiconciliaVersamentiService } from './riconcilia-versamenti.service'
+
+jest.mock('../../core/monitoring/segnala-errore-job')
 
 const T0 = new Date('2026-06-15T12:00:00.000Z')
 const CHIAVE = 'chiave-di-cifratura-di-prova-conservazione-g10'
@@ -133,7 +136,8 @@ describe('G10: fattura emessa a mano e poi inviata allo SDI — Postgres reale',
     az: Az,
     documentoId: string,
     stato: string,
-    notifiche: { tipo: string; testo: string }[] = []
+    notifiche: { tipo: string; testo: string }[] = [],
+    ambiente = 'SANDBOX'
   ): Promise<string> {
     const [d] = await owner.$queryRawUnsafe<{ xml_sha256: string }[]>(
       `SELECT xml_sha256 FROM documenti_fattura WHERE id = $1::uuid`,
@@ -142,13 +146,14 @@ describe('G10: fattura emessa a mano e poi inviata allo SDI — Postgres reale',
     const [t] = await owner.$queryRawUnsafe<{ id: string }[]>(
       `INSERT INTO trasmissioni_sdi
          (tenant_id, documento_id, provider, ambiente, nome_file, xml_sha256, stato, id_provider, id_sdi, updated_at)
-       VALUES ($1::uuid, $2::uuid, 'fake', 'SANDBOX', $3, $4, $5::stato_trasmissione_sdi, 'prov-g10', '987654', now())
+       VALUES ($1::uuid, $2::uuid, 'fake', $6, $3, $4, $5::stato_trasmissione_sdi, 'prov-g10', '987654', now())
        RETURNING id::text AS id`,
       az.tenantId,
       documentoId,
       'IT01234567897_00001.xml',
       d.xml_sha256,
-      stato
+      stato,
+      ambiente
     )
     let s = 0
     for (const n of notifiche) {
@@ -447,6 +452,11 @@ describe('G10: fattura emessa a mano e poi inviata allo SDI — Postgres reale',
       const esito = await riconcilio(az)
       spia.mockRestore()
       expect(esito.errori).toBe(1)
+      expect(segnalaErroreJob).toHaveBeenCalledWith(
+        'riconciliazioneConservazione.annullaTipiDisattivati',
+        expect.any(Error),
+        { tenantId: az.tenantId }
+      )
     })
 
     it('SDI scartato o mai definitivo: dopo 30 giorni UN avviso per ADMIN senza dati, una volta sola; chiuso quando la fattura torna in conservazione', async () => {
@@ -481,6 +491,26 @@ describe('G10: fattura emessa a mano e poi inviata allo SDI — Postgres reale',
       expect((await preparaOra(az)).creati).toBe(1)
       await avvisi.giroAzienda(az.tenantId, tardi)
       expect(await vive()).toHaveLength(0)
+    })
+
+    it('una fattura scartata dallo SDI e poi ANNULLATA non conta: l avviso si chiude', async () => {
+      const { az, f } = await esternoA('DA_VERSARE')
+      // Lo scarto che consente l'annullo e' quello di produzione (regola di annullo-storno).
+      await inviaAlloSdi(az, f.documentoId, 'SCARTATA', [], 'PRODUZIONE')
+      await riconcilio(az)
+      const tardi = new Date(Date.now() + 31 * 86_400_000)
+      expect(await avvisi.giroAzienda(az.tenantId, tardi)).toMatchObject({ avvisiPacchetto: 1 })
+      const vive = () =>
+        owner.notification.count({
+          where: { tenantId: az.tenantId, relatedEntityType: 'ConservazioneFatturaSenzaPacchetto' },
+        })
+      expect(await vive()).toBe(2)
+      await owner.$executeRawUnsafe(
+        `UPDATE documenti_fattura SET stato = 'ANNULLATO', motivo_annullo = 'Scartata dallo SDI', annullato_il = now(), updated_at = now() WHERE id = $1::uuid`,
+        f.documentoId
+      )
+      await avvisi.giroAzienda(az.tenantId, tardi)
+      expect(await vive()).toBe(0)
     })
 
     it('race: il predecessore passa a RIFIUTATO fra la lettura e la marcatura: nessuna versione 2 orfana', async () => {

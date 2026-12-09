@@ -37,6 +37,7 @@ import type { TipoDocumentoConservazione } from '../../domain/conservazione/codi
 import { sha256Hex, type DifferenzaImpronta } from '../../domain/conservazione/impronte'
 import { valutaRapporto } from '../../domain/conservazione/rapporto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import {
   ConfigurazioneConservazioneService,
@@ -234,6 +235,8 @@ export class RiconciliaVersamentiService {
       this.logger.error(
         `Riconciliazione conservazione, passo ${nome} fallito per l'azienda ${tenantId}: ${errore instanceof Error ? errore.message : 'errore'}`
       )
+      // Oltre al log, l'errore deve arrivare a Bugsink come per gli altri errori dei job.
+      segnalaErroreJob(`riconciliazioneConservazione.${nome}`, errore, { tenantId })
       return 0
     }
   }

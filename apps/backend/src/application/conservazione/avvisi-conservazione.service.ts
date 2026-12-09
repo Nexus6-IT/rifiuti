@@ -384,7 +384,11 @@ export class AvvisiConservazioneService {
         AND p.tipo_documento = 'FATTURA' AND p.stato = 'ANNULLATO' AND p.motivo_annullamento = 'SORGENTE_SUPERATA'
         AND EXISTS (SELECT 1 FROM documenti_pacchetto_conservazione d
                     WHERE d.tenant_id = p.tenant_id AND d.pacchetto_id = p.id
-                      AND d.sorgente_tabella = 'documenti_fattura' AND d.metadati ->> 'canale' = 'ESTERNO')
+                      AND d.sorgente_tabella = 'documenti_fattura' AND d.metadati ->> 'canale' = 'ESTERNO'
+                      -- Una fattura annullata (storno dopo lo scarto) non va piu' in conservazione: non e' un buco.
+                      AND NOT EXISTS (SELECT 1 FROM documenti_fattura f
+                                      WHERE f.tenant_id = d.tenant_id AND f.id = d.sorgente_id
+                                        AND f.stato::text = 'ANNULLATO'))
         AND NOT EXISTS (SELECT 1 FROM pacchetti_conservazione s
                         WHERE s.tenant_id = p.tenant_id AND s.sostituisce_id = p.id)
         AND COALESCE((SELECT max(e.creato_il) FROM eventi_pacchetto_conservazione e
