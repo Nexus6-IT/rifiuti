@@ -49,6 +49,9 @@
 -- `pacchetti_conservazione` (conservazione, C1): un pacchetto versato non si cancella (un nuovo tentativo e' un pacchetto nuovo):
 -- `v_senza_cancellazione`; `documenti_pacchetto_conservazione` ed `eventi_pacchetto_conservazione` sono append-only:
 -- `v_solo_inserimento`; i trigger della migration le proteggono anche dal proprietario. `configurazioni_conservazione` resta CRUD.
+-- `rentri_continuita_periodi`, `rentri_riallineamenti` (continuita' RENTRI, K3): un periodo e una voce non si cancellano
+-- (evidenza e traccia): `v_senza_cancellazione`. `rentri_stato_ente_eventi` (storico globale, senza tenant) la scrive solo
+-- `wasteflow_sistema` (SELECT e INSERT); `wasteflow_app` la legge soltanto; `wasteflow_lettura` la legge (GRANT nella migration).
 -- `lotti_import` (Fase 3, 3.1): un lotto non si cancella, si annulla: sta in `v_senza_cancellazione`.
 -- `sblocchi_import` (import I9): la traccia dello sblocco dell'invio la scrive solo la funzione `sblocca_importati`
 -- (SECURITY DEFINER, col proprietario): i due ruoli la leggono soltanto (`v_sola_lettura`). `EXECUTE` sulla funzione
@@ -83,7 +86,7 @@ DECLARE
   v_sola_lettura text[] := ARRAY['causali_registro', 'sblocchi_import', 'annullamenti_lotto_import'];
   v_solo_inserimento text[] := ARRAY['pesate', 'rettifiche_peso', 'allegati_pesa', 'letture_pesa', 'notifiche_sdi', 'fir_eventi_rentri', 'eventi_campo', 'allegati_campo', 'ricevute_ritiro', 'invii_ricevuta_ritiro', 'verbali_riconciliazione', 'archivi_importati', 'righe_archivio_importato', 'documenti_archivio_importato', 'documenti_pacchetto_conservazione', 'eventi_pacchetto_conservazione'];
   v_senza_cancellazione text[] :=
-    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'credenziali_firma_persona', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'fir_destinatari_successivi', 'fir_xfir_rentri', 'fir_copie_rentri', 'fir_trasmissioni_rentri', 'fir_copie_cartacee_rentri', 'pacchetti_conservazione', 'tenants'];
+    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'credenziali_firma_persona', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'fir_destinatari_successivi', 'fir_xfir_rentri', 'fir_copie_rentri', 'fir_trasmissioni_rentri', 'fir_copie_cartacee_rentri', 'pacchetti_conservazione', 'rentri_continuita_periodi', 'rentri_riallineamenti', 'tenants'];
 BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'lo script va eseguito da un superuser (serve per BYPASSRLS), non da %', current_user;
@@ -130,7 +133,17 @@ BEGIN
       SELECT tablename FROM pg_tables
       WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     LOOP
-      IF v_tabella = ANY (v_sola_lettura) THEN
+      IF v_tabella = 'rentri_stato_ente_eventi' THEN
+        -- Continuita' RENTRI (K3): storico globale dello stato dell'ente, solo inserimento e solo dal ruolo di sistema;
+        -- l'applicativo e `wasteflow_lettura` lo leggono soltanto. I trigger della migration lo proteggono anche dal proprietario.
+        EXECUTE format(
+          'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I',
+          v_tabella, v_ruolo);
+        EXECUTE format('GRANT SELECT ON TABLE public.%I TO %I', v_tabella, v_ruolo);
+        IF v_ruolo = 'wasteflow_sistema' THEN
+          EXECUTE format('GRANT INSERT ON TABLE public.%I TO %I', v_tabella, v_ruolo);
+        END IF;
+      ELSIF v_tabella = ANY (v_sola_lettura) THEN
         EXECUTE format(
           'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I',
           v_tabella, v_ruolo);

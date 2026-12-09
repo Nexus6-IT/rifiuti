@@ -5,6 +5,16 @@ import { OperazioneRegistro } from '../stato/registri-operatore'
 import { siti } from '../stato/fixture-anagrafiche'
 import { applicaNumeroRichiesto } from '../dominio/esito-creazione'
 
+/** Servizi esposti dalla fake (prefisso del percorso). */
+const SERVIZI_FAKE = [
+  'formulari',
+  'ca-rentri',
+  'codifiche',
+  'anagrafiche',
+  'dati-registri',
+  'vidimazione-formulari',
+]
+
 /**
  * Apparato di prova: prefisso __controllo, inesistente in RENTRI e
  * deliberatamente riconoscibile. Non richiede autenticazione perche' serve
@@ -12,8 +22,94 @@ import { applicaNumeroRichiesto } from '../dominio/esito-creazione'
  * l'elaborazione asincrona.
  */
 export function registraRotteControllo(app: FastifyInstance, archivio: Archivio): void {
-  app.post<{ Body: { stato: number; volte: number } }>('/__controllo/guasto', async richiesta => {
-    archivio.impostaGuasto({ stato: richiesta.body.stato, volte: richiesta.body.volte })
+  // Guasto: il corpo storico `{stato, volte}` resta valido (tutti i servizi, N richieste). Estensioni: `servizio`
+  // (prefisso), `ritardo_ms`, `tipo: 'connessione'`, `per_secondi` (scade da solo), `volte: -1` (finche' non si toglie).
+  app.post<{
+    Body: {
+      stato?: number
+      volte?: number
+      servizio?: string
+      ritardo_ms?: number
+      tipo?: string
+      per_secondi?: number
+    }
+  }>('/__controllo/guasto', async (richiesta, risposta) => {
+    const c = richiesta.body ?? {}
+    if (c.stato === undefined && c.ritardo_ms === undefined && c.tipo === undefined) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "Serve almeno uno fra 'stato', 'ritardo_ms' e 'tipo'.",
+      })
+    }
+    if (c.tipo !== undefined && c.tipo !== 'connessione') {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "'tipo' ammette solo 'connessione'.",
+      })
+    }
+    const intero = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+    const errore =
+      (c.stato !== undefined && !(intero(c.stato) && c.stato >= 100 && c.stato <= 599)) ||
+      (c.volte !== undefined && !(intero(c.volte) && (c.volte >= 1 || c.volte === -1))) ||
+      (c.ritardo_ms !== undefined &&
+        !(
+          typeof c.ritardo_ms === 'number' &&
+          Number.isFinite(c.ritardo_ms) &&
+          c.ritardo_ms >= 0
+        )) ||
+      (c.per_secondi !== undefined &&
+        !(typeof c.per_secondi === 'number' && Number.isFinite(c.per_secondi) && c.per_secondi > 0))
+    if (errore) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "'stato' 100-599, 'volte' >= 1 o -1, 'ritardo_ms' >= 0, 'per_secondi' > 0.",
+      })
+    }
+    const servizio = c.servizio?.replace(/^\/+|\/+$/g, '') || undefined
+    if (servizio && !SERVIZI_FAKE.includes(servizio)) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: `'servizio' deve essere uno fra: ${SERVIZI_FAKE.join(', ')}.`,
+      })
+    }
+    archivio.impostaGuasto({
+      stato: c.stato,
+      volte: c.volte ?? (c.per_secondi !== undefined ? -1 : 1),
+      servizio,
+      ritardoMs: c.ritardo_ms,
+      tipo: c.tipo === 'connessione' ? 'connessione' : undefined,
+      scadeAlMs: c.per_secondi !== undefined ? Date.now() + c.per_secondi * 1000 : undefined,
+    })
+    return { impostato: true }
+  })
+
+  app.delete('/__controllo/guasto', async () => {
+    archivio.impostaGuasto(null)
+    return { rimosso: true }
+  })
+
+  // Stato del `GET /status` di un servizio (`Ok`/`Warning`/`Planned`...). Senza `status` torna `Ok` e vuoto (non c'e' un DELETE: si ripristina cosi' o con /azzera).
+  app.post<{
+    Body: { servizio?: string; status?: string; warnings?: string[]; planned_notices?: string[] }
+  }>('/__controllo/stato-api', async (richiesta, risposta) => {
+    const c = richiesta.body ?? {}
+    if (!c.servizio) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: "'servizio' e' obbligatorio.",
+      })
+    }
+    if (!SERVIZI_FAKE.includes(c.servizio)) {
+      return inviaProblemDetails(risposta, 400, {
+        title: 'Parametri non validi',
+        detail: `'servizio' deve essere uno fra: ${SERVIZI_FAKE.join(', ')}.`,
+      })
+    }
+    archivio.impostaStatoApi(c.servizio, {
+      status: c.status ?? 'Ok',
+      warnings: c.warnings ?? [],
+      planned_notices: c.planned_notices ?? [],
+    })
     return { impostato: true }
   })
 

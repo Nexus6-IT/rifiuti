@@ -41,7 +41,10 @@ const modello = (extra: Record<string, unknown> = {}) => ({
 describe('PdfController — modelli di stampa e serie di FIR (HTTP)', () => {
   let app: INestApplication
   let pdf: { generateFIRPDF: jest.Mock; generateFIRSeriePDF: jest.Mock }
-  let prisma: { fIR: { findFirst: jest.Mock; findMany: jest.Mock } }
+  let prisma: {
+    fIR: { findFirst: jest.Mock; findMany: jest.Mock }
+    rentriNumeroVidimato: { findMany: jest.Mock }
+  }
   let modelli: { listPredefiniti: jest.Mock; getById: jest.Mock }
 
   beforeEach(async () => {
@@ -56,6 +59,7 @@ describe('PdfController — modelli di stampa e serie di FIR (HTTP)', () => {
           .mockResolvedValue({ id: F1, firNumber: 'N1', rentriQrCodeBytes: null }),
         findMany: jest.fn().mockResolvedValue([]),
       },
+      rentriNumeroVidimato: { findMany: jest.fn().mockResolvedValue([]) },
     }
     modelli = { listPredefiniti: jest.fn().mockResolvedValue([]), getById: jest.fn() }
     const logger: any = {
@@ -221,6 +225,22 @@ describe('PdfController — modelli di stampa e serie di FIR (HTTP)', () => {
         .send({ firIds: [F1, F2] })
       const [a, b] = pdf.generateFIRSeriePDF.mock.calls[0][0]
       expect(a.qrCodeDataUrl).toBeUndefined()
+      expect(b.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/)
+    })
+
+    it('serie mista (K2): numero e QR della scorta solo per i FIR che ne hanno consumato uno, una sola lettura', async () => {
+      prisma.fIR.findMany.mockResolvedValue([firTrovato(F1), firTrovato(F2)])
+      prisma.rentriNumeroVidimato.findMany.mockResolvedValue([
+        { firId: F2, numeroFir: 'XYZ 000200 R', qrCodeBytes: Buffer.from('b').toString('base64') },
+      ])
+      await http()
+        .post('/pdf/fir/serie')
+        .send({ firIds: [F1, F2] })
+      expect(prisma.rentriNumeroVidimato.findMany).toHaveBeenCalledTimes(1)
+      const [a, b] = pdf.generateFIRSeriePDF.mock.calls[0][0]
+      expect(a.fir.rentriNumeroFir).toBeUndefined()
+      expect(a.qrCodeDataUrl).toBeUndefined()
+      expect(b.fir.rentriNumeroFir).toBe('XYZ 000200 R')
       expect(b.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/)
     })
 

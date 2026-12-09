@@ -163,9 +163,15 @@ describe('Rotte codifiche', () => {
     await app.close()
   })
 
-  it('/status non richiede autenticazione ed espone lo stato Ok', async () => {
+  it('/status richiede autenticazione ed espone lo stato Ok', async () => {
     const app = creaApp()
-    const risposta = await app.inject({ method: 'GET', url: '/codifiche/v1.0/status' })
+    const anonima = await app.inject({ method: 'GET', url: '/codifiche/v1.0/status' })
+    expect(anonima.statusCode).toBe(403)
+    const risposta = await app.inject({
+      method: 'GET',
+      url: '/codifiche/v1.0/status',
+      headers: await intestazioniAutenticate(),
+    })
 
     expect(risposta.statusCode).toBe(200)
     expect(risposta.json()).toMatchObject({ status: 'Ok' })
