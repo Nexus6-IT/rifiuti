@@ -789,7 +789,9 @@ export class FIRPrismaRepository
             codiceBlocco: opzioni.numeroVidimato.codiceBlocco,
             firId: fir.id,
           })
-          if (!consumato) throw scortaRentriVuota()
+          if (!consumato && opzioni.numeroVidimato.obbligatorio !== false) {
+            throw scortaRentriVuota()
+          }
         }
 
         // Un'eccezione del dominio qui annulla l'intera transaction.

@@ -710,6 +710,21 @@ describe('EmettiFIRUseCase', () => {
       })
     })
 
+    it('MANUALE: la richiesta porta obbligatorio=false fino alla transaction (scorta vuota non blocca)', async () => {
+      const sorgente = {
+        perEmissione: jest.fn().mockResolvedValue({ numIscrSito: 'SITO-1', obbligatorio: false }),
+      }
+      const fir = preparaConSorgente(sorgente)
+      const spy = jest.spyOn(repository, 'emettiConNumerazione')
+
+      const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+
+      expect(r.isSuccess).toBe(true)
+      expect(spy.mock.calls[0][3]).toEqual({
+        numeroVidimato: { numIscrSito: 'SITO-1', obbligatorio: false },
+      })
+    })
+
     it('FIR non soggetto a RENTRI: nessuna opzione, emissione come prima', async () => {
       const sorgente = { perEmissione: jest.fn().mockResolvedValue(null) }
       const fir = preparaConSorgente(sorgente)
