@@ -139,6 +139,11 @@ describe('SyncFIRToRENTRIUseCase', () => {
       expect(mockFIRRepository.save).toHaveBeenCalledWith(mockFIR)
       expect(mockSyncLogRepository.save).toHaveBeenCalled()
       expect(mockDomainEvents.publish).toHaveBeenCalled()
+      // `rentri_sync_logs.id` e' una colonna uuid: un altro formato fa cadere l'insert su Postgres.
+      const idLog = mockSyncLogRepository.createPending.mock.calls[0][0].id
+      expect(idLog).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      )
     })
 
     /**
