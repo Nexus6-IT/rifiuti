@@ -100,8 +100,11 @@ export const FORMULARI_DA_AGGANCIARE = {
  * consonanti (come vuole il formato del numero FIR) e non coincide con quelli della pagina dei blocchi.
  */
 export const BLOCCO_SCORTA = 'VDMBLK'
-/** Quanti numeri vidima `prepara-rentri.ts` in scorta (un trasbordo parziale ne consuma uno). */
-export const NUMERI_IN_SCORTA = 3
+/**
+ * Quanti numeri vidima `prepara-rentri.ts` in scorta: un trasbordo parziale ne consuma uno, la spec della continuita'
+ * ne consuma uno a ogni esecuzione (il FIR cartaceo vidimato), e in locale la si ripete.
+ */
+export const NUMERI_IN_SCORTA = 10
 
 /** Codice EER con asterisco: rifiuto pericoloso (FIR da trasmettere a RENTRI). */
 export const CER_PERICOLOSO = '15 01 10*'

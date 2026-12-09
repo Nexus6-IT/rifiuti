@@ -14,7 +14,8 @@
  *   4. sulla fake: la credenziale di firma dell'azienda e un formulario in attesa di firma di partenza
  *      (`FirmaProduttoreTrasportatoreIniziale`), agganciato a un FIR locale in bozza.
  *
- * Idempotente: rilanciato non crea un secondo FIR. Solo database e fake locali: rifiuta di partire se
+ * NON e' idempotente: rilanciato fallisce sulle anagrafiche (400 «Esiste gia' un trasportatore»). La CI lo esegue una
+ * sola volta su un database nuovo. Solo database e fake locali: rifiuta di partire se
  * `DATABASE_URL` non e' locale o se il target e' di produzione. Mai `DATABASE_URL`/token nei log.
  */
 import { readFileSync } from 'fs'

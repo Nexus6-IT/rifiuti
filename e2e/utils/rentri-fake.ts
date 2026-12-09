@@ -89,3 +89,33 @@ export function conCreazioniAutomatiche(): void {
   test.beforeEach(async ({ request }) => imposta(request, true))
   test.afterEach(async ({ request }) => imposta(request, false))
 }
+
+/**
+ * Guasto della fake per la continuita' (`POST /__controllo/guasto`, K1). La fake ne tiene UNO solo alla volta: un
+ * secondo guasto sostituisce il primo, quindi le spec che lo usano girano in serie (la passata `tests/rentri` ha un
+ * solo worker) e DEVONO toglierlo a fine test con {@link togliGuastoFake}, anche se falliscono (`afterEach`).
+ * Senza `volte` il guasto dura finche' non si toglie (`-1`).
+ */
+export interface GuastoFake {
+  /** Prefisso del servizio della fake (`formulari`, `ca-rentri`, ...): senza, colpisce tutti i servizi. */
+  servizio?: string
+  /** Status HTTP da rispondere (503: ente giu'). */
+  stato?: number
+  /** Ritardo prima di rispondere, in ms (ente lento). */
+  ritardo_ms?: number
+}
+
+export async function impostaGuastoFake(
+  request: APIRequestContext,
+  guasto: GuastoFake
+): Promise<void> {
+  const r = await request.post(`${getRentriFakeUrl()}/__controllo/guasto`, {
+    data: { volte: -1, ...guasto },
+  })
+  if (!r.ok()) throw new Error(`fake RENTRI: guasto ha risposto ${r.status()}: ${await r.text()}`)
+}
+
+export async function togliGuastoFake(request: APIRequestContext): Promise<void> {
+  const r = await request.delete(`${getRentriFakeUrl()}/__controllo/guasto`)
+  if (!r.ok()) throw new Error(`fake RENTRI: rimozione del guasto ha risposto ${r.status()}`)
+}
