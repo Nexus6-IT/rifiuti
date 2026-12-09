@@ -158,7 +158,8 @@ export class TrasmettiFIRSecondoModalitaUseCase {
     }
 
     // Fase 3 (D4): un FIR importato non si accoda mai, ne' in AUTOMATICA ne' in IBRIDA.
-    const fir = await this.firRepository.findById(firId)
+    // (stessa lettura del controllo di K6b sopra: una sola per chiamata)
+    const fir = firCartaceo
     if (fir?.bloccatoInvio) {
       this.logger.info(
         "FIR bloccato all'invio a RENTRI (importato): nessuna trasmissione accodata",

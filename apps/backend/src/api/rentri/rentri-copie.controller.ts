@@ -22,7 +22,10 @@ import { richiediRuoloEffettivo } from '../me/richiedi-ruolo-effettivo'
 import { LoggerService } from '../../core/logger/logger.service'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
-import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+import {
+  FirBloccatoAllInvioError,
+  descriviBloccoInvio,
+} from '../../domain/fir/guardia-invio-rentri'
 import { CaricaQuartaCopiaUseCase } from '../../application/rentri/carica-quarta-copia.use-case'
 import {
   AggiornaCopieRentriUseCase,
@@ -256,11 +259,8 @@ export class RentriCopieController {
 
   private mappaErrore(error: unknown): Error {
     if (error instanceof FirBloccatoAllInvioError) {
-      return new ConflictException({
-        statusCode: 409,
-        codice: FirBloccatoAllInvioError.CODICE,
-        message: FirBloccatoAllInvioError.MESSAGGIO_UTENTE,
-      })
+      const { codice, messaggio } = descriviBloccoInvio(error)
+      return new ConflictException({ statusCode: 409, codice, message: messaggio })
     }
     if (!(error instanceof DomainException)) {
       return traduciErroreEnte(error)

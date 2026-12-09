@@ -32,6 +32,10 @@
  */
 
 import {
+  FirBloccatoAllInvioError,
+  descriviBloccoInvio,
+} from '../../domain/fir/guardia-invio-rentri'
+import {
   Controller,
   Get,
   Post,
@@ -373,6 +377,12 @@ export class RentriFormulariController {
         message: FirAnnullatoNelFrattempoError.MESSAGGIO_UTENTE,
         error: FirAnnullatoNelFrattempoError.CODICE,
       })
+    }
+
+    // Blocco all'invio (importato o cartaceo di continuita'): 409 col codice e il messaggio della classe concreta.
+    if (error instanceof FirBloccatoAllInvioError) {
+      const { codice, messaggio } = descriviBloccoInvio(error)
+      return new ConflictException({ message: messaggio, error: codice })
     }
 
     if (error instanceof DomainError) {

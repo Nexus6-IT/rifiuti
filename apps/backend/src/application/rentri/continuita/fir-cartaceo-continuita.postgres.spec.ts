@@ -163,4 +163,42 @@ describe('FIR cartaceo di continuita (Postgres reale, ruolo wasteflow_app)', () 
     expect(riletto.continuitaPeriodoId).toBeNull()
     expect(riletto.canSyncToRENTRI()).toBe(true)
   })
+
+  it('B1: il job delle trasmissioni sospese non elenca il cartaceo (ne lo lascia occupare il LIMIT); l ordinario si', async () => {
+    await owner.tenant.update({
+      where: { id: tenantId },
+      data: { rentriModalitaLegame: 'AUTOMATICA', subscriptionStatus: 'ACTIVE' },
+    })
+    await owner.rentriNumeroVidimato.create({
+      data: {
+        tenantId,
+        numIscrSito: SEDE,
+        codiceBlocco: 'BLOCCO-K6B2',
+        progressivo: 1,
+        numeroFir: 'BCDFG 000002 K',
+        qrCodeBytes: Buffer.from('qr').toString('base64'),
+        stato: 'DISPONIBILE',
+        dataVidimazione: new Date(),
+      },
+    })
+    const p = await periodi.apri(tenantId, { apertoDa: userId, motivo: 'x', statoEnte: STATO })
+    const cartaceo = await emettiFir({
+      numIscrSito: SEDE,
+      obbligatorio: true,
+      continuitaPeriodoId: p.id,
+    })
+    await periodi.chiudi(tenantId, { chiusoDa: userId, motivo: null })
+    const ordinario = await emettiFir()
+    await owner.$executeRaw`UPDATE firs SET updated_at = now() - interval '2 hours' WHERE id IN (${cartaceo.id}::uuid, ${ordinario.id}::uuid)`
+
+    const elenco = await firRepo.elencaTrasmissioniRentriSospese(
+      new Date(Date.now() - 3_600_000),
+      1000,
+      new Date('2000-01-01T00:00:00Z'),
+      [tenantId]
+    )
+    const ids = elenco.map(r => r.firId)
+    expect(ids).toContain(ordinario.id)
+    expect(ids).not.toContain(cartaceo.id)
+  })
 })

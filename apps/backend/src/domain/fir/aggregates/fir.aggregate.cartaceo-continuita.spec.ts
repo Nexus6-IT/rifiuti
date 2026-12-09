@@ -55,4 +55,12 @@ describe('FIR cartaceo di continuita (K6b)', () => {
     expect(FirCartaceoContinuitaError.MESSAGGIO_UTENTE).toMatch(/continuità/i)
     expect(FirCartaceoContinuitaError.MESSAGGIO_UTENTE).not.toContain('fir-segreto')
   })
+
+  it('I3: il messaggio interno (log, failedReason del job) parla di cartaceo di continuita, mai di FIR importato', () => {
+    const e = new FirCartaceoContinuitaError('fir-1')
+    expect(e.message).toMatch(/continuità/i)
+    expect(e.message).toMatch(/cartaceo/i)
+    expect(e.message).not.toMatch(/importato|riconciliazione/i)
+    expect(e.name).toBe('FirCartaceoContinuitaError')
+  })
 })

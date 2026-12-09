@@ -22,10 +22,13 @@ export class FirBloccatoAllInvioError extends DomainError {
 
   constructor(
     firId: string,
-    readonly motivo: string | null
+    readonly motivo: string | null,
+    /** Messaggio interno alternativo (per le sottoclassi che non sono un import). */
+    messaggio?: string
   ) {
     super(
-      `Il FIR ${firId} e' bloccato all'invio a RENTRI${motivo ? `: ${motivo}` : ''} (importato, in attesa di riconciliazione)`
+      messaggio ??
+        `Il FIR ${firId} e' bloccato all'invio a RENTRI${motivo ? `: ${motivo}` : ''} (importato, in attesa di riconciliazione)`
     )
     this.name = 'FirBloccatoAllInvioError'
   }
@@ -56,7 +59,11 @@ export class FirCartaceoContinuitaError extends FirBloccatoAllInvioError {
     "Per gli adempimenti dopo l'indisponibilità segui l'elenco di riallineamento."
 
   constructor(firId: string) {
-    super(firId, 'emesso in continuità RENTRI (cartaceo)')
+    super(
+      firId,
+      'emesso in continuità RENTRI (cartaceo)',
+      `Il FIR ${firId} è stato emesso in continuità RENTRI: cartaceo, nessuna scrittura digitale presso l'ente`
+    )
     this.name = 'FirCartaceoContinuitaError'
   }
 }
@@ -75,4 +82,16 @@ export interface FirConPeriodoContinuita {
  */
 export function verificaFirNonCartaceoContinuita(fir: FirConPeriodoContinuita): void {
   if (fir.continuitaPeriodoId) throw new FirCartaceoContinuitaError(fir.id)
+}
+
+/**
+ * Codice e messaggio della risposta HTTP (409) per QUALUNQUE blocco all'invio, letti dalla classe concreta: un
+ * FIR importato e un cartaceo di continuita' non devono scambiarsi codice e messaggio (K6b). Senza id.
+ */
+export function descriviBloccoInvio(errore: FirBloccatoAllInvioError): {
+  codice: string
+  messaggio: string
+} {
+  const classe = errore.constructor as typeof FirBloccatoAllInvioError
+  return { codice: classe.CODICE, messaggio: classe.MESSAGGIO_UTENTE }
 }

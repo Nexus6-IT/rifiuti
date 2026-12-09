@@ -4,7 +4,10 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common'
-import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+import {
+  FirBloccatoAllInvioError,
+  FirCartaceoContinuitaError,
+} from '../../domain/fir/guardia-invio-rentri'
 import * as Sentry from '@sentry/node'
 import {
   PrismaClientKnownRequestError,
@@ -193,6 +196,19 @@ describe('HttpExceptionFilter - segnalazione a Bugsink', () => {
       "FIR importato: l'invio a RENTRI è bloccato fino alla riconciliazione"
     )
     expect(JSON.stringify(corpo.message)).not.toContain('fir-1')
+    expect(Sentry.captureException).not.toHaveBeenCalled()
+  })
+
+  it('K6b M1: un FIR cartaceo di continuita e un 409 RENTRI_FIR_CARTACEO_CONTINUITA senza id', () => {
+    filter.catch(new FirCartaceoContinuitaError('fir-1'), host)
+
+    expect(response.status).toHaveBeenCalledWith(409)
+    const corpo = response.json.mock.calls[0][0]
+    expect(corpo).toEqual(
+      expect.objectContaining({ statusCode: 409, error: 'RENTRI_FIR_CARTACEO_CONTINUITA' })
+    )
+    expect(corpo.message).toMatch(/cartaceo/i)
+    expect(JSON.stringify(corpo)).not.toContain('fir-1')
     expect(Sentry.captureException).not.toHaveBeenCalled()
   })
 

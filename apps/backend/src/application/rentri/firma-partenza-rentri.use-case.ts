@@ -285,6 +285,8 @@ export class FirmaPartenzaRentriUseCase {
       if (!(await this.moduli.moduliAttivi(tenantId)).includes('rentri')) {
         return { stato: 'NON_APPLICABILE' }
       }
+      // K6b: un cartaceo di continuita' non avra' mai un formulario digitale: niente promessa di una firma futura.
+      if (fir.continuitaPeriodoId) return { stato: 'NON_APPLICABILE' }
       if (!fir.rentriNumeroFir) {
         return {
           stato: 'NON_ANCORA_LEGATO',
