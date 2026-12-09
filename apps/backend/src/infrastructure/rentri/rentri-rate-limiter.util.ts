@@ -1,4 +1,6 @@
 import { MetricsService } from '../../core/metrics/metrics.service'
+import type { ServizioRentri } from '../../domain/rentri/continuita/codici'
+import { osservaTentativo, type OsservatoreEsiti } from './disponibilita/osserva-esito-rentri'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 
 /**
@@ -16,15 +18,30 @@ import { RentriRateLimiterService } from './rentri-rate-limiter.service'
  *   operazione: un retry per 429/5xx consuma budget come ogni richiesta.
  * - `rilascia()` e' sempre in `finally`.
  * - Senza limitatore (costruzioni dirette nei test) esegue l'azione e basta.
+ * - K4: con `osservazione` il tentativo viene anche osservato (servizio, durata,
+ *   esito) per il rilevatore passivo della disponibilita' dell'ente. Solo il
+ *   tentativo HTTP, non l'attesa del limitatore. Nessun effetto sul risultato
+ *   ne' sugli errori: un guasto dell'osservazione non fa mai fallire la chiamata.
  */
+export interface OsservazioneTentativo {
+  servizio: ServizioRentri
+  /** Assente (costruzioni dirette nei test) = nessuna osservazione. */
+  osservatore?: OsservatoreEsiti
+}
+
 export async function conRateLimiterPerTenant<T>(
   rateLimiter: RentriRateLimiterService | undefined,
   metrics: MetricsService,
   tenantId: string,
-  azione: () => Promise<T>
+  azione: () => Promise<T>,
+  osservazione?: OsservazioneTentativo
 ): Promise<T> {
+  const tentativo = osservazione?.osservatore
+    ? () => osservaTentativo(osservazione.osservatore, osservazione.servizio, tenantId, azione)
+    : azione
+
   if (!rateLimiter) {
-    return azione()
+    return tentativo()
   }
 
   const inizio = Date.now()
@@ -35,7 +52,7 @@ export async function conRateLimiterPerTenant<T>(
   )
 
   try {
-    return await azione()
+    return await tentativo()
   } finally {
     await permesso.rilascia()
   }
