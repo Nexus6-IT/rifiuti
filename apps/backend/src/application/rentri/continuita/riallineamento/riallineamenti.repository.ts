@@ -32,6 +32,8 @@ export interface VoceRiallineamentoRiga {
   bloccataFino: Date | null
   ultimoErroreCodice: string | null
   ultimoErrore: string | null
+  /** Motivo di una chiusura decisa da una persona («non dovuta»). */
+  motivoChiusura: string | null
   chiusaDa: string | null
   createdAt: Date
   updatedAt: Date
@@ -70,6 +72,8 @@ export interface RegistroDaTrasmettere {
 export interface CandidatiElenco {
   identificativiAzienda: string[]
   fir: FirDelPeriodo[]
+  /** FIR digitali ancora incerti o in sospeso alla chiusura (`FIR_DIGITALE_DA_VERIFICARE`). */
+  firDigitali: string[]
   registri: RegistroDaTrasmettere[]
 }
 
@@ -165,8 +169,32 @@ export class RiallineamentiRepository {
         destinatario: { codiceFiscale: f.receiverCodiceFiscale, partitaIva: f.receiverPartitaIva },
       }))
 
-      // Annotazioni «da trasmettere» (stesso predicato del termine E0 e della guardia di chiusura) nate nel periodo
-      // o la cui riga di trasmissione si e' mossa nel periodo; mai le escluse dall'invio da un ADMIN.
+      // FIR digitali (nessun periodo) che alla chiusura sono ancora incerti o in sospeso: trasmissione in corso o
+      // fallita, transazione accettata e non letta fino all'esito, oppure nessun numero ma almeno un tentativo.
+      // Non e' la fotografia «all'apertura» del piano: conta cio' che resta incerto quando si chiude. Mai i bloccati
+      // all'invio (importati) ne' i FIR mossi dopo la chiusura.
+      const digitali = await this.prisma.fIR.findMany({
+        where: {
+          tenantId,
+          continuitaPeriodoId: null,
+          bloccatoInvio: false,
+          status: { notIn: ['DRAFT', 'AWAITING_PRODUCER', 'CANCELLED'] },
+          updatedAt: { lte: chiusoIl },
+          OR: [
+            { rentriSyncStatus: { in: ['SYNCING', 'FAILED'] } },
+            { rentriTransazioneInAttesa: { not: null } },
+            { rentriNumeroFir: null, rentriSyncAttempts: { gt: 0 } },
+          ],
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      })
+
+      // Annotazioni ferme nel periodo: quelle «da trasmettere» del termine E0 (stesso predicato) PIU' quelle in
+      // `IN_INVIO`/`ATTESA_ESITO` (lotti sospesi dalla pausa dei job: per E0 sono in corso, qui sono da riallineare).
+      // Nate nel periodo o con la riga mossa nel periodo, ma non dopo la chiusura; mai le escluse dall'invio da un
+      // ADMIN ne' i registri chiusi su RENTRI. La data piu' vecchia e' quella delle SOLE annotazioni del periodo: la
+      // scadenza della voce puo' essere piu' tarda del termine E0 reale del registro (lo copre l'avviso E0).
       const registriRighe = await this.prisma.$queryRaw<
         Array<{ registroId: string; piuVecchia: Date }>
       >`
@@ -178,20 +206,45 @@ export class RiallineamentiRepository {
           LEFT JOIN "movimenti_trasmissione_rentri" t
             ON t."movimento_id" = m."id" AND t."tenant_id" = m."tenant_id"
          WHERE m."tenant_id" = ${tenantId}::uuid
+           AND r."rentri_chiuso_il" IS NULL
            AND (t."id" IS NULL OR t."escluso_il" IS NULL)
-           AND ${PREDICATO_DA_TRASMETTERE}
+           AND (${PREDICATO_DA_TRASMETTERE} OR t."stato"::text IN ('IN_INVIO', 'ATTESA_ESITO'))
            AND m."created_at" <= ${chiusoIl}
+           AND (t."id" IS NULL OR t."updated_at" <= ${chiusoIl})
            AND (m."created_at" >= ${periodo.apertoIl} OR t."updated_at" >= ${periodo.apertoIl})
          GROUP BY m."registro_id"
          ORDER BY m."registro_id"`
       return {
         identificativiAzienda,
         fir,
+        firDigitali: digitali.map(f => f.id),
         registri: registriRighe.map(r => ({
           registroId: r.registroId,
           annotazionePiuVecchia: r.piuVecchia,
         })),
       }
+    })
+  }
+
+  /**
+   * I periodi CHIUSI con almeno un FIR annullato (dopo la chiusura, per il periodo) senza la voce
+   * `NUMERO_DA_ANNULLARE`: il numero vidimato resta consumato (L7) e nessuno lo ricorderebbe. K8b la chiama a ogni
+   * giro per azienda e ricostruisce questi periodi (`CostruisciElencoUseCase.ricostruisciPerAnnulliMancanti`).
+   */
+  async periodiConAnnulliSenzaVoce(tenantId: string): Promise<string[]> {
+    return this.nelTenant(tenantId, async () => {
+      const righe = await this.prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT DISTINCT p."id"::text AS "id"
+          FROM "rentri_continuita_periodi" p
+          JOIN "firs" f ON f."continuita_periodo_id" = p."id" AND f."tenant_id" = p."tenant_id"
+         WHERE p."tenant_id" = ${tenantId}::uuid AND p."chiuso_il" IS NOT NULL
+           AND f."status"::text = 'CANCELLED'
+           AND NOT EXISTS (
+             SELECT 1 FROM "rentri_riallineamenti" v
+              WHERE v."tenant_id" = f."tenant_id" AND v."periodo_id" = p."id"
+                AND v."tipo"::text = 'NUMERO_DA_ANNULLARE' AND v."oggetto_id" = f."id")
+         ORDER BY 1`
+      return righe.map(r => r.id)
     })
   }
 
@@ -221,6 +274,18 @@ export class RiallineamentiRepository {
             skipDuplicates: true,
           })
           nate = res.count
+        }
+        // La voce del registro aperta di un periodo precedente assorbe quella nuova (unico parziale): la sua scadenza
+        // non puo' essere piu' tarda di quella nuova (le voci non terminali la lasciano cambiare, trigger K3).
+        for (const v of voci) {
+          if (v.tipo !== 'TRASMISSIONE_REGISTRO' || !v.scadenza) continue
+          await tx.$executeRaw`
+            UPDATE "rentri_riallineamenti"
+               SET "scadenza" = LEAST("scadenza", ${v.scadenza}::date), "updated_at" = now()
+             WHERE "tenant_id" = ${tenantId}::uuid AND "tipo"::text = 'TRASMISSIONE_REGISTRO'
+               AND "oggetto_id" = ${v.oggettoId}::uuid
+               AND "stato"::text NOT IN ('FATTA', 'NON_DOVUTA', 'FATTA_ALTROVE')
+               AND ("scadenza" IS NULL OR "scadenza" > ${v.scadenza}::date)`
         }
         // UPDATE mirato: solo `elenco_completo_il` nel SET (niente id/tenant_id, rilievo R2 di K3).
         const segnati = await tx.$queryRaw<Array<{ id: string }>>`
@@ -277,7 +342,7 @@ export class RiallineamentiRepository {
   /**
    * ADMIN: la voce non e' dovuta. Da ogni stato non terminale; una voce IN_CORSO con il lock ancora valido non si
    * chiude (un'esecuzione automatica ci sta lavorando). La transition e' una sola UPDATE condizionata.
-   * L'identita' di chi chiude e' in `chiusa_da`, il motivo nell'audit (`activity_logs`) nella stessa transaction.
+   * Chi chiude e' in `chiusa_da`, il motivo in `motivo_chiusura` (stesso UPDATE) e nell'audit (`activity_logs`).
    */
   async segnaNonDovuta(
     tenantId: string,
@@ -289,8 +354,8 @@ export class RiallineamentiRepository {
       this.prisma.$transaction(async tx => {
         const righe = await tx.$queryRaw<Array<{ id: string }>>`
           UPDATE "rentri_riallineamenti"
-             SET "stato" = 'NON_DOVUTA', "chiusa_da" = ${userId}::uuid, "bloccata_fino" = NULL,
-                 "updated_at" = now()
+             SET "stato" = 'NON_DOVUTA', "chiusa_da" = ${userId}::uuid, "motivo_chiusura" = ${motivo},
+                 "bloccata_fino" = NULL, "updated_at" = now()
            WHERE "tenant_id" = ${tenantId}::uuid AND "id" = ${id}::uuid
              AND ("stato"::text IN ('DA_FARE', 'IN_ERRORE')
                   OR ("stato"::text = 'IN_CORSO' AND ("bloccata_fino" IS NULL OR "bloccata_fino" < now())))
@@ -366,6 +431,7 @@ export class RiallineamentiRepository {
     bloccataFino: Date | null
     ultimoErroreCodice: string | null
     ultimoErrore: string | null
+    motivoChiusura: string | null
     chiusaDa: string | null
     createdAt: Date
     updatedAt: Date

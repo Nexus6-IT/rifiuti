@@ -27,6 +27,10 @@ export interface VoceElenco {
   scadenza: string | null
   /** I termini sono SEMPRE indicativi (§7 L4): non derivano da una norma confermata. */
   scadenzaIndicativa: true
+  /** Come si lavora la voce: in automatico (K8b) o con un gesto dell'utente. */
+  esecuzione: 'AUTOMATICA' | 'GESTO'
+  /** Motivo di una chiusura decisa da una persona («non dovuta»). */
+  motivoChiusura: string | null
   tentativi: number
   ultimoErroreCodice: string | null
   ultimoErrore: string | null
@@ -37,12 +41,28 @@ export interface VoceElenco {
 export interface ElencoRiallineamento {
   periodo: PeriodoContinuita | null
   terminiIndicativi: true
-  /** Conteggio per ogni stato (zero compreso). */
+  /** Tipi di voce che l'elenco NON genera: servono a dire all'utente cosa controllare a mano. */
+  tipiNonGenerati: RiallineamentoTipo[]
+  /** Conteggio per ogni stato (zero compreso), delle voci mostrate: comprese le aperte di periodi precedenti. */
   conteggi: Record<RiallineamentoStato, number>
   voci: VoceElenco[]
 }
 
 const TERMINALI: readonly RiallineamentoStato[] = ['FATTA', 'NON_DOVUTA', 'FATTA_ALTROVE']
+
+/**
+ * Voci a gesto. `TRASMISSIONE_PERICOLOSO` di un FIR cartaceo lo e' finche' L9 (piano §7) non e' chiuso: il caso d'uso
+ * esistente richiede formulario e xFIR digitali che un cartaceo non ha.
+ */
+const A_GESTO: ReadonlySet<RiallineamentoTipo> = new Set<RiallineamentoTipo>([
+  'COPIA_CARTACEA',
+  'OPERAZIONE_SOSPESA',
+  'NUMERO_DA_ANNULLARE',
+  'TRASMISSIONE_PERICOLOSO',
+])
+
+/** Tipi che l'elenco non sa generare (nessun dato persistente: i 409 del periodo non si registrano). */
+export const TIPI_NON_GENERATI: readonly RiallineamentoTipo[] = ['OPERAZIONE_SOSPESA']
 
 /** La voce come la vede l'API; `periodoId` e' il periodo che si sta guardando. */
 export function comeVoceElenco(v: VoceRiallineamentoRiga, periodoId: string): VoceElenco {
@@ -56,6 +76,8 @@ export function comeVoceElenco(v: VoceRiallineamentoRiga, periodoId: string): Vo
     stato: v.stato,
     scadenza: v.scadenza ? v.scadenza.toISOString().slice(0, 10) : null,
     scadenzaIndicativa: true,
+    esecuzione: A_GESTO.has(v.tipo) ? 'GESTO' : 'AUTOMATICA',
+    motivoChiusura: v.motivoChiusura,
     tentativi: v.tentativi,
     ultimoErroreCodice: v.ultimoErroreCodice,
     ultimoErrore: v.ultimoErrore,
@@ -78,7 +100,13 @@ export class LeggiElencoRiallineamentoUseCase {
       : await this.repository.ultimoPeriodo(tenantId)
     if (!periodo) {
       if (periodoId) throw new PeriodoContinuitaNonTrovatoError()
-      return { periodo: null, terminiIndicativi: true, conteggi: conteggiVuoti(), voci: [] }
+      return {
+        periodo: null,
+        terminiIndicativi: true,
+        tipiNonGenerati: [...TIPI_NON_GENERATI],
+        conteggi: conteggiVuoti(),
+        voci: [],
+      }
     }
     const righe = await this.repository.elencaPerPeriodo(tenantId, periodo)
 
@@ -93,8 +121,8 @@ export class LeggiElencoRiallineamentoUseCase {
           tenantId: r.tenantId,
           tipo: r.tipo,
           scadenza: r.scadenza,
-          riferimento: r.riferimento,
-          progressivo: null,
+          riferimento: r.riferimento, // data di trasporto del FIR: per un cartaceo l'accettazione non e' nota
+          progressivo: null, // piu' registri: ordine di creazione
         }))
       ).map(v => perId.get(v.id) as VoceConRiferimento)
     const aperte = ordinate(righe.filter(r => !TERMINALI.includes(r.stato)))
@@ -103,6 +131,7 @@ export class LeggiElencoRiallineamentoUseCase {
     return {
       periodo,
       terminiIndicativi: true,
+      tipiNonGenerati: [...TIPI_NON_GENERATI],
       conteggi,
       voci: [...aperte, ...chiuse].map(r => comeVoceElenco(r, periodo.id)),
     }

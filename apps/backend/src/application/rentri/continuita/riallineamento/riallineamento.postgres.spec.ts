@@ -173,11 +173,17 @@ describe('Riallineamento RENTRI (K8a, Postgres reale, ruolo wasteflow_app)', () 
     return f.id
   }
 
-  async function movimento(az: Az, registrazione: string, stato?: 'DA_TRASMETTERE' | 'TRASMESSA') {
+  async function movimento(
+    az: Az,
+    registrazione: string,
+    stato?: 'DA_TRASMETTERE' | 'TRASMESSA' | 'ATTESA_ESITO',
+    registroId: string = az.registroId,
+    extra: Record<string, unknown> = {}
+  ) {
     const m = await owner.wasteMovement.create({
       data: {
         tenantId: az.tenantId,
-        registroId: az.registroId,
+        registroId,
         progressiveYear: 2026,
         progressiveNumber: ++progressivo,
         cerCode: '15 01 01',
@@ -188,6 +194,7 @@ describe('Riallineamento RENTRI (K8a, Postgres reale, ruolo wasteflow_app)', () 
         registrationDate: new Date(registrazione),
         causale: 'PRODUZIONE_INTERNA',
         quantity: 100,
+        ...extra,
       } as never,
     })
     if (stato) {
@@ -195,17 +202,29 @@ describe('Riallineamento RENTRI (K8a, Postgres reale, ruolo wasteflow_app)', () 
         data: {
           tenantId: az.tenantId,
           movimentoId: m.id,
-          registroId: az.registroId,
+          registroId,
           tipo: 'CARICO',
           origine: 'MANUALE',
           stato,
           bloccatoInvio: stato === 'TRASMESSA',
           motivoBlocco: stato === 'TRASMESSA' ? 'prova' : null,
+          ...(stato === 'ATTESA_ESITO' ? { transazioneId: randomUUID() } : {}),
         } as never,
       })
     }
     return m
   }
+
+  const nuovoRegistro = (az: Az, descrizione: string) =>
+    owner.registroRifiuti.create({
+      data: {
+        tenantId: az.tenantId,
+        descrizione,
+        codice: `K8A${nUtente}`,
+        identificativoRentri: `R${String(++nUtente).padStart(10, '0')}`,
+        invioRentriAutomaticoDal: new Date('2020-01-01T00:00:00Z'),
+      },
+    })
 
   const voci = (az: Az, periodoId?: string) =>
     owner.rentriRiallineamento.findMany({
@@ -601,6 +620,169 @@ describe('Riallineamento RENTRI (K8a, Postgres reale, ruolo wasteflow_app)', () 
           riprova.execute({ tenantId: b.tenantId, userId: b.adminId, voceId: id })
         ).rejects.toMatchObject({ response: { error: 'VOCE_RIALLINEAMENTO_NON_TROVATA' } })
       })
+    })
+  })
+
+  describe('correzioni della review finale (K8a)', () => {
+    it('I1: due giri insieme creano un solo avviso per ADMIN e voce, e un solo avviso di nascita', async () => {
+      const x = await azienda('Lock X SRL')
+      const px = await apriPeriodo(x)
+      const oggi = new Date()
+      const dom = new Date(
+        Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), oggi.getUTCDate() + 1)
+      )
+      const v = await owner.rentriRiallineamento.create({
+        data: {
+          tenantId: x.tenantId,
+          periodoId: px.id,
+          tipo: 'COPIA_CARTACEA',
+          oggettoTipo: 'FIR',
+          oggettoId: randomUUID(),
+          scadenza: dom,
+        },
+      })
+      await Promise.all([avvisi.avvisaScadenze(oggi), avvisi.avvisaScadenze(oggi)])
+      expect(
+        await owner.notification.count({
+          where: {
+            tenantId: x.tenantId,
+            relatedEntityId: v.id,
+            type: 'RENTRI_CONTINUITA_RIALLINEAMENTO',
+          },
+        })
+      ).toBe(1)
+      await Promise.all([
+        avvisi.nascitaElenco(x.tenantId, px.id, 3),
+        avvisi.nascitaElenco(x.tenantId, px.id, 3),
+        avvisi.nascitaElenco(x.tenantId, px.id, 3),
+      ])
+      expect(
+        await owner.notification.count({
+          where: {
+            tenantId: x.tenantId,
+            relatedEntityId: px.id,
+            type: 'RENTRI_CONTINUITA_RIALLINEAMENTO',
+          },
+        })
+      ).toBe(1)
+    })
+
+    it('I2 e I5: FIR digitali incerti, registri con annotazioni in attesa di esito; nessuna delle esclusioni', async () => {
+      const c = await azienda('Digitali SRL')
+      const pc = await apriPeriodo(c)
+      const digitale = async (sync: string, tentativi: number, inAttesa: string | null) => {
+        const id = await creaFir(c, { produttore: c.partitaIva })
+        await owner.$executeRaw`
+          UPDATE firs SET status = 'AWAITING_CARRIER'::fir_status, rentri_sync_status = ${sync}::rentri_sync_status,
+                 rentri_sync_attempts = ${tentativi}, rentri_transazione_in_attesa = ${inAttesa}
+           WHERE id = ${id}::uuid`
+        return id
+      }
+      const incerto = await digitale('SYNCING', 1, null)
+      const inAttesa = await digitale('PENDING', 0, 'T-123')
+      const pulito = await digitale('PENDING', 0, null)
+      // Registri: in attesa di esito (conta), chiuso su RENTRI (non conta), annotazione vecchia ferma (non conta).
+      const rAttesa = await nuovoRegistro(c, 'in attesa di esito')
+      await movimento(c, '2026-12-01T09:00:00Z', 'ATTESA_ESITO', rAttesa.id)
+      const rChiuso = await nuovoRegistro(c, 'chiuso')
+      await movimento(c, '2026-12-01T09:00:00Z', 'DA_TRASMETTERE', rChiuso.id)
+      await owner.$executeRaw`UPDATE registri_rifiuti SET rentri_chiuso_il = now() WHERE id = ${rChiuso.id}::uuid`
+      const chiuso = await chiudiPeriodo(c)
+      // Dopo la chiusura: un FIR digitale incerto nato dopo, e una riga di trasmissione di un movimento vecchio mossa dopo.
+      const dopo = await digitale('SYNCING', 1, null)
+      const rDopo = await nuovoRegistro(c, 'mosso dopo')
+      await movimento(c, '2026-01-10T00:00:00Z', 'DA_TRASMETTERE', rDopo.id, {
+        createdAt: new Date('2026-01-10T00:00:00Z'),
+      })
+      await elenco.execute({ tenantId: c.tenantId, periodoId: pc.id })
+
+      const righe = await voci(c, pc.id)
+      const oggetti = righe.map(v => `${v.tipo}:${v.oggettoId}`)
+      expect(oggetti).toContain(`FIR_DIGITALE_DA_VERIFICARE:${incerto}`)
+      expect(oggetti).toContain(`FIR_DIGITALE_DA_VERIFICARE:${inAttesa}`)
+      expect(oggetti).not.toContain(`FIR_DIGITALE_DA_VERIFICARE:${pulito}`)
+      expect(oggetti).not.toContain(`FIR_DIGITALE_DA_VERIFICARE:${dopo}`)
+      expect(righe.find(v => v.oggettoId === incerto)?.scadenza).toBeNull()
+      expect(oggetti).toContain(`TRASMISSIONE_REGISTRO:${rAttesa.id}`)
+      expect(oggetti).not.toContain(`TRASMISSIONE_REGISTRO:${rChiuso.id}`)
+      expect(oggetti).not.toContain(`TRASMISSIONE_REGISTRO:${rDopo.id}`)
+      expect(chiuso.chiusoIl).not.toBeNull()
+    })
+
+    it('I2: la lettura dichiara il tipo non generato; I6: l esecuzione (automatica o a gesto) e indicata', async () => {
+      const c = await azienda('Lettura SRL')
+      const pc = await apriPeriodo(c)
+      await creaFir(c, { cer: '13 02 05*', produttore: c.partitaIva, periodoId: pc.id })
+      await movimento(c, '2026-12-01T09:00:00Z', 'DA_TRASMETTERE')
+      await chiudiPeriodo(c)
+      await elenco.execute({ tenantId: c.tenantId, periodoId: pc.id })
+      const el = await leggi.execute(c.tenantId, pc.id)
+      expect(el.tipiNonGenerati).toEqual(['OPERAZIONE_SOSPESA'])
+      const per = (t: string) => el.voci.find(v => v.tipo === t)!
+      expect(per('TRASMISSIONE_PERICOLOSO').esecuzione).toBe('GESTO') // finche' L9 non e' chiuso
+    })
+
+    it('I3: un FIR annullato dopo la chiusura: la voce NUMERO_DA_ANNULLARE si genera ricostruendo, una volta sola', async () => {
+      const e = await azienda('Annulli SRL')
+      const pe = await apriPeriodo(e)
+      const fir = await creaFir(e, { trasportatore: e.partitaIva, periodoId: pe.id })
+      await chiudiPeriodo(e)
+      await elenco.execute({ tenantId: e.tenantId, periodoId: pe.id })
+      expect((await voci(e, pe.id)).map(v => v.tipo)).toEqual(['COPIA_CARTACEA'])
+      expect(await repo.periodiConAnnulliSenzaVoce(e.tenantId)).toEqual([])
+      await owner.$executeRaw`UPDATE firs SET status = 'CANCELLED'::fir_status WHERE id = ${fir}::uuid`
+      expect(await repo.periodiConAnnulliSenzaVoce(e.tenantId)).toEqual([pe.id])
+      const esiti = await elenco.ricostruisciPerAnnulliMancanti(e.tenantId)
+      expect(esiti).toHaveLength(1)
+      expect((await voci(e, pe.id)).map(v => v.tipo).sort()).toEqual([
+        'COPIA_CARTACEA',
+        'NUMERO_DA_ANNULLARE',
+      ])
+      expect(await repo.periodiConAnnulliSenzaVoce(e.tenantId)).toEqual([])
+      expect(await elenco.ricostruisciPerAnnulliMancanti(e.tenantId)).toEqual([])
+    })
+
+    it('I4: la voce del registro assorbita da quella aperta del periodo precedente ne abbassa la scadenza', async () => {
+      const d = await azienda('Registro LEAST SRL')
+      await apriPeriodo(d)
+      await movimento(d, '2026-11-20T09:00:00Z', 'DA_TRASMETTERE')
+      const p1 = await chiudiPeriodo(d)
+      await elenco.execute({ tenantId: d.tenantId, periodoId: p1.id })
+      const v1 = (await voci(d)).find(v => v.tipo === 'TRASMISSIONE_REGISTRO')!
+      expect(v1.scadenza?.toISOString().slice(0, 10)).toBe('2026-12-31')
+      await apriPeriodo(d)
+      await movimento(d, '2026-10-05T09:00:00Z', 'DA_TRASMETTERE')
+      const p2 = await chiudiPeriodo(d)
+      const esito = await elenco.execute({ tenantId: d.tenantId, periodoId: p2.id })
+      expect(esito.nate).toBe(0)
+      const registro = (await voci(d)).filter(v => v.tipo === 'TRASMISSIONE_REGISTRO')
+      expect(registro).toHaveLength(1)
+      expect(registro[0].scadenza?.toISOString().slice(0, 10)).toBe('2026-11-30')
+    })
+
+    it('I7: non-dovuta scrive il motivo nello stesso UPDATE e la lettura lo restituisce', async () => {
+      const f = await azienda('Motivo SRL')
+      const pf = await apriPeriodo(f)
+      await chiudiPeriodo(f)
+      const v = await owner.rentriRiallineamento.create({
+        data: {
+          tenantId: f.tenantId,
+          periodoId: pf.id,
+          tipo: 'OPERAZIONE_SOSPESA',
+          oggettoTipo: 'FIR',
+          oggettoId: randomUUID(),
+        },
+      })
+      const chiusa = await nonDovuta.execute({
+        tenantId: f.tenantId,
+        userId: f.adminId,
+        voceId: v.id,
+        motivo: ' fatto dal portale ',
+      })
+      expect(chiusa.motivoChiusura).toBe('fatto dal portale')
+      expect((await leggi.execute(f.tenantId, pf.id)).voci[0].motivoChiusura).toBe(
+        'fatto dal portale'
+      )
     })
   })
 

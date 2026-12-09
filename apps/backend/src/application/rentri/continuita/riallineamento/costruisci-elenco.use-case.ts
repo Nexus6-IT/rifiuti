@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
+import { segnalaErroreJob } from '../../../../core/monitoring/segnala-errore-job'
 import { rifiutoPericoloso } from '../../../../domain/fir/rifiuto-pericoloso'
 import { soggettoCoincide } from '../../soggetto-tenant-rentri'
 import type { PeriodoContinuita } from '../periodi-continuita.repository'
@@ -24,9 +25,11 @@ import { calcolaScadenzaVoce } from './scadenze-riallineamento'
  * - FIR cartaceo non annullato dove l'azienda e' fra i trasportatori -> `COPIA_CARTACEA`;
  * - registro con annotazioni rimaste in coda o sospese nel periodo -> `TRASMISSIONE_REGISTRO` (oggetto = il registro).
  *
- * Non generate qui (nessun dato persistente da cui ricavarle): `OPERAZIONE_SOSPESA` (i 409 del periodo non si
- * registrano) e `FIR_DIGITALE_DA_VERIFICARE` (stato all'apertura non conservato): vedi il report di K8a.
- * Funzione pura: l'ordine delle voci e' quello dei candidati.
+ * - FIR digitale ancora incerto o in sospeso alla chiusura -> `FIR_DIGITALE_DA_VERIFICARE` (senza scadenza).
+ *
+ * NON generata: `OPERAZIONE_SOSPESA` (i 409 del periodo non si registrano: l'API lo dichiara con `tipiNonGenerati`).
+ * `elenco_completo_il` vuol dire «elenco costruito dai dati disponibili», non «tutte le operazioni rifiutate sono
+ * elencate». Funzione pura: l'ordine delle voci e' quello dei candidati.
  */
 export function costruisciVoci(
   periodo: PeriodoContinuita,
@@ -73,6 +76,15 @@ export function costruisciVoci(
     }
   }
 
+  for (const firId of candidati.firDigitali) {
+    voci.push({
+      tipo: 'FIR_DIGITALE_DA_VERIFICARE',
+      oggettoTipo: 'FIR',
+      oggettoId: firId,
+      scadenza: calcolaScadenzaVoce('FIR_DIGITALE_DA_VERIFICARE', { chiusoIl }, env),
+    })
+  }
+
   for (const registro of candidati.registri) {
     voci.push({
       tipo: 'TRASMISSIONE_REGISTRO',
@@ -106,7 +118,8 @@ export interface CostruisciElencoInput {
 /**
  * Costruisce (o ricostruisce, senza doppioni) l'elenco di riallineamento di un periodo chiuso. Chiamato dalla
  * chiusura (`DisattivaContinuitaUseCase`) e, in sicurezza, dal job di riallineamento per i periodi chiusi senza
- * elenco completo (K8b). Gli avvisi agli ADMIN sono idempotenti: ripetere la chiamata non li duplica.
+ * elenco completo (K8b). Si puo' richiamare anche su un periodo con l'elenco gia' completo (idempotente: nessun
+ * doppione, l'avviso di nascita non si ripete e, se era fallito, si ritenta qui). Gli avvisi agli ADMIN non si duplicano.
  */
 @Injectable()
 export class CostruisciElencoUseCase {
@@ -134,7 +147,19 @@ export class CostruisciElencoUseCase {
         `Avviso di nascita dell'elenco di riallineamento non creato (periodo ${periodo.id})`,
         errore instanceof Error ? errore.stack : String(errore)
       )
+      segnalaErroreJob('avvisoNascitaElencoRiallineamento', errore, { tenantId: input.tenantId })
     }
     return { periodoId: periodo.id, ...esito }
+  }
+
+  /**
+   * K8b la chiama a ogni giro per azienda: ricostruisce i periodi chiusi che hanno un FIR annullato senza la voce
+   * `NUMERO_DA_ANNULLARE` (annullamento dopo la chiusura). Dopo la ricostruzione la condizione non vale piu'.
+   */
+  async ricostruisciPerAnnulliMancanti(tenantId: string): Promise<EsitoCostruzioneElenco[]> {
+    const periodi = await this.repository.periodiConAnnulliSenzaVoce(tenantId)
+    const esiti: EsitoCostruzioneElenco[] = []
+    for (const periodoId of periodi) esiti.push(await this.execute({ tenantId, periodoId }))
+    return esiti
   }
 }

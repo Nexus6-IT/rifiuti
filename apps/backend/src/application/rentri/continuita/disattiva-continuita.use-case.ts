@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common'
+import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
 import { ContinuitaAttivaService } from './continuita-attiva.service'
 import { ContinuitaNonAttivaError } from './continuita-errori'
 import { PeriodiContinuitaRepository, PeriodoContinuita } from './periodi-continuita.repository'
@@ -54,6 +55,7 @@ export class DisattivaContinuitaUseCase {
         `Elenco di riallineamento non costruito alla chiusura (periodo ${periodo.id}): si ricostruisce dopo`,
         errore instanceof Error ? errore.stack : String(errore)
       )
+      segnalaErroreJob('costruisciElencoRiallineamento', errore, { tenantId })
     }
   }
 }

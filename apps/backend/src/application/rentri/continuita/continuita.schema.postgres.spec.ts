@@ -662,6 +662,25 @@ describe('Continuita RENTRI, schema — Postgres reale', () => {
       ).toMatch(/terminale|transizione/i)
     })
 
+    it('motivo_chiusura: si scrive nello stesso UPDATE della chiusura e poi e immutabile (K8a I7)', async () => {
+      const a = await azienda()
+      const p = await apri(a)
+      const v = await voce(a, p.id)
+      const chiusa = await owner.rentriRiallineamento.update({
+        where: { id: v.id },
+        data: { stato: 'NON_DOVUTA', chiusaDa: randomUUID(), motivoChiusura: 'fatto dal portale' },
+      })
+      expect(chiusa.motivoChiusura).toBe('fatto dal portale')
+      expect(
+        await errore(
+          owner.rentriRiallineamento.update({
+            where: { id: v.id },
+            data: { motivoChiusura: 'altro' },
+          })
+        )
+      ).toMatch(/terminale/i)
+    })
+
     it('tentativi non negativi (CHECK)', async () => {
       const a = await azienda()
       const p = await apri(a)

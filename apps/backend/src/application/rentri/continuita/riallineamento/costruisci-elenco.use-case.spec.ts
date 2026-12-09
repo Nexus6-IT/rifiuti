@@ -41,6 +41,7 @@ function fir(id: string, extra: Partial<FirDelPeriodo> = {}): FirDelPeriodo {
 const candidati = (parti: Partial<CandidatiElenco>): CandidatiElenco => ({
   identificativiAzienda: [IO],
   fir: [],
+  firDigitali: [],
   registri: [],
   ...parti,
 })
@@ -140,6 +141,19 @@ describe('costruisciVoci (K8a, funzione pura)', () => {
     expect(voci).toEqual([])
   })
 
+  it('FIR digitale incerto: FIR_DIGITALE_DA_VERIFICARE senza scadenza, prima dei registri', () => {
+    const voci = costruisciVoci(
+      periodo(true),
+      candidati({
+        firDigitali: ['d1'],
+        registri: [{ registroId: 'r1', annotazionePiuVecchia: new Date('2026-12-02T09:00:00Z') }],
+      }),
+      {}
+    )
+    expect(voci.map(v => v.tipo)).toEqual(['FIR_DIGITALE_DA_VERIFICARE', 'TRASMISSIONE_REGISTRO'])
+    expect(voci[0]).toMatchObject({ oggettoTipo: 'FIR', oggettoId: 'd1', scadenza: null })
+  })
+
   it('registro con annotazioni in coda: una voce per registro, termine E0', () => {
     const voci = costruisciVoci(
       periodo(true),
@@ -176,7 +190,12 @@ describe('costruisciVoci (K8a, funzione pura)', () => {
 
 describe('CostruisciElencoUseCase', () => {
   const esito = { nate: 2, totale: 2, elencoSegnato: true }
-  let repo: { trovaPeriodo: jest.Mock; leggiCandidati: jest.Mock; generaElenco: jest.Mock }
+  let repo: {
+    trovaPeriodo: jest.Mock
+    leggiCandidati: jest.Mock
+    generaElenco: jest.Mock
+    periodiConAnnulliSenzaVoce: jest.Mock
+  }
   let avvisi: { nascitaElenco: jest.Mock }
   let uc: CostruisciElencoUseCase
 
@@ -187,6 +206,7 @@ describe('CostruisciElencoUseCase', () => {
         .fn()
         .mockResolvedValue(candidati({ fir: [fir('f1', { cerCode: '13 02 05*' })] })),
       generaElenco: jest.fn().mockResolvedValue(esito),
+      periodiConAnnulliSenzaVoce: jest.fn().mockResolvedValue([]),
     }
     avvisi = { nascitaElenco: jest.fn().mockResolvedValue(1) }
     uc = new CostruisciElencoUseCase(repo as never, avvisi as never)
@@ -217,6 +237,16 @@ describe('CostruisciElencoUseCase', () => {
       PeriodoContinuitaApertoError
     )
     expect(repo.generaElenco).not.toHaveBeenCalled()
+  })
+
+  it('ricostruisciPerAnnulliMancanti: ricostruisce solo i periodi indicati dalla query', async () => {
+    repo.periodiConAnnulliSenzaVoce.mockResolvedValue(['p1', 'p1b'])
+    repo.trovaPeriodo.mockResolvedValue(periodo(true))
+    const esiti = await uc.ricostruisciPerAnnulliMancanti(TENANT)
+    expect(esiti).toHaveLength(2)
+    expect(repo.trovaPeriodo).toHaveBeenCalledWith(TENANT, 'p1b')
+    repo.periodiConAnnulliSenzaVoce.mockResolvedValue([])
+    expect(await uc.ricostruisciPerAnnulliMancanti(TENANT)).toEqual([])
   })
 
   it('un guasto dell avviso non toglie l elenco', async () => {

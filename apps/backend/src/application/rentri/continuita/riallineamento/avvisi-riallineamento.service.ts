@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { Cron } from '@nestjs/schedule'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import { segnalaErroreJob } from '../../../../core/monitoring/segnala-errore-job'
@@ -38,6 +39,8 @@ const ETICHETTA: Readonly<Record<RiallineamentoTipo, string>> = {
 @Injectable()
 export class AvvisiRiallineamentoService {
   private readonly logger = new Logger(AvvisiRiallineamentoService.name)
+  /** Un solo giro alla volta in questo processo (fra processi regge il lock advisory per azienda). */
+  private inEsecuzione = false
 
   constructor(
     private readonly prisma: PrismaService,
@@ -48,13 +51,13 @@ export class AvvisiRiallineamentoService {
   /** Avviso di nascita dell'elenco, solo se ha almeno una voce. Ritorna quanti avvisi ha creato. */
   async nascitaElenco(tenantId: string, periodoId: string, totaleVoci: number): Promise<number> {
     if (totaleVoci <= 0) return 0
-    return TenantContext.run({ tenantId }, async () => {
-      const admin = await this.prisma.user.findMany({
+    return this.unGiroAlloraPerAzienda(tenantId, async tx => {
+      const admin = await tx.user.findMany({
         where: { tenantId, role: 'ADMIN' },
         select: { id: true },
       })
       if (admin.length === 0) return 0
-      const gia = await this.prisma.notification.findMany({
+      const gia = await tx.notification.findMany({
         where: {
           tenantId,
           type: 'RENTRI_CONTINUITA_RIALLINEAMENTO',
@@ -67,14 +70,16 @@ export class AvvisiRiallineamentoService {
       let create = 0
       for (const { id: userId } of admin) {
         if (conAvviso.has(userId)) continue
-        await this.prisma.notification.create({
+        await tx.notification.create({
           data: {
             tenantId,
             userId,
             type: 'RENTRI_CONTINUITA_RIALLINEAMENTO',
             title: 'Continuità RENTRI chiusa: elenco di riallineamento pronto',
             message:
-              `Alla chiusura della continuità sono nate ${totaleVoci} voci da riallineare con il RENTRI. ` +
+              (totaleVoci === 1
+                ? 'Alla chiusura della continuità è nata 1 voce da riallineare con il RENTRI. '
+                : `Alla chiusura della continuità sono nate ${totaleVoci} voci da riallineare con il RENTRI. `) +
               'I termini indicati sono indicativi: da verificare.',
             severity: 'WARNING',
             relatedEntityId: periodoId,
@@ -132,18 +137,34 @@ export class AvvisiRiallineamentoService {
     return create
   }
 
+  /**
+   * Un giro alla volta per azienda, anche fra processi: la deduplica legge e poi scrive, quindi lettura e scritture
+   * stanno nella stessa transaction sotto un lock advisory (come gli avvisi della conservazione).
+   */
+  private unGiroAlloraPerAzienda<R>(
+    tenantId: string,
+    fn: (tx: Prisma.TransactionClient) => Promise<R>
+  ): Promise<R> {
+    return TenantContext.run({ tenantId }, () =>
+      this.prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`rentri_riallineamento_avvisi:${tenantId}`}, 0))`
+        return fn(tx)
+      })
+    )
+  }
+
   private avvisaAzienda(
     tenantId: string,
     voci: ReadonlyArray<{ id: string; tipo: string; scadenza: Date | null }>,
     inizioOggi: Date
   ): Promise<number> {
-    return TenantContext.run({ tenantId }, async () => {
-      const admin = await this.prisma.user.findMany({
+    return this.unGiroAlloraPerAzienda(tenantId, async tx => {
+      const admin = await tx.user.findMany({
         where: { tenantId, role: 'ADMIN' },
         select: { id: true },
       })
       if (admin.length === 0) return 0
-      const gia = await this.prisma.notification.findMany({
+      const gia = await tx.notification.findMany({
         where: {
           tenantId,
           type: 'RENTRI_CONTINUITA_RIALLINEAMENTO',
@@ -159,7 +180,7 @@ export class AvvisiRiallineamentoService {
         const giorni = Math.round((voce.scadenza.getTime() - inizioOggi.getTime()) / MS_GIORNO)
         const quando =
           giorni < 0
-            ? 'è scaduta'
+            ? 'è scaduto'
             : giorni === 0
               ? 'scade oggi'
               : giorni === 1
@@ -168,7 +189,7 @@ export class AvvisiRiallineamentoService {
         const etichetta = ETICHETTA[voce.tipo as RiallineamentoTipo] ?? voce.tipo
         for (const { id: userId } of admin) {
           if (fatti.has(`${userId}:${voce.id}`)) continue
-          await this.prisma.notification.create({
+          await tx.notification.create({
             data: {
               tenantId,
               userId,
@@ -194,6 +215,13 @@ export class AvvisiRiallineamentoService {
   /** Ogni mattina alle 8 (Roma): i termini si contano in giorni, non servono giri piu' frequenti. */
   @Cron('0 8 * * *', { timeZone: 'Europe/Rome' })
   async controllaScadenze(): Promise<void> {
+    if (this.inEsecuzione) {
+      this.logger.warn(
+        'Controllo delle scadenze del riallineamento RENTRI ancora in corso: giro saltato'
+      )
+      return
+    }
+    this.inEsecuzione = true
     try {
       const n = await this.avvisaScadenze()
       if (n > 0) this.logger.log(`Avvisi di scadenza del riallineamento RENTRI creati: ${n}`)
@@ -203,6 +231,8 @@ export class AvvisiRiallineamentoService {
         errore instanceof Error ? errore.stack : String(errore)
       )
       segnalaErroreJob('controllaScadenzeRiallineamento', errore)
+    } finally {
+      this.inEsecuzione = false
     }
   }
 }

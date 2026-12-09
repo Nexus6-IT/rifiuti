@@ -11,6 +11,9 @@ import { scadenzaTrasmissione } from '../../registro/scadenza-trasmissione-rentr
  * disservizio o dal ritorno, ne' se esistano proroghe. Qui i giorni si contano dalla CHIUSURA del periodo (il ritorno
  * dell'ente: prima l'obbligo non si puo' adempiere) e sono configurabili. Ogni risposta API che li espone porta
  * `scadenzaIndicativa: true`; nessun testo parla di sanzioni.
+ * Limiti noti: per un pericoloso il termine parte dalla chiusura anche se l'accettazione arriva dopo (§5.2 dice «dall'accettazione»:
+ * K8b puo' ricalcolarlo); il registro usa il termine E0 ordinario, senza alcuna proroga per il disservizio (puo' risultare gia'
+ * scaduto alla chiusura). Il termine dei pericolosi viene da `RENTRI_TRASMISSIONE_PERICOLOSI_GIORNI`, non da `soglie.ts`.
  */
 export interface ContestoScadenza {
   /** Chiusura del periodo di continuita'. */
