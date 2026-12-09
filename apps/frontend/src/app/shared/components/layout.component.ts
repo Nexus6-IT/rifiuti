@@ -25,6 +25,7 @@ import { environment } from '../../../environments/environment'
 import { LegamiService } from '../../features/legami/legami.service'
 import { rottaVoceAttiva, titoloShell, VoceShell } from './navigazione-shell'
 import { SegnoMarchioComponent } from './segno-marchio.component'
+import { StatoEnteBannerComponent } from '../../features/rentri/continuita/stato-ente-banner.component'
 
 interface AdminTenant {
   id: string
@@ -107,6 +108,7 @@ export function ordinaAziendePerGruppo(
     DropdownModule,
     NotificationBellComponent,
     SegnoMarchioComponent,
+    StatoEnteBannerComponent,
   ],
   template: `
     <!-- Link salta-contenuto per accessibilità (WCAG 2.4.1) -->
@@ -273,6 +275,11 @@ export function ordinaAziendePerGruppo(
             </div>
           </ng-template>
         </p-sidebar>
+
+        <!-- Stato dell'ente RENTRI e continuita': sotto la topbar, sopra il contenuto -->
+        @if (mostraBannerRentri()) {
+          <app-stato-ente-banner />
+        }
 
         <!-- Contenuto principale -->
         <main class="main" id="main-content" role="main" tabindex="-1">
@@ -1226,6 +1233,15 @@ export class LayoutComponent implements OnInit {
   /** True se l'utente loggato è SUPER_ADMIN. */
   readonly isSuperAdmin = computed(() => this.authService.currentUser()?.role === 'SUPER_ADMIN')
 
+  /**
+   * Il banner dello stato dell'ente RENTRI serve a chi ha il modulo `rentri` e non e' un autista (il backend
+   * risponde 403 all'AUTISTA): senza modulo non si fa nemmeno la lettura.
+   */
+  readonly mostraBannerRentri = computed(() => {
+    const role = this.authService.currentUser()?.role
+    return !!role && role !== 'AUTISTA' && this.ff.has('rentri')
+  })
+
   /** La sezione Amministrazione è visibile a SUPER_ADMIN e ADMIN (voce Utenti). */
   readonly canSeeAdminSection = computed(() => {
     const role = this.authService.currentUser()?.role
@@ -1405,6 +1421,13 @@ export class LayoutComponent implements OnInit {
       label: 'Blocchi e vidimazione RENTRI',
       route: '/rentri/blocchi',
       icon: 'pi pi-verified',
+      feature: 'rentri',
+    },
+    {
+      // Continuita' RENTRI (pila 8, K9): stato dell'ente, periodi e riallineamento; backend @RichiedeModulo('rentri'), tutti i ruoli d'ufficio.
+      label: 'Continuità RENTRI',
+      route: '/rentri/continuita',
+      icon: 'pi pi-exclamation-circle',
       feature: 'rentri',
     },
     {
