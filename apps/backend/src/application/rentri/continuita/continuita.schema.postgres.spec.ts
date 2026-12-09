@@ -320,7 +320,7 @@ describe('Continuita RENTRI, schema — Postgres reale', () => {
             })
           )
         )
-      ).toMatch(/./)
+      ).toMatch(/row-level security/i)
       expect(await errore(voce(b, pa.id))).toMatch(
         /rentri_riallineamenti_periodo_fkey|Foreign key/i
       )
@@ -461,6 +461,30 @@ describe('Continuita RENTRI, schema — Postgres reale', () => {
       expect(p2.id).toBe(p.id)
     })
 
+    it('emissione anche da AWAITING_PRODUCER (bozza); DRAFT -> AWAITING_PRODUCER col periodo non e un emissione', async () => {
+      const a = await azienda()
+      const p = await apri(a)
+      const f = await fir(a)
+      expect(
+        await errore(
+          owner.$executeRaw`UPDATE firs SET status = 'AWAITING_PRODUCER', continuita_periodo_id = ${p.id}::uuid WHERE id = ${f}::uuid`
+        )
+      ).toMatch(/emissione|continuita/i)
+      await owner.$executeRaw`UPDATE firs SET status = 'AWAITING_PRODUCER' WHERE id = ${f}::uuid`
+      await owner.$executeRaw`UPDATE firs SET status = 'AWAITING_CARRIER', continuita_periodo_id = ${p.id}::uuid WHERE id = ${f}::uuid`
+      const r = await owner.$queryRaw<Array<{ c: string }>>`
+        SELECT continuita_periodo_id::text AS c FROM firs WHERE id = ${f}::uuid`
+      expect(r[0].c).toBe(p.id)
+      // da uno stato gia emesso: respinto
+      const g = await fir(a)
+      await owner.$executeRaw`UPDATE firs SET status = 'AWAITING_CARRIER' WHERE id = ${g}::uuid`
+      expect(
+        await errore(
+          owner.$executeRaw`UPDATE firs SET status = 'COMPLETED', continuita_periodo_id = ${p.id}::uuid WHERE id = ${g}::uuid`
+        )
+      ).toMatch(/emissione|continuita/i)
+    })
+
     it('un FIR annullato dalla bozza non prende il periodo; un FIR non nasce col periodo; il periodo e dello stesso tenant', async () => {
       const a = await azienda()
       const b = await azienda()
@@ -491,20 +515,81 @@ describe('Continuita RENTRI, schema — Postgres reale', () => {
   })
 
   describe('voci di riallineamento', () => {
-    it('una voce duplicata (stesso tenant, tipo e oggetto) e respinta (23505); in un altro tenant no', async () => {
+    it('stesso periodo rigenerato: respinto (23505) anche dopo FATTA; un altro tipo o un altro tenant no', async () => {
       const a = await azienda()
       const b = await azienda()
       const p = await apri(a)
       const pb = await apri(b)
       const oggetto = randomUUID()
-      await voce(a, p.id, { oggettoId: oggetto })
-      expect(await errore(voce(a, p.id, { oggettoId: oggetto }))).toMatch(
-        /rentri_riallineamenti_oggetto_key|Unique constraint/i
-      )
+      const v = await voce(a, p.id, { oggettoId: oggetto })
+      expect(await errore(voce(a, p.id, { oggettoId: oggetto }))).toMatch(/Unique constraint/i)
+      await owner.rentriRiallineamento.update({ where: { id: v.id }, data: { stato: 'FATTA' } })
+      expect(await errore(voce(a, p.id, { oggettoId: oggetto }))).toMatch(/Unique constraint/i)
       await expect(
         voce(a, p.id, { oggettoId: oggetto, tipo: 'NUMERO_DA_ANNULLARE' })
       ).resolves.toBeDefined()
       await expect(voce(b, pb.id, { oggettoId: oggetto })).resolves.toBeDefined()
+    })
+
+    it('periodo successivo con la voce precedente chiusa: ammessa, per ognuno dei tre stati terminali', async () => {
+      const a = await azienda()
+      for (const terminale of ['FATTA', 'NON_DOVUTA', 'FATTA_ALTROVE'] as const) {
+        const p1 = await apri(a)
+        const oggetto = randomUUID()
+        const v = await voce(a, p1.id, { oggettoId: oggetto })
+        await owner.rentriRiallineamento.update({ where: { id: v.id }, data: { stato: terminale } })
+        await owner.rentriContinuitaPeriodo.update({
+          where: { id: p1.id },
+          data: { chiusoIl: new Date(), motivoChiusura: 'ok' },
+        })
+        const p2 = await apri(a)
+        await expect(voce(a, p2.id, { oggettoId: oggetto })).resolves.toBeDefined()
+        await owner.rentriContinuitaPeriodo.update({
+          where: { id: p2.id },
+          data: { chiusoIl: new Date(), motivoChiusura: 'ok' },
+        })
+      }
+    })
+
+    it('mai due voci aperte sullo stesso oggetto, nemmeno in periodi diversi (23505); chiusa la prima, la seconda nasce', async () => {
+      const a = await azienda()
+      const p1 = await apri(a)
+      const oggetto = randomUUID()
+      const v1 = await voce(a, p1.id, { oggettoId: oggetto })
+      await owner.rentriContinuitaPeriodo.update({
+        where: { id: p1.id },
+        data: { chiusoIl: new Date(), motivoChiusura: 'ok' },
+      })
+      const p2 = await apri(a)
+      expect(await errore(voce(a, p2.id, { oggettoId: oggetto }))).toMatch(/Unique constraint/i)
+      // anche una voce IN_ERRORE e aperta
+      await owner.rentriRiallineamento.update({ where: { id: v1.id }, data: { stato: 'IN_CORSO' } })
+      await owner.rentriRiallineamento.update({
+        where: { id: v1.id },
+        data: { stato: 'IN_ERRORE' },
+      })
+      expect(await errore(voce(a, p2.id, { oggettoId: oggetto }))).toMatch(/Unique constraint/i)
+      await owner.rentriRiallineamento.update({
+        where: { id: v1.id },
+        data: { stato: 'NON_DOVUTA' },
+      })
+      await expect(voce(a, p2.id, { oggettoId: oggetto })).resolves.toBeDefined()
+    })
+
+    it('una voce di un altro tenant non si aggiorna dal ruolo applicativo (0 righe); il sistema aggiorna senza contesto', async () => {
+      const a = await azienda()
+      const b = await azienda()
+      const p = await apri(a)
+      const v = await voce(a, p.id)
+      const r = await nelTenant(b, () =>
+        app.db.rentriRiallineamento.updateMany({ where: { id: v.id }, data: { tentativi: 1 } })
+      )
+      expect(r.count).toBe(0)
+      const s = await sistema.rentriRiallineamento.update({
+        where: { id: v.id },
+        data: { tentativi: 1 },
+      })
+      expect(s.tentativi).toBe(1)
     })
 
     it('nasce DA_FARE con zero tentativi', async () => {
@@ -700,6 +785,40 @@ describe('Continuita RENTRI, schema — Postgres reale', () => {
           )
         )
       ).toMatch(/check|riepilogo/i)
+    })
+  })
+
+  describe('rentri_numeri_vidimati: un solo numero USATO per FIR (K2, M3)', () => {
+    let prog = 0
+    const numero = (tenantId: string, stato: 'DISPONIBILE' | 'USATO', firId: string | null) =>
+      owner.rentriNumeroVidimato.create({
+        data: {
+          tenantId,
+          numIscrSito: 'SITO-1',
+          codiceBlocco: `BLK-${randomUUID().slice(0, 8)}`,
+          progressivo: ++prog,
+          numeroFir: `NUM-${randomUUID()}`,
+          qrCodeBytes: 'QR',
+          stato,
+          firId,
+          dataVidimazione: new Date(),
+        },
+      })
+
+    it('un secondo numero USATO sullo stesso FIR e respinto (23505); due FIR diversi sono ammessi', async () => {
+      const a = await azienda()
+      const f1 = await fir(a)
+      const f2 = await fir(a)
+      await numero(a, 'USATO', f1)
+      expect(await errore(numero(a, 'USATO', f1))).toMatch(/Unique constraint/i)
+      await expect(numero(a, 'USATO', f2)).resolves.toBeDefined()
+    })
+
+    it('i numeri DISPONIBILI senza fir_id non sono toccati: se ne possono avere quanti si vuole', async () => {
+      const a = await azienda()
+      await expect(numero(a, 'DISPONIBILE', null)).resolves.toBeDefined()
+      await expect(numero(a, 'DISPONIBILE', null)).resolves.toBeDefined()
+      await expect(numero(a, 'DISPONIBILE', null)).resolves.toBeDefined()
     })
   })
 

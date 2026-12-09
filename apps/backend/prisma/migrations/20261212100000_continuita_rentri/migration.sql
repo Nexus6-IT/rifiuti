@@ -12,13 +12,20 @@
 --      CHECK `chiuso_il >= aperto_il`, trigger: nasce aperto, i dati di apertura sono immutabili, la chiusura e l'elenco
 --      completo si scrivono una volta sola (l'elenco solo dopo la chiusura);
 --   5. `firs.continuita_periodo_id` (nullable, FK composta `(continuita_periodo_id, tenant_id)`): fuori dall'hash di
---      vidimazione e dai campi firmati; il trigger lo accetta solo all'emissione (DRAFT -> altro stato diverso da CANCELLED,
---      nello stesso UPDATE) e poi lo rende immutabile; un FIR non nasce col periodo. UNICA tabella esistente modificata;
---   6. `rentri_riallineamenti` (per azienda, RLS ENABLE+FORCE): unico `(tenant_id, tipo, oggetto_id)`; nasce DA_FARE; trigger
+--      vidimazione e dai campi firmati; il trigger lo accetta solo all'emissione (da una bozza, DRAFT o AWAITING_PRODUCER
+--      come `STATI_FIR_IN_BOZZA`, a uno stato che non e' bozza ne' CANCELLED, nello stesso UPDATE) e poi lo rende immutabile; un FIR non nasce col periodo. UNICA tabella esistente modificata;
+--   6. `rentri_riallineamenti` (per azienda, RLS ENABLE+FORCE): due unici (§5.3): `(tenant_id, tipo, oggetto_id, periodo_id)` (rigenerare l'elenco dello stesso periodo non duplica
+--      nulla, nemmeno dopo FATTA) e un unico parziale `(tenant_id, tipo, oggetto_id) WHERE stato NOT IN ('FATTA', 'NON_DOVUTA',
+--      'FATTA_ALTROVE')` (mai due voci aperte sullo stesso oggetto; un periodo successivo puo' riaprire un oggetto la cui voce
+--      precedente e' terminale). L'esecutore usa `ON CONFLICT DO NOTHING` (senza target) o i due target; nasce DA_FARE; trigger
 --      delle transizioni ammesse (§5.3), identita' immutabile, le terminali (FATTA, NON_DOVUTA, FATTA_ALTROVE) non si
 --      riaprono ne' cambiano;
 --   7. REVOKE ai ruoli applicativi se esistono gia' (`prisma/sql/ruoli-db.sql` rifa' lo stesso a ogni esecuzione) e
 --      `GRANT SELECT` dello storico a `wasteflow_lettura`;
+--   7b. (K2, M3) unico parziale `rentri_numeri_vidimati_fir_usato_key` su `(tenant_id, fir_id) WHERE stato = 'USATO'`: un FIR
+--      consuma un solo numero vidimato. Prima si controlla che non esistano duplicati e, se ci sono, la migration si ferma
+--      con un messaggio che li elenca (in produzione non ce ne sono: 0 FIR RENTRI). Seconda tabella esistente toccata
+--      (solo un indice, nessuna colonna);
 --   8. RLS ENABLE + FORCE e le policy `isolamento_azienda` e `sola_lettura` in FONDO, solo sulle due tabelle con tenant.
 --
 -- Catalogo RLS: 120 -> 122 (le due tabelle con `tenant_id`).
@@ -27,6 +34,7 @@
 -- Rollback (a mano, in UNA transazione, solo se nessun periodo e' stato aperto: sono evidenza di cio' che e' successo e non
 -- si cancellano; va ritirato PRIMA il codice che le legge). I valori aggiunti a `notification_type` restano (PostgreSQL non
 -- sa togliere un valore da un enum; sono innocui, vedi `20261208200000_notifiche_conservazione` per la ricreazione del tipo):
+-- DA ESEGUIRE COME `wasteflow` (superuser): con FORCE RLS un ruolo non superuser vedrebbe 0 righe e non cancellerebbe nulla.
 --   SELECT count(*) FROM rentri_continuita_periodi;            -- deve dare 0
 --   SELECT count(*) FROM rentri_stato_ente_eventi;             -- storico: se non e' vuoto, esportarlo prima
 --   DELETE FROM notifications WHERE type::text IN ('RENTRI_ENTE_NON_DISPONIBILE', 'RENTRI_CONTINUITA_RIALLINEAMENTO');
@@ -34,6 +42,7 @@
 --   DROP TRIGGER firs_continuita_periodo_aggiornamento ON firs;
 --   DROP TRIGGER firs_continuita_periodo_inserimento ON firs;
 --   DROP FUNCTION firs_continuita_periodo();
+--   DROP INDEX rentri_numeri_vidimati_fir_usato_key;
 --   DROP INDEX firs_tenant_continuita_idx;
 --   ALTER TABLE firs DROP CONSTRAINT firs_continuita_periodo_fkey;
 --   ALTER TABLE firs DROP COLUMN continuita_periodo_id;
@@ -183,9 +192,13 @@ CREATE TRIGGER "rentri_continuita_periodi_controlli_upd" BEFORE UPDATE ON "rentr
 ALTER TABLE "firs" ADD COLUMN "continuita_periodo_id" UUID;
 ALTER TABLE "firs" ADD CONSTRAINT "firs_continuita_periodo_fkey"
   FOREIGN KEY ("continuita_periodo_id", "tenant_id") REFERENCES "rentri_continuita_periodi"("id", "tenant_id")
-  ON DELETE NO ACTION ON UPDATE NO ACTION;
+  ON DELETE NO ACTION ON UPDATE NO ACTION NOT VALID;
+-- La colonna e' tutta NULL: la convalida e' immediata, ma si fa con un lock leggero (SHARE UPDATE EXCLUSIVE).
+ALTER TABLE "firs" VALIDATE CONSTRAINT "firs_continuita_periodo_fkey";
 CREATE INDEX "firs_tenant_continuita_idx" ON "firs"("tenant_id", "continuita_periodo_id");
 
+-- NOTA per chi scrive la colonna: il valore va nei soli dati di UPDATE dell'emissione, mai nei dati di creazione di un upsert
+-- (un `INSERT ... ON CONFLICT DO UPDATE` farebbe scattare il trigger BEFORE INSERT anche quando poi diventa un UPDATE).
 CREATE FUNCTION firs_continuita_periodo() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
 BEGIN
@@ -198,8 +211,10 @@ BEGIN
     RAISE EXCEPTION 'firs: continuita_periodo_id e'' immutabile una volta scritto'
       USING ERRCODE = '23514';
   END IF;
-  IF OLD.status::text <> 'DRAFT' OR NEW.status::text IN ('DRAFT', 'CANCELLED') THEN
-    RAISE EXCEPTION 'firs: continuita_periodo_id si scrive solo all''emissione (da DRAFT a uno stato di emissione, nello stesso UPDATE)'
+  -- Bozze = STATI_FIR_IN_BOZZA (domain/fir/stati-fir.ts): DRAFT e AWAITING_PRODUCER.
+  IF OLD.status::text NOT IN ('DRAFT', 'AWAITING_PRODUCER')
+     OR NEW.status::text IN ('DRAFT', 'AWAITING_PRODUCER', 'CANCELLED') THEN
+    RAISE EXCEPTION 'firs: continuita_periodo_id si scrive solo all''emissione (da una bozza a uno stato di emissione, nello stesso UPDATE)'
       USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
@@ -237,7 +252,11 @@ CREATE TABLE "rentri_riallineamenti" (
   CONSTRAINT "rentri_riallineamenti_tentativi_check" CHECK ("tentativi" >= 0)
 );
 CREATE UNIQUE INDEX "rentri_riallineamenti_id_tenant_id_key" ON "rentri_riallineamenti"("id", "tenant_id");
-CREATE UNIQUE INDEX "rentri_riallineamenti_oggetto_key" ON "rentri_riallineamenti"("tenant_id", "tipo", "oggetto_id");
+CREATE UNIQUE INDEX "rentri_riallineamenti_periodo_oggetto_key"
+  ON "rentri_riallineamenti"("tenant_id", "tipo", "oggetto_id", "periodo_id");
+CREATE UNIQUE INDEX "rentri_riallineamenti_oggetto_aperto_key"
+  ON "rentri_riallineamenti"("tenant_id", "tipo", "oggetto_id")
+  WHERE "stato" NOT IN ('FATTA', 'NON_DOVUTA', 'FATTA_ALTROVE');
 CREATE INDEX "rentri_riallineamenti_periodo_idx" ON "rentri_riallineamenti"("tenant_id", "periodo_id", "stato");
 CREATE INDEX "rentri_riallineamenti_job_idx" ON "rentri_riallineamenti"("tenant_id", "stato", "scadenza");
 
@@ -331,6 +350,23 @@ BEGIN
   END IF;
 END
 $priv$;
+
+-- 7b. Un FIR consuma un solo numero vidimato (K2, M3). Controllo dei duplicati PRIMA dell'indice, con un messaggio chiaro.
+DO $dup$
+DECLARE
+  v_dup text;
+BEGIN
+  SELECT string_agg(format('fir %s (tenant %s): %s numeri USATO', fir_id, tenant_id, n), '; ')
+    INTO v_dup
+    FROM (SELECT tenant_id, fir_id, count(*) AS n FROM "rentri_numeri_vidimati"
+          WHERE "stato" = 'USATO' GROUP BY tenant_id, fir_id HAVING count(*) > 1 LIMIT 20) d;
+  IF v_dup IS NOT NULL THEN
+    RAISE EXCEPTION 'rentri_numeri_vidimati: esistono FIR con piu'' di un numero USATO, risolverli a mano prima di applicare la migration: %', v_dup;
+  END IF;
+END
+$dup$;
+CREATE UNIQUE INDEX "rentri_numeri_vidimati_fir_usato_key"
+  ON "rentri_numeri_vidimati"("tenant_id", "fir_id") WHERE "stato" = 'USATO';
 
 -- 8. RLS, in fondo (stessa forma della Fase 1). `rentri_stato_ente_eventi` e' globale: nessuna RLS.
 ALTER TABLE "rentri_continuita_periodi" ENABLE ROW LEVEL SECURITY;

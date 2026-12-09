@@ -2547,6 +2547,7 @@ model RentriNumeroVidimato {
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  /// Unico parziale `rentri_numeri_vidimati_fir_usato_key` su (tenant_id, fir_id) WHERE stato = 'USATO': solo SQL (K3).
   @@unique([tenantId, codiceBlocco, progressivo])
   @@index([tenantId, numIscrSito, stato])
   @@map("rentri_numeri_vidimati")
@@ -6307,7 +6308,9 @@ model RentriRiallineamento {
   periodo RentriContinuitaPeriodo @relation(fields: [periodoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "rentri_riallineamenti_periodo_fkey")
 
   @@unique([id, tenantId], map: "rentri_riallineamenti_id_tenant_id_key")
-  @@unique([tenantId, tipo, oggettoId], map: "rentri_riallineamenti_oggetto_key")
+  /// Unico parziale `rentri_riallineamenti_oggetto_aperto_key` su (tenant_id, tipo, oggetto_id) WHERE stato NOT IN
+  /// ('FATTA','NON_DOVUTA','FATTA_ALTROVE'): mai due voci aperte sullo stesso oggetto. Solo SQL.
+  @@unique([tenantId, tipo, oggettoId, periodoId], map: "rentri_riallineamenti_periodo_oggetto_key")
   @@index([tenantId, periodoId, stato], map: "rentri_riallineamenti_periodo_idx")
   @@index([tenantId, stato, scadenza], map: "rentri_riallineamenti_job_idx")
   @@map("rentri_riallineamenti")
