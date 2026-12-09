@@ -193,7 +193,7 @@ ALTER TABLE "firs" ADD COLUMN "continuita_periodo_id" UUID;
 ALTER TABLE "firs" ADD CONSTRAINT "firs_continuita_periodo_fkey"
   FOREIGN KEY ("continuita_periodo_id", "tenant_id") REFERENCES "rentri_continuita_periodi"("id", "tenant_id")
   ON DELETE NO ACTION ON UPDATE NO ACTION NOT VALID;
--- La colonna e' tutta NULL: la convalida e' immediata, ma si fa con un lock leggero (SHARE UPDATE EXCLUSIVE).
+-- La colonna e' tutta NULL: la convalida e' immediata. Il lock esclusivo su firs preso da ADD COLUMN resta comunque fino al COMMIT (breve: nessuna riscrittura della tabella).
 ALTER TABLE "firs" VALIDATE CONSTRAINT "firs_continuita_periodo_fkey";
 CREATE INDEX "firs_tenant_continuita_idx" ON "firs"("tenant_id", "continuita_periodo_id");
 
