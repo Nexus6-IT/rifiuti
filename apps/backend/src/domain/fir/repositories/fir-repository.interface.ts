@@ -31,7 +31,8 @@ export interface OpzioniSalvataggioFir {
  * fallita -> il numero resta disponibile (la transaction lo restituisce da sola).
  */
 export interface OpzioniEmissioneConNumerazione {
-  numeroVidimato?: { numIscrSito: string; codiceBlocco?: string }
+  /** `obbligatorio: false` = scorta vuota non blocca l'emissione (cartaceo in MANUALE). */
+  numeroVidimato?: { numIscrSito: string; codiceBlocco?: string; obbligatorio?: boolean }
 }
 
 export interface IFIRRepository {

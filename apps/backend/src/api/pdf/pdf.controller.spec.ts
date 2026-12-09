@@ -8,6 +8,7 @@ import { MUDGeneratorService } from '../../application/mud/mud-generator.service
 import { VerifySignaturesUseCase } from '../../application/signatures/verify-signatures.use-case'
 import { ModelliStampaService } from '../../application/modelli-stampa/modelli-stampa.service'
 import { codificaBase45 } from '../../infrastructure/rentri/qr/base45'
+import { contenutoQrVidimazione } from '../../infrastructure/rentri/qr/qr-vidimazione'
 
 /**
  * PdfController — QR del formulario su downloadFIR.
@@ -35,7 +36,7 @@ describe('PdfController — QR del formulario su downloadFIR', () => {
 
   let controller: PdfController
   let pdfService: { generateFIRPDF: jest.Mock; generateMUDPDF: jest.Mock }
-  let prisma: { fIR: { findFirst: jest.Mock } }
+  let prisma: { fIR: { findFirst: jest.Mock }; rentriNumeroVidimato: { findMany: jest.Mock } }
   let mudGenerator: { generateMUDReport: jest.Mock }
   let verifySignaturesUseCase: { generateVerificationUrl: jest.Mock }
   let modelli: { listPredefiniti: jest.Mock; getById: jest.Mock }
@@ -62,7 +63,11 @@ describe('PdfController — QR del formulario su downloadFIR', () => {
       generateFIRPDF: jest.fn().mockResolvedValue(Buffer.from('%PDF-fake')),
       generateMUDPDF: jest.fn(),
     }
-    prisma = { fIR: { findFirst: jest.fn().mockResolvedValue(firVidimato) } }
+    prisma = {
+      fIR: { findFirst: jest.fn().mockResolvedValue(firVidimato) },
+      // Scorta: nessun numero consumato salvo diversa indicazione del test.
+      rentriNumeroVidimato: { findMany: jest.fn().mockResolvedValue([]) },
+    }
     mudGenerator = { generateMUDReport: jest.fn() }
     verifySignaturesUseCase = {
       generateVerificationUrl: jest.fn().mockReturnValue('https://rifiuti.ignicraft.com/verify/x'),
@@ -110,6 +115,62 @@ describe('PdfController — QR del formulario su downloadFIR', () => {
 
     expect(pdfService.generateFIRPDF).toHaveBeenCalledWith(firNonVidimato, undefined)
     expect(verifySignaturesUseCase.generateVerificationUrl).not.toHaveBeenCalled()
+  })
+
+  describe('FIR cartaceo vidimato (K2): numero e QR dalla scorta', () => {
+    const qrBytes = Buffer.from('byte-firmati-dalla-scorta').toString('base64')
+
+    it('numero consumato dal FIR: il PDF porta il numero dell ente e il QR Base45 (contenutoQrVidimazione)', async () => {
+      prisma.fIR.findFirst.mockResolvedValue(firNonVidimato)
+      prisma.rentriNumeroVidimato.findMany.mockResolvedValue([
+        { firId: FIR_ID, numeroFir: 'XYZ 000123 R', qrCodeBytes: qrBytes },
+      ])
+
+      await controller.downloadFIR(FIR_ID, { user: { tenantId: TENANT_ID } } as any, res as any)
+
+      expect(prisma.rentriNumeroVidimato.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { tenantId: TENANT_ID, firId: { in: [FIR_ID] }, stato: 'USATO' },
+        })
+      )
+      const [firArg, qrArg] = pdfService.generateFIRPDF.mock.calls[0]
+      expect(firArg.rentriNumeroFir).toBe('XYZ 000123 R')
+      expect(firArg.firNumber).toBe('FIR-2026-000002')
+      const png = PNG.sync.read(
+        Buffer.from(qrArg.replace(/^data:image\/png;base64,/, ''), 'base64')
+      )
+      const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)
+      expect(decoded?.data).toBe(contenutoQrVidimazione(qrBytes))
+    })
+
+    it('numero consumato ma senza byte del QR: numero stampato, nessun QR', async () => {
+      prisma.fIR.findFirst.mockResolvedValue(firNonVidimato)
+      prisma.rentriNumeroVidimato.findMany.mockResolvedValue([
+        { firId: FIR_ID, numeroFir: 'XYZ 000124 R', qrCodeBytes: null },
+      ])
+
+      await controller.downloadFIR(FIR_ID, { user: { tenantId: TENANT_ID } } as any, res as any)
+
+      const [firArg, qrArg] = pdfService.generateFIRPDF.mock.calls[0]
+      expect(firArg.rentriNumeroFir).toBe('XYZ 000124 R')
+      expect(qrArg).toBeUndefined()
+    })
+
+    it('FIR gia legato con un suo numero e QR: restano quelli del FIR', async () => {
+      prisma.fIR.findFirst.mockResolvedValue({
+        ...firVidimato,
+        rentriNumeroFir: 'LEGATO 1',
+      })
+      prisma.rentriNumeroVidimato.findMany.mockResolvedValue([
+        { firId: FIR_ID, numeroFir: 'ALTRO 2', qrCodeBytes: 'AAAA' },
+      ])
+
+      await controller.downloadFIR(FIR_ID, { user: { tenantId: TENANT_ID } } as any, res as any)
+
+      const [firArg] = pdfService.generateFIRPDF.mock.calls[0]
+      expect(firArg.rentriNumeroFir).toBe('LEGATO 1')
+      expect(firArg.rentriQrCodeBytes).toBe(firVidimato.rentriQrCodeBytes)
+    })
   })
 
   it('risponde 404 se il FIR non appartiene al tenant (nessuna generazione QR/PDF)', async () => {

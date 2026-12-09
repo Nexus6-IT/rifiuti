@@ -32,8 +32,15 @@ FIR non bloccato all'invio (importato), sede principale presente. Sede = princip
 - Emissione fallita dopo il consumo (firma, versione, annullamento): rollback, il numero torna
   `DISPONIBILE`.
 - Due emissioni simultanee: `FOR UPDATE SKIP LOCKED` in un solo statement, numeri diversi.
-- In MANUALE non si consuma (decisione 28/11): nulla parte da solo e l'ente assegna il numero alla
-  trasmissione manuale. Il consumo in MANUALE arrivera' col pezzo PDF/QR.
+- **In MANUALE si consuma «se c'e'» (K2, 09/12; prima, decisione 28/11, non si consumava).** La
+  richiesta di numero porta `obbligatorio`: in MANUALE e' `false` e non serve il certificato (il FIR
+  e' stampato e vidimato virtualmente); se la sede principale ha scorta l'emissione consuma un numero
+  nella stessa transaction, se la scorta e' vuota non consuma nulla e non da' errore (l'utente puo'
+  ancora usare il portale). In AUTOMATICA/IBRIDA resta obbligatorio, come sopra. `perTenant`
+  (avviso preventivo, cruscotto, trasbordo) continua a dire «nessun consumo obbligatorio» in
+  MANUALE: nessun blocco promesso. Se poi il FIR in MANUALE viene trasmesso a mano, il corpo di
+  creazione porta lo stesso numero consumato (ricerca per `fir_id`): il numero stampato e quello
+  trasmesso coincidono.
 
 ## Conseguenze e punti aperti
 
@@ -42,10 +49,24 @@ FIR non bloccato all'invio (importato), sede principale presente. Sede = princip
 - Un FIR annullato dopo l'emissione LASCIA il numero consumato, che non viene mai riusato (decisione 28/11).
 - `num_iscr_sito` del corpo di creazione e' quello del numero consumato, non la sede principale al
   momento dell'invio.
-- Il QR dell'ente nel PDF del formulario non e' collegato qui (piano, fuori da questo pezzo).
-- **FIR cartaceo (futuro).** Un FIR stampato da WasteFlow nel formato vidimato virtualmente deve portare
-  sul PDF il numero dell'ente e il suo QR (`qr_code_bytes` in scorta, Base64 -> Base45): la convivenza
-  vale solo per il digitale. Sara' il pezzo PDF/QR, insieme al consumo in MANUALE.
+- **FIR cartaceo (K2, 09/12) e regola del PDF.** Un FIR stampato da WasteFlow nel formato vidimato
+  virtualmente porta sul PDF il numero dell'ente e il suo QR (`qr_code_bytes` in scorta, Base64 ->
+  Base45 con `contenutoQrVidimazione`). Il PDF (singolo, serie `POST /pdf/fir/serie`, stampa dei FIR
+  dei ritiri) legge il numero consumato dalla scorta (una sola query per serie). **Regola: il PDF porta
+  numero + QR della vidimazione quando il FIR non ha un numero proprio (e non e' in
+  `RENTRI_NUMERO_FIR_DIVERSO`) oppure ha lo stesso numero** (confronto senza separatori). Vale anche
+  per i FIR digitali AUTOMATICA/IBRIDA, prima e dopo il legame: il numero consumato e' quello che
+  l'ente ricevera'. **Numero e QR vengono sempre dalla stessa fonte:** se il FIR ha un numero proprio
+  diverso da quello consumato (formulario del portale agganciato, acquisito, adottato) o l'ente ha
+  attribuito un numero diverso (`RENTRI_NUMERO_FIR_DIVERSO`), la scorta non va sul PDF: il FIR esce
+  com'e', senza QR di ripiego. Il riferimento interno resta nel campo «Riferimento interno». Un FIR
+  annullato dopo l'emissione lascia il numero USATO (mai riusato).
+- **Aggancio di un formulario del portale a un FIR che ha consumato un numero.** Il numero consumato
+  non viaggia con quel FIR: `COLLEGA_ESISTENTE` lo segnala con un `warn` e con `avviso` nella
+  risposta («Il numero vidimato X consumato all'emissione non è stato usato»). Il riallineamento
+  dell'eventuale numero sprecato resta un seguito (K8a).
+- **Elenco ritiri e distinta.** Il numero della riga e' `COALESCE(numero legato, numero USATO della
+scorta, riferimento interno)`.
 - **Numero restituito diverso da quello inviato (decisione Graziano 28/11).** Il contratto attribuisce il
   numero richiesto, quindi non dovrebbe succedere. Se succede: nessun legame, FIR fermo con
   `RENTRI_NUMERO_FIR_DIVERSO` (non ritentabile) e l'avviso «verifica sul portale». L'utente annulla sul
