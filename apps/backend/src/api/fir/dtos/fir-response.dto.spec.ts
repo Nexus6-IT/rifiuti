@@ -240,3 +240,23 @@ describe('FIRResponseDto.fromDomain — codice fiscale e sede delle parti (F2-10
     expect(dto.trasportatore?.sedeId).toBeUndefined()
   })
 })
+
+describe('FIRResponseDto.fromDomain — continuita e numero vidimato (K10)', () => {
+  it('senza dati di continuita ne numero consumato: null', () => {
+    const dto = FIRResponseDto.fromDomain(FIR.create(createValidFIRProps()))
+    expect(dto.continuita).toBeNull()
+    expect(dto.numeroVidimatoConsumato).toBeNull()
+  })
+
+  it('espone periodo e numero consumato riempiti dal repository', () => {
+    const fir = FIR.create(createValidFIRProps())
+    const dal = new Date('2026-12-09T08:30:00Z')
+    Object.assign(fir, {
+      _continuita: { periodoId: 'p-1', dal },
+      _numeroVidimatoConsumato: 'MI-0001-000123',
+    })
+    const dto = FIRResponseDto.fromDomain(fir)
+    expect(dto.continuita).toEqual({ periodoId: 'p-1', dal })
+    expect(dto.numeroVidimatoConsumato).toBe('MI-0001-000123')
+  })
+})

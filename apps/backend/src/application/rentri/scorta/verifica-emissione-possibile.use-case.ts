@@ -3,6 +3,8 @@ import { PrismaService } from '../../../infrastructure/persistence/prisma.servic
 import { RentriUnitaLocaleService } from '../../../infrastructure/rentri/rentri-unita-locale.service'
 import { RentriScortaRepository } from '../../../infrastructure/persistence/rentri-scorta.repository'
 import { RentriVidimazioneClient } from '../../../infrastructure/rentri/rentri-vidimazione.client'
+import { ContinuitaAttivaService } from '../continuita/continuita-attiva.service'
+import { StatoEnteLettore } from '../continuita/stato-ente-lettore.port'
 import { risolviCfTenant } from './risolvi-cf-tenant'
 import { RisolviNumeroVidimatoPerEmissione } from './risolvi-numero-vidimato-per-emissione'
 
@@ -20,6 +22,11 @@ export interface EsitoEmissionePossibile {
   inEsaurimento: boolean
   /** Soglia della sede; null se non configurata (nessuna soglia inventata: mai «in esaurimento»). */
   soglia: number | null
+  /**
+   * Presente SOLO con la continuita' RENTRI attiva (K10): la scorta e' l'unica fonte di numeri. Se l'ente non
+   * vidima (`vidimazioneNonRifornibile`) i numeri rimasti non si possono rifornire finche' l'ente non torna.
+   */
+  continuita?: { vidimazioneNonRifornibile: boolean }
 }
 
 /**
@@ -50,13 +57,31 @@ export class VerificaEmissionePossibileRentriUseCase {
     private readonly unitaLocaleService: RentriUnitaLocaleService,
     private readonly scortaRepo: RentriScortaRepository,
     private readonly vidimazioneClient: RentriVidimazioneClient,
-    private readonly sorgenteScorta: RisolviNumeroVidimatoPerEmissione
+    private readonly sorgenteScorta: RisolviNumeroVidimatoPerEmissione,
+    private readonly continuitaAttiva: ContinuitaAttivaService,
+    private readonly statoEnte: StatoEnteLettore
   ) {}
 
   async execute(tenantId: string, numIscrSito?: string): Promise<EsitoEmissionePossibile> {
     const scortaRichiesta = (await this.sorgenteScorta.perTenant(tenantId)) !== null
     const esito = await this.verifica(tenantId, numIscrSito)
-    return { ...esito, scortaRichiesta }
+    const periodo = await this.continuitaAttiva.perTenant(tenantId)
+    if (!periodo) return { ...esito, scortaRichiesta }
+    return {
+      ...esito,
+      scortaRichiesta,
+      continuita: { vidimazioneNonRifornibile: await this.vidimazioneGiu() },
+    }
+  }
+
+  /** `true` solo se lo stato letto dice NON_DISPONIBILE: stato sconosciuto o illeggibile non e' una prova. */
+  private async vidimazioneGiu(): Promise<boolean> {
+    try {
+      const stati = await this.statoEnte.leggiTutti()
+      return stati.VIDIMAZIONE_FORMULARI?.stato === 'NON_DISPONIBILE'
+    } catch {
+      return false
+    }
   }
 
   private async verifica(

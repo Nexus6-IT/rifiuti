@@ -260,6 +260,19 @@ export class FIRResponseDto {
   rentriNumeroFirProposto: string | null
 
   @ApiPropertyOptional({
+    description:
+      "Continuita' RENTRI: periodo in cui il FIR e' nato come cartaceo vidimato (id e istante di apertura); null fuori continuita'",
+  })
+  continuita: { periodoId: string; dal: Date } | null
+
+  @ApiPropertyOptional({
+    example: 'MI-0001-000123',
+    description:
+      "Numero vidimato della scorta consumato da questo FIR (cartaceo vidimato, anche fuori continuita'); null se non ne ha consumato",
+  })
+  numeroVidimatoConsumato: string | null
+
+  @ApiPropertyOptional({
     enum: ['TRASMESSO_DA_NOI', 'ACQUISITO_DA_TERZI', 'AGGANCIO_MANUALE'],
     description: 'Come è nato il legame con rentriNumeroFir',
   })
@@ -386,6 +399,8 @@ export class FIRResponseDto {
       rentriStatoFormulario: fir.rentriStatoFormulario,
       rentriNumeroFirProposto: fir.rentriNumeroFirProposto,
       rentriOrigineLegame: fir.rentriOrigineLegame,
+      continuita: fir.continuita,
+      numeroVidimatoConsumato: fir.numeroVidimatoConsumato,
       rentriLastSyncError: lastError ?? null,
       rentriMessaggioErrore: erroreTradotto?.messaggio ?? null,
       rentriAzioneErrore: erroreTradotto?.azione ?? null,
