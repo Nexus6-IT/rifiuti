@@ -1129,8 +1129,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
               }
               @if (canAnnullareRentri(f)) {
                 <p-button
-                  [disabled]="!!motivoDigitale()"
-                  [pTooltip]="motivoDigitale() ?? undefined"
+                  [disabled]="!!motivoDigitale() && !f.continuita"
+                  [pTooltip]="(f.continuita ? null : motivoDigitale()) ?? undefined"
                   tooltipPosition="top"
                   label="Annulla il formulario"
                   icon="pi pi-ban"
@@ -1266,7 +1266,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                 id="fir-allegati-upload"
                 type="file"
                 accept="application/pdf"
-                [disabled]="allegatiCaricamentoInCorso()"
+                [disabled]="allegatiCaricamentoInCorso() || !!motivoDigitale()"
+                [attr.title]="motivoDigitale()"
                 (change)="onFileSelezionatoAllegato($event, f)"
                 data-testid="fir-detail-allegati-upload-input"
                 aria-describedby="fir-allegati-upload-hint"
@@ -1291,6 +1292,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                     >{{ (allegato.sizeBytes / 1024).toFixed(0) }} KB</span
                   >
                   <p-button
+                    [disabled]="!!motivoDigitale()"
+                    [pTooltip]="motivoDigitale() ?? undefined"
+                    tooltipPosition="top"
                     label="Elimina"
                     icon="pi pi-trash"
                     severity="danger"

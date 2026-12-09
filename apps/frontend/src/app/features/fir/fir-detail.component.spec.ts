@@ -5297,7 +5297,11 @@ describe('FirDetailComponent — continuità RENTRI', () => {
     numeroVidimatoConsumato: 'MI-0001-000042',
   }
 
-  function monta(fir: FIR, inContinuita: boolean): HTMLElement {
+  function monta(
+    fir: FIR,
+    inContinuita: boolean,
+    prepara?: (lifecycle: Record<string, jasmine.Spy>) => void
+  ): HTMLElement {
     firService = jasmine.createSpyObj('FirService', [
       'getFIRById',
       'inContinuita',
@@ -5323,6 +5327,7 @@ describe('FirDetailComponent — continuità RENTRI', () => {
     rentriSyncService.getSyncLogs.and.returnValue(
       of({ data: [], total: 0, page: 1, limit: 20, totalPages: 0 })
     )
+    prepara?.(rentriFirLifecycleService)
     TestBed.configureTestingModule({
       imports: [FirDetailComponent, HttpClientTestingModule, NoopAnimationsModule],
       providers: [
@@ -5513,6 +5518,48 @@ describe('FirDetailComponent — continuità RENTRI', () => {
 
       expect(messageAdd).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'error' }))
       expect(bottone(el, 'fir-detail-stampa-cartaceo')!.disabled).toBeFalse()
+    })
+  })
+
+  describe('allegati e annullo in continuità', () => {
+    const legato: FIR = { ...emesso, rentriNumeroFir: 'RENTRI-1', rentriSyncStatus: 'SYNCED' }
+    const conAllegato = (lc: Record<string, jasmine.Spy>) =>
+      lc['elencaAllegati'].and.returnValue(
+        of([{ id: 'a1', filename: 'x.pdf', sizeBytes: 2048, createdAt: '2026-12-09T10:00:00Z' }])
+      )
+
+    it('continuità attiva: upload ed «Elimina» disabilitati', () => {
+      const el = monta(legato, true, conAllegato)
+      const input = el.querySelector(
+        '[data-testid="fir-detail-allegati-upload-input"]'
+      ) as HTMLInputElement
+      expect(input.disabled).toBeTrue()
+      expect(input.title).toMatch(/continuità/i)
+      expect(bottone(el, 'fir-detail-allegati-elimina-a1')!.disabled).toBeTrue()
+    })
+
+    it('fuori continuità: upload ed «Elimina» abilitati', () => {
+      const el = monta(legato, false, conAllegato)
+      const input = el.querySelector(
+        '[data-testid="fir-detail-allegati-upload-input"]'
+      ) as HTMLInputElement
+      expect(input.disabled).toBeFalse()
+      expect(bottone(el, 'fir-detail-allegati-elimina-a1')!.disabled).toBeFalse()
+    })
+
+    it('FIR cartaceo (con continuità): «Annulla il formulario» resta abilitato', () => {
+      const cartaceo = { ...legato, ...inPeriodo }
+      const el = monta(cartaceo, true, lc =>
+        lc['azioniDisponibili'].and.returnValue(
+          of({
+            stato: 'Emesso',
+            versione: 1,
+            azioni: [{ operazione: 'Annulla', verbo: 'Annulla' }],
+          })
+        )
+      )
+      expect(bottone(el, 'fir-detail-rentri-annulla-formulario')!.disabled).toBeFalse()
+      expect(el.querySelector('[data-testid="fir-detail-continuita-nota"]')).not.toBeNull()
     })
   })
 })
