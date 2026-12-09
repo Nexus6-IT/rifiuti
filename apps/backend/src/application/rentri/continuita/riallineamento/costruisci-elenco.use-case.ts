@@ -159,7 +159,19 @@ export class CostruisciElencoUseCase {
   async ricostruisciPerAnnulliMancanti(tenantId: string): Promise<EsitoCostruzioneElenco[]> {
     const periodi = await this.repository.periodiConAnnulliSenzaVoce(tenantId)
     const esiti: EsitoCostruzioneElenco[] = []
-    for (const periodoId of periodi) esiti.push(await this.execute({ tenantId, periodoId }))
+    for (const periodoId of periodi) {
+      // Un periodo in errore non ferma gli altri della stessa azienda (n4 del ricontrollo K8a): si registra e si
+      // prosegue; la condizione resta vera e il giro dopo riprova.
+      try {
+        esiti.push(await this.execute({ tenantId, periodoId }))
+      } catch (errore) {
+        this.logger.error(
+          `Ricostruzione dell'elenco di riallineamento fallita (azienda ${tenantId}, periodo ${periodoId})`,
+          errore instanceof Error ? errore.stack : String(errore)
+        )
+        segnalaErroreJob('ricostruisciPerAnnulliMancanti', errore, { tenantId, periodoId })
+      }
+    }
     return esiti
   }
 }

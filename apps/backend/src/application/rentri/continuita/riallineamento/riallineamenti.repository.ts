@@ -86,6 +86,13 @@ export interface EsitoGenerazione {
   elencoSegnato: boolean
 }
 
+/** Fallimenti dopo i quali l'ente non ha creato nessun formulario (n3 del ricontrollo K8a). */
+const ERRORI_RIFIUTO_DEFINITIVO = [
+  'RENTRI_VALIDATION_ERROR',
+  'RENTRI_FORBIDDEN',
+  'RENTRI_CERTIFICATO_MANCANTE',
+] as const
+
 const TERMINALI: readonly RiallineamentoStato[] = ['FATTA', 'NON_DOVUTA', 'FATTA_ALTROVE']
 const APERTE = RIALLINEAMENTO_STATI.filter(s => !TERMINALI.includes(s))
 
@@ -180,10 +187,23 @@ export class RiallineamentiRepository {
           bloccatoInvio: false,
           status: { notIn: ['DRAFT', 'AWAITING_PRODUCER', 'CANCELLED'] },
           updatedAt: { lte: chiusoIl },
-          OR: [
-            { rentriSyncStatus: { in: ['SYNCING', 'FAILED'] } },
-            { rentriTransazioneInAttesa: { not: null } },
-            { rentriNumeroFir: null, rentriSyncAttempts: { gt: 0 } },
+          // n3 del ricontrollo K8a: un fallimento definitivo (contenuto rifiutato, permessi, certificato mancante)
+          // non lascia nulla da verificare presso l'ente. Gli esiti incerti (INCERTA, senza numero, esito non
+          // acquisito) restano candidati. Il NULL va dichiarato: `notIn` da solo scarta le righe senza codice.
+          AND: [
+            {
+              OR: [
+                { rentriLastSyncErrorCode: null },
+                { rentriLastSyncErrorCode: { notIn: [...ERRORI_RIFIUTO_DEFINITIVO] } },
+              ],
+            },
+            {
+              OR: [
+                { rentriSyncStatus: { in: ['SYNCING', 'FAILED'] } },
+                { rentriTransazioneInAttesa: { not: null } },
+                { rentriNumeroFir: null, rentriSyncAttempts: { gt: 0 } },
+              ],
+            },
           ],
         },
         select: { id: true },

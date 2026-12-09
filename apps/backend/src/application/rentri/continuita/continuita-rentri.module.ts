@@ -13,6 +13,8 @@ import { PeriodiContinuitaRepository } from './periodi-continuita.repository'
 import { StatoEnteLettore } from './stato-ente-lettore.port'
 import { StatoEnteDaDisponibilita } from './stato-ente-da-disponibilita'
 import { RentriModule } from '../../../infrastructure/rentri/rentri.module'
+import { RentriRiallineamentoJob } from '../../../infrastructure/jobs/rentri-riallineamento.job'
+import { RegistroRentriModule } from '../registro/registro-rentri.module'
 import { AvvisiRiallineamentoService } from './riallineamento/avvisi-riallineamento.service'
 import { CostruisciElencoUseCase } from './riallineamento/costruisci-elenco.use-case'
 import {
@@ -21,6 +23,10 @@ import {
 } from './riallineamento/gestisci-voce-riallineamento.use-case'
 import { LeggiElencoRiallineamentoUseCase } from './riallineamento/leggi-elenco.use-case'
 import { RiallineamentiRepository } from './riallineamento/riallineamenti.repository'
+import { EsecuzioneRiallineamentoRepository } from './riallineamento/esecuzione-riallineamento.repository'
+import { EseguiVoceUseCase } from './riallineamento/esegui-voce.use-case'
+import { creaEsecutori } from './riallineamento/esecutori'
+import { PorteRiallineamentoRentri } from './riallineamento/porte-riallineamento'
 
 /**
  * Continuita' RENTRI per azienda (pila 8, K6). Esporta `ContinuitaAttivaService` (blocco delle rotte, emissione,
@@ -28,9 +34,19 @@ import { RiallineamentiRepository } from './riallineamento/riallineamenti.reposi
  * `AuthModule` e `RuoloEffettivoModule` servono ai guard dei controller.
  * K8a: elenco di riallineamento (costruzione alla chiusura, lettura, non dovuta, riprova) e avvisi agli ADMIN
  * (`ModuliAttiviModule` per saltare le aziende senza il modulo `rentri`).
+ * K8b: esecuzione del riallineamento ogni 5 minuti (`RentriRiallineamentoJob`, solo provider: il suo `@Cron` non si
+ * registra due volte). `RegistroRentriModule` porta il caso d'uso del registro (F2-9); il repository dei FIR si risolve
+ * al primo uso (`ModuleRef`) per non creare un ciclo con il modulo della sync, che importa questo.
  */
 @Module({
-  imports: [PrismaModule, RentriModule, AuthModule, RuoloEffettivoModule, ModuliAttiviModule],
+  imports: [
+    PrismaModule,
+    RentriModule,
+    RegistroRentriModule,
+    AuthModule,
+    RuoloEffettivoModule,
+    ModuliAttiviModule,
+  ],
   controllers: [RentriContinuitaController, RentriRiallineamentoController],
   providers: [
     PeriodiContinuitaRepository,
@@ -45,6 +61,18 @@ import { RiallineamentiRepository } from './riallineamento/riallineamenti.reposi
     SegnaVoceNonDovutaUseCase,
     RiprovaVoceRiallineamentoUseCase,
     { provide: StatoEnteLettore, useClass: StatoEnteDaDisponibilita },
+    EsecuzioneRiallineamentoRepository,
+    PorteRiallineamentoRentri,
+    {
+      // Il costruttore prende gli esecutori e la durata del lock, che non sono provider: factory esplicita.
+      provide: EseguiVoceUseCase,
+      useFactory: (
+        repository: EsecuzioneRiallineamentoRepository,
+        porte: PorteRiallineamentoRentri
+      ) => new EseguiVoceUseCase(repository, porte, creaEsecutori(porte)),
+      inject: [EsecuzioneRiallineamentoRepository, PorteRiallineamentoRentri],
+    },
+    RentriRiallineamentoJob,
   ],
   exports: [ContinuitaAttivaService, StatoEnteLettore, CostruisciElencoUseCase],
 })
