@@ -271,7 +271,7 @@ describe('ContinuitaComponent', () => {
     fixture.detectChanges()
     await new Promise(r => setTimeout(r))
     expect((q('cont-motivo') as HTMLTextAreaElement).value).toMatch(
-      /^Ente non disponibile dalle \d\d:\d\d, rilevato da WasteFlow$/
+      /^Ente non disponibile dalle \d\d:\d\d, segnalato dall'amministrazione di WasteFlow$/
     )
   })
 
