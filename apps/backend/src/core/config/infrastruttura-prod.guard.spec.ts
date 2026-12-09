@@ -127,6 +127,8 @@ const NON_PASSATE: Record<string, string> = {
     "solo collaudo (accorcia il giro della riconciliazione nell'e2e): in produzione vale il default ogni 15 minuti",
   CONSERVAZIONE_RIEPILOGO_CRON:
     "solo collaudo (accorcia il giro del riepilogo email dell'e2e): in produzione vale il default, ogni giorno alle 07:00 di Roma",
+  THROTTLER_REDIS_PREFIX:
+    'solo sviluppo e collaudo (prefisso delle chiavi del limitatore per non mescolare i contatori fra ambienti locali): in produzione le chiavi restano senza prefisso',
   SDI_INVII_ATTIVI:
     'default nel codice: SPENTO (solo il letterale true li accende); si accende al pilota, 4.5f. Passata nuda o con default true lo accenderebbe',
   RENTRI_API_URL: RENTRI_DEMO,
