@@ -815,7 +815,7 @@ describe('EmettiFIRUseCase', () => {
         expect(trasmissioneRentri.eseguiSeAutomatica).not.toHaveBeenCalled()
       })
 
-      it('I3: numero vidimato non ottenibile in continuita (es. nessuna sede): 400 SCORTA_RENTRI_VUOTA col messaggio, FIR in bozza', async () => {
+      it('I3/n2: numero vidimato non ottenibile in continuita (nessuna sede): 400 RENTRI_SEDE_PRINCIPALE_MANCANTE col messaggio, FIR in bozza', async () => {
         const fir = preparaConSorgente({
           perEmissione: jest
             .fn()
@@ -825,7 +825,7 @@ describe('EmettiFIRUseCase', () => {
         })
         const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
         expect(r.isFailure).toBe(true)
-        expect(r.code).toBe('SCORTA_RENTRI_VUOTA')
+        expect(r.code).toBe('RENTRI_SEDE_PRINCIPALE_MANCANTE')
         expect(r.error).toBe('Manca la sede principale.')
         expect((await repository.findById(fir.id))?.stato).toBe(FIRStato.BOZZA)
         expect(trasmissioneRentri.eseguiSeAutomatica).not.toHaveBeenCalled()

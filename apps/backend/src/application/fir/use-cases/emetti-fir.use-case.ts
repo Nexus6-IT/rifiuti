@@ -111,7 +111,10 @@ export class EmettiFIRUseCase {
       } catch (error) {
         // In continuita' senza numero ottenibile (es. nessuna sede principale): mai un FIR senza numero.
         if (error instanceof NumeroVidimatoNonOttenibileInContinuitaError) {
-          return Result.fail<FIR>(error.message, CODICE_SCORTA_RENTRI_VUOTA)
+          return Result.fail<FIR>(
+            error.message,
+            NumeroVidimatoNonOttenibileInContinuitaError.CODICE
+          )
         }
         throw error
       }

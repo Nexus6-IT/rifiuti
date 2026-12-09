@@ -316,6 +316,12 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['rentri'],
     motivo: 'RENTRI: modalita di legame',
   },
+  'api/rentri/rentri-stato-ente.controller.ts': {
+    chiavi: ['rentri'],
+    metodi: { dichiarazione: 'senza-modulo' },
+    motivo:
+      "RENTRI: stato dell'ente (la dichiarazione di disservizio e' di piattaforma, SUPER_ADMIN)",
+  },
   'api/rentri/rentri-registro.controller.ts': { chiavi: ['rentri'], motivo: 'RENTRI: registro' },
   'api/rentri/rentri-registro-esportazioni.controller.ts': {
     chiavi: ['rentri'],

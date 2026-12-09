@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
+import { sondaEnteAttiva } from '../../../../infrastructure/rentri/rentri-status.client'
 import { HealthItem, HealthState } from '../health-item'
 
 /**
@@ -52,6 +53,11 @@ export class FlagProbe {
         key: 'stripe',
         label: 'Pagamenti Stripe',
         acceso: Boolean(this.config.get<string>('STRIPE_SECRET_KEY')),
+      }),
+      this.interruttore({
+        key: 'rentri-sonda-ente',
+        label: "Sonda dello stato dell'ente RENTRI",
+        acceso: sondaEnteAttiva(this.config.get<string>('RENTRI_SONDA_ENTE_ATTIVA')),
       }),
       this.fornitoreFirma(produzione),
       this.endpointRentri(produzione),

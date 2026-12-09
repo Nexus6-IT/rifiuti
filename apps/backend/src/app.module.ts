@@ -45,6 +45,7 @@ import { ReferenceDataModule } from './application/reference-data/reference-data
 import { RentriModule } from './infrastructure/rentri/rentri.module'
 import { RentriSyncModule } from './application/rentri/rentri-sync.module'
 import { RegistroRentriModule } from './application/rentri/registro/registro-rentri.module'
+import { StatoEnteRentriModule } from './application/rentri/stato-ente/stato-ente-rentri.module'
 // Amministrazione piattaforma (SUPER_ADMIN): tenant + utenti (provisioning Keycloak)
 import { AdminTenantModule } from './application/admin/admin-tenant.module'
 import { AdminUserModule } from './application/admin/admin-user.module'
@@ -142,6 +143,8 @@ import { AccessRequestModule } from './application/access-request/access-request
     ContinuitaRentriModule,
     // RENTRI — trasmissione del registro di carico/scarico (F2-9)
     RegistroRentriModule,
+    // Stato dell'ente RENTRI (continuita', K5): sonda spenta di default, valutazione, eventi, avvisi.
+    StatoEnteRentriModule,
 
     // Communication
     NotificationsModule,

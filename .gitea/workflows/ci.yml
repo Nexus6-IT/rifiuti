@@ -153,6 +153,7 @@ jobs:
           FATT_T18_REDIS_HOST: 127.0.0.1
           RIEPILOGO_TEST_REDIS_HOST: 127.0.0.1
           DISPONIBILITA_TEST_REDIS_HOST: 127.0.0.1
+          STATO_ENTE_TEST_REDIS_HOST: 127.0.0.1
         run: |
           export RENTRI_RATELIMIT_TEST_REDIS_PORT="${REDIS_CI_PORT:?REDIS_CI_PORT non impostata}"
           # Recupero della vidimazione (pila 6, A) e avviso delle copie RENTRI (pila 6, G).
@@ -163,6 +164,8 @@ jobs:
           export RIEPILOGO_TEST_REDIS_PORT="${REDIS_CI_PORT}"
           # Rilevatore passivo della disponibilita' dell'ente (pila 8, K4).
           export DISPONIBILITA_TEST_REDIS_PORT="${REDIS_CI_PORT}"
+          # Stato dell'ente: lock dei giri e stato della sonda (pila 8, K5).
+          export STATO_ENTE_TEST_REDIS_PORT="${REDIS_CI_PORT}"
           npm run test:redis
 
       # Cleanup garantito del Redis, anche se un passo precedente e' fallito.

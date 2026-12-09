@@ -8,6 +8,9 @@ import { leggiSoglie } from '../../../domain/rentri/continuita/soglie'
  * - `NON_DISPONIBILE` e `IN_RIPRESA`: il servizio e' in pausa (nessuna chiamata all'ente);
  * - `SCONOSCIUTO`, `OPERATIVO`, `LENTO`: nessuna pausa (un ente lento non e' un ente fermo, e senza
  *   informazioni non si ferma nulla);
+ * - `SCONOSCIUTO` con `precedente` IN_RIPRESA/NON_DISPONIBILE (scadenza del passivo o revoca di una
+ *   dichiarazione, K5) da meno di `RENTRI_RIPARTENZA_MINUTI`: la stessa ripartenza graduale di OPERATIVO,
+ *   per non rilanciare l'arretrato a lotto intero;
  * - `OPERATIVO` da meno di `RENTRI_RIPARTENZA_MINUTI` (15) e con `precedente` IN_RIPRESA/NON_DISPONIBILE:
  *   ripartenza graduale, un quarto del lotto (senza `precedente` il lotto e' intero).
  *
@@ -62,6 +65,19 @@ export async function pausaPerServizio(
         return { inPausa: false, quota: QUOTA_RIPARTENZA, stato: 'OPERATIVO' }
       }
       return { inPausa: false, quota: 1, stato: 'OPERATIVO' }
+    }
+    case 'SCONOSCIUTO': {
+      const { ripartenzaMinuti } = leggiSoglie(env)
+      const dopoDisservizio =
+        letto.precedente === 'IN_RIPRESA' || letto.precedente === 'NON_DISPONIBILE'
+      if (
+        dopoDisservizio &&
+        letto.dal &&
+        ora.getTime() - letto.dal.getTime() < ripartenzaMinuti * 60_000
+      ) {
+        return { inPausa: false, quota: QUOTA_RIPARTENZA, stato: 'SCONOSCIUTO' }
+      }
+      return { inPausa: false, quota: 1, stato: 'SCONOSCIUTO' }
     }
     default:
       return { inPausa: false, quota: 1, stato: letto.stato }
