@@ -6,15 +6,17 @@ import { ToastService } from '../../../core/services/toast.service'
 import {
   CODICE_MOTIVO_OBBLIGATORIO,
   ContinuitaService,
-  PeriodoContinuita,
   ServizioRentri,
   StatoContinuita,
   StatoEnte,
   StatoEnteVista,
   StatoServizio,
+  FonteStato,
+  TransizioneStorico,
   codiceErrore,
   inContinuita,
   messaggioErroreContinuita,
+  motivoPredefinito,
 } from './continuita.service'
 import { RiallineamentoComponent } from './riallineamento.component'
 
@@ -35,20 +37,24 @@ export const ETICHETTA_STATO_ENTE: Readonly<Record<StatoEnte, string>> = {
   IN_RIPRESA: 'In ripresa',
 }
 
-/** Prefisso con cui il backend scrive le dichiarazioni di un SUPER_ADMIN nel messaggio del servizio. */
-const PREFISSO_DICHIARAZIONE = 'Segnalazione della piattaforma WasteFlow'
+export const ETICHETTA_DICHIARAZIONE = "Dichiarazione dell'amministrazione di WasteFlow"
 
-/** Messaggio da mostrare per un servizio: una dichiarazione di piattaforma non si presenta come verifica automatica. */
+/** Chi ha deciso un cambio di stato, detto senza attribuirlo all'ente. */
+export const ETICHETTA_FONTE: Readonly<Record<FonteStato, string>> = {
+  PASSIVO: 'Verifica di WasteFlow (esiti delle chiamate)',
+  SONDA: 'Verifica di WasteFlow (sonda)',
+  DICHIARAZIONE: ETICHETTA_DICHIARAZIONE,
+  SCADENZA: 'Scadenza automatica di una segnalazione senza nuove evidenze',
+}
+
+/** Messaggio da mostrare per un servizio: una dichiarazione si riconosce dal campo `fonte`, non dal testo. */
 export function messaggioServizio(
   s: StatoServizio
 ): { etichetta: string | null; testo: string } | null {
-  if (!s.messaggioEnte) return null
-  if (s.messaggioEnte.startsWith(PREFISSO_DICHIARAZIONE)) {
-    return {
-      etichetta: "Dichiarazione dell'amministrazione di WasteFlow",
-      testo: s.messaggioEnte.slice(PREFISSO_DICHIARAZIONE.length).replace(/^[\s:.,-]+/, ''),
-    }
+  if (s.fonte === 'DICHIARAZIONE') {
+    return { etichetta: ETICHETTA_DICHIARAZIONE, testo: s.messaggioEnte ?? '' }
   }
+  if (!s.messaggioEnte) return null
   return { etichetta: null, testo: s.messaggioEnte }
 }
 
@@ -193,11 +199,33 @@ function dataOra(iso: string | null): string {
             <button
               type="submit"
               data-testid="cont-dich-invia"
-              [disabled]="dichMotivo.trim().length < 10"
+              [disabled]="dichMotivo.trim().length < 10 || invioDichiarazione()"
             >
               Registra la dichiarazione
             </button>
           </form>
+        }
+      </section>
+
+      <section class="surface-card" aria-labelledby="cont-storico" data-testid="cont-storico">
+        <h2 id="cont-storico">Storico delle transizioni</h2>
+        @if (storico().length === 0) {
+          <p data-testid="cont-storico-vuoto">Nessuna transizione registrata.</p>
+        } @else {
+          <ul role="list">
+            @for (t of storico(); track t.id) {
+              <li data-testid="cont-storico-riga">
+                {{ ora(t.quando) }} — {{ servizio(t.servizio) }}: {{ statoEnte(t.da) }} →
+                {{ statoEnte(t.a) }}. {{ fonte(t) }}
+                @if (t.motivo) {
+                  . Motivo: {{ t.motivo }}
+                }
+                @if (t.messaggioEnte) {
+                  . Messaggio pubblicato dall’ente: {{ t.messaggioEnte }}
+                }
+              </li>
+            }
+          </ul>
         }
       </section>
 
@@ -281,6 +309,8 @@ export class ContinuitaComponent implements OnInit {
   readonly errore = signal<string | null>(null)
   readonly fir = signal<string | null>(null)
   readonly ancora = signal<string | null>(null)
+  readonly storico = signal<TransizioneStorico[]>([])
+  readonly invioDichiarazione = signal(false)
   readonly periodoScelto = signal<string | null>(null)
   readonly pannello = signal<'attiva' | 'chiudi' | null>(null)
   readonly motivoObbligatorio = signal(false)
@@ -311,6 +341,10 @@ export class ContinuitaComponent implements OnInit {
       error: err =>
         this.errore.set(messaggioErroreContinuita(err, 'Impossibile leggere lo stato dell’ente.')),
     })
+    this.service.storico().subscribe({
+      next: t => this.storico.set(t),
+      error: () => this.storico.set([]),
+    })
     this.service.continuita().subscribe({
       next: c => this.continuita.set(c),
       error: err =>
@@ -326,6 +360,9 @@ export class ContinuitaComponent implements OnInit {
   statoEnte(s: StatoEnte): string {
     return ETICHETTA_STATO_ENTE[s]
   }
+  fonte(t: TransizioneStorico): string {
+    return ETICHETTA_FONTE[t.fonte]
+  }
   ora(iso: string | null): string {
     return dataOra(iso)
   }
@@ -335,7 +372,7 @@ export class ContinuitaComponent implements OnInit {
 
   apri(quale: 'attiva' | 'chiudi'): void {
     this.pannello.set(quale)
-    this.motivo = ''
+    this.motivo = quale === 'attiva' ? motivoPredefinito(this.stato()) : ''
     this.motivoObbligatorio.set(false)
     this.erroreForm.set(null)
   }
@@ -349,8 +386,7 @@ export class ContinuitaComponent implements OnInit {
     const chiamata =
       quale === 'attiva' ? this.service.attiva(this.motivo) : this.service.disattiva(this.motivo)
     chiamata.subscribe({
-      next: (p: PeriodoContinuita) => {
-        void p
+      next: () => {
         this.invio.set(false)
         this.pannello.set(null)
         this.toast.success(quale === 'attiva' ? 'Continuità attivata.' : 'Continuità chiusa.')
@@ -366,14 +402,19 @@ export class ContinuitaComponent implements OnInit {
 
   dichiara(): void {
     const motivo = this.dichMotivo.trim()
-    if (motivo.length < 10) return
+    if (motivo.length < 10 || this.invioDichiarazione()) return
+    this.invioDichiarazione.set(true)
     this.service.dichiara({ stato: this.dichStato, motivo }).subscribe({
       next: () => {
+        this.invioDichiarazione.set(false)
         this.toast.success('Dichiarazione registrata.')
         this.dichMotivo = ''
         this.leggi()
       },
-      error: err => this.toast.error(messaggioErroreContinuita(err, 'Dichiarazione non riuscita.')),
+      error: err => {
+        this.invioDichiarazione.set(false)
+        this.toast.error(messaggioErroreContinuita(err, 'Dichiarazione non riuscita.'))
+      },
     })
   }
 }

@@ -116,4 +116,16 @@ describe('ContinuitaService', () => {
     expect(con.request.params.get('periodo')).toBe('p1')
     con.flush({})
   })
+
+  it('lo storico passa servizio e limite solo se indicati', () => {
+    service.storico().subscribe()
+    const a = http.expectOne(r => r.url.endsWith('/rentri/stato-ente/storico'))
+    expect(a.request.params.keys().length).toBe(0)
+    a.flush([])
+    service.storico('FORMULARI', 20).subscribe()
+    const b = http.expectOne(r => r.url.endsWith('/rentri/stato-ente/storico'))
+    expect(b.request.params.get('servizio')).toBe('FORMULARI')
+    expect(b.request.params.get('limite')).toBe('20')
+    b.flush([])
+  })
 })

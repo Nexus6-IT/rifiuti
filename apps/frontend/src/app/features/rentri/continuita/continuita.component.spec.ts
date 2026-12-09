@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { signal } from '@angular/core'
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router'
-import { BehaviorSubject, of } from 'rxjs'
+import { BehaviorSubject, Subject, of } from 'rxjs'
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import { ContinuitaComponent, messaggioServizio } from './continuita.component'
@@ -11,12 +11,14 @@ import {
   StatoContinuita,
   StatoEnteVista,
   StatoServizio,
+  TransizioneStorico,
 } from './continuita.service'
 
 const servizio = (extra: Partial<StatoServizio> = {}): StatoServizio => ({
   servizio: 'FORMULARI',
   stato: 'NON_DISPONIBILE',
   dal: '2026-12-09T09:15:00.000Z',
+  fonte: 'PASSIVO',
   ultimoEsitoIl: null,
   messaggioEnte: null,
   manutenzioni: [],
@@ -25,17 +27,25 @@ const servizio = (extra: Partial<StatoServizio> = {}): StatoServizio => ({
 })
 
 describe('messaggioServizio', () => {
-  it('una dichiarazione SUPER_ADMIN si etichetta «Dichiarazione dell’amministrazione di WasteFlow»', () => {
-    const m = messaggioServizio(
-      servizio({
-        messaggioEnte:
-          'Segnalazione della piattaforma WasteFlow: il servizio non risponde. Motivo: comunicato ufficiale',
-      })
+  it('B1: una dichiarazione si riconosce da fonte, non dal testo', () => {
+    expect(messaggioServizio(servizio({ fonte: 'DICHIARAZIONE' }))?.etichetta).toBe(
+      "Dichiarazione dell'amministrazione di WasteFlow"
     )
-    expect(m?.etichetta).toBe("Dichiarazione dell'amministrazione di WasteFlow")
-    expect(m?.testo).toContain('comunicato ufficiale')
+    expect(
+      messaggioServizio(
+        servizio({
+          fonte: 'DICHIARAZIONE',
+          messaggioEnte: 'Segnalazione della piattaforma WasteFlow: x',
+        })
+      )?.etichetta
+    ).toBe("Dichiarazione dell'amministrazione di WasteFlow")
+    expect(
+      messaggioServizio(
+        servizio({ fonte: 'SONDA', messaggioEnte: 'Segnalazione della piattaforma WasteFlow: x' })
+      )?.etichetta
+    ).toBeNull()
   })
-  it('un testo dell’ente resta tale; nessun messaggio = nulla', () => {
+  it('un testo dell’ente resta tale; nessun messaggio e fonte automatica = nulla', () => {
     expect(messaggioServizio(servizio({ messaggioEnte: 'Manutenzione' }))).toEqual({
       etichetta: null,
       testo: 'Manutenzione',
@@ -54,10 +64,7 @@ describe('ContinuitaComponent', () => {
     aggiornatoIl: '2026-12-09T10:00:00.000Z',
     continuitaConsigliata: true,
     servizi: [
-      servizio({
-        messaggioEnte:
-          'Segnalazione della piattaforma WasteFlow: fermo. Motivo: comunicato ufficiale',
-      }),
+      servizio({ fonte: 'DICHIARAZIONE' }),
       servizio({
         servizio: 'ANAGRAFICHE',
         stato: 'OPERATIVO',
@@ -66,6 +73,28 @@ describe('ContinuitaComponent', () => {
       }),
     ],
   }
+  const storico: TransizioneStorico[] = [
+    {
+      id: 't1',
+      servizio: 'FORMULARI',
+      da: 'OPERATIVO',
+      a: 'NON_DISPONIBILE',
+      quando: '2026-12-09T09:15:00.000Z',
+      fonte: 'DICHIARAZIONE',
+      motivo: 'comunicato ufficiale',
+      messaggioEnte: null,
+    },
+    {
+      id: 't2',
+      servizio: 'CA_RENTRI',
+      da: 'LENTO',
+      a: 'OPERATIVO',
+      quando: '2026-12-09T08:00:00.000Z',
+      fonte: 'SONDA',
+      motivo: null,
+      messaggioEnte: null,
+    },
+  ]
   const vuota: StatoContinuita = { periodoAperto: null, ultimiPeriodi: [] }
   const elenco: ElencoRiallineamento = {
     periodo: null,
@@ -87,10 +116,12 @@ describe('ContinuitaComponent', () => {
       'riprova',
       'nonDovuta',
       'dichiara',
+      'storico',
     ])
     service.statoEnte.and.returnValue(of(stato))
     service.continuita.and.returnValue(of(continuita))
     service.elenco.and.returnValue(of(elenco))
+    service.storico.and.returnValue(of(storico))
     TestBed.configureTestingModule({
       imports: [ContinuitaComponent],
       providers: [
@@ -185,5 +216,54 @@ describe('ContinuitaComponent', () => {
       stato: 'NON_DISPONIBILE',
       motivo: 'Comunicato ufficiale del 9/12',
     })
+  })
+
+  it('I3: lo storico mostra le transizioni con fonte e motivo, senza attribuirle all’ente', () => {
+    setup('VIEWER')
+    expect(service.storico).toHaveBeenCalled()
+    const righe = Array.from(el().querySelectorAll('[data-testid="cont-storico-riga"]')).map(
+      r => r.textContent ?? ''
+    )
+    expect(righe.length).toBe(2)
+    expect(righe[0]).toContain("Dichiarazione dell'amministrazione di WasteFlow")
+    expect(righe[0]).toContain('comunicato ufficiale')
+    expect(righe[0]).toContain('Operativo')
+    expect(righe[0]).toContain('Non disponibile')
+    expect(righe[1]).toContain('Verifica di WasteFlow')
+    expect(el().textContent).not.toContain("l'ente ha dichiarato")
+  })
+
+  it('I3: storico vuoto o in errore', () => {
+    setup('VIEWER')
+    service.storico.and.returnValue(of([]))
+    fixture.componentInstance.leggi()
+    fixture.detectChanges()
+    expect(q('cont-storico-vuoto')).not.toBeNull()
+  })
+
+  it('M1: il motivo di attivazione è precompilato e modificabile', async () => {
+    setup('ADMIN')
+    ;(q('cont-attiva-btn') as HTMLButtonElement).click()
+    fixture.detectChanges()
+    await new Promise(r => setTimeout(r))
+    expect((q('cont-motivo') as HTMLTextAreaElement).value).toMatch(
+      /^Ente non disponibile dalle \d\d:\d\d, rilevato da WasteFlow$/
+    )
+  })
+
+  it('M4: la dichiarazione non parte due volte mentre la richiesta è in corso', async () => {
+    setup('SUPER_ADMIN')
+    await new Promise(r => setTimeout(r))
+    const risposta = new Subject<{ servizi: [] }>()
+    service.dichiara.and.returnValue(risposta)
+    const area = q('cont-dich-motivo') as HTMLTextAreaElement
+    area.value = 'Comunicato ufficiale del 9/12'
+    area.dispatchEvent(new Event('input'))
+    fixture.detectChanges()
+    fixture.componentInstance.dichiara()
+    fixture.componentInstance.dichiara()
+    expect(service.dichiara).toHaveBeenCalledTimes(1)
+    risposta.next({ servizi: [] })
+    risposta.complete()
   })
 })

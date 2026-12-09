@@ -13,10 +13,26 @@ export type ServizioRentri =
 
 export type StatoEnte = 'SCONOSCIUTO' | 'OPERATIVO' | 'LENTO' | 'NON_DISPONIBILE' | 'IN_RIPRESA'
 
+export type FonteStato = 'PASSIVO' | 'SONDA' | 'DICHIARAZIONE' | 'SCADENZA'
+
+/** Una transizione dello stato dell'ente (`GET /rentri/stato-ente/storico`): dato globale, non di un'azienda. */
+export interface TransizioneStorico {
+  id: string
+  servizio: ServizioRentri
+  da: StatoEnte
+  a: StatoEnte
+  quando: string
+  fonte: FonteStato
+  motivo: string | null
+  messaggioEnte: string | null
+}
+
 export interface StatoServizio {
   servizio: ServizioRentri
   stato: StatoEnte
   dal: string | null
+  /** Chi ha deciso lo stato attuale; `null` se mai valutato. */
+  fonte: FonteStato | null
   ultimoEsitoIl: string | null
   messaggioEnte: string | null
   manutenzioni: string[]
@@ -105,6 +121,31 @@ export function inContinuita(
   return stato.chiusoIl === null
 }
 
+/** Ora locale HH:MM di un istante ISO. */
+export function oraLocale(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+const SERVIZI_CHE_PROPONGONO: readonly ServizioRentri[] = ['FORMULARI', 'CA_RENTRI']
+
+/** Servizi che propongono la continuita' (FORMULARI, CA_RENTRI) e risultano non disponibili. */
+export function serviziGiu(stato: StatoEnteVista | null): StatoServizio[] {
+  return (stato?.servizi ?? []).filter(
+    s => SERVIZI_CHE_PROPONGONO.includes(s.servizio) && s.stato === 'NON_DISPONIBILE'
+  )
+}
+
+/** Motivo proposto all'attivazione (piano §3.5), modificabile; vuoto se nessun servizio e' giu'. */
+export function motivoPredefinito(stato: StatoEnteVista | null): string {
+  const dal = serviziGiu(stato)
+    .map(s => s.dal)
+    .filter((d): d is string => !!d)
+    .sort()[0]
+  if (serviziGiu(stato).length === 0) return ''
+  return `Ente non disponibile${dal ? ` dalle ${oraLocale(dal)}` : ''}, rilevato da WasteFlow`
+}
+
 /** Codice macchina di un errore HTTP del backend (il filtro globale lo mette in `error.error`). */
 export function codiceErrore(err: unknown): string | null {
   const e = err as { error?: { error?: string; code?: string } } | null
@@ -151,6 +192,13 @@ export class ContinuitaService {
     return this.http.post<{
       servizi: Array<{ servizio: ServizioRentri; esito: 'TRANSIZIONE' | 'GIA_IN_STATO' }>
     }>(`${this.API}/stato-ente/dichiarazione`, dati)
+  }
+
+  storico(servizio?: ServizioRentri, limite?: number): Observable<TransizioneStorico[]> {
+    let params = new HttpParams()
+    if (servizio) params = params.set('servizio', servizio)
+    if (limite) params = params.set('limite', String(limite))
+    return this.http.get<TransizioneStorico[]>(`${this.API}/stato-ente/storico`, { params })
   }
 
   continuita(): Observable<StatoContinuita> {

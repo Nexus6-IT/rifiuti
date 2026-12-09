@@ -22,11 +22,12 @@ import {
   StatoContinuita,
   StatoEnte,
   StatoEnteVista,
+  StatoServizio,
 } from './continuita.service'
 
 function vista(
   stati: Partial<Record<ServizioRentri, StatoEnte>> = {},
-  extra: { manutenzioni?: string[]; dal?: string } = {}
+  extra: { manutenzioni?: string[]; dal?: string; fonte?: StatoServizio['fonte'] } = {}
 ): StatoEnteVista {
   const tutti: ServizioRentri[] = [
     'FORMULARI',
@@ -46,6 +47,7 @@ function vista(
         stati[servizio] && stati[servizio] !== 'OPERATIVO'
           ? (extra.dal ?? '2026-12-09T09:15:00.000Z')
           : null,
+      fonte: stati[servizio] && stati[servizio] !== 'OPERATIVO' ? (extra.fonte ?? 'PASSIVO') : null,
       ultimoEsitoIl: null,
       messaggioEnte: null,
       manutenzioni: servizio === 'ANAGRAFICHE' ? (extra.manutenzioni ?? []) : [],
@@ -202,15 +204,20 @@ describe('StatoEnteBannerComponent', () => {
     fixture.detectChanges()
     await new Promise(r => setTimeout(r))
     expect(q('banner-form')?.textContent).toContain('Motivo (facoltativo)')
+    expect((q('banner-motivo') as HTMLTextAreaElement).value).toMatch(/^Ente non disponibile dalle/)
     ;(q('banner-conferma') as HTMLButtonElement).click()
     fixture.detectChanges()
     await new Promise(r => setTimeout(r))
-    expect(service.attiva).toHaveBeenCalledWith('')
+    expect(service.attiva).toHaveBeenCalledWith(
+      jasmine.stringMatching(/^Ente non disponibile dalle \d\d:\d\d, rilevato da WasteFlow$/)
+    )
     expect(q('banner-form')?.textContent).toContain('Motivo (obbligatorio)')
     expect(q('banner-errore')?.textContent).toContain('Indica il motivo.')
-    expect((q('banner-conferma') as HTMLButtonElement).disabled).toBeTrue()
-
     const area = q('banner-motivo') as HTMLTextAreaElement
+    area.value = ''
+    area.dispatchEvent(new Event('input'))
+    fixture.detectChanges()
+    expect((q('banner-conferma') as HTMLButtonElement).disabled).toBeTrue()
     area.value = 'Comunicazione ufficiale del 9/12'
     area.dispatchEvent(new Event('input'))
     fixture.detectChanges()
@@ -257,4 +264,49 @@ describe('StatoEnteBannerComponent', () => {
     expect(q('stato-ente-banner')?.getAttribute('data-variante')).toBe('ROSSO')
     discardPeriodicTasks()
   }))
+
+  it('I2: «Attiva la continuità» non compare finché la continuità non è stata letta, né se la lettura fallisce', () => {
+    service = jasmine.createSpyObj<ContinuitaService>('ContinuitaService', [
+      'statoEnte',
+      'continuita',
+      'attiva',
+      'disattiva',
+    ])
+    service.statoEnte.and.returnValue(of(vista({ FORMULARI: 'NON_DISPONIBILE' })))
+    service.continuita.and.returnValue(throwError(() => new Error('rete')))
+    TestBed.configureTestingModule({
+      imports: [StatoEnteBannerComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ContinuitaService, useValue: service },
+        {
+          provide: AuthService,
+          useValue: { currentUser: signal({ id: 'u1', email: 'a@b.it', role: 'ADMIN' }) },
+        },
+        {
+          provide: ToastService,
+          useValue: jasmine.createSpyObj('ToastService', ['success', 'error']),
+        },
+      ],
+    })
+    fixture = TestBed.createComponent(StatoEnteBannerComponent)
+    fixture.detectChanges()
+    expect(q('stato-ente-banner')?.getAttribute('data-variante')).toBe('ROSSO')
+    expect(q('banner-attiva')).toBeNull()
+  })
+
+  it('B1: una dichiarazione dell’amministrazione non si presenta come verifica di WasteFlow', () => {
+    setup('OPERATOR', vista({ FORMULARI: 'NON_DISPONIBILE' }, { fonte: 'DICHIARAZIONE' }), nessuna)
+    const t = q('stato-ente-banner-testo')?.textContent ?? ''
+    expect(t).toContain("Segnalazione dell'amministrazione di WasteFlow")
+    expect(t).not.toContain('secondo le verifiche di WasteFlow')
+  })
+
+  it('M2: il testo verde dice «un amministratore» a chi non è ADMIN', () => {
+    setup('OPERATOR', vista(), attiva)
+    expect(q('stato-ente-banner-testo')?.textContent).toContain('un amministratore')
+    TestBed.resetTestingModule()
+    setup('ADMIN', vista(), attiva)
+    expect(q('stato-ente-banner-testo')?.textContent).not.toContain('un amministratore')
+  })
 })

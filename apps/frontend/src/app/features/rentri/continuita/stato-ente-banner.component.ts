@@ -12,6 +12,9 @@ import {
   codiceErrore,
   inContinuita,
   messaggioErroreContinuita,
+  motivoPredefinito,
+  oraLocale,
+  serviziGiu,
 } from './continuita.service'
 
 export type VarianteBanner = 'ROSSO' | 'GIALLO' | 'BLU' | 'VIOLA' | 'VERDE'
@@ -20,12 +23,6 @@ export type VarianteBanner = 'ROSSO' | 'GIALLO' | 'BLU' | 'VIOLA' | 'VERDE'
 export const INTERVALLO_POLLING_MS = 60_000
 
 const SERVIZI_CHE_PROPONGONO = ['FORMULARI', 'CA_RENTRI']
-
-/** Ora locale HH:MM di un istante ISO. */
-function oraLocale(iso: string): string {
-  const d = new Date(iso)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
 
 function dataLocale(iso: string): string {
   const d = new Date(iso)
@@ -79,7 +76,7 @@ export function varianteBanner(
         <div class="seb__riga">
           <span class="seb__testo" data-testid="stato-ente-banner-testo">{{ testo() }}</span>
           <a class="seb__link" routerLink="/rentri/continuita">Dettagli</a>
-          @if (isAdmin() && v === 'ROSSO') {
+          @if (isAdmin() && v === 'ROSSO' && continuita() !== null) {
             <button
               type="button"
               class="seb__azione"
@@ -259,14 +256,19 @@ export class StatoEnteBannerComponent implements OnInit {
     const v = this.variante()
     const s = this.stato()
     const periodo = this.continuita()?.periodoAperto
-    const chiavi = (s?.servizi ?? []).filter(x => SERVIZI_CHE_PROPONGONO.includes(x.servizio))
     switch (v) {
       case 'ROSSO': {
-        const dal = chiavi
-          .filter(x => x.stato === 'NON_DISPONIBILE' && x.dal)
+        const giu = serviziGiu(s ?? null)
+        const dal = giu
+          .filter(x => x.dal)
           .map(x => x.dal as string)
           .sort()[0]
-        return `L'ente RENTRI non risponde${dal ? ` dalle ${oraLocale(dal)}` : ''} (secondo le verifiche di WasteFlow).`
+        const ora = dal ? ` dalle ${oraLocale(dal)}` : ''
+        // Una dichiarazione della piattaforma non e' una verifica automatica: non si presenta come tale.
+        if (giu.some(x => x.fonte === 'DICHIARAZIONE')) {
+          return `Segnalazione dell'amministrazione di WasteFlow: l'ente RENTRI non risulta disponibile${ora}.`
+        }
+        return `L'ente RENTRI non risponde${ora} (secondo le verifiche di WasteFlow).`
       }
       case 'GIALLO':
         return "L'ente RENTRI risponde lentamente o solo in parte (secondo le verifiche di WasteFlow): le operazioni possono richiedere più tempo."
@@ -275,7 +277,9 @@ export class StatoEnteBannerComponent implements OnInit {
       case 'VIOLA':
         return `Continuità attiva${periodo ? ` dal ${dataLocale(periodo.apertoIl)}` : ''}: i FIR si emettono su carta.`
       case 'VERDE':
-        return "L'ente è tornato (secondo le verifiche di WasteFlow): chiudi la continuità."
+        return this.isAdmin()
+          ? "L'ente è tornato (secondo le verifiche di WasteFlow): chiudi la continuità."
+          : "L'ente è tornato (secondo le verifiche di WasteFlow): un amministratore può chiudere la continuità."
       default:
         return ''
     }
@@ -308,7 +312,7 @@ export class StatoEnteBannerComponent implements OnInit {
 
   apri(quale: 'attiva' | 'chiudi'): void {
     this.pannello.set(quale)
-    this.motivo = ''
+    this.motivo = quale === 'attiva' ? motivoPredefinito(this.stato()) : ''
     this.errore.set(null)
     this.motivoObbligatorio.set(false)
   }
