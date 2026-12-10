@@ -171,6 +171,8 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
           lastName: 'Legacy',
           email: `legacy-${seme}@example.test`,
         },
+        // Solo l'id: le colonne aggiunte dopo questa migration (users.disabilitato_il) non esistono ancora.
+        select: { id: true },
       })
     ).id
     registroId = (
