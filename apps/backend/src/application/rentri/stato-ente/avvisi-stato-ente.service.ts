@@ -86,7 +86,11 @@ export class AvvisiStatoEnteService {
     // Percorso veloce (il controllo si ripete ad ogni giro finche' l'evento e' recente): quali aziende
     // hanno ancora un ADMIN senza l'avviso di QUESTO evento. Due query per tutte le aziende.
     const admin = await this.sistema.user.findMany({
-      where: { tenantId: { in: [...conModulo] }, role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+      where: {
+        tenantId: { in: [...conModulo] },
+        role: { in: ['ADMIN', 'SUPER_ADMIN'] },
+        disabilitatoIl: null,
+      },
       select: { id: true, tenantId: true },
     })
     const gia = await this.sistema.notification.findMany({
@@ -214,7 +218,7 @@ export class AvvisiStatoEnteService {
   ): Promise<number> {
     return nelContestoTenant(tenantId, async () => {
       const admin = await this.prisma.user.findMany({
-        where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+        where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, disabilitatoIl: null },
         select: { id: true },
       })
       if (admin.length === 0) {

@@ -188,6 +188,11 @@ describe('docker-compose.prod.yml: variabili del backend', () => {
     expect(NON_PASSATE.CONSERVAZIONE_VERSAMENTI_ATTIVI).toMatch(/SPENTO/)
   })
 
+  it("l'interruttore globale delle email e letto dal codice e passato al container spento di default", () => {
+    expect(variabiliLetteDalCodice().has('EMAIL_INVII_SOSPESI')).toBe(true)
+    expect(env.get('EMAIL_INVII_SOSPESI')).toBe('${EMAIL_INVII_SOSPESI:-false}')
+  })
+
   it('passa SENTRY_DSN e APP_VERSION', () => {
     expect(env.get('SENTRY_DSN')).toBe('${SENTRY_DSN:-}')
     expect(env.get('APP_VERSION')).toBe('${TAG:-latest}')

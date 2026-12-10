@@ -31,7 +31,15 @@ function costruisci() {
     prisma,
     sistema,
     viste,
-    service: new UserAdminService(prisma, sistema, {} as any, logger, {} as any, {} as any),
+    service: new UserAdminService(
+      prisma,
+      sistema,
+      {} as any,
+      logger,
+      {} as any,
+      {} as any,
+      {} as any
+    ),
   }
 }
 

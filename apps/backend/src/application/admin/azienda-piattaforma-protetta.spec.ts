@@ -79,7 +79,15 @@ describe('azienda piattaforma non trasformabile in azienda normale', () => {
 
   it('UserAdminService.createUser con tenantId = piattaforma', async () => {
     const prisma: any = { user: { create: jest.fn() } }
-    const service = new UserAdminService(prisma, {} as any, {} as any, logger, {} as any, {} as any)
+    const service = new UserAdminService(
+      prisma,
+      {} as any,
+      {} as any,
+      logger,
+      {} as any,
+      {} as any,
+      {} as any
+    )
     const m = await messaggio(
       async () =>
         await service.createUser(superAdmin, {

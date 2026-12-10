@@ -6,6 +6,8 @@
 import { Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { LoggerService } from '../../core/logger/logger.service'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
+import { DestinatariAdminAziendaService } from '../notifications/destinatari-admin-azienda'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { EmailService } from '../../infrastructure/email/email.service'
 import { TemplateService } from '../../infrastructure/email/template.service'
@@ -15,6 +17,8 @@ import {
   type ConteggiRiepilogo,
   type RiepilogoGiornalieroStore,
 } from './riepilogo-email-conservazione.service'
+
+jest.mock('../../core/monitoring/segnala-errore-job', () => ({ segnalaErroreJob: jest.fn() }))
 
 const logger = {
   setContext: jest.fn(),
@@ -58,6 +62,7 @@ describe('RiepilogoEmailConservazioneService', () => {
   let stato: { conteggi: ConteggiRiepilogo; destinatari: string[] } | null
 
   beforeEach(async () => {
+    ;(segnalaErroreJob as jest.Mock).mockClear()
     process.env.PUBLIC_URL = 'https://app.esempio.test'
     store = new StoreInMemoria()
     sendEmail = jest.fn().mockResolvedValue(undefined)
@@ -73,6 +78,7 @@ describe('RiepilogoEmailConservazioneService', () => {
         { provide: EmailService, useValue: { sendEmail } },
         { provide: RIEPILOGO_CONSERVAZIONE_STORE, useValue: store },
         { provide: PrismaService, useValue: {} },
+        { provide: DestinatariAdminAziendaService, useValue: { emailAdmin: jest.fn() } },
       ],
     }).compile()
     service = modulo.get(RiepilogoEmailConservazioneService)
@@ -142,6 +148,12 @@ describe('RiepilogoEmailConservazioneService', () => {
     expect(await service.giroAzienda(T, LUNEDI)).toMatchObject({ esito: 'NON_APPLICABILE' })
     stato = { conteggi: { ...ZERO, pacchettiRifiutati: 1 }, destinatari: [] }
     expect(await service.giroAzienda(T, LUNEDI)).toMatchObject({ esito: 'SENZA_DESTINATARI' })
+    // Avvisi aperti e nessuno a cui scriverli: va a Bugsink, non solo nel log (H5).
+    expect(segnalaErroreJob).toHaveBeenCalledWith(
+      'riepilogoEmailConservazione',
+      expect.any(Error),
+      { tenantId: T }
+    )
     expect(sendEmail).not.toHaveBeenCalled()
     expect(store.chiavi.size).toBe(0)
   })

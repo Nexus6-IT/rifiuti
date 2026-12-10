@@ -234,7 +234,7 @@ export class AvvisiConservazioneService {
             SELECT ambiente, data_inizio FROM configurazioni_conservazione WHERE tenant_id = ${tenantId}::uuid`
           if (!config) return nullo
           const admin = await tx.user.findMany({
-            where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+            where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, disabilitatoIl: null },
             select: { id: true },
           })
           if (admin.length === 0) {

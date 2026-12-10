@@ -169,9 +169,10 @@ export class SystemHealthService {
       {
         key: 'smtp',
         label: 'Invio email (SMTP)',
-        configurato: !this.email.modalitaSviluppo,
-        motivoNonConfigurato:
-          'Modalita sviluppo: le email non vengono spedite, vengono scritte nel log.',
+        configurato: !this.email.modalitaSviluppo && !this.email.inviiSospesi,
+        motivoNonConfigurato: this.email.inviiSospesi
+          ? "Invio sospeso dall'interruttore EMAIL_INVII_SOSPESI: nessuna email viene spedita."
+          : 'Modalita sviluppo: le email non vengono spedite, vengono scritte nel log.',
         verifica: () => this.email.verificaConnessione(),
       },
       {
