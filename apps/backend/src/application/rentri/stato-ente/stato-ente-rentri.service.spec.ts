@@ -658,6 +658,27 @@ describe('StatoEnteRentriService', () => {
       expect(v.servizi.find(s => s.servizio === 'CA_RENTRI')?.continuitaConsigliata).toBe(true)
     })
 
+    describe('lettura degli ultimi eventi con una sola query (H3)', () => {
+      it('chiama ultimiPerServizio una volta e mai ultimoPerServizio', async () => {
+        const m = mondo()
+        await m.svc.leggi()
+        expect(m.repo.ultimiPerServizio).toHaveBeenCalledTimes(1)
+        expect(m.repo.ultimoPerServizio).not.toHaveBeenCalled()
+      })
+
+      it('con la query che rifiuta la vista si costruisce senza fonte e il logger riceve un warn', async () => {
+        const m = mondo()
+        m.repo.ultimiPerServizio.mockRejectedValueOnce(new Error('db giu'))
+        const warn = jest.spyOn((m.svc as any).logger, 'warn').mockImplementation(() => undefined)
+        const v = await m.svc.leggi()
+        expect(v.servizi.length).toBeGreaterThan(0)
+        expect(v.servizi.every(s => s.fonte === null)).toBe(true)
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(String(warn.mock.calls[0][0])).toContain('db giu')
+        expect(m.repo.ultimoPerServizio).not.toHaveBeenCalled()
+      })
+    })
+
     describe('fonte dell ultimo evento', () => {
       const ev = (servizio: ServizioRentri, fonte: any, riepilogo = {}): EventoStatoEnte => ({
         id: `e-${servizio}-${fonte}`,
