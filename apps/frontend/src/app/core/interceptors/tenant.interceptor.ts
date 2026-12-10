@@ -14,6 +14,25 @@ export const RICARICA_PAGINA = new InjectionToken<() => void>('RICARICA_PAGINA',
   factory: () => () => window.location.reload(),
 })
 
+/** Prefisso relativo dell'API: l'apiUrl di produzione e le chiamate scritte senza origine. */
+const PREFISSO_API_RELATIVO = '/api/v1'
+
+/** `url` coincide con `base` o ne e' un sottopercorso (`/base/...` o `/base?...`), non un prefisso di nome. */
+function sottopercorso(url: string, base: string): boolean {
+  if (!url.startsWith(base)) return false
+  const resto = url.slice(base.length)
+  return resto === '' || /^[/?#]/.test(resto)
+}
+
+/**
+ * Vero se la richiesta e' diretta al backend dell'applicazione: `apiUrl` (relativo in
+ * produzione, assoluto in sviluppo) oppure un percorso relativo `/api/v1/...`.
+ * Un URL assoluto di un'altra origine (anche `//host/api/v1/...`) non lo e' mai.
+ */
+export function èUrlBackend(url: string, apiUrl: string): boolean {
+  return sottopercorso(url, apiUrl) || sottopercorso(url, PREFISSO_API_RELATIVO)
+}
+
 /**
  * Tenant Interceptor
  *
@@ -44,7 +63,7 @@ export const tenantInterceptor: HttpInterceptorFn = (req, next) => {
   }
 
   // Aggiungi l'header solo alle richieste verso il backend dell'applicazione.
-  if (!req.url.startsWith(environment.apiUrl)) {
+  if (!èUrlBackend(req.url, environment.apiUrl)) {
     return next(req)
   }
 

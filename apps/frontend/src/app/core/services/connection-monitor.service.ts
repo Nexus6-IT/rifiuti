@@ -9,6 +9,7 @@ import {
   takeUntil,
 } from 'rxjs/operators'
 import { OfflinePermissionService } from '../state/offline-permission.store'
+import { environment } from '../../../environments/environment'
 
 /**
  * Connection Monitor Service
@@ -35,7 +36,7 @@ import { OfflinePermissionService } from '../state/offline-permission.store'
 export class ConnectionMonitorService implements OnDestroy {
   private readonly destroy$ = new Subject<void>()
   private readonly HEARTBEAT_INTERVAL_MS = 30 * 1000 // 30 seconds
-  private readonly HEARTBEAT_URL = '/api/v1/health' // Backend health check endpoint
+  private readonly HEARTBEAT_URL = `${environment.apiUrl}/health` // Backend health check endpoint
   private readonly HEARTBEAT_TIMEOUT_MS = 5000 // 5 seconds
 
   /**

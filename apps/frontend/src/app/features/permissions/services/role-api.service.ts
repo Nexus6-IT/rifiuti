@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core'
 import { HttpClient } from '@angular/common/http'
 import { Observable } from 'rxjs'
+import { environment } from '../../../../environments/environment'
 
 /**
  * RoleApiService
@@ -11,8 +12,8 @@ import { Observable } from 'rxjs'
   providedIn: 'root',
 })
 export class RoleApiService {
-  private readonly baseUrl = '/api/v1/roles'
-  private readonly userRolesUrl = '/api/v1/user-roles'
+  private readonly baseUrl = `${environment.apiUrl}/roles`
+  private readonly userRolesUrl = `${environment.apiUrl}/user-roles`
 
   constructor(private http: HttpClient) {}
 

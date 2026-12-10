@@ -4,6 +4,7 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop'
 import { pipe, switchMap, tap, interval } from 'rxjs'
 import { tapResponse } from '@ngrx/operators'
 import { HttpClient } from '@angular/common/http'
+import { environment } from '../../../environments/environment'
 
 /**
  * TempPermissionStore
@@ -151,7 +152,7 @@ export const TempPermissionStore = signalStore(
                 }>
                 total: number
               }
-            }>('/api/v1/permissions/my-grants')
+            }>(`${environment.apiUrl}/permissions/my-grants`)
             .pipe(
               tapResponse({
                 next: response => {
@@ -222,7 +223,9 @@ export const TempPermissionStore = signalStore(
         tap(() => patchState(store, { isLoading: true, error: null })),
         switchMap(request =>
           http
-            .post<{ grant: TempPermissionGrant }>('/api/v1/temp-permissions/request', request)
+            .post<{
+              grant: TempPermissionGrant
+            }>(`${environment.apiUrl}/temp-permissions/request`, request)
             .pipe(
               tapResponse({
                 next: response => {
@@ -263,7 +266,7 @@ export const TempPermissionStore = signalStore(
       pipe(
         tap(() => patchState(store, { isLoading: true, error: null })),
         switchMap(grantId =>
-          http.delete(`/api/v1/temp-permissions/${grantId}`).pipe(
+          http.delete(`${environment.apiUrl}/temp-permissions/${grantId}`).pipe(
             tapResponse({
               next: () => {
                 // Mark grant as revoked

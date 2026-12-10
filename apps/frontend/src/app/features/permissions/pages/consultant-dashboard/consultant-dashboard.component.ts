@@ -8,6 +8,7 @@ import { ChartModule } from 'primeng/chart'
 import { TooltipModule } from 'primeng/tooltip'
 import { TemaService } from '../../../../core/services/tema.service'
 import { coloriGrafico } from '../../../../shared/utils/colori-grafici'
+import { environment } from '../../../../../environments/environment'
 
 /**
  * ConsultantDashboardComponent
@@ -615,7 +616,7 @@ export class ConsultantDashboardComponent implements OnInit {
   private loadDashboard(): void {
     this.isLoading.set(true)
 
-    this.http.get('/api/v1/consultant/dashboard').subscribe({
+    this.http.get(`${environment.apiUrl}/consultant/dashboard`).subscribe({
       next: (data: any) => {
         this.dashboardData.set(data)
         this.updateChartData(data.pendingFirsTrend || [])
@@ -643,16 +644,18 @@ export class ConsultantDashboardComponent implements OnInit {
   retryRentriSync(tenantId: string): void {
     console.log('Retrying RENTRI sync for tenant:', tenantId)
 
-    this.http.post(`/api/v1/consultant/tenants/${tenantId}/retry-rentri-sync`, {}).subscribe({
-      next: () => {
-        console.log('RENTRI sync retry initiated')
-        // Reload dashboard to update sync status
-        this.loadDashboard()
-      },
-      error: error => {
-        console.error('Failed to retry RENTRI sync:', error)
-      },
-    })
+    this.http
+      .post(`${environment.apiUrl}/consultant/tenants/${tenantId}/retry-rentri-sync`, {})
+      .subscribe({
+        next: () => {
+          console.log('RENTRI sync retry initiated')
+          // Reload dashboard to update sync status
+          this.loadDashboard()
+        },
+        error: error => {
+          console.error('Failed to retry RENTRI sync:', error)
+        },
+      })
   }
 
   /**
