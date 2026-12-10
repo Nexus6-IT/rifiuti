@@ -4,6 +4,7 @@ import { DialogModule } from 'primeng/dialog'
 import { ButtonModule } from 'primeng/button'
 import { MessageModule } from 'primeng/message'
 import { HttpErrorResponse } from '@angular/common/http'
+import { urlAvvioLoginConNonce } from '../../../../core/nonce-login'
 
 /**
  * SPID Re-Authentication Modal Component
@@ -273,7 +274,8 @@ export class SpidReauthModalComponent implements OnInit {
 
     // Redirect to SPID authentication endpoint
     // The backend will handle the SPID flow and redirect back
-    window.location.href = '/api/v1/auth/spid/login'
+    // Il nonce nel RelayState lega il ritorno a questo browser (vedi `nonce-login.ts`).
+    window.location.href = urlAvvioLoginConNonce('/api/v1', 'spid')
   }
 
   /**

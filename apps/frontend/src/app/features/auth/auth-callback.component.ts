@@ -1,15 +1,19 @@
 import { Component, OnInit, inject } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { Router } from '@angular/router'
+import { MessageService } from 'primeng/api'
 import { ProgressSpinnerModule } from 'primeng/progressspinner'
 import { AuthService } from '../../core/services/auth.service'
 import { percorsoInterno } from '../../core/percorso-interno'
+import { consumaNonceLogin } from '../../core/nonce-login'
 
 /**
  * Riceve i token dopo il login SAML/Keycloak.
  * Il backend reindirizza qui con i token nel fragment:
- *   /auth/callback#accessToken=...&refreshToken=...&expiresIn=...
- * Li salva, carica la sessione e porta alla pagina richiesta prima del login, altrimenti alla dashboard.
+ *   /auth/callback#accessToken=...&refreshToken=...&expiresIn=...&nonce=...
+ * Accetta i token SOLO se `nonce` coincide con quello che questo browser ha salvato prima di partire
+ * (login CSRF: un link con i token di un altro utente non ha il nonce giusto). Se coincide li salva,
+ * carica la sessione e porta alla pagina richiesta prima del login, altrimenti alla dashboard.
  */
 @Component({
   selector: 'app-auth-callback',
@@ -108,6 +112,7 @@ import { percorsoInterno } from '../../core/percorso-interno'
 export class AuthCallbackComponent implements OnInit {
   private readonly authService = inject(AuthService)
   private readonly router = inject(Router)
+  private readonly messageService = inject(MessageService)
   message = 'Accesso in corso…'
 
   ngOnInit(): void {
@@ -120,6 +125,20 @@ export class AuthCallbackComponent implements OnInit {
     const destinazione = percorsoInterno(params.get('returnUrl')) ?? '/dashboard'
 
     if (!accessToken || !refreshToken) {
+      // Il nonce salvato non serve piu': un'altra scheda non deve poterlo riusare.
+      consumaNonceLogin(null)
+      this.router.navigate(['/login'])
+      return
+    }
+
+    // Nessun token in storage se il nonce manca o non e' quello di questo browser.
+    if (!consumaNonceLogin(params.get('nonce'))) {
+      history.replaceState(null, '', window.location.pathname)
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Accesso non completato',
+        detail: 'Accesso non verificato: riprova a entrare dalla pagina di login.',
+      })
       this.router.navigate(['/login'])
       return
     }

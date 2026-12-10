@@ -122,7 +122,6 @@ describe('leggiRelayState (chiave + nonce anti login-CSRF)', () => {
     `campo.${NONCE}\n`,
     `campo.${'a'.repeat(15)}!`,
     `CAMPO.${NONCE}`,
-    `ufficio.${NONCE}`,
     `__proto__.${NONCE}`,
     `constructor.${NONCE}`,
     `toString.${NONCE}`,
@@ -138,5 +137,72 @@ describe('leggiRelayState (chiave + nonce anti login-CSRF)', () => {
       nonce: null,
       percorsoRitorno: null,
     })
+  })
+})
+
+describe("leggiRelayState: canale d'ufficio con nonce", () => {
+  const NONCE = 'AbC_def-1234567890xyz'
+
+  it('«ufficio.<nonce>» restituisce il nonce, senza destinazione ne percorso', () => {
+    expect(leggiRelayState(`ufficio.${NONCE}`)).toEqual({
+      destinazione: null,
+      nonce: NONCE,
+      percorsoRitorno: null,
+    })
+  })
+
+  it('«ritorno.<base64url>.<nonce>» restituisce percorso e nonce', () => {
+    expect(leggiRelayState(`${codifica('/fir?x=1')}.${NONCE}`)).toEqual({
+      destinazione: null,
+      nonce: NONCE,
+      percorsoRitorno: '/fir?x=1',
+    })
+  })
+
+  it("«ritorno.<base64url>» senza nonce resta valido (nonce null): sara l'app a rifiutare", () => {
+    expect(leggiRelayState(codifica('/fir'))).toEqual({
+      destinazione: null,
+      nonce: null,
+      percorsoRitorno: '/fir',
+    })
+  })
+
+  it('ritorno con percorso non valido ma nonce buono: nonce tenuto, nessun percorso', () => {
+    expect(leggiRelayState(`${codifica('//evil.example')}.${NONCE}`)).toEqual({
+      destinazione: null,
+      nonce: NONCE,
+      percorsoRitorno: null,
+    })
+  })
+
+  it.each([
+    'ufficio.',
+    'ufficio.corto',
+    `ufficio.${'a'.repeat(33)}`,
+    `ufficio.${NONCE}.x`,
+    `ufficio.${NONCE}\n`,
+    `UFFICIO.${NONCE}`,
+    `ufficio.abc def ghi jkl mno pqr`,
+    `${codifica('/fir')}.corto`,
+    `${codifica('/fir')}.${NONCE}.x`,
+    `${codifica('/fir')}.${'a'.repeat(33)}`,
+  ])('rifiuta %p', valore => {
+    expect(leggiRelayState(valore)).toEqual({
+      destinazione: null,
+      nonce: null,
+      percorsoRitorno: null,
+    })
+  })
+
+  it("«ufficio» senza nonce non e' una destinazione", () => {
+    expect(leggiRelayState('ufficio')).toEqual({
+      destinazione: null,
+      nonce: null,
+      percorsoRitorno: null,
+    })
+  })
+
+  it('«ufficio.<nonce>» non risolve alcuna destinazione di canale', () => {
+    expect(risolviDestinazioneAccesso(`ufficio.${NONCE}`)).toBeNull()
   })
 })

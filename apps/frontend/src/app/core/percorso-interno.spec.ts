@@ -38,17 +38,18 @@ describe('percorsoInterno (solo percorsi interni all app)', () => {
 })
 
 describe('urlAvvioLogin', () => {
-  it('senza ritorno valido non manda RelayState', () => {
-    expect(urlAvvioLogin('/api/v1', 'spid')).toBe('/api/v1/auth/spid/login?provider=spid')
-    expect(urlAvvioLogin('/api/v1', 'spid', '//evil.example')).toBe(
-      '/api/v1/auth/spid/login?provider=spid'
-    )
+  const NONCE = 'AbC_def-1234567890xyz'
+
+  it('senza ritorno valido manda RelayState «ufficio.<nonce>»', () => {
+    const atteso = `/api/v1/auth/spid/login?provider=spid&RelayState=ufficio.${NONCE}`
+    expect(urlAvvioLogin('/api/v1', 'spid', NONCE)).toBe(atteso)
+    expect(urlAvvioLogin('/api/v1', 'spid', NONCE, '//evil.example')).toBe(atteso)
   })
 
-  it('con ritorno valido manda RelayState «ritorno.<base64url>»', () => {
-    const url = new URL(urlAvvioLogin('/api/v1', 'cie', '/fir?x=1'), 'http://x')
+  it('con ritorno valido manda RelayState «ritorno.<base64url>.<nonce>»', () => {
+    const url = new URL(urlAvvioLogin('/api/v1', 'cie', NONCE, '/fir?x=1'), 'http://x')
     expect(url.searchParams.get('provider')).toBe('cie')
-    expect(url.searchParams.get('RelayState')).toBe(codifica('/fir?x=1'))
+    expect(url.searchParams.get('RelayState')).toBe(`${codifica('/fir?x=1')}.${NONCE}`)
     expect(url.searchParams.has('returnUrl')).toBe(false)
   })
 })

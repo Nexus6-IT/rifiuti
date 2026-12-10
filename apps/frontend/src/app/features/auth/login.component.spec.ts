@@ -7,14 +7,12 @@ import { AuthService } from '../../core/services/auth.service'
 import { LoginComponent } from './login.component'
 import { AuthCallbackComponent } from './auth-callback.component'
 import { SpidLoginComponent } from './spid-login/spid-login.component'
-import { SpidCallbackComponent } from './spid-callback/spid-callback.component'
 
 const authStub = {
   login: () => ({ subscribe: () => undefined }),
   loginWithSPID: jasmine.createSpy('loginWithSPID'),
   loginWithCIE: () => undefined,
   completeSpidLogin: () => ({ subscribe: () => undefined }),
-  handleCallback: () => ({ subscribe: () => undefined }),
 }
 
 function crea<T>(tipo: Type<T>, queryParams: Record<string, string> = {}): ComponentFixture<T> {
@@ -126,7 +124,6 @@ describe('pagine di callback e SPID: sfondo piatto', () => {
   const tipi: Array<[string, Type<unknown>]> = [
     ['AuthCallbackComponent', AuthCallbackComponent],
     ['SpidLoginComponent', SpidLoginComponent],
-    ['SpidCallbackComponent', SpidCallbackComponent],
   ]
   for (const [nome, tipo] of tipi) {
     it(`${nome} non ha gradient nello stile calcolato`, () => {
@@ -166,8 +163,11 @@ describe('AuthCallbackComponent: atterraggio dopo il login (router vero)', () =>
   class PaginaFinta {}
 
   // Atterra con un fragment di callback e restituisce l'URL finale del router vero.
+  // Il nonce salvato prima di partire e quello nel fragment coincidono (login legittimo).
+  const NONCE = 'AbC_def-1234567890xyz'
   const atterra = async (frammento: string): Promise<{ path: string; query: Params }> => {
-    history.replaceState(null, '', `${window.location.pathname}#${frammento}`)
+    sessionStorage.setItem('loginNonce', NONCE)
+    history.replaceState(null, '', `${window.location.pathname}#${frammento}&nonce=${NONCE}`)
     TestBed.resetTestingModule()
     TestBed.configureTestingModule({
       imports: [AuthCallbackComponent],
@@ -178,6 +178,7 @@ describe('AuthCallbackComponent: atterraggio dopo il login (router vero)', () =>
           { path: 'login', component: PaginaFinta },
           { path: '**', redirectTo: 'dashboard' },
         ]),
+        MessageService,
         { provide: AuthService, useValue: { ...authStub, completeSpidLogin: () => of({}) } },
       ],
     })

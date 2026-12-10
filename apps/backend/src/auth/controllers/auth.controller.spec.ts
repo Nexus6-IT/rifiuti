@@ -244,6 +244,26 @@ describe('AuthController', () => {
         expect(frammento.get('refreshToken')).toBe('refresh-30-giorni')
       })
 
+      it("canale d'ufficio «ufficio.<nonce>»: percorso predefinito, nonce nel fragment, refresh a 7 giorni", async () => {
+        preparaUtente('AUTISTA')
+        const url = await chiama('ufficio.AbC_def-1234567890xyz')
+        expect(url.startsWith(`${FRONTEND}/auth/callback#`)).toBe(true)
+        const frammento = new URLSearchParams(url.split('#')[1])
+        expect(frammento.get('nonce')).toBe('AbC_def-1234567890xyz')
+        expect(frammento.has('returnUrl')).toBe(false)
+        expect(jwtTokensService.generateRefreshToken).not.toHaveBeenCalled()
+      })
+
+      it('«ritorno.<base64url>.<nonce>»: nel fragment ci sono returnUrl e nonce', async () => {
+        preparaUtente('AUTISTA')
+        const percorso = Buffer.from('/fir?x=1', 'utf8').toString('base64url')
+        const url = await chiama(`ritorno.${percorso}.AbC_def-1234567890xyz`)
+        expect(url.startsWith(`${FRONTEND}/auth/callback#`)).toBe(true)
+        const frammento = new URLSearchParams(url.split('#')[1])
+        expect(frammento.get('nonce')).toBe('AbC_def-1234567890xyz')
+        expect(frammento.get('returnUrl')).toBe('/fir?x=1')
+      })
+
       it('senza nonce nel RelayState il fragment non ha il campo nonce', async () => {
         preparaUtente('AUTISTA')
         const url = await chiama('campo')
