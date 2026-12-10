@@ -168,7 +168,9 @@ describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () 
   const chiamantiGuardia = sorgenti(SRC)
     .map(file => relative(SRC, file).split(sep).join('/'))
     .filter(rel => rel !== 'domain/fir/guardia-invio-rentri.ts')
-    .filter(rel => /\bverificaFirNonBloccato\s*\(/.test(readFileSync(join(SRC, rel), 'utf8')))
+    .filter(rel =>
+      /\bverificaFirNonBloccato\s*\(/.test(senzaCommenti(readFileSync(join(SRC, rel), 'utf8')))
+    )
   const doveri = [
     ...new Set([
       ...chiamantiGuardia.filter(f => !ESENTI_CARTACEO_CONTINUITA.includes(f)),
@@ -185,13 +187,61 @@ describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () 
     for (const f of ESENTI_CARTACEO_CONTINUITA) expect(ATTESI).toContain(f)
   })
 
+  it('nessun file importa le guardie con un alias ne le riesporta con un altro nome', () => {
+    const alias = /\b(verificaFirNonBloccato|verificaFirNonCartaceoContinuita)\s+as\s+\w+/
+    const colpevoli = sorgenti(SRC)
+      .map(file => relative(SRC, file).split(sep).join('/'))
+      .filter(rel => rel !== 'domain/fir/guardia-invio-rentri.ts')
+      .filter(rel => alias.test(senzaCommenti(readFileSync(join(SRC, rel), 'utf8'))))
+    expect(colpevoli).toEqual([])
+  })
+
+  it("l'alias e il commento sono riconosciuti dal controllo (il test non passa a vuoto)", () => {
+    const alias = /\b(verificaFirNonBloccato|verificaFirNonCartaceoContinuita)\s+as\s+\w+/
+    expect(alias.test("import { verificaFirNonBloccato as vb } from 'x'")).toBe(true)
+    expect(alias.test('export { verificaFirNonCartaceoContinuita as altra }')).toBe(true)
+    expect(senzaCommenti('// verificaFirNonCartaceoContinuita(x)\nfoo()')).not.toContain(
+      'verificaFirNonCartaceoContinuita'
+    )
+    expect(senzaCommenti('/* verificaFirNonBloccato(x) */ foo()')).not.toContain(
+      'verificaFirNonBloccato'
+    )
+  })
+
   it.each(doveri)('%s chiama verificaFirNonCartaceoContinuita', rel => {
-    const testo = readFileSync(join(SRC, rel), 'utf8')
+    const testo = senzaCommenti(readFileSync(join(SRC, rel), 'utf8'))
     expect(testo).toMatch(/\bverificaFirNonCartaceoContinuita\s*\(/)
     expect(testo).toContain("domain/fir/guardia-invio-rentri'")
   })
 
   it.each(ESENTI_CARTACEO_CONTINUITA)('%s NON la chiama (adempimento dovuto)', rel => {
-    expect(readFileSync(join(SRC, rel), 'utf8')).not.toMatch(/verificaFirNonCartaceoContinuita/)
+    expect(senzaCommenti(readFileSync(join(SRC, rel), 'utf8'))).not.toMatch(
+      /verificaFirNonCartaceoContinuita/
+    )
   })
 })
+
+/** Toglie i commenti rispettando le stringhe (un URL con `//` non e' un commento). */
+function senzaCommenti(testo: string): string {
+  let fuori = ''
+  let i = 0
+  while (i < testo.length) {
+    const c = testo[i]
+    const n = testo[i + 1]
+    if (c === '/' && n === '/') {
+      while (i < testo.length && testo[i] !== '\n') i++
+    } else if (c === '/' && n === '*') {
+      const fine = testo.indexOf('*/', i + 2)
+      i = fine === -1 ? testo.length : fine + 2
+    } else if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1
+      while (j < testo.length && testo[j] !== c) j += testo[j] === '\\' ? 2 : 1
+      fuori += testo.slice(i, j + 1)
+      i = j + 1
+    } else {
+      fuori += c
+      i++
+    }
+  }
+  return fuori
+}
