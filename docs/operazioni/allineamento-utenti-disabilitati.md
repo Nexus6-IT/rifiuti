@@ -10,7 +10,7 @@ Da qui in poi non serve ripeterlo: `setEnabled` tiene allineate colonna e Keyclo
 
 ## Cosa fa
 
-- `--verifica` (default; in sessione di sola lettura su una sola connessione: il database stesso rifiuta qualunque scrittura): per ogni utente con `disabilitato_il` NULL legge su Keycloak `enabled`. **Non scrive nulla.** Stampa solo conteggi e (nel rapporto) gli id.
+- `--verifica` (default; una sola connessione con `default_transaction_read_only=on` impostato dall'URL a ogni connessione, come il censimento dei FIR: il database stesso rifiuta qualunque scrittura, anche dopo una riconnessione): per ogni utente con `disabilitato_il` NULL legge su Keycloak `enabled`. **Non scrive nulla.** Stampa solo conteggi e (nel rapporto) gli id.
 - `--applica` (esplicito; insieme a `--verifica` la CLI si rifiuta con codice 64): per gli utenti disabilitati su Keycloak valorizza `disabilitato_il` con l'ora corrente, **solo se ancora NULL** (idempotente). Tocca soltanto quella colonna: non modifica Keycloak, non cancella i refresh token in Redis (muoiono al primo uso, vedi sopra) e **non revoca** la credenziale di firma CA-RENTRI personale (quella la revoca `setEnabled`; per gli utenti già disabilitati va verificata a parte: se serve, riabilitare e disabilitare di nuovo dall'amministrazione).
 - Gli utenti presenti nel DB ma assenti su Keycloak (404) non si toccano: sono elencati nel rapporto (`idAssenti`) per un controllo a mano.
 
@@ -29,11 +29,12 @@ docker compose -p <stack> run --rm -e DATABASE_URL \
 
 ## Procedura
 
+0. Prima del giro: `install -d -m 700 -o 1001 /opt/<stack>/correzione` (il container scrive come uid 1001). I rapporti nascono 644: dopo ogni giro `chmod 600 /opt/<stack>/correzione/*.json`.
 1. `--verifica` e lettura del rapporto: `daAllineare` è il numero atteso di utenti disabilitati su Keycloak; `assentiSuKeycloak` va guardato a mano; `errori` deve essere 0 (altrimenti rilanciare).
 2. Mostrare i conteggi a Graziano.
 3. Con il suo sì: `--applica --rapporto=/rapporti/allineamento-applica.json`.
 4. Rilanciare `--verifica`: `daAllineare` deve essere 0.
-5. Cancellare `correzione.env` e il rapporto a fine intervento.
+5. Cancellare `correzione.env` a fine intervento. I rapporti si conservano con gli altri dell'intervento, come per `correzione-riferimenti-parti-fir.md`.
 
 Il rapporto contiene solo conteggi e id: nessuna email, nome o codice fiscale.
 

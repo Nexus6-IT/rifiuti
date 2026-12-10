@@ -20,6 +20,7 @@ import { writeFileSync } from 'fs'
 import { HttpService } from '@nestjs/axios'
 import { ConfigService } from '@nestjs/config'
 import { PrismaClient } from '@prisma/client'
+import { urlSolaLettura } from '../application/fir/censimento-sola-lettura'
 import axios from 'axios'
 import {
   allineaUtentiDisabilitati,
@@ -31,9 +32,13 @@ import type { LoggerService } from '../core/logger/logger.service'
 
 const RUOLO_RICHIESTO = 'wasteflow_sistema'
 
-function urlConUnaConnessione(url: string | undefined): string | undefined {
+/**
+ * URL della verifica: una sola connessione, con la sola lettura imposta da Postgres a OGNI connessione
+ * (`options=-c default_transaction_read_only=on`, come il censimento dei FIR): vale anche dopo una riconnessione.
+ */
+function urlVerifica(url: string | undefined): string | undefined {
   if (!url) return undefined
-  const u = new URL(url)
+  const u = new URL(urlSolaLettura(url))
   u.searchParams.set('connection_limit', '1')
   return u.toString()
 }
@@ -46,14 +51,13 @@ async function main(): Promise<number> {
     console.error(e instanceof Error ? e.message : e)
     return 64
   }
-  // `--verifica`: connessione UNICA (connection_limit=1) in sessione di sola lettura, cosi' la garanzia non e'
-  // solo del codice. `--applica` usa una connessione normale.
+  // `--verifica`: connessione UNICA in sola lettura imposta dal database, cosi' la garanzia non e' solo del codice.
+  // `--applica` usa una connessione normale.
   const prisma = argomenti.applica
     ? new PrismaClient()
-    : new PrismaClient({ datasourceUrl: urlConUnaConnessione(process.env.DATABASE_URL) })
+    : new PrismaClient({ datasourceUrl: urlVerifica(process.env.DATABASE_URL) })
   try {
     if (!argomenti.applica) {
-      await prisma.$executeRawUnsafe('SET SESSION default_transaction_read_only = on')
       const [{ ro }] = await prisma.$queryRawUnsafe<Array<{ ro: string }>>(
         "SELECT current_setting('transaction_read_only') AS ro"
       )
