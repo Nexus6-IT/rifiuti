@@ -90,6 +90,33 @@ export class EventiStatoEnteRepository {
     return riga ? this.mappa(riga) : null
   }
 
+  /**
+   * Ultimo evento di ogni servizio in UNA sola query (`DISTINCT ON`), per la lettura dello stato.
+   * I servizi senza eventi non compaiono nella mappa.
+   */
+  async ultimiPerServizio(): Promise<Map<ServizioRentri, EventoStatoEnte>> {
+    const righe = await this.sistema.$queryRaw<
+      {
+        id: string
+        servizio: string
+        statoDa: string
+        statoA: string
+        fonte: string
+        riepilogo: Prisma.JsonValue
+        messaggioEnte: string | null
+        dichiaratoDa: string | null
+        createdAt: Date
+      }[]
+    >`SELECT DISTINCT ON (servizio)
+        id::text AS "id", servizio::text AS "servizio", stato_da::text AS "statoDa",
+        stato_a::text AS "statoA", fonte::text AS "fonte",
+        riepilogo, messaggio_ente AS "messaggioEnte", dichiarato_da::text AS "dichiaratoDa",
+        created_at AS "createdAt"
+      FROM rentri_stato_ente_eventi
+      ORDER BY servizio, created_at DESC, id DESC`
+    return new Map(righe.map(r => [r.servizio as ServizioRentri, this.mappa(r)]))
+  }
+
   /** Ultime transizioni (piu' recenti per prime), per un servizio o per tutti. `limite` e' gia' validato da chi chiama. */
   async ultimiEventi(
     servizio: ServizioRentri | undefined,

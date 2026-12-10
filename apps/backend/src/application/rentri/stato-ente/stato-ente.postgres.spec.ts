@@ -226,6 +226,23 @@ describe('Stato ente RENTRI — Postgres reale', () => {
       ).toBe(prima + 1)
     })
 
+    it('ultimiPerServizio: una riga per servizio, la piu recente, uguale a ultimoPerServizio', async () => {
+      await portaA('ANAGRAFICHE', 'OPERATIVO')
+      await portaA('FORMULARI', 'OPERATIVO')
+      const ultimaA = await repo.inserisci({
+        servizio: 'ANAGRAFICHE',
+        statoDa: (await repo.ultimoPerServizio('ANAGRAFICHE'))!.statoA,
+        statoA: 'LENTO',
+        fonte: 'SONDA',
+        riepilogo: { motivo: 'SONDA_WARNING' },
+        createdAt: istante(),
+      })
+      const mappa = await repo.ultimiPerServizio()
+      expect(mappa.get('ANAGRAFICHE')).toEqual(await repo.ultimoPerServizio('ANAGRAFICHE'))
+      expect(mappa.get('ANAGRAFICHE')?.id).toBe(ultimaA!.id)
+      expect(mappa.get('FORMULARI')).toEqual(await repo.ultimoPerServizio('FORMULARI'))
+    })
+
     it('ultimiEventi: ordine decrescente, filtro per servizio e limite', async () => {
       await portaA('ANAGRAFICHE', 'OPERATIVO')
       const t1 = istante()
@@ -237,6 +254,15 @@ describe('Stato ente RENTRI — Postgres reale', () => {
         riepilogo: {},
         createdAt: t1,
       })
+      await portaA('FORMULARI', 'OPERATIVO')
+      const altro = await repo.inserisci({
+        servizio: 'FORMULARI',
+        statoDa: 'OPERATIVO',
+        statoA: 'LENTO',
+        fonte: 'SONDA',
+        riepilogo: {},
+        createdAt: istante(),
+      })
       const b = await repo.inserisci({
         servizio: 'ANAGRAFICHE',
         statoDa: 'LENTO',
@@ -247,6 +273,7 @@ describe('Stato ente RENTRI — Postgres reale', () => {
       })
       const due = await repo.ultimiEventi('ANAGRAFICHE', 2)
       expect(due.map(e => e.id)).toEqual([b!.id, a!.id])
+      expect(due.map(e => e.id)).not.toContain(altro!.id)
       expect(due.every(e => e.servizio === 'ANAGRAFICHE')).toBe(true)
       const tutti = await repo.ultimiEventi(undefined, 200)
       expect(tutti.length).toBeGreaterThanOrEqual(2)
