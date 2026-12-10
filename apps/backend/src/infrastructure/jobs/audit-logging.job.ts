@@ -22,7 +22,11 @@ import { TenantContext } from '../../core/context/tenant-context'
  * - 'permission-check': Log permission checks to PermissionAuditLog (future)
  */
 @Processor('audit-logging', {
-  concurrency: 10, // Process 10 audit logs in parallel
+  // Fino a 10 job in parallelo. Per la catena hash di una stessa azienda `accodaInCatena` li serializza
+  // con un lock advisory: i job in attesa tengono comunque una connessione del pool. Non misurato
+  // come problema (tabella vuota in produzione); se compaiono errori `P2024` (pool esaurito)
+  // abbassare la concurrency.
+  concurrency: 10,
 })
 export class AuditLoggingProcessor extends WorkerHost {
   private readonly logger = new Logger(AuditLoggingProcessor.name)

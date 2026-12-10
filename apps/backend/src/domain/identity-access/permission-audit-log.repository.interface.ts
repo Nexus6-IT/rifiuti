@@ -23,6 +23,7 @@ export interface PermissionAuditLogRepository {
   /**
    * Save a new audit log entry
    * Note: Audit logs are immutable - no updates allowed
+   * @deprecated Non usare per la catena hash: scavalca il lock di `accodaInCatena`.
    */
   save(log: PermissionAuditLog): Promise<void>
 
