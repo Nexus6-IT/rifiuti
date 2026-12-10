@@ -166,11 +166,16 @@ export class AuthService {
   }
 
   loginWithSPID(returnUrl?: string): void {
-    window.location.href = urlAvvioLoginConNonce(this.apiUrl, 'spid', returnUrl)
+    this.naviga(urlAvvioLoginConNonce(this.apiUrl, 'spid', returnUrl))
   }
 
   loginWithCIE(returnUrl?: string): void {
-    window.location.href = urlAvvioLoginConNonce(this.apiUrl, 'cie', returnUrl)
+    this.naviga(urlAvvioLoginConNonce(this.apiUrl, 'cie', returnUrl))
+  }
+
+  /** Cambio pagina isolato in un metodo, cosi' i test lo spiano senza lasciare la pagina. */
+  protected naviga(url: string): void {
+    window.location.href = url
   }
 
   logout(): Observable<void> {

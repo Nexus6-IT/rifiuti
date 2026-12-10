@@ -10,6 +10,7 @@ import { ButtonModule } from 'primeng/button'
 import { DividerModule } from 'primeng/divider'
 import { AuthService } from '../../core/services/auth.service'
 import { percorsoInterno } from '../../core/percorso-interno'
+import { storageDisponibile } from '../../core/nonce-login'
 import { SegnoMarchioComponent } from '../../shared/components/segno-marchio.component'
 
 @Component({
@@ -70,9 +71,16 @@ import { SegnoMarchioComponent } from '../../shared/components/segno-marchio.com
 
           <!-- Accesso (via Keycloak). SPID/CIE saranno abilitati in una fase successiva. -->
           <div class="auth__idp" role="group" aria-label="Accesso">
+            @if (storageBloccato) {
+              <p class="auth__avviso" role="alert" data-testid="auth-no-storage">
+                Il browser blocca la memoria della sessione: abilita i cookie e i dati dei siti per
+                accedere
+              </p>
+            }
             <p-button
               label="Accedi"
               [loading]="loading"
+              [disabled]="storageBloccato"
               styleClass="w-full idp-button idp-button--spid wf-primario"
               (onClick)="onSPIDLogin()"
               ariaLabel="Accedi a WasteFlow"
@@ -247,6 +255,15 @@ import { SegnoMarchioComponent } from '../../shared/components/segno-marchio.com
         gap: var(--spacing-md);
       }
 
+      .auth__avviso {
+        margin: 0;
+        padding: var(--spacing-md);
+        border: 1px solid var(--color-warning);
+        border-radius: var(--radius-md);
+        font-size: var(--font-size-sm);
+        color: var(--text-primary);
+      }
+
       .auth__sep {
         display: flex;
         align-items: center;
@@ -386,6 +403,8 @@ export class LoginComponent {
   emailTouched = false
   returnUrl = '/dashboard'
   readonly currentYear = new Date().getFullYear()
+  /** Senza `sessionStorage` il nonce non si salva e il ritorno SPID/CIE verrebbe rifiutato. */
+  readonly storageBloccato = !storageDisponibile()
 
   constructor(
     private authService: AuthService,
@@ -429,6 +448,7 @@ export class LoginComponent {
   }
 
   onSPIDLogin(): void {
+    if (this.storageBloccato) return
     // Il percorso richiesto prima del login (authGuard) torna dopo il login; se non e' un
     // percorso interno non si manda nulla e si atterra sulla dashboard.
     this.authService.loginWithSPID(
@@ -437,6 +457,7 @@ export class LoginComponent {
   }
 
   onCIELogin(): void {
+    if (this.storageBloccato) return
     this.authService.loginWithCIE()
   }
 }
