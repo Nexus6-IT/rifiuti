@@ -9,7 +9,7 @@ import { TenantContext } from '../../core/context/tenant-context'
 describe('AuditLoggingProcessor - contesto azienda', () => {
   let processor: AuditLoggingProcessor
   let roleRepo: { save: jest.Mock }
-  let auditRepo: { save: jest.Mock; getLatestLog: jest.Mock }
+  let auditRepo: { save: jest.Mock; accodaInCatena: jest.Mock }
 
   const creaJob = (data: Record<string, unknown>, type = 'role-change') =>
     ({ id: 'job-1', data: { type, data }, attemptsMade: 0 }) as unknown as Job
@@ -26,7 +26,7 @@ describe('AuditLoggingProcessor - contesto azienda', () => {
   beforeEach(() => {
     delete process.env.CURRENT_TENANT_ID
     roleRepo = { save: jest.fn() }
-    auditRepo = { save: jest.fn(), getLatestLog: jest.fn().mockResolvedValue(null) }
+    auditRepo = { save: jest.fn(), accodaInCatena: jest.fn().mockResolvedValue(undefined) }
     processor = new AuditLoggingProcessor(roleRepo as any, auditRepo as any)
   })
 
@@ -59,10 +59,9 @@ describe('AuditLoggingProcessor - contesto azienda', () => {
 
   it('audit-logging: anche il permission-check gira nel contesto', async () => {
     let visto: string | null = 'non-chiamato'
-    auditRepo.getLatestLog.mockImplementation(async () => {
+    auditRepo.accodaInCatena.mockImplementation(async () => {
       await Promise.resolve()
       visto = TenantContext.getStoreTenantId()
-      return null
     })
 
     await processor.process(
@@ -100,5 +99,45 @@ describe('AuditLoggingProcessor - contesto azienda', () => {
         attemptsMade: 0,
       } as unknown as Job)
     ).rejects.toBeInstanceOf(UnrecoverableError)
+  })
+
+  describe('permission-check: catena hash', () => {
+    const dati = {
+      userId: 'u1',
+      tenantId: 'azienda-C',
+      actionAttempted: 'read',
+      resourceType: 'fir',
+      decision: 'ALLOW',
+      spidFiscalCode: 'RSSMRA80A01H501U',
+      sessionId: 's1',
+      timestamp: '2026-12-10T10:00:00.000Z',
+    }
+
+    it('scrive con accodaInCatena e non con getLatestLog + save', async () => {
+      await processor.process(creaJob(dati, 'permission-check'))
+
+      expect(auditRepo.accodaInCatena).toHaveBeenCalledTimes(1)
+      expect(auditRepo.accodaInCatena.mock.calls[0][0]).toBe('azienda-C')
+      expect(auditRepo.save).not.toHaveBeenCalled()
+    })
+
+    it("la riga usa hash precedente e timestamp forniti dal repository; l'accodamento va fuori hash", async () => {
+      await processor.process(creaJob(dati, 'permission-check'))
+
+      const [, costruisci, contesto] = auditRepo.accodaInCatena.mock.calls[0]
+      const preso = new Date('2026-12-10T10:00:05.000Z')
+      const riga = costruisci('hash-precedente', preso)
+      expect(riga.previousHash).toBe('hash-precedente')
+      expect(riga.timestamp).toEqual(preso)
+      expect(contesto).toEqual({ richiestoIl: '2026-12-10T10:00:00.000Z' })
+    })
+
+    it('un errore del repository con tentativi esauriti non rilancia; con tentativi residui si', async () => {
+      auditRepo.accodaInCatena.mockRejectedValue(new Error('db giu'))
+      await expect(processor.process(creaJob(dati, 'permission-check'))).rejects.toThrow('db giu')
+
+      const esaurito = { id: 'j', data: { type: 'permission-check', data: dati }, attemptsMade: 3 }
+      await expect(processor.process(esaurito as unknown as Job)).resolves.toBeUndefined()
+    })
   })
 })

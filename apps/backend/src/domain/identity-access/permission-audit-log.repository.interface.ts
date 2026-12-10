@@ -27,9 +27,15 @@ export interface PermissionAuditLogRepository {
   save(log: PermissionAuditLog): Promise<void>
 
   /**
-   * Batch save multiple audit logs (for performance)
+   * Accoda una riga alla catena hash dell'azienda in modo seriale (lock per azienda in una
+   * transaction): e' l'unico percorso di scrittura valido per la catena. `costruisci` riceve
+   * l'hash dell'ultimo anello e il timestamp da usare (preso dopo il lock).
    */
-  saveBatch(logs: PermissionAuditLog[]): Promise<void>
+  accodaInCatena(
+    tenantId: string,
+    costruisci: (previousHash: string, timestamp: Date) => PermissionAuditLog,
+    contextAttributes?: Record<string, unknown>
+  ): Promise<PermissionAuditLog>
 
   /**
    * Get the latest audit log for a tenant (for chaining)
