@@ -20,6 +20,7 @@ const PRECOMPILA = {
   ragioneSociale: 'Acme SRL',
   partitaIva: '12345678903',
   codiceFiscale: '',
+  indirizzo: 'Via Roma 12, 00100 Roma RM',
   ritorno: '/fir/fir-1',
 }
 
@@ -76,6 +77,38 @@ describe('«Censisci» dal FIR: liste anagrafiche', () => {
         expect(c.ritornoFir).toBe('/fir/fir-1')
         // Consumato: un ricaricamento non riapre il dialog.
         expect(history.state?.precompila).toBeUndefined()
+      })
+
+      it("mostra l'indirizzo del FIR come testo di riferimento, senza compilare i campi della sede", () => {
+        history.replaceState({ precompila: PRECOMPILA }, '')
+        const { fixture, c } = crea()
+        expect(c.indirizzoRiferimento).toBe('Via Roma 12, 00100 Roma RM')
+        fixture.detectChanges()
+        const el = document.body.querySelector(`[data-testid="${caso.nome}-indirizzo-riferimento"]`)
+        expect(el?.textContent).toContain('Via Roma 12, 00100 Roma RM')
+        const sede = (
+          c as unknown as {
+            formData: { sedeLegale?: Record<string, string>; sede?: Record<string, string> }
+          }
+        ).formData
+        for (const v of Object.values(sede.sedeLegale ?? sede.sede ?? {})) expect(v ?? '').toBe('')
+      })
+
+      it('senza indirizzo non compare il riferimento', () => {
+        history.replaceState({ precompila: { ...PRECOMPILA, indirizzo: '' } }, '')
+        const { fixture, c } = crea()
+        fixture.detectChanges()
+        expect(c.indirizzoRiferimento).toBe('')
+        expect(
+          document.body.querySelector(`[data-testid="${caso.nome}-indirizzo-riferimento"]`)
+        ).toBeNull()
+      })
+
+      it('il riferimento si azzera aprendo un nuovo dialog normale', () => {
+        history.replaceState({ precompila: PRECOMPILA }, '')
+        const { c } = crea()
+        c.showCreateDialog()
+        expect(c.indirizzoRiferimento).toBe('')
       })
 
       it('con lo stato malformato non apre nulla', () => {

@@ -13,9 +13,11 @@
  * esplicita di Graziano.
  *
  * Codici di uscita: 0 ok; 1 almeno una riga in errore o errore imprevisto; 64 uso errato o ruolo sbagliato.
- * Output e rapporto: solo id, esiti e codici. Mai valori dei record.
+ * Output e rapporto: solo id, esiti e codici. Mai valori dei record. I file di rapporto nascono con modo 600
+ * (anche se esistevano gia'). In verifica, su stderr, una riga senza dati dice se la
+ * sessione e' davvero in sola lettura.
  */
-import { writeFileSync } from 'fs'
+import { scriviRapportoRiservato } from './scrivi-rapporto'
 import { PrismaClient } from '@prisma/client'
 import { creaPrismaServiceApplicativo } from '../infrastructure/persistence/prisma.service'
 import {
@@ -64,13 +66,20 @@ async function main(): Promise<number> {
       )
       return 64
     }
+    if (!applica) {
+      // Dall'esterno la sola lettura non si vede: la riga dice cio' che il database ha risposto davvero.
+      const [{ transaction_read_only: soloLettura }] = await lettura.$queryRawUnsafe<
+        Array<{ transaction_read_only: string }>
+      >('SHOW transaction_read_only')
+      console.error(`sessione di verifica in sola lettura: ${soloLettura}`)
+    }
     const scrittura = applica ? creaPrismaServiceApplicativo() : undefined
     const r: Rapporto = await correggiRiferimentiPartiFir({ lettura, scrittura, applica })
     if (riepilogo) {
       const sintesi = riepilogoSenzaId(r)
       console.log(JSON.stringify(sintesi, null, 2))
       if (rapporto) {
-        writeFileSync(rapporto, JSON.stringify(sintesi, null, 2))
+        scriviRapportoRiservato(rapporto, JSON.stringify(sintesi, null, 2))
         console.log(`Riepilogo: ${rapporto}`)
       }
       return r.errori > 0 ? 1 : 0
@@ -80,7 +89,7 @@ async function main(): Promise<number> {
     )
     for (const [esito, n] of Object.entries(r.riepilogo)) console.log(`  ${esito}: ${n}`)
     if (rapporto) {
-      writeFileSync(rapporto, JSON.stringify(r, null, 2))
+      scriviRapportoRiservato(rapporto, JSON.stringify(r, null, 2))
       console.log(`Rapporto: ${rapporto}`)
     }
     return r.errori > 0 ? 1 : 0
