@@ -15,6 +15,27 @@ import { environment } from '../../../../environments/environment'
  * - Query sync logs
  * - Get queue metrics
  */
+/** Cio' che l'utente ha visto nel dialogo di conferma del legame. */
+export interface LegameVisto {
+  numeroFirProposto: string
+  versione: number
+}
+
+/**
+ * Numero proposto e versione del FIR mostrato, oppure `null` se la risposta del server e'
+ * malformata (nessuna eccezione: chi chiama nasconde il pulsante).
+ */
+export function legameVistoDa(fir: {
+  rentriNumeroFirProposto?: unknown
+  versione?: unknown
+}): LegameVisto | null {
+  const numero = fir?.rentriNumeroFirProposto
+  const versione = fir?.versione
+  if (typeof numero !== 'string' || numero.length === 0) return null
+  if (typeof versione !== 'number' || !Number.isInteger(versione) || versione < 0) return null
+  return { numeroFirProposto: numero, versione }
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -48,10 +69,15 @@ export class RENTRISyncService {
 
   /**
    * Conferma il legame RENTRI proposto in modalità ibrida, promuovendolo a
-   * legame ufficiale (v. FIR.confermaLegameRENTRI nel dominio).
+   * legame ufficiale (v. FIR.confermaLegameRENTRI nel dominio). Il corpo porta il
+   * numero e la versione che l'utente ha sullo schermo: se nel frattempo sono
+   * cambiati il server risponde 409 FIR_MODIFICATO_NEL_FRATTEMPO.
    */
-  confermaLegame(firId: string): Observable<{ numeroFir: string }> {
-    return this.http.post<{ numeroFir: string }>(`${this.baseUrl}/fir/${firId}/conferma-legame`, {})
+  confermaLegame(firId: string, visto: LegameVisto): Observable<{ numeroFir: string }> {
+    return this.http.post<{ numeroFir: string }>(`${this.baseUrl}/fir/${firId}/conferma-legame`, {
+      numeroFirProposto: visto.numeroFirProposto,
+      versione: visto.versione,
+    })
   }
 
   /**

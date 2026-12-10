@@ -488,12 +488,78 @@ describe('FirDetailComponent', () => {
         rentriSyncStatus: 'SYNCED',
         rentriNumeroFir: null,
         rentriNumeroFirProposto: 'RENTRI-PROP-1',
+        versione: 3,
       })
     )
     fixture.detectChanges()
 
     const el: HTMLElement = fixture.nativeElement
     expect(el.querySelector('[data-testid="fir-detail-rentri-conferma-legame"]')).toBeTruthy()
+  })
+
+  describe("conferma legame legata a cio' che l'utente ha visto", () => {
+    const conProposta = (extra: Record<string, unknown> = {}): FIR =>
+      ({
+        ...baseFIR,
+        rentriSyncStatus: 'SYNCED',
+        rentriNumeroFir: null,
+        rentriNumeroFirProposto: 'RENTRI-PROP-1',
+        versione: 3,
+        ...extra,
+      }) as FIR
+
+    it('manda al server numero proposto e versione del FIR mostrato', () => {
+      setup({ role: 'ADMIN', autoConfirm: true })
+      firService.getFIRById.and.returnValue(of(conProposta()))
+      rentriSyncService.confermaLegame.and.returnValue(of({ numeroFir: 'RENTRI-PROP-1' }))
+      fixture.detectChanges()
+
+      fixture.componentInstance.confermaLegameRENTRI(conProposta())
+
+      expect(rentriSyncService.confermaLegame).toHaveBeenCalledOnceWith('fir-1', {
+        numeroFirProposto: 'RENTRI-PROP-1',
+        versione: 3,
+      })
+    })
+
+    for (const [nome, extra] of [
+      ['versione assente', { versione: undefined }],
+      ['versione come stringa', { versione: '3' }],
+    ] as Array<[string, Record<string, unknown>]>) {
+      it(`${nome}: pulsante assente e nessuna chiamata`, () => {
+        setup({ role: 'ADMIN', autoConfirm: true })
+        firService.getFIRById.and.returnValue(of(conProposta(extra)))
+        fixture.detectChanges()
+
+        const el: HTMLElement = fixture.nativeElement
+        expect(el.querySelector('[data-testid="fir-detail-rentri-conferma-legame"]')).toBeFalsy()
+        fixture.componentInstance.confermaLegameRENTRI(conProposta(extra))
+        expect(rentriSyncService.confermaLegame).not.toHaveBeenCalled()
+      })
+    }
+
+    it('409 FIR_MODIFICATO_NEL_FRATTEMPO: avviso e ricarica del dettaglio', () => {
+      setup({ role: 'ADMIN', autoConfirm: true })
+      firService.getFIRById.and.returnValue(of(conProposta()))
+      rentriSyncService.confermaLegame.and.returnValue(
+        throwError(() => ({ status: 409, error: { error: 'FIR_MODIFICATO_NEL_FRATTEMPO' } }))
+      )
+      fixture.detectChanges()
+      const add = spyOn(fixture.debugElement.injector.get(MessageService), 'add')
+      firService.getFIRById.calls.reset()
+
+      fixture.componentInstance.confermaLegameRENTRI(conProposta())
+
+      expect(add).toHaveBeenCalledWith(
+        jasmine.objectContaining({
+          severity: 'warn',
+          detail: jasmine.stringMatching(
+            /ricarico i dati, controlla il numero e conferma di nuovo/
+          ),
+        })
+      )
+      expect(firService.getFIRById).toHaveBeenCalled()
+    })
   })
 
   it('monta il componente della cronologia trasmissioni RENTRI passando il firId', () => {

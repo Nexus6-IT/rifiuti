@@ -44,7 +44,7 @@ import {
 import { ActivatedRoute, Router } from '@angular/router'
 import { calcolaScostamentoPeso, testoAvvisoScostamento } from './scostamento-peso'
 import { RENTRISyncBadgeComponent } from './components/rentri-sync-badge/rentri-sync-badge.component'
-import { RENTRISyncService } from './services/rentri-sync.service'
+import { RENTRISyncService, legameVistoDa } from './services/rentri-sync.service'
 import { RentriFirLifecycleService } from '../rentri/rentri-fir-lifecycle.service'
 import { AuthService } from '../../core/services/auth.service'
 import { RentriBlocchiService } from '../rentri/rentri-blocchi.service'
@@ -2739,7 +2739,12 @@ export class FirListComponent implements OnInit {
 
   /** Modalità ibrida: c'è una proposta di legame in attesa di conferma esplicita. */
   canConfermareLegameRentri(fir: FIR): boolean {
-    return !!fir.rentriNumeroFirProposto && !fir.rentriNumeroFir && this.canManageRENTRI()
+    return (
+      !!fir.rentriNumeroFirProposto &&
+      !fir.rentriNumeroFir &&
+      legameVistoDa(fir) !== null &&
+      this.canManageRENTRI()
+    )
   }
 
   /** Nessuna azione di ciclo vita né RENTRI applicabile: la riga mostra solo il trattino. */
@@ -2779,6 +2784,9 @@ export class FirListComponent implements OnInit {
 
   /** Conferma il legame RENTRI proposto in modalità ibrida, promuovendolo a legame ufficiale. */
   confermaLegameRENTRI(fir: FIR): void {
+    // La conferma e' legata a numero e versione visti: senza, nessuna chiamata.
+    const visto = legameVistoDa(fir)
+    if (!visto) return
     this.confirmationService.confirm({
       header: 'Conferma legame RENTRI',
       message: `Confermi il legame con il numero FIR RENTRI ${fir.rentriNumeroFirProposto}?`,
@@ -2786,7 +2794,7 @@ export class FirListComponent implements OnInit {
       acceptLabel: 'Conferma',
       rejectLabel: 'Annulla',
       accept: () => {
-        this.rentriSyncService.confermaLegame(fir.id).subscribe({
+        this.rentriSyncService.confermaLegame(fir.id, visto).subscribe({
           next: () => {
             this.messageService.add({
               severity: 'success',
@@ -2796,6 +2804,20 @@ export class FirListComponent implements OnInit {
             this.loadFIRList({ first: (this.currentPage - 1) * this.pageSize, rows: this.pageSize })
           },
           error: err => {
+            const http = err as { status?: number; error?: { error?: string } }
+            if (http?.status === 409 && http?.error?.error === 'FIR_MODIFICATO_NEL_FRATTEMPO') {
+              this.messageService.add({
+                severity: 'warn',
+                summary: 'FIR cambiato',
+                detail:
+                  'Il FIR è cambiato mentre lo guardavi: ricarico i dati, controlla il numero e conferma di nuovo',
+              })
+              this.loadFIRList({
+                first: (this.currentPage - 1) * this.pageSize,
+                rows: this.pageSize,
+              })
+              return
+            }
             this.messageService.add({
               severity: 'error',
               summary: 'Errore',
