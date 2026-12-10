@@ -65,6 +65,15 @@ export class EmailService {
   }
 
   /**
+   * Interruttore globale (H5): con `EMAIL_INVII_SOSPESI=true` NESSUNA email esce, ne' in sviluppo ne' in
+   * produzione, e nessun chiamante riceve un errore (le notifiche in app restano). Solo il letterale `true`
+   * sospende. Letto a ogni invio: si accende da `.env` + `up -d` senza rilasciare codice.
+   */
+  get inviiSospesi(): boolean {
+    return process.env.EMAIL_INVII_SOSPESI === 'true'
+  }
+
+  /**
    * Contatta il server SMTP configurato e restituisce la prova del contatto.
    * Solleva se connessione o autenticazione falliscono: l'eccezione e' il
    * risultato utile per chi diagnostica.
@@ -95,6 +104,11 @@ export class EmailService {
      */
     senzaDatiNeiLog?: boolean
   }): Promise<void> {
+    if (this.inviiSospesi) {
+      // Ne' destinatario ne' oggetto nel log: vale anche per i messaggi che contengono dati personali.
+      this.logger.info('Email: invio sospeso (EMAIL_INVII_SOSPESI=true)')
+      return
+    }
     if (params.senzaDatiNeiLog) {
       return this.inviaSenzaDatiNeiLog(params)
     }
@@ -139,6 +153,7 @@ ${params.text || params.html}
     text?: string
     attachments?: { filename: string; content: Buffer; contentType?: string }[]
   }): Promise<void> {
+    if (this.inviiSospesi) return
     if (this.isDevelopment) {
       this.logger.debug('Email riservata NON spedita (modalita sviluppo)')
       return

@@ -44,6 +44,8 @@ const PUNTI_DI_SISTEMA: Record<string, string> = {
     "catalogo di sistema delle causali: tabella globale (niente tenant, niente RLS), letta all'avvio quando non c'è alcun contesto azienda",
   'application/notifications/deadline-checker.service.ts':
     'scansione di tutte le aziende attive e delle loro scadenze',
+  'application/notifications/destinatari-admin-azienda.ts':
+    "destinatari degli avvisi agli amministratori di UN'azienda: proprietario (tenants.owner_user_id) e consulenti ADMIN stanno in altre aziende; restituisce solo indirizzi email",
   'application/notifications/notification-escalation.service.ts':
     'scansione delle notifiche non lette di tutte le aziende',
   'auth/controllers/auth.controller.ts':

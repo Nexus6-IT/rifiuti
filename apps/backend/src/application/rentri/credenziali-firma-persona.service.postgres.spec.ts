@@ -591,7 +591,10 @@ describe('App campo C1 — servizio credenziali di firma per persona, Postgres r
       const a = await azienda()
       await enteOk(a.utente1)
       await servizio().registra(a.t, a.admin, { utenteId: a.utente1, credentialsId: codice() })
-      const keycloak = { disableUser: jest.fn() }
+      const keycloak = {
+        disableUser: jest.fn(),
+        enableUser: jest.fn().mockResolvedValue(undefined),
+      }
       const logger: any = { setContext: jest.fn(), error: jest.fn(), warn: jest.fn() }
       const admin = new UserAdminService(
         app,

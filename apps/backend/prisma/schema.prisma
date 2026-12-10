@@ -296,6 +296,9 @@ model User {
 
   role UserRole @default(OPERATOR)
 
+  // Disabilitazione (H5): NULL = abilitato. Allineata a Keycloak da UserAdminService.setEnabled.
+  disabilitatoIl DateTime? @map("disabilitato_il") @db.Timestamptz
+
   // Quota aziende creabili in autonomia da questo admin (decisa dal super admin).
   companyLimit Int @default(1) @map("company_limit")
 

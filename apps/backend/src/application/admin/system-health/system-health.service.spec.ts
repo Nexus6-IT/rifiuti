@@ -69,6 +69,33 @@ describe('SystemHealthService', () => {
     expect(stato.generatedAt).toMatch(/\d{4}-\d{2}-\d{2}T/)
   })
 
+  it("con l'interruttore email acceso il servizio SMTP e `off` col motivo dell'interruttore", async () => {
+    const sospeso = { modalitaSviluppo: false, inviiSospesi: true, verificaConnessione: jest.fn() }
+    const svc = new SystemHealthService(
+      evidenze as never,
+      scheduler as never,
+      config as never,
+      http as never,
+      sospeso as never,
+      codeProbe as never,
+      jobProbe as never,
+      infraProbe as never,
+      freschezzaProbe as never,
+      credenzialiProbe as never,
+      flagProbe as never,
+      new Map()
+    )
+    await svc.stato()
+    const controlli = infraProbe.raccogli.mock.calls[0][0] as {
+      key: string
+      configurato: boolean
+      motivoNonConfigurato: string
+    }[]
+    const smtp = controlli.find(c => c.key === 'smtp')
+    expect(smtp?.configurato).toBe(false)
+    expect(smtp?.motivoNonConfigurato).toMatch(/EMAIL_INVII_SOSPESI/)
+  })
+
   it('serve dalla cache entro la finestra, dichiarandolo e dicendo quanto e vecchia', async () => {
     await service.stato()
     const secondo = await service.stato()

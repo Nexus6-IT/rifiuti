@@ -84,6 +84,7 @@ export class NotificationEscalationService {
             users: {
               where: {
                 role: 'ADMIN',
+                disabilitatoIl: null,
               },
             },
           },
@@ -121,6 +122,7 @@ export class NotificationEscalationService {
             users: {
               where: {
                 role: 'ADMIN',
+                disabilitatoIl: null,
               },
             },
           },
@@ -374,6 +376,7 @@ export class NotificationEscalationService {
             users: {
               where: {
                 role: 'ADMIN',
+                disabilitatoIl: null,
               },
             },
           },

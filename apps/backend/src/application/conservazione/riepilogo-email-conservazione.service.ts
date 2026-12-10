@@ -15,8 +15,9 @@
 //
 // Una sola email al giorno (giorno di Roma) per azienda anche con piu' istanze: `SET NX EX` su Redis. Se Redis non
 // risponde non si invia (un giorno saltato e' meglio di due email) e si riprova al giro dopo. Un errore SMTP rilascia
-// la chiave. Destinatari: SOLO gli ADMIN dell'azienda, una email a testa (SUPER_ADMIN e' un ruolo di piattaforma, non
-// l'amministratore dell'azienda; gli avvisi in-app di C9 non cambiano).
+// la chiave. Destinatari (H5, G1 M2): gli ADMIN attivi dell'azienda, il proprietario attivo e gli ADMIN da associazione
+// consulente valida (`DestinatariAdminAziendaService`), una email a testa; i disabilitati mai (SUPER_ADMIN e' un ruolo
+// di piattaforma, non l'amministratore dell'azienda; gli avvisi in-app di C9 non cambiano).
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import type { Cluster, Redis } from 'ioredis'
 import { TenantContext } from '../../core/context/tenant-context'
@@ -24,7 +25,9 @@ import { giornoItaliano } from '../../core/time/anno-italiano'
 import { RedisConfig } from '../../infrastructure/cache/redis.config'
 import { EmailService } from '../../infrastructure/email/email.service'
 import { TemplateService } from '../../infrastructure/email/template.service'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import { DestinatariAdminAziendaService } from '../notifications/destinatari-admin-azienda'
 import { PREAVVISO_SCADENZA_GIORNI } from './avvisi-conservazione.service'
 
 const GIORNO_MS = 86_400_000
@@ -40,7 +43,7 @@ export interface ConteggiRiepilogo {
 
 export interface StatoRiepilogo {
   conteggi: ConteggiRiepilogo
-  /** Indirizzi degli ADMIN dell'azienda. */
+  /** Indirizzi degli amministratori dell'azienda (ADMIN attivi, proprietario, ADMIN consulenti). */
   destinatari: string[]
 }
 
@@ -166,7 +169,8 @@ export class RiepilogoEmailConservazioneService {
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
     private readonly templates: TemplateService,
-    @Inject(RIEPILOGO_CONSERVAZIONE_STORE) private readonly store: RiepilogoGiornalieroStore
+    @Inject(RIEPILOGO_CONSERVAZIONE_STORE) private readonly store: RiepilogoGiornalieroStore,
+    private readonly destinatariAdmin: DestinatariAdminAziendaService
   ) {}
 
   /** Un giro per UNA azienda. Lancia solo se l'invio fallisce per tutti i destinatari (la chiave e' rilasciata). */
@@ -177,7 +181,16 @@ export class RiepilogoEmailConservazioneService {
     const righe = righeRiepilogo(conteggi)
     if (righe.length === 0) return { esito: 'NESSUN_AVVISO' }
     if (destinatari.length === 0) {
-      this.logger.warn(`Riepilogo conservazione azienda ${tenantId}: nessun ADMIN a cui scrivere`)
+      // Ci sono cose da fare (righe > 0) e nessuno a cui dirlo: un obbligo con termine non puo' restare
+      // solo nel log. Solo l'id dell'azienda, nessun indirizzo.
+      this.logger.warn(
+        `Riepilogo conservazione azienda ${tenantId}: nessun amministratore a cui scrivere`
+      )
+      segnalaErroreJob(
+        'riepilogoEmailConservazione',
+        new Error('Riepilogo conservazione senza destinatari con avvisi aperti'),
+        { tenantId }
+      )
       return { esito: 'SENZA_DESTINATARI' }
     }
 
@@ -240,7 +253,7 @@ export class RiepilogoEmailConservazioneService {
    * `null` se l'azienda non ha la configurazione.
    */
   async leggiStato(tenantId: string, ora: Date): Promise<StatoRiepilogo | null> {
-    return await TenantContext.run({ tenantId }, async () => {
+    const conteggi = await TenantContext.run({ tenantId }, async () => {
       return await this.prisma.$transaction(
         async tx => {
           const [config] = await tx.$queryRaw<{ ambiente: string }[]>`
@@ -276,22 +289,19 @@ export class RiepilogoEmailConservazioneService {
                 AND p.scadenza_versamento <= ${limite}::date
               GROUP BY e.registro_id, e.anno
             ) g`
-          const admin = await tx.user.findMany({
-            where: { tenantId, role: 'ADMIN' },
-            select: { email: true },
-            orderBy: { email: 'asc' },
-          })
           return {
-            conteggi: {
-              pacchettiInErrore: errori?.errore ?? 0,
-              pacchettiRifiutati: errori?.rifiutato ?? 0,
-              registriInScadenza: scadenze?.n ?? 0,
-            },
-            destinatari: [...new Set(admin.map(a => a.email).filter(e => e.trim() !== ''))],
+            pacchettiInErrore: errori?.errore ?? 0,
+            pacchettiRifiutati: errori?.rifiutato ?? 0,
+            registriInScadenza: scadenze?.n ?? 0,
           }
         },
         { timeout: 30_000, maxWait: 30_000 }
       )
     })
+    if (conteggi === null) return null
+    // Fuori dalla transazione dell'azienda: proprietario e consulenti stanno in altre aziende (client di sistema).
+    // Si leggono solo se c'e' qualcosa da dire: senza righe non si scrive a nessuno.
+    const daDire = righeRiepilogo(conteggi).length > 0
+    return { conteggi, destinatari: daDire ? await this.destinatariAdmin.emailAdmin(tenantId) : [] }
   }
 }
