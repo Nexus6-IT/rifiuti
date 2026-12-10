@@ -109,23 +109,22 @@ p.permission.count().then(n => console.log('permessi:', n))
 
 **Last Updated**: 2026-07-25
 
-## Follow-up: test frontend fuori dai gate CI (2026-07-25)
+## Follow-up chiuso: test frontend (Karma) nella CI (2026-12-10)
 
-I 20 test Angular (Karma + ChromeHeadless) **non sono eseguiti da nessun gate
-CI**. Motivo verificato: l'immagine del runner self-hosted
-(`catthehacker/ubuntu:act-latest`) non contiene alcun browser, e l'azione di
-terze parti `browser-actions/setup-chrome` non funziona su Gitea Actions. È
-questa la ragione per cui `ci.yml` risultava rosso da mesi e veniva ignorato.
+Fino al 2026-12-10 i test Angular non erano eseguiti da nessun gate: il runner non ha
+un browser nell'immagine. Dalla pila 10 (J7) il job `frontend` di `ci.yml` installa il
+Chromium di Playwright (`npx playwright install --with-deps chromium`, lo stesso del job
+`e2e`), punta `CHROME_BIN` al suo `executablePath()` e lancia l'intera suite con il
+launcher `ChromeHeadlessCI` (`--no-sandbox`, il job gira come root nel container).
+Karma blocca il merge tramite la CI; **non** è nel gate di `deploy.yml` (decisione del
+2026-12-10).
 
-Sono verdi e vanno eseguiti in locale prima di un rilascio che tocchi il
-frontend:
+Comando locale (stesso della CI, con il Chromium di Playwright):
 
 ```bash
-cd apps/frontend && npx ng test --watch=false --browsers=ChromeHeadless
+cd apps/frontend
+CHROME_BIN="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")" \
+  npx ng test --watch=false --browsers=ChromeHeadlessCI --progress=false --reporters=dots
 ```
 
-**Per riportarli nel gate** serve un browser nell'immagine del runner. Due
-strade: costruire un'immagine runner derivata con `chromium` preinstallato, o
-aggiungere al job un passo di installazione da repository della distribuzione
-(più lento a ogni esecuzione). Finché non è fatto, il gate verifica del
-frontend solo lint e build, che non richiedono browser.
+In locale si può usare anche `--browsers=ChromeHeadless` con un Chrome di sistema.

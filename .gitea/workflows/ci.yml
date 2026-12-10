@@ -214,12 +214,11 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: npm ci
 
-      # NB: nessuno step di setup Chrome. Verificato il 2026-07-25: il runner
-      # self-hosted non ha alcun browser nell'immagine e l'azione di terze parti
-      # `browser-actions/setup-chrome` non funziona su Gitea Actions — era la
-      # causa per cui questo workflow risultava rosso da mesi. I test frontend
-      # (Karma) sono percio' fuori da entrambi i gate: vedi la nota in
-      # deploy.yml e il follow-up in docs/OPERATIONS_RUNBOOK.md.
+      # STORIA: fino al 2026-12-10 qui non c'era alcun browser (verificato il
+      # 2026-07-25: il runner non ha Chrome nell'immagine e `browser-actions/
+      # setup-chrome` non funziona su Gitea Actions), quindi Karma stava fuori da
+      # ogni gate. Dal 2026-12-10 (pila 10, J7) il Chromium arriva da Playwright,
+      # lo stesso che usa il job `e2e`: vedi il passo «Test (Karma)» sotto.
 
       # GAP NOTO: il frontend NON ha uno script "lint" nel suo package.json e non
       # ha @angular-eslint configurato. Lo script "lint" alla ROOT del monorepo
@@ -230,18 +229,26 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: npx eslint "apps/frontend/src/**/*.ts" --max-warnings=-1
 
-      # Test Angular in modalita' CI/headless.
-      # `ng test` (builder Karma) di default apre Chrome e resta in watch:
-      # passiamo --watch=false e --browsers=ChromeHeadless per la CI.
-      # NB: i CHROME_BIN viene esposto dallo step setup-chrome.
-      #
-      # GAP NOTO: il frontend ha pochissimi test (solo 2 file .spec.ts ad oggi:
-      # auth.service.spec.ts e fir.service.spec.ts). NON imponiamo alcuna soglia
-      # di coverage frontend per non far fallire la pipeline; eseguiamo cio' che c'e'.
-      # Test frontend deliberatamente NON eseguiti qui: richiedono un browser
-      # assente dal runner (v. nota sopra). Eseguibili in locale con
-      # `cd apps/frontend && npx ng test --watch=false --browsers=ChromeHeadless`
-      # (20 test, verdi al 2026-07-25).
+      # Test Angular (Karma) con il Chromium di Playwright, come il job `e2e`.
+      # - `--no-sandbox` (launcher ChromeHeadlessCI in karma.conf.js): il job gira
+      #   come root nel container del runner.
+      # - Reporter `dots` senza `kjhtml`: in CI nessuno guarda il browser.
+      # - Memoria: runner da 6 GB con capacity 1; tetto a 3 GB per il processo Node.
+      # - Karma NON e' nel gate di deploy.yml (decisione del 2026-12-10): blocca il
+      #   merge tramite questa CI, il deploy resta com'e'.
+      - name: Installa Chromium (Playwright)
+        working-directory: ${{ github.workspace }}
+        run: npx playwright install --with-deps chromium
+
+      - name: Test (Karma, ChromeHeadlessCI)
+        timeout-minutes: 25
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
+        run: |
+          CHROME_BIN="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")"
+          export CHROME_BIN
+          test -x "$CHROME_BIN"
+          npx ng test --watch=false --browsers=ChromeHeadlessCI --progress=false --reporters=dots
 
       # Build di produzione Angular (configuration "production" e' il default).
       - name: Build (ng build)

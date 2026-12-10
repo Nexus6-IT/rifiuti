@@ -39,6 +39,14 @@ module.exports = function (config) {
     },
     reporters: ['progress', 'kjhtml'],
     browsers: ['ChromeHeadless'],
+    // In CI (runner Gitea, container che gira come root) Chrome rifiuta di partire senza
+    // --no-sandbox; /dev/shm del container e' piccolo. In locale resta ChromeHeadless.
+    customLaunchers: {
+      ChromeHeadlessCI: {
+        base: 'ChromeHeadless',
+        flags: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+      },
+    },
     restartOnFileChange: true,
 
     // --- Margini sui tempi (v. commento di testata) ---
