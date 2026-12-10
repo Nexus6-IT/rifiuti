@@ -24,6 +24,8 @@ import { Roles } from '../../auth/decorators/roles.decorator'
 import { LoggerService } from '../../core/logger/logger.service'
 import { TriggerBatchSyncUseCase } from '../../application/rentri/trigger-batch-sync.use-case'
 import { GetSyncStatusUseCase } from '../../application/rentri/get-sync-status.use-case'
+import { ConfermaLegameRentriDto } from './dto/conferma-legame-rentri.dto'
+import { FirModificatoNelFrattempoError } from '../../core/domain/errors'
 import { ConfermaLegameRENTRIUseCase } from '../../application/rentri/conferma-legame-rentri.use-case'
 import { RiapriTrasmissioneRentriUseCase } from '../../application/rentri/riapri-trasmissione-rentri.use-case'
 import { requireRequestTenantId } from '../../core/context/resolve-request-tenant'
@@ -114,8 +116,14 @@ export class RENTRISyncController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Legame confermato' })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Nessuna proposta in attesa' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'FIR non trovato' })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description:
+      "Il FIR e' cambiato rispetto a cio' che l'utente ha visto (FIR_MODIFICATO_NEL_FRATTEMPO)",
+  })
   async confermaLegame(
     @Param('id') firId: string,
+    @Body() dto: ConfermaLegameRentriDto,
     @TenantId() tenantId: string,
     @UserId() userId: string,
     @Req() req: any
@@ -124,9 +132,20 @@ export class RENTRISyncController {
     this.logger.info('Conferma legame RENTRI richiesta', { firId, tenantId, userId })
 
     try {
-      return await this.confermaLegameRENTRIUseCase.execute(firId, tenantId)
+      return await this.confermaLegameRENTRIUseCase.execute(firId, tenantId, {
+        numeroFirProposto: dto.numeroFirProposto,
+        versione: dto.versione,
+      })
     } catch (error: any) {
-      this.logger.error('Conferma legame RENTRI non riuscita', error, { firId, tenantId })
+      if (error instanceof FirModificatoNelFrattempoError) {
+        // 409 previsto (conferma doppia o FIR cambiato): non e' un errore del sistema.
+        this.logger.warn('Conferma legame RENTRI rifiutata: FIR modificato nel frattempo', {
+          firId,
+          tenantId,
+        })
+      } else {
+        this.logger.error('Conferma legame RENTRI non riuscita', error, { firId, tenantId })
+      }
 
       if (error instanceof DomainException && error.code === 'NOT_FOUND') {
         throw new NotFoundException(error.message)

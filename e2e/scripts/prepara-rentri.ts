@@ -14,9 +14,11 @@
  *   4. sulla fake: la credenziale di firma dell'azienda e un formulario in attesa di firma di partenza
  *      (`FirmaProduttoreTrasportatoreIniziale`), agganciato a un FIR locale in bozza.
  *
- * E' idempotente: rilanciato non duplica nulla. Le anagrafiche si cercano per ragione sociale nell'elenco del
- * segmento e si riusano (il 400 «Esiste gia' un trasportatore» non si presenta piu'), la scorta si rivida solo se
- * sotto soglia, i formulari e le bozze gia' agganciate si saltano. Solo database e fake locali: rifiuta di partire se
+ * E' idempotente per le anagrafiche delle parti, la scorta e gli agganci: le anagrafiche si cercano per ragione
+ * sociale nell'elenco del segmento e si riusano (il 400 «Esiste gia' un trasportatore» non si presenta piu'), la
+ * scorta si rivida solo se sotto soglia, i formulari e le bozze gia' agganciate si saltano. NON lo e' per le
+ * anagrafiche di terzi con partita IVA casuale e per la bozza libera: un secondo giro le ricrea (innocuo per gli
+ * spec). Solo database e fake locali: rifiuta di partire se
  * `DATABASE_URL` non e' locale o se il target e' di produzione. Mai `DATABASE_URL`/token nei log.
  */
 import { readFileSync } from 'fs'

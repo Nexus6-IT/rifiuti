@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { FirModificatoNelFrattempoError } from '../../core/domain/errors'
 import { LoggerService } from '../../core/logger/logger.service'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
@@ -26,6 +27,7 @@ export class ConfermaLegameRENTRIUseCase {
   async execute(
     firId: string,
     tenantId: string,
+    visto: ConfermaLegameVisto,
     correlationId?: string
   ): Promise<ConfermaLegameRENTRIResult> {
     const fir = await this.firRepository.findById(firId)
@@ -45,6 +47,23 @@ export class ConfermaLegameRENTRIUseCase {
       )
     }
 
+    // La conferma e' legata a cio' che l'utente aveva sullo schermo: se il numero proposto o la
+    // versione del FIR sono cambiati nel frattempo, si ricarica e si conferma di nuovo (409).
+    const motivo =
+      fir.rentriNumeroFirProposto !== visto.numeroFirProposto
+        ? 'NUMERO_PROPOSTO_DIVERSO'
+        : fir.versione !== visto.versione
+          ? 'VERSIONE_DIVERSA'
+          : null
+    if (motivo) {
+      this.logger.warn("Conferma legame RENTRI rifiutata: il FIR non e' quello visto", {
+        firId,
+        tenantId,
+        motivo,
+      })
+      throw new FirModificatoNelFrattempoError(firId)
+    }
+
     fir.confermaLegameRENTRI(correlationId)
     // Atto con valore legale: la scrittura riesce solo se la versione letta e' ancora quella
     // in banca dati. Una conferma doppia o una corsa con rifiuto/sync da' FirModificatoNelFrattempoError (409).
@@ -58,6 +77,12 @@ export class ConfermaLegameRENTRIUseCase {
 
     return { numeroFir: fir.rentriNumeroFir as string }
   }
+}
+
+/** Cio' che l'utente aveva sullo schermo al momento della conferma. */
+export interface ConfermaLegameVisto {
+  numeroFirProposto: string
+  versione: number
 }
 
 export interface ConfermaLegameRENTRIResult {

@@ -163,7 +163,11 @@ describe('RENTRISyncController: ruolo effettivo sulle scritture', () => {
   })
 
   const scritture: Array<[string, () => Promise<unknown>, jest.Mock]> = [
-    ['conferma legame', () => controller.confermaLegame('f', 'B', 'u1', req), conferma.execute],
+    [
+      'conferma legame',
+      () => controller.confermaLegame('f', { numeroFirProposto: 'N', versione: 1 }, 'B', 'u1', req),
+      conferma.execute,
+    ],
     ['batch', () => controller.batchSync('B', 'u1', { firIds: ['f'] } as any, req), batch.execute],
     [
       'sync singolo',
