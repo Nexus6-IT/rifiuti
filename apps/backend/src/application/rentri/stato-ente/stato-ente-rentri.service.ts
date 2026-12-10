@@ -511,9 +511,11 @@ export class StatoEnteRentriService {
     const ora = this.orologio()
     const propongono = new Set<ServizioRentri>(serviziCheProponganoContinuita())
     // Una sola query per tutti i servizi; se fallisce si legge senza `fonte`, come prima per servizio.
-    const ultimi = await this.eventi
-      .ultimiPerServizio()
-      .catch(() => new Map<ServizioRentri, EventoStatoEnte>())
+    const ultimi = await this.eventi.ultimiPerServizio().catch((e: unknown) => {
+      // Senza gli ultimi eventi la vista resta valida: manca solo la fonte di ogni servizio.
+      this.logger.warn(`Ultimi eventi dello stato dell'ente non leggibili: ${String(e)}`)
+      return new Map<ServizioRentri, EventoStatoEnte>()
+    })
     const servizi = await Promise.all(
       SERVIZI_RENTRI.map(async (servizio): Promise<StatoServizioVista> => {
         const stato = await this.disponibilita.leggiStato(servizio)
