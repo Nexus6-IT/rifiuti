@@ -129,13 +129,16 @@ export class AuthCallbackComponent implements OnInit {
     // Errore del backend: elenco chiuso, i token (se ci fossero) si ignorano.
     const errore = params.get('errore')
     if (errore !== null) {
-      consumaNonceLogin(null)
+      // Il messaggio specifico solo se il nonce e' quello di questo browser: un link forgiato
+      // riceve l'avviso generico di accesso non verificato.
+      const nonceValido = consumaNonceLogin(params.get('nonce'))
       history.replaceState(null, '', window.location.pathname)
       this.messageService.add({
         severity: 'warn',
         summary: 'Accesso non completato',
-        detail:
-          errore === 'utente_disabilitato'
+        detail: !nonceValido
+          ? 'Accesso non verificato: riprova a entrare dalla pagina di login.'
+          : errore === 'utente_disabilitato'
             ? "Il tuo utente è disabilitato: rivolgiti all'amministratore della tua azienda."
             : 'Accesso non riuscito: riprova a entrare dalla pagina di login.',
       })

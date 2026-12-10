@@ -103,6 +103,15 @@ describe('AuthCallbackComponent: nonce del login', () => {
       expect(dettaglio).toContain('amministratore della tua azienda')
     })
 
+    it('utente_disabilitato senza nonce valido (link forgiato): avviso generico di accesso non verificato', () => {
+      avvia('#errore=utente_disabilitato')
+      expect(completeSpidLogin).not.toHaveBeenCalled()
+      const dettaglio = messaggi.calls.mostRecent().args[0].detail as string
+      expect(dettaglio).toContain('non verificato')
+      expect(dettaglio).not.toContain('disabilitato')
+      expect(navigate).toHaveBeenCalledWith(['/login'])
+    })
+
     it('errore sconosciuto: messaggio generico, nessun token', () => {
       sessionStorage.setItem('loginNonce', NONCE)
       avvia(`#errore=qualcosa_di_strano&nonce=${NONCE}`)

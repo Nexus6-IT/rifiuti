@@ -34,10 +34,13 @@ export class AccessoPagina {
     const codice = new URLSearchParams(doc.location.hash.replace(/^#/, '')).get('errore');
     if (codice !== null) {
       // Nessun token salvato: il nonce si butta e il fragment sparisce dalla cronologia.
-      consumaNonceAccesso(null);
+      // Messaggio specifico solo con il nonce di questo browser; un link forgiato riceve l'avviso generico.
+      const nonceValido = consumaNonceAccesso(
+        new URLSearchParams(doc.location.hash.replace(/^#/, '')).get('nonce'),
+      );
       doc.defaultView?.history.replaceState(null, '', doc.location.pathname + doc.location.search);
       this.errore.set(
-        codice === 'utente_disabilitato'
+        nonceValido && codice === 'utente_disabilitato'
           ? "Il tuo utente è disabilitato: rivolgiti all'amministratore della tua azienda."
           : 'Accesso non riuscito: riprova a entrare.',
       );

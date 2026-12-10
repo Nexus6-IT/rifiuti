@@ -87,19 +87,32 @@ describe('AccessoPagina (ritorno SPID/CIE)', () => {
     expect(location.hash).toBe('');
   });
 
-  it('errore insieme ai token: i token sono ignorati', () => {
+  it('errore insieme ai token (nonce valido): i token sono ignorati', () => {
+    const nonce = generaNonceAccesso();
     history.replaceState(
       null,
       '',
-      '/#errore=utente_disabilitato&accessToken=aaa&refreshToken=rrr&expiresIn=900',
+      `/#errore=utente_disabilitato&accessToken=aaa&refreshToken=rrr&expiresIn=900&nonce=${nonce}`,
     );
     TestBed.createComponent(AccessoPagina);
     expect(TestBed.inject(SessioneService).autenticato()).toBe(false);
     expect(localStorage.getItem('wasteflow.campo.sessione')).toBeNull();
   });
 
+  it('utente_disabilitato senza nonce valido (link forgiato): messaggio generico', () => {
+    history.replaceState(null, '', '/#errore=utente_disabilitato');
+    const fixture = TestBed.createComponent(AccessoPagina);
+    fixture.detectChanges();
+    const testo = fixture.nativeElement.querySelector(
+      '[data-testid="accesso-errore"]',
+    )?.textContent;
+    expect(testo).toContain('Accesso non riuscito');
+    expect(testo).not.toContain('disabilitato');
+  });
+
   it('errore sconosciuto: messaggio generico', () => {
-    history.replaceState(null, '', '/#errore=boh');
+    const nonce = generaNonceAccesso();
+    history.replaceState(null, '', `/#errore=boh&nonce=${nonce}`);
     const fixture = TestBed.createComponent(AccessoPagina);
     fixture.detectChanges();
     const testo = fixture.nativeElement.querySelector(
