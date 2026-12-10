@@ -26,11 +26,16 @@ export const PERCORSO_ACCESSO_PREDEFINITO = '/auth/callback'
 export const REFRESH_GIORNI_PREDEFINITO = 7
 
 /**
- * RelayState = `<chiave>` oppure `<chiave>.<nonce>`: il nonce (16-32 caratteri base64url) lo genera
- * il browser prima del login e lo rimanda indietro nel fragment; l'app accetta i token solo se
- * coincide con quello che ha salvato (difesa dal login CSRF: link con i token di un altro utente).
+ * RelayState = `<chiave>` oppure `<chiave>.<nonce>` (canale campo), `ufficio.<nonce>` (frontend
+ * d'ufficio, nessuna destinazione di canale) o `ritorno.<base64url>.<nonce>`: il nonce (16-32
+ * caratteri base64url) lo genera il browser prima del login e lo rimanda indietro nel fragment;
+ * l'app accetta i token solo se coincide con quello che ha salvato (difesa dal login CSRF: link
+ * con i token di un altro utente). Senza nonce l'accesso d'ufficio resta emesso dal backend, ma
+ * la SPA lo rifiuta.
  */
-const RELAY_STATE_CON_NONCE = /^([a-z]+)\.([A-Za-z0-9_-]{16,32})$/
+const NONCE = '[A-Za-z0-9_-]{16,32}'
+const RELAY_STATE_CON_NONCE = new RegExp(`^([a-z]+)\\.(${NONCE})$`)
+const RELAY_STATE_UFFICIO = new RegExp(`^ufficio\\.(${NONCE})$`)
 
 export interface RelayStateLetto {
   destinazione: DestinazioneAccesso | null
@@ -42,7 +47,7 @@ export interface RelayStateLetto {
 const LUNGHEZZA_MASSIMA_RITORNO = 256
 /** Pagine del flusso di accesso: tornarci dopo il login creerebbe un giro a vuoto. */
 const PERCORSI_ACCESSO = /^\/(login|auth\/callback)(?:[/?#]|$)/
-const RELAY_STATE_RITORNO = /^ritorno\.([A-Za-z0-9_-]{1,400})$/
+const RELAY_STATE_RITORNO = new RegExp(`^ritorno\\.([A-Za-z0-9_-]{1,400})(?:\\.(${NONCE}))?$`)
 
 /**
  * Accetta solo un percorso interno all'app: inizia con una sola «/», niente «//», backslash
@@ -72,8 +77,11 @@ export function leggiRelayState(valore: unknown): RelayStateLetto {
   const ritorno = RELAY_STATE_RITORNO.exec(valore)
   if (ritorno) {
     const percorso = percorsoRitornoValido(Buffer.from(ritorno[1], 'base64url').toString('utf8'))
-    return { ...nessuna, percorsoRitorno: percorso }
+    return { ...nessuna, nonce: ritorno[2] ?? null, percorsoRitorno: percorso }
   }
+  // Frontend d'ufficio senza pagina di ritorno: solo il nonce, nessuna destinazione di canale.
+  const ufficio = RELAY_STATE_UFFICIO.exec(valore)
+  if (ufficio) return { ...nessuna, nonce: ufficio[1] }
   const conNonce = RELAY_STATE_CON_NONCE.exec(valore)
   if (conNonce) {
     const destinazione = perChiave(conNonce[1])

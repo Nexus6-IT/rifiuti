@@ -8,8 +8,7 @@
  * Finti, e solo questi, perche' sono esterni e non Prisma: la firma e il client di Stripe, la
  * coda, la posta, le cache Redis, il firmatario JWT e il logger.
  *
- * Il percorso SAML vivo e' `auth/strategies/spid.strategy.ts` (i file sotto `infrastructure/keycloak`
- * e `application/auth/handle-spid-callback.use-case.ts` sono codice morto e non si provano).
+ * Il percorso SAML vivo e' `auth/strategies/spid.strategy.ts`.
  *
  * Eseguire con `npm run test:postgres`.
  */
