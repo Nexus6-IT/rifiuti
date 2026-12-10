@@ -136,6 +136,7 @@ export class DeadlineCheckerService {
               role: {
                 in: ['ADMIN', 'OPERATOR'], // Only notify admins and operators
               },
+              disabilitatoIl: null,
             },
           },
         },
@@ -325,6 +326,7 @@ export class DeadlineCheckerService {
               where: {
                 tenantId: { in: tenantIds },
                 role: { in: ['ADMIN', 'OPERATOR'] },
+                disabilitatoIl: null,
               },
               include: { tenant: true },
             })
@@ -585,6 +587,7 @@ export class DeadlineCheckerService {
       where: {
         tenantId: { in: tenantIds },
         role: { in: ['ADMIN', 'OPERATOR'] },
+        disabilitatoIl: null,
       },
       include: { tenant: true },
     })
@@ -766,6 +769,7 @@ export class DeadlineCheckerService {
               where: {
                 tenantId: credenziale.tenantId,
                 role: { in: ['ADMIN', 'OPERATOR'] },
+                disabilitatoIl: null,
               },
             })
           )
@@ -838,6 +842,7 @@ export class DeadlineCheckerService {
             where: {
               tenantId: credenziale.tenantId,
               role: { in: ['ADMIN', 'OPERATOR'] },
+              disabilitatoIl: null,
             },
           })
         )
@@ -973,7 +978,7 @@ export class DeadlineCheckerService {
 
       utenti ??= await this.nelContestoAzienda(tenantId, () =>
         this.prisma.user.findMany({
-          where: { tenantId, role: { in: ['ADMIN', 'OPERATOR'] } },
+          where: { tenantId, role: { in: ['ADMIN', 'OPERATOR'] }, disabilitatoIl: null },
           select: { id: true, firstName: true, lastName: true, email: true },
         })
       )

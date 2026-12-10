@@ -106,9 +106,6 @@ const NON_PASSATE: Record<string, string> = {
   SPID_ISSUER: 'alias di SPID_ENTITY_ID, già passata',
   SPID_PRIVATE_KEY: 'richieste SAML verso Keycloak non firmate',
   SPID_PUBLIC_CERT: 'richieste SAML verso Keycloak non firmate',
-  SAML_CALLBACK_URL: 'KeycloakSamlStrategy non registrata in alcun modulo',
-  SAML_CERT: 'KeycloakSamlStrategy non registrata in alcun modulo',
-  SAML_ISSUER: 'KeycloakSamlStrategy non registrata in alcun modulo',
   QES_QTSP_ENDPOINT: 'nessun contratto QTSP: da passare con SIGNATURE_PROVIDER=qes',
   QES_CLIENT_CERT: 'nessun contratto QTSP: da passare con SIGNATURE_PROVIDER=qes',
   QES_CLIENT_KEY: 'nessun contratto QTSP: da passare con SIGNATURE_PROVIDER=qes',
@@ -189,6 +186,11 @@ describe('docker-compose.prod.yml: variabili del backend', () => {
   it("l'interruttore dei versamenti della conservazione e letto dal codice e spento di default", () => {
     expect(variabiliLetteDalCodice().has('CONSERVAZIONE_VERSAMENTI_ATTIVI')).toBe(true)
     expect(NON_PASSATE.CONSERVAZIONE_VERSAMENTI_ATTIVI).toMatch(/SPENTO/)
+  })
+
+  it("l'interruttore globale delle email e letto dal codice e passato al container spento di default", () => {
+    expect(variabiliLetteDalCodice().has('EMAIL_INVII_SOSPESI')).toBe(true)
+    expect(env.get('EMAIL_INVII_SOSPESI')).toBe('${EMAIL_INVII_SOSPESI:-false}')
   })
 
   it('passa SENTRY_DSN e APP_VERSION', () => {

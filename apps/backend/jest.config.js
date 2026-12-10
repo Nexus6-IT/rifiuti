@@ -83,7 +83,6 @@ module.exports = {
   //
   // Aree di business scoperte piu' rilevanti (da incrociare con criticita',
   // non solo con la percentuale — vedi docs/audits/p5 coverage):
-  //   - src/api/auth/auth.controller.ts             0%   (endpoint auth REST)
   //   - src/infrastructure/auth                      0%   (adapter auth)
   //   - src/api/registro/registro.controller.ts      0%   (registro art. 190)
   //   - src/api/registry/registry.controller.ts      0%   (anagrafica registri)

@@ -229,6 +229,8 @@ export interface PaginatedFIRResponse {
   page: number
   limit: number
   totalPages: number
+  /** Formulari che il server non ha potuto leggere (K12). Assente nelle risposte vecchie: va validato. */
+  nonLeggibili?: number
 }
 
 /** Esito della firma di partenza su RENTRI dopo un'azione locale (v. backend `EsitoFirmaPartenzaDopoAzione`). */

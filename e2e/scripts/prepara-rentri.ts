@@ -14,8 +14,9 @@
  *   4. sulla fake: la credenziale di firma dell'azienda e un formulario in attesa di firma di partenza
  *      (`FirmaProduttoreTrasportatoreIniziale`), agganciato a un FIR locale in bozza.
  *
- * NON e' idempotente: rilanciato fallisce sulle anagrafiche (400 «Esiste gia' un trasportatore»). La CI lo esegue una
- * sola volta su un database nuovo. Solo database e fake locali: rifiuta di partire se
+ * E' idempotente: rilanciato non duplica nulla. Le anagrafiche si cercano per ragione sociale nell'elenco del
+ * segmento e si riusano (il 400 «Esiste gia' un trasportatore» non si presenta piu'), la scorta si rivida solo se
+ * sotto soglia, i formulari e le bozze gia' agganciate si saltano. Solo database e fake locali: rifiuta di partire se
  * `DATABASE_URL` non e' locale o se il target e' di produzione. Mai `DATABASE_URL`/token nei log.
  */
 import { readFileSync } from 'fs'
@@ -261,6 +262,15 @@ async function main(): Promise<void> {
       provincia: 'MI',
     }
     const crea = async (segmento: string, corpo: Record<string, unknown>): Promise<string> => {
+      // Trova o crea: la P.IVA di alcune anagrafiche e' casuale a ogni giro, quindi la chiave e' la ragione sociale.
+      const elencoGia = await chiama('GET', `${api}/registry/${segmento}`, { token })
+      if (elencoGia.stato !== 200)
+        fallisci(`GET /registry/${segmento}`, elencoGia.stato, elencoGia.testo)
+      const esistente = (
+        (elencoGia.json as { items?: Array<{ id: string; ragioneSociale: string }> } | null)
+          ?.items ?? []
+      ).find(x => x.ragioneSociale === corpo.ragioneSociale)
+      if (esistente) return esistente.id
       const r = await chiama('POST', `${api}/registry/${segmento}`, { token, corpo })
       if (r.stato !== 201) fallisci(`POST /registry/${segmento}`, r.stato, r.testo)
       return (r.json as { id: string }).id

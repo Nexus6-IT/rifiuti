@@ -6,6 +6,7 @@ import { ButtonModule } from 'primeng/button'
 import { BadgeModule } from 'primeng/badge'
 import { TooltipModule } from 'primeng/tooltip'
 import { FormsModule } from '@angular/forms'
+import { environment } from '../../../../../environments/environment'
 
 /**
  * TenantSelectorComponent
@@ -343,7 +344,7 @@ export class TenantSelectorComponent implements OnInit {
   private loadTenants(): void {
     this.isLoading.set(true)
 
-    this.http.get<any>('/api/v1/consultant/tenants').subscribe({
+    this.http.get<any>(`${environment.apiUrl}/consultant/tenants`).subscribe({
       next: response => {
         const tenants = response.tenants.map((tenant: any) => ({
           label: this.getTenantDisplayName(tenant.tenantId),
@@ -391,7 +392,7 @@ export class TenantSelectorComponent implements OnInit {
     this.isLoading.set(true)
 
     this.http
-      .post<any>('/api/v1/consultant/switch-tenant', {
+      .post<any>(`${environment.apiUrl}/consultant/switch-tenant`, {
         targetTenantId,
       })
       .subscribe({

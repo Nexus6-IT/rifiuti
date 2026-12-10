@@ -154,6 +154,28 @@ describe('JwtStrategy', () => {
       )
     })
 
+    it('rifiuta il token di un utente disabilitato nel DB (H5)', async () => {
+      const mockPayload = createMockJwtPayload({ sub: 'user-123' })
+      prismaService.user.findUnique.mockResolvedValue(
+        createMockUser({ id: 'user-123', disabilitatoIl: new Date('2026-12-01T10:00:00Z') }) as any
+      )
+      const esito = strategy.validate(richiestaCon('token-buono'), mockPayload)
+      await expect(esito).rejects.toThrow(UnauthorizedException)
+      await expect(strategy.validate(richiestaCon('token-buono'), mockPayload)).rejects.toThrow(
+        'Utente disabilitato'
+      )
+    })
+
+    it('accetta un utente con disabilitatoIl NULL (riabilitato)', async () => {
+      const mockPayload = createMockJwtPayload({ sub: 'user-123' })
+      prismaService.user.findUnique.mockResolvedValue(
+        createMockUser({ id: 'user-123', disabilitatoIl: null }) as any
+      )
+      await expect(
+        strategy.validate(richiestaCon('token-buono'), mockPayload)
+      ).resolves.toMatchObject({ id: 'user-123' })
+    })
+
     it('should use tenantId from user record', async () => {
       const mockPayload = createMockJwtPayload()
       const mockUser = createMockUser({

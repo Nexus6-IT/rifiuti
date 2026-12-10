@@ -383,6 +383,8 @@ export async function correggiRiferimentiPartiFir(d: Dipendenze): Promise<Rappor
 
 export interface ArgomentiCli {
   applica: boolean
+  /** Solo con la verifica: stampa e scrive solo conteggi, nessun identificativo. */
+  riepilogo: boolean
   rapporto: string | null
   /** File del backup delle righe che si toccano: obbligatorio con `--applica`. */
   backup: string | null
@@ -391,11 +393,13 @@ export interface ArgomentiCli {
 export function leggiArgomenti(argv: string[]): ArgomentiCli {
   let applica = false
   let verifica = false
+  let riepilogo = false
   let rapporto: string | null = null
   let backup: string | null = null
   for (const a of argv) {
     if (a === '--applica') applica = true
     else if (a === '--verifica') verifica = true
+    else if (a === '--riepilogo') riepilogo = true
     else if (a.startsWith('--rapporto=') && a.length > '--rapporto='.length) {
       rapporto = a.slice('--rapporto='.length)
     } else if (a.startsWith('--backup=') && a.length > '--backup='.length) {
@@ -403,12 +407,14 @@ export function leggiArgomenti(argv: string[]): ArgomentiCli {
     } else throw new Error(`Argomento non riconosciuto: ${a}`)
   }
   if (applica && verifica) throw new Error('--verifica e --applica si escludono')
+  if (applica && riepilogo)
+    throw new Error('--riepilogo vale solo con la verifica, non con --applica')
   if (applica && !backup) {
     throw new Error(
       '--applica richiede --backup=<file del backup delle righe che si toccano> (v. il runbook).'
     )
   }
-  return { applica, rapporto, backup }
+  return { applica, riepilogo, rapporto, backup }
 }
 
 /**

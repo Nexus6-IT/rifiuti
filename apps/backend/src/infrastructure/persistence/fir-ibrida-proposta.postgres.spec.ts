@@ -29,6 +29,7 @@ import { PrismaSistemaService } from './prisma-sistema.service'
 import { FIRPrismaRepository } from './fir-prisma.repository'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { ConfermaLegameRENTRIUseCase } from '../../application/rentri/conferma-legame-rentri.use-case'
+import { FirModificatoNelFrattempoError } from '../../core/domain/errors'
 import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
 
@@ -92,7 +93,7 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
     })
 
   /** FIR salvato e portato nello stato che scrive la modalita' IBRIDA (solo proposta). */
-  async function firConProposta(): Promise<string> {
+  async function firConProposta(numero: string = NUMERO): Promise<string> {
     const fir = bozza()
     await nelTenant(() => repo.save(fir))
     await owner.fIR.update({
@@ -101,7 +102,7 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
         rentriSyncStatus: 'SYNCED',
         rentriSyncedAt: new Date(),
         rentriNumeroFir: null,
-        rentriNumeroFirProposto: NUMERO,
+        rentriNumeroFirProposto: numero,
       },
     })
     return fir.id
@@ -140,6 +141,53 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
     expect(r.rentriNumeroFirProposto).toBeNull()
     const ricaricato = (await nelTenant(() => repo.findById(id)))!
     expect(ricaricato.rentriNumeroFir).toBe(NUMERO)
+  })
+
+  it('conferma con versione cambiata: FirModificatoNelFrattempoError e il FIR resta in proposta', async () => {
+    const id = await firConProposta()
+    const logger = { setContext: jest.fn(), info: jest.fn() } as any
+    const uc = new ConfermaLegameRENTRIUseCase(repo, logger)
+    // Un'altra operazione scrive la riga (e ne incrementa la versione) fra la lettura e il save della conferma.
+    const originale = repo.findById.bind(repo)
+    jest.spyOn(repo, 'findById').mockImplementationOnce(async (fid: string) => {
+      const letto = await originale(fid)
+      await owner.fIR.update({ where: { id: fid }, data: { versione: { increment: 1 } } })
+      return letto
+    })
+
+    await expect(nelTenant(() => uc.execute(id, tenantId))).rejects.toBeInstanceOf(
+      FirModificatoNelFrattempoError
+    )
+    const r = await owner.fIR.findUniqueOrThrow({ where: { id } })
+    expect(r.rentriNumeroFir).toBeNull()
+    expect(r.rentriNumeroFirProposto).toBe(NUMERO)
+  })
+
+  it('due conferme concorrenti dello stesso FIR: una riesce, l altra 409, numero scritto una volta', async () => {
+    // Numero proprio: `rentri_numero_fir` e' unico e i test sopra ne confermano altri con NUMERO.
+    const numero = `${NUMERO}-CC`
+    const id = await firConProposta(numero)
+    const logger = { setContext: jest.fn(), info: jest.fn() } as any
+    const uc = new ConfermaLegameRENTRIUseCase(repo, logger)
+
+    const esiti = await Promise.allSettled([
+      nelTenant(() => uc.execute(id, tenantId)),
+      nelTenant(() => uc.execute(id, tenantId)),
+    ])
+    const riuscite = esiti.filter(e => e.status === 'fulfilled')
+    const fallite = esiti.filter((e): e is PromiseRejectedResult => e.status === 'rejected')
+    expect(riuscite).toHaveLength(1)
+    expect(fallite).toHaveLength(1)
+    // 409 (versione cambiata) oppure, se la seconda legge dopo il commit, nessuna proposta da confermare:
+    // in nessun caso una seconda scrittura.
+    expect(
+      fallite[0].reason instanceof FirModificatoNelFrattempoError ||
+        /NO_PENDING_RENTRI_LINK/.test(String((fallite[0].reason as Error).message))
+    ).toBe(true)
+
+    const r = await owner.fIR.findUniqueOrThrow({ where: { id } })
+    expect(r.rentriNumeroFir).toBe(numero)
+    expect(r.rentriNumeroFirProposto).toBeNull()
   })
 
   it('il rifiuto della proposta riporta il FIR a PENDING e si rilegge', async () => {

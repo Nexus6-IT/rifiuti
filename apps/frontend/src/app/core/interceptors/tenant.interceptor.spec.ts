@@ -1,9 +1,10 @@
 import { TestBed } from '@angular/core/testing'
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http'
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing'
-import { RICARICA_PAGINA, tenantInterceptor } from './tenant.interceptor'
+import { RICARICA_PAGINA, èUrlBackend, tenantInterceptor } from './tenant.interceptor'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 import { environment } from '../../../environments/environment'
+import { environment as environmentProd } from '../../../environments/environment.prod'
 
 describe('tenantInterceptor', () => {
   let http: HttpClient
@@ -43,6 +44,38 @@ describe('tenantInterceptor', () => {
     http.get(url).subscribe()
     const req = backend.expectOne(url)
     expect(req.request.headers.get('X-Tenant-ID')).toBe('tenant-cliente')
+    req.flush([])
+  })
+
+  it('parte anche verso un percorso relativo /api/v1 (build di sviluppo con apiUrl assoluto)', () => {
+    contesto.set('tenant-cliente', 'Cliente Srl')
+    http.get('/api/v1/consultant/tenants').subscribe()
+    const req = backend.expectOne('/api/v1/consultant/tenants')
+    expect(req.request.headers.get('X-Tenant-ID')).toBe('tenant-cliente')
+    req.flush([])
+  })
+
+  it('non parte verso un URL assoluto di un altra origine, nemmeno con /api/v1 nel percorso', () => {
+    contesto.set('tenant-cliente', 'Cliente Srl')
+    const esterno = 'https://altro.example/api/v1/registro'
+    http.get(esterno).subscribe()
+    const req = backend.expectOne(esterno)
+    expect(req.request.headers.has('X-Tenant-ID')).toBeFalse()
+    req.flush([])
+  })
+
+  it('non parte verso un percorso che somiglia a /api/v1 senza esserlo', () => {
+    contesto.set('tenant-cliente', 'Cliente Srl')
+    http.get('/api/v10/registro').subscribe()
+    const req = backend.expectOne('/api/v10/registro')
+    expect(req.request.headers.has('X-Tenant-ID')).toBeFalse()
+    req.flush([])
+  })
+
+  it('senza azienda selezionata non aggiunge l header', () => {
+    http.get('/api/v1/registro').subscribe()
+    const req = backend.expectOne('/api/v1/registro')
+    expect(req.request.headers.has('X-Tenant-ID')).toBeFalse()
     req.flush([])
   })
 
@@ -142,5 +175,28 @@ describe('tenantInterceptor', () => {
     expect(errore).toBeTruthy()
     expect(contesto.selectedTenantId()).toBe('tenant-cliente')
     expect(ricarica).not.toHaveBeenCalled()
+  })
+})
+
+describe('èUrlBackend', () => {
+  const sviluppo = 'http://localhost:3000/api/v1'
+  const produzione = environmentProd.apiUrl
+
+  it('in produzione (apiUrl relativo) riconosce i percorsi /api/v1 e scarta le altre origini', () => {
+    expect(èUrlBackend('/api/v1/registro', produzione)).toBeTrue()
+    expect(èUrlBackend('/api/v1', produzione)).toBeTrue()
+    expect(èUrlBackend('/api/v1?x=1', produzione)).toBeTrue()
+    expect(èUrlBackend('https://altro.example/api/v1/registro', produzione)).toBeFalse()
+    expect(èUrlBackend('//altro.example/api/v1/registro', produzione)).toBeFalse()
+    expect(èUrlBackend('/api/v10/registro', produzione)).toBeFalse()
+    expect(èUrlBackend('/assets/logo.svg', produzione)).toBeFalse()
+  })
+
+  it('in sviluppo (apiUrl assoluto) riconosce apiUrl e il percorso relativo, non altre origini', () => {
+    expect(èUrlBackend(`${sviluppo}/registro`, sviluppo)).toBeTrue()
+    expect(èUrlBackend('/api/v1/registro', sviluppo)).toBeTrue()
+    expect(èUrlBackend('http://localhost:3000/api/v1evil', sviluppo)).toBeFalse()
+    expect(èUrlBackend('http://localhost:3001/api/v1/registro', sviluppo)).toBeFalse()
+    expect(èUrlBackend('https://altro.example/api/v1/registro', sviluppo)).toBeFalse()
   })
 })

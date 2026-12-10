@@ -38,6 +38,7 @@ export type MotivoTransizione =
   | 'QUOTA_LENTO'
   | 'SONDA_WARNING'
   | 'RIENTRO_LENTO'
+  | 'RIENTRO_LENTO_SONDA'
   | 'RIPRESA'
   | 'RIENTRO_COMPLETO'
   | 'NUOVO_INDISPONIBILE'
@@ -108,7 +109,7 @@ export function valutaStatoEnte(
         return resta
       }
 
-      // LENTO: esce solo dopo un'intera finestra sotto la quota di rientro.
+      // LENTO: esce solo dopo un'intera finestra sotto la quota di rientro (traffico o sola sonda).
       if (
         finestra.totale > 0 &&
         quotaLenti < soglie.quotaRientroLento &&
@@ -116,6 +117,19 @@ export function valutaStatoEnte(
         trascorsoS >= soglie.finestraS
       ) {
         return cambia('OPERATIVO', 'RIENTRO_LENTO')
+      }
+      // Anche con la sola sonda: senza traffico delle aziende `finestra.totale` resta 0 e il ramo
+      // passivo non scatterebbe mai. Serve sonda accesa, senza Warning, con gli ok consecutivi
+      // richiesti e un'intera finestra trascorsa; se c'e' traffico, la sua quota di lenti deve
+      // essere sotto la soglia di rientro.
+      if (
+        sonde.attiva &&
+        !sonde.warning &&
+        sonde.okConsecutivi >= soglie.sondeOk &&
+        trascorsoS >= soglie.finestraS &&
+        (finestra.totale === 0 || quotaLenti < soglie.quotaRientroLento)
+      ) {
+        return cambia('OPERATIVO', 'RIENTRO_LENTO_SONDA')
       }
       return resta
     }

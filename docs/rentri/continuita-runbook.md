@@ -17,11 +17,11 @@ Due fonti, con isteresi (non si cambia stato al primo errore):
 
 Dove si vede:
 
-| Dove | Cosa |
-| --- | --- |
-| Banner sotto la barra in alto | **rosso**: `FORMULARI` o `CA_RENTRI` non disponibili (si propone la continuità). **Giallo**: lento, in ripresa, o un altro servizio giù (nessuna proposta). **Blu**: manutenzione annunciata dall'ente. **Viola**: continuità attiva. **Verde**: continuità attiva ma `FORMULARI` e `CA_RENTRI` sono tornati (si propone la chiusura). |
-| Menu Impostazioni, «Continuità RENTRI» | stato per servizio con «dal», periodi di continuità, storico delle transizioni, elenco di riallineamento |
-| `GET /rentri/stato-ente`, `GET /rentri/stato-ente/storico` | gli stessi dati in JSON |
+| Dove                                                       | Cosa                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Banner sotto la barra in alto                              | **rosso**: `FORMULARI` o `CA_RENTRI` non disponibili (si propone la continuità). **Giallo**: lento, in ripresa, o un altro servizio giù (nessuna proposta). **Blu**: manutenzione annunciata dall'ente. **Viola**: continuità attiva. **Verde**: continuità attiva ma `FORMULARI` e `CA_RENTRI` sono tornati (si propone la chiusura). |
+| Menu Impostazioni, «Continuità RENTRI»                     | stato per servizio con «dal», periodi di continuità, storico delle transizioni, elenco di riallineamento                                                                                                                                                                                                                               |
+| `GET /rentri/stato-ente`, `GET /rentri/stato-ente/storico` | gli stessi dati in JSON                                                                                                                                                                                                                                                                                                                |
 
 Gli avvisi in app (`RENTRI_ENTE_NON_DISPONIBILE`) arrivano agli ADMIN delle aziende con il modulo `rentri`, uno per transizione; un promemoria ogni 24 ore se `FORMULARI` o `CA_RENTRI` restano giù. Niente email.
 
@@ -64,12 +64,12 @@ Quando la sonda è spenta, o l'ente è giù ma il rilevamento non lo vede, un **
 
 `GET /rentri/stato-ente/storico?servizio=FORMULARI&limite=50` (anche nella pagina, sezione «Storico delle transizioni»). Una riga per transizione, dalla più recente: servizio, da → a, quando, **fonte**, motivo.
 
-| Fonte | Significato |
-| --- | --- |
-| `SONDA` | la decide la sonda (`SONDE_FALLITE`, `SONDA_WARNING`, `RIPRESA`, `RIENTRO_COMPLETO`, ...) |
-| `PASSIVO` | la decidono gli esiti reali delle aziende (`QUOTA_INDISPONIBILE`, `QUOTA_LENTO`, ...); è anche la fonte di una transizione «ricostruita» dopo un riavvio di Redis |
-| `DICHIARAZIONE` | un SUPER_ADMIN (§5), con il suo motivo |
-| `SCADENZA` | tornato a `SCONOSCIUTO` perché senza sonda attiva non c'è più nessuna evidenza di guasto da 15 minuti (`NESSUNA_EVIDENZA_RECENTE`) |
+| Fonte           | Significato                                                                                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SONDA`         | la decide la sonda (`SONDE_FALLITE`, `SONDA_WARNING`, `RIPRESA`, `RIENTRO_COMPLETO`, ...)                                                                         |
+| `PASSIVO`       | la decidono gli esiti reali delle aziende (`QUOTA_INDISPONIBILE`, `QUOTA_LENTO`, ...); è anche la fonte di una transizione «ricostruita» dopo un riavvio di Redis |
+| `DICHIARAZIONE` | un SUPER_ADMIN (§5), con il suo motivo                                                                                                                            |
+| `SCADENZA`      | tornato a `SCONOSCIUTO` perché senza sonda attiva non c'è più nessuna evidenza di guasto da 15 minuti (`NESSUNA_EVIDENZA_RECENTE`)                                |
 
 Lo storico è globale (nessun dato di aziende o utenti) ed è la prova che WasteFlow può esibire (L5): dice quando WasteFlow ha rilevato il guasto e con quale fonte, **non** che l'ente lo abbia dichiarato. Il messaggio dell'ente, se c'è, è riportato come tale («Messaggio pubblicato dall'ente sul servizio: ...»).
 
@@ -77,14 +77,14 @@ Lo storico è globale (nessun dato di aziende o utenti) ed è la prova che Waste
 
 L'ADMIN chiude la continuità quando l'ente è tornato (banner verde, o dalla pagina). Alla chiusura WasteFlow costruisce l'**elenco di riallineamento** del periodo (idempotente: rigenerarlo non crea doppioni) e manda un avviso agli ADMIN. Ogni voce ha un tipo, uno stato, una scadenza **indicativa** e un'esecuzione, **automatica** o **a gesto**.
 
-| Tipo | Esecuzione | Cosa fare |
-| --- | --- | --- |
-| `TRASMISSIONE_PERICOLOSO` | **a gesto** (L9) | FIR cartaceo con rifiuto pericoloso emesso nel periodo. Scadenza: chiusura + 5 giorni (indicativa). Finché L9 non è chiuso WasteFlow non trasmette niente: l'ADMIN decide, e se la trasmissione non è dovuta (o è assorbita dal registro) usa «Segna come non dovuta» con il motivo. |
-| `COPIA_CARTACEA` | **a gesto** | L'azienda è fra i trasportatori: caricare la scansione della copia dalla pagina delle copie cartacee. Scadenza: chiusura + 30 giorni (indicativa, L4). |
-| `NUMERO_DA_ANNULLARE` | **a gesto** | FIR cartaceo annullato in continuità: il numero vidimato va annullato presso l'ente (L7). |
-| `OPERAZIONE_SOSPESA` | **a gesto** | Non viene generata (nessun dato da cui ricavarla: i 409 non si registrano). L'elenco lo dice in una nota: le operazioni rifiutate in continuità vanno ripetute dal dettaglio del FIR. |
-| `FIR_DIGITALE_DA_VERIFICARE` | automatica | FIR digitale rimasto a metà durante il guasto (sincronizzazione in corso o fallita, transazione in attesa, nessun numero): il job cerca il formulario per numero presso l'ente e, se c'è, lo adotta. Un rifiuto definitivo lo chiude come non dovuto. |
-| `TRASMISSIONE_REGISTRO` | automatica | Annotazioni del registro rimaste «da trasmettere»: il job le fa trasmettere con il caso d'uso del registro (solo se gli invii sono accesi) e verifica che non ne restino. |
+| Tipo                         | Esecuzione       | Cosa fare                                                                                                                                                                                                                                                                            |
+| ---------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TRASMISSIONE_PERICOLOSO`    | **a gesto** (L9) | FIR cartaceo con rifiuto pericoloso emesso nel periodo. Scadenza: chiusura + 5 giorni (indicativa). Finché L9 non è chiuso WasteFlow non trasmette niente: l'ADMIN decide, e se la trasmissione non è dovuta (o è assorbita dal registro) usa «Segna come non dovuta» con il motivo. |
+| `COPIA_CARTACEA`             | **a gesto**      | L'azienda è fra i trasportatori: caricare la scansione della copia dalla pagina delle copie cartacee. Scadenza: chiusura + 30 giorni (indicativa, L4).                                                                                                                               |
+| `NUMERO_DA_ANNULLARE`        | **a gesto**      | FIR cartaceo annullato in continuità: il numero vidimato va annullato presso l'ente (L7).                                                                                                                                                                                            |
+| `OPERAZIONE_SOSPESA`         | **a gesto**      | Non viene generata (nessun dato da cui ricavarla: i 409 non si registrano). L'elenco lo dice in una nota: le operazioni rifiutate in continuità vanno ripetute dal dettaglio del FIR.                                                                                                |
+| `FIR_DIGITALE_DA_VERIFICARE` | automatica       | FIR digitale rimasto a metà durante il guasto (sincronizzazione in corso o fallita, transazione in attesa, nessun numero): il job cerca il formulario per numero presso l'ente e, se c'è, lo adotta. Un rifiuto definitivo lo chiude come non dovuto.                                |
+| `TRASMISSIONE_REGISTRO`      | automatica       | Annotazioni del registro rimaste «da trasmettere»: il job le fa trasmettere con il caso d'uso del registro (solo se gli invii sono accesi) e verifica che non ne restino.                                                                                                            |
 
 Le voci automatiche (`FIR_DIGITALE_DA_VERIFICARE`, `TRASMISSIONE_REGISTRO`) sono coperte dall'oracolo di K8b, non dall'E2E.
 
@@ -98,17 +98,17 @@ Stati: `DA_FARE`, `IN_CORSO`, `FATTA`, `FATTA_ALTROVE` (già fatta da altri perc
 
 Nessuno di questi punti blocca la fake; tutti vanno chiusi **prima** di accendere qualcosa verso l'ente reale.
 
-| | Domanda |
-| --- | --- |
-| L1 | Esiste una procedura ufficiale di malfunzionamento (comunicazione, attestazione, avviso sul portale) da cui dipende la legittimità del cartaceo? Chi la dichiara? |
-| L2 | Scorta esaurita con la vidimazione giù: quale alternativa ammette la norma? Oggi l'emissione si ferma. |
-| L3 | Un FIR digitale già in viaggio può proseguire su carta? Con quale documento e come si chiude all'ente? Oggi non viene convertito. |
-| L4 | I termini (registro, dati dei pericolosi, copia cartacea, quarta copia) decorrono dal disservizio o dal ritorno? Oggi sono dalla chiusura, configurabili e marcati «indicativi». |
-| L5 | Basta lo storico di WasteFlow come evidenza, o serve una prova dell'ente? Per quanto va conservato? |
-| L6 | Quattro copie: chi le tiene e per quanto; la scansione vale come trasmissione della copia? Conservazione dell'originale. |
-| L7 | Un numero vidimato annullato in continuità va annullato presso l'ente al ritorno o basta l'annullo locale? |
-| L8 | Il rilevamento è un aiuto, non una dichiarazione: testi di banner, PDF («emesso durante l'indisponibilità...») e contratto da validare. |
-| L9 | Come si trasmettono i dati di un FIR pericoloso cartaceo: stesso endpoint con dati compilati in locale, o assorbiti dal registro? Fino ad allora è una voce a gesto. |
+|     | Domanda                                                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L1  | Esiste una procedura ufficiale di malfunzionamento (comunicazione, attestazione, avviso sul portale) da cui dipende la legittimità del cartaceo? Chi la dichiara?                                                                                                                                            |
+| L2  | Scorta esaurita con la vidimazione giù: quale alternativa ammette la norma? Oggi l'emissione si ferma.                                                                                                                                                                                                       |
+| L3  | Un FIR digitale già in viaggio può proseguire su carta? Con quale documento e come si chiude all'ente? Oggi non viene convertito.                                                                                                                                                                            |
+| L4  | I termini (registro, dati dei pericolosi, copia cartacea, quarta copia) decorrono dal disservizio o dal ritorno? Oggi sono dalla chiusura, configurabili e marcati «indicativi».                                                                                                                             |
+| L5  | Basta lo storico di WasteFlow come evidenza, o serve una prova dell'ente? Per quanto va conservato?                                                                                                                                                                                                          |
+| L6  | Quattro copie: chi le tiene e per quanto; la scansione vale come trasmissione della copia? Conservazione dell'originale.                                                                                                                                                                                     |
+| L7  | Un numero vidimato annullato in continuità va annullato presso l'ente al ritorno o basta l'annullo locale?                                                                                                                                                                                                   |
+| L8  | Il rilevamento è un aiuto, non una dichiarazione: testi di banner, PDF («emesso durante l'indisponibilità...») e contratto da validare.                                                                                                                                                                      |
+| L9  | Come si trasmettono i dati di un FIR pericoloso cartaceo: stesso endpoint con dati compilati in locale, o assorbiti dal registro? Fino ad allora è una voce a gesto (decisione del 10/12: resta a gesto finché il legale non risponde; nessun codice da scrivere, la voce non viene trasmessa da WasteFlow). |
 
 ## 9. Cosa NON è acceso in produzione
 
@@ -125,6 +125,7 @@ Per accendere la sonda in un ambiente reale, dopo il demo e dopo i punti di §8:
 La migration `20261212100000_continuita_rentri` imposta `lock_timeout = '5s'` e aggiunge una colonna e due indici su tabelle esistenti (`firs`, `rentri_numeri_vidimati`). Se durante il deploy un'altra transazione tiene il lock oltre 5 secondi, la migration fallisce e Prisma la segna come «failed»: il backend non riparte con le migration pendenti.
 
 Cosa fare:
+
 1. Leggere l'errore nel log del job di deploy (`lock timeout` atteso).
 2. Verificare che nessuna parte della migration sia rimasta applicata (è in una sola transazione: non dovrebbe).
 3. Segnarla come annullata con `npx prisma migrate resolve --rolled-back 20261212100000_continuita_rentri` (con lo stesso utente del deploy) e rilanciare il deploy in un momento di traffico basso.
@@ -135,17 +136,17 @@ Non usare mai `migrate reset`.
 
 Lo spec è `e2e/tests/rentri/rentri-continuita.spec.ts`, nella passata 3 della CI (`tests/rentri`, un solo worker, fake RENTRI). Il rilevamento provato è quello vero: il backend del collaudo gira con la sonda accesa e gli intervalli accorciati, **solo** nel passo «Avvia il backend — passata 2» di `.gitea/workflows/ci.yml`.
 
-| Variabile (solo collaudo) | Collaudo | Default |
-| --- | --- | --- |
-| `RENTRI_SONDA_ENTE_ATTIVA` | `true` | assente (spenta) |
-| `RENTRI_ENV_TENANT_ID` | id dell'azienda di prova (letto dal database dopo il seed) | assente |
-| `RENTRI_SONDA_CRON` | `*/5 * * * * *` | ogni 2 minuti |
-| `RENTRI_VALUTAZIONE_CRON` | `*/5 * * * * *` | ogni minuto |
-| `RENTRI_RIALLINEAMENTO_CRON` | `*/10 * * * * *` | ogni 5 minuti |
-| `RENTRI_CONTINUITA_LATENZA_LENTA_MS` | `1500` | 5000 |
-| `RENTRI_CONTINUITA_RIENTRO_S` | `4` | 600 |
-| `RENTRI_CONTINUITA_FINESTRA_S` | `20` | 300 |
-| `RENTRI_RIPARTENZA_MINUTI` | `1` | 15 |
+| Variabile (solo collaudo)            | Collaudo                                                   | Default          |
+| ------------------------------------ | ---------------------------------------------------------- | ---------------- |
+| `RENTRI_SONDA_ENTE_ATTIVA`           | `true`                                                     | assente (spenta) |
+| `RENTRI_ENV_TENANT_ID`               | id dell'azienda di prova (letto dal database dopo il seed) | assente          |
+| `RENTRI_SONDA_CRON`                  | `*/5 * * * * *`                                            | ogni 2 minuti    |
+| `RENTRI_VALUTAZIONE_CRON`            | `*/5 * * * * *`                                            | ogni minuto      |
+| `RENTRI_RIALLINEAMENTO_CRON`         | `*/10 * * * * *`                                           | ogni 5 minuti    |
+| `RENTRI_CONTINUITA_LATENZA_LENTA_MS` | `1500`                                                     | 5000             |
+| `RENTRI_CONTINUITA_RIENTRO_S`        | `4`                                                        | 600              |
+| `RENTRI_CONTINUITA_FINESTRA_S`       | `20`                                                       | 300              |
+| `RENTRI_RIPARTENZA_MINUTI`           | `1`                                                        | 15               |
 
 I tre cron sono variabili nuove, validate (sei campi cron; un valore non valido ripiega sul default con un avviso) e dichiarate «solo collaudo» in `infrastruttura-prod.guard.spec.ts`: il compose di produzione non le passa.
 
@@ -153,7 +154,7 @@ Regole da rispettare scrivendo altri spec che toccano lo stato dell'ente:
 
 - **La fake gestisce un solo guasto alla volta** (`POST /__controllo/guasto`, K1): un secondo guasto sostituisce il primo. Gli spec che lo usano girano in serie e **tolgono sempre il guasto** in `afterEach` (`togliGuastoFake`), anche se falliscono. `servizio` è il prefisso della fake (`formulari`, `ca-rentri`, ...), `stato` lo status da rispondere, `ritardo_ms` il ritardo.
 - **Ogni test chiude la continuità e attende che tutti i servizi siano `OPERATIVO`** prima di finire: altrimenti i file successivi della passata (alfabeticamente dopo `rentri-continuita`) trovano rotte bloccate (409) o un banner acceso.
-- **Da `LENTO` si torna `OPERATIVO` solo con esiti reali nella finestra**, non con la sola sonda (`finestra.totale > 0` in `valutaStatoEnte`): l'e2e genera traffico con `GET /rentri/formulari` mentre attende (`attendiTuttiOperativi({ traffico: true })`). In produzione con la sonda accesa e nessuna azienda che lavora, un servizio `LENTO` potrebbe restare tale finché non arriva traffico: da rivedere prima di accendere la sonda.
+- **Da `LENTO` si torna `OPERATIVO` in due modi**: con esiti reali nella finestra sotto la quota di rientro (`RIENTRO_LENTO`, fonte passiva), oppure con la sola sonda (`RIENTRO_LENTO_SONDA`, fonte `SONDA`): sonda accesa, ultima risposta non `Warning`, almeno `RENTRI_CONTINUITA_SONDE_OK` esiti ok consecutivi, un'intera finestra trascorsa dall'ingresso in `LENTO` e, se c'è traffico, la sua quota di lenti sotto la soglia di rientro. Senza traffico e con la sonda spenta il servizio resta `LENTO` (non c'è nessun segnale per uscirne). L'e2e genera comunque traffico con `GET /rentri/formulari` mentre attende (`attendiTuttiOperativi({ traffico: true })`).
 - **La scorta**: ogni esecuzione dello spec consuma un numero vidimato. `NUMERI_IN_SCORTA` in `e2e/utils/rentri-dati.ts` (10) deve coprire lo spec, il trasbordo parziale e le ripetizioni in locale.
 - Il FIR emesso dallo spec è registrato per il teardown globale (prefisso della run sul produttore e sul destinatario).
 

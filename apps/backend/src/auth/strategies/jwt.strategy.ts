@@ -90,6 +90,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('User not found')
     }
 
+    // 1bis. Utente disabilitato (H5): il token gia' emesso non apre piu' l'API, senza aspettare la scadenza.
+    // Difesa in profondita' oltre al blocco del login su Keycloak. Il messaggio non rivela altro.
+    if (user.disabilitatoIl) {
+      throw new UnauthorizedException('Utente disabilitato')
+    }
+
     // 2. Get tenant and role (User has direct tenantId and role)
     // Un SUPER_ADMIN (amministratore di piattaforma) può non avere un tenant
     // proprio: in tal caso `tenantId` resta vuoto e il TenantContextMiddleware

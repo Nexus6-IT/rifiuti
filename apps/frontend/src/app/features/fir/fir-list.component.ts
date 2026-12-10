@@ -169,6 +169,15 @@ interface OpzioneSede {
       </div>
 
       <!-- Tabella FIR -->
+      @if (avvisoNonLeggibili(); as avviso) {
+        <p-message
+          severity="warn"
+          [text]="avviso"
+          styleClass="w-full mb-3"
+          data-testid="fir-lista-non-leggibili"
+        />
+      }
+
       <div *ngIf="!error" class="surface-card table-card">
         <div class="table-responsive">
           <p-table
@@ -1519,6 +1528,8 @@ export class FirListComponent implements OnInit {
   error = false
   saving = false
   totalRecords = 0
+  /** Formulari non leggibili segnalati dal server; sempre un intero >= 0, qualunque cosa arrivi. */
+  nonLeggibili = 0
   pageSize = 10
   currentPage = 1
 
@@ -1980,6 +1991,15 @@ export class FirListComponent implements OnInit {
     })
   }
 
+  /** Testo dell'avviso sui formulari non leggibili, o null se non c'e nulla da dire. */
+  avvisoNonLeggibili(): string | null {
+    const n = this.nonLeggibili
+    if (!(typeof n === 'number' && Number.isInteger(n) && n > 0)) return null
+    return n === 1
+      ? "1 formulario non si può mostrare: l'assistenza è stata avvisata"
+      : `${n} formulari non si possono mostrare: l'assistenza è stata avvisata`
+  }
+
   loadFIRList(event: any): void {
     this.loading = true
     this.error = false
@@ -1991,11 +2011,15 @@ export class FirListComponent implements OnInit {
       next: response => {
         this.firList = response.items
         this.totalRecords = response.total
+        const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
+        this.nonLeggibili = typeof nl === 'number' && Number.isInteger(nl) && nl > 0 ? nl : 0
         this.loading = false
       },
       error: () => {
         this.loading = false
         this.error = true
+        // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
+        this.nonLeggibili = 0
         this.messageService.add({
           severity: 'error',
           summary: 'Errore',

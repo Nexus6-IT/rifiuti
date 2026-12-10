@@ -440,7 +440,7 @@ export class ElaboraInvioSdiService {
     try {
       await nelContestoTenant(tenantId, async () => {
         const admin = await this.prisma.user.findMany({
-          where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+          where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, disabilitatoIl: null },
           select: { id: true },
         })
         if (admin.length === 0) return

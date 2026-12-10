@@ -32,6 +32,9 @@ import { AvvisiConservazioneService } from './avvisi-conservazione.service'
 import { EsclusioniConservazioneStore } from './esclusioni-conservazione.store'
 import { PreparaPacchettiService, VERIFICA_MODULO_CONSERVAZIONE } from './prepara-pacchetti.service'
 import { RiprovaPacchettoService } from './riprova-pacchetto.service'
+import { clientComeRuolo } from '../../infrastructure/database/client-come-ruolo'
+import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
+import { DestinatariAdminAziendaService } from '../notifications/destinatari-admin-azienda'
 import { EmailService } from '../../infrastructure/email/email.service'
 import { TemplateService } from '../../infrastructure/email/template.service'
 import {
@@ -44,6 +47,11 @@ const GIORNO = 24 * 3_600_000
 
 describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
+  const sistema = clientComeRuolo(
+    'wasteflow_sistema',
+    process.env.DB_SISTEMA_PASSWORD ?? 'wasteflow_sistema_dev',
+    urlProprietario
+  )
   let app: PrismaService
   let riepilogo: RiepilogoEmailConservazioneService
   let avvisi: AvvisiConservazioneService
@@ -77,6 +85,8 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
         PreparaPacchettiService,
         RiprovaPacchettoService,
         RiepilogoEmailConservazioneService,
+        DestinatariAdminAziendaService,
+        { provide: PrismaSistemaService, useValue: sistema },
         { provide: PrismaService, useValue: app },
         { provide: VERIFICA_MODULO_CONSERVAZIONE, useValue: { attivo: async () => true } },
         { provide: EmailService, useValue: { sendEmail } },
@@ -93,6 +103,7 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
     if (tenantCreati.length > 0) await cancellaAziendeDiProva(owner, tenantCreati)
     await app.onModuleDestroy()
     await owner.$disconnect()
+    await sistema.$disconnect()
   })
 
   interface Az {

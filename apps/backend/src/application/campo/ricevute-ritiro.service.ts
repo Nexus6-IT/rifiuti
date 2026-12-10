@@ -148,7 +148,7 @@ export class RicevuteRitiroService {
   }
 
   private invioPossibile(): boolean {
-    return invioEmailRicevuteAbilitato() && !this.email.modalitaSviluppo
+    return invioEmailRicevuteAbilitato() && !this.email.modalitaSviluppo && !this.email.inviiSospesi
   }
 
   async registra(

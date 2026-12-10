@@ -156,6 +156,10 @@ services:
       # Destinatario delle notifiche di richiesta accesso: senza questa (e
       # senza EMAIL_FROM) la notifica viene saltata in silenzio.
       ACCESS_REQUEST_NOTIFY_EMAIL: ${ACCESS_REQUEST_NOTIFY_EMAIL}
+      # Interruttore globale dell'invio email (H5): con `true` NESSUNA email esce
+      # (le notifiche in app restano). Default false = comportamento invariato;
+      # si sospende da /opt/rifiuti/.env + `docker compose up -d`, senza release.
+      EMAIL_INVII_SOSPESI: ${EMAIL_INVII_SOSPESI:-false}
       KEYCLOAK_URL: ${KEYCLOAK_URL:-https://auth.ignicraft.com}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-ignicraft}
       # Service account 'rifiuti-admin' (client_credentials) per il provisioning

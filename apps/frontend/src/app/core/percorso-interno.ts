@@ -31,12 +31,21 @@ function base64Url(testo: string): string {
 }
 
 /**
- * URL che avvia il login. Il ritorno viaggia nel RelayState SAML («ritorno.<base64url>»): il
- * backend lo rivalida e lo rimette nel fragment del callback, mai come query non verificata.
+ * URL che avvia il login. Il RelayState SAML porta sempre il nonce del browser: `ufficio.<nonce>`
+ * oppure, con una pagina di ritorno, `ritorno.<base64url>.<nonce>`. Il backend rivalida il
+ * percorso e rimette percorso e nonce nel fragment del callback, mai come query non verificata.
  */
-export function urlAvvioLogin(apiUrl: string, provider: string, returnUrl?: string | null): string {
+export function urlAvvioLogin(
+  apiUrl: string,
+  provider: string,
+  nonce: string,
+  returnUrl?: string | null
+): string {
   const params = new URLSearchParams({ provider })
   const percorso = percorsoInterno(returnUrl)
-  if (percorso) params.set('RelayState', `ritorno.${base64Url(percorso)}`)
+  params.set(
+    'RelayState',
+    percorso ? `ritorno.${base64Url(percorso)}.${nonce}` : `ufficio.${nonce}`
+  )
   return `${apiUrl}/auth/spid/login?${params}`
 }

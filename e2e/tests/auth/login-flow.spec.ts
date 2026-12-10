@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { LoginPage } from '../../pages/login.page'
 import { KeycloakLoginPage } from '../../pages/keycloak-login.page'
 import { DashboardPage } from '../../pages/dashboard.page'
@@ -59,16 +59,58 @@ test.describe('Login SPID/Keycloak', () => {
     await expect.poll(() => richiesta).not.toBeNull()
 
     const relayState = richiesta!.searchParams.get('RelayState') ?? ''
-    expect(relayState.startsWith('ritorno.')).toBe(true)
-    expect(Buffer.from(relayState.slice('ritorno.'.length), 'base64url').toString('utf8')).toBe(
-      '/fir'
-    )
+    // «ritorno.<base64url>.<nonce>»: il nonce e' lo stesso salvato nel sessionStorage del browser.
+    const [prefisso, percorso, nonce] = relayState.split('.')
+    expect(prefisso).toBe('ritorno')
+    expect(Buffer.from(percorso, 'base64url').toString('utf8')).toBe('/fir')
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(await page.evaluate(() => sessionStorage.getItem('loginNonce'))).toBe(nonce)
+  })
+
+  // Il nonce che il browser salva prima di partire per il login (vedi `core/nonce-login.ts`).
+  const NONCE = 'AbC_def-1234567890xyz'
+  const salvaNonce = async (page: Page, nonce: string) => {
+    await page.goto('/login')
+    await page.evaluate(n => sessionStorage.setItem('loginNonce', n), nonce)
+  }
+
+  // Login CSRF: un callback con token ma senza il nonce di questo browser non apre alcuna sessione.
+  // Non richiede credenziali (i token sono finti: non si arriva mai a usarli).
+  test('callback con token ma senza nonce: torna a /login e non salva alcun token', async ({
+    page,
+  }) => {
+    await salvaNonce(page, NONCE)
+    const fragment = new URLSearchParams({ accessToken: 'a.b.c', refreshToken: 'd.e.f' })
+    await page.goto(`/auth/callback#${fragment}`)
+    await page.waitForURL(/\/login/)
+    expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull()
+    expect(await page.evaluate(() => localStorage.getItem('refreshToken'))).toBeNull()
+  })
+
+  test('callback con nonce diverso da quello salvato: torna a /login e non salva alcun token', async ({
+    page,
+  }) => {
+    await salvaNonce(page, NONCE)
+    const fragment = new URLSearchParams({
+      accessToken: 'a.b.c',
+      refreshToken: 'd.e.f',
+      nonce: 'AltroNonce0123456789x',
+    })
+    await page.goto(`/auth/callback#${fragment}`)
+    await page.waitForURL(/\/login/)
+    expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull()
   })
 
   // Meta' 2: il callback porta alla pagina richiesta, ma solo se e' un percorso interno.
   test('callback con returnUrl interno atterra sulla rotta richiesta', async ({ page }) => {
     const { accessToken, refreshToken } = await devLoginTokens(getDevLoginSeedEmail('admin')!)
-    const fragment = new URLSearchParams({ accessToken, refreshToken, returnUrl: '/fir' })
+    const fragment = new URLSearchParams({
+      accessToken,
+      refreshToken,
+      nonce: NONCE,
+      returnUrl: '/fir',
+    })
+    await salvaNonce(page, NONCE)
     await page.goto(`/auth/callback#${fragment}`)
     // Per pathname: l'URL del callback contiene «/fir» anche nel fragment (returnUrl).
     await page.waitForURL(url => url.pathname === '/fir', { timeout: 30_000 })
@@ -81,8 +123,10 @@ test.describe('Login SPID/Keycloak', () => {
     const fragment = new URLSearchParams({
       accessToken,
       refreshToken,
+      nonce: NONCE,
       returnUrl: '//evil.example/x',
     })
+    await salvaNonce(page, NONCE)
     await page.goto(`/auth/callback#${fragment}`)
     await page.waitForURL(url => url.pathname === '/dashboard', { timeout: 30_000 })
     expect(page.url()).not.toContain('evil.example')

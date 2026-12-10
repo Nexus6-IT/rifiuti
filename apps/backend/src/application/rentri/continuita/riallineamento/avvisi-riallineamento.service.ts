@@ -31,7 +31,7 @@ const ETICHETTA: Readonly<Record<RiallineamentoTipo, string>> = {
 }
 
 /**
- * Avvisi in app agli ADMIN per il riallineamento (tipo `RENTRI_CONTINUITA_RIALLINEAMENTO`):
+ * Avvisi in app agli ADMIN e SUPER_ADMIN attivi per il riallineamento (tipo `RENTRI_CONTINUITA_RIALLINEAMENTO`):
  * - alla nascita dell'elenco di un periodo (una volta per utente e periodo);
  * - a 2 giorni dalla scadenza di una voce aperta (una volta per utente e voce, anche se poi la scadenza passa).
  * I termini sono sempre detti «indicativi» (§7 L4). Idempotente: ripetere una chiamata non duplica nulla.
@@ -53,7 +53,7 @@ export class AvvisiRiallineamentoService {
     if (totaleVoci <= 0) return 0
     return this.unGiroAlloraPerAzienda(tenantId, async tx => {
       const admin = await tx.user.findMany({
-        where: { tenantId, role: 'ADMIN' },
+        where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, disabilitatoIl: null },
         select: { id: true },
       })
       if (admin.length === 0) return 0
@@ -160,7 +160,7 @@ export class AvvisiRiallineamentoService {
   ): Promise<number> {
     return this.unGiroAlloraPerAzienda(tenantId, async tx => {
       const admin = await tx.user.findMany({
-        where: { tenantId, role: 'ADMIN' },
+        where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, disabilitatoIl: null },
         select: { id: true },
       })
       if (admin.length === 0) return 0

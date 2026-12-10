@@ -30,6 +30,7 @@ import { KeycloakUserAdapter } from '../../infrastructure/keycloak/keycloak-user
 import { LoggerService } from '../../core/logger/logger.service'
 import { FiscalCode } from '../../domain/shared/fiscal-code.vo'
 import { CreateUserDto } from '../../api/admin/dto/create-user.dto'
+import { RedisService } from '../../auth/services/redis.service'
 import { CredenzialiFirmaPersonaService } from '../rentri/credenziali-firma-persona.service'
 import { SubscriptionEnforcementService } from './../../application/billing/subscription-enforcement.service'
 
@@ -51,7 +52,8 @@ export class UserAdminService {
     private readonly keycloak: KeycloakUserAdapter,
     private readonly logger: LoggerService,
     private readonly enforcement: SubscriptionEnforcementService,
-    private readonly credenzialiFirma: CredenzialiFirmaPersonaService
+    private readonly credenzialiFirma: CredenzialiFirmaPersonaService,
+    private readonly redis: RedisService
   ) {
     this.logger.setContext('UserAdminService')
   }
@@ -236,38 +238,35 @@ export class UserAdminService {
   }
 
   /**
-   * Abilita/disabilita un utente. Per ora la disabilitazione viene propagata a
-   * Keycloak (blocca il login). Verifica lo scoping tenant.
+   * Abilita/disabilita un utente: Keycloak (blocca o consente il login) e `users.disabilitato_il`
+   * (il DB sa chi e' disabilitato: destinatari delle email e avvisi, rifiuto dei token). Verifica lo scoping tenant.
+   * Ordine: Keycloak prima, DB dopo; se il DB fallisce si rilancia e ripetere l'operazione e' idempotente.
    */
   async setEnabled(currentUser: CurrentUser, userId: string, enabled: boolean): Promise<User> {
     const user = await this.findScopedUser(currentUser, userId)
 
-    if (!enabled) {
-      await this.keycloak.disableUser(user.keycloakId)
-      // D5 (C1): l'utente disabilitato esce dal perimetro; la sua credenziale CA-RENTRI personale
-      // ATTIVA viene revocata in una transazione, con audit `_REVOCATA_AUTOMATICA`. Idempotente.
+    if (enabled) {
+      await this.keycloak.enableUser(user.keycloakId)
       try {
-        await this.inAziendaDi(
+        return await this.inAziendaDi(
           currentUser,
           user.tenantId,
           async () =>
             await this.prisma.$transaction(async tx => {
-              await this.credenzialiFirma.revocaPerUtente(
-                tx,
-                user.tenantId,
-                user.id,
-                'utente disabilitato',
-                currentUser.id
-              )
+              const aggiornato = await tx.user.update({
+                where: { id: user.id },
+                data: { disabilitatoIl: null },
+              })
+              await this.registraStato(tx, currentUser, user, 'UTENTE_RIABILITATO', 'riabilitato')
+              return aggiornato
             })
         )
       } catch (error: unknown) {
-        // Incoerenza: l'utente e' gia' disabilitato su Keycloak ma la sua credenziale personale e' ancora attiva.
-        // Solo gli id nel log; si rilancia, e ripetere la disabilitazione completa la revoca (e' idempotente).
+        // Incoerenza fail-closed: abilitato su Keycloak, ma `disabilitato_il` ancora valorizzato, quindi
+        // l'app continua a rifiutarlo. Solo gli id nel log; ripetere la riabilitazione e' idempotente.
         this.logger.error(
-          'Utente disabilitato su Keycloak ma revoca della credenziale RENTRI personale fallita: ripetere la disabilitazione',
-          // Solo nome e codice dell'errore: il messaggio di un errore Prisma puo' contenere valori della query.
-          Object.assign(new Error('revoca fallita'), {
+          'Utente riabilitato su Keycloak ma aggiornamento del DB fallito: ripetere la riabilitazione',
+          Object.assign(new Error('riabilitazione fallita'), {
             name: error instanceof Error ? error.name : 'Errore',
             code: (error as { code?: unknown } | null)?.code,
           }),
@@ -276,11 +275,85 @@ export class UserAdminService {
         throw error
       }
     }
-    // NB: la riabilitazione su Keycloak richiederebbe un updateUser con
-    // { enabled: true }; non esposto dall'adapter al momento, lasciato come
-    // follow-up (vedi report).
 
-    return user
+    await this.keycloak.disableUser(user.keycloakId)
+    // D5 (C1): l'utente disabilitato esce dal perimetro; la sua credenziale CA-RENTRI personale
+    // ATTIVA viene revocata in una transazione, con audit `_REVOCATA_AUTOMATICA`. Idempotente.
+    let disabilitato: User
+    try {
+      disabilitato = await this.inAziendaDi(
+        currentUser,
+        user.tenantId,
+        async () =>
+          await this.prisma.$transaction(async tx => {
+            await this.credenzialiFirma.revocaPerUtente(
+              tx,
+              user.tenantId,
+              user.id,
+              'utente disabilitato',
+              currentUser.id
+            )
+            const aggiornato = await tx.user.update({
+              where: { id: user.id },
+              data: { disabilitatoIl: new Date() },
+            })
+            await this.registraStato(tx, currentUser, user, 'UTENTE_DISABILITATO', 'disabilitato')
+            return aggiornato
+          })
+      )
+    } catch (error: unknown) {
+      // Incoerenza: l'utente e' gia' disabilitato su Keycloak ma la sua credenziale personale e' ancora attiva
+      // (o `disabilitato_il` non e' stato scritto). Solo gli id nel log; si rilancia, e ripetere la disabilitazione
+      // completa tutto (e' idempotente).
+      this.logger.error(
+        'Utente disabilitato su Keycloak ma revoca della credenziale RENTRI personale fallita: ripetere la disabilitazione',
+        // Solo nome e codice dell'errore: il messaggio di un errore Prisma puo' contenere valori della query.
+        Object.assign(new Error('revoca fallita'), {
+          name: error instanceof Error ? error.name : 'Errore',
+          code: (error as { code?: unknown } | null)?.code,
+        }),
+        { userId: user.id, tenantId: user.tenantId, keycloakId: user.keycloakId }
+      )
+      throw error
+    }
+
+    // Dopo il commit: le sessioni gia' emesse non devono sopravvivere. Si revocano TUTTI i refresh token (cosi'
+    // una riabilitazione non fa rinascere quelli vecchi, ne' quelli di un telefono perso) e si sposta in avanti
+    // l'epoca di sessione, che toglie validita' anche agli access token ancora vivi. Se Redis fallisce si logga
+    // con i soli id e si rilancia: ripetere la disabilitazione e' idempotente.
+    try {
+      await this.redis.revokeAllRefreshTokens(user.id)
+      await this.redis.impostaEpocaSessione(user.id)
+    } catch (error: unknown) {
+      this.logger.error(
+        'Utente disabilitato ma revoca delle sessioni fallita: ripetere la disabilitazione',
+        Object.assign(new Error('revoca sessioni fallita'), {
+          name: error instanceof Error ? error.name : 'Errore',
+        }),
+        { userId: user.id, tenantId: user.tenantId }
+      )
+      throw error
+    }
+    return disabilitato
+  }
+
+  /** Audit del cambio di stato: solo gli id, nessun dato personale. */
+  private async registraStato(
+    tx: Pick<PrismaService, 'activityLog'>,
+    currentUser: CurrentUser,
+    user: User,
+    azione: 'UTENTE_DISABILITATO' | 'UTENTE_RIABILITATO',
+    verbo: string
+  ): Promise<void> {
+    await tx.activityLog.create({
+      data: {
+        tenantId: user.tenantId,
+        userId: currentUser.id,
+        action: azione,
+        description: `Utente ${verbo} dall'amministrazione`,
+        metadata: { utenteId: user.id },
+      },
+    })
   }
 
   /**

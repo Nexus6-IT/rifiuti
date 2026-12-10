@@ -69,7 +69,9 @@ export const STORICO_LIMITE_DEFAULT = 50
 export const STORICO_LIMITE_MAX = 200
 
 export function fonteVista(e: EventoStatoEnte): FonteVista {
-  return e.riepilogo.motivo === 'NESSUNA_EVIDENZA_RECENTE' ? 'SCADENZA' : e.fonte
+  return e.fonte === 'PASSIVO' && e.riepilogo.motivo === 'NESSUNA_EVIDENZA_RECENTE'
+    ? 'SCADENZA'
+    : e.fonte
 }
 
 export interface StatoServizioVista {
@@ -387,6 +389,7 @@ export class StatoEnteRentriService {
     switch (r.motivo) {
       case 'SONDE_FALLITE':
       case 'SONDA_WARNING':
+      case 'RIENTRO_LENTO_SONDA':
         return 'SONDA'
       case 'RIPRESA':
         return sonde.attiva &&
@@ -507,11 +510,17 @@ export class StatoEnteRentriService {
   async leggi(): Promise<StatoEnteVista> {
     const ora = this.orologio()
     const propongono = new Set<ServizioRentri>(serviziCheProponganoContinuita())
+    // Una sola query per tutti i servizi; se fallisce si legge senza `fonte`, come prima per servizio.
+    const ultimi = await this.eventi.ultimiPerServizio().catch((e: unknown) => {
+      // Senza gli ultimi eventi la vista resta valida: manca solo la fonte di ogni servizio.
+      this.logger.warn(`Ultimi eventi dello stato dell'ente non leggibili: ${String(e)}`)
+      return new Map<ServizioRentri, EventoStatoEnte>()
+    })
     const servizi = await Promise.all(
       SERVIZI_RENTRI.map(async (servizio): Promise<StatoServizioVista> => {
         const stato = await this.disponibilita.leggiStato(servizio)
         const sonda = await this.redis.leggiSonda(servizio).catch(() => ({ ...SONDA_VUOTA }))
-        const ultimo = await this.eventi.ultimoPerServizio(servizio).catch(() => null)
+        const ultimo = ultimi.get(servizio) ?? null
         return {
           servizio,
           stato: stato.stato,

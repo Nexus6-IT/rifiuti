@@ -365,9 +365,15 @@ describe('correggi-riferimenti-parti - Postgres reale', () => {
 
   describe('argomenti', () => {
     it('senza argomenti e in sola verifica', () => {
-      expect(leggiArgomenti([])).toEqual({ applica: false, rapporto: null, backup: null })
+      expect(leggiArgomenti([])).toEqual({
+        applica: false,
+        riepilogo: false,
+        rapporto: null,
+        backup: null,
+      })
       expect(leggiArgomenti(['--verifica'])).toEqual({
         applica: false,
+        riepilogo: false,
         rapporto: null,
         backup: null,
       })
@@ -375,6 +381,7 @@ describe('correggi-riferimenti-parti - Postgres reale', () => {
     it('--applica e esplicito, il rapporto e opzionale', () => {
       expect(leggiArgomenti(['--applica', '--backup=/b.csv', '--rapporto=/tmp/r.json'])).toEqual({
         applica: true,
+        riepilogo: false,
         rapporto: '/tmp/r.json',
         backup: '/b.csv',
       })

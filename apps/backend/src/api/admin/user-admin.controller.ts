@@ -142,6 +142,8 @@ export class UserAdminController {
     email: string
     role: UserRole
     companyLimit: number
+    /** NULL = abilitato (H5). Opzionale: le risposte costruite altrove non lo portano. */
+    disabilitatoIl?: Date | null
     createdAt: Date
     updatedAt: Date
   }) {
@@ -156,6 +158,7 @@ export class UserAdminController {
       email: user.email,
       role: user.role,
       companyLimit: user.companyLimit,
+      enabled: !user.disabilitatoIl,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     }

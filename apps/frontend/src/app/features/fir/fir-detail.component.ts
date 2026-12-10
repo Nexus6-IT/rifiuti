@@ -40,6 +40,7 @@ import {
 import { RENTRISyncBadgeComponent } from './components/rentri-sync-badge/rentri-sync-badge.component'
 import { RENTRISyncLogsComponent } from './components/rentri-sync-logs/rentri-sync-logs.component'
 import { etichettaIdentificativiCompleta } from '../registry/identificativo-fiscale'
+import { statoPrecompila } from '../registry/precompila-anagrafica'
 import { RENTRISyncService } from './services/rentri-sync.service'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { AuthService } from '../../core/services/auth.service'
@@ -2378,6 +2379,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
             <p>Nessuna ditta in anagrafica corrisponde a questa parte.</p>
             <a
               [routerLink]="percorsoAnagrafica(ruoloCollega)"
+              [state]="statoCensisci(ruoloCollega)"
               data-testid="fir-detail-collega-censisci"
             >
               Censisci la ditta in anagrafica
@@ -3404,6 +3406,22 @@ export class FirDetailComponent implements OnInit {
       : ruolo === 'TRASPORTATORE'
         ? '/trasportatori'
         : '/destinatari'
+  }
+
+  /**
+   * Stato del router per «Censisci»: i dati della parte del FIR precompilano il dialog della lista
+   * (nello stato, mai in query: nessun codice fiscale nell'URL). Vedi `precompila-anagrafica.ts`.
+   */
+  statoCensisci(ruolo: RuoloParteFir): ReturnType<typeof statoPrecompila> | undefined {
+    const fir = this.fir()
+    if (!fir) return undefined
+    const parte =
+      ruolo === 'PRODUTTORE'
+        ? fir.produttore
+        : ruolo === 'TRASPORTATORE'
+          ? fir.trasportatore
+          : fir.destinatario
+    return statoPrecompila(parte, fir.id)
   }
 
   identificativiCandidata(c: CandidatoParteFir): string {

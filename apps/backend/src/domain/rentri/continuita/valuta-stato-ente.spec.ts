@@ -191,6 +191,66 @@ describe('valutaStatoEnte: non-transizioni', () => {
     resta(val(prec('LENTO', minFa(2)), f({ totale: 20, ok: 20 })), 'LENTO')
   })
 
+  it('LENTO -> OPERATIVO con la sola sonda: sonde ok, nessun traffico, finestra trascorsa', () => {
+    const r = val(
+      prec('LENTO', minFa(6)),
+      finestraVuota,
+      sonda({ okConsecutivi: SOGLIE_DEFAULT.sondeOk })
+    )
+    expect(r.stato).toBe('OPERATIVO')
+    expect(r.cambiato).toBe(true)
+    expect(r.motivo).toBe('RIENTRO_LENTO_SONDA')
+  })
+
+  it('LENTO resta LENTO con la sola sonda se la sonda dice ancora Warning', () => {
+    resta(
+      val(
+        prec('LENTO', minFa(6)),
+        finestraVuota,
+        sonda({ okConsecutivi: SOGLIE_DEFAULT.sondeOk, warning: true })
+      ),
+      'LENTO'
+    )
+  })
+
+  it('LENTO resta LENTO con la sola sonda se non e passata una finestra intera', () => {
+    resta(
+      val(prec('LENTO', minFa(2)), finestraVuota, sonda({ okConsecutivi: SOGLIE_DEFAULT.sondeOk })),
+      'LENTO'
+    )
+  })
+
+  it('LENTO resta LENTO con la sonda con meno ok consecutivi del necessario', () => {
+    resta(
+      val(
+        prec('LENTO', minFa(6)),
+        finestraVuota,
+        sonda({ okConsecutivi: SOGLIE_DEFAULT.sondeOk - 1 })
+      ),
+      'LENTO'
+    )
+  })
+
+  it('LENTO resta LENTO se la sonda e spenta e non c e traffico (comportamento attuale)', () => {
+    resta(val(prec('LENTO', minFa(6)), finestraVuota, nessunaSonda), 'LENTO')
+  })
+
+  it('LENTO resta LENTO con traffico lento al 30% anche con sonde ok', () => {
+    resta(
+      val(
+        prec('LENTO', minFa(6)),
+        f({ totale: 10, ok: 7, lenti: 3 }),
+        sonda({ okConsecutivi: SOGLIE_DEFAULT.sondeOk })
+      ),
+      'LENTO'
+    )
+  })
+
+  it('LENTO -> OPERATIVO per traffico sotto la quota, motivo passivo invariato', () => {
+    const r = val(prec('LENTO', minFa(6)), f({ totale: 20, ok: 19, lenti: 1 }))
+    expect(r.motivo).toBe('RIENTRO_LENTO')
+  })
+
   it('LENTO resta LENTO finche la sonda dice Warning', () => {
     resta(
       val(prec('LENTO', minFa(10)), f({ totale: 20, ok: 20 }), sonda({ warning: true })),

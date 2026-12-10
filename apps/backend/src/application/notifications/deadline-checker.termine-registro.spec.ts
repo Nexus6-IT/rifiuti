@@ -107,7 +107,7 @@ describe('checkTermineTrasmissioneRegistro', () => {
     await service.checkTermineTrasmissioneRegistro()
     expect(prisma.user.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { tenantId: 't1', role: { in: ['ADMIN', 'OPERATOR'] } },
+        where: { tenantId: 't1', role: { in: ['ADMIN', 'OPERATOR'] }, disabilitatoIl: null },
       })
     )
   })

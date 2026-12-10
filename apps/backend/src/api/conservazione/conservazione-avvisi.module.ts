@@ -7,6 +7,7 @@ import {
   RiepilogoGiornalieroStoreProvider,
 } from '../../application/conservazione/riepilogo-email-conservazione.service'
 import { EsclusioniConservazioneStore } from '../../application/conservazione/esclusioni-conservazione.store'
+import { DestinatariAdminAziendaService } from '../../application/notifications/destinatari-admin-azienda'
 import { NotificationsModule } from '../../application/notifications/notifications.module'
 import { AuthModule } from '../../auth/auth.module'
 import { PrismaModule } from '../../infrastructure/database/prisma.module'
@@ -40,6 +41,7 @@ import { ConservazioneConfigurazioneModule } from './conservazione-configurazion
     // Riepilogo email giornaliero (G1): una email per azienda e giorno, chiave su Redis condivisa fra istanze.
     RedisConfig,
     TemplateService,
+    DestinatariAdminAziendaService,
     RiepilogoEmailConservazioneService,
     { provide: RIEPILOGO_CONSERVAZIONE_STORE, useClass: RiepilogoGiornalieroStoreProvider },
   ],

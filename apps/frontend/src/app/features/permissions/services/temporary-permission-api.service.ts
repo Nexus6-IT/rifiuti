@@ -31,7 +31,7 @@ export interface PermissionGrant {
   providedIn: 'root',
 })
 export class TemporaryPermissionApiService {
-  private readonly baseUrl = `${environment.apiUrl}/api/v1/permissions`
+  private readonly baseUrl = `${environment.apiUrl}/permissions`
 
   constructor(private http: HttpClient) {}
 

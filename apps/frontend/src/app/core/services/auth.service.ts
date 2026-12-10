@@ -14,7 +14,7 @@ import {
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { PushUfficioService } from './push-ufficio.service'
-import { urlAvvioLogin } from '../percorso-interno'
+import { urlAvvioLoginConNonce } from '../nonce-login'
 
 export interface User {
   id: string
@@ -166,24 +166,11 @@ export class AuthService {
   }
 
   loginWithSPID(returnUrl?: string): void {
-    window.location.href = urlAvvioLogin(this.apiUrl, 'spid', returnUrl)
+    window.location.href = urlAvvioLoginConNonce(this.apiUrl, 'spid', returnUrl)
   }
 
   loginWithCIE(returnUrl?: string): void {
-    window.location.href = urlAvvioLogin(this.apiUrl, 'cie', returnUrl)
-  }
-
-  handleCallback(samlResponse: string): Observable<AuthResponse> {
-    return this.http
-      .post<AuthResponse>(`${this.apiUrl}/auth/callback`, { SAMLResponse: samlResponse })
-      .pipe(
-        tap(response => {
-          localStorage.setItem('accessToken', response.accessToken)
-          localStorage.setItem('refreshToken', response.refreshToken)
-          this.currentUser.set(response.user)
-          this.isAuthenticated.set(true)
-        })
-      )
+    window.location.href = urlAvvioLoginConNonce(this.apiUrl, 'cie', returnUrl)
   }
 
   logout(): Observable<void> {
@@ -241,10 +228,6 @@ export class AuthService {
   getSession(): Observable<{ user: User }> {
     // Il backend espone /auth/profile (ritorna l'utente "grezzo"); lo avvolgo in { user }.
     return this.http.get<User>(`${this.apiUrl}/auth/profile`).pipe(map(u => ({ user: u })))
-  }
-
-  getSpidStatus(): Observable<any> {
-    return this.http.get(`${this.apiUrl}/auth/spid-status`)
   }
 
   getAccessToken(): string | null {

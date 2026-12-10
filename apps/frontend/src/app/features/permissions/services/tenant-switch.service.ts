@@ -4,6 +4,7 @@ import { Router } from '@angular/router'
 import { Observable, tap, catchError, throwError } from 'rxjs'
 import { PermissionStore } from '../../../core/state/permission.store'
 import { RoleStore } from '../../../core/state/role.store'
+import { environment } from '../../../../environments/environment'
 
 /**
  * TenantSwitchService
@@ -81,7 +82,7 @@ export class TenantSwitchService {
     }
 
     return this.http
-      .post<any>('/api/v1/consultant/switch-tenant', {
+      .post<any>(`${environment.apiUrl}/consultant/switch-tenant`, {
         targetTenantId,
       })
       .pipe(

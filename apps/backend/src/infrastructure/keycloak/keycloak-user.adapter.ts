@@ -443,6 +443,60 @@ export class KeycloakUserAdapter {
   }
 
   /**
+   * Stato di abilitazione su Keycloak: `true`/`false`, oppure `null` se l'utente non esiste piu' (404).
+   * Sola lettura; serve all'allineamento di `users.disabilitato_il` (CLI `allinea-utenti-disabilitati`).
+   */
+  async isUserEnabled(keycloakUserId: string): Promise<boolean | null> {
+    const token = await this.getAccessToken()
+    try {
+      const risposta = await firstValueFrom(
+        this.httpService.get<{ enabled?: boolean }>(
+          `${this.keycloakUrl}/admin/realms/${this.realm}/users/${keycloakUserId}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        )
+      )
+      return risposta.data.enabled === false ? false : true
+    } catch (error: any) {
+      if (error?.response?.status === 404) return null
+      // Solo l'id nel log: la risposta di Keycloak contiene dati personali.
+      this.logger.error('Failed to read user state from Keycloak', error, { keycloakUserId })
+      throw error
+    }
+  }
+
+  /**
+   * Re-enable user in Keycloak (inverso di `disableUser`).
+   */
+  async enableUser(keycloakUserId: string): Promise<void> {
+    this.logger.info('Enabling user in Keycloak', { keycloakUserId })
+
+    try {
+      const token = await this.getAccessToken()
+
+      await firstValueFrom(
+        this.httpService.put(
+          `${this.keycloakUrl}/admin/realms/${this.realm}/users/${keycloakUserId}`,
+          { enabled: true },
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+          }
+        )
+      )
+
+      this.logger.info('User enabled in Keycloak', { keycloakUserId })
+    } catch (error: any) {
+      this.logger.error('Failed to enable user in Keycloak', error, {
+        keycloakUserId,
+      })
+
+      throw error
+    }
+  }
+
+  /**
    * Disable user in Keycloak
    */
   async disableUser(keycloakUserId: string): Promise<void> {

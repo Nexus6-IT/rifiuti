@@ -184,6 +184,13 @@ export class AuthController {
       throw new UnauthorizedException('User not found')
     }
 
+    // Utente disabilitato (H5): niente nuovo access token e il refresh token si butta, cosi' il frontend
+    // fa il logout invece di riprovare e una riabilitazione non lo fa rivivere.
+    if (user.disabilitatoIl) {
+      await this.redisService.revokeRefreshToken(payload.sub, dto.refreshToken)
+      throw new UnauthorizedException('Utente disabilitato')
+    }
+
     const role = user.role || 'VIEWER'
 
     // Refresh lungo del canale campo: vale solo finche' l'utente (letto dal DB, non dal token) e'
