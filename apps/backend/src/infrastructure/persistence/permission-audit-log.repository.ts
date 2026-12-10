@@ -1,7 +1,15 @@
 import { Injectable } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { PrismaService } from './prisma.service'
 import { PermissionAuditLog } from '../../domain/identity-access/permission-audit-log.entity'
 import { PermissionAuditLogRepository } from '../../domain/identity-access/permission-audit-log.repository.interface'
+
+/** Hash del «primo anello»: la catena di un'azienda parte da '0' (valido anche `null`, dati storici). */
+export const GENESI_HASH = '0'
+
+/** Ordine di catena deterministico: timestamp, poi created_at e id come spareggio. */
+const ORDINE_CATENA_DESC = [{ timestamp: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] as const
+const ORDINE_CATENA_ASC = [{ timestamp: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] as const
 
 /**
  * PermissionAuditLogRepository Implementation (Prisma)
@@ -21,6 +29,65 @@ import { PermissionAuditLogRepository } from '../../domain/identity-access/permi
 @Injectable()
 export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Accoda una riga alla catena hash dell'azienda in modo seriale.
+   *
+   * In UNA transaction: lock advisory per azienda (`pg_advisory_xact_lock`, rilasciato a
+   * COMMIT/ROLLBACK), lettura dell'ultimo anello, costruzione della riga con l'hash precedente e
+   * un `timestamp` preso DOPO il lock, inserimento. Senza il lock due worker leggerebbero la stessa
+   * coda e la catena biforcherebbe. Il timestamp e' strettamente crescente (almeno +1 ms
+   * sull'ultimo anello) cosi' l'ordine cronologico coincide sempre con l'ordine di catena, anche
+   * con orologi di istanze diverse leggermente sfasati.
+   *
+   * @param costruisci riceve l'hash dell'ultimo anello (`GENESI_HASH` per il primo) e il
+   *   timestamp da usare; deve restituire la riga con quei valori.
+   * @param contextAttributes dati accessori NON coperti dall'hash (es. istante di accodamento).
+   */
+  async accodaInCatena(
+    tenantId: string,
+    costruisci: (previousHash: string, timestamp: Date) => PermissionAuditLog,
+    contextAttributes?: Record<string, unknown>
+  ): Promise<PermissionAuditLog> {
+    return this.prisma.$transaction(async tx => {
+      // Il tenant e' un parametro della query: mai concatenato nell'SQL.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'audit:' + tenantId}))`
+
+      const ultimo = await tx.permissionAuditLog.findFirst({
+        where: { tenantId },
+        orderBy: [...ORDINE_CATENA_DESC],
+        select: { currentHash: true, timestamp: true },
+      })
+
+      const adesso = new Date()
+      const timestamp =
+        ultimo && ultimo.timestamp.getTime() >= adesso.getTime()
+          ? new Date(ultimo.timestamp.getTime() + 1)
+          : adesso
+      const log = costruisci(ultimo?.currentHash ?? GENESI_HASH, timestamp)
+      const data = log.toPersistence()
+
+      await tx.permissionAuditLog.create({
+        data: {
+          id: data.id,
+          tenantId: data.tenantId,
+          userId: data.userId,
+          spidFiscalCode: data.spidFiscalCode,
+          actionAttempted: data.actionAttempted,
+          resourceType: data.resourceType,
+          resourceId: data.resourceId,
+          decision: data.decision,
+          evaluatedPolicies: data.evaluatedPolicies,
+          contextAttributes: contextAttributes as Prisma.InputJsonValue | undefined,
+          timestamp: data.timestamp,
+          sessionId: data.sessionId,
+          previousEntryHash: data.previousHash,
+          currentHash: data.hash,
+        },
+      })
+      return log
+    })
+  }
 
   async save(log: PermissionAuditLog): Promise<void> {
     const data = log.toPersistence()
@@ -45,36 +112,10 @@ export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRep
     })
   }
 
-  async saveBatch(logs: PermissionAuditLog[]): Promise<void> {
-    const data = logs.map(log => {
-      const persistence = log.toPersistence()
-      return {
-        id: persistence.id,
-        tenantId: persistence.tenantId,
-        userId: persistence.userId,
-        spidFiscalCode: persistence.spidFiscalCode,
-        actionAttempted: persistence.actionAttempted,
-        resourceType: persistence.resourceType,
-        resourceId: persistence.resourceId,
-        decision: persistence.decision,
-        evaluatedPolicies: persistence.evaluatedPolicies,
-        contextAttributes: persistence.contextAttributes,
-        timestamp: persistence.timestamp,
-        sessionId: persistence.sessionId,
-        previousEntryHash: persistence.previousHash,
-        currentHash: persistence.hash,
-      }
-    })
-
-    await this.prisma.permissionAuditLog.createMany({
-      data,
-    })
-  }
-
   async getLatestLog(tenantId: string): Promise<PermissionAuditLog | null> {
     const result = await this.prisma.permissionAuditLog.findFirst({
       where: { tenantId },
-      orderBy: { timestamp: 'desc' },
+      orderBy: [...ORDINE_CATENA_DESC],
     })
 
     if (!result) return null
@@ -432,13 +473,15 @@ export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRep
       }
     }
 
-    // Check first log has no previous hash
-    if (logs[0].previousHash !== null) {
+    // Il primo anello vale se non ha hash precedente (`null`) o ha quello di genesi ('0', scritto
+    // dal processor fino a questa correzione: i dati storici non si riscrivono).
+    const primo = logs[0].previousHash
+    if (primo !== null && primo !== undefined && primo !== GENESI_HASH) {
       return {
         isValid: false,
         totalLogs: logs.length,
         firstInvalidLogId: logs[0].id,
-        error: 'First log should not have a previous hash',
+        error: "Il primo anello non deve avere un hash precedente (ammessi null o '0')",
       }
     }
 
@@ -485,7 +528,7 @@ export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRep
 
     const results = await this.prisma.permissionAuditLog.findMany({
       where,
-      orderBy: { timestamp: 'asc' }, // Chronological order
+      orderBy: [...ORDINE_CATENA_ASC], // Ordine di catena
       take: options?.limit,
     })
 

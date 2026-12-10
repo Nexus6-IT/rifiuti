@@ -118,29 +118,32 @@ export class AuditLoggingProcessor extends WorkerHost {
         )
       }
 
-      // Create permission audit log with cryptographic chaining
-      const previousLog = await this.auditLogRepository.getLatestLog(data.tenantId)
-      const previousHash = previousLog?.hash || '0' // Genesis log uses '0'
-
-      const auditLog = PermissionAuditLog.create({
-        userId: data.userId,
-        tenantId: data.tenantId,
-        actionAttempted: data.actionAttempted,
-        // Colonne NOT NULL (resource_type, spid_fiscal_code, session_id): un valore mancante non
-        // deve far scartare la riga dopo i tentativi, quindi si normalizza qui (e l'hash lo copre).
-        resourceType: data.resourceType ?? 'unknown',
-        resourceId: data.resourceId,
-        decision: data.decision,
-        reason: data.reason,
-        spidFiscalCode: data.spidFiscalCode ?? '',
-        sessionId: data.sessionId ?? '',
-        ipAddress: data.ipAddress,
-        userAgent: data.userAgent,
-        timestamp: data.timestamp ? new Date(data.timestamp) : new Date(),
-        previousHash,
-      })
-
-      await this.auditLogRepository.save(auditLog)
+      // Catena hash per azienda: lettura dell'ultimo anello, timestamp e inserimento stanno in una
+      // sola transaction sotto lock per azienda (worker concorrenti e piu' istanze non biforcano
+      // la catena). L'istante dell'accodamento non e' piu' il timestamp della riga: va in
+      // `contextAttributes.richiestoIl`, fuori dall'hash.
+      await this.auditLogRepository.accodaInCatena(
+        data.tenantId,
+        (previousHash, timestamp) =>
+          PermissionAuditLog.create({
+            userId: data.userId,
+            tenantId: data.tenantId,
+            actionAttempted: data.actionAttempted,
+            // Colonne NOT NULL (resource_type, spid_fiscal_code, session_id): un valore mancante non
+            // deve far scartare la riga dopo i tentativi, quindi si normalizza qui (e l'hash lo copre).
+            resourceType: data.resourceType ?? 'unknown',
+            resourceId: data.resourceId,
+            decision: data.decision,
+            reason: data.reason,
+            spidFiscalCode: data.spidFiscalCode ?? '',
+            sessionId: data.sessionId ?? '',
+            ipAddress: data.ipAddress,
+            userAgent: data.userAgent,
+            timestamp,
+            previousHash,
+          }),
+        data.timestamp ? { richiestoIl: new Date(data.timestamp).toISOString() } : undefined
+      )
 
       this.logger.debug(
         `[AUDIT] Logged permission check: user=${data.userId}, action=${data.actionAttempted}, decision=${data.decision}`
