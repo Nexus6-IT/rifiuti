@@ -70,4 +70,42 @@ describe('AccessoPagina (ritorno SPID/CIE)', () => {
     expect(TestBed.inject(SessioneService).autenticato()).toBe(false);
     expect(naviga).toHaveBeenCalledWith('/login', { replaceUrl: true });
   });
+
+  it('errore utente_disabilitato: messaggio, nessuna sessione, nessuna navigazione, fragment ripulito', () => {
+    const nonce = generaNonceAccesso();
+    history.replaceState(null, '', `/#errore=utente_disabilitato&nonce=${nonce}`);
+    const fixture = TestBed.createComponent(AccessoPagina);
+    fixture.detectChanges();
+    const testo = fixture.nativeElement.querySelector(
+      '[data-testid="accesso-errore"]',
+    )?.textContent;
+    expect(testo).toContain('utente è disabilitato');
+    expect(TestBed.inject(SessioneService).autenticato()).toBe(false);
+    expect(localStorage.getItem('wasteflow.campo.sessione')).toBeNull();
+    expect(localStorage.getItem('wasteflow.campo.nonce-accesso')).toBeNull();
+    expect(naviga).not.toHaveBeenCalled();
+    expect(location.hash).toBe('');
+  });
+
+  it('errore insieme ai token: i token sono ignorati', () => {
+    history.replaceState(
+      null,
+      '',
+      '/#errore=utente_disabilitato&accessToken=aaa&refreshToken=rrr&expiresIn=900',
+    );
+    TestBed.createComponent(AccessoPagina);
+    expect(TestBed.inject(SessioneService).autenticato()).toBe(false);
+    expect(localStorage.getItem('wasteflow.campo.sessione')).toBeNull();
+  });
+
+  it('errore sconosciuto: messaggio generico', () => {
+    history.replaceState(null, '', '/#errore=boh');
+    const fixture = TestBed.createComponent(AccessoPagina);
+    fixture.detectChanges();
+    const testo = fixture.nativeElement.querySelector(
+      '[data-testid="accesso-errore"]',
+    )?.textContent;
+    expect(testo).toContain('Accesso non riuscito');
+    expect(testo).not.toContain('disabilitato');
+  });
 });

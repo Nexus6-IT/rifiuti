@@ -16,6 +16,10 @@ Da qui in poi non serve ripeterlo: `setEnabled` tiene allineate colonna e Keyclo
 
 Un errore di rete su un utente lo conta in `errori` e il giro prosegue; il codice di uscita è 1. Rilanciare è sicuro.
 
+## Limiti
+
+L'allineamento non revoca le credenziali CA-RENTRI personali: le revoca solo la disabilitazione dall'app (`setEnabled`). Per un utente allineato che ha ancora una credenziale attiva si ripete la disabilitazione dall'app (riabilita e disabilita di nuovo). In produzione gli utenti da allineare sono 0: nessun codice nuovo.
+
 ## Ruolo del database e connessione
 
 `wasteflow_sistema` (la CLI si rifiuta di partire con un altro ruolo). Servono anche `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` (già nell'ambiente del backend; il service account legge gli utenti). **Password mai sulla riga di comando**: stesso schema di `correzione-riferimenti-parti-fir.md` (file env 600 con `DATABASE_URL`, passato al container per NOME).
