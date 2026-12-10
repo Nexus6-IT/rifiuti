@@ -1,5 +1,6 @@
 import {
   allineaUtentiDisabilitati,
+  leggiArgomenti,
   type PortaKeycloak,
   type PortaUtentiDb,
 } from './allinea-utenti-disabilitati'
@@ -80,5 +81,25 @@ describe('allineaUtentiDisabilitati', () => {
         'idDaAllineare',
       ].sort()
     )
+  })
+})
+
+describe('leggiArgomenti', () => {
+  it('default: verifica (nessuna scrittura)', () => {
+    expect(leggiArgomenti([])).toEqual({ applica: false, rapporto: undefined })
+    expect(leggiArgomenti(['--verifica', '--rapporto=r.json'])).toEqual({
+      applica: false,
+      rapporto: 'r.json',
+    })
+  })
+  it('--applica scrive', () => {
+    expect(leggiArgomenti(['--applica']).applica).toBe(true)
+  })
+  it('--verifica e --applica insieme (in qualunque ordine): errore', () => {
+    expect(() => leggiArgomenti(['--verifica', '--applica'])).toThrow(/si escludono/)
+    expect(() => leggiArgomenti(['--applica', '--verifica'])).toThrow(/si escludono/)
+  })
+  it('argomento sconosciuto: errore', () => {
+    expect(() => leggiArgomenti(['--boh'])).toThrow(/non riconosciuto/)
   })
 })

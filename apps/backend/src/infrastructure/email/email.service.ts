@@ -68,6 +68,9 @@ export class EmailService {
    * Interruttore globale (H5): con `EMAIL_INVII_SOSPESI=true` NESSUNA email esce, ne' in sviluppo ne' in
    * produzione, e nessun chiamante riceve un errore (le notifiche in app restano). Solo il letterale `true`
    * sospende. Letto a ogni invio: si accende da `.env` + `up -d` senza rilasciare codice.
+   * Le email sospese sono SCARTATE, non rimandate: i chiamanti le considerano spedite (il riepilogo segna la
+   * chiave del giorno, l'escalation segna l'escalation fatta), quindi allo spegnimento non ripartono. Restano
+   * fuori le email che spedisce Keycloak (reset password, verifica email).
    */
   get inviiSospesi(): boolean {
     return process.env.EMAIL_INVII_SOSPESI === 'true'

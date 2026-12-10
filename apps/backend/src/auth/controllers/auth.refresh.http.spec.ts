@@ -37,7 +37,10 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
   let jwt: JwtService
   const refreshValidi = new Set<string>()
 
-  async function avvia(associazione: { expiresAt: Date | null } | null) {
+  async function avvia(
+    associazione: { expiresAt: Date | null } | null,
+    disabilitatoIl: Date | null = null
+  ) {
     // Prisma finto: l'utente (primaria = studio) e la sua eventuale associazione al cliente.
     const prisma: any = {
       user: {
@@ -47,6 +50,7 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
           fiscalCode: null,
           tenantId: STUDIO,
           role: 'ADMIN',
+          disabilitatoIl,
         }),
       },
       tenant: {
@@ -65,6 +69,7 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
     // Redis finto in memoria (nessuna connessione a localhost:6379).
     const redis = {
       isRefreshTokenValid: jest.fn(async (_u: string, t: string) => refreshValidi.has(t)),
+      revokeRefreshToken: jest.fn(async (_u: string, t: string) => void refreshValidi.delete(t)),
     }
     const config = { get: (_k: string, predefinito?: unknown) => predefinito }
     const logger: any = { setContext: jest.fn(), error: jest.fn(), warn: jest.fn() }
@@ -137,5 +142,29 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
 
     expect(risposta.status).toBe(201)
     expect(jwt.decode(risposta.body.accessToken)).toMatchObject({ tenantId: STUDIO })
+  })
+
+  it('utente disabilitato: 401, nessun access token e il refresh token viene revocato (H5)', async () => {
+    await avvia(null, new Date('2026-12-01T10:00:00Z'))
+    const { refreshToken } = emetti(STUDIO)
+
+    const risposta = await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken })
+
+    expect(risposta.status).toBe(401)
+    expect(risposta.body.accessToken).toBeUndefined()
+    expect(refreshValidi.has(refreshToken)).toBe(false)
+  })
+
+  it('dopo la riabilitazione il vecchio refresh token NON torna valido', async () => {
+    await avvia(null, new Date('2026-12-01T10:00:00Z'))
+    const { refreshToken } = emetti(STUDIO)
+    await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken })
+    await app.close()
+
+    // L'utente viene riabilitato (colonna NULL): il token buttato non rivive.
+    await avvia(null, null)
+    const risposta = await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken })
+    expect(risposta.status).toBe(401)
+    expect(risposta.body.accessToken).toBeUndefined()
   })
 })

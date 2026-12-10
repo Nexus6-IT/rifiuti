@@ -5,7 +5,8 @@
  *
  *   node dist/cli/allinea-utenti-disabilitati.js [--verifica | --applica] [--rapporto=<file.json>]
  *
- * Di DEFAULT non scrive nulla (`--verifica`: legge lo stato di ogni utente abilitato nel DB su Keycloak);
+ * Di DEFAULT non scrive nulla (`--verifica`, in sessione di sola lettura su una sola connessione; `--verifica --applica` insieme
+ * sono rifiutati con codice 64: legge lo stato di ogni utente abilitato nel DB su Keycloak);
  * scrive solo con `--applica`, esplicito, e solo la colonna `disabilitato_il`. Il ruolo del database e'
  * `wasteflow_sistema` (DATABASE_URL): con un altro ruolo la CLI si rifiuta di partire. Servono KEYCLOAK_URL,
  * KEYCLOAK_REALM, KEYCLOAK_CLIENT_ID e KEYCLOAK_CLIENT_SECRET (sola lettura sugli utenti).
@@ -22,6 +23,7 @@ import { PrismaClient } from '@prisma/client'
 import axios from 'axios'
 import {
   allineaUtentiDisabilitati,
+  leggiArgomenti,
   type PortaUtentiDb,
 } from '../application/admin/allinea-utenti-disabilitati'
 import { KeycloakUserAdapter } from '../infrastructure/keycloak/keycloak-user.adapter'
@@ -29,16 +31,11 @@ import type { LoggerService } from '../core/logger/logger.service'
 
 const RUOLO_RICHIESTO = 'wasteflow_sistema'
 
-function leggiArgomenti(argv: string[]): { applica: boolean; rapporto?: string } {
-  let applica = false
-  let rapporto: string | undefined
-  for (const a of argv) {
-    if (a === '--verifica') applica = false
-    else if (a === '--applica') applica = true
-    else if (a.startsWith('--rapporto=')) rapporto = a.slice('--rapporto='.length)
-    else throw new Error(`Argomento non riconosciuto: ${a}`)
-  }
-  return { applica, rapporto }
+function urlConUnaConnessione(url: string | undefined): string | undefined {
+  if (!url) return undefined
+  const u = new URL(url)
+  u.searchParams.set('connection_limit', '1')
+  return u.toString()
 }
 
 async function main(): Promise<number> {
@@ -49,8 +46,22 @@ async function main(): Promise<number> {
     console.error(e instanceof Error ? e.message : e)
     return 64
   }
-  const prisma = new PrismaClient()
+  // `--verifica`: connessione UNICA (connection_limit=1) in sessione di sola lettura, cosi' la garanzia non e'
+  // solo del codice. `--applica` usa una connessione normale.
+  const prisma = argomenti.applica
+    ? new PrismaClient()
+    : new PrismaClient({ datasourceUrl: urlConUnaConnessione(process.env.DATABASE_URL) })
   try {
+    if (!argomenti.applica) {
+      await prisma.$executeRawUnsafe('SET SESSION default_transaction_read_only = on')
+      const [{ ro }] = await prisma.$queryRawUnsafe<Array<{ ro: string }>>(
+        "SELECT current_setting('transaction_read_only') AS ro"
+      )
+      if (ro !== 'on') {
+        console.error('Impossibile ottenere una sessione di sola lettura: verifica interrotta.')
+        return 64
+      }
+    }
     const [{ utente }] = await prisma.$queryRawUnsafe<Array<{ utente: string }>>(
       'SELECT current_user AS utente'
     )

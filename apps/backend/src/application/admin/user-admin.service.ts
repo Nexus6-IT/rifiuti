@@ -30,6 +30,7 @@ import { KeycloakUserAdapter } from '../../infrastructure/keycloak/keycloak-user
 import { LoggerService } from '../../core/logger/logger.service'
 import { FiscalCode } from '../../domain/shared/fiscal-code.vo'
 import { CreateUserDto } from '../../api/admin/dto/create-user.dto'
+import { RedisService } from '../../auth/services/redis.service'
 import { CredenzialiFirmaPersonaService } from '../rentri/credenziali-firma-persona.service'
 import { SubscriptionEnforcementService } from './../../application/billing/subscription-enforcement.service'
 
@@ -51,7 +52,8 @@ export class UserAdminService {
     private readonly keycloak: KeycloakUserAdapter,
     private readonly logger: LoggerService,
     private readonly enforcement: SubscriptionEnforcementService,
-    private readonly credenzialiFirma: CredenzialiFirmaPersonaService
+    private readonly credenzialiFirma: CredenzialiFirmaPersonaService,
+    private readonly redis: RedisService
   ) {
     this.logger.setContext('UserAdminService')
   }
@@ -245,26 +247,41 @@ export class UserAdminService {
 
     if (enabled) {
       await this.keycloak.enableUser(user.keycloakId)
-      return await this.inAziendaDi(
-        currentUser,
-        user.tenantId,
-        async () =>
-          await this.prisma.$transaction(async tx => {
-            const aggiornato = await tx.user.update({
-              where: { id: user.id },
-              data: { disabilitatoIl: null },
+      try {
+        return await this.inAziendaDi(
+          currentUser,
+          user.tenantId,
+          async () =>
+            await this.prisma.$transaction(async tx => {
+              const aggiornato = await tx.user.update({
+                where: { id: user.id },
+                data: { disabilitatoIl: null },
+              })
+              await this.registraStato(tx, currentUser, user, 'UTENTE_RIABILITATO', 'riabilitato')
+              return aggiornato
             })
-            await this.registraStato(tx, currentUser, user, 'UTENTE_RIABILITATO', 'riabilitato')
-            return aggiornato
-          })
-      )
+        )
+      } catch (error: unknown) {
+        // Incoerenza fail-closed: abilitato su Keycloak, ma `disabilitato_il` ancora valorizzato, quindi
+        // l'app continua a rifiutarlo. Solo gli id nel log; ripetere la riabilitazione e' idempotente.
+        this.logger.error(
+          'Utente riabilitato su Keycloak ma aggiornamento del DB fallito: ripetere la riabilitazione',
+          Object.assign(new Error('riabilitazione fallita'), {
+            name: error instanceof Error ? error.name : 'Errore',
+            code: (error as { code?: unknown } | null)?.code,
+          }),
+          { userId: user.id, tenantId: user.tenantId, keycloakId: user.keycloakId }
+        )
+        throw error
+      }
     }
 
     await this.keycloak.disableUser(user.keycloakId)
     // D5 (C1): l'utente disabilitato esce dal perimetro; la sua credenziale CA-RENTRI personale
     // ATTIVA viene revocata in una transazione, con audit `_REVOCATA_AUTOMATICA`. Idempotente.
+    let disabilitato: User
     try {
-      return await this.inAziendaDi(
+      disabilitato = await this.inAziendaDi(
         currentUser,
         user.tenantId,
         async () =>
@@ -299,6 +316,25 @@ export class UserAdminService {
       )
       throw error
     }
+
+    // Dopo il commit: le sessioni gia' emesse non devono sopravvivere. Si revocano TUTTI i refresh token (cosi'
+    // una riabilitazione non fa rinascere quelli vecchi, ne' quelli di un telefono perso) e si sposta in avanti
+    // l'epoca di sessione, che toglie validita' anche agli access token ancora vivi. Se Redis fallisce si logga
+    // con i soli id e si rilancia: ripetere la disabilitazione e' idempotente.
+    try {
+      await this.redis.revokeAllRefreshTokens(user.id)
+      await this.redis.impostaEpocaSessione(user.id)
+    } catch (error: unknown) {
+      this.logger.error(
+        'Utente disabilitato ma revoca delle sessioni fallita: ripetere la disabilitazione',
+        Object.assign(new Error('revoca sessioni fallita'), {
+          name: error instanceof Error ? error.name : 'Errore',
+        }),
+        { userId: user.id, tenantId: user.tenantId }
+      )
+      throw error
+    }
+    return disabilitato
   }
 
   /** Audit del cambio di stato: solo gli id, nessun dato personale. */

@@ -29,6 +29,10 @@ describe('UserAdminService.setEnabled(false): incoerenza dopo disableUser', () =
       warn: jest.fn(),
       error: jest.fn(),
     }
+    const redis: any = {
+      revokeAllRefreshTokens: jest.fn().mockResolvedValue(undefined),
+      impostaEpocaSessione: jest.fn().mockResolvedValue(1),
+    }
     const service = new UserAdminService(
       prisma,
       prisma,
@@ -37,9 +41,10 @@ describe('UserAdminService.setEnabled(false): incoerenza dopo disableUser', () =
       {} as any,
       {
         revocaPerUtente: revoca,
-      } as any
+      } as any,
+      redis
     )
-    return { service, keycloak, logger, tx }
+    return { service, keycloak, logger, tx, redis }
   }
 
   it('percorso felice: nessun log di errore', async () => {
@@ -115,5 +120,43 @@ describe('UserAdminService.setEnabled(false): incoerenza dopo disableUser', () =
     keycloak.enableUser.mockRejectedValue(new Error('KC giu'))
     await expect(service.setEnabled(admin, utente.id, true)).rejects.toThrow('KC giu')
     expect(tx.user.update).not.toHaveBeenCalled()
+  })
+
+  it('disabilitare revoca TUTTI i refresh token e alza l epoca di sessione, dopo il commit', async () => {
+    const ordine: string[] = []
+    const { service, redis, tx } = crea(jest.fn().mockResolvedValue(undefined))
+    tx.activityLog.create.mockImplementation(async () => void ordine.push('commit'))
+    redis.revokeAllRefreshTokens.mockImplementation(async () => void ordine.push('refresh'))
+    redis.impostaEpocaSessione.mockImplementation(async () => void ordine.push('epoca'))
+    await service.setEnabled(admin, utente.id, false)
+    expect(redis.revokeAllRefreshTokens).toHaveBeenCalledWith(utente.id)
+    expect(redis.impostaEpocaSessione).toHaveBeenCalledWith(utente.id)
+    expect(ordine).toEqual(['commit', 'refresh', 'epoca'])
+  })
+
+  it('Redis giu dopo il commit: log con i soli id e rilancio', async () => {
+    const { service, redis, logger } = crea(jest.fn().mockResolvedValue(undefined))
+    redis.revokeAllRefreshTokens.mockRejectedValue(new Error('redis giu mario@esempio.it'))
+    await expect(service.setEnabled(admin, utente.id, false)).rejects.toThrow('redis giu')
+    expect(logger.error).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(logger.error.mock.calls[0])).not.toContain('mario@esempio.it')
+  })
+
+  it('riabilitare non tocca le sessioni: i vecchi refresh token restano revocati', async () => {
+    const { service, redis } = crea(jest.fn())
+    await service.setEnabled(admin, utente.id, true)
+    expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
+  })
+
+  it('riabilitazione con DB fallito dopo enableUser: log con i soli id e rilancio', async () => {
+    const { service, tx, logger } = crea(jest.fn())
+    tx.user.update.mockRejectedValue(
+      Object.assign(new Error('valori della query'), { code: 'P2034' })
+    )
+    await expect(service.setEnabled(admin, utente.id, true)).rejects.toThrow('valori della query')
+    const [messaggio, errore, contesto] = logger.error.mock.calls[0]
+    expect(messaggio).toMatch(/riabilitato su Keycloak/)
+    expect((errore as Error).message).not.toContain('valori della query')
+    expect(contesto).toEqual({ userId: 'utente-1', tenantId: TENANT, keycloakId: 'kc-1' })
   })
 })

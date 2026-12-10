@@ -329,7 +329,7 @@ export class AvvisoCopieRentri {
       }
 
       const admin = await tx.user.findMany({
-        where: { tenantId, role: 'ADMIN' },
+        where: { tenantId, role: 'ADMIN', disabilitatoIl: null },
         select: { id: true },
       })
       if (admin.length === 0) {

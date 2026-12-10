@@ -86,7 +86,7 @@ export class SondaSdiService {
       if (problemi.length === 0) return { problemi: 0, avvisiCreati: 0 }
 
       const admin = await this.prisma.user.findMany({
-        where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+        where: { tenantId, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, disabilitatoIl: null },
         select: { id: true },
       })
       if (admin.length === 0) {

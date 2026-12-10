@@ -84,3 +84,21 @@ export async function allineaUtentiDisabilitati(opzioni: {
   }
   return r
 }
+
+/**
+ * Argomenti della CLI. `--verifica` e `--applica` insieme sono un errore (con il vecchio «vince l'ultimo» una
+ * verifica scriveva); senza nessuno dei due vale `--verifica`.
+ */
+export function leggiArgomenti(argv: string[]): { applica: boolean; rapporto?: string } {
+  let verifica = false
+  let applica = false
+  let rapporto: string | undefined
+  for (const a of argv) {
+    if (a === '--verifica') verifica = true
+    else if (a === '--applica') applica = true
+    else if (a.startsWith('--rapporto=')) rapporto = a.slice('--rapporto='.length)
+    else throw new Error(`Argomento non riconosciuto: ${a}`)
+  }
+  if (verifica && applica) throw new Error('--verifica e --applica si escludono a vicenda')
+  return { applica, rapporto }
+}
