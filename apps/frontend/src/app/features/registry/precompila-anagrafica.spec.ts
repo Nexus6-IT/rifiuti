@@ -61,13 +61,19 @@ describe('precompila-anagrafica', () => {
     expect(leggiPrecompila({ precompila: senza })?.indirizzo).toBe('')
   })
 
-  it('un indirizzo non stringa o troppo lungo invalida lo stato, come gli altri campi', () => {
-    expect(leggiPrecompila({ precompila: { ...valido, indirizzo: 5 } })).toBeNull()
-    expect(leggiPrecompila({ precompila: { ...valido, indirizzo: null } })).toBeNull()
-    expect(leggiPrecompila({ precompila: { ...valido, indirizzo: 'x'.repeat(400) } })).toBeNull()
+  it('un indirizzo non stringa o troppo lungo si scarta, senza perdere ragione sociale, P.IVA e CF', () => {
+    for (const ind of [5, null, 'x'.repeat(400)]) {
+      expect(leggiPrecompila({ precompila: { ...valido, indirizzo: ind } })).toEqual({
+        ...valido,
+        indirizzo: '',
+      })
+    }
   })
 
-  it('statoPrecompila tollera un indirizzo non stringa e lo scarta', () => {
+  it('statoPrecompila scarta un indirizzo non stringa o troppo lungo', () => {
+    expect(
+      statoPrecompila({ indirizzo: 'x'.repeat(400) } as never, 'x').precompila.indirizzo
+    ).toBeUndefined()
     expect(statoPrecompila({ indirizzo: 7 } as never, 'x').precompila.indirizzo).toBeUndefined()
   })
 

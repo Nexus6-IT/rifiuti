@@ -7,7 +7,7 @@
  */
 import { PrismaClient } from '@prisma/client'
 import { execFile } from 'child_process'
-import { existsSync, statSync } from 'fs'
+import { chmodSync, existsSync, statSync, writeFileSync } from 'fs'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -129,6 +129,9 @@ async function lancia(args: string[], databaseUrl: string): Promise<Esito> {
       const prima = await owner.fIR.findUniqueOrThrow({ where: { id: firId } })
       const logPrima = await owner.activityLog.count({ where: { tenantId } })
       const file = join(radice, 'riepilogo.json')
+      // File preesistente a 644: deve diventare 600.
+      writeFileSync(file, 'x')
+      chmodSync(file, 0o644)
 
       const r = await lancia(['--verifica', '--riepilogo', `--rapporto=${file}`], urlSistema)
 
@@ -145,7 +148,7 @@ async function lancia(args: string[], databaseUrl: string): Promise<Esito> {
       expect(r.stderr).not.toMatch(UUID)
       // La sola lettura, che dall'esterno non si vede, e' dichiarata dalla CLI con cio' che il database ha risposto.
       expect(r.stderr).toContain('sessione di verifica in sola lettura: on')
-      // Il rapporto nasce con modo 600.
+      // Il rapporto, anche se preesistente a 644, finisce a 600.
       expect(statSync(file).mode & 0o777).toBe(0o600)
       expect(await owner.fIR.findUniqueOrThrow({ where: { id: firId } })).toEqual(prima)
       expect(await owner.activityLog.count({ where: { tenantId } })).toBe(logPrima)

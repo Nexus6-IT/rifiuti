@@ -14,10 +14,10 @@
  *
  * Codici di uscita: 0 ok; 1 almeno una riga in errore o errore imprevisto; 64 uso errato o ruolo sbagliato.
  * Output e rapporto: solo id, esiti e codici. Mai valori dei record. I file di rapporto nascono con modo 600
- * (se esistono gia', il modo resta quello che avevano). In verifica, su stderr, una riga senza dati dice se la
+ * (anche se esistevano gia'). In verifica, su stderr, una riga senza dati dice se la
  * sessione e' davvero in sola lettura.
  */
-import { writeFileSync } from 'fs'
+import { scriviRapportoRiservato } from './scrivi-rapporto'
 import { PrismaClient } from '@prisma/client'
 import { creaPrismaServiceApplicativo } from '../infrastructure/persistence/prisma.service'
 import {
@@ -79,7 +79,7 @@ async function main(): Promise<number> {
       const sintesi = riepilogoSenzaId(r)
       console.log(JSON.stringify(sintesi, null, 2))
       if (rapporto) {
-        writeFileSync(rapporto, JSON.stringify(sintesi, null, 2), { mode: 0o600 })
+        scriviRapportoRiservato(rapporto, JSON.stringify(sintesi, null, 2))
         console.log(`Riepilogo: ${rapporto}`)
       }
       return r.errori > 0 ? 1 : 0
@@ -89,7 +89,7 @@ async function main(): Promise<number> {
     )
     for (const [esito, n] of Object.entries(r.riepilogo)) console.log(`  ${esito}: ${n}`)
     if (rapporto) {
-      writeFileSync(rapporto, JSON.stringify(r, null, 2), { mode: 0o600 })
+      scriviRapportoRiservato(rapporto, JSON.stringify(r, null, 2))
       console.log(`Rapporto: ${rapporto}`)
     }
     return r.errori > 0 ? 1 : 0

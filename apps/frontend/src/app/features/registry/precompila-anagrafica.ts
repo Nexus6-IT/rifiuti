@@ -32,6 +32,10 @@ interface ParteSnapshot {
   indirizzo?: unknown
 }
 
+/** L'indirizzo e' solo di riferimento: se non e' una stringa o e' troppo lungo si scarta, senza perdere il resto. */
+const indirizzoValido = (v: unknown): string =>
+  typeof v === 'string' && v.length <= MAX_INDIRIZZO ? v : ''
+
 const testo = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** Stato del router per navigare dal FIR alla lista anagrafica con il dialog da precompilare. */
@@ -44,7 +48,9 @@ export function statoPrecompila(
       ragioneSociale: testo(parte?.ragioneSociale),
       partitaIva: testo(parte?.partitaIva),
       codiceFiscale: testo(parte?.codiceFiscale),
-      ...(testo(parte?.indirizzo) ? { indirizzo: testo(parte?.indirizzo) } : {}),
+      ...(indirizzoValido(parte?.indirizzo)
+        ? { indirizzo: indirizzoValido(parte?.indirizzo) }
+        : {}),
       ritorno: `/fir/${firId}`,
     },
   }
@@ -66,12 +72,10 @@ export function leggiPrecompila(stato: unknown): PrecompilaAnagrafica | null {
   ) {
     return null
   }
-  if (indirizzo !== undefined && typeof indirizzo !== 'string') return null
   if (
     ragioneSociale.length > MAX_RAGIONE_SOCIALE ||
     partitaIva.length > MAX_IDENTIFICATIVO ||
-    codiceFiscale.length > MAX_IDENTIFICATIVO ||
-    (indirizzo?.length ?? 0) > MAX_INDIRIZZO
+    codiceFiscale.length > MAX_IDENTIFICATIVO
   ) {
     return null
   }
@@ -84,7 +88,7 @@ export function leggiPrecompila(stato: unknown): PrecompilaAnagrafica | null {
     ragioneSociale,
     partitaIva,
     codiceFiscale,
-    indirizzo: indirizzo ?? '',
+    indirizzo: indirizzoValido(indirizzo),
     ritorno: percorso,
   }
 }
