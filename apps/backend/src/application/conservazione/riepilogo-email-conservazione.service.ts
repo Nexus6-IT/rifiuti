@@ -300,8 +300,6 @@ export class RiepilogoEmailConservazioneService {
     })
     if (conteggi === null) return null
     // Fuori dalla transazione dell'azienda: proprietario e consulenti stanno in altre aziende (client di sistema).
-    // Si leggono solo se c'e' qualcosa da dire: senza righe non si scrive a nessuno.
-    const daDire = righeRiepilogo(conteggi).length > 0
-    return { conteggi, destinatari: daDire ? await this.destinatariAdmin.emailAdmin(tenantId) : [] }
+    return { conteggi, destinatari: await this.destinatariAdmin.emailAdmin(tenantId) }
   }
 }

@@ -107,10 +107,13 @@ describe('DestinatariAdminAziendaService — Postgres reale', () => {
     await assoc(disabilitato, ruoloAdmin.id)
 
     expect(await servizio.emailAdmin(cliente)).toEqual(['consulente@dest.test'])
-    // Lo studio non riceve nulla dall'associazione: le altre aziende non vengono toccate.
-    expect(await servizio.emailAdmin(studio)).toEqual(
-      expect.not.arrayContaining(['consulente@dest.test'])
-    )
+    // Lo studio vede solo i propri ADMIN attivi: l'associazione non gli porta nessun altro indirizzo.
+    expect(await servizio.emailAdmin(studio)).toEqual([
+      'consulente@dest.test',
+      'lettura@dest.test',
+      'scaduto@dest.test',
+      'spento@dest.test',
+    ])
   })
 
   it('stesso indirizzo da piu vie (ADMIN + proprietario + consulente) compare una volta; indirizzi vuoti scartati', async () => {
