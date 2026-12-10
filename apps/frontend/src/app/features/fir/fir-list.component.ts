@@ -2018,6 +2018,8 @@ export class FirListComponent implements OnInit {
       error: () => {
         this.loading = false
         this.error = true
+        // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
+        this.nonLeggibili = 0
         this.messageService.add({
           severity: 'error',
           summary: 'Errore',
