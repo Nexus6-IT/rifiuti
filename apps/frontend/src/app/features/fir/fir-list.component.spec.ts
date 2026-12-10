@@ -1868,3 +1868,76 @@ describe('FirListComponent — FIR in continuità RENTRI', () => {
     expect(trasmetti(el).disabled).toBeFalse()
   })
 })
+
+describe('FirListComponent — avviso sui formulari non leggibili (K12)', () => {
+  let fixture: ComponentFixture<FirListComponent>
+  let firService: jasmine.SpyObj<FirService>
+
+  function crea(risposta: unknown): void {
+    firService = firServiceSpia(['getFIRList'])
+    firService.getFIRList.and.returnValue(of(risposta) as any)
+    const registryService = jasmine.createSpyObj('RegistryService', [
+      'getProduttori',
+      'getTrasportatori',
+      'getDestinatari',
+    ])
+    for (const m of ['getProduttori', 'getTrasportatori', 'getDestinatari']) {
+      registryService[m].and.returnValue(of({ items: [], total: 0 }) as any)
+    }
+    TestBed.configureTestingModule({
+      imports: [FirListComponent, NoopAnimationsModule, HttpClientTestingModule],
+      providers: [
+        { provide: FirService, useValue: firService },
+        { provide: RegistryService, useValue: registryService },
+        {
+          provide: AuthService,
+          useValue: { currentUser: () => ({ id: 'u1', email: 'u@example.com', role: 'ADMIN' }) },
+        },
+        {
+          provide: RENTRISyncService,
+          useValue: jasmine.createSpyObj('RENTRISyncService', ['syncFIR', 'confermaLegame']),
+        },
+        provideRouter([]),
+        MessageService,
+        ConfirmationService,
+        ExportService,
+      ],
+    })
+    fixture = TestBed.createComponent(FirListComponent)
+    fixture.detectChanges()
+    fixture.componentInstance.loadFIRList({ first: 0, rows: 10 })
+    fixture.detectChanges()
+  }
+
+  const avviso = (): HTMLElement | null =>
+    (fixture.nativeElement as HTMLElement).querySelector('[data-testid="fir-lista-non-leggibili"]')
+
+  it('con nonLeggibili 2 mostra l avviso con il numero', () => {
+    crea({ items: [], total: 0, nonLeggibili: 2 })
+    expect(avviso()).not.toBeNull()
+    expect(avviso()!.textContent).toContain('2 formulari non si possono mostrare')
+  })
+
+  it('con nonLeggibili 1 usa il singolare', () => {
+    crea({ items: [], total: 0, nonLeggibili: 1 })
+    expect(avviso()!.textContent).toContain('1 formulario non si può mostrare')
+  })
+
+  for (const [nome, valore] of [
+    ['0', 0],
+    ['assente', undefined],
+    ['stringa "x"', 'x'],
+    ['stringa "3"', '3'],
+    ['negativo', -1],
+    ['NaN', NaN],
+    ['frazione', 1.5],
+    ['null', null],
+    ['oggetto', {}],
+  ] as [string, unknown][]) {
+    it(`con nonLeggibili ${nome} non mostra l avviso e non va in errore`, () => {
+      crea({ items: [], total: 0, nonLeggibili: valore })
+      expect(avviso()).toBeNull()
+      expect(fixture.componentInstance.error).toBeFalse()
+    })
+  }
+})
