@@ -14,6 +14,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
   ServiceUnavailableException,
+  Logger,
 } from '@nestjs/common'
 import { Response } from 'express'
 import { AuthGuard } from '@nestjs/passport'
@@ -44,6 +45,8 @@ import {
 @ConsentiSelezioneNonValida()
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name)
+
   constructor(
     private readonly jwtTokensService: JwtTokensService,
     private readonly redisService: RedisService,
@@ -86,6 +89,25 @@ export class AuthController {
 
     if (!user) {
       throw new UnauthorizedException('User not found')
+    }
+
+    // Utente disabilitato: rifiuto PRIMA di emettere token, revocare sessioni o scrivere in Redis
+    // (un accesso rifiutato non deve buttare fuori la sessione valida di nessuno). Il browser torna
+    // alla SPA con un codice d'errore dell'elenco chiuso nel fragment, cosi' mostra il perche'
+    // invece di un giro a vuoto su /login. Il nonce torna indietro: senza, la SPA direbbe
+    // «accesso non verificato».
+    if (user.disabilitatoIl) {
+      this.logger.warn(`Accesso SAML rifiutato: utente ${user.id} disabilitato`)
+      const relayRifiuto = leggiRelayState(req.body?.RelayState)
+      const parametriRifiuto: Record<string, string> = { errore: 'utente_disabilitato' }
+      if (relayRifiuto.nonce !== null) parametriRifiuto.nonce = relayRifiuto.nonce
+      const frontendRifiuto =
+        this.configService.get<string>('FRONTEND_URL') || 'https://rifiuti.ignicraft.com'
+      const percorsoRifiuto = relayRifiuto.destinazione?.percorso ?? PERCORSO_ACCESSO_PREDEFINITO
+      return res.redirect(
+        302,
+        `${frontendRifiuto}${percorsoRifiuto}#${new URLSearchParams(parametriRifiuto).toString()}`
+      )
     }
 
     // Get tenant and role (User schema has single tenant relationship)

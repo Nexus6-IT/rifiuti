@@ -196,6 +196,77 @@ describe('AuthController', () => {
       )
     })
 
+    describe('utente disabilitato', () => {
+      const FRONTEND = 'https://rifiuti.ignicraft.com'
+      const chiama = async (relayState: unknown) => {
+        prismaService.user.findUnique.mockResolvedValue(
+          createMockUser({
+            id: 'user-123',
+            tenantId: 'tenant-123',
+            role: 'AUTISTA',
+            disabilitatoIl: new Date('2026-12-01T10:00:00Z'),
+          }) as any
+        )
+        const res = { redirect: jest.fn() }
+        const req: any = { user: createMockSpidUser({ id: 'user-123' }) }
+        if (relayState !== undefined) req.body = { RelayState: relayState }
+        await controller.spidCallback(req, res as any)
+        return res.redirect.mock.calls[0][1] as string
+      }
+      const nessunaSessione = () => {
+        expect(jwtTokensService.generateTokenPair).not.toHaveBeenCalled()
+        expect(jwtTokensService.generateRefreshToken).not.toHaveBeenCalled()
+        expect(redisService.revokeAllRefreshTokens).not.toHaveBeenCalled()
+        expect(redisService.impostaEpocaSessione).not.toHaveBeenCalled()
+        expect(redisService.storeRefreshToken).not.toHaveBeenCalled()
+      }
+
+      it("canale d'ufficio: 302 su /auth/callback con errore e nonce, nessun token e nessuna revoca", async () => {
+        const url = await chiama('ufficio.AbC_def-1234567890xyz')
+        expect(url.startsWith(`${FRONTEND}/auth/callback#`)).toBe(true)
+        const frammento = new URLSearchParams(url.split('#')[1])
+        expect(frammento.get('errore')).toBe('utente_disabilitato')
+        expect(frammento.get('nonce')).toBe('AbC_def-1234567890xyz')
+        expect(frammento.has('accessToken')).toBe(false)
+        expect(frammento.has('refreshToken')).toBe(false)
+        nessunaSessione()
+      })
+
+      it('canale campo: 302 su /campo/accesso con errore e nonce', async () => {
+        const url = await chiama('campo.AbC_def-1234567890xyz')
+        expect(url.startsWith(`${FRONTEND}/campo/accesso#`)).toBe(true)
+        const frammento = new URLSearchParams(url.split('#')[1])
+        expect(frammento.get('errore')).toBe('utente_disabilitato')
+        expect(frammento.get('nonce')).toBe('AbC_def-1234567890xyz')
+        expect(frammento.has('accessToken')).toBe(false)
+        nessunaSessione()
+      })
+
+      it('senza nonce: solo errore, nessun returnUrl', async () => {
+        const url = await chiama(undefined)
+        const frammento = new URLSearchParams(url.split('#')[1])
+        expect(frammento.get('errore')).toBe('utente_disabilitato')
+        expect(frammento.has('nonce')).toBe(false)
+        expect(frammento.has('returnUrl')).toBe(false)
+        nessunaSessione()
+      })
+
+      it('utente attivo (disabilitatoIl null): flusso invariato con i token', async () => {
+        prismaService.user.findUnique.mockResolvedValue(
+          createMockUser({ id: 'user-123', tenantId: 'tenant-123', disabilitatoIl: null }) as any
+        )
+        jwtTokensService.generateTokenPair.mockReturnValue(createMockTokens())
+        const res = { redirect: jest.fn() }
+        await controller.spidCallback({ user: createMockSpidUser({ id: 'user-123' }) }, res as any)
+        const frammento = new URLSearchParams(
+          (res.redirect.mock.calls[0][1] as string).split('#')[1]
+        )
+        expect(frammento.has('errore')).toBe(false)
+        expect(frammento.has('accessToken')).toBe(true)
+        expect(redisService.revokeAllRefreshTokens).toHaveBeenCalledWith('user-123')
+      })
+    })
+
     describe("ritorno verso l'app campo (RelayState in elenco chiuso)", () => {
       const FRONTEND = 'https://rifiuti.ignicraft.com'
       const TRENTA_GIORNI = 30 * 24 * 60 * 60

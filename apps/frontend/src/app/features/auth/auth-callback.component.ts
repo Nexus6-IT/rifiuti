@@ -14,6 +14,8 @@ import { consumaNonceLogin } from '../../core/nonce-login'
  * Accetta i token SOLO se `nonce` coincide con quello che questo browser ha salvato prima di partire
  * (login CSRF: un link con i token di un altro utente non ha il nonce giusto). Se coincide li salva,
  * carica la sessione e porta alla pagina richiesta prima del login, altrimenti alla dashboard.
+ * Se il backend rifiuta l'accesso riporta `errore=<codice>` (es. `utente_disabilitato`) al posto dei
+ * token: la SPA mostra un messaggio e torna a /login.
  */
 @Component({
   selector: 'app-auth-callback',
@@ -123,6 +125,26 @@ export class AuthCallbackComponent implements OnInit {
     const refreshToken = params.get('refreshToken')
     // Pagina richiesta prima del login: il backend la rimanda gia' validata, qui si rivalida.
     const destinazione = percorsoInterno(params.get('returnUrl')) ?? '/dashboard'
+
+    // Errore del backend: elenco chiuso, i token (se ci fossero) si ignorano.
+    const errore = params.get('errore')
+    if (errore !== null) {
+      // Il messaggio specifico solo se il nonce e' quello di questo browser: un link forgiato
+      // riceve l'avviso generico di accesso non verificato.
+      const nonceValido = consumaNonceLogin(params.get('nonce'))
+      history.replaceState(null, '', window.location.pathname)
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Accesso non completato',
+        detail: !nonceValido
+          ? 'Accesso non verificato: riprova a entrare dalla pagina di login.'
+          : errore === 'utente_disabilitato'
+            ? "Il tuo utente è disabilitato: rivolgiti all'amministratore della tua azienda."
+            : 'Accesso non riuscito: riprova a entrare dalla pagina di login.',
+      })
+      this.router.navigate(['/login'])
+      return
+    }
 
     if (!accessToken || !refreshToken) {
       // Il nonce salvato non serve piu': un'altra scheda non deve poterlo riusare.
