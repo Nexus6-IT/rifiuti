@@ -77,7 +77,7 @@ export interface MyAssignmentsResponse {
   providedIn: 'root',
 })
 export class TaskAssignmentApiService {
-  private readonly baseUrl = `${environment.apiUrl}/api/v1/tasks`
+  private readonly baseUrl = `${environment.apiUrl}/tasks`
 
   constructor(private http: HttpClient) {}
 
