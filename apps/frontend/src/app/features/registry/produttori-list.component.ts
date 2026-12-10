@@ -1,5 +1,6 @@
 import { Component, OnInit, computed, inject } from '@angular/core'
 import { CommonModule } from '@angular/common'
+import { Router } from '@angular/router'
 import { FormsModule } from '@angular/forms'
 import { MessageService } from 'primeng/api'
 import { TableModule } from 'primeng/table'
@@ -14,6 +15,7 @@ import { RegistryService, CreateProduttoreDto } from './registry.service'
 import { Produttore, Indirizzo, Ditta, SedeDitta } from '../../shared/models/registry.model'
 import { AuthService } from '../../core/services/auth.service'
 import { puoGestireAnagrafiche } from './registry-permissions'
+import { leggiPrecompila } from './precompila-anagrafica'
 import { DittaIdentificativiComponent } from './ditta-identificativi.component'
 import { SediDittaDialogComponent } from './sedi-ditta-dialog.component'
 import {
@@ -54,6 +56,15 @@ import { azioniAnagrafica } from './azioni-anagrafica'
           <p class="page-subtitle">Anagrafica dei produttori di rifiuti</p>
         </div>
         <div class="page-actions">
+          @if (salvatoPerFir && ritornoFir) {
+            <p-button
+              label="Torna al FIR"
+              icon="pi pi-arrow-left"
+              severity="secondary"
+              (onClick)="tornaAlFir()"
+              data-testid="produttori-torna-al-fir"
+            />
+          }
           @if (puoGestire()) {
             <p-button
               label="Nuovo produttore"
@@ -511,6 +522,11 @@ export class ProduttoriListComponent implements OnInit {
   // l'unica fonte di verità (RegistryController, @Roles su POST/PUT/DELETE
   // produttori), qui si evita solo di mostrare un'azione che il server
   // rifiuterebbe con 403.
+  private readonly router = inject(Router)
+  /** «Censisci» dal FIR: percorso `/fir/<id>` a cui tornare, e se la ditta e' stata salvata. */
+  ritornoFir: string | null = null
+  salvatoPerFir = false
+
   readonly puoGestire = computed(() => puoGestireAnagrafiche(this.authService.currentUser()?.role))
 
   /** Azioni di riga: Modifica sulla riga, nel menu ⋯ «Sedi (n)» ed «Elimina». */
@@ -562,6 +578,7 @@ export class ProduttoriListComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.applicaPrecompila()
     this.loadProduttori({ first: 0, rows: this.pageSize })
   }
 
@@ -604,6 +621,27 @@ export class ProduttoriListComponent implements OnInit {
         })
       },
     })
+  }
+
+  /**
+   * «Censisci» dal dettaglio del FIR: i dati della parte arrivano nello stato del router, mai in
+   * query. Stato assente o malformato: si ignora. Si consuma subito, cosi' un ricaricamento non
+   * riapre il dialog.
+   */
+  private applicaPrecompila(): void {
+    const p = leggiPrecompila(history.state)
+    if (!p) return
+    history.replaceState({ ...history.state, precompila: undefined }, '')
+    this.ritornoFir = p.ritorno
+    if (!this.puoGestire()) return
+    this.showCreateDialog()
+    this.formData.ragioneSociale = p.ragioneSociale
+    this.formData.partitaIVA = p.partitaIva
+    this.formData.codiceFiscale = p.codiceFiscale
+  }
+
+  tornaAlFir(): void {
+    if (this.ritornoFir) void this.router.navigateByUrl(this.ritornoFir)
   }
 
   showCreateDialog(): void {
@@ -719,6 +757,7 @@ export class ProduttoriListComponent implements OnInit {
           summary: 'Successo',
           detail: this.editMode ? 'Produttore aggiornato' : 'Produttore creato',
         })
+        if (!this.editMode && this.ritornoFir) this.salvatoPerFir = true
         this.displayDialog = false
         this.saving = false
         this.loadProduttori({ first: (this.currentPage - 1) * this.pageSize, rows: this.pageSize })

@@ -2189,6 +2189,28 @@ describe('FirDetailComponent', () => {
       expect(firService.collegaParteFir).not.toHaveBeenCalled()
     })
 
+    it('«Censisci» porta i dati della parte nello stato del router, non nell URL', () => {
+      setup()
+      firService.getFIRById.and.returnValue(of({ ...senzaProduttore, trasportatoreId: '' }))
+      firService.candidatiParteFir.and.returnValue(of([]))
+      fixture.detectChanges()
+
+      const stato = component.statoCensisci('PRODUTTORE')
+      expect(stato).toEqual({
+        precompila: {
+          ragioneSociale: 'Acme SRL',
+          partitaIva: '12345678903',
+          codiceFiscale: '',
+          ritorno: `/fir/${senzaProduttore.id}`,
+        },
+      })
+      ;(q('fir-detail-collega-trasportatore') as HTMLElement).querySelector('button')?.click()
+      fixture.detectChanges()
+      const href = q('fir-detail-collega-censisci')?.getAttribute('href') ?? ''
+      expect(href).toBe('/trasportatori')
+      expect(href).not.toContain('12345678903')
+    })
+
     it('un rifiuto del server (422) resta nel dialog con il messaggio, senza chiudere', () => {
       setup()
       firService.getFIRById.and.returnValue(of(senzaProduttore))
