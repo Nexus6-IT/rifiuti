@@ -512,6 +512,21 @@ export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRep
       primo.previousHash === null ||
       primo.previousHash === undefined ||
       primo.previousHash === GENESI_HASH
+    if (eGenesi && options?.startDate) {
+      // Un anello di genesi dentro un intervallo vale solo se e' davvero il primo dell'azienda.
+      const precedente = await this.prisma.permissionAuditLog.findFirst({
+        where: { tenantId, timestamp: { lt: primo.timestamp } },
+        select: { id: true },
+      })
+      if (precedente) {
+        return {
+          isValid: false,
+          totalLogs: logs.length,
+          firstInvalidLogId: primo.id,
+          error: "Anello di genesi a meta' catena: esistono righe precedenti",
+        }
+      }
+    }
     if (!eGenesi) {
       const agganciato = options?.startDate
         ? await this.prisma.permissionAuditLog.findFirst({

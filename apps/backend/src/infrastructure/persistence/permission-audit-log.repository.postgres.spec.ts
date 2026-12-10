@@ -283,7 +283,7 @@ describe('PermissionAuditLog: catena hash serializzata per azienda (Postgres rea
     expect(esito.error).not.toContain('azione-riscritta')
   })
 
-  it('anche il primo anello con contenuto alterato e invalido', async () => {
+  it("anche il primo anello con contenuto alterato e' invalido", async () => {
     const tenantId = nuovaAzienda()
     const primo = await inserisciAnello(tenantId, {
       previous: '0',
@@ -295,9 +295,9 @@ describe('PermissionAuditLog: catena hash serializzata per azienda (Postgres rea
     expect(esito).toMatchObject({ isValid: false, firstInvalidLogId: primo.id })
   })
 
-  it('con startDate il primo anello dell intervallo si aggancia alla riga precedente', async () => {
+  it("con startDate il primo anello dell'intervallo si aggancia alla riga precedente", async () => {
     const tenantId = nuovaAzienda()
-    await Promise.all([accoda(tenantId, 0)])
+    await accoda(tenantId, 0)
     for (let n = 1; n < 5; n++) await accoda(tenantId, n)
     const righe = await owner.permissionAuditLog.findMany({
       where: { tenantId },
@@ -311,7 +311,7 @@ describe('PermissionAuditLog: catena hash serializzata per azienda (Postgres rea
     expect(esito).toEqual({ isValid: true, totalLogs: 3 })
   })
 
-  it('con startDate un primo anello orfano (previousHash inesistente) e invalido', async () => {
+  it("con startDate un primo anello orfano (previousHash inesistente) e' invalido", async () => {
     const tenantId = nuovaAzienda()
     await accoda(tenantId, 0)
     const orfano = await inserisciAnello(tenantId, {
@@ -357,5 +357,21 @@ describe('PermissionAuditLog: catena hash serializzata per azienda (Postgres rea
       )
     ).rejects.toThrow(/timestamp/)
     expect(await owner.permissionAuditLog.count({ where: { tenantId } })).toBe(0)
+  })
+
+  it("con startDate un anello di genesi a meta' catena (esistono righe precedenti) e' rotto", async () => {
+    const tenantId = nuovaAzienda()
+    await accoda(tenantId, 0)
+    await accoda(tenantId, 1)
+    const riscritto = await inserisciAnello(tenantId, {
+      previous: '0',
+      timestamp: new Date(Date.now() + 60_000),
+    })
+    const esito = await TenantContext.run({ tenantId }, () =>
+      repo.validateChainIntegrity(tenantId, { startDate: new Date(Date.now() + 30_000) })
+    )
+    expect(esito.isValid).toBe(false)
+    expect(esito.firstInvalidLogId).toBe(riscritto.id)
+    expect(esito.error).toContain('genesi')
   })
 })

@@ -137,7 +137,9 @@ export class DichiaraDisservizioUseCase {
       const sintesi = esiti
         .map(e => `${e.servizio}=${e.esito === 'TRANSIZIONE' ? 'T' : 'G'}`)
         .join(',')
-      const azione = `${AZIONE_AUDIT_DICHIARAZIONE} ${d.stato} [${sintesi}] ${motivo}`.slice(0, 255)
+      const azione = Array.from(`${AZIONE_AUDIT_DICHIARAZIONE} ${d.stato} [${sintesi}] ${motivo}`)
+        .slice(0, 255)
+        .join('')
       await this.auditQueue.add(
         'permission-check',
         {
