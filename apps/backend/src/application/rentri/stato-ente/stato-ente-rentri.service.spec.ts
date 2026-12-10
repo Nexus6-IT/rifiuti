@@ -90,6 +90,11 @@ function mondo() {
     ultimoPerServizio: jest.fn(
       async (s: ServizioRentri) => [...eventi].reverse().find(e => e.servizio === s) ?? null
     ),
+    ultimiPerServizio: jest.fn(async () => {
+      const mappa = new Map<ServizioRentri, EventoStatoEnte>()
+      for (const e of eventi) mappa.set(e.servizio, e)
+      return mappa
+    }),
     inserisci: jest.fn(async (n: NuovoEventoStatoEnte) => {
       const ultimoStato = [...eventi].reverse().find(x => x.servizio === n.servizio)?.statoA
       if (w.insertDuplicato || (ultimoStato ?? 'SCONOSCIUTO') !== n.statoDa) return null
@@ -244,6 +249,19 @@ describe('StatoEnteRentriService', () => {
       const e = m.eventi.slice(base).find(x => x.servizio === 'FORMULARI')
       expect(e).toMatchObject({ statoA: 'LENTO', fonte: 'SONDA', messaggioEnte: 'Rallentamenti' })
       expect(m.avvisi.avvisaNonDisponibile).not.toHaveBeenCalled()
+    })
+
+    it('LENTO per Warning della sonda -> OPERATIVO con la sola sonda, senza traffico: evento SONDA', async () => {
+      const m = mondo()
+      await giro(m, OK)
+      await giro(m, { ...OK, stato: 'Warning', warnings: ['Rallentamenti'] } as EsitoStatus)
+      expect(m.eventi.filter(e => e.statoA === 'LENTO')).toHaveLength(6)
+      const base = m.eventi.length
+      for (let i = 0; i < 6; i++) await giro(m, OK)
+      const rientri = m.eventi.slice(base).filter(e => e.statoA === 'OPERATIVO')
+      expect(rientri).toHaveLength(6)
+      expect(rientri[0]).toMatchObject({ statoDa: 'LENTO', fonte: 'SONDA' })
+      expect(rientri[0].riepilogo).toMatchObject({ motivo: 'RIENTRO_LENTO_SONDA' })
     })
 
     it('Planned: la manutenzione e visibile in lettura, nessuna transizione', async () => {
@@ -652,6 +670,13 @@ describe('StatoEnteRentriService', () => {
         dichiaratoDa: null,
         createdAt: T0,
       })
+      it('una dichiarazione con motivo uguale al codice di scadenza resta DICHIARAZIONE (m3)', async () => {
+        const m = mondo()
+        m.eventi.push(ev('FORMULARI', 'DICHIARAZIONE', { motivo: 'NESSUNA_EVIDENZA_RECENTE' }))
+        const v = await m.svc.leggi()
+        expect(v.servizi.find(x => x.servizio === 'FORMULARI')?.fonte).toBe('DICHIARAZIONE')
+      })
+
       it('PASSIVO, SONDA, DICHIARAZIONE e SCADENZA (motivo NESSUNA_EVIDENZA_RECENTE); null senza eventi', async () => {
         const m = mondo()
         m.eventi.push(
