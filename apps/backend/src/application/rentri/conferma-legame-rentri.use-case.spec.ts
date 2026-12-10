@@ -1,4 +1,5 @@
 import { ConfermaLegameRENTRIUseCase } from './conferma-legame-rentri.use-case'
+import { FirModificatoNelFrattempoError } from '../../core/domain/errors'
 import { DomainException } from '../../domain/shared/domain-exception'
 
 /**
@@ -45,7 +46,7 @@ describe('ConfermaLegameRENTRIUseCase', () => {
     const result = await useCase.execute(FIR_ID, TENANT_ID, 'correlazione-1')
 
     expect(mockFIR.confermaLegameRENTRI).toHaveBeenCalledWith('correlazione-1')
-    expect(mockFIRRepository.save).toHaveBeenCalledWith(mockFIR)
+    expect(mockFIRRepository.save).toHaveBeenCalledWith(mockFIR, { verificaVersione: true })
     expect(result.numeroFir).toBe('RENTRI-NUM-000555')
   })
 
@@ -78,5 +79,21 @@ describe('ConfermaLegameRENTRIUseCase', () => {
 
     await expect(useCase.execute(FIR_ID, TENANT_ID)).rejects.toThrow(DomainException)
     expect(mockFIRRepository.save).not.toHaveBeenCalled()
+  })
+
+  it('versione cambiata nel frattempo: il salvataggio condizionato fallisce e l errore (409) arriva a chi chiama', async () => {
+    const mockFIR: any = {
+      id: FIR_ID,
+      tenantId: TENANT_ID,
+      rentriNumeroFirProposto: 'RENTRI-NUM-000555',
+      confermaLegameRENTRI: jest.fn(),
+    }
+    mockFIRRepository.findById.mockResolvedValue(mockFIR)
+    mockFIRRepository.save.mockRejectedValue(new FirModificatoNelFrattempoError(FIR_ID))
+
+    await expect(useCase.execute(FIR_ID, TENANT_ID)).rejects.toBeInstanceOf(
+      FirModificatoNelFrattempoError
+    )
+    expect(mockLogger.info).not.toHaveBeenCalled()
   })
 })
