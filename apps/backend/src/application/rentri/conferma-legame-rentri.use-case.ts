@@ -46,7 +46,9 @@ export class ConfermaLegameRENTRIUseCase {
     }
 
     fir.confermaLegameRENTRI(correlationId)
-    await this.firRepository.save(fir)
+    // Atto con valore legale: la scrittura riesce solo se la versione letta e' ancora quella
+    // in banca dati. Una conferma doppia o una corsa con rifiuto/sync da' FirModificatoNelFrattempoError (409).
+    await this.firRepository.save(fir, { verificaVersione: true })
 
     this.logger.info('Legame RENTRI confermato esplicitamente dall’utente', {
       firId,
