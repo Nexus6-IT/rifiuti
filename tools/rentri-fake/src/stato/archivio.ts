@@ -229,8 +229,25 @@ export interface AllegatoFake {
 export type StatoTransazione = 'in_elaborazione' | 'completata'
 
 export interface Guasto {
-  stato: number
+  /** Stato HTTP da rispondere; assente = nessun errore (solo ritardo o connessione chiusa). */
+  stato?: number
+  /** Richieste ancora da colpire; `-1` = finche' non si toglie. */
   volte: number
+  /** Prefisso del servizio colpito (`formulari`, `vidimazione-formulari`, ...); assente = tutti. */
+  servizio?: string
+  /** Ritardo prima di rispondere, in millisecondi. */
+  ritardoMs?: number
+  /** `connessione`: il socket viene chiuso senza alcuna risposta. */
+  tipo?: 'connessione'
+  /** Istante (ms epoch) in cui il guasto scade da solo. */
+  scadeAlMs?: number
+}
+
+/** Stato impostabile del `GET /status` di un servizio (`StatusResponse` dei contratti). */
+export interface StatoApi {
+  status: string
+  warnings: string[]
+  planned_notices: string[]
 }
 
 /**
@@ -415,6 +432,7 @@ export class Archivio {
   private formulari = new Map<string, Formulario>()
   private transazioni = new Map<string, Transazione>()
   private guasto: Guasto | null = null
+  private statiApi = new Map<string, StatoApi>()
   private sessioniFirma = new Map<string, SessioneFirma>()
   private trasmissioniDati = new Map<string, TrasmissioneDatiFake>()
 
@@ -470,6 +488,7 @@ export class Archivio {
     this.formulari.clear()
     this.transazioni.clear()
     this.guasto = null
+    this.statiApi.clear()
     this.creazioniAutomatiche = false
     this.codiciEerOverride = null
     this.sessioniFirma.clear()
@@ -646,15 +665,50 @@ export class Archivio {
   }
 
   /**
-   * Restituisce il guasto se ancora attivo e ne consuma un'occorrenza.
+   * Restituisce il guasto se ancora attivo per il percorso dato e ne consuma
+   * un'occorrenza (con `volte: -1` non se ne consuma nessuna). Senza percorso
+   * il filtro per servizio non si applica.
    */
-  guastoAttivo(): Guasto | null {
-    if (!this.guasto || this.guasto.volte <= 0) {
+  guastoAttivo(percorso?: string, adesso: number = Date.now()): Guasto | null {
+    const guasto = this.guasto
+    if (!guasto) {
       return null
     }
+    if (guasto.scadeAlMs !== undefined && adesso >= guasto.scadeAlMs) {
+      this.guasto = null
+      return null
+    }
+    if (guasto.volte === 0 || guasto.volte < -1) {
+      return null
+    }
+    if (guasto.servizio && percorso !== undefined) {
+      const radice = `/${guasto.servizio}`
+      if (
+        percorso !== radice &&
+        !percorso.startsWith(`${radice}/`) &&
+        !percorso.startsWith(`${radice}?`)
+      ) {
+        return null
+      }
+    }
 
-    this.guasto.volte -= 1
-    return this.guasto
+    if (guasto.volte > 0) {
+      guasto.volte -= 1
+    }
+    return guasto
+  }
+
+  impostaStatoApi(servizio: string, stato: StatoApi | null): void {
+    if (stato) {
+      this.statiApi.set(servizio, stato)
+    } else {
+      this.statiApi.delete(servizio)
+    }
+  }
+
+  /** Stato del `GET /status` del servizio: quello impostato, altrimenti `Ok`. */
+  statoApi(servizio: string): StatoApi {
+    return this.statiApi.get(servizio) ?? { status: 'Ok', warnings: [], planned_notices: [] }
   }
 
   salvaFormulario(formulario: Formulario): void {

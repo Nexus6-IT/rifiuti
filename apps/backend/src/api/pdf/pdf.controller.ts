@@ -20,6 +20,10 @@ import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { MUDGeneratorService } from '../../application/mud/mud-generator.service'
 import { VerifySignaturesUseCase } from '../../application/signatures/verify-signatures.use-case'
 import { generaQrVidimazione } from '../../infrastructure/rentri/qr/qr-vidimazione'
+import {
+  conNumeroEnte,
+  leggiNumeriEnteDeiFir,
+} from '../../application/rentri/scorta/numero-vidimato-per-emissione'
 import { requireRequestTenantId } from '../../core/context/resolve-request-tenant'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 import { ModelliStampaService } from '../../application/modelli-stampa/modelli-stampa.service'
@@ -103,6 +107,18 @@ export class PdfController {
     return fir.rentriQrCodeBytes ? await generaQrVidimazione(fir.rentriQrCodeBytes) : undefined
   }
 
+  /** I FIR con il numero dell'ente (scorta) e i byte del QR, in una sola lettura per tutta la serie. */
+  private async conNumeroEnte<
+    T extends { id: string; rentriNumeroFir?: string | null; rentriQrCodeBytes?: string | null },
+  >(tenantId: string, firs: readonly T[]): Promise<T[]> {
+    const enti = await leggiNumeriEnteDeiFir(
+      this.prisma,
+      tenantId,
+      firs.map(f => f.id)
+    )
+    return firs.map(f => conNumeroEnte(f, enti.get(f.id)))
+  }
+
   @Get('fir/:id')
   @ApiOperation({ summary: 'Download FIR as PDF' })
   @ApiParam({ name: 'id', type: String, description: 'FIR ID' })
@@ -149,13 +165,18 @@ export class PdfController {
     // che una copia non vidimata *sembri* vidimata (l'esatto problema che
     // questa modifica corregge) è più alto del beneficio di un QR "parlante".
     // L'assenza di QR è un segnale univoco, verificabile a colpo d'occhio.
-    const qrCodeDataUrl = await this.qrDelFir(fir)
+    //
+    // Il numero e i byte del QR stanno in scorta (numero consumato dal FIR all'emissione: FIR
+    // cartaceo vidimato, anche in MANUALE): `conNumeroEnte` li porta sul PDF. Senza numero
+    // consumato il FIR esce come prima.
+    const [firPerStampa] = await this.conNumeroEnte(tenantId, [fir])
+    const qrCodeDataUrl = await this.qrDelFir(firPerStampa)
 
     const modello = await this.modelloPerFir(tenantId, modelloId)
     const pdfBuffer = await this.rendi(() =>
       modello
-        ? this.pdfService.generateFIRPDF(fir, qrCodeDataUrl, modello)
-        : this.pdfService.generateFIRPDF(fir, qrCodeDataUrl)
+        ? this.pdfService.generateFIRPDF(firPerStampa, qrCodeDataUrl, modello)
+        : this.pdfService.generateFIRPDF(firPerStampa, qrCodeDataUrl)
     )
 
     res.set({
@@ -192,7 +213,10 @@ export class PdfController {
     }
 
     const elementi = await Promise.all(
-      ordinati.map(async fir => ({ fir, qrCodeDataUrl: await this.qrDelFir(fir) }))
+      (await this.conNumeroEnte(tenantId, ordinati)).map(async fir => ({
+        fir,
+        qrCodeDataUrl: await this.qrDelFir(fir),
+      }))
     )
     const modello = await this.modelloPerFir(tenantId, dto.modelloId)
     const pdfBuffer = await this.rendi(() => this.pdfService.generateFIRSeriePDF(elementi, modello))

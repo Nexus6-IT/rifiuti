@@ -299,6 +299,14 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     motivo:
       'RENTRI: trasmissione dei dati dei FIR con rifiuti pericolosi (estrazione dall’xFIR, invio, annullamento; FIR in viaggio)',
   },
+  'api/rentri/rentri-continuita.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: continuita per azienda (attiva, disattiva, stato)',
+  },
+  'api/rentri/rentri-riallineamento.controller.ts': {
+    chiavi: ['rentri'],
+    motivo: 'RENTRI: elenco di riallineamento dopo la continuita (voci, non dovuta, riprova)',
+  },
   'api/rentri/rentri-copie-cartacee.controller.ts': {
     chiavi: ['rentri'],
     motivo:
@@ -311,6 +319,12 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
   'api/rentri/rentri-modalita-legame.controller.ts': {
     chiavi: ['rentri'],
     motivo: 'RENTRI: modalita di legame',
+  },
+  'api/rentri/rentri-stato-ente.controller.ts': {
+    chiavi: ['rentri'],
+    metodi: { dichiarazione: 'senza-modulo' },
+    motivo:
+      "RENTRI: stato dell'ente (la dichiarazione di disservizio e' di piattaforma, SUPER_ADMIN)",
   },
   'api/rentri/rentri-registro.controller.ts': { chiavi: ['rentri'], motivo: 'RENTRI: registro' },
   'api/rentri/rentri-registro-esportazioni.controller.ts': {

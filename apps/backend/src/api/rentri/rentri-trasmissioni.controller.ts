@@ -26,7 +26,10 @@ import { RUOLI_AMMINISTRATIVI, richiediRuoloEffettivo } from '../me/richiedi-ruo
 import { LoggerService } from '../../core/logger/logger.service'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
-import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+import {
+  FirBloccatoAllInvioError,
+  descriviBloccoInvio,
+} from '../../domain/fir/guardia-invio-rentri'
 import { TrasmettiFirPericolosoUseCase } from '../../application/rentri/trasmetti-fir-pericoloso.use-case'
 import { AnnullaTrasmissioneFirUseCase } from '../../application/rentri/annulla-trasmissione-fir.use-case'
 import { LeggiTrasmissioniFirUseCase } from '../../application/rentri/leggi-trasmissioni-fir.use-case'
@@ -40,6 +43,7 @@ import {
   ElencoTrasmissioniQueryDto,
   TrasmettiFirPericolosoDto,
 } from './dto/trasmissioni-fir-rentri.dto'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` delle trasmissioni che l'interfaccia deve poter distinguere come CONFLITTO (409): il messaggio e' gia'
@@ -200,6 +204,7 @@ export class RentriTrasmissioniController {
 
   /** «Trasmetti i dati»: estrae i dati dall'ultimo xFIR e li invia all'ente. */
   @Post('fir/:id/trasmissione')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: "Trasmette all'ente i dati del FIR con rifiuti pericolosi",
     description:
@@ -244,6 +249,7 @@ export class RentriTrasmissioniController {
 
   /** Annulla una trasmissione presso l'ente. NON e' reversibile. */
   @Delete('trasmissioni/:id')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Annulla una trasmissione dei dati presso l’ente (non reversibile)',
   })
@@ -280,11 +286,8 @@ export class RentriTrasmissioniController {
 
   private mappaErrore(error: unknown): Error {
     if (error instanceof FirBloccatoAllInvioError) {
-      return new ConflictException({
-        statusCode: 409,
-        codice: FirBloccatoAllInvioError.CODICE,
-        message: FirBloccatoAllInvioError.MESSAGGIO_UTENTE,
-      })
+      const { codice, messaggio } = descriviBloccoInvio(error)
+      return new ConflictException({ statusCode: 409, codice, message: messaggio })
     }
     if (!(error instanceof DomainException)) {
       return traduciErroreEnte(error)

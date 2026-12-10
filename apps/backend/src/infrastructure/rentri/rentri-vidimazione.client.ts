@@ -1,6 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common'
 import { HttpService } from '@nestjs/axios'
-import { firstValueFrom } from 'rxjs'
+import { firstValueFrom, type Observable } from 'rxjs'
 import { LoggerService } from '../../core/logger/logger.service'
 import { MetricsService } from '../../core/metrics/metrics.service'
 import { TenantContext } from '../../core/context/tenant-context'
@@ -10,6 +10,8 @@ import { RentriSignatureService } from './rentri-signature.service'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
+import { osservaTentativo } from './disponibilita/osserva-esito-rentri'
+import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { EsitoIncertoEnteError } from './esito-incerto.error'
 
@@ -66,7 +68,9 @@ export class RentriVidimazioneClient {
     private readonly signature: RentriSignatureService,
     // Limitatore preventivo per tenant, OPZIONALE come negli altri client RENTRI (le costruzioni dirette nei test non
     // lo passano); il modulo lo inietta sempre. Vale per il solo POST di vidimazione.
-    private readonly rateLimiter?: RentriRateLimiterService
+    private readonly rateLimiter?: RentriRateLimiterService,
+    // K4: rilevatore passivo della disponibilita' dell'ente, OPZIONALE come il limitatore.
+    private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext('RentriVidimazioneClient')
   }
@@ -344,7 +348,8 @@ export class RentriVidimazioneClient {
       tentativo++
     ) {
       const headers = await this.buildAuthHeaders(tenantId)
-      const response = await firstValueFrom(
+      const response = await this.osservaHttp(
+        tenantId,
         this.httpService.get(url, {
           headers,
           timeout: this.timeout,
@@ -393,7 +398,8 @@ export class RentriVidimazioneClient {
       tentativo++
     ) {
       const headers = await this.buildAuthHeaders(tenantId)
-      const response = await firstValueFrom(
+      const response = await this.osservaHttp(
+        tenantId,
         this.httpService.get(url, { headers, timeout: this.timeout, validateStatus: () => true })
       )
 
@@ -437,7 +443,10 @@ export class RentriVidimazioneClient {
       const headers = { ...(await this.buildAuthHeaders(tenantId)), ...extraHeaders }
 
       try {
-        return await firstValueFrom(this.httpService.get(url, { headers, timeout: this.timeout }))
+        return await this.osservaHttp(
+          tenantId,
+          this.httpService.get(url, { headers, timeout: this.timeout })
+        )
       } catch (error: any) {
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') throw error
@@ -561,7 +570,8 @@ export class RentriVidimazioneClient {
       const headers = await this.buildAuthHeaders(tenantId)
 
       try {
-        return await firstValueFrom(
+        return await this.osservaHttp(
+          tenantId,
           this.httpService.put(url, undefined, { headers, timeout: this.timeout })
         )
       } catch (error: any) {
@@ -612,8 +622,26 @@ export class RentriVidimazioneClient {
     return contesto
   }
 
+  /**
+   * K4: osserva UN tentativo HTTP fuori dal limitatore (le GET e la PUT di questo
+   * client) per il rilevatore passivo (servizio `VIDIMAZIONE_FORMULARI`).
+   * Nessun effetto sul risultato o sugli errori.
+   */
+  private osservaHttp<T>(tenantId: string | undefined, richiesta: Observable<T>): Promise<T> {
+    if (!this.disponibilita) return firstValueFrom(richiesta)
+    return osservaTentativo(
+      this.disponibilita,
+      'VIDIMAZIONE_FORMULARI',
+      tenantId ?? this.tenantIdCorrente(),
+      () => firstValueFrom(richiesta)
+    )
+  }
+
   private conRateLimiter<T>(tenantId: string, azione: () => Promise<T>): Promise<T> {
-    return conRateLimiterPerTenant(this.rateLimiter, this.metrics, tenantId, azione)
+    return conRateLimiterPerTenant(this.rateLimiter, this.metrics, tenantId, azione, {
+      servizio: 'VIDIMAZIONE_FORMULARI',
+      osservatore: this.disponibilita,
+    })
   }
 
   private async buildAuthHeaders(tenantId?: string): Promise<Record<string, string>> {

@@ -76,4 +76,15 @@ describe('FlagProbe', () => {
     expect(voce?.state).toBe('off')
     expect(voce?.detail).toContain('RENTRI_API_URL non impostata')
   })
+
+  it('la sonda dell ente RENTRI e spenta di default e si accende solo con true', () => {
+    const stato = (valore?: string) =>
+      probeCon({ RENTRI_SONDA_ENTE_ATTIVA: valore })
+        .raccogli()
+        .find(v => v.key === 'flag.rentri-sonda-ente')?.state
+    expect(stato(undefined)).toBe('off')
+    expect(stato('false')).toBe('off')
+    expect(stato('1')).toBe('off')
+    expect(stato('true')).toBe('ok')
+  })
 })

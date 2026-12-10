@@ -29,6 +29,7 @@ import {
 } from '../../application/rentri/trasbordo-parziale-rentri.use-case'
 import { TrasbordoParzialeFirRentriDto } from './dto/trasbordo-parziale-fir-rentri.dto'
 import { FirmaPartenzaFirRentriDto } from './dto/firma-partenza-fir-rentri.dto'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
  * `rule` degli errori di VALIDAZIONE del trasbordo parziale (FIR in viaggio, P7): 400 con `codice` stabile e il
@@ -95,6 +96,7 @@ export class RentriTrasbordoParzialeController {
    * nato) o il figlio resta a meta', l'errore lo dice con un codice stabile.
    */
   @Post(':id/trasbordo-parziale')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Dichiara il trasbordo parziale di una parte del carico a un altro trasportatore',
     description:
@@ -151,6 +153,7 @@ export class RentriTrasbordoParzialeController {
    * lo STESSO figlio, mai un secondo.
    */
   @Post(':id/trasbordo-parziale/:figlioId/riprendi')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Porta a termine un trasbordo parziale rimasto a metà',
     description:
@@ -199,6 +202,7 @@ export class RentriTrasbordoParzialeController {
    * mostra un trasbordo non firmato che e' proprio il suo. Una sola richiesta sul telefono.
    */
   @Post(':id/firma-trasbordo-parziale')
+  @BloccatoInContinuita()
   @ApiOperation({
     summary: 'Firma il trasbordo parziale su RENTRI',
     description:

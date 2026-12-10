@@ -1,0 +1,238 @@
+import { Injectable } from '@angular/core'
+import { HttpClient, HttpParams } from '@angular/common/http'
+import { Observable } from 'rxjs'
+import { environment } from '../../../../environments/environment'
+
+export type ServizioRentri =
+  | 'FORMULARI'
+  | 'CA_RENTRI'
+  | 'VIDIMAZIONE_FORMULARI'
+  | 'DATI_REGISTRI'
+  | 'ANAGRAFICHE'
+  | 'CODIFICHE'
+
+export type StatoEnte = 'SCONOSCIUTO' | 'OPERATIVO' | 'LENTO' | 'NON_DISPONIBILE' | 'IN_RIPRESA'
+
+export type FonteStato = 'PASSIVO' | 'SONDA' | 'DICHIARAZIONE' | 'SCADENZA'
+
+/** Una transizione dello stato dell'ente (`GET /rentri/stato-ente/storico`): dato globale, non di un'azienda. */
+export interface TransizioneStorico {
+  id: string
+  servizio: ServizioRentri
+  da: StatoEnte
+  a: StatoEnte
+  quando: string
+  fonte: FonteStato
+  motivo: string | null
+  messaggioEnte: string | null
+}
+
+export interface StatoServizio {
+  servizio: ServizioRentri
+  stato: StatoEnte
+  dal: string | null
+  /** Chi ha deciso lo stato attuale; `null` se mai valutato. */
+  fonte: FonteStato | null
+  ultimoEsitoIl: string | null
+  messaggioEnte: string | null
+  manutenzioni: string[]
+  continuitaConsigliata: boolean
+}
+
+/** Risposta di `GET /rentri/stato-ente`. */
+export interface StatoEnteVista {
+  servizi: StatoServizio[]
+  continuitaConsigliata: boolean
+  aggiornatoIl: string
+}
+
+export interface PeriodoContinuita {
+  id: string
+  apertoIl: string
+  apertoDa: string | null
+  motivoApertura: string
+  statoEnteAllApertura: Record<string, string>
+  chiusoIl: string | null
+  chiusoDa: string | null
+  motivoChiusura: string | null
+  elencoCompletoIl: string | null
+}
+
+/** Risposta di `GET /rentri/continuita`. */
+export interface StatoContinuita {
+  periodoAperto: PeriodoContinuita | null
+  ultimiPeriodi: PeriodoContinuita[]
+}
+
+export type TipoVoce =
+  | 'TRASMISSIONE_PERICOLOSO'
+  | 'COPIA_CARTACEA'
+  | 'TRASMISSIONE_REGISTRO'
+  | 'OPERAZIONE_SOSPESA'
+  | 'NUMERO_DA_ANNULLARE'
+  | 'FIR_DIGITALE_DA_VERIFICARE'
+
+export type StatoVoce =
+  | 'DA_FARE'
+  | 'IN_CORSO'
+  | 'FATTA'
+  | 'IN_ERRORE'
+  | 'NON_DOVUTA'
+  | 'FATTA_ALTROVE'
+
+export interface VoceRiallineamento {
+  id: string
+  periodoId: string
+  daPeriodoPrecedente: boolean
+  tipo: TipoVoce
+  oggettoTipo: string
+  oggettoId: string
+  stato: StatoVoce
+  scadenza: string | null
+  scadenzaIndicativa: true
+  esecuzione: 'AUTOMATICA' | 'GESTO'
+  motivoChiusura: string | null
+  tentativi: number
+  ultimoErroreCodice: string | null
+  ultimoErrore: string | null
+  creataIl: string
+  aggiornataIl: string
+}
+
+/** Risposta di `GET /rentri/riallineamento`. */
+export interface ElencoRiallineamento {
+  periodo: PeriodoContinuita | null
+  terminiIndicativi: true
+  tipiNonGenerati: TipoVoce[]
+  conteggi: Record<StatoVoce, number>
+  voci: VoceRiallineamento[]
+}
+
+export const CODICE_MOTIVO_OBBLIGATORIO = 'MOTIVO_CONTINUITA_OBBLIGATORIO'
+export const CODICE_IN_CONTINUITA = 'RENTRI_IN_CONTINUITA'
+
+/** Il periodo e' aperto: vero se c'e' un periodo senza chiusura. Accetta anche `null`/`undefined` (stato non ancora letto). */
+export function inContinuita(
+  stato: Pick<StatoContinuita, 'periodoAperto'> | PeriodoContinuita | null | undefined
+): boolean {
+  if (!stato) return false
+  if ('periodoAperto' in stato)
+    return !!stato.periodoAperto && stato.periodoAperto.chiusoIl === null
+  return stato.chiusoIl === null
+}
+
+/** Ora locale HH:MM di un istante ISO. */
+export function oraLocale(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+const SERVIZI_CHE_PROPONGONO: readonly ServizioRentri[] = ['FORMULARI', 'CA_RENTRI']
+
+/** Servizi che propongono la continuita' (FORMULARI, CA_RENTRI) e risultano non disponibili. */
+export function serviziGiu(stato: StatoEnteVista | null): StatoServizio[] {
+  return (stato?.servizi ?? []).filter(
+    s => SERVIZI_CHE_PROPONGONO.includes(s.servizio) && s.stato === 'NON_DISPONIBILE'
+  )
+}
+
+/** Motivo proposto all'attivazione (piano §3.5), modificabile; vuoto se nessun servizio e' giu'. */
+export function motivoPredefinito(stato: StatoEnteVista | null): string {
+  const dal = serviziGiu(stato)
+    .map(s => s.dal)
+    .filter((d): d is string => !!d)
+    .sort()[0]
+  if (serviziGiu(stato).length === 0) return ''
+  const dichiarato = serviziGiu(stato).some(s => s.fonte === 'DICHIARAZIONE')
+  const chi = dichiarato ? "segnalato dall'amministrazione di WasteFlow" : 'rilevato da WasteFlow'
+  return `Ente non disponibile${dal ? ` dalle ${oraLocale(dal)}` : ''}, ${chi}`
+}
+
+/** Codice macchina di un errore HTTP del backend (il filtro globale lo mette in `error.error`). */
+export function codiceErrore(err: unknown): string | null {
+  const e = err as { error?: { error?: string; code?: string } } | null
+  return e?.error?.error ?? e?.error?.code ?? null
+}
+
+/** Messaggio in italiano di un errore della continuita'; il testo del backend e' gia' in italiano. */
+export function messaggioErroreContinuita(err: unknown, ripiego: string): string {
+  const e = err as { status?: number; error?: { message?: string | string[] } } | null
+  if (codiceErrore(err) === CODICE_IN_CONTINUITA) {
+    const m = e?.error?.message
+    const testo = Array.isArray(m) ? m.join(' ') : m
+    return (
+      testo ||
+      "Operazione non disponibile durante la continuità RENTRI: emetti il FIR cartaceo oppure chiedi all'amministratore di chiudere la continuità."
+    )
+  }
+  const m = e?.error?.message
+  const testo = Array.isArray(m) ? m.filter(x => typeof x === 'string').join(' ') : m
+  return typeof testo === 'string' && testo.trim() ? testo : ripiego
+}
+
+/**
+ * Client della continuita' RENTRI (K5, K6, K8a). Legge solo dati gia' raccolti: nessuna chiamata all'ente.
+ * `inContinuita` e' l'helper da usare dove serve sapere se l'azienda e' in continuita'.
+ */
+@Injectable({ providedIn: 'root' })
+export class ContinuitaService {
+  private readonly API = `${environment.apiUrl}/rentri`
+
+  constructor(private readonly http: HttpClient) {}
+
+  statoEnte(): Observable<StatoEnteVista> {
+    return this.http.get<StatoEnteVista>(`${this.API}/stato-ente`)
+  }
+
+  dichiara(dati: {
+    stato: 'NON_DISPONIBILE' | 'REVOCA'
+    servizi?: ServizioRentri[]
+    motivo: string
+  }): Observable<{
+    servizi: Array<{ servizio: ServizioRentri; esito: 'TRANSIZIONE' | 'GIA_IN_STATO' }>
+  }> {
+    return this.http.post<{
+      servizi: Array<{ servizio: ServizioRentri; esito: 'TRANSIZIONE' | 'GIA_IN_STATO' }>
+    }>(`${this.API}/stato-ente/dichiarazione`, dati)
+  }
+
+  storico(servizio?: ServizioRentri, limite?: number): Observable<TransizioneStorico[]> {
+    let params = new HttpParams()
+    if (servizio) params = params.set('servizio', servizio)
+    if (limite) params = params.set('limite', String(limite))
+    return this.http.get<TransizioneStorico[]>(`${this.API}/stato-ente/storico`, { params })
+  }
+
+  continuita(): Observable<StatoContinuita> {
+    return this.http.get<StatoContinuita>(`${this.API}/continuita`)
+  }
+
+  attiva(motivo?: string): Observable<PeriodoContinuita> {
+    return this.http.post<PeriodoContinuita>(`${this.API}/continuita/attiva`, this.corpo(motivo))
+  }
+
+  disattiva(motivo?: string): Observable<PeriodoContinuita> {
+    return this.http.post<PeriodoContinuita>(`${this.API}/continuita/disattiva`, this.corpo(motivo))
+  }
+
+  elenco(periodo?: string): Observable<ElencoRiallineamento> {
+    let params = new HttpParams()
+    if (periodo) params = params.set('periodo', periodo)
+    return this.http.get<ElencoRiallineamento>(`${this.API}/riallineamento`, { params })
+  }
+
+  riprova(id: string): Observable<VoceRiallineamento> {
+    return this.http.post<VoceRiallineamento>(`${this.API}/riallineamento/${id}/riprova`, {})
+  }
+
+  nonDovuta(id: string, motivo: string): Observable<VoceRiallineamento> {
+    return this.http.post<VoceRiallineamento>(`${this.API}/riallineamento/${id}/non-dovuta`, {
+      motivo,
+    })
+  }
+
+  private corpo(motivo?: string): { motivo?: string } {
+    const m = motivo?.trim()
+    return m ? { motivo: m } : {}
+  }
+}

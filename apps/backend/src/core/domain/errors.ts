@@ -129,6 +129,26 @@ export class MetodoLocaleNonConsentitoSuFirLegatoError extends DomainError {
 }
 
 /**
+ * Il FIR ha un legame RENTRI solo PROPOSTO (modalita' IBRIDA: SYNCED con `rentriNumeroFirProposto`
+ * e `rentriNumeroFir` nullo): il formulario esiste gia' presso l'ente, quindi finche' l'utente non
+ * lo conferma o lo rifiuta nessuna operazione locale (aggancio, presa in carico, consegna,
+ * annullo, modifica) e' ammessa. Risposta 409.
+ */
+export class FirLegameDaConfermareError extends DomainError {
+  static readonly CODICE = 'FIR_LEGAME_DA_CONFERMARE'
+
+  constructor(
+    readonly numeroProposto: string,
+    readonly operazione: string
+  ) {
+    super(
+      `Operazione '${operazione}' non consentita: conferma o rifiuta prima il legame proposto (n. ${numeroProposto})`
+    )
+    this.name = 'FirLegameDaConfermareError'
+  }
+}
+
+/**
  * Dopo l'annullamento della registrazione nata dalla ricopia di un FIR l'indice unico della ricopia
  * resta occupato e la catena e' annullata: il FIR non si puo' ricopiare di nuovo. Stessa indicazione
  * nell'avviso dell'annullamento e qui, per chi riprova la ricopia.

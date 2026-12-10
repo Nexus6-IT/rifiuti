@@ -8,7 +8,10 @@ import {
 import { RentriCopieController } from './rentri-copie.controller'
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator'
 import { DomainException } from '../../domain/shared/domain-exception'
-import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+import {
+  FirBloccatoAllInvioError,
+  FirCartaceoContinuitaError,
+} from '../../domain/fir/guardia-invio-rentri'
 
 /** FIR in viaggio P10 — rotte della quarta copia digitale: ruolo effettivo, viste senza id interni, errori con `codice`. */
 describe('RentriCopieController', () => {
@@ -147,6 +150,17 @@ describe('RentriCopieController', () => {
     expect(e.getResponse().codice).toBe(FirBloccatoAllInvioError.CODICE)
     leggi.execute.mockRejectedValue(DomainException.notFound('FIR', 'f'))
     await expect(controller.copieDelFir('f', 'B')).rejects.toBeInstanceOf(NotFoundException)
+  })
+
+  it('K6b I2: FIR cartaceo di continuita: 409 col codice e il messaggio del cartaceo, non quelli dell importato', async () => {
+    conferma.execute.mockRejectedValue(new FirCartaceoContinuitaError('fir-segreto'))
+    const e: any = await controller
+      .conferma('f', 'B', 'u1', REQ, { ruolo: 'PRODUTTORE' })
+      .catch(x => x)
+    expect(e).toBeInstanceOf(ConflictException)
+    expect(e.getResponse().codice).toBe('RENTRI_FIR_CARTACEO_CONTINUITA')
+    expect(e.getResponse().message).toMatch(/cartaceo/i)
+    expect(JSON.stringify(e.getResponse())).not.toMatch(/importato|fir-segreto/)
   })
 
   it('errore dell ente (5xx esaurito, 423): 503 col messaggio chiaro, mai un 500 generico', async () => {

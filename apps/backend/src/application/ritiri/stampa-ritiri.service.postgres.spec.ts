@@ -232,6 +232,56 @@ describe('Stampa dei ritiri — Postgres reale, ruolo wasteflow_app', () => {
       expect(fir).toBe(1)
     })
 
+    it('numero della riga (M1): COALESCE(numero legato, numero USATO della scorta, riferimento interno)', async () => {
+      const a = await azienda()
+      const [r1, r2, r3, r4] = await creaRitiri(a, 4, i => ({
+        dataPrevista: '2026-12-12',
+        ordineGiro: i + 1,
+        fascia: 'MATTINA',
+      }))
+      await lancia(a, [r1, r2, r3, r4])
+      const firDi = (ritiroId: string) =>
+        owner.fIR.findFirstOrThrow({ where: { ritiroId, tenantId: a.t } })
+      const [f1, f2, f3, f4] = [await firDi(r1), await firDi(r2), await firDi(r3), await firDi(r4)]
+      // f1: numero consumato dalla scorta (cartaceo); f2: numero legato E consumato (vince il legato);
+      // f3: nessuno dei due (riferimento interno).
+      const scorta = (firId: string, numeroFir: string, progressivo: number) =>
+        owner.rentriNumeroVidimato.create({
+          data: {
+            tenantId: a.t,
+            numIscrSito: 'SITO-M1',
+            codiceBlocco: 'BLK',
+            progressivo,
+            numeroFir,
+            qrCodeBytes: 'cXI=',
+            stato: 'USATO',
+            firId,
+            dataVidimazione: new Date(),
+            dataConsumo: new Date(),
+          },
+        })
+      await scorta(f1.id, 'BCDFG 000001 M', 1)
+      await scorta(f2.id, 'BCDFG 000002 M', 2)
+      await owner.fIR.update({ where: { id: f2.id }, data: { rentriNumeroFir: 'LEGATO 000002' } })
+      // f4: numero consumato ma l'ente ne ha attribuito un altro: la scorta non si usa (come sul PDF).
+      await scorta(f4.id, 'BCDFG 000004 M', 4)
+      await owner.fIR.update({
+        where: { id: f4.id },
+        data: { rentriLastSyncErrorCode: 'RENTRI_NUMERO_FIR_DIVERSO' },
+      })
+      const spia = jest.spyOn(pdf, 'generateDistintaPDF')
+
+      await stampa.distinta(a.t, '2026-12-12')
+
+      const righe = spia.mock.calls[0][0].righe
+      expect(righe.map(r => r.numeroFir)).toEqual([
+        'BCDFG 000001 M',
+        'LEGATO 000002',
+        f3.firNumber,
+        f4.firNumber,
+      ])
+    })
+
     it('con un mezzo filtra per mezzo; un mezzo di un altra azienda e` 404', async () => {
       const a = await azienda()
       const b = await azienda()

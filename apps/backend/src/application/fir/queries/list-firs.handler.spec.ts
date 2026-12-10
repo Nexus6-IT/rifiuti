@@ -119,6 +119,26 @@ describe('ListFIRsQueryHandler', () => {
   }
 
   describe('execute', () => {
+    it('chiede la tolleranza opt-in e riporta nonLeggibili senza includerli in total', async () => {
+      const fir = createFIR('tenant-123')
+      const trovati = jest
+        .spyOn(repository, 'findByTenant')
+        .mockImplementation(async (_t: string, _f?: any, opzioni?: any) => {
+          opzioni?.onNonLeggibile?.('fir-rotto-1')
+          opzioni?.onNonLeggibile?.('fir-rotto-2')
+          return [fir]
+        })
+
+      const result = await handler.execute(new ListFIRsQuery('tenant-123', 'user-123'))
+
+      expect((trovati.mock.calls[0] as unknown[])[2]).toEqual({
+        onNonLeggibile: expect.any(Function),
+      })
+      expect(result.value.items).toHaveLength(1)
+      expect(result.value.total).toBe(1)
+      expect(result.value.nonLeggibili).toBe(2)
+    })
+
     it('should list all FIRs for tenant', async () => {
       const fir1 = createFIR('tenant-123')
       const fir2 = createFIR('tenant-123')

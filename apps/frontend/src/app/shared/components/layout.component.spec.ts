@@ -484,3 +484,42 @@ describe('Token: bottoni pieni', () => {
     )
   })
 })
+
+describe('LayoutComponent: banner dello stato dell’ente RENTRI e voce di menu', () => {
+  function crea(ruolo: string | null, haRentri: boolean): LayoutComponent {
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    const ff = TestBed.inject(FeatureFlagsService)
+    spyOn(ff, 'has').and.callFake(chiave => (chiave === 'rentri' ? haRentri : false))
+    if (ruolo) {
+      TestBed.inject(AuthService).currentUser.set({
+        id: 'u1',
+        email: 'a@test.invalid',
+        role: ruolo,
+      } as unknown as User)
+    }
+    return TestBed.createComponent(LayoutComponent).componentInstance
+  }
+
+  it('il banner si legge solo con il modulo rentri e senza essere AUTISTA', () => {
+    expect(crea('ADMIN', true).mostraBannerRentri()).toBeTrue()
+    TestBed.resetTestingModule()
+    expect(crea('OPERATOR', true).mostraBannerRentri()).toBeTrue()
+    TestBed.resetTestingModule()
+    expect(crea('ADMIN', false).mostraBannerRentri()).toBeFalse()
+    TestBed.resetTestingModule()
+    expect(crea('AUTISTA', true).mostraBannerRentri()).toBeFalse()
+    TestBed.resetTestingModule()
+    expect(crea(null, true).mostraBannerRentri()).toBeFalse()
+  })
+
+  it('la voce «Continuità RENTRI» porta a /rentri/continuita ed è gated dal modulo rentri, per tutti i ruoli', () => {
+    const voce = crea('VIEWER', true).navImpostazioni.find(v => v.route === '/rentri/continuita')
+    expect(voce).toEqual(
+      jasmine.objectContaining({ label: 'Continuità RENTRI', feature: 'rentri' })
+    )
+    expect(voce?.adminOnly).toBeUndefined()
+  })
+})

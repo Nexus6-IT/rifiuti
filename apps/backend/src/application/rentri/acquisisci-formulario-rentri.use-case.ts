@@ -1,11 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common'
-import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
+import {
+  verificaFirNonBloccato,
+  verificaFirNonCartaceoContinuita,
+} from '../../domain/fir/guardia-invio-rentri'
 import { LoggerService } from '../../core/logger/logger.service'
+import { FirLegameDaConfermareError } from '../../core/domain/errors'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FIR, RentriOrigineLegame } from '../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RENTRIApiClient } from '../../infrastructure/rentri/rentri-api.client'
+import { stessoNumeroFir } from '../../domain/rentri/numero-fir'
 import { assertRuoloScritturaRentri } from './verifica-ruolo-scrittura-rentri'
 import {
   CREA_FIR_DA_FORMULARIO_RENTRI_PORT,
@@ -46,6 +51,11 @@ export interface AcquisisciFormularioRENTRIInput {
 export interface AcquisisciFormularioRENTRIResult {
   firId: string
   numeroFir: string
+  /**
+   * Solo COLLEGA_ESISTENTE: il FIR aveva consumato dalla scorta un numero vidimato diverso da
+   * quello agganciato (formulario creato sul portale): il numero consumato non viaggia con il FIR.
+   */
+  avviso?: string
 }
 
 /**
@@ -135,6 +145,11 @@ export class AcquisisciFormularioRENTRIUseCase {
       // riconciliazione: bloccato. Il ramo NUOVO crea un FIR che nasce legato e NON e' un import
       // (nessun `import_source`, `bloccatoInvio` falso): non passa da qui.
       verificaFirNonBloccato(firTarget)
+      verificaFirNonCartaceoContinuita(firTarget)
+      if (firTarget.rentriNumeroFirProposto && !firTarget.rentriNumeroFir) {
+        // Prima di ogni chiamata all'ente: il formulario proposto esiste gia' presso RENTRI.
+        throw new FirLegameDaConfermareError(firTarget.rentriNumeroFirProposto, 'aggancio')
+      }
       if (firTarget.rentriNumeroFir) {
         throw DomainException.businessRuleViolation(
           'FIR_GIA_LEGATO',
@@ -165,6 +180,7 @@ export class AcquisisciFormularioRENTRIUseCase {
 
     let firId: string
     let origine: RentriOrigineLegame
+    let avviso: string | undefined
     try {
       if (input.scelta.tipo === 'NUOVO') {
         const nuovoFir = await this.creaFirDaFormularioPort.creaDaDettaglio(
@@ -183,6 +199,7 @@ export class AcquisisciFormularioRENTRIUseCase {
         await this.firRepository.save(firTarget!, { verificaVersione: true })
         firId = firTarget!.id
         origine = RentriOrigineLegame.AGGANCIO_MANUALE
+        avviso = await this.avvisoNumeroConsumatoNonUsato(input, firId)
       }
     } catch (error) {
       // Rifiuto previsto (controparte da censire/duplicata): non e' un'incoerenza, la scrittura
@@ -218,7 +235,49 @@ export class AcquisisciFormularioRENTRIUseCase {
 
     await this.scriviAuditLog(input, firId, origine)
 
-    return { firId, numeroFir: input.numeroFir }
+    return avviso
+      ? { firId, numeroFir: input.numeroFir, avviso }
+      : { firId, numeroFir: input.numeroFir }
+  }
+
+  /**
+   * Il FIR cartaceo vidimato (K2) consuma un numero all'emissione. Se poi si aggancia un formulario
+   * del portale con un numero diverso, quel numero resta USATO ma non viaggia con il FIR: lo si
+   * dice (log + avviso nella risposta). Non bloccante: l'aggancio e' gia' riuscito, un errore di
+   * lettura della scorta non lo deve far fallire.
+   */
+  private async avvisoNumeroConsumatoNonUsato(
+    input: AcquisisciFormularioRENTRIInput,
+    firId: string
+  ): Promise<string | undefined> {
+    try {
+      const consumato = await this.prisma.rentriNumeroVidimato.findFirst({
+        where: { tenantId: input.tenantId, firId, stato: 'USATO' },
+        select: { numeroFir: true },
+      })
+      if (!consumato || stessoNumeroFir(consumato.numeroFir, input.numeroFir)) return undefined
+      this.logger.warn(
+        'Aggancio di un formulario diverso dal numero vidimato consumato all’emissione',
+        {
+          tenantId: input.tenantId,
+          firId,
+          numeroConsumato: consumato.numeroFir,
+          numeroAgganciato: input.numeroFir,
+          nota: 'numero vidimato consumato e non usato',
+        }
+      )
+      return `Il numero vidimato ${consumato.numeroFir} consumato all’emissione non è stato usato.`
+    } catch (errore) {
+      this.logger.warn(
+        'Lettura della scorta fallita dopo l’aggancio: nessun avviso sul numero consumato',
+        {
+          tenantId: input.tenantId,
+          firId,
+          errore: (errore as Error).message,
+        }
+      )
+      return undefined
+    }
   }
 
   /**

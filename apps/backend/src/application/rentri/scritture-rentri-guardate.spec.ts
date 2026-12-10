@@ -142,3 +142,43 @@ describe('Fase 3: ogni scrittura verso RENTRI su un FIR passa da verificaFirNonB
     expect(testo).toContain("domain/fir/guardia-invio-rentri'")
   })
 })
+
+/**
+ * K6b (Q2): un FIR emesso in continuita' RENTRI resta cartaceo per sempre. Ogni percorso che crea o modifica il
+ * formulario DIGITALE presso l'ente chiama anche `verificaFirNonCartaceoContinuita`; gli adempimenti dovuti per un
+ * cartaceo (riallineamento) ne restano fuori e non devono mai chiamarla.
+ */
+const ESENTI_CARTACEO_CONTINUITA = [
+  // Trasmissione dei dati dei FIR pericolosi (obbligo anche per il cartaceo) e suo annullo.
+  'application/rentri/trasmetti-fir-pericoloso.use-case.ts',
+  'application/rentri/annulla-trasmissione-fir.use-case.ts',
+  // Copia cartacea del trasportatore e conferma: il flusso del cartaceo.
+  'application/rentri/carica-copia-cartacea.use-case.ts',
+  'application/rentri/conferma-copia-cartacea.use-case.ts',
+]
+/** Percorsi con una scrittura indiretta (non nel censimento dei metodi del client) ma che modificano il digitale. */
+const ALTRI_CARTACEO_CONTINUITA = [
+  'application/rentri/firma-partenza-rentri.use-case.ts',
+  'application/rentri/trasbordo-parziale-rentri.use-case.ts',
+]
+
+describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () => {
+  const doveri = [
+    ...ATTESI.filter(f => !ESENTI_CARTACEO_CONTINUITA.includes(f)),
+    ...ALTRI_CARTACEO_CONTINUITA,
+  ].sort()
+
+  it('gli esenti sono davvero fra i chiamanti censiti (nessuna voce orfana)', () => {
+    for (const f of ESENTI_CARTACEO_CONTINUITA) expect(ATTESI).toContain(f)
+  })
+
+  it.each(doveri)('%s chiama verificaFirNonCartaceoContinuita', rel => {
+    const testo = readFileSync(join(SRC, rel), 'utf8')
+    expect(testo).toMatch(/\bverificaFirNonCartaceoContinuita\s*\(/)
+    expect(testo).toContain("domain/fir/guardia-invio-rentri'")
+  })
+
+  it.each(ESENTI_CARTACEO_CONTINUITA)('%s NON la chiama (adempimento dovuto)', rel => {
+    expect(readFileSync(join(SRC, rel), 'utf8')).not.toMatch(/verificaFirNonCartaceoContinuita/)
+  })
+})

@@ -18,6 +18,8 @@ import { TenantContextMiddleware } from './core/middleware/tenant-context.middle
 import { TenantSwitchInterceptor } from './core/interceptors/tenant-switch.interceptor'
 import { RuoloAutistaInterceptor } from './core/interceptors/ruolo-autista.interceptor'
 import { ModuloAttivoInterceptor } from './core/interceptors/modulo-attivo.interceptor'
+import { BloccatoInContinuitaInterceptor } from './application/rentri/continuita/bloccato-in-continuita.interceptor'
+import { ContinuitaRentriModule } from './application/rentri/continuita/continuita-rentri.module'
 import { ModuliAttiviModule } from './application/admin/moduli-attivi.module'
 import { AuthModule } from './auth/auth.module'
 import { PrismaModule } from './infrastructure/persistence/prisma.module'
@@ -43,6 +45,7 @@ import { ReferenceDataModule } from './application/reference-data/reference-data
 import { RentriModule } from './infrastructure/rentri/rentri.module'
 import { RentriSyncModule } from './application/rentri/rentri-sync.module'
 import { RegistroRentriModule } from './application/rentri/registro/registro-rentri.module'
+import { StatoEnteRentriModule } from './application/rentri/stato-ente/stato-ente-rentri.module'
 // Amministrazione piattaforma (SUPER_ADMIN): tenant + utenti (provisioning Keycloak)
 import { AdminTenantModule } from './application/admin/admin-tenant.module'
 import { AdminUserModule } from './application/admin/admin-user.module'
@@ -136,8 +139,12 @@ import { AccessRequestModule } from './application/access-request/access-request
     // RENTRI sync — use case/coda/worker/log/controller (R0 Task 4: cablati,
     // prima erano otto pezzi orfani non raggiungibili da AppModule)
     RentriSyncModule,
+    // Continuita' RENTRI per azienda (K6): il servizio serve all'interceptor globale qui sotto.
+    ContinuitaRentriModule,
     // RENTRI — trasmissione del registro di carico/scarico (F2-9)
     RegistroRentriModule,
+    // Stato dell'ente RENTRI (continuita', K5): sonda spenta di default, valutazione, eventi, avvisi.
+    StatoEnteRentriModule,
 
     // Communication
     NotificationsModule,
@@ -229,6 +236,13 @@ import { AccessRequestModule } from './application/access-request/access-request
     {
       provide: APP_INTERCEPTOR,
       useClass: ModuloAttivoInterceptor,
+    },
+    // Continuita' RENTRI (K6): le rotte `@BloccatoInContinuita()` rispondono 409 per le aziende con un periodo
+    // aperto. DEVE stare DOPO ModuloAttivoInterceptor (un modulo non attivo e' 403, prima di ogni altra cosa) e
+    // dopo TenantSwitchInterceptor (legge l'azienda selezionata gia' validata). C'e' un test sull'ordine.
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: BloccatoInContinuitaInterceptor,
     },
   ],
 })

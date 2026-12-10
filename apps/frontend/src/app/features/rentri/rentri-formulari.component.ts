@@ -450,7 +450,7 @@ export class RentriFormulariComponent implements OnInit {
         this.firLiberiTroncati.set((pagina.total ?? 0) > FIR_LIBERI_PAGE_SIZE)
         this.firLiberi.set(
           pagina.items
-            .filter((fir: FIR) => !fir.rentriNumeroFir)
+            .filter((fir: FIR) => !fir.rentriNumeroFir && !fir.rentriNumeroFirProposto)
             .map((fir: FIR) => ({
               id: fir.id,
               label: `${fir.numeroProgressivo || fir.id} — ${fir.produttore?.ragioneSociale || 'N/D'}`,

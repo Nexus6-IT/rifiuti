@@ -144,6 +144,7 @@ export class FIRController {
       page: result.value.page,
       limit: result.value.limit,
       totalPages: result.value.totalPages,
+      nonLeggibili: result.value.nonLeggibili ?? 0,
     }
   }
 }

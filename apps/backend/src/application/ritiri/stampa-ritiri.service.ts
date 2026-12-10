@@ -8,6 +8,10 @@
  */
 import { Injectable } from '@nestjs/common'
 import { generaQrVidimazione } from '../../infrastructure/rentri/qr/qr-vidimazione'
+import {
+  conNumeroEnte,
+  leggiNumeriEnteDeiFir,
+} from '../rentri/scorta/numero-vidimato-per-emissione'
 import { FIR_SERIE_MAX } from '../../infrastructure/pdf/definizione-fir'
 import { PDFService } from '../../infrastructure/pdf/pdf.service'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -163,7 +167,13 @@ export class StampaRitiriService {
           where: { id: { in: firIds }, tenantId },
           include: INCLUDE_FIR,
         })
-        const perId = new Map(trovati.map(f => [f.id, f]))
+        // Numero dell'ente (scorta) e QR: stessa transazione, una sola lettura per la serie.
+        const enti = await leggiNumeriEnteDeiFir(
+          tx,
+          tenantId,
+          trovati.map(f => f.id)
+        )
+        const perId = new Map(trovati.map(f => [f.id, conNumeroEnte(f, enti.get(f.id))]))
         return { firIds, firs: firIds.flatMap(id => perId.get(id) ?? []) }
       })
       if (firs.length === 0) throw new NessunFirDaStampareError()

@@ -273,6 +273,26 @@ describe('PUT /fir/:id — catena HTTP con azienda selezionata', () => {
       expect(r.body.error).toBe('FIRMA_NON_RIUSCITA')
     })
 
+    it('n1: continuità cambiata durante l emissione: 409 CONTINUITA_CAMBIATA (non 400)', async () => {
+      await avvia()
+      emetti.execute.mockResolvedValue(
+        Result.fail('La continuità è appena cambiata', 'CONTINUITA_CAMBIATA')
+      )
+      const r = await post()
+      expect(r.status).toBe(409)
+      expect(r.body.error).toBe('CONTINUITA_CAMBIATA')
+    })
+
+    it('n2: sede principale mancante in continuità: 400 RENTRI_SEDE_PRINCIPALE_MANCANTE', async () => {
+      await avvia()
+      emetti.execute.mockResolvedValue(
+        Result.fail('Manca la sede', 'RENTRI_SEDE_PRINCIPALE_MANCANTE')
+      )
+      const r = await post()
+      expect(r.status).toBe(400)
+      expect(r.body.error).toBe('RENTRI_SEDE_PRINCIPALE_MANCANTE')
+    })
+
     it('FIR non più in bozza: 409 FIR_NON_PIU_IN_BOZZA, senza id', async () => {
       await avvia()
       emetti.execute.mockRejectedValue(new FirNonPiuInBozzaError(FIR_ID))

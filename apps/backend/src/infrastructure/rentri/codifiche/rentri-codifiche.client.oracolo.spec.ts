@@ -178,10 +178,10 @@ describe('RentriCodificheClient — verifica reale contro la fake RENTRI (in-pro
     expect(comuni.some((c: any) => c.name === 'San Piero a Sieve')).toBe(true)
   })
 
-  it('stato: GET /status reale, nessuna autenticazione, riporta Ok', async () => {
+  it('stato: GET /status reale, autenticato come le altre rotte, riporta Ok', async () => {
     const client = creaClient()
 
-    const stato = await client.stato()
+    const stato = await client.stato('')
 
     expect(stato.status).toBe('Ok')
   })

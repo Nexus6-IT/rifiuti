@@ -10,6 +10,7 @@ import {
   InvalidStateTransitionError,
   FIRNonLegatoRentriError,
   MetodoLocaleNonConsentitoSuFirLegatoError,
+  FirLegameDaConfermareError,
   FirNonModificabileError,
   MotivoFirNonModificabile,
 } from '../../../core/domain/errors'
@@ -329,6 +330,12 @@ export interface OrigineTrasbordoFIR {
 }
 
 // Domain Events
+/** Periodo di continuita' RENTRI in cui un FIR e' nato (K10): id e istante di apertura. */
+export interface ContinuitaDelFir {
+  periodoId: string
+  dal: Date
+}
+
 export class FIREmessoEvent implements DomainEvent {
   readonly occurredOn = new Date()
   readonly eventName = 'fir.emesso'
@@ -550,6 +557,10 @@ export class FIR extends AggregateRoot {
     super()
   }
 
+  /** Dato di sola lettura, riempito dal repository (`Object.assign` in `toDomain`). */
+  private _continuita: ContinuitaDelFir | null = null
+  private _numeroVidimatoConsumato: string | null = null
+
   /** Le tratte aggiuntive sono cambiate nell'ultima `modificaBozza` (lo legge il repository). */
   private _tratteModificate = false
 
@@ -560,6 +571,12 @@ export class FIR extends AggregateRoot {
    */
   private _bloccatoInvio = false
   private _motivoBloccoInvio: string | null = null
+
+  /**
+   * K6b: periodo di continuita' RENTRI in cui il FIR e' stato emesso (sola lettura, lo scrive l'emissione). Un FIR
+   * emesso in continuita' resta cartaceo per sempre: mai un formulario digitale presso l'ente.
+   */
+  private _continuitaPeriodoId: string | null = null
 
   /** Dati di viaggio in sola lettura (FIR in viaggio, P2): valorizzati da `toDomain` o dal caso d'uso di creazione. */
   private _datiViaggio: DatiViaggioFIR | null = null
@@ -645,6 +662,7 @@ export class FIR extends AggregateRoot {
    * @returns i nomi dei campi cambiati (`[]` = nessun cambiamento, niente da salvare).
    */
   modificaBozza(contenuto: ContenutoBozzaFIR): string[] {
+    this.assertNessunLegameProposto('modificaBozza')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'modificaBozza',
@@ -785,6 +803,7 @@ export class FIR extends AggregateRoot {
   }
 
   presaInCarico(data: Date, firmaTrasportatore: FirmaDigitale): void {
+    this.assertNessunLegameProposto('presaInCarico')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'presaInCarico',
@@ -808,6 +827,7 @@ export class FIR extends AggregateRoot {
     firmaDestinatario: FirmaDigitale,
     noteDestinatario?: string
   ): void {
+    this.assertNessunLegameProposto('confermaConsegna')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'confermaConsegna',
@@ -852,6 +872,7 @@ export class FIR extends AggregateRoot {
    * il parametro era scartato, il motivo dell'annullamento andava perduto).
    */
   annulla(motivo: string): void {
+    this.assertNessunLegameProposto('annulla')
     if (this._rentriNumeroFir) {
       throw new MetodoLocaleNonConsentitoSuFirLegatoError(
         'annulla',
@@ -932,7 +953,10 @@ export class FIR extends AggregateRoot {
    */
   canSyncToRENTRI(): boolean {
     return (
-      !this._bloccatoInvio && this.emessoENonGiaLegatoARentri() && this._rentriSyncStatus.canRetry()
+      !this._bloccatoInvio &&
+      !this._continuitaPeriodoId &&
+      this.emessoENonGiaLegatoARentri() &&
+      this._rentriSyncStatus.canRetry()
     )
   }
 
@@ -960,6 +984,7 @@ export class FIR extends AggregateRoot {
     const ripresaDaStallo = this._rentriSyncStatus.getStatus() === 'SYNCING'
     if (
       this._bloccatoInvio ||
+      this._continuitaPeriodoId ||
       !this.emessoENonGiaLegatoARentri() ||
       !(ripresaDaStallo || this._rentriSyncStatus.canRetry())
     ) {
@@ -1101,6 +1126,13 @@ export class FIR extends AggregateRoot {
       throw new DomainError('Nessun legame RENTRI in attesa di conferma per questo FIR')
     }
 
+    if (this._rentriNumeroFir) {
+      // Mai sovrascrivere in silenzio un legame diverso (o gia' uguale): va rilasciato prima.
+      throw new DomainError(
+        `FIR già legato al numero RENTRI ${this._rentriNumeroFir}: impossibile confermare la proposta ${this._rentriNumeroFirProposto}`
+      )
+    }
+
     const numeroFir = this._rentriNumeroFirProposto
     this._rentriNumeroFir = numeroFir
     this._rentriOrigineLegame = RentriOrigineLegame.TRASMESSO_DA_NOI
@@ -1211,12 +1243,25 @@ export class FIR extends AggregateRoot {
   }
 
   /**
+   * UN SOLO punto della regola: un FIR con un legame solo PROPOSTO (IBRIDA, `proporreLegameRENTRI`)
+   * ha gia' un formulario vivo presso l'ente, quindi va confermato o rifiutato prima di ogni
+   * operazione locale. Con un legame gia' confermato (`rentriNumeroFir`) valgono le guardie di
+   * ciascun metodo.
+   */
+  private assertNessunLegameProposto(operazione: string): void {
+    if (this._rentriNumeroFirProposto && !this._rentriNumeroFir) {
+      throw new FirLegameDaConfermareError(this._rentriNumeroFirProposto, operazione)
+    }
+  }
+
+  /**
    * Precondizione comune ai due metodi di aggancio sopra: rifiuta se il FIR
    * ha già un legame, citando l'origine esistente nel messaggio (utile
    * all'utente e al log) — un formulario legato non si ri-lega, va prima
    * rilasciato con `rilasciaLegameRENTRI`.
    */
   private assertNonGiaLegatoRENTRI(): void {
+    this.assertNessunLegameProposto('aggancio')
     if (this._rentriNumeroFir) {
       throw new DomainError(
         `FIR già legato al numero RENTRI ${this._rentriNumeroFir} (origine: ${this._rentriOrigineLegame}): ` +
@@ -1488,6 +1533,22 @@ export class FIR extends AggregateRoot {
     return this._ritiroId
   }
 
+  /**
+   * Continuita' RENTRI (K10, sola lettura): periodo in cui il FIR e' nato come cartaceo vidimato, o `null`.
+   * Lo valorizza il repository alla lettura (`firs.continuita_periodo_id`); non entra nel documento firmato.
+   */
+  get continuita(): ContinuitaDelFir | null {
+    return this._continuita
+  }
+
+  /**
+   * Numero dell'ente della scorta consumato da questo FIR (cartaceo vidimato, anche fuori continuita'),
+   * o `null`. Lo valorizza il repository alla lettura; distinto da `rentriNumeroFir` (legame con l'ente).
+   */
+  get numeroVidimatoConsumato(): string | null {
+    return this._numeroVidimatoConsumato
+  }
+
   /** Campo 17 FIR (DM 59/2023): annotazioni libere. */
   get annotazioni(): string | null {
     return this._annotazioni
@@ -1527,6 +1588,11 @@ export class FIR extends AggregateRoot {
   /** Fase 3: il FIR e' bloccato all'invio a RENTRI (importato, in attesa di riconciliazione). */
   get bloccatoInvio(): boolean {
     return this._bloccatoInvio
+  }
+
+  /** K6b: periodo di continuita' in cui e' nato il FIR (cartaceo per sempre), o null. */
+  get continuitaPeriodoId(): string | null {
+    return this._continuitaPeriodoId
   }
 
   get motivoBloccoInvio(): string | null {

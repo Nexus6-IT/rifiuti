@@ -50,7 +50,10 @@ export class TriggerBatchSyncUseCase {
     }
 
     // Validate all FIRs exist and belong to tenant
-    const firs = await this.firRepository.findByIds(firIds, tenantId)
+    const nonLeggibili = new Set<string>()
+    const firs = await this.firRepository.findByIds(firIds, tenantId, {
+      onNonLeggibile: id => nonLeggibili.add(id),
+    })
 
     if (firs.length !== firIds.length) {
       const foundIds = firs.map((f: FIR) => f.id)
@@ -60,7 +63,9 @@ export class TriggerBatchSyncUseCase {
         results.skippedCount++
         results.skippedReasons.push({
           firId: missingId,
-          reason: 'FIR not found or unauthorized',
+          reason: nonLeggibili.has(missingId)
+            ? "FIR non leggibile: segnalato all'assistenza"
+            : 'FIR not found or unauthorized',
         })
       }
     }
@@ -106,6 +111,10 @@ export class TriggerBatchSyncUseCase {
   private getSkipReason(fir: FIR): string {
     if (fir.bloccatoInvio) {
       return 'FIR importato: invio a RENTRI bloccato fino alla riconciliazione'
+    }
+
+    if (fir.continuitaPeriodoId) {
+      return 'FIR emesso in continuità RENTRI: cartaceo, non si trasmette in digitale'
     }
 
     const statoEmesso =

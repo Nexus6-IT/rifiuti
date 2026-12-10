@@ -108,7 +108,7 @@ const SELECT_VISTA = Prisma.sql`
          r.serie_id::text AS serie_id,
          r.versione,
          f.id::text AS fir_id,
-         f.fir_number AS fir_numero,
+         COALESCE(f.rentri_numero_fir, f.numero_ente, f.fir_number) AS fir_numero,
          f.status::text AS fir_status,
          count(*) OVER ()::int AS totale
   FROM ritiri r
@@ -122,7 +122,13 @@ const SELECT_VISTA = Prisma.sql`
   LEFT JOIN automezzi a ON a.id = r.automezzo_id AND a.tenant_id = r.tenant_id
   LEFT JOIN autisti au ON au.id = r.autista_id AND au.tenant_id = r.tenant_id
   LEFT JOIN LATERAL (
-    SELECT fx.id, fx.fir_number, fx.status
+    SELECT fx.id, fx.fir_number, fx.status, fx.rentri_numero_fir,
+           -- Come sul PDF: se l'ente ha attribuito un numero diverso dal consumato, la scorta non conta.
+           CASE WHEN fx.rentri_last_sync_error_code IS DISTINCT FROM 'RENTRI_NUMERO_FIR_DIVERSO'
+             THEN (SELECT nv.numero_fir FROM rentri_numeri_vidimati nv
+                    WHERE nv.tenant_id = fx.tenant_id AND nv.fir_id = fx.id AND nv.stato = 'USATO'
+                    LIMIT 1)
+           END AS numero_ente
     FROM firs fx
     WHERE fx.tenant_id = r.tenant_id AND fx.ritiro_id = r.id AND fx.status::text <> 'CANCELLED'
     LIMIT 1

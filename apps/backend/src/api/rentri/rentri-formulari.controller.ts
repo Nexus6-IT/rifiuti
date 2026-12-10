@@ -32,6 +32,10 @@
  */
 
 import {
+  FirBloccatoAllInvioError,
+  descriviBloccoInvio,
+} from '../../domain/fir/guardia-invio-rentri'
+import {
   Controller,
   Get,
   Post,
@@ -58,6 +62,7 @@ import { LoggerService } from '../../core/logger/logger.service'
 import { DomainException } from '../../domain/shared/domain-exception'
 import {
   DomainError,
+  FirLegameDaConfermareError,
   FirAnnullatoNelFrattempoError,
   FormularioGiaAgganciatoError,
 } from '../../core/domain/errors'
@@ -79,6 +84,7 @@ import { traduciErroreRentri } from '../../application/rentri/rentri-error-prese
 import { AgganciaFormularioRentriDto } from './dto/aggancia-formulario-rentri.dto'
 import { RilasciaLegameRentriDto } from './dto/rilascia-legame-rentri.dto'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
+import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /** Messaggio di dominio quando il tenant non ha ancora configurato nessuna unità locale RENTRI. */
 const UNITA_LOCALE_MANCANTE_RULE = 'UNITA_LOCALE_MANCANTE'
@@ -109,6 +115,7 @@ export class RentriFormulariController {
    * (`CercaFormulariRENTRIUseCase`, R2 Task 4).
    */
   @Get('rentri/formulari')
+  @BloccatoInContinuita()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Cerca formulari RENTRI per il CF del tenant corrente',
@@ -138,6 +145,7 @@ export class RentriFormulariController {
    * (`AcquisisciFormularioRENTRIUseCase`, R2 Task 4).
    */
   @Post('rentri/formulari/:numeroFir/aggancia')
+  @BloccatoInContinuita()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Aggancia un formulario RENTRI trovato',
@@ -369,6 +377,19 @@ export class RentriFormulariController {
       return new ConflictException({
         message: FirAnnullatoNelFrattempoError.MESSAGGIO_UTENTE,
         error: FirAnnullatoNelFrattempoError.CODICE,
+      })
+    }
+
+    // Blocco all'invio (importato o cartaceo di continuita'): 409 col codice e il messaggio della classe concreta.
+    if (error instanceof FirBloccatoAllInvioError) {
+      const { codice, messaggio } = descriviBloccoInvio(error)
+      return new ConflictException({ message: messaggio, error: codice })
+    }
+
+    if (error instanceof FirLegameDaConfermareError) {
+      return new ConflictException({
+        message: error.message,
+        error: FirLegameDaConfermareError.CODICE,
       })
     }
 

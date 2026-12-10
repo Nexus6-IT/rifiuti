@@ -11,7 +11,7 @@
 import { FIR, FirmaDigitale } from '../../../domain/fir/aggregates/fir.aggregate'
 import { IFIRRepository } from '../../../domain/fir/repositories/fir-repository.interface'
 import { Result } from '../../../core/application/result'
-import { FirNonTrovatoError } from '../../../core/domain/errors'
+import { FirNonTrovatoError, FirLegameDaConfermareError } from '../../../core/domain/errors'
 import { PresaInCaricoFIRCommand } from '../commands/presa-in-carico-fir.command'
 import { FIRRepository as CryptoFIRRepository } from '../../../domain/fir/fir.repository'
 import { DigitalSignatureService } from '../../signatures/digital-signature.service'
@@ -45,6 +45,8 @@ export class PresaInCaricoFIRUseCase {
       const dataPresaCarico = new Date()
       fir.presaInCarico(dataPresaCarico, firma)
     } catch (error) {
+      // Legame solo proposto: 409 dal filtro, non un 400 generico.
+      if (error instanceof FirLegameDaConfermareError) throw error
       return Result.fail<FIR>(`Failed to take charge of FIR: ${error.message}`)
     }
 

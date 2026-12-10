@@ -9,6 +9,7 @@ import { RentriAuthService } from './rentri-auth.service'
 import { RentriSignatureService } from './rentri-signature.service'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
+import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { EsitoIncertoEnteError } from './esito-incerto.error'
@@ -79,7 +80,9 @@ export class RentriTrasmissioniClient {
     private readonly signature: RentriSignatureService,
     // P0 T4: limitatore preventivo per tenant, OPZIONALE come in `RENTRIApiClient`
     // (le costruzioni dirette nei test non lo passano); il modulo lo inietta sempre.
-    private readonly rateLimiter?: RentriRateLimiterService
+    private readonly rateLimiter?: RentriRateLimiterService,
+    // K4: rilevatore passivo della disponibilita' dell'ente, OPZIONALE come il limitatore.
+    private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext('RentriTrasmissioniClient')
   }
@@ -608,7 +611,10 @@ export class RentriTrasmissioniClient {
   }
 
   private conRateLimiter<T>(tenantId: string, azione: () => Promise<T>): Promise<T> {
-    return conRateLimiterPerTenant(this.rateLimiter, this.metrics, tenantId, azione)
+    return conRateLimiterPerTenant(this.rateLimiter, this.metrics, tenantId, azione, {
+      servizio: 'FORMULARI',
+      osservatore: this.disponibilita,
+    })
   }
 
   private tenantIdCorrente(): string {

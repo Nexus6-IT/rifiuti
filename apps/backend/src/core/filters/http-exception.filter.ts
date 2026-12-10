@@ -16,12 +16,16 @@ import {
   FirNonPiuInBozzaError,
   FirModificatoNelFrattempoError,
   FirNonModificabileError,
+  FirLegameDaConfermareError,
   FirNonTrovatoError,
   IdentificativoNonCorrispondenteError,
   SedeNonModificabileError,
   SedeNonTrovataError,
 } from '../domain/errors'
-import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+import {
+  FirBloccatoAllInvioError,
+  FirCartaceoContinuitaError,
+} from '../../domain/fir/guardia-invio-rentri'
 import { TenantSenzaCertificatoRentriError } from '../../infrastructure/rentri/rentri-credential.resolver'
 import { CODICE_CERTIFICATO_MANCANTE } from '../../infrastructure/rentri/rentri-certificato.costanti'
 
@@ -128,10 +132,20 @@ export class HttpExceptionFilter implements ExceptionFilter {
       message = FirModificatoNelFrattempoError.MESSAGGIO_UTENTE
     }
     // FIR importato bloccato all'invio a RENTRI (Fase 3, D4): 409 senza id e senza il motivo interno.
-    else if (exception instanceof FirBloccatoAllInvioError) {
+    else if (exception instanceof FirCartaceoContinuitaError) {
+      statusCode = HttpStatus.CONFLICT
+      errorCode = FirCartaceoContinuitaError.CODICE
+      message = FirCartaceoContinuitaError.MESSAGGIO_UTENTE
+    } else if (exception instanceof FirBloccatoAllInvioError) {
       statusCode = HttpStatus.CONFLICT
       errorCode = FirBloccatoAllInvioError.CODICE
       message = FirBloccatoAllInvioError.MESSAGGIO_UTENTE
+    }
+    // Legame RENTRI solo proposto (IBRIDA): va confermato o rifiutato prima di ogni altra operazione.
+    else if (exception instanceof FirLegameDaConfermareError) {
+      statusCode = HttpStatus.CONFLICT
+      errorCode = FirLegameDaConfermareError.CODICE
+      message = exception.message
     }
     // Bozza non modificabile: 409 col messaggio del motivo (senza id).
     else if (exception instanceof FirNonModificabileError) {

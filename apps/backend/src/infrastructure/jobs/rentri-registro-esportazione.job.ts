@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { ABBONAMENTO_OPERATIVO_DEL_GRUPPO } from '../../application/billing/contratto-gruppo.service'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
@@ -23,6 +23,8 @@ import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { PrismaSistemaService } from '../persistence/prisma-sistema.service'
 import { PrismaService } from '../persistence/prisma.service'
 import { RentriCredentialResolver } from '../rentri/rentri-credential.resolver'
+import { DisponibilitaRentriService } from '../rentri/disponibilita/disponibilita-rentri.service'
+import { pausaPerServizio, ruotaPerQuota } from '../rentri/disponibilita/pausa-per-servizio'
 
 /** Stati di un'esportazione che hanno ancora bisogno di un esito da RENTRI. */
 const STATI_SENZA_ESITO = ['GENERATA', 'IN_VALIDAZIONE', 'VALIDAZIONE_NON_DISPONIBILE'] as const
@@ -52,6 +54,9 @@ const STATI_CONFERMATI = ['VALIDATA', 'VALIDATA_CON_AVVISI']
  */
 @Injectable()
 export class RentriRegistroEsportazioneJob {
+  /** K7: avanza a ogni giro ridotto della ripartenza, cosi' le aziende ruotano. */
+  private offsetRipartenza = 0
+
   private inEsecuzione = false
 
   constructor(
@@ -61,7 +66,9 @@ export class RentriRegistroEsportazioneJob {
     private readonly genera: GeneraEsportazioneRegistroRentriUseCase,
     private readonly valida: ValidaEsportazioneRegistroRentriUseCase,
     private readonly logger: LoggerService,
-    private readonly moduli: ModuliAttiviService
+    private readonly moduli: ModuliAttiviService,
+    // K7: stato dell'ente (servizio DATI_REGISTRI). Opzionale: senza, nessuna pausa.
+    @Optional() private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext(RentriRegistroEsportazioneJob.name)
   }
@@ -87,6 +94,14 @@ export class RentriRegistroEsportazioneJob {
     }
     this.inEsecuzione = true
     try {
+      // K7, dopo gli interruttori (invariati): rivalidazione e generazione parlano con l'ente.
+      const pausa = await pausaPerServizio(this.disponibilita, 'DATI_REGISTRI')
+      if (pausa.inPausa) {
+        this.logger.info('Esportazione del registro RENTRI saltata: ente in pausa', {
+          stato: pausa.stato,
+        })
+        return
+      }
       const candidati = await this.sistema.tenant.findMany({
         where: escludiPiattaforma({ OR: ABBONAMENTO_OPERATIVO_DEL_GRUPPO }),
         select: { id: true },
@@ -95,7 +110,16 @@ export class RentriRegistroEsportazioneJob {
         candidati.map(t => t.id),
         'rentri'
       )
-      const tenants = candidati.filter(t => conModulo.has(t.id))
+      const conModuloTutti = candidati.filter(t => conModulo.has(t.id))
+      // Ripartenza graduale: un quarto delle aziende per giro (a rotazione: l'offset avanza a ogni giro ridotto).
+      const tenants = ruotaPerQuota(conModuloTutti, pausa.quota, this.offsetRipartenza)
+      if (tenants.length < conModuloTutti.length) {
+        this.offsetRipartenza += tenants.length
+        this.logger.info('Esportazione del registro RENTRI in ripartenza: giro ridotto', {
+          aziende: tenants.length,
+          aziendeTotali: conModuloTutti.length,
+        })
+      }
       let aziendeInErrore = 0
       for (const tenant of tenants) {
         if (!(await this.giroAzienda(tenant.id))) aziendeInErrore++

@@ -118,6 +118,9 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'PacchettoConservazione',
   'DocumentoPacchettoConservazione',
   'EventoPacchettoConservazione',
+  // Continuita' RENTRI (K3): periodi e voci di riallineamento, dato dell'azienda. `RentriStatoEnteEvento` e' globale: NON qui.
+  'RentriContinuitaPeriodo',
+  'RentriRiallineamento',
   // Abbinamenti carico-scarico (4.6): dato dell'azienda.
   'AbbinamentoCaricoScarico',
   // Tabelle di fatturazione (Fase 4 pezzo 1): dato dell'azienda.

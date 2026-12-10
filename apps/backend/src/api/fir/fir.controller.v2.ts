@@ -360,6 +360,7 @@ export class FIRControllerV2 {
       page: result.value.page,
       limit: result.value.limit,
       totalPages: result.value.totalPages,
+      nonLeggibili: result.value.nonLeggibili ?? 0,
     }
   }
 
@@ -414,6 +415,11 @@ export class FIRControllerV2 {
     if (result.isFailure) {
       if (result.code === FirNonTrovatoError.CODICE) {
         throw new NotFoundException(result.error)
+      }
+      // Continuità RENTRI (K6): la chiusura è stata più veloce dell'emissione anche al secondo tentativo, è una
+      // corsa persa (409), non un input sbagliato.
+      if (result.code === 'CONTINUITA_CAMBIATA') {
+        throw new ConflictException({ message: result.error, error: result.code })
       }
       // Il codice macchina (es. FIRMA_NON_RIUSCITA) viaggia in `error`: il client non legge il testo.
       throw new BadRequestException(

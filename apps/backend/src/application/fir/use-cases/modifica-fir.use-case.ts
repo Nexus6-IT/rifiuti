@@ -21,6 +21,7 @@ import {
   FirNonTrovatoError,
   SedeNonValidaPerRuoloError,
   MetodoLocaleNonConsentitoSuFirLegatoError,
+  FirLegameDaConfermareError,
 } from '../../../core/domain/errors'
 import { ModificaFIRCommand } from '../commands/modifica-fir.command'
 import { IDatiViaggioFirRepository } from '../../rentri/dati-viaggio-fir.port'
@@ -164,6 +165,7 @@ export class ModificaFIRUseCase {
       ) {
         throw error
       }
+      if (error instanceof FirLegameDaConfermareError) throw error
       if (error instanceof MetodoLocaleNonConsentitoSuFirLegatoError) {
         // Il testo originale resta nel log; al client va il messaggio del motivo.
         this.logger.warn('Modifica locale rifiutata su FIR legato a RENTRI', {

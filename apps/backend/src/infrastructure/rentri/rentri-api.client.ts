@@ -11,6 +11,9 @@ import { RentriAuthService } from './rentri-auth.service'
 import { RentriSignatureService } from './rentri-signature.service'
 import { gestisciRispostaErroreRentri, attendiMs, RentriApiError } from './rentri-http-resilienza'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
+import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
+import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
+import type { ServizioRentri } from '../../domain/rentri/continuita/codici'
 import type { StatoFormulario } from '../../domain/fir/aggregates/fir.aggregate'
 
 /**
@@ -113,7 +116,9 @@ export class RENTRIApiClient {
     // comportamento resta quello preesistente (nessuna attesa preventiva),
     // MAI un errore. `RentriModule` lo passa sempre in produzione (risolto
     // per tipo dal container Nest, essendo un provider dello stesso modulo).
-    private readonly rateLimiter?: RentriRateLimiterService
+    private readonly rateLimiter?: RentriRateLimiterService,
+    // K4: rilevatore passivo della disponibilita' dell'ente, OPZIONALE come il limitatore.
+    private readonly disponibilita?: DisponibilitaRentriService
   ) {
     this.logger.setContext('RENTRIApiClient')
   }
@@ -139,21 +144,17 @@ export class RENTRIApiClient {
    * che il chiamante ritenterà con un nuovo giro — e quindi una nuova
    * acquisizione).
    */
-  private async conRateLimiter<T>(tenantId: string, azione: () => Promise<T>): Promise<T> {
-    if (!this.rateLimiter) {
-      return azione()
-    }
-
-    const inizio = Date.now()
-    const permesso = await this.rateLimiter.acquisisci(tenantId)
-    const attesaSecondi = (Date.now() - inizio) / 1000
-    this.metrics.rentriRateLimiterWaitSeconds.observe({ tenant_id: tenantId }, attesaSecondi)
-
-    try {
-      return await azione()
-    } finally {
-      await permesso.rilascia()
-    }
+  private async conRateLimiter<T>(
+    tenantId: string,
+    azione: () => Promise<T>,
+    servizio: ServizioRentri = 'FORMULARI'
+  ): Promise<T> {
+    // K4: stesso limitatore di prima (estratto in `conRateLimiterPerTenant`), piu' l'osservazione
+    // del tentativo per il rilevatore passivo. `ca-rentri` e `formulari` sono servizi distinti.
+    return conRateLimiterPerTenant(this.rateLimiter, this.metrics, tenantId, azione, {
+      servizio,
+      osservatore: this.disponibilita,
+    })
   }
 
   /**
@@ -1359,16 +1360,20 @@ export class RENTRIApiClient {
       const tenantEffettivo = tenantId ?? this.tenantIdCorrente()
       // R5 Task 2: stesso aggancio degli altri cicli di polling di questo
       // client — v. commento di `conRateLimiter`.
-      const response = await this.conRateLimiter(tenantEffettivo, async () => {
-        const headers = await this.buildAuthHeaders(tenantId)
-        return firstValueFrom(
-          this.httpService.get(url, {
-            headers,
-            timeout: this.timeout,
-            validateStatus: () => true,
-          })
-        )
-      })
+      const response = await this.conRateLimiter(
+        tenantEffettivo,
+        async () => {
+          const headers = await this.buildAuthHeaders(tenantId)
+          return firstValueFrom(
+            this.httpService.get(url, {
+              headers,
+              timeout: this.timeout,
+              validateStatus: () => true,
+            })
+          )
+        },
+        'CA_RENTRI'
+      )
 
       if (response.status === 202) {
         return { stato: 'IN_ATTESA' }
@@ -1443,16 +1448,20 @@ export class RENTRIApiClient {
 
     for (let tentativo = 1; tentativo <= RENTRIApiClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
       const tenantEffettivo = tenantId ?? this.tenantIdCorrente()
-      const response = await this.conRateLimiter(tenantEffettivo, async () => {
-        const headers = await this.buildAuthHeaders(tenantId)
-        return firstValueFrom(
-          this.httpService.get(url, {
-            headers,
-            timeout: this.timeout,
-            validateStatus: () => true,
-          })
-        )
-      })
+      const response = await this.conRateLimiter(
+        tenantEffettivo,
+        async () => {
+          const headers = await this.buildAuthHeaders(tenantId)
+          return firstValueFrom(
+            this.httpService.get(url, {
+              headers,
+              timeout: this.timeout,
+              validateStatus: () => true,
+            })
+          )
+        },
+        'CA_RENTRI'
+      )
 
       if (response.status === 200) {
         const dati = response.data ?? {}
@@ -1771,7 +1780,11 @@ export class RENTRIApiClient {
       try {
         // R5 Task 2: il limitatore protegge QUESTO tentativo, non l'intera
         // operazione — v. commento di `conRateLimiter`.
-        return await this.conRateLimiter(tenantEffettivo, azione)
+        return await this.conRateLimiter(
+          tenantEffettivo,
+          azione,
+          contesto.startsWith('/ca-rentri') ? 'CA_RENTRI' : 'FORMULARI'
+        )
       } catch (error: any) {
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') {

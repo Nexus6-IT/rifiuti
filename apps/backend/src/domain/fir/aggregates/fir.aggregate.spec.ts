@@ -27,6 +27,7 @@ import {
   FIRNonLegatoRentriError,
   MetodoLocaleNonConsentitoSuFirLegatoError,
   FirNonModificabileError,
+  FirLegameDaConfermareError,
 } from '../../../core/domain/errors'
 
 // Test Fixtures
@@ -718,6 +719,69 @@ describe('FIR Aggregate', () => {
       it('rifiutaLegameRENTRI senza una proposta pendente lancia un errore', () => {
         const fir = emettiFIR()
         expect(() => fir.rifiutaLegameRENTRI()).toThrow(DomainError)
+      })
+
+      // Un FIR con la sola proposta ha gia' un formulario vivo presso l'ente: ogni operazione
+      // locale e l'aggancio vanno rifiutati finche' non si conferma o si rifiuta il legame.
+      describe('FIR in proposta: blocco delle operazioni locali e dell’aggancio', () => {
+        const inProposta = (): FIR => {
+          const fir = emettiFIR()
+          fir.avviaTentativoRentri(new Date())
+          fir.proporreLegameRENTRI('RENTRI-NUM-000777')
+          return fir
+        }
+        const firma = () => createMockFirma('Qualcuno')
+
+        const operazioni: Array<[string, (f: FIR) => void]> = [
+          ['aggancio manuale', f => f.agganciaManualmente('RENTRI-ALTRO-1')],
+          [
+            'aggancio di un formulario acquisito',
+            f => f.agganciaFormularioAcquisito('RENTRI-ALTRO-2'),
+          ],
+          ['presaInCarico', f => f.presaInCarico(new Date(), firma())],
+          ['confermaConsegna', f => f.confermaConsegna(100, firma())],
+          ['annulla', f => f.annulla('errore')],
+          ['modificaBozza', f => f.modificaBozza({} as never)],
+        ]
+
+        it.each(operazioni)("%s e' rifiutato con FirLegameDaConfermareError", (_nome, op) => {
+          const fir = inProposta()
+          let errore: unknown
+          try {
+            op(fir)
+          } catch (e) {
+            errore = e
+          }
+          expect(errore).toBeInstanceOf(FirLegameDaConfermareError)
+          expect((errore as Error).message).toContain(
+            'conferma o rifiuta prima il legame proposto (n. RENTRI-NUM-000777)'
+          )
+          // Nessun effetto collaterale.
+          expect(fir.rentriNumeroFir).toBeNull()
+          expect(fir.rentriNumeroFirProposto).toBe('RENTRI-NUM-000777')
+        })
+
+        it("dopo la conferma il blocco sulla proposta non c'e' piu' (restano le guardie del FIR legato)", () => {
+          const fir = inProposta()
+          fir.confermaLegameRENTRI()
+          expect(() => fir.agganciaManualmente('RENTRI-ALTRO-3')).not.toThrow(
+            FirLegameDaConfermareError
+          )
+        })
+
+        it('dopo il rifiuto il FIR torna agganciabile', () => {
+          const fir = inProposta()
+          fir.rifiutaLegameRENTRI()
+          expect(() => fir.agganciaManualmente('RENTRI-ALTRO-4')).not.toThrow()
+        })
+
+        it('confermaLegameRENTRI non sovrascrive mai in silenzio un legame diverso', () => {
+          const fir = inProposta()
+          // Stato incoerente (legame gia' presente + proposta), come lo lasciava l'aggancio manuale.
+          Object.assign(fir, { _rentriNumeroFir: 'RENTRI-X' })
+          expect(() => fir.confermaLegameRENTRI()).toThrow(DomainError)
+          expect(fir.rentriNumeroFir).toBe('RENTRI-X')
+        })
       })
     })
 

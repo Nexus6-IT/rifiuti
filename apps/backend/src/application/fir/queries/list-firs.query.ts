@@ -28,4 +28,6 @@ export interface PaginatedResult<T> {
   page: number
   limit: number
   totalPages: number
+  /** FIR dell'azienda che non si sono potuti leggere (esclusi da `items` e da `total`). */
+  nonLeggibili?: number
 }

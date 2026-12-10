@@ -5,6 +5,7 @@
 
 import { ABBONAMENTO_OPERATIVO_DEL_GRUPPO } from '../../application/billing/contratto-gruppo.service'
 import { Injectable, Logger } from '@nestjs/common'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { createHash } from 'crypto'
 import { Prisma } from '@prisma/client'
 import {
@@ -26,6 +27,7 @@ import {
 import {
   IFIRRepository,
   FIRSearchFilters,
+  OpzioniElencoFir,
   OpzioniSalvataggioFir,
   OpzioniEmissioneConNumerazione,
 } from '../../domain/fir/repositories/fir-repository.interface'
@@ -64,6 +66,11 @@ import type {
 import { PrismaService } from './prisma.service'
 import { consumaProssimoDisponibileCon } from './rentri-scorta.repository'
 import { scortaRentriVuota } from '../../domain/rentri/scorta-rentri-vuota'
+import { ContinuitaCambiataError } from '../../application/rentri/continuita/continuita-errori'
+import {
+  ClienteScortaLettura,
+  leggiNumeriEnteDeiFir,
+} from '../../application/rentri/scorta/numero-vidimato-per-emissione'
 import { PrismaSistemaService } from './prisma-sistema.service'
 import { escludiPiattaforma } from '../../core/context/azienda-piattaforma'
 
@@ -105,6 +112,8 @@ export class FIRPrismaRepository
   private static readonly FIR_INCLUDE: any = {
     transportersAggiuntivi: { orderBy: { ordine: 'asc' } },
     signatures: { orderBy: { signedAt: 'asc' } },
+    // Continuita' RENTRI (K10): solo l'istante di apertura del periodo in cui il FIR e' nato.
+    continuitaPeriodo: { select: { apertoIl: true } },
   }
 
   // Mappatura stato dominio (italiano) <-> enum Prisma `FIRStatus` (inglese).
@@ -147,7 +156,30 @@ export class FIRPrismaRepository
 
     if (!record) return null
 
+    await this.aggiungiNumeriVidimati(this.prisma.db as unknown as ClienteScortaLettura, [record])
     return this.toDomain(record)
+  }
+
+  /**
+   * Numero vidimato consumato (K10, sola lettura): una query per elenco, mai una per FIR. Il dato sta in
+   * `_numeroVidimatoConsumato` del record, che `toDomain` passa all'aggregate. Non tocca le letture di
+   * sistema (rotta pubblica, job): non serve a loro.
+   */
+  private async aggiungiNumeriVidimati(
+    cliente: ClienteScortaLettura,
+    records: Array<{ id: string; tenantId: string; _numeroVidimatoConsumato?: string | null }>
+  ): Promise<void> {
+    if (records.length === 0) return
+    const perAzienda = new Map<string, string[]>()
+    for (const r of records)
+      perAzienda.set(r.tenantId, [...(perAzienda.get(r.tenantId) ?? []), r.id])
+    for (const [tenantId, ids] of perAzienda) {
+      const numeri = await leggiNumeriEnteDeiFir(cliente, tenantId, ids)
+      for (const r of records) {
+        if (r.tenantId === tenantId)
+          r._numeroVidimatoConsumato = numeri.get(r.id)?.numeroFir ?? null
+      }
+    }
   }
 
   async findByIdPublic(id: string): Promise<FIR | null> {
@@ -177,7 +209,11 @@ export class FIRPrismaRepository
     return this.toDomain(record)
   }
 
-  async findByTenant(tenantId: string, filters?: FIRSearchFilters): Promise<FIR[]> {
+  async findByTenant(
+    tenantId: string,
+    filters?: FIRSearchFilters,
+    opzioni?: OpzioniElencoFir
+  ): Promise<FIR[]> {
     const where: any = {
       tenantId: tenantId,
     }
@@ -202,10 +238,11 @@ export class FIRPrismaRepository
       include: FIRPrismaRepository.FIR_INCLUDE,
     })
 
-    return records.map((r: any) => this.toDomain(r))
+    await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
+    return this.ricostruisciElenco(records, opzioni)
   }
 
-  async findByIds(ids: string[], tenantId: string): Promise<FIR[]> {
+  async findByIds(ids: string[], tenantId: string, opzioni?: OpzioniElencoFir): Promise<FIR[]> {
     if (ids.length === 0) return []
 
     const records = await this.prisma.fIR.findMany({
@@ -213,7 +250,37 @@ export class FIRPrismaRepository
       include: FIRPrismaRepository.FIR_INCLUDE,
     })
 
-    return records.map((r: any) => this.toDomain(r))
+    await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
+    return this.ricostruisciElenco(records, opzioni)
+  }
+
+  /**
+   * Ricostruisce un elenco di FIR. Di default una riga non ricostruibile fa fallire l'elenco (come
+   * prima). Con `opzioni.onNonLeggibile` la riga viene saltata, segnalata a Bugsink (tag firId e
+   * tenantId) e notificata al chiamante, che la mostra all'utente.
+   */
+  private ricostruisciElenco(records: any[], opzioni?: OpzioniElencoFir): FIR[] {
+    if (!opzioni?.onNonLeggibile) {
+      return records.map((r: any) => this.toDomain(r))
+    }
+    const risultato: FIR[] = []
+    for (const r of records) {
+      try {
+        risultato.push(this.toDomain(r))
+      } catch (error) {
+        FIRPrismaRepository.logger.error(
+          `FIR ${String(r?.id)} non ricostruibile, saltato dall'elenco: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+        segnalaErroreJob('fir-non-ricostruibile', error, {
+          firId: String(r?.id),
+          tenantId: String(r?.tenantId),
+        })
+        opzioni.onNonLeggibile(String(r?.id))
+      }
+    }
+    return risultato
   }
 
   /**
@@ -325,6 +392,8 @@ export class FIRPrismaRepository
       FROM firs
       WHERE tenant_id::text = ANY(${[...tenantAmmessi]}::text[])
         AND NOT bloccato_invio
+        -- K6b: un FIR emesso in continuita' e' cartaceo per sempre, mai riaccodato ne' nel LIMIT del lotto.
+        AND continuita_periodo_id IS NULL
         -- FIR in viaggio P7: il figlio di un trasbordo parziale lo trasmette solo l'operazione del trasbordo
         -- («Riprova»), in sequenza con la dichiarazione sull'origine: il recupero automatico lo salta.
         AND rentri_trasbordo_origine_fir_id IS NULL
@@ -379,7 +448,7 @@ export class FIRPrismaRepository
   private async salvaCon(
     client: Prisma.TransactionClient,
     fir: FIR,
-    opzioni?: OpzioniSalvataggioFir
+    opzioni?: OpzioniSalvataggioFir & { continuitaPeriodoId?: string }
   ): Promise<number> {
     // Il controllo sulle firme precede ogni scrittura: un FIR con una firma
     // senza utente non deve nemmeno arrivare all'upsert.
@@ -438,7 +507,11 @@ export class FIRPrismaRepository
       await client.fIR.upsert({
         where: { id: fir.id },
         create: createData,
-        update: scalarsAggiornamento,
+        // Continuita' RENTRI (K6): il periodo si scrive solo con la transizione di stato dell'emissione
+        // (trigger `firs_continuita_periodo`: da bozza a emesso nello stesso UPDATE, poi immutabile).
+        update: opzioni?.continuitaPeriodoId
+          ? { ...scalarsAggiornamento, continuitaPeriodoId: opzioni.continuitaPeriodoId }
+          : scalarsAggiornamento,
       })
     } catch (error) {
       // Le traduzioni del ritiro di origine valgono solo in creazione: su un UPDATE (emissione
@@ -780,6 +853,19 @@ export class FIRPrismaRepository
           WHERE tenant_id = ${tenantId}::uuid AND fir_number LIKE ${'FIR-' + anno + '-%'}`
         const numero = formattaNumeroFir(anno, (max_num ?? 0) + 1)
 
+        // Continuita' RENTRI (K6): il periodo deciso fuori dalla transaction deve essere ANCORA aperto, e FOR SHARE
+        // fa aspettare la chiusura (UPDATE, FOR NO KEY UPDATE) fino al commit di questa emissione: il FIR o nasce
+        // in continuita' o, se la chiusura ha vinto, l'emissione si ripete come digitale senza periodo. Prima del
+        // consumo e di `applicaEmissione`: un tentativo respinto non muta nulla.
+        if (opzioni?.numeroVidimato?.continuitaPeriodoId) {
+          const aperto = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id::text AS id FROM rentri_continuita_periodi
+            WHERE id = ${opzioni.numeroVidimato.continuitaPeriodoId}::uuid
+              AND tenant_id = ${tenantId}::uuid AND chiuso_il IS NULL
+            FOR SHARE`
+          if (aperto.length === 0) throw new ContinuitaCambiataError()
+        }
+
         // Numero dell'ente (scorta vidimata): consumato nella stessa transaction, DOPO i controlli
         // di stato (una corsa persa non consuma nulla) e PRIMA di applicare l'emissione. Se la
         // scorta e' vuota o l'emissione fallisce, il rollback lascia il numero DISPONIBILE.
@@ -789,13 +875,18 @@ export class FIRPrismaRepository
             codiceBlocco: opzioni.numeroVidimato.codiceBlocco,
             firId: fir.id,
           })
-          if (!consumato) throw scortaRentriVuota()
+          if (!consumato && opzioni.numeroVidimato.obbligatorio !== false) {
+            throw scortaRentriVuota()
+          }
         }
 
         // Un'eccezione del dominio qui annulla l'intera transaction.
         applicaEmissione(numero)
         // Il FOR UPDATE sopra tiene la riga: la versione letta dall'aggregate deve essere ancora quella.
-        nuovaVersione = await this.salvaCon(tx, fir, { verificaVersione: true })
+        nuovaVersione = await this.salvaCon(tx, fir, {
+          verificaVersione: true,
+          continuitaPeriodoId: opzioni?.numeroVidimato?.continuitaPeriodoId,
+        })
         return numero
       },
       // Lock, verifica, massimo, upsert e firme: più round trip del default di 5 s.
@@ -1303,6 +1394,12 @@ export class FIRPrismaRepository
       _rentriSyncAvviatoAt: record.rentriSyncAvviatoAt ?? null,
       _rentriOrigineLegame: (record.rentriOrigineLegame as RentriOrigineLegame) || null,
       _rentriNumeroFirProposto: record.rentriNumeroFirProposto || null,
+      // Continuita' RENTRI e numero vidimato consumato (K10, sola lettura).
+      _continuita:
+        record.continuitaPeriodoId && record.continuitaPeriodo?.apertoIl
+          ? { periodoId: record.continuitaPeriodoId, dal: record.continuitaPeriodo.apertoIl }
+          : null,
+      _numeroVidimatoConsumato: record._numeroVidimatoConsumato ?? null,
       // Stato del formulario presso l'ente: stesso tranello (scrittura e lettura
       // dimenticate), la riconciliazione lo confrontava sempre con null.
       _rentriStatoFormulario: (record.rentriStatoFormulario as StatoFormulario | null) ?? null,
@@ -1313,6 +1410,8 @@ export class FIRPrismaRepository
       // Fase 3: blocco all'invio a RENTRI (sola lettura, lo scrive solo l'import).
       _bloccatoInvio: record.bloccatoInvio ?? false,
       _motivoBloccoInvio: record.motivoBloccoInvio ?? null,
+      // K6b: FIR emesso in continuita' RENTRI (sola lettura).
+      _continuitaPeriodoId: record.continuitaPeriodoId ?? null,
     })
     // FIR in viaggio P2: dati di quantita' e trasporto della tratta principale (sola lettura).
     fir.impostaDatiViaggio({
@@ -1507,13 +1606,19 @@ export class FIRPrismaRepository
    * `markRENTRISynced`, con `rentriNumeroFir`: è il valore passato a
    * `markAsSynced(numeroFir)` al momento dell'aggancio, non il deprecato
    * `rentriProtocolNumber` (mai valorizzato, vedi commento nello schema).
+   *
+   * In modalita' IBRIDA un FIR SYNCED ha solo la PROPOSTA (`rentriNumeroFirProposto`) e
+   * `rentriNumeroFir` NULL (v. `proporreLegameRENTRI`, che passa a `markAsSynced` il numero
+   * proposto): il VO esige un numero con SYNCED, quindi si ricostruisce col proposto. Resta
+   * una proposta: il legame ufficiale e' solo `rentriNumeroFir` (impostato da
+   * `confermaLegameRENTRI`), che nessun codice deduce da `protocolNumber`.
    */
   private rentriSyncStatusFromRecord(record: any): RENTRISyncStatus {
     return RENTRISyncStatus.reconstitute({
       status: record.rentriSyncStatus,
       attempts: record.rentriSyncAttempts ?? 0,
       lastError: record.rentriLastSyncError ?? undefined,
-      protocolNumber: record.rentriNumeroFir ?? undefined,
+      protocolNumber: record.rentriNumeroFir ?? record.rentriNumeroFirProposto ?? undefined,
       syncedAt: record.rentriSyncedAt ?? undefined,
       lastErrorCode: record.rentriLastSyncErrorCode ?? undefined,
     })

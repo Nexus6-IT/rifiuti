@@ -1,4 +1,5 @@
 import { AcquisisciFormularioRENTRIUseCase } from './acquisisci-formulario-rentri.use-case'
+import { FirLegameDaConfermareError } from '../../core/domain/errors'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriOrigineLegame } from '../../domain/fir/aggregates/fir.aggregate'
 
@@ -47,6 +48,8 @@ describe('AcquisisciFormularioRENTRIUseCase', () => {
       activityLog: {
         create: jest.fn().mockResolvedValue(undefined),
       },
+      // Scorta: nessun numero consumato dal FIR salvo diversa indicazione del test.
+      rentriNumeroVidimato: { findFirst: jest.fn().mockResolvedValue(null) },
     }
     mockCreaFirPort = {
       creaDaDettaglio: jest.fn(),
@@ -112,6 +115,25 @@ describe('AcquisisciFormularioRENTRIUseCase', () => {
     expect(mockRentriApiClient.acquisisciVisibilita).not.toHaveBeenCalled()
   })
 
+  // --- FIR con legame solo PROPOSTO (IBRIDA) ---
+
+  it('rifiuta con FirLegameDaConfermareError un FIR in proposta PRIMA di scrivere su RENTRI', async () => {
+    mockFirRepository.findById.mockResolvedValue(
+      firEsistenteFinto({ rentriNumeroFirProposto: 'RENTRI-PROPOSTO-9' })
+    )
+
+    const esito = useCase.execute({
+      ...inputBase(),
+      scelta: { tipo: 'COLLEGA_ESISTENTE' as const, firId: 'fir-esistente-1' },
+    })
+    await expect(esito).rejects.toBeInstanceOf(FirLegameDaConfermareError)
+    await expect(esito).rejects.toThrow(
+      'conferma o rifiuta prima il legame proposto (n. RENTRI-PROPOSTO-9)'
+    )
+    expect(mockRentriApiClient.acquisisciVisibilita).not.toHaveBeenCalled()
+    expect(mockFirRepository.save).not.toHaveBeenCalled()
+  })
+
   // --- Ramo COLLEGA_ESISTENTE ---
 
   it('collega al FIR locale indicato con agganciaManualmente', async () => {
@@ -129,6 +151,49 @@ describe('AcquisisciFormularioRENTRIUseCase', () => {
     })
     expect(risultato.firId).toBe(firEsistente.id)
     expect(risultato.numeroFir).toBe(NUMERO_FIR)
+  })
+
+  it('COLLEGA_ESISTENTE: il FIR aveva consumato un numero DIVERSO da quello agganciato -> warn e avviso, l aggancio riesce', async () => {
+    const firEsistente = firEsistenteFinto()
+    mockFirRepository.findById.mockResolvedValue(firEsistente)
+    mockPrisma.rentriNumeroVidimato.findFirst.mockResolvedValue({ numeroFir: 'BCDFG 000001 L' })
+
+    const risultato = await useCase.execute({
+      ...inputBase(),
+      scelta: { tipo: 'COLLEGA_ESISTENTE', firId: firEsistente.id },
+    })
+
+    expect(risultato.firId).toBe(firEsistente.id)
+    expect(risultato.avviso).toBe(
+      'Il numero vidimato BCDFG 000001 L consumato all’emissione non è stato usato.'
+    )
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('numero vidimato'),
+      expect.objectContaining({ tenantId: TENANT_ID, firId: firEsistente.id })
+    )
+    expect(mockPrisma.rentriNumeroVidimato.findFirst).toHaveBeenCalledWith({
+      where: { tenantId: TENANT_ID, firId: firEsistente.id, stato: 'USATO' },
+      select: { numeroFir: true },
+    })
+  })
+
+  it('COLLEGA_ESISTENTE: stesso numero consumato (anche con altri separatori) o nessuno consumato -> nessun avviso', async () => {
+    const firEsistente = firEsistenteFinto()
+    mockFirRepository.findById.mockResolvedValue(firEsistente)
+    mockPrisma.rentriNumeroVidimato.findFirst.mockResolvedValue({ numeroFir: 'rentri 000999' })
+    const stesso = await useCase.execute({
+      ...inputBase(),
+      scelta: { tipo: 'COLLEGA_ESISTENTE', firId: firEsistente.id },
+    })
+    expect(stesso.avviso).toBeUndefined()
+
+    mockPrisma.rentriNumeroVidimato.findFirst.mockResolvedValue(null)
+    const nessuno = await useCase.execute({
+      ...inputBase(),
+      scelta: { tipo: 'COLLEGA_ESISTENTE', firId: firEsistente.id },
+    })
+    expect(nessuno.avviso).toBeUndefined()
+    expect(mockLogger.warn).not.toHaveBeenCalled()
   })
 
   it('rifiuta COLLEGA_ESISTENTE su un FIR di un altro tenant (404, non 403 — non conferma l’esistenza)', async () => {

@@ -30,6 +30,14 @@ const PUNTI_DI_SISTEMA: Record<string, string> = {
     "elenco utenti su tutte le aziende e lookup per id del super admin prima di conoscere l'azienda",
   'application/campo/avvisi-critici-ufficio.service.ts':
     'elenco delle aziende con un telefono d ufficio sottoscritto, poi ogni azienda nel suo contesto',
+  'application/rentri/continuita/riallineamento/avvisi-riallineamento.service.ts':
+    'avvisi di scadenza del riallineamento: elenca le voci aperte in scadenza di tutte le aziende (solo id, azienda, tipo, scadenza); avvisi creati nel contesto di ogni azienda col modulo rentri',
+  'application/rentri/stato-ente/avvisi-stato-ente.service.ts':
+    "avvisi sullo stato dell'ente: elenca le aziende col modulo rentri e verifica quali ADMIN non hanno ancora l'avviso dell'evento (lettura cross-azienda); la creazione avviene nel contesto di ogni azienda; i periodi di continuita' aperti da oltre 24 h per il promemoria",
+  'application/rentri/stato-ente/eventi-stato-ente.repository.ts':
+    "storico GLOBALE dello stato dell'ente (rentri_stato_ente_eventi, senza tenant): solo il ruolo di sistema puo' inserire (GRANT K3), insert guardato da advisory lock",
+  'application/rentri/continuita/riallineamento/esecuzione-riallineamento.repository.ts':
+    'job di riallineamento RENTRI (K8b): elenca le aziende con voci aperte o con elenchi da ricostruire (lettura cross-azienda); presa in carico, esito e rilascio di ogni voce avvengono nel contesto della sua azienda',
   'application/pese/agenti/risoluzione-agente.service.ts':
     "token o codice dell'agente di pesa: l'azienda e' ignota prima della lettura",
   'application/registro/causali/catalogo-causali-avvio.service.ts':
