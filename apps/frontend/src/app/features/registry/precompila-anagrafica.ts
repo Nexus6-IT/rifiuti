@@ -10,18 +10,26 @@ export interface PrecompilaAnagrafica {
   ragioneSociale: string
   partitaIva: string
   codiceFiscale: string
+  /**
+   * Indirizzo del FIR cosi' com'e' (testo libero): si mostra come riferimento sopra i campi della sede,
+   * MAI per compilarli (spezzarlo in via, civico, CAP, comune e provincia darebbe dati sbagliati).
+   * Assente (nello stato) o stringa vuota se il FIR non ha l'indirizzo.
+   */
+  indirizzo?: string
   /** Percorso interno `/fir/<id>` a cui tornare dopo il salvataggio; null se assente o non valido. */
   ritorno: string | null
 }
 
 const MAX_RAGIONE_SOCIALE = 200
 const MAX_IDENTIFICATIVO = 20
+const MAX_INDIRIZZO = 300
 const PERCORSO_FIR = /^\/fir\/[A-Za-z0-9_-]{1,64}$/
 
 interface ParteSnapshot {
   ragioneSociale?: unknown
   partitaIva?: unknown
   codiceFiscale?: unknown
+  indirizzo?: unknown
 }
 
 const testo = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -36,6 +44,7 @@ export function statoPrecompila(
       ragioneSociale: testo(parte?.ragioneSociale),
       partitaIva: testo(parte?.partitaIva),
       codiceFiscale: testo(parte?.codiceFiscale),
+      ...(testo(parte?.indirizzo) ? { indirizzo: testo(parte?.indirizzo) } : {}),
       ritorno: `/fir/${firId}`,
     },
   }
@@ -46,7 +55,10 @@ export function leggiPrecompila(stato: unknown): PrecompilaAnagrafica | null {
   if (!stato || typeof stato !== 'object' || Array.isArray(stato)) return null
   const p = (stato as Record<string, unknown>)['precompila']
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null
-  const { ragioneSociale, partitaIva, codiceFiscale, ritorno } = p as Record<string, unknown>
+  const { ragioneSociale, partitaIva, codiceFiscale, indirizzo, ritorno } = p as Record<
+    string,
+    unknown
+  >
   if (
     typeof ragioneSociale !== 'string' ||
     typeof partitaIva !== 'string' ||
@@ -54,10 +66,12 @@ export function leggiPrecompila(stato: unknown): PrecompilaAnagrafica | null {
   ) {
     return null
   }
+  if (indirizzo !== undefined && typeof indirizzo !== 'string') return null
   if (
     ragioneSociale.length > MAX_RAGIONE_SOCIALE ||
     partitaIva.length > MAX_IDENTIFICATIVO ||
-    codiceFiscale.length > MAX_IDENTIFICATIVO
+    codiceFiscale.length > MAX_IDENTIFICATIVO ||
+    (indirizzo?.length ?? 0) > MAX_INDIRIZZO
   ) {
     return null
   }
@@ -66,5 +80,11 @@ export function leggiPrecompila(stato: unknown): PrecompilaAnagrafica | null {
     percorso = typeof ritorno === 'string' ? percorsoInterno(ritorno) : null
     if (percorso === null || !PERCORSO_FIR.test(percorso)) return null
   }
-  return { ragioneSociale, partitaIva, codiceFiscale, ritorno: percorso }
+  return {
+    ragioneSociale,
+    partitaIva,
+    codiceFiscale,
+    indirizzo: indirizzo ?? '',
+    ritorno: percorso,
+  }
 }

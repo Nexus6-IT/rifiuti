@@ -61,7 +61,7 @@ unset DATABASE_URL
 - **Sola lettura garantita dal database.** In verifica la CLI apre la connessione con `default_transaction_read_only=on` (opzione di avvio di ogni connessione del pool) e, prima di partire, controlla `SHOW transaction_read_only` = `on`: se non lo e', si ferma con codice 64. Un UPDATE, INSERT o DELETE sul percorso di verifica fallisce con l'errore 25006 anche se il ruolo (`wasteflow_sistema`) potrebbe scrivere. Lo provano `censimento-sola-lettura.postgres.spec.ts` e la sua variante col percorso che tenta di scrivere. Limite: e' un default di sessione, un `SET TRANSACTION READ WRITE` esplicito lo scavalcherebbe; nessun codice del percorso lo contiene.
 - **`--riepilogo`** (solo con la verifica; con `--applica` e' rifiutato) stampa un JSON di soli conteggi: FIR totali, aziende totali e aziende con righe sporche, righe sporche, errori, e le suddivisioni per ruolo, per esito e per ruolo+esito. Nessun id di azienda, FIR, anagrafica o riferimento, ne' a video ne' nel file indicato da `--rapporto`: e' adatto a essere incollato in un messaggio a Graziano.
 - **Chi lo lancia:** il coordinatore, solo dopo il deploy della funzione e con il «sì» scritto di Graziano (data inclusa). Il file env (con la password, mai sulla riga di comando) e' quello descritto in «Dove si lancia».
-- **Dove finisce il rapporto:** `/opt/<stack>/correzione/riepilogo.json`, sul host. Il container scrive come uid 1001: prima del giro crea la cartella con `install -d -m 700 -o 1001 /opt/<stack>/correzione`. Il file nasce con permessi 644: dopo il giro esegui `chmod 600 /opt/<stack>/correzione/*.json /opt/<stack>/correzione/*.csv`. Si conserva con gli altri rapporti dell'intervento. L'applica resta una decisione separata.
+- **Dove finisce il rapporto:** `/opt/<stack>/correzione/riepilogo.json`, sul host. Il container scrive come uid 1001: prima del giro crea la cartella con `install -d -m 700 -o 1001 /opt/<stack>/correzione`. Il file nasce con permessi 600 (la CLI li imposta alla creazione; se il file esisteva già, restano quelli che aveva): dopo il giro controlla comunque con `ls -l /opt/<stack>/correzione/` e, per eventuali `.csv` prodotti a parte, `chmod 600`. Si conserva con gli altri rapporti dell'intervento. L'applica resta una decisione separata.
 
 ## Procedura
 
@@ -95,5 +95,5 @@ Si ripristina solo il riferimento: nient'altro è stato modificato. Un ripristin
 
 ## Limiti noti
 
-- Il link «Censisci» del dettaglio apre il dialog dell'anagrafica già compilato con i dati della parte, ma non l'indirizzo: nello snapshot è testo libero, il form ha cinque campi separati.
+- Il link «Censisci» del dettaglio apre il dialog dell'anagrafica già compilato con ragione sociale, partita IVA e codice fiscale della parte. L'indirizzo del FIR è testo libero e il form ha campi separati (via, civico, CAP, comune, provincia): per non inserire dati spezzati male, il dialog lo mostra solo come testo di riferimento sopra i campi della sede ("Indirizzo indicato nel FIR") e i campi restano vuoti, da compilare a mano.
 - Il censimento conta anche i riferimenti sporchi di FIR annullati, che lo script non tocca.

@@ -17,7 +17,7 @@ const urlSistema = urlComeRuolo(
 )
 
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
-import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
+import { creaDittaConRuolo, partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
 import { correggiRiferimentiPartiFir } from './correggi-riferimenti-parti'
 import { apriLetturaSolaLettura, verificaSolaLettura } from './censimento-sola-lettura'
 
@@ -27,6 +27,7 @@ describe('censimento in sola lettura - Postgres reale', () => {
   let letturaRO: PrismaClient
   let tenantId: string
   let firId: string
+  let userId: string
 
   beforeAll(async () => {
     expect(eDatabaseDiTestLocale(urlProprietario)).toBe(true)
@@ -47,6 +48,7 @@ describe('censimento in sola lettura - Postgres reale', () => {
         role: 'OPERATOR',
       },
     })
+    userId = u.id
     const { FIR } = await import('../../domain/fir/aggregates/fir.aggregate')
     const { FIRPrismaRepository } = await import(
       '../../infrastructure/persistence/fir-prisma.repository'
@@ -131,6 +133,51 @@ describe('censimento in sola lettura - Postgres reale', () => {
     expect(mia?.esito).toBe('DA_AZZERARE_SOLO')
     expect(await owner.fIR.findUniqueOrThrow({ where: { id: firId } })).toEqual(prima)
     expect(await owner.activityLog.count({ where: { tenantId } })).toBe(log)
+  })
+
+  it('candidata unica: il rapporto dice DA_AZZERARE_E_RICOLLEGARE sul client a sola lettura, riferimento invariato', async () => {
+    const piva = partitaIvaUnica()
+    const candidata = await creaDittaConRuolo(owner, tenantId, 'PRODUTTORE', { partitaIva: piva })
+    const { FIR } = await import('../../domain/fir/aggregates/fir.aggregate')
+    const { FIRPrismaRepository } = await import(
+      '../../infrastructure/persistence/fir-prisma.repository'
+    )
+    const f = FIR.create({
+      produttoreId: '',
+      rifiuto: { cerCode: '150101', quantita: 5 },
+      trasportatoreId: '',
+      destinatarioId: '',
+      tenantId,
+      creatoDaUserId: userId,
+      produttore: { ragioneSociale: 'P unica', partitaIva: piva, indirizzo: 'Via 1' },
+      trasportatore: {
+        ragioneSociale: 'T',
+        partitaIva: partitaIvaUnica(),
+        targaVeicolo: 'AB123CD',
+      },
+      destinatario: { ragioneSociale: 'D', partitaIva: partitaIvaUnica(), indirizzo: 'Via 2' },
+    })
+    await new FIRPrismaRepository(
+      Object.create(owner, { db: { value: owner } }) as never,
+      owner as never
+    ).save(f)
+    await owner.fIR.update({
+      where: { id: f.id },
+      data: { status: 'AWAITING_CARRIER', producerId: tenantId },
+    })
+    const prima = await owner.fIR.findUniqueOrThrow({ where: { id: f.id } })
+
+    const r = await correggiRiferimentiPartiFir({ lettura: letturaRO, applica: false })
+
+    expect(r.righe.find(x => x.firId === f.id)).toMatchObject({
+      esito: 'DA_AZZERARE_E_RICOLLEGARE',
+      candidate: 1,
+      candidataId: candidata.ruoloId,
+    })
+    // Il riferimento sporco resta com'e': l'anteprima non scrive.
+    const dopo = await owner.fIR.findUniqueOrThrow({ where: { id: f.id } })
+    expect(dopo).toEqual(prima)
+    expect(dopo.producerId).toBe(tenantId)
   })
 
   it('un percorso di verifica che provasse a scrivere FALLISCE: la prova che il test vede la violazione', async () => {
