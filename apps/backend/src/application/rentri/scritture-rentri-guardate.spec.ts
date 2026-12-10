@@ -163,10 +163,23 @@ const ALTRI_CARTACEO_CONTINUITA = [
 ]
 
 describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () => {
+  // Tutti i file che chiamano verificaFirNonBloccato, non solo quelli che usano i metodi di scrittura del client:
+  // un controller che chiama solo la guardia (com'era rentri-sync.controller.ts) deve comunque dare K6b.
+  const chiamantiGuardia = sorgenti(SRC)
+    .map(file => relative(SRC, file).split(sep).join('/'))
+    .filter(rel => rel !== 'domain/fir/guardia-invio-rentri.ts')
+    .filter(rel => /\bverificaFirNonBloccato\s*\(/.test(readFileSync(join(SRC, rel), 'utf8')))
   const doveri = [
-    ...ATTESI.filter(f => !ESENTI_CARTACEO_CONTINUITA.includes(f)),
-    ...ALTRI_CARTACEO_CONTINUITA,
+    ...new Set([
+      ...chiamantiGuardia.filter(f => !ESENTI_CARTACEO_CONTINUITA.includes(f)),
+      ...ALTRI_CARTACEO_CONTINUITA,
+    ]),
   ].sort()
+
+  it('il censimento dei chiamanti della guardia non e vuoto e copre almeno gli ATTESI', () => {
+    expect(chiamantiGuardia.length).toBeGreaterThanOrEqual(21)
+    for (const f of ATTESI) expect(chiamantiGuardia).toContain(f)
+  })
 
   it('gli esenti sono davvero fra i chiamanti censiti (nessuna voce orfana)', () => {
     for (const f of ESENTI_CARTACEO_CONTINUITA) expect(ATTESI).toContain(f)
