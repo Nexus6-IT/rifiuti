@@ -431,7 +431,7 @@ Add-ons: Mobile app inclusa, AI (PRO+), API (BUSINESS+), marketplace (commission
 **Application Layer (102 file)** - PRODUCTION-READY
 - FIR Use Cases CQRS: CreateFIR, EmettiFIR, PresaInCaricoFIR, ConfermaConsegna (comandi) + GetById, ListFirs (query)
 - Registry: 15 use case CRUD (5 per entita x 3 entita)
-- Auth: HandleSpidCallback, RefreshToken, GetSessionInfo, CheckSpidAuthStatus
+- Auth: login SAML (`GET auth/spid/login`), callback (`POST auth/spid/callback`), `POST auth/refresh`, `POST auth/logout`, `GET auth/profile`
 - RENTRI: SyncFirToRentri, TriggerBatchSync, GetSyncStatus
 - Firme Digitali: ApplySignature, VerifySignatures, SignatureAudit
 - IAM: AssignRole, RevokeRole, CreateCustomRole, UpdateCustomRole, DeleteCustomRole, SwitchTenantContext, AssignTask, ReassignTask

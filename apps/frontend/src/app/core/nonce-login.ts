@@ -20,6 +20,27 @@ export function generaNonceLogin(): string {
 }
 
 /**
+ * True se `sessionStorage` accetta una scrittura (e la chiave di prova si cancella). Serve alla
+ * pagina di login per avvisare PRIMA di partire, come fa l'app da campo: senza storage il nonce non
+ * si puo' salvare e il ritorno verrebbe rifiutato con un messaggio generico.
+ * Non lancia mai, nemmeno se l'accesso a `sessionStorage` stesso solleva un'eccezione.
+ */
+export function storageDisponibile(): boolean {
+  try {
+    const chiave = `${CHIAVE_NONCE}.prova`
+    sessionStorage.setItem(chiave, '1')
+    sessionStorage.removeItem(chiave)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Nota: il RelayState SAML ha un limite di 80 byte nella specifica; un ritorno molto lungo puo'
+ * superarlo. Non si tronca ne' si comprime (scelta dichiarata): il backend ammette solo percorsi
+ * interni e un ritorno oltre il limite ripiega sulla dashboard.
+ *
  * URL che avvia il login con un nonce nuovo, salvato per il controllo al ritorno. Se
  * `sessionStorage` non e' disponibile il nonce non si puo' confrontare: il login parte comunque e
  * al ritorno l'app lo rifiuta (meglio un giro a vuoto che un accesso non verificato).

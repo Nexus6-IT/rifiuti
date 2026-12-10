@@ -120,6 +120,41 @@ describe('LoginComponent (restyle «Libro mastro»)', () => {
   })
 })
 
+describe('LoginComponent: storage della sessione bloccato', () => {
+  const pulsante = (f: ComponentFixture<LoginComponent>): HTMLButtonElement =>
+    f.nativeElement.querySelector('p-button button') as HTMLButtonElement
+
+  beforeEach(() => authStub.loginWithSPID.calls.reset())
+
+  it('con lo storage funzionante nessun avviso e «Accedi» abilitato', () => {
+    const fixture = crea(LoginComponent)
+    expect(fixture.nativeElement.querySelector('[data-testid="auth-no-storage"]')).toBeNull()
+    expect(pulsante(fixture).disabled).toBeFalse()
+    fixture.nativeElement.remove()
+  })
+
+  it("con lo storage bloccato compare l'avviso e «Accedi» e' disabilitato", () => {
+    spyOn(Storage.prototype, 'setItem').and.throwError('SecurityError')
+    const fixture = crea(LoginComponent)
+    const avviso = fixture.nativeElement.querySelector('[data-testid="auth-no-storage"]')
+    expect(avviso?.textContent).toContain(
+      'Il browser blocca la memoria della sessione: abilita i cookie e i dati dei siti per accedere'
+    )
+    expect(pulsante(fixture).disabled).toBeTrue()
+    pulsante(fixture).click()
+    expect(authStub.loginWithSPID).not.toHaveBeenCalled()
+    fixture.nativeElement.remove()
+  })
+
+  it("se perfino l'accesso a sessionStorage lancia, la pagina si apre con l'avviso", () => {
+    spyOnProperty(window, 'sessionStorage', 'get').and.throwError('SecurityError')
+    let fixture!: ComponentFixture<LoginComponent>
+    expect(() => (fixture = crea(LoginComponent))).not.toThrow()
+    expect(fixture.nativeElement.querySelector('[data-testid="auth-no-storage"]')).not.toBeNull()
+    fixture.nativeElement.remove()
+  })
+})
+
 describe('pagine di callback e SPID: sfondo piatto', () => {
   const tipi: Array<[string, Type<unknown>]> = [
     ['AuthCallbackComponent', AuthCallbackComponent],

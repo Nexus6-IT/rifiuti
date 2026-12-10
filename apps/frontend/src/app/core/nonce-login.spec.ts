@@ -1,4 +1,9 @@
-import { consumaNonceLogin, generaNonceLogin, urlAvvioLoginConNonce } from './nonce-login'
+import {
+  consumaNonceLogin,
+  generaNonceLogin,
+  storageDisponibile,
+  urlAvvioLoginConNonce,
+} from './nonce-login'
 
 describe('nonce del login (difesa dal login CSRF)', () => {
   beforeEach(() => sessionStorage.clear())
@@ -44,5 +49,25 @@ describe('nonce del login (difesa dal login CSRF)', () => {
     expect(consumaNonceLogin('')).toBeFalse()
 
     expect(consumaNonceLogin('AbC_def-1234567890xyz')).toBeFalse()
+  })
+})
+
+describe('storageDisponibile (avviso prima di partire per SPID/CIE)', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it('vero con sessionStorage funzionante, e non lascia chiavi di prova', () => {
+    expect(storageDisponibile()).toBeTrue()
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('falso se la scrittura lancia (storage bloccato)', () => {
+    spyOn(Storage.prototype, 'setItem').and.throwError('QuotaExceededError')
+    expect(storageDisponibile()).toBeFalse()
+  })
+
+  it("falso, senza eccezioni, se perfino l'accesso a sessionStorage lancia", () => {
+    spyOnProperty(window, 'sessionStorage', 'get').and.throwError('SecurityError')
+    expect(() => storageDisponibile()).not.toThrow()
+    expect(storageDisponibile()).toBeFalse()
   })
 })
