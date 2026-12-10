@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs'
+import { environment } from '../../../../environments/environment'
 
 /**
  * AuditApiService
@@ -21,7 +22,7 @@ import { Observable } from 'rxjs'
   providedIn: 'root',
 })
 export class AuditApiService {
-  private readonly baseUrl = '/api/v1/audit'
+  private readonly baseUrl = `${environment.apiUrl}/audit`
 
   constructor(private readonly http: HttpClient) {}
 

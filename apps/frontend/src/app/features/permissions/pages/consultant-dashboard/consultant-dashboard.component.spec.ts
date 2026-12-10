@@ -9,6 +9,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { ConsultantDashboardComponent } from './consultant-dashboard.component'
+import { environment } from '../../../../../environments/environment'
 
 const RISPOSTA_BACKEND = {
   totalTenants: 2,
@@ -36,7 +37,7 @@ describe('ConsultantDashboardComponent', () => {
     fixture = TestBed.createComponent(ConsultantDashboardComponent)
     http = TestBed.inject(HttpTestingController)
     fixture.detectChanges() // ngOnInit → GET
-    http.expectOne('/api/v1/consultant/dashboard').flush(RISPOSTA_BACKEND)
+    http.expectOne(`${environment.apiUrl}/consultant/dashboard`).flush(RISPOSTA_BACKEND)
     fixture.detectChanges()
   })
 
