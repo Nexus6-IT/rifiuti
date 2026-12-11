@@ -1,6 +1,11 @@
 import { TestBed } from '@angular/core/testing'
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
-import { RENTRISyncService, legameVistoDa } from './rentri-sync.service'
+import {
+  RENTRISyncService,
+  legameVistoDa,
+  eFirModificatoNelFrattempo,
+  AVVISO_FIR_CAMBIATO,
+} from './rentri-sync.service'
 
 describe('RENTRISyncService.confermaLegame', () => {
   let service: RENTRISyncService
@@ -45,5 +50,34 @@ describe('legameVistoDa', () => {
       expect(legameVistoDa(fir)).toBeNull()
     }
     expect(legameVistoDa(null as never)).toBeNull()
+  })
+})
+
+describe('eFirModificatoNelFrattempo', () => {
+  it('riconosce solo il 409 con codice FIR_MODIFICATO_NEL_FRATTEMPO', () => {
+    expect(
+      eFirModificatoNelFrattempo({ status: 409, error: { error: 'FIR_MODIFICATO_NEL_FRATTEMPO' } })
+    ).toBe(true)
+  })
+
+  it('rifiuta altri stati, altri codici e valori malformati senza eccezioni', () => {
+    expect(
+      eFirModificatoNelFrattempo({ status: 400, error: { error: 'FIR_MODIFICATO_NEL_FRATTEMPO' } })
+    ).toBe(false)
+    expect(eFirModificatoNelFrattempo({ status: 409, error: { error: 'ALTRO' } })).toBe(false)
+    expect(eFirModificatoNelFrattempo({ status: 409 })).toBe(false)
+    expect(eFirModificatoNelFrattempo({ status: 409, error: null })).toBe(false)
+    expect(eFirModificatoNelFrattempo(null)).toBe(false)
+    expect(eFirModificatoNelFrattempo(undefined)).toBe(false)
+    expect(eFirModificatoNelFrattempo('409')).toBe(false)
+  })
+
+  it('il testo dell avviso e un solo punto', () => {
+    expect(AVVISO_FIR_CAMBIATO).toEqual({
+      severity: 'warn',
+      summary: 'FIR cambiato',
+      detail:
+        'Il FIR è cambiato mentre lo guardavi: ricarico i dati, controlla il numero e conferma di nuovo',
+    })
   })
 })

@@ -33,7 +33,7 @@ docker compose -p <stack> run --rm -e DATABASE_URL \
 
 ## Procedura
 
-0. Prima del giro: `install -d -m 700 -o 1001 /opt/<stack>/correzione` (il container scrive come uid 1001). I rapporti nascono 644: dopo ogni giro `chmod 600 /opt/<stack>/correzione/*.json`.
+0. Prima del giro: `install -d -m 700 -o 1001 /opt/<stack>/correzione` (il container scrive come uid 1001). Il rapporto nasce o diventa 600 (la CLI imposta i permessi prima di scrivere, anche su un file preesistente); resta da controllare con `ls -l` dopo il giro.
 1. `--verifica` e lettura del rapporto: `daAllineare` è il numero atteso di utenti disabilitati su Keycloak; `assentiSuKeycloak` va guardato a mano; `errori` deve essere 0 (altrimenti rilanciare).
 2. Mostrare i conteggi a Graziano.
 3. Con il suo sì: `--applica --rapporto=/rapporti/allineamento-applica.json`.
