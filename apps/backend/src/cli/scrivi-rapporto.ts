@@ -1,22 +1,34 @@
-import { closeSync, constants, fchmodSync, ftruncateSync, openSync, writeSync } from 'fs'
+import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, openSync, writeSync } from 'fs'
 
 /**
  * Scrive un rapporto delle CLI riservato: il file e' sempre a modo 600 e il contenuto non
  * viene mai scritto con un modo diverso.
  *
- * Si apre il file SENZA troncarlo (`O_CREAT` con `mode` 600 per i file nuovi), si imposta 600
- * sul descrittore (`fchmod`) e solo dopo si tronca e si scrive: cosi' su un file preesistente
- * a 644 il contenuto vecchio resta leggibile solo fino al `fchmod` e quello nuovo non e' mai
- * visibile con i permessi vecchi. `O_NOFOLLOW` rifiuta un symlink preesistente (errore
- * `ELOOP`): il rapporto non puo' essere dirottato su un altro file.
+ * Si apre il file SENZA troncarlo (`O_CREAT` con `mode` 600 per i file nuovi), si verifica con
+ * `fstat` che sia un file regolare senza altri hard link, si imposta 600 sul descrittore
+ * (`fchmod`) e solo dopo si tronca e si scrive: cosi' su un file preesistente a 644 il
+ * contenuto nuovo non e' mai visibile con i permessi vecchi. `O_NOFOLLOW` rifiuta un symlink
+ * (`ELOOP`); il controllo su `nlink` rifiuta un hard link verso un altro file; `O_NONBLOCK`
+ * evita che l'apertura di una FIFO resti in attesa (ENXIO). Ogni errore porta il percorso nel
+ * messaggio e conserva il `code` originale.
  */
 export function scriviRapportoRiservato(percorso: string, contenuto: string): void {
-  const fd = openSync(
-    percorso,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW,
-    0o600
-  )
+  let fd: number | undefined
   try {
+    fd = openSync(
+      percorso,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      0o600
+    )
+    const info = fstatSync(fd)
+    if (!info.isFile()) {
+      throw Object.assign(new Error('non e un file regolare'), { code: 'ENOTREG' })
+    }
+    if (info.nlink > 1) {
+      throw Object.assign(new Error('il file ha piu di un hard link (nlink > 1)'), {
+        code: 'EMLINK',
+      })
+    }
     fchmodSync(fd, 0o600)
     ftruncateSync(fd, 0)
     const dati = Buffer.from(contenuto, 'utf8')
@@ -24,7 +36,13 @@ export function scriviRapportoRiservato(percorso: string, contenuto: string): vo
     while (scritti < dati.length) {
       scritti += writeSync(fd, dati, scritti, dati.length - scritti)
     }
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException
+    throw Object.assign(new Error(`rapporto ${percorso}: ${err.message}`), {
+      code: err.code,
+      cause: err,
+    })
   } finally {
-    closeSync(fd)
+    if (fd !== undefined) closeSync(fd)
   }
 }

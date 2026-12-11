@@ -1,6 +1,8 @@
+import { execFileSync } from 'child_process'
 import * as fs from 'fs'
 import {
   chmodSync,
+  linkSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -14,7 +16,7 @@ import { scriviRapportoRiservato } from './scrivi-rapporto'
 
 jest.mock('fs', () => {
   const reale = jest.requireActual<typeof import('fs')>('fs')
-  return { ...reale, writeSync: jest.fn(reale.writeSync) }
+  return { ...reale, writeSync: jest.fn(reale.writeSync), fchmodSync: jest.fn(reale.fchmodSync) }
 })
 
 describe('scriviRapportoRiservato', () => {
@@ -75,5 +77,52 @@ describe('scriviRapportoRiservato', () => {
     expect(() => scriviRapportoRiservato(link, 'nuovo')).toThrow()
     expect(readFileSync(bersaglio, 'utf8')).toBe('intatto')
     expect(modo(bersaglio)).toBe(0o644)
+  })
+
+  it('un errore di fchmod (EPERM) porta il percorso nel messaggio e conserva il code', () => {
+    const f = join(dir, 'eperm.json')
+    writeFileSync(f, 'vecchio')
+    const reale = jest.requireActual<typeof import('fs')>('fs').fchmodSync
+    jest.mocked(fs.fchmodSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('EPERM: operation not permitted, fchmod'), { code: 'EPERM' })
+    })
+    let errore: NodeJS.ErrnoException | undefined
+    try {
+      scriviRapportoRiservato(f, 'nuovo')
+    } catch (e) {
+      errore = e as NodeJS.ErrnoException
+    }
+    jest.mocked(fs.fchmodSync).mockImplementation(reale)
+    expect(errore?.message).toContain(f)
+    expect(errore?.code).toBe('EPERM')
+    expect(readFileSync(f, 'utf8')).toBe('vecchio')
+  })
+
+  it('un errore di open (cartella) porta il percorso e il code', () => {
+    let errore: NodeJS.ErrnoException | undefined
+    try {
+      scriviRapportoRiservato(dir, 'x')
+    } catch (e) {
+      errore = e as NodeJS.ErrnoException
+    }
+    expect(errore?.message).toContain(dir)
+    expect(errore?.code).toBe('EISDIR')
+  })
+
+  it('rifiuta un hard link senza scrivere ne cambiare i permessi', () => {
+    const bersaglio = join(dir, 'hl-bersaglio.txt')
+    writeFileSync(bersaglio, 'intatto')
+    chmodSync(bersaglio, 0o644)
+    const link = join(dir, 'hl.json')
+    linkSync(bersaglio, link)
+    expect(() => scriviRapportoRiservato(link, 'nuovo')).toThrow(/hard link|nlink/i)
+    expect(readFileSync(bersaglio, 'utf8')).toBe('intatto')
+    expect(modo(bersaglio)).toBe(0o644)
+  })
+
+  it('rifiuta un file non regolare (FIFO) senza bloccarsi', () => {
+    const f = join(dir, 'coda')
+    execFileSync('mkfifo', [f])
+    expect(() => scriviRapportoRiservato(f, 'nuovo')).toThrow(f)
   })
 })
