@@ -175,6 +175,31 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
     expect(r.rentriNumeroFirProposto).toBe(numero)
   })
 
+  it('FIR salvato dal repository dopo la visualizzazione (versione v+1, stesso numero): 409 e nessuna conferma scritta', async () => {
+    const numero = `${NUMERO}-SV`
+    const id = await firConProposta(numero)
+    // L'utente vede versione v e numero proposto.
+    const visto = await vistoDa(id)
+    // Un'altra operazione rilegge il FIR e lo salva dal repository: la versione sale, il numero resta.
+    const altro = (await nelTenant(() => repo.findById(id)))!
+    await nelTenant(() => repo.save(altro))
+    const dopo = await vistoDa(id)
+    expect(dopo.versione).toBeGreaterThan(visto.versione)
+    expect(dopo.numeroFirProposto).toBe(visto.numeroFirProposto)
+    const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn() } as any
+    const uc = new ConfermaLegameRENTRIUseCase(repo, logger)
+
+    // Click dell'utente con il vecchio `visto`.
+    await expect(nelTenant(() => uc.execute(id, tenantId, visto))).rejects.toBeInstanceOf(
+      FirModificatoNelFrattempoError
+    )
+
+    const r = await owner.fIR.findUniqueOrThrow({ where: { id } })
+    expect(r.rentriNumeroFir).toBeNull()
+    expect(r.rentriNumeroFirProposto).toBe(numero)
+    expect(r.versione).toBe(dopo.versione)
+  })
+
   it('proposta cambiata fra visualizzazione e conferma: 409, il FIR resta in proposta con il numero nuovo', async () => {
     const numeroVisto = `${NUMERO}-A`
     const numeroNuovo = `${NUMERO}-B`

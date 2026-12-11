@@ -44,7 +44,12 @@ import {
 import { ActivatedRoute, Router } from '@angular/router'
 import { calcolaScostamentoPeso, testoAvvisoScostamento } from './scostamento-peso'
 import { RENTRISyncBadgeComponent } from './components/rentri-sync-badge/rentri-sync-badge.component'
-import { RENTRISyncService, legameVistoDa } from './services/rentri-sync.service'
+import {
+  RENTRISyncService,
+  legameVistoDa,
+  eFirModificatoNelFrattempo,
+  AVVISO_FIR_CAMBIATO,
+} from './services/rentri-sync.service'
 import { RentriFirLifecycleService } from '../rentri/rentri-fir-lifecycle.service'
 import { AuthService } from '../../core/services/auth.service'
 import { RentriBlocchiService } from '../rentri/rentri-blocchi.service'
@@ -2413,7 +2418,7 @@ export class FirListComponent implements OnInit {
   private gestisciErroreModifica(err: unknown, id: string): void {
     const http = err as { status?: number; error?: { error?: string } }
     const codice = http?.error?.error
-    if (http?.status === 409 && codice === 'FIR_MODIFICATO_NEL_FRATTEMPO') {
+    if (eFirModificatoNelFrattempo(err)) {
       const detail = this.extractError(err, 'Il FIR è stato modificato da un altro utente.')
       this.messageService.add({
         severity: 'warn',
@@ -2804,14 +2809,8 @@ export class FirListComponent implements OnInit {
             this.loadFIRList({ first: (this.currentPage - 1) * this.pageSize, rows: this.pageSize })
           },
           error: err => {
-            const http = err as { status?: number; error?: { error?: string } }
-            if (http?.status === 409 && http?.error?.error === 'FIR_MODIFICATO_NEL_FRATTEMPO') {
-              this.messageService.add({
-                severity: 'warn',
-                summary: 'FIR cambiato',
-                detail:
-                  'Il FIR è cambiato mentre lo guardavi: ricarico i dati, controlla il numero e conferma di nuovo',
-              })
+            if (eFirModificatoNelFrattempo(err)) {
+              this.messageService.add({ ...AVVISO_FIR_CAMBIATO })
               this.loadFIRList({
                 first: (this.currentPage - 1) * this.pageSize,
                 rows: this.pageSize,
