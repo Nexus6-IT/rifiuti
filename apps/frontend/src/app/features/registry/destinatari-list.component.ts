@@ -320,6 +320,12 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
 
           <fieldset class="form-fieldset">
             <legend class="form-legend">Sede</legend>
+            @if (indirizzoRiferimento) {
+              <p class="indirizzo-riferimento" data-testid="destinatari-indirizzo-riferimento">
+                Indirizzo indicato nel FIR (da riportare nei campi):
+                <strong>{{ indirizzoRiferimento }}</strong>
+              </p>
+            }
             <div class="grid formgrid p-fluid">
               <div class="field col-12 md:col-8">
                 <label for="dest-via">Via <span class="req" aria-hidden="true">*</span></label>
@@ -505,6 +511,11 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
         padding: 0;
         margin: 0;
       }
+      .indirizzo-riferimento {
+        margin: 0 0 0.75rem;
+        font-size: 0.875rem;
+        color: var(--text-color-secondary, #64748b);
+      }
       .form-legend {
         font-family: var(--font-display);
         font-weight: var(--font-weight-semibold);
@@ -570,6 +581,8 @@ export class DestinatariListComponent implements OnInit {
   private readonly router = inject(Router)
   /** «Censisci» dal FIR: percorso `/fir/<id>` a cui tornare, e se la ditta e' stata salvata. */
   ritornoFir: string | null = null
+  /** Indirizzo del FIR da cui si arriva con «Censisci»: solo testo di riferimento, non compila nulla. */
+  indirizzoRiferimento = ''
   salvatoPerFir = false
 
   readonly puoGestire = computed(() => puoGestireAnagrafiche(this.authService.currentUser()?.role))
@@ -680,11 +693,13 @@ export class DestinatariListComponent implements OnInit {
     if (!p) return
     history.replaceState({ ...history.state, precompila: undefined }, '')
     this.ritornoFir = p.ritorno
+    this.indirizzoRiferimento = ''
     if (!this.puoGestire()) return
     this.showCreateDialog()
     this.formData.ragioneSociale = p.ragioneSociale
     this.formData.partitaIVA = p.partitaIva
     this.formData.codiceFiscale = p.codiceFiscale
+    this.indirizzoRiferimento = p.indirizzo ?? ''
   }
 
   tornaAlFir(): void {
@@ -692,6 +707,7 @@ export class DestinatariListComponent implements OnInit {
   }
 
   showCreateDialog(): void {
+    this.indirizzoRiferimento = ''
     this.editMode = false
     this.selectedDestinatario = null
     this.formData = this.getEmptyFormData()
@@ -701,6 +717,7 @@ export class DestinatariListComponent implements OnInit {
   }
 
   editDestinatario(destinatario: Destinatario): void {
+    this.indirizzoRiferimento = ''
     this.editMode = true
     this.selectedDestinatario = destinatario
     this.formData = {

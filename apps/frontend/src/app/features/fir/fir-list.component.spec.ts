@@ -1941,3 +1941,130 @@ describe('FirListComponent — avviso sui formulari non leggibili (K12)', () => 
     })
   }
 })
+
+/** Conferma del legame IBRIDA (pila 10, J1): legata al numero e alla versione che l'utente ha visto. */
+describe('FirListComponent — conferma legame RENTRI IBRIDA', () => {
+  const conProposta = (extra: Partial<FIR> = {}): FIR =>
+    ({
+      id: 'f1',
+      numeroProgressivo: 'FIR-2026-000001',
+      anno: 2026,
+      stato: FIRStato.EMESSO,
+      versione: 3,
+      produttoreId: 'p1',
+      trasportatoreId: 't1',
+      destinatarioId: 'd1',
+      rifiuto: { cerCode: '150101', quantita: 10, unitaMisura: 't' },
+      createdAt: '2026-12-09T10:00:00.000Z',
+      rentriSyncStatus: 'SYNCED',
+      rentriNumeroFir: null,
+      rentriNumeroFirProposto: 'RENTRI-PROP-1',
+      ...extra,
+    }) as FIR
+
+  let firService: any
+  let rentriSync: jasmine.SpyObj<RENTRISyncService>
+  let messaggi: MessageService
+  let fixture: ComponentFixture<FirListComponent>
+
+  function setup(righe: FIR[]): void {
+    firService = firServiceSpia(['getFIRList', 'getFIRById'])
+    firService.getFIRList.and.returnValue(
+      of({ items: righe, total: righe.length, page: 1, limit: 10, totalPages: 1 }) as never
+    )
+    const registryService = jasmine.createSpyObj('RegistryService', [
+      'getProduttori',
+      'getTrasportatori',
+      'getDestinatari',
+    ])
+    for (const m of ['getProduttori', 'getTrasportatori', 'getDestinatari'])
+      registryService[m].and.returnValue(of({ items: [], total: 0 }))
+    rentriSync = jasmine.createSpyObj('RENTRISyncService', ['syncFIR', 'confermaLegame'])
+    TestBed.configureTestingModule({
+      imports: [FirListComponent, NoopAnimationsModule, HttpClientTestingModule],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap({}) } },
+        },
+        { provide: FirService, useValue: firService },
+        { provide: RegistryService, useValue: registryService },
+        {
+          provide: AuthService,
+          useValue: { currentUser: () => ({ id: 'u1', email: 'u@x.it', role: 'ADMIN' }) },
+        },
+        { provide: FeatureFlagsService, useValue: { has: () => true } },
+        {
+          provide: RentriBlocchiService,
+          useValue: jasmine.createSpyObj('RentriBlocchiService', ['emissionePossibile']),
+        },
+        { provide: RENTRISyncService, useValue: rentriSync },
+        MessageService,
+        ConfirmationService,
+        ExportService,
+      ],
+    })
+    fixture = TestBed.createComponent(FirListComponent)
+    fixture.detectChanges()
+    const conferme = fixture.debugElement.injector.get(ConfirmationService)
+    spyOn(conferme, 'confirm').and.callFake((opts: { accept?: () => void }) => {
+      opts.accept?.()
+      return conferme
+    })
+    messaggi = fixture.debugElement.injector.get(MessageService)
+  }
+
+  it('manda al server numero proposto e versione del FIR mostrato', () => {
+    const fir = conProposta()
+    setup([fir])
+    rentriSync.confermaLegame.and.returnValue(of({ numeroFir: 'RENTRI-PROP-1' }))
+
+    fixture.componentInstance.confermaLegameRENTRI(fir)
+
+    expect(rentriSync.confermaLegame).toHaveBeenCalledOnceWith('f1', {
+      numeroFirProposto: 'RENTRI-PROP-1',
+      versione: 3,
+    })
+  })
+
+  for (const [nome, extra] of [
+    ['versione assente', { versione: undefined }],
+    ['versione come stringa', { versione: '3' as unknown as number }],
+    ['numero proposto assente', { rentriNumeroFirProposto: undefined }],
+  ] as Array<[string, Partial<FIR>]>) {
+    it(`${nome}: pulsante assente e nessuna chiamata`, () => {
+      const fir = conProposta(extra)
+      setup([fir])
+
+      expect(fixture.componentInstance.canConfermareLegameRentri(fir)).toBeFalse()
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid^="fir-rentri-conferma-legame-"]'
+        )
+      ).toBeNull()
+      fixture.componentInstance.confermaLegameRENTRI(fir)
+      expect(rentriSync.confermaLegame).not.toHaveBeenCalled()
+    })
+  }
+
+  it('409 FIR_MODIFICATO_NEL_FRATTEMPO: avviso e ricarica della lista', () => {
+    const fir = conProposta()
+    setup([fir])
+    rentriSync.confermaLegame.and.returnValue(
+      throwError(() => ({ status: 409, error: { error: 'FIR_MODIFICATO_NEL_FRATTEMPO' } }))
+    )
+    const add = spyOn(messaggi, 'add')
+    firService.getFIRList.calls.reset()
+
+    fixture.componentInstance.confermaLegameRENTRI(fir)
+
+    expect(add).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        severity: 'warn',
+        detail: jasmine.stringMatching(/ricarico i dati, controlla il numero e conferma di nuovo/),
+      })
+    )
+    expect(firService.getFIRList).toHaveBeenCalled()
+  })
+})

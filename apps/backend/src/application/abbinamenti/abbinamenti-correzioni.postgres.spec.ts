@@ -598,12 +598,16 @@ describe('Abbinamenti con registrazione e correzioni - Postgres reale, ruolo was
       const c1 = await carico(az, '2026-03-01', 100)
       const s = await scarico(az, '2026-03-10', 60)
       const prima = await nMovimenti(az)
+      // Numeri letti PRIMA di chiamare la rettifica: un await dentro l'argomento di toMatchObject
+      // lascia la promise respinta senza handler e Jest la segnala come errore (CI dell'11/12).
+      const numeroCarico = await numeroDi(c1)
+      const numeroScarico = await numeroDi(s)
       await expect(
         rettifica(az, c1, { tipo: 'CARICO', op: 'R13', giorno: '2026-03-01', quantita: 50 })
       ).rejects.toMatchObject({
         status: 409,
         message:
-          `Il carico n. ${await numeroDi(c1)} è abbinato agli scarichi n. ${await numeroDi(s)}: ` +
+          `Il carico n. ${numeroCarico} è abbinato agli scarichi n. ${numeroScarico}: ` +
           `la nuova quantità è inferiore a quella già abbinata (${formattaQuantita(60)}). ` +
           "Modifica prima l'abbinamento di quegli scarichi (Giacenze → Abbinamenti).",
       })

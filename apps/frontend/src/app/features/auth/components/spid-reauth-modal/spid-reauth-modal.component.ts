@@ -61,7 +61,6 @@ export interface SpidReauthRequiredError {
           [text]="
             'Questa operazione richiede una nuova autenticazione SPID/CIE per motivi di sicurezza.'
           "
-          [closable]="false"
         ></p-message>
 
         <div class="operation-details" *ngIf="errorData">
@@ -275,7 +274,12 @@ export class SpidReauthModalComponent implements OnInit {
     // Redirect to SPID authentication endpoint
     // The backend will handle the SPID flow and redirect back
     // Il nonce nel RelayState lega il ritorno a questo browser (vedi `nonce-login.ts`).
-    window.location.href = urlAvvioLoginConNonce('/api/v1', 'spid')
+    this.naviga(urlAvvioLoginConNonce('/api/v1', 'spid'))
+  }
+
+  /** Cambio pagina isolato in un metodo, cosi' i test lo spiano senza lasciare la pagina. */
+  protected naviga(url: string): void {
+    window.location.href = url
   }
 
   /**

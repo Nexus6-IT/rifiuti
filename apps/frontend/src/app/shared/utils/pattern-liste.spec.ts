@@ -4,6 +4,11 @@
  * Karma carica styles.scss (quindi i nostri stili); gli stili di PrimeNG (`@layer primeng`) no:
  * la struttura `p-table` e' ricreata a mano con le stesse classi.
  */
+// Import statici: con un import dinamico il chunk si carica durante il test e, sul runner CI carico,
+// supera i 5 s di Jasmine (successo l'11/12).
+import { TestBed } from '@angular/core/testing'
+import { SkeletonLoaderComponent } from '../components/skeleton-loader.component'
+
 describe('pattern delle liste (stili globali)', () => {
   let radice: HTMLElement
 
@@ -195,9 +200,7 @@ describe('pattern delle liste (stili globali)', () => {
 })
 
 describe('skeleton-loader (nessun gradiente)', () => {
-  it('le barre non hanno background-image', async () => {
-    const { SkeletonLoaderComponent } = await import('../components/skeleton-loader.component')
-    const { TestBed } = await import('@angular/core/testing')
+  it('le barre non hanno background-image', () => {
     const fixture = TestBed.createComponent(SkeletonLoaderComponent)
     fixture.componentInstance.variant = 'text'
     fixture.detectChanges()

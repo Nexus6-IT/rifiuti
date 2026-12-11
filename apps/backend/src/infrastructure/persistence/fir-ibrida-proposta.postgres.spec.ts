@@ -108,6 +108,15 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
     return fir.id
   }
 
+  /** Numero proposto e versione come l'utente li ha sullo schermo (letti dalla riga). */
+  async function vistoDa(id: string): Promise<{ numeroFirProposto: string; versione: number }> {
+    const r = await owner.fIR.findUniqueOrThrow({
+      where: { id },
+      select: { rentriNumeroFirProposto: true, versione: true },
+    })
+    return { numeroFirProposto: r.rentriNumeroFirProposto as string, versione: r.versione }
+  }
+
   it('findById ricostruisce il FIR: numero solo proposto, non confermato', async () => {
     const id = await firConProposta()
     const fir = (await nelTenant(() => repo.findById(id)))!
@@ -130,10 +139,10 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
 
   it('la conferma del legame funziona e porta il numero a confermato', async () => {
     const id = await firConProposta()
-    const logger = { setContext: jest.fn(), info: jest.fn() } as any
+    const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn() } as any
     const uc = new ConfermaLegameRENTRIUseCase(repo, logger)
 
-    const esito = await nelTenant(() => uc.execute(id, tenantId))
+    const esito = await nelTenant(async () => uc.execute(id, tenantId, await vistoDa(id)))
     expect(esito.numeroFir).toBe(NUMERO)
 
     const r = await owner.fIR.findUniqueOrThrow({ where: { id } })
@@ -144,8 +153,11 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
   })
 
   it('conferma con versione cambiata: FirModificatoNelFrattempoError e il FIR resta in proposta', async () => {
-    const id = await firConProposta()
-    const logger = { setContext: jest.fn(), info: jest.fn() } as any
+    // Numero dedicato: `rentri_numero_fir` e' unico e il test della conferma riuscita usa NUMERO.
+    const numero = `${NUMERO}-VC`
+    const id = await firConProposta(numero)
+    const visto = await vistoDa(id)
+    const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn() } as any
     const uc = new ConfermaLegameRENTRIUseCase(repo, logger)
     // Un'altra operazione scrive la riga (e ne incrementa la versione) fra la lettura e il save della conferma.
     const originale = repo.findById.bind(repo)
@@ -155,24 +167,45 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
       return letto
     })
 
-    await expect(nelTenant(() => uc.execute(id, tenantId))).rejects.toBeInstanceOf(
+    await expect(nelTenant(() => uc.execute(id, tenantId, visto))).rejects.toBeInstanceOf(
       FirModificatoNelFrattempoError
     )
     const r = await owner.fIR.findUniqueOrThrow({ where: { id } })
     expect(r.rentriNumeroFir).toBeNull()
-    expect(r.rentriNumeroFirProposto).toBe(NUMERO)
+    expect(r.rentriNumeroFirProposto).toBe(numero)
+  })
+
+  it('proposta cambiata fra visualizzazione e conferma: 409, il FIR resta in proposta con il numero nuovo', async () => {
+    const numeroVisto = `${NUMERO}-A`
+    const numeroNuovo = `${NUMERO}-B`
+    const id = await firConProposta(numeroVisto)
+    const visto = await vistoDa(id)
+    // Un'altra operazione sostituisce la proposta senza toccare la versione: la sola versione non basta
+    // a vederlo, lo vede solo il confronto del numero che l'utente aveva sullo schermo.
+    await owner.fIR.update({ where: { id }, data: { rentriNumeroFirProposto: numeroNuovo } })
+    const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn() } as any
+    const uc = new ConfermaLegameRENTRIUseCase(repo, logger)
+
+    await expect(nelTenant(() => uc.execute(id, tenantId, visto))).rejects.toBeInstanceOf(
+      FirModificatoNelFrattempoError
+    )
+
+    const r = await owner.fIR.findUniqueOrThrow({ where: { id } })
+    expect(r.rentriNumeroFir).toBeNull()
+    expect(r.rentriNumeroFirProposto).toBe(numeroNuovo)
   })
 
   it('due conferme concorrenti dello stesso FIR: una riesce, l altra 409, numero scritto una volta', async () => {
     // Numero proprio: `rentri_numero_fir` e' unico e i test sopra ne confermano altri con NUMERO.
     const numero = `${NUMERO}-CC`
     const id = await firConProposta(numero)
-    const logger = { setContext: jest.fn(), info: jest.fn() } as any
+    const visto = await vistoDa(id)
+    const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn() } as any
     const uc = new ConfermaLegameRENTRIUseCase(repo, logger)
 
     const esiti = await Promise.allSettled([
-      nelTenant(() => uc.execute(id, tenantId)),
-      nelTenant(() => uc.execute(id, tenantId)),
+      nelTenant(() => uc.execute(id, tenantId, visto)),
+      nelTenant(() => uc.execute(id, tenantId, visto)),
     ])
     const riuscite = esiti.filter(e => e.status === 'fulfilled')
     const fallite = esiti.filter((e): e is PromiseRejectedResult => e.status === 'rejected')

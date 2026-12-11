@@ -87,4 +87,48 @@ describe('AuthCallbackComponent: nonce del login', () => {
     expect(navigate).toHaveBeenCalledWith(['/login'])
     expect(sessionStorage.getItem('loginNonce')).toBeNull()
   })
+
+  describe('errore dal backend', () => {
+    it('utente_disabilitato: messaggio specifico, nessun token, nonce consumato, fragment ripulito', () => {
+      sessionStorage.setItem('loginNonce', NONCE)
+      avvia(`#errore=utente_disabilitato&nonce=${NONCE}`)
+      expect(completeSpidLogin).not.toHaveBeenCalled()
+      expect(localStorage.getItem('accessToken')).toBeNull()
+      expect(localStorage.getItem('refreshToken')).toBeNull()
+      expect(sessionStorage.getItem('loginNonce')).toBeNull()
+      expect(window.location.hash).toBe('')
+      expect(navigate).toHaveBeenCalledWith(['/login'])
+      const dettaglio = messaggi.calls.mostRecent().args[0].detail as string
+      expect(dettaglio).toContain('utente è disabilitato')
+      expect(dettaglio).toContain('amministratore della tua azienda')
+    })
+
+    it('utente_disabilitato senza nonce valido (link forgiato): avviso generico di accesso non verificato', () => {
+      avvia('#errore=utente_disabilitato')
+      expect(completeSpidLogin).not.toHaveBeenCalled()
+      const dettaglio = messaggi.calls.mostRecent().args[0].detail as string
+      expect(dettaglio).toContain('non verificato')
+      expect(dettaglio).not.toContain('disabilitato')
+      expect(navigate).toHaveBeenCalledWith(['/login'])
+    })
+
+    it('errore sconosciuto: messaggio generico, nessun token', () => {
+      sessionStorage.setItem('loginNonce', NONCE)
+      avvia(`#errore=qualcosa_di_strano&nonce=${NONCE}`)
+      expect(completeSpidLogin).not.toHaveBeenCalled()
+      expect(navigate).toHaveBeenCalledWith(['/login'])
+      const dettaglio = messaggi.calls.mostRecent().args[0].detail as string
+      expect(dettaglio).not.toContain('disabilitato')
+      expect(sessionStorage.getItem('loginNonce')).toBeNull()
+    })
+
+    it('errore insieme a token: i token sono ignorati', () => {
+      sessionStorage.setItem('loginNonce', NONCE)
+      avvia(`#errore=utente_disabilitato&accessToken=a&refreshToken=r&nonce=${NONCE}`)
+      expect(completeSpidLogin).not.toHaveBeenCalled()
+      expect(navigateByUrl).not.toHaveBeenCalled()
+      expect(localStorage.getItem('accessToken')).toBeNull()
+      expect(navigate).toHaveBeenCalledWith(['/login'])
+    })
+  })
 })

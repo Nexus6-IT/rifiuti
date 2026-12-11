@@ -64,7 +64,20 @@ export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRep
         ultimo && ultimo.timestamp.getTime() >= adesso.getTime()
           ? new Date(ultimo.timestamp.getTime() + 1)
           : adesso
-      const log = costruisci(ultimo?.currentHash ?? GENESI_HASH, timestamp)
+      const previousHash = ultimo?.currentHash ?? GENESI_HASH
+      const log = costruisci(previousHash, timestamp)
+      // Una riga che non porta l'hash precedente e il timestamp decisi sotto lock spezzerebbe la
+      // catena: si rifiuta prima dell'insert.
+      if (log.previousHash !== previousHash) {
+        throw new Error(
+          "accodaInCatena: la riga costruita non porta il previousHash dell'ultimo anello"
+        )
+      }
+      if (log.timestamp.getTime() !== timestamp.getTime()) {
+        throw new Error(
+          'accodaInCatena: la riga costruita non porta il timestamp assegnato sotto lock'
+        )
+      }
       const data = log.toPersistence()
 
       await tx.permissionAuditLog.create({
@@ -89,6 +102,10 @@ export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRep
     })
   }
 
+  /**
+   * @deprecated Non usare per la catena hash: scavalca il lock per azienda di `accodaInCatena` e
+   * puo' biforcarla. Nessun chiamante di produzione; resta per compatibilita' con l'interfaccia.
+   */
   async save(log: PermissionAuditLog): Promise<void> {
     const data = log.toPersistence()
 
@@ -473,15 +490,63 @@ export class PrismaPermissionAuditLogRepository implements PermissionAuditLogRep
       }
     }
 
+    // Il contenuto di OGNI anello (anche il primo) deve produrre l'hash salvato: senza questo
+    // controllo una riga riscritta con collegamento intatto passerebbe come valida. Nel messaggio
+    // non finisce nessun dato della riga.
+    for (let i = 0; i < logs.length; i++) {
+      if (!logs[i].isHashValid()) {
+        return {
+          isValid: false,
+          totalLogs: logs.length,
+          firstInvalidLogId: logs[i].id,
+          error: `Contenuto dell'anello ${i + 1} alterato: l'hash non corrisponde`,
+        }
+      }
+    }
+
     // Il primo anello vale se non ha hash precedente (`null`) o ha quello di genesi ('0', scritto
-    // dal processor fino a questa correzione: i dati storici non si riscrivono).
-    const primo = logs[0].previousHash
-    if (primo !== null && primo !== undefined && primo !== GENESI_HASH) {
-      return {
-        isValid: false,
-        totalLogs: logs.length,
-        firstInvalidLogId: logs[0].id,
-        error: "Il primo anello non deve avere un hash precedente (ammessi null o '0')",
+    // dal processor fino a questa correzione: i dati storici non si riscrivono). Con `startDate`
+    // il primo anello dell'intervallo puo' invece agganciarsi a una riga precedente reale.
+    const primo = logs[0]
+    const eGenesi =
+      primo.previousHash === null ||
+      primo.previousHash === undefined ||
+      primo.previousHash === GENESI_HASH
+    if (eGenesi && options?.startDate) {
+      // Un anello di genesi dentro un intervallo vale solo se e' davvero il primo dell'azienda.
+      const precedente = await this.prisma.permissionAuditLog.findFirst({
+        where: { tenantId, timestamp: { lt: primo.timestamp } },
+        select: { id: true },
+      })
+      if (precedente) {
+        return {
+          isValid: false,
+          totalLogs: logs.length,
+          firstInvalidLogId: primo.id,
+          error: "Anello di genesi a meta' catena: esistono righe precedenti",
+        }
+      }
+    }
+    if (!eGenesi) {
+      const agganciato = options?.startDate
+        ? await this.prisma.permissionAuditLog.findFirst({
+            where: {
+              tenantId,
+              currentHash: primo.previousHash,
+              timestamp: { lte: primo.timestamp },
+            },
+            select: { id: true },
+          })
+        : null
+      if (!agganciato) {
+        return {
+          isValid: false,
+          totalLogs: logs.length,
+          firstInvalidLogId: primo.id,
+          error: options?.startDate
+            ? "Il primo anello dell'intervallo non si aggancia a una riga precedente"
+            : "Il primo anello non deve avere un hash precedente (ammessi null o '0')",
+        }
       }
     }
 

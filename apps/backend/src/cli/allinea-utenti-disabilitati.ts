@@ -16,7 +16,7 @@
  * Codici di uscita: 0 ok; 1 almeno un errore o errore imprevisto; 64 uso errato o ruolo sbagliato.
  * Output e rapporto: solo conteggi e id. Mai email, nomi, codici fiscali.
  */
-import { writeFileSync } from 'fs'
+import { scriviRapportoRiservato } from './scrivi-rapporto'
 import { HttpService } from '@nestjs/axios'
 import { ConfigService } from '@nestjs/config'
 import { PrismaClient } from '@prisma/client'
@@ -114,7 +114,7 @@ async function main(): Promise<number> {
     console.log(`  righe aggiornate: ${r.aggiornati}`)
     console.log(`  errori: ${r.errori}`)
     if (argomenti.rapporto) {
-      writeFileSync(argomenti.rapporto, JSON.stringify(r, null, 2))
+      scriviRapportoRiservato(argomenti.rapporto, JSON.stringify(r, null, 2))
       console.log(`Rapporto: ${argomenti.rapporto}`)
     }
     return r.errori > 0 ? 1 : 0

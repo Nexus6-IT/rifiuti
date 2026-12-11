@@ -79,6 +79,40 @@ describe('AuthService', () => {
     })
   })
 
+  describe('loginWithSPID / loginWithCIE', () => {
+    // Il nonce nel RelayState deve essere quello salvato in sessionStorage: e' il legame
+    // fra il browser che parte e quello che torna (difesa dal login CSRF).
+    const relayState = (url: string): string =>
+      new URL(url, 'http://x').searchParams.get('RelayState') ?? ''
+
+    beforeEach(() => sessionStorage.clear())
+
+    it("loginWithSPID naviga all'avvio SPID con RelayState «ritorno.<percorso>.<nonce>»", () => {
+      const servizio = makeService()
+      const naviga = spyOn(servizio as never, 'naviga' as never)
+      servizio.loginWithSPID('/fir/1')
+      expect(naviga).toHaveBeenCalledTimes(1)
+      const url = (naviga as unknown as jasmine.Spy).calls.mostRecent().args[0] as string
+      expect(url).toContain('/auth/spid/login?')
+      expect(new URL(url, 'http://x').searchParams.get('provider')).toBe('spid')
+      const [prefisso, , nonce] = relayState(url).split('.')
+      expect(prefisso).toBe('ritorno')
+      expect(sessionStorage.getItem('loginNonce')).toBe(nonce)
+    })
+
+    it("loginWithCIE naviga all'avvio CIE con RelayState «ufficio.<nonce>»", () => {
+      const servizio = makeService()
+      const naviga = spyOn(servizio as never, 'naviga' as never)
+      servizio.loginWithCIE()
+      const url = (naviga as unknown as jasmine.Spy).calls.mostRecent().args[0] as string
+      expect(url).toContain('/auth/spid/login?')
+      expect(new URL(url, 'http://x').searchParams.get('provider')).toBe('cie')
+      const [prefisso, nonce] = relayState(url).split('.')
+      expect(prefisso).toBe('ufficio')
+      expect(sessionStorage.getItem('loginNonce')).toBe(nonce)
+    })
+  })
+
   describe('logout', () => {
     it('chiama /auth/logout, pulisce la sessione e reindirizza a /login', () => {
       const service = makeService()
