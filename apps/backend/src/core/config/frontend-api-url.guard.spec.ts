@@ -12,8 +12,6 @@ const SRC_FRONTEND = path.resolve(__dirname, '../../../../frontend/src')
 const ECCEZIONI: Record<string, string> = {
   'app/core/interceptors/tenant.interceptor.ts':
     "riconosce come backend anche il percorso relativo /api/v1 (difesa dell'header)",
-  'app/features/auth/components/spid-reauth-modal/spid-reauth-modal.component.ts':
-    'navigazione di pagina (window.location), non una richiesta HTTP: nessun header possibile',
   'environments/environment.prod.ts': "definizione dell'apiUrl relativo di produzione",
 }
 

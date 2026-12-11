@@ -6,7 +6,6 @@ import { MessageService } from 'primeng/api'
 import { AuthService } from '../../core/services/auth.service'
 import { LoginComponent } from './login.component'
 import { AuthCallbackComponent } from './auth-callback.component'
-import { SpidLoginComponent } from './spid-login/spid-login.component'
 
 const authStub = {
   login: () => ({ subscribe: () => undefined }),
@@ -155,11 +154,8 @@ describe('LoginComponent: storage della sessione bloccato', () => {
   })
 })
 
-describe('pagine di callback e SPID: sfondo piatto', () => {
-  const tipi: Array<[string, Type<unknown>]> = [
-    ['AuthCallbackComponent', AuthCallbackComponent],
-    ['SpidLoginComponent', SpidLoginComponent],
-  ]
+describe('pagina di callback: sfondo piatto', () => {
+  const tipi: Array<[string, Type<unknown>]> = [['AuthCallbackComponent', AuthCallbackComponent]]
   for (const [nome, tipo] of tipi) {
     it(`${nome} non ha gradient nello stile calcolato`, () => {
       const fixture = crea(tipo)
