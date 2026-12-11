@@ -13,6 +13,13 @@ import { join, relative, sep } from 'path'
 
 const SRC = join(__dirname, '..', '..')
 
+// Costanti dell'analisi del sorgente: prima dei `describe`, che le usano mentre si registrano.
+const NOMI_GUARDIE = 'verificaFirNonBloccato|verificaFirNonCartaceoContinuita'
+const MODULO_GUARDIE = 'guardia-invio-rentri'
+const PRECEDE_REGEX = new Set(['(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';'])
+const PAROLE_PRIMA_DI_REGEX =
+  /(?:^|[^\w$.])(?:return|typeof|case|of|in|void|delete|throw|yield|await)$/
+
 /** Metodi del client che scrivono su RENTRI per un FIR (censimento del Task 0). */
 const SCRITTURE = [
   'creaFormulario',
@@ -187,12 +194,11 @@ describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () 
     for (const f of ESENTI_CARTACEO_CONTINUITA) expect(ATTESI).toContain(f)
   })
 
-  it('nessun file importa le guardie con un alias ne le riesporta con un altro nome', () => {
-    const alias = /\b(verificaFirNonBloccato|verificaFirNonCartaceoContinuita)\s+as\s+\w+/
+  it('nessun file importa le guardie con un alias, da namespace senza chiamarle, ne le riesporta', () => {
     const colpevoli = sorgenti(SRC)
       .map(file => relative(SRC, file).split(sep).join('/'))
       .filter(rel => rel !== 'domain/fir/guardia-invio-rentri.ts')
-      .filter(rel => alias.test(senzaCommenti(readFileSync(join(SRC, rel), 'utf8'))))
+      .filter(rel => usiAliasati(senzaCommenti(readFileSync(join(SRC, rel), 'utf8'))).length > 0)
     expect(colpevoli).toEqual([])
   })
 
@@ -205,6 +211,64 @@ describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () 
     )
     expect(senzaCommenti('/* verificaFirNonBloccato(x) */ foo()')).not.toContain(
       'verificaFirNonBloccato'
+    )
+  })
+
+  it('senzaCommenti riconosce i letterali regex (apici e doppie barre dentro una regex)', () => {
+    // Una regex con un apice non apre una stringa: il commento che segue va tolto.
+    expect(senzaCommenti("const r = /'/ // verificaFirNonBloccato(x)\nfoo()")).not.toContain(
+      'verificaFirNonBloccato'
+    )
+    // Una regex con `//` escapate non e' un commento: quello che segue sulla riga resta.
+    expect(senzaCommenti('const r = /\\/\\// ; verificaFirNonBloccato(x)')).toContain(
+      'verificaFirNonBloccato(x)'
+    )
+    // Regex dopo `(`, `,`, `:`, `[`, `!`, `&&`, `return` e a inizio riga; classe di caratteri con `/`.
+    for (const prima of ['f(', 'f(a,', '{ k:', '[', '!', 'a &&', 'return', '\n']) {
+      expect(senzaCommenti(`${prima} /[/']/.test(s) // verificaFirNonBloccato(x)\n`)).not.toContain(
+        'verificaFirNonBloccato'
+      )
+    }
+    // Una divisione non e' una regex: l'apice che segue apre davvero una stringa.
+    expect(senzaCommenti("const d = a / b; const s = '// non commento'")).toContain(
+      "'// non commento'"
+    )
+    expect(senzaCommenti('const d = (a) / 2; // c\nverificaFirNonBloccato(x)')).toContain(
+      'verificaFirNonBloccato(x)'
+    )
+  })
+
+  it('usiAliasati riconosce alias di import/export, re-export e riferimenti da namespace', () => {
+    const casi: Record<string, boolean> = {
+      "import { verificaFirNonBloccato as vb } from 'x'": true,
+      'export { verificaFirNonCartaceoContinuita as altra }': true,
+      "export { verificaFirNonBloccato as altra } from './guardia-invio-rentri'": true,
+      "export { verificaFirNonBloccato } from './guardia-invio-rentri'": true,
+      "export * from './guardia-invio-rentri'": true,
+      "export * as g from '../../domain/fir/guardia-invio-rentri'": true,
+      "import * as g from '../../domain/fir/guardia-invio-rentri'\nconst f = g.verificaFirNonBloccato\nf(x)": true,
+      "import * as g from '../../domain/fir/guardia-invio-rentri'\nconst { verificaFirNonBloccato: f } = g": true,
+      // Usi legittimi: chiamata diretta, da namespace, import semplice, guardia nel commento.
+      "import * as g from '../../domain/fir/guardia-invio-rentri'\ng.verificaFirNonBloccato(x)": false,
+      "import { verificaFirNonBloccato } from './guardia-invio-rentri'\nverificaFirNonBloccato(x)": false,
+      "import * as altro from './altro'\nconst f = altro.verificaFirNonBloccato": false,
+      '// export * from guardia-invio-rentri\nfoo()': false,
+    }
+    for (const [testo, atteso] of Object.entries(casi)) {
+      expect({ testo, aliasato: usiAliasati(senzaCommenti(testo)).length > 0 }).toEqual({
+        testo,
+        aliasato: atteso,
+      })
+    }
+  })
+
+  it('le chiamate da namespace contano come chiamate alla guardia', () => {
+    const t =
+      "import * as g from '../../domain/fir/guardia-invio-rentri'\nawait g.verificaFirNonBloccato(x)"
+    expect(chiamaGuardia(t, 'verificaFirNonBloccato')).toBe(true)
+    expect(chiamaGuardia('// verificaFirNonBloccato(x)', 'verificaFirNonBloccato')).toBe(false)
+    expect(chiamaGuardia('const f = g.verificaFirNonBloccato', 'verificaFirNonBloccato')).toBe(
+      false
     )
   })
 
@@ -221,7 +285,57 @@ describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () 
   })
 })
 
-/** Toglie i commenti rispettando le stringhe (un URL con `//` non e' un commento). */
+/**
+ * Usi delle guardie che sfuggono al controllo "chiama la guardia" (il testo e' gia' senza commenti):
+ * alias (`x as y`, anche in un re-export), re-export dell'intero modulo (`export * ...`) e riferimenti
+ * non chiamati da un namespace (`const f = ns.verificaFirNonBloccato`).
+ * Limiti noti, non riconosciuti: destructuring del namespace con rinomina (`{ nome: f } = ns` e'
+ * preso solo se il namespace e' importato dal modulo delle guardie), guardia passata come valore
+ * (`.then(verificaFirNonBloccato)`), import dinamico (`await import(...)`).
+ */
+function usiAliasati(testo: string): string[] {
+  const trovati: string[] = []
+  const alias = new RegExp(`\\b(${NOMI_GUARDIE})\\s+as\\s+\\w+`, 'g')
+  for (const m of testo.matchAll(alias)) trovati.push(m[0])
+  // Qualunque `export { ...guardia... }` (con o senza `from`): un re-export sposta la chiamata fuori dal modulo delle guardie.
+  const reexportNome = new RegExp(`\\bexport\\s*\\{[^}]*\\b(${NOMI_GUARDIE})\\b[^}]*\\}`, 'g')
+  for (const m of testo.matchAll(reexportNome)) trovati.push(m[0])
+  const reexport = new RegExp(
+    `\\bexport\\s*\\*(?:\\s+as\\s+\\w+)?\\s+from\\s*['"][^'"]*${MODULO_GUARDIE}['"]`,
+    'g'
+  )
+  for (const m of testo.matchAll(reexport)) trovati.push(m[0])
+  const importNs = new RegExp(
+    `\\bimport\\s*\\*\\s*as\\s+(\\w+)\\s+from\\s*['"][^'"]*${MODULO_GUARDIE}['"]`,
+    'g'
+  )
+  for (const m of testo.matchAll(importNs)) {
+    const ns = m[1]
+    // Riferimento al membro senza chiamata: `ns.nome` non seguito da `(`.
+    const senzaChiamata = new RegExp(`\\b${ns}\\s*\\.\\s*(${NOMI_GUARDIE})\\b(?!\\s*\\()`, 'g')
+    for (const r of testo.matchAll(senzaChiamata)) trovati.push(r[0])
+    // Destructuring con rinomina: `const { nome: f } = ns`.
+    const destr = new RegExp(`\\b(${NOMI_GUARDIE})\\s*:\\s*\\w+[^}]*\\}\\s*=\\s*${ns}\\b`, 'g')
+    for (const r of testo.matchAll(destr)) trovati.push(r[0])
+  }
+  return trovati
+}
+
+/** Chiamata diretta o da namespace (`ns.nome(`): `\b` dopo il punto la riconosce gia'. Testo senza commenti. */
+function chiamaGuardia(testo: string, nome: string): boolean {
+  return new RegExp(`\\b${nome}\\s*\\(`).test(senzaCommenti(testo))
+}
+
+/** `/` a posizione `i` apre un letterale regex? Euristica sull'ultimo carattere significativo gia' emesso. */
+function apreRegex(fuori: string): boolean {
+  let k = fuori.length - 1
+  while (k >= 0 && (fuori[k] === ' ' || fuori[k] === '\t')) k--
+  if (k < 0 || fuori[k] === '\n' || fuori[k] === '\r') return true
+  if (PRECEDE_REGEX.has(fuori[k])) return true
+  return PAROLE_PRIMA_DI_REGEX.test(fuori.slice(0, k + 1))
+}
+
+/** Toglie i commenti rispettando stringhe e letterali regex (un URL con `//` o una `/'/` non rompono). */
 function senzaCommenti(testo: string): string {
   let fuori = ''
   let i = 0
@@ -233,6 +347,22 @@ function senzaCommenti(testo: string): string {
     } else if (c === '/' && n === '*') {
       const fine = testo.indexOf('*/', i + 2)
       i = fine === -1 ? testo.length : fine + 2
+    } else if (c === '/' && apreRegex(fuori)) {
+      let j = i + 1
+      let classe = false
+      while (j < testo.length && testo[j] !== '\n') {
+        const x = testo[j]
+        if (x === '\\') j += 2
+        else if (x === '[') ((classe = true), j++)
+        else if (x === ']') ((classe = false), j++)
+        else if (x === '/' && !classe) break
+        else j++
+      }
+      // Flag finali (`gi`, `u`, ...).
+      let fineRegex = j + 1
+      while (fineRegex < testo.length && /[a-z]/.test(testo[fineRegex])) fineRegex++
+      fuori += testo.slice(i, fineRegex)
+      i = fineRegex
     } else if (c === "'" || c === '"' || c === '`') {
       let j = i + 1
       while (j < testo.length && testo[j] !== c) j += testo[j] === '\\' ? 2 : 1
