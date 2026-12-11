@@ -36,6 +36,23 @@ export function legameVistoDa(fir: {
   return { numeroFirProposto: numero, versione }
 }
 
+/**
+ * Vero se l'errore HTTP e' il 409 `FIR_MODIFICATO_NEL_FRATTEMPO` (il FIR e' cambiato dopo che
+ * l'utente lo ha visto). Tollera qualunque valore: nessuna eccezione su risposte malformate.
+ */
+export function eFirModificatoNelFrattempo(err: unknown): boolean {
+  const http = err as { status?: number; error?: { error?: string } | null } | null | undefined
+  return http?.status === 409 && http?.error?.error === 'FIR_MODIFICATO_NEL_FRATTEMPO'
+}
+
+/** Avviso mostrato quando la conferma del legame trova il FIR cambiato (lista e dettaglio). */
+export const AVVISO_FIR_CAMBIATO = {
+  severity: 'warn',
+  summary: 'FIR cambiato',
+  detail:
+    'Il FIR è cambiato mentre lo guardavi: ricarico i dati, controlla il numero e conferma di nuovo',
+} as const
+
 @Injectable({
   providedIn: 'root',
 })

@@ -41,7 +41,12 @@ import { RENTRISyncBadgeComponent } from './components/rentri-sync-badge/rentri-
 import { RENTRISyncLogsComponent } from './components/rentri-sync-logs/rentri-sync-logs.component'
 import { etichettaIdentificativiCompleta } from '../registry/identificativo-fiscale'
 import { statoPrecompila } from '../registry/precompila-anagrafica'
-import { RENTRISyncService, legameVistoDa } from './services/rentri-sync.service'
+import {
+  RENTRISyncService,
+  legameVistoDa,
+  eFirModificatoNelFrattempo,
+  AVVISO_FIR_CAMBIATO,
+} from './services/rentri-sync.service'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { AuthService } from '../../core/services/auth.service'
 import { RentriFormulariService } from '../rentri/rentri-formulari.service'
@@ -4818,14 +4823,8 @@ export class FirDetailComponent implements OnInit {
             this.reload()
           },
           error: err => {
-            const http = err as { status?: number; error?: { error?: string } }
-            if (http?.status === 409 && http?.error?.error === 'FIR_MODIFICATO_NEL_FRATTEMPO') {
-              this.messageService.add({
-                severity: 'warn',
-                summary: 'FIR cambiato',
-                detail:
-                  'Il FIR è cambiato mentre lo guardavi: ricarico i dati, controlla il numero e conferma di nuovo',
-              })
+            if (eFirModificatoNelFrattempo(err)) {
+              this.messageService.add({ ...AVVISO_FIR_CAMBIATO })
               this.reload()
               return
             }
