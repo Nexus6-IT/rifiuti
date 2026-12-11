@@ -433,16 +433,17 @@ const SEVERITA_STATO: Readonly<
         align-items: center;
         height: var(--control-md);
       }
-      /* Cliente, descrizione e categoria su una riga sola: l'ellissi taglia, il title dice tutto. */
+      /* Larghezze scelte perché la tavola con tutte le colonne stia in 1150px anche con font di sistema larghi (il link «Listino» non deve finire sotto la colonna sticky delle azioni).
+         Cliente, descrizione e categoria su una riga sola: l'ellissi taglia, il title dice tutto. */
       .cella-testo,
       .cella-categoria {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        max-width: 10rem;
+        max-width: 7rem;
       }
       .cella-categoria {
-        max-width: 7rem;
+        max-width: 5rem;
       }
       .cella-stato {
         display: flex;

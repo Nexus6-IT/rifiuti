@@ -94,6 +94,20 @@ const codifica = (
 
 describe('ContrattiClienteListComponent', () => {
   let fixture: ComponentFixture<ContrattiClienteListComponent>
+
+  /**
+   * Larghezza di 1150px con un font largo e deterministico: il test non carica Geist e i font di
+   * sistema cambiano da macchina a macchina (in CI, su Ubuntu, sono più larghi che sul portatile).
+   * `monospace` è largo ovunque: copre il caso peggiore sia in locale sia in CI.
+   */
+  function larghezza1150ConFontLargo(): void {
+    const host = fixture.nativeElement as HTMLElement
+    host.style.cssText = 'display:block;width:1150px'
+    host.style.setProperty('font-family', 'monospace', 'important')
+    host
+      .querySelectorAll<HTMLElement>('*')
+      .forEach(e => e.style.setProperty('font-family', 'monospace', 'important'))
+  }
   let list: jasmine.Spy
   let listaLegami: jasmine.Spy
   let get: jasmine.Spy
@@ -940,7 +954,7 @@ describe('ContrattiClienteListComponent', () => {
         of({ perContratto: [{ contrattoId: 'cc1', daCollegare: 12 }], senzaContratto: [] })
       )
       await apri('ADMIN', pagina(contratto({ scaduto: true })))
-      fixture.nativeElement.style.cssText = 'display:block;width:1150px'
+      larghezza1150ConFontLargo()
       fixture.detectChanges()
       const tabella = fixture.nativeElement.querySelector('.p-datatable') as HTMLElement
       const ultima = celleDi().at(-1)!
@@ -1013,7 +1027,7 @@ describe('ContrattiClienteListComponent', () => {
         of({ perContratto: [{ contrattoId: 'cc1', daCollegare: 12 }], senzaContratto: [] })
       )
       await apri('ADMIN', pagina(contratto({ scaduto: true })))
-      fixture.nativeElement.style.cssText = 'display:block;width:1150px'
+      larghezza1150ConFontLargo()
       fixture.detectChanges()
       const link = q('contratti-listino-cc1')!
       const r = link.getBoundingClientRect()
