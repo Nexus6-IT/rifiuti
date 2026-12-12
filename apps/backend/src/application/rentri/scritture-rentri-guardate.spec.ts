@@ -229,6 +229,10 @@ describe('K6b: i percorsi digitali rifiutano un FIR cartaceo di continuita', () 
         'verificaFirNonBloccato'
       )
     }
+    // Regex dopo una freccia `=>`: l'apice non apre una stringa.
+    expect(senzaCommenti("x => /'/.test(x) // verificaFirNonBloccato(x)\nfoo()")).not.toContain(
+      'verificaFirNonBloccato'
+    )
     // Una divisione non e' una regex: l'apice che segue apre davvero una stringa.
     expect(senzaCommenti("const d = a / b; const s = '// non commento'")).toContain(
       "'// non commento'"
@@ -332,6 +336,8 @@ function apreRegex(fuori: string): boolean {
   while (k >= 0 && (fuori[k] === ' ' || fuori[k] === '\t')) k--
   if (k < 0 || fuori[k] === '\n' || fuori[k] === '\r') return true
   if (PRECEDE_REGEX.has(fuori[k])) return true
+  // `>` apre una regex solo come freccia `=>`; come confronto (`a > /x/`) e' un caso raro e non coperto.
+  if (fuori[k] === '>' && fuori[k - 1] === '=') return true
   return PAROLE_PRIMA_DI_REGEX.test(fuori.slice(0, k + 1))
 }
 
