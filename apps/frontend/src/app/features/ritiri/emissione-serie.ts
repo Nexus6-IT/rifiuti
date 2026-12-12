@@ -8,6 +8,7 @@
  *   permesso negato: il ciclo SI FERMA su quella riga, i restanti non vengono tentati.
  * - Un altro rifiuto del singolo FIR (es. FIR non trovato): errore di quella riga, si continua.
  */
+import { eFirModificatoNelFrattempo } from '../fir/services/rentri-sync.service'
 import { EMPTY, Observable, catchError, concatMap, defer, from, map, of, takeWhile } from 'rxjs'
 
 export type EsitoEmissione = 'EMESSO' | 'GIA_EMESSO' | 'ERRORE'
@@ -42,7 +43,6 @@ interface ErroreHttp {
 /** Codici macchina del backend (`error` nel corpo dell'errore): mai il testo del messaggio. */
 export const CODICE_NON_PIU_IN_BOZZA = 'FIR_NON_PIU_IN_BOZZA'
 export const CODICE_ANNULLATO = 'FIR_ANNULLATO_NEL_FRATTEMPO'
-export const CODICE_MODIFICATO = 'FIR_MODIFICATO_NEL_FRATTEMPO'
 export const CODICE_FIRMA_NON_RIUSCITA = 'FIRMA_NON_RIUSCITA'
 
 /**
@@ -64,7 +64,7 @@ export function classificaErroreEmissione(errore: unknown): {
   if (stato === 409 && codice === CODICE_ANNULLATO) {
     return { esito: 'ERRORE', messaggio: 'Il FIR è stato annullato nel frattempo.', ferma: false }
   }
-  if (stato === 409 && codice === CODICE_MODIFICATO) {
+  if (eFirModificatoNelFrattempo(errore)) {
     return {
       esito: 'ERRORE',
       messaggio: 'Il FIR è stato modificato da un altro utente: ricarica l’elenco e riprova.',

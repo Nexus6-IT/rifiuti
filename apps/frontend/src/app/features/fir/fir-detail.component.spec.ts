@@ -560,6 +560,22 @@ describe('FirDetailComponent', () => {
       )
       expect(firService.getFIRById).toHaveBeenCalled()
     })
+
+    it('409 con un altro codice: NON mostra l’avviso «FIR cambiato», segue l’errore generico', () => {
+      setup({ role: 'ADMIN', autoConfirm: true })
+      firService.getFIRById.and.returnValue(of(conProposta()))
+      rentriSyncService.confermaLegame.and.returnValue(
+        throwError(() => ({ status: 409, error: { error: 'ALTRO_CODICE', message: 'Conflitto.' } }))
+      )
+      fixture.detectChanges()
+      const add = spyOn(fixture.debugElement.injector.get(MessageService), 'add')
+
+      fixture.componentInstance.confermaLegameRENTRI(conProposta())
+
+      expect(add).toHaveBeenCalledTimes(1)
+      expect(add).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'error' }))
+      expect(add).not.toHaveBeenCalledWith(jasmine.objectContaining({ summary: 'FIR cambiato' }))
+    })
   })
 
   it('monta il componente della cronologia trasmissioni RENTRI passando il firId', () => {
