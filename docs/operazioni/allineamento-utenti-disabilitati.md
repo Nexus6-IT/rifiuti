@@ -42,6 +42,8 @@ docker compose -p <stack> run --rm -e DATABASE_URL \
 
 Il rapporto contiene solo conteggi e id: nessuna email, nome o codice fiscale.
 
+La CLI si ferma se il file del rapporto esiste già e non è un file regolare, ha più hard link o appartiene a un altro uid (non al 1001). Con `--applica` l'errore arriva DOPO la modifica nel DB (colonna `users.disabilitato_il`; Keycloak è solo letto): usa sempre un nome di file nuovo, in una cartella nuova con permessi 700.
+
 ## Nota di rilascio: interruttore delle email (`EMAIL_INVII_SOSPESI`)
 
 Con `EMAIL_INVII_SOSPESI=true` (da `/opt/rifiuti/.env` + `docker compose up -d`, nessuna release) nessuna email esce dal backend. Le email sospese sono **scartate, non rimandate**: i chiamanti le considerano spedite (il riepilogo giornaliero della conservazione segna la chiave del giorno, l'escalation segna l'escalation fatta), quindi allo spegnimento dell'interruttore non ripartono. Restano fuori dall'interruttore le email spedite da Keycloak (reset password, verifica email). Le notifiche in app non cambiano. Default `false`: comportamento invariato.

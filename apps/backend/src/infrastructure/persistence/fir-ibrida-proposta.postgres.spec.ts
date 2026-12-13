@@ -198,6 +198,12 @@ describe('FIR IBRIDA SYNCED con sola proposta (Postgres reale, ruolo wasteflow_a
     expect(r.rentriNumeroFir).toBeNull()
     expect(r.rentriNumeroFirProposto).toBe(numero)
     expect(r.versione).toBe(dopo.versione)
+    // Il motivo e' la versione, non il numero (che e' rimasto uguale): lo dice il warn del caso d'uso.
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ firId: id, tenantId, motivo: 'VERSIONE_DIVERSA' })
+    )
   })
 
   it('proposta cambiata fra visualizzazione e conferma: 409, il FIR resta in proposta con il numero nuovo', async () => {

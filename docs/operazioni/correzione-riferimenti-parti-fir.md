@@ -63,6 +63,8 @@ unset DATABASE_URL
 - **Chi lo lancia:** il coordinatore, solo dopo il deploy della funzione e con il «sì» scritto di Graziano (data inclusa). Il file env (con la password, mai sulla riga di comando) e' quello descritto in «Dove si lancia».
 - **Dove finisce il rapporto:** `/opt/<stack>/correzione/riepilogo.json`, sul host. Il container scrive come uid 1001: prima del giro crea la cartella con `install -d -m 700 -o 1001 /opt/<stack>/correzione`. Il file è sempre a permessi 600 (la CLI li imposta prima di scrivere, anche se il file esisteva già con altri permessi, e rifiuta un symlink): dopo il giro controlla comunque con `ls -l /opt/<stack>/correzione/` e, per eventuali `.csv` prodotti a parte, `chmod 600`. Si conserva con gli altri rapporti dell'intervento. L'applica resta una decisione separata.
 
+  **Il nome del file del rapporto:** la CLI si ferma se il file esiste già e non è un file regolare, ha più hard link o appartiene a un altro uid (non al 1001). Con `--applica` l'errore arriva DOPO la modifica del DB: usa sempre un nome di file nuovo, in una cartella nuova con permessi 700.
+
 ## Procedura
 
 1. **Approvazione** scritta di Graziano.

@@ -2067,4 +2067,19 @@ describe('FirListComponent — conferma legame RENTRI IBRIDA', () => {
     )
     expect(firService.getFIRList).toHaveBeenCalled()
   })
+
+  it('409 con un altro codice: NON mostra l’avviso «FIR cambiato», segue l’errore generico', () => {
+    const fir = conProposta()
+    setup([fir])
+    rentriSync.confermaLegame.and.returnValue(
+      throwError(() => ({ status: 409, error: { error: 'ALTRO_CODICE', message: 'Conflitto.' } }))
+    )
+    const add = spyOn(messaggi, 'add')
+
+    fixture.componentInstance.confermaLegameRENTRI(fir)
+
+    expect(add).toHaveBeenCalledTimes(1)
+    expect(add).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'error' }))
+    expect(add).not.toHaveBeenCalledWith(jasmine.objectContaining({ summary: 'FIR cambiato' }))
+  })
 })

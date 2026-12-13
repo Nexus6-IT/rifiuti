@@ -36,13 +36,16 @@ export function legameVistoDa(fir: {
   return { numeroFirProposto: numero, versione }
 }
 
+/** Codice macchina del 409 «FIR cambiato dopo che l'utente lo ha visto» (unica fonte lato frontend). */
+export const CODICE_FIR_MODIFICATO = 'FIR_MODIFICATO_NEL_FRATTEMPO'
+
 /**
  * Vero se l'errore HTTP e' il 409 `FIR_MODIFICATO_NEL_FRATTEMPO` (il FIR e' cambiato dopo che
  * l'utente lo ha visto). Tollera qualunque valore: nessuna eccezione su risposte malformate.
  */
 export function eFirModificatoNelFrattempo(err: unknown): boolean {
   const http = err as { status?: number; error?: { error?: string } | null } | null | undefined
-  return http?.status === 409 && http?.error?.error === 'FIR_MODIFICATO_NEL_FRATTEMPO'
+  return http?.status === 409 && http?.error?.error === CODICE_FIR_MODIFICATO
 }
 
 /** Avviso mostrato quando la conferma del legame trova il FIR cambiato (lista e dettaglio). */
