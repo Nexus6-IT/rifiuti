@@ -145,8 +145,19 @@ describe('Fase 3: ogni scrittura verso RENTRI su un FIR passa da verificaFirNonB
 
   it.each([...trovati.keys()].sort())('%s chiama verificaFirNonBloccato', rel => {
     const testo = readFileSync(join(SRC, rel), 'utf8')
-    expect(testo).toMatch(/\bverificaFirNonBloccato\s*\(/)
+    // Una chiamata solo commentata non basta: si cerca nel testo senza commenti.
+    expect(chiamaGuardia(testo, 'verificaFirNonBloccato')).toBe(true)
     expect(testo).toContain("domain/fir/guardia-invio-rentri'")
+  })
+
+  it('una chiamata commentata alla guardia non soddisfa il controllo', () => {
+    expect(
+      chiamaGuardia('// await verificaFirNonBloccato(x)\nfoo()', 'verificaFirNonBloccato')
+    ).toBe(false)
+    expect(chiamaGuardia('/* verificaFirNonBloccato(x) */ foo()', 'verificaFirNonBloccato')).toBe(
+      false
+    )
+    expect(chiamaGuardia('await verificaFirNonBloccato(x)', 'verificaFirNonBloccato')).toBe(true)
   })
 })
 

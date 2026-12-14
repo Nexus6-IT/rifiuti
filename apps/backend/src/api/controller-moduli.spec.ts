@@ -392,7 +392,6 @@ export const BASE: Record<string, string> = {
 
 /** Controller dichiarati ma non montati in nessun modulo: codice morto, non esposto. */
 export const NON_MONTATI: Record<string, string> = {
-  'api/fir/fir.controller.example.ts': 'Esempio di documentazione: nessun modulo lo registra',
   'api/fir/fir.controller.ts':
     'Vecchio controller base (solo create/list): sostituito da FIRControllerV2, non registrato',
 }
