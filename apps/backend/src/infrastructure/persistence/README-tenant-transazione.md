@@ -253,6 +253,7 @@ password e `GRANT wasteflow_lettura TO rifiuti_testing` si rifanno a mano.
   - `api/audit/audit.controller.ts` non e' montato in nessun modulo: l'`AuditController` attivo e'
     `api/permissions/audit.controller.ts` (con `TenantIsolationGuard`), non toccato in questo giro.
   - `task-assignment.controller.ts` e `fir.controller.example.ts` leggono `user.userId`, che il token non ha.
+    (`fir.controller.example.ts` e' stato rimosso il 14/12/2026, pila 13: non era montato.)
 
 ## Azienda selezionata nei controller (26/10)
 
