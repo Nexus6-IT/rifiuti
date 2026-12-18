@@ -1,45 +1,32 @@
 import { Injectable } from '@nestjs/common'
-import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
-import { associazioniValideDellAzienda } from '../../api/me/ruolo-effettivo.service'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
+import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 
 /**
- * Chi deve ricevere gli avvisi per gli amministratori di un'azienda (H5, G1 M2). Solo indirizzi email,
- * ordinati e deduplicati:
- *  - gli ADMIN dell'azienda (`users.role = ADMIN`, `tenant_id` = azienda);
- *  - il proprietario (`tenants.owner_user_id`), anche se il suo utente sta in un'altra azienda o non e' ADMIN;
- *  - gli ADMIN da associazione consulente valida (attiva, non scaduta, ruolo `ADMIN`).
- * Gli utenti disabilitati (`disabilitato_il` valorizzato) non ricevono mai nulla. SUPER_ADMIN e' un ruolo di
- * piattaforma: non e' un destinatario (se non e' anche proprietario o consulente ADMIN).
+ * Chi deve ricevere gli avvisi per gli amministratori di un'azienda (H5, G1 M2, pila 14). Solo indirizzi email,
+ * ordinati e deduplicati: gli utenti con `users.role = ADMIN`, `tenant_id` = azienda e `disabilitato_il` nullo.
  *
- * Le letture attraversano le aziende (utente proprietario e consulenti stanno altrove): client di sistema,
- * che qui restituisce solo email, mai altri dati.
+ * Restano fuori, per decisione: il proprietario (`tenants.owner_user_id`) che non e' ADMIN di quell'azienda, i
+ * consulenti (anche con un'associazione ADMIN valida), gli ADMIN dell'azienda madre, SUPER_ADMIN (ruolo di
+ * piattaforma), gli OPERATOR, i disabilitati e gli indirizzi vuoti.
+ *
+ * Poiche' si leggono solo utenti dell'azienda stessa, la lettura passa dal client con RLS nel contesto
+ * dell'azienda (nessun client di sistema): un utente di un'altra azienda non e' leggibile nemmeno per errore.
  */
 @Injectable()
 export class DestinatariAdminAziendaService {
-  constructor(private readonly sistema: PrismaSistemaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async emailAdmin(tenantId: string): Promise<string[]> {
-    const [azienda, associazioni] = await Promise.all([
-      this.sistema.tenant.findUnique({ where: { id: tenantId }, select: { ownerUserId: true } }),
-      this.sistema.consultantTenantAssociation.findMany({
-        where: { ...associazioniValideDellAzienda(tenantId), role: { name: 'ADMIN' } },
-        select: { consultantUserId: true },
-      }),
-    ])
-    const idEsterni = [
-      ...(azienda?.ownerUserId ? [azienda.ownerUserId] : []),
-      ...associazioni.map(a => a.consultantUserId),
-    ]
-    const utenti = await this.sistema.user.findMany({
-      where: {
-        disabilitatoIl: null,
-        OR: [
-          { tenantId, role: 'ADMIN' },
-          ...(idEsterni.length > 0 ? [{ id: { in: idEsterni } }] : []),
-        ],
-      },
-      select: { email: true },
-    })
+    const utenti = await nelContestoTenant(
+      tenantId,
+      // `await` dentro il contesto: la PrismaPromise e' lazy e legge il tenant quando parte.
+      async () =>
+        await this.prisma.user.findMany({
+          where: { tenantId, role: 'ADMIN', disabilitatoIl: null },
+          select: { email: true },
+        })
+    )
     return [...new Set(utenti.map(u => u.email.trim()).filter(e => e !== ''))].sort()
   }
 }

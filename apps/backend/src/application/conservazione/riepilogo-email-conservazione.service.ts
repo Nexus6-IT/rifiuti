@@ -15,9 +15,10 @@
 //
 // Una sola email al giorno (giorno di Roma) per azienda anche con piu' istanze: `SET NX EX` su Redis. Se Redis non
 // risponde non si invia (un giorno saltato e' meglio di due email) e si riprova al giro dopo. Un errore SMTP rilascia
-// la chiave. Destinatari (H5, G1 M2): gli ADMIN attivi dell'azienda, il proprietario attivo e gli ADMIN da associazione
-// consulente valida (`DestinatariAdminAziendaService`), una email a testa; i disabilitati mai (SUPER_ADMIN e' un ruolo
-// di piattaforma, non l'amministratore dell'azienda; gli avvisi in-app di C9 non cambiano).
+// la chiave. Destinatari (H5, G1 M2, pila 14): SOLO gli ADMIN attivi dell'azienda stessa
+// (`DestinatariAdminAziendaService`), una email a testa; mai i disabilitati, il proprietario non ADMIN, i consulenti,
+// gli ADMIN della madre ne' SUPER_ADMIN (ruolo di piattaforma). Un'azienda senza destinatari non riceve nulla:
+// esito `SENZA_DESTINATARI` e segnalazione a Bugsink. Gli avvisi in-app di C9 non cambiano.
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import type { Cluster, Redis } from 'ioredis'
 import { TenantContext } from '../../core/context/tenant-context'
@@ -43,7 +44,7 @@ export interface ConteggiRiepilogo {
 
 export interface StatoRiepilogo {
   conteggi: ConteggiRiepilogo
-  /** Indirizzi degli amministratori dell'azienda (ADMIN attivi, proprietario, ADMIN consulenti). */
+  /** Indirizzi degli amministratori dell'azienda (solo gli ADMIN attivi dell'azienda stessa). */
   destinatari: string[]
 }
 
