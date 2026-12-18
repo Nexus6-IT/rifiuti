@@ -12,6 +12,14 @@ import { PrismaModule } from '../../../infrastructure/persistence/prisma.module'
 import { RentriModule } from '../../../infrastructure/rentri/rentri.module'
 import { RentriStatusClient } from '../../../infrastructure/rentri/rentri-status.client'
 import { ModuliAttiviModule } from '../../admin/moduli-attivi.module'
+import { LoggerModule } from '../../../core/logger/logger.module'
+import { DestinatariAdminAziendaService } from '../../notifications/destinatari-admin-azienda'
+import { NotificationsModule } from '../../notifications/notifications.module'
+import { AvvisiEmailStatoEnteService } from './avvisi-email-stato-ente.service'
+import {
+  AVVISI_EMAIL_STATO_ENTE_STORE,
+  AvvisiEmailStoreProvider,
+} from './avvisi-email-stato-ente.store'
 import { AvvisiStatoEnteService } from './avvisi-stato-ente.service'
 import { DichiaraDisservizioUseCase } from './dichiara-disservizio.use-case'
 import { EventiStatoEnteRepository } from './eventi-stato-ente.repository'
@@ -30,6 +38,9 @@ import { StatoEnteRentriService } from './stato-ente-rentri.service'
     PrismaModule,
     RentriModule,
     ModuliAttiviModule,
+    LoggerModule,
+    // `EmailService` (esportato) per gli avvisi email del disservizio: stessa istanza, stesso SMTP.
+    NotificationsModule,
     AuthModule,
     RuoloEffettivoModule,
     // Audit generale delle dichiarazioni del SUPER_ADMIN: stesso job `permission-check` degli altri audit.
@@ -41,6 +52,9 @@ import { StatoEnteRentriService } from './stato-ente-rentri.service'
     StatoEnteRedis,
     RentriStatusClient,
     EventiStatoEnteRepository,
+    DestinatariAdminAziendaService,
+    { provide: AVVISI_EMAIL_STATO_ENTE_STORE, useClass: AvvisiEmailStoreProvider },
+    AvvisiEmailStatoEnteService,
     AvvisiStatoEnteService,
     StatoEnteRentriService,
     DichiaraDisservizioUseCase,

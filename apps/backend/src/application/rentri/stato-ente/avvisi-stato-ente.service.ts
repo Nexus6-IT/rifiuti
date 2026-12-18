@@ -6,7 +6,10 @@ import { escludiPiattaforma } from '../../../core/context/azienda-piattaforma'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import { PrismaSistemaService } from '../../../infrastructure/persistence/prisma-sistema.service'
 import { serviziCheProponganoContinuita } from '../../../domain/rentri/continuita/codici'
-import type { ServizioRentri } from '../../../domain/rentri/continuita/codici'
+import { avvisiEmailRentriAttivi } from './avvisi-email-attivi'
+import { AvvisiEmailStatoEnteService } from './avvisi-email-stato-ente.service'
+import type { EsitoEmailAvviso } from './avvisi-email-stato-ente.service'
+import { EFFETTI, ETICHETTE } from './etichette-servizi-ente'
 import type { EventoStatoEnte } from './eventi-stato-ente.repository'
 
 export const TIPO_ENTITA_EVENTO_STATO_ENTE = 'RentriStatoEnteEvento'
@@ -15,27 +18,6 @@ export const TITOLO_AVVISO_ENTE_NON_DISPONIBILE = 'Servizio RENTRI non disponibi
 export const TITOLO_PROMEMORIA_CONTINUITA = 'Continuità RENTRI ancora attiva'
 /** Promemoria a continuita' accesa con l'ente operativo da cosi' tanto (§3.5). */
 export const SOGLIA_PROMEMORIA_CONTINUITA_MS = 24 * 3_600_000
-
-const ETICHETTE: Readonly<Record<ServizioRentri, string>> = {
-  FORMULARI: 'Formulari',
-  CA_RENTRI: 'Firma remota (CA RENTRI)',
-  VIDIMAZIONE_FORMULARI: 'Vidimazione dei formulari',
-  DATI_REGISTRI: 'Trasmissione dei registri',
-  ANAGRAFICHE: 'Anagrafiche',
-  CODIFICHE: 'Codifiche',
-}
-
-const EFFETTI: Readonly<Record<ServizioRentri, string>> = {
-  FORMULARI:
-    'Non si possono creare FIR digitali né eseguire le operazioni in viaggio, le copie e gli xFIR.',
-  CA_RENTRI: 'Non si possono firmare i FIR digitali con la firma remota.',
-  VIDIMAZIONE_FORMULARI:
-    'La scorta di numeri non si può rifornire: il FIR cartaceo resta possibile finché ci sono numeri.',
-  DATI_REGISTRI:
-    'Le trasmissioni del registro restano in attesa e partiranno al ritorno dell’ente.',
-  ANAGRAFICHE: 'I controlli e le anagrafiche non si aggiornano.',
-  CODIFICHE: 'I cataloghi non si aggiornano.',
-}
 
 /** «09/12 alle 10:30», fuso di Roma: un avviso puo' arrivare un altro giorno (ripetuto o riconciliato). */
 const QUANDO_ROMA = {
@@ -66,7 +48,8 @@ export class AvvisiStatoEnteService {
   constructor(
     private readonly sistema: PrismaSistemaService,
     private readonly prisma: PrismaService,
-    private readonly moduli: ModuliAttiviService
+    private readonly moduli: ModuliAttiviService,
+    private readonly avvisiEmail: AvvisiEmailStatoEnteService
   ) {}
 
   /** Avvisa gli ADMIN delle aziende col modulo `rentri`. Se un'azienda fallisce, le altre proseguono e alla fine si solleva. */
@@ -128,10 +111,49 @@ export class AvvisiStatoEnteService {
         )
       }
     }
+    // Email (solo col flag acceso): dopo gli avvisi in app e per TUTTE le aziende col modulo, non solo per
+    // quelle con avvisi in app ancora da creare: se l'SMTP fallisce la chiave si rilascia e al giro dopo si
+    // riprova anche quando l'avviso in app c'e' gia'. Un errore qui non tocca gli avvisi in app.
+    if (avvisiEmailRentriAttivi()) {
+      for (const tenantId of conModulo) {
+        const esito = await this.emailIsolata(tenantId, () =>
+          this.avvisiEmail.avvisaTransizione(tenantId, evento)
+        )
+        if (this.redisGiu(esito)) break
+      }
+    }
     if (errori > 0) {
       throw new Error(`Avvisi ente non disponibile: ${errori} aziende in errore, da ripetere`)
     }
     return totale
+  }
+
+  /** Un errore dell'email (SMTP, Redis, destinatari) si registra e basta: ne' gli avvisi in app ne' le altre aziende. */
+  private async emailIsolata(
+    tenantId: string,
+    invio: () => Promise<EsitoEmailAvviso>
+  ): Promise<EsitoEmailAvviso | null> {
+    try {
+      return await invio()
+    } catch (errore: unknown) {
+      this.logger.error(
+        `Avviso email ente RENTRI fallito per l'azienda ${tenantId}`,
+        errore instanceof Error ? errore.stack : undefined
+      )
+      return null
+    }
+  }
+
+  /**
+   * Redis e' uno solo per tutte le aziende: se non risponde si smette il giro (si riprova al prossimo) e si
+   * scrive UN warn, senza id di azienda.
+   */
+  private redisGiu(esito: EsitoEmailAvviso | null): boolean {
+    if (esito?.esito !== 'REDIS_NON_DISPONIBILE') return false
+    this.logger.warn(
+      'Avvisi email ente RENTRI: Redis non disponibile, nessuna email in questo giro'
+    )
+    return true
   }
 
   /**
@@ -169,6 +191,15 @@ export class AvvisiStatoEnteService {
           `Promemoria continuità fallito per l'azienda ${p.tenantId}`,
           errore instanceof Error ? errore.stack : undefined
         )
+      }
+    }
+    // Email (solo col flag acceso): una al giorno per periodo, chiave su Redis; errori isolati.
+    if (avvisiEmailRentriAttivi()) {
+      for (const p of periodi) {
+        const esito = await this.emailIsolata(p.tenantId, () =>
+          this.avvisiEmail.promemoriaContinuita(p.tenantId, p.id)
+        )
+        if (this.redisGiu(esito)) break
       }
     }
     if (errori > 0) throw new Error(`Promemoria continuità: ${errori} aziende in errore`)

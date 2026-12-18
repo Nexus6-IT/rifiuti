@@ -128,9 +128,20 @@ Nessuno di questi punti blocca la fake; tutti vanno chiusi **prima** di accender
 - **Le soglie** (`RENTRI_CONTINUITA_*`, `RENTRI_TRASMISSIONE_PERICOLOSI_GIORNI`) sono stime prudenti, non norma.
 - **Il caricamento automatico delle scansioni salvate** (`RENTRI_COPIA_DIFFERITA_AUTOMATICA`): assente dal compose, spento (L4 e L6 aperti). Resta il caricamento con il clic.
 - **Nessuna chiamata verso l'ente reale** da parte di continuità e riallineamento: provati solo contro la fake.
-- **Nessun avviso email o push**: solo in app.
+- **Nessun avviso email o push**: solo in app. Le email del disservizio esistono ma sono spente: `RENTRI_AVVISI_EMAIL_ATTIVI` (vedi «Avvisi email»).
 
 Per accendere la sonda in un ambiente reale, dopo il demo e dopo i punti di §8: `RENTRI_SONDA_ENTE_ATTIVA=true` e `RENTRI_ENV_TENANT_ID` di un'azienda con credenziale propria; poi tarare le soglie sui tempi veri.
+
+## 9-ter. Avvisi email
+
+Dietro `RENTRI_AVVISI_EMAIL_ATTIVI` (solo il valore esatto `true` accende; assente o spento = comportamento di prima: avvisi in app e escalation email com'erano). Il testo nasce dal rilevamento di WasteFlow e non è validato dal legale (L5, L8): non accenderlo prima.
+
+- **Quando**: alla transizione a NON_DISPONIBILE di un servizio (una email per azienda e per evento) e col promemoria di continuità accesa da oltre 24 ore con l'ente di nuovo operativo (una ogni 24 ore per periodo, chiave con scadenza 24 h).
+- **A chi**: una email a testa agli ADMIN attivi dell'azienda (`DestinatariAdminAziendaService.emailAdmin`, stessa regola della conservazione), per le aziende col modulo `rentri`. Azienda senza ADMIN: nessuna email, warn e segnalazione a Bugsink con il solo id azienda (una volta per evento o giorno).
+- **Dedup**: chiavi Redis `rentri:ente-email:{azienda}:{evento}` e `rentri:continuita-email:{azienda}:{periodo}`, `SET NX EX 36h`, quindi una sola email anche con più istanze o con l'evento riletto a ogni giro. Redis giù = nessuna email, si riprova al giro dopo. SMTP fallito per tutti i destinatari = chiave rilasciata e nuovo tentativo; fallito solo per alcuni = gli altri hanno ricevuto, nessun nuovo invio.
+- **Escalation**: con il flag acceso il tipo `RENTRI_ENTE_NON_DISPONIBILE` è escluso dall'escalation email (niente doppioni né k² email).
+- **Testo**: servizio coinvolto, ora e conseguenze operative, «secondo le verifiche di WasteFlow»; mai numeri di FIR, dati di altre aziende, nome dell'azienda nell'oggetto, il testo libero della dichiarazione o il messaggio dell'ente, né frasi su termini, proroghe o legittimità del cartaceo (L1, L4, L8). Template `apps/backend/src/infrastructure/email/templates/avviso-ente-rentri.hbs`.
+- `EMAIL_INVII_SOSPESI=true` blocca comunque l'invio (lo applica `EmailService`).
 
 ## 9-bis. Rilascio della migration
 

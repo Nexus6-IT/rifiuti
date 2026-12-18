@@ -6,6 +6,7 @@ import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-si
 import { TenantContext } from '../../core/context/tenant-context'
 import { EmailService } from '../../infrastructure/email/email.service'
 import { LoggerService } from '../../core/logger/logger.service'
+import { avvisiEmailRentriAttivi } from '../rentri/stato-ente/avvisi-email-attivi'
 import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 
 /**
@@ -17,6 +18,17 @@ export const TIPI_ESCLUSI_DALL_ESCALATION: NotificationType[] = [
   'CONSERVAZIONE_VERSAMENTO_FALLITO',
   'CONSERVAZIONE_IN_SCADENZA',
 ]
+
+/**
+ * Tipi esclusi in questo istante. Con `RENTRI_AVVISI_EMAIL_ATTIVI=true` l'avviso del disservizio RENTRI
+ * (`RENTRI_ENTE_NON_DISPONIBILE`) ha gia' la sua email agli ADMIN: reinoltrarlo darebbe un doppione (e k^2 email).
+ * Con il flag spento l'escalation e' quella di sempre. Si legge a ogni giro.
+ */
+export function tipiEsclusiDallEscalation(): NotificationType[] {
+  return avvisiEmailRentriAttivi()
+    ? [...TIPI_ESCLUSI_DALL_ESCALATION, 'RENTRI_ENTE_NON_DISPONIBILE']
+    : TIPI_ESCLUSI_DALL_ESCALATION
+}
 
 /**
  * Notification Escalation Service
@@ -71,7 +83,7 @@ export class NotificationEscalationService {
     const unreadWarnings = await this.sistema.notification.findMany({
       where: {
         severity: 'WARNING',
-        type: { notIn: TIPI_ESCLUSI_DALL_ESCALATION },
+        type: { notIn: tipiEsclusiDallEscalation() },
         isRead: false,
         createdAt: {
           lt: threshold,
@@ -109,7 +121,7 @@ export class NotificationEscalationService {
     const unreadErrors = await this.sistema.notification.findMany({
       where: {
         severity: 'ERROR',
-        type: { notIn: TIPI_ESCLUSI_DALL_ESCALATION },
+        type: { notIn: tipiEsclusiDallEscalation() },
         isRead: false,
         createdAt: {
           lt: threshold,

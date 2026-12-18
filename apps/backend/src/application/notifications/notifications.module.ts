@@ -27,6 +27,8 @@ import { MudVersionRegistry } from '../mud/export/mud-version.registry'
   exports: [
     NotificationService,
     EmailService,
+    // Per gli avvisi email RENTRI: una sola istanza dei template anche fuori da questo modulo.
+    TemplateService,
     // Esportato per il rilancio manuale dalla pagina «Stato del sistema»
     // (JobActionsService, azione 'scadenzario-autorizzazioni'): riprovvederlo
     // in quel modulo creerebbe una SECONDA istanza con i propri @Cron
