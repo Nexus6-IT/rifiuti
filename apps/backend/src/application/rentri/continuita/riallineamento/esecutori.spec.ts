@@ -1,5 +1,6 @@
 import {
   CONTROLLI_LOCALI,
+  CopiaCartaceaDifferitaEsecutore,
   TrasmissioneRegistroEsecutore,
   VerificaFirDigitaleEsecutore,
   creaEsecutori,
@@ -42,6 +43,9 @@ function porte(o: Partial<PorteRiallineamento> = {}): jest.Mocked<PorteRiallinea
     formularioPressoEnte: jest.fn().mockResolvedValue(true),
     adottaFormulario: jest.fn().mockResolvedValue(true),
     copiaCartaceaRegistrata: jest.fn().mockResolvedValue(false),
+    scansioneDifferita: jest.fn().mockResolvedValue(null),
+    caricaScansioneDifferita: jest.fn().mockResolvedValue({ ok: true }),
+    annullaScansioniDifferite: jest.fn().mockResolvedValue(undefined),
     annotazioniDaTrasmettere: jest.fn().mockResolvedValue(0),
     annotazioniDaPersona: jest.fn().mockResolvedValue(0),
     trasmettiRegistro: jest.fn().mockResolvedValue(undefined),
@@ -54,11 +58,101 @@ describe('creaEsecutori', () => {
   it('solo FIR_DIGITALE_DA_VERIFICARE e TRASMISSIONE_REGISTRO sono automatiche', () => {
     const e = creaEsecutori(porte())
     expect(Object.keys(e).sort()).toEqual(['FIR_DIGITALE_DA_VERIFICARE', 'TRASMISSIONE_REGISTRO'])
-    // Il pericoloso di un FIR cartaceo (L9 aperto), la copia, l'annullo e le operazioni sospese sono a gesto.
+    // Il pericoloso di un FIR cartaceo (L9 aperto), la copia (a interruttore spento), l'annullo e le operazioni sospese sono a gesto.
     expect(e.TRASMISSIONE_PERICOLOSO).toBeUndefined()
     expect(e.COPIA_CARTACEA).toBeUndefined()
     expect(e.NUMERO_DA_ANNULLARE).toBeUndefined()
     expect(e.OPERAZIONE_SOSPESA).toBeUndefined()
+  })
+})
+
+describe('creaEsecutori: COPIA_CARTACEA dietro RENTRI_COPIA_DIFFERITA_AUTOMATICA', () => {
+  const originale = process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+  afterEach(() => {
+    if (originale === undefined) delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+    else process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = originale
+  })
+
+  it.each([undefined, '', 'false', 'TRUE', '1', ' true'])('valore %p: nessun esecutore', valore => {
+    if (valore === undefined) delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+    else process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = valore
+    expect(creaEsecutori(porte()).COPIA_CARTACEA).toBeUndefined()
+  })
+
+  it('solo il testo esatto true registra l esecutore, e si legge a ogni accesso', () => {
+    delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+    const e = creaEsecutori(porte())
+    expect(e.COPIA_CARTACEA).toBeUndefined()
+    process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+    expect(e.COPIA_CARTACEA).toBeInstanceOf(CopiaCartaceaDifferitaEsecutore)
+    expect(e.COPIA_CARTACEA?.servizio).toBe('FORMULARI')
+    process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'false'
+    expect(e.COPIA_CARTACEA).toBeUndefined()
+  })
+})
+
+describe('CopiaCartaceaDifferitaEsecutore', () => {
+  const esegui = (p: PorteRiallineamento) =>
+    new CopiaCartaceaDifferitaEsecutore(p).esegui({ tenantId: 't1', voce: voce('COPIA_CARTACEA') })
+
+  it('scansione salvata: la carica e la voce e FATTA', async () => {
+    const p = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'DA_CARICARE' }),
+    })
+    expect(await esegui(p)).toMatchObject({ tipo: 'FATTA' })
+    expect(p.caricaScansioneDifferita).toHaveBeenCalledWith('t1', 's1')
+  })
+
+  it('scansione IN_CORSO (un altro caricamento): RIMANDATA, nessuna chiamata', async () => {
+    const p = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'IN_CORSO' }),
+    })
+    expect(await esegui(p)).toMatchObject({ tipo: 'RIMANDATA' })
+    expect(p.caricaScansioneDifferita).not.toHaveBeenCalled()
+  })
+
+  it('scansione in errore: si riprova', async () => {
+    const p = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'IN_ERRORE' }),
+    })
+    expect(await esegui(p)).toMatchObject({ tipo: 'FATTA' })
+    expect(p.caricaScansioneDifferita).toHaveBeenCalledTimes(1)
+  })
+
+  it('nessuna scansione salvata: ERRORE definitivo che richiede una persona, nessuna chiamata', async () => {
+    const p = porte()
+    expect(await esegui(p)).toMatchObject({
+      tipo: 'ERRORE',
+      codice: 'RIALLINEAMENTO_RICHIEDE_INTERVENTO',
+      definitivo: true,
+    })
+    expect(p.caricaScansioneDifferita).not.toHaveBeenCalled()
+  })
+
+  it('gia CARICATA: FATTA senza ricaricare', async () => {
+    const p = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'CARICATA' }),
+    })
+    expect(await esegui(p)).toMatchObject({ tipo: 'FATTA' })
+    expect(p.caricaScansioneDifferita).not.toHaveBeenCalled()
+  })
+
+  it('errore del caricamento: porta codice, messaggio fisso e definitivo come dichiarati', async () => {
+    const p = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'DA_CARICARE' }),
+      caricaScansioneDifferita: jest.fn().mockResolvedValue({
+        ok: false,
+        codice: 'RENTRI_HTTP_503',
+        messaggio: 'non concluso',
+        definitivo: false,
+      }),
+    })
+    expect(await esegui(p)).toEqual({
+      tipo: 'ERRORE',
+      codice: 'RENTRI_HTTP_503',
+      messaggio: 'non concluso',
+      definitivo: false,
+    })
   })
 })
 
@@ -334,11 +428,20 @@ describe('CONTROLLI_LOCALI', () => {
       const c = CONTROLLI_LOCALI[tipo]
       expect(await c?.(ctx(tipo), p)).toMatchObject({ tipo: 'NON_DOVUTA' })
     }
+    // La scansione salvata di un FIR annullato si annulla (file cancellato), solo per la copia cartacea.
+    expect(p.annullaScansioniDifferite).toHaveBeenCalledTimes(1)
+    expect(p.annullaScansioniDifferite).toHaveBeenCalledWith('t1', 'f1')
     // FIR digitale: l'annullo non scioglie l'incertezza, decide l'esecutore (I5).
     expect(CONTROLLI_LOCALI.FIR_DIGITALE_DA_VERIFICARE).toBeUndefined()
-    expect(CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE).toBeUndefined()
+    expect(CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE).toBeDefined()
     expect(CONTROLLI_LOCALI.OPERAZIONE_SOSPESA).toBeUndefined()
     expect(CONTROLLI_LOCALI.TRASMISSIONE_REGISTRO).toBeUndefined()
+  })
+
+  it('NUMERO_DA_ANNULLARE: scarta la scansione salvata del FIR e lascia la voce a gesto (null)', async () => {
+    const p = porte()
+    expect(await CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE?.(ctx('NUMERO_DA_ANNULLARE'), p)).toBeNull()
+    expect(p.annullaScansioniDifferite).toHaveBeenCalledWith('t1', 'f1')
   })
 
   it('COPIA_CARTACEA: copia gia registrata = FATTA, altrimenti nessuna decisione', async () => {
@@ -347,5 +450,20 @@ describe('CONTROLLI_LOCALI', () => {
       tipo: 'FATTA',
     })
     expect(await CONTROLLI_LOCALI.COPIA_CARTACEA?.(ctx('COPIA_CARTACEA'), porte())).toBeNull()
+  })
+
+  it('COPIA_CARTACEA: scansione salvata CARICATA = FATTA; in attesa o assente = nessuna decisione', async () => {
+    const caricata = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'CARICATA' }),
+    })
+    expect(await CONTROLLI_LOCALI.COPIA_CARTACEA?.(ctx('COPIA_CARTACEA'), caricata)).toMatchObject({
+      tipo: 'FATTA',
+    })
+    for (const stato of ['DA_CARICARE', 'IN_ERRORE'] as const) {
+      const inAttesa = porte({
+        scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato }),
+      })
+      expect(await CONTROLLI_LOCALI.COPIA_CARTACEA?.(ctx('COPIA_CARTACEA'), inAttesa)).toBeNull()
+    }
   })
 })

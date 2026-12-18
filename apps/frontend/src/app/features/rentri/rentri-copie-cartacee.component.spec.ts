@@ -12,6 +12,11 @@ import {
   giornoLocale,
 } from './rentri-copie-cartacee.service'
 import { RentriCopieDaGestireService } from './rentri-copie-da-gestire.service'
+import {
+  ContinuitaService,
+  ScansioneDifferita,
+  StatoContinuita,
+} from './continuita/continuita.service'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 
@@ -60,13 +65,49 @@ describe('giornoLocale', () => {
   })
 })
 
+function scansione(over: Partial<ScansioneDifferita> = {}): ScansioneDifferita {
+  return {
+    id: 'sc1',
+    firId: 'fir-1',
+    numeroFir: 'XYZW123456BC',
+    nomeFile: 'scan.pdf',
+    mime: 'application/pdf',
+    dimensioneByte: 1200,
+    stato: 'DA_CARICARE',
+    erroreCodice: null,
+    salvataIl: '2026-12-10T09:00:00.000Z',
+    caricataIl: null,
+    ...over,
+  }
+}
+
 describe('RentriCopieCartaceeComponent', () => {
   let fixture: ComponentFixture<RentriCopieCartaceeComponent>
   let component: RentriCopieCartaceeComponent
   let service: jasmine.SpyObj<RentriCopieCartaceeService>
   let toast: jasmine.SpyObj<ToastService>
+  let continuita: jasmine.SpyObj<ContinuitaService>
 
-  function setup(role: string | undefined, copie: CopiaCartacea[] = []): void {
+  function setup(
+    role: string | undefined,
+    copie: CopiaCartacea[] = [],
+    opzioni: { inContinuita?: boolean; scansioni?: ScansioneDifferita[] } = {}
+  ): void {
+    continuita = jasmine.createSpyObj<ContinuitaService>('ContinuitaService', [
+      'continuita',
+      'scansioniSalvate',
+      'salvaScansione',
+      'caricaScansione',
+      'eliminaScansione',
+    ])
+    const stato: StatoContinuita = {
+      periodoAperto: opzioni.inContinuita
+        ? ({ id: 'p1', chiusoIl: null } as StatoContinuita['periodoAperto'])
+        : null,
+      ultimiPeriodi: [],
+    }
+    continuita.continuita.and.returnValue(of(stato))
+    continuita.scansioniSalvate.and.returnValue(of(opzioni.scansioni ?? []))
     service = jasmine.createSpyObj<RentriCopieCartaceeService>('RentriCopieCartaceeService', [
       'elenco',
       'aggiorna',
@@ -81,6 +122,7 @@ describe('RentriCopieCartaceeComponent', () => {
       providers: [
         provideRouter([]),
         { provide: RentriCopieCartaceeService, useValue: service },
+        { provide: ContinuitaService, useValue: continuita },
         {
           provide: AuthService,
           useValue: {
@@ -298,6 +340,118 @@ describe('RentriCopieCartaceeComponent', () => {
     expect(url).toHaveBeenCalledWith(blob)
     expect(click).toHaveBeenCalled()
   })
+
+  describe('continuita RENTRI: salva la scansione (pila 14, P3a)', () => {
+    function inviaConFile(): void {
+      compila()
+      sceglieFile(new File(['%PDF-1.4 scansione'], 'scan.pdf', { type: 'application/pdf' }))
+    }
+
+    it('fuori dalla continuita il modulo carica come sempre e non legge nulla di nuovo oltre allo stato', () => {
+      setup('OPERATOR')
+      fixture.detectChanges()
+      expect(q('copie-cartacee-titolo-modulo')?.textContent).toContain('Carica la copia cartacea')
+      expect(q('copie-cartacee-nota-continuita')).toBeNull()
+      expect(continuita.salvaScansione).not.toHaveBeenCalled()
+    })
+
+    it('in continuita il modulo diventa «Salva la scansione» e dice che la si carica al ritorno del servizio', () => {
+      setup('OPERATOR', [], { inContinuita: true })
+      fixture.detectChanges()
+      expect(q('copie-cartacee-titolo-modulo')?.textContent).toContain('Salva la scansione')
+      const nota = q('copie-cartacee-nota-continuita')?.textContent ?? ''
+      expect(nota).toContain('la carichi all')
+      expect(nota.toLowerCase()).not.toContain('termin')
+      expect(q('copie-cartacee-invia')?.textContent).toContain('Salva la scansione')
+      // Nessuna chiamata all'ente in continuita': «Controlla le copie» e disabilitato.
+      expect(
+        (q('copie-cartacee-controlla')?.querySelector('button') as HTMLButtonElement).disabled
+      ).toBeTrue()
+    })
+
+    it('in continuita l invio salva (nessuna chiamata di caricamento all ente) e azzera il modulo', () => {
+      setup('OPERATOR', [], { inContinuita: true })
+      continuita.salvaScansione.and.returnValue(of({ scansione: scansione() }))
+      fixture.detectChanges()
+      inviaConFile()
+      component.carica()
+      expect(service.carica).not.toHaveBeenCalled()
+      expect(continuita.salvaScansione).toHaveBeenCalledTimes(1)
+      const [file, dati] = continuita.salvaScansione.calls.mostRecent().args
+      expect(file.name).toBe('scan.pdf')
+      expect(dati.numeroFir).toBe('BCDFG000001BC')
+      expect(toast.success).toHaveBeenCalled()
+      expect(component.form.getRawValue().numeroFir).toBe('')
+      expect(continuita.scansioniSalvate).toHaveBeenCalledTimes(2)
+    })
+
+    it('un rifiuto del salvataggio mostra il messaggio e non azzera il modulo', () => {
+      setup('OPERATOR', [], { inContinuita: true })
+      continuita.salvaScansione.and.returnValue(
+        throwError(() => ({
+          status: 409,
+          error: { message: 'Per questo FIR c’è già una scansione salvata' },
+        }))
+      )
+      fixture.detectChanges()
+      inviaConFile()
+      component.carica()
+      fixture.detectChanges()
+      expect(q('copie-cartacee-errore-invio')?.textContent).toContain('già una scansione salvata')
+      expect(component.form.getRawValue().numeroFir).toBe('BCDFG000001BC')
+    })
+
+    it('elenca le scansioni salvate (non le annullate) con «Elimina»; «Carica» e spento in continuita', () => {
+      setup('OPERATOR', [], {
+        inContinuita: true,
+        scansioni: [scansione(), scansione({ id: 'sc2', stato: 'ANNULLATA' })],
+      })
+      fixture.detectChanges()
+      expect(q('scansione-salvata-sc1')).not.toBeNull()
+      expect(q('scansione-salvata-sc2')).toBeNull()
+      expect(q('scansione-elimina-sc1')).not.toBeNull()
+      expect(
+        (q('scansione-carica-sc1')?.querySelector('button') as HTMLButtonElement).disabled
+      ).toBeTrue()
+    })
+
+    it('«Elimina» chiede conferma in un dialogo e poi chiama il servizio', () => {
+      setup('OPERATOR', [], { inContinuita: true, scansioni: [scansione()] })
+      continuita.eliminaScansione.and.returnValue(of({ eliminata: true }))
+      fixture.detectChanges()
+      component.chiediEliminazione(scansione())
+      expect(component.dialogEliminazione).toBeTrue()
+      expect(continuita.eliminaScansione).not.toHaveBeenCalled()
+      component.elimina()
+      expect(continuita.eliminaScansione).toHaveBeenCalledWith('sc1')
+      expect(component.dialogEliminazione).toBeFalse()
+      expect(toast.success).toHaveBeenCalled()
+    })
+
+    it('a continuita chiusa «Carica all ente» invia la scansione salvata e ricarica gli elenchi', () => {
+      setup('OPERATOR', [], { scansioni: [scansione({ stato: 'IN_ERRORE' })] })
+      continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
+      fixture.detectChanges()
+      expect(q('scansione-stato-sc1')).not.toBeNull()
+      component.caricaScansione(scansione())
+      expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1')
+      expect(service.elenco).toHaveBeenCalledTimes(2)
+    })
+
+    it('una risposta malformata delle scansioni non rompe la pagina', () => {
+      setup('OPERATOR')
+      continuita.scansioniSalvate.and.returnValue(of(null as unknown as ScansioneDifferita[]))
+      expect(() => fixture.detectChanges()).not.toThrow()
+      expect(q('copie-cartacee-salvate')).toBeNull()
+    })
+
+    it('se lo stato della continuita non si legge resta il caricamento di sempre', () => {
+      setup('OPERATOR')
+      continuita.continuita.and.returnValue(throwError(() => new Error('500')))
+      fixture.detectChanges()
+      expect(q('copie-cartacee-titolo-modulo')?.textContent).toContain('Carica la copia cartacea')
+    })
+  })
 })
 
 describe('RentriCopieCartaceeComponent: scheda «Da gestire»', () => {
@@ -313,10 +467,17 @@ describe('RentriCopieCartaceeComponent: scheda «Da gestire»', () => {
     dettaglio.carica.and.returnValue(
       of({ digitaliDaConfermare: [], cartaceeDaConfermare: [], senzaFirLocale: [] })
     )
+    const continuita = jasmine.createSpyObj<ContinuitaService>('ContinuitaService', [
+      'continuita',
+      'scansioniSalvate',
+    ])
+    continuita.continuita.and.returnValue(of({ periodoAperto: null, ultimiPeriodi: [] }))
+    continuita.scansioniSalvate.and.returnValue(of([]))
     TestBed.configureTestingModule({
       imports: [RentriCopieCartaceeComponent, NoopAnimationsModule],
       providers: [
         provideRouter([]),
+        { provide: ContinuitaService, useValue: continuita },
         {
           provide: ActivatedRoute,
           useValue: { snapshot: { queryParamMap: convertToParamMap(query) } },

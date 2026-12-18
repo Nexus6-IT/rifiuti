@@ -9,6 +9,7 @@ import {
   TipoVoce,
   VoceRiallineamento,
   messaggioErroreContinuita,
+  scansioneInAttesa,
 } from './continuita.service'
 
 export const ETICHETTA_TIPO: Readonly<Record<TipoVoce, string>> = {
@@ -45,6 +46,11 @@ export function azioneUtente(voce: VoceRiallineamento): string | null {
   if (TERMINALI.includes(voce.stato)) return null
   switch (voce.tipo) {
     case 'COPIA_CARTACEA':
+      if (scansioneInAttesa(voce.scansioneSalvata)) {
+        return voce.esecuzione === 'AUTOMATICA'
+          ? 'Hai salvato la scansione durante la continuità: WasteFlow la carica da solo; puoi anche caricarla subito.'
+          : 'Hai salvato la scansione durante la continuità: caricala all’ente con «Carica la scansione salvata».'
+      }
       return 'Carica la scansione della copia cartacea dal dettaglio del FIR: la voce si chiude quando la copia risulta registrata.'
     case 'TRASMISSIONE_PERICOLOSO':
       return 'Trasmetti i dati del FIR dalla pagina «Trasmissioni pericolosi» o dal dettaglio del FIR.'
@@ -143,6 +149,25 @@ function dataIt(iso: string): string {
                 }
                 @if (azione(v); as a) {
                   <div class="ria__azione" data-testid="ria-azione">{{ a }}</div>
+                }
+                @if (v.scansioneSalvata; as sc) {
+                  <div class="ria__scansione" data-testid="ria-scansione">
+                    Scansione salvata: {{ sc.nomeFile }}, il {{ data(sc.salvataIl) }}
+                    @if (sc.stato === 'IN_ERRORE' && sc.erroreCodice) {
+                      (ultimo tentativo non riuscito: {{ sc.erroreCodice }})
+                    }
+                  </div>
+                }
+                @if (puoRiprovare && !terminale(v) && inAttesa(v)) {
+                  <button
+                    type="button"
+                    class="ria__btn"
+                    data-testid="ria-carica-scansione"
+                    [disabled]="caricamento() === v.id"
+                    (click)="caricaScansione(v)"
+                  >
+                    Carica la scansione salvata
+                  </button>
                 }
                 @if (v.oggettoTipo === 'FIR') {
                   <a class="ria__link" [routerLink]="['/fir', v.oggettoId]">Apri il FIR</a>
@@ -280,6 +305,9 @@ function dataIt(iso: string): string {
         font: inherit;
         cursor: pointer;
       }
+      .ria__scansione {
+        font-size: var(--font-size-sm, 0.875rem);
+      }
       .ria__form {
         display: flex;
         flex-direction: column;
@@ -309,6 +337,8 @@ export class RiallineamentoComponent implements OnChanges {
   readonly errore = signal<string | null>(null)
   readonly inCorso = signal<string | null>(null)
   readonly invio = signal(false)
+  /** Voce di cui si sta caricando la scansione salvata. */
+  readonly caricamento = signal<string | null>(null)
   motivo = ''
 
   readonly voci = computed(() => ordinaPerLavorazione(this.elenco()?.voci ?? []))
@@ -351,10 +381,39 @@ export class RiallineamentoComponent implements OnChanges {
     return TERMINALI.includes(v.stato)
   }
   azione(v: VoceRiallineamento): string | null {
-    return v.esecuzione === 'GESTO' ? azioneUtente(v) : null
+    return v.esecuzione === 'GESTO' || this.inAttesa(v) ? azioneUtente(v) : null
   }
   data(iso: string): string {
     return dataIt(iso)
+  }
+  /** La voce ha una scansione salvata ancora da caricare. */
+  inAttesa(v: VoceRiallineamento): boolean {
+    return v.tipo === 'COPIA_CARTACEA' && scansioneInAttesa(v.scansioneSalvata)
+  }
+
+  /** «Carica la scansione salvata»: la manda all'ente (solo a continuita' chiusa) e chiude la voce. */
+  caricaScansione(v: VoceRiallineamento): void {
+    const scansione = v.scansioneSalvata
+    if (!scansione || this.caricamento()) return
+    this.caricamento.set(v.id)
+    this.service.caricaScansione(scansione.id).subscribe({
+      next: esito => {
+        this.caricamento.set(null)
+        this.toast.success(
+          esito.giaPresente
+            ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
+            : 'La scansione è stata caricata presso l’ente.'
+        )
+        this.carica()
+      },
+      error: err => {
+        this.caricamento.set(null)
+        this.toast.error(
+          messaggioErroreContinuita(err, 'Impossibile caricare la scansione salvata.')
+        )
+        this.carica()
+      },
+    })
   }
 
   riprova(v: VoceRiallineamento): void {

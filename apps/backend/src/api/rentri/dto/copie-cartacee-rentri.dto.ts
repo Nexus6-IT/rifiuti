@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsISO8601,
+  IsUUID,
   IsOptional,
   IsString,
   Length,
@@ -85,4 +86,16 @@ export class DecidiCopiaCartaceaDto {
   @IsOptional()
   @IsBoolean({ message: 'Il campo respingi è vero o falso.' })
   respingi?: boolean
+}
+
+/**
+ * Campo `dati` (JSON) di `POST rentri/copie-cartacee/differite`: gli stessi dati del caricamento. Il FIR si ricava
+ * dal numero (il FIR cartaceo della continuita' in corso che ha consumato quel numero vidimato); `firId` e'
+ * facoltativo (nel multipart c'e' un solo campo di testo, quindi sta qui dentro) e, se c'e', deve portare lo stesso numero.
+ */
+export class SalvaCopiaDifferitaDto extends CaricaCopiaCartaceaDto {
+  @ApiPropertyOptional({ description: 'FIR cartaceo emesso nella continuità in corso.' })
+  @IsOptional()
+  @IsUUID('4', { message: 'Il FIR non è valido.' })
+  firId?: string
 }

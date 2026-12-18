@@ -176,6 +176,8 @@ model Tenant {
   eventiPacchettoConservazione    EventoPacchettoConservazione[]
   rentriContinuitaPeriodi         RentriContinuitaPeriodo[]
   rentriRiallineamenti            RentriRiallineamento[]
+  // Pila 14, P3a
+  copieCartaceeDifferite          RentriCopiaCartaceaDifferita[]
   // Fase 2 pezzo 10
   ditte                           Ditta[]
   sediDitte                       SedeDitta[]
@@ -617,10 +619,10 @@ model FIR {
   /// `Json?` parallelo a rappresentare la stessa cosa.
   attachmentUrls Json? @map("attachment_urls")
 
-  tenant                 Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  producerUser           User                        @relation("ProducerUser", fields: [producerUserId], references: [id])
-  carrierUser            User?                       @relation("CarrierUser", fields: [carrierUserId], references: [id])
-  receiverUser           User?                       @relation("ReceiverUser", fields: [receiverUserId], references: [id])
+  tenant                 Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  producerUser           User                           @relation("ProducerUser", fields: [producerUserId], references: [id])
+  carrierUser            User?                          @relation("CarrierUser", fields: [carrierUserId], references: [id])
+  receiverUser           User?                          @relation("ReceiverUser", fields: [receiverUserId], references: [id])
   signatures             FIRSignature[]
   activityLogs           ActivityLog[]
   rentriSyncLogs         RENTRISyncLog[]
@@ -632,6 +634,7 @@ model FIR {
   copieRentri            FirCopiaRentri[]
   trasmissioniPericolosi FirTrasmissioneRentri[]
   copieCartacee          FirCopiaCartaceaRentri[]
+  copieDifferite         RentriCopiaCartaceaDifferita[]
 
   /// FIR in viaggio P7: origine di questo FIR (se e' figlio di un trasbordo parziale) e figli che ne derivano.
   trasbordoOrigine FIR?  @relation("TrasbordoParziale", fields: [rentriTrasbordoOrigineFirId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "firs_trasbordo_origine_fkey")
@@ -5927,8 +5930,9 @@ model FirCopiaCartaceaRentri {
   rilevataIl              DateTime  @default(now()) @map("rilevata_il") @db.Timestamptz(3)
   aggiornataIl            DateTime  @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  fir    FIR?   @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_copie_cartacee_rentri_fir_fkey")
+  tenant    Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fir       FIR?                           @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "fir_copie_cartacee_rentri_fir_fkey")
+  differite RentriCopiaCartaceaDifferita[]
 
   @@unique([tenantId, identificativoEnte, verso, ruolo], map: "fir_copie_cartacee_rentri_chiave_key")
   @@index([tenantId, numeroFir], map: "fir_copie_cartacee_rentri_numero_idx")
@@ -6279,9 +6283,10 @@ model RentriContinuitaPeriodo {
   motivoChiusura       String?   @map("motivo_chiusura") @db.VarChar(500)
   elencoCompletoIl     DateTime? @map("elenco_completo_il") @db.Timestamptz(3)
 
-  tenant         Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "rentri_continuita_periodi_tenant_fkey")
+  tenant         Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "rentri_continuita_periodi_tenant_fkey")
   firs           FIR[]
   riallineamenti RentriRiallineamento[]
+  copieDifferite RentriCopiaCartaceaDifferita[]
 
   /// Unico parziale `rentri_continuita_periodi_aperto_key` su (tenant_id) WHERE chiuso_il IS NULL: solo SQL.
   @@unique([id, tenantId], map: "rentri_continuita_periodi_id_tenant_id_key")
@@ -6321,4 +6326,40 @@ model RentriRiallineamento {
   @@index([tenantId, periodoId, stato], map: "rentri_riallineamenti_periodo_idx")
   @@index([tenantId, stato, scadenza], map: "rentri_riallineamenti_job_idx")
   @@map("rentri_riallineamenti")
+}
+
+/// Scansione del FIR cartaceo salvata in continuita' RENTRI e caricata all'ente al ritorno del servizio (pila 14, P3a).
+/// Una sola in attesa per FIR (unico parziale `rentri_copie_cartacee_differite_in_attesa_key`: solo SQL). Il file sta qui
+/// solo finche' la riga e' DA_CARICARE o IN_ERRORE (CHECK): a CARICATA e ANNULLATA si cancella. Mai nei log.
+model RentriCopiaCartaceaDifferita {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  firId          String    @map("fir_id") @db.Uuid
+  periodoId      String    @map("periodo_id") @db.Uuid
+  numeroFir      String    @map("numero_fir") @db.VarChar(50)
+  /// Contenuto validato di `CaricaCopiaCartaceaDto` (soggetti, data di emissione, note): codici fiscali, mai nei log.
+  dati           Json
+  file           Bytes?
+  nomeFile       String    @map("nome_file") @db.VarChar(255)
+  mime           String    @db.VarChar(30)
+  dimensioneByte Int       @map("dimensione_byte")
+  sha256         String    @db.VarChar(64)
+  /// DA_CARICARE | CARICATA | IN_ERRORE | ANNULLATA (CHECK nella migration).
+  stato          String    @default("DA_CARICARE") @db.VarChar(20)
+  copiaId        String?   @map("copia_id") @db.Uuid
+  erroreCodice   String?   @map("errore_codice") @db.VarChar(100)
+  salvataDa      String?   @map("salvata_da") @db.Uuid
+  salvataIl      DateTime  @default(now()) @map("salvata_il") @db.Timestamptz(3)
+  caricataIl     DateTime? @map("caricata_il") @db.Timestamptz(3)
+  aggiornataIl   DateTime  @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
+
+  tenant  Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "rentri_copie_cartacee_differite_tenant_fkey")
+  fir     FIR                     @relation(fields: [firId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade, map: "rentri_copie_cartacee_differite_fir_fkey")
+  periodo RentriContinuitaPeriodo @relation(fields: [periodoId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "rentri_copie_cartacee_differite_periodo_fkey")
+  copia   FirCopiaCartaceaRentri? @relation(fields: [copiaId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "rentri_copie_cartacee_differite_copia_fkey")
+
+  @@unique([id, tenantId], map: "rentri_copie_cartacee_differite_id_tenant_id_key")
+  @@index([tenantId, firId, stato], map: "rentri_copie_cartacee_differite_fir_idx")
+  @@index([tenantId, periodoId, stato], map: "rentri_copie_cartacee_differite_periodo_idx")
+  @@map("rentri_copie_cartacee_differite")
 }

@@ -5,6 +5,7 @@ import {
   PeriodoContinuita,
   codiceErrore,
   inContinuita,
+  scansioneInAttesa,
   messaggioErroreContinuita,
   motivoPredefinito,
   StatoEnteVista,
@@ -85,6 +86,17 @@ describe('errori della continuita', () => {
   })
 })
 
+describe('scansioneInAttesa', () => {
+  it('vale per DA_CARICARE e IN_ERRORE, non per caricata, annullata o assente', () => {
+    expect(scansioneInAttesa({ stato: 'DA_CARICARE' })).toBeTrue()
+    expect(scansioneInAttesa({ stato: 'IN_ERRORE' })).toBeTrue()
+    expect(scansioneInAttesa({ stato: 'CARICATA' })).toBeFalse()
+    expect(scansioneInAttesa({ stato: 'ANNULLATA' })).toBeFalse()
+    expect(scansioneInAttesa(null)).toBeFalse()
+    expect(scansioneInAttesa(undefined)).toBeFalse()
+  })
+})
+
 describe('ContinuitaService', () => {
   let http: HttpTestingController
   let service: ContinuitaService
@@ -154,5 +166,48 @@ describe('ContinuitaService', () => {
     expect(b.request.params.get('servizio')).toBe('FORMULARI')
     expect(b.request.params.get('limite')).toBe('20')
     b.flush([])
+  })
+  describe('scansioni salvate in continuita', () => {
+    const URL = '/rentri/copie-cartacee/differite'
+    const dati = {
+      numeroFir: 'XYZW123456BC',
+      dataEmissione: '2026-12-10T00:00:00.000Z',
+      produttore: { codiceFiscale: '12345678903', denominazione: 'Produttore SRL' },
+    }
+
+    it('elenca le scansioni salvate (metadati)', () => {
+      let letto: unknown
+      service.scansioniSalvate().subscribe(r => (letto = r))
+      const req = http.expectOne(r => r.url.endsWith(URL))
+      expect(req.request.method).toBe('GET')
+      req.flush([{ id: 's1' }])
+      expect(letto).toEqual([{ id: 's1' }])
+    })
+
+    it('salva con un multipart: file `copia` e campo `dati` JSON, nessun altro campo', () => {
+      const file = new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })
+      service.salvaScansione(file, dati).subscribe()
+      const req = http.expectOne(r => r.url.endsWith(URL))
+      expect(req.request.method).toBe('POST')
+      const corpo = req.request.body as FormData
+      expect(Array.from((corpo as unknown as { keys(): Iterable<string> }).keys()).sort()).toEqual([
+        'copia',
+        'dati',
+      ])
+      expect(JSON.parse(corpo.get('dati') as string)).toEqual(dati)
+      expect((corpo.get('copia') as File).name).toBe('scan.pdf')
+      req.flush({ scansione: { id: 's1' } })
+    })
+
+    it('carica ed elimina chiamano le rotte con l id', () => {
+      service.caricaScansione('s1').subscribe()
+      const carica = http.expectOne(r => r.url.endsWith(`${URL}/s1/carica`))
+      expect(carica.request.method).toBe('POST')
+      carica.flush({ scansione: null, giaPresente: false })
+      service.eliminaScansione('s1').subscribe()
+      const elimina = http.expectOne(r => r.url.endsWith(`${URL}/s1`))
+      expect(elimina.request.method).toBe('DELETE')
+      elimina.flush({ eliminata: true })
+    })
   })
 })

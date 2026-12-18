@@ -42,10 +42,13 @@ import { EsecuzioneRiallineamentoRepository } from './esecuzione-riallineamento.
 import { EseguiVoceUseCase } from './esegui-voce.use-case'
 import type { EsecutoreVoce, EsitoEsecuzione, PorteRiallineamento } from './esecutori'
 import { PorteRiallineamentoRentri } from './porte-riallineamento'
+import { CopieDifferiteRepository } from '../copie-differite/copie-differite.repository'
 import { RiallineamentiRepository } from './riallineamenti.repository'
 
 const REG = '11111111-1111-4111-8111-111111111111'
 const TUTTI = new Set(['FORMULARI', 'DATI_REGISTRI'] as const)
+/** Il caricamento all'ente non si prova qui (porte finte): ogni test che lo usa lo sostituisce. */
+const caricaDifferitaFinta = { execute: async () => ({ copiaId: 'x', giaPresente: false }) }
 
 describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo wasteflow_app)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -182,6 +185,17 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
       adottaFormulario: async () => true,
       annotazioniDaPersona: async () => 0,
       copiaCartaceaRegistrata: async () => (stato.copiaRegistrata as boolean | undefined) ?? false,
+      scansioneDifferita: async () =>
+        (stato.scansione as
+          | { id: string; stato: 'DA_CARICARE' | 'CARICATA' | 'IN_ERRORE' }
+          | undefined) ?? null,
+      caricaScansioneDifferita: async () => {
+        chiamate.push('caricaScansioneDifferita')
+        return { ok: true as const }
+      },
+      annullaScansioniDifferite: async () => {
+        chiamate.push('annullaScansioniDifferite')
+      },
       annotazioniDaTrasmettere: async () => 0,
       trasmettiRegistro: async () => undefined,
       inviiRegistroAttivi: () => true,
@@ -524,7 +538,8 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
       expect(t).toContain(scaduto.tenantId)
       expect(t).not.toContain(valido.tenantId)
       expect(t).not.toContain(errore.tenantId)
-      expect(t).not.toContain(gesto.tenantId)
+      // NUMERO_DA_ANNULLARE e' a gesto, ma il job ne applica il controllo locale (scarta la scansione salvata, P3a).
+      expect(t).toContain(gesto.tenantId)
     })
 
     it('tenantConElenchiDaRigenerare: periodo chiuso senza elenco, o FIR annullato dopo senza la sua voce', async () => {
@@ -555,7 +570,9 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
         {} as never,
         { getForTenant: async () => ({ modalitaLegame: modalita }) } as never,
         {} as never,
-        { get: () => repoFir } as never
+        { get: () => repoFir } as never,
+        new CopieDifferiteRepository(app),
+        caricaDifferitaFinta as never
       )
     })
     beforeEach(() => {
@@ -639,7 +656,9 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
         {} as never,
         { getForTenant: async () => ({ modalitaLegame: 'AUTOMATICA' }) } as never,
         {} as never,
-        { get: () => repoFir } as never
+        { get: () => repoFir } as never,
+        new CopieDifferiteRepository(app),
+        caricaDifferitaFinta as never
       )
       expect(await porteVersione.adottaFormulario(a.tenantId, fir, 'BCDFGH00004JK')).toBe(false)
       expect((await statoFir(fir)).rentriNumeroFir).toBeNull()

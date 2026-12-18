@@ -3,6 +3,9 @@ import type {
   ServizioRentri,
 } from '../../../../domain/rentri/continuita/codici'
 import { stessoNumeroFir } from '../../../../domain/rentri/numero-fir'
+import type { StatoCopiaDifferita } from '../copie-differite/copia-differita'
+import { copiaDifferitaAutomaticaAttiva } from '../copie-differite/copie-differite-automatica-attiva'
+import type { EsitoCaricamentoScansione } from '../copie-differite/esito-caricamento-scansione'
 import type { VoceEsecuzione } from './esecuzione-riallineamento.repository'
 
 /**
@@ -15,8 +18,10 @@ import type { VoceEsecuzione } from './esecuzione-riallineamento.repository'
  * Quali voci sono automatiche (hanno un esecutore):
  * - `FIR_DIGITALE_DA_VERIFICARE`: verifica presso l'ente con il numero vidimato, adozione se c'e' (servizio FORMULARI);
  * - `TRASMISSIONE_REGISTRO`: il registro non deve avere annotazioni da trasmettere (servizio DATI_REGISTRI).
+ * - `COPIA_CARTACEA`: automatica SOLO con `RENTRI_COPIA_DIFFERITA_AUTOMATICA=true` (pila 14, P3a; L4 e L6 aperti):
+ *   carica la scansione salvata in continuita'. Con l'interruttore spento e' a gesto («Carica la scansione salvata»).
  * Le altre sono a gesto e non si eseguono mai in automatico: `TRASMISSIONE_PERICOLOSO` (di un FIR cartaceo, finche' il
- * punto L9 del piano e' aperto), `COPIA_CARTACEA`, `NUMERO_DA_ANNULLARE` (L7), `OPERAZIONE_SOSPESA`. Per le voci a gesto
+ * punto L9 del piano e' aperto), `NUMERO_DA_ANNULLARE` (L7), `OPERAZIONE_SOSPESA`. Per le voci a gesto
  * resta solo il controllo locale (`controlliLocali`): una copia gia' registrata la chiude, un FIR annullato la rende
  * non dovuta.
  */
@@ -51,6 +56,21 @@ export interface PorteRiallineamento {
   adottaFormulario(tenantId: string, firId: string, numeroFir: string): Promise<boolean>
   /** Una copia del FIR cartaceo caricata da noi e registrata presso l'ente (non un esito incerto). */
   copiaCartaceaRegistrata(tenantId: string, firId: string): Promise<boolean>
+  /** La scansione salvata in continuita' piu' recente non annullata del FIR (pila 14, P3a), o `null`. Mai il file. */
+  scansioneDifferita(
+    tenantId: string,
+    firId: string
+  ): Promise<{ id: string; stato: StatoCopiaDifferita } | null>
+  /**
+   * Carica all'ente la scansione salvata (stesso caso d'uso del clic dell'utente). Non lancia: l'esito porta un codice e
+   * un messaggio FISSI (mai il testo dell'errore: potrebbe contenere il file).
+   */
+  caricaScansioneDifferita(
+    tenantId: string,
+    scansioneId: string
+  ): Promise<EsitoCaricamentoScansione>
+  /** Annulla la scansione in attesa del FIR e ne cancella il file (FIR annullato). */
+  annullaScansioniDifferite(tenantId: string, firId: string): Promise<void>
   /** Annotazioni del registro ancora da trasmettere (o in invio) nate fino alla chiusura dell'ultimo periodo. */
   annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number>
   /** Fra quelle da trasmettere, le righe ferme in uno stato che chiede una persona (rifiutata, non trasmissibile, incerta). */
@@ -98,16 +118,31 @@ const firAnnullatoNonDovuta: ControlloLocale = async ({ tenantId, voce }, porte)
 
 /**
  * Controlli che valgono per ogni voce, anche a gesto, e non toccano l'ente. Tipi assenti = nessun controllo
- * (`NUMERO_DA_ANNULLARE` e `OPERAZIONE_SOSPESA` non si chiudono da soli).
+ * (`NUMERO_DA_ANNULLARE` non si chiude da solo ma scarta la scansione salvata; `OPERAZIONE_SOSPESA` non ha controlli).
  */
 export const CONTROLLI_LOCALI: Readonly<Partial<Record<RiallineamentoTipo, ControlloLocale>>> = {
   TRASMISSIONE_PERICOLOSO: firAnnullatoNonDovuta,
+  // FIR annullato in continuita': la voce di copia non nasce (nasce questa), ma la scansione salvata non serve piu':
+  // si annulla e il file si cancella. La voce resta a gesto (L7): nessuna chiusura.
+  NUMERO_DA_ANNULLARE: async ({ tenantId, voce }, porte) => {
+    await porte.annullaScansioniDifferite(tenantId, voce.oggettoId)
+    return null
+  },
   COPIA_CARTACEA: async (contesto, porte) => {
     const annullato = await firAnnullatoNonDovuta(contesto, porte)
-    if (annullato) return annullato
+    if (annullato) {
+      // Un FIR annullato non ha piu' una copia da caricare: la scansione salvata si scarta e il file si cancella.
+      await porte.annullaScansioniDifferite(contesto.tenantId, contesto.voce.oggettoId)
+      return annullato
+    }
     // «La lettura delle copie registrate la trova gia' fatta»: l'utente (o l'«Aggiorna») l'ha gia' caricata.
-    return (await porte.copiaCartaceaRegistrata(contesto.tenantId, contesto.voce.oggettoId))
-      ? { tipo: 'FATTA', prova: "Copia cartacea gia' registrata presso l'ente" }
+    if (await porte.copiaCartaceaRegistrata(contesto.tenantId, contesto.voce.oggettoId)) {
+      return { tipo: 'FATTA', prova: "Copia cartacea gia' registrata presso l'ente" }
+    }
+    // La scansione salvata in continuita' e' gia' stata caricata (anche con il clic, a interruttore spento).
+    const scansione = await porte.scansioneDifferita(contesto.tenantId, contesto.voce.oggettoId)
+    return scansione?.stato === 'CARICATA'
+      ? { tipo: 'FATTA', prova: "Scansione salvata in continuita' caricata presso l'ente" }
       : null
   },
 }
@@ -302,12 +337,63 @@ export class TrasmissioneRegistroEsecutore implements EsecutoreVoce {
   }
 }
 
+/**
+ * `COPIA_CARTACEA` (solo con `RENTRI_COPIA_DIFFERITA_AUTOMATICA=true`): la scansione del FIR cartaceo salvata in
+ * continuita' si carica all'ente. Nessuna scansione salvata = serve una persona (`IN_ERRORE` definitivo: la copia si
+ * carica dalla pagina RENTRI). Un errore del caricamento porta il codice e un messaggio fisso; i rifiuti sono
+ * definitivi, i guasti si ritentano. Non decide mai che la copia valga come trasmissione nei termini (L4, L6).
+ */
+export class CopiaCartaceaDifferitaEsecutore implements EsecutoreVoce {
+  readonly servizio = 'FORMULARI' as const
+
+  constructor(private readonly porte: PorteRiallineamento) {}
+
+  async esegui({ tenantId, voce }: ContestoEsecuzione): Promise<EsitoEsecuzione> {
+    const scansione = await this.porte.scansioneDifferita(tenantId, voce.oggettoId)
+    if (!scansione) {
+      return {
+        tipo: 'ERRORE',
+        codice: CODICE_RICHIEDE_INTERVENTO,
+        messaggio:
+          "Nessuna scansione salvata in continuita': caricare la copia cartacea dalla pagina «Copie cartacee» di RENTRI",
+        definitivo: true,
+      }
+    }
+    if (scansione.stato === 'IN_CORSO') {
+      return { tipo: 'RIMANDATA', motivo: 'Caricamento della scansione gia in corso' }
+    }
+    if (scansione.stato === 'CARICATA') {
+      return { tipo: 'FATTA', prova: "Scansione salvata in continuita' gia' caricata" }
+    }
+    const esito = await this.porte.caricaScansioneDifferita(tenantId, scansione.id)
+    if (esito.ok) {
+      return { tipo: 'FATTA', prova: "Scansione salvata in continuita' caricata presso l'ente" }
+    }
+    return {
+      tipo: 'ERRORE',
+      codice: esito.codice,
+      messaggio: esito.messaggio,
+      definitivo: esito.definitivo,
+    }
+  }
+}
+
 /** Gli esecutori automatici, per tipo. Un tipo assente e' a gesto: il job non lo esegue mai. */
 export type Esecutori = Readonly<Partial<Record<RiallineamentoTipo, EsecutoreVoce>>>
 
+/**
+ * `COPIA_CARTACEA` e' una proprieta' calcolata a ogni lettura (non enumerabile): l'interruttore si legge a ogni
+ * chiamata, come gli altri (`SDI_INVII_ATTIVI`), e con l'interruttore spento il tipo e' a gesto come prima.
+ */
 export function creaEsecutori(porte: PorteRiallineamento): Esecutori {
-  return {
+  const esecutori: Partial<Record<RiallineamentoTipo, EsecutoreVoce>> = {
     FIR_DIGITALE_DA_VERIFICARE: new VerificaFirDigitaleEsecutore(porte),
     TRASMISSIONE_REGISTRO: new TrasmissioneRegistroEsecutore(porte),
   }
+  const copia = new CopiaCartaceaDifferitaEsecutore(porte)
+  Object.defineProperty(esecutori, 'COPIA_CARTACEA', {
+    enumerable: false,
+    get: () => (copiaDifferitaAutomaticaAttiva() ? copia : undefined),
+  })
+  return esecutori
 }

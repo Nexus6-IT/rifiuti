@@ -118,7 +118,9 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // `application/conservazione/conservazione.schema.postgres.spec.ts`.
     // 121-122 dalla continuita' RENTRI (pila 8, K3): `rentri_continuita_periodi` e `rentri_riallineamenti`, provate per nome in
     // `application/rentri/continuita/continuita.schema.postgres.spec.ts`. `rentri_stato_ente_eventi` e' globale (senza tenant): fuori.
-    expect(righe.length).toBe(122)
+    // 123 dalle scansioni del FIR cartaceo salvate in continuita' (pila 14, P3a): `rentri_copie_cartacee_differite`,
+    // provata per nome in `application/rentri/continuita/copie-differite/copie-differite.postgres.spec.ts`.
+    expect(righe.length).toBe(123)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

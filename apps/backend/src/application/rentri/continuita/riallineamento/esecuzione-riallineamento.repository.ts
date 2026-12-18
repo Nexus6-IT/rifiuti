@@ -10,12 +10,16 @@ import { PrismaService } from '../../../../infrastructure/persistence/prisma.ser
 /** Dopo questi errori la voce resta `IN_ERRORE` e passa all'utente («Riprova», §5.3). */
 export const MAX_TENTATIVI_VOCE = 5
 
-/** Tipi di voce che il job guarda (le altre, `NUMERO_DA_ANNULLARE` e `OPERAZIONE_SOSPESA`, non le tocca mai). */
+/**
+ * Tipi di voce che il job guarda (`OPERAZIONE_SOSPESA` non la tocca mai). `NUMERO_DA_ANNULLARE` e' a gesto e non ha
+ * esecutore: il job ne applica solo il controllo locale, che scarta la scansione salvata del FIR annullato (P3a).
+ */
 export const TIPI_GESTITI_DAL_JOB: readonly RiallineamentoTipo[] = [
   'FIR_DIGITALE_DA_VERIFICARE',
   'TRASMISSIONE_PERICOLOSO',
   'TRASMISSIONE_REGISTRO',
   'COPIA_CARTACEA',
+  'NUMERO_DA_ANNULLARE',
 ]
 
 /** Tipi con un esecutore automatico: si leggono a parte, cosi' le voci a gesto (tante) non li nascondono. */
