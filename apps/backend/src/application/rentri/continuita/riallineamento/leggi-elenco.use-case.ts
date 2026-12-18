@@ -6,12 +6,25 @@ import {
 } from '../../../../domain/rentri/continuita/codici'
 import { ordinaVoci } from '../../../../domain/rentri/continuita/ordine-riallineamento'
 import type { PeriodoContinuita } from '../periodi-continuita.repository'
+import type { CopiaDifferitaMeta, StatoCopiaDifferita } from '../copie-differite/copia-differita'
+import { copiaDifferitaAutomaticaAttiva } from '../copie-differite/copie-differite-automatica-attiva'
+import { CopieDifferiteRepository } from '../copie-differite/copie-differite.repository'
 import { PeriodoContinuitaNonTrovatoError } from './riallineamento-errori'
 import {
   RiallineamentiRepository,
   VoceConRiferimento,
   VoceRiallineamentoRiga,
 } from './riallineamenti.repository'
+
+/** La scansione del FIR cartaceo salvata in continuita' (pila 14, P3a), senza file ne' dati dei soggetti. */
+export interface ScansioneSalvata {
+  id: string
+  nomeFile: string
+  salvataIl: Date
+  stato: StatoCopiaDifferita
+  /** Codice dell'ultimo tentativo fallito, se `IN_ERRORE`. */
+  erroreCodice: string | null
+}
 
 /** Una voce come la vede l'API. */
 export interface VoceElenco {
@@ -27,8 +40,13 @@ export interface VoceElenco {
   scadenza: string | null
   /** I termini sono SEMPRE indicativi (§7 L4): non derivano da una norma confermata. */
   scadenzaIndicativa: true
-  /** Come si lavora la voce: in automatico (K8b) o con un gesto dell'utente. */
+  /**
+   * Come si lavora la voce: in automatico (K8b) o con un gesto dell'utente. `COPIA_CARTACEA` e' automatica solo con
+   * `RENTRI_COPIA_DIFFERITA_AUTOMATICA` acceso E una scansione ancora da caricare.
+   */
   esecuzione: 'AUTOMATICA' | 'GESTO'
+  /** Solo per `COPIA_CARTACEA`: la scansione salvata in continuita' per quel FIR, se c'e' (`null` altrimenti). */
+  scansioneSalvata: ScansioneSalvata | null
   /** Motivo di una chiusura decisa da una persona («non dovuta»). */
   motivoChiusura: string | null
   tentativi: number
@@ -64,8 +82,30 @@ const A_GESTO: ReadonlySet<RiallineamentoTipo> = new Set<RiallineamentoTipo>([
 /** Tipi che l'elenco non sa generare (nessun dato persistente: i 409 del periodo non si registrano). */
 export const TIPI_NON_GENERATI: readonly RiallineamentoTipo[] = ['OPERAZIONE_SOSPESA']
 
-/** La voce come la vede l'API; `periodoId` e' il periodo che si sta guardando. */
-export function comeVoceElenco(v: VoceRiallineamentoRiga, periodoId: string): VoceElenco {
+function comeScansione(c: CopiaDifferitaMeta): ScansioneSalvata {
+  return {
+    id: c.id,
+    nomeFile: c.nomeFile,
+    salvataIl: c.salvataIl,
+    stato: c.stato,
+    erroreCodice: c.erroreCodice,
+  }
+}
+
+/**
+ * La voce come la vede l'API; `periodoId` e' il periodo che si sta guardando. `scansione` e' la scansione salvata del
+ * FIR della voce: le rotte che non la leggono passano `undefined` e la voce la mostra assente.
+ */
+export function comeVoceElenco(
+  v: VoceRiallineamentoRiga,
+  periodoId: string,
+  scansione?: CopiaDifferitaMeta | null
+): VoceElenco {
+  const copiaAutomatica =
+    v.tipo === 'COPIA_CARTACEA' &&
+    copiaDifferitaAutomaticaAttiva() &&
+    !!scansione &&
+    (scansione.stato === 'DA_CARICARE' || scansione.stato === 'IN_ERRORE')
   return {
     id: v.id,
     periodoId: v.periodoId,
@@ -76,7 +116,8 @@ export function comeVoceElenco(v: VoceRiallineamentoRiga, periodoId: string): Vo
     stato: v.stato,
     scadenza: v.scadenza ? v.scadenza.toISOString().slice(0, 10) : null,
     scadenzaIndicativa: true,
-    esecuzione: A_GESTO.has(v.tipo) ? 'GESTO' : 'AUTOMATICA',
+    esecuzione: A_GESTO.has(v.tipo) && !copiaAutomatica ? 'GESTO' : 'AUTOMATICA',
+    scansioneSalvata: v.tipo === 'COPIA_CARTACEA' && scansione ? comeScansione(scansione) : null,
     motivoChiusura: v.motivoChiusura,
     tentativi: v.tentativi,
     ultimoErroreCodice: v.ultimoErroreCodice,
@@ -92,7 +133,10 @@ export function comeVoceElenco(v: VoceRiallineamentoRiga, periodoId: string): Vo
  */
 @Injectable()
 export class LeggiElencoRiallineamentoUseCase {
-  constructor(private readonly repository: RiallineamentiRepository) {}
+  constructor(
+    private readonly repository: RiallineamentiRepository,
+    private readonly copieDifferite: CopieDifferiteRepository
+  ) {}
 
   async execute(tenantId: string, periodoId?: string): Promise<ElencoRiallineamento> {
     const periodo = periodoId
@@ -128,12 +172,19 @@ export class LeggiElencoRiallineamentoUseCase {
     const aperte = ordinate(righe.filter(r => !TERMINALI.includes(r.stato)))
     const chiuse = ordinate(righe.filter(r => TERMINALI.includes(r.stato)))
 
+    // Le scansioni salvate dei FIR con una voce di copia cartacea: una lettura sola per l'elenco.
+    const scansioni = await this.copieDifferite.perFir(
+      tenantId,
+      righe.filter(r => r.tipo === 'COPIA_CARTACEA').map(r => r.oggettoId)
+    )
     return {
       periodo,
       terminiIndicativi: true,
       tipiNonGenerati: [...TIPI_NON_GENERATI],
       conteggi,
-      voci: [...aperte, ...chiuse].map(r => comeVoceElenco(r, periodo.id)),
+      voci: [...aperte, ...chiuse].map(r =>
+        comeVoceElenco(r, periodo.id, scansioni.get(r.oggettoId) ?? null)
+      ),
     }
   }
 }

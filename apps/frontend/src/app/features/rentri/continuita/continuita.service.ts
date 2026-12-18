@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs'
 import { environment } from '../../../../environments/environment'
+import type { DatiCopiaCartacea } from '../rentri-copie-cartacee.service'
 
 export type ServizioRentri =
   | 'FORMULARI'
@@ -80,6 +81,36 @@ export type StatoVoce =
   | 'NON_DOVUTA'
   | 'FATTA_ALTROVE'
 
+export type StatoScansione = 'DA_CARICARE' | 'CARICATA' | 'IN_ERRORE' | 'ANNULLATA'
+
+/** La scansione del FIR cartaceo salvata in continuita' come la mostra la voce di riallineamento (mai il file). */
+export interface ScansioneSalvata {
+  id: string
+  nomeFile: string
+  salvataIl: string
+  stato: StatoScansione
+  erroreCodice: string | null
+}
+
+/** Una scansione salvata in continuita' (`GET /rentri/copie-cartacee/differite`): metadati, mai il file. */
+export interface ScansioneDifferita {
+  id: string
+  firId: string
+  numeroFir: string
+  nomeFile: string
+  mime: string
+  dimensioneByte: number
+  stato: StatoScansione
+  erroreCodice: string | null
+  salvataIl: string
+  caricataIl: string | null
+}
+
+/** La scansione e' ancora in attesa di essere caricata all'ente. */
+export function scansioneInAttesa(s: { stato: StatoScansione } | null | undefined): boolean {
+  return s?.stato === 'DA_CARICARE' || s?.stato === 'IN_ERRORE'
+}
+
 export interface VoceRiallineamento {
   id: string
   periodoId: string
@@ -91,6 +122,8 @@ export interface VoceRiallineamento {
   scadenza: string | null
   scadenzaIndicativa: true
   esecuzione: 'AUTOMATICA' | 'GESTO'
+  /** Solo per `COPIA_CARTACEA`: la scansione salvata in continuita' per quel FIR (assente o `null` se non c'e'). */
+  scansioneSalvata?: ScansioneSalvata | null
   motivoChiusura: string | null
   tentativi: number
   ultimoErroreCodice: string | null
@@ -229,6 +262,42 @@ export class ContinuitaService {
     return this.http.post<VoceRiallineamento>(`${this.API}/riallineamento/${id}/non-dovuta`, {
       motivo,
     })
+  }
+
+  private readonly API_COPIE = `${environment.apiUrl}/rentri/copie-cartacee/differite`
+
+  /** Le scansioni salvate in continuita' (dati locali, nessuna chiamata all'ente). */
+  scansioniSalvate(): Observable<ScansioneDifferita[]> {
+    return this.http.get<ScansioneDifferita[]>(this.API_COPIE)
+  }
+
+  /**
+   * «Salva la scansione» in continuita': stesso multipart del caricamento (file `copia` + campo `dati`). Nessuna
+   * chiamata all'ente: la scansione si carica al ritorno del servizio.
+   */
+  salvaScansione(
+    file: File,
+    dati: DatiCopiaCartacea
+  ): Observable<{ scansione: ScansioneDifferita }> {
+    const corpo = new FormData()
+    corpo.append('dati', JSON.stringify(dati))
+    corpo.append('copia', file, file.name)
+    return this.http.post<{ scansione: ScansioneDifferita }>(this.API_COPIE, corpo)
+  }
+
+  /** «Carica la scansione salvata» all'ente: solo a continuita' chiusa. */
+  caricaScansione(
+    id: string
+  ): Observable<{ scansione: ScansioneDifferita | null; giaPresente: boolean }> {
+    return this.http.post<{ scansione: ScansioneDifferita | null; giaPresente: boolean }>(
+      `${this.API_COPIE}/${id}/carica`,
+      {}
+    )
+  }
+
+  /** «Elimina» la scansione salvata: il file si cancella. */
+  eliminaScansione(id: string): Observable<{ eliminata: true }> {
+    return this.http.delete<{ eliminata: true }>(`${this.API_COPIE}/${id}`)
   }
 
   private corpo(motivo?: string): { motivo?: string } {

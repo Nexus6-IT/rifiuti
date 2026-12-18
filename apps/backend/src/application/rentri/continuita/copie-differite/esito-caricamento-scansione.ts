@@ -1,0 +1,32 @@
+import { DomainException } from '../../../../domain/shared/domain-exception'
+import { codiceErroreCopiaDifferita } from './carica-copia-differita.use-case'
+
+/** Esito del caricamento di una scansione salvata come lo vede l'esecutore del riallineamento. */
+export type EsitoCaricamentoScansione =
+  | { ok: true }
+  | { ok: false; codice: string; messaggio: string; definitivo: boolean }
+
+/** Esiti che l'ente puo' ancora chiarire da solo: si riprova (il caricamento e' per impronta, quindi sicuro). */
+const CODICI_RIPROVABILI: ReadonlySet<string> = new Set([
+  'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+  'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
+])
+
+/**
+ * Traduce un errore del caricamento in un esito per la voce. Il messaggio e' SEMPRE fisso: mai il testo dell'errore,
+ * che per un guasto di rete puo' portare con se' la richiesta (e quindi il file) e per un rifiuto dell'ente i dati
+ * dei soggetti. Rifiuti di dominio e dell'ente = definitivi (serve una persona); guasti di rete, 5xx, 423, 429 e
+ * imprevisti = si riprova.
+ */
+export function traduciErroreScansione(errore: unknown): EsitoCaricamentoScansione {
+  const codice = codiceErroreCopiaDifferita(errore)
+  const definitivo = errore instanceof DomainException && !CODICI_RIPROVABILI.has(codice)
+  return {
+    ok: false,
+    codice,
+    definitivo,
+    messaggio: definitivo
+      ? `Caricamento della scansione salvata non riuscito (${codice}): verificare la copia dalla pagina «Copie cartacee» di RENTRI`
+      : `Caricamento della scansione salvata non concluso (${codice}): si riprova`,
+  }
+}

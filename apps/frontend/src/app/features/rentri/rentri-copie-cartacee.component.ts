@@ -10,6 +10,13 @@ import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { RentriCopieDaGestireComponent } from './rentri-copie-da-gestire.component'
 import {
+  ContinuitaService,
+  ScansioneDifferita,
+  inContinuita,
+  messaggioErroreContinuita,
+  scansioneInAttesa,
+} from './continuita/continuita.service'
+import {
   CopiaCartacea,
   DatiCopiaCartacea,
   RentriCopieCartaceeService,
@@ -111,7 +118,16 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
 
       <ng-container *ngIf="isAutorizzato() && scheda() === 'cartacee'">
         <section class="surface-card mb-4" data-testid="copie-cartacee-carica">
-          <h2 class="cc-titolo">Carica la copia cartacea</h2>
+          <h2 class="cc-titolo" data-testid="copie-cartacee-titolo-modulo">
+            {{ continuitaAttiva() ? 'Salva la scansione' : 'Carica la copia cartacea' }}
+          </h2>
+          @if (continuitaAttiva()) {
+            <p class="text-secondary" data-testid="copie-cartacee-nota-continuita">
+              Il RENTRI è in continuità: salva la scansione, la carichi all'ente quando il servizio
+              torna disponibile. Nessuna chiamata all'ente adesso; il file resta in WasteFlow solo
+              fino al caricamento o all'eliminazione.
+            </p>
+          }
           <p class="text-secondary">
             La carica il trasportatore. File PDF, JPG o PNG, al massimo 5 MB: il tipo si controlla
             sul contenuto del file, non sul nome.
@@ -256,8 +272,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
             <div>
               <p-button
                 type="submit"
-                label="Carica la copia"
-                icon="pi pi-upload"
+                [label]="continuitaAttiva() ? 'Salva la scansione' : 'Carica la copia'"
+                [icon]="continuitaAttiva() ? 'pi pi-save' : 'pi pi-upload'"
                 [loading]="invioInCorso()"
                 [disabled]="!puoInviare()"
                 data-testid="copie-cartacee-invia"
@@ -265,6 +281,74 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
             </div>
           </form>
         </section>
+
+        @if (scansioniVisibili().length > 0) {
+          <section class="surface-card mb-4" data-testid="copie-cartacee-salvate">
+            <h2 class="cc-titolo">Scansioni salvate in continuità</h2>
+            <p class="text-secondary">
+              Salvate mentre l'ente non era disponibile. Si caricano all'ente a continuità chiusa
+              (anche dalla voce di riallineamento); «Elimina» cancella il file.
+            </p>
+            <p-table [value]="scansioniVisibili()" dataKey="id">
+              <ng-template pTemplate="header">
+                <tr>
+                  <th>Numero FIR</th>
+                  <th>File</th>
+                  <th>Salvata il</th>
+                  <th>Stato</th>
+                  <th><span class="sr-only">Azioni</span></th>
+                </tr>
+              </ng-template>
+              <ng-template pTemplate="body" let-s>
+                <tr [attr.data-testid]="'scansione-salvata-' + s.id">
+                  <td>
+                    <a [routerLink]="['/fir', s.firId]">{{ s.numeroFir }}</a>
+                  </td>
+                  <td>{{ s.nomeFile }}</td>
+                  <td>{{ s.salvataIl | date: 'dd/MM/yyyy HH:mm' }}</td>
+                  <td>
+                    <p-tag
+                      [value]="nomeStatoScansione(s)"
+                      [severity]="
+                        s.stato === 'IN_ERRORE'
+                          ? 'danger'
+                          : s.stato === 'CARICATA'
+                            ? 'success'
+                            : 'warning'
+                      "
+                      [attr.data-testid]="'scansione-stato-' + s.id"
+                    ></p-tag>
+                  </td>
+                  <td class="cc-azioni">
+                    @if (inAttesa(s)) {
+                      <p-button
+                        label="Carica all'ente"
+                        icon="pi pi-upload"
+                        [text]="true"
+                        size="small"
+                        [disabled]="continuitaAttiva()"
+                        [loading]="inCorso() === 'carica-scansione-' + s.id"
+                        (onClick)="caricaScansione(s)"
+                        [attr.data-testid]="'scansione-carica-' + s.id"
+                        [attr.aria-label]="'Carica all’ente la scansione del FIR ' + s.numeroFir"
+                      ></p-button>
+                      <p-button
+                        label="Elimina"
+                        icon="pi pi-trash"
+                        [text]="true"
+                        severity="danger"
+                        size="small"
+                        (onClick)="chiediEliminazione(s)"
+                        [attr.data-testid]="'scansione-elimina-' + s.id"
+                        [attr.aria-label]="'Elimina la scansione salvata del FIR ' + s.numeroFir"
+                      ></p-button>
+                    }
+                  </td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </section>
+        }
 
         <section class="surface-card" data-testid="copie-cartacee-elenco">
           <div class="cc-intestazione">
@@ -274,6 +358,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
               icon="pi pi-refresh"
               [outlined]="true"
               [loading]="controlloInCorso()"
+              [disabled]="continuitaAttiva()"
               (onClick)="controlla()"
               data-testid="copie-cartacee-controlla"
             ></p-button>
@@ -388,6 +473,30 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
       </ng-container>
 
       <p-dialog
+        header="Eliminare la scansione salvata?"
+        [(visible)]="dialogEliminazione"
+        [modal]="true"
+        [style]="{ width: '28rem' }"
+        data-testid="copie-cartacee-dialog-elimina"
+      >
+        <p>
+          Elimini la scansione salvata del FIR <strong>{{ daEliminare()?.numeroFir }}</strong
+          >: il file viene cancellato da WasteFlow e dovrai caricarlo di nuovo.
+        </p>
+        <ng-template pTemplate="footer">
+          <p-button label="Annulla" [text]="true" (onClick)="dialogEliminazione = false"></p-button>
+          <p-button
+            label="Elimina la scansione"
+            icon="pi pi-trash"
+            severity="danger"
+            [loading]="inCorso() === 'elimina-scansione'"
+            (onClick)="elimina()"
+            data-testid="copie-cartacee-elimina-conferma"
+          ></p-button>
+        </ng-template>
+      </p-dialog>
+
+      <p-dialog
         header="Annullare la conferma?"
         [(visible)]="dialogRespingimento"
         [modal]="true"
@@ -466,6 +575,7 @@ export class RentriCopieCartaceeComponent implements OnInit {
   private readonly toast = inject(ToastService)
   private readonly fb = inject(FormBuilder)
   private readonly route = inject(ActivatedRoute)
+  private readonly continuita = inject(ContinuitaService)
 
   /** `?scheda=da-gestire` arriva dalla notifica delle copie da gestire. */
   readonly scheda = signal<'cartacee' | 'da-gestire'>(
@@ -483,6 +593,16 @@ export class RentriCopieCartaceeComponent implements OnInit {
   readonly inCorso = signal<string | null>(null)
   readonly daRespingere = signal<CopiaCartacea | null>(null)
   dialogRespingimento = false
+
+  /** Il RENTRI e' in continuita': il modulo salva la scansione invece di caricarla (nessuna chiamata all'ente). */
+  readonly continuitaAttiva = signal(false)
+  readonly scansioni = signal<ScansioneDifferita[]>([])
+  readonly daEliminare = signal<ScansioneDifferita | null>(null)
+  dialogEliminazione = false
+  /** Le scansioni in attesa e quelle caricate: le annullate non si mostrano. Tollera risposte malformate. */
+  readonly scansioniVisibili = computed(() =>
+    (Array.isArray(this.scansioni()) ? this.scansioni() : []).filter(s => s?.stato !== 'ANNULLATA')
+  )
 
   private file: File | null = null
   private readonly fileScelto = signal(false)
@@ -511,7 +631,42 @@ export class RentriCopieCartaceeComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    if (this.isAutorizzato()) this.load()
+    if (!this.isAutorizzato()) return
+    this.load()
+    this.caricaContinuita()
+    this.caricaScansioni()
+  }
+
+  /** Lo stato della continuita' decide cosa fa il modulo; se non si legge, resta il caricamento di sempre. */
+  private caricaContinuita(): void {
+    this.continuita.continuita().subscribe({
+      next: stato => this.continuitaAttiva.set(inContinuita(stato)),
+      error: () => this.continuitaAttiva.set(false),
+    })
+  }
+
+  caricaScansioni(): void {
+    this.continuita.scansioniSalvate().subscribe({
+      next: s => this.scansioni.set(Array.isArray(s) ? s : []),
+      error: () => this.scansioni.set([]),
+    })
+  }
+
+  inAttesa(s: ScansioneDifferita): boolean {
+    return scansioneInAttesa(s)
+  }
+
+  nomeStatoScansione(s: ScansioneDifferita): string {
+    switch (s.stato) {
+      case 'DA_CARICARE':
+        return 'Da caricare'
+      case 'IN_ERRORE':
+        return 'Ultimo tentativo non riuscito'
+      case 'CARICATA':
+        return 'Caricata'
+      default:
+        return 'Eliminata'
+    }
   }
 
   private nuovoSoggetto() {
@@ -580,6 +735,10 @@ export class RentriCopieCartaceeComponent implements OnInit {
     }
     this.erroreInvio.set(null)
     this.invioInCorso.set(true)
+    if (this.continuitaAttiva()) {
+      this.salva(this.file, dati)
+      return
+    }
     this.service.carica(this.file, dati).subscribe({
       next: esito => {
         this.invioInCorso.set(false)
@@ -599,6 +758,76 @@ export class RentriCopieCartaceeComponent implements OnInit {
       error: err => {
         this.invioInCorso.set(false)
         this.erroreInvio.set(this.messaggio(err, 'Impossibile caricare la copia cartacea'))
+      },
+    })
+  }
+
+  /** In continuita' la scansione si salva in locale: l'ente non si chiama. */
+  private salva(file: File, dati: DatiCopiaCartacea): void {
+    this.continuita.salvaScansione(file, dati).subscribe({
+      next: () => {
+        this.invioInCorso.set(false)
+        this.toast.success(
+          "La scansione è salvata: la carichi all'ente quando il servizio torna disponibile.",
+          'Scansione salvata'
+        )
+        this.file = null
+        this.fileScelto.set(false)
+        this.form.reset()
+        this.trasportatori.clear()
+        this.trasportatori.push(this.nuovoSoggetto())
+        this.caricaScansioni()
+      },
+      error: err => {
+        this.invioInCorso.set(false)
+        this.erroreInvio.set(messaggioErroreContinuita(err, 'Impossibile salvare la scansione'))
+      },
+    })
+  }
+
+  caricaScansione(s: ScansioneDifferita): void {
+    this.inCorso.set(`carica-scansione-${s.id}`)
+    this.continuita.caricaScansione(s.id).subscribe({
+      next: esito => {
+        this.inCorso.set(null)
+        this.toast.success(
+          esito.giaPresente
+            ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
+            : "La scansione è stata caricata presso l'ente.",
+          'Scansione caricata'
+        )
+        this.caricaScansioni()
+        this.load()
+      },
+      error: err => {
+        this.inCorso.set(null)
+        this.toast.error(messaggioErroreContinuita(err, 'Impossibile caricare la scansione'))
+        this.caricaScansioni()
+      },
+    })
+  }
+
+  chiediEliminazione(s: ScansioneDifferita): void {
+    this.daEliminare.set(s)
+    this.dialogEliminazione = true
+  }
+
+  elimina(): void {
+    const s = this.daEliminare()
+    if (!s) return
+    this.inCorso.set('elimina-scansione')
+    this.continuita.eliminaScansione(s.id).subscribe({
+      next: () => {
+        this.inCorso.set(null)
+        this.dialogEliminazione = false
+        this.daEliminare.set(null)
+        this.toast.success('La scansione è stata eliminata.', 'Scansione eliminata')
+        this.caricaScansioni()
+      },
+      error: err => {
+        this.inCorso.set(null)
+        this.toast.error(messaggioErroreContinuita(err, 'Impossibile eliminare la scansione'))
+        this.caricaScansioni()
       },
     })
   }

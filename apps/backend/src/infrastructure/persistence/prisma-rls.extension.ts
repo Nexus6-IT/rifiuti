@@ -121,6 +121,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   // Continuita' RENTRI (K3): periodi e voci di riallineamento, dato dell'azienda. `RentriStatoEnteEvento` e' globale: NON qui.
   'RentriContinuitaPeriodo',
   'RentriRiallineamento',
+  // Scansioni del FIR cartaceo salvate in continuita' (pila 14, P3a): dato dell'azienda.
+  'RentriCopiaCartaceaDifferita',
   // Abbinamenti carico-scarico (4.6): dato dell'azienda.
   'AbbinamentoCaricoScarico',
   // Tabelle di fatturazione (Fase 4 pezzo 1): dato dell'azienda.

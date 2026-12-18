@@ -30,6 +30,10 @@ import { RiallineamentiRepository } from './riallineamento/riallineamenti.reposi
 import { EsecuzioneRiallineamentoRepository } from './riallineamento/esecuzione-riallineamento.repository'
 import { EseguiVoceUseCase } from './riallineamento/esegui-voce.use-case'
 import { PorteRiallineamentoRentri } from './riallineamento/porte-riallineamento'
+import { AnnullaCopiaDifferitaUseCase } from './copie-differite/annulla-copia-differita.use-case'
+import { CaricaCopiaDifferitaUseCase } from './copie-differite/carica-copia-differita.use-case'
+import { CopieDifferiteRepository } from './copie-differite/copie-differite.repository'
+import { SalvaCopiaDifferitaUseCase } from './copie-differite/salva-copia-differita.use-case'
 import { RentriRiallineamentoJob } from '../../../infrastructure/jobs/rentri-riallineamento.job'
 
 /**
@@ -62,6 +66,10 @@ describe('ContinuitaRentriModule (DI wiring)', () => {
       PorteRiallineamentoRentri,
       EseguiVoceUseCase,
       RentriRiallineamentoJob,
+      CopieDifferiteRepository,
+      SalvaCopiaDifferitaUseCase,
+      CaricaCopiaDifferitaUseCase,
+      AnnullaCopiaDifferitaUseCase,
     ]) {
       expect(moduleRef.get(token, { strict: false })).toBeDefined()
     }

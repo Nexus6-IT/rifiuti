@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
-import { DEV_LOGIN_SUPERADMIN_EMAIL, hasRoleCredentials } from '../../utils/env'
+import { DEV_LOGIN_SUPERADMIN_EMAIL, getApiUrl, hasRoleCredentials } from '../../utils/env'
 import { devLoginTokens } from '../../utils/api-client'
-import { chiama, chiamaBinario } from '../../utils/legami-api'
+import { chiama, chiamaBinario, giornoItaliano } from '../../utils/legami-api'
 import { testoPdf } from '../../utils/pdf'
 import { CER_PERICOLOSO } from '../../utils/rentri-dati'
 import { impostaGuastoFake, togliGuastoFake } from '../../utils/rentri-fake'
@@ -266,6 +266,165 @@ test.describe("RENTRI — continuità con l'ente non disponibile", () => {
     const ancora = await chiama('POST', `/rentri/sync/fir/${firId}`, token, {})
     expect(ancora.stato).toBe(409)
     expect(JSON.stringify(ancora.corpo)).toContain('RENTRI_FIR_CARTACEO_CONTINUITA')
+  })
+
+  test('scansione del FIR cartaceo salvata in continuità e caricata al ritorno: voce FATTA, file cancellato', async ({
+    page,
+    context,
+    request,
+  }) => {
+    test.setTimeout(240_000)
+    await loginAndSaveState(page, context, 'admin')
+    token = await tokenDi(page)
+    await attendiTuttiOperativi(token)
+
+    // --- 1. Ente giu' e continuita' accesa (via API: il banner e' coperto dal test sopra).
+    await impostaGuastoFake(request, { servizio: 'formulari', stato: 503 })
+    await attendiStatoServizio(token, 'FORMULARI', 'NON_DISPONIBILE')
+    const acceso = await chiama('POST', '/rentri/continuita/attiva', token, {
+      motivo: 'E2E: salvataggio della scansione in continuità',
+    })
+    expect(
+      acceso.stato,
+      `POST /rentri/continuita/attiva: ${JSON.stringify(acceso.corpo)}`
+    ).toBeLessThan(300)
+
+    // --- 2. FIR cartaceo di continuita' con l'azienda come trasportatore: prende il numero dalla scorta.
+    anagrafiche = anagrafiche ?? (await creaAnagrafiche(token, anagraficheCreate))
+    const bozza = await chiama<{ id: string }>('POST', '/fir', token, {
+      produttoreId: anagrafiche.produttore.id,
+      trasportatoreId: await idTrasportatoreAzienda(token),
+      destinatarioId: anagrafiche.destinatario.id,
+      rifiuto: { cerCode: CER_PERICOLOSO, quantita: 100, unitaMisura: 'kg', statoFisico: 'Solido' },
+      provenienza: 'SPECIALE',
+      tipoTrattaPrincipale: 'TERRESTRE',
+    })
+    expect(bozza.stato, `POST /fir: ${JSON.stringify(bozza.corpo)}`).toBe(201)
+    const firId = bozza.corpo.id
+    registra('fir', firId)
+    const emesso = await chiama('POST', `/fir/${firId}/emetti`, token, {})
+    expect(emesso.stato, `POST /fir/:id/emetti: ${JSON.stringify(emesso.corpo)}`).toBeLessThan(300)
+    const letto = await chiama<{ numeroVidimatoConsumato?: string | null }>(
+      'GET',
+      `/fir/${firId}`,
+      token
+    )
+    const numeroVidimato = letto.corpo.numeroVidimatoConsumato
+    expect(numeroVidimato, 'numero vidimato consumato dalla scorta').toBeTruthy()
+
+    // --- 3. La pagina delle copie cartacee propone di SALVARE (nessuna chiamata all'ente).
+    await page.goto('/rentri/copie-cartacee')
+    await expect(page.getByTestId('copie-cartacee-titolo-modulo')).toContainText(
+      'Salva la scansione'
+    )
+    await expect(page.getByTestId('copie-cartacee-nota-continuita')).toContainText('la carichi all')
+
+    // --- 4. Salvataggio: multipart come il caricamento, il FIR si ricava dal numero.
+    const dati = {
+      numeroFir: numeroVidimato,
+      dataEmissione: `${giornoItaliano(0)}T00:00:00.000Z`,
+      produttore: { codiceFiscale: '01234567897', denominazione: 'Produttore di prova SRL' },
+      trasportatori: [
+        { codiceFiscale: PARTITA_IVA_AZIENDA, denominazione: 'Trasportatore di prova' },
+      ],
+    }
+    const pdf = Buffer.from(
+      '%PDF-1.4\n%scansione di prova\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n',
+      'latin1'
+    )
+    const salva = async (): Promise<{ stato: number; corpo: any }> => {
+      const corpo = new FormData()
+      corpo.append('dati', JSON.stringify(dati))
+      corpo.append('copia', new Blob([pdf], { type: 'application/pdf' }), 'scansione.pdf')
+      const r = await fetch(`${getApiUrl()}/rentri/copie-cartacee/differite`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: corpo,
+      })
+      return { stato: r.status, corpo: await r.json().catch(() => null) }
+    }
+    const salvata = await salva()
+    expect(salvata.stato, `POST differite: ${JSON.stringify(salvata.corpo)}`).toBe(201)
+    expect(salvata.corpo.scansione).toMatchObject({ firId, stato: 'DA_CARICARE' })
+    const scansioneId: string = salvata.corpo.scansione.id
+    // Una seconda scansione per lo stesso FIR e' respinta; caricare all'ente in continuita' e' bloccato.
+    const seconda = await salva()
+    expect(seconda.stato).toBe(409)
+    expect(JSON.stringify(seconda.corpo)).toContain('COPIA_DIFFERITA_GIA_SALVATA')
+    const bloccata = await chiama(
+      'POST',
+      `/rentri/copie-cartacee/differite/${scansioneId}/carica`,
+      token,
+      {}
+    )
+    expect(bloccata.stato).toBe(409)
+    expect(JSON.stringify(bloccata.corpo)).toContain('RENTRI_IN_CONTINUITA')
+
+    // --- 5. L'ente torna su, la continuita' si chiude: nasce la voce COPIA_CARTACEA con la scansione salvata.
+    await togliGuastoFake(request)
+    await attendiStatoServizio(token, 'FORMULARI', 'OPERATIVO')
+    const chiusa = await chiama('POST', '/rentri/continuita/disattiva', token, {
+      motivo: 'E2E: ente tornato',
+    })
+    expect(
+      chiusa.stato,
+      `POST /rentri/continuita/disattiva: ${JSON.stringify(chiusa.corpo)}`
+    ).toBeLessThan(300)
+    type VoceConScansione = {
+      tipo: string
+      stato: string
+      esecuzione: string
+      scansioneSalvata?: { id: string; stato: string } | null
+    }
+    let voce: VoceConScansione | undefined
+    await expect
+      .poll(
+        async () => {
+          const elenco = (await leggiElenco(token)) as unknown as {
+            voci: Array<VoceConScansione & { oggettoId: string }>
+          }
+          voce = elenco.voci.find(v => v.oggettoId === firId && v.tipo === 'COPIA_CARTACEA')
+          return voce?.scansioneSalvata?.id
+        },
+        { timeout: 30_000 }
+      )
+      .toBe(scansioneId)
+    // Con il caricamento automatico spento (RENTRI_COPIA_DIFFERITA_AUTOMATICA assente) la voce resta a gesto.
+    expect(voce).toMatchObject({
+      stato: 'DA_FARE',
+      esecuzione: 'GESTO',
+      scansioneSalvata: { stato: 'DA_CARICARE' },
+    })
+
+    // --- 6. «Carica la scansione salvata» dalla voce: la manda alla fake, la voce si chiude FATTA.
+    await page.goto(`/rentri/continuita?fir=${firId}#riallineamento`)
+    const riga = page.getByTestId('ria-voce').filter({ hasText: 'Scansione salvata' })
+    await expect(riga).toBeVisible()
+    await riga.getByTestId('ria-carica-scansione').click()
+    await expect
+      .poll(
+        async () =>
+          (
+            (await leggiElenco(token)).voci.find(
+              v => v.oggettoId === firId && v.tipo === 'COPIA_CARTACEA'
+            ) ?? {}
+          ).stato,
+        { timeout: 30_000 }
+      )
+      .toBe('FATTA')
+    const dopo = await chiama<Array<{ id: string; stato: string }>>(
+      'GET',
+      '/rentri/copie-cartacee/differite',
+      token
+    )
+    expect(dopo.corpo.find(x => x.id === scansioneId)?.stato).toBe('CARICATA')
+    // La copia e' ora fra quelle registrate presso l'ente.
+    const copie = await chiama<Array<{ firId: string | null; verso: string }>>(
+      'GET',
+      '/rentri/copie-cartacee',
+      token
+    )
+    expect(copie.corpo.some(c => c.firId === firId && c.verso === 'CARICATA')).toBe(true)
   })
 
   test('ente lento: banner giallo, nessuna proposta di continuità', async ({

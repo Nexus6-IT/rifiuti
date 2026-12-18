@@ -19,6 +19,10 @@ describe('RentriCopieCartaceeController', () => {
   const conferma = { execute: jest.fn() }
   const scarica = { execute: jest.fn() }
   const copie = { elenca: jest.fn() }
+  const salvaDiff = { execute: jest.fn() }
+  const caricaDiff = { execute: jest.fn() }
+  const annullaDiff = { execute: jest.fn() }
+  const repoDiff = { elenca: jest.fn(), leggi: jest.fn() }
   const logger = { setContext: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() }
   let controller: RentriCopieCartaceeController
 
@@ -70,7 +74,11 @@ describe('RentriCopieCartaceeController', () => {
       scarica as any,
       copie as any,
       logger as any,
-      ruolo as any
+      ruolo as any,
+      salvaDiff as any,
+      caricaDiff as any,
+      annullaDiff as any,
+      repoDiff as any
     )
   })
 
@@ -270,5 +278,157 @@ describe('RentriCopieCartaceeController', () => {
     const e: any = await controller.aggiorna('B', REQ).catch(x => x)
     expect(e).toBeInstanceOf(BadRequestException)
     expect(e.message).toBe('Dati non validi')
+  })
+  describe('scansioni salvate in continuita (pila 14, P3a)', () => {
+    const FIR_ID = '22222222-2222-4222-8222-222222222222'
+    const datiDiff = JSON.stringify({ ...JSON.parse(dati), firId: FIR_ID })
+    const salvata = (over: Record<string, unknown> = {}) => ({
+      id: ID,
+      firId: FIR_ID,
+      periodoId: 'p1',
+      numeroFir: 'BCDFG000001BC',
+      nomeFile: 'scansione.pdf',
+      mime: 'application/pdf',
+      dimensioneByte: PDF.length,
+      stato: 'DA_CARICARE',
+      copiaId: null,
+      erroreCodice: null,
+      salvataIl: new Date('2026-12-10'),
+      caricataIl: null,
+      ...over,
+    })
+
+    it('POST salva: passa file e dati (con firId) al caso d uso e risponde con la vista senza file', async () => {
+      salvaDiff.execute.mockResolvedValue(salvata())
+      const r = await controller.salvaScansione('B', REQ, datiDiff, file() as any)
+      expect(ruolo.ruoloEffettivo).toHaveBeenCalled()
+      const cmd = salvaDiff.execute.mock.calls[0][0]
+      expect(cmd).toMatchObject({
+        tenantId: 'B',
+        userId: 'u1',
+        firId: FIR_ID,
+        numeroFir: 'BCDFG000001BC',
+        file: { nomeFile: 'scansione.pdf', mimeDichiarato: 'application/pdf' },
+      })
+      expect(cmd.file.contenuto.equals(PDF)).toBe(true)
+      expect(r.scansione).toMatchObject({ id: ID, firId: FIR_ID, stato: 'DA_CARICARE' })
+      expect(r.scansione).not.toHaveProperty('file')
+      expect(r.scansione).not.toHaveProperty('dati')
+      expect(r.scansione).not.toHaveProperty('sha256')
+      expect(r.scansione).not.toHaveProperty('periodoId')
+    })
+
+    it('POST salva senza firId: il FIR lo ricava il caso d uso dal numero', async () => {
+      salvaDiff.execute.mockResolvedValue(salvata())
+      await controller.salvaScansione('B', REQ, dati, file() as any)
+      expect(salvaDiff.execute.mock.calls[0][0].firId).toBeUndefined()
+    })
+
+    it('POST salva senza file o con dati non validi: 400, nessuna chiamata', async () => {
+      await expect(controller.salvaScansione('B', REQ, datiDiff, undefined)).rejects.toBeInstanceOf(
+        BadRequestException
+      )
+      await expect(
+        controller.salvaScansione(
+          'B',
+          REQ,
+          JSON.stringify({ ...JSON.parse(dati), firId: 'x' }),
+          file() as any
+        )
+      ).rejects.toBeInstanceOf(BadRequestException)
+      await expect(
+        controller.salvaScansione('B', REQ, 'non json', file() as any)
+      ).rejects.toBeInstanceOf(BadRequestException)
+      expect(salvaDiff.execute).not.toHaveBeenCalled()
+    })
+
+    it('POST salva: 409 col codice per continuita non attiva, FIR non idoneo e doppione', async () => {
+      for (const regola of [
+        'CONTINUITA_NON_ATTIVA',
+        'COPIA_DIFFERITA_FIR_NON_IDONEO',
+        'COPIA_DIFFERITA_GIA_SALVATA',
+      ]) {
+        salvaDiff.execute.mockRejectedValueOnce(
+          DomainException.businessRuleViolation(regola, 'messaggio per l utente')
+        )
+        const errore = await controller
+          .salvaScansione('B', REQ, datiDiff, file() as any)
+          .catch(e => e)
+        expect(errore).toBeInstanceOf(ConflictException)
+        expect(errore.getResponse()).toMatchObject({ codice: regola })
+      }
+    })
+
+    it('il file non finisce nei log, nemmeno quando il caso d uso fallisce', async () => {
+      salvaDiff.execute.mockRejectedValue(new Error('boom con JVBERi0x'))
+      await controller.salvaScansione('B', REQ, datiDiff, file() as any).catch(() => undefined)
+      const testo = JSON.stringify([
+        logger.debug.mock.calls,
+        logger.warn.mock.calls,
+        logger.error.mock.calls.map(c => c[2]),
+      ])
+      expect(testo).not.toContain('scansione.pdf')
+      expect(testo).not.toContain('12345678903')
+      expect(testo).not.toContain('%PDF')
+    })
+
+    it('GET differite: metadati senza file, con filtro per stato; stato non valido = 400', async () => {
+      repoDiff.elenca.mockResolvedValue([salvata()])
+      const r = await controller.elencoDifferite('B', 'DA_CARICARE')
+      expect(repoDiff.elenca).toHaveBeenCalledWith('B', { stati: ['DA_CARICARE'] })
+      expect(r).toHaveLength(1)
+      expect(r[0]).not.toHaveProperty('file')
+      await expect(controller.elencoDifferite('B', 'BOH')).rejects.toBeInstanceOf(
+        BadRequestException
+      )
+    })
+
+    it('POST carica: ruolo effettivo, caso d uso, vista aggiornata; errori di dominio 409, mancante 404', async () => {
+      caricaDiff.execute.mockResolvedValue({ copiaId: 'c9', giaPresente: false })
+      repoDiff.leggi.mockResolvedValue(salvata({ stato: 'CARICATA' }))
+      const r = await controller.caricaScansione(ID, 'B', REQ)
+      expect(caricaDiff.execute).toHaveBeenCalledWith('B', ID)
+      expect(r).toMatchObject({ giaPresente: false, scansione: { stato: 'CARICATA' } })
+
+      caricaDiff.execute.mockRejectedValueOnce(
+        DomainException.businessRuleViolation('COPIA_DIFFERITA_NON_CARICABILE', 'gia caricata')
+      )
+      expect(await controller.caricaScansione(ID, 'B', REQ).catch(e => e)).toBeInstanceOf(
+        ConflictException
+      )
+      caricaDiff.execute.mockRejectedValueOnce(
+        DomainException.notFound('CopiaCartaceaDifferita', ID)
+      )
+      expect(await controller.caricaScansione(ID, 'B', REQ).catch(e => e)).toBeInstanceOf(
+        NotFoundException
+      )
+    })
+
+    it('DELETE: annulla la scansione; non trovata 404', async () => {
+      annullaDiff.execute.mockResolvedValue(undefined)
+      expect(await controller.eliminaScansione(ID, 'B', REQ)).toEqual({ eliminata: true })
+      expect(annullaDiff.execute).toHaveBeenCalledWith('B', ID)
+      annullaDiff.execute.mockRejectedValueOnce(
+        DomainException.notFound('CopiaCartaceaDifferita', ID)
+      )
+      expect(await controller.eliminaScansione(ID, 'B', REQ).catch(e => e)).toBeInstanceOf(
+        NotFoundException
+      )
+    })
+
+    it('consulente VIEWER nell azienda selezionata: 403 su salva, carica ed elimina', async () => {
+      ruolo.ruoloEffettivo.mockResolvedValue('VIEWER')
+      const chiamate = [
+        () => controller.salvaScansione('B', REQ, datiDiff, file() as any),
+        () => controller.caricaScansione(ID, 'B', REQ),
+        () => controller.eliminaScansione(ID, 'B', REQ),
+      ]
+      for (const f of chiamate) {
+        expect(await f().catch(e => e)).toBeInstanceOf(ForbiddenException)
+      }
+      expect(salvaDiff.execute).not.toHaveBeenCalled()
+      expect(caricaDiff.execute).not.toHaveBeenCalled()
+      expect(annullaDiff.execute).not.toHaveBeenCalled()
+    })
   })
 })

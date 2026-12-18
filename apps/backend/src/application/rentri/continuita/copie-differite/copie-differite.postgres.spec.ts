@@ -1,0 +1,870 @@
+/**
+ * Scansioni del FIR cartaceo salvate in continuita' (pila 14, P3a, migration `20261218110000`) su Postgres reale.
+ * Il proprietario (superuser) prova CHECK, unico parziale e FK, che valgono anche per lui; `wasteflow_app` (RLS
+ * ENABLE+FORCE, dentro il `TenantContext`) prova isolamento, privilegi, repository, casi d'uso e porte del
+ * riallineamento. Il caricamento all'ente e' un doppio: nessuna chiamata di rete. Dati sintetici.
+ *
+ * Eseguire con `npm run test:postgres` (o jest con `jest.postgres.config.js`).
+ */
+import { PrismaClient } from '@prisma/client'
+import { urlComeRuolo } from '../../../../infrastructure/database/client-come-ruolo'
+
+const urlProprietario =
+  process.env.DATABASE_URL ??
+  'postgresql://wasteflow:wasteflow_ci@127.0.0.1:55901/wasteflow_ci?schema=public'
+process.env.DATABASE_URL = urlComeRuolo(
+  'wasteflow_app',
+  process.env.DB_APP_PASSWORD ?? 'wasteflow_app_dev',
+  urlProprietario
+)
+process.env.DATABASE_URL_SISTEMA = urlComeRuolo(
+  'wasteflow_sistema',
+  process.env.DB_SISTEMA_PASSWORD ?? 'wasteflow_sistema_dev',
+  urlProprietario
+)
+
+import { randomUUID } from 'crypto'
+import { TenantContext } from '../../../../core/context/tenant-context'
+import { DomainException } from '../../../../domain/shared/domain-exception'
+import { FIR } from '../../../../domain/fir/aggregates/fir.aggregate'
+import { FIRPrismaRepository } from '../../../../infrastructure/persistence/fir-prisma.repository'
+import { PrismaSistemaService } from '../../../../infrastructure/persistence/prisma-sistema.service'
+import {
+  PrismaService,
+  creaPrismaServiceApplicativo,
+} from '../../../../infrastructure/persistence/prisma.service'
+import { eDatabaseDiTestLocale } from '../../../../test-support/database-di-test'
+import { partitaIvaUnica } from '../../../../test-support/anagrafiche-di-test'
+import { cancellaAziendeDiProva } from '../../../../test-support/cancella-azienda-di-prova'
+import { ContinuitaAttivaService } from '../continuita-attiva.service'
+import { PeriodiContinuitaRepository } from '../periodi-continuita.repository'
+import { EsecuzioneRiallineamentoRepository } from '../riallineamento/esecuzione-riallineamento.repository'
+import { EseguiVoceUseCase } from '../riallineamento/esegui-voce.use-case'
+import { creaEsecutori } from '../riallineamento/esecutori'
+import { LeggiElencoRiallineamentoUseCase } from '../riallineamento/leggi-elenco.use-case'
+import { PorteRiallineamentoRentri } from '../riallineamento/porte-riallineamento'
+import { RiallineamentiRepository } from '../riallineamento/riallineamenti.repository'
+import { AnnullaCopiaDifferitaUseCase } from './annulla-copia-differita.use-case'
+import { CaricaCopiaDifferitaUseCase } from './carica-copia-differita.use-case'
+import { CopieDifferiteRepository } from './copie-differite.repository'
+import { SalvaCopiaDifferitaUseCase } from './salva-copia-differita.use-case'
+
+const REG = '11111111-1111-4111-8111-111111111111'
+const PDF = Buffer.from('%PDF-1.4\n%sintetico\n', 'latin1')
+const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+
+describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wasteflow_app', () => {
+  const owner = new PrismaClient({ datasourceUrl: urlProprietario })
+  let app: PrismaService
+  let sistema: PrismaSistemaService
+  let periodi: PeriodiContinuitaRepository
+  let repo: CopieDifferiteRepository
+  let salva: SalvaCopiaDifferitaUseCase
+  let continuita: ContinuitaAttivaService
+  const creati: string[] = []
+  let n = 0
+
+  interface Az {
+    tenantId: string
+    adminId: string
+    periodoId: string
+    partitaIva: string
+  }
+
+  /** Azienda con un periodo di continuita' APERTO. */
+  async function azienda(nome: string): Promise<Az> {
+    const piva = partitaIvaUnica()
+    const t = await owner.tenant.create({
+      data: { partitaIva: piva, ragioneSociale: nome, country: 'IT' },
+    })
+    creati.push(t.id)
+    const k = `${Date.now()}-${++n}-${Math.round(Math.random() * 1e6)}`
+    const admin = await owner.user.create({
+      data: {
+        tenantId: t.id,
+        keycloakId: `kc-p3a-${k}`,
+        fiscalCode: `P3A${n}ADMIN`.slice(0, 16),
+        firstName: 'Mario',
+        lastName: 'Rossi',
+        email: `p3a-${k}@example.com`,
+        role: 'ADMIN',
+      },
+    })
+    const p = await periodi.apri(t.id, {
+      apertoDa: admin.id,
+      motivo: 'ente non disponibile',
+      statoEnte: { FORMULARI: 'NON_DISPONIBILE' },
+    })
+    return { tenantId: t.id, adminId: admin.id, periodoId: p.id, partitaIva: piva }
+  }
+
+  const chiudi = (az: Az) =>
+    periodi.chiudi(az.tenantId, { chiusoDa: az.adminId, motivo: 'ente tornato' })
+
+  /** FIR emesso nel periodo; `trasportatore` = l'azienda e' il trasportatore (il codice fiscale coincide). */
+  async function creaFir(
+    az: Az,
+    o: { periodoId?: string | null; trasportatore?: boolean; annullato?: boolean } = {}
+  ): Promise<string> {
+    const f = FIR.create({
+      produttoreId: REG,
+      rifiuto: { cerCode: '150101', quantita: 100 },
+      trasportatoreId: REG,
+      destinatarioId: REG,
+      tenantId: az.tenantId,
+      creatoDaUserId: az.adminId,
+    } as never)
+    await new FIRPrismaRepository(owner as never, owner as never).save(f)
+    const periodoId = o.periodoId === undefined ? az.periodoId : o.periodoId
+    if (periodoId) {
+      await owner.$executeRaw`
+        UPDATE firs SET status = 'AWAITING_CARRIER'::fir_status, continuita_periodo_id = ${periodoId}::uuid
+         WHERE id = ${f.id}::uuid`
+    }
+    const cf = o.trasportatore === false ? '98765432109' : az.partitaIva
+    await owner.$executeRaw`UPDATE firs SET carrier_codice_fiscale = ${cf} WHERE id = ${f.id}::uuid`
+    if (o.annullato) {
+      await owner.$executeRaw`UPDATE firs SET status = 'CANCELLED'::fir_status WHERE id = ${f.id}::uuid`
+    }
+    return f.id
+  }
+
+  /** Il numero vidimato `numero` consumato dal FIR (come fa l'emissione in continuita'). */
+  const consuma = (az: Az, firId: string, numero: string) =>
+    owner.rentriNumeroVidimato.create({
+      data: {
+        tenantId: az.tenantId,
+        numIscrSito: 'OP0001P3A000001-MI0001',
+        codiceBlocco: `B${randomUUID().slice(0, 8)}`,
+        progressivo: 1,
+        numeroFir: numero,
+        qrCodeBytes: 'AAAA',
+        stato: 'USATO',
+        firId,
+        dataVidimazione: new Date(),
+        dataConsumo: new Date(),
+      },
+      select: { id: true },
+    })
+
+  const riga = (az: Az, firId: string, extra: Record<string, unknown> = {}) => ({
+    tenantId: az.tenantId,
+    firId,
+    periodoId: az.periodoId,
+    numeroFir: 'XYZW123456BC',
+    dati: { numeroFir: 'XYZW123456BC' },
+    file: PDF,
+    nomeFile: 'scan.pdf',
+    mime: 'application/pdf',
+    dimensioneByte: PDF.length,
+    sha256: 'a'.repeat(64),
+    ...extra,
+  })
+
+  const comando = (az: Az, firId: string, extra: Record<string, unknown> = {}) => ({
+    tenantId: az.tenantId,
+    userId: az.adminId,
+    firId,
+    file: { nomeFile: 'scan.pdf', contenuto: PDF, mimeDichiarato: 'application/pdf' },
+    numeroFir: 'XYZW 123456 BC',
+    dataEmissione: new Date('2026-12-10T00:00:00.000Z'),
+    produttore: { codiceFiscale: '12345678903', denominazione: 'Produttore Srl' },
+    trasportatori: [{ codiceFiscale: az.partitaIva, denominazione: 'Noi Srl' }],
+    ...extra,
+  })
+
+  async function errore(p: Promise<unknown>): Promise<string> {
+    try {
+      await p
+    } catch (e) {
+      return String((e as Error).message)
+    }
+    throw new Error('attesa una violazione, non e arrivata')
+  }
+
+  const lettura = (id: string) =>
+    owner.$queryRaw<Array<{ stato: string; file_nullo: boolean; copia_id: string | null }>>`
+      SELECT stato, (file IS NULL) AS file_nullo, copia_id::text AS copia_id
+        FROM rentri_copie_cartacee_differite WHERE id = ${id}::uuid`.then(r => r[0])
+
+  beforeAll(async () => {
+    expect(eDatabaseDiTestLocale(urlProprietario)).toBe(true)
+    app = creaPrismaServiceApplicativo()
+    await app.onModuleInit()
+    sistema = new PrismaSistemaService()
+    const [r] = await app.$queryRaw<{ u: string }[]>`SELECT current_user AS u`
+    expect(r.u).toBe('wasteflow_app')
+    periodi = new PeriodiContinuitaRepository(app)
+    repo = new CopieDifferiteRepository(app)
+    continuita = new ContinuitaAttivaService(periodi)
+    salva = new SalvaCopiaDifferitaUseCase(repo, continuita, logger as never)
+  })
+
+  afterAll(async () => {
+    if (creati.length > 0) await cancellaAziendeDiProva(owner, creati)
+    await owner.$disconnect()
+    await app?.$disconnect()
+    await sistema?.$disconnect()
+  })
+
+  describe('schema', () => {
+    it('RLS abilitata e forzata, le due policy standard, nel catalogo delle tabelle con tenant_id', async () => {
+      const r = await owner.$queryRaw<Array<{ s: boolean; f: boolean }>>`
+        SELECT relrowsecurity AS s, relforcerowsecurity AS f FROM pg_class
+         WHERE relname = 'rentri_copie_cartacee_differite' AND relnamespace = 'public'::regnamespace`
+      expect(r).toEqual([{ s: true, f: true }])
+      const policy = await owner.$queryRaw<Array<{ p: string }>>`
+        SELECT policyname AS p FROM pg_policies
+         WHERE schemaname = 'public' AND tablename = 'rentri_copie_cartacee_differite' ORDER BY 1`
+      expect(policy).toEqual([{ p: 'isolamento_azienda' }, { p: 'sola_lettura' }])
+      const colonna = await owner.$queryRaw<Array<{ n: bigint }>>`
+        SELECT count(*)::bigint AS n FROM information_schema.columns
+         WHERE table_name = 'rentri_copie_cartacee_differite' AND column_name = 'tenant_id'`
+      expect(Number(colonna[0].n)).toBe(1)
+    })
+
+    it('privilegi: senza DELETE e TRUNCATE per i due ruoli applicativi', async () => {
+      for (const ruolo of ['wasteflow_app', 'wasteflow_sistema']) {
+        const r = await owner.$queryRawUnsafe<Array<Record<string, boolean>>>(
+          `SELECT has_table_privilege('${ruolo}','rentri_copie_cartacee_differite','INSERT') AS i,
+                  has_table_privilege('${ruolo}','rentri_copie_cartacee_differite','UPDATE') AS u,
+                  has_table_privilege('${ruolo}','rentri_copie_cartacee_differite','DELETE') AS d,
+                  has_table_privilege('${ruolo}','rentri_copie_cartacee_differite','TRUNCATE') AS t`
+        )
+        expect([ruolo, r[0]]).toEqual([ruolo, { i: true, u: true, d: false, t: false }])
+      }
+    })
+
+    it('CHECK: il file c e solo in attesa (DA_CARICARE/IN_ERRORE), mai a CARICATA/ANNULLATA', async () => {
+      const az = await azienda('Check SRL')
+      const fir = await creaFir(az)
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { stato: 'CARICATA' }),
+          })
+        )
+      ).toContain('file_check')
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { stato: 'ANNULLATA' }),
+          })
+        )
+      ).toContain('file_check')
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { file: null }),
+          })
+        )
+      ).toContain('file_check')
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { file: null, stato: 'IN_ERRORE' }),
+          })
+        )
+      ).toContain('file_check')
+      // Quelle ammesse.
+      await owner.rentriCopiaCartaceaDifferita.create({
+        data: riga(az, fir, { file: null, stato: 'CARICATA' }),
+      })
+    })
+
+    it('CHECK: dimensione entro 5 MB e coerente col file; stato fra i quattro', async () => {
+      const az = await azienda('Dimensione SRL')
+      const fir = await creaFir(az)
+      const grande = Buffer.alloc(5 * 1024 * 1024 + 1, 1)
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { file: grande, dimensioneByte: grande.length }),
+          })
+        )
+      ).toContain('dimensione_check')
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { dimensioneByte: PDF.length + 1 }),
+          })
+        )
+      ).toContain('dimensione_check')
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { dimensioneByte: 0 }),
+          })
+        )
+      ).toContain('dimensione_check')
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { stato: 'BOH' }),
+          })
+        )
+      ).toContain('stato_check')
+      const esatto = Buffer.concat([PDF, Buffer.alloc(5 * 1024 * 1024 - PDF.length, 1)])
+      await owner.rentriCopiaCartaceaDifferita.create({
+        data: riga(az, fir, { file: esatto, dimensioneByte: esatto.length }),
+      })
+    })
+
+    it('unico parziale: una sola in attesa per FIR; dopo ANNULLATA o CARICATA se ne puo salvare un altra', async () => {
+      const az = await azienda('Unico SRL')
+      const fir = await creaFir(az)
+      const prima = await owner.rentriCopiaCartaceaDifferita.create({ data: riga(az, fir) })
+      expect(
+        await errore(owner.rentriCopiaCartaceaDifferita.create({ data: riga(az, fir) }))
+      ).toContain('Unique constraint failed')
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(az, fir, { stato: 'IN_ERRORE' }),
+          })
+        )
+      ).toContain('Unique constraint failed')
+      await owner.rentriCopiaCartaceaDifferita.update({
+        where: { id: prima.id },
+        data: { stato: 'ANNULLATA', file: null },
+      })
+      await owner.rentriCopiaCartaceaDifferita.create({ data: riga(az, fir) })
+      // Un altro FIR della stessa azienda non e toccato.
+      await owner.rentriCopiaCartaceaDifferita.create({ data: riga(az, await creaFir(az)) })
+    })
+
+    it('FK composte: il FIR e il periodo devono essere della stessa azienda', async () => {
+      const a = await azienda('Fk A SRL')
+      const b = await azienda('Fk B SRL')
+      const firB = await creaFir(b)
+      expect(
+        await errore(owner.rentriCopiaCartaceaDifferita.create({ data: riga(a, firB) }))
+      ).toContain('fir_fkey')
+      const firA = await creaFir(a)
+      expect(
+        await errore(
+          owner.rentriCopiaCartaceaDifferita.create({
+            data: riga(a, firA, { periodoId: b.periodoId }),
+          })
+        )
+      ).toContain('periodo_fkey')
+    })
+  })
+
+  describe('isolamento fra aziende (RLS)', () => {
+    it('un altra azienda non vede ne scrive le scansioni; il proprietario di quel FIR si', async () => {
+      const a = await azienda('Rls A SRL')
+      const b = await azienda('Rls B SRL')
+      const firA = await creaFir(a)
+      const salvata = await repo.salva(a.tenantId, {
+        firId: firA,
+        periodoId: a.periodoId,
+        numeroFir: 'XYZW123456BC',
+        dati: { numeroFir: 'XYZW123456BC' } as never,
+        file: PDF,
+        nomeFile: 'scan.pdf',
+        mime: 'application/pdf',
+        sha256: 'b'.repeat(64),
+        salvataDa: a.adminId,
+      })
+      const conta = (t: string) =>
+        TenantContext.run(
+          { tenantId: t },
+          async () => await app.db.rentriCopiaCartaceaDifferita.count()
+        )
+      expect(await conta(a.tenantId)).toBe(1)
+      expect(await conta(b.tenantId)).toBe(0)
+      // Senza contesto di azienda: nessuna riga.
+      expect(
+        await app.db.rentriCopiaCartaceaDifferita.findMany({ where: { id: salvata.id } })
+      ).toHaveLength(0)
+      // Un'altra azienda non legge, non annulla, non segna: nessuna riga toccata.
+      expect(await repo.leggi(b.tenantId, salvata.id)).toBeNull()
+      expect(await repo.leggiConFile(b.tenantId, salvata.id)).toBeNull()
+      expect(await repo.annulla(b.tenantId, salvata.id)).toBe(false)
+      expect(await repo.segnaErrore(b.tenantId, salvata.id, 'X')).toBe(false)
+      expect(await repo.annullaPerFir(b.tenantId, firA)).toBe(0)
+      expect((await lettura(salvata.id)).stato).toBe('DA_CARICARE')
+      // WITH CHECK: scrivere una riga dell'azienda A dal contesto di B e' respinto.
+      await expect(
+        TenantContext.run({ tenantId: b.tenantId }, async () =>
+          app.db.rentriCopiaCartaceaDifferita.create({
+            data: {
+              ...riga(a, firA),
+              dati: {},
+            } as never,
+          })
+        )
+      ).rejects.toThrow()
+    })
+  })
+
+  describe('repository', () => {
+    it('salva, elenca senza file, legge con il file, segna caricata (file cancellato)', async () => {
+      const az = await azienda('Repo SRL')
+      const fir = await creaFir(az)
+      const s = await repo.salva(az.tenantId, {
+        firId: fir,
+        periodoId: az.periodoId,
+        numeroFir: 'XYZW123456BC',
+        dati: { numeroFir: 'XYZW123456BC' } as never,
+        file: PDF,
+        nomeFile: 'scan.pdf',
+        mime: 'application/pdf',
+        sha256: 'c'.repeat(64),
+        salvataDa: az.adminId,
+      })
+      expect(s).toMatchObject({ stato: 'DA_CARICARE', dimensioneByte: PDF.length, copiaId: null })
+      const elenco = await repo.elenca(az.tenantId)
+      expect(elenco).toHaveLength(1)
+      expect(elenco[0]).not.toHaveProperty('file')
+      const conFile = await repo.leggiConFile(az.tenantId, s.id)
+      expect(conFile?.file.equals(PDF)).toBe(true)
+
+      // Un secondo salvataggio per lo stesso FIR e' il 409 di dominio.
+      await expect(
+        repo.salva(az.tenantId, {
+          firId: fir,
+          periodoId: az.periodoId,
+          numeroFir: 'XYZW123456BC',
+          dati: { numeroFir: 'XYZW123456BC' } as never,
+          file: PDF,
+          nomeFile: 'altra.pdf',
+          mime: 'application/pdf',
+          sha256: 'd'.repeat(64),
+          salvataDa: null,
+        })
+      ).rejects.toMatchObject({ metadata: { rule: 'COPIA_DIFFERITA_GIA_SALVATA' } })
+
+      const copia = await owner.firCopiaCartaceaRentri.create({
+        data: {
+          tenantId: az.tenantId,
+          firId: fir,
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: `ente-${randomUUID()}`,
+        },
+        select: { id: true },
+      })
+      expect(await repo.segnaCaricata(az.tenantId, s.id, copia.id)).toBe(true)
+      expect(await lettura(s.id)).toEqual({
+        stato: 'CARICATA',
+        file_nullo: true,
+        copia_id: copia.id,
+      })
+      // Chiusa: non si ri-segna, non si annulla, non si segna errore.
+      expect(await repo.segnaCaricata(az.tenantId, s.id, copia.id)).toBe(false)
+      expect(await repo.annulla(az.tenantId, s.id)).toBe(false)
+      expect(await repo.segnaErrore(az.tenantId, s.id, 'X')).toBe(false)
+      expect(await repo.caricataPerFir(az.tenantId, fir)).toBe(true)
+      expect((await repo.perFir(az.tenantId, [fir])).get(fir)?.stato).toBe('CARICATA')
+    })
+
+    it('segnaErrore tiene il file e il solo codice; annulla e annullaPerFir cancellano il file', async () => {
+      const az = await azienda('Errore SRL')
+      const fir = await creaFir(az)
+      const crea = (firId: string) =>
+        repo.salva(az.tenantId, {
+          firId,
+          periodoId: az.periodoId,
+          numeroFir: 'XYZW123456BC',
+          dati: { numeroFir: 'XYZW123456BC' } as never,
+          file: PDF,
+          nomeFile: 'scan.pdf',
+          mime: 'application/pdf',
+          sha256: 'e'.repeat(64),
+          salvataDa: null,
+        })
+      const s = await crea(fir)
+      expect(await repo.segnaErrore(az.tenantId, s.id, 'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')).toBe(
+        true
+      )
+      expect(await lettura(s.id)).toMatchObject({ stato: 'IN_ERRORE', file_nullo: false })
+      expect((await repo.leggi(az.tenantId, s.id))?.erroreCodice).toBe(
+        'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE'
+      )
+      // IN_ERRORE e ancora in attesa: si annulla per FIR.
+      expect(await repo.annullaPerFir(az.tenantId, fir)).toBe(1)
+      expect(await lettura(s.id)).toEqual({ stato: 'ANNULLATA', file_nullo: true, copia_id: null })
+      expect(await repo.annullaPerFir(az.tenantId, fir)).toBe(0)
+      // perFir ignora le annullate.
+      expect((await repo.perFir(az.tenantId, [fir])).size).toBe(0)
+      const fir2 = await creaFir(az)
+      const s2 = await crea(fir2)
+      expect(await repo.annulla(az.tenantId, s2.id)).toBe(true)
+      expect((await lettura(s2.id)).file_nullo).toBe(true)
+    })
+
+    it('leggiFirPerSalvataggio: periodo, annullato, trasportatore', async () => {
+      const az = await azienda('Fir SRL')
+      const buono = await creaFir(az)
+      const altro = await creaFir(az, { trasportatore: false })
+      const digitale = await creaFir(az, { periodoId: null })
+      const annullato = await creaFir(az, { annullato: true })
+      expect(await repo.leggiFirPerSalvataggio(az.tenantId, buono)).toEqual({
+        annullato: false,
+        continuitaPeriodoId: az.periodoId,
+        aziendaTrasportatrice: true,
+        numeroVidimato: null,
+      })
+      expect((await repo.leggiFirPerSalvataggio(az.tenantId, altro))?.aziendaTrasportatrice).toBe(
+        false
+      )
+      expect(
+        (await repo.leggiFirPerSalvataggio(az.tenantId, digitale))?.continuitaPeriodoId
+      ).toBeNull()
+      expect((await repo.leggiFirPerSalvataggio(az.tenantId, annullato))?.annullato).toBe(true)
+      expect(await repo.firAnnullato(az.tenantId, annullato)).toBe(true)
+      expect(await repo.firAnnullato(az.tenantId, buono)).toBe(false)
+      // Un FIR di un'altra azienda non esiste per questa.
+      const b = await azienda('Fir B SRL')
+      expect(await repo.leggiFirPerSalvataggio(b.tenantId, buono)).toBeNull()
+    })
+  })
+
+  describe('casi d uso', () => {
+    it('salva: con continuita accesa e FIR del periodo si salva; senza periodo aperto 409', async () => {
+      const az = await azienda('Salva SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir))
+      expect(s).toMatchObject({ stato: 'DA_CARICARE', numeroFir: 'XYZW123456BC' })
+      expect((await lettura(s.id)).file_nullo).toBe(false)
+
+      await chiudi(az)
+      continuita.invalida(az.tenantId) // come fa la disattivazione: la cache di 5 s non vale piu'
+      const nuovoFir = await creaFir(az, { periodoId: null })
+      await expect(salva.execute(comando(az, nuovoFir))).rejects.toMatchObject({
+        metadata: { rule: 'CONTINUITA_NON_ATTIVA' },
+      })
+    })
+
+    it('salva: senza firId il FIR e quello del periodo che ha consumato il numero (separatori ininfluenti)', async () => {
+      const az = await azienda('PerNumero SRL')
+      const fir = await creaFir(az)
+      const altro = await creaFir(az)
+      await consuma(az, fir, 'XYZW-123456/BC')
+      await consuma(az, altro, 'ABCD 777777 FG')
+      expect(await repo.trovaFirPerNumero(az.tenantId, az.periodoId, 'XYZW123456BC')).toBe(fir)
+      expect(await repo.trovaFirPerNumero(az.tenantId, az.periodoId, 'QQQQ000001BC')).toBeNull()
+      expect((await repo.leggiFirPerSalvataggio(az.tenantId, fir))?.numeroVidimato).toBe(
+        'XYZW-123456/BC'
+      )
+      const s = await salva.execute(comando(az, undefined as never))
+      expect(s.firId).toBe(fir)
+      // Un numero che appartiene a un altro FIR non si lega a quello indicato.
+      await expect(
+        salva.execute(comando(az, altro, { numeroFir: 'XYZW 123456 BC' }))
+      ).rejects.toMatchObject({ metadata: { rule: 'COPIA_DIFFERITA_FIR_NON_IDONEO' } })
+      // Un'altra azienda non trova il FIR dal numero.
+      const b = await azienda('PerNumero B SRL')
+      expect(await repo.trovaFirPerNumero(b.tenantId, b.periodoId, 'XYZW123456BC')).toBeNull()
+    })
+
+    it('salva: FIR di un altro periodo, digitale, annullato o di un altro trasportatore = non idoneo', async () => {
+      const az = await azienda('NonIdoneo SRL')
+      const casi = [
+        await creaFir(az, { periodoId: null }),
+        await creaFir(az, { annullato: true }),
+        await creaFir(az, { trasportatore: false }),
+        randomUUID(),
+      ]
+      for (const firId of casi) {
+        await expect(salva.execute(comando(az, firId))).rejects.toMatchObject({
+          metadata: { rule: 'COPIA_DIFFERITA_FIR_NON_IDONEO' },
+        })
+      }
+      expect(await repo.elenca(az.tenantId)).toHaveLength(0)
+    })
+
+    it('carica: invia con i dati salvati, segna CARICATA col riferimento alla copia e cancella il file', async () => {
+      const az = await azienda('Carica SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir, { note: 'nota di prova' }))
+      const copia = await owner.firCopiaCartaceaRentri.create({
+        data: {
+          tenantId: az.tenantId,
+          firId: fir,
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: `ente-${randomUUID()}`,
+        },
+        select: { id: true },
+      })
+      const esegui = jest.fn().mockResolvedValue({ copia: { id: copia.id }, giaPresente: false })
+      const carica = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => ({ execute: esegui }) } as never,
+        logger as never
+      )
+      expect(await carica.execute(az.tenantId, s.id)).toEqual({
+        copiaId: copia.id,
+        giaPresente: false,
+      })
+      const cmd = esegui.mock.calls[0][0]
+      expect(cmd.numeroFir).toBe('XYZW123456BC')
+      expect(cmd.note).toBe('nota di prova')
+      expect(cmd.trasportatori[0].codiceFiscale).toBe(az.partitaIva)
+      expect(cmd.file.contenuto.equals(PDF)).toBe(true)
+      expect(await lettura(s.id)).toEqual({
+        stato: 'CARICATA',
+        file_nullo: true,
+        copia_id: copia.id,
+      })
+      // Una seconda richiesta non ricarica.
+      await expect(carica.execute(az.tenantId, s.id)).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_DIFFERITA_NON_CARICABILE' },
+      })
+      expect(esegui).toHaveBeenCalledTimes(1)
+    })
+
+    it('carica: errore dell ente = IN_ERRORE col solo codice (file tenuto), poi riprova e riesce', async () => {
+      const az = await azienda('Riprova SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir))
+      const copia = await owner.firCopiaCartaceaRentri.create({
+        data: {
+          tenantId: az.tenantId,
+          firId: fir,
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: `ente-${randomUUID()}`,
+        },
+        select: { id: true },
+      })
+      const esegui = jest
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error('file_content=JVBERi0x'), { status: 503 }))
+        .mockResolvedValueOnce({ copia: { id: copia.id }, giaPresente: false })
+      const carica = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => ({ execute: esegui }) } as never,
+        logger as never
+      )
+      await expect(carica.execute(az.tenantId, s.id)).rejects.toThrow()
+      const dopo = await repo.leggi(az.tenantId, s.id)
+      expect(dopo).toMatchObject({ stato: 'IN_ERRORE', erroreCodice: 'RENTRI_HTTP_503' })
+      expect(JSON.stringify(dopo)).not.toContain('JVBERi0x')
+      expect((await lettura(s.id)).file_nullo).toBe(false)
+      await carica.execute(az.tenantId, s.id)
+      expect((await lettura(s.id)).stato).toBe('CARICATA')
+    })
+
+    it('carica: FIR annullato nel frattempo = scansione ANNULLATA (file cancellato), nessuna chiamata', async () => {
+      const az = await azienda('Annullato SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir))
+      await owner.$executeRaw`UPDATE firs SET status = 'CANCELLED'::fir_status WHERE id = ${fir}::uuid`
+      const esegui = jest.fn()
+      const carica = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => ({ execute: esegui }) } as never,
+        logger as never
+      )
+      await expect(carica.execute(az.tenantId, s.id)).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_DIFFERITA_FIR_ANNULLATO' },
+      })
+      expect(esegui).not.toHaveBeenCalled()
+      expect(await lettura(s.id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
+    })
+
+    it('elimina: ANNULLATA col file cancellato; una gia caricata non si elimina', async () => {
+      const az = await azienda('Elimina SRL')
+      const s = await salva.execute(comando(az, await creaFir(az)))
+      const annulla = new AnnullaCopiaDifferitaUseCase(repo, logger as never)
+      await annulla.execute(az.tenantId, s.id)
+      expect(await lettura(s.id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
+      await expect(annulla.execute(az.tenantId, s.id)).rejects.toBeInstanceOf(DomainException)
+      await expect(annulla.execute(az.tenantId, randomUUID())).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      })
+    })
+  })
+
+  describe('riallineamento (porte, esecutore, elenco)', () => {
+    const originale = process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+    afterEach(() => {
+      if (originale === undefined) delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      else process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = originale
+    })
+
+    /** Azienda con un FIR in continuita' e la scansione salvata, periodo CHIUSO e voce COPIA_CARTACEA. */
+    async function scenario(nome: string, opzioni: { scansione?: boolean } = {}) {
+      const az = await azienda(nome)
+      const fir = await creaFir(az)
+      const scansione = opzioni.scansione === false ? null : await salva.execute(comando(az, fir))
+      await chiudi(az)
+      const v = await owner.rentriRiallineamento.create({
+        data: {
+          tenantId: az.tenantId,
+          periodoId: az.periodoId,
+          tipo: 'COPIA_CARTACEA',
+          oggettoTipo: 'FIR',
+          oggettoId: fir,
+        },
+      })
+      return { az, fir, scansione, voceId: v.id }
+    }
+
+    function costruisci(carica: jest.Mock) {
+      const caricaDiff = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => ({ execute: carica }) } as never,
+        logger as never
+      )
+      const porte = new PorteRiallineamentoRentri(
+        app,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        repo,
+        caricaDiff
+      )
+      const uc = new EseguiVoceUseCase(
+        new EsecuzioneRiallineamentoRepository(app, sistema),
+        porte,
+        creaEsecutori(porte)
+      )
+      return { porte, uc }
+    }
+
+    const statoVoce = (id: string) =>
+      owner.rentriRiallineamento.findUniqueOrThrow({ where: { id } })
+
+    it('flag spento: la voce resta a gesto, nessun caricamento, la scansione resta in attesa', async () => {
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const { az, scansione, voceId } = await scenario('Spento SRL')
+      const carica = jest.fn()
+      const { uc } = costruisci(carica)
+      const r = await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
+      expect(r.esiti.SALTATA).toBe(1)
+      expect(carica).not.toHaveBeenCalled()
+      expect((await statoVoce(voceId)).stato).toBe('DA_FARE')
+      expect((await lettura((scansione as { id: string }).id)).stato).toBe('DA_CARICARE')
+    })
+
+    it('flag acceso con la scansione salvata: la carica, la voce e FATTA e i byte sono cancellati', async () => {
+      process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+      const { az, fir, scansione, voceId } = await scenario('Acceso SRL')
+      const copia = await owner.firCopiaCartaceaRentri.create({
+        data: {
+          tenantId: az.tenantId,
+          firId: fir,
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: `ente-${randomUUID()}`,
+        },
+        select: { id: true },
+      })
+      const carica = jest.fn().mockResolvedValue({ copia: { id: copia.id }, giaPresente: false })
+      // La copia registrata chiuderebbe la voce con il controllo locale: si prova il percorso dell'esecutore.
+      const { uc } = costruisci(carica)
+      jest
+        .spyOn(PorteRiallineamentoRentri.prototype, 'copiaCartaceaRegistrata')
+        .mockResolvedValueOnce(false)
+      const r = await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
+      expect(r.esiti.FATTA).toBe(1)
+      expect(carica).toHaveBeenCalledTimes(1)
+      expect((await statoVoce(voceId)).stato).toBe('FATTA')
+      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
+        stato: 'CARICATA',
+        file_nullo: true,
+      })
+    })
+
+    it('flag acceso senza scansione: IN_ERRORE definitivo che richiede una persona, nessuna chiamata', async () => {
+      process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+      const { az, voceId } = await scenario('SenzaScansione SRL', { scansione: false })
+      const carica = jest.fn()
+      const { uc } = costruisci(carica)
+      const r = await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
+      expect(r.esiti.IN_ERRORE).toBe(1)
+      expect(carica).not.toHaveBeenCalled()
+      expect(await statoVoce(voceId)).toMatchObject({
+        stato: 'IN_ERRORE',
+        ultimoErroreCodice: 'RIALLINEAMENTO_RICHIEDE_INTERVENTO',
+      })
+    })
+
+    it('flag acceso, rifiuto dell ente: la voce va IN_ERRORE col codice e la scansione resta IN_ERRORE col file', async () => {
+      process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+      const { az, scansione, voceId } = await scenario('Rifiuto SRL')
+      const carica = jest
+        .fn()
+        .mockRejectedValue(
+          DomainException.businessRuleViolation(
+            'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE',
+            'cf 12345678903'
+          )
+        )
+      const { uc } = costruisci(carica)
+      const r = await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
+      expect(r.esiti.IN_ERRORE).toBe(1)
+      const voce = await statoVoce(voceId)
+      expect(voce.ultimoErroreCodice).toBe('COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')
+      expect(String(voce.ultimoErrore)).not.toContain('12345678903')
+      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
+        stato: 'IN_ERRORE',
+        file_nullo: false,
+      })
+    })
+
+    it('FIR annullato: la voce e NON_DOVUTA e la scansione ANNULLATA con il file cancellato', async () => {
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const { az, fir, scansione, voceId } = await scenario('FirAnnullato SRL')
+      await owner.$executeRaw`UPDATE firs SET status = 'CANCELLED'::fir_status WHERE id = ${fir}::uuid`
+      const { uc } = costruisci(jest.fn())
+      const r = await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
+      expect(r.esiti.NON_DOVUTA).toBe(1)
+      expect((await statoVoce(voceId)).stato).toBe('NON_DOVUTA')
+      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
+        stato: 'ANNULLATA',
+        file_nullo: true,
+      })
+    })
+
+    it('scansione caricata col clic (flag spento): il controllo locale chiude la voce FATTA', async () => {
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const { az, scansione, voceId } = await scenario('Clic SRL')
+      await owner.$executeRaw`
+        UPDATE rentri_copie_cartacee_differite SET stato = 'CARICATA', file = NULL
+         WHERE id = ${(scansione as { id: string }).id}::uuid`
+      const { uc } = costruisci(jest.fn())
+      const r = await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set() })
+      expect(r.esiti.FATTA).toBe(1)
+      expect((await statoVoce(voceId)).stato).toBe('FATTA')
+    })
+
+    it('elenco: la voce espone la scansione salvata (mai il file) e AUTOMATICA solo con flag acceso e scansione in attesa', async () => {
+      const { az, scansione } = await scenario('Elenco SRL')
+      const leggi = new LeggiElencoRiallineamentoUseCase(new RiallineamentiRepository(app), repo)
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const spento = await leggi.execute(az.tenantId, az.periodoId)
+      expect(spento.voci[0]).toMatchObject({
+        tipo: 'COPIA_CARTACEA',
+        esecuzione: 'GESTO',
+        scansioneSalvata: {
+          id: (scansione as { id: string }).id,
+          nomeFile: 'scan.pdf',
+          stato: 'DA_CARICARE',
+        },
+      })
+      expect(JSON.stringify(spento)).not.toContain('JVBER')
+      process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+      const acceso = await leggi.execute(az.tenantId, az.periodoId)
+      expect(acceso.voci[0].esecuzione).toBe('AUTOMATICA')
+      // Senza scansione: a gesto anche con il flag acceso.
+      const senza = await scenario('ElencoSenza SRL', { scansione: false })
+      const elencoSenza = await leggi.execute(senza.az.tenantId, senza.az.periodoId)
+      expect(elencoSenza.voci[0]).toMatchObject({ esecuzione: 'GESTO', scansioneSalvata: null })
+    })
+  })
+})
