@@ -8,6 +8,7 @@ import { PrismaSistemaService } from '../../../infrastructure/persistence/prisma
 import { serviziCheProponganoContinuita } from '../../../domain/rentri/continuita/codici'
 import { avvisiEmailRentriAttivi } from './avvisi-email-attivi'
 import { AvvisiEmailStatoEnteService } from './avvisi-email-stato-ente.service'
+import type { EsitoEmailAvviso } from './avvisi-email-stato-ente.service'
 import { EFFETTI, ETICHETTE } from './etichette-servizi-ente'
 import type { EventoStatoEnte } from './eventi-stato-ente.repository'
 
@@ -115,9 +116,10 @@ export class AvvisiStatoEnteService {
     // riprova anche quando l'avviso in app c'e' gia'. Un errore qui non tocca gli avvisi in app.
     if (avvisiEmailRentriAttivi()) {
       for (const tenantId of conModulo) {
-        await this.emailIsolata(tenantId, () =>
+        const esito = await this.emailIsolata(tenantId, () =>
           this.avvisiEmail.avvisaTransizione(tenantId, evento)
         )
+        if (this.redisGiu(esito)) break
       }
     }
     if (errori > 0) {
@@ -127,15 +129,31 @@ export class AvvisiStatoEnteService {
   }
 
   /** Un errore dell'email (SMTP, Redis, destinatari) si registra e basta: ne' gli avvisi in app ne' le altre aziende. */
-  private async emailIsolata(tenantId: string, invio: () => Promise<unknown>): Promise<void> {
+  private async emailIsolata(
+    tenantId: string,
+    invio: () => Promise<EsitoEmailAvviso>
+  ): Promise<EsitoEmailAvviso | null> {
     try {
-      await invio()
+      return await invio()
     } catch (errore: unknown) {
       this.logger.error(
         `Avviso email ente RENTRI fallito per l'azienda ${tenantId}`,
         errore instanceof Error ? errore.stack : undefined
       )
+      return null
     }
+  }
+
+  /**
+   * Redis e' uno solo per tutte le aziende: se non risponde si smette il giro (si riprova al prossimo) e si
+   * scrive UN warn, senza id di azienda.
+   */
+  private redisGiu(esito: EsitoEmailAvviso | null): boolean {
+    if (esito?.esito !== 'REDIS_NON_DISPONIBILE') return false
+    this.logger.warn(
+      'Avvisi email ente RENTRI: Redis non disponibile, nessuna email in questo giro'
+    )
+    return true
   }
 
   /**
@@ -178,9 +196,10 @@ export class AvvisiStatoEnteService {
     // Email (solo col flag acceso): una al giorno per periodo, chiave su Redis; errori isolati.
     if (avvisiEmailRentriAttivi()) {
       for (const p of periodi) {
-        await this.emailIsolata(p.tenantId, () =>
-          this.avvisiEmail.promemoriaContinuita(p.tenantId, p.id, ora)
+        const esito = await this.emailIsolata(p.tenantId, () =>
+          this.avvisiEmail.promemoriaContinuita(p.tenantId, p.id)
         )
+        if (this.redisGiu(esito)) break
       }
     }
     if (errori > 0) throw new Error(`Promemoria continuità: ${errori} aziende in errore`)

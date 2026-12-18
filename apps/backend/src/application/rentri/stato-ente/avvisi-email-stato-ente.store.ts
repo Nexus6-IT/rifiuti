@@ -8,7 +8,7 @@ export const SCADENZA_CHIAVE_AVVISO_EMAIL_SECONDI = 36 * 3600
 /** Registro «una email per azienda e chiave». */
 export interface AvvisiEmailStore {
   /** true se la chiave e' stata presa adesso, false se c'era gia'. Lancia se Redis non risponde. */
-  acquisisci(chiave: string): Promise<boolean>
+  acquisisci(chiave: string, scadenzaSecondi?: number): Promise<boolean>
   /** Toglie la chiave (invio fallito). Non lancia mai. */
   rilascia(chiave: string): Promise<void>
 }
@@ -20,13 +20,12 @@ export function chiaveAvvisoTransizione(tenantId: string, eventoId: string): str
   return `rentri:ente-email:${tenantId}:${eventoId}`
 }
 
-/** Un promemoria al giorno (giorno di Roma) per azienda e periodo di continuita'. */
-export function chiavePromemoriaContinuita(
-  tenantId: string,
-  periodoId: string,
-  giorno: string
-): string {
-  return `rentri:continuita-email:${tenantId}:${periodoId}:${giorno}`
+/** Scadenza della chiave del promemoria: una email ogni 24 ore per azienda e periodo (come l'avviso in app). */
+export const SCADENZA_CHIAVE_PROMEMORIA_SECONDI = 24 * 3600
+
+/** Un promemoria ogni 24 ore dall'ultimo invio, per azienda e periodo di continuita'. */
+export function chiavePromemoriaContinuita(tenantId: string, periodoId: string): string {
+  return `rentri:continuita-email:${tenantId}:${periodoId}`
 }
 
 type ClienteRedisMinimo = Pick<Redis, 'set' | 'del'>
@@ -38,9 +37,12 @@ export class AvvisiEmailStoreRedis implements AvvisiEmailStore {
     private readonly logger: Pick<Logger, 'warn'> = new Logger(AvvisiEmailStoreRedis.name)
   ) {}
 
-  async acquisisci(chiave: string): Promise<boolean> {
+  async acquisisci(
+    chiave: string,
+    scadenzaSecondi: number = SCADENZA_CHIAVE_AVVISO_EMAIL_SECONDI
+  ): Promise<boolean> {
     const redis = await this.cliente()
-    const esito = await redis.set(chiave, '1', 'EX', SCADENZA_CHIAVE_AVVISO_EMAIL_SECONDI, 'NX')
+    const esito = await redis.set(chiave, '1', 'EX', scadenzaSecondi, 'NX')
     return esito === 'OK'
   }
 
@@ -67,8 +69,8 @@ export class AvvisiEmailStoreProvider implements AvvisiEmailStore, OnModuleDestr
     this.delega = new AvvisiEmailStoreRedis(() => this.cliente())
   }
 
-  acquisisci(chiave: string): Promise<boolean> {
-    return this.delega.acquisisci(chiave)
+  acquisisci(chiave: string, scadenzaSecondi?: number): Promise<boolean> {
+    return this.delega.acquisisci(chiave, scadenzaSecondi)
   }
 
   rilascia(chiave: string): Promise<void> {

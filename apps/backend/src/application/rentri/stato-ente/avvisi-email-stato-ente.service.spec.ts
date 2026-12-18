@@ -71,7 +71,7 @@ describe('AvvisiEmailStatoEnteService', () => {
       if (v === undefined) delete process.env.RENTRI_AVVISI_EMAIL_ATTIVI
       else process.env.RENTRI_AVVISI_EMAIL_ATTIVI = v
       expect(await c.service.avvisaTransizione(T, evento())).toEqual({ esito: 'SPENTO' })
-      expect(await c.service.promemoriaContinuita(T, 'p1', new Date())).toEqual({
+      expect(await c.service.promemoriaContinuita(T, 'p1')).toEqual({
         esito: 'SPENTO',
       })
     }
@@ -115,20 +115,15 @@ describe('AvvisiEmailStatoEnteService', () => {
     ])
   })
 
-  it('promemoria: una al giorno (giorno di Roma) per periodo, chiave rentri:continuita-email', async () => {
+  it('promemoria: chiave per azienda e periodo con scadenza 24 h, non legata alla mezzanotte', async () => {
     const c = costruisci()
-    const mattina = new Date('2026-12-10T08:00:00Z')
-    const sera = new Date('2026-12-10T20:00:00Z')
-    const dopo = new Date('2026-12-11T08:00:00Z')
-    expect((await c.service.promemoriaContinuita(T, 'p1', mattina)).esito).toBe('INVIATA')
-    expect((await c.service.promemoriaContinuita(T, 'p1', sera)).esito).toBe('GIA_INVIATA')
-    expect((await c.service.promemoriaContinuita(T, 'p2', sera)).esito).toBe('INVIATA')
-    expect((await c.service.promemoriaContinuita(T, 'p1', dopo)).esito).toBe('INVIATA')
-    expect(c.store.acquisisci.mock.calls.map(([k]) => k)).toEqual([
-      `rentri:continuita-email:${T}:p1:2026-12-10`,
-      `rentri:continuita-email:${T}:p1:2026-12-10`,
-      `rentri:continuita-email:${T}:p2:2026-12-10`,
-      `rentri:continuita-email:${T}:p1:2026-12-11`,
+    expect((await c.service.promemoriaContinuita(T, 'p1')).esito).toBe('INVIATA')
+    expect((await c.service.promemoriaContinuita(T, 'p1')).esito).toBe('GIA_INVIATA')
+    expect((await c.service.promemoriaContinuita(T, 'p2')).esito).toBe('INVIATA')
+    expect(c.store.acquisisci.mock.calls).toEqual([
+      [`rentri:continuita-email:${T}:p1`, 24 * 3600],
+      [`rentri:continuita-email:${T}:p1`, 24 * 3600],
+      [`rentri:continuita-email:${T}:p2`, 24 * 3600],
     ])
   })
 
@@ -234,7 +229,7 @@ describe('AvvisiEmailStatoEnteService', () => {
 
     it('oggetto senza il nome dell azienda e promemoria senza frasi su termini o cartaceo', async () => {
       const c = costruisci(['a@x.it'])
-      await c.service.promemoriaContinuita(T, 'p1', new Date('2026-12-10T08:00:00Z'))
+      await c.service.promemoriaContinuita(T, 'p1')
       const [a] = c.email.sendEmail.mock.calls[0]
       expect(a.subject).toBe('[WasteFlow] Continuità RENTRI ancora attiva')
       expect(a.text).toContain('secondo le verifiche di WasteFlow')

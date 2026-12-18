@@ -122,8 +122,23 @@ describe('AvvisiStatoEnteService: avvisi email (RENTRI_AVVISI_EMAIL_ATTIVI)', ()
     const r = await service.promemoriaContinuita(ora)
     expect(r.aziende).toBe(2)
     expect(avvisiEmail.promemoriaContinuita.mock.calls).toEqual([
-      [T1, 'p1', ora],
-      [T2, 'p2', ora],
+      [T1, 'p1'],
+      [T2, 'p2'],
     ])
+  })
+
+  it('Redis giu: un solo warn per giro (senza id azienda) e il giro si ferma', async () => {
+    process.env.RENTRI_AVVISI_EMAIL_ATTIVI = 'true'
+    const { service, avvisiEmail } = costruisci(false)
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation()
+    avvisiEmail.promemoriaContinuita.mockResolvedValue({ esito: 'REDIS_NON_DISPONIBILE' })
+    avvisiEmail.avvisaTransizione.mockResolvedValue({ esito: 'REDIS_NON_DISPONIBILE' })
+    await service.promemoriaContinuita(new Date('2026-12-10T10:00:00Z'))
+    await service.avvisaNonDisponibile(EVENTO)
+    expect(avvisiEmail.promemoriaContinuita).toHaveBeenCalledTimes(1)
+    expect(avvisiEmail.avvisaTransizione).toHaveBeenCalledTimes(1)
+    const redisWarn = warn.mock.calls.filter(([m]) => String(m).includes('Redis non disponibile'))
+    expect(redisWarn).toHaveLength(2)
+    for (const [m] of redisWarn) expect(String(m)).not.toContain(T1)
   })
 })

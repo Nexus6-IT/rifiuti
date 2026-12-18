@@ -17,8 +17,8 @@ describe('AvvisiEmailStoreRedis su Redis reale', () => {
   const chiavi = [
     chiaveAvvisoTransizione(TENANT, 'ev1'),
     chiaveAvvisoTransizione(`${TENANT}-altra`, 'ev1'),
-    chiavePromemoriaContinuita(TENANT, 'p1', '2026-12-10'),
-    chiavePromemoriaContinuita(TENANT, 'p1', '2026-12-11'),
+    chiavePromemoriaContinuita(TENANT, 'p1'),
+    chiavePromemoriaContinuita(TENANT, 'p2'),
   ]
 
   beforeAll(async () => {
@@ -33,9 +33,7 @@ describe('AvvisiEmailStoreRedis su Redis reale', () => {
 
   it('formato delle chiavi', () => {
     expect(chiaveAvvisoTransizione('T', 'E')).toBe('rentri:ente-email:T:E')
-    expect(chiavePromemoriaContinuita('T', 'P', '2026-12-10')).toBe(
-      'rentri:continuita-email:T:P:2026-12-10'
-    )
+    expect(chiavePromemoriaContinuita('T', 'P')).toBe('rentri:continuita-email:T:P')
   })
 
   it('acquisizioni concorrenti della stessa chiave: ne vince una sola; la chiave scade entro 36 ore', async () => {
@@ -48,6 +46,14 @@ describe('AvvisiEmailStoreRedis su Redis reale', () => {
     const ttl = await redis.ttl(chiavi[0])
     expect(ttl).toBeGreaterThan(35 * 3600)
     expect(ttl).toBeLessThanOrEqual(SCADENZA_CHIAVE_AVVISO_EMAIL_SECONDI)
+  })
+
+  it('scadenza personalizzata: il promemoria dura 24 ore', async () => {
+    expect(await store.acquisisci(chiavi[3], 24 * 3600)).toBe(true)
+    const ttl = await redis.ttl(chiavi[3])
+    expect(ttl).toBeGreaterThan(23 * 3600)
+    expect(ttl).toBeLessThanOrEqual(24 * 3600)
+    await store.rilascia(chiavi[3])
   })
 
   it('un altra azienda e un altro giorno sono chiavi diverse; dopo il rilascio si puo riprendere', async () => {

@@ -13,7 +13,6 @@ import { RentriModule } from '../../../infrastructure/rentri/rentri.module'
 import { RentriStatusClient } from '../../../infrastructure/rentri/rentri-status.client'
 import { ModuliAttiviModule } from '../../admin/moduli-attivi.module'
 import { LoggerModule } from '../../../core/logger/logger.module'
-import { TemplateService } from '../../../infrastructure/email/template.service'
 import { DestinatariAdminAziendaService } from '../../notifications/destinatari-admin-azienda'
 import { NotificationsModule } from '../../notifications/notifications.module'
 import { AvvisiEmailStatoEnteService } from './avvisi-email-stato-ente.service'
@@ -53,7 +52,6 @@ import { StatoEnteRentriService } from './stato-ente-rentri.service'
     StatoEnteRedis,
     RentriStatusClient,
     EventiStatoEnteRepository,
-    TemplateService,
     DestinatariAdminAziendaService,
     { provide: AVVISI_EMAIL_STATO_ENTE_STORE, useClass: AvvisiEmailStoreProvider },
     AvvisiEmailStatoEnteService,

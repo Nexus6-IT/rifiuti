@@ -3,7 +3,8 @@
 // Gli avvisi in app (`AvvisiStatoEnteService`) restano com'erano. L'email si aggiunge solo con
 // `RENTRI_AVVISI_EMAIL_ATTIVI=true` (L5/L8: il testo del rilevamento non e' validato dal legale):
 //  - alla transizione a NON_DISPONIBILE di un servizio: una email per azienda e per evento;
-//  - promemoria a continuita' accesa da oltre 24 ore con l'ente di nuovo operativo: una al giorno per periodo.
+//  - promemoria a continuita' accesa da oltre 24 ore con l'ente di nuovo operativo: una ogni 24 ore per periodo
+//    (chiave con scadenza 24 h: parte insieme all'avviso in app, non a mezzanotte, e si ripete a distanza di un giorno).
 // Destinatari: gli ADMIN attivi dell'azienda (`DestinatariAdminAziendaService`, stessa regola della
 // conservazione), una email a testa. Una sola email per azienda e chiave anche con piu' istanze: `SET NX EX`
 // su Redis; se Redis non risponde non si invia e si riprova al giro dopo; se l'SMTP fallisce per tutti la chiave
@@ -11,7 +12,6 @@
 // aziende, nome dell'azienda, ne' frasi su termini, proroghe o legittimita' del cartaceo (L1, L4, L8); il testo
 // libero della dichiarazione e il messaggio dell'ente non entrano mai nell'email.
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { giornoItaliano } from '../../../core/time/anno-italiano'
 import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
 import { EmailService } from '../../../infrastructure/email/email.service'
 import { TemplateService } from '../../../infrastructure/email/template.service'
@@ -21,6 +21,7 @@ import {
   AVVISI_EMAIL_STATO_ENTE_STORE,
   chiaveAvvisoTransizione,
   chiavePromemoriaContinuita,
+  SCADENZA_CHIAVE_PROMEMORIA_SECONDI,
 } from './avvisi-email-stato-ente.store'
 import type { AvvisiEmailStore } from './avvisi-email-stato-ente.store'
 import { EFFETTI_EMAIL, ETICHETTE } from './etichette-servizi-ente'
@@ -102,27 +103,28 @@ export class AvvisiEmailStatoEnteService {
   }
 
   /** Promemoria di continuita' per UNA azienda e un periodo: al massimo uno al giorno (giorno di Roma). */
-  promemoriaContinuita(tenantId: string, periodoId: string, ora: Date): Promise<EsitoEmailAvviso> {
+  promemoriaContinuita(tenantId: string, periodoId: string): Promise<EsitoEmailAvviso> {
     return this.invia(
       tenantId,
-      chiavePromemoriaContinuita(tenantId, periodoId, giornoItaliano(ora)),
-      contenutoPromemoriaContinuita()
+      chiavePromemoriaContinuita(tenantId, periodoId),
+      contenutoPromemoriaContinuita(),
+      SCADENZA_CHIAVE_PROMEMORIA_SECONDI
     )
   }
 
   private async invia(
     tenantId: string,
     chiave: string,
-    contenuto: ContenutoEmail
+    contenuto: ContenutoEmail,
+    scadenzaChiaveSecondi?: number
   ): Promise<EsitoEmailAvviso> {
     if (!avvisiEmailRentriAttivi()) return { esito: 'SPENTO' }
 
     try {
-      if (!(await this.store.acquisisci(chiave))) return { esito: 'GIA_INVIATA' }
-    } catch (errore: unknown) {
-      this.logger.warn(
-        `Avviso email RENTRI azienda ${tenantId}: Redis non disponibile, si riprova (${errore instanceof Error ? errore.message : 'errore'})`
-      )
+      if (!(await this.store.acquisisci(chiave, scadenzaChiaveSecondi)))
+        return { esito: 'GIA_INVIATA' }
+    } catch {
+      // Il warn lo scrive il chiamante, una volta per giro (non una per azienda o periodo).
       return { esito: 'REDIS_NON_DISPONIBILE' }
     }
 
