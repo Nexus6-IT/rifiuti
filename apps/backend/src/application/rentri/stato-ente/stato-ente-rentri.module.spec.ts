@@ -6,6 +6,7 @@ import { StatoEnteRentriService } from './stato-ente-rentri.service'
 import { StatoEnteRedis } from './stato-ente.redis'
 import { EventiStatoEnteRepository } from './eventi-stato-ente.repository'
 import { AvvisiStatoEnteService } from './avvisi-stato-ente.service'
+import { AvvisiEmailStatoEnteService } from './avvisi-email-stato-ente.service'
 import { DichiaraDisservizioUseCase } from './dichiara-disservizio.use-case'
 import { RentriStatoEnteController } from '../../../api/rentri/rentri-stato-ente.controller'
 import { RentriSondaEnteJob } from '../../../infrastructure/jobs/rentri-sonda-ente.job'
@@ -31,6 +32,7 @@ describe('StatoEnteRentriModule (DI wiring)', () => {
       StatoEnteRedis,
       EventiStatoEnteRepository,
       AvvisiStatoEnteService,
+      AvvisiEmailStatoEnteService,
       DichiaraDisservizioUseCase,
       RentriStatusClient,
       RentriSondaEnteJob,

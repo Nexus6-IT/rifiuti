@@ -46,6 +46,8 @@ import {
   AvvisiStatoEnteService,
   SOGLIA_PROMEMORIA_CONTINUITA_MS,
 } from './avvisi-stato-ente.service'
+import { AvvisiEmailStatoEnteService } from './avvisi-email-stato-ente.service'
+import { DestinatariAdminAziendaService } from '../../notifications/destinatari-admin-azienda'
 import { EventiStatoEnteRepository } from './eventi-stato-ente.repository'
 import { StatoEnteRentriService } from './stato-ente-rentri.service'
 
@@ -72,7 +74,12 @@ describe('Stato ente RENTRI — Postgres reale', () => {
     avvisi = new AvvisiStatoEnteService(
       sistema,
       app,
-      new ModuliAttiviService(new ContrattoGruppoService(app))
+      new ModuliAttiviService(new ContrattoGruppoService(app)),
+      // Email spente di default (RENTRI_AVVISI_EMAIL_ATTIVI): qui si provano gli avvisi in app.
+      {
+        avvisaTransizione: jest.fn(),
+        promemoriaContinuita: jest.fn(),
+      } as unknown as AvvisiEmailStatoEnteService
     )
   })
 
@@ -438,6 +445,76 @@ describe('Stato ente RENTRI — Postgres reale', () => {
         new Date(ora.getTime() + SOGLIA_PROMEMORIA_CONTINUITA_MS + 120_000)
       )
       expect(await avvisiDi(az, vecchio)).toHaveLength(2)
+    })
+  })
+
+  describe('avvisi email (RENTRI_AVVISI_EMAIL_ATTIVI) con i destinatari veri', () => {
+    const originale = process.env.RENTRI_AVVISI_EMAIL_ATTIVI
+    afterEach(() => {
+      if (originale === undefined) delete process.env.RENTRI_AVVISI_EMAIL_ATTIVI
+      else process.env.RENTRI_AVVISI_EMAIL_ATTIVI = originale
+    })
+
+    it('una email per ADMIN attivo di ogni azienda col modulo, mai agli OPERATOR ne ad altre aziende; ripetendo non rimanda', async () => {
+      process.env.RENTRI_AVVISI_EMAIL_ATTIVI = 'true'
+      await portaA('DATI_REGISTRI', 'OPERATIVO')
+      const a = await azienda('ENTERPRISE', ['ADMIN', 'ADMIN', 'OPERATOR'])
+      const b = await azienda('ENTERPRISE', ['ADMIN'])
+      const senzaModulo = await azienda('TRIAL', ['ADMIN'])
+      const inviate: Array<{ to: string; subject: string }> = []
+      const chiavi = new Set<string>()
+      const email = new AvvisiEmailStatoEnteService(
+        {
+          sendEmail: async (m: { to: string; subject: string }) => void inviate.push(m),
+        } as never,
+        { render: async () => '<p>html</p>' } as never,
+        {
+          acquisisci: async (c: string) => !chiavi.has(c) && (chiavi.add(c), true),
+          rilascia: async (c: string) => void chiavi.delete(c),
+        },
+        // Il costruttore dei destinatari prende il client di sistema (master) o quello con RLS (pila 14, P1):
+        // entrambi leggono `users`; qui basta il client di sistema.
+        new (DestinatariAdminAziendaService as unknown as new (
+          c: unknown
+        ) => DestinatariAdminAziendaService)(sistema)
+      )
+      const servizio = new AvvisiStatoEnteService(
+        sistema,
+        app,
+        new ModuliAttiviService(new ContrattoGruppoService(app)),
+        email
+      )
+      const e = await repo.inserisci({
+        servizio: 'DATI_REGISTRI',
+        statoDa: 'OPERATIVO',
+        statoA: 'NON_DISPONIBILE',
+        fonte: 'PASSIVO',
+        riepilogo: {},
+        createdAt: istante(),
+      })
+      expect(e).not.toBeNull()
+
+      await servizio.avvisaNonDisponibile(e!)
+      // Il DB e' condiviso con i test precedenti: altre aziende col modulo ricevono la loro email; qui contano le nostre.
+      const nostri = await owner.user.findMany({
+        where: { tenantId: { in: [a.id, b.id, senzaModulo.id] } },
+        select: { email: true, role: true, tenantId: true },
+      })
+      const attesi = nostri
+        .filter(u => u.role === 'ADMIN' && u.tenantId !== senzaModulo.id)
+        .map(u => u.email)
+        .sort()
+      const nostreInviate = inviate.filter(m => nostri.some(u => u.email === m.to))
+      expect(nostreInviate.map(m => m.to).sort()).toEqual(attesi)
+      expect(attesi).toHaveLength(3)
+      expect(inviate.every(m => m.subject === '[WasteFlow] Servizio RENTRI non disponibile')).toBe(
+        true
+      )
+      expect(await avvisiDi(senzaModulo)).toHaveLength(0)
+
+      const prima = inviate.length
+      await servizio.avvisaNonDisponibile(e!)
+      expect(inviate).toHaveLength(prima)
     })
   })
 
