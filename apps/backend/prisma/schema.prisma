@@ -4612,6 +4612,8 @@ model DocumentoFattura {
   elaborazioneId        String?               @map("elaborazione_id") @db.Uuid
   stato                 StatoDocumentoFattura @default(BOZZA)
   emessoIl              DateTime?             @map("emesso_il")
+  /// Come e' stato emesso: `SDI` (invio allo SDI) o `ESTERNO` (XML scaricato, «segna come emesso», export). Si scrive con `emesso_il`; `ESTERNO` blocca l'invio allo SDI. Null nei documenti precedenti (CHECK solo in migration).
+  canaleEmissione       String?               @map("canale_emissione") @db.VarChar(10)
   tipoDocumento         String                @map("tipo_documento") @db.VarChar(4)
   registroIvaId         String                @map("registro_iva_id") @db.Uuid
   anno                  Int                   @db.SmallInt

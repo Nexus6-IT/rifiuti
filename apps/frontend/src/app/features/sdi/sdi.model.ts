@@ -117,6 +117,7 @@ export type MotivoSaltoSdi =
   | 'TRASMISSIONE_IN_CORSO'
   | 'FIRMA_NON_DISPONIBILE'
   | 'DATA_FUTURA'
+  | 'EMESSO_FUORI_SDI'
   | 'GIA_EMESSO'
   | 'XML_NON_VALIDO'
 
@@ -126,7 +127,9 @@ export const MOTIVI_SALTO_SDI_ETICHETTE: Readonly<Record<MotivoSaltoSdi, string>
   TRASMISSIONE_IN_CORSO: 'Ha già un invio in corso o concluso',
   FIRMA_NON_DISPONIBILE: 'Fattura per la PA: la firma non è disponibile',
   DATA_FUTURA: 'La data del documento è nel futuro',
-  GIA_EMESSO: 'È già stato emesso (XML scaricato): serve la conferma',
+  EMESSO_FUORI_SDI:
+    'Già emesso fuori dallo SDI (XML scaricato, esportato o segnato come emesso): non si può più inviare. Se non è mai passato dallo SDI, emetti una nota di credito che lo storna e una nuova fattura, e invia quella',
+  GIA_EMESSO: 'È già stato emesso dall’invio allo SDI: serve la conferma',
   XML_NON_VALIDO: 'L’XML non è valido',
 }
 

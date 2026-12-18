@@ -85,10 +85,11 @@ describe('XmlDocumentoService — Postgres reale, ruolo wasteflow_app', () => {
         xml_generato_il: Date | null
         progressivo_file: string | null
         versione: number
+        canale_emissione: string | null
       }[]
     >(
       `SELECT stato::text, emesso_il, xml, xml_sha256, xml_generato_il, progressivo_file,
-              versione::int FROM documenti_fattura WHERE id = $1::uuid`,
+              versione::int, canale_emissione FROM documenti_fattura WHERE id = $1::uuid`,
       id
     )
     return r
@@ -141,6 +142,7 @@ describe('XmlDocumentoService — Postgres reale, ruolo wasteflow_app', () => {
     expect((await validaFatturaPA(f.contenuto.toString('utf8'))).valido).toBe(true)
     const r = await riga(d.id)
     expect(r.emesso_il).not.toBeNull()
+    expect(r.canale_emissione).toBe('ESTERNO')
     expect(r.progressivo_file).toBe('00001')
     expect(r.xml_sha256).toBe(f.sha256)
     expect(Buffer.compare(Buffer.from(r.xml as Buffer), f.contenuto)).toBe(0)
@@ -270,6 +272,8 @@ describe('XmlDocumentoService — Postgres reale, ruolo wasteflow_app', () => {
     const dettaglio = await xml.segnaEmesso(az.tenantId, az.utenteId, d2.id, v)
     expect(dettaglio.emessoIl).not.toBeNull()
     expect(dettaglio.xmlGenerato).toBe(false)
+    expect(dettaglio.emessoFuoriSdi).toBe(true)
+    expect((await riga(d2.id)).canale_emissione).toBe('ESTERNO')
     expect(await esito(b.annullaCorrente(az, d2.id))).toEqual({
       status: 409,
       codice: 'ANNULLO_NON_AMMESSO',
@@ -318,7 +322,11 @@ describe('XmlDocumentoService — Postgres reale, ruolo wasteflow_app', () => {
     const zip = await JSZip.loadAsync(contenuto)
     const testi = await Promise.all(Object.values(zip.files).map(f => f.async('string')))
     expect((await validaFatturePA(testi)).every(e => e.valido)).toBe(true)
-    for (const d of docs) expect((await riga(d.id)).emesso_il).not.toBeNull()
+    for (const d of docs) {
+      const r = await riga(d.id)
+      expect(r.emesso_il).not.toBeNull()
+      expect(r.canale_emissione).toBe('ESTERNO')
+    }
     expect(await b.t19.conteggioAudit(az.tenantId, 'DOCUMENTO_FATTURA_EMESSO')).toBe(3)
     expect(await contatore(az.tenantId)).toBe(3)
   }, 90_000)

@@ -25,6 +25,7 @@ function documento(extra: Partial<DocumentoDettaglio> = {}): DocumentoDettaglio 
     avvisi: [{ codice: 'ARRETRATI_PRESENTI', messaggio: 'testo del backend' }],
     esclusoDaDefinitiva: false,
     emessoIl: null,
+    emessoFuoriSdi: false,
     annullabile: false,
     motivoNonAnnullabile: null,
     stornabile: false,
