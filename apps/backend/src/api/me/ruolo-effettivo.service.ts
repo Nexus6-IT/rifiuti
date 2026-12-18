@@ -32,18 +32,6 @@ export function associazioneConsulenteValida(consultantUserId: string, tenantId?
   }
 }
 
-/**
- * Associazioni consulente valide verso UN'azienda (di qualunque consulente): stessa definizione di
- * validita' di `associazioneConsulenteValida`, vista dal lato dell'azienda (destinatari degli avvisi, H5).
- */
-export function associazioniValideDellAzienda(tenantId: string) {
-  return {
-    tenantId,
-    isActive: true,
-    OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-  }
-}
-
 type UtenteRuolo = { id: string; role: string; tenantId?: string | null }
 
 /**

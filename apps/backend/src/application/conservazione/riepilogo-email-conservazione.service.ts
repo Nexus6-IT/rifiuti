@@ -300,7 +300,7 @@ export class RiepilogoEmailConservazioneService {
       )
     })
     if (conteggi === null) return null
-    // Fuori dalla transazione dell'azienda: proprietario e consulenti stanno in altre aziende (client di sistema).
+    // Fuori dalla transazione dell'azienda: `emailAdmin` apre il proprio contesto azienda (PrismaService con RLS).
     return { conteggi, destinatari: await this.destinatariAdmin.emailAdmin(tenantId) }
   }
 }
