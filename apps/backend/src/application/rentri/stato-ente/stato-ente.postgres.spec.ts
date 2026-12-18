@@ -472,11 +472,9 @@ describe('Stato ente RENTRI — Postgres reale', () => {
           acquisisci: async (c: string) => !chiavi.has(c) && (chiavi.add(c), true),
           rilascia: async (c: string) => void chiavi.delete(c),
         },
-        // Il costruttore dei destinatari prende il client di sistema (master) o quello con RLS (pila 14, P1):
-        // entrambi leggono `users`; qui basta il client di sistema.
-        new (DestinatariAdminAziendaService as unknown as new (
-          c: unknown
-        ) => DestinatariAdminAziendaService)(sistema)
+        // Dopo la pila 14 (P1) i destinatari leggono con il ruolo `app` (RLS) nel contesto dell'azienda:
+        // i dati di prova stanno nel database (creati dal proprietario) e `emailAdmin` li vede solo per tenant.
+        new DestinatariAdminAziendaService(app)
       )
       const servizio = new AvvisiStatoEnteService(
         sistema,
