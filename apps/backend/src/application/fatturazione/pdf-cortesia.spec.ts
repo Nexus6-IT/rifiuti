@@ -84,6 +84,7 @@ function documento(righe = [riga(1)], over: Partial<DocumentoDettaglio> = {}): D
     avvisi: [],
     esclusoDaDefinitiva: false,
     emessoIl: null,
+    emessoFuoriSdi: false,
     annullabile: false,
     motivoNonAnnullabile: null,
     stornabile: false,
