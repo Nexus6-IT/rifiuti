@@ -118,10 +118,16 @@ const firAnnullatoNonDovuta: ControlloLocale = async ({ tenantId, voce }, porte)
 
 /**
  * Controlli che valgono per ogni voce, anche a gesto, e non toccano l'ente. Tipi assenti = nessun controllo
- * (`NUMERO_DA_ANNULLARE` e `OPERAZIONE_SOSPESA` non si chiudono da soli).
+ * (`NUMERO_DA_ANNULLARE` non si chiude da solo ma scarta la scansione salvata; `OPERAZIONE_SOSPESA` non ha controlli).
  */
 export const CONTROLLI_LOCALI: Readonly<Partial<Record<RiallineamentoTipo, ControlloLocale>>> = {
   TRASMISSIONE_PERICOLOSO: firAnnullatoNonDovuta,
+  // FIR annullato in continuita': la voce di copia non nasce (nasce questa), ma la scansione salvata non serve piu':
+  // si annulla e il file si cancella. La voce resta a gesto (L7): nessuna chiusura.
+  NUMERO_DA_ANNULLARE: async ({ tenantId, voce }, porte) => {
+    await porte.annullaScansioniDifferite(tenantId, voce.oggettoId)
+    return null
+  },
   COPIA_CARTACEA: async (contesto, porte) => {
     const annullato = await firAnnullatoNonDovuta(contesto, porte)
     if (annullato) {
@@ -352,6 +358,9 @@ export class CopiaCartaceaDifferitaEsecutore implements EsecutoreVoce {
           "Nessuna scansione salvata in continuita': caricare la copia cartacea dalla pagina «Copie cartacee» di RENTRI",
         definitivo: true,
       }
+    }
+    if (scansione.stato === 'IN_CORSO') {
+      return { tipo: 'RIMANDATA', motivo: 'Caricamento della scansione gia in corso' }
     }
     if (scansione.stato === 'CARICATA') {
       return { tipo: 'FATTA', prova: "Scansione salvata in continuita' gia' caricata" }

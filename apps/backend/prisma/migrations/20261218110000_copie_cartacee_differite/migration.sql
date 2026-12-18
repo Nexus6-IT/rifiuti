@@ -3,9 +3,9 @@
 -- Una sola tabella nuova e vuota, `rentri_copie_cartacee_differite` (per azienda, RLS ENABLE+FORCE):
 --   * una riga per FIR: la scansione (`file`, bytea, al massimo 5 MB) e i dati validati (`dati`, jsonb: soggetti, data di
 --     emissione, note) con cui la si caricara' all'ente quando il servizio torna disponibile;
---   * `stato`: DA_CARICARE e IN_ERRORE tengono il file; CARICATA e ANNULLATA lo hanno cancellato (CHECK). Il file non e'
+--   * `stato`: DA_CARICARE, IN_CORSO (caricamento all'ente in atto: claim atomico contro il doppio POST, riprendibile dopo 15 minuti) e IN_ERRORE tengono il file; CARICATA e ANNULLATA lo hanno cancellato (CHECK). Il file non e'
 --     un documento da conservare: serve solo a essere inviato, poi si cancella (nessuna scadenza automatica in questa pila);
---   * unico parziale `(tenant_id, fir_id)` per le righe DA_CARICARE/IN_ERRORE: una sola scansione in attesa per FIR;
+--   * unico parziale `(tenant_id, fir_id)` per le righe DA_CARICARE/IN_ERRORE: una sola scansione in attesa o in corso per FIR;
 --   * `copia_id` collega la riga alla copia registrata presso l'ente (`fir_copie_cartacee_rentri`) a caricamento riuscito.
 --
 -- Nessuna colonna aggiunta a tabelle esistenti, nessun backfill. Catalogo RLS: 122 -> 123.
@@ -50,7 +50,7 @@ CREATE TABLE "rentri_copie_cartacee_differite" (
   CONSTRAINT "rentri_copie_cartacee_differite_copia_fkey" FOREIGN KEY ("copia_id")
     REFERENCES "fir_copie_cartacee_rentri"("id") ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT "rentri_copie_cartacee_differite_stato_check"
-    CHECK ("stato" IN ('DA_CARICARE', 'CARICATA', 'IN_ERRORE', 'ANNULLATA')),
+    CHECK ("stato" IN ('DA_CARICARE', 'IN_CORSO', 'CARICATA', 'IN_ERRORE', 'ANNULLATA')),
   CONSTRAINT "rentri_copie_cartacee_differite_file_check"
     CHECK (("file" IS NULL) = ("stato" IN ('CARICATA', 'ANNULLATA'))),
   CONSTRAINT "rentri_copie_cartacee_differite_dimensione_check"
@@ -59,7 +59,7 @@ CREATE TABLE "rentri_copie_cartacee_differite" (
 CREATE UNIQUE INDEX "rentri_copie_cartacee_differite_id_tenant_id_key"
   ON "rentri_copie_cartacee_differite"("id", "tenant_id");
 CREATE UNIQUE INDEX "rentri_copie_cartacee_differite_in_attesa_key"
-  ON "rentri_copie_cartacee_differite"("tenant_id", "fir_id") WHERE "stato" IN ('DA_CARICARE', 'IN_ERRORE');
+  ON "rentri_copie_cartacee_differite"("tenant_id", "fir_id") WHERE "stato" IN ('DA_CARICARE', 'IN_CORSO', 'IN_ERRORE');
 CREATE INDEX "rentri_copie_cartacee_differite_fir_idx"
   ON "rentri_copie_cartacee_differite"("tenant_id", "fir_id", "stato");
 CREATE INDEX "rentri_copie_cartacee_differite_periodo_idx"

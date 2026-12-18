@@ -103,6 +103,14 @@ describe('CopiaCartaceaDifferitaEsecutore', () => {
     expect(p.caricaScansioneDifferita).toHaveBeenCalledWith('t1', 's1')
   })
 
+  it('scansione IN_CORSO (un altro caricamento): RIMANDATA, nessuna chiamata', async () => {
+    const p = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'IN_CORSO' }),
+    })
+    expect(await esegui(p)).toMatchObject({ tipo: 'RIMANDATA' })
+    expect(p.caricaScansioneDifferita).not.toHaveBeenCalled()
+  })
+
   it('scansione in errore: si riprova', async () => {
     const p = porte({
       scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'IN_ERRORE' }),
@@ -425,9 +433,15 @@ describe('CONTROLLI_LOCALI', () => {
     expect(p.annullaScansioniDifferite).toHaveBeenCalledWith('t1', 'f1')
     // FIR digitale: l'annullo non scioglie l'incertezza, decide l'esecutore (I5).
     expect(CONTROLLI_LOCALI.FIR_DIGITALE_DA_VERIFICARE).toBeUndefined()
-    expect(CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE).toBeUndefined()
+    expect(CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE).toBeDefined()
     expect(CONTROLLI_LOCALI.OPERAZIONE_SOSPESA).toBeUndefined()
     expect(CONTROLLI_LOCALI.TRASMISSIONE_REGISTRO).toBeUndefined()
+  })
+
+  it('NUMERO_DA_ANNULLARE: scarta la scansione salvata del FIR e lascia la voce a gesto (null)', async () => {
+    const p = porte()
+    expect(await CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE?.(ctx('NUMERO_DA_ANNULLARE'), p)).toBeNull()
+    expect(p.annullaScansioniDifferite).toHaveBeenCalledWith('t1', 'f1')
   })
 
   it('COPIA_CARTACEA: copia gia registrata = FATTA, altrimenti nessuna decisione', async () => {

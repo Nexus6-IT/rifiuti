@@ -5,11 +5,23 @@ import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
  * Scansione del FIR cartaceo salvata in continuita' RENTRI e caricata all'ente al ritorno del servizio (pila 14, P3a).
  * `DA_CARICARE` e `IN_ERRORE` tengono il file; `CARICATA` e `ANNULLATA` lo hanno cancellato (CHECK nella migration).
  */
-export const STATI_COPIA_DIFFERITA = ['DA_CARICARE', 'CARICATA', 'IN_ERRORE', 'ANNULLATA'] as const
+export const STATI_COPIA_DIFFERITA = [
+  'DA_CARICARE',
+  'IN_CORSO',
+  'CARICATA',
+  'IN_ERRORE',
+  'ANNULLATA',
+] as const
 export type StatoCopiaDifferita = (typeof STATI_COPIA_DIFFERITA)[number]
 
-/** Stati in cui la scansione e' ancora in attesa di essere caricata (il file c'e'). */
+/** Stati in cui la scansione e' ancora in attesa di essere caricata (il file c'e'): si puo' prendere in carico o eliminare. */
 export const STATI_IN_ATTESA: readonly StatoCopiaDifferita[] = ['DA_CARICARE', 'IN_ERRORE']
+
+/** In attesa o con un caricamento in atto (`IN_CORSO`): il file c'e' ancora e l'esito del tentativo si puo' scrivere. */
+export const STATI_APERTI: readonly StatoCopiaDifferita[] = ['DA_CARICARE', 'IN_CORSO', 'IN_ERRORE']
+
+/** Dopo quanto un `IN_CORSO` si considera abbandonato (processo caduto) e si puo' riprendere. */
+export const DURATA_CLAIM_MS = 15 * 60 * 1000
 
 /** I dati validati con cui la scansione si carichera': quelli di `CaricaCopiaCartaceaDto`, senza il file. */
 export interface DatiCopiaDifferita {
@@ -74,5 +86,6 @@ export const REGOLE_COPIA_DIFFERITA = [
   'COPIA_DIFFERITA_FIR_NON_IDONEO',
   'COPIA_DIFFERITA_GIA_SALVATA',
   'COPIA_DIFFERITA_NON_CARICABILE',
+  'COPIA_DIFFERITA_IN_CORSO',
   'COPIA_DIFFERITA_FIR_ANNULLATO',
 ] as const

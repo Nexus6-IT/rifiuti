@@ -35,9 +35,11 @@ function crea(
     annullato?: boolean
     carica?: jest.Mock
     caricata?: boolean
+    reclamo?: boolean
   } = {}
 ) {
   const repo = {
+    reclama: jest.fn().mockResolvedValue(o.reclamo ?? true),
     leggiConFile: jest.fn().mockResolvedValue('riga' in o ? o.riga : riga()),
     firAnnullato: jest.fn().mockResolvedValue(o.annullato ?? false),
     segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? true),
@@ -116,6 +118,22 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_FIR_ANNULLATO')
     expect(repo.annulla).toHaveBeenCalledWith('t1', 'c1')
     expect(carica).not.toHaveBeenCalled()
+  })
+
+  it('claim negato (un altro caricamento e in corso): 409 IN_CORSO, nessuna chiamata all ente', async () => {
+    const { uc, repo, carica } = crea({ reclamo: false })
+    const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
+    expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_IN_CORSO')
+    expect(carica).not.toHaveBeenCalled()
+    expect(repo.segnaErrore).not.toHaveBeenCalled()
+  })
+
+  it('il claim precede la chiamata all ente', async () => {
+    const { uc, repo, carica } = crea()
+    await uc.execute('t1', 'c1')
+    expect(repo.reclama.mock.invocationCallOrder[0]).toBeLessThan(
+      carica.mock.invocationCallOrder[0]
+    )
   })
 
   it.each(['CARICATA', 'ANNULLATA'] as const)('scansione %s: non si carica', async stato => {

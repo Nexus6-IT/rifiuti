@@ -91,7 +91,9 @@ export class SalvaCopiaDifferitaUseCase {
       fir.continuitaPeriodoId !== periodo.id ||
       !fir.aziendaTrasportatrice ||
       // La scansione deve portare il numero vidimato del FIR a cui la si lega: la voce di riallineamento si chiude per FIR.
-      (fir.numeroVidimato !== null && !stessoNumeroFir(fir.numeroVidimato, numeroFir))
+      // Fail closed: senza numero vidimato non si puo' provare che la scansione sia di quel FIR.
+      fir.numeroVidimato === null ||
+      !stessoNumeroFir(fir.numeroVidimato, numeroFir)
     ) {
       throw nonIdoneo()
     }

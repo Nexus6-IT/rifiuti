@@ -104,7 +104,13 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
   /** FIR emesso nel periodo; `trasportatore` = l'azienda e' il trasportatore (il codice fiscale coincide). */
   async function creaFir(
     az: Az,
-    o: { periodoId?: string | null; trasportatore?: boolean; annullato?: boolean } = {}
+    o: {
+      periodoId?: string | null
+      trasportatore?: boolean
+      annullato?: boolean
+      /** Numero vidimato consumato (USATO); `null` = nessuno. Default: `XYZW123456BC` per i FIR di continuita'. */
+      numero?: string | null
+    } = {}
   ): Promise<string> {
     const f = FIR.create({
       produttoreId: REG,
@@ -121,6 +127,8 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         UPDATE firs SET status = 'AWAITING_CARRIER'::fir_status, continuita_periodo_id = ${periodoId}::uuid
          WHERE id = ${f.id}::uuid`
     }
+    const numero = o.numero === undefined ? 'XYZW123456BC' : o.numero
+    if (periodoId && numero) await consuma(az, f.id, numero)
     const cf = o.trasportatore === false ? '98765432109' : az.partitaIva
     await owner.$executeRaw`UPDATE firs SET carrier_codice_fiscale = ${cf} WHERE id = ${f.id}::uuid`
     if (o.annullato) {
@@ -507,7 +515,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         annullato: false,
         continuitaPeriodoId: az.periodoId,
         aziendaTrasportatrice: true,
-        numeroVidimato: null,
+        numeroVidimato: 'XYZW123456BC',
       })
       expect((await repo.leggiFirPerSalvataggio(az.tenantId, altro))?.aziendaTrasportatrice).toBe(
         false
@@ -542,10 +550,8 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
 
     it('salva: senza firId il FIR e quello del periodo che ha consumato il numero (separatori ininfluenti)', async () => {
       const az = await azienda('PerNumero SRL')
-      const fir = await creaFir(az)
-      const altro = await creaFir(az)
-      await consuma(az, fir, 'XYZW-123456/BC')
-      await consuma(az, altro, 'ABCD 777777 FG')
+      const fir = await creaFir(az, { numero: 'XYZW-123456/BC' })
+      const altro = await creaFir(az, { numero: 'ABCD 777777 FG' })
       expect(await repo.trovaFirPerNumero(az.tenantId, az.periodoId, 'XYZW123456BC')).toBe(fir)
       expect(await repo.trovaFirPerNumero(az.tenantId, az.periodoId, 'QQQQ000001BC')).toBeNull()
       expect((await repo.leggiFirPerSalvataggio(az.tenantId, fir))?.numeroVidimato).toBe(
@@ -560,6 +566,15 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       // Un'altra azienda non trova il FIR dal numero.
       const b = await azienda('PerNumero B SRL')
       expect(await repo.trovaFirPerNumero(b.tenantId, b.periodoId, 'XYZW123456BC')).toBeNull()
+    })
+
+    it('salva: FIR senza numero vidimato = non idoneo (fail closed), anche con firId esplicito', async () => {
+      const az = await azienda('SenzaNumero SRL')
+      const fir = await creaFir(az, { numero: null })
+      await expect(salva.execute(comando(az, fir))).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_DIFFERITA_FIR_NON_IDONEO' },
+      })
+      expect(await repo.elenca(az.tenantId)).toHaveLength(0)
     })
 
     it('salva: FIR di un altro periodo, digitale, annullato o di un altro trasportatore = non idoneo', async () => {
@@ -671,6 +686,118 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       })
       expect(esegui).not.toHaveBeenCalled()
       expect(await lettura(s.id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
+    })
+
+    it('carica: due richieste in parallelo fanno UNA sola chiamata all ente; l altra e 409 IN_CORSO', async () => {
+      const az = await azienda('Concorrenza SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir))
+      const copia = await owner.firCopiaCartaceaRentri.create({
+        data: {
+          tenantId: az.tenantId,
+          firId: fir,
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: `ente-${randomUUID()}`,
+        },
+        select: { id: true },
+      })
+      // L'ente risponde lentamente: la seconda richiesta parte mentre la prima e ancora in volo.
+      const esegui = jest.fn(async () => {
+        await new Promise(r => setTimeout(r, 300))
+        return { copia: { id: copia.id }, giaPresente: false }
+      })
+      const carica = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => ({ execute: esegui }) } as never,
+        logger as never
+      )
+      const esiti = await Promise.allSettled([
+        carica.execute(az.tenantId, s.id),
+        carica.execute(az.tenantId, s.id),
+        carica.execute(az.tenantId, s.id),
+      ])
+      expect(esegui).toHaveBeenCalledTimes(1)
+      expect(esiti.filter(e => e.status === 'fulfilled')).toHaveLength(1)
+      const respinti = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
+      expect(respinti).toHaveLength(2)
+      for (const r of respinti) expect(r.reason.metadata.rule).toBe('COPIA_DIFFERITA_IN_CORSO')
+      expect((await lettura(s.id)).stato).toBe('CARICATA')
+    })
+
+    it('claim: IN_CORSO si riprende solo se abbandonato da piu di 15 minuti; da CARICATA o ANNULLATA mai', async () => {
+      const az = await azienda('Claim SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir))
+      expect(await repo.reclama(az.tenantId, s.id)).toBe(true)
+      expect((await lettura(s.id)).stato).toBe('IN_CORSO')
+      expect(await repo.reclama(az.tenantId, s.id)).toBe(false)
+      // Un IN_CORSO non si elimina ne si annulla da FIR: il file serve al caricamento in atto.
+      expect(await repo.annulla(az.tenantId, s.id)).toBe(false)
+      expect(await repo.annullaPerFir(az.tenantId, fir)).toBe(0)
+      await owner.$executeRaw`
+        UPDATE rentri_copie_cartacee_differite SET aggiornata_il = now() - interval '16 minutes'
+         WHERE id = ${s.id}::uuid`
+      expect(await repo.reclama(az.tenantId, s.id)).toBe(true)
+      // Altra azienda: nessun effetto.
+      const b = await azienda('Claim B SRL')
+      expect(await repo.reclama(b.tenantId, s.id)).toBe(false)
+      // L'esito di un tentativo fallito riporta a IN_ERRORE (file tenuto) e si puo riprendere.
+      expect(await repo.segnaErrore(az.tenantId, s.id, 'RENTRI_HTTP_503')).toBe(true)
+      expect(await lettura(s.id)).toMatchObject({ stato: 'IN_ERRORE', file_nullo: false })
+      expect(await repo.reclama(az.tenantId, s.id)).toBe(true)
+      await owner.$executeRaw`
+        UPDATE rentri_copie_cartacee_differite SET stato = 'CARICATA', file = NULL WHERE id = ${s.id}::uuid`
+      expect(await repo.reclama(az.tenantId, s.id)).toBe(false)
+    })
+
+    it('unico parziale: una scansione IN_CORSO conta come in attesa', async () => {
+      const az = await azienda('UnicoCorso SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir))
+      await repo.reclama(az.tenantId, s.id)
+      await expect(salva.execute(comando(az, fir))).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_DIFFERITA_GIA_SALVATA' },
+      })
+    })
+
+    it('carica: errore dell ente dopo il claim riporta IN_ERRORE e la riprova riesce', async () => {
+      const az = await azienda('DopoClaim SRL')
+      const fir = await creaFir(az)
+      const s = await salva.execute(comando(az, fir))
+      const esegui = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('rete'))
+        .mockResolvedValueOnce({
+          copia: {
+            id: (
+              await owner.firCopiaCartaceaRentri.create({
+                data: {
+                  tenantId: az.tenantId,
+                  firId: fir,
+                  numeroFir: 'XYZW123456BC',
+                  verso: 'CARICATA',
+                  ruolo: 'TRASPORTATORE',
+                  stato: 'CARICATA',
+                  identificativoEnte: `ente-${randomUUID()}`,
+                },
+                select: { id: true },
+              })
+            ).id,
+          },
+          giaPresente: false,
+        })
+      const carica = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => ({ execute: esegui }) } as never,
+        logger as never
+      )
+      await expect(carica.execute(az.tenantId, s.id)).rejects.toThrow('rete')
+      expect((await lettura(s.id)).stato).toBe('IN_ERRORE')
+      await carica.execute(az.tenantId, s.id)
+      expect((await lettura(s.id)).stato).toBe('CARICATA')
     })
 
     it('elimina: ANNULLATA col file cancellato; una gia caricata non si elimina', async () => {
@@ -829,6 +956,28 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         stato: 'ANNULLATA',
         file_nullo: true,
       })
+    })
+
+    it('FIR annullato in continuita: la voce NUMERO_DA_ANNULLARE scarta la scansione (file cancellato) e resta a gesto', async () => {
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const az = await azienda('AnnulloContinuita SRL')
+      const fir = await creaFir(az)
+      const scansione = await salva.execute(comando(az, fir))
+      await owner.$executeRaw`UPDATE firs SET status = 'CANCELLED'::fir_status WHERE id = ${fir}::uuid`
+      await chiudi(az)
+      const v = await owner.rentriRiallineamento.create({
+        data: {
+          tenantId: az.tenantId,
+          periodoId: az.periodoId,
+          tipo: 'NUMERO_DA_ANNULLARE',
+          oggettoTipo: 'FIR',
+          oggettoId: fir,
+        },
+      })
+      const { uc } = costruisci(jest.fn())
+      await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
+      expect(await lettura(scansione.id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
+      expect((await statoVoce(v.id)).stato).toBe('DA_FARE')
     })
 
     it('scansione caricata col clic (flag spento): il controllo locale chiude la voce FATTA', async () => {

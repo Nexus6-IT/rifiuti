@@ -6,7 +6,7 @@ import {
   CaricaCopiaCartaceaUseCase,
   type ComandoCaricaCopiaCartacea,
 } from '../../carica-copia-cartacea.use-case'
-import { STATI_IN_ATTESA, type CopiaDifferitaConFile } from './copia-differita'
+import { type CopiaDifferitaConFile } from './copia-differita'
 import { CopieDifferiteRepository } from './copie-differite.repository'
 
 export interface EsitoCaricaCopiaDifferita {
@@ -60,7 +60,7 @@ export class CaricaCopiaDifferitaUseCase {
   async execute(tenantId: string, id: string): Promise<EsitoCaricaCopiaDifferita> {
     const riga = await this.repository.leggiConFile(tenantId, id)
     if (!riga) throw DomainException.notFound('CopiaCartaceaDifferita', id)
-    if (!STATI_IN_ATTESA.includes(riga.stato)) {
+    if (riga.stato === 'CARICATA' || riga.stato === 'ANNULLATA') {
       throw DomainException.businessRuleViolation(
         'COPIA_DIFFERITA_NON_CARICABILE',
         riga.stato === 'CARICATA'
@@ -77,6 +77,13 @@ export class CaricaCopiaDifferitaUseCase {
       )
     }
 
+    // Claim atomico: chi non ottiene la riga (altro clic, job, altra scheda) non chiama l'ente.
+    if (!(await this.repository.reclama(tenantId, id))) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_DIFFERITA_IN_CORSO',
+        'Questa scansione è già in caricamento: attendi l’esito prima di riprovare.'
+      )
+    }
     try {
       const esito = await this.caricaCopia().execute(comandoDa(riga))
       // Se nel frattempo un altro giro l'ha chiusa, il risultato e' lo stesso: la copia e' registrata.

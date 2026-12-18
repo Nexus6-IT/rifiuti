@@ -81,7 +81,7 @@ export type StatoVoce =
   | 'NON_DOVUTA'
   | 'FATTA_ALTROVE'
 
-export type StatoScansione = 'DA_CARICARE' | 'CARICATA' | 'IN_ERRORE' | 'ANNULLATA'
+export type StatoScansione = 'DA_CARICARE' | 'IN_CORSO' | 'CARICATA' | 'IN_ERRORE' | 'ANNULLATA'
 
 /** La scansione del FIR cartaceo salvata in continuita' come la mostra la voce di riallineamento (mai il file). */
 export interface ScansioneSalvata {

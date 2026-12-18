@@ -14,14 +14,15 @@ describe('traduciErroreScansione', () => {
     expect((r as { messaggio: string }).messaggio).not.toContain('12345678903')
   })
 
-  it.each(['COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA', 'COPIA_CARTACEA_ESITO_ILLEGGIBILE'])(
-    '%s si riprova',
-    regola => {
-      expect(
-        traduciErroreScansione(DomainException.businessRuleViolation(regola, 'x'))
-      ).toMatchObject({ ok: false, codice: regola, definitivo: false })
-    }
-  )
+  it.each([
+    'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+    'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
+    'COPIA_DIFFERITA_IN_CORSO',
+  ])('%s si riprova', regola => {
+    expect(
+      traduciErroreScansione(DomainException.businessRuleViolation(regola, 'x'))
+    ).toMatchObject({ ok: false, codice: regola, definitivo: false })
+  })
 
   it('un guasto di rete o un errore qualunque si riprova e non porta il testo originale', () => {
     const r = traduciErroreScansione(

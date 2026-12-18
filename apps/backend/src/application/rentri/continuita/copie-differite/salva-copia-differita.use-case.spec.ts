@@ -45,7 +45,7 @@ function crea(
             annullato: false,
             continuitaPeriodoId: PERIODO,
             aziendaTrasportatrice: true,
-            numeroVidimato: null,
+            numeroVidimato: 'XYZW 123456 BC',
           }
     ),
     trovaFirPerNumero: jest.fn().mockResolvedValue('trovato' in o ? o.trovato : FIR),
@@ -143,7 +143,7 @@ describe('SalvaCopiaDifferitaUseCase', () => {
           annullato: false,
           continuitaPeriodoId: 'altro',
           aziendaTrasportatrice: true,
-          numeroVidimato: null,
+          numeroVidimato: 'XYZW 123456 BC',
         },
       },
     ],
@@ -154,7 +154,7 @@ describe('SalvaCopiaDifferitaUseCase', () => {
           annullato: false,
           continuitaPeriodoId: null,
           aziendaTrasportatrice: true,
-          numeroVidimato: null,
+          numeroVidimato: 'XYZW 123456 BC',
         },
       },
     ],
@@ -165,7 +165,7 @@ describe('SalvaCopiaDifferitaUseCase', () => {
           annullato: true,
           continuitaPeriodoId: PERIODO,
           aziendaTrasportatrice: true,
-          numeroVidimato: null,
+          numeroVidimato: 'XYZW 123456 BC',
         },
       },
     ],
@@ -176,7 +176,7 @@ describe('SalvaCopiaDifferitaUseCase', () => {
           annullato: false,
           continuitaPeriodoId: PERIODO,
           aziendaTrasportatrice: false,
-          numeroVidimato: null,
+          numeroVidimato: 'XYZW 123456 BC',
         },
       },
     ],
@@ -211,6 +211,19 @@ describe('SalvaCopiaDifferitaUseCase', () => {
     const sbagliato = crea({ fir: { ...base, numeroVidimato: 'XYZW 999999 BC' } })
     expect(await regola(sbagliato.uc.execute(comando()))).toBe('COPIA_DIFFERITA_FIR_NON_IDONEO')
     expect(sbagliato.repo.salva).not.toHaveBeenCalled()
+  })
+
+  it('FIR senza numero vidimato: rifiuta (fail closed), anche con firId esplicito', async () => {
+    const { uc, repo } = crea({
+      fir: {
+        annullato: false,
+        continuitaPeriodoId: PERIODO,
+        aziendaTrasportatrice: true,
+        numeroVidimato: null,
+      },
+    })
+    expect(await regola(uc.execute(comando()))).toBe('COPIA_DIFFERITA_FIR_NON_IDONEO')
+    expect(repo.salva).not.toHaveBeenCalled()
   })
 
   it('una seconda scansione per lo stesso FIR: il 409 del repository sale com e', async () => {

@@ -6,6 +6,8 @@ import { PrismaService } from '../../../../infrastructure/persistence/prisma.ser
 import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
 import { identificativiTenant, soggettoCoincide } from '../../soggetto-tenant-rentri'
 import {
+  DURATA_CLAIM_MS,
+  STATI_APERTI,
   STATI_IN_ATTESA,
   type CopiaDifferitaConFile,
   type CopiaDifferitaMeta,
@@ -234,12 +236,36 @@ export class CopieDifferiteRepository {
     })
   }
 
+  /**
+   * Prende in carico la scansione con UN solo UPDATE condizionato (claim atomico): `true` solo per chi la porta a
+   * `IN_CORSO`. Vale per `DA_CARICARE`/`IN_ERRORE` e per un `IN_CORSO` abbandonato da piu' di 15 minuti. Chi non
+   * ottiene la riga non deve chiamare l'ente: un secondo POST duplicherebbe la copia per il produttore.
+   */
+  async reclama(tenantId: string, id: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const adesso = new Date()
+      const scaduto = new Date(adesso.getTime() - DURATA_CLAIM_MS)
+      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+        where: {
+          id,
+          tenantId,
+          OR: [
+            { stato: { in: [...STATI_IN_ATTESA] } },
+            { stato: 'IN_CORSO', aggiornataIl: { lt: scaduto } },
+          ],
+        },
+        data: { stato: 'IN_CORSO', aggiornataIl: adesso },
+      })
+      return count > 0
+    })
+  }
+
   /** `true` se la scansione era in attesa ed e' diventata `CARICATA` (file cancellato). */
   async segnaCaricata(tenantId: string, id: string, copiaId: string): Promise<boolean> {
     return this.nelTenant(tenantId, async () => {
       const adesso = new Date()
       const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
-        where: { id, tenantId, stato: { in: [...STATI_IN_ATTESA] } },
+        where: { id, tenantId, stato: { in: [...STATI_APERTI] } },
         data: {
           stato: 'CARICATA',
           file: null,
@@ -257,7 +283,7 @@ export class CopieDifferiteRepository {
   async segnaErrore(tenantId: string, id: string, codice: string): Promise<boolean> {
     return this.nelTenant(tenantId, async () => {
       const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
-        where: { id, tenantId, stato: { in: [...STATI_IN_ATTESA] } },
+        where: { id, tenantId, stato: { in: [...STATI_APERTI] } },
         data: { stato: 'IN_ERRORE', erroreCodice: codice.slice(0, 100), aggiornataIl: new Date() },
       })
       return count > 0

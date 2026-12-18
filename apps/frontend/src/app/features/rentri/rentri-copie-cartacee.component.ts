@@ -660,6 +660,8 @@ export class RentriCopieCartaceeComponent implements OnInit {
     switch (s.stato) {
       case 'DA_CARICARE':
         return 'Da caricare'
+      case 'IN_CORSO':
+        return 'In caricamento'
       case 'IN_ERRORE':
         return 'Ultimo tentativo non riuscito'
       case 'CARICATA':
