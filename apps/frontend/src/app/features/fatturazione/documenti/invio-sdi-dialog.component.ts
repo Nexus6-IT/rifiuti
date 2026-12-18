@@ -14,7 +14,7 @@ import {
 export const MSG_INVIO_SDI =
   'I documenti scelti verranno accodati e inviati allo SDI. Dopo l’invio diventano emessi e non si potranno più annullare.'
 export const MSG_GIA_EMESSI =
-  'Sono stati inviati allo SDI e poi scartati o finiti in errore: confermando li accodi di nuovo.'
+  'Sono stati emessi dall’invio allo SDI ma non risultano arrivati o sono stati scartati: confermando li accodi di nuovo.'
 export const MSG_FUORI_SDI =
   'Un documento emesso fuori dallo SDI (XML scaricato, esportato al gestionale contabile o segnato come emesso) non si può più inviare da qui. Se l’hai già trasmesso da un altro canale non serve altro. Se non è mai passato dallo SDI, emetti una nota di credito che lo storna e una nuova fattura, e invia quella.'
 

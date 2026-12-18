@@ -326,6 +326,19 @@ describe('SDI 4.5d: annullo di un emesso scartato (Postgres reale)', () => {
       expect(await canale(s)).toBe('ESTERNO')
     })
 
+    it('una trasmissione EMESSA su un documento ESTERNO e respinta; su canale SDI o senza canale passa', async () => {
+      const esterno = await scenario()
+      await imposta(esterno, 'ESTERNO')
+      await expect(comeApp(esterno.t, tx => inserisci(tx, esterno))).rejects.toThrow(
+        /un documento emesso fuori SDI non si invia allo SDI/
+      )
+      const sdi = await scenario()
+      await imposta(sdi, 'SDI')
+      await comeApp(sdi.t, tx => inserisci(tx, sdi))
+      const legacy = await scenario()
+      await comeApp(legacy.t, tx => inserisci(tx, legacy))
+    })
+
     it('un valore fuori dal CHECK e respinto', async () => {
       const s = await scenario()
       await expect(imposta(s, 'ALTRO')).rejects.toThrow(/documenti_fattura_canale_emissione_valido/)

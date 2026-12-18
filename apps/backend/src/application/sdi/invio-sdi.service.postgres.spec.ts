@@ -241,6 +241,22 @@ describe('InvioSdiService — Postgres reale, ruolo wasteflow_app', () => {
     expect(await trasmissioni(az.tenantId)).toHaveLength(1)
   }, 90_000)
 
+  it('gara: il documento diventa ESTERNO fra la lettura e l INSERT: saltato EMESSO_FUORI_SDI, nessuna trasmissione', async () => {
+    const az = await aziendaSdi()
+    const [d] = await b.definitivi(az, 1)
+    const originale = xml.xml.bind(xml)
+    jest.spyOn(xml, 'xml').mockImplementation(async (...args) => {
+      // Un altro utente segna come emesso dopo la lettura dell'invio.
+      await xml.segnaEmesso(az.tenantId, az.utenteId, d.id, (await b.documento(d.id)).versione)
+      return originale(...args)
+    })
+    const r = await accoda(az, [d.id], true)
+    expect(r.accodate).toEqual([])
+    expect(r.saltate).toEqual([{ documentoId: d.id, motivo: 'EMESSO_FUORI_SDI' }])
+    expect(await trasmissioni(az.tenantId)).toHaveLength(0)
+    expect(await canaleDi(d.id)).toBe('ESTERNO')
+  }, 90_000)
+
   it('l invio normale scrive il canale SDI; dopo ERRORE_INVIO senza conferma GIA_EMESSO, con conferma accodato', async () => {
     const az = await aziendaSdi()
     const [d] = await b.definitivi(az, 1)

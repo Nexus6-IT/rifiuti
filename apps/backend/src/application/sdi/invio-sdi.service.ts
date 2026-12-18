@@ -352,6 +352,13 @@ export class InvioSdiService {
       ) {
         return { motivo: 'NON_DEFINITIVO' }
       }
+      // Gara persa contro l'emissione fuori SDI (segna come emesso, export, XML scaricato).
+      if (
+        e instanceof Error &&
+        e.message.includes('un documento emesso fuori SDI non si invia allo SDI')
+      ) {
+        return { motivo: 'EMESSO_FUORI_SDI' }
+      }
       throw e
     }
     return { trasmissioneId, avvisi }

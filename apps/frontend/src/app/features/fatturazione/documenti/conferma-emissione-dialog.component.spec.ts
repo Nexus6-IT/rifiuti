@@ -24,6 +24,14 @@ describe('ConfermaEmissioneDialogComponent', () => {
     fixture.detectChanges()
   })
 
+  it('avverte che dopo il documento non si potra piu inviare allo SDI', () => {
+    comp.visible = true
+    fixture.detectChanges()
+    const t = document.body.querySelector('[data-testid="conferma-emissione-sdi"]')!.textContent!
+    expect(t).toContain('non si potrà più inviare allo SDI')
+    expect(t).toContain('nota di credito')
+  })
+
   it('mostra la frase della decisione 12', () => {
     expect(MSG_EMISSIONE).toBe('La fattura diventerà emessa e non si potrà più annullare.')
     expect(q('conferma-emissione-testo')?.textContent).toContain(MSG_EMISSIONE)

@@ -7,10 +7,16 @@
 --     `ESTERNO` = emesso fuori SDI (XML scaricato o zip, «segna come emesso», export contabile). Si scrive insieme
 --     a `emesso_il`, nella stessa UPDATE. Un documento emesso fuori SDI non si invia piu' allo SDI.
 --  2. `documenti_fattura_immutabile()`: ripresa dal corpo di `20261122130000_sdi_scarto_produzione`; `canale_emissione`
---     entra fra le colonne permesse, ma nel documento non in bozza passa solo da NULL a valore (e solo insieme
---     all'emissione, mai su un annullato) e poi non cambia piu'.
--- Come si annulla: riapplicare `documenti_fattura_immutabile()` di `20261122130000_sdi_scarto_produzione`; la colonna
--- resta innocua (e va tolta a mano insieme al CHECK solo se serve).
+--     entra fra le colonne permesse, ma nel documento non in bozza passa solo da NULL a valore e poi non cambia piu'.
+--     Il valore si scrive solo su un documento con `emesso_il` valorizzato e non ANNULLATO. Il trigger NON impone che
+--     il canale venga scritto insieme alla prima emissione: su un documento gia' emesso e senza canale (precedente
+--     a questa migration) il canale si puo' ancora scrivere una volta; lo fa solo il codice, e solo con `emesso_il`.
+--  3. `trasmissioni_sdi_documento_non_annullato()`: respinge anche l'INSERT di una trasmissione EMESSA su un documento
+--     con canale `ESTERNO` (stessa riga gia' bloccata con `FOR NO KEY UPDATE`): chiude la gara fra la lettura senza lock
+--     dell'invio e l'emissione fuori SDI. NON controlla i documenti senza canale (precedenti alla migration): per
+--     quelli la regola «nessuna trasmissione EMESSA = fuori SDI» resta applicativa.
+-- Come si annulla: riapplicare `documenti_fattura_immutabile()` e `trasmissioni_sdi_documento_non_annullato()` di
+-- `20261122130000_sdi_scarto_produzione`; la colonna resta innocua (e va tolta a mano insieme al CHECK solo se serve).
 
 SET LOCAL lock_timeout = '5s';
 
@@ -120,6 +126,31 @@ BEGIN
   END IF;
   IF OLD.progressivo_file IS NOT NULL AND NEW.progressivo_file IS DISTINCT FROM OLD.progressivo_file THEN
     RAISE EXCEPTION 'documenti_fattura: progressivo_file gia'' scritto';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+
+CREATE OR REPLACE FUNCTION trasmissioni_sdi_documento_non_annullato() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_stato "stato_documento_fattura";
+  v_canale varchar(10);
+BEGIN
+  SELECT d.stato, d.canale_emissione INTO v_stato, v_canale FROM "documenti_fattura" d
+    WHERE d.id = NEW.documento_id AND d.tenant_id = NEW.tenant_id
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'documento % non trovato per la trasmissione SDI', NEW.documento_id
+      USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  IF v_stato = 'ANNULLATO' THEN
+    RAISE EXCEPTION 'un documento annullato non si invia allo SDI (documento %)', NEW.documento_id
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  IF NEW.direzione = 'EMESSA' AND v_canale = 'ESTERNO' THEN
+    RAISE EXCEPTION 'un documento emesso fuori SDI non si invia allo SDI (documento %)', NEW.documento_id
+      USING ERRCODE = 'integrity_constraint_violation';
   END IF;
   RETURN NEW;
 END
