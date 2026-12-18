@@ -54,6 +54,47 @@ describe('InvioSdiDialogComponent', () => {
     expect(confermati).toEqual([{ confermaGiaEmesso: true }])
   })
 
+  it('con documenti emessi fuori SDI: li dichiara esclusi con la strada da seguire, la conferma non li riguarda', () => {
+    comp.fuoriSdi = 1
+    comp.giaEmessi = 0
+    fixture.detectChanges()
+    const nota = q('invio-sdi-fuori-sdi')!.textContent!
+    expect(nota).toContain('1 documento è già stato emesso fuori dallo SDI e non sarà inviato')
+    expect(nota).toContain('nota di credito')
+    expect(nota).toContain('nuova fattura')
+    expect(q('invio-sdi-gia-emessi')).toBeNull()
+    const confermati: { confermaGiaEmesso: boolean }[] = []
+    comp.confermato.subscribe(v => confermati.push(v))
+    q('invio-sdi-ok')!.querySelector('button')!.click()
+    expect(confermati).toEqual([{ confermaGiaEmesso: false }])
+  })
+
+  it('se tutti i selezionati sono fuori SDI: bottone disabilitato e nessuna emissione, anche con la spunta', () => {
+    comp.quanti = 2
+    comp.fuoriSdi = 2
+    comp.giaEmessi = 0
+    fixture.detectChanges()
+    expect(q('invio-sdi-fuori-sdi')!.textContent).toContain('2 documenti sono già stati emessi')
+    expect(q('invio-sdi-ok')!.querySelector('button')!.disabled).toBeTrue()
+    const confermati: { confermaGiaEmesso: boolean }[] = []
+    comp.confermato.subscribe(v => confermati.push(v))
+    comp.confermaGiaEmesso = true
+    comp.conferma()
+    expect(confermati).toEqual([])
+  })
+
+  it('il motivo EMESSO_FUORI_SDI nell esito ha l etichetta con la strada da seguire', () => {
+    comp.esito = {
+      accodate: [],
+      saltate: [{ documentoId: 'a', motivo: 'EMESSO_FUORI_SDI' }],
+    }
+    comp.nomi = { a: '1/A' }
+    fixture.detectChanges()
+    const t = q('invio-sdi-saltato')!.textContent!
+    expect(t).toContain('1/A')
+    expect(t).toContain('nota di credito')
+  })
+
   it('durante la richiesta: conferma e chiusura bloccate', () => {
     comp.inCorso = true
     fixture.detectChanges()
@@ -82,7 +123,7 @@ describe('InvioSdiDialogComponent', () => {
       document.body.querySelectorAll('[data-testid="invio-sdi-saltato"]')
     ).map(x => x.textContent!.replace(/\s+/g, ' ').trim())
     expect(voci).toEqual([
-      '6/A: È già stato emesso (XML scaricato): serve la conferma',
+      '6/A: È già stato emesso dall’invio allo SDI: serve la conferma',
       'Documento: Documento non trovato',
     ])
     expect(q('invio-sdi-ok')).toBeNull()

@@ -469,7 +469,8 @@ export class ExportService {
       () =>
         tx.$queryRaw<{ id: string; numero: string | null }[]>`
         UPDATE "documenti_fattura" d
-        SET emesso_il = now(), versione = d.versione + 1, updated_at = now()
+        SET emesso_il = now(), canale_emissione = 'ESTERNO', versione = d.versione + 1,
+            updated_at = now()
         WHERE d.tenant_id = ${tenantId}::uuid AND d.id IN (SELECT unnest(${ids}::uuid[]))
           AND d.stato = 'DEFINITIVO' AND d.emesso_il IS NULL
         RETURNING d.id::text AS id, d.numero_testo AS numero`

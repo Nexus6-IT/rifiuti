@@ -14,12 +14,15 @@ import {
 export const MSG_INVIO_SDI =
   'I documenti scelti verranno accodati e inviati allo SDI. Dopo l’invio diventano emessi e non si potranno più annullare.'
 export const MSG_GIA_EMESSI =
-  'Se hai già caricato questi documenti su un altro canale, lo SDI li scarterà come duplicati.'
+  'Sono stati inviati allo SDI e poi scartati o finiti in errore: confermando li accodi di nuovo.'
+export const MSG_FUORI_SDI =
+  'Un documento emesso fuori dallo SDI (XML scaricato, esportato al gestionale contabile o segnato come emesso) non si può più inviare da qui. Se l’hai già trasmesso da un altro canale non serve altro. Se non è mai passato dallo SDI, emetti una nota di credito che lo storna e una nuova fattura, e invia quella.'
 
 /**
  * Conferma di «Invia allo SDI» (4.5b). Mostra quanti documenti si accodano e, se fra i selezionati
- * ce ne sono di già emessi (XML scaricato o «segnato come emesso»), chiede una conferma esplicita
- * in piu'. Dopo la risposta (202) mostra quanti sono stati accodati e, per ogni documento saltato,
+ * ce ne sono di già emessi dall'invio SDI, chiede una conferma esplicita in piu'; quelli emessi
+ * fuori SDI (XML scaricato, esportato, «segnato come emesso») non si inviano: li dichiara esclusi con
+ * la strada da seguire, e se sono tutti i selezionati il bottone resta spento. Dopo la risposta (202) mostra quanti sono stati accodati e, per ogni documento saltato,
  * il motivo. Chiusura e conferma sono bloccate mentre la richiesta e' in corso.
  */
 @Component({
@@ -51,6 +54,17 @@ export const MSG_GIA_EMESSI =
           {{ quanti === 1 ? '1 documento selezionato.' : quanti + ' documenti selezionati.' }}
         </p>
         <p data-testid="invio-sdi-testo">{{ msgInvio }}</p>
+        <div *ngIf="fuoriSdi > 0" class="avviso-nota" role="note" data-testid="invio-sdi-fuori-sdi">
+          <p>
+            {{
+              fuoriSdi === 1
+                ? '1 documento è già stato emesso fuori dallo SDI e non sarà inviato.'
+                : fuoriSdi +
+                  ' documenti sono già stati emessi fuori dallo SDI e non saranno inviati.'
+            }}
+            {{ msgFuoriSdi }}
+          </p>
+        </div>
         <div
           *ngIf="giaEmessi > 0"
           class="avviso-nota"
@@ -116,7 +130,7 @@ export const MSG_GIA_EMESSI =
           <p-button
             label="Invia allo SDI"
             icon="pi pi-send"
-            [disabled]="inCorso || (giaEmessi > 0 && !confermaGiaEmesso)"
+            [disabled]="nonInviabile"
             [loading]="inCorso"
             (onClick)="conferma()"
             data-testid="invio-sdi-ok"
@@ -144,6 +158,8 @@ export class InvioSdiDialogComponent {
   @Input() quanti = 0
   /** Fra i selezionati, quelli gia' emessi. */
   @Input() giaEmessi = 0
+  /** Fra i selezionati, quelli emessi fuori SDI: esclusi dall'invio, non superabili con la conferma. */
+  @Input() fuoriSdi = 0
   @Input() inCorso = false
   @Input() errore: string | null = null
   /** Risposta del backend, dopo la conferma. */
@@ -156,6 +172,16 @@ export class InvioSdiDialogComponent {
   confermaGiaEmesso = false
   readonly msgInvio = MSG_INVIO_SDI
   readonly msgGiaEmessi = MSG_GIA_EMESSI
+  readonly msgFuoriSdi = MSG_FUORI_SDI
+
+  /** Niente da inviare (tutti fuori SDI), richiesta in corso o conferma mancante. */
+  get nonInviabile(): boolean {
+    return (
+      this.inCorso ||
+      (this.quanti > 0 && this.fuoriSdi >= this.quanti) ||
+      (this.giaEmessi > 0 && !this.confermaGiaEmesso)
+    )
+  }
 
   nome(id: string): string {
     return this.nomi[id] ?? 'Documento'
@@ -166,7 +192,7 @@ export class InvioSdiDialogComponent {
   }
 
   conferma(): void {
-    if (this.inCorso || (this.giaEmessi > 0 && !this.confermaGiaEmesso)) return
+    if (this.nonInviabile) return
     this.confermato.emit({ confermaGiaEmesso: this.giaEmessi > 0 && this.confermaGiaEmesso })
   }
 

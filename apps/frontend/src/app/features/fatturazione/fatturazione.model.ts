@@ -154,6 +154,8 @@ export interface DocumentoRiga {
   avvisi: SegnalazioneVista[]
   esclusoDaDefinitiva: boolean
   emessoIl: string | null
+  /** Emesso fuori dallo SDI (XML scaricato, segnato, esportato): non si invia piu' allo SDI. */
+  emessoFuoriSdi: boolean
   annullabile: boolean
   motivoNonAnnullabile: MotivoNonAnnullabile | null
   stornabile: boolean
@@ -305,6 +307,7 @@ export const CHIAVI_DOCUMENTO_RIGA: Record<keyof DocumentoRiga, true> = {
   avvisi: true,
   esclusoDaDefinitiva: true,
   emessoIl: true,
+  emessoFuoriSdi: true,
   annullabile: true,
   motivoNonAnnullabile: true,
   stornabile: true,

@@ -302,4 +302,72 @@ describe('SDI 4.5d: annullo di un emesso scartato (Postgres reale)', () => {
       expect(n).toBe(1)
     })
   })
+
+  describe('canale_emissione (pila 14 P2): da NULL a valore una volta sola, mai altrove', () => {
+    const imposta = (s: Scenario, valore: string | null) =>
+      comeApp(s.t, tx =>
+        tx.$executeRawUnsafe(
+          `UPDATE documenti_fattura SET canale_emissione = $2 WHERE id = $1::uuid`,
+          s.documentoId,
+          valore
+        )
+      )
+    const canale = async (s: Scenario) =>
+      (
+        await owner.$queryRawUnsafe<{ c: string | null }[]>(
+          `SELECT canale_emissione AS c FROM documenti_fattura WHERE id = $1::uuid`,
+          s.documentoId
+        )
+      )[0].c
+
+    it('su un emesso senza canale: NULL -> ESTERNO ammesso', async () => {
+      const s = await scenario()
+      await imposta(s, 'ESTERNO')
+      expect(await canale(s)).toBe('ESTERNO')
+    })
+
+    it('un valore fuori dal CHECK e respinto', async () => {
+      const s = await scenario()
+      await expect(imposta(s, 'ALTRO')).rejects.toThrow(/documenti_fattura_canale_emissione_valido/)
+    })
+
+    it('un valore gia scritto non cambia, ne torna NULL', async () => {
+      const s = await scenario()
+      await imposta(s, 'ESTERNO')
+      await expect(imposta(s, 'SDI')).rejects.toThrow(/canale_emissione gia' scritto/)
+      await expect(imposta(s, null)).rejects.toThrow(/canale_emissione gia' scritto/)
+      expect(await canale(s)).toBe('ESTERNO')
+    })
+
+    it('senza emesso_il il canale non si scrive', async () => {
+      const s = await scenario()
+      await owner.$executeRawUnsafe(
+        `ALTER TABLE documenti_fattura DISABLE TRIGGER documenti_fattura_immutabile`
+      )
+      try {
+        await owner.$executeRawUnsafe(
+          `UPDATE documenti_fattura SET emesso_il = NULL WHERE id = $1::uuid`,
+          s.documentoId
+        )
+      } finally {
+        await owner.$executeRawUnsafe(
+          `ALTER TABLE documenti_fattura ENABLE TRIGGER documenti_fattura_immutabile`
+        )
+      }
+      await expect(imposta(s, 'SDI')).rejects.toThrow(/si scrive solo con l'emissione/)
+    })
+
+    it('le altre colonne restano immutabili anche insieme al canale', async () => {
+      const s = await scenario()
+      await expect(
+        comeApp(s.t, tx =>
+          tx.$executeRawUnsafe(
+            `UPDATE documenti_fattura SET canale_emissione = 'SDI', totale_documento = 5 WHERE id = $1::uuid`,
+            s.documentoId
+          )
+        )
+      ).rejects.toThrow(/documento non in bozza immutabile/)
+      expect(await canale(s)).toBeNull()
+    })
+  })
 })

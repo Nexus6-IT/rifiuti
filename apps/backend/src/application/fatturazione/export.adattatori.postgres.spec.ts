@@ -258,6 +258,11 @@ describe('ExportService con adattatore — Postgres reale, ruolo wasteflow_app',
     expect(def.emesso_il).not.toBeNull()
     expect(def.versione).toBe(2)
     expect((await stato(a.annullatoId)).emesso_il).toBeNull()
+    const [canale] = await owner.$queryRawUnsafe<{ canale: string | null }[]>(
+      `SELECT canale_emissione AS canale FROM documenti_fattura WHERE id = $1::uuid`,
+      a.definitivoId
+    )
+    expect(canale.canale).toBe('ESTERNO')
     const emessi = await owner.activityLog.findMany({
       where: { tenantId: a.tenantId, action: 'DOCUMENTO_FATTURA_EMESSO' },
     })

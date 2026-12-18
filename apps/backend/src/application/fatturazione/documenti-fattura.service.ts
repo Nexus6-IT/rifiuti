@@ -22,6 +22,7 @@ import {
   type EsitoFiscale,
   type StatoTrasmissioneSdi,
 } from '../../domain/fatturazione/sdi/codici'
+import { emessoFuoriSdi } from '../../domain/fatturazione/sdi/emissione-fuori-sdi'
 import { esitoFiscale } from '../../domain/fatturazione/sdi/stato'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
@@ -67,6 +68,8 @@ export interface DocumentoRiga {
   avvisi: SegnalazioneVista[]
   esclusoDaDefinitiva: boolean
   emessoIl: string | null
+  /** Emesso fuori dallo SDI (XML scaricato, segnato, esportato): non si invia piu' allo SDI. */
+  emessoFuoriSdi: boolean
   annullabile: boolean
   motivoNonAnnullabile: MotivoNonAnnullabile | null
   stornabile: boolean
@@ -287,6 +290,8 @@ interface TestataLetta {
   avvisiColonna: string[]
   esclusoDaDefinitiva: boolean
   emessoIl: string | null
+  canaleEmissione: string | null
+  haTrasmissioneEmessa: boolean
   xmlGenerato: boolean
   segnalazioni: FotografiaSalvata['segnalazioni'] | null
 }
@@ -556,6 +561,10 @@ export class DocumentiFatturaService {
              COALESCE(d.avvisi, ARRAY[]::text[]) AS "avvisiColonna",
              d.escluso_da_definitiva AS "esclusoDaDefinitiva",
              to_char(d.emesso_il, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "emessoIl",
+             d.canale_emissione AS "canaleEmissione",
+             EXISTS (SELECT 1 FROM "trasmissioni_sdi" te
+                     WHERE te.tenant_id = d.tenant_id AND te.documento_id = d.id
+                       AND te.direzione = 'EMESSA') AS "haTrasmissioneEmessa",
              (d.xml IS NOT NULL) AS "xmlGenerato",
              d.fotografia -> 'segnalazioni' AS segnalazioni
       FROM "documenti_fattura" d
@@ -676,6 +685,7 @@ export class DocumentiFatturaService {
       ),
       esclusoDaDefinitiva: t.esclusoDaDefinitiva,
       emessoIl: t.emessoIl,
+      emessoFuoriSdi: emessoFuoriSdi(t),
       annullabile,
       motivoNonAnnullabile: motivo,
       stornabile: storno.stornabile,

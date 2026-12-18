@@ -578,6 +578,7 @@ function chiaviPerMappature(err: unknown): ChiaveMancante[] {
         [visible]="invioSdiAperto()"
         [quanti]="selezione().size"
         [giaEmessi]="documentiGiaEmessi()"
+        [fuoriSdi]="documentiFuoriSdi()"
         [inCorso]="invioSdiInCorso()"
         [errore]="invioSdiErrore()"
         [esito]="invioSdiEsito()"
@@ -674,7 +675,15 @@ export class DocumentiListaComponent {
   })
   readonly documentiGiaEmessi = computed(() => {
     this.righe()
-    return [...this.selezione()].filter(id => this.viste.get(id)?.emessoIl != null).length
+    return [...this.selezione()].filter(id => {
+      const r = this.viste.get(id)
+      return r?.emessoIl != null && r.emessoFuoriSdi !== true
+    }).length
+  })
+  /** Selezionati emessi fuori SDI: il backend li salta sempre, qui non si mandano nemmeno. */
+  readonly documentiFuoriSdi = computed(() => {
+    this.righe()
+    return [...this.selezione()].filter(id => this.viste.get(id)?.emessoFuoriSdi === true).length
   })
   readonly voceSdi = (s: StatoTrasmissioneSdi) => STATI_SDI_VOCI[s]
   readonly opzioniStatiSdi: { label: string; value: FiltroStatoSdi }[] = [
@@ -999,7 +1008,7 @@ export class DocumentiListaComponent {
 
   confermaInvioSdi(confermaGiaEmesso: boolean): void {
     if (!this.puoInviareSdi() || this.invioSdiInCorso()) return
-    const ids = [...this.selezione()]
+    const ids = [...this.selezione()].filter(id => this.viste.get(id)?.emessoFuoriSdi !== true)
     if (ids.length === 0) return
     this.invioSdiInCorso.set(true)
     this.invioSdiErrore.set(null)

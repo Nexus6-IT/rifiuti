@@ -196,16 +196,70 @@ describe('InvioSdiService — Postgres reale, ruolo wasteflow_app', () => {
     expect(await trasmissioni(az2.tenantId)).toHaveLength(0)
   }, 120_000)
 
-  it('gia emesso (XML scaricato) senza conferma: saltato GIA_EMESSO; con conferma: accodato', async () => {
+  const canaleDi = async (id: string) =>
+    (
+      await owner.$queryRawUnsafe<{ canale: string | null }[]>(
+        `SELECT canale_emissione AS canale FROM documenti_fattura WHERE id = $1::uuid`,
+        id
+      )
+    )[0].canale
+
+  it('emesso fuori SDI (XML scaricato): saltato EMESSO_FUORI_SDI anche con la conferma, nessuna trasmissione', async () => {
     const az = await aziendaSdi()
     const [d] = await b.definitivi(az, 1)
     await xml.xml(az.tenantId, az.utenteId, d.id, { confermaEmissione: true })
+    expect(await canaleDi(d.id)).toBe('ESTERNO')
+    const senza = await accoda(az, [d.id])
+    expect(senza.saltate).toEqual([{ documentoId: d.id, motivo: 'EMESSO_FUORI_SDI' }])
+    const con = await accoda(az, [d.id], true)
+    expect(con.saltate).toEqual([{ documentoId: d.id, motivo: 'EMESSO_FUORI_SDI' }])
+    expect(con.accodate).toEqual([])
+    expect(await trasmissioni(az.tenantId)).toHaveLength(0)
+  }, 90_000)
+
+  it('emesso fuori SDI con «segna come emesso»: canale ESTERNO e invio saltato anche con la conferma', async () => {
+    const az = await aziendaSdi()
+    const [d] = await b.definitivi(az, 1)
+    await xml.segnaEmesso(az.tenantId, az.utenteId, d.id, (await b.documento(d.id)).versione)
+    expect(await canaleDi(d.id)).toBe('ESTERNO')
+    const r = await accoda(az, [d.id], true)
+    expect(r.saltate).toEqual([{ documentoId: d.id, motivo: 'EMESSO_FUORI_SDI' }])
+    expect(await trasmissioni(az.tenantId)).toHaveLength(0)
+  }, 90_000)
+
+  it('emesso dall invio con INSERT della trasmissione fallito (canale SDI, nessuna trasmissione): resta inviabile', async () => {
+    const az = await aziendaSdi()
+    const [d] = await b.definitivi(az, 1)
+    // Come `accodaUno` fino all'emissione, poi la trasmissione non viene scritta.
+    await xml.xml(az.tenantId, az.utenteId, d.id, { confermaEmissione: true, canale: 'SDI' })
+    expect(await canaleDi(d.id)).toBe('SDI')
     const senza = await accoda(az, [d.id])
     expect(senza.saltate).toEqual([{ documentoId: d.id, motivo: 'GIA_EMESSO' }])
-    expect(await trasmissioni(az.tenantId)).toHaveLength(0)
     const con = await accoda(az, [d.id], true)
     expect(con.accodate).toHaveLength(1)
+    expect(con.saltate).toEqual([])
     expect(await trasmissioni(az.tenantId)).toHaveLength(1)
+  }, 90_000)
+
+  it('l invio normale scrive il canale SDI; dopo ERRORE_INVIO senza conferma GIA_EMESSO, con conferma accodato', async () => {
+    const az = await aziendaSdi()
+    const [d] = await b.definitivi(az, 1)
+    const prima = await accoda(az, [d.id])
+    expect(await canaleDi(d.id)).toBe('SDI')
+    const id = prima.accodate[0].trasmissioneId
+    await owner.$executeRawUnsafe(
+      `UPDATE trasmissioni_sdi SET stato = 'IN_INVIO' WHERE id = $1::uuid`,
+      id
+    )
+    await owner.$executeRawUnsafe(
+      `UPDATE trasmissioni_sdi SET stato = 'ERRORE_INVIO', ultimo_errore_codice = 'PROVA' WHERE id = $1::uuid`,
+      id
+    )
+    const senza = await accoda(az, [d.id])
+    expect(senza.saltate).toEqual([{ documentoId: d.id, motivo: 'GIA_EMESSO' }])
+    const con = await accoda(az, [d.id], true)
+    expect(con.accodate).toHaveLength(1)
+    expect(await canaleDi(d.id)).toBe('SDI')
   }, 90_000)
 
   it('data del documento nel futuro: saltato DATA_FUTURA', async () => {
