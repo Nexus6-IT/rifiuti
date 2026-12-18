@@ -1,27 +1,40 @@
 /**
- * Destinatari degli avvisi agli amministratori di un'azienda (H5, G1 M2) contro un Postgres reale: ADMIN attivi,
- * proprietario attivo, ADMIN da associazione consulente valida; mai i disabilitati, mai altre aziende. Le letture
- * cross-azienda passano dal ruolo `wasteflow_sistema`; i dati di prova li prepara il proprietario.
+ * Destinatari degli avvisi agli amministratori di un'azienda (H5, G1 M2, pila 14) contro un Postgres reale: solo gli
+ * ADMIN attivi dell'azienda stessa. Mai disabilitati, OPERATOR, SUPER_ADMIN, proprietario non ADMIN, consulenti con
+ * associazione valida, ADMIN della madre, ne' utenti di altre aziende. La lettura passa dal ruolo `wasteflow_app`
+ * (RLS nel contesto dell'azienda); i dati di prova li prepara il proprietario.
  */
 import { PrismaClient } from '@prisma/client'
-import { clientComeRuolo } from '../../infrastructure/database/client-come-ruolo'
+import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
+import { TenantContext } from '../../core/context/tenant-context'
+import { creaPrismaServiceApplicativo } from '../../infrastructure/persistence/prisma.service'
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
 import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
 import { DestinatariAdminAziendaService } from './destinatari-admin-azienda'
 
+const urlProprietario = process.env.DATABASE_URL as string
+process.env.DATABASE_URL = urlComeRuolo(
+  'wasteflow_app',
+  process.env.DB_APP_PASSWORD ?? 'wasteflow_app_dev',
+  urlProprietario
+)
+
 describe('DestinatariAdminAziendaService — Postgres reale', () => {
-  const owner = new PrismaClient()
-  const sistema = clientComeRuolo(
-    'wasteflow_sistema',
-    process.env.DB_SISTEMA_PASSWORD ?? 'wasteflow_sistema_dev'
-  )
-  const servizio = new DestinatariAdminAziendaService(sistema as never)
+  const owner = new PrismaClient({ datasourceUrl: urlProprietario })
+  const app = creaPrismaServiceApplicativo()
+  const servizio = new DestinatariAdminAziendaService(app)
   const tenantCreati: string[] = []
   const sigla = partitaIvaUnica()
 
-  async function azienda(nome: string): Promise<string> {
+  async function azienda(nome: string, parentTenantId?: string): Promise<string> {
     const t = await owner.tenant.create({
-      data: { partitaIva: partitaIvaUnica(), ragioneSociale: nome, country: 'IT' },
+      data: {
+        partitaIva: partitaIvaUnica(),
+        ragioneSociale: nome,
+        country: 'IT',
+        ...(parentTenantId ? { parentTenantId } : {}),
+      },
+      select: { id: true },
     })
     tenantCreati.push(t.id)
     return t.id
@@ -47,14 +60,19 @@ describe('DestinatariAdminAziendaService — Postgres reale', () => {
           role,
           disabilitatoIl,
         },
+        select: { id: true },
       })
     ).id
   }
 
+  beforeAll(async () => {
+    await app.onModuleInit()
+  })
+
   afterAll(async () => {
     await cancellaAziendeDiProva(owner, tenantCreati)
     await owner.$disconnect()
-    await sistema.$disconnect()
+    await app.onModuleDestroy()
   })
 
   it('ADMIN attivi si, disabilitati no, OPERATOR e SUPER_ADMIN no; ordinati e deduplicati', async () => {
@@ -67,61 +85,78 @@ describe('DestinatariAdminAziendaService — Postgres reale', () => {
     expect(await servizio.emailAdmin(t)).toEqual(['a@dest.test', 'b@dest.test'])
   })
 
-  it("il proprietario dell'azienda riceve, anche se non e ADMIN e sta in un'altra azienda; disabilitato no", async () => {
+  it("il proprietario che e ADMIN di un'altra azienda o non e ADMIN non riceve", async () => {
     const t = await azienda('Dest B')
     const altra = await azienda('Dest B altra')
-    const proprietario = await utente(altra, 'OPERATOR', 'owner@dest.test')
+    const proprietario = await utente(altra, 'ADMIN', 'owner@dest.test')
     await utente(t, 'ADMIN', 'admin@dest.test')
     await owner.tenant.update({ where: { id: t }, data: { ownerUserId: proprietario } })
-    expect(await servizio.emailAdmin(t)).toEqual(['admin@dest.test', 'owner@dest.test'])
+    expect(await servizio.emailAdmin(t)).toEqual(['admin@dest.test'])
 
-    await owner.user.update({
-      where: { id: proprietario },
-      data: { disabilitatoIl: new Date() },
-    })
+    const operatore = await utente(t, 'OPERATOR', 'owner-op@dest.test')
+    await owner.tenant.update({ where: { id: t }, data: { ownerUserId: operatore } })
     expect(await servizio.emailAdmin(t)).toEqual(['admin@dest.test'])
   })
 
-  it("l'ADMIN da associazione consulente valida riceve; scaduta, non attiva o con ruolo non ADMIN no", async () => {
-    const cliente = await azienda('Dest C cliente')
-    const studio = await azienda('Dest C studio')
-    const valido = await utente(studio, 'ADMIN', 'consulente@dest.test')
-    const scaduto = await utente(studio, 'ADMIN', 'scaduto@dest.test')
-    const spento = await utente(studio, 'ADMIN', 'spento@dest.test')
-    const soloLettura = await utente(studio, 'ADMIN', 'lettura@dest.test')
-    const disabilitato = await utente(studio, 'ADMIN', 'disab@dest.test', new Date())
-    const ruoloAdmin = await owner.role.create({
-      data: { tenantId: cliente, name: 'ADMIN', createdBy: valido },
-    })
-    const ruoloLettura = await owner.role.create({
-      data: { tenantId: cliente, name: 'VIEWER', createdBy: valido },
-    })
-    const assoc = (id: string, roleId: string, extra: object = {}) =>
-      owner.consultantTenantAssociation.create({
-        data: { consultantUserId: id, tenantId: cliente, roleId, addedBy: valido, ...extra },
-      })
-    await assoc(valido, ruoloAdmin.id)
-    await assoc(scaduto, ruoloAdmin.id, { expiresAt: new Date('2026-01-01T00:00:00Z') })
-    await assoc(spento, ruoloAdmin.id, { isActive: false })
-    await assoc(soloLettura, ruoloLettura.id)
-    await assoc(disabilitato, ruoloAdmin.id)
-
-    expect(await servizio.emailAdmin(cliente)).toEqual(['consulente@dest.test'])
-    // Lo studio vede solo i propri ADMIN attivi: l'associazione non gli porta nessun altro indirizzo.
-    expect(await servizio.emailAdmin(studio)).toEqual([
-      'consulente@dest.test',
-      'lettura@dest.test',
-      'scaduto@dest.test',
-      'spento@dest.test',
-    ])
-  })
-
-  it('stesso indirizzo da piu vie (ADMIN + proprietario + consulente) compare una volta; indirizzi vuoti scartati', async () => {
-    const t = await azienda('Dest D')
+  it("il proprietario che e ADMIN dell'azienda stessa riceve una sola volta", async () => {
+    const t = await azienda('Dest B2')
     const admin = await utente(t, 'ADMIN', 'unico@dest.test')
-    await utente(t, 'ADMIN', '   ')
     await owner.tenant.update({ where: { id: t }, data: { ownerUserId: admin } })
     expect(await servizio.emailAdmin(t)).toEqual(['unico@dest.test'])
+  })
+
+  it('un consulente con associazione ADMIN valida non riceve; azienda con soli consulenti: elenco vuoto', async () => {
+    const cliente = await azienda('Dest C cliente')
+    const studio = await azienda('Dest C studio')
+    const consulente = await utente(studio, 'ADMIN', 'consulente@dest.test')
+    const ruoloAdmin = await owner.role.create({
+      data: { tenantId: cliente, name: 'ADMIN', createdBy: consulente },
+      select: { id: true },
+    })
+    await owner.consultantTenantAssociation.create({
+      data: {
+        consultantUserId: consulente,
+        tenantId: cliente,
+        roleId: ruoloAdmin.id,
+        addedBy: consulente,
+      },
+      select: { id: true },
+    })
+    expect(await servizio.emailAdmin(cliente)).toEqual([])
+    // Lo studio vede solo i propri ADMIN: l'associazione non porta indirizzi in nessuna delle due direzioni.
+    expect(await servizio.emailAdmin(studio)).toEqual(['consulente@dest.test'])
+  })
+
+  it("gli ADMIN dell'azienda madre non ricevono per la figlia (e viceversa)", async () => {
+    const madre = await azienda('Dest M madre')
+    const figlia = await azienda('Dest M figlia', madre)
+    await utente(madre, 'ADMIN', 'madre@dest.test')
+    await utente(figlia, 'ADMIN', 'figlia@dest.test')
+    expect(await servizio.emailAdmin(figlia)).toEqual(['figlia@dest.test'])
+    expect(await servizio.emailAdmin(madre)).toEqual(['madre@dest.test'])
+  })
+
+  it('un ADMIN di un altro tenant non si vede nemmeno dentro un contesto diverso', async () => {
+    const a = await azienda('Dest R a')
+    const b = await azienda('Dest R b')
+    await utente(a, 'ADMIN', 'ra@dest.test')
+    await utente(b, 'ADMIN', 'rb@dest.test')
+    // Contesto di `b` e richiesta per `a`: il servizio rifiuta, non legge cross-azienda.
+    await expect(TenantContext.run({ tenantId: b }, () => servizio.emailAdmin(a))).rejects.toThrow()
+    // Nel contesto di `a`, la lettura diretta con il client applicativo non vede gli utenti di `b`.
+    const visti = await TenantContext.run(
+      { tenantId: a },
+      async () => await app.user.findMany({ select: { email: true } })
+    )
+    expect(visti.map(u => u.email)).toEqual(['ra@dest.test'])
+    expect(await servizio.emailAdmin(a)).toEqual(['ra@dest.test'])
+  })
+
+  it('indirizzi vuoti scartati', async () => {
+    const t = await azienda('Dest D')
+    await utente(t, 'ADMIN', 'solo@dest.test')
+    await utente(t, 'ADMIN', '   ')
+    expect(await servizio.emailAdmin(t)).toEqual(['solo@dest.test'])
   })
 
   it('azienda senza nessuno: elenco vuoto', async () => {
