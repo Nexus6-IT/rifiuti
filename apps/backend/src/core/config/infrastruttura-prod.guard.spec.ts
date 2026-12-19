@@ -135,7 +135,7 @@ const NON_PASSATE: Record<string, string> = {
   RENTRI_RIALLINEAMENTO_CRON:
     "solo collaudo (accorcia il giro del riallineamento nell'e2e): in produzione vale il default, ogni 5 minuti",
   RENTRI_COPIA_DIFFERITA_AUTOMATICA:
-    "spenta di proposito in produzione (pila 14, P3a): il caricamento automatico delle scansioni del FIR cartaceo si accende solo dopo la scelta legale L4/L6; assente = spenta",
+    'spenta di proposito in produzione (pila 14, P3a): il caricamento automatico delle scansioni del FIR cartaceo si accende solo dopo la scelta legale L4/L6; assente = spenta',
   RENTRI_AVVISI_EMAIL_ATTIVI:
     'spenta di proposito in produzione (pila 14, P3b): le email del disservizio RENTRI si accendono solo dopo la validazione legale dei testi (L5, L8); assente = spenta',
   SDI_INVII_ATTIVI:

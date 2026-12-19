@@ -166,6 +166,10 @@ describe('tabelle figlie: tenant_id coerente col padre (Postgres reale)', () => 
           await tx.$executeRawUnsafe(
             `ALTER TABLE "firs" DROP CONSTRAINT "firs_trasbordo_origine_fkey"`
           )
+          // E le scansioni salvate in continuita' (pila 14, P3a: FK composita su firs).
+          await tx.$executeRawUnsafe(
+            `ALTER TABLE "rentri_copie_cartacee_differite" DROP CONSTRAINT "rentri_copie_cartacee_differite_fir_fkey"`
+          )
           await tx.$executeRawUnsafe(`DROP INDEX "firs_id_tenant_id_key"`)
           await tx.$executeRawUnsafe(`DROP INDEX "autorizzazioni_impianto_id_tenant_id_key"`)
 

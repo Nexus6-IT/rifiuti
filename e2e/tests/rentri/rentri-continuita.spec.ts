@@ -350,7 +350,8 @@ test.describe("RENTRI — continuità con l'ente non disponibile", () => {
     // Una seconda scansione per lo stesso FIR e' respinta; caricare all'ente in continuita' e' bloccato.
     const seconda = await salva()
     expect(seconda.stato).toBe(409)
-    expect(JSON.stringify(seconda.corpo)).toContain('COPIA_DIFFERITA_GIA_SALVATA')
+    // Il filtro globale degli errori non inoltra il campo `codice`: si controlla il messaggio.
+    expect(JSON.stringify(seconda.corpo)).toContain('già una scansione salvata')
     const bloccata = await chiama(
       'POST',
       `/rentri/copie-cartacee/differite/${scansioneId}/carica`,
