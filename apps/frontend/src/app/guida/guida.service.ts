@@ -1,4 +1,6 @@
 import { Injectable, InjectionToken, inject, signal } from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
+import { NavigationEnd, Router } from '@angular/router'
 import { GuidaContesto } from './contesto'
 import { filtraScheda } from './filtro'
 import { GuidaPagina, VoceRegistro } from './modello'
@@ -20,7 +22,22 @@ export class GuidaService {
   readonly aperta = signal(false)
   readonly proceduraRichiesta = signal<number | null>(null)
 
+  /** Cambia quando una scheda diventa «letta»: il pallino del «?» si rivaluta. */
+  readonly letture = signal(0)
+
   private grezze: Promise<GuidaPagina[]> | null = null
+
+  constructor() {
+    // La procedura richiesta vale solo per la pagina in cui e' stata chiesta.
+    const router = inject(Router)
+    const percorso = () => router.url.split(/[?#]/)[0]
+    let precedente = percorso()
+    router.events.pipe(takeUntilDestroyed()).subscribe(e => {
+      if (!(e instanceof NavigationEnd) || percorso() === precedente) return
+      precedente = percorso()
+      this.proceduraRichiesta.set(null)
+    })
+  }
 
   /** La scheda della URL (o `@guscio`), filtrata per ruolo e moduli. */
   async schedaPer(url: string): Promise<GuidaPagina | null> {
@@ -48,6 +65,21 @@ export class GuidaService {
     return [...schede]
       .sort((a, b) => a.titolo.localeCompare(b.titolo, 'it'))
       .map(s => ({ rotta: s.rotta, titolo: s.titolo }))
+  }
+
+  /** La scheda con quella rotta di registro, se l'utente puo' vederla. */
+  async schedaDiRotta(rotta: string): Promise<GuidaPagina | null> {
+    return (await this.tutteVisibili()).find(s => s.rotta === rotta) ?? null
+  }
+
+  segnaVista(scheda: GuidaPagina): void {
+    this.stato().segnaVista(scheda.rotta, scheda.versione)
+    this.letture.update(n => n + 1)
+  }
+
+  chiudi(): void {
+    this.aperta.set(false)
+    this.proceduraRichiesta.set(null)
   }
 
   apriSu(procedura?: number): void {

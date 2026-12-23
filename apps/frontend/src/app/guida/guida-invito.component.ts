@@ -62,7 +62,7 @@ export class GuidaInvitoComponent {
   }
 
   protected chiudi(s: GuidaPagina): void {
-    this.guida.stato().segnaVista(s.rotta, s.versione)
+    this.guida.segnaVista(s)
     this.scheda.set(null)
   }
 

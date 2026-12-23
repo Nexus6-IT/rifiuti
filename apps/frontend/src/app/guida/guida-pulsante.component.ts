@@ -57,6 +57,7 @@ export class GuidaPulsanteComponent {
     effect(() => {
       const url = this.url()
       this.guida.aperta()
+      this.guida.letture()
       untracked(() => void this.valuta(url))
     })
   }

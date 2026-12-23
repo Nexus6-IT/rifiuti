@@ -36,3 +36,6 @@ modulo. Solo frontend.
 - Collegare nell'app le pagine oggi raggiungibili solo scrivendo l'indirizzo (`/notifications`,
   `/ritiri/giorno`, `/rentri/diagnostica`), poi aggiornare `comeSiArriva` nelle schede.
 - Dopo ogni correzione di una pagina, rileggere la scheda e alzare `versione` se serve.
+- I moduli attivati o tolti a pagina ferma non aggiornano scheda, pallino e invito fino al
+  cambio di pagina (la guida non è reattiva ai moduli).
+- L'invito alla prima visita compare dopo il caricamento e sposta il contenuto della pagina.

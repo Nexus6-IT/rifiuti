@@ -2,12 +2,16 @@ import { NgTemplateOutlet } from '@angular/common'
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
+  ElementRef,
   Pipe,
   PipeTransform,
+  computed,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core'
 import { toSignal } from '@angular/core/rxjs-interop'
 import { NavigationEnd, Router } from '@angular/router'
@@ -27,6 +31,14 @@ export class GrassettoPipe implements PipeTransform {
 }
 
 const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e riprova.'
+const MESSAGGIO_TOUR_VUOTO = 'Gli elementi da mostrare non sono visibili ora in questa schermata.'
+const DIALOGO_MODALE = '.p-dialog-mask.p-component-overlay'
+
+/** Una scheda diversa da quella della pagina, letta nel pannello senza cambiare schermata. */
+interface Scelta {
+  scheda: GuidaPagina
+  procedura: number | null
+}
 
 /** Pannello Aiuto: la scheda della schermata corrente, la ricerca e «Mostrami dove». */
 @Component({
@@ -41,7 +53,8 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
       position="right"
       [modal]="false"
       [dismissible]="false"
-      [closeOnEscape]="true"
+      [closeOnEscape]="false"
+      (onShow)="aFuoco()"
       ariaCloseLabel="Chiudi la guida"
       styleClass="guida-drawer"
     >
@@ -50,6 +63,7 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
       </ng-template>
       <div class="guida" data-testid="guida-pannello">
         <input
+          #cerca
           type="search"
           class="guida-cerca"
           data-testid="guida-cerca"
@@ -58,6 +72,13 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
           [value]="testo()"
           (input)="cambiaTesto($any($event.target).value)"
         />
+
+        <p class="guida-solo-lettori" role="status" aria-live="polite" data-testid="guida-annuncio">
+          {{ annuncio() }}
+        </p>
+        @if (avviso()) {
+          <p role="alert" data-testid="guida-avviso">{{ avviso() }}</p>
+        }
 
         @if (errore()) {
           <p role="alert" data-testid="guida-errore">{{ errore() }}</p>
@@ -72,7 +93,12 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
             }
           </ul>
         } @else {
-          @if (scheda(); as s) {
+          @if (scelta()) {
+            <button type="button" class="guida-link" data-testid="guida-torna" (click)="torna()">
+              Torna alla scheda di questa schermata
+            </button>
+          }
+          @if (mostrata(); as s) {
             <h2 data-testid="guida-titolo">{{ s.titolo }}</h2>
 
             <h3>A cosa serve</h3>
@@ -99,7 +125,7 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
                 <details
                   class="guida-procedura"
                   data-testid="guida-procedura"
-                  [open]="procedura() === i"
+                  [open]="proceduraAperta() === i"
                 >
                   <summary>{{ p.titolo }}</summary>
                   <ol>
@@ -152,7 +178,7 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
                       type="button"
                       class="guida-link"
                       data-testid="guida-collegata"
-                      (click)="vaiA(c.rotta)"
+                      (click)="mostra(c.rotta)"
                     >
                       {{ c.titolo }}
                     </button>
@@ -161,7 +187,24 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
               </ul>
             }
 
-            @if (s.tour?.length) {
+            @if (scelta()) {
+              @if (navigabile(s.rotta)) {
+                <button
+                  type="button"
+                  class="guida-mostrami"
+                  data-testid="guida-vai"
+                  [disabled]="dialogoAperto()"
+                  (click)="vaiAllaSchermata()"
+                >
+                  Vai alla schermata
+                </button>
+                @if (dialogoAperto()) {
+                  <p data-testid="guida-dialogo-nota">
+                    Chiudi prima la finestra aperta, per non perdere quello che hai scritto.
+                  </p>
+                }
+              }
+            } @else if (s.tour?.length) {
               <button
                 type="button"
                 class="guida-mostrami"
@@ -184,13 +227,7 @@ const MESSAGGIO_ERRORE = 'La guida non è disponibile ora. Ricarica la pagina e 
     </p-sidebar>
 
     <ng-template #voce let-r>
-      <button
-        type="button"
-        class="guida-link"
-        data-testid="guida-risultato"
-        [disabled]="!navigabile(r.rotta)"
-        (click)="scegli(r)"
-      >
+      <button type="button" class="guida-link" data-testid="guida-risultato" (click)="scegli(r)">
         {{ r.titolo }}
         @if (r.procedura) {
           <span>: {{ r.procedura.titolo }}</span>
@@ -215,14 +252,35 @@ export class GuidaPannelloComponent {
   private readonly tour = inject(TourService)
   private readonly router = inject(Router)
 
+  /** La scheda della schermata corrente. */
   protected readonly scheda = signal<GuidaPagina | null>(null)
+  protected readonly scelta = signal<Scelta | null>(null)
+  protected readonly mostrata = computed(() => this.scelta()?.scheda ?? this.scheda())
+  protected readonly proceduraAperta = computed(() => {
+    const scelta = this.scelta()
+    return scelta ? scelta.procedura : this.guida.proceduraRichiesta()
+  })
   protected readonly caricata = signal(false)
   protected readonly elenco = signal<RisultatoRicerca[]>([])
-  protected readonly collegate = signal<{ rotta: string; titolo: string }[]>([])
+  protected readonly collegate = computed(() =>
+    // `elenco` e' gia' filtrato: si collegano solo le schede che l'utente puo' vedere.
+    (this.mostrata()?.collegate ?? []).flatMap(rotta => {
+      const titolo = this.elenco().find(e => e.rotta === rotta)?.titolo
+      return titolo ? [{ rotta, titolo }] : []
+    })
+  )
   protected readonly testo = signal('')
   protected readonly risultati = signal<RisultatoRicerca[]>([])
-  protected readonly procedura = signal<number | null>(null)
+  private readonly cercato = signal(false)
+  protected readonly annuncio = computed(() => {
+    if (!this.cercato()) return ''
+    const n = this.risultati().length
+    if (!n) return 'Nessun risultato.'
+    return n === 1 ? '1 risultato.' : `${n} risultati.`
+  })
   protected readonly errore = signal<string | null>(null)
+  protected readonly avviso = signal<string | null>(null)
+  protected readonly dialogoAperto = signal(false)
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -231,49 +289,72 @@ export class GuidaPannelloComponent {
     ),
     { initialValue: this.router.url }
   )
+  private readonly campo = viewChild<ElementRef<HTMLInputElement>>('cerca')
   private contaCaricamenti = 0
   private contaRicerche = 0
+  private partenza: HTMLElement | null = null
+  private osservatore: MutationObserver | null = null
+
+  /**
+   * In cattura su `document`, solo a pannello aperto: Esc chiude la guida e non arriva ai
+   * dialog sottostanti (che altrimenti perderebbero il modulo compilato).
+   */
+  private readonly esc = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    this.guida.chiudi()
+  }
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.sgancia())
+
+    effect(
+      () => {
+        const aperta = this.guida.aperta()
+        untracked(() => (aperta ? this.aggancia() : this.rilascia()))
+      },
+      { allowSignalWrites: true }
+    )
+
     // A ogni apertura e a ogni cambio di URL mentre e' aperto.
     effect(
       () => {
         const aperta = this.guida.aperta()
         const url = this.url()
         untracked(() => {
+          this.scelta.set(null)
           if (aperta) {
             void this.carica(url)
             return
           }
-          this.guida.proceduraRichiesta.set(null)
           this.scheda.set(null)
           this.caricata.set(false)
+          this.avviso.set(null)
           this.azzeraRicerca()
         })
       },
       { allowSignalWrites: true }
     )
-
-    // La procedura richiesta si apre quando la scheda e' pronta o cambia la richiesta.
-    effect(
-      () => {
-        this.scheda()
-        this.procedura.set(this.guida.proceduraRichiesta())
-      },
-      { allowSignalWrites: true }
-    )
   }
 
-  /** Le rotte con un parametro e il guscio non si possono aprire da un elenco. */
+  /** Le rotte con un parametro e il guscio non sono una destinazione. */
   protected navigabile(rotta: string): boolean {
     return rotta.startsWith('/') && !rotta.includes(':')
   }
 
+  protected aFuoco(): void {
+    // Il contenuto del pannello esiste dal giro successivo.
+    setTimeout(() => this.campo()?.nativeElement.focus())
+  }
+
   protected async cambiaTesto(valore: string): Promise<void> {
     this.testo.set(valore)
+    this.avviso.set(null)
     const mia = ++this.contaRicerche
     if (!valore.trim()) {
       this.risultati.set([])
+      this.cercato.set(false)
       return
     }
     try {
@@ -281,34 +362,102 @@ export class GuidaPannelloComponent {
       if (mia !== this.contaRicerche) return
       this.errore.set(null)
       this.risultati.set(trovati)
+      this.cercato.set(true)
     } catch {
       if (mia === this.contaRicerche) this.errore.set(MESSAGGIO_ERRORE)
     }
   }
 
   protected async scegli(r: RisultatoRicerca): Promise<void> {
-    if (!this.navigabile(r.rotta)) return
-    this.azzeraRicerca()
-    this.guida.proceduraRichiesta.set(null)
-    if (this.url().split(/[?#]/)[0] !== r.rotta) await this.router.navigateByUrl(r.rotta)
-    this.guida.apriSu(r.procedura?.indice)
+    await this.mostra(r.rotta, r.procedura?.indice)
   }
 
-  protected async vaiA(rotta: string): Promise<void> {
-    this.guida.proceduraRichiesta.set(null)
-    await this.router.navigateByUrl(rotta)
+  protected async mostra(rotta: string, procedura?: number): Promise<void> {
+    let scheda: GuidaPagina | null
+    try {
+      scheda = await this.guida.schedaDiRotta(rotta)
+    } catch {
+      this.errore.set(MESSAGGIO_ERRORE)
+      return
+    }
+    if (!scheda || !this.guida.aperta()) return
+    this.azzeraRicerca()
+    this.avviso.set(null)
+    if (scheda.rotta === this.scheda()?.rotta) {
+      this.scelta.set(null)
+      this.guida.proceduraRichiesta.set(procedura ?? null)
+    } else {
+      this.scelta.set({ scheda, procedura: procedura ?? null })
+    }
+  }
+
+  protected torna(): void {
+    this.scelta.set(null)
+  }
+
+  protected async vaiAllaSchermata(): Promise<void> {
+    const scelta = this.scelta()
+    if (!scelta || document.querySelector(DIALOGO_MODALE)) return
+    const { rotta } = scelta.scheda
+    const riuscita = await this.router.navigateByUrl(rotta)
+    // Un guard puo' fermare o reindirizzare: la procedura vale solo sulla pagina chiesta.
+    if (riuscita && this.router.url.split(/[?#]/)[0] === rotta && scelta.procedura !== null) {
+      this.guida.apriSu(scelta.procedura)
+    }
   }
 
   protected async mostrami(s: GuidaPagina): Promise<void> {
     if (!s.tour?.length) return
+    this.avviso.set(null)
     this.guida.aperta.set(false)
-    await this.tour.avvia(s.tour)
+    let messaggio: string
+    try {
+      if ((await this.tour.avvia(s.tour)) !== 'vuoto') return
+      messaggio = MESSAGGIO_TOUR_VUOTO
+    } catch {
+      messaggio = MESSAGGIO_ERRORE
+    }
+    this.guida.aperta.set(true)
+    this.avviso.set(messaggio)
   }
 
   private azzeraRicerca(): void {
     this.contaRicerche++
     this.testo.set('')
     this.risultati.set([])
+    this.cercato.set(false)
+  }
+
+  private aggancia(): void {
+    if (this.osservatore) return
+    const attivo = document.activeElement
+    this.partenza = attivo instanceof HTMLElement ? attivo : null
+    document.addEventListener('keydown', this.esc, true)
+    const controlla = () => this.dialogoAperto.set(!!document.querySelector(DIALOGO_MODALE))
+    this.osservatore = new MutationObserver(controlla)
+    this.osservatore.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    })
+    controlla()
+  }
+
+  /** Alla chiusura il cursore torna dov'era, se non e' gia' andato altrove. */
+  private rilascia(): void {
+    if (!this.osservatore) return
+    const attivo = document.activeElement
+    const nelPannello = !attivo || attivo === document.body || !!attivo.closest('.guida-drawer')
+    if (nelPannello && this.partenza?.isConnected) this.partenza.focus()
+    this.sgancia()
+  }
+
+  private sgancia(): void {
+    document.removeEventListener('keydown', this.esc, true)
+    this.osservatore?.disconnect()
+    this.osservatore = null
+    this.partenza = null
   }
 
   private async carica(url: string): Promise<void> {
@@ -327,14 +476,7 @@ export class GuidaPannelloComponent {
     this.errore.set(null)
     this.elenco.set(elenco)
     this.scheda.set(scheda)
-    // `elenco` e' gia' filtrato: si collegano solo le schede che l'utente puo' vedere.
-    this.collegate.set(
-      (scheda?.collegate ?? []).flatMap(rotta => {
-        const titolo = elenco.find(e => e.rotta === rotta)?.titolo
-        return titolo && this.navigabile(rotta) ? [{ rotta, titolo }] : []
-      })
-    )
     this.caricata.set(true)
-    if (scheda) this.guida.stato().segnaVista(scheda.rotta, scheda.versione)
+    if (scheda) this.guida.segnaVista(scheda)
   }
 }

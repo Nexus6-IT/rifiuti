@@ -31,6 +31,13 @@ export const CHIAVE_FORZA_GUSCIO = 'wasteflow.guida.forza-guscio'
   template: `
     @defer (when guida.aperta()) {
       <app-guida-pannello />
+    } @error {
+      @if (guida.aperta()) {
+        <div class="guida-guasto" role="alert">
+          <span>La guida non è disponibile ora. Ricarica la pagina e riprova.</span>
+          <button type="button" class="guida-invito-apri" (click)="guida.chiudi()">Chiudi</button>
+        </div>
+      }
     }
   `,
   styleUrls: ['../../../../../node_modules/driver.js/dist/driver.css', './guida.component.scss'],
@@ -48,6 +55,12 @@ export class GuidaGuscioComponent {
     inject(DestroyRef).onDestroy(() => {
       if (this.attesa) clearTimeout(this.attesa)
       this.tour.chiudi()
+      // Dopo logout e nuovo login il pannello non deve ripresentarsi aperto.
+      this.guida.chiudi()
+    })
+    // Il pannello e il tour non stanno mai insieme.
+    effect(() => {
+      if (this.guida.aperta()) untracked(() => this.tour.chiudi())
     })
     // Il giro parte quando si sa chi e' l'utente e il menu e' completo (moduli caricati).
     effect(() => {
@@ -64,6 +77,8 @@ export class GuidaGuscioComponent {
   scorciatoia(e: KeyboardEvent): void {
     if (e.key !== 'F1' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
     e.preventDefault()
+    if (e.repeat) return
+    this.tour.chiudi()
     this.guida.aperta.set(!this.guida.aperta())
   }
 
@@ -71,9 +86,14 @@ export class GuidaGuscioComponent {
     if (this.automatico() && !this.forzato()) return
     const scheda = await this.guida.schedaPer('@guscio').catch(() => null)
     if (!scheda?.tour?.length || this.guida.aperta()) return
-    if (this.guida.stato().tourFatto(scheda.rotta, scheda.versione)) return
-    const esito = await this.tour.avvia(scheda.tour)
-    if (esito !== 'vuoto') this.guida.stato().segnaTourFatto(scheda.rotta, scheda.versione)
+    // Preso prima del tour: al logout l'identita' non c'e' piu'.
+    const stato = this.guida.stato()
+    if (stato.tourFatto(scheda.rotta, scheda.versione)) return
+    // Senza il chunk dei tour il giro si salta: si ritenta al prossimo accesso.
+    const esito = await this.tour.avvia(scheda.tour).catch(() => null)
+    if (esito === 'finito' || esito === 'chiuso') {
+      stato.segnaTourFatto(scheda.rotta, scheda.versione)
+    }
   }
 
   private forzato(): boolean {
