@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
-import { Observable } from 'rxjs'
+import { EMPTY, Observable, expand, map, reduce } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { StatoRentri } from './stato-rentri'
 import type {
@@ -8,6 +8,9 @@ import type {
   FatturazioneCorrezione,
   FatturazioneRegistrazione,
 } from '../legami/legami.model'
+
+/** Massimo che il backend restituisce per pagina (`list-movimenti.handler.ts`). */
+export const MOVIMENTI_PER_PAGINA_EXPORT = 100
 
 // ─── Modelli ────────────────────────────────────────────────────────────────
 
@@ -245,6 +248,28 @@ export class RegistroService {
     if (params.page) httpParams = httpParams.set('page', params.page.toString())
     if (params.limit) httpParams = httpParams.set('limit', params.limit.toString())
     return this.http.get<PaginatedMovimenti>(this.API_URL, { params: httpParams })
+  }
+
+  /**
+   * Tutti i movimenti dei filtri, pagina per pagina (il backend ne dà al massimo 100 per volta). Se alla fine il
+   * conteggio non torna, per esempio per una registrazione arrivata nel mezzo, è un errore: mai un elenco parziale.
+   */
+  listaCompleta(params: Omit<ListMovimentiParams, 'page' | 'limit'> = {}): Observable<Movimento[]> {
+    const pagina = (page: number): Observable<PaginatedMovimenti> =>
+      this.lista({ ...params, page, limit: MOVIMENTI_PER_PAGINA_EXPORT })
+    return pagina(1).pipe(
+      expand(p => (p.page < p.totalPages ? pagina(p.page + 1) : EMPTY)),
+      reduce((tutti, p) => ({ items: [...tutti.items, ...p.items], total: p.total }), {
+        items: [] as Movimento[],
+        total: 0,
+      }),
+      map(({ items, total }) => {
+        if (items.length !== total || new Set(items.map(m => m.id)).size !== total) {
+          throw new Error('Registro cambiato durante la lettura')
+        }
+        return items
+      })
+    )
   }
 
   /** Stato del progressivo iniziale del registro per l'anno (C-W-02). */

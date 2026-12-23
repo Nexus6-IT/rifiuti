@@ -133,7 +133,8 @@ export class ListMovimentiHandler {
       this.prisma.wasteMovement.count({ where }),
       this.prisma.wasteMovement.findMany({
         where,
-        orderBy: [{ movementDate: 'desc' }, { progressiveNumber: 'desc' }],
+        // `id` per ultimo: ordine totale, le pagine non ripetono ne' saltano righe (più registri, stesso numero).
+        orderBy: [{ movementDate: 'desc' }, { progressiveNumber: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
         include: {

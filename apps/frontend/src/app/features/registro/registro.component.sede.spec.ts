@@ -75,6 +75,7 @@ describe('RegistroComponent — sede del registro', () => {
   beforeEach(() => {
     servizio = jasmine.createSpyObj<RegistroService>('RegistroService', [
       'lista',
+      'listaCompleta',
       'listRegistri',
       'assicuraRegistri',
       'getProgressivoIniziale',
@@ -174,15 +175,7 @@ describe('RegistroComponent — sede del registro', () => {
   }
 
   function esportaConUnMovimento(c: RegistroComponent, formato: 'pdf' | 'excel') {
-    servizio.lista.and.returnValue(
-      of({
-        items: [{ id: 'm1', registroId: 'b' } as never],
-        total: 1,
-        page: 1,
-        limit: 20,
-        totalPages: 1,
-      })
-    )
+    servizio.listaCompleta.and.returnValue(of([{ id: 'm1', registroId: 'b' } as never]))
     c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
     if (formato === 'pdf') c.esportaPdf()
     else c.esportaExcel()
@@ -216,6 +209,16 @@ describe('RegistroComponent — sede del registro', () => {
     const meta = esportaConUnMovimento(c, 'pdf')
     expect(meta.sede).toBeNull()
     expect(meta.etichettaSede).toBeUndefined()
+  })
+
+  it('export non riuscito: nessun file, un errore che lo dice', () => {
+    const c = conDueRegistri()
+    servizio.listaCompleta.and.returnValue(throwError(() => new Error('registro cambiato')))
+    c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
+    c.esportaPdf()
+    expect(exportSvc.exportRegistroToPDF).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalled()
+    expect(c.exporting()).toBeFalse()
   })
 
   it('dialog del progressivo con più registri: dice su quale sede si imposta', () => {

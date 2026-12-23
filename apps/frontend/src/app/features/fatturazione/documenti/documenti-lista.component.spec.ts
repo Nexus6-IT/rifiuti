@@ -318,6 +318,17 @@ describe('DocumentiListaComponent', () => {
       )
     })
 
+    it('anche con il filtro Stato SDI: l’export prenderebbe documenti che la lista non mostra', async () => {
+      await crea()
+      comp.cambia('registroIvaId', 'r1')
+      comp.cambia('statoSdi', 'SCARTATA')
+      fixture.detectChanges()
+      expect(comp.selezioneExport()).toBeNull()
+      expect(q('dl-serve-selezione')?.textContent).toContain('togli il filtro di stato')
+      comp.seleziona('d1', true)
+      expect(comp.selezioneExport()).toEqual({ documentoIds: ['d1'] })
+    })
+
     it('con lo stato attivo ma documenti scelti si esporta per id', async () => {
       await crea()
       comp.cambia('stato', 'ANNULLATO')

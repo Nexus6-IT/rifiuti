@@ -3016,15 +3016,13 @@ export class RegistroComponent implements OnInit {
     this.exporting.set(true)
 
     this.registroService
-      .lista({
+      .listaCompleta({
         type: this.filtroTipo ?? undefined,
         cerCode: this.filtroCer || undefined,
         registroId: this.filtroRegistro ?? undefined,
-        page: 1,
-        limit: Math.max(this.paginazione().total, 1),
       })
       .subscribe({
-        next: (data: PaginatedMovimenti) => {
+        next: movimenti => {
           const meta = {
             companyName: this.tenantContext.selectedTenantName(),
             operatore: this.nomeOperatore(),
@@ -3041,18 +3039,18 @@ export class RegistroComponent implements OnInit {
                 : undefined,
           }
           if (formato === 'pdf') {
-            this.exportService.exportRegistroToPDF(data.items, meta)
+            this.exportService.exportRegistroToPDF(movimenti, meta)
           } else {
-            this.exportService.exportRegistroToExcel(data.items, meta)
+            this.exportService.exportRegistroToExcel(movimenti, meta)
           }
           this.exporting.set(false)
           this.toast.success(
-            `Registro esportato (${data.items.length} movimenti) in ${formato.toUpperCase()}`
+            `Registro esportato (${movimenti.length} movimenti) in ${formato.toUpperCase()}`
           )
         },
         error: () => {
           this.exporting.set(false)
-          this.toast.error("Errore durante l'export del registro")
+          this.toast.error('Registro non esportato: riprova. Nessun file è stato creato.')
         },
       })
   }
