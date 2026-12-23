@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
-import { EMPTY, Observable, expand, map, reduce } from 'rxjs'
+import { Observable, map } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { StatoRentri } from './stato-rentri'
 import type {
@@ -8,9 +8,6 @@ import type {
   FatturazioneCorrezione,
   FatturazioneRegistrazione,
 } from '../legami/legami.model'
-
-/** Massimo che il backend restituisce per pagina (`list-movimenti.handler.ts`). */
-export const MOVIMENTI_PER_PAGINA_EXPORT = 100
 
 // ─── Modelli ────────────────────────────────────────────────────────────────
 
@@ -237,6 +234,10 @@ export class RegistroService {
 
   /** Lista paginata del registro cronologico con filtri opzionali. */
   lista(params: ListMovimentiParams = {}): Observable<PaginatedMovimenti> {
+    return this.http.get<PaginatedMovimenti>(this.API_URL, { params: this.paramsLista(params) })
+  }
+
+  private paramsLista(params: ListMovimentiParams): HttpParams {
     let httpParams = new HttpParams()
     if (params.type) httpParams = httpParams.set('type', params.type)
     if (params.cerCode) httpParams = httpParams.set('cerCode', params.cerCode)
@@ -247,29 +248,14 @@ export class RegistroService {
     if (params.registroId) httpParams = httpParams.set('registroId', params.registroId)
     if (params.page) httpParams = httpParams.set('page', params.page.toString())
     if (params.limit) httpParams = httpParams.set('limit', params.limit.toString())
-    return this.http.get<PaginatedMovimenti>(this.API_URL, { params: httpParams })
+    return httpParams
   }
 
-  /**
-   * Tutti i movimenti dei filtri, pagina per pagina (il backend ne dà al massimo 100 per volta). Se alla fine il
-   * conteggio non torna, per esempio per una registrazione arrivata nel mezzo, è un errore: mai un elenco parziale.
-   */
+  /** Tutti i movimenti dei filtri in una sola richiesta, per l'export: il backend li dà tutti o risponde errore. */
   listaCompleta(params: Omit<ListMovimentiParams, 'page' | 'limit'> = {}): Observable<Movimento[]> {
-    const pagina = (page: number): Observable<PaginatedMovimenti> =>
-      this.lista({ ...params, page, limit: MOVIMENTI_PER_PAGINA_EXPORT })
-    return pagina(1).pipe(
-      expand(p => (p.page < p.totalPages ? pagina(p.page + 1) : EMPTY)),
-      reduce((tutti, p) => ({ items: [...tutti.items, ...p.items], total: p.total }), {
-        items: [] as Movimento[],
-        total: 0,
-      }),
-      map(({ items, total }) => {
-        if (items.length !== total || new Set(items.map(m => m.id)).size !== total) {
-          throw new Error('Registro cambiato durante la lettura')
-        }
-        return items
-      })
-    )
+    return this.http
+      .get<{ items: Movimento[] }>(`${this.API_URL}/esporta`, { params: this.paramsLista(params) })
+      .pipe(map(r => r.items))
   }
 
   /** Stato del progressivo iniziale del registro per l'anno (C-W-02). */

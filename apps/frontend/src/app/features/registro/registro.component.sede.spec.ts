@@ -1,7 +1,7 @@
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { TestBed } from '@angular/core/testing'
 import { DatePipe } from '@angular/common'
-import { of, throwError } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
 import { RegistroComponent } from './registro.component'
 import { CausaliRegistroService } from './causali-registro.service'
 import { RegistroService, RegistroVista, StatoProgressivoIniziale } from './registro.service'
@@ -209,6 +209,29 @@ describe('RegistroComponent — sede del registro', () => {
     const meta = esportaConUnMovimento(c, 'pdf')
     expect(meta.sede).toBeNull()
     expect(meta.etichettaSede).toBeUndefined()
+  })
+
+  it('filtri cambiati mentre si legge: l’intestazione dice quelli con cui è partito l’export', () => {
+    const c = conDueRegistri()
+    c.filtroRegistro = 'a'
+    c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
+    const risposta = new Subject<never[]>()
+    servizio.listaCompleta.and.returnValue(risposta)
+    c.esportaPdf()
+    c.filtroRegistro = 'b'
+    risposta.next([])
+    const meta = exportSvc.exportRegistroToPDF.calls.mostRecent().args[1]
+    expect(meta?.sede).toBe('Sede A')
+  })
+
+  it('troppi movimenti: si mostra il messaggio del backend', () => {
+    const c = conDueRegistri()
+    c.paginazione.set({ total: 30000, page: 1, limit: 20, totalPages: 1500 })
+    servizio.listaCompleta.and.returnValue(
+      throwError(() => ({ status: 400, error: { message: 'restringi con i filtri' } }))
+    )
+    c.esportaExcel()
+    expect(toast.error).toHaveBeenCalledWith('restringi con i filtri')
   })
 
   it('export non riuscito: nessun file, un errore che lo dice', () => {

@@ -3015,6 +3015,20 @@ export class RegistroComponent implements OnInit {
 
     this.exporting.set(true)
 
+    // Prima della richiesta: i filtri restano modificabili mentre si legge, l'intestazione deve dire quelli usati.
+    const meta = {
+      companyName: this.tenantContext.selectedTenantName(),
+      operatore: this.nomeOperatore(),
+      filtroTipo: this.filtroTipo,
+      filtroCer: this.filtroCer || null,
+      // più registri: con il filtro la sede va nell'intestazione, senza nella colonna
+      sede:
+        this.piuRegistri() && this.filtroRegistro ? this.etichettaSede(this.filtroRegistro) : null,
+      etichettaSede:
+        this.piuRegistri() && !this.filtroRegistro
+          ? (m: Movimento) => this.etichettaSede(m.registroId)
+          : undefined,
+    }
     this.registroService
       .listaCompleta({
         type: this.filtroTipo ?? undefined,
@@ -3023,21 +3037,6 @@ export class RegistroComponent implements OnInit {
       })
       .subscribe({
         next: movimenti => {
-          const meta = {
-            companyName: this.tenantContext.selectedTenantName(),
-            operatore: this.nomeOperatore(),
-            filtroTipo: this.filtroTipo,
-            filtroCer: this.filtroCer || null,
-            // più registri: con il filtro la sede va nell'intestazione, senza nella colonna
-            sede:
-              this.piuRegistri() && this.filtroRegistro
-                ? this.etichettaSede(this.filtroRegistro)
-                : null,
-            etichettaSede:
-              this.piuRegistri() && !this.filtroRegistro
-                ? (m: Movimento) => this.etichettaSede(m.registroId)
-                : undefined,
-          }
           if (formato === 'pdf') {
             this.exportService.exportRegistroToPDF(movimenti, meta)
           } else {
@@ -3048,9 +3047,14 @@ export class RegistroComponent implements OnInit {
             `Registro esportato (${movimenti.length} movimenti) in ${formato.toUpperCase()}`
           )
         },
-        error: () => {
+        error: (err: { status?: number; error?: { message?: unknown } }) => {
           this.exporting.set(false)
-          this.toast.error('Registro non esportato: riprova. Nessun file è stato creato.')
+          const messaggio = err?.status === 400 ? err.error?.message : null
+          this.toast.error(
+            typeof messaggio === 'string'
+              ? messaggio
+              : 'Registro non esportato: nessun file è stato creato. Riprova.'
+          )
         },
       })
   }

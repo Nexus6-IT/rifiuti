@@ -320,50 +320,20 @@ describe('RegistroService - rettifica, annullamento, verifica della catena', () 
 })
 
 describe('RegistroService — listaCompleta (export)', () => {
-  let service: RegistroService
-  let httpMock: HttpTestingController
-  const riga = (n: number) => ({ id: `m-${n}` })
-  const righe = (da: number, a: number) =>
-    Array.from({ length: a - da + 1 }, (_, i) => riga(da + i))
-
-  beforeEach(() => {
+  it('una sola richiesta a /registro/esporta con i filtri, senza pagine', () => {
     TestBed.configureTestingModule({
       imports: [HttpClientTestingModule],
       providers: [RegistroService],
     })
-    service = TestBed.inject(RegistroService)
-    httpMock = TestBed.inject(HttpTestingController)
-  })
-
-  afterEach(() => httpMock.verify())
-
-  const rispondi = (page: number, items: unknown[], total: number, totalPages: number): void => {
-    const r = httpMock.expectOne(q => q.params.get('page') === String(page))
-    expect(r.request.params.get('limit')).toBe('100')
-    expect(r.request.params.get('cerCode')).toBe('150101')
-    r.flush({ items, total, page, limit: 100, totalPages })
-  }
-
-  it('legge tutte le pagine del filtro, nell ordine', () => {
+    const httpMock = TestBed.inject(HttpTestingController)
     let ids: string[] = []
-    service.listaCompleta({ cerCode: '150101' }).subscribe(m => (ids = m.map(x => x.id)))
-    rispondi(1, righe(1, 100), 230, 3)
-    rispondi(2, righe(101, 200), 230, 3)
-    rispondi(3, righe(201, 230), 230, 3)
-    expect(ids.length).toBe(230)
-    expect(ids[0]).toBe('m-1')
-    expect(ids[229]).toBe('m-230')
-  })
-
-  it('conteggio diverso o righe ripetute: errore, mai un elenco parziale', () => {
-    for (const seconda of [righe(101, 149), [riga(100), ...righe(101, 149)]]) {
-      const errore = jasmine.createSpy('errore')
-      const next = jasmine.createSpy('next')
-      service.listaCompleta({ cerCode: '150101' }).subscribe({ next, error: errore })
-      rispondi(1, righe(1, 100), 150, 2)
-      rispondi(2, seconda, 150, 2)
-      expect(errore).toHaveBeenCalledTimes(1)
-      expect(next).not.toHaveBeenCalled()
-    }
+    TestBed.inject(RegistroService)
+      .listaCompleta({ cerCode: '150101', type: 'SCARICO', registroId: 'r1' })
+      .subscribe(m => (ids = m.map(x => x.id)))
+    const r = httpMock.expectOne(q => q.url === `${environment.apiUrl}/registro/esporta`)
+    expect(r.request.params.toString()).toBe('type=SCARICO&cerCode=150101&registroId=r1')
+    r.flush({ items: [{ id: 'm-1' }, { id: 'm-2' }] })
+    expect(ids).toEqual(['m-1', 'm-2'])
+    httpMock.verify()
   })
 })
