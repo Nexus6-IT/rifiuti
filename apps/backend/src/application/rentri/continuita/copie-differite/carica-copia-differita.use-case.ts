@@ -114,6 +114,7 @@ function comandoDa(riga: CopiaDifferitaConFile): ComandoCaricaCopiaCartacea {
   const d = riga.dati
   return {
     tenantId: riga.tenantId,
+    firId: riga.firId,
     file: { nomeFile: riga.nomeFile, contenuto: riga.file, mimeDichiarato: riga.mime },
     numeroFir: d.numeroFir,
     dataEmissione: new Date(d.dataEmissione),

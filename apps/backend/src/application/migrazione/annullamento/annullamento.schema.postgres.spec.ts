@@ -565,17 +565,43 @@ describe('Annullamento del lotto di import, schema — Postgres reale, ruolo was
       }
     })
 
-    it('3.1: la ricerca delle righe di un lotto usa l indice', async () => {
-      const piano = await owner.$transaction(async tx => {
-        await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off')
-        return await tx.$queryRawUnsafe<Array<{ 'QUERY PLAN': string }>>(
-          `EXPLAIN SELECT 1 FROM waste_movements
-             WHERE tenant_id = '${randomUUID()}' AND lotto_import_id = '${randomUUID()}'`
-        )
-      })
-      expect(piano.map(r => r['QUERY PLAN']).join('\n')).toContain(
-        'waste_movements_tenant_lotto_import_idx'
-      )
+    /**
+     * Piano della ricerca per lotto con i SOLI indici ammessi. Sulla tabella quasi vuota della CI i costi degli indici
+     * sono quasi pari e la scelta dipende dai residui delle altre suite (righe, indici gonfi, statistiche): si
+     * tolgono di mezzo gli altri indici segnandoli non validi, in una transaction sempre annullata.
+     */
+    async function pianoRicercaLotto(indiciAmmessi: string[]): Promise<string> {
+      const annulla = new Error('rollback voluto')
+      let piano = ''
+      await owner
+        .$transaction(async tx => {
+          await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off')
+          await tx.$executeRaw`
+            UPDATE pg_index SET indisvalid = false
+              WHERE indrelid = 'waste_movements'::regclass
+                AND indexrelid::regclass::text <> ALL(${indiciAmmessi}::text[])`
+          const righe = await tx.$queryRawUnsafe<Array<{ 'QUERY PLAN': string }>>(
+            `EXPLAIN SELECT 1 FROM waste_movements
+               WHERE tenant_id = '${randomUUID()}' AND lotto_import_id = '${randomUUID()}'`
+          )
+          piano = righe.map(r => r['QUERY PLAN']).join('\n')
+          throw annulla
+        })
+        .catch(e => {
+          if (e !== annulla) throw e
+        })
+      return piano
+    }
+
+    it('3.1: la ricerca delle righe di un lotto puo usare l indice', async () => {
+      const INDICE = 'waste_movements_tenant_lotto_import_idx'
+      expect(await pianoRicercaLotto([INDICE])).toContain(INDICE)
+      // Prova a contrario: senza quell'indice resta la scansione della tabella.
+      expect(await pianoRicercaLotto([])).toContain('Seq Scan')
+      const [{ n }] = await owner.$queryRaw<Array<{ n: number }>>`
+        SELECT count(*)::int AS n FROM pg_index
+          WHERE indrelid = 'waste_movements'::regclass AND NOT indisvalid`
+      expect(n).toBe(0)
     })
 
     it('3.2: uno scarico inserito mentre il lotto si annulla aspetta; poi l annullamento esce con giacenze_usate', async () => {

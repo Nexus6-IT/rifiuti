@@ -46,13 +46,18 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     f: FIR | null,
     opzioni: {
       moduli?: string[]
+      /** FIR di continuita': il numero vidimato non e' in rentriNumeroFir, si trova solo per id. */
+      soloPerId?: boolean
       sede?: { numIscrSito: string } | null
       avvio?: any
       esito?: any
       elenco?: any[]
     } = {}
   ) {
-    const firRepo = { findByRentriNumeroFir: jest.fn().mockResolvedValue(f) }
+    const firRepo = {
+      findByRentriNumeroFir: jest.fn().mockResolvedValue(opzioni.soloPerId ? null : f),
+      findById: jest.fn().mockResolvedValue(f),
+    }
     const client = {
       caricaCopiaCartacea: jest.fn(),
       attendiEsitoCaricamento: jest.fn(),
@@ -513,6 +518,30 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(firRepo.findByRentriNumeroFir).toHaveBeenCalledWith(TENANT, NUMERO)
       expect(client.caricaCopiaCartacea.mock.calls[0][1]).toMatchObject({ numero_fir: NUMERO })
       expect(cartacee.righe[0].numeroFir).toBe(NUMERO)
+    })
+
+    it('con firId (scansione salvata in continuita) la copia resta legata al FIR senza rentriNumeroFir', async () => {
+      const f = fir()
+      const { uc, firRepo, cartacee } = costruisci(f, { soloPerId: true })
+      const esito = await uc.execute(comando({ firId: f.id }))
+      expect(firRepo.findById).toHaveBeenCalledWith(f.id)
+      expect(esito.copia.firId).toBe(f.id)
+      expect(cartacee.righe[0].firId).toBe(f.id)
+    })
+
+    it('con firId valgono i controlli locali: azienda non trasportatrice, nessuna chiamata all ente', async () => {
+      const f = fir({ trasportatorePiva: '99999999990' })
+      const { uc, client } = costruisci(f, { soloPerId: true })
+      await expect(uc.execute(comando({ firId: f.id }))).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_SOLO_TRASPORTATORE' },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('con firId di un FIR che non esiste nell azienda: errore, nessuna chiamata all ente', async () => {
+      const { uc, client } = costruisci(null)
+      await expect(uc.execute(comando({ firId: 'manca' }))).rejects.toBeInstanceOf(DomainException)
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
     })
 
     it('senza identificativo e senza copia fra quelle caricate: errore, nessuna riga', async () => {

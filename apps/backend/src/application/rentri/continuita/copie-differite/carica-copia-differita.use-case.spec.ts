@@ -76,6 +76,8 @@ describe('CaricaCopiaDifferitaUseCase', () => {
       mimeDichiarato: 'application/pdf',
     })
     expect(cmd.numeroFir).toBe('XYZW123456BC')
+    // Il FIR di continuita' non ha rentriNumeroFir: il legame deve viaggiare per id, non per numero.
+    expect(cmd.firId).toBe('f1')
     expect(cmd.dataEmissione).toEqual(new Date('2026-12-10T00:00:00.000Z'))
     expect(cmd.produttore.denominazione).toBe('Produttore Srl')
     expect(cmd.note).toBe('nota')
