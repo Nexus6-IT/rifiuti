@@ -3015,44 +3015,46 @@ export class RegistroComponent implements OnInit {
 
     this.exporting.set(true)
 
+    // Prima della richiesta: i filtri restano modificabili mentre si legge, l'intestazione deve dire quelli usati.
+    const meta = {
+      companyName: this.tenantContext.selectedTenantName(),
+      operatore: this.nomeOperatore(),
+      filtroTipo: this.filtroTipo,
+      filtroCer: this.filtroCer || null,
+      // più registri: con il filtro la sede va nell'intestazione, senza nella colonna
+      sede:
+        this.piuRegistri() && this.filtroRegistro ? this.etichettaSede(this.filtroRegistro) : null,
+      etichettaSede:
+        this.piuRegistri() && !this.filtroRegistro
+          ? (m: Movimento) => this.etichettaSede(m.registroId)
+          : undefined,
+    }
     this.registroService
-      .lista({
+      .listaCompleta({
         type: this.filtroTipo ?? undefined,
         cerCode: this.filtroCer || undefined,
         registroId: this.filtroRegistro ?? undefined,
-        page: 1,
-        limit: Math.max(this.paginazione().total, 1),
       })
       .subscribe({
-        next: (data: PaginatedMovimenti) => {
-          const meta = {
-            companyName: this.tenantContext.selectedTenantName(),
-            operatore: this.nomeOperatore(),
-            filtroTipo: this.filtroTipo,
-            filtroCer: this.filtroCer || null,
-            // più registri: con il filtro la sede va nell'intestazione, senza nella colonna
-            sede:
-              this.piuRegistri() && this.filtroRegistro
-                ? this.etichettaSede(this.filtroRegistro)
-                : null,
-            etichettaSede:
-              this.piuRegistri() && !this.filtroRegistro
-                ? (m: Movimento) => this.etichettaSede(m.registroId)
-                : undefined,
-          }
+        next: movimenti => {
           if (formato === 'pdf') {
-            this.exportService.exportRegistroToPDF(data.items, meta)
+            this.exportService.exportRegistroToPDF(movimenti, meta)
           } else {
-            this.exportService.exportRegistroToExcel(data.items, meta)
+            this.exportService.exportRegistroToExcel(movimenti, meta)
           }
           this.exporting.set(false)
           this.toast.success(
-            `Registro esportato (${data.items.length} movimenti) in ${formato.toUpperCase()}`
+            `Registro esportato (${movimenti.length} movimenti) in ${formato.toUpperCase()}`
           )
         },
-        error: () => {
+        error: (err: { status?: number; error?: { message?: unknown } }) => {
           this.exporting.set(false)
-          this.toast.error("Errore durante l'export del registro")
+          const messaggio = err?.status === 400 ? err.error?.message : null
+          this.toast.error(
+            typeof messaggio === 'string'
+              ? messaggio
+              : 'Registro non esportato: nessun file è stato creato. Riprova.'
+          )
         },
       })
   }

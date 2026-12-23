@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
-import { Observable } from 'rxjs'
+import { Observable, map } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { StatoRentri } from './stato-rentri'
 import type {
@@ -234,6 +234,10 @@ export class RegistroService {
 
   /** Lista paginata del registro cronologico con filtri opzionali. */
   lista(params: ListMovimentiParams = {}): Observable<PaginatedMovimenti> {
+    return this.http.get<PaginatedMovimenti>(this.API_URL, { params: this.paramsLista(params) })
+  }
+
+  private paramsLista(params: ListMovimentiParams): HttpParams {
     let httpParams = new HttpParams()
     if (params.type) httpParams = httpParams.set('type', params.type)
     if (params.cerCode) httpParams = httpParams.set('cerCode', params.cerCode)
@@ -244,7 +248,14 @@ export class RegistroService {
     if (params.registroId) httpParams = httpParams.set('registroId', params.registroId)
     if (params.page) httpParams = httpParams.set('page', params.page.toString())
     if (params.limit) httpParams = httpParams.set('limit', params.limit.toString())
-    return this.http.get<PaginatedMovimenti>(this.API_URL, { params: httpParams })
+    return httpParams
+  }
+
+  /** Tutti i movimenti dei filtri in una sola richiesta, per l'export: il backend li dà tutti o risponde errore. */
+  listaCompleta(params: Omit<ListMovimentiParams, 'page' | 'limit'> = {}): Observable<Movimento[]> {
+    return this.http
+      .get<{ items: Movimento[] }>(`${this.API_URL}/esporta`, { params: this.paramsLista(params) })
+      .pipe(map(r => r.items))
   }
 
   /** Stato del progressivo iniziale del registro per l'anno (C-W-02). */

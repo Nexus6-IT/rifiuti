@@ -196,7 +196,39 @@ export class RegistroController {
   async lista(@Query() dto: ListMovimentiDto, @Req() req: any) {
     // Aperta a ogni ruolo con accesso all'azienda selezionata (l'accesso lo verifica il
     // TenantSwitchInterceptor); si legge il registro dell'azienda selezionata.
-    const query = new ListMovimentiQuery(
+    const result = await this.listMovimentiHandler.execute(this.queryMovimenti(dto, req))
+
+    if (result.isFailure) {
+      throw new BadRequestException(result.error)
+    }
+
+    return result.value
+  }
+
+  /** Tutti i movimenti dei filtri, senza pagine, per l'export PDF ed Excel. */
+  @RichiedeModulo('registro')
+  @Get('esporta')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Tutti i movimenti dei filtri per l’export',
+    description:
+      'Stessi filtri e stesse righe della lista, senza pagine (page e limit sono ignorati). Oltre il massimo ' +
+      'risponde 400 e chiede di restringere i filtri: mai un elenco tagliato.',
+  })
+  @ApiResponse({ status: 200, description: '{ items }: le righe come nella lista paginata.' })
+  @ApiResponse({ status: 400, description: 'Troppi movimenti per un solo export' })
+  async esporta(@Query() dto: ListMovimentiDto, @Req() req: any) {
+    const result = await this.listMovimentiHandler.esporta(this.queryMovimenti(dto, req))
+
+    if (result.isFailure) {
+      throw new BadRequestException(result.error)
+    }
+
+    return { items: result.value }
+  }
+
+  private queryMovimenti(dto: ListMovimentiDto, req: any): ListMovimentiQuery {
+    return new ListMovimentiQuery(
       requireRequestTenantId(req),
       {
         type: dto.type,
@@ -209,14 +241,6 @@ export class RegistroController {
       },
       { page: dto.page ?? 1, limit: dto.limit ?? 20 }
     )
-
-    const result = await this.listMovimentiHandler.execute(query)
-
-    if (result.isFailure) {
-      throw new BadRequestException(result.error)
-    }
-
-    return result.value
   }
 
   /**

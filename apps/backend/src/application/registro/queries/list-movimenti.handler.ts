@@ -91,6 +91,9 @@ function statoDi(
   return r.correzioni.length > 0 ? 'RETTIFICATO' : 'VIGENTE'
 }
 
+/** Movimenti che un export porta al massimo: oltre si restringe con i filtri, mai un file tagliato in silenzio. */
+export const MOVIMENTI_MASSIMI_EXPORT = 20_000
+
 /** Profondita massima della ricorsione che cerca la testa di una catena di correzioni. */
 const LIVELLO_MASSIMO = 1000
 
@@ -113,6 +116,33 @@ export class ListMovimentiHandler {
     const limit = Math.min(query.pagination?.limit ?? 20, 100)
     const skip = (page - 1) * limit
 
+    const where = this.condizioni(query)
+    const [total, records] = await Promise.all([
+      this.prisma.wasteMovement.count({ where }),
+      this.leggi(where, skip, limit),
+    ])
+
+    return Result.ok({
+      items: await this.componi(query.tenantId, records),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    })
+  }
+
+  /** Tutti i movimenti dei filtri in una lettura sola (export PDF ed Excel); la paginazione della query non conta. */
+  async esporta(query: ListMovimentiQuery): Promise<Result<MovimentoListItem[]>> {
+    const records = await this.leggi(this.condizioni(query), 0, MOVIMENTI_MASSIMI_EXPORT + 1)
+    if (records.length > MOVIMENTI_MASSIMI_EXPORT) {
+      return Result.fail(
+        `L'export porta al massimo ${MOVIMENTI_MASSIMI_EXPORT} movimenti: restringi l'elenco con i filtri.`
+      )
+    }
+    return Result.ok(await this.componi(query.tenantId, records))
+  }
+
+  private condizioni(query: ListMovimentiQuery): Record<string, unknown> {
     const where: Record<string, unknown> = { tenantId: query.tenantId }
 
     if (query.filters?.type) where['type'] = query.filters.type
@@ -129,35 +159,42 @@ export class ListMovimentiHandler {
       }
     }
 
-    const [total, records] = await Promise.all([
-      this.prisma.wasteMovement.count({ where }),
-      this.prisma.wasteMovement.findMany({
-        where,
-        orderBy: [{ movementDate: 'desc' }, { progressiveNumber: 'desc' }],
-        skip,
-        take: limit,
-        include: {
-          rettificato: RIFERIMENTO,
-          // Al piu una (unico su movimento_rettificato_id): una lista per la relazione 1:n.
-          correzioni: RIFERIMENTO,
-          // Una sola riga per movimento (unico su movimento_id): solo i campi da mostrare.
-          trasmissioneRentri: {
-            select: {
-              stato: true,
-              identificativoRentri: true,
-              motivoBlocco: true,
-              ultimoErrore: true,
-              origine: true,
-              esclusoIl: true,
-              motivoEsclusione: true,
-            },
+    return where
+  }
+
+  private leggi(where: Record<string, unknown>, skip: number, take: number) {
+    return this.prisma.wasteMovement.findMany({
+      where,
+      // `id` per ultimo: ordine totale, le pagine non ripetono ne' saltano righe (più registri, stesso numero).
+      orderBy: [{ movementDate: 'desc' }, { progressiveNumber: 'desc' }, { id: 'desc' }],
+      skip,
+      take,
+      include: {
+        rettificato: RIFERIMENTO,
+        // Al piu una (unico su movimento_rettificato_id): una lista per la relazione 1:n.
+        correzioni: RIFERIMENTO,
+        // Una sola riga per movimento (unico su movimento_id): solo i campi da mostrare.
+        trasmissioneRentri: {
+          select: {
+            stato: true,
+            identificativoRentri: true,
+            motivoBlocco: true,
+            ultimoErrore: true,
+            origine: true,
+            esclusoIl: true,
+            motivoEsclusione: true,
           },
         },
-      }),
-    ])
+      },
+    })
+  }
 
+  private async componi(
+    tenantId: string,
+    records: Awaited<ReturnType<ListMovimentiHandler['leggi']>>
+  ): Promise<MovimentoListItem[]> {
     const conCorrezioni = records.filter(r => r.correzioni.length > 0).map(r => r.id)
-    const tipiTesta = await this.tipiDelleTeste(query.tenantId, conCorrezioni)
+    const tipiTesta = await this.tipiDelleTeste(tenantId, conCorrezioni)
     // Una riga con una correzione deve avere la testa: senza, lo stato ricadrebbe sul tipo della
     // riga stessa (una rettificata sembrerebbe vigente). Non deve accadere: lo si dice nel log.
     const senzaTesta = conCorrezioni.filter(id => !tipiTesta.has(id))
@@ -172,10 +209,9 @@ export class ListMovimentiHandler {
     // Il catalogo si legge UNA volta per pagina; ogni riga lo interroga con la sua versione e il
     // giorno italiano dell'operazione.
     // Pagina vuota: niente da descrivere, il catalogo non si legge.
-    const catalogo =
-      records.length > 0 ? await caricaCatalogoCausali(this.prisma, query.tenantId) : null
+    const catalogo = records.length > 0 ? await caricaCatalogoCausali(this.prisma, tenantId) : null
 
-    const items: MovimentoListItem[] = records.map(r => {
+    return records.map(r => {
       const verso = r.type === 'CARICO' ? 'CARICO' : 'SCARICO'
       const definizione = catalogo?.comportamento(
         verso,
@@ -226,14 +262,6 @@ export class ListMovimentiHandler {
             }
           : null,
       }
-    })
-
-    return Result.ok({
-      items,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
     })
   }
 

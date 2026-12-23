@@ -302,6 +302,24 @@ describe('ListMovimentiHandler — Postgres reale, ruolo wasteflow_app', () => {
     ).toEqual([s.progressiveNumber])
   })
 
+  it('esporta: le stesse righe della lista, stati compresi, e solo della propria azienda (RLS)', async () => {
+    const az = await azienda()
+    const altra = await azienda()
+    const o = await inserisci(az)
+    await correggi(az, 'RETTIFICA', o, o)
+    await inserisci(az)
+    await inserisci(altra)
+    const esporta = (tenantId: string) =>
+      TenantContext.run(
+        { tenantId },
+        async () => (await handler.esporta(new ListMovimentiQuery(az.tenantId))).value
+      )
+    const righe = await esporta(az.tenantId)
+    expect(righe).toHaveLength(3)
+    expect(righe).toEqual((await elenca(az)).items)
+    expect(await esporta(altra.tenantId)).toEqual([])
+  })
+
   it('un altro tenant non vede le righe ne le catene', async () => {
     const az = await azienda()
     const altra = await azienda()

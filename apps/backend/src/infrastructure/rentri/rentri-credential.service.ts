@@ -102,15 +102,30 @@ export class RentriCredentialService {
       privateKeyEnc,
       algorithm: input.algorithm || 'RS256',
       environment: input.environment || 'demo',
-      numIscrSito: input.numIscrSito ?? null,
-      numIscrOperatore: input.numIscrOperatore ?? null,
-      credentialsIdFirmaRemota: input.credentialsIdFirmaRemota?.trim() ?? null,
     }
+    const facoltativi = {
+      numIscrSito: input.numIscrSito,
+      numIscrOperatore: input.numIscrOperatore,
+      credentialsIdFirmaRemota:
+        input.credentialsIdFirmaRemota?.trim() ?? input.credentialsIdFirmaRemota,
+    }
+    const oNull = {
+      numIscrSito: facoltativi.numIscrSito ?? null,
+      numIscrOperatore: facoltativi.numIscrOperatore ?? null,
+      credentialsIdFirmaRemota: facoltativi.credentialsIdFirmaRemota ?? null,
+    }
+    // La pagina del certificato non invia questi campi: sostituirlo non deve cancellarli (`undefined` = invariato).
+    // Demo e produzione hanno numeri diversi: se l'ambiente cambia, quelli vecchi non si riportano.
+    const attuale = await this.prisma.rentriCredential.findUnique({
+      where: { tenantId },
+      select: { environment: true },
+    })
+    const stessoAmbiente = attuale?.environment === data.environment
 
     await this.prisma.rentriCredential.upsert({
       where: { tenantId },
-      create: { tenantId, ...data },
-      update: data,
+      create: { tenantId, ...data, ...oNull },
+      update: { ...data, ...(stessoAmbiente ? facoltativi : oNull) },
     })
 
     return this.riapriFirFermiPerCertificatoMancante(tenantId)

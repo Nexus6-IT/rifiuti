@@ -50,6 +50,36 @@ describe('RentriCredentialService', () => {
     expect(decryptSecret(args.create.privateKeyEnc, ENC_KEY)).toBe('SUPER-SECRET-KEY')
   })
 
+  describe('sostituire il certificato non perde i dati non inviati', () => {
+    const NUOVO = { clientId: 'op-1', certificatePem: 'CERT2', privateKeyPem: 'KEY2' }
+    const aggiornamento = () => prisma.rentriCredential.upsert.mock.calls[0][0].update
+
+    it('stesso ambiente: numeri di iscrizione e firma remota restano, null esplicito li cancella', async () => {
+      prisma.rentriCredential.findUnique.mockResolvedValue({ environment: 'produzione' })
+      await service.upsertForTenant('tenant-1', {
+        ...NUOVO,
+        environment: 'produzione',
+        credentialsIdFirmaRemota: null,
+      })
+      expect(aggiornamento()).toMatchObject({
+        certificatePem: 'CERT2',
+        credentialsIdFirmaRemota: null,
+      })
+      expect(aggiornamento().numIscrSito).toBeUndefined()
+      expect(aggiornamento().numIscrOperatore).toBeUndefined()
+    })
+
+    it('da demo a produzione: i numeri dell altro ambiente non si riportano', async () => {
+      prisma.rentriCredential.findUnique.mockResolvedValue({ environment: 'demo' })
+      await service.upsertForTenant('tenant-1', { ...NUOVO, environment: 'produzione' })
+      expect(aggiornamento()).toMatchObject({
+        numIscrSito: null,
+        numIscrOperatore: null,
+        credentialsIdFirmaRemota: null,
+      })
+    })
+  })
+
   it('getForTenant decifra la chiave privata', async () => {
     // simula un record salvato (cifrato) con upsert
     await service.upsertForTenant('tenant-1', {
