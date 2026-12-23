@@ -137,6 +137,19 @@ describe('CopiaCartaceaDifferitaEsecutore', () => {
     expect(p.caricaScansioneDifferita).not.toHaveBeenCalled()
   })
 
+  it('copia registrata a mano nel frattempo: FATTA, non un errore', async () => {
+    const p = porte({
+      scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'DA_CARICARE' }),
+      caricaScansioneDifferita: jest.fn().mockResolvedValue({
+        ok: false,
+        codice: 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA',
+        messaggio: 'x',
+        definitivo: true,
+      }),
+    })
+    expect(await esegui(p)).toMatchObject({ tipo: 'FATTA' })
+  })
+
   it('errore del caricamento: porta codice, messaggio fisso e definitivo come dichiarati', async () => {
     const p = porte({
       scansioneDifferita: jest.fn().mockResolvedValue({ id: 's1', stato: 'DA_CARICARE' }),

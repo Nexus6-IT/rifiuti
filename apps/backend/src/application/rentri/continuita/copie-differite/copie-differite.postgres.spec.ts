@@ -27,6 +27,7 @@ import { createHash, randomUUID } from 'crypto'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import { FIR } from '../../../../domain/fir/aggregates/fir.aggregate'
+import { CopieCartaceeRentriPrismaRepository } from '../../../../infrastructure/persistence/copie-cartacee-rentri.repository'
 import { FIRPrismaRepository } from '../../../../infrastructure/persistence/fir-prisma.repository'
 import { PrismaSistemaService } from '../../../../infrastructure/persistence/prisma-sistema.service'
 import {
@@ -36,6 +37,7 @@ import {
 import { eDatabaseDiTestLocale } from '../../../../test-support/database-di-test'
 import { partitaIvaUnica } from '../../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../../test-support/cancella-azienda-di-prova'
+import { CaricaCopiaCartaceaUseCase } from '../../carica-copia-cartacea.use-case'
 import { trovaFirIdPerNumeroVidimato } from '../../scorta/numero-vidimato-per-emissione'
 import { ContinuitaAttivaService } from '../continuita-attiva.service'
 import { PeriodiContinuitaRepository } from '../periodi-continuita.repository'
@@ -589,34 +591,95 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(await cerca(az.tenantId, az.tenantId)).toBeNull()
     })
 
-    it('altraCopiaRegistrata: solo una copia nostra, certa e con impronta diversa', async () => {
-      const az = await azienda('AltraCopia SRL')
-      const fir = await creaFir(az)
+    it('altriInvii: copie nostre con un altro file, anche rimaste senza FIR, e tentativi incerti', async () => {
+      const az = await azienda('AltriInvii SRL')
+      const b = await azienda('AltriInvii B SRL')
       const [mia, altra] = ['a'.repeat(64), 'b'.repeat(64)]
-      const copia = (identificativoEnte: string, sha256: string | null, extra = {}) =>
+      const NUMERO = 'XYZW123456BC'
+      const copia = (
+        firId: string | null,
+        identificativoEnte: string,
+        sha256: string,
+        extra = {}
+      ) =>
         owner.firCopiaCartaceaRentri.create({
           data: {
             tenantId: az.tenantId,
-            firId: fir,
-            numeroFir: 'XYZW123456BC',
+            firId,
+            numeroFir: NUMERO,
             verso: 'CARICATA',
             ruolo: 'TRASPORTATORE',
             stato: 'CARICATA',
-            identificativoEnte,
+            identificativoEnte: `${identificativoEnte}${randomUUID().slice(0, 20)}`,
             sha256,
             ...extra,
           },
         })
-      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(false)
-      await copia(`incerta:${randomUUID().slice(0, 20)}`, altra)
-      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(false)
-      await copia(`diversa-${randomUUID()}`, altra)
-      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(true)
-      const b = await azienda('AltraCopia B SRL')
-      expect(await repo.altraCopiaRegistrata(b.tenantId, fir, mia)).toBe(false)
-      // Lo stesso file e' gia' registrato: si prosegue, il caso d'uso risponde «gia' presente» senza chiamare l'ente.
-      await copia(`stessa-${randomUUID()}`, mia)
-      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(false)
+      const fir = await creaFir(az)
+      const altri = (tenantId = az.tenantId) => repo.altriInvii(tenantId, fir, NUMERO, mia)
+      expect(await altri()).toEqual({ registrata: false, incertaDal: null })
+      const quando = new Date('2026-12-20T10:00:00.000Z')
+      await copia(fir, 'incerta:', mia, { caricataIl: new Date('2026-12-21T10:00:00.000Z') })
+      expect(await altri()).toEqual({ registrata: false, incertaDal: null })
+      await copia(null, 'incerta:', altra, { caricataIl: quando })
+      expect(await altri()).toEqual({ registrata: false, incertaDal: quando })
+      // Senza FIR ma con un altro numero: non c'entra.
+      await copia(null, 'altro-numero-', altra, { numeroFir: 'ABCD777777FG' })
+      expect((await altri()).registrata).toBe(false)
+      await copia(null, 'orfana-', altra)
+      expect((await altri()).registrata).toBe(true)
+      expect(await altri(b.tenantId)).toEqual({ registrata: false, incertaDal: null })
+      // Lo stesso file e' gia' registrato: si prosegue, il caso d'uso risponde «gia' presente» senza inviare.
+      await copia(fir, 'stessa-', mia)
+      expect(await altri()).toEqual({ registrata: false, incertaDal: null })
+    })
+
+    it('caricamento manuale di un FIR di continuita: copia legata, ricollegata se orfana, e voce trovata gia fatta', async () => {
+      const az = await azienda('Manuale completo SRL')
+      const fir = await creaFir(az, { numero: 'XYZW-123456/BC' })
+      const porte = new PorteRiallineamentoRentri(
+        app,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        repo,
+        {} as never
+      )
+      const client = {
+        elencaCopieCartaceeCaricate: jest.fn().mockResolvedValue({ risultati: [], paging: {} }),
+        caricaCopiaCartacea: jest.fn().mockResolvedValue({ transazioneId: 'tx' }),
+        attendiEsitoCaricamento: jest
+          .fn()
+          .mockResolvedValue({ errore: false, esito: { identificativo: `ente-${randomUUID()}` } }),
+      }
+      const uc = new CaricaCopiaCartaceaUseCase(
+        new FIRPrismaRepository(app, app as never),
+        client as never,
+        new CopieCartaceeRentriPrismaRepository(app),
+        {} as never,
+        { getPrincipale: async () => ({ numIscrSito: 'OP0001P3A000001-MI0001' }) } as never,
+        { moduliAttivi: async () => ['rentri'] } as never,
+        app,
+        logger as never
+      )
+      const { firId: _senza, userId: _utente, ...manuale } = comando(az, fir)
+      const carica = () =>
+        TenantContext.run({ tenantId: az.tenantId }, async () => await uc.execute(manuale))
+      expect(await porte.copiaCartaceaRegistrata(az.tenantId, fir)).toBe(false)
+      const prima = await carica()
+      expect(prima).toMatchObject({ giaPresente: false, copia: { firId: fir } })
+      expect(await porte.copiaCartaceaRegistrata(az.tenantId, fir)).toBe(true)
+      // Come le copie registrate prima della correzione: senza FIR. La voce si chiude lo stesso, per numero.
+      await owner.firCopiaCartaceaRentri.update({
+        where: { id: prima.copia.id },
+        data: { firId: null },
+      })
+      expect(await porte.copiaCartaceaRegistrata(az.tenantId, fir)).toBe(true)
+      const dopo = await carica()
+      expect(dopo).toMatchObject({ giaPresente: true, copia: { id: prima.copia.id, firId: fir } })
+      expect(dopo.copia).toMatchObject({ nomeFile: 'scan.pdf', sha256: SHA_PDF, stato: 'CARICATA' })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
     })
 
     it('salva: FIR senza numero vidimato = non idoneo (fail closed), anche con firId esplicito', async () => {

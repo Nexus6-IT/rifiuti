@@ -4,6 +4,7 @@ import { LoggerService } from '../../core/logger/logger.service'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
+import { stessoNumeroFir } from '../../domain/rentri/numero-fir'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -33,7 +34,7 @@ import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificat
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Dopo un esito incerto non si ripete il POST finche' l'ente potrebbe ancora elaborarlo. */
-const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
+export const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
 
 export interface ComandoCaricaCopiaCartacea {
   tenantId: string
@@ -335,7 +336,11 @@ export class CaricaCopiaCartaceaUseCase {
     const fir = await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
     if (fir) return fir
     const firId = await trovaFirIdPerNumeroVidimato(this.prisma, tenantId, numeroFir)
-    return firId ? await this.leggiFirIndicato(tenantId, firId) : null
+    if (!firId) return null
+    const consumatore = await this.leggiFirIndicato(tenantId, firId)
+    // Numero consumato ma non usato: il FIR si e' poi agganciato a un altro formulario, la copia non e' la sua.
+    const { rentriNumeroFir } = consumatore
+    return rentriNumeroFir && !stessoNumeroFir(rentriNumeroFir, numeroFir) ? null : consumatore
   }
 
   private async ricollega(

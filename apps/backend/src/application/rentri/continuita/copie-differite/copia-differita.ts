@@ -1,6 +1,9 @@
 import type { SoggettoCopiaCartaceaInput } from '../../copia-cartacea-condizioni'
 import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
 
+/** Il FIR ha gia' una copia registrata presso l'ente con un altro file: la scansione salvata non si invia. */
+export const CODICE_COPIA_GIA_REGISTRATA = 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA'
+
 /**
  * Scansione del FIR cartaceo salvata in continuita' RENTRI e caricata all'ente al ritorno del servizio (pila 14, P3a).
  * `DA_CARICARE` e `IN_ERRORE` tengono il file; `CARICATA` e `ANNULLATA` lo hanno cancellato (CHECK nella migration).

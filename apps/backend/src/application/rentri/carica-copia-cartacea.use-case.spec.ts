@@ -549,6 +549,14 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
     })
 
+    it('numero vidimato consumato ma FIR agganciato a un altro formulario: la copia non si lega a quel FIR', async () => {
+      const f = fir()
+      const { uc, firRepo } = costruisci(f, { soloPerId: true, vidimato: [f.id] })
+      const esito = await uc.execute(comando({ numeroFir: 'ZZZZZ000009ZZ' }))
+      expect(firRepo.findById).toHaveBeenCalledWith(f.id)
+      expect(esito.copia.firId).toBeNull()
+    })
+
     it('numero vidimato consumato da piu FIR (anomalo): nessun aggancio, la copia si carica scollegata', async () => {
       const f = fir()
       const { uc } = costruisci(f, { soloPerId: true, vidimato: [f.id, 'altro'] })

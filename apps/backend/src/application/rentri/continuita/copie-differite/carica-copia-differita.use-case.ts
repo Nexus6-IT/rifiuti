@@ -6,9 +6,11 @@ import { LoggerService } from '../../../../core/logger/logger.service'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import {
   CaricaCopiaCartaceaUseCase,
+  MARGINE_ESITO_INCERTO_MS,
   type ComandoCaricaCopiaCartacea,
 } from '../../carica-copia-cartacea.use-case'
-import { type CopiaDifferitaConFile } from './copia-differita'
+import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
+import { CODICE_COPIA_GIA_REGISTRATA, type CopiaDifferitaConFile } from './copia-differita'
 import { CopieDifferiteRepository } from './copie-differite.repository'
 
 export interface EsitoCaricaCopiaDifferita {
@@ -79,12 +81,24 @@ export class CaricaCopiaDifferitaUseCase {
       )
     }
 
-    // Copia gia' caricata a mano con un altro file: un secondo invio la duplicherebbe per il produttore.
-    const impronta = createHash('sha256').update(riga.file).digest('hex')
-    if (await this.repository.altraCopiaRegistrata(tenantId, riga.firId, impronta)) {
+    // Copia gia' inviata a mano con un altro file: un secondo invio la duplicherebbe per il produttore.
+    const altri = await this.repository.altriInvii(
+      tenantId,
+      riga.firId,
+      normalizzaNumeroFir(riga.numeroFir),
+      createHash('sha256').update(riga.file).digest('hex')
+    )
+    if (altri.registrata) {
       throw DomainException.businessRuleViolation(
-        'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA',
-        'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata dalla pagina «Copie cartacee».'
+        CODICE_COPIA_GIA_REGISTRATA,
+        'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata; se è sbagliata, carica il file giusto dalla pagina «Copie cartacee dei FIR».'
+      )
+    }
+    // Un altro file e' partito da poco e l'esito non e' noto: si aspetta, come per lo stesso file.
+    if (altri.incertaDal && Date.now() - altri.incertaDal.getTime() < MARGINE_ESITO_INCERTO_MS) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+        'Per questo FIR è in corso il caricamento di un’altra copia e l’ente non ha ancora dato l’esito: riprova fra qualche minuto.'
       )
     }
 
