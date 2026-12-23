@@ -1,3 +1,4 @@
+import { TenantContext } from '../../../../core/context/tenant-context'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import { CaricaCopiaDifferitaUseCase } from './carica-copia-differita.use-case'
 import type { CopiaDifferitaConFile } from './copia-differita'
@@ -83,6 +84,20 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     expect(cmd.note).toBe('nota')
     expect(repo.segnaCaricata).toHaveBeenCalledWith('t1', 'c1', 'copia-1')
     expect(repo.segnaErrore).not.toHaveBeenCalled()
+  })
+
+  it('dal job, senza contesto: il caricamento gira nel contesto dell azienda della scansione (RLS)', async () => {
+    let visto: string | null = null
+    const { uc } = crea({
+      carica: jest.fn().mockImplementation(async () => {
+        await Promise.resolve()
+        visto = TenantContext.getStoreTenantId()
+        return { copia: { id: 'copia-1' }, giaPresente: false }
+      }),
+    })
+    expect(TenantContext.getStoreTenantId()).toBeNull()
+    await uc.execute('t1', 'c1')
+    expect(visto).toBe('t1')
   })
 
   it('«gia presente» (stessa scansione gia registrata) chiude comunque la scansione salvata', async () => {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { ModuleRef } from '@nestjs/core'
+import { TenantContext } from '../../../../core/context/tenant-context'
 import { LoggerService } from '../../../../core/logger/logger.service'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import {
@@ -85,7 +86,11 @@ export class CaricaCopiaDifferitaUseCase {
       )
     }
     try {
-      const esito = await this.caricaCopia().execute(comandoDa(riga))
+      // Dal job di riallineamento non c'e' un contesto: senza, la RLS nasconderebbe unita' locale e FIR dell'azienda.
+      const esito = await TenantContext.run(
+        { tenantId },
+        async () => await this.caricaCopia().execute(comandoDa(riga))
+      )
       // Se nel frattempo un altro giro l'ha chiusa, il risultato e' lo stesso: la copia e' registrata.
       await this.repository.segnaCaricata(tenantId, id, esito.copia.id)
       this.logger.info('Scansione salvata caricata presso l’ente', {
