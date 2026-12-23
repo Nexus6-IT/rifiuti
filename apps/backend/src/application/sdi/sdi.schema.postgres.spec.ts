@@ -499,7 +499,7 @@ describe('SDI: schema (Postgres reale, ruolo wasteflow_app)', () => {
   })
 
   describe('testata del documento', () => {
-    it('nessuna colonna nuova su documenti_fattura (il trigger di immutabilita la renderebbe fissa)', async () => {
+    it('colonne di documenti_fattura: nessuna nuova senza decidere il trigger di immutabilita (canale_emissione: pila 14 P2)', async () => {
       const colonne = await owner.$queryRawUnsafe<{ column_name: string }[]>(
         `SELECT column_name FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = 'documenti_fattura' ORDER BY column_name`
@@ -511,6 +511,7 @@ describe('SDI: schema (Postgres reale, ruolo wasteflow_app)', () => {
           'elaborazione_id',
           'stato',
           'emesso_il',
+          'canale_emissione',
           'tipo_documento',
           'registro_iva_id',
           'anno',

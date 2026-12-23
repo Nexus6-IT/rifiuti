@@ -51,6 +51,7 @@ export function documentoRiga(n: number, extra: Partial<DocumentoRiga> = {}): Do
     avvisi: [],
     esclusoDaDefinitiva: false,
     emessoIl: null,
+    emessoFuoriSdi: false,
     annullabile: false,
     motivoNonAnnullabile: null,
     stornabile: false,

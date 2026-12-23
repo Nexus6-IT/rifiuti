@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
@@ -54,7 +55,16 @@ import {
   VersoCopiaCartacea,
 } from '../../application/rentri/copie-cartacee-rentri.port'
 import { CopiaCartaceaInterceptor } from './copia-cartacea-upload'
-import { CaricaCopiaCartaceaDto, DecidiCopiaCartaceaDto } from './dto/copie-cartacee-rentri.dto'
+import {
+  CaricaCopiaCartaceaDto,
+  DecidiCopiaCartaceaDto,
+  SalvaCopiaDifferitaDto,
+} from './dto/copie-cartacee-rentri.dto'
+import { AnnullaCopiaDifferitaUseCase } from '../../application/rentri/continuita/copie-differite/annulla-copia-differita.use-case'
+import { CaricaCopiaDifferitaUseCase } from '../../application/rentri/continuita/copie-differite/carica-copia-differita.use-case'
+import type { CopiaDifferitaMeta } from '../../application/rentri/continuita/copie-differite/copia-differita'
+import { CopieDifferiteRepository } from '../../application/rentri/continuita/copie-differite/copie-differite.repository'
+import { SalvaCopiaDifferitaUseCase } from '../../application/rentri/continuita/copie-differite/salva-copia-differita.use-case'
 import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
 
 /**
@@ -79,6 +89,13 @@ const RULE_CONFLITTO = new Set([
   'COPIA_CARTACEA_NON_CONFERMATA',
   'COPIA_CARTACEA_NON_DISPONIBILE',
   'COPIA_CARTACEA_DOCUMENTO_NON_VALIDO',
+  // Scansioni salvate in continuita' (pila 14, P3a).
+  'CONTINUITA_NON_ATTIVA',
+  'COPIA_DIFFERITA_FIR_NON_IDONEO',
+  'COPIA_DIFFERITA_GIA_SALVATA',
+  'COPIA_DIFFERITA_NON_CARICABILE',
+  'COPIA_DIFFERITA_IN_CORSO',
+  'COPIA_DIFFERITA_FIR_ANNULLATO',
 ])
 
 const TIPI_DICHIARATI = ['application/pdf', 'image/jpeg', 'image/png']
@@ -122,6 +139,35 @@ function vista(c: CopiaCartaceaRentri): CopiaCartaceaVista {
   }
 }
 
+/** Vista di una scansione salvata in continuita': mai il file, i dati dei soggetti o l'impronta. */
+export interface CopiaDifferitaVista {
+  id: string
+  firId: string
+  numeroFir: string
+  nomeFile: string
+  mime: CopiaDifferitaMeta['mime']
+  dimensioneByte: number
+  stato: CopiaDifferitaMeta['stato']
+  erroreCodice: string | null
+  salvataIl: Date
+  caricataIl: Date | null
+}
+
+function vistaDifferita(c: CopiaDifferitaMeta): CopiaDifferitaVista {
+  return {
+    id: c.id,
+    firId: c.firId,
+    numeroFir: c.numeroFir,
+    nomeFile: c.nomeFile,
+    mime: c.mime,
+    dimensioneByte: c.dimensioneByte,
+    stato: c.stato,
+    erroreCodice: c.erroreCodice,
+    salvataIl: c.salvataIl,
+    caricataIl: c.caricataIl,
+  }
+}
+
 /**
  * Copie cartacee del FIR (FIR in viaggio, P11): il trasportatore carica la scansione del formulario cartaceo; gli
  * altri soggetti la confermano o la respingono e possono scaricarla. Stanno nella pagina RENTRI, non nel dettaglio FIR:
@@ -145,7 +191,11 @@ export class RentriCopieCartaceeController {
     private readonly scaricaCopia: ScaricaCopiaCartaceaUseCase,
     private readonly copie: ICopieCartaceeRentriRepository,
     private readonly logger: LoggerService,
-    private readonly ruoloEffettivo: RuoloEffettivoService
+    private readonly ruoloEffettivo: RuoloEffettivoService,
+    private readonly salvaDifferita: SalvaCopiaDifferitaUseCase,
+    private readonly caricaDifferita: CaricaCopiaDifferitaUseCase,
+    private readonly annullaDifferita: AnnullaCopiaDifferitaUseCase,
+    private readonly copieDifferite: CopieDifferiteRepository
   ) {
     this.logger.setContext('RentriCopieCartaceeController')
   }
@@ -171,6 +221,147 @@ export class RentriCopieCartaceeController {
       stato: stato as StatoCopiaCartacea | undefined,
     })
     return righe.filter(c => !eEsitoIncerto(c)).map(vista)
+  }
+
+  /**
+   * Scansioni del FIR cartaceo salvate in continuita' (pila 14, P3a): dati locali, nessuna chiamata all'ente, mai il
+   * file. Dichiarate prima delle rotte con `:id` per non essere scambiate per un identificativo.
+   */
+  @Get('differite')
+  @ApiOperation({ summary: 'Scansioni salvate in continuità (dati locali, senza file)' })
+  @ApiResponse({ status: 200, description: 'Elenco, anche vuoto' })
+  async elencoDifferite(
+    @TenantId() tenantId: string,
+    @Query('stato') stato?: string
+  ): Promise<CopiaDifferitaVista[]> {
+    const ammessi = ['DA_CARICARE', 'CARICATA', 'IN_ERRORE', 'ANNULLATA']
+    if (stato && !ammessi.includes(stato)) throw new BadRequestException('Stato non valido.')
+    const righe = await this.copieDifferite.elenca(tenantId, {
+      stati: stato ? [stato as CopiaDifferitaMeta['stato']] : undefined,
+    })
+    return righe.map(vistaDifferita)
+  }
+
+  /**
+   * «Salva la scansione» in continuita': stesso multipart del caricamento (file `copia` + campo `dati`, che qui porta
+   * anche `firId`). Nessuna chiamata all'ente: la rotta NON e' bloccata in continuita', anzi la richiede.
+   */
+  @Post('differite')
+  @UseInterceptors(CopiaCartaceaInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        copia: { type: 'string', format: 'binary', description: 'PDF, JPG o PNG, max 5 MB' },
+        dati: {
+          type: 'string',
+          description: 'JSON di SalvaCopiaDifferitaDto (CaricaCopiaCartaceaDto + firId, max 16 kB)',
+        },
+      },
+    },
+  })
+  @ApiOperation({
+    summary: 'Salva la scansione del FIR cartaceo in continuità RENTRI',
+    description:
+      'Solo con la continuità accesa e per un FIR cartaceo del periodo di cui l’azienda è trasportatore. Controlla in locale le condizioni del contratto prima di salvare. La scansione si carica all’ente al ritorno del servizio.',
+  })
+  @ApiResponse({ status: 201, description: 'Scansione salvata' })
+  @ApiResponse({
+    status: 409,
+    description: 'CONTINUITA_NON_ATTIVA, COPIA_DIFFERITA_*, COPIA_CARTACEA_*',
+  })
+  async salvaScansione(
+    @TenantId() tenantId: string,
+    @Req() req: any,
+    @Body('dati') grezzo: unknown,
+    @UploadedFile() file?: FileMulter
+  ): Promise<{ scansione: CopiaDifferitaVista }> {
+    await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
+    if (!file?.buffer) throw new BadRequestException('Manca il file della copia cartacea.')
+    const dati = await leggiDatiMultipart(SalvaCopiaDifferitaDto, grezzo)
+    // Nel log solo il contesto: mai il file, il suo nome o i codici fiscali.
+    this.logger.debug('Salvataggio scansione in continuità richiesto', {
+      tenantId,
+      dimensioneByte: file.size,
+    })
+    try {
+      const salvata = await this.salvaDifferita.execute({
+        tenantId,
+        userId: typeof req.user?.id === 'string' ? req.user.id : null,
+        firId: dati.firId,
+        file: {
+          nomeFile: nomeUtf8(file.originalname),
+          contenuto: file.buffer,
+          mimeDichiarato: TIPI_DICHIARATI.includes(file.mimetype) ? file.mimetype : null,
+        },
+        numeroFir: dati.numeroFir.trim(),
+        dataEmissione: new Date(dati.dataEmissione),
+        produttore: dati.produttore,
+        trasportatori: dati.trasportatori,
+        intermediari: dati.intermediari,
+        note: dati.note,
+      })
+      return { scansione: vistaDifferita(salvata) }
+    } catch (error) {
+      this.registraErrore('Salvataggio scansione in continuità non riuscito', error, { tenantId })
+      throw this.mappaErrore(error)
+    }
+  }
+
+  /** «Carica la scansione salvata» all'ente: a continuita' chiusa (in continuita' risponde 409 `RENTRI_IN_CONTINUITA`). */
+  @Post('differite/:id/carica')
+  @BloccatoInContinuita()
+  @ApiOperation({ summary: 'Carica all’ente la scansione salvata in continuità' })
+  @ApiResponse({ status: 201, description: 'Scansione caricata, file cancellato' })
+  @ApiResponse({ status: 404, description: 'Scansione non trovata' })
+  @ApiResponse({
+    status: 409,
+    description: 'RENTRI_IN_CONTINUITA, COPIA_DIFFERITA_*, COPIA_CARTACEA_*',
+  })
+  async caricaScansione(
+    @Param('id', ParseUUIDPipe) id: string,
+    @TenantId() tenantId: string,
+    @Req() req: any
+  ): Promise<{ scansione: CopiaDifferitaVista | null; giaPresente: boolean }> {
+    await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
+    try {
+      const esito = await this.caricaDifferita.execute(tenantId, id)
+      const scansione = await this.copieDifferite.leggi(tenantId, id)
+      return {
+        scansione: scansione ? vistaDifferita(scansione) : null,
+        giaPresente: esito.giaPresente,
+      }
+    } catch (error) {
+      this.registraErrore('Caricamento scansione salvata non riuscito', error, {
+        tenantId,
+        copiaDifferitaId: id,
+      })
+      throw this.mappaErrore(error)
+    }
+  }
+
+  /** «Elimina» la scansione salvata: diventa `ANNULLATA` e il file si cancella. */
+  @Delete('differite/:id')
+  @ApiOperation({ summary: 'Elimina la scansione salvata in continuità' })
+  @ApiResponse({ status: 200, description: 'Scansione eliminata' })
+  @ApiResponse({ status: 404, description: 'Scansione non trovata' })
+  async eliminaScansione(
+    @Param('id', ParseUUIDPipe) id: string,
+    @TenantId() tenantId: string,
+    @Req() req: any
+  ): Promise<{ eliminata: true }> {
+    await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
+    try {
+      await this.annullaDifferita.execute(tenantId, id)
+      return { eliminata: true }
+    } catch (error) {
+      this.registraErrore('Eliminazione scansione salvata non riuscita', error, {
+        tenantId,
+        copiaDifferitaId: id,
+      })
+      throw this.mappaErrore(error)
+    }
   }
 
   /** «Controlla le copie»: rilegge dall'ente le copie rese disponibili all'azienda e aggiorna il registro. */

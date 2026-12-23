@@ -14,6 +14,13 @@ import {
 } from '../../../../infrastructure/rentri/rentri-http-resilienza'
 import { RentriModalitaLegameService } from '../../../../infrastructure/rentri/rentri-modalita-legame.service'
 import { PREFISSO_ESITO_INCERTO } from '../../copie-cartacee-rentri.port'
+import type { StatoCopiaDifferita } from '../copie-differite/copia-differita'
+import { CaricaCopiaDifferitaUseCase } from '../copie-differite/carica-copia-differita.use-case'
+import { CopieDifferiteRepository } from '../copie-differite/copie-differite.repository'
+import {
+  traduciErroreScansione,
+  type EsitoCaricamentoScansione,
+} from '../copie-differite/esito-caricamento-scansione'
 import { inviiRegistroAttivi } from '../../registro/invii-registro-attivi'
 import { PREDICATO_DA_TRASMETTERE } from '../../registro/scadenza-trasmissione-rentri'
 import { TrasmettiLottoRegistroUseCase } from '../../registro/trasmetti-lotto-registro.use-case'
@@ -35,7 +42,9 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
     private readonly client: RENTRIApiClient,
     private readonly modalitaLegame: RentriModalitaLegameService,
     private readonly registro: TrasmettiLottoRegistroUseCase,
-    private readonly moduleRef: ModuleRef
+    private readonly moduleRef: ModuleRef,
+    private readonly copieDifferite: CopieDifferiteRepository,
+    private readonly caricaDifferita: CaricaCopiaDifferitaUseCase
   ) {}
 
   private repoFir(): IFIRRepository {
@@ -138,6 +147,33 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
       })
       return copie.some(c => !c.identificativoEnte.startsWith(PREFISSO_ESITO_INCERTO))
     })
+  }
+
+  async scansioneDifferita(
+    tenantId: string,
+    firId: string
+  ): Promise<{ id: string; stato: StatoCopiaDifferita } | null> {
+    const perFir = await this.copieDifferite.perFir(tenantId, [firId])
+    const s = perFir.get(firId)
+    return s ? { id: s.id, stato: s.stato } : null
+  }
+
+  async caricaScansioneDifferita(
+    tenantId: string,
+    scansioneId: string
+  ): Promise<EsitoCaricamentoScansione> {
+    try {
+      await this.caricaDifferita.execute(tenantId, scansioneId)
+      return { ok: true }
+    } catch (errore) {
+      // Il caso d'uso ha gia' segnato `IN_ERRORE` col codice. Qui solo codice e messaggio FISSI: mai il testo
+      // dell'errore (puo' portare con se' il file) ne' il file.
+      return traduciErroreScansione(errore)
+    }
+  }
+
+  async annullaScansioniDifferite(tenantId: string, firId: string): Promise<void> {
+    await this.copieDifferite.annullaPerFir(tenantId, firId)
   }
 
   async annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number> {

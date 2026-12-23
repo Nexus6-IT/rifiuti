@@ -261,6 +261,8 @@ describe('Riallineamento RENTRI contro la fake (K8b, oracolo)', () => {
       client,
       {} as never,
       {} as never,
+      {} as never,
+      {} as never,
       {} as never
     )
     // Solo il lato Postgres e' un doppio: `formularioPressoEnte` e' quello vero, sul client vero.

@@ -37,6 +37,7 @@ import { partitaIvaUnica } from '../../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../../test-support/cancella-azienda-di-prova'
 import { ContinuitaAttivaService } from '../continuita-attiva.service'
 import { DisattivaContinuitaUseCase } from '../disattiva-continuita.use-case'
+import { CopieDifferiteRepository } from '../copie-differite/copie-differite.repository'
 import { PeriodiContinuitaRepository } from '../periodi-continuita.repository'
 import { AvvisiRiallineamentoService } from './avvisi-riallineamento.service'
 import { CostruisciElencoUseCase } from './costruisci-elenco.use-case'
@@ -243,7 +244,7 @@ describe('Riallineamento RENTRI (K8a, Postgres reale, ruolo wasteflow_app)', () 
     repo = new RiallineamentiRepository(app)
     avvisi = new AvvisiRiallineamentoService(app, sistema, moduli as never)
     elenco = new CostruisciElencoUseCase(repo, avvisi)
-    leggi = new LeggiElencoRiallineamentoUseCase(repo)
+    leggi = new LeggiElencoRiallineamentoUseCase(repo, new CopieDifferiteRepository(app))
     nonDovuta = new SegnaVoceNonDovutaUseCase(repo)
     riprova = new RiprovaVoceRiallineamentoUseCase(repo)
   })

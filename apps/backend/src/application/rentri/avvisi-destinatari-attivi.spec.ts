@@ -16,7 +16,7 @@ describe('avvisi RENTRI: destinatari attivi', () => {
         findMany: jest.fn().mockResolvedValue([{ id: 'p1', tenantId: T, apertoIl: new Date(0) }]),
       },
     }
-    const service = new AvvisiStatoEnteService(sistema, prisma, {} as any)
+    const service = new AvvisiStatoEnteService(sistema, prisma, {} as any, {} as any)
     await service.promemoriaContinuita(new Date('2026-12-10T10:00:00Z'))
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({

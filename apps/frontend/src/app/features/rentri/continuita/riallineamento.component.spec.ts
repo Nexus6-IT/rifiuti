@@ -83,6 +83,40 @@ describe('azioneUtente', () => {
   })
 })
 
+describe('azioneUtente con la scansione salvata', () => {
+  const scansione = (stato: 'DA_CARICARE' | 'IN_ERRORE' | 'CARICATA') => ({
+    id: 's1',
+    nomeFile: 'scan.pdf',
+    salvataIl: '2026-12-10T09:00:00.000Z',
+    stato,
+    erroreCodice: null,
+  })
+
+  it('con la scansione in attesa invita a caricarla, senza promettere nulla sui termini', () => {
+    const t = azioneUtente(
+      voce('1', 'COPIA_CARTACEA', 'DA_FARE', { scansioneSalvata: scansione('DA_CARICARE') })
+    )
+    expect(t).toContain('Carica la scansione salvata')
+    expect(t?.toLowerCase()).not.toContain('termin')
+    expect(
+      azioneUtente(
+        voce('2', 'COPIA_CARTACEA', 'DA_FARE', {
+          scansioneSalvata: scansione('IN_ERRORE'),
+          esecuzione: 'AUTOMATICA',
+        })
+      )
+    ).toContain('carica da solo')
+  })
+
+  it('una scansione già caricata non cambia il testo di sempre', () => {
+    expect(
+      azioneUtente(
+        voce('3', 'COPIA_CARTACEA', 'DA_FARE', { scansioneSalvata: scansione('CARICATA') })
+      )
+    ).toContain('dal dettaglio del FIR')
+  })
+})
+
 describe('RiallineamentoComponent', () => {
   let fixture: ComponentFixture<RiallineamentoComponent>
   let service: jasmine.SpyObj<ContinuitaService>
@@ -93,6 +127,7 @@ describe('RiallineamentoComponent', () => {
       'elenco',
       'riprova',
       'nonDovuta',
+      'caricaScansione',
     ])
     service.elenco.and.returnValue(of(e))
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error'])
@@ -217,5 +252,58 @@ describe('RiallineamentoComponent', () => {
     fixture.componentInstance.ngOnChanges()
     fixture.detectChanges()
     expect(q('ria-errore')?.textContent).toContain('Impossibile leggere')
+  })
+  describe('scansione salvata in continuita', () => {
+    const conScansione = (stato: 'DA_CARICARE' | 'IN_ERRORE' | 'CARICATA' = 'DA_CARICARE') =>
+      voce('s', 'COPIA_CARTACEA', 'DA_FARE', {
+        scansioneSalvata: {
+          id: 'sc1',
+          nomeFile: 'scan.pdf',
+          salvataIl: '2026-12-10T09:00:00.000Z',
+          stato,
+          erroreCodice: stato === 'IN_ERRORE' ? 'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE' : null,
+        },
+      })
+
+    it('mostra la scansione e «Carica la scansione salvata»; il clic la carica e ricarica l elenco', () => {
+      setup(elenco([conScansione()]), { puoRiprovare: true })
+      expect(q('ria-scansione')?.textContent).toContain('scan.pdf')
+      const bottone = q('ria-carica-scansione') as HTMLButtonElement
+      expect(bottone).not.toBeNull()
+      service.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
+      bottone.click()
+      expect(service.caricaScansione).toHaveBeenCalledWith('sc1')
+      expect(toast.success).toHaveBeenCalled()
+      expect(service.elenco).toHaveBeenCalledTimes(2)
+    })
+
+    it('un 409 in continuita mostra il messaggio del backend e non cambia altro', () => {
+      setup(elenco([conScansione('IN_ERRORE')]), { puoRiprovare: true })
+      expect(q('ria-scansione')?.textContent).toContain('COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')
+      service.caricaScansione.and.returnValue(
+        throwError(() => ({
+          status: 409,
+          error: { error: 'RENTRI_IN_CONTINUITA', message: 'Il RENTRI è in continuità operativa' },
+        }))
+      )
+      ;(q('ria-carica-scansione') as HTMLButtonElement).click()
+      expect(toast.error).toHaveBeenCalledWith('Il RENTRI è in continuità operativa')
+    })
+
+    it('senza permesso di riprovare non c è il pulsante', () => {
+      setup(elenco([conScansione()]))
+      expect(q('ria-carica-scansione')).toBeNull()
+    })
+
+    it('con la scansione già caricata non c è il pulsante', () => {
+      setup(elenco([conScansione('CARICATA')]), { puoRiprovare: true })
+      expect(q('ria-carica-scansione')).toBeNull()
+    })
+
+    it('senza scansione salvata non c è né il pulsante né la riga della scansione', () => {
+      setup(elenco([voce('n', 'COPIA_CARTACEA', 'DA_FARE')]), { puoRiprovare: true })
+      expect(q('ria-carica-scansione')).toBeNull()
+      expect(q('ria-scansione')).toBeNull()
+    })
   })
 })

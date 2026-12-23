@@ -20,6 +20,10 @@ import {
 import { Prisma } from '@prisma/client'
 import { avvisiInvio } from '../../domain/fatturazione/sdi/avvisi'
 import type { AvvisoTrasmissioneSdi } from '../../domain/fatturazione/sdi/codici'
+import {
+  emessoFuoriSdi,
+  MESSAGGIO_EMESSO_FUORI_SDI,
+} from '../../domain/fatturazione/sdi/emissione-fuori-sdi'
 import { giornoItaliano } from '../../core/time/anno-italiano'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { TETTO_DOCUMENTI_XML_ZIP, XmlDocumentoService } from '../fatturazione/xml-documento.service'
@@ -44,6 +48,7 @@ export const MOTIVI_SALTO_SDI = [
   'TRASMISSIONE_IN_CORSO',
   'FIRMA_NON_DISPONIBILE',
   'DATA_FUTURA',
+  'EMESSO_FUORI_SDI',
   'GIA_EMESSO',
   'XML_NON_VALIDO',
 ] as const
@@ -61,6 +66,9 @@ interface DocumentoPerInvio {
   formato: string
   dataDocumento: string
   emessoIl: Date | null
+  canaleEmissione: string | null
+  /** Esiste una trasmissione EMESSA in qualunque stato. */
+  haTrasmissione: boolean
   viva: boolean
 }
 
@@ -86,8 +94,8 @@ export class InvioSdiService {
 
   /**
    * Accoda i documenti indicati. `confermaGiaEmesso`: l'utente sa che il documento e' gia' stato
-   * emesso (XML scaricato o «segna come emesso») e accetta che lo SDI lo scarti come duplicato se
-   * l'ha gia' ricevuto da un altro canale.
+   * emesso dall'invio SDI (ultima trasmissione scartata o in errore) e accetta un nuovo invio.
+   * Non vale per un documento emesso fuori SDI (`EMESSO_FUORI_SDI`): quello non si invia piu'.
    */
   async accoda(
     tenantId: string,
@@ -182,7 +190,10 @@ export class InvioSdiService {
     if (motivo !== null) {
       throw new ConflictException({
         error: motivo,
-        message: 'Il documento non può essere inviato allo SDI.',
+        message:
+          motivo === 'EMESSO_FUORI_SDI'
+            ? MESSAGGIO_EMESSO_FUORI_SDI
+            : 'Il documento non può essere inviato allo SDI.',
       })
     }
     const esito = await this.accodaUno(tenantId, utenteId, documentoId, config, d, oggi)
@@ -224,6 +235,8 @@ export class InvioSdiService {
     // FPA12 (PA) esclusa al primo rilascio: senza firma del provider lo SDI scarterebbe il file.
     if (d.formato === 'FPA12' && !config.firmaDalProvider) return 'FIRMA_NON_DISPONIBILE'
     if (d.dataDocumento > oggi) return 'DATA_FUTURA'
+    // Emesso fuori SDI (XML scaricato, segnato, esportato): non si supera con la conferma.
+    if (emessoFuoriSdi({ ...d, haTrasmissioneEmessa: d.haTrasmissione })) return 'EMESSO_FUORI_SDI'
     if (d.emessoIl !== null && !confermaGiaEmesso) return 'GIA_EMESSO'
     return null
   }
@@ -243,12 +256,17 @@ export class InvioSdiService {
             formato: string
             dataDocumento: string
             emessoIl: Date | null
+            canaleEmissione: string | null
+            haTrasmissione: boolean
             viva: boolean
           }[]
         >`
         SELECT d.id::text AS id, d.stato::text AS stato, d.tipo_documento AS "tipoDocumento",
                d.formato_trasmissione AS formato, d.data_documento::text AS "dataDocumento",
-               d.emesso_il AS "emessoIl",
+               d.emesso_il AS "emessoIl", d.canale_emissione AS "canaleEmissione",
+               EXISTS (SELECT 1 FROM "trasmissioni_sdi" t
+                       WHERE t.tenant_id = d.tenant_id AND t.documento_id = d.id
+                         AND t.direzione = 'EMESSA') AS "haTrasmissione",
                EXISTS (SELECT 1 FROM "trasmissioni_sdi" t
                        WHERE t.tenant_id = d.tenant_id AND t.documento_id = d.id
                          AND t.stato NOT IN ('ERRORE_INVIO', 'SCARTATA')) AS viva
@@ -270,7 +288,10 @@ export class InvioSdiService {
   > {
     let file
     try {
-      file = await this.xml.xml(tenantId, utenteId, documentoId, { confermaEmissione: true })
+      file = await this.xml.xml(tenantId, utenteId, documentoId, {
+        confermaEmissione: true,
+        canale: 'SDI',
+      })
     } catch (e) {
       if (e instanceof UnprocessableEntityException) return { motivo: 'XML_NON_VALIDO' }
       // Il documento e' cambiato stato nel frattempo (annullato): non e' piu' inviabile.
@@ -330,6 +351,13 @@ export class InvioSdiService {
         e.message.includes('un documento annullato non si invia allo SDI')
       ) {
         return { motivo: 'NON_DEFINITIVO' }
+      }
+      // Gara persa contro l'emissione fuori SDI (segna come emesso, export, XML scaricato).
+      if (
+        e instanceof Error &&
+        e.message.includes('un documento emesso fuori SDI non si invia allo SDI')
+      ) {
+        return { motivo: 'EMESSO_FUORI_SDI' }
       }
       throw e
     }

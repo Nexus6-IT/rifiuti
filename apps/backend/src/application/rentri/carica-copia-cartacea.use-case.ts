@@ -36,6 +36,11 @@ const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
 
 export interface ComandoCaricaCopiaCartacea {
   tenantId: string
+  /**
+   * Il FIR locale, quando il chiamante lo conosce gia'. Serve per i FIR cartacei di continuita': il loro numero sta
+   * nella scorta dei numeri vidimati e non in `rentriNumeroFir`, quindi la ricerca per numero non li trova.
+   */
+  firId?: string
   /** Il file NON si registra nei log: qui entra solo per essere controllato e inviato all'ente. */
   file: { nomeFile: string; contenuto: Buffer; mimeDichiarato?: string | null }
   numeroFir: string
@@ -120,7 +125,9 @@ export class CaricaCopiaCartaceaUseCase {
       )
     }
     const numeroFir = normalizzaNumeroFir(comando.numeroFir)
-    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
+    const fir = comando.firId
+      ? await this.leggiFirIndicato(tenantId, comando.firId)
+      : await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
     if (fir) {
       verificaFirNonBloccato(fir)
       await this.verificaFirLocale(fir, tenantId)
@@ -315,6 +322,13 @@ export class CaricaCopiaCartaceaUseCase {
       mime,
     })
     return { copia, giaPresente: false }
+  }
+
+  /** Il FIR indicato dal chiamante: deve esistere nell'azienda, altrimenti la copia resterebbe scollegata in silenzio. */
+  private async leggiFirIndicato(tenantId: string, firId: string): Promise<FIR> {
+    const fir = await this.firRepository.findById(firId)
+    if (!fir || fir.tenantId !== tenantId) throw DomainException.notFound('FIR', firId)
+    return fir
   }
 
   /** Condizioni sul FIR locale: azienda fra i trasportatori, nessuna copia digitale con FIR accettato per intero. */

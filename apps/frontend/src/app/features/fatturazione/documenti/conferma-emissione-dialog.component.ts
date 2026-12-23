@@ -8,6 +8,9 @@ import { RipristinaFocusDirective } from '../../../shared/directives/ripristina-
 export const MSG_EMISSIONE = 'La fattura diventerà emessa e non si potrà più annullare.'
 export const MSG_EMISSIONE_PIU_DOCUMENTI =
   'I documenti non ancora emessi diventeranno emessi e non si potranno più annullare.'
+/** P2 pila 14: un documento emesso fuori SDI non si invia piu' allo SDI. */
+export const MSG_NON_PIU_INVIABILE_SDI =
+  'Dopo questa operazione il documento non si potrà più inviare allo SDI da qui: se serve, dovrai stornarlo con una nota di credito ed emettere una nuova fattura.'
 /** Decisione 15. */
 export const MSG_TRACCIATO_NON_VERIFICATO = "Tracciato non verificato su un'installazione reale"
 
@@ -35,6 +38,9 @@ export const MSG_TRACCIATO_NON_VERIFICATO = "Tracciato non verificato su un'inst
       data-testid="conferma-emissione-dialog"
     >
       <p data-testid="conferma-emissione-testo">{{ messaggio }}</p>
+      <p class="avviso-nota" role="note" data-testid="conferma-emissione-sdi">
+        {{ msgNonPiuInviabileSdi }}
+      </p>
       <p *ngIf="avviso" class="avviso-nota" role="note" data-testid="conferma-emissione-avviso">
         {{ avviso }}
       </p>
@@ -63,6 +69,7 @@ export const MSG_TRACCIATO_NON_VERIFICATO = "Tracciato non verificato su un'inst
 })
 export class ConfermaEmissioneDialogComponent {
   @Input() visible = false
+  readonly msgNonPiuInviabileSdi = MSG_NON_PIU_INVIABILE_SDI
   @Input() titolo = 'Conferma'
   @Input() messaggio = MSG_EMISSIONE
   @Input() avviso: string | null = null

@@ -1,0 +1,324 @@
+import { Injectable } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
+import { TenantContext } from '../../../../core/context/tenant-context'
+import { DomainException } from '../../../../domain/shared/domain-exception'
+import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
+import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
+import { identificativiTenant, soggettoCoincide } from '../../soggetto-tenant-rentri'
+import {
+  DURATA_CLAIM_MS,
+  STATI_APERTI,
+  STATI_IN_ATTESA,
+  type CopiaDifferitaConFile,
+  type CopiaDifferitaMeta,
+  type DatiCopiaDifferita,
+  type FirPerSalvataggio,
+  type NuovaCopiaDifferita,
+  type StatoCopiaDifferita,
+} from './copia-differita'
+
+/** Colonne lette quando il file NON serve: `file` resta fuori dalla select (5 MB per riga). */
+const SELECT_META = {
+  id: true,
+  firId: true,
+  periodoId: true,
+  numeroFir: true,
+  nomeFile: true,
+  mime: true,
+  dimensioneByte: true,
+  stato: true,
+  copiaId: true,
+  erroreCodice: true,
+  salvataIl: true,
+  caricataIl: true,
+} satisfies Prisma.RentriCopiaCartaceaDifferitaSelect
+
+type RigaMeta = Prisma.RentriCopiaCartaceaDifferitaGetPayload<{ select: typeof SELECT_META }>
+
+function comeMeta(r: RigaMeta): CopiaDifferitaMeta {
+  return {
+    id: r.id,
+    firId: r.firId,
+    periodoId: r.periodoId,
+    numeroFir: r.numeroFir,
+    nomeFile: r.nomeFile,
+    mime: r.mime as MimeCopiaCartacea,
+    dimensioneByte: r.dimensioneByte,
+    stato: r.stato as StatoCopiaDifferita,
+    copiaId: r.copiaId,
+    erroreCodice: r.erroreCodice,
+    salvataIl: r.salvataIl,
+    caricataIl: r.caricataIl,
+  }
+}
+
+function eViolazioneUnico(errore: unknown): boolean {
+  if (errore instanceof Prisma.PrismaClientKnownRequestError) return errore.code === 'P2002'
+  return (errore as { code?: unknown } | null)?.code === '23505'
+}
+
+/**
+ * Scansioni del FIR cartaceo salvate in continuita' (`rentri_copie_cartacee_differite`, pila 14 P3a). Ogni metodo gira
+ * nel `TenantContext` dell'azienda indicata (RLS ENABLE+FORCE). Gli stati cambiano con UPDATE condizionati allo stato
+ * di partenza (nessuna riga si cancella con DELETE: il file si azzera). Il file non esce mai da `leggiConFile` e non
+ * finisce in nessun log ne' errore.
+ */
+@Injectable()
+export class CopieDifferiteRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private nelTenant<R>(tenantId: string, fn: () => Promise<R>): Promise<R> {
+    return TenantContext.run({ tenantId }, fn)
+  }
+
+  /** Il FIR come serve a «salva»; `null` se non esiste per l'azienda. */
+  async leggiFirPerSalvataggio(tenantId: string, firId: string): Promise<FirPerSalvataggio | null> {
+    return this.nelTenant(tenantId, async () => {
+      const fir = await this.prisma.fIR.findFirst({
+        where: { id: firId, tenantId },
+        select: {
+          status: true,
+          continuitaPeriodoId: true,
+          carrierCodiceFiscale: true,
+          carrierPartitaIva: true,
+          transportersAggiuntivi: { select: { codiceFiscale: true, partitaIva: true } },
+        },
+      })
+      if (!fir) return null
+      const vidimato = await this.prisma.rentriNumeroVidimato.findFirst({
+        where: { tenantId, firId, stato: 'USATO' },
+        select: { numeroFir: true },
+      })
+      const identificativi = await identificativiTenant(this.prisma, tenantId)
+      const trasportatori = [
+        { codiceFiscale: fir.carrierCodiceFiscale, partitaIva: fir.carrierPartitaIva },
+        ...fir.transportersAggiuntivi,
+      ]
+      return {
+        annullato: fir.status === 'CANCELLED',
+        continuitaPeriodoId: fir.continuitaPeriodoId,
+        aziendaTrasportatrice: trasportatori.some(t =>
+          soggettoCoincide(identificativi, t.codiceFiscale, t.partitaIva)
+        ),
+        numeroVidimato: vidimato?.numeroFir ?? null,
+      }
+    })
+  }
+
+  /**
+   * Il FIR del periodo che ha consumato quel numero vidimato (confronto senza separatori, come `stessoNumeroFir`), o
+   * `null` se non c'e' o, per un caso anomalo, ce n'e' piu' d'uno: l'utente non sceglie il FIR, lo indica il numero.
+   */
+  async trovaFirPerNumero(
+    tenantId: string,
+    periodoId: string,
+    numeroCompatto: string
+  ): Promise<string | null> {
+    return this.nelTenant(tenantId, async () => {
+      const righe = await this.prisma.$queryRaw<Array<{ firId: string }>>`
+        SELECT DISTINCT v."fir_id"::text AS "firId"
+          FROM "rentri_numeri_vidimati" v
+          JOIN "firs" f ON f."id" = v."fir_id" AND f."tenant_id" = v."tenant_id"
+         WHERE v."tenant_id" = ${tenantId}::uuid
+           AND v."stato"::text = 'USATO'
+           AND f."continuita_periodo_id" = ${periodoId}::uuid
+           AND upper(regexp_replace(v."numero_fir", '[[:space:]/_-]', '', 'g')) = ${numeroCompatto}`
+      return righe.length === 1 ? righe[0].firId : null
+    })
+  }
+
+  async firAnnullato(tenantId: string, firId: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const fir = await this.prisma.fIR.findFirst({
+        where: { id: firId, tenantId },
+        select: { status: true },
+      })
+      return fir?.status === 'CANCELLED'
+    })
+  }
+
+  /** Salva la scansione. Una sola in attesa per FIR: la seconda e' un 409 (si elimina quella salvata per sostituirla). */
+  async salva(tenantId: string, nuova: NuovaCopiaDifferita): Promise<CopiaDifferitaMeta> {
+    return this.nelTenant(tenantId, async () => {
+      try {
+        const r = await this.prisma.rentriCopiaCartaceaDifferita.create({
+          data: {
+            tenantId,
+            firId: nuova.firId,
+            periodoId: nuova.periodoId,
+            numeroFir: nuova.numeroFir,
+            dati: nuova.dati as unknown as Prisma.InputJsonValue,
+            file: nuova.file,
+            nomeFile: nuova.nomeFile,
+            mime: nuova.mime,
+            dimensioneByte: nuova.file.length,
+            sha256: nuova.sha256,
+            salvataDa: nuova.salvataDa,
+          },
+          select: SELECT_META,
+        })
+        return comeMeta(r)
+      } catch (errore) {
+        if (eViolazioneUnico(errore)) {
+          throw DomainException.businessRuleViolation(
+            'COPIA_DIFFERITA_GIA_SALVATA',
+            'Per questo FIR c’è già una scansione salvata: eliminala prima di salvarne un’altra.'
+          )
+        }
+        throw errore
+      }
+    })
+  }
+
+  /** Metadati delle scansioni dell'azienda (mai il file), dalla piu' recente. */
+  async elenca(
+    tenantId: string,
+    filtro: { firId?: string; stati?: readonly StatoCopiaDifferita[] } = {}
+  ): Promise<CopiaDifferitaMeta[]> {
+    return this.nelTenant(tenantId, async () => {
+      const righe = await this.prisma.rentriCopiaCartaceaDifferita.findMany({
+        where: {
+          tenantId,
+          ...(filtro.firId ? { firId: filtro.firId } : {}),
+          ...(filtro.stati ? { stato: { in: [...filtro.stati] } } : {}),
+        },
+        select: SELECT_META,
+        orderBy: [{ salvataIl: 'desc' }, { id: 'asc' }],
+      })
+      return righe.map(comeMeta)
+    })
+  }
+
+  /** Per ogni FIR indicato la scansione piu' recente non annullata (o `CARICATA`/in attesa), per l'elenco di riallineamento. */
+  async perFir(
+    tenantId: string,
+    firIds: readonly string[]
+  ): Promise<Map<string, CopiaDifferitaMeta>> {
+    const out = new Map<string, CopiaDifferitaMeta>()
+    if (firIds.length === 0) return out
+    return this.nelTenant(tenantId, async () => {
+      const righe = await this.prisma.rentriCopiaCartaceaDifferita.findMany({
+        where: { tenantId, firId: { in: [...firIds] }, stato: { not: 'ANNULLATA' } },
+        select: SELECT_META,
+        orderBy: [{ salvataIl: 'desc' }, { id: 'asc' }],
+      })
+      for (const r of righe) if (!out.has(r.firId)) out.set(r.firId, comeMeta(r))
+      return out
+    })
+  }
+
+  /** La riga con il file e i dati, solo per caricarla; `null` se non c'e' o il file non c'e' piu'. */
+  async leggiConFile(tenantId: string, id: string): Promise<CopiaDifferitaConFile | null> {
+    return this.nelTenant(tenantId, async () => {
+      const r = await this.prisma.rentriCopiaCartaceaDifferita.findFirst({
+        where: { id, tenantId },
+        select: { ...SELECT_META, file: true, dati: true },
+      })
+      if (!r) return null
+      const meta = comeMeta(r)
+      if (!r.file) return { ...meta, tenantId, file: Buffer.alloc(0), dati: r.dati as never }
+      return {
+        ...meta,
+        tenantId,
+        file: Buffer.from(r.file),
+        dati: r.dati as unknown as DatiCopiaDifferita,
+      }
+    })
+  }
+
+  async leggi(tenantId: string, id: string): Promise<CopiaDifferitaMeta | null> {
+    return this.nelTenant(tenantId, async () => {
+      const r = await this.prisma.rentriCopiaCartaceaDifferita.findFirst({
+        where: { id, tenantId },
+        select: SELECT_META,
+      })
+      return r ? comeMeta(r) : null
+    })
+  }
+
+  /**
+   * Prende in carico la scansione con UN solo UPDATE condizionato (claim atomico): `true` solo per chi la porta a
+   * `IN_CORSO`. Vale per `DA_CARICARE`/`IN_ERRORE` e per un `IN_CORSO` abbandonato da piu' di 15 minuti. Chi non
+   * ottiene la riga non deve chiamare l'ente: un secondo POST duplicherebbe la copia per il produttore.
+   */
+  async reclama(tenantId: string, id: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const adesso = new Date()
+      const scaduto = new Date(adesso.getTime() - DURATA_CLAIM_MS)
+      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+        where: {
+          id,
+          tenantId,
+          OR: [
+            { stato: { in: [...STATI_IN_ATTESA] } },
+            { stato: 'IN_CORSO', aggiornataIl: { lt: scaduto } },
+          ],
+        },
+        data: { stato: 'IN_CORSO', aggiornataIl: adesso },
+      })
+      return count > 0
+    })
+  }
+
+  /** `true` se la scansione era in attesa ed e' diventata `CARICATA` (file cancellato). */
+  async segnaCaricata(tenantId: string, id: string, copiaId: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const adesso = new Date()
+      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+        where: { id, tenantId, stato: { in: [...STATI_APERTI] } },
+        data: {
+          stato: 'CARICATA',
+          file: null,
+          copiaId,
+          erroreCodice: null,
+          caricataIl: adesso,
+          aggiornataIl: adesso,
+        },
+      })
+      return count > 0
+    })
+  }
+
+  /** L'esito di un tentativo fallito: `IN_ERRORE` con il solo codice (mai il testo dell'ente, mai il file). */
+  async segnaErrore(tenantId: string, id: string, codice: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+        where: { id, tenantId, stato: { in: [...STATI_APERTI] } },
+        data: { stato: 'IN_ERRORE', erroreCodice: codice.slice(0, 100), aggiornataIl: new Date() },
+      })
+      return count > 0
+    })
+  }
+
+  /** Annulla (e cancella il file di) la scansione in attesa; `false` se non era in attesa. */
+  async annulla(tenantId: string, id: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+        where: { id, tenantId, stato: { in: [...STATI_IN_ATTESA] } },
+        data: { stato: 'ANNULLATA', file: null, aggiornataIl: new Date() },
+      })
+      return count > 0
+    })
+  }
+
+  /** Annulla la scansione in attesa di un FIR (FIR annullato). Restituisce quante ne ha annullate. */
+  async annullaPerFir(tenantId: string, firId: string): Promise<number> {
+    return this.nelTenant(tenantId, async () => {
+      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+        where: { tenantId, firId, stato: { in: [...STATI_IN_ATTESA] } },
+        data: { stato: 'ANNULLATA', file: null, aggiornataIl: new Date() },
+      })
+      return count
+    })
+  }
+
+  /** Esiste una scansione `CARICATA` per il FIR (chiude la voce di riallineamento). */
+  async caricataPerFir(tenantId: string, firId: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const n = await this.prisma.rentriCopiaCartaceaDifferita.count({
+        where: { tenantId, firId, stato: 'CARICATA' },
+      })
+      return n > 0
+    })
+  }
+}

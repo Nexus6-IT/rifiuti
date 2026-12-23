@@ -35,6 +35,7 @@ import type {
   RiepilogoIvaCalcolato,
 } from '../../domain/fatturazione/tipi'
 import { validaFatturaPA, validaFatturePA } from '../../infrastructure/fatturapa/valida-xsd'
+import type { CanaleEmissione } from '../../domain/fatturazione/sdi/emissione-fuori-sdi'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { traduciErrorePrisma, type DescrizioneEntita } from '../clienti/anagrafica-versionata'
 import { impostaTimeoutLock, OPZIONI_TRANSAZIONE_SCRITTURA } from '../listino/lock-listino'
@@ -171,7 +172,7 @@ export class XmlDocumentoService {
     tenantId: string,
     utenteId: string,
     documentoId: string,
-    b: { confermaEmissione: boolean }
+    b: { confermaEmissione: boolean; canale?: CanaleEmissione }
   ): Promise<FileXml> {
     if (!UUID.test(documentoId)) throw documentoNonTrovato()
     return nelContestoTenant(tenantId, async () => {
@@ -201,9 +202,12 @@ export class XmlDocumentoService {
           const progressivo = progressivoBase36(numero)
           const xml = await this.generaEValida([d], [progressivo], [undefined])
           const contenuto = xml[0]
-          await this.salva(tx, tenantId, [
-            { id: d.id, contenuto, progressivo, emesso: d.emessoIl === null },
-          ])
+          await this.salva(
+            tx,
+            tenantId,
+            [{ id: d.id, contenuto, progressivo, emesso: d.emessoIl === null }],
+            b.canale ?? 'ESTERNO'
+          )
           await this.auditEmissione(tx, tenantId, utenteId, [
             ...(d.emessoIl === null ? [{ id: d.id, numero: d.numeroTesto, progressivo }] : []),
           ])
@@ -254,7 +258,8 @@ export class XmlDocumentoService {
             if (d.versione !== versione) throw versioneSuperata()
             await tx.$executeRaw`
               UPDATE documenti_fattura
-              SET emesso_il = now(), versione = versione + 1, updated_at = now()
+              SET emesso_il = now(), canale_emissione = 'ESTERNO', versione = versione + 1,
+                  updated_at = now()
               WHERE tenant_id = ${tenantId}::uuid AND id = ${documentoId}::uuid
                 AND stato = 'DEFINITIVO' AND emesso_il IS NULL`
             await tx.activityLog.create({
@@ -392,7 +397,8 @@ export class XmlDocumentoService {
                   contenuto: xml[i],
                   progressivo: progressivi[i],
                   emesso: d.emessoIl === null,
-                }))
+                })),
+                'ESTERNO'
               )
               await this.auditEmissione(
                 tx,
@@ -511,11 +517,15 @@ export class XmlDocumentoService {
     return testi.map(t => Buffer.from(t, 'utf8'))
   }
 
-  /** UPDATE unico per il blocco. L'`emesso_il` si scrive solo se nullo (`COALESCE`). */
+  /**
+   * UPDATE unico per il blocco. L'`emesso_il` si scrive solo se nullo (`COALESCE`), e con lui il
+   * `canale_emissione` (mai sovrascritto: un documento emesso fuori SDI resta tale).
+   */
   private async salva(
     tx: Prisma.TransactionClient,
     tenantId: string,
-    righe: { id: string; contenuto: Buffer; progressivo: string; emesso: boolean }[]
+    righe: { id: string; contenuto: Buffer; progressivo: string; emesso: boolean }[],
+    canale: CanaleEmissione
   ): Promise<void> {
     if (righe.length === 0) return
     const ids = righe.map(r => r.id)
@@ -526,6 +536,7 @@ export class XmlDocumentoService {
       UPDATE documenti_fattura d
       SET xml = decode(v.xml_hex, 'hex'), xml_sha256 = v.sha, progressivo_file = v.prog,
           xml_generato_il = now(), emesso_il = COALESCE(d.emesso_il, now()),
+          canale_emissione = CASE WHEN d.emesso_il IS NULL THEN ${canale}::varchar(10) ELSE d.canale_emissione END,
           versione = d.versione + 1, updated_at = now()
       FROM (
         SELECT * FROM unnest(${ids}::uuid[], ${esadecimali}::text[], ${impronte}::text[],

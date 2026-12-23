@@ -22,6 +22,7 @@ import {
   PrismaService,
   creaPrismaServiceApplicativo,
 } from '../../infrastructure/persistence/prisma.service'
+import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
 import {
   creaAziendaRegistro,
@@ -32,8 +33,6 @@ import { AvvisiConservazioneService } from './avvisi-conservazione.service'
 import { EsclusioniConservazioneStore } from './esclusioni-conservazione.store'
 import { PreparaPacchettiService, VERIFICA_MODULO_CONSERVAZIONE } from './prepara-pacchetti.service'
 import { RiprovaPacchettoService } from './riprova-pacchetto.service'
-import { clientComeRuolo } from '../../infrastructure/database/client-come-ruolo'
-import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
 import { DestinatariAdminAziendaService } from '../notifications/destinatari-admin-azienda'
 import { EmailService } from '../../infrastructure/email/email.service'
 import { TemplateService } from '../../infrastructure/email/template.service'
@@ -47,11 +46,6 @@ const GIORNO = 24 * 3_600_000
 
 describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
-  const sistema = clientComeRuolo(
-    'wasteflow_sistema',
-    process.env.DB_SISTEMA_PASSWORD ?? 'wasteflow_sistema_dev',
-    urlProprietario
-  )
   let app: PrismaService
   let riepilogo: RiepilogoEmailConservazioneService
   let avvisi: AvvisiConservazioneService
@@ -86,7 +80,6 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
         RiprovaPacchettoService,
         RiepilogoEmailConservazioneService,
         DestinatariAdminAziendaService,
-        { provide: PrismaSistemaService, useValue: sistema },
         { provide: PrismaService, useValue: app },
         { provide: VERIFICA_MODULO_CONSERVAZIONE, useValue: { attivo: async () => true } },
         { provide: EmailService, useValue: { sendEmail } },
@@ -103,7 +96,6 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
     if (tenantCreati.length > 0) await cancellaAziendeDiProva(owner, tenantCreati)
     await app.onModuleDestroy()
     await owner.$disconnect()
-    await sistema.$disconnect()
   })
 
   interface Az {
@@ -279,6 +271,76 @@ describe('RiepilogoEmailConservazioneService — Postgres reale', () => {
     for (const e of a.emailAdmin) expect(statoB?.destinatari).not.toContain(e)
     sendEmail.mockClear()
     expect((await riepilogo.giroAzienda(b.tenantId, T0)).esito).toBe('NESSUN_AVVISO')
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('destinatari: un solo indirizzo con ADMIN attivo, disabilitato, OPERATOR, proprietario ADMIN altrove, consulente e ADMIN della madre', async () => {
+    const az = await azienda()
+    const unico = az.emailAdmin[0]
+    const altra = await owner.tenant.create({
+      data: { partitaIva: partitaIvaUnica(), ragioneSociale: 'Riepilogo altra', country: 'IT' },
+      select: { id: true },
+    })
+    tenantCreati.push(altra.id)
+    let k = 0
+    const utente = async (
+      tenantId: string,
+      role: 'ADMIN' | 'OPERATOR',
+      disabilitatoIl: Date | null = null
+    ): Promise<string> => {
+      k++
+      const n = randomUUID().slice(0, 8)
+      return (
+        await owner.user.create({
+          data: {
+            tenantId,
+            keycloakId: `kc-dd-${n}`,
+            fiscalCode: `DD${n}${k}`.slice(0, 16),
+            firstName: 'Dest',
+            lastName: role,
+            email: `escluso-${n}@example.test`,
+            role,
+            disabilitatoIl,
+          },
+          select: { id: true },
+        })
+      ).id
+    }
+    await utente(az.tenantId, 'ADMIN', new Date('2026-12-01T00:00:00Z'))
+    await utente(az.tenantId, 'OPERATOR')
+    const proprietario = await utente(altra.id, 'ADMIN')
+    await owner.tenant.update({ where: { id: az.tenantId }, data: { ownerUserId: proprietario } })
+    const consulente = await utente(altra.id, 'ADMIN')
+    const ruolo = await owner.role.create({
+      data: { tenantId: az.tenantId, name: 'ADMIN', createdBy: consulente },
+      select: { id: true },
+    })
+    await owner.consultantTenantAssociation.create({
+      data: {
+        consultantUserId: consulente,
+        tenantId: az.tenantId,
+        roleId: ruolo.id,
+        addedBy: consulente,
+      },
+      select: { id: true },
+    })
+    const id = await pacchettoRegistro(az)
+    await portaA(id, 'RIFIUTATO')
+    sendEmail.mockClear()
+    expect((await riepilogo.giroAzienda(az.tenantId, T0)).esito).toBe('INVIATA')
+    expect(sendEmail.mock.calls.map(c => c[0].to)).toEqual([unico])
+  })
+
+  it('azienda con soli consulenti ADMIN: SENZA_DESTINATARI, nessuna email', async () => {
+    const az = await azienda()
+    await owner.$executeRawUnsafe(
+      `UPDATE users SET role = 'OPERATOR' WHERE tenant_id = $1::uuid AND role = 'ADMIN'`,
+      az.tenantId
+    )
+    const id = await pacchettoRegistro(az)
+    await portaA(id, 'RIFIUTATO')
+    sendEmail.mockClear()
+    expect((await riepilogo.giroAzienda(az.tenantId, T0)).esito).toBe('SENZA_DESTINATARI')
     expect(sendEmail).not.toHaveBeenCalled()
   })
 

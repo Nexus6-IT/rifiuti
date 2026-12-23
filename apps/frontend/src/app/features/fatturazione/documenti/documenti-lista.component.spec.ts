@@ -789,6 +789,44 @@ describe('DocumentiListaComponent', () => {
       expect(servizio.invioSdi).toHaveBeenCalledWith(['d1', 'd2'], true)
     })
 
+    it('un documento emesso fuori SDI non si invia: escluso dall invio, non conta fra i gia emessi', async () => {
+      await crea('ADMIN', {
+        ...SDI,
+        lista: of(
+          paginaDocumenti([
+            definitivo(1),
+            definitivo(2, { emessoIl: '2026-11-01T10:00:00Z', emessoFuoriSdi: true }),
+          ])
+        ),
+      })
+      servizio.invioSdi.and.returnValue(of({ accodate: [], saltate: [] }))
+      comp.selezionaPagina(true)
+      comp.apriInvioSdi()
+      fixture.detectChanges()
+      expect(q('invio-sdi-gia-emessi')).toBeNull()
+      expect(q('invio-sdi-fuori-sdi')!.textContent).toContain('1 documento è già stato emesso')
+      comp.confermaInvioSdi(false)
+      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1'], false)
+    })
+
+    it('tutti i selezionati fuori SDI: il bottone del dialog e spento e nulla parte', async () => {
+      await crea('ADMIN', {
+        ...SDI,
+        lista: of(
+          paginaDocumenti([
+            definitivo(1, { emessoIl: '2026-11-01T10:00:00Z', emessoFuoriSdi: true }),
+          ])
+        ),
+      })
+      servizio.invioSdi.calls.reset()
+      comp.selezionaPagina(true)
+      comp.apriInvioSdi()
+      fixture.detectChanges()
+      expect(q('invio-sdi-ok')!.querySelector('button')!.disabled).toBe(true)
+      comp.confermaInvioSdi(true)
+      expect(servizio.invioSdi).not.toHaveBeenCalled()
+    })
+
     it('errore del backend: messaggio dal codice, la selezione resta, il dialog resta aperto', async () => {
       await crea('ADMIN', SDI)
       servizio.invioSdi.and.returnValue(

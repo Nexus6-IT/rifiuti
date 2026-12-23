@@ -5,7 +5,10 @@
  */
 
 import { Test } from '@nestjs/testing'
-import { NotificationEscalationService } from './notification-escalation.service'
+import {
+  NotificationEscalationService,
+  tipiEsclusiDallEscalation,
+} from './notification-escalation.service'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
 import { EmailService } from '../../infrastructure/email/email.service'
@@ -109,5 +112,45 @@ describe('NotificationEscalationService — client di sistema e contesto per azi
       })
     }
     expect(sistema.notification.findMany).toHaveBeenCalledTimes(2)
+  })
+
+  describe('avviso del disservizio RENTRI (RENTRI_AVVISI_EMAIL_ATTIVI)', () => {
+    const originale = process.env.RENTRI_AVVISI_EMAIL_ATTIVI
+    afterEach(() => {
+      if (originale === undefined) delete process.env.RENTRI_AVVISI_EMAIL_ATTIVI
+      else process.env.RENTRI_AVVISI_EMAIL_ATTIVI = originale
+    })
+
+    it('flag spento: l escalation e quella di sempre (il tipo RENTRI si reinoltra)', async () => {
+      delete process.env.RENTRI_AVVISI_EMAIL_ATTIVI
+      const { service, sistema } = await costruisci()
+      await service.checkEscalations()
+      for (const [args] of sistema.notification.findMany.mock.calls) {
+        expect(args.where.type.notIn).not.toContain('RENTRI_ENTE_NON_DISPONIBILE')
+      }
+    })
+
+    it('flag spento con un valore diverso da true (TRUE, 1): resta spento', async () => {
+      for (const v of ['TRUE', '1', 'yes', ' true']) {
+        process.env.RENTRI_AVVISI_EMAIL_ATTIVI = v
+        expect(tipiEsclusiDallEscalation()).not.toContain('RENTRI_ENTE_NON_DISPONIBILE')
+      }
+    })
+
+    it('flag acceso: RENTRI_ENTE_NON_DISPONIBILE si aggiunge ai tipi esclusi, senza togliere la conservazione', async () => {
+      process.env.RENTRI_AVVISI_EMAIL_ATTIVI = 'true'
+      const { service, sistema } = await costruisci()
+      await service.checkEscalations()
+      expect(sistema.notification.findMany).toHaveBeenCalledTimes(2)
+      for (const [args] of sistema.notification.findMany.mock.calls) {
+        expect(args.where.type).toEqual({
+          notIn: [
+            'CONSERVAZIONE_VERSAMENTO_FALLITO',
+            'CONSERVAZIONE_IN_SCADENZA',
+            'RENTRI_ENTE_NON_DISPONIBILE',
+          ],
+        })
+      }
+    })
   })
 })

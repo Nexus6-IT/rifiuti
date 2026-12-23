@@ -38,6 +38,7 @@ const CHIAVI_RIGA = [
   'cliente',
   'contratto',
   'dataDocumento',
+  'emessoFuoriSdi',
   'emessoIl',
   'errori',
   'esclusoDaDefinitiva',

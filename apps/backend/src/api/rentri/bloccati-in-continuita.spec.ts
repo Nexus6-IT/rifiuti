@@ -79,8 +79,10 @@ const TABELLA: Riga[] = [
   },
   {
     controller: RentriCopieCartaceeController,
-    bloccate: ['aggiorna', 'carica', 'conferma'],
-    libere: ['elenco', 'documento'],
+    // Le scansioni salvate (pila 14, P3a): salvare e' LOCALE e serve proprio in continuita' (libere); caricarla
+    // all'ente e' bloccato finche' la continuita' e' accesa.
+    bloccate: ['aggiorna', 'carica', 'conferma', 'caricaScansione'],
+    libere: ['elenco', 'documento', 'elencoDifferite', 'salvaScansione', 'eliminaScansione'],
   },
   {
     controller: RentriXfirController,

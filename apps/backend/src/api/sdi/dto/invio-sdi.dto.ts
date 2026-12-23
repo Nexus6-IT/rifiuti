@@ -15,7 +15,7 @@ export class InvioSdiDto {
 
   @ApiPropertyOptional({
     description:
-      'true = il documento e` gia` emesso (XML scaricato o segnato come emesso): l`utente accetta lo scarto per duplicato dello SDI',
+      'true = rinvio di un documento emesso dall`invio SDI e poi scartato o in errore. Non vale per un documento emesso fuori SDI (XML scaricato, segnato come emesso, esportato): quello si salta sempre con EMESSO_FUORI_SDI',
   })
   @IsOptional()
   @IsBoolean()
