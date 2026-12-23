@@ -149,6 +149,16 @@ export class UserAdminService {
     }
     const normalizedFiscalCode = new FiscalCode(dto.fiscalCode).getValue()
 
+    // Il login riconosce l'utente dal solo codice fiscale, su tutte le aziende: un doppione in un'altra azienda
+    // confonderebbe le due persone. Client di sistema: la verifica deve vedere oltre l'azienda corrente.
+    const giaPresente = await this.sistema.user.findFirst({
+      where: { fiscalCode: normalizedFiscalCode },
+      select: { id: true },
+    })
+    if (giaPresente) {
+      throw new ConflictException('Esiste già un utente con questa email o codice fiscale')
+    }
+
     // 2-bis. Valida la password temporanea contro la policy del realm
     // (length >= 10) prima di toccare Keycloak: errore chiaro e niente utenti
     // orfani sull'IdP.
@@ -365,15 +375,30 @@ export class UserAdminService {
     this.assertRuoloAssegnabile(currentUser, role)
     const user = await this.findScopedUser(currentUser, userId)
 
-    return await this.inAziendaDi(
+    const aggiornato = await this.inAziendaDi(
       currentUser,
       user.tenantId,
       async () =>
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: { role },
+        await this.prisma.$transaction(async tx => {
+          const u = await tx.user.update({ where: { id: user.id }, data: { role } })
+          await tx.activityLog.create({
+            data: {
+              tenantId: user.tenantId,
+              userId: currentUser.id,
+              action: 'UTENTE_RUOLO_CAMBIATO',
+              description: "Ruolo dell'utente cambiato dall'amministrazione",
+              metadata: { utenteId: user.id, da: user.role, a: role },
+            },
+          })
+          return u
         })
     )
+
+    // Il token gia' emesso porta il ruolo vecchio (il contesto dell'azienda si fida di quel dato): non deve
+    // sopravvivere al cambio. Se Redis fallisce si rilancia: ripetere il cambio e' idempotente.
+    await this.redis.revokeAllRefreshTokens(user.id)
+    await this.redis.impostaEpocaSessione(user.id)
+    return aggiornato
   }
 
   /**

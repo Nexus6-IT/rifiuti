@@ -71,8 +71,18 @@ describe('SpidStrategy', () => {
 
       expect(prismaService.user.findMany).toHaveBeenCalledWith({
         where: { fiscalCode: VALID_FISCAL_CODES.MARIO_ROSSI },
-        take: 1,
+        take: 2,
       })
+    })
+
+    it('codice fiscale di piu utenti (aziende diverse): accesso rifiutato, mai uno a caso', async () => {
+      prismaService.user.findMany.mockResolvedValue([
+        createMockUser({ id: 'operatore' }),
+        createMockUser({ id: 'super' }),
+      ] as any)
+      await expect(strategy.validate(createMockSpidProfile())).rejects.toThrow(
+        UnauthorizedException
+      )
     })
 
     it('should throw UnauthorizedException if user not found', async () => {

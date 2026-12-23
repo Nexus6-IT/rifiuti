@@ -96,12 +96,19 @@ export class SpidStrategy extends PassportStrategy(Strategy, 'spid') {
     }
 
     // 2. Find user by fiscalCode (need to search across tenantId combinations)
-    // Since fiscalCode is unique per tenant, we need to find first occurrence
     // Client di sistema: al login non c'è ancora un'azienda nel contesto.
     const users = await this.sistema.user.findMany({
       where: { fiscalCode },
-      take: 1,
+      take: 2,
     })
+
+    // Lo stesso codice fiscale in due aziende: non si sa chi sta entrando, e sceglierne uno a caso potrebbe aprire
+    // l'accesso di un altro utente. La creazione utenti non ammette doppioni: qui si arriva solo con dati anomali.
+    if (users.length > 1) {
+      throw new UnauthorizedException(
+        'Accesso non disponibile per questo codice fiscale. Contattare il supporto.'
+      )
+    }
 
     const user = users.length > 0 ? users[0] : null
 

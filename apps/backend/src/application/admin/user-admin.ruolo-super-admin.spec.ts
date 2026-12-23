@@ -15,11 +15,18 @@ describe('UserAdminService: ruolo SUPER_ADMIN riservato ai SUPER_ADMIN', () => {
     const prisma: any = {
       user: {
         findUnique: jest.fn().mockResolvedValue(utente),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(async ({ data }: any) => ({ id: 'nuovo', ...data })),
         update: jest.fn(async ({ data }: any) => ({ ...utente, ...data })),
       },
-      $transaction: jest.fn(),
+      activityLog: { create: jest.fn().mockResolvedValue({}) },
     }
-    const keycloak: any = { createUser: jest.fn(), disableUser: jest.fn(), enableUser: jest.fn() }
+    prisma.$transaction = jest.fn(async (fn: any) => await fn(prisma))
+    const keycloak: any = {
+      createUser: jest.fn().mockResolvedValue('kc-nuovo'),
+      disableUser: jest.fn(),
+      enableUser: jest.fn(),
+    }
     const logger: any = {
       setContext: jest.fn(),
       info: jest.fn(),
@@ -27,6 +34,10 @@ describe('UserAdminService: ruolo SUPER_ADMIN riservato ai SUPER_ADMIN', () => {
       error: jest.fn(),
     }
     const enforcement: any = { assertNotSuspended: jest.fn(), assertUserLimitNotReached: jest.fn() }
+    const redis: any = {
+      revokeAllRefreshTokens: jest.fn().mockResolvedValue(undefined),
+      impostaEpocaSessione: jest.fn().mockResolvedValue(1),
+    }
     const service = new UserAdminService(
       prisma,
       prisma,
@@ -34,9 +45,9 @@ describe('UserAdminService: ruolo SUPER_ADMIN riservato ai SUPER_ADMIN', () => {
       logger,
       enforcement,
       {} as any,
-      {} as any
+      redis
     )
-    return { service, prisma, keycloak }
+    return { service, prisma, keycloak, redis }
   }
 
   const nuovo = (role: string) =>
@@ -82,7 +93,42 @@ describe('UserAdminService: ruolo SUPER_ADMIN riservato ai SUPER_ADMIN', () => {
     expect(keycloak.enableUser).not.toHaveBeenCalled()
   })
 
-  it.each(['ADMIN', 'OPERATOR', 'VIEWER'] as UserRole[])(
+  it('un SUPER_ADMIN crea un utente SUPER_ADMIN', async () => {
+    const { service } = crea()
+    expect((await service.createUser(superAdmin, nuovo('SUPER_ADMIN'))).role).toBe('SUPER_ADMIN')
+  })
+
+  // Il login cerca per codice fiscale su tutte le aziende: un doppione aprirebbe l'accesso di un altro utente.
+  it('codice fiscale gia usato in un altra azienda: 409 prima di toccare Keycloak', async () => {
+    const { service, prisma, keycloak } = crea()
+    prisma.user.findFirst.mockResolvedValue({ id: 'altrove' })
+    await expect(service.createUser(admin, nuovo('OPERATOR'))).rejects.toMatchObject({
+      status: 409,
+    })
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: { fiscalCode: 'RSSMRA80A01H501U' },
+      select: { id: true },
+    })
+    expect(keycloak.createUser).not.toHaveBeenCalled()
+  })
+
+  it('cambio di ruolo: audit nella stessa transazione, poi sessioni e token vecchi non valgono piu', async () => {
+    const { service, prisma, redis } = crea('ADMIN')
+    await service.updateRole(admin, 'utente-1', 'VIEWER')
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+    expect(prisma.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        tenantId: TENANT,
+        userId: admin.id,
+        action: 'UTENTE_RUOLO_CAMBIATO',
+        metadata: { utenteId: 'utente-1', da: 'ADMIN', a: 'VIEWER' },
+      }),
+    })
+    expect(redis.revokeAllRefreshTokens).toHaveBeenCalledWith('utente-1')
+    expect(redis.impostaEpocaSessione).toHaveBeenCalledWith('utente-1')
+  })
+
+  it.each(['ADMIN', 'OPERATOR', 'VIEWER', 'AUTISTA'] as UserRole[])(
     'un ADMIN assegna ancora il ruolo %s nella propria azienda',
     async ruolo => {
       const { service } = crea()
