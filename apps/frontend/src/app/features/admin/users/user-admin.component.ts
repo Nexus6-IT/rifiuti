@@ -293,7 +293,7 @@ const CF_REGEX = /^[A-Za-z0-9]{16}$/
             <label for="u-role" class="block mb-2">Ruolo *</label>
             <p-dropdown
               inputId="u-role"
-              [options]="roleOptions"
+              [options]="roleOptions()"
               formControlName="role"
               optionLabel="label"
               optionValue="value"
@@ -397,7 +397,7 @@ const CF_REGEX = /^[A-Za-z0-9]{16}$/
           <label for="u-target-role" class="block mb-2">Nuovo ruolo</label>
           <p-dropdown
             inputId="u-target-role"
-            [options]="roleOptions"
+            [options]="roleOptions()"
             [(ngModel)]="targetRole"
             optionLabel="label"
             optionValue="value"
@@ -572,17 +572,21 @@ export class UserAdminComponent implements OnInit {
   displayRole = false
   targetRole: UserRole | null = null
 
-  readonly roleOptions: SelectOption<UserRole>[] = (Object.keys(ROLE_LABELS) as UserRole[]).map(
-    r => ({ label: ROLE_LABELS[r], value: r })
+  /** Il ruolo SUPER_ADMIN vale su tutte le aziende: lo propone (e il backend lo accetta) solo da un SUPER_ADMIN. */
+  readonly roleOptions = computed<SelectOption<UserRole>[]>(() =>
+    (Object.keys(ROLE_LABELS) as UserRole[])
+      .filter(r => r !== 'SUPER_ADMIN' || this.isSuperAdmin())
+      .map(r => ({ label: ROLE_LABELS[r], value: r }))
   )
 
   /**
    * Azioni di ogni riga: «Cambia ruolo» come azione principale; nel menu ⋯ le altre, ciascuna solo
    * per chi il backend lascia eseguirla (`user-admin.controller.ts`): Impersona e Imposta quota
    * aziende solo SUPER_ADMIN, Disabilita/Abilita SUPER_ADMIN e ADMIN. Mai Impersona su un altro
-   * SUPER_ADMIN. In fondo, in rosso, nulla: nessuna azione elimina un utente.
+   * SUPER_ADMIN. Un ADMIN non ha azioni su un SUPER_ADMIN. In fondo, in rosso, nulla: nessuna azione elimina un utente.
    */
   readonly azioni = new MemoriaAzioni<AdminUser>((u): AzioniDiRiga => {
+    if (u.role === 'SUPER_ADMIN' && !this.isSuperAdmin()) return { principale: null, altre: [] }
     const altre: AzioniDiRiga['altre'] = []
     if (this.isSuperAdmin() && u.role !== 'SUPER_ADMIN') {
       altre.push({

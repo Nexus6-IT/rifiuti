@@ -13,6 +13,8 @@ import {
   RispostaRentriInattesaError,
 } from '../../../../infrastructure/rentri/rentri-http-resilienza'
 import { RentriModalitaLegameService } from '../../../../infrastructure/rentri/rentri-modalita-legame.service'
+import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
+import { leggiNumeriEnteDeiFir } from '../../scorta/numero-vidimato-per-emissione'
 import { PREFISSO_ESITO_INCERTO } from '../../copie-cartacee-rentri.port'
 import type { StatoCopiaDifferita } from '../copie-differite/copia-differita'
 import { CaricaCopiaDifferitaUseCase } from '../copie-differite/carica-copia-differita.use-case'
@@ -141,8 +143,18 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
 
   async copiaCartaceaRegistrata(tenantId: string, firId: string): Promise<boolean> {
     return TenantContext.run({ tenantId }, async () => {
+      // Anche una copia rimasta senza FIR (caricata prima che il numero vidimato si riconoscesse) vale per il numero.
+      const ente = (await leggiNumeriEnteDeiFir(this.prisma, tenantId, [firId])).get(firId)
+      const delFir = ente
+        ? { OR: [{ firId }, { firId: null, numeroFir: normalizzaNumeroFir(ente.numeroFir) }] }
+        : { firId }
       const copie = await this.prisma.firCopiaCartaceaRentri.findMany({
-        where: { tenantId, firId, verso: 'CARICATA', stato: { in: ['CARICATA', 'CONFERMATA'] } },
+        where: {
+          tenantId,
+          ...delFir,
+          verso: 'CARICATA',
+          stato: { in: ['CARICATA', 'CONFERMATA'] },
+        },
         select: { identificativoEnte: true },
       })
       return copie.some(c => !c.identificativoEnte.startsWith(PREFISSO_ESITO_INCERTO))

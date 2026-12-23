@@ -20,6 +20,14 @@ function costruisci() {
       }),
     },
   }
+  prisma.activityLog = {
+    create: jest.fn(async () => {
+      viste.push({ op: 'audit', store: TenantContext.getStoreTenantId() })
+      return {}
+    }),
+  }
+  prisma.$transaction = jest.fn(async (fn: any) => await fn(prisma))
+  const redis: any = { revokeAllRefreshTokens: jest.fn(), impostaEpocaSessione: jest.fn() }
   const sistema: any = {
     user: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -31,15 +39,7 @@ function costruisci() {
     prisma,
     sistema,
     viste,
-    service: new UserAdminService(
-      prisma,
-      sistema,
-      {} as any,
-      logger,
-      {} as any,
-      {} as any,
-      {} as any
-    ),
+    service: new UserAdminService(prisma, sistema, {} as any, logger, {} as any, {} as any, redis),
   }
 }
 
@@ -79,7 +79,10 @@ describe('UserAdminService (super admin e client di sistema)', () => {
     const t = costruisci()
     await comeSuperAdmin(() => t.service.updateRole(superAdmin, 'u1', 'ADMIN' as any))
     expect(t.sistema.user.findUnique).toHaveBeenCalledTimes(1)
-    expect(t.viste).toEqual([{ op: 'update', store: 't-altro' }])
+    expect(t.viste).toEqual([
+      { op: 'update', store: 't-altro' },
+      { op: 'audit', store: 't-altro' },
+    ])
   })
 
   it('setCompanyLimit: lookup dal sistema, scrittura nel contesto dell’azienda dell’utente', async () => {

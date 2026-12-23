@@ -1,7 +1,7 @@
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { TestBed } from '@angular/core/testing'
 import { DatePipe } from '@angular/common'
-import { of, throwError } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
 import { RegistroComponent } from './registro.component'
 import { CausaliRegistroService } from './causali-registro.service'
 import { RegistroService, RegistroVista, StatoProgressivoIniziale } from './registro.service'
@@ -75,6 +75,7 @@ describe('RegistroComponent — sede del registro', () => {
   beforeEach(() => {
     servizio = jasmine.createSpyObj<RegistroService>('RegistroService', [
       'lista',
+      'listaCompleta',
       'listRegistri',
       'assicuraRegistri',
       'getProgressivoIniziale',
@@ -174,15 +175,7 @@ describe('RegistroComponent — sede del registro', () => {
   }
 
   function esportaConUnMovimento(c: RegistroComponent, formato: 'pdf' | 'excel') {
-    servizio.lista.and.returnValue(
-      of({
-        items: [{ id: 'm1', registroId: 'b' } as never],
-        total: 1,
-        page: 1,
-        limit: 20,
-        totalPages: 1,
-      })
-    )
+    servizio.listaCompleta.and.returnValue(of([{ id: 'm1', registroId: 'b' } as never]))
     c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
     if (formato === 'pdf') c.esportaPdf()
     else c.esportaExcel()
@@ -216,6 +209,39 @@ describe('RegistroComponent — sede del registro', () => {
     const meta = esportaConUnMovimento(c, 'pdf')
     expect(meta.sede).toBeNull()
     expect(meta.etichettaSede).toBeUndefined()
+  })
+
+  it('filtri cambiati mentre si legge: l’intestazione dice quelli con cui è partito l’export', () => {
+    const c = conDueRegistri()
+    c.filtroRegistro = 'a'
+    c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
+    const risposta = new Subject<never[]>()
+    servizio.listaCompleta.and.returnValue(risposta)
+    c.esportaPdf()
+    c.filtroRegistro = 'b'
+    risposta.next([])
+    const meta = exportSvc.exportRegistroToPDF.calls.mostRecent().args[1]
+    expect(meta?.sede).toBe('Sede A')
+  })
+
+  it('troppi movimenti: si mostra il messaggio del backend', () => {
+    const c = conDueRegistri()
+    c.paginazione.set({ total: 30000, page: 1, limit: 20, totalPages: 1500 })
+    servizio.listaCompleta.and.returnValue(
+      throwError(() => ({ status: 400, error: { message: 'restringi con i filtri' } }))
+    )
+    c.esportaExcel()
+    expect(toast.error).toHaveBeenCalledWith('restringi con i filtri')
+  })
+
+  it('export non riuscito: nessun file, un errore che lo dice', () => {
+    const c = conDueRegistri()
+    servizio.listaCompleta.and.returnValue(throwError(() => new Error('registro cambiato')))
+    c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
+    c.esportaPdf()
+    expect(exportSvc.exportRegistroToPDF).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalled()
+    expect(c.exporting()).toBeFalse()
   })
 
   it('dialog del progressivo con più registri: dice su quale sede si imposta', () => {

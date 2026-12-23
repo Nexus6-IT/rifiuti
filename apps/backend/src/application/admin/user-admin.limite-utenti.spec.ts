@@ -59,6 +59,7 @@ function makeService(opts: { userLimitRadice: number; utentiNonAdminFiglia: numb
       count: jest.fn(({ where }: any) =>
         Promise.resolve(where.tenantId === FIGLIA ? opts.utentiNonAdminFiglia : 0)
       ),
+      findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(({ data }: any) => Promise.resolve({ id: 'nuovo-utente-uuid', ...data })),
     },
   }

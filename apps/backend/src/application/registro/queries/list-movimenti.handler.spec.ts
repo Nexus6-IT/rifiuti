@@ -1,4 +1,4 @@
-import { ListMovimentiHandler } from './list-movimenti.handler'
+import { ListMovimentiHandler, MOVIMENTI_MASSIMI_EXPORT } from './list-movimenti.handler'
 import { ListMovimentiQuery } from './list-movimenti.query'
 import { righeCausaliSistema } from '../causali/catalogo-causali.fixture'
 
@@ -56,6 +56,31 @@ describe('ListMovimentiHandler', () => {
     }
     logger = { setContext: jest.fn(), warn: jest.fn() }
     handler = new ListMovimentiHandler(prisma as any, logger as any)
+  })
+
+  it('esporta: tutte le righe dei filtri in una lettura sola, in ordine totale, senza pagine', async () => {
+    const righe = Array.from({ length: 250 }, () => riga('reg-A'))
+    prisma.wasteMovement.findMany.mockResolvedValue(righe)
+    const r = await handler.esporta(
+      new ListMovimentiQuery('t1', { registroId: 'reg-A' }, { page: 3, limit: 20 })
+    )
+    expect(r.value).toHaveLength(250)
+    expect(prisma.wasteMovement.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.wasteMovement.findMany.mock.calls[0][0]).toMatchObject({
+      where: { tenantId: 't1', registroId: 'reg-A' },
+      skip: 0,
+      take: MOVIMENTI_MASSIMI_EXPORT + 1,
+      orderBy: [{ movementDate: 'desc' }, { progressiveNumber: 'desc' }, { id: 'desc' }],
+    })
+  })
+
+  it('esporta: oltre il massimo e un errore che lo dice, mai un elenco tagliato', async () => {
+    prisma.wasteMovement.findMany.mockResolvedValue(
+      Array.from({ length: MOVIMENTI_MASSIMI_EXPORT + 1 }, () => riga('reg-A'))
+    )
+    const r = await handler.esporta(new ListMovimentiQuery('t1'))
+    expect(r.isFailure).toBe(true)
+    expect(r.error).toContain('restringi')
   })
 
   it('lista movimenti: filtra per registroId e restituisce registroId', async () => {

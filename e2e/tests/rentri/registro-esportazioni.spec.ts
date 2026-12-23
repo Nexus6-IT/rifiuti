@@ -145,6 +145,9 @@ test.describe('RENTRI — esportazione XML del registro (sulla fake)', () => {
     const sezione = page.getByTestId('rentri-esp')
     await expect(sezione).toBeVisible({ timeout: 15_000 })
     const righe = sezione.locator('[data-testid^="rentri-esp-riga-"]')
+    // La sezione appare prima che l'elenco arrivi: contare subito darebbe 0 e la riga vecchia passerebbe per la nuova.
+    const elencoCaricato = sezione.getByTestId('rentri-esp-vuoto').or(righe.first())
+    await expect(elencoCaricato).toBeVisible({ timeout: 15_000 })
     const prima = await righe.count()
     const genera = page.getByTestId('rentri-esp-genera')
     await attendiAbilitato(genera)
@@ -216,6 +219,7 @@ test.describe('RENTRI — esportazione XML del registro (sulla fake)', () => {
 
     await page.reload()
     await expect(sezione).toBeVisible({ timeout: 15_000 })
+    await expect(elencoCaricato).toBeVisible({ timeout: 15_000 })
     const primaDelSecondo = await righe.count()
     await attendiAbilitato(page.getByTestId('rentri-esp-genera'))
     await cliccaEAttendi(page, page.getByTestId('rentri-esp-genera').locator('button'), {

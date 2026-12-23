@@ -318,3 +318,22 @@ describe('RegistroService - rettifica, annullamento, verifica della catena', () 
     req2.flush({})
   })
 })
+
+describe('RegistroService — listaCompleta (export)', () => {
+  it('una sola richiesta a /registro/esporta con i filtri, senza pagine', () => {
+    TestBed.configureTestingModule({
+      imports: [HttpClientTestingModule],
+      providers: [RegistroService],
+    })
+    const httpMock = TestBed.inject(HttpTestingController)
+    let ids: string[] = []
+    TestBed.inject(RegistroService)
+      .listaCompleta({ cerCode: '150101', type: 'SCARICO', registroId: 'r1' })
+      .subscribe(m => (ids = m.map(x => x.id)))
+    const r = httpMock.expectOne(q => q.url === `${environment.apiUrl}/registro/esporta`)
+    expect(r.request.params.toString()).toBe('type=SCARICO&cerCode=150101&registroId=r1')
+    r.flush({ items: [{ id: 'm-1' }, { id: 'm-2' }] })
+    expect(ids).toEqual(['m-1', 'm-2'])
+    httpMock.verify()
+  })
+})

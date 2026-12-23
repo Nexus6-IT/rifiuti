@@ -719,7 +719,7 @@ export class DocumentiListaComponent {
   readonly giorno = formattaGiorno
   readonly importo = importoItaliano
   readonly msgServeSelezione = (): string =>
-    this.stato ? MSG_SERVE_SELEZIONE_CON_STATO : MSG_SERVE_SELEZIONE
+    this.stato || this.statoSdi ? MSG_SERVE_SELEZIONE_CON_STATO : MSG_SERVE_SELEZIONE
   readonly msgPeriodoRovesciato = MSG_PERIODO_ROVESCIATO
   readonly msgMappatureMancanti =
     'Mancano delle mappature per il gestionale. Completale e ripeti l’export.'
@@ -986,8 +986,8 @@ export class DocumentiListaComponent {
   readonly selezioneExport = (): SelezioneExport | null => {
     const scelti = this.selezione()
     if (scelti.size > 0) return { documentoIds: [...scelti] }
-    // `SelezioneExport` non ha lo stato: un export per filtro esporterebbe più di ciò che la lista mostra.
-    if (this.stato) return null
+    // `SelezioneExport` non ha né lo stato né lo stato SDI: un export per filtro esporterebbe più di ciò che la lista mostra.
+    if (this.stato || this.statoSdi) return null
     const s: SelezioneExport = {
       ...(this.elaborazioneId ? { elaborazioneId: this.elaborazioneId } : {}),
       ...(this.registroIvaId ? { registroIvaId: this.registroIvaId } : {}),

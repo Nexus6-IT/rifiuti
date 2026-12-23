@@ -3,7 +3,10 @@ import type {
   ServizioRentri,
 } from '../../../../domain/rentri/continuita/codici'
 import { stessoNumeroFir } from '../../../../domain/rentri/numero-fir'
-import type { StatoCopiaDifferita } from '../copie-differite/copia-differita'
+import {
+  CODICE_COPIA_GIA_REGISTRATA,
+  type StatoCopiaDifferita,
+} from '../copie-differite/copia-differita'
 import { copiaDifferitaAutomaticaAttiva } from '../copie-differite/copie-differite-automatica-attiva'
 import type { EsitoCaricamentoScansione } from '../copie-differite/esito-caricamento-scansione'
 import type { VoceEsecuzione } from './esecuzione-riallineamento.repository'
@@ -368,6 +371,10 @@ export class CopiaCartaceaDifferitaEsecutore implements EsecutoreVoce {
     const esito = await this.porte.caricaScansioneDifferita(tenantId, scansione.id)
     if (esito.ok) {
       return { tipo: 'FATTA', prova: "Scansione salvata in continuita' caricata presso l'ente" }
+    }
+    // Registrata a mano dopo il controllo locale: la copia c'e', la voce e' fatta.
+    if (esito.codice === CODICE_COPIA_GIA_REGISTRATA) {
+      return { tipo: 'FATTA', prova: "Copia cartacea gia' registrata presso l'ente" }
     }
     return {
       tipo: 'ERRORE',
