@@ -55,6 +55,7 @@ interface SedeScelta {
           </p>
         </div>
         <p-button
+          data-guida="comunicazioni.consorzi"
           label="CONOU e COBAT"
           icon="pi pi-arrow-right"
           iconPos="right"
@@ -67,7 +68,11 @@ interface SedeScelta {
         >
       </header>
 
-      <section class="surface-card mb-4" data-testid="comunicazioni-filtri">
+      <section
+        data-guida="comunicazioni.filtri"
+        class="surface-card mb-4"
+        data-testid="comunicazioni-filtri"
+      >
         <div class="flex flex-wrap gap-3 align-items-end">
           <div class="flex flex-column gap-1" *ngIf="sedi().length > 1">
             <label for="com-sede">Sede</label>
@@ -164,6 +169,7 @@ interface SedeScelta {
           <div class="flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h2 class="section-title m-0">Anno {{ a.anno }} — {{ a.unitaLocale.nome }}</h2>
             <p-button
+              data-guida="comunicazioni.genera"
               *ngIf="puoScrivere()"
               label="Genera"
               icon="pi pi-cog"
@@ -220,13 +226,19 @@ interface SedeScelta {
       </ng-container>
 
       <app-configurazione-sede
+        data-guida="comunicazioni.configurazione"
         *ngIf="unitaLocaleId() as sedeConfigurazione"
         [unitaLocaleId]="sedeConfigurazione"
       ></app-configurazione-sede>
 
-      <app-regole-consorzi [sedi]="sedi()"></app-regole-consorzi>
+      <app-regole-consorzi data-guida="comunicazioni.regole" [sedi]="sedi()"></app-regole-consorzi>
 
-      <section *ngIf="unitaLocaleId()" class="surface-card" data-testid="comunicazioni-storico">
+      <section
+        data-guida="comunicazioni.storico"
+        *ngIf="unitaLocaleId()"
+        class="surface-card"
+        data-testid="comunicazioni-storico"
+      >
         <h2 class="section-title">Storico</h2>
         <p *ngIf="storico().length === 0" class="text-secondary">
           Nessun file generato per questo anno.

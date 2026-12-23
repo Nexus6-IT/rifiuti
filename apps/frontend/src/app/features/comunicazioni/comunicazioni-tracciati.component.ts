@@ -40,7 +40,7 @@ interface SedeScelta {
         ></p-button>
       </header>
 
-      <section class="surface-card mb-4">
+      <section data-guida="consorzi.scelta" class="surface-card mb-4">
         <div class="flex flex-wrap gap-3 align-items-end">
           <div class="flex flex-column gap-1" *ngIf="sedi().length > 1">
             <label for="trc-sede">Sede</label>

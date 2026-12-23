@@ -70,6 +70,7 @@ interface SedeScelta {
       </header>
 
       <section
+        data-guida="orr.avviso"
         class="surface-card mb-4"
         role="note"
         data-testid="orr-banner-ricavato"
@@ -78,7 +79,7 @@ interface SedeScelta {
         <strong>Da confermare.</strong> {{ avvisoTracciato }}
       </section>
 
-      <section class="surface-card mb-4" data-testid="orr-filtri">
+      <section data-guida="orr.filtri" class="surface-card mb-4" data-testid="orr-filtri">
         <div class="flex flex-wrap gap-3 align-items-end">
           <div class="flex flex-column gap-1" *ngIf="sedi().length > 1">
             <label for="orr-sede">Sede</label>
@@ -217,6 +218,7 @@ interface SedeScelta {
             se ne genera nessuno.
           </p>
           <p-button
+            data-guida="orr.genera"
             *ngIf="puoScrivere()"
             [label]="a.file.length > 1 ? 'Genera i ' + a.file.length + ' file' : 'Genera il file'"
             icon="pi pi-cog"
@@ -277,14 +279,19 @@ interface SedeScelta {
         ></app-dati-movimento>
       </p-dialog>
 
-      <div id="orr-configurazione">
+      <div data-guida="orr.configurazione" id="orr-configurazione">
         <app-configurazione-sede
           *ngIf="unitaLocaleId() as sedeConfigurazione"
           [unitaLocaleId]="sedeConfigurazione"
         ></app-configurazione-sede>
       </div>
 
-      <section *ngIf="unitaLocaleId()" class="surface-card" data-testid="orr-storico">
+      <section
+        data-guida="orr.storico"
+        *ngIf="unitaLocaleId()"
+        class="surface-card"
+        data-testid="orr-storico"
+      >
         <h2 class="section-title">Storico</h2>
         <p *ngIf="storico().length === 0" class="text-secondary">
           Nessun file generato per questo anno.

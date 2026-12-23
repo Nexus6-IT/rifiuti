@@ -73,6 +73,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
           }
           @if (puoGestire()) {
             <p-button
+              data-guida="trasportatori.nuovo"
               label="Nuovo trasportatore"
               icon="pi pi-plus"
               (onClick)="showCreateDialog()"
@@ -87,7 +88,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
       <section class="surface-card table-card registry-panel" aria-label="Elenco trasportatori">
         <!-- Toolbar di ricerca -->
         <div class="barra-filtri registry-toolbar">
-          <span class="barra-filtri__ricerca">
+          <span data-guida="trasportatori.cerca" class="barra-filtri__ricerca">
             <i class="pi pi-search" aria-hidden="true"></i>
             <input
               pInputText
@@ -97,7 +98,11 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
               aria-label="Cerca tra i trasportatori (filtra la pagina corrente)"
             />
           </span>
-          <span class="barra-filtri__destra registry-count" aria-live="polite">
+          <span
+            data-guida="trasportatori.conteggio"
+            class="barra-filtri__destra registry-count"
+            aria-live="polite"
+          >
             {{ totalRecords ?? 0 }}
             {{ (totalRecords ?? 0) === 1 ? 'trasportatore' : 'trasportatori' }}
           </span>
@@ -112,7 +117,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
         />
 
         <!-- Tabella -->
-        <div class="table-responsive">
+        <div data-guida="trasportatori.elenco" class="table-responsive">
           <p-table
             #dt
             [value]="filteredTrasportatori"

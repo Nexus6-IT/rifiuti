@@ -67,6 +67,7 @@ import { azioniAnagrafica } from './azioni-anagrafica'
           }
           @if (puoGestire()) {
             <p-button
+              data-guida="produttori.nuovo"
               label="Nuovo produttore"
               icon="pi pi-plus"
               (onClick)="showCreateDialog()"
@@ -81,7 +82,7 @@ import { azioniAnagrafica } from './azioni-anagrafica'
       <section class="surface-card table-card registry-panel" aria-label="Elenco produttori">
         <!-- Toolbar di ricerca -->
         <div class="barra-filtri registry-toolbar">
-          <span class="barra-filtri__ricerca">
+          <span data-guida="produttori.cerca" class="barra-filtri__ricerca">
             <i class="pi pi-search" aria-hidden="true"></i>
             <input
               pInputText
@@ -91,7 +92,11 @@ import { azioniAnagrafica } from './azioni-anagrafica'
               aria-label="Cerca tra i produttori (filtra la pagina corrente)"
             />
           </span>
-          <span class="barra-filtri__destra registry-count" aria-live="polite">
+          <span
+            data-guida="produttori.conteggio"
+            class="barra-filtri__destra registry-count"
+            aria-live="polite"
+          >
             {{ totalRecords ?? 0 }} {{ (totalRecords ?? 0) === 1 ? 'produttore' : 'produttori' }}
           </span>
         </div>
@@ -105,7 +110,7 @@ import { azioniAnagrafica } from './azioni-anagrafica'
         />
 
         <!-- Tabella -->
-        <div class="table-responsive">
+        <div data-guida="produttori.elenco" class="table-responsive">
           <p-table
             #dt
             [value]="filteredProduttori"
