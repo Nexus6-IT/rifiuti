@@ -116,6 +116,8 @@ export class UserAdminService {
    * Crea un nuovo utente su Keycloak + record locale.
    */
   async createUser(currentUser: CurrentUser, dto: CreateUserDto): Promise<User> {
+    this.assertRuoloAssegnabile(currentUser, dto.role as UserRole)
+
     // 1. Determina e valida il tenant di destinazione.
     const targetTenantId = this.isSuperAdmin(currentUser) ? dto.tenantId : currentUser.tenantId
 
@@ -146,6 +148,16 @@ export class UserAdminService {
       throw new BadRequestException(`Codice fiscale non valido: ${dto.fiscalCode}`)
     }
     const normalizedFiscalCode = new FiscalCode(dto.fiscalCode).getValue()
+
+    // Il login riconosce l'utente dal solo codice fiscale, su tutte le aziende: un doppione in un'altra azienda
+    // confonderebbe le due persone. Client di sistema: la verifica deve vedere oltre l'azienda corrente.
+    const giaPresente = await this.sistema.user.findFirst({
+      where: { fiscalCode: normalizedFiscalCode },
+      select: { id: true },
+    })
+    if (giaPresente) {
+      throw new ConflictException('Esiste già un utente con questa email o codice fiscale')
+    }
 
     // 2-bis. Valida la password temporanea contro la policy del realm
     // (length >= 10) prima di toccare Keycloak: errore chiaro e niente utenti
@@ -360,17 +372,33 @@ export class UserAdminService {
    * Aggiorna il ruolo applicativo dell'utente nel DB (con scoping tenant).
    */
   async updateRole(currentUser: CurrentUser, userId: string, role: UserRole): Promise<User> {
+    this.assertRuoloAssegnabile(currentUser, role)
     const user = await this.findScopedUser(currentUser, userId)
 
-    return await this.inAziendaDi(
+    const aggiornato = await this.inAziendaDi(
       currentUser,
       user.tenantId,
       async () =>
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: { role },
+        await this.prisma.$transaction(async tx => {
+          const u = await tx.user.update({ where: { id: user.id }, data: { role } })
+          await tx.activityLog.create({
+            data: {
+              tenantId: user.tenantId,
+              userId: currentUser.id,
+              action: 'UTENTE_RUOLO_CAMBIATO',
+              description: "Ruolo dell'utente cambiato dall'amministrazione",
+              metadata: { utenteId: user.id, da: user.role, a: role },
+            },
+          })
+          return u
         })
     )
+
+    // Il token gia' emesso porta il ruolo vecchio (il contesto dell'azienda si fida di quel dato): non deve
+    // sopravvivere al cambio. Se Redis fallisce si rilancia: ripetere il cambio e' idempotente.
+    await this.redis.revokeAllRefreshTokens(user.id)
+    await this.redis.impostaEpocaSessione(user.id)
+    return aggiornato
   }
 
   /**
@@ -423,7 +451,18 @@ export class UserAdminService {
       throw new NotFoundException('Utente non trovato')
     }
 
+    if (!this.isSuperAdmin(currentUser) && user.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Solo un super amministratore può modificare questo utente')
+    }
+
     return user
+  }
+
+  /** SUPER_ADMIN vale su tutte le aziende: solo chi lo ha gia' puo' assegnarlo. */
+  private assertRuoloAssegnabile(currentUser: CurrentUser, role: UserRole): void {
+    if (role === UserRole.SUPER_ADMIN && !this.isSuperAdmin(currentUser)) {
+      throw new ForbiddenException('Solo un super amministratore può assegnare questo ruolo')
+    }
   }
 
   /**
