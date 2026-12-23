@@ -55,7 +55,7 @@ export const GUIDA_RITIRI: GuidaPagina = {
     {
       titolo: 'Per stampare i FIR o la distinta',
       passi: [
-        'Segna i ritiri che hanno un FIR e premi **Stampa FIR**.',
+        'Segna i ritiri che hanno un FIR, al massimo 100, e premi **Stampa FIR**.',
         'Per il foglio di viaggio, premi **Distinta**.',
         'Scegli il **Giorno** e premi **Scarica la distinta**.',
       ],
@@ -73,6 +73,12 @@ export const GUIDA_RITIRI: GuidaPagina = {
   attenzione: [
     'Con un FIR attivo il ritiro non si modifica. Per annullarlo, annulla prima il FIR.',
     'Se la firma non riesce, l’emissione si ferma e i FIR restanti restano in bozza.',
+    'L’emissione si ferma anche per un errore del server o un permesso negato.',
+    'Se molte righe dicono «Il FIR non si può emettere», controlla i numeri in **Blocchi e vidimazione RENTRI**.',
+    'I FIR emessi non tornano in bozza: si annullano uno a uno.',
+    'I ritiri ripetuti hanno un massimo: le date oltre non vengono create.',
+    '**Interrompi** ferma l’emissione dopo il FIR in corso.',
+    'Con il modulo RENTRI e la modalità Automatica o Ibrida, l’emissione avvia subito l’invio. Senza numeri vidimati il FIR non si emette.',
   ],
   tour: [
     {

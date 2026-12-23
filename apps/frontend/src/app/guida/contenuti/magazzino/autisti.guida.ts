@@ -42,6 +42,7 @@ export const GUIDA_AUTISTI: GuidaPagina = {
       passi: ['Premi **Modifica**.', 'Togli la spunta da **Autista attivo**.', 'Premi **Salva**.'],
     },
   ],
+  attenzione: ['La spunta **Autista attivo** vale solo quando modifichi un autista.'],
   tour: [
     {
       titolo: 'Gli autisti',

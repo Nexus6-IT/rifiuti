@@ -33,7 +33,9 @@ export const GUIDA_PACCHETTI: GuidaPagina = {
       titolo: 'Per preparare subito i pacchetti',
       ruoli: AMMINISTRATORI,
       passi: [
-        'Controlla di avere già salvato la configurazione della conservazione.',
+        'Controlla nella configurazione che la connessione sia verificata.',
+        'Controlla che **Versamento attivo** sia acceso.',
+        'Controlla che ci sia la data in **Versa i documenti prodotti dal**.',
         'Premi **Prepara ora**.',
         'Leggi il messaggio con il numero di pacchetti creati.',
       ],
@@ -46,6 +48,7 @@ export const GUIDA_PACCHETTI: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Oggi nessun conservatore reale è collegato: i documenti non vengono conservati a norma da qui.',
     'Un pacchetto **Da versare** non è ancora stato inviato: i versamenti possono essere spenti.',
     'Controlla l’ambiente: **Test** è una prova.',
     'Se l’aggiornamento automatico si ferma, premi **Aggiorna**.',

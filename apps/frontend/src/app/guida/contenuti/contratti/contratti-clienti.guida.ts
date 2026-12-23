@@ -29,6 +29,8 @@ export const GUIDA_CONTRATTI_CLIENTI: GuidaPagina = {
         'Scrivi gli altri dati nelle sezioni della finestra.',
         'Premi **Salva**.',
       ],
+      risultato:
+        'Il contratto nasce in **Bozza**. Per attivarlo servono la condizione di pagamento e il registro IVA.',
     },
     {
       titolo: 'Per cambiare lo stato di un contratto',
@@ -54,20 +56,35 @@ export const GUIDA_CONTRATTI_CLIENTI: GuidaPagina = {
       passi: [
         'Premi **Proroga scadenze**.',
         'Scegli la data in **Contratti con fine entro il** e gli altri filtri.',
+        'Togli **Solo con rinnovo automatico** per includere anche gli altri contratti.',
+        'Segna **Anche i contratti sospesi** per includere i sospesi.',
         'Premi **Proroga** e controlla il riepilogo.',
         'Premi **Conferma la proroga**.',
       ],
       risultato: "La data di fine si sposta di un anno e l'operazione non si annulla.",
     },
     {
-      titolo: 'Per variare i prezzi di più contratti',
+      titolo: 'Per modificare i prezzi di più contratti',
       ruoli: ['SUPER_ADMIN', 'ADMIN'],
       passi: [
         'Segna i contratti nella prima colonna, se vuoi lavorare solo su quelli.',
-        'Premi **Variazioni prezzi**.',
-        'Scegli **Modifica automatica dei prezzi** o **Adeguamento ISTAT**.',
-        'Premi **Anteprima** e controlla il risultato prima di applicare.',
+        'Premi **Variazioni prezzi** e scegli **Modifica automatica dei prezzi**.',
+        'Scrivi i dati della variazione.',
+        'Premi **Anteprima** e controlla il risultato.',
+        'Premi **Applica** e poi **Conferma la variazione**.',
       ],
+    },
+    {
+      titolo: "Per l'adeguamento ISTAT",
+      ruoli: ['SUPER_ADMIN', 'ADMIN'],
+      passi: [
+        'Premi **Variazioni prezzi** e scegli **Adeguamento ISTAT**.',
+        'Scrivi la percentuale dei mesi da adeguare.',
+        'Premi **Anteprima** e controlla il risultato.',
+        "Premi **Applica** e poi **Conferma l'adeguamento**.",
+      ],
+      risultato:
+        'Valgono tutti i contratti con incremento ISTAT dei mesi compilati, anche non segnati. Non si annulla.',
     },
     {
       titolo: 'Per vedere il listino di un contratto',
@@ -77,7 +94,8 @@ export const GUIDA_CONTRATTI_CLIENTI: GuidaPagina = {
   parole: [
     {
       termine: 'Sospeso',
-      significato: 'Con questo stato la fatturazione non prende niente dal contratto.',
+      significato:
+        'La fatturazione non prende niente dal contratto. In anteprima può comparire con un errore.',
     },
     {
       termine: 'Sospendi solo movimenti',

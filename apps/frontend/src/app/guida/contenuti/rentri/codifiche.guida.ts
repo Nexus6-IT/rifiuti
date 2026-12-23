@@ -29,7 +29,7 @@ export const GUIDA_RENTRI_CODIFICHE: GuidaPagina = {
   attenzione: [
     'Dopo un riavvio del servizio la data può mancare, anche se un allineamento era già avvenuto.',
     'Se un allineamento è già in corso, riprova dopo qualche minuto.',
-    'Un codice non più confermato resta invariato sui FIR già emessi. Controlla i FIR in bozza che lo usano.',
+    'Un codice non più confermato resta sui FIR già emessi e non si propone per i nuovi. Controlla i FIR in bozza che lo usano.',
   ],
   tour: [
     {

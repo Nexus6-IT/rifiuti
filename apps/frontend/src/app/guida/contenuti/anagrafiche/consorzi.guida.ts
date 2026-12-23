@@ -68,7 +68,7 @@ export const GUIDA_CONSORZI: GuidaPagina = {
     'La pagina non invia il file: lo carichi tu sul portale del consorzio.',
     'La scritta **Da confermare** indica un tracciato ricostruito senza specifica ufficiale. Verifica che il consorzio lo accetti.',
     'Entrano nel file i movimenti marcati per il consorzio. Le regole stanno nella pagina **Comunicazioni O.R.SO.**.',
-    'Senza sedi attive non puoi generare. Le sedi le aggiunge un amministratore in **Sedi RENTRI**.',
+    'Senza sedi attive non puoi generare. Le sedi le aggiunge un amministratore in **Sedi RENTRI**, con il modulo RENTRI.',
   ],
   tour: [
     {

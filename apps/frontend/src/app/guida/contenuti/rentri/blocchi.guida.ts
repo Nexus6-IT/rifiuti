@@ -51,6 +51,7 @@ export const GUIDA_RENTRI_BLOCCHI: GuidaPagina = {
   attenzione: [
     'I blocchi si creano solo sul portale RENTRI, non da questa pagina.',
     'Senza un blocco attivo l’ente non può vidimare numeri.',
+    'Con la modalità Automatica o Ibrida, o in continuità, senza numeri il FIR non si emette.',
     "Il collegamento con RENTRI può essere sull'ambiente di prova dell'ente.",
   ],
   tour: [

@@ -29,7 +29,7 @@ export const GUIDA_DOCUMENTO: GuidaPagina = {
         'Leggi l’avviso e conferma, se richiesto.',
       ],
       risultato:
-        'Il documento diventa emesso: non si potrà più annullare né inviare allo SDI da qui.',
+        'Se non lo era già, il documento diventa emesso: non si annulla più né si invia allo SDI da qui.',
     },
     {
       titolo: 'Per annullare il documento',
@@ -50,6 +50,8 @@ export const GUIDA_DOCUMENTO: GuidaPagina = {
         'Segna la casella **Rifatturabile** se vuoi fatturare di nuovo i movimenti.',
         'Premi **Storna** nella finestra.',
       ],
+      risultato:
+        'La nota di credito è subito definitiva, con il numero successivo. Non si annulla né si storna.',
     },
     {
       titolo: "Per seguire l'invio allo SDI",
@@ -62,6 +64,8 @@ export const GUIDA_DOCUMENTO: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Di ogni documento si può fare un solo storno.',
+    'Senza **Rifatturabile** i movimenti restano fatturati, e la scelta non si cambia più.',
     '**Annulla** vale di norma solo per l’ultimo numero del registro, non ancora emesso.',
     'Se lo SDI scarta la fattura, può comparire **Annulla e rifattura**: il numero resta usato.',
   ],

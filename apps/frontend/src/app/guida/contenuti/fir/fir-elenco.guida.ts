@@ -57,7 +57,8 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
         'Premi **Presa in carico** sulla riga del formulario emesso.',
         'Conferma con **Presa in carico**.',
       ],
-      risultato: 'Il formulario passa a In transito.',
+      risultato:
+        'Il formulario passa a In transito. Se ha un numero RENTRI, il pulsante avvia la firma di partenza.',
     },
     {
       titolo: 'Per confermare la consegna',
@@ -83,12 +84,19 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     {
       titolo: 'Per annullare un formulario',
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
-      passi: ['Premi **Annulla** sulla riga del formulario.', 'Conferma con **Annulla FIR**.'],
+      passi: [
+        'Controlla che il formulario non abbia un numero RENTRI.',
+        'Premi **Annulla** sulla riga del formulario.',
+        'Conferma con **Annulla FIR**.',
+      ],
       risultato: 'Il formulario passa ad Annullato. L’operazione non si può disfare.',
     },
     {
       titolo: 'Per esportare l’elenco',
-      passi: ['Premi **Esporta**.', 'Scegli **Esporta PDF** oppure **Esporta Excel**.'],
+      passi: [
+        'Premi la freccia accanto a **Esporta**.',
+        'Scegli **Esporta PDF** oppure **Esporta Excel**.',
+      ],
     },
   ],
   parole: [
@@ -104,6 +112,9 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     'Il campo **Cerca** per ora non filtra l’elenco: usa **Filtra per stato**.',
     'Il file di **Esporta** contiene solo i formulari della pagina che stai vedendo.',
     'Un formulario emesso non si modifica: va annullato e rifatto.',
+    'Se il formulario ha un numero RENTRI, aprilo dalla **Dashboard** o dai **Ritiri**. Lì usa **Annulla il formulario**.',
+    'Per annullarlo serve il motivo. L’annullo presso l’ente non si può disfare.',
+    'Con il modulo RENTRI e la modalità Automatica o Ibrida, l’emissione avvia subito l’invio. Senza numeri vidimati il formulario non si emette.',
     'La conferma della consegna da qui non compare sui formulari con numero RENTRI.',
   ],
   tour: [

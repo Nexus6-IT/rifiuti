@@ -25,12 +25,14 @@ export const GUIDA_RENTRI_CONTINUITA: GuidaPagina = {
         'Scrivi il motivo, oppure correggi quello proposto.',
         'Premi **Conferma**.',
       ],
-      risultato: 'I FIR si emettono su carta.',
+      risultato:
+        'I FIR si emettono su carta, con i numeri vidimati già in scorta. Senza numeri non si emette.',
     },
     {
       titolo: 'Per chiudere la continuità',
       ruoli: ['ADMIN'],
       passi: ['Premi **Chiudi la continuità**.', 'Premi **Conferma**.'],
+      risultato: 'WasteFlow prepara l’elenco di riallineamento.',
     },
     {
       titolo: 'Per dichiarare l’ente non disponibile',
@@ -40,6 +42,8 @@ export const GUIDA_RENTRI_CONTINUITA: GuidaPagina = {
         'Scrivi un motivo di almeno 10 caratteri.',
         'Premi **Registra la dichiarazione**.',
       ],
+      risultato:
+        'La dichiarazione vale per tutte le aziende e non attiva la continuità. Resta finché non registri **Revoca**.',
     },
     {
       titolo: 'Per caricare una scansione salvata',
@@ -66,7 +70,10 @@ export const GUIDA_RENTRI_CONTINUITA: GuidaPagina = {
   ],
   attenzione: [
     'Con la continuità attiva, le operazioni che chiamano l’ente vengono rifiutate.',
-    'Le operazioni rifiutate vanno ripetute dal dettaglio del FIR.',
+    'Le operazioni rifiutate sui FIR digitali vanno ripetute dal dettaglio del FIR.',
+    'Per i FIR emessi su carta segui il riallineamento.',
+    'Il motivo di attivazione è facoltativo solo se il servizio risulta già non disponibile.',
+    'Prima che serva, controlla la scorta in **Blocchi e vidimazione RENTRI**.',
     'Le scansioni salvate non si caricano da sole: serve il pulsante.',
     'Le scadenze del riallineamento sono solo indicative.',
   ],

@@ -63,6 +63,7 @@ export const GUIDA_CLIENTI: GuidaPagina = {
     },
   ],
   attenzione: [
+    '**Elimina** compare solo se nessun contratto usa il cliente.',
     'La **PEC per la fattura elettronica** si scrive solo senza codice destinatario o con 0000000.',
     'Un cliente disattivato resta sui contratti che lo usano, ma non si sceglie per quelli nuovi.',
     'In modifica la partita IVA e il codice fiscale non si cambiano.',

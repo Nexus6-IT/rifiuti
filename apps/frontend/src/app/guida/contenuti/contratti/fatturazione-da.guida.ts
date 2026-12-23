@@ -50,7 +50,9 @@ export const GUIDA_FATTURAZIONE_DA: GuidaPagina = {
       passi: [
         "Apri la linguetta **Numerazione** e scegli l'**Anno**.",
         'Premi **Numero di partenza** sulla riga del registro, se presente.',
-        "Scrivi il numero dell'ultima fattura già emessa altrove e premi **Salva**.",
+        "Scrivi il numero dell'ultima fattura già emessa altrove.",
+        'Scrivi la **Data dell’ultima fattura**, se la conosci. Per un anno futuro lasciala vuota.',
+        'Premi **Salva**.',
       ],
       risultato: 'La prossima fattura avrà il numero successivo.',
     },
@@ -64,7 +66,7 @@ export const GUIDA_FATTURAZIONE_DA: GuidaPagina = {
     },
   ],
   attenzione: [
-    'Gli amministratori accendono **Definitive attive** solo dopo la conferma del commercialista. Poi le fatture ricevono un numero definitivo.',
+    'Gli amministratori accendono **Definitive attive** solo dopo la conferma del commercialista. Poi puoi rendere definitive le fatture: il numero arriva in quel momento.',
     'Solo gli amministratori possono modificare queste impostazioni.',
   ],
   tour: [
@@ -87,7 +89,8 @@ export const GUIDA_FATTURAZIONE_DA: GuidaPagina = {
     {
       ancora: 'fatturazione-da.definitive',
       titolo: 'Definitive',
-      testo: 'Quando è acceso, le fatture ricevono un numero definitivo.',
+      testo:
+        'Quando è acceso puoi rendere definitive le fatture: il numero arriva in quel momento.',
       lato: 'top',
     },
   ],

@@ -53,6 +53,7 @@ export const GUIDA_CONSERVAZIONE_CONFIGURAZIONE: GuidaPagina = {
     { termine: 'Versamento', significato: "L'invio di un pacchetto di documenti al conservatore." },
   ],
   attenzione: [
+    'Oggi nessun conservatore reale è collegato: i documenti non vengono conservati a norma da qui.',
     'WasteFlow prepara e invia i pacchetti: la conservazione la fa il conservatore.',
     'I FIR cartacei, senza xFIR, restano fuori: la scansione non sostituisce l’originale cartaceo.',
     'Anche con **Versamento attivo** acceso, i versamenti possono essere spenti sul servizio.',

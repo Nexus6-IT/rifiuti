@@ -36,7 +36,10 @@ export const GUIDA_RITIRI_GIORNO: GuidaPagina = {
       ],
     },
   ],
-  attenzione: ['Il pulsante **Non eseguito** compare solo sui ritiri programmati senza FIR.'],
+  attenzione: [
+    'Il pulsante **Non eseguito** compare solo sui ritiri programmati senza FIR.',
+    'La pagina mostra al massimo 100 ritiri.',
+  ],
   tour: [
     {
       titolo: 'Il giro del giorno',

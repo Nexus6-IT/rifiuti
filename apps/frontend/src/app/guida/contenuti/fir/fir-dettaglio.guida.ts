@@ -25,7 +25,7 @@ export const GUIDA_FIR_DETTAGLIO: GuidaPagina = {
     },
     {
       nome: 'Azioni disponibili',
-      testo: 'I pulsanti cambiano secondo lo stato del formulario e il tuo ruolo.',
+      testo: 'I pulsanti cambiano secondo lo stato del formulario. Alcuni dipendono dal tuo ruolo.',
     },
   ],
   comeSiFa: [
@@ -33,8 +33,8 @@ export const GUIDA_FIR_DETTAGLIO: GuidaPagina = {
       titolo: 'Per emettere e seguire il formulario',
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
       passi: [
-        'Premi **Emetti** se il formulario è in bozza.',
-        'Premi **Presa in carico** quando il formulario è emesso.',
+        'Premi **Emetti** se il formulario è in bozza: parte subito, senza conferma.',
+        'Premi **Presa in carico** quando il formulario è emesso: parte subito, senza conferma.',
         'Premi **Conferma consegna** quando è in transito e compare il pulsante.',
         'Scrivi la **Quantità verificata a destino** e premi **Conferma**.',
       ],
@@ -55,7 +55,8 @@ export const GUIDA_FIR_DETTAGLIO: GuidaPagina = {
       passi: [
         'Premi **Collega all’anagrafica** nel riquadro della parte, se compare.',
         'Premi **Collega** accanto alla ditta giusta.',
-        'Premi **Censisci la ditta in anagrafica** se la ditta non è in elenco.',
+        'Per una ditta che non c’è, premi **Censisci la ditta in anagrafica**.',
+        'Per finire dopo il censimento, torna qui e collega la ditta.',
       ],
     },
     {
@@ -87,6 +88,8 @@ export const GUIDA_FIR_DETTAGLIO: GuidaPagina = {
         'Scegli **Accetta per intero**, **Accetta parzialmente** o **Respingi il carico**.',
         'Scrivi i dati richiesti, segnati con l’asterisco.',
         'Premi **Conferma**.',
+        'Conferma nell’app **RENTRI FIR Digitale**, se ti viene chiesto.',
+        'Premi **Ho confermato, controlla** dopo la conferma nell’app.',
       ],
     },
     {
@@ -105,6 +108,8 @@ export const GUIDA_FIR_DETTAGLIO: GuidaPagina = {
   ],
   attenzione: [
     'Le azioni verso RENTRI compaiono solo con il modulo RENTRI e per alcuni stati.',
+    'Se il formulario ha un numero RENTRI, usa **Firma la partenza su RENTRI**. Poi usa **Accetta il carico**.',
+    'Con il modulo RENTRI e la modalità Automatica o Ibrida, l’emissione avvia subito l’invio. Senza numeri vidimati il formulario non si emette.',
     'Durante la continuità RENTRI le azioni digitali sono sospese: la pagina ne spiega il motivo.',
     'L’annullamento con **Annulla il formulario** è irreversibile presso RENTRI.',
   ],

@@ -22,7 +22,8 @@ export const GUIDA_ABBONAMENTO: GuidaPagina = {
       titolo: 'Per passare a un altro piano',
       passi: [
         'Controlla il piano in **Piano attivo**.',
-        'Premi il pulsante del piano che vuoi.',
+        'Usa **Gestisci abbonamento**, se paghi già un piano.',
+        'Premi il pulsante del piano che vuoi, se non paghi ancora.',
         'Usa la pagina di pagamento che si apre.',
       ],
     },
@@ -35,6 +36,10 @@ export const GUIDA_ABBONAMENTO: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Se paghi già un piano, non comprarne un altro da qui: rischi due abbonamenti.',
+    'Il cambio di piano azzera i moduli personalizzati.',
+    'Gli amministratori non contano nel limite di utenti.',
+    'Per un’azienda di un gruppo il piano è quello dell’azienda madre e si gestisce solo da lì.',
     'Se compare **Modalità di configurazione**, i pagamenti non sono attivi e i pulsanti di acquisto sono spenti.',
     'Con l’account sospeso i pulsanti per cambiare piano sono spenti.',
   ],

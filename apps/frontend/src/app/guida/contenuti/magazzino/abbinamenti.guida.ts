@@ -29,7 +29,7 @@ export const GUIDA_ABBINAMENTI: GuidaPagina = {
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
       passi: [
         'Scegli la **Sede**, se richiesta.',
-        'Premi **Abbina con FIFO i non abbinati**.',
+        'Premi **Abbina con FIFO i non abbinati**: parte subito, senza conferma.',
         'Controlla gli avvisi e lo stato degli scarichi.',
       ],
     },
@@ -41,6 +41,7 @@ export const GUIDA_ABBINAMENTI: GuidaPagina = {
         'Scrivi quanto prendere da ogni carico, oppure premi **Usa la proposta FIFO**.',
         'Controlla il **Totale abbinato**: non può superare lo scarico.',
         'Premi **Salva**.',
+        'Per togliere tutti gli abbinamenti, premi invece **Scollega lo scarico** e conferma.',
       ],
     },
     {

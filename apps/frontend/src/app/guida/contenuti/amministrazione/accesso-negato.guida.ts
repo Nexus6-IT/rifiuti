@@ -17,10 +17,7 @@ export const GUIDA_ACCESSO_NEGATO: GuidaPagina = {
     },
     {
       titolo: 'Per chiedere l’accesso',
-      passi: [
-        'Scrivi all’amministratore della tua azienda.',
-        'Premi in alternativa **contatta il supporto** per inviare una email.',
-      ],
+      passi: ['Premi **contatta il supporto** per inviare una email.'],
     },
   ],
   tour: [

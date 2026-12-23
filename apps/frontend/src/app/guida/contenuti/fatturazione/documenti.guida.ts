@@ -20,7 +20,7 @@ export const GUIDA_DOCUMENTI: GuidaPagina = {
     { nome: 'Caselle', testo: 'Servono per scegliere i documenti da usare.' },
     {
       nome: 'Esporta CSV',
-      testo: 'Scarica i documenti scelti, oppure quelli del filtro impostato.',
+      testo: 'Scarica uno zip con i CSV dei documenti scelti o filtrati, annullati compresi.',
     },
   ],
   comeSiFa: [
@@ -31,7 +31,7 @@ export const GUIDA_DOCUMENTI: GuidaPagina = {
     {
       titolo: 'Per esportare in CSV',
       passi: [
-        'Segna le caselle dei documenti, oppure imposta un filtro senza **Stato**.',
+        'Segna le caselle dei documenti, oppure imposta un filtro senza **Stato** e **Stato SDI**.',
         'Premi **Esporta CSV**.',
       ],
     },
@@ -62,15 +62,19 @@ export const GUIDA_DOCUMENTI: GuidaPagina = {
       passi: [
         'Segna le caselle dei documenti.',
         'Premi **Invia allo SDI**.',
-        'Controlla gli avvisi nella finestra e premi di nuovo **Invia allo SDI**.',
+        'Controlla gli avvisi nella finestra.',
+        'Segna **Confermo l’invio dei documenti già emessi**, se la finestra lo chiede.',
+        'Premi di nuovo **Invia allo SDI**.',
         'Leggi quanti documenti sono in coda e perché altri non lo sono.',
       ],
+      risultato:
+        'I documenti in coda diventano emessi: non si annullano più, salvo uno scarto dello SDI.',
     },
   ],
   attenzione: [
-    'Con il filtro **Stato** attivo, per esportare devi segnare i documenti.',
-    "Il filtro **Stato SDI**, se presente, non limita l'export: segna i documenti che vuoi.",
-    "L'invio allo SDI può non essere attivo o essere sospeso: in quel caso la richiesta viene rifiutata.",
+    'Con il filtro **Stato** o **Stato SDI** attivo, per esportare devi segnare i documenti.',
+    'Cambiando un filtro, le caselle segnate si azzerano.',
+    'Oggi nessun provider reale è collegato: l’invio allo SDI non è disponibile.',
   ],
   tour: [
     {
@@ -88,7 +92,7 @@ export const GUIDA_DOCUMENTI: GuidaPagina = {
     {
       ancora: 'fatt-doc.csv',
       titolo: 'Esporta CSV',
-      testo: 'Serve una selezione o un filtro senza **Stato**.',
+      testo: 'Serve una selezione o un filtro senza **Stato** e **Stato SDI**.',
       lato: 'bottom',
     },
     {

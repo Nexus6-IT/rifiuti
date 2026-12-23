@@ -37,6 +37,8 @@ export const GUIDA_PACCHETTO: GuidaPagina = {
         'Scrivi, se vuoi, la **Nota di annullamento (facoltativa)**, senza dati personali.',
         'Premi **Annulla il pacchetto** e conferma.',
       ],
+      risultato:
+        'I documenti non sono esclusi: alla prossima preparazione nasce una nuova versione.',
     },
     {
       titolo: 'Per riscaricare un xFIR alterato',
@@ -54,6 +56,8 @@ export const GUIDA_PACCHETTO: GuidaPagina = {
   ],
   attenzione: [
     'Con **Bloccato: sorgente alterata** il documento è cambiato: il pacchetto non si può riprovare.',
+    'Con la sorgente alterata puoi annullare il pacchetto. Per un FIR riscarica anche l’xFIR.',
+    'Si annulla solo un pacchetto **Da versare**, oppure rifiutato o in errore con sorgente alterata.',
     'L’annullamento non si può disfare.',
     'Lo scarico dall’ente dipende da RENTRI, che può non essere attivo o non rispondere.',
   ],

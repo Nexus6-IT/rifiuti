@@ -44,7 +44,11 @@ export const GUIDA_RENTRI_SEDI: GuidaPagina = {
     },
     {
       titolo: 'Per chiudere una sede',
-      passi: ['Premi **Segna cessata**.', 'Per riaprirla premi **Riattiva**.'],
+      passi: [
+        'Per chiudere la sede principale, premi prima **Rendi principale** su un’altra.',
+        'Premi **Segna cessata**.',
+        'Per riaprirla premi **Riattiva**.',
+      ],
     },
     {
       titolo: 'Per eliminare una sede',
@@ -53,6 +57,8 @@ export const GUIDA_RENTRI_SEDI: GuidaPagina = {
   ],
   attenzione: [
     'L’eliminazione di una sede non si può annullare.',
+    'Non elimini una sede con movimenti, progressivo, giacenze iniziali o dati di pesa: usa **Segna cessata**.',
+    'La sede principale non si elimina se ce ne sono altre.',
     'Il CAP ha 5 cifre e la provincia è la sigla di 2 lettere.',
   ],
   tour: [

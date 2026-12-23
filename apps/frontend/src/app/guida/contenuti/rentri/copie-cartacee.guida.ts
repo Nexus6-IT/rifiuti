@@ -9,10 +9,13 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
   aCosaServe:
     'Qui carichi la scansione di un formulario su carta e gestisci le copie che l’ente ti rende disponibili.',
   cosaVedi: [
-    { nome: 'Copie cartacee', testo: 'Il modulo di caricamento e l’elenco delle copie.' },
+    {
+      nome: 'Copie cartacee',
+      testo: 'Il modulo di caricamento e, sotto, **Copie caricate e ricevute**.',
+    },
     {
       nome: 'Da gestire',
-      testo: 'Copie da confermare e copie di formulari che WasteFlow non conosce.',
+      testo: 'Solo un elenco: copie da confermare e copie di formulari che WasteFlow non conosce.',
     },
     {
       nome: 'Scansioni salvate in continuità',
@@ -41,6 +44,7 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
     {
       titolo: 'Per gestire una copia ricevuta',
       passi: [
+        'Apri la scheda **Copie cartacee** e cerca **Copie caricate e ricevute**.',
         'Premi **Scarica** per vedere il documento.',
         'Premi **Conferma** per la presa visione.',
         'Per tornare indietro premi **Annulla la conferma**.',
@@ -49,6 +53,11 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
   ],
   attenzione: [
     'La carica il trasportatore.',
+    'I trasportatori sono facoltativi. Se ne indichi uno, servono codice fiscale e denominazione.',
+    'Dalla pagina non puoi annullare un caricamento presso l’ente.',
+    'Le copie digitali si confermano dal formulario.',
+    '**Salva la scansione** vale solo per un FIR su carta della continuità in corso, non annullato.',
+    'Il numero deve essere quello vidimato del FIR. La tua azienda deve essere il trasportatore.',
     'Le scansioni salvate in continuità non partono da sole: caricale con il pulsante.',
     'Con la continuità attiva non puoi controllare, confermare o caricare copie presso l’ente.',
     '**Elimina** cancella il file salvato: dovrai caricarlo di nuovo.',

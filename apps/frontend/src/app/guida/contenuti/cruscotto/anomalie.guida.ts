@@ -16,7 +16,7 @@ export const GUIDA_ANOMALIE: GuidaPagina = {
     {
       nome: 'Tipi controllati',
       testo:
-        'CER non in catalogo, quantità non positiva o eccessiva, descrizione mancante, scarico oltre il carico.',
+        'CER non in catalogo, quantità non positiva o eccessiva, descrizione mancante, **Giacenza impossibile** (scarico oltre il carico).',
     },
   ],
   comeSiFa: [

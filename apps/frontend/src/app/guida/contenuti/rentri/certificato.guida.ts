@@ -39,6 +39,7 @@ export const GUIDA_RENTRI_CERTIFICATO: GuidaPagina = {
       titolo: 'Per caricare un certificato in formato testo',
       passi: [
         'Scrivi il codice in **Client ID (identificativo operatore)**.',
+        'Scegli **Demo** o **Produzione** in **Ambiente**.',
         'Scegli **PEM (incolla)** in **Modalità**.',
         'Copia il testo in **Certificato (PEM)** e in **Chiave privata (PEM)**.',
         'Premi **Salva certificato**.',
@@ -47,6 +48,8 @@ export const GUIDA_RENTRI_CERTIFICATO: GuidaPagina = {
     {
       titolo: 'Per togliere il certificato',
       passi: ['Premi **Rimuovi certificato**.', 'Conferma la rimozione nella finestra.'],
+      risultato:
+        'Senza certificato le trasmissioni a RENTRI non funzionano, finché non ne carichi uno nuovo.',
     },
   ],
   parole: [
@@ -61,6 +64,8 @@ export const GUIDA_RENTRI_CERTIFICATO: GuidaPagina = {
     "La scelta in **Ambiente** viene salvata, ma da sola non cambia il server dell'ente usato da WasteFlow.",
     'Un certificato scaduto, o che non corrisponde alla chiave, viene rifiutato.',
     'La chiave privata non viene più mostrata dopo il salvataggio.',
+    'Sostituendo il certificato restano i numeri di iscrizione di operatore e unità locale, e la credenziale di firma.',
+    'Rimuovendo il certificato perdi anche quei due numeri di iscrizione e la credenziale di firma.',
     'Con la modalità Automatica o Ibrida, i formulari fermi per certificato mancante vengono rimessi in invio.',
   ],
   tour: [

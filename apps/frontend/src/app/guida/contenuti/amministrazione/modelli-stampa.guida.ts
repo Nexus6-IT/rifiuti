@@ -37,6 +37,8 @@ export const GUIDA_MODELLI_STAMPA: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Senza un predefinito **FIR**, il FIR usa il predefinito **Generale**.',
+    'Se cambi l’ambito di un modello, non è più predefinito.',
     'Senza alcun modello i documenti si stampano con l’impaginazione standard.',
     'Le copie vanno da 1 a 4 e riguardano il FIR.',
   ],

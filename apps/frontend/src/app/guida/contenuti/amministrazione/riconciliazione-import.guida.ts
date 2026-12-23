@@ -39,7 +39,8 @@ export const GUIDA_RICONCILIAZIONE_IMPORT: GuidaPagina = {
         'Carica il PDF del verbale firmato.',
         'Premi **Chiudi rapporto** e poi **Conferma chiusura**.',
       ],
-      risultato: 'Il rapporto chiuso non si modifica più.',
+      risultato:
+        'Il rapporto chiuso non si modifica più. Con una riga **Non corrisponde** non si chiude: correggi prima il caricamento.',
     },
     {
       titolo: 'Per sbloccare l’invio di un lotto',
@@ -55,7 +56,8 @@ export const GUIDA_RICONCILIAZIONE_IMPORT: GuidaPagina = {
       titolo: 'Per annullare un lotto sbagliato',
       passi: [
         'Premi **Annulla il lotto**.',
-        'Scrivi il **Motivo dell’annullamento** e premi **Controlla cosa cancella**.',
+        'Scrivi il **Motivo dell’annullamento**, da 10 a 500 caratteri.',
+        'Premi **Controlla cosa cancella**.',
         'Leggi l’elenco delle righe che verranno cancellate.',
         'Premi **Conferma l’annullamento**.',
       ],
@@ -71,6 +73,7 @@ export const GUIDA_RICONCILIAZIONE_IMPORT: GuidaPagina = {
   attenzione: [
     'Lo sblocco e l’annullamento di un lotto non si possono disfare.',
     'Un lotto già sbloccato non si può annullare.',
+    'Non si annulla un lotto da cui dipendono altri dati.',
     'Se annulli un lotto di un rapporto chiuso, il verbale decade e serve un nuovo rapporto.',
   ],
   tour: [

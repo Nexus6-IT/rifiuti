@@ -12,7 +12,7 @@ export const GUIDA_DESTINATARI: GuidaPagina = {
     {
       nome: 'Ricerca',
       testo:
-        'Filtra le righe per nome, partita IVA, codice fiscale, autorizzazione, PEC o indirizzo.',
+        'Cerca solo nella pagina mostrata, per nome, partita IVA, codice fiscale, autorizzazione, PEC o indirizzo.',
     },
     {
       nome: 'Elenco',
@@ -95,6 +95,7 @@ export const GUIDA_DESTINATARI: GuidaPagina = {
         'Scegli **Elimina**.',
         'Conferma con **Elimina**.',
       ],
+      risultato: 'Si toglie solo questo ruolo: la ditta e le sue sedi restano.',
     },
     {
       titolo: 'Per vedere le sedi di una ditta',
@@ -110,6 +111,7 @@ export const GUIDA_DESTINATARI: GuidaPagina = {
     },
   ],
   attenzione: [
+    'La ricerca non guarda le altre pagine. Per cercare di più, aumenta le righe per pagina.',
     'Serve almeno partita IVA o codice fiscale. Un privato senza partita IVA non può essere destinatario.',
     'Se la ditta è già registrata con un altro ruolo, la pagina lo segnala e fa scegliere la sede.',
     'In modifica non cambi partita IVA e codice fiscale già salvati, salvo una partita IVA **Da verificare**.',
@@ -127,7 +129,8 @@ export const GUIDA_DESTINATARI: GuidaPagina = {
     {
       ancora: 'destinatari.cerca',
       titolo: 'Ricerca',
-      testo: 'Scrivi un nome, una partita IVA o un codice fiscale per restringere le righe.',
+      testo:
+        'Scrivi un nome, una partita IVA o un codice fiscale. Cerca solo nella pagina mostrata.',
       lato: 'bottom',
     },
     {

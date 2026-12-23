@@ -59,9 +59,13 @@ export const GUIDA_AZIENDE: GuidaPagina = {
         'Scegli **Sospendi** o **Riattiva**.',
         'Conferma nella finestra che si apre.',
       ],
+      risultato: 'Un’azienda sospesa non può creare utenti, né creare o modificare FIR.',
     },
   ],
   attenzione: [
+    'Un amministratore può modificare solo le aziende che ha creato.',
+    'Raggiunto il limite di aziende, **Nuova azienda** è spento.',
+    'Per le aziende di un gruppo conta lo stato dell’azienda madre, non il proprio.',
     'La partita IVA non si può modificare dopo la creazione.',
     'Una partita IVA già registrata non si può usare per un’altra azienda.',
   ],

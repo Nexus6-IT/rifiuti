@@ -31,6 +31,7 @@ export const GUIDA_PESE: GuidaPagina = {
         'Premi **Nuovo accesso**.',
         'Scegli il **Verso** e il **Modo di pesatura**.',
         'Scegli l’**Automezzo** o scrivi la **Targa**.',
+        'Scegli il mezzo dall’elenco con **Tara registrata dell’automezzo**: la targa non basta.',
         'Scegli **Da strumento** e una lettura, oppure **Manuale**.',
         'Per la pesata manuale, scrivi peso, strumento, motivo e conferma il peso stabile.',
         'Premi **Salva**.',
@@ -41,7 +42,7 @@ export const GUIDA_PESE: GuidaPagina = {
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
       passi: [
         'Apri l’accesso da **Mezzi in impianto**.',
-        'Premi **Seconda pesata**, presente negli accessi a doppia pesata.',
+        'Premi **Seconda pesata**, presente negli accessi a doppia pesata ancora aperti.',
         'Scegli **Da strumento** e una lettura, oppure **Manuale** e compila i campi obbligatori.',
         'Premi **Salva**.',
       ],
@@ -50,7 +51,7 @@ export const GUIDA_PESE: GuidaPagina = {
       titolo: 'Per collegare un FIR o un’annotazione del registro',
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
       passi: [
-        'Apri l’accesso dallo storico.',
+        'Apri dallo storico un accesso **Chiuso**.',
         'Premi **Collega un documento**.',
         'Scegli **FIR** o **Annotazione del registro** e poi il documento.',
         'Premi **Collega**.',
@@ -65,7 +66,18 @@ export const GUIDA_PESE: GuidaPagina = {
         'Scrivi il **Nuovo peso (kg)** e il **Motivo**.',
         'Premi **Rettifica**.',
       ],
-      risultato: 'La pagina conserva il peso originale e l’elenco delle rettifiche.',
+      risultato:
+        'La pagina conserva il peso originale. La rettifica non cambia il FIR collegato né la tara dell’automezzo.',
+    },
+    {
+      titolo: 'Per annullare un accesso sbagliato',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      passi: [
+        'Controlla i collegamenti: un amministratore preme prima **Revoca** su ognuno.',
+        'Premi **Annulla l’accesso** e scrivi il motivo.',
+      ],
+      risultato:
+        'Un accesso annullato non si riapre. Un accesso chiuso lo annulla solo un amministratore.',
     },
     {
       titolo: 'Per aggiungere un automezzo',
@@ -85,6 +97,8 @@ export const GUIDA_PESE: GuidaPagina = {
         'Scegli **Da una pesata**, poi l’accesso e la pesata a vuoto.',
         'Premi **Imposta tara**.',
       ],
+      risultato:
+        'Serve una pesata a vuoto dello stesso mezzo. Non valgono pesate simulate, singole o di accessi annullati.',
     },
     {
       titolo: 'Per scrivere una tara dichiarata',
@@ -112,6 +126,8 @@ export const GUIDA_PESE: GuidaPagina = {
         'Scrivi il **Nome del PC della pesa** e premi **Crea agente**.',
         'Copia subito il comando: il codice si vede una volta sola.',
         'Usa il comando sul PC della pesa entro 15 minuti.',
+        'Premi **Nuovo codice** se il codice è scaduto.',
+        'Scegli la bilancia in **Assegna uno strumento…**, nella riga dell’agente.',
       ],
     },
   ],
@@ -121,6 +137,7 @@ export const GUIDA_PESE: GuidaPagina = {
   ],
   attenzione: [
     'Una pesata inserita a mano non ha garanzia metrologica.',
+    'Una lettura **Da strumento** vale 24 ore e si usa una volta sola.',
     'Una pesata **Simulata** non è un peso reale e non si usa nei documenti.',
   ],
   tour: [

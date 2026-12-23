@@ -17,7 +17,8 @@ export const GUIDA_RENTRI_MODALITA_LEGAME: GuidaPagina = {
     },
     {
       nome: 'Manuale',
-      testo: 'Nessun invio parte da solo: trasmetti e colleghi tu il formulario ufficiale.',
+      testo:
+        'È la scelta iniziale. Nessun invio parte da solo: trasmetti e colleghi tu il formulario ufficiale.',
     },
   ],
   comeSiFa: [
@@ -30,6 +31,7 @@ export const GUIDA_RENTRI_MODALITA_LEGAME: GuidaPagina = {
   ],
   attenzione: [
     '**Automatica** e **Ibrida** richiedono un certificato RENTRI già caricato.',
+    'Con **Automatica** o **Ibrida**, senza numeri vidimati il formulario non si emette.',
     'Il salvataggio è rifiutato mentre la continuità RENTRI è attiva.',
     "Il collegamento con RENTRI può essere sull'ambiente di prova dell'ente.",
   ],

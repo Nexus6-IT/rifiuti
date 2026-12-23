@@ -41,9 +41,15 @@ export const GUIDA_SDI: GuidaPagina = {
   ],
   parole: [
     { termine: 'SDI', significato: 'Il Sistema di Interscambio delle fatture elettroniche.' },
-    { termine: 'Sandbox', significato: 'Ambiente di prova del provider.' },
+    {
+      termine: 'Sandbox',
+      significato:
+        'Ambiente di prova del provider. Anche in **Sandbox** il documento inviato diventa emesso e non si annulla: non usare fatture vere.',
+    },
   ],
   attenzione: [
+    'Oggi nessun provider reale è collegato: l’invio allo SDI non è disponibile.',
+    'Per trasmettere le fatture usa **Esporta XML (zip)** in **Documenti di fattura**.',
     'Anche con **Invio attivo** acceso, il servizio può avere gli invii sospesi.',
     'La voce **Prova (fake, solo collaudo)** serve solo per i collaudi.',
     'Cambiando provider, ambiente o credenziali, la verifica va rifatta e l’invio si spegne.',

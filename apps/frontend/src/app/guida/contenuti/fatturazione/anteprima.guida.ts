@@ -70,12 +70,13 @@ export const GUIDA_ANTEPRIMA: GuidaPagina = {
         'Premi **Rendi definitiva**.',
         'Conferma nella finestra con **Rendi definitiva**.',
       ],
-      risultato: 'Le fatture ricevono il numero definitivo.',
+      risultato: 'Le bozze senza errori e non escluse ricevono il numero definitivo.',
     },
   ],
   attenzione: [
     'Finché calcola o emette, la pagina si aggiorna da sola.',
-    'Se le fatture definitive non sono attive per la tua azienda, non si possono rendere definitive.',
+    'Se le definitive non sono attive, un amministratore le accende con **Definitive attive** in **Fatturazione da**.',
+    'Le bozze con errori o escluse non si ricalcolano dopo la definitiva: serve una nuova elaborazione.',
     'Se i dati cambiano dopo il calcolo, serve ricalcolare prima della definitiva.',
   ],
   tour: [

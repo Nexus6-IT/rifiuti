@@ -97,7 +97,7 @@ export const GUIDA_COMUNICAZIONI: GuidaPagina = {
     'La pagina non invia il file. **Segna inviata** registra un invio che hai fatto tu.',
     'Con avvisi bloccanti il pulsante **Genera** resta spento.',
     "La voce **Modificata dopo l'invio** segnala che il file inviato va ricontrollato.",
-    'Senza sedi attive la pagina non calcola nulla. Le sedi le aggiunge un amministratore in **Sedi RENTRI**.',
+    'Senza sedi attive la pagina non calcola nulla. Le sedi le aggiunge un amministratore in **Sedi RENTRI**, con il modulo RENTRI.',
     'Alla tua prima regola per un consorzio, le regole di sistema vengono copiate fra le tue.',
   ],
   tour: [

@@ -27,6 +27,7 @@ export const GUIDA_RENTRI_FORMULARI: GuidaPagina = {
       passi: [
         'Premi **Cerca formulari**.',
         'Premi **Aggancia** sulla riga.',
+        'Controlla prima che la controparte sia in anagrafica, una sola volta.',
         'Scegli **Crea un nuovo formulario nel gestionale**.',
         'Premi **Aggancia** nella finestra.',
       ],
@@ -44,6 +45,10 @@ export const GUIDA_RENTRI_FORMULARI: GuidaPagina = {
   ],
   attenzione: [
     'Servono il codice fiscale dell’azienda e una sede RENTRI configurati.',
+    '**Aggancia** acquisisce il formulario presso RENTRI. WasteFlow non può annullare l’acquisizione.',
+    'Se la controparte manca in anagrafica o è doppia, il formulario nuovo non viene creato.',
+    'Non puoi collegare un FIR importato e bloccato, né un FIR su carta della continuità.',
+    'Se il FIR aveva un altro numero vidimato, quel numero resta consumato.',
     'L’elenco dei formulari da collegare può mostrare solo i più recenti: controlla prima la lista dei FIR.',
     'La ricerca e l’aggancio sono rifiutati mentre la continuità RENTRI è attiva.',
     "Il collegamento con RENTRI può essere sull'ambiente di prova dell'ente.",

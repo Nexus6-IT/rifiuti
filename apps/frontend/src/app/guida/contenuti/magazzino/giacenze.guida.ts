@@ -10,7 +10,8 @@ export const GUIDA_GIACENZE: GuidaPagina = {
   cosaVedi: [
     {
       nome: 'Riquadri in alto',
-      testo: 'Codici in giacenza, chili totali, limiti superati e limiti in avvicinamento.',
+      testo:
+        'Codici con movimenti, anche a giacenza zero, chili totali, limiti superati e limiti in avvicinamento.',
     },
     {
       nome: 'Sede',
@@ -62,6 +63,9 @@ export const GUIDA_GIACENZE: GuidaPagina = {
   ],
   attenzione: [
     'Il controllo sulla quantità considera solo i chili: metri cubi e litri restano fuori.',
+    'Criterio **Temporale**: avvio a recupero o smaltimento ogni tre mesi.',
+    'Criterio **Quantitativo**: fino a 30 m³, di cui 10 di pericolosi, e comunque entro un anno.',
+    'I kg predefiniti contano 1 m³ come 1.000 kg: controlla che valgano per i tuoi rifiuti.',
     'La pagina conta tutta la giacenza fisica del registro, anche i rifiuti ricevuti da terzi.',
     'Uno scarico legato a un FIR poi annullato resta contato: la tabella lo segnala.',
   ],

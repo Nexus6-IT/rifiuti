@@ -47,7 +47,7 @@ export const GUIDA_RENTRI_CREDENZIALI_PERSONA: GuidaPagina = {
         'Scrivi il **Motivo (facoltativo)**, se serve.',
         'Premi **Revoca** nella finestra.',
       ],
-      risultato: 'La persona torna a firmare con la credenziale dell’azienda.',
+      risultato: 'La persona torna a firmare con la credenziale dell’azienda, se è configurata.',
     },
   ],
   attenzione: [
@@ -55,6 +55,7 @@ export const GUIDA_RENTRI_CREDENZIALI_PERSONA: GuidaPagina = {
     'Il PIN non si scrive qui: resta sull’app della persona.',
     'La revoca scollega la credenziale solo qui: presso l’ente resta valida.',
     'Ogni persona può avere una sola credenziale attiva.',
+    'La credenziale deve essere attiva e intestata al codice fiscale della persona.',
   ],
   tour: [
     {

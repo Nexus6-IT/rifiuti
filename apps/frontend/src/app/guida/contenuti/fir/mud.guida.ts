@@ -45,6 +45,7 @@ export const GUIDA_MUD: GuidaPagina = {
     {
       titolo: 'Per scaricare il file MUD',
       passi: [
+        'Controlla di non avere voci **Da correggere**: finché restano, il file non si genera.',
         'Premi **Scarica file MUD**.',
         'Leggi la finestra, se si apre, e segna l’eventuale casella di conferma.',
         'Premi **Genera il file** nella finestra.',
@@ -69,6 +70,8 @@ export const GUIDA_MUD: GuidaPagina = {
         'Scegli **Segnatura errata** oppure **Dichiarazione da sostituire**.',
         'Premi **Annulla presentazione** nella finestra.',
       ],
+      risultato:
+        '**Dichiarazione da sostituire**: il prossimo file annulla e sostituisce quella presentata. **Segnatura errata**: toglie solo la segnatura, se il MUD non è stato presentato.',
     },
     {
       titolo: 'Per indicare che il MUD non è dovuto',
@@ -93,6 +96,7 @@ export const GUIDA_MUD: GuidaPagina = {
     'La pagina scarica il file ma non lo invia: la presentazione si fa fuori da WasteFlow.',
     '**Segna come presentato** registra solo la tua dichiarazione dentro WasteFlow.',
     'Se gli avvisi cambiano le quantità, il file lo genera solo un amministratore.',
+    'Con più unità locali il file contiene più dichiarazioni. Ognuna paga il suo diritto di segreteria.',
     'I rifiuti prodotti fuori dall’unità locale non sono distinti: il file li attribuisce all’unità locale.',
   ],
   tour: [

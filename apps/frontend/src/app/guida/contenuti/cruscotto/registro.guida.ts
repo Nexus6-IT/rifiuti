@@ -67,7 +67,8 @@ export const GUIDA_REGISTRO: GuidaPagina = {
         'Premi **Annulla il movimento**.',
         'Conferma, se la finestra chiede una conferma.',
       ],
-      risultato: 'Il movimento resta nel registro, segnato come annullato.',
+      risultato:
+        'Nasce una nuova annotazione. Il movimento resta nel registro, segnato come annullato.',
     },
     {
       titolo: 'Per scaricare il registro',
@@ -109,8 +110,9 @@ export const GUIDA_REGISTRO: GuidaPagina = {
     },
   ],
   attenzione: [
-    'Uno scarico che supera la giacenza del codice CER viene rifiutato.',
-    'Il file esportato contiene al massimo 100 movimenti, anche se il filtro ne trova di più.',
+    'Uno scarico in kg o tonnellate che supera la giacenza del codice CER viene rifiutato.',
+    'Con litri o metri cubi l’app non blocca: controlla tu la giacenza.',
+    'Il file esportato contiene tutti i movimenti del filtro.',
     'Con il blocco **Fatturazione** i pulsanti sono **Registra senza collegare** e **Registra e conferma legame**.',
     "**Imposta il primo numero dell'anno** compare agli amministratori solo prima del primo movimento. Si usa una volta sola.",
     "L'app non controlla se l'obbligo di trasmettere il registro a RENTRI riguarda la tua azienda.",
