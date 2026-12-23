@@ -133,6 +133,9 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.guida-drawer .guida > .guida-link {
+  margin-top: var(--spacing-sm);
+}
 .guida-drawer .guida-mostrami {
   margin-top: var(--spacing-lg);
   border-color: var(--ink-fill);
