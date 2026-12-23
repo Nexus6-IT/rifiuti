@@ -51,6 +51,7 @@ interface Notification {
             [outlined]="true"
             (onClick)="markAllAsRead()"
             [disabled]="hasNoUnreadNotifications()"
+            data-guida="notifiche.tutte-lette"
             data-testid="segna-tutte-lette"
           ></p-button>
         </div>
@@ -72,7 +73,12 @@ interface Notification {
         </div>
       </section>
 
-      <section *ngIf="!errore()" class="notifications-list" aria-label="Elenco notifiche">
+      <section
+        *ngIf="!errore()"
+        class="notifications-list"
+        aria-label="Elenco notifiche"
+        data-guida="notifiche.elenco"
+      >
         <article
           *ngFor="let notification of notifications()"
           class="surface-card notification-item"

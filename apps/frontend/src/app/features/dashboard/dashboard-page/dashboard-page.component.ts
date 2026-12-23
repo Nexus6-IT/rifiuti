@@ -100,6 +100,7 @@ function inCaricamento<T>(): Sorgente<T> {
               [queryParams]="{ nuovo: 1 }"
               icon="pi pi-plus"
               label="Nuovo FIR"
+              data-guida="dashboard.nuovo-fir"
               data-testid="panoramica-nuovo-fir"
             ></a>
           }
@@ -107,6 +108,7 @@ function inCaricamento<T>(): Sorgente<T> {
             class="esporta"
             label="Esporta CSV"
             [text]="true"
+            data-guida="dashboard.esporta"
             [disabled]="!dashboard().dati"
             (onClick)="esportaCsv()"
             ariaLabel="Esporta i dati della dashboard in formato CSV"
@@ -168,7 +170,12 @@ function inCaricamento<T>(): Sorgente<T> {
         </div>
       </div>
 
-      <section class="analisi" aria-labelledby="analisi-titolo" data-testid="analisi-azienda">
+      <section
+        class="analisi"
+        aria-labelledby="analisi-titolo"
+        data-testid="analisi-azienda"
+        data-guida="dashboard.analisi"
+      >
         <div class="analisi__h">
           <h2 id="analisi-titolo">Analisi dell'azienda</h2>
           <span class="meta">Tutti i formulari dell'azienda</span>

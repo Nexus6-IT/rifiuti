@@ -42,6 +42,7 @@ type TagSeverity = 'success' | 'info' | 'warning' | 'danger' | undefined
             [outlined]="true"
             [loading]="loading()"
             (onClick)="load()"
+            data-guida="anomalie.aggiorna"
             ariaLabel="Ricalcola le anomalie"
           ></p-button>
         </div>
@@ -50,6 +51,7 @@ type TagSeverity = 'success' | 'info' | 'warning' | 'danger' | undefined
       <!-- KPI per gravità: una sola striscia divisa, lo stato è la parola e il pallino -->
       <div
         *ngIf="!loading() && !error() && loaded()"
+        data-guida="anomalie.riepilogo"
         class="striscia striscia-divisa mb-4"
         role="group"
         aria-label="Anomalie per gravità"
@@ -79,6 +81,7 @@ type TagSeverity = 'success' | 'info' | 'warning' | 'danger' | undefined
       <section
         class="surface-card mb-4"
         *ngIf="!loading() && !error()"
+        data-guida="anomalie.filtri"
         aria-label="Filtri anomalie"
       >
         <div class="grid formgrid" style="align-items: end;">
@@ -163,7 +166,11 @@ type TagSeverity = 'success' | 'info' | 'warning' | 'danger' | undefined
       </section>
 
       <!-- Tabella -->
-      <section *ngIf="!loading() && !error() && filtered().length > 0" class="surface-card">
+      <section
+        *ngIf="!loading() && !error() && filtered().length > 0"
+        class="surface-card"
+        data-guida="anomalie.tabella"
+      >
         <div class="table-responsive">
           <p-table
             [value]="filtered()"
