@@ -20,16 +20,19 @@ modulo. Solo frontend.
 |------|-------|-------|
 | guscio | `@guscio`, esoneri delle pagine pubbliche | fatto |
 | cer (pilota) | `/cer` | fatto |
-| cruscotto | `/dashboard`, `/registro`, `/archivio-anni`, `/anomalie`, `/notifications`, `/esg` | da fare |
-| fir | `/fir`, `/fir/:id`, `/mud` | da fare |
-| rentri | `/rentri/*` | da fare |
-| magazzino | `/giacenze*`, `/pese`, `/ritiri*`, `/autisti`, `/esiti-campo`, `/ricevute-campo` | da fare |
-| contratti | `/contratti*`, `/clienti*`, `/contratti-clienti*`, `/legami/da-collegare` | da fare |
-| fatturazione | `/fatturazione/*`, `/sdi/configurazione`, `/conservazione/*` | da fare |
-| anagrafiche | `/produttori`, `/trasportatori`, `/destinatari`, `/comunicazioni*` | da fare |
-| amministrazione | `/admin/*`, `/abbonamento`, `/permissions/*`, `/impostazioni/*`, `/reference-data` | da fare |
-| chiusura | lint, Karma completa, build di produzione, E2E Playwright | da fare |
+| cruscotto | `/dashboard`, `/registro`, `/archivio-anni`, `/anomalie`, `/notifications`, `/esg` | fatto |
+| fir | `/fir`, `/fir/:id`, `/mud` | fatto |
+| rentri | `/rentri/*` | fatto |
+| magazzino | `/giacenze*`, `/pese`, `/ritiri*`, `/autisti`, `/esiti-campo`, `/ricevute-campo` | fatto |
+| contratti | `/contratti*`, `/clienti*`, `/contratti-clienti*`, `/legami/da-collegare` | fatto |
+| fatturazione | `/fatturazione/*`, `/sdi/configurazione`, `/conservazione/*` | fatto |
+| anagrafiche | `/produttori`, `/trasportatori`, `/destinatari`, `/comunicazioni*` | fatto |
+| amministrazione | `/admin/*`, `/abbonamento`, `/permissions/*`, `/impostazioni/*`, `/reference-data` | fatto |
+| chiusura | lint, Karma completa, build di produzione, E2E Playwright | fatto; E2E scritti, non eseguiti in locale |
 
 ## Possibili seguiti
 
 - Contatore d'uso della guida lato backend (in Neat c'è; qui non fatto).
+- Collegare nell'app le pagine oggi raggiungibili solo scrivendo l'indirizzo (`/notifications`,
+  `/ritiri/giorno`, `/rentri/diagnostica`), poi aggiornare `comeSiArriva` nelle schede.
+- Dopo ogni correzione di una pagina, rileggere la scheda e alzare `versione` se serve.
