@@ -74,7 +74,11 @@ const MESSAGGIO_VERSIONE =
           Nessuna configurazione: scegli il provider e salva.
         </p>
 
-        <section class="surface-card" aria-label="Collegamento con il provider">
+        <section
+          class="surface-card"
+          aria-label="Collegamento con il provider"
+          data-guida="sdi.collegamento"
+        >
           <div class="campo">
             <label for="sdi-provider">Provider</label>
             <select
@@ -177,7 +181,12 @@ const MESSAGGIO_VERSIONE =
           <code data-testid="sdi-token">{{ t }}</code>
         </section>
 
-        <section *ngIf="c.configurata" class="surface-card" aria-label="Verifica e invio">
+        <section
+          *ngIf="c.configurata"
+          class="surface-card"
+          aria-label="Verifica e invio"
+          data-guida="sdi.verifica"
+        >
           <div class="riga-azioni">
             <p-button
               label="Verifica connessione"
@@ -228,7 +237,12 @@ const MESSAGGIO_VERSIONE =
           </p>
         </section>
 
-        <section *ngIf="c.configurata" class="surface-card" aria-label="Onboarding">
+        <section
+          *ngIf="c.configurata"
+          class="surface-card"
+          aria-label="Onboarding"
+          data-guida="sdi.onboarding"
+        >
           <h2>Onboarding</h2>
           <ul class="elenco-passi">
             <li *ngFor="let p of c.passiOnboarding">

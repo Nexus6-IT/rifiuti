@@ -165,6 +165,7 @@ interface GruppoErrori {
             [disabled]="inAzione()"
             (onClick)="ricalcola()"
             data-testid="btn-ricalcola"
+            data-guida="fatt-ante.ricalcola"
           />
           <p-button
             *ngIf="puoPreparare()"
@@ -182,6 +183,7 @@ interface GruppoErrori {
             [tooltipDisabled]="motivoDefinitiva() === null"
             tooltipPosition="bottom"
             data-testid="definitiva-wrap"
+            data-guida="fatt-ante.definitiva"
           >
             <p-button
               label="Rendi definitiva"
@@ -276,7 +278,7 @@ interface GruppoErrori {
         </ul>
 
         <ng-container *ngIf="conTabelle()">
-          <dl class="an-riepilogo" data-testid="an-riepilogo">
+          <dl class="an-riepilogo" data-testid="an-riepilogo" data-guida="fatt-ante.riepilogo">
             <div>
               <dt>Documenti</dt>
               <dd>{{ d.documenti }}</dd>
@@ -295,7 +297,7 @@ interface GruppoErrori {
             </div>
           </dl>
 
-          <p-tabView [scrollable]="true">
+          <p-tabView [scrollable]="true" data-guida="fatt-ante.schede">
             <p-tabPanel [header]="'Documenti (' + d.documenti + ')'">
               <div class="table-card" data-testid="tab-documenti">
                 <p

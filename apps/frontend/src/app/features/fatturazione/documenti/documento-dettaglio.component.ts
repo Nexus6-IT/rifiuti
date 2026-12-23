@@ -100,7 +100,12 @@ type Conferma = 'xml' | 'emesso'
             registro {{ d.registro.codice }} · del {{ giorno(d.dataDocumento) }}
           </p>
         </div>
-        <div class="page-actions" *ngIf="dettaglio() as d" data-testid="dd-azioni">
+        <div
+          class="page-actions"
+          *ngIf="dettaglio() as d"
+          data-testid="dd-azioni"
+          data-guida="fatt-dett.azioni"
+        >
           <p-tag
             [value]="voceStato(d).etichetta"
             [severity]="severita(voceStato(d))"
@@ -237,7 +242,7 @@ type Conferma = 'xml' | 'emesso'
         </ul>
 
         <h2 class="dd-titolo">Righe</h2>
-        <div data-testid="dd-righe">
+        <div data-testid="dd-righe" data-guida="fatt-dett.righe">
           <p-table [value]="d.righe" styleClass="p-datatable-sm" aria-label="Righe del documento">
             <ng-template pTemplate="header">
               <tr>
@@ -317,7 +322,7 @@ type Conferma = 'xml' | 'emesso'
           </div>
         </ng-container>
 
-        <dl class="dd-totali" data-testid="dd-totali">
+        <dl class="dd-totali" data-testid="dd-totali" data-guida="fatt-dett.totali">
           <dt>Imponibile</dt>
           <dd>{{ importo(d.totaleImponibile) }}</dd>
           <dt>IVA</dt>

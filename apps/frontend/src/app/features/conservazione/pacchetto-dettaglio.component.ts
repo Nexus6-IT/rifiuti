@@ -67,7 +67,11 @@ const SEVERITA_TAG = {
       </section>
 
       <ng-container *ngIf="pacchetto() as p">
-        <section class="surface-card" aria-label="Riepilogo del pacchetto">
+        <section
+          class="surface-card"
+          aria-label="Riepilogo del pacchetto"
+          data-guida="cons-dett.riepilogo"
+        >
           <p>
             <p-tag
               [value]="voce(p.stato).etichetta"
@@ -173,7 +177,11 @@ const SEVERITA_TAG = {
           </div>
         </section>
 
-        <section class="surface-card" aria-label="Documenti del pacchetto">
+        <section
+          class="surface-card"
+          aria-label="Documenti del pacchetto"
+          data-guida="cons-dett.documenti"
+        >
           <h2>Documenti</h2>
           <table class="tabella-semplice">
             <caption class="sr-only">
@@ -200,7 +208,11 @@ const SEVERITA_TAG = {
           </table>
         </section>
 
-        <section class="surface-card" aria-label="Cronologia del pacchetto">
+        <section
+          class="surface-card"
+          aria-label="Cronologia del pacchetto"
+          data-guida="cons-dett.cronologia"
+        >
           <h2>Cronologia</h2>
           <ol class="elenco-passi">
             <li *ngFor="let e of p.eventi" data-testid="pd-evento">
