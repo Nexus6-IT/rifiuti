@@ -19,14 +19,35 @@ process.env.TZ = 'Europe/Rome'
 // instabile non era attribuibile).
 const semeJasmine = process.env.JASMINE_SEED || String(Math.floor(Math.random() * 100000))
 
+// I sorgenti dell'app in un solo JSON, per lo spec delle ancore della guida
+// (`guida-ancore.spec.ts`). Un middleware e non `files`: l'elenco di `files` finisce nel testo
+// della pagina di test e gli spec che leggono `document.body` lo vedrebbero.
+const fs = require('fs')
+const path = require('path')
+function sorgentiApp(cartella, out = {}) {
+  for (const voce of fs.readdirSync(cartella, { withFileTypes: true })) {
+    const percorso = path.join(cartella, voce.name)
+    if (voce.isDirectory()) sorgentiApp(percorso, out)
+    else if (/\.(ts|html)$/.test(voce.name) && !voce.name.endsWith('.spec.ts')) {
+      out[path.relative(__dirname, percorso)] = fs.readFileSync(percorso, 'utf8')
+    }
+  }
+  return out
+}
+function middlewareSorgenti() {
+  return (req, res, next) => {
+    if (req.url !== '/guida-sorgenti.json') return next()
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify(sorgentiApp(path.join(__dirname, 'src/app'))))
+  }
+}
+
 module.exports = function (config) {
   console.log(
     `Seme Jasmine: ${semeJasmine} (per riprodurre lo stesso ordine: JASMINE_SEED=${semeJasmine})`
   )
   config.set({
     basePath: '',
-    // Sorgenti serviti (non eseguiti): li legge lo spec delle ancore della guida.
-    files: [{ pattern: 'src/app/**/*.ts', included: false, served: true, watched: false }],
     frameworks: ['jasmine', '@angular-devkit/build-angular'],
     plugins: [
       require('karma-jasmine'),
@@ -34,7 +55,9 @@ module.exports = function (config) {
       require('karma-jasmine-html-reporter'),
       require('karma-coverage'),
       require('@angular-devkit/build-angular/plugins/karma'),
+      { 'middleware:sorgenti-guida': ['factory', middlewareSorgenti] },
     ],
+    middleware: ['sorgenti-guida'],
     client: {
       jasmine: { random: true, seed: semeJasmine },
       clearContext: false,

@@ -1,13 +1,9 @@
 import { ESONERI_GUIDA, REGISTRO_GUIDA } from './registro'
 
-/** I sorgenti dell'app sono serviti da Karma (v. `files` in karma.conf.js). */
+/** I sorgenti dell'app, serviti dal middleware di `karma.conf.js`. */
 async function sorgenti(): Promise<Map<string, string>> {
-  const karma = (window as unknown as { __karma__: { files: Record<string, string> } }).__karma__
-  const percorsi = Object.keys(karma.files).filter(
-    f => /\/src\/app\/.*\.(ts|html)$/.test(f) && !/\.spec\.ts$/.test(f)
-  )
-  const testi = await Promise.all(percorsi.map(async p => (await fetch(p)).text()))
-  return new Map(percorsi.map((p, i) => [p, testi[i]]))
+  const risposta = await fetch('/guida-sorgenti.json')
+  return new Map(Object.entries((await risposta.json()) as Record<string, string>))
 }
 
 const DATA_GUIDA = /data-guida\s*=\s*["']([^"']+)["']/g
