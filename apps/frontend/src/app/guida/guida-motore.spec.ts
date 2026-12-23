@@ -1,3 +1,4 @@
+import { NgFor } from '@angular/common'
 import { Component, signal } from '@angular/core'
 import {
   ComponentFixture,
@@ -33,6 +34,21 @@ class ConDialog {
   aperto = true
 }
 
+/** Come il registro: un `*ngFor` senza `trackBy` su oggetti nuovi a ogni giro ricrea i nodi. */
+@Component({
+  standalone: true,
+  imports: [NgFor],
+  template: `<span *ngFor="let e of etichette()">{{ e.nome }}</span>`,
+})
+class ConOggettiNuovi {
+  giri = 0
+  private readonly ferme = [{ nome: 'x' }]
+  etichette() {
+    // Oltre il limite si ferma, altrimenti un ciclo bloccherebbe il browser dei test.
+    return ++this.giri > 300 ? this.ferme : [{ nome: 'x' }]
+  }
+}
+
 const scheda = (rotta: string, titolo: string): GuidaPagina => ({
   rotta,
   titolo,
@@ -65,6 +81,12 @@ const assesta = async (f: ComponentFixture<unknown>) => {
     await pausa()
   }
   f.detectChanges()
+}
+
+/** Il tour compare quando la libreria e' caricata: la prima volta non c'e' un tempo fisso. */
+const compareIlTour = async () => {
+  for (let i = 0; i < 200 && !document.querySelector('.driver-popover'); i++) await pausa(25)
+  expect(document.querySelector('.driver-popover')).withContext('tour comparso').not.toBeNull()
 }
 
 const uno = <T extends HTMLElement = HTMLElement>(testid: string): T | null =>
@@ -172,6 +194,71 @@ describe('guida: motore', () => {
     esc(document.getElementById('spec-campo')!)
     await assesta(dialog)
     expect(dialog.componentInstance.aperto).toBeFalse()
+  })
+
+  it('aperto accanto a una pagina che ricrea i nodi a ogni giro, non la manda in ciclo', async () => {
+    const pagina = crea(ConOggettiNuovi)
+    pagina.autoDetectChanges()
+    const f = await apriPannello()
+    rimetti(pagina)
+    pagina.componentInstance.giri = 0
+    pagina.ngZone!.run(() => undefined)
+    await pausa(50)
+    await assesta(f)
+    expect(pagina.componentInstance.giri).toBeLessThan(100)
+  })
+
+  it('un dialog aperto dopo il pannello disabilita «Vai alla schermata»', async () => {
+    const f = await apriPannello()
+    await cerca(f, 'Beta')
+    risultato('Per usare Beta').click()
+    await assesta(f)
+    const vai = () => uno<HTMLButtonElement>('guida-vai')!
+    expect(vai().disabled).toBeFalse()
+    const maschera = document.createElement('div')
+    maschera.className = 'p-dialog-mask p-component-overlay'
+    document.body.append(maschera)
+    await assesta(f)
+    expect(vai().disabled).toBeTrue()
+    maschera.remove()
+    await assesta(f)
+    expect(vai().disabled).toBeFalse()
+  })
+
+  it('una scheda collegata si legge dall inizio, col cursore sul titolo', async () => {
+    const f = await apriPannello()
+    const collegata = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.guida-drawer .guida-link')
+    ).find(b => b.textContent?.trim() === 'Beta')!
+    collegata.focus()
+    collegata.click()
+    await assesta(f)
+    expect(document.activeElement).toBe(uno('guida-titolo'))
+    uno('guida-torna')!.click()
+    await assesta(f)
+    expect(document.activeElement).toBe(uno('guida-titolo'))
+  })
+
+  it('alla riapertura la procedura richiesta prima non resta aperta', async () => {
+    const f = await apriPannello()
+    guida().apriSu(1)
+    await assesta(f)
+    guida().aperta.set(false)
+    await assesta(f)
+    guida().aperta.set(true)
+    await assesta(f)
+    expect(guida().proceduraRichiesta()).toBeNull()
+  })
+
+  it('svuotare una ricerca fallita toglie l errore', async () => {
+    const f = await apriPannello()
+    const spia = spyOn(guida(), 'cerca').and.rejectWith(new Error('chunk'))
+    await cerca(f, 'Beta')
+    expect(uno('guida-errore')).not.toBeNull()
+    spia.and.callThrough()
+    await cerca(f, '')
+    expect(uno('guida-errore')).toBeNull()
+    expect(uno('guida-titolo')!.textContent).toContain('Alfa')
   })
 
   it('una scheda scelta si legge nel pannello, senza cambiare pagina', async () => {
@@ -290,7 +377,7 @@ describe('guida: motore', () => {
     })
     await router().navigateByUrl('/alfa')
     const esito = TestBed.inject(TourService).avvia(SCHEDE[0].tour!)
-    await pausa(50)
+    await compareIlTour()
     expect(config?.disableActiveInteraction).toBeTrue()
     await router().navigateByUrl('/beta')
     expect(await esito).toBe('chiuso')
@@ -301,7 +388,7 @@ describe('guida: motore', () => {
     const dialog = crea(ConDialog)
     await assesta(dialog)
     const esito = TestBed.inject(TourService).avvia(SCHEDE[0].tour!)
-    await pausa(50)
+    await compareIlTour()
     esc(document.querySelector('.driver-popover')!)
     expect(await esito).toBe('chiuso')
     await assesta(dialog)
@@ -314,7 +401,7 @@ describe('guida: motore', () => {
     tasto(document.body, 'keydown', { key: 'F1', repeat: true })
     expect(guida().aperta()).toBeFalse()
     const esito = TestBed.inject(TourService).avvia(SCHEDE[0].tour!)
-    await pausa(50)
+    await compareIlTour()
     tasto(document.body, 'keydown', { key: 'F1' })
     expect(guida().aperta()).toBeTrue()
     expect(await esito).toBe('chiuso')
@@ -324,7 +411,7 @@ describe('guida: motore', () => {
     const f = crea(GuidaGuscioComponent)
     await assesta(f)
     const esito = TestBed.inject(TourService).avvia(SCHEDE[0].tour!)
-    await pausa(50)
+    await compareIlTour()
     guida().aperta.set(true)
     await assesta(f)
     expect(await esito).toBe('chiuso')
@@ -383,7 +470,7 @@ describe('guida: motore', () => {
   it('il popover dei tour ha un anello di focus e colori del tema', async () => {
     crea(GuidaGuscioComponent).detectChanges() // carica gli stili globali della guida
     const esito = TestBed.inject(TourService).avvia(SCHEDE[0].tour!)
-    await pausa(50)
+    await compareIlTour()
     for (const classe of ['close', 'next']) {
       const pulsante = document.querySelector<HTMLElement>(`.driver-popover-${classe}-btn`)!
       pulsante.focus()

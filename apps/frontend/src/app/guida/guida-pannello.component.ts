@@ -4,6 +4,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  NgZone,
   Pipe,
   PipeTransform,
   computed,
@@ -99,7 +100,7 @@ interface Scelta {
             </button>
           }
           @if (mostrata(); as s) {
-            <h2 data-testid="guida-titolo">{{ s.titolo }}</h2>
+            <h2 #titolo tabindex="-1" data-testid="guida-titolo">{{ s.titolo }}</h2>
 
             <h3>A cosa serve</h3>
             <p><ng-container *ngTemplateOutlet="forte; context: { $implicit: s.aCosaServe }" /></p>
@@ -251,6 +252,7 @@ export class GuidaPannelloComponent {
   protected readonly guida = inject(GuidaService)
   private readonly tour = inject(TourService)
   private readonly router = inject(Router)
+  private readonly zona = inject(NgZone)
 
   /** La scheda della schermata corrente. */
   protected readonly scheda = signal<GuidaPagina | null>(null)
@@ -290,6 +292,7 @@ export class GuidaPannelloComponent {
     { initialValue: this.router.url }
   )
   private readonly campo = viewChild<ElementRef<HTMLInputElement>>('cerca')
+  private readonly titolo = viewChild<ElementRef<HTMLElement>>('titolo')
   private contaCaricamenti = 0
   private contaRicerche = 0
   private partenza: HTMLElement | null = null
@@ -331,6 +334,7 @@ export class GuidaPannelloComponent {
           this.scheda.set(null)
           this.caricata.set(false)
           this.avviso.set(null)
+          this.guida.proceduraRichiesta.set(null)
           this.azzeraRicerca()
         })
       },
@@ -355,6 +359,8 @@ export class GuidaPannelloComponent {
     if (!valore.trim()) {
       this.risultati.set([])
       this.cercato.set(false)
+      // A scheda non caricata l'errore resta: sotto non c'e' niente da mostrare.
+      if (this.caricata()) this.errore.set(null)
       return
     }
     try {
@@ -389,10 +395,21 @@ export class GuidaPannelloComponent {
     } else {
       this.scelta.set({ scheda, procedura: procedura ?? null })
     }
+    this.dallInizio()
   }
 
   protected torna(): void {
     this.scelta.set(null)
+    this.dallInizio()
+  }
+
+  /** Il pulsante premuto sparisce con la scheda vecchia: si riparte dal titolo di quella nuova. */
+  private dallInizio(): void {
+    setTimeout(() => {
+      const titolo = this.titolo()?.nativeElement
+      titolo?.closest('.p-sidebar-content')?.scrollTo({ top: 0 })
+      titolo?.focus({ preventScroll: true })
+    })
   }
 
   protected async vaiAllaSchermata(): Promise<void> {
@@ -433,13 +450,21 @@ export class GuidaPannelloComponent {
     const attivo = document.activeElement
     this.partenza = attivo instanceof HTMLElement ? attivo : null
     document.addEventListener('keydown', this.esc, true)
-    const controlla = () => this.dialogoAperto.set(!!document.querySelector(DIALOGO_MODALE))
-    this.osservatore = new MutationObserver(controlla)
-    this.osservatore.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['class'],
+    const controlla = () => {
+      const aperto = !!document.querySelector(DIALOGO_MODALE)
+      if (aperto !== this.dialogoAperto()) this.zona.run(() => this.dialogoAperto.set(aperto))
+    }
+    // Fuori dalla zona: dentro, ogni mutazione farebbe ripartire Angular, e una pagina che ricrea
+    // nodi a ogni giro (registro, archivio anni) andrebbe in ciclo fino a bloccare il browser.
+    this.osservatore = this.zona.runOutsideAngular(() => {
+      const osservatore = new MutationObserver(controlla)
+      osservatore.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class'],
+      })
+      return osservatore
     })
     controlla()
   }
