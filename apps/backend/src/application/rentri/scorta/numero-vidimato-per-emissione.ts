@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { FIR } from '../../../domain/fir/aggregates/fir.aggregate'
 import { stessoNumeroFir } from '../../../domain/rentri/numero-fir'
 
@@ -60,6 +61,26 @@ export async function leggiNumeriEnteDeiFir(
     if (r.firId) mappa.set(r.firId, { numeroFir: r.numeroFir, qrCodeBytes: r.qrCodeBytes })
   }
   return mappa
+}
+
+/**
+ * Il FIR che ha consumato quel numero vidimato (confronto senza separatori, come `stessoNumeroFir`), o `null` se non
+ * c'e' o, per un caso anomalo, ce n'e' piu' d'uno. Serve per i FIR cartacei, il cui numero sta solo nella scorta e non
+ * in `rentriNumeroFir`. `numeroCompatto` e' maiuscolo e senza separatori.
+ */
+export async function trovaFirIdPerNumeroVidimato(
+  client: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  tenantId: string,
+  numeroCompatto: string
+): Promise<string | null> {
+  const righe = await client.$queryRaw<Array<{ firId: string }>>`
+    SELECT DISTINCT "fir_id"::text AS "firId"
+      FROM "rentri_numeri_vidimati"
+     WHERE "tenant_id" = ${tenantId}::uuid
+       AND "stato"::text = 'USATO'
+       AND "fir_id" IS NOT NULL
+       AND upper(regexp_replace("numero_fir", '[[:space:]/_-]', '', 'g')) = ${numeroCompatto}`
+  return righe.length === 1 ? righe[0].firId : null
 }
 
 /** Codice con cui la sync segna il FIR quando l'ente ha attribuito un numero diverso da quello inviato. */

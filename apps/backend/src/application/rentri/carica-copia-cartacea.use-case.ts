@@ -4,6 +4,7 @@ import { LoggerService } from '../../core/logger/logger.service'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
+import { stessoNumeroFir } from '../../domain/rentri/numero-fir'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -25,6 +26,7 @@ import {
   PREFISSO_ESITO_INCERTO,
   eEsitoIncerto,
 } from './copie-cartacee-rentri.port'
+import { trovaFirIdPerNumeroVidimato } from './scorta/numero-vidimato-per-emissione'
 import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
@@ -32,13 +34,13 @@ import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificat
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Dopo un esito incerto non si ripete il POST finche' l'ente potrebbe ancora elaborarlo. */
-const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
+export const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
 
 export interface ComandoCaricaCopiaCartacea {
   tenantId: string
   /**
    * Il FIR locale, quando il chiamante lo conosce gia'. Serve per i FIR cartacei di continuita': il loro numero sta
-   * nella scorta dei numeri vidimati e non in `rentriNumeroFir`, quindi la ricerca per numero non li trova.
+   * nella scorta dei numeri vidimati e non in `rentriNumeroFir`. Senza, si cerca il numero in entrambi.
    */
   firId?: string
   /** Il file NON si registra nei log: qui entra solo per essere controllato e inviato all'ente. */
@@ -127,7 +129,7 @@ export class CaricaCopiaCartaceaUseCase {
     const numeroFir = normalizzaNumeroFir(comando.numeroFir)
     const fir = comando.firId
       ? await this.leggiFirIndicato(tenantId, comando.firId)
-      : await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
+      : await this.cercaFir(tenantId, numeroFir)
     if (fir) {
       verificaFirNonBloccato(fir)
       await this.verificaFirLocale(fir, tenantId)
@@ -137,7 +139,12 @@ export class CaricaCopiaCartaceaUseCase {
     const sha256 = createHash('sha256').update(comando.file.contenuto).digest('hex')
     const giaLocali = await this.copieCartacee.elenca(tenantId, { verso: 'CARICATA', numeroFir })
     const esistente = giaLocali.find(c => c.sha256 === sha256 && !eEsitoIncerto(c))
-    if (esistente) return { copia: esistente, giaPresente: true }
+    if (esistente) {
+      // Registrata quando il FIR non era stato riconosciuto: si ricollega, l'ente non si chiama.
+      const copia =
+        fir && !esistente.firId ? await this.ricollega(tenantId, esistente, fir.id) : esistente
+      return { copia, giaPresente: true }
+    }
     // Un tentativo precedente dall'esito incerto (riga provvisoria): si risolve cercando la copia presso l'ente.
     const incerta = giaLocali.find(c => c.sha256 === sha256 && eEsitoIncerto(c))
     // Gli identificativi che abbiamo gia' registrati non sono «copie trovate»: sono le nostre.
@@ -322,6 +329,34 @@ export class CaricaCopiaCartaceaUseCase {
       mime,
     })
     return { copia, giaPresente: false }
+  }
+
+  /** Il FIR col numero dell'ente o, se cartaceo, quello che ha consumato quel numero dalla scorta dei vidimati. */
+  private async cercaFir(tenantId: string, numeroFir: string): Promise<FIR | null> {
+    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
+    if (fir) return fir
+    const firId = await trovaFirIdPerNumeroVidimato(this.prisma, tenantId, numeroFir)
+    if (!firId) return null
+    const consumatore = await this.leggiFirIndicato(tenantId, firId)
+    // Numero consumato ma non usato: il FIR si e' poi agganciato a un altro formulario, la copia non e' la sua.
+    const { rentriNumeroFir } = consumatore
+    return rentriNumeroFir && !stessoNumeroFir(rentriNumeroFir, numeroFir) ? null : consumatore
+  }
+
+  private async ricollega(
+    tenantId: string,
+    copia: CopiaCartaceaRentri,
+    firId: string
+  ): Promise<CopiaCartaceaRentri> {
+    return await this.copieCartacee.registra(tenantId, {
+      firId,
+      numeroFir: copia.numeroFir,
+      verso: copia.verso,
+      ruolo: copia.ruolo,
+      stato: copia.stato,
+      identificativoEnte: copia.identificativoEnte,
+      confermataIl: copia.confermataIl,
+    })
   }
 
   /** Il FIR indicato dal chiamante: deve esistere nell'azienda, altrimenti la copia resterebbe scollegata in silenzio. */
