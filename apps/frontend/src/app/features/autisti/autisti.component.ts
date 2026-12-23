@@ -36,6 +36,7 @@ const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
           </p>
         </div>
         <p-button
+          data-guida="autisti.nuovo"
           *ngIf="puoOperare()"
           label="Nuovo autista"
           icon="pi pi-plus"
@@ -55,7 +56,12 @@ const testo = (s: string): string | null => (s.trim() === '' ? null : s.trim())
         {{ e }}
       </p>
 
-      <p-table [value]="righe()" styleClass="p-datatable-sm" data-testid="au-tabella">
+      <p-table
+        data-guida="autisti.elenco"
+        [value]="righe()"
+        styleClass="p-datatable-sm"
+        data-testid="au-tabella"
+      >
         <ng-template pTemplate="header">
           <tr>
             <th scope="col">Autista</th>

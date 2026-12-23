@@ -58,6 +58,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
     <ng-container *ngIf="!selezionato()">
       <div class="barra">
         <p-button
+          data-guida="pese.nuovo"
           *ngIf="puoOperare()"
           label="Nuovo accesso"
           styleClass="wf-primario"
@@ -71,7 +72,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
         </p>
       </div>
 
-      <section aria-labelledby="ac-aperti-titolo" class="blocco">
+      <section data-guida="pese.aperti" aria-labelledby="ac-aperti-titolo" class="blocco">
         <h2 id="ac-aperti-titolo" class="sezione" tabindex="-1">Mezzi in impianto</h2>
         <p
           class="nota"
@@ -102,7 +103,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
         </p>
       </section>
 
-      <section aria-labelledby="ac-storico-titolo" class="blocco">
+      <section data-guida="pese.storico" aria-labelledby="ac-storico-titolo" class="blocco">
         <h2 id="ac-storico-titolo" class="sezione">Storico degli accessi</h2>
         <form class="filtri" (submit)="$event.preventDefault(); cerca()" data-testid="ac-filtri">
           <div class="field" *ngIf="registri().length > 1">

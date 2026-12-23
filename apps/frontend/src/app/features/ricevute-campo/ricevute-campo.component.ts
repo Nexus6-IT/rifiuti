@@ -31,7 +31,7 @@ const MOTIVI_CONFLITTO: Record<string, string> = {
     <div class="rc-pagina">
       <div>
         <h1 class="rc-titolo">Ricevute di ritiro</h1>
-        <p class="rc-nota" data-testid="rc-avviso">
+        <p data-guida="ricevute-campo.avviso" class="rc-nota" data-testid="rc-avviso">
           Le ricevute firmate dai clienti sul telefono dell'autista.
           <strong>Non sostituiscono il FIR.</strong> La firma è un'immagine del tratto con nome e
           ora (firma elettronica semplice, non qualificata): vale come prova commerciale del ritiro.
@@ -42,7 +42,12 @@ const MOTIVI_CONFLITTO: Record<string, string> = {
       <p *ngIf="caricamento()" role="status" class="rc-nota">Caricamento…</p>
       <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="rc-errore">{{ e }}</p>
 
-      <p-table [value]="righe()" styleClass="p-datatable-sm" data-testid="rc-tabella">
+      <p-table
+        data-guida="ricevute-campo.elenco"
+        [value]="righe()"
+        styleClass="p-datatable-sm"
+        data-testid="rc-tabella"
+      >
         <ng-template pTemplate="header">
           <tr>
             <th scope="col">Ricevuta</th>

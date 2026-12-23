@@ -53,7 +53,7 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
     <section class="page giorno">
       <h1>Ritiri del giorno</h1>
 
-      <div class="scelta">
+      <div data-guida="ritiri-giorno.scelta" class="scelta">
         <div class="field">
           <label for="rg-data">Data</label>
           <app-campo-data
@@ -87,7 +87,7 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
         Nessun ritiro per questo giorno.
       </p>
 
-      <ol class="schede" *ngIf="righe().length">
+      <ol data-guida="ritiri-giorno.elenco" class="schede" *ngIf="righe().length">
         <li
           *ngFor="let r of righe(); let i = index"
           class="scheda"

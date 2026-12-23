@@ -1,0 +1,113 @@
+import { GuidaPagina } from '../../modello'
+
+export const GUIDA_RITIRI: GuidaPagina = {
+  rotta: '/ritiri',
+  titolo: 'Ritiri',
+  vociDiMenu: ['Ritiri'],
+  modulo: 'ritiri',
+  aCosaServe:
+    'Qui programmi i ritiri dai produttori, prepari i relativi FIR e stampi il foglio di viaggio.',
+  cosaVedi: [
+    { nome: 'Filtri', testo: 'Periodo e stato. **Filtri** aggiunge CER, mezzo e ditte.' },
+    {
+      nome: 'Elenco dei ritiri',
+      testo: 'Data, produttore, destinatario, CER, quantità e stato di ogni ritiro.',
+    },
+    {
+      nome: 'Stato',
+      testo:
+        '**Da generare**, **FIR in bozza**, **FIR emesso**, **In trasporto**, **Consegnato**, **Non eseguito** o **Annullato**.',
+    },
+    { nome: 'Distinta', testo: 'Scarica il PDF dei ritiri di un giorno.' },
+  ],
+  comeSiFa: [
+    {
+      titolo: 'Per programmare un ritiro',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      passi: [
+        'Premi **Nuovo ritiro**.',
+        'Scegli data, produttore, trasportatore e destinatario.',
+        'Scegli il **Codice CER** e scrivi descrizione e **Quantità presunta**.',
+        'Segna **Ripeti il ritiro** se serve più volte, poi indica intervallo e data finale.',
+        'Premi **Crea il ritiro** o il pulsante con il numero di ritiri.',
+      ],
+    },
+    {
+      titolo: 'Per generare le bozze dei FIR',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      passi: [
+        'Segna i ritiri **Da generare**.',
+        'Premi **Genera FIR**.',
+        'Controlla l’esito riga per riga.',
+      ],
+      risultato: 'Vengono create solo le bozze, senza emissione. Al massimo 100 ritiri alla volta.',
+    },
+    {
+      titolo: 'Per emettere le bozze',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      passi: [
+        'Segna i ritiri con **FIR in bozza**.',
+        'Premi **Emetti FIR**: l’emissione parte subito.',
+        'Aspetta l’esito di ogni riga, oppure premi **Interrompi**.',
+        'Premi **Chiudi**.',
+      ],
+    },
+    {
+      titolo: 'Per stampare i FIR o la distinta',
+      passi: [
+        'Segna i ritiri che hanno un FIR e premi **Stampa FIR**.',
+        'Per il foglio di viaggio, premi **Distinta**.',
+        'Scegli il **Giorno** e premi **Scarica la distinta**.',
+      ],
+    },
+    {
+      titolo: 'Per chiudere o spostare un ritiro',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      passi: [
+        'Apri il menu con i tre puntini sulla riga del ritiro.',
+        'Scegli **Non eseguito** o **Annulla il ritiro** e scrivi il motivo.',
+        'Per un ritiro non eseguito, scegli **Riprogramma** e indica la nuova data.',
+      ],
+    },
+  ],
+  attenzione: [
+    'Con un FIR attivo il ritiro non si modifica. Per annullarlo, annulla prima il FIR.',
+    'Se la firma non riesce, l’emissione si ferma e i FIR restanti restano in bozza.',
+  ],
+  tour: [
+    {
+      ancora: 'ritiri.filtri',
+      titolo: 'Cerca',
+      testo: 'Restringi l’elenco per periodo e stato.',
+      lato: 'bottom',
+    },
+    {
+      ancora: 'ritiri.nuovo',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      titolo: 'Nuovo ritiro',
+      testo: 'Programma un ritiro, anche ripetuto.',
+      lato: 'bottom',
+    },
+    {
+      ancora: 'ritiri.elenco',
+      titolo: 'Elenco',
+      testo: 'Segna i ritiri su cui vuoi lavorare.',
+      lato: 'top',
+    },
+    {
+      ancora: 'ritiri.genera',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      titolo: 'Genera FIR',
+      testo: 'Crea le bozze per i ritiri segnati.',
+      lato: 'bottom',
+    },
+    {
+      ancora: 'ritiri.distinta',
+      titolo: 'Distinta',
+      testo: 'Scarica il foglio di viaggio di un giorno.',
+      lato: 'bottom',
+    },
+  ],
+  collegate: ['/ritiri/giorno', '/autisti'],
+  versione: 1,
+}

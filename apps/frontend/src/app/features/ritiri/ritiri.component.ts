@@ -94,6 +94,7 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
         <h1>Ritiri</h1>
         <div class="comandi">
           <p-button
+            data-guida="ritiri.distinta"
             label="Distinta"
             icon="pi pi-print"
             [outlined]="true"
@@ -147,6 +148,7 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
             "
           ></p-button>
           <p-button
+            data-guida="ritiri.genera"
             *ngIf="puoScrivere()"
             label="Genera FIR"
             icon="pi pi-file"
@@ -162,6 +164,7 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
             "
           ></p-button>
           <p-button
+            data-guida="ritiri.nuovo"
             *ngIf="puoScrivere()"
             label="Nuovo ritiro"
             icon="pi pi-plus"
@@ -172,7 +175,12 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
         </div>
       </header>
 
-      <form class="filtri" (submit)="$event.preventDefault(); cerca()" data-testid="ri-filtri">
+      <form
+        data-guida="ritiri.filtri"
+        class="filtri"
+        (submit)="$event.preventDefault(); cerca()"
+        data-testid="ri-filtri"
+      >
         <div class="field">
           <label for="ri-f-dal">Dal</label>
           <app-campo-data
@@ -282,6 +290,7 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
       <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="ri-errore">{{ e }}</p>
 
       <p-table
+        data-guida="ritiri.elenco"
         [value]="righe()"
         [lazy]="true"
         [lazyLoadOnInit]="false"
