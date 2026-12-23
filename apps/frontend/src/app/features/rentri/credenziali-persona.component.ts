@@ -39,6 +39,7 @@ const CODICE = /^[A-Za-z0-9]{9}$/
           </p>
         </div>
         <p-button
+          data-guida="rentri-credenziali.collega"
           *ngIf="puoOperare()"
           label="Collega credenziale"
           icon="pi pi-plus"
@@ -58,7 +59,12 @@ const CODICE = /^[A-Za-z0-9]{9}$/
         {{ e }}
       </p>
 
-      <p-table [value]="righe()" styleClass="p-datatable-sm" data-testid="cp-tabella">
+      <p-table
+        data-guida="rentri-credenziali.tabella"
+        [value]="righe()"
+        styleClass="p-datatable-sm"
+        data-testid="cp-tabella"
+      >
         <ng-template pTemplate="header">
           <tr>
             <th scope="col">Persona</th>

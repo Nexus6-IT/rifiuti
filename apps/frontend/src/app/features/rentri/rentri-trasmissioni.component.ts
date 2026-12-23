@@ -84,6 +84,7 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
 
       <ng-container *ngIf="isAutorizzato()">
         <p-message
+          data-guida="rentri-trasmissioni.nota"
           severity="info"
           styleClass="w-full mb-4"
           data-testid="trasmissioni-nota"
@@ -111,6 +112,7 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
 
         <!-- Da trasmettere -->
         <section
+          data-guida="rentri-trasmissioni.da-fare"
           *ngIf="!errore() && !caricamento()"
           class="surface-card mb-4"
           data-testid="trasmissioni-da-trasmettere"
@@ -156,6 +158,7 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
 
         <!-- Registro -->
         <section
+          data-guida="rentri-trasmissioni.registro"
           *ngIf="!errore() && !caricamento()"
           class="surface-card"
           data-testid="trasmissioni-registro"

@@ -101,7 +101,12 @@ function dataOra(iso: string | null): string {
         <p class="cont__errore" role="alert" data-testid="cont-errore">{{ errore() }}</p>
       }
 
-      <section class="surface-card" aria-labelledby="cont-stato" data-testid="cont-stato">
+      <section
+        data-guida="rentri-continuita.stato"
+        class="surface-card"
+        aria-labelledby="cont-stato"
+        data-testid="cont-stato"
+      >
         <h2 id="cont-stato">Stato dell’ente</h2>
         @if (inCont()) {
           <p role="status" aria-live="polite" data-testid="cont-attiva">
@@ -219,7 +224,12 @@ function dataOra(iso: string | null): string {
         }
       </section>
 
-      <section class="surface-card" aria-labelledby="cont-storico" data-testid="cont-storico">
+      <section
+        data-guida="rentri-continuita.storico"
+        class="surface-card"
+        aria-labelledby="cont-storico"
+        data-testid="cont-storico"
+      >
         <h2 id="cont-storico">Storico delle transizioni</h2>
         @if (storico().length === 0) {
           <p data-testid="cont-storico-vuoto">Nessuna transizione registrata.</p>
@@ -241,7 +251,12 @@ function dataOra(iso: string | null): string {
         }
       </section>
 
-      <section class="surface-card" aria-labelledby="cont-periodi" data-testid="cont-periodi">
+      <section
+        data-guida="rentri-continuita.periodi"
+        class="surface-card"
+        aria-labelledby="cont-periodi"
+        data-testid="cont-periodi"
+      >
         <h2 id="cont-periodi">Periodi di continuità</h2>
         @if (periodi().length === 0) {
           <p data-testid="cont-nessun-periodo">Nessun periodo di continuità registrato.</p>
@@ -269,6 +284,7 @@ function dataOra(iso: string | null): string {
       </section>
 
       <app-riallineamento
+        data-guida="rentri-continuita.riallineamento"
         [periodoId]="periodoScelto()"
         [firEvidenziato]="fir()"
         [portaInVista]="ancora() === 'riallineamento'"

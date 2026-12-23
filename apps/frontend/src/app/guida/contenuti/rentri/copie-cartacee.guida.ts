@@ -1,0 +1,89 @@
+import { GuidaPagina } from '../../modello'
+
+export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
+  rotta: '/rentri/copie-cartacee',
+  titolo: 'Copie cartacee dei FIR',
+  vociDiMenu: ['Copie cartacee FIR'],
+  modulo: 'rentri',
+  ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+  aCosaServe:
+    'Qui carichi la scansione di un formulario su carta e gestisci le copie che l’ente ti rende disponibili.',
+  cosaVedi: [
+    { nome: 'Copie cartacee', testo: 'Il modulo di caricamento e l’elenco delle copie.' },
+    {
+      nome: 'Da gestire',
+      testo: 'Copie da confermare e copie di formulari che WasteFlow non conosce.',
+    },
+    {
+      nome: 'Scansioni salvate in continuità',
+      testo: 'Compare se hai scansioni salvate mentre l’ente non era disponibile.',
+    },
+  ],
+  comeSiFa: [
+    {
+      titolo: 'Per caricare una copia cartacea',
+      passi: [
+        'Carica il file in **Scansione del formulario**: PDF, JPG o PNG, massimo 5 MB.',
+        'Scrivi **Numero del FIR**, **Data di emissione** e i dati del **Produttore**.',
+        'Scrivi codice fiscale e denominazione dei **Trasportatori a cui rendere disponibile la copia**.',
+        'Premi **Carica la copia**.',
+      ],
+      risultato: 'Con la continuità attiva il pulsante diventa **Salva la scansione**.',
+    },
+    {
+      titolo: 'Per caricare una scansione salvata',
+      passi: ['Aspetta che la continuità sia chiusa.', "Premi **Carica all'ente** sulla riga."],
+    },
+    {
+      titolo: 'Per cercare le copie nuove',
+      passi: ['Premi **Controlla le copie**.'],
+    },
+    {
+      titolo: 'Per gestire una copia ricevuta',
+      passi: [
+        'Premi **Scarica** per vedere il documento.',
+        'Premi **Conferma** per la presa visione.',
+        'Per tornare indietro premi **Annulla la conferma**.',
+      ],
+    },
+  ],
+  attenzione: [
+    'La carica il trasportatore.',
+    'Le scansioni salvate in continuità non partono da sole: caricale con il pulsante.',
+    'Con la continuità attiva non puoi controllare, confermare o caricare copie presso l’ente.',
+    '**Elimina** cancella il file salvato: dovrai caricarlo di nuovo.',
+    "Il collegamento con RENTRI può essere sull'ambiente di prova dell'ente.",
+  ],
+  tour: [
+    {
+      titolo: 'Copie cartacee',
+      testo: 'Qui gestisci le copie dei formulari compilati su carta.',
+    },
+    {
+      ancora: 'rentri-copie.schede',
+      titolo: 'Due sezioni',
+      testo: 'Scegli tra caricamento ed elenco delle copie da gestire.',
+      lato: 'bottom',
+    },
+    {
+      ancora: 'rentri-copie.modulo',
+      titolo: 'Caricamento',
+      testo: 'Compila i dati e allega la scansione.',
+      lato: 'bottom',
+    },
+    {
+      ancora: 'rentri-copie.controlla',
+      titolo: 'Controlla le copie',
+      testo: 'Chiede all’ente le copie nuove.',
+      lato: 'left',
+    },
+    {
+      ancora: 'rentri-copie.elenco',
+      titolo: 'Elenco',
+      testo: 'Qui scarichi e confermi le copie.',
+      lato: 'top',
+    },
+  ],
+  collegate: ['/rentri/continuita'],
+  versione: 1,
+}

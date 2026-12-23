@@ -79,6 +79,7 @@ const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN']
                vuoto — deve restare visibile anche quando i blocchi già esistono,
                perché prima o poi ne servirà uno nuovo (nuovo mezzo, nuova sede). -->
           <p-message
+            data-guida="rentri-blocchi.portale"
             severity="info"
             styleClass="w-full mb-4"
             data-testid="rentri-blocchi-nota-portale"
@@ -107,7 +108,12 @@ const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN']
           </section>
 
           <!-- Scorta in evidenza: è il dato che serve ogni giorno. -->
-          <section *ngIf="!errore()" class="surface-card mb-4" data-testid="rentri-blocchi-scorta">
+          <section
+            data-guida="rentri-blocchi.scorta"
+            *ngIf="!errore()"
+            class="surface-card mb-4"
+            data-testid="rentri-blocchi-scorta"
+          >
             <h2 class="rentri-section-title mb-3">Scorta di numeri pronti all'uso</h2>
             <div class="rentri-scorta-totale" data-testid="rentri-blocchi-scorta-totale">
               <span class="rentri-scorta-totale__numero">{{
@@ -149,6 +155,7 @@ const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN']
 
           <!-- Blocchi attivi -->
           <section
+            data-guida="rentri-blocchi.attivi"
             *ngIf="!errore() && bloccheAttivi().length > 0"
             class="surface-card mb-4"
             aria-label="Blocchi RENTRI attivi"

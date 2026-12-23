@@ -86,6 +86,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
       </section>
 
       <nav
+        data-guida="rentri-copie.schede"
         *ngIf="isAutorizzato()"
         class="cc-schede"
         role="tablist"
@@ -117,7 +118,11 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
       <app-rentri-copie-da-gestire *ngIf="isAutorizzato() && scheda() === 'da-gestire'" />
 
       <ng-container *ngIf="isAutorizzato() && scheda() === 'cartacee'">
-        <section class="surface-card mb-4" data-testid="copie-cartacee-carica">
+        <section
+          data-guida="rentri-copie.modulo"
+          class="surface-card mb-4"
+          data-testid="copie-cartacee-carica"
+        >
           <h2 class="cc-titolo" data-testid="copie-cartacee-titolo-modulo">
             {{ continuitaAttiva() ? 'Salva la scansione' : 'Carica la copia cartacea' }}
           </h2>
@@ -350,10 +355,15 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
           </section>
         }
 
-        <section class="surface-card" data-testid="copie-cartacee-elenco">
+        <section
+          data-guida="rentri-copie.elenco"
+          class="surface-card"
+          data-testid="copie-cartacee-elenco"
+        >
           <div class="cc-intestazione">
             <h2 class="cc-titolo">Copie caricate e ricevute</h2>
             <p-button
+              data-guida="rentri-copie.controlla"
               label="Controlla le copie"
               icon="pi pi-refresh"
               [outlined]="true"

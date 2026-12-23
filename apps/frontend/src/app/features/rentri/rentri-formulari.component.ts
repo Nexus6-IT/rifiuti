@@ -115,6 +115,7 @@ type StatoRiga = 'GIA_NEL_GESTIONALE' | 'DA_AGGANCIARE' | 'IN_CORSO'
               </small>
             </div>
             <p-button
+              data-guida="rentri-formulari.cerca"
               label="Cerca formulari"
               icon="pi pi-search"
               [loading]="loading()"
@@ -158,6 +159,7 @@ type StatoRiga = 'GIA_NEL_GESTIONALE' | 'DA_AGGANCIARE' | 'IN_CORSO'
         </section>
 
         <section
+          data-guida="rentri-formulari.risultati"
           *ngIf="!loading() && !errore() && risultati().length > 0"
           class="surface-card"
           aria-label="Risultati ricerca formulari RENTRI"

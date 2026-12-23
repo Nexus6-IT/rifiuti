@@ -82,6 +82,7 @@ const ETICHETTA_MOTIVO_ATTENZIONE: Record<string, string> = {
         <ng-container *ngIf="!loading() && diagnostica() as d">
           <div class="rentri-diagnostica-toolbar">
             <p-button
+              data-guida="rentri-diagnostica.aggiorna"
               label="Aggiorna"
               icon="pi pi-refresh"
               [loading]="aggiornando()"
@@ -90,7 +91,11 @@ const ETICHETTA_MOTIVO_ATTENZIONE: Record<string, string> = {
             ></p-button>
           </div>
 
-          <section class="surface-card" data-testid="rentri-diagnostica-certificato-scadenza">
+          <section
+            data-guida="rentri-diagnostica.certificato"
+            class="surface-card"
+            data-testid="rentri-diagnostica-certificato-scadenza"
+          >
             <h2 class="rentri-section-title">Certificato</h2>
             <p data-testid="rentri-diagnostica-origine-credenziale">
               Credenziale di firma: {{ etichettaOrigine(d.certificato.origineCredenziale) }}
@@ -145,7 +150,11 @@ const ETICHETTA_MOTIVO_ATTENZIONE: Record<string, string> = {
             </table>
           </section>
 
-          <section class="surface-card mt-4" data-testid="rentri-diagnostica-formulari-attenzione">
+          <section
+            data-guida="rentri-diagnostica.attenzione"
+            class="surface-card mt-4"
+            data-testid="rentri-diagnostica-formulari-attenzione"
+          >
             <h2 class="rentri-section-title">Formulari che richiedono attenzione</h2>
             <p
               *ngIf="d.formulariAttenzione.length === 0"
