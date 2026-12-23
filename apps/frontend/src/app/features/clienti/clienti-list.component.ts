@@ -44,7 +44,7 @@ import {
     <section class="pagina">
       <h1>Clienti</h1>
       <div class="barra-filtri">
-        <span class="barra-filtri__ricerca">
+        <span class="barra-filtri__ricerca" data-guida="clienti.cerca">
           <i class="pi pi-search" aria-hidden="true"></i>
           <input
             pInputText
@@ -56,7 +56,7 @@ import {
           />
         </span>
         <div class="barra-filtri__destra">
-          <div class="sec">
+          <div class="sec" data-guida="clienti.collegamenti">
             <p-button
               label="Agenti"
               icon="pi pi-briefcase"
@@ -84,6 +84,7 @@ import {
             label="Nuovo cliente"
             icon="pi pi-plus"
             class="nuovo"
+            data-guida="clienti.nuovo"
             ariaLabel="Nuovo cliente"
             styleClass="wf-primario"
             (onClick)="apriNuovo()"
@@ -94,6 +95,7 @@ import {
       <p *ngIf="erroreElenco() as e" role="alert" class="field-error">{{ e }}</p>
       <p-table
         [value]="righe()"
+        data-guida="clienti.elenco"
         [lazy]="true"
         [lazyLoadOnInit]="false"
         [paginator]="true"

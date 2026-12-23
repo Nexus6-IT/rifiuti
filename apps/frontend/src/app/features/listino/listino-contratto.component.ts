@@ -83,7 +83,12 @@ import { RigheTavolaComponent } from './righe-tavola.component'
         />
       </p>
 
-      <header *ngIf="contesto() as c" class="intestazione" data-testid="listino-intestazione">
+      <header
+        *ngIf="contesto() as c"
+        class="intestazione"
+        data-guida="listino.intestazione"
+        data-testid="listino-intestazione"
+      >
         <h1>
           Listino del contratto <span class="numero">{{ c.contratto.numero }}</span>
         </h1>
@@ -120,7 +125,7 @@ import { RigheTavolaComponent } from './righe-tavola.component'
       </header>
 
       <div class="colonne" *ngIf="contesto()">
-        <aside aria-label="Elenchi degli addebiti">
+        <aside aria-label="Elenchi degli addebiti" data-guida="listino.elenchi">
           <app-elenchi-pannello
             [elenchi]="elenchiVisibili()"
             [scelto]="elencoMostrato()"
@@ -133,13 +138,17 @@ import { RigheTavolaComponent } from './righe-tavola.component'
             (elimina)="eliminaElenco($event)"
           />
         </aside>
-        <div class="righe">
+        <div class="righe" data-guida="listino.righe">
           <p *ngIf="!elencoMostrato()" data-testid="listino-scegli-un-elenco">
             Scegli un elenco per vedere le righe.
           </p>
           <ng-container *ngIf="elencoMostrato() as el">
             <h2>Elenco {{ el.codice }} - {{ el.descrizione }}</h2>
-            <div class="azioni-elenco" *ngIf="!soloLettura() && el.modificabile">
+            <div
+              class="azioni-elenco"
+              *ngIf="!soloLettura() && el.modificabile"
+              data-guida="listino.azioni"
+            >
               <p-button
                 label="Nuova riga"
                 icon="pi pi-plus"

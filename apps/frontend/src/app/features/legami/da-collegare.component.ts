@@ -118,6 +118,7 @@ interface OpzioneId {
           <p-button
             *ngIf="permessi().aggiornaPrezzi"
             label="Aggiorna prezzi"
+            data-guida="collegare.prezzi"
             icon="pi pi-refresh"
             [outlined]="true"
             (onClick)="apriAggiornaPrezzi()"
@@ -126,7 +127,7 @@ interface OpzioneId {
         </div>
       </header>
 
-      <div class="filters" role="search" aria-label="Filtri">
+      <div class="filters" role="search" aria-label="Filtri" data-guida="collegare.filtri">
         <div class="filters__field">
           <label class="filters__label" for="dc-dal">Dal</label>
           <app-campo-data
@@ -206,7 +207,7 @@ interface OpzioneId {
             data-testid="filtro-motivo"
           />
         </div>
-        <div class="filters__field filters__field--stretto">
+        <div class="filters__field filters__field--stretto" data-guida="collegare.esclusi">
           <label class="filters__label" for="dc-esclusi">Esclusi</label>
           <input
             id="dc-esclusi"
@@ -326,7 +327,7 @@ interface OpzioneId {
         </div>
       </section>
 
-      <div class="table-card">
+      <div class="table-card" data-guida="collegare.elenco">
         <p-table
           *ngIf="righe().length > 0 || caricamento(); else senzaRighe"
           [value]="righe()"

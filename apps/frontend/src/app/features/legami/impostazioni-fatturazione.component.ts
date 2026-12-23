@@ -64,7 +64,7 @@ function movimentiToccati(err: unknown): number | null {
         </div>
       </header>
 
-      <p-tabView [scrollable]="true">
+      <p-tabView [scrollable]="true" data-guida="fatturazione-da.schede">
         <p-tabPanel header="Fatturazione da">
           <p class="page-subtitle">
             Solo i movimenti con data uguale o successiva a quella indicata entrano nella
@@ -104,7 +104,7 @@ function movimentiToccati(err: unknown): number | null {
             >
               Fatturazione spenta
             </p>
-            <div class="riga-data">
+            <div class="riga-data" data-guida="fatturazione-da.data">
               <label for="fatt-da">Fatturazione da</label>
               <p-calendar
                 inputId="fatt-da"
@@ -143,7 +143,7 @@ function movimentiToccati(err: unknown): number | null {
                   : 'Solo gli amministratori possono modificare questa impostazione.'
               }}
             </p>
-            <div class="riga-definitive">
+            <div class="riga-definitive" data-guida="fatturazione-da.definitive">
               <p-inputSwitch
                 inputId="fatt-definitive-input"
                 [(ngModel)]="definitiveUi"

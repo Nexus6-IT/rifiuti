@@ -35,7 +35,7 @@ import { chiediConferma, eseguiERicarica, permessoScrittura } from './tabelle/ta
     <section class="pagina">
       <h1>Agenti</h1>
       <div class="barra-filtri">
-        <span class="barra-filtri__ricerca">
+        <span class="barra-filtri__ricerca" data-guida="agenti.cerca">
           <i class="pi pi-search" aria-hidden="true"></i>
           <input
             pInputText
@@ -50,6 +50,7 @@ import { chiediConferma, eseguiERicarica, permessoScrittura } from './tabelle/ta
           <p-button
             *ngIf="puoScrivere()"
             label="Nuovo agente"
+            data-guida="agenti.nuovo"
             icon="pi pi-plus"
             styleClass="wf-primario"
             (onClick)="apri(null)"
@@ -60,6 +61,7 @@ import { chiediConferma, eseguiERicarica, permessoScrittura } from './tabelle/ta
       <p *ngIf="erroreElenco() as e" role="alert" class="field-error">{{ e }}</p>
       <p-table
         [value]="righe()"
+        data-guida="agenti.elenco"
         [lazy]="true"
         [lazyLoadOnInit]="false"
         [paginator]="true"

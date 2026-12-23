@@ -44,6 +44,7 @@ const SCHEDE = [
       <h1>Tabelle di fatturazione</h1>
       <p-tabView
         [scrollable]="true"
+        data-guida="tabelle.schede"
         [activeIndex]="indiceAttivo()"
         (onChange)="scegli($event.index)"
       >

@@ -33,7 +33,7 @@ import {
   ],
   providers: [ConfirmationService],
   template: `
-    <div class="barra">
+    <div class="barra" data-guida="tabelle.nuova">
       <p-button
         *ngIf="puoScrivere()"
         label="Nuova condizione"
@@ -46,6 +46,7 @@ import {
     <p *ngIf="erroreElenco() as e" role="alert" class="field-error">{{ e }}</p>
     <p-table
       [value]="righe()"
+      data-guida="tabelle.elenco"
       [styleClass]="'p-datatable-sm lista-telefono' + (righe().length === 0 ? ' senza-righe' : '')"
     >
       <ng-template pTemplate="header">
