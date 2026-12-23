@@ -78,6 +78,10 @@
   background: var(--surface-card);
   color: var(--text-primary);
 }
+/* Spazio per l'anello di focus della ricerca: il contenuto scorre e altrimenti lo taglia in alto. */
+.guida-drawer .guida {
+  padding-top: var(--spacing-xs);
+}
 .guida-drawer .guida-titolo-pannello {
   font-weight: var(--font-weight-semibold);
 }
