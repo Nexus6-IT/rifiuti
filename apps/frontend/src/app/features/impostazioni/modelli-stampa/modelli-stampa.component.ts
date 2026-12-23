@@ -45,6 +45,7 @@ const RUOLI_MODELLI = ['SUPER_ADMIN', 'ADMIN']
             icon="pi pi-plus"
             styleClass="wf-primario"
             (onClick)="apri(null)"
+            data-guida="stampa.nuovo"
             data-testid="modello-nuovo"
           />
         </div>
@@ -61,7 +62,7 @@ const RUOLI_MODELLI = ['SUPER_ADMIN', 'ADMIN']
         >
           {{ e }}
         </p>
-        <div class="table-card">
+        <div class="table-card" data-guida="stampa.elenco">
           <p-table
             [value]="righe()"
             [styleClass]="

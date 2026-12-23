@@ -186,7 +186,11 @@ const PIANI: PianoInfo[] = [
         }
 
         <!-- ===== Scheda piano corrente ===== -->
-        <section class="current-plan-card mb-5" aria-label="Piano corrente">
+        <section
+          class="current-plan-card mb-5"
+          aria-label="Piano corrente"
+          data-guida="abbonamento.attuale"
+        >
           <div class="current-plan-card__header">
             <div>
               <h2 class="current-plan-card__title">Piano attivo</h2>
@@ -259,7 +263,7 @@ const PIANI: PianoInfo[] = [
         </section>
 
         <!-- ===== Confronto piani ===== -->
-        <section aria-label="Piani disponibili">
+        <section aria-label="Piani disponibili" data-guida="abbonamento.piani">
           <h2 class="section-title mb-4">Scegli il piano</h2>
 
           <!-- Prova guidata su richiesta (nessun piano gratuito self-service) -->

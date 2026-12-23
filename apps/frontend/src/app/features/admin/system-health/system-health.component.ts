@@ -90,7 +90,11 @@ interface Sezione {
 
         <ng-container *ngIf="stato() as s">
           <div class="sh-toolbar">
-            <span class="sh-generato" data-testid="system-health-generato">
+            <span
+              class="sh-generato"
+              data-guida="stato.rilevato"
+              data-testid="system-health-generato"
+            >
               Rilevato il {{ s.generatedAt | date: 'dd/MM/yyyy HH:mm:ss' }} —
               <ng-container *ngIf="s.cached; else fresco">
                 dalla cache ({{ s.cacheAgeSeconds }} s fa)
@@ -102,6 +106,7 @@ interface Sezione {
               icon="pi pi-refresh"
               [loading]="caricamento()"
               (onClick)="carica()"
+              data-guida="stato.aggiorna"
               data-testid="system-health-aggiorna-btn"
             ></p-button>
           </div>
@@ -109,6 +114,7 @@ interface Sezione {
           <section
             *ngFor="let sezione of sezioni()"
             class="surface-card mt-4"
+            data-guida="stato.sezioni"
             [attr.data-testid]="'system-health-sezione-' + sezione.titolo"
           >
             <h2 class="sh-section-title">{{ sezione.titolo }}</h2>
@@ -150,7 +156,11 @@ interface Sezione {
             </ul>
           </section>
 
-          <section class="surface-card mt-4" data-testid="system-health-storico">
+          <section
+            class="surface-card mt-4"
+            data-guida="stato.storico"
+            data-testid="system-health-storico"
+          >
             <h2 class="sh-section-title">Rilanci manuali recenti</h2>
             <p *ngIf="storico().length === 0" data-testid="system-health-storico-vuoto">
               Nessun rilancio manuale registrato.
