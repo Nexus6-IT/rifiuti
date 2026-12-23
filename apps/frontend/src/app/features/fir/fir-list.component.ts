@@ -110,6 +110,7 @@ interface OpzioneSede {
         </div>
         <div class="page-actions">
           <p-splitButton
+            data-guida="fir.esporta"
             label="Esporta"
             icon="pi pi-download"
             [model]="exportMenuItems"
@@ -118,6 +119,7 @@ interface OpzioneSede {
           />
           @if (puoCreareFir()) {
             <p-button
+              data-guida="fir.nuovo"
               label="Nuovo FIR"
               icon="pi pi-plus"
               styleClass="wf-primario"
@@ -128,7 +130,7 @@ interface OpzioneSede {
       </header>
 
       <!-- Barra filtri / ricerca -->
-      <section class="filters" aria-label="Filtri di ricerca FIR">
+      <section class="filters" data-guida="fir.filtri" aria-label="Filtri di ricerca FIR">
         <div class="filters__field">
           <label for="fir-search" class="filters__label">Cerca</label>
           <span class="p-input-icon-left filters__search">
@@ -183,7 +185,7 @@ interface OpzioneSede {
         />
       }
 
-      <div *ngIf="!error" class="surface-card table-card">
+      <div *ngIf="!error" class="surface-card table-card" data-guida="fir.tabella">
         <div class="table-responsive">
           <p-table
             [value]="firList"
