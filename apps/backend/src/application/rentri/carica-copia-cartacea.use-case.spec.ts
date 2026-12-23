@@ -48,6 +48,8 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       moduli?: string[]
       /** FIR di continuita': il numero vidimato non e' in rentriNumeroFir, si trova solo per id. */
       soloPerId?: boolean
+      /** FIR che hanno consumato il numero vidimato (`rentri_numeri_vidimati`). */
+      vidimato?: string[]
       sede?: { numIscrSito: string } | null
       avvio?: any
       esito?: any
@@ -82,6 +84,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     }
     const moduli = { moduliAttivi: jest.fn().mockResolvedValue(opzioni.moduli ?? ['rentri']) }
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue((opzioni.vidimato ?? []).map(firId => ({ firId }))),
       tenant: {
         findUnique: jest.fn().mockResolvedValue({ codiceFiscale: null, partitaIva: PIVA_TENANT }),
       },
@@ -527,6 +530,46 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(firRepo.findById).toHaveBeenCalledWith(f.id)
       expect(esito.copia.firId).toBe(f.id)
       expect(cartacee.righe[0].firId).toBe(f.id)
+    })
+
+    it('caricamento manuale di un FIR di continuita: si aggancia dal numero vidimato consumato', async () => {
+      const f = fir()
+      const { uc, cartacee } = costruisci(f, { soloPerId: true, vidimato: [f.id] })
+      const esito = await uc.execute(comando())
+      expect(esito.copia.firId).toBe(f.id)
+      expect(cartacee.righe[0].firId).toBe(f.id)
+    })
+
+    it('caricamento manuale: i controlli locali valgono anche per il FIR trovato dal numero vidimato', async () => {
+      const f = fir({ trasportatorePiva: '99999999990' })
+      const { uc, client } = costruisci(f, { soloPerId: true, vidimato: [f.id] })
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_SOLO_TRASPORTATORE' },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('numero vidimato consumato da piu FIR (anomalo): nessun aggancio, la copia si carica scollegata', async () => {
+      const f = fir()
+      const { uc } = costruisci(f, { soloPerId: true, vidimato: [f.id, 'altro'] })
+      expect((await uc.execute(comando())).copia.firId).toBeNull()
+    })
+
+    it('stessa scansione gia registrata senza FIR: si ricollega, nessuna chiamata all ente', async () => {
+      const f = fir()
+      const { uc, client, cartacee, firRepo } = costruisci(f, { soloPerId: true })
+      const prima = await uc.execute(comando())
+      expect(prima.copia.firId).toBeNull()
+      firRepo.findByRentriNumeroFir.mockResolvedValue(f)
+      const dopo = await uc.execute(comando())
+      expect(dopo).toMatchObject({ giaPresente: true, copia: { id: prima.copia.id, firId: f.id } })
+      expect(cartacee.righe).toHaveLength(1)
+      expect(cartacee.righe[0]).toMatchObject({
+        firId: f.id,
+        stato: 'CARICATA',
+        nomeFile: 'scansione.pdf',
+      })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
     })
 
     it('con firId valgono i controlli locali: azienda non trasportatrice, nessuna chiamata all ente', async () => {

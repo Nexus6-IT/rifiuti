@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { Injectable } from '@nestjs/common'
 import { ModuleRef } from '@nestjs/core'
 import { TenantContext } from '../../../../core/context/tenant-context'
@@ -75,6 +76,15 @@ export class CaricaCopiaDifferitaUseCase {
       throw DomainException.businessRuleViolation(
         'COPIA_DIFFERITA_FIR_ANNULLATO',
         'Il FIR è stato annullato: la scansione salvata è stata scartata.'
+      )
+    }
+
+    // Copia gia' caricata a mano con un altro file: un secondo invio la duplicherebbe per il produttore.
+    const impronta = createHash('sha256').update(riga.file).digest('hex')
+    if (await this.repository.altraCopiaRegistrata(tenantId, riga.firId, impronta)) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA',
+        'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata dalla pagina «Copie cartacee».'
       )
     }
 

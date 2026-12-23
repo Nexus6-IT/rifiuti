@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
-import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
+import { eEsitoIncerto, type MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
 import { identificativiTenant, soggettoCoincide } from '../../soggetto-tenant-rentri'
 import {
   DURATA_CLAIM_MS,
@@ -124,6 +124,21 @@ export class CopieDifferiteRepository {
            AND f."continuita_periodo_id" = ${periodoId}::uuid
            AND upper(regexp_replace(v."numero_fir", '[[:space:]/_-]', '', 'g')) = ${numeroCompatto}`
       return righe.length === 1 ? righe[0].firId : null
+    })
+  }
+
+  /**
+   * Presso l'ente c'e' gia' una copia del FIR caricata da noi con un file DIVERSO (impronta diversa o non nota): un
+   * altro invio la duplicherebbe. I tentativi dall'esito incerto non contano: li risolve il caso d'uso del caricamento.
+   */
+  async altraCopiaRegistrata(tenantId: string, firId: string, sha256: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const copie = await this.prisma.firCopiaCartaceaRentri.findMany({
+        where: { tenantId, firId, verso: 'CARICATA' },
+        select: { identificativoEnte: true, sha256: true },
+      })
+      const certe = copie.filter(c => !eEsitoIncerto(c))
+      return certe.length > 0 && !certe.some(c => c.sha256 === sha256)
     })
   }
 

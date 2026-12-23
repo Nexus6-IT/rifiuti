@@ -23,7 +23,7 @@ process.env.DATABASE_URL_SISTEMA = urlComeRuolo(
   urlProprietario
 )
 
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import { FIR } from '../../../../domain/fir/aggregates/fir.aggregate'
@@ -36,6 +36,7 @@ import {
 import { eDatabaseDiTestLocale } from '../../../../test-support/database-di-test'
 import { partitaIvaUnica } from '../../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../../test-support/cancella-azienda-di-prova'
+import { trovaFirIdPerNumeroVidimato } from '../../scorta/numero-vidimato-per-emissione'
 import { ContinuitaAttivaService } from '../continuita-attiva.service'
 import { PeriodiContinuitaRepository } from '../periodi-continuita.repository'
 import { EsecuzioneRiallineamentoRepository } from '../riallineamento/esecuzione-riallineamento.repository'
@@ -51,6 +52,7 @@ import { SalvaCopiaDifferitaUseCase } from './salva-copia-differita.use-case'
 
 const REG = '11111111-1111-4111-8111-111111111111'
 const PDF = Buffer.from('%PDF-1.4\n%sintetico\n', 'latin1')
+const SHA_PDF = createHash('sha256').update(PDF).digest('hex')
 const logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 
 describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wasteflow_app', () => {
@@ -453,6 +455,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
+          sha256: SHA_PDF,
         },
         select: { id: true },
       })
@@ -568,6 +571,54 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(await repo.trovaFirPerNumero(b.tenantId, b.periodoId, 'XYZW123456BC')).toBeNull()
     })
 
+    it('trovaFirIdPerNumeroVidimato: anche a periodo chiuso, senza separatori, solo della propria azienda (RLS)', async () => {
+      const az = await azienda('Manuale SRL')
+      const b = await azienda('Manuale B SRL')
+      const fir = await creaFir(az, { numero: 'XYZW-123456/BC' })
+      await chiudi(az)
+      const cerca = (contesto: string, tenantId: string, numero = 'XYZW123456BC') =>
+        TenantContext.run(
+          { tenantId: contesto },
+          async () => await trovaFirIdPerNumeroVidimato(app, tenantId, numero)
+        )
+      expect(await cerca(az.tenantId, az.tenantId)).toBe(fir)
+      expect(await cerca(az.tenantId, az.tenantId, 'QQQQ000001BC')).toBeNull()
+      expect(await cerca(b.tenantId, b.tenantId)).toBeNull()
+      expect(await cerca(b.tenantId, az.tenantId)).toBeNull()
+      await consuma(az, await creaFir(az, { numero: null }), 'XYZW 123456 BC')
+      expect(await cerca(az.tenantId, az.tenantId)).toBeNull()
+    })
+
+    it('altraCopiaRegistrata: solo una copia nostra, certa e con impronta diversa', async () => {
+      const az = await azienda('AltraCopia SRL')
+      const fir = await creaFir(az)
+      const [mia, altra] = ['a'.repeat(64), 'b'.repeat(64)]
+      const copia = (identificativoEnte: string, sha256: string | null, extra = {}) =>
+        owner.firCopiaCartaceaRentri.create({
+          data: {
+            tenantId: az.tenantId,
+            firId: fir,
+            numeroFir: 'XYZW123456BC',
+            verso: 'CARICATA',
+            ruolo: 'TRASPORTATORE',
+            stato: 'CARICATA',
+            identificativoEnte,
+            sha256,
+            ...extra,
+          },
+        })
+      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(false)
+      await copia(`incerta:${randomUUID().slice(0, 20)}`, altra)
+      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(false)
+      await copia(`diversa-${randomUUID()}`, altra)
+      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(true)
+      const b = await azienda('AltraCopia B SRL')
+      expect(await repo.altraCopiaRegistrata(b.tenantId, fir, mia)).toBe(false)
+      // Lo stesso file e' gia' registrato: si prosegue, il caso d'uso risponde «gia' presente» senza chiamare l'ente.
+      await copia(`stessa-${randomUUID()}`, mia)
+      expect(await repo.altraCopiaRegistrata(az.tenantId, fir, mia)).toBe(false)
+    })
+
     it('salva: FIR senza numero vidimato = non idoneo (fail closed), anche con firId esplicito', async () => {
       const az = await azienda('SenzaNumero SRL')
       const fir = await creaFir(az, { numero: null })
@@ -606,6 +657,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
+          sha256: SHA_PDF,
         },
         select: { id: true },
       })
@@ -649,6 +701,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
+          sha256: SHA_PDF,
         },
         select: { id: true },
       })
@@ -701,6 +754,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
+          sha256: SHA_PDF,
         },
         select: { id: true },
       })
@@ -782,6 +836,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
                   ruolo: 'TRASPORTATORE',
                   stato: 'CARICATA',
                   identificativoEnte: `ente-${randomUUID()}`,
+                  sha256: SHA_PDF,
                 },
                 select: { id: true },
               })
@@ -888,6 +943,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
+          sha256: SHA_PDF,
         },
         select: { id: true },
       })

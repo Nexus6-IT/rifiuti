@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import { CaricaCopiaDifferitaUseCase } from './carica-copia-differita.use-case'
@@ -37,11 +38,13 @@ function crea(
     carica?: jest.Mock
     caricata?: boolean
     reclamo?: boolean
+    altraCopia?: boolean
   } = {}
 ) {
   const repo = {
     reclama: jest.fn().mockResolvedValue(o.reclamo ?? true),
     leggiConFile: jest.fn().mockResolvedValue('riga' in o ? o.riga : riga()),
+    altraCopiaRegistrata: jest.fn().mockResolvedValue(o.altraCopia ?? false),
     firAnnullato: jest.fn().mockResolvedValue(o.annullato ?? false),
     segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? true),
     segnaErrore: jest.fn().mockResolvedValue(true),
@@ -127,6 +130,21 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     expect(repo.segnaErrore).toHaveBeenCalledWith('t1', 'c1', 'ERRORE_IMPREVISTO')
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain('JVBERi0x')
     expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('JVBERi0x')
+  })
+
+  it('il FIR ha gia una copia diversa presso l ente: 409, nessun secondo invio, scansione conservata', async () => {
+    const { uc, repo, carica } = crea({ altraCopia: true })
+    const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
+    expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
+    expect(repo.altraCopiaRegistrata).toHaveBeenCalledWith(
+      't1',
+      'f1',
+      createHash('sha256').update(PDF).digest('hex')
+    )
+    expect(carica).not.toHaveBeenCalled()
+    expect(repo.reclama).not.toHaveBeenCalled()
+    expect(repo.annulla).not.toHaveBeenCalled()
+    expect(repo.segnaErrore).not.toHaveBeenCalled()
   })
 
   it('FIR annullato nel frattempo: la scansione si annulla (file cancellato), 409, nessuna chiamata', async () => {
