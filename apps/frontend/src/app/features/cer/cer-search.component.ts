@@ -40,7 +40,7 @@ import { CER, CERSearchResult } from '../../shared/models/cer.model'
 
         <!-- Barra filtri / ricerca -->
         <section class="surface-card filters" aria-label="Filtri di ricerca codici CER">
-          <div class="filters__field filters__field--grow">
+          <div class="filters__field filters__field--grow" data-guida="cer.cerca">
             <label for="cer-autocomplete" class="filters__label"
               >Cerca per codice o descrizione</label
             >
@@ -68,7 +68,7 @@ import { CER, CERSearchResult } from '../../shared/models/cer.model'
             </p-autoComplete>
           </div>
 
-          <div class="filters__field">
+          <div class="filters__field" data-guida="cer.categoria">
             <label for="cer-category" class="filters__label">Categoria</label>
             <p-dropdown
               inputId="cer-category"
@@ -82,7 +82,7 @@ import { CER, CERSearchResult } from '../../shared/models/cer.model'
             />
           </div>
 
-          <div class="filters__field filters__field--check">
+          <div class="filters__field filters__field--check" data-guida="cer.pericolosi">
             <div class="filters__checkbox">
               <p-checkbox
                 [(ngModel)]="onlyPericolosi"
@@ -110,7 +110,7 @@ import { CER, CERSearchResult } from '../../shared/models/cer.model'
         </div>
 
         <!-- Tabella CER -->
-        <div *ngIf="!error" class="surface-card table-card">
+        <div *ngIf="!error" class="surface-card table-card" data-guida="cer.tabella">
           <p-table
             styleClass="p-datatable-sm lista-telefono"
             [value]="cerList"

@@ -25,6 +25,8 @@ module.exports = function (config) {
   )
   config.set({
     basePath: '',
+    // Sorgenti serviti (non eseguiti): li legge lo spec delle ancore della guida.
+    files: [{ pattern: 'src/app/**/*.ts', included: false, served: true, watched: false }],
     frameworks: ['jasmine', '@angular-devkit/build-angular'],
     plugins: [
       require('karma-jasmine'),

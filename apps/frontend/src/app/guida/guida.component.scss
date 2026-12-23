@@ -1,0 +1,187 @@
+/* Guida utente: pulsante «?», invito, pannello Aiuto e popover dei tour. Solo token del tema. */
+.guida-pulsante {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  min-width: var(--control-md);
+  height: var(--control-md);
+  padding: 0 var(--spacing-sm);
+  border: 1px solid var(--frame-control-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--sidebar-ink);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.guida-pulsante:hover {
+  background: var(--sidebar-hover-bg);
+  color: var(--sidebar-ink-strong);
+}
+.guida-nuovo {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brand-primary-light);
+  box-shadow: 0 0 0 2px var(--frame);
+}
+
+.guida-invito {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm) var(--spacing-md);
+  margin: var(--spacing-md) 0 0;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid var(--surface-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+.guida-invito-apri,
+.guida-drawer .guida-mostrami,
+.guida-drawer .guida-link {
+  min-height: var(--control-md);
+  padding: var(--spacing-xs) var(--spacing-md);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.guida-invito-chiudi {
+  min-width: var(--control-md);
+  min-height: var(--control-md);
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.p-sidebar-right .p-sidebar.guida-drawer,
+.p-sidebar.guida-drawer {
+  width: min(26rem, 100vw);
+  background: var(--surface-card);
+  color: var(--text-primary);
+}
+.guida-drawer .guida-titolo-pannello {
+  font-weight: var(--font-weight-semibold);
+}
+.guida-drawer .guida h2 {
+  margin: var(--spacing-md) 0 var(--spacing-sm);
+  font-size: var(--font-size-xl);
+}
+.guida-drawer .guida h3 {
+  margin: var(--spacing-lg) 0 var(--spacing-xs);
+  font-size: var(--font-size-base);
+}
+.guida-drawer .guida dt {
+  font-weight: var(--font-weight-semibold);
+}
+.guida-drawer .guida dd {
+  margin: 0 0 var(--spacing-sm);
+  color: var(--text-secondary);
+}
+.guida-drawer .guida ul,
+.guida-drawer .guida ol {
+  padding-left: 1.25rem;
+}
+.guida-drawer .guida li {
+  margin-bottom: var(--spacing-xs);
+}
+.guida-drawer .guida ul.guida-risultati {
+  margin-top: var(--spacing-sm);
+  padding-left: 0;
+  list-style: none;
+}
+.guida-drawer .guida-cerca {
+  width: 100%;
+  min-height: var(--control-lg);
+  padding: 0 var(--spacing-md);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: inherit;
+}
+.guida-drawer .guida-procedura {
+  padding: var(--spacing-sm) 0;
+  border-bottom: 1px solid var(--surface-border);
+}
+.guida-drawer .guida-procedura summary {
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+.guida-drawer .guida-procedura ol {
+  margin-top: var(--spacing-sm);
+}
+.guida-drawer .guida-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.guida-drawer .guida-mostrami {
+  margin-top: var(--spacing-lg);
+  border-color: var(--ink-fill);
+  background: var(--ink-fill);
+  color: var(--on-ink);
+}
+
+.driver-popover {
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+}
+.driver-popover-title,
+.driver-popover-description,
+.driver-popover-progress-text {
+  color: var(--text-primary);
+  font-family: var(--font-family);
+}
+.driver-popover-arrow-side-left.driver-popover-arrow {
+  border-left-color: var(--surface-card);
+}
+.driver-popover-arrow-side-right.driver-popover-arrow {
+  border-right-color: var(--surface-card);
+}
+.driver-popover-arrow-side-top.driver-popover-arrow {
+  border-top-color: var(--surface-card);
+}
+.driver-popover-arrow-side-bottom.driver-popover-arrow {
+  border-bottom-color: var(--surface-card);
+}
+.driver-popover-footer button {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--text-primary);
+  text-shadow: none;
+}
+.driver-popover-footer button.driver-popover-next-btn {
+  border-color: var(--ink-fill);
+  background-color: var(--ink-fill);
+  color: var(--on-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .driver-popover,
+  .driver-popover *,
+  .driver-overlay,
+  .driver-overlay * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
