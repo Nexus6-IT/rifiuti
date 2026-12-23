@@ -116,6 +116,8 @@ export class UserAdminService {
    * Crea un nuovo utente su Keycloak + record locale.
    */
   async createUser(currentUser: CurrentUser, dto: CreateUserDto): Promise<User> {
+    this.assertRuoloAssegnabile(currentUser, dto.role as UserRole)
+
     // 1. Determina e valida il tenant di destinazione.
     const targetTenantId = this.isSuperAdmin(currentUser) ? dto.tenantId : currentUser.tenantId
 
@@ -360,6 +362,7 @@ export class UserAdminService {
    * Aggiorna il ruolo applicativo dell'utente nel DB (con scoping tenant).
    */
   async updateRole(currentUser: CurrentUser, userId: string, role: UserRole): Promise<User> {
+    this.assertRuoloAssegnabile(currentUser, role)
     const user = await this.findScopedUser(currentUser, userId)
 
     return await this.inAziendaDi(
@@ -423,7 +426,18 @@ export class UserAdminService {
       throw new NotFoundException('Utente non trovato')
     }
 
+    if (!this.isSuperAdmin(currentUser) && user.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Solo un super amministratore può modificare questo utente')
+    }
+
     return user
+  }
+
+  /** SUPER_ADMIN vale su tutte le aziende: solo chi lo ha gia' puo' assegnarlo. */
+  private assertRuoloAssegnabile(currentUser: CurrentUser, role: UserRole): void {
+    if (role === UserRole.SUPER_ADMIN && !this.isSuperAdmin(currentUser)) {
+      throw new ForbiddenException('Solo un super amministratore può assegnare questo ruolo')
+    }
   }
 
   /**
