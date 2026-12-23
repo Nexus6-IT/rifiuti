@@ -159,6 +159,8 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
 
   const cfDi: Record<string, string> = { [T_DEST]: CF_DEST, [T_TRASP]: CF_TRASP, [T_PROD]: CF_PROD }
   const prisma: any = {
+    // Nessun numero vidimato consumato in locale: i FIR di questa prova portano il numero dell'ente.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     tenant: {
       findUnique: jest.fn(async ({ where }: any) => ({
         codiceFiscale: null,

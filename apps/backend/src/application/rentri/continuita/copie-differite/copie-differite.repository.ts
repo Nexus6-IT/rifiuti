@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
-import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
+import { eEsitoIncerto, type MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
 import { identificativiTenant, soggettoCoincide } from '../../soggetto-tenant-rentri'
 import {
   DURATA_CLAIM_MS,
@@ -124,6 +124,38 @@ export class CopieDifferiteRepository {
            AND f."continuita_periodo_id" = ${periodoId}::uuid
            AND upper(regexp_replace(v."numero_fir", '[[:space:]/_-]', '', 'g')) = ${numeroCompatto}`
       return righe.length === 1 ? righe[0].firId : null
+    })
+  }
+
+  /**
+   * Gli altri invii all'ente per lo stesso FIR con un file DIVERSO (impronta diversa o non nota): un altro invio li
+   * duplicherebbe. `registrata` = una copia certa, e nessuna con questo stesso file (con lo stesso file il caso d'uso
+   * del caricamento risponde «gia' presente» senza inviare); `incertaDal` = l'ultimo tentativo dall'esito incerto.
+   * Conta anche le copie rimaste senza FIR ma con lo stesso numero (`numeroCompatto`: maiuscolo, senza separatori).
+   */
+  async altriInvii(
+    tenantId: string,
+    firId: string,
+    numeroCompatto: string,
+    sha256: string
+  ): Promise<{ registrata: boolean; incertaDal: Date | null }> {
+    return this.nelTenant(tenantId, async () => {
+      const copie = await this.prisma.firCopiaCartaceaRentri.findMany({
+        where: {
+          tenantId,
+          verso: 'CARICATA',
+          OR: [{ firId }, { firId: null, numeroFir: numeroCompatto }],
+        },
+        select: { identificativoEnte: true, sha256: true, caricataIl: true },
+        orderBy: { caricataIl: { sort: 'desc', nulls: 'last' } },
+      })
+      const certe = copie.filter(c => !eEsitoIncerto(c))
+      const stessoFile = certe.some(c => c.sha256 === sha256)
+      const incerta = copie.find(c => eEsitoIncerto(c) && c.sha256 !== sha256)
+      return {
+        registrata: certe.length > 0 && !stessoFile,
+        incertaDal: stessoFile ? null : (incerta?.caricataIl ?? null),
+      }
     })
   }
 

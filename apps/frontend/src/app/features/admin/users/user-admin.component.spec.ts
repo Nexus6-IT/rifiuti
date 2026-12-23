@@ -26,7 +26,7 @@ function utente(overrides: Partial<AdminUser>): AdminUser {
 describe('UserAdminComponent: stato abilitazione (H5)', () => {
   let fixture: ComponentFixture<UserAdminComponent>
 
-  function monta(utenti: AdminUser[]): HTMLElement {
+  function monta(utenti: AdminUser[], ruolo = 'ADMIN'): HTMLElement {
     const service = jasmine.createSpyObj<UserAdminService>('UserAdminService', [
       'list',
       'listTenants',
@@ -40,7 +40,7 @@ describe('UserAdminComponent: stato abilitazione (H5)', () => {
         { provide: UserAdminService, useValue: service },
         {
           provide: AuthService,
-          useValue: { currentUser: signal({ id: 'a-1', role: 'ADMIN', tenantId: 't-1' }) },
+          useValue: { currentUser: signal({ id: 'a-1', role: ruolo, tenantId: 't-1' }) },
         },
         {
           provide: ToastService,
@@ -75,5 +75,19 @@ describe('UserAdminComponent: stato abilitazione (H5)', () => {
       r.textContent?.includes('Senzacampo')
     )
     expect(riga?.textContent).not.toContain('Disabilitato')
+  })
+
+  it('il ruolo SUPER_ADMIN lo propone solo un SUPER_ADMIN', () => {
+    monta([])
+    expect(fixture.componentInstance.roleOptions().map(o => o.value)).not.toContain('SUPER_ADMIN')
+    TestBed.resetTestingModule()
+    monta([], 'SUPER_ADMIN')
+    expect(fixture.componentInstance.roleOptions().map(o => o.value)).toContain('SUPER_ADMIN')
+  })
+
+  it('un ADMIN non ha azioni sulla riga di un SUPER_ADMIN', () => {
+    const superAdmin = utente({ id: 'u-9', role: 'SUPER_ADMIN' })
+    monta([superAdmin])
+    expect(fixture.componentInstance.azioni.di(superAdmin)).toEqual({ principale: null, altre: [] })
   })
 })
