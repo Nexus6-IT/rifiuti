@@ -187,10 +187,15 @@ export class FatturazioneService {
   }
 
   /** Accoda i documenti per l'invio allo SDI (202): l'invio vero lo fa il job del backend. */
-  invioSdi(ids: string[], confermaGiaEmesso: boolean): Observable<EsitoAccodamentoSdi> {
+  invioSdi(
+    ids: string[],
+    confermaGiaEmesso: boolean,
+    confermaSandbox = false
+  ): Observable<EsitoAccodamentoSdi> {
     return this.http.post<EsitoAccodamentoSdi>(`${this.urlDocumenti}/invio-sdi`, {
       ids,
       ...(confermaGiaEmesso ? { confermaGiaEmesso: true } : {}),
+      ...(confermaSandbox ? { confermaSandbox: true } : {}),
     })
   }
 

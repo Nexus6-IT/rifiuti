@@ -581,11 +581,12 @@ function chiaviPerMappature(err: unknown): ChiaveMancante[] {
         [quanti]="selezione().size"
         [giaEmessi]="documentiGiaEmessi()"
         [fuoriSdi]="documentiFuoriSdi()"
+        [sandbox]="invioSdiSandbox()"
         [inCorso]="invioSdiInCorso()"
         [errore]="invioSdiErrore()"
         [esito]="invioSdiEsito()"
         [nomi]="nomiDocumenti()"
-        (confermato)="confermaInvioSdi($event.confermaGiaEmesso)"
+        (confermato)="confermaInvioSdi($event.confermaGiaEmesso, $event.confermaSandbox)"
         (chiuso)="chiudiInvioSdi()"
       />
     </div>
@@ -664,6 +665,8 @@ export class DocumentiListaComponent {
   readonly puoInviareSdi = computed(() => this.moduloSdi() && this.permessi().rendeDefinitiva)
   readonly invioSdiAperto = signal(false)
   readonly invioSdiInCorso = signal(false)
+  /** L'ultimo invio e' stato fermato da `AMBIENTE_SANDBOX`: il dialog chiede la conferma. */
+  readonly invioSdiSandbox = signal(false)
   readonly invioSdiErrore = signal<string | null>(null)
   readonly invioSdiEsito = signal<EsitoAccodamentoSdi | null>(null)
   /** Le righe viste in questa sessione, per id: la selezione puo' attraversare le pagine. */
@@ -1005,17 +1008,18 @@ export class DocumentiListaComponent {
     if (!this.puoInviareSdi() || this.selezione().size === 0) return
     this.invioSdiErrore.set(null)
     this.invioSdiEsito.set(null)
+    this.invioSdiSandbox.set(false)
     this.invioSdiAperto.set(true)
   }
 
-  confermaInvioSdi(confermaGiaEmesso: boolean): void {
+  confermaInvioSdi(confermaGiaEmesso: boolean, confermaSandbox = false): void {
     if (!this.puoInviareSdi() || this.invioSdiInCorso()) return
     const ids = [...this.selezione()].filter(id => this.viste.get(id)?.emessoFuoriSdi !== true)
     if (ids.length === 0) return
     this.invioSdiInCorso.set(true)
     this.invioSdiErrore.set(null)
     this.servizio
-      .invioSdi(ids, confermaGiaEmesso)
+      .invioSdi(ids, confermaGiaEmesso, confermaSandbox)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: esito => {
@@ -1030,6 +1034,10 @@ export class DocumentiListaComponent {
         error: (err: unknown) => {
           this.invioSdiInCorso.set(false)
           const codice = codiceErrore(err)
+          if (codice === 'AMBIENTE_SANDBOX') {
+            this.invioSdiSandbox.set(true)
+            return
+          }
           this.invioSdiErrore.set(
             (codice !== null ? MSG_INVIO_SDI_PER_CODICE[codice] : undefined) ??
               MSG_INVIO_SDI_FALLITO

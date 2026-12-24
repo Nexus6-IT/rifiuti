@@ -4,6 +4,7 @@ import {
   InvioSdiDialogComponent,
   MSG_GIA_EMESSI,
   MSG_INVIO_SDI,
+  MSG_SANDBOX_SDI,
 } from './invio-sdi-dialog.component'
 
 const q = <T extends HTMLElement = HTMLElement>(id: string): T | null =>
@@ -29,10 +30,10 @@ describe('InvioSdiDialogComponent', () => {
     expect(q('invio-sdi-conteggio')!.textContent).toContain('3 documenti selezionati')
     expect(q('invio-sdi-testo')!.textContent).toContain(MSG_INVIO_SDI)
     expect(q('invio-sdi-gia-emessi')).toBeNull()
-    const confermati: { confermaGiaEmesso: boolean }[] = []
+    const confermati: { confermaGiaEmesso: boolean; confermaSandbox: boolean }[] = []
     comp.confermato.subscribe(v => confermati.push(v))
     q('invio-sdi-ok')!.querySelector('button')!.click()
-    expect(confermati).toEqual([{ confermaGiaEmesso: false }])
+    expect(confermati).toEqual([{ confermaGiaEmesso: false, confermaSandbox: false }])
   })
 
   it('con documenti gia emessi: avviso del duplicato e conferma obbligatoria', () => {
@@ -43,7 +44,7 @@ describe('InvioSdiDialogComponent', () => {
     expect(nota).toContain(MSG_GIA_EMESSI)
     const ok = () => q('invio-sdi-ok')!.querySelector('button')!
     expect(ok().disabled).toBeTrue()
-    const confermati: { confermaGiaEmesso: boolean }[] = []
+    const confermati: { confermaGiaEmesso: boolean; confermaSandbox: boolean }[] = []
     comp.confermato.subscribe(v => confermati.push(v))
     comp.conferma()
     expect(confermati).toEqual([])
@@ -51,7 +52,7 @@ describe('InvioSdiDialogComponent', () => {
     fixture.detectChanges()
     expect(ok().disabled).toBeFalse()
     comp.conferma()
-    expect(confermati).toEqual([{ confermaGiaEmesso: true }])
+    expect(confermati).toEqual([{ confermaGiaEmesso: true, confermaSandbox: false }])
   })
 
   it('con documenti emessi fuori SDI: li dichiara esclusi con la strada da seguire, la conferma non li riguarda', () => {
@@ -63,10 +64,10 @@ describe('InvioSdiDialogComponent', () => {
     expect(nota).toContain('nota di credito')
     expect(nota).toContain('nuova fattura')
     expect(q('invio-sdi-gia-emessi')).toBeNull()
-    const confermati: { confermaGiaEmesso: boolean }[] = []
+    const confermati: { confermaGiaEmesso: boolean; confermaSandbox: boolean }[] = []
     comp.confermato.subscribe(v => confermati.push(v))
     q('invio-sdi-ok')!.querySelector('button')!.click()
-    expect(confermati).toEqual([{ confermaGiaEmesso: false }])
+    expect(confermati).toEqual([{ confermaGiaEmesso: false, confermaSandbox: false }])
   })
 
   it('se tutti i selezionati sono fuori SDI: bottone disabilitato e nessuna emissione, anche con la spunta', () => {
@@ -76,7 +77,7 @@ describe('InvioSdiDialogComponent', () => {
     fixture.detectChanges()
     expect(q('invio-sdi-fuori-sdi')!.textContent).toContain('2 documenti sono già stati emessi')
     expect(q('invio-sdi-ok')!.querySelector('button')!.disabled).toBeTrue()
-    const confermati: { confermaGiaEmesso: boolean }[] = []
+    const confermati: { confermaGiaEmesso: boolean; confermaSandbox: boolean }[] = []
     comp.confermato.subscribe(v => confermati.push(v))
     comp.confermaGiaEmesso = true
     comp.conferma()
@@ -93,6 +94,25 @@ describe('InvioSdiDialogComponent', () => {
     const t = q('invio-sdi-saltato')!.textContent!
     expect(t).toContain('1/A')
     expect(t).toContain('nota di credito')
+  })
+
+  it('ambiente di prova: avviso che il documento diventa emesso e conferma obbligatoria', () => {
+    comp.sandbox = true
+    fixture.detectChanges()
+    expect(q('invio-sdi-sandbox')!.textContent).toContain(MSG_SANDBOX_SDI)
+    const ok = () => q('invio-sdi-ok')!.querySelector('button')!
+    expect(ok().disabled).toBeTrue()
+    const confermati: { confermaGiaEmesso: boolean; confermaSandbox: boolean }[] = []
+    comp.confermato.subscribe(v => confermati.push(v))
+    comp.conferma()
+    expect(confermati).toEqual([])
+    comp.confermaSandbox = true
+    fixture.detectChanges()
+    expect(ok().disabled).toBeFalse()
+    comp.conferma()
+    expect(confermati).toEqual([{ confermaGiaEmesso: false, confermaSandbox: true }])
+    comp.chiudi()
+    expect(comp.confermaSandbox).toBeFalse()
   })
 
   it('durante la richiesta: conferma e chiusura bloccate', () => {

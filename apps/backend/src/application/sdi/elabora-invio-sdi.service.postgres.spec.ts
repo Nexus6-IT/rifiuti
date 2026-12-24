@@ -153,7 +153,10 @@ describe('ElaboraInvioSdiService — Postgres reale, ruolo wasteflow_app', () =>
   /** `n` documenti definitivi accodati: restituisce gli id delle trasmissioni. */
   async function accodati(az: AziendaT18, n = 1): Promise<string[]> {
     const docs = await b.definitivi(az, n)
-    const r = await accodamento.accoda(az.tenantId, az.utenteId, { ids: docs.map(d => d.id) })
+    const r = await accodamento.accoda(az.tenantId, az.utenteId, {
+      ids: docs.map(d => d.id),
+      confermaSandbox: true,
+    })
     expect(r.saltate).toEqual([])
     return r.accodate.map(a => a.trasmissioneId)
   }

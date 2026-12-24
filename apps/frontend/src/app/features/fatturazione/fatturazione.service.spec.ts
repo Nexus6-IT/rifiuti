@@ -188,6 +188,10 @@ describe('FatturazioneService', () => {
     const con = http.expectOne(`${doc}/invio-sdi`)
     expect(con.request.body).toEqual({ ids: ['d1'], confermaGiaEmesso: true })
     con.flush({ accodate: [], saltate: [] })
+    servizio.invioSdi(['d1'], false, true).subscribe()
+    const prova = http.expectOne(`${doc}/invio-sdi`)
+    expect(prova.request.body).toEqual({ ids: ['d1'], confermaSandbox: true })
+    prova.flush({ accodate: [], saltate: [] })
   })
 
   it('riprovaInvioSdi: POST /documenti-fattura/:id/invio-sdi/riprova', () => {

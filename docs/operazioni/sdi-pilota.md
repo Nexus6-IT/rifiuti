@@ -29,7 +29,9 @@ li spunta a mano l'amministratore da `/sdi/configurazione`, con data e utente).
    `segretoWebhook`. La prima volta la risposta contiene `webhookToken` in chiaro, **una volta sola**: copiarlo.
    URL del webhook da dare al provider: `https://<host>/api/v1/sdi/webhook/<provider>/<webhookToken>`.
 3. `POST /sdi/configurazione/verifica`: prova le credenziali e la P.IVA senza inviare nulla.
-4. Un giro in `SANDBOX` con fatture di prova (spunta `PROVA_SANDBOX_SUPERATA`).
+4. Un giro in `SANDBOX` con fatture di prova (spunta `PROVA_SANDBOX_SUPERATA`). In `SANDBOX` il documento
+   diventa emesso e non si annulla più senza essere arrivato allo SDI: l'accodamento risponde 409
+   `AMBIENTE_SANDBOX` finché l'utente non conferma (`confermaSandbox`). Mai con fatture vere.
 5. Passare l'ambiente a `PRODUZIONE` (`PUT /sdi/configurazione`): questo azzera la verifica e spegne
    `invio_attivo`. Rifare la verifica.
 6. `PUT /sdi/configurazione/invio-attivo` con `attivo: true` (esige la verifica del punto 5).

@@ -15,6 +15,8 @@ export const MSG_INVIO_SDI =
   'I documenti scelti verranno accodati e inviati allo SDI. Dopo l’invio diventano emessi e non si potranno più annullare.'
 export const MSG_GIA_EMESSI =
   'Sono stati emessi dall’invio allo SDI ma non risultano arrivati o sono stati scartati: confermando li accodi di nuovo.'
+export const MSG_SANDBOX_SDI =
+  'L’azienda è collegata all’ambiente di prova. Le fatture non arriveranno allo SDI, ma qui risulteranno emesse e non si potranno più annullare. Prosegui solo con fatture di prova.'
 export const MSG_FUORI_SDI =
   'Un documento emesso fuori dallo SDI (XML scaricato, esportato al gestionale contabile o segnato come emesso) non si può più inviare da qui. Se l’hai già trasmesso da un altro canale non serve altro. Se non è mai passato dallo SDI, emetti una nota di credito che lo storna e una nuova fattura, e invia quella.'
 
@@ -64,6 +66,18 @@ export const MSG_FUORI_SDI =
             }}
             {{ msgFuoriSdi }}
           </p>
+        </div>
+        <div *ngIf="sandbox" class="avviso-nota" role="alert" data-testid="invio-sdi-sandbox">
+          <p>{{ msgSandbox }}</p>
+          <label class="invio-sdi-conferma">
+            <p-checkbox
+              [binary]="true"
+              [(ngModel)]="confermaSandbox"
+              inputId="invio-sdi-conferma-sandbox"
+              data-testid="invio-sdi-conferma-sandbox"
+            />
+            <span>Confermo: sono fatture di prova</span>
+          </label>
         </div>
         <div
           *ngIf="giaEmessi > 0"
@@ -160,16 +174,23 @@ export class InvioSdiDialogComponent {
   @Input() giaEmessi = 0
   /** Fra i selezionati, quelli emessi fuori SDI: esclusi dall'invio, non superabili con la conferma. */
   @Input() fuoriSdi = 0
+  /** Il server ha risposto che l'azienda e' nell'ambiente di prova: serve la conferma. */
+  @Input() sandbox = false
   @Input() inCorso = false
   @Input() errore: string | null = null
   /** Risposta del backend, dopo la conferma. */
   @Input() esito: EsitoAccodamentoSdi | null = null
   /** Numero leggibile di un documento dal suo id (per l'elenco dei saltati). */
   @Input() nomi: Readonly<Record<string, string>> = {}
-  @Output() readonly confermato = new EventEmitter<{ confermaGiaEmesso: boolean }>()
+  @Output() readonly confermato = new EventEmitter<{
+    confermaGiaEmesso: boolean
+    confermaSandbox: boolean
+  }>()
   @Output() readonly chiuso = new EventEmitter<void>()
 
   confermaGiaEmesso = false
+  confermaSandbox = false
+  readonly msgSandbox = MSG_SANDBOX_SDI
   readonly msgInvio = MSG_INVIO_SDI
   readonly msgGiaEmessi = MSG_GIA_EMESSI
   readonly msgFuoriSdi = MSG_FUORI_SDI
@@ -179,7 +200,8 @@ export class InvioSdiDialogComponent {
     return (
       this.inCorso ||
       (this.quanti > 0 && this.fuoriSdi >= this.quanti) ||
-      (this.giaEmessi > 0 && !this.confermaGiaEmesso)
+      (this.giaEmessi > 0 && !this.confermaGiaEmesso) ||
+      (this.sandbox && !this.confermaSandbox)
     )
   }
 
@@ -193,12 +215,16 @@ export class InvioSdiDialogComponent {
 
   conferma(): void {
     if (this.nonInviabile) return
-    this.confermato.emit({ confermaGiaEmesso: this.giaEmessi > 0 && this.confermaGiaEmesso })
+    this.confermato.emit({
+      confermaGiaEmesso: this.giaEmessi > 0 && this.confermaGiaEmesso,
+      confermaSandbox: this.sandbox && this.confermaSandbox,
+    })
   }
 
   chiudi(): void {
     if (this.inCorso) return
     this.confermaGiaEmesso = false
+    this.confermaSandbox = false
     this.chiuso.emit()
   }
 }

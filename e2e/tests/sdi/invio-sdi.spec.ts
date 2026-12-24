@@ -197,6 +197,15 @@ test.describe('Invio allo SDI (interfaccia, provider fake)', () => {
     // Mai emesso prima: niente conferma dei «gia emessi».
     await expect(page.getByTestId('invio-sdi-gia-emessi')).toHaveCount(0)
 
+    // Azienda in SANDBOX: il server si ferma e il dialog chiede la conferma. Nulla e` ancora emesso.
+    await attendiRisposta(page, () => fp.bottone('invio-sdi-ok').click(), {
+      metodo: 'POST',
+      percorso: /^\/documenti-fattura\/invio-sdi$/,
+      stato: [409],
+    })
+    await expect(page.getByTestId('invio-sdi-sandbox')).toBeVisible()
+    await expect(fp.bottone('invio-sdi-ok')).toBeDisabled()
+    await page.getByTestId('invio-sdi-conferma-sandbox').click()
     await attendiRisposta(page, () => fp.bottone('invio-sdi-ok').click(), {
       metodo: 'POST',
       percorso: /^\/documenti-fattura\/invio-sdi$/,
@@ -252,6 +261,12 @@ test.describe('Invio allo SDI (interfaccia, provider fake)', () => {
     await expect(page.getByTestId('invio-sdi-gia-emessi')).toBeVisible()
     await expect(fp.bottone('invio-sdi-ok')).toBeDisabled()
     await page.getByTestId('invio-sdi-conferma-gia-emesso').click()
+    await attendiRisposta(page, () => fp.bottone('invio-sdi-ok').click(), {
+      metodo: 'POST',
+      percorso: /^\/documenti-fattura\/invio-sdi$/,
+      stato: [409],
+    })
+    await page.getByTestId('invio-sdi-conferma-sandbox').click()
     await attendiRisposta(page, () => fp.bottone('invio-sdi-ok').click(), {
       metodo: 'POST',
       percorso: /^\/documenti-fattura\/invio-sdi$/,

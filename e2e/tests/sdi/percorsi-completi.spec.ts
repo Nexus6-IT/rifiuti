@@ -90,12 +90,28 @@ async function chiudi(c: Partial<Contesto>) {
   }
 }
 
-/** Invio dal dialog della lista documenti (azione sotto prova); attende la risposta 202. */
-async function inviaDallaLista(page: Page, fp: FatturazionePage, documentoId: string) {
+/**
+ * Invio dal dialog della lista documenti (azione sotto prova); attende la risposta 202. In SANDBOX il
+ * primo clic riceve 409 e il dialog chiede la conferma; in PRODUZIONE l'invio parte subito.
+ */
+async function inviaDallaLista(
+  page: Page,
+  fp: FatturazionePage,
+  documentoId: string,
+  sandbox = true
+) {
   await page.goto('/fatturazione/documenti')
   await expect(page.getByTestId(`documento-${documentoId}`)).toBeVisible({ timeout: ATTESA_SERVER })
   await page.getByTestId(`dl-sel-${documentoId}`).click()
   await fp.bottone('dl-invia-sdi').click()
+  if (sandbox) {
+    await attendiRisposta(page, () => fp.bottone('invio-sdi-ok').click(), {
+      metodo: 'POST',
+      percorso: /^\/documenti-fattura\/invio-sdi$/,
+      stato: [409],
+    })
+    await page.getByTestId('invio-sdi-conferma-sandbox').click()
+  }
   await attendiRisposta(page, () => fp.bottone('invio-sdi-ok').click(), {
     metodo: 'POST',
     percorso: /^\/documenti-fattura\/invio-sdi$/,
@@ -282,7 +298,7 @@ test.describe('Percorsi SDI completi (provider fake)', () => {
 
     test('invio e notifica di scarto: la trasmissione risulta «Scartata», fattura non emessa', async () => {
       const { page, fp, owner, percorso } = c as Contesto
-      await inviaDallaLista(page, fp, primoId)
+      await inviaDallaLista(page, fp, primoId, false)
       idProvider = await attendiInviata(page, primoId, owner)
       await consegnaNotifica(percorso, idProvider, { tipo: 'NS', codiciErrore: ['00305'] })
       await attendiStatoSdi(owner, primoId, ['SCARTATA'], ATTESA_INBOX)

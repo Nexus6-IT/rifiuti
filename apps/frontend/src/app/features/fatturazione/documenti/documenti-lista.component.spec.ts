@@ -762,7 +762,7 @@ describe('DocumentiListaComponent', () => {
       expect(q('invio-sdi-gia-emessi')).toBeNull()
       comp.confermaInvioSdi(false)
       fixture.detectChanges()
-      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1', 'd2'], false)
+      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1', 'd2'], false, false)
       expect(q('invio-sdi-esito')!.textContent).toContain('1 documento accodato')
       const saltati = Array.from(
         document.body.querySelectorAll('[data-testid="invio-sdi-saltato"]')
@@ -792,12 +792,12 @@ describe('DocumentiListaComponent', () => {
       const dialogo = fixture.debugElement.query(el => el.name === 'app-invio-sdi-dialog')
         .componentInstance as InvioSdiDialogComponent
       dialogo.conferma()
-      expect(servizio.invioSdi).not.toHaveBeenCalledWith(jasmine.anything(), true)
+      expect(servizio.invioSdi).not.toHaveBeenCalledWith(jasmine.anything(), true, false)
       dialogo.confermaGiaEmesso = true
       fixture.detectChanges()
       expect(ok().disabled).toBe(false)
       dialogo.conferma()
-      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1', 'd2'], true)
+      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1', 'd2'], true, false)
     })
 
     it('un documento emesso fuori SDI non si invia: escluso dall invio, non conta fra i gia emessi', async () => {
@@ -817,7 +817,7 @@ describe('DocumentiListaComponent', () => {
       expect(q('invio-sdi-gia-emessi')).toBeNull()
       expect(q('invio-sdi-fuori-sdi')!.textContent).toContain('1 documento è già stato emesso')
       comp.confermaInvioSdi(false)
-      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1'], false)
+      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1'], false, false)
     })
 
     it('tutti i selezionati fuori SDI: il bottone del dialog e spento e nulla parte', async () => {
@@ -836,6 +836,27 @@ describe('DocumentiListaComponent', () => {
       expect(q('invio-sdi-ok')!.querySelector('button')!.disabled).toBe(true)
       comp.confermaInvioSdi(true)
       expect(servizio.invioSdi).not.toHaveBeenCalled()
+    })
+
+    it('ambiente di prova: il 409 AMBIENTE_SANDBOX chiede la conferma, poi parte confermaSandbox=true', async () => {
+      await crea('ADMIN', SDI)
+      servizio.invioSdi.and.returnValue(
+        throwError(() => ({ status: 409, error: { error: 'AMBIENTE_SANDBOX' } }))
+      )
+      comp.seleziona('d1', true)
+      comp.apriInvioSdi()
+      comp.confermaInvioSdi(false)
+      fixture.detectChanges()
+      expect(q('invio-sdi-sandbox')).not.toBeNull()
+      expect(q('invio-sdi-errore')).toBeNull()
+      expect(q('invio-sdi-ok')!.querySelector('button')!.disabled).toBe(true)
+      servizio.invioSdi.and.returnValue(of({ accodate: [], saltate: [] }))
+      comp.confermaInvioSdi(false, true)
+      expect(servizio.invioSdi).toHaveBeenCalledWith(['d1'], false, true)
+      // Alla riapertura l'avviso non resta: lo ridice il server.
+      comp.chiudiInvioSdi()
+      comp.apriInvioSdi()
+      expect(comp.invioSdiSandbox()).toBe(false)
     })
 
     it('errore del backend: messaggio dal codice, la selezione resta, il dialog resta aperto', async () => {

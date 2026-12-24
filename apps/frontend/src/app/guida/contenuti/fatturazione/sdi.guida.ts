@@ -44,7 +44,7 @@ export const GUIDA_SDI: GuidaPagina = {
     {
       termine: 'Sandbox',
       significato:
-        'Ambiente di prova del provider. Anche in **Sandbox** il documento inviato diventa emesso e non si annulla: non usare fatture vere.',
+        'Ambiente di prova del provider. Anche in **Sandbox** il documento inviato diventa emesso e non si annulla: per questo l’invio chiede una conferma. Usa solo fatture di prova.',
     },
   ],
   attenzione: [

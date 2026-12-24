@@ -89,12 +89,13 @@ describe('InvioSdiController', () => {
     it('POST invio-sdi: 202 e il servizio riceve azienda selezionata, utente, ids e conferma', async () => {
       const r = await request(app.getHttpServer())
         .post('/documenti-fattura/invio-sdi')
-        .send({ ids: [DOC], confermaGiaEmesso: true })
+        .send({ ids: [DOC], confermaGiaEmesso: true, confermaSandbox: true })
         .expect(202)
       expect(r.body).toEqual({ accodate: [], saltate: [] })
       expect(servizio.accoda).toHaveBeenCalledWith(TENANT, 'utente-1', {
         ids: [DOC],
         confermaGiaEmesso: true,
+        confermaSandbox: true,
       })
     })
 
