@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { loginAndSaveState, skipReason, currentTargetIsProduction } from '../../fixtures/auth'
 import { DEV_LOGIN_SUPERADMIN_EMAIL, getApiUrl, hasRoleCredentials } from '../../utils/env'
 import { devLoginTokens } from '../../utils/api-client'
-import { chiama, chiamaBinario, giornoItaliano } from '../../utils/legami-api'
+import { chiama, chiamaBinario } from '../../utils/legami-api'
 import { testoPdf } from '../../utils/pdf'
 import { CER_PERICOLOSO } from '../../utils/rentri-dati'
 import { impostaGuastoFake, togliGuastoFake } from '../../utils/rentri-fake'
@@ -322,7 +322,8 @@ test.describe("RENTRI — continuità con l'ente non disponibile", () => {
     // --- 4. Salvataggio: multipart come il caricamento, il FIR si ricava dal numero.
     const dati = {
       numeroFir: numeroVidimato,
-      dataEmissione: `${giornoItaliano(0)}T00:00:00.000Z`,
+      // L'istante attuale: la mezzanotte UTC di oggi sarebbe nel futuro fra mezzanotte e l'una italiane, e l'ente la rifiuta.
+      dataEmissione: new Date().toISOString(),
       produttore: { codiceFiscale: '01234567897', denominazione: 'Produttore di prova SRL' },
       trasportatori: [
         { codiceFiscale: PARTITA_IVA_AZIENDA, denominazione: 'Trasportatore di prova' },
