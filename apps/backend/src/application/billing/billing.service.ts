@@ -48,6 +48,14 @@ export interface BillingStatusDto {
   testMode: boolean
 }
 
+/** Stati di un abbonamento trovato su Stripe che valgono come contratto (non `incomplete`/`paused`). */
+const STATI_DA_RIALLINEARE: readonly Stripe.Subscription.Status[] = [
+  'active',
+  'trialing',
+  'past_due',
+  'unpaid',
+]
+
 @Injectable()
 export class BillingService {
   private readonly logger = new Logger(BillingService.name)
@@ -161,6 +169,7 @@ export class BillingService {
         pec: true,
         ragioneSociale: true,
         subscriptionStatus: true,
+        stripeSubscriptionId: true,
       },
     })
 
@@ -198,27 +207,54 @@ export class BillingService {
       }
     }
 
-    // Prima si chiudono i checkout aperti, poi si cercano abbonamenti vivi: cosi' un pagamento
-    // concluso in mezzo si vede. Il cambio di piano di chi gia' paga passa dal Billing Portal.
-    await this.stripeService.scadiCheckoutAperti(customerId)
-    if (await this.stripeService.haAbbonamentoVivo(customerId)) {
-      throw new ConflictException({
-        error: 'ABBONAMENTO_GIA_ATTIVO',
-        message:
-          'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
+    const checkoutUrl = await this.conLockCheckout(tenantId, async () => {
+      // Prima si chiudono i checkout aperti, poi si cercano abbonamenti vivi: cosi' un pagamento
+      // concluso in mezzo si vede. Il cambio di piano di chi gia' paga passa dal Billing Portal.
+      await this.stripeService.scadiCheckoutAperti(customerId)
+      const vivo = await this.stripeService.abbonamentoVivo(customerId)
+      if (vivo) {
+        // Webhook perso: il cliente paga ma il nostro stato non lo sa. Si riallinea qui.
+        if (tenant.stripeSubscriptionId !== vivo.id && STATI_DA_RIALLINEARE.includes(vivo.status)) {
+          await this.applySubscriptionUpdate(tenantId, vivo)
+        }
+        throw new ConflictException({
+          error: 'ABBONAMENTO_GIA_ATTIVO',
+          message:
+            'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
+        })
+      }
+      return this.stripeService.createCheckoutSession({
+        customerId,
+        priceId,
+        tenantId,
+        successUrl: `${baseUrl}/abbonamento?success=1`,
+        cancelUrl: `${baseUrl}/abbonamento?cancelled=1`,
       })
-    }
-
-    const checkoutUrl = await this.stripeService.createCheckoutSession({
-      customerId,
-      priceId,
-      tenantId,
-      successUrl: `${baseUrl}/abbonamento?success=1`,
-      cancelUrl: `${baseUrl}/abbonamento?cancelled=1`,
     })
 
     this.logger.log(`Checkout session creata per tenant ${tenantId} → piano ${planTier}`)
     return checkoutUrl
+  }
+
+  /**
+   * Un checkout per volta per azienda: due richieste insieme non troverebbero nulla da chiudere e
+   * aprirebbero due pagine di pagamento. Chi arriva secondo non aspetta: 409 `CHECKOUT_IN_CORSO`.
+   */
+  private conLockCheckout<T>(tenantId: string, azione: () => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(
+      async tx => {
+        const [r] = await tx.$queryRaw<{ preso: boolean }[]>`
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${`billing_checkout:${tenantId}`}, 0)) AS preso`
+        if (!r.preso) {
+          throw new ConflictException({
+            error: 'CHECKOUT_IN_CORSO',
+            message: 'Un’altra richiesta di pagamento è in corso: riprova fra poco.',
+          })
+        }
+        return azione()
+      },
+      { timeout: 90_000, maxWait: 5_000 }
+    )
   }
 
   /**
@@ -386,6 +422,13 @@ export class BillingService {
       )
       return
     }
+    // Il cancellato era quello registrato, ma il cliente puo' averne un altro che paga ancora.
+    const altro = await this.stripeService.abbonamentoVivo(customerId)
+    if (altro && altro.id !== subscription.id && STATI_DA_RIALLINEARE.includes(altro.status)) {
+      await this.applySubscriptionUpdate(tenant.id, altro)
+      this.logger.warn(`subscription.deleted: ${tenant.id} passa all'altro abbonamento ${altro.id}`)
+      return
+    }
 
     await this.prisma.tenant.update({
       where: { id: tenant.id },
@@ -412,6 +455,16 @@ export class BillingService {
 
     const tenant = await this.findTenantByCustomerId(customerId)
     if (!tenant) return
+    const abbonamentoId =
+      typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
+    if (
+      abbonamentoId &&
+      tenant.stripeSubscriptionId &&
+      abbonamentoId !== tenant.stripeSubscriptionId
+    ) {
+      this.logger.warn(`payment_failed: ${abbonamentoId} non e' l'abbonamento in uso, ignorato`)
+      return
+    }
 
     await this.prisma.tenant.update({
       where: { id: tenant.id },

@@ -10,27 +10,39 @@ function servizio(client: unknown): StripeService {
 
 describe('StripeService: presidi contro il doppio abbonamento', () => {
   it.each([
-    ['active', true],
-    ['trialing', true],
-    ['past_due', true],
-    ['unpaid', true],
-    ['paused', true],
-    ['incomplete', true],
-    ['canceled', false],
-    ['incomplete_expired', false],
-  ])('haAbbonamentoVivo: stato %s → %s', async (status, atteso) => {
+    ['active', { id: 'sub', status: 'active' }],
+    ['trialing', { id: 'sub', status: 'trialing' }],
+    ['past_due', { id: 'sub', status: 'past_due' }],
+    ['unpaid', { id: 'sub', status: 'unpaid' }],
+    ['paused', { id: 'sub', status: 'paused' }],
+    ['incomplete', { id: 'sub', status: 'incomplete' }],
+    ['canceled', null],
+    ['incomplete_expired', null],
+  ])('abbonamentoVivo: stato %s', async (status, atteso) => {
     const list = jest.fn().mockResolvedValue({ data: [{ id: 'sub', status }] })
-    await expect(servizio({ subscriptions: { list } }).haAbbonamentoVivo('cus_1')).resolves.toBe(
+    await expect(servizio({ subscriptions: { list } }).abbonamentoVivo('cus_1')).resolves.toEqual(
       atteso
     )
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_1' }))
   })
 
-  it('haAbbonamentoVivo: nessun abbonamento → false', async () => {
+  it('abbonamentoVivo: nessun abbonamento → null', async () => {
     const list = jest.fn().mockResolvedValue({ data: [] })
-    await expect(servizio({ subscriptions: { list } }).haAbbonamentoVivo('cus_1')).resolves.toBe(
-      false
+    await expect(servizio({ subscriptions: { list } }).abbonamentoVivo('cus_1')).resolves.toEqual(
+      null
     )
+  })
+
+  it('abbonamentoVivo: fra piu abbonamenti preferisce quello attivo', async () => {
+    const list = jest.fn().mockResolvedValue({
+      data: [
+        { id: 'sub_scaduto', status: 'past_due' },
+        { id: 'sub_attivo', status: 'active' },
+      ],
+    })
+    await expect(
+      servizio({ subscriptions: { list } }).abbonamentoVivo('cus_1')
+    ).resolves.toMatchObject({ id: 'sub_attivo' })
   })
 
   it('scadiCheckoutAperti: scade ogni sessione aperta del cliente', async () => {

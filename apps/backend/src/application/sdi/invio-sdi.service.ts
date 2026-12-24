@@ -76,6 +76,8 @@ const MSG_NON_PRONTO: Record<string, string> = {
   SDI_NON_CONFIGURATO: 'L’azienda non ha una configurazione SDI verificata.',
   INVIO_SDI_NON_ATTIVO: 'L’invio allo SDI non è attivo per questa azienda.',
   INVII_SDI_SOSPESI: 'Gli invii allo SDI sono sospesi dal server.',
+  AMBIENTE_CAMBIATO:
+    'L’invio fallito era in un altro ambiente (prova o produzione): usa «Invia allo SDI».',
   AMBIENTE_SANDBOX:
     'L’azienda è collegata all’ambiente di prova: la fattura non arriverebbe allo SDI, ma risulterebbe emessa.',
 }
@@ -181,9 +183,9 @@ export class InvioSdiService {
     const inErrore = await nelContestoTenant(
       tenantId,
       async () =>
-        this.prisma.$queryRaw<{ n: number; inProduzione: boolean }[]>`
+        this.prisma.$queryRaw<{ n: number; altroAmbiente: boolean }[]>`
         SELECT count(*)::int AS n,
-               COALESCE(bool_or(ambiente = 'PRODUZIONE'), false) AS "inProduzione"
+               COALESCE(bool_or(ambiente <> ${config.ambiente}), false) AS "altroAmbiente"
         FROM "trasmissioni_sdi"
         WHERE tenant_id = ${tenantId}::uuid AND documento_id = ${documentoId}::uuid
           AND stato = 'ERRORE_INVIO'`
@@ -194,10 +196,9 @@ export class InvioSdiService {
         message: 'Si può riprovare solo un invio finito in errore e senza altre trasmissioni.',
       })
     }
-    // Un invio nato in PRODUZIONE non si riprova in SANDBOX: sembrerebbe consegnato senza esserlo.
-    if (config.ambiente === 'SANDBOX' && inErrore[0].inProduzione) {
-      throw conflitto('AMBIENTE_SANDBOX')
-    }
+    // La riprova resta nell'ambiente dell'invio fallito: da PRODUZIONE a SANDBOX sembrerebbe consegnato
+    // senza esserlo, da SANDBOX a PRODUZIONE una fattura di prova arriverebbe allo SDI.
+    if (inErrore[0].altroAmbiente) throw conflitto('AMBIENTE_CAMBIATO')
     // Il documento e' gia' emesso (la trasmissione precedente lo ha emesso): niente conferma.
     const motivo = this.motivoSalto(d, config, oggi, true)
     if (motivo !== null) {

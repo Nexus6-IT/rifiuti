@@ -60,10 +60,10 @@ import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { ConsegnaDaAccessoComponent, SceltaConsegna } from './consegna-da-accesso.component'
 import { NumeroItalianoDirective } from '../../shared/directives/numero-it.directive'
 
-/** Ruoli autorizzati a trasmettere/confermare verso RENTRI (v. RENTRISyncController backend). */
 /** Tetto della richiesta unica dell'esportazione: oltre, si chiede di filtrare. */
 const LIMITE_ESPORTAZIONE_FIR = 100_000
 
+/** Ruoli autorizzati a trasmettere/confermare verso RENTRI (v. RENTRISyncController backend). */
 const RENTRI_ROLES = ['SUPER_ADMIN', 'ADMIN', 'OPERATOR']
 
 type RuoloConSede = 'produttore' | 'destinatario'

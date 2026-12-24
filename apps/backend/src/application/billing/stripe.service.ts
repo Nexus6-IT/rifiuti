@@ -72,15 +72,17 @@ export class StripeService {
   }
 
   /**
-   * Il cliente ha gia' un abbonamento che fattura o puo' tornare a fatturare. Si chiede a Stripe e non
-   * al nostro database, che dipende dai webhook e puo' essere indietro.
+   * L'abbonamento del cliente che fattura o puo' tornare a fatturare (prima quelli attivi), o null. Si
+   * chiede a Stripe e non al nostro database, che dipende dai webhook e puo' essere indietro.
    */
-  async haAbbonamentoVivo(customerId: string): Promise<boolean> {
+  async abbonamentoVivo(customerId: string): Promise<Stripe.Subscription | null> {
     const { data } = await this.getClient().subscriptions.list({
       customer: customerId,
       limit: 100,
     })
-    return data.some(s => s.status !== 'canceled' && s.status !== 'incomplete_expired')
+    const vivi = data.filter(s => s.status !== 'canceled' && s.status !== 'incomplete_expired')
+    const attivo = vivi.find(s => s.status === 'active' || s.status === 'trialing')
+    return attivo ?? vivi[0] ?? null
   }
 
   /**

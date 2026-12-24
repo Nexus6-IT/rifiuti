@@ -1,7 +1,7 @@
 /**
  * Ambiente SANDBOX: l'invio rende emesso il documento come in produzione, quindi una fattura vera non
  * deve partire per sbaglio. Senza conferma l'accodamento si ferma prima di leggere i documenti; una
- * riprova non sposta in SANDBOX un invio nato in PRODUZIONE. Prova senza database.
+ * riprova non cambia ambiente. Prova senza database.
  */
 import { InvioSdiService } from './invio-sdi.service'
 
@@ -71,12 +71,15 @@ describe('InvioSdiService: ambiente SANDBOX', () => {
     await expect(s.accoda(T, U, { ids: [D] })).resolves.toMatchObject({ accodate: [] })
   })
 
-  it('riprova in SANDBOX di un invio nato in PRODUZIONE: 409 AMBIENTE_SANDBOX', async () => {
-    const { s, xml } = banco('SANDBOX', [[DOCUMENTO], [{ n: 1, inProduzione: true }]])
-    await expect(s.riprova(T, U, D)).rejects.toMatchObject({
-      status: 409,
-      response: { error: 'AMBIENTE_SANDBOX' },
-    })
-    expect(xml.xml).not.toHaveBeenCalled()
-  })
+  it.each(['SANDBOX', 'PRODUZIONE'] as const)(
+    'riprova in %s di un invio fallito nell altro ambiente: 409 AMBIENTE_CAMBIATO',
+    async ambiente => {
+      const { s, xml } = banco(ambiente, [[DOCUMENTO], [{ n: 1, altroAmbiente: true }]])
+      await expect(s.riprova(T, U, D)).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'AMBIENTE_CAMBIATO' },
+      })
+      expect(xml.xml).not.toHaveBeenCalled()
+    }
+  )
 })
