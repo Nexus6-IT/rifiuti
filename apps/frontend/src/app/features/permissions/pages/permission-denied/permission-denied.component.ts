@@ -55,6 +55,7 @@ import { RoleDescriptionPipe } from '../../pipes/role-description.pipe'
             severity="warn"
             [text]="getErrorMessage()"
             styleClass="denied-message"
+            data-guida="negato.avviso"
             role="status"
           >
           </p-message>
@@ -117,7 +118,7 @@ import { RoleDescriptionPipe } from '../../pipes/role-description.pipe'
           </div>
 
           <!-- Cosa posso fare -->
-          <div class="info-section next-steps">
+          <div class="info-section next-steps" data-guida="negato.passi">
             <h2 class="section-title">
               <i class="pi pi-compass" aria-hidden="true"></i>
               Cosa puoi fare
@@ -175,6 +176,7 @@ import { RoleDescriptionPipe } from '../../pipes/role-description.pipe'
             icon="pi pi-home"
             class="wf-primario"
             data-testid="vai-alla-dashboard"
+            data-guida="negato.dashboard"
             (click)="goToDashboard()"
           ></button>
         </div>

@@ -116,6 +116,7 @@ const FORM_MUD_VUOTO = (): FormMud => ({
 
           <!-- Elenco sedi (mostrato anche con una sola, ma senza selettore "principale") -->
           <section
+            data-guida="rentri-sedi.elenco"
             *ngIf="sedi().length > 0"
             class="surface-card mb-4"
             aria-label="Sedi RENTRI del tenant"
@@ -200,7 +201,11 @@ const FORM_MUD_VUOTO = (): FormMud => ({
           </section>
 
           <!-- Form di aggiunta sede -->
-          <section class="surface-card" aria-label="Aggiungi sede RENTRI">
+          <section
+            data-guida="rentri-sedi.aggiungi"
+            class="surface-card"
+            aria-label="Aggiungi sede RENTRI"
+          >
             <h2 class="rentri-section-title mb-2">Aggiungi sede</h2>
 
             <div class="field mb-3">

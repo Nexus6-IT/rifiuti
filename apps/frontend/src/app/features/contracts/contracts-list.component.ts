@@ -83,6 +83,7 @@ const STATUS_SEVERITY: Record<
           <p-button
             *ngIf="puoGestire()"
             label="Nuovo contratto"
+            data-guida="contratti.nuovo"
             icon="pi pi-plus"
             styleClass="wf-primario"
             (onClick)="apriCreazione()"
@@ -93,7 +94,12 @@ const STATUS_SEVERITY: Record<
       </header>
 
       <!-- Filtro per stato -->
-      <div class="barra-filtri" role="group" aria-label="Filtro contratti">
+      <div
+        class="barra-filtri"
+        data-guida="contratti.stato"
+        role="group"
+        aria-label="Filtro contratti"
+      >
         <label for="contract-status-filter" class="filtro-etichetta">Stato</label>
         <p-dropdown
           inputId="contract-status-filter"
@@ -132,6 +138,7 @@ const STATUS_SEVERITY: Record<
       <p-table
         *ngIf="!error()"
         [value]="contracts()"
+        data-guida="contratti.elenco"
         [loading]="loading()"
         [paginator]="true"
         [alwaysShowPaginator]="false"

@@ -67,6 +67,7 @@ const SEVERITA_TAG: Record<SeveritaFatturazione, SeveritaTag> = {
             [outlined]="true"
             (onClick)="vaiAiDocumenti()"
             data-testid="elaborazioni-documenti"
+            data-guida="fatt-elab.documenti"
           />
           <p-button
             *ngIf="permessi().prepara"
@@ -74,6 +75,7 @@ const SEVERITA_TAG: Record<SeveritaFatturazione, SeveritaTag> = {
             icon="pi pi-plus"
             (onClick)="nuovaAperta.set(true)"
             data-testid="nuova-elaborazione-apri"
+            data-guida="fatt-elab.nuova"
           />
         </div>
       </header>
@@ -90,7 +92,7 @@ const SEVERITA_TAG: Record<SeveritaFatturazione, SeveritaTag> = {
         />
       </p>
 
-      <div class="table-card">
+      <div class="table-card" data-guida="fatt-elab.elenco">
         <p-table
           [value]="righe()"
           [loading]="caricamento()"

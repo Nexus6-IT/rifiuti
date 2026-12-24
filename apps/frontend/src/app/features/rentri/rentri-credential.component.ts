@@ -48,7 +48,7 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
             Certificato di interoperabilità per la trasmissione RENTRI del tenant
           </p>
         </div>
-        <div class="rentri-cross-links">
+        <div data-guida="rentri-certificato.collegamenti" class="rentri-cross-links">
           <a
             routerLink="/rentri/sedi"
             class="rentri-cross-link"
@@ -87,7 +87,11 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
 
       <ng-container *ngIf="isAdmin()">
         <!-- Stato attuale -->
-        <section class="surface-card mb-4" aria-label="Stato del certificato">
+        <section
+          data-guida="rentri-certificato.stato"
+          class="surface-card mb-4"
+          aria-label="Stato del certificato"
+        >
           <h2 class="rentri-section-title mb-3">Stato</h2>
 
           <div *ngIf="loading()" class="flex align-items-center gap-2 text-secondary">
@@ -142,7 +146,11 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
         </section>
 
         <!-- Caricamento -->
-        <section class="surface-card rentri-modulo" aria-label="Caricamento certificato">
+        <section
+          data-guida="rentri-certificato.modulo"
+          class="surface-card rentri-modulo"
+          aria-label="Caricamento certificato"
+        >
           <h2 class="rentri-section-title mb-2">
             {{ status()?.configured ? 'Sostituisci' : 'Carica' }} certificato
           </h2>
@@ -251,6 +259,7 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
           </div>
 
           <p-button
+            data-guida="rentri-certificato.salva"
             label="Salva certificato"
             styleClass="wf-primario"
             icon="pi pi-save"

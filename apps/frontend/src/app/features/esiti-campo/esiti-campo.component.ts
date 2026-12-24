@@ -34,7 +34,12 @@ const PER_PAGINA = 50
         </p>
       </div>
 
-      <div class="ec-filtri" role="group" aria-label="Filtra gli esiti">
+      <div
+        data-guida="esiti-campo.filtri"
+        class="ec-filtri"
+        role="group"
+        aria-label="Filtra gli esiti"
+      >
         <button
           type="button"
           class="ec-filtro"
@@ -73,7 +78,12 @@ const PER_PAGINA = 50
       </p>
       <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="ec-errore">{{ e }}</p>
 
-      <p-table [value]="righe()" styleClass="p-datatable-sm" data-testid="ec-tabella">
+      <p-table
+        data-guida="esiti-campo.elenco"
+        [value]="righe()"
+        styleClass="p-datatable-sm"
+        data-testid="ec-tabella"
+      >
         <ng-template pTemplate="header">
           <tr>
             <th scope="col">Ricevuto</th>

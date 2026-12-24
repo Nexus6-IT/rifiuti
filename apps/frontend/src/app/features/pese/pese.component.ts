@@ -24,7 +24,7 @@ type Scheda = 'accessi' | 'automezzi' | 'strumenti' | 'agenti'
   template: `
     <div class="page">
       <h1 class="titolo">Pese</h1>
-      <div role="tablist" aria-label="Sezioni delle pese" class="schede">
+      <div data-guida="pese.schede" role="tablist" aria-label="Sezioni delle pese" class="schede">
         <button
           *ngFor="let s of schede"
           type="button"

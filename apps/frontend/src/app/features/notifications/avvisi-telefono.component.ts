@@ -36,6 +36,7 @@ export const TESTO_STATO: Record<StatoAvvisiTelefono, string> = {
       <section
         class="surface-card avvisi"
         aria-labelledby="avvisi-titolo"
+        data-guida="notifiche.avvisi-telefono"
         data-testid="avvisi-telefono"
       >
         <div class="avvisi__testo">

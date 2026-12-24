@@ -45,7 +45,11 @@ const MESI = [
   imports: [DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section aria-labelledby="fir-mese-titolo" data-testid="fir-mese-stati">
+    <section
+      aria-labelledby="fir-mese-titolo"
+      data-testid="fir-mese-stati"
+      data-guida="dashboard.fir-mese"
+    >
       <div class="testa">
         <h2 id="fir-mese-titolo">
           FIR di {{ nomeMese }}

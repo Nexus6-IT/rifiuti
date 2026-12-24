@@ -26,6 +26,9 @@ import { LegamiService } from '../../features/legami/legami.service'
 import { rottaVoceAttiva, titoloShell, VoceShell } from './navigazione-shell'
 import { SegnoMarchioComponent } from './segno-marchio.component'
 import { StatoEnteBannerComponent } from '../../features/rentri/continuita/stato-ente-banner.component'
+import { GuidaGuscioComponent } from '../../guida/guida-guscio.component'
+import { GuidaInvitoComponent } from '../../guida/guida-invito.component'
+import { GuidaPulsanteComponent } from '../../guida/guida-pulsante.component'
 
 interface AdminTenant {
   id: string
@@ -109,6 +112,9 @@ export function ordinaAziendePerGruppo(
     NotificationBellComponent,
     SegnoMarchioComponent,
     StatoEnteBannerComponent,
+    GuidaGuscioComponent,
+    GuidaInvitoComponent,
+    GuidaPulsanteComponent,
   ],
   template: `
     <!-- Link salta-contenuto per accessibilità (WCAG 2.4.1) -->
@@ -158,7 +164,7 @@ export function ordinaAziendePerGruppo(
         <ng-container *ngTemplateOutlet="orgSwitcher"></ng-container>
 
         <!-- Navigazione -->
-        <nav class="sidebar__nav" aria-label="Navigazione principale">
+        <nav class="sidebar__nav" aria-label="Navigazione principale" data-guida="guscio.menu">
           <ng-container *ngTemplateOutlet="navContent; context: { mobile: false }"></ng-container>
         </nav>
 
@@ -181,7 +187,8 @@ export function ordinaAziendePerGruppo(
           <div class="sidebar__azioni">
             <ng-container *ngTemplateOutlet="pulsanteTema"></ng-container>
             @if (desktop()) {
-              <app-notification-bell />
+              <app-notification-bell data-guida="guscio.notifiche" />
+              <app-guida-pulsante [compatto]="true" />
             }
           </div>
 
@@ -233,6 +240,7 @@ export function ordinaAziendePerGruppo(
           }
           @if (!desktop()) {
             <app-notification-bell />
+            <app-guida-pulsante [compatto]="true" />
           }
         </header>
 
@@ -284,11 +292,14 @@ export function ordinaAziendePerGruppo(
         <!-- Contenuto principale -->
         <main class="main" id="main-content" role="main" tabindex="-1">
           <div class="main__inner">
+            <app-guida-invito />
             <router-outlet></router-outlet>
           </div>
         </main>
       </div>
     </div>
+
+    <app-guida-guscio />
 
     <!-- ===== Template condiviso voci di navigazione ===== -->
     <ng-template #navContent let-mobile="mobile">
@@ -455,7 +466,13 @@ export function ordinaAziendePerGruppo(
 
     <!-- ===== Pulsante del tema: dice la scelta attuale e, nell'aria-label, anche la prossima ===== -->
     <ng-template #pulsanteTema>
-      <button type="button" class="tema" (click)="tema.cicla()" [attr.aria-label]="ariaLabelTema()">
+      <button
+        type="button"
+        class="tema"
+        data-guida="guscio.tema"
+        (click)="tema.cicla()"
+        [attr.aria-label]="ariaLabelTema()"
+      >
         <i [class]="iconaTema()" aria-hidden="true"></i>
         <span>Tema: {{ etichettaTema() }}</span>
       </button>

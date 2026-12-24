@@ -225,6 +225,7 @@ function chiaviPerMappature(err: unknown): ChiaveMancante[] {
             [disabled]="!selezioneExport() || inEsportazione()"
             (onClick)="esportaCsv()"
             data-testid="dl-esporta-csv"
+            data-guida="fatt-doc.csv"
           />
           <p-button
             *ngIf="puoInviareSdi()"
@@ -242,6 +243,7 @@ function chiaviPerMappature(err: unknown): ChiaveMancante[] {
               [disabled]="!selezioneExport() || inEsportazione()"
               (onClick)="chiediEsportazione('XML_ZIP', 'XML (zip)', true)"
               data-testid="dl-esporta-xml"
+              data-guida="fatt-doc.xml"
             />
             <p-button
               *ngFor="let a of adattatoriFile()"
@@ -260,7 +262,7 @@ function chiaviPerMappature(err: unknown): ChiaveMancante[] {
         {{ msgServeSelezione() }}
       </p>
 
-      <div class="dl-filtri" data-testid="dl-filtri">
+      <div class="dl-filtri" data-testid="dl-filtri" data-guida="fatt-doc.filtri">
         <div class="dl-campo">
           <label for="dl-registro">Registro</label>
           <p-dropdown
@@ -446,7 +448,7 @@ function chiaviPerMappature(err: unknown): ChiaveMancante[] {
         />
       </div>
 
-      <div class="table-card">
+      <div class="table-card" data-guida="fatt-doc.elenco">
         <p-table
           [value]="righe()"
           [loading]="caricamento()"

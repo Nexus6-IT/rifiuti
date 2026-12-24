@@ -59,6 +59,7 @@ const TUTTE_LE_SEDI = ''
         </div>
         <div class="page-actions">
           <p-button
+            data-guida="giacenze.soglie"
             *ngIf="soglieConfigurate()?.puoImpostare"
             label="Soglie"
             icon="pi pi-sliders-h"
@@ -68,6 +69,7 @@ const TUTTE_LE_SEDI = ''
             ariaLabel="Configura le soglie del deposito temporaneo"
           ></p-button>
           <a
+            data-guida="giacenze.abbinamenti"
             pButton
             routerLink="/giacenze/abbinamenti"
             [queryParams]="registroSel() ? { registroId: registroSel() } : null"
@@ -135,7 +137,7 @@ const TUTTE_LE_SEDI = ''
 
       <ng-container *ngIf="!loading() && !error()">
         <!-- KPI -->
-        <div class="stat-grid mb-4">
+        <div data-guida="giacenze.riepilogo" class="stat-grid mb-4">
           <div class="stat-card">
             <span class="stat-card__label">Codici CER in giacenza</span>
             <span class="stat-card__value">{{ giacenze().length | number }}</span>
@@ -164,6 +166,7 @@ const TUTTE_LE_SEDI = ''
 
         <!-- Deposito temporaneo, un blocco per registro -->
         <section
+          data-guida="giacenze.deposito"
           *ngFor="let reg of deposito()?.registri; trackBy: trackRegistro"
           class="surface-card mb-4"
           [attr.data-testid]="'deposito-' + reg.registroId"
@@ -330,7 +333,7 @@ const TUTTE_LE_SEDI = ''
         </p>
 
         <!-- Tabella giacenze -->
-        <section class="surface-card">
+        <section data-guida="giacenze.tabella" class="surface-card">
           <h2 class="giacenze-section-title mb-3">Giacenze per codice CER</h2>
           <div class="table-responsive">
             <p-table [value]="giacenze()" styleClass="p-datatable-sm" [rowHover]="true">

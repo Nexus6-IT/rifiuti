@@ -98,7 +98,7 @@ const SEVERITA_STATO: Readonly<
     <section class="pagina">
       <h1>Contratti clienti</h1>
       <div class="barra-filtri">
-        <span class="barra-filtri__ricerca">
+        <span class="barra-filtri__ricerca" data-guida="contratti-clienti.cerca">
           <i class="pi pi-search" aria-hidden="true"></i>
           <input
             pInputText
@@ -109,7 +109,11 @@ const SEVERITA_STATO: Readonly<
             data-testid="contratti-cerca"
           />
         </span>
-        <div class="barra__azioni" *ngIf="puoVariare() || puoScrivere()">
+        <div
+          class="barra__azioni"
+          *ngIf="puoVariare() || puoScrivere()"
+          data-guida="contratti-clienti.azioni"
+        >
           <ng-container *ngIf="puoVariare()">
             <span *ngIf="scelti().size > 0" data-testid="contratti-scelti">
               {{ scelti().size }}
@@ -144,6 +148,7 @@ const SEVERITA_STATO: Readonly<
             />
             <p-button
               label="Nuovo contratto"
+              data-guida="contratti-clienti.nuovo"
               icon="pi pi-plus"
               styleClass="wf-primario"
               (onClick)="apriNuovo()"
@@ -167,6 +172,7 @@ const SEVERITA_STATO: Readonly<
         class="barra-filtri"
         [class.filtri-chiusi]="!filtriAperti()"
         data-testid="contratti-filtri"
+        data-guida="contratti-clienti.filtri"
       >
         <p-dropdown
           [options]="opzioniStato"
@@ -244,6 +250,7 @@ const SEVERITA_STATO: Readonly<
       </p>
       <p-table
         [value]="righe()"
+        data-guida="contratti-clienti.elenco"
         [lazy]="true"
         [lazyLoadOnInit]="false"
         [paginator]="true"

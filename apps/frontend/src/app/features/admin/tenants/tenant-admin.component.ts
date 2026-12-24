@@ -161,6 +161,7 @@ interface TenantFormData {
             [label]="isSuperAdmin() ? 'Nuovo tenant' : 'Nuova azienda'"
             icon="pi pi-plus"
             styleClass="wf-primario"
+            data-guida="aziende.nuova"
             data-testid="tenant-nuovo"
             [disabled]="!isSuperAdmin() && quotaReached()"
             (onClick)="onNewClick()"
@@ -208,6 +209,7 @@ interface TenantFormData {
       <section
         *ngIf="!error()"
         class="surface-card tenant-panel"
+        data-guida="aziende.elenco"
         [attr.aria-label]="isSuperAdmin() ? 'Elenco tenant' : 'Elenco aziende'"
       >
         <div class="table-responsive">
@@ -265,6 +267,7 @@ interface TenantFormData {
                 </td>
                 <td class="azioni-col">
                   <app-azioni-riga
+                    data-guida="aziende.azioni"
                     [attr.data-testid]="'tenant-azioni-' + t.id"
                     [nome]="t.ragioneSociale"
                     [principale]="azioni.di(t).principale"

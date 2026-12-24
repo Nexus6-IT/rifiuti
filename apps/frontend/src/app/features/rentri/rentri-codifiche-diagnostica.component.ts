@@ -58,10 +58,16 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
           <span>Caricamento…</span>
         </div>
 
-        <section *ngIf="!loading()" class="surface-card" data-testid="rentri-codifiche-diagnostica">
+        <section
+          data-guida="rentri-codifiche.ultimo"
+          *ngIf="!loading()"
+          class="surface-card"
+          data-testid="rentri-codifiche-diagnostica"
+        >
           <div class="rentri-codifiche-toolbar">
             <h2 class="rentri-section-title">Ultimo allineamento</h2>
             <p-button
+              data-guida="rentri-codifiche.allinea"
               label="Allinea ora"
               icon="pi pi-sync"
               [loading]="allineando()"

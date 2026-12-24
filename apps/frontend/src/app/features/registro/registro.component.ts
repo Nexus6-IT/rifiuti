@@ -202,6 +202,7 @@ function fineGiornata(d: Date): Date {
           <p-splitButton
             label="Esporta"
             icon="pi pi-download"
+            data-guida="registro.esporta"
             [model]="exportMenuItems"
             [outlined]="true"
             [disabled]="loading() || exporting() || paginazione().total === 0"
@@ -231,6 +232,7 @@ function fineGiornata(d: Date): Date {
             label="Causali"
             icon="pi pi-tags"
             [outlined]="true"
+            data-guida="registro.causali"
             data-testid="registro-causali"
             (onClick)="apriGestioneCausali()"
             ariaLabel="Gestisci le causali del registro"
@@ -241,6 +243,7 @@ function fineGiornata(d: Date): Date {
             icon="pi pi-shield"
             [outlined]="true"
             [loading]="verificando()"
+            data-guida="registro.verifica"
             data-testid="registro-verifica-catena"
             (onClick)="verificaCatena()"
             ariaLabel="Verifica l'integrità del registro dell'anno corrente"
@@ -251,6 +254,7 @@ function fineGiornata(d: Date): Date {
             icon="pi pi-plus"
             styleClass="wf-primario"
             (onClick)="apriForm()"
+            data-guida="registro.nuovo"
             data-testid="registro-nuovo"
             ariaLabel="Registra un nuovo movimento di carico o scarico"
           ></p-button>
@@ -258,7 +262,7 @@ function fineGiornata(d: Date): Date {
       </header>
 
       <!-- Filtri rapidi -------------------------------------------------------->
-      <section class="filters" aria-label="Filtri registro">
+      <section class="filters" aria-label="Filtri registro" data-guida="registro.filtri">
         <div class="filters__field filters__field--tipo">
           <label class="filters__label" for="filtro-tipo">Tipo movimento</label>
           <p-dropdown
@@ -387,7 +391,11 @@ function fineGiornata(d: Date): Date {
       </section>
 
       <!-- Tabella --------------------------------------------------------------->
-      <section class="surface-card table-card" *ngIf="!loading() && !error()">
+      <section
+        class="surface-card table-card"
+        *ngIf="!loading() && !error()"
+        data-guida="registro.elenco"
+      >
         <div class="table-responsive">
           <p-table
             [value]="movimenti()"

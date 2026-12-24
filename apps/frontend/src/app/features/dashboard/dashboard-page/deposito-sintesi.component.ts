@@ -20,7 +20,12 @@ interface GruppoBarre {
   imports: [DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="card" aria-labelledby="deposito-titolo" data-testid="deposito-sintesi">
+    <section
+      class="card"
+      aria-labelledby="deposito-titolo"
+      data-testid="deposito-sintesi"
+      data-guida="dashboard.deposito"
+    >
       <div class="card__h">
         <h2 id="deposito-titolo">Deposito temporaneo</h2>
         <span class="meta">art. 185-bis</span>

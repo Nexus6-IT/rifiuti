@@ -49,7 +49,7 @@ import { VariazioneArchivioDialogComponent } from './variazione-archivio-dialog.
     <section class="pagina">
       <h1>Archivio addebiti</h1>
       <div class="barra-filtri">
-        <span class="barra-filtri__ricerca">
+        <span class="barra-filtri__ricerca" data-guida="addebiti.cerca">
           <i class="pi pi-search" aria-hidden="true"></i>
           <input
             pInputText
@@ -61,7 +61,7 @@ import { VariazioneArchivioDialogComponent } from './variazione-archivio-dialog.
           />
         </span>
         <div class="barra-filtri__destra">
-          <label class="spunta" for="addebiti-solo-attivi">
+          <label class="spunta" for="addebiti-solo-attivi" data-guida="addebiti.solo-attivi">
             <p-checkbox
               inputId="addebiti-solo-attivi"
               [binary]="true"
@@ -74,6 +74,7 @@ import { VariazioneArchivioDialogComponent } from './variazione-archivio-dialog.
           <p-button
             *ngIf="puoVariare()"
             label="Variazione prezzi"
+            data-guida="addebiti.variazione"
             icon="pi pi-percentage"
             [outlined]="true"
             (onClick)="apriVariazione(null)"
@@ -82,6 +83,7 @@ import { VariazioneArchivioDialogComponent } from './variazione-archivio-dialog.
           <p-button
             *ngIf="puoScrivere()"
             label="Nuovo addebito"
+            data-guida="addebiti.nuovo"
             icon="pi pi-plus"
             styleClass="wf-primario"
             (onClick)="apri(null)"
@@ -92,6 +94,7 @@ import { VariazioneArchivioDialogComponent } from './variazione-archivio-dialog.
       <p *ngIf="erroreElenco() as e" role="alert" class="field-error">{{ e }}</p>
       <p-table
         [value]="righe()"
+        data-guida="addebiti.elenco"
         [lazy]="true"
         [lazyLoadOnInit]="false"
         [paginator]="true"

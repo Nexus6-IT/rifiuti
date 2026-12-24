@@ -35,7 +35,11 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
             Le unità locali dell'operatore, così come le restituisce RENTRI
           </p>
         </div>
-        <a routerLink="/rentri/sedi" class="rentri-cross-link" data-testid="rentri-siti-sedi-link"
+        <a
+          data-guida="rentri-unita.sedi"
+          routerLink="/rentri/sedi"
+          class="rentri-cross-link"
+          data-testid="rentri-siti-sedi-link"
           >Gestisci sedi manualmente</a
         >
       </header>
@@ -89,6 +93,7 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
                 }}
               </h2>
               <p-button
+                data-guida="rentri-unita.aggiorna"
                 label="Aggiorna dall'ente"
                 icon="pi pi-refresh"
                 [text]="true"
@@ -108,6 +113,7 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
             </div>
 
             <table
+              data-guida="rentri-unita.tabella"
               *ngIf="sedi().length > 0"
               class="rentri-siti-tabella"
               aria-label="Unità locali RENTRI del tenant"

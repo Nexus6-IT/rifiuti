@@ -67,6 +67,7 @@ interface DatasetRow {
             icon="pi pi-refresh"
             [outlined]="true"
             label="Aggiorna stato"
+            data-guida="riferimento.stato"
             [loading]="loadingStatus()"
             (onClick)="loadStatus()"
             ariaLabel="Aggiorna lo stato dei dataset"
@@ -117,7 +118,11 @@ interface DatasetRow {
       </section>
 
       <!-- === Ricerca === -->
-      <section class="surface-card mb-4" aria-label="Ricerca dati di riferimento">
+      <section
+        class="surface-card mb-4"
+        aria-label="Ricerca dati di riferimento"
+        data-guida="riferimento.ricerca"
+      >
         <h2 class="ref-section-title mb-3">Ricerca</h2>
         <div class="grid formgrid mb-3" style="align-items: end;">
           <div class="field col-12 md:col-4">
@@ -226,7 +231,11 @@ interface DatasetRow {
       </section>
 
       <!-- === Aggiornamento (reseed) === -->
-      <section class="surface-card" aria-label="Aggiornamento dati">
+      <section
+        class="surface-card"
+        aria-label="Aggiornamento dati"
+        data-guida="riferimento.aggiorna"
+      >
         <h2 class="ref-section-title mb-3">Aggiorna dati</h2>
         <div *ngIf="!isAdmin()" class="empty-state empty-state--compact">
           <i class="pi pi-lock empty-state__icon" aria-hidden="true"></i>

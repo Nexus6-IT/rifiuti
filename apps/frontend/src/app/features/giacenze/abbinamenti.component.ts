@@ -93,6 +93,7 @@ export const chiaveAmbito = (a: { cerCode: string; famiglia: string }): string =
         </div>
         <div class="page-actions">
           <p-button
+            data-guida="abbinamenti.fifo"
             *ngIf="vista()?.puoModificare"
             label="Abbina con FIFO i non abbinati"
             icon="pi pi-link"
@@ -236,6 +237,7 @@ export const chiaveAmbito = (a: { cerCode: string; famiglia: string }): string =
         </div>
 
         <section
+          data-guida="abbinamenti.ambito"
           *ngFor="let a of vista()!.ambiti; trackBy: trackAmbito"
           class="surface-card mb-4"
           [attr.aria-labelledby]="'ab-titolo-' + chiaveAmbito(a)"
@@ -357,7 +359,11 @@ export const chiaveAmbito = (a: { cerCode: string; famiglia: string }): string =
           </p-table>
         </section>
 
-        <section *ngIf="vista()!.ambiti.length > 0" class="surface-card mb-4">
+        <section
+          data-guida="abbinamenti.differenze"
+          *ngIf="vista()!.ambiti.length > 0"
+          class="surface-card mb-4"
+        >
           <h2 class="ab-titolo">
             <button
               type="button"

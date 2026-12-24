@@ -1,0 +1,8 @@
+export { GUIDA_ABBINAMENTI } from './abbinamenti.guida'
+export { GUIDA_AUTISTI } from './autisti.guida'
+export { GUIDA_ESITI_CAMPO } from './esiti-campo.guida'
+export { GUIDA_GIACENZE } from './giacenze.guida'
+export { GUIDA_PESE } from './pese.guida'
+export { GUIDA_RICEVUTE_CAMPO } from './ricevute-campo.guida'
+export { GUIDA_RITIRI_GIORNO } from './ritiri-giorno.guida'
+export { GUIDA_RITIRI } from './ritiri.guida'

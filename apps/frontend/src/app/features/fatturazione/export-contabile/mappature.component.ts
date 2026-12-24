@@ -152,6 +152,7 @@ const chiaveRiga = (r: { tipo: TipoMappatura; chiaveWasteflow: string }): string
             [loading]="inCorso()"
             (onClick)="salva()"
             data-testid="mappature-salva"
+            data-guida="fatt-export.salva"
           />
         </div>
       </header>
@@ -210,6 +211,7 @@ const chiaveRiga = (r: { tipo: TipoMappatura; chiaveWasteflow: string }): string
           *ngIf="!adattatore() && adattatori().length > 0 && !caricamento()"
           class="surface-card"
           data-testid="mappature-adattatori"
+          data-guida="fatt-export.gestionali"
         >
           <h2 class="titolo-sezione">Gestionali disponibili</h2>
           <ul class="elenco-adattatori">

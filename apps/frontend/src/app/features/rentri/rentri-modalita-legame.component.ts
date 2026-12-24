@@ -130,6 +130,7 @@ const RICHIEDONO_CERTIFICATO: RentriModalitaLegame[] = ['AUTOMATICA', 'IBRIDA']
             </p>
 
             <div
+              data-guida="rentri-legame.opzioni"
               class="rentri-mode-options"
               role="radiogroup"
               aria-label="Modalità di legame RENTRI"
@@ -160,6 +161,7 @@ const RICHIEDONO_CERTIFICATO: RentriModalitaLegame[] = ['AUTOMATICA', 'IBRIDA']
             </div>
 
             <p-button
+              data-guida="rentri-legame.salva"
               label="Salva"
               icon="pi pi-save"
               [loading]="saving()"

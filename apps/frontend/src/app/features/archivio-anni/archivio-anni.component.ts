@@ -48,7 +48,7 @@ const FILTRI_VUOTI: FormFiltri = { da: '', a: '', cer: '', protocollo: '', contr
     <div class="aa-pagina">
       <div>
         <h1 class="aa-titolo">Archivio anni precedenti</h1>
-        <p class="aa-nota" data-testid="aa-avviso">
+        <p class="aa-nota" data-testid="aa-avviso" data-guida="archivio.avviso">
           Copia in <strong>sola consultazione</strong> dei dati del gestionale precedente, per gli
           anni prima del passaggio. <strong>Non è il registro vigente</strong>: i dati non entrano
           nel registro, nelle giacenze né nei FIR e restano immutabili.
@@ -67,7 +67,7 @@ const FILTRI_VUOTI: FormFiltri = { da: '', a: '', cer: '', protocollo: '', contr
       </p>
 
       <ng-container *ngIf="anni().length > 0">
-        <div class="aa-anni" role="tablist" aria-label="Anni archiviati">
+        <div class="aa-anni" role="tablist" aria-label="Anni archiviati" data-guida="archivio.anni">
           <button
             *ngFor="let a of anni()"
             type="button"
@@ -93,6 +93,7 @@ const FILTRI_VUOTI: FormFiltri = { da: '', a: '', cer: '', protocollo: '', contr
               icon="pi pi-download"
               [outlined]="true"
               (onClick)="scaricaPacchetto(a)"
+              data-guida="archivio.pacchetto"
               data-testid="aa-pacchetto"
             ></p-button>
           </div>
@@ -115,6 +116,7 @@ const FILTRI_VUOTI: FormFiltri = { da: '', a: '', cer: '', protocollo: '', contr
           <form
             class="aa-filtri"
             (submit)="$event.preventDefault(); cerca()"
+            data-guida="archivio.filtri"
             data-testid="aa-filtri"
           >
             <label
@@ -179,7 +181,12 @@ const FILTRI_VUOTI: FormFiltri = { da: '', a: '', cer: '', protocollo: '', contr
             ></p-button>
           </form>
 
-          <p-table [value]="righe()" styleClass="p-datatable-sm" data-testid="aa-tabella">
+          <p-table
+            [value]="righe()"
+            styleClass="p-datatable-sm"
+            data-testid="aa-tabella"
+            data-guida="archivio.tabella"
+          >
             <ng-template pTemplate="header">
               <tr>
                 <th scope="col">Data</th>
@@ -264,7 +271,7 @@ const FILTRI_VUOTI: FormFiltri = { da: '', a: '', cer: '', protocollo: '', contr
             <p-button label="Chiudi" [text]="true" (onClick)="dettaglio.set(null)"></p-button>
           </section>
 
-          <section class="aa-documenti">
+          <section class="aa-documenti" data-guida="archivio.documenti">
             <h2 class="aa-sottotitolo">Documenti forniti dal cliente</h2>
             <p *ngIf="documenti().length === 0" class="aa-nota" data-testid="aa-nessun-documento">
               Nessun documento caricato per questo anno.

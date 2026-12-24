@@ -29,7 +29,12 @@ export function etichettaDataFir(iso: string, adesso: Date = new Date()): string
   imports: [RouterLink, PillolaStatoComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="card" aria-labelledby="fir-recenti-titolo" data-testid="fir-recenti">
+    <section
+      class="card"
+      aria-labelledby="fir-recenti-titolo"
+      data-testid="fir-recenti"
+      data-guida="dashboard.fir-recenti"
+    >
       <div class="card__h">
         <h2 id="fir-recenti-titolo">FIR recenti</h2>
         <span class="meta">ultimi 5</span>

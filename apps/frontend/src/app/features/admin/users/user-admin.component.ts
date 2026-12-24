@@ -77,13 +77,20 @@ const CF_REGEX = /^[A-Za-z0-9]{16}$/
             styleClass="wf-primario"
             (onClick)="openCreateDialog()"
             ariaLabel="Crea un nuovo utente"
+            data-guida="utenti.nuovo"
             data-testid="utenti-nuovo"
           />
         </div>
       </header>
 
       <!-- Selettore tenant (solo SUPER_ADMIN) -->
-      <div *ngIf="isSuperAdmin()" class="barra-filtri" role="search" aria-label="Filtro per tenant">
+      <div
+        *ngIf="isSuperAdmin()"
+        data-guida="utenti.filtro"
+        class="barra-filtri"
+        role="search"
+        aria-label="Filtro per tenant"
+      >
         <div class="barra-filtri__tenant">
           <label for="tenant-filter" class="barra-filtri__etichetta">Tenant</label>
           <p-dropdown
@@ -123,7 +130,7 @@ const CF_REGEX = /^[A-Za-z0-9]{16}$/
       </section>
 
       <!-- Tabella -->
-      <section *ngIf="!error()" class="surface-card">
+      <section *ngIf="!error()" class="surface-card" data-guida="utenti.elenco">
         <div class="table-responsive">
           <p-table
             [value]="users()"
@@ -143,7 +150,7 @@ const CF_REGEX = /^[A-Za-z0-9]{16}$/
                   <th scope="col" class="num-col md-hide">Quota aziende</th>
                 }
                 <th scope="col" class="md-hide">Stato</th>
-                <th scope="col" class="num-col azioni-col">Azioni</th>
+                <th scope="col" class="num-col azioni-col" data-guida="utenti.azioni">Azioni</th>
               </tr>
             </ng-template>
             <ng-template pTemplate="body" let-u>

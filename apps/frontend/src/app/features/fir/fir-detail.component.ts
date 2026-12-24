@@ -208,7 +208,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
 
       @if (!loading() && !error() && fir(); as f) {
         <!-- Dati del formulario -->
-        <section class="surface-card detail-section" aria-label="Dati del formulario">
+        <section
+          class="surface-card detail-section"
+          aria-label="Dati del formulario"
+          data-guida="fir-dettaglio.dati"
+        >
           <h2 class="section-title">Dati del formulario</h2>
           <div class="detail-grid">
             <div class="detail-field">
@@ -284,7 +288,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
         </section>
 
         <!-- Parti coinvolte -->
-        <section class="surface-card detail-section" aria-label="Parti coinvolte">
+        <section
+          class="surface-card detail-section"
+          aria-label="Parti coinvolte"
+          data-guida="fir-dettaglio.parti"
+        >
           <h2 class="section-title">Parti coinvolte</h2>
           <div class="parti-grid">
             <div class="parte-card" data-testid="fir-detail-produttore">
@@ -345,7 +353,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
         </section>
 
         <!-- Dati rifiuto -->
-        <section class="surface-card detail-section" aria-label="Dati rifiuto">
+        <section
+          class="surface-card detail-section"
+          aria-label="Dati rifiuto"
+          data-guida="fir-dettaglio.rifiuto"
+        >
           <h2 class="section-title">Dati rifiuto</h2>
           <div class="detail-grid" data-testid="fir-detail-rifiuto">
             <div class="detail-field">
@@ -406,7 +418,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
 
         <!-- Stato verso RENTRI -->
         @if (mostraStatoRentri(f)) {
-          <section class="surface-card detail-section" aria-label="Stato verso RENTRI">
+          <section
+            class="surface-card detail-section"
+            aria-label="Stato verso RENTRI"
+            data-guida="fir-dettaglio.rentri"
+          >
             <h2 class="section-title">Stato verso RENTRI</h2>
             @if (f.bloccatoInvio) {
               <p-tag
@@ -820,7 +836,11 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
 
         <!-- Azioni disponibili -->
         @if (haAzioni(f)) {
-          <section class="surface-card detail-section" aria-label="Azioni disponibili">
+          <section
+            class="surface-card detail-section"
+            aria-label="Azioni disponibili"
+            data-guida="fir-dettaglio.azioni"
+          >
             <h2 class="section-title">Azioni disponibili</h2>
             @if (motivoDigitale(); as motivo) {
               <p class="continuita-nota" role="note" data-testid="fir-detail-continuita-nota">

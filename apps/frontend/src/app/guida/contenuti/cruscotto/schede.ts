@@ -1,0 +1,6 @@
+export { GUIDA_ANOMALIE } from './anomalie.guida'
+export { GUIDA_ARCHIVIO_ANNI } from './archivio-anni.guida'
+export { GUIDA_DASHBOARD } from './dashboard.guida'
+export { GUIDA_ESG } from './esg.guida'
+export { GUIDA_NOTIFICHE } from './notifications.guida'
+export { GUIDA_REGISTRO } from './registro.guida'

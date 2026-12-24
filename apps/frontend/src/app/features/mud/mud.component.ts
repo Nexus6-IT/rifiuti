@@ -130,7 +130,7 @@ function oggiIso(): string {
       <!-- Pannello selezione anno + azioni -->
       <section class="surface-card mb-4">
         <div class="mud-toolbar">
-          <div class="mud-toolbar__field">
+          <div class="mud-toolbar__field" data-guida="mud.anno">
             <label for="mud-year" class="block mb-2">Anno dei dati</label>
             <p-dropdown
               inputId="mud-year"
@@ -147,6 +147,7 @@ function oggiIso(): string {
           </div>
           <div class="mud-toolbar__actions">
             <p-button
+              data-guida="mud.genera"
               label="Genera report"
               styleClass="wf-primario"
               icon="pi pi-chart-bar"
@@ -158,6 +159,7 @@ function oggiIso(): string {
             <p-button
               *ngIf="downloadVisibile()"
               data-testid="mud-download"
+              data-guida="mud.scarica"
               label="Scarica file MUD"
               icon="pi pi-download"
               [outlined]="true"
@@ -222,7 +224,7 @@ function oggiIso(): string {
       </section>
 
       <!-- Obbligo del MUD (A-W-10): solo chi può modificarlo secondo il backend -->
-      <section *ngIf="obbligo()?.puoModificare" class="surface-card mb-4">
+      <section *ngIf="obbligo()?.puoModificare" class="surface-card mb-4" data-guida="mud.obbligo">
         <div class="mud-obbligo">
           <p-inputSwitch
             inputId="mud-non-dovuto"

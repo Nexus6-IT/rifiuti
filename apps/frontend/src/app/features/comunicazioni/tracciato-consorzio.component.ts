@@ -39,7 +39,7 @@ import { TracciatiService } from './tracciati.service'
       <p-confirmDialog [key]="consorzio"></p-confirmDialog>
       <h2 class="section-title">{{ nome }}</h2>
 
-      <div class="flex flex-wrap gap-3 align-items-end mb-3">
+      <div data-guida="consorzi.periodo" class="flex flex-wrap gap-3 align-items-end mb-3">
         <div class="flex flex-column gap-1">
           <label [for]="'tr-da-' + consorzio">Dal</label>
           <input
@@ -110,7 +110,10 @@ import { TracciatiService } from './tracciati.service'
           </li>
         </ul>
 
-        <div class="flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div
+          data-guida="consorzi.riepilogo"
+          class="flex flex-wrap justify-content-between align-items-center gap-2 mb-3"
+        >
           <span data-testid="tracciato-riepilogo">
             {{ p.numeroRecord }} record da {{ p.numeroMovimenti }} movimenti
           </span>
@@ -132,7 +135,7 @@ import { TracciatiService } from './tracciati.service'
         </p>
       </ng-container>
 
-      <h3 class="section-title">Storico</h3>
+      <h3 data-guida="consorzi.storico" class="section-title">Storico</h3>
       <p
         *ngIf="storico().length === 0"
         class="text-secondary"

@@ -55,7 +55,7 @@ import { EsgReport, EsgService } from './esg.service'
       </header>
 
       <!-- Filtro periodo -->
-      <section class="surface-card mb-4" aria-label="Filtro per periodo">
+      <section class="surface-card mb-4" aria-label="Filtro per periodo" data-guida="esg.filtro">
         <div class="grid formgrid" style="align-items: end;">
           <div class="field col-12 md:col-4">
             <label for="esg-start" class="block mb-2">Data inizio</label>
@@ -139,7 +139,7 @@ import { EsgReport, EsgService } from './esg.service'
       <!-- Report -->
       <ng-container *ngIf="!loading() && !error() && report() as r">
         <!-- KPI principali -->
-        <div class="stat-grid mb-3">
+        <div class="stat-grid mb-3" data-guida="esg.indicatori">
           <div class="stat-card">
             <span class="stat-card__label">Tasso di recupero</span>
             <span class="stat-card__value"
@@ -160,7 +160,7 @@ import { EsgReport, EsgService } from './esg.service'
         </div>
 
         <!-- KPI secondari: totali -->
-        <div class="stat-grid mb-4">
+        <div class="stat-grid mb-4" data-guida="esg.totali">
           <div class="stat-card stat-card--sub">
             <span class="stat-card__label">Prodotto</span>
             <span class="stat-card__value">{{ r.totals.producedKg | number: '1.0-0' }}</span>
@@ -179,7 +179,7 @@ import { EsgReport, EsgService } from './esg.service'
         </div>
 
         <!-- Dettaglio per CER -->
-        <section class="surface-card">
+        <section class="surface-card" data-guida="esg.dettaglio">
           <h2 class="esg-section-title mb-3">Dettaglio per codice CER</h2>
           <div class="table-responsive">
             <p-table [value]="r.byCer" styleClass="p-datatable-sm" [rowHover]="true">

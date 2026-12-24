@@ -1,0 +1,6 @@
+export { GUIDA_PRODUTTORI } from './produttori.guida'
+export { GUIDA_TRASPORTATORI } from './trasportatori.guida'
+export { GUIDA_DESTINATARI } from './destinatari.guida'
+export { GUIDA_COMUNICAZIONI } from './comunicazioni.guida'
+export { GUIDA_CONSORZI } from './consorzi.guida'
+export { GUIDA_ORR } from './orr.guida'

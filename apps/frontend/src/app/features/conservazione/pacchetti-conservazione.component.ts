@@ -82,6 +82,7 @@ interface Lettura {
             [loading]="inCorso()"
             (onClick)="preparaOra()"
             data-testid="pk-prepara"
+            data-guida="cons-pacc.prepara"
           />
         </div>
       </header>
@@ -110,6 +111,7 @@ interface Lettura {
         class="surface-card"
         aria-label="Riepilogo"
         data-testid="pk-riepilogo"
+        data-guida="cons-pacc.riepilogo"
       >
         <p class="nota-pagina" data-testid="pk-riepilogo-ambiente">
           Ambiente: <strong>{{ r.ambiente ? ambienti[r.ambiente] : 'non configurato' }}</strong>
@@ -130,7 +132,7 @@ interface Lettura {
         </p>
       </section>
 
-      <section class="surface-card" aria-label="Filtri">
+      <section class="surface-card" aria-label="Filtri" data-guida="cons-pacc.filtri">
         <div class="riga-azioni">
           <div class="campo">
             <label for="pk-filtro-tipo">Tipo</label>
@@ -181,7 +183,7 @@ interface Lettura {
         </div>
       </section>
 
-      <section class="surface-card" aria-label="Elenco dei pacchetti">
+      <section class="surface-card" aria-label="Elenco dei pacchetti" data-guida="cons-pacc.elenco">
         <p *ngIf="lista() && lista()!.elementi.length === 0" role="status" data-testid="pk-vuoto">
           Nessun pacchetto.
         </p>

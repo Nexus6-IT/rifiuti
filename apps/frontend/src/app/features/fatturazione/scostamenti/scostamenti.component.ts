@@ -83,7 +83,7 @@ export function differenzaDecimale(a: string | null, b: string | null): string |
         />
       </p>
 
-      <div class="table-card">
+      <div class="table-card" data-guida="fatt-scost.elenco">
         <p-table
           [value]="righe()"
           [loading]="caricamento()"
@@ -182,6 +182,7 @@ export function differenzaDecimale(a: string | null, b: string | null): string |
           [totalRecords]="totale()"
           (onPageChange)="cambiaPagina($event)"
           data-testid="scostamenti-paginatore"
+          data-guida="fatt-scost.pagine"
         />
       </div>
 

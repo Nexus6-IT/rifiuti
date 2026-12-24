@@ -39,7 +39,12 @@ const TONO_GRAVITA: Record<VoceAttenzione['gravita'], TonoStato> = {
         }
       </section>
     } @else if (voci.length > 0 || errore) {
-      <section class="card" aria-labelledby="da-fare-oggi-titolo" data-testid="attenzione-fascia">
+      <section
+        class="card"
+        aria-labelledby="da-fare-oggi-titolo"
+        data-testid="attenzione-fascia"
+        data-guida="dashboard.da-fare"
+      >
         <div class="card__h">
           <h2 id="da-fare-oggi-titolo">Da fare oggi</h2>
           <span class="meta num">{{ conteggio }}</span>

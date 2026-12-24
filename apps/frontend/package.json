@@ -30,6 +30,7 @@
     "@sentry/angular": "^10.62.0",
     "chart.js": "^4.4.0",
     "date-fns": "^2.30.0",
+    "driver.js": "^1.14.0",
     "jspdf": "^2.5.1",
     "jspdf-autotable": "^3.8.2",
     "primeflex": "^4.0.0",

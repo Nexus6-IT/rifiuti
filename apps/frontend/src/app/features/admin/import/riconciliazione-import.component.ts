@@ -103,6 +103,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
           <div class="flex align-items-center gap-2 mt-2">
             <input
               id="tenant-id"
+              data-guida="riconciliazione.azienda"
               type="text"
               class="p-inputtext"
               style="min-width: 24rem"
@@ -116,6 +117,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
               icon="pi pi-search"
               [disabled]="!tenantValido()"
               (onClick)="caricaElenco()"
+              data-guida="riconciliazione.cerca"
               data-testid="riconciliazione-cerca"
             ></p-button>
           </div>
@@ -234,6 +236,7 @@ const ETICHETTA_CONFRONTO: Record<ConfrontoRiconciliazione['esito'], string> = {
         <section
           *ngIf="elenco() as righe"
           class="surface-card mt-4"
+          data-guida="riconciliazione.rapporti"
           data-testid="riconciliazione-elenco"
         >
           <h2>Rapporti</h2>

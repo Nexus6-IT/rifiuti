@@ -104,7 +104,11 @@ const VUOTA: ConfigurazioneConservazione = {
           salva.
         </p>
 
-        <section class="surface-card" aria-label="Collegamento con il conservatore">
+        <section
+          class="surface-card"
+          aria-label="Collegamento con il conservatore"
+          data-guida="cons-conf.collegamento"
+        >
           <div class="campo">
             <label for="cons-conservatore">Conservatore</label>
             <select
@@ -246,7 +250,12 @@ const VUOTA: ConfigurazioneConservazione = {
           />
         </section>
 
-        <section *ngIf="esiste()" class="surface-card" aria-label="Verifica e versamento">
+        <section
+          *ngIf="esiste()"
+          class="surface-card"
+          aria-label="Verifica e versamento"
+          data-guida="cons-conf.versamento"
+        >
           <div class="riga-azioni">
             <p-button
               label="Verifica connessione"
@@ -291,7 +300,12 @@ const VUOTA: ConfigurazioneConservazione = {
           </p>
         </section>
 
-        <section *ngIf="esiste()" class="surface-card" aria-label="Checklist di onboarding">
+        <section
+          *ngIf="esiste()"
+          class="surface-card"
+          aria-label="Checklist di onboarding"
+          data-guida="cons-conf.checklist"
+        >
           <h2>Checklist di onboarding</h2>
           <ul class="elenco-passi">
             <li *ngFor="let p of c.passiOnboarding">

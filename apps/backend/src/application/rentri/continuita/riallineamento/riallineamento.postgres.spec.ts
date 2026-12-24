@@ -25,6 +25,7 @@ process.env.DATABASE_URL_SISTEMA = urlComeRuolo(
 
 import { randomUUID } from 'crypto'
 import { TenantContext } from '../../../../core/context/tenant-context'
+import { giornoItaliano } from '../../../../core/time/anno-italiano'
 import { FIR } from '../../../../domain/fir/aggregates/fir.aggregate'
 import { FIRPrismaRepository } from '../../../../infrastructure/persistence/fir-prisma.repository'
 import { PrismaSistemaService } from '../../../../infrastructure/persistence/prisma-sistema.service'
@@ -55,9 +56,9 @@ import { RiallineamentiRepository } from './riallineamenti.repository'
 const REG = '11111111-1111-4111-8111-111111111111'
 const MS_GIORNO = 24 * 60 * 60 * 1000
 
-/** Giorno 'AAAA-MM-GG' (UTC) di `d` piu' `n` giorni: il chiamante passa istanze che a Roma e a UTC hanno lo stesso giorno. */
+/** Giorno italiano 'AAAA-MM-GG' di `d` piu' `n` giorni (subito dopo mezzanotte a Roma il giorno UTC e' ancora quello prima). */
 const giornoPiu = (d: Date, n: number) =>
-  new Date(d.getTime() + n * MS_GIORNO).toISOString().slice(0, 10)
+  new Date(Date.parse(`${giornoItaliano(d)}T00:00:00Z`) + n * MS_GIORNO).toISOString().slice(0, 10)
 
 describe('Riallineamento RENTRI (K8a, Postgres reale, ruolo wasteflow_app)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
