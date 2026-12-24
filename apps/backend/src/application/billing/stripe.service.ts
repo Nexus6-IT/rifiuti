@@ -72,6 +72,28 @@ export class StripeService {
   }
 
   /**
+   * Il cliente ha gia' un abbonamento che fattura o puo' tornare a fatturare. Si chiede a Stripe e non
+   * al nostro database, che dipende dai webhook e puo' essere indietro.
+   */
+  async haAbbonamentoVivo(customerId: string): Promise<boolean> {
+    const { data } = await this.getClient().subscriptions.list({
+      customer: customerId,
+      limit: 100,
+    })
+    return data.some(s => s.status !== 'canceled' && s.status !== 'incomplete_expired')
+  }
+
+  /**
+   * Fa scadere le Checkout Session ancora aperte del cliente: due pagine di pagamento aperte insieme
+   * sarebbero due abbonamenti. Se una non si chiude (pagata un attimo prima) l'errore esce.
+   */
+  async scadiCheckoutAperti(customerId: string): Promise<void> {
+    const sessioni = this.getClient().checkout.sessions
+    const { data } = await sessioni.list({ customer: customerId, status: 'open', limit: 100 })
+    for (const s of data) await sessioni.expire(s.id)
+  }
+
+  /**
    * Crea una Checkout Session per l'upgrade al piano indicato.
    * Returns: URL della pagina di pagamento Stripe Checkout.
    */

@@ -36,7 +36,7 @@ export const GUIDA_ABBONAMENTO: GuidaPagina = {
     },
   ],
   attenzione: [
-    'Se paghi già un piano, non comprarne un altro da qui: rischi due abbonamenti.',
+    'Se paghi già un piano non puoi comprarne un altro: per cambiarlo usa **Gestisci abbonamento**.',
     'Il cambio di piano azzera i moduli personalizzati.',
     'Gli amministratori non contano nel limite di utenti.',
     'Per un’azienda di un gruppo il piano è quello dell’azienda madre e si gestisce solo da lì.',

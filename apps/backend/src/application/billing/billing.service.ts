@@ -16,6 +16,7 @@ import {
   ForbiddenException,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { SubscriptionStatus, SubscriptionTier, Prisma } from '@prisma/client'
@@ -174,7 +175,7 @@ export class BillingService {
     }
 
     // Crea o recupera il Customer Stripe.
-    const customerId = await this.stripeService.getOrCreateCustomer(tenantId, {
+    let customerId = await this.stripeService.getOrCreateCustomer(tenantId, {
       stripeCustomerId: tenant.stripeCustomerId,
       email: tenant.pec ?? undefined,
       name: tenant.ragioneSociale,
@@ -182,9 +183,29 @@ export class BillingService {
 
     // Salva il customerId se è la prima volta.
     if (!tenant.stripeCustomerId) {
-      await this.prisma.tenant.update({
-        where: { id: tenantId },
+      const { count } = await this.prisma.tenant.updateMany({
+        where: { id: tenantId, stripeCustomerId: null },
         data: { stripeCustomerId: customerId },
+      })
+      if (count === 0) {
+        // Un'altra richiesta ha salvato il suo Customer nel frattempo: vale quello. Con due Customer
+        // il controllo sugli abbonamenti vivi non vedrebbe quello dell'altro.
+        const salvato = await this.prisma.tenant.findUnique({
+          where: { id: tenantId },
+          select: { stripeCustomerId: true },
+        })
+        customerId = salvato?.stripeCustomerId ?? customerId
+      }
+    }
+
+    // Prima si chiudono i checkout aperti, poi si cercano abbonamenti vivi: cosi' un pagamento
+    // concluso in mezzo si vede. Il cambio di piano di chi gia' paga passa dal Billing Portal.
+    await this.stripeService.scadiCheckoutAperti(customerId)
+    if (await this.stripeService.haAbbonamentoVivo(customerId)) {
+      throw new ConflictException({
+        error: 'ABBONAMENTO_GIA_ATTIVO',
+        message:
+          'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
       })
     }
 
@@ -358,6 +379,13 @@ export class BillingService {
       this.logger.warn('subscription.deleted: tenant non trovato per customerId', customerId)
       return
     }
+    if (tenant.stripeSubscriptionId && tenant.stripeSubscriptionId !== subscription.id) {
+      // Cancellato un doppione, non l'abbonamento in uso: il piano pagato resta.
+      this.logger.warn(
+        `subscription.deleted: ${subscription.id} non e' l'abbonamento in uso di ${tenant.id}, ignorato`
+      )
+      return
+    }
 
     await this.prisma.tenant.update({
       where: { id: tenant.id },
@@ -503,7 +531,7 @@ export class BillingService {
   private async findTenantByCustomerId(customerId: string) {
     return this.prisma.tenant.findFirst({
       where: { stripeCustomerId: customerId },
-      select: { id: true, subscriptionStatus: true },
+      select: { id: true, subscriptionStatus: true, stripeSubscriptionId: true },
     })
   }
 
