@@ -21,10 +21,13 @@ import { ContrattoGruppoService } from './contratto-gruppo.service'
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
 const mockPrisma = {
+  $transaction: jest.fn(),
+  $queryRaw: jest.fn(),
   tenant: {
     findUnique: jest.fn(),
     findFirst: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
 } as unknown as PrismaService
 
@@ -32,6 +35,8 @@ const mockStripeService = {
   isEnabled: false,
   getOrCreateCustomer: jest.fn(),
   createCheckoutSession: jest.fn(),
+  scadiCheckoutAperti: jest.fn(),
+  abbonamentoVivo: jest.fn(),
   createBillingPortalSession: jest.fn(),
   constructWebhookEvent: jest.fn(),
 } as unknown as StripeService
@@ -86,6 +91,11 @@ describe('BillingService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    ;(mockPrisma.tenant.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+    ;(mockStripeService.scadiCheckoutAperti as jest.Mock).mockResolvedValue(undefined)
+    ;(mockStripeService.abbonamentoVivo as jest.Mock).mockResolvedValue(null)
+    ;(mockPrisma.$transaction as unknown as jest.Mock).mockImplementation(fn => fn(mockPrisma))
+    ;(mockPrisma.$queryRaw as unknown as jest.Mock).mockResolvedValue([{ preso: true }])
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -242,6 +252,122 @@ describe('BillingService', () => {
         service.createCheckoutSession('tenant-uuid-1', 'PROFESSIONAL', 'https://app.example.com')
       ).rejects.toThrow('Account sospeso')
     })
+
+    it('con un abbonamento vivo su Stripe: 409 ABBONAMENTO_GIA_ATTIVO, nessun secondo checkout', async () => {
+      Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+      // Il database non lo sa (webhook perso): fa fede Stripe.
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeCustomerId: 'cus_test123', stripeSubscriptionId: null })
+      )
+      ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_test123')
+      ;(mockStripeService.abbonamentoVivo as jest.Mock).mockResolvedValue({
+        id: 'sub_vivo',
+        status: 'active',
+        items: { data: [{ price: { id: 'price_enterprise_test' } }] },
+      })
+
+      await expect(
+        service.createCheckoutSession('tenant-uuid-1', 'ENTERPRISE', 'https://app.example.com')
+      ).rejects.toMatchObject({ status: 409, response: { error: 'ABBONAMENTO_GIA_ATTIVO' } })
+      expect(mockStripeService.abbonamentoVivo).toHaveBeenCalledWith('cus_test123', null)
+      expect(mockStripeService.createCheckoutSession).not.toHaveBeenCalled()
+      // Il webhook perso si recupera: il piano pagato torna nel database.
+      expect(mockPrisma.tenant.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            stripeSubscriptionId: 'sub_vivo',
+            subscriptionTier: SubscriptionTier.ENTERPRISE,
+            subscriptionStatus: SubscriptionStatus.ACTIVE,
+          }),
+        })
+      )
+    })
+
+    it.each([
+      [
+        'piano registrato inferiore a quello pagato: si riallinea',
+        SubscriptionTier.PROFESSIONAL,
+        1,
+      ],
+      ['stato gia allineato: i moduli personalizzati restano', SubscriptionTier.ENTERPRISE, 0],
+    ])('409 con lo stesso abbonamento, %s', async (_nome, subscriptionTier, aggiornamenti) => {
+      Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+        makeTenant({
+          stripeCustomerId: 'cus_test123',
+          stripeSubscriptionId: 'sub_vivo',
+          subscriptionStatus: SubscriptionStatus.ACTIVE,
+          subscriptionTier,
+        })
+      )
+      ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_test123')
+      ;(mockStripeService.abbonamentoVivo as jest.Mock).mockResolvedValue({
+        id: 'sub_vivo',
+        status: 'active',
+        items: { data: [{ price: { id: 'price_enterprise_test' } }] },
+      })
+      await expect(
+        service.createCheckoutSession('tenant-uuid-1', 'ENTERPRISE', 'https://app.test')
+      ).rejects.toMatchObject({ status: 409 })
+      expect(mockPrisma.tenant.update).toHaveBeenCalledTimes(aggiornamenti)
+    })
+
+    it('un altro checkout della stessa azienda in corso: 409 CHECKOUT_IN_CORSO, Stripe non toccato', async () => {
+      Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeCustomerId: 'cus_test123' })
+      )
+      ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_test123')
+      ;(mockPrisma.$queryRaw as unknown as jest.Mock).mockResolvedValue([{ preso: false }])
+
+      await expect(
+        service.createCheckoutSession('tenant-uuid-1', 'PROFESSIONAL', 'https://app.test')
+      ).rejects.toMatchObject({ status: 409, response: { error: 'CHECKOUT_IN_CORSO' } })
+      expect(mockStripeService.scadiCheckoutAperti).not.toHaveBeenCalled()
+      expect(mockStripeService.createCheckoutSession).not.toHaveBeenCalled()
+    })
+
+    it('chiude i checkout aperti PRIMA di cercare abbonamenti vivi e di aprirne uno nuovo', async () => {
+      Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeCustomerId: 'cus_test123' })
+      )
+      ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_test123')
+      const ordine: string[] = []
+      ;(mockStripeService.scadiCheckoutAperti as jest.Mock).mockImplementation(async () => {
+        ordine.push('scadi')
+      })
+      ;(mockStripeService.abbonamentoVivo as jest.Mock).mockImplementation(async () => {
+        ordine.push('controlla')
+        return null
+      })
+      ;(mockStripeService.createCheckoutSession as jest.Mock).mockImplementation(async () => {
+        ordine.push('crea')
+        return 'https://checkout.stripe.com/test'
+      })
+
+      await service.createCheckoutSession('tenant-uuid-1', 'PROFESSIONAL', 'https://app.test')
+
+      expect(ordine).toEqual(['scadi', 'controlla', 'crea'])
+    })
+
+    it('due primi checkout insieme: chi arriva secondo usa il Customer gia salvato', async () => {
+      Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+      ;(mockPrisma.tenant.findUnique as jest.Mock)
+        .mockResolvedValueOnce(makeTenant())
+        .mockResolvedValueOnce(makeTenant())
+        .mockResolvedValueOnce(makeTenant({ stripeCustomerId: 'cus_primo' }))
+      ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_secondo')
+      ;(mockPrisma.tenant.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(mockStripeService.createCheckoutSession as jest.Mock).mockResolvedValue('https://x.test')
+
+      await service.createCheckoutSession('tenant-uuid-1', 'PROFESSIONAL', 'https://app.test')
+
+      expect(mockStripeService.abbonamentoVivo).toHaveBeenCalledWith('cus_primo', null)
+      expect(mockStripeService.createCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({ customerId: 'cus_primo' })
+      )
+    })
   })
 
   // ── processWebhookEvent — idempotenza ────────────────────────────────────
@@ -339,6 +465,77 @@ describe('BillingService', () => {
           }),
         })
       )
+    })
+  })
+
+  describe('customer.subscription.deleted di un abbonamento diverso da quello in uso', () => {
+    it('non declassa il tenant', async () => {
+      ;(mockPrisma.tenant.findFirst as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeCustomerId: 'cus_test123', stripeSubscriptionId: 'sub_in_uso' })
+      )
+      await service.processWebhookEvent({
+        id: 'evt_sub_deleted_doppione',
+        type: 'customer.subscription.deleted',
+        data: {
+          object: {
+            id: 'sub_doppione',
+            customer: 'cus_test123',
+            status: 'canceled',
+            items: { data: [] },
+          },
+        },
+      } as any)
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+    })
+
+    it('cancellato quello in uso ma un altro paga ancora: il piano passa all altro', async () => {
+      ;(mockPrisma.tenant.findFirst as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeCustomerId: 'cus_test123', stripeSubscriptionId: 'sub_b' })
+      )
+      ;(mockStripeService.abbonamentoVivo as jest.Mock).mockResolvedValue({
+        id: 'sub_a',
+        status: 'active',
+        items: { data: [{ price: { id: 'price_professional_test' } }] },
+      })
+      await service.processWebhookEvent({
+        id: 'evt_sub_deleted_in_uso',
+        type: 'customer.subscription.deleted',
+        data: { object: { id: 'sub_b', customer: 'cus_test123', status: 'canceled' } },
+      } as any)
+      expect(mockPrisma.tenant.update).toHaveBeenCalledTimes(1)
+      expect((mockPrisma.tenant.update as jest.Mock).mock.calls[0][0].data).toMatchObject({
+        stripeSubscriptionId: 'sub_a',
+        subscriptionTier: SubscriptionTier.PROFESSIONAL,
+        subscriptionStatus: SubscriptionStatus.ACTIVE,
+      })
+    })
+
+    it('pagamento riuscito di un doppione: il tenant sospeso resta sospeso', async () => {
+      ;(mockPrisma.tenant.findFirst as jest.Mock).mockResolvedValue(
+        makeTenant({
+          stripeCustomerId: 'cus_test123',
+          stripeSubscriptionId: 'sub_in_uso',
+          subscriptionStatus: SubscriptionStatus.SUSPENDED,
+        })
+      )
+      await service.processWebhookEvent({
+        id: 'evt_riuscito_doppione',
+        type: 'invoice.payment_succeeded',
+        data: { object: { customer: 'cus_test123', subscription: 'sub_doppione' } },
+      } as any)
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+    })
+
+    it('pagamento fallito di un doppione: il tenant non viene sospeso', async () => {
+      ;(mockPrisma.tenant.findFirst as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeCustomerId: 'cus_test123', stripeSubscriptionId: 'sub_in_uso' })
+      )
+      await service.processWebhookEvent({
+        id: 'evt_pagamento_doppione',
+        type: 'invoice.payment_failed',
+        data: { object: { customer: 'cus_test123', subscription: 'sub_doppione' } },
+      } as any)
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
     })
   })
 

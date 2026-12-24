@@ -122,7 +122,18 @@ describe('InvioSdiService — Postgres reale, ruolo wasteflow_app', () => {
   }
 
   const accoda = (az: AziendaT18, ids: string[], confermaGiaEmesso?: boolean) =>
-    servizio.accoda(az.tenantId, az.utenteId, { ids, confermaGiaEmesso })
+    servizio.accoda(az.tenantId, az.utenteId, { ids, confermaGiaEmesso, confermaSandbox: true })
+
+  it('ambiente SANDBOX senza conferma: 409 AMBIENTE_SANDBOX, nulla scritto e documento non emesso', async () => {
+    const az = await aziendaSdi()
+    const [d] = await b.definitivi(az, 1)
+    expect(await esito(servizio.accoda(az.tenantId, az.utenteId, { ids: [d.id] }))).toEqual({
+      status: 409,
+      codice: 'AMBIENTE_SANDBOX',
+    })
+    expect(await trasmissioni(az.tenantId)).toEqual([])
+    expect((await documentoRiga(d.id)).emesso_il).toBeNull()
+  })
 
   it('un documento definitivo: una trasmissione DA_INVIARE con nome file e impronta dell XML, documento emesso', async () => {
     const az = await aziendaSdi()

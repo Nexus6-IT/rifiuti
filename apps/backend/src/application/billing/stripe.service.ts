@@ -11,6 +11,22 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import Stripe from 'stripe'
 
+/**
+ * Tetto delle chiamate fatte tenendo il lock del checkout: col predefinito dell'SDK (80 s e 2 ritentativi)
+ * la transazione scadrebbe prima della risposta e il lock si libererebbe a meta' lavoro.
+ */
+const OPZIONI_SOTTO_LOCK: Stripe.RequestOptions = { timeout: 10_000, maxNetworkRetries: 0 }
+
+/** Dal piu' al meno affidabile come contratto in corso; gli stati assenti non sono vivi. */
+const ORDINE_STATI_VIVI: readonly Stripe.Subscription.Status[] = [
+  'active',
+  'trialing',
+  'past_due',
+  'unpaid',
+  'paused',
+  'incomplete',
+]
+
 @Injectable()
 export class StripeService {
   private readonly logger = new Logger(StripeService.name)
@@ -72,6 +88,38 @@ export class StripeService {
   }
 
   /**
+   * L'abbonamento del cliente che fattura o puo' tornare a fatturare, o null. Fra piu' d'uno vince lo
+   * stato migliore (`ORDINE_STATI_VIVI`), a parita' quello gia' registrato da noi. Si chiede a Stripe e
+   * non al nostro database, che dipende dai webhook e puo' essere indietro.
+   */
+  async abbonamentoVivo(
+    customerId: string,
+    registrato: string | null = null
+  ): Promise<Stripe.Subscription | null> {
+    const { data } = await this.getClient().subscriptions.list(
+      { customer: customerId, limit: 100 },
+      OPZIONI_SOTTO_LOCK
+    )
+    const posto = (s: Stripe.Subscription) =>
+      ORDINE_STATI_VIVI.indexOf(s.status) * 2 + (s.id === registrato ? 0 : 1)
+    const vivi = data.filter(s => ORDINE_STATI_VIVI.includes(s.status))
+    return vivi.sort((a, b) => posto(a) - posto(b))[0] ?? null
+  }
+
+  /**
+   * Fa scadere le Checkout Session ancora aperte del cliente: due pagine di pagamento aperte insieme
+   * sarebbero due abbonamenti. Se una non si chiude (pagata un attimo prima) l'errore esce.
+   */
+  async scadiCheckoutAperti(customerId: string): Promise<void> {
+    const sessioni = this.getClient().checkout.sessions
+    const { data } = await sessioni.list(
+      { customer: customerId, status: 'open', limit: 100 },
+      OPZIONI_SOTTO_LOCK
+    )
+    for (const s of data) await sessioni.expire(s.id, {}, OPZIONI_SOTTO_LOCK)
+  }
+
+  /**
    * Crea una Checkout Session per l'upgrade al piano indicato.
    * Returns: URL della pagina di pagamento Stripe Checkout.
    */
@@ -83,20 +131,23 @@ export class StripeService {
     cancelUrl: string
   }): Promise<string> {
     const stripe = this.getClient()
-    const session = await stripe.checkout.sessions.create({
-      customer: params.customerId,
-      mode: 'subscription',
-      line_items: [{ price: params.priceId, quantity: 1 }],
-      success_url: params.successUrl,
-      cancel_url: params.cancelUrl,
-      metadata: { tenantId: params.tenantId },
-      subscription_data: {
+    const session = await stripe.checkout.sessions.create(
+      {
+        customer: params.customerId,
+        mode: 'subscription',
+        line_items: [{ price: params.priceId, quantity: 1 }],
+        success_url: params.successUrl,
+        cancel_url: params.cancelUrl,
         metadata: { tenantId: params.tenantId },
+        subscription_data: {
+          metadata: { tenantId: params.tenantId },
+        },
+        // Modalità trial: i nuovi checkout partono con 30 giorni di prova
+        // SOLO se il tenant è ancora in TRIAL (verificato dal BillingService).
+        allow_promotion_codes: true,
       },
-      // Modalità trial: i nuovi checkout partono con 30 giorni di prova
-      // SOLO se il tenant è ancora in TRIAL (verificato dal BillingService).
-      allow_promotion_codes: true,
-    })
+      OPZIONI_SOTTO_LOCK
+    )
     return session.url!
   }
 

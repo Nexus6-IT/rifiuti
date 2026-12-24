@@ -160,7 +160,7 @@ export async function accodaInvio(token: string, documentoId: string): Promise<v
     'POST',
     '/documenti-fattura/invio-sdi',
     token,
-    { ids: [documentoId] }
+    { ids: [documentoId], confermaSandbox: true }
   )
   expect(r.accodate, `invio accodato: ${JSON.stringify(r)}`).toHaveLength(1)
 }

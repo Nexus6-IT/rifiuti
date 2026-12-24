@@ -193,7 +193,10 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       versione: v.configurazione.versione,
     })
     const [doc] = await b.definitivi(az, 1)
-    const r = await accodamento.accoda(az.tenantId, az.utenteId, { ids: [doc.id] })
+    const r = await accodamento.accoda(az.tenantId, az.utenteId, {
+      ids: [doc.id],
+      confermaSandbox: true,
+    })
     await elaboraInvio.giroAzienda(az.tenantId, T0, { invii: true })
     const trasmissioneId = r.accodate[0].trasmissioneId
     const [t] = await owner.$queryRawUnsafe<{ stato: string; id_provider: string }[]>(

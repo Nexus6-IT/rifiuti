@@ -9,7 +9,7 @@
 //
 // Condizioni che valgono per tutta la richiesta (409, nulla scritto): configurazione assente o non
 // verificata, `invio_attivo` spento, provider non disponibile, interruttore globale `SDI_INVII_ATTIVI`
-// spento. Condizioni per documento (saltati col motivo, nel 202): vedi `MotivoSaltoSdi`.
+// spento, ambiente `SANDBOX` senza `confermaSandbox`. Condizioni per documento (saltati col motivo, nel 202): vedi `MotivoSaltoSdi`.
 import { randomUUID } from 'node:crypto'
 import {
   BadRequestException,
@@ -76,6 +76,10 @@ const MSG_NON_PRONTO: Record<string, string> = {
   SDI_NON_CONFIGURATO: 'L’azienda non ha una configurazione SDI verificata.',
   INVIO_SDI_NON_ATTIVO: 'L’invio allo SDI non è attivo per questa azienda.',
   INVII_SDI_SOSPESI: 'Gli invii allo SDI sono sospesi dal server.',
+  AMBIENTE_CAMBIATO:
+    'L’invio fallito era in un altro ambiente (prova o produzione). Se è una fattura vera usa «Invia allo SDI».',
+  AMBIENTE_SANDBOX:
+    'L’azienda è collegata all’ambiente di prova: la fattura non arriverebbe allo SDI, ma risulterebbe emessa.',
 }
 const conflitto = (codice: string) =>
   new ConflictException({ error: codice, message: MSG_NON_PRONTO[codice] ?? codice })
@@ -96,11 +100,13 @@ export class InvioSdiService {
    * Accoda i documenti indicati. `confermaGiaEmesso`: l'utente sa che il documento e' gia' stato
    * emesso dall'invio SDI (ultima trasmissione scartata o in errore) e accetta un nuovo invio.
    * Non vale per un documento emesso fuori SDI (`EMESSO_FUORI_SDI`): quello non si invia piu'.
+   * `confermaSandbox`: in `SANDBOX` nulla arriva allo SDI ma il documento diventa emesso e non si annulla
+   * piu'; senza la conferma 409 `AMBIENTE_SANDBOX`, prima di toccare i documenti.
    */
   async accoda(
     tenantId: string,
     utenteId: string,
-    dati: { ids: readonly string[]; confermaGiaEmesso?: boolean }
+    dati: { ids: readonly string[]; confermaGiaEmesso?: boolean; confermaSandbox?: boolean }
   ): Promise<EsitoAccodamento> {
     const ids = [...new Set(dati.ids)]
     if (ids.length === 0) {
@@ -122,6 +128,9 @@ export class InvioSdiService {
       })
     }
     const config = await this.configurazionePronta(tenantId)
+    if (config.ambiente === 'SANDBOX' && dati.confermaSandbox !== true) {
+      throw conflitto('AMBIENTE_SANDBOX')
+    }
     const oggi = giornoItaliano(this.orologio())
     const gia = dati.confermaGiaEmesso === true
 
@@ -174,17 +183,21 @@ export class InvioSdiService {
     const inErrore = await nelContestoTenant(
       tenantId,
       async () =>
-        this.prisma.$queryRaw<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM "trasmissioni_sdi"
+        this.prisma.$queryRaw<{ ambiente: string }[]>`
+        SELECT ambiente FROM "trasmissioni_sdi"
         WHERE tenant_id = ${tenantId}::uuid AND documento_id = ${documentoId}::uuid
-          AND stato = 'ERRORE_INVIO'`
+          AND stato = 'ERRORE_INVIO'
+        ORDER BY created_at DESC, id DESC LIMIT 1`
     )
-    if (d.viva || inErrore[0].n === 0) {
+    if (d.viva || inErrore.length === 0) {
       throw new ConflictException({
         error: 'RIPROVA_NON_AMMESSA',
         message: 'Si può riprovare solo un invio finito in errore e senza altre trasmissioni.',
       })
     }
+    // La riprova resta nell'ambiente dell'invio fallito: da PRODUZIONE a SANDBOX sembrerebbe consegnato
+    // senza esserlo, da SANDBOX a PRODUZIONE una fattura di prova arriverebbe allo SDI.
+    if (inErrore[0].ambiente !== config.ambiente) throw conflitto('AMBIENTE_CAMBIATO')
     // Il documento e' gia' emesso (la trasmissione precedente lo ha emesso): niente conferma.
     const motivo = this.motivoSalto(d, config, oggi, true)
     if (motivo !== null) {

@@ -40,13 +40,14 @@ export class InvioSdiController {
   @ApiOperation({ summary: 'Accoda i documenti per l`invio allo SDI (202 con accodate e saltate)' })
   @ApiResponse({
     status: 409,
-    description: 'SDI_NON_CONFIGURATO, INVIO_SDI_NON_ATTIVO o INVII_SDI_SOSPESI',
+    description: 'SDI_NON_CONFIGURATO, INVIO_SDI_NON_ATTIVO, INVII_SDI_SOSPESI o AMBIENTE_SANDBOX',
   })
   @ApiResponse({ status: 400, description: 'TROPPI_DOCUMENTI, NESSUN_DOCUMENTO' })
   async invia(@Req() req: any, @Body() dto: InvioSdiDto) {
     return this.invio.accoda(await this.amministratore(req), req.user.id, {
       ids: dto.ids,
       confermaGiaEmesso: dto.confermaGiaEmesso,
+      confermaSandbox: dto.confermaSandbox,
     })
   }
 

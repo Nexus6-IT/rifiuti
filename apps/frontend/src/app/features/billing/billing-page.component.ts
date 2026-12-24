@@ -241,7 +241,7 @@ const PIANI: PianoInfo[] = [
           </dl>
 
           <!-- Bottone portale Billing (se ha già un abbonamento Stripe) -->
-          @if (billingStatus()!.stripeSubscriptionId) {
+          @if (billingStatus()!.stripeSubscriptionId || abbonamentoEsistente()) {
             <div class="current-plan-card__actions">
               <button
                 pButton
@@ -779,6 +779,8 @@ export class BillingPageComponent implements OnInit {
   readonly testMode = signal(false)
   readonly checkoutLoading = signal<'PROFESSIONAL' | 'ENTERPRISE' | null>(null)
   readonly portalLoading = signal(false)
+  /** Il server ha rifiutato un checkout: un abbonamento c'e' anche se il nostro stato non lo sa. */
+  readonly abbonamentoEsistente = signal(false)
 
   readonly piani = PIANI
 
@@ -846,6 +848,15 @@ export class BillingPageComponent implements OnInit {
       },
       error: err => {
         this.checkoutLoading.set(null)
+        if (err?.error?.error === 'ABBONAMENTO_GIA_ATTIVO') {
+          this.abbonamentoEsistente.set(true)
+          // Il server puo' aver riallineato il piano: si rilegge.
+          this.caricaStato()
+          this.errorMsg.set(
+            'L’azienda ha già un abbonamento: per cambiare piano usa «Gestisci abbonamento».'
+          )
+          return
+        }
         this.errorMsg.set('Impossibile avviare il checkout. Riprova o contatta il supporto.')
         console.error('[BillingPage] Errore checkout:', err)
       },

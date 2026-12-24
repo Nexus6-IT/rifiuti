@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { provideRouter, ActivatedRoute, Router, convertToParamMap } from '@angular/router'
-import { of, throwError } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
 import { FirListComponent } from './fir-list.component'
 import { FirService } from './fir.service'
 import { FIR, FIRStato } from '../../shared/models/fir.model'
@@ -90,6 +90,73 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
     component.newFIR.rifiuto.cerCode = '150101'
     component.newFIR.rifiuto.quantita = 10
   }
+
+  describe('esportazione dell elenco', () => {
+    const fir = (n: number) => ({ id: `f${n}` }) as unknown as FIR
+    const pagina = (items: FIR[], total: number, nonLeggibili = 0) =>
+      of({ items, total, page: 1, limit: 100000, totalPages: 1, nonLeggibili }) as never
+    let esporta: ExportService
+    let messaggi: jasmine.Spy
+
+    beforeEach(() => {
+      esporta = TestBed.inject(ExportService)
+      spyOn(esporta, 'exportFIRListToPDF')
+      spyOn(esporta, 'exportFIRListToExcel')
+      messaggi = spyOn((component as any).messageService, 'add')
+      // A schermo c'e' solo la prima pagina.
+      component.firList = [fir(1)]
+      component.totalRecords = 3
+    })
+
+    it('chiede tutto l elenco col filtro di stato e lo esporta, non solo la pagina visibile', () => {
+      component.selectedStato = 'EMESSO' as FIRStato
+      firService.getFIRList.and.returnValue(pagina([fir(1), fir(2), fir(3)], 3))
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.mostRecent().args).toEqual([
+        1,
+        100000,
+        'EMESSO' as FIRStato,
+      ])
+      expect(esporta.exportFIRListToExcel).toHaveBeenCalledWith([fir(1), fir(2), fir(3)])
+      component.exportToPDF()
+      expect(esporta.exportFIRListToPDF).toHaveBeenCalledWith([fir(1), fir(2), fir(3)])
+      expect(component.firList).toEqual([fir(1)])
+      expect(component.esportazioneInCorso).toBeFalse()
+    })
+
+    it('risposta incompleta: nessun file parziale, errore', () => {
+      firService.getFIRList.and.returnValue(pagina([fir(1), fir(2)], 3))
+      component.exportToExcel()
+      expect(esporta.exportFIRListToExcel).not.toHaveBeenCalled()
+      expect(messaggi.calls.mostRecent().args[0].severity).toBe('error')
+    })
+
+    it('formulari non leggibili: il file esce ma l avviso dice quanti mancano', () => {
+      firService.getFIRList.and.returnValue(pagina([fir(1)], 1, 2))
+      component.exportToPDF()
+      expect(esporta.exportFIRListToPDF).toHaveBeenCalled()
+      expect(messaggi.calls.mostRecent().args[0]).toEqual(
+        jasmine.objectContaining({ severity: 'warn', detail: jasmine.stringContaining('2') })
+      )
+    })
+
+    it('errore del server: nessun file, messaggio e pulsante di nuovo attivo', () => {
+      firService.getFIRList.and.returnValue(throwError(() => new Error('giu')))
+      component.exportToExcel()
+      expect(esporta.exportFIRListToExcel).not.toHaveBeenCalled()
+      expect(messaggi.calls.mostRecent().args[0].severity).toBe('error')
+      expect(component.esportazioneInCorso).toBeFalse()
+    })
+
+    it('un secondo clic durante la richiesta non ne avvia un altra', () => {
+      const risposta = new Subject<never>()
+      firService.getFIRList.and.returnValue(risposta)
+      firService.getFIRList.calls.reset()
+      component.exportToExcel()
+      component.exportToPDF()
+      expect(firService.getFIRList).toHaveBeenCalledTimes(1)
+    })
+  })
 
   it('non crea il FIR se manca la provenienza del rifiuto', () => {
     compilaCampiBaseObbligatori()

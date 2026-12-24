@@ -20,4 +20,12 @@ export class InvioSdiDto {
   @IsOptional()
   @IsBoolean()
   confermaGiaEmesso?: boolean
+
+  @ApiPropertyOptional({
+    description:
+      'true = l`azienda e` in SANDBOX e l`utente accetta che i documenti diventino emessi senza arrivare allo SDI. Senza: 409 AMBIENTE_SANDBOX',
+  })
+  @IsOptional()
+  @IsBoolean()
+  confermaSandbox?: boolean
 }
