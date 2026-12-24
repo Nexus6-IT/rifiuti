@@ -395,7 +395,8 @@ describe('RLS: gruppi, cambio azienda e rotte pubbliche col ruolo applicativo (P
       const billing = () =>
         new BillingService(
           app,
-          {} as never,
+          // Nessun altro abbonamento vivo: la cancellazione declassa l'azienda.
+          { abbonamentoVivo: () => Promise.resolve(null) } as never,
           { get: () => undefined } as unknown as ConfigService,
           {} as never
         )
