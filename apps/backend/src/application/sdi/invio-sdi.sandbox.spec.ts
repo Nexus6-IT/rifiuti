@@ -74,7 +74,10 @@ describe('InvioSdiService: ambiente SANDBOX', () => {
   it.each(['SANDBOX', 'PRODUZIONE'] as const)(
     'riprova in %s di un invio fallito nell altro ambiente: 409 AMBIENTE_CAMBIATO',
     async ambiente => {
-      const { s, xml } = banco(ambiente, [[DOCUMENTO], [{ n: 1, altroAmbiente: true }]])
+      const { s, xml } = banco(ambiente, [
+        [DOCUMENTO],
+        [{ ambiente: ambiente === 'SANDBOX' ? 'PRODUZIONE' : 'SANDBOX' }],
+      ])
       await expect(s.riprova(T, U, D)).rejects.toMatchObject({
         status: 409,
         response: { error: 'AMBIENTE_CAMBIATO' },

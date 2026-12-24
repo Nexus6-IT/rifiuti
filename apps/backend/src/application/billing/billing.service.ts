@@ -169,6 +169,7 @@ export class BillingService {
         pec: true,
         ragioneSociale: true,
         subscriptionStatus: true,
+        subscriptionTier: true,
         stripeSubscriptionId: true,
       },
     })
@@ -211,10 +212,15 @@ export class BillingService {
       // Prima si chiudono i checkout aperti, poi si cercano abbonamenti vivi: cosi' un pagamento
       // concluso in mezzo si vede. Il cambio di piano di chi gia' paga passa dal Billing Portal.
       await this.stripeService.scadiCheckoutAperti(customerId)
-      const vivo = await this.stripeService.abbonamentoVivo(customerId)
+      const vivo = await this.stripeService.abbonamentoVivo(customerId, tenant.stripeSubscriptionId)
       if (vivo) {
-        // Webhook perso: il cliente paga ma il nostro stato non lo sa. Si riallinea qui.
-        if (tenant.stripeSubscriptionId !== vivo.id && STATI_DA_RIALLINEARE.includes(vivo.status)) {
+        // Webhook perso o in ritardo: il nostro stato non e' quello che il cliente paga. Si riallinea
+        // solo se differisce, perche' l'aggiornamento azzera i moduli personalizzati.
+        const diverso =
+          tenant.stripeSubscriptionId !== vivo.id ||
+          tenant.subscriptionTier !== this.tierDi(vivo) ||
+          tenant.subscriptionStatus !== this.mapStripeStatus(vivo.status)
+        if (diverso && STATI_DA_RIALLINEARE.includes(vivo.status)) {
           await this.applySubscriptionUpdate(tenantId, vivo)
         }
         throw new ConflictException({
@@ -455,14 +461,8 @@ export class BillingService {
 
     const tenant = await this.findTenantByCustomerId(customerId)
     if (!tenant) return
-    const abbonamentoId =
-      typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
-    if (
-      abbonamentoId &&
-      tenant.stripeSubscriptionId &&
-      abbonamentoId !== tenant.stripeSubscriptionId
-    ) {
-      this.logger.warn(`payment_failed: ${abbonamentoId} non e' l'abbonamento in uso, ignorato`)
+    if (this.fatturaDiUnDoppione(invoice, tenant)) {
+      this.logger.warn(`payment_failed di un abbonamento non in uso di ${tenant.id}, ignorato`)
       return
     }
 
@@ -482,6 +482,8 @@ export class BillingService {
     const tenant = await this.findTenantByCustomerId(customerId)
     if (!tenant) return
 
+    if (this.fatturaDiUnDoppione(invoice, tenant)) return
+
     // Ripristina ACTIVE se era SUSPENDED (pagamento risolto).
     if (tenant.subscriptionStatus === SubscriptionStatus.SUSPENDED) {
       await this.prisma.tenant.update({
@@ -494,15 +496,26 @@ export class BillingService {
 
   // ─── Utilities ────────────────────────────────────────────────────────────
 
+  private tierDi(subscription: Stripe.Subscription): SubscriptionTier {
+    const priceId = subscription.items?.data[0]?.price?.id
+    return (priceId && this.priceIds[priceId]) || SubscriptionTier.PROFESSIONAL
+  }
+
+  /** La fattura riguarda un abbonamento diverso da quello registrato (un doppione). */
+  private fatturaDiUnDoppione(
+    invoice: Stripe.Invoice,
+    tenant: { stripeSubscriptionId: string | null }
+  ): boolean {
+    const id =
+      typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
+    return !!id && !!tenant.stripeSubscriptionId && id !== tenant.stripeSubscriptionId
+  }
+
   private async applySubscriptionUpdate(
     tenantId: string,
     subscription: Stripe.Subscription
   ): Promise<void> {
-    const priceId = subscription.items?.data[0]?.price?.id
-    const tier = priceId
-      ? (this.priceIds[priceId] ?? SubscriptionTier.PROFESSIONAL)
-      : SubscriptionTier.PROFESSIONAL
-
+    const tier = this.tierDi(subscription)
     const status = this.mapStripeStatus(subscription.status)
     const subscriptionEnd = subscription.current_period_end
       ? new Date(subscription.current_period_end * 1000)

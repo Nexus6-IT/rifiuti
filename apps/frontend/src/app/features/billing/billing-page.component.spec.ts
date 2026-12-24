@@ -47,6 +47,7 @@ describe('BillingPageComponent: abbonamento gia attivo', () => {
     fixture.detectChanges()
     expect(testo()).toContain('ha già un abbonamento')
     expect(gestisci()).toBeTrue()
+    expect(api.getStatus).toHaveBeenCalledTimes(2)
   })
 
   it('altro errore: messaggio generico', () => {

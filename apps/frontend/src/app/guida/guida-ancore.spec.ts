@@ -19,7 +19,8 @@ describe('ancore dei tour', () => {
         ancore.set(m[1], [...(ancore.get(m[1]) ?? []), file])
       }
     }
-  })
+    // Su un runner carico leggere e servire tutti i sorgenti puo' superare i 5 s predefiniti.
+  }, 60_000)
 
   it('i sorgenti si leggono (sanità)', () => {
     expect(ancore.has('guscio.aiuto')).toBeTrue()

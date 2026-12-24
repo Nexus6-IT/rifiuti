@@ -23,7 +23,10 @@ describe('StripeService: presidi contro il doppio abbonamento', () => {
     await expect(servizio({ subscriptions: { list } }).abbonamentoVivo('cus_1')).resolves.toEqual(
       atteso
     )
-    expect(list).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_1' }))
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({ customer: 'cus_1' }),
+      expect.objectContaining({ timeout: 10_000 })
+    )
   })
 
   it('abbonamentoVivo: nessun abbonamento → null', async () => {
@@ -45,12 +48,35 @@ describe('StripeService: presidi contro il doppio abbonamento', () => {
     ).resolves.toMatchObject({ id: 'sub_attivo' })
   })
 
+  it('abbonamentoVivo: past_due prima di incomplete; a parita di stato quello registrato', async () => {
+    const cerca = (data: unknown[], registrato?: string) =>
+      servizio({
+        subscriptions: { list: jest.fn().mockResolvedValue({ data }) },
+      }).abbonamentoVivo('cus_1', registrato)
+    await expect(
+      cerca([
+        { id: 'a', status: 'incomplete' },
+        { id: 'b', status: 'past_due' },
+      ])
+    ).resolves.toMatchObject({ id: 'b' })
+    await expect(
+      cerca(
+        [
+          { id: 'b', status: 'active' },
+          { id: 'a', status: 'active' },
+        ],
+        'a'
+      )
+    ).resolves.toMatchObject({ id: 'a' })
+  })
+
   it('scadiCheckoutAperti: scade ogni sessione aperta del cliente', async () => {
     const list = jest.fn().mockResolvedValue({ data: [{ id: 'cs_1' }, { id: 'cs_2' }] })
     const expire = jest.fn().mockResolvedValue({})
     await servizio({ checkout: { sessions: { list, expire } } }).scadiCheckoutAperti('cus_1')
     expect(list).toHaveBeenCalledWith(
-      expect.objectContaining({ customer: 'cus_1', status: 'open' })
+      expect.objectContaining({ customer: 'cus_1', status: 'open' }),
+      expect.objectContaining({ timeout: 10_000 })
     )
     expect(expire.mock.calls.map(c => c[0])).toEqual(['cs_1', 'cs_2'])
   })

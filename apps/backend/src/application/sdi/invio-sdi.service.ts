@@ -77,7 +77,7 @@ const MSG_NON_PRONTO: Record<string, string> = {
   INVIO_SDI_NON_ATTIVO: 'L’invio allo SDI non è attivo per questa azienda.',
   INVII_SDI_SOSPESI: 'Gli invii allo SDI sono sospesi dal server.',
   AMBIENTE_CAMBIATO:
-    'L’invio fallito era in un altro ambiente (prova o produzione): usa «Invia allo SDI».',
+    'L’invio fallito era in un altro ambiente (prova o produzione). Se è una fattura vera usa «Invia allo SDI».',
   AMBIENTE_SANDBOX:
     'L’azienda è collegata all’ambiente di prova: la fattura non arriverebbe allo SDI, ma risulterebbe emessa.',
 }
@@ -183,14 +183,13 @@ export class InvioSdiService {
     const inErrore = await nelContestoTenant(
       tenantId,
       async () =>
-        this.prisma.$queryRaw<{ n: number; altroAmbiente: boolean }[]>`
-        SELECT count(*)::int AS n,
-               COALESCE(bool_or(ambiente <> ${config.ambiente}), false) AS "altroAmbiente"
-        FROM "trasmissioni_sdi"
+        this.prisma.$queryRaw<{ ambiente: string }[]>`
+        SELECT ambiente FROM "trasmissioni_sdi"
         WHERE tenant_id = ${tenantId}::uuid AND documento_id = ${documentoId}::uuid
-          AND stato = 'ERRORE_INVIO'`
+          AND stato = 'ERRORE_INVIO'
+        ORDER BY created_at DESC, id DESC LIMIT 1`
     )
-    if (d.viva || inErrore[0].n === 0) {
+    if (d.viva || inErrore.length === 0) {
       throw new ConflictException({
         error: 'RIPROVA_NON_AMMESSA',
         message: 'Si può riprovare solo un invio finito in errore e senza altre trasmissioni.',
@@ -198,7 +197,7 @@ export class InvioSdiService {
     }
     // La riprova resta nell'ambiente dell'invio fallito: da PRODUZIONE a SANDBOX sembrerebbe consegnato
     // senza esserlo, da SANDBOX a PRODUZIONE una fattura di prova arriverebbe allo SDI.
-    if (inErrore[0].altroAmbiente) throw conflitto('AMBIENTE_CAMBIATO')
+    if (inErrore[0].ambiente !== config.ambiente) throw conflitto('AMBIENTE_CAMBIATO')
     // Il documento e' gia' emesso (la trasmissione precedente lo ha emesso): niente conferma.
     const motivo = this.motivoSalto(d, config, oggi, true)
     if (motivo !== null) {

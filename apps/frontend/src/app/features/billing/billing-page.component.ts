@@ -850,6 +850,8 @@ export class BillingPageComponent implements OnInit {
         this.checkoutLoading.set(null)
         if (err?.error?.error === 'ABBONAMENTO_GIA_ATTIVO') {
           this.abbonamentoEsistente.set(true)
+          // Il server puo' aver riallineato il piano: si rilegge.
+          this.caricaStato()
           this.errorMsg.set(
             'L’azienda ha già un abbonamento: per cambiare piano usa «Gestisci abbonamento».'
           )
