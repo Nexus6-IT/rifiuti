@@ -20,7 +20,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
       testo:
         'Con il modulo RENTRI mostra lo stato dell’invio o il numero del formulario su RENTRI.',
     },
-    { nome: 'Esporta', testo: 'Crea un file PDF o Excel dell’elenco che hai davanti.' },
+    { nome: 'Esporta', testo: 'Crea un file PDF o Excel di tutto l’elenco, su tutte le pagine.' },
   ],
   comeSiFa: [
     {
@@ -110,7 +110,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
   ],
   attenzione: [
     'Il campo **Cerca** per ora non filtra l’elenco: usa **Filtra per stato**.',
-    'Il file di **Esporta** contiene solo i formulari della pagina che stai vedendo.',
+    '**Esporta** tiene conto di **Filtra per stato** e contiene tutte le pagine dell’elenco.',
     'Un formulario emesso non si modifica: va annullato e rifatto.',
     'Se il formulario ha un numero RENTRI, aprilo dalla **Dashboard** o dai **Ritiri**. Lì usa **Annulla il formulario**.',
     'Per annullarlo serve il motivo. L’annullo presso l’ente non si può disfare.',

@@ -16,7 +16,7 @@ import { CardModule } from 'primeng/card'
 import { MenuItem } from 'primeng/api'
 import { TooltipModule } from 'primeng/tooltip'
 import { Observable } from 'rxjs'
-import { shareReplay } from 'rxjs/operators'
+import { finalize, shareReplay } from 'rxjs/operators'
 import { FirService, CreateFIRDto, ModificaFIRDto, TipoTratta } from './fir.service'
 import { InputTextareaModule } from 'primeng/inputtextarea'
 import { CheckboxModule } from 'primeng/checkbox'
@@ -61,6 +61,9 @@ import { ConsegnaDaAccessoComponent, SceltaConsegna } from './consegna-da-access
 import { NumeroItalianoDirective } from '../../shared/directives/numero-it.directive'
 
 /** Ruoli autorizzati a trasmettere/confermare verso RENTRI (v. RENTRISyncController backend). */
+/** Tetto della richiesta unica dell'esportazione: oltre, si chiede di filtrare. */
+const LIMITE_ESPORTAZIONE_FIR = 100_000
+
 const RENTRI_ROLES = ['SUPER_ADMIN', 'ADMIN', 'OPERATOR']
 
 type RuoloConSede = 'produttore' | 'destinatario'
@@ -115,7 +118,7 @@ interface OpzioneSede {
             icon="pi pi-download"
             [model]="exportMenuItems"
             [outlined]="true"
-            [disabled]="loading || firList.length === 0"
+            [disabled]="loading || esportazioneInCorso || firList.length === 0"
           />
           @if (puoCreareFir()) {
             <p-button
@@ -1534,6 +1537,7 @@ export class FirListComponent implements OnInit {
   loading = false
   error = false
   saving = false
+  esportazioneInCorso = false
   totalRecords = 0
   /** Formulari non leggibili segnalati dal server; sempre un intero >= 0, qualunque cosa arrivi. */
   nonLeggibili = 0
@@ -1963,39 +1967,55 @@ export class FirListComponent implements OnInit {
   }
 
   exportToPDF(): void {
-    if (this.firList.length === 0) {
-      this.messageService.add({
-        severity: 'warn',
-        summary: 'Attenzione',
-        detail: 'Nessun FIR da esportare',
-      })
-      return
-    }
-
-    this.exportService.exportFIRListToPDF(this.firList)
-    this.messageService.add({
-      severity: 'success',
-      summary: 'Successo',
-      detail: 'FIR esportati in PDF',
-    })
+    this.esportaElenco('PDF', elenco => this.exportService.exportFIRListToPDF(elenco))
   }
 
   exportToExcel(): void {
-    if (this.firList.length === 0) {
-      this.messageService.add({
-        severity: 'warn',
-        summary: 'Attenzione',
-        detail: 'Nessun FIR da esportare',
-      })
-      return
-    }
+    this.esportaElenco('Excel', elenco => this.exportService.exportFIRListToExcel(elenco))
+  }
 
-    this.exportService.exportFIRListToExcel(this.firList)
-    this.messageService.add({
-      severity: 'success',
-      summary: 'Successo',
-      detail: 'FIR esportati in Excel',
-    })
+  /**
+   * Esporta TUTTO l'elenco col filtro di stato corrente: `firList` e' solo la pagina a schermo. Una
+   * sola richiesta, cosi' l'elenco e' coerente. Se la risposta e' incompleta non si crea alcun file:
+   * uno parziale sembrerebbe completo.
+   */
+  private esportaElenco(formato: 'PDF' | 'Excel', crea: (elenco: FIR[]) => void): void {
+    if (this.esportazioneInCorso) return
+    this.esportazioneInCorso = true
+    this.firService
+      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined)
+      .pipe(finalize(() => (this.esportazioneInCorso = false)))
+      .subscribe({
+        next: ({ items, total, nonLeggibili }) => {
+          if (items.length < total) {
+            this.messaggioEsportazione(
+              'error',
+              `L’elenco è troppo lungo (${total} FIR): filtra per stato e riprova.`
+            )
+            return
+          }
+          if (items.length === 0) {
+            this.messaggioEsportazione('warn', 'Nessun FIR da esportare')
+            return
+          }
+          crea(items)
+          const mancanti = nonLeggibili ?? 0
+          if (mancanti > 0) {
+            this.messaggioEsportazione(
+              'warn',
+              `FIR esportati in ${formato}: ${items.length}. Non leggibili e quindi assenti dal file: ${mancanti}.`
+            )
+          } else {
+            this.messaggioEsportazione('success', `FIR esportati in ${formato}: ${items.length}`)
+          }
+        },
+        error: () => this.messaggioEsportazione('error', 'Impossibile esportare i FIR. Riprova.'),
+      })
+  }
+
+  private messaggioEsportazione(severity: 'success' | 'warn' | 'error', detail: string): void {
+    const summary = { success: 'Successo', warn: 'Attenzione', error: 'Errore' }[severity]
+    this.messageService.add({ severity, summary, detail })
   }
 
   /** Testo dell'avviso sui formulari non leggibili, o null se non c'e nulla da dire. */
