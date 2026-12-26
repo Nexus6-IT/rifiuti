@@ -9,6 +9,7 @@ import { LetturaSdiService } from '../../application/sdi/lettura-sdi.service'
 import { RegistraNotificheSdiService } from '../../application/sdi/registra-notifiche-sdi.service'
 import { ArchiviaFattureRicevuteService } from '../../application/sdi/ricevute/archivia-fatture-ricevute.service'
 import { RiceviFatturaSdiService } from '../../application/sdi/ricevute/ricevi-fattura-sdi.service'
+import { RiconciliaFattureRicevuteService } from '../../application/sdi/ricevute/riconcilia-fatture-ricevute.service'
 import { RiconciliaNotificheSdiService } from '../../application/sdi/riconcilia-notifiche-sdi.service'
 import { SondaSdiService } from '../../application/sdi/sonda-sdi.service'
 import { RisoluzioneTenantSdiService } from '../../application/sdi/risoluzione-tenant-sdi.service'
@@ -17,6 +18,7 @@ import { ModuliAttiviModule } from '../../application/admin/moduli-attivi.module
 import { AuthModule } from '../../auth/auth.module'
 import { PrismaModule } from '../../infrastructure/database/prisma.module'
 import { SdiEventiJob } from '../../infrastructure/jobs/sdi-eventi.job'
+import { SdiFattureRicevuteJob } from '../../infrastructure/jobs/sdi-fatture-ricevute.job'
 import { SdiInvioJob } from '../../infrastructure/jobs/sdi-invio.job'
 import { SdiRiconciliazioneJob } from '../../infrastructure/jobs/sdi-riconciliazione.job'
 import { SdiSondaJob } from '../../infrastructure/jobs/sdi-sonda.job'
@@ -59,11 +61,13 @@ import { WebhookSdiController } from './webhook-sdi.controller'
     ArchiviaFattureRicevuteService,
     RiceviFatturaSdiService,
     RiconciliaNotificheSdiService,
+    RiconciliaFattureRicevuteService,
     SondaSdiService,
     // Solo provider (nessun export): il suo `@Cron` non si registra due volte.
     SdiInvioJob,
     SdiEventiJob,
     SdiRiconciliazioneJob,
+    SdiFattureRicevuteJob,
     SdiSondaJob,
   ],
   exports: [RegistroProviderSdi, ConfigurazioneSdiService],
