@@ -101,13 +101,12 @@ export class FattureRicevuteController {
     const tenantId = requireRequestTenantId(req)
     await richiediRuoloEffettivo(this.membership, req.user, tenantId)
     if (!file) throw new BadRequestException('Richiesta non valida: serve il file "file".')
-    const esiti = await caricaFile(
+    return caricaFile(
       this.archivio,
       tenantId,
       { nomeFile: nomeUtf8(file.originalname), contenuto: file.buffer },
       { tipo: 'CARICAMENTO', utenteId: req.user.id }
     )
-    return { esiti }
   }
 
   @Get(':id')

@@ -15,8 +15,9 @@ export const LIMITI_ZIP = {
 
 /**
  * Tetto alle voci di ogni genere (cartelle, metadati), contate nella directory centrale PRIMA che
- * JSZip le carichi: in 50 MB ce ne stanno centinaia di migliaia. Largo rispetto a `file` perché uno
- * zip fatto su macOS ha cartelle e un `__MACOSX/._x` per ogni file.
+ * JSZip le carichi: in 50 MB ce ne stanno centinaia di migliaia. Largo rispetto a `file` perché lo
+ * scarico massivo dell'Agenzia delle Entrate ha un file di metadati per fattura e uno zip fatto su
+ * macOS ha cartelle e un `__MACOSX/._x` per ogni file: sono voci ignorate, che non contano in `file`.
  */
 const VOCI_MASSIME = 2000
 const FINE_DIRECTORY = Buffer.from('PK\x05\x06', 'latin1')
@@ -31,7 +32,10 @@ export interface VoceZip {
   motivo: string | null
 }
 
-export type EsitoZip = { ok: true; voci: VoceZip[] } | { ok: false; motivo: string }
+/** `ignorati` = file che non sono fatture (metadati, altre estensioni): non compaiono in `voci`. */
+export type EsitoZip =
+  | { ok: true; voci: VoceZip[]; ignorati: number }
+  | { ok: false; motivo: string }
 
 /** `internalStream` è API pubblica di JSZip, assente dai suoi tipi. */
 interface FlussoJSZip {
@@ -72,10 +76,14 @@ function segmenti(voce: JSZip.JSZipObject): string[] {
   return originale.split(/[/\\]/).filter(s => s !== '' && s !== '.' && s !== '..')
 }
 
+/** Non è una fattura: metadati di macOS o dell'Agenzia delle Entrate, o un'altra estensione. */
+function daIgnorare(cartelle: string[], nome: string): boolean {
+  if (cartelle[0] === '__MACOSX' || /_metadato\.xml$/i.test(nome)) return true
+  return !/\.(xml|p7m|zip)$/i.test(nome)
+}
+
 function motivoScarto(cartelle: string[], nome: string): string | null {
-  if (cartelle[0] === '__MACOSX') return 'ignorato'
   if (/\.zip$/i.test(nome)) return 'zip annidato non ammesso'
-  if (!/\.(xml|p7m)$/i.test(nome)) return 'ignorato'
   return cartelle.length > 1 ? 'cartella annidata oltre un livello' : null
 }
 
@@ -131,18 +139,20 @@ export async function leggiZip(contenuto: Buffer): Promise<EsitoZip> {
   if (caricate.length !== dichiarate) {
     return { ok: false, motivo: 'zip con più file dallo stesso nome' }
   }
-  const file = caricate.filter(v => !v.dir)
-  if (file.filter(v => segmenti(v)[0] !== '__MACOSX').length > LIMITI_ZIP.file) {
-    return { ok: false, motivo: TROPPI_FILE }
-  }
+  const file = caricate
+    .filter(v => !v.dir)
+    .map(voce => {
+      const parti = segmenti(voce)
+      return { voce, cartelle: parti.slice(0, -1), nome: nomePulito(parti.at(-1) ?? '') }
+    })
+  const fatture = file.filter(f => !daIgnorare(f.cartelle, f.nome))
+  if (fatture.length > LIMITI_ZIP.file) return { ok: false, motivo: TROPPI_FILE }
 
   const voci: VoceZip[] = []
   let decompresso = 0
   // Una alla volta: il totale si controlla prima di aprire la successiva.
-  for (const voce of file) {
-    const parti = segmenti(voce)
-    const nome = nomePulito(parti.at(-1) ?? '')
-    const scarto = motivoScarto(parti.slice(0, -1), nome)
+  for (const { voce, cartelle, nome } of fatture) {
+    const scarto = motivoScarto(cartelle, nome)
     if (scarto) {
       voci.push({ nome, contenuto: null, motivo: scarto })
       continue
@@ -154,5 +164,5 @@ export async function leggiZip(contenuto: Buffer): Promise<EsitoZip> {
     }
     voci.push({ nome, contenuto: letto.contenuto, motivo: letto.motivo })
   }
-  return { ok: true, voci }
+  return { ok: true, voci, ignorati: file.length - fatture.length }
 }

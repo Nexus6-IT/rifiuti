@@ -46,6 +46,8 @@ interface Voce {
   file: File
   stato: 'ATTESA' | 'INVIO' | 'FATTO' | 'ERRORE' | 'NON_INVIATA'
   esiti: EsitoArchiviazioneFile[]
+  /** File dello zip che non sono fatture. */
+  ignorati: number
   errore: string | null
   /** Perché si sta aspettando (429). */
   nota: string | null
@@ -145,12 +147,24 @@ function troppoGrande(file: File): string | null {
           <span *ngIf="v.stato === 'INVIO'">Invio in corso…</span>
           <span *ngIf="v.stato === 'ERRORE'" class="field-error">Non caricata: {{ v.errore }}</span>
           <ng-container *ngIf="v.stato === 'FATTO'">
-            <span *ngIf="v.esiti.length === 0">Nessuna fattura trovata nel file.</span>
+            <ng-container *ngIf="v.esiti.length === 0">
+              <span *ngIf="v.ignorati === 0">Nessuna fattura trovata nel file.</span>
+              <span *ngIf="v.ignorati > 0">
+                Lo zip contiene solo file ignorati ({{ v.ignorati }}): nessuna fattura da caricare.
+              </span>
+            </ng-container>
             <span *ngFor="let e of v.esiti" [class.field-error]="e.esito === 'RIFIUTATO'">
               <ng-container *ngIf="v.esiti.length > 1 || e.nomeFile !== v.file.name">
                 {{ e.nomeFile }}:
               </ng-container>
               {{ testo(e) }}
+            </span>
+            <span
+              *ngIf="v.esiti.length > 0 && v.ignorati > 0"
+              class="text-secondary"
+              [attr.data-testid]="'fr-ignorati-' + i"
+            >
+              {{ v.ignorati }} {{ v.ignorati === 1 ? 'file ignorato' : 'file ignorati' }}
             </span>
           </ng-container>
         </div>
@@ -232,7 +246,8 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
     this.voci.set(
       file.map(f => {
         const errore = troppoGrande(f)
-        return { file: f, stato: errore ? 'ERRORE' : 'ATTESA', esiti: [], errore, nota: null }
+        const stato = errore ? 'ERRORE' : 'ATTESA'
+        return { file: f, stato, esiti: [], ignorati: 0, errore, nota: null }
       })
     )
     const daInviare = this.voci().flatMap((v, i) => (v.stato === 'ATTESA' ? [i] : []))
@@ -265,7 +280,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
       return this.servizio.carica(this.voci()[i].file)
     }).pipe(
       retry({ delay: err => this.attendi(i, err, attese) }),
-      map(r => ({ stato: 'FATTO' as const, esiti: r.esiti })),
+      map(r => ({ stato: 'FATTO' as const, esiti: r.esiti, ignorati: r.ignorati })),
       catchError(err => of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })),
       tap(esito => this.aggiorna(i, esito))
     )

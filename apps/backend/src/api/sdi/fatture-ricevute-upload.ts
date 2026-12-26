@@ -180,27 +180,37 @@ const rifiutato = (nomeFile: string, motivo: string): EsitoArchiviazioneFile => 
   fatture: [],
 })
 
+/** `ignorati`: file di uno zip che non sono fatture, contati e senza un esito proprio. */
+export interface EsitoCaricamentoFatture {
+  esiti: EsitoArchiviazioneFile[]
+  ignorati: number
+}
+
 /** Un esito per file; per uno zip uno per voce, e un file che fallisce non ferma gli altri. */
 export async function caricaFile(
   archivio: Pick<ArchiviaFattureRicevuteService, 'archivia'>,
   tenantId: string,
   file: { nomeFile: string; contenuto: Buffer },
   origine: OrigineArchiviazione
-): Promise<EsitoArchiviazioneFile[]> {
+): Promise<EsitoCaricamentoFatture> {
   if (!/\.zip$/i.test(file.nomeFile)) {
     if (file.contenuto.length > DIMENSIONE_MASSIMA_XML) {
       throw new PayloadTooLargeException(MESSAGGIO_FILE_TROPPO_GRANDE)
     }
-    return [await archivio.archivia(tenantId, file, origine)]
+    return { esiti: [await archivio.archivia(tenantId, file, origine)], ignorati: 0 }
   }
 
   if (file.contenuto.length > LIMITI_ZIP.dimensione) {
     throw new PayloadTooLargeException(MESSAGGIO_ZIP_TROPPO_GRANDE)
   }
   const nomeZip = nomePulito(file.nomeFile)
-  if (!eZip(file.nomeFile, file.contenuto)) return [rifiutato(nomeZip, 'zip non leggibile')]
+  const zipRifiutato = (motivo: string): EsitoCaricamentoFatture => ({
+    esiti: [rifiutato(nomeZip, motivo)],
+    ignorati: 0,
+  })
+  if (!eZip(file.nomeFile, file.contenuto)) return zipRifiutato('zip non leggibile')
   const zip = await leggiZip(file.contenuto)
-  if (!zip.ok) return [rifiutato(nomeZip, zip.motivo)]
+  if (!zip.ok) return zipRifiutato(zip.motivo)
 
   const esiti: EsitoArchiviazioneFile[] = []
   for (const voce of zip.voci) {
@@ -226,5 +236,5 @@ export async function caricaFile(
     // Il parse è sincrono: fra una voce e l'altra si lascia spazio alle altre richieste.
     await new Promise<void>(resolve => setImmediate(resolve))
   }
-  return esiti
+  return { esiti, ignorati: zip.ignorati }
 }

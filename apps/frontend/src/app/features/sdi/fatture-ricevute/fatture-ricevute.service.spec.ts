@@ -64,7 +64,7 @@ describe('FattureRicevuteService', () => {
     expect(r.request.method).toBe('POST')
     const corpo = r.request.body as FormData
     expect((corpo.get('file') as File).name).toBe('a.xml')
-    r.flush({ esiti: [] })
+    r.flush({ esiti: [], ignorati: 0 })
   })
 
   it('scartate: paginate', () => {

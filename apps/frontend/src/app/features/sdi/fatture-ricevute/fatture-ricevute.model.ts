@@ -57,6 +57,12 @@ export interface EsitoArchiviazioneFile {
   fatture: EsitoFatturaArchiviata[]
 }
 
+export interface EsitoCaricamento {
+  esiti: EsitoArchiviazioneFile[]
+  /** File di uno zip che non sono fatture: contati, senza un esito proprio. */
+  ignorati: number
+}
+
 /** I motivi in più rispetto al rifiuto arrivano solo dagli arrivi del provider. */
 export type MotivoScarto =
   | MotivoRifiuto

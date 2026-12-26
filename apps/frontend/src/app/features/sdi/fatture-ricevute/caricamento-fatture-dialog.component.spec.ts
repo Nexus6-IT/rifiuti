@@ -13,7 +13,7 @@ import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
 
-type Risposta = { esiti: EsitoArchiviazioneFile[] }
+type Risposta = { esiti: EsitoArchiviazioneFile[]; ignorati: number }
 
 const MB = 1024 * 1024
 const q = (id: string): HTMLElement | null => document.body.querySelector(`[data-testid="${id}"]`)
@@ -62,13 +62,13 @@ describe('CaricamentoFattureDialogComponent', () => {
     const file = [xml('a.xml'), xml('b.xml'), xml('c.xml')]
     scegli(...file)
     expect(servizio.carica.calls.count()).toBe(1)
-    risposte[0].next({ esiti: [esitoFile()] })
+    risposte[0].next({ esiti: [esitoFile()], ignorati: 0 })
     risposte[0].complete()
     expect(servizio.carica.calls.count()).toBe(2)
     expect(caricate).toBe(0)
-    risposte[1].next({ esiti: [esitoFile()] })
+    risposte[1].next({ esiti: [esitoFile()], ignorati: 0 })
     risposte[1].complete()
-    risposte[2].next({ esiti: [esitoFile()] })
+    risposte[2].next({ esiti: [esitoFile()], ignorati: 0 })
     risposte[2].complete()
     expect(servizio.carica.calls.allArgs()).toEqual(file.map(f => [f]))
     expect(caricate).toBe(1)
@@ -99,7 +99,7 @@ describe('CaricamentoFattureDialogComponent', () => {
       }),
     ]
     let n = 0
-    servizio.carica.and.callFake(() => of({ esiti: [esiti[n++]] }))
+    servizio.carica.and.callFake(() => of({ esiti: [esiti[n++]], ignorati: 0 }))
     scegli(xml('a.xml'), xml('b.xml'), xml('c.xml'))
     expect(q('fr-esito-0')!.textContent).toContain('Archiviata (1 nuova)')
     expect(q('fr-esito-1')!.textContent).toContain('Già presente')
@@ -121,6 +121,7 @@ describe('CaricamentoFattureDialogComponent', () => {
             fatture: [],
           }),
         ],
+        ignorati: 0,
       })
     )
     scegli(xml('tutti.zip'))
@@ -128,6 +129,34 @@ describe('CaricamentoFattureDialogComponent', () => {
     expect(testo).toContain('uno.xml')
     expect(testo).toContain('due.pdf')
     expect(testo).toContain('Rifiutata: file non valido')
+  })
+
+  for (const [ignorati, testo] of [
+    [1, '1 file ignorato'],
+    [3, '3 file ignorati'],
+  ] as const) {
+    it(`zip con fatture e ${testo}: il conteggio in tono neutro`, () => {
+      servizio.carica.and.returnValue(of({ esiti: [esitoFile()], ignorati }))
+      scegli(xml('tutti.zip'))
+      const riga = q('fr-ignorati-0')!
+      expect(riga.textContent!.trim()).toBe(testo)
+      expect(riga.classList).not.toContain('field-error')
+    })
+  }
+
+  it('zip di soli file ignorati: lo dice', () => {
+    servizio.carica.and.returnValue(of({ esiti: [], ignorati: 2 }))
+    scegli(xml('tutti.zip'))
+    const testo = q('fr-esito-0')!.textContent!
+    expect(testo).toContain('Lo zip contiene solo file ignorati (2): nessuna fattura da caricare.')
+    expect(testo).not.toContain('Nessuna fattura trovata nel file.')
+    expect(q('fr-ignorati-0')).toBeNull()
+  })
+
+  it('senza file ignorati non compare il conteggio', () => {
+    servizio.carica.and.returnValue(of({ esiti: [esitoFile()], ignorati: 0 }))
+    scegli(xml('a.xml'))
+    expect(q('fr-ignorati-0')).toBeNull()
   })
 
   it('un xml di 6 MB non parte: «supera 5 MB»', () => {
@@ -138,7 +167,7 @@ describe('CaricamentoFattureDialogComponent', () => {
   })
 
   it('limiti: 5 MB esatti partono, lo zip fino a 50 MB, oltre no', () => {
-    servizio.carica.and.returnValue(of({ esiti: [esitoFile()] }))
+    servizio.carica.and.returnValue(of({ esiti: [esitoFile()], ignorati: 0 }))
     scegli(xml('giusto.p7m', 5 * MB), xml('a.ZIP', 6 * MB), xml('b.zip', 50 * MB + 1))
     expect(servizio.carica.calls.count()).toBe(2)
     expect(q('fr-esito-2')!.textContent).toContain('supera 50 MB')
@@ -151,7 +180,7 @@ describe('CaricamentoFattureDialogComponent', () => {
         ? throwError(() => ({ status: 413, error: { message: 'Il file supera 5 MB' } }))
         : n === 2
           ? throwError(() => ({ status: 500, error: { message: 'dettaglio interno' } }))
-          : of({ esiti: [esitoFile()] })
+          : of({ esiti: [esitoFile()], ignorati: 0 })
     )
     scegli(xml('a.xml'), xml('b.xml'), xml('c.xml'))
     expect(q('fr-esito-0')!.textContent).toContain('Non caricata: Il file supera 5 MB')
@@ -161,7 +190,7 @@ describe('CaricamentoFattureDialogComponent', () => {
   })
 
   it('alla riapertura gli esiti precedenti spariscono', () => {
-    servizio.carica.and.returnValue(of({ esiti: [esitoFile()] }))
+    servizio.carica.and.returnValue(of({ esiti: [esitoFile()], ignorati: 0 }))
     scegli(xml('a.xml'))
     fixture.componentRef.setInput('visible', false)
     fixture.detectChanges()
@@ -172,7 +201,7 @@ describe('CaricamentoFattureDialogComponent', () => {
 
   const troppe = (intestazioni: Record<string, string> = {}) =>
     throwError(() => new HttpErrorResponse({ status: 429, headers: new HttpHeaders(intestazioni) }))
-  const ok = () => of({ esiti: [esitoFile()] })
+  const ok = () => of({ esiti: [esitoFile()], ignorati: 0 })
   const inviati = (): string[] => servizio.carica.calls.allArgs().map(a => a[0].name)
 
   it('429 sul secondo file: attende Retry-After, ritenta lo stesso, poi il terzo', fakeAsync(() => {
@@ -228,7 +257,7 @@ describe('CaricamentoFattureDialogComponent', () => {
     scegli(xml('a.xml'), xml('b.xml'), xml('c.xml'))
     interrompi()
     expect(q('fr-esito-1')!.textContent).toContain('Non inviata')
-    risposta.next({ esiti: [esitoFile()] })
+    risposta.next({ esiti: [esitoFile()], ignorati: 0 })
     risposta.complete()
     fixture.detectChanges()
     expect(servizio.carica.calls.count()).toBe(1)
@@ -263,7 +292,7 @@ describe('CaricamentoFattureDialogComponent', () => {
     expect(uscita()).toBeFalse()
     scegli(xml('a.xml'))
     expect(uscita()).toBeTrue()
-    risposta.next({ esiti: [] })
+    risposta.next({ esiti: [], ignorati: 0 })
     risposta.complete()
     expect(uscita()).toBeFalse()
     window.onbeforeunload = diKarma

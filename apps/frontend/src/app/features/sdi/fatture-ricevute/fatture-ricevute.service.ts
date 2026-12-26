@@ -5,7 +5,7 @@ import { map } from 'rxjs/operators'
 import { environment } from '../../../../environments/environment'
 import { FileScaricato, nomeFileDa } from '../../fatturazione/fatturazione.service'
 import {
-  EsitoArchiviazioneFile,
+  EsitoCaricamento,
   FatturaRicevutaDettaglio,
   FiltriRicevute,
   PaginaRicevute,
@@ -45,10 +45,10 @@ export class FattureRicevuteService {
     return this.scarica(`${this.urlFattura(id)}/allegati/${indice}`)
   }
 
-  carica(file: File): Observable<{ esiti: EsitoArchiviazioneFile[] }> {
+  carica(file: File): Observable<EsitoCaricamento> {
     const corpo = new FormData()
     corpo.append('file', file, file.name)
-    return this.http.post<{ esiti: EsitoArchiviazioneFile[] }>(`${this.url}/caricamento`, corpo)
+    return this.http.post<EsitoCaricamento>(`${this.url}/caricamento`, corpo)
   }
 
   scartate(pagina: number, perPagina: number): Observable<PaginaScartate> {

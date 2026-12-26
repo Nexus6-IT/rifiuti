@@ -13,6 +13,12 @@ async function zip(voci: [string, string | Buffer][]): Promise<Buffer> {
   return archivio.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
 }
 
+async function ignorati(contenuto: Buffer): Promise<number> {
+  const esito = await leggiZip(contenuto)
+  if (!esito.ok) throw new Error(esito.motivo)
+  return esito.ignorati
+}
+
 async function voci(contenuto: Buffer): Promise<VoceZip[]> {
   const esito = await leggiZip(contenuto)
   if (!esito.ok) throw new Error(esito.motivo)
@@ -46,10 +52,41 @@ describe('leggiZip', () => {
       ['__MACOSX/._a.xml', 'metadati'],
       ['note.txt', 'note'],
     ])
-    expect(await voci(archivio)).toEqual([
-      saltata('._a.xml', 'ignorato'),
-      saltata('note.txt', 'ignorato'),
+    expect(await voci(archivio)).toEqual([])
+    expect(await ignorati(archivio)).toBe(2)
+  })
+
+  it('ignora i file di metadati dell’Agenzia delle Entrate, senza badare alle maiuscole', async () => {
+    const archivio = await zip([
+      ['a.xml', '<a/>'],
+      ['a.xml_metaDato.xml', '<m/>'],
+      ['cartella/b.xml.p7m_METADATO.XML', '<m/>'],
+      ['x/y/c_metadato.xml', '<m/>'],
     ])
+    expect(await voci(archivio)).toEqual([letta('a.xml', '<a/>')])
+    expect(await ignorati(archivio)).toBe(3)
+  })
+
+  it('i file ignorati non contano fra le 500 fatture e non si decomprimono', async () => {
+    const pieno = Buffer.alloc(6 * MB)
+    const archivio = await zip([
+      ...Array.from({ length: LIMITI_ZIP.file }, (_, i): [string, string] => [`${i}.xml`, '<a/>']),
+      ...Array.from({ length: LIMITI_ZIP.file }, (_, i): [string, string] => [
+        `${i}.xml_metaDato.xml`,
+        '<m/>',
+      ]),
+      // 20 da 6 MB supererebbero il limite di decompressione, se si aprissero.
+      ...Array.from({ length: 20 }, (_, i): [string, Buffer] => [`${i}.pdf`, pieno]),
+    ])
+    expect(await voci(archivio)).toHaveLength(LIMITI_ZIP.file)
+    expect(await ignorati(archivio)).toBe(LIMITI_ZIP.file + 20)
+  })
+
+  it('tiene il tetto alle voci anche se sono tutte ignorate', async () => {
+    const archivio = await zip(
+      Array.from({ length: 2001 }, (_, i): [string, string] => [`${i}.txt`, 'x'])
+    )
+    expect((await leggiZip(archivio)).ok).toBe(false)
   })
 
   it('salta uno zip dentro lo zip', async () => {

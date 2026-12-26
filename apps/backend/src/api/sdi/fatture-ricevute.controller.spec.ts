@@ -248,7 +248,7 @@ describe('FattureRicevuteController', () => {
       it('OPERATOR → 200, con azienda e utente della richiesta', async () => {
         archivia.mockResolvedValueOnce(archiviato('a.xml'))
         const r = await carica('a.xml').expect(200)
-        expect(r.body).toEqual({ esiti: [archiviato('a.xml')] })
+        expect(r.body).toEqual({ esiti: [archiviato('a.xml')], ignorati: 0 })
         expect(archivia).toHaveBeenCalledWith(
           TENANT,
           { nomeFile: 'a.xml', contenuto: Buffer.from('<x/>') },
@@ -303,11 +303,24 @@ describe('FattureRicevuteController', () => {
 
         expect(r.body.esiti.map((e: any) => [e.nomeFile, e.esito, e.motivi])).toEqual([
           ['uno.xml', 'ARCHIVIATO', []],
-          ['note.txt', 'RIFIUTATO', ['ignorato']],
           ['due.xml', 'RIFIUTATO', ['archiviazione non riuscita, riprova']],
           ['tre.xml', 'ARCHIVIATO', []],
         ])
         expect(JSON.stringify(r.body)).not.toContain('database')
+        expect(r.body.ignorati).toBe(1)
+      })
+
+      it('zip di soli file ignorati: nessun esito, il conteggio e nessuna archiviazione', async () => {
+        const zip = new JSZip()
+        zip.file('a.xml_metaDato.xml', '<m/>')
+        zip.file('note.txt', 'ciao')
+
+        const r = await carica('lotto.zip', await zip.generateAsync({ type: 'nodebuffer' })).expect(
+          200
+        )
+
+        expect(r.body).toEqual({ esiti: [], ignorati: 2 })
+        expect(archivia).not.toHaveBeenCalled()
       })
 
       it.each([Buffer.from('non sono uno zip'), Buffer.from('PK\x03\x04rotto', 'latin1')])(
