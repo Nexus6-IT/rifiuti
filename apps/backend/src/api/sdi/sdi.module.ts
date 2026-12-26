@@ -14,6 +14,7 @@ import { RiconciliaNotificheSdiService } from '../../application/sdi/riconcilia-
 import { SondaSdiService } from '../../application/sdi/sonda-sdi.service'
 import { RisoluzioneTenantSdiService } from '../../application/sdi/risoluzione-tenant-sdi.service'
 import { WebhookSdiService } from '../../application/sdi/webhook-sdi.service'
+import { LetturaFattureRicevuteService } from '../../application/sdi/ricevute/lettura-fatture-ricevute.service'
 import { ModuliAttiviModule } from '../../application/admin/moduli-attivi.module'
 import { AuthModule } from '../../auth/auth.module'
 import { PrismaModule } from '../../infrastructure/database/prisma.module'
@@ -26,6 +27,8 @@ import { ProviderSdiFake } from '../../infrastructure/sdi/fake/provider-sdi-fake
 import { FatturazioneModule } from '../fatturazione/fatturazione.module'
 import { RuoloEffettivoModule } from '../me/ruolo-effettivo.module'
 import { ConfigurazioneSdiController } from './configurazione-sdi.controller'
+import { SemaforoCaricamentoFatture } from './fatture-ricevute-upload'
+import { FattureRicevuteController } from './fatture-ricevute.controller'
 import { InvioSdiController } from './invio-sdi.controller'
 import { LetturaSdiController } from './lettura-sdi.controller'
 import { ThrottlerWebhookSdiGuard } from './throttler-webhook-sdi.guard'
@@ -45,6 +48,7 @@ import { WebhookSdiController } from './webhook-sdi.controller'
     InvioSdiController,
     LetturaSdiController,
     WebhookSdiController,
+    FattureRicevuteController,
   ],
   providers: [
     { provide: PROVIDER_SDI, useFactory: () => [new ProviderSdiFake()] },
@@ -63,6 +67,9 @@ import { WebhookSdiController } from './webhook-sdi.controller'
     RiconciliaNotificheSdiService,
     RiconciliaFattureRicevuteService,
     SondaSdiService,
+    // Fatture ricevute (4.5p). Il semaforo e' uno per processo.
+    LetturaFattureRicevuteService,
+    SemaforoCaricamentoFatture,
     // Solo provider (nessun export): il suo `@Cron` non si registra due volte.
     SdiInvioJob,
     SdiEventiJob,

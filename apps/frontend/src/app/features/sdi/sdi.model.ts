@@ -16,6 +16,14 @@ export const PASSI_ONBOARDING_ETICHETTE: Record<string, string> = {
   WEBHOOK_CONFIGURATO: 'Webhook configurato presso il provider',
   PROVA_SANDBOX_SUPERATA: 'Prova in sandbox superata',
   AUTORIZZAZIONE_DEL_CLIENTE: 'Autorizzazione del cliente raccolta',
+  CODICE_DESTINATARIO_REGISTRATO:
+    'Codice destinatario PIC7CPS registrato presso l’Agenzia delle Entrate',
+}
+
+/** Testo di aiuto mostrato sotto il passo, solo per i passi che ne hanno bisogno. */
+export const PASSI_ONBOARDING_AIUTI: Record<string, string> = {
+  CODICE_DESTINATARIO_REGISTRATO:
+    'Per ricevere le fatture dei fornitori tramite il provider, registra il codice destinatario PIC7CPS nell’area riservata Fatture e Corrispettivi dell’Agenzia delle Entrate (servizio «Registrazione dell’indirizzo telematico»). Finché non è registrato, le fatture arrivano solo nel cassetto fiscale: puoi caricarle a mano da «Fatture ricevute».',
 }
 
 export interface ConfigurazioneSdi {
