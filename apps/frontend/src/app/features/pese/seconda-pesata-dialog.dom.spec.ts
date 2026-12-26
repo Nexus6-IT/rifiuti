@@ -1,3 +1,4 @@
+import { Dialog } from 'primeng/dialog'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { Component } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
@@ -111,6 +112,10 @@ describe('SecondaPesataDialogComponent (DOM)', () => {
   it('all apertura il fuoco va sul campo del peso', async () => {
     await new Promise(r => setTimeout(r, 100))
     expect(document.activeElement).toBe(campo('sp-peso'))
+    // Senza, dopo 150 ms PrimeNG sposterebbe il focus sulla scelta della sorgente.
+    expect(
+      fixture.debugElement.query(By.directive(Dialog)).componentInstance.focusOnShow
+    ).toBeFalse()
   })
 
   it('un nuovo invio dopo un errore di rete riusa la stessa chiave di idempotenza', () => {
