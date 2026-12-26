@@ -71,6 +71,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
   let configurazione: ConfigurazioneSdiService
   let webhook: WebhookSdiService
   let ricevi: RiceviFatturaSdiService
+  let archivio: ArchiviaFattureRicevuteService
   let eventi: ElaboraEventiSdiService
 
   beforeAll(() => {
@@ -95,11 +96,8 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
       app
     )
     webhook.orologio = () => T0
-    ricevi = new RiceviFatturaSdiService(
-      configurazione,
-      registro,
-      new ArchiviaFattureRicevuteService(app)
-    )
+    archivio = new ArchiviaFattureRicevuteService(app)
+    ricevi = new RiceviFatturaSdiService(configurazione, registro, archivio)
     eventi = new ElaboraEventiSdiService(app, new RegistraNotificheSdiService(app), ricevi)
   })
   afterEach(() => jest.restoreAllMocks())
@@ -189,7 +187,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     const id = idFattura(a.partitaIva)
     await consegna(a.token, id)
 
-    const giro = await eventi.giroAzienda(a.id, dopo(1000))
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000))
 
     expect(giro).toEqual({ elaborati: 1, inAttesa: 0, scartati: 0, errori: 0 })
     const [evento] = await righeEventi(a.id)
@@ -208,10 +206,10 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     const a = await azienda()
     const id = idFattura(a.partitaIva)
     await consegna(a.token, id, 'primo')
-    await eventi.giroAzienda(a.id, dopo(1000))
+    await eventi.giroFatturePassive(a.id, dopo(1000))
     await consegna(a.token, id, 'secondo')
 
-    await eventi.giroAzienda(a.id, dopo(2000))
+    await eventi.giroFatturePassive(a.id, dopo(2000))
 
     const righe = await righeEventi(a.id)
     expect(righe.map(r => r.esitoElaborazione).sort()).toEqual(['ARCHIVIATA', 'GIA_PRESENTE'])
@@ -225,7 +223,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
       tipo: 'RICEVUTO',
     })
 
-    const giro = await eventi.giroAzienda(a.id, dopo(1000))
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000))
 
     expect(giro).toMatchObject({ elaborati: 1, errori: 0 })
     expect(await fatture(a.id)).toHaveLength(1)
@@ -241,29 +239,49 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     })
     await consegna(a.token, lungo)
 
-    const giro = await eventi.giroAzienda(a.id, dopo(1000))
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000))
 
     expect(giro).toMatchObject({ elaborati: 1, errori: 0 })
     const [file] = await files(a.id)
     expect(file.idProvider).toMatch(/^sha:[0-9a-f]{64}$/)
   })
 
-  it('id del provider non memorizzabile (NUL): 200, nessun evento e una segnalazione', async () => {
-    const a = await azienda()
-    expect(await consegna(a.token, 'rotto\u0000id')).toEqual({ tipo: 'RICEVUTO' })
-    expect(await righeEventi(a.id)).toHaveLength(0)
-    expect(captureMessage.mock.calls[0][1]).toEqual({
-      level: 'warning',
-      tags: { tenantId: a.id, motivo: 'ID_PROVIDER_NON_VALIDO' },
-    })
-  })
+  it.each([
+    ['con un NUL', 'rotto\u0000id'],
+    ['vuoto', '  '],
+  ])(
+    'id del provider %s: un evento già chiuso, senza il valore, segnalato una volta',
+    async (_caso, idProvider) => {
+      const a = await azienda()
+      jest.spyOn(provider, 'interpretaWebhook').mockReturnValue({
+        tipo: 'FATTURA_RICEVUTA',
+        idEvento: 'evt-rotto',
+        fattura: { idProvider, nomeFile: 'a.xml' },
+      })
+
+      expect(await consegna(a.token, 'qualunque')).toEqual({ tipo: 'RICEVUTO' })
+      expect(await consegna(a.token, 'qualunque')).toEqual({ tipo: 'RICEVUTO' })
+
+      const righe = await righeEventi(a.id)
+      expect(righe).toHaveLength(1)
+      expect(righe[0]).toMatchObject({
+        idEventoProvider: expect.stringMatching(/^sha:[0-9a-f]{64}$/),
+        esitoElaborazione: 'SCARTATA:ID_PROVIDER_NON_VALIDO',
+        corpo: { tipoEvento: 'FATTURA_RICEVUTA', nomeFile: 'a.xml' },
+      })
+      expect(righe[0].elaboratoIl).not.toBeNull()
+      expect(captureMessage.mock.calls.map(c => c[1])).toEqual([
+        { level: 'warning', tags: { tenantId: a.id, motivo: 'ID_PROVIDER_NON_VALIDO' } },
+      ])
+    }
+  )
 
   it('cessionario diverso: evento scartato e segnalato', async () => {
     const a = await azienda()
     const altra = await azienda()
     await consegna(a.token, idFattura(altra.partitaIva, { numero: 'SEGRETO-99' }))
 
-    const giro = await eventi.giroAzienda(a.id, dopo(1000))
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000))
 
     expect(giro).toEqual({ elaborati: 0, inAttesa: 0, scartati: 1, errori: 0 })
     const [evento] = await righeEventi(a.id)
@@ -291,7 +309,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     })
     await consegna(a.token, idFattura(a.partitaIva))
 
-    await eventi.giroAzienda(a.id, dopo(1000))
+    await eventi.giroFatturePassive(a.id, dopo(1000))
 
     const [evento] = await righeEventi(a.id)
     expect(evento.esitoElaborazione).toBe('SCARTATA:FILE_NON_VALIDO')
@@ -306,25 +324,141 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
       a.id
     )
 
-    await eventi.giroAzienda(a.id, dopo(1000))
+    await eventi.giroFatturePassive(a.id, dopo(1000))
 
     const [evento] = await righeEventi(a.id)
     expect(evento.esitoElaborazione).toBe('SCARTATA:PROVIDER_NON_DISPONIBILE')
     expect(captureMessage).toHaveBeenCalledTimes(1)
   })
 
-  it("provider non raggiungibile: l'evento resta da elaborare", async () => {
+  it("provider non raggiungibile: l'evento resta da elaborare con l'ora del primo errore", async () => {
     const a = await azienda()
     await consegna(a.token, idFattura(a.partitaIva, { tipo: 'ERRORE' }))
 
-    const giro = await eventi.giroAzienda(a.id, dopo(1000))
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000))
+    await eventi.giroFatturePassive(a.id, dopo(2 * ORE))
 
     expect(giro).toMatchObject({ elaborati: 0, errori: 1 })
-    let [evento] = await righeEventi(a.id)
-    expect(evento).toMatchObject({ elaboratoIl: null, esitoElaborazione: 'ERRORE' })
-    // Dopo 24 ore si chiude, come le notifiche.
-    await eventi.giroAzienda(a.id, dopo(25 * ORE))
-    ;[evento] = await righeEventi(a.id)
+    const [evento] = await righeEventi(a.id)
+    expect(evento).toMatchObject({
+      elaboratoIl: null,
+      esitoElaborazione: `ERRORE_DAL:${dopo(1000).toISOString()}`,
+    })
+    expect(captureMessage).not.toHaveBeenCalled()
+  })
+
+  it('il primo errore di un evento ricevuto da oltre 24 ore non lo chiude', async () => {
+    const a = await azienda()
+    await consegna(a.token, idFattura(a.partitaIva, { tipo: 'ERRORE' }))
+
+    await eventi.giroFatturePassive(a.id, dopo(30 * ORE))
+
+    const [evento] = await righeEventi(a.id)
+    expect(evento).toMatchObject({
+      elaboratoIl: null,
+      esitoElaborazione: `ERRORE_DAL:${dopo(30 * ORE).toISOString()}`,
+    })
+  })
+
+  it.each([
+    ['lo scarico', 'PROVIDER_NON_DISPONIBILE'],
+    ['l’archiviazione', 'ERRORE_ARCHIVIAZIONE'],
+  ])('dopo 24 ore di errori su %s: SCARTATA e una sola segnalazione', async (fase, motivo) => {
+    const a = await azienda()
+    if (fase === 'lo scarico') {
+      jest.spyOn(provider, 'scaricaFatturaRicevuta').mockRejectedValue(new Error('giù'))
+    } else {
+      jest.spyOn(archivio, 'archivia').mockRejectedValue(new Error('giù'))
+    }
+    await consegna(a.token, idFattura(a.partitaIva))
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+    await eventi.giroFatturePassive(a.id, dopo(24 * ORE))
+    expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
+
+    const giri = [dopo(24 * ORE + 2000), dopo(24 * ORE + 3000)]
+    await Promise.all(giri.map(ora => eventi.giroFatturePassive(a.id, ora)))
+
+    const [evento] = await righeEventi(a.id)
+    expect(evento.esitoElaborazione).toBe(`SCARTATA:${motivo}`)
+    expect(evento.elaboratoIl).not.toBeNull()
+    expect(captureMessage.mock.calls.map(c => c[1])).toEqual([
+      { level: 'warning', tags: { tenantId: a.id, motivo } },
+    ])
+  })
+
+  it('uno scarico che non termina scade e lascia l’evento da elaborare', async () => {
+    const a = await azienda()
+    jest
+      .spyOn(provider, 'scaricaFatturaRicevuta')
+      .mockReturnValue(new Promise<never>(() => undefined))
+    ricevi.timeoutScaricoMs = 50
+    await consegna(a.token, idFattura(a.partitaIva))
+
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000))
+
+    expect(giro).toMatchObject({ errori: 1 })
+    expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
+  })
+
+  it('dopo 3 scarichi falliti di fila lascia il resto al giro dopo', async () => {
+    const a = await azienda()
+    const scarico = jest.spyOn(provider, 'scaricaFatturaRicevuta')
+    for (let i = 0; i < 5; i++) {
+      await consegna(a.token, idFattura(a.partitaIva, { tipo: 'ERRORE', numero: `${i}` }))
+    }
+
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000))
+
+    expect(giro).toMatchObject({ errori: 3 })
+    expect(scarico).toHaveBeenCalledTimes(3)
+    // I due mai provati passano davanti a quelli in errore.
+    await consegna(a.token, idFattura(a.partitaIva, { numero: 'buona' }))
+    await eventi.giroFatturePassive(a.id, dopo(2000))
+    expect(await fatture(a.id)).toHaveLength(1)
+  })
+
+  it('il tetto di tempo si controlla prima di ogni evento', async () => {
+    const a = await azienda()
+    await consegna(a.token, idFattura(a.partitaIva, { numero: '1' }))
+    await consegna(a.token, idFattura(a.partitaIva, { numero: '2' }))
+    const continua = jest.fn().mockReturnValueOnce(true).mockReturnValue(false)
+
+    const giro = await eventi.giroFatturePassive(a.id, dopo(1000), continua)
+
+    expect(giro).toMatchObject({ elaborati: 1 })
+    expect(await fatture(a.id)).toHaveLength(1)
+  })
+
+  it('crash fra archiviazione e chiusura: al giro dopo GIA_PRESENTE, nessun doppione', async () => {
+    const a = await azienda()
+    await consegna(a.token, idFattura(a.partitaIva))
+    jest
+      .spyOn(eventi as unknown as { chiudi: () => Promise<number> }, 'chiudi')
+      .mockRejectedValueOnce(new Error('processo interrotto'))
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+    expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
+    expect(await fatture(a.id)).toHaveLength(1)
+
+    await eventi.giroFatturePassive(a.id, dopo(2000))
+
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('GIA_PRESENTE')
+    expect(await fatture(a.id)).toHaveLength(1)
+    expect(await files(a.id)).toHaveLength(1)
+  })
+
+  it('due giri paralleli sullo stesso evento: una sola fattura', async () => {
+    const a = await azienda()
+    await consegna(a.token, idFattura(a.partitaIva))
+
+    await Promise.all([
+      eventi.giroFatturePassive(a.id, dopo(1000)),
+      eventi.giroFatturePassive(a.id, dopo(1000)),
+    ])
+
+    expect(await fatture(a.id)).toHaveLength(1)
+    expect(await files(a.id)).toHaveLength(1)
+    const [evento] = await righeEventi(a.id)
+    expect(['ARCHIVIATA', 'GIA_PRESENTE']).toContain(evento.esitoElaborazione)
     expect(evento.elaboratoIl).not.toBeNull()
   })
 
@@ -336,7 +470,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
     await consegna(a.token, idFattura(a.partitaIva))
 
-    await eventi.giroAzienda(a.id, dopo(1000))
+    await eventi.giroFatturePassive(a.id, dopo(1000))
 
     const scritto = JSON.stringify(log.mock.calls)
     expect(scritto).toContain('scarico')
@@ -344,7 +478,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     expect(scritto).not.toContain('IT01234567890')
   })
 
-  it('le notifiche delle fatture emesse si elaborano come prima', async () => {
+  it('una notifica senza trasmissione nota resta in attesa e non passa dall’archivio', async () => {
     const a = await azienda()
     const spia = jest.spyOn(ricevi, 'elabora')
     await owner.eventoSdiRicevuto.create({
@@ -368,8 +502,8 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     const figlia = await azienda({ codiceFiscale, parentTenantId: madre.id })
     await consegna(figlia.token, idFattura(codiceFiscale))
 
-    await eventi.giroAzienda(madre.id, dopo(1000))
-    await eventi.giroAzienda(figlia.id, dopo(1000))
+    await eventi.giroFatturePassive(madre.id, dopo(1000))
+    await eventi.giroFatturePassive(figlia.id, dopo(1000))
 
     expect(await fatture(figlia.id)).toHaveLength(1)
     expect(await fatture(madre.id)).toHaveLength(0)
