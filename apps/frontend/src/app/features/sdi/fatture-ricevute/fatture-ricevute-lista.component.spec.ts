@@ -50,7 +50,7 @@ describe('FattureRicevuteListaComponent', () => {
     ricevutoIl: '2026-12-03T10:00:00.000Z',
     provider: 'fake',
     nomeFile: 'altro.xml',
-    motivo: 'CESSIONARIO_DIVERSO',
+    motivo: 'SCARTATA:CESSIONARIO_DIVERSO',
   }
 
   it('VIEWER non vede «Carica fatture»', () => {
@@ -69,6 +69,8 @@ describe('FattureRicevuteListaComponent', () => {
     crea('ADMIN', { scartate: of({ elementi: [scartata], totale: 1 }) })
     expect(q('fr-scartate')!.textContent).toContain('Arrivi scartati')
     expect(q('fr-scartate')!.textContent).toContain('altro.xml')
+    expect(q('fr-scartate')!.textContent).toContain('la fattura è intestata a un’altra azienda')
+    expect(q('fr-scartate')!.textContent).not.toContain('CESSIONARIO_DIVERSO')
     q('fr-scartate-chiudi')!.querySelector('button')!.click()
     fixture.detectChanges()
     expect(q('fr-scartate')).toBeNull()
@@ -104,6 +106,13 @@ describe('FattureRicevuteListaComponent', () => {
   it('il testo sulla conservazione è sempre visibile', () => {
     crea('VIEWER')
     expect(q('fr-conservazione')!.textContent).toContain('non sostituisce la conservazione a norma')
+  })
+
+  it('chiede sempre perPagina', () => {
+    crea('VIEWER')
+    expect(servizio.lista).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ pagina: 1, perPagina: 25 })
+    )
   })
 
   it('stato vuoto', () => {

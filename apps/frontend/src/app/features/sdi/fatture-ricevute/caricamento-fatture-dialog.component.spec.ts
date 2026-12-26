@@ -1,7 +1,12 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { HttpErrorResponse, HttpHeaders } from '@angular/common/http'
+import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { Subject, of, throwError } from 'rxjs'
-import { CaricamentoFattureDialogComponent } from './caricamento-fatture-dialog.component'
+import {
+  ATTESA_PREDEFINITA_MS,
+  CaricamentoFattureDialogComponent,
+  MAX_NUOVI_TENTATIVI,
+} from './caricamento-fatture-dialog.component'
 import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
@@ -161,5 +166,104 @@ describe('CaricamentoFattureDialogComponent', () => {
     fixture.componentRef.setInput('visible', true)
     fixture.detectChanges()
     expect(q('fr-esito-0')).toBeNull()
+  })
+
+  const troppe = (intestazioni: Record<string, string> = {}) =>
+    throwError(() => new HttpErrorResponse({ status: 429, headers: new HttpHeaders(intestazioni) }))
+  const ok = () => of({ esiti: [esitoFile()] })
+  const inviati = (): string[] => servizio.carica.calls.allArgs().map(a => a[0].name)
+
+  it('429 sul secondo file: attende Retry-After, ritenta lo stesso, poi il terzo', fakeAsync(() => {
+    const risposte = [ok, () => troppe({ 'Retry-After-medium': '30' }), ok, ok]
+    let n = 0
+    servizio.carica.and.callFake(() => risposte[n++]())
+    scegli(xml('a.xml'), xml('b.xml'), xml('c.xml'))
+    expect(inviati()).toEqual(['a.xml', 'b.xml'])
+    expect(q('fr-esito-1')!.textContent).toContain('In attesa')
+    tick(29_999)
+    expect(inviati().length).toBe(2)
+    tick(1)
+    fixture.detectChanges()
+    expect(inviati()).toEqual(['a.xml', 'b.xml', 'b.xml', 'c.xml'])
+    expect(q('fr-esito-1')!.textContent).toContain('Archiviata')
+    expect(caricate).toBe(1)
+    flush()
+  }))
+
+  it('429 senza Retry-After leggibile: ritardo fisso', fakeAsync(() => {
+    let n = 0
+    servizio.carica.and.callFake(() => (n++ === 0 ? troppe() : ok()))
+    scegli(xml('a.xml'))
+    tick(ATTESA_PREDEFINITA_MS - 1)
+    expect(servizio.carica.calls.count()).toBe(1)
+    tick(1)
+    expect(servizio.carica.calls.count()).toBe(2)
+    flush()
+  }))
+
+  it('429 oltre il tetto dei tentativi: errore chiaro e si passa al file dopo', fakeAsync(() => {
+    servizio.carica.and.callFake(f =>
+      f.name === 'a.xml' ? troppe({ 'Retry-After-short': '1' }) : ok()
+    )
+    scegli(xml('a.xml'), xml('b.xml'))
+    for (let i = 0; i < MAX_NUOVI_TENTATIVI; i++) tick(1000)
+    fixture.detectChanges()
+    expect(inviati().filter(x => x === 'a.xml').length).toBe(MAX_NUOVI_TENTATIVI + 1)
+    expect(inviati().at(-1)).toBe('b.xml')
+    expect(q('fr-esito-0')!.textContent).toContain('Non caricata: troppe richieste')
+    expect(q('fr-esito-1')!.textContent).toContain('Archiviata')
+    flush()
+  }))
+
+  const interrompi = (): void => {
+    q('fr-interrompi')!.querySelector('button')!.click()
+    fixture.detectChanges()
+  }
+
+  it('Interrompi: il file in volo finisce, i restanti sono «Non inviata»', () => {
+    const risposta = new Subject<Risposta>()
+    servizio.carica.and.returnValue(risposta)
+    scegli(xml('a.xml'), xml('b.xml'), xml('c.xml'))
+    interrompi()
+    expect(q('fr-esito-1')!.textContent).toContain('Non inviata')
+    risposta.next({ esiti: [esitoFile()] })
+    risposta.complete()
+    fixture.detectChanges()
+    expect(servizio.carica.calls.count()).toBe(1)
+    expect(q('fr-esito-0')!.textContent).toContain('Archiviata')
+    expect(q('fr-esito-2')!.textContent).toContain('Non inviata')
+    expect(q('fr-interrompi')).toBeNull()
+    expect(caricate).toBe(1)
+  })
+
+  it('Interrompi durante l’attesa del 429: nessun altro invio', fakeAsync(() => {
+    servizio.carica.and.callFake(() => troppe({ 'Retry-After-long': '900' }))
+    scegli(xml('a.xml'), xml('b.xml'))
+    interrompi()
+    tick(900_000)
+    expect(servizio.carica.calls.count()).toBe(1)
+    expect(q('fr-esito-0')!.textContent).toContain('Non inviata')
+    expect((q('fr-file') as HTMLInputElement).disabled).toBeFalse()
+    flush()
+  }))
+
+  it('beforeunload avvisa solo durante l’invio', () => {
+    // Karma legge `onbeforeunload` come un ricaricamento della pagina: si sospende per il test.
+    const diKarma = window.onbeforeunload
+    window.onbeforeunload = null
+    const uscita = (): boolean => {
+      const e = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    const risposta = new Subject<Risposta>()
+    servizio.carica.and.returnValue(risposta)
+    expect(uscita()).toBeFalse()
+    scegli(xml('a.xml'))
+    expect(uscita()).toBeTrue()
+    risposta.next({ esiti: [] })
+    risposta.complete()
+    expect(uscita()).toBeFalse()
+    window.onbeforeunload = diKarma
   })
 })

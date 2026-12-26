@@ -24,6 +24,7 @@ import {
   OrigineRicevuta,
   TESTO_CONSERVAZIONE,
   TIPI_DOCUMENTO_RICEVUTI,
+  testoMotivoScarto,
   tipoDocumentoRicevuto,
 } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
@@ -99,7 +100,7 @@ interface Filtri {
         <ul>
           <li *ngFor="let s of scartate()">
             {{ s.ricevutoIl | date: 'dd/MM/yyyy HH:mm' }} · {{ s.provider }} ·
-            {{ s.nomeFile ?? 'file senza nome' }}: {{ s.motivo }}
+            {{ s.nomeFile ?? 'file senza nome' }}: {{ motivo(s.motivo) }}
           </li>
         </ul>
         <p-paginator
@@ -365,6 +366,7 @@ export class FattureRicevuteListaComponent {
   readonly msgPeriodo = MSG_PERIODO
   readonly giorno = formattaGiorno
   readonly tipo = tipoDocumentoRicevuto
+  readonly motivo = testoMotivoScarto
   readonly importo = formattaImportoRicevuto
   readonly opzioniTipo = Object.entries(TIPI_DOCUMENTO_RICEVUTI).map(([value, nome]) => ({
     value,
@@ -483,6 +485,7 @@ export class FattureRicevuteListaComponent {
         al: al ? isoLocale(al) : undefined,
         origine: origine ?? undefined,
         pagina: this.pagina(),
+        perPagina: RIGHE_PER_PAGINA,
       })
       .pipe(
         catchError(err => {

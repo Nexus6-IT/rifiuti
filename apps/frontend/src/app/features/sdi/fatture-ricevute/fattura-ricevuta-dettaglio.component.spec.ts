@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router'
-import { Observable, of, throwError } from 'rxjs'
+import { Observable, Subject, of, throwError } from 'rxjs'
 import { erroreBlob, svuotaPromesse } from '../../fatturazione/documenti/documenti.fixture'
 import { FileScaricato } from '../../fatturazione/fatturazione.service'
 import { dettaglioRicevuta } from './fatture-ricevute.fixture'
@@ -155,5 +155,46 @@ describe('FatturaRicevutaDettaglioComponent', () => {
     expect(q('fr-errore-html')!.textContent).toContain(MSG_DOCUMENTO_NON_CARICATO)
     expect(fixture.nativeElement.querySelector('iframe')).toBeNull()
     expect(q('fr-originale')).not.toBeNull()
+  })
+
+  it('HTML 404 con dettaglio riuscito: si mostra un errore', () => {
+    crea({ html: throwError(() => ({ status: 404 })) })
+    expect(q('fr-errore-html')!.textContent).toContain(MSG_DOCUMENTO_NON_CARICATO)
+  })
+
+  it('mostra il caricamento finché dettaglio e documento non arrivano', () => {
+    const dettaglio = new Subject<FatturaRicevutaDettaglio>()
+    const html = new Subject<string>()
+    crea({ dettaglio, html })
+    expect(q('fr-caricamento')).not.toBeNull()
+    dettaglio.next(dettaglioRicevuta())
+    fixture.detectChanges()
+    expect(q('fr-caricamento')).not.toBeNull()
+    html.next(HTML)
+    fixture.detectChanges()
+    expect(q('fr-caricamento')).toBeNull()
+  })
+
+  it('durante uno scarico i pulsanti sono disabilitati', () => {
+    crea({
+      dettaglio: of(
+        dettaglioRicevuta({
+          allegati: [
+            { indice: 0, nome: 'ddt.pdf', formato: null, descrizione: null, dimensione: 1 },
+          ],
+        })
+      ),
+    })
+    const risposta = new Subject<FileScaricato>()
+    servizio.originale.and.returnValue(risposta)
+    const pulsante = (id: string) => q(id)!.querySelector('button')!
+    premi('fr-originale')
+    expect(pulsante('fr-originale').disabled).toBeTrue()
+    expect(pulsante('fr-allegato-0').disabled).toBeTrue()
+    risposta.next(file)
+    risposta.complete()
+    fixture.detectChanges()
+    expect(pulsante('fr-originale').disabled).toBeFalse()
+    expect(pulsante('fr-allegato-0').disabled).toBeFalse()
   })
 })

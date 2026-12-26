@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   EventEmitter,
+  HostListener,
   Input,
   OnChanges,
   Output,
@@ -13,34 +14,44 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
-import { from, of } from 'rxjs'
-import { catchError, concatMap, map, tap } from 'rxjs/operators'
+import { EMPTY, Observable, Subject, defer, from, of, throwError, timer } from 'rxjs'
+import { catchError, concatMap, map, retry, takeUntil, tap } from 'rxjs/operators'
 import { RipristinaFocusDirective } from '../../../shared/directives/ripristina-focus.directive'
-import { EsitoArchiviazioneFile, MotivoRifiuto } from './fatture-ricevute.model'
+import { EsitoArchiviazioneFile, testoMotivoScarto } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
 
 const MB = 1024 * 1024
 export const DIMENSIONE_MASSIMA_FILE = 5 * MB
 export const DIMENSIONE_MASSIMA_ZIP = 50 * MB
 
-const MOTIVI_RIFIUTO: Readonly<Record<MotivoRifiuto, string>> = {
-  FILE_NON_VALIDO: 'file non valido',
-  CESSIONARIO_DIVERSO: 'la fattura è intestata a un’altra azienda',
-  AZIENDA_SENZA_IDENTITA_FISCALE: 'all’azienda mancano partita IVA e codice fiscale',
-}
+/**
+ * Il limite di frequenza dell'API (10/s, 100/min, 1000 ogni 15 minuti) si supera caricando molti
+ * file: sul 429 lo stesso file si ritenta, per al massimo questo numero di volte.
+ */
+export const MAX_NUOVI_TENTATIVI = 5
+/** Attesa quando `Retry-After-*` non c'è o non è leggibile (CORS in sviluppo). */
+export const ATTESA_PREDEFINITA_MS = 15_000
+const INTESTAZIONI_ATTESA = [
+  'Retry-After',
+  'Retry-After-short',
+  'Retry-After-medium',
+  'Retry-After-long',
+]
 
 interface Voce {
   file: File
-  stato: 'ATTESA' | 'INVIO' | 'FATTO' | 'ERRORE'
+  stato: 'ATTESA' | 'INVIO' | 'FATTO' | 'ERRORE' | 'NON_INVIATA'
   esiti: EsitoArchiviazioneFile[]
   errore: string | null
+  /** Perché si sta aspettando (429). */
+  nota: string | null
 }
 
 function testoEsito(e: EsitoArchiviazioneFile): string {
   if (e.esito === 'GIA_PRESENTE') return 'Già presente'
   if (e.esito === 'RIFIUTATO') {
     const motivi = e.motivi.length ? e.motivi.join('; ') : null
-    return `Rifiutata: ${motivi ?? (e.motivo ? MOTIVI_RIFIUTO[e.motivo] : 'motivo non indicato')}`
+    return `Rifiutata: ${motivi ?? (e.motivo ? testoMotivoScarto(e.motivo) : 'motivo non indicato')}`
   }
   const nuove = e.fatture.filter(f => f.esito === 'NUOVA').length
   return `Archiviata (${nuove} ${nuove === 1 ? 'nuova' : 'nuove'})`
@@ -53,8 +64,18 @@ function messaggioCaricamento(err: unknown): string {
     const m = e.error?.message
     return typeof m === 'string' && m ? m : 'il file è troppo grande'
   }
+  if (e?.status === 429) return 'troppe richieste, riprova fra qualche minuto'
   if (e?.status === 403) return 'non hai i permessi per caricare le fatture'
   return 'caricamento non riuscito, riprova'
+}
+
+/** Millisecondi da attendere dopo un 429: il più lungo dei `Retry-After-*` (in secondi). */
+function attesaDa(err: unknown): number {
+  const intestazioni = (err as { headers?: { get(nome: string): string | null } }).headers
+  const secondi = INTESTAZIONI_ATTESA.map(n => Number(intestazioni?.get(n))).filter(
+    s => Number.isFinite(s) && s > 0
+  )
+  return secondi.length ? Math.max(...secondi) * 1000 : ATTESA_PREDEFINITA_MS
 }
 
 function troppoGrande(file: File): string | null {
@@ -104,6 +125,8 @@ function troppoGrande(file: File): string | null {
         >
           <strong class="fr-nome">{{ v.file.name }}</strong>
           <span *ngIf="v.stato === 'ATTESA'">In attesa</span>
+          <span *ngIf="v.stato === 'ATTESA' && v.nota">{{ v.nota }}</span>
+          <span *ngIf="v.stato === 'NON_INVIATA'">Non inviata</span>
           <span *ngIf="v.stato === 'INVIO'">Invio in corso…</span>
           <span *ngIf="v.stato === 'ERRORE'" class="field-error">Non caricata: {{ v.errore }}</span>
           <ng-container *ngIf="v.stato === 'FATTO'">
@@ -119,6 +142,14 @@ function troppoGrande(file: File): string | null {
       </div>
 
       <ng-template pTemplate="footer">
+        <p-button
+          *ngIf="inCorso() && !interrotto()"
+          label="Interrompi"
+          severity="secondary"
+          [outlined]="true"
+          (onClick)="interrompi()"
+          data-testid="fr-interrompi"
+        />
         <p-button
           label="Chiudi"
           [text]="true"
@@ -155,10 +186,19 @@ export class CaricamentoFattureDialogComponent implements OnChanges {
 
   readonly voci = signal<Voce[]>([])
   readonly inCorso = signal(false)
+  readonly interrotto = signal(false)
   readonly testo = testoEsito
+  private readonly stop$ = new Subject<void>()
 
   ngOnChanges(cambi: SimpleChanges): void {
     if (cambi['visible'] && this.visible && !this.inCorso()) this.voci.set([])
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  avvisaUscita(evento: BeforeUnloadEvent): void {
+    if (!this.inCorso()) return
+    evento.preventDefault()
+    evento.returnValue = ''
   }
 
   daCampo(campo: HTMLInputElement): void {
@@ -172,22 +212,16 @@ export class CaricamentoFattureDialogComponent implements OnChanges {
     this.voci.set(
       file.map(f => {
         const errore = troppoGrande(f)
-        return { file: f, stato: errore ? 'ERRORE' : 'ATTESA', esiti: [], errore }
+        return { file: f, stato: errore ? 'ERRORE' : 'ATTESA', esiti: [], errore, nota: null }
       })
     )
     const daInviare = this.voci().flatMap((v, i) => (v.stato === 'ATTESA' ? [i] : []))
     if (daInviare.length === 0) return
+    this.interrotto.set(false)
     this.inCorso.set(true)
     from(daInviare)
       .pipe(
-        concatMap(i => {
-          this.aggiorna(i, { stato: 'INVIO' })
-          return this.servizio.carica(this.voci()[i].file).pipe(
-            map(r => ({ stato: 'FATTO' as const, esiti: r.esiti })),
-            catchError(err => of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })),
-            tap(esito => this.aggiorna(i, esito))
-          )
-        }),
+        concatMap(i => (this.interrotto() ? EMPTY : this.invia(i))),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
@@ -196,6 +230,42 @@ export class CaricamentoFattureDialogComponent implements OnChanges {
           this.caricate.emit()
         },
       })
+  }
+
+  /** Ferma la coda: il file in volo finisce (il server può averlo già archiviato). */
+  interrompi(): void {
+    this.interrotto.set(true)
+    this.voci.update(voci =>
+      voci.map(v => (v.stato === 'ATTESA' ? { ...v, stato: 'NON_INVIATA', nota: null } : v))
+    )
+    this.stop$.next()
+  }
+
+  private invia(i: number): Observable<unknown> {
+    return defer(() => {
+      this.aggiorna(i, { stato: 'INVIO', nota: null })
+      return this.servizio.carica(this.voci()[i].file)
+    }).pipe(
+      retry({ count: MAX_NUOVI_TENTATIVI, delay: err => this.attendi(i, err) }),
+      map(r => ({ stato: 'FATTO' as const, esiti: r.esiti })),
+      catchError(err => of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })),
+      tap(esito => this.aggiorna(i, esito))
+    )
+  }
+
+  /** Solo il 429 si ritenta; interrompendo, l'attesa finisce senza altri invii. */
+  private attendi(i: number, err: unknown): Observable<unknown> {
+    if ((err as { status?: number } | null)?.status !== 429) return throwError(() => err)
+    if (this.interrotto()) {
+      this.aggiorna(i, { stato: 'NON_INVIATA' })
+      return EMPTY
+    }
+    const ms = attesaDa(err)
+    this.aggiorna(i, {
+      stato: 'ATTESA',
+      nota: `Troppe richieste: nuovo tentativo fra ${Math.ceil(ms / 1000)} secondi.`,
+    })
+    return timer(ms).pipe(takeUntil(this.stop$))
   }
 
   chiudi(): void {

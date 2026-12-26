@@ -40,6 +40,7 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
       titolo: 'Per chiudere gli arrivi scartati',
       ruoli: AMMINISTRATORI,
       passi: ['Leggi il motivo di ogni file.', 'Premi **Chiudi**.'],
+      risultato: 'Il pannello resta nascosto solo fino alla prossima apertura della pagina.',
     },
   ],
   parole: [
@@ -52,6 +53,7 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
     'L’archivio è una copia di consultazione: non sostituisce la conservazione a norma.',
     'Ogni file XML o P7M può pesare al massimo 5 MB, lo zip 50 MB.',
     'La firma dei file firmati non viene verificata.',
+    'Durante il caricamento, **Interrompi** ferma i file non ancora inviati.',
   ],
   tour: [
     {

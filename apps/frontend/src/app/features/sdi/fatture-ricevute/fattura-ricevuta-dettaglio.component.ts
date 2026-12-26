@@ -1,11 +1,11 @@
 import { CommonModule } from '@angular/common'
-import { Component, DestroyRef, inject, signal } from '@angular/core'
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser'
 import { ActivatedRoute, RouterLink } from '@angular/router'
 import { ButtonModule } from 'primeng/button'
 import { Observable, Subject, merge, of } from 'rxjs'
-import { catchError, map, switchMap, takeUntil, tap } from 'rxjs/operators'
+import { catchError, finalize, map, switchMap, takeUntil, tap } from 'rxjs/operators'
 import { erroreDaBlob, salvaFile } from '../../fatturazione/download-fatturazione'
 import { FileScaricato } from '../../fatturazione/fatturazione.service'
 import { formattaGiorno } from '../../giacenze/giorno'
@@ -52,6 +52,7 @@ export const MSG_ALLEGATO_NON_TROVATO = 'Allegato non trovato.'
           <p-button
             label="Scarica originale"
             icon="pi pi-download"
+            [disabled]="scaricoInCorso()"
             (onClick)="scaricaOriginale(d)"
             data-testid="fr-originale"
             data-guida="fatt-ric.originale"
@@ -60,6 +61,9 @@ export const MSG_ALLEGATO_NON_TROVATO = 'Allegato non trovato.'
       </header>
 
       <p *ngIf="errore() as e" role="alert" class="field-error" data-testid="fr-errore">{{ e }}</p>
+      <p *ngIf="caricamento()" role="status" class="text-secondary" data-testid="fr-caricamento">
+        Caricamento in corso…
+      </p>
       <p
         *ngIf="erroreScarico() as e"
         role="alert"
@@ -78,14 +82,20 @@ export const MSG_ALLEGATO_NON_TROVATO = 'Allegato non trovato.'
             icon="pi pi-paperclip"
             [outlined]="true"
             size="small"
+            [disabled]="scaricoInCorso()"
             (onClick)="scaricaAllegato(a)"
             [attr.data-testid]="'fr-allegato-' + a.indice"
           />
         </div>
       </section>
 
-      <p *ngIf="erroreHtml() as e" role="alert" class="field-error" data-testid="fr-errore-html">
-        {{ e }}
+      <p
+        *ngIf="dettaglio() && erroreHtml()"
+        role="alert"
+        class="field-error"
+        data-testid="fr-errore-html"
+      >
+        {{ erroreHtml() }}
       </p>
       <div data-guida="fatt-ric.documento">
         <iframe
@@ -132,6 +142,10 @@ export class FatturaRicevutaDettaglioComponent {
   readonly errore = signal<string | null>(null)
   readonly erroreHtml = signal<string | null>(null)
   readonly erroreScarico = signal<string | null>(null)
+  readonly scaricoInCorso = signal(false)
+  readonly caricamento = computed(
+    () => !this.errore() && (!this.dettaglio() || (!this.documento() && !this.erroreHtml()))
+  )
 
   readonly testoConservazione = TESTO_CONSERVAZIONE
   readonly giorno = formattaGiorno
@@ -156,6 +170,7 @@ export class FatturaRicevutaDettaglioComponent {
           this.errore.set(null)
           this.erroreHtml.set(null)
           this.erroreScarico.set(null)
+          this.scaricoInCorso.set(false)
         }),
         switchMap(id => merge(this.leggiDettaglio(id), this.leggiHtml(id))),
         takeUntilDestroyed()
@@ -185,19 +200,24 @@ export class FatturaRicevutaDettaglioComponent {
   private leggiHtml(id: string): Observable<unknown> {
     return this.servizio.html(id).pipe(
       tap(html => this.documento.set(this.sanitizer.bypassSecurityTrustHtml(html))),
-      catchError(err => {
-        // Il 404 lo dice già il dettaglio.
-        if ((err as { status?: number } | null)?.status !== 404) {
-          this.erroreHtml.set(MSG_DOCUMENTO_NON_CARICATO)
-        }
+      catchError(() => {
+        // Si mostra solo se il dettaglio c'è: altrimenti basta il suo errore.
+        this.erroreHtml.set(MSG_DOCUMENTO_NON_CARICATO)
         return of(null)
       })
     )
   }
 
   private scarica(richiesta: Observable<FileScaricato>, nome: string): void {
+    if (this.scaricoInCorso()) return
     this.erroreScarico.set(null)
-    richiesta.pipe(takeUntil(this.cambio$), takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.scaricoInCorso.set(true)
+    const unaSola = richiesta.pipe(
+      finalize(() => this.scaricoInCorso.set(false)),
+      takeUntil(this.cambio$),
+      takeUntilDestroyed(this.destroyRef)
+    )
+    unaSola.subscribe({
       next: file => this.salva(file, nome),
       error: async (err: unknown) => {
         const codice = codiceErrore(await erroreDaBlob(err))
