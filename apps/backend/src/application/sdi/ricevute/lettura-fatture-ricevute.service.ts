@@ -204,8 +204,15 @@ export class LetturaFattureRicevuteService {
     pagina: Paginazione
   ): Promise<{ elementi: ArrivoScartato[]; totale: number }> {
     return nelContestoTenant(tenantId, async () => {
-      const dove = Prisma.sql`tenant_id = ${tenantId}::uuid
-        AND esito_elaborazione LIKE ${`${PREFISSO_SCARTATA}%`}`
+      // Se la fattura e' poi entrata con un altro evento, l'arrivo scartato non va piu' segnalato.
+      const dove = Prisma.sql`e.tenant_id = ${tenantId}::uuid
+        AND e.esito_elaborazione LIKE ${`${PREFISSO_SCARTATA}%`}
+        AND NOT EXISTS (
+          SELECT 1 FROM "eventi_sdi_ricevuti" b
+          WHERE b.tenant_id = e.tenant_id AND b.provider = e.provider
+            AND b.corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
+            AND b.esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
+            AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider')`
       const righe = await this.prisma.$queryRaw<
         {
           id: string
@@ -217,11 +224,11 @@ export class LetturaFattureRicevuteService {
       >`
         SELECT id::text AS id, ricevuto_il, provider, corpo->>'nomeFile' AS nome_file,
                esito_elaborazione AS esito
-          FROM "eventi_sdi_ricevuti" WHERE ${dove}
+          FROM "eventi_sdi_ricevuti" e WHERE ${dove}
          ORDER BY ricevuto_il DESC, id
          LIMIT ${pagina.perPagina} OFFSET ${salto(pagina)}`
       const [{ totale }] = await this.prisma.$queryRaw<{ totale: number }[]>`
-        SELECT count(*)::int AS totale FROM "eventi_sdi_ricevuti" WHERE ${dove}`
+        SELECT count(*)::int AS totale FROM "eventi_sdi_ricevuti" e WHERE ${dove}`
       return {
         elementi: righe.map(r => ({
           id: r.id,

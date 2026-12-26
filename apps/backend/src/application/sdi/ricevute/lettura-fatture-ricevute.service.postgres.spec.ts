@@ -217,7 +217,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
       { tipoEvento: 'FATTURA_RICEVUTA' },
       '2026-05-02T10:00:00Z'
     )
-    await evento(a, 'ARCHIVIATA', corpo, '2026-05-03T10:00:00Z')
+    await evento(a, 'ARCHIVIATA', { ...corpo, idFatturaProvider: 'y' }, '2026-05-03T10:00:00Z')
     await evento(a, null, corpo, '2026-05-03T10:00:00Z')
     await evento(altra, 'SCARTATA:FILE_NON_VALIDO', corpo, '2026-05-03T10:00:00Z')
 
@@ -241,5 +241,40 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
       ],
     })
     expect((await lettura.scartate(a, { pagina: 2, perPagina: 1 })).elementi[0].id).toBe(vecchio.id)
+  })
+
+  it('scartate: sparisce l’arrivo la cui fattura è poi entrata con un altro evento', async () => {
+    const azienda1 = await azienda()
+    const azienda2 = await azienda()
+    const evento = (tenantId: string, idFattura: string, esito: string, provider = 'fake') =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId,
+          provider,
+          idEventoProvider: randomUUID(),
+          corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: idFattura },
+          esitoElaborazione: esito,
+        },
+      })
+    const scarto = 'SCARTATA:PROVIDER_NON_DISPONIBILE'
+    await evento(azienda1.id, 'archiviata', scarto)
+    await evento(azienda1.id, 'archiviata', 'ARCHIVIATA')
+    await evento(azienda1.id, 'presente', scarto)
+    await evento(azienda1.id, 'presente', 'GIA_PRESENTE')
+    // Restano: nessun altro evento, un altro provider, un'altra azienda, un altro scarto.
+    const sola = await evento(azienda1.id, 'sola', scarto)
+    const altroProvider = await evento(azienda1.id, 'provider', scarto)
+    await evento(azienda1.id, 'provider', 'ARCHIVIATA', 'openapi')
+    const altraAzienda = await evento(azienda1.id, 'azienda', scarto)
+    await evento(azienda2.id, 'azienda', 'ARCHIVIATA')
+    const doppia = await evento(azienda1.id, 'doppia', scarto)
+    const doppiaBis = await evento(azienda1.id, 'doppia', 'SCARTATA:ERRORE_ARCHIVIAZIONE')
+
+    const r = await lettura.scartate(azienda1.id, pagina)
+
+    expect(r.totale).toBe(5)
+    expect(r.elementi.map(e => e.id).sort()).toEqual(
+      [sola.id, altroProvider.id, altraAzienda.id, doppia.id, doppiaBis.id].sort()
+    )
   })
 })
