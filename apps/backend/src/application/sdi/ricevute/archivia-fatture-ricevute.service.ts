@@ -51,6 +51,11 @@ export interface EsitoArchiviazioneFile {
   fatture: EsitoFatturaArchiviata[]
 }
 
+/**
+ * Tetto alle fatture di un file: un lotto di migliaia di body sta in 5 MB ma non nel timeout della
+ * transazione, che nel frattempo tiene il lock dell'azienda.
+ */
+export const FATTURE_MASSIME_PER_FILE = 1000
 /** Lunghezza di `cedente_id` e `cessionario_id`. */
 const LUNGHEZZA_CHIAVE_FISCALE = 40
 /** Lunghezza di `id_provider`. */
@@ -72,6 +77,10 @@ interface DaArchiviare {
 }
 
 const sha256 = (dati: Buffer | string): string => createHash('sha256').update(dati).digest('hex')
+
+/** L'id com'e', oppure la sua impronta se non sta nella colonna o ha caratteri di controllo. */
+const idProviderDaSalvare = (id: string): string =>
+  id.length <= LUNGHEZZA_ID_PROVIDER && !/\p{Cc}/u.test(id) ? id : `sha:${sha256(id)}`
 
 @Injectable()
 export class ArchiviaFattureRicevuteService {
@@ -97,7 +106,12 @@ export class ArchiviaFattureRicevuteService {
     if (!aperto.ok) return rifiuta('FILE_NON_VALIDO', [aperto.motivo])
     const letto = leggiFatturaPa(aperto.xml)
     if (!letto.ok) return rifiuta('FILE_NON_VALIDO', letto.motivi)
-    const { cedente, cessionario } = letto.fattura
+    const { cedente, cessionario, bodies } = letto.fattura
+    if (bodies.length > FATTURE_MASSIME_PER_FILE) {
+      return rifiuta('FILE_NON_VALIDO', [
+        `lotto con troppe fatture (massimo ${FATTURE_MASSIME_PER_FILE})`,
+      ])
+    }
 
     return nelContestoTenant(tenantId, async () => {
       const azienda = await this.prisma.tenant.findUnique({
@@ -110,8 +124,11 @@ export class ArchiviaFattureRicevuteService {
         ])
       }
       if (!cessionarioEAzienda(cessionario, azienda)) {
+        // Un codice estero va col suo paese: da solo puo' sembrare una partita IVA italiana.
+        const paese = cessionario.idPaese?.toUpperCase()
         const intestatario =
-          cessionario.idCodice ??
+          (cessionario.idCodice &&
+            `${paese && paese !== 'IT' ? paese : ''}${cessionario.idCodice}`) ??
           cessionario.codiceFiscale ??
           'un destinatario senza identificativo fiscale'
         return rifiuta('CESSIONARIO_DIVERSO', [
@@ -165,7 +182,7 @@ export class ArchiviaFattureRicevuteService {
           else id = await this.giaPresente(tx, d, body)
           if (id === null) throw new Error('fattura ricevuta non inserita e non trovata')
         }
-        if (esito === 'GIA_PRESENTE') await this.aggiungiCanale(tx, id, d.origine)
+        if (esito === 'GIA_PRESENTE') await this.aggiungiCanale(tx, id, d)
         esiti.push({
           id,
           numero: body.numero,
@@ -196,16 +213,16 @@ export class ArchiviaFattureRicevuteService {
   private async aggiungiCanale(
     tx: Prisma.TransactionClient,
     id: string,
-    origine: OrigineArchiviazione
+    { tenantId, origine }: DaArchiviare
   ): Promise<void> {
     if (origine.tipo === 'PROVIDER') {
       await tx.$executeRaw`
         UPDATE "fatture_ricevute" SET da_provider = true, updated_at = now()
-         WHERE id = ${id}::uuid AND NOT da_provider`
+         WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND NOT da_provider`
     } else {
       await tx.$executeRaw`
         UPDATE "fatture_ricevute" SET da_caricamento = true, updated_at = now()
-         WHERE id = ${id}::uuid AND NOT da_caricamento`
+         WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND NOT da_caricamento`
     }
   }
 
@@ -216,11 +233,7 @@ export class ArchiviaFattureRicevuteService {
    */
   private async salvaFile(tx: Prisma.TransactionClient, d: DaArchiviare): Promise<string> {
     const idProvider =
-      d.origine.tipo !== 'PROVIDER'
-        ? null
-        : d.origine.idProvider.length <= LUNGHEZZA_ID_PROVIDER
-          ? d.origine.idProvider
-          : `sha:${sha256(d.origine.idProvider)}`
+      d.origine.tipo === 'PROVIDER' ? idProviderDaSalvare(d.origine.idProvider) : null
 
     const inserito = await this.inserisciFile(tx, d, idProvider)
     if (inserito) return inserito
@@ -232,9 +245,15 @@ export class ArchiviaFattureRicevuteService {
 
     // L'id del provider e' gia' di un file con un ALTRO contenuto: le fatture nuove non si legano a
     // quello e non si perdono. Il loro originale entra con l'impronta al posto dell'id.
-    this.logger.warn(`Id del provider riusato con un altro contenuto (azienda ${d.tenantId})`)
+    const [vecchio] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id::text AS id FROM "file_fatture_ricevute"
+       WHERE tenant_id = ${d.tenantId}::uuid AND id_provider = ${idProvider}`
     const conImpronta = await this.inserisciFile(tx, d, `sha:${d.sha256}`)
     if (!conImpronta) throw new Error('file della fattura ricevuta non inserito')
+    this.logger.warn(
+      `Id del provider riusato con un altro contenuto (azienda ${d.tenantId}, ` +
+        `file ${vecchio?.id}, nuovo file ${conImpronta})`
+    )
     return conImpronta
   }
 
