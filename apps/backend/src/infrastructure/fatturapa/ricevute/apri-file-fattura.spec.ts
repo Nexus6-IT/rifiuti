@@ -92,6 +92,22 @@ describe('apriFileFattura', () => {
     })
   })
 
+  /** `XML` dentro `livelli` buste una nell'altra. */
+  const annidata = (livelli: number): Buffer =>
+    Array.from({ length: livelli }).reduce<Buffer>(contenuto => firma(contenuto), XML)
+
+  it.each([2, 3])('apre %i buste una dentro l’altra', livelli => {
+    expect(apriFileFattura('a.xml.p7m.p7m', annidata(livelli))).toEqual({
+      ok: true,
+      xml: XML,
+      firmato: true,
+    })
+  })
+
+  it('rifiuta più di 3 buste una dentro l’altra', () => {
+    expect(apriFileFattura('a.xml.p7m', annidata(4))).toEqual(NON_LEGGIBILE)
+  })
+
   it.each([
     ['byte casuali', Buffer.from(Array.from({ length: 512 }, (_, i) => (i * 131 + 7) % 256))],
     ['vuoto', Buffer.alloc(0)],
