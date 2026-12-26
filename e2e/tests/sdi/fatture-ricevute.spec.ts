@@ -2,7 +2,14 @@ import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Page } from '@playwright/test'
 import type { PrismaClient } from '@prisma/client'
-import { clientDbLocale, creaAziendaDiTest, type AziendaDiTest } from '../../utils/azienda-di-test'
+import {
+  assicuraDbLocale,
+  clientDbLocale,
+  creaAziendaDiTest,
+  MOTIVO_DB_NON_LOCALE,
+  saltaSeDbNonLocale,
+  type AziendaDiTest,
+} from '../../utils/azienda-di-test'
 import { ok } from '../../utils/fatturazione-api'
 import { FatturazionePage } from '../../pages/fatturazione.page'
 import { ATTESA_SERVER } from '../../utils/attese'
@@ -24,7 +31,7 @@ import {
  * L'arrivo dal webhook lo elabora il job delle fatture passive (ogni 30 secondi): l'attesa e` sulla
  * riga nel database (client del proprietario), senza richieste che pesino sul throttler per IP.
  *
- * Senza un database locale (`DATABASE_URL`) lo spec si salta. Le fatture restano (non c'e' una rotta
+ * Senza un database locale (`DATABASE_URL`) lo spec si salta, ma in CI fallisce. Le fatture restano (non c'e' una rotta
  * di cancellazione), riconoscibili dall'azienda col prefisso della run.
  */
 
@@ -33,11 +40,7 @@ const db = clientDbLocale()
 const SEGRETO_WEBHOOK = 'segreto-webhook-e2e'
 
 test.describe('Fatture ricevute (interfaccia, provider fake)', () => {
-  test.skip(
-    !db,
-    'DATABASE_URL non e` un database locale: senza il client del proprietario non si crea ' +
-      "l'azienda di test"
-  )
+  test.skip(saltaSeDbNonLocale(db), MOTIVO_DB_NON_LOCALE)
   test.describe.configure({ mode: 'serial' })
   // Il job delle fatture passive gira ogni 30 secondi: margine per il runner lento.
   test.setTimeout(180_000)
@@ -53,7 +56,8 @@ test.describe('Fatture ricevute (interfaccia, provider fake)', () => {
   let altrui: DatiFatturaRicevuta
 
   test.beforeAll(async ({ browser }) => {
-    owner = db as PrismaClient
+    assicuraDbLocale(db)
+    owner = db
     azienda = await creaAziendaDiTest(owner, 'Fatture ricevute', 'ENTERPRISE')
     const { partitaIva } = await owner.tenant.findUniqueOrThrow({
       where: { id: azienda.tenantId },
@@ -110,6 +114,14 @@ test.describe('Fatture ricevute (interfaccia, provider fake)', () => {
     await expect(page.getByTestId('fr-file')).toBeHidden()
   }
 
+  async function contaArchiviate(): Promise<number> {
+    const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
+      `SELECT count(*)::int AS n FROM fatture_ricevute WHERE tenant_id = $1::uuid`,
+      azienda.tenantId
+    )
+    return r.n
+  }
+
   // Un nome per fattura: e' quello che lo scarico dell'originale deve restituire.
   const nomeFile = (d: DatiFatturaRicevuta): string => `IT${d.cedente}_${d.numero}.xml`
 
@@ -133,16 +145,10 @@ test.describe('Fatture ricevute (interfaccia, provider fake)', () => {
     expect(risposta.status).toBe(200)
 
     await expect
-      .poll(
-        async () => {
-          const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
-            `SELECT count(*)::int AS n FROM fatture_ricevute WHERE tenant_id = $1::uuid`,
-            azienda.tenantId
-          )
-          return r.n
-        },
-        { message: 'il job delle fatture passive archivia la fattura', timeout: 120_000 }
-      )
+      .poll(contaArchiviate, {
+        message: 'il job delle fatture passive archivia la fattura',
+        timeout: 120_000,
+      })
       .toBe(1)
 
     await vaiAllElenco()
@@ -203,6 +209,10 @@ test.describe('Fatture ricevute (interfaccia, provider fake)', () => {
       altrui,
       `Rifiutata: La fattura è intestata a ${altrui.cessionario}, non a questa azienda`
     )
+    // L'elenco a schermo potrebbe essere ancora quello di prima: fa fede il database, poi si rilegge.
+    expect(await contaArchiviate()).toBe(2)
+    await vaiAllElenco()
+    await expect(page.getByTestId('fr-riga-E2E-2')).toBeVisible({ timeout: ATTESA_SERVER })
     await expect(page.locator('[data-testid^="fr-riga-"]')).toHaveCount(2)
     await expect(page.getByTestId('fr-riga-E2E-3')).toHaveCount(0)
   })
