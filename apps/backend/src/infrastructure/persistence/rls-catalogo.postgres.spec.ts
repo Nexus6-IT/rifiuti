@@ -120,7 +120,9 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // `application/rentri/continuita/continuita.schema.postgres.spec.ts`. `rentri_stato_ente_eventi` e' globale (senza tenant): fuori.
     // 123 dalle scansioni del FIR cartaceo salvate in continuita' (pila 14, P3a): `rentri_copie_cartacee_differite`,
     // provata per nome in `application/rentri/continuita/copie-differite/copie-differite.postgres.spec.ts`.
-    expect(righe.length).toBe(123)
+    // 124-125 dalle fatture passive (4.5p): file_fatture_ricevute e fatture_ricevute, provate per nome in
+    // application/sdi/ricevute/fatture-ricevute.schema.postgres.spec.ts.
+    expect(righe.length).toBe(125)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

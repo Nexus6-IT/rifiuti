@@ -9,8 +9,8 @@ Crea (o riallinea, se esistono) i due ruoli applicativi e i loro GRANT minimi:
   solo `SELECT`, con una `REVOKE` esplicita a ogni esecuzione; una nuova tabella globale va
   aggiunta all'elenco, i default privileges restano CRUD).
 - Tabelle delle pese (Fase 4 pezzo 8a): `v_solo_inserimento` (`pesate`, `rettifiche_peso`,
-  `allegati_pesa`, e dalla 4.5a `notifiche_sdi`) solo `SELECT` e `INSERT`; `v_senza_cancellazione` (`accessi_pesa`,
-  `collegamenti_accesso`, `automezzi`, `strumenti_pesa`) `SELECT`, `INSERT`, `UPDATE`, mai
+  `allegati_pesa`, dalla 4.5a `notifiche_sdi` e dalla 4.5p `file_fatture_ricevute`) solo `SELECT` e `INSERT`; `v_senza_cancellazione` (`accessi_pesa`,
+  `collegamenti_accesso`, `automezzi`, `strumenti_pesa`, dalla 4.5p `fatture_ricevute`) `SELECT`, `INSERT`, `UPDATE`, mai
   `DELETE` né `TRUNCATE`. Le `REVOKE` sono ripetute a ogni esecuzione, per entrambi i ruoli, e la
   migration `20261101600000_pese_modello_dati` le fa se i ruoli esistono già. Una nuova tabella
   di questo tipo va aggiunta all'elenco giusto.
@@ -79,6 +79,7 @@ deploy, restore e CI.
   Vale anche per un volume gia' esistente: e' idempotente. NON e' in
   `docker-entrypoint-initdb.d`: quella cartella gira prima delle migration e lo
   script si fermerebbe.
+
 - **Produzione**: in `/opt/rifiuti/.env` si impostano TUTTE E TRE `DB_APP_USER=wasteflow_app`,
   `DB_APP_PASSWORD`, `DB_SISTEMA_PASSWORD` (password casuali), oppure nessuna.
   Una configurazione a meta' fa fallire `docker compose` (gia' al `pull`, prima di

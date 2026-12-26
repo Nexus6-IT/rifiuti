@@ -72,6 +72,8 @@
 -- esplicita di DELETE/TRUNCATE. Valgono per ENTRAMBI i ruoli. La cancellazione a cascata da
 -- `tenants` resta possibile: le azioni referenziali girano coi privilegi del proprietario.
 -- La migration `20261101600000_pese_modello_dati` fa le stesse REVOKE se i ruoli esistono gia'.
+-- Fatture ricevute (4.5p): `file_fatture_ricevute` (l'originale) in `v_solo_inserimento`; `fatture_ricevute` cambia
+-- solo i canali di arrivo, quindi `v_senza_cancellazione`. I trigger della migration valgono anche per il proprietario.
 
 SELECT set_config('ruoli.app_password', :'app_password', false);
 SELECT set_config('ruoli.sistema_password', :'sistema_password', false);
@@ -84,9 +86,9 @@ DECLARE
   v_pwd     text;
   v_tabella text;
   v_sola_lettura text[] := ARRAY['causali_registro', 'sblocchi_import', 'annullamenti_lotto_import'];
-  v_solo_inserimento text[] := ARRAY['pesate', 'rettifiche_peso', 'allegati_pesa', 'letture_pesa', 'notifiche_sdi', 'fir_eventi_rentri', 'eventi_campo', 'allegati_campo', 'ricevute_ritiro', 'invii_ricevuta_ritiro', 'verbali_riconciliazione', 'archivi_importati', 'righe_archivio_importato', 'documenti_archivio_importato', 'documenti_pacchetto_conservazione', 'eventi_pacchetto_conservazione'];
+  v_solo_inserimento text[] := ARRAY['pesate', 'rettifiche_peso', 'allegati_pesa', 'letture_pesa', 'notifiche_sdi', 'fir_eventi_rentri', 'eventi_campo', 'allegati_campo', 'ricevute_ritiro', 'invii_ricevuta_ritiro', 'verbali_riconciliazione', 'archivi_importati', 'righe_archivio_importato', 'documenti_archivio_importato', 'documenti_pacchetto_conservazione', 'eventi_pacchetto_conservazione', 'file_fatture_ricevute'];
   v_senza_cancellazione text[] :=
-    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'credenziali_firma_persona', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'fir_destinatari_successivi', 'fir_xfir_rentri', 'fir_copie_rentri', 'fir_trasmissioni_rentri', 'fir_copie_cartacee_rentri', 'pacchetti_conservazione', 'rentri_continuita_periodi', 'rentri_riallineamenti', 'rentri_copie_cartacee_differite', 'tenants'];
+    ARRAY['accessi_pesa', 'collegamenti_accesso', 'automezzi', 'strumenti_pesa', 'ritiri', 'agenti_pesa', 'lotti_import', 'autisti', 'fir_sessioni_firma_rentri', 'credenziali_firma_persona', 'esportazioni_registro_rentri', 'rapporti_riconciliazione', 'campioni_riconciliazione', 'fir_destinatari_successivi', 'fir_xfir_rentri', 'fir_copie_rentri', 'fir_trasmissioni_rentri', 'fir_copie_cartacee_rentri', 'pacchetti_conservazione', 'rentri_continuita_periodi', 'rentri_riallineamenti', 'rentri_copie_cartacee_differite', 'fatture_ricevute', 'tenants'];
 BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'lo script va eseguito da un superuser (serve per BYPASSRLS), non da %', current_user;

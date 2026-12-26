@@ -217,6 +217,8 @@ model Tenant {
   trasmissioniSdi                 TrasmissioneSdi[]
   notificheSdi                    NotificaSdi[]
   eventiSdiRicevuti               EventoSdiRicevuto[]
+  fileFattureRicevute             FileFatturaRicevuta[]
+  fattureRicevute                 FatturaRicevuta[]
   numerazioniFattura              NumerazioneFattura[]
   elaborazioniFatturazione        ElaborazioneFatturazione[]
   documentiFattura                DocumentoFattura[]
@@ -4833,6 +4835,70 @@ model EventoSdiRicevuto {
   @@unique([tenantId, provider, idEventoProvider], map: "eventi_sdi_ricevuti_tenant_id_provider_id_evento_provider_key")
   @@index([tenantId, elaboratoIl], map: "eventi_sdi_ricevuti_tenant_id_elaborato_il_idx")
   @@map("eventi_sdi_ricevuti")
+}
+
+/// Canale da cui e' arrivato un file o una fattura ricevuta (4.5p).
+enum OrigineFatturaRicevuta {
+  PROVIDER
+  CARICAMENTO
+
+  @@map("origine_fattura_ricevuta")
+}
+
+/// File originale di fatture ricevute (4.5p), IMMUTABILE (trigger e REVOKE di UPDATE/DELETE/TRUNCATE). Unico PARZIALE `(tenant_id, provider, id_provider) WHERE id_provider IS NOT NULL` solo in SQL. Le scritture sono SQL grezzo.
+model FileFatturaRicevuta {
+  id         String                 @id(map: "file_fatture_ricevute_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String                 @map("tenant_id") @db.Uuid
+  nomeFile   String                 @map("nome_file") @db.VarChar(255)
+  contenuto  Bytes
+  sha256     String                 @db.Char(64)
+  dimensione Int
+  firmato    Boolean                @default(false)
+  origine    OrigineFatturaRicevuta
+  provider   String?                @db.VarChar(20)
+  idProvider String?                @map("id_provider") @db.VarChar(100)
+  caricatoDa String?                @map("caricato_da") @db.Uuid
+  createdAt  DateTime               @default(now()) @map("created_at")
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "file_fatture_ricevute_tenant_id_fkey")
+  fatture FatturaRicevuta[]
+
+  @@unique([id, tenantId], map: "file_fatture_ricevute_id_tenant_id_key")
+  @@unique([tenantId, sha256], map: "file_fatture_ricevute_tenant_id_sha256_key")
+  @@map("file_fatture_ricevute")
+}
+
+/// Fattura ricevuta (4.5p): una riga per `FatturaElettronicaBody`. Di una riga cambiano solo i canali di arrivo, da false a true (trigger); nessun DELETE diretto. L'indice su `lower(cedente_denominazione)` vive solo in SQL. Le scritture sono SQL grezzo.
+model FatturaRicevuta {
+  id                   String                 @id(map: "fatture_ricevute_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String                 @map("tenant_id") @db.Uuid
+  fileId               String                 @map("file_id") @db.Uuid
+  indiceBody           Int                    @map("indice_body") @db.SmallInt
+  /// IdPaese + IdCodice, altrimenti CodiceFiscale.
+  cedenteId            String                 @map("cedente_id") @db.VarChar(40)
+  cedenteDenominazione String                 @map("cedente_denominazione") @db.VarChar(200)
+  tipoDocumento        String                 @map("tipo_documento") @db.VarChar(4)
+  numero               String                 @db.VarChar(20)
+  data                 DateTime               @db.Date
+  totale               Decimal                @db.Decimal(15, 2)
+  divisa               String                 @db.Char(3)
+  cessionarioId        String                 @map("cessionario_id") @db.VarChar(40)
+  dati                 Json
+  origine              OrigineFatturaRicevuta
+  daProvider           Boolean                @default(false) @map("da_provider")
+  daCaricamento        Boolean                @default(false) @map("da_caricamento")
+  caricataDa           String?                @map("caricata_da") @db.Uuid
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @default(now()) @updatedAt @map("updated_at")
+
+  tenant Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "fatture_ricevute_tenant_id_fkey")
+  file   FileFatturaRicevuta @relation(fields: [fileId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fatture_ricevute_file_fkey")
+
+  @@unique([tenantId, cedenteId, tipoDocumento, numero, data], map: "fatture_ricevute_chiave_key")
+  @@unique([fileId, indiceBody], map: "fatture_ricevute_file_id_indice_body_key")
+  @@index([tenantId, data(sort: Desc), id], map: "fatture_ricevute_tenant_id_data_id_idx")
+  @@index([tenantId, tipoDocumento], map: "fatture_ricevute_tenant_id_tipo_documento_idx")
+  @@map("fatture_ricevute")
 }
 
 /// Riga del documento, `DettaglioLinee` (4.4a, §4.4): porta l'importo (dato fiscale emesso, non un derivato). Cade con la testata solo se e' in bozza (trigger `figlie_documento_immutabili`). Le FK `NoAction` verso legame, riga del legame, riga di listino e codice IVA rendono "in uso" quegli oggetti.

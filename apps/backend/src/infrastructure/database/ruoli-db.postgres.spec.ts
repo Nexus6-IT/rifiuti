@@ -261,6 +261,7 @@ describe('Ruoli database (Postgres reale)', () => {
     'ricevute_ritiro',
     'invii_ricevuta_ritiro',
     'allegati_campo',
+    'file_fatture_ricevute',
   ]
   const SENZA_CANCELLAZIONE = [
     'accessi_pesa',
@@ -269,6 +270,7 @@ describe('Ruoli database (Postgres reale)', () => {
     'strumenti_pesa',
     'agenti_pesa',
     'lotti_import',
+    'fatture_ricevute',
   ]
   const INSERIMENTO = { SELECT: true, INSERT: true, UPDATE: false, DELETE: false, TRUNCATE: false }
   const SENZA_DELETE = { SELECT: true, INSERT: true, UPDATE: true, DELETE: false, TRUNCATE: false }
