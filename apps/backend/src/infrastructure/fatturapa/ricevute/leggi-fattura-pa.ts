@@ -15,7 +15,8 @@ export const DIMENSIONE_MASSIMA_XML = 5 * 1024 * 1024
  */
 const NODI_MASSIMI = 200_000
 /** Tetto alle dichiarazioni di namespace: ripetute a ogni livello costano in modo quadratico. */
-const NAMESPACE_MASSIMI = 100
+// Alto: alcuni programmi scrivono `xmlns=""` su ogni body di un lotto.
+const NAMESPACE_MASSIMI = 2_000
 const MOTIVI_MASSIMI = 50
 
 export interface AllegatoLetto {
@@ -91,14 +92,38 @@ function contaFinoA(testo: string, espressione: RegExp, tetto: number): boolean 
   return false
 }
 
-/** Testo secondo l'encoding del prologo; byte non validi sono un errore, non un `?` in archivio. */
-function decodifica(xml: Buffer): string {
+/** Nomi con cui il prologo può dichiarare l'encoding, per etichetta di `TextDecoder`. */
+const ENCODING: Record<string, readonly string[]> = {
+  'utf-8': ['utf-8', 'utf8', 'us-ascii'],
+  // ISO-8859-1 si decodifica come windows-1252, che ne è il sovrainsieme usato in pratica.
+  'windows-1252': [
+    'windows-1252',
+    'cp1252',
+    'x-cp1252',
+    'iso-8859-1',
+    'iso8859-1',
+    'iso_8859-1',
+    'iso88591',
+    'latin1',
+    'latin-1',
+    'l1',
+    'cp819',
+    'ibm819',
+  ],
+  'iso-8859-15': ['iso-8859-15', 'iso8859-15', 'iso_8859-15', 'iso885915', 'latin9', 'l9'],
+}
+
+/**
+ * Testo secondo l'encoding del prologo; `null` se è un encoding non gestito. Byte non validi sono
+ * un errore, non un `?` in archivio.
+ */
+function decodifica(xml: Buffer): string | null {
   const byte = xml.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) ? xml.subarray(3) : xml
   const prologo = byte.subarray(0, 200).toString('latin1')
-  const encoding = /^<\?xml[^>]*?encoding\s*=\s*["']([^"']+)["']/.exec(prologo)?.[1].toLowerCase()
-  const etichetta =
-    encoding === 'iso-8859-1' || encoding === 'windows-1252' ? 'windows-1252' : 'utf-8'
-  return new TextDecoder(etichetta, { fatal: true }).decode(byte)
+  const dichiarato = /^<\?xml[^>]*?encoding\s*=\s*["']([^"']*)["']/.exec(prologo)?.[1]
+  const nome = dichiarato?.toLowerCase() ?? 'utf-8'
+  const etichetta = Object.keys(ENCODING).find(e => ENCODING[e].includes(nome))
+  return etichetta ? new TextDecoder(etichetta, { fatal: true }).decode(byte) : null
 }
 
 type Radice = { ok: true; radice: Element } | { ok: false; motivi: string[] }
@@ -106,12 +131,13 @@ type Radice = { ok: true; radice: Element } | { ok: false; motivi: string[] }
 /** Tetti, decodifica, rifiuto di DTD ed entità e parse fail-closed. */
 function apri(xml: Buffer): Radice {
   if (xml.length > DIMENSIONE_MASSIMA_XML) return rifiuto('file oltre 5 MB')
-  let testo: string
+  let testo: string | null
   try {
     testo = decodifica(xml)
   } catch {
     return rifiuto('XML non leggibile')
   }
+  if (testo === null) return rifiuto('encoding non gestito')
   // Sul testo e PRIMA del parse (come per l'eREGI): XXE ed entità ricorsive.
   if (/<!\s*(DOCTYPE|ENTITY)/i.test(testo)) {
     return rifiuto('DOCTYPE o definizione di entità non ammessi')
@@ -183,10 +209,13 @@ function importo(valore: string | null): Prisma.Decimal | null {
     : null
 }
 
-/** Data `xs:date` esistente, senza l'eventuale fuso; `null` se non valida. */
+/**
+ * Data `xs:date` esistente e non anteriore al 1970 (PostgreSQL non ha l'anno 0), senza l'eventuale
+ * fuso; `null` se non valida.
+ */
 function dataIso(valore: string): string | null {
   const data = /^(\d{4}-\d{2}-\d{2})(Z|[+-]\d{2}:\d{2})?$/.exec(valore)?.[1]
-  if (!data) return null
+  if (!data || data < '1970-01-01') return null
   const d = new Date(`${data}T00:00:00Z`)
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(data) ? data : null
 }
