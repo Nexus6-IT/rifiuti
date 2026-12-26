@@ -278,6 +278,25 @@ export const routes: Routes = [
           ),
       },
       {
+        // Fatture passive (4.5p): archivio e consultazione.
+        path: 'sdi/fatture-ricevute',
+        canActivate: [moduloGuard],
+        data: { modulo: 'sdi' },
+        loadComponent: () =>
+          import('./features/sdi/fatture-ricevute/fatture-ricevute-lista.component').then(
+            m => m.FattureRicevuteListaComponent
+          ),
+      },
+      {
+        path: 'sdi/fatture-ricevute/:id',
+        canActivate: [moduloGuard],
+        data: { modulo: 'sdi' },
+        loadComponent: () =>
+          import('./features/sdi/fatture-ricevute/fattura-ricevuta-dettaglio.component').then(
+            m => m.FatturaRicevutaDettaglioComponent
+          ),
+      },
+      {
         // actionUrl delle notifiche della conservazione: porta all'elenco dei pacchetti.
         path: 'conservazione',
         pathMatch: 'full',

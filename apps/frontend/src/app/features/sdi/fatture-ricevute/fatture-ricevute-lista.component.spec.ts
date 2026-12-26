@@ -1,0 +1,184 @@
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
+import { provideNoopAnimations } from '@angular/platform-browser/animations'
+import { provideRouter, Router } from '@angular/router'
+import { Observable, Subject, of, throwError } from 'rxjs'
+import { AuthService } from '../../../core/services/auth.service'
+import { PaginaRicevute, PaginaScartate } from './fatture-ricevute.model'
+import { rigaRicevuta } from './fatture-ricevute.fixture'
+import {
+  FattureRicevuteListaComponent,
+  MSG_NESSUNA_FATTURA,
+  MSG_NON_CARICATE,
+} from './fatture-ricevute-lista.component'
+import { FattureRicevuteService } from './fatture-ricevute.service'
+
+describe('FattureRicevuteListaComponent', () => {
+  let fixture: ComponentFixture<FattureRicevuteListaComponent>
+  let comp: FattureRicevuteListaComponent
+  let servizio: jasmine.SpyObj<FattureRicevuteService>
+
+  const q = (id: string): HTMLElement | null =>
+    fixture.nativeElement.querySelector(`[data-testid="${id}"]`)
+  const testo = (): string => fixture.nativeElement.textContent as string
+
+  function crea(
+    ruolo = 'ADMIN',
+    opzioni: {
+      lista?: Observable<PaginaRicevute>
+      scartate?: Observable<PaginaScartate>
+    } = {}
+  ): void {
+    servizio = jasmine.createSpyObj('FattureRicevuteService', ['lista', 'scartate', 'carica'])
+    servizio.lista.and.returnValue(opzioni.lista ?? of({ elementi: [rigaRicevuta()], totale: 1 }))
+    servizio.scartate.and.returnValue(opzioni.scartate ?? of({ elementi: [], totale: 0 }))
+    TestBed.configureTestingModule({
+      imports: [FattureRicevuteListaComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        { provide: FattureRicevuteService, useValue: servizio },
+        { provide: AuthService, useValue: { currentUser: () => ({ role: ruolo }) } },
+      ],
+    })
+    fixture = TestBed.createComponent(FattureRicevuteListaComponent)
+    comp = fixture.componentInstance
+    fixture.detectChanges()
+  }
+
+  const scartata = {
+    id: 's1',
+    ricevutoIl: '2026-12-03T10:00:00.000Z',
+    provider: 'fake',
+    nomeFile: 'altro.xml',
+    motivo: 'CESSIONARIO_DIVERSO',
+  }
+
+  it('VIEWER non vede «Carica fatture»', () => {
+    crea('VIEWER')
+    expect(q('fr-carica')).toBeNull()
+  })
+
+  for (const ruolo of ['OPERATOR', 'ADMIN', 'SUPER_ADMIN']) {
+    it(`${ruolo} vede «Carica fatture»`, () => {
+      crea(ruolo)
+      expect(q('fr-carica')).not.toBeNull()
+    })
+  }
+
+  it('ADMIN vede «Arrivi scartati» e può chiudere il pannello', () => {
+    crea('ADMIN', { scartate: of({ elementi: [scartata], totale: 1 }) })
+    expect(q('fr-scartate')!.textContent).toContain('Arrivi scartati')
+    expect(q('fr-scartate')!.textContent).toContain('altro.xml')
+    q('fr-scartate-chiudi')!.querySelector('button')!.click()
+    fixture.detectChanges()
+    expect(q('fr-scartate')).toBeNull()
+  })
+
+  it('OPERATOR non vede «Arrivi scartati» e non li chiede', () => {
+    crea('OPERATOR', { scartate: of({ elementi: [scartata], totale: 1 }) })
+    expect(q('fr-scartate')).toBeNull()
+    expect(servizio.scartate).not.toHaveBeenCalled()
+  })
+
+  it('errore degli arrivi scartati: si mostra', () => {
+    crea('ADMIN', { scartate: throwError(() => ({ status: 500 })) })
+    expect(q('fr-errore-scartate')).not.toBeNull()
+  })
+
+  it('riga: data, totale italiano, canali e firma', () => {
+    crea('VIEWER', {
+      lista: of({
+        elementi: [rigaRicevuta({ daProvider: true, daCaricamento: true, firmato: true })],
+        totale: 1,
+      }),
+    })
+    const riga = q('fr-riga-12')!
+    expect(riga.textContent).toContain('01/12/2026')
+    expect(riga.textContent).toContain('1.234,56 €')
+    expect(riga.querySelector('[data-testid="fr-canale-provider"]')).not.toBeNull()
+    expect(riga.querySelector('[data-testid="fr-canale-caricamento"]')).not.toBeNull()
+    expect(riga.querySelector('[data-testid="fr-firmato"]')).not.toBeNull()
+    expect(q('fr-lista')).not.toBeNull()
+  })
+
+  it('il testo sulla conservazione è sempre visibile', () => {
+    crea('VIEWER')
+    expect(q('fr-conservazione')!.textContent).toContain('non sostituisce la conservazione a norma')
+  })
+
+  it('stato vuoto', () => {
+    crea('VIEWER', { lista: of({ elementi: [], totale: 0 }) })
+    expect(testo()).toContain(MSG_NESSUNA_FATTURA)
+  })
+
+  it('errore della lista: si mostra, senza il testo dello stato vuoto', () => {
+    crea('VIEWER', { lista: throwError(() => ({ status: 500 })) })
+    expect(q('fr-errore')!.textContent).toContain(MSG_NON_CARICATE)
+    expect(testo()).not.toContain(MSG_NESSUNA_FATTURA)
+  })
+
+  it('riga cliccata: apre il dettaglio', () => {
+    crea('VIEWER')
+    const naviga = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true)
+    q('fr-riga-12')!.click()
+    expect(naviga).toHaveBeenCalledWith(['/sdi/fatture-ricevute', 'f1'])
+  })
+
+  it('ricerca con debounce di 300 ms e ritorno alla prima pagina', fakeAsync(() => {
+    crea('VIEWER')
+    comp.cambiaPagina({ page: 1 })
+    servizio.lista.calls.reset()
+    comp.cerca('ro')
+    tick(200)
+    comp.cerca('rossi')
+    tick(299)
+    expect(servizio.lista).not.toHaveBeenCalled()
+    tick(1)
+    expect(servizio.lista).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ q: 'rossi', pagina: 1 })
+    )
+  }))
+
+  it('una risposta di una ricerca superata non sostituisce la più recente', () => {
+    const vecchia = new Subject<PaginaRicevute>()
+    const nuova = new Subject<PaginaRicevute>()
+    crea('VIEWER', { lista: vecchia })
+    servizio.lista.and.returnValue(nuova)
+    comp.cambia('tipo', 'TD16')
+    nuova.next({ elementi: [rigaRicevuta({ numero: 'NUOVA' })], totale: 1 })
+    vecchia.next({ elementi: [rigaRicevuta({ numero: 'VECCHIA' })], totale: 1 })
+    fixture.detectChanges()
+    expect(q('fr-riga-NUOVA')).not.toBeNull()
+    expect(q('fr-riga-VECCHIA')).toBeNull()
+  })
+
+  it('filtri: date in formato ISO e origine', () => {
+    crea('VIEWER')
+    comp.cambia('dal', new Date(2026, 0, 1))
+    comp.cambia('al', new Date(2026, 0, 31))
+    comp.cambia('origine', 'PROVIDER')
+    expect(servizio.lista.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ dal: '2026-01-01', al: '2026-01-31', origine: 'PROVIDER' })
+    )
+  })
+
+  it('intervallo rovesciato: avviso e nessuna richiesta', () => {
+    crea('VIEWER')
+    comp.cambia('dal', new Date(2026, 1, 1))
+    servizio.lista.calls.reset()
+    comp.cambia('al', new Date(2026, 0, 1))
+    fixture.detectChanges()
+    expect(servizio.lista).not.toHaveBeenCalled()
+    expect(q('fr-periodo')).not.toBeNull()
+    expect(q('fr-riga-12')).toBeNull()
+  })
+
+  it('dopo un caricamento rilegge lista e arrivi scartati', () => {
+    crea('ADMIN')
+    servizio.lista.calls.reset()
+    servizio.scartate.calls.reset()
+    comp.dopoCaricamento()
+    expect(servizio.lista).toHaveBeenCalledTimes(1)
+    expect(servizio.scartate).toHaveBeenCalledTimes(1)
+  })
+})

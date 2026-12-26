@@ -1,0 +1,79 @@
+import { GuidaPagina, RuoloGuida } from '../../modello'
+
+const SCRITTURA: RuoloGuida[] = ['SUPER_ADMIN', 'ADMIN', 'OPERATOR']
+const AMMINISTRATORI: RuoloGuida[] = ['SUPER_ADMIN', 'ADMIN']
+
+export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
+  rotta: '/sdi/fatture-ricevute',
+  titolo: 'Fatture ricevute',
+  vociDiMenu: ['Fatture ricevute'],
+  modulo: 'sdi',
+  aCosaServe: 'Qui trovi le fatture dei fornitori, arrivate dal provider o caricate a mano.',
+  cosaVedi: [
+    { nome: 'Filtri', testo: '**Cerca**, **Tipo documento**, date **Dal** e **Al**, **Arrivo**.' },
+    {
+      nome: 'Elenco',
+      testo: 'Data, fornitore, tipo, numero, totale, canale di arrivo e file firmati.',
+    },
+    {
+      nome: 'Arrivi scartati',
+      testo: 'Solo per gli amministratori: i file del provider che non sono stati archiviati.',
+    },
+  ],
+  comeSiFa: [
+    {
+      titolo: 'Per aprire una fattura',
+      passi: ['Trova la fattura con i filtri.', 'Premi la riga della fattura.'],
+    },
+    {
+      titolo: 'Per caricare le fatture',
+      ruoli: SCRITTURA,
+      passi: [
+        'Scarica i file dal cassetto fiscale.',
+        'Premi **Carica fatture**.',
+        'Scegli i file **XML**, **P7M** o uno zip.',
+        'Leggi l’esito di ogni file.',
+      ],
+      risultato: 'Una fattura già in archivio risulta **Già presente**, senza doppioni.',
+    },
+    {
+      titolo: 'Per chiudere gli arrivi scartati',
+      ruoli: AMMINISTRATORI,
+      passi: ['Leggi il motivo di ogni file.', 'Premi **Chiudi**.'],
+    },
+  ],
+  parole: [
+    {
+      termine: 'Cassetto fiscale',
+      significato: 'L’area del sito dell’Agenzia delle Entrate con le fatture dell’azienda.',
+    },
+  ],
+  attenzione: [
+    'L’archivio è una copia di consultazione: non sostituisce la conservazione a norma.',
+    'Ogni file XML o P7M può pesare al massimo 5 MB, lo zip 50 MB.',
+    'La firma dei file firmati non viene verificata.',
+  ],
+  tour: [
+    {
+      ancora: 'fatt-ric.filtri',
+      titolo: 'Filtri',
+      testo: "Restringi l'elenco per testo, tipo, date o canale di arrivo.",
+      lato: 'bottom',
+    },
+    {
+      ancora: 'fatt-ric.elenco',
+      titolo: 'Elenco',
+      testo: 'Premi una riga per leggere la fattura.',
+      lato: 'top',
+    },
+    {
+      ancora: 'fatt-ric.carica',
+      titolo: 'Carica fatture',
+      testo: 'Da qui carichi i file scaricati dal cassetto fiscale.',
+      lato: 'bottom',
+      ruoli: SCRITTURA,
+    },
+  ],
+  collegate: ['/sdi/configurazione'],
+  versione: 1,
+}
