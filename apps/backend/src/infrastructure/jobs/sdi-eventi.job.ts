@@ -16,9 +16,10 @@ const LIMITE_AZIENDE_PER_GIRO = 200
 /**
  * Elaborazione degli eventi del webhook SDI (4.5c, piano §4.5), ogni 30 secondi. Il client di sistema
  * serve SOLO a elencare le aziende che hanno eventi da elaborare (una query leggera); tutto il resto
- * passa da `ElaboraEventiSdiService` nel contesto dell'azienda. Non chiama nessun provider: sposta
- * dati gia' ricevuti. Senza webhook ricevuti (cioe' senza nessuna azienda con il modulo acceso e un
- * provider che chiama) non fa nulla. Un flag in memoria evita giri sovrapposti nello stesso processo.
+ * passa da `ElaboraEventiSdiService` nel contesto dell'azienda. Il provider si chiama solo per scaricare
+ * il file di una fattura passiva. Senza webhook ricevuti (cioe' senza nessuna azienda con il modulo
+ * acceso e un provider che chiama) non fa nulla. Un flag in memoria evita giri sovrapposti nello
+ * stesso processo.
  */
 @Injectable()
 export class SdiEventiJob {

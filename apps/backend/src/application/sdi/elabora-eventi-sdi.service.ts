@@ -1,6 +1,7 @@
 // Elaborazione dell'inbox del webhook SDI di UNA azienda (4.5c, piano §4.5): `eventi_sdi_ricevuti` ->
-// `notifiche_sdi` -> ricalcolo dello stato. La chiama `SdiEventiJob` azienda per azienda; i test la
-// chiamano direttamente. Tutto locale (nessuna chiamata al provider): gira anche con gli invii spenti.
+// `notifiche_sdi` -> ricalcolo dello stato, oppure archivio per le fatture passive (4.5p). La chiama
+// `SdiEventiJob` azienda per azienda; i test la chiamano direttamente. Le notifiche sono tutte locali; solo le fatture passive scaricano il file dal
+// provider, una alla volta. Gira anche con gli invii spenti.
 //
 // Ogni evento e' elaborato per conto suo e l'elaborazione e' idempotente (dedup delle notifiche, UPDATE
 // condizionato), quindi due processi sullo stesso evento non fanno danni: basta che il segno finale
@@ -8,8 +9,10 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
-import { notificaDaCorpo } from './evento-sdi'
+import type { CodiceProviderSdi } from '../../domain/fatturazione/sdi/codici'
+import { fatturaRicevutaDaCorpo, notificaDaCorpo } from './evento-sdi'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
+import { RiceviFatturaSdiService } from './ricevute/ricevi-fattura-sdi.service'
 
 /** Eventi elaborati al massimo per azienda e per giro. */
 export const LIMITE_EVENTI_PER_GIRO = 100
@@ -37,7 +40,8 @@ export class ElaboraEventiSdiService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notifiche: RegistraNotificheSdiService
+    private readonly notifiche: RegistraNotificheSdiService,
+    private readonly ricevute: RiceviFatturaSdiService
   ) {}
 
   async giroAzienda(tenantId: string, ora: Date): Promise<EsitoGiroEventiSdi> {
@@ -73,6 +77,12 @@ export class ElaboraEventiSdiService {
     e: EventoDaElaborare,
     ora: Date
   ): Promise<'elaborati' | 'inAttesa' | 'scartati'> {
+    const fattura = fatturaRicevutaDaCorpo(e.corpo)
+    if (fattura) {
+      const esito = await this.ricevute.elabora(tenantId, e.provider as CodiceProviderSdi, fattura)
+      await this.chiudi(tenantId, e.id, ora, esito)
+      return esito.startsWith('SCARTATA:') ? 'scartati' : 'elaborati'
+    }
     const letto = notificaDaCorpo(e.corpo)
     if (!letto) {
       await this.chiudi(tenantId, e.id, ora, 'CORPO_NON_VALIDO')
