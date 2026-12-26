@@ -114,6 +114,14 @@ const ENCODING: Record<string, readonly string[]> = {
 }
 
 /**
+ * Caratteri windows-1252 dei byte 0x80-0x9F. Il `TextDecoder` di Node 20 li lascia caratteri di
+ * controllo («€» sparisce): si rimappano qui. I cinque byte non assegnati restano com'erano.
+ */
+const WINDOWS_1252_ALTI =
+  '\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f' +
+  '\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178'
+
+/**
  * Testo secondo l'encoding del prologo; `null` se è un encoding non gestito. Byte non validi sono
  * un errore, non un `?` in archivio.
  */
@@ -123,7 +131,11 @@ function decodifica(xml: Buffer): string | null {
   const dichiarato = /^<\?xml[^>]*?encoding\s*=\s*["']([^"']*)["']/.exec(prologo)?.[1]
   const nome = dichiarato?.toLowerCase() ?? 'utf-8'
   const etichetta = Object.keys(ENCODING).find(e => ENCODING[e].includes(nome))
-  return etichetta ? new TextDecoder(etichetta, { fatal: true }).decode(byte) : null
+  if (!etichetta) return null
+  const testo = new TextDecoder(etichetta, { fatal: true }).decode(byte)
+  return etichetta === 'windows-1252'
+    ? testo.replace(/[\u0080-\u009f]/g, c => WINDOWS_1252_ALTI[c.charCodeAt(0) - 0x80])
+    : testo
 }
 
 type Radice = { ok: true; radice: Element } | { ok: false; motivi: string[] }
