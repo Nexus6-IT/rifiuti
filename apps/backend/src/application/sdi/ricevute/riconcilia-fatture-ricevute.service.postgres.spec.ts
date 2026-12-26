@@ -369,6 +369,69 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await righeEventi(a.id)).toHaveLength(1)
   })
 
+  it.each(['SCARTATA:FILE_NON_VALIDO', 'SCARTATA:CESSIONARIO_DIVERSO'])(
+    'una fattura scartata dal webhook con %s non si riaccoda',
+    async chiusura => {
+      const a = await azienda()
+      const id = idFattura(a.partitaIva)
+      registra(id)
+      await consegna(a.token, id)
+      await owner.eventoSdiRicevuto.updateMany({
+        where: { tenantId: a.id },
+        data: { elaboratoIl: T0, esitoElaborazione: chiusura },
+      })
+
+      expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toEqual({
+        elencate: 1,
+        accodate: 0,
+        errori: 0,
+      })
+      expect(await righeEventi(a.id)).toHaveLength(1)
+    }
+  )
+
+  it.each(['SCARTATA:FILE_NON_VALIDO', 'SCARTATA:CESSIONARIO_DIVERSO'])(
+    'non riapre il proprio evento se il webhook ha chiuso la fattura con %s',
+    async chiusura => {
+      const a = await chiusaDopoUnFermo()
+      await consegna(a.token, a.idFatturaProvider)
+      await owner.eventoSdiRicevuto.updateMany({
+        where: { tenantId: a.id, elaboratoIl: null },
+        data: { elaboratoIl: T0, esitoElaborazione: chiusura },
+      })
+
+      expect(await riconcilia.giroAzienda(a.id, dopo(4 * GIORNI))).toMatchObject({ accodate: 0 })
+    }
+  )
+
+  it.each([
+    ['le credenziali', { credenziali: { apiKey: 'altro-account' } }],
+    ['l’id di configurazione del provider', { idConfigurazioneProvider: 'altro-account' }],
+  ])('cambiando %s la data si azzera, anche con un giro in corso', async (_caso, cambio) => {
+    const a = await azienda()
+    const salva = (versione: number) =>
+      nelContestoTenant(a.id, () =>
+        configurazione.imposta(a.id, a.utenteId, {
+          provider: 'fake',
+          ambiente: 'SANDBOX',
+          versione,
+          ...cambio,
+        })
+      )
+    await impostaFinoAl(a.id, prima(GIORNI))
+    jest.spyOn(provider, 'fattureRicevute').mockImplementationOnce(async () => {
+      await salva(1)
+      return []
+    })
+
+    await riconcilia.giroAzienda(a.id, T0)
+
+    expect(await finoAl(a.id)).toBeNull()
+    // Il giro dopo, con la configurazione nuova, avanza di nuovo.
+    await riconcilia.giroAzienda(a.id, dopo(1000))
+    expect(await finoAl(a.id)).toEqual(dopo(1000))
+  })
+
   it('id del provider vuoto o non salvabile: uno scarto chiuso, segnalato una volta sola', async () => {
     const a = await azienda()
     registra('  ')

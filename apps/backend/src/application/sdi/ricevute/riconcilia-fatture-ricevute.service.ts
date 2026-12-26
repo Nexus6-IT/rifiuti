@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
 import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
 import { nomePulito } from '../../../infrastructure/fatturapa/ricevute/apri-file-fattura'
+import type { PassoOnboardingSdi } from '../../../domain/fatturazione/sdi/codici'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import type { FatturaRicevutaGrezza, ProviderSdi } from '../../fatturazione/sdi/provider-sdi.port'
 import {
@@ -39,12 +40,22 @@ export const LIMITE_RICEVUTE_PER_GIRO = 200
 export const TIMEOUT_ELENCO_RICEVUTE_MS = 30_000
 const MOTIVO_ID_NON_VALIDO = 'ID_PROVIDER_NON_VALIDO'
 /** Senza questo passo di onboarding il provider non si interroga. */
-const PASSO_CODICE_DESTINATARIO = 'CODICE_DESTINATARIO_REGISTRATO'
+const PASSO_CODICE_DESTINATARIO: PassoOnboardingSdi = 'CODICE_DESTINATARIO_REGISTRATO'
 /** Chiusure dovute a un guasto, non al contenuto: quando il provider risponde si riprova. */
 const CHIUSURE_DA_RIAPRIRE = [
   'SCARTATA:PROVIDER_NON_DISPONIBILE',
   'SCARTATA:ERRORE_ARCHIVIAZIONE',
   'ERRORE',
+]
+/**
+ * Esiti di un evento (anche del webhook) dopo i quali la stessa fattura non si scarica piu': e' in
+ * archivio, oppure il suo contenuto non e' accettabile e riscaricarla darebbe lo stesso scarto.
+ */
+const CHIUSURE_DEFINITIVE = [
+  'ARCHIVIATA',
+  'GIA_PRESENTE',
+  'SCARTATA:FILE_NON_VALIDO',
+  'SCARTATA:CESSIONARIO_DIVERSO',
 ]
 
 export interface EsitoGiroRicezioneSdi {
@@ -59,6 +70,9 @@ interface StatoRicezione {
   registrato: boolean
   passoIl: string | null
   finoAl: Date | null
+  /** Credenziali (cifrate) e id di configurazione: dicono di quale account e' l'elenco. */
+  credenziali: string | null
+  idConfigurazione: string | null
 }
 
 interface NuovaFattura {
@@ -102,10 +116,11 @@ export class RiconciliaFattureRicevuteService {
   /** Lancia se il provider non da' l'elenco, senza riportarne il messaggio. */
   async giroAzienda(tenantId: string, ora: Date): Promise<EsitoGiroRicezioneSdi> {
     const esito: EsitoGiroRicezioneSdi = { elencate: 0, accodate: 0, errori: 0 }
-    const config = await this.configurazione.leggiPerInvio(tenantId)
-    if (!config) return esito
+    // Letto PRIMA delle credenziali: se cambiano in mezzo, `avanza` non trova piu' la riga.
     const stato = await this.statoRicezione(tenantId)
     if (!stato?.registrato) return esito
+    const config = await this.configurazione.leggiPerInvio(tenantId)
+    if (!config) return esito
     let provider: ProviderSdi
     try {
       provider = this.registro.trova(config.provider)
@@ -191,12 +206,12 @@ export class RiconciliaFattureRicevuteService {
         `Fatture ricevute dell'azienda ${tenantId}: ${oltre} oltre il limite, al giro dopo`
       )
     } else if (inserimentiFalliti === 0) {
-      await this.avanza(tenantId, config, ora)
+      await this.avanza(tenantId, config, stato, ora)
     }
     return esito
   }
 
-  /** Nell'ordine dell'elenco: le fatture senza evento e non gia' archiviate. */
+  /** Nell'ordine dell'elenco: le fatture senza evento e non gia' chiuse in via definitiva. */
   private async nuove(
     tenantId: string,
     provider: string,
@@ -209,19 +224,19 @@ export class RiconciliaFattureRicevuteService {
         SELECT id_evento_provider AS id FROM "eventi_sdi_ricevuti"
         WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
           AND id_evento_provider = ANY(${chiavi}::text[])`,
-      // Chiuse bene da un evento qualsiasi, anche del webhook. Solo le fatture ricevute: le
-      // notifiche portano il file nel corpo e non vanno rilette.
+      // Chiuse in via definitiva da un evento qualsiasi, anche del webhook. Solo le fatture
+      // ricevute: le notifiche portano il file nel corpo e non vanno rilette.
       concluse: await this.prisma.$queryRaw<{ id: string }[]>`
         SELECT corpo->>'idFatturaProvider' AS id FROM "eventi_sdi_ricevuti"
         WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
           AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
-          AND esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
+          AND esito_elaborazione = ANY(${CHIUSURE_DEFINITIVE}::text[])
           AND corpo->>'idFatturaProvider' = ANY(${idFatture}::text[])`,
     }))
     const eventi = new Set(accodate.map(e => e.id))
-    const archiviate = new Set(concluse.map(e => e.id))
+    const chiuse = new Set(concluse.map(e => e.id))
     return [...perEvento]
-      .filter(([idEvento, f]) => !eventi.has(idEvento) && !archiviate.has(f.idProvider))
+      .filter(([idEvento, f]) => !eventi.has(idEvento) && !chiuse.has(f.idProvider))
       .map(([idEvento, fattura]) => ({ idEvento, fattura }))
   }
 
@@ -248,7 +263,7 @@ export class RiconciliaFattureRicevuteService {
             SELECT 1 FROM "eventi_sdi_ricevuti" b
             WHERE b.tenant_id = e.tenant_id AND b.provider = e.provider
               AND b.corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
-              AND b.esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
+              AND b.esito_elaborazione = ANY(${CHIUSURE_DEFINITIVE}::text[])
               AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider')
         ORDER BY e.elaborato_il, e.id LIMIT ${posti}::int`
     )
@@ -319,7 +334,9 @@ export class RiconciliaFattureRicevuteService {
       tenantId,
       async () =>
         this.prisma.$queryRaw<StatoRicezione[]>`
-        SELECT onboarding ? ${PASSO_CODICE_DESTINATARIO}::text AS registrato,
+        SELECT credenziali_cifrate AS credenziali,
+               id_configurazione_provider AS "idConfigurazione",
+               onboarding ? ${PASSO_CODICE_DESTINATARIO}::text AS registrato,
                onboarding -> ${PASSO_CODICE_DESTINATARIO}::text ->> 'il' AS "passoIl",
                ricevute_riconciliate_fino_al AS "finoAl"
         FROM "configurazioni_sdi" WHERE tenant_id = ${tenantId}::uuid`
@@ -328,12 +345,14 @@ export class RiconciliaFattureRicevuteService {
   }
 
   /**
-   * Non tocca versione ne' `updated_at`: non e' una modifica della configurazione. Se intanto sono
-   * cambiati provider o ambiente la data resta azzerata.
+   * Non tocca versione ne' `updated_at`: non e' una modifica della configurazione. Se intanto e'
+   * cambiato il collegamento (provider, ambiente, credenziali, id di configurazione) la data resta
+   * azzerata.
    */
   private async avanza(
     tenantId: string,
     config: { provider: string; ambiente: string },
+    stato: StatoRicezione,
     ora: Date
   ): Promise<void> {
     await nelContestoTenant(
@@ -342,7 +361,9 @@ export class RiconciliaFattureRicevuteService {
         this.prisma.$executeRaw`
         UPDATE "configurazioni_sdi" SET ricevute_riconciliate_fino_al = ${ora}::timestamptz
         WHERE tenant_id = ${tenantId}::uuid AND provider = ${config.provider}
-          AND ambiente = ${config.ambiente}`
+          AND ambiente = ${config.ambiente}
+          AND credenziali_cifrate IS NOT DISTINCT FROM ${stato.credenziali}::text
+          AND id_configurazione_provider IS NOT DISTINCT FROM ${stato.idConfigurazione}::text`
     )
   }
 

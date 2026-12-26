@@ -346,11 +346,14 @@ export class ConfigurazioneSdiService {
                 ? { firmaDalProvider: dati.firmaDalProvider }
                 : {}),
               ...(cambiaConnessione
-                ? { verificataIl: null, ultimoEsitoVerifica: null, invioAttivo: false }
-                : {}),
-              // Un altro provider o ambiente ha un altro elenco: la riconciliazione delle fatture riparte.
-              ...(attuale.provider !== dati.provider || attuale.ambiente !== dati.ambiente
-                ? { ricevuteRiconciliateFinoAl: null }
+                ? {
+                    verificataIl: null,
+                    ultimoEsitoVerifica: null,
+                    invioAttivo: false,
+                    // Un altro collegamento ha un altro elenco: la riconciliazione delle fatture
+                    // ricevute riparte.
+                    ricevuteRiconciliateFinoAl: null,
+                  }
                 : {}),
               versione: { increment: 1 },
               modificatoDa: utenteId,
