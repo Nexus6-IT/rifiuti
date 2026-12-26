@@ -57,14 +57,20 @@ export interface EsitoArchiviazioneFile {
   fatture: EsitoFatturaArchiviata[]
 }
 
-/** `PROVIDER_NON_DISPONIBILE` arriva solo dagli arrivi del provider, non dal caricamento. */
-export type MotivoScarto = MotivoRifiuto | 'PROVIDER_NON_DISPONIBILE'
+/** I motivi in più rispetto al rifiuto arrivano solo dagli arrivi del provider. */
+export type MotivoScarto =
+  | MotivoRifiuto
+  | 'PROVIDER_NON_DISPONIBILE'
+  | 'ERRORE_ARCHIVIAZIONE'
+  | 'ID_PROVIDER_NON_VALIDO'
 
 export const TESTI_MOTIVO_SCARTO: Readonly<Record<MotivoScarto, string>> = {
   FILE_NON_VALIDO: 'file non valido',
   CESSIONARIO_DIVERSO: 'la fattura è intestata a un’altra azienda',
   AZIENDA_SENZA_IDENTITA_FISCALE: 'all’azienda mancano partita IVA e codice fiscale',
-  PROVIDER_NON_DISPONIBILE: 'il provider SDI non era disponibile',
+  PROVIDER_NON_DISPONIBILE: 'non è stato possibile scaricarla dal provider SDI: caricala a mano',
+  ERRORE_ARCHIVIAZIONE: 'non è stato possibile archiviarla: caricala a mano',
+  ID_PROVIDER_NON_VALIDO: 'il provider ha inviato un identificativo non valido',
 }
 
 /** Il motivo di uno scarto, col prefisso `SCARTATA:` o senza; mai il codice grezzo. */
