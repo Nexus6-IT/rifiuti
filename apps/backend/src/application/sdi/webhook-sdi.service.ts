@@ -14,11 +14,18 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { modalitaModuli } from '../../core/interceptors/modulo-attivo.interceptor'
 import { eProviderSdi } from '../../domain/fatturazione/sdi/codici'
+import { nomePulito } from '../../infrastructure/fatturapa/ricevute/apri-file-fattura'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RegistroProviderSdi } from '../fatturazione/sdi/registro-provider-sdi'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import { ConfigurazioneSdiService } from './configurazione-sdi.service'
-import { corpoDaFatturaRicevuta, corpoDaNotifica, eMemorizzabile } from './evento-sdi'
+import {
+  corpoDaFatturaRicevuta,
+  corpoDaNotifica,
+  eMemorizzabile,
+  type CorpoEventoFatturaRicevuta,
+  type CorpoEventoSdi,
+} from './evento-sdi'
 import { segnalaScartoFatturaRicevuta } from './ricevute/segnala-scarto-fattura-ricevuta'
 import { RisoluzioneTenantSdiService } from './risoluzione-tenant-sdi.service'
 
@@ -88,19 +95,20 @@ export class WebhookSdiService {
     const idEvento =
       esito.idEvento.length <= 100 && eMemorizzabile(esito.idEvento)
         ? esito.idEvento
-        : `sha:${createHash('sha256').update(esito.idEvento, 'utf8').digest('hex')}`
-    let daSalvare
-    if (esito.tipo === 'FATTURA_RICEVUTA') {
-      // Con un id cosi' il file non si potra' mai registrare: si conferma la consegna (ritentare non
-      // serve) e si segnala.
-      if (!eMemorizzabile(esito.fattura.idProvider)) {
-        segnalaScartoFatturaRicevuta(tenant.tenantId, 'ID_PROVIDER_NON_VALIDO')
-        return { tipo: 'RICEVUTO' }
-      }
-      daSalvare = corpoDaFatturaRicevuta(esito.fattura)
-    } else {
-      daSalvare = corpoDaNotifica(esito.idProvider, esito.notifica)
+        : improntaIdEvento(esito.idEvento)
+    if (esito.tipo === 'FATTURA_RICEVUTA' && !eIdProviderValido(esito.fattura.idProvider)) {
+      await this.registraScartata(
+        tenant.tenantId,
+        tenant.provider,
+        esito.idEvento,
+        esito.fattura.nomeFile
+      )
+      return { tipo: 'RICEVUTO' }
     }
+    const daSalvare: CorpoEventoSdi | CorpoEventoFatturaRicevuta =
+      esito.tipo === 'FATTURA_RICEVUTA'
+        ? corpoDaFatturaRicevuta(esito.fattura)
+        : corpoDaNotifica(esito.idProvider, esito.notifica)
     const corpo = JSON.stringify(daSalvare)
     const inseriti = await nelContestoTenant(
       tenant.tenantId,
@@ -114,4 +122,35 @@ export class WebhookSdiService {
     if (inseriti === 0) this.logger.debug(`Evento SDI gia' ricevuto (azienda ${tenant.tenantId})`)
     return { tipo: 'RICEVUTO' }
   }
+
+  /**
+   * Fattura con un id del provider vuoto o non salvabile: il file non si potra' mai scaricare, quindi
+   * ritentare non serve. L'evento entra gia' chiuso, senza quel valore, perche' compaia fra gli
+   * scartati; si segnala solo alla prima consegna.
+   */
+  private async registraScartata(
+    tenantId: string,
+    provider: string,
+    idEvento: string,
+    nomeFile: string
+  ): Promise<void> {
+    const motivo = 'ID_PROVIDER_NON_VALIDO'
+    const corpo = JSON.stringify({ tipoEvento: 'FATTURA_RICEVUTA', nomeFile: nomePulito(nomeFile) })
+    const inseriti = await nelContestoTenant(
+      tenantId,
+      async () =>
+        this.prisma.$executeRaw`
+        INSERT INTO "eventi_sdi_ricevuti"
+          (tenant_id, provider, id_evento_provider, corpo, elaborato_il, esito_elaborazione)
+        VALUES (${tenantId}::uuid, ${provider}, ${improntaIdEvento(idEvento)}, ${corpo}::jsonb,
+                ${this.orologio()}::timestamptz, ${`SCARTATA:${motivo}`})
+        ON CONFLICT (tenant_id, provider, id_evento_provider) DO NOTHING`
+    )
+    if (inseriti > 0) segnalaScartoFatturaRicevuta(tenantId, motivo)
+  }
 }
+
+const improntaIdEvento = (idEvento: string): string =>
+  `sha:${createHash('sha256').update(idEvento, 'utf8').digest('hex')}`
+
+const eIdProviderValido = (id: string): boolean => id.trim().length > 0 && eMemorizzabile(id)

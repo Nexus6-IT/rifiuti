@@ -71,6 +71,9 @@ export interface FatturaRicevutaGrezza {
   nomeFile: string
 }
 
+/** Oltre questo tempo chi chiama `scaricaFatturaRicevuta` smette di aspettare e conta un errore. */
+export const TIMEOUT_SCARICO_FATTURA_MS = 30_000
+
 /** File originale (xml o p7m) di una fattura ricevuta. */
 export interface FileFatturaRicevutaProvider {
   nomeFile: string
@@ -112,7 +115,10 @@ export interface ProviderSdi {
     ctx: ContestoProvider,
     intervallo: { dal: Date; al: Date }
   ): Promise<FatturaRicevutaGrezza[]>
-  /** Scarica il file originale (xml o p7m) di una fattura ricevuta. */
+  /**
+   * Scarica il file originale (xml o p7m) di una fattura ricevuta. L'adattatore deve rispondere
+   * entro `TIMEOUT_SCARICO_FATTURA_MS` e chiudere la richiesta: il chiamante la abbandona soltanto.
+   */
   scaricaFatturaRicevuta(
     ctx: ContestoProvider,
     idProvider: string
