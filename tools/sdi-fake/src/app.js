@@ -9,17 +9,23 @@
  *   POST /v1/fatture                   {nomeFile, xmlBase64, cedentePartitaIva, firma?} + `Idempotency-Key`
  *   GET  /v1/fatture?chiaveIdempotenza=&nomeFile=      (riconciliazione: 200 o 404)
  *   GET  /v1/fatture/:id/notifiche                     (polling di ripiego)
+ *   GET  /v1/fatture-ricevute?dal=<ISO>&al=<ISO>       (ricevute in [dal, al): [{idProvider, nomeFile, ricevutaIl}])
+ *   GET  /v1/fatture-ricevute/:id/file                 (file originale, application/octet-stream, o 404)
  * Senza autenticazione, solo per i test e il collaudo:
  *   GET /__salute, GET /__stato, POST /__reset, POST /__riconsegna/:idProvider
+ *   POST /__fattura-ricevuta   {piva, nomeFile, xmlBase64}  (registra e consegna il webhook firmato a `piva`)
  *
  * Solo collaudo: mai in produzione, nessuna chiamata esterna.
  */
 const http = require('node:http')
 const { INTESTAZIONE_FIRMA, firmaWebhook } = require('./firma')
 const { scenarioDaXml, notificheDelloScenario } = require('./scenari')
+const { creaRicevute } = require('./ricevute')
 
 const PIVA = /^\d{11}$/
 const LIMITE_CORPO = 5 * 1024 * 1024
+/** Un file ricevuto arriva fino a 5 MB: in base64 (piu' il JSON) serve piu' spazio. */
+const LIMITE_CORPO_RICEVUTA = 8 * 1024 * 1024
 
 function creaServer(opzioni = {}) {
   const ritardoWebhookMs = opzioni.ritardoWebhookMs ?? 500
@@ -31,6 +37,7 @@ function creaServer(opzioni = {}) {
   const configurazioni = new Map()
   const perChiave = new Map()
   const perId = new Map()
+  const ricevute = creaRicevute(adesso)
   let contatore = 0
   let webhookConsegnati = 0
   const timer = new Set()
@@ -41,13 +48,13 @@ function creaServer(opzioni = {}) {
     res.end(testo)
   }
 
-  const leggiCorpo = req =>
+  const leggiCorpo = (req, limite = LIMITE_CORPO) =>
     new Promise((resolve, reject) => {
       const pezzi = []
       let tot = 0
       req.on('data', c => {
         tot += c.length
-        if (tot > LIMITE_CORPO) {
+        if (tot > limite) {
           reject(new Error('corpo troppo grande'))
           req.destroy()
           return
@@ -58,12 +65,17 @@ function creaServer(opzioni = {}) {
       req.on('error', reject)
     })
 
-  async function consegnaEvento(invio, notifica) {
-    const conf = configurazioni.get(invio.cedente)
+  const consegnaEvento = (invio, notifica) =>
+    consegna(invio.cedente, {
+      id: `evt-${notifica.idNotifica}`,
+      idProvider: invio.idProvider,
+      notifica,
+    })
+
+  async function consegna(piva, evento) {
+    const conf = configurazioni.get(piva)
     if (!conf || !conf.webhookUrl || !conf.segreto || !conf.consegnaWebhook) return
-    const corpo = Buffer.from(
-      JSON.stringify({ id: `evt-${notifica.idNotifica}`, idProvider: invio.idProvider, notifica })
-    )
+    const corpo = Buffer.from(JSON.stringify(evento))
     for (let i = 1; i <= tentativiWebhook; i++) {
       try {
         const t = Math.floor(adesso().getTime() / 1000)
@@ -93,12 +105,38 @@ function creaServer(opzioni = {}) {
     }
   }
 
-  function pianificaWebhook(invio) {
+  function pianifica(azione) {
     const h = setTimeout(async () => {
       timer.delete(h)
-      for (const n of invio.notifiche) await consegnaEvento(invio, n)
+      await azione()
     }, ritardoWebhookMs)
     timer.add(h)
+  }
+
+  const pianificaWebhook = invio =>
+    pianifica(async () => {
+      for (const n of invio.notifiche) await consegnaEvento(invio, n)
+    })
+
+  async function riceviFattura(req, res) {
+    let c
+    try {
+      c = JSON.parse((await leggiCorpo(req, LIMITE_CORPO_RICEVUTA)).toString('utf8'))
+    } catch {
+      return json(res, 400, { codice: 'CORPO_NON_VALIDO' })
+    }
+    if (
+      !PIVA.test(c?.piva) ||
+      typeof c.nomeFile !== 'string' ||
+      !c.nomeFile ||
+      typeof c.xmlBase64 !== 'string' ||
+      !c.xmlBase64
+    ) {
+      return json(res, 400, { codice: 'CORPO_NON_VALIDO' })
+    }
+    const { idEvento, fattura } = ricevute.registra(c.nomeFile, Buffer.from(c.xmlBase64, 'base64'))
+    pianifica(() => consegna(c.piva, { id: idEvento, fatturaRicevuta: fattura }))
+    return json(res, 201, fattura)
   }
 
   async function gestisci(req, res) {
@@ -112,6 +150,7 @@ function creaServer(opzioni = {}) {
       reset()
       return json(res, 200, { ok: true })
     }
+    if (percorso === '/__fattura-ricevuta' && metodo === 'POST') return riceviFattura(req, res)
     const riconsegna = /^\/__riconsegna\/([^/]+)$/.exec(percorso)
     if (riconsegna && metodo === 'POST') {
       const invio = perId.get(riconsegna[1])
@@ -151,6 +190,26 @@ function creaServer(opzioni = {}) {
         })
         return json(res, 200, { partitaIva: piva })
       }
+    }
+
+    if (percorso === '/v1/fatture-ricevute' && metodo === 'GET') {
+      const dal = new Date(url.searchParams.get('dal') ?? '')
+      const al = new Date(url.searchParams.get('al') ?? '')
+      if (Number.isNaN(dal.getTime()) || Number.isNaN(al.getTime())) {
+        return json(res, 400, { codice: 'INTERVALLO_NON_VALIDO' })
+      }
+      return json(res, 200, ricevute.elenco(dal, al))
+    }
+
+    const originale = /^\/v1\/fatture-ricevute\/([^/]+)\/file$/.exec(percorso)
+    if (originale && metodo === 'GET') {
+      const file = ricevute.file(originale[1])
+      if (!file) return json(res, 404, { codice: 'NON_TROVATO' })
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': file.length,
+      })
+      return res.end(file)
     }
 
     if (percorso === '/v1/fatture' && metodo === 'POST') return invia(req, res)
@@ -254,6 +313,7 @@ function creaServer(opzioni = {}) {
     configurazioni.clear()
     perChiave.clear()
     perId.clear()
+    ricevute.azzera()
     contatore = 0
     webhookConsegnati = 0
   }
