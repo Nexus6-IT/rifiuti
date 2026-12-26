@@ -192,6 +192,16 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
     await expect(owner.$executeRawUnsafe(cancella, id)).rejects.toThrow(/non si cancella/)
   })
 
+  it('le due tabelle non si svuotano, neppure dal proprietario', async () => {
+    // Insieme: da solo il TRUNCATE dei file si ferma prima, sulla chiave esterna.
+    for (const sql of [
+      'TRUNCATE fatture_ricevute',
+      'TRUNCATE file_fatture_ricevute, fatture_ricevute',
+    ]) {
+      await expect(owner.$executeRawUnsafe(sql)).rejects.toThrow(/non si svuota/)
+    }
+  })
+
   it('la chiave (cedente, tipo, numero, data) è unica per azienda', async () => {
     const a = await azienda()
     const b = await azienda()
@@ -251,7 +261,10 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
     const rifiuta = (over: OpzioniFile, vincolo: string) =>
       expect(comeApp(t, tx => inserisciFile(tx, t, over))).rejects.toThrow(vincolo)
     await rifiuta({ sha256: 'z'.repeat(64) }, 'file_fatture_ricevute_sha256_hex')
+    await rifiuta({ sha256: sha('altro contenuto') }, 'file_fatture_ricevute_sha256_verificato')
     await rifiuta({ dimensione: 1 }, 'file_fatture_ricevute_dimensione_coerente')
+    await rifiuta({ provider: 'fake' }, 'file_fatture_ricevute_provider_in_coppia')
+    await rifiuta({ idProvider: 'p-1' }, 'file_fatture_ricevute_provider_in_coppia')
     await rifiuta({ origine: 'PROVIDER' }, 'file_fatture_ricevute_origine_provider')
     await rifiuta({ provider: 'fake', idProvider: 'p-1' }, 'file_fatture_ricevute_origine_provider')
     await rifiuta(

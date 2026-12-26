@@ -20,6 +20,7 @@
 --   DROP FUNCTION fatture_ricevute_solo_canali();
 --   DROP FUNCTION fatture_ricevute_no_delete();
 --   DROP FUNCTION file_fatture_ricevute_immutabile();
+--   DROP FUNCTION fatture_ricevute_no_truncate();
 --   DROP TYPE origine_fattura_ricevuta;
 --   DELETE FROM _prisma_migrations WHERE migration_name = '20261218120000_fatture_ricevute';
 
@@ -48,6 +49,8 @@ CREATE TABLE "file_fatture_ricevute" (
     CONSTRAINT "file_fatture_ricevute_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "file_fatture_ricevute_contenuto_massimo" CHECK (octet_length("contenuto") <= 5242880),
     CONSTRAINT "file_fatture_ricevute_sha256_hex" CHECK ("sha256" ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT "file_fatture_ricevute_sha256_verificato" CHECK ("sha256" = encode(sha256("contenuto"), 'hex')),
+    CONSTRAINT "file_fatture_ricevute_provider_in_coppia" CHECK (("provider" IS NULL) = ("id_provider" IS NULL)),
     CONSTRAINT "file_fatture_ricevute_dimensione_coerente" CHECK ("dimensione" = octet_length("contenuto")),
     CONSTRAINT "file_fatture_ricevute_origine_provider" CHECK (("origine" = 'PROVIDER') = ("provider" IS NOT NULL AND "id_provider" IS NOT NULL)),
     CONSTRAINT "file_fatture_ricevute_provider_ammesso" CHECK ("provider" IN ('fake', 'openapi', 'invoicetronic'))
@@ -105,6 +108,8 @@ ALTER TABLE "fatture_ricevute" ADD CONSTRAINT "fatture_ricevute_file_fkey" FOREI
 -- Trigger ------------------------------------------------------------------------------
 -- Valgono anche per il proprietario. Il DELETE diretto ha profondita' di trigger 1; la cascata
 -- dell'azienda e' un'azione RI (profondita' > 1) e passa, altrimenti l'azienda non si cancellerebbe.
+-- NB: il bypass vale per OGNI DELETE a profondita' > 1: nessun trigger futuro deve cancellare righe di
+-- queste tabelle.
 
 CREATE FUNCTION file_fatture_ricevute_immutabile() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
@@ -155,6 +160,18 @@ $fn$;
 
 CREATE TRIGGER fatture_ricevute_no_delete BEFORE DELETE ON fatture_ricevute
   FOR EACH ROW EXECUTE FUNCTION fatture_ricevute_no_delete();
+
+CREATE FUNCTION fatture_ricevute_no_truncate() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+BEGIN
+  RAISE EXCEPTION '%: non si svuota', TG_TABLE_NAME USING ERRCODE = 'integrity_constraint_violation';
+END
+$fn$;
+
+CREATE TRIGGER file_fatture_ricevute_no_truncate BEFORE TRUNCATE ON file_fatture_ricevute
+  FOR EACH STATEMENT EXECUTE FUNCTION fatture_ricevute_no_truncate();
+CREATE TRIGGER fatture_ricevute_no_truncate BEFORE TRUNCATE ON fatture_ricevute
+  FOR EACH STATEMENT EXECUTE FUNCTION fatture_ricevute_no_truncate();
 
 -- RLS, in fondo --------------------------------------------------------------------------
 
