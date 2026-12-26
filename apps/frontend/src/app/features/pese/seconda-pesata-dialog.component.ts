@@ -44,7 +44,7 @@ import { AccessoVista, AgenteVista, PeseService, StrumentoPesa } from './pese.se
       [modal]="true"
       [style]="{ width: '640px', maxWidth: '95vw' }"
       closeAriaLabel="Chiudi la finestra della seconda pesata"
-      [focusOnShow]="false"
+      [focusOnShow]="sorgente() === 'STRUMENTO'"
       (onShow)="mettiAFuoco()"
     >
       <app-sorgente-pesata

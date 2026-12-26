@@ -118,6 +118,12 @@ describe('Pesata da strumento nei dialog (DOM)', () => {
       expect(document.getElementById('sp-peso')!.closest('[hidden]')).not.toBeNull()
     })
 
+    it('con un agente attivo all apertura il focus entra nel dialog, su "Da strumento"', async () => {
+      apri()
+      await new Promise(r => setTimeout(r, 100))
+      expect(document.activeElement).toBe(q('sp-src-da-strumento'))
+    })
+
     it('senza scegliere una lettura non invia; scegliendola manda solo letturaId', () => {
       apri()
       pese.secondaPesata.and.returnValue(of(accesso()))
