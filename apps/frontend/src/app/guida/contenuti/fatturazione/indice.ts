@@ -33,6 +33,14 @@ export const VOCI_FATTURAZIONE: VoceRegistro[] = [
     carica: () => schede().then(m => m.GUIDA_SDI),
   },
   {
+    rotta: '/sdi/fatture-ricevute',
+    carica: () => schede().then(m => m.GUIDA_FATTURE_RICEVUTE),
+  },
+  {
+    rotta: '/sdi/fatture-ricevute/:id',
+    carica: () => schede().then(m => m.GUIDA_FATTURA_RICEVUTA),
+  },
+  {
     rotta: '/conservazione/configurazione',
     carica: () => schede().then(m => m.GUIDA_CONSERVAZIONE_CONFIGURAZIONE),
   },

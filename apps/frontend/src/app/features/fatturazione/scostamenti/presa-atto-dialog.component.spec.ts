@@ -135,6 +135,8 @@ describe('PresaAttoDialogComponent', () => {
     scrivi('Vecchia nota')
     fixture.componentRef.setInput('visible', false)
     fixture.detectChanges()
+    await fixture.whenStable() // la nota perde il focus mentre il dialog si chiude
+    fixture.detectChanges()
     fixture.componentRef.setInput('visible', true)
     fixture.detectChanges()
     await fixture.whenStable()

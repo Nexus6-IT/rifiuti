@@ -219,6 +219,9 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'TrasmissioneSdi',
   'NotificaSdi',
   'EventoSdiRicevuto',
+  // Fatture ricevute (4.5p).
+  'FileFatturaRicevuta',
+  'FatturaRicevuta',
 ])
 
 /** Operazioni il cui filtro avviene tramite `where`. */

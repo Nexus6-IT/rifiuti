@@ -57,6 +57,8 @@ import { ElaboraInvioSdiService } from './elabora-invio-sdi.service'
 import { InvioSdiService } from './invio-sdi.service'
 import { LetturaSdiService } from './lettura-sdi.service'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
+import { ArchiviaFattureRicevuteService } from './ricevute/archivia-fatture-ricevute.service'
+import { RiceviFatturaSdiService } from './ricevute/ricevi-fattura-sdi.service'
 import {
   ATTESA_POLLING_INVIATA_SDI_MS,
   RiconciliaNotificheSdiService,
@@ -113,6 +115,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
   let elaboraInvio: ElaboraInvioSdiService
   let webhook: WebhookSdiService
   let eventi: ElaboraEventiSdiService
+  let ricevute: RiceviFatturaSdiService
   let polling: RiconciliaNotificheSdiService
   let moduli: { moduliAttivi: jest.Mock; tenantConModulo: jest.Mock }
   const tenantCreati: string[] = []
@@ -158,7 +161,12 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
     )
     webhook.orologio = () => T0
     const registra = new RegistraNotificheSdiService(app)
-    eventi = new ElaboraEventiSdiService(app, registra)
+    ricevute = new RiceviFatturaSdiService(
+      configurazione,
+      registro,
+      new ArchiviaFattureRicevuteService(app)
+    )
+    eventi = new ElaboraEventiSdiService(app, registra, ricevute)
     polling = new RiconciliaNotificheSdiService(app, configurazione, registro, registra)
   })
   afterEach(() => jest.restoreAllMocks())
@@ -438,7 +446,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       await ricevi(x, 'e-rotto', notifica('RC'))
       const registra = new RegistraNotificheSdiService(app)
       jest.spyOn(registra, 'registra').mockRejectedValue(new Error('guasto'))
-      const guasto = new ElaboraEventiSdiService(app, registra)
+      const guasto = new ElaboraEventiSdiService(app, registra, ricevute)
       const e1 = await guasto.giroAzienda(x.az.tenantId, new Date())
       expect(e1.errori).toBe(1)
       const leggi = async () =>
@@ -456,10 +464,66 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       expect((await leggi()).elaborato_il).not.toBeNull()
     }, 120_000)
 
+    const passiva = (tenantId: string, id: string, esito: string | null) =>
+      owner.$executeRawUnsafe(
+        `INSERT INTO eventi_sdi_ricevuti (tenant_id, provider, id_evento_provider, corpo, ricevuto_il, esito_elaborazione)
+         VALUES ($1::uuid, 'fake', $2, $3::jsonb, now() - interval '2 hours', $4)`,
+        tenantId,
+        id,
+        JSON.stringify({
+          tipoEvento: 'FATTURA_RICEVUTA',
+          idFatturaProvider: id,
+          nomeFile: 'a.xml',
+        }),
+        esito
+      )
+
+    it('uno scarico che non termina non ferma la notifica RC di un’altra azienda', async () => {
+      const x = await aziendaConInviata()
+      const altra = await aziendaConInviata()
+      let interrompi: (e: Error) => void = () => undefined
+      let iniziato: () => void = () => undefined
+      const inScarico = new Promise<void>(r => (iniziato = r))
+      jest.spyOn(provider, 'scaricaFatturaRicevuta').mockImplementation(() => {
+        iniziato()
+        return new Promise<never>((_r, rifiuta) => (interrompi = rifiuta))
+      })
+      await passiva(altra.az.tenantId, 'bloccata', null)
+      await ricevi(x, 'e-1', notifica('RC'))
+      const job = new SdiEventiJob(sistema, eventi, moduli as unknown as ModuliAttiviService)
+      job.orologio = () => dopo(1000)
+
+      const passive = job.eseguiFatturePassive()
+      await inScarico
+      await job.eseguiEventi()
+
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+      interrompi(new Error('fine del test'))
+      await passive
+    }, 120_000)
+
+    it('100 passive in errore non escludono una notifica in attesa della trasmissione', async () => {
+      const x = await aziendaConInviata()
+      for (let i = 0; i < 100; i++) {
+        await passiva(x.az.tenantId, `rotta-${i}`, `ERRORE_DAL:${new Date().toISOString()}`)
+      }
+      await ricevi(x, 'e-rc', notifica('RC'))
+      await owner.$executeRawUnsafe(
+        `UPDATE eventi_sdi_ricevuti SET esito_elaborazione = 'IN_ATTESA_TRASMISSIONE'
+         WHERE tenant_id = $1::uuid AND id_evento_provider = 'e-rc'`,
+        x.az.tenantId
+      )
+
+      const e = await eventi.giroAzienda(x.az.tenantId, new Date())
+
+      expect(e).toMatchObject({ elaborati: 1, errori: 0, scartati: 0 })
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+    }, 120_000)
+
     it('SdiEventiJob: elenca le aziende con eventi da elaborare e li elabora', async () => {
       const x = await aziendaConInviata()
       await ricevi(x, 'e-1', notifica('RC'))
-      const job = new SdiEventiJob(sistema, eventi)
+      const job = new SdiEventiJob(sistema, eventi, moduli as unknown as ModuliAttiviService)
       job.orologio = () => dopo(1000)
       const esito = await job.eseguiEventi()
       expect(esito?.elaborati).toBeGreaterThanOrEqual(1)

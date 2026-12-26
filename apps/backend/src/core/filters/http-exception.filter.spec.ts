@@ -33,7 +33,7 @@ jest.mock('@sentry/node', () => ({ captureException: jest.fn() }))
 
 describe('HttpExceptionFilter - segnalazione a Bugsink', () => {
   let filter: HttpExceptionFilter
-  let logger: { setContext: jest.Mock; error: jest.Mock }
+  let logger: { setContext: jest.Mock; error: jest.Mock; warn: jest.Mock }
   let response: { status: jest.Mock; json: jest.Mock }
   let host: ArgumentsHost
 
@@ -52,7 +52,7 @@ describe('HttpExceptionFilter - segnalazione a Bugsink', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    logger = { setContext: jest.fn(), error: jest.fn() }
+    logger = { setContext: jest.fn(), error: jest.fn(), warn: jest.fn() }
     response = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
     filter = new HttpExceptionFilter(logger as any)
     host = creaHost('/api/v1/fir?search=RSSMRA80A01H501U')
@@ -83,6 +83,35 @@ describe('HttpExceptionFilter - segnalazione a Bugsink', () => {
   it('invia a Bugsink una HttpException 503', () => {
     filter.catch(new ServiceUnavailableException(), host)
     expect(Sentry.captureException).toHaveBeenCalledTimes(1)
+  })
+
+  it('codice atteso CARICAMENTO_OCCUPATO: warn, niente Bugsink, risposta invariata', () => {
+    filter.catch(
+      new ServiceUnavailableException({
+        message: 'Un altro caricamento è in corso: riprova fra poco.',
+        error: 'CARICAMENTO_OCCUPATO',
+      }),
+      host
+    )
+    expect(Sentry.captureException).not.toHaveBeenCalled()
+    expect(logger.error).not.toHaveBeenCalled()
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('503 CARICAMENTO_OCCUPATO'),
+      expect.objectContaining({ errorCode: 'CARICAMENTO_OCCUPATO', statusCode: 503 })
+    )
+    expect(response.status).toHaveBeenCalledWith(503)
+    expect(response.json).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'CARICAMENTO_OCCUPATO' })
+    )
+  })
+
+  it('un altro 503 con un codice si segnala ancora', () => {
+    filter.catch(
+      new ServiceUnavailableException({ message: 'x', error: 'VERIFICA_NON_DISPONIBILE' }),
+      host
+    )
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalled()
   })
 
   it('non invia a Bugsink i 503 delle rotte di health', () => {

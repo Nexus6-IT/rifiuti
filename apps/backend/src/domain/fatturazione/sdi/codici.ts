@@ -82,5 +82,7 @@ export const PASSI_ONBOARDING_SDI = [
   'WEBHOOK_CONFIGURATO',
   'PROVA_SANDBOX_SUPERATA',
   'AUTORIZZAZIONE_DEL_CLIENTE',
+  // Riguarda solo la ricezione delle fatture dei fornitori: non condiziona l'invio.
+  'CODICE_DESTINATARIO_REGISTRATO',
 ] as const
 export type PassoOnboardingSdi = (typeof PASSI_ONBOARDING_SDI)[number]

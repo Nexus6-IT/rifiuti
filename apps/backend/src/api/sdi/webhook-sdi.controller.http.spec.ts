@@ -8,8 +8,14 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core'
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
+import { RegistroProviderSdi } from '../../application/fatturazione/sdi/registro-provider-sdi'
 import { WebhookSdiService } from '../../application/sdi/webhook-sdi.service'
 import { HttpExceptionFilter } from '../../core/filters/http-exception.filter'
+import {
+  INTESTAZIONE_FIRMA_FAKE,
+  ProviderSdiFake,
+  firmaWebhookFake,
+} from '../../infrastructure/sdi/fake/provider-sdi-fake'
 import { WebhookSdiController } from './webhook-sdi.controller'
 import { LIMITE_WEBHOOK_SDI, ThrottlerWebhookSdiGuard } from './throttler-webhook-sdi.guard'
 
@@ -101,4 +107,38 @@ describe('WebhookSdiController - catena HTTP', () => {
     for (let i = 0; i < LIMITE_WEBHOOK_SDI; i++) await post().expect(200)
     await post().expect(429)
   }, 60_000)
+
+  it('webhook firmato FATTURA_RICEVUTA: 200 e un solo evento anche se consegnato due volte', async () => {
+    // Servizio reale dietro la rotta; l'inbox finta applica l'unico (azienda, provider, id evento).
+    const inbox = new Map<string, unknown>()
+    const servizio = new WebhookSdiService(
+      { daToken: async () => ({ tenantId: TENANT, provider: 'fake' }) } as never,
+      { moduliAttivi: async () => ['sdi'] } as never,
+      { leggiSegretoWebhook: async () => 'segreto' } as never,
+      new RegistroProviderSdi([new ProviderSdiFake()]),
+      {
+        $executeRaw: async (_sql: unknown, ...[tenant, provider, id, corpo]: string[]) => {
+          const chiave = `${tenant}|${provider}|${id}`
+          if (inbox.has(chiave)) return 0
+          inbox.set(chiave, JSON.parse(corpo))
+          return 1
+        },
+      } as never
+    )
+    ricevi.mockImplementation(servizio.ricevi.bind(servizio))
+    const corpo = JSON.stringify({
+      id: 'evt-1',
+      fatturaRicevuta: { idProvider: 'ric-1', nomeFile: 'a.xml' },
+    })
+    const firma = firmaWebhookFake(Buffer.from(corpo), 'segreto', Math.floor(Date.now() / 1000))
+
+    for (let i = 0; i < 2; i++) {
+      const r = await post(TOKEN, corpo).set(INTESTAZIONE_FIRMA_FAKE, firma).expect(200)
+      expect(r.body).toEqual({ ricevuto: true })
+    }
+
+    expect([...inbox.values()]).toEqual([
+      { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: 'ric-1', nomeFile: 'a.xml' },
+    ])
+  })
 })

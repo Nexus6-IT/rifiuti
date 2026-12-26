@@ -1,4 +1,5 @@
 import { ProviderSdiFake, firmaWebhookFake } from './provider-sdi-fake'
+import { idFatturaRicevutaFake } from './fattura-ricevuta-fake'
 import type { ContestoProvider } from '../../../application/fatturazione/sdi/provider-sdi.port'
 
 const ctx: ContestoProvider = {
@@ -195,6 +196,100 @@ describe('ProviderSdiFake.interpretaWebhook (firma HMAC e timestamp)', () => {
     expect(p.interpretaWebhook(intestazioni(t0, segreto, altro), altro, segreto, ora)).toEqual({
       tipo: 'IGNORATO',
     })
+  })
+})
+
+describe('ProviderSdiFake: fatture ricevute', () => {
+  const ora = new Date('2026-11-19T10:00:00Z')
+  const segreto = 'wh_sec_prova'
+  const t0 = Math.floor(ora.getTime() / 1000)
+  const d = {
+    cessionario: '01234567890',
+    cedente: '09876543210',
+    tipo: 'TD01',
+    numero: 'FT-12',
+    data: '2026-11-18',
+  }
+  const fattura = { idProvider: idFatturaRicevutaFake(d), nomeFile: 'IT01234567890_00001.xml' }
+  const firmato = (corpo: unknown, s = segreto) => {
+    const grezzo = Buffer.from(JSON.stringify(corpo))
+    return [{ 'x-sdi-signature': firmaWebhookFake(grezzo, s, t0) }, grezzo] as const
+  }
+  let p: ProviderSdiFake
+  beforeEach(() => {
+    p = new ProviderSdiFake(() => ora)
+  })
+
+  it('webhook firmato con fatturaRicevuta: FATTURA_RICEVUTA', () => {
+    const [h, c] = firmato({ id: 'evt-1', fatturaRicevuta: fattura })
+    expect(p.interpretaWebhook(h, c, segreto, ora)).toEqual({
+      tipo: 'FATTURA_RICEVUTA',
+      idEvento: 'evt-1',
+      fattura,
+    })
+  })
+
+  it('firma sbagliata: NON_AUTENTICO', () => {
+    const [h, c] = firmato({ id: 'evt-1', fatturaRicevuta: fattura }, 'altro')
+    expect(p.interpretaWebhook(h, c, segreto, ora)).toEqual({
+      tipo: 'NON_AUTENTICO',
+      motivo: 'FIRMA',
+    })
+  })
+
+  it.each([
+    { id: 'evt-1', fatturaRicevuta: { nomeFile: 'a.xml' } },
+    { id: 'evt-1', fatturaRicevuta: { idProvider: 'x' } },
+    { id: 'evt-1', fatturaRicevuta: { idProvider: '', nomeFile: 'a.xml' } },
+    { id: 'evt-1', fatturaRicevuta: null },
+    { fatturaRicevuta: { idProvider: 'x', nomeFile: 'a.xml' } },
+    null,
+  ])('corpo incompleto %j: IGNORATO', corpo => {
+    const [h, c] = firmato(corpo)
+    expect(p.interpretaWebhook(h, c, segreto, ora)).toEqual({ tipo: 'IGNORATO' })
+  })
+
+  it('scarica l originale costruito dall id', async () => {
+    const f = await p.scaricaFatturaRicevuta(ctx, fattura.idProvider)
+    const xml = f.contenuto.toString('utf8')
+    expect(xml).toMatch(
+      /<CessionarioCommittente>[\s\S]*?<IdCodice>01234567890<\/IdCodice>[\s\S]*?<\/CessionarioCommittente>/
+    )
+    expect(xml).toMatch(/<Numero>FT-12<\/Numero>/)
+    expect(f.nomeFile).toMatch(/\.xml$/)
+  })
+
+  it('il nome del file scaricato e quello registrato', async () => {
+    p.registraRicevuta({ ...fattura, ricevutaIl: ora })
+    const f = await p.scaricaFatturaRicevuta(ctx, fattura.idProvider)
+    expect(f.nomeFile).toBe(fattura.nomeFile)
+  })
+
+  it('id illeggibile: sconosciuta; tipo ERRORE: provider non raggiungibile', async () => {
+    await expect(p.scaricaFatturaRicevuta(ctx, 'boh')).rejects.toThrow(
+      'fattura ricevuta sconosciuta'
+    )
+    await expect(
+      p.scaricaFatturaRicevuta(ctx, idFatturaRicevutaFake({ ...d, tipo: 'ERRORE' }))
+    ).rejects.toThrow('provider non raggiungibile')
+  })
+
+  it('fattureRicevute: solo quelle nell intervallo [dal, al)', async () => {
+    const r = (id: string, quando: string) =>
+      p.registraRicevuta({ idProvider: id, nomeFile: `${id}.xml`, ricevutaIl: new Date(quando) })
+    r('prima', '2026-11-17T23:59:59Z')
+    r('inizio', '2026-11-18T00:00:00Z')
+    r('dentro', '2026-11-18T12:00:00Z')
+    r('fine', '2026-11-19T00:00:00Z')
+    expect(
+      await p.fattureRicevute(ctx, {
+        dal: new Date('2026-11-18T00:00:00Z'),
+        al: new Date('2026-11-19T00:00:00Z'),
+      })
+    ).toEqual([
+      { idProvider: 'inizio', nomeFile: 'inizio.xml' },
+      { idProvider: 'dentro', nomeFile: 'dentro.xml' },
+    ])
   })
 })
 

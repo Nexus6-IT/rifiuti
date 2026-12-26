@@ -59,7 +59,9 @@ module.exports = function (config) {
     ],
     middleware: ['sorgenti-guida'],
     client: {
-      jasmine: { random: true, seed: semeJasmine },
+      // `timeoutInterval`: sul runner della CI un test che apre due dialog ha superato i 5 s di default
+      // (2026-12-26) e il suo dialog rimasto aperto ha fatto fallire anche il resto.
+      jasmine: { random: true, seed: semeJasmine, timeoutInterval: 20000 },
       clearContext: false,
     },
     reporters: ['progress', 'kjhtml'],

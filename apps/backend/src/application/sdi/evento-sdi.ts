@@ -9,7 +9,11 @@ import {
   type EsitoCommittente,
   type TipoNotificaSdi,
 } from '../../domain/fatturazione/sdi/codici'
-import type { NotificaSdiGrezza } from '../fatturazione/sdi/provider-sdi.port'
+import { nomePulito } from '../../infrastructure/fatturapa/ricevute/apri-file-fattura'
+import type {
+  FatturaRicevutaGrezza,
+  NotificaSdiGrezza,
+} from '../fatturazione/sdi/provider-sdi.port'
 
 export interface CorpoEventoSdi {
   idProvider: string
@@ -73,4 +77,36 @@ export function notificaDaCorpo(
       file: typeof n.fileBase64 === 'string' ? Buffer.from(n.fileBase64, 'base64') : null,
     },
   }
+}
+
+/** Corpo dell'evento di una fattura passiva arrivata (4.5p): solo l'id, il file lo scarica il job. */
+export interface CorpoEventoFatturaRicevuta {
+  tipoEvento: 'FATTURA_RICEVUTA'
+  idFatturaProvider: string
+  nomeFile: string
+}
+
+/**
+ * Falso se l'id di un provider non si puo' salvare: PostgreSQL rifiuta il carattere NUL e i surrogati
+ * isolati, sia in `jsonb` sia nelle colonne di testo.
+ */
+export const eMemorizzabile = (testo: string): boolean => !/[\0\p{Surrogate}]/u.test(testo)
+
+/** L'id va controllato prima con `eMemorizzabile`; il nome del file si ripulisce qui. */
+export function corpoDaFatturaRicevuta(f: FatturaRicevutaGrezza): CorpoEventoFatturaRicevuta {
+  return {
+    tipoEvento: 'FATTURA_RICEVUTA',
+    idFatturaProvider: f.idProvider,
+    nomeFile: nomePulito(f.nomeFile),
+  }
+}
+
+/** `null` se il corpo non e' un evento FATTURA_RICEVUTA ben formato (mai un'eccezione). */
+export function fatturaRicevutaDaCorpo(corpo: unknown): FatturaRicevutaGrezza | null {
+  if (typeof corpo !== 'object' || corpo === null) return null
+  const c = corpo as Partial<Record<keyof CorpoEventoFatturaRicevuta, unknown>>
+  if (c.tipoEvento !== 'FATTURA_RICEVUTA') return null
+  if (typeof c.idFatturaProvider !== 'string' || typeof c.nomeFile !== 'string') return null
+  if (!c.idFatturaProvider || !c.nomeFile) return null
+  return { idProvider: c.idFatturaProvider, nomeFile: c.nomeFile }
 }

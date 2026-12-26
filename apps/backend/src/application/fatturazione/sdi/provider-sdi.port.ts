@@ -65,6 +65,21 @@ export interface NotificaSdiGrezza {
   file: Buffer | null
 }
 
+/** Fattura passiva nota al provider: il file si scarica a parte. */
+export interface FatturaRicevutaGrezza {
+  idProvider: string
+  nomeFile: string
+}
+
+/** Oltre questo tempo chi chiama `scaricaFatturaRicevuta` smette di aspettare e conta un errore. */
+export const TIMEOUT_SCARICO_FATTURA_MS = 30_000
+
+/** File originale (xml o p7m) di una fattura ricevuta. */
+export interface FileFatturaRicevutaProvider {
+  nomeFile: string
+  contenuto: Buffer
+}
+
 export type EsitoWebhook =
   | {
       tipo: 'VALIDO'
@@ -73,6 +88,11 @@ export type EsitoWebhook =
       idProvider: string
       notifica: NotificaSdiGrezza
     }
+  /**
+   * Fattura passiva arrivata. Solo l'id: il parser JSON della rotta ha un limite di 100 KB e un file
+   * arriva a 5 MB, quindi il file lo scarica il job.
+   */
+  | { tipo: 'FATTURA_RICEVUTA'; idEvento: string; fattura: FatturaRicevutaGrezza }
   | { tipo: 'NON_AUTENTICO'; motivo: 'FIRMA' | 'TIMESTAMP' | 'FORMATO' }
   /** Evento autentico ma non rilevante (per esempio un tipo che non interessa). */
   | { tipo: 'IGNORATO' }
@@ -90,6 +110,19 @@ export interface ProviderSdi {
   ): Promise<InvioTrovato | null>
   /** Polling di ripiego: notifiche note al provider per un invio. */
   notifiche(ctx: ContestoProvider, idProvider: string): Promise<NotificaSdiGrezza[]>
+  /** Ripiego: fatture ricevute dal provider nell'intervallo [dal, al). */
+  fattureRicevute(
+    ctx: ContestoProvider,
+    intervallo: { dal: Date; al: Date }
+  ): Promise<FatturaRicevutaGrezza[]>
+  /**
+   * Scarica il file originale (xml o p7m) di una fattura ricevuta. L'adattatore deve rispondere
+   * entro `TIMEOUT_SCARICO_FATTURA_MS` e chiudere la richiesta: il chiamante la abbandona soltanto.
+   */
+  scaricaFatturaRicevuta(
+    ctx: ContestoProvider,
+    idProvider: string
+  ): Promise<FileFatturaRicevutaProvider>
   /** Verifica (firma, segreto, timestamp) e interpreta un webhook; nessun accesso al DB. */
   interpretaWebhook(
     intestazioni: Record<string, string>,

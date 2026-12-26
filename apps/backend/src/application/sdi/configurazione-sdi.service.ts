@@ -346,7 +346,14 @@ export class ConfigurazioneSdiService {
                 ? { firmaDalProvider: dati.firmaDalProvider }
                 : {}),
               ...(cambiaConnessione
-                ? { verificataIl: null, ultimoEsitoVerifica: null, invioAttivo: false }
+                ? {
+                    verificataIl: null,
+                    ultimoEsitoVerifica: null,
+                    invioAttivo: false,
+                    // Un altro collegamento ha un altro elenco: la riconciliazione delle fatture
+                    // ricevute riparte.
+                    ricevuteRiconciliateFinoAl: null,
+                  }
                 : {}),
               versione: { increment: 1 },
               modificatoDa: utenteId,

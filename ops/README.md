@@ -794,6 +794,48 @@ F2-9, gia' in produzione, ha `20261101500000`).
 
 ---
 
+## Fatture ricevute (4.5p): limite di upload in nginx
+
+Lo zip delle fatture ricevute arriva a 50 MB. Servono **due** limiti, entrambi sulla sola rotta
+`/api/v1/fatture-ricevute/caricamento`:
+
+1. nginx del frontend (`apps/frontend/nginx.conf`): `location =` dedicata con `client_max_body_size 52m`,
+   gia' nel repo (arriva col deploy dell'immagine). Il resto di `/api/` resta a 6m.
+2. vhost di sistema sul VPS (oggi 25m): **va aggiornato a mano**, altrimenti gli zip oltre 25 MB
+   ricevono 413. Aggiungere nel `server` una location con le stesse direttive `proxy_*` di quella
+   esistente verso `127.0.0.1:3017` (e gli eventuali `add_header`, che in una location nuova non si
+   ereditano se ne dichiara di propri), piu' il limite:
+
+   ```nginx
+   location = /api/v1/fatture-ricevute/caricamento {
+       client_max_body_size 52m;
+       proxy_pass http://127.0.0.1:3017;
+       # ... stessi proxy_set_header e timeout della location esistente
+   }
+   ```
+
+   Poi `nginx -t && systemctl reload nginx`.
+
+Il backend elabora un caricamento alla volta per processo (gli altri aspettano 10 s, poi 503
+`CARICAMENTO_OCCUPATO`): tenere attivo il buffering delle richieste di nginx (default), cosi' un client
+lento non occupa il posto.
+
+### Fatture ricevute: rilascio, riconciliazione e rollback
+
+- **Migration** `20261218120000_fatture_ricevute`, additiva, con `lock_timeout` di 5 secondi: se scade, lanciare
+  `npx prisma migrate resolve --rolled-back 20261218120000_fatture_ricevute` e rilanciare il deploy. Dopo il
+  `migrate deploy` rilanciare `ops/db-ruoli.sh`.
+- **Riconciliazione:** ogni 6 ore chiede al provider le fatture delle aziende che hanno spuntato il codice
+  destinatario. La finestra parte da 3 giorni fa oppure, se e' piu' indietro, da un giorno prima dell'ultimo
+  giro riuscito, con un tetto di 60 giorni.
+- **Riapertura:** gli eventi della riconciliazione chiusi per un guasto (provider o archiviazione) si riaprono;
+  finche' il guasto dura arriva un avviso al giorno per ogni fattura ferma.
+- **Rollback del codice con passive in coda:** il codice vecchio le chiude `CORPO_NON_VALIDO` e non si riaprono da
+  sole (vanno caricate a mano). Contarle prima:
+  `SELECT tenant_id, count(*) FROM eventi_sdi_ricevuti WHERE elaborato_il IS NULL AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA' GROUP BY 1;`
+
+---
+
 ## F2-9 trasmissione del registro a RENTRI
 
 Migration `20261101500000_trasmissione_registro_rentri`: tabella `movimenti_trasmissione_rentri`

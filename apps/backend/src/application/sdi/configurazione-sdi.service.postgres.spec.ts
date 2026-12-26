@@ -317,6 +317,20 @@ describe('ConfigurazioneSdiService — Postgres reale, ruolo wasteflow_app', () 
     ).rejects.toMatchObject({ response: { error: 'SDI_NON_CONFIGURATO' } })
   })
 
+  it('onboarding: accetta la registrazione del codice destinatario', async () => {
+    const a = await azienda()
+    const v1 = await crea(a)
+    expect(v1.passiOnboarding).toContain('CODICE_DESTINATARIO_REGISTRATO')
+    const v2 = await nel(a.tenantId, () =>
+      service.impostaPassoOnboarding(a.tenantId, a.utenteId, {
+        passo: 'CODICE_DESTINATARIO_REGISTRATO',
+        fatto: true,
+        versione: v1.versione,
+      })
+    )
+    expect(v2.onboarding.CODICE_DESTINATARIO_REGISTRATO.da).toBe(a.utenteId)
+  })
+
   it('onboarding: spunta con data e utente, toglie, rifiuta un passo sconosciuto', async () => {
     const a = await azienda()
     const v1 = await crea(a)

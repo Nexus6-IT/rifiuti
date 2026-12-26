@@ -1,0 +1,152 @@
+<html lang='it'>
+  <head>
+    <meta charset='utf-8' />
+    <title>Fattura ricevuta</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        color: #1a1a1a;
+        margin: 1.5rem;
+        font-size: 14px;
+      }
+      h1 {
+        font-size: 1.3rem;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 1.5rem 0 0.5rem;
+      }
+      p {
+        margin: 0.25rem 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #ddd;
+        padding: 0.3rem 0.5rem;
+        text-align: left;
+        vertical-align: top;
+      }
+      td,
+      th,
+      p,
+      li {
+        overflow-wrap: anywhere;
+      }
+      .numero {
+        text-align: right;
+        white-space: nowrap;
+      }
+      .totale {
+        font-size: 1.15rem;
+        font-weight: 600;
+        margin-top: 1rem;
+        text-align: right;
+      }
+      .nota {
+        color: #555;
+        font-size: 0.85rem;
+      }
+      footer {
+        margin-top: 2rem;
+        border-top: 1px solid #ddd;
+        padding-top: 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>{{cedente}}</h1>
+    <p>Identificativo fiscale: {{cedenteId}}</p>
+    <p>Tipo documento {{tipoDocumento}} · numero {{numero}} · del {{data}}</p>
+    {{#if causale.length}}
+      <h2>Causale</h2>
+      {{#each causale}}<p>{{this}}</p>{{/each}}
+    {{/if}}
+
+    {{#if righe.length}}
+      <h2>Righe</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>N.</th><th>Descrizione</th><th class='numero'>Quantità</th><th>U.M.</th>
+            <th class='numero'>Prezzo unitario</th><th class='numero'>Prezzo totale</th>
+            <th class='numero'>IVA</th><th>Natura</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{#each righe}}
+            <tr>
+              <td>{{numero}}</td><td>{{descrizione}}</td><td class='numero'>{{quantita}}</td><td
+              >{{unitaMisura}}</td>
+              <td class='numero'>{{prezzoUnitario}}</td><td class='numero'>{{prezzoTotale}}</td>
+              <td class='numero'>{{aliquotaIva}}</td><td>{{natura}}</td>
+            </tr>
+          {{/each}}
+        </tbody>
+      </table>
+    {{/if}}
+
+    {{#if riepiloghi.length}}
+      <h2>Riepilogo IVA</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class='numero'>Aliquota</th><th>Natura</th><th class='numero'>Imponibile</th>
+            <th class='numero'>Imposta</th><th>Esigibilità</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{#each riepiloghi}}
+            <tr>
+              <td class='numero'>{{aliquotaIva}}</td><td>{{natura}}</td><td
+                class='numero'
+              >{{imponibile}}</td>
+              <td class='numero'>{{imposta}}</td><td>{{esigibilita}}</td>
+            </tr>
+          {{/each}}
+        </tbody>
+      </table>
+    {{/if}}
+
+    <p class='totale'>Totale documento: {{totale}}</p>
+    {{#if totaleCalcolato}}<p class='nota numero'>Totale calcolato dai riepiloghi: il file non lo
+        riporta.</p>{{/if}}
+
+    {{#if pagamento}}
+      <h2>Pagamento</h2>
+      {{#if pagamento.condizioni}}<p>Condizioni: {{pagamento.condizioni}}</p>{{/if}}
+      {{#if pagamento.dettagli.length}}
+        <table>
+          <thead>
+            <tr><th>Modalità</th><th>Scadenza</th><th class='numero'>Importo</th><th>IBAN</th></tr>
+          </thead>
+          <tbody>
+            {{#each pagamento.dettagli}}
+              <tr><td>{{modalita}}</td><td>{{scadenza}}</td><td class='numero'>{{importo}}</td><td
+                >{{iban}}</td></tr>
+            {{/each}}
+          </tbody>
+        </table>
+      {{/if}}
+    {{/if}}
+
+    {{#if allegati.length}}
+      <h2>Allegati</h2>
+      <ul>
+        {{#each allegati}}
+          <li>{{nome}}{{#if formato}} ({{formato}}){{/if}}{{#if descrizione}}:
+              {{descrizione}}{{/if}}</li>
+        {{/each}}
+      </ul>
+    {{/if}}
+
+    <footer class='nota'>
+      {{! prettier-ignore }}
+      <p>Questo archivio è una copia di consultazione: non sostituisce la conservazione a norma, che resta a carico dell’azienda per 10 anni.</p>
+    </footer>
+  </body>
+</html>

@@ -1368,6 +1368,12 @@ export class LayoutComponent implements OnInit {
     },
     { label: 'Invio SDI', route: '/sdi/configurazione', icon: 'pi pi-send', feature: 'sdi' },
     {
+      label: 'Fatture ricevute',
+      route: '/sdi/fatture-ricevute',
+      icon: 'pi pi-inbox',
+      feature: 'sdi',
+    },
+    {
       label: 'Pacchetti di conservazione',
       route: '/conservazione/pacchetti',
       icon: 'pi pi-box',
