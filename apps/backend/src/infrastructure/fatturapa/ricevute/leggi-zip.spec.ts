@@ -84,9 +84,29 @@ describe('leggiZip', () => {
 
   it('tiene il tetto alle voci anche se sono tutte ignorate', async () => {
     const archivio = await zip(
-      Array.from({ length: 2001 }, (_, i): [string, string] => [`${i}.txt`, 'x'])
+      Array.from({ length: 3001 }, (_, i): [string, string] => [`${i}.txt`, 'x'])
     )
-    expect((await leggiZip(archivio)).ok).toBe(false)
+    expect(await leggiZip(archivio)).toEqual({
+      ok: false,
+      motivo: 'zip con troppi elementi (più di 3000 fra file e cartelle)',
+    })
+  })
+
+  it('accetta lo scarico massivo di 500 fatture coi metadati, ricompresso su macOS', async () => {
+    const archivio = await zip(
+      Array.from({ length: LIMITI_ZIP.file }, (_, i) => [
+        `scarico/${i}.xml`,
+        `scarico/${i}.xml_metaDato.xml`,
+      ])
+        .flat()
+        .flatMap((nome): [string, string][] => [
+          [nome, '<a/>'],
+          [`__MACOSX/${nome.replace('/', '/._')}`, 'metadati'],
+        ])
+    )
+    expect(await voci(archivio)).toHaveLength(LIMITI_ZIP.file)
+    // Un `__MACOSX` per ogni file e i metadati dell'Agenzia delle Entrate.
+    expect(await ignorati(archivio)).toBe(3 * LIMITI_ZIP.file)
   })
 
   it('salta uno zip dentro lo zip', async () => {
@@ -123,10 +143,10 @@ describe('leggiZip', () => {
 
   it('rifiuta un numero illimitato di cartelle vuote', async () => {
     const archivio = new JSZip()
-    for (let i = 0; i < 2001; i++) archivio.folder(`c${i}`)
+    for (let i = 0; i < 3001; i++) archivio.folder(`c${i}`)
     expect(await leggiZip(await archivio.generateAsync({ type: 'nodebuffer' }))).toEqual({
       ok: false,
-      motivo: 'zip con più di 500 file',
+      motivo: 'zip con troppi elementi (più di 3000 fra file e cartelle)',
     })
   })
 

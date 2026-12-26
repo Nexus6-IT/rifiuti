@@ -18,11 +18,13 @@ export const LIMITI_ZIP = {
  * JSZip le carichi: in 50 MB ce ne stanno centinaia di migliaia. Largo rispetto a `file` perché lo
  * scarico massivo dell'Agenzia delle Entrate ha un file di metadati per fattura e uno zip fatto su
  * macOS ha cartelle e un `__MACOSX/._x` per ogni file: sono voci ignorate, che non contano in `file`.
+ * 500 fatture coi metadati ricompresse su macOS sono circa 2.000 voci, cartelle comprese in più.
  */
-const VOCI_MASSIME = 2000
+const VOCI_MASSIME = 3000
 const FINE_DIRECTORY = Buffer.from('PK\x05\x06', 'latin1')
 const VOCE_CENTRALE = 0x02014b50
 const TROPPI_FILE = `zip con più di ${LIMITI_ZIP.file} file`
+const TROPPE_VOCI = `zip con troppi elementi (più di ${VOCI_MASSIME} fra file e cartelle)`
 const NON_LEGGIBILE = 'zip non leggibile'
 
 /** `contenuto` null = voce saltata con `motivo`. */
@@ -76,9 +78,12 @@ function segmenti(voce: JSZip.JSZipObject): string[] {
   return originale.split(/[/\\]/).filter(s => s !== '' && s !== '.' && s !== '..')
 }
 
+/** File di metadati che l'Agenzia delle Entrate mette accanto a ogni fattura scaricata. */
+export const eFileMetadati = (nome: string): boolean => /_metadato\.xml$/i.test(nome)
+
 /** Non è una fattura: metadati di macOS o dell'Agenzia delle Entrate, o un'altra estensione. */
 function daIgnorare(cartelle: string[], nome: string): boolean {
-  if (cartelle[0] === '__MACOSX' || /_metadato\.xml$/i.test(nome)) return true
+  if (cartelle[0] === '__MACOSX' || eFileMetadati(nome)) return true
   return !/\.(xml|p7m|zip)$/i.test(nome)
 }
 
@@ -128,7 +133,7 @@ export async function leggiZip(contenuto: Buffer): Promise<EsitoZip> {
   if (contenuto.length > LIMITI_ZIP.dimensione) return { ok: false, motivo: 'zip oltre 50 MB' }
   const dichiarate = contaVoci(contenuto)
   if (dichiarate === null) return { ok: false, motivo: NON_LEGGIBILE }
-  if (dichiarate > VOCI_MASSIME) return { ok: false, motivo: TROPPI_FILE }
+  if (dichiarate > VOCI_MASSIME) return { ok: false, motivo: TROPPE_VOCI }
   let caricate: JSZip.JSZipObject[]
   try {
     caricate = Object.values((await JSZip.loadAsync(contenuto)).files)

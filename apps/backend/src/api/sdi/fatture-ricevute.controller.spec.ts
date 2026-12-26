@@ -256,6 +256,15 @@ describe('FattureRicevuteController', () => {
         )
       })
 
+      it.each(['a.xml_metaDato.xml', 'IT01_b.xml.p7m_METADATO.XML'])(
+        'file di metadati da solo (%s): ignorato come nello zip',
+        async nome => {
+          const r = await carica(nome).expect(200)
+          expect(r.body).toEqual({ esiti: [], ignorati: 1 })
+          expect(archivia).not.toHaveBeenCalled()
+        }
+      )
+
       it('.pdf → esito RIFIUTATO con il motivo', async () => {
         const r = await carica('a.pdf').expect(200)
         expect(r.body.esiti).toEqual([

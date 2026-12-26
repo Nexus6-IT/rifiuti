@@ -59,7 +59,7 @@ export interface EsitoArchiviazioneFile {
 
 export interface EsitoCaricamento {
   esiti: EsitoArchiviazioneFile[]
-  /** File di uno zip che non sono fatture: contati, senza un esito proprio. */
+  /** File che non sono fatture (in uno zip, o i metadati da soli): senza un esito proprio. */
   ignorati: number
 }
 

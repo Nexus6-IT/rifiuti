@@ -23,7 +23,11 @@ import type {
 } from '../../application/sdi/ricevute/archivia-fatture-ricevute.service'
 import { eZip, nomePulito } from '../../infrastructure/fatturapa/ricevute/apri-file-fattura'
 import { DIMENSIONE_MASSIMA_XML } from '../../infrastructure/fatturapa/ricevute/leggi-fattura-pa'
-import { LIMITI_ZIP, leggiZip } from '../../infrastructure/fatturapa/ricevute/leggi-zip'
+import {
+  LIMITI_ZIP,
+  eFileMetadati,
+  leggiZip,
+} from '../../infrastructure/fatturapa/ricevute/leggi-zip'
 
 const MESSAGGIO_ZIP_TROPPO_GRANDE = 'Lo zip supera 50 MB'
 const MESSAGGIO_FILE_TROPPO_GRANDE = 'Il file supera 5 MB'
@@ -180,7 +184,7 @@ const rifiutato = (nomeFile: string, motivo: string): EsitoArchiviazioneFile => 
   fatture: [],
 })
 
-/** `ignorati`: file di uno zip che non sono fatture, contati e senza un esito proprio. */
+/** `ignorati`: file che non sono fatture (in uno zip, o i metadati da soli), senza un esito proprio. */
 export interface EsitoCaricamentoFatture {
   esiti: EsitoArchiviazioneFile[]
   ignorati: number
@@ -193,6 +197,8 @@ export async function caricaFile(
   file: { nomeFile: string; contenuto: Buffer },
   origine: OrigineArchiviazione
 ): Promise<EsitoCaricamentoFatture> {
+  // Chi sceglie tutto il contenuto della cartella estratta manda anche i metadati, uno alla volta.
+  if (eFileMetadati(file.nomeFile)) return { esiti: [], ignorati: 1 }
   if (!/\.zip$/i.test(file.nomeFile)) {
     if (file.contenuto.length > DIMENSIONE_MASSIMA_XML) {
       throw new PayloadTooLargeException(MESSAGGIO_FILE_TROPPO_GRANDE)

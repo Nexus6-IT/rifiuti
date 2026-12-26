@@ -153,6 +153,17 @@ describe('CaricamentoFattureDialogComponent', () => {
     expect(q('fr-ignorati-0')).toBeNull()
   })
 
+  it('file di metadati scelto da solo: ignorato, in tono neutro', () => {
+    servizio.carica.and.returnValue(of({ esiti: [], ignorati: 1 }))
+    scegli(xml('a.xml_metaDato.xml'))
+    const riga = q('fr-ignorati-0')!
+    expect(riga.textContent!.trim()).toBe('File ignorato: non è una fattura.')
+    expect(riga.classList).not.toContain('field-error')
+    const testo = q('fr-esito-0')!.textContent!
+    expect(testo).not.toContain('Rifiutata')
+    expect(testo).not.toContain('zip')
+  })
+
   it('senza file ignorati non compare il conteggio', () => {
     servizio.carica.and.returnValue(of({ esiti: [esitoFile()], ignorati: 0 }))
     scegli(xml('a.xml'))

@@ -46,7 +46,7 @@ interface Voce {
   file: File
   stato: 'ATTESA' | 'INVIO' | 'FATTO' | 'ERRORE' | 'NON_INVIATA'
   esiti: EsitoArchiviazioneFile[]
-  /** File dello zip che non sono fatture. */
+  /** File che non sono fatture (nello zip, o il file stesso). */
   ignorati: number
   errore: string | null
   /** Perché si sta aspettando (429). */
@@ -95,9 +95,10 @@ function attesaDa(err: unknown, predefinita: number): number {
   return secondi.length ? Math.max(...secondi) * 1000 : predefinita
 }
 
+const eZip = (file: File): boolean => /\.zip$/i.test(file.name)
+
 function troppoGrande(file: File): string | null {
-  const zip = /\.zip$/i.test(file.name)
-  const limite = zip ? DIMENSIONE_MASSIMA_ZIP : DIMENSIONE_MASSIMA_FILE
+  const limite = eZip(file) ? DIMENSIONE_MASSIMA_ZIP : DIMENSIONE_MASSIMA_FILE
   return file.size > limite ? `il file supera ${limite / MB} MB` : null
 }
 
@@ -149,9 +150,17 @@ function troppoGrande(file: File): string | null {
           <ng-container *ngIf="v.stato === 'FATTO'">
             <ng-container *ngIf="v.esiti.length === 0">
               <span *ngIf="v.ignorati === 0">Nessuna fattura trovata nel file.</span>
-              <span *ngIf="v.ignorati > 0">
-                Lo zip contiene solo file ignorati ({{ v.ignorati }}): nessuna fattura da caricare.
-              </span>
+              <ng-container *ngIf="v.ignorati > 0">
+                <span *ngIf="eZip(v.file); else singolo">
+                  Lo zip contiene solo file ignorati ({{ v.ignorati }}): nessuna fattura da
+                  caricare.
+                </span>
+                <ng-template #singolo>
+                  <span class="text-secondary" [attr.data-testid]="'fr-ignorati-' + i">
+                    File ignorato: non è una fattura.
+                  </span>
+                </ng-template>
+              </ng-container>
             </ng-container>
             <span *ngFor="let e of v.esiti" [class.field-error]="e.esito === 'RIFIUTATO'">
               <ng-container *ngIf="v.esiti.length > 1 || e.nomeFile !== v.file.name">
@@ -216,6 +225,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   readonly inCorso = signal(false)
   readonly interrotto = signal(false)
   readonly testo = testoEsito
+  readonly eZip = eZip
   private readonly stop$ = new Subject<void>()
   private coda?: Subscription
 
