@@ -53,6 +53,7 @@ describe('FattureRicevuteController', () => {
     let app: INestApplication
     let ruolo: string
     let ruoloNellAzienda: string
+    let ruoloDaHeader: string | undefined
     let moduli: jest.Mock
     let lettura: Record<string, jest.Mock>
     let archivia: jest.Mock
@@ -61,6 +62,7 @@ describe('FattureRicevuteController', () => {
     beforeEach(async () => {
       ruolo = 'OPERATOR'
       ruoloNellAzienda = 'OPERATOR'
+      ruoloDaHeader = undefined
       moduli = jest.fn().mockResolvedValue(['sdi'])
       lettura = {
         elenco: jest.fn().mockResolvedValue({ elementi: [], totale: 0 }),
@@ -92,7 +94,7 @@ describe('FattureRicevuteController', () => {
           {
             provide: RuoloEffettivoService,
             useValue: {
-              accesso: jest.fn(async () => ruolo),
+              accesso: jest.fn(async () => ruoloDaHeader ?? ruolo),
               ruoloEffettivo: jest.fn(async () => ruoloNellAzienda),
             },
           },
@@ -167,6 +169,13 @@ describe('FattureRicevuteController', () => {
         expect(lettura.dettaglio).not.toHaveBeenCalled()
       })
 
+      it('scartate: ADMIN nel token ma OPERATOR nell’azienda selezionata → 403', async () => {
+        ruolo = 'ADMIN'
+        ruoloDaHeader = 'OPERATOR'
+        await http().get('/fatture-ricevute/scartate').set('X-Tenant-ID', TENANT).expect(403)
+        expect(lettura.scartate).not.toHaveBeenCalled()
+      })
+
       it.each(['', '/html', '/file', '/allegati/0'])(
         'id che non è un UUID → 404 generico (%s)',
         async coda => {
@@ -188,6 +197,7 @@ describe('FattureRicevuteController', () => {
           "default-src 'none'; style-src 'unsafe-inline'"
         )
         expect(r.headers['x-content-type-options']).toBe('nosniff')
+        expect(r.headers['cache-control']).toBe('private, no-store')
         expect(r.text).toContain('città')
       })
 
@@ -198,12 +208,14 @@ describe('FattureRicevuteController', () => {
         expect(r.headers['content-disposition']).toBe(
           `attachment; filename="fattura _1_.xml"; filename*=UTF-8''fattura%20%221%22.xml`
         )
+        expect(r.headers['cache-control']).toBe('private, no-store')
         expect(lettura.originale).toHaveBeenCalledWith(TENANT, ID)
       })
 
       it('scarico di un allegato: nome ostile ripulito', async () => {
         const r = await http().get(`/fatture-ricevute/${ID}/allegati/3`).expect(200)
         expect(lettura.allegato).toHaveBeenCalledWith(TENANT, ID, 3)
+        expect(r.headers['cache-control']).toBe('private, no-store')
         expect(r.headers['content-type']).toBe('application/octet-stream')
         expect(r.headers['content-disposition']).toBe(
           `attachment; filename="citt__x_.pdf"; filename*=UTF-8''citt%C3%A0%22x%22.pdf`
@@ -407,6 +419,45 @@ describe('FattureRicevuteController', () => {
         await pausa(50)
         archivia.mockResolvedValueOnce(archiviato('c.xml'))
         await carica('c.xml').expect(200)
+      })
+
+      /** Aspetta che la condizione si avveri, al massimo un secondo. */
+      async function finche(condizione: () => boolean) {
+        for (let i = 0; i < 100 && !condizione(); i++) await pausa(10)
+        expect(condizione()).toBe(true)
+      }
+
+      it('coda piena → subito 503 CARICAMENTO_OCCUPATO', async () => {
+        semaforo.codaMassima = 0
+        const { inCorso, sblocca } = archiviazioneSospesa()
+        const primo = carica('a.xml').then(r => r)
+        await inCorso
+
+        const inizio = Date.now()
+        const r = await carica('b.xml').expect(503)
+        expect(Date.now() - inizio).toBeLessThan(semaforo.attesaMassimaMs / 2)
+        expect(r.body.error).toBe('CARICAMENTO_OCCUPATO')
+        expect(r.headers['retry-after']).toBe('5')
+
+        sblocca()
+        await primo
+      })
+
+      it.each([
+        ['corpo completo', `${INIZIO}\r\n--x--\r\n`, undefined],
+        ['corpo a metà', INIZIO, 10 * MB],
+      ])('chi si disconnette esce subito dalla coda (%s)', async (_nome, corpo, lunghezza) => {
+        const { inCorso, sblocca } = archiviazioneSospesa()
+        const primo = carica('a.xml').then(r => r)
+        await inCorso
+        const inAttesa = invioManuale(corpo, lunghezza)
+        await finche(() => semaforo.inAttesa === 1)
+        inAttesa.destroy()
+        await finche(() => semaforo.inAttesa === 0)
+
+        sblocca()
+        await primo
+        expect(archivia).toHaveBeenCalledTimes(1)
       })
 
       it('chi chiude mentre aspetta il posto non lo trattiene', async () => {

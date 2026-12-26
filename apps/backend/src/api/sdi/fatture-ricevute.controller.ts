@@ -50,12 +50,16 @@ const ID = new ParseUUIDPipe({
     }),
 })
 
+/** Dati fiscali: niente copie nelle cache del browser o dei proxy. */
+const SENZA_CACHE = 'private, no-store'
+
 /** Il nome arriva da fonti non fidate: l'intestazione la compone sempre `contentDisposition`. */
 function scarico(res: Response, file: FileDaScaricare): StreamableFile {
   res.setHeader('Content-Type', 'application/octet-stream')
   res.setHeader('Content-Disposition', contentDisposition('attachment', file.nomeFile))
   res.setHeader('Content-Length', String(file.contenuto.length))
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Cache-Control', SENZA_CACHE)
   return new StreamableFile(file.contenuto)
 }
 
@@ -126,6 +130,7 @@ export class FattureRicevuteController {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
     res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', SENZA_CACHE)
     return html
   }
 

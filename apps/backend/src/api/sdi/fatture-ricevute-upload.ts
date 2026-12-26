@@ -30,28 +30,43 @@ const MESSAGGIO_FILE_TROPPO_GRANDE = 'Il file supera 5 MB'
 const MESSAGGIO_RICHIESTA = 'Richiesta non valida: serve il file "file".'
 const SECONDI_PRIMA_DI_RITENTARE = 5
 
-/** Un posto solo, con attesa breve: in ordine di arrivo. */
+/** Un posto solo, con attesa breve e coda limitata: in ordine di arrivo. */
 @Injectable()
 export class SemaforoCaricamentoFatture {
   attesaMassimaMs = 10_000
+  codaMassima = 20
   private occupato = false
   private readonly coda: (() => void)[] = []
 
-  /** La funzione che libera il posto, oppure `null` se l'attesa è scaduta. */
-  acquisisci(): Promise<(() => void) | null> {
+  /** Quanti aspettano il posto. */
+  get inAttesa(): number {
+    return this.coda.length
+  }
+
+  /**
+   * La funzione che libera il posto, oppure `null` se la coda è piena, l'attesa è scaduta o chi
+   * aspettava ha abbandonato (`abbandono`).
+   */
+  acquisisci(abbandono?: AbortSignal): Promise<(() => void) | null> {
+    if (abbandono?.aborted) return Promise.resolve(null)
     if (!this.occupato) {
       this.occupato = true
       return Promise.resolve(this.liberatore())
     }
+    if (this.coda.length >= this.codaMassima) return Promise.resolve(null)
     return new Promise(resolve => {
-      const turno = (): void => {
+      const concludi = (esito: (() => void) | null): void => {
         clearTimeout(scadenza)
-        resolve(this.liberatore())
+        abbandono?.removeEventListener('abort', rinuncia)
+        resolve(esito)
       }
-      const scadenza = setTimeout(() => {
+      const turno = (): void => concludi(this.liberatore())
+      const rinuncia = (): void => {
         this.coda.splice(this.coda.indexOf(turno), 1)
-        resolve(null)
-      }, this.attesaMassimaMs)
+        concludi(null)
+      }
+      const scadenza = setTimeout(rinuncia, this.attesaMassimaMs)
+      abbandono?.addEventListener('abort', rinuncia, { once: true })
       this.coda.push(turno)
     })
   }
@@ -87,7 +102,7 @@ export class CaricamentoFattureInterceptor implements NestInterceptor {
     const req = http.getRequest<Request>()
     const res = http.getResponse<Response>()
 
-    const libera = await this.semaforo.acquisisci()
+    const libera = await this.prendiPosto(res)
     if (!libera) {
       res.setHeader('Retry-After', String(SECONDI_PRIMA_DI_RITENTARE))
       throw new ServiceUnavailableException({
@@ -103,6 +118,24 @@ export class CaricamentoFattureInterceptor implements NestInterceptor {
       return gestore.pipe(finalize(libera))
     } finally {
       if (!passato) libera()
+    }
+  }
+
+  /**
+   * Il posto del caricamento; chi chiude mentre aspetta esce subito dalla coda. Con un corpo grande
+   * non ancora letto il socket è in pausa e la chiusura non si vede: lì vale `attesaMassimaMs`.
+   */
+  private async prendiPosto(res: Response): Promise<(() => void) | null> {
+    if (res.destroyed) throw interrotto()
+    const abbandono = new AbortController()
+    const chiusa = (): void => abbandono.abort()
+    res.once('close', chiusa)
+    try {
+      const libera = await this.semaforo.acquisisci(abbandono.signal)
+      if (!libera && abbandono.signal.aborted) throw interrotto()
+      return libera
+    } finally {
+      res.removeListener('close', chiusa)
     }
   }
 

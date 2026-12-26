@@ -30,6 +30,12 @@ import { TenantSenzaCertificatoRentriError } from '../../infrastructure/rentri/r
 import { CODICE_CERTIFICATO_MANCANTE } from '../../infrastructure/rentri/rentri-certificato.costanti'
 
 /**
+ * Codici di 5xx previsti, che il client ritenta da solo: restano nel log come `warn` e non
+ * arrivano a Bugsink.
+ */
+const CODICI_ATTESI: ReadonlySet<string> = new Set(['CARICAMENTO_OCCUPATO'])
+
+/**
  * Global HTTP Exception Filter
  *
  * Catches all exceptions and formats them into consistent error responses.
@@ -214,24 +220,31 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const percorsoSenzaQuery = mascheraDatiPersonali(request.url.split('?')[0])
 
     // Log the error
-    this.logger.error(
-      `HTTP ${request.method} ${percorsoSenzaQuery} - ${statusCode} ${errorCode}`,
-      exception instanceof Error ? this.erroreSenzaDatiPersonali(exception) : undefined,
-      {
-        correlationId,
-        tenantId,
-        userId,
-        statusCode,
-        errorCode,
-        path: percorsoSenzaQuery,
-        method: request.method,
-      }
-    )
+    const riga = `HTTP ${request.method} ${percorsoSenzaQuery} - ${statusCode} ${errorCode}`
+    const contesto = {
+      correlationId,
+      tenantId,
+      userId,
+      statusCode,
+      errorCode,
+      path: percorsoSenzaQuery,
+      method: request.method,
+    }
+    const atteso = CODICI_ATTESI.has(errorCode)
+    if (atteso) {
+      this.logger.warn(riga, contesto)
+    } else {
+      this.logger.error(
+        riga,
+        exception instanceof Error ? this.erroreSenzaDatiPersonali(exception) : undefined,
+        contesto
+      )
+    }
 
     // Segnalazione a Bugsink dei soli 5xx. Senza SENTRY_DSN l'SDK non è inizializzato e la
     // chiamata non fa nulla. I 503 delle rotte di health restano fuori (Decisione 4): sono
     // il segnale normale di un controllo che fallisce, non un errore imprevisto.
-    if (statusCode >= 500 && !/\/health(\/|$)/.test(percorsoSenzaQuery)) {
+    if (statusCode >= 500 && !atteso && !/\/health(\/|$)/.test(percorsoSenzaQuery)) {
       try {
         Sentry.captureException(exception, {
           tags: { correlationId, statusCode: String(statusCode) },
