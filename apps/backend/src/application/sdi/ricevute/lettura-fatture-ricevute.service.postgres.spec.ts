@@ -1,0 +1,245 @@
+/**
+ * Lettura delle fatture ricevute (4.5p) contro un Postgres reale, COME `wasteflow_app`: filtri,
+ * ricerca senza jolly, ordine, paginazione, scarichi, scartate e isolamento fra aziende.
+ */
+import { PrismaClient } from '@prisma/client'
+import { urlComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
+import { eDatabaseDiTestLocale } from '../../../test-support/database-di-test'
+
+const urlProprietario =
+  process.env.DATABASE_URL ??
+  'postgresql://wasteflow:wasteflow_ci@127.0.0.1:55438/wasteflow_ci?schema=public'
+process.env.DATABASE_URL =
+  urlComeRuolo(
+    'wasteflow_app',
+    process.env.DB_APP_PASSWORD ?? 'wasteflow_app_dev',
+    urlProprietario
+  ) + '&connection_limit=10'
+
+import { randomUUID } from 'node:crypto'
+import {
+  PrismaService,
+  creaPrismaServiceApplicativo,
+} from '../../../infrastructure/persistence/prisma.service'
+import {
+  xmlFatturaRicevutaFake,
+  type DatiFatturaRicevutaFake,
+} from '../../../infrastructure/sdi/fake/fattura-ricevuta-fake'
+import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
+import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import { ArchiviaFattureRicevuteService } from './archivia-fatture-ricevute.service'
+import { LetturaFattureRicevuteService } from './lettura-fatture-ricevute.service'
+
+describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', () => {
+  const owner = new PrismaClient({ datasourceUrl: urlProprietario })
+  const tenantCreati: string[] = []
+  const utenteId = randomUUID()
+  let app: PrismaService
+  let archivio: ArchiviaFattureRicevuteService
+  let lettura: LetturaFattureRicevuteService
+  let a: string
+  let altra: string
+  let conAllegato: string
+  let xmlConAllegato: Buffer
+
+  const pagina = { pagina: 1, perPagina: 25 }
+  const numeri = async (filtri: object, tenantId = a) =>
+    (await lettura.elenco(tenantId, { ...pagina, ...filtri })).elementi.map(e => e.numero)
+
+  async function azienda() {
+    const partitaIva = partitaIvaUnica()
+    const t = await owner.tenant.create({
+      data: { partitaIva, ragioneSociale: 'Passive SRL', country: 'IT' },
+    })
+    tenantCreati.push(t.id)
+    return { id: t.id, partitaIva }
+  }
+
+  async function carica(
+    tenantId: string,
+    d: DatiFatturaRicevutaFake,
+    opzioni: { allegato?: string; provider?: boolean } = {}
+  ) {
+    let xml = xmlFatturaRicevutaFake(d).toString('utf8')
+    if (opzioni.allegato) {
+      xml = xml.replace(
+        '</FatturaElettronicaBody>',
+        `<Allegati><NomeAttachment>${opzioni.allegato}</NomeAttachment>` +
+          `<Attachment>${Buffer.from('contenuto allegato').toString('base64')}</Attachment>` +
+          '</Allegati></FatturaElettronicaBody>'
+      )
+    }
+    const contenuto = Buffer.from(xml, 'utf8')
+    const esito = await archivio.archivia(
+      tenantId,
+      { nomeFile: `${randomUUID()}.xml`, contenuto },
+      opzioni.provider
+        ? { tipo: 'PROVIDER', provider: 'fake', idProvider: randomUUID() }
+        : { tipo: 'CARICAMENTO', utenteId }
+    )
+    expect(esito.esito).toBe('ARCHIVIATO')
+    return { id: esito.fatture[0].id, contenuto }
+  }
+
+  beforeAll(async () => {
+    expect(eDatabaseDiTestLocale(urlProprietario)).toBe(true)
+    app = creaPrismaServiceApplicativo()
+    archivio = new ArchiviaFattureRicevuteService(app)
+    lettura = new LetturaFattureRicevuteService(app)
+    const prima = await azienda()
+    const seconda = await azienda()
+    a = prima.id
+    altra = seconda.id
+    const d = (numero: string, data: string, tipo = 'TD01', cedente = '01234567890') => ({
+      cessionario: prima.partitaIva,
+      cedente,
+      tipo,
+      numero,
+      data,
+    })
+    await carica(a, d('1000', '2026-01-10'))
+    await carica(a, d('100%', '2026-02-10', 'TD16'), { provider: true })
+    await carica(a, d('A_1', '2026-03-10', 'TD04', '09999999999'))
+    const ultima = await carica(a, d('AB1', '2026-04-10'), { allegato: 'nota "uno".pdf' })
+    conAllegato = ultima.id
+    xmlConAllegato = ultima.contenuto
+    await carica(altra, { ...d('ALTRUI', '2026-05-10'), cessionario: seconda.partitaIva })
+  })
+  afterAll(async () => {
+    await cancellaAziendeDiProva(owner, tenantCreati)
+    await owner.$disconnect()
+    await app?.$disconnect()
+  })
+
+  it('elenco: solo le fatture dell’azienda, per data decrescente, con tutti i campi', async () => {
+    const r = await lettura.elenco(a, pagina)
+
+    expect(r.totale).toBe(4)
+    expect(r.elementi.map(e => e.numero)).toEqual(['AB1', 'A_1', '100%', '1000'])
+    expect(r.elementi[0]).toEqual({
+      id: conAllegato,
+      cedente: 'Fornitore di prova 01234567890',
+      cedenteId: 'IT01234567890',
+      tipoDocumento: 'TD01',
+      numero: 'AB1',
+      data: '2026-04-10',
+      totale: '122.00',
+      divisa: 'EUR',
+      daProvider: false,
+      daCaricamento: true,
+      firmato: false,
+      nAllegati: 1,
+      arrivataIl: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+    })
+  })
+
+  it('filtro per tipo, origine e intervallo di date', async () => {
+    expect(await numeri({ tipo: 'TD16' })).toEqual(['100%'])
+    expect(await numeri({ origine: 'PROVIDER' })).toEqual(['100%'])
+    expect(await numeri({ origine: 'CARICAMENTO' })).toEqual(['AB1', 'A_1', '1000'])
+    expect(await numeri({ dal: '2026-02-10', al: '2026-03-10' })).toEqual(['A_1', '100%'])
+  })
+
+  it('ricerca: denominazione, numero e identificativo, senza jolly', async () => {
+    expect(await numeri({ q: '100%' })).toEqual(['100%'])
+    expect(await numeri({ q: 'a_1' })).toEqual(['A_1'])
+    expect(await numeri({ q: '%' })).toEqual(['100%'])
+    expect(await numeri({ q: '\\' })).toEqual([])
+    expect(await numeri({ q: 'PROVA 0999' })).toEqual(['A_1'])
+    expect(await numeri({ q: 'it0999' })).toEqual(['A_1'])
+    expect(await numeri({ q: 'ALTRUI' })).toEqual([])
+    expect(await numeri({ q: 'a\u0000b1' })).toEqual(['AB1'])
+  })
+
+  it('paginazione: il totale conta tutto il filtro', async () => {
+    const r = await lettura.elenco(a, { pagina: 2, perPagina: 3 })
+    expect(r.totale).toBe(4)
+    expect(r.elementi.map(e => e.numero)).toEqual(['1000'])
+    expect((await lettura.elenco(a, { pagina: 9, perPagina: 3 })).elementi).toEqual([])
+  })
+
+  it('dettaglio, html, originale e allegato', async () => {
+    const d = await lettura.dettaglio(a, conAllegato)
+    expect(d).toMatchObject({
+      numero: 'AB1',
+      caricataDa: utenteId,
+      allegati: [{ indice: 0, nome: 'nota "uno".pdf', dimensione: 18 }],
+    })
+    expect(d.nomeFile).toMatch(/\.xml$/)
+    expect(d).not.toHaveProperty('dati')
+
+    expect(await lettura.html(a, conAllegato)).toContain('Fornitore di prova 01234567890')
+
+    const originale = await lettura.originale(a, conAllegato)
+    expect(originale.contenuto.equals(xmlConAllegato)).toBe(true)
+    expect(originale.nomeFile).toBe(d.nomeFile)
+
+    const allegato = await lettura.allegato(a, conAllegato, 0)
+    expect(allegato.nomeFile).toBe('nota "uno".pdf')
+    expect(allegato.contenuto.toString()).toBe('contenuto allegato')
+
+    await expect(lettura.allegato(a, conAllegato, 1)).rejects.toMatchObject({
+      response: { error: 'ALLEGATO_NON_TROVATO' },
+      status: 404,
+    })
+  })
+
+  it('id di un’altra azienda (o inesistente): 404 ovunque', async () => {
+    const nonTrovata = { status: 404, response: { error: 'FATTURA_RICEVUTA_NON_TROVATA' } }
+    for (const [tenantId, id] of [
+      [altra, conAllegato],
+      [a, randomUUID()],
+    ]) {
+      await expect(lettura.dettaglio(tenantId, id)).rejects.toMatchObject(nonTrovata)
+      await expect(lettura.html(tenantId, id)).rejects.toMatchObject(nonTrovata)
+      await expect(lettura.originale(tenantId, id)).rejects.toMatchObject(nonTrovata)
+      await expect(lettura.allegato(tenantId, id, 0)).rejects.toMatchObject(nonTrovata)
+    }
+  })
+
+  it('scartate: solo gli eventi scartati dell’azienda, dal più recente, senza il prefisso', async () => {
+    const evento = (tenantId: string, esito: string | null, corpo: object, ricevutoIl: string) =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId,
+          provider: 'fake',
+          idEventoProvider: randomUUID(),
+          corpo,
+          esitoElaborazione: esito,
+          ricevutoIl: new Date(ricevutoIl),
+        },
+      })
+    const corpo = { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: 'x', nomeFile: 'b.xml' }
+    const vecchio = await evento(a, 'SCARTATA:CESSIONARIO_DIVERSO', corpo, '2026-05-01T10:00:00Z')
+    const nuovo = await evento(
+      a,
+      'SCARTATA:PROVIDER_NON_DISPONIBILE',
+      { tipoEvento: 'FATTURA_RICEVUTA' },
+      '2026-05-02T10:00:00Z'
+    )
+    await evento(a, 'ARCHIVIATA', corpo, '2026-05-03T10:00:00Z')
+    await evento(a, null, corpo, '2026-05-03T10:00:00Z')
+    await evento(altra, 'SCARTATA:FILE_NON_VALIDO', corpo, '2026-05-03T10:00:00Z')
+
+    expect(await lettura.scartate(a, pagina)).toEqual({
+      totale: 2,
+      elementi: [
+        {
+          id: nuovo.id,
+          ricevutoIl: '2026-05-02T10:00:00.000Z',
+          provider: 'fake',
+          nomeFile: null,
+          motivo: 'PROVIDER_NON_DISPONIBILE',
+        },
+        {
+          id: vecchio.id,
+          ricevutoIl: '2026-05-01T10:00:00.000Z',
+          provider: 'fake',
+          nomeFile: 'b.xml',
+          motivo: 'CESSIONARIO_DIVERSO',
+        },
+      ],
+    })
+    expect((await lettura.scartate(a, { pagina: 2, perPagina: 1 })).elementi[0].id).toBe(vecchio.id)
+  })
+})

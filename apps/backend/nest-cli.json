@@ -7,6 +7,7 @@
     "assets": [
       { "include": "infrastructure/email/templates/**/*.hbs", "watchAssets": true },
       { "include": "infrastructure/fatturapa/xsd/*.xsd" },
+      { "include": "application/sdi/ricevute/*.hbs", "watchAssets": true },
       { "include": "infrastructure/rentri/xsd/*.xsd" }
     ]
   }

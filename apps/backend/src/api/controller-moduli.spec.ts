@@ -213,6 +213,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['sdi'],
     motivo: 'Stato SDI di un documento e download delle ricevute (4.5c)',
   },
+  'api/sdi/fatture-ricevute.controller.ts': {
+    chiavi: ['sdi'],
+    motivo: 'Fatture ricevute: consultazione e caricamento (4.5p)',
+  },
   'api/legami-movimento/legami-movimento.controller.ts': CONTRATTI(
     'Legami movimento-cliente-prezzo'
   ),
