@@ -1,4 +1,9 @@
-import { corpoDaNotifica, notificaDaCorpo } from './evento-sdi'
+import {
+  corpoDaFatturaRicevuta,
+  corpoDaNotifica,
+  fatturaRicevutaDaCorpo,
+  notificaDaCorpo,
+} from './evento-sdi'
 
 describe('corpo dell’evento SDI', () => {
   it('round-trip di una notifica con file e data', () => {
@@ -53,5 +58,35 @@ describe('corpo dell’evento SDI', () => {
       file: null,
     })
     expect(c.notifica.dataRicezioneSdi).toBeNull()
+  })
+})
+
+describe('corpo dell’evento «fattura ricevuta»', () => {
+  const f = { idProvider: 'fake-ric:a:b:TD01:1:2026-11-18', nomeFile: 'IT01234567890_1.xml' }
+
+  it('round-trip', () => {
+    const c: unknown = JSON.parse(JSON.stringify(corpoDaFatturaRicevuta(f)))
+    expect(c).toEqual({
+      tipoEvento: 'FATTURA_RICEVUTA',
+      idFatturaProvider: f.idProvider,
+      nomeFile: f.nomeFile,
+    })
+    expect(fatturaRicevutaDaCorpo(c)).toEqual(f)
+  })
+
+  it.each([
+    null,
+    'x',
+    {},
+    { tipoEvento: 'FATTURA_RICEVUTA' },
+    { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: '', nomeFile: 'a' },
+    { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: 'a', nomeFile: 3 },
+    { tipoEvento: 'ALTRO', idFatturaProvider: 'a', nomeFile: 'b' },
+  ])('forma non valida %j -> null', corpo => {
+    expect(fatturaRicevutaDaCorpo(corpo)).toBeNull()
+  })
+
+  it('non e una notifica', () => {
+    expect(notificaDaCorpo(corpoDaFatturaRicevuta(f))).toBeNull()
   })
 })

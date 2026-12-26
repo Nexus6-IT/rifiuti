@@ -80,6 +80,12 @@ export class WebhookSdiService {
     const esito = adattatore.interpretaWebhook(intestazioni, corpoGrezzo, segreto, this.orologio())
     if (esito.tipo === 'NON_AUTENTICO') return { tipo: 'NON_AUTENTICO' }
     if (esito.tipo === 'IGNORATO') return { tipo: 'RICEVUTO' }
+    // La presa in carico delle fatture passive non c'e' ancora: si conferma la ricezione senza
+    // salvare l'evento (la riconciliazione le recupera).
+    if (esito.tipo === 'FATTURA_RICEVUTA') {
+      this.logger.warn(`Fattura ricevuta non ancora gestita (azienda ${tenant.tenantId})`)
+      return { tipo: 'RICEVUTO' }
+    }
 
     // Id vuoto: non idempotente, si rifiuta. Id troppo lungo: SHA-256 (il `slice` farebbe collidere due id diversi).
     if (esito.idEvento.trim().length === 0) return { tipo: 'NON_AUTENTICO' }

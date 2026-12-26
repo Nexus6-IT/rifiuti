@@ -5,7 +5,9 @@ import type {
   EsitoInvio,
   EsitoVerifica,
   EsitoWebhook,
+  FatturaRicevutaGrezza,
   FileDaInviare,
+  FileFatturaRicevutaProvider,
   InvioTrovato,
   NotificaSdiGrezza,
   ProviderSdi,
@@ -16,6 +18,7 @@ import {
   type EsitoCommittente,
   type TipoNotificaSdi,
 } from '../../../domain/fatturazione/sdi/codici'
+import { datiDaIdFake, xmlFatturaRicevutaFake } from './fattura-ricevuta-fake'
 
 /** Intestazione del webhook del fake: `t=<secondi unix>,v1=<hmac sha256 esadecimale>`. */
 export const INTESTAZIONE_FIRMA_FAKE = 'x-sdi-signature'
@@ -80,17 +83,32 @@ function scenarioDa(xml: Buffer): Scenario | null {
 const eTipoNotifica = (v: unknown): v is TipoNotificaSdi =>
   typeof v === 'string' && (TIPI_NOTIFICA_SDI as readonly string[]).includes(v)
 
+function fatturaRicevutaDa(v: unknown): FatturaRicevutaGrezza | null {
+  if (typeof v !== 'object' || v === null) return null
+  const { idProvider, nomeFile } = v as { idProvider?: unknown; nomeFile?: unknown }
+  if (typeof idProvider !== 'string' || typeof nomeFile !== 'string') return null
+  return idProvider && nomeFile ? { idProvider, nomeFile } : null
+}
+
 /**
  * Provider SDI in memoria e deterministico (CI, test unitari e Postgres). L'esito dipende
  * dall'ultima cifra della P.IVA del cessionario: 1 NS, 2 MC, 3 INCERTO (invio arrivato), 4 TRANSITORIO,
  * 5 RIFIUTATO, 6 INCERTO (invio perso), 7 RC + NE EC01, 8 RC + NE EC02, altre RC. Mai usato in
  * produzione: `RegistroProviderSdi` lo rifiuta.
+ *
+ * Fatture ricevute (id `fake-ric:<cessionario>:<cedente>:<tipo>:<numero>:<data>`):
+ * | id                         | `scaricaFatturaRicevuta`                     |
+ * |----------------------------|----------------------------------------------|
+ * | tipo `ERRORE`              | errore «provider non raggiungibile»          |
+ * | altro id ben formato       | XML FPR12 costruito dall'id (totale 122.00)  |
+ * | qualunque altra stringa    | errore «fattura ricevuta sconosciuta»        |
  */
 export class ProviderSdiFake implements ProviderSdi {
   readonly codice = 'fake' as const
   private readonly perChiave = new Map<string, InvioRegistrato>()
   private readonly perId = new Map<string, InvioRegistrato>()
   private contatore = 0
+  private readonly ricevute = new Map<string, FatturaRicevutaGrezza & { ricevutaIl: Date }>()
 
   constructor(private readonly adesso: () => Date = () => new Date()) {}
 
@@ -189,6 +207,33 @@ export class ProviderSdiFake implements ProviderSdi {
     }
   }
 
+  /** Solo per i test della riconciliazione: stato in memoria. */
+  registraRicevuta(f: FatturaRicevutaGrezza & { ricevutaIl: Date }): void {
+    this.ricevute.set(f.idProvider, f)
+  }
+
+  async fattureRicevute(
+    _ctx: ContestoProvider,
+    { dal, al }: { dal: Date; al: Date }
+  ): Promise<FatturaRicevutaGrezza[]> {
+    return [...this.ricevute.values()]
+      .filter(f => f.ricevutaIl >= dal && f.ricevutaIl < al)
+      .map(({ idProvider, nomeFile }) => ({ idProvider, nomeFile }))
+  }
+
+  async scaricaFatturaRicevuta(
+    _ctx: ContestoProvider,
+    idProvider: string
+  ): Promise<FileFatturaRicevutaProvider> {
+    const dati = datiDaIdFake(idProvider)
+    if (!dati) throw new Error('fattura ricevuta sconosciuta')
+    if (dati.tipo === 'ERRORE') throw new Error('provider non raggiungibile')
+    return {
+      nomeFile: this.ricevute.get(idProvider)?.nomeFile ?? `IT${dati.cedente}_00001.xml`,
+      contenuto: xmlFatturaRicevutaFake(dati),
+    }
+  }
+
   interpretaWebhook(
     intestazioni: Record<string, string>,
     corpoGrezzo: Buffer,
@@ -212,8 +257,10 @@ export class ProviderSdiFake implements ProviderSdi {
     } catch {
       return { tipo: 'NON_AUTENTICO', motivo: 'FORMATO' }
     }
+    if (typeof corpo !== 'object' || corpo === null) return { tipo: 'IGNORATO' }
     const c = corpo as {
       id?: unknown
+      fatturaRicevuta?: unknown
       idProvider?: unknown
       notifica?: {
         tipo?: unknown
@@ -222,6 +269,12 @@ export class ProviderSdiFake implements ProviderSdi {
         dataRicezioneSdi?: unknown
         idNotifica?: unknown
       }
+    }
+    if (c.fatturaRicevuta !== undefined) {
+      const fattura = fatturaRicevutaDa(c.fatturaRicevuta)
+      return typeof c.id === 'string' && fattura
+        ? { tipo: 'FATTURA_RICEVUTA', idEvento: c.id, fattura }
+        : { tipo: 'IGNORATO' }
     }
     if (typeof c.id !== 'string' || typeof c.idProvider !== 'string' || !c.notifica) {
       return { tipo: 'IGNORATO' }
