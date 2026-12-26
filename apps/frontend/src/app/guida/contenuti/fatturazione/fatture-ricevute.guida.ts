@@ -50,9 +50,13 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Oggi nessun provider reale è collegato: le fatture si caricano a mano.',
     'L’archivio è una copia di consultazione: non sostituisce la conservazione a norma.',
     'Ogni file XML o P7M può pesare al massimo 5 MB, lo zip 50 MB.',
     'La firma dei file firmati non viene verificata.',
+    'Si accettano solo fatture in formato FPR12: non quelle verso la PA né quelle semplificate.',
+    'Uno zip contiene al massimo 500 fatture, in cartelle a un solo livello.',
+    'Le fatture intestate ad altri vengono rifiutate, comprese quelle emesse dalla tua azienda.',
     'Durante il caricamento, **Interrompi** ferma i file non ancora inviati.',
   ],
   tour: [

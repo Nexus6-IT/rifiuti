@@ -23,7 +23,7 @@ export const PASSI_ONBOARDING_ETICHETTE: Record<string, string> = {
 /** Testo di aiuto mostrato sotto il passo, solo per i passi che ne hanno bisogno. */
 export const PASSI_ONBOARDING_AIUTI: Record<string, string> = {
   CODICE_DESTINATARIO_REGISTRATO:
-    'Per ricevere le fatture dei fornitori tramite il provider, registra il codice destinatario PIC7CPS nell’area riservata Fatture e Corrispettivi dell’Agenzia delle Entrate (servizio «Registrazione dell’indirizzo telematico»). Finché non è registrato, le fatture arrivano solo nel cassetto fiscale: puoi caricarle a mano da «Fatture ricevute».',
+    'Per ricevere le fatture dei fornitori tramite il provider, registra il codice destinatario PIC7CPS nell’area riservata Fatture e Corrispettivi dell’Agenzia delle Entrate (servizio «Registrazione dell’indirizzo telematico»). Registrare questo codice sposta qui le fatture, anche quelle che oggi ricevi con il codice o la PEC di un altro software: fallo solo quando il provider è attivo. Fino ad allora puoi scaricarle dal cassetto fiscale e caricarle a mano da «Fatture ricevute».',
 }
 
 export interface ConfigurazioneSdi {

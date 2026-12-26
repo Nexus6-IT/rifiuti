@@ -30,8 +30,10 @@ import {
 import { FattureRicevuteService } from './fatture-ricevute.service'
 
 export const RIGHE_PER_PAGINA = 25
-export const MSG_NESSUNA_FATTURA =
-  'Nessuna fattura ricevuta. Caricale dal cassetto fiscale o attiva la ricezione dal provider in Invio SDI'
+export const MSG_NESSUNA_FATTURA = 'Nessuna fattura ricevuta.'
+/** Solo per chi può caricare. */
+export const MSG_COME_CARICARE =
+  'Scarica i file dal cassetto fiscale e caricali con Carica fatture.'
 export const MSG_NESSUNA_COI_FILTRI = 'Nessuna fattura con questi filtri.'
 export const MSG_NON_CARICATE = 'Impossibile caricare le fatture ricevute.'
 export const MSG_SCARTATE_NON_CARICATE = 'Impossibile caricare gli arrivi scartati.'
@@ -450,7 +452,10 @@ export class FattureRicevuteListaComponent {
 
   testoVuoto(): string {
     const filtrata = this.q.trim() !== '' || Object.values(this.filtri).some(v => v !== null)
-    return filtrata ? MSG_NESSUNA_COI_FILTRI : MSG_NESSUNA_FATTURA
+    if (filtrata) return MSG_NESSUNA_COI_FILTRI
+    return this.permessi().prepara
+      ? `${MSG_NESSUNA_FATTURA} ${MSG_COME_CARICARE}`
+      : MSG_NESSUNA_FATTURA
   }
 
   private daCapo(): void {

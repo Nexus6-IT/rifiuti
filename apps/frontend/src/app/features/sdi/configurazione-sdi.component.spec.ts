@@ -211,6 +211,10 @@ describe('ConfigurazioneSdiComponent', () => {
     const aiuto = document.getElementById(casella.getAttribute('aria-describedby') ?? '')
     expect(aiuto?.textContent).toContain('PIC7CPS')
     expect(aiuto?.textContent).toContain('Fatture ricevute')
+    // Chi riceve già con un altro software deve sapere che la registrazione sposta le fatture.
+    expect(aiuto?.textContent).toContain('sposta qui le fatture')
+    expect(aiuto?.textContent).toContain('solo quando il provider è attivo')
+    expect(aiuto?.textContent).not.toContain('arrivano solo nel cassetto fiscale')
     // Gli altri passi non hanno un testo di aiuto.
     const altra = q<HTMLInputElement>('sdi-passo-CONTRATTO_PROVIDER')!
     expect(altra.getAttribute('aria-describedby')).toBeNull()

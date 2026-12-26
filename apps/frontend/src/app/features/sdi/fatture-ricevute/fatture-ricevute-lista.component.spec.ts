@@ -115,9 +115,18 @@ describe('FattureRicevuteListaComponent', () => {
     )
   })
 
-  it('stato vuoto', () => {
+  it('stato vuoto per chi carica: dice di usare «Carica fatture»', () => {
+    crea('OPERATOR', { lista: of({ elementi: [], totale: 0 }) })
+    expect(testo()).toContain(
+      'Nessuna fattura ricevuta. Scarica i file dal cassetto fiscale e caricali con Carica fatture.'
+    )
+    expect(testo()).not.toContain('provider SDI')
+  })
+
+  it('stato vuoto per il VIEWER: senza istruzioni che non può seguire', () => {
     crea('VIEWER', { lista: of({ elementi: [], totale: 0 }) })
-    expect(testo()).toContain(MSG_NESSUNA_FATTURA)
+    expect(testo()).toContain('Nessuna fattura ricevuta.')
+    expect(testo()).not.toContain('cassetto fiscale e caricali')
   })
 
   it('errore della lista: si mostra, senza il testo dello stato vuoto', () => {
