@@ -5,7 +5,11 @@ const MB = 1024 * 1024
 
 async function zip(voci: [string, string | Buffer][]): Promise<Buffer> {
   const archivio = new JSZip()
-  for (const [nome, contenuto] of voci) archivio.file(nome, contenuto)
+  // Con `..` nel nome JSZip scriverebbe anche le cartelle `../`, che in lettura coincidono fra
+  // loro: l'archivio ostile da provare ha la sola voce del file.
+  for (const [nome, contenuto] of voci) {
+    archivio.file(nome, contenuto, { createFolders: !nome.includes('..') })
+  }
   return archivio.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
 }
 
@@ -115,6 +119,70 @@ describe('leggiZip', () => {
       ok: false,
       motivo: 'zip oltre il limite di decompressione',
     })
+  })
+
+  const CENTRALE = Buffer.from([0x50, 0x4b, 0x01, 0x02])
+  const DOPPIONI = { ok: false, motivo: 'zip con più file dallo stesso nome' }
+  const NON_LEGGIBILE = { ok: false, motivo: 'zip non leggibile' }
+  const tre: [string, string][] = [
+    ['a.xml', '<a/>'],
+    ['b.xml', '<b/>'],
+    ['c.xml', '<c/>'],
+  ]
+
+  it('rifiuta due voci con lo stesso nome', async () => {
+    const archivio = await zip(tre.slice(0, 2))
+    // JSZip non sa scrivere doppioni: si rinomina `b.xml` nei due punti in cui compare.
+    for (let i = archivio.indexOf('b.xml'); i !== -1; i = archivio.indexOf('b.xml')) {
+      archivio.write('a.xml', i)
+    }
+    expect(await leggiZip(archivio)).toEqual(DOPPIONI)
+  })
+
+  it('rifiuta nomi diversi che JSZip riduce allo stesso', async () => {
+    const archivio = await zip([
+      ['a.xml', '<a/>'],
+      ['../a.xml', '<b/>'],
+      ['c/../a.xml', '<c/>'],
+    ])
+    expect(await leggiZip(archivio)).toEqual(DOPPIONI)
+  })
+
+  it('rifiuta una directory centrale con una firma alterata', async () => {
+    const archivio = await zip(tre)
+    const seconda = archivio.indexOf(CENTRALE, archivio.indexOf(CENTRALE) + 4)
+    archivio[seconda + 3] = 0x09
+    expect(await leggiZip(archivio)).toEqual(NON_LEGGIBILE)
+  })
+
+  it.each([
+    ['un numero di voci diverso da quello scritto', 10, 2],
+    ['i campi che rimandano a ZIP64', 10, 0xffff],
+  ])('rifiuta una fine di directory con %s', async (_caso, posizione, valore) => {
+    const archivio = await zip(tre)
+    const fine = archivio.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
+    archivio.writeUInt16LE(valore, fine + posizione)
+    expect(await leggiZip(archivio)).toEqual(NON_LEGGIBILE)
+  })
+
+  it('legge uno zip con cartelle e commento finale', async () => {
+    const archivio = new JSZip()
+    archivio.folder('cartella')?.file('a.xml', '<a/>')
+    archivio.file('b.xml', '<b/>')
+    const contenuto = await archivio.generateAsync({ type: 'nodebuffer', comment: 'fatture' })
+    expect(await voci(contenuto)).toEqual([letta('a.xml', '<a/>'), letta('b.xml', '<b/>')])
+  })
+
+  it('non conta le voci di uno zip annidato e non compresso', async () => {
+    const interno = await zip(tre)
+    const esterno = new JSZip()
+    esterno.file('interno.zip', interno)
+    esterno.file('a.xml', '<a/>')
+    const contenuto = await esterno.generateAsync({ type: 'nodebuffer', compression: 'STORE' })
+    expect(await voci(contenuto)).toEqual([
+      saltata('interno.zip', 'zip annidato non ammesso'),
+      letta('a.xml', '<a/>'),
+    ])
   })
 
   it('rifiuta uno zip oltre 50 MB', async () => {

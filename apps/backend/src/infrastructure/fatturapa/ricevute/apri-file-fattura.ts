@@ -11,9 +11,11 @@ export type FileApribile =
   | { ok: false; motivo: string }
 
 const LUNGHEZZA_MASSIMA_NOME = 255
+/** Firme una dentro l'altra (`.p7m.p7m`) che si aprono. */
+const BUSTE_MASSIME = 3
 const MOTIVO_TROPPO_GRANDE = 'file oltre 5 MB'
 
-/** `.xml` → così com'è; `.p7m` (DER o base64) → contenuto CAdES, catena NON verificata. */
+/** `.xml` → così com'è; `.p7m` (DER o base64) → contenuto CAdES, catene NON verificate. */
 export function apriFileFattura(nomeFile: string, contenuto: Buffer): FileApribile {
   const firmato = /\.p7m$/i.test(nomeFile)
   if (!firmato && !/\.xml$/i.test(nomeFile)) {
@@ -24,13 +26,23 @@ export function apriFileFattura(nomeFile: string, contenuto: Buffer): FileApribi
 
   let xml: Buffer
   try {
-    xml = estraiContenuto(contenuto[0] === 0x30 ? contenuto : daBase64(contenuto))
+    xml = apriBuste(contenuto[0] === 0x30 ? contenuto : daBase64(contenuto))
   } catch {
     // Anche l'esaurimento dello stack su un ASN.1 annidato senza fine arriva qui.
     return { ok: false, motivo: 'file firmato non leggibile' }
   }
   if (xml.length > DIMENSIONE_MASSIMA_XML) return { ok: false, motivo: MOTIVO_TROPPO_GRANDE }
   return { ok: true, xml, firmato: true }
+}
+
+/** Apre le buste finché il contenuto è ancora DER (inizia con `0x30`, un XML non può). */
+function apriBuste(der: Buffer): Buffer {
+  let contenuto = der
+  for (let busta = 0; busta < BUSTE_MASSIME; busta++) {
+    contenuto = estraiContenuto(contenuto)
+    if (contenuto[0] !== 0x30) return contenuto
+  }
+  throw new Error('troppe buste una dentro l’altra')
 }
 
 /** p7m salvato come testo: base64 con o senza BOM, a capo e intestazioni PEM. */

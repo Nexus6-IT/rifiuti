@@ -173,8 +173,61 @@ describe('leggiFatturaPa', () => {
   it('rifiuta, senza parse, un XML con troppi elementi o troppi namespace', () => {
     const parse = jest.spyOn(DOMParser.prototype, 'parseFromString')
     expect(motivi(`<a>${'<b/>'.repeat(200_001)}</a>`)).toEqual(['XML troppo complesso'])
-    expect(motivi(`<a ${'xmlns:p="u" '.repeat(101)}/>`)).toEqual(['XML troppo complesso'])
+    expect(motivi(`<a ${'xmlns:p="u" '.repeat(2001)}/>`)).toEqual(['XML troppo complesso'])
     expect(parse).not.toHaveBeenCalled()
+  })
+
+  it('accetta un lotto che ripete xmlns="" su ogni body', () => {
+    const originale = testo('singola.xml')
+    const inizio = originale.indexOf('  <FatturaElettronicaBody>')
+    const fine = originale.indexOf('</p:FatturaElettronica>')
+    const body = originale
+      .slice(inizio, fine)
+      .replace('<FatturaElettronicaBody>', '<FatturaElettronicaBody xmlns="">')
+    const xml = originale.slice(0, inizio) + body.repeat(150) + originale.slice(fine)
+    expect(letta(Buffer.from(xml)).bodies).toHaveLength(150)
+  })
+
+  /** `singola.xml` con l'encoding dichiarato e un byte grezzo in testa alla denominazione. */
+  const codificata = (encoding: string, byte: number): Buffer =>
+    Buffer.from(
+      testo('singola.xml')
+        .replace('encoding="UTF-8"', `encoding="${encoding}"`)
+        .replace('Trasporti Rossi', `${String.fromCharCode(byte)} Rossi`),
+      'latin1'
+    )
+
+  it.each([
+    ['latin1', 0xe0, 'à'],
+    ['cp1252', 0x80, '€'],
+    ['Windows-1252', 0x80, '€'],
+    ['ISO8859-1', 0xe0, 'à'],
+    ['iso_8859-1', 0xe0, 'à'],
+    ['ISO-8859-15', 0xa4, '€'],
+    ['latin9', 0xa4, '€'],
+  ])('decodifica l’encoding dichiarato %s', (encoding, byte, carattere) => {
+    expect(letta(codificata(encoding, byte)).cedente.denominazione).toBe(`${carattere} Rossi Srl`)
+  })
+
+  it.each(['utf8', 'UTF-8', 'US-ASCII'])('tratta %s come UTF-8', encoding => {
+    const xml = modificata('encoding="UTF-8"', `encoding="${encoding}"`)
+    expect(letta(xml).bodies[0].numero).toBe('FT-12')
+  })
+
+  it.each(['UTF-16', 'Shift_JIS', 'ebcdic-cp-us'])('rifiuta l’encoding %s', encoding => {
+    const xml = modificata('encoding="UTF-8"', `encoding="${encoding}"`)
+    expect(motivi(xml)).toEqual(['encoding non gestito'])
+  })
+
+  it.each(['0000-01-01', '0001-01-01', '1969-12-31'])('rifiuta la data %s', data => {
+    expect(motivi(modificata('<Data>2026-11-30', `<Data>${data}`))).toEqual([
+      'body 1: data non valida',
+    ])
+  })
+
+  it('accetta la data 1970-01-01', () => {
+    const xml = modificata('<Data>2026-11-30', '<Data>1970-01-01')
+    expect(letta(xml).bodies[0].data).toBe('1970-01-01')
   })
 
   it('rifiuta il formato FPA12', () => {
