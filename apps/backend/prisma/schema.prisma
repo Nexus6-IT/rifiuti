@@ -4739,6 +4739,8 @@ model ConfigurazioneSdi {
   invioAttivo              Boolean   @default(false) @map("invio_attivo")
   /// Passi di onboarding spuntati, con data e utente.
   onboarding               Json      @default("{}")
+  /// Riconciliazione delle fatture ricevute: fin dove l'elenco del provider e' stato accodato per intero.
+  ricevuteRiconciliateFinoAl DateTime? @map("ricevute_riconciliate_fino_al") @db.Timestamptz(3)
   verificataIl             DateTime? @map("verificata_il")
   ultimoEsitoVerifica      String?   @map("ultimo_esito_verifica") @db.VarChar(300)
   versione                 Int       @default(1)

@@ -24,6 +24,7 @@ process.env.DATABASE_URL_SISTEMA = urlComeRuolo(
 jest.mock('@sentry/node', () => ({ captureMessage: jest.fn(), captureException: jest.fn() }))
 
 import { createHash, randomUUID } from 'node:crypto'
+import { Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import * as Sentry from '@sentry/node'
 import {
@@ -42,7 +43,9 @@ import {
 } from '../../../infrastructure/sdi/fake/provider-sdi-fake'
 import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import { SdiFattureRicevuteJob } from '../../../infrastructure/jobs/sdi-fatture-ricevute.job'
 import type { ModuliAttiviService } from '../../admin/moduli-attivi.service'
+import { nelContestoTenant } from '../../pese/nel-contesto-tenant'
 import { RegistroProviderSdi } from '../../fatturazione/sdi/registro-provider-sdi'
 import { ConfigurazioneSdiService } from '../configurazione-sdi.service'
 import { ElaboraEventiSdiService } from '../elabora-eventi-sdi.service'
@@ -60,7 +63,9 @@ import {
 const SEGRETO = 'segreto-webhook-di-prova'
 const CEDENTE = '01234567890'
 const GIORNI = 86_400_000
+const ORE = 3_600_000
 const captureMessage = Sentry.captureMessage as unknown as jest.Mock
+const captureException = Sentry.captureException as unknown as jest.Mock
 
 describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflow_app)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -83,6 +88,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
   })
   beforeEach(() => {
     captureMessage.mockClear()
+    captureException.mockClear()
     // Un fake per test: le ricevute registrate sono comuni a tutte le aziende.
     provider = new ProviderSdiFake()
     const registro = new RegistroProviderSdi([provider])
@@ -114,7 +120,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     await sistema?.$disconnect()
   }, 120_000)
 
-  async function azienda({ registrato = true } = {}) {
+  async function azienda({ registrato = true, passoIl = T0 } = {}) {
     const partitaIva = partitaIvaUnica()
     const t = await owner.tenant.create({
       data: { partitaIva, ragioneSociale: 'Passive SRL', country: 'IT' },
@@ -141,10 +147,10 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     if (registrato) {
       await owner.configurazioneSdi.update({
         where: { tenantId: t.id },
-        data: { onboarding: { CODICE_DESTINATARIO_REGISTRATO: { il: T0.toISOString() } } },
+        data: { onboarding: { CODICE_DESTINATARIO_REGISTRATO: { il: passoIl.toISOString() } } },
       })
     }
-    return { id: t.id, partitaIva, token: c.webhookToken! }
+    return { id: t.id, utenteId: utente.id, partitaIva, token: c.webhookToken! }
   }
 
   const idFattura = (cessionario: string, over: Partial<DatiFatturaRicevutaFake> = {}) =>
@@ -162,6 +168,32 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
 
   const righeEventi = (tenantId: string) =>
     owner.eventoSdiRicevuto.findMany({ where: { tenantId } })
+  const elabora = (tenantId: string, ora: Date) => eventi.giroFatturePassive(tenantId, ora)
+  const finoAl = async (tenantId: string) =>
+    (await owner.configurazioneSdi.findUniqueOrThrow({ where: { tenantId } }))
+      .ricevuteRiconciliateFinoAl
+  const impostaFinoAl = (tenantId: string, quando: Date) =>
+    owner.configurazioneSdi.update({
+      where: { tenantId },
+      data: { ricevuteRiconciliateFinoAl: quando },
+    })
+  const consegna = async (token: string, idProvider: string) => {
+    const corpo = Buffer.from(
+      JSON.stringify({
+        id: randomUUID(),
+        fatturaRicevuta: { idProvider, nomeFile: 'IT01234567890_00001.xml' },
+      })
+    )
+    const t = Math.floor(T0.getTime() / 1000)
+    await webhook.ricevi(
+      'fake',
+      token,
+      { [INTESTAZIONE_FIRMA_FAKE]: firmaWebhookFake(corpo, SEGRETO, t) },
+      corpo
+    )
+  }
+  const esiti = async (tenantId: string) =>
+    (await righeEventi(tenantId)).map(r => r.esitoElaborazione).sort()
 
   it('accoda le fatture della finestra e non quelle più vecchie', async () => {
     const a = await azienda()
@@ -237,6 +269,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       registra(idFattura(a.partitaIva, { numero: String(i) }))
     }
     const elencate = LIMITE_RICEVUTE_PER_GIRO + 5
+    const avviso = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
 
     expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({
       elencate,
@@ -249,6 +282,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       errori: 0,
     })
     expect(await righeEventi(a.id)).toHaveLength(elencate)
+    expect(avviso.mock.calls).toEqual([[expect.stringContaining('5 oltre il limite')]])
   }, 120_000)
 
   it('id lungo con SHA-256; id non salvabile segnalato senza fermare gli altri', async () => {
@@ -262,14 +296,10 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       accodate: 1,
       errori: 1,
     })
-    const [evento] = await righeEventi(a.id)
-    expect(evento.idEventoProvider).toBe(
+    const evento = (await righeEventi(a.id)).find(r => r.elaboratoIl === null)
+    expect(evento?.idEventoProvider).toBe(
       `sha:${createHash('sha256').update(`ric:${lungo}`, 'utf8').digest('hex')}`
     )
-    expect(captureMessage.mock.calls[0][1]).toEqual({
-      level: 'warning',
-      tags: { tenantId: a.id, motivo: 'ID_PROVIDER_NON_VALIDO' },
-    })
     expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 0 })
   })
 
@@ -289,7 +319,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     registra(idFattura(a.partitaIva))
 
     await riconcilia.giroAzienda(a.id, T0)
-    await eventi.giroAzienda(a.id, dopo(1000))
+    await elabora(a.id, dopo(1000))
 
     expect(await owner.fatturaRicevuta.findMany({ where: { tenantId: a.id } })).toEqual([
       expect.objectContaining({ daProvider: true }),
@@ -300,27 +330,266 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     const a = await azienda()
     const id = idFattura(a.partitaIva)
     registra(id)
-    const corpo = Buffer.from(
-      JSON.stringify({
-        id: 'evt-1',
-        fatturaRicevuta: { idProvider: id, nomeFile: 'IT01234567890_00001.xml' },
-      })
-    )
-    const t = Math.floor(T0.getTime() / 1000)
-    await webhook.ricevi(
-      'fake',
-      a.token,
-      { [INTESTAZIONE_FIRMA_FAKE]: firmaWebhookFake(corpo, SEGRETO, t) },
-      corpo
-    )
+    await consegna(a.token, id)
 
     expect(await riconcilia.giroAzienda(a.id, T0)).toMatchObject({ accodate: 1 })
-    await eventi.giroAzienda(a.id, dopo(1000))
+    await elabora(a.id, dopo(1000))
 
-    expect((await righeEventi(a.id)).map(r => r.esitoElaborazione).sort()).toEqual([
-      'ARCHIVIATA',
-      'GIA_PRESENTE',
-    ])
+    expect(await esiti(a.id)).toEqual(['ARCHIVIATA', 'GIA_PRESENTE'])
     expect(await owner.fatturaRicevuta.count({ where: { tenantId: a.id } })).toBe(1)
+  })
+
+  it('webhook che arriva dopo la riconciliazione: una riga', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await riconcilia.giroAzienda(a.id, T0)
+    await elabora(a.id, dopo(1000))
+    await consegna(a.token, id)
+
+    await elabora(a.id, dopo(2000))
+
+    expect(await esiti(a.id)).toEqual(['ARCHIVIATA', 'GIA_PRESENTE'])
+    expect(await owner.fatturaRicevuta.count({ where: { tenantId: a.id } })).toBe(1)
+  })
+
+  it('una fattura già chiusa bene dal webhook non si accoda', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await consegna(a.token, id)
+    await elabora(a.id, dopo(1000))
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toEqual({
+      elencate: 1,
+      accodate: 0,
+      errori: 0,
+    })
+    expect(await righeEventi(a.id)).toHaveLength(1)
+  })
+
+  it('id del provider vuoto o non salvabile: uno scarto chiuso, segnalato una volta sola', async () => {
+    const a = await azienda()
+    registra('  ')
+    registra('rotto\u0000id')
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({
+      elencate: 2,
+      accodate: 0,
+      errori: 2,
+    })
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toEqual({
+      elencate: 2,
+      accodate: 0,
+      errori: 0,
+    })
+    await elabora(a.id, dopo(2000))
+
+    expect(captureMessage.mock.calls).toEqual([
+      [
+        'Fattura ricevuta dal provider scartata',
+        { level: 'warning', tags: { tenantId: a.id, motivo: 'ID_PROVIDER_NON_VALIDO' } },
+      ],
+    ])
+    expect(await esiti(a.id)).toEqual([
+      'SCARTATA:ID_PROVIDER_NON_VALIDO',
+      'SCARTATA:ID_PROVIDER_NON_VALIDO',
+    ])
+    expect((await righeEventi(a.id))[0].elaboratoIl).not.toBeNull()
+    expect(await finoAl(a.id)).toEqual(dopo(1000))
+  })
+
+  it('un elenco che non risponde non ferma le altre aziende', async () => {
+    const a = await azienda()
+    const b = await azienda()
+    registra(idFattura(b.partitaIva))
+    jest.spyOn(provider, 'fattureRicevute').mockReturnValueOnce(new Promise(() => undefined))
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    riconcilia.timeoutElencoMs = 50
+    const job = new SdiFattureRicevuteJob(
+      { tenant: { findMany: async () => [{ id: a.id }, { id: b.id }] } } as never,
+      { tenantConModulo: async () => new Set([a.id, b.id]) } as never,
+      riconcilia
+    )
+    job.orologio = () => T0
+
+    expect(await job.eseguiRicezione()).toEqual({
+      aziende: 2,
+      aziendeInErrore: 1,
+      elencate: 1,
+      accodate: 1,
+    })
+    expect(captureException.mock.calls[0][0].message).toBe(
+      'fatture ricevute: elenco non riuscito (TempoScaduto)'
+    )
+    expect(await finoAl(a.id)).toBeNull()
+  })
+
+  it('dopo un fermo di 10 giorni recupera tutte le 500 fatture in più giri', async () => {
+    const a = await azienda()
+    await impostaFinoAl(a.id, prima(10 * GIORNI))
+    for (let i = 0; i < 500; i++) {
+      registra(idFattura(a.partitaIva, { numero: String(i) }), prima(GIORNI + i * 20 * 60_000))
+    }
+    registra(idFattura(a.partitaIva, { numero: 'bordo' }), prima(10 * GIORNI + 12 * ORE))
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    for (const [giro, accodate] of [200, 200, 101].entries()) {
+      expect(await finoAl(a.id)).toEqual(prima(10 * GIORNI))
+      expect(await riconcilia.giroAzienda(a.id, dopo(giro * 6 * ORE))).toEqual({
+        elencate: 501,
+        accodate,
+        errori: 0,
+      })
+    }
+
+    expect(await finoAl(a.id)).toEqual(dopo(12 * ORE))
+    expect(await righeEventi(a.id)).toHaveLength(501)
+  }, 120_000)
+
+  it('un elenco non riuscito non fa avanzare la data', async () => {
+    const a = await azienda()
+    await impostaFinoAl(a.id, prima(5 * GIORNI))
+    jest.spyOn(provider, 'fattureRicevute').mockRejectedValue(new Error('giù'))
+
+    await expect(riconcilia.giroAzienda(a.id, T0)).rejects.toThrow('elenco non riuscito')
+
+    expect(await finoAl(a.id)).toEqual(prima(5 * GIORNI))
+  })
+
+  it('il primo giro parte dalla data del passo di onboarding', async () => {
+    const a = await azienda({ passoIl: prima(20 * GIORNI) })
+    registra(idFattura(a.partitaIva), prima(15 * GIORNI))
+    const spia = jest.spyOn(provider, 'fattureRicevute')
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toMatchObject({ accodate: 1 })
+
+    expect(spia.mock.calls[0][1]).toEqual({ dal: prima(20 * GIORNI), al: T0 })
+    expect(await finoAl(a.id)).toEqual(T0)
+  })
+
+  it.each([
+    ['ultimo giro di 100 giorni fa: al massimo 60', 100 * GIORNI, 60 * GIORNI],
+    ['ultimo giro di 10 giorni fa: un giorno prima', 10 * GIORNI, 11 * GIORNI],
+    ['ultimo giro di un’ora fa: tre giorni', ORE, FINESTRA_RICONCILIAZIONE_RICEVUTE_MS],
+  ])('%s', async (_nome, ultimo, indietro) => {
+    const a = await azienda()
+    await impostaFinoAl(a.id, prima(ultimo))
+    const spia = jest.spyOn(provider, 'fattureRicevute')
+
+    await riconcilia.giroAzienda(a.id, T0)
+
+    expect(spia.mock.calls[0][1]).toEqual({ dal: prima(indietro), al: T0 })
+  })
+
+  it('accodamenti falliti: una segnalazione per giro e la data non avanza', async () => {
+    const a = await azienda()
+    jest.spyOn(provider, 'fattureRicevute').mockResolvedValue([
+      { idProvider: 'x1', nomeFile: undefined as unknown as string },
+      { idProvider: 'x2', nomeFile: undefined as unknown as string },
+    ])
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({
+      elencate: 2,
+      accodate: 0,
+      errori: 2,
+    })
+
+    expect(captureException).toHaveBeenCalledTimes(1)
+    expect(captureException.mock.calls[0][0].message).toBe(
+      'fatture ricevute: accodamento non riuscito (TypeError)'
+    )
+    expect(await finoAl(a.id)).toBeNull()
+  })
+
+  it('scarico fallito e evento chiuso: a provider ripristinato la fattura si archivia', async () => {
+    const a = await azienda()
+    registra(idFattura(a.partitaIva))
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    const scarico = jest
+      .spyOn(provider, 'scaricaFatturaRicevuta')
+      .mockRejectedValue(new Error('giù'))
+    await riconcilia.giroAzienda(a.id, T0)
+    await elabora(a.id, dopo(1000))
+    await elabora(a.id, dopo(25 * ORE))
+    expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
+    scarico.mockRestore()
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(26 * ORE))).toMatchObject({ accodate: 1 })
+    await elabora(a.id, dopo(27 * ORE))
+
+    expect(await esiti(a.id)).toEqual(['ARCHIVIATA'])
+    expect(await owner.fatturaRicevuta.count({ where: { tenantId: a.id } })).toBe(1)
+  })
+
+  it.each([
+    ['SCARTATA:ERRORE_ARCHIVIAZIONE', 1],
+    ['ERRORE', 1],
+    ['SCARTATA:CESSIONARIO_DIVERSO', 0],
+    ['SCARTATA:FILE_NON_VALIDO', 0],
+  ])('evento chiuso con %s: riaperture %d', async (chiusura, riaperture) => {
+    const a = await azienda()
+    registra(idFattura(a.partitaIva))
+    await riconcilia.giroAzienda(a.id, T0)
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: chiusura },
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: riaperture })
+
+    const [evento] = await righeEventi(a.id)
+    expect(evento.esitoElaborazione).toBe(riaperture ? null : chiusura)
+    expect(evento.elaboratoIl).toEqual(riaperture ? null : T0)
+  })
+
+  it('le riaperture contano nel limite del giro', async () => {
+    const a = await azienda()
+    for (let i = 0; i < LIMITE_RICEVUTE_PER_GIRO + 1; i++) {
+      registra(idFattura(a.partitaIva, { numero: String(i) }))
+    }
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    await riconcilia.giroAzienda(a.id, T0)
+    await riconcilia.giroAzienda(a.id, T0)
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: 'ERRORE' },
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({
+      accodate: LIMITE_RICEVUTE_PER_GIRO,
+    })
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 1 })
+  }, 120_000)
+
+  it('la data di riconciliazione non esce dalle API e riparte solo se cambia il provider', async () => {
+    const a = await azienda()
+    await impostaFinoAl(a.id, T0)
+    const nel = <R>(fn: () => Promise<R>) => nelContestoTenant(a.id, fn)
+
+    const vista = await nel(() =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'PRODUZIONE',
+        versione: 1,
+      })
+    )
+    expect(JSON.stringify(vista)).not.toMatch(/riconciliate/i)
+    expect(await finoAl(a.id)).toEqual(T0)
+
+    // Un solo provider disponibile qui: il «cambio» e' da openapi, scritto a mano, a fake.
+    await owner.configurazioneSdi.update({
+      where: { tenantId: a.id },
+      data: { provider: 'openapi' },
+    })
+    await nel(() =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'PRODUZIONE',
+        versione: vista.versione,
+      })
+    )
+    expect(await finoAl(a.id)).toBeNull()
   })
 })

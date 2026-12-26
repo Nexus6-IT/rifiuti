@@ -9,10 +9,13 @@
 --      numero, data) per azienda. Di una riga cambiano solo i canali di arrivo, da false a true.
 -- Il DELETE a cascata dall'azienda resta possibile (profondita' di trigger > 1), come per la conservazione.
 --
+-- In piu' una colonna nullable `configurazioni_sdi.ricevute_riconciliate_fino_al`: l'ultimo giro riuscito
+-- della riconciliazione delle fatture ricevute (null = mai).
+--
 -- Il valore `RICEVUTA` di `direzione_trasmissione_sdi` resta inutilizzato: le fatture ricevute hanno tabelle
 -- proprie perche' `trasmissioni_sdi` e' legata a `documento_id` e alla macchina a stati dell'invio.
 --
--- E' additiva e sicura in deploy: tipo e tabelle nuovi e vuoti, nessun DROP, nessun dato esistente cambia.
+-- E' additiva e sicura in deploy: tipo, tabelle e colonna nuovi e vuoti, nessun DROP, nessun dato esistente cambia.
 --
 -- Ripristino a mano (si perdono le fatture ricevute archiviate: esportarle prima), in quest'ordine:
 --   DROP TABLE fatture_ricevute;
@@ -22,6 +25,7 @@
 --   DROP FUNCTION file_fatture_ricevute_immutabile();
 --   DROP FUNCTION fatture_ricevute_no_truncate();
 --   DROP TYPE origine_fattura_ricevuta;
+--   ALTER TABLE configurazioni_sdi DROP COLUMN ricevute_riconciliate_fino_al;
 --   DELETE FROM _prisma_migrations WHERE migration_name = '20261218120000_fatture_ricevute';
 
 SET LOCAL lock_timeout = '5s';
@@ -29,6 +33,10 @@ SET LOCAL lock_timeout = '5s';
 -- Tipi ---------------------------------------------------------------------------
 
 CREATE TYPE "origine_fattura_ricevuta" AS ENUM ('PROVIDER', 'CARICAMENTO');
+
+-- Colonne -------------------------------------------------------------------------
+
+ALTER TABLE "configurazioni_sdi" ADD COLUMN "ricevute_riconciliate_fino_al" TIMESTAMPTZ(3);
 
 -- Tabelle -------------------------------------------------------------------------
 

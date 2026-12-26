@@ -37,6 +37,12 @@ describe('SdiFattureRicevuteJob', () => {
     expect(r?.aziendeInErrore).toBe(1)
   })
 
+  it('gli errori di un giro contano l’azienda fra quelle in errore', async () => {
+    giroAzienda.mockResolvedValueOnce({ elencate: 2, accodate: 1, errori: 1 })
+    const r = await job.eseguiRicezione()
+    expect(r).toEqual({ aziende: 2, aziendeInErrore: 1, elencate: 4, accodate: 2 })
+  })
+
   it('un errore dell’elenco non butta giu il job', async () => {
     findMany.mockRejectedValue(new Error('db'))
     await expect(job.eseguiRicezione()).resolves.toBeNull()
