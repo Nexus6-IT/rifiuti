@@ -17,6 +17,7 @@ process.env.DATABASE_URL =
   ) + '&connection_limit=10'
 
 import { createHash, randomUUID } from 'node:crypto'
+import { Logger } from '@nestjs/common'
 import * as forge from 'node-forge'
 import {
   PrismaService,
@@ -30,6 +31,7 @@ import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
 import {
   ArchiviaFattureRicevuteService,
+  FATTURE_MASSIME_PER_FILE,
   type OrigineArchiviazione,
 } from './archivia-fatture-ricevute.service'
 
@@ -381,6 +383,7 @@ describe('ArchiviaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)',
     const primo = xmlFatturaRicevutaFake(dati(a.partitaIva))
     const secondo = xmlFatturaRicevutaFake(dati(a.partitaIva, { numero: '43' }))
     await servizio.archivia(a.id, file(primo), dalProvider('p-1'))
+    const avvisi = jest.spyOn(Logger.prototype, 'warn')
 
     const esito = await servizio.archivia(a.id, file(secondo), dalProvider('p-1'))
     const ripetuto = await servizio.archivia(a.id, file(secondo), dalProvider('p-1'))
@@ -392,6 +395,13 @@ describe('ArchiviaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)',
     const suo = (await files(a.id)).find(f => f.id === nuova.fileId)!
     expect(suo).toMatchObject({ sha256: sha, origine: 'PROVIDER', idProvider: `sha:${sha}` })
     expect(await conteggi(a.id)).toEqual({ file: 2, fatture: 2 })
+    const vecchio = (await files(a.id)).find(f => f.idProvider === 'p-1')!
+    expect(avvisi.mock.calls).toEqual([
+      [
+        `Id del provider riusato con un altro contenuto (azienda ${a.id}, file ${vecchio.id}, nuovo file ${suo.id})`,
+      ],
+    ])
+    avvisi.mockRestore()
   })
 
   it("un id del provider oltre 100 caratteri è salvato come impronta dell'id", async () => {
@@ -404,6 +414,78 @@ describe('ArchiviaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)',
     )
     expect((await files(a.id))[0].idProvider).toBe(
       `sha:${createHash('sha256').update(lungo).digest('hex')}`
+    )
+  })
+
+  const numeri = (quanti: number) => Array.from({ length: quanti }, (_, i) => `L${i}`)
+
+  it('un lotto di 1000 fatture, il tetto, si archivia', async () => {
+    const a = await azienda()
+    expect(FATTURE_MASSIME_PER_FILE).toBe(1000)
+
+    const esito = await servizio.archivia(
+      a.id,
+      file(lotto(dati(a.partitaIva), numeri(1000))),
+      CARICAMENTO
+    )
+
+    expect(esito.esito).toBe('ARCHIVIATO')
+    expect(await conteggi(a.id)).toEqual({ file: 1, fatture: 1000 })
+  }, 90_000)
+
+  it('un lotto di 1001 fatture è rifiutato senza scritture', async () => {
+    const a = await azienda()
+    const transazioni = jest.spyOn(app, '$transaction')
+
+    const esito = await servizio.archivia(
+      a.id,
+      file(lotto(dati(a.partitaIva), numeri(1001))),
+      CARICAMENTO
+    )
+
+    expect(esito).toMatchObject({
+      esito: 'RIFIUTATO',
+      motivo: 'FILE_NON_VALIDO',
+      motivi: ['lotto con troppe fatture (massimo 1000)'],
+      fatture: [],
+    })
+    expect(transazioni).not.toHaveBeenCalled()
+    transazioni.mockRestore()
+    expect(await conteggi(a.id)).toEqual({ file: 0, fatture: 0 })
+  })
+
+  it('un cessionario estero è indicato col paese', async () => {
+    const a = await azienda()
+    const xml = xmlFatturaRicevutaFake(dati('99999999999'))
+      .toString('utf8')
+      .replace(/(<CessionarioCommittente>.*?<IdPaese>)IT/s, (_, prima: string) => `${prima}FR`)
+
+    const esito = await servizio.archivia(a.id, file(Buffer.from(xml)), CARICAMENTO)
+
+    expect(esito.motivi).toEqual(['La fattura è intestata a FR99999999999, non a questa azienda'])
+  })
+
+  it('una chiave fiscale oltre 40 caratteri rifiuta il file senza scritture', async () => {
+    const a = await azienda()
+    // 28 «ß» stanno nell'IdCodice, ma in maiuscolo diventano 56 caratteri.
+    const d = dati(a.partitaIva, { cedente: 'ß'.repeat(28) })
+
+    const esito = await servizio.archivia(a.id, file(xmlFatturaRicevutaFake(d)), CARICAMENTO)
+
+    expect(esito).toMatchObject({
+      esito: 'RIFIUTATO',
+      motivo: 'FILE_NON_VALIDO',
+      motivi: ['identificativo fiscale non valido'],
+    })
+    expect(await conteggi(a.id)).toEqual({ file: 0, fatture: 0 })
+  })
+
+  it("un id del provider con caratteri di controllo è salvato come impronta dell'id", async () => {
+    const a = await azienda()
+    const id = 'p\u0000-1\n'
+    await servizio.archivia(a.id, file(xmlFatturaRicevutaFake(dati(a.partitaIva))), dalProvider(id))
+    expect((await files(a.id))[0].idProvider).toBe(
+      `sha:${createHash('sha256').update(id).digest('hex')}`
     )
   })
 

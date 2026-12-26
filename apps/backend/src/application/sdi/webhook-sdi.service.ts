@@ -18,7 +18,8 @@ import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RegistroProviderSdi } from '../fatturazione/sdi/registro-provider-sdi'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import { ConfigurazioneSdiService } from './configurazione-sdi.service'
-import { corpoDaNotifica } from './evento-sdi'
+import { corpoDaFatturaRicevuta, corpoDaNotifica, eMemorizzabile } from './evento-sdi'
+import { segnalaScartoFatturaRicevuta } from './ricevute/segnala-scarto-fattura-ricevuta'
 import { RisoluzioneTenantSdiService } from './risoluzione-tenant-sdi.service'
 
 /** Token del webhook: 32 byte casuali in base64url (43 caratteri). */
@@ -80,20 +81,27 @@ export class WebhookSdiService {
     const esito = adattatore.interpretaWebhook(intestazioni, corpoGrezzo, segreto, this.orologio())
     if (esito.tipo === 'NON_AUTENTICO') return { tipo: 'NON_AUTENTICO' }
     if (esito.tipo === 'IGNORATO') return { tipo: 'RICEVUTO' }
-    // La presa in carico delle fatture passive non c'e' ancora: si conferma la ricezione senza
-    // salvare l'evento (la riconciliazione le recupera).
-    if (esito.tipo === 'FATTURA_RICEVUTA') {
-      this.logger.warn(`Fattura ricevuta non ancora gestita (azienda ${tenant.tenantId})`)
-      return { tipo: 'RICEVUTO' }
-    }
 
-    // Id vuoto: non idempotente, si rifiuta. Id troppo lungo: SHA-256 (il `slice` farebbe collidere due id diversi).
+    // Id vuoto: non idempotente, si rifiuta.
     if (esito.idEvento.trim().length === 0) return { tipo: 'NON_AUTENTICO' }
+    // Id troppo lungo o non salvabile: SHA-256 (il `slice` farebbe collidere due id diversi).
     const idEvento =
-      esito.idEvento.length <= 100
+      esito.idEvento.length <= 100 && eMemorizzabile(esito.idEvento)
         ? esito.idEvento
         : `sha:${createHash('sha256').update(esito.idEvento, 'utf8').digest('hex')}`
-    const corpo = JSON.stringify(corpoDaNotifica(esito.idProvider, esito.notifica))
+    let daSalvare
+    if (esito.tipo === 'FATTURA_RICEVUTA') {
+      // Con un id cosi' il file non si potra' mai registrare: si conferma la consegna (ritentare non
+      // serve) e si segnala.
+      if (!eMemorizzabile(esito.fattura.idProvider)) {
+        segnalaScartoFatturaRicevuta(tenant.tenantId, 'ID_PROVIDER_NON_VALIDO')
+        return { tipo: 'RICEVUTO' }
+      }
+      daSalvare = corpoDaFatturaRicevuta(esito.fattura)
+    } else {
+      daSalvare = corpoDaNotifica(esito.idProvider, esito.notifica)
+    }
+    const corpo = JSON.stringify(daSalvare)
     const inseriti = await nelContestoTenant(
       tenant.tenantId,
       async () =>

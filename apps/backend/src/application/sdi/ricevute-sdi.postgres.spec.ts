@@ -57,6 +57,8 @@ import { ElaboraInvioSdiService } from './elabora-invio-sdi.service'
 import { InvioSdiService } from './invio-sdi.service'
 import { LetturaSdiService } from './lettura-sdi.service'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
+import { ArchiviaFattureRicevuteService } from './ricevute/archivia-fatture-ricevute.service'
+import { RiceviFatturaSdiService } from './ricevute/ricevi-fattura-sdi.service'
 import {
   ATTESA_POLLING_INVIATA_SDI_MS,
   RiconciliaNotificheSdiService,
@@ -113,6 +115,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
   let elaboraInvio: ElaboraInvioSdiService
   let webhook: WebhookSdiService
   let eventi: ElaboraEventiSdiService
+  let ricevute: RiceviFatturaSdiService
   let polling: RiconciliaNotificheSdiService
   let moduli: { moduliAttivi: jest.Mock; tenantConModulo: jest.Mock }
   const tenantCreati: string[] = []
@@ -158,7 +161,12 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
     )
     webhook.orologio = () => T0
     const registra = new RegistraNotificheSdiService(app)
-    eventi = new ElaboraEventiSdiService(app, registra)
+    ricevute = new RiceviFatturaSdiService(
+      configurazione,
+      registro,
+      new ArchiviaFattureRicevuteService(app)
+    )
+    eventi = new ElaboraEventiSdiService(app, registra, ricevute)
     polling = new RiconciliaNotificheSdiService(app, configurazione, registro, registra)
   })
   afterEach(() => jest.restoreAllMocks())
@@ -438,7 +446,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       await ricevi(x, 'e-rotto', notifica('RC'))
       const registra = new RegistraNotificheSdiService(app)
       jest.spyOn(registra, 'registra').mockRejectedValue(new Error('guasto'))
-      const guasto = new ElaboraEventiSdiService(app, registra)
+      const guasto = new ElaboraEventiSdiService(app, registra, ricevute)
       const e1 = await guasto.giroAzienda(x.az.tenantId, new Date())
       expect(e1.errori).toBe(1)
       const leggi = async () =>

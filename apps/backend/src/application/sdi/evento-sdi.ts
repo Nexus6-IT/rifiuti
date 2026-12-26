@@ -9,6 +9,7 @@ import {
   type EsitoCommittente,
   type TipoNotificaSdi,
 } from '../../domain/fatturazione/sdi/codici'
+import { nomePulito } from '../../infrastructure/fatturapa/ricevute/apri-file-fattura'
 import type {
   FatturaRicevutaGrezza,
   NotificaSdiGrezza,
@@ -85,8 +86,19 @@ export interface CorpoEventoFatturaRicevuta {
   nomeFile: string
 }
 
+/**
+ * Falso se l'id di un provider non si puo' salvare: PostgreSQL rifiuta il carattere NUL e i surrogati
+ * isolati, sia in `jsonb` sia nelle colonne di testo.
+ */
+export const eMemorizzabile = (testo: string): boolean => !/[\0\p{Surrogate}]/u.test(testo)
+
+/** L'id va controllato prima con `eMemorizzabile`; il nome del file si ripulisce qui. */
 export function corpoDaFatturaRicevuta(f: FatturaRicevutaGrezza): CorpoEventoFatturaRicevuta {
-  return { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: f.idProvider, nomeFile: f.nomeFile }
+  return {
+    tipoEvento: 'FATTURA_RICEVUTA',
+    idFatturaProvider: f.idProvider,
+    nomeFile: nomePulito(f.nomeFile),
+  }
 }
 
 /** `null` se il corpo non e' un evento FATTURA_RICEVUTA ben formato (mai un'eccezione). */

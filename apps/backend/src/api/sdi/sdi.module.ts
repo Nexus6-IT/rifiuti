@@ -7,6 +7,8 @@ import { ElaboraEventiSdiService } from '../../application/sdi/elabora-eventi-sd
 import { InvioSdiService } from '../../application/sdi/invio-sdi.service'
 import { LetturaSdiService } from '../../application/sdi/lettura-sdi.service'
 import { RegistraNotificheSdiService } from '../../application/sdi/registra-notifiche-sdi.service'
+import { ArchiviaFattureRicevuteService } from '../../application/sdi/ricevute/archivia-fatture-ricevute.service'
+import { RiceviFatturaSdiService } from '../../application/sdi/ricevute/ricevi-fattura-sdi.service'
 import { RiconciliaNotificheSdiService } from '../../application/sdi/riconcilia-notifiche-sdi.service'
 import { SondaSdiService } from '../../application/sdi/sonda-sdi.service'
 import { RisoluzioneTenantSdiService } from '../../application/sdi/risoluzione-tenant-sdi.service'
@@ -59,6 +61,8 @@ import { WebhookSdiController } from './webhook-sdi.controller'
     ThrottlerWebhookSdiGuard,
     RegistraNotificheSdiService,
     ElaboraEventiSdiService,
+    ArchiviaFattureRicevuteService,
+    RiceviFatturaSdiService,
     RiconciliaNotificheSdiService,
     SondaSdiService,
     // Fatture ricevute (4.5p). Il semaforo e' uno per processo.
