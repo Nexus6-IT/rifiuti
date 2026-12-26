@@ -198,4 +198,21 @@ describe('ConfigurazioneSdiComponent', () => {
     await stabilizza(fixture)
     expect(servizio.impostaPasso).toHaveBeenCalledWith('CONTRATTO_PROVIDER', true, 1)
   })
+
+  it('onboarding: il codice destinatario ha etichetta e testo di aiuto', async () => {
+    await crea('ADMIN', {
+      ...configurata,
+      passiOnboarding: ['CONTRATTO_PROVIDER', 'CODICE_DESTINATARIO_REGISTRATO'],
+    })
+    const casella = q<HTMLInputElement>('sdi-passo-CODICE_DESTINATARIO_REGISTRATO')!
+    expect(casella.closest('label')?.textContent?.trim()).toBe(
+      'Codice destinatario PIC7CPS registrato presso l’Agenzia delle Entrate'
+    )
+    const aiuto = document.getElementById(casella.getAttribute('aria-describedby') ?? '')
+    expect(aiuto?.textContent).toContain('PIC7CPS')
+    expect(aiuto?.textContent).toContain('Fatture ricevute')
+    // Gli altri passi non hanno un testo di aiuto.
+    const altra = q<HTMLInputElement>('sdi-passo-CONTRATTO_PROVIDER')!
+    expect(altra.getAttribute('aria-describedby')).toBeNull()
+  })
 })
