@@ -4,7 +4,9 @@
 // Qui si accodano soltanto eventi nell'inbox del webhook (`eventi_sdi_ricevuti`): scarico, lettura e
 // archivio li fa `SdiEventiJob`. La dedup e' sugli eventi, non sul file archiviato: se la fattura c'era
 // gia' (es. caricata a mano) il file puo' non essere stato salvato, e la si riaccoderebbe a ogni giro.
-// Un evento `ric:` chiuso per un guasto si riapre; uno scarto per il contenuto resta chiuso.
+// Un evento di riconciliazione chiuso per un guasto si riapre, cercandolo nell'inbox (la fattura puo'
+// essere gia' fuori dall'intervallo chiesto); uno scarto per il contenuto resta chiuso. Il suo corpo
+// porta l'ambiente: e' cio' che lo distingue dagli eventi del webhook e da quelli di un altro ambiente.
 //
 // L'intervallo chiesto al provider parte dall'ultimo giro andato a buon fine
 // (`configurazioni_sdi.ricevute_riconciliate_fino_al`), che avanza solo quando l'elenco e' stato
@@ -38,7 +40,7 @@ export const TIMEOUT_ELENCO_RICEVUTE_MS = 30_000
 const MOTIVO_ID_NON_VALIDO = 'ID_PROVIDER_NON_VALIDO'
 /** Senza questo passo di onboarding il provider non si interroga. */
 const PASSO_CODICE_DESTINATARIO = 'CODICE_DESTINATARIO_REGISTRATO'
-/** Chiusure dovute a un guasto, non al contenuto: se il provider elenca ancora la fattura si riprova. */
+/** Chiusure dovute a un guasto, non al contenuto: quando il provider risponde si riprova. */
 const CHIUSURE_DA_RIAPRIRE = [
   'SCARTATA:PROVIDER_NON_DISPONIBILE',
   'SCARTATA:ERRORE_ARCHIVIAZIONE',
@@ -59,17 +61,9 @@ interface StatoRicezione {
   finoAl: Date | null
 }
 
-interface EventoEsistente {
-  id: string
-  idFattura: string | null
-  chiuso: boolean
-  esito: string | null
-}
-
-interface DaAccodare {
+interface NuovaFattura {
   idEvento: string
   fattura: FatturaRicevutaGrezza
-  riapre: boolean
 }
 
 /** `id_evento_provider` di una fattura riconciliata; oltre 100 caratteri, SHA-256 come nel webhook. */
@@ -81,14 +75,16 @@ function idEventoRiconciliazione(idProvider: string): string {
 const impronta = (testo: string): string =>
   `sha:${createHash('sha256').update(testo, 'utf8').digest('hex')}`
 
-function inizioFinestra(stato: StatoRicezione, ora: Date): Date {
+/** `tagliata`: il tetto di 60 giorni ha lasciato fuori una parte dell'intervallo. */
+function inizioFinestra(stato: StatoRicezione, ora: Date): { dal: Date; tagliata: boolean } {
   const adesso = ora.getTime()
   const ultimo = stato.finoAl
     ? stato.finoAl.getTime() - MARGINE_ULTIMO_GIRO_MS
     : Date.parse(stato.passoIl ?? '')
   const minimo = adesso - FINESTRA_RICONCILIAZIONE_RICEVUTE_MS
-  const dal = Number.isNaN(ultimo) ? minimo : Math.min(minimo, ultimo)
-  return new Date(Math.max(dal, adesso - FINESTRA_MASSIMA_RICEVUTE_MS))
+  const voluto = Number.isNaN(ultimo) ? minimo : Math.min(minimo, ultimo)
+  const tetto = adesso - FINESTRA_MASSIMA_RICEVUTE_MS
+  return { dal: new Date(Math.max(voluto, tetto)), tagliata: voluto < tetto }
 }
 
 @Injectable()
@@ -123,14 +119,15 @@ export class RiconciliaFattureRicevuteService {
       throw e
     }
 
+    const { dal, tagliata } = inizioFinestra(stato, ora)
+    if (tagliata) {
+      this.logger.warn(
+        `Fatture ricevute dell'azienda ${tenantId}: intervallo limitato a 60 giorni, le precedenti non si recuperano`
+      )
+    }
     let elencate: FatturaRicevutaGrezza[]
     try {
-      elencate = await this.conTetto(
-        provider.fattureRicevute(config.contesto, {
-          dal: inizioFinestra(stato, ora),
-          al: ora,
-        })
-      )
+      elencate = await this.conTetto(provider.fattureRicevute(config.contesto, { dal, al: ora }))
     } catch (e) {
       throw new Error(`fatture ricevute: elenco non riuscito (${tipoErrore(e)})`)
     }
@@ -160,12 +157,21 @@ export class RiconciliaFattureRicevuteService {
     esito.errori += scartate
     if (scartate > 0) segnalaScartoFatturaRicevuta(tenantId, MOTIVO_ID_NON_VALIDO)
 
-    const daFare = await this.daAccodare(tenantId, config.provider, perEvento)
-    for (const { idEvento, fattura, riapre } of daFare.slice(0, LIMITE_RICEVUTE_PER_GIRO)) {
+    const nuove = await this.nuove(tenantId, config.provider, perEvento)
+    for (const { idEvento, fattura } of nuove.slice(0, LIMITE_RICEVUTE_PER_GIRO)) {
       try {
-        esito.accodate += riapre
-          ? await this.riapri(tenantId, config.provider, idEvento)
-          : await this.accoda(tenantId, config.provider, idEvento, fattura)
+        esito.accodate += await this.accoda(tenantId, config, idEvento, fattura)
+      } catch (e) {
+        fallita(e)
+      }
+    }
+    const inserimentiFalliti = fallite
+
+    // Le nuove hanno la precedenza: le riaperture usano i posti rimasti.
+    const posti = LIMITE_RICEVUTE_PER_GIRO - Math.min(nuove.length, LIMITE_RICEVUTE_PER_GIRO)
+    for (const idEvento of await this.daRiaprire(tenantId, config, ora, posti)) {
+      try {
+        esito.accodate += await this.riapri(tenantId, config.provider, idEvento)
       } catch (e) {
         fallita(e)
       }
@@ -179,67 +185,106 @@ export class RiconciliaFattureRicevuteService {
       )
     }
 
-    const oltre = daFare.length - LIMITE_RICEVUTE_PER_GIRO
+    const oltre = nuove.length - LIMITE_RICEVUTE_PER_GIRO
     if (oltre > 0) {
       this.logger.warn(
         `Fatture ricevute dell'azienda ${tenantId}: ${oltre} oltre il limite, al giro dopo`
       )
-    } else if (fallite === 0) {
-      await this.avanza(tenantId, config.provider, ora)
+    } else if (inserimentiFalliti === 0) {
+      await this.avanza(tenantId, config, ora)
     }
     return esito
   }
 
-  /** Nell'ordine dell'elenco: le fatture senza evento e quelle con un evento da riaprire. */
-  private async daAccodare(
+  /** Nell'ordine dell'elenco: le fatture senza evento e non gia' archiviate. */
+  private async nuove(
     tenantId: string,
     provider: string,
     perEvento: Map<string, FatturaRicevutaGrezza>
-  ): Promise<DaAccodare[]> {
+  ): Promise<NuovaFattura[]> {
     const chiavi = [...perEvento.keys()]
     const idFatture = [...perEvento.values()].map(f => f.idProvider)
-    const esistenti = await nelContestoTenant(
+    const { accodate, concluse } = await nelContestoTenant(tenantId, async () => ({
+      accodate: await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id_evento_provider AS id FROM "eventi_sdi_ricevuti"
+        WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
+          AND id_evento_provider = ANY(${chiavi}::text[])`,
+      // Chiuse bene da un evento qualsiasi, anche del webhook. Solo le fatture ricevute: le
+      // notifiche portano il file nel corpo e non vanno rilette.
+      concluse: await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT corpo->>'idFatturaProvider' AS id FROM "eventi_sdi_ricevuti"
+        WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
+          AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
+          AND esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
+          AND corpo->>'idFatturaProvider' = ANY(${idFatture}::text[])`,
+    }))
+    const eventi = new Set(accodate.map(e => e.id))
+    const archiviate = new Set(concluse.map(e => e.id))
+    return [...perEvento]
+      .filter(([idEvento, f]) => !eventi.has(idEvento) && !archiviate.has(f.idProvider))
+      .map(([idEvento, fattura]) => ({ idEvento, fattura }))
+  }
+
+  /** Eventi di riconciliazione di questo ambiente chiusi per un guasto, da quello chiuso da piu' tempo. */
+  private async daRiaprire(
+    tenantId: string,
+    config: { provider: string; ambiente: string },
+    ora: Date,
+    posti: number
+  ): Promise<string[]> {
+    if (posti === 0) return []
+    const ricevutiDal = new Date(ora.getTime() - FINESTRA_MASSIMA_RICEVUTE_MS)
+    const righe = await nelContestoTenant(
       tenantId,
       async () =>
-        this.prisma.$queryRaw<EventoEsistente[]>`
-        SELECT id_evento_provider AS id, corpo->>'idFatturaProvider' AS "idFattura",
-               elaborato_il IS NOT NULL AS chiuso, esito_elaborazione AS esito
-        FROM "eventi_sdi_ricevuti"
-        WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
-          AND (id_evento_provider = ANY(${chiavi}::text[])
-            OR (corpo->>'idFatturaProvider' = ANY(${idFatture}::text[])
-              AND esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')))`
+        this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT e.id_evento_provider AS id FROM "eventi_sdi_ricevuti" e
+        WHERE e.tenant_id = ${tenantId}::uuid AND e.provider = ${config.provider}
+          AND e.corpo->>'ambiente' = ${config.ambiente}
+          AND e.elaborato_il IS NOT NULL
+          AND e.esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])
+          AND e.ricevuto_il >= ${ricevutiDal}::timestamptz
+          AND NOT EXISTS (
+            SELECT 1 FROM "eventi_sdi_ricevuti" b
+            WHERE b.tenant_id = e.tenant_id AND b.provider = e.provider
+              AND b.corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
+              AND b.esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
+              AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider')
+        ORDER BY e.elaborato_il, e.id LIMIT ${posti}::int`
     )
-    const perChiave = new Map(esistenti.map(e => [e.id, e]))
-    // Chiuse bene da un evento qualsiasi, anche del webhook.
-    const concluse = new Set(
-      esistenti
-        .filter(e => e.esito === 'ARCHIVIATA' || e.esito === 'GIA_PRESENTE')
-        .map(e => e.idFattura)
-    )
-    return [...perEvento].flatMap(([idEvento, fattura]): DaAccodare[] => {
-      if (concluse.has(fattura.idProvider)) return []
-      const e = perChiave.get(idEvento)
-      if (!e) return [{ idEvento, fattura, riapre: false }]
-      const riapre = e.chiuso && CHIUSURE_DA_RIAPRIRE.includes(e.esito ?? '')
-      return riapre ? [{ idEvento, fattura, riapre }] : []
-    })
+    return righe.map(r => r.id)
   }
 
   private accoda(
     tenantId: string,
-    provider: string,
+    config: { provider: string; ambiente: string },
     idEvento: string,
     fattura: FatturaRicevutaGrezza
   ): Promise<number> {
-    const corpo = JSON.stringify(corpoDaFatturaRicevuta(fattura))
+    const corpo = JSON.stringify({
+      ...corpoDaFatturaRicevuta(fattura),
+      ambiente: config.ambiente,
+    })
     return nelContestoTenant(
       tenantId,
       async () =>
         this.prisma.$executeRaw`
         INSERT INTO "eventi_sdi_ricevuti" (tenant_id, provider, id_evento_provider, corpo)
-        VALUES (${tenantId}::uuid, ${provider}, ${idEvento}, ${corpo}::jsonb)
+        VALUES (${tenantId}::uuid, ${config.provider}, ${idEvento}, ${corpo}::jsonb)
         ON CONFLICT (tenant_id, provider, id_evento_provider) DO NOTHING`
+    )
+  }
+
+  /** Azzera anche l'esito: l'elaborazione vi tiene l'istante del primo errore. */
+  private riapri(tenantId: string, provider: string, idEvento: string): Promise<number> {
+    return nelContestoTenant(
+      tenantId,
+      async () =>
+        this.prisma.$executeRaw`
+        UPDATE "eventi_sdi_ricevuti" SET elaborato_il = NULL, esito_elaborazione = NULL
+        WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
+          AND id_evento_provider = ${idEvento} AND elaborato_il IS NOT NULL
+          AND esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])`
     )
   }
 
@@ -269,19 +314,6 @@ export class RiconciliaFattureRicevuteService {
     )
   }
 
-  /** Azzera anche l'esito: l'elaborazione vi tiene l'istante del primo errore. */
-  private riapri(tenantId: string, provider: string, idEvento: string): Promise<number> {
-    return nelContestoTenant(
-      tenantId,
-      async () =>
-        this.prisma.$executeRaw`
-        UPDATE "eventi_sdi_ricevuti" SET elaborato_il = NULL, esito_elaborazione = NULL
-        WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
-          AND id_evento_provider = ${idEvento} AND elaborato_il IS NOT NULL
-          AND esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])`
-    )
-  }
-
   private async statoRicezione(tenantId: string): Promise<StatoRicezione | undefined> {
     const righe = await nelContestoTenant(
       tenantId,
@@ -295,14 +327,22 @@ export class RiconciliaFattureRicevuteService {
     return righe[0]
   }
 
-  /** Non tocca versione ne' `updated_at`: non e' una modifica della configurazione. */
-  private async avanza(tenantId: string, provider: string, ora: Date): Promise<void> {
+  /**
+   * Non tocca versione ne' `updated_at`: non e' una modifica della configurazione. Se intanto sono
+   * cambiati provider o ambiente la data resta azzerata.
+   */
+  private async avanza(
+    tenantId: string,
+    config: { provider: string; ambiente: string },
+    ora: Date
+  ): Promise<void> {
     await nelContestoTenant(
       tenantId,
       async () =>
         this.prisma.$executeRaw`
         UPDATE "configurazioni_sdi" SET ricevute_riconciliate_fino_al = ${ora}::timestamptz
-        WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}`
+        WHERE tenant_id = ${tenantId}::uuid AND provider = ${config.provider}
+          AND ambiente = ${config.ambiente}`
     )
   }
 

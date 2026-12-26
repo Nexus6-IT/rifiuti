@@ -348,8 +348,10 @@ export class ConfigurazioneSdiService {
               ...(cambiaConnessione
                 ? { verificataIl: null, ultimoEsitoVerifica: null, invioAttivo: false }
                 : {}),
-              // Un altro provider ha un altro elenco: la riconciliazione delle fatture riparte.
-              ...(attuale.provider !== dati.provider ? { ricevuteRiconciliateFinoAl: null } : {}),
+              // Un altro provider o ambiente ha un altro elenco: la riconciliazione delle fatture riparte.
+              ...(attuale.provider !== dati.provider || attuale.ambiente !== dati.ambiente
+                ? { ricevuteRiconciliateFinoAl: null }
+                : {}),
               versione: { increment: 1 },
               modificatoDa: utenteId,
             },
