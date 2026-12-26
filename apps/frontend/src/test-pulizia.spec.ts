@@ -1,3 +1,6 @@
+import { Dialog } from 'primeng/dialog'
+import { DomHandler } from 'primeng/dom'
+
 /**
  * Salvaguardia globale fra uno spec e l'altro (Jasmine esegue gli hook di primo livello per
  * ogni spec di ogni file).
@@ -30,4 +33,21 @@ beforeEach(() => {
   document.body.classList.remove('p-overflow-hidden')
   const attivo = document.activeElement as HTMLElement | null
   if (attivo && attivo !== document.body) attivo.blur()
+})
+
+/**
+ * All'apertura `p-dialog` mette il focus sul primo campo con un timer di 150 ms, anche con le
+ * animazioni spente. Su un runner lento il timer scadeva a meta' di un test e rubava il focus
+ * appena controllato. Qui e' un microtask: dopo la change detection, prima di ogni timer.
+ * Un dialog che sceglie da se' il campo iniziale deve avere `[focusOnShow]="false"`.
+ */
+beforeAll(() => {
+  Dialog.prototype.focus = function (this: Dialog, contenuto?: HTMLElement) {
+    const el = contenuto ?? this.contentViewChild?.nativeElement
+    const campo =
+      DomHandler.getFocusableElement(el, '[autofocus]') || DomHandler.getFocusableElement(el)
+    const piede = this.footerViewChild?.nativeElement
+    if (campo) queueMicrotask(() => (campo as HTMLElement).focus())
+    else if (piede && el !== piede) this.focus(piede)
+  }
 })
