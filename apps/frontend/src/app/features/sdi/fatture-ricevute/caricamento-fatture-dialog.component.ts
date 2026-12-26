@@ -1,21 +1,21 @@
 import { CommonModule } from '@angular/common'
 import {
   Component,
-  DestroyRef,
   EventEmitter,
   HostListener,
   Input,
   OnChanges,
+  OnDestroy,
   Output,
   SimpleChanges,
   inject,
   signal,
 } from '@angular/core'
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
-import { EMPTY, Observable, Subject, defer, from, of, throwError, timer } from 'rxjs'
+import { EMPTY, Observable, Subject, Subscription, defer, from, of, throwError, timer } from 'rxjs'
 import { catchError, concatMap, map, retry, takeUntil, tap } from 'rxjs/operators'
+import { codiceErrore } from '../../listino/errori-azione'
 import { RipristinaFocusDirective } from '../../../shared/directives/ripristina-focus.directive'
 import { EsitoArchiviazioneFile, testoMotivoScarto } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
@@ -31,6 +31,10 @@ export const DIMENSIONE_MASSIMA_ZIP = 50 * MB
 export const MAX_NUOVI_TENTATIVI = 5
 /** Attesa quando `Retry-After-*` non c'è o non è leggibile (CORS in sviluppo). */
 export const ATTESA_PREDEFINITA_MS = 15_000
+/** 503 `CARICAMENTO_OCCUPATO`: il backend ne elabora uno alla volta, si aspetta il proprio turno. */
+export const ATTESA_OCCUPATO_MS = 5_000
+export const TETTO_OCCUPATO_MS = 5 * 60_000
+export const MSG_OCCUPATO = 'Un altro caricamento è in corso: attendo…'
 const INTESTAZIONI_ATTESA = [
   'Retry-After',
   'Retry-After-short',
@@ -45,6 +49,12 @@ interface Voce {
   errore: string | null
   /** Perché si sta aspettando (429). */
   nota: string | null
+}
+
+/** Tentativi già spesi sul file in corso. */
+interface Attese {
+  troppeRichieste: number
+  occupatoDal: number | null
 }
 
 function testoEsito(e: EsitoArchiviazioneFile): string {
@@ -64,18 +74,23 @@ function messaggioCaricamento(err: unknown): string {
     const m = e.error?.message
     return typeof m === 'string' && m ? m : 'il file è troppo grande'
   }
+  if (occupato(err)) return 'un altro caricamento è ancora in corso, riprova più tardi'
   if (e?.status === 429) return 'troppe richieste, riprova fra qualche minuto'
   if (e?.status === 403) return 'non hai i permessi per caricare le fatture'
   return 'caricamento non riuscito, riprova'
 }
 
-/** Millisecondi da attendere dopo un 429: il più lungo dei `Retry-After-*` (in secondi). */
-function attesaDa(err: unknown): number {
+const occupato = (err: unknown): boolean =>
+  (err as { status?: number } | null)?.status === 503 &&
+  codiceErrore(err) === 'CARICAMENTO_OCCUPATO'
+
+/** Millisecondi da attendere: il più lungo dei `Retry-After[-*]` (in secondi). */
+function attesaDa(err: unknown, predefinita: number): number {
   const intestazioni = (err as { headers?: { get(nome: string): string | null } }).headers
   const secondi = INTESTAZIONI_ATTESA.map(n => Number(intestazioni?.get(n))).filter(
     s => Number.isFinite(s) && s > 0
   )
-  return secondi.length ? Math.max(...secondi) * 1000 : ATTESA_PREDEFINITA_MS
+  return secondi.length ? Math.max(...secondi) * 1000 : predefinita
 }
 
 function troppoGrande(file: File): string | null {
@@ -175,9 +190,8 @@ function troppoGrande(file: File): string | null {
     `,
   ],
 })
-export class CaricamentoFattureDialogComponent implements OnChanges {
+export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   private readonly servizio = inject(FattureRicevuteService)
-  private readonly destroyRef = inject(DestroyRef)
 
   @Input() visible = false
   @Output() readonly chiuso = new EventEmitter<void>()
@@ -189,9 +203,15 @@ export class CaricamentoFattureDialogComponent implements OnChanges {
   readonly interrotto = signal(false)
   readonly testo = testoEsito
   private readonly stop$ = new Subject<void>()
+  private coda?: Subscription
 
   ngOnChanges(cambi: SimpleChanges): void {
     if (cambi['visible'] && this.visible && !this.inCorso()) this.voci.set([])
+  }
+
+  /** `unsubscribe` e non `takeUntil`: distruggendo non deve partire `complete` (e `caricate`). */
+  ngOnDestroy(): void {
+    this.coda?.unsubscribe()
   }
 
   @HostListener('window:beforeunload', ['$event'])
@@ -219,11 +239,8 @@ export class CaricamentoFattureDialogComponent implements OnChanges {
     if (daInviare.length === 0) return
     this.interrotto.set(false)
     this.inCorso.set(true)
-    from(daInviare)
-      .pipe(
-        concatMap(i => (this.interrotto() ? EMPTY : this.invia(i))),
-        takeUntilDestroyed(this.destroyRef)
-      )
+    this.coda = from(daInviare)
+      .pipe(concatMap(i => (this.interrotto() ? EMPTY : this.invia(i))))
       .subscribe({
         complete: () => {
           this.inCorso.set(false)
@@ -242,28 +259,43 @@ export class CaricamentoFattureDialogComponent implements OnChanges {
   }
 
   private invia(i: number): Observable<unknown> {
+    const attese: Attese = { troppeRichieste: 0, occupatoDal: null }
     return defer(() => {
       this.aggiorna(i, { stato: 'INVIO', nota: null })
       return this.servizio.carica(this.voci()[i].file)
     }).pipe(
-      retry({ count: MAX_NUOVI_TENTATIVI, delay: err => this.attendi(i, err) }),
+      retry({ delay: err => this.attendi(i, err, attese) }),
       map(r => ({ stato: 'FATTO' as const, esiti: r.esiti })),
       catchError(err => of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })),
       tap(esito => this.aggiorna(i, esito))
     )
   }
 
-  /** Solo il 429 si ritenta; interrompendo, l'attesa finisce senza altri invii. */
-  private attendi(i: number, err: unknown): Observable<unknown> {
-    if ((err as { status?: number } | null)?.status !== 429) return throwError(() => err)
+  /**
+   * Si ritentano solo il 429 (a numero) e il 503 di caricamento occupato (a tempo). Interrompendo,
+   * l'attesa finisce senza altri invii.
+   */
+  private attendi(i: number, err: unknown, attese: Attese): Observable<unknown> {
+    const inCoda = occupato(err)
+    if (!inCoda && (err as { status?: number } | null)?.status !== 429) {
+      return throwError(() => err)
+    }
     if (this.interrotto()) {
       this.aggiorna(i, { stato: 'NON_INVIATA' })
       return EMPTY
     }
-    const ms = attesaDa(err)
+    const ms = attesaDa(err, inCoda ? ATTESA_OCCUPATO_MS : ATTESA_PREDEFINITA_MS)
+    if (inCoda) {
+      attese.occupatoDal ??= Date.now()
+      if (Date.now() + ms - attese.occupatoDal > TETTO_OCCUPATO_MS) return throwError(() => err)
+    } else if (++attese.troppeRichieste > MAX_NUOVI_TENTATIVI) {
+      return throwError(() => err)
+    }
     this.aggiorna(i, {
       stato: 'ATTESA',
-      nota: `Troppe richieste: nuovo tentativo fra ${Math.ceil(ms / 1000)} secondi.`,
+      nota: inCoda
+        ? MSG_OCCUPATO
+        : `Troppe richieste: nuovo tentativo fra ${Math.ceil(ms / 1000)} secondi.`,
     })
     return timer(ms).pipe(takeUntil(this.stop$))
   }

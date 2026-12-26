@@ -3,9 +3,11 @@ import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { Subject, of, throwError } from 'rxjs'
 import {
+  ATTESA_OCCUPATO_MS,
   ATTESA_PREDEFINITA_MS,
   CaricamentoFattureDialogComponent,
   MAX_NUOVI_TENTATIVI,
+  TETTO_OCCUPATO_MS,
 } from './caricamento-fatture-dialog.component'
 import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
@@ -266,4 +268,90 @@ describe('CaricamentoFattureDialogComponent', () => {
     expect(uscita()).toBeFalse()
     window.onbeforeunload = diKarma
   })
+
+  const risposta503 = (codice: string, intestazioni: Record<string, string> = {}) =>
+    throwError(
+      () =>
+        new HttpErrorResponse({
+          status: 503,
+          error: { error: codice },
+          headers: new HttpHeaders(intestazioni),
+        })
+    )
+  const occupato = () => risposta503('CARICAMENTO_OCCUPATO', { 'Retry-After': '5' })
+  const TESTO_OCCUPATO = 'Un altro caricamento è in corso: attendo…'
+
+  it('503 occupato: attende Retry-After, ritenta lo stesso file, poi il successivo', fakeAsync(() => {
+    const risposte = [occupato, ok, ok]
+    let n = 0
+    servizio.carica.and.callFake(() => risposte[n++]())
+    scegli(xml('a.xml'), xml('b.xml'))
+    expect(q('fr-esito-0')!.textContent).toContain(TESTO_OCCUPATO)
+    tick(4999)
+    expect(inviati()).toEqual(['a.xml'])
+    tick(1)
+    fixture.detectChanges()
+    expect(inviati()).toEqual(['a.xml', 'a.xml', 'b.xml'])
+    expect(q('fr-esito-0')!.textContent).toContain('Archiviata')
+    flush()
+  }))
+
+  it('503 occupato senza Retry-After: 5 secondi', fakeAsync(() => {
+    let n = 0
+    servizio.carica.and.callFake(() => (n++ === 0 ? risposta503('CARICAMENTO_OCCUPATO') : ok()))
+    scegli(xml('a.xml'))
+    tick(ATTESA_OCCUPATO_MS - 1)
+    expect(servizio.carica.calls.count()).toBe(1)
+    tick(1)
+    expect(servizio.carica.calls.count()).toBe(2)
+    flush()
+  }))
+
+  it('503 con un altro codice: nessun nuovo tentativo', fakeAsync(() => {
+    servizio.carica.and.callFake(() => risposta503('ALTRO', { 'Retry-After': '5' }))
+    scegli(xml('a.xml'))
+    fixture.detectChanges()
+    tick(60_000)
+    expect(servizio.carica.calls.count()).toBe(1)
+    expect(q('fr-esito-0')!.textContent).toContain('Non caricata: caricamento non riuscito')
+    flush()
+  }))
+
+  it('503 oltre i 5 minuti: errore chiaro e si passa al file dopo', fakeAsync(() => {
+    servizio.carica.and.callFake(f => (f.name === 'a.xml' ? occupato() : ok()))
+    scegli(xml('a.xml'), xml('b.xml'))
+    // Molti più tentativi di quelli concessi al 429: conta il tempo, non il numero.
+    const tentativi = TETTO_OCCUPATO_MS / 5000
+    for (let i = 0; i < tentativi - 1; i++) tick(5000)
+    expect(inviati()).not.toContain('b.xml')
+    tick(5000)
+    fixture.detectChanges()
+    expect(inviati().filter(x => x === 'a.xml').length).toBe(tentativi + 1)
+    expect(inviati().at(-1)).toBe('b.xml')
+    expect(q('fr-esito-0')!.textContent).toContain(
+      'Non caricata: un altro caricamento è ancora in corso, riprova più tardi'
+    )
+    flush()
+  }))
+
+  it('Interrompi durante l’attesa del 503: nessun altro invio', fakeAsync(() => {
+    servizio.carica.and.callFake(occupato)
+    scegli(xml('a.xml'), xml('b.xml'))
+    interrompi()
+    tick(TETTO_OCCUPATO_MS)
+    expect(servizio.carica.calls.count()).toBe(1)
+    expect(q('fr-esito-0')!.textContent).toContain('Non inviata')
+    expect(q('fr-esito-1')!.textContent).toContain('Non inviata')
+    flush()
+  }))
+
+  it('distruzione durante l’attesa: nessun altro POST', fakeAsync(() => {
+    servizio.carica.and.callFake(occupato)
+    scegli(xml('a.xml'), xml('b.xml'))
+    fixture.destroy()
+    tick(TETTO_OCCUPATO_MS)
+    expect(servizio.carica.calls.count()).toBe(1)
+    expect(caricate).toBe(0)
+    flush()
+  }))
 })
