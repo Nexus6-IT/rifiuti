@@ -505,7 +505,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
     it('100 passive in errore non escludono una notifica in attesa della trasmissione', async () => {
       const x = await aziendaConInviata()
       for (let i = 0; i < 100; i++) {
-        await passiva(x.az.tenantId, `rotta-${i}`, null)
+        await passiva(x.az.tenantId, `rotta-${i}`, `ERRORE_DAL:${new Date().toISOString()}`)
       }
       await ricevi(x, 'e-rc', notifica('RC'))
       await owner.$executeRawUnsafe(

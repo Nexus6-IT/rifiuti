@@ -4,8 +4,6 @@
 //
 // Non segnala gli scarti: lo fa chi chiude l'evento, e solo se l'ha chiuso davvero.
 //
-// Non segnala gli scarti: lo fa chi chiude l'evento, e solo se l'ha chiuso davvero.
-//
 // Gli errori che escono di qui finiscono nei log: portano solo la fase e il nome o il codice
 // dell'errore originale, mai il suo messaggio, che puo' citare dati della fattura.
 import { Injectable } from '@nestjs/common'
