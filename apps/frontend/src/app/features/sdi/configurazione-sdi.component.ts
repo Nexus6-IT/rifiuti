@@ -13,6 +13,7 @@ import { leggiErroriAzione } from '../listino/errori-azione'
 import { ConfigurazioneSdiService } from './configurazione-sdi.service'
 import {
   ConfigurazioneSdi,
+  PASSI_ONBOARDING_AIUTI,
   PASSI_ONBOARDING_ETICHETTE,
   PROVIDER_SDI_ETICHETTE,
   puoConfigurareSdi,
@@ -253,12 +254,16 @@ const MESSAGGIO_VERSIONE =
                   [disabled]="!puoModificare() || inCorso()"
                   (change)="passo(p, $any($event.target).checked)"
                   [attr.data-testid]="'sdi-passo-' + p"
+                  [attr.aria-describedby]="aiutoPasso(p) ? 'sdi-aiuto-' + p : null"
                 />
                 {{ etichettaPasso(p) }}
               </label>
               <span *ngIf="c.onboarding[p] as s" class="nota-pagina">
                 — {{ s.il | date: 'dd/MM/yyyy' }}
               </span>
+              <p *ngIf="aiutoPasso(p) as aiuto" class="nota-pagina" [id]="'sdi-aiuto-' + p">
+                {{ aiuto }}
+              </p>
             </li>
           </ul>
         </section>
@@ -293,6 +298,7 @@ export class ConfigurazioneSdiComponent implements OnInit {
 
   readonly puoModificare = () => puoConfigurareSdi(this.auth.currentUser()?.role)
   readonly etichettaPasso = (p: string) => PASSI_ONBOARDING_ETICHETTE[p] ?? p
+  readonly aiutoPasso = (p: string): string | null => PASSI_ONBOARDING_AIUTI[p] ?? null
 
   ngOnInit(): void {
     this.carica()

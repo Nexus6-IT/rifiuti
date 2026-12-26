@@ -40,6 +40,8 @@ const MAPPA_MODULI: Record<string, string | string[]> = {
   'clienti/fatturazione': 'contratti',
   'legami/da-collegare': 'contratti',
   'sdi/configurazione': 'sdi',
+  'sdi/fatture-ricevute': 'sdi',
+  'sdi/fatture-ricevute/:id': 'sdi',
   'conservazione/configurazione': 'conservazione',
   'conservazione/pacchetti': 'conservazione',
   'conservazione/pacchetti/:id': 'conservazione',

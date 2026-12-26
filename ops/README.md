@@ -794,6 +794,30 @@ F2-9, gia' in produzione, ha `20261101500000`).
 
 ---
 
+## Fatture ricevute (4.5p): limite di upload in nginx
+
+Lo zip delle fatture ricevute arriva a 50 MB. Servono **due** limiti, entrambi sulla sola rotta
+`/api/v1/fatture-ricevute/caricamento`:
+
+1. nginx del frontend (`apps/frontend/nginx.conf`): `location =` dedicata con `client_max_body_size 52m`,
+   gia' nel repo (arriva col deploy dell'immagine). Il resto di `/api/` resta a 6m.
+2. vhost di sistema sul VPS (oggi 25m): **va aggiornato a mano**, altrimenti gli zip oltre 25 MB
+   ricevono 413. Aggiungere nel `server` una location con le stesse direttive `proxy_*` di quella
+   esistente verso `127.0.0.1:3017` (e gli eventuali `add_header`, che in una location nuova non si
+   ereditano se ne dichiara di propri), piu' il limite:
+
+   ```nginx
+   location = /api/v1/fatture-ricevute/caricamento {
+       client_max_body_size 52m;
+       proxy_pass http://127.0.0.1:3017;
+       # ... stessi proxy_set_header e timeout della location esistente
+   }
+   ```
+
+   Poi `nginx -t && systemctl reload nginx`.
+
+---
+
 ## F2-9 trasmissione del registro a RENTRI
 
 Migration `20261101500000_trasmissione_registro_rentri`: tabella `movimenti_trasmissione_rentri`
@@ -1283,8 +1307,8 @@ dato. Dopo ogni `migrate deploy` rilanciare `ops/db-ruoli.sh` (i privilegi stann
 ## Fatture ricevute: caricamento degli zip
 
 `POST /api/v1/fatture-ricevute/caricamento` accetta zip fino a 50 MB. Il `nginx.conf` del frontend ha
-`client_max_body_size 51m` solo su quella rotta; il vhost di sistema sul VPS e' a 25m e va portato ad
-almeno 51m per la stessa rotta, altrimenti uno zip oltre 25 MB riceve 413 prima di arrivare al backend.
+`client_max_body_size 52m` solo su quella rotta; il vhost di sistema sul VPS e' a 25m e va portato a
+52m per la stessa rotta, altrimenti uno zip oltre 25 MB riceve 413 prima di arrivare al backend.
 Il backend elabora un caricamento alla volta per processo (gli altri aspettano 10 s, poi 503
 `CARICAMENTO_OCCUPATO`): tenere attivo il buffering delle richieste di nginx (default), cosi' un client
 lento non occupa il posto.
