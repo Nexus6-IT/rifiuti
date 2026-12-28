@@ -1,0 +1,666 @@
+import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop'
+import {
+  HttpClientTestingModule,
+  HttpTestingController,
+  TestRequest,
+} from '@angular/common/http/testing'
+import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { By } from '@angular/platform-browser'
+import { provideNoopAnimations } from '@angular/platform-browser/animations'
+import { AuthService } from '../../core/services/auth.service'
+import { ToastService } from '../../core/services/toast.service'
+import { environment } from '../../../environments/environment'
+import { oggiIso } from '../ritiri/ritiri.model'
+import { GiroVista, NonAssegnatoVista, PropostaGiriVista, TappaVista } from './giri.model'
+import { LEAFLET } from './leaflet.token'
+import { MappaGiriComponent } from './mappa-giri.component'
+import { PianificazioneGiriComponent } from './pianificazione-giri.component'
+
+const base = `${environment.apiUrl}/giri`
+
+const tappa = (id: string, ordine: number, p: Partial<TappaVista> = {}): TappaVista => ({
+  ritiroId: id,
+  versione: 1,
+  ordine,
+  bloccata: false,
+  motivoBlocco: null,
+  avvisi: [],
+  produttore: `Ditta ${id}`,
+  sede: 'Via Roma 1',
+  comune: 'Lodi',
+  cerCode: '170504',
+  descrizione: 'Terre e rocce',
+  quantita: 1250.5,
+  unita: 'kg',
+  kg: 1250.5,
+  adr: false,
+  fascia: 'MATTINA',
+  latitudine: 45 + ordine / 10,
+  longitudine: 9,
+  ...p,
+})
+
+const fuori = (id: string, p: Partial<NonAssegnatoVista> = {}): NonAssegnatoVista => {
+  const { ordine: _ordine, ...resto } = tappa(id, 1)
+  return { ...resto, motivo: 'PORTATA', ...p }
+}
+
+const giro = (n: 1 | 2, tappe: TappaVista[], p: Partial<GiroVista> = {}): GiroVista => ({
+  automezzo: { id: `m${n}`, targa: `AA00${n}BB`, portataKg: 3500, adr: false },
+  autista: { id: `u${n}`, etichetta: `Autista ${n}` },
+  trasportatoreId: 't1',
+  tappe,
+  caricoKg: 1250.5,
+  km: 12.3,
+  avvisi: [],
+  ...p,
+})
+
+const proposta = (p: Partial<PropostaGiriVista> = {}): PropostaGiriVista => ({
+  data: '2026-12-29',
+  giri: [
+    giro(1, [tappa('r1', 1), tappa('r2', 2, { versione: 4 })]),
+    giro(2, [tappa('r3', 1, { versione: 7 })]),
+  ],
+  nonAssegnati: [fuori('r4', { versione: 2 })],
+  ritiriTerzi: [],
+  depositi: [{ trasportatoreId: 't1', etichetta: 'Deposito', latitudine: 45, longitudine: 9 }],
+  mezziDisponibili: [1, 2, 3].map(n => ({
+    id: `m${n}`,
+    targa: `AA00${n}BB`,
+    trasportatoreId: 't1',
+    portataKg: 3500,
+    adr: false,
+  })),
+  autistiDisponibili: [
+    { id: 'u1', etichetta: 'Autista 1', trasportatoreId: 't1', adrValido: true },
+    { id: 'u2', etichetta: 'Autista 2', trasportatoreId: 't1', adrValido: false },
+    { id: 'u9', etichetta: 'Autista di altri', trasportatoreId: 't9', adrValido: true },
+  ],
+  kmTotali: 24.6,
+  errori: [],
+  ...p,
+})
+
+/** Leaflet finto: conta le linee e ricorda i gestori dei click. */
+function leafletFinto() {
+  const linee: unknown[] = []
+  const click = new Map<string, () => void>()
+  const strato = (titolo?: string) => {
+    const s = {
+      addTo: () => s,
+      bindTooltip: () => s,
+      clearLayers: () => (linee.length = 0),
+      on: (_e: string, f: () => void) => {
+        if (titolo) click.set(titolo, f)
+        return s
+      },
+    }
+    return s
+  }
+  const mappa = {
+    setView: () => mappa,
+    fitBounds: () => mappa,
+    invalidateSize: () => mappa,
+    remove: () => undefined,
+  }
+  const L = {
+    map: () => mappa,
+    tileLayer: () => strato(),
+    layerGroup: () => strato(),
+    circleMarker: () => strato(),
+    marker: (_p: unknown, o: { title: string }) => strato(o.title),
+    polyline: (punti: unknown) => {
+      linee.push(punti)
+      return strato()
+    },
+    divIcon: (o: unknown) => o,
+  }
+  return { L, linee, click }
+}
+
+describe('PianificazioneGiriComponent', () => {
+  let fixture: ComponentFixture<PianificazioneGiriComponent>
+  let http: HttpTestingController
+  let finto: ReturnType<typeof leafletFinto>
+  let toast: jasmine.SpyObj<ToastService>
+
+  const q = <T extends HTMLElement = HTMLElement>(id: string): T | null =>
+    document.body.querySelector<T>(`[data-testid="${id}"]`)
+  const bottone = (id: string): HTMLButtonElement => {
+    const e = q(id)
+    const b = e instanceof HTMLButtonElement ? e : e?.querySelector('button')
+    if (!b) throw new Error(`bottone ${id} assente`)
+    return b
+  }
+  const testo = (id: string): string => q(id)?.textContent?.replace(/\s+/g, ' ') ?? ''
+  const ridisegna = async (): Promise<void> => {
+    fixture.detectChanges()
+    await fixture.whenStable()
+    fixture.detectChanges()
+  }
+  const clic = async (id: string): Promise<void> => {
+    bottone(id).click()
+    await ridisegna()
+  }
+  const rispondi = async (r: TestRequest, corpo: PropostaGiriVista): Promise<void> => {
+    // Nella zona, come una risposta vera: così whenStable aspetta anche il ripristino del focus.
+    fixture.ngZone?.run(() => r.flush(corpo))
+    await ridisegna()
+  }
+  const sposta = async (id: string, mezzo: string | null, indice: number): Promise<void> => {
+    fixture.componentInstance.sposta(id, mezzo, indice)
+    await ridisegna()
+  }
+  const valuta = (): TestRequest => http.expectOne(`${base}/valuta`)
+  const tappeDi = (contenitore: string): string[] =>
+    Array.from(q(contenitore)?.querySelectorAll('li[data-ritiro]') ?? []).map(
+      e => e.getAttribute('data-ritiro') ?? ''
+    )
+
+  async function monta(ruolo = 'OPERATOR'): Promise<void> {
+    finto = leafletFinto()
+    toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error', 'info', 'warn'])
+    TestBed.configureTestingModule({
+      imports: [PianificazioneGiriComponent, HttpClientTestingModule],
+      providers: [
+        provideNoopAnimations(),
+        { provide: LEAFLET, useValue: finto.L },
+        { provide: ToastService, useValue: toast },
+        { provide: AuthService, useValue: { currentUser: () => ({ role: ruolo }) } },
+      ],
+    })
+    fixture = TestBed.createComponent(PianificazioneGiriComponent)
+    http = TestBed.inject(HttpTestingController)
+    // Nel documento, altrimenti il focus non si puo' controllare.
+    document.body.appendChild(fixture.nativeElement)
+    await ridisegna()
+  }
+
+  async function proponi(p: PropostaGiriVista = proposta()): Promise<void> {
+    await clic('pg-proponi')
+    await rispondi(http.expectOne(`${base}/proposta`), p)
+  }
+
+  afterEach(() => http.verify())
+
+  it('«Proponi giri» chiede la proposta per domani, senza partire da solo', async () => {
+    await monta()
+    http.expectNone(`${base}/proposta`)
+    await clic('pg-proponi')
+
+    const domani = new Date()
+    domani.setDate(domani.getDate() + 1)
+    const r = http.expectOne(`${base}/proposta`)
+    expect(r.request.method).toBe('POST')
+    expect(r.request.body).toEqual({ data: oggiIso(domani) })
+    r.flush(proposta())
+  })
+
+  it('una colonna per giro con le tappe in ordine e una linea per giro sulla mappa', async () => {
+    await monta()
+    await proponi()
+
+    expect(tappeDi('pg-giro-m1')).toEqual(['r1', 'r2'])
+    expect(tappeDi('pg-giro-m2')).toEqual(['r3'])
+    expect(testo('pg-giro-m1')).toContain('AA001BB')
+    expect(testo('pg-giro-m1')).toContain('1.250,5 / 3.500 kg')
+    expect(testo('pg-giro-m1')).toContain('12,3 km')
+    expect(finto.linee.length).toBe(2)
+  })
+
+  it('sposta manda a /valuta l’assegnazione aggiornata e intanto mostra gia’ la correzione', async () => {
+    await monta()
+    await proponi()
+    await sposta('r1', 'm2', 1)
+
+    expect(tappeDi('pg-giro-m2')).toEqual(['r3', 'r1'])
+    const r = valuta()
+    expect(r.request.body).toEqual({
+      data: '2026-12-29',
+      giri: [
+        { automezzoId: 'm1', autistaId: 'u1', ritiroIds: ['r2'] },
+        { automezzoId: 'm2', autistaId: 'u2', ritiroIds: ['r3', 'r1'] },
+      ],
+    })
+    expect(bottone('pg-conferma').disabled).toBeTrue()
+    await rispondi(
+      r,
+      proposta({
+        giri: [
+          giro(1, [tappa('r2', 1)], { km: 5 }),
+          giro(2, [tappa('r3', 1), tappa('r1', 2)], { km: 30 }),
+        ],
+      })
+    )
+    expect(testo('pg-giro-m2')).toContain('30 km')
+    expect(bottone('pg-conferma').disabled).toBeFalse()
+  })
+
+  it('l’indice e’ la posizione finale anche nello stesso giro; uno spostamento nullo non chiama il server', async () => {
+    await monta()
+    await proponi()
+    await sposta('r1', 'm1', 0)
+    http.expectNone(`${base}/valuta`)
+
+    await sposta('r1', 'm1', 1)
+    const r = valuta()
+    expect(r.request.body.giri[0].ritiroIds).toEqual(['r2', 'r1'])
+    r.flush(proposta())
+  })
+
+  it('un giro svuotato non esce piu’; un mezzo libero apre un giro da completare con l’autista', async () => {
+    await monta()
+    await proponi()
+    await sposta('r3', 'm3', 0)
+
+    const r = valuta()
+    expect(r.request.body.giri).toEqual([
+      { automezzoId: 'm1', autistaId: 'u1', ritiroIds: ['r1', 'r2'] },
+      { automezzoId: 'm3', autistaId: null, ritiroIds: ['r3'] },
+    ])
+    r.flush(proposta())
+  })
+
+  it('due correzioni rapide: la seconda parte dalla prima e vale solo l’ultima risposta', async () => {
+    await monta()
+    await proponi()
+    await sposta('r1', 'm2', 0)
+    const prima = valuta()
+    await sposta('r2', 'm2', 0)
+
+    expect(prima.cancelled).toBeTrue()
+    const seconda = valuta()
+    expect(seconda.request.body.giri).toEqual([
+      { automezzoId: 'm2', autistaId: 'u2', ritiroIds: ['r2', 'r1', 'r3'] },
+    ])
+    await rispondi(
+      seconda,
+      proposta({ giri: [giro(2, [tappa('r2', 1), tappa('r1', 2), tappa('r3', 3)])] })
+    )
+    expect(q('pg-giro-m1')).toBeNull()
+    expect(tappeDi('pg-giro-m2')).toEqual(['r2', 'r1', 'r3'])
+  })
+
+  it('una risposta di /valuta in volo non sovrascrive una nuova proposta', async () => {
+    await monta()
+    await proponi(
+      proposta({ nonAssegnati: [fuori('r4', { bloccata: true, motivoBlocco: 'MANUALE' })] })
+    )
+    await sposta('r1', 'm2', 0)
+    const vecchia = valuta()
+    await clic('pg-sblocca-r4')
+    await clic('pg-scarta-conferma')
+    expect(vecchia.cancelled).toBeTrue()
+    http.expectOne(`${base}/proposta`).flush(proposta())
+  })
+
+  it('se /valuta fallisce torna all’ultima situazione valida e lo dice', async () => {
+    await monta()
+    await proponi()
+    await sposta('r1', 'm2', 0)
+    valuta().flush({ message: 'Servizio non disponibile' }, { status: 503, statusText: 'KO' })
+    await ridisegna()
+
+    expect(tappeDi('pg-giro-m1')).toEqual(['r1', 'r2'])
+    expect(testo('pg-errore')).toContain('Servizio non disponibile')
+    expect(bottone('pg-conferma').disabled).toBeFalse()
+  })
+
+  it('errore ADR_MEZZO: messaggio sulla tappa e conferma disabilitata', async () => {
+    await monta()
+    await proponi()
+    await sposta('r1', 'm2', 0)
+    await rispondi(
+      valuta(),
+      proposta({
+        giri: [giro(1, [tappa('r2', 1)]), giro(2, [tappa('r1', 1, { adr: true }), tappa('r3', 2)])],
+        errori: [{ codice: 'ADR_MEZZO', ritiroId: 'r1', automezzoId: 'm2' }],
+      })
+    )
+    expect(testo('pg-tappa-r1')).toContain('Rifiuto ADR su un mezzo non abilitato ADR')
+    expect(testo('pg-tappa-r3')).not.toContain('non abilitato')
+    expect(bottone('pg-conferma').disabled).toBeTrue()
+    expect(testo('pg-impedimento')).toContain('Correggi')
+  })
+
+  it('mostra subito gli errori presenti gia’ nella proposta (AUTISTA_DUPLICATO)', async () => {
+    await monta()
+    await proponi(
+      proposta({ errori: [{ codice: 'AUTISTA_DUPLICATO', automezzoId: 'm2', autistaId: 'u1' }] })
+    )
+    expect(testo('pg-giro-m2')).toContain('L’autista è già in un altro giro')
+    expect(testo('pg-giro-m1')).not.toContain('già in un altro giro')
+    expect(bottone('pg-conferma').disabled).toBeTrue()
+  })
+
+  it('un errore senza tappa ne’ giro visibili compare comunque in alto', async () => {
+    await monta()
+    await proponi(proposta({ errori: [{ codice: 'RITIRO_SCONOSCIUTO', ritiroId: 'sparito' }] }))
+    expect(testo('pg-errori-generali')).toContain('Un ritiro non è più da pianificare')
+  })
+
+  it('un ritiro senza coordinate trascinato in un giro torna fra i non assegnati, e lo dice', async () => {
+    await monta()
+    const senzaPunto = fuori('r4', {
+      motivo: 'COORDINATE_MANCANTI',
+      latitudine: null,
+      longitudine: null,
+    })
+    await proponi(proposta({ nonAssegnati: [senzaPunto] }))
+    await sposta('r4', 'm1', 0)
+    expect(tappeDi('pg-giro-m1')).toEqual(['r4', 'r1', 'r2'])
+    bottone('pg-sposta-r4').focus()
+    await rispondi(valuta(), proposta({ nonAssegnati: [senzaPunto] }))
+
+    expect(tappeDi('pg-giro-m1')).toEqual(['r1', 'r2'])
+    expect(tappeDi('pg-fuori')).toEqual(['r4'])
+    // La tappa e' ridisegnata nell'altra colonna: il focus la segue.
+    expect(document.activeElement).toBe(bottone('pg-sposta-r4'))
+    expect(testo('pg-messaggio')).toContain('Ditta r4')
+    expect(testo('pg-messaggio')).toContain('Unità locale senza coordinate')
+  })
+
+  it('i non assegnati hanno il motivo in chiaro, i ritiri di terzi un riquadro a parte', async () => {
+    await monta()
+    await proponi(
+      proposta({
+        nonAssegnati: [
+          fuori('a', { motivo: 'COORDINATE_MANCANTI' }),
+          fuori('b', { motivo: 'PORTATA' }),
+          fuori('c', { motivo: 'ADR' }),
+          fuori('d', { motivo: 'NESSUN_MEZZO_O_AUTISTA' }),
+          fuori('e', { motivo: 'BLOCCATO_SENZA_MEZZO' }),
+        ],
+        ritiriTerzi: [
+          { ritiroId: 'x', trasportatore: 'Terzi S.r.l.', produttore: 'Ditta x', comune: 'Crema' },
+        ],
+      })
+    )
+    expect(testo('pg-tappa-a')).toContain('Unità locale senza coordinate')
+    expect(testo('pg-tappa-b')).toContain('Supera la portata di ogni mezzo')
+    expect(testo('pg-tappa-c')).toContain('Nessun mezzo o autista ADR disponibile')
+    expect(testo('pg-tappa-d')).toContain('Nessun mezzo o autista libero')
+    expect(testo('pg-tappa-e')).toContain('Bloccato a mano senza mezzo')
+    expect(testo('pg-terzi')).toContain('Terzi S.r.l.')
+  })
+
+  it('l’avviso PORTATA_SUPERATA si vede sulla colonna e non impedisce la conferma', async () => {
+    await monta()
+    await proponi(proposta({ giri: [giro(1, [tappa('r1', 1)], { avvisi: ['PORTATA_SUPERATA'] })] }))
+    expect(testo('pg-giro-m1')).toContain('Portata superata')
+    expect(bottone('pg-conferma').disabled).toBeFalse()
+  })
+
+  it('conferma manda le versioni di tutte le tappe e dei non assegnati, poi chiude l’anteprima', async () => {
+    await monta()
+    await proponi()
+    await clic('pg-conferma')
+    const r = http.expectOne(`${base}/conferma`)
+    expect(r.request.body).toEqual({
+      data: '2026-12-29',
+      giri: [
+        {
+          automezzoId: 'm1',
+          autistaId: 'u1',
+          tappe: [
+            { ritiroId: 'r1', versione: 1 },
+            { ritiroId: 'r2', versione: 4 },
+          ],
+        },
+        { automezzoId: 'm2', autistaId: 'u2', tappe: [{ ritiroId: 'r3', versione: 7 }] },
+      ],
+      nonAssegnati: [{ ritiroId: 'r4', versione: 2 }],
+    })
+    // Durante la conferma l'anteprima e' ferma.
+    await sposta('r1', 'm2', 0)
+    http.expectNone(`${base}/valuta`)
+
+    r.flush({ aggiornati: 4 })
+    await ridisegna()
+    expect(q('pg-giro-m1')).toBeNull()
+    expect(testo('pg-messaggio')).toContain('Giri confermati')
+    expect(toast.success).toHaveBeenCalled()
+  })
+
+  it('409 alla conferma: lo dice e chiede una nuova proposta', async () => {
+    await monta()
+    await proponi()
+    await clic('pg-conferma')
+    http
+      .expectOne(`${base}/conferma`)
+      .flush({ error: 'RITIRO_MODIFICATO' }, { status: 409, statusText: 'Conflict' })
+    await ridisegna()
+
+    const atteso = 'Alcuni ritiri sono cambiati nel frattempo: ripropongo i giri.'
+    expect(testo('pg-messaggio')).toContain(atteso)
+    const nuova = http.expectOne(`${base}/proposta`)
+    expect(nuova.request.body).toEqual({ data: '2026-12-29' })
+    await rispondi(nuova, proposta({ giri: [giro(1, [tappa('r1', 1, { versione: 9 })])] }))
+    expect(testo('pg-messaggio')).toContain(atteso)
+    expect(tappeDi('pg-giro-m1')).toEqual(['r1'])
+  })
+
+  it('400 alla conferma: messaggio del server e anteprima intatta', async () => {
+    await monta()
+    await proponi()
+    await clic('pg-conferma')
+    http
+      .expectOne(`${base}/conferma`)
+      .flush(
+        { error: 'PIANIFICAZIONE_NON_VALIDA', message: ['Manca l’autista.'] },
+        { status: 400, statusText: 'Bad Request' }
+      )
+    await ridisegna()
+    expect(testo('pg-errore')).toContain('Manca l’autista.')
+    expect(tappeDi('pg-giro-m1')).toEqual(['r1', 'r2'])
+  })
+
+  it('«Sblocca» rilancia la proposta con l’id in sbloccati, che resta nelle richieste dopo', async () => {
+    await monta()
+    const bloccata = tappa('r1', 1, { bloccata: true, motivoBlocco: 'MANUALE' })
+    await proponi(proposta({ giri: [giro(1, [bloccata, tappa('r2', 2)])] }))
+    await clic('pg-sblocca-r1')
+    const r = http.expectOne(`${base}/proposta`)
+    expect(r.request.body).toEqual({ data: '2026-12-29', sbloccati: ['r1'] })
+    await rispondi(r, proposta())
+
+    await sposta('r1', 'm2', 0)
+    const v = valuta()
+    expect(v.request.body.sbloccati).toEqual(['r1'])
+    await rispondi(v, proposta())
+    await clic('pg-conferma')
+    const c = http.expectOne(`${base}/conferma`)
+    expect(c.request.body.sbloccati).toEqual(['r1'])
+    c.flush({ aggiornati: 1 })
+  })
+
+  it('con correzioni fatte, «Sblocca» e «Proponi giri» chiedono prima di scartarle', async () => {
+    await monta()
+    const bloccata = fuori('r4', { bloccata: true, motivoBlocco: 'MANUALE' })
+    await proponi(proposta({ nonAssegnati: [bloccata] }))
+    await sposta('r1', 'm2', 0)
+    await rispondi(valuta(), proposta({ nonAssegnati: [bloccata] }))
+
+    await clic('pg-sblocca-r4')
+    http.expectNone(`${base}/proposta`)
+    await clic('pg-scarta-indietro')
+    http.expectNone(`${base}/proposta`)
+
+    await clic('pg-proponi')
+    http.expectNone(`${base}/proposta`)
+    await clic('pg-scarta-conferma')
+    http.expectOne(`${base}/proposta`).flush(proposta())
+  })
+
+  it('una tappa bloccata non si sposta; col FIR non si puo’ nemmeno sbloccare', async () => {
+    await monta()
+    await proponi(
+      proposta({
+        giri: [
+          giro(1, [
+            tappa('r1', 1, { bloccata: true, motivoBlocco: 'FIR' }),
+            tappa('r2', 2, { bloccata: true, motivoBlocco: 'MANUALE' }),
+          ]),
+        ],
+      })
+    )
+    await sposta('r1', null, 0)
+    http.expectNone(`${base}/valuta`)
+    expect(q('pg-sposta-r1')).toBeNull()
+    expect(q('pg-sblocca-r1')).toBeNull()
+    expect(q('pg-sblocca-r2')).not.toBeNull()
+    // Con tutte le tappe bloccate la conferma non scriverebbe un autista diverso.
+    expect(q<HTMLSelectElement>('pg-autista-m1')?.disabled).toBeTrue()
+  })
+
+  it('l’autista si sceglie fra quelli dello stesso trasportatore', async () => {
+    await monta()
+    await proponi()
+    const select = q<HTMLSelectElement>('pg-autista-m1')!
+    const voci = Array.from(select.options).map(o => o.textContent?.trim())
+    expect(voci).toEqual(['Nessun autista', 'Autista 1', 'Autista 2 (senza ADR)'])
+
+    select.selectedIndex = 2
+    select.dispatchEvent(new Event('change'))
+    await ridisegna()
+    const r = valuta()
+    expect(r.request.body.giri[0].autistaId).toBe('u2')
+    r.flush(proposta())
+  })
+
+  it('«Escludi autista» lo toglie dal giro e lo manda fra gli esclusi; si puo’ riammettere', async () => {
+    await monta()
+    await proponi()
+    await clic('pg-escludi-m1')
+    const r = valuta()
+    expect(r.request.body.autistiEsclusi).toEqual(['u1'])
+    expect(r.request.body.giri[0].autistaId).toBeNull()
+    await rispondi(r, proposta({ giri: [giro(1, [tappa('r1', 1)], { autista: null })] }))
+
+    expect(testo('pg-esclusi')).toContain('Autista 1')
+    await clic('pg-riammetti-u1')
+    const dopo = valuta()
+    expect(dopo.request.body.autistiEsclusi).toBeUndefined()
+    dopo.flush(proposta())
+  })
+
+  it('da tastiera: frecce su e giu’, col focus che resta sulla tappa spostata', async () => {
+    await monta()
+    await proponi()
+    expect(bottone('pg-su-r1').disabled).toBeTrue()
+    expect(bottone('pg-giu-r2').disabled).toBeTrue()
+    expect(bottone('pg-giu-r1').getAttribute('aria-label')).toContain('Ditta r1')
+
+    bottone('pg-giu-r1').focus()
+    await clic('pg-giu-r1')
+    const r = valuta()
+    expect(r.request.body.giri[0].ritiroIds).toEqual(['r2', 'r1'])
+    // La freccia giu' ora e' disabilitata (ultima tappa): il focus passa a quella su.
+    expect(document.activeElement).toBe(bottone('pg-su-r1'))
+    expect(testo('pg-annuncio')).toContain('Ditta r1: tappa 2 del giro AA001BB')
+    r.flush(proposta())
+  })
+
+  it('da tastiera: il menu «Sposta in…» elenca giri, mezzi liberi e non assegnati', async () => {
+    await monta()
+    await proponi()
+    const apri = bottone('pg-sposta-r1')
+    expect(apri.getAttribute('aria-label')).toBe('Sposta in… Ditta r1')
+    expect(apri.getAttribute('aria-haspopup')).toBe('menu')
+    await clic('pg-sposta-r1')
+
+    const voci = Array.from(document.querySelectorAll<HTMLElement>('.p-menu .p-menuitem-link'))
+    expect(voci.map(v => v.textContent?.trim())).toEqual([
+      'Giro AA002BB',
+      'Nuovo giro con AA003BB',
+      'Non assegnati',
+    ])
+    voci[0].click()
+    await ridisegna()
+    const r = valuta()
+    expect(r.request.body.giri[1].ritiroIds).toEqual(['r3', 'r1'])
+    // PrimeNG annuncia la chiusura del menu alla fine dell'animazione, dopo il primo ridisegno.
+    await ridisegna()
+    expect(document.activeElement).toBe(bottone('pg-sposta-r1'))
+    r.flush(proposta())
+  })
+
+  it('il trascinamento fra colonne passa da sposta con mezzo e posizione di arrivo', async () => {
+    await monta()
+    await proponi()
+    const liste = fixture.debugElement.queryAll(By.directive(CdkDropList))
+    expect(liste.length).toBe(3)
+    // Un cdkDrag che non vede la sua lista si trascina ma non arriva mai in un'altra colonna.
+    const tappe = fixture.debugElement.queryAll(By.directive(CdkDrag))
+    const contenitori = tappe.map(t =>
+      liste.findIndex(l => l.injector.get(CdkDropList) === t.injector.get(CdkDrag).dropContainer)
+    )
+    expect(contenitori).toEqual([0, 0, 1, 2])
+
+    const arrivo = liste[1].injector.get(CdkDropList)
+    arrivo.dropped.emit({
+      item: { data: 'r1' },
+      container: arrivo,
+      currentIndex: 0,
+    } as CdkDragDrop<unknown>)
+    await ridisegna()
+    const r = valuta()
+    expect(r.request.body.giri[1].ritiroIds).toEqual(['r1', 'r3'])
+    await rispondi(r, proposta())
+
+    const nonAssegnati = liste[2].injector.get(CdkDropList)
+    nonAssegnati.dropped.emit({
+      item: { data: 'r3' },
+      container: nonAssegnati,
+      currentIndex: 0,
+    } as CdkDragDrop<unknown>)
+    await ridisegna()
+    const via = valuta()
+    expect(via.request.body.giri).toEqual([
+      { automezzoId: 'm1', autistaId: 'u1', ritiroIds: ['r1', 'r2'] },
+    ])
+    via.flush(proposta())
+  })
+
+  it('clic su un punto della mappa: evidenzia la tappa e apre il dettaglio', async () => {
+    await monta()
+    await proponi()
+    const mappa = fixture.debugElement.query(By.directive(MappaGiriComponent))
+    ;(mappa.componentInstance as MappaGiriComponent).puntoSelezionato.emit('r3')
+    await ridisegna()
+
+    expect(q('pg-tappa-r3')?.getAttribute('aria-current')).toBe('true')
+    expect(testo('pg-dettaglio')).toContain('Ditta r3')
+    expect(testo('pg-dettaglio')).toContain('1.250,5 kg')
+    await clic('pg-dettaglio-chiudi')
+    expect(q('pg-dettaglio')).toBeNull()
+    expect(document.activeElement).toBe(bottone('pg-dettagli-r3'))
+  })
+
+  it('cambiare data chiude l’anteprima e ignora la proposta in arrivo', async () => {
+    await monta()
+    await clic('pg-proponi')
+    const vecchia = http.expectOne(`${base}/proposta`)
+    fixture.componentInstance.cambiaData('2027-01-04')
+    await ridisegna()
+    expect(vecchia.cancelled).toBeTrue()
+    await clic('pg-proponi')
+    const r = http.expectOne(`${base}/proposta`)
+    expect(r.request.body).toEqual({ data: '2027-01-04' })
+    r.flush(proposta({ data: '2027-01-04' }))
+  })
+
+  it('nessun ritiro nel giorno: lo dice e non offre la conferma', async () => {
+    await monta()
+    await proponi(proposta({ giri: [], nonAssegnati: [] }))
+    expect(testo('pg-vuota')).toContain('Nessun ritiro da pianificare')
+    expect(q('pg-conferma')).toBeNull()
+  })
+
+  it('chi e’ in sola lettura non vede i comandi', async () => {
+    await monta('VIEWER')
+    expect(q('pg-proponi')).toBeNull()
+    expect(testo('pg-sola-lettura')).toContain('permess')
+  })
+})

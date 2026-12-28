@@ -1,0 +1,199 @@
+/**
+ * Contratto HTTP della pianificazione dei giri (`/giri/proposta`, `/giri/valuta`, `/giri/conferma`)
+ * e testi italiani dei codici che il backend restituisce.
+ */
+import { FasciaRitiro } from '../ritiri/ritiri.model'
+
+export type MotivoNonAssegnato =
+  | 'COORDINATE_MANCANTI'
+  | 'PORTATA'
+  | 'ADR'
+  | 'NESSUN_MEZZO_O_AUTISTA'
+  | 'BLOCCATO_SENZA_MEZZO'
+
+export type AvvisoTappa =
+  | 'FUORI_GIORNO_ZONA'
+  | 'QUANTITA_IGNOTA'
+  | 'MEZZO_NON_PREFERITO_PER_ZONA'
+  | 'ORDINE_BLOCCATO_SPOSTATO'
+
+export type AvvisoGiro =
+  | 'PORTATA_SCONOSCIUTA'
+  | 'PORTATA_SUPERATA'
+  | 'DEPOSITO_SENZA_COORDINATE'
+  | 'AUTISTI_DIVERSI_NEI_BLOCCATI'
+  | 'SENZA_AUTISTA'
+
+export type CodiceErroreAssegnazione =
+  | 'ADR_MEZZO'
+  | 'ADR_AUTISTA'
+  | 'TRASPORTATORE_DIVERSO'
+  | 'MEZZO_DUPLICATO'
+  | 'AUTISTA_DUPLICATO'
+  | 'RITIRO_DUPLICATO'
+  | 'RITIRO_SCONOSCIUTO'
+  | 'MEZZO_SCONOSCIUTO'
+  | 'AUTISTA_SCONOSCIUTO'
+  | 'AUTISTA_MANCANTE'
+
+export interface ErroreAssegnazione {
+  codice: CodiceErroreAssegnazione
+  ritiroId?: string
+  automezzoId?: string
+  autistaId?: string
+}
+
+export interface TappaVista {
+  ritiroId: string
+  versione: number
+  /** Da 1 a n. */
+  ordine: number
+  bloccata: boolean
+  /** MANUALE si può sbloccare dall'anteprima, FIR no. */
+  motivoBlocco: 'MANUALE' | 'FIR' | null
+  avvisi: AvvisoTappa[]
+  produttore: string
+  /** Denominazione della sede, o via e civico. */
+  sede: string
+  comune: string
+  cerCode: string
+  descrizione: string
+  quantita: number
+  unita: string
+  /** null = quantità non convertibile in kg. */
+  kg: number | null
+  adr: boolean
+  fascia: FasciaRitiro | null
+  latitudine: number
+  longitudine: number
+}
+
+export type NonAssegnatoVista = Omit<TappaVista, 'ordine' | 'latitudine' | 'longitudine'> & {
+  motivo: MotivoNonAssegnato
+  latitudine: number | null
+  longitudine: number | null
+}
+
+export interface GiroVista {
+  automezzo: { id: string; targa: string; portataKg: number | null; adr: boolean }
+  autista: { id: string; etichetta: string } | null
+  trasportatoreId: string
+  tappe: TappaVista[]
+  caricoKg: number
+  km: number
+  avvisi: AvvisoGiro[]
+}
+
+export interface MezzoDisponibile {
+  id: string
+  targa: string
+  trasportatoreId: string
+  portataKg: number | null
+  adr: boolean
+}
+
+export interface AutistaDisponibile {
+  id: string
+  etichetta: string
+  trasportatoreId: string
+  /** Abilitazione ADR valida alla data del giro. */
+  adrValido: boolean
+}
+
+export interface PropostaGiriVista {
+  /** AAAA-MM-GG */
+  data: string
+  giri: GiroVista[]
+  nonAssegnati: NonAssegnatoVista[]
+  ritiriTerzi: Array<{
+    ritiroId: string
+    trasportatore: string
+    produttore: string
+    comune: string
+  }>
+  depositi: Array<{
+    trasportatoreId: string
+    etichetta: string
+    latitudine: number | null
+    longitudine: number | null
+  }>
+  mezziDisponibili: MezzoDisponibile[]
+  autistiDisponibili: AutistaDisponibile[]
+  kmTotali: number
+  /** Impediscono la conferma. Possono esserci anche nella proposta (due giri bloccati in conflitto). */
+  errori: ErroreAssegnazione[]
+}
+
+export interface RichiestaProposta {
+  /** AAAA-MM-GG */
+  data: string
+  sbloccati?: string[]
+  autistiEsclusi?: string[]
+}
+
+/** Un giro deciso dall'ufficio: l'ordine delle tappe è quello di `ritiroIds`. */
+export interface GiroAssegnato {
+  automezzoId: string
+  autistaId: string | null
+  ritiroIds: string[]
+}
+
+export interface RichiestaValutazione extends RichiestaProposta {
+  giri: GiroAssegnato[]
+}
+
+export interface RitiroVersionato {
+  ritiroId: string
+  versione: number
+}
+
+export interface RichiestaConferma {
+  data: string
+  sbloccati?: string[]
+  giri: Array<{ automezzoId: string; autistaId: string | null; tappe: RitiroVersionato[] }>
+  nonAssegnati: RitiroVersionato[]
+}
+
+export const TESTO_MOTIVO: Readonly<Record<MotivoNonAssegnato, string>> = {
+  COORDINATE_MANCANTI: 'Unità locale senza coordinate',
+  PORTATA: 'Supera la portata di ogni mezzo',
+  ADR: 'Nessun mezzo o autista ADR disponibile',
+  NESSUN_MEZZO_O_AUTISTA: 'Nessun mezzo o autista libero',
+  BLOCCATO_SENZA_MEZZO: 'Bloccato a mano senza mezzo',
+}
+
+export const TESTO_AVVISO_TAPPA: Readonly<Record<AvvisoTappa, string>> = {
+  FUORI_GIORNO_ZONA: 'Fuori dai giorni della zona',
+  QUANTITA_IGNOTA: 'Quantità non convertibile in kg: non conta nel carico',
+  MEZZO_NON_PREFERITO_PER_ZONA: 'Mezzo non preferito per la zona',
+  ORDINE_BLOCCATO_SPOSTATO: 'Non è nella posizione bloccata a mano',
+}
+
+export const TESTO_AVVISO_GIRO: Readonly<Record<AvvisoGiro, string>> = {
+  PORTATA_SCONOSCIUTA: 'Portata del mezzo non registrata',
+  PORTATA_SUPERATA: 'Portata superata',
+  DEPOSITO_SENZA_COORDINATE: 'Deposito senza coordinate: km calcolati solo fra le tappe',
+  AUTISTI_DIVERSI_NEI_BLOCCATI: 'I ritiri bloccati hanno autisti diversi',
+  SENZA_AUTISTA: 'Giro senza autista',
+}
+
+const TESTO_ERRORE: Readonly<Record<CodiceErroreAssegnazione, string>> = {
+  ADR_MEZZO: 'Rifiuto ADR su un mezzo non abilitato ADR',
+  ADR_AUTISTA: 'Rifiuto ADR con un autista senza abilitazione ADR valida',
+  TRASPORTATORE_DIVERSO: 'Il ritiro è di un altro trasportatore: spostalo su un suo mezzo',
+  MEZZO_DUPLICATO: 'Il mezzo compare in due giri',
+  AUTISTA_DUPLICATO: 'L’autista è già in un altro giro',
+  RITIRO_DUPLICATO: 'Il ritiro compare due volte',
+  RITIRO_SCONOSCIUTO: 'Un ritiro non è più da pianificare: premi «Proponi giri»',
+  MEZZO_SCONOSCIUTO: 'Un mezzo non è più disponibile: premi «Proponi giri»',
+  AUTISTA_SCONOSCIUTO: 'L’autista non è disponibile in questa data',
+  AUTISTA_MANCANTE: 'Scegli l’autista del giro',
+}
+
+export function testoErrore(e: ErroreAssegnazione): string {
+  // Lo stesso codice vale per il ritiro e per l'autista: li distingue la presenza di `ritiroId`.
+  if (e.codice === 'TRASPORTATORE_DIVERSO' && !e.ritiroId) {
+    return 'L’autista è di un altro trasportatore'
+  }
+  return TESTO_ERRORE[e.codice] ?? 'Assegnazione non valida'
+}
