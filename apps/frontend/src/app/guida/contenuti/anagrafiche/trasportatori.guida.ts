@@ -12,7 +12,7 @@ export const GUIDA_TRASPORTATORI: GuidaPagina = {
     {
       nome: 'Ricerca',
       testo:
-        "Cerca solo nella pagina mostrata, per nome, partita IVA, codice fiscale, iscrizione all'Albo, PEC o indirizzo.",
+        "Cerca in tutto l’elenco, per nome, partita IVA, codice fiscale, iscrizione all'Albo, PEC o indirizzo.",
     },
     {
       nome: 'Elenco',
@@ -115,7 +115,6 @@ export const GUIDA_TRASPORTATORI: GuidaPagina = {
     },
   ],
   attenzione: [
-    'La ricerca non guarda le altre pagine. Per cercare di più, aumenta le righe per pagina.',
     'Serve almeno partita IVA o codice fiscale. Un privato senza partita IVA non può essere trasportatore.',
     'Se la ditta è già registrata con un altro ruolo, la pagina lo segnala e fa scegliere la sede.',
     'In modifica non cambi partita IVA e codice fiscale già salvati, salvo una partita IVA **Da verificare**.',
@@ -136,8 +135,7 @@ export const GUIDA_TRASPORTATORI: GuidaPagina = {
     {
       ancora: 'trasportatori.cerca',
       titolo: 'Ricerca',
-      testo:
-        'Scrivi un nome, una partita IVA o un codice fiscale. Cerca solo nella pagina mostrata.',
+      testo: 'Scrivi un nome, una partita IVA o un codice fiscale. Cerca in tutto l’elenco.',
       lato: 'bottom',
     },
     {

@@ -88,8 +88,9 @@ import { azioniAnagrafica } from './azioni-anagrafica'
               pInputText
               type="search"
               [(ngModel)]="searchTerm"
+              (ngModelChange)="dt.first = 0"
               placeholder="Ragione sociale o P.IVA"
-              aria-label="Cerca tra i produttori (filtra la pagina corrente)"
+              aria-label="Cerca tra i produttori"
             />
           </span>
           <span
@@ -118,9 +119,6 @@ import { azioniAnagrafica } from './azioni-anagrafica'
             [paginator]="true"
             [alwaysShowPaginator]="false"
             [rows]="pageSize"
-            [totalRecords]="totalRecords"
-            [lazy]="true"
-            (onLazyLoad)="loadProduttori($event)"
             [rowsPerPageOptions]="[10, 25, 50]"
             currentPageReportTemplate="{first}-{last} di {totalRecords}"
             [showCurrentPageReport]="totalRecords > 0"
@@ -600,7 +598,7 @@ export class ProduttoriListComponent implements OnInit {
     this.loadProduttori({ first: 0, rows: this.pageSize })
   }
 
-  /** Filtra la pagina corrente in base al testo di ricerca (case-insensitive). */
+  /** L'endpoint restituisce tutte le righe: ricerca e pagine lavorano sull'elenco intero. */
   get filteredProduttori(): Produttore[] {
     const term = this.searchTerm?.trim().toLowerCase()
     if (!term) return this.produttori

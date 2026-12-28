@@ -92,8 +92,9 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
               pInputText
               type="search"
               [(ngModel)]="searchTerm"
+              (ngModelChange)="dt.first = 0"
               placeholder="Ragione sociale o P.IVA"
-              aria-label="Cerca tra i destinatari (filtra la pagina corrente)"
+              aria-label="Cerca tra i destinatari"
             />
           </span>
           <span
@@ -122,9 +123,6 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
             [paginator]="true"
             [alwaysShowPaginator]="false"
             [rows]="pageSize"
-            [totalRecords]="totalRecords"
-            [lazy]="true"
-            (onLazyLoad)="loadDestinatari($event)"
             [rowsPerPageOptions]="[10, 25, 50]"
             currentPageReportTemplate="{first}-{last} di {totalRecords}"
             [showCurrentPageReport]="totalRecords > 0"
@@ -646,7 +644,7 @@ export class DestinatariListComponent implements OnInit {
     this.loadDestinatari({ first: 0, rows: this.pageSize })
   }
 
-  /** Filtra la pagina corrente in base al testo di ricerca (case-insensitive). */
+  /** L'endpoint restituisce tutte le righe: ricerca e pagine lavorano sull'elenco intero. */
   get filteredDestinatari(): Destinatario[] {
     const term = this.searchTerm?.trim().toLowerCase()
     if (!term) return this.destinatari
