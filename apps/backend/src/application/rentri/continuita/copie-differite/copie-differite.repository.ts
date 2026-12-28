@@ -3,7 +3,12 @@ import { Prisma } from '@prisma/client'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
-import { eEsitoIncerto, type MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
+import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
+import {
+  PREFISSO_ESITO_INCERTO,
+  eEsitoIncerto,
+  type MimeCopiaCartacea,
+} from '../../copie-cartacee-rentri.port'
 import { identificativiTenant, soggettoCoincide } from '../../soggetto-tenant-rentri'
 import {
   DURATA_CLAIM_MS,
@@ -342,6 +347,33 @@ export class CopieDifferiteRepository {
       })
       return count
     })
+  }
+
+  /**
+   * La scansione aperta del FIR e' lo stesso file (stessa impronta) di una copia gia' registrata presso l'ente:
+   * diventa `CARICATA` col riferimento a quella copia e il file si cancella. `true` se ne ha chiusa una.
+   */
+  async chiudiGiaRegistrata(tenantId: string, firId: string): Promise<boolean> {
+    const aperta = await this.nelTenant(tenantId, async () =>
+      this.prisma.rentriCopiaCartaceaDifferita.findFirst({
+        where: { tenantId, firId, stato: { in: [...STATI_APERTI] } },
+        select: { id: true, sha256: true, numeroFir: true },
+      })
+    )
+    if (!aperta) return false
+    const copia = await this.nelTenant(tenantId, async () =>
+      this.prisma.firCopiaCartaceaRentri.findFirst({
+        where: {
+          tenantId,
+          verso: 'CARICATA',
+          sha256: aperta.sha256,
+          NOT: { identificativoEnte: { startsWith: PREFISSO_ESITO_INCERTO } },
+          OR: [{ firId }, { firId: null, numeroFir: normalizzaNumeroFir(aperta.numeroFir) }],
+        },
+        select: { id: true },
+      })
+    )
+    return copia ? this.segnaCaricata(tenantId, aperta.id, copia.id) : false
   }
 
   /** Esiste una scansione `CARICATA` per il FIR (chiude la voce di riallineamento). */

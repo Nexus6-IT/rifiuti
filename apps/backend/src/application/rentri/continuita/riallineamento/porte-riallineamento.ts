@@ -188,6 +188,10 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
     await this.copieDifferite.annullaPerFir(tenantId, firId)
   }
 
+  async chiudiScansioneGiaRegistrata(tenantId: string, firId: string): Promise<void> {
+    await this.copieDifferite.chiudiGiaRegistrata(tenantId, firId)
+  }
+
   async annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number> {
     return this.contaAnnotazioni(tenantId, registroId, Prisma.empty)
   }

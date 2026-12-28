@@ -196,6 +196,7 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
       annullaScansioniDifferite: async () => {
         chiamate.push('annullaScansioniDifferite')
       },
+      chiudiScansioneGiaRegistrata: async () => undefined,
       annotazioniDaTrasmettere: async () => 0,
       trasmettiRegistro: async () => undefined,
       inviiRegistroAttivi: () => true,

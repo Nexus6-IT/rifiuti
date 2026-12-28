@@ -74,6 +74,11 @@ export interface PorteRiallineamento {
   ): Promise<EsitoCaricamentoScansione>
   /** Annulla la scansione in attesa del FIR e ne cancella il file (FIR annullato). */
   annullaScansioniDifferite(tenantId: string, firId: string): Promise<void>
+  /**
+   * La copia del FIR e' registrata: se la scansione salvata e' lo STESSO file la si chiude (`CARICATA`, file
+   * cancellato). Una scansione con un altro file resta all'utente.
+   */
+  chiudiScansioneGiaRegistrata(tenantId: string, firId: string): Promise<void>
   /** Annotazioni del registro ancora da trasmettere (o in invio) nate fino alla chiusura dell'ultimo periodo. */
   annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number>
   /** Fra quelle da trasmettere, le righe ferme in uno stato che chiede una persona (rifiutata, non trasmissibile, incerta). */
@@ -140,6 +145,7 @@ export const CONTROLLI_LOCALI: Readonly<Partial<Record<RiallineamentoTipo, Contr
     }
     // «La lettura delle copie registrate la trova gia' fatta»: l'utente (o l'«Aggiorna») l'ha gia' caricata.
     if (await porte.copiaCartaceaRegistrata(contesto.tenantId, contesto.voce.oggettoId)) {
+      await porte.chiudiScansioneGiaRegistrata(contesto.tenantId, contesto.voce.oggettoId)
       return { tipo: 'FATTA', prova: "Copia cartacea gia' registrata presso l'ente" }
     }
     // La scansione salvata in continuita' e' gia' stata caricata (anche con il clic, a interruttore spento).

@@ -46,6 +46,7 @@ function porte(o: Partial<PorteRiallineamento> = {}): jest.Mocked<PorteRiallinea
     scansioneDifferita: jest.fn().mockResolvedValue(null),
     caricaScansioneDifferita: jest.fn().mockResolvedValue({ ok: true }),
     annullaScansioniDifferite: jest.fn().mockResolvedValue(undefined),
+    chiudiScansioneGiaRegistrata: jest.fn().mockResolvedValue(undefined),
     annotazioniDaTrasmettere: jest.fn().mockResolvedValue(0),
     annotazioniDaPersona: jest.fn().mockResolvedValue(0),
     trasmettiRegistro: jest.fn().mockResolvedValue(undefined),
@@ -462,6 +463,7 @@ describe('CONTROLLI_LOCALI', () => {
     expect(await CONTROLLI_LOCALI.COPIA_CARTACEA?.(ctx('COPIA_CARTACEA'), fatta)).toMatchObject({
       tipo: 'FATTA',
     })
+    expect(fatta.chiudiScansioneGiaRegistrata).toHaveBeenCalledWith('t1', 'f1')
     expect(await CONTROLLI_LOCALI.COPIA_CARTACEA?.(ctx('COPIA_CARTACEA'), porte())).toBeNull()
   })
 

@@ -1445,6 +1445,33 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(await statoVoce(voceId)).toMatchObject({ stato: 'IN_ERRORE', tentativi: 5 })
     })
 
+    it('voce chiusa dalla copia a mano con lo STESSO file: la scansione salvata si chiude e il file si cancella', async () => {
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const { az, fir, scansione, voceId } = await scenario('StessoFile SRL')
+      const copia = await copiaCerta(az, fir, SHA_PDF)
+      const { uc } = costruisci(jest.fn())
+      expect((await giro(uc, az)).esiti.FATTA).toBe(1)
+      expect((await statoVoce(voceId)).stato).toBe('FATTA')
+      expect(await lettura((scansione as { id: string }).id)).toEqual({
+        stato: 'CARICATA',
+        file_nullo: true,
+        copia_id: copia.id,
+      })
+    })
+
+    it('voce chiusa dalla copia a mano con un ALTRO file: la scansione salvata resta all utente', async () => {
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const { az, fir, scansione, voceId } = await scenario('AltroFileVoce SRL')
+      await copiaCerta(az, fir, 'd'.repeat(64))
+      const { uc } = costruisci(jest.fn())
+      await giro(uc, az)
+      expect((await statoVoce(voceId)).stato).toBe('FATTA')
+      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
+        stato: 'DA_CARICARE',
+        file_nullo: false,
+      })
+    })
+
     it('elenco: la voce espone la scansione salvata (mai il file) e AUTOMATICA solo con flag acceso e scansione in attesa', async () => {
       const { az, scansione } = await scenario('Elenco SRL')
       const leggi = new LeggiElencoRiallineamentoUseCase(new RiallineamentiRepository(app), repo)
