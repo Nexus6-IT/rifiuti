@@ -931,6 +931,291 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
     })
   })
 
+  describe('prenotazione dell invio: mai due POST della stessa copia', () => {
+    const SITO = 'OP0001P3A000001-MI0001'
+    const ALTRO_PDF = Buffer.from('%PDF-1.4\n%altro file\n', 'latin1')
+    const MINUTI = 60_000
+
+    /** Ente finto con memoria: conta i POST, puo' acquisire la copia e fallire dopo, puo' tenerne uno in sospeso. */
+    function enteFinto() {
+      const copie: Array<Record<string, unknown>> = []
+      const stato = {
+        post: 0,
+        /** Errore restituito DOPO l'eventuale acquisizione. */
+        errore: null as (Error & { status?: number }) | null,
+        acquisisce: true,
+        elencoNonDisponibile: false,
+        blocco: Promise.resolve(),
+        copie,
+      }
+      const client = {
+        caricaCopiaCartacea: jest.fn(async (_sito: string, corpo: Record<string, unknown>) => {
+          stato.post++
+          const id = `ente-${randomUUID()}`
+          await stato.blocco
+          if (stato.acquisisce) {
+            copie.push({
+              identificativo: id,
+              numero_fir: corpo.numero_fir,
+              data_emissione: corpo.data_emissione,
+              data_caricamento: new Date().toISOString(),
+              produttore: corpo.produttore,
+            })
+          }
+          if (stato.errore) throw stato.errore
+          return { transazioneId: id }
+        }),
+        attendiEsitoCaricamento: jest.fn(async (id: string) => ({
+          errore: false,
+          esito: { identificativo: id },
+        })),
+        elencaCopieCartaceeCaricate: jest.fn(async () => {
+          if (stato.elencoNonDisponibile) {
+            throw Object.assign(new Error('non disponibile'), { status: 503 })
+          }
+          return { risultati: [...copie], paging: {} }
+        }),
+      }
+      return { stato, client }
+    }
+
+    function casiDUso(client: unknown) {
+      const manuale = new CaricaCopiaCartaceaUseCase(
+        new FIRPrismaRepository(app, app as never),
+        client as never,
+        new CopieCartaceeRentriPrismaRepository(app),
+        {} as never,
+        { getPrincipale: async () => ({ numIscrSito: SITO }) } as never,
+        { moduliAttivi: async () => ['rentri'] } as never,
+        app,
+        logger as never
+      )
+      const differito = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => manuale } as never,
+        logger as never
+      )
+      return { manuale, differito }
+    }
+
+    async function scenarioInvio(nome: string) {
+      const az = await azienda(nome)
+      const fir = await creaFir(az)
+      const scansione = await salva.execute(comando(az, fir))
+      await chiudi(az)
+      const ente = enteFinto()
+      const uc = casiDUso(ente.client)
+      const { firId: _f, userId: _u, ...dati } = comando(az, fir)
+      const aMano = (contenuto: Buffer = PDF) =>
+        TenantContext.run(
+          { tenantId: az.tenantId },
+          async () =>
+            await uc.manuale.execute({
+              ...dati,
+              file: { nomeFile: 'mano.pdf', contenuto, mimeDichiarato: 'application/pdf' },
+            })
+        )
+      const differita = () => uc.differito.execute(az.tenantId, scansione.id)
+      const righe = () =>
+        owner.firCopiaCartaceaRentri.findMany({
+          where: { tenantId: az.tenantId },
+          orderBy: { rilevataIl: 'asc' },
+        })
+      /** Sposta indietro nel tempo i tentativi incerti (e le copie dell'ente), come se fossero passati i minuti. */
+      const passano = async (minuti: number) => {
+        await owner.$executeRaw`
+          UPDATE fir_copie_cartacee_rentri
+             SET caricata_il = caricata_il - make_interval(mins => ${minuti}::int),
+                 rilevata_il = rilevata_il - make_interval(mins => ${minuti}::int)
+           WHERE tenant_id = ${az.tenantId}::uuid`
+        for (const c of ente.stato.copie) {
+          c.data_caricamento = new Date(
+            new Date(c.data_caricamento as string).getTime() - minuti * MINUTI
+          ).toISOString()
+        }
+      }
+      return {
+        az,
+        fir,
+        scansione,
+        ente: ente.stato,
+        client: ente.client,
+        aMano,
+        differita,
+        righe,
+        passano,
+      }
+    }
+
+    const regola = (e: unknown) => (e as DomainException).metadata?.rule
+    const incerto = () => Object.assign(new Error('Bad Gateway'), { status: 502 })
+
+    /** Le due esecuzioni partono insieme e il POST di chi arriva resta appeso finche' l'altra non ha finito. */
+    async function insieme(
+      ente: { blocco: Promise<void> },
+      a: () => Promise<unknown>,
+      b: () => Promise<unknown>
+    ) {
+      let sblocca: () => void = () => undefined
+      ente.blocco = new Promise<void>(r => (sblocca = r))
+      const pa = a()
+      const pb = b()
+      const primo = Promise.race([pa, pb].map(p => p.then(() => 1).catch(() => 1)))
+      await Promise.race([primo, new Promise(r => setTimeout(r, 3000))])
+      sblocca()
+      return Promise.allSettled([pa, pb])
+    }
+
+    it('caricamento a mano e scansione salvata insieme, stesso file: un POST solo', async () => {
+      const s = await scenarioInvio('Insieme SRL')
+      const esiti = await insieme(s.ente, () => s.aMano(), s.differita)
+      expect(s.ente.post).toBe(1)
+      const respinti = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
+      expect(respinti).toHaveLength(1)
+      expect(regola(respinti[0].reason)).toBe('COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA')
+      const righe = await s.righe()
+      expect(righe).toHaveLength(1)
+      expect(righe[0].identificativoEnte).toMatch(/^ente-/)
+      // Chi e' stato respinto riprova: la copia c'e' gia', nessun POST in piu' e la scansione si chiude.
+      await s.differita().catch(() => undefined)
+      expect(s.ente.post).toBe(1)
+      expect(await lettura(s.scansione.id)).toMatchObject({ stato: 'CARICATA', file_nullo: true })
+    })
+
+    it('due caricamenti a mano insieme dello stesso file: un POST solo', async () => {
+      const s = await scenarioInvio('DueMano SRL')
+      const esiti = await insieme(
+        s.ente,
+        () => s.aMano(),
+        () => s.aMano()
+      )
+      expect(s.ente.post).toBe(1)
+      expect(esiti.filter(e => e.status === 'fulfilled')).toHaveLength(1)
+    })
+
+    it('insieme con file DIVERSI: la scansione salvata non parte accanto a quella a mano', async () => {
+      const s = await scenarioInvio('InsiemeDiversi SRL')
+      await insieme(s.ente, () => s.aMano(ALTRO_PDF), s.differita)
+      expect(s.ente.post).toBe(1)
+    })
+
+    it('processo caduto dopo il POST: la prenotazione resta e il nuovo tentativo non lo ripete', async () => {
+      const s = await scenarioInvio('Caduto SRL')
+      s.ente.blocco = new Promise<void>(() => undefined) // non risponde mai
+      void s.aMano().catch(() => undefined)
+      await new Promise<void>((ok, ko) => {
+        const limite = Date.now() + 10_000
+        const guarda = () =>
+          s.ente.post === 1
+            ? ok()
+            : Date.now() > limite
+              ? ko(new Error('nessun POST'))
+              : void setTimeout(guarda, 20)
+        guarda()
+      })
+      const e = await s.differita().catch(x => x)
+      expect(regola(e)).toBe('COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA')
+      expect(s.ente.post).toBe(1)
+    })
+
+    it('rifiuto certo dell ente (400): la prenotazione si libera e si puo riprovare subito', async () => {
+      const s = await scenarioInvio('Rifiuto SRL')
+      s.ente.acquisisce = false
+      s.ente.errore = Object.assign(new Error('bad'), { status: 400 })
+      expect(regola(await s.aMano().catch(x => x))).toBe('COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')
+      s.ente.acquisisce = true
+      s.ente.errore = null
+      expect(await s.aMano()).toMatchObject({ giaPresente: false, copia: { firId: s.fir } })
+      expect(s.ente.post).toBe(2)
+      expect(await s.righe()).toHaveLength(1)
+    })
+
+    describe('esito incerto (punti 2 e 3)', () => {
+      it('un ALTRO file dall esito incerto e poi arrivato all ente: la copia e la sua, non della scansione salvata', async () => {
+        const s = await scenarioInvio('AltroFile SRL')
+        s.ente.errore = incerto()
+        await s.aMano(ALTRO_PDF).catch(() => undefined) // l'ente l'ha acquisita, noi non lo sappiamo
+        s.ente.errore = null
+        await s.passano(11)
+        const e = await s.differita().catch(x => x)
+        expect(regola(e)).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
+        expect(s.ente.post).toBe(1)
+        const righe = await s.righe()
+        expect(righe).toHaveLength(1)
+        expect(righe[0]).toMatchObject({
+          identificativoEnte: s.ente.copie[0].identificativo,
+          sha256: createHash('sha256').update(ALTRO_PDF).digest('hex'),
+          firId: s.fir,
+        })
+        // La scansione salvata non e' data per caricata: il suo file resta.
+        expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
+      })
+
+      it('lo stesso a mano: il nuovo file e un caricamento voluto, ognuno con la sua copia', async () => {
+        const s = await scenarioInvio('AltroFileMano SRL')
+        s.ente.errore = incerto()
+        await s.aMano(ALTRO_PDF).catch(() => undefined)
+        s.ente.errore = null
+        await s.passano(11)
+        expect(await s.aMano()).toMatchObject({ giaPresente: false, copia: { sha256: SHA_PDF } })
+        expect(s.ente.post).toBe(2)
+        const righe = await s.righe()
+        expect(new Set(righe.map(r => r.identificativoEnte))).toEqual(
+          new Set(s.ente.copie.map(c => c.identificativo))
+        )
+      })
+
+      it('il margine riparte al secondo tentativo incerto', async () => {
+        const s = await scenarioInvio('Margine SRL')
+        s.ente.errore = incerto()
+        s.ente.acquisisce = false
+        await s.aMano().catch(() => undefined)
+        await s.passano(11)
+        await s.aMano().catch(() => undefined) // l'ente non la mostra: secondo tentativo, di nuovo incerto
+        expect(s.ente.post).toBe(2)
+        for (const minuti of [0, 9]) {
+          await s.passano(minuti)
+          expect(regola(await s.aMano().catch(x => x))).toBe(
+            'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA'
+          )
+          expect(s.ente.post).toBe(2)
+        }
+      })
+
+      it('la copia del PRIMO tentativo compare dopo il secondo: si registra, nessun terzo POST', async () => {
+        const s = await scenarioInvio('PrimoTardi SRL')
+        s.ente.errore = incerto()
+        await s.aMano().catch(() => undefined)
+        const [tardiva] = s.ente.copie.splice(0) // acquisita, ma l'elenco non la mostra ancora
+        s.ente.acquisisce = false
+        await s.passano(11)
+        await s.aMano().catch(() => undefined)
+        expect(s.ente.post).toBe(2)
+        tardiva.data_caricamento = new Date(Date.now() - 11 * MINUTI).toISOString()
+        s.ente.copie.push(tardiva)
+        await s.passano(11)
+        expect(await s.aMano()).toMatchObject({
+          giaPresente: true,
+          copia: { identificativoEnte: tardiva.identificativo },
+        })
+        expect(s.ente.post).toBe(2)
+      })
+
+      it('tentativo incerto e elenco dell ente non leggibile: non si ritenta alla cieca', async () => {
+        const s = await scenarioInvio('AllaCieca SRL')
+        s.ente.errore = incerto()
+        await s.aMano().catch(() => undefined)
+        s.ente.errore = null
+        s.ente.elencoNonDisponibile = true
+        await s.passano(11)
+        expect(regola(await s.differita().catch(x => x))).toBe(
+          'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA'
+        )
+        expect(s.ente.post).toBe(1)
+      })
+    })
+  })
+
   describe('riallineamento (porte, esecutore, elenco)', () => {
     const originale = process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
     afterEach(() => {

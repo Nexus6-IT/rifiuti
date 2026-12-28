@@ -10,7 +10,11 @@ import {
   type ComandoCaricaCopiaCartacea,
 } from '../../carica-copia-cartacea.use-case'
 import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
-import { CODICE_COPIA_GIA_REGISTRATA, type CopiaDifferitaConFile } from './copia-differita'
+import {
+  CODICE_COPIA_GIA_REGISTRATA,
+  MESSAGGIO_COPIA_GIA_REGISTRATA,
+  type CopiaDifferitaConFile,
+} from './copia-differita'
 import { CopieDifferiteRepository } from './copie-differite.repository'
 
 export interface EsitoCaricaCopiaDifferita {
@@ -91,7 +95,7 @@ export class CaricaCopiaDifferitaUseCase {
     if (altri.registrata) {
       throw DomainException.businessRuleViolation(
         CODICE_COPIA_GIA_REGISTRATA,
-        'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata; se è sbagliata, carica il file giusto dalla pagina «Copie cartacee dei FIR».'
+        MESSAGGIO_COPIA_GIA_REGISTRATA
       )
     }
     // Un altro file e' partito da poco e l'esito non e' noto: si aspetta, come per lo stesso file.
@@ -151,5 +155,6 @@ function comandoDa(riga: CopiaDifferitaConFile): ComandoCaricaCopiaCartacea {
     trasportatori: d.trasportatori,
     intermediari: d.intermediari,
     note: d.note ?? null,
+    soloSeUnica: true,
   }
 }

@@ -378,6 +378,33 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(cartacee.righe).toHaveLength(0)
     })
 
+    it.each([403, 404, 423, 429])(
+      'POST accettato e poi %s leggendo l esito: non e un rifiuto, il nuovo tentativo non ripete il POST',
+      async status => {
+        const { uc, client, cartacee } = costruisci(fir(), {
+          esito: Object.assign(new Error('x'), { status }),
+        })
+        for (let i = 0; i < 2; i++) {
+          await expect(uc.execute(comando())).rejects.toMatchObject({
+            metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
+          })
+        }
+        expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+        expect(cartacee.righe).toHaveLength(1)
+      }
+    )
+
+    it('lo stesso file per due FIR: ognuno ha la sua prenotazione', async () => {
+      const { uc, client, cartacee } = costruisci(null, {
+        avvio: Object.assign(new Error('x'), { status: 502 }),
+      })
+      for (const numeroFir of [NUMERO, 'BCDFG000002BC']) {
+        await uc.execute(comando({ numeroFir })).catch(() => undefined)
+      }
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(2)
+      expect(cartacee.righe.map(r => r.numeroFir).sort()).toEqual([NUMERO, 'BCDFG000002BC'])
+    })
+
     it('un errore di rete non porta il file con se', async () => {
       const base64 = PDF.toString('base64')
       const axiosLike = Object.assign(new Error('timeout of 30000ms exceeded'), {
@@ -403,7 +430,11 @@ describe('CaricaCopiaCartaceaUseCase', () => {
             numero_fir: NUMERO,
             data_caricamento: '2026-11-01T00:00:00Z',
           },
-          { identificativo: 'nuova', numero_fir: NUMERO, data_caricamento: '2026-11-21T00:00:00Z' },
+          {
+            identificativo: 'nuova',
+            numero_fir: NUMERO,
+            data_caricamento: new Date().toISOString(),
+          },
         ],
       })
       const esito = await uc.execute(comando())

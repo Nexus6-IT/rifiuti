@@ -9,6 +9,7 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import {
+  CopiaCartaceaResultModel,
   CopiaCartaceaSoggettoInfoCorpo,
   RentriCopieClient,
 } from '../../infrastructure/rentri/rentri-copie.client'
@@ -23,15 +24,26 @@ import {
 import {
   CopiaCartaceaRentri,
   ICopieCartaceeRentriRepository,
-  PREFISSO_ESITO_INCERTO,
+  PrenotazioneInvio,
   eEsitoIncerto,
+  eInvioInSospeso,
 } from './copie-cartacee-rentri.port'
+import {
+  CODICE_COPIA_GIA_REGISTRATA,
+  MESSAGGIO_COPIA_GIA_REGISTRATA,
+} from './continuita/copie-differite/copia-differita'
 import { trovaFirIdPerNumeroVidimato } from './scorta/numero-vidimato-per-emissione'
 import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
 import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
+
+/** Risposte al POST con cui l'ente dice di non averlo acquisito (423/429: non elaborato). */
+const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([400, 403, 404, 423, 429])
+
+/** Tolleranza fra l'orologio dell'ente e il nostro. */
+const TOLLERANZA_OROLOGI_MS = 60_000
 
 /** Dopo un esito incerto non si ripete il POST finche' l'ente potrebbe ancora elaborarlo. */
 export const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
@@ -51,12 +63,71 @@ export interface ComandoCaricaCopiaCartacea {
   trasportatori?: SoggettoCopiaCartaceaInput[]
   intermediari?: SoggettoCopiaCartaceaInput[]
   note?: string | null
+  /** `true` (scansione salvata): non si invia se per il FIR c'e' gia' una copia registrata, anche con un altro file. */
+  soloSeUnica?: boolean
 }
 
 export interface EsitoCaricaCopiaCartacea {
   copia: CopiaCartaceaRentri
   /** `true` se la stessa scansione per lo stesso FIR era gia' registrata: nessuna chiamata all'ente. */
   giaPresente: boolean
+}
+
+/** Una copia dell'elenco dell'ente con il suo identificativo. */
+type CopiaPressoEnte = CopiaCartaceaResultModel & { identificativo: string }
+
+function nonPrecede(voce: CopiaPressoEnte, istante: Date): boolean {
+  if (!voce.data_caricamento) return true
+  return new Date(voce.data_caricamento).getTime() >= istante.getTime() - TOLLERANZA_OROLOGI_MS
+}
+
+/**
+ * Di chi sono le copie trovate presso l'ente. Il contratto non espone il nome ne' l'impronta del file: si attribuisce
+ * ogni copia all'invio in sospeso piu' recente fra quelli partiti prima che l'ente la ricevesse (stessa data di
+ * emissione; per questo file anche lo stesso produttore, se indicato). Senza invii in sospeso vale la copia di questo
+ * FIR, come caricata per altre vie; con invii in sospeso una copia piu' vecchia di tutti (dal portale) non si adotta.
+ */
+function attribuisci(
+  trovate: readonly CopiaPressoEnte[],
+  sospesi: readonly CopiaCartaceaRentri[],
+  comando: Pick<ComandoCaricaCopiaCartacea, 'dataEmissione' | 'produttore'>,
+  sha256: string
+): {
+  nostra: { identificativo: string; tentativo?: CopiaCartaceaRentri } | null
+  altrui: { identificativo: string; tentativo: CopiaCartaceaRentri }[]
+} {
+  const giorno = (d: Date): string => d.toISOString().slice(0, 10)
+  const cf = comando.produttore.codiceFiscale.trim().toUpperCase()
+  const compatibile = (v: CopiaPressoEnte): boolean =>
+    (v.data_emissione ?? '').slice(0, 10) === giorno(comando.dataEmissione) &&
+    (!v.produttore?.codice_fiscale || v.produttore.codice_fiscale.trim().toUpperCase() === cf)
+
+  let nostra: { identificativo: string; tentativo?: CopiaCartaceaRentri } | null = null
+  const altrui: { identificativo: string; tentativo: CopiaCartaceaRentri }[] = []
+  const liberi = new Set(sospesi)
+  for (const voce of trovate) {
+    if (sospesi.length === 0) {
+      if (compatibile(voce)) return { nostra: { identificativo: voce.identificativo }, altrui }
+      continue
+    }
+    // Di ogni invio si conoscono il primo e l'ultimo tentativo: la copia puo' venire dall'uno o dall'altro.
+    const candidati = [...liberi]
+      .filter(t =>
+        t.sha256 === sha256
+          ? compatibile(voce)
+          : !t.dataEmissione || (voce.data_emissione ?? '').slice(0, 10) === giorno(t.dataEmissione)
+      )
+      .flatMap(t => [t.rilevataIl, t.caricataIl].map(il => ({ t, il: il as Date })))
+      .filter(({ il }) => nonPrecede(voce, il))
+      .sort((a, b) => b.il.getTime() - a.il.getTime())
+    const tentativo = candidati[0]?.t
+    if (!tentativo) continue
+    liberi.delete(tentativo)
+    const { identificativo } = voce
+    if (tentativo.sha256 === sha256) nostra = { identificativo, tentativo }
+    else altrui.push({ identificativo, tentativo })
+  }
+  return { nostra, altrui }
 }
 
 function informazioni(s: SoggettoCopiaCartaceaInput): CopiaCartaceaSoggettoInfoCorpo {
@@ -145,82 +216,85 @@ export class CaricaCopiaCartaceaUseCase {
         fir && !esistente.firId ? await this.ricollega(tenantId, esistente, fir.id) : esistente
       return { copia, giaPresente: true }
     }
-    // Un tentativo precedente dall'esito incerto (riga provvisoria): si risolve cercando la copia presso l'ente.
-    const incerta = giaLocali.find(c => c.sha256 === sha256 && eEsitoIncerto(c))
     // Gli identificativi che abbiamo gia' registrati non sono «copie trovate»: sono le nostre.
     const giaRegistrati = new Set(
       giaLocali.filter(c => !eEsitoIncerto(c)).map(c => c.identificativoEnte)
     )
+    // Invii partiti e senza esito noto, di questo file o di un altro per lo stesso FIR.
+    const sospesi = giaLocali.filter(eInvioInSospeso)
 
     const nomeFile = nomeFileSicuro(comando.file.nomeFile, mime)
+    const dati = {
+      firId: fir?.id ?? null,
+      numeroFir,
+      numIscrSito: sede.numIscrSito,
+      nomeFile,
+      mime,
+      dimensioneByte: comando.file.contenuto.length,
+      sha256,
+      dataEmissione: comando.dataEmissione,
+      produttoreDenominazione: comando.produttore.denominazione.trim().slice(0, 255),
+    }
 
-    // --- Esito incerto di un tentativo precedente (polling scaduto, copia non ritrovata, 5xx): si guarda se l'ente ce
-    // l'ha gia' (stesso FIR, stessa data di emissione, stesso produttore, caricata da questa unita' locale e non fra
-    // quelle che abbiamo gia' registrate) e la si registra senza ricaricarla: un secondo POST duplicherebbe la copia
-    // per il produttore. Vale se non c'e' nessuna copia registrata OPPURE se c'e' un tentativo incerto di QUESTA
-    // scansione, anche quando altre copie sono gia' registrate. Con altre copie e nessun tentativo incerto una nuova
-    // scansione e' un caricamento voluto: non si adotta una copia che l'ente ha per altre vie.
-    if (giaRegistrati.size === 0 || incerta) {
-      const trovata = await this.cercaGiaCaricata(
+    // --- Prima di inviare si guarda se l'ente ha gia' la copia: quando non ne abbiamo nessuna registrata, o quando un
+    // invio e' rimasto senza esito (polling scaduto, 5xx, processo caduto). Un secondo POST la duplicherebbe per il
+    // produttore. Con altre copie registrate e nessun invio in sospeso una nuova scansione e' un caricamento voluto:
+    // non si adotta una copia che l'ente ha per altre vie.
+    if (giaRegistrati.size === 0 || sospesi.length > 0) {
+      const trovate = await this.cercaGiaCaricate(
         sede.numIscrSito,
         numeroFir,
-        comando.dataEmissione,
-        comando.produttore.codiceFiscale,
         giaRegistrati,
-        incerta?.caricataIl ?? null,
         tenantId
       )
-      if (trovata) {
-        const copia = await this.copieCartacee.registra(tenantId, {
-          firId: fir?.id ?? null,
+      // Senza l'elenco non si sa se l'invio precedente e' arrivato: non si ritenta alla cieca.
+      if (!trovate && sospesi.length > 0) throw this.elaborazioneNonConclusa()
+      const { nostra, altrui } = attribuisci(trovate ?? [], sospesi, comando, sha256)
+      // La copia di un ALTRO file si registra sulla riga di quel file: non e' questa scansione.
+      for (const { identificativo, tentativo } of altrui) {
+        await this.copieCartacee.registra(tenantId, {
+          firId: tentativo.firId ?? dati.firId,
           numeroFir,
           verso: 'CARICATA',
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
-          identificativoEnte: trovata,
-          sostituisceIdentificativo: incerta?.identificativoEnte,
-          numIscrSito: sede.numIscrSito,
-          nomeFile,
-          mime,
-          dimensioneByte: comando.file.contenuto.length,
-          sha256,
-          dataEmissione: comando.dataEmissione,
-          produttoreDenominazione: comando.produttore.denominazione.trim().slice(0, 255),
+          identificativoEnte: identificativo,
+          sostituisceIdentificativo: tentativo.identificativoEnte,
+        })
+      }
+      if (nostra) {
+        const copia = await this.copieCartacee.registra(tenantId, {
+          ...dati,
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: nostra.identificativo,
+          sostituisceIdentificativo: nostra.tentativo?.identificativoEnte,
           caricataIl: new Date(),
         })
         return { copia, giaPresente: true }
       }
-      // L'ente non la mostra ancora e il tentativo precedente e' recente: potrebbe essere in elaborazione. Non si
-      // ripete il POST (duplicherebbe la copia): si aspetta; passato il margine, se non c'e', si puo' riprovare.
-      if (
-        incerta?.caricataIl &&
-        Date.now() - incerta.caricataIl.getTime() < MARGINE_ESITO_INCERTO_MS
-      ) {
+    }
+
+    // --- Prenotazione, PRIMA del POST: di piu' richieste insieme una sola invia, e se il processo cade dopo l'invio la
+    // riga provvisoria resta a dire che l'ente potrebbe avere la copia. ---
+    const presa = await this.copieCartacee.prenotaInvio(tenantId, {
+      ...dati,
+      margineMs: MARGINE_ESITO_INCERTO_MS,
+      soloSeUnica: comando.soloSeUnica,
+    })
+    switch (presa.esito) {
+      case 'GIA_REGISTRATA':
+        return { copia: presa.copia, giaPresente: true }
+      case 'ALTRA_COPIA_REGISTRATA':
         throw DomainException.businessRuleViolation(
-          'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
-          "L'ente non ha ancora concluso il caricamento di questa copia: riprova fra qualche minuto, non verrà caricata due volte."
+          CODICE_COPIA_GIA_REGISTRATA,
+          MESSAGGIO_COPIA_GIA_REGISTRATA
         )
-      }
+      case 'INVIO_IN_SOSPESO':
+        throw this.elaborazioneNonConclusa()
     }
-    const segnaIncerto = async (): Promise<void> => {
-      if (incerta) return
-      await this.copieCartacee.registra(tenantId, {
-        firId: fir?.id ?? null,
-        numeroFir,
-        verso: 'CARICATA',
-        ruolo: 'TRASPORTATORE',
-        stato: 'CARICATA',
-        identificativoEnte: `${PREFISSO_ESITO_INCERTO}${sha256.slice(0, 32)}`,
-        numIscrSito: sede.numIscrSito,
-        nomeFile,
-        mime,
-        dimensioneByte: comando.file.contenuto.length,
-        sha256,
-        dataEmissione: comando.dataEmissione,
-        produttoreDenominazione: comando.produttore.denominazione.trim().slice(0, 255),
-        caricataIl: new Date(),
-      })
-    }
+    const { prenotazione } = presa
 
     // --- Caricamento (asincrono) ---
     const corpo = {
@@ -239,13 +313,18 @@ export class CaricaCopiaCartaceaUseCase {
       ...(comando.note?.trim() ? { note: comando.note.trim() } : {}),
     }
     let identificativo: string | null = null
+    // Da quando l'ente accetta il POST l'esito non e' piu' «rifiutato» finche' non lo dice l'esito stesso.
+    let accettato = false
+    let avviatoIl = new Date()
     try {
+      avviatoIl = new Date()
       const avvio = await this.copieClient.caricaCopiaCartacea(
         sede.numIscrSito,
         corpo,
         undefined,
         tenantId
       )
+      accettato = true
       const esito = (await this.copieClient.attendiEsitoCaricamento(
         avvio.transazioneId,
         this.polling,
@@ -256,6 +335,7 @@ export class CaricaCopiaCartaceaUseCase {
         esito?: { identificativo?: string | null }
       } | null
       if (esito?.errore) {
+        accettato = false
         throw DomainException.businessRuleViolation(
           'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE',
           `L'ente ha rifiutato la copia: ${this.messaggi(esito.validazione)}`
@@ -263,8 +343,18 @@ export class CaricaCopiaCartaceaUseCase {
       }
       identificativo = esito?.esito?.identificativo ?? null
     } catch (errore) {
-      if (errore instanceof DomainException) throw errore
       const status = (errore as { status?: unknown } | null)?.status
+      const rifiutato =
+        !accettato &&
+        (errore instanceof DomainException ||
+          (typeof status === 'number' && STATUS_RIFIUTO_CERTO.has(status)))
+      // Solo un rifiuto certo libera la prenotazione. In ogni altro caso (5xx, timeout, rete, polling non concluso o
+      // negato dopo un POST accettato) l'ente puo' avere la copia: la riga provvisoria resta.
+      if (rifiutato) await this.libera(tenantId, prenotazione)
+      if (errore instanceof DomainException) throw errore
+      if (accettato && typeof status === 'number' && STATUS_RIFIUTO_CERTO.has(status)) {
+        throw this.elaborazioneNonConclusa()
+      }
       if (status === 400) {
         throw DomainException.businessRuleViolation(
           'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE',
@@ -278,48 +368,40 @@ export class CaricaCopiaCartaceaUseCase {
         )
       }
       if (errore instanceof PollingNonConclusoError) {
-        await segnaIncerto()
         throw DomainException.businessRuleViolation(
           'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
           "L'ente non ha ancora concluso il caricamento della copia: controlla fra qualche istante prima di ricaricarla."
         )
       }
-      // 5xx, timeout o rete dopo l'invio: l'ente puo' avere acquisito la richiesta (il POST non si ritenta). Si lascia
-      // una riga provvisoria; 429/423 invece non sono stati elaborati.
-      if (status !== 429 && status !== 423) await segnaIncerto()
       // Un errore di rete porta con se' la richiesta (con il file): non deve risalire cosi' com'e'.
       throw sanificaErroreEnte(errore)
     }
 
     // L'esito non porta l'identificativo: lo si cerca fra le copie caricate dall'unita' locale.
     if (!identificativo) {
-      identificativo = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+      identificativo = await this.cercaPresso(
+        sede.numIscrSito,
+        numeroFir,
+        giaRegistrati,
+        avviatoIl,
+        tenantId
+      )
     }
     if (!identificativo) {
-      await segnaIncerto()
       throw DomainException.businessRuleViolation(
         'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
         "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: controlla fra qualche istante prima di ricaricarla."
       )
     }
 
-    const adesso = new Date()
     const copia = await this.copieCartacee.registra(tenantId, {
-      firId: fir?.id ?? null,
-      numeroFir,
+      ...dati,
       verso: 'CARICATA',
       ruolo: 'TRASPORTATORE',
       stato: 'CARICATA',
       identificativoEnte: identificativo,
-      sostituisceIdentificativo: incerta?.identificativoEnte,
-      numIscrSito: sede.numIscrSito,
-      nomeFile,
-      mime,
-      dimensioneByte: comando.file.contenuto.length,
-      sha256,
-      dataEmissione: comando.dataEmissione,
-      produttoreDenominazione: comando.produttore.denominazione.trim().slice(0, 255),
-      caricataIl: adesso,
+      sostituisceIdentificativo: prenotazione.identificativo,
+      caricataIl: new Date(),
     })
     // Nel log: solo il registro, mai il file, i codici fiscali o i nomi.
     this.logger.info('Copia cartacea del formulario caricata', {
@@ -393,45 +475,48 @@ export class CaricaCopiaCartaceaUseCase {
     }
   }
 
-  /** L'identificativo di una copia gia' presso l'ente per lo stesso FIR e la stessa data di emissione, o null. */
-  private async cercaGiaCaricata(
+  /** Libera la prenotazione senza coprire l'errore dell'ente se la scrittura non riesce (resta in sospeso, si aspetta). */
+  private async libera(tenantId: string, prenotazione: PrenotazioneInvio): Promise<void> {
+    try {
+      await this.copieCartacee.liberaInvio(tenantId, prenotazione)
+    } catch (errore) {
+      this.logger.warn('Prenotazione dell invio della copia cartacea non liberata', {
+        tenantId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+    }
+  }
+
+  private elaborazioneNonConclusa(): DomainException {
+    return DomainException.businessRuleViolation(
+      'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+      "Per questo FIR il caricamento di una copia è ancora in corso o l'ente non ne ha ancora dato l'esito: riprova fra qualche minuto, la copia non verrà caricata due volte."
+    )
+  }
+
+  /** Le copie presso l'ente per il numero FIR che non abbiamo registrate; `null` se l'elenco non e' leggibile. */
+  private async cercaGiaCaricate(
     numIscrSito: string,
     numeroFir: string,
-    dataEmissione: Date,
-    produttoreCf: string,
     giaRegistrati: ReadonlySet<string>,
-    tentativoIncertoIl: Date | null,
     tenantId: string
-  ): Promise<string | null> {
+  ): Promise<CopiaPressoEnte[] | null> {
     try {
       const elenco = await this.copieClient.elencaCopieCartaceeCaricate(
         numIscrSito,
         { numeroFir },
         tenantId
       )
-      const giorno = dataEmissione.toISOString().slice(0, 10)
-      const cf = produttoreCf.trim().toUpperCase()
-      // Il contratto non espone il nome del file nell'elenco (CopiaCartaceaResult): fra i dati che l'ente restituisce
-      // l'unico discriminante in piu' e' il produttore, se indicato.
-      const voci = elenco.risultati
+      return elenco.risultati
         .filter(
-          r =>
+          (r): r is CopiaPressoEnte =>
             normalizzaNumeroFir(r.numero_fir) === numeroFir &&
             !!r.identificativo &&
-            !giaRegistrati.has(r.identificativo) &&
-            // Con un tentativo incerto: solo copie caricate dopo di lui (non una caricata prima dal portale).
-            (!tentativoIncertoIl ||
-              !r.data_caricamento ||
-              new Date(r.data_caricamento).getTime() >= tentativoIncertoIl.getTime() - 60_000) &&
-            (r.data_emissione ?? '').slice(0, 10) === giorno &&
-            (!r.produttore?.codice_fiscale ||
-              r.produttore.codice_fiscale.trim().toUpperCase() === cf)
+            !giaRegistrati.has(r.identificativo)
         )
         .sort((a, b) => (b.data_caricamento ?? '').localeCompare(a.data_caricamento ?? ''))
-      return voci[0]?.identificativo ?? null
     } catch (errore) {
-      // Il controllo e' un di piu': se l'ente non risponde si procede, come prima.
-      this.logger.warn('Controllo delle copie cartacee gia caricate non riuscito', {
+      this.logger.warn('Lettura delle copie cartacee caricate presso l ente non riuscita', {
         tenantId,
         errore: errore instanceof Error ? errore.message : String(errore),
       })
@@ -439,29 +524,16 @@ export class CaricaCopiaCartaceaUseCase {
     }
   }
 
+  /** L'identificativo della copia appena inviata: l'ultima, non fra le registrate e non precedente all'invio. */
   private async cercaPresso(
     numIscrSito: string,
     numeroFir: string,
+    giaRegistrati: ReadonlySet<string>,
+    avviatoIl: Date,
     tenantId: string
   ): Promise<string | null> {
-    try {
-      const elenco = await this.copieClient.elencaCopieCartaceeCaricate(
-        numIscrSito,
-        { numeroFir },
-        tenantId
-      )
-      // Piu' caricamenti dello stesso FIR: vale l'ultimo.
-      const voci = elenco.risultati
-        .filter(r => normalizzaNumeroFir(r.numero_fir) === numeroFir && !!r.identificativo)
-        .sort((a, b) => (b.data_caricamento ?? '').localeCompare(a.data_caricamento ?? ''))
-      return voci[0]?.identificativo ?? null
-    } catch (errore) {
-      this.logger.warn('Ricerca della copia cartacea caricata non riuscita', {
-        tenantId,
-        errore: errore instanceof Error ? errore.message : String(errore),
-      })
-      return null
-    }
+    const voci = await this.cercaGiaCaricate(numIscrSito, numeroFir, giaRegistrati, tenantId)
+    return voci?.find(v => nonPrecede(v, avviatoIl))?.identificativo ?? null
   }
 
   private messaggi(validazione: unknown[] | undefined): string {

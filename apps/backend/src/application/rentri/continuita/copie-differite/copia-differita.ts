@@ -3,6 +3,8 @@ import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
 
 /** Il FIR ha gia' una copia registrata presso l'ente con un altro file: la scansione salvata non si invia. */
 export const CODICE_COPIA_GIA_REGISTRATA = 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA'
+export const MESSAGGIO_COPIA_GIA_REGISTRATA =
+  'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata; se è sbagliata, carica il file giusto dalla pagina «Copie cartacee dei FIR».'
 
 /**
  * Scansione del FIR cartaceo salvata in continuita' RENTRI e caricata all'ente al ritorno del servizio (pila 14, P3a).

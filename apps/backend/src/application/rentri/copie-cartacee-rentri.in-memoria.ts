@@ -1,10 +1,15 @@
 import { randomUUID } from 'crypto'
 import {
   CopiaCartaceaRentri,
+  EsitoPrenotazioneInvio,
   FiltriCopieCartacee,
   ICopieCartaceeRentriRepository,
   NuovaCopiaCartacea,
+  PrenotazioneInvio,
+  RichiestaInvioCopia,
+  identificativoProvvisorio,
   risolviStatoCopiaCartacea,
+  valutaPrenotazioneInvio,
 } from './copie-cartacee-rentri.port'
 
 /** Implementazione in memoria della porta, per i test unitari e l'oracolo (nessun database). */
@@ -16,13 +21,18 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
   async registra(tenantId: string, dati: NuovaCopiaCartacea): Promise<CopiaCartaceaRentri> {
     if (this.errore) throw this.errore
     const adesso = new Date()
-    const gia = this.righe.find(
-      r =>
-        r.tenantId === tenantId &&
-        r.identificativoEnte === (dati.sostituisceIdentificativo ?? dati.identificativoEnte) &&
-        r.verso === dati.verso &&
-        r.ruolo === dati.ruolo
-    )
+    const trovaPer = (identificativo: string | undefined) =>
+      this.righe.find(
+        r =>
+          r.tenantId === tenantId &&
+          r.identificativoEnte === identificativo &&
+          r.verso === dati.verso &&
+          r.ruolo === dati.ruolo
+      )
+    const definitiva = trovaPer(dati.identificativoEnte)
+    const provvisoria = trovaPer(dati.sostituisceIdentificativo)
+    if (definitiva && provvisoria && definitiva !== provvisoria) this.togli(provvisoria)
+    const gia = definitiva ?? provvisoria
     const { stato, confermataIl } = risolviStatoCopiaCartacea(gia, dati)
     if (gia) {
       gia.numeroFir = dati.numeroFir
@@ -66,6 +76,52 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     }
     this.righe.push(nuova)
     return { ...nuova }
+  }
+
+  async prenotaInvio(
+    tenantId: string,
+    richiesta: RichiestaInvioCopia
+  ): Promise<EsitoPrenotazioneInvio> {
+    if (this.errore) throw this.errore
+    const { margineMs: _m, soloSeUnica: _s, ...dati } = richiesta
+    const adesso = new Date()
+    const copie = this.righe.filter(
+      r => r.tenantId === tenantId && r.verso === 'CARICATA' && r.numeroFir === richiesta.numeroFir
+    )
+    const rifiuto = valutaPrenotazioneInvio(copie, richiesta, adesso)
+    if (rifiuto) return rifiuto
+    const identificativo = identificativoProvvisorio(copie, richiesta)
+    const precedente = copie.find(c => c.identificativoEnte === identificativo)?.caricataIl ?? null
+    await this.registra(tenantId, {
+      ...dati,
+      verso: 'CARICATA',
+      ruolo: 'TRASPORTATORE',
+      stato: 'CARICATA',
+      identificativoEnte: identificativo,
+      caricataIl: adesso,
+    })
+    return {
+      esito: 'PRENOTATA',
+      prenotazione: { identificativo, numeroFir: richiesta.numeroFir, presaIl: adesso, precedente },
+    }
+  }
+
+  /** Nel database la riga liberata resta (nessun DELETE) con `caricataIl` nullo; qui si toglie: per chi legge e' lo stesso. */
+  async liberaInvio(tenantId: string, prenotazione: PrenotazioneInvio): Promise<void> {
+    const r = this.righe.find(
+      x =>
+        x.tenantId === tenantId &&
+        x.numeroFir === prenotazione.numeroFir &&
+        x.identificativoEnte === prenotazione.identificativo &&
+        x.caricataIl?.getTime() === prenotazione.presaIl.getTime()
+    )
+    if (!r) return
+    if (prenotazione.precedente) r.caricataIl = prenotazione.precedente
+    else this.togli(r)
+  }
+
+  private togli(riga: CopiaCartaceaRentri): void {
+    this.righe.splice(this.righe.indexOf(riga), 1)
   }
 
   async trova(tenantId: string, id: string): Promise<CopiaCartaceaRentri | null> {

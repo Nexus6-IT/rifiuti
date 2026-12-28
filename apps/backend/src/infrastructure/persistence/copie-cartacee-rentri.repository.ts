@@ -1,14 +1,19 @@
 import { Injectable } from '@nestjs/common'
 import {
   CopiaCartaceaRentri,
+  EsitoPrenotazioneInvio,
   FiltriCopieCartacee,
   ICopieCartaceeRentriRepository,
   MimeCopiaCartacea,
   NuovaCopiaCartacea,
+  PrenotazioneInvio,
+  RichiestaInvioCopia,
   RuoloCopiaCartacea,
   StatoCopiaCartacea,
   VersoCopiaCartacea,
+  identificativoProvvisorio,
   risolviStatoCopiaCartacea,
+  valutaPrenotazioneInvio,
 } from '../../application/rentri/copie-cartacee-rentri.port'
 import { PrismaService } from './prisma.service'
 
@@ -53,14 +58,23 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
       // Serializza le scritture della stessa copia (aggiornamento dell'utente + richiesta di conferma).
       await tx.$executeRaw`
         SELECT pg_advisory_xact_lock(hashtext(${tenantId + '|' + dati.identificativoEnte}))`
-      const gia = await tx.firCopiaCartaceaRentri.findFirst({
-        where: {
-          tenantId,
-          identificativoEnte: dati.sostituisceIdentificativo ?? dati.identificativoEnte,
-          verso: dati.verso,
-          ruolo: dati.ruolo,
-        },
-      })
+      const trovaPer = (identificativoEnte: string) =>
+        tx.firCopiaCartaceaRentri.findFirst({
+          where: { tenantId, identificativoEnte, verso: dati.verso, ruolo: dati.ruolo },
+        })
+      // Se un'altra richiesta l'ha gia' registrata con l'identificativo vero si aggiorna quella, non se ne crea una
+      // seconda: la riga provvisoria, se c'e' ancora, si libera.
+      const definitiva = await trovaPer(dati.identificativoEnte)
+      const provvisoria = dati.sostituisceIdentificativo
+        ? await trovaPer(dati.sostituisceIdentificativo)
+        : null
+      if (definitiva && provvisoria && definitiva.id !== provvisoria.id) {
+        await tx.firCopiaCartaceaRentri.update({
+          where: { id: provvisoria.id },
+          data: { caricataIl: null, aggiornataIl: new Date() },
+        })
+      }
+      const gia = definitiva ?? provvisoria
       const { stato, confermataIl } = risolviStatoCopiaCartacea(gia as never, dati)
       if (!gia) {
         const riga = await tx.firCopiaCartaceaRentri.create({
@@ -107,6 +121,72 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
         },
       })
       return aCopia(riga)
+    })
+  }
+
+  async prenotaInvio(
+    tenantId: string,
+    richiesta: RichiestaInvioCopia
+  ): Promise<EsitoPrenotazioneInvio> {
+    return this.prisma.$transaction(async tx => {
+      // Uno per volta fra gli invii dello stesso FIR: chi arriva dopo legge la prenotazione di chi e' arrivato prima.
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtext(${`${tenantId}|invio|${richiesta.numeroFir}`}))`
+      const righe = await tx.firCopiaCartaceaRentri.findMany({
+        where: { tenantId, verso: 'CARICATA', numeroFir: richiesta.numeroFir },
+      })
+      const adesso = new Date()
+      const rifiuto = valutaPrenotazioneInvio(righe.map(aCopia), richiesta, adesso)
+      if (rifiuto) return rifiuto
+
+      const identificativo = identificativoProvvisorio(righe, richiesta)
+      const chiave = {
+        identificativoEnte: identificativo,
+        verso: 'CARICATA',
+        ruolo: 'TRASPORTATORE',
+      }
+      const dati = {
+        firId: richiesta.firId,
+        numeroFir: richiesta.numeroFir,
+        numIscrSito: richiesta.numIscrSito,
+        nomeFile: richiesta.nomeFile,
+        mime: richiesta.mime,
+        dimensioneByte: richiesta.dimensioneByte,
+        sha256: richiesta.sha256,
+        dataEmissione: richiesta.dataEmissione,
+        produttoreDenominazione: richiesta.produttoreDenominazione,
+        caricataIl: adesso,
+        aggiornataIl: adesso,
+      }
+      const precedente =
+        righe.find(r => r.identificativoEnte === identificativo)?.caricataIl ?? null
+      await tx.firCopiaCartaceaRentri.upsert({
+        where: { tenantId_identificativoEnte_verso_ruolo: { tenantId, ...chiave } },
+        create: { tenantId, ...chiave, stato: 'CARICATA', ...dati, rilevataIl: adesso },
+        // `rilevataIl` resta quella del primo tentativo ancora senza esito; da libera la riga riparte da capo.
+        update: { ...dati, ...(precedente ? {} : { rilevataIl: adesso }) },
+      })
+      return {
+        esito: 'PRENOTATA' as const,
+        prenotazione: {
+          identificativo,
+          numeroFir: richiesta.numeroFir,
+          presaIl: adesso,
+          precedente,
+        },
+      }
+    })
+  }
+
+  async liberaInvio(tenantId: string, prenotazione: PrenotazioneInvio): Promise<void> {
+    await this.prisma.firCopiaCartaceaRentri.updateMany({
+      where: {
+        tenantId,
+        identificativoEnte: prenotazione.identificativo,
+        verso: 'CARICATA',
+        caricataIl: prenotazione.presaIl,
+      },
+      data: { caricataIl: prenotazione.precedente, aggiornataIl: new Date() },
     })
   }
 

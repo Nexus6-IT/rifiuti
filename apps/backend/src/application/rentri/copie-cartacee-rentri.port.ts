@@ -55,11 +55,95 @@ export interface CopiaCartaceaRentri {
   aggiornataIl: Date
 }
 
-/** Prefisso dell'identificativo provvisorio di un caricamento dall'esito incerto (l'ente potrebbe averlo acquisito). */
+/**
+ * Prefisso dell'identificativo provvisorio di un invio di cui non si conosce (ancora) l'esito: la riga nasce PRIMA del
+ * POST (prenotazione) e resta se l'esito e' incerto, perche' l'ente potrebbe avere acquisito la copia.
+ */
 export const PREFISSO_ESITO_INCERTO = 'incerta:'
 
 export function eEsitoIncerto(c: { identificativoEnte: string }): boolean {
   return c.identificativoEnte.startsWith(PREFISSO_ESITO_INCERTO)
+}
+
+/**
+ * Un invio partito e senza esito noto. Una riga provvisoria con `caricataIl` nullo e' invece una prenotazione liberata
+ * (rifiuto certo dell'ente): la tabella non ammette DELETE.
+ */
+export function eInvioInSospeso(c: {
+  identificativoEnte: string
+  caricataIl: Date | null
+}): boolean {
+  return eEsitoIncerto(c) && c.caricataIl !== null
+}
+
+/**
+ * Identificativo provvisorio dell'invio di un file per un numero FIR. Il numero ne fa parte: la stessa scansione puo'
+ * valere per piu' FIR, e ognuno ha la sua prenotazione. Un tentativo incerto gia' presente (anche col vecchio formato,
+ * solo impronta) si riusa.
+ */
+export function identificativoProvvisorio(
+  copie: readonly Pick<CopiaCartaceaRentri, 'identificativoEnte' | 'sha256'>[],
+  richiesta: Pick<RichiestaInvioCopia, 'sha256' | 'numeroFir'>
+): string {
+  const esistente = copie.find(c => eEsitoIncerto(c) && c.sha256 === richiesta.sha256)
+  return (
+    esistente?.identificativoEnte ??
+    `${PREFISSO_ESITO_INCERTO}${richiesta.sha256.slice(0, 32)}:${richiesta.numeroFir}`
+  )
+}
+
+/** Cio' che serve a prenotare l'invio di una scansione all'ente. */
+export interface RichiestaInvioCopia {
+  firId: string | null
+  numeroFir: string
+  sha256: string
+  numIscrSito: string
+  nomeFile: string
+  mime: MimeCopiaCartacea
+  dimensioneByte: number
+  dataEmissione: Date
+  produttoreDenominazione: string
+  /** Quanto un invio senza esito blocca gli altri dello stesso FIR. */
+  margineMs: number
+  /** `true` = non si invia se per il FIR c'e' gia' una copia registrata, anche con un altro file. */
+  soloSeUnica?: boolean
+}
+
+export interface PrenotazioneInvio {
+  identificativo: string
+  numeroFir: string
+  presaIl: Date
+  /** Quando era partito il tentativo incerto precedente dello stesso file, se c'era. */
+  precedente: Date | null
+}
+
+export type EsitoPrenotazioneInvio =
+  | { esito: 'PRENOTATA'; prenotazione: PrenotazioneInvio }
+  /** Questo stesso file e' gia' registrato con l'identificativo dell'ente. */
+  | { esito: 'GIA_REGISTRATA'; copia: CopiaCartaceaRentri }
+  /** C'e' una copia registrata con un altro file (solo con `soloSeUnica`). */
+  | { esito: 'ALTRA_COPIA_REGISTRATA' }
+  /** Un invio per lo stesso FIR e' in atto o dall'esito incerto da poco. */
+  | { esito: 'INVIO_IN_SOSPESO' }
+
+/** La decisione di {@link ICopieCartaceeRentriRepository.prenotaInvio} sulle copie `CARICATA` del numero FIR. */
+export function valutaPrenotazioneInvio(
+  copie: readonly CopiaCartaceaRentri[],
+  richiesta: Pick<RichiestaInvioCopia, 'sha256' | 'margineMs' | 'soloSeUnica'>,
+  adesso: Date
+): Exclude<EsitoPrenotazioneInvio, { esito: 'PRENOTATA' }> | null {
+  const certe = copie.filter(c => !eEsitoIncerto(c))
+  const stessa = certe.find(c => c.sha256 === richiesta.sha256)
+  if (stessa) return { esito: 'GIA_REGISTRATA', copia: stessa }
+  if (richiesta.soloSeUnica && certe.length > 0) return { esito: 'ALTRA_COPIA_REGISTRATA' }
+  // Anche un ALTRO file: finche' non se ne conosce l'esito non si saprebbe a quale dei due attribuire la copia.
+  const inSospeso = copie.some(
+    c =>
+      eEsitoIncerto(c) &&
+      c.caricataIl !== null &&
+      adesso.getTime() - c.caricataIl.getTime() < richiesta.margineMs
+  )
+  return inSospeso ? { esito: 'INVIO_IN_SOSPESO' } : null
 }
 
 export interface NuovaCopiaCartacea {
@@ -116,6 +200,16 @@ export abstract class ICopieCartaceeRentriRepository {
    * {@link risolviStatoCopiaCartacea} per cio' che una lettura dell'ente non puo' sovrascrivere.
    */
   abstract registra(tenantId: string, dati: NuovaCopiaCartacea): Promise<CopiaCartaceaRentri>
+  /**
+   * Prenota l'invio PRIMA di chiamare l'ente, in modo atomico per numero FIR: fra due richieste insieme (a mano, dal
+   * job, da un altro processo) una sola ottiene `PRENOTATA`, le altre non devono inviare. Il margine riparte da adesso.
+   */
+  abstract prenotaInvio(
+    tenantId: string,
+    richiesta: RichiestaInvioCopia
+  ): Promise<EsitoPrenotazioneInvio>
+  /** L'ente ha rifiutato con certezza: la prenotazione, se e' ancora la nostra, torna com'era prima dell'invio. */
+  abstract liberaInvio(tenantId: string, prenotazione: PrenotazioneInvio): Promise<void>
   abstract trova(tenantId: string, id: string): Promise<CopiaCartaceaRentri | null>
   /** Le copie dell'azienda, dalla piu' recente. */
   abstract elenca(tenantId: string, filtri?: FiltriCopieCartacee): Promise<CopiaCartaceaRentri[]>
