@@ -1,5 +1,6 @@
 import { throwError, of } from 'rxjs'
 import { EsitoIncertoEnteError, eRichiestaNonPartita } from './esito-incerto.error'
+import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { RentriCopieClient } from './rentri-copie.client'
 
 /** Il caricamento della copia digitale non e' idempotente: un 5xx non si ripete, l'esito resta incerto. */
@@ -130,5 +131,23 @@ describe('RentriCopieClient.caricaCopiaCartacea: richiesta non partita', () => {
     const e = await c.elencaCopieCartaceeCaricate('SITO', {}, 't1').catch(x => x)
     expect(e).toBe(guasto)
     expect(eRichiestaNonPartita(e)).toBe(true)
+  })
+
+  it('oltre il termine della prenotazione il POST non parte piu (attesa del limitatore)', async () => {
+    const { c, post } = client({})
+    const e = await c
+      .caricaCopiaCartacea('SITO', {} as any, { entro: Date.now() - 1 }, 't1')
+      .catch(x => x)
+    expect(eRichiestaNonPartita(e)).toBe(true)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('l attesa dell esito si ferma al termine, anche con tentativi rimasti', async () => {
+    const get = jest.fn(() => of({ status: 200, headers: {} }))
+    const { c } = client({ post: get as any })
+    await expect(
+      c.attendiEsitoCaricamento('tx', { intervalloMs: 20, entro: Date.now() + 50 }, 't1')
+    ).rejects.toBeInstanceOf(PollingNonConclusoError)
+    expect(get.mock.calls.length).toBeLessThan(10)
   })
 })

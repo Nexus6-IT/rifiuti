@@ -6,10 +6,10 @@ import { LoggerService } from '../../../../core/logger/logger.service'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import {
   CaricaCopiaCartaceaUseCase,
-  MARGINE_ESITO_INCERTO_MS,
   type ComandoCaricaCopiaCartacea,
 } from '../../carica-copia-cartacea.use-case'
 import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
+import { MARGINE_ESITO_INCERTO_MS, erroreInvioInSospeso } from '../../invio-copia-in-sospeso'
 import {
   CODICE_COPIA_GIA_REGISTRATA,
   MESSAGGIO_COPIA_GIA_REGISTRATA,
@@ -99,11 +99,11 @@ export class CaricaCopiaDifferitaUseCase {
       )
     }
     // Un altro file e' partito da poco e l'esito non e' noto: si aspetta, come per lo stesso file.
-    if (altri.incertaDal && Date.now() - altri.incertaDal.getTime() < MARGINE_ESITO_INCERTO_MS) {
-      throw DomainException.businessRuleViolation(
-        'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
-        'Per questo FIR è in corso il caricamento di un’altra copia e l’ente non ha ancora dato l’esito: riprova fra qualche minuto.'
-      )
+    if (altri.incerta && Date.now() - altri.incerta.dal.getTime() < MARGINE_ESITO_INCERTO_MS) {
+      throw erroreInvioInSospeso({
+        partitoIl: altri.incerta.dal,
+        altroFile: { nomeFile: altri.incerta.nomeFile },
+      })
     }
 
     // Claim atomico: chi non ottiene la riga (altro clic, job, altra scheda) non chiama l'ente.

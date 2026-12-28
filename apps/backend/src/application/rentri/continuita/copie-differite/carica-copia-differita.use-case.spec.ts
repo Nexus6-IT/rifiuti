@@ -39,13 +39,13 @@ function crea(
     carica?: jest.Mock
     caricata?: boolean
     reclamo?: boolean
-    altri?: { registrata: boolean; incertaDal: Date | null }
+    altri?: { registrata: boolean; incerta: { dal: Date; nomeFile: string | null } | null }
   } = {}
 ) {
   const repo = {
     reclama: jest.fn().mockResolvedValue(o.reclamo ?? true),
     leggiConFile: jest.fn().mockResolvedValue('riga' in o ? o.riga : riga()),
-    altriInvii: jest.fn().mockResolvedValue(o.altri ?? { registrata: false, incertaDal: null }),
+    altriInvii: jest.fn().mockResolvedValue(o.altri ?? { registrata: false, incerta: null }),
     firAnnullato: jest.fn().mockResolvedValue(o.annullato ?? false),
     segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? true),
     segnaErrore: jest.fn().mockResolvedValue(true),
@@ -134,7 +134,7 @@ describe('CaricaCopiaDifferitaUseCase', () => {
   })
 
   it('il FIR ha gia una copia diversa presso l ente: 409, nessun secondo invio, scansione conservata', async () => {
-    const { uc, repo, carica } = crea({ altri: { registrata: true, incertaDal: null } })
+    const { uc, repo, carica } = crea({ altri: { registrata: true, incerta: null } })
     const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
     expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
     expect(repo.altriInvii).toHaveBeenCalledWith(
@@ -151,13 +151,17 @@ describe('CaricaCopiaDifferitaUseCase', () => {
 
   it('un altro file partito da poco con esito incerto: si aspetta, codice riprovabile; dopo il margine si procede', async () => {
     const minutiFa = (m: number) => new Date(Date.now() - m * 60_000)
-    const recente = crea({ altri: { registrata: false, incertaDal: minutiFa(2) } })
+    const recente = crea({
+      altri: { registrata: false, incerta: { dal: minutiFa(2), nomeFile: 'altro.pdf' } },
+    })
     const e = await errore(recente.uc.execute('t1', 'c1'))
     expect((e as DomainException).metadata?.rule).toBe('COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA')
     expect(traduciErroreScansione(e)).toMatchObject({ definitivo: false })
     expect(recente.carica).not.toHaveBeenCalled()
     expect(recente.repo.reclama).not.toHaveBeenCalled()
-    const vecchia = crea({ altri: { registrata: false, incertaDal: minutiFa(11) } })
+    const vecchia = crea({
+      altri: { registrata: false, incerta: { dal: minutiFa(11), nomeFile: 'altro.pdf' } },
+    })
     await vecchia.uc.execute('t1', 'c1')
     expect(vecchia.carica).toHaveBeenCalledTimes(1)
   })

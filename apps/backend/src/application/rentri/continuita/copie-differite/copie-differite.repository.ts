@@ -156,7 +156,7 @@ export class CopieDifferiteRepository {
   /**
    * Gli altri invii all'ente per lo stesso FIR con un file DIVERSO (impronta diversa o non nota): un altro invio li
    * duplicherebbe. `registrata` = una copia certa, e nessuna con questo stesso file (con lo stesso file il caso d'uso
-   * del caricamento risponde «gia' presente» senza inviare); `incertaDal` = l'ultimo tentativo dall'esito incerto.
+   * del caricamento risponde «gia' presente» senza inviare); `incerta` = l'ultimo tentativo dall'esito incerto.
    * Conta anche le copie rimaste senza FIR ma con lo stesso numero (`numeroCompatto`: maiuscolo, senza separatori).
    */
   async altriInvii(
@@ -164,7 +164,7 @@ export class CopieDifferiteRepository {
     firId: string,
     numeroCompatto: string,
     sha256: string
-  ): Promise<{ registrata: boolean; incertaDal: Date | null }> {
+  ): Promise<{ registrata: boolean; incerta: { dal: Date; nomeFile: string | null } | null }> {
     return this.nelTenant(tenantId, async () => {
       const copie = await this.prisma.firCopiaCartaceaRentri.findMany({
         where: {
@@ -172,7 +172,7 @@ export class CopieDifferiteRepository {
           verso: 'CARICATA',
           OR: [{ firId }, { firId: null, numeroFir: numeroCompatto }],
         },
-        select: { identificativoEnte: true, sha256: true, caricataIl: true },
+        select: { identificativoEnte: true, sha256: true, caricataIl: true, nomeFile: true },
         orderBy: { caricataIl: { sort: 'desc', nulls: 'last' } },
       })
       const certe = copie.filter(c => !eEsitoIncerto(c))
@@ -180,7 +180,10 @@ export class CopieDifferiteRepository {
       const incerta = copie.find(c => eEsitoIncerto(c) && c.sha256 !== sha256)
       return {
         registrata: certe.length > 0 && !stessoFile,
-        incertaDal: stessoFile ? null : (incerta?.caricataIl ?? null),
+        incerta:
+          !stessoFile && incerta?.caricataIl
+            ? { dal: incerta.caricataIl, nomeFile: incerta.nomeFile }
+            : null,
       }
     })
   }

@@ -14,6 +14,12 @@ import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentr
 import { PollingNonConclusoError } from './polling-non-concluso.error'
 import { EsitoIncertoEnteError, segnaRichiestaNonPartita } from './esito-incerto.error'
 
+/** Oltre il termine indicato da chi chiama non si fanno altre richieste. */
+function verificaTermine(entro: number | undefined): void {
+  if (entro !== undefined && Date.now() > entro)
+    throw new PollingNonConclusoError('entro il termine')
+}
+
 /**
  * Client del gruppo `Copia FIR digitale`/`Copia FIR cartaceo` del servizio
  * `formulari` di RENTRI (`docs/contracts/rentri/formulari.yaml`, righe
@@ -245,7 +251,8 @@ export class RentriCopieClient {
   async caricaCopiaCartacea(
     numIscrSito: string,
     corpo: CopiaCartaceaCorpo,
-    opzioni?: { replyTo?: string },
+    /** `entro` (ms): oltre questo istante il POST non parte piu' (chi chiama ha una prenotazione che scade). */
+    opzioni?: { replyTo?: string; entro?: number },
     tenantId?: string
   ): Promise<{ transazioneId: string; urlStato?: string }> {
     const contesto = `/copia-cartacea/caricamento/${numIscrSito}`
@@ -254,7 +261,7 @@ export class RentriCopieClient {
       corpo as unknown as Record<string, unknown>,
       opzioni?.replyTo,
       tenantId,
-      { senzaRitentativiSu5xx: true }
+      { senzaRitentativiSu5xx: true, entro: opzioni?.entro }
     )
   }
 
@@ -407,7 +414,8 @@ export class RentriCopieClient {
    */
   async attendiEsitoCaricamento(
     transazioneId: string,
-    opzioni?: { intervalloMs?: number; maxTentativi?: number },
+    /** `entro` (ms): termine complessivo dell'attesa, qualunque sia il numero di tentativi rimasti. */
+    opzioni?: { intervalloMs?: number; maxTentativi?: number; entro?: number },
     tenantId?: string
   ): Promise<unknown> {
     const intervalloMs = opzioni?.intervalloMs ?? RentriCopieClient.INTERVALLO_POLLING_DEFAULT_MS
@@ -418,10 +426,10 @@ export class RentriCopieClient {
     }
 
     for (let tentativo = 1; tentativo <= maxTentativi; tentativo++) {
-      const stato = await this.interrogaStatoTransazione(transazioneId, tenantId)
+      const stato = await this.interrogaStatoTransazione(transazioneId, tenantId, opzioni?.entro)
 
       if (stato.pronto) {
-        const esito = await this.leggiEsitoTransazione(stato.urlEsito, tenantId)
+        const esito = await this.leggiEsitoTransazione(stato.urlEsito, tenantId, opzioni?.entro)
         if (esito !== null) {
           return esito
         }
@@ -439,13 +447,15 @@ export class RentriCopieClient {
 
   private async interrogaStatoTransazione(
     transazioneId: string,
-    tenantId?: string
+    tenantId?: string,
+    entro?: number
   ): Promise<{ pronto: boolean; urlEsito?: string }> {
     const url = `${this.config.baseUrl}${RentriCopieClient.FORMULARI_PATH}/${transazioneId}/status`
     // Solo per log, metriche ed errori: l'identificativo della transazione non ci finisce.
     const contesto = '/{p1}/status'
 
     for (let tentativo = 1; tentativo <= RentriCopieClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
+      verificaTermine(entro)
       const headers = await this.buildAuthHeaders(tenantId)
       const response = await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
         firstValueFrom(
@@ -482,7 +492,8 @@ export class RentriCopieClient {
 
   private async leggiEsitoTransazione(
     urlEsito: string | undefined,
-    tenantId?: string
+    tenantId?: string,
+    entro?: number
   ): Promise<unknown | null> {
     if (!urlEsito) {
       throw new Error('Risposta 303 da /status priva di header Location')
@@ -490,6 +501,7 @@ export class RentriCopieClient {
     const url = urlEsito.startsWith('http') ? urlEsito : `${this.config.baseUrl}${urlEsito}`
 
     for (let tentativo = 1; tentativo <= RentriCopieClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
+      verificaTermine(entro)
       const headers = await this.buildAuthHeaders(tenantId)
       const response = await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
         firstValueFrom(
@@ -566,7 +578,7 @@ export class RentriCopieClient {
     corpo: Record<string, unknown>,
     replyTo: string | undefined,
     tenantId?: string,
-    opzioni?: { senzaRitentativiSu5xx?: boolean }
+    opzioni?: { senzaRitentativiSu5xx?: boolean; entro?: number }
   ): Promise<{ transazioneId: string; urlStato?: string }> {
     const rawBody = JSON.stringify(corpo)
     const url = `${this.config.baseUrl}${RentriCopieClient.FORMULARI_PATH}${contesto}`
@@ -589,6 +601,8 @@ export class RentriCopieClient {
           ...(replyTo ? { 'X-ReplyTo': replyTo } : {}),
         }
         const response = await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () => {
+          // L'attesa del limitatore non ha un tetto: si controlla qui, subito prima di partire.
+          verificaTermine(opzioni?.entro)
           partita = true
           return firstValueFrom(
             this.httpService.post(url, corpo, { headers, timeout: this.timeout })

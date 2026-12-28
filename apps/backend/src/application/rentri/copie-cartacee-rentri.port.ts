@@ -123,8 +123,8 @@ export type EsitoPrenotazioneInvio =
   | { esito: 'GIA_REGISTRATA'; copia: CopiaCartaceaRentri }
   /** C'e' una copia registrata con un altro file (solo con `soloSeUnica`). */
   | { esito: 'ALTRA_COPIA_REGISTRATA' }
-  /** Un invio per lo stesso FIR e' in atto o dall'esito incerto da poco. */
-  | { esito: 'INVIO_IN_SOSPESO' }
+  /** Un invio per lo stesso FIR e' in atto o dall'esito incerto da poco: `invio` e' l'ultimo partito. */
+  | { esito: 'INVIO_IN_SOSPESO'; invio: CopiaCartaceaRentri }
 
 /** La decisione di {@link ICopieCartaceeRentriRepository.prenotaInvio} sulle copie `CARICATA` del numero FIR. */
 export function valutaPrenotazioneInvio(
@@ -137,13 +137,11 @@ export function valutaPrenotazioneInvio(
   if (stessa) return { esito: 'GIA_REGISTRATA', copia: stessa }
   if (richiesta.soloSeUnica && certe.length > 0) return { esito: 'ALTRA_COPIA_REGISTRATA' }
   // Anche un ALTRO file: finche' non se ne conosce l'esito non si saprebbe a quale dei due attribuire la copia.
-  const inSospeso = copie.some(
-    c =>
-      eEsitoIncerto(c) &&
-      c.caricataIl !== null &&
-      adesso.getTime() - c.caricataIl.getTime() < richiesta.margineMs
-  )
-  return inSospeso ? { esito: 'INVIO_IN_SOSPESO' } : null
+  const partitoIl = (c: CopiaCartaceaRentri): number => c.caricataIl?.getTime() ?? 0
+  const [ultimo] = copie.filter(eInvioInSospeso).sort((a, b) => partitoIl(b) - partitoIl(a))
+  return ultimo && adesso.getTime() - partitoIl(ultimo) < richiesta.margineMs
+    ? { esito: 'INVIO_IN_SOSPESO', invio: ultimo }
+    : null
 }
 
 export interface NuovaCopiaCartacea {

@@ -617,21 +617,21 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         })
       const fir = await creaFir(az)
       const altri = (tenantId = az.tenantId) => repo.altriInvii(tenantId, fir, NUMERO, mia)
-      expect(await altri()).toEqual({ registrata: false, incertaDal: null })
+      expect(await altri()).toEqual({ registrata: false, incerta: null })
       const quando = new Date('2026-12-20T10:00:00.000Z')
       await copia(fir, 'incerta:', mia, { caricataIl: new Date('2026-12-21T10:00:00.000Z') })
-      expect(await altri()).toEqual({ registrata: false, incertaDal: null })
+      expect(await altri()).toEqual({ registrata: false, incerta: null })
       await copia(null, 'incerta:', altra, { caricataIl: quando })
-      expect(await altri()).toEqual({ registrata: false, incertaDal: quando })
+      expect(await altri()).toEqual({ registrata: false, incerta: { dal: quando, nomeFile: null } })
       // Senza FIR ma con un altro numero: non c'entra.
       await copia(null, 'altro-numero-', altra, { numeroFir: 'ABCD777777FG' })
       expect((await altri()).registrata).toBe(false)
       await copia(null, 'orfana-', altra)
       expect((await altri()).registrata).toBe(true)
-      expect(await altri(b.tenantId)).toEqual({ registrata: false, incertaDal: null })
+      expect(await altri(b.tenantId)).toEqual({ registrata: false, incerta: null })
       // Lo stesso file e' gia' registrato: si prosegue, il caso d'uso risponde «gia' presente» senza inviare.
       await copia(fir, 'stessa-', mia)
-      expect(await altri()).toEqual({ registrata: false, incertaDal: null })
+      expect(await altri()).toEqual({ registrata: false, incerta: null })
     })
 
     it('caricamento manuale di un FIR di continuita: copia legata, ricollegata se orfana, e voce trovata gia fatta', async () => {
