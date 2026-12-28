@@ -156,17 +156,24 @@ describe('valutaGiri', () => {
     ])
   })
 
-  it('un ritiro senza coordinate messo a mano resta nel giro, fuori dal conto dei km', () => {
-    const { proposta } = valuta(
+  it.each([
+    ['libero', null],
+    ['bloccato', blocco({ automezzoId: 'M2', autistaId: 'A2' })],
+  ])('un ritiro %s senza coordinate messo in un giro: non assegnato, non tappa', (_, suo) => {
+    const { proposta, errori } = valuta(
       {
         ...base,
-        ritiri: [ritiro('R1', { punto: { lat: 42.9, lon: 12.5 } }), ritiro('R2', { punto: null })],
+        ritiri: [
+          ritiro('R1', { punto: { lat: 42.9, lon: 12.5 } }),
+          ritiro('R2', { punto: null, blocco: suo }),
+        ],
       },
-      giro('M2', 'A2', 'R1', 'R2')
+      giro('M2', 'A2', 'R2', 'R1')
     )
-    expect(proposta.giri[0].tappe.map(t => t.ritiroId)).toEqual(['R1', 'R2'])
-    expect(proposta.kmTotali).toBe(222.4)
-    expect(proposta.nonAssegnati).toEqual([])
+    expect(errori).toEqual([])
+    expect(proposta.giri[0].tappe.map(t => [t.ordine, t.ritiroId])).toEqual([[1, 'R1']])
+    expect(proposta.giri[0].caricoKg).toBe(100)
+    expect(proposta.nonAssegnati).toEqual([{ ritiroId: 'R2', motivo: 'COORDINATE_MANCANTI' }])
   })
 
   it('un giro svuotato resta, a zero km', () => {

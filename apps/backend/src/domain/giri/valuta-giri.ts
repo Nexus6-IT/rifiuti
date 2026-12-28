@@ -33,7 +33,8 @@ function erroriRitiro(
 /**
  * Valuta i giri corretti dall'ufficio così come sono, senza riordinare: carico, km, avvisi ed errori.
  * Gli errori impediscono la conferma; la portata superata è solo un avviso. Un ritiro ripetuto conta
- * nel primo giro in cui compare; quelli di un giro con mezzo sconosciuto tornano fra i non assegnati.
+ * nel primo giro in cui compare; quelli senza coordinate o di un giro con mezzo
+ * sconosciuto tornano fra i non assegnati.
  */
 export function valutaGiri(
   input: InputPianificazione,
@@ -79,7 +80,8 @@ export function valutaGiri(
       if (ritiriVisti.has(ritiroId))
         errori.push({ codice: 'RITIRO_DUPLICATO', ritiroId, automezzoId })
       ritiriVisti.add(ritiroId)
-      if (!mezzo) continue
+      // Senza coordinate non può essere una tappa: torna fra i non assegnati, come in pianificaGiri.
+      if (!mezzo || r.punto === null) continue
       errori.push(...erroriRitiro(r, mezzo, autista))
       if (collocati.has(ritiroId)) continue
       collocati.add(ritiroId)
