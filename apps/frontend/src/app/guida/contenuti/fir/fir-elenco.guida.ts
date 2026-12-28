@@ -28,6 +28,11 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
   ],
   comeSiFa: [
     {
+      titolo: 'Per aprire un formulario',
+      passi: ['Premi il suo numero nella prima colonna.'],
+      risultato: 'Si apre il dettaglio del formulario.',
+    },
+    {
       titolo: 'Per creare un formulario in bozza',
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
       passi: [
@@ -112,7 +117,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
   attenzione: [
     '**Esporta** tiene conto di **Cerca** e **Filtra per stato** e contiene tutte le pagine.',
     'Un formulario emesso non si modifica: va annullato e rifatto.',
-    'Se il formulario ha un numero RENTRI, aprilo dalla **Dashboard** o dai **Ritiri**. Lì usa **Annulla il formulario**.',
+    'Se il formulario ha un numero RENTRI, premi il suo numero. Poi usa **Annulla il formulario**.',
     'Per annullarlo serve il motivo. L’annullo presso l’ente non si può disfare.',
     'Con il modulo RENTRI e la modalità Automatica o Ibrida, l’emissione avvia subito l’invio. Senza numeri vidimati il formulario non si emette.',
     'La conferma della consegna da qui non compare sui formulari con numero RENTRI.',

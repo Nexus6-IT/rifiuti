@@ -169,6 +169,14 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
     } as unknown as FIR
     const el = () => fixture.nativeElement as HTMLElement
 
+    it('il numero del formulario apre il suo dettaglio', () => {
+      component.firList = [riga]
+      fixture.detectChanges()
+      const link = el().querySelector<HTMLAnchorElement>('[data-testid="fir-apri-f9"]')!
+      expect(link.getAttribute('href')).toBe('/fir/f9')
+      expect(link.textContent!.trim()).toBe('FIR-2026-000009')
+    })
+
     it('il testo cercato arriva al backend, anche nell esportazione', () => {
       const campo = el().querySelector<HTMLInputElement>('#fir-search')!
       campo.value = ' 000009 '

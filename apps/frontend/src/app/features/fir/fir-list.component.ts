@@ -41,7 +41,7 @@ import {
   sedeSoloSeCambiata,
   testoMotivoNonModificabile,
 } from './fir-form'
-import { ActivatedRoute, Router } from '@angular/router'
+import { ActivatedRoute, Router, RouterLink } from '@angular/router'
 import { calcolaScostamentoPeso, testoAvvisoScostamento } from './scostamento-peso'
 import { RENTRISyncBadgeComponent } from './components/rentri-sync-badge/rentri-sync-badge.component'
 import {
@@ -91,6 +91,7 @@ interface OpzioneSede {
     MessageModule,
     ConfirmDialogModule,
     SplitButtonModule,
+    RouterLink,
     CardModule,
     TooltipModule,
     InputTextareaModule,
@@ -223,7 +224,12 @@ interface OpzioneSede {
             <ng-template pTemplate="body" let-fir>
               <tr [attr.data-testid]="'fir-riga-' + fir.id">
                 <td class="f-num">
-                  <span class="cell-mono">{{ fir.numeroProgressivo || 'N/D' }}</span>
+                  <a
+                    class="cell-mono"
+                    [routerLink]="['/fir', fir.id]"
+                    [attr.data-testid]="'fir-apri-' + fir.id"
+                    >{{ fir.numeroProgressivo || 'N/D' }}</a
+                  >
                   <app-fir-continuita-badge [fir]="fir" />
                 </td>
                 <td class="f-cer">

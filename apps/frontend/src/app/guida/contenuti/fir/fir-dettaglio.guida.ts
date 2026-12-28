@@ -4,8 +4,7 @@ export const GUIDA_FIR_DETTAGLIO: GuidaPagina = {
   rotta: '/fir/:id',
   titolo: 'Dettaglio del formulario',
   vociDiMenu: [],
-  comeSiArriva:
-    'Nella **Dashboard** premi il numero di un formulario recente. Ci arrivi anche dai **Ritiri**.',
+  comeSiArriva: 'Premi il numero del formulario nell’elenco, nella **Dashboard** o nei **Ritiri**.',
   modulo: 'fir',
   aCosaServe: 'Qui leggi tutti i dati di un formulario e fai le azioni che il suo stato permette.',
   cosaVedi: [
