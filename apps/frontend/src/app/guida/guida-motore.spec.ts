@@ -261,6 +261,24 @@ describe('guida: motore', () => {
     expect(uno('guida-titolo')!.textContent).toContain('Alfa')
   })
 
+  it('se la scheda di un altra schermata non si carica, non dice che non esiste', async () => {
+    const f = await apriPannello()
+    const spia = spyOn(guida(), 'schedaPer').and.rejectWith(new Error('chunk'))
+    await router().navigateByUrl('/beta')
+    await assesta(f)
+    expect(uno('guida-errore')).not.toBeNull()
+    await cerca(f, 'Beta')
+    await cerca(f, '')
+    expect(uno('guida-errore')).not.toBeNull()
+    expect(uno('guida-senza-scheda')).toBeNull()
+    // Svuotando la ricerca si riprova: appena il file arriva, la scheda compare.
+    spia.and.callThrough()
+    await cerca(f, 'Beta')
+    await cerca(f, '')
+    expect(uno('guida-errore')).toBeNull()
+    expect(uno('guida-titolo')!.textContent).toContain('Beta')
+  })
+
   it('una scheda scelta si legge nel pannello, senza cambiare pagina', async () => {
     const f = await apriPannello()
     await cerca(f, 'Beta')

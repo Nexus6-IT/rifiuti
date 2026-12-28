@@ -359,8 +359,9 @@ export class GuidaPannelloComponent {
     if (!valore.trim()) {
       this.risultati.set([])
       this.cercato.set(false)
-      // A scheda non caricata l'errore resta: sotto non c'e' niente da mostrare.
+      // A scheda non caricata sotto non c'e' niente da mostrare: si riprova a caricarla.
       if (this.caricata()) this.errore.set(null)
+      else void this.carica(this.url())
       return
     }
     try {
@@ -494,6 +495,7 @@ export class GuidaPannelloComponent {
     } catch {
       if (mia !== this.contaCaricamenti) return
       this.scheda.set(null)
+      this.caricata.set(false)
       this.errore.set(MESSAGGIO_ERRORE)
       return
     }
