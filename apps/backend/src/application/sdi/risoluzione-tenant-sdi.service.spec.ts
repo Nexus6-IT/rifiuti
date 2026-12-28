@@ -21,16 +21,21 @@ describe('RisoluzioneTenantSdiService', () => {
     ).resolves.toBeNull()
     expect(findUnique).toHaveBeenCalledWith({
       where: { webhookTokenSha256: 'a'.repeat(64) },
-      select: { tenantId: true, provider: true },
+      select: { tenantId: true, provider: true, ambiente: true },
     })
   })
 
-  it('token noto -> azienda e provider, con UNA sola query di sistema', async () => {
-    const { sistema, findUnique, altro } = sistemaFinto({ tenantId: 't-1', provider: 'fake' })
+  it('token noto -> azienda, provider e ambiente, con UNA sola query di sistema', async () => {
+    const { sistema, findUnique, altro } = sistemaFinto({
+      tenantId: 't-1',
+      provider: 'fake',
+      ambiente: 'SANDBOX',
+    })
     await expect(new RisoluzioneTenantSdiService(sistema).daToken('b'.repeat(64))).resolves.toEqual(
       {
         tenantId: 't-1',
         provider: 'fake',
+        ambiente: 'SANDBOX',
       }
     )
     expect(findUnique).toHaveBeenCalledTimes(1)

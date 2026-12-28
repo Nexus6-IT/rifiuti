@@ -6,8 +6,8 @@
 //      dell'URL; azienda col modulo `sdi` (in modalita' `registra`: avviso e si passa);
 //   3. nel contesto dell'azienda: firma, timestamp e interpretazione dell'adattatore (`interpretaWebhook`, a
 //      tempo costante), col segreto della configurazione;
-//   4. INSERT idempotente in `eventi_sdi_ricevuti` (unico per azienda, provider, id evento): un evento
-//      consegnato due volte (consegna «almeno una volta») produce UN solo inserimento e due risposte 200.
+//   4. INSERT idempotente in `eventi_sdi_ricevuti` (unico per azienda, provider, ambiente e id evento: gli
+//      id di prova e di produzione possono coincidere): un evento consegnato due volte (consegna «almeno una volta») produce UN solo inserimento e due risposte 200.
 // L'elaborazione (notifiche e stato) NON e' qui: la fa `SdiEventiJob`, cosi' la risposta al provider e' veloce.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
@@ -27,7 +27,10 @@ import {
   type CorpoEventoSdi,
 } from './evento-sdi'
 import { segnalaScartoFatturaRicevuta } from './ricevute/segnala-scarto-fattura-ricevuta'
-import { RisoluzioneTenantSdiService } from './risoluzione-tenant-sdi.service'
+import {
+  RisoluzioneTenantSdiService,
+  type TenantSdiRisolto,
+} from './risoluzione-tenant-sdi.service'
 
 /** Token del webhook: 32 byte casuali in base64url (43 caratteri). */
 export const FORMATO_TOKEN_WEBHOOK_SDI = /^[A-Za-z0-9_-]{43}$/
@@ -91,23 +94,18 @@ export class WebhookSdiService {
 
     // Id vuoto: non idempotente, si rifiuta.
     if (esito.idEvento.trim().length === 0) return { tipo: 'NON_AUTENTICO' }
+    // L'ambiente fa parte della chiave: un id gia' visto in prova non deve nascondere un evento vero.
+    const chiave = `${tenant.ambiente}:${esito.idEvento}`
     // Id troppo lungo o non salvabile: SHA-256 (il `slice` farebbe collidere due id diversi).
     const idEvento =
-      esito.idEvento.length <= 100 && eMemorizzabile(esito.idEvento)
-        ? esito.idEvento
-        : improntaIdEvento(esito.idEvento)
+      chiave.length <= 100 && eMemorizzabile(chiave) ? chiave : improntaIdEvento(chiave)
     if (esito.tipo === 'FATTURA_RICEVUTA' && !eIdProviderValido(esito.fattura.idProvider)) {
-      await this.registraScartata(
-        tenant.tenantId,
-        tenant.provider,
-        esito.idEvento,
-        esito.fattura.nomeFile
-      )
+      await this.registraScartata(tenant, chiave, esito.fattura.nomeFile)
       return { tipo: 'RICEVUTO' }
     }
     const daSalvare: CorpoEventoSdi | CorpoEventoFatturaRicevuta =
       esito.tipo === 'FATTURA_RICEVUTA'
-        ? corpoDaFatturaRicevuta(esito.fattura)
+        ? { ...corpoDaFatturaRicevuta(esito.fattura, tenant.ambiente), canale: 'WEBHOOK' }
         : corpoDaNotifica(esito.idProvider, esito.notifica)
     const corpo = JSON.stringify(daSalvare)
     const inseriti = await nelContestoTenant(
@@ -129,20 +127,24 @@ export class WebhookSdiService {
    * scartati; si segnala solo alla prima consegna.
    */
   private async registraScartata(
-    tenantId: string,
-    provider: string,
-    idEvento: string,
+    { tenantId, provider, ambiente }: TenantSdiRisolto,
+    chiave: string,
     nomeFile: string
   ): Promise<void> {
     const motivo = 'ID_PROVIDER_NON_VALIDO'
-    const corpo = JSON.stringify({ tipoEvento: 'FATTURA_RICEVUTA', nomeFile: nomePulito(nomeFile) })
+    const corpo = JSON.stringify({
+      tipoEvento: 'FATTURA_RICEVUTA',
+      nomeFile: nomePulito(nomeFile),
+      ambiente,
+      canale: 'WEBHOOK',
+    })
     const inseriti = await nelContestoTenant(
       tenantId,
       async () =>
         this.prisma.$executeRaw`
         INSERT INTO "eventi_sdi_ricevuti"
           (tenant_id, provider, id_evento_provider, corpo, elaborato_il, esito_elaborazione)
-        VALUES (${tenantId}::uuid, ${provider}, ${improntaIdEvento(idEvento)}, ${corpo}::jsonb,
+        VALUES (${tenantId}::uuid, ${provider}, ${improntaIdEvento(chiave)}, ${corpo}::jsonb,
                 ${this.orologio()}::timestamptz, ${`SCARTATA:${motivo}`})
         ON CONFLICT (tenant_id, provider, id_evento_provider) DO NOTHING`
     )
@@ -150,7 +152,7 @@ export class WebhookSdiService {
   }
 }
 
-const improntaIdEvento = (idEvento: string): string =>
-  `sha:${createHash('sha256').update(idEvento, 'utf8').digest('hex')}`
+const improntaIdEvento = (chiave: string): string =>
+  `sha:${createHash('sha256').update(chiave, 'utf8').digest('hex')}`
 
 const eIdProviderValido = (id: string): boolean => id.trim().length > 0 && eMemorizzabile(id)

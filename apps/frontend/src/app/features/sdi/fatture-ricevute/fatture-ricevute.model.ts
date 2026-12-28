@@ -67,6 +67,7 @@ export interface EsitoCaricamento {
 export type MotivoScarto =
   | MotivoRifiuto
   | 'PROVIDER_NON_DISPONIBILE'
+  | 'AMBIENTE_DIVERSO'
   | 'ERRORE_ARCHIVIAZIONE'
   | 'ID_PROVIDER_NON_VALIDO'
 
@@ -75,6 +76,8 @@ export const TESTI_MOTIVO_SCARTO: Readonly<Record<MotivoScarto, string>> = {
   CESSIONARIO_DIVERSO: 'la fattura è intestata a un’altra azienda',
   AZIENDA_SENZA_IDENTITA_FISCALE: 'all’azienda mancano partita IVA e codice fiscale',
   PROVIDER_NON_DISPONIBILE: 'non è stato possibile scaricarla dal provider SDI: caricala a mano',
+  AMBIENTE_DIVERSO:
+    'è arrivata quando il provider era collegato in un altro ambiente (prova o produzione)',
   ERRORE_ARCHIVIAZIONE: 'non è stato possibile archiviarla: caricala a mano',
   ID_PROVIDER_NON_VALIDO: 'il provider ha inviato un identificativo non valido',
 }

@@ -212,7 +212,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await righeEventi(a.id)).toEqual([
       expect.objectContaining({
         provider: 'fake',
-        idEventoProvider: `ric:${ieri}`,
+        idEventoProvider: `ric:SANDBOX:${ieri}`,
         corpo: {
           tipoEvento: 'FATTURA_RICEVUTA',
           idFatturaProvider: ieri,
@@ -299,7 +299,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     })
     const evento = (await righeEventi(a.id)).find(r => r.elaboratoIl === null)
     expect(evento?.idEventoProvider).toBe(
-      `sha:${createHash('sha256').update(`ric:${lungo}`, 'utf8').digest('hex')}`
+      `sha:${createHash('sha256').update(`ric:SANDBOX:${lungo}`, 'utf8').digest('hex')}`
     )
     expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 0 })
   })
@@ -718,6 +718,70 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await riconcilia.giroAzienda(a.id, dopo(4 * GIORNI))).toMatchObject({ accodate: 0 })
   })
 
+  it('lo stesso id già archiviato in prova non nasconde la fattura di produzione', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await consegna(a.token, id)
+    await riconcilia.giroAzienda(a.id, T0)
+    await elabora(a.id, dopo(1000))
+    await owner.configurazioneSdi.update({
+      where: { tenantId: a.id },
+      data: { ambiente: 'PRODUZIONE' },
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 1 })
+
+    expect((await righeEventi(a.id)).map(r => r.idEventoProvider)).toContain(`ric:PRODUZIONE:${id}`)
+  })
+
+  it('un evento accodato prima, con la chiave senza ambiente, non si duplica', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await owner.eventoSdiRicevuto.create({
+      data: {
+        tenantId: a.id,
+        provider: 'fake',
+        idEventoProvider: `ric:${id}`,
+        corpo: {
+          tipoEvento: 'FATTURA_RICEVUTA',
+          idFatturaProvider: id,
+          nomeFile: 'a.xml',
+          ambiente: 'SANDBOX',
+        },
+        elaboratoIl: T0,
+        esitoElaborazione: 'ERRORE',
+      },
+    })
+
+    // Si riapre quello, non se ne accoda un altro.
+    expect(await riconcilia.giroAzienda(a.id, T0)).toMatchObject({ accodate: 1 })
+    expect(await righeEventi(a.id)).toHaveLength(1)
+    expect(await esiti(a.id)).toEqual([null])
+  })
+
+  it('un evento del webhook senza ambiente costa al più uno scarico in più, mai una perdita', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await owner.eventoSdiRicevuto.create({
+      data: {
+        tenantId: a.id,
+        provider: 'fake',
+        idEventoProvider: 'vecchio',
+        corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: id, nomeFile: 'a.xml' },
+      },
+    })
+    await elabora(a.id, T0)
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 1 })
+    await elabora(a.id, dopo(2000))
+
+    expect(await esiti(a.id)).toEqual(['ARCHIVIATA', 'GIA_PRESENTE'])
+    expect(await owner.fatturaRicevuta.count({ where: { tenantId: a.id } })).toBe(1)
+  })
+
   it('non riapre gli eventi del webhook, ma riapre quelli con id lungo', async () => {
     const a = await azienda()
     const lungo = `p-${'0'.repeat(150)}`
@@ -753,7 +817,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     })
 
     const righe = await righeEventi(a.id)
-    expect(righe.some(r => r.idEventoProvider === `ric:${nuova}`)).toBe(true)
+    expect(righe.some(r => r.idEventoProvider === `ric:SANDBOX:${nuova}`)).toBe(true)
     expect(righe.filter(r => r.elaboratoIl !== null)).toHaveLength(1)
     expect(await finoAl(a.id)).toEqual(dopo(1000))
   }, 120_000)

@@ -204,7 +204,8 @@ export class LetturaFattureRicevuteService {
     pagina: Paginazione
   ): Promise<{ elementi: ArrivoScartato[]; totale: number }> {
     return nelContestoTenant(tenantId, async () => {
-      // Se la fattura e' poi entrata con un altro evento, l'arrivo scartato non va piu' segnalato.
+      // Se la fattura e' poi entrata con un altro evento, l'arrivo scartato non va piu' segnalato. Lo
+      // stesso id in un altro ambiente e' un'altra fattura (gli eventi vecchi non lo riportano).
       const dove = Prisma.sql`e.tenant_id = ${tenantId}::uuid
         AND e.esito_elaborazione LIKE ${`${PREFISSO_SCARTATA}%`}
         AND NOT EXISTS (
@@ -212,7 +213,8 @@ export class LetturaFattureRicevuteService {
           WHERE b.tenant_id = e.tenant_id AND b.provider = e.provider
             AND b.corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
             AND b.esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
-            AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider')`
+            AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider'
+            AND coalesce(b.corpo->>'ambiente' = e.corpo->>'ambiente', true))`
       const righe = await this.prisma.$queryRaw<
         {
           id: string

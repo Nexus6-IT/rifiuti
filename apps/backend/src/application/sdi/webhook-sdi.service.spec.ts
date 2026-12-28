@@ -13,9 +13,9 @@ describe('WebhookSdiService: evento «fattura ricevuta»', () => {
     executeRaw = jest.fn().mockResolvedValue(1)
   })
 
-  function ricevi(idEvento: string, idProvider = 'x', nomeFile = 'a.xml') {
+  function ricevi(idEvento: string, idProvider = 'x', nomeFile = 'a.xml', ambiente = 'SANDBOX') {
     const servizio = new WebhookSdiService(
-      { daToken: async () => ({ tenantId: 't', provider: 'fake' }) } as never,
+      { daToken: async () => ({ tenantId: 't', provider: 'fake', ambiente }) } as never,
       { moduliAttivi: async () => ['sdi'] } as never,
       { leggiSegretoWebhook: async () => 's' } as never,
       {
@@ -43,9 +43,21 @@ describe('WebhookSdiService: evento «fattura ricevuta»', () => {
     expect(inserito()).toEqual({
       tenantId: 't',
       provider: 'fake',
-      idEvento: 'evt-1',
-      corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: 'x', nomeFile: 'a.xml' },
+      idEvento: 'SANDBOX:evt-1',
+      corpo: {
+        tipoEvento: 'FATTURA_RICEVUTA',
+        idFatturaProvider: 'x',
+        nomeFile: 'a.xml',
+        ambiente: 'SANDBOX',
+        canale: 'WEBHOOK',
+      },
     })
+  })
+
+  it('l’ambiente della configurazione entra nel corpo e nella chiave', async () => {
+    await ricevi('evt-1', 'x', 'a.xml', 'PRODUZIONE')
+    expect(inserito().idEvento).toBe('PRODUZIONE:evt-1')
+    expect(inserito().corpo.ambiente).toBe('PRODUZIONE')
   })
 
   it('id evento vuoto: rifiutato senza scritture', async () => {
@@ -54,12 +66,12 @@ describe('WebhookSdiService: evento «fattura ricevuta»', () => {
   })
 
   it.each([
-    ['oltre 100 caratteri', 'e'.repeat(101)],
+    ['oltre 100 caratteri con l’ambiente', 'e'.repeat(93)],
     ['con un NUL', 'evt\u0000'],
     ['con un surrogato isolato', 'evt\ud800'],
   ])('id evento %s: SHA-256', async (_caso, idEvento) => {
     await ricevi(idEvento)
-    expect(inserito().idEvento).toBe(sha(idEvento))
+    expect(inserito().idEvento).toBe(sha(`SANDBOX:${idEvento}`))
   })
 
   it.each([
@@ -73,8 +85,13 @@ describe('WebhookSdiService: evento «fattura ricevuta»', () => {
 
       const [sql, ...valori] = executeRaw.mock.calls[0]
       expect((sql as string[]).join('')).toContain('elaborato_il')
-      expect(valori[2]).toBe(sha('evt-1'))
-      expect(JSON.parse(valori[3])).toEqual({ tipoEvento: 'FATTURA_RICEVUTA', nomeFile: 'a.xml' })
+      expect(valori[2]).toBe(sha('SANDBOX:evt-1'))
+      expect(JSON.parse(valori[3])).toEqual({
+        tipoEvento: 'FATTURA_RICEVUTA',
+        nomeFile: 'a.xml',
+        ambiente: 'SANDBOX',
+        canale: 'WEBHOOK',
+      })
       expect(valori).toContain('SCARTATA:ID_PROVIDER_NON_VALIDO')
       expect(captureMessage).toHaveBeenCalledTimes(1)
     }

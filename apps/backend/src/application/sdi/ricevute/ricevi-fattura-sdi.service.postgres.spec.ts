@@ -179,7 +179,62 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
       tipoEvento: 'FATTURA_RICEVUTA',
       idFatturaProvider: id,
       nomeFile: 'IT01234567890_00001.xml',
+      ambiente: 'SANDBOX',
+      canale: 'WEBHOOK',
     })
+  })
+
+  const cambiaAmbiente = (tenantId: string, ambiente: 'SANDBOX' | 'PRODUZIONE') =>
+    owner.configurazioneSdi.update({ where: { tenantId }, data: { ambiente } })
+
+  it('lo stesso id di evento in prova e in produzione: due eventi, nessuna fattura persa', async () => {
+    const a = await azienda()
+    await consegna(a.token, idFattura(a.partitaIva, { numero: 'prova' }), 'evt-1')
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+    await cambiaAmbiente(a.id, 'PRODUZIONE')
+    await consegna(a.token, idFattura(a.partitaIva, { numero: 'vera' }), 'evt-1')
+
+    await eventi.giroFatturePassive(a.id, dopo(2000))
+
+    expect(await righeEventi(a.id)).toHaveLength(2)
+    expect((await fatture(a.id)).map(f => f.numero).sort()).toEqual(['prova', 'vera'])
+  })
+
+  it('evento di un altro ambiente: scartato e segnalato, senza interrogare il provider', async () => {
+    const a = await azienda()
+    const scarico = jest.spyOn(provider, 'scaricaFatturaRicevuta')
+    await consegna(a.token, idFattura(a.partitaIva))
+    await cambiaAmbiente(a.id, 'PRODUZIONE')
+
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+
+    expect(scarico).not.toHaveBeenCalled()
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('SCARTATA:AMBIENTE_DIVERSO')
+    expect(captureMessage.mock.calls.map(c => c[1])).toEqual([
+      { level: 'warning', tags: { tenantId: a.id, motivo: 'AMBIENTE_DIVERSO' } },
+    ])
+  })
+
+  it('evento salvato prima, senza ambiente: si elabora con la configurazione di ora', async () => {
+    const a = await azienda()
+    await owner.eventoSdiRicevuto.create({
+      data: {
+        tenantId: a.id,
+        provider: 'fake',
+        idEventoProvider: 'evt-vecchio',
+        corpo: {
+          tipoEvento: 'FATTURA_RICEVUTA',
+          idFatturaProvider: idFattura(a.partitaIva),
+          nomeFile: 'a.xml',
+        },
+      },
+    })
+    await cambiaAmbiente(a.id, 'PRODUZIONE')
+
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('ARCHIVIATA')
+    expect(await fatture(a.id)).toHaveLength(1)
   })
 
   it("l'evento si elabora in una fattura archiviata con da_provider", async () => {
@@ -267,7 +322,12 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
       expect(righe[0]).toMatchObject({
         idEventoProvider: expect.stringMatching(/^sha:[0-9a-f]{64}$/),
         esitoElaborazione: 'SCARTATA:ID_PROVIDER_NON_VALIDO',
-        corpo: { tipoEvento: 'FATTURA_RICEVUTA', nomeFile: 'a.xml' },
+        corpo: {
+          tipoEvento: 'FATTURA_RICEVUTA',
+          nomeFile: 'a.xml',
+          ambiente: 'SANDBOX',
+          canale: 'WEBHOOK',
+        },
       })
       expect(righe[0].elaboratoIl).not.toBeNull()
       expect(captureMessage.mock.calls.map(c => c[1])).toEqual([

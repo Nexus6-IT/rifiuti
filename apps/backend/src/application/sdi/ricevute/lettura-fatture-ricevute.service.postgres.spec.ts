@@ -270,11 +270,27 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     const doppia = await evento(azienda1.id, 'doppia', scarto)
     const doppiaBis = await evento(azienda1.id, 'doppia', 'SCARTATA:ERRORE_ARCHIVIAZIONE')
 
+    // Lo stesso id in un altro ambiente e' un'altra fattura; senza ambiente (eventi vecchi) vale come prima.
+    const conAmbiente = (idFattura: string, esito: string, ambiente: string) =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId: azienda1.id,
+          provider: 'fake',
+          idEventoProvider: randomUUID(),
+          corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: idFattura, ambiente },
+          esitoElaborazione: esito,
+        },
+      })
+    const diProduzione = await conAmbiente('ambiente', scarto, 'PRODUZIONE')
+    await conAmbiente('ambiente', 'ARCHIVIATA', 'SANDBOX')
+    await evento(azienda1.id, 'vecchio', scarto)
+    await conAmbiente('vecchio', 'ARCHIVIATA', 'SANDBOX')
+
     const r = await lettura.scartate(azienda1.id, pagina)
 
-    expect(r.totale).toBe(5)
+    expect(r.totale).toBe(6)
     expect(r.elementi.map(e => e.id).sort()).toEqual(
-      [sola.id, altroProvider.id, altraAzienda.id, doppia.id, doppiaBis.id].sort()
+      [sola.id, altroProvider.id, altraAzienda.id, doppia.id, doppiaBis.id, diProduzione.id].sort()
     )
   })
 })

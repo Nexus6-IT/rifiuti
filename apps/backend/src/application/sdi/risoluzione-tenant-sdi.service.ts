@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common'
-import type { CodiceProviderSdi } from '../../domain/fatturazione/sdi/codici'
+import type { AmbienteSdi, CodiceProviderSdi } from '../../domain/fatturazione/sdi/codici'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
 
 export interface TenantSdiRisolto {
   tenantId: string
   provider: CodiceProviderSdi
+  ambiente: AmbienteSdi
 }
 
 /**
@@ -20,12 +21,17 @@ export interface TenantSdiRisolto {
 export class RisoluzioneTenantSdiService {
   constructor(private readonly sistema: PrismaSistemaService) {}
 
-  /** Azienda e provider della configurazione con quel `webhook_token_sha256`, o null. */
+  /** Azienda, provider e ambiente della configurazione con quel `webhook_token_sha256`, o null. */
   async daToken(tokenSha256: string): Promise<TenantSdiRisolto | null> {
     const r = await this.sistema.configurazioneSdi.findUnique({
       where: { webhookTokenSha256: tokenSha256 },
-      select: { tenantId: true, provider: true },
+      select: { tenantId: true, provider: true, ambiente: true },
     })
-    return r ? { tenantId: r.tenantId, provider: r.provider as CodiceProviderSdi } : null
+    if (!r) return null
+    return {
+      tenantId: r.tenantId,
+      provider: r.provider as CodiceProviderSdi,
+      ambiente: r.ambiente as AmbienteSdi,
+    }
   }
 }

@@ -6,6 +6,8 @@
 import {
   ESITI_COMMITTENTE,
   TIPI_NOTIFICA_SDI,
+  eAmbienteSdi,
+  type AmbienteSdi,
   type EsitoCommittente,
   type TipoNotificaSdi,
 } from '../../domain/fatturazione/sdi/codici'
@@ -84,6 +86,15 @@ export interface CorpoEventoFatturaRicevuta {
   tipoEvento: 'FATTURA_RICEVUTA'
   idFatturaProvider: string
   nomeFile: string
+  /** Ambiente del provider all'arrivo: gli id di prova e di produzione possono coincidere. */
+  ambiente: AmbienteSdi
+  /** Solo sugli eventi del webhook: la riconciliazione riapre i propri, non questi. */
+  canale?: 'WEBHOOK'
+}
+
+/** Fattura letta da un evento salvato; `ambiente` null sugli eventi salvati prima di averlo. */
+export interface FatturaRicevutaSalvata extends FatturaRicevutaGrezza {
+  ambiente: AmbienteSdi | null
 }
 
 /**
@@ -93,20 +104,28 @@ export interface CorpoEventoFatturaRicevuta {
 export const eMemorizzabile = (testo: string): boolean => !/[\0\p{Surrogate}]/u.test(testo)
 
 /** L'id va controllato prima con `eMemorizzabile`; il nome del file si ripulisce qui. */
-export function corpoDaFatturaRicevuta(f: FatturaRicevutaGrezza): CorpoEventoFatturaRicevuta {
+export function corpoDaFatturaRicevuta(
+  f: FatturaRicevutaGrezza,
+  ambiente: AmbienteSdi
+): CorpoEventoFatturaRicevuta {
   return {
     tipoEvento: 'FATTURA_RICEVUTA',
     idFatturaProvider: f.idProvider,
     nomeFile: nomePulito(f.nomeFile),
+    ambiente,
   }
 }
 
 /** `null` se il corpo non e' un evento FATTURA_RICEVUTA ben formato (mai un'eccezione). */
-export function fatturaRicevutaDaCorpo(corpo: unknown): FatturaRicevutaGrezza | null {
+export function fatturaRicevutaDaCorpo(corpo: unknown): FatturaRicevutaSalvata | null {
   if (typeof corpo !== 'object' || corpo === null) return null
   const c = corpo as Partial<Record<keyof CorpoEventoFatturaRicevuta, unknown>>
   if (c.tipoEvento !== 'FATTURA_RICEVUTA') return null
   if (typeof c.idFatturaProvider !== 'string' || typeof c.nomeFile !== 'string') return null
   if (!c.idFatturaProvider || !c.nomeFile) return null
-  return { idProvider: c.idFatturaProvider, nomeFile: c.nomeFile }
+  return {
+    idProvider: c.idFatturaProvider,
+    nomeFile: c.nomeFile,
+    ambiente: eAmbienteSdi(c.ambiente) ? c.ambiente : null,
+  }
 }

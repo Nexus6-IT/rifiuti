@@ -10,7 +10,6 @@ import { Injectable } from '@nestjs/common'
 import type { CodiceProviderSdi } from '../../../domain/fatturazione/sdi/codici'
 import {
   TIMEOUT_SCARICO_FATTURA_MS,
-  type FatturaRicevutaGrezza,
   type FileFatturaRicevutaProvider,
   type ProviderSdi,
 } from '../../fatturazione/sdi/provider-sdi.port'
@@ -19,12 +18,17 @@ import {
   RegistroProviderSdi,
 } from '../../fatturazione/sdi/registro-provider-sdi'
 import { ConfigurazioneSdiService } from '../configurazione-sdi.service'
+import type { FatturaRicevutaSalvata } from '../evento-sdi'
 import {
   ArchiviaFattureRicevuteService,
   type MotivoRifiuto,
 } from './archivia-fatture-ricevute.service'
 
-type MotivoScarto = MotivoRifiuto | 'PROVIDER_NON_DISPONIBILE' | 'ERRORE_ARCHIVIAZIONE'
+type MotivoScarto =
+  | MotivoRifiuto
+  | 'PROVIDER_NON_DISPONIBILE'
+  | 'AMBIENTE_DIVERSO'
+  | 'ERRORE_ARCHIVIAZIONE'
 
 /** Esito per `esito_elaborazione` di `eventi_sdi_ricevuti`. */
 export type EsitoEventoFatturaRicevuta = 'ARCHIVIATA' | 'GIA_PRESENTE' | `SCARTATA:${MotivoScarto}`
@@ -47,11 +51,14 @@ export class RiceviFatturaSdiService {
   async elabora(
     tenantId: string,
     provider: CodiceProviderSdi,
-    f: FatturaRicevutaGrezza
+    f: FatturaRicevutaSalvata
   ): Promise<EsitoEventoFatturaRicevuta> {
     const config = await this.configurazione.leggiPerInvio(tenantId)
     // Provider cambiato dopo l'arrivo: le credenziali di ora sono di un altro.
     if (!config || config.provider !== provider) return 'SCARTATA:PROVIDER_NON_DISPONIBILE'
+    // Lo stesso id nell'altro ambiente e' un'altra fattura, o nessuna. Gli eventi salvati senza
+    // ambiente si elaborano con la configurazione di ora.
+    if (f.ambiente !== null && f.ambiente !== config.ambiente) return 'SCARTATA:AMBIENTE_DIVERSO'
     let adattatore: ProviderSdi
     try {
       adattatore = this.registro.trova(provider)

@@ -65,13 +65,25 @@ describe('corpo dell’evento «fattura ricevuta»', () => {
   const f = { idProvider: 'fake-ric:a:b:TD01:1:2026-11-18', nomeFile: 'IT01234567890_1.xml' }
 
   it('round-trip', () => {
-    const c: unknown = JSON.parse(JSON.stringify(corpoDaFatturaRicevuta(f)))
+    const c: unknown = JSON.parse(JSON.stringify(corpoDaFatturaRicevuta(f, 'SANDBOX')))
     expect(c).toEqual({
       tipoEvento: 'FATTURA_RICEVUTA',
       idFatturaProvider: f.idProvider,
       nomeFile: f.nomeFile,
+      ambiente: 'SANDBOX',
     })
-    expect(fatturaRicevutaDaCorpo(c)).toEqual(f)
+    expect(fatturaRicevutaDaCorpo(c)).toEqual({ ...f, ambiente: 'SANDBOX' })
+  })
+
+  it.each([[undefined], ['ALTRO']])('ambiente %s: evento leggibile, ambiente null', ambiente => {
+    expect(
+      fatturaRicevutaDaCorpo({
+        tipoEvento: 'FATTURA_RICEVUTA',
+        idFatturaProvider: 'a',
+        nomeFile: 'b',
+        ambiente,
+      })
+    ).toEqual({ idProvider: 'a', nomeFile: 'b', ambiente: null })
   })
 
   it.each([
@@ -87,6 +99,6 @@ describe('corpo dell’evento «fattura ricevuta»', () => {
   })
 
   it('non e una notifica', () => {
-    expect(notificaDaCorpo(corpoDaFatturaRicevuta(f))).toBeNull()
+    expect(notificaDaCorpo(corpoDaFatturaRicevuta(f, 'SANDBOX'))).toBeNull()
   })
 })
