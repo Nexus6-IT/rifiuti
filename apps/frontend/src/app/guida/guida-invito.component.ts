@@ -57,6 +57,7 @@ export class GuidaInvitoComponent {
     effect(() => {
       const url = this.url()
       this.guida.aperta()
+      this.guida.moduli()
       untracked(() => void this.valuta(url))
     })
   }

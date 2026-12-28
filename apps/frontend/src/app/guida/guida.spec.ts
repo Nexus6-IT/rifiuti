@@ -102,6 +102,7 @@ describe('guida: schermo', () => {
           provide: GuidaContesto,
           useValue: {
             ...contesto('VIEWER'),
+            moduli: () => '',
             identita: () => identita,
             animazioniRidotte: () => true,
           },

@@ -325,6 +325,7 @@ export class GuidaPannelloComponent {
       () => {
         const aperta = this.guida.aperta()
         const url = this.url()
+        this.guida.moduli()
         untracked(() => {
           this.scelta.set(null)
           if (aperta) {
