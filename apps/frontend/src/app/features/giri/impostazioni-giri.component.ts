@@ -3,14 +3,25 @@
  * ogni trasportatore. Le zone si salvano col lock ottimistico (`versione`).
  */
 import { CommonModule } from '@angular/common'
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import {
+  ChangeDetectorRef,
+  Component,
+  ElementRef,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core'
 import { FormsModule } from '@angular/forms'
+import { ConfirmationService } from 'primeng/api'
 import { AutoCompleteModule } from 'primeng/autocomplete'
 import { ButtonModule } from 'primeng/button'
+import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { DialogModule } from 'primeng/dialog'
 import { Subscription } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
+import { chiediConferma } from '../clienti/tabelle/tabella-comune'
 import { puoCreareFir } from '../fir/fir-permissions'
 import { PeseService } from '../pese/pese.service'
 import { messaggioErroreRitiri } from '../ritiri/ritiri.model'
@@ -34,6 +45,7 @@ export const GIORNI = [
 ] as const
 
 const ZONA_SUPERATA = 'La zona è stata modificata da un altro utente: ricarico.'
+const ZONA_SPARITA = 'La zona non esiste più: ricarico l’elenco.'
 
 interface ModuloZona {
   /** null = zona nuova. */
@@ -45,7 +57,17 @@ interface ModuloZona {
   automezzi: string[]
   /** Preferiti già salvati: restano scelti anche se l'elenco dei mezzi non li contiene. */
   preferiti: Zona['automezziPreferiti']
+  /** `contenuto` all'apertura: se cambia, ci sono modifiche non salvate. */
+  originale: string
 }
+
+const contenuto = (m: Omit<ModuloZona, 'originale'>): string =>
+  JSON.stringify([
+    m.nome.trim(),
+    m.giorni,
+    m.comuni.map(c => c.codiceIstat).sort(),
+    [...m.automezzi].sort(),
+  ])
 
 interface SuggerimentoComune {
   etichetta: string
@@ -55,7 +77,15 @@ interface SuggerimentoComune {
 @Component({
   selector: 'app-impostazioni-giri',
   standalone: true,
-  imports: [CommonModule, FormsModule, AutoCompleteModule, ButtonModule, DialogModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    AutoCompleteModule,
+    ButtonModule,
+    ConfirmDialogModule,
+    DialogModule,
+  ],
+  providers: [ConfirmationService],
   template: `
     <section class="page pagina-lavoro">
       <header class="intestazione">
@@ -104,19 +134,22 @@ interface SuggerimentoComune {
         </fieldset>
         <div class="field">
           <label for="ig-comune">Comuni</label>
-          <p-autoComplete
-            inputId="ig-comune"
-            [ngModel]="comuneDigitato"
-            (ngModelChange)="comuneDigitato = $event"
-            [ngModelOptions]="{ standalone: true }"
-            [suggestions]="suggerimenti()"
-            (completeMethod)="cercaComuni($event)"
-            (onSelect)="aggiungiComune($event.value.comune)"
-            field="etichetta"
-            [minLength]="2"
-            placeholder="Scrivi il nome del comune"
-            styleClass="w-full"
-          />
+          <!-- Invio senza un comune a fuoco non deve salvare la zona. -->
+          <div (keydown.enter)="$event.preventDefault()">
+            <p-autoComplete
+              inputId="ig-comune"
+              [ngModel]="comuneDigitato"
+              (ngModelChange)="comuneDigitato = $event"
+              [ngModelOptions]="{ standalone: true }"
+              [suggestions]="suggerimenti()"
+              (completeMethod)="cercaComuni($event)"
+              (onSelect)="aggiungiComune($event.value.comune)"
+              field="etichetta"
+              [minLength]="2"
+              placeholder="Scrivi il nome del comune"
+              styleClass="w-full"
+            />
+          </div>
           <p class="field-error" role="alert" *ngIf="erroreComuni()" data-testid="ig-errore-comuni">
             {{ erroreComuni() }}
           </p>
@@ -155,7 +188,8 @@ interface SuggerimentoComune {
             label="Annulla"
             [text]="true"
             type="button"
-            (onClick)="chiudi()"
+            [disabled]="inCorso()"
+            (onClick)="annulla()"
             data-testid="ig-annulla"
           ></p-button>
           <p-button
@@ -169,7 +203,24 @@ interface SuggerimentoComune {
       </form>
 
       <h2 class="titolo-sezione">Zone</h2>
-      <p class="nota" *ngIf="!zone().length" data-testid="ig-zone-vuote">Nessuna zona.</p>
+      <p
+        class="nota"
+        role="status"
+        *ngIf="!zoneCaricate() && !erroreZone()"
+        data-testid="ig-zone-caricamento"
+      >
+        Caricamento…
+      </p>
+      <p class="field-error" role="alert" *ngIf="erroreZone() as e" data-testid="ig-zone-errore">
+        {{ e }}
+      </p>
+      <p
+        class="nota"
+        *ngIf="zoneCaricate() && !erroreZone() && !zone().length"
+        data-testid="ig-zone-vuote"
+      >
+        Nessuna zona.
+      </p>
       <ul class="elenco">
         <li *ngFor="let z of zone(); trackBy: perZona" [attr.data-testid]="'ig-zona-' + z.id">
           <div>
@@ -183,6 +234,7 @@ interface SuggerimentoComune {
               label="Modifica"
               icon="pi pi-pencil"
               [text]="true"
+              [disabled]="inCorso()"
               (onClick)="apri(z)"
               [ariaLabel]="'Modifica la zona ' + z.nome"
               [attr.data-testid]="'ig-modifica-' + z.id"
@@ -201,7 +253,29 @@ interface SuggerimentoComune {
       </ul>
 
       <h2 class="titolo-sezione">Depositi</h2>
-      <p class="nota" *ngIf="!depositi().length">Nessun trasportatore con mezzi.</p>
+      <p
+        class="nota"
+        role="status"
+        *ngIf="!depositiCaricati() && !erroreDepositi()"
+        data-testid="ig-depositi-caricamento"
+      >
+        Caricamento…
+      </p>
+      <p
+        class="field-error"
+        role="alert"
+        *ngIf="erroreDepositi() as e"
+        data-testid="ig-depositi-errore"
+      >
+        {{ e }}
+      </p>
+      <p
+        class="nota"
+        *ngIf="depositiCaricati() && !erroreDepositi() && !depositi().length"
+        data-testid="ig-depositi-vuoti"
+      >
+        Nessun trasportatore con mezzi.
+      </p>
       <ul class="elenco">
         <li *ngFor="let d of depositi(); trackBy: perTrasportatore">
           <div class="field">
@@ -209,7 +283,7 @@ interface SuggerimentoComune {
             <select
               class="p-inputtext"
               [id]="'ig-dep-' + d.trasportatoreId"
-              [disabled]="!puoScrivere()"
+              [disabled]="!puoScrivere() || salvando().has(d.trasportatoreId)"
               [ngModel]="d.predefinito ? '' : d.sedeId"
               (ngModelChange)="cambiaDeposito(d, $event)"
               [attr.data-testid]="'ig-deposito-' + d.trasportatoreId"
@@ -250,6 +324,8 @@ interface SuggerimentoComune {
         ></p-button>
       </div>
     </p-dialog>
+
+    <p-confirmDialog />
   `,
   styles: [
     STILI_RITIRI,
@@ -313,6 +389,9 @@ export class ImpostazioniGiriComponent implements OnInit {
   private readonly pese = inject(PeseService)
   private readonly auth = inject(AuthService)
   private readonly toast = inject(ToastService)
+  private readonly conferma = inject(ConfirmationService)
+  private readonly cdr = inject(ChangeDetectorRef)
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
 
   readonly giorni = GIORNI
   readonly zone = signal<Zona[]>([])
@@ -325,6 +404,12 @@ export class ImpostazioniGiriComponent implements OnInit {
   readonly suggerimenti = signal<SuggerimentoComune[]>([])
   readonly daEliminare = signal<Zona | null>(null)
   readonly inCorso = signal(false)
+  readonly zoneCaricate = signal(false)
+  readonly erroreZone = signal<string | null>(null)
+  readonly depositiCaricati = signal(false)
+  readonly erroreDepositi = signal<string | null>(null)
+  /** Trasportatori col PUT del deposito in volo. */
+  readonly salvando = signal<ReadonlySet<string>>(new Set())
   comuneDigitato: unknown = null
   private ricerca?: Subscription
 
@@ -340,7 +425,8 @@ export class ImpostazioniGiriComponent implements OnInit {
     this.caricaDepositi()
     // Senza il modulo pese l'elenco dei mezzi non c'è: restano i preferiti già salvati.
     this.pese.elencaAutomezzi().subscribe({
-      next: e => this.mezzi.set(e.righe.map(a => ({ id: a.id, targa: a.targa }))),
+      next: e =>
+        this.mezzi.set(e.righe.filter(a => a.attivo).map(a => ({ id: a.id, targa: a.targa }))),
       error: () => this.mezzi.set([]),
     })
   }
@@ -363,25 +449,49 @@ export class ImpostazioniGiriComponent implements OnInit {
   }
 
   caricaZone(): void {
+    this.erroreZone.set(null)
     this.servizio.zone().subscribe({
-      next: e => this.zone.set(e.zone),
-      error: err => this.errore.set(messaggioErroreRitiri(err, 'Impossibile caricare le zone.')),
+      next: e => {
+        this.zone.set(e.zone)
+        this.zoneCaricate.set(true)
+      },
+      error: err =>
+        this.erroreZone.set(messaggioErroreRitiri(err, 'Impossibile caricare le zone.')),
     })
   }
 
   caricaDepositi(): void {
+    this.erroreDepositi.set(null)
     this.servizio.depositi().subscribe({
-      next: e => this.depositi.set(e.depositi),
-      error: err => this.errore.set(messaggioErroreRitiri(err, 'Impossibile caricare i depositi.')),
+      next: e => {
+        this.depositi.set(e.depositi)
+        this.depositiCaricati.set(true)
+      },
+      error: err =>
+        this.erroreDepositi.set(messaggioErroreRitiri(err, 'Impossibile caricare i depositi.')),
     })
   }
 
   apri(z: Zona | null): void {
+    if (this.inCorso()) return
+    if (z && this.modulo()?.id === z.id) {
+      this.focalizza('ig-nome')
+      return
+    }
+    this.conScarto(() => this.mostra(z))
+  }
+
+  annulla(): void {
+    if (!this.inCorso()) this.conScarto(() => this.chiudi())
+  }
+
+  private mostra(z: Zona | null): void {
+    this.ricerca?.unsubscribe()
     this.errore.set(null)
     this.erroreModulo.set(null)
     this.erroreComuni.set(null)
     this.comuneDigitato = null
-    this.modulo.set({
+    const m = {
       id: z?.id ?? null,
       versione: z?.versione ?? 0,
       nome: z?.nome ?? '',
@@ -389,12 +499,42 @@ export class ImpostazioniGiriComponent implements OnInit {
       comuni: [...(z?.comuni ?? [])],
       automezzi: z?.automezziPreferiti.map(a => a.id) ?? [],
       preferiti: z?.automezziPreferiti ?? [],
-    })
+    }
+    this.modulo.set({ ...m, originale: contenuto(m) })
+    this.focalizza('ig-nome')
   }
 
-  chiudi(): void {
+  /** Chiude il form e riporta il focus al pulsante che lo aveva aperto. */
+  private chiudi(): void {
+    const id = this.modulo()?.id
     this.ricerca?.unsubscribe()
     this.modulo.set(null)
+    if (!id || !this.focalizza(`ig-modifica-${id}`)) this.focalizza('ig-nuova')
+  }
+
+  /** Esegue `fai`, chiedendo prima se il form aperto ha modifiche non salvate. */
+  private conScarto(fai: () => void): void {
+    const m = this.modulo()
+    if (!m || contenuto(m) === m.originale) {
+      fai()
+      return
+    }
+    chiediConferma(
+      this.conferma,
+      'La zona ha modifiche non salvate, che andranno perse. Continuare?',
+      fai,
+      { header: 'Modifiche non salvate', acceptLabel: 'Scarta le modifiche', pericolosa: false }
+    )
+  }
+
+  /** Porta focus e scorrimento sull'elemento (per un `p-button`, sul suo bottone). */
+  private focalizza(testid: string): boolean {
+    this.cdr.detectChanges()
+    const e = this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
+    const bersaglio = e?.querySelector('button') ?? e
+    bersaglio?.focus()
+    bersaglio?.scrollIntoView({ block: 'nearest' })
+    return !!bersaglio
   }
 
   spuntaGiorno(n: number, scelto: boolean): void {
@@ -484,9 +624,12 @@ export class ImpostazioniGiriComponent implements OnInit {
         this.inCorso.set(false)
         const e = err as { status?: number; error?: { error?: string; message?: unknown } }
         // un 409 può anche essere «comune già in un'altra zona»: lì il form resta aperto
-        if (e.status === 409 && (e.error?.error === 'ZONA_MODIFICATA' || !e.error?.message)) {
+        const superata =
+          e.status === 409 && (e.error?.error === 'ZONA_MODIFICATA' || !e.error?.message)
+        const sparita = !!m.id && e.status === 404
+        if (superata || sparita) {
           this.chiudi()
-          this.errore.set(ZONA_SUPERATA)
+          this.errore.set(superata ? ZONA_SUPERATA : ZONA_SPARITA)
           this.caricaZone()
           return
         }
@@ -523,12 +666,23 @@ export class ImpostazioniGiriComponent implements OnInit {
       )
     // La scelta va subito nel modello: se il salvataggio fallisce il select può tornare indietro.
     sostituisci({ ...prima, predefinito: !scelta, sedeId: scelta || prima.sedeId })
-    this.servizio.salvaDeposito(prima.trasportatoreId, scelta || null).subscribe({
+    const id = prima.trasportatoreId
+    const inVolo = (si: boolean): void =>
+      this.salvando.update(s => {
+        const nuovi = new Set(s)
+        if (si) nuovi.add(id)
+        else nuovi.delete(id)
+        return nuovi
+      })
+    inVolo(true)
+    this.servizio.salvaDeposito(id, scelta || null).subscribe({
       next: salvato => {
+        inVolo(false)
         sostituisci(salvato)
         this.toast.success('Deposito salvato.')
       },
       error: err => {
+        inVolo(false)
         sostituisci(prima)
         this.toast.error(messaggioErroreRitiri(err, 'Impossibile salvare il deposito.'))
       },

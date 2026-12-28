@@ -51,7 +51,7 @@ describe('ImpostazioniGiriService', () => {
     servizio.salvaDeposito('t1', null).subscribe()
     attesa('PUT', `${api}/giri/depositi/t1`, { sedeId: null })
     servizio.cercaComuni("Sant'Agata").subscribe()
-    const r = http.expectOne(q => q.url === `${api}/reference-data/comuni`)
+    const r = http.expectOne(q => q.url === `${api}/giri/comuni`)
     expect(r.request.params.get('q')).toBe("Sant'Agata")
     r.flush([])
   })

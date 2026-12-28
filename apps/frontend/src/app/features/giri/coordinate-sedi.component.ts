@@ -4,14 +4,24 @@
  * ricalcolo dall'indirizzo.
  */
 import { CommonModule } from '@angular/common'
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
-import { FormsModule } from '@angular/forms'
+import {
+  ChangeDetectorRef,
+  Component,
+  ElementRef,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core'
+import { ConfirmationService } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
+import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { TableModule } from 'primeng/table'
 import { Subscription } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { formatNumero, leggiNumero } from '../../shared/utils/numero-modificabile'
+import { chiediConferma } from '../clienti/tabelle/tabella-comune'
 import { puoCreareFir } from '../fir/fir-permissions'
 import { messaggioErroreRitiri } from '../ritiri/ritiri.model'
 import { STILI_RITIRI } from '../ritiri/ritiri-stili'
@@ -59,7 +69,8 @@ function leggiCoordinata(
 @Component({
   selector: 'app-coordinate-sedi',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonModule, TableModule, MappaGiriComponent],
+  imports: [CommonModule, ButtonModule, ConfirmDialogModule, TableModule, MappaGiriComponent],
+  providers: [ConfirmationService],
   template: `
     <section class="page pagina-lavoro">
       <h1>Coordinate unità locali</h1>
@@ -69,8 +80,8 @@ function leggiCoordinata(
         <select
           id="cs-filtro"
           class="p-inputtext"
-          [ngModel]="filtro()"
-          (ngModelChange)="cambiaFiltro($event)"
+          [value]="filtro()"
+          (change)="cambiaFiltro($any($event.target))"
           data-testid="cs-filtro"
         >
           <option value="da-sistemare">Da sistemare</option>
@@ -86,6 +97,7 @@ function leggiCoordinata(
         [paginator]="true"
         [alwaysShowPaginator]="false"
         [rows]="25"
+        [(first)]="primo"
         styleClass="p-datatable-sm lista-telefono"
       >
         <ng-template pTemplate="header">
@@ -93,7 +105,7 @@ function leggiCoordinata(
             <th scope="col">Ditta</th>
             <th scope="col">Indirizzo</th>
             <th scope="col">Punto</th>
-            <th scope="col"><span class="solo-lettori">Azioni</span></th>
+            <th scope="col" class="azioni-col"><span class="solo-lettori">Azioni</span></th>
           </tr>
         </ng-template>
         <ng-template pTemplate="body" let-s>
@@ -102,9 +114,9 @@ function leggiCoordinata(
               {{ s.ragioneSociale }}
               <span class="nota" *ngIf="s.denominazione">· {{ s.denominazione }}</span>
             </td>
-            <td class="chi">{{ s.indirizzo }}, {{ s.comune }} ({{ s.provincia }})</td>
-            <td [attr.data-testid]="'cs-origine-' + s.sedeId">{{ origine(s) }}</td>
-            <td>
+            <td class="chi m2">{{ s.indirizzo }}, {{ s.comune }} ({{ s.provincia }})</td>
+            <td class="m2" [attr.data-testid]="'cs-origine-' + s.sedeId">{{ origine(s) }}</td>
+            <td class="azioni-col">
               <p-button
                 label="Mappa"
                 icon="pi pi-map-marker"
@@ -126,7 +138,9 @@ function leggiCoordinata(
       </p-table>
 
       <div class="pannello" *ngIf="scelta() as s" data-testid="cs-pannello">
-        <h2 class="titolo-sezione">{{ s.ragioneSociale }}: {{ s.indirizzo }}, {{ s.comune }}</h2>
+        <h2 class="titolo-sezione" id="cs-titolo" tabindex="-1" data-testid="cs-titolo">
+          {{ s.ragioneSociale }}: {{ s.indirizzo }}, {{ s.comune }}
+        </h2>
         <p class="nota" *ngIf="s.personaFisica" data-testid="cs-persona-fisica">
           Persona fisica: l’indirizzo non viene mai inviato a servizi esterni
         </p>
@@ -138,6 +152,7 @@ function leggiCoordinata(
           [puntiSciolti]="punti()"
           [spostabile]="puoScrivere()"
           altezza="360px"
+          [zoomMassimo]="s.latitudine === null || s.longitudine === null ? 6 : undefined"
           (puntoSpostato)="spostato($event)"
         />
 
@@ -198,6 +213,7 @@ function leggiCoordinata(
         </p>
       </div>
     </section>
+    <p-confirmDialog />
   `,
   styles: [
     STILI_RITIRI,
@@ -232,6 +248,9 @@ export class CoordinateSediComponent implements OnInit {
   private readonly servizio = inject(ImpostazioniGiriService)
   private readonly auth = inject(AuthService)
   private readonly toast = inject(ToastService)
+  private readonly conferma = inject(ConfirmationService)
+  private readonly cdr = inject(ChangeDetectorRef)
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
 
   readonly filtro = signal<FiltroCoordinate>('da-sistemare')
   readonly righe = signal<SedeCoordinate[]>([])
@@ -246,6 +265,12 @@ export class CoordinateSediComponent implements OnInit {
   /** Posizione del marker: l'ultima coppia valida, o il centro dell'Italia se la sede non ne ha. */
   private readonly posizione = signal(CENTRO_ITALIA)
   private lettura?: Subscription
+  /** Prima riga mostrata dalla tabella. */
+  primo = 0
+  /** Testo dei campi com'era all'apertura (o all'ultimo invio): il confronto dice se chiedere. */
+  private originale = { lat: '', lon: '' }
+  /** Sede il cui pulsante «Mappa» riprende il focus alla prossima lettura. */
+  private daFocalizzare: string | null = null
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
   /** Riferimento stabile: la mappa ridisegna solo quando il punto cambia davvero. */
@@ -260,10 +285,16 @@ export class CoordinateSediComponent implements OnInit {
     this.carica()
   }
 
-  cambiaFiltro(f: FiltroCoordinate): void {
-    this.filtro.set(f)
-    this.scelta.set(null)
-    this.carica()
+  cambiaFiltro(select: HTMLSelectElement): void {
+    const filtro = select.value as FiltroCoordinate
+    // il controllo torna indietro finché lo scarto non è confermato
+    select.value = this.filtro()
+    this.conScarto(() => {
+      this.filtro.set(filtro)
+      this.primo = 0
+      this.scelta.set(null)
+      this.carica()
+    })
   }
 
   carica(): void {
@@ -274,16 +305,23 @@ export class CoordinateSediComponent implements OnInit {
       next: e => {
         this.righe.set(e.sedi)
         this.caricamento.set(false)
+        this.riportaFocus()
       },
       error: err => {
         this.righe.set([])
         this.caricamento.set(false)
         this.errore.set(messaggioErroreRitiri(err, 'Impossibile caricare le unità locali.'))
+        this.riportaFocus()
       },
     })
   }
 
   scegli(s: SedeCoordinate): void {
+    if (this.scelta()?.sedeId === s.sedeId) this.focalizza('cs-titolo')
+    else this.conScarto(() => this.apri(s))
+  }
+
+  private apri(s: SedeCoordinate): void {
     this.scelta.set(s)
     this.errorePunto.set(null)
     const mancante = s.latitudine === null || s.longitudine === null
@@ -292,6 +330,8 @@ export class CoordinateSediComponent implements OnInit {
     )
     this.lat.set(mancante ? '' : testoCoordinata(s.latitudine))
     this.lon.set(mancante ? '' : testoCoordinata(s.longitudine))
+    this.originale = { lat: this.lat(), lon: this.lon() }
+    this.focalizza('cs-titolo')
   }
 
   spostato(p: { lat: number; lon: number }): void {
@@ -335,11 +375,64 @@ export class CoordinateSediComponent implements OnInit {
   ricalcola(): void {
     const s = this.scelta()
     if (!s || this.inCorso()) return
-    this.invia(
-      this.servizio.ricalcola(s.sedeId),
-      'Il punto verrà ricalcolato dall’indirizzo entro qualche minuto.',
-      'Impossibile ricalcolare il punto.'
+    const invia = (): void =>
+      this.invia(
+        this.servizio.ricalcola(s.sedeId),
+        'Il punto verrà ricalcolato dall’indirizzo entro qualche minuto.',
+        'Impossibile ricalcolare il punto.'
+      )
+    const manuale = s.origine === 'MANUALE'
+    if (!manuale && !this.modificato()) {
+      invia()
+      return
+    }
+    chiediConferma(
+      this.conferma,
+      manuale
+        ? 'Il punto impostato a mano verrà sostituito da quello ricalcolato dall’indirizzo. Continuare?'
+        : 'Le coordinate non salvate andranno perse. Continuare?',
+      invia,
+      { header: 'Ricalcola il punto', acceptLabel: 'Ricalcola', pericolosa: false }
     )
+  }
+
+  private modificato(): boolean {
+    return (
+      this.puoScrivere() &&
+      this.scelta() !== null &&
+      (this.lat() !== this.originale.lat || this.lon() !== this.originale.lon)
+    )
+  }
+
+  /** Esegue `fai`, chiedendo prima se ci sono coordinate non salvate. */
+  private conScarto(fai: () => void): void {
+    if (!this.modificato()) {
+      fai()
+      return
+    }
+    chiediConferma(
+      this.conferma,
+      'Il punto ha modifiche non salvate, che andranno perse. Continuare?',
+      fai,
+      { header: 'Modifiche non salvate', acceptLabel: 'Scarta le modifiche', pericolosa: false }
+    )
+  }
+
+  private riportaFocus(): void {
+    const sedeId = this.daFocalizzare
+    if (!sedeId) return
+    this.daFocalizzare = null
+    if (!this.focalizza(`cs-scegli-${sedeId}`)) this.focalizza('cs-filtro')
+  }
+
+  /** Porta focus e scorrimento sull'elemento (per un `p-button`, sul suo bottone). */
+  private focalizza(testid: string): boolean {
+    this.cdr.detectChanges()
+    const e = this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
+    const bersaglio = e?.querySelector('button') ?? e
+    bersaglio?.focus()
+    bersaglio?.scrollIntoView({ block: 'nearest' })
+    return !!bersaglio
   }
 
   private invia(
@@ -348,21 +441,29 @@ export class CoordinateSediComponent implements OnInit {
     ripiego: string
   ): void {
     const sedeId = this.scelta()?.sedeId
+    const prima = this.originale
+    // ciò che è in volo non conta più come «non salvato»
+    this.originale = { lat: this.lat(), lon: this.lon() }
     this.inCorso.set(true)
     this.errorePunto.set(null)
     richiesta.subscribe({
       next: () => {
         this.inCorso.set(false)
         // se intanto è stata scelta un'altra sede, il suo pannello resta aperto
-        if (this.scelta()?.sedeId === sedeId) this.scelta.set(null)
+        if (this.scelta()?.sedeId === sedeId) {
+          this.scelta.set(null)
+          this.daFocalizzare = sedeId ?? null
+        }
         this.toast.success(fatto)
         this.carica()
       },
       error: err => {
         this.inCorso.set(false)
         const messaggio = messaggioErroreRitiri(err, ripiego)
-        if (this.scelta()?.sedeId === sedeId) this.errorePunto.set(messaggio)
-        else this.toast.error(messaggio)
+        if (this.scelta()?.sedeId === sedeId) {
+          this.originale = prima
+          this.errorePunto.set(messaggio)
+        } else this.toast.error(messaggio)
       },
     })
   }

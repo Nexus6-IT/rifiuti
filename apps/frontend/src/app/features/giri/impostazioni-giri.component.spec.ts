@@ -1,6 +1,7 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { signal } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { Confirmation, ConfirmationService } from 'primeng/api'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { environment } from '../../../environments/environment'
 import { AuthService } from '../../core/services/auth.service'
@@ -73,19 +74,42 @@ describe('ImpostazioniGiriComponent', () => {
     }).compileComponents()
     http = TestBed.inject(HttpTestingController)
     fixture = TestBed.createComponent(ImpostazioniGiriComponent)
+    // nel documento, o il focus non si sposta
+    document.body.appendChild(fixture.nativeElement)
     fixture.detectChanges()
     http.expectOne(`${api}/giri/zone`).flush({ zone })
     http.expectOne(`${api}/giri/depositi`).flush({ depositi })
-    http
-      .expectOne(`${api}/pese/automezzi`)
-      .flush({ righe: [{ id: 'a1', targa: 'AB123CD' }], permessi: {} })
+    http.expectOne(`${api}/pese/automezzi`).flush({
+      righe: [
+        { id: 'a1', targa: 'AB123CD', attivo: true },
+        { id: 'a2', targa: 'EF456GH', attivo: false },
+      ],
+      permessi: {},
+    })
     fixture.detectChanges()
   }
 
   afterEach(() => {
     http.verify()
     fixture.destroy()
+    fixture.nativeElement.remove()
   })
+
+  /** Spia sulla conferma: restituisce le richieste, da accettare a mano. */
+  const conferme = (): Confirmation[] => {
+    const chieste: Confirmation[] = []
+    const servizio = fixture.debugElement.injector.get(ConfirmationService)
+    spyOn(servizio, 'confirm').and.callFake((c: Confirmation) => {
+      chieste.push(c)
+      return servizio
+    })
+    return chieste
+  }
+  const attivo = (id: string): boolean => {
+    const e = q(id)!
+    return document.activeElement === (e.querySelector('button') ?? e)
+  }
+  const due = [zona(), zona({ id: 'z2', nome: 'Sud' })]
 
   it('elenca le zone con giorni, comuni e mezzi', async () => {
     await crea()
@@ -197,7 +221,7 @@ describe('ImpostazioniGiriComponent', () => {
     c.cercaComuni({ query: 'M' })
     c.cercaComuni({ query: 'Mi' })
     http
-      .expectOne(r => r.url === `${api}/reference-data/comuni`)
+      .expectOne(r => r.url === `${api}/giri/comuni`)
       .flush([
         { code: '015146', name: 'Milano', provinciaSigla: 'MI' },
         { code: '098031', name: 'Lodi', provinciaSigla: 'LO' },
@@ -210,7 +234,7 @@ describe('ImpostazioniGiriComponent', () => {
     premi('ig-nuova')
     fixture.componentInstance.cercaComuni({ query: 'Mi' })
     http
-      .expectOne(r => r.url === `${api}/reference-data/comuni`)
+      .expectOne(r => r.url === `${api}/giri/comuni`)
       .flush({}, { status: 403, statusText: 'Forbidden' })
     fixture.detectChanges()
     expect(testo('ig-errore-comuni')).toBe('Ricerca dei comuni non disponibile.')
@@ -257,5 +281,151 @@ describe('ImpostazioniGiriComponent', () => {
     expect(q('ig-nuova')).toBeNull()
     expect(q('ig-modifica-z1')).toBeNull()
     expect(q<HTMLSelectElement>('ig-deposito-t1')!.disabled).toBeTrue()
+  })
+
+  it('Invio nel campo dei comuni non salva la zona', async () => {
+    await crea()
+    premi('ig-modifica-z1')
+    const campo = document.getElementById('ig-comune')!
+    const invio = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    campo.dispatchEvent(invio)
+    expect(invio.defaultPrevented).toBeTrue()
+    http.expectNone(`${api}/giri/zone/z1`)
+  })
+
+  it('«Modifica» di un’altra zona con modifiche non salvate: chiede conferma', async () => {
+    await crea(due)
+    const chieste = conferme()
+    premi('ig-modifica-z1')
+    scrivi('ig-nome', 'Cambiato')
+    premi('ig-modifica-z2')
+    expect(q<HTMLInputElement>('ig-nome')!.value).toBe('Cambiato')
+    chieste[0].accept!()
+    fixture.detectChanges()
+    expect(q<HTMLInputElement>('ig-nome')!.value).toBe('Sud')
+  })
+
+  it('«Annulla» chiede conferma solo se ci sono modifiche', async () => {
+    await crea(due)
+    const chieste = conferme()
+    premi('ig-modifica-z1')
+    premi('ig-annulla')
+    expect(chieste.length).toBe(0)
+    expect(q('ig-form')).toBeNull()
+    premi('ig-modifica-z1')
+    spunta('ig-giorno-1')
+    premi('ig-annulla')
+    expect(chieste.length).toBe(1)
+    expect(q('ig-form')).not.toBeNull()
+    chieste[0].accept!()
+    fixture.detectChanges()
+    expect(q('ig-form')).toBeNull()
+  })
+
+  it('col salvataggio in volo non si apre un’altra zona', async () => {
+    await crea(due)
+    premi('ig-modifica-z1')
+    premi('ig-salva')
+    const bottone = (id: string) => q(id)!.querySelector('button')!
+    expect(bottone('ig-modifica-z2').disabled).toBeTrue()
+    expect(bottone('ig-annulla').disabled).toBeTrue()
+    fixture.componentInstance.apri(due[1])
+    fixture.detectChanges()
+    expect(q<HTMLInputElement>('ig-nome')!.value).toBe('Nord')
+    http.expectOne(`${api}/giri/zone/z1`).flush(zona())
+    http.expectOne(`${api}/giri/zone`).flush({ zone: due })
+  })
+
+  it('il focus va al nome e alla chiusura torna al pulsante di origine', async () => {
+    await crea()
+    premi('ig-modifica-z1')
+    expect(document.activeElement).toBe(q('ig-nome'))
+    premi('ig-annulla')
+    expect(attivo('ig-modifica-z1')).toBeTrue()
+    premi('ig-nuova')
+    expect(document.activeElement).toBe(q('ig-nome'))
+    premi('ig-annulla')
+    expect(attivo('ig-nuova')).toBeTrue()
+  })
+
+  it('404 sul salvataggio: messaggio e rilettura dell’elenco', async () => {
+    await crea()
+    premi('ig-modifica-z1')
+    premi('ig-salva')
+    http.expectOne(`${api}/giri/zone/z1`).flush({}, { status: 404, statusText: 'Not Found' })
+    http.expectOne(`${api}/giri/zone`).flush({ zone: [] })
+    fixture.detectChanges()
+    expect(testo('ig-errore')).toBe('La zona non esiste più: ricarico l’elenco.')
+    expect(q('ig-form')).toBeNull()
+  })
+
+  it('i mezzi non attivi non si propongono come preferiti', async () => {
+    await crea()
+    premi('ig-nuova')
+    expect(q('ig-mezzo-a1')).not.toBeNull()
+    expect(q('ig-mezzo-a2')).toBeNull()
+  })
+
+  it('un mezzo non attivo già preferito resta visibile', async () => {
+    await crea([zona({ automezziPreferiti: [{ id: 'a2', targa: 'EF456GH' }] })])
+    premi('ig-modifica-z1')
+    expect(q<HTMLInputElement>('ig-mezzo-a2')!.checked).toBeTrue()
+  })
+
+  it('select del deposito disabilitata finché il PUT è in volo', async () => {
+    await crea()
+    await assesta()
+    scegliDeposito('Capannone Crema')
+    await assesta()
+    expect(q<HTMLSelectElement>('ig-deposito-t1')!.disabled).toBeTrue()
+    http.expectOne(`${api}/giri/depositi/t1`).flush(deposito({ sedeId: 's2' }))
+    await assesta()
+    expect(q<HTMLSelectElement>('ig-deposito-t1')!.disabled).toBeFalse()
+  })
+
+  it('il comune scelto dall’elenco a discesa entra nella zona', async () => {
+    await crea([])
+    premi('ig-nuova')
+    const campo = document.getElementById('ig-comune') as HTMLInputElement
+    campo.value = 'Lo'
+    campo.dispatchEvent(new Event('input'))
+    await new Promise(r => setTimeout(r, 400)) // ritardo di ricerca di p-autoComplete
+    http
+      .expectOne(r => r.url === `${api}/giri/comuni`)
+      .flush([{ code: '098031', name: 'Lodi', provinciaSigla: 'LO' }])
+    await assesta()
+    document
+      .querySelector<HTMLElement>('li[role="option"]')!
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await assesta()
+    expect(q('ig-togli-098031')).not.toBeNull()
+    expect(campo.value).toBe('')
+  })
+
+  it('caricamento ed errore non si confondono con «nessun dato»', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ImpostazioniGiriComponent, HttpClientTestingModule],
+      providers: [
+        provideNoopAnimations(),
+        { provide: ToastService, useValue: {} },
+        { provide: AuthService, useValue: { currentUser: signal({ role: 'ADMIN' }) } },
+      ],
+    }).compileComponents()
+    http = TestBed.inject(HttpTestingController)
+    fixture = TestBed.createComponent(ImpostazioniGiriComponent)
+    fixture.detectChanges()
+    expect(q('ig-zone-caricamento')).not.toBeNull()
+    expect(q('ig-depositi-caricamento')).not.toBeNull()
+    expect(q('ig-zone-vuote')).toBeNull()
+    expect(q('ig-depositi-vuoti')).toBeNull()
+    const errore = { status: 500, statusText: 'Errore' }
+    http.expectOne(`${api}/giri/zone`).flush({}, errore)
+    http.expectOne(`${api}/giri/depositi`).flush({}, errore)
+    http.expectOne(`${api}/pese/automezzi`).flush({}, errore)
+    fixture.detectChanges()
+    expect(testo('ig-zone-errore')).toBe('Impossibile caricare le zone.')
+    expect(testo('ig-depositi-errore')).toBe('Impossibile caricare i depositi.')
+    expect(q('ig-zone-vuote')).toBeNull()
+    expect(q('ig-depositi-vuoti')).toBeNull()
   })
 })

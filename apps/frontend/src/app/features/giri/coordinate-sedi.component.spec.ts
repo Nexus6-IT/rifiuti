@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { environment } from '../../../environments/environment'
+import { Confirmation, ConfirmationService } from 'primeng/api'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { CoordinateSediComponent } from './coordinate-sedi.component'
@@ -17,6 +18,7 @@ class MappaFintaComponent {
   @Input() puntiSciolti: PuntoMappa[] = []
   @Input() spostabile = false
   @Input() altezza = ''
+  @Input() zoomMassimo?: number
   @Output() puntoSpostato = new EventEmitter<{ id: string; lat: number; lon: number }>()
 }
 
@@ -78,12 +80,34 @@ describe('CoordinateSediComponent', () => {
       .compileComponents()
     http = TestBed.inject(HttpTestingController)
     fixture = TestBed.createComponent(CoordinateSediComponent)
+    // nel documento, o il focus non si sposta
+    document.body.appendChild(fixture.nativeElement)
     fixture.detectChanges()
     http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: righe })
     fixture.detectChanges()
   }
 
-  afterEach(() => http.verify())
+  afterEach(() => {
+    http.verify()
+    fixture.nativeElement.remove()
+  })
+
+  /** Spia sulla conferma: restituisce le richieste, da accettare a mano. */
+  const conferme = (): Confirmation[] => {
+    const chieste: Confirmation[] = []
+    const servizio = fixture.debugElement.injector.get(ConfirmationService)
+    spyOn(servizio, 'confirm').and.callFake((c: Confirmation) => {
+      chieste.push(c)
+      return servizio
+    })
+    return chieste
+  }
+  const cambia = (valore: string): void => {
+    const filtro = q<HTMLSelectElement>('cs-filtro')!
+    filtro.value = valore
+    filtro.dispatchEvent(new Event('change'))
+    fixture.detectChanges()
+  }
 
   it('mostra le etichette dell’origine', async () => {
     await crea([
@@ -115,6 +139,7 @@ describe('CoordinateSediComponent', () => {
     await crea()
     premi('cs-scegli-s1')
     expect(mappa().spostabile).toBeTrue()
+    expect(mappa().zoomMassimo).toBeUndefined()
     expect(mappa().puntiSciolti.map(p => [p.id, p.lat, p.lon])).toEqual([['s1', 45.4, 9.2]])
 
     mappa().puntoSpostato.emit({ id: 's1', lat: 45.123456789, lon: 9.000000449 })
@@ -165,6 +190,7 @@ describe('CoordinateSediComponent', () => {
     await crea([sede({ origine: null, latitudine: null, longitudine: null })])
     premi('cs-scegli-s1')
     expect(mappa().puntiSciolti[0]).toEqual(jasmine.objectContaining({ lat: 41.9, lon: 12.5 }))
+    expect(mappa().zoomMassimo).toBe(6)
     expect(q<HTMLInputElement>('cs-lat')!.value).toBe('')
     premi('cs-salva')
     expect(testo('cs-errore-punto')).toContain('trascina il punto')
@@ -210,5 +236,91 @@ describe('CoordinateSediComponent', () => {
     expect(q('cs-salva')).toBeNull()
     expect(q('cs-ricalcola')).toBeNull()
     expect(q<HTMLInputElement>('cs-lat')!.readOnly).toBeTrue()
+  })
+
+  it('cambio di riga con modifiche non salvate: chiede conferma', async () => {
+    await crea([sede({ sedeId: 'a' }), sede({ sedeId: 'b' })])
+    const chieste = conferme()
+    premi('cs-scegli-a')
+    scrivi('cs-lat', '44')
+    premi('cs-scegli-b')
+    expect(chieste.length).toBe(1)
+    expect(q<HTMLInputElement>('cs-lat')!.value).toBe('44')
+    chieste[0].accept!()
+    fixture.detectChanges()
+    expect(q<HTMLInputElement>('cs-lat')!.value).toBe('45,4')
+    expect(mappa().puntiSciolti[0].id).toBe('b')
+  })
+
+  it('senza modifiche non chiede nulla', async () => {
+    await crea([sede({ sedeId: 'a' }), sede({ sedeId: 'b' })])
+    const chieste = conferme()
+    premi('cs-scegli-a')
+    premi('cs-scegli-b')
+    cambia('tutte')
+    http.expectOne(`${url}?filtro=tutte`).flush({ sedi: [] })
+    expect(chieste.length).toBe(0)
+  })
+
+  it('cambio di filtro con modifiche: il filtro resta finché non si conferma', async () => {
+    await crea()
+    const chieste = conferme()
+    premi('cs-scegli-s1')
+    scrivi('cs-lat', '44')
+    cambia('tutte')
+    http.expectNone(`${url}?filtro=tutte`)
+    expect(q<HTMLSelectElement>('cs-filtro')!.value).toBe('da-sistemare')
+    chieste[0].accept!()
+    fixture.detectChanges()
+    http.expectOne(`${url}?filtro=tutte`).flush({ sedi: [] })
+    expect(q<HTMLSelectElement>('cs-filtro')!.value).toBe('tutte')
+    expect(q('cs-pannello')).toBeNull()
+  })
+
+  it('il cambio di filtro torna alla prima pagina', async () => {
+    await crea()
+    const pagina = fixture.componentInstance as unknown as { primo: number }
+    pagina.primo = 25
+    cambia('tutte')
+    http.expectOne(`${url}?filtro=tutte`).flush({ sedi: [] })
+    expect(pagina.primo).toBe(0)
+  })
+
+  it('il focus va al titolo del pannello e dopo il salvataggio torna a «Mappa»', async () => {
+    await crea()
+    premi('cs-scegli-s1')
+    expect(document.activeElement).toBe(q('cs-titolo'))
+    premi('cs-salva')
+    http.expectOne(`${url}/s1`).flush(sede())
+    http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: [sede()] })
+    expect(document.activeElement).toBe(q('cs-scegli-s1')!.querySelector('button'))
+  })
+
+  it('se la sede salvata esce dall’elenco il focus va al filtro', async () => {
+    await crea()
+    premi('cs-scegli-s1')
+    premi('cs-salva')
+    http.expectOne(`${url}/s1`).flush(sede())
+    http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: [] })
+    expect(document.activeElement).toBe(q('cs-filtro'))
+  })
+
+  it('«Ricalcola» su un punto manuale chiede conferma', async () => {
+    await crea([sede({ origine: 'MANUALE' })])
+    const chieste = conferme()
+    premi('cs-scegli-s1')
+    premi('cs-ricalcola')
+    http.expectNone(`${url}/s1/ricalcola`)
+    chieste[0].accept!()
+    http.expectOne(`${url}/s1/ricalcola`).flush(sede({ origine: null }))
+    http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: [] })
+  })
+
+  it('telefono: indirizzo e punto sulla seconda linea, «Mappa» nella colonna delle azioni', async () => {
+    await crea()
+    const celle = Array.from(q('cs-riga-s1')!.querySelectorAll('td'))
+    expect(celle.map(c => c.classList.contains('m2'))).toEqual([false, true, true, false])
+    expect(celle[3].classList).toContain('azioni-col')
+    expect(fixture.nativeElement.querySelector('th.azioni-col')).not.toBeNull()
   })
 })

@@ -104,6 +104,6 @@ export class ImpostazioniGiriService {
 
   cercaComuni(q: string): Observable<ComuneIstat[]> {
     const params = new HttpParams().set('q', q)
-    return this.http.get<ComuneIstat[]>(`${environment.apiUrl}/reference-data/comuni`, { params })
+    return this.http.get<ComuneIstat[]>(`${this.base}/comuni`, { params })
   }
 }
