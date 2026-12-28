@@ -269,6 +269,7 @@ const FORM_MUD_VUOTO = (): FormMud => ({
         [closeOnEscape]="true"
         [style]="{ width: '560px', maxWidth: '95vw' }"
         closeAriaLabel="Chiudi la finestra dei dati per il MUD"
+        [focusOnShow]="false"
         (onShow)="focalizzaPrimoCampo()"
       >
         <p

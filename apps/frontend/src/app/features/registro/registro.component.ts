@@ -1205,6 +1205,7 @@ function fineGiornata(d: Date): Date {
       <p-dialog
         [visible]="!!dettaglioMovimento"
         (visibleChange)="$event ? null : chiudiDettaglio()"
+        [focusOnShow]="false"
         (onShow)="focalizzaDettaglio()"
         [modal]="true"
         [header]="dettaglioMovimento ? 'Movimento ' + numeroMovimento(dettaglioMovimento) : ''"
