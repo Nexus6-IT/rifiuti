@@ -8,6 +8,10 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
   aCosaServe: 'Qui vedi i formulari dei rifiuti, ne crei di nuovi e ne segui lo stato.',
   cosaVedi: [
     {
+      nome: 'Cerca',
+      testo: 'Mostra solo i formulari il cui numero, anche di RENTRI, contiene ciò che scrivi.',
+    },
+    {
       nome: 'Filtra per stato',
       testo: 'Mostra solo i formulari in Bozza, Emesso, In transito, Consegnato o Annullato.',
     },
@@ -93,10 +97,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     },
     {
       titolo: 'Per esportare l’elenco',
-      passi: [
-        'Premi la freccia accanto a **Esporta**.',
-        'Scegli **Esporta PDF** oppure **Esporta Excel**.',
-      ],
+      passi: ['Premi la freccia accanto a **Esporta**.', 'Scegli **Esporta PDF** oppure **Esporta Excel**.'],
     },
   ],
   parole: [
@@ -109,8 +110,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     },
   ],
   attenzione: [
-    'Il campo **Cerca** per ora non filtra l’elenco: usa **Filtra per stato**.',
-    '**Esporta** tiene conto di **Filtra per stato** e contiene tutte le pagine dell’elenco.',
+    '**Esporta** tiene conto di **Cerca** e **Filtra per stato** e contiene tutte le pagine.',
     'Un formulario emesso non si modifica: va annullato e rifatto.',
     'Se il formulario ha un numero RENTRI, aprilo dalla **Dashboard** o dai **Ritiri**. Lì usa **Annulla il formulario**.',
     'Per annullarlo serve il motivo. L’annullo presso l’ente non si può disfare.',

@@ -15,7 +15,7 @@ import { SplitButtonModule } from 'primeng/splitbutton'
 import { CardModule } from 'primeng/card'
 import { MenuItem } from 'primeng/api'
 import { TooltipModule } from 'primeng/tooltip'
-import { Observable } from 'rxjs'
+import { Observable, Subscription } from 'rxjs'
 import { finalize, shareReplay } from 'rxjs/operators'
 import { FirService, CreateFIRDto, ModificaFIRDto, TipoTratta } from './fir.service'
 import { InputTextareaModule } from 'primeng/inputtextarea'
@@ -143,8 +143,8 @@ interface OpzioneSede {
               pInputText
               type="search"
               [(ngModel)]="searchText"
-              placeholder="Cerca per numero progressivo..."
-              aria-label="Cerca FIR per numero progressivo"
+              placeholder="Cerca per numero..."
+              aria-label="Cerca FIR per numero progressivo o RENTRI"
               (input)="onSearch()"
             />
           </span>
@@ -198,6 +198,7 @@ interface OpzioneSede {
             [rows]="pageSize"
             [totalRecords]="totalRecords"
             [lazy]="true"
+            [first]="primaRiga"
             (onLazyLoad)="loadFIRList($event)"
             responsiveLayout="scroll"
             [styleClass]="
@@ -1538,6 +1539,8 @@ export class FirListComponent implements OnInit {
   error = false
   saving = false
   esportazioneInCorso = false
+  primaRiga = 0
+  private caricamentoElenco: Subscription | null = null
   totalRecords = 0
   /** Formulari non leggibili segnalati dal server; sempre un intero >= 0, qualunque cosa arrivi. */
   nonLeggibili = 0
@@ -1983,7 +1986,7 @@ export class FirListComponent implements OnInit {
     if (this.esportazioneInCorso) return
     this.esportazioneInCorso = true
     this.firService
-      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined)
+      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined, this.numeroCercato())
       .pipe(finalize(() => (this.esportazioneInCorso = false)))
       .subscribe({
         next: ({ items, total, nonLeggibili }) => {
@@ -2033,32 +2036,40 @@ export class FirListComponent implements OnInit {
     this.lastLoadEvent = event
     const page = Math.floor(event.first / event.rows) + 1
     this.currentPage = page
+    this.primaRiga = event.first
 
-    this.firService.getFIRList(page, event.rows, this.selectedStato || undefined).subscribe({
-      next: response => {
-        this.firList = response.items
-        this.totalRecords = response.total
-        const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
-        this.nonLeggibili = typeof nl === 'number' && Number.isInteger(nl) && nl > 0 ? nl : 0
-        this.loading = false
-      },
-      error: () => {
-        this.loading = false
-        this.error = true
-        // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
-        this.nonLeggibili = 0
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Errore',
-          detail: 'Errore nel caricamento dei FIR',
-        })
-      },
-    })
+    // Una risposta in ritardo di una ricerca superata non deve sovrascrivere l'elenco.
+    this.caricamentoElenco?.unsubscribe()
+    this.caricamentoElenco = this.firService
+      .getFIRList(page, event.rows, this.selectedStato || undefined, this.numeroCercato())
+      .subscribe({
+        next: response => {
+          this.firList = response.items
+          this.totalRecords = response.total
+          const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
+          this.nonLeggibili = typeof nl === 'number' && Number.isInteger(nl) && nl > 0 ? nl : 0
+          this.loading = false
+        },
+        error: () => {
+          this.loading = false
+          this.error = true
+          // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
+          this.nonLeggibili = 0
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Errore',
+            detail: 'Errore nel caricamento dei FIR',
+          })
+        },
+      })
   }
 
   onSearch(): void {
-    // Implement search logic
     this.loadFIRList({ first: 0, rows: this.pageSize })
+  }
+
+  private numeroCercato(): string | undefined {
+    return this.searchText.trim() || undefined
   }
 
   onFilterChange(): void {

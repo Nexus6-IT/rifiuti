@@ -166,6 +166,20 @@ describe('FIRPrismaRepository — persistenza firme lifecycle (fir_signatures)',
     })
   })
 
+  describe('elenco: ricerca per numero', () => {
+    it('cerca nel numero progressivo e in quello RENTRI, sempre dentro l azienda', async () => {
+      prisma.fIR.findMany.mockResolvedValue([])
+
+      await repo.findByTenant('tenant-1', { numero: '0001' })
+
+      const cerca = { contains: '0001', mode: 'insensitive' }
+      expect(prisma.fIR.findMany.mock.calls[0][0].where).toEqual({
+        tenantId: 'tenant-1',
+        OR: [{ firNumber: cerca }, { rentriNumeroFir: cerca }],
+      })
+    })
+  })
+
   describe('lettura (findById) — deve includere le firme persistite', () => {
     it('include la relazione signatures nella query', async () => {
       prisma.db.fIR.findFirst.mockResolvedValue(buildFirRecord())

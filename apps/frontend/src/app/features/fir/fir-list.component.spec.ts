@@ -116,6 +116,7 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
         1,
         100000,
         'EMESSO' as FIRStato,
+        undefined,
       ])
       expect(esporta.exportFIRListToExcel).toHaveBeenCalledWith([fir(1), fir(2), fir(3)])
       component.exportToPDF()
@@ -155,6 +156,41 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
       component.exportToExcel()
       component.exportToPDF()
       expect(firService.getFIRList).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('elenco: apertura, ricerca ed esportazione', () => {
+    const riga = {
+      id: 'f9',
+      numeroProgressivo: 'FIR-2026-000009',
+      stato: 'EMESSO',
+      rentriNumeroFir: 'MI-0001-000042',
+      rifiuto: { cerCode: '150101', quantita: 1, unitaMisura: 'kg' },
+    } as unknown as FIR
+    const el = () => fixture.nativeElement as HTMLElement
+
+    it('il testo cercato arriva al backend, anche nell esportazione', () => {
+      const campo = el().querySelector<HTMLInputElement>('#fir-search')!
+      campo.value = ' 000009 '
+      campo.dispatchEvent(new Event('input'))
+      expect(firService.getFIRList.calls.mostRecent().args).toEqual([1, 10, undefined, '000009'])
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.mostRecent().args).toEqual([
+        1,
+        100000,
+        undefined,
+        '000009',
+      ])
+    })
+
+    it('una risposta in ritardo di una ricerca superata non sovrascrive l elenco', () => {
+      const lenta = new Subject<never>()
+      firService.getFIRList.and.returnValue(lenta)
+      component.onSearch()
+      firService.getFIRList.and.returnValue(of({ items: [riga], total: 1 }) as never)
+      component.onSearch()
+      lenta.next({ items: [], total: 0 } as never)
+      expect(component.firList).toEqual([riga])
     })
   })
 
