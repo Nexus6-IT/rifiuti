@@ -104,6 +104,13 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     const tenantId = user.tenantId || ''
     const role = user.role || 'VIEWER'
 
+    // 2bis. Ruolo cambiato dopo l'emissione: il TenantContextMiddleware si fida del ruolo del token (un ex
+    // SUPER_ADMIN aprirebbe ogni azienda con X-Tenant-ID). Vale anche se Redis non ha registrato la revoca.
+    // Il client rinnova il token, che riparte dal ruolo del DB: nessuno resta fuori.
+    if (payload.role !== undefined && payload.role !== role) {
+      throw new UnauthorizedException('Ruolo cambiato: rinnovare la sessione')
+    }
+
     // 3. Resolve the effective RBAC permissions from the user's active role
     // assignments. The PermissionGuard remains the authoritative enforcement
     // point (cache-first + DB fallback); resolving here keeps `user.permissions`
