@@ -48,6 +48,8 @@ interface Voce {
   esiti: EsitoArchiviazioneFile[]
   /** File che non sono fatture (nello zip, o il file stesso). */
   ignorati: number
+  /** Nomi dei file ignorati che non sono metadati. */
+  nomiIgnorati: string[]
   errore: string | null
   /** Perché si sta aspettando (429). */
   nota: string | null
@@ -67,6 +69,22 @@ function testoEsito(e: EsitoArchiviazioneFile): string {
   }
   const nuove = e.fatture.filter(f => f.esito === 'NUOVA').length
   return `Archiviata (${nuove} ${nuove === 1 ? 'nuova' : 'nuove'})`
+}
+
+/** Nomi dei file ignorati mostrati: oltre si dice quanti altri. */
+const NOMI_IGNORATI_MOSTRATI = 20
+
+/** `: a.pdf, b.txt e altri 3 e 2 di metadati`; vuoto se sono tutti metadati. */
+function elencoIgnorati(v: Voce): string {
+  const nomi = v.nomiIgnorati
+  if (nomi.length === 0) return ''
+  const altri = nomi.length - NOMI_IGNORATI_MOSTRATI
+  const metadati = v.ignorati - nomi.length
+  return (
+    `: ${nomi.slice(0, NOMI_IGNORATI_MOSTRATI).join(', ')}` +
+    (altri > 0 ? ` e altri ${altri}` : '') +
+    (metadati > 0 ? ` e ${metadati} di metadati` : '')
+  )
 }
 
 /** Solo il 413 porta un testo scritto per l'utente: gli altri non si mostrano. */
@@ -154,6 +172,9 @@ function troppoGrande(file: File): string | null {
                 <span *ngIf="eZip(v.file); else singolo">
                   Lo zip contiene solo file ignorati ({{ v.ignorati }}): nessuna fattura da
                   caricare.
+                  <ng-container *ngIf="v.nomiIgnorati.length > 0">
+                    File ignorati{{ elencoIgnorati(v) }}.
+                  </ng-container>
                 </span>
                 <ng-template #singolo>
                   <span class="text-secondary" [attr.data-testid]="'fr-ignorati-' + i">
@@ -173,7 +194,8 @@ function troppoGrande(file: File): string | null {
               class="text-secondary"
               [attr.data-testid]="'fr-ignorati-' + i"
             >
-              {{ v.ignorati }} {{ v.ignorati === 1 ? 'file ignorato' : 'file ignorati' }}
+              {{ v.ignorati }} {{ v.ignorati === 1 ? 'file ignorato' : 'file ignorati'
+              }}{{ elencoIgnorati(v) }}
             </span>
           </ng-container>
         </div>
@@ -226,6 +248,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   readonly interrotto = signal(false)
   readonly testo = testoEsito
   readonly eZip = eZip
+  readonly elencoIgnorati = elencoIgnorati
   private readonly stop$ = new Subject<void>()
   private coda?: Subscription
 
@@ -257,7 +280,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
       file.map(f => {
         const errore = troppoGrande(f)
         const stato = errore ? 'ERRORE' : 'ATTESA'
-        return { file: f, stato, esiti: [], ignorati: 0, errore, nota: null }
+        return { file: f, stato, esiti: [], ignorati: 0, nomiIgnorati: [], errore, nota: null }
       })
     )
     const daInviare = this.voci().flatMap((v, i) => (v.stato === 'ATTESA' ? [i] : []))
@@ -290,7 +313,12 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
       return this.servizio.carica(this.voci()[i].file)
     }).pipe(
       retry({ delay: err => this.attendi(i, err, attese) }),
-      map(r => ({ stato: 'FATTO' as const, esiti: r.esiti, ignorati: r.ignorati })),
+      map(r => ({
+        stato: 'FATTO' as const,
+        esiti: r.esiti,
+        ignorati: r.ignorati,
+        nomiIgnorati: r.nomiIgnorati ?? [],
+      })),
       catchError(err => of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })),
       tap(esito => this.aggiorna(i, esito))
     )

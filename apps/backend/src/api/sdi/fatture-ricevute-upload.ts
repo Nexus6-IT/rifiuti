@@ -184,10 +184,14 @@ const rifiutato = (nomeFile: string, motivo: string): EsitoArchiviazioneFile => 
   fatture: [],
 })
 
-/** `ignorati`: file che non sono fatture (in uno zip, o i metadati da soli), senza un esito proprio. */
+/**
+ * `ignorati`: file che non sono fatture (in uno zip, o i metadati da soli), senza un esito proprio.
+ * `nomiIgnorati`: i loro nomi, tranne quelli dei metadati.
+ */
 export interface EsitoCaricamentoFatture {
   esiti: EsitoArchiviazioneFile[]
   ignorati: number
+  nomiIgnorati: string[]
 }
 
 /** Un esito per file; per uno zip uno per voce, e un file che fallisce non ferma gli altri. */
@@ -198,12 +202,16 @@ export async function caricaFile(
   origine: OrigineArchiviazione
 ): Promise<EsitoCaricamentoFatture> {
   // Chi sceglie tutto il contenuto della cartella estratta manda anche i metadati, uno alla volta.
-  if (eFileMetadati(file.nomeFile)) return { esiti: [], ignorati: 1 }
+  if (eFileMetadati(file.nomeFile)) return { esiti: [], ignorati: 1, nomiIgnorati: [] }
   if (!/\.zip$/i.test(file.nomeFile)) {
     if (file.contenuto.length > DIMENSIONE_MASSIMA_XML) {
       throw new PayloadTooLargeException(MESSAGGIO_FILE_TROPPO_GRANDE)
     }
-    return { esiti: [await archivio.archivia(tenantId, file, origine)], ignorati: 0 }
+    return {
+      esiti: [await archivio.archivia(tenantId, file, origine)],
+      ignorati: 0,
+      nomiIgnorati: [],
+    }
   }
 
   if (file.contenuto.length > LIMITI_ZIP.dimensione) {
@@ -213,6 +221,7 @@ export async function caricaFile(
   const zipRifiutato = (motivo: string): EsitoCaricamentoFatture => ({
     esiti: [rifiutato(nomeZip, motivo)],
     ignorati: 0,
+    nomiIgnorati: [],
   })
   if (!eZip(file.nomeFile, file.contenuto)) return zipRifiutato('zip non leggibile')
   const zip = await leggiZip(file.contenuto)
@@ -242,5 +251,5 @@ export async function caricaFile(
     // Il parse è sincrono: fra una voce e l'altra si lascia spazio alle altre richieste.
     await new Promise<void>(resolve => setImmediate(resolve))
   }
-  return { esiti, ignorati: zip.ignorati }
+  return { esiti, ignorati: zip.ignorati, nomiIgnorati: zip.nomiIgnorati }
 }

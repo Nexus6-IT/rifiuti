@@ -248,7 +248,11 @@ describe('FattureRicevuteController', () => {
       it('OPERATOR → 200, con azienda e utente della richiesta', async () => {
         archivia.mockResolvedValueOnce(archiviato('a.xml'))
         const r = await carica('a.xml').expect(200)
-        expect(r.body).toEqual({ esiti: [archiviato('a.xml')], ignorati: 0 })
+        expect(r.body).toEqual({
+          esiti: [archiviato('a.xml')],
+          ignorati: 0,
+          nomiIgnorati: [],
+        })
         expect(archivia).toHaveBeenCalledWith(
           TENANT,
           { nomeFile: 'a.xml', contenuto: Buffer.from('<x/>') },
@@ -260,7 +264,7 @@ describe('FattureRicevuteController', () => {
         'file di metadati da solo (%s): ignorato come nello zip',
         async nome => {
           const r = await carica(nome).expect(200)
-          expect(r.body).toEqual({ esiti: [], ignorati: 1 })
+          expect(r.body).toEqual({ esiti: [], ignorati: 1, nomiIgnorati: [] })
           expect(archivia).not.toHaveBeenCalled()
         }
       )
@@ -317,6 +321,7 @@ describe('FattureRicevuteController', () => {
         ])
         expect(JSON.stringify(r.body)).not.toContain('database')
         expect(r.body.ignorati).toBe(1)
+        expect(r.body.nomiIgnorati).toEqual(['note.txt'])
       })
 
       it('zip di soli file ignorati: nessun esito, il conteggio e nessuna archiviazione', async () => {
@@ -328,7 +333,7 @@ describe('FattureRicevuteController', () => {
           200
         )
 
-        expect(r.body).toEqual({ esiti: [], ignorati: 2 })
+        expect(r.body).toEqual({ esiti: [], ignorati: 2, nomiIgnorati: ['note.txt'] })
         expect(archivia).not.toHaveBeenCalled()
       })
 

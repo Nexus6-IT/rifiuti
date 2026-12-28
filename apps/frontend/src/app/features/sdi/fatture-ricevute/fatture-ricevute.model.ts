@@ -61,6 +61,8 @@ export interface EsitoCaricamento {
   esiti: EsitoArchiviazioneFile[]
   /** File che non sono fatture (in uno zip, o i metadati da soli): senza un esito proprio. */
   ignorati: number
+  /** I nomi degli ignorati, tranne i metadati; assente se risponde un backend precedente. */
+  nomiIgnorati?: string[]
 }
 
 /** I motivi in più rispetto al rifiuto arrivano solo dagli arrivi del provider. */

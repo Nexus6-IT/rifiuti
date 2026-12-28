@@ -13,7 +13,7 @@ import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
 
-type Risposta = { esiti: EsitoArchiviazioneFile[]; ignorati: number }
+type Risposta = { esiti: EsitoArchiviazioneFile[]; ignorati: number; nomiIgnorati?: string[] }
 
 const MB = 1024 * 1024
 const q = (id: string): HTMLElement | null => document.body.querySelector(`[data-testid="${id}"]`)
@@ -143,6 +143,26 @@ describe('CaricamentoFattureDialogComponent', () => {
       expect(riga.classList).not.toContain('field-error')
     })
   }
+
+  it('zip con file ignorati: i nomi, senza i metadati', () => {
+    servizio.carica.and.returnValue(
+      of({ esiti: [esitoFile()], ignorati: 3, nomiIgnorati: ['uno.pdf', 'due.txt'] })
+    )
+    scegli(xml('tutti.zip'))
+    expect(q('fr-ignorati-0')!.textContent!.trim()).toBe(
+      '3 file ignorati: uno.pdf, due.txt e 1 di metadati'
+    )
+  })
+
+  it('molti file ignorati: i primi 20 nomi, poi quanti altri', () => {
+    const nomi = Array.from({ length: 25 }, (_, i) => `f${i}.pdf`)
+    servizio.carica.and.returnValue(of({ esiti: [], ignorati: 25, nomiIgnorati: nomi }))
+    scegli(xml('tutti.zip'))
+    const testo = q('fr-esito-0')!.textContent!
+    expect(testo).toContain('solo file ignorati')
+    expect(testo).toContain('f19.pdf e altri 5')
+    expect(testo).not.toContain('f20.pdf')
+  })
 
   it('zip di soli file ignorati: lo dice', () => {
     servizio.carica.and.returnValue(of({ esiti: [], ignorati: 2 }))
