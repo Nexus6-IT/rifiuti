@@ -3,6 +3,7 @@ import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
 import { co2FactorForCer } from './emission-factors'
 import { tipoOperazioneFir } from '../analytics/tipo-operazione-fir'
+import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
 
 export interface EsgReportRange {
   startDate?: Date
@@ -52,7 +53,8 @@ export class EsgService {
   }
 
   async getEnvironmentalReport(tenantId: string, range: EsgReportRange = {}): Promise<EsgReport> {
-    const where: any = { tenantId }
+    // Stessa popolazione di andamento e previsione: bozze e annullati non sono documenti compiuti.
+    const where: any = { tenantId, status: { notIn: STATI_ESCLUSI } }
     if (range.startDate || range.endDate) {
       where.createdAt = {}
       if (range.startDate) where.createdAt.gte = range.startDate

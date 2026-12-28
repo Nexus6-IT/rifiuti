@@ -103,6 +103,15 @@ describe('EsgService', () => {
     expect(report.totals.disposalKg).toBe(35)
   })
 
+  it('esclude bozze e annullati, come andamento e previsione del cruscotto', async () => {
+    ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([])
+
+    await service.getEnvironmentalReport('tenant-1')
+
+    const args = (prisma.fIR.groupBy as jest.Mock).mock.calls[0][0]
+    expect(args.where.status).toEqual({ notIn: ['DRAFT', 'AWAITING_PRODUCER', 'CANCELLED'] })
+  })
+
   it('non divide per zero quando non ci sono FIR', async () => {
     ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([])
 
