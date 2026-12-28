@@ -193,6 +193,25 @@ describe('MappaGiriComponent', () => {
     expect(finto.L.map).toHaveBeenCalledTimes(1)
   })
 
+  it('riadatta la vista solo se cambia l’insieme dei punti, non se un punto si sposta', () => {
+    const fixture = monta({ linee: [], sciolti: [punto('x', 40, 15), punto('y', 41, 16)] })
+    const aggiorna = (sciolti: PuntoMappa[]) => {
+      finto.mappa.fitBounds.calls.reset()
+      fixture.componentInstance.sciolti = sciolti
+      fixture.detectChanges()
+    }
+    expect(finto.mappa.fitBounds).toHaveBeenCalledTimes(1)
+
+    aggiorna([punto('y', 41, 16), punto('x', 42, 12)])
+    expect(finto.mappa.fitBounds).not.toHaveBeenCalled()
+
+    aggiorna([punto('x', 42, 12), punto('y', 41, 16), punto('z', 43, 11)])
+    expect(finto.mappa.fitBounds).toHaveBeenCalledTimes(1)
+
+    aggiorna([punto('x', 42, 12), punto('z', 43, 11)])
+    expect(finto.mappa.fitBounds).toHaveBeenCalledTimes(1)
+  })
+
   it('emette puntoSelezionato al clic su una tappa o su un punto sciolto', () => {
     const fixture = monta({ sciolti: [punto('x', 40, 15)] })
 

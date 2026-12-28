@@ -75,6 +75,8 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
   private readonly zona = inject(NgZone)
   private mappa: MappaLeaflet | null = null
   private strati: LayerGroup | null = null
+  /** Id dei punti a cui e' stata adattata la vista. */
+  private inquadrati = ''
 
   ngAfterViewInit(): void {
     // Fuori dalla zona: trascinamento e movimento del mouse non devono far girare Angular.
@@ -107,6 +109,7 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.mappa?.remove()
     this.mappa = null
     this.strati = null
+    this.inquadrati = ''
   }
 
   private disegna(): void {
@@ -157,6 +160,19 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
       cerchio.addTo(strati)
     }
 
+    this.inquadra(mappa, tutti)
+  }
+
+  /**
+   * La vista si adatta al primo disegno e quando si aggiungono o tolgono punti. Se un punto
+   * cambia solo posizione (trascinamento) resta dov'e': zoom e centro sono dell'utente.
+   */
+  private inquadra(mappa: MappaLeaflet, tutti: [number, number][]): void {
+    const depositi = this.linee.flatMap(l => (l.deposito ? [`d:${l.deposito.id}`] : []))
+    const punti = [...this.linee.flatMap(l => l.punti), ...this.puntiSciolti].map(p => `p:${p.id}`)
+    const insieme = JSON.stringify([...new Set([...depositi, ...punti])].sort())
+    if (insieme === this.inquadrati) return
+    this.inquadrati = insieme
     if (tutti.length) mappa.fitBounds(tutti, { padding: [24, 24], maxZoom: 15 })
   }
 
