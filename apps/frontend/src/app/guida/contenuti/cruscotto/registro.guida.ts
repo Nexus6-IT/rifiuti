@@ -9,7 +9,8 @@ export const GUIDA_REGISTRO: GuidaPagina = {
   cosaVedi: [
     {
       nome: 'Filtri',
-      testo: 'Scegli tipo di movimento, codice CER e, se hai più registri, la sede.',
+      testo:
+        'Scegli tipo di movimento, codice CER, periodo (**Dal** e **Al**, estremi compresi) e, se hai più registri, la sede.',
     },
     {
       nome: 'Tabella',

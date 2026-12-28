@@ -99,6 +99,7 @@ describe('RegistroController — catena HTTP con azienda selezionata', () => {
   let correggi: { rettifica: jest.Mock; annulla: jest.Mock }
   let verifica: { verifica: jest.Mock }
   let registri: { risolviInLettura: jest.Mock }
+  let movimenti: { execute: jest.Mock; esporta: jest.Mock }
 
   // ADMIN del proprio studio (ruolo del token), che lavora nell'azienda del cliente.
   const utente = { id: CONSULENTE, email: 'c@studio.it', tenantId: STUDIO, role: 'ADMIN' }
@@ -122,6 +123,10 @@ describe('RegistroController — catena HTTP con azienda selezionata', () => {
         .mockResolvedValue({ verificate: 3, nonVerificabili: [], primoErrore: null }),
     }
     registri = { risolviInLettura: jest.fn().mockResolvedValue({ id: REGISTRO }) }
+    movimenti = {
+      execute: jest.fn(),
+      esporta: jest.fn().mockResolvedValue(Result.ok([{ id: 'm1' }])),
+    }
     const logger: any = {
       setContext: jest.fn(),
       info: jest.fn(),
@@ -133,7 +138,7 @@ describe('RegistroController — catena HTTP con azienda selezionata', () => {
       controllers: [RegistroController],
       providers: [
         { provide: RegistraMovimentoUseCase, useValue: registra },
-        { provide: ListMovimentiHandler, useValue: { execute: jest.fn() } },
+        { provide: ListMovimentiHandler, useValue: movimenti },
         { provide: ProgressivoInizialeService, useValue: {} },
         { provide: RegistriService, useValue: registri },
         { provide: CorreggiMovimentoUseCase, useValue: correggi },
@@ -663,6 +668,51 @@ describe('RegistroController — catena HTTP con azienda selezionata', () => {
       expect(daIndicare.status).toBe(400)
       expect(daIndicare.body.message).toBe(new RegistroDaIndicareError().message)
       expect(verifica.verifica).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('GET /registro/esporta', () => {
+    const attiva = { tenantId: CLIENTE, isActive: true, expiresAt: null, role: { name: 'ADMIN' } }
+    const chiedi = (query: string) =>
+      request(app.getHttpServer()).get(`/registro/esporta${query}`).set('X-Tenant-ID', CLIENTE)
+
+    it('legge l’azienda selezionata con il periodo sui giorni di Roma, estremi compresi', async () => {
+      await avvia(attiva)
+
+      const risposta = await chiedi('?dataFrom=2026-03-01&dataTo=2026-03-31&type=SCARICO')
+
+      expect(risposta.status).toBe(200)
+      expect(risposta.body).toEqual({ items: [{ id: 'm1' }] })
+      const query = movimenti.esporta.mock.calls[0][0]
+      expect(query.tenantId).toBe(CLIENTE)
+      expect(query.filters.type).toBe('SCARICO')
+      expect(query.filters.dataFrom).toEqual(new Date('2026-02-28T23:00:00.000Z'))
+      // il 31 marzo vige l'ora legale
+      expect(query.filters.dataTo).toEqual(new Date('2026-03-31T21:59:59.999Z'))
+    })
+
+    it('data non valida o parametro sconosciuto: 400 senza letture', async () => {
+      await avvia(attiva)
+
+      expect((await chiedi('?dataFrom=ieri')).status).toBe(400)
+      expect((await chiedi('?altro=1')).status).toBe(400)
+      expect(movimenti.esporta).not.toHaveBeenCalled()
+    })
+
+    it('troppi movimenti: 400 con il messaggio che chiede di restringere i filtri', async () => {
+      await avvia(attiva)
+      movimenti.esporta.mockResolvedValue(Result.fail('restringi l’elenco'))
+
+      const risposta = await chiedi('')
+
+      expect(risposta.status).toBe(400)
+      expect(risposta.body.message).toContain('restringi')
+    })
+
+    it('ha un limite di frequenza proprio', () => {
+      expect(
+        Reflect.getMetadata('THROTTLER:LIMITmedium', RegistroController.prototype.esporta)
+      ).toBe(10)
     })
   })
 })

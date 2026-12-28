@@ -315,6 +315,40 @@ function fineGiornata(d: Date): Date {
           </span>
         </div>
 
+        <div class="filters__field">
+          <label class="filters__label" for="filtro-dal">Dal</label>
+          <p-calendar
+            inputId="filtro-dal"
+            [(ngModel)]="filtroDal"
+            [ngModelOptions]="{ standalone: true }"
+            (onSelect)="ricarica()"
+            (onClear)="ricarica()"
+            [maxDate]="filtroAl"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [showClear]="true"
+            appendTo="body"
+            styleClass="w-full"
+          ></p-calendar>
+        </div>
+
+        <div class="filters__field">
+          <label class="filters__label" for="filtro-al">Al</label>
+          <p-calendar
+            inputId="filtro-al"
+            [(ngModel)]="filtroAl"
+            [ngModelOptions]="{ standalone: true }"
+            (onSelect)="ricarica()"
+            (onClear)="ricarica()"
+            [minDate]="filtroDal"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [showClear]="true"
+            appendTo="body"
+            styleClass="w-full"
+          ></p-calendar>
+        </div>
+
         <div class="filters__actions">
           <p-button
             label="Filtra"
@@ -1743,6 +1777,8 @@ export class RegistroComponent implements OnInit {
   formVisible = false
   filtroTipo: TipoMovimento | null = null
   filtroCer = ''
+  filtroDal: Date | null = null
+  filtroAl: Date | null = null
 
   // ─── Collegamento FIR / anagrafica (autocomplete) ──────────────────────────
 
@@ -2938,9 +2974,11 @@ export class RegistroComponent implements OnInit {
         type: this.filtroTipo ?? undefined,
         cerCode: this.filtroCer || undefined,
         registroId: this.filtroRegistro ?? undefined,
+        ...this.filtroPeriodo(),
         page,
         limit: this.paginazione().limit,
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data: PaginatedMovimenti) => {
           this.movimenti.set(data.items)
@@ -3003,6 +3041,8 @@ export class RegistroComponent implements OnInit {
   resetFiltri(): void {
     this.filtroTipo = null
     this.filtroCer = ''
+    this.filtroDal = null
+    this.filtroAl = null
     const cambiaSede = this.filtroRegistro !== null
     this.filtroRegistro = null
     if (cambiaSede) {
@@ -3017,6 +3057,14 @@ export class RegistroComponent implements OnInit {
 
   onPageChange(event: { page?: number }): void {
     this.ricarica((event.page ?? 0) + 1)
+  }
+
+  /** Periodo scelto, come giorni di calendario; il server li legge sul calendario di Roma. */
+  private filtroPeriodo(): { dataFrom?: string; dataTo?: string } {
+    return {
+      ...(this.filtroDal ? { dataFrom: giornoLocale(this.filtroDal) } : {}),
+      ...(this.filtroAl ? { dataTo: giornoLocale(this.filtroAl) } : {}),
+    }
   }
 
   // ─── Export ─────────────────────────────────────────────────────────────────
@@ -3043,7 +3091,10 @@ export class RegistroComponent implements OnInit {
     this.exporting.set(true)
 
     // Prima della richiesta: i filtri restano modificabili mentre si legge, l'intestazione deve dire quelli usati.
+    const periodo = this.filtroPeriodo()
     const meta = {
+      filtroDal: periodo.dataFrom ?? null,
+      filtroAl: periodo.dataTo ?? null,
       companyName: this.tenantContext.selectedTenantName(),
       operatore: this.nomeOperatore(),
       filtroTipo: this.filtroTipo,
@@ -3061,7 +3112,9 @@ export class RegistroComponent implements OnInit {
         type: this.filtroTipo ?? undefined,
         cerCode: this.filtroCer || undefined,
         registroId: this.filtroRegistro ?? undefined,
+        ...periodo,
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: movimenti => {
           if (formato === 'pdf') {

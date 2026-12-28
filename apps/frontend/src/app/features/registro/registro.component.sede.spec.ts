@@ -224,6 +224,28 @@ describe('RegistroComponent — sede del registro', () => {
     expect(meta?.sede).toBe('Sede A')
   })
 
+  it('filtro per periodo: giorni scelti nella lista, nell’export e nell’intestazione', () => {
+    const c = conDueRegistri()
+    c.filtroDal = new Date(2026, 2, 1)
+    c.filtroAl = new Date(2026, 2, 31)
+
+    c.ricarica()
+    expect(servizio.lista.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ dataFrom: '2026-03-01', dataTo: '2026-03-31' })
+    )
+
+    const meta = esportaConUnMovimento(c, 'pdf')
+    expect(servizio.listaCompleta.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ dataFrom: '2026-03-01', dataTo: '2026-03-31' })
+    )
+    expect(meta.filtroDal).toBe('2026-03-01')
+    expect(meta.filtroAl).toBe('2026-03-31')
+
+    c.resetFiltri()
+    expect(c.filtroDal).toBeNull()
+    expect(c.filtroAl).toBeNull()
+  })
+
   it('troppi movimenti: si mostra il messaggio del backend', () => {
     const c = conDueRegistri()
     c.paginazione.set({ total: 30000, page: 1, limit: 20, totalPages: 1500 })

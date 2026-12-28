@@ -21,6 +21,9 @@ export interface RegistroExportMeta {
   filtroTipo?: string | null
   /** Filtro CER attivo. */
   filtroCer?: string | null
+  /** Periodo filtrato ('AAAA-MM-GG'), estremi compresi. */
+  filtroDal?: string | null
+  filtroAl?: string | null
   /** Sede filtrata (etichetta del registro): va nell'intestazione del documento. */
   sede?: string | null
   /**
