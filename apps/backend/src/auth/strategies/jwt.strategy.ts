@@ -96,6 +96,18 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Utente disabilitato')
     }
 
+    // 1ter. Impersonificazione: vale finche' chi l'ha avviata e' ancora un SUPER_ADMIN attivo. I controlli
+    // sopra guardano l'utente impersonato, e la revoca dell'impersonatore non tocca questo token.
+    if (payload.impersonatorId) {
+      const impersonatore = await this.sistema.user.findUnique({
+        where: { id: payload.impersonatorId },
+        select: { role: true, disabilitatoIl: true },
+      })
+      if (impersonatore?.role !== 'SUPER_ADMIN' || impersonatore.disabilitatoIl) {
+        throw new UnauthorizedException('Impersonificazione non piu valida')
+      }
+    }
+
     // 2. Get tenant and role (User has direct tenantId and role)
     // Un SUPER_ADMIN (amministratore di piattaforma) può non avere un tenant
     // proprio: in tal caso `tenantId` resta vuoto e il TenantContextMiddleware

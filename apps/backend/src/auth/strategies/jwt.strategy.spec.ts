@@ -333,6 +333,33 @@ describe('JwtStrategy', () => {
     })
   })
 
+  describe('impersonificazione: il SUPER_ADMIN si ricontrolla a ogni richiesta', () => {
+    const SUPER = 'super-1'
+    const valida = async (impersonatore: Record<string, unknown> | null) => {
+      const utente = createMockUser({ id: 'user-123', tenantId: 'tenant-123', role: 'ADMIN' })
+      prismaService.user.findUnique.mockImplementation((({ where }: any) =>
+        Promise.resolve(where.id === SUPER ? impersonatore : utente)) as any)
+      return await strategy.validate(
+        richiestaCon('token-buono'),
+        createMockJwtPayload({ sub: 'user-123', role: 'ADMIN', impersonatorId: SUPER } as any)
+      )
+    }
+
+    it('ancora SUPER_ADMIN e attivo: accettato', async () => {
+      await expect(
+        valida({ id: SUPER, role: 'SUPER_ADMIN', disabilitatoIl: null })
+      ).resolves.toMatchObject({ id: 'user-123', impersonatorId: SUPER })
+    })
+
+    it.each([
+      ['declassato', { id: SUPER, role: 'ADMIN', disabilitatoIl: null }],
+      ['disabilitato', { id: SUPER, role: 'SUPER_ADMIN', disabilitatoIl: new Date() }],
+      ['eliminato', null],
+    ])('impersonatore %s: 401', async (_caso, impersonatore) => {
+      await expect(valida(impersonatore)).rejects.toBeInstanceOf(UnauthorizedException)
+    })
+  })
+
   describe('ruolo cambiato dopo l emissione del token', () => {
     // Non dipende da Redis: vale anche se la revoca delle sessioni dopo il cambio di ruolo e' fallita.
     it('rifiuta un token che porta un ruolo diverso da quello nel DB', async () => {
