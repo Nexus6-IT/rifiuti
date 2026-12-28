@@ -2,7 +2,7 @@
  * List FIRs DTO - Query parameters validation
  */
 
-import { IsOptional, IsString, IsEnum, IsNumberString } from 'class-validator'
+import { IsOptional, IsString, IsEnum, IsNumberString, MaxLength } from 'class-validator'
 import { ApiPropertyOptional } from '@nestjs/swagger'
 import { FIRStato } from '../../../domain/fir/aggregates/fir.aggregate'
 
@@ -32,6 +32,15 @@ export class ListFIRsDto {
   @IsOptional()
   @IsString()
   cerCode?: string
+
+  @ApiPropertyOptional({
+    example: 'Rossi',
+    description: 'Cerca nel numero, nel produttore, nel destinatario e nel codice CER',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  cerca?: string
 
   @ApiPropertyOptional({
     example: '2025-01-01',

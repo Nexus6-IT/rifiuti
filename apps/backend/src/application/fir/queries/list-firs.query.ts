@@ -14,6 +14,8 @@ export class ListFIRsQuery {
       cerCode?: string
       dataFrom?: Date
       dataTo?: Date
+      /** Testo libero su numero, produttore, destinatario e CER, applicato prima della pagina. */
+      cerca?: string
     },
     public readonly pagination?: {
       page: number

@@ -14,7 +14,7 @@ import { AdminTenantContextService } from '../../core/services/admin-tenant-cont
 import { CompanyService } from '../../core/services/company.service'
 import { FirService } from '../fir/fir.service'
 import { RegistryService } from '../registry/registry.service'
-import { FIR } from '../../shared/models/fir.model'
+import { FIR, FIRStato } from '../../shared/models/fir.model'
 
 /**
  * Collegamento di un FIR nel dialog del registro (C-W-01): tipo, causale e quantità si
@@ -35,7 +35,7 @@ describe('RegistroComponent — selezione di un FIR', () => {
     dataPresaCaricoEffettiva: null,
   } as unknown as FIR
 
-  function creaPer(partitaIva: string): void {
+  function creaPer(partitaIva: string, firService: object = {}): void {
     TestBed.configureTestingModule({
       providers: [
         { provide: FeatureFlagsService, useValue: { has: () => true } },
@@ -65,7 +65,7 @@ describe('RegistroComponent — selezione di un FIR', () => {
           provide: CompanyService,
           useValue: { activeCompany: signal({ partitaIva, ragioneSociale: 'Azienda' }) },
         },
-        { provide: FirService, useValue: {} },
+        { provide: FirService, useValue: firService },
         { provide: RegistryService, useValue: {} },
       ],
     })
@@ -74,6 +74,17 @@ describe('RegistroComponent — selezione di un FIR', () => {
   }
 
   const seleziona = () => component.onFirSelect({ value: { fir, label: 'FIR-2026-1' } } as never)
+
+  it('il testo digitato cerca fra tutti i FIR sul server, non solo fra i primi 200', () => {
+    const trovato = { ...fir, id: 'fir-900', stato: FIRStato.EMESSO } as unknown as FIR
+    const getFIRList = jasmine.createSpy('getFIRList').and.returnValue(of({ items: [trovato] }))
+    creaPer('02222222222', { getFIRList })
+
+    component.cercaFir({ query: ' 900 ' } as never)
+
+    expect(getFIRList).toHaveBeenCalledWith(1, 200, undefined, '900')
+    expect(component.firSuggestions.map(o => o.fir.id)).toEqual(['fir-900'])
+  })
 
   it('il destinatario carica il peso verificato a destino', () => {
     creaPer('02222222222')

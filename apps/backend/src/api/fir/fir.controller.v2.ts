@@ -333,6 +333,9 @@ export class FIRControllerV2 {
     if (dto.dataTo) {
       filters.dataTo = new Date(dto.dataTo)
     }
+    if (dto.cerca) {
+      filters.cerca = dto.cerca
+    }
 
     // Build pagination object
     const pagination = {

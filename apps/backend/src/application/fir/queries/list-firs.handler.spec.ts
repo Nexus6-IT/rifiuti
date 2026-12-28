@@ -181,6 +181,51 @@ describe('ListFIRsQueryHandler', () => {
       expect(result.value.page).toBe(2)
     })
 
+    it('cerca su numero, parti e CER prima di tagliare la pagina', async () => {
+      const vecchio = createFIR('tenant-123')
+      vecchio.emetti('FIR-2024-000777', {
+        firmatario: 'Test',
+        timestamp: new Date(),
+        certificato: 'cert',
+      })
+      // il formulario cercato e' oltre la prima pagina
+      repository.addFIRs([createFIR('tenant-123'), createFIR('tenant-123'), vecchio])
+      const cerca = (testo: string) =>
+        handler.execute(
+          new ListFIRsQuery('tenant-123', 'user-123', { cerca: testo }, { page: 1, limit: 2 })
+        )
+
+      const perNumero = await cerca('  2024-000777 ')
+      expect(perNumero.value.items.map(f => f.id)).toEqual([vecchio.id])
+      expect(perNumero.value.total).toBe(1)
+      expect((await cerca('13 02 05')).value.total).toBe(3)
+      expect((await cerca('introvabile')).value.total).toBe(0)
+    })
+
+    it('cerca anche nelle ragioni sociali di produttore e destinatario', async () => {
+      const conParti = (id: string, produttore: string, destinatario: string) =>
+        ({
+          id,
+          numeroProgressivo: null,
+          produttore: { ragioneSociale: produttore },
+          destinatario: { ragioneSociale: destinatario },
+          rifiuto: { cerCode: '150101' },
+        }) as unknown as FIR
+      jest
+        .spyOn(repository, 'findByTenant')
+        .mockResolvedValue([
+          conParti('a', 'Officina Alfa', 'Impianto Beta'),
+          conParti('b', 'Cantiere Gamma', 'Impianto Delta'),
+        ])
+      const cerca = async (testo: string) =>
+        (
+          await handler.execute(new ListFIRsQuery('tenant-123', 'user-123', { cerca: testo }))
+        ).value.items.map(f => f.id)
+
+      expect(await cerca('ALFA')).toEqual(['a'])
+      expect(await cerca('delta')).toEqual(['b'])
+    })
+
     it('should filter by stato', async () => {
       const fir1 = createFIR('tenant-123')
       const fir2 = createFIR('tenant-123')

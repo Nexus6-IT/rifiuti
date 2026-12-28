@@ -10,7 +10,7 @@
 
 import { Component, DestroyRef, Injector, OnInit, inject, signal, computed } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
-import { EMPTY, Subject, Subscription, combineLatest, merge } from 'rxjs'
+import { EMPTY, Subject, Subscription, combineLatest, merge, of } from 'rxjs'
 import {
   auditTime,
   catchError,
@@ -1788,6 +1788,9 @@ export class RegistroComponent implements OnInit {
 
   /** Cache in memoria dei FIR del tenant (caricata all'apertura del form). */
   private tuttiFir: FIR[] = []
+  /** Testo cercato nel selettore FIR: `switchMap` scarta le risposte di un testo superato. */
+  private readonly ricercaFir$ = new Subject<string>()
+  private ascoltoRicercaFir: Subscription | null = null
   /** Cache in memoria dei produttori del tenant. */
   private tuttiProduttori: Produttore[] = []
   /** FIR attualmente collegato (per ricalcolare la controparte al cambio tipo). */
@@ -2119,15 +2122,31 @@ export class RegistroComponent implements OnInit {
     })
   }
 
-  /** Filtra i FIR in cache in base alla query digitata (o li mostra tutti). */
+  /**
+   * Senza testo mostra i FIR in cache (la prima pagina); con un testo cerca sul server, che vede
+   * tutti i formulari e non solo i primi 200.
+   */
   cercaFir(event: AutoCompleteCompleteEvent): void {
-    const q = (event.query || '').trim().toLowerCase()
-    const options = this.tuttiFir.map(fir => ({ fir, label: this.firLabel(fir) }))
-    if (!q) {
-      this.firSuggestions = options.slice(0, 50)
-      return
+    if (!this.ascoltoRicercaFir) {
+      this.ascoltoRicercaFir = this.ricercaFir$
+        .pipe(
+          switchMap(q =>
+            q
+              ? this.firService.getFIRList(1, 200, undefined, q).pipe(
+                  map(res => (res.items ?? []).filter(firCollegabileNelRegistro)),
+                  catchError(() => of([] as FIR[]))
+                )
+              : of(this.tuttiFir)
+          ),
+          takeUntilDestroyed(this.destroyRef)
+        )
+        .subscribe(trovati => {
+          this.firSuggestions = trovati
+            .slice(0, 50)
+            .map(fir => ({ fir, label: this.firLabel(fir) }))
+        })
     }
-    this.firSuggestions = options.filter(o => o.label.toLowerCase().includes(q)).slice(0, 50)
+    this.ricercaFir$.next((event.query || '').trim())
   }
 
   /** Filtra i produttori in cache in base alla query digitata. */
