@@ -1,16 +1,19 @@
 import { CommonModule } from '@angular/common'
-import { Component, computed, inject, signal } from '@angular/core'
+import { Component, ViewChild, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { Router, RouterLink } from '@angular/router'
+import { ConfirmationService } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
 import { CalendarModule } from 'primeng/calendar'
+import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { DropdownModule } from 'primeng/dropdown'
 import { InputTextModule } from 'primeng/inputtext'
 import { PaginatorModule, PaginatorState } from 'primeng/paginator'
 import { TableModule } from 'primeng/table'
 import { EMPTY, Subject } from 'rxjs'
 import { catchError, debounceTime, switchMap } from 'rxjs/operators'
+import { ConConfermaUscita } from '../../../core/guards/conferma-uscita.guard'
 import { AuthService } from '../../../core/services/auth.service'
 import { isoLocale } from '../../fatturazione/impostazioni/numerazione-scheda.component'
 import { messaggioDaCodice } from '../../fatturazione/messaggio-da-codice'
@@ -50,12 +53,14 @@ interface Filtri {
 @Component({
   selector: 'app-fatture-ricevute-lista',
   standalone: true,
+  providers: [ConfirmationService],
   imports: [
     CommonModule,
     FormsModule,
     RouterLink,
     ButtonModule,
     CalendarModule,
+    ConfirmDialogModule,
     DropdownModule,
     InputTextModule,
     PaginatorModule,
@@ -297,6 +302,7 @@ interface Filtri {
         (chiuso)="dialogAperto.set(false)"
         (caricate)="dopoCaricamento()"
       />
+      <p-confirmDialog />
     </div>
   `,
   styles: [
@@ -336,10 +342,13 @@ interface Filtri {
     `,
   ],
 })
-export class FattureRicevuteListaComponent {
+export class FattureRicevuteListaComponent implements ConConfermaUscita {
   private readonly servizio = inject(FattureRicevuteService)
   private readonly router = inject(Router)
   private readonly auth = inject(AuthService)
+  private readonly conferma = inject(ConfirmationService)
+  @ViewChild(CaricamentoFattureDialogComponent)
+  private readonly dialogCaricamento?: CaricamentoFattureDialogComponent
 
   readonly permessi = computed(() => permessiFatturazione(this.auth.currentUser()?.role))
 
@@ -415,6 +424,23 @@ export class FattureRicevuteListaComponent {
       })
     this.carica()
     this.caricaScartate()
+  }
+
+  /** Uscire distrugge la pagina, e con lei la coda dei file ancora da inviare. */
+  puoUscire(): boolean | Promise<boolean> {
+    if (!this.dialogCaricamento?.inCorso()) return true
+    return new Promise(resolve =>
+      this.conferma.confirm({
+        header: 'Caricamento in corso',
+        message: 'Se esci ora, i file non ancora inviati non vengono caricati. Vuoi uscire?',
+        icon: 'pi pi-exclamation-triangle',
+        acceptLabel: 'Esci',
+        rejectLabel: 'Resta',
+        defaultFocus: 'reject',
+        accept: () => resolve(true),
+        reject: () => resolve(false),
+      })
+    )
   }
 
   carica(): void {

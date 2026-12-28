@@ -1,8 +1,12 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { provideRouter, Router } from '@angular/router'
+import { By } from '@angular/platform-browser'
+import { provideRouter, Route, Router } from '@angular/router'
 import { Observable, Subject, of, throwError } from 'rxjs'
+import { routes } from '../../../app.routes'
+import { confermaUscitaGuard } from '../../../core/guards/conferma-uscita.guard'
 import { AuthService } from '../../../core/services/auth.service'
+import { CaricamentoFattureDialogComponent } from './caricamento-fatture-dialog.component'
 import { PaginaRicevute, PaginaScartate } from './fatture-ricevute.model'
 import { rigaRicevuta } from './fatture-ricevute.fixture'
 import {
@@ -101,6 +105,58 @@ describe('FattureRicevuteListaComponent', () => {
     expect(riga.querySelector('[data-testid="fr-canale-caricamento"]')).not.toBeNull()
     expect(riga.querySelector('[data-testid="fr-firmato"]')).not.toBeNull()
     expect(q('fr-lista')).not.toBeNull()
+  })
+
+  describe('uscita dalla pagina', () => {
+    /** Come fa il router: apre un altro indirizzo e dice se la pagina e' cambiata. */
+    async function esci(rispondi?: 'Resta' | 'Esci'): Promise<boolean> {
+      const uscita = Promise.resolve(comp.puoUscire())
+      fixture.detectChanges()
+      if (rispondi) {
+        const bottoni = Array.from(document.querySelectorAll('.p-confirm-dialog button'))
+        const b = bottoni.find(x => x.textContent!.trim() === rispondi) as HTMLButtonElement
+        expect(b).withContext(`bottone «${rispondi}»`).toBeDefined()
+        b.click()
+      }
+      return uscita
+    }
+    const inCorso = (): Subject<{ esiti: []; ignorati: number }> => {
+      const risposta = new Subject<{ esiti: []; ignorati: number }>()
+      servizio.carica.and.returnValue(risposta)
+      fixture.debugElement
+        .query(By.directive(CaricamentoFattureDialogComponent))
+        .componentInstance.scegli([new File(['x'], 'a.xml')])
+      return risposta
+    }
+
+    it('senza caricamenti in corso si esce subito, senza domande', async () => {
+      crea()
+      expect(await esci()).toBeTrue()
+      expect(document.querySelector('.p-confirm-dialog')).toBeNull()
+    })
+
+    it('chi non può caricare esce subito', async () => {
+      crea('VIEWER')
+      expect(await esci()).toBeTrue()
+    })
+
+    it('durante un caricamento chiede conferma: «Resta» ferma l’uscita', async () => {
+      crea()
+      inCorso()
+      expect(await esci('Resta')).toBeFalse()
+    })
+
+    it('durante un caricamento chiede conferma: «Esci» la permette', async () => {
+      crea()
+      inCorso()
+      expect(await esci('Esci')).toBeTrue()
+    })
+
+    it('la rotta usa il controllo di uscita', () => {
+      const rotte = (r: Route[]): Route[] => r.flatMap(x => [x, ...rotte(x.children ?? [])])
+      const rotta = rotte(routes).find(r => r.path === 'sdi/fatture-ricevute')
+      expect(rotta?.canDeactivate).toEqual([confermaUscitaGuard])
+    })
   })
 
   it('il testo sulla conservazione è sempre visibile', () => {

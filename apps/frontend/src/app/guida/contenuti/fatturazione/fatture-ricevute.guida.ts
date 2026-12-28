@@ -58,6 +58,7 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
     'Uno zip contiene al massimo 500 fatture, in cartelle a un solo livello.',
     'Le fatture intestate ad altri vengono rifiutate, comprese quelle emesse dalla tua azienda.',
     'Durante il caricamento, **Interrompi** ferma i file non ancora inviati.',
+    'Se cambi pagina durante il caricamento, l’app chiede conferma: uscendo la coda si ferma.',
   ],
   tour: [
     {

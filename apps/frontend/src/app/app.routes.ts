@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router'
 import { authGuard } from './core/guards/auth.guard'
 import { superAdminGuard } from './core/guards/super-admin.guard'
+import { confermaUscitaGuard } from './core/guards/conferma-uscita.guard'
 import { moduloGuard } from './core/guards/modulo.guard'
 
 export const routes: Routes = [
@@ -281,6 +282,7 @@ export const routes: Routes = [
         // Fatture passive (4.5p): archivio e consultazione.
         path: 'sdi/fatture-ricevute',
         canActivate: [moduloGuard],
+        canDeactivate: [confermaUscitaGuard],
         data: { modulo: 'sdi' },
         loadComponent: () =>
           import('./features/sdi/fatture-ricevute/fatture-ricevute-lista.component').then(
