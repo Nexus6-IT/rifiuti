@@ -118,7 +118,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     // 2bis. Ruolo cambiato dopo l'emissione: il TenantContextMiddleware si fida del ruolo del token (un ex
     // SUPER_ADMIN aprirebbe ogni azienda con X-Tenant-ID). Vale anche se Redis non ha registrato la revoca.
-    // Il client rinnova il token, che riparte dal ruolo del DB: nessuno resta fuori.
+    // Di norma il client rinnova il token, che riparte dal ruolo del DB. Deve invece rifare l'accesso chi ha il
+    // refresh token revocato: con la revoca di updateRole riuscita, sul canale campo chi non e' piu' AUTISTA,
+    // e in impersonificazione (refresh token mai registrato in Redis).
     if (payload.role !== undefined && payload.role !== role) {
       throw new UnauthorizedException('Ruolo cambiato: rinnovare la sessione')
     }
