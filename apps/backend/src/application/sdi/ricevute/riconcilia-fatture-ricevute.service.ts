@@ -371,7 +371,8 @@ export class RiconciliaFattureRicevuteService {
       async () =>
         this.prisma.$executeRaw`
         UPDATE "eventi_sdi_ricevuti" 
-        SET elaborato_il = NULL, esito_elaborazione = NULL, tentativi = 0
+        SET elaborato_il = NULL, esito_elaborazione = NULL, tentativi = 0,
+            in_carico_fino_al = NULL
         WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
           AND id_evento_provider = ${idEvento} AND elaborato_il IS NOT NULL
           AND esito_elaborazione = ANY(${[...CHIUSURE_DA_RIAPRIRE, CHIUSURA_NON_DISPONIBILE]}::text[])`

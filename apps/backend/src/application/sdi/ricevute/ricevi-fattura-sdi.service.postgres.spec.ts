@@ -537,7 +537,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     const a = await azienda()
     await consegna(a.token, idFattura(a.partitaIva))
     jest
-      .spyOn(eventi as unknown as { chiudi: () => Promise<number> }, 'chiudi')
+      .spyOn(eventi as unknown as { chiudiInArchivio: () => Promise<number> }, 'chiudiInArchivio')
       .mockRejectedValueOnce(new Error('processo interrotto'))
     await eventi.giroFatturePassive(a.id, dopo(1000))
     expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
@@ -564,6 +564,103 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     const [evento] = await righeEventi(a.id)
     expect(['ARCHIVIATA', 'GIA_PRESENTE']).toContain(evento.esitoElaborazione)
     expect(evento.elaboratoIl).not.toBeNull()
+  })
+
+  /** Un'altra istanza del backend, col provider che non le risponde. */
+  function istanzaSenzaProvider() {
+    const altro = new ProviderSdiFake()
+    const scarico = jest.spyOn(altro, 'scaricaFatturaRicevuta').mockRejectedValue(new Error('giù'))
+    const ricezione = new RiceviFatturaSdiService(
+      configurazione,
+      new RegistroProviderSdi([altro]),
+      archivio
+    )
+    return {
+      scarico,
+      eventi: new ElaboraEventiSdiService(app, new RegistraNotificheSdiService(app), ricezione),
+    }
+  }
+
+  /** Evento a un errore dallo scarto, con lo scarico della prima istanza in corso finche' non si sblocca. */
+  async function scaricoInCorso() {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    await consegna(a.token, id)
+    const scarico = jest
+      .spyOn(provider, 'scaricaFatturaRicevuta')
+      .mockRejectedValue(new Error('giù'))
+    await quattroTentativi(a.id)
+    let sblocca = () => {}
+    const attesa = new Promise<void>(risolvi => (sblocca = risolvi))
+    let partito = () => {}
+    const inizio = new Promise<void>(risolvi => (partito = risolvi))
+    scarico.mockImplementation(async () => {
+      partito()
+      await attesa
+      return {
+        nomeFile: 'IT01234567890_00001.xml',
+        contenuto: xmlFatturaRicevutaFake(datiDaIdFake(id)!),
+      }
+    })
+    const giro = eventi.giroFatturePassive(a.id, dopo(25 * ORE))
+    await inizio
+    return { a, giro, sblocca }
+  }
+
+  it('due istanze insieme: chi non riesce a scaricare non scarta la fattura che l’altra sta archiviando', async () => {
+    const { a, giro, sblocca } = await scaricoInCorso()
+    const altra = istanzaSenzaProvider()
+
+    const esito = await altra.eventi.giroFatturePassive(a.id, dopo(25 * ORE))
+    sblocca()
+    await giro
+
+    expect(esito).toEqual({ elaborati: 0, inAttesa: 0, scartati: 0, errori: 0 })
+    expect(altra.scarico).not.toHaveBeenCalled()
+    expect(captureMessage).not.toHaveBeenCalled()
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('ARCHIVIATA')
+    expect(await fatture(a.id)).toHaveLength(1)
+  })
+
+  it('presa scaduta: un altro la riprende, e l’archiviazione arrivata tardi vince sul suo scarto', async () => {
+    const { a, giro, sblocca } = await scaricoInCorso()
+    const altra = istanzaSenzaProvider()
+    await owner.$executeRawUnsafe(
+      `UPDATE eventi_sdi_ricevuti SET in_carico_fino_al = now() - interval '1 second'
+        WHERE tenant_id = $1::uuid`,
+      a.id
+    )
+
+    await altra.eventi.giroFatturePassive(a.id, dopo(25 * ORE))
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('SCARTATA:PROVIDER_NON_DISPONIBILE')
+    sblocca()
+    await giro
+
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('ARCHIVIATA')
+    expect(await fatture(a.id)).toHaveLength(1)
+  })
+
+  it('chi ha perso la presa non scarta e non rilascia quella dell’altro', async () => {
+    const a = await azienda()
+    await consegna(a.token, idFattura(a.partitaIva))
+    const presaAltrui = new Date(Date.now() + 60_000)
+    jest.spyOn(provider, 'scaricaFatturaRicevuta').mockImplementation(async () => {
+      await owner.$executeRawUnsafe(
+        `UPDATE eventi_sdi_ricevuti SET in_carico_fino_al = $2::timestamptz WHERE tenant_id = $1::uuid`,
+        a.id,
+        presaAltrui
+      )
+      throw new Error('giù')
+    })
+
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+
+    const [r] = await owner.$queryRawUnsafe<{ presa: Date; esito: string | null }[]>(
+      `SELECT in_carico_fino_al AS presa, esito_elaborazione AS esito
+         FROM eventi_sdi_ricevuti WHERE tenant_id = $1::uuid`,
+      a.id
+    )
+    expect(r).toEqual({ presa: presaAltrui, esito: null })
   })
 
   it("il log di un errore non riporta il messaggio dell'errore originale", async () => {

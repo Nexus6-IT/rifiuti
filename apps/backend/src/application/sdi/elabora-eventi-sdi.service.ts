@@ -6,8 +6,10 @@
 //   perche' un provider lento o un file rotto non devono fermare le notifiche.
 //
 // Ogni evento e' elaborato per conto suo e l'elaborazione e' idempotente (dedup delle notifiche e
-// dell'archivio, UPDATE condizionato), quindi due processi sullo stesso evento non fanno danni: basta
-// che il segno finale `elaborato_il` sia condizionato a `IS NULL`.
+// dell'archivio, UPDATE condizionato). Per le notifiche basta che il segno finale `elaborato_il` sia
+// condizionato a `IS NULL`. Una passiva dipende invece dalla rete: due istanze insieme potrebbero avere
+// una lo scarico riuscito e l'altra un errore, e scartare una fattura che si sta archiviando. Percio'
+// chi la elabora prima la prende (`in_carico_fino_al`), e senza la presa non scrive ne' errori ne' scarti.
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
@@ -32,6 +34,8 @@ export const DURATA_MASSIMA_NON_SCARICABILE_MS = 3_600_000
 export const TENTATIVI_MINIMI_PRIMA_DELLO_SCARTO = 5
 /** Scarichi falliti di fila dopo i quali il resto dell'azienda aspetta il giro dopo. */
 export const SCARICHI_FALLITI_MASSIMI_DI_FILA = 3
+/** Durata della presa: oltre il tetto dello scarico e l'archiviazione. Dopo un crash scade da se'. */
+const DURATA_PRESA_SECONDI = 5 * 60
 /** `esito_elaborazione` di una passiva in errore: il prefisso, poi l'istante ISO del primo errore. */
 const PREFISSO_ERRORE_PASSIVA = 'ERRORE_DAL:'
 
@@ -54,6 +58,11 @@ interface EventoPassivoDaElaborare {
   id: string
   provider: string
   corpo: unknown
+}
+
+interface Presa {
+  /** Scadenza della presa, che la identifica. */
+  finoAl: Date
   esitoPrecedente: string | null
   tentativi: number
 }
@@ -116,9 +125,9 @@ export class ElaboraEventiSdiService {
       tenantId,
       async () =>
         this.prisma.$queryRaw<EventoPassivoDaElaborare[]>`
-        SELECT id::text AS id, provider, corpo, esito_elaborazione AS "esitoPrecedente", tentativi
-        FROM "eventi_sdi_ricevuti"
+        SELECT id::text AS id, provider, corpo FROM "eventi_sdi_ricevuti"
         WHERE tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
+          AND (in_carico_fino_al IS NULL OR in_carico_fino_al <= clock_timestamp())
           AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
         ORDER BY esito_elaborazione IS NOT NULL,
           CASE WHEN esito_elaborazione IS NULL THEN ricevuto_il END, random()
@@ -127,8 +136,10 @@ export class ElaboraEventiSdiService {
     let scarichiFallitiDiFila = 0
     for (const e of eventi) {
       if (!continua() || scarichiFallitiDiFila >= SCARICHI_FALLITI_MASSIMI_DI_FILA) break
+      const presa = await this.prendi(tenantId, e.id)
+      if (!presa) continue
       try {
-        esito[await this.elaboraPassiva(tenantId, e, ora)]++
+        esito[await this.elaboraPassiva(tenantId, e, presa, ora)]++
         scarichiFallitiDiFila = 0
       } catch (errore) {
         esito.errori++
@@ -136,15 +147,31 @@ export class ElaboraEventiSdiService {
         const providerGiu = errore instanceof ErroreScaricoFattura && !errore.permanente
         scarichiFallitiDiFila = providerGiu ? scarichiFallitiDiFila + 1 : 0
         this.registraErrore(tenantId, e.id, errore)
-        await this.segnaErrorePassiva(tenantId, e, ora, errore).catch(() => undefined)
+        await this.segnaErrorePassiva(tenantId, e.id, presa, ora, errore).catch(() => undefined)
       }
     }
     return esito
   }
 
+  /** Prende l'evento, se e' ancora aperto e libero; con l'orologio del database, comune a tutti. */
+  private async prendi(tenantId: string, id: string): Promise<Presa | undefined> {
+    const righe = await nelContestoTenant(
+      tenantId,
+      async () =>
+        this.prisma.$queryRaw<Presa[]>`
+        UPDATE "eventi_sdi_ricevuti"
+        SET in_carico_fino_al = clock_timestamp() + make_interval(secs => ${DURATA_PRESA_SECONDI}::int)
+        WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
+          AND (in_carico_fino_al IS NULL OR in_carico_fino_al <= clock_timestamp())
+        RETURNING in_carico_fino_al AS "finoAl", esito_elaborazione AS "esitoPrecedente", tentativi`
+    )
+    return righe[0]
+  }
+
   private async elaboraPassiva(
     tenantId: string,
     e: EventoPassivoDaElaborare,
+    presa: Presa,
     ora: Date
   ): Promise<'elaborati' | 'scartati'> {
     const fattura = fatturaRicevutaDaCorpo(e.corpo)
@@ -153,9 +180,11 @@ export class ElaboraEventiSdiService {
       return 'scartati'
     }
     const esito = await this.ricevute.elabora(tenantId, e.provider as CodiceProviderSdi, fattura)
-    const chiuse = await this.chiudi(tenantId, e.id, ora, esito)
-    if (!esito.startsWith('SCARTATA:')) return 'elaborati'
-    if (chiuse > 0) segnalaScartoFatturaRicevuta(tenantId, esito.slice('SCARTATA:'.length))
+    if (esito === 'ARCHIVIATA' || esito === 'GIA_PRESENTE') {
+      await this.chiudiInArchivio(tenantId, e.id, ora, esito)
+      return 'elaborati'
+    }
+    await this.scarta(tenantId, e.id, presa, ora, esito.slice('SCARTATA:'.length))
     return 'scartati'
   }
 
@@ -165,21 +194,21 @@ export class ElaboraEventiSdiService {
    */
   private async segnaErrorePassiva(
     tenantId: string,
-    e: EventoPassivoDaElaborare,
+    id: string,
+    presa: Presa,
     ora: Date,
     errore: unknown
   ): Promise<void> {
-    const primo = e.esitoPrecedente?.startsWith(PREFISSO_ERRORE_PASSIVA)
-      ? new Date(e.esitoPrecedente.slice(PREFISSO_ERRORE_PASSIVA.length))
+    const primo = presa.esitoPrecedente?.startsWith(PREFISSO_ERRORE_PASSIVA)
+      ? new Date(presa.esitoPrecedente.slice(PREFISSO_ERRORE_PASSIVA.length))
       : ora
     const { motivo, attesa } = scartoPer(errore)
-    const tentativi = e.tentativi + 1
+    const tentativi = presa.tentativi + 1
     if (
       tentativi >= TENTATIVI_MINIMI_PRIMA_DELLO_SCARTO &&
       ora.getTime() - primo.getTime() > attesa
     ) {
-      const chiuse = await this.chiudi(tenantId, e.id, ora, `SCARTATA:${motivo}`)
-      if (chiuse > 0) segnalaScartoFatturaRicevuta(tenantId, motivo)
+      await this.scarta(tenantId, id, presa, ora, motivo)
       return
     }
     const nuovo = `${PREFISSO_ERRORE_PASSIVA}${primo.toISOString()}`
@@ -188,8 +217,47 @@ export class ElaboraEventiSdiService {
       async () =>
         this.prisma.$executeRaw`
         UPDATE "eventi_sdi_ricevuti"
-        SET tentativi = tentativi + 1, esito_elaborazione = ${nuovo}
-        WHERE id = ${e.id}::uuid AND tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL`
+        SET tentativi = tentativi + 1, esito_elaborazione = ${nuovo}, in_carico_fino_al = NULL
+        WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
+          AND in_carico_fino_al = ${presa.finoAl}::timestamptz`
+    )
+  }
+
+  /** Chiude e segnala uno scarto, solo se la presa e' ancora sua: altrimenti decide chi l'ha ripreso. */
+  private async scarta(
+    tenantId: string,
+    id: string,
+    presa: Presa,
+    ora: Date,
+    motivo: string
+  ): Promise<void> {
+    const chiuse = await nelContestoTenant(
+      tenantId,
+      async () =>
+        this.prisma.$executeRaw`
+        UPDATE "eventi_sdi_ricevuti"
+        SET elaborato_il = ${ora}::timestamptz, esito_elaborazione = ${`SCARTATA:${motivo}`}
+        WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
+          AND in_carico_fino_al = ${presa.finoAl}::timestamptz`
+    )
+    if (chiuse > 0) segnalaScartoFatturaRicevuta(tenantId, motivo)
+  }
+
+  /** La fattura e' in archivio: vale anche a presa scaduta, e sullo scarto di chi intanto non l'ha scaricata. */
+  private chiudiInArchivio(
+    tenantId: string,
+    id: string,
+    ora: Date,
+    esito: 'ARCHIVIATA' | 'GIA_PRESENTE'
+  ): Promise<number> {
+    return nelContestoTenant(
+      tenantId,
+      async () =>
+        this.prisma.$executeRaw`
+        UPDATE "eventi_sdi_ricevuti"
+        SET elaborato_il = ${ora}::timestamptz, esito_elaborazione = ${esito}
+        WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid
+          AND (elaborato_il IS NULL OR esito_elaborazione LIKE 'SCARTATA:%')`
     )
   }
 
