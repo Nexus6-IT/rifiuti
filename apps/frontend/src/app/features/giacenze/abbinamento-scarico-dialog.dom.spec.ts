@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { of, throwError } from 'rxjs'
+import { of, Subject, throwError } from 'rxjs'
 import { HttpErrorResponse } from '@angular/common/http'
 import { AbbinamentoScaricoDialogComponent } from './abbinamento-scarico-dialog.component'
 import { AbbinamentiService } from './abbinamenti.service'
@@ -39,9 +39,9 @@ describe('AbbinamentoScaricoDialogComponent (DOM)', () => {
     fixture.detectChanges()
   }
 
-  async function apri(p = proposta()): Promise<void> {
+  async function apri(p = proposta(), risposta = of(p)): Promise<void> {
     servizio = jasmine.createSpyObj<AbbinamentiService>('AbbinamentiService', ['proposta', 'salva'])
-    servizio.proposta.and.returnValue(of(p))
+    servizio.proposta.and.returnValue(risposta)
     await TestBed.configureTestingModule({
       imports: [AbbinamentoScaricoDialogComponent],
       providers: [
@@ -81,6 +81,23 @@ describe('AbbinamentoScaricoDialogComponent (DOM)', () => {
     expect(q('label[for="ab-q-1"]')?.textContent).toContain('residuo 250')
     expect(input.getAttribute('aria-labelledby')).toBe('ab-q-lbl-0 ab-ed-aiuto')
     expect(document.activeElement).toBe(input)
+  })
+
+  it('mentre la proposta carica il focus sta nella finestra, poi passa al primo campo', async () => {
+    const risposta = new Subject<ReturnType<typeof proposta>>()
+    await apri(proposta(), risposta)
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull()
+    risposta.next(proposta())
+    await aspetta()
+    expect(document.activeElement).toBe(q('#ab-q-0'))
+  })
+
+  it('senza carichi disponibili il focus resta nella finestra, su "Annulla"', async () => {
+    const risposta = new Subject<ReturnType<typeof proposta>>()
+    await apri(proposta(), risposta)
+    risposta.next(proposta({ candidati: [], proposta: [] }))
+    await aspetta()
+    expect(document.activeElement).toBe(q('[data-testid="annulla-modifica"] button'))
   })
 
   it('digitazione con la virgola italiana, totale, salvataggio ed evento', async () => {
