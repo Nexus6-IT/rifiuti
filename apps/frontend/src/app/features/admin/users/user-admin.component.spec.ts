@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { signal } from '@angular/core'
 import { ConfirmationService } from 'primeng/api'
-import { of } from 'rxjs'
+import { of, throwError } from 'rxjs'
 
 import { UserAdminComponent } from './user-admin.component'
 import { AdminUser, UserAdminService } from './user-admin.service'
@@ -89,5 +89,36 @@ describe('UserAdminComponent: stato abilitazione (H5)', () => {
     const superAdmin = utente({ id: 'u-9', role: 'SUPER_ADMIN' })
     monta([superAdmin])
     expect(fixture.componentInstance.azioni.di(superAdmin)).toEqual({ principale: null, altre: [] })
+  })
+
+  describe('creazione rifiutata: il messaggio dice il perche', () => {
+    function crea(errore: unknown): jasmine.SpyObj<ToastService> {
+      monta([])
+      const service = TestBed.inject(UserAdminService) as jasmine.SpyObj<UserAdminService>
+      service.create = jasmine.createSpy('create').and.returnValue(throwError(() => errore))
+      const c = fixture.componentInstance
+      c.openCreateDialog()
+      c.createForm.patchValue({
+        firstName: 'Mario',
+        lastName: 'Rossi',
+        email: 'mario.rossi@esempio.it',
+        fiscalCode: 'RSSMRA80A01H501U',
+      })
+      c.createUser()
+      expect(service.create).toHaveBeenCalled()
+      expect(c.displayCreate).toBeTrue()
+      return TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>
+    }
+
+    it('409: mostra il messaggio del backend (email o codice fiscale gia usati)', () => {
+      const messaggio = 'Esiste già un utente con questa email o codice fiscale'
+      const toast = crea({ status: 409, error: { message: messaggio } })
+      expect(toast.error).toHaveBeenCalledOnceWith(messaggio)
+    })
+
+    it('altri errori: messaggio generico, mai il testo tecnico', () => {
+      const toast = crea({ status: 500, error: { message: 'Internal server error' } })
+      expect(toast.error).toHaveBeenCalledOnceWith("Errore nella creazione dell'utente")
+    })
   })
 })
