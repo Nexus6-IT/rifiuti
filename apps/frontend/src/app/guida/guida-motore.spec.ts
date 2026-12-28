@@ -261,6 +261,11 @@ describe('guida: motore', () => {
     expect(uno('guida-titolo')!.textContent).toContain('Alfa')
   })
 
+  const procedura = (titolo: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>('.guida-procedura summary')).find(
+      e => e.textContent?.trim() === titolo
+    )!
+
   it('se la scheda di un altra schermata non si carica, non dice che non esiste', async () => {
     const f = await apriPannello()
     const spia = spyOn(guida(), 'schedaPer').and.rejectWith(new Error('chunk'))
@@ -277,6 +282,35 @@ describe('guida: motore', () => {
     await cerca(f, '')
     expect(uno('guida-errore')).toBeNull()
     expect(uno('guida-titolo')!.textContent).toContain('Beta')
+  })
+
+  for (const [quale, titolo] of [
+    ['di questa schermata', 'Alfa'],
+    ['di un altra schermata', 'Beta'],
+  ]) {
+    it(`la procedura cercata ${quale} si porta in vista col cursore`, async () => {
+      const f = await apriPannello()
+      f.autoDetectChanges()
+      await cerca(f, titolo)
+      const scorri = spyOn(Element.prototype, 'scrollIntoView')
+      risultato(`Per chiudere ${titolo}`).click()
+      await assesta(f)
+      const attesa = procedura(`Per chiudere ${titolo}`)
+      expect(document.activeElement).toBe(attesa)
+      expect(scorri.calls.mostRecent().object).toBe(attesa.parentElement!)
+    })
+  }
+
+  it('«Vai alla schermata» porta in vista la procedura scelta', async () => {
+    const f = await apriPannello()
+    f.autoDetectChanges()
+    await cerca(f, 'Beta')
+    risultato('Per chiudere Beta').click()
+    await assesta(f)
+    uno('guida-vai')!.click()
+    await assesta(f)
+    expect(router().url).toBe('/beta')
+    expect(document.activeElement).toBe(procedura('Per chiudere Beta'))
   })
 
   it('una scheda scelta si legge nel pannello, senza cambiare pagina', async () => {
