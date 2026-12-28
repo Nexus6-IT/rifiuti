@@ -11,7 +11,7 @@ import { InputNumberModule } from 'primeng/inputnumber'
 import { MessageModule } from 'primeng/message'
 import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { ConfirmationService } from 'primeng/api'
-import { SplitButtonModule } from 'primeng/splitbutton'
+import { MenuModule } from 'primeng/menu'
 import { CardModule } from 'primeng/card'
 import { MenuItem } from 'primeng/api'
 import { TooltipModule } from 'primeng/tooltip'
@@ -90,7 +90,7 @@ interface OpzioneSede {
     NumeroItalianoDirective,
     MessageModule,
     ConfirmDialogModule,
-    SplitButtonModule,
+    MenuModule,
     RouterLink,
     CardModule,
     TooltipModule,
@@ -113,14 +113,15 @@ interface OpzioneSede {
           </p>
         </div>
         <div class="page-actions">
-          <p-splitButton
+          <p-button
             data-guida="fir.esporta"
             label="Esporta"
             icon="pi pi-download"
-            [model]="exportMenuItems"
             [outlined]="true"
             [disabled]="loading || esportazioneInCorso || firList.length === 0"
+            (onClick)="menuEsporta.toggle($event)"
           />
+          <p-menu #menuEsporta [model]="exportMenuItems" [popup]="true" appendTo="body" />
           @if (puoCreareFir()) {
             <p-button
               data-guida="fir.nuovo"

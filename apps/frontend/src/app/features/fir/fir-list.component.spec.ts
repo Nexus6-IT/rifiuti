@@ -200,6 +200,15 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
       lenta.next({ items: [], total: 0 } as never)
       expect(component.firList).toEqual([riga])
     })
+
+    it('il pulsante «Esporta» apre il menu con i due formati', () => {
+      component.firList = [riga]
+      fixture.detectChanges()
+      el().querySelector<HTMLButtonElement>('[data-guida="fir.esporta"] button')!.click()
+      fixture.detectChanges()
+      expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Esporta PDF')
+      expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Esporta Excel')
+    })
   })
 
   it('non crea il FIR se manca la provenienza del rifiuto', () => {

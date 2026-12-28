@@ -102,7 +102,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     },
     {
       titolo: 'Per esportare l’elenco',
-      passi: ['Premi la freccia accanto a **Esporta**.', 'Scegli **Esporta PDF** oppure **Esporta Excel**.'],
+      passi: ['Premi **Esporta**.', 'Scegli **Esporta PDF** oppure **Esporta Excel**.'],
     },
   ],
   parole: [
@@ -149,7 +149,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     {
       ancora: 'fir.esporta',
       titolo: 'Esporta',
-      testo: 'Salva in PDF o Excel la pagina di elenco che vedi.',
+      testo: 'Salva l’elenco in PDF o Excel.',
       lato: 'bottom',
     },
   ],
