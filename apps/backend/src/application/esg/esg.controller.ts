@@ -4,6 +4,19 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { requireRequestTenantId } from '../../core/context/resolve-request-tenant'
 import { EsgService } from './esg.service'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
+import { eGiornoDiCalendario, inizioGiornoItaliano } from '../../core/time/anno-italiano'
+import { aggiungiGiorni } from '../../domain/waste-movement/deposito-temporaneo'
+
+/** Un giorno 'AAAA-MM-GG' e' un giorno di Roma; ogni altro formato resta un istante. */
+function inizioPeriodo(valore: string): Date {
+  return eGiornoDiCalendario(valore) ? inizioGiornoItaliano(valore) : new Date(valore)
+}
+
+/** Come `inizioPeriodo`, ma il giorno di fine e' compreso fino al suo ultimo millisecondo. */
+function finePeriodo(valore: string): Date {
+  if (!eGiornoDiCalendario(valore)) return new Date(valore)
+  return new Date(inizioGiornoItaliano(aggiungiGiorni(valore, 1)).getTime() - 1)
+}
 
 /**
  * ESG Controller — report ambientale (CO₂ evitata, % recupero) dal dato RENTRI.
@@ -31,8 +44,8 @@ export class EsgController {
     @Query('endDate') endDate?: string
   ) {
     return this.esgService.getEnvironmentalReport(requireRequestTenantId(req), {
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
+      startDate: startDate ? inizioPeriodo(startDate) : undefined,
+      endDate: endDate ? finePeriodo(endDate) : undefined,
     })
   }
 }

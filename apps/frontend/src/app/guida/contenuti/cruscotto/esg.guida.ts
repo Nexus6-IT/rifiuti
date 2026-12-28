@@ -21,11 +21,7 @@ export const GUIDA_ESG: GuidaPagina = {
   comeSiFa: [
     {
       titolo: 'Per vedere un periodo',
-      passi: [
-        'Scegli **Data inizio** e **Data fine**.',
-        "Per includere l'ultimo giorno, scegli in **Data fine** il giorno successivo.",
-        'Premi **Aggiorna**.',
-      ],
+      passi: ['Scegli **Data inizio** e **Data fine**.', 'Premi **Aggiorna**.'],
     },
     {
       titolo: 'Per tornare a tutto lo storico',

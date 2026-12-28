@@ -20,8 +20,17 @@ describe('EsgController — azienda selezionata', () => {
     await controller.getReport(req, '2026-01-01', '2026-02-01')
 
     expect(service.getEnvironmentalReport).toHaveBeenCalledWith('B', {
-      startDate: new Date('2026-01-01'),
-      endDate: new Date('2026-02-01'),
+      startDate: new Date('2025-12-31T23:00:00.000Z'),
+      endDate: new Date('2026-02-01T22:59:59.999Z'),
+    })
+  })
+
+  it("periodo: giorni di Roma, con l'ultimo giorno compreso anche con l'ora legale", async () => {
+    await controller.getReport(req, '2026-07-01', '2026-07-31')
+
+    expect(service.getEnvironmentalReport).toHaveBeenCalledWith('B', {
+      startDate: new Date('2026-06-30T22:00:00.000Z'),
+      endDate: new Date('2026-07-31T21:59:59.999Z'),
     })
   })
 
