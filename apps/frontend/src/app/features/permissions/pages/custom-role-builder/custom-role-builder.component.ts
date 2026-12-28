@@ -408,6 +408,7 @@ export class CustomRoleBuilderComponent implements OnInit {
 
   // System role names (cannot be used)
   private readonly SYSTEM_ROLE_NAMES = [
+    'SUPER_ADMIN',
     'ADMIN',
     'OPERATOR',
     'DRIVER',
@@ -502,7 +503,7 @@ export class CustomRoleBuilderComponent implements OnInit {
   }
 
   systemRoleValidator(control: any): { [key: string]: any } | null {
-    if (control.value && this.SYSTEM_ROLE_NAMES.includes(control.value.toUpperCase())) {
+    if (control.value && this.SYSTEM_ROLE_NAMES.includes(control.value.trim().toUpperCase())) {
       return { systemRole: true }
     }
     return null

@@ -32,6 +32,7 @@ export class CreateCustomRoleCommandHandler implements ICommandHandler<CreateCus
 
   // System role names that cannot be used for custom roles
   private readonly SYSTEM_ROLE_NAMES = [
+    'SUPER_ADMIN',
     'ADMIN',
     'OPERATOR',
     'DRIVER',
@@ -112,7 +113,7 @@ export class CreateCustomRoleCommandHandler implements ICommandHandler<CreateCus
     }
 
     // Check if trying to use system role name
-    if (this.SYSTEM_ROLE_NAMES.includes(name.toUpperCase())) {
+    if (this.SYSTEM_ROLE_NAMES.includes(name.trim().toUpperCase())) {
       throw new BadRequestException(
         `Cannot use system role names: ${this.SYSTEM_ROLE_NAMES.join(', ')}`
       )
