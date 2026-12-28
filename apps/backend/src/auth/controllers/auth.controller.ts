@@ -115,6 +115,14 @@ export class AuthController {
     const tenantId = user.tenantId || ''
     const role = user.role || 'VIEWER'
 
+    // Sessione singola (regola trasversale): un nuovo accesso invalida il
+    // precedente. Si revocano i refresh token gia' emessi e si sposta in
+    // avanti l'epoca di sessione, che rende non validi anche gli access
+    // token ancora vivi della sessione precedente. PRIMA di emettere i token nuovi: emessi prima
+    // dell'epoca nascerebbero gia' superati.
+    await this.redisService.revokeAllRefreshTokens(spidUser.id)
+    await this.redisService.impostaEpocaSessione(spidUser.id)
+
     // Generate JWT token pair
     const tokens = this.jwtTokensService.generateTokenPair({
       id: spidUser.id,
@@ -140,13 +148,6 @@ export class AuthController {
         'campo'
       )
     }
-
-    // Sessione singola (regola trasversale): un nuovo accesso invalida il
-    // precedente. Si revocano i refresh token gia' emessi e si sposta in
-    // avanti l'epoca di sessione, che rende non validi anche gli access
-    // token ancora vivi della sessione precedente.
-    await this.redisService.revokeAllRefreshTokens(spidUser.id)
-    await this.redisService.impostaEpocaSessione(spidUser.id)
 
     // Store refresh token in Redis (TTL = durata del refresh token: 7 giorni, 30 per campo/AUTISTA)
     await this.redisService.storeRefreshToken(

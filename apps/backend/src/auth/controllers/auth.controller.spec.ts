@@ -383,6 +383,15 @@ describe('AuthController', () => {
           expect(redisService.impostaEpocaSessione).toHaveBeenCalledWith('user-123')
         })
 
+        it("i token si emettono DOPO aver alzato l'epoca: il nuovo accesso non nasce superato", async () => {
+          preparaUtente('ADMIN')
+          await chiama(rs('/fir'))
+          const epoca = redisService.impostaEpocaSessione.mock.invocationCallOrder[0]
+          expect(jwtTokensService.generateTokenPair.mock.invocationCallOrder[0]).toBeGreaterThan(
+            epoca
+          )
+        })
+
         it('il canale campo non porta mai un returnUrl', async () => {
           preparaUtente('AUTISTA')
           const url = await chiama('campo')

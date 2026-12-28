@@ -44,6 +44,14 @@ export class JwtTokensService {
   ) {}
 
   /**
+   * `iat` con i decimali (RFC 7519 li ammette): si confronta con l'epoca di sessione, e due token
+   * dello stesso secondo devono restare distinguibili.
+   */
+  private emessoIl(): { iat: number } {
+    return { iat: Date.now() / 1000 }
+  }
+
+  /**
    * Generate access token (short-lived, 15min)
    */
   generateAccessToken(user: UserTokenPayload, impersonatorId?: string): string {
@@ -55,6 +63,7 @@ export class JwtTokensService {
       role: user.role,
       type: 'access',
       ...(impersonatorId ? { impersonatorId } : {}),
+      ...this.emessoIl(),
     }
 
     return this.jwtService.sign(payload, {
@@ -80,6 +89,7 @@ export class JwtTokensService {
       ...(tenantId ? { tenantId } : {}),
       type: 'refresh',
       ...(canale ? { canale } : {}),
+      ...this.emessoIl(),
     }
 
     return this.jwtService.sign(payload, {
