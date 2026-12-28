@@ -32,6 +32,7 @@ import { AlibiGiaUsatoError, RegolaPesataError, StatoAccessoNonValidoError } fro
 import { StrumentiPesaService } from './strumenti-pesa.service'
 
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
+import { annoSolareItaliano } from '../../core/time/anno-italiano'
 type Azienda = Awaited<ReturnType<typeof creaAzienda>>
 
 let n = 0
@@ -118,7 +119,7 @@ describe('Accessi di pesa — Postgres reale, ruolo wasteflow_app', () => {
     const a = await azienda()
 
     const aperto = await apri(a, dati())
-    expect(aperto).toMatchObject({ stato: 'APERTO', numero: `1/${new Date().getUTCFullYear()}` })
+    expect(aperto).toMatchObject({ stato: 'APERTO', numero: `1/${annoSolareItaliano(new Date())}` })
     const chiuso = await secondaPesata(a, aperto.id)
 
     expect(chiuso.stato).toBe('CHIUSO')
