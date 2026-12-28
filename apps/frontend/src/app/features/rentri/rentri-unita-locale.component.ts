@@ -163,7 +163,7 @@ const FORM_MUD_VUOTO = (): FormMud => ({
                 <!-- Il selettore "rendi principale" compare SOLO da due sedi in su:
                      con una sola sede non c'è nulla da scegliere. -->
                 <p-button
-                  *ngIf="sedi().length > 1 && !sede.principale"
+                  *ngIf="sedi().length > 1 && !sede.principale && sede.attiva"
                   label="Rendi principale"
                   icon="pi pi-star"
                   [text]="true"

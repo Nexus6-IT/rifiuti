@@ -166,6 +166,18 @@ export class RentriUnitaLocaleService {
       }
     }
 
+    // Come `remove`: la principale cede il posto prima di uscire dalle scelte, se c'e' a chi cederlo.
+    if (input.attiva === false && existing.principale) {
+      const altreAttive = await this.prisma.db.rentriUnitaLocale.count({
+        where: { tenantId, attiva: true, id: { not: id } },
+      })
+      if (altreAttive > 0) {
+        throw new BadRequestException(
+          'Scegli prima un’altra sede principale: la principale non si segna cessata finché ci sono altre sedi attive.'
+        )
+      }
+    }
+
     const indirizzo = this.testoOpzionale(input.indirizzo)
     const civico = this.testoOpzionale(input.civico)
     const cap = this.testoOpzionale(input.cap)
@@ -242,6 +254,11 @@ export class RentriUnitaLocaleService {
     }
     if (existing.principale) {
       return existing
+    }
+    if (!existing.attiva) {
+      throw new BadRequestException(
+        'La sede è cessata e non può diventare principale: riattivala prima.'
+      )
     }
 
     const [, row] = await this.prisma.db.$transaction([

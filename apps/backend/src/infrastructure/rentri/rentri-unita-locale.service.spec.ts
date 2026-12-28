@@ -372,6 +372,42 @@ describe('RentriUnitaLocaleService', () => {
     })
   })
 
+  describe('sede principale e cessazione', () => {
+    it('la principale non si segna cessata finché c’è un’altra sede attiva', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(makeRow())
+      db.rentriUnitaLocale.count.mockResolvedValue(1)
+
+      await expect(service.update('tenant-1', 'ul-1', { attiva: false })).rejects.toThrow(
+        'Scegli prima un’altra sede principale'
+      )
+      expect(db.rentriUnitaLocale.count).toHaveBeenCalledWith({
+        where: { tenantId: 'tenant-1', attiva: true, id: { not: 'ul-1' } },
+      })
+      expect(db.rentriUnitaLocale.update).not.toHaveBeenCalled()
+    })
+
+    it('l’unica sede attiva si può segnare cessata', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(makeRow())
+      db.rentriUnitaLocale.count.mockResolvedValue(0)
+      db.rentriUnitaLocale.update.mockResolvedValue(makeRow({ attiva: false }))
+
+      await expect(service.update('tenant-1', 'ul-1', { attiva: false })).resolves.toEqual(
+        expect.objectContaining({ attiva: false })
+      )
+    })
+
+    it('una sede cessata non diventa principale', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(
+        makeRow({ id: 'ul-2', principale: false, attiva: false })
+      )
+
+      await expect(service.setPrincipale('tenant-1', 'ul-2')).rejects.toBeInstanceOf(
+        BadRequestException
+      )
+      expect(db.rentriUnitaLocale.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
   describe('upsertFromRentri (R4 Task 3 — popolamento automatico da anagrafiche)', () => {
     const NUM_ISCR_SITO_REALE = 'MI00001234-001' // formato ANAGRAFICHE reale, NON conforme a NUM_ISCR_SITO_PATTERN
 
