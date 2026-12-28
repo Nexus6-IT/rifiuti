@@ -58,7 +58,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
   async function carica(
     tenantId: string,
     d: DatiFatturaRicevutaFake,
-    opzioni: { allegato?: string; provider?: boolean } = {}
+    opzioni: { allegato?: string; provider?: boolean; nomeFile?: string } = {}
   ) {
     let xml = xmlFatturaRicevutaFake(d).toString('utf8')
     if (opzioni.allegato) {
@@ -72,7 +72,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     const contenuto = Buffer.from(xml, 'utf8')
     const esito = await archivio.archivia(
       tenantId,
-      { nomeFile: `${randomUUID()}.xml`, contenuto },
+      { nomeFile: opzioni.nomeFile ?? `${randomUUID()}.xml`, contenuto },
       opzioni.provider
         ? { tipo: 'PROVIDER', provider: 'fake', idProvider: randomUUID() }
         : { tipo: 'CARICAMENTO', utenteId }
@@ -241,6 +241,55 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
       ],
     })
     expect((await lettura.scartate(a, { pagina: 2, perPagina: 1 })).elementi[0].id).toBe(vecchio.id)
+  })
+
+  it('scartate: sparisce l’arrivo poi caricato a mano, riconosciuto dal nome SDI del file', async () => {
+    const azienda1 = await azienda()
+    const azienda2 = await azienda()
+    const scartato = (nomeFile: string) =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId: azienda1.id,
+          provider: 'fake',
+          idEventoProvider: randomUUID(),
+          corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: randomUUID(), nomeFile },
+          esitoElaborazione: 'SCARTATA:PROVIDER_NON_DISPONIBILE',
+        },
+      })
+    const archivia = (chi: typeof azienda1, numero: string, nomeFile: string, provider = false) =>
+      carica(
+        chi.id,
+        {
+          cessionario: chi.partitaIva,
+          cedente: '01234567890',
+          tipo: 'TD01',
+          numero,
+          data: '2026-01-10',
+        },
+        { nomeFile, provider }
+      )
+    // Risolti: stesso nome, anche se a mano si e' caricato il contenuto senza firma.
+    await scartato('IT01234567890_00001.xml')
+    await scartato('IT01234567890_00002.xml.p7m')
+    await archivia(azienda1, '1', 'IT01234567890_00001.xml')
+    await archivia(azienda1, '2', 'IT01234567890_00002.xml')
+    // Da risolvere: mai caricato, nome generico, maiuscole diverse, altra azienda, arrivo dal provider.
+    const restano = [
+      await scartato('IT01234567890_00003.xml'),
+      await scartato('fattura.xml'),
+      await scartato('IT01234567890_0000a.xml'),
+      await scartato('IT01234567890_00004.xml'),
+      await scartato('IT01234567890_00005.xml'),
+    ]
+    await archivia(azienda1, '3', 'fattura.xml')
+    await archivia(azienda1, '4', 'IT01234567890_0000A.xml')
+    await archivia(azienda2, '5', 'IT01234567890_00004.xml')
+    await archivia(azienda1, '6', 'IT01234567890_00005.xml', true)
+
+    const r = await lettura.scartate(azienda1.id, pagina)
+
+    expect(r.elementi.map(e => e.id).sort()).toEqual(restano.map(e => e.id).sort())
+    expect(r.totale).toBe(5)
   })
 
   it('scartate: sparisce l’arrivo la cui fattura è poi entrata con un altro evento', async () => {

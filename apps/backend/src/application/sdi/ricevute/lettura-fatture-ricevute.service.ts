@@ -85,6 +85,10 @@ interface RigaDettaglio extends RigaFattura {
 }
 
 const PREFISSO_SCARTATA = 'SCARTATA:'
+/** Nome assegnato al file per lo SDI: paese, id di chi trasmette, progressivo. Unico per file. */
+const NOME_FILE_SDI = '^[A-Z]{2}[A-Za-z0-9]{2,28}_[A-Za-z0-9]{1,5}[.][xX][mM][lL]([.][pP]7[mM])?$'
+/** Dal nome SDI, la parte che non cambia se il file e' firmato o no. */
+const ESTENSIONE_FATTURA = '[.][xX][mM][lL]([.][pP]7[mM])?$'
 
 const COLONNE = Prisma.sql`
   f.id::text AS id, f.cedente_denominazione AS cedente, f.cedente_id, f.tipo_documento, f.numero,
@@ -206,6 +210,7 @@ export class LetturaFattureRicevuteService {
     return nelContestoTenant(tenantId, async () => {
       // Se la fattura e' poi entrata con un altro evento, l'arrivo scartato non va piu' segnalato. Lo
       // stesso id in un altro ambiente e' un'altra fattura (gli eventi vecchi non lo riportano).
+      // Un caricamento a mano si riconosce dal nome SDI del file; un nome qualsiasi non prova nulla.
       const dove = Prisma.sql`e.tenant_id = ${tenantId}::uuid
         AND e.esito_elaborazione LIKE ${`${PREFISSO_SCARTATA}%`}
         AND NOT EXISTS (
@@ -215,7 +220,13 @@ export class LetturaFattureRicevuteService {
             AND b.esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
             AND left(b.corpo->>'idFatturaProvider', 200) = left(e.corpo->>'idFatturaProvider', 200)
             AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider'
-            AND coalesce(b.corpo->>'ambiente' = e.corpo->>'ambiente', true))`
+            AND coalesce(b.corpo->>'ambiente' = e.corpo->>'ambiente', true))
+        AND NOT EXISTS (
+          SELECT 1 FROM "file_fatture_ricevute" c
+          WHERE c.tenant_id = e.tenant_id AND c.origine = 'CARICAMENTO'
+            AND e.corpo->>'nomeFile' ~ ${NOME_FILE_SDI} AND c.nome_file ~ ${NOME_FILE_SDI}
+            AND regexp_replace(c.nome_file, ${ESTENSIONE_FATTURA}, '')
+              = regexp_replace(e.corpo->>'nomeFile', ${ESTENSIONE_FATTURA}, ''))`
       const righe = await this.prisma.$queryRaw<
         {
           id: string
