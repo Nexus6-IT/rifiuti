@@ -4,8 +4,7 @@ export const GUIDA_NOTIFICHE: GuidaPagina = {
   rotta: '/notifications',
   titolo: 'Notifiche',
   vociDiMenu: [],
-  comeSiArriva:
-    "Nessun pulsante dell'app porta qui: scrivi /notifications nella barra degli indirizzi del browser.",
+  comeSiArriva: 'Premi la campanella **Notifiche** e poi **Tutte le notifiche**.',
   aCosaServe: 'Qui leggi le tue notifiche e le segni come lette.',
   cosaVedi: [
     {

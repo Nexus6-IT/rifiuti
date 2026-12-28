@@ -1,6 +1,7 @@
 import { fakeAsync, tick, TestBed, discardPeriodicTasks } from '@angular/core/testing'
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
-import { Router } from '@angular/router'
+import { provideRouter, Router } from '@angular/router'
+import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { NotificationBellComponent } from './notification-bell.component'
 
 describe('NotificationBellComponent: polling', () => {
@@ -51,6 +52,7 @@ describe('NotificationBellComponent: collegamento della notifica', () => {
   const monta = async (n: ReturnType<typeof notifica>) => {
     TestBed.configureTestingModule({
       imports: [NotificationBellComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), provideNoopAnimations()],
     })
     http = TestBed.inject(HttpTestingController)
     router = TestBed.inject(Router)
@@ -75,6 +77,16 @@ describe('NotificationBellComponent: collegamento della notifica', () => {
         .forEach(r => r.flush([]))
     }
   }
+
+  it('dal pannello si arriva alla pagina di tutte le notifiche', async () => {
+    const { f } = await monta(notifica())
+    ;(f.nativeElement as HTMLElement).querySelector('button')!.click()
+    f.detectChanges()
+    const link = document.querySelector('[data-testid="notifiche-tutte"]')
+    expect(link?.getAttribute('href')).toBe('/notifications')
+    await chiudiRichieste()
+    f.destroy()
+  })
 
   it('il clic su una notifica con percorso interno la segna letta e naviga', async () => {
     const { cmp } = await monta(notifica('/conservazione/pacchetti/p1'))

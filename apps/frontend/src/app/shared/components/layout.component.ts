@@ -96,6 +96,7 @@ export function ordinaAziendePerGruppo(
 
   return risultato
 }
+import { puoCreareFir } from '../../features/fir/fir-permissions'
 
 @Component({
   selector: 'app-layout',
@@ -1408,6 +1409,8 @@ export class LayoutComponent implements OnInit {
     /** Una chiave, oppure un elenco: la voce compare se è attivo almeno uno dei moduli. */
     feature: string | string[]
     adminOnly?: boolean
+    /** Voce visibile a SUPER_ADMIN, ADMIN e OPERATOR (non al VIEWER). */
+    operativoOnly?: boolean
     /** Voce visibile al solo SUPER_ADMIN (piu' restrittiva di `adminOnly`). */
     superAdminOnly?: boolean
   }[] = [
@@ -1452,6 +1455,14 @@ export class LayoutComponent implements OnInit {
       route: '/rentri/continuita',
       icon: 'pi pi-exclamation-circle',
       feature: 'rentri',
+    },
+    {
+      // Salute del collegamento da dati locali: backend SUPER_ADMIN/ADMIN/OPERATOR.
+      label: 'Diagnostica RENTRI',
+      route: '/rentri/diagnostica',
+      icon: 'pi pi-heart',
+      feature: 'rentri',
+      operativoOnly: true,
     },
     {
       // Trasmissione dei dati dei FIR pericolosi (FIR in viaggio, P12): backend @RichiedeModulo('rentri'), lettura
@@ -1517,6 +1528,7 @@ export class LayoutComponent implements OnInit {
       item =>
         [item.feature].flat().some(f => this.ff.has(f)) &&
         (!item.adminOnly || this.canSeeAdminSection()) &&
+        (!item.operativoOnly || puoCreareFir(this.authService.currentUser()?.role)) &&
         (!item.superAdminOnly || this.isSuperAdmin())
     )
   )

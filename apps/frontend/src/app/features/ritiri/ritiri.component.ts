@@ -93,6 +93,10 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
       <header class="intestazione">
         <h1>Ritiri</h1>
         <div class="comandi">
+          <a class="p-button p-button-outlined" routerLink="/ritiri/giorno" data-testid="ri-giorno">
+            <span class="p-button-icon p-button-icon-left pi pi-calendar" aria-hidden="true"></span>
+            <span class="p-button-label">Ritiri del giorno</span>
+          </a>
           <p-button
             data-guida="ritiri.distinta"
             label="Distinta"

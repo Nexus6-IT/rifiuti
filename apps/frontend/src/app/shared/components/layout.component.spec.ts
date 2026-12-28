@@ -515,6 +515,19 @@ describe('LayoutComponent: banner dello stato dell’ente RENTRI e voce di menu'
     expect(crea(null, true).mostraBannerRentri()).toBeFalse()
   })
 
+  it('la voce «Diagnostica RENTRI» c è per i ruoli operativi, non per il VIEWER', () => {
+    const haVoce = (ruolo: string) => {
+      TestBed.resetTestingModule()
+      return crea(ruolo, true)
+        .visibleImpostazioni()
+        .some(v => v.route === '/rentri/diagnostica')
+    }
+    expect(haVoce('SUPER_ADMIN')).toBeTrue()
+    expect(haVoce('ADMIN')).toBeTrue()
+    expect(haVoce('OPERATOR')).toBeTrue()
+    expect(haVoce('VIEWER')).toBeFalse()
+  })
+
   it('la voce «Continuità RENTRI» porta a /rentri/continuita ed è gated dal modulo rentri, per tutti i ruoli', () => {
     const voce = crea('VIEWER', true).navImpostazioni.find(v => v.route === '/rentri/continuita')
     expect(voce).toEqual(
