@@ -62,7 +62,10 @@ import {
 } from './dto/copie-cartacee-rentri.dto'
 import { AnnullaCopiaDifferitaUseCase } from '../../application/rentri/continuita/copie-differite/annulla-copia-differita.use-case'
 import { CaricaCopiaDifferitaUseCase } from '../../application/rentri/continuita/copie-differite/carica-copia-differita.use-case'
-import type { CopiaDifferitaMeta } from '../../application/rentri/continuita/copie-differite/copia-differita'
+import {
+  STATI_COPIA_DIFFERITA,
+  type CopiaDifferitaMeta,
+} from '../../application/rentri/continuita/copie-differite/copia-differita'
 import { CopieDifferiteRepository } from '../../application/rentri/continuita/copie-differite/copie-differite.repository'
 import { SalvaCopiaDifferitaUseCase } from '../../application/rentri/continuita/copie-differite/salva-copia-differita.use-case'
 import { BloccatoInContinuita } from '../../application/rentri/continuita/bloccato-in-continuita.decorator'
@@ -235,7 +238,7 @@ export class RentriCopieCartaceeController {
     @TenantId() tenantId: string,
     @Query('stato') stato?: string
   ): Promise<CopiaDifferitaVista[]> {
-    const ammessi = ['DA_CARICARE', 'CARICATA', 'IN_ERRORE', 'ANNULLATA']
+    const ammessi = STATI_COPIA_DIFFERITA as readonly string[]
     if (stato && !ammessi.includes(stato)) throw new BadRequestException('Stato non valido.')
     const righe = await this.copieDifferite.elenca(tenantId, {
       stati: stato ? [stato as CopiaDifferitaMeta['stato']] : undefined,

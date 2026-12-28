@@ -1472,6 +1472,57 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       })
     })
 
+    const abbandona = (id: string) => owner.$executeRaw`
+      UPDATE rentri_copie_cartacee_differite
+         SET stato = 'IN_CORSO', aggiornata_il = now() - interval '16 minutes' WHERE id = ${id}::uuid`
+
+    it('IN_CORSO abbandonato con un altra copia registrata: si vede in errore e si puo eliminare', async () => {
+      const { az, fir, scansione } = await scenario('Bloccata SRL')
+      const id = (scansione as { id: string }).id
+      await copiaCerta(az, fir, 'e'.repeat(64))
+      const annulla = new AnnullaCopiaDifferitaUseCase(repo, logger as never)
+      // Caricamento davvero in atto: non si elimina, e il messaggio lo dice.
+      await repo.reclama(az.tenantId, id)
+      await expect(annulla.execute(az.tenantId, id)).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_DIFFERITA_IN_CORSO' },
+      })
+      await abbandona(id)
+      expect((await repo.leggi(az.tenantId, id))?.stato).toBe('IN_ERRORE')
+      const esegui = jest.fn()
+      const carica = new CaricaCopiaDifferitaUseCase(
+        repo,
+        { get: () => ({ execute: esegui }) } as never,
+        logger as never
+      )
+      await expect(carica.execute(az.tenantId, id)).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA' },
+      })
+      expect(esegui).not.toHaveBeenCalled()
+      await annulla.execute(az.tenantId, id)
+      expect(await lettura(id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
+    })
+
+    it('IN_CORSO abbandonato: il job (flag acceso) lo riprende; un FIR annullato lo scarta', async () => {
+      process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+      const { az, fir, scansione, voceId } = await scenario('Ripresa SRL')
+      const id = (scansione as { id: string }).id
+      await abbandona(id)
+      const esegui = jest.fn().mockImplementation(async () => ({
+        copia: await copiaCerta(az, fir, SHA_PDF),
+        giaPresente: false,
+      }))
+      await giro(costruisci(esegui).uc, az)
+      expect(esegui).toHaveBeenCalledTimes(1)
+      expect((await statoVoce(voceId)).stato).toBe('FATTA')
+      expect((await lettura(id)).stato).toBe('CARICATA')
+
+      const b = await scenario('RipresaAnnullato SRL')
+      const idB = (b.scansione as { id: string }).id
+      await abbandona(idB)
+      expect(await repo.annullaPerFir(b.az.tenantId, b.fir)).toBe(1)
+      expect((await lettura(idB)).stato).toBe('ANNULLATA')
+    })
+
     it('elenco: la voce espone la scansione salvata (mai il file) e AUTOMATICA solo con flag acceso e scansione in attesa', async () => {
       const { az, scansione } = await scenario('Elenco SRL')
       const leggi = new LeggiElencoRiallineamentoUseCase(new RiallineamentiRepository(app), repo)
