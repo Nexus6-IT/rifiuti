@@ -36,10 +36,13 @@ import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
 import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
+import { eRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Risposte al POST con cui l'ente dice di non averlo acquisito (423/429: non elaborato). */
-const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([400, 403, 404, 423, 429])
+const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
+  400, 401, 403, 404, 413, 415, 422, 423, 429,
+])
 
 /** Tolleranza fra l'orologio dell'ente e il nostro. */
 const TOLLERANZA_OROLOGI_MS = 60_000
@@ -127,6 +130,15 @@ function attribuisci(
     else altrui.push({ identificativo, tentativo })
   }
   return { nostra, altrui }
+}
+
+/** Guasto dell'ente o della rete dopo una richiesta partita (non un nostro errore ne' un rifiuto). */
+function enteNonRisponde(errore: unknown): boolean {
+  if (eRichiestaNonPartita(errore)) return false
+  if (errore instanceof PollingNonConclusoError) return true
+  const e = errore as { status?: unknown; code?: unknown } | null
+  if (typeof e?.status === 'number') return e.status >= 500 || e.status === 423 || e.status === 429
+  return typeof e?.code === 'string' && !(errore instanceof DomainException)
 }
 
 function informazioni(s: SoggettoCopiaCartaceaInput): CopiaCartaceaSoggettoInfoCorpo {
@@ -246,9 +258,7 @@ export class CaricaCopiaCartaceaUseCase {
         giaRegistrati,
         tenantId
       )
-      // Senza l'elenco non si sa se l'invio precedente e' arrivato: non si ritenta alla cieca.
-      if (!trovate && sospesi.length > 0) throw this.elaborazioneNonConclusa()
-      const { nostra, altrui } = attribuisci(trovate ?? [], sospesi, comando, sha256)
+      const { nostra, altrui } = attribuisci(trovate, sospesi, comando, sha256)
       // La copia di un ALTRO file si registra sulla riga di quel file: non e' questa scansione.
       for (const { identificativo, tentativo } of altrui) {
         await this.copieCartacee.registra(tenantId, {
@@ -345,9 +355,10 @@ export class CaricaCopiaCartaceaUseCase {
       const status = (errore as { status?: unknown } | null)?.status
       const rifiutato =
         !accettato &&
-        (errore instanceof DomainException ||
+        (eRichiestaNonPartita(errore) ||
+          errore instanceof DomainException ||
           (typeof status === 'number' && STATUS_RIFIUTO_CERTO.has(status)))
-      // Solo un rifiuto certo libera la prenotazione. In ogni altro caso (5xx, timeout, rete, polling non concluso o
+      // Solo un rifiuto certo, o un POST mai partito, libera la prenotazione. In ogni altro caso (5xx, timeout, rete, polling non concluso o
       // negato dopo un POST accettato) l'ente puo' avere la copia: la riga provvisoria resta.
       if (rifiutato) await this.libera(tenantId, prenotazione)
       if (errore instanceof DomainException) throw errore
@@ -481,13 +492,16 @@ export class CaricaCopiaCartaceaUseCase {
     )
   }
 
-  /** Le copie presso l'ente per il numero FIR che non abbiamo registrate; `null` se l'elenco non e' leggibile. */
+  /**
+   * Le copie presso l'ente per il numero FIR che non abbiamo registrate. Elenco non leggibile: risale la causa vera
+   * (certificato mancante, non consentito) o, se l'ente non risponde, il 409 che lo dice. Senza elenco non si invia.
+   */
   private async cercaGiaCaricate(
     numIscrSito: string,
     numeroFir: string,
     giaRegistrati: ReadonlySet<string>,
     tenantId: string
-  ): Promise<CopiaPressoEnte[] | null> {
+  ): Promise<CopiaPressoEnte[]> {
     try {
       const elenco = await this.copieClient.elencaCopieCartaceeCaricate(
         numIscrSito,
@@ -507,7 +521,11 @@ export class CaricaCopiaCartaceaUseCase {
         tenantId,
         errore: errore instanceof Error ? errore.message : String(errore),
       })
-      return null
+      if (!enteNonRisponde(errore)) throw sanificaErroreEnte(errore)
+      throw DomainException.businessRuleViolation(
+        'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',
+        "L'ente non mostra in questo momento le copie già caricate per questo FIR: senza saperlo la copia non si invia, per non caricarla due volte. Riprova fra qualche minuto."
+      )
     }
   }
 
@@ -519,8 +537,11 @@ export class CaricaCopiaCartaceaUseCase {
     avviatoIl: Date,
     tenantId: string
   ): Promise<string | null> {
-    const voci = await this.cercaGiaCaricate(numIscrSito, numeroFir, giaRegistrati, tenantId)
-    return voci?.find(v => nonPrecede(v, avviatoIl))?.identificativo ?? null
+    // Il POST e' gia' andato a buon fine: un guasto della lettura non lo cambia, manca solo l'identificativo.
+    const voci = await this.cercaGiaCaricate(numIscrSito, numeroFir, giaRegistrati, tenantId).catch(
+      () => []
+    )
+    return voci.find(v => nonPrecede(v, avviatoIl))?.identificativo ?? null
   }
 
   private messaggi(validazione: unknown[] | undefined): string {

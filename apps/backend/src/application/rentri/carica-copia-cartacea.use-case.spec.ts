@@ -3,7 +3,10 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
 import { CopieCartaceeRentriInMemoria } from './copie-cartacee-rentri.in-memoria'
+import { eInvioInSospeso } from './copie-cartacee-rentri.port'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
+import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
+import { TenantSenzaCertificatoRentriError } from '../../infrastructure/rentri/rentri-credential.resolver'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Unitario di `CaricaCopiaCartaceaUseCase` (FIR in viaggio P11): ente e archivi simulati, nessuna rete. */
@@ -393,6 +396,52 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         expect(cartacee.righe).toHaveLength(1)
       }
     )
+
+    describe('errore nostro prima del POST', () => {
+      const senzaCertificato = () =>
+        segnaRichiestaNonPartita(new (TenantSenzaCertificatoRentriError as any)())
+      const inSospeso = (c: CopieCartaceeRentriInMemoria) => c.righe.filter(eInvioInSospeso)
+
+      it('il POST non parte: la prenotazione si libera e il secondo tentativo da lo stesso errore', async () => {
+        const { uc, client, cartacee } = costruisci(fir(), { avvio: senzaCertificato() })
+        for (let i = 0; i < 2; i++) {
+          await expect(uc.execute(comando())).rejects.toBeInstanceOf(
+            TenantSenzaCertificatoRentriError
+          )
+          expect(inSospeso(cartacee)).toHaveLength(0)
+        }
+        client.caricaCopiaCartacea.mockClear()
+        client.caricaCopiaCartacea.mockResolvedValue({ transazioneId: 'tx-1' })
+        expect(await uc.execute(comando())).toMatchObject({ giaPresente: false })
+        expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+      })
+
+      it('senza certificato non si legge neanche l elenco: errore vero, nessuna prenotazione', async () => {
+        const { uc, client, cartacee } = costruisci(fir())
+        client.elencaCopieCartaceeCaricate.mockRejectedValueOnce(senzaCertificato())
+        await expect(uc.execute(comando())).rejects.toBeInstanceOf(
+          TenantSenzaCertificatoRentriError
+        )
+        expect(cartacee.righe).toHaveLength(0)
+        expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+      })
+
+      it('un errore senza status NON segnalato resta incerto', async () => {
+        const { uc, cartacee } = costruisci(fir(), { avvio: new Error('chi lo sa') })
+        await expect(uc.execute(comando())).rejects.toThrow('chi lo sa')
+        expect(inSospeso(cartacee)).toHaveLength(1)
+      })
+    })
+
+    it.each([401, 413, 415, 422])('%s sul POST: rifiuto certo, si libera', async status => {
+      const { uc, client, cartacee } = costruisci(fir(), {
+        avvio: Object.assign(new Error('no'), { status }),
+      })
+      await expect(uc.execute(comando())).rejects.toMatchObject({ status })
+      expect(cartacee.righe.filter(eInvioInSospeso)).toHaveLength(0)
+      await expect(uc.execute(comando())).rejects.toMatchObject({ status })
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(2)
+    })
 
     it('lo stesso file per due FIR: ognuno ha la sua prenotazione', async () => {
       const { uc, client, cartacee } = costruisci(null, {

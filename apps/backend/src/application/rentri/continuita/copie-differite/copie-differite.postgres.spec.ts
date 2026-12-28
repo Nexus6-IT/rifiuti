@@ -1209,7 +1209,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         s.ente.elencoNonDisponibile = true
         await s.passano(11)
         expect(regola(await s.differita().catch(x => x))).toBe(
-          'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA'
+          'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE'
         )
         expect(s.ente.post).toBe(1)
       })

@@ -1,5 +1,5 @@
 import { throwError, of } from 'rxjs'
-import { EsitoIncertoEnteError } from './esito-incerto.error'
+import { EsitoIncertoEnteError, eRichiestaNonPartita } from './esito-incerto.error'
 import { RentriCopieClient } from './rentri-copie.client'
 
 /** Il caricamento della copia digitale non e' idempotente: un 5xx non si ripete, l'esito resta incerto. */
@@ -63,5 +63,72 @@ describe('RentriCopieClient.caricaCopiaDigitale: esito incerto', () => {
     const r = await client(post).caricaCopiaDigitale('BCDFG000001BC', SITO, 'AAAA', undefined, 't1')
     expect(r.transazioneId).toBe('tx-1')
     expect(post).toHaveBeenCalledTimes(2)
+  })
+})
+
+/** La copia cartacea: chi chiama deve sapere se il POST e' partito, senza dedurlo dalla forma dell'errore. */
+describe('RentriCopieClient.caricaCopiaCartacea: richiesta non partita', () => {
+  const guasto = new Error('certificato mancante')
+
+  function client(o: {
+    post?: jest.Mock
+    auth?: jest.Mock
+    firma?: jest.Mock
+    limite?: jest.Mock
+  }) {
+    const logger: any = { setContext: jest.fn(), warn: jest.fn(), error: jest.fn() }
+    const metrics: any = {
+      rentriApiErrors: { inc: jest.fn() },
+      rentriTenantLocked: { set: jest.fn() },
+      rentriRateLimiterWaitSeconds: { observe: jest.fn() },
+    }
+    const post = o.post ?? jest.fn(() => of({ data: { transazione_id: 'tx' }, headers: {} }))
+    const c = new RentriCopieClient(
+      { post, get: post } as any,
+      logger,
+      metrics,
+      { baseUrl: 'https://x.test' } as any,
+      { creaAuthorizationHeader: o.auth ?? jest.fn().mockResolvedValue('Bearer x') } as any,
+      { buildIntegrityHeaders: o.firma ?? jest.fn().mockResolvedValue({}) } as any,
+      (o.limite ? { acquisisci: o.limite } : undefined) as any
+    )
+    return { c, post }
+  }
+  const carica = (c: RentriCopieClient) =>
+    c.caricaCopiaCartacea('SITO', {} as any, undefined, 't1').catch(x => x)
+
+  it.each(['auth', 'firma', 'limite'])(
+    'guasto locale (%s): segnalato, stesso errore',
+    async dove => {
+      const { c, post } = client({ [dove]: jest.fn().mockRejectedValue(guasto) })
+      const e = await carica(c)
+      expect(e).toBe(guasto)
+      expect(eRichiestaNonPartita(e)).toBe(true)
+      expect(post).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['timeout', { code: 'ECONNABORTED' }],
+    ['502', { response: { status: 502, headers: {} } }],
+    ['413', { response: { status: 413, headers: {} } }],
+  ])('%s: la richiesta e partita', async (_n, risposta) => {
+    const post = jest.fn(() => throwError(() => Object.assign(new Error('x'), risposta)))
+    expect(eRichiestaNonPartita(await carica(client({ post }).c))).toBe(false)
+  })
+
+  it('un 429 e poi un guasto locale: l ente non ha acquisito nulla, non partita', async () => {
+    const post = jest.fn(() =>
+      throwError(() => ({ response: { status: 429, headers: { 'retry-after': '0' } } }))
+    )
+    const auth = jest.fn().mockResolvedValueOnce('Bearer x').mockRejectedValue(guasto)
+    expect(eRichiestaNonPartita(await carica(client({ post, auth }).c))).toBe(true)
+  })
+
+  it('anche una lettura non partita e segnalata', async () => {
+    const { c } = client({ auth: jest.fn().mockRejectedValue(guasto) })
+    const e = await c.elencaCopieCartaceeCaricate('SITO', {}, 't1').catch(x => x)
+    expect(e).toBe(guasto)
+    expect(eRichiestaNonPartita(e)).toBe(true)
   })
 })

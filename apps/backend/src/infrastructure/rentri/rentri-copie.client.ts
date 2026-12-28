@@ -12,7 +12,7 @@ import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
 import { RentriApiError, gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
 import { PollingNonConclusoError } from './polling-non-concluso.error'
-import { EsitoIncertoEnteError } from './esito-incerto.error'
+import { EsitoIncertoEnteError, segnaRichiestaNonPartita } from './esito-incerto.error'
 
 /**
  * Client del gruppo `Copia FIR digitale`/`Copia FIR cartaceo` del servizio
@@ -572,20 +572,22 @@ export class RentriCopieClient {
     const url = `${this.config.baseUrl}${RentriCopieClient.FORMULARI_PATH}${contesto}`
 
     for (let tentativo = 1; tentativo <= RentriCopieClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
-      // Stesso tenant effettivo per Bearer e firma di integrità.
-      const tenantEffettivo = tenantId ?? this.tenantIdCorrente()
-      const authorization = await this.auth.creaAuthorizationHeader(tenantEffettivo)
-      const integrityHeaders = await this.signature.buildIntegrityHeaders(rawBody, tenantEffettivo)
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Authorization: authorization,
-        ...integrityHeaders,
-        ...(replyTo ? { 'X-ReplyTo': replyTo } : {}),
-      }
-
       // Vero solo dopo l'acquisizione del permesso del limitatore: un guasto precedente non e' un esito incerto.
       let partita = false
       try {
+        // Stesso tenant effettivo per Bearer e firma di integrità.
+        const tenantEffettivo = tenantId ?? this.tenantIdCorrente()
+        const authorization = await this.auth.creaAuthorizationHeader(tenantEffettivo)
+        const integrityHeaders = await this.signature.buildIntegrityHeaders(
+          rawBody,
+          tenantEffettivo
+        )
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: authorization,
+          ...integrityHeaders,
+          ...(replyTo ? { 'X-ReplyTo': replyTo } : {}),
+        }
         const response = await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () => {
           partita = true
           return firstValueFrom(
@@ -597,10 +599,13 @@ export class RentriCopieClient {
           | undefined
         return { transazioneId: response.data?.transazione_id, urlStato }
       } catch (error: any) {
+        // Certificato, firma o limitatore: in questo tentativo nulla e' arrivato all'ente, e i precedenti (429/423) non
+        // sono stati elaborati.
+        if (!partita) throw segnaRichiestaNonPartita(error)
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') {
           // POST non idempotente: timeout o connessione chiusa non dicono se l'ente ha acquisito la richiesta.
-          if (opzioni?.senzaRitentativiSu5xx && partita) {
+          if (opzioni?.senzaRitentativiSu5xx) {
             this.metrics.rentriApiErrors.inc({
               endpoint: RentriCopieClient.etichetta(contesto),
               error_type: 'NETWORK',
@@ -659,19 +664,21 @@ export class RentriCopieClient {
     const url = `${this.config.baseUrl}${path}`
 
     for (let tentativo = 1; tentativo <= RentriCopieClient.MAX_TENTATIVI_RESILIENZA; tentativo++) {
-      const headers = { ...(await this.buildAuthHeaders(tenantId)), ...extraHeaders }
-
+      let partita = false
       try {
-        return await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () =>
-          firstValueFrom(
+        const headers = { ...(await this.buildAuthHeaders(tenantId)), ...extraHeaders }
+        return await this.conRateLimiter(tenantId ?? this.tenantIdCorrente(), () => {
+          partita = true
+          return firstValueFrom(
             this.httpService.get(url, {
               headers,
               timeout: this.timeout,
               ...(maxContentLength ? { maxContentLength } : {}),
             })
           )
-        )
+        })
       } catch (error: any) {
+        if (!partita) throw segnaRichiestaNonPartita(error)
         const risposta = error?.response
         if (!risposta || typeof risposta.status !== 'number') throw error
 

@@ -10,6 +10,7 @@ export type EsitoCaricamentoScansione =
 const CODICI_RIPROVABILI: ReadonlySet<string> = new Set([
   'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
   'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
+  'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',
   // Un altro caricamento della stessa scansione e' in atto: si riprova al giro dopo.
   'COPIA_DIFFERITA_IN_CORSO',
 ])
