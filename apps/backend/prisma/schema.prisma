@@ -6521,7 +6521,7 @@ model ZonaGiroAutomezzo {
   @@map("zone_giro_automezzi")
 }
 
-/// Tabella globale (senza azienda): centro di ogni comune.
+/// Tabella globale (senza azienda): centro di ogni comune. CHECK `coordinate_comuni_limiti`: solo in migration.
 model CoordinateComune {
   codiceIstat String   @id(map: "coordinate_comuni_pkey") @map("codice_istat") @db.VarChar(6)
   latitudine  Decimal  @db.Decimal(9, 6)
@@ -6533,6 +6533,7 @@ model CoordinateComune {
 }
 
 /// Tabella globale (senza azienda): solo l'hash dell'indirizzo, mai il testo. Coordinate null = non trovato.
+/// CHECK `cache_geocodifica_coordinate_coerenti` (coppia completa, limiti geografici): solo in migration.
 model CacheGeocodifica {
   indirizzoHash String   @id(map: "cache_geocodifica_pkey") @map("indirizzo_hash") @db.VarChar(32)
   latitudine    Decimal? @db.Decimal(9, 6)

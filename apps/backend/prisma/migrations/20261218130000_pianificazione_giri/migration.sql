@@ -25,6 +25,8 @@
 --   DROP TYPE origine_coordinate;
 --   DROP TYPE origine_pianificazione;
 --   DELETE FROM _prisma_migrations WHERE migration_name = '20261218130000_pianificazione_giri';
+-- Ripristino da migration fallita (P3009): transazionale; se `to_regclass('public.zone_giro')` e' NULL:
+-- `npx prisma migrate resolve --rolled-back 20261218130000_pianificazione_giri`, poi si rilancia.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -116,7 +118,9 @@ CREATE TABLE "coordinate_comuni" (
     "fonte" VARCHAR(30) NOT NULL,
     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "coordinate_comuni_pkey" PRIMARY KEY ("codice_istat")
+    CONSTRAINT "coordinate_comuni_pkey" PRIMARY KEY ("codice_istat"),
+    CONSTRAINT "coordinate_comuni_limiti" CHECK (
+      "latitudine" BETWEEN -90 AND 90 AND "longitudine" BETWEEN -180 AND 180)
 );
 
 -- Coordinate NULL = indirizzo cercato e non trovato.
@@ -126,7 +130,11 @@ CREATE TABLE "cache_geocodifica" (
     "longitudine" DECIMAL(9,6),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "cache_geocodifica_pkey" PRIMARY KEY ("indirizzo_hash")
+    CONSTRAINT "cache_geocodifica_pkey" PRIMARY KEY ("indirizzo_hash"),
+    CONSTRAINT "cache_geocodifica_coordinate_coerenti" CHECK (
+      ("latitudine" IS NULL) = ("longitudine" IS NULL)
+      AND ("latitudine" IS NULL OR "latitudine" BETWEEN -90 AND 90)
+      AND ("longitudine" IS NULL OR "longitudine" BETWEEN -180 AND 180))
 );
 
 -- Indici e unici (prima delle chiavi esterne composite, che li usano) -------------------

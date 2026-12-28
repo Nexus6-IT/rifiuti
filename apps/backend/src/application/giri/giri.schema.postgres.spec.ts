@@ -235,17 +235,24 @@ describe('Pianificazione dei giri: schema (Postgres reale, ruolo wasteflow_app)'
   })
 
   describe('cancellazione dell’azienda', () => {
-    it('riesce anche con un mezzo assegnato a una zona', async () => {
+    it('riesce anche con un mezzo assegnato a una zona e un deposito impostato', async () => {
       const a = await azienda()
       const z = await zona(a)
       await comuneInZona(a, z.id, '058091')
       await mezzoInZona(a, z.id, (await mezzo(a)).id)
+      const t = await creaDittaConRuolo(owner, a, 'TRASPORTATORE')
+      await owner.trasportatore.update({
+        where: { id: t.ruoloId },
+        data: { depositoSedeId: t.sedeId },
+      })
       await expect(cancellaAziendeDiProva(owner, a)).resolves.toBeUndefined()
       const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
         `SELECT count(*)::int AS n FROM zone_giro_automezzi WHERE tenant_id = $1::uuid`,
         a
       )
       expect(r.n).toBe(0)
+      await expect(owner.trasportatore.count({ where: { tenantId: a } })).resolves.toBe(0)
+      await expect(owner.sedeDitta.count({ where: { tenantId: a } })).resolves.toBe(0)
     })
   })
 
@@ -410,6 +417,40 @@ describe('Pianificazione dei giri: schema (Postgres reale, ruolo wasteflow_app)'
           )
         })
       ).resolves.toBe(1)
+    })
+
+    it('coordinate delle due tabelle globali: coppia completa e dentro i limiti', async () => {
+      const hashDiProva = randomUUID().replace(/-/g, '')
+      const cache = (lat: string, lon: string) =>
+        owner.$executeRawUnsafe(
+          `INSERT INTO cache_geocodifica (indirizzo_hash, latitudine, longitudine)
+           VALUES ($1, ${lat}, ${lon})`,
+          hashDiProva
+        )
+      const comune = (lat: string, lon: string) =>
+        owner.$executeRawUnsafe(
+          `INSERT INTO coordinate_comuni (codice_istat, latitudine, longitudine, fonte)
+           VALUES ('999998', ${lat}, ${lon}, 'test')`
+        )
+      const fuori = [
+        ['90.000001', '12.5'],
+        ['-90.000001', '12.5'],
+        ['41.9', '180.000001'],
+        ['41.9', '-180.000001'],
+      ]
+      try {
+        for (const [lat, lon] of [['41.9', 'NULL'], ['NULL', '12.5'], ...fuori]) {
+          await expect(cache(lat, lon)).rejects.toThrow(/23514/)
+        }
+        for (const [lat, lon] of fuori) {
+          await expect(comune(lat, lon)).rejects.toThrow(/23514/)
+        }
+        await expect(cache('-90', '180')).resolves.toBe(1)
+        await expect(comune('90', '-180')).resolves.toBe(1)
+      } finally {
+        await owner.cacheGeocodifica.deleteMany({ where: { indirizzoHash: hashDiProva } })
+        await owner.coordinateComune.deleteMany({ where: { codiceIstat: '999998' } })
+      }
     })
   })
 })
