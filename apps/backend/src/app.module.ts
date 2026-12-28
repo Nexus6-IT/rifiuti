@@ -63,6 +63,7 @@ import { PeseModule } from './api/pese/pese.module'
 import { AgentiPesaIngressoModule } from './api/agenti-pesa/agenti-pesa-ingresso.module'
 import { RitiriModule } from './ritiri/ritiri.module'
 import { CampoModule } from './campo/campo.module'
+import { GiriModule } from './giri/giri.module'
 import { ComunicazioniModule } from './api/comunicazioni/comunicazioni.module'
 import { ClientiModule } from './api/clienti/clienti.module'
 import { ArchivioImportatoModule } from './api/archivio-importato/archivio-importato.module'
@@ -184,6 +185,8 @@ import { AccessRequestModule } from './application/access-request/access-request
     RitiriModule,
     // App campo (P1): anagrafica autisti e giro dell'autista (modulo `campo`).
     CampoModule,
+    // Pianificazione dei giri (modulo commerciale `ritiri`).
+    GiriModule,
     ComunicazioniModule,
     ClientiModule,
     ArchivioImportatoModule,
