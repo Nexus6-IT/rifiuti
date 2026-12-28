@@ -143,8 +143,8 @@ interface OpzioneSede {
               pInputText
               type="search"
               [(ngModel)]="searchText"
-              placeholder="Cerca per numero progressivo..."
-              aria-label="Cerca FIR per numero progressivo"
+              placeholder="Numero, produttore, destinatario o CER"
+              aria-label="Cerca FIR per numero, produttore, destinatario o CER"
               (input)="onSearch()"
             />
           </span>
@@ -1728,6 +1728,8 @@ export class FirListComponent implements OnInit {
   /** Continuità RENTRI attiva adesso: sospende le azioni digitali (spiegate dal tooltip, mai nascoste). */
   readonly inContinuita = signal(false)
   private richiestaAvvisoScorta = 0
+  /** Numero dell'ultima richiesta dell'elenco: le risposte di quelle precedenti si ignorano. */
+  private richiestaElenco = 0
   /** Pubblico: il template decide se offrire la consegna dal netto di un accesso di pesa. */
   readonly ff = inject(FeatureFlagsService)
   private readonly router = inject(Router)
@@ -1983,7 +1985,12 @@ export class FirListComponent implements OnInit {
     if (this.esportazioneInCorso) return
     this.esportazioneInCorso = true
     this.firService
-      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined)
+      .getFIRList(
+        1,
+        LIMITE_ESPORTAZIONE_FIR,
+        this.selectedStato || undefined,
+        this.searchText.trim() || undefined
+      )
       .pipe(finalize(() => (this.esportazioneInCorso = false)))
       .subscribe({
         next: ({ items, total, nonLeggibili }) => {
@@ -2034,8 +2041,12 @@ export class FirListComponent implements OnInit {
     const page = Math.floor(event.first / event.rows) + 1
     this.currentPage = page
 
-    this.firService.getFIRList(page, event.rows, this.selectedStato || undefined).subscribe({
+    const stato = this.selectedStato || undefined
+    const cerca = this.searchText.trim() || undefined
+    const richiesta = ++this.richiestaElenco
+    this.firService.getFIRList(page, event.rows, stato, cerca).subscribe({
       next: response => {
+        if (richiesta !== this.richiestaElenco) return
         this.firList = response.items
         this.totalRecords = response.total
         const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
@@ -2043,6 +2054,7 @@ export class FirListComponent implements OnInit {
         this.loading = false
       },
       error: () => {
+        if (richiesta !== this.richiestaElenco) return
         this.loading = false
         this.error = true
         // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
@@ -2057,7 +2069,6 @@ export class FirListComponent implements OnInit {
   }
 
   onSearch(): void {
-    // Implement search logic
     this.loadFIRList({ first: 0, rows: this.pageSize })
   }
 

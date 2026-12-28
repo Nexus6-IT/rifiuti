@@ -116,12 +116,38 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
         1,
         100000,
         'EMESSO' as FIRStato,
+        undefined,
       ])
       expect(esporta.exportFIRListToExcel).toHaveBeenCalledWith([fir(1), fir(2), fir(3)])
       component.exportToPDF()
       expect(esporta.exportFIRListToPDF).toHaveBeenCalledWith([fir(1), fir(2), fir(3)])
       expect(component.firList).toEqual([fir(1)])
       expect(component.esportazioneInCorso).toBeFalse()
+    })
+
+    it('il testo di Cerca arriva al server, nell elenco a schermo e nell export', () => {
+      firService.getFIRList.and.returnValue(pagina([fir(1)], 1))
+      component.searchText = '  000777 '
+
+      component.onSearch()
+      expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('000777')
+
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('000777')
+    })
+
+    it('la risposta di un testo superato non sovrascrive quella nuova', () => {
+      const vecchia = new Subject<never>()
+      const nuova = new Subject<never>()
+      firService.getFIRList.and.returnValues(vecchia, nuova)
+      component.onSearch()
+      component.onSearch()
+
+      nuova.next({ items: [fir(2)], total: 1 } as never)
+      vecchia.next({ items: [fir(3)], total: 9 } as never)
+
+      expect(component.firList).toEqual([fir(2)])
+      expect(component.totalRecords).toBe(1)
     })
 
     it('risposta incompleta: nessun file parziale, errore', () => {

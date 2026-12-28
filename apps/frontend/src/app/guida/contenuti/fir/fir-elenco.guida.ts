@@ -109,7 +109,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     },
   ],
   attenzione: [
-    'Il campo **Cerca** per ora non filtra l’elenco: usa **Filtra per stato**.',
+    'Il campo **Cerca** guarda il numero, il produttore, il destinatario e il codice CER di tutti i formulari.',
     '**Esporta** tiene conto di **Filtra per stato** e contiene tutte le pagine dell’elenco.',
     'Un formulario emesso non si modifica: va annullato e rifatto.',
     'Se il formulario ha un numero RENTRI, aprilo dalla **Dashboard** o dai **Ritiri**. Lì usa **Annulla il formulario**.',
