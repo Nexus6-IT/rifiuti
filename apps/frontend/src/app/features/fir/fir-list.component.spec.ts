@@ -1205,6 +1205,25 @@ describe('FirListComponent — modifica delle bozze', () => {
     expect(component.motivoNonModificabileRiga(component.firList[2])).toBeUndefined()
   })
 
+  it('un VIEWER non vede le azioni sul ciclo di vita, che il server rifiuterebbe', () => {
+    const riga = (id: string, stato: FIRStato) =>
+      bozza({ id, stato, numeroProgressivo: id, modificabile: false, rentriNumeroFir: undefined })
+    setup({
+      role: 'VIEWER',
+      righe: [
+        riga('b', FIRStato.BOZZA),
+        riga('e', FIRStato.EMESSO),
+        riga('t', FIRStato.IN_TRANSITO),
+      ],
+    })
+    const azioni = Array.from(el().querySelectorAll('.row-actions'))
+    expect(azioni.length).toBe(3)
+    for (const a of azioni) {
+      expect(a.querySelector('button')).toBeNull()
+      expect(a.textContent!.trim()).toBe('—')
+    }
+  })
+
   it('un VIEWER non vede «Modifica»', () => {
     setup({ role: 'VIEWER' })
     expect(el().querySelector('[data-testid="fir-modifica-f1"]')).toBeNull()

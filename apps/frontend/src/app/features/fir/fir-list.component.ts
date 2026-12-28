@@ -279,7 +279,7 @@ interface OpzioneSede {
                 <td class="azioni-col">
                   <div class="row-actions">
                     <p-button
-                      *ngIf="fir.stato === 'BOZZA'"
+                      *ngIf="puoCreareFir() && fir.stato === 'BOZZA'"
                       label="Emetti"
                       icon="pi pi-send"
                       size="small"
@@ -297,7 +297,7 @@ interface OpzioneSede {
                       [attr.aria-label]="'Modifica FIR ' + (fir.numeroProgressivo || fir.id)"
                     />
                     <p-button
-                      *ngIf="fir.stato === 'EMESSO'"
+                      *ngIf="puoCreareFir() && fir.stato === 'EMESSO'"
                       label="Presa in carico"
                       icon="pi pi-truck"
                       size="small"
@@ -316,9 +316,10 @@ interface OpzioneSede {
                     />
                     <p-button
                       *ngIf="
-                        fir.stato === 'BOZZA' ||
-                        fir.stato === 'EMESSO' ||
-                        fir.stato === 'IN_TRANSITO'
+                        puoCreareFir() &&
+                        (fir.stato === 'BOZZA' ||
+                          fir.stato === 'EMESSO' ||
+                          fir.stato === 'IN_TRANSITO')
                       "
                       label="Annulla"
                       icon="pi pi-times"
@@ -2284,7 +2285,7 @@ export class FirListComponent implements OnInit {
 
   /** «Conferma consegna» solo su un FIR in transito NON legato a RENTRI (lì comanda RENTRI). */
   puoConfermareConsegna(fir: FIR): boolean {
-    return fir.stato === FIRStato.IN_TRANSITO && !fir.rentriNumeroFir
+    return this.puoCreareFir() && fir.stato === FIRStato.IN_TRANSITO && !fir.rentriNumeroFir
   }
 
   /** Il pulsante «Modifica» compare solo su una bozza modificabile e solo per i ruoli che possono farlo. */
@@ -2796,9 +2797,10 @@ export class FirListComponent implements OnInit {
   isRigaSenzaAzioni(fir: FIR): boolean {
     if (this.puoModificaRiga(fir)) return false
     const haAzioneCiclo =
-      fir.stato === FIRStato.BOZZA ||
-      fir.stato === FIRStato.EMESSO ||
-      this.puoConfermareConsegna(fir)
+      this.puoCreareFir() &&
+      (fir.stato === FIRStato.BOZZA ||
+        fir.stato === FIRStato.EMESSO ||
+        fir.stato === FIRStato.IN_TRANSITO)
     const haAzioneRentri =
       this.canTrasmettereRentri(fir) ||
       this.canRiprovareRentri(fir) ||
