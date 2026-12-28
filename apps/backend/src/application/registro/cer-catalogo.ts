@@ -22,6 +22,20 @@ export function normalizzaCerCode(raw: string): string {
   return cerCanonico(raw.toUpperCase())
 }
 
+/**
+ * Testi da cercare in un filtro per CER, anche parziale: quello scritto e, se sono solo cifre
+ * (con eventuali punti, spazi o "*"), la forma a coppie del catalogo ("2003" -> "20 03").
+ * Il testo scritto resta per le annotazioni registrate senza spazi.
+ */
+export function formeCerFiltro(raw: string): string[] {
+  const testo = raw.trim()
+  if (!/^[\d\s.]+\*?$/.test(testo)) return [testo]
+  const coppie = testo.replace(/\D/g, '').match(/\d{1,2}/g)
+  if (!coppie) return [testo]
+  const spaziato = coppie.join(' ') + (testo.endsWith('*') ? '*' : '')
+  return spaziato === testo ? [testo] : [testo, spaziato]
+}
+
 function candidatiCatalogo(cerCode: string): string[] {
   const senzaStella = cerCode.replace(/\*$/, '')
   return [senzaStella, `${senzaStella}*`]
