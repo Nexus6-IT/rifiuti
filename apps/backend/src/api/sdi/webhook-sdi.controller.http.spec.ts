@@ -112,7 +112,9 @@ describe('WebhookSdiController - catena HTTP', () => {
     // Servizio reale dietro la rotta; l'inbox finta applica l'unico (azienda, provider, id evento).
     const inbox = new Map<string, unknown>()
     const servizio = new WebhookSdiService(
-      { daToken: async () => ({ tenantId: TENANT, provider: 'fake' }) } as never,
+      {
+        daToken: async () => ({ tenantId: TENANT, provider: 'fake', ambiente: 'SANDBOX' }),
+      } as never,
       { moduliAttivi: async () => ['sdi'] } as never,
       { leggiSegretoWebhook: async () => 'segreto' } as never,
       new RegistroProviderSdi([new ProviderSdiFake()]),
@@ -138,7 +140,14 @@ describe('WebhookSdiController - catena HTTP', () => {
     }
 
     expect([...inbox.values()]).toEqual([
-      { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: 'ric-1', nomeFile: 'a.xml' },
+      {
+        tipoEvento: 'FATTURA_RICEVUTA',
+        ambiente: 'SANDBOX',
+        canale: 'WEBHOOK',
+        idFatturaProvider: 'ric-1',
+        nomeFile: 'a.xml',
+      },
     ])
+    expect([...inbox.keys()]).toEqual([`${TENANT}|fake|SANDBOX:evt-1`])
   })
 })

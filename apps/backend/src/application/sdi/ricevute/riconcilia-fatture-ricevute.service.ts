@@ -391,7 +391,7 @@ export class RiconciliaFattureRicevuteService {
       tenantId,
       async () =>
         this.prisma.$executeRaw`
-        UPDATE "eventi_sdi_ricevuti" 
+        UPDATE "eventi_sdi_ricevuti"
         SET elaborato_il = NULL, esito_elaborazione = NULL, tentativi = 0,
             in_carico_fino_al = NULL
         WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
