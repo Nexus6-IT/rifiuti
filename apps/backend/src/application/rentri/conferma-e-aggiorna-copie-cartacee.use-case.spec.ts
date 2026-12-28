@@ -46,7 +46,13 @@ describe('copie cartacee ricevute', () => {
   })
 
   function costruisci(
-    opzioni: { elenco?: any[] | Error; fir?: FIR | null; cfTenant?: string | null } = {}
+    opzioni: {
+      elenco?: any[] | Error
+      fir?: FIR | null
+      cfTenant?: string | null
+      /** FIR che ha consumato il numero vidimato (cartaceo di continuita'). */
+      vidimato?: string
+    } = {}
   ) {
     const cartacee = new CopieCartaceeRentriInMemoria()
     const f = opzioni.fir === undefined ? fir() : opzioni.fir
@@ -68,6 +74,7 @@ describe('copie cartacee ricevute', () => {
         paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: elenco.length },
       })
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue(opzioni.vidimato ? [{ firId: opzioni.vidimato }] : []),
       tenant: {
         findUnique: jest.fn().mockResolvedValue({
           codiceFiscale: opzioni.cfTenant === undefined ? null : opzioni.cfTenant,
@@ -103,6 +110,30 @@ describe('copie cartacee ricevute', () => {
   }
 
   describe('aggiornamento', () => {
+    it('FIR di continuita: la copia ricevuta si aggancia dal numero vidimato consumato', async () => {
+      const f = fir()
+      ;(f as any)._rentriNumeroFir = undefined
+      const { aggiorna, cartacee, firRepo } = costruisci({
+        elenco: [voce()],
+        fir: f,
+        vidimato: f.id,
+      })
+      firRepo.findByRentriNumeroFir.mockResolvedValue(null)
+      jest.spyOn(f, 'rentriNumeroFir', 'get').mockReturnValue(undefined as any)
+      await aggiorna.execute(TENANT)
+      expect(cartacee.righe[0].firId).toBe(f.id)
+    })
+
+    it('una copia gia ricollegata non si scollega se il FIR non si trova piu dal numero', async () => {
+      const { aggiorna, cartacee, firRepo } = costruisci({ elenco: [voce()] })
+      await aggiorna.execute(TENANT)
+      const firId = cartacee.righe[0].firId
+      expect(firId).not.toBeNull()
+      firRepo.findByRentriNumeroFir.mockResolvedValue(null)
+      await aggiorna.execute(TENANT)
+      expect(cartacee.righe[0].firId).toBe(firId)
+    })
+
     it('il numero FIR restituito con separatori si aggancia al FIR locale e si registra normalizzato', async () => {
       const { aggiorna, firRepo, cartacee } = costruisci({
         elenco: [voce({ numero_fir: 'BCDFG-000001 BC' })],

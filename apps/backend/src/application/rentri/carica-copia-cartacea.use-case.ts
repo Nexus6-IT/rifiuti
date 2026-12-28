@@ -4,7 +4,6 @@ import { LoggerService } from '../../core/logger/logger.service'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { verificaFirNonBloccato } from '../../domain/fir/guardia-invio-rentri'
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
-import { stessoNumeroFir } from '../../domain/rentri/numero-fir'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { normalizzaCodiceFiscaleSoggetto } from '../../domain/shared/codice-fiscale-soggetto'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
@@ -32,7 +31,7 @@ import {
   CODICE_COPIA_GIA_REGISTRATA,
   MESSAGGIO_COPIA_GIA_REGISTRATA,
 } from './continuita/copie-differite/copia-differita'
-import { trovaFirIdPerNumeroVidimato } from './scorta/numero-vidimato-per-emissione'
+import { trovaFirPerNumeroEnte } from './trova-fir-per-numero-ente'
 import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
@@ -200,7 +199,7 @@ export class CaricaCopiaCartaceaUseCase {
     const numeroFir = normalizzaNumeroFir(comando.numeroFir)
     const fir = comando.firId
       ? await this.leggiFirIndicato(tenantId, comando.firId)
-      : await this.cercaFir(tenantId, numeroFir)
+      : await trovaFirPerNumeroEnte(this.firRepository, this.prisma, tenantId, numeroFir)
     if (fir) {
       verificaFirNonBloccato(fir)
       await this.verificaFirLocale(fir, tenantId)
@@ -411,18 +410,6 @@ export class CaricaCopiaCartaceaUseCase {
       mime,
     })
     return { copia, giaPresente: false }
-  }
-
-  /** Il FIR col numero dell'ente o, se cartaceo, quello che ha consumato quel numero dalla scorta dei vidimati. */
-  private async cercaFir(tenantId: string, numeroFir: string): Promise<FIR | null> {
-    const fir = await this.firRepository.findByRentriNumeroFir(tenantId, numeroFir)
-    if (fir) return fir
-    const firId = await trovaFirIdPerNumeroVidimato(this.prisma, tenantId, numeroFir)
-    if (!firId) return null
-    const consumatore = await this.leggiFirIndicato(tenantId, firId)
-    // Numero consumato ma non usato: il FIR si e' poi agganciato a un altro formulario, la copia non e' la sua.
-    const { rentriNumeroFir } = consumatore
-    return rentriNumeroFir && !stessoNumeroFir(rentriNumeroFir, numeroFir) ? null : consumatore
   }
 
   private async ricollega(
