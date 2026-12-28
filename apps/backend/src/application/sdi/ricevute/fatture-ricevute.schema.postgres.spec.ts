@@ -6,7 +6,7 @@
  * dell'azienda (RLS e privilegi); i trigger si provano anche col proprietario, che i privilegi
  * non fermano.
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { clientComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
 import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
@@ -122,6 +122,37 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
     await cancellaAziendeDiProva(owner, tenantCreati)
     await owner.$disconnect()
     await app.$disconnect()
+  })
+
+  it('eventi SDI: la ricerca per id della fattura del provider usa il suo indice', async () => {
+    const piano = await owner.$transaction(async tx => {
+      await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off')
+      return tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+        `EXPLAIN SELECT 1 FROM eventi_sdi_ricevuti
+          WHERE tenant_id = gen_random_uuid() AND provider = 'fake'
+            AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
+            AND left(corpo->>'idFatturaProvider', 200) = ANY(ARRAY(
+              SELECT left(x, 200) FROM unnest(ARRAY['a','b']) x))`
+      )
+    })
+    expect(piano.map(r => r['QUERY PLAN']).join('\n')).toContain(
+      'eventi_sdi_ricevuti_id_fattura_idx'
+    )
+  })
+
+  it('eventi SDI: un id di fattura lunghissimo si salva lo stesso', async () => {
+    const t = await azienda()
+    // Casuale: un testo ripetuto si comprime e starebbe comunque nel limite di una voce di indice.
+    const id = randomBytes(20_000).toString('hex')
+    await owner.eventoSdiRicevuto.create({
+      data: {
+        tenantId: t,
+        provider: 'fake',
+        idEventoProvider: 'lungo',
+        corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: id },
+      },
+    })
+    expect(await owner.eventoSdiRicevuto.count({ where: { tenantId: t } })).toBe(1)
   })
 
   it('le due tabelle hanno RLS e FORCE', async () => {

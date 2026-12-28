@@ -213,6 +213,7 @@ export class LetturaFattureRicevuteService {
           WHERE b.tenant_id = e.tenant_id AND b.provider = e.provider
             AND b.corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
             AND b.esito_elaborazione IN ('ARCHIVIATA', 'GIA_PRESENTE')
+            AND left(b.corpo->>'idFatturaProvider', 200) = left(e.corpo->>'idFatturaProvider', 200)
             AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider'
             AND coalesce(b.corpo->>'ambiente' = e.corpo->>'ambiente', true))`
       const righe = await this.prisma.$queryRaw<

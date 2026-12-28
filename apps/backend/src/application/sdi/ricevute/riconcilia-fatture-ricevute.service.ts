@@ -14,6 +14,7 @@
 // accodato per intero: dopo un fermo, anche lungo, si recupera in piu' giri.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import {
   codiceEAzienda,
   type IdentitaAzienda,
@@ -288,6 +289,8 @@ export class RiconciliaFattureRicevuteService {
     perEvento: Map<string, FatturaRicevutaGrezza>
   ): Promise<NuovaFattura[]> {
     const idFatture = [...perEvento.values()].map(f => f.idProvider)
+    // `left(..., 200)` e' la chiave dell'indice: si accompagna sempre al confronto intero.
+    const iniziali = Prisma.sql`ARRAY(SELECT left(x, 200) FROM unnest(${idFatture}::text[]) x)`
     const { accodate, concluse } = await nelContestoTenant(tenantId, async () => ({
       accodate: await this.prisma.$queryRaw<{ id: string }[]>`
         SELECT corpo->>'idFatturaProvider' AS id FROM "eventi_sdi_ricevuti"
@@ -295,6 +298,7 @@ export class RiconciliaFattureRicevuteService {
           AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
           AND corpo->>'ambiente' = ${ambiente}
           AND corpo->>'canale' IS DISTINCT FROM 'WEBHOOK'
+          AND left(corpo->>'idFatturaProvider', 200) = ANY(${iniziali})
           AND corpo->>'idFatturaProvider' = ANY(${idFatture}::text[])`,
       // Chiuse in via definitiva da un evento qualsiasi, anche del webhook. Quelli senza ambiente
       // non bastano: potrebbero essere dell'altro, e uno scarico in piu' costa meno di una perdita.
@@ -304,6 +308,7 @@ export class RiconciliaFattureRicevuteService {
           AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
           AND corpo->>'ambiente' = ${ambiente}
           AND esito_elaborazione = ANY(${CHIUSURE_DEFINITIVE}::text[])
+          AND left(corpo->>'idFatturaProvider', 200) = ANY(${iniziali})
           AND corpo->>'idFatturaProvider' = ANY(${idFatture}::text[])`,
     }))
     const note = new Set([...accodate, ...concluse].map(e => e.id))
@@ -341,6 +346,7 @@ export class RiconciliaFattureRicevuteService {
               AND b.corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
               AND b.corpo->>'ambiente' = ${config.ambiente}
               AND b.esito_elaborazione = ANY(${CHIUSURE_DEFINITIVE}::text[])
+              AND left(b.corpo->>'idFatturaProvider', 200) = left(e.corpo->>'idFatturaProvider', 200)
               AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider')
         ORDER BY e.elaborato_il, e.id LIMIT ${posti}::int`
     )

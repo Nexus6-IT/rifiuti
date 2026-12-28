@@ -4821,6 +4821,7 @@ model NotificaSdi {
 }
 
 /// Inbox del webhook SDI (4.5a): consegna "almeno una volta", idempotente per `(tenant, provider, id_evento_provider)`. Dopo l'inserimento si aggiornano solo `elaborato_il` e `esito_elaborazione` (trigger). Conservazione 90 giorni.
+/// Indice PARZIALE `eventi_sdi_ricevuti_id_fattura_idx` (azienda, provider, primi 200 caratteri di `corpo->>'idFatturaProvider'`) solo in SQL.
 model EventoSdiRicevuto {
   id                String    @id(map: "eventi_sdi_ricevuti_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId          String    @map("tenant_id") @db.Uuid
