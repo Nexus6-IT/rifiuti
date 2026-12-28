@@ -159,6 +159,25 @@ describe('Automezzi e strumenti di pesa — Postgres reale, ruolo wasteflow_app'
     expect(await owner.automezzo.count({ where: { tenantId: b.tenantId } })).toBe(0)
   })
 
+  it('portata e ADR: salvati, riletti, invariati se assenti', async () => {
+    const a = await azienda()
+    const creato = await nelTenant(a.tenantId, () =>
+      automezzi.crea(a.tenantId, a.utenteId, { targa: 'PT100AD', portataKg: 3500.25, adr: true })
+    )
+    expect(creato).toMatchObject({ portataKg: 3500.25, adr: true })
+
+    await nelTenant(a.tenantId, () =>
+      automezzi.aggiorna(a.tenantId, a.utenteId, creato.id, { targa: 'PT100AD' })
+    )
+    const [letto] = await nelTenant(a.tenantId, () => automezzi.elenca(a.tenantId, 'PT100AD'))
+    expect(letto).toMatchObject({ portataKg: 3500.25, adr: true })
+
+    const senza = await nelTenant(a.tenantId, () =>
+      automezzi.crea(a.tenantId, a.utenteId, { targa: 'PT200AD' })
+    )
+    expect(senza).toMatchObject({ portataKg: null, adr: false })
+  })
+
   it('automezzo di un’altra azienda: invisibile (RLS) in lettura e in scrittura', async () => {
     const a = await azienda()
     const b = await azienda()

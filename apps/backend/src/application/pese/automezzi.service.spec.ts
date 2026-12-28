@@ -27,6 +27,8 @@ const riga = (extra: Record<string, unknown> = {}) => ({
   taraAggiornataIl: null,
   ultimaPesataVuotoIl: null,
   note: null,
+  portataKg: null,
+  adr: false,
   attivo: true,
   ...extra,
 })
@@ -50,6 +52,59 @@ describe('AutomezziService (Prisma finto)', () => {
     }
     const prisma: any = { $transaction: (fn: any) => fn(tx), ...tx }
     service = new AutomezziService(prisma)
+  })
+
+  describe('portata e ADR', () => {
+    it('salva la portata e l’ADR e li restituisce nella vista', async () => {
+      const v = await service.crea(T, U, { targa: 'AB123CD', portataKg: 3500.5, adr: true })
+
+      expect(tx.automezzo.create.mock.calls[0][0].data).toMatchObject({
+        portataKg: 3500.5,
+        adr: true,
+      })
+      expect(v).toMatchObject({ portataKg: 3500.5, adr: true })
+    })
+
+    it('portata e ADR assenti: null e false', async () => {
+      const v = await service.crea(T, U, { targa: 'AB123CD' })
+
+      expect(tx.automezzo.create.mock.calls[0][0].data).toMatchObject({
+        portataKg: null,
+        adr: false,
+      })
+      expect(v).toMatchObject({ portataKg: null, adr: false })
+    })
+
+    it.each([0, -1])('portata %p: 400 col messaggio dedicato', async portataKg => {
+      const p = service.crea(T, U, { targa: 'AB123CD', portataKg })
+      await expect(p).rejects.toThrow(DatiPesaNonValidiError)
+      await expect(p).rejects.toThrow('La portata deve essere maggiore di zero.')
+      expect(tx.automezzo.create).not.toHaveBeenCalled()
+    })
+
+    it.each([10.123, 100_000_000])('portata %p: 400, niente scrittura', async portataKg => {
+      await expect(service.crea(T, U, { targa: 'AB123CD', portataKg })).rejects.toThrow(
+        DatiPesaNonValidiError
+      )
+      expect(tx.automezzo.create).not.toHaveBeenCalled()
+    })
+
+    it('in aggiornamento i campi assenti restano invariati, null svuota la portata', async () => {
+      tx.automezzo.findFirst.mockResolvedValueOnce(riga({ portataKg: 3500, adr: true }))
+      tx.automezzo.findFirst.mockResolvedValueOnce(null)
+      await service.aggiorna(T, U, A, { targa: 'AB123CD' })
+      const invariato = tx.automezzo.update.mock.calls[0][0].data
+      expect(invariato.portataKg).toBeUndefined()
+      expect(invariato.adr).toBeUndefined()
+
+      tx.automezzo.findFirst.mockResolvedValueOnce(riga({ portataKg: 3500, adr: true }))
+      tx.automezzo.findFirst.mockResolvedValueOnce(null)
+      await service.aggiorna(T, U, A, { targa: 'AB123CD', portataKg: null, adr: false })
+      expect(tx.automezzo.update.mock.calls[1][0].data).toMatchObject({
+        portataKg: null,
+        adr: false,
+      })
+    })
   })
 
   describe('crea', () => {
