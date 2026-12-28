@@ -114,12 +114,18 @@ function validaDati(dati: DatiAutomezzo) {
   return { targa, targaRimorchio, note }
 }
 
-/** Entro il massimo della colonna e con al massimo due decimali. */
+/**
+ * Entro il massimo della colonna, con al massimo due decimali e ancora positivo dopo
+ * l'arrotondamento (1e-9 diventerebbe 0 e violerebbe il CHECK).
+ */
 const ePesoValido = (kg: number) =>
-  Number.isFinite(kg) && kg <= PESO_MASSIMO_KG && Math.abs(kg * 100 - Math.round(kg * 100)) < 1e-6
+  Number.isFinite(kg) &&
+  kg <= PESO_MASSIMO_KG &&
+  Math.round(kg * 100) >= 1 &&
+  Math.abs(kg * 100 - Math.round(kg * 100)) < 1e-6
 
 function validaTara(taraKg: number): void {
-  if (!(taraKg > 0 && ePesoValido(taraKg))) {
+  if (!ePesoValido(taraKg)) {
     throw new DatiPesaNonValidiError([
       'La tara deve essere maggiore di zero, con al massimo due decimali.',
     ])
@@ -209,7 +215,7 @@ export class AutomezziService {
               targaRimorchio,
               trasportatoreId: dati.trasportatoreId ?? null,
               portataKg: dati.portataKg,
-              adr: dati.adr ?? undefined,
+              adr: dati.adr,
               note,
               attivo: dati.attivo ?? prima.attivo,
             },

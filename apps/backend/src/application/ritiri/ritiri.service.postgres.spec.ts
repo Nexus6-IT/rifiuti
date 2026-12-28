@@ -445,6 +445,24 @@ describe('Servizio ritiri — Postgres reale, ruolo wasteflow_app', () => {
       expect(dopo.pianificazioneOrigine).toBe('PROPOSTA')
     })
 
+    it('risalvato con gli id in maiuscolo resta PROPOSTA', async () => {
+      const a = await azienda()
+      const autistaId = await autista(a)
+      const v = await crea(a, { automezzoId: a.automezzo, autistaId, ordineGiro: 3 })
+      await comeProposta(v.id)
+      const dopo = await nelTenant(a.t, () =>
+        servizio.modifica(a.t, v.id, {
+          ...nuovo(a, {
+            automezzoId: a.automezzo.toUpperCase(),
+            autistaId: autistaId.toUpperCase(),
+            ordineGiro: 3,
+          }),
+          versione: v.versione,
+        })
+      )
+      expect(dopo.pianificazioneOrigine).toBe('PROPOSTA')
+    })
+
     it.each(['automezzoId', 'autistaId', 'ordineGiro'] as const)(
       'cambiare %s di un ritiro proposto lo rende MANUALE',
       async campo => {

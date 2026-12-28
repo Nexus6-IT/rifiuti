@@ -107,6 +107,24 @@ describe('AutomezziService (Prisma finto)', () => {
     })
   })
 
+  describe('valori che arrotondati a due decimali fanno zero', () => {
+    it('portata 1e-9: 400, niente scrittura', async () => {
+      await expect(service.crea(T, U, { targa: 'AB123CD', portataKg: 1e-9 })).rejects.toThrow(
+        DatiPesaNonValidiError
+      )
+      expect(tx.automezzo.create).not.toHaveBeenCalled()
+    })
+
+    it('tara 1e-9: 400, niente scrittura', async () => {
+      tx.automezzo.findFirst.mockResolvedValue(riga())
+
+      await expect(service.impostaTara(T, U, A, { taraKg: 1e-9 })).rejects.toThrow(
+        DatiPesaNonValidiError
+      )
+      expect(tx.automezzo.update).not.toHaveBeenCalled()
+    })
+  })
+
   describe('crea', () => {
     it('normalizza targa e rimorchio prima di salvare', async () => {
       await service.crea(T, U, { targa: 'ab 123-cd', targaRimorchio: 'xy.99' })

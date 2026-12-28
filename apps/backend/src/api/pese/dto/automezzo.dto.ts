@@ -1,5 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
-import { IsBoolean, IsNumber, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator'
+import {
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator'
 
 /** Corpo di `POST` e `PUT /pese/automezzi`. Le targhe le normalizza e valida il servizio. */
 export class AutomezzoDto {
@@ -25,7 +33,8 @@ export class AutomezzoDto {
   portataKg?: number | null
 
   @ApiPropertyOptional({ description: 'Mezzo abilitato ADR' })
-  @IsOptional()
+  // Assente resta invariato; `null` esplicito è un errore (la colonna non lo ammette).
+  @ValidateIf((_, v) => v !== undefined)
   @IsBoolean({ message: 'Indicazione ADR non valida.' })
   adr?: boolean
 

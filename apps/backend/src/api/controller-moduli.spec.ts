@@ -231,8 +231,12 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
   },
   'api/pese/pese.controller.ts': {
     chiavi: ['pese'],
-    motivo: 'Pese in ingresso e uscita; elenco automezzi letto anche dai ritiri',
-    metodi: { elencaAutomezzi: ['pese', 'ritiri'] },
+    motivo: 'Pese in ingresso e uscita; anagrafica automezzi usata anche dai ritiri',
+    metodi: {
+      elencaAutomezzi: ['pese', 'ritiri'],
+      creaAutomezzo: ['pese', 'ritiri'],
+      aggiornaAutomezzo: ['pese', 'ritiri'],
+    },
   },
   'api/pese/agenti-pesa.controller.ts': {
     chiavi: ['pese'],
