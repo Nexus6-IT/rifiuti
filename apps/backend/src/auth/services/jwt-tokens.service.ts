@@ -45,16 +45,17 @@ export class JwtTokensService {
 
   /**
    * `iat` con i decimali (RFC 7519 li ammette): si confronta con l'epoca di sessione, e due token
-   * dello stesso secondo devono restare distinguibili.
+   * dello stesso secondo devono restare distinguibili. `epoca`: al login, l'epoca di sessione appena
+   * impostata; cosi' un accesso concorrente che la alza subito dopo supera anche questi token.
    */
-  private emessoIl(): { iat: number } {
-    return { iat: Date.now() / 1000 }
+  private emessoIl(epoca?: number): { iat: number } {
+    return { iat: epoca ?? Date.now() / 1000 }
   }
 
   /**
    * Generate access token (short-lived, 15min)
    */
-  generateAccessToken(user: UserTokenPayload, impersonatorId?: string): string {
+  generateAccessToken(user: UserTokenPayload, impersonatorId?: string, epoca?: number): string {
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
@@ -63,7 +64,7 @@ export class JwtTokensService {
       role: user.role,
       type: 'access',
       ...(impersonatorId ? { impersonatorId } : {}),
-      ...this.emessoIl(),
+      ...this.emessoIl(epoca),
     }
 
     return this.jwtService.sign(payload, {
@@ -82,14 +83,15 @@ export class JwtTokensService {
     userId: string,
     tenantId?: string,
     durata?: string,
-    canale?: 'campo'
+    canale?: 'campo',
+    epoca?: number
   ): string {
     const payload: JwtPayload = {
       sub: userId,
       ...(tenantId ? { tenantId } : {}),
       type: 'refresh',
       ...(canale ? { canale } : {}),
-      ...this.emessoIl(),
+      ...this.emessoIl(epoca),
     }
 
     return this.jwtService.sign(payload, {
@@ -100,9 +102,15 @@ export class JwtTokensService {
   /**
    * Generate both access and refresh tokens
    */
-  generateTokenPair(user: UserTokenPayload, impersonatorId?: string): TokenPair {
-    const accessToken = this.generateAccessToken(user, impersonatorId)
-    const refreshToken = this.generateRefreshToken(user.id, user.tenantId)
+  generateTokenPair(user: UserTokenPayload, impersonatorId?: string, epoca?: number): TokenPair {
+    const accessToken = this.generateAccessToken(user, impersonatorId, epoca)
+    const refreshToken = this.generateRefreshToken(
+      user.id,
+      user.tenantId,
+      undefined,
+      undefined,
+      epoca
+    )
 
     // Parse expiration time to seconds
     const expiresIn = this.parseExpirationToSeconds(

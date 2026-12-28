@@ -4,6 +4,7 @@
  */
 
 import { Test, TestingModule } from '@nestjs/testing'
+import { JwtService } from '@nestjs/jwt'
 import { AuthController } from './auth.controller'
 import { JwtTokensService } from '../services/jwt-tokens.service'
 import { RedisService } from '../services/redis.service'
@@ -51,7 +52,8 @@ describe('AuthController', () => {
       revokeRefreshToken: jest.fn(),
       revokeAccessToken: jest.fn(),
       revokeAllRefreshTokens: jest.fn(),
-      impostaEpocaSessione: jest.fn(),
+      impostaEpocaSessione: jest.fn().mockResolvedValue(1000.5),
+      leggiEpocaSessione: jest.fn().mockResolvedValue(null),
     }
 
     prismaService = createPrismaMock()
@@ -124,13 +126,17 @@ describe('AuthController', () => {
       expect(redirectUrl).toContain('refreshToken=')
       expect(redirectUrl).toContain('expiresIn=')
 
-      expect(jwtTokensService.generateTokenPair).toHaveBeenCalledWith({
-        id: mockSpidUser.id,
-        email: mockSpidUser.email,
-        fiscalCode: mockSpidUser.fiscalCode,
-        tenantId: 'tenant-123',
-        role: 'ADMIN',
-      })
+      expect(jwtTokensService.generateTokenPair).toHaveBeenCalledWith(
+        {
+          id: mockSpidUser.id,
+          email: mockSpidUser.email,
+          fiscalCode: mockSpidUser.fiscalCode,
+          tenantId: 'tenant-123',
+          role: 'ADMIN',
+        },
+        undefined,
+        1000.5
+      )
 
       expect(redisService.storeRefreshToken).toHaveBeenCalledWith(
         mockSpidUser.id,
@@ -297,7 +303,8 @@ describe('AuthController', () => {
           'user-123',
           'tenant-123',
           '30d',
-          'campo'
+          'campo',
+          1000.5
         )
         expect(redisService.storeRefreshToken).toHaveBeenCalledWith(
           'user-123',
@@ -390,6 +397,50 @@ describe('AuthController', () => {
           expect(jwtTokensService.generateTokenPair.mock.invocationCallOrder[0]).toBeGreaterThan(
             epoca
           )
+        })
+
+        it('due accessi intrecciati: resta valido solo quello che ha alzato per ultimo l epoca', async () => {
+          preparaUtente('AUTISTA')
+          // Redis in memoria: il primo accesso resta fermo subito dopo aver scritto la sua epoca.
+          let epoca = 0
+          let sblocca: () => void = () => undefined
+          const fermo = new Promise<void>(r => (sblocca = r))
+          const redis = {
+            revokeAllRefreshTokens: jest.fn(),
+            storeRefreshToken: jest.fn(),
+            impostaEpocaSessione: jest.fn(async () => {
+              const mia = (epoca = epoca === 0 ? 1000.25 : 1000.5)
+              if (mia === 1000.25) await fermo
+              return mia
+            }),
+          }
+          const jwt = new JwtService({ secret: 'segreto-di-prova' })
+          const veri = new AuthController(
+            new JwtTokensService(jwt, { get: (_k: string, d: unknown) => d } as any),
+            redis as any,
+            prismaService as any,
+            configService as any,
+            ruoloEffettivo as any
+          )
+          const accedi = async () => {
+            const res = { redirect: jest.fn() }
+            await veri.spidCallback(
+              { user: createMockSpidUser({ id: 'user-123' }), body: { RelayState: 'campo' } },
+              res as any
+            )
+            const f = new URLSearchParams((res.redirect.mock.calls[0][1] as string).split('#')[1])
+            return ['accessToken', 'refreshToken'].map(
+              k => (jwt.decode(f.get(k)!) as { iat: number }).iat
+            )
+          }
+
+          const primo = accedi()
+          const secondo = await accedi()
+          sblocca()
+
+          expect(secondo).toEqual([1000.5, 1000.5])
+          expect(await primo).toEqual([1000.25, 1000.25])
+          expect(epoca).toBe(1000.5)
         })
 
         it('il canale campo non porta mai un returnUrl', async () => {
