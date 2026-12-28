@@ -27,6 +27,8 @@ export interface ReferenceDataConfig {
   comuni: DatasetSource
   /** Catalogo CER/EER completo (separatore virgola, con header). */
   cer: DatasetSource
+  /** Centro di ogni comune (`code;lat;lon`, da Wikidata, CC0): pianificazione dei giri. */
+  coordinateComuni: DatasetSource
   /** Esegui il seed all'avvio se le tabelle sono vuote. */
   seedOnBootIfEmpty: boolean
 }
@@ -51,6 +53,7 @@ export function loadReferenceDataConfig(config: ConfigService): ReferenceDataCon
     comuni: src('REFDATA_COMUNI_URL', 'comuni.csv'),
     // CER/EER: catalogo completo bundled (CSV separato da virgola, con header).
     cer: src('REFDATA_CER_URL', 'cer.csv', ','),
+    coordinateComuni: src('REFDATA_COORDINATE_COMUNI_URL', 'coordinate-comuni.csv'),
     seedOnBootIfEmpty: config.get<string>('REFDATA_SEED_ON_BOOT') !== 'false',
   }
 }
