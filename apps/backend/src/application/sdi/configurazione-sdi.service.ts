@@ -351,8 +351,9 @@ export class ConfigurazioneSdiService {
                     ultimoEsitoVerifica: null,
                     invioAttivo: false,
                     // Un altro collegamento ha un altro elenco: la riconciliazione delle fatture
-                    // ricevute riparte.
+                    // ricevute riparte, e gli arrivi di prima non si riaprono alla cieca.
                     ricevuteRiconciliateFinoAl: null,
+                    collegamentoDal: new Date(),
                   }
                 : {}),
               versione: { increment: 1 },

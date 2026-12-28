@@ -756,6 +756,47 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await riconcilia.giroAzienda(a.id, dopo(4 * GIORNI))).toMatchObject({ accodate: 0 })
   })
 
+  it('dopo un cambio di account si riapre solo ciò che il nuovo account elenca', async () => {
+    const a = await chiusaDopoUnFermo()
+    await nelContestoTenant(a.id, () =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'SANDBOX',
+        credenziali: { apiKey: 'altro-account' },
+        versione: 1,
+      })
+    )
+    const elenco = jest.spyOn(provider, 'fattureRicevute').mockResolvedValue([])
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(26 * ORE))).toMatchObject({ accodate: 0 })
+    expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
+
+    elenco.mockResolvedValue([{ idProvider: a.idFatturaProvider, nomeFile: 'a.xml' }])
+    expect(await riconcilia.giroAzienda(a.id, dopo(27 * ORE))).toMatchObject({ accodate: 1 })
+    expect(await righeEventi(a.id)).toHaveLength(1)
+  })
+
+  it('un evento arrivato dopo il cambio di account si riapre come sempre', async () => {
+    const a = await azienda()
+    await nelContestoTenant(a.id, () =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'SANDBOX',
+        credenziali: { apiKey: 'altro-account' },
+        versione: 1,
+      })
+    )
+    registra(idFattura(a.partitaIva))
+    await riconcilia.giroAzienda(a.id, T0)
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: 'ERRORE' },
+    })
+    jest.spyOn(provider, 'fattureRicevute').mockResolvedValue([])
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 1 })
+  })
+
   it('lo stesso id già archiviato in prova non nasconde la fattura di produzione', async () => {
     const a = await azienda()
     const id = idFattura(a.partitaIva)

@@ -4741,6 +4741,8 @@ model ConfigurazioneSdi {
   onboarding               Json      @default("{}")
   /// Riconciliazione delle fatture ricevute: fin dove l'elenco del provider e' stato accodato per intero.
   ricevuteRiconciliateFinoAl DateTime? @map("ricevute_riconciliate_fino_al") @db.Timestamptz(3)
+  /// Ultimo cambio di provider, ambiente, credenziali o id di configurazione; null = mai.
+  collegamentoDal          DateTime? @map("collegamento_dal") @db.Timestamptz(3)
   verificataIl             DateTime? @map("verificata_il")
   ultimoEsitoVerifica      String?   @map("ultimo_esito_verifica") @db.VarChar(300)
   versione                 Int       @default(1)

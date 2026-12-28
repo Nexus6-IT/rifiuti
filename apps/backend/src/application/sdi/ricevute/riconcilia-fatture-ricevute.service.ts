@@ -83,6 +83,8 @@ interface StatoRicezione {
   registrato: boolean
   passoIl: string | null
   finoAl: Date | null
+  /** Da quando vale il collegamento di ora; null = da sempre. */
+  collegamentoDal: Date | null
   /** Credenziali (cifrate) e id di configurazione: dicono di quale account e' l'elenco. */
   credenziali: string | null
   idConfigurazione: string | null
@@ -213,7 +215,13 @@ export class RiconciliaFattureRicevuteService {
     // Le nuove hanno la precedenza: le riaperture usano i posti rimasti.
     const posti = LIMITE_RICEVUTE_PER_GIRO - Math.min(nuove.length, LIMITE_RICEVUTE_PER_GIRO)
     const elencateOra = [...perEvento.values()].map(f => f.idProvider)
-    for (const idEvento of await this.daRiaprire(tenantId, config, elencateOra, ora, posti)) {
+    for (const idEvento of await this.daRiaprire(
+      tenantId,
+      config,
+      { elencateOra, collegamentoDal: stato.collegamentoDal },
+      ora,
+      posti
+    )) {
       try {
         esito.accodate += await this.riapri(tenantId, config.provider, idEvento)
       } catch (e) {
@@ -317,11 +325,15 @@ export class RiconciliaFattureRicevuteService {
       .map(([idEvento, fattura]) => ({ idEvento, fattura }))
   }
 
-  /** Eventi di riconciliazione di questo ambiente chiusi per un guasto, da quello chiuso da piu' tempo. */
+  /**
+   * Eventi di riconciliazione di questo ambiente chiusi per un guasto, da quello chiuso da piu' tempo.
+   * Quelli arrivati con un altro account solo se il provider di ora elenca la fattura: con le
+   * credenziali nuove lo scarico delle altre darebbe un errore al giorno per 60 giorni.
+   */
   private async daRiaprire(
     tenantId: string,
     config: Collegamento,
-    elencateOra: string[],
+    { elencateOra, collegamentoDal }: { elencateOra: string[]; collegamentoDal: Date | null },
     ora: Date,
     posti: number
   ): Promise<string[]> {
@@ -336,8 +348,11 @@ export class RiconciliaFattureRicevuteService {
           AND e.corpo->>'ambiente' = ${config.ambiente}
           AND e.corpo->>'canale' IS DISTINCT FROM 'WEBHOOK'
           AND e.elaborato_il IS NOT NULL
-          AND (e.esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])
-            OR (e.esito_elaborazione = ${CHIUSURA_NON_DISPONIBILE}
+          AND (
+            (e.esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])
+              AND (${collegamentoDal}::timestamptz IS NULL
+                OR e.ricevuto_il >= ${collegamentoDal}::timestamptz))
+            OR (e.esito_elaborazione = ANY(${[...CHIUSURE_DA_RIAPRIRE, CHIUSURA_NON_DISPONIBILE]}::text[])
               AND e.corpo->>'idFatturaProvider' = ANY(${elencateOra}::text[])))
           AND e.ricevuto_il >= ${ricevutiDal}::timestamptz
           AND NOT EXISTS (
@@ -422,7 +437,8 @@ export class RiconciliaFattureRicevuteService {
                id_configurazione_provider AS "idConfigurazione",
                onboarding ? ${PASSO_CODICE_DESTINATARIO}::text AS registrato,
                onboarding -> ${PASSO_CODICE_DESTINATARIO}::text ->> 'il' AS "passoIl",
-               ricevute_riconciliate_fino_al AS "finoAl"
+               ricevute_riconciliate_fino_al AS "finoAl",
+               collegamento_dal AS "collegamentoDal"
         FROM "configurazioni_sdi" WHERE tenant_id = ${tenantId}::uuid`
     )
     return righe[0]
