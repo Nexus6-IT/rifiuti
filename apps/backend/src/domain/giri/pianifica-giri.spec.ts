@@ -152,6 +152,57 @@ describe('pianificaGiri', () => {
     })
   })
 
+  describe('adr: cambio di autista su un giro già aperto', () => {
+    const mezzi = [mezzo('M1', { adr: true })]
+    const autisti = [autista('A1', { adrValido: true }), autista('A2')]
+    const r2 = ritiro('R2', { zonaId: 'Z2', adr: true })
+
+    it('il mezzo ADR è già aperto con un autista non ADR: subentra quello ADR libero', () => {
+      const p = pianifica({ mezzi, autisti, ritiri: [ritiro('R1', { zonaId: 'Z1' }), r2] })
+      expect(p.nonAssegnati).toEqual([])
+      expect(p.giri).toHaveLength(1)
+      expect(p.giri[0]).toMatchObject({ automezzoId: 'M1', autistaId: 'A1', caricoKg: 200 })
+    })
+
+    it("l'autista sostituito torna libero per un altro mezzo", () => {
+      const p = pianifica({
+        mezzi: [...mezzi, mezzo('M2', { portataKg: 2000, zonePreferite: ['Z3'] })],
+        autisti,
+        ritiri: [
+          ritiro('R1', { zonaId: 'Z1', kg: 900, blocco: blocco({ automezzoId: 'M1' }) }),
+          r2,
+          ritiro('R3', { zonaId: 'Z3', kg: 1500 }),
+        ],
+      })
+      expect(p.nonAssegnati).toEqual([])
+      expect(p.giri.map(x => [x.automezzoId, x.autistaId])).toEqual([
+        ['M1', 'A1'],
+        ['M2', 'A2'],
+      ])
+    })
+
+    it("l'autista scelto a mano non si sostituisce: il ritiro resta fuori con motivo ADR", () => {
+      const p = pianifica({
+        mezzi,
+        autisti,
+        ritiri: [ritiro('R1', { blocco: blocco({ automezzoId: 'M1', autistaId: 'A2' }) }), r2],
+      })
+      expect(perMezzo(p)).toEqual({ M1: ['R1'] })
+      expect(p.giri[0].autistaId).toBe('A2')
+      expect(p.nonAssegnati).toEqual([{ ritiroId: 'R2', motivo: 'ADR' }])
+    })
+
+    it('il mezzo ADR è pieno: il cambio di autista non basta, il motivo non è ADR', () => {
+      const p = pianifica({
+        mezzi,
+        autisti,
+        ritiri: [ritiro('R1', { zonaId: 'Z1', kg: 950 }), r2],
+      })
+      expect(p.giri[0].autistaId).toBe('A2')
+      expect(p.nonAssegnati).toEqual([{ ritiroId: 'R2', motivo: 'NESSUN_MEZZO_O_AUTISTA' }])
+    })
+  })
+
   describe('meno mezzi prima', () => {
     it('tre ritiri leggeri vicini, tre mezzi e tre autisti: un solo giro', () => {
       const p = pianifica({
@@ -346,6 +397,23 @@ describe('pianificaGiri', () => {
       expect(p.giri[0]).toMatchObject({ autistaId: null, avvisi: ['SENZA_AUTISTA'] })
     })
 
+    it("se manca l'autista del bloccato di ordine minore non si passa a quello del successivo", () => {
+      const p = pianifica({
+        mezzi,
+        autisti,
+        ritiri: [
+          ritiro('R1', {
+            blocco: blocco({ automezzoId: 'A', autistaId: 'ASSENTE', ordineGiro: 1 }),
+          }),
+          ritiro('R2', { blocco: blocco({ automezzoId: 'A', autistaId: 'A1', ordineGiro: 2 }) }),
+        ],
+      })
+      expect(p.giri[0]).toMatchObject({
+        autistaId: null,
+        avvisi: ['AUTISTI_DIVERSI_NEI_BLOCCATI', 'SENZA_AUTISTA'],
+      })
+    })
+
     it('bloccati oltre la portata: restano, con avviso', () => {
       const p = pianifica({
         mezzi,
@@ -484,7 +552,7 @@ describe('pianificaGiri', () => {
     })
   })
 
-  it("determinismo: l'ordine degli elenchi in ingresso non conta", () => {
+  it("determinismo: l'ordine degli elenchi in ingresso non conta, nemmeno a parità di tutto", () => {
     const g = creaGeneratore(7)
     const mescola = <T>(elenco: readonly T[]): T[] => {
       const l = [...elenco]
@@ -494,18 +562,33 @@ describe('pianificaGiri', () => {
       }
       return l
     }
-    // Il primo input generato con giri veri, piu' di uno.
-    let input = inputGiriCasuale(g)
-    while (pianificaGiri(input, distanzeInLineaDAria).giri.length < 3) input = inputGiriCasuale(g)
-    const atteso = JSON.stringify(pianificaGiri(input, distanzeInLineaDAria))
-    for (let i = 0; i < 20; i++) {
-      const mescolato: InputPianificazione = {
-        trasportatori: mescola(input.trasportatori),
-        mezzi: mescola(input.mezzi),
-        autisti: mescola(input.autisti),
-        ritiri: mescola(input.ritiri),
+    // Targhe ed etichette uguali, due soli punti: a decidere resta l'id.
+    const conPareggi = (input: InputPianificazione): InputPianificazione => ({
+      ...input,
+      mezzi: input.mezzi.map(m => ({ ...m, targa: 'UGUALE' })),
+      autisti: input.autisti.map(a => ({ ...a, etichetta: 'Uguale' })),
+      ritiri: input.ritiri.map(r => ({
+        ...r,
+        punto: r.punto && { lat: r.punto.lat < 41.5 ? 41.2 : 41.8, lon: 12.5 },
+      })),
+    })
+    let conPiuGiri = 0
+    for (let caso = 0; caso < 40; caso++) {
+      const casuale = inputGiriCasuale(g)
+      const input = caso % 2 === 0 ? casuale : conPareggi(casuale)
+      const proposta = pianificaGiri(input, distanzeInLineaDAria)
+      if (proposta.giri.length > 1) conPiuGiri++
+      const atteso = JSON.stringify(proposta)
+      for (let i = 0; i < 20; i++) {
+        const mescolato: InputPianificazione = {
+          trasportatori: mescola(input.trasportatori),
+          mezzi: mescola(input.mezzi),
+          autisti: mescola(input.autisti),
+          ritiri: mescola(input.ritiri),
+        }
+        expect(JSON.stringify(pianificaGiri(mescolato, distanzeInLineaDAria))).toBe(atteso)
       }
-      expect(JSON.stringify(pianificaGiri(mescolato, distanzeInLineaDAria))).toBe(atteso)
     }
+    expect(conPiuGiri).toBeGreaterThan(10)
   })
 })

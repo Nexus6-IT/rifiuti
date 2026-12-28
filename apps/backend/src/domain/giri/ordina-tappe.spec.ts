@@ -45,6 +45,20 @@ describe('ordinaTappe', () => {
     expect(ids(ordinaTappe(tappe, deposito, piano))).toEqual(ids(sciolto))
   })
 
+  it('senza partenza il 2-opt tiene ferme la prima e l’ultima tappa', () => {
+    const tappe = [
+      t('s', 0, 0),
+      t('a', 6, 3),
+      t('b', 6, 5),
+      t('c', 4, 7),
+      t('d', 0, 7),
+      t('e', 7, 1),
+    ]
+    const atteso = ['s', 'd', 'c', 'b', 'a', 'e']
+    expect(ids(sciogliIncroci(null, tappe, piano))).toEqual(atteso)
+    expect(ids(ordinaTappe(tappe, null, piano))).toEqual(atteso)
+  })
+
   it('MATTINA lontana, poi senza fascia, poi POMERIGGIO vicina', () => {
     const tappe = [t('pom', 1, 0, 'POMERIGGIO'), t('libera', 2, 0), t('mat', 50, 0, 'MATTINA')]
     expect(ids(ordinaTappe(tappe, deposito, piano))).toEqual(['mat', 'libera', 'pom'])

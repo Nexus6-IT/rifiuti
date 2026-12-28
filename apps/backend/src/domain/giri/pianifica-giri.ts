@@ -86,13 +86,15 @@ class PianificazioneTrasportatore {
     // mezzo non viene preso come «libero» da un altro.
     const senzaScelta: GiroAperto[] = []
     for (const [mezzo, suoi] of perMezzo) {
-      const autista = suoi.map(r => this.autistaScelto(r)).find(a => a !== undefined) ?? null
+      // Decide il primo bloccato con una scelta: se quell'autista non è disponibile non si passa al
+      // successivo, il giro resta senza.
+      const conScelta = suoi.find(r => r.blocco?.autistaId)
+      const autista = (conScelta && this.autistaScelto(conScelta)) ?? null
       const abilitati = suoi.filter(r => !r.adr || autista === null || autista.adrValido)
       for (const r of suoi) if (!abilitati.includes(r)) this.nonAssegnati.set(r.id, 'ADR')
       const giro = { mezzo, autista, ritiri: abilitati }
       this.giri.push(giro)
-      // Autista scelto ma non disponibile: il giro resta senza, non si sostituisce in silenzio.
-      if (suoi.every(r => !r.blocco?.autistaId)) senzaScelta.push(giro)
+      if (!conScelta) senzaScelta.push(giro)
     }
     const serveAdr = (g: GiroAperto): boolean => g.ritiri.some(r => r.adr)
     for (const giro of ordinaPer(senzaScelta, g => [
@@ -126,25 +128,56 @@ class PianificazioneTrasportatore {
   }
 
   private colloca(r: RitiroConPunto): boolean {
-    return this.inserisci(r, this.giri) || this.apriGiro(r)
+    return this.inserisci(r, this.giri) || this.apriGiro(r) || this.cambiaAutista(r)
   }
 
-  /** Mette il ritiro nel giro compatibile migliore: prima la stessa zona, poi il più vicino. */
-  private inserisci(r: RitiroConPunto, giri: readonly GiroAperto[]): boolean {
-    const compatibili = giri.filter(
-      g =>
-        g.autista !== null &&
-        (!r.adr || (g.mezzo.adr && g.autista.adrValido)) &&
-        bastaLaPortata(g.mezzo, sommaKg([...g.ritiri, r]))
+  /**
+   * Ultima possibilità di un ritiro ADR: un mezzo ADR già aperto con un autista non abilitato, che
+   * lascia il posto a uno abilitato libero. L'autista scelto a mano non si tocca.
+   */
+  private cambiaAutista(r: RitiroConPunto): boolean {
+    const abilitato = r.adr ? this.autistaLibero(true) : undefined
+    if (!abilitato) return false
+    const giro = this.migliore(
+      r,
+      this.giri.filter(
+        g =>
+          g.mezzo.adr &&
+          g.autista?.adrValido === false &&
+          this.ciSta(r, g) &&
+          g.ritiri.every(t => !t.blocco?.autistaId)
+      )
     )
-    const scelto = minimoPer(compatibili, g => [
+    if (!giro) return false
+    giro.autista = abilitato
+    giro.ritiri.push(r)
+    return true
+  }
+
+  private inserisci(r: RitiroConPunto, giri: readonly GiroAperto[]): boolean {
+    const scelto = this.migliore(
+      r,
+      giri.filter(
+        g =>
+          g.autista !== null && (!r.adr || (g.mezzo.adr && g.autista.adrValido)) && this.ciSta(r, g)
+      )
+    )
+    scelto?.ritiri.push(r)
+    return scelto !== undefined
+  }
+
+  private ciSta(r: RitiroConPunto, g: GiroAperto): boolean {
+    return bastaLaPortata(g.mezzo, sommaKg([...g.ritiri, r]))
+  }
+
+  /** Il giro migliore per il ritiro: prima la stessa zona, poi il più vicino. */
+  private migliore(r: RitiroConPunto, giri: readonly GiroAperto[]): GiroAperto | undefined {
+    return minimoPer(giri, g => [
       r.zonaId !== null && g.ritiri.some(t => t.zonaId === r.zonaId) ? 0 : 1,
       this.kmDalGiro(r, g),
       g.mezzo.targa,
       g.mezzo.id,
     ])
-    scelto?.ritiri.push(r)
-    return scelto !== undefined
   }
 
   private kmDalGiro(r: RitiroConPunto, g: GiroAperto): number {
@@ -181,13 +214,19 @@ class PianificazioneTrasportatore {
   }
 
   /** Perché un ritiro libero non sta in nessun giro. */
-  private motivo(r: RitiroPianificabile): MotivoNonAssegnato {
+  private motivo(r: RitiroConPunto): MotivoNonAssegnato {
     if (this.mezzi.length === 0 || this.autisti.length === 0) return 'NESSUN_MEZZO_O_AUTISTA'
     const capienti = this.mezzi.filter(m => bastaLaPortata(m, r.kg ?? 0))
     if (capienti.length === 0) return 'PORTATA'
     if (r.adr) {
       if (!this.mezzi.some(m => m.adr) || !this.autisti.some(a => a.adrValido)) return 'ADR'
       if (!capienti.some(m => m.adr)) return 'PORTATA'
+      // Un ritiro uguale ma non ADR troverebbe posto: a tenerlo fuori è l'abilitazione.
+      const usati = new Set(this.giri.map(g => g.mezzo.id))
+      const postoSenzaAdr =
+        this.giri.some(g => g.autista !== null && this.ciSta(r, g)) ||
+        (capienti.some(m => !usati.has(m.id)) && this.autistaLibero(false) !== undefined)
+      if (postoSenzaAdr) return 'ADR'
     }
     return 'NESSUN_MEZZO_O_AUTISTA'
   }
