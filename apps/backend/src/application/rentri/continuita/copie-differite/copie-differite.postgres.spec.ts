@@ -1396,6 +1396,55 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect((await statoVoce(voceId)).stato).toBe('FATTA')
     })
 
+    /** Copia certa presso l'ente per il FIR, come dopo un caricamento a mano. */
+    const copiaCerta = (az: Az, fir: string, sha256: string) =>
+      owner.firCopiaCartaceaRentri.create({
+        data: {
+          tenantId: az.tenantId,
+          firId: fir,
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: `ente-${randomUUID()}`,
+          sha256,
+        },
+        select: { id: true },
+      })
+    const inErrore = (id: string) => owner.$executeRaw`
+      UPDATE rentri_riallineamenti SET stato = 'IN_ERRORE', tentativi = 5,
+             ultimo_errore_codice = 'RIALLINEAMENTO_RICHIEDE_INTERVENTO'
+       WHERE id = ${id}::uuid`
+    const giro = (uc: EseguiVoceUseCase, az: Az) =>
+      uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
+
+    it('voce gia IN_ERRORE: la copia caricata a mano la chiude, e l azienda entra nel giro', async () => {
+      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+      const { az, fir, voceId } = await scenario('ErroreChiusa SRL', { scansione: false })
+      await owner.$executeRaw`UPDATE rentri_riallineamenti SET stato = 'IN_CORSO' WHERE id = ${voceId}::uuid`
+      await inErrore(voceId)
+      await copiaCerta(az, fir, 'c'.repeat(64))
+      const esecuzione = new EsecuzioneRiallineamentoRepository(app, sistema)
+      expect(await esecuzione.tenantConVociAperte(new Date())).toContain(az.tenantId)
+      const { uc } = costruisci(jest.fn())
+      expect((await giro(uc, az)).esiti.FATTA).toBe(1)
+      expect((await statoVoce(voceId)).stato).toBe('FATTA')
+      expect(await esecuzione.tenantConVociAperte(new Date())).not.toContain(az.tenantId)
+    })
+
+    it('voce gia IN_ERRORE senza copia: resta IN_ERRORE e non si riesegue, neanche a flag acceso', async () => {
+      process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+      const { az, voceId } = await scenario('ErroreResta SRL')
+      await owner.$executeRaw`UPDATE rentri_riallineamenti SET stato = 'IN_CORSO' WHERE id = ${voceId}::uuid`
+      await inErrore(voceId)
+      const carica = jest.fn()
+      const { uc } = costruisci(carica)
+      const r = await giro(uc, az)
+      expect(carica).not.toHaveBeenCalled()
+      expect(Object.values(r.esiti).reduce((a, b) => a + b, 0)).toBe(0)
+      expect(await statoVoce(voceId)).toMatchObject({ stato: 'IN_ERRORE', tentativi: 5 })
+    })
+
     it('elenco: la voce espone la scansione salvata (mai il file) e AUTOMATICA solo con flag acceso e scansione in attesa', async () => {
       const { az, scansione } = await scenario('Elenco SRL')
       const leggi = new LeggiElencoRiallineamentoUseCase(new RiallineamentiRepository(app), repo)

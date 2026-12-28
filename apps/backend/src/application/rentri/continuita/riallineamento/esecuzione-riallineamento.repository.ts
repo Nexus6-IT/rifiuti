@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import type { Prisma } from '@prisma/client'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import {
   type RiallineamentoStato,
@@ -27,6 +28,12 @@ const TIPI_AUTOMATICI: readonly RiallineamentoTipo[] = [
   'FIR_DIGITALE_DA_VERIFICARE',
   'TRASMISSIONE_REGISTRO',
 ]
+
+/**
+ * Tipi la cui voce `IN_ERRORE` passa ancora dal controllo locale (mai dall'esecutore): li chiude un gesto dell'utente
+ * altrove (copia caricata a mano, FIR annullato), e senza rileggerli resterebbero in errore per sempre.
+ */
+const TIPI_IN_ERRORE_DA_RIVEDERE: readonly RiallineamentoTipo[] = ['COPIA_CARTACEA']
 
 /** Una voce aperta come serve all'esecuzione. */
 export interface VoceEsecuzione {
@@ -92,6 +99,7 @@ export class EsecuzioneRiallineamentoRepository {
         OR: [
           { stato: 'DA_FARE' },
           { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
+          { stato: 'IN_ERRORE', tipo: { in: [...TIPI_IN_ERRORE_DA_RIVEDERE] } },
         ],
       },
       select: { tenantId: true },
@@ -137,7 +145,10 @@ export class EsecuzioneRiallineamentoRepository {
     })
   }
 
-  /** Le voci aperte dell'azienda (da fare o con il lock scaduto), dei tipi gestiti dal job. */
+  /**
+   * Le voci dell'azienda da guardare, dei tipi gestiti dal job: da fare, con il lock scaduto e le `IN_ERRORE` che un
+   * gesto dell'utente puo' avere risolto (solo per il controllo locale: non si rieseguono).
+   */
   async vociAperte(tenantId: string, adesso: Date): Promise<VoceEsecuzione[]> {
     return this.nelTenant(tenantId, async () => {
       const aperta = [
@@ -148,17 +159,21 @@ export class EsecuzioneRiallineamentoRepository {
         },
       ]
       // Automatiche e a gesto in due letture: oltre 500 voci a gesto non devono nascondere le automatiche (M6).
-      const [automatiche, aGesto] = await Promise.all(
-        [[...TIPI_AUTOMATICI], TIPI_GESTITI_DAL_JOB.filter(t => !TIPI_AUTOMATICI.includes(t))].map(
-          tipi =>
-            this.prisma.rentriRiallineamento.findMany({
-              where: { tenantId, tipo: { in: tipi }, OR: aperta },
-              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-              take: 500,
-            })
-        )
-      )
-      const righe = [...automatiche, ...aGesto]
+      const leggi = (where: Prisma.RentriRiallineamentoWhereInput) =>
+        this.prisma.rentriRiallineamento.findMany({
+          where: { tenantId, ...where },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 500,
+        })
+      const [automatiche, aGesto, inErrore] = await Promise.all([
+        leggi({ tipo: { in: [...TIPI_AUTOMATICI] }, OR: aperta }),
+        leggi({
+          tipo: { in: TIPI_GESTITI_DAL_JOB.filter(t => !TIPI_AUTOMATICI.includes(t)) },
+          OR: aperta,
+        }),
+        leggi({ tipo: { in: [...TIPI_IN_ERRORE_DA_RIVEDERE] }, stato: 'IN_ERRORE' }),
+      ])
+      const righe = [...automatiche, ...aGesto, ...inErrore]
       const idFir = righe.filter(r => r.oggettoTipo === 'FIR').map(r => r.oggettoId)
       const date = idFir.length
         ? await this.prisma.fIR.findMany({
