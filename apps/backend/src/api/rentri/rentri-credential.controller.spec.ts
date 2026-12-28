@@ -283,7 +283,7 @@ describe('RentriCredentialController', () => {
         certificatePem: 'SECRET-CERT',
         privateKeyPem: 'SECRET-KEY',
         algorithm: 'RS256',
-        environment: 'produzione',
+        environment: 'live',
         numIscrSito: 'OP1234ABC123456-RM1234',
         numIscrOperatore: 'MI00001234',
         // R3 Task 3: identificativo delle credenziali di firma remota. NON è
@@ -299,7 +299,7 @@ describe('RentriCredentialController', () => {
       expect(res).toEqual({
         configured: true,
         clientId: 'client-5',
-        environment: 'produzione',
+        environment: 'live',
         numIscrSito: 'OP1234ABC123456-RM1234',
         numIscrOperatore: 'MI00001234',
         credentialsIdFirmaRemota: 'CRED00001',

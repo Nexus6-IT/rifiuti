@@ -55,10 +55,10 @@ describe('RentriCredentialService', () => {
     const aggiornamento = () => prisma.rentriCredential.upsert.mock.calls[0][0].update
 
     it('stesso ambiente: numeri di iscrizione e firma remota restano, null esplicito li cancella', async () => {
-      prisma.rentriCredential.findUnique.mockResolvedValue({ environment: 'produzione' })
+      prisma.rentriCredential.findUnique.mockResolvedValue({ environment: 'live' })
       await service.upsertForTenant('tenant-1', {
         ...NUOVO,
-        environment: 'produzione',
+        environment: 'live',
         credentialsIdFirmaRemota: null,
       })
       expect(aggiornamento()).toMatchObject({
@@ -71,7 +71,7 @@ describe('RentriCredentialService', () => {
 
     it('da demo a produzione: i numeri dell altro ambiente non si riportano', async () => {
       prisma.rentriCredential.findUnique.mockResolvedValue({ environment: 'demo' })
-      await service.upsertForTenant('tenant-1', { ...NUOVO, environment: 'produzione' })
+      await service.upsertForTenant('tenant-1', { ...NUOVO, environment: 'live' })
       expect(aggiornamento()).toMatchObject({
         numIscrSito: null,
         numIscrOperatore: null,
