@@ -105,6 +105,32 @@ describe('leggiFatturaPa', () => {
     expect(body.totaleCalcolato).toBe(true)
   })
 
+  it.each([
+    ['0.02', '122.02'],
+    ['-0.02', '121.98'],
+  ])('senza ImportoTotaleDocumento conta l’arrotondamento del documento (%s)', (valore, totale) => {
+    const xml = Buffer.from(
+      testo('senza-totale.xml')
+        .replace(
+          '<Numero>FT-12</Numero>',
+          `<Numero>FT-12</Numero><Arrotondamento>${valore}</Arrotondamento>`
+        )
+        // Quello di un riepilogo e' gia' dentro il suo imponibile.
+        .replace('<ImponibileImporto>', '<Arrotondamento>0.50</Arrotondamento><ImponibileImporto>')
+    )
+    const [body] = letta(xml).bodies
+    expect(body.totale).toBe(totale)
+    expect(body.totaleCalcolato).toBe(true)
+  })
+
+  it('con ImportoTotaleDocumento l’arrotondamento non si aggiunge', () => {
+    const xml = modificata(
+      '</DatiGeneraliDocumento>',
+      '<Arrotondamento>0.02</Arrotondamento></DatiGeneraliDocumento>'
+    )
+    expect(letta(xml).bodies[0].totale).toBe('122.00')
+  })
+
   it('somma in decimale esatto', () => {
     const xml = Buffer.from(
       testo('senza-totale.xml')
