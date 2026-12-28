@@ -9,6 +9,7 @@
 import { Injectable } from '@nestjs/common'
 import type { CodiceProviderSdi } from '../../../domain/fatturazione/sdi/codici'
 import {
+  FatturaRicevutaNonScaricabileError,
   TIMEOUT_SCARICO_FATTURA_MS,
   type FileFatturaRicevutaProvider,
   type ProviderSdi,
@@ -27,14 +28,23 @@ import {
 type MotivoScarto =
   | MotivoRifiuto
   | 'PROVIDER_NON_DISPONIBILE'
+  | 'FATTURA_NON_DISPONIBILE'
   | 'AMBIENTE_DIVERSO'
   | 'ERRORE_ARCHIVIAZIONE'
 
 /** Esito per `esito_elaborazione` di `eventi_sdi_ricevuti`. */
 export type EsitoEventoFatturaRicevuta = 'ARCHIVIATA' | 'GIA_PRESENTE' | `SCARTATA:${MotivoScarto}`
 
-/** Lo scarico dal provider e' fallito o scaduto: distingue il motivo dello scarto finale. */
-export class ErroreScaricoFattura extends Error {}
+/** Lo scarico dal provider e' fallito o scaduto: distingue attesa e motivo dello scarto finale. */
+export class ErroreScaricoFattura extends Error {
+  constructor(
+    messaggio: string,
+    /** Il provider ha risposto che la fattura non c'e'. */
+    readonly permanente: boolean
+  ) {
+    super(messaggio)
+  }
+}
 
 @Injectable()
 export class RiceviFatturaSdiService {
@@ -47,7 +57,7 @@ export class RiceviFatturaSdiService {
     private readonly archivio: ArchiviaFattureRicevuteService
   ) {}
 
-  /** Scarica e archivia; lancia sugli errori transitori (l'evento resta da elaborare). */
+  /** Scarica e archivia; lancia sui guasti (l'evento resta da elaborare, lo scarto lo decide chi chiama). */
   async elabora(
     tenantId: string,
     provider: CodiceProviderSdi,
@@ -76,7 +86,10 @@ export class RiceviFatturaSdiService {
         this.timeoutScaricoMs
       )
     } catch (errore) {
-      throw new ErroreScaricoFattura(messaggioSenzaDati('scarico', errore))
+      throw new ErroreScaricoFattura(
+        messaggioSenzaDati('scarico', errore),
+        errore instanceof FatturaRicevutaNonScaricabileError
+      )
     }
     const r = await senzaDati('archiviazione', () =>
       this.archivio.archivia(tenantId, file, {

@@ -79,6 +79,17 @@ export interface FatturaRicevutaGrezza {
 /** Oltre questo tempo chi chiama `scaricaFatturaRicevuta` smette di aspettare e conta un errore. */
 export const TIMEOUT_SCARICO_FATTURA_MS = 30_000
 
+/**
+ * Il provider ha risposto che quella fattura non c'e' o non si puo' scaricare (404, 410): riprovare
+ * serve a poco. Rete, 429, 5xx e credenziali rifiutate (401, 403) sono invece errori qualsiasi.
+ */
+export class FatturaRicevutaNonScaricabileError extends Error {
+  constructor(messaggio = 'fattura ricevuta non scaricabile') {
+    super(messaggio)
+    this.name = 'FatturaRicevutaNonScaricabileError'
+  }
+}
+
 /** File originale (xml o p7m) di una fattura ricevuta. */
 export interface FileFatturaRicevutaProvider {
   nomeFile: string
@@ -126,6 +137,7 @@ export interface ProviderSdi {
   /**
    * Scarica il file originale (xml o p7m) di una fattura ricevuta. L'adattatore deve rispondere
    * entro `TIMEOUT_SCARICO_FATTURA_MS` e chiudere la richiesta: il chiamante la abbandona soltanto.
+   * Lancia `FatturaRicevutaNonScaricabileError` se il provider dice che la fattura non c'e'.
    */
   scaricaFatturaRicevuta(
     ctx: ContestoProvider,

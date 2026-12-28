@@ -4831,6 +4831,8 @@ model EventoSdiRicevuto {
   ricevutoIl        DateTime  @default(now()) @map("ricevuto_il")
   elaboratoIl       DateTime? @map("elaborato_il")
   esitoElaborazione String?   @map("esito_elaborazione") @db.VarChar(200)
+  /// Elaborazioni fallite (solo fatture ricevute): uno scarto per guasto ne chiede un minimo.
+  tentativi         Int       @default(0)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "eventi_sdi_ricevuti_tenant_id_fkey")
 

@@ -135,6 +135,11 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     return { id: t.id, partitaIva, token: c.webhookToken! }
   }
 
+  /** Tentativi falliti a un secondo l'uno dall'altro: uno in meno di quelli che servono a scartare. */
+  const quattroTentativi = async (tenantId: string) => {
+    for (let i = 1; i <= 4; i++) await eventi.giroFatturePassive(tenantId, dopo(i * 1000))
+  }
+
   const idFattura = (cessionario: string, over: Partial<DatiFatturaRicevutaFake> = {}) =>
     idFatturaRicevutaFake({
       cessionario,
@@ -431,7 +436,7 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
       jest.spyOn(archivio, 'archivia').mockRejectedValue(new Error('giù'))
     }
     await consegna(a.token, idFattura(a.partitaIva))
-    await eventi.giroFatturePassive(a.id, dopo(1000))
+    await quattroTentativi(a.id)
     await eventi.giroFatturePassive(a.id, dopo(24 * ORE))
     expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
 
@@ -444,6 +449,45 @@ describe('Fattura ricevuta dal provider (Postgres reale, ruolo wasteflow_app)', 
     expect(captureMessage.mock.calls.map(c => c[1])).toEqual([
       { level: 'warning', tags: { tenantId: a.id, motivo } },
     ])
+  })
+
+  it('dopo un fermo di 24 ore pochi tentativi non bastano a scartare', async () => {
+    const a = await azienda()
+    jest.spyOn(provider, 'scaricaFatturaRicevuta').mockRejectedValue(new Error('giù'))
+    await consegna(a.token, idFattura(a.partitaIva))
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+    for (let i = 0; i < 3; i++) await eventi.giroFatturePassive(a.id, dopo(25 * ORE + i))
+    expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
+
+    await eventi.giroFatturePassive(a.id, dopo(25 * ORE + 1000))
+
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('SCARTATA:PROVIDER_NON_DISPONIBILE')
+    expect(captureMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('il provider non ha la fattura: scartata dopo un’ora e 5 tentativi, col suo motivo', async () => {
+    const a = await azienda()
+    await consegna(a.token, 'sconosciuta')
+    await quattroTentativi(a.id)
+    await eventi.giroFatturePassive(a.id, dopo(ORE / 2))
+    expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
+
+    await eventi.giroFatturePassive(a.id, dopo(ORE + 2000))
+
+    expect((await righeEventi(a.id))[0].esitoElaborazione).toBe('SCARTATA:FATTURA_NON_DISPONIBILE')
+    expect(captureMessage.mock.calls.map(c => c[1])).toEqual([
+      { level: 'warning', tags: { tenantId: a.id, motivo: 'FATTURA_NON_DISPONIBILE' } },
+    ])
+  })
+
+  it('una fattura che manca al provider non ferma lo scarico delle altre', async () => {
+    const a = await azienda()
+    const scarico = jest.spyOn(provider, 'scaricaFatturaRicevuta')
+    for (let i = 0; i < 5; i++) await consegna(a.token, `sconosciuta-${i}`)
+
+    await eventi.giroFatturePassive(a.id, dopo(1000))
+
+    expect(scarico).toHaveBeenCalledTimes(5)
   })
 
   it('uno scarico che non termina scade e lascia l’evento da elaborare', async () => {

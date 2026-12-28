@@ -57,6 +57,8 @@ const CHIUSURE_DA_RIAPRIRE = [
   'SCARTATA:ERRORE_ARCHIVIAZIONE',
   'ERRORE',
 ]
+/** Il provider ha risposto di non averla: si riprova solo se la elenca ancora. */
+const CHIUSURA_NON_DISPONIBILE = 'SCARTATA:FATTURA_NON_DISPONIBILE'
 /**
  * Esiti di un evento (anche del webhook) dopo i quali la stessa fattura non si scarica piu': e' in
  * archivio, oppure il suo contenuto non e' accettabile e riscaricarla darebbe lo stesso scarto.
@@ -209,7 +211,8 @@ export class RiconciliaFattureRicevuteService {
 
     // Le nuove hanno la precedenza: le riaperture usano i posti rimasti.
     const posti = LIMITE_RICEVUTE_PER_GIRO - Math.min(nuove.length, LIMITE_RICEVUTE_PER_GIRO)
-    for (const idEvento of await this.daRiaprire(tenantId, config, ora, posti)) {
+    const elencateOra = [...perEvento.values()].map(f => f.idProvider)
+    for (const idEvento of await this.daRiaprire(tenantId, config, elencateOra, ora, posti)) {
       try {
         esito.accodate += await this.riapri(tenantId, config.provider, idEvento)
       } catch (e) {
@@ -313,6 +316,7 @@ export class RiconciliaFattureRicevuteService {
   private async daRiaprire(
     tenantId: string,
     config: Collegamento,
+    elencateOra: string[],
     ora: Date,
     posti: number
   ): Promise<string[]> {
@@ -327,7 +331,9 @@ export class RiconciliaFattureRicevuteService {
           AND e.corpo->>'ambiente' = ${config.ambiente}
           AND e.corpo->>'canale' IS DISTINCT FROM 'WEBHOOK'
           AND e.elaborato_il IS NOT NULL
-          AND e.esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])
+          AND (e.esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])
+            OR (e.esito_elaborazione = ${CHIUSURA_NON_DISPONIBILE}
+              AND e.corpo->>'idFatturaProvider' = ANY(${elencateOra}::text[])))
           AND e.ricevuto_il >= ${ricevutiDal}::timestamptz
           AND NOT EXISTS (
             SELECT 1 FROM "eventi_sdi_ricevuti" b
@@ -358,16 +364,17 @@ export class RiconciliaFattureRicevuteService {
     )
   }
 
-  /** Azzera anche l'esito: l'elaborazione vi tiene l'istante del primo errore. */
+  /** Azzera anche esito e tentativi: l'elaborazione vi tiene l'istante del primo errore e quanti sono. */
   private riapri(tenantId: string, provider: string, idEvento: string): Promise<number> {
     return nelContestoTenant(
       tenantId,
       async () =>
         this.prisma.$executeRaw`
-        UPDATE "eventi_sdi_ricevuti" SET elaborato_il = NULL, esito_elaborazione = NULL
+        UPDATE "eventi_sdi_ricevuti" 
+        SET elaborato_il = NULL, esito_elaborazione = NULL, tentativi = 0
         WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
           AND id_evento_provider = ${idEvento} AND elaborato_il IS NOT NULL
-          AND esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])`
+          AND esito_elaborazione = ANY(${[...CHIUSURE_DA_RIAPRIRE, CHIUSURA_NON_DISPONIBILE]}::text[])`
     )
   }
 

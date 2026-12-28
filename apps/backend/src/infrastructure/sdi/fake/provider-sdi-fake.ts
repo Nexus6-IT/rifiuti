@@ -1,16 +1,17 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import type {
-  CedenteDaVerificare,
-  ContestoProvider,
-  EsitoInvio,
-  EsitoVerifica,
-  EsitoWebhook,
-  FatturaRicevutaGrezza,
-  FileDaInviare,
-  FileFatturaRicevutaProvider,
-  InvioTrovato,
-  NotificaSdiGrezza,
-  ProviderSdi,
+import {
+  FatturaRicevutaNonScaricabileError,
+  type CedenteDaVerificare,
+  type ContestoProvider,
+  type EsitoInvio,
+  type EsitoVerifica,
+  type EsitoWebhook,
+  type FatturaRicevutaGrezza,
+  type FileDaInviare,
+  type FileFatturaRicevutaProvider,
+  type InvioTrovato,
+  type NotificaSdiGrezza,
+  type ProviderSdi,
 } from '../../../application/fatturazione/sdi/provider-sdi.port'
 import {
   ESITI_COMMITTENTE,
@@ -101,7 +102,7 @@ function fatturaRicevutaDa(v: unknown): FatturaRicevutaGrezza | null {
  * |----------------------------|----------------------------------------------|
  * | tipo `ERRORE`              | errore «provider non raggiungibile»          |
  * | altro id ben formato       | XML FPR12 costruito dall'id (totale 122.00)  |
- * | qualunque altra stringa    | errore «fattura ricevuta sconosciuta»        |
+ * | qualunque altra stringa    | errore permanente «... sconosciuta»          |
  */
 export class ProviderSdiFake implements ProviderSdi {
   readonly codice = 'fake' as const
@@ -230,7 +231,7 @@ export class ProviderSdiFake implements ProviderSdi {
     idProvider: string
   ): Promise<FileFatturaRicevutaProvider> {
     const dati = datiDaIdFake(idProvider)
-    if (!dati) throw new Error('fattura ricevuta sconosciuta')
+    if (!dati) throw new FatturaRicevutaNonScaricabileError('fattura ricevuta sconosciuta')
     if (dati.tipo === 'ERRORE') throw new Error('provider non raggiungibile')
     return {
       nomeFile: this.ricevute.get(idProvider)?.nomeFile ?? `IT${dati.cedente}_00001.xml`,

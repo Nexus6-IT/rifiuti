@@ -177,6 +177,11 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
   const righeEventi = (tenantId: string) =>
     owner.eventoSdiRicevuto.findMany({ where: { tenantId } })
   const elabora = (tenantId: string, ora: Date) => eventi.giroFatturePassive(tenantId, ora)
+  /** Errori fino allo scarto: almeno 5 tentativi, l'ultimo oltre 24 ore dal primo. */
+  const elaboraFinoAlloScarto = async (tenantId: string) => {
+    for (let i = 1; i <= 4; i++) await elabora(tenantId, dopo(i * 1000))
+    await elabora(tenantId, dopo(25 * ORE))
+  }
   const finoAl = async (tenantId: string) =>
     (await owner.configurazioneSdi.findUniqueOrThrow({ where: { tenantId } }))
       .ricevuteRiconciliateFinoAl
@@ -585,8 +590,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       .spyOn(provider, 'scaricaFatturaRicevuta')
       .mockRejectedValue(new Error('giù'))
     await riconcilia.giroAzienda(a.id, T0)
-    await elabora(a.id, dopo(1000))
-    await elabora(a.id, dopo(25 * ORE))
+    await elaboraFinoAlloScarto(a.id)
     expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
     scarico.mockRestore()
 
@@ -616,6 +620,33 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     const [evento] = await righeEventi(a.id)
     expect(evento.esitoElaborazione).toBe(riaperture ? null : chiusura)
     expect(evento.elaboratoIl).toEqual(riaperture ? null : T0)
+  })
+
+  it('una fattura che il provider non aveva si riapre solo se la elenca ancora', async () => {
+    const a = await azienda()
+    registra(idFattura(a.partitaIva))
+    await riconcilia.giroAzienda(a.id, T0)
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: 'SCARTATA:FATTURA_NON_DISPONIBILE' },
+    })
+    const elenco = jest.spyOn(provider, 'fattureRicevute').mockResolvedValue([])
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 0 })
+    elenco.mockRestore()
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 1 })
+    expect(await esiti(a.id)).toEqual([null])
+  })
+
+  it('un evento riaperto ricomincia a contare i tentativi', async () => {
+    const a = await chiusaDopoUnFermo()
+    jest.spyOn(provider, 'scaricaFatturaRicevuta').mockRejectedValue(new Error('giù'))
+    await riconcilia.giroAzienda(a.id, dopo(26 * ORE))
+
+    await elabora(a.id, dopo(27 * ORE))
+    await elabora(a.id, dopo(52 * ORE))
+
+    expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
   })
 
   it('le riaperture contano nel limite del giro', async () => {
@@ -667,8 +698,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       .spyOn(provider, 'scaricaFatturaRicevuta')
       .mockRejectedValue(new Error('giù'))
     await riconcilia.giroAzienda(a.id, T0)
-    await elabora(a.id, dopo(1000))
-    await elabora(a.id, dopo(25 * ORE))
+    await elaboraFinoAlloScarto(a.id)
     expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
     scarico.mockRestore()
     return { ...a, idFatturaProvider: id }

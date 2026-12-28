@@ -26,6 +26,10 @@ export const LIMITE_EVENTI_PER_GIRO = 100
 export const ATTESA_MASSIMA_TRASMISSIONE_SDI_MS = 24 * 3_600_000
 /** Errori di una fattura passiva, contati dal primo, dopo i quali l'evento si scarta. */
 export const DURATA_MASSIMA_ERRORI_PASSIVA_MS = 24 * 3_600_000
+/** Come sopra, quando il provider risponde che la fattura non c'e'. */
+export const DURATA_MASSIMA_NON_SCARICABILE_MS = 3_600_000
+/** Tentativi falliti prima di scartare: dopo un fermo lungo il tempo da solo non basta. */
+export const TENTATIVI_MINIMI_PRIMA_DELLO_SCARTO = 5
 /** Scarichi falliti di fila dopo i quali il resto dell'azienda aspetta il giro dopo. */
 export const SCARICHI_FALLITI_MASSIMI_DI_FILA = 3
 /** `esito_elaborazione` di una passiva in errore: il prefisso, poi l'istante ISO del primo errore. */
@@ -51,6 +55,17 @@ interface EventoPassivoDaElaborare {
   provider: string
   corpo: unknown
   esitoPrecedente: string | null
+  tentativi: number
+}
+
+/** Motivo dello scarto finale e attesa dal primo errore prima di arrivarci. */
+function scartoPer(errore: unknown): { motivo: string; attesa: number } {
+  if (!(errore instanceof ErroreScaricoFattura)) {
+    return { motivo: 'ERRORE_ARCHIVIAZIONE', attesa: DURATA_MASSIMA_ERRORI_PASSIVA_MS }
+  }
+  return errore.permanente
+    ? { motivo: 'FATTURA_NON_DISPONIBILE', attesa: DURATA_MASSIMA_NON_SCARICABILE_MS }
+    : { motivo: 'PROVIDER_NON_DISPONIBILE', attesa: DURATA_MASSIMA_ERRORI_PASSIVA_MS }
 }
 
 @Injectable()
@@ -101,7 +116,7 @@ export class ElaboraEventiSdiService {
       tenantId,
       async () =>
         this.prisma.$queryRaw<EventoPassivoDaElaborare[]>`
-        SELECT id::text AS id, provider, corpo, esito_elaborazione AS "esitoPrecedente"
+        SELECT id::text AS id, provider, corpo, esito_elaborazione AS "esitoPrecedente", tentativi
         FROM "eventi_sdi_ricevuti"
         WHERE tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
           AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
@@ -117,10 +132,11 @@ export class ElaboraEventiSdiService {
         scarichiFallitiDiFila = 0
       } catch (errore) {
         esito.errori++
-        const scarico = errore instanceof ErroreScaricoFattura
-        scarichiFallitiDiFila = scarico ? scarichiFallitiDiFila + 1 : 0
+        // Una fattura che manca non dice che il provider e' giu': le altre si provano.
+        const providerGiu = errore instanceof ErroreScaricoFattura && !errore.permanente
+        scarichiFallitiDiFila = providerGiu ? scarichiFallitiDiFila + 1 : 0
         this.registraErrore(tenantId, e.id, errore)
-        await this.segnaErrorePassiva(tenantId, e, ora, scarico).catch(() => undefined)
+        await this.segnaErrorePassiva(tenantId, e, ora, errore).catch(() => undefined)
       }
     }
     return esito
@@ -143,18 +159,25 @@ export class ElaboraEventiSdiService {
     return 'scartati'
   }
 
-  /** Dopo 24 ore dal PRIMO errore la fattura si scarta e si segnala: mai persa in silenzio. */
+  /**
+   * Passati i tentativi minimi e l'attesa dal PRIMO errore (24 ore, una se il provider non ha la
+   * fattura) la fattura si scarta e si segnala: mai persa in silenzio.
+   */
   private async segnaErrorePassiva(
     tenantId: string,
     e: EventoPassivoDaElaborare,
     ora: Date,
-    scarico: boolean
+    errore: unknown
   ): Promise<void> {
     const primo = e.esitoPrecedente?.startsWith(PREFISSO_ERRORE_PASSIVA)
       ? new Date(e.esitoPrecedente.slice(PREFISSO_ERRORE_PASSIVA.length))
       : ora
-    if (ora.getTime() - primo.getTime() > DURATA_MASSIMA_ERRORI_PASSIVA_MS) {
-      const motivo = scarico ? 'PROVIDER_NON_DISPONIBILE' : 'ERRORE_ARCHIVIAZIONE'
+    const { motivo, attesa } = scartoPer(errore)
+    const tentativi = e.tentativi + 1
+    if (
+      tentativi >= TENTATIVI_MINIMI_PRIMA_DELLO_SCARTO &&
+      ora.getTime() - primo.getTime() > attesa
+    ) {
       const chiuse = await this.chiudi(tenantId, e.id, ora, `SCARTATA:${motivo}`)
       if (chiuse > 0) segnalaScartoFatturaRicevuta(tenantId, motivo)
       return
@@ -164,9 +187,9 @@ export class ElaboraEventiSdiService {
       tenantId,
       async () =>
         this.prisma.$executeRaw`
-        UPDATE "eventi_sdi_ricevuti" SET esito_elaborazione = ${nuovo}
-        WHERE id = ${e.id}::uuid AND tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
-          AND (esito_elaborazione IS NULL OR esito_elaborazione NOT LIKE 'ERRORE_DAL:%')`
+        UPDATE "eventi_sdi_ricevuti"
+        SET tentativi = tentativi + 1, esito_elaborazione = ${nuovo}
+        WHERE id = ${e.id}::uuid AND tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL`
     )
   }
 
