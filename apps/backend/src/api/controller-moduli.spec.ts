@@ -254,6 +254,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['ritiri', 'campo'],
     motivo: "Anagrafica autisti: serve ai ritiri (assegnazione) e all'app campo",
   },
+  'api/giri/coordinate.controller.ts': {
+    chiavi: ['ritiri'],
+    motivo: 'Coordinate delle sedi per la pianificazione dei giri',
+  },
   'api/ritiri/ritiri.controller.ts': { chiavi: ['ritiri'], motivo: 'Ritiri programmati' },
   'api/ritiri/stampa-ritiri.controller.ts': {
     chiavi: ['ritiri'],
