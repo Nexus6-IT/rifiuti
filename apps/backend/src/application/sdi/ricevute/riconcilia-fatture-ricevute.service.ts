@@ -14,11 +14,19 @@
 // accodato per intero: dopo un fermo, anche lungo, si recupera in piu' giri.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
+import {
+  codiceEAzienda,
+  type IdentitaAzienda,
+} from '../../../domain/fatturazione/ricevute/identita-fiscale'
 import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
 import { nomePulito } from '../../../infrastructure/fatturapa/ricevute/apri-file-fattura'
 import type { AmbienteSdi, PassoOnboardingSdi } from '../../../domain/fatturazione/sdi/codici'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
-import type { FatturaRicevutaGrezza, ProviderSdi } from '../../fatturazione/sdi/provider-sdi.port'
+import type {
+  ContestoProvider,
+  FatturaRicevutaGrezza,
+  ProviderSdi,
+} from '../../fatturazione/sdi/provider-sdi.port'
 import {
   ProviderSdiNonDisponibileError,
   RegistroProviderSdi,
@@ -141,6 +149,8 @@ export class RiconciliaFattureRicevuteService {
       throw e
     }
 
+    const intestataria = await this.intestataria(tenantId, config.contesto)
+
     const { dal, tagliata } = inizioFinestra(stato, ora)
     if (tagliata) {
       this.logger.warn(
@@ -153,8 +163,6 @@ export class RiconciliaFattureRicevuteService {
     } catch (e) {
       throw new Error(`fatture ricevute: elenco non riuscito (${tipoErrore(e)})`)
     }
-    esito.elencate = elencate.length
-
     let fallite = 0
     let tipoFallimento = ''
     const fallita = (e: unknown): void => {
@@ -163,9 +171,19 @@ export class RiconciliaFattureRicevuteService {
       this.logger.warn(`Fattura ricevuta non accodata (azienda ${tenantId}): ${tipoFallimento}`)
     }
 
+    if (intestataria) {
+      elencate = this.soloProprie(tenantId, intestataria, elencate)
+    }
+    esito.elencate = elencate.length
+
     const perEvento = new Map<string, FatturaRicevutaGrezza>()
     let scartate = 0
     for (const f of elencate) {
+      if (intestataria && !f.cessionario?.trim()) {
+        // Potrebbe essere di chiunque: accodarla mostrerebbe a un'azienda i dati di un'altra.
+        fallita({ name: 'CessionarioAssente' })
+        continue
+      }
       if (f.idProvider.trim().length > 0 && eMemorizzabile(f.idProvider)) {
         perEvento.set(idEventoRiconciliazione(config.ambiente, f.idProvider), f)
         continue
@@ -216,6 +234,48 @@ export class RiconciliaFattureRicevuteService {
       await this.avanza(tenantId, config, stato, ora)
     }
     return esito
+  }
+
+  /**
+   * Con l'account di piattaforma l'elenco puo' contenere le fatture di piu' aziende: serve sapere di
+   * chi tenerle, e senza l'id di configurazione il provider non si interroga nemmeno. Null con le
+   * credenziali proprie dell'azienda.
+   */
+  private async intestataria(
+    tenantId: string,
+    { credenziali, idConfigurazioneProvider }: ContestoProvider
+  ): Promise<IdentitaAzienda | null> {
+    if (credenziali !== null) return null
+    if (!idConfigurazioneProvider?.trim()) {
+      throw new Error('fatture ricevute: account di piattaforma senza id di configurazione')
+    }
+    const azienda = await nelContestoTenant(tenantId, () =>
+      this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { partitaIva: true, codiceFiscale: true },
+      })
+    )
+    if (!azienda?.partitaIva?.trim() && !azienda?.codiceFiscale?.trim()) {
+      throw new Error('fatture ricevute: azienda senza identita fiscale su account di piattaforma')
+    }
+    return azienda
+  }
+
+  /** Via le fatture di altre aziende; quelle senza cessionario restano, per essere segnalate. */
+  private soloProprie(
+    tenantId: string,
+    azienda: IdentitaAzienda,
+    elencate: FatturaRicevutaGrezza[]
+  ): FatturaRicevutaGrezza[] {
+    const tenute = elencate.filter(
+      f => !f.cessionario?.trim() || codiceEAzienda(f.cessionario, azienda)
+    )
+    if (tenute.length < elencate.length) {
+      this.logger.warn(
+        `Fatture ricevute dell'azienda ${tenantId}: ${elencate.length - tenute.length} di altre aziende nell'elenco, ignorate`
+      )
+    }
+    return tenute
   }
 
   /** Nell'ordine dell'elenco: le fatture senza evento e non gia' chiuse in via definitiva. */

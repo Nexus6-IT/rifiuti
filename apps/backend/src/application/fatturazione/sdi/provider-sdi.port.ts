@@ -69,6 +69,11 @@ export interface NotificaSdiGrezza {
 export interface FatturaRicevutaGrezza {
   idProvider: string
   nomeFile: string
+  /**
+   * Partita IVA o codice fiscale del cessionario. L'elenco di un account di piattaforma lo deve
+   * riportare: li' ci sono le fatture di piu' aziende.
+   */
+  cessionario?: string | null
 }
 
 /** Oltre questo tempo chi chiama `scaricaFatturaRicevuta` smette di aspettare e conta un errore. */
@@ -110,7 +115,10 @@ export interface ProviderSdi {
   ): Promise<InvioTrovato | null>
   /** Polling di ripiego: notifiche note al provider per un invio. */
   notifiche(ctx: ContestoProvider, idProvider: string): Promise<NotificaSdiGrezza[]>
-  /** Ripiego: fatture ricevute dal provider nell'intervallo [dal, al). */
+  /**
+   * Ripiego: fatture ricevute dal provider nell'intervallo [dal, al). Con l'account di piattaforma
+   * (`credenziali` null) solo quelle di `idConfigurazioneProvider`, col `cessionario`.
+   */
   fattureRicevute(
     ctx: ContestoProvider,
     intervallo: { dal: Date; al: Date }

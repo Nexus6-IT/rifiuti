@@ -120,7 +120,12 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     await sistema?.$disconnect()
   }, 120_000)
 
-  async function azienda({ registrato = true, passoIl = T0 } = {}) {
+  /** Con credenziali proprie; `piattaforma` = account di piattaforma, col suo id di configurazione. */
+  async function azienda({
+    registrato = true,
+    passoIl = T0,
+    piattaforma,
+  }: { registrato?: boolean; passoIl?: Date; piattaforma?: string | null } = {}) {
     const partitaIva = partitaIvaUnica()
     const t = await owner.tenant.create({
       data: { partitaIva, ragioneSociale: 'Passive SRL', country: 'IT' },
@@ -142,6 +147,9 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       provider: 'fake',
       ambiente: 'SANDBOX',
       segretoWebhook: SEGRETO,
+      ...(piattaforma === undefined
+        ? { credenziali: { apiKey: 'prova' } }
+        : { credenziali: null, idConfigurazioneProvider: piattaforma }),
       versione: 0,
     })
     if (registrato) {
@@ -781,6 +789,50 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await esiti(a.id)).toEqual(['ARCHIVIATA', 'GIA_PRESENTE'])
     expect(await owner.fatturaRicevuta.count({ where: { tenantId: a.id } })).toBe(1)
   })
+
+  it('account di piattaforma: solo le fatture della partita IVA dell’azienda', async () => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    const b = await azienda({ piattaforma: 'conf-2' })
+    const propria = idFattura(a.partitaIva)
+    registra(propria)
+    registra(idFattura(b.partitaIva))
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 1, accodate: 1, errori: 0 })
+
+    expect((await righeEventi(a.id)).map(r => r.corpo)).toEqual([
+      expect.objectContaining({ idFatturaProvider: propria }),
+    ])
+    expect(await finoAl(a.id)).toEqual(T0)
+  })
+
+  it('account di piattaforma: una fattura senza cessionario si segnala e la data non avanza', async () => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    registra(idFattura(a.partitaIva))
+    registra('senza-cessionario')
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 2, accodate: 1, errori: 1 })
+
+    expect(captureException.mock.calls[0][0].message).toContain('CessionarioAssente')
+    expect(await righeEventi(a.id)).toHaveLength(1)
+    expect(await finoAl(a.id)).toBeNull()
+  })
+
+  it.each([[null], ['  ']])(
+    'account di piattaforma con id di configurazione %j: elenco rifiutato, provider non interrogato',
+    async piattaforma => {
+      const a = await azienda({ piattaforma })
+      const spia = jest.spyOn(provider, 'fattureRicevute')
+
+      await expect(riconcilia.giroAzienda(a.id, T0)).rejects.toThrow(
+        'account di piattaforma senza id di configurazione'
+      )
+
+      expect(spia).not.toHaveBeenCalled()
+      expect(await finoAl(a.id)).toBeNull()
+    }
+  )
 
   it('non riapre gli eventi del webhook, ma riapre quelli con id lungo', async () => {
     const a = await azienda()

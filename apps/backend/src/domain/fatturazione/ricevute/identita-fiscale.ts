@@ -28,15 +28,26 @@ export function chiaveCedente(id: IdentitaFiscaleXml): string | null {
   return codiceFiscale ? `CF:${codiceFiscale}` : null
 }
 
+/** P.IVA (senza IT) e codice fiscale dell'azienda, normalizzati; vuoto se mancano entrambi. */
+function codiciAzienda(azienda: IdentitaAzienda): string[] {
+  return [
+    normalizza(azienda.partitaIva)?.replace(/^IT/, ''),
+    normalizza(azienda.codiceFiscale),
+  ].filter((v): v is string => !!v)
+}
+
+/** Vero se una P.IVA italiana (anche col prefisso IT) o un codice fiscale e' dell'azienda. */
+export function codiceEAzienda(codice: string, azienda: IdentitaAzienda): boolean {
+  const cercato = normalizza(codice)?.replace(/^IT(?=\d{11}$)/, '')
+  return !!cercato && codiciAzienda(azienda).includes(cercato)
+}
+
 /** Vero se IdCodice (con IdPaese IT) o CodiceFiscale del cessionario coincide con P.IVA o CF dell'azienda. */
 export function cessionarioEAzienda(
   cessionario: IdentitaFiscaleXml,
   azienda: IdentitaAzienda
 ): boolean {
-  const propri = [
-    normalizza(azienda.partitaIva)?.replace(/^IT/, ''),
-    normalizza(azienda.codiceFiscale),
-  ].filter(Boolean)
+  const propri = codiciAzienda(azienda)
   const delCessionario = [
     normalizza(cessionario.idPaese) === 'IT' ? normalizza(cessionario.idCodice) : null,
     normalizza(cessionario.codiceFiscale),

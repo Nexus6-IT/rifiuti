@@ -218,7 +218,11 @@ export class ProviderSdiFake implements ProviderSdi {
   ): Promise<FatturaRicevutaGrezza[]> {
     return [...this.ricevute.values()]
       .filter(f => f.ricevutaIl >= dal && f.ricevutaIl < al)
-      .map(({ idProvider, nomeFile }) => ({ idProvider, nomeFile }))
+      .map(({ idProvider, nomeFile }) => ({
+        idProvider,
+        nomeFile,
+        cessionario: datiDaIdFake(idProvider)?.cessionario ?? null,
+      }))
   }
 
   async scaricaFatturaRicevuta(
