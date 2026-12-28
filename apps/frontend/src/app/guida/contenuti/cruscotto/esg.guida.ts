@@ -43,7 +43,7 @@ export const GUIDA_ESG: GuidaPagina = {
     'La CO₂ è una stima con fattori indicativi: non usarla come rendicontazione ufficiale.',
     'Il periodo si riferisce alla data di creazione dei formulari.',
     'Il calcolo comprende tutti i formulari, anche le bozze e quelli annullati.',
-    "I formulari creati con il modulo dell'app contano come smaltimento, anche con un'operazione di recupero.",
+    'Recupero o smaltimento si legge dal codice R/D del formulario. Senza codice e senza altra indicazione il formulario conta come smaltimento.',
     'Le quantità sono sommate senza convertire le unità di misura dei formulari.',
   ],
   tour: [

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
 import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
+import { tipoOperazioneFir } from './tipo-operazione-fir'
 
 /**
  * Analytics Service
@@ -128,7 +129,7 @@ export class AnalyticsService {
   /**
    * Ripartizione dei rifiuti per tipo di operazione di destinazione:
    * recupero (R) vs smaltimento (D), con tasso di riciclo.
-   * Basato sul campo reale `wasteOperationType` dei FIR.
+   * Il lato di ogni FIR si legge con `tipoOperazioneFir` (codice R/D, poi tipo salvato).
    */
   async getWasteByDestination(tenantId: string): Promise<{
     recovery: { count: number; quantity: number }
@@ -136,7 +137,7 @@ export class AnalyticsService {
     recyclingRate: number
   }> {
     const groups = await this.prisma.fIR.groupBy({
-      by: ['wasteOperationType'],
+      by: ['wasteOperationType', 'wasteOperationCode'],
       where: { tenantId },
       _count: true,
       _sum: {
@@ -144,19 +145,15 @@ export class AnalyticsService {
       },
     })
 
-    let recovery = { count: 0, quantity: 0 }
-    let disposal = { count: 0, quantity: 0 }
+    const recovery = { count: 0, quantity: 0 }
+    const disposal = { count: 0, quantity: 0 }
 
     for (const group of groups) {
-      const entry = {
-        count: group._count,
-        quantity: Number(group._sum.quantity) || 0,
-      }
-      if (group.wasteOperationType === 'RECOVERY') {
-        recovery = entry
-      } else if (group.wasteOperationType === 'DISPOSAL') {
-        disposal = entry
-      }
+      const tipo = tipoOperazioneFir(group)
+      if (!tipo) continue
+      const lato = tipo === 'RECOVERY' ? recovery : disposal
+      lato.count += group._count
+      lato.quantity += Number(group._sum.quantity) || 0
     }
 
     const total = recovery.count + disposal.count

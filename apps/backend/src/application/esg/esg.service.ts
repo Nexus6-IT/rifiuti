@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
 import { co2FactorForCer } from './emission-factors'
+import { tipoOperazioneFir } from '../analytics/tipo-operazione-fir'
 
 export interface EsgReportRange {
   startDate?: Date
@@ -34,7 +35,7 @@ export interface EsgReport {
 /**
  * ESG Service — rendicontazione ambientale derivata dal dato RENTRI (FIR).
  *
- * Trasforma i movimenti FIR (con `wasteOperationType` recupero/smaltimento) in
+ * Trasforma i movimenti FIR (recupero/smaltimento, v. `tipoOperazioneFir`) in
  * indicatori ESG: tasso di recupero, kg deviati da discarica e **CO₂ evitata**
  * stimata. È il differenziatore "ESG dal dato RENTRI": i dati sono già in casa,
  * qui vengono aggregati e convertiti.
@@ -58,9 +59,9 @@ export class EsgService {
       if (range.endDate) where.createdAt.lte = range.endDate
     }
 
-    // Aggregazione per CER + tipo operazione: una sola groupBy.
+    // Aggregazione per CER + operazione (tipo e codice): una sola groupBy.
     const groups = await this.prisma.fIR.groupBy({
-      by: ['cerCode', 'wasteOperationType'],
+      by: ['cerCode', 'wasteOperationType', 'wasteOperationCode'],
       where,
       _sum: { quantity: true },
     })
@@ -70,9 +71,10 @@ export class EsgService {
     for (const g of groups) {
       const qty = g._sum.quantity ? Number(g._sum.quantity) : 0
       const entry = perCer.get(g.cerCode) ?? { recoveryKg: 0, disposalKg: 0 }
-      if (g.wasteOperationType === 'RECOVERY') {
+      const tipo = tipoOperazioneFir(g)
+      if (tipo === 'RECOVERY') {
         entry.recoveryKg += qty
-      } else if (g.wasteOperationType === 'DISPOSAL') {
+      } else if (tipo === 'DISPOSAL') {
         entry.disposalKg += qty
       }
       perCer.set(g.cerCode, entry)

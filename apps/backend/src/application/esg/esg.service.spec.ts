@@ -71,7 +71,36 @@ describe('EsgService', () => {
     expect(args.where.tenantId).toBe('tenant-xyz')
     expect(args.where.createdAt.gte).toEqual(from)
     expect(args.where.createdAt.lte).toEqual(to)
-    expect(args.by).toEqual(['cerCode', 'wasteOperationType'])
+    expect(args.by).toEqual(['cerCode', 'wasteOperationType', 'wasteOperationCode'])
+  })
+
+  it('il codice R/D del formulario precede il tipo salvato (default DISPOSAL)', async () => {
+    ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
+      {
+        cerCode: '150101',
+        wasteOperationType: 'DISPOSAL',
+        wasteOperationCode: 'R13',
+        _sum: { quantity: 100 },
+      },
+      {
+        cerCode: '150101',
+        wasteOperationType: 'RECOVERY',
+        wasteOperationCode: 'D15',
+        _sum: { quantity: 30 },
+      },
+      // senza codice resta il tipo salvato
+      {
+        cerCode: '150101',
+        wasteOperationType: 'DISPOSAL',
+        wasteOperationCode: null,
+        _sum: { quantity: 5 },
+      },
+    ])
+
+    const report = await service.getEnvironmentalReport('tenant-1')
+
+    expect(report.totals.recoveryKg).toBe(100)
+    expect(report.totals.disposalKg).toBe(35)
   })
 
   it('non divide per zero quando non ci sono FIR', async () => {

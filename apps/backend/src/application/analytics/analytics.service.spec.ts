@@ -143,8 +143,39 @@ describe('AnalyticsService', () => {
       // 80 recupero su 100 totali = 0.8
       expect(byDestination.recyclingRate).toBeCloseTo(0.8, 5)
       expect(prisma.fIR.groupBy).toHaveBeenCalledWith(
-        expect.objectContaining({ by: ['wasteOperationType'], where: { tenantId: 'tenant-1' } })
+        expect.objectContaining({
+          by: ['wasteOperationType', 'wasteOperationCode'],
+          where: { tenantId: 'tenant-1' },
+        })
       )
+    })
+
+    it('il codice R/D precede il tipo salvato e le righe dello stesso lato si sommano', async () => {
+      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
+        {
+          wasteOperationType: 'DISPOSAL',
+          wasteOperationCode: 'R3',
+          _count: 2,
+          _sum: { quantity: 200 },
+        },
+        {
+          wasteOperationType: 'RECOVERY',
+          wasteOperationCode: null,
+          _count: 1,
+          _sum: { quantity: 50 },
+        },
+        {
+          wasteOperationType: 'DISPOSAL',
+          wasteOperationCode: 'D10',
+          _count: 1,
+          _sum: { quantity: 10 },
+        },
+      ])
+
+      const byDestination = await service.getWasteByDestination('tenant-1')
+
+      expect(byDestination.recovery).toEqual({ count: 3, quantity: 250 })
+      expect(byDestination.disposal).toEqual({ count: 1, quantity: 10 })
     })
   })
 

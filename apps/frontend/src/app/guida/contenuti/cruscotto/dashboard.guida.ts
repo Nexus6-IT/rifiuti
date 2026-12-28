@@ -61,7 +61,7 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
   attenzione: [
     "La voce **Conformità** è un punteggio calcolato dall'app: non è una certificazione.",
     'Le quantità in **Destinazione** e **Top 10 codici CER** sommano le cifre dei formulari senza convertire le unità.',
-    "I formulari creati con il modulo dell'app contano come **Smaltimento**, anche con un'operazione di recupero.",
+    'Recupero o **Smaltimento** si legge dal codice R/D del formulario. Senza codice e senza altra indicazione il formulario conta come **Smaltimento**.',
     'Il file CSV ha le intestazioni in inglese.',
   ],
   tour: [
