@@ -260,3 +260,11 @@
     transition: none !important;
   }
 }
+
+// Un riquadro fisso si ripeterebbe su ogni foglio stampato.
+@media print {
+  .guida-invito,
+  .main__inner:has(.guida-invito)::after {
+    display: none;
+  }
+}
