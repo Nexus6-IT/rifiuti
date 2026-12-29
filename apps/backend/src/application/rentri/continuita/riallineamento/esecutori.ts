@@ -73,13 +73,6 @@ export interface PorteRiallineamento {
     tenantId: string,
     scansioneId: string
   ): Promise<EsitoCaricamentoScansione>
-  /** Annulla la scansione in attesa del FIR e ne cancella il file (FIR annullato). */
-  annullaScansioniDifferite(tenantId: string, firId: string): Promise<void>
-  /**
-   * La copia del FIR e' registrata: se la scansione salvata e' lo STESSO file la si chiude (`CARICATA`, file
-   * cancellato). Una scansione con un altro file resta all'utente.
-   */
-  chiudiScansioneGiaRegistrata(tenantId: string, firId: string): Promise<void>
   /** Annotazioni del registro ancora da trasmettere (o in invio) nate fino alla chiusura dell'ultimo periodo. */
   annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number>
   /** Fra quelle da trasmettere, le righe ferme in uno stato che chiede una persona (rifiutata, non trasmissibile, incerta). */
@@ -127,26 +120,16 @@ const firAnnullatoNonDovuta: ControlloLocale = async ({ tenantId, voce }, porte)
 
 /**
  * Controlli che valgono per ogni voce, anche a gesto, e non toccano l'ente. Tipi assenti = nessun controllo
- * (`NUMERO_DA_ANNULLARE` non si chiude da solo ma scarta la scansione salvata; `OPERAZIONE_SOSPESA` non ha controlli).
+ * (`NUMERO_DA_ANNULLARE` e `OPERAZIONE_SOSPESA` si chiudono solo a mano). Chiudere la voce non tocca la scansione
+ * salvata: se non serve piu' l'elenco lo dice e la elimina l'utente.
  */
 export const CONTROLLI_LOCALI: Readonly<Partial<Record<RiallineamentoTipo, ControlloLocale>>> = {
   TRASMISSIONE_PERICOLOSO: firAnnullatoNonDovuta,
-  // FIR annullato in continuita': la voce di copia non nasce (nasce questa), ma la scansione salvata non serve piu':
-  // si annulla e il file si cancella. La voce resta a gesto (L7): nessuna chiusura.
-  NUMERO_DA_ANNULLARE: async ({ tenantId, voce }, porte) => {
-    await porte.annullaScansioniDifferite(tenantId, voce.oggettoId)
-    return null
-  },
   COPIA_CARTACEA: async (contesto, porte) => {
     const annullato = await firAnnullatoNonDovuta(contesto, porte)
-    if (annullato) {
-      // Un FIR annullato non ha piu' una copia da caricare: la scansione salvata si scarta e il file si cancella.
-      await porte.annullaScansioniDifferite(contesto.tenantId, contesto.voce.oggettoId)
-      return annullato
-    }
+    if (annullato) return annullato
     // «La lettura delle copie registrate la trova gia' fatta»: l'utente (o l'«Aggiorna») l'ha gia' caricata.
     if (await porte.copiaCartaceaRegistrata(contesto.tenantId, contesto.voce.oggettoId)) {
-      await porte.chiudiScansioneGiaRegistrata(contesto.tenantId, contesto.voce.oggettoId)
       return { tipo: 'FATTA', prova: "Copia cartacea gia' registrata presso l'ente" }
     }
     // La scansione salvata in continuita' e' gia' stata caricata (anche con il clic, a interruttore spento).

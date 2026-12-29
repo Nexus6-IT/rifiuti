@@ -6,7 +6,11 @@ import {
 } from '../../../../domain/rentri/continuita/codici'
 import { ordinaVoci } from '../../../../domain/rentri/continuita/ordine-riallineamento'
 import type { PeriodoContinuita } from '../periodi-continuita.repository'
-import type { CopiaDifferitaMeta, StatoCopiaDifferita } from '../copie-differite/copia-differita'
+import type {
+  AvvisoScansione,
+  CopiaDifferitaMeta,
+  StatoCopiaDifferita,
+} from '../copie-differite/copia-differita'
 import { copiaDifferitaAutomaticaAttiva } from '../copie-differite/copie-differite-automatica-attiva'
 import { CopieDifferiteRepository } from '../copie-differite/copie-differite.repository'
 import { PeriodoContinuitaNonTrovatoError } from './riallineamento-errori'
@@ -24,6 +28,8 @@ export interface ScansioneSalvata {
   stato: StatoCopiaDifferita
   /** Codice dell'ultimo tentativo fallito, se `IN_ERRORE`. */
   erroreCodice: string | null
+  /** Perche' non serve piu', se e' cosi': resta finche' l'utente non la elimina. */
+  avviso: AvvisoScansione | null
 }
 
 /** Una voce come la vede l'API. */
@@ -89,6 +95,7 @@ function comeScansione(c: CopiaDifferitaMeta): ScansioneSalvata {
     salvataIl: c.salvataIl,
     stato: c.stato,
     erroreCodice: c.erroreCodice,
+    avviso: c.avviso,
   }
 }
 
@@ -105,6 +112,7 @@ export function comeVoceElenco(
     v.tipo === 'COPIA_CARTACEA' &&
     copiaDifferitaAutomaticaAttiva() &&
     !!scansione &&
+    scansione.avviso === null &&
     (scansione.stato === 'DA_CARICARE' || scansione.stato === 'IN_ERRORE')
   return {
     id: v.id,

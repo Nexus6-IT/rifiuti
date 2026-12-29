@@ -17,6 +17,7 @@ import {
   VoceRiallineamento,
   messaggioErroreContinuita,
   scansioneInAttesa,
+  testoAvvisoScansione,
 } from './continuita.service'
 
 export const ETICHETTA_TIPO: Readonly<Record<TipoVoce, string>> = {
@@ -53,6 +54,8 @@ export function azioneUtente(voce: VoceRiallineamento): string | null {
   if (TERMINALI.includes(voce.stato)) return null
   switch (voce.tipo) {
     case 'COPIA_CARTACEA':
+      // Che cosa fare lo dice l'avviso della scansione.
+      if (voce.scansioneSalvata?.avviso) return null
       if (scansioneInAttesa(voce.scansioneSalvata)) {
         return voce.esecuzione === 'AUTOMATICA'
           ? 'Hai salvato la scansione durante la continuità: WasteFlow la carica da solo; puoi anche caricarla subito.'
@@ -162,6 +165,12 @@ function dataIt(iso: string): string {
                     Scansione salvata: {{ sc.nomeFile }}, il {{ data(sc.salvataIl) }}
                     @if (sc.stato === 'IN_ERRORE' && sc.erroreCodice) {
                       (ultimo tentativo non riuscito: {{ sc.erroreCodice }})
+                    }
+                    @if (avvisoScansione(sc); as avviso) {
+                      <div data-testid="ria-scansione-avviso">
+                        {{ avviso }} Resta salvata finché non la elimini dalla pagina «Copie
+                        cartacee dei FIR».
+                      </div>
                     }
                   </div>
                 }
@@ -404,8 +413,14 @@ export class RiallineamentoComponent implements OnChanges {
   }
   /** La voce ha una scansione salvata ancora da caricare. */
   inAttesa(v: VoceRiallineamento): boolean {
-    return v.tipo === 'COPIA_CARTACEA' && scansioneInAttesa(v.scansioneSalvata)
+    return (
+      v.tipo === 'COPIA_CARTACEA' &&
+      scansioneInAttesa(v.scansioneSalvata) &&
+      v.scansioneSalvata?.avviso !== 'FIR_ANNULLATO'
+    )
   }
+  /** Perche' la scansione salvata non serve piu', o `null`. */
+  readonly avvisoScansione = testoAvvisoScansione
 
   /** L'utente ha risposto alla domanda del backend: si ripete la stessa richiesta con la conferma. */
   rispondi(conferma: ConfermaCaricamento): void {

@@ -90,6 +90,7 @@ export interface ScansioneSalvata {
   salvataIl: string
   stato: StatoScansione
   erroreCodice: string | null
+  avviso?: AvvisoScansione | null
 }
 
 /** Una scansione salvata in continuita' (`GET /rentri/copie-cartacee/differite`): metadati, mai il file. */
@@ -104,6 +105,26 @@ export interface ScansioneDifferita {
   erroreCodice: string | null
   salvataIl: string
   caricataIl: string | null
+  avviso?: AvvisoScansione | null
+}
+
+/** Perche' una scansione ancora salvata non serve piu'. Non si scarta da sola: la elimina l'utente. */
+export type AvvisoScansione = 'FIR_ANNULLATO' | 'COPIA_GIA_CARICATA' | 'NON_DOVUTA'
+
+/** Il testo dell'avviso; `null` se la scansione serve ancora. */
+export function testoAvvisoScansione(
+  s: { avviso?: AvvisoScansione | null } | null | undefined
+): string | null {
+  switch (s?.avviso) {
+    case 'FIR_ANNULLATO':
+      return 'Il FIR è stato annullato: questa scansione non serve più.'
+    case 'COPIA_GIA_CARICATA':
+      return 'Per il FIR una copia è già registrata presso l’ente: questa scansione non serve più, se la copia è quella giusta.'
+    case 'NON_DOVUTA':
+      return 'La copia è segnata come non dovuta: questa scansione non serve più.'
+    default:
+      return null
+  }
 }
 
 /** La scansione e' ancora in attesa di essere caricata all'ente. */

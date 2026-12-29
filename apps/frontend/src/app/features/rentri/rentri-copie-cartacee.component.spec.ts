@@ -77,6 +77,7 @@ function scansione(over: Partial<ScansioneDifferita> = {}): ScansioneDifferita {
     erroreCodice: null,
     salvataIl: '2026-12-10T09:00:00.000Z',
     caricataIl: null,
+    avviso: null,
     ...over,
   }
 }
@@ -477,6 +478,29 @@ describe('RentriCopieCartaceeComponent', () => {
         fixture.detectChanges()
         expect(service.carica).toHaveBeenCalledTimes(1)
         expect(q('copie-cartacee-errore-invio')?.textContent).toContain('puo essere doppia')
+      })
+
+      it('scansione che non serve piu: lo spiega, resta eliminabile; «Carica» manca solo per un FIR annullato', () => {
+        setup('OPERATOR', [], {
+          scansioni: [
+            scansione(),
+            scansione({ id: 'sc2', avviso: 'COPIA_GIA_CARICATA', stato: 'IN_ERRORE' }),
+            scansione({ id: 'sc3', avviso: 'NON_DOVUTA' }),
+            scansione({ id: 'sc4', avviso: 'FIR_ANNULLATO' }),
+          ],
+        })
+        fixture.detectChanges()
+        expect(q('scansione-avviso-sc1')).toBeNull()
+        expect(q('scansione-avviso-sc2')?.textContent).toContain('già registrata')
+        expect(q('scansione-avviso-sc3')?.textContent).toContain('non dovuta')
+        expect(q('scansione-avviso-sc4')?.textContent).toContain('annullato')
+        for (const id of ['sc2', 'sc3', 'sc4']) {
+          expect(q(`scansione-stato-${id}`)?.textContent).toContain('Non serve più')
+          expect(q(`scansione-elimina-${id}`)).not.toBeNull()
+        }
+        expect(q('scansione-carica-sc2')).not.toBeNull()
+        expect(q('scansione-carica-sc3')).not.toBeNull()
+        expect(q('scansione-carica-sc4')).toBeNull()
       })
 
       it('piu domande di fila: ogni risposta si aggiunge a quelle gia date', () => {

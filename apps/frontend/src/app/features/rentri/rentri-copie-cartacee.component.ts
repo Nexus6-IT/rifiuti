@@ -21,6 +21,7 @@ import {
   inContinuita,
   messaggioErroreContinuita,
   scansioneInAttesa,
+  testoAvvisoScansione,
 } from './continuita/continuita.service'
 import {
   ConfermaCaricamento,
@@ -321,19 +322,26 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                   <td>{{ s.salvataIl | date: 'dd/MM/yyyy HH:mm' }}</td>
                   <td>
                     <p-tag
-                      [value]="nomeStatoScansione(s)"
+                      [value]="avvisoScansione(s) ? 'Non serve più' : nomeStatoScansione(s)"
                       [severity]="
-                        s.stato === 'IN_ERRORE'
-                          ? 'danger'
-                          : s.stato === 'CARICATA'
-                            ? 'success'
-                            : 'warning'
+                        avvisoScansione(s)
+                          ? 'info'
+                          : s.stato === 'IN_ERRORE'
+                            ? 'danger'
+                            : s.stato === 'CARICATA'
+                              ? 'success'
+                              : 'warning'
                       "
                       [attr.data-testid]="'scansione-stato-' + s.id"
                     ></p-tag>
+                    @if (avvisoScansione(s); as avviso) {
+                      <div class="text-secondary" [attr.data-testid]="'scansione-avviso-' + s.id">
+                        {{ avviso }} Resta salvata finché non premi «Elimina».
+                      </div>
+                    }
                   </td>
                   <td class="cc-azioni">
-                    @if (inAttesa(s)) {
+                    @if (inAttesa(s) && s.avviso !== 'FIR_ANNULLATO') {
                       <p-button
                         label="Carica all'ente"
                         icon="pi pi-upload"
@@ -345,6 +353,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                         [attr.data-testid]="'scansione-carica-' + s.id"
                         [attr.aria-label]="'Carica all’ente la scansione del FIR ' + s.numeroFir"
                       ></p-button>
+                    }
+                    @if (inAttesa(s)) {
                       <p-button
                         label="Elimina"
                         icon="pi pi-trash"
@@ -684,6 +694,11 @@ export class RentriCopieCartaceeComponent implements OnInit {
 
   inAttesa(s: ScansioneDifferita): boolean {
     return scansioneInAttesa(s)
+  }
+
+  /** Perche' la scansione non serve piu', o `null`. */
+  avvisoScansione(s: ScansioneDifferita): string | null {
+    return testoAvvisoScansione(s)
   }
 
   nomeStatoScansione(s: ScansioneDifferita): string {

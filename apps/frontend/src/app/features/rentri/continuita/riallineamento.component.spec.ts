@@ -91,6 +91,7 @@ describe('azioneUtente con la scansione salvata', () => {
     salvataIl: '2026-12-10T09:00:00.000Z',
     stato,
     erroreCodice: null,
+    avviso: null,
   })
 
   it('con la scansione in attesa invita a caricarla, senza promettere nulla sui termini', () => {
@@ -265,6 +266,7 @@ describe('RiallineamentoComponent', () => {
           salvataIl: '2026-12-10T09:00:00.000Z',
           stato,
           erroreCodice: stato === 'IN_ERRORE' ? 'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE' : null,
+          avviso: null,
         },
       })
 
@@ -309,6 +311,24 @@ describe('RiallineamentoComponent', () => {
       c.rispondi({ nuovoInvio: true })
       expect(service.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
       expect(c.daConfermare()).toBeNull()
+    })
+
+    it('scansione che non serve più: l avviso c è anche a voce chiusa e dice dove eliminarla', () => {
+      const v = conScansione()
+      v.stato = 'FATTA'
+      v.scansioneSalvata!.avviso = 'COPIA_GIA_CARICATA'
+      setup(elenco([v]), { puoRiprovare: true })
+      expect(q('ria-scansione-avviso')?.textContent).toContain('già registrata')
+      expect(q('ria-scansione-avviso')?.textContent).toContain('Copie cartacee')
+    })
+
+    it('FIR annullato: avviso, nessun invito a caricare e nessun pulsante', () => {
+      const v = conScansione()
+      v.scansioneSalvata!.avviso = 'FIR_ANNULLATO'
+      setup(elenco([v]), { puoRiprovare: true })
+      expect(q('ria-scansione-avviso')?.textContent).toContain('annullato')
+      expect(q('ria-carica-scansione')).toBeNull()
+      expect(q('ria-azione')).toBeNull()
     })
 
     it('senza permesso di riprovare non c è il pulsante', () => {

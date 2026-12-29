@@ -417,7 +417,6 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(await repo.leggiConFile(b.tenantId, salvata.id)).toBeNull()
       expect(await repo.annulla(b.tenantId, salvata.id)).toBe(false)
       expect(await repo.segnaErrore(b.tenantId, salvata.id, 'X')).toBe(false)
-      expect(await repo.annullaPerFir(b.tenantId, firA)).toBe(0)
       expect((await lettura(salvata.id)).stato).toBe('DA_CARICARE')
       // WITH CHECK: scrivere una riga dell'azienda A dal contesto di B e' respinto.
       await expect(
@@ -498,7 +497,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect((await repo.perFir(az.tenantId, [fir])).get(fir)?.stato).toBe('CARICATA')
     })
 
-    it('segnaErrore tiene il file e il solo codice; annulla e annullaPerFir cancellano il file', async () => {
+    it('segnaErrore tiene il file e il solo codice; annulla cancella il file', async () => {
       const az = await azienda('Errore SRL')
       const fir = await creaFir(az)
       const crea = (firId: string) =>
@@ -521,10 +520,10 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect((await repo.leggi(az.tenantId, s.id))?.erroreCodice).toBe(
         'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE'
       )
-      // IN_ERRORE e ancora in attesa: si annulla per FIR.
-      expect(await repo.annullaPerFir(az.tenantId, fir)).toBe(1)
+      // IN_ERRORE e ancora in attesa: si annulla.
+      expect(await repo.annulla(az.tenantId, s.id)).toBe(true)
       expect(await lettura(s.id)).toEqual({ stato: 'ANNULLATA', file_nullo: true, copia_id: null })
-      expect(await repo.annullaPerFir(az.tenantId, fir)).toBe(0)
+      expect(await repo.annulla(az.tenantId, s.id)).toBe(false)
       // perFir ignora le annullate.
       expect((await repo.perFir(az.tenantId, [fir])).size).toBe(0)
       const fir2 = await creaFir(az)
@@ -811,7 +810,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect((await lettura(s.id)).stato).toBe('CARICATA')
     })
 
-    it('carica: FIR annullato nel frattempo = scansione ANNULLATA (file cancellato), nessuna chiamata', async () => {
+    it('carica: FIR annullato nel frattempo = nessuna chiamata, la scansione resta con l avviso; la elimina l utente', async () => {
       const az = await azienda('Annullato SRL')
       const fir = await creaFir(az)
       const s = await salva.execute(comando(az, fir))
@@ -826,7 +825,11 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         metadata: { rule: 'COPIA_DIFFERITA_FIR_ANNULLATO' },
       })
       expect(esegui).not.toHaveBeenCalled()
+      expect(await lettura(s.id)).toMatchObject({ stato: 'DA_CARICARE', file_nullo: false })
+      expect((await repo.leggi(az.tenantId, s.id))?.avviso).toBe('FIR_ANNULLATO')
+      await new AnnullaCopiaDifferitaUseCase(repo, logger as never).execute(az.tenantId, s.id)
       expect(await lettura(s.id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
+      expect((await repo.leggi(az.tenantId, s.id))?.avviso).toBeNull()
     })
 
     it('carica: due richieste in parallelo fanno UNA sola chiamata all ente; l altra e 409 IN_CORSO', async () => {
@@ -877,9 +880,8 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(await repo.reclama(az.tenantId, s.id)).toBe(true)
       expect((await lettura(s.id)).stato).toBe('IN_CORSO')
       expect(await repo.reclama(az.tenantId, s.id)).toBe(false)
-      // Un IN_CORSO non si elimina ne si annulla da FIR: il file serve al caricamento in atto.
+      // Un IN_CORSO non si elimina: il file serve al caricamento in atto.
       expect(await repo.annulla(az.tenantId, s.id)).toBe(false)
-      expect(await repo.annullaPerFir(az.tenantId, fir)).toBe(0)
       await owner.$executeRaw`
         UPDATE rentri_copie_cartacee_differite SET aggiornata_il = now() - interval '16 minutes'
          WHERE id = ${s.id}::uuid`
@@ -1323,14 +1325,14 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         )
       })
 
-      it('W gia presso l ente, X a mano riconosciuta in W, poi il controllo del job: il file resta', async () => {
+      it('W gia presso l ente, X a mano riconosciuta in W: la scansione salvata resta con l avviso', async () => {
         const s = await scenarioInvio('PortalePrima SRL')
         const w = dalPortale()
         s.ente.copie.push(w)
         expect(regola(await s.aMano().catch(x => x))).toBe('COPIA_CARTACEA_DA_VERIFICARE')
         expect(await s.aMano(PDF, riconosco(w.identificativo))).toMatchObject({ giaPresente: true })
-        expect(await repo.chiudiGiaRegistrata(s.az.tenantId, s.fir)).toBe(false)
         expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
+        expect((await repo.leggi(s.az.tenantId, s.scansione.id))?.avviso).toBe('COPIA_GIA_CARICATA')
       })
 
       it('copia dal nostro invio: ESITO_INVIO, che un adozione dall elenco non abbassa ne riscrive', async () => {
@@ -1592,7 +1594,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       })
     })
 
-    it('FIR annullato: la voce e NON_DOVUTA e la scansione ANNULLATA con il file cancellato', async () => {
+    it('FIR annullato: la voce e NON_DOVUTA, la scansione resta con l avviso (decisione 3)', async () => {
       delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
       const { az, fir, scansione, voceId } = await scenario('FirAnnullato SRL')
       await owner.$executeRaw`UPDATE firs SET status = 'CANCELLED'::fir_status WHERE id = ${fir}::uuid`
@@ -1600,13 +1602,12 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       const r = await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
       expect(r.esiti.NON_DOVUTA).toBe(1)
       expect((await statoVoce(voceId)).stato).toBe('NON_DOVUTA')
-      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
-        stato: 'ANNULLATA',
-        file_nullo: true,
-      })
+      const id = (scansione as { id: string }).id
+      expect(await lettura(id)).toMatchObject({ stato: 'DA_CARICARE', file_nullo: false })
+      expect((await repo.leggi(az.tenantId, id))?.avviso).toBe('FIR_ANNULLATO')
     })
 
-    it('FIR annullato in continuita: la voce NUMERO_DA_ANNULLARE scarta la scansione (file cancellato) e resta a gesto', async () => {
+    it('FIR annullato in continuita: la voce NUMERO_DA_ANNULLARE non tocca la scansione, che resta con l avviso', async () => {
       delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
       const az = await azienda('AnnulloContinuita SRL')
       const fir = await creaFir(az)
@@ -1624,7 +1625,8 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       })
       const { uc } = costruisci(jest.fn())
       await uc.eseguiAzienda(az.tenantId, { serviziEseguibili: new Set(['FORMULARI']) })
-      expect(await lettura(scansione.id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
+      expect(await lettura(scansione.id)).toMatchObject({ stato: 'DA_CARICARE', file_nullo: false })
+      expect((await repo.elenca(az.tenantId))[0].avviso).toBe('FIR_ANNULLATO')
       expect((await statoVoce(v.id)).stato).toBe('DA_FARE')
     })
 
@@ -1717,58 +1719,67 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(await statoVoce(voceId)).toMatchObject({ stato: 'IN_ERRORE', tentativi: 5 })
     })
 
-    it('voce chiusa dalla copia a mano con lo STESSO file: la scansione salvata si chiude e il file si cancella', async () => {
-      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
-      const { az, fir, scansione, voceId } = await scenario('StessoFile SRL')
-      const copia = await copiaCerta(az, fir, SHA_PDF)
-      const { uc } = costruisci(jest.fn())
-      expect((await giro(uc, az)).esiti.FATTA).toBe(1)
-      expect((await statoVoce(voceId)).stato).toBe('FATTA')
-      expect(await lettura((scansione as { id: string }).id)).toEqual({
-        stato: 'CARICATA',
-        file_nullo: true,
-        copia_id: copia.id,
-      })
-    })
-
-    it.each(['ELENCO_ENTE', null])(
-      'copia con la stessa impronta ma non confermata dal nostro invio (%s): la voce si chiude, il file resta',
-      async provenienza => {
+    it.each([
+      ['stesso file dal nostro invio', SHA_PDF, 'ESITO_INVIO'],
+      ['stessa impronta, riconosciuta nell elenco', SHA_PDF, 'ELENCO_ENTE'],
+      ['stessa impronta, provenienza non nota', SHA_PDF, null],
+      ['un altro file', 'd'.repeat(64), 'ESITO_INVIO'],
+    ])(
+      'copia caricata a mano (%s): la voce si chiude, la scansione resta con l avviso e la elimina l utente',
+      async (_nome, sha256, provenienza) => {
         delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
-        const { az, fir, scansione, voceId } = await scenario('NonConfermata SRL')
+        const { az, fir, scansione, voceId } = await scenario('GiaCaricata SRL')
         const id = (scansione as { id: string }).id
-        await copiaCerta(az, fir, SHA_PDF, provenienza)
+        expect((await repo.leggi(az.tenantId, id))?.avviso).toBeNull()
+        await copiaCerta(az, fir, sha256, provenienza)
         await giro(costruisci(jest.fn()).uc, az)
         expect((await statoVoce(voceId)).stato).toBe('FATTA')
-        expect(await lettura(id)).toEqual({ stato: 'IN_ERRORE', file_nullo: false, copia_id: null })
-        expect((await repo.leggi(az.tenantId, id))?.erroreCodice).toBe(
-          'COPIA_DIFFERITA_DA_CONFERMARE'
-        )
+        expect(await lettura(id)).toEqual({
+          stato: 'DA_CARICARE',
+          file_nullo: false,
+          copia_id: null,
+        })
+        expect((await repo.elenca(az.tenantId))[0].avviso).toBe('COPIA_GIA_CARICATA')
+        await new AnnullaCopiaDifferitaUseCase(repo, logger as never).execute(az.tenantId, id)
+        expect(await lettura(id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
       }
     )
 
-    it('piu copie con la stessa impronta: vale quella confermata', async () => {
-      const { az, fir, scansione } = await scenario('DueStesse SRL')
-      await copiaCerta(az, fir, SHA_PDF, 'ELENCO_ENTE')
-      const buona = await copiaCerta(az, fir, SHA_PDF)
-      expect(await repo.chiudiGiaRegistrata(az.tenantId, fir)).toBe(true)
-      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
-        stato: 'CARICATA',
-        copia_id: buona.id,
-      })
+    it('avviso: conta la copia rimasta senza FIR con lo stesso numero, non un invio senza esito ne la copia di altri', async () => {
+      const { az, fir, scansione } = await scenario('Avviso SRL')
+      const id = (scansione as { id: string }).id
+      const avviso = async () => (await repo.perFir(az.tenantId, [fir])).get(fir)?.avviso
+      const c = await copiaCerta(az, fir, 'd'.repeat(64))
+      const segna = (data: object) =>
+        owner.firCopiaCartaceaRentri.update({ where: { id: c.id }, data })
+      await segna({ identificativoEnte: 'incerta:x' })
+      expect(await avviso()).toBeNull()
+      await segna({ identificativoEnte: `ente-${randomUUID()}`, firId: null })
+      expect(await avviso()).toBe('COPIA_GIA_CARICATA')
+      await segna({ numeroFir: 'ZZZZ999999ZZ' })
+      expect(await avviso()).toBeNull()
+      await segna({ firId: fir, verso: 'RICEVUTA', stato: 'DA_CONFERMARE' })
+      expect(await avviso()).toBeNull()
+      // Durante un caricamento in atto non si dice niente.
+      await segna({ verso: 'CARICATA', stato: 'CARICATA' })
+      await repo.reclama(az.tenantId, id)
+      expect(await avviso()).toBeNull()
     })
 
-    it('voce chiusa dalla copia a mano con un ALTRO file: la scansione salvata resta all utente', async () => {
-      delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
-      const { az, fir, scansione, voceId } = await scenario('AltroFileVoce SRL')
-      await copiaCerta(az, fir, 'd'.repeat(64))
-      const { uc } = costruisci(jest.fn())
-      await giro(uc, az)
-      expect((await statoVoce(voceId)).stato).toBe('FATTA')
-      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
-        stato: 'DA_CARICARE',
-        file_nullo: false,
-      })
+    it('voce segnata come non dovuta: la scansione resta con l avviso e si puo ancora caricare', async () => {
+      const { az, scansione, voceId } = await scenario('NonDovuta SRL')
+      const id = (scansione as { id: string }).id
+      await owner.$executeRaw`
+        UPDATE rentri_riallineamenti SET stato = 'NON_DOVUTA', motivo_chiusura = 'fatta sul portale',
+               chiusa_da = ${az.adminId}::uuid
+         WHERE id = ${voceId}::uuid`
+      expect((await repo.leggi(az.tenantId, id))?.avviso).toBe('NON_DOVUTA')
+      const elenco = await new LeggiElencoRiallineamentoUseCase(
+        new RiallineamentiRepository(app),
+        repo
+      ).execute(az.tenantId, az.periodoId)
+      expect(elenco.voci[0].scansioneSalvata).toMatchObject({ avviso: 'NON_DOVUTA' })
+      expect(await lettura(id)).toMatchObject({ stato: 'DA_CARICARE', file_nullo: false })
     })
 
     const abbandona = (id: string) => owner.$executeRaw`
@@ -1801,7 +1812,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(await lettura(id)).toMatchObject({ stato: 'ANNULLATA', file_nullo: true })
     })
 
-    it('IN_CORSO abbandonato: il job (flag acceso) lo riprende; un FIR annullato lo scarta', async () => {
+    it('IN_CORSO abbandonato: il job (flag acceso) lo riprende', async () => {
       process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
       const { az, fir, scansione, voceId } = await scenario('Ripresa SRL')
       const id = (scansione as { id: string }).id
@@ -1814,12 +1825,6 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect(esegui).toHaveBeenCalledTimes(1)
       expect((await statoVoce(voceId)).stato).toBe('FATTA')
       expect((await lettura(id)).stato).toBe('CARICATA')
-
-      const b = await scenario('RipresaAnnullato SRL')
-      const idB = (b.scansione as { id: string }).id
-      await abbandona(idB)
-      expect(await repo.annullaPerFir(b.az.tenantId, b.fir)).toBe(1)
-      expect((await lettura(idB)).stato).toBe('ANNULLATA')
     })
 
     it('elenco: la voce espone la scansione salvata (mai il file) e AUTOMATICA solo con flag acceso e scansione in attesa', async () => {

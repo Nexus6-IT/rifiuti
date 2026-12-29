@@ -227,11 +227,12 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     expect(carica.mock.calls[0][0].conferma).toEqual(conferma)
   })
 
-  it('FIR annullato nel frattempo: la scansione si annulla (file cancellato), 409, nessuna chiamata', async () => {
+  it('FIR annullato nel frattempo: 409, nessuna chiamata, la scansione non si tocca', async () => {
     const { uc, repo, carica } = crea({ annullato: true })
     const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
     expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_FIR_ANNULLATO')
-    expect(repo.annulla).toHaveBeenCalledWith('t1', 'c1')
+    expect(repo.annulla).not.toHaveBeenCalled()
+    expect(repo.segnaErrore).not.toHaveBeenCalled()
     expect(carica).not.toHaveBeenCalled()
   })
 

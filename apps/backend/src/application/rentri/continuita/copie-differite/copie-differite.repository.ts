@@ -11,10 +11,10 @@ import {
 } from '../../copie-cartacee-rentri.port'
 import { identificativiTenant, soggettoCoincide } from '../../soggetto-tenant-rentri'
 import {
-  CODICE_COPIA_DA_CONFERMARE,
   DURATA_CLAIM_MS,
   STATI_APERTI,
   STATI_IN_ATTESA,
+  type AvvisoScansione,
   type CopiaDifferitaConFile,
   type CopiaDifferitaMeta,
   type DatiCopiaDifferita,
@@ -63,7 +63,7 @@ function statoEffettivo(r: Pick<RigaMeta, 'stato' | 'aggiornataIl'>): StatoCopia
     : (r.stato as StatoCopiaDifferita)
 }
 
-function comeMeta(r: RigaMeta): CopiaDifferitaMeta {
+function comeMeta(r: RigaMeta, avviso: AvvisoScansione | null = null): CopiaDifferitaMeta {
   return {
     id: r.id,
     firId: r.firId,
@@ -77,6 +77,7 @@ function comeMeta(r: RigaMeta): CopiaDifferitaMeta {
     erroreCodice: r.erroreCodice,
     salvataIl: r.salvataIl,
     caricataIl: r.caricataIl,
+    avviso,
   }
 }
 
@@ -190,6 +191,49 @@ export class CopieDifferiteRepository {
     })
   }
 
+  /** I metadati con l'avviso delle scansioni in attesa che non servono piu'. Da chiamare dentro {@link nelTenant}. */
+  private async conAvvisi(tenantId: string, righe: RigaMeta[]): Promise<CopiaDifferitaMeta[]> {
+    const attese = righe.filter(r =>
+      (STATI_IN_ATTESA as readonly string[]).includes(statoEffettivo(r))
+    )
+    if (attese.length === 0) return righe.map(r => comeMeta(r))
+    const firIds = attese.map(r => r.firId)
+    const [annullati, copie, voci] = await Promise.all([
+      this.prisma.fIR.findMany({
+        where: { tenantId, id: { in: firIds }, status: 'CANCELLED' },
+        select: { id: true },
+      }),
+      this.prisma.firCopiaCartaceaRentri.findMany({
+        where: {
+          tenantId,
+          verso: 'CARICATA',
+          NOT: { identificativoEnte: { startsWith: PREFISSO_ESITO_INCERTO } },
+          OR: [
+            { firId: { in: firIds } },
+            { firId: null, numeroFir: { in: attese.map(r => normalizzaNumeroFir(r.numeroFir)) } },
+          ],
+        },
+        select: { firId: true, numeroFir: true },
+      }),
+      this.prisma.rentriRiallineamento.findMany({
+        where: { tenantId, tipo: 'COPIA_CARTACEA', oggettoTipo: 'FIR', oggettoId: { in: firIds } },
+        select: { oggettoId: true, stato: true },
+      }),
+    ])
+    const firAnnullati = new Set(annullati.map(f => f.id))
+    const conCopia = new Set(copie.map(c => c.firId ?? c.numeroFir))
+    const avviso = (r: RigaMeta): AvvisoScansione | null => {
+      if (!attese.includes(r)) return null
+      if (firAnnullati.has(r.firId)) return 'FIR_ANNULLATO'
+      if (conCopia.has(r.firId) || conCopia.has(normalizzaNumeroFir(r.numeroFir))) {
+        return 'COPIA_GIA_CARICATA'
+      }
+      const sue = voci.filter(v => v.oggettoId === r.firId)
+      return sue.length > 0 && sue.every(v => v.stato === 'NON_DOVUTA') ? 'NON_DOVUTA' : null
+    }
+    return righe.map(r => comeMeta(r, avviso(r)))
+  }
+
   async firAnnullato(tenantId: string, firId: string): Promise<boolean> {
     return this.nelTenant(tenantId, async () => {
       const fir = await this.prisma.fIR.findFirst({
@@ -257,7 +301,7 @@ export class CopieDifferiteRepository {
         select: SELECT_META,
         orderBy: [{ salvataIl: 'desc' }, { id: 'asc' }],
       })
-      const lette = righe.map(comeMeta)
+      const lette = await this.conAvvisi(tenantId, righe)
       return filtro.stati ? lette.filter(r => filtro.stati?.includes(r.stato)) : lette
     })
   }
@@ -275,7 +319,8 @@ export class CopieDifferiteRepository {
         select: SELECT_META,
         orderBy: [{ salvataIl: 'desc' }, { id: 'asc' }],
       })
-      for (const r of righe) if (!out.has(r.firId)) out.set(r.firId, comeMeta(r))
+      const recenti = righe.filter((r, i) => righe.findIndex(x => x.firId === r.firId) === i)
+      for (const m of await this.conAvvisi(tenantId, recenti)) out.set(m.firId, m)
       return out
     })
   }
@@ -288,7 +333,7 @@ export class CopieDifferiteRepository {
         select: { ...SELECT_META, file: true, dati: true },
       })
       if (!r) return null
-      const meta = comeMeta(r)
+      const { avviso: _avviso, ...meta } = comeMeta(r)
       if (!r.file) return { ...meta, tenantId, file: Buffer.alloc(0), dati: r.dati as never }
       return {
         ...meta,
@@ -305,7 +350,7 @@ export class CopieDifferiteRepository {
         where: { id, tenantId },
         select: SELECT_META,
       })
-      return r ? comeMeta(r) : null
+      return r ? (await this.conAvvisi(tenantId, [r]))[0] : null
     })
   }
 
@@ -393,62 +438,6 @@ export class CopieDifferiteRepository {
       })
       return count > 0
     })
-  }
-
-  /** Annulla la scansione in attesa di un FIR (FIR annullato). Restituisce quante ne ha annullate. */
-  async annullaPerFir(tenantId: string, firId: string): Promise<number> {
-    return this.nelTenant(tenantId, async () => {
-      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
-        where: { tenantId, firId, ...disponibili() },
-        data: { stato: 'ANNULLATA', file: null, aggiornataIl: new Date() },
-      })
-      return count
-    })
-  }
-
-  /**
-   * La scansione aperta del FIR e' lo stesso file (stessa impronta) di una copia gia' registrata presso l'ente:
-   * diventa `CARICATA` col riferimento a quella copia e il file si cancella. `true` se ne ha chiusa una. Se la copia non
-   * e' confermata dal nostro invio il file resta, con il codice che lo dice all'utente.
-   */
-  async chiudiGiaRegistrata(tenantId: string, firId: string): Promise<boolean> {
-    const aperta = await this.nelTenant(tenantId, async () =>
-      this.prisma.rentriCopiaCartaceaDifferita.findFirst({
-        where: { tenantId, firId, stato: { in: [...STATI_APERTI] } },
-        select: { id: true, sha256: true, numeroFir: true },
-      })
-    )
-    if (!aperta) return false
-    const copia = await this.nelTenant(tenantId, async () =>
-      this.prisma.firCopiaCartaceaRentri.findFirst({
-        where: {
-          tenantId,
-          verso: 'CARICATA',
-          sha256: aperta.sha256,
-          NOT: { identificativoEnte: { startsWith: PREFISSO_ESITO_INCERTO } },
-          OR: [{ firId }, { firId: null, numeroFir: normalizzaNumeroFir(aperta.numeroFir) }],
-        },
-        select: { id: true },
-        // Prima quelle confermate dal nostro invio ('ESITO_INVIO' > 'ELENCO_ENTE'), poi le non note.
-        orderBy: { provenienza: { sort: 'desc', nulls: 'last' } },
-      })
-    )
-    if (!copia) return false
-    const esito = await this.segnaCaricata(tenantId, aperta.id, copia.id)
-    if (esito === 'DA_CONFERMARE') {
-      await this.nelTenant(tenantId, async () =>
-        this.prisma.rentriCopiaCartaceaDifferita.updateMany({
-          // Non una con un caricamento in atto: il suo esito lo scrive chi la sta caricando.
-          where: { id: aperta.id, tenantId, ...disponibili() },
-          data: {
-            stato: 'IN_ERRORE',
-            erroreCodice: CODICE_COPIA_DA_CONFERMARE,
-            aggiornataIl: new Date(),
-          },
-        })
-      )
-    }
-    return esito === 'CARICATA'
   }
 
   /** Esiste una scansione `CARICATA` per il FIR (chiude la voce di riallineamento). */

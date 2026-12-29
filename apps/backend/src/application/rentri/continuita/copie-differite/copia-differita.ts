@@ -27,6 +27,12 @@ export const STATI_COPIA_DIFFERITA = [
 ] as const
 export type StatoCopiaDifferita = (typeof STATI_COPIA_DIFFERITA)[number]
 
+/**
+ * Motivi per cui una scansione in attesa non serve piu' (decisione 3 del 28/12): non si scarta da sola, si avvisa e la
+ * elimina l'utente. In ordine di precedenza.
+ */
+export type AvvisoScansione = 'FIR_ANNULLATO' | 'COPIA_GIA_CARICATA' | 'NON_DOVUTA'
+
 /** Stati in cui la scansione e' ancora in attesa di essere caricata (il file c'e'): si puo' prendere in carico o eliminare. */
 export const STATI_IN_ATTESA: readonly StatoCopiaDifferita[] = ['DA_CARICARE', 'IN_ERRORE']
 
@@ -62,10 +68,12 @@ export interface CopiaDifferitaMeta {
   erroreCodice: string | null
   salvataIl: Date
   caricataIl: Date | null
+  /** Perche' la scansione, ancora salvata, non serve piu'; `null` se serve o se non e' in attesa. */
+  avviso: AvvisoScansione | null
 }
 
 /** La riga con il file e i dati, solo per caricarla all'ente: non esce mai dall'applicazione. */
-export interface CopiaDifferitaConFile extends CopiaDifferitaMeta {
+export interface CopiaDifferitaConFile extends Omit<CopiaDifferitaMeta, 'avviso'> {
   tenantId: string
   file: Buffer
   dati: DatiCopiaDifferita

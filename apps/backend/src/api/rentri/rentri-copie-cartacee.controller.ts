@@ -177,6 +177,8 @@ export interface CopiaDifferitaVista {
   erroreCodice: string | null
   salvataIl: Date
   caricataIl: Date | null
+  /** Perche' la scansione non serve piu' (`FIR_ANNULLATO`, `COPIA_GIA_CARICATA`, `NON_DOVUTA`), o `null`. */
+  avviso: CopiaDifferitaMeta['avviso']
 }
 
 function vistaDifferita(c: CopiaDifferitaMeta): CopiaDifferitaVista {
@@ -191,6 +193,7 @@ function vistaDifferita(c: CopiaDifferitaMeta): CopiaDifferitaVista {
     erroreCodice: c.erroreCodice,
     salvataIl: c.salvataIl,
     caricataIl: c.caricataIl,
+    avviso: c.avviso,
   }
 }
 

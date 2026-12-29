@@ -84,12 +84,11 @@ export class CaricaCopiaDifferitaUseCase {
           : 'Questa scansione è stata annullata: non si carica.'
       )
     }
-    // Un FIR annullato dopo il salvataggio non ha piu' una copia da caricare: la scansione si annulla e il file si cancella.
+    // Un FIR annullato dopo il salvataggio non ha piu' una copia da caricare: la scansione resta con il suo avviso.
     if (await this.repository.firAnnullato(tenantId, riga.firId)) {
-      await this.repository.annulla(tenantId, id)
       throw DomainException.businessRuleViolation(
         'COPIA_DIFFERITA_FIR_ANNULLATO',
-        'Il FIR è stato annullato: la scansione salvata è stata scartata.'
+        'Il FIR è stato annullato: la scansione salvata non si carica e non serve più. Puoi eliminarla.'
       )
     }
 
