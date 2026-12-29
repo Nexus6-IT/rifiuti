@@ -6,6 +6,7 @@ import {
   type RiallineamentoTipo,
 } from '../../../../domain/rentri/continuita/codici'
 import { PrismaSistemaService } from '../../../../infrastructure/persistence/prisma-sistema.service'
+import { PREFISSO_ESITO_INCERTO } from '../../copie-cartacee-rentri.port'
 import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
 
 /** Dopo questi errori la voce resta `IN_ERRORE` e passa all'utente («Riprova», §5.3). */
@@ -91,23 +92,60 @@ export class EsecuzioneRiallineamentoRepository {
     private readonly sistema: PrismaSistemaService
   ) {}
 
-  /** Aziende con almeno una voce da guardare (da fare o con il lock scaduto), ordine stabile per id. */
+  /**
+   * Aziende con almeno una voce da guardare (da fare o con il lock scaduto), ordine stabile per id. Con sole voci
+   * `IN_ERRORE` un'azienda entra solo se c'e' qualcosa da chiudere (vedi {@link tenantConErroriRisolti}): le voci in
+   * errore restano finche' l'utente non agisce e occuperebbero per sempre un posto nella rotazione.
+   */
   async tenantConVociAperte(adesso: Date): Promise<string[]> {
-    const righe = await this.sistema.rentriRiallineamento.findMany({
-      where: {
-        tipo: { in: [...TIPI_GESTITI_DAL_JOB] },
-        OR: [
-          { stato: 'DA_FARE' },
-          { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
-          { stato: 'IN_ERRORE', tipo: { in: [...TIPI_IN_ERRORE_DA_RIVEDERE] } },
-        ],
-      },
-      select: { tenantId: true },
-      distinct: ['tenantId'],
-      orderBy: { tenantId: 'asc' },
-      take: 5000,
-    })
-    return righe.map(r => r.tenantId)
+    const [aperte, risolte] = await Promise.all([
+      this.sistema.rentriRiallineamento.findMany({
+        where: {
+          tipo: { in: [...TIPI_GESTITI_DAL_JOB] },
+          OR: [
+            { stato: 'DA_FARE' },
+            { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
+          ],
+        },
+        select: { tenantId: true },
+        distinct: ['tenantId'],
+        orderBy: { tenantId: 'asc' },
+        take: 5000,
+      }),
+      this.tenantConErroriRisolti(),
+    ])
+    return [...new Set([...aperte.map(r => r.tenantId), ...risolte])].sort()
+  }
+
+  /**
+   * Aziende con una voce {@link TIPI_IN_ERRORE_DA_RIVEDERE} in errore che il controllo locale puo' chiudere: FIR
+   * annullato, scansione gia' caricata, o copia registrata per il FIR (anche senza FIR, dal numero vidimato). Le stesse
+   * condizioni di `CONTROLLI_LOCALI.COPIA_CARTACEA`.
+   */
+  private async tenantConErroriRisolti(): Promise<string[]> {
+    const righe = await this.sistema.$queryRaw<Array<{ tenant: string }>>`
+      SELECT DISTINCT r."tenant_id"::text AS "tenant"
+        FROM "rentri_riallineamenti" r
+        JOIN "firs" f ON f."id" = r."oggetto_id" AND f."tenant_id" = r."tenant_id"
+       WHERE r."stato"::text = 'IN_ERRORE'
+         AND r."tipo"::text = ANY(${[...TIPI_IN_ERRORE_DA_RIVEDERE]}::text[])
+         AND (f."status"::text = 'CANCELLED'
+              OR EXISTS (
+                SELECT 1 FROM "rentri_copie_cartacee_differite" d
+                 WHERE d."tenant_id" = r."tenant_id" AND d."fir_id" = f."id" AND d."stato" = 'CARICATA')
+              OR EXISTS (
+                SELECT 1 FROM "fir_copie_cartacee_rentri" c
+                 WHERE c."tenant_id" = r."tenant_id" AND c."verso" = 'CARICATA'
+                   AND c."identificativo_ente" NOT LIKE ${`${PREFISSO_ESITO_INCERTO}%`}
+                   AND (c."fir_id" = f."id"
+                        OR (c."fir_id" IS NULL AND c."numero_fir" IN (
+                              SELECT upper(regexp_replace(v."numero_fir", '[[:space:]/_-]', '', 'g'))
+                                FROM "rentri_numeri_vidimati" v
+                               WHERE v."tenant_id" = r."tenant_id" AND v."fir_id" = f."id"
+                                 AND v."stato"::text = 'USATO')))))
+       ORDER BY 1
+       LIMIT 5000`
+    return righe.map(r => r.tenant)
   }
 
   /**
