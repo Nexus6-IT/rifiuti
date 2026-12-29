@@ -140,6 +140,38 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
       expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('000777')
     }))
 
+    it('elenco non caricato: le righe di prima non si esportano, neanche dal menu già aperto', () => {
+      const pulsante = () =>
+        fixture.nativeElement.querySelector(
+          '[data-guida="fir.esporta"] button'
+        ) as HTMLButtonElement
+      const riga = {
+        ...fir(1),
+        stato: 'BOZZA',
+        rifiuto: { cerCode: '150101', quantita: 1, unitaMisura: 'kg' },
+      } as FIR
+      firService.getFIRList.and.returnValue(pagina([riga], 1))
+      component.onFilterChange()
+      fixture.detectChanges()
+      expect(pulsante().disabled).toBeFalse()
+
+      firService.getFIRList.and.returnValue(throwError(() => ({ status: 502 })))
+      component.selectedStato = 'EMESSO' as FIRStato
+      component.onFilterChange()
+      fixture.detectChanges()
+      expect(component.error).toBeTrue()
+      expect(pulsante().disabled).toBeTrue()
+
+      const richieste = firService.getFIRList.calls.count()
+      component.exportToExcel()
+      component.exportToPDF()
+      component.error = false
+      component.loading = true
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.count()).toBe(richieste)
+      expect(esporta.exportFIRListToExcel).not.toHaveBeenCalled()
+    })
+
     it('testo ancora in digitazione: esporta l elenco che si vede, non quello che verra', fakeAsync(() => {
       firService.getFIRList.and.returnValue(pagina([fir(1)], 1))
       component.searchText = 'alfa'

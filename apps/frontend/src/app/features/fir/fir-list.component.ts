@@ -129,7 +129,7 @@ interface OpzioneSede {
             label="Esporta"
             icon="pi pi-download"
             [outlined]="true"
-            [disabled]="loading || esportazioneInCorso || firList.length === 0"
+            [disabled]="loading || error || esportazioneInCorso || firList.length === 0"
             (onClick)="menuEsporta.toggle($event)"
           />
           <p-menu #menuEsporta [model]="exportMenuItems" [popup]="true" appendTo="body" />
@@ -2019,7 +2019,8 @@ export class FirListComponent implements OnInit {
    * uno parziale sembrerebbe completo.
    */
   private esportaElenco(formato: 'PDF' | 'Excel', crea: (elenco: FIR[]) => void): void {
-    if (this.esportazioneInCorso) return
+    // A elenco non caricato `firList` ha ancora le righe di prima, e il menu può essere già aperto.
+    if (this.loading || this.error || this.esportazioneInCorso) return
     this.esportazioneInCorso = true
     const { stato, cerca } = this.filtriElenco
     this.firService
