@@ -47,6 +47,12 @@ export interface DatiCopiaCartacea {
   note?: string
 }
 
+/** Le conferme esplicite dell'utente, dopo un 409 che le chiedeva. */
+export interface ConfermaCaricamento {
+  /** Invia lo stesso, sapendo che la copia può risultare doppia presso l'ente. */
+  nuovoInvio?: boolean
+}
+
 /**
  * Prima dell'invio: dimensione e tipo dichiarato dal browser. E' solo un avviso immediato: l'ente e il backend
  * controllano il contenuto vero del file (i primi byte), non il nome.
@@ -87,10 +93,11 @@ export class RentriCopieCartaceeService {
   /** Il trasportatore carica la scansione: multipart con il file `copia` e il campo `dati` (JSON). */
   carica(
     file: File,
-    dati: DatiCopiaCartacea
+    dati: DatiCopiaCartacea,
+    conferma?: ConfermaCaricamento
   ): Observable<{ copia: CopiaCartacea; giaPresente: boolean }> {
     const corpo = new FormData()
-    corpo.append('dati', JSON.stringify(dati))
+    corpo.append('dati', JSON.stringify(conferma ? { ...dati, conferma } : dati))
     corpo.append('copia', file, file.name)
     return this.http.post<{ copia: CopiaCartacea; giaPresente: boolean }>(this.API_URL, corpo)
   }

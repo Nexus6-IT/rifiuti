@@ -272,7 +272,7 @@ describe('RiallineamentoComponent', () => {
       expect(bottone).not.toBeNull()
       service.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
       bottone.click()
-      expect(service.caricaScansione).toHaveBeenCalledWith('sc1')
+      expect(service.caricaScansione).toHaveBeenCalledWith('sc1', undefined)
       expect(toast.success).toHaveBeenCalled()
       expect(service.elenco).toHaveBeenCalledTimes(2)
     })
@@ -288,6 +288,24 @@ describe('RiallineamentoComponent', () => {
       )
       ;(q('ria-carica-scansione') as HTMLButtonElement).click()
       expect(toast.error).toHaveBeenCalledWith('Il RENTRI è in continuità operativa')
+    })
+
+    it('possibile doppione: chiede conferma e rimanda la stessa scansione solo dopo il sì', () => {
+      setup(elenco([conScansione('IN_ERRORE')]), { puoRiprovare: true })
+      service.caricaScansione.and.returnValue(
+        throwError(() => ({
+          status: 409,
+          error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'puo essere doppia' },
+        }))
+      )
+      ;(q('ria-carica-scansione') as HTMLButtonElement).click()
+      const c = fixture.componentInstance
+      expect(c.daConfermare()?.richiesta.tipo).toBe('DOPPIONE')
+      expect(toast.error).not.toHaveBeenCalled()
+      service.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
+      c.rispondi({ nuovoInvio: true })
+      expect(service.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
+      expect(c.daConfermare()).toBeNull()
     })
 
     it('senza permesso di riprovare non c è il pulsante', () => {

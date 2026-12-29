@@ -7,6 +7,7 @@ import { DomainException } from '../../../../domain/shared/domain-exception'
 import {
   CaricaCopiaCartaceaUseCase,
   type ComandoCaricaCopiaCartacea,
+  type ConfermaCopiaCartacea,
 } from '../../carica-copia-cartacea.use-case'
 import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
 import { MARGINE_ESITO_INCERTO_MS, erroreInvioInSospeso } from '../../invio-copia-in-sospeso'
@@ -67,7 +68,12 @@ export class CaricaCopiaDifferitaUseCase {
     return this.caricatore
   }
 
-  async execute(tenantId: string, id: string): Promise<EsitoCaricaCopiaDifferita> {
+  /** `conferma` arriva solo dal gesto di una persona: il job di riallineamento non la passa mai. */
+  async execute(
+    tenantId: string,
+    id: string,
+    conferma?: ConfermaCopiaCartacea
+  ): Promise<EsitoCaricaCopiaDifferita> {
     const riga = await this.repository.leggiConFile(tenantId, id)
     if (!riga) throw DomainException.notFound('CopiaCartaceaDifferita', id)
     if (riga.stato === 'CARICATA' || riga.stato === 'ANNULLATA') {
@@ -119,7 +125,7 @@ export class CaricaCopiaDifferitaUseCase {
       // Dal job di riallineamento non c'e' un contesto: senza, la RLS nasconderebbe unita' locale e FIR dell'azienda.
       const esito = await TenantContext.run(
         { tenantId },
-        async () => await this.caricaCopia().execute(comandoDa(riga))
+        async () => await this.caricaCopia().execute({ ...comandoDa(riga), conferma })
       )
       // Se nel frattempo un altro giro l'ha chiusa, il risultato e' lo stesso: la copia e' registrata.
       const chiusura = await this.repository.segnaCaricata(tenantId, id, esito.copia.id)

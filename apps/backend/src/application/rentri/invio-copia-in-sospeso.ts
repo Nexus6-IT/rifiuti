@@ -9,6 +9,28 @@ export const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
  */
 export const DURATA_MASSIMA_INVIO_MS = MARGINE_ESITO_INCERTO_MS - 2 * 60 * 1000
 
+/** 409: un invio vecchio e' senza esito e l'ente non mostra la copia. Serve la conferma esplicita di una persona. */
+export const CODICE_POSSIBILE_DOPPIONE = 'COPIA_CARTACEA_POSSIBILE_DOPPIONE'
+
+export function errorePossibileDoppione(o: {
+  partitoIl: Date
+  nomeFile: string | null
+}): DomainException {
+  const quando = o.partitoIl.toLocaleString('it-IT', {
+    timeZone: 'Europe/Rome',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  const file = o.nomeFile ? ` di «${o.nomeFile}»` : ''
+  return DomainException.businessRuleViolation(
+    CODICE_POSSIBILE_DOPPIONE,
+    `L'invio${file} del ${quando} per questo FIR è rimasto senza esito e l'ente non mostra la copia. Se l'ente è solo in ritardo, un nuovo invio la caricherebbe due volte. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+  )
+}
+
 /** Il primo minuto intero in cui si puo' riprovare, ora italiana. */
 function oraDaCuiRiprovare(partitoIl: Date): string {
   const minuto = 60_000

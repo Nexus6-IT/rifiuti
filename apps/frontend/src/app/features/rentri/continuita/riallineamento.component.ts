@@ -3,6 +3,12 @@ import { FormsModule } from '@angular/forms'
 import { RouterLink } from '@angular/router'
 import { ToastService } from '../../../core/services/toast.service'
 import {
+  ConfermaCopiaCartaceaComponent,
+  RichiestaConferma,
+  richiestaConfermaDa,
+} from '../conferma-copia-cartacea.component'
+import { ConfermaCaricamento } from '../rentri-copie-cartacee.service'
+import {
   ContinuitaService,
   ElencoRiallineamento,
   StatoVoce,
@@ -84,7 +90,7 @@ function dataIt(iso: string): string {
 @Component({
   selector: 'app-riallineamento',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, ConfermaCopiaCartaceaComponent],
   template: `
     <section
       id="riallineamento"
@@ -234,6 +240,11 @@ function dataIt(iso: string): string {
         }
       }
     </section>
+    <app-conferma-copia-cartacea
+      [richiesta]="daConfermare()?.richiesta ?? null"
+      (risposta)="rispondi($event)"
+      (annullata)="daConfermare.set(null)"
+    />
   `,
   styles: [
     `
@@ -339,6 +350,10 @@ export class RiallineamentoComponent implements OnChanges {
   readonly invio = signal(false)
   /** Voce di cui si sta caricando la scansione salvata. */
   readonly caricamento = signal<string | null>(null)
+  /** La conferma chiesta dal backend per la scansione di una voce. */
+  readonly daConfermare = signal<{ voce: VoceRiallineamento; richiesta: RichiestaConferma } | null>(
+    null
+  )
   motivo = ''
 
   readonly voci = computed(() => ordinaPerLavorazione(this.elenco()?.voci ?? []))
@@ -391,12 +406,19 @@ export class RiallineamentoComponent implements OnChanges {
     return v.tipo === 'COPIA_CARTACEA' && scansioneInAttesa(v.scansioneSalvata)
   }
 
+  /** L'utente ha risposto alla domanda del backend: si ripete la stessa richiesta con la conferma. */
+  rispondi(conferma: ConfermaCaricamento): void {
+    const attesa = this.daConfermare()
+    this.daConfermare.set(null)
+    if (attesa) this.caricaScansione(attesa.voce, conferma)
+  }
+
   /** «Carica la scansione salvata»: la manda all'ente (solo a continuita' chiusa) e chiude la voce. */
-  caricaScansione(v: VoceRiallineamento): void {
+  caricaScansione(v: VoceRiallineamento, conferma?: ConfermaCaricamento): void {
     const scansione = v.scansioneSalvata
     if (!scansione || this.caricamento()) return
     this.caricamento.set(v.id)
-    this.service.caricaScansione(scansione.id).subscribe({
+    this.service.caricaScansione(scansione.id, conferma).subscribe({
       next: esito => {
         this.caricamento.set(null)
         this.toast.success(
@@ -408,9 +430,13 @@ export class RiallineamentoComponent implements OnChanges {
       },
       error: err => {
         this.caricamento.set(null)
-        this.toast.error(
-          messaggioErroreContinuita(err, 'Impossibile caricare la scansione salvata.')
-        )
+        const richiesta = richiestaConfermaDa(err)
+        if (richiesta) this.daConfermare.set({ voce: v, richiesta })
+        else {
+          this.toast.error(
+            messaggioErroreContinuita(err, 'Impossibile caricare la scansione salvata.')
+          )
+        }
         this.carica()
       },
     })

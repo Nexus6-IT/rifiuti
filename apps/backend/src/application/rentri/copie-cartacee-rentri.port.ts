@@ -115,6 +115,8 @@ export interface RichiestaInvioCopia {
   margineMs: number
   /** `true` = non si invia se per il FIR c'e' gia' una copia registrata, anche con un altro file. */
   soloSeUnica?: boolean
+  /** `true` = una persona ha confermato l'invio sapendo che un tentativo precedente e' senza esito. */
+  nuovoInvioConfermato?: boolean
 }
 
 export interface PrenotazioneInvio {
@@ -133,11 +135,16 @@ export type EsitoPrenotazioneInvio =
   | { esito: 'ALTRA_COPIA_REGISTRATA' }
   /** Un invio per lo stesso FIR e' in atto o dall'esito incerto da poco: `invio` e' l'ultimo partito. */
   | { esito: 'INVIO_IN_SOSPESO'; invio: CopiaCartaceaRentri }
+  /** Margine passato e ancora nessun esito: senza la conferma di una persona non si invia. */
+  | { esito: 'DOPPIONE_DA_CONFERMARE'; invio: CopiaCartaceaRentri }
 
 /** La decisione di {@link ICopieCartaceeRentriRepository.prenotaInvio} sulle copie `CARICATA` del numero FIR. */
 export function valutaPrenotazioneInvio(
   copie: readonly CopiaCartaceaRentri[],
-  richiesta: Pick<RichiestaInvioCopia, 'sha256' | 'margineMs' | 'soloSeUnica'>,
+  richiesta: Pick<
+    RichiestaInvioCopia,
+    'sha256' | 'margineMs' | 'soloSeUnica' | 'nuovoInvioConfermato'
+  >,
   adesso: Date
 ): Exclude<EsitoPrenotazioneInvio, { esito: 'PRENOTATA' }> | null {
   const certe = copie.filter(c => !eEsitoIncerto(c))
@@ -147,9 +154,11 @@ export function valutaPrenotazioneInvio(
   // Anche un ALTRO file: finche' non se ne conosce l'esito non si saprebbe a quale dei due attribuire la copia.
   const partitoIl = (c: CopiaCartaceaRentri): number => c.caricataIl?.getTime() ?? 0
   const [ultimo] = copie.filter(eInvioInSospeso).sort((a, b) => partitoIl(b) - partitoIl(a))
-  return ultimo && adesso.getTime() - partitoIl(ultimo) < richiesta.margineMs
-    ? { esito: 'INVIO_IN_SOSPESO', invio: ultimo }
-    : null
+  if (!ultimo) return null
+  if (adesso.getTime() - partitoIl(ultimo) < richiesta.margineMs) {
+    return { esito: 'INVIO_IN_SOSPESO', invio: ultimo }
+  }
+  return richiesta.nuovoInvioConfermato ? null : { esito: 'DOPPIONE_DA_CONFERMARE', invio: ultimo }
 }
 
 export interface NuovaCopiaCartacea {

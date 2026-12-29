@@ -1,4 +1,5 @@
 import { DomainException } from '../../../../domain/shared/domain-exception'
+import { CODICE_POSSIBILE_DOPPIONE } from '../../invio-copia-in-sospeso'
 import { codiceErroreCopiaDifferita } from './carica-copia-differita.use-case'
 
 /** Esito del caricamento di una scansione salvata come lo vede l'esecutore del riallineamento. */
@@ -15,6 +16,12 @@ const CODICI_RIPROVABILI: ReadonlySet<string> = new Set([
   'COPIA_DIFFERITA_IN_CORSO',
 ])
 
+/** Esiti che chiedono una persona, con il testo che dice cosa fare. */
+const MESSAGGI_PER_UNA_PERSONA: Readonly<Record<string, string>> = {
+  [CODICE_POSSIBILE_DOPPIONE]:
+    'Serve una persona: un invio precedente è senza esito e l’ente non mostra la copia. La scansione non è stata inviata di nuovo. Controlla sul portale RENTRI, poi premi «Carica la scansione salvata» e conferma',
+}
+
 /**
  * Traduce un errore del caricamento in un esito per la voce. Il messaggio e' SEMPRE fisso: mai il testo dell'errore,
  * che per un guasto di rete puo' portare con se' la richiesta (e quindi il file) e per un rifiuto dell'ente i dati
@@ -29,7 +36,8 @@ export function traduciErroreScansione(errore: unknown): EsitoCaricamentoScansio
     codice,
     definitivo,
     messaggio: definitivo
-      ? `Caricamento della scansione salvata non riuscito (${codice}): verificare la copia dalla pagina «Copie cartacee» di RENTRI`
+      ? (MESSAGGI_PER_UNA_PERSONA[codice] ??
+        `Caricamento della scansione salvata non riuscito (${codice}): verificare la copia dalla pagina «Copie cartacee» di RENTRI`)
       : `Caricamento della scansione salvata non concluso (${codice}): si riprova`,
   }
 }

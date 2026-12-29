@@ -37,7 +37,11 @@ import {
 import { eDatabaseDiTestLocale } from '../../../../test-support/database-di-test'
 import { partitaIvaUnica } from '../../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../../test-support/cancella-azienda-di-prova'
-import { CaricaCopiaCartaceaUseCase } from '../../carica-copia-cartacea.use-case'
+import {
+  CaricaCopiaCartaceaUseCase,
+  type ComandoCaricaCopiaCartacea,
+  type ConfermaCopiaCartacea,
+} from '../../carica-copia-cartacea.use-case'
 import { trovaFirIdPerNumeroVidimato } from '../../scorta/numero-vidimato-per-emissione'
 import { ContinuitaAttivaService } from '../continuita-attiva.service'
 import { PeriodiContinuitaRepository } from '../periodi-continuita.repository'
@@ -954,6 +958,29 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
     })
   })
 
+  function costruisci(carica: (c: ComandoCaricaCopiaCartacea) => unknown) {
+    const caricaDiff = new CaricaCopiaDifferitaUseCase(
+      repo,
+      { get: () => ({ execute: carica }) } as never,
+      logger as never
+    )
+    const porte = new PorteRiallineamentoRentri(
+      app,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      repo,
+      caricaDiff
+    )
+    const uc = new EseguiVoceUseCase(
+      new EsecuzioneRiallineamentoRepository(app, sistema),
+      porte,
+      creaEsecutori(porte)
+    )
+    return { porte, uc }
+  }
+
   describe('prenotazione dell invio: mai due POST della stessa copia', () => {
     const SITO = 'OP0001P3A000001-MI0001'
     const ALTRO_PDF = Buffer.from('%PDF-1.4\n%altro file\n', 'latin1')
@@ -1029,16 +1056,23 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       const ente = enteFinto()
       const uc = casiDUso(ente.client)
       const { firId: _f, userId: _u, ...dati } = comando(az, fir)
-      const aMano = (contenuto: Buffer = PDF) =>
+      const aMano = (contenuto: Buffer = PDF, conferma?: ConfermaCopiaCartacea) =>
         TenantContext.run(
           { tenantId: az.tenantId },
           async () =>
             await uc.manuale.execute({
               ...dati,
               file: { nomeFile: 'mano.pdf', contenuto, mimeDichiarato: 'application/pdf' },
+              conferma,
             })
         )
-      const differita = () => uc.differito.execute(az.tenantId, scansione.id)
+      const differita = (conferma?: ConfermaCopiaCartacea) =>
+        uc.differito.execute(az.tenantId, scansione.id, conferma)
+      const audit = () =>
+        owner.activityLog.findMany({
+          where: { tenantId: az.tenantId, action: { startsWith: 'RENTRI_COPIA_CARTACEA_' } },
+          orderBy: { createdAt: 'asc' },
+        })
       const righe = () =>
         owner.firCopiaCartaceaRentri.findMany({
           where: { tenantId: az.tenantId },
@@ -1065,12 +1099,15 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         client: ente.client,
         aMano,
         differita,
+        manuale: uc.manuale,
+        audit,
         righe,
         passano,
       }
     }
 
     const regola = (e: unknown) => (e as DomainException).metadata?.rule
+    const nuovoInvio: ConfermaCopiaCartacea = { userId: null, nuovoInvio: true }
     const incerto = () => Object.assign(new Error('Bad Gateway'), { status: 502 })
 
     /** Le due esecuzioni partono insieme e il POST di chi arriva resta appeso finche' l'altra non ha finito. */
@@ -1238,13 +1275,19 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         s.ente.errore = incerto()
         await s.aMano(ALTRO_PDF).catch(() => undefined)
         s.ente.errore = null
+        const [tardiva] = s.ente.copie.splice(0) // acquisita, ma l'elenco non la mostra ancora
         await s.passano(11)
-        expect(await s.aMano()).toMatchObject({ giaPresente: false, copia: { sha256: SHA_PDF } })
+        expect(regola(await s.aMano().catch(x => x))).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+        expect(s.ente.post).toBe(1)
+        expect(await s.aMano(PDF, nuovoInvio)).toMatchObject({
+          giaPresente: false,
+          copia: { sha256: SHA_PDF },
+        })
         expect(s.ente.post).toBe(2)
+        // La copia dell'altro file, se arriva, resta senza esito: non e' stata attribuita a questo.
         const righe = await s.righe()
-        expect(new Set(righe.map(r => r.identificativoEnte))).toEqual(
-          new Set(s.ente.copie.map(c => c.identificativo))
-        )
+        expect(righe.map(r => r.identificativoEnte)).not.toContain(tardiva.identificativo)
+        expect(righe.map(r => r.identificativoEnte)).toContain(s.ente.copie[0].identificativo)
       })
 
       it('il margine riparte al secondo tentativo incerto', async () => {
@@ -1253,7 +1296,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         s.ente.acquisisce = false
         await s.aMano().catch(() => undefined)
         await s.passano(11)
-        await s.aMano().catch(() => undefined) // l'ente non la mostra: secondo tentativo, di nuovo incerto
+        await s.aMano(PDF, nuovoInvio).catch(() => undefined) // confermato: di nuovo incerto
         expect(s.ente.post).toBe(2)
         for (const minuti of [0, 9]) {
           await s.passano(minuti)
@@ -1271,7 +1314,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         const [tardiva] = s.ente.copie.splice(0) // acquisita, ma l'elenco non la mostra ancora
         s.ente.acquisisce = false
         await s.passano(11)
-        await s.aMano().catch(() => undefined)
+        await s.aMano(PDF, nuovoInvio).catch(() => undefined)
         expect(s.ente.post).toBe(2)
         tardiva.data_caricamento = new Date(Date.now() - 11 * MINUTI).toISOString()
         s.ente.copie.push(tardiva)
@@ -1281,6 +1324,62 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           copia: { identificativoEnte: tardiva.identificativo },
         })
         expect(s.ente.post).toBe(2)
+      })
+
+      it('job: margine passato ed elenco vuoto, si ferma e chiede una persona; col gesto e la conferma parte', async () => {
+        const originale = process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+        process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = 'true'
+        try {
+          const s = await scenarioInvio('JobFermo SRL')
+          const { id: voceId } = await owner.rentriRiallineamento.create({
+            data: {
+              tenantId: s.az.tenantId,
+              periodoId: s.az.periodoId,
+              tipo: 'COPIA_CARTACEA',
+              oggettoTipo: 'FIR',
+              oggettoId: s.fir,
+            },
+          })
+          const voce = () => owner.rentriRiallineamento.findUniqueOrThrow({ where: { id: voceId } })
+          const giro = async () => {
+            await owner.$executeRaw`
+              UPDATE rentri_riallineamenti SET bloccata_fino = NULL WHERE id = ${voceId}::uuid`
+            await costruisci(c => s.manuale.execute(c)).uc.eseguiAzienda(s.az.tenantId, {
+              serviziEseguibili: new Set(['FORMULARI']),
+            })
+          }
+          s.ente.acquisisce = false
+          s.ente.errore = incerto()
+          await giro()
+          expect(s.ente.post).toBe(1)
+          expect((await voce()).stato).toBe('DA_FARE') // riprovabile
+          await s.passano(11)
+          s.ente.acquisisce = true
+          s.ente.errore = null
+          await giro()
+          expect(await voce()).toMatchObject({
+            stato: 'IN_ERRORE',
+            ultimoErroreCodice: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+          })
+          expect((await voce()).ultimoErrore).toContain('Serve una persona')
+          await giro()
+          expect(s.ente.post).toBe(1)
+          expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false })
+          expect(await s.audit()).toHaveLength(0)
+
+          expect(await s.differita(nuovoInvio)).toMatchObject({ giaPresente: false })
+          expect(s.ente.post).toBe(2)
+          expect(await lettura(s.scansione.id)).toMatchObject({
+            stato: 'CARICATA',
+            file_nullo: true,
+          })
+          expect(await s.audit()).toMatchObject([
+            { action: 'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO', firId: s.fir },
+          ])
+        } finally {
+          if (originale === undefined) delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+          else process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA = originale
+        }
       })
 
       it('tentativo incerto e elenco dell ente non leggibile: non si ritenta alla cieca', async () => {
@@ -1321,29 +1420,6 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         },
       })
       return { az, fir, scansione, voceId: v.id }
-    }
-
-    function costruisci(carica: jest.Mock) {
-      const caricaDiff = new CaricaCopiaDifferitaUseCase(
-        repo,
-        { get: () => ({ execute: carica }) } as never,
-        logger as never
-      )
-      const porte = new PorteRiallineamentoRentri(
-        app,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        repo,
-        caricaDiff
-      )
-      const uc = new EseguiVoceUseCase(
-        new EsecuzioneRiallineamentoRepository(app, sistema),
-        porte,
-        creaEsecutori(porte)
-      )
-      return { porte, uc }
     }
 
     const statoVoce = (id: string) =>

@@ -42,7 +42,10 @@ import {
 import { contentDisposition } from '../common/content-disposition'
 import { nomeUtf8, FileMulter } from '../pese/allegato-upload'
 import { leggiDatiMultipart } from '../pese/multipart-dati'
-import { CaricaCopiaCartaceaUseCase } from '../../application/rentri/carica-copia-cartacea.use-case'
+import {
+  CaricaCopiaCartaceaUseCase,
+  type ConfermaCopiaCartacea,
+} from '../../application/rentri/carica-copia-cartacea.use-case'
 import { AggiornaCopieCartaceeRentriUseCase } from '../../application/rentri/aggiorna-copie-cartacee-rentri.use-case'
 import { traduciErroreEnte } from './traduci-errore-ente'
 import { ConfermaCopiaCartaceaUseCase } from '../../application/rentri/conferma-copia-cartacea.use-case'
@@ -56,8 +59,10 @@ import {
 } from '../../application/rentri/copie-cartacee-rentri.port'
 import { CopiaCartaceaInterceptor } from './copia-cartacea-upload'
 import {
-  CaricaCopiaCartaceaDto,
+  CaricaScansioneDto,
+  ConfermaCaricamentoDto,
   DecidiCopiaCartaceaDto,
+  InviaCopiaCartaceaDto,
   SalvaCopiaDifferitaDto,
 } from './dto/copie-cartacee-rentri.dto'
 import { AnnullaCopiaDifferitaUseCase } from '../../application/rentri/continuita/copie-differite/annulla-copia-differita.use-case'
@@ -90,6 +95,7 @@ const RULE_CONFLITTO = new Set([
   'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
   'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',
   'COPIA_CARTACEA_DA_VERIFICARE',
+  'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
   'COPIA_CARTACEA_NON_RICEVUTA',
   'COPIA_CARTACEA_NON_CONFERMATA',
   'COPIA_CARTACEA_NON_DISPONIBILE',
@@ -144,6 +150,15 @@ function vista(c: CopiaCartaceaRentri): CopiaCartaceaVista {
     confermataIl: c.confermataIl,
     rilevataIl: c.rilevataIl,
   }
+}
+
+/** La conferma dell'utente con il suo id, per l'audit; assente se non ne ha data nessuna. */
+function confermaDi(
+  req: { user?: { id?: unknown } },
+  dto: ConfermaCaricamentoDto | undefined
+): ConfermaCopiaCartacea | undefined {
+  if (!dto) return undefined
+  return { ...dto, userId: typeof req.user?.id === 'string' ? req.user.id : null }
 }
 
 /** Vista di una scansione salvata in continuita': mai il file, i dati dei soggetti o l'impronta. */
@@ -329,11 +344,12 @@ export class RentriCopieCartaceeController {
   async caricaScansione(
     @Param('id', ParseUUIDPipe) id: string,
     @TenantId() tenantId: string,
-    @Req() req: any
+    @Req() req: any,
+    @Body() dto?: CaricaScansioneDto
   ): Promise<{ scansione: CopiaDifferitaVista | null; giaPresente: boolean }> {
     await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
     try {
-      const esito = await this.caricaDifferita.execute(tenantId, id)
+      const esito = await this.caricaDifferita.execute(tenantId, id, confermaDi(req, dto?.conferma))
       const scansione = await this.copieDifferite.leggi(tenantId, id)
       return {
         scansione: scansione ? vistaDifferita(scansione) : null,
@@ -407,7 +423,7 @@ export class RentriCopieCartaceeController {
       type: 'object',
       properties: {
         copia: { type: 'string', format: 'binary', description: 'PDF, JPG o PNG, max 5 MB' },
-        dati: { type: 'string', description: 'JSON di CaricaCopiaCartaceaDto (max 16 kB)' },
+        dati: { type: 'string', description: 'JSON di InviaCopiaCartaceaDto (max 16 kB)' },
       },
     },
   })
@@ -429,7 +445,7 @@ export class RentriCopieCartaceeController {
   ): Promise<{ copia: CopiaCartaceaVista; giaPresente: boolean }> {
     await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
     if (!file?.buffer) throw new BadRequestException('Manca il file della copia cartacea.')
-    const dati = await leggiDatiMultipart(CaricaCopiaCartaceaDto, grezzo)
+    const dati = await leggiDatiMultipart(InviaCopiaCartaceaDto, grezzo)
     // Nel log solo il contesto: mai il file, il suo nome o i codici fiscali.
     this.logger.debug('Caricamento copia cartacea RENTRI richiesto', {
       tenantId,
@@ -449,6 +465,7 @@ export class RentriCopieCartaceeController {
         trasportatori: dati.trasportatori,
         intermediari: dati.intermediari,
         note: dati.note,
+        conferma: confermaDi(req, dati.conferma),
       })
       return { copia: vista(esito.copia), giaPresente: esito.giaPresente }
     } catch (error) {
@@ -549,6 +566,8 @@ export class RentriCopieCartaceeController {
         return new ConflictException({
           statusCode: 409,
           codice: rule,
+          // Il filtro globale espone `error`: e' il codice che legge l'interfaccia.
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }

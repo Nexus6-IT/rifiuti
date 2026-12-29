@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs'
 import { environment } from '../../../../environments/environment'
-import type { DatiCopiaCartacea } from '../rentri-copie-cartacee.service'
+import type { ConfermaCaricamento, DatiCopiaCartacea } from '../rentri-copie-cartacee.service'
 
 export type ServizioRentri =
   | 'FORMULARI'
@@ -287,11 +287,12 @@ export class ContinuitaService {
 
   /** «Carica la scansione salvata» all'ente: solo a continuita' chiusa. */
   caricaScansione(
-    id: string
+    id: string,
+    conferma?: ConfermaCaricamento
   ): Observable<{ scansione: ScansioneDifferita | null; giaPresente: boolean }> {
     return this.http.post<{ scansione: ScansioneDifferita | null; giaPresente: boolean }>(
       `${this.API_COPIE}/${id}/carica`,
-      {}
+      conferma ? { conferma } : {}
     )
   }
 

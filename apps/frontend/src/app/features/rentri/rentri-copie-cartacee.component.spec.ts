@@ -434,8 +434,62 @@ describe('RentriCopieCartaceeComponent', () => {
       fixture.detectChanges()
       expect(q('scansione-stato-sc1')).not.toBeNull()
       component.caricaScansione(scansione())
-      expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1')
+      expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', undefined)
       expect(service.elenco).toHaveBeenCalledTimes(2)
+    })
+
+    describe('conferma del possibile doppione', () => {
+      const doppione = () =>
+        throwError(() => ({
+          status: 409,
+          error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'puo essere doppia' },
+        }))
+
+      it('caricamento a mano: chiede, non perde i dati e rimanda lo stesso file solo dopo la conferma', () => {
+        setup('OPERATOR')
+        service.carica.and.returnValue(doppione())
+        fixture.detectChanges()
+        inviaConFile()
+        component.carica()
+        fixture.detectChanges()
+        expect(service.carica).toHaveBeenCalledTimes(1)
+        expect(component.daConfermare()?.richiesta.tipo).toBe('DOPPIONE')
+        expect(component.form.getRawValue().numeroFir).toBe('BCDFG000001BC')
+
+        service.carica.and.returnValue(of({ copia: copia(), giaPresente: false }))
+        component.rispondi({ nuovoInvio: true })
+        expect(service.carica).toHaveBeenCalledTimes(2)
+        const [primo, secondo] = service.carica.calls.allArgs()
+        expect(secondo[0]).toBe(primo[0])
+        expect(secondo[1]).toEqual(primo[1])
+        expect(secondo[2]).toEqual({ nuovoInvio: true })
+        expect(component.daConfermare()).toBeNull()
+        expect(toast.success).toHaveBeenCalled()
+      })
+
+      it('annullare non invia niente e lascia il messaggio nel modulo', () => {
+        setup('OPERATOR')
+        service.carica.and.returnValue(doppione())
+        fixture.detectChanges()
+        inviaConFile()
+        component.carica()
+        component.daConfermare.set(null)
+        fixture.detectChanges()
+        expect(service.carica).toHaveBeenCalledTimes(1)
+        expect(q('copie-cartacee-errore-invio')?.textContent).toContain('puo essere doppia')
+      })
+
+      it('scansione salvata: stessa domanda, stesso id', () => {
+        setup('OPERATOR', [], { scansioni: [scansione()] })
+        continuita.caricaScansione.and.returnValue(doppione())
+        fixture.detectChanges()
+        component.caricaScansione(scansione())
+        expect(component.daConfermare()?.richiesta.tipo).toBe('DOPPIONE')
+        expect(toast.error).not.toHaveBeenCalled()
+        continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
+        component.rispondi({ nuovoInvio: true })
+        expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
+      })
     })
 
     it('una risposta malformata delle scansioni non rompe la pagina', () => {

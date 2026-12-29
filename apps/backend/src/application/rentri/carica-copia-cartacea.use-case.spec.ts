@@ -91,6 +91,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       tenant: {
         findUnique: jest.fn().mockResolvedValue({ codiceFiscale: null, partitaIva: PIVA_TENANT }),
       },
+      activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
     }
     const uc = new CaricaCopiaCartaceaUseCase(
       firRepo as any,
@@ -103,7 +104,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       logger,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    return { uc, client, cartacee, digitali, firRepo, unita }
+    return { uc, client, cartacee, digitali, firRepo, unita, audit: prisma.activityLog.create }
   }
 
   const comando = (extra: Record<string, unknown> = {}) => ({
@@ -462,6 +463,99 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         expect(cartacee.righe).toHaveLength(1)
       }
     )
+
+    describe('margine passato ed elenco dell ente vuoto: decide una persona', () => {
+      const altroFile = { nomeFile: 'b.jpg', contenuto: JPG, mimeDichiarato: 'image/jpeg' }
+      const nuovoInvio = { conferma: { userId: 'u1', nuovoInvio: true } }
+
+      /** Un primo invio dall'esito incerto, partito `minuti` fa. */
+      async function dopoUnEsitoIncerto(minuti = 11) {
+        const s = costruisci(fir(), {
+          avvio: Object.assign(new Error('Bad Gateway'), { status: 502 }),
+        })
+        await s.uc.execute(comando()).catch(() => undefined)
+        const [riga] = s.cartacee.righe
+        riga.caricataIl = riga.rilevataIl = new Date(Date.now() - minuti * 60_000)
+        s.client.caricaCopiaCartacea.mockClear()
+        s.client.caricaCopiaCartacea.mockResolvedValue({ transazioneId: 'tx-2' })
+        return s
+      }
+
+      it.each([
+        ['lo stesso file', {}],
+        ['un altro file', { file: altroFile }],
+      ])('%s senza conferma: 409 dedicato, nessun POST, nessun audit', async (_n, extra) => {
+        const { uc, client, cartacee, audit } = await dopoUnEsitoIncerto()
+        const prima = JSON.stringify(cartacee.righe)
+        const e = await uc.execute(comando(extra)).catch(x => x)
+        expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+        expect(e.metadata.details).toContain('«scansione.pdf»')
+        expect(e.metadata.details).toContain('due volte')
+        expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+        expect(audit).not.toHaveBeenCalled()
+        expect(JSON.stringify(cartacee.righe)).toBe(prima)
+      })
+
+      it.each([
+        ['lo stesso file', {}],
+        ['un altro file', { file: altroFile }],
+      ])('%s con la conferma: un POST solo e la conferma nell audit', async (_n, extra) => {
+        const { uc, client, audit } = await dopoUnEsitoIncerto()
+        const r = await uc.execute(comando({ ...extra, ...nuovoInvio }))
+        expect(r.giaPresente).toBe(false)
+        expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+        expect(audit).toHaveBeenCalledTimes(1)
+        const { data } = audit.mock.calls[0][0]
+        expect(data).toMatchObject({
+          tenantId: TENANT,
+          userId: 'u1',
+          firId: r.copia.firId,
+          action: 'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO',
+          metadata: { numeroFir: NUMERO },
+        })
+        expect(JSON.stringify(data)).not.toContain(PIVA_PRODUTTORE)
+        expect(JSON.stringify(data)).not.toContain('.pdf')
+        expect(audit.mock.invocationCallOrder[0]).toBeLessThan(
+          client.caricaCopiaCartacea.mock.invocationCallOrder[0]
+        )
+      })
+
+      it('entro il margine la conferma non basta: si aspetta', async () => {
+        const { uc, client, audit } = await dopoUnEsitoIncerto(5)
+        await expect(uc.execute(comando(nuovoInvio))).rejects.toMatchObject({
+          metadata: { rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA' },
+        })
+        expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+        expect(audit).not.toHaveBeenCalled()
+      })
+
+      it('due conferme insieme: un POST solo', async () => {
+        const { uc, client } = await dopoUnEsitoIncerto()
+        await Promise.allSettled([uc.execute(comando(nuovoInvio)), uc.execute(comando(nuovoInvio))])
+        expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+      })
+
+      it('primo invio certamente non partito: nessuna conferma da chiedere, nessun audit', async () => {
+        const { uc, client, audit } = costruisci(fir(), {
+          avvio: Object.assign(new Error('bad'), { status: 400 }),
+        })
+        await uc.execute(comando()).catch(() => undefined)
+        client.caricaCopiaCartacea.mockResolvedValue({ transazioneId: 'tx-2' })
+        expect((await uc.execute(comando())).giaPresente).toBe(false)
+        expect(audit).not.toHaveBeenCalled()
+      })
+
+      it('audit non scrivibile: non si invia e la richiesta si puo ripetere', async () => {
+        const { uc, client, cartacee, audit } = await dopoUnEsitoIncerto()
+        audit.mockRejectedValueOnce(new Error('database'))
+        const partito = cartacee.righe[0].caricataIl
+        await expect(uc.execute(comando(nuovoInvio))).rejects.toThrow('database')
+        expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+        // Il primo invio resta in sospeso con la sua data: non e' diventato «certamente non partito».
+        expect(cartacee.righe[0].caricataIl).toEqual(partito)
+        expect((await uc.execute(comando(nuovoInvio))).giaPresente).toBe(false)
+      })
+    })
 
     describe('errore nostro prima del POST', () => {
       const senzaCertificato = () =>

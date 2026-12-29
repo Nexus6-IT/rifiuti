@@ -46,6 +46,7 @@ import {
   DURATA_MASSIMA_INVIO_MS,
   MARGINE_ESITO_INCERTO_MS,
   erroreInvioInSospeso,
+  errorePossibileDoppione,
 } from './invio-copia-in-sospeso'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
@@ -53,6 +54,13 @@ import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non
 const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
   400, 401, 403, 404, 413, 415, 422, 423, 429,
 ])
+
+/** Cio' che una persona ha confermato, dopo un 409 che glielo chiedeva. Il job non la passa mai. */
+export interface ConfermaCopiaCartacea {
+  userId: string | null
+  /** Invia lo stesso anche se un tentativo precedente e' senza esito: la copia puo' risultare doppia. */
+  nuovoInvio?: boolean
+}
 
 export interface ComandoCaricaCopiaCartacea {
   tenantId: string
@@ -71,6 +79,7 @@ export interface ComandoCaricaCopiaCartacea {
   note?: string | null
   /** `true` (scansione salvata): non si invia se per il FIR c'e' gia' una copia registrata, anche con un altro file. */
   soloSeUnica?: boolean
+  conferma?: ConfermaCopiaCartacea
 }
 
 export interface EsitoCaricaCopiaCartacea {
@@ -315,6 +324,7 @@ export class CaricaCopiaCartaceaUseCase {
       ...dati,
       margineMs: MARGINE_ESITO_INCERTO_MS,
       soloSeUnica: comando.soloSeUnica,
+      nuovoInvioConfermato: comando.conferma?.nuovoInvio === true,
     })
     switch (presa.esito) {
       case 'GIA_REGISTRATA':
@@ -329,8 +339,28 @@ export class CaricaCopiaCartaceaUseCase {
           partitoIl: presa.invio.caricataIl ?? new Date(),
           altroFile: presa.invio.sha256 === sha256 ? null : { nomeFile: presa.invio.nomeFile },
         })
+      case 'DOPPIONE_DA_CONFERMARE':
+        throw errorePossibileDoppione({
+          partitoIl: presa.invio.caricataIl ?? new Date(),
+          nomeFile: presa.invio.nomeFile,
+        })
     }
     const { prenotazione } = presa
+    if (comando.conferma?.nuovoInvio) {
+      // PRIMA del POST: senza traccia di chi ha confermato non si invia.
+      try {
+        await this.audit(
+          comando.conferma,
+          dati,
+          tenantId,
+          'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO',
+          'Confermato un nuovo invio della copia cartacea: potrebbe risultare doppia presso l’ente'
+        )
+      } catch (errore) {
+        await this.libera(tenantId, prenotazione)
+        throw errore
+      }
+    }
     const entro = prenotazione.presaIl.getTime() + DURATA_MASSIMA_INVIO_MS
     const nonConcluso = () =>
       erroreInvioInSospeso({ partitoIl: prenotazione.presaIl, altroFile: null })
@@ -456,6 +486,27 @@ export class CaricaCopiaCartaceaUseCase {
       mime,
     })
     return { copia, giaPresente: false }
+  }
+
+  /** Traccia di una conferma dell'utente: numero del FIR e riferimenti, mai il file, il suo nome o i soggetti. */
+  private async audit(
+    conferma: ConfermaCopiaCartacea,
+    dati: { firId: string | null; numeroFir: string; sha256: string },
+    tenantId: string,
+    action: string,
+    description: string,
+    altro: Record<string, string | string[]> = {}
+  ): Promise<void> {
+    await this.prisma.activityLog.create({
+      data: {
+        tenantId,
+        userId: conferma.userId,
+        firId: dati.firId,
+        action,
+        description,
+        metadata: { numeroFir: dati.numeroFir, sha256: dati.sha256, ...altro },
+      },
+    })
   }
 
   private async ricollega(

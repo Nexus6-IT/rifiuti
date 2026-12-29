@@ -173,6 +173,26 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     expect(vecchia.carica).toHaveBeenCalledTimes(1)
   })
 
+  it('possibile doppione: per il job e definitivo e chiede una persona, senza conferma nel comando', async () => {
+    const e = DomainException.businessRuleViolation('COPIA_CARTACEA_POSSIBILE_DOPPIONE', 'testo')
+    const { uc, repo, carica } = crea({ carica: jest.fn().mockRejectedValue(e) })
+    expect(await errore(uc.execute('t1', 'c1'))).toBe(e)
+    expect(carica.mock.calls[0][0].conferma).toBeUndefined()
+    expect(repo.segnaErrore).toHaveBeenCalledWith('t1', 'c1', 'COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+    const esito = traduciErroreScansione(e)
+    expect(esito).toMatchObject({ ok: false, definitivo: true })
+    expect((esito as { messaggio: string }).messaggio).toMatch(
+      /non è stata inviata di nuovo.*conferma/
+    )
+  })
+
+  it('la conferma dell utente arriva al caricamento', async () => {
+    const { uc, carica } = crea()
+    const conferma = { userId: 'u1', nuovoInvio: true }
+    await uc.execute('t1', 'c1', conferma)
+    expect(carica.mock.calls[0][0].conferma).toEqual(conferma)
+  })
+
   it('FIR annullato nel frattempo: la scansione si annulla (file cancellato), 409, nessuna chiamata', async () => {
     const { uc, repo, carica } = crea({ annullato: true })
     const e = (await errore(uc.execute('t1', 'c1'))) as DomainException

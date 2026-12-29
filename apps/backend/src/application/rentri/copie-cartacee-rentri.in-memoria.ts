@@ -90,7 +90,7 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     richiesta: RichiestaInvioCopia
   ): Promise<EsitoPrenotazioneInvio> {
     if (this.errore) throw this.errore
-    const { margineMs: _m, soloSeUnica: _s, ...dati } = richiesta
+    const { margineMs: _m, soloSeUnica: _s, nuovoInvioConfermato: _n, ...dati } = richiesta
     const adesso = new Date()
     const copie = this.righe.filter(
       r => r.tenantId === tenantId && r.verso === 'CARICATA' && r.numeroFir === richiesta.numeroFir

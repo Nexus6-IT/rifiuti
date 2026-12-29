@@ -8,6 +8,11 @@ import { DialogModule } from 'primeng/dialog'
 import { TableModule } from 'primeng/table'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
+import {
+  ConfermaCopiaCartaceaComponent,
+  RichiestaConferma,
+  richiestaConfermaDa,
+} from './conferma-copia-cartacea.component'
 import { RentriCopieDaGestireComponent } from './rentri-copie-da-gestire.component'
 import {
   ContinuitaService,
@@ -17,6 +22,7 @@ import {
   scansioneInAttesa,
 } from './continuita/continuita.service'
 import {
+  ConfermaCaricamento,
   CopiaCartacea,
   DatiCopiaCartacea,
   RentriCopieCartaceeService,
@@ -59,6 +65,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
     TagModule,
     DialogModule,
     TableModule,
+    ConfermaCopiaCartaceaComponent,
     RentriCopieDaGestireComponent,
   ],
   template: `
@@ -482,6 +489,12 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
         </section>
       </ng-container>
 
+      <app-conferma-copia-cartacea
+        [richiesta]="daConfermare()?.richiesta ?? null"
+        (risposta)="rispondi($event)"
+        (annullata)="daConfermare.set(null)"
+      />
+
       <p-dialog
         header="Eliminare la scansione salvata?"
         [(visible)]="dialogEliminazione"
@@ -613,6 +626,12 @@ export class RentriCopieCartaceeComponent implements OnInit {
   readonly scansioniVisibili = computed(() =>
     (Array.isArray(this.scansioni()) ? this.scansioni() : []).filter(s => s?.stato !== 'ANNULLATA')
   )
+
+  /** La conferma che il backend chiede prima di inviare, e come ripetere la stessa richiesta con la risposta. */
+  readonly daConfermare = signal<{
+    richiesta: RichiestaConferma
+    ripeti: (conferma: ConfermaCaricamento) => void
+  } | null>(null)
 
   private file: File | null = null
   private readonly fileScelto = signal(false)
@@ -751,7 +770,19 @@ export class RentriCopieCartaceeComponent implements OnInit {
       this.salva(this.file, dati)
       return
     }
-    this.service.carica(this.file, dati).subscribe({
+    this.invia(this.file, dati)
+  }
+
+  rispondi(conferma: ConfermaCaricamento): void {
+    const attesa = this.daConfermare()
+    this.daConfermare.set(null)
+    attesa?.ripeti(conferma)
+  }
+
+  private invia(file: File, dati: DatiCopiaCartacea, conferma?: ConfermaCaricamento): void {
+    this.erroreInvio.set(null)
+    this.invioInCorso.set(true)
+    this.service.carica(file, dati, conferma).subscribe({
       next: esito => {
         this.invioInCorso.set(false)
         this.toast.success(
@@ -770,6 +801,10 @@ export class RentriCopieCartaceeComponent implements OnInit {
       error: err => {
         this.invioInCorso.set(false)
         this.erroreInvio.set(this.messaggio(err, 'Impossibile caricare la copia cartacea'))
+        const richiesta = richiestaConfermaDa(err)
+        if (richiesta) {
+          this.daConfermare.set({ richiesta, ripeti: c => this.invia(file, dati, c) })
+        }
       },
     })
   }
@@ -797,9 +832,9 @@ export class RentriCopieCartaceeComponent implements OnInit {
     })
   }
 
-  caricaScansione(s: ScansioneDifferita): void {
+  caricaScansione(s: ScansioneDifferita, conferma?: ConfermaCaricamento): void {
     this.inCorso.set(`carica-scansione-${s.id}`)
-    this.continuita.caricaScansione(s.id).subscribe({
+    this.continuita.caricaScansione(s.id, conferma).subscribe({
       next: esito => {
         this.inCorso.set(null)
         this.toast.success(
@@ -813,7 +848,12 @@ export class RentriCopieCartaceeComponent implements OnInit {
       },
       error: err => {
         this.inCorso.set(null)
-        this.toast.error(messaggioErroreContinuita(err, 'Impossibile caricare la scansione'))
+        const richiesta = richiestaConfermaDa(err)
+        if (richiesta) {
+          this.daConfermare.set({ richiesta, ripeti: c => this.caricaScansione(s, c) })
+        } else {
+          this.toast.error(messaggioErroreContinuita(err, 'Impossibile caricare la scansione'))
+        }
         this.caricaScansioni()
       },
     })
