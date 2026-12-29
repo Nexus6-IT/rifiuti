@@ -28,6 +28,7 @@ const tappa = (id: string, ordine: number, p: Partial<TappaVista> = {}): TappaVi
   ordine,
   bloccata: false,
   motivoBlocco: null,
+  autistaSalvato: false,
   avvisi: [],
   produttore: `Ditta ${id}`,
   sede: 'Via Roma 1',
@@ -517,8 +518,6 @@ describe('PianificazioneGiriComponent', () => {
     expect(q('pg-sposta-r1')).toBeNull()
     expect(q('pg-sblocca-r1')).toBeNull()
     expect(q('pg-sblocca-r2')).not.toBeNull()
-    // Con tutte le tappe bloccate la conferma non scriverebbe un autista diverso.
-    expect(q<HTMLSelectElement>('pg-autista-m1')?.disabled).toBeTrue()
   })
 
   it('l’autista si sceglie fra quelli dello stesso trasportatore', async () => {
@@ -801,18 +800,72 @@ describe('PianificazioneGiriComponent', () => {
     r.flush({ aggiornati: 1 })
   })
 
-  it('escludere un autista non lo toglie dai giri con tutte le tappe bloccate', async () => {
+  it('giro tutto bloccato: l’autista si sceglie solo se verra’ salvato da qualche parte', async () => {
+    await monta()
+    const mano = { bloccata: true, motivoBlocco: 'MANUALE' } as const
+    const conFir = { bloccata: true, motivoBlocco: 'FIR' } as const
+    const salvato = { ...mano, autistaSalvato: true }
+    const casi: Array<[string, TappaVista[], boolean]> = [
+      ['a mano senza autista', [tappa('r1', 1, mano)], true],
+      ['a mano con autista', [tappa('r1', 1, salvato)], false],
+      ['solo FIR senza autista', [tappa('r1', 1, conFir)], false],
+      ['misto', [tappa('r1', 1, conFir), tappa('r2', 2, salvato), tappa('r3', 3, mano)], true],
+    ]
+    for (const [caso, tappe, attivo] of casi) {
+      await proponi(proposta({ giri: [giro(1, tappe)] }))
+      expect(q<HTMLSelectElement>('pg-autista-m1')?.disabled).withContext(caso).toBe(!attivo)
+      expect(q('pg-escludi-m1') !== null)
+        .withContext(caso)
+        .toBe(attivo)
+      expect(testo('pg-giro-m1')).toContain(
+        attivo ? 'aggiunge ordine e autista solo se mancano' : 'l’autista non si può cambiare'
+      )
+    }
+  })
+
+  it('i testi dei ritiri con FIR incompleti e degli ordini impossibili', async () => {
+    await monta()
+    const ferma = tappa('r1', 1, {
+      bloccata: true,
+      motivoBlocco: 'FIR',
+      avvisi: ['FIR_SENZA_ORDINE_O_AUTISTA'],
+    })
+    await proponi(
+      proposta({
+        giri: [giro(1, [ferma, tappa('r2', 2)])],
+        errori: [{ codice: 'ORDINE_BLOCCATO_IMPOSSIBILE', ritiroId: 'r2', automezzoId: 'm1' }],
+      })
+    )
+    expect(testo('pg-tappa-r1')).toContain('l’autista potrebbe non vederlo')
+    expect(testo('pg-tappa-r2')).toContain('Il numero d’ordine salvato non permette')
+  })
+
+  it('escludere un autista lo toglie da tutti i suoi giri, anche tutti bloccati', async () => {
     await monta()
     const autista = { id: 'u1', etichetta: 'Autista 1' }
     const ferma = tappa('r3', 1, { bloccata: true, motivoBlocco: 'FIR' })
     await proponi(proposta({ giri: [giro(1, [tappa('r1', 1)]), giro(2, [ferma], { autista })] }))
     await clic('pg-escludi-m1')
     const r = valuta()
+    // Mandare un autista escluso darebbe l'errore AUTISTA_SCONOSCIUTO.
+    expect(r.request.body.autistiEsclusi).toEqual(['u1'])
     expect(r.request.body.giri.map((g: { autistaId: unknown }) => g.autistaId)).toEqual([
       null,
-      'u1',
+      null,
     ])
-    r.flush(proposta())
+    await rispondi(
+      r,
+      proposta({
+        giri: [
+          giro(1, [tappa('r1', 1)], { autista: null, avvisi: ['SENZA_AUTISTA'] }),
+          giro(2, [ferma], { autista: null, avvisi: ['SENZA_AUTISTA'] }),
+        ],
+        autistiDisponibili: proposta().autistiDisponibili.filter(a => a.id !== 'u1'),
+        errori: [{ codice: 'AUTISTA_MANCANTE', automezzoId: 'm1' }],
+      })
+    )
+    expect(testo('pg-giro-m2')).toContain('Giro senza autista')
+    expect(testo('pg-giro-m2')).not.toContain('L’autista non è disponibile')
   })
 
   it('dopo «Proponi giri» il risultato e’ annunciato e il focus torna al pulsante', async () => {

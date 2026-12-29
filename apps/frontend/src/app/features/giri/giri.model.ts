@@ -18,6 +18,8 @@ export type AvvisoTappa =
   | 'QUANTITA_IGNOTA'
   | 'MEZZO_NON_PREFERITO_PER_ZONA'
   | 'ORDINE_BLOCCATO_SPOSTATO'
+  /** La conferma non scrive i ritiri con FIR: nell'app l'autista potrebbe non vederlo. */
+  | 'FIR_SENZA_ORDINE_O_AUTISTA'
 
 export type AvvisoGiro =
   | 'PORTATA_SCONOSCIUTA'
@@ -41,6 +43,7 @@ export type CodiceErroreAssegnazione =
   | 'MEZZO_SCONOSCIUTO'
   | 'AUTISTA_SCONOSCIUTO'
   | 'AUTISTA_MANCANTE'
+  | 'ORDINE_BLOCCATO_IMPOSSIBILE'
 
 export interface ErroreAssegnazione {
   codice: CodiceErroreAssegnazione
@@ -60,6 +63,8 @@ export interface TappaVista {
   bloccata: boolean
   /** MANUALE si può sbloccare dall'anteprima, FIR no. */
   motivoBlocco: 'MANUALE' | 'FIR' | null
+  /** Ritiro bloccato con l'autista gia' salvato: la conferma non lo cambia. */
+  autistaSalvato: boolean
   avvisi: AvvisoTappa[]
   produttore: string
   /** Denominazione della sede, o via e civico. */
@@ -179,6 +184,8 @@ export const TESTO_AVVISO_TAPPA: Readonly<Record<AvvisoTappa, string>> = {
   QUANTITA_IGNOTA: 'Quantità non convertibile in kg: non conta nel carico',
   MEZZO_NON_PREFERITO_PER_ZONA: 'Mezzo non preferito per la zona',
   ORDINE_BLOCCATO_SPOSTATO: 'Non è nella posizione bloccata a mano',
+  FIR_SENZA_ORDINE_O_AUTISTA:
+    'Ha un FIR ma gli mancano ordine o autista, e la conferma non li aggiunge: l’autista potrebbe non vederlo',
 }
 
 export const TESTO_AVVISO_GIRO: Readonly<Record<AvvisoGiro, string>> = {
@@ -206,6 +213,8 @@ const TESTO_ERRORE: Readonly<Record<CodiceErroreAssegnazione, string>> = {
   MEZZO_SCONOSCIUTO: 'Un mezzo non è più disponibile: premi «Proponi giri»',
   AUTISTA_SCONOSCIUTO: 'L’autista non è disponibile in questa data',
   AUTISTA_MANCANTE: 'Scegli l’autista del giro',
+  ORDINE_BLOCCATO_IMPOSSIBILE:
+    'Il numero d’ordine salvato non permette questa posizione: togli le tappe prima, o sblocca il ritiro',
 }
 
 export function testoErrore(e: ErroreAssegnazione): string {

@@ -76,7 +76,9 @@ interface Colonna {
   /** Carico, km e avvisi dell'ultima risposta; null per un giro appena aperto. */
   calcolato: GiroVista | null
   errori: string[]
-  bloccate: 'NESSUNA' | 'ALCUNE' | 'TUTTE'
+  conBloccate: boolean
+  /** La scelta dell'autista si salva su almeno una tappa: libera, o assegnata a mano senza autista. */
+  autistaModificabile: boolean
   /** Trascinamento: entrano solo i ritiri dello stesso trasportatore del mezzo. */
   accetta: (tappa: CdkDrag<string>) => boolean
 }
@@ -277,10 +279,8 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
                         [id]="'pg-autista-' + c.mezzo.id"
                         [ngModel]="c.autistaId ?? ''"
                         (ngModelChange)="cambiaAutista(c.mezzo.id, $event || null)"
-                        [disabled]="ferma() || c.bloccate === 'TUTTE'"
-                        [attr.aria-describedby]="
-                          c.bloccate === 'NESSUNA' ? null : 'pg-nota-' + c.mezzo.id
-                        "
+                        [disabled]="ferma() || !c.autistaModificabile"
+                        [attr.aria-describedby]="c.conBloccate ? 'pg-nota-' + c.mezzo.id : null"
                         [attr.data-testid]="'pg-autista-' + c.mezzo.id"
                       >
                         <option value="">Nessun autista</option>
@@ -288,7 +288,7 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
                           <option [value]="a.id">{{ a.testo }}</option>
                         }
                       </select>
-                      @if (c.autistaId && c.bloccate !== 'TUTTE') {
+                      @if (c.autistaId && c.autistaModificabile) {
                         <button
                           type="button"
                           pButton
@@ -302,12 +302,12 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
                         ></button>
                       }
                     </div>
-                    @if (c.bloccate !== 'NESSUNA') {
+                    @if (c.conBloccate) {
                       <p class="nota nota--piccola" [id]="'pg-nota-' + c.mezzo.id">
                         {{
-                          c.bloccate === 'TUTTE'
-                            ? 'Tutte le tappe sono bloccate: mezzo e autista restano quelli salvati.'
-                            : 'Le tappe bloccate tengono mezzo e autista salvati.'
+                          c.autistaModificabile
+                            ? 'Le tappe bloccate tengono i dati già salvati. A quelle assegnate a mano la conferma aggiunge ordine e autista solo se mancano.'
+                            : 'Tutte le tappe sono bloccate: l’autista non si può cambiare, restano i dati già salvati.'
                         }}
                       </p>
                     }
@@ -835,7 +835,6 @@ export class PianificazioneGiriComponent implements OnDestroy {
       const trasportatoreId = this.trasportatoreDi(g.automezzoId)
       if (!mezzo || !trasportatoreId) return []
       const tappe = g.ritiroIds.flatMap(id => this.ritiri().get(id) ?? [])
-      const bloccate = tappe.filter(t => t.bloccata).length
       return [
         {
           mezzo,
@@ -852,7 +851,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
           tappe,
           calcolato,
           errori: this.errori().perMezzo.get(g.automezzoId) ?? [],
-          bloccate: bloccate === 0 ? 'NESSUNA' : bloccate === tappe.length ? 'TUTTE' : 'ALCUNE',
+          conBloccate: tappe.some(t => t.bloccata),
+          autistaModificabile: tappe.some(
+            t => !t.bloccata || (t.motivoBlocco === 'MANUALE' && !t.autistaSalvato)
+          ),
           accetta: t => this.ritiri().get(t.data)?.trasportatoreId === trasportatoreId,
         },
       ]
@@ -950,7 +952,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
    */
   sposta(ritiroId: string, automezzoId: string | null, indice: number): void {
     const ritiro = this.ritiri().get(ritiroId)
-    // La conferma non riscrive i ritiri bloccati: spostarli qui sarebbe una correzione persa.
+    // Alla conferma un ritiro bloccato tiene il suo mezzo: spostarlo qui sarebbe una correzione persa.
     if (this.ferma() || !ritiro || ritiro.bloccata) return
     if (automezzoId !== null && this.trasportatoreDi(automezzoId) !== ritiro.trasportatoreId) return
     const { giri } = this.bozza()
@@ -996,8 +998,8 @@ export class PianificazioneGiriComponent implements OnDestroy {
   }
 
   /**
-   * L'autista non lavora in quel giorno: non viene piu' proposto ed esce dai giri, salvo quelli con
-   * tutte le tappe bloccate, che la conferma non riscrive.
+   * L'autista non lavora in quel giorno: non viene piu' proposto ed esce da tutti i giri, anche da
+   * quelli con tutte le tappe bloccate (il backend non riconosce piu' un autista escluso).
    */
   escludiAutista(automezzoId: string): void {
     const colonna = this.colonne().find(c => c.mezzo.id === automezzoId)
@@ -1008,15 +1010,8 @@ export class PianificazioneGiriComponent implements OnDestroy {
       colonna.calcolato?.autista?.etichetta ??
       'Autista'
     const { giri, esclusi } = this.bozza()
-    const fermi = new Set(
-      this.colonne()
-        .filter(c => c.bloccate === 'TUTTE')
-        .map(c => c.mezzo.id)
-    )
     this.correggi({
-      giri: giri.map(g =>
-        g.autistaId === id && !fermi.has(g.automezzoId) ? { ...g, autistaId: null } : g
-      ),
+      giri: giri.map(g => (g.autistaId === id ? { ...g, autistaId: null } : g)),
       esclusi: [...esclusi, { id, etichetta }],
     })
     this.focus(`pg-autista-${automezzoId}`)
