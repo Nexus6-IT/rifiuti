@@ -174,13 +174,15 @@ export class CodaEventi {
         .filter((f) => f.stato === 'RIFIUTATA').length,
   );
   readonly rifiutati = computed(() => this.miei().filter((e) => e.stato === 'RIFIUTATO').length);
-  /** Eventi ancora da inviare registrati da un altro utente di questo telefono. */
-  readonly diAltriUtenti = computed(() => {
+  /**
+   * Eventi ancora da inviare registrati da un altro utente di questo telefono: gli stessi che si
+   * contano e che si scartano. I rifiutati restano al loro autore.
+   */
+  private readonly altrui = computed(() => {
     const io = this.sessione.utenteId();
-    return this._tutti().filter(
-      (e) => e.utenteId !== io && (e.stato === 'DA_INVIARE' || haFotoDaInviare(e)),
-    ).length;
+    return io ? this._tutti().filter((e) => e.utenteId !== io && inSospeso(e)) : [];
   });
+  readonly diAltriUtenti = computed(() => this.altrui().length);
   /** `true` se almeno un evento esiste solo in memoria (il telefono non puo' scrivere l'archivio). */
   readonly nonSalvato = this._nonSalvato.asReadonly();
   readonly inInvio = this._inInvio.asReadonly();
@@ -308,12 +310,7 @@ export class CodaEventi {
 
   /** Scarta gli eventi non inviati di altri utenti (decisione esplicita dell'autista). */
   async scartaDiAltriUtenti(): Promise<void> {
-    const io = this.sessione.utenteId();
-    await this.togli(
-      this._tutti()
-        .filter((e) => e.utenteId !== io)
-        .map((e) => e.id),
-    );
+    await this.togli(this.altrui().map((e) => e.id));
   }
 
   private diChi(e: EventoInCoda): Appartenenza {

@@ -115,10 +115,12 @@ export class CodaRicevute {
   readonly diAltraAzienda = computed(() => this.altraAzienda().length);
   readonly daInviare = computed(() => this.spedibili().length);
   readonly rifiutate = computed(() => this.mie().filter((r) => r.stato === 'RIFIUTATO').length);
-  readonly diAltriUtenti = computed(() => {
+  /** Come per gli esiti: le stesse che si contano e si scartano; le rifiutate restano al loro autore. */
+  private readonly altrui = computed(() => {
     const io = this.sessione.utenteId();
-    return this._tutte().filter((r) => r.utenteId !== io && r.stato === 'DA_INVIARE').length;
+    return io ? this._tutte().filter((r) => r.utenteId !== io && r.stato === 'DA_INVIARE') : [];
   });
+  readonly diAltriUtenti = computed(() => this.altrui().length);
   readonly nonSalvata = this._nonSalvata.asReadonly();
   readonly inInvio = this._inInvio.asReadonly();
   readonly bloccata = this._bloccata.asReadonly();
@@ -211,12 +213,7 @@ export class CodaRicevute {
   }
 
   async scartaDiAltriUtenti(): Promise<void> {
-    const io = this.sessione.utenteId();
-    await this.togli(
-      this._tutte()
-        .filter((r) => r.utenteId !== io)
-        .map((r) => r.id),
-    );
+    await this.togli(this.altrui().map((r) => r.id));
   }
 
   private diChi(r: RicevutaInCoda): Appartenenza {

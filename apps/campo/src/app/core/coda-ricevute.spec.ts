@@ -218,6 +218,26 @@ describe('CodaRicevute (coda di uscita delle ricevute)', () => {
     expect(await archivio.tutte()).toHaveLength(0);
   });
 
+  it('lo scarto toglie solo quelle da inviare: una rifiutata resta al suo autore; senza sessione nulla', async () => {
+    accedi('u1');
+    const rifiutata = await coda.registra(nuova());
+    await rispondi(conStato(409));
+    const daInviare = await coda.registra(nuova());
+    await rispondi(senzaRete);
+    sessione.pulisci();
+    expect(coda.diAltriUtenti()).toBe(0);
+    await coda.scartaDiAltriUtenti();
+    expect((await archivio.tutte()).map((r) => r.id).sort()).toEqual(
+      [rifiutata.id, daInviare.id].sort(),
+    );
+    accedi('u2');
+    expect(coda.diAltriUtenti()).toBe(1);
+    await coda.scartaDiAltriUtenti();
+    const restano = await archivio.tutte();
+    expect(restano.map((r) => [r.id, r.stato])).toEqual([[rifiutata.id, 'RIFIUTATO']]);
+    expect(restano[0].firmaPng).toBe('iVBORw0KGgo=');
+  });
+
   describe('autista che cambia azienda', () => {
     const vecchia = async (ritiroId = 'r1') =>
       archivio.salva({

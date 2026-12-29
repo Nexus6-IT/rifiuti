@@ -333,6 +333,33 @@ describe('CodaEventi (coda di uscita)', () => {
       expect(await archivio.tutti()).toEqual([]);
     });
 
+    it('lo scarto toglie solo quelli da inviare: un rifiutato resta al suo autore; senza sessione nulla', async () => {
+      const foto = {
+        mimeType: 'image/jpeg' as const,
+        dimensioneByte: 3,
+        sha256: 'c'.repeat(64),
+        contenuto: new Uint8Array([1, 2, 3]).buffer,
+      };
+      accedi('u1');
+      // Rifiutato con una foto mai partita: la foto non partira' piu', ma e' l'unica copia.
+      const rifiutato = await coda.registra({ ...eseguito('r1'), foto: [foto] });
+      await rispondi((r) => r.flush({ message: 'no' }, { status: 409, statusText: 'x' }));
+      const daInviare = await coda.registra(eseguito('r2'));
+      await rispondi(senzaRete);
+      sessione.pulisci();
+      expect(coda.diAltriUtenti()).toBe(0);
+      await coda.scartaDiAltriUtenti();
+      expect((await archivio.tutti()).map((e) => e.id).sort()).toEqual(
+        [rifiutato.id, daInviare.id].sort(),
+      );
+      accedi('u2');
+      expect(coda.diAltriUtenti()).toBe(1);
+      await coda.scartaDiAltriUtenti();
+      expect((await archivio.tutti()).map((e) => [e.id, e.stato])).toEqual([
+        [rifiutato.id, 'RIFIUTATO'],
+      ]);
+    });
+
     it('quando il primo utente rientra, i suoi eventi partono', async () => {
       accedi('u1');
       const e = await coda.registra(eseguito());
