@@ -108,7 +108,7 @@ import { EsgReport, EsgService } from './esg.service'
       </section>
 
       <p class="esg-nota" role="note" data-testid="esg-regole">
-        Contano i formulari per data di trasporto (se manca, di creazione). Bozze, formulari in
+        Contano i formulari per data di presa in carico (se manca, di trasporto). Bozze, formulari in
         attesa del produttore e annullati sono esclusi. Le somme sono in kg; litri e altre unità
         senza peso non si sommano. Il recupero si legge dal codice R/D: R12 e R13 sono in attesa di
         recupero, senza codice il formulario è non classificato. Il tasso di recupero è calcolato
