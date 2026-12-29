@@ -10,13 +10,14 @@ import { VoceAttenzione } from '../attenzione.service'
 import { TonoStato } from '../../../shared/models/stati-fir'
 
 /**
- * Dal 1° del mese di `oggi` alle 00:00 UTC fino a `oggi`. Mese UTC come nel backend (barre e
- * previsione), cosi' «FIR del mese» e «Formulari per mese» contano lo stesso mese.
+ * Tutto il mese di `oggi`, mese UTC come nel backend (barre e previsione), cosi' «FIR del mese» e
+ * «Formulari per mese» contano lo stesso mese. La data è quella di trasporto, che può essere più
+ * avanti di oggi: per questo si arriva a fine mese.
  */
 export function intervalloMeseCorrente(oggi: Date): { startDate: Date; endDate: Date } {
   return {
     startDate: new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), 1)),
-    endDate: new Date(oggi.getTime()),
+    endDate: new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() + 1, 1) - 1),
   }
 }
 
@@ -203,7 +204,8 @@ export function celleAnalisi(
 ): CellaAnalisi[] {
   const senzaRentri = (celle: CellaAnalisi[]): CellaAnalisi[] =>
     conRentri ? celle : celle.filter(c => c.etichetta !== 'RENTRI')
-  if (d.overview.totalFIRs === 0) {
+  // `signatures.total` conta tutti i FIR, bozze comprese: `overview.totalFIRs` no.
+  if (d.signatures.total === 0) {
     return senzaRentri([
       {
         etichetta: 'Conformità',
@@ -284,7 +286,7 @@ const LIVELLI: Record<DashboardData['compliance']['level'], { parola: string; to
 
 /** La pillola del livello di conformita'; nessuna pillola con 0 formulari. */
 export function livelloConformita(d: DashboardData): { parola: string; tono: TonoStato } | null {
-  if (d.overview.totalFIRs === 0) return null
+  if (d.signatures.total === 0) return null
   return LIVELLI[d.compliance.level] ?? null
 }
 

@@ -503,6 +503,7 @@ export class DashboardPageComponent implements OnInit {
   )
   protected readonly topCer = computed<VoceBarra[]>(() =>
     (this.dashboard().dati?.waste.byCERCode ?? [])
+      .filter(w => w.totalQuantity > 0)
       .slice(0, 10)
       .map(w => ({ etichetta: w.cerCode, valore: w.totalQuantity, mono: true }))
   )

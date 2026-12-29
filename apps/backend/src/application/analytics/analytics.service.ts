@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
-import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
+import { SQL_DATA_FIR, SQL_FIR_COMPIUTI, filtroDataFir, filtroFirCompiuti } from './popolazione-fir'
 import { PeriodoRifiuti, SenzaPeso, leggiRifiuti, senzaPeso } from './aggregazione-rifiuti'
 
 /**
@@ -27,19 +27,19 @@ export class AnalyticsService {
   }
 
   /**
-   * Get total FIRs for tenant
+   * Formulari compiuti del tenant (v. `popolazione-fir.ts`).
    */
   async getTotalFIRs(tenantId: string): Promise<number> {
     return await this.prisma.fIR.count({
-      where: { tenantId },
+      where: { tenantId, ...filtroFirCompiuti() },
     })
   }
 
   /**
    * Get FIRs grouped by status.
    *
-   * Con `intervallo` conta solo i FIR con `createdAt >= startDate` e `<= endDate`;
-   * senza, tutti i FIR del tenant.
+   * Tutti gli stati. Con `intervallo` conta i FIR con la data (presa in carico, altrimenti
+   * trasporto) fra `startDate` e `endDate`; senza, tutti i FIR del tenant.
    */
   async getFIRsByStatus(
     tenantId: string,
@@ -50,7 +50,7 @@ export class AnalyticsService {
       where: {
         tenantId,
         ...(intervallo
-          ? { createdAt: { gte: intervallo.startDate, lte: intervallo.endDate } }
+          ? filtroDataFir({ gte: intervallo.startDate, lte: intervallo.endDate })
           : {}),
       },
       _count: true,
@@ -367,30 +367,32 @@ export class AnalyticsService {
   /**
    * Calculate month-over-month growth
    */
-  async getMonthOverMonthGrowth(tenantId: string): Promise<{
+  async getMonthOverMonthGrowth(
+    tenantId: string,
+    oggi: Date = new Date()
+  ): Promise<{
     current: number
     previous: number
     percentage: number
   }> {
-    const now = new Date()
-    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const previousMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0)
+    const now = oggi
+    // Mesi UTC, come andamento e previsione.
+    const inizioMese = (scarto: number) =>
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + scarto, 1))
+    const currentMonthStart = inizioMese(0)
+    const previousMonthStart = inizioMese(-1)
 
     const current = await this.prisma.fIR.count({
       where: {
         tenantId,
-        createdAt: { gte: currentMonthStart },
+        ...filtroFirCompiuti({ gte: currentMonthStart, lt: inizioMese(1) }),
       },
     })
 
     const previous = await this.prisma.fIR.count({
       where: {
         tenantId,
-        createdAt: {
-          gte: previousMonthStart,
-          lte: previousMonthEnd,
-        },
+        ...filtroFirCompiuti({ gte: previousMonthStart, lt: currentMonthStart }),
       },
     })
 
@@ -408,20 +410,19 @@ export class AnalyticsService {
    * - 1 o 2 mesi di serie: media arrotondata;
    * - 3 o piu': retta `y = a + b*x` su `x = 0..n-1`, previsione `max(0, round(a + b*n))`.
    *
-   * Stessa base di `GET /dashboard/andamento`: bozze, FIR in attesa del produttore e annullati
-   * non contano (`STATI_ESCLUSI`). La serie parte dal primo mese con almeno un FIR compiuto; i mesi vuoti dopo di esso valgono 0.
+   * Stessa base di `GET /dashboard/andamento` (v. `popolazione-fir.ts`). La serie parte dal primo mese con almeno un FIR compiuto; i mesi vuoti dopo di esso valgono 0.
    */
   async predictNextMonthVolume(tenantId: string, oggi: Date = new Date()): Promise<number | null> {
     const inizioMeseCorrente = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), 1))
     const dataInizio = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() - 6, 1))
 
     const righe = await this.prisma.$queryRaw<Array<{ mese: Date; conteggio: number }>>`
-      SELECT date_trunc('month', created_at) AS mese, COUNT(*)::int AS conteggio
+      SELECT date_trunc('month', ${SQL_DATA_FIR}) AS mese, COUNT(*)::int AS conteggio
       FROM firs
       WHERE tenant_id = ${tenantId}::uuid
-        AND status::text <> ALL(${STATI_ESCLUSI}::text[])
-        AND created_at >= ${dataInizio}
-        AND created_at < ${inizioMeseCorrente}
+        AND ${SQL_FIR_COMPIUTI}
+        AND ${SQL_DATA_FIR} >= ${dataInizio}
+        AND ${SQL_DATA_FIR} < ${inizioMeseCorrente}
       GROUP BY 1
     `
 
@@ -460,7 +461,7 @@ export class AnalyticsService {
   ): Promise<Array<{ partitaIva: string; nome: string | null; count: number }>> {
     const groups = await this.prisma.fIR.groupBy({
       by: ['producerPartitaIva'],
-      where: { tenantId, producerPartitaIva: { not: '' } },
+      where: { tenantId, producerPartitaIva: { not: '' }, ...filtroFirCompiuti() },
       _count: true,
       orderBy: [{ _count: { producerPartitaIva: 'desc' } }, { producerPartitaIva: 'asc' }],
       take: limit,
@@ -493,7 +494,7 @@ export class AnalyticsService {
   ): Promise<Array<{ partitaIva: string; nome: string | null; count: number }>> {
     const groups = await this.prisma.fIR.groupBy({
       by: ['carrierPartitaIva'],
-      where: { tenantId, carrierPartitaIva: { not: '' } },
+      where: { tenantId, carrierPartitaIva: { not: '' }, ...filtroFirCompiuti() },
       _count: true,
       orderBy: [{ _count: { carrierPartitaIva: 'desc' } }, { carrierPartitaIva: 'asc' }],
       take: limit,

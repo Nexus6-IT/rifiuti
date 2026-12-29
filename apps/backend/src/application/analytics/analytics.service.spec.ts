@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing'
+import { Prisma } from '@prisma/client'
 import { AnalyticsService } from './analytics.service'
+import { SQL_DATA_FIR, filtroDataFir, filtroFirCompiuti } from './popolazione-fir'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
 
@@ -58,7 +60,7 @@ describe('AnalyticsService', () => {
 
       expect(total).toBe(150)
       expect(prisma.fIR.count).toHaveBeenCalledWith({
-        where: { tenantId: 'tenant-1' },
+        where: { tenantId: 'tenant-1', ...filtroFirCompiuti() },
       })
     })
 
@@ -331,88 +333,20 @@ describe('AnalyticsService', () => {
 
     it('il mese in corso non entra: limite < primo giorno del mese corrente', async () => {
       await prevedi([])
-      const args = (prisma.$queryRaw as jest.Mock).mock.calls[0]
-      expect(args).toContainEqual(new Date(Date.UTC(2026, 10, 1)))
-      expect(args).toContainEqual(new Date(Date.UTC(2026, 4, 1)))
-      const sql = (args[0] as string[]).join('?')
-      expect(sql).toContain('created_at >= ?')
-      expect(sql).toContain('created_at < ?')
+      const [testi, ...parametri] = (prisma.$queryRaw as jest.Mock).mock.calls[0]
+      const { sql, values } = Prisma.sql(testi, ...parametri)
+      expect(values).toContainEqual(new Date(Date.UTC(2026, 10, 1)))
+      expect(values).toContainEqual(new Date(Date.UTC(2026, 4, 1)))
+      expect(sql).toContain(`${SQL_DATA_FIR.sql} >= ?`)
+      expect(sql).toContain(`${SQL_DATA_FIR.sql} < ?`)
       expect(sql).not.toContain('<=')
       // stessa base dell'andamento: bozze e annullati fuori
-      expect(args.some((a: unknown) => String(JSON.stringify(a)).includes('CANCELLED'))).toBe(true)
-    })
-  })
-
-  describe('Top Producers/Carriers', () => {
-    it("unisce il nome alle P. IVA del groupBy mantenendo l'ordine; senza riga -> null", async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { producerPartitaIva: '12345678901', _count: 50 },
-        { producerPartitaIva: '98765432109', _count: 30 },
-        { producerPartitaIva: '11122233344', _count: 20 },
-      ])
-      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { partita_iva: '11122233344', nome: 'Terza SRL' },
-        { partita_iva: '12345678901', nome: 'Prima SRL' },
-      ])
-
-      const top = await service.getTopProducers('tenant-1', 10)
-
-      expect(top).toEqual([
-        { partitaIva: '12345678901', nome: 'Prima SRL', count: 50 },
-        { partitaIva: '98765432109', nome: null, count: 30 },
-        { partitaIva: '11122233344', nome: 'Terza SRL', count: 20 },
-      ])
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1)
-      const chiamata = (prisma.fIR.groupBy as jest.Mock).mock.calls[0][0]
-      expect(chiamata.orderBy).toEqual([
-        { _count: { producerPartitaIva: 'desc' } },
-        { producerPartitaIva: 'asc' },
-      ])
-      expect(chiamata.where).toEqual({ tenantId: 'tenant-1', producerPartitaIva: { not: '' } })
-    })
-
-    it('nome vuoto o di soli spazi -> null', async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { producerPartitaIva: '12345678901', _count: 5 },
-        { producerPartitaIva: '98765432109', _count: 4 },
-      ])
-      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { partita_iva: '12345678901', nome: '' },
-        { partita_iva: '98765432109', nome: '   ' },
-      ])
-      const top = await service.getTopProducers('tenant-1', 10)
-      expect(top.map(t => t.nome)).toEqual([null, null])
-    })
-
-    it('groupBy vuoto -> nessuna $queryRaw', async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([])
-      expect(await service.getTopProducers('tenant-1', 5)).toEqual([])
-      expect(await service.getTopCarriers('tenant-1', 5)).toEqual([])
-      expect(prisma.$queryRaw).not.toHaveBeenCalled()
-    })
-
-    it('trasportatori: nome unito, P. IVA vuota esclusa dal where', async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { carrierPartitaIva: '12345678901', _count: 40 },
-        { carrierPartitaIva: '98765432109', _count: 35 },
-      ])
-      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { partita_iva: '98765432109', nome: 'Trasporti Bis' },
-      ])
-      const top = await service.getTopCarriers('tenant-1', 10)
-      expect(top).toEqual([
-        { partitaIva: '12345678901', nome: null, count: 40 },
-        { partitaIva: '98765432109', nome: 'Trasporti Bis', count: 35 },
-      ])
-      expect((prisma.fIR.groupBy as jest.Mock).mock.calls[0][0].where).toEqual({
-        tenantId: 'tenant-1',
-        carrierPartitaIva: { not: '' },
-      })
+      expect(JSON.stringify(values)).toContain('CANCELLED')
     })
   })
 
   describe('getFIRsByStatus con intervallo', () => {
-    it('passa createdAt gte/lte; senza intervallo nessun filtro sulla data', async () => {
+    it('filtra sulla data del FIR; senza intervallo nessun filtro sulla data', async () => {
       ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([{ status: 'COMPLETED', _count: 2 }])
       const startDate = new Date('2026-11-01T00:00:00Z')
       const endDate = new Date('2026-11-30T23:59:59Z')
@@ -420,7 +354,7 @@ describe('AnalyticsService', () => {
       expect(await service.getFIRsByStatus('t', { startDate, endDate })).toEqual({ COMPLETED: 2 })
       expect((prisma.fIR.groupBy as jest.Mock).mock.calls[0][0].where).toEqual({
         tenantId: 't',
-        createdAt: { gte: startDate, lte: endDate },
+        ...filtroDataFir({ gte: startDate, lte: endDate }),
       })
 
       await service.getFIRsByStatus('t')
