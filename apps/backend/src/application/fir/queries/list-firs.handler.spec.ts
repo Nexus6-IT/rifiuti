@@ -226,6 +226,27 @@ describe('ListFIRsQueryHandler', () => {
       expect(await cerca('delta')).toEqual(['b'])
     })
 
+    it('cerca anche sul numero RENTRI e sul CER scritto senza spazi', async () => {
+      const con = (id: string, rentriNumeroFir: string | null, cerCode: string) =>
+        ({
+          id,
+          numeroProgressivo: null,
+          rentriNumeroFir,
+          rifiuto: { cerCode },
+        }) as unknown as FIR
+      jest
+        .spyOn(repository, 'findByTenant')
+        .mockResolvedValue([con('a', 'ZZZZZ 000123 AB', '15 01 01'), con('b', null, '170904')])
+      const cerca = async (testo: string) =>
+        (
+          await handler.execute(new ListFIRsQuery('tenant-123', 'user-123', { cerca: testo }))
+        ).value.items.map(f => f.id)
+
+      expect(await cerca('000123')).toEqual(['a'])
+      expect(await cerca('150101')).toEqual(['a'])
+      expect(await cerca('17 09 04')).toEqual(['b'])
+    })
+
     it('should filter by stato', async () => {
       const fir1 = createFIR('tenant-123')
       const fir2 = createFIR('tenant-123')

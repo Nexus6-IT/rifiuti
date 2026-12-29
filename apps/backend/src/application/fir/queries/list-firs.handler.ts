@@ -49,10 +49,13 @@ export class ListFIRsQueryHandler {
 
 /** Gli stessi campi dell'etichetta con cui l'interfaccia mostra il formulario nei selettori. */
 function corrisponde(fir: FIR, testo: string): boolean {
+  // Il CER si scrive con o senza spazi ("15 01 01" o "150101").
+  const senzaSpazi = (valore: string) => valore.replace(/\s/g, '')
+  if (senzaSpazi(fir.rifiuto.cerCode).includes(senzaSpazi(testo))) return true
   return [
     fir.numeroProgressivo ?? `bozza ${fir.id.slice(0, 8)}`,
+    fir.rentriNumeroFir,
     fir.produttore?.ragioneSociale,
     fir.destinatario?.ragioneSociale,
-    fir.rifiuto.cerCode,
   ].some(campo => campo?.toLowerCase().includes(testo))
 }
