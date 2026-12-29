@@ -1854,6 +1854,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         esecuzione: 'GESTO',
         scansioneSalvata: {
           id: (scansione as { id: string }).id,
+          numeroFir: (scansione as { numeroFir: string }).numeroFir,
           nomeFile: 'scan.pdf',
           stato: 'DA_CARICARE',
         },

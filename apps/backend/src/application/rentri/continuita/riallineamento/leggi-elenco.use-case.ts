@@ -23,6 +23,7 @@ import {
 /** La scansione del FIR cartaceo salvata in continuita' (pila 14, P3a), senza file ne' dati dei soggetti. */
 export interface ScansioneSalvata {
   id: string
+  numeroFir: string
   nomeFile: string
   salvataIl: Date
   stato: StatoCopiaDifferita
@@ -91,6 +92,7 @@ export const TIPI_NON_GENERATI: readonly RiallineamentoTipo[] = ['OPERAZIONE_SOS
 function comeScansione(c: CopiaDifferitaMeta): ScansioneSalvata {
   return {
     id: c.id,
+    numeroFir: c.numeroFir,
     nomeFile: c.nomeFile,
     salvataIl: c.salvataIl,
     stato: c.stato,

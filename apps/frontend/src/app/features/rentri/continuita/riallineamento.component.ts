@@ -3,7 +3,9 @@ import { FormsModule } from '@angular/forms'
 import { RouterLink } from '@angular/router'
 import { ToastService } from '../../../core/services/toast.service'
 import {
+  CaricamentoDaConfermare,
   ConfermaCopiaCartaceaComponent,
+  MOTIVO_CARICAMENTO_IN_CORSO,
   MESSAGGIO_SCANSIONE_RICONOSCIUTA,
   RichiestaConferma,
   richiestaConfermaDa,
@@ -175,15 +177,20 @@ function dataIt(iso: string): string {
                   </div>
                 }
                 @if (puoRiprovare && !terminale(v) && inAttesa(v)) {
-                  <button
-                    type="button"
-                    class="ria__btn"
-                    data-testid="ria-carica-scansione"
-                    [disabled]="caricamento() === v.id"
-                    (click)="caricaScansione(v)"
-                  >
-                    Carica la scansione salvata
-                  </button>
+                  <span [attr.data-testid]="'ria-carica-scansione-' + v.id">
+                    <button
+                      type="button"
+                      class="ria__btn"
+                      data-testid="ria-carica-scansione"
+                      [disabled]="!!caricamento() || !!daConfermare()"
+                      (click)="caricaScansione(v)"
+                    >
+                      Carica la scansione salvata
+                    </button>
+                  </span>
+                  @if (caricamento()) {
+                    <span class="ria__nota" role="status">{{ motivoOccupato }}</span>
+                  }
                 }
                 @if (v.oggettoTipo === 'FIR') {
                   <a class="ria__link" [routerLink]="['/fir', v.oggettoId]">Apri il FIR</a>
@@ -252,6 +259,7 @@ function dataIt(iso: string): string {
     </section>
     <app-conferma-copia-cartacea
       [richiesta]="daConfermare()?.richiesta ?? null"
+      [caricamento]="daConfermare()?.caricamento ?? null"
       (risposta)="rispondi($event)"
       (annullata)="daConfermare.set(null)"
     />
@@ -361,9 +369,12 @@ export class RiallineamentoComponent implements OnChanges {
   /** Voce di cui si sta caricando la scansione salvata. */
   readonly caricamento = signal<string | null>(null)
   /** La conferma chiesta dal backend per la scansione di una voce. */
-  readonly daConfermare = signal<{ voce: VoceRiallineamento; richiesta: RichiestaConferma } | null>(
-    null
-  )
+  readonly daConfermare = signal<{
+    voce: VoceRiallineamento
+    richiesta: RichiestaConferma
+    caricamento: CaricamentoDaConfermare
+  } | null>(null)
+  readonly motivoOccupato = MOTIVO_CARICAMENTO_IN_CORSO
   motivo = ''
 
   readonly voci = computed(() => ordinaPerLavorazione(this.elenco()?.voci ?? []))
@@ -432,7 +443,8 @@ export class RiallineamentoComponent implements OnChanges {
   /** «Carica la scansione salvata»: la manda all'ente (solo a continuita' chiusa) e chiude la voce. */
   caricaScansione(v: VoceRiallineamento, conferma?: ConfermaCaricamento): void {
     const scansione = v.scansioneSalvata
-    if (!scansione || this.caricamento()) return
+    // Uno alla volta: la domanda di una voce non deve sostituire quella di un'altra.
+    if (!scansione || this.caricamento() || this.daConfermare()) return
     this.caricamento.set(v.id)
     this.service.caricaScansione(scansione.id, conferma).subscribe({
       next: esito => {
@@ -449,8 +461,17 @@ export class RiallineamentoComponent implements OnChanges {
       error: err => {
         this.caricamento.set(null)
         const richiesta = richiestaConfermaDa(err, conferma)
-        if (richiesta) this.daConfermare.set({ voce: v, richiesta })
-        else {
+        if (richiesta) {
+          this.daConfermare.set({
+            voce: v,
+            richiesta,
+            caricamento: {
+              numeroFir: scansione.numeroFir ?? null,
+              nomeFile: scansione.nomeFile,
+              origine: `ria-carica-scansione-${v.id}`,
+            },
+          })
+        } else {
           this.toast.error(
             messaggioErroreContinuita(err, 'Impossibile caricare la scansione salvata.')
           )

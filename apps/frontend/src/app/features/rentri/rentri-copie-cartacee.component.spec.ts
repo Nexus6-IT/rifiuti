@@ -3,7 +3,7 @@ import { signal } from '@angular/core'
 import { HttpHeaders, HttpResponse } from '@angular/common/http'
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router'
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
-import { of, throwError } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
 import { RentriCopieCartaceeComponent } from './rentri-copie-cartacee.component'
 import {
   CopiaCartacea,
@@ -561,6 +561,101 @@ describe('RentriCopieCartaceeComponent', () => {
         continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
         component.rispondi({ nuovoInvio: true })
         expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
+      })
+    })
+
+    describe('un caricamento alla volta', () => {
+      const due = [
+        scansione(),
+        scansione({ id: 'sc2', numeroFir: 'XYZW000002BC', nomeFile: 'due.pdf' }),
+      ]
+      const no = (codice = 'COPIA_CARTACEA_POSSIBILE_DOPPIONE') =>
+        throwError(() => ({ status: 409, error: { error: codice, message: 'domanda' } }))
+      const bottone = (id: string) =>
+        document.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!
+
+      it('seconda riga premuta con la prima in volo: una sola chiamata, pulsante spento e motivo leggibile', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        const inVolo = new Subject<never>()
+        continuita.caricaScansione.and.returnValue(inVolo)
+        fixture.detectChanges()
+        bottone('scansione-carica-sc1').click()
+        // Un'altra azione della pagina (per esempio uno scarico) non libera il blocco.
+        component.inCorso.set(null)
+        fixture.detectChanges()
+        expect(bottone('scansione-carica-sc2').disabled).toBeTrue()
+        expect(q('copie-cartacee-salvate')?.textContent).toContain('caricamento in corso')
+        component.caricaScansione(due[1])
+        expect(continuita.caricaScansione).toHaveBeenCalledTimes(1)
+        inVolo.error({ status: 500 })
+        fixture.detectChanges()
+        expect(bottone('scansione-carica-sc2').disabled).toBeFalse()
+      })
+
+      it('scansione e caricamento a mano insieme: parte solo il primo, nei due sensi', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        const inVolo = new Subject<never>()
+        continuita.caricaScansione.and.returnValue(inVolo)
+        service.carica.and.returnValue(new Subject<never>())
+        fixture.detectChanges()
+        inviaConFile()
+        component.caricaScansione(due[0])
+        fixture.detectChanges()
+        expect(bottone('copie-cartacee-invia').disabled).toBeTrue()
+        expect(q('copie-cartacee-carica')?.textContent).toContain('caricamento in corso')
+        component.carica()
+        expect(service.carica).not.toHaveBeenCalled()
+        inVolo.error({ status: 500 })
+        component.carica()
+        component.caricaScansione(due[0])
+        expect(service.carica).toHaveBeenCalledTimes(1)
+        expect(continuita.caricaScansione).toHaveBeenCalledTimes(1)
+      })
+
+      it('con una domanda aperta non parte altro; il dialog dice FIR e file e la risposta va a quelli', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        continuita.caricaScansione.and.returnValue(no())
+        fixture.detectChanges()
+        inviaConFile()
+        component.caricaScansione(due[0])
+        fixture.detectChanges()
+        const oggetto = document.querySelector('[data-testid="conferma-copia-oggetto"]')
+        expect(oggetto?.textContent).toContain('XYZW123456BC')
+        expect(oggetto?.textContent).toContain('scan.pdf')
+        component.caricaScansione(due[1])
+        component.carica()
+        expect(continuita.caricaScansione).toHaveBeenCalledTimes(1)
+        expect(service.carica).not.toHaveBeenCalled()
+        continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
+        bottone('conferma-copia-invia').click()
+        expect(continuita.caricaScansione.calls.mostRecent().args).toEqual([
+          'sc1',
+          { nuovoInvio: true },
+        ])
+      })
+
+      it('caricamento a mano: il dialog dice il FIR e il file inviati', () => {
+        setup('OPERATOR')
+        service.carica.and.returnValue(no())
+        fixture.detectChanges()
+        inviaConFile()
+        component.carica()
+        fixture.detectChanges()
+        const testo = document.querySelector('[data-testid="conferma-copia-oggetto"]')?.textContent
+        expect(testo).toContain('BCDFG000001BC')
+        expect(testo).toContain('scan.pdf')
+      })
+
+      it('«Non caricare»: il focus torna al pulsante della riga', async () => {
+        setup('OPERATOR', [], { scansioni: due })
+        continuita.caricaScansione.and.returnValue(no())
+        fixture.detectChanges()
+        bottone('scansione-carica-sc2').click()
+        fixture.detectChanges()
+        bottone('conferma-copia-annulla').click()
+        fixture.detectChanges()
+        await new Promise(r => setTimeout(r, 150))
+        expect(document.activeElement).toBe(bottone('scansione-carica-sc2'))
       })
     })
 

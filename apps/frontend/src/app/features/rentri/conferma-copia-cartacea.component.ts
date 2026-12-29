@@ -2,6 +2,7 @@ import { DatePipe } from '@angular/common'
 import { Component, EventEmitter, Input, Output, inject, signal } from '@angular/core'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
+import { RipristinaFocusDirective } from '../../shared/directives/ripristina-focus.directive'
 import { ToastService } from '../../core/services/toast.service'
 import { codiceErrore, messaggioErroreContinuita } from './continuita/continuita.service'
 import { ConfermaCaricamento, RentriCopieCartaceeService } from './rentri-copie-cartacee.service'
@@ -32,6 +33,18 @@ export interface RichiestaConferma {
   /** Solo per `DA_RICONOSCERE`. */
   copie?: CopiaDaRiconoscere[]
 }
+
+/** Di quale caricamento si parla: due domande su FIR diversi non si devono confondere. */
+export interface CaricamentoDaConfermare {
+  numeroFir: string | null
+  nomeFile: string | null
+  /** `data-testid` del pulsante che l'ha avviato: alla chiusura il focus torna li'. */
+  origine: string
+}
+
+/** Perche' i pulsanti di caricamento sono spenti: se ne fa uno alla volta, una domanda non ne sostituisce un'altra. */
+export const MOTIVO_CARICAMENTO_IN_CORSO =
+  "C'è un caricamento in corso: aspetta che finisca prima di avviarne un altro."
 
 /** Il 409 chiede una risposta? `null` = e' un errore come gli altri. `giaDato`: le risposte alle domande di prima. */
 export function richiestaConfermaDa(
@@ -72,8 +85,13 @@ export function richiestaConfermaDa(
 @Component({
   selector: 'app-conferma-copia-cartacea',
   standalone: true,
-  imports: [ButtonModule, DatePipe, DialogModule],
+  imports: [ButtonModule, DatePipe, DialogModule, RipristinaFocusDirective],
   template: `
+    <span
+      hidden
+      [appRipristinaFocus]="!!richiesta"
+      [appRipristinaFocusOrigine]="caricamento?.origine"
+    ></span>
     @if (richiesta) {
       <p-dialog
         [header]="
@@ -86,6 +104,18 @@ export function richiestaConfermaDa(
         [modal]="true"
         [style]="{ width: '34rem' }"
       >
+        @if (caricamento?.numeroFir || caricamento?.nomeFile) {
+          <p class="oggetto" data-testid="conferma-copia-oggetto">
+            @if (caricamento?.numeroFir) {
+              <span
+                >FIR <strong>{{ caricamento?.numeroFir }}</strong></span
+              >
+            }
+            @if (caricamento?.nomeFile) {
+              <span>File: {{ caricamento?.nomeFile }}</span>
+            }
+          </p>
+        }
         <p data-testid="conferma-copia-messaggio">{{ richiesta.messaggio }}</p>
         @for (c of richiesta.copie ?? []; track c.identificativo) {
           <section
@@ -161,6 +191,12 @@ export function richiestaConfermaDa(
   `,
   styles: [
     `
+      .oggetto {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        overflow-wrap: anywhere;
+      }
       .copia-ente {
         margin-top: 1rem;
         padding-top: 0.75rem;
@@ -187,6 +223,7 @@ export class ConfermaCopiaCartaceaComponent {
   private readonly toast = inject(ToastService)
 
   @Input() richiesta: RichiestaConferma | null = null
+  @Input() caricamento: CaricamentoDaConfermare | null = null
   @Output() readonly risposta = new EventEmitter<ConfermaCaricamento>()
   @Output() readonly annullata = new EventEmitter<void>()
 

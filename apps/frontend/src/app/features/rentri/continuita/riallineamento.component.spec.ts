@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { provideRouter } from '@angular/router'
 import { RentriCopieCartaceeService } from '../rentri-copie-cartacee.service'
-import { of, throwError } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
 import { ToastService } from '../../../core/services/toast.service'
 import {
   ContinuitaService,
@@ -134,7 +135,7 @@ describe('RiallineamentoComponent', () => {
     service.elenco.and.returnValue(of(e))
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error'])
     TestBed.configureTestingModule({
-      imports: [RiallineamentoComponent],
+      imports: [RiallineamentoComponent, NoopAnimationsModule],
       providers: [
         provideRouter([]),
         { provide: RentriCopieCartaceeService, useValue: {} },
@@ -241,7 +242,7 @@ describe('RiallineamentoComponent', () => {
     ])
     service.elenco.and.returnValue(throwError(() => ({ status: 500 })))
     TestBed.configureTestingModule({
-      imports: [RiallineamentoComponent],
+      imports: [RiallineamentoComponent, NoopAnimationsModule],
       providers: [
         provideRouter([]),
         { provide: RentriCopieCartaceeService, useValue: {} },
@@ -311,6 +312,40 @@ describe('RiallineamentoComponent', () => {
       c.rispondi({ nuovoInvio: true })
       expect(service.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
       expect(c.daConfermare()).toBeNull()
+    })
+
+    it('una voce alla volta: con una in volo o una domanda aperta le altre non partono; il dialog dice FIR e file', async () => {
+      const prima = conScansione()
+      Object.assign(prima.scansioneSalvata!, { numeroFir: 'XYZW123456BC' })
+      const seconda = { ...conScansione(), id: 's2' }
+      seconda.scansioneSalvata = { ...prima.scansioneSalvata!, id: 'sc2' }
+      setup(elenco([prima, seconda]), { puoRiprovare: true })
+      const bottoni = () =>
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>('[data-testid="ria-carica-scansione"]')
+        )
+      const inVolo = new Subject<never>()
+      service.caricaScansione.and.returnValue(inVolo)
+      bottoni()[1].click()
+      fixture.detectChanges()
+      expect(bottoni().map(b => b.disabled)).toEqual([true, true])
+      expect(q('riallineamento')?.textContent).toContain('caricamento in corso')
+      inVolo.error({
+        status: 409,
+        error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'domanda' },
+      })
+      fixture.detectChanges()
+      const oggetto = document.querySelector('[data-testid="conferma-copia-oggetto"]')?.textContent
+      expect(oggetto).toContain('XYZW123456BC')
+      expect(oggetto).toContain('scan.pdf')
+      fixture.componentInstance.caricaScansione(prima)
+      expect(service.caricaScansione).toHaveBeenCalledTimes(1)
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="conferma-copia-annulla"] button')!
+        .click()
+      fixture.detectChanges()
+      await new Promise(r => setTimeout(r, 150))
+      expect(document.activeElement).toBe(bottoni()[1])
     })
 
     it('scansione che non serve più: l avviso c è anche a voce chiusa e dice dove eliminarla', () => {

@@ -86,6 +86,8 @@ export type StatoScansione = 'DA_CARICARE' | 'IN_CORSO' | 'CARICATA' | 'IN_ERROR
 /** La scansione del FIR cartaceo salvata in continuita' come la mostra la voce di riallineamento (mai il file). */
 export interface ScansioneSalvata {
   id: string
+  /** Assente solo con un backend non ancora aggiornato. */
+  numeroFir?: string
   nomeFile: string
   salvataIl: string
   stato: StatoScansione
