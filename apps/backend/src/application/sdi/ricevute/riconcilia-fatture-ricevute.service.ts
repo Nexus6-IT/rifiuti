@@ -11,7 +11,7 @@
 //
 // L'intervallo chiesto al provider parte dall'ultimo giro andato a buon fine
 // (`configurazioni_sdi.ricevute_riconciliate_fino_al`), che avanza solo quando l'elenco e' stato
-// accodato per intero: dopo un fermo, anche lungo, si recupera in piu' giri.
+// accodato per intero, comprese le riaperture che dipendono dall'elenco: dopo un fermo, anche lungo, si recupera in piu' giri.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
@@ -94,6 +94,12 @@ interface StatoRicezione {
 interface Collegamento {
   provider: string
   ambiente: AmbienteSdi
+}
+
+interface Riapertura {
+  idEvento: string
+  /** Si riapre solo perche' la fattura e' nell'elenco di ora: fuori dalla finestra non lo sarebbe piu'. */
+  soloSeElencata: boolean
 }
 
 interface NuovaFattura {
@@ -211,24 +217,27 @@ export class RiconciliaFattureRicevuteService {
         fallita(e)
       }
     }
-    const inserimentiFalliti = fallite
+    // Quello che si perderebbe se la data avanzasse: il giro dopo chiede un elenco piu' corto.
+    let daElencareAncora = fallite
 
     // Le nuove hanno la precedenza: le riaperture usano i posti rimasti.
     const posti = LIMITE_RICEVUTE_PER_GIRO - Math.min(nuove.length, LIMITE_RICEVUTE_PER_GIRO)
     const elencateOra = [...perEvento.values()].map(f => f.idProvider)
-    for (const idEvento of await this.daRiaprire(
+    const riaperture = await this.daRiaprire(
       tenantId,
       config,
       { elencateOra, collegamentoDal: stato.collegamentoDal },
-      ora,
-      posti
-    )) {
+      ora
+    )
+    for (const { idEvento, soloSeElencata } of riaperture.slice(0, posti)) {
       try {
         esito.accodate += await this.riapri(tenantId, config.provider, idEvento)
       } catch (e) {
         fallita(e)
+        if (soloSeElencata) daElencareAncora++
       }
     }
+    daElencareAncora += riaperture.slice(posti).filter(r => r.soloSeElencata).length
     esito.errori += fallite
     if (fallite > 0) {
       segnalaErroreJob(
@@ -243,7 +252,7 @@ export class RiconciliaFattureRicevuteService {
       this.logger.warn(
         `Fatture ricevute dell'azienda ${tenantId}: ${oltre} oltre il limite, al giro dopo`
       )
-    } else if (inserimentiFalliti === 0) {
+    } else if (daElencareAncora === 0) {
       await this.avanza(tenantId, config, stato, ora)
     }
     return esito
@@ -344,16 +353,18 @@ export class RiconciliaFattureRicevuteService {
     tenantId: string,
     config: Collegamento,
     { elencateOra, collegamentoDal }: { elencateOra: string[]; collegamentoDal: Date | null },
-    ora: Date,
-    posti: number
-  ): Promise<string[]> {
-    if (posti === 0) return []
+    ora: Date
+  ): Promise<Riapertura[]> {
     const ricevutiDal = new Date(ora.getTime() - FINESTRA_MASSIMA_RICEVUTE_MS)
-    const righe = await nelContestoTenant(
+    return nelContestoTenant(
       tenantId,
       async () =>
-        this.prisma.$queryRaw<{ id: string }[]>`
-        SELECT e.id_evento_provider AS id FROM "eventi_sdi_ricevuti" e
+        this.prisma.$queryRaw<Riapertura[]>`
+        SELECT e.id_evento_provider AS "idEvento",
+               (e.esito_elaborazione = ${CHIUSURA_NON_DISPONIBILE}
+                 OR COALESCE(e.ricevuto_il < ${collegamentoDal}::timestamptz, false))
+                 AS "soloSeElencata"
+        FROM "eventi_sdi_ricevuti" e
         WHERE e.tenant_id = ${tenantId}::uuid AND e.provider = ${config.provider}
           AND e.corpo->>'ambiente' = ${config.ambiente}
           AND e.corpo->>'canale' IS DISTINCT FROM 'WEBHOOK'
@@ -373,9 +384,8 @@ export class RiconciliaFattureRicevuteService {
               AND b.esito_elaborazione = ANY(${CHIUSURE_DEFINITIVE}::text[])
               AND left(b.corpo->>'idFatturaProvider', 200) = left(e.corpo->>'idFatturaProvider', 200)
               AND b.corpo->>'idFatturaProvider' = e.corpo->>'idFatturaProvider')
-        ORDER BY e.elaborato_il, e.id LIMIT ${posti}::int`
+        ORDER BY e.elaborato_il, e.id`
     )
-    return righe.map(r => r.id)
   }
 
   private accoda(

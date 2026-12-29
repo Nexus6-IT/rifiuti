@@ -776,6 +776,56 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await righeEventi(a.id)).toHaveLength(1)
   })
 
+  /** Arrivi chiusi per un guasto, poi il cambio di account; il nuovo account li elenca tutti. */
+  async function chiuseConUnAltroAccount(quante: number) {
+    const a = await azienda()
+    for (let i = 0; i < quante; i++) registra(idFattura(a.partitaIva, { numero: String(i) }))
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    for (let i = 0; i < quante; i += LIMITE_RICEVUTE_PER_GIRO) {
+      await riconcilia.giroAzienda(a.id, T0)
+    }
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: 'ERRORE' },
+    })
+    await nelContestoTenant(a.id, () =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'SANDBOX',
+        credenziali: { apiKey: 'altro-account' },
+        versione: 1,
+      })
+    )
+    return a
+  }
+
+  it('dopo un cambio di account la data aspetta che siano riaperti tutti gli arrivi elencati', async () => {
+    const a = await chiuseConUnAltroAccount(LIMITE_RICEVUTE_PER_GIRO + 5)
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({
+      accodate: LIMITE_RICEVUTE_PER_GIRO,
+    })
+    // Fuori dalla finestra non sarebbero piu' elencati, e nessuno li riaprirebbe.
+    expect(await finoAl(a.id)).toBeNull()
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 5 })
+    expect(await finoAl(a.id)).toEqual(dopo(2000))
+  }, 120_000)
+
+  it('dopo un cambio di account una riapertura non riuscita ferma la data', async () => {
+    const a = await chiuseConUnAltroAccount(1)
+    const riapri = jest
+      .spyOn(riconcilia as unknown as { riapri: () => Promise<number> }, 'riapri')
+      .mockRejectedValue(new Error('db giù'))
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ errori: 1 })
+    expect(await finoAl(a.id)).toBeNull()
+
+    riapri.mockRestore()
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 1 })
+    expect(await finoAl(a.id)).toEqual(dopo(2000))
+  })
+
   it('un evento arrivato dopo il cambio di account si riapre come sempre', async () => {
     const a = await azienda()
     await nelContestoTenant(a.id, () =>
