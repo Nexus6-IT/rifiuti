@@ -488,6 +488,122 @@ describe('PianificazioneGiriComponent', () => {
     expect(bottone('pg-conferma').disabled).toBeFalse()
   })
 
+  /** Dove portano i link dentro un elemento della pagina. */
+  const link = (id: string): Array<string | null> =>
+    Array.from(q(id)?.querySelectorAll('a') ?? []).map(a => a.getAttribute('href'))
+
+  it('accanto a motivi e avvisi il link alla pagina dove si sistemano', async () => {
+    await monta()
+    await proponi(
+      proposta({
+        giri: [
+          giro(1, [tappa('r1', 1, { avvisi: ['FUORI_GIORNO_ZONA', 'QUANTITA_IGNOTA'] })], {
+            avvisi: ['PORTATA_SCONOSCIUTA', 'DEPOSITO_SENZA_COORDINATE', 'SENZA_AUTISTA'],
+          }),
+        ],
+        nonAssegnati: [
+          fuori('a', { motivo: 'COORDINATE_MANCANTI' }),
+          fuori('b', { motivo: 'PORTATA' }),
+          fuori('c', { motivo: 'ADR' }),
+          fuori('d', { motivo: 'NESSUN_MEZZO_O_AUTISTA' }),
+          fuori('e', { motivo: 'BLOCCATO_SENZA_MEZZO' }),
+          fuori('f', { motivo: 'TOLTO_A_MANO' }),
+        ],
+        avvisiGenerali: ['TRASPORTATORE_PRINCIPALE_ASSENTE'],
+      })
+    )
+    expect(link('pg-tappa-a')).toEqual(['/ritiri/coordinate'])
+    expect(link('pg-tappa-b')).toEqual(['/ritiri/mezzi'])
+    expect(link('pg-tappa-c')).toEqual(['/ritiri/mezzi', '/autisti'])
+    expect(link('pg-tappa-d')).toEqual(['/ritiri/mezzi', '/autisti'])
+    expect(link('pg-tappa-e')).toEqual(['/ritiri/mezzi'])
+    expect(link('pg-tappa-f')).toEqual([])
+    expect(link('pg-tappa-r1')).toEqual(['/ritiri/impostazioni-giri'])
+    expect(link('pg-giro-m1')).toEqual([
+      '/ritiri/mezzi',
+      '/ritiri/impostazioni-giri',
+      '/autisti',
+      '/ritiri/impostazioni-giri',
+    ])
+    expect(link('pg-avvisi-generali')).toEqual(['/ritiri/mezzi', '/autisti'])
+  })
+
+  it('chi non può modificare i ritiri vede i motivi senza link', async () => {
+    await monta('VIEWER')
+    const p = proposta({ nonAssegnati: [fuori('a', { motivo: 'COORDINATE_MANCANTI' })] })
+    fixture.componentInstance.proposta.set(p)
+    await ridisegna()
+    expect(testo('pg-tappa-a')).toContain('Unità locale senza coordinate')
+    expect(link('pg-tappa-a')).toEqual([])
+  })
+
+  it('primo giorno: i trasportatori senza mezzi non passano per esterni', async () => {
+    await monta()
+    await proponi(
+      proposta({
+        giri: [],
+        nonAssegnati: [],
+        ritiriTerzi: [
+          { ritiroId: 'x', trasportatore: 'Noi S.r.l.', produttore: 'Ditta x', comune: 'Crema' },
+        ],
+      })
+    )
+    expect(testo('pg-vuota')).toContain('Nessun ritiro da mettere nei giri')
+    expect(testo('pg-terzi')).toContain(
+      'Il loro trasportatore non ha mezzi registrati qui: se è la tua azienda, aggiungi i mezzi in Mezzi.'
+    )
+    expect(testo('pg-terzi')).not.toContain('estern')
+    expect(link('pg-terzi')).toEqual(['/ritiri/mezzi'])
+  })
+
+  it('conferma senza alcun giro: avvisa prima e dice quanti ritiri restano senza mezzo', async () => {
+    await monta()
+    await proponi(
+      proposta({
+        giri: [],
+        nonAssegnati: [
+          fuori('a'),
+          fuori('b'),
+          fuori('c', { motivo: 'BLOCCATO_SENZA_MEZZO', bloccata: true, motivoBlocco: 'FIR' }),
+        ],
+      })
+    )
+    await clic('pg-conferma')
+    http.expectNone(`${base}/conferma`)
+    expect(document.querySelector('.p-dialog')?.textContent).toContain(
+      '2 ritiri restano senza mezzo, autista e ordine'
+    )
+    await clic('pg-scarta-indietro')
+    http.expectNone(`${base}/conferma`)
+    expect(q('pg-tappa-a')).not.toBeNull()
+
+    await clic('pg-conferma')
+    await clic('pg-scarta-conferma')
+    http.expectOne(`${base}/conferma`).flush({ aggiornati: 2 })
+    await ridisegna()
+    expect(testo('pg-messaggio')).toContain('Nessun giro')
+    expect(testo('pg-messaggio')).toContain('2 ritiri lasciati senza mezzo')
+    expect(testo('pg-messaggio')).not.toContain('Giri confermati')
+  })
+
+  it('conferma senza giri con soli ritiri bloccati: dice che non cambiano', async () => {
+    await monta()
+    const c = fuori('c', { motivo: 'BLOCCATO_SENZA_MEZZO', bloccata: true, motivoBlocco: 'FIR' })
+    await proponi(proposta({ giri: [], nonAssegnati: [c] }))
+    await clic('pg-conferma')
+    await clic('pg-scarta-conferma')
+    http.expectOne(`${base}/conferma`).flush({ aggiornati: 0 })
+    await ridisegna()
+    expect(testo('pg-messaggio')).toContain('i ritiri bloccati non cambiano')
+  })
+
+  it('i punti sulla mappa dicono anche la targa del giro', async () => {
+    await monta()
+    await proponi()
+    expect([...finto.click.keys()]).toContain('Ditta r1, Lodi, mezzo AA001BB')
+    expect([...finto.click.keys()]).toContain('Ditta r3, Lodi, mezzo AA002BB')
+  })
+
   it('conferma manda le versioni di tutte le tappe e dei non assegnati, poi chiude l’anteprima', async () => {
     await monta()
     await proponi()

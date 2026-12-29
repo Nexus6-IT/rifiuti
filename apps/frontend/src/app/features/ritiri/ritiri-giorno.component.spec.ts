@@ -51,7 +51,8 @@ describe('RitiriGiornoComponent', () => {
     ritiroDiProva({ id: 'r1', ordineGiro: 1 }),
     ritiroDiProva({
       id: 'r3',
-      ordineGiro: 3,
+      ordineGiro: null,
+      automezzo: null,
       stato: 'NON_ESEGUITO',
       statoVisibile: 'NON_ESEGUITO',
       motivo: 'mezzo guasto',
@@ -102,6 +103,14 @@ describe('RitiriGiornoComponent', () => {
     expect(q('rg-mappa-r1')!.getAttribute('href')).toContain('maps')
     expect(q('rg-r1')!.textContent).toContain('170504')
     expect(q('rg-motivo-r3')!.textContent).toContain('mezzo guasto')
+  })
+
+  it('la scheda ha la targa del mezzo, e «–» se il ritiro non ha un numero', async () => {
+    await crea()
+    expect(q('rg-r1')!.textContent).toContain('AB123CD')
+    expect(q('rg-r3')!.textContent).toContain('Mezzo da assegnare')
+    const numero = (id: string) => q(id)!.querySelector('.numero')!.textContent!.trim()
+    expect(['rg-r1', 'rg-r2', 'rg-r3'].map(numero)).toEqual(['1', '2', '–'])
   })
 
   it('il filtro per mezzo ricarica con automezzoId', async () => {

@@ -17,6 +17,11 @@ export const GUIDA_PIANIFICA_GIRI: GuidaPagina = {
       nome: 'Bloccato',
       testo: 'La proposta non sposta i ritiri assegnati a mano o con un FIR attivo.',
     },
+    {
+      nome: 'Ritiri fuori dai giri',
+      testo:
+        'Il loro trasportatore non ha mezzi registrati qui. Se è la tua azienda, aggiungili in **Mezzi**.',
+    },
   ],
   comeSiFa: [
     {
@@ -70,6 +75,7 @@ export const GUIDA_PIANIFICA_GIRI: GuidaPagina = {
     'Un ritiro assegnato a mano tiene i dati già salvati. La conferma aggiunge solo ordine e autista mancanti.',
     'Un ritiro con FIR non cambia mai. Se gli manca l’ordine o l’autista, un avviso lo dice.',
     'Se un ritiro cambia mentre lavori, la conferma si ferma e i giri vengono riproposti.',
+    'Se nessun ritiro è in un giro, la conferma chiede prima: i ritiri liberi restano senza mezzo.',
     'Se esci senza confermare, le correzioni si perdono: la pagina te lo chiede prima.',
   ],
   tour: [

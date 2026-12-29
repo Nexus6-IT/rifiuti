@@ -1,5 +1,5 @@
 /**
- * Anagrafica degli automezzi per le pese: targhe, trasportatore e tara.
+ * Anagrafica degli automezzi per pese e giri: targhe, trasportatore, tara, portata e ADR.
  *
  * Nessuna regola di ruolo qui: `puoOperare` e `puoRettificare` arrivano dal backend. La tara
  * dichiarata (solo amministratori) e la tara da una pesata (operatori) hanno regole di dominio

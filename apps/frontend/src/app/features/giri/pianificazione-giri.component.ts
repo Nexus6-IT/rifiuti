@@ -18,7 +18,7 @@ import {
   signal,
 } from '@angular/core'
 import { FormsModule } from '@angular/forms'
-import { ActivatedRoute } from '@angular/router'
+import { ActivatedRoute, RouterLink } from '@angular/router'
 import { MenuItem } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
@@ -44,8 +44,11 @@ import {
   GiroAssegnato,
   GiroVista,
   MezzoDisponibile,
+  MotivoNonAssegnato,
   NonAssegnatoVista,
   PropostaGiriVista,
+  RIMEDI,
+  Rimedio,
   RitiroVersionato,
   TappaVista,
   testoErrore,
@@ -86,8 +89,10 @@ interface Colonna {
   accetta: (tappa: CdkDrag<string>) => boolean
 }
 
-/** Domanda prima di perdere le correzioni fatte a mano. */
+/** Domanda prima di perdere le correzioni fatte a mano, o di confermare senza alcun giro. */
 interface Scarto {
+  /** Se manca, «Scartare le correzioni?». */
+  titolo?: string
   testo: string
   etichetta: string
   azione: () => void
@@ -138,6 +143,7 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
     CampoDataComponent,
     PillolaStatoComponent,
     MappaGiriComponent,
+    RouterLink,
   ],
   template: `
     <section class="page pagina-lavoro">
@@ -223,7 +229,10 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
       @if (proposta()?.avvisiGenerali?.length) {
         <ul class="elenco-avvisi" role="status" data-testid="pg-avvisi-generali">
           @for (a of proposta()?.avvisiGenerali; track a) {
-            <li>{{ testoAvvisoGenerale[a] }}</li>
+            <li>
+              {{ testoAvvisoGenerale[a] }}
+              <ng-container *ngTemplateOutlet="collegamenti; context: { $implicit: a }" />
+            </li>
           }
         </ul>
       }
@@ -257,7 +266,11 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
       @if (proposta(); as p) {
         @if (!ciSonoRitiri()) {
           <p class="nota" data-testid="pg-vuota">
-            Nessun ritiro da pianificare per il {{ dataItaliana(p.data) }}.
+            {{
+              p.ritiriTerzi.length
+                ? 'Nessun ritiro da mettere nei giri per il '
+                : 'Nessun ritiro da pianificare per il '
+            }}{{ dataItaliana(p.data) }}.
           </p>
         } @else {
           <div class="corpo" [attr.aria-busy]="attesa() !== null">
@@ -324,7 +337,10 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
                       <p class="field-error">{{ e }}</p>
                     }
                     @for (a of c.calcolato?.avvisi ?? []; track a) {
-                      <p class="avviso">{{ testoAvvisoGiro[a] }}</p>
+                      <p class="avviso">
+                        {{ testoAvvisoGiro[a] }}
+                        <ng-container *ngTemplateOutlet="collegamenti; context: { $implicit: a }" />
+                      </p>
                     }
                   } @else {
                     <h2 class="targa">Non assegnati</h2>
@@ -389,13 +405,23 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
                           </div>
                         }
                         @if (motivo(t); as m) {
-                          <p class="avviso">{{ m }}</p>
+                          <p class="avviso">
+                            {{ testoMotivo[m] }}
+                            <ng-container
+                              *ngTemplateOutlet="collegamenti; context: { $implicit: m }"
+                            />
+                          </p>
                         }
                         @for (e of errori().perRitiro.get(t.ritiroId) ?? []; track e) {
                           <p class="field-error">{{ e }}</p>
                         }
                         @for (a of t.avvisi; track a) {
-                          <p class="avviso">{{ testoAvvisoTappa[a] }}</p>
+                          <p class="avviso">
+                            {{ testoAvvisoTappa[a] }}
+                            <ng-container
+                              *ngTemplateOutlet="collegamenti; context: { $implicit: a }"
+                            />
+                          </p>
                         }
                         <div class="riga riga--comandi">
                           @if (!t.bloccata) {
@@ -519,8 +545,11 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
 
         @if (p.ritiriTerzi.length) {
           <section class="riquadro" aria-labelledby="pg-terzi-titolo" data-testid="pg-terzi">
-            <h2 id="pg-terzi-titolo" class="targa">Ritiri di altri trasportatori</h2>
-            <p class="nota">Non entrano nei giri: li esegue un trasportatore esterno.</p>
+            <h2 id="pg-terzi-titolo" class="targa">Ritiri fuori dai giri</h2>
+            <p class="nota">
+              Il loro trasportatore non ha mezzi registrati qui: se è la tua azienda, aggiungi i
+              mezzi in <a routerLink="/ritiri/mezzi">Mezzi</a>.
+            </p>
             <ul>
               @for (r of p.ritiriTerzi; track r.ritiroId) {
                 <li>{{ r.produttore }}, {{ r.comune }}: {{ r.trasportatore }}</li>
@@ -530,6 +559,12 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
         }
       }
     </section>
+
+    <ng-template #collegamenti let-codice>
+      @for (r of rimedi(codice); track r.rotta) {
+        <a class="rimedio" [routerLink]="r.rotta">{{ r.testo }}</a>
+      }
+    </ng-template>
 
     <p-menu
       #menuSposta
@@ -543,7 +578,7 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
       <p-dialog
         [visible]="true"
         (visibleChange)="!$event && annullaScarto()"
-        header="Scartare le correzioni?"
+        [header]="d.titolo ?? 'Scartare le correzioni?'"
         [modal]="true"
         [style]="{ width: '480px', maxWidth: '95vw' }"
         closeAriaLabel="Chiudi senza procedere"
@@ -600,6 +635,10 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
       }
       .avviso {
         color: var(--color-warning-text);
+      }
+      .rimedio {
+        margin-left: 0.25rem;
+        white-space: nowrap;
       }
       .elenco-errori,
       .elenco-avvisi {
@@ -804,9 +843,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
   readonly annuncio = signal('')
   readonly selezionato = signal<string | null>(null)
   readonly vociSposta = signal<MenuItem[]>([])
-  /** Azione che scarterebbe le correzioni, in attesa del si' dell'utente. */
+  /** Azione in attesa del si' dell'utente. */
   readonly daScartare = signal<Scarto | null>(null)
 
+  readonly testoMotivo = TESTO_MOTIVO
   readonly testoAvvisoGenerale = TESTO_AVVISO_GENERALE
   readonly accettaTutti = (): boolean => true
   readonly testoAvvisoGiro = TESTO_AVVISO_GIRO
@@ -817,6 +857,11 @@ export class PianificazioneGiriComponent implements OnDestroy {
 
   /** Proposta o conferma in corso: l'anteprima sta per essere sostituita, niente correzioni. */
   readonly ferma = computed(() => this.attesa() === 'PROPOSTA' || this.attesa() === 'CONFERMA')
+
+  /** Pagine da aprire per sistemare; nessuna a chi li' potrebbe solo leggere. */
+  rimedi(codice: keyof typeof RIMEDI): Rimedio[] {
+    return this.puoScrivere() ? (RIMEDI[codice] ?? []) : []
+  }
 
   private readonly ritiri = computed(() => {
     const p = this.proposta()
@@ -902,7 +947,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
       return {
         id: c.mezzo.id,
         colore: c.colore,
-        punti: c.tappe.flatMap((t, i) => this.punto(t, i + 1)),
+        punti: c.tappe.flatMap((t, i) => this.punto(t, i + 1, c.mezzo.targa)),
         deposito:
           d && d.latitudine !== null && d.longitudine !== null
             ? {
@@ -1073,7 +1118,43 @@ export class PianificazioneGiriComponent implements OnDestroy {
 
   conferma(): void {
     const p = this.proposta()
-    if (!p || !this.confermabile()) return
+    if (!p || !this.confermabile() || this.daScartare()) return
+    if (p.giri.some(g => g.tappe.length > 0)) {
+      this.inviaConferma(p)
+      return
+    }
+    const liberi = this.liberi(p)
+    this.ripristinaFocus = catturaFocus()
+    this.daScartare.set({
+      titolo: 'Confermare senza giri?',
+      testo: !liberi
+        ? 'Nessun ritiro è in un giro, e i ritiri bloccati non cambiano.'
+        : `Nessun ritiro è in un giro. Se confermi, ${
+            liberi === 1 ? '1 ritiro resta' : `${liberi} ritiri restano`
+          } senza mezzo, autista e ordine.`,
+      etichetta: 'Conferma senza giri',
+      azione: () => this.inviaConferma(p),
+    })
+  }
+
+  /** I ritiri che, fuori dai giri, la conferma lascia senza mezzo: i bloccati tengono i loro dati. */
+  private liberi(p: PropostaGiriVista): number {
+    return p.nonAssegnati.filter(r => !r.bloccata).length
+  }
+
+  private esito(p: PropostaGiriVista, aggiornati: number): string {
+    const giorno = dataItaliana(p.data)
+    if (p.giri.some(g => g.tappe.length > 0)) {
+      const ritiri = aggiornati === 1 ? '1 ritiro aggiornato' : `${aggiornati} ritiri aggiornati`
+      return `Giri confermati per il ${giorno}: ${ritiri}.`
+    }
+    const liberi = this.liberi(p)
+    if (!liberi) return `Nessun giro per il ${giorno}: i ritiri bloccati non cambiano.`
+    const ritiri = liberi === 1 ? '1 ritiro lasciato' : `${liberi} ritiri lasciati`
+    return `Nessun giro per il ${giorno}: ${ritiri} senza mezzo.`
+  }
+
+  private inviaConferma(p: PropostaGiriVista): void {
     this.pulisciMessaggi()
     this.attesa.set('CONFERMA')
     const { sbloccati, esclusi } = this.bozza()
@@ -1094,9 +1175,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
       .subscribe({
         next: ({ aggiornati }) => {
           this.svuota()
-          const testo = `Giri confermati per il ${dataItaliana(p.data)}: ${
-            aggiornati === 1 ? '1 ritiro aggiornato' : `${aggiornati} ritiri aggiornati`
-          }.`
+          const testo = this.esito(p, aggiornati)
           this.messaggio.set(testo)
           this.toast.success(testo)
           // Il pulsante premuto non c'e' piu'.
@@ -1201,9 +1280,9 @@ export class PianificazioneGiriComponent implements OnDestroy {
   }
 
   /** Perche' il ritiro non e' in un giro, secondo l'ultima risposta. */
-  motivo(r: RitiroInAnteprima): string | null {
+  motivo(r: RitiroInAnteprima): MotivoNonAssegnato | null {
     const inGiro = this.bozza().giri.some(g => g.ritiroIds.includes(r.ritiroId))
-    return !inGiro && 'motivo' in r ? TESTO_MOTIVO[r.motivo] : null
+    return !inGiro && 'motivo' in r ? r.motivo : null
   }
 
   private chiudiScarto(): Scarto | null {
@@ -1360,14 +1439,14 @@ export class PianificazioneGiriComponent implements OnDestroy {
     return voci
   }
 
-  private punto(r: RitiroInAnteprima, numero?: number): PuntoMappa[] {
+  private punto(r: RitiroInAnteprima, numero?: number, targa?: string): PuntoMappa[] {
     if (r.latitudine === null || r.longitudine === null) return []
     return [
       {
         id: r.ritiroId,
         lat: r.latitudine,
         lon: r.longitudine,
-        etichetta: `${r.produttore}, ${r.comune}`,
+        etichetta: `${r.produttore}, ${r.comune}${targa ? `, mezzo ${targa}` : ''}`,
         numero,
       },
     ]

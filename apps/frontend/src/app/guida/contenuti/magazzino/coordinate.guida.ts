@@ -10,7 +10,8 @@ export const GUIDA_COORDINATE: GuidaPagina = {
   cosaVedi: [
     {
       nome: 'Mostra',
-      testo: '**Da sistemare** elenca i punti da controllare. **Tutte** elenca ogni unità locale.',
+      testo:
+        '**Da sistemare** elenca i punti da controllare. **Tutte** elenca le sedi attive di produttori e trasportatori.',
     },
     {
       nome: 'Punto',
@@ -36,12 +37,14 @@ export const GUIDA_COORDINATE: GuidaPagina = {
       titolo: 'Per rifare il punto dall’indirizzo',
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
       passi: ['Premi **Mappa** sulla riga.', 'Premi **Ricalcola dall’indirizzo**.'],
-      risultato: 'Il punto nuovo arriva entro qualche minuto.',
+      risultato:
+        'Il punto nuovo arriva entro qualche minuto. Se l’indirizzo non si può geocodificare, è il centro del comune.',
     },
   ],
   attenzione: [
     'Il punto deve stare in Italia: latitudine fra 35,4 e 47,1, longitudine fra 6,6 e 18,6.',
-    'L’indirizzo di una persona fisica non viene mai inviato a servizi esterni.',
+    '**Ricalcola dall’indirizzo** cancella il punto messo a mano, anche se poi resta solo il centro del comune.',
+    'L’indirizzo di una persona fisica non viene mai inviato a servizi esterni: ricalcolandolo, il punto è sempre il centro del comune.',
   ],
   tour: [
     {

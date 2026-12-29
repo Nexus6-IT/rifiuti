@@ -3,6 +3,7 @@ import { Component, EventEmitter, Input, Output, signal } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
+import { ActivatedRoute, convertToParamMap } from '@angular/router'
 import { environment } from '../../../environments/environment'
 import { Confirmation, ConfirmationService } from 'primeng/api'
 import { AuthService } from '../../core/services/auth.service'
@@ -63,7 +64,11 @@ describe('CoordinateSediComponent', () => {
   const mappa = (): MappaFintaComponent =>
     fixture.debugElement.query(By.directive(MappaFintaComponent)).componentInstance
 
-  async function crea(righe: SedeCoordinate[] = [sede()], ruolo = 'ADMIN'): Promise<void> {
+  async function crea(
+    righe: SedeCoordinate[] = [sede()],
+    ruolo = 'ADMIN',
+    richiesta?: string
+  ): Promise<void> {
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error', 'info', 'warn'])
     await TestBed.configureTestingModule({
       imports: [CoordinateSediComponent, HttpClientTestingModule],
@@ -71,6 +76,12 @@ describe('CoordinateSediComponent', () => {
         provideNoopAnimations(),
         { provide: ToastService, useValue: toast },
         { provide: AuthService, useValue: { currentUser: signal({ role: ruolo }) } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: { queryParamMap: convertToParamMap(richiesta ? { sede: richiesta } : {}) },
+          },
+        },
       ],
     })
       .overrideComponent(CoordinateSediComponent, {
@@ -83,7 +94,7 @@ describe('CoordinateSediComponent', () => {
     // nel documento, o il focus non si sposta
     document.body.appendChild(fixture.nativeElement)
     fixture.detectChanges()
-    http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: righe })
+    http.expectOne(`${url}?filtro=${richiesta ? 'tutte' : 'da-sistemare'}`).flush({ sedi: righe })
     fixture.detectChanges()
   }
 
@@ -334,9 +345,46 @@ describe('CoordinateSediComponent', () => {
     premi('cs-scegli-s1')
     premi('cs-ricalcola')
     http.expectNone(`${url}/s1/ricalcola`)
+    expect(chieste[0].message).toContain('torna al centro del comune')
+    expect(chieste[0].message).toContain('quello messo a mano si perde')
     chieste[0].accept!()
     http.expectOne(`${url}/s1/ricalcola`).flush(sede({ origine: null }))
     http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: [] })
+    expect(toast.success).toHaveBeenCalledWith(
+      jasmine.stringMatching(/non si può geocodificare.*centro del comune/)
+    )
+  })
+
+  it('«Ricalcola» su una persona fisica: il centro del comune è certo', async () => {
+    await crea([sede({ origine: 'MANUALE', personaFisica: true })])
+    const chieste = conferme()
+    premi('cs-scegli-s1')
+    premi('cs-ricalcola')
+    expect(chieste[0].message).toContain('persona fisica')
+    expect(chieste[0].message).toContain('tornerà al centro del comune')
+    expect(chieste[0].message).not.toContain('Se l’indirizzo')
+    chieste[0].accept!()
+    http.expectOne(`${url}/s1/ricalcola`).flush(sede({ origine: null }))
+    http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: [] })
+    expect(toast.success).toHaveBeenCalledWith(
+      jasmine.stringMatching(/^Entro qualche minuto il punto sarà il centro del comune/)
+    )
+  })
+
+  it('?sede= apre quella sede fra tutte, alla pagina giusta dell’elenco', async () => {
+    const righe = Array.from({ length: 30 }, (_, i) => sede({ sedeId: `s${i}` }))
+    await crea(righe, 'ADMIN', 's28')
+    expect(q<HTMLSelectElement>('cs-filtro')!.value).toBe('tutte')
+    expect(fixture.componentInstance.scelta()?.sedeId).toBe('s28')
+    expect(document.activeElement).toBe(q('cs-titolo'))
+    expect(q('cs-riga-s28')).not.toBeNull()
+  })
+
+  it('?sede= di una sede che non c’è: lo dice e mostra l’elenco', async () => {
+    await crea([sede()], 'ADMIN', 'altra')
+    expect(testo('cs-errore')).toContain('L’unità locale richiesta non è in questo elenco')
+    expect(q('cs-pannello')).toBeNull()
+    expect(q('cs-riga-s1')).not.toBeNull()
   })
 
   it('telefono: indirizzo e punto sulla seconda linea, «Mappa» nella colonna delle azioni', async () => {

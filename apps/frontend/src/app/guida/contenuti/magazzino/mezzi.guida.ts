@@ -40,6 +40,7 @@ export const GUIDA_MEZZI: GuidaPagina = {
   ],
   attenzione: [
     'Senza portata il mezzo accetta qualsiasi carico, con un avviso nel giro.',
+    'Un mezzo senza trasportatore è della tua azienda, se fra i trasportatori ce n’è uno con la tua partita IVA. Se no resta fuori dai giri.',
     'La tara si imposta con il modulo Pese.',
   ],
   tour: [

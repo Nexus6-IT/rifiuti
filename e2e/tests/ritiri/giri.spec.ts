@@ -41,7 +41,9 @@ import {
  *   1. proponi → sposta una tappa con «Sposta in…» → conferma → distinta del giorno;
  *   2. il mezzo cambiato a mano nei Ritiri blocca il ritiro nella proposta seguente;
  *   3. giro di soli ritiri assegnati a mano, senza autista: l'autista scelto nella pagina si salva;
- *   4. un ritiro arrivato dopo la proposta: 409, la pagina ripropone da sola e si puo' confermare.
+ *   4. un ritiro arrivato dopo la proposta: 409, la pagina ripropone da sola e si puo' confermare;
+ *   5. primo giorno: trasportatore senza mezzi, poi senza autisti, conferma senza alcun giro e
+ *      punto del deposito raggiunto da «Zone e depositi».
  *
  * Nessuna chiamata esterna: le coordinate si mettono a mano, le tessere della mappa sono intercettate.
  * Un'azienda PROFESSIONAL dedicata creata in `beforeAll`; pulizia per id esatti in `afterAll`.
@@ -212,7 +214,8 @@ test.describe('Pianificazione dei giri', () => {
     // La proposta non scrive.
     expect((await leggiRitiro(token, ids[1])).ordineGiro).toBeNull()
 
-    const spostato = nelGiroAdr.find(id => id !== adr)!
+    const spostato = nelGiroAdr.find(id => id !== adr) ?? ''
+    expect(spostato, 'nel giro ADR c’è anche un ritiro non pericoloso da spostare').not.toBe('')
     const produttore = produttori[ids.indexOf(spostato)].ragioneSociale
     await page.getByTestId(`pg-sposta-${spostato}`).click()
     await correggi(page, () =>
@@ -349,5 +352,63 @@ test.describe('Pianificazione dei giri', () => {
     await conferma(page)
     const ordini = [await leggiRitiro(token, primo), await leggiRitiro(token, secondo)]
     expect(ordini.map(r => r.ordineGiro).sort()).toEqual([1, 2])
+  })
+
+  test('primo giorno: testi e link portano a mezzi, autisti e punto del deposito', async ({
+    page,
+  }) => {
+    await isolaDallEsterno(page)
+    await accediUiComeAzienda(page, pro, 'admin')
+    const token = await tokenDellaPagina(page)
+    const data = giornoItaliano(5)
+    // Un trasportatore appena registrato, senza mezzi ne' autisti.
+    const { trasportatore } = await creaAnagraficheRitiri(token, anagraficheCreate)
+    const [{ id }] = await creaRitiri(
+      token,
+      { ...anagrafiche, produttore: produttori[0], trasportatore },
+      { data }
+    )
+
+    await proponi(page, data)
+    await expect(page.getByTestId('pg-vuota')).toContainText('Nessun ritiro da mettere nei giri')
+    const terzi = page.getByTestId('pg-terzi')
+    await expect(terzi).toContainText(trasportatore.ragioneSociale)
+    await expect(terzi).toContainText('se è la tua azienda, aggiungi i mezzi in Mezzi')
+    await terzi.getByRole('link', { name: 'Mezzi', exact: true }).click()
+    await expect(page).toHaveURL(/\/ritiri\/mezzi$/)
+
+    // Con un mezzo ma senza autisti il ritiro resta fuori, e la pagina dice dove rimediare.
+    await creaMezzo(token, {
+      targa: 'GG300CC',
+      trasportatoreId: trasportatore.id,
+      portataKg: 1300,
+      adr: false,
+    })
+    await proponi(page, data)
+    const fuori = tappa(page.getByTestId('pg-fuori'), id)
+    await expect(fuori).toContainText('Nessun mezzo o autista libero')
+    await expect(fuori.getByRole('link', { name: 'Mezzi', exact: true })).toBeVisible()
+    await expect(fuori.getByRole('link', { name: 'Autisti', exact: true })).toHaveAttribute(
+      'href',
+      '/autisti'
+    )
+
+    await page.getByTestId('pg-conferma').click()
+    await expect(
+      page.getByRole('dialog').filter({ hasText: 'Confermare senza giri?' })
+    ).toContainText('1 ritiro resta senza mezzo')
+    await attendiRisposta(
+      page,
+      () => page.getByTestId('pg-scarta-conferma').getByRole('button').click(),
+      { metodo: 'POST', percorso: '/giri/conferma' }
+    )
+    await expect(page.getByTestId('pg-messaggio')).toContainText('Nessun giro')
+    await expect(page.getByTestId('pg-messaggio')).toContainText('1 ritiro lasciato senza mezzo')
+
+    await page.goto('/ritiri/impostazioni-giri')
+    await page.getByTestId(`ig-punto-${trasportatore.id}`).click()
+    await expect(page.getByTestId('cs-titolo')).toContainText(trasportatore.ragioneSociale, {
+      timeout: ATTESA_SERVER,
+    })
   })
 })

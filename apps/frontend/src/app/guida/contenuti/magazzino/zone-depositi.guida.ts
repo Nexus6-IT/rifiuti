@@ -33,6 +33,11 @@ export const GUIDA_ZONE_DEPOSITI: GuidaPagina = {
       passi: ['Scegli una sede accanto al trasportatore.'],
       risultato: 'La scelta si salva subito.',
     },
+    {
+      titolo: 'Per controllare dov’è un deposito',
+      passi: ['Premi **Punto sulla mappa** sotto il deposito.', 'Guarda il punto sulla mappa.'],
+      risultato: 'Senza un punto i chilometri si contano solo fra le tappe.',
+    },
   ],
   attenzione: [
     'Un ritiro fuori dai giorni della sua zona si pianifica lo stesso, con un avviso.',

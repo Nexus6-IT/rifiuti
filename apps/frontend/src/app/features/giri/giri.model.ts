@@ -179,6 +179,34 @@ export const TESTO_MOTIVO: Readonly<Record<MotivoNonAssegnato, string>> = {
   TOLTO_A_MANO: 'Tolto a mano dal giro',
 }
 
+/** Pagina in cui si sistema cio' che un motivo o un avviso segnala. */
+export interface Rimedio {
+  rotta: string
+  testo: string
+}
+
+const COORDINATE: Rimedio = { rotta: '/ritiri/coordinate', testo: 'Coordinate' }
+const MEZZI: Rimedio = { rotta: '/ritiri/mezzi', testo: 'Mezzi' }
+const AUTISTI: Rimedio = { rotta: '/autisti', testo: 'Autisti' }
+const ZONE_DEPOSITI: Rimedio = { rotta: '/ritiri/impostazioni-giri', testo: 'Zone e depositi' }
+
+/** Codici assenti: si risolvono nella pagina stessa, o nel ritiro. */
+export const RIMEDI: Readonly<
+  Partial<Record<MotivoNonAssegnato | AvvisoTappa | AvvisoGiro | AvvisoGenerale, Rimedio[]>>
+> = {
+  COORDINATE_MANCANTI: [COORDINATE],
+  PORTATA: [MEZZI],
+  ADR: [MEZZI, AUTISTI],
+  NESSUN_MEZZO_O_AUTISTA: [MEZZI, AUTISTI],
+  BLOCCATO_SENZA_MEZZO: [MEZZI],
+  FUORI_GIORNO_ZONA: [ZONE_DEPOSITI],
+  MEZZO_NON_PREFERITO_PER_ZONA: [ZONE_DEPOSITI],
+  PORTATA_SCONOSCIUTA: [MEZZI],
+  DEPOSITO_SENZA_COORDINATE: [ZONE_DEPOSITI],
+  SENZA_AUTISTA: [AUTISTI],
+  TRASPORTATORE_PRINCIPALE_ASSENTE: [MEZZI, AUTISTI],
+}
+
 export const TESTO_AVVISO_TAPPA: Readonly<Record<AvvisoTappa, string>> = {
   FUORI_GIORNO_ZONA: 'Fuori dai giorni della zona',
   QUANTITA_IGNOTA: 'Quantità non convertibile in kg: non conta nel carico',

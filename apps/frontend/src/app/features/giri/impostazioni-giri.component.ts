@@ -13,6 +13,7 @@ import {
   signal,
 } from '@angular/core'
 import { FormsModule } from '@angular/forms'
+import { RouterLink } from '@angular/router'
 import { ConfirmationService } from 'primeng/api'
 import { AutoCompleteModule } from 'primeng/autocomplete'
 import { ButtonModule } from 'primeng/button'
@@ -80,6 +81,7 @@ interface SuggerimentoComune {
   imports: [
     CommonModule,
     FormsModule,
+    RouterLink,
     AutoCompleteModule,
     ButtonModule,
     ConfirmDialogModule,
@@ -299,6 +301,14 @@ interface SuggerimentoComune {
               <option *ngFor="let s of d.sediDisponibili" [value]="s.id">{{ s.etichetta }}</option>
             </select>
             <span class="nota">{{ d.indirizzo }}</span>
+            <a
+              *ngIf="!salvando().has(d.trasportatoreId)"
+              routerLink="/ritiri/coordinate"
+              [queryParams]="{ sede: d.sedeId }"
+              [attr.aria-label]="'Punto sulla mappa, deposito di ' + d.ragioneSociale"
+              [attr.data-testid]="'ig-punto-' + d.trasportatoreId"
+              >Punto sulla mappa</a
+            >
           </div>
         </li>
       </ul>
@@ -431,7 +441,7 @@ export class ImpostazioniGiriComponent implements OnInit {
   ngOnInit(): void {
     this.caricaZone()
     this.caricaDepositi()
-    // Senza il modulo pese l'elenco dei mezzi non c'è: restano i preferiti già salvati.
+    // Se l'elenco dei mezzi non si legge restano i preferiti già salvati.
     this.pese.elencaAutomezzi().subscribe({
       next: e =>
         this.mezzi.set(e.righe.filter(a => a.attivo).map(a => ({ id: a.id, targa: a.targa }))),

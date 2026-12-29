@@ -3,6 +3,7 @@ import { signal } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { Confirmation, ConfirmationService } from 'primeng/api'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
+import { provideRouter } from '@angular/router'
 import { environment } from '../../../environments/environment'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
@@ -68,6 +69,7 @@ describe('ImpostazioniGiriComponent', () => {
       imports: [ImpostazioniGiriComponent, HttpClientTestingModule],
       providers: [
         provideNoopAnimations(),
+        provideRouter([]),
         { provide: ToastService, useValue: toast },
         { provide: AuthService, useValue: { currentUser: signal({ role: ruolo }) } },
       ],
@@ -261,6 +263,19 @@ describe('ImpostazioniGiriComponent', () => {
     expect(put.request.method).toBe('PUT')
     expect(put.request.body).toEqual({ sedeId: null })
     put.flush(deposito({ predefinito: true }))
+  })
+
+  it('«Punto sulla mappa» porta alla sede del deposito, anche dopo averlo cambiato', async () => {
+    await crea()
+    const href = (): string | null => q('ig-punto-t1')?.getAttribute('href') ?? null
+    expect(testo('ig-punto-t1')).toBe('Punto sulla mappa')
+    expect(href()).toBe('/ritiri/coordinate?sede=s1')
+    scegliDeposito('Sede principale')
+    // Finché il server non risponde non si sa qual è la sede principale.
+    expect(q('ig-punto-t1')).toBeNull()
+    http.expectOne(`${api}/giri/depositi/t1`).flush(deposito({ sedeId: 's2', predefinito: true }))
+    fixture.detectChanges()
+    expect(href()).toBe('/ritiri/coordinate?sede=s2')
   })
 
   it('deposito non salvato: la scelta torna quella di prima', async () => {
@@ -457,6 +472,7 @@ describe('ImpostazioniGiriComponent', () => {
       imports: [ImpostazioniGiriComponent, HttpClientTestingModule],
       providers: [
         provideNoopAnimations(),
+        provideRouter([]),
         { provide: ToastService, useValue: {} },
         { provide: AuthService, useValue: { currentUser: signal({ role: 'ADMIN' }) } },
       ],

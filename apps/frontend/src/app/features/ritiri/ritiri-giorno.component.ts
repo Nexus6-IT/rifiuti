@@ -92,13 +92,9 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
       </p>
 
       <ol data-guida="ritiri-giorno.elenco" class="schede" *ngIf="righe().length">
-        <li
-          *ngFor="let r of righe(); let i = index"
-          class="scheda"
-          [attr.data-testid]="'rg-' + r.id"
-        >
+        <li *ngFor="let r of righe()" class="scheda" [attr.data-testid]="'rg-' + r.id">
           <div class="testa">
-            <span class="numero" aria-hidden="true">{{ r.ordineGiro ?? i + 1 }}</span>
+            <span class="numero" aria-hidden="true">{{ r.ordineGiro ?? '–' }}</span>
             <strong>{{ r.produttore.nome }}</strong>
             <app-pillola-stato
               [tono]="tono(r.statoVisibile)"
@@ -117,6 +113,9 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
             <span class="cer">{{ r.cerCode }}</span> {{ r.descrizione }} ·
             <strong>{{ quantita(r.quantitaPresunta) }} {{ r.unita }}</strong>
             <span *ngIf="r.fascia"> · {{ fascia(r.fascia) }}</span>
+          </p>
+          <p class="nota">
+            {{ r.automezzo ? 'Mezzo ' + r.automezzo.targa : 'Mezzo da assegnare' }}
           </p>
           <p class="nota" *ngIf="r.motivo" [attr.data-testid]="'rg-motivo-' + r.id">
             Motivo: {{ r.motivo }}
@@ -251,7 +250,7 @@ export class RitiriGiornoComponent implements OnInit {
   readonly fascia = (f: keyof typeof ETICHETTA_FASCIA): string => ETICHETTA_FASCIA[f]
 
   ngOnInit(): void {
-    // Senza il modulo pese l'elenco dei mezzi non c'è: resta «Tutti i mezzi».
+    // Se l'elenco dei mezzi non si legge resta «Tutti i mezzi».
     this.pese.elencaAutomezzi().subscribe({
       next: e => this.mezzi.set(e.righe.map(m => ({ id: m.id, targa: m.targa }))),
       error: () => this.mezzi.set([]),

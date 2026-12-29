@@ -13,7 +13,7 @@ export const GUIDA_RITIRI_GIORNO: GuidaPagina = {
     {
       nome: 'Schede dei ritiri',
       testo:
-        'Produttore, stato, indirizzo, CER, descrizione e quantità. Gli annullati non compaiono.',
+        'Numero nel giro (– se manca), produttore, mezzo, stato, indirizzo, CER, descrizione e quantità. Gli annullati non compaiono.',
     },
     { nome: 'Indirizzo', testo: 'Premendolo si apre la mappa di Google.' },
   ],

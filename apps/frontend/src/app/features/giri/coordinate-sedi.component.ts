@@ -1,7 +1,7 @@
 /**
  * Coordinate delle unità locali: elenco delle sedi col punto da sistemare (o tutte), punto sulla
  * mappa trascinabile oppure scritto nei due campi (virgola decimale), salvataggio manuale o
- * ricalcolo dall'indirizzo.
+ * ricalcolo dall'indirizzo. Con `?sede=` (da «Zone e depositi») si apre su quella sede.
  */
 import { CommonModule } from '@angular/common'
 import {
@@ -13,6 +13,7 @@ import {
   inject,
   signal,
 } from '@angular/core'
+import { ActivatedRoute } from '@angular/router'
 import { ConfirmationService } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
 import { ConfirmDialogModule } from 'primeng/confirmdialog'
@@ -102,7 +103,7 @@ function leggiCoordinata(
         [loading]="caricamento()"
         [paginator]="true"
         [alwaysShowPaginator]="false"
-        [rows]="25"
+        [rows]="perPagina"
         [(first)]="primo"
         styleClass="p-datatable-sm lista-telefono"
       >
@@ -275,10 +276,13 @@ export class CoordinateSediComponent implements OnInit {
   private lettura?: Subscription
   /** Prima riga mostrata dalla tabella. */
   primo = 0
+  readonly perPagina = 25
   /** Testo dei campi com'era all'apertura (o all'ultimo invio): il confronto dice se chiedere. */
   private originale = { lat: '', lon: '' }
   /** Sede il cui pulsante «Mappa» riprende il focus alla prossima lettura. */
   private daFocalizzare: string | null = null
+  /** Sede chiesta con `?sede=`, da aprire alla prima lettura. */
+  private richiesta = inject(ActivatedRoute).snapshot.queryParamMap.get('sede')
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
   /** Riferimento stabile: la mappa ridisegna solo quando il punto cambia davvero. */
@@ -290,6 +294,8 @@ export class CoordinateSediComponent implements OnInit {
   readonly origine = etichettaOrigine
 
   ngOnInit(): void {
+    // «Da sistemare» potrebbe non contenerla.
+    if (this.richiesta) this.filtro.set('tutte')
     this.carica()
   }
 
@@ -314,6 +320,7 @@ export class CoordinateSediComponent implements OnInit {
         this.righe.set(e.sedi)
         this.caricamento.set(false)
         this.riportaFocus()
+        this.apriRichiesta(e.sedi)
       },
       error: err => {
         this.righe.set([])
@@ -322,6 +329,19 @@ export class CoordinateSediComponent implements OnInit {
         this.riportaFocus()
       },
     })
+  }
+
+  private apriRichiesta(sedi: SedeCoordinate[]): void {
+    const sedeId = this.richiesta
+    if (!sedeId) return
+    this.richiesta = null
+    const i = sedi.findIndex(s => s.sedeId === sedeId)
+    if (i < 0) {
+      this.errore.set('L’unità locale richiesta non è in questo elenco: cercala fra le altre.')
+      return
+    }
+    this.primo = i - (i % this.perPagina)
+    this.apri(sedi[i])
   }
 
   scegli(s: SedeCoordinate): void {
@@ -386,7 +406,9 @@ export class CoordinateSediComponent implements OnInit {
     const invia = (): void =>
       this.invia(
         this.servizio.ricalcola(s.sedeId),
-        'Il punto verrà ricalcolato dall’indirizzo entro qualche minuto.',
+        s.personaFisica
+          ? 'Entro qualche minuto il punto sarà il centro del comune: l’indirizzo di una persona fisica non si geocodifica.'
+          : 'Il punto verrà ricalcolato entro qualche minuto. Se l’indirizzo non si può geocodificare, sarà il centro del comune.',
         'Impossibile ricalcolare il punto.'
       )
     const manuale = s.origine === 'MANUALE'
@@ -394,14 +416,17 @@ export class CoordinateSediComponent implements OnInit {
       invia()
       return
     }
-    chiediConferma(
-      this.conferma,
-      manuale
-        ? 'Il punto impostato a mano verrà sostituito da quello ricalcolato dall’indirizzo. Continuare?'
-        : 'Le coordinate non salvate andranno perse. Continuare?',
-      invia,
-      { header: 'Ricalcola il punto', acceptLabel: 'Ricalcola', pericolosa: false }
-    )
+    const dove = s.personaFisica
+      ? 'È una persona fisica: il suo indirizzo non si geocodifica e il punto tornerà al centro del comune.'
+      : 'Se l’indirizzo non si può geocodificare, il punto torna al centro del comune.'
+    const perso = manuale
+      ? 'In ogni caso quello messo a mano si perde.'
+      : 'Le coordinate non salvate andranno perse.'
+    chiediConferma(this.conferma, `${dove} ${perso} Continuare?`, invia, {
+      header: 'Ricalcola il punto',
+      acceptLabel: 'Ricalcola',
+      pericolosa: false,
+    })
   }
 
   private modificato(): boolean {

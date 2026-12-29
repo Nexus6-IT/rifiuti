@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
+import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { of, throwError } from 'rxjs'
@@ -152,6 +152,8 @@ describe('AutomezziComponent (DOM)', () => {
       expect(q('aut-portata-errore')?.textContent).toContain(messaggio)
       expect(campo.getAttribute('aria-describedby')).toContain('aut-portata-errore')
       expect(document.activeElement).toBe(campo)
+      // Il dialog puo' lasciare un timer in coda.
+      flush()
     }))
   }
 
