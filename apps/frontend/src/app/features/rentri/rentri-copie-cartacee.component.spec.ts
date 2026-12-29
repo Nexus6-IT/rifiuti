@@ -468,6 +468,28 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(toast.success).toHaveBeenCalled()
       })
 
+      it('caricamento a mano con una copia gia registrata: il dialog lo dice, «Carica lo stesso» lo conferma', () => {
+        setup('OPERATOR')
+        service.carica.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: {
+              error: 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA',
+              message: 'copia gia registrata con un altro file',
+            },
+          }))
+        )
+        fixture.detectChanges()
+        inviaConFile()
+        component.carica()
+        fixture.detectChanges()
+        const nel = (id: string) => document.querySelector(`[data-testid="${id}"]`)
+        expect(nel('conferma-copia-messaggio')?.textContent).toContain('gia registrata')
+        service.carica.and.returnValue(of({ copia: copia(), giaPresente: false }))
+        nel('conferma-copia-invia')!.querySelector('button')!.click()
+        expect(service.carica.calls.mostRecent().args[2]).toEqual({ ancheSeRegistrata: true })
+      })
+
       it('annullare non invia niente e lascia il messaggio nel modulo', () => {
         setup('OPERATOR')
         service.carica.and.returnValue(doppione())

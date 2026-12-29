@@ -74,6 +74,7 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
     '**È in corso il caricamento di un altro file**: per lo stesso FIR ne parte uno alla volta. Il messaggio dice quale file e da che ora riprovare.',
     '**L’ente non mostra in questo momento le copie già caricate**: la copia non è partita. Riprova fra qualche minuto.',
     '**La copia può risultare doppia**: un invio è rimasto senza esito e l’ente non mostra la copia. Controlla sul portale RENTRI prima di premere **Carica lo stesso**.',
+    'WasteFlow chiede conferma anche quando per il FIR è già registrata una copia. Se è quella giusta, premi **Non caricare**.',
     '**È questa la tua copia?**: l’ente ha una copia che WasteFlow non riconosce. Finché non rispondi, la scansione non parte.',
     'WasteFlow registra chi ha confermato e che cosa ha risposto.',
     '**Non serve più**: il FIR è annullato, la copia è già caricata o non è dovuta. La scansione resta finché non premi **Elimina**.',
