@@ -147,7 +147,7 @@ export class StripeService {
         cancel_url: params.cancelUrl,
         metadata: { tenantId: params.tenantId, piano: params.piano },
         subscription_data: {
-          metadata: { tenantId: params.tenantId },
+          metadata: { tenantId: params.tenantId, piano: params.piano },
         },
         // Modalità trial: i nuovi checkout partono con 30 giorni di prova
         // SOLO se il tenant è ancora in TRIAL (verificato dal BillingService).

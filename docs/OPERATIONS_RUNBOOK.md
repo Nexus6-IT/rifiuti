@@ -40,9 +40,43 @@ pg_dump $DATABASE_URL > backup_$(date +%Y%m%d).sql
 ### Stripe: «Prezzo Stripe non configurato» (log e Bugsink)
 
 L'abbonamento usa un prezzo diverso da `STRIPE_PRICE_ID_PROFESSIONAL` e `STRIPE_PRICE_ID_ENTERPRISE`. Stato e scadenza
-si aggiornano; piano, limiti e moduli restano quelli di prima (dopo un checkout vale il piano acquistato). Stripe non
-rimanda l'evento. Correggere la variabile, o il prezzo su Stripe, poi rinviare l'evento dal pannello di Stripe
-oppure impostare il piano dell'azienda dall'amministrazione.
+si aggiornano; piano, limiti e moduli restano quelli di prima (all'attivazione vale il piano acquistato). L'evento è
+accettato: Stripe non lo rimanda da solo. La segnalazione riporta gli id di azienda, prezzo e abbonamento.
+
+**Se è sbagliato il prezzo su Stripe**: correggerlo sull'abbonamento. Stripe manda da solo un evento nuovo e l'azienda si
+allinea. Non rinviare l'evento vecchio.
+
+**Se è sbagliata la variabile**:
+
+1. Correggerla nel file `.env` del server e controllare che `docker-compose.prod.yml` la passi al servizio `backend`
+   (oggi le variabili `STRIPE_*` non ci sono: la fatturazione in produzione è spenta).
+2. Ricreare il backend con `up -d backend`: un semplice `restart` non rilegge il file.
+3. Solo dopo, dal pannello di Stripe, rinviare l'evento `customer.subscription.updated` (o
+   `checkout.session.completed`) di quell'abbonamento. Il backend non usa i dati dell'evento: rilegge l'abbonamento da
+   Stripe e applica lo stato di adesso, quindi va bene anche un evento vecchio.
+
+**Un evento già elaborato viene ignorato, con risposta 200**, per 25 ore o fino al riavvio del backend. Il 200 nel
+pannello di Stripe quindi non prova che l'azienda sia allineata: se il log dice «già processato», manca il passo 2.
+
+L'allineamento a un piano riconosciuto riporta limiti e moduli a quelli del piano: i moduli personalizzati vanno rimessi.
+
+**Verifica**:
+
+- log del backend: `Abbonamento allineato: tenant=<id> sub=<id> → ACTIVE`, senza un nuovo «Prezzo Stripe non configurato»;
+- database, in sola lettura: piano, stato, scadenza e limiti devono corrispondere all'abbonamento su Stripe.
+
+```sql
+SELECT subscription_tier, subscription_status, subscription_end, fir_limit_per_month, user_limit_total,
+       stripe_subscription_id
+FROM tenants WHERE id = '<id azienda>';
+```
+
+Se non c'è un evento da rinviare, un SUPER_ADMIN può impostare piano, stato e limiti dalla scheda dell'azienda.
+
+### Stripe: «Stato Stripe non applicabile» (log e Bugsink)
+
+L'abbonamento è in pausa (`paused`) o in uno stato che il backend non conosce: l'azienda resta com'era. Controllare
+l'abbonamento su Stripe; quando torna attivo o viene chiuso, Stripe manda un evento nuovo.
 
 ## Applicare i seed di permessi e ruoli in produzione (P5 Task 1)
 

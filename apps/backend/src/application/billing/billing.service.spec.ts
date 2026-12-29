@@ -548,7 +548,14 @@ describe('BillingService', () => {
     it('subscription.updated azzera featureFlags e featureTolte', async () => {
       const tenant = makeTenant({ stripeCustomerId: 'cus_test123' })
       ;(mockPrisma.tenant.findFirst as jest.Mock).mockResolvedValue(tenant)
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(tenant)
       ;(mockPrisma.tenant.update as jest.Mock).mockResolvedValue({})
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue({
+        id: 'sub_test',
+        status: 'active',
+        current_period_end: 0,
+        items: { data: [{ price: { id: 'price_professional_test' } }] },
+      })
 
       await service.processWebhookEvent({
         id: 'evt_sub_updated_moduli',
@@ -719,7 +726,16 @@ describe('BillingService', () => {
       }) as any
     const dati = () => (mockPrisma.tenant.update as jest.Mock).mock.calls[0][0].data
 
+    beforeEach(() => {
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeSubscriptionId: 'sub_1' })
+      )
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue(abbonamento())
+    })
+
     it('piano, limiti e moduli restano; stato e scadenza si aggiornano; il webhook e’ accettato', async () => {
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue(abbonamento('past_due'))
+
       await service.processWebhookEvent(aggiornato('evt_prezzo_1', 'past_due'))
 
       expect(mockPrisma.tenant.update).toHaveBeenCalledTimes(1)
@@ -762,6 +778,18 @@ describe('BillingService', () => {
       expect(Sentry.captureMessage).toHaveBeenCalledTimes(1)
     })
 
+    it('attivato da subscription.updated: vale il piano acquistato scritto nell’abbonamento', async () => {
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(makeTenant())
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue({
+        ...abbonamento(),
+        metadata: { tenantId: 'tenant-uuid-1', piano: 'ENTERPRISE' },
+      })
+
+      await service.processWebhookEvent(aggiornato('evt_prezzo_5'))
+
+      expect(dati().subscriptionTier).toBe(SubscriptionTier.ENTERPRISE)
+    })
+
     it('un piano non valido nei metadati non si applica', async () => {
       ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue(abbonamento())
 
@@ -789,6 +817,178 @@ describe('BillingService', () => {
         service.createCheckoutSession('tenant-uuid-1', 'ENTERPRISE', 'https://app.example.com')
       ).rejects.toMatchObject({ response: { error: 'ABBONAMENTO_GIA_ATTIVO' } })
       expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('eventi dell’abbonamento: vale lo stato attuale su Stripe', () => {
+    /** Azienda, abbonamenti e lock in memoria. */
+    let azienda: ReturnType<typeof makeTenant>
+    let suStripe: Record<string, string>
+    let numero = 0
+
+    const abbonamento = (id: string, status: string) => ({
+      id,
+      status,
+      customer: 'cus_1',
+      metadata: { tenantId: 'tenant-uuid-1' },
+      current_period_end: 1_800_000_000,
+      items: { data: [{ price: { id: 'price_enterprise_test' } }] },
+    })
+    const evento = (tipo: string, id: string, status: string) =>
+      ({ id: `evt_${++numero}`, type: tipo, data: { object: abbonamento(id, status) } }) as any
+    const aggiornato = (id: string, status: string) =>
+      service.processWebhookEvent(evento('customer.subscription.updated', id, status))
+    const concluso = (id: string) =>
+      service.processWebhookEvent({
+        id: `evt_${++numero}`,
+        type: 'checkout.session.completed',
+        data: { object: { metadata: { tenantId: 'tenant-uuid-1' }, subscription: id } },
+      } as any)
+
+    beforeEach(() => {
+      azienda = makeTenant({
+        stripeCustomerId: 'cus_1',
+        stripeSubscriptionId: 'sub_1',
+        subscriptionTier: SubscriptionTier.ENTERPRISE,
+        subscriptionStatus: SubscriptionStatus.ACTIVE,
+      })
+      suStripe = { sub_1: 'active' }
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockImplementation(async () => ({ ...azienda }))
+      ;(mockPrisma.tenant.findFirst as jest.Mock).mockImplementation(async () => ({ ...azienda }))
+      ;(mockPrisma.tenant.update as jest.Mock).mockImplementation(async ({ data }) => {
+        Object.assign(azienda, data)
+      })
+      ;(mockStripeService.abbonamento as jest.Mock).mockImplementation(async (id: string) => {
+        if (!suStripe[id]) throw Object.assign(new Error('assente'), { code: 'resource_missing' })
+        return abbonamento(id, suStripe[id])
+      })
+      let occupato = false
+      ;(mockPrisma.$transaction as unknown as jest.Mock).mockImplementation(async fn => {
+        const preso = !occupato
+        occupato = true
+        try {
+          return await fn({ $queryRaw: async () => [{ preso }] })
+        } finally {
+          if (preso) occupato = false
+        }
+      })
+    })
+
+    afterEach(() => {
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockReset()
+      ;(mockPrisma.tenant.findFirst as jest.Mock).mockReset()
+      ;(mockPrisma.tenant.update as jest.Mock).mockReset()
+      ;(mockStripeService.abbonamento as jest.Mock).mockReset()
+    })
+
+    it('evento «active» vecchio con l’abbonamento ora past_due: l’azienda si sospende', async () => {
+      suStripe.sub_1 = 'past_due'
+      await aggiornato('sub_1', 'active')
+      expect(azienda.subscriptionStatus).toBe(SubscriptionStatus.SUSPENDED)
+    })
+
+    it('evento arrivato dopo la cancellazione: l’azienda non si riattiva', async () => {
+      suStripe.sub_1 = 'canceled'
+      await service.processWebhookEvent(
+        evento('customer.subscription.deleted', 'sub_1', 'canceled')
+      )
+      await aggiornato('sub_1', 'active')
+      expect(azienda).toMatchObject({
+        subscriptionStatus: SubscriptionStatus.EXPIRED,
+        subscriptionTier: SubscriptionTier.TRIAL,
+        stripeSubscriptionId: null,
+      })
+    })
+
+    it.each(['active', 'past_due', 'unpaid'])(
+      'doppione, con quello registrato %s: ignorato',
+      async stato => {
+        suStripe = { sub_1: stato, sub_2: 'active' }
+        await aggiornato('sub_2', 'active')
+        expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each(['canceled', 'incomplete_expired', undefined])(
+      'id nuovo con quello registrato chiuso (%s): subentra',
+      async stato => {
+        suStripe = { sub_2: 'active', ...(stato ? { sub_1: stato } : {}) }
+        await aggiornato('sub_2', 'active')
+        expect(azienda).toMatchObject({
+          stripeSubscriptionId: 'sub_2',
+          subscriptionStatus: SubscriptionStatus.ACTIVE,
+        })
+      }
+    )
+
+    it.each(['sub_1', 'sub_2'])(
+      'Stripe non risponde per %s: errore, e la nuova consegna si elabora',
+      async guasto => {
+        suStripe = { sub_1: 'canceled', sub_2: 'active' }
+        const normale = (mockStripeService.abbonamento as jest.Mock).getMockImplementation()!
+        ;(mockStripeService.abbonamento as jest.Mock).mockImplementation(async (id: string) => {
+          if (id === guasto) throw new Error('timeout')
+          return normale(id)
+        })
+        const consegna = evento('customer.subscription.updated', 'sub_2', 'active')
+        await expect(service.processWebhookEvent(consegna)).rejects.toThrow('timeout')
+        expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+        ;(mockStripeService.abbonamento as jest.Mock).mockImplementation(normale)
+        await service.processWebhookEvent(consegna)
+        expect(azienda.stripeSubscriptionId).toBe('sub_2')
+      }
+    )
+
+    it('due eventi insieme: chi ha letto prima non sovrascrive lo stato piu’ recente', async () => {
+      let sblocca!: () => void
+      const attesa = new Promise<void>(r => (sblocca = r))
+      let letto!: () => void
+      const primaLettura = new Promise<void>(r => (letto = r))
+      ;(mockStripeService.abbonamento as jest.Mock).mockImplementationOnce(async (id: string) => {
+        const fotografia = abbonamento(id, suStripe[id])
+        letto()
+        await attesa
+        return fotografia
+      })
+
+      const primo = aggiornato('sub_1', 'active')
+      await primaLettura
+      suStripe.sub_1 = 'past_due'
+      const secondo = aggiornato('sub_1', 'past_due')
+      await new Promise(r => setTimeout(r, 50))
+      sblocca()
+      await Promise.all([primo, secondo])
+
+      expect(azienda.subscriptionStatus).toBe(SubscriptionStatus.SUSPENDED)
+    })
+
+    it.each(['incomplete', 'paused', 'stato_nuovo'])(
+      'stato %s: ne’ checkout ne’ aggiornamento cambiano l’azienda',
+      async stato => {
+        Object.assign(azienda, {
+          stripeSubscriptionId: null,
+          subscriptionStatus: SubscriptionStatus.EXPIRED,
+        })
+        suStripe = { sub_2: stato }
+        await concluso('sub_2')
+        await aggiornato('sub_2', stato)
+        expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+        // `incomplete` e' normale al primo pagamento: non si segnala.
+        expect(Sentry.captureMessage).toHaveBeenCalledTimes(stato === 'incomplete' ? 0 : 2)
+      }
+    )
+
+    it('primo pagamento: incomplete al checkout, poi active, e l’azienda si attiva', async () => {
+      Object.assign(azienda, makeTenant({ stripeCustomerId: 'cus_1' }))
+      suStripe = { sub_2: 'incomplete' }
+      await concluso('sub_2')
+      suStripe.sub_2 = 'active'
+      await aggiornato('sub_2', 'active')
+      expect(azienda).toMatchObject({
+        stripeSubscriptionId: 'sub_2',
+        subscriptionTier: SubscriptionTier.ENTERPRISE,
+        subscriptionStatus: SubscriptionStatus.ACTIVE,
+      })
     })
   })
 })
