@@ -28,6 +28,22 @@ pg_dump $DATABASE_URL > backup_$(date +%Y%m%d).sql
 2. **Permission Denial**: Check audit logs, verify role assignments
 3. **Security Incident**: Revoke user access, check audit trail
 
+### Redis non raggiungibile durante una modifica agli accessi
+
+- **Ruoli personalizzati e permessi**: la modifica resta salvata, ma i permessi già in cache possono valere ancora
+  fino a 5 minuti (la durata della cache). Per toglierli subito, a Redis tornato: `redis-cli DEL` della chiave
+  `permissions:tenant-id:user-id`.
+- **Disabilitazione di un utente**: la chiamata risponde con un errore anche se l'utente è già disabilitato, perché
+  la revoca delle sessioni non è riuscita. I suoi token sono comunque rifiutati. Ripetere la disabilitazione quando
+  Redis è tornato: non ha altri effetti.
+
+### Stripe: «Prezzo Stripe non configurato» (log e Bugsink)
+
+L'abbonamento usa un prezzo diverso da `STRIPE_PRICE_ID_PROFESSIONAL` e `STRIPE_PRICE_ID_ENTERPRISE`. Stato e scadenza
+si aggiornano; piano, limiti e moduli restano quelli di prima (dopo un checkout vale il piano acquistato). Stripe non
+rimanda l'evento. Correggere la variabile, o il prezzo su Stripe, poi rinviare l'evento dal pannello di Stripe
+oppure impostare il piano dell'azienda dall'amministrazione.
+
 ## Applicare i seed di permessi e ruoli in produzione (P5 Task 1)
 
 ### Contesto
