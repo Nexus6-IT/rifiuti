@@ -152,7 +152,35 @@ describe('valutaGiri', () => {
     expect(proposta.nonAssegnati).toEqual([
       { ritiroId: 'R2', motivo: 'COORDINATE_MANCANTI' },
       { ritiroId: 'R3', motivo: 'PORTATA' },
-      { ritiroId: 'R4', motivo: 'NESSUN_MEZZO_O_AUTISTA' },
+      { ritiroId: 'R4', motivo: 'TOLTO_A_MANO' },
+    ])
+  })
+
+  it('TOLTO_A_MANO solo per i ritiri liberi: un bloccato omesso non lo riceve', () => {
+    const { proposta } = valuta({
+      ...base,
+      ritiri: [
+        ritiro('R1'),
+        ritiro('R2', { blocco: blocco({ automezzoId: 'M2', autistaId: 'A2' }) }),
+        ritiro('R3', { blocco: blocco() }),
+      ],
+    })
+    expect(proposta.nonAssegnati).toEqual([
+      { ritiroId: 'R1', motivo: 'TOLTO_A_MANO' },
+      { ritiroId: 'R2', motivo: 'NESSUN_MEZZO_O_AUTISTA' },
+      { ritiroId: 'R3', motivo: 'BLOCCATO_SENZA_MEZZO' },
+    ])
+  })
+
+  it('un ritiro omesso che nessun mezzo può prendere tiene il motivo oggettivo', () => {
+    const ritiri = [ritiro('R1'), ritiro('R2', { adr: true })]
+    expect(valuta({ ritiri, autisti }).proposta.nonAssegnati).toEqual([
+      { ritiroId: 'R1', motivo: 'NESSUN_MEZZO_O_AUTISTA' },
+      { ritiroId: 'R2', motivo: 'NESSUN_MEZZO_O_AUTISTA' },
+    ])
+    expect(valuta({ ritiri, autisti, mezzi: [mezzo('M2')] }).proposta.nonAssegnati).toEqual([
+      { ritiroId: 'R1', motivo: 'TOLTO_A_MANO' },
+      { ritiroId: 'R2', motivo: 'ADR' },
     ])
   })
 

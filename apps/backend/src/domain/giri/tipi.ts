@@ -63,6 +63,8 @@ export type MotivoNonAssegnato =
   | 'ADR'
   | 'NESSUN_MEZZO_O_AUTISTA'
   | 'BLOCCATO_SENZA_MEZZO'
+  /** Solo da `valutaGiri`: un posto ci sarebbe, l'ufficio ha lasciato fuori il ritiro. */
+  | 'TOLTO_A_MANO'
 
 export type AvvisoTappa =
   | 'FUORI_GIORNO_ZONA'

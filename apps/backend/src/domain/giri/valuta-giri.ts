@@ -97,12 +97,19 @@ export function valutaGiri(
   }
 
   const omessi = input.ritiri.filter(r => !collocati.has(r.id))
-  return { proposta: componiProposta(composti, motiviOmessi(omessi, input, distanze)), errori }
+  return {
+    proposta: componiProposta(composti, motiviOmessi(omessi, ritiriVisti, input, distanze)),
+    errori,
+  }
 }
 
-/** Il motivo che darebbe la pianificazione; se li collocherebbe, sono fuori per scelta dell'ufficio. */
+/**
+ * Il motivo che darebbe la pianificazione. Se invece un posto ci sarebbe, un ritiro libero assente dai
+ * giri inviati è fuori per scelta dell'ufficio.
+ */
 function motiviOmessi(
   omessi: readonly RitiroPianificabile[],
+  inviati: ReadonlySet<string>,
   input: InputPianificazione,
   distanze: CalcoloDistanze
 ): PropostaGiri['nonAssegnati'] {
@@ -112,6 +119,8 @@ function motiviOmessi(
   )
   return omessi.map(r => ({
     ritiroId: r.id,
-    motivo: motivi.get(r.id) ?? 'NESSUN_MEZZO_O_AUTISTA',
+    motivo:
+      motivi.get(r.id) ??
+      (r.blocco === null && !inviati.has(r.id) ? 'TOLTO_A_MANO' : 'NESSUN_MEZZO_O_AUTISTA'),
   }))
 }
