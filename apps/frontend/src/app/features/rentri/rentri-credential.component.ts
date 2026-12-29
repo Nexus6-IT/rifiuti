@@ -115,6 +115,10 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
                 <dt>Ambiente</dt>
                 <dd>{{ s.environment }}</dd>
               </div>
+              <div class="rentri-meta__row" *ngIf="s.numIscrOperatore">
+                <dt>Numero operatore</dt>
+                <dd>{{ s.numIscrOperatore }}</dd>
+              </div>
               <div
                 class="rentri-meta__row"
                 *ngIf="s.algorithm"
@@ -180,11 +184,31 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
               <p-dropdown
                 inputId="r-env"
                 [options]="envOptions"
-                [(ngModel)]="environment"
+                [ngModel]="environment"
+                (ngModelChange)="cambiaAmbiente($event)"
                 styleClass="w-full"
                 ariaLabel="Ambiente RENTRI"
               ></p-dropdown>
             </div>
+          </div>
+
+          <div class="field mb-3">
+            <label for="r-num-operatore" class="block mb-2"
+              >Numero di iscrizione dell'operatore</label
+            >
+            <input
+              id="r-num-operatore"
+              pInputText
+              [(ngModel)]="numIscrOperatore"
+              class="w-full"
+              maxlength="30"
+              autocomplete="off"
+              aria-describedby="r-num-operatore-hint"
+            />
+            <small id="r-num-operatore-hint" class="block mt-1 text-tertiary">
+              Facoltativo. Serve a leggere le unità locali da RENTRI. Se lo lasci vuoto resta quello
+              già salvato per questo ambiente.
+            </small>
           </div>
 
           <div class="field mb-4">
@@ -393,6 +417,7 @@ export class RentriCredentialComponent implements OnInit {
   // Form state
   clientId = ''
   environment = 'demo'
+  numIscrOperatore = ''
   mode: 'pkcs12' | 'pem' = 'pkcs12'
   pkcs12Base64 = ''
   pkcs12Passphrase = ''
@@ -421,6 +446,7 @@ export class RentriCredentialComponent implements OnInit {
         this.status.set(s)
         if (s.clientId) this.clientId = s.clientId
         if (s.environment) this.environment = s.environment
+        this.numIscrOperatore = s.numIscrOperatore ?? ''
         this.loading.set(false)
       },
       error: () => {
@@ -444,6 +470,14 @@ export class RentriCredentialComponent implements OnInit {
     reader.readAsDataURL(file)
   }
 
+  /** Demo e produzione hanno numeri diversi: quello salvato vale solo per il suo ambiente. */
+  cambiaAmbiente(ambiente: string): void {
+    this.environment = ambiente
+    const s = this.status()
+    this.numIscrOperatore =
+      s?.configured && s.environment === ambiente ? (s.numIscrOperatore ?? '') : ''
+  }
+
   canSubmit(): boolean {
     if (!this.clientId.trim()) return false
     if (this.mode === 'pkcs12') return !!this.pkcs12Base64 && !!this.pkcs12Passphrase
@@ -452,11 +486,39 @@ export class RentriCredentialComponent implements OnInit {
 
   save(): void {
     if (!this.canSubmit()) return
+    const s = this.status()
+    if (s && (!s.configured || s.environment === this.environment)) {
+      this.invia()
+      return
+    }
+    const nuovo = this.nomeAmbiente(this.environment)
+    this.confirm.confirm({
+      header: 'Cambio di ambiente',
+      message: s
+        ? `Il certificato salvato è per l'ambiente ${this.nomeAmbiente(s.environment)}, quello nuovo è per ${nuovo}. ` +
+          "I numeri di iscrizione e la credenziale di firma remota dell'altro ambiente saranno cancellati. Continuare?"
+        : `Non è stato possibile leggere il certificato già salvato. Quello nuovo sarà salvato per l'ambiente ${nuovo}: ` +
+          "se l'ambiente cambia, i numeri di iscrizione e la credenziale di firma remota saranno cancellati. Continuare?",
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Salva certificato',
+      rejectLabel: 'Annulla',
+      defaultFocus: 'reject',
+      accept: () => this.invia(),
+    })
+  }
+
+  private nomeAmbiente(valore: string | undefined): string {
+    return this.envOptions.find(o => o.value === valore)?.label ?? valore ?? 'non indicato'
+  }
+
+  private invia(): void {
     this.saving.set(true)
 
+    const numIscrOperatore = this.numIscrOperatore.trim()
     const base = {
       clientId: this.clientId.trim(),
       environment: this.environment,
+      ...(numIscrOperatore ? { numIscrOperatore } : {}),
     }
     const payload =
       this.mode === 'pkcs12'

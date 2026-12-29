@@ -36,6 +36,7 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
   let jwtTokens: JwtTokensService
   let jwt: JwtService
   const refreshValidi = new Set<string>()
+  const leggiEpocaSessione = jest.fn()
 
   async function avvia(
     associazione: { expiresAt: Date | null } | null,
@@ -69,6 +70,7 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
     // Redis finto in memoria (nessuna connessione a localhost:6379).
     const redis = {
       isRefreshTokenValid: jest.fn(async (_u: string, t: string) => refreshValidi.has(t)),
+      leggiEpocaSessione,
       revokeRefreshToken: jest.fn(async (_u: string, t: string) => void refreshValidi.delete(t)),
     }
     const config = { get: (_k: string, predefinito?: unknown) => predefinito }
@@ -104,6 +106,10 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
     refreshValidi.add(coppia.refreshToken)
     return coppia
   }
+
+  beforeEach(() => {
+    leggiEpocaSessione.mockReset().mockResolvedValue(null)
+  })
 
   afterEach(async () => {
     refreshValidi.clear()
@@ -166,5 +172,41 @@ describe('POST /auth/refresh — azienda scelta con lo switch', () => {
     const risposta = await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken })
     expect(risposta.status).toBe(401)
     expect(risposta.body.accessToken).toBeUndefined()
+  })
+
+  describe('sessione unica', () => {
+    const rinnova = async (refreshToken: string) =>
+      await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken })
+
+    it("refresh token emesso con l'epoca della sua sessione: rinnova", async () => {
+      await avvia(null)
+      const { refreshToken } = emetti(STUDIO)
+      leggiEpocaSessione.mockResolvedValue((jwt.decode(refreshToken) as { iat: number }).iat)
+
+      expect((await rinnova(refreshToken)).status).toBe(201)
+    })
+
+    it('refresh token ancora registrato ma superato da un accesso successivo: 401', async () => {
+      await avvia(null)
+      const { refreshToken } = emetti(STUDIO)
+      leggiEpocaSessione.mockResolvedValue(Date.now() / 1000 + 1)
+
+      const risposta = await rinnova(refreshToken)
+
+      expect(risposta.status).toBe(401)
+      expect(risposta.body.accessToken).toBeUndefined()
+    })
+
+    it('un altro accesso arriva durante il rinnovo: 401, il token appena emesso non esce', async () => {
+      await avvia(null)
+      const { refreshToken } = emetti(STUDIO)
+      leggiEpocaSessione.mockResolvedValueOnce(null)
+      leggiEpocaSessione.mockResolvedValue(Date.now() / 1000 + 1)
+
+      const risposta = await rinnova(refreshToken)
+
+      expect(risposta.status).toBe(401)
+      expect(risposta.body.accessToken).toBeUndefined()
+    })
   })
 })

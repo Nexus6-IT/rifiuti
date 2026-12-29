@@ -20,7 +20,7 @@ import { Response } from 'express'
 import { AuthGuard } from '@nestjs/passport'
 import { JwtAuthGuard } from '../guards/jwt-auth.guard'
 import { Public } from '../decorators/public.decorator'
-import { JwtTokensService } from '../services/jwt-tokens.service'
+import { JwtPayload, JwtTokensService } from '../services/jwt-tokens.service'
 import { RedisService } from '../services/redis.service'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
 import { RefreshTokenDto } from '../dto/refresh-token.dto'
@@ -115,14 +115,27 @@ export class AuthController {
     const tenantId = user.tenantId || ''
     const role = user.role || 'VIEWER'
 
+    // Sessione singola (regola trasversale): un nuovo accesso invalida il
+    // precedente. Si revocano i refresh token gia' emessi e si sposta in
+    // avanti l'epoca di sessione, che rende non validi anche gli access
+    // token ancora vivi della sessione precedente. PRIMA di emettere i token nuovi: emessi prima
+    // dell'epoca nascerebbero gia' superati. Il loro `iat` E' questa epoca: se un altro accesso la
+    // alza prima dell'emissione, restano validi solo i suoi.
+    await this.redisService.revokeAllRefreshTokens(spidUser.id)
+    const epoca = await this.redisService.impostaEpocaSessione(spidUser.id)
+
     // Generate JWT token pair
-    const tokens = this.jwtTokensService.generateTokenPair({
-      id: spidUser.id,
-      email: spidUser.email,
-      fiscalCode: spidUser.fiscalCode,
-      tenantId,
-      role,
-    })
+    const tokens = this.jwtTokensService.generateTokenPair(
+      {
+        id: spidUser.id,
+        email: spidUser.email,
+        fiscalCode: spidUser.fiscalCode,
+        tenantId,
+        role,
+      },
+      undefined,
+      epoca
+    )
 
     // Canale di ritorno: il RelayState SAML porta o la CHIAVE di un elenco chiuso (canale campo)
     // o un percorso interno rivalidato qui (`percorsoRitornoValido`): mai un URL, quindi non c'e'
@@ -137,16 +150,10 @@ export class AuthController {
         spidUser.id,
         tenantId,
         `${refreshGiorni}d`,
-        'campo'
+        'campo',
+        epoca
       )
     }
-
-    // Sessione singola (regola trasversale): un nuovo accesso invalida il
-    // precedente. Si revocano i refresh token gia' emessi e si sposta in
-    // avanti l'epoca di sessione, che rende non validi anche gli access
-    // token ancora vivi della sessione precedente.
-    await this.redisService.revokeAllRefreshTokens(spidUser.id)
-    await this.redisService.impostaEpocaSessione(spidUser.id)
 
     // Store refresh token in Redis (TTL = durata del refresh token: 7 giorni, 30 per campo/AUTISTA)
     await this.redisService.storeRefreshToken(
@@ -192,6 +199,7 @@ export class AuthController {
     if (!isValid) {
       throw new UnauthorizedException('Refresh token has been revoked')
     }
+    await this.rifiutaSeSuperata(payload)
 
     // Fetch user with tenant information
     // Client di sistema: il refresh è pubblico, nessuna azienda nel contesto.
@@ -254,10 +262,21 @@ export class AuthController {
       tenantId,
       role,
     })
+    // Un altro accesso puo' essere arrivato durante il rinnovo: il token appena emesso ha un `iat`
+    // successivo alla sua epoca e terrebbe aperta la sessione vecchia per altri 15 minuti.
+    await this.rifiutaSeSuperata(payload)
 
     return {
       accessToken,
       expiresIn: 900, // 15 minutes
+    }
+  }
+
+  /** Sessione unica: 401 se il refresh token e' precedente all'ultimo accesso (come JwtStrategy). */
+  private async rifiutaSeSuperata(payload: JwtPayload): Promise<void> {
+    const epoca = await this.redisService.leggiEpocaSessione(payload.sub)
+    if (epoca !== null && typeof payload.iat === 'number' && payload.iat < epoca) {
+      throw new UnauthorizedException("Sessione superata da un accesso piu' recente")
     }
   }
 
