@@ -45,7 +45,7 @@ import {
   GiroAssegnato,
   GiroVista,
   MezzoDisponibile,
-  MotivoNonAssegnato,
+  MotivoMostrato,
   NonAssegnatoVista,
   PropostaGiriVista,
   RIMEDI,
@@ -57,6 +57,7 @@ import {
   TESTO_AVVISO_GIRO,
   TESTO_AVVISO_TAPPA,
   TESTO_MOTIVO,
+  motivoMostrato,
 } from './giri.model'
 import { GiriService } from './giri.service'
 import { COLORI_GIRI, MappaGiriComponent } from './mappa-giri.component'
@@ -992,16 +993,16 @@ export class PianificazioneGiriComponent implements OnDestroy {
       return true
     return new Promise(rispondi => {
       const uscita: Scarto = {
-        testo: 'I giri non sono confermati: se esci le correzioni fatte vanno perse.',
+        testo: 'I giri non sono confermati: se esci le correzioni e gli sblocchi vanno persi.',
         etichetta: 'Esci senza confermare',
         azione: () => rispondi(true),
         annulla: () => rispondi(false),
       }
       const aperta = this.daScartare()
-      if (!aperta) this.ripristinaFocus = catturaFocus()
+      if (!aperta) return this.seNonScarta(uscita, true)
       // Con un secondo «Indietro» il router ha gia' lasciato cadere la prima uscita: la domanda
       // aperta passa a questa, altrimenti «Esci senza confermare» non porterebbe da nessuna parte.
-      aperta?.annulla?.()
+      aperta.annulla?.()
       this.daScartare.set(uscita)
     })
   }
@@ -1018,8 +1019,9 @@ export class PianificazioneGiriComponent implements OnDestroy {
   cambiaData(d: string | null): void {
     const nuova = d ?? ''
     if (this.attesa() === 'CONFERMA' || nuova === this.data()) return
-    this.seNonScarta({
-      testo: 'Se cambi giorno questa anteprima si chiude e le correzioni fatte vanno perse.',
+    const scarto: Scarto = {
+      testo:
+        'Se cambi giorno questa anteprima si chiude: le correzioni e gli sblocchi vanno persi.',
       etichetta: 'Scarta e cambia giorno',
       azione: () => {
         this.data.set(nuova)
@@ -1035,7 +1037,9 @@ export class PianificazioneGiriComponent implements OnDestroy {
       },
       // `data` non e' cambiata, quindi ngModel non riscriverebbe il campo.
       annulla: () => this.campoData?.writeValue(this.data()),
-    })
+    }
+    // Un altro giorno riparte da zero, quindi si perdono anche gli sblocchi.
+    this.seNonScarta(scarto, this.nonSalvato())
     // Il campo ha gia' perso il focus, e ridarglielo aprirebbe il calendario: va al suo pulsante.
     if (this.daScartare()) this.ripristinaFocus = () => this.focus('pg-data')
   }
@@ -1298,9 +1302,9 @@ export class PianificazioneGiriComponent implements OnDestroy {
   }
 
   /** Perche' il ritiro non e' in un giro, secondo l'ultima risposta. */
-  motivo(r: RitiroInAnteprima): MotivoNonAssegnato | null {
+  motivo(r: RitiroInAnteprima): MotivoMostrato | null {
     const inGiro = this.bozza().giri.some(g => g.ritiroIds.includes(r.ritiroId))
-    return !inGiro && 'motivo' in r ? r.motivo : null
+    return !inGiro && 'motivo' in r ? motivoMostrato(r) : null
   }
 
   private chiudiScarto(): Scarto | null {
@@ -1319,10 +1323,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
     })
   }
 
-  private seNonScarta(scarto: Scarto): void {
+  private seNonScarta(scarto: Scarto, chiedi = this.bozza().corretta): void {
     // Una domanda alla volta: la seconda farebbe perdere l'annullamento della prima.
     if (this.daScartare()) return
-    if (!this.bozza().corretta) {
+    if (!chiedi) {
       scarto.azione()
       return
     }
@@ -1428,7 +1432,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
     if (!respinti.length) return
     this.messaggio.set(
       respinti
-        .map(r => `${r.produttore} resta fra i non assegnati: ${TESTO_MOTIVO[r.motivo]}.`)
+        .map(r => `${r.produttore} resta fra i non assegnati: ${TESTO_MOTIVO[motivoMostrato(r)]}.`)
         .join(' ')
     )
   }
