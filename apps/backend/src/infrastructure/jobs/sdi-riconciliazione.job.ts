@@ -18,6 +18,7 @@ export interface EsitoGiroGlobaleRiconciliazioneSdi {
  * Polling di ripiego delle notifiche SDI (4.5c, piano §4.5), ogni 15 minuti, sul modello di
  * `SdiInvioJob`. Il client di sistema serve SOLO a elencare le aziende candidate (con modulo `sdi` e
  * una configurazione); il lavoro passa da `RiconciliaNotificheSdiService` nel contesto dell'azienda.
+ * Lo stesso giro cancella gli indirizzi del webhook di prima di un cambio che non servono piu'.
  * Interroga il provider solo per trasmissioni gia' inviate e senza notifiche da molto tempo: senza
  * nessun invio non fa nulla, quindi non ha un interruttore proprio (quello degli invii,
  * `SDI_INVII_ATTIVI`, resta l'unico: spento di default, nessuna trasmissione esiste). Un errore su
@@ -94,6 +95,21 @@ export class SdiRiconciliazioneJob {
           errore instanceof Error ? errore.stack : undefined
         )
         segnalaErroreJob('eseguiRiconciliazione', errore, { tenantId: tenant.id })
+      }
+    }
+    // Tutte le candidate: anche senza modulo il segreto conservato va cancellato a suo tempo.
+    for (const { id } of candidati) {
+      try {
+        const n = await this.riconcilia.pulisciTokenPrecedenti(id, this.orologio())
+        if (n > 0)
+          this.logger.log(`Azienda ${id}: cancellati ${n} indirizzi del webhook sostituiti`)
+      } catch (errore: unknown) {
+        totale.aziendeInErrore++
+        this.logger.error(
+          `Pulizia degli indirizzi del webhook fallita per l'azienda ${id}`,
+          errore instanceof Error ? errore.stack : undefined
+        )
+        segnalaErroreJob('eseguiRiconciliazione', errore, { tenantId: id })
       }
     }
     return totale

@@ -145,6 +145,17 @@ BEGIN
         IF v_ruolo = 'wasteflow_sistema' THEN
           EXECUTE format('GRANT INSERT ON TABLE public.%I TO %I', v_tabella, v_ruolo);
         END IF;
+      ELSIF v_tabella = 'token_webhook_sdi_precedenti' THEN
+        -- Indirizzi del webhook SDI di prima di un cambio (pila 19): mai UPDATE; il ruolo di sistema trova
+        -- l'azienda dall'hash del token e non legge il segreto della firma.
+        EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I', v_tabella, v_ruolo);
+        IF v_ruolo = 'wasteflow_app' THEN
+          EXECUTE format('GRANT SELECT, INSERT, DELETE ON TABLE public.%I TO %I', v_tabella, v_ruolo);
+        ELSE
+          EXECUTE format(
+            'GRANT SELECT (id, tenant_id, provider, ambiente, token_sha256) ON TABLE public.%I TO %I',
+            v_tabella, v_ruolo);
+        END IF;
       ELSIF v_tabella = ANY (v_sola_lettura) THEN
         EXECUTE format(
           'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I',

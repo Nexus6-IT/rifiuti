@@ -1,16 +1,17 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import type {
-  CedenteDaVerificare,
-  ContestoProvider,
-  EsitoInvio,
-  EsitoVerifica,
-  EsitoWebhook,
-  FatturaRicevutaGrezza,
-  FileDaInviare,
-  FileFatturaRicevutaProvider,
-  InvioTrovato,
-  NotificaSdiGrezza,
-  ProviderSdi,
+import {
+  FatturaRicevutaNonScaricabileError,
+  type CedenteDaVerificare,
+  type ContestoProvider,
+  type EsitoInvio,
+  type EsitoVerifica,
+  type EsitoWebhook,
+  type FatturaRicevutaGrezza,
+  type FileDaInviare,
+  type FileFatturaRicevutaProvider,
+  type InvioTrovato,
+  type NotificaSdiGrezza,
+  type ProviderSdi,
 } from '../../../application/fatturazione/sdi/provider-sdi.port'
 import {
   ESITI_COMMITTENTE,
@@ -18,6 +19,7 @@ import {
   type EsitoCommittente,
   type TipoNotificaSdi,
 } from '../../../domain/fatturazione/sdi/codici'
+import type { IdentitaFiscaleXml } from '../../../domain/fatturazione/ricevute/identita-fiscale'
 import { datiDaIdFake, xmlFatturaRicevutaFake } from './fattura-ricevuta-fake'
 
 /** Intestazione del webhook del fake: `t=<secondi unix>,v1=<hmac sha256 esadecimale>`. */
@@ -90,6 +92,12 @@ function fatturaRicevutaDa(v: unknown): FatturaRicevutaGrezza | null {
   return idProvider && nomeFile ? { idProvider, nomeFile } : null
 }
 
+/** Come nell'XML costruito dallo stesso id: solo la partita IVA italiana. */
+function cessionarioDaId(idProvider: string): IdentitaFiscaleXml | null {
+  const dati = datiDaIdFake(idProvider)
+  return dati && { idPaese: 'IT', idCodice: dati.cessionario, codiceFiscale: null }
+}
+
 /**
  * Provider SDI in memoria e deterministico (CI, test unitari e Postgres). L'esito dipende
  * dall'ultima cifra della P.IVA del cessionario: 1 NS, 2 MC, 3 INCERTO (invio arrivato), 4 TRANSITORIO,
@@ -101,7 +109,7 @@ function fatturaRicevutaDa(v: unknown): FatturaRicevutaGrezza | null {
  * |----------------------------|----------------------------------------------|
  * | tipo `ERRORE`              | errore «provider non raggiungibile»          |
  * | altro id ben formato       | XML FPR12 costruito dall'id (totale 122.00)  |
- * | qualunque altra stringa    | errore «fattura ricevuta sconosciuta»        |
+ * | qualunque altra stringa    | errore permanente «... sconosciuta»          |
  */
 export class ProviderSdiFake implements ProviderSdi {
   readonly codice = 'fake' as const
@@ -218,7 +226,11 @@ export class ProviderSdiFake implements ProviderSdi {
   ): Promise<FatturaRicevutaGrezza[]> {
     return [...this.ricevute.values()]
       .filter(f => f.ricevutaIl >= dal && f.ricevutaIl < al)
-      .map(({ idProvider, nomeFile }) => ({ idProvider, nomeFile }))
+      .map(({ idProvider, nomeFile, cessionario }) => ({
+        idProvider,
+        nomeFile,
+        cessionario: cessionario ?? cessionarioDaId(idProvider),
+      }))
   }
 
   async scaricaFatturaRicevuta(
@@ -226,7 +238,7 @@ export class ProviderSdiFake implements ProviderSdi {
     idProvider: string
   ): Promise<FileFatturaRicevutaProvider> {
     const dati = datiDaIdFake(idProvider)
-    if (!dati) throw new Error('fattura ricevuta sconosciuta')
+    if (!dati) throw new FatturaRicevutaNonScaricabileError('fattura ricevuta sconosciuta')
     if (dati.tipo === 'ERRORE') throw new Error('provider non raggiungibile')
     return {
       nomeFile: this.ricevute.get(idProvider)?.nomeFile ?? `IT${dati.cedente}_00001.xml`,

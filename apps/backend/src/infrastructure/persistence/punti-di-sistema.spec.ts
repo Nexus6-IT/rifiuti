@@ -70,7 +70,7 @@ const PUNTI_DI_SISTEMA: Record<string, string> = {
   'infrastructure/jobs/rentri-trasmissioni-sospese.job.ts':
     'elenco delle aziende attive per scegliere quelle col modulo rentri, prima della query dei FIR sospesi',
   'application/sdi/risoluzione-tenant-sdi.service.ts':
-    "token del webhook SDI: l'azienda e' ignota prima della lettura (una sola findUnique per hash)",
+    "token del webhook SDI: l'azienda e' ignota prima della lettura (una findUnique per hash, e una fra i token di prima di un cambio)",
   'infrastructure/jobs/sdi-fatture-ricevute.job.ts':
     'elenco delle aziende attive con configurazione SDI, poi ogni azienda nel suo contesto (riconciliazione delle fatture ricevute)',
   'infrastructure/jobs/sdi-eventi.job.ts':

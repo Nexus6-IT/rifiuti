@@ -1,8 +1,12 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { provideRouter, Router } from '@angular/router'
+import { By } from '@angular/platform-browser'
+import { provideRouter, Route, Router } from '@angular/router'
 import { Observable, Subject, of, throwError } from 'rxjs'
+import { routes } from '../../../app.routes'
+import { confermaUscitaGuard } from '../../../core/guards/conferma-uscita.guard'
 import { AuthService } from '../../../core/services/auth.service'
+import { CaricamentoFattureDialogComponent } from './caricamento-fatture-dialog.component'
 import { PaginaRicevute, PaginaScartate } from './fatture-ricevute.model'
 import { rigaRicevuta } from './fatture-ricevute.fixture'
 import {
@@ -28,9 +32,18 @@ describe('FattureRicevuteListaComponent', () => {
       scartate?: Observable<PaginaScartate>
     } = {}
   ): void {
-    servizio = jasmine.createSpyObj('FattureRicevuteService', ['lista', 'scartate', 'carica'])
-    servizio.lista.and.returnValue(opzioni.lista ?? of({ elementi: [rigaRicevuta()], totale: 1 }))
-    servizio.scartate.and.returnValue(opzioni.scartate ?? of({ elementi: [], totale: 0 }))
+    servizio = jasmine.createSpyObj('FattureRicevuteService', [
+      'lista',
+      'scartate',
+      'carica',
+      'risolvi',
+    ])
+    servizio.lista.and.returnValue(
+      opzioni.lista ?? of({ elementi: [rigaRicevuta()], totale: 1, totaleProva: 0 })
+    )
+    servizio.scartate.and.returnValue(
+      opzioni.scartate ?? of({ elementi: [], totale: 0, risolti: 0 })
+    )
     TestBed.configureTestingModule({
       imports: [FattureRicevuteListaComponent],
       providers: [
@@ -51,6 +64,8 @@ describe('FattureRicevuteListaComponent', () => {
     provider: 'fake',
     nomeFile: 'altro.xml',
     motivo: 'SCARTATA:CESSIONARIO_DIVERSO',
+    prova: false,
+    risolto: null,
   }
 
   it('VIEWER non vede «Carica fatture»', () => {
@@ -66,7 +81,7 @@ describe('FattureRicevuteListaComponent', () => {
   }
 
   it('ADMIN vede «Arrivi scartati» e può chiudere il pannello', () => {
-    crea('ADMIN', { scartate: of({ elementi: [scartata], totale: 1 }) })
+    crea('ADMIN', { scartate: of({ elementi: [scartata], totale: 1, risolti: 0 }) })
     expect(q('fr-scartate')!.textContent).toContain('Arrivi scartati')
     expect(q('fr-scartate')!.textContent).toContain('altro.xml')
     expect(q('fr-scartate')!.textContent).toContain('la fattura è intestata a un’altra azienda')
@@ -77,7 +92,7 @@ describe('FattureRicevuteListaComponent', () => {
   })
 
   it('OPERATOR non vede «Arrivi scartati» e non li chiede', () => {
-    crea('OPERATOR', { scartate: of({ elementi: [scartata], totale: 1 }) })
+    crea('OPERATOR', { scartate: of({ elementi: [scartata], totale: 1, risolti: 0 }) })
     expect(q('fr-scartate')).toBeNull()
     expect(servizio.scartate).not.toHaveBeenCalled()
   })
@@ -92,6 +107,7 @@ describe('FattureRicevuteListaComponent', () => {
       lista: of({
         elementi: [rigaRicevuta({ daProvider: true, daCaricamento: true, firmato: true })],
         totale: 1,
+        totaleProva: 0,
       }),
     })
     const riga = q('fr-riga-12')!
@@ -101,6 +117,161 @@ describe('FattureRicevuteListaComponent', () => {
     expect(riga.querySelector('[data-testid="fr-canale-caricamento"]')).not.toBeNull()
     expect(riga.querySelector('[data-testid="fr-firmato"]')).not.toBeNull()
     expect(q('fr-lista')).not.toBeNull()
+  })
+
+  it('fattura di prova: etichetta «Prova» in elenco e conteggio a parte', () => {
+    crea('VIEWER', {
+      lista: of({
+        elementi: [rigaRicevuta({ prova: true }), rigaRicevuta({ id: 'f2', numero: '13' })],
+        totale: 5,
+        totaleProva: 2,
+      }),
+    })
+    expect(q('fr-riga-12')!.querySelector('[data-testid="fr-prova"]')!.textContent).toContain(
+      'Prova'
+    )
+    expect(q('fr-riga-13')!.querySelector('[data-testid="fr-prova"]')).toBeNull()
+    expect(q('fr-conteggio')!.textContent!.trim()).toBe(
+      'Fatture: 3. Di prova, escluse dal conteggio: 2.'
+    )
+  })
+
+  it('senza fatture di prova il conteggio a parte non compare', () => {
+    crea('VIEWER')
+    expect(q('fr-conteggio')).toBeNull()
+  })
+
+  it('filtro delle fatture di prova', () => {
+    crea('VIEWER')
+    comp.cambia('prova', 'ESCLUSE')
+    expect(servizio.lista.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ prova: 'ESCLUSE', pagina: 1 })
+    )
+  })
+
+  it('arrivo scartato di prova: si vede che lo è', () => {
+    crea('ADMIN', {
+      scartate: of({ elementi: [{ ...scartata, prova: true }], totale: 1, risolti: 0 }),
+    })
+    expect(q('fr-scartate')!.querySelector('[data-testid="fr-prova"]')).not.toBeNull()
+  })
+
+  describe('segna come risolto', () => {
+    const risolta = {
+      ...scartata,
+      risolto: { il: '2026-12-04T09:00:00.000Z', da: 'Ada Prova', motivo: 'Caricata a mano' },
+    }
+    const premi = (id: string): void => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
+      ;(el.querySelector('button') ?? el).click()
+      fixture.detectChanges()
+    }
+    const scrivi = async (motivo: string): Promise<void> => {
+      await fixture.whenStable()
+      const campo = document.querySelector<HTMLTextAreaElement>('#fr-risolto-motivo')!
+      campo.value = motivo
+      campo.dispatchEvent(new Event('input'))
+      fixture.detectChanges()
+    }
+    const conferma = () =>
+      document.querySelector<HTMLButtonElement>('[data-testid="fr-risolto-conferma"] button')!
+
+    it('senza motivo non parte; col motivo la voce lascia l’elenco', async () => {
+      crea('ADMIN', { scartate: of({ elementi: [scartata], totale: 1, risolti: 0 }) })
+      servizio.risolvi.and.returnValue(of(undefined))
+      premi('fr-risolvi')
+      await scrivi('   ')
+      expect(conferma().disabled).toBeTrue()
+      await scrivi(' Caricata a mano ')
+      servizio.scartate.and.returnValue(of({ elementi: [], totale: 0, risolti: 1 }))
+      conferma().click()
+      fixture.detectChanges()
+      expect(servizio.risolvi).toHaveBeenCalledOnceWith('s1', 'Caricata a mano')
+      expect(q('fr-scartate')).toBeNull()
+      expect(q('fr-vedi-risolti')!.textContent).toContain('Arrivi risolti (1)')
+    })
+
+    it('i risolti si aprono anche senza scarti aperti: chi, quando e perché', () => {
+      crea('ADMIN', { scartate: of({ elementi: [], totale: 0, risolti: 1 }) })
+      servizio.scartate.and.returnValue(of({ elementi: [risolta], totale: 1, risolti: 1 }))
+      premi('fr-vedi-risolti')
+      expect(servizio.scartate).toHaveBeenCalledWith(1, 25, 'RISOLTI')
+      const testoPannello = q('fr-scartate')!.textContent!
+      expect(testoPannello).toContain('Arrivi risolti (1)')
+      expect(testoPannello).toContain('Ada Prova')
+      expect(testoPannello).toContain('04/12/2026')
+      expect(testoPannello).toContain('Caricata a mano')
+      expect(q('fr-risolvi')).toBeNull()
+      premi('fr-scartate-chiudi')
+      expect(servizio.scartate).toHaveBeenCalledWith(1, 25, 'APERTI')
+    })
+
+    it('errore: resta nel dialog; già risolto da altri: si rilegge l’elenco', async () => {
+      crea('ADMIN', { scartate: of({ elementi: [scartata], totale: 1, risolti: 0 }) })
+      servizio.risolvi.and.returnValue(throwError(() => ({ status: 500 })))
+      premi('fr-risolvi')
+      await scrivi('x')
+      conferma().click()
+      fixture.detectChanges()
+      expect(document.querySelector('[data-testid="fr-risolto-errore"]')).not.toBeNull()
+      servizio.scartate.calls.reset()
+      servizio.risolvi.and.returnValue(throwError(() => ({ status: 409 })))
+      conferma().click()
+      fixture.detectChanges()
+      expect(servizio.scartate).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('uscita dalla pagina', () => {
+    /** Come fa il router: apre un altro indirizzo e dice se la pagina e' cambiata. */
+    async function esci(rispondi?: 'Resta' | 'Esci'): Promise<boolean> {
+      const uscita = Promise.resolve(comp.puoUscire())
+      fixture.detectChanges()
+      if (rispondi) {
+        const bottoni = Array.from(document.querySelectorAll('.p-confirm-dialog button'))
+        const b = bottoni.find(x => x.textContent!.trim() === rispondi) as HTMLButtonElement
+        expect(b).withContext(`bottone «${rispondi}»`).toBeDefined()
+        b.click()
+      }
+      return uscita
+    }
+    const inCorso = (): Subject<{ esiti: []; ignorati: number }> => {
+      const risposta = new Subject<{ esiti: []; ignorati: number }>()
+      servizio.carica.and.returnValue(risposta)
+      fixture.debugElement
+        .query(By.directive(CaricamentoFattureDialogComponent))
+        .componentInstance.scegli([new File(['x'], 'a.xml')])
+      return risposta
+    }
+
+    it('senza caricamenti in corso si esce subito, senza domande', async () => {
+      crea()
+      expect(await esci()).toBeTrue()
+      expect(document.querySelector('.p-confirm-dialog')).toBeNull()
+    })
+
+    it('chi non può caricare esce subito', async () => {
+      crea('VIEWER')
+      expect(await esci()).toBeTrue()
+    })
+
+    it('durante un caricamento chiede conferma: «Resta» ferma l’uscita', async () => {
+      crea()
+      inCorso()
+      expect(await esci('Resta')).toBeFalse()
+    })
+
+    it('durante un caricamento chiede conferma: «Esci» la permette', async () => {
+      crea()
+      inCorso()
+      expect(await esci('Esci')).toBeTrue()
+    })
+
+    it('la rotta usa il controllo di uscita', () => {
+      const rotte = (r: Route[]): Route[] => r.flatMap(x => [x, ...rotte(x.children ?? [])])
+      const rotta = rotte(routes).find(r => r.path === 'sdi/fatture-ricevute')
+      expect(rotta?.canDeactivate).toEqual([confermaUscitaGuard])
+    })
   })
 
   it('il testo sulla conservazione è sempre visibile', () => {
@@ -116,7 +287,7 @@ describe('FattureRicevuteListaComponent', () => {
   })
 
   it('stato vuoto per chi carica: dice di usare «Carica fatture»', () => {
-    crea('OPERATOR', { lista: of({ elementi: [], totale: 0 }) })
+    crea('OPERATOR', { lista: of({ elementi: [], totale: 0, totaleProva: 0 }) })
     expect(testo()).toContain(
       'Nessuna fattura ricevuta. Scarica i file dal cassetto fiscale e caricali con Carica fatture.'
     )
@@ -124,7 +295,7 @@ describe('FattureRicevuteListaComponent', () => {
   })
 
   it('stato vuoto per il VIEWER: senza istruzioni che non può seguire', () => {
-    crea('VIEWER', { lista: of({ elementi: [], totale: 0 }) })
+    crea('VIEWER', { lista: of({ elementi: [], totale: 0, totaleProva: 0 }) })
     expect(testo()).toContain('Nessuna fattura ricevuta.')
     expect(testo()).not.toContain('cassetto fiscale e caricali')
   })
@@ -163,8 +334,8 @@ describe('FattureRicevuteListaComponent', () => {
     crea('VIEWER', { lista: vecchia })
     servizio.lista.and.returnValue(nuova)
     comp.cambia('tipo', 'TD16')
-    nuova.next({ elementi: [rigaRicevuta({ numero: 'NUOVA' })], totale: 1 })
-    vecchia.next({ elementi: [rigaRicevuta({ numero: 'VECCHIA' })], totale: 1 })
+    nuova.next({ elementi: [rigaRicevuta({ numero: 'NUOVA' })], totale: 1, totaleProva: 0 })
+    vecchia.next({ elementi: [rigaRicevuta({ numero: 'VECCHIA' })], totale: 1, totaleProva: 0 })
     fixture.detectChanges()
     expect(q('fr-riga-NUOVA')).not.toBeNull()
     expect(q('fr-riga-VECCHIA')).toBeNull()

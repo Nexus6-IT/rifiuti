@@ -13,7 +13,7 @@ import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
 
-type Risposta = { esiti: EsitoArchiviazioneFile[]; ignorati: number }
+type Risposta = { esiti: EsitoArchiviazioneFile[]; ignorati: number; nomiIgnorati?: string[] }
 
 const MB = 1024 * 1024
 const q = (id: string): HTMLElement | null => document.body.querySelector(`[data-testid="${id}"]`)
@@ -108,6 +108,50 @@ describe('CaricamentoFattureDialogComponent', () => {
     )
   })
 
+  describe('già in archivio come prova', () => {
+    const daConfermare = esitoFile({
+      nomeFile: 'due.xml',
+      esito: 'DA_CONFERMARE',
+      fatture: [{ ...esitoFile().fatture[0], esito: 'DI_PROVA' }],
+    })
+    const premi = (): void => {
+      const e = q('fr-conferma-prova-0')!
+      ;(e.querySelector('button') ?? e).click()
+      fixture.detectChanges()
+    }
+
+    it('dice quale fattura e che non è stata caricata; senza conferma non invia altro', () => {
+      servizio.carica.and.returnValue(of({ esiti: [daConfermare], ignorati: 0 }))
+      scegli(xml('due.xml'))
+      const testo = q('fr-esito-0')!.textContent!
+      expect(testo).toContain('Non caricata')
+      expect(testo).toContain('come prova')
+      expect(testo).toContain('12 del 01/12/2026')
+      expect(testo).not.toContain('Archiviata')
+      expect(servizio.carica).toHaveBeenCalledTimes(1)
+    })
+
+    it('confermando rimanda lo stesso file; gli esiti già buoni dello zip restano', () => {
+      const uno = esitoFile({ nomeFile: 'uno.xml' })
+      servizio.carica.and.returnValues(
+        of({ esiti: [uno, daConfermare], ignorati: 0 }),
+        of({
+          esiti: [{ ...uno, esito: 'GIA_PRESENTE' as const }, esitoFile({ nomeFile: 'due.xml' })],
+          ignorati: 0,
+        })
+      )
+      const zip = xml('tutti.zip')
+      scegli(zip)
+      premi()
+      expect(servizio.carica.calls.mostRecent().args).toEqual([zip, true])
+      const testo = q('fr-esito-0')!.textContent!
+      expect(testo.match(/Archiviata/g)).toHaveSize(2)
+      expect(testo).not.toContain('Già presente')
+      expect(q('fr-conferma-prova-0')).toBeNull()
+      expect(caricate).toBe(2)
+    })
+  })
+
   it('zip: un esito per voce, col nome della voce', () => {
     servizio.carica.and.returnValue(
       of({
@@ -143,6 +187,26 @@ describe('CaricamentoFattureDialogComponent', () => {
       expect(riga.classList).not.toContain('field-error')
     })
   }
+
+  it('zip con file ignorati: i nomi, senza i metadati', () => {
+    servizio.carica.and.returnValue(
+      of({ esiti: [esitoFile()], ignorati: 3, nomiIgnorati: ['uno.pdf', 'due.txt'] })
+    )
+    scegli(xml('tutti.zip'))
+    expect(q('fr-ignorati-0')!.textContent!.trim()).toBe(
+      '3 file ignorati: uno.pdf, due.txt e 1 di metadati'
+    )
+  })
+
+  it('molti file ignorati: i primi 20 nomi, poi quanti altri', () => {
+    const nomi = Array.from({ length: 25 }, (_, i) => `f${i}.pdf`)
+    servizio.carica.and.returnValue(of({ esiti: [], ignorati: 25, nomiIgnorati: nomi }))
+    scegli(xml('tutti.zip'))
+    const testo = q('fr-esito-0')!.textContent!
+    expect(testo).toContain('solo file ignorati')
+    expect(testo).toContain('f19.pdf e altri 5')
+    expect(testo).not.toContain('f20.pdf')
+  })
 
   it('zip di soli file ignorati: lo dice', () => {
     servizio.carica.and.returnValue(of({ esiti: [], ignorati: 2 }))

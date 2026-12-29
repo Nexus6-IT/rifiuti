@@ -6,7 +6,7 @@
  * dell'azienda (RLS e privilegi); i trigger si provano anche col proprietario, che i privilegi
  * non fermano.
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { clientComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
 import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
@@ -80,6 +80,7 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
     origine?: 'PROVIDER' | 'CARICAMENTO'
     daProvider?: boolean
     daCaricamento?: boolean
+    ambiente?: string | null
   }
 
   async function inserisciFattura(
@@ -92,10 +93,11 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
     const [r] = await tx.$queryRawUnsafe<{ id: string }[]>(
       `INSERT INTO fatture_ricevute
          (tenant_id, file_id, indice_body, cedente_id, cedente_denominazione, tipo_documento,
-          numero, data, totale, divisa, cessionario_id, dati, origine, da_provider, da_caricamento)
+          numero, data, totale, divisa, cessionario_id, dati, origine, da_provider, da_caricamento,
+          ambiente)
        VALUES ($1::uuid, $2::uuid, $3::smallint, 'IT01234567890', 'Trasporti SRL', $4, $5,
           '2026-03-15'::date, 122.00, 'EUR', 'IT09876543210', '{}'::jsonb,
-          $6::origine_fattura_ricevuta, $7::boolean, $8::boolean)
+          $6::origine_fattura_ricevuta, $7::boolean, $8::boolean, $9)
        RETURNING id::text AS id`,
       t,
       fileId,
@@ -104,7 +106,8 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
       over.numero ?? '1',
       origine,
       over.daProvider ?? origine === 'PROVIDER',
-      over.daCaricamento ?? origine === 'CARICAMENTO'
+      over.daCaricamento ?? origine === 'CARICAMENTO',
+      over.ambiente ?? null
     )
     return r.id
   }
@@ -122,6 +125,37 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
     await cancellaAziendeDiProva(owner, tenantCreati)
     await owner.$disconnect()
     await app.$disconnect()
+  })
+
+  it('eventi SDI: la ricerca per id della fattura del provider usa il suo indice', async () => {
+    const piano = await owner.$transaction(async tx => {
+      await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off')
+      return tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+        `EXPLAIN SELECT 1 FROM eventi_sdi_ricevuti
+          WHERE tenant_id = gen_random_uuid() AND provider = 'fake'
+            AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA'
+            AND left(corpo->>'idFatturaProvider', 200) = ANY(ARRAY(
+              SELECT left(x, 200) FROM unnest(ARRAY['a','b']) x))`
+      )
+    })
+    expect(piano.map(r => r['QUERY PLAN']).join('\n')).toContain(
+      'eventi_sdi_ricevuti_id_fattura_idx'
+    )
+  })
+
+  it('eventi SDI: un id di fattura lunghissimo si salva lo stesso', async () => {
+    const t = await azienda()
+    // Casuale: un testo ripetuto si comprime e starebbe comunque nel limite di una voce di indice.
+    const id = randomBytes(20_000).toString('hex')
+    await owner.eventoSdiRicevuto.create({
+      data: {
+        tenantId: t,
+        provider: 'fake',
+        idEventoProvider: 'lungo',
+        corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: id },
+      },
+    })
+    expect(await owner.eventoSdiRicevuto.count({ where: { tenantId: t } })).toBe(1)
   })
 
   it('le due tabelle hanno RLS e FORCE', async () => {
@@ -211,6 +245,28 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
     await expect(nuovaFattura(b)).resolves.toBeDefined()
   })
 
+  it('una fattura di prova e una vera con la stessa chiave convivono, una per tipo', async () => {
+    const t = await azienda()
+    const prova = { origine: 'PROVIDER' as const, ambiente: 'SANDBOX' }
+    const { fileId } = await nuovaFattura(t, prova)
+    // Anche dallo stesso file: il contenuto e' lo stesso byte per byte.
+    await comeApp(t, tx =>
+      inserisciFattura(tx, t, fileId, { origine: 'PROVIDER', ambiente: 'PRODUZIONE' })
+    )
+    await expect(nuovaFattura(t, prova)).rejects.toThrow(/23505|unique/i)
+    await expect(nuovaFattura(t)).rejects.toThrow(/23505|unique/i)
+  })
+
+  it('ambiente: solo quelli noti, e solo per una fattura arrivata dal provider', async () => {
+    const t = await azienda()
+    await expect(nuovaFattura(t, { origine: 'PROVIDER', ambiente: 'ALTRO' })).rejects.toThrow(
+      'fatture_ricevute_ambiente_ammesso'
+    )
+    await expect(nuovaFattura(t, { ambiente: 'SANDBOX' })).rejects.toThrow(
+      'fatture_ricevute_ambiente_solo_provider'
+    )
+  })
+
   it('un body di un file si archivia una volta sola', async () => {
     const t = await azienda()
     const { fileId } = await nuovaFattura(t)
@@ -224,7 +280,7 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
 
   it('i canali passano solo da false a true', async () => {
     const t = await azienda()
-    const { id } = await nuovaFattura(t, { origine: 'PROVIDER' })
+    const { id } = await nuovaFattura(t, { origine: 'PROVIDER', ambiente: 'SANDBOX' })
     await expect(
       esegui(
         t,
@@ -239,6 +295,8 @@ describe('Fatture ricevute: schema (Postgres reale, ruolo wasteflow_app)', () =>
       `dati = '{"a":1}'::jsonb`,
       `origine = 'CARICAMENTO'`,
       'caricata_da = gen_random_uuid()',
+      `ambiente = 'PRODUZIONE'`,
+      'ambiente = NULL',
     ]) {
       await expect(
         esegui(t, `UPDATE fatture_ricevute SET ${assegnazione} WHERE id = $1::uuid`, id)
