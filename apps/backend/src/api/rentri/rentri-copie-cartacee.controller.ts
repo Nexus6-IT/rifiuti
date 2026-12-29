@@ -518,6 +518,7 @@ export class RentriCopieCartaceeController {
    * prima di `:id/documento`.
    */
   @Get('da-riconoscere/documento')
+  @BloccatoInContinuita()
   @ApiOperation({ summary: 'Scarica una copia presso l’ente ancora da riconoscere' })
   @ApiResponse({ status: 200, description: 'PDF, JPG o PNG' })
   async documentoDaRiconoscere(
