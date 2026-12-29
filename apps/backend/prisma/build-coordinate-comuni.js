@@ -13,8 +13,8 @@
  *
  * `comuni.csv` porta anche codici ISTAT superati. Solo per i comuni rimasti senza coordinate si
  * cercano i codici storici (tutti i valori di P635 non deprecati): l'item è accettato se il suo
- * nome italiano coincide con quello di `comuni.csv`; con più item di coordinate diverse il
- * comune resta fra i mancanti.
+ * nome italiano e una delle sue province, attuale o passata (P131, sigla P395), coincidono con quelli
+ * di `comuni.csv`; con più item di coordinate diverse il comune resta fra i mancanti.
  *
  * Uso: node prisma/build-coordinate-comuni.js
  */
@@ -28,12 +28,13 @@ const QUERY = 'SELECT ?item ?istat ?coord WHERE { ?item wdt:P635 ?istat ; wdt:P6
 /** Limiti dell'Italia usati per le coordinate. */
 const LIMITI = { lat: [35.4, 47.1], lon: [6.6, 18.6] }
 
-const queryStorici = codici => `SELECT ?item ?istat ?coord ?nome WHERE {
+const queryStorici = codici => `SELECT ?item ?istat ?coord ?nome ?sigla WHERE {
   VALUES ?istat { ${codici.map(c => `"${c}"`).join(' ')} }
   ?item p:P635 ?dichiarazione ; wdt:P625 ?coord ; rdfs:label ?nome .
   ?dichiarazione ps:P635 ?istat ; wikibase:rank ?rango .
   FILTER(?rango != wikibase:DeprecatedRank)
   FILTER(LANG(?nome) = "it" || LANG(?nome) = "mul")
+  ?item p:P131 ?appartenenza . ?appartenenza ps:P131 ?provincia . ?provincia wdt:P395 ?sigla .
 }`
 
 /** Senza maiuscole, accenti, apostrofi, trattini e spazi doppi. */
@@ -73,7 +74,16 @@ function leggi(righe) {
         lat >= LIMITI.lat[0] && lat <= LIMITI.lat[1] && lon >= LIMITI.lon[0] && lon <= LIMITI.lon[1]
       const codice = r.istat.value.trim()
       if (!dentro || !/^\d{6}$/.test(codice)) return []
-      return [{ item: numeroItem(r.item.value), codice, lat, lon, nome: r.nome?.value }]
+      return [
+        {
+          item: numeroItem(r.item.value),
+          codice,
+          lat,
+          lon,
+          nome: r.nome?.value,
+          sigla: r.sigla?.value,
+        },
+      ]
     })
     .sort((a, b) => a.item - b.item || a.lat - b.lat || a.lon - b.lon)
 }
@@ -85,12 +95,15 @@ function perCodice(righe) {
   return scelte
 }
 
-/** Codice storico: solo item con lo stesso nome, e uno solo oppure tutti nello stesso punto. */
+/** Codice storico: solo item con lo stesso nome e la stessa provincia, e uno solo oppure tutti nello stesso punto. */
 function perCodiceStorico(righe, comuni) {
-  const nomi = new Map(comuni.map(([codice, nome]) => [codice, normalizzaNome(nome)]))
+  const attesi = new Map(
+    comuni.map(([codice, nome, sigla]) => [codice, { nome: normalizzaNome(nome), sigla }])
+  )
   const candidati = new Map()
   for (const r of leggi(righe)) {
-    if (normalizzaNome(r.nome) !== nomi.get(r.codice)) continue
+    const atteso = attesi.get(r.codice)
+    if (!atteso || normalizzaNome(r.nome) !== atteso.nome || r.sigla !== atteso.sigla) continue
     const perItem = candidati.get(r.codice) ?? new Map()
     if (!perItem.has(r.item)) perItem.set(r.item, r)
     candidati.set(r.codice, perItem)
@@ -148,7 +161,11 @@ async function main() {
   )
 }
 
-main().catch(errore => {
-  console.error(errore.message)
-  process.exit(1)
-})
+if (require.main === module) {
+  main().catch(errore => {
+    console.error(errore.message)
+    process.exit(1)
+  })
+}
+
+module.exports = { perCodiceStorico }

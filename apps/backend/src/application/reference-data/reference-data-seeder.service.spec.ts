@@ -146,6 +146,25 @@ describe('ReferenceDataSeederService', () => {
       })
     })
 
+    it('tabella con meno righe del CSV (seed interrotto): si completa', async () => {
+      prisma.coordinateComune.count.mockResolvedValue(1)
+
+      await make().seedIfEmpty()
+
+      expect(prisma.coordinateComune.upsert).toHaveBeenCalledTimes(2)
+    })
+
+    it('le righe scartate o ripetute non fanno ripetere il seed a ogni avvio', async () => {
+      http.get.mockReturnValue(
+        of({ data: `${CSV}058091;41.893056;12.482778\n001001;nord;7.000000\n` })
+      )
+      prisma.coordinateComune.count.mockResolvedValue(2)
+
+      await make().seedIfEmpty()
+
+      expect(prisma.coordinateComune.upsert).not.toHaveBeenCalled()
+    })
+
     it('tabella piena: nessuna scrittura', async () => {
       prisma.coordinateComune.count.mockResolvedValue(7901)
 

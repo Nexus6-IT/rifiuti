@@ -25,7 +25,7 @@ const eGradoValido = (testo: string | undefined, massimo: number) =>
 /**
  * Popolamento automatico dei dati di riferimento (ATECO, ISTAT) da CSV
  * ufficiali. Idempotente (upsert). Si attiva:
- *  - all'avvio se le tabelle sono vuote (seedOnBootIfEmpty);
+ *  - all'avvio se le tabelle sono vuote (seedOnBootIfEmpty); quella delle coordinate anche se è a metà;
  *  - via cron mensile (refresh);
  *  - su richiesta admin (reseed).
  *
@@ -101,10 +101,21 @@ export class ReferenceDataSeederService implements OnModuleInit {
     if (counts.nazioni === 0) await this.safe('nazioni', () => this.seedNazioni())
     if (counts.province === 0) await this.safe('province', () => this.seedProvince())
     if (counts.comuni === 0) await this.safe('comuni', () => this.seedComuni())
-    if (counts.coordinateComuni === 0) {
-      await this.safe('coordinateComuni', () => this.seedCoordinateComuni())
-    }
+    await this.completaCoordinateComuni(counts.coordinateComuni)
     if (counts.cer === 0) await this.safe('cer', () => this.seedCer())
+  }
+
+  /** Coordinate dei comuni: anche un seed interrotto a metà si completa, al primo avvio utile. */
+  private async completaCoordinateComuni(attuali: number): Promise<void> {
+    try {
+      const righe = await this.righeCoordinateComuni()
+      if (attuali >= new Set(righe.map(r => r[0])).size) return
+      await this.safe('coordinateComuni', () => this.upsertCoordinateComuni(righe))
+    } catch (e) {
+      const errore = e instanceof Error ? e : new Error(String(e))
+      this.logger.error(`Seed reference data 'coordinateComuni' fallito: ${errore.message}`)
+      segnalaErroreJob('seedDatiDiRiferimento', errore, { dataset: 'coordinateComuni' })
+    }
   }
 
   /** Reseed di tutti i dataset (o di uno solo). */
@@ -232,6 +243,10 @@ export class ReferenceDataSeederService implements OnModuleInit {
 
   /** Centro di ogni comune; le righe con coordinate non valide si scartano. */
   async seedCoordinateComuni(): Promise<number> {
+    return this.upsertCoordinateComuni(await this.righeCoordinateComuni())
+  }
+
+  private async righeCoordinateComuni(): Promise<string[][]> {
     const rows = await this.fetchRows(this.config.coordinateComuni)
     const valide = rows.filter(r => r[0] && eGradoValido(r[1], 90) && eGradoValido(r[2], 180))
     if (valide.length < rows.length) {
@@ -239,7 +254,11 @@ export class ReferenceDataSeederService implements OnModuleInit {
         `Coordinate dei comuni: ${rows.length - valide.length} righe scartate perché non valide`
       )
     }
-    return this.upsertChunked(valide, r => {
+    return valide
+  }
+
+  private upsertCoordinateComuni(righe: string[][]): Promise<number> {
+    return this.upsertChunked(righe, r => {
       const valori = { latitudine: r[1], longitudine: r[2], fonte: 'wikidata-cc0' }
       return this.prisma.coordinateComune.upsert({
         where: { codiceIstat: r[0] },
