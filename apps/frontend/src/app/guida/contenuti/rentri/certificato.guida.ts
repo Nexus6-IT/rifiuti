@@ -11,7 +11,8 @@ export const GUIDA_RENTRI_CERTIFICATO: GuidaPagina = {
   cosaVedi: [
     {
       nome: 'Stato',
-      testo: 'Dice se il certificato è **Configurato** e mostra **Client ID** e **Ambiente**.',
+      testo:
+        'Dice se il certificato è **Configurato** e mostra **Client ID**, **Ambiente** e il numero dell’operatore.',
     },
     {
       nome: 'Carica certificato',
@@ -46,6 +47,15 @@ export const GUIDA_RENTRI_CERTIFICATO: GuidaPagina = {
       ],
     },
     {
+      titolo: 'Per leggere le unità locali da RENTRI',
+      passi: [
+        'Scrivi il numero in **Numero di iscrizione dell’operatore**.',
+        'Carica il certificato come sopra, anche se è lo stesso di prima.',
+        'Premi **Salva certificato**.',
+      ],
+      risultato: 'La pagina delle unità locali può leggere i dati dall’ente.',
+    },
+    {
       titolo: 'Per togliere il certificato',
       passi: ['Premi **Rimuovi certificato**.', 'Conferma la rimozione nella finestra.'],
       risultato:
@@ -65,6 +75,7 @@ export const GUIDA_RENTRI_CERTIFICATO: GuidaPagina = {
     'Un certificato scaduto, o che non corrisponde alla chiave, viene rifiutato.',
     'La chiave privata non viene più mostrata dopo il salvataggio.',
     'Sostituendo il certificato restano i numeri di iscrizione di operatore e unità locale, e la credenziale di firma.',
+    'Se cambi **Ambiente** su un certificato già salvato, WasteFlow chiede conferma: i numeri di iscrizione e la credenziale di firma dell’altro ambiente si cancellano.',
     'Rimuovendo il certificato perdi anche quei due numeri di iscrizione e la credenziale di firma.',
     'Con la modalità Automatica o Ibrida, i formulari fermi per certificato mancante vengono rimessi in invio.',
   ],

@@ -395,9 +395,23 @@ export class UserAdminService {
     )
 
     // Il token gia' emesso porta il ruolo vecchio (il contesto dell'azienda si fida di quel dato): non deve
-    // sopravvivere al cambio. Se Redis fallisce si rilancia: ripetere il cambio e' idempotente.
-    await this.redis.revokeAllRefreshTokens(user.id)
-    await this.redis.impostaEpocaSessione(user.id)
+    // sopravvivere al cambio. Il ruolo e' gia' nel DB: se Redis fallisce il cambio resta riuscito e lo si logga con i
+    // soli id. La revoca non si perde: JwtStrategy rifiuta comunque un token con un ruolo diverso da quello del DB, e
+    // il refresh riparte dal ruolo del DB. Le due operazioni si provano entrambe.
+    const esiti = await Promise.allSettled([
+      this.redis.revokeAllRefreshTokens(user.id),
+      this.redis.impostaEpocaSessione(user.id),
+    ])
+    const fallito = esiti.find((e): e is PromiseRejectedResult => e.status === 'rejected')
+    if (fallito) {
+      this.logger.error(
+        'Ruolo cambiato ma revoca delle sessioni fallita: i token col ruolo vecchio sono rifiutati dal controllo sul DB',
+        Object.assign(new Error('revoca sessioni fallita'), {
+          name: fallito.reason instanceof Error ? fallito.reason.name : 'Errore',
+        }),
+        { userId: user.id, tenantId: user.tenantId }
+      )
+    }
     return aggiornato
   }
 

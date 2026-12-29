@@ -82,11 +82,15 @@ export class SetRentriCredentialDto {
   @IsIn(['RS256', 'ES256'])
   algorithm?: 'RS256' | 'ES256'
 
-  @ApiPropertyOptional({ example: 'demo', description: 'Ambiente RENTRI (es. demo/produzione)' })
+  @ApiPropertyOptional({
+    enum: ['demo', 'live'],
+    example: 'demo',
+    description:
+      "Ambiente RENTRI del certificato: demo o live (produzione). Se manca resta l'ambiente salvato.",
+  })
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  environment?: string
+  @IsIn(['demo', 'live'])
+  environment?: 'demo' | 'live'
 
   @ApiPropertyOptional({
     deprecated: true,

@@ -55,6 +55,7 @@ describe('JwtTokensService', () => {
           tenantId: 'tenant-123',
           role: 'ADMIN',
           type: 'access',
+          iat: expect.any(Number),
         },
         { expiresIn: '15m' }
       )
@@ -83,6 +84,7 @@ describe('JwtTokensService', () => {
         {
           sub: 'user-123',
           type: 'refresh',
+          iat: expect.any(Number),
         },
         { expiresIn: '7d' }
       )
@@ -94,7 +96,7 @@ describe('JwtTokensService', () => {
       service.generateRefreshToken('user-123', 'tenant-1', '30d')
 
       expect(jwtService.sign).toHaveBeenCalledWith(
-        { sub: 'user-123', tenantId: 'tenant-1', type: 'refresh' },
+        { sub: 'user-123', tenantId: 'tenant-1', type: 'refresh', iat: expect.any(Number) },
         { expiresIn: '30d' }
       )
     })
@@ -105,7 +107,13 @@ describe('JwtTokensService', () => {
       service.generateRefreshToken('user-123', 'tenant-1', '30d', 'campo')
 
       expect(jwtService.sign).toHaveBeenCalledWith(
-        { sub: 'user-123', tenantId: 'tenant-1', type: 'refresh', canale: 'campo' },
+        {
+          sub: 'user-123',
+          tenantId: 'tenant-1',
+          type: 'refresh',
+          canale: 'campo',
+          iat: expect.any(Number),
+        },
         { expiresIn: '30d' }
       )
     })
@@ -152,7 +160,7 @@ describe('JwtTokensService', () => {
 
       expect(jwtService.sign).toHaveBeenNthCalledWith(
         2,
-        { sub: 'user-123', tenantId: 'tenant-cliente', type: 'refresh' },
+        { sub: 'user-123', tenantId: 'tenant-cliente', type: 'refresh', iat: expect.any(Number) },
         { expiresIn: '7d' }
       )
     })
