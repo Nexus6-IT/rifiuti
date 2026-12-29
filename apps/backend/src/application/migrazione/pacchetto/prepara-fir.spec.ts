@@ -78,6 +78,9 @@ describe('I5 T1: FORMULARI -> record fir e fir-digitali (trasformazione pura, fi
     })
     expect(perChiave(13)).toMatchObject({ cerCode: '13 02 05*', pericoloso: true })
     expect(perChiave(15).operazione).toBe('RECOVERY')
+    // Il codice R/D si conserva: senza, i riepiloghi non lo potrebbero classificare.
+    expect(perChiave(15).codiceOperazione).toBe('R')
+    expect(perChiave(1).codiceOperazione).toBeNull()
   })
 
   it('parti: ditta con sede e ruolo, sito proprio dalla mappa, ditta agganciata, trasportatore assente', () => {

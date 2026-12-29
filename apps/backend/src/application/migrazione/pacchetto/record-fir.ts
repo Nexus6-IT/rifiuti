@@ -47,6 +47,8 @@ export interface RecordFir {
   /** Targa dell'automezzo (AUTOMEZZI), `''` se non risolta. */
   readonly targa: string
   readonly operazione: OperazionePacchetto
+  /** Codice R/D (`MODA`), `null` se assente o non riconosciuto. Manca nei pacchetti gia' prodotti. */
+  readonly codiceOperazione?: string | null
   readonly produttore: ParteFir
   readonly trasportatore: ParteFir | null
   readonly destinatario: ParteFir
@@ -163,8 +165,19 @@ function parte(v: unknown, campo: string, mappa: MappaImport): ParteFir {
   }
 }
 
+export const CODICE_OPERAZIONE = /^[RD]\d{0,2}$/
+
+function codiceValido(v: unknown): string | null {
+  if (v === null) return null
+  if (typeof v !== 'string' || !CODICE_OPERAZIONE.test(v)) return riga('fir', 'OPERAZIONE')
+  return v
+}
+
 export function validaRecordFir(valore: unknown, mappa: MappaImport): RecordFir {
-  const o = oggetto(valore, 'fir', [
+  // `codiceOperazione` e' facoltativo: si toglie prima del controllo dello schema chiuso.
+  const oggettoLetto = valore !== null && typeof valore === 'object' && !Array.isArray(valore)
+  const { codiceOperazione, ...resto } = (oggettoLetto ? valore : {}) as Record<string, unknown>
+  const o = oggetto(oggettoLetto ? resto : valore, 'fir', [
     'legacyKey',
     'firNumber',
     'stato',
@@ -208,6 +221,7 @@ export function validaRecordFir(valore: unknown, mappa: MappaImport): RecordFir 
     quantitaKg: q as number,
     targa: o.targa as string,
     operazione: o.operazione,
+    ...(codiceOperazione === undefined ? {} : { codiceOperazione: codiceValido(codiceOperazione) }),
     produttore: parte(o.produttore, 'PRODUTTORE', mappa),
     trasportatore: o.trasportatore === null ? null : parte(o.trasportatore, 'TRASPORTATORE', mappa),
     destinatario: parte(o.destinatario, 'DESTINATARIO', mappa),
