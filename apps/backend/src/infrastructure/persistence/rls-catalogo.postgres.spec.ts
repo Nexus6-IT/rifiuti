@@ -122,7 +122,9 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // provata per nome in `application/rentri/continuita/copie-differite/copie-differite.postgres.spec.ts`.
     // 124-125 dalle fatture passive (4.5p): file_fatture_ricevute e fatture_ricevute, provate per nome in
     // application/sdi/ricevute/fatture-ricevute.schema.postgres.spec.ts.
-    expect(righe.length).toBe(125)
+    // 126-128 dalla pianificazione dei giri: `zone_giro`, `zone_giro_comuni`, `zone_giro_automezzi`, provate per nome in
+    // `application/giri/giri.schema.postgres.spec.ts`.
+    expect(righe.length).toBe(128)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

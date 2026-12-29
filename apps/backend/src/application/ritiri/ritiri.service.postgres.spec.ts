@@ -383,6 +383,132 @@ describe('Servizio ritiri — Postgres reale, ruolo wasteflow_app', () => {
     })
   })
 
+  describe('origine della pianificazione', () => {
+    const inDb = (id: string) =>
+      owner.ritiro
+        .findUniqueOrThrow({ where: { id }, select: { pianificazioneOrigine: true } })
+        .then(r => r.pianificazioneOrigine)
+
+    async function autista(a: Azienda): Promise<string> {
+      return (
+        await owner.autista.create({
+          data: {
+            tenantId: a.t,
+            nome: 'Prova',
+            cognome: 'Autista',
+            creatoDa: a.utente,
+          },
+          select: { id: true },
+        })
+      ).id
+    }
+
+    const crea = async (a: Azienda, extra: Partial<NuovoRitiro> = {}) =>
+      (await nelTenant(a.t, () => servizio.crea(a.t, a.utente, nuovo(a, extra)))).ritiri[0]
+
+    const comeProposta = (id: string) =>
+      owner.ritiro.update({ where: { id }, data: { pianificazioneOrigine: 'PROPOSTA' } })
+
+    it('crea senza mezzo, autista e ordine: nessuna origine', async () => {
+      const a = await azienda()
+      const v = await crea(a)
+      expect(v.pianificazioneOrigine).toBeNull()
+      expect(await inDb(v.id)).toBeNull()
+    })
+
+    it('crea con ordine di giro, mezzo o autista: MANUALE, e la vista lo espone', async () => {
+      const a = await azienda()
+      for (const extra of [
+        { ordineGiro: 1 },
+        { automezzoId: a.automezzo },
+        { autistaId: await autista(a) },
+      ]) {
+        const v = await crea(a, extra)
+        expect(v.pianificazioneOrigine).toBe('MANUALE')
+        const d = await nelTenant(a.t, () => servizio.dettaglio(a.t, v.id))
+        expect(d.pianificazioneOrigine).toBe('MANUALE')
+      }
+    })
+
+    it('un ritiro proposto modificato solo nelle note interne resta PROPOSTA', async () => {
+      const a = await azienda()
+      const extra = { automezzoId: a.automezzo, autistaId: await autista(a), ordineGiro: 3 }
+      const v = await crea(a, extra)
+      await comeProposta(v.id)
+      const dopo = await nelTenant(a.t, () =>
+        servizio.modifica(a.t, v.id, {
+          ...nuovo(a, extra),
+          noteInterne: 'Citofonare',
+          versione: v.versione,
+        })
+      )
+      expect(dopo.pianificazioneOrigine).toBe('PROPOSTA')
+    })
+
+    it('risalvato con gli id in maiuscolo resta PROPOSTA', async () => {
+      const a = await azienda()
+      const autistaId = await autista(a)
+      const v = await crea(a, { automezzoId: a.automezzo, autistaId, ordineGiro: 3 })
+      await comeProposta(v.id)
+      const dopo = await nelTenant(a.t, () =>
+        servizio.modifica(a.t, v.id, {
+          ...nuovo(a, {
+            automezzoId: a.automezzo.toUpperCase(),
+            autistaId: autistaId.toUpperCase(),
+            ordineGiro: 3,
+          }),
+          versione: v.versione,
+        })
+      )
+      expect(dopo.pianificazioneOrigine).toBe('PROPOSTA')
+    })
+
+    it.each(['automezzoId', 'autistaId', 'ordineGiro'] as const)(
+      'cambiare %s di un ritiro proposto lo rende MANUALE',
+      async campo => {
+        const a = await azienda()
+        const extra = { automezzoId: a.automezzo, autistaId: await autista(a), ordineGiro: 3 }
+        const v = await crea(a, extra)
+        await comeProposta(v.id)
+        const nuovoValore =
+          campo === 'ordineGiro' ? 4 : campo === 'autistaId' ? await autista(a) : null
+        const dopo = await nelTenant(a.t, () =>
+          servizio.modifica(a.t, v.id, {
+            ...nuovo(a, { ...extra, [campo]: nuovoValore }),
+            versione: v.versione,
+          })
+        )
+        expect(dopo.pianificazioneOrigine).toBe('MANUALE')
+      }
+    )
+
+    it('riprogramma di un non eseguito con mezzo: MANUALE', async () => {
+      const a = await azienda()
+      const v = await crea(a, { automezzoId: a.automezzo })
+      await comeProposta(v.id)
+      const ne = await nelTenant(a.t, () =>
+        servizio.nonEseguito(a.t, v.id, 'Cancello chiuso', v.versione)
+      )
+      expect(ne.pianificazioneOrigine).toBe('PROPOSTA')
+      const r = await nelTenant(a.t, () =>
+        servizio.riprogramma(a.t, v.id, '2026-12-09', ne.versione)
+      )
+      expect(r.pianificazioneOrigine).toBe('MANUALE')
+    })
+
+    it('riprogramma senza mezzo, autista e ordine: l’origine resta vuota', async () => {
+      const a = await azienda()
+      const v = await crea(a)
+      const ne = await nelTenant(a.t, () =>
+        servizio.nonEseguito(a.t, v.id, 'Cancello chiuso', v.versione)
+      )
+      const r = await nelTenant(a.t, () =>
+        servizio.riprogramma(a.t, v.id, '2026-12-09', ne.versione)
+      )
+      expect(r.pianificazioneOrigine).toBeNull()
+    })
+  })
+
   describe('lista', () => {
     it('filtra e ordina; lo stato visibile segue il FIR attivo, con una sola query', async () => {
       const a = await azienda()

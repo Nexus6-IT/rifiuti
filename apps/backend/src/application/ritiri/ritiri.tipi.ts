@@ -3,7 +3,12 @@
  * (P7 §9); quello di scrittura rispecchia `ritiri.model.ts` del frontend: numeri decimali come
  * stringa, date come 'AAAA-MM-GG'.
  */
-import type { ProvenienzaRifiuto, TipoTratta, WasteOperationType } from '@prisma/client'
+import type {
+  OriginePianificazione,
+  ProvenienzaRifiuto,
+  TipoTratta,
+  WasteOperationType,
+} from '@prisma/client'
 import type { FasciaRitiro, StatoRitiro, StatoVisibileRitiro } from '../../domain/ritiri'
 
 export interface RitiroFirVista {
@@ -17,6 +22,8 @@ export interface RitiroVista {
   dataPrevista: string
   fascia: FasciaRitiro | null
   ordineGiro: number | null
+  /** Come sono stati assegnati mezzo, autista e ordine: proposta dei giri o a mano. */
+  pianificazioneOrigine: OriginePianificazione | null
   produttore: { id: string; nome: string; sedeId: string; indirizzo: string }
   trasportatore: { id: string; nome: string }
   destinatario: { id: string; nome: string; sedeId: string }

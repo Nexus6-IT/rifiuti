@@ -10,12 +10,22 @@ import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import { ReferenceDataConfig, REFERENCE_DATA_CONFIG, DatasetSource } from './reference-data.config'
 import { parseCsv } from './csv.util'
 
-export type ReferenceDataset = 'ateco' | 'nazioni' | 'province' | 'comuni' | 'cer'
+export type ReferenceDataset =
+  | 'ateco'
+  | 'nazioni'
+  | 'province'
+  | 'comuni'
+  | 'cer'
+  | 'coordinateComuni'
+
+/** Numero entro ±massimo: un campo vuoto o testuale non lo è. */
+const eGradoValido = (testo: string | undefined, massimo: number) =>
+  !!testo?.trim() && Math.abs(Number(testo)) <= massimo
 
 /**
  * Popolamento automatico dei dati di riferimento (ATECO, ISTAT) da CSV
  * ufficiali. Idempotente (upsert). Si attiva:
- *  - all'avvio se le tabelle sono vuote (seedOnBootIfEmpty);
+ *  - all'avvio se le tabelle sono vuote (seedOnBootIfEmpty); quella delle coordinate anche se è a metà;
  *  - via cron mensile (refresh);
  *  - su richiesta admin (reseed).
  *
@@ -27,6 +37,7 @@ export type ReferenceDataset = 'ateco' | 'nazioni' | 'province' | 'comuni' | 'ce
  *  - nazioni:  [code, name, iso3?]
  *  - province: [sigla, code, name, regione]
  *  - comuni:   [code, name, provinciaSigla, codiceCatastale?, cap?]
+ *  - coordinateComuni: [code, lat, lon]
  * I file ISTAT/ATECO grezzi possono richiedere una normalizzazione a monte in
  * questo ordine (o un adattatore ops). Separatore configurabile per dataset.
  */
@@ -90,7 +101,21 @@ export class ReferenceDataSeederService implements OnModuleInit {
     if (counts.nazioni === 0) await this.safe('nazioni', () => this.seedNazioni())
     if (counts.province === 0) await this.safe('province', () => this.seedProvince())
     if (counts.comuni === 0) await this.safe('comuni', () => this.seedComuni())
+    await this.completaCoordinateComuni(counts.coordinateComuni)
     if (counts.cer === 0) await this.safe('cer', () => this.seedCer())
+  }
+
+  /** Coordinate dei comuni: anche un seed interrotto a metà si completa, al primo avvio utile. */
+  private async completaCoordinateComuni(attuali: number): Promise<void> {
+    try {
+      const righe = await this.righeCoordinateComuni()
+      if (attuali >= new Set(righe.map(r => r[0])).size) return
+      await this.safe('coordinateComuni', () => this.upsertCoordinateComuni(righe))
+    } catch (e) {
+      const errore = e instanceof Error ? e : new Error(String(e))
+      this.logger.error(`Seed reference data 'coordinateComuni' fallito: ${errore.message}`)
+      segnalaErroreJob('seedDatiDiRiferimento', errore, { dataset: 'coordinateComuni' })
+    }
   }
 
   /** Reseed di tutti i dataset (o di uno solo). */
@@ -99,18 +124,22 @@ export class ReferenceDataSeederService implements OnModuleInit {
     if (!dataset || dataset === 'nazioni') await this.safe('nazioni', () => this.seedNazioni())
     if (!dataset || dataset === 'province') await this.safe('province', () => this.seedProvince())
     if (!dataset || dataset === 'comuni') await this.safe('comuni', () => this.seedComuni())
+    if (!dataset || dataset === 'coordinateComuni') {
+      await this.safe('coordinateComuni', () => this.seedCoordinateComuni())
+    }
     if (!dataset || dataset === 'cer') await this.safe('cer', () => this.seedCer())
   }
 
   async counts() {
-    const [ateco, nazioni, province, comuni, cer] = await Promise.all([
+    const [ateco, nazioni, province, comuni, cer, coordinateComuni] = await Promise.all([
       this.prisma.atecoCode.count(),
       this.prisma.istatNazione.count(),
       this.prisma.istatProvincia.count(),
       this.prisma.istatComune.count(),
       this.prisma.cERCode.count(),
+      this.prisma.coordinateComune.count(),
     ])
-    return { ateco, nazioni, province, comuni, cer }
+    return { ateco, nazioni, province, comuni, cer, coordinateComuni }
   }
 
   /** Seed del catalogo CER/EER dal CSV bundled (code,description,isPericoloso,category,subcategory). */
@@ -210,6 +239,33 @@ export class ReferenceDataSeederService implements OnModuleInit {
           })
         : null
     )
+  }
+
+  /** Centro di ogni comune; le righe con coordinate non valide si scartano. */
+  async seedCoordinateComuni(): Promise<number> {
+    return this.upsertCoordinateComuni(await this.righeCoordinateComuni())
+  }
+
+  private async righeCoordinateComuni(): Promise<string[][]> {
+    const rows = await this.fetchRows(this.config.coordinateComuni)
+    const valide = rows.filter(r => r[0] && eGradoValido(r[1], 90) && eGradoValido(r[2], 180))
+    if (valide.length < rows.length) {
+      this.logger.warn(
+        `Coordinate dei comuni: ${rows.length - valide.length} righe scartate perché non valide`
+      )
+    }
+    return valide
+  }
+
+  private upsertCoordinateComuni(righe: string[][]): Promise<number> {
+    return this.upsertChunked(righe, r => {
+      const valori = { latitudine: r[1], longitudine: r[2], fonte: 'wikidata-cc0' }
+      return this.prisma.coordinateComune.upsert({
+        where: { codiceIstat: r[0] },
+        create: { codiceIstat: r[0], ...valori },
+        update: valori,
+      })
+    })
   }
 
   // --- Helpers ---

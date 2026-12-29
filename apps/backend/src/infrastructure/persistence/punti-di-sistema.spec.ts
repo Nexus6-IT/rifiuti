@@ -30,6 +30,8 @@ const PUNTI_DI_SISTEMA: Record<string, string> = {
     "elenco utenti su tutte le aziende e lookup per id del super admin prima di conoscere l'azienda",
   'application/campo/avvisi-critici-ufficio.service.ts':
     'elenco delle aziende con un telefono d ufficio sottoscritto, poi ogni azienda nel suo contesto',
+  'application/giri/coordinate/calcolo-coordinate.service.ts':
+    'coda delle sedi senza coordinate di tutte le aziende (solo id e azienda), poi ogni sede nel contesto della sua azienda',
   'application/rentri/continuita/riallineamento/avvisi-riallineamento.service.ts':
     'avvisi di scadenza del riallineamento: elenca le voci aperte in scadenza di tutte le aziende (solo id, azienda, tipo, scadenza); avvisi creati nel contesto di ogni azienda col modulo rentri',
   'application/rentri/stato-ente/avvisi-stato-ente.service.ts':

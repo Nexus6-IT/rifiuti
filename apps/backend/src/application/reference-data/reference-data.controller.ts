@@ -66,7 +66,7 @@ export class ReferenceDataController {
   @ApiOperation({
     summary: 'Ripopola i dati di riferimento dalle sorgenti (SUPER_ADMIN)',
     description:
-      'Avvia il reseed di tutti i dataset o di uno solo (?dataset=ateco|nazioni|province|comuni).',
+      'Avvia il reseed di tutti i dataset o di uno solo (?dataset=ateco|nazioni|province|comuni|cer|coordinateComuni).',
   })
   @ApiQuery({ name: 'dataset', required: false })
   async reseed(@Query('dataset') dataset?: ReferenceDataset) {
