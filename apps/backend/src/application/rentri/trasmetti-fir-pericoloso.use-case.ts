@@ -8,7 +8,11 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { NUM_ISCR_SITO_PATTERN } from '../../infrastructure/rentri/rentri-credential.service'
 import { estraiProblemDetailsRentri } from '../../infrastructure/rentri/rentri-http-resilienza'
-import { RentriTrasmissioniClient } from '../../infrastructure/rentri/rentri-trasmissioni.client'
+import {
+  RentriTrasmissioniClient,
+  RisultatoElencoTrasmissioni,
+  TrasmissioneDatiItemModel,
+} from '../../infrastructure/rentri/rentri-trasmissioni.client'
 import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
@@ -76,11 +80,117 @@ const RIFIUTI_DELLA_SEDE: ReadonlySet<string> = new Set([
 const MOTIVO_SEDE_ABBANDONATA =
   "tentativo senza esito su un'unità locale non più utilizzabile: trasmissione confermata dalla sede principale"
 
-function daConfermareDallaPrincipale(sito: string, principale: string): DomainException {
+/** Quello che si sa di un'unità locale con tentativi scaduti e ancora aperti. */
+interface SedeAperta {
+  sito: string
+  /** Dal più recente. */
+  aperte: TrasmissioneRentri[]
+  /** `null`: l'ente rifiuta (403/404) la lettura delle trasmissioni. */
+  elenco: RisultatoElencoTrasmissioni | null
+  /** Attiva, mai rifiutata dall'ente e con l'elenco leggibile. */
+  utilizzabile: boolean
+}
+
+function identificativiNoti(righe: TrasmissioneRentri[]): Set<string> {
+  return new Set(righe.map(t => t.identificativoEnte).filter((i): i is string => !!i))
+}
+
+function giornoItaliano(quando: number | Date): string {
+  return new Date(quando).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome' })
+}
+
+/** Le trasmissioni attive presso l'ente per questo FIR che il registro locale non conosce. */
+function vociSconosciute(
+  elenco: RisultatoElencoTrasmissioni,
+  numeroFir: string,
+  note: ReadonlySet<string>
+): TrasmissioneDatiItemModel[] {
+  const attesoNumero = normalizzaNumeroFir(numeroFir)
+  return elenco.risultati.filter(
+    voce =>
+      voce.stato !== 'Annullato' &&
+      normalizzaNumeroFir(voce.numero_fir) === attesoNumero &&
+      !(voce.identificativo && note.has(voce.identificativo))
+  )
+}
+
+function elencoCompleto(elenco: RisultatoElencoTrasmissioni): boolean {
+  return elenco.paging.totalRecordCount <= elenco.risultati.length && elenco.paging.pageCount <= 1
+}
+
+/**
+ * La voce presso l'ente che il tentativo `riga` potrebbe aver creato. SOLO se c'è esattamente UN candidato: attivo,
+ * per questo FIR, sconosciuto in locale e più recente del tentativo (creazione della riga, meno
+ * {@link TOLLERANZA_OROLOGI_MS}). Con zero o più candidati, o un elenco incompleto, `null`: meglio un'incertezza
+ * dichiarata che una trasmissione di altri attribuita al tentativo.
+ */
+function unicoCandidato(
+  elenco: RisultatoElencoTrasmissioni,
+  riga: TrasmissioneRentri,
+  note: ReadonlySet<string>
+): TrasmissioneDatiItemModel | null {
+  if (!elencoCompleto(elenco)) return null
+  const dal = riga.creataIl.getTime() - TOLLERANZA_OROLOGI_MS
+  const candidati = vociSconosciute(elenco, riga.numeroFir, note).filter(voce => {
+    if (!voce.identificativo) return false
+    // Sito oggetto: per conto del produttore è quello del produttore (e non se ne può fare a meno: una
+    // trasmissione propria nella finestra non è la nostra); altrimenti, se l'ente lo riporta, è il nostro.
+    const sitoOggetto = voce.sito_oggetto_trasmissione?.num_iscr_sito ?? null
+    if (riga.numIscrSitoProduttore) {
+      if (sitoOggetto !== riga.numIscrSitoProduttore) return false
+    } else if (sitoOggetto !== null && sitoOggetto !== riga.numIscrSito) {
+      return false
+    }
+    const quando = dataEnteInMs(voce.data_trasmissione)
+    return Number.isFinite(quando) && quando >= dal
+  })
+  return candidati.length === 1 ? candidati[0] : null
+}
+
+/** Le unità di cui non si può dire che cosa sia arrivato. */
+function nonVerificate(letture: SedeAperta[], note: ReadonlySet<string>): string[] {
+  return letture
+    .filter(
+      l =>
+        !l.elenco ||
+        (!elencoCompleto(l.elenco) &&
+          vociSconosciute(l.elenco, l.aperte[0].numeroFir, note).length === 0)
+    )
+    .map(l => l.sito)
+}
+
+function daConfermareDallaPrincipale(
+  letture: SedeAperta[],
+  bloccate: string[],
+  principale: string,
+  note: ReadonlySet<string>
+): DomainException {
+  const ignote = nonVerificate(letture, note)
+  const sedi = [...new Set([...bloccate, ...ignote])]
+  const da =
+    sedi.length > 1 ? `dalle unità locali ${sedi.join(', ')}` : `dall'unità locale ${sedi[0]}`
+  const risultano = letture
+    .flatMap(l =>
+      l.elenco
+        ? vociSconosciute(l.elenco, l.aperte[0].numeroFir, note).map(voce => {
+            const quando = dataEnteInMs(voce.data_trasmissione)
+            const del = Number.isFinite(quando) ? ` del ${giornoItaliano(quando)}` : ''
+            return ` Presso l'ente risulta già una trasmissione da ${l.sito}${del}.`
+          })
+        : []
+    )
+    .join('')
+  const controllo =
+    ignote.length > 0
+      ? ` Per ${ignote.join(', ')} non si può controllare se i dati sono arrivati.`
+      : ''
+  const seguito =
+    controllo || risultano
+      ? `${controllo}${risultano} Trasmettendo dall'unità locale principale ${principale} possono risultare trasmessi due volte. Controlla sul portale RENTRI, poi conferma se vuoi trasmettere lo stesso.`
+      : ` Presso l'ente non risulta alcuna trasmissione di questo formulario: conferma se vuoi trasmettere dall'unità locale principale ${principale}.`
   return DomainException.businessRuleViolation(
     'TRASMISSIONE_SEDE_DA_CONFERMARE',
-    `Un tentativo di trasmissione dall'unità locale ${sito} è rimasto senza esito e oggi l'ente la rifiuta, o non è più attiva: non si può controllare se i dati sono arrivati. ` +
-      `Trasmettendo dall'unità locale principale ${principale} possono risultare trasmessi due volte. Controlla sul portale RENTRI, poi conferma se vuoi trasmettere lo stesso.`
+    `Un tentativo di trasmissione ${da} è rimasto senza esito e oggi l'ente rifiuta quell'unità, o non è più attiva.${seguito}`
   )
 }
 
@@ -209,30 +319,38 @@ export class TrasmettiFirPericolosoUseCase {
     if (inVigore && !comando.sostituisci) {
       throw this.erroreGiaPresente(inVigore, righe)
     }
-    // Un tentativo scaduto su un'altra sede che non si puo' piu' usare non blocca per sempre: decide una persona.
-    const scadutaAltrove =
-      !inVigore &&
-      aperta &&
-      aperta.numIscrSito !== sede.numIscrSito &&
-      Date.now() - aperta.aggiornataIl.getTime() >= FINESTRA_TRASMISSIONE_IN_CORSO_MS
-        ? aperta
-        : null
+    // Prima di inviare o di chiedere, ogni unità con un tentativo scaduto e ancora aperto si rilegge presso l'ente.
+    const inAttesa = aperte.some(
+      t => Date.now() - t.aggiornataIl.getTime() < FINESTRA_TRASMISSIONE_IN_CORSO_MS
+    )
+    const letture =
+      inVigore || inAttesa ? [] : await this.leggiSediAperte(aperte, righe, numeroFir, tenantId)
+    await this.adottaSeGiaPresente(letture, righe, tenantId)
+    const note = identificativiNoti(righe)
+    // Un tentativo su un'altra unità che non si può più usare non blocca per sempre: decide una persona.
+    const bloccate = letture
+      .filter(l => l.sito !== sede.numIscrSito && !l.utilizzabile)
+      .map(l => l.sito)
     let abbandonate: TrasmissioneRentri[] = []
-    if (scadutaAltrove && (await this.sedeNonUtilizzabile(scadutaAltrove, righe, tenantId))) {
+    if (bloccate.length > 0) {
       if (!comando.confermaSedePrincipale) {
-        throw daConfermareDallaPrincipale(scadutaAltrove.numIscrSito, sede.numIscrSito)
+        throw daConfermareDallaPrincipale(letture, bloccate, sede.numIscrSito, note)
       }
       abbandonate = aperte.filter(t => t.numIscrSito !== sede.numIscrSito)
       sito = sede.numIscrSito
     }
-    /** Da una sede di prima un rifiuto dell'ente non e' un vicolo cieco: si puo' passare alla principale. */
-    const rifiutoFinale = (errore: unknown): unknown =>
-      scadutaAltrove &&
-      sito === scadutaAltrove.numIscrSito &&
-      errore instanceof DomainException &&
-      errore.metadata?.rule === 'TRASMISSIONE_NON_CONSENTITA'
-        ? daConfermareDallaPrincipale(sito, sede.numIscrSito)
+    /** Un rifiuto dell'ente da un'unità di prima non è un vicolo cieco: si dice come uscirne. */
+    const rifiutoFinale = (errore: unknown): unknown => {
+      if (
+        !(errore instanceof DomainException) ||
+        errore.metadata?.rule !== 'TRASMISSIONE_NON_CONSENTITA'
+      ) {
+        return errore
+      }
+      return sito !== sede.numIscrSito && letture.some(l => l.sito === sito)
+        ? daConfermareDallaPrincipale(letture, [sito], sede.numIscrSito, note)
         : errore
+    }
 
     // --- xFIR da cui estrarre i dati: l'ultimo archiviato, rinfrescato se lo stato e' cambiato ---
     let xfir = await this.xfirArchivio.ultimo(tenantId, firId)
@@ -279,7 +397,9 @@ export class TrasmettiFirPericolosoUseCase {
       )
     }
     const riga = riserva.riga
-    if (abbandonate.length > 0) await this.abbandona(abbandonate, riga, comando)
+    if (abbandonate.length > 0) {
+      await this.abbandona(abbandonate, nonVerificate(letture, note), riga, comando)
+    }
 
     // --- Estrazione dei dati (asincrona) ---
     let formulario: Record<string, unknown>
@@ -324,13 +444,7 @@ export class TrasmettiFirPericolosoUseCase {
     } catch (errore) {
       if (errore instanceof EsitoIncertoEnteError) {
         // Il POST e' partito (uno solo, mai ripetuto) ma non si sa se l'ente l'ha acquisito: si cerca presso l'ente.
-        const trovato = await this.cercaTrasmissionePresso(
-          riga,
-          sito,
-          numeroFir,
-          numIscrSitoProduttore ?? null,
-          tenantId
-        )
+        const trovato = await this.cercaTrasmissionePresso(riga, tenantId)
         if (!trovato) {
           // Niente da adottare: la riga RESTA `ESTRATTA` con `aggiornata_il = now()`, cosi' la finestra di 10 minuti
           // blocca un secondo invio finche' l'ente potrebbe ancora elaborare il primo.
@@ -450,43 +564,96 @@ export class TrasmettiFirPericolosoUseCase {
   }
 
   /**
-   * La sede di un tentativo scaduto non si puo' piu' usare: non e' attiva, l'ente ha gia' rifiutato un tentativo da
-   * li', o rifiuta adesso (403/404) la lettura delle trasmissioni. Un errore di altro tipo (5xx, timeout) risale: non
-   * si sa nulla, e non parte niente.
+   * Le unità locali dei tentativi scaduti, ciascuna con l'elenco delle trasmissioni presso l'ente (anche se non è
+   * più attiva o ha già rifiutato). Un 403/404 dice solo che non si può leggere; un altro errore (5xx, timeout)
+   * risale: non si sa nulla, e non parte niente.
    */
-  private async sedeNonUtilizzabile(
-    aperta: TrasmissioneRentri,
+  private async leggiSediAperte(
+    aperte: TrasmissioneRentri[],
+    righe: TrasmissioneRentri[],
+    numeroFir: string,
+    tenantId: string
+  ): Promise<SedeAperta[]> {
+    if (aperte.length === 0) return []
+    const unita = await this.unitaLocale.listForTenant(tenantId)
+    const letture: SedeAperta[] = []
+    for (const sito of new Set(aperte.map(t => t.numIscrSito))) {
+      const delSito = aperte.filter(t => t.numIscrSito === sito)
+      const attiva = !!unita.find(u => u.numIscrSito === sito)?.attiva
+      const giaRifiutata = righe.some(
+        t =>
+          t.numIscrSito === sito &&
+          t.stato === 'ERRORE' &&
+          RIFIUTI_DELLA_SEDE.has(t.errore ?? '') &&
+          t.aggiornataIl >= delSito[0].aggiornataIl
+      )
+      let elenco: RisultatoElencoTrasmissioni | null = null
+      try {
+        elenco = await this.leggiPresso(
+          sito,
+          numeroFir,
+          delSito.some(t => !!t.numIscrSitoProduttore),
+          tenantId
+        )
+      } catch (errore) {
+        const status = (errore as { status?: unknown } | null)?.status
+        if (status !== 403 && status !== 404) throw sanificaErroreEnte(errore)
+      }
+      letture.push({
+        sito,
+        aperte: delSito,
+        elenco,
+        utilizzabile: attiva && !giaRifiutata && elenco !== null,
+      })
+    }
+    return letture
+  }
+
+  /**
+   * Un tentativo aperto di cui l'ente ha già la trasmissione si registra come trasmesso, e non parte nient'altro:
+   * nemmeno con una conferma.
+   */
+  private async adottaSeGiaPresente(
+    letture: SedeAperta[],
     righe: TrasmissioneRentri[],
     tenantId: string
-  ): Promise<boolean> {
-    const sito = aperta.numIscrSito
-    const unita = (await this.unitaLocale.listForTenant(tenantId)).find(u => u.numIscrSito === sito)
-    if (!unita?.attiva) return true
-    const giaRifiutata = righe.some(
-      t =>
-        t.numIscrSito === sito &&
-        t.stato === 'ERRORE' &&
-        RIFIUTI_DELLA_SEDE.has(t.errore ?? '') &&
-        t.aggiornataIl >= aperta.aggiornataIl
-    )
-    if (giaRifiutata) return true
-    try {
-      await this.client.elencaTrasmissioni(
-        sito,
-        { numeroFir: aperta.numeroFir, stato: 'Attivo' },
-        tenantId
+  ): Promise<void> {
+    const note = identificativiNoti(righe)
+    const adottate: string[] = []
+    for (const { sito, aperte, elenco } of letture) {
+      if (!elenco) continue
+      for (const riga of aperte) {
+        const voce = unicoCandidato(elenco, riga, note)
+        if (!voce) continue
+        const identificativo = voce.identificativo as string
+        if (!(await this.trasmissioni.segnaTrasmessa(tenantId, riga.id, identificativo))) {
+          throw DomainException.businessRuleViolation(
+            'TRASMISSIONE_IN_CORSO',
+            'La trasmissione di questo formulario è cambiata mentre la richiedevi: ricarica l’elenco e riprova.'
+          )
+        }
+        note.add(identificativo)
+        adottate.push(`${sito} (del ${giornoItaliano(dataEnteInMs(voce.data_trasmissione))})`)
+        this.logger.info('Trasmissione dei dati ritrovata presso l’ente, nessun nuovo invio', {
+          firId: riga.firId,
+          tenantId,
+          numeroFir: riga.numeroFir,
+        })
+        break
+      }
+    }
+    if (adottate.length > 0) {
+      throw DomainException.businessRuleViolation(
+        'TRASMISSIONE_GIA_PRESENTE',
+        `Il tentativo rimasto senza esito era arrivato all'ente, dall'unità locale ${adottate.join(', ')}: ora è registrato e non è stato inviato nulla. Una nuova trasmissione lo annulla e sostituisce e va confermata.`
       )
-      return false
-    } catch (errore) {
-      const status = (errore as { status?: unknown } | null)?.status
-      if (status === 403 || status === 404) return true
-      throw sanificaErroreEnte(errore)
     }
   }
 
   /** La conferma dell'utente: traccia chi l'ha data (senza, non si trasmette) e chiude i tentativi di prima. */
   private async abbandona(
     abbandonate: TrasmissioneRentri[],
+    unitaNonVerificate: string[],
     nuova: TrasmissioneRentri,
     comando: ComandoTrasmettiFirPericoloso
   ): Promise<void> {
@@ -503,7 +670,8 @@ export class TrasmettiFirPericolosoUseCase {
           metadata: {
             numeroFir: nuova.numeroFir,
             unitaLocale: nuova.numIscrSito,
-            unitaLocaliNonVerificate: [...new Set(abbandonate.map(t => t.numIscrSito))],
+            unitaLocaliAbbandonate: [...new Set(abbandonate.map(t => t.numIscrSito))],
+            unitaLocaliNonVerificate: unitaNonVerificate,
           },
         },
       })
@@ -516,57 +684,40 @@ export class TrasmettiFirPericolosoUseCase {
     }
   }
 
+  private leggiPresso(
+    numIscrSito: string,
+    numeroFir: string,
+    perContoDelProduttore: boolean,
+    tenantId: string
+  ): Promise<RisultatoElencoTrasmissioni> {
+    return this.client.elencaTrasmissioni(
+      numIscrSito,
+      {
+        numeroFir,
+        stato: 'Attivo',
+        ...(perContoDelProduttore ? { includiTrasportatorePerContoProduttore: true } : {}),
+      },
+      tenantId
+    )
+  }
+
   /**
    * Dopo un esito incerto dell'invio: cerca presso l'ente la trasmissione che il nostro POST potrebbe aver creato.
-   * Si adotta SOLO se c'e' esattamente UN candidato: attivo, per questo FIR, sconosciuto in locale e piu' recente del
-   * tentativo (creazione della riga, meno {@link TOLLERANZA_OROLOGI_MS}). Con zero o piu' candidati, un elenco
-   * incompleto o un errore di lettura non si adotta nulla (restituisce `null`): meglio un'incertezza dichiarata che una
-   * trasmissione di altri attribuita al tentativo.
+   * Senza un {@link unicoCandidato}, o se la lettura non riesce, `null`.
    */
   private async cercaTrasmissionePresso(
     riga: TrasmissioneRentri,
-    numIscrSito: string,
-    numeroFir: string,
-    numIscrSitoProduttore: string | null,
     tenantId: string
   ): Promise<string | null> {
     try {
-      const elenco = await this.client.elencaTrasmissioni(
-        numIscrSito,
-        {
-          numeroFir,
-          stato: 'Attivo',
-          ...(numIscrSitoProduttore ? { includiTrasportatorePerContoProduttore: true } : {}),
-        },
+      const elenco = await this.leggiPresso(
+        riga.numIscrSito,
+        riga.numeroFir,
+        !!riga.numIscrSitoProduttore,
         tenantId
       )
-      // Elenco incompleto (altre pagine): non si puo' dire che il candidato sia l'unico.
-      if (elenco.paging.totalRecordCount > elenco.risultati.length || elenco.paging.pageCount > 1) {
-        return null
-      }
-      const note = new Set(
-        (await this.trasmissioni.elencaDelFir(tenantId, riga.firId))
-          .map(t => t.identificativoEnte)
-          .filter((i): i is string => !!i)
-      )
-      const dal = riga.creataIl.getTime() - TOLLERANZA_OROLOGI_MS
-      const attesoNumero = normalizzaNumeroFir(numeroFir)
-      const candidati = elenco.risultati.filter(voce => {
-        if (!voce.identificativo || voce.stato === 'Annullato') return false
-        if (normalizzaNumeroFir(voce.numero_fir) !== attesoNumero) return false
-        if (note.has(voce.identificativo)) return false
-        // Sito oggetto: per conto del produttore e' quello del produttore (e non se ne puo' fare a meno: una
-        // trasmissione propria nella finestra non e' la nostra); altrimenti, se l'ente lo riporta, e' il nostro.
-        const sitoOggetto = voce.sito_oggetto_trasmissione?.num_iscr_sito ?? null
-        if (numIscrSitoProduttore) {
-          if (sitoOggetto !== numIscrSitoProduttore) return false
-        } else if (sitoOggetto !== null && sitoOggetto !== numIscrSito) {
-          return false
-        }
-        const quando = dataEnteInMs(voce.data_trasmissione)
-        return Number.isFinite(quando) && quando >= dal
-      })
-      return candidati.length === 1 ? (candidati[0].identificativo as string) : null
+      const note = identificativiNoti(await this.trasmissioni.elencaDelFir(tenantId, riga.firId))
+      return unicoCandidato(elenco, riga, note)?.identificativo ?? null
     } catch (errore) {
       this.logger.warn('Ricerca della trasmissione presso l’ente non riuscita', {
         tenantId,

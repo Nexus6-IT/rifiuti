@@ -370,12 +370,126 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       })
     })
 
-    it('A non più attiva: stessa domanda, senza chiamare l’ente su A', async () => {
+    const pagina = (risultati: unknown[]) => ({
+      risultati,
+      paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: risultati.length },
+    })
+    const voce = (identificativo: string, quando = new Date()) => ({
+      identificativo,
+      numero_fir: NUMERO,
+      stato: 'Attivo',
+      data_trasmissione: quando.toISOString(),
+    })
+
+    it('A non più attiva ed elenco vuoto: la domanda non dice che non si può controllare', async () => {
       const { uc, client, unita, f } = await apertaSuA()
       unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
 
-      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
-      expect(client.elencaTrasmissioni).not.toHaveBeenCalled()
+      const e: any = await uc.execute(cmd(f)).catch(x => x)
+
+      expect(e.metadata.rule).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(e.metadata.details).toContain('non risulta alcuna trasmissione')
+      expect(e.metadata.details).not.toContain('non si può controllare')
+      expect(client.elencaTrasmissioni).toHaveBeenCalledWith(
+        SITO,
+        { numeroFir: NUMERO, stato: 'Attivo' },
+        TENANT
+      )
+    })
+
+    it('A non più attiva ma presso l’ente la trasmissione c’è: si adotta e non parte nulla, neanche con conferma', async () => {
+      const { uc, client, unita, trasmissioni, f, riga } = await apertaSuA()
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+      client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-ente-A')]))
+
+      expect(await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))).toBe(
+        'TRASMISSIONE_GIA_PRESENTE'
+      )
+
+      expect(client.estraiDatiXfir).not.toHaveBeenCalled()
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      expect(trasmissioni.righe.find(r => r.id === riga.id)).toMatchObject({
+        stato: 'TRASMESSA',
+        identificativoEnte: 'tr-ente-A',
+      })
+    })
+
+    it('A leggibile con la trasmissione presente e invio che verrebbe rifiutato: si adotta senza inviare', async () => {
+      const { uc, client, trasmissioni, f, riga } = await apertaSuA()
+      client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-ente-A')]))
+      client.inviaTrasmissione.mockRejectedValue(rifiutoEnte())
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_GIA_PRESENTE')
+
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      expect(trasmissioni.righe.find(r => r.id === riga.id)?.stato).toBe('TRASMESSA')
+    })
+
+    it('voci attive non attribuibili con certezza: la domanda le riporta con la data', async () => {
+      const { uc, client, unita, trasmissioni, f } = await apertaSuA()
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+      const quando = new Date('2026-03-05T10:00:00Z')
+      client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-vecchia', quando)]))
+
+      const e: any = await uc.execute(cmd(f)).catch(x => x)
+
+      expect(e.metadata.rule).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(e.metadata.details).toContain(`risulta già una trasmissione da ${SITO} del 05/03/2026`)
+      expect(e.metadata.details).toContain('due volte')
+      expect(trasmissioni.righe[0].stato).toBe('ESTRATTA')
+    })
+
+    it('A non più attiva e l’ente risponde 503: blocco, anche con la conferma', async () => {
+      const { uc, client, unita, f } = await apertaSuA()
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+      client.elencaTrasmissioni.mockRejectedValue(
+        new RentriApiError(503, 'Service Unavailable', undefined, true)
+      )
+
+      await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toMatchObject({
+        status: 503,
+      })
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+    })
+
+    it('tentativi aperti su due unità: si leggono e si nominano entrambe', async () => {
+      const ALTRA = 'OP1234ABC000004-AB0004'
+      const { uc, client, trasmissioni, f } = await apertaSuA()
+      const seconda = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: ALTRA,
+      })
+      trasmissioni.righe.find(r => r.id === seconda.id)!.aggiornataIl = new Date(
+        Date.now() - 12 * 60_000
+      )
+      client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+
+      const e: any = await uc.execute(cmd(f)).catch(x => x)
+
+      expect(e.metadata.details).toContain(SITO)
+      expect(e.metadata.details).toContain(ALTRA)
+      expect(client.elencaTrasmissioni.mock.calls.map(c => c[0]).sort()).toEqual([SITO, ALTRA])
+    })
+
+    it('la trasmissione può appartenere a un tentativo più vecchio dello stesso FIR', async () => {
+      const { uc, client, trasmissioni, f, riga } = await apertaSuA()
+      const recente = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: SITO,
+      })
+      const vecchia = trasmissioni.righe.find(r => r.id === riga.id)!
+      const nuova = trasmissioni.righe.find(r => r.id === recente.id)!
+      vecchia.creataIl = new Date(Date.now() - 3 * 3600_000)
+      nuova.creataIl = new Date(Date.now() - 3600_000)
+      nuova.aggiornataIl = nuova.creataIl
+      client.elencaTrasmissioni.mockResolvedValue(
+        pagina([voce('tr-ente-A', new Date(Date.now() - 2 * 3600_000))])
+      )
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_GIA_PRESENTE')
+      expect(vecchia).toMatchObject({ stato: 'TRASMESSA', identificativoEnte: 'tr-ente-A' })
     })
 
     it('un 5xx su A blocca anche con la conferma', async () => {
