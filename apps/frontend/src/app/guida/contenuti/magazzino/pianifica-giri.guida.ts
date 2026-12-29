@@ -56,7 +56,8 @@ export const GUIDA_PIANIFICA_GIRI: GuidaPagina = {
       titolo: 'Per confermare i giri',
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
       passi: ['Controlla che non ci siano errori in rosso.', 'Premi **Conferma giri**.'],
-      risultato: 'I ritiri ricevono mezzo, autista e ordine.',
+      risultato:
+        'I ritiri nei giri ricevono mezzo, autista e ordine. Quelli rimasti fuori li perdono.',
     },
   ],
   parole: [
@@ -65,6 +66,7 @@ export const GUIDA_PIANIFICA_GIRI: GuidaPagina = {
   ],
   attenzione: [
     'Le distanze sono in linea d’aria: servono a confrontare i giri, non a stimare i tempi.',
+    'Un ritiro rimasto fuori dai giri perde mezzo, autista e ordine che aveva. I ritiri bloccati no.',
     'Un ritiro assegnato a mano tiene i dati già salvati. La conferma aggiunge solo ordine e autista mancanti.',
     'Un ritiro con FIR non cambia mai. Se gli manca l’ordine o l’autista, un avviso lo dice.',
     'Se un ritiro cambia mentre lavori, la conferma si ferma e i giri vengono riproposti.',
@@ -76,6 +78,10 @@ export const GUIDA_PIANIFICA_GIRI: GuidaPagina = {
       titolo: 'Giorno e proposta',
       testo: 'Scegli il giorno, chiedi la proposta e poi conferma.',
       lato: 'bottom',
+    },
+    {
+      titolo: 'Dopo la proposta',
+      testo: 'Compaiono una colonna per ogni mezzo e la mappa con i giri.',
     },
     {
       ancora: 'giri.colonne',

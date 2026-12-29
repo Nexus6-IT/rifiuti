@@ -25,6 +25,7 @@ import { DialogModule } from 'primeng/dialog'
 import { Menu, MenuModule } from 'primeng/menu'
 import { Observable, Subscription } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
+import { RicaricaVoluta } from '../../core/services/ricarica-pagina'
 import { ToastService } from '../../core/services/toast.service'
 import { CampoDataComponent } from '../../shared/components/campo-data.component'
 import { PillolaStatoComponent } from '../../shared/components/pillola-stato.component'
@@ -784,6 +785,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
   private readonly servizio = inject(GiriService)
   private readonly toast = inject(ToastService)
   private readonly auth = inject(AuthService)
+  private readonly ricaricaVoluta = inject(RicaricaVoluta)
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
 
   @ViewChild('menuSposta') private menu?: Menu
@@ -929,24 +931,32 @@ export class PianificazioneGiriComponent implements OnDestroy {
 
   /** Usato dalla rotta (`canDeactivate`): le correzioni non confermate non sono salvate. */
   puoUscire(): boolean | Promise<boolean> {
-    // Una conferma partita prosegue da sola; senza sessione restare non servirebbe.
+    // Cambiando pagina una conferma partita prosegue da sola; senza sessione restare non servirebbe.
     if (!this.bozza().corretta || this.attesa() === 'CONFERMA' || !this.auth.isAuthenticated())
       return true
-    if (this.daScartare()) return false
-    return new Promise(rispondi =>
-      this.seNonScarta({
+    return new Promise(rispondi => {
+      const uscita: Scarto = {
         testo: 'I giri non sono confermati: se esci le correzioni fatte vanno perse.',
         etichetta: 'Esci senza confermare',
         azione: () => rispondi(true),
         annulla: () => rispondi(false),
-      })
-    )
+      }
+      const aperta = this.daScartare()
+      if (!aperta) return this.seNonScarta(uscita)
+      // Con un secondo «Indietro» il router ha gia' lasciato cadere la prima uscita: la domanda
+      // aperta passa a questa, altrimenti «Esci senza confermare» non porterebbe da nessuna parte.
+      aperta.annulla?.()
+      this.daScartare.set(uscita)
+    })
   }
 
-  /** Scheda chiusa o ricaricata: qui l'avviso puo' darlo solo il browser. */
+  /**
+   * Scheda chiusa o ricaricata dall'utente: qui l'avviso puo' darlo solo il browser. Vale anche con
+   * una conferma in corso, di cui altrimenti non si vedrebbe l'esito. Tace se a ricaricare e' l'app.
+   */
   @HostListener('window:beforeunload', ['$event'])
   primaDiChiudere(evento: Event): void {
-    if (this.bozza().corretta) evento.preventDefault()
+    if (this.bozza().corretta && !this.ricaricaVoluta.inCorso) evento.preventDefault()
   }
 
   cambiaData(d: string | null): void {

@@ -235,8 +235,6 @@ describe('PianificazioneGiriComponent', () => {
     const resta = pagina.puoUscire()
     await ridisegna()
     expect(bottone('pg-scarta-conferma').textContent).toContain('Esci senza confermare')
-    // Una seconda uscita mentre la domanda e' aperta non passa.
-    expect(pagina.puoUscire()).toBeFalse()
     await clic('pg-scarta-indietro')
     expect(await resta).toBeFalse()
     expect(q('pg-giro-m1')).not.toBeNull()
@@ -245,6 +243,21 @@ describe('PianificazioneGiriComponent', () => {
     await ridisegna()
     await clic('pg-scarta-conferma')
     expect(await esce).toBeTrue()
+  })
+
+  it('una seconda uscita con la domanda aperta prende il posto della prima', async () => {
+    await monta()
+    await proponi()
+    await sposta('r1', 'm2', 1)
+    await rispondi(valuta(), proposta())
+    const pagina = fixture.componentInstance
+    const prima = pagina.puoUscire()
+    await ridisegna()
+    const seconda = pagina.puoUscire()
+    await ridisegna()
+    expect(await prima).toBeFalse()
+    await clic('pg-scarta-conferma')
+    expect(await seconda).toBeTrue()
   })
 
   it('sessione chiusa o conferma in corso: si esce senza domande', async () => {

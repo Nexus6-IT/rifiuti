@@ -13,6 +13,7 @@ import { MenuItem, MessageService } from 'primeng/api'
 import { AuthService } from '../../core/services/auth.service'
 import { AdminTenantContextService } from '../../core/services/admin-tenant-context.service'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
+import { RICARICA_PAGINA } from '../../core/services/ricarica-pagina'
 import { TenantSwitchService } from '../../features/permissions/services/tenant-switch.service'
 import { NotificationBellComponent } from '../../core/layout/notification-bell/notification-bell.component'
 import {
@@ -1213,6 +1214,7 @@ export class LayoutComponent implements OnInit {
   private readonly tenantContext = inject(AdminTenantContextService)
   private readonly tenantSwitchService = inject(TenantSwitchService)
   private readonly legami = inject(LegamiService)
+  private readonly ricaricaPagina = inject(RICARICA_PAGINA)
 
   /** Movimenti in attesa di un legame (voce «Da collegare»); 0 se non si sa. */
   readonly contatoreLegami = this.legami.daCollegare
@@ -1751,7 +1753,7 @@ export class LayoutComponent implements OnInit {
         next: res => {
           if (res?.accessToken) localStorage.setItem('accessToken', res.accessToken)
           if (res?.refreshToken) localStorage.setItem('refreshToken', res.refreshToken)
-          window.location.reload()
+          this.ricaricaPagina()
         },
         error: () => {
           console.error('Cambio azienda non riuscito')
@@ -1776,13 +1778,13 @@ export class LayoutComponent implements OnInit {
     }
     const tenant = this.adminTenants().find(t => t.id === tenantId)
     this.tenantContext.set(tenantId, tenant?.ragioneSociale ?? tenantId)
-    window.location.reload()
+    this.ricaricaPagina()
   }
 
   /** Azzeramento del contesto tenant (ritorno al contesto globale). */
   onTenantClear(): void {
     this.tenantContext.clear()
-    window.location.reload()
+    this.ricaricaPagina()
   }
 
   /** Tiene `desktop` allineato alla media query dei 992px. */
@@ -1881,7 +1883,7 @@ export class LayoutComponent implements OnInit {
     localStorage.removeItem('wf_impersonating_name')
 
     // Reload completo → si torna ad operare come super amministratore.
-    window.location.href = '/dashboard'
+    this.ricaricaPagina('/dashboard')
   }
 
   onLogout(): void {
