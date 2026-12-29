@@ -113,10 +113,8 @@ export class RentriUnitaLocaleService {
       throw new BadRequestException('La denominazione della sede è obbligatoria')
     }
 
-    const count = await this.prisma.db.rentriUnitaLocale.count({ where: { tenantId } })
-    // Prima sede del tenant: nessuna scelta da fare, diventa principale a
-    // prescindere da cosa è stato richiesto.
-    const principale = count === 0 ? true : Boolean(input.principale)
+    // Senza una principale attiva (prima sede, o principale cessata) non c'è scelta da fare.
+    const principale = Boolean(input.principale) || !(await this.haPrincipaleAttiva(tenantId))
 
     try {
       const row = await this.prisma.db.$transaction(async tx => {
@@ -388,22 +386,36 @@ export class RentriUnitaLocaleService {
         continue
       }
 
-      // Prima sede del tenant (anche qui): nessuna scelta da fare, diventa
-      // principale a prescindere — stessa regola di {@link create}.
-      const count = await this.prisma.db.rentriUnitaLocale.count({ where: { tenantId } })
-      const row = await this.prisma.db.rentriUnitaLocale.create({
-        data: {
-          tenantId,
-          numIscrSito: sito.numIscrSito,
-          denominazione: sito.denominazione,
-          principale: count === 0,
-          attiva: sito.attiva,
-        },
+      // Stessa regola di {@link create}, ma un sito cessato non diventa mai principale.
+      const principale = sito.attiva && !(await this.haPrincipaleAttiva(tenantId))
+      const row = await this.prisma.db.$transaction(async tx => {
+        if (principale) {
+          await tx.rentriUnitaLocale.updateMany({
+            where: { tenantId, principale: true },
+            data: { principale: false },
+          })
+        }
+        return tx.rentriUnitaLocale.create({
+          data: {
+            tenantId,
+            numIscrSito: sito.numIscrSito,
+            denominazione: sito.denominazione,
+            principale,
+            attiva: sito.attiva,
+          },
+        })
       })
       risultato.push(this.toPlain(row))
     }
 
     return risultato
+  }
+
+  private async haPrincipaleAttiva(tenantId: string): Promise<boolean> {
+    const row = await this.prisma.db.rentriUnitaLocale.findFirst({
+      where: { tenantId, principale: true, attiva: true },
+    })
+    return Boolean(row)
   }
 
   /** `undefined` = campo non inviato; stringa vuota o solo spazi = `null`. */

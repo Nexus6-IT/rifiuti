@@ -140,7 +140,7 @@ describe('RentriUnitaLocaleService', () => {
     })
 
     it('la seconda sede NON è principale di default (bisogna chiederlo esplicitamente)', async () => {
-      db.rentriUnitaLocale.count.mockResolvedValue(1)
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(makeRow())
       db.rentriUnitaLocale.create.mockResolvedValue(
         makeRow({ id: 'ul-2', numIscrSito: VALID_2, principale: false })
       )
@@ -154,6 +154,26 @@ describe('RentriUnitaLocaleService', () => {
       expect(db.rentriUnitaLocale.updateMany).not.toHaveBeenCalled()
       expect(db.rentriUnitaLocale.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ principale: false }),
+      })
+    })
+
+    it('senza una principale attiva la nuova sede diventa principale', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(null)
+      db.rentriUnitaLocale.count.mockResolvedValue(1)
+      db.rentriUnitaLocale.create.mockResolvedValue(makeRow({ id: 'ul-2' }))
+
+      await service.create('tenant-1', { numIscrSito: VALID_2, denominazione: 'Nuova sede' })
+
+      expect(db.rentriUnitaLocale.findFirst).toHaveBeenCalledWith({
+        where: { tenantId: 'tenant-1', principale: true, attiva: true },
+      })
+      // la principale cessata cede il posto: per azienda ce n'e' una sola
+      expect(db.rentriUnitaLocale.updateMany).toHaveBeenCalledWith({
+        where: { tenantId: 'tenant-1', principale: true },
+        data: { principale: false },
+      })
+      expect(db.rentriUnitaLocale.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ principale: true }),
       })
     })
 
@@ -468,6 +488,40 @@ describe('RentriUnitaLocaleService', () => {
       })
       expect(db.rentriUnitaLocale.create).not.toHaveBeenCalled()
       expect(risultato[0].principale).toBe(true)
+    })
+
+    it('un primo sito cessato non diventa principale', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(null)
+      db.rentriUnitaLocale.count.mockResolvedValue(0)
+      db.rentriUnitaLocale.create.mockResolvedValue(makeRow({ principale: false, attiva: false }))
+
+      await service.upsertFromRentri('tenant-1', [
+        { numIscrSito: VALID, denominazione: 'Sede chiusa', attiva: false },
+      ])
+
+      expect(db.rentriUnitaLocale.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ principale: false, attiva: false }),
+      })
+      expect(db.rentriUnitaLocale.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('un sito nuovo e attivo, con la principale cessata, ne prende il posto', async () => {
+      // nessuna riga con quel numero, nessuna principale attiva
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(null)
+      db.rentriUnitaLocale.count.mockResolvedValue(1)
+      db.rentriUnitaLocale.create.mockResolvedValue(makeRow({ id: 'ul-2' }))
+
+      await service.upsertFromRentri('tenant-1', [
+        { numIscrSito: VALID_2, denominazione: 'Sede nuova', attiva: true },
+      ])
+
+      expect(db.rentriUnitaLocale.updateMany).toHaveBeenCalledWith({
+        where: { tenantId: 'tenant-1', principale: true },
+        data: { principale: false },
+      })
+      expect(db.rentriUnitaLocale.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ principale: true }),
+      })
     })
 
     it('non cancella mai righe: un elenco vuoto non tocca le sedi già presenti', async () => {
