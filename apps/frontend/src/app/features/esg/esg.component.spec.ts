@@ -84,7 +84,7 @@ describe('EsgComponent (DOM)', () => {
   it('spiega le regole, mostra i «Non classificato» e avvisa dei formulari senza peso', () => {
     const testo = (id: string) =>
       el().querySelector(`[data-testid="${id}"]`)!.textContent!.replace(/\s+/g, ' ')
-    expect(testo('esg-regole')).toContain('data di trasporto')
+    expect(testo('esg-regole')).toContain('data di presa in carico (se manca, di trasporto)')
     expect(testo('esg-regole')).toContain('R12 e R13')
     expect(testo('esg-senza-peso')).toContain('(litri): 2.')
     const intestazioni = Array.from(el().querySelectorAll('th')).map(t => t.textContent!.trim())
