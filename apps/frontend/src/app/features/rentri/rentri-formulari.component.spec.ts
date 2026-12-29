@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { RouterTestingModule } from '@angular/router/testing'
 import { signal } from '@angular/core'
 import { of, throwError } from 'rxjs'
@@ -277,6 +277,40 @@ describe('RentriFormulariComponent', () => {
 
     expect(component.firLiberiTroncati()).toBeTrue()
   })
+
+  it('un FIR oltre i primi 200 si trova cercando sul server, e resta solo se libero', fakeAsync(() => {
+    setup('ADMIN')
+    service.cerca.and.returnValue(
+      of({
+        risultati: [formulario()],
+        paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: 1 },
+      })
+    )
+    fixture.detectChanges()
+    firService.getFIRList.and.returnValues(
+      of({ items: [firLocale({ id: 'a' })], total: 1500, page: 1, limit: 200, totalPages: 8 }),
+      of({
+        items: [firLocale({ id: 'vecchio' }), firLocale({ id: 'legato', rentriNumeroFir: 'N-9' })],
+        total: 2,
+        page: 1,
+        limit: 200,
+        totalPages: 1,
+      })
+    )
+    component.apriDialogAggancio(formulario())
+    component.modalitaScelta = 'ESISTENTE'
+    component.onModalitaEsistenteScelta()
+    component.firLocaleSelezionato = 'a'
+
+    component.cercaFirLiberi(' rossi ')
+    tick(300)
+
+    expect(firService.getFIRList).toHaveBeenCalledWith(1, 200, undefined, 'rossi')
+    expect(component.firLiberi().map(f => f.id)).toEqual(['vecchio'])
+    expect(component.firLiberiTroncati()).toBeFalse()
+    // La scelta di prima non è più fra le opzioni: non si conferma ciò che non si vede.
+    expect(component.firLocaleSelezionato).toBeNull()
+  }))
 
   it('riparte senza avviso di troncamento quando si riapre il dialog', () => {
     setup('ADMIN')
