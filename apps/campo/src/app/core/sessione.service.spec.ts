@@ -142,6 +142,37 @@ describe('SessioneService.accettaRitornoSpid (nonce)', () => {
     expect(s.autenticato()).toBe(false);
   });
 
+  describe('azienda della sessione', () => {
+    const jwt = (tenantId?: string) => `h.${btoa(JSON.stringify({ sub: 'u1', tenantId }))}.s`;
+    const rinnovaCon = (servizio: SessioneService, tenantId: string) => {
+      servizio.rinnova().subscribe();
+      TestBed.inject(HttpTestingController)
+        .expectOne('/api/v1/auth/refresh')
+        .flush({ accessToken: jwt(tenantId) });
+    };
+
+    it('si legge dall access token; senza token o senza il dato e null', () => {
+      const servizio = TestBed.inject(SessioneService);
+      expect(servizio.aziendaId()).toBeNull();
+      servizio.salvaDaFragment(`#accessToken=${jwt('A')}&refreshToken=r`);
+      expect(servizio.aziendaId()).toBe('A');
+      servizio.salvaDaFragment(`#accessToken=${jwt()}&refreshToken=r`);
+      expect(servizio.aziendaId()).toBeNull();
+    });
+
+    it('un rinnovo che cambia azienda fa pulizia (giro della vecchia azienda), uno normale no', () => {
+      const servizio = TestBed.inject(SessioneService);
+      servizio.salvaDaFragment(`#accessToken=${jwt('A')}&refreshToken=r`);
+      const eventi: boolean[] = [];
+      servizio.allaChiusura((ev) => eventi.push(ev.stessoUtente));
+      rinnovaCon(servizio, 'A');
+      expect(eventi).toEqual([]);
+      rinnovaCon(servizio, 'B');
+      expect(eventi).toEqual([true]);
+      expect(servizio.aziendaId()).toBe('B');
+    });
+  });
+
   describe('allaChiusura: stesso utente', () => {
     const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`;
     it('segnala stessoUtente solo se il sub non cambia', () => {

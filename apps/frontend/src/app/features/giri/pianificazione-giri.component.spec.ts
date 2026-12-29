@@ -42,6 +42,7 @@ const tappa = (id: string, ordine: number, p: Partial<TappaVista> = {}): TappaVi
   autistaSalvato: false,
   avvisi: [],
   produttore: `Ditta ${id}`,
+  sedeId: `sede-${id}`,
   sede: 'Via Roma 1',
   comune: 'Lodi',
   cerCode: '170504',
@@ -690,7 +691,8 @@ describe('PianificazioneGiriComponent', () => {
         avvisiGenerali: ['TRASPORTATORE_PRINCIPALE_ASSENTE'],
       })
     )
-    expect(link('pg-tappa-a')).toEqual(['/ritiri/coordinate'])
+    // Si apre la sede del ritiro, non l'elenco da cercare.
+    expect(link('pg-tappa-a')).toEqual(['/ritiri/coordinate?sede=sede-a'])
     expect(link('pg-tappa-b')).toEqual(['/ritiri/mezzi'])
     expect(link('pg-tappa-c')).toEqual(['/ritiri/mezzi', '/autisti'])
     expect(link('pg-tappa-d')).toEqual(['/ritiri/mezzi', '/autisti'])

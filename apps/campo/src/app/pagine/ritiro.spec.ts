@@ -15,8 +15,9 @@ import type { GiroVista } from '../core/modelli';
 import { SessioneService } from '../core/sessione.service';
 import { RitiroPagina } from './ritiro';
 
-const jwt = (sub: string) =>
-  `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
+const AZIENDA_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const jwt = (sub: string, tenantId = AZIENDA_A) =>
+  `h.${btoa(JSON.stringify({ sub, tenantId })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
 
 const giro: GiroVista = {
   data: '2026-12-01',

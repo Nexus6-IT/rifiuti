@@ -45,7 +45,9 @@ export class SessioneService {
 
   readonly autenticato = computed(() => this.token() !== null);
   /** Identita (`sub`) letta dall'access token, senza verifica: serve solo ad abbinare lo snapshot. */
-  readonly utenteId = computed(() => idDaToken(this.token()?.accessToken));
+  readonly utenteId = computed(() => claimDaToken(this.token()?.accessToken, 'sub'));
+  /** Azienda del token: abbina le voci in coda all'azienda in cui sono nate (il server ricontrolla). */
+  readonly aziendaId = computed(() => claimDaToken(this.token()?.accessToken, 'tenantId'));
 
   /** Registra una pulizia da eseguire a fine sessione e a ogni nuovo accesso (cambio utente). */
   allaChiusura(fn: (ev: EventoChiusura) => void): void {
@@ -83,7 +85,7 @@ export class SessioneService {
     // Nuovo accesso: la copia del giro del precedente non deve sopravvivere. `stessoUtente` dice
     // a chi ne ha bisogno (le notifiche) che il dispositivo resta dello stesso utente.
     const prima = this.utenteId();
-    const dopo = idDaToken(accessToken);
+    const dopo = claimDaToken(accessToken, 'sub');
     const stessoUtente = prima !== null && prima === dopo;
     this.allaChiusuraCb.forEach((f) => f({ stessoUtente }));
     void this.archivio.cancella().catch(() => undefined);
@@ -102,7 +104,14 @@ export class SessioneService {
         })
         .pipe(
           map((r) => r.accessToken),
-          tap((accessToken) => this.imposta({ ...corrente, accessToken })),
+          tap((accessToken) => {
+            // L'azienda dell'utente e' cambiata in ufficio: il giro scaricato prima e' dell'altra.
+            if (claimDaToken(accessToken, 'tenantId') !== this.aziendaId()) {
+              this.allaChiusuraCb.forEach((f) => f({ stessoUtente: true }));
+              void this.archivio.cancella().catch(() => undefined);
+            }
+            this.imposta({ ...corrente, accessToken });
+          }),
           catchError((e: unknown) => {
             if (e instanceof HttpErrorResponse && (e.status === 401 || e.status === 403)) {
               this.pulisci();
@@ -170,14 +179,15 @@ export class SessioneService {
   }
 }
 
-function idDaToken(token: string | undefined): string | null {
+/** Un dato dell'access token, letto senza verifica: la verifica la fa il server. */
+function claimDaToken(token: string | undefined, nome: 'sub' | 'tenantId'): string | null {
   const corpo = token?.split('.')[1];
   if (!corpo) return null;
   try {
     const b64 = corpo.replace(/-/g, '+').replace(/_/g, '/');
     const json = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
-    const sub = (JSON.parse(json) as { sub?: unknown }).sub;
-    return typeof sub === 'string' && sub ? sub : null;
+    const valore = (JSON.parse(json) as Record<string, unknown>)[nome];
+    return typeof valore === 'string' && valore ? valore : null;
   } catch {
     return null;
   }

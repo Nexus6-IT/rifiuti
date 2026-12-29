@@ -14,8 +14,9 @@ import type { GiroVista } from '../core/modelli';
 import { SessioneService } from '../core/sessione.service';
 import { RicevutaPagina } from './ricevuta';
 
-const jwt = (sub: string) =>
-  `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
+const AZIENDA_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const jwt = (sub: string, tenantId = AZIENDA_A) =>
+  `h.${btoa(JSON.stringify({ sub, tenantId })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
 
 const URL_RICEVUTE = '/api/v1/campo/ricevute';
 const URL_CONFIG = '/api/v1/campo/ricevute/configurazione';

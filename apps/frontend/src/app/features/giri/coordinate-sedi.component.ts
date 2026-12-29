@@ -337,7 +337,8 @@ export class CoordinateSediComponent implements OnInit {
     this.richiesta = null
     const i = sedi.findIndex(s => s.sedeId === sedeId)
     if (i < 0) {
-      this.errore.set('L’unità locale richiesta non è in questo elenco: cercala fra le altre.')
+      // «Tutte» comprende le sedi attive e i depositi in uso: resta fuori solo una sede disattivata.
+      this.errore.set('L’unità locale del link è disattivata o non c’è più: cambiala nel ritiro.')
       return
     }
     this.primo = i - (i % this.perPagina)

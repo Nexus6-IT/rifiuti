@@ -1,3 +1,4 @@
+import { firstValueFrom } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -7,8 +8,10 @@ import { ArchivioRicevuteMemoria } from './archivio-ricevute.memoria';
 import { CodaRicevute } from './coda-ricevute';
 import { SessioneService } from './sessione.service';
 
-const jwt = (sub: string) =>
-  `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
+const AZIENDA_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const AZIENDA_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const jwt = (sub: string, tenantId = AZIENDA_A) =>
+  `h.${btoa(JSON.stringify({ sub, tenantId })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
 
 const URL_RICEVUTE = '/api/v1/campo/ricevute';
 const nuova = (ritiroId = 'r1', extra: Record<string, unknown> = {}) => ({
@@ -32,8 +35,8 @@ describe('CodaRicevute (coda di uscita delle ricevute)', () => {
   let coda: CodaRicevute;
   let sessione: SessioneService;
 
-  const accedi = (utente: string) =>
-    sessione.salvaDaFragment(`#accessToken=${jwt(utente)}&refreshToken=r`);
+  const accedi = (utente: string, azienda = AZIENDA_A) =>
+    sessione.salvaDaFragment(`#accessToken=${jwt(utente, azienda)}&refreshToken=r`);
   const flush = () => new Promise<void>((r) => setTimeout(r, 0));
   const rispondi = async (fn: (req: ReturnType<HttpTestingController['expectOne']>) => void) => {
     fn(http.expectOne(URL_RICEVUTE));
@@ -213,6 +216,131 @@ describe('CodaRicevute (coda di uscita delle ricevute)', () => {
     http.expectNone(URL_RICEVUTE);
     await coda.scartaDiAltriUtenti();
     expect(await archivio.tutte()).toHaveLength(0);
+  });
+
+  it('lo scarto toglie solo quelle da inviare: una rifiutata resta al suo autore; senza sessione nulla', async () => {
+    accedi('u1');
+    const rifiutata = await coda.registra(nuova());
+    await rispondi(conStato(409));
+    const daInviare = await coda.registra(nuova());
+    await rispondi(senzaRete);
+    sessione.pulisci();
+    expect(coda.diAltriUtenti()).toBe(0);
+    await coda.scartaDiAltriUtenti();
+    expect((await archivio.tutte()).map((r) => r.id).sort()).toEqual(
+      [rifiutata.id, daInviare.id].sort(),
+    );
+    accedi('u2');
+    expect(coda.diAltriUtenti()).toBe(1);
+    await coda.scartaDiAltriUtenti();
+    const restano = await archivio.tutte();
+    expect(restano.map((r) => [r.id, r.stato])).toEqual([[rifiutata.id, 'RIFIUTATO']]);
+    expect(restano[0].firmaPng).toBe('iVBORw0KGgo=');
+  });
+
+  describe('autista che cambia azienda', () => {
+    const vecchia = async (ritiroId = 'r1') =>
+      archivio.salva({
+        id: `vecchia-${ritiroId}`,
+        utenteId: 'u1',
+        ritiroId,
+        firmatarioNome: 'Mario Rossi',
+        firmatoIl: new Date().toISOString(),
+        firmaPng: 'iVBORw0KGgo=',
+        emailCliente: 'c@esempio.it',
+        stato: 'DA_INVIARE',
+        tentativi: 0,
+        errore: null,
+        ricevutoIl: null,
+        pdfSha256: null,
+        contenutoSha256: null,
+        invio: null,
+      });
+
+    it('porta l azienda in cui e nata; con un altra non parte e non si perde', async () => {
+      accedi('u1', AZIENDA_A);
+      const r = await coda.registra(nuova());
+      const prima = http.expectOne(URL_RICEVUTE);
+      expect(prima.request.headers.get('X-Tenant-ID')).toBe(AZIENDA_A);
+      expect(prima.request.body).not.toHaveProperty('aziendaId');
+      senzaRete(prima);
+      await flush();
+      accedi('u1', AZIENDA_B);
+      await coda.avvia();
+      http.expectNone(URL_RICEVUTE);
+      expect(coda.mie()).toEqual([]);
+      expect(coda.daInviare()).toBe(0);
+      expect(coda.diAltraAzienda()).toBe(1);
+      expect((await archivio.tutte())[0]).toMatchObject({ id: r.id, firmaPng: 'iVBORw0KGgo=' });
+      accedi('u1', AZIENDA_A);
+      await coda.avvia();
+      await rispondi((q) => q.flush(ok(r.id)));
+      expect(coda.daInviare()).toBe(0);
+    });
+
+    it('una rifiutata dell altra azienda conserva la firma e si scarta solo a mano', async () => {
+      accedi('u1', AZIENDA_A);
+      await coda.registra(nuova());
+      await rispondi(conStato(409));
+      accedi('u1', AZIENDA_B);
+      expect(coda.diAltraAzienda()).toBe(1);
+      await coda.scartaDiAltraAzienda();
+      expect(await archivio.tutte()).toEqual([]);
+    });
+
+    it('senza azienda (versione precedente): ferma; parte se il ritiro e nel giro scaricato', async () => {
+      await vecchia('r1');
+      await vecchia('r2');
+      accedi('u1', AZIENDA_A);
+      await coda.avvia();
+      http.expectNone(URL_RICEVUTE);
+      expect(coda.senzaAzienda()).toHaveLength(2);
+      expect(coda.daInviare()).toBe(0);
+      expect(coda.perRitiro('r1')).toHaveLength(1);
+      await coda.riconosci(['r1']);
+      await rispondi((q) => q.flush(ok('vecchia-r1')));
+      expect(coda.senzaAzienda().map((r) => r.id)).toEqual(['vecchia-r2']);
+    });
+
+    it('403 dopo un rinnovo che cambia azienda: la coda non si blocca', async () => {
+      accedi('u1', AZIENDA_A);
+      await coda.registra(nuova());
+      const vecchiaReq = http.expectOne(URL_RICEVUTE);
+      const rinnovo = firstValueFrom(sessione.rinnova());
+      http.expectOne('/api/v1/auth/refresh').flush({ accessToken: jwt('u1', AZIENDA_B) });
+      await rinnovo;
+      vecchiaReq.flush({ message: 'x' }, { status: 403, statusText: 'x' });
+      await flush();
+      expect(coda.bloccata()).toBeNull();
+      expect(coda.diAltraAzienda()).toBe(1);
+    });
+
+    it('riconosciute mentre se ne scarta una: la scartata non torna in coda', async () => {
+      await vecchia('r1');
+      await vecchia('r2');
+      accedi('u1', AZIENDA_A);
+      await coda.avvia();
+      await Promise.all([coda.riconosci(['r1', 'r2']), coda.scarta('vecchia-r2')]);
+      await rispondi((q) => q.flush(ok('vecchia-r1')));
+      http.expectNone(URL_RICEVUTE);
+      expect((await archivio.tutte()).map((r) => r.id)).toEqual(['vecchia-r1']);
+    });
+
+    it('senza azienda, confermata per sbaglio (404): torna ferma con firma ed email', async () => {
+      await vecchia();
+      accedi('u1', AZIENDA_B);
+      await coda.avvia();
+      await coda.confermaAzienda();
+      await rispondi(conStato(404, { message: 'Ritiro non trovato.' }));
+      expect(coda.senzaAzienda()).toHaveLength(1);
+      expect((await archivio.tutte())[0]).toMatchObject({
+        stato: 'DA_INVIARE',
+        firmaPng: 'iVBORw0KGgo=',
+        emailCliente: 'c@esempio.it',
+      });
+      await coda.scartaSenzaAzienda();
+      expect(await archivio.tutte()).toEqual([]);
+    });
   });
 
   it('senza sessione non registra', async () => {

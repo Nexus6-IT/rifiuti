@@ -83,13 +83,17 @@ export class GiroService {
   /** `true` se i dati mostrati vengono dalla copia sul telefono, non dalla rete. */
   readonly daArchivio = this._daArchivio.asReadonly();
   private readonly _generazione = signal(0);
-  /** Cresce quando il giro in memoria e' stato scartato (cambio giorno): la pagina lo ricarica. */
+  /** Cresce quando il giro in memoria e' stato scartato (cambio giorno o azienda): la pagina lo ricarica. */
   readonly generazione = this._generazione.asReadonly();
   private pulizia: Promise<void> = Promise.resolve();
 
   constructor() {
     // Fine sessione o cambio utente: la memoria non deve tenere il giro del precedente.
-    this.sessione.allaChiusura(() => this.azzeraMemoria());
+    // Se l'utente resta (azienda cambiata al rinnovo) la pagina e' aperta e deve ricaricarlo.
+    this.sessione.allaChiusura(({ stessoUtente }) => {
+      this.azzeraMemoria();
+      if (stessoUtente) this._generazione.update((n) => n + 1);
+    });
   }
 
   carica(data: string): Observable<GiroVista> {

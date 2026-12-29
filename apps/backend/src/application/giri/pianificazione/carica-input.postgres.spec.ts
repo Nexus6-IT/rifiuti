@@ -280,6 +280,7 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
                 autistaSalvato: false,
                 avvisi: [],
                 produttore: 'Officina Alfa',
+                sedeId: a.produttore.sedeId,
                 sede: 'Via Roma 1',
                 comune: 'Roma',
                 cerCode: '15 01 01',

@@ -22,6 +22,8 @@ test.use({
   timezoneId: 'Europe/Rome',
 })
 
+/** Azienda del token: l'app spedisce solo le voci nate con la stessa azienda. */
+const AZIENDA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const OGGI = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date())
 
 const GIRO = {
@@ -54,7 +56,7 @@ const GIRO = {
 
 const sessione = (utente: string) =>
   JSON.stringify({
-    accessToken: `h.${Buffer.from(JSON.stringify({ sub: utente })).toString('base64url')}.s`,
+    accessToken: `h.${Buffer.from(JSON.stringify({ sub: utente, tenantId: AZIENDA })).toString('base64url')}.s`,
     refreshToken: 'tok-r',
   })
 

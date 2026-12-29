@@ -410,7 +410,10 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
                           <p class="avviso">
                             {{ testoMotivo[m] }}
                             <ng-container
-                              *ngTemplateOutlet="collegamenti; context: { $implicit: m }"
+                              *ngTemplateOutlet="
+                                collegamenti;
+                                context: { $implicit: m, sedeId: t.sedeId }
+                              "
                             />
                           </p>
                         }
@@ -562,9 +565,14 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
       }
     </section>
 
-    <ng-template #collegamenti let-codice>
+    <ng-template #collegamenti let-codice let-sedeId="sedeId">
       @for (r of rimedi(codice); track r.rotta) {
-        <a class="rimedio" [routerLink]="r.rotta">{{ r.testo }}</a>
+        <a
+          class="rimedio"
+          [routerLink]="r.rotta"
+          [queryParams]="r.perSede && sedeId ? { sede: sedeId } : null"
+          >{{ r.testo }}</a
+        >
       }
     </ng-template>
 

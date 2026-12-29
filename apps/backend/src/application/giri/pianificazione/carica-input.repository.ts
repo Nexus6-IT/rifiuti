@@ -64,6 +64,7 @@ const SELECT_RITIRO = {
   trasportatore: { select: { ditta: { select: { ragioneSociale: true } } } },
   produttoreSede: {
     select: {
+      id: true,
       denominazione: true,
       via: true,
       civico: true,
@@ -307,6 +308,7 @@ function inAnteprima(r: RigaRitiro, sbloccati: ReadonlySet<string>): RitiroInAnt
     motivoBlocco,
     autistaSalvato: motivoBlocco !== null && r.autistaId !== null,
     produttore: r.produttore.ditta.ragioneSociale,
+    sedeId: s.id,
     sede: s.denominazione || `${s.via} ${s.civico}`,
     comune: s.comune,
     cerCode: r.cerCode,
