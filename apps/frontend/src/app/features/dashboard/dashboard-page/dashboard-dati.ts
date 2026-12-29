@@ -11,8 +11,8 @@ import { TonoStato } from '../../../shared/models/stati-fir'
 
 /**
  * Tutto il mese di `oggi`, mese UTC come nel backend (barre e previsione), cosi' «FIR del mese» e
- * «Formulari per mese» contano lo stesso mese. La data è quella di trasporto, che può essere più
- * avanti di oggi: per questo si arriva a fine mese.
+ * «Formulari per mese» contano lo stesso mese. La data è la presa in carico e, se manca, il
+ * trasporto, che può essere più avanti di oggi: per questo si arriva a fine mese.
  */
 export function intervalloMeseCorrente(oggi: Date): { startDate: Date; endDate: Date } {
   return {

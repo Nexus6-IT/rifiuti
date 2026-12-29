@@ -10,8 +10,8 @@ import {
 /**
  * Andamento Controller
  *
- * GET /dashboard/andamento — formulari per mese di trasporto negli ultimi dodici
- * mesi per il tenant corrente (Task 4 del piano cruscotto): un conteggio
+ * GET /dashboard/andamento — formulari per mese di presa in carico (se manca, di trasporto)
+ * negli ultimi dodici mesi per il tenant corrente (Task 4 del piano cruscotto): un conteggio
  * dice dove sei, questa serie dice dove stai andando.
  *
  * Quali FIR contano e in che data: `application/analytics/popolazione-fir.ts`.
@@ -33,10 +33,12 @@ export class AndamentoController {
   @Get('andamento')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Formulari per mese di trasporto negli ultimi dodici mesi',
+    summary:
+      'Formulari per mese di presa in carico (se manca, di trasporto) negli ultimi dodici mesi',
     description: `
       Serie mensile (12 mesi, il più recente è il mese corrente) dei
-      formulari compiuti del tenant corrente, nel mese del trasporto, per il
+      formulari compiuti del tenant corrente, nel mese della presa in carico (se manca,
+      del trasporto), per il
       grafico "Andamento" del cruscotto.
     `,
   })

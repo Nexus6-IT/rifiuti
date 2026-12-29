@@ -15,7 +15,7 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
     {
       nome: 'FIR del mese e Formulari per mese',
       testo:
-        'I formulari del mese in corso divisi per stato, e quelli degli ultimi dodici mesi. Il mese è quello del trasporto.',
+        'I formulari del mese in corso divisi per stato, e quelli degli ultimi dodici mesi. Il mese è quello della presa in carico; se manca, quello del trasporto.',
     },
     {
       nome: 'Deposito temporaneo',

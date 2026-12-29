@@ -89,7 +89,11 @@ function annoMese(mese: string): string {
             preserveAspectRatio="none"
             role="img"
             [attr.aria-label]="
-              'Formulari per mese di trasporto: ' + periodo + ', media ' + mediaTesto + ' al mese'
+              'Formulari per mese di presa in carico (se manca, di trasporto): ' +
+              periodo +
+              ', media ' +
+              mediaTesto +
+              ' al mese'
             "
             data-testid="andamento-grafico"
           >
@@ -129,7 +133,7 @@ function annoMese(mese: string): string {
       <!-- Alternativa testuale: il grafico da solo non dice nulla a uno screen reader. -->
       <table class="sr-only" data-testid="andamento-tabella-testuale">
         <caption>
-          Formulari per mese di trasporto, ultimi dodici mesi
+          Formulari per mese di presa in carico (se manca, di trasporto), ultimi dodici mesi
         </caption>
         <thead>
           <tr>

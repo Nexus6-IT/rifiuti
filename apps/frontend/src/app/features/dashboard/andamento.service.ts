@@ -4,7 +4,7 @@ import { Observable } from 'rxjs'
 import { environment } from '../../../environments/environment'
 
 /**
- * Formulari di un mese ('YYYY-MM'), per data di trasporto — v.
+ * Formulari di un mese ('YYYY-MM'), per data di presa in carico (se manca, di trasporto) — v.
  * `raccogli-andamento-mensile.use-case.ts` sul backend.
  */
 export interface AndamentoMensileVoce {
