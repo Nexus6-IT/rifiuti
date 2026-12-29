@@ -336,7 +336,7 @@ describe('MappaGiriComponent', () => {
     let fixture: ComponentFixture<OspiteComponent>
     let radice: HTMLElement
 
-    function montaVero(imposta: Partial<OspiteComponent> = {}): void {
+    function montaVero(imposta: Partial<OspiteComponent> = {}, template?: string): void {
       const vero = TestBed.inject(LEAFLET)
       const senzaRete = {
         ...vero,
@@ -347,6 +347,7 @@ describe('MappaGiriComponent', () => {
         imports: [OspiteComponent],
         providers: [{ provide: LEAFLET, useValue: senzaRete }],
       })
+      if (template) TestBed.overrideTemplate(OspiteComponent, template)
       fixture = TestBed.createComponent(OspiteComponent)
       Object.assign(fixture.componentInstance, imposta)
       radice = fixture.nativeElement
@@ -413,6 +414,20 @@ describe('MappaGiriComponent', () => {
       const chiuso = radice.querySelector<HTMLElement>('.leaflet-tooltip')
       expect(chiuso === null || chiuso.style.opacity === '0').toBeTrue()
       expect(fixture.componentInstance.selezionati).toEqual(['x', 'x'])
+    })
+
+    it('se nessuno ascolta la selezione i punti non si presentano come pulsanti', () => {
+      montaVero(
+        { sciolti: [punto('x', 45.15, 9.15)] },
+        '<app-mappa-giri [linee]="linee" [puntiSciolti]="sciolti" />'
+      )
+
+      for (const el of [tappa('2. Sede b'), cerchio()]) {
+        expect(el.getAttribute('role')).toBe('img')
+        expect(el.getAttribute('aria-label')).toContain('Sede')
+        expect(el.hasAttribute('tabindex')).toBeFalse()
+        expect(premi(el, ' ').defaultPrevented).toBeFalse()
+      }
     })
 
     it('dopo un ridisegno rimette il focus sul punto che lo aveva', () => {

@@ -246,6 +246,8 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
       icon: this.icona('giri-icona', testo, colore, '50%'),
       title: punto.etichetta,
       draggable: this.spostabile,
+      // Con `keyboard` Leaflet mette da se' tabindex e role=button.
+      keyboard: this.puntoSelezionato.observed,
     })
     marker.on('click', () => this.seleziona(punto.id))
     if (this.spostabile) {
@@ -263,9 +265,14 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
    * genera un click e i circleMarker non sono nemmeno raggiungibili con Tab.
    */
   private accessibile(el: HTMLElement | SVGElement, punto: PuntoMappa, numero: string): void {
+    el.setAttribute('aria-label', numero ? `${numero}. ${punto.etichetta}` : punto.etichetta)
+    // Un pulsante che non fa nulla confonde: senza chi ascolta il punto e' solo un'immagine.
+    if (!this.puntoSelezionato.observed) {
+      el.setAttribute('role', 'img')
+      return
+    }
     el.setAttribute('tabindex', '0')
     el.setAttribute('role', 'button')
-    el.setAttribute('aria-label', numero ? `${numero}. ${punto.etichetta}` : punto.etichetta)
     el.addEventListener('keydown', evento => {
       const { key, repeat } = evento as KeyboardEvent
       if (key !== 'Enter' && key !== ' ') return
