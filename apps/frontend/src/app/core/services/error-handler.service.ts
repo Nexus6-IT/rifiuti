@@ -1,13 +1,17 @@
 import { Injectable, ErrorHandler } from '@angular/core'
 import { HttpErrorResponse } from '@angular/common/http'
 import { MessageService } from 'primeng/api'
+import { PaginaNonCaricataService, pezzoNonCaricato } from './pagina-non-caricata'
 import { aziendaCambiata } from '../interceptors/scrittura-bloccata.interceptor'
 
 @Injectable({
   providedIn: 'root',
 })
 export class GlobalErrorHandler implements ErrorHandler {
-  constructor(private messageService: MessageService) {}
+  constructor(
+    private messageService: MessageService,
+    private paginaNonCaricata: PaginaNonCaricataService
+  ) {}
 
   handleError(error: Error | HttpErrorResponse): void {
     console.error('Global error caught:', error)
@@ -15,6 +19,8 @@ export class GlobalErrorHandler implements ErrorHandler {
     if (error instanceof HttpErrorResponse) {
       // HTTP Error
       this.handleHttpError(error)
+    } else if (pezzoNonCaricato(error)) {
+      this.paginaNonCaricata.segnala(error)
     } else {
       // Client Error
       this.handleClientError(error)

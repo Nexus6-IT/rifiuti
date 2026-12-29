@@ -10,6 +10,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { Router, provideRouter } from '@angular/router'
 import { DialogModule } from 'primeng/dialog'
 import { FeatureFlagsService } from '../core/services/feature-flags.service'
+import { PaginaNonCaricataService } from '../core/services/pagina-non-caricata'
 import { GuidaContesto, Identita } from './contesto'
 import { GuidaGuscioComponent } from './guida-guscio.component'
 import { GuidaInvitoComponent } from './guida-invito.component'
@@ -456,7 +457,13 @@ describe('guida: motore', () => {
     await assesta(f)
     const [blocco] = await f.getDeferBlocks()
     await blocco.render(DeferBlockState.Error)
-    expect((f.nativeElement as HTMLElement).textContent).toContain('non è disponibile')
+    const host = f.nativeElement as HTMLElement
+    expect(host.textContent).toContain('non è disponibile')
+    const ricarica = Array.from(host.querySelectorAll('button')).find(
+      b => b.textContent?.trim() === 'Ricarica'
+    )
+    ricarica!.click()
+    expect(TestBed.inject(PaginaNonCaricataService).richiesta()).toEqual({ puoRestare: true })
   })
 
   it('il tour blocca il contenuto evidenziato e si chiude se si cambia pagina', async () => {

@@ -9,6 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import { FeatureFlagsService } from '../core/services/feature-flags.service'
+import { PaginaNonCaricataService } from '../core/services/pagina-non-caricata'
 import { GuidaContesto } from './contesto'
 import { GuidaPannelloComponent } from './guida-pannello.component'
 import { GuidaService } from './guida.service'
@@ -35,6 +36,7 @@ export const CHIAVE_FORZA_GUSCIO = 'wasteflow.guida.forza-guscio'
       @if (guida.aperta()) {
         <div class="guida-guasto" role="alert">
           <span>La guida non è disponibile ora. Ricarica la pagina e riprova.</span>
+          <button type="button" class="guida-invito-apri" (click)="ricarica()">Ricarica</button>
           <button type="button" class="guida-invito-apri" (click)="guida.chiudi()">Chiudi</button>
         </div>
       }
@@ -45,6 +47,7 @@ export const CHIAVE_FORZA_GUSCIO = 'wasteflow.guida.forza-guscio'
 export class GuidaGuscioComponent {
   protected readonly guida = inject(GuidaService)
   private readonly tour = inject(TourService)
+  private readonly nonCaricata = inject(PaginaNonCaricataService)
   private readonly contesto = inject(GuidaContesto)
   private readonly ff = inject(FeatureFlagsService)
   private readonly automatico = inject(navigatoreAutomatico)
@@ -71,6 +74,12 @@ export class GuidaGuscioComponent {
         this.attesa = setTimeout(() => void this.avviaTourGuscio(), 500)
       })
     })
+  }
+
+  /** Passa dall'avviso comune, che ricorda le modifiche non salvate. */
+  protected ricarica(): void {
+    this.guida.chiudi()
+    this.nonCaricata.mostra({ puoRestare: true })
   }
 
   @HostListener('document:keydown', ['$event'])

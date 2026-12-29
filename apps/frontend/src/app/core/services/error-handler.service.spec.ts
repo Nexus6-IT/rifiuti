@@ -1,5 +1,7 @@
+import { TestBed } from '@angular/core/testing'
 import { HttpErrorResponse } from '@angular/common/http'
 import { MessageService } from 'primeng/api'
+import { PaginaNonCaricataService } from './pagina-non-caricata'
 import { GlobalErrorHandler } from './error-handler.service'
 
 describe('GlobalErrorHandler: 403', () => {
@@ -7,7 +9,9 @@ describe('GlobalErrorHandler: 403', () => {
     spyOn(console, 'error')
     const messaggi = new MessageService()
     const add = spyOn(messaggi, 'add')
-    new GlobalErrorHandler(messaggi).handleError(new HttpErrorResponse({ status: 403, error }))
+    new GlobalErrorHandler(messaggi, TestBed.inject(PaginaNonCaricataService)).handleError(
+      new HttpErrorResponse({ status: 403, error })
+    )
     return add.calls.mostRecent().args[0].detail
   }
 
