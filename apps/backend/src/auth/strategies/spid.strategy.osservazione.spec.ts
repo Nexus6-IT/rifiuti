@@ -13,6 +13,7 @@ const ENTITY_ID = 'https://test-wasteflow.example.com'
 const ADESSO = new Date('2026-12-29T10:00:00.000Z')
 const EMAIL = 'mario.rossi@example.com'
 const KEYCLOAK_ID = '11111111-2222-4333-8444-555555555555'
+const ALTRO_KEYCLOAK_ID = '99999999-2222-4333-8444-555555555555'
 
 const fra = (secondi: number) => new Date(ADESSO.getTime() + secondi * 1000).toISOString()
 
@@ -248,6 +249,80 @@ describe('SpidStrategy, osservazione del login', () => {
       }
       expect(prisma.user.update).not.toHaveBeenCalled()
       expect(prisma.user.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('identità Keycloak', () => {
+    const identita = () => righe('saml_osservazione_identita')
+    const riga = (esito: string) => ({
+      evento: 'saml_osservazione_identita',
+      esito,
+      utenteId: 'utente-interno',
+    })
+
+    it.each<[string, Record<string, string>, string]>([
+      ['mancante', {}, 'mancante'],
+      ['vuoto', { keycloakId: '' }, 'mancante'],
+      ['diverso', { keycloakId: ALTRO_KEYCLOAK_ID }, 'diverso'],
+      ['uguale', { keycloakId: KEYCLOAK_ID }, 'uguale'],
+    ])(
+      'attributo %s: il login passa e registra il solo id interno',
+      async (_c, attributi, esito) => {
+        await accede(await leggi(xmlAsserzione({ attributi })))
+        expect(identita()).toEqual([riga(esito)])
+        const testo = JSON.stringify([...warn.mock.calls, ...log.mock.calls])
+        for (const vietato of [
+          KEYCLOAK_ID,
+          ALTRO_KEYCLOAK_ID,
+          EMAIL,
+          VALID_FISCAL_CODES.MARIO_ROSSI,
+        ]) {
+          expect(testo).not.toContain(vietato)
+        }
+      }
+    )
+
+    it('solo la differenza è un avviso', async () => {
+      await accede(await leggi(xmlAsserzione({ attributi: { keycloakId: KEYCLOAK_ID } })))
+      expect(warn).not.toHaveBeenCalled()
+      await accede(await leggi(xmlAsserzione({ attributi: { keycloakId: ALTRO_KEYCLOAK_ID } })))
+      expect(warn).toHaveBeenCalledTimes(1)
+    })
+
+    it('nome dell’attributo configurabile', async () => {
+      const leggiConfig = config.get.getMockImplementation() as (chiave: string) => unknown
+      config.get.mockImplementation((chiave: string) =>
+        chiave === 'SPID_KEYCLOAK_ID_ATTRIBUTE' ? 'idUtente' : leggiConfig(chiave)
+      )
+      await accede(
+        await leggi(
+          xmlAsserzione({ attributi: { idUtente: KEYCLOAK_ID, keycloakId: ALTRO_KEYCLOAK_ID } })
+        )
+      )
+      expect(identita()).toEqual([riga('uguale')])
+    })
+
+    it('errore interno del confronto: il login passa', async () => {
+      const profilo = await leggi(xmlAsserzione())
+      Object.defineProperty(profilo, 'attributes', {
+        get: () => {
+          throw new TypeError(`dato privato ${EMAIL}`)
+        },
+      })
+      await accede(profilo)
+      expect(identita()).toEqual([
+        {
+          evento: 'saml_osservazione_identita',
+          esito: 'verifica-non-riuscita',
+          errore: 'TypeError',
+        },
+      ])
+    })
+
+    it('la verifica dell’asserzione in errore non salta il confronto dell’identità', async () => {
+      const profilo = await leggi(xmlAsserzione({ attributi: { keycloakId: KEYCLOAK_ID } }))
+      await accede({ ...profilo, getAssertion: undefined })
+      expect(identita()).toEqual([riga('uguale')])
     })
   })
 })

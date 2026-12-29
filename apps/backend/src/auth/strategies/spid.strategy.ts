@@ -8,7 +8,7 @@ import { PassportStrategy } from '@nestjs/passport'
 import { Strategy, Profile } from 'passport-saml'
 import { ConfigService } from '@nestjs/config'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
-import { rifiutiPrevisti } from './osservazione-saml'
+import { confrontaIdentita, rifiutiPrevisti } from './osservazione-saml'
 
 export interface SpidProfile extends Profile {
   fiscalCode: string
@@ -132,6 +132,7 @@ export class SpidStrategy extends PassportStrategy(Strategy, 'spid') {
     // Il callback rifiuta l'utente disabilitato: quel login non e' accettato e non va osservato.
     if (!user.disabilitatoIl) {
       this.osservaAsserzione(profile)
+      this.osservaIdentita(profile, user)
     }
 
     return {
@@ -155,6 +156,21 @@ export class SpidStrategy extends PassportStrategy(Strategy, 'spid') {
       if (motivi.length > 0) {
         this.logger.warn(JSON.stringify({ evento, esito: 'verrebbe-rifiutata', motivi }))
       }
+    })
+  }
+
+  /**
+   * Registra se l'id Keycloak dell'asserzione e' quello dell'utente trovato per codice fiscale.
+   * L'attributo arriva solo dopo aver aggiunto il mapper sul client SAML: fino ad allora l'esito e' «mancante».
+   */
+  private osservaIdentita(profile: SpidProfile, user: { id: string; keycloakId: string }): void {
+    this.osserva('saml_osservazione_identita', evento => {
+      const attributo = this.configService.get<string>('SPID_KEYCLOAK_ID_ATTRIBUTE') || 'keycloakId'
+      const attributi = profile.attributes as Record<string, unknown> | undefined
+      const esito = confrontaIdentita(attributi?.[attributo], user.keycloakId)
+      const riga = JSON.stringify({ evento, esito, utenteId: user.id })
+      if (esito === 'diverso') this.logger.warn(riga)
+      else this.logger.log(riga)
     })
   }
 

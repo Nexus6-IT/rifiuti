@@ -108,3 +108,11 @@ function rifiutiPerDestinatario(
   }
   return []
 }
+
+export type EsitoIdentita = 'mancante' | 'diverso' | 'uguale'
+
+/** Confronta l'id Keycloak portato dall'asserzione con quello salvato sull'utente trovato per codice fiscale. */
+export function confrontaIdentita(ricevuto: unknown, salvato: string): EsitoIdentita {
+  if (ricevuto === undefined || ricevuto === null || ricevuto === '') return 'mancante'
+  return ricevuto === salvato ? 'uguale' : 'diverso'
+}
