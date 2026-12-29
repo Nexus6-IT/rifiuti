@@ -1,11 +1,7 @@
 import type { OrigineCoordinate } from '@prisma/client'
 import type { IndirizzoAzienda } from './geocodifica.porta'
 
-/** Identico a `Punto` di `domain/giri/tipi.ts` (altro branch): al merge resta solo quello. */
-export interface Punto {
-  lat: number
-  lon: number
-}
+export type { Punto } from '../../../domain/giri/tipi'
 
 export const FILTRI_COORDINATE = ['da-sistemare', 'tutte'] as const
 export type FiltroCoordinate = (typeof FILTRI_COORDINATE)[number]

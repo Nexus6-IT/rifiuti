@@ -262,6 +262,10 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
     chiavi: ['ritiri'],
     motivo: 'Coordinate delle sedi per la pianificazione dei giri',
   },
+  'api/giri/zone.controller.ts': {
+    chiavi: ['ritiri'],
+    motivo: 'Pianificazione dei giri: zone e depositi',
+  },
   'api/ritiri/ritiri.controller.ts': { chiavi: ['ritiri'], motivo: 'Ritiri programmati' },
   'api/ritiri/stampa-ritiri.controller.ts': {
     chiavi: ['ritiri'],
