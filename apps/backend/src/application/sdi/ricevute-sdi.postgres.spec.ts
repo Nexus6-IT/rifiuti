@@ -42,6 +42,7 @@ import {
   PrismaService,
   creaPrismaServiceApplicativo,
 } from '../../infrastructure/persistence/prisma.service'
+import { decifraSegreto } from '../../infrastructure/crypto/segreti'
 import { creaBancoT20, type BancoT20 } from '../../test-support/fatturazione-annullo-di-test'
 import type { AziendaT18 } from '../../test-support/fatturazione-t18-di-test'
 import { pulisciTenantDiTest } from '../../test-support/legami-di-test'
@@ -55,7 +56,7 @@ import type {
 } from '../fatturazione/sdi/provider-sdi.port'
 import { RegistroProviderSdi } from '../fatturazione/sdi/registro-provider-sdi'
 import { XmlDocumentoService } from '../fatturazione/xml-documento.service'
-import { ConfigurazioneSdiService } from './configurazione-sdi.service'
+import { ConfigurazioneSdiService, type DatiConfigurazioneSdi } from './configurazione-sdi.service'
 import { ElaboraEventiSdiService } from './elabora-eventi-sdi.service'
 import { ElaboraInvioSdiService } from './elabora-invio-sdi.service'
 import { InvioSdiService } from './invio-sdi.service'
@@ -188,7 +189,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
   }, 180_000)
 
   /** Azienda con SDI configurata (provider fake, segreto del webhook) e una trasmissione INVIATA. */
-  async function aziendaConInviata(): Promise<{
+  async function aziendaConInviata(ambiente = 'SANDBOX'): Promise<{
     az: AziendaT18
     token: string
     trasmissioneId: string
@@ -197,7 +198,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
     const az = await b.t19.azienda()
     const creata = await configurazione.imposta(az.tenantId, az.utenteId, {
       provider: 'fake',
-      ambiente: 'SANDBOX',
+      ambiente,
       segretoWebhook: SEGRETO,
       versione: 0,
     })
@@ -699,6 +700,185 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       const esito = await job.eseguiEventi()
       expect(esito?.elaborati).toBeGreaterThanOrEqual(1)
       expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+    }, 120_000)
+  })
+
+  describe('indirizzo di prima di un cambio di ambiente o provider', () => {
+    const GIORNI = 86_400_000
+    const cambia = async (az: AziendaT18, dati: Partial<DatiConfigurazioneSdi> = {}) =>
+      configurazione.imposta(az.tenantId, az.utenteId, {
+        provider: 'fake',
+        ambiente: 'SANDBOX',
+        versione: (await configurazione.leggi(az.tenantId)).versione,
+        ...dati,
+      })
+    const precedenti = (tenantId: string) =>
+      owner.tokenWebhookSdiPrecedente.findMany({ where: { tenantId } })
+    const consegna = (token: string, corpo: Buffer, segreto = SEGRETO) =>
+      webhook.ricevi('fake', token, firma(corpo, undefined, segreto), corpo)
+    const concludi = (id: string, quando: Date, statoFinale = 'CONSEGNATA') =>
+      owner.$executeRawUnsafe(
+        `UPDATE trasmissioni_sdi SET stato = $2::stato_trasmissione_sdi, updated_at = $3::timestamptz
+         WHERE id = $1::uuid`,
+        id,
+        statoFinale,
+        quando.toISOString()
+      )
+
+    it('la notifica di una fattura vera inviata prima arriva ancora, e porta il suo ambiente', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      const nuova = await cambia(x.az)
+      expect(nuova.webhookToken).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      expect(nuova.webhookToken).not.toBe(x.token)
+
+      const corpo = corpoWebhook('e-1', x.idProvider, notifica('RC'))
+      expect((await consegna(x.token, corpo)).tipo).toBe('RICEVUTO')
+      const [e] = await owner.eventoSdiRicevuto.findMany({ where: { tenantId: x.az.tenantId } })
+      expect(e.idEventoProvider).toBe('PRODUZIONE:e-1')
+      expect(e.corpo).toMatchObject({ ambiente: 'PRODUZIONE' })
+      await eventi.giroAzienda(x.az.tenantId, dopo(1000))
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+    }, 120_000)
+
+    it('una fattura ricevuta al vecchio indirizzo non entra: successo e segnalazione senza dati', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      const nuova = await cambia(x.az)
+      const captureMessage = Sentry.captureMessage as unknown as jest.Mock
+      captureMessage.mockClear()
+      const corpo = Buffer.from(
+        JSON.stringify({
+          id: 'e-passiva',
+          fatturaRicevuta: { idProvider: 'fattura-riservata', nomeFile: 'IT01234567890_00001.xml' },
+        })
+      )
+
+      expect((await consegna(x.token, corpo)).tipo).toBe('RICEVUTO')
+      expect(await nEventi(x.az.tenantId)).toBe(0)
+      expect(captureMessage).toHaveBeenCalledTimes(1)
+      const segnalata = JSON.stringify(captureMessage.mock.calls)
+      expect(segnalata).toContain(x.az.tenantId)
+      for (const v of ['fattura-riservata', '01234567890', x.token]) {
+        expect(segnalata).not.toContain(v)
+      }
+      // Dal nuovo indirizzo entra.
+      expect((await consegna(nuova.webhookToken!, corpo)).tipo).toBe('RICEVUTO')
+      expect(await nEventi(x.az.tenantId)).toBe(1)
+    }, 120_000)
+
+    it('segreto cambiato insieme all’ambiente: ogni indirizzo vuole il suo', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      const nuova = await cambia(x.az, { segretoWebhook: 'segreto-nuovo' })
+      const corpo = corpoWebhook('e-1', x.idProvider, notifica('RC'))
+
+      expect((await consegna(x.token, corpo, 'segreto-nuovo')).tipo).toBe('NON_AUTENTICO')
+      expect((await consegna(nuova.webhookToken!, corpo)).tipo).toBe('NON_AUTENTICO')
+      expect(await nEventi(x.az.tenantId)).toBe(0)
+
+      expect((await consegna(x.token, corpo)).tipo).toBe('RICEVUTO')
+      await eventi.giroAzienda(x.az.tenantId, dopo(1000))
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+    }, 120_000)
+
+    it('il segreto si copia cifrato, si decifra e non compare in risposte e audit', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      const nuova = await cambia(x.az, { segretoWebhook: 'segreto-nuovo' })
+      const [p] = await precedenti(x.az.tenantId)
+
+      expect(p).toMatchObject({
+        provider: 'fake',
+        ambiente: 'PRODUZIONE',
+        tokenSha256: createHash('sha256').update(x.token).digest('hex'),
+      })
+      expect(decifraSegreto(p.segretoCifrato, 'chiave-di-cifratura-di-prova', 'X')).toBe(SEGRETO)
+      const audit = await owner.activityLog.findMany({ where: { tenantId: x.az.tenantId } })
+      const esposto = JSON.stringify([nuova, await configurazione.leggi(x.az.tenantId), audit])
+      for (const v of [SEGRETO, 'segreto-nuovo', p.segretoCifrato, p.tokenSha256]) {
+        expect(esposto).not.toContain(v)
+      }
+      expect(JSON.stringify(audit)).not.toContain(nuova.webhookToken)
+    }, 120_000)
+
+    it('rigenerare a mano revoca subito anche gli indirizzi di prima', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      const nuova = await cambia(x.az)
+      await configurazione.rigeneraToken(x.az.tenantId, x.az.utenteId, nuova.versione)
+
+      const corpo = corpoWebhook('e-1', x.idProvider, notifica('RC'))
+      expect((await consegna(x.token, corpo)).tipo).toBe('NON_TROVATO')
+      expect((await consegna(nuova.webhookToken!, corpo)).tipo).toBe('NON_TROVATO')
+      expect(await precedenti(x.az.tenantId)).toEqual([])
+    }, 120_000)
+
+    it('un salvataggio che non cambia provider né ambiente non rigenera', async () => {
+      const x = await aziendaConInviata()
+      const r = await cambia(x.az, { credenziali: { apiKey: 'nuova' }, segretoWebhook: SEGRETO })
+      expect(r.webhookToken).toBeUndefined()
+      const corpo = corpoWebhook('e-1', x.idProvider, notifica('RC'))
+      expect((await consegna(x.token, corpo)).tipo).toBe('RICEVUTO')
+      expect(await precedenti(x.az.tenantId)).toEqual([])
+    }, 120_000)
+
+    it('senza invii in attesa né conclusi da poco, o senza segreto, il vecchio non si conserva', async () => {
+      const vecchia = await aziendaConInviata('PRODUZIONE')
+      await concludi(vecchia.trasmissioneId, new Date(Date.now() - 31 * GIORNI))
+      const recente = await aziendaConInviata('PRODUZIONE')
+      await concludi(recente.trasmissioneId, new Date(Date.now() - 29 * GIORNI))
+      const senzaSegreto = await aziendaConInviata('PRODUZIONE')
+      await cambia(senzaSegreto.az, { ambiente: 'PRODUZIONE', segretoWebhook: null })
+
+      for (const x of [vecchia, recente, senzaSegreto]) await cambia(x.az)
+
+      expect(await precedenti(vecchia.az.tenantId)).toEqual([])
+      expect(await precedenti(recente.az.tenantId)).toHaveLength(1)
+      expect(await precedenti(senzaSegreto.az.tenantId)).toEqual([])
+      const corpo = corpoWebhook('e-1', vecchia.idProvider, notifica('RC'))
+      expect((await consegna(vecchia.token, corpo)).tipo).toBe('NON_TROVATO')
+    }, 180_000)
+
+    it('pulizia: resta finché un invio di allora è in attesa e per 30 giorni dalla conclusione', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      await cambia(x.az)
+      const t = x.az.tenantId
+      const ora = Date.now()
+      const pulisci = (ms: number) => polling.pulisciTokenPrecedenti(t, new Date(ora + ms))
+
+      expect(await pulisci(400 * GIORNI)).toBe(0)
+      await concludi(x.trasmissioneId, new Date(ora))
+      expect(await pulisci(29 * GIORNI)).toBe(0)
+      // Tornati in produzione, un invio nuovo usa l'indirizzo nuovo: il vecchio non lo aspetta.
+      const [doc] = await b.definitivi(x.az, 1)
+      await owner.$executeRawUnsafe(
+        `INSERT INTO trasmissioni_sdi
+           (tenant_id, documento_id, provider, ambiente, nome_file, xml_sha256, stato, created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, 'fake', 'PRODUZIONE', 'IT01234567890_00098.xml', repeat('a', 64),
+                 'DA_INVIARE', now() + interval '1 hour', now())`,
+        t,
+        doc.id
+      )
+      expect(await pulisci(31 * GIORNI)).toBe(1)
+      expect(await precedenti(t)).toEqual([])
+      const corpo = corpoWebhook('e-1', x.idProvider, notifica('RC'))
+      expect((await consegna(x.token, corpo)).tipo).toBe('NON_TROVATO')
+    }, 120_000)
+
+    it('pulizia: una fattura alla PA consegnata aspetta ancora l’esito', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      await cambia(x.az)
+      await concludi(x.trasmissioneId, new Date())
+      // Senza i trigger: un documento definitivo non cambia formato.
+      await owner.$transaction([
+        owner.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
+        owner.$executeRawUnsafe(
+          `UPDATE documenti_fattura SET formato_trasmissione = 'FPA12'
+           WHERE id = (SELECT documento_id FROM trasmissioni_sdi WHERE id = $1::uuid)`,
+          x.trasmissioneId
+        ),
+      ])
+      const tra = (ms: number) =>
+        polling.pulisciTokenPrecedenti(x.az.tenantId, new Date(Date.now() + ms))
+      expect(await tra(60 * GIORNI)).toBe(0)
+      await concludi(x.trasmissioneId, new Date(), 'ACCETTATA')
+      expect(await tra(31 * GIORNI)).toBe(1)
     }, 120_000)
   })
 

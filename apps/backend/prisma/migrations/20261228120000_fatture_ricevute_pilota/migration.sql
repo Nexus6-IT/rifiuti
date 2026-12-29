@@ -19,12 +19,16 @@
 --      di «e' di prova»: una fattura di prova non deve nascondere quella vera con la stessa chiave.
 --   7. `eventi_sdi_ricevuti.risolto_il`, `risolto_da`, `risolto_motivo`: un arrivo scartato segnato come
 --      risolto da una persona. L'evento non si cancella; i tre campi stanno insieme (CHECK).
+--   8. `token_webhook_sdi_precedenti`: indirizzi del webhook validi prima di un cambio di provider o ambiente,
+--      col segreto di allora (cifrato). Servono solo alle notifiche delle fatture gia' emesse e si cancellano
+--      quando non ne mancano piu'. Tabella nuova e vuota, RLS ENABLE + FORCE.
 --
 -- Sicura in deploy: nessun dato esistente cambia; i due DROP sono di indici sostituiti da altri piu' larghi,
 -- che le righe esistenti rispettano gia'. Il codice precedente ignora le novita' (i suoi INSERT usano
--- `ON CONFLICT DO NOTHING` senza nominare l'indice). Le tabelle toccate hanno gia' RLS ENABLE + FORCE.
+-- `ON CONFLICT DO NOTHING` senza nominare l'indice). Le altre tabelle toccate hanno gia' RLS ENABLE + FORCE.
 --
 -- Ripristino a mano, in quest'ordine:
+--   DROP TABLE token_webhook_sdi_precedenti;
 --   ALTER TABLE eventi_sdi_ricevuti DROP COLUMN risolto_il, DROP COLUMN risolto_da, DROP COLUMN risolto_motivo;
 --   ricreare `fatture_ricevute_chiave_key` e `fatture_ricevute_file_id_indice_body_key` di `20261218120000`
 --     (falliscono se intanto e' entrata una fattura di prova uguale a una vera: in quel caso tenere i nuovi);
@@ -94,3 +98,46 @@ ALTER TABLE "eventi_sdi_ricevuti" ADD COLUMN "risolto_il" TIMESTAMPTZ(3),
   ADD COLUMN "risolto_motivo" VARCHAR(200),
   ADD CONSTRAINT "eventi_sdi_ricevuti_risolto_completo"
     CHECK (num_nonnulls("risolto_il", "risolto_da", "risolto_motivo") IN (0, 3));
+
+-- Indirizzi del webhook di prima di un cambio --------------------------------------------
+
+CREATE TABLE "token_webhook_sdi_precedenti" (
+  "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+  "tenant_id" UUID NOT NULL,
+  "provider" VARCHAR(20) NOT NULL,
+  "ambiente" VARCHAR(12) NOT NULL,
+  "token_sha256" CHAR(64) NOT NULL,
+  "segreto_cifrato" TEXT NOT NULL,
+  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "token_webhook_sdi_precedenti_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "token_webhook_sdi_precedenti_ambiente_ammesso" CHECK ("ambiente" IN ('SANDBOX', 'PRODUZIONE')),
+  CONSTRAINT "token_webhook_sdi_precedenti_token_formato" CHECK ("token_sha256" ~ '^[0-9a-f]{64}$'),
+  CONSTRAINT "token_webhook_sdi_precedenti_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE UNIQUE INDEX "token_webhook_sdi_precedenti_token_sha256_key" ON "token_webhook_sdi_precedenti"("token_sha256");
+CREATE INDEX "token_webhook_sdi_precedenti_tenant_id_idx" ON "token_webhook_sdi_precedenti"("tenant_id");
+
+ALTER TABLE "token_webhook_sdi_precedenti" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "token_webhook_sdi_precedenti" FORCE ROW LEVEL SECURITY;
+CREATE POLICY isolamento_azienda ON "token_webhook_sdi_precedenti"
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY sola_lettura ON "token_webhook_sdi_precedenti" FOR SELECT TO wasteflow_lettura USING (true);
+
+-- Privilegi minimi: l'applicativo non aggiorna; il sistema trova l'azienda dall'hash e non legge il segreto.
+-- Valgono se i ruoli esistono gia'; altrimenti li applica `ops/db-ruoli.sh`.
+DO $privilegi$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wasteflow_app') THEN
+    REVOKE ALL ON "token_webhook_sdi_precedenti" FROM wasteflow_app;
+    GRANT SELECT, INSERT, DELETE ON "token_webhook_sdi_precedenti" TO wasteflow_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wasteflow_sistema') THEN
+    REVOKE ALL ON "token_webhook_sdi_precedenti" FROM wasteflow_sistema;
+    GRANT SELECT ("id", "tenant_id", "provider", "ambiente", "token_sha256")
+      ON "token_webhook_sdi_precedenti" TO wasteflow_sistema;
+  END IF;
+END
+$privilegi$;

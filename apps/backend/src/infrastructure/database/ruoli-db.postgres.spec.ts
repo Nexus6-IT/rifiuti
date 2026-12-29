@@ -310,6 +310,28 @@ describe('Ruoli database (Postgres reale)', () => {
     }
   })
 
+  it('token_webhook_sdi_precedenti: il ruolo di sistema trova l’azienda ma non legge il segreto', async () => {
+    const t = 'token_webhook_sdi_precedenti'
+    const app = comeRuolo('wasteflow_app', PWD_APP_1)
+    const sis = comeRuolo('wasteflow_sistema', PWD_SIS_1)
+    // Un GRANT largo dato a mano: lo script lo toglie.
+    await owner.$executeRawUnsafe(`GRANT ALL ON TABLE ${t} TO wasteflow_app, wasteflow_sistema`)
+    await eseguiScript(owner, PWD_APP_1, PWD_SIS_1)
+
+    expect(await privilegi('wasteflow_app', t)).toEqual({ ...CRUD, UPDATE: false })
+    expect(await privilegi('wasteflow_sistema', t)).toEqual({ ...SOLA_LETTURA, SELECT: false })
+    await sis.$queryRawUnsafe(
+      `SELECT id, tenant_id, provider, ambiente FROM ${t} WHERE token_sha256 = 'x'`
+    )
+    for (const sql of [`SELECT segreto_cifrato FROM ${t}`, `SELECT * FROM ${t}`]) {
+      await expect(sis.$queryRawUnsafe(sql)).rejects.toThrow(/42501|permission denied/i)
+    }
+    await expect(sis.$executeRawUnsafe(`DELETE FROM ${t}`)).rejects.toThrow(
+      /42501|permission denied/i
+    )
+    await app.$queryRawUnsafe(`SELECT segreto_cifrato FROM ${t}`)
+  })
+
   it('se un GRANT manuale ridà UPDATE, DELETE o TRUNCATE sulle tabelle delle pese, lo script li toglie di nuovo', async () => {
     const tutte = [...SOLO_INSERIMENTO, ...SENZA_CANCELLAZIONE]
     try {

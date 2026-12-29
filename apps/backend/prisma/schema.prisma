@@ -214,6 +214,7 @@ model Tenant {
   cedentiFatturazione             CedenteFatturazione[]
   // Fase 4 pezzo 4.5a (SDI)
   configurazioniSdi               ConfigurazioneSdi[]
+  tokenWebhookSdiPrecedenti       TokenWebhookSdiPrecedente[]
   trasmissioniSdi                 TrasmissioneSdi[]
   notificheSdi                    NotificaSdi[]
   eventiSdiRicevuti               EventoSdiRicevuto[]
@@ -4755,6 +4756,26 @@ model ConfigurazioneSdi {
   @@unique([tenantId], map: "configurazioni_sdi_tenant_id_key")
   @@unique([webhookTokenSha256], map: "configurazioni_sdi_webhook_token_sha256_key")
   @@map("configurazioni_sdi")
+}
+
+/// Indirizzo del webhook valido prima di un cambio di provider o ambiente: riconosciuto solo per le notifiche delle fatture gia' emesse, finche' ne mancano. Mai UPDATE; `wasteflow_sistema` legge solo id, azienda, provider, ambiente e hash (GRANT solo in SQL).
+model TokenWebhookSdiPrecedente {
+  id             String   @id(map: "token_webhook_sdi_precedenti_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  /// Provider e ambiente in cui il token valeva.
+  provider       String   @db.VarChar(20)
+  ambiente       String   @db.VarChar(12)
+  tokenSha256    String   @map("token_sha256") @db.Char(64)
+  /// Segreto della firma di allora, copiato gia' cifrato (stesso formato di `configurazioni_sdi`).
+  segretoCifrato String   @map("segreto_cifrato")
+  /// Quando il token e' stato sostituito.
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "token_webhook_sdi_precedenti_tenant_id_fkey")
+
+  @@unique([tokenSha256], map: "token_webhook_sdi_precedenti_token_sha256_key")
+  @@index([tenantId], map: "token_webhook_sdi_precedenti_tenant_id_idx")
+  @@map("token_webhook_sdi_precedenti")
 }
 
 /// Un tentativo di invio di un documento allo SDI (4.5a). Indice unico PARZIALE `trasmissioni_sdi_una_viva` (una sola trasmissione non `ERRORE_INVIO`/`SCARTATA` per documento) solo in SQL: Prisma non conosce il WHERE.

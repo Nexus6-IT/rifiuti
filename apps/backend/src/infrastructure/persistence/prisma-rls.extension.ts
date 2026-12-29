@@ -216,6 +216,7 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'AutorizzazioneImpiantoDiscarica',
   // Emissione SDI tramite provider (4.5a).
   'ConfigurazioneSdi',
+  'TokenWebhookSdiPrecedente',
   'TrasmissioneSdi',
   'NotificaSdi',
   'EventoSdiRicevuto',

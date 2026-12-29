@@ -10,6 +10,7 @@ import { Observable } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { leggiErroriAzione } from '../listino/errori-azione'
+import { environment } from '../../../environments/environment'
 import { ConfigurazioneSdiService } from './configurazione-sdi.service'
 import {
   ConfigurazioneSdi,
@@ -21,6 +22,15 @@ import {
 
 const MESSAGGIO_VERSIONE =
   'La configurazione è stata modificata da un altro utente: i dati sono stati ricaricati.'
+
+/** Indirizzo intero da dare al provider, se la risposta porta il token in chiaro. */
+const indirizzoWebhook = (c: ConfigurazioneSdi): string | null =>
+  c.webhookToken
+    ? new URL(
+        `${environment.apiUrl}/sdi/webhook/${c.provider}/${c.webhookToken}`,
+        window.location.origin
+      ).href
+    : null
 
 /**
  * Scheda «Invio SDI» (4.5a): provider, ambiente, credenziali (che non vengono mai mostrate: si
@@ -170,12 +180,12 @@ const MESSAGGIO_VERSIONE =
         </section>
 
         <section
-          *ngIf="tokenNuovo() as t"
+          *ngIf="indirizzoNuovo() as t"
           class="surface-card"
           role="status"
           data-testid="sdi-token-riquadro"
         >
-          <h2>Token del webhook</h2>
+          <h2>Indirizzo del webhook</h2>
           <p>
             Copia l'indirizzo nel pannello del provider: <strong>non verrà più mostrato</strong>.
           </p>
@@ -282,8 +292,8 @@ export class ConfigurazioneSdiComponent implements OnInit {
   readonly cfg = signal<ConfigurazioneSdi | null>(null)
   readonly errore = signal<string | null>(null)
   readonly inCorso = signal(false)
-  /** Token in chiaro dopo creazione o rigenerazione: sparisce alla prossima azione. */
-  readonly tokenNuovo = signal<string | null>(null)
+  /** Indirizzo col token in chiaro, dopo creazione, cambio o rigenerazione: sparisce alla prossima azione. */
+  readonly indirizzoNuovo = signal<string | null>(null)
 
   readonly provider_opzioni = (
     Object.keys(PROVIDER_SDI_ETICHETTE) as (keyof typeof PROVIDER_SDI_ETICHETTE)[]
@@ -338,6 +348,38 @@ export class ConfigurazioneSdiComponent implements OnInit {
       this.errore.set('Scegli il provider.')
       return
     }
+    const cambiaIndirizzo =
+      corrente.configurata &&
+      (corrente.provider !== this.provider || corrente.ambiente !== this.ambiente)
+    if (!cambiaIndirizzo) return this.eseguiSalvataggio(corrente)
+    this.conferma.confirm({
+      header: 'Cambia l’indirizzo del webhook',
+      message: this.effettoDelCambio(corrente),
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Salva e cambia indirizzo',
+      rejectLabel: 'Annulla',
+      defaultFocus: 'reject',
+      accept: () => this.eseguiSalvataggio(corrente),
+    })
+  }
+
+  private effettoDelCambio(corrente: ConfigurazioneSdi): string {
+    const frasi = [
+      'Con un altro provider o ambiente l’indirizzo del webhook cambia. Il nuovo compare una volta sola dopo il salvataggio: va copiato nel pannello del provider.',
+    ]
+    // Senza il codice destinatario registrato il controllo periodico non parte.
+    if (corrente.onboarding['CODICE_DESTINATARIO_REGISTRATO']) {
+      frasi.push(
+        'Finché non lo aggiorni, le fatture dei fornitori arrivano solo col controllo ogni 6 ore.'
+      )
+    }
+    if (corrente.haSegretoWebhook) {
+      frasi.push('Le notifiche delle fatture già inviate si ricevono ancora al vecchio indirizzo.')
+    }
+    return frasi.join(' ')
+  }
+
+  private eseguiSalvataggio(corrente: ConfigurazioneSdi): void {
     this.esegui(
       this.servizio.salva({
         provider: this.provider,
@@ -349,7 +391,7 @@ export class ConfigurazioneSdiComponent implements OnInit {
         versione: corrente.versione,
       }),
       'Configurazione salvata.',
-      c => c.webhookToken ?? null
+      indirizzoWebhook
     )
   }
 
@@ -357,7 +399,7 @@ export class ConfigurazioneSdiComponent implements OnInit {
     if (this.inCorso()) return
     this.inCorso.set(true)
     this.errore.set(null)
-    this.tokenNuovo.set(null)
+    this.indirizzoNuovo.set(null)
     this.servizio
       .verifica()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -376,7 +418,7 @@ export class ConfigurazioneSdiComponent implements OnInit {
     this.conferma.confirm({
       header: 'Rigenera il token del webhook',
       message:
-        'Il token attuale smetterà di funzionare: dovrai aggiornare l’indirizzo nel pannello del provider.',
+        'L’indirizzo attuale smette subito di funzionare, e anche quelli di prima di un cambio di provider o ambiente: le notifiche mandate lì si rifiutano. Dovrai copiare il nuovo nel pannello del provider.',
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Rigenera',
       rejectLabel: 'Annulla',
@@ -391,7 +433,7 @@ export class ConfigurazioneSdiComponent implements OnInit {
     this.esegui(
       this.servizio.rigeneraToken(corrente.versione),
       'Token rigenerato.',
-      c => c.webhookToken ?? null
+      indirizzoWebhook
     )
   }
 
@@ -418,16 +460,16 @@ export class ConfigurazioneSdiComponent implements OnInit {
   private esegui(
     chiamata: Observable<ConfigurazioneSdi>,
     messaggio: string,
-    token: (c: ConfigurazioneSdi) => string | null
+    indirizzo: (c: ConfigurazioneSdi) => string | null
   ): void {
     this.inCorso.set(true)
     this.errore.set(null)
-    this.tokenNuovo.set(null)
+    this.indirizzoNuovo.set(null)
     chiamata.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: c => {
         this.inCorso.set(false)
         this.applica(c)
-        this.tokenNuovo.set(token(c))
+        this.indirizzoNuovo.set(indirizzo(c))
         this.toast.success(messaggio, 'Invio SDI')
       },
       error: err => this.fallita(err, 'Impossibile salvare la configurazione.'),

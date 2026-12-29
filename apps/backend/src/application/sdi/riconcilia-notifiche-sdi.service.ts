@@ -19,6 +19,7 @@ import type { ProviderSdi } from '../fatturazione/sdi/provider-sdi.port'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import { ConfigurazioneSdiService } from './configurazione-sdi.service'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
+import { cancellaTokenScaduti } from './token-webhook-precedenti'
 
 /** `INVIATA` senza notifiche dopo cosi' tanto: si interroga il provider. */
 export const ATTESA_POLLING_INVIATA_SDI_MS = 2 * 3_600_000
@@ -43,6 +44,11 @@ export class RiconciliaNotificheSdiService {
     private readonly registro: RegistroProviderSdi,
     private readonly notifiche: RegistraNotificheSdiService
   ) {}
+
+  /** Cancella gli indirizzi di prima di un cambio che non servono piu'. Restituisce quanti. */
+  pulisciTokenPrecedenti(tenantId: string, ora: Date): Promise<number> {
+    return nelContestoTenant(tenantId, () => cancellaTokenScaduti(this.prisma, tenantId, ora))
+  }
 
   async giroAzienda(tenantId: string, ora: Date): Promise<EsitoGiroRiconciliazioneSdi> {
     const esito: EsitoGiroRiconciliazioneSdi = { controllate: 0, aggiornate: 0, errori: 0 }

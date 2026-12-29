@@ -2,7 +2,8 @@
 // segreto e token del webhook, interruttore `invio_attivo` (spento di default, acceso solo dopo una
 // verifica riuscita), onboarding. Le credenziali NON escono mai dall'API: si possono solo
 // sostituire. Il token del webhook si mostra una volta sola (in chiaro solo nella risposta di
-// creazione o di rigenerazione; nel database resta il suo SHA-256).
+// creazione o di rigenerazione; nel database resta il suo SHA-256). Cambiando provider o ambiente si
+// rigenera da solo: un arrivo in ritardo da quelli di prima non deve sembrare di quelli nuovi.
 //
 // Lock ottimistico con `versione` (0 = nessuna riga) e riga `FOR UPDATE`, come
 // `ImpostazioniFatturazioneService`. Audit senza segreti: solo i NOMI dei campi cambiati.
@@ -32,6 +33,7 @@ import type {
   CredenzialiSdi,
   EsitoVerifica,
 } from '../fatturazione/sdi/provider-sdi.port'
+import { conservaTokenAttuale } from './token-webhook-precedenti'
 import {
   ProviderSdiNonDisponibileError,
   RegistroProviderSdi,
@@ -230,23 +232,38 @@ export class ConfigurazioneSdiService {
       const righe = await this.prisma.$queryRaw<{ cifrato: string | null }[]>`
         SELECT webhook_segreto_cifrato AS cifrato FROM "configurazioni_sdi"
         WHERE tenant_id = ${tenantId}::uuid`
-      const cifrato = righe[0]?.cifrato ?? null
-      if (cifrato === null) return null
-      try {
-        return decifraSegreto(cifrato, this.chiaveObbligatoria(), VARIABILE_CHIAVE_CIFRATURA_SDI)
-      } catch {
-        throw new ConflictException({
-          error: 'SDI_CREDENZIALI_NON_DECIFRABILI',
-          message: 'Il segreto del webhook salvato non e leggibile.',
-        })
-      }
+      return this.decifraSegretoWebhook(righe[0]?.cifrato ?? null)
     })
+  }
+
+  /** Come `leggiSegretoWebhook`, per un indirizzo di prima di un cambio. Null se intanto e' stato revocato. */
+  async leggiSegretoWebhookPrecedente(tenantId: string, id: string): Promise<string | null> {
+    return nelContestoTenant(tenantId, async () => {
+      const riga = await this.prisma.tokenWebhookSdiPrecedente.findFirst({
+        where: { id, tenantId },
+        select: { segretoCifrato: true },
+      })
+      return this.decifraSegretoWebhook(riga?.segretoCifrato ?? null)
+    })
+  }
+
+  private decifraSegretoWebhook(cifrato: string | null): string | null {
+    if (cifrato === null) return null
+    try {
+      return decifraSegreto(cifrato, this.chiaveObbligatoria(), VARIABILE_CHIAVE_CIFRATURA_SDI)
+    } catch {
+      throw new ConflictException({
+        error: 'SDI_CREDENZIALI_NON_DECIFRABILI',
+        message: 'Il segreto del webhook salvato non e leggibile.',
+      })
+    }
   }
 
   /**
    * Crea (versione 0) o aggiorna la configurazione. Cambiare provider, ambiente, credenziali o id
    * di configurazione invalida la verifica e spegne `invio_attivo`: bisogna verificare di nuovo.
-   * Alla creazione restituisce `webhookToken` in chiaro (una sola volta).
+   * Alla creazione, e se cambiano provider o ambiente, restituisce `webhookToken` in chiaro (una sola
+   * volta). L'indirizzo di prima vale ancora solo per le notifiche delle fatture gia' emesse.
    */
   async imposta(
     tenantId: string,
@@ -309,9 +326,10 @@ export class ConfigurazioneSdiService {
             return { ...vista(letta), webhookToken: token }
           }
 
+          const cambiaIndirizzo =
+            attuale.provider !== dati.provider || attuale.ambiente !== dati.ambiente
           const cambiaConnessione =
-            attuale.provider !== dati.provider ||
-            attuale.ambiente !== dati.ambiente ||
+            cambiaIndirizzo ||
             credenzialiCifrate !== undefined ||
             (dati.idConfigurazioneProvider !== undefined &&
               dati.idConfigurazioneProvider !== attuale.id_configurazione_provider)
@@ -332,6 +350,10 @@ export class ConfigurazioneSdiService {
             campi.push('firmaDalProvider')
           if (campi.length === 0) return vista(attuale)
 
+          const token = cambiaIndirizzo ? generaTokenWebhook() : null
+          const conservati = cambiaIndirizzo
+            ? await conservaTokenAttuale(tx, tenantId, new Date())
+            : 0
           await tx.configurazioneSdi.update({
             where: { id: attuale.id },
             data: {
@@ -342,6 +364,7 @@ export class ConfigurazioneSdiService {
                 ? { idConfigurazioneProvider: dati.idConfigurazioneProvider }
                 : {}),
               ...(segretoCifrato !== undefined ? { webhookSegretoCifrato: segretoCifrato } : {}),
+              ...(token ? { webhookTokenSha256: hashToken(token) } : {}),
               ...(dati.firmaDalProvider !== undefined
                 ? { firmaDalProvider: dati.firmaDalProvider }
                 : {}),
@@ -363,8 +386,12 @@ export class ConfigurazioneSdiService {
           await this.audit(tx, tenantId, utenteId, 'SDI_CONFIGURAZIONE_MODIFICATA', {
             campi,
             invioSpentoPerCambio: cambiaConnessione && attuale.invio_attivo,
+            ...(token
+              ? { tokenRigenerato: true, indirizzoPrecedenteConservato: conservati > 0 }
+              : {}),
           })
-          return vista(await this.rileggi(tx, attuale.id))
+          const aggiornata = vista(await this.rileggi(tx, attuale.id))
+          return token ? { ...aggiornata, webhookToken: token } : aggiornata
         }, OPZIONI_TRANSAZIONE_SCRITTURA)
         .catch(err => this.traduci(err))
     )
@@ -441,7 +468,10 @@ export class ConfigurazioneSdiService {
     )
   }
 
-  /** Rigenera il token del webhook (il vecchio smette di funzionare). Il nuovo e' in chiaro solo qui. */
+  /**
+   * Rigenera il token del webhook. Il vecchio smette subito di funzionare, e con lui quelli conservati
+   * da un cambio di provider o ambiente: serve anche dopo una fuga. Il nuovo e' in chiaro solo qui.
+   */
   async rigeneraToken(
     tenantId: string,
     utenteId: string,
@@ -460,7 +490,10 @@ export class ConfigurazioneSdiService {
               modificatoDa: utenteId,
             },
           })
-          await this.audit(tx, tenantId, utenteId, 'SDI_TOKEN_WEBHOOK_RIGENERATO', {})
+          const { count } = await tx.tokenWebhookSdiPrecedente.deleteMany({ where: { tenantId } })
+          await this.audit(tx, tenantId, utenteId, 'SDI_TOKEN_WEBHOOK_RIGENERATO', {
+            indirizziPrecedentiRevocati: count,
+          })
           return { ...vista(await this.rileggi(tx, attuale.id)), webhookToken: token }
         }, OPZIONI_TRANSAZIONE_SCRITTURA)
         .catch(err => this.traduci(err))

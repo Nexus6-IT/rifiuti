@@ -3,7 +3,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { of, throwError } from 'rxjs'
 import { MessageService } from 'primeng/api'
 import { AuthService } from '../../core/services/auth.service'
-import { bottone, q, stabilizza } from '../clienti/tabelle/tabelle-test-utils'
+import { accettaConferma, bottone, q, stabilizza } from '../clienti/tabelle/tabelle-test-utils'
 import { ConfigurazioneSdiComponent } from './configurazione-sdi.component'
 import { ConfigurazioneSdiService } from './configurazione-sdi.service'
 import { ConfigurazioneSdi } from './sdi.model'
@@ -106,7 +106,10 @@ describe('ConfigurazioneSdiComponent', () => {
         credenziali: { apiKey: 'chiave-1' },
       })
     )
-    expect(q('sdi-token')?.textContent).toContain('TOKEN-ABC')
+    // L'indirizzo intero, pronto da incollare nel pannello del provider.
+    expect(q('sdi-token')?.textContent?.trim()).toBe(
+      'http://localhost:3000/api/v1/sdi/webhook/fake/TOKEN-ABC'
+    )
     // I campi dei segreti si svuotano e il server non li restituisce.
     expect(q<HTMLInputElement>('sdi-apikey')!.value).toBe('')
   })
@@ -119,6 +122,65 @@ describe('ConfigurazioneSdiComponent', () => {
     const dati = servizio.salva.calls.mostRecent().args[0]
     expect('credenziali' in dati).toBeFalse()
     expect('segretoWebhook' in dati).toBeFalse()
+  })
+
+  describe('cambio di ambiente o provider', () => {
+    const testoConferma = () =>
+      document.body.querySelector('.p-confirm-dialog-message')?.textContent ?? ''
+    const prontaPerRicevere: ConfigurazioneSdi = {
+      ...configurata,
+      onboarding: { CODICE_DESTINATARIO_REGISTRATO: { il: '2026-12-01T10:00:00.000Z', da: 'u1' } },
+    }
+
+    it('chiede conferma spiegando l’effetto; poi mostra il nuovo indirizzo', async () => {
+      await crea('ADMIN', prontaPerRicevere)
+      servizio.salva.and.returnValue(
+        of({ ...prontaPerRicevere, ambiente: 'PRODUZIONE', versione: 2, webhookToken: 'NUOVO' })
+      )
+      await scegli('sdi-ambiente', 'PRODUZIONE')
+      bottone('sdi-salva')!.click()
+      await stabilizza(fixture)
+      expect(servizio.salva).not.toHaveBeenCalled()
+      expect(testoConferma()).toContain('indirizzo del webhook cambia')
+      expect(testoConferma()).toContain('ogni 6 ore')
+      accettaConferma()
+      await stabilizza(fixture)
+      expect(servizio.salva).toHaveBeenCalledTimes(1)
+      expect(q('sdi-token')?.textContent).toContain('/sdi/webhook/fake/NUOVO')
+    })
+
+    it('senza il codice destinatario registrato non promette il controllo periodico', async () => {
+      await crea('ADMIN', configurata)
+      await scegli('sdi-ambiente', 'PRODUZIONE')
+      bottone('sdi-salva')!.click()
+      await stabilizza(fixture)
+      expect(testoConferma()).toContain('indirizzo del webhook cambia')
+      expect(testoConferma()).not.toContain('6 ore')
+    })
+
+    it('annullando non salva; un salvataggio senza cambio non chiede nulla', async () => {
+      await crea('ADMIN', configurata)
+      servizio.salva.and.returnValue(of(configurata))
+      await scegli('sdi-provider', 'openapi')
+      bottone('sdi-salva')!.click()
+      await stabilizza(fixture)
+      document.body.querySelector<HTMLButtonElement>('.p-confirm-dialog-reject')!.click()
+      await stabilizza(fixture)
+      expect(servizio.salva).not.toHaveBeenCalled()
+      await scegli('sdi-provider', 'fake')
+      bottone('sdi-salva')!.click()
+      await stabilizza(fixture)
+      expect(servizio.salva).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('rigenerare a mano: l’avviso dice che si revocano subito tutti gli indirizzi', async () => {
+    await crea('ADMIN', configurata)
+    bottone('sdi-rigenera')!.click()
+    await stabilizza(fixture)
+    const testo = document.body.querySelector('.p-confirm-dialog-message')!.textContent!
+    expect(testo).toContain('subito')
+    expect(testo).toContain('anche quelli di prima')
   })
 
   it('l interruttore «Invio attivo» e disabilitato finche non c e una verifica riuscita', async () => {

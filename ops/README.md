@@ -833,11 +833,19 @@ lento non occupa il posto.
   finche' il guasto dura arriva un avviso al giorno per ogni fattura ferma. Dopo un cambio di account
   (`configurazioni_sdi.collegamento_dal`) gli arrivi precedenti si riaprono solo se il nuovo account elenca la
   fattura; gli altri restano fra gli scartati. Finche' ne restano di elencati da riaprire la data non avanza.
+  Un arrivo segnato come risolto da un amministratore non si riapre.
 - **Scarto di una fattura non scaricata:** almeno 5 tentativi, e 24 ore dal primo errore (una se il provider
   risponde che la fattura non c'e': `FATTURA_NON_DISPONIBILE`).
 - **Ambiente:** ogni evento riporta `SANDBOX` o `PRODUZIONE`. Se la configurazione e' passata all'altro, l'evento si
-  scarta con `AMBIENTE_DIVERSO` senza scaricare. Il token del webhook non cambia con l'ambiente: passando in
-  produzione va rigenerato, altrimenti un webhook di prova in ritardo entrerebbe come evento di produzione.
+  scarta con `AMBIENTE_DIVERSO` senza scaricare. Cambiando provider o ambiente il token del webhook si
+  rigenera da solo e il nuovo indirizzo, mostrato una volta sola, va copiato nel pannello del provider: fino ad
+  allora le fatture ricevute arrivano solo con la riconciliazione.
+- **Vecchio indirizzo dopo un cambio** (`token_webhook_sdi_precedenti`): vale ancora solo per le notifiche delle
+  fatture gia' emesse, col provider, l'ambiente e il segreto di allora; una fattura ricevuta li' non entra in
+  archivio e si segnala. Si conserva solo se c'e' un segreto e un invio aperto o concluso da meno di 30 giorni; il
+  job della riconciliazione delle notifiche lo cancella 30 giorni dopo l'ultima conclusione. **Dopo una fuga**
+  dell'indirizzo o del segreto serve «Rigenera il token del webhook», che revoca subito tutto: cambiare solo il
+  segreto non revoca i vecchi indirizzi.
 - **Fatture di prova:** `fatture_ricevute.ambiente = 'SANDBOX'` (null = caricata a mano o archiviata prima della
   colonna, cioe' vera). In elenco hanno l'etichetta «Prova» e non entrano nel conteggio; una fattura di prova e una
   vera con la stessa chiave convivono. Un file di prova caricato a mano entra come vero.

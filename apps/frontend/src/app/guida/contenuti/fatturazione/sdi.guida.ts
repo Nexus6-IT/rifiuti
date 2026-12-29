@@ -29,7 +29,7 @@ export const GUIDA_SDI: GuidaPagina = {
         'Scegli il **Provider** e l’**Ambiente**.',
         'Scrivi le credenziali ricevute dal provider.',
         'Premi **Salva**.',
-        'Copia il **Token del webhook**, se compare: non verrà più mostrato.',
+        'Copia l’**Indirizzo del webhook**, se compare, nel pannello del provider: non verrà più mostrato.',
         'Premi **Verifica connessione**.',
       ],
     },
@@ -53,6 +53,8 @@ export const GUIDA_SDI: GuidaPagina = {
     'Anche con **Invio attivo** acceso, il servizio può avere gli invii sospesi.',
     'La voce **Prova (fake, solo collaudo)** serve solo per i collaudi.',
     'Cambiando provider, ambiente o credenziali, la verifica va rifatta e l’invio si spegne.',
+    'Cambiando provider o ambiente cambia anche l’indirizzo del webhook: copia il nuovo nel pannello del provider. Le notifiche delle fatture già inviate si ricevono ancora al vecchio.',
+    '**Rigenera il token del webhook** blocca subito tutti gli indirizzi, anche i vecchi: usalo se un indirizzo è finito in mani sbagliate.',
     'Salva le modifiche prima di usare gli altri comandi, altrimenti vanno perse.',
   ],
   tour: [

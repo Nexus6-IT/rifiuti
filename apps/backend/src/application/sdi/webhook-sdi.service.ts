@@ -3,7 +3,9 @@
 // Ordine (ogni passo esce subito, e NESSUNA risposta riporta dati dell'azienda: tutti i rifiuti sono generici):
 //   1. token ben formato (altrimenti 404 senza toccare il database);
 //   2. azienda dal token (client di sistema, un solo lookup) e provider della configurazione uguale a quello
-//      dell'URL; azienda col modulo `sdi` (in modalita' `registra`: avviso e si passa);
+//      dell'URL; azienda col modulo `sdi` (in modalita' `registra`: avviso e si passa). Il token di prima di
+//      un cambio di provider o ambiente vale ancora, col provider, l'ambiente e il segreto di allora, ma
+//      solo per le notifiche delle fatture gia' emesse (`token-webhook-precedenti.ts`);
 //   3. nel contesto dell'azienda: firma, timestamp e interpretazione dell'adattatore (`interpretaWebhook`, a
 //      tempo costante), col segreto della configurazione;
 //   4. INSERT idempotente in `eventi_sdi_ricevuti`, unico per azienda, provider, ambiente e id evento (gli
@@ -27,7 +29,10 @@ import {
   type CorpoEventoFatturaRicevuta,
   type CorpoEventoSdi,
 } from './evento-sdi'
-import { segnalaScartoFatturaRicevuta } from './ricevute/segnala-scarto-fattura-ricevuta'
+import {
+  segnalaFatturaAlVecchioIndirizzo,
+  segnalaScartoFatturaRicevuta,
+} from './ricevute/segnala-scarto-fattura-ricevuta'
 import {
   RisoluzioneTenantSdiService,
   type TenantSdiRisolto,
@@ -85,13 +90,26 @@ export class WebhookSdiService {
     } catch {
       return { tipo: 'NON_TROVATO' }
     }
-    const segreto = await this.configurazione.leggiSegretoWebhook(tenant.tenantId)
+    const segreto = tenant.precedenteId
+      ? await this.configurazione.leggiSegretoWebhookPrecedente(
+          tenant.tenantId,
+          tenant.precedenteId
+        )
+      : await this.configurazione.leggiSegretoWebhook(tenant.tenantId)
     // Senza segreto non c'e' nulla con cui verificare la firma: mai accettare alla cieca.
     if (segreto === null) return { tipo: 'NON_AUTENTICO' }
 
     const esito = adattatore.interpretaWebhook(intestazioni, corpoGrezzo, segreto, this.orologio())
     if (esito.tipo === 'NON_AUTENTICO') return { tipo: 'NON_AUTENTICO' }
     if (esito.tipo === 'IGNORATO') return { tipo: 'RICEVUTO' }
+
+    if (tenant.precedenteId && esito.tipo === 'FATTURA_RICEVUTA') {
+      this.logger.warn(
+        `Fattura ricevuta a un indirizzo del webhook sostituito, non archiviata (azienda ${tenant.tenantId})`
+      )
+      segnalaFatturaAlVecchioIndirizzo(tenant.tenantId)
+      return { tipo: 'RICEVUTO' }
+    }
 
     // Id vuoto: non idempotente, si rifiuta.
     if (esito.idEvento.trim().length === 0) return { tipo: 'NON_AUTENTICO' }
