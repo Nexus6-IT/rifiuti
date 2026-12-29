@@ -111,6 +111,12 @@ const occupato = (err: unknown): boolean =>
   (err as { status?: number } | null)?.status === 503 &&
   codiceErrore(err) === 'CARICAMENTO_OCCUPATO'
 
+/** Senza una risposta del nostro server la fattura potrebbe essere stata archiviata. */
+const esitoIgnoto = (err: unknown): boolean => {
+  const status = (err as { status?: number } | null)?.status ?? 0
+  return (status < 400 || status >= 500) && !occupato(err)
+}
+
 /** Millisecondi da attendere: il più lungo dei `Retry-After[-*]` (in secondi). */
 function attesaDa(err: unknown, predefinita: number): number {
   const intestazioni = (err as { headers?: { get(nome: string): string | null } }).headers
@@ -124,6 +130,7 @@ const eZip = (file: File): boolean => /\.zip$/i.test(file.name)
 
 const inAttesa = (v: Voce): number => v.esiti.filter(e => e.esito === 'DA_CONFERMARE').length
 
+/** Anche una già presente: può aggiungere «Caricata a mano» a quella arrivata dal provider. */
 const inArchivio = (e: EsitoArchiviazioneFile): boolean =>
   e.esito === 'ARCHIVIATO' || e.esito === 'GIA_PRESENTE'
 
@@ -277,7 +284,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
 
   @Input() visible = false
   @Output() readonly chiuso = new EventEmitter<void>()
-  /** Almeno un file è partito: l'elenco va riletto (anche se la risposta è andata persa). */
+  /** L'archivio è cambiato, o potrebbe (risposta andata persa): l'elenco va riletto. */
   @Output() readonly caricate = new EventEmitter<void>()
 
   readonly voci = signal<Voce[]>([])
@@ -289,6 +296,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   readonly elencoIgnorati = elencoIgnorati
   private readonly stop$ = new Subject<void>()
   private coda?: Subscription
+  private daRileggere = false
 
   ngOnChanges(cambi: SimpleChanges): void {
     if (cambi['visible'] && this.visible && !this.inCorso()) this.voci.set([])
@@ -333,12 +341,13 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   private avvia(daInviare: number[], confermaProva = false): void {
     this.interrotto.set(false)
     this.inCorso.set(true)
+    this.daRileggere = false
     this.coda = from(daInviare)
       .pipe(concatMap(i => (this.interrotto() ? EMPTY : this.invia(i, confermaProva))))
       .subscribe({
         complete: () => {
           this.inCorso.set(false)
-          this.caricate.emit()
+          if (this.daRileggere) this.caricate.emit()
         },
       })
   }
@@ -360,6 +369,10 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
       return confermaProva ? this.servizio.carica(file, true) : this.servizio.carica(file)
     }).pipe(
       retry({ delay: err => this.attendi(i, err, attese) }),
+      tap({
+        next: r => (this.daRileggere ||= r.esiti.some(inArchivio)),
+        error: err => (this.daRileggere ||= esitoIgnoto(err)),
+      }),
       map(r => ({
         stato: 'FATTO' as const,
         esiti: confermaProva ? unisci(prima, r.esiti) : r.esiti,

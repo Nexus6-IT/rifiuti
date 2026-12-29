@@ -325,6 +325,7 @@ type Modo = 'dichiarata' | 'pesata'
       [header]="'Tara · ' + (dialogTara()?.targa ?? '')"
       [modal]="true"
       [style]="{ width: '540px', maxWidth: '95vw' }"
+      [focusOnShow]="false"
       closeAriaLabel="Chiudi la finestra della tara"
     >
       <div role="group" aria-label="Origine della tara" class="aut-modi">

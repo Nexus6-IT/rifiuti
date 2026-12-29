@@ -5,7 +5,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing'
 import { Router } from '@angular/router'
-import { AuthService, User, AuthResponse } from './auth.service'
+import { AuthService, RefreshTokenMancante, User, AuthResponse } from './auth.service'
 import { environment } from '../../../environments/environment'
 
 /**
@@ -53,6 +53,12 @@ describe('AuthService', () => {
   // Costruisce il service DOPO l'eventuale setup di localStorage (initializeAuth
   // legge il token in costruttore).
   const makeService = (): AuthService => TestBed.inject(AuthService)
+  /** Con un token valido il profilo si chiede subito dopo il costruttore. */
+  const avvia = async (): Promise<AuthService> => {
+    const service = makeService()
+    await Promise.resolve()
+    return service
+  }
 
   it('should be created', () => {
     expect(makeService()).toBeTruthy()
@@ -221,6 +227,25 @@ describe('AuthService', () => {
     }))
   })
 
+  for (const [status, resta] of [
+    [0, true],
+    [502, true],
+    [401, false],
+  ] as const) {
+    it(`all apertura, rinnovo con ${status}: la sessione ${resta ? 'resta' : 'si chiude'}`, async () => {
+      localStorage.setItem('accessToken', validToken())
+      localStorage.setItem('refreshToken', 'rt')
+      await avvia()
+      httpMock
+        .expectOne(`${api}/auth/profile`)
+        .flush(null, { status: 401, statusText: 'Unauthorized' })
+      const rinnovo = httpMock.expectOne(`${api}/auth/refresh`)
+      if (status === 0) rinnovo.error(new ProgressEvent('error'))
+      else rinnovo.flush(null, { status, statusText: 'KO' })
+      expect(localStorage.getItem('refreshToken')).toBe(resta ? 'rt' : null)
+    })
+  }
+
   describe('logout con il telefono sottoscritto agli avvisi (P8)', () => {
     afterEach(() => localStorage.removeItem('wasteflow.push.ufficio.endpoint'))
 
@@ -326,9 +351,9 @@ describe('AuthService', () => {
   })
 
   describe('initializeAuth (resilienza al refresh/deep-link)', () => {
-    it('con token valido autentica ottimisticamente e idrata da /auth/profile', () => {
+    it('con token valido autentica ottimisticamente e idrata da /auth/profile', async () => {
       localStorage.setItem('accessToken', validToken())
-      const service = makeService()
+      const service = await avvia()
 
       // Autenticazione ottimistica immediata dal token, prima della risposta.
       expect(service.isAuthenticated()).toBe(true)
@@ -339,10 +364,10 @@ describe('AuthService', () => {
       expect(service.currentUser()?.firstName).toBe('Admin')
     })
 
-    it('su errore 5xx transitorio NON cancella la sessione (token preservati)', () => {
+    it('su errore 5xx transitorio NON cancella la sessione (token preservati)', async () => {
       localStorage.setItem('accessToken', validToken())
       localStorage.setItem('refreshToken', 'rt')
-      const service = makeService()
+      const service = await avvia()
 
       const req = httpMock.expectOne(`${api}/auth/profile`)
       req.flush('boom', { status: 500, statusText: 'Server Error' })
@@ -353,10 +378,89 @@ describe('AuthService', () => {
       expect(routerSpy.navigate).not.toHaveBeenCalled()
     })
 
-    it('su 401 tenta il refresh e ripristina la sessione', () => {
-      localStorage.setItem('accessToken', validToken())
+    it('con token scaduto rinnova prima di chiedere il profilo', () => {
+      localStorage.setItem('accessToken', makeToken({ id: 'user-1', exp: pastExp() }))
+      localStorage.setItem('refreshToken', 'rt')
+      makeService()
+      httpMock.expectNone(`${api}/auth/profile`)
+      const nuovo = validToken()
+      httpMock.expectOne(`${api}/auth/refresh`).flush({ accessToken: nuovo })
+      httpMock.expectOne(`${api}/auth/profile`).flush(mockUser)
+      expect(localStorage.getItem('accessToken')).toBe(nuovo)
+    })
+
+    for (const [dove, esci] of [
+      ['qui', (s: AuthService) => s.clearSession()],
+      ['da un altra scheda', () => localStorage.clear()],
+    ] as [string, (s: AuthService) => void][]) {
+      for (const status of [200, 502]) {
+        it(`uscita ${dove} col rinnovo in volo (${status}): la sessione non torna`, () => {
+          localStorage.setItem('accessToken', makeToken({ id: 'user-1', exp: pastExp() }))
+          localStorage.setItem('refreshToken', 'rt')
+          const service = makeService()
+          let errore: unknown
+          service.refreshAccessToken().subscribe({ error: e => (errore = e) })
+          const rinnovo = httpMock.expectOne(`${api}/auth/refresh`)
+          esci(service)
+          if (status === 200) rinnovo.flush({ accessToken: validToken() })
+          else rinnovo.flush(null, { status, statusText: 'KO' })
+
+          expect(errore).toBeInstanceOf(RefreshTokenMancante)
+          expect(localStorage.length).toBe(0)
+          expect(service.currentUser()).toBeNull()
+          expect(service.isAuthenticated()).toBeFalse()
+        })
+      }
+    }
+
+    it('rinnovo senza risposta: dopo 15 secondi si chiude, la sessione resta e si puo ritentare', fakeAsync(() => {
+      localStorage.setItem('accessToken', makeToken({ id: 'user-1', exp: pastExp() }))
       localStorage.setItem('refreshToken', 'rt')
       const service = makeService()
+      const rinnovo = httpMock.expectOne(`${api}/auth/refresh`)
+      tick(14_999)
+      expect(rinnovo.cancelled).toBeFalse()
+      tick(1)
+      expect(rinnovo.cancelled).toBeTrue()
+      expect(localStorage.getItem('refreshToken')).toBe('rt')
+      expect(service.currentUser()?.id).toBe('user-1')
+
+      service.refreshAccessToken().subscribe()
+      httpMock.expectOne(`${api}/auth/refresh`).flush({ accessToken: validToken() })
+    }))
+
+    it('profilo dell avvio arrivato dopo l uscita: l utente non torna', async () => {
+      localStorage.setItem('accessToken', validToken())
+      const service = await avvia()
+      const profilo = httpMock.expectOne(`${api}/auth/profile`)
+      service.clearSession()
+      profilo.flush(mockUser)
+      expect(service.currentUser()).toBeNull()
+      expect(service.isAuthenticated()).toBeFalse()
+    })
+
+    for (const status of [200, 401]) {
+      it(`login fatto mentre si rinnova la sessione vecchia (${status}): resta quella nuova`, () => {
+        localStorage.setItem('accessToken', makeToken({ id: 'user-1', exp: pastExp() }))
+        localStorage.setItem('refreshToken', 'rt')
+        const service = makeService()
+        const rinnovo = httpMock.expectOne(`${api}/auth/refresh`)
+        const nuovo = validToken({ id: 'user-2' })
+        service.completeSpidLogin(nuovo, 'rt-nuovo').subscribe()
+        if (status === 200) rinnovo.flush({ accessToken: 'della-vecchia' })
+        else rinnovo.flush(null, { status, statusText: 'KO' })
+
+        expect(localStorage.getItem('accessToken')).toBe(nuovo)
+        expect(localStorage.getItem('refreshToken')).toBe('rt-nuovo')
+        httpMock.match(`${api}/auth/profile`).forEach(r => r.flush({ ...mockUser, id: 'user-2' }))
+        expect(service.currentUser()?.id).toBe('user-2')
+      })
+    }
+
+    it('su 401 tenta il refresh e ripristina la sessione', async () => {
+      localStorage.setItem('accessToken', validToken())
+      localStorage.setItem('refreshToken', 'rt')
+      const service = await avvia()
 
       httpMock
         .expectOne(`${api}/auth/profile`)

@@ -6,11 +6,11 @@ import {
   RouterStateSnapshot,
   UrlTree,
 } from '@angular/router'
-import { Observable, catchError, map, of, timeout } from 'rxjs'
-import { AuthService } from '../services/auth.service'
+import { Observable, catchError, map, of, switchMap, timeout } from 'rxjs'
+import { AuthService, sessioneRifiutata } from '../services/auth.service'
 
-/** Attesa massima del ruolo prima di aprire comunque la pagina. */
-const ATTESA_RUOLO_MS = 5000
+/** Attesa massima del rinnovo, e poi del ruolo, prima di aprire comunque la pagina. */
+const ATTESA_MS = 5000
 
 /**
  * Auth Guard
@@ -28,28 +28,40 @@ const ATTESA_RUOLO_MS = 5000
 export const authGuard: CanActivateFn = (
   route: ActivatedRouteSnapshot,
   state: RouterStateSnapshot
-): boolean | UrlTree | Observable<boolean> => {
+): boolean | UrlTree | Observable<boolean | UrlTree> => {
   const authService = inject(AuthService)
   const router = inject(Router)
 
-  // Token presente e NON scaduto → accesso consentito.
-  if (authService.isTokenValid()) {
-    // Le pagine decidono all'apertura che cosa mostrare e caricare: serve il ruolo nell'azienda attiva.
-    // Se non arriva la pagina si apre senza azioni riservate, l'autorita' resta il backend.
-    if (authService.ruoloDiCasa() === 'SUPER_ADMIN') return true
-    return authService.caricaRuolo().pipe(
-      timeout(ATTESA_RUOLO_MS),
-      catchError(() => of(null)),
-      map(() => true)
-    )
+  // Le pagine decidono all'apertura che cosa mostrare e caricare: serve il ruolo nell'azienda attiva.
+  // Se non arriva la pagina si apre senza azioni riservate, l'autorita' resta il backend.
+  const apri = (): Observable<boolean> =>
+    authService.ruoloDiCasa() === 'SUPER_ADMIN'
+      ? of(true)
+      : authService.caricaRuolo().pipe(
+          timeout(ATTESA_MS),
+          catchError(() => of(null)),
+          map(() => true)
+        )
+
+  // Sessione finita: pulizia + redirect alla login con returnUrl.
+  const vaiAlLogin = (): UrlTree => {
+    authService.clearSession()
+    return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } })
   }
 
-  // Sessione assente o scaduta: pulizia + redirect alla login con returnUrl.
-  authService.clearSession()
-  const returnUrl = state.url
-  return router.createUrlTree(['/login'], {
-    queryParams: { returnUrl },
-  })
+  if (authService.isTokenValid()) {
+    return authService.ruoloDiCasa() === 'SUPER_ADMIN' ? true : apri()
+  }
+  if (!authService.getRefreshToken()) return vaiAlLogin()
+
+  // Token scaduto: si va al login solo se il backend rifiuta il rinnovo. Se non risponde la pagina si
+  // apre senza dati ne' azioni riservate e la sessione resta: l'avviso del layout permette di
+  // riprovare, e il rinnovo si ritenta alla richiesta dopo.
+  return authService.refreshAccessToken().pipe(
+    timeout({ first: ATTESA_MS, with: () => of(null) }),
+    switchMap(token => (token ? apri() : of(true))),
+    catchError((errore: unknown) => of(sessioneRifiutata(errore) ? vaiAlLogin() : true))
+  )
 }
 
 /**

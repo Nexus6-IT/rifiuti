@@ -988,10 +988,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
     this.inVolo?.unsubscribe()
   }
 
-  /** Correzioni o sblocchi che solo la conferma salva: uscendo si perdono. */
+  /** Correzioni, sblocchi e autisti esclusi stanno solo in questa pagina: uscendo si perdono. */
   private nonSalvato(): boolean {
-    const { corretta, sbloccati } = this.bozza()
-    return corretta || sbloccati.length > 0
+    const { corretta, sbloccati, esclusi } = this.bozza()
+    return corretta || sbloccati.length > 0 || esclusi.length > 0
   }
 
   /** Usato dalla rotta (`canDeactivate`): le correzioni non confermate non sono salvate. */
@@ -1001,7 +1001,8 @@ export class PianificazioneGiriComponent implements OnDestroy {
       return true
     return new Promise(rispondi => {
       const uscita: Scarto = {
-        testo: 'I giri non sono confermati: se esci le correzioni e gli sblocchi vanno persi.',
+        testo:
+          'I giri non sono confermati: se esci perdi le correzioni, gli sblocchi e gli autisti esclusi.',
         etichetta: 'Esci senza confermare',
         azione: () => rispondi(true),
         annulla: () => rispondi(false),
@@ -1029,7 +1030,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
     if (this.attesa() === 'CONFERMA' || nuova === this.data()) return
     const scarto: Scarto = {
       testo:
-        'Se cambi giorno questa anteprima si chiude: le correzioni e gli sblocchi vanno persi.',
+        'Se cambi giorno questa anteprima si chiude: perdi le correzioni, gli sblocchi e gli autisti esclusi.',
       etichetta: 'Scarta e cambia giorno',
       azione: () => {
         this.data.set(nuova)
@@ -1046,7 +1047,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
       // `data` non e' cambiata, quindi ngModel non riscriverebbe il campo.
       annulla: () => this.campoData?.writeValue(this.data()),
     }
-    // Un altro giorno riparte da zero, quindi si perdono anche gli sblocchi.
+    // Un altro giorno riparte da zero, quindi si perdono anche sblocchi ed esclusioni.
     this.seNonScarta(scarto, this.nonSalvato())
     // Il campo ha gia' perso il focus, e ridarglielo aprirebbe il calendario: va al suo pulsante.
     if (this.daScartare()) this.ripristinaFocus = () => this.focus('pg-data')

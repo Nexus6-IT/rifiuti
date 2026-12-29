@@ -1,5 +1,11 @@
 import { TestBed } from '@angular/core/testing'
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http'
+import {
+  HttpClient,
+  HttpErrorResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http'
+import { fakeAsync, tick } from '@angular/core/testing'
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing'
 import { Router } from '@angular/router'
 import { authInterceptor } from './auth.interceptor'
@@ -43,6 +49,8 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
   })
 
   afterEach(() => {
+    // Il profilo dell'avvio: col token scaduto parte dopo lo stesso rinnovo della richiesta.
+    backend.match(`${environment.apiUrl}/auth/profile`)
     backend.verify()
     localStorage.clear()
   })
@@ -123,6 +131,74 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
     expect(contesto.selectedTenantId()).toBe('tenant-cliente')
     expect(router.navigate).not.toHaveBeenCalled()
   })
+
+  // Un 404 del rinnovo non e' un «non trovato» della richiesta: chi l'ha fatta riceve un 503.
+  for (const [status, atteso] of [
+    [0, 0],
+    [404, 503],
+    [409, 503],
+    [429, 429],
+    [500, 500],
+    [502, 502],
+    [504, 504],
+  ]) {
+    it(`rinnovo non riuscito con ${status} (rete assente, deploy in corso): la sessione resta`, () => {
+      contesto.set('tenant-cliente', 'Cliente Srl')
+      let errore: any
+      http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      const rinnovo = backend.expectOne(urlRefresh)
+      if (status === 0) rinnovo.error(new ProgressEvent('error'))
+      else rinnovo.flush('giu', { status, statusText: 'KO' })
+
+      expect(errore).toBeInstanceOf(HttpErrorResponse)
+      expect(errore?.status).toBe(atteso)
+      expect(localStorage.getItem('refreshToken')).toBe('refresh-dello-switch')
+      expect(contesto.selectedTenantId()).toBe('tenant-cliente')
+      expect(router.navigate).not.toHaveBeenCalled()
+
+      // Tornato il server, la richiesta dopo rinnova e va a buon fine.
+      http.post(urlRegistro, {}).subscribe()
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      backend.expectOne(urlRefresh).flush({ accessToken: 'token-nuovo' })
+      expect(backend.expectOne(urlRegistro).request.headers.get('Authorization')).toBe(
+        'Bearer token-nuovo'
+      )
+    })
+  }
+
+  it('rinnovo senza risposta: dopo 15 secondi il chiamante riceve un 503 e la sessione resta', fakeAsync(() => {
+    let errore: any
+    http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+    backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+    expect(backend.expectOne(urlRefresh).cancelled).toBeFalse()
+    tick(15_000)
+    expect(errore).toBeInstanceOf(HttpErrorResponse)
+    expect(errore?.status).toBe(503)
+    expect(localStorage.getItem('refreshToken')).toBe('refresh-dello-switch')
+    expect(router.navigate).not.toHaveBeenCalled()
+  }))
+
+  for (const pagina of ['/verify/f1', '/auth/callback', '/legal/privacy', '/login']) {
+    it(`sessione finita su ${pagina}, pubblica: si pulisce ma non si lascia la pagina`, () => {
+      router.url = pagina
+      http.get(urlRegistro).subscribe({ error: () => undefined })
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      backend.expectOne(urlRefresh).flush(null, { status: 401, statusText: 'KO' })
+      expect(localStorage.getItem('refreshToken')).toBeNull()
+      expect(router.navigate).not.toHaveBeenCalled()
+    })
+  }
+
+  for (const status of [401, 403]) {
+    it(`rinnovo rifiutato con ${status}: sessione finita`, () => {
+      http.post(urlRegistro, {}).subscribe({ error: () => undefined })
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      backend.expectOne(urlRefresh).flush(null, { status, statusText: 'KO' })
+      expect(localStorage.getItem('refreshToken')).toBeNull()
+      expect(router.navigate).toHaveBeenCalled()
+    })
+  }
 
   for (const status of [400, 409, 500]) {
     it(`ritento dopo il rinnovo con ${status}: l'errore arriva al chiamante, niente logout`, () => {

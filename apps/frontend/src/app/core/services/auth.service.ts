@@ -45,8 +45,24 @@ type ClaimDelToken = Partial<
 /** Attesa massima del server al logout: poi la sessione si chiude comunque su questo browser. */
 const ATTESA_LOGOUT_MS = 5000
 
+/** Attesa massima del rinnovo: e' condiviso, un server muto terrebbe ferme tutte le richieste. */
+const ATTESA_RINNOVO_MS = 15_000
+
 /** Attesa massima per togliere il telefono dagli avvisi push: non deve consumare quella del logout. */
 const ATTESA_RIMOZIONE_PUSH_MS = 2000
+
+/** Non c'e' nulla con cui rinnovare: la sessione e' finita. */
+export class RefreshTokenMancante extends Error {}
+
+/**
+ * Vero se il rinnovo del token dice che la sessione e' finita: il backend lo rifiuta con 400, 401 o
+ * 403, oppure il refresh token non c'e' piu'. Rete assente, deploy in corso, 429 e 503 non dicono
+ * nulla sulla sessione: i token restano e si riprova alla richiesta dopo.
+ */
+export function sessioneRifiutata(errore: unknown): boolean {
+  if (errore instanceof HttpErrorResponse) return [400, 401, 403].includes(errore.status)
+  return errore instanceof RefreshTokenMancante
+}
 
 @Injectable({
   providedIn: 'root',
@@ -109,6 +125,8 @@ export class AuthService {
    *  - Se il token è valido (claim `exp` non scaduto) consideriamo l'utente
    *    autenticato SUBITO (ottimisticamente, dal token decodificato), così il
    *    guard non fallisce nemmeno prima che /auth/profile risponda.
+   *  - Se è scaduto ma c'è il refresh token, prima si rinnova: `authGuard` e le richieste della
+   *    pagina aspettano lo stesso rinnovo. L'utente si conosce già dal token vecchio.
    *  - Proviamo comunque a idratare la sessione con getSession():
    *      · su 401 tentiamo un refresh; solo se ANCHE il refresh fallisce facciamo
    *        logout pulito (clearSession, NON localStorage.clear()).
@@ -121,8 +139,10 @@ export class AuthService {
       return
     }
 
-    // Autenticazione ottimistica: se il token è ancora valido, l'utente è dentro.
-    if (this.isTokenValid()) {
+    // Autenticazione ottimistica: se il token è valido o rinnovabile, l'utente è dentro.
+    const valido = this.isTokenValid()
+    const daRinnovare = !valido && !!this.getRefreshToken()
+    if (valido || daRinnovare) {
       this.isAuthenticated.set(true)
       const userFromToken = this.decodeUserFromToken()
       if (userFromToken) {
@@ -130,32 +150,50 @@ export class AuthService {
       }
     }
 
-    this.getSession().subscribe({
-      next: session => {
-        this.utente.set(session.user)
-        this.isAuthenticated.set(true)
-      },
+    if (daRinnovare) {
+      this.rinnovaECaricaSessione()
+      return
+    }
+
+    // Dopo il costruttore: authInterceptor inietta questo servizio, e chiedere ora il profilo darebbe
+    // una dipendenza circolare. Il rinnovo invece non passa di li'.
+    queueMicrotask(() => this.caricaSessione())
+  }
+
+  private caricaSessione(): void {
+    if (!this.getAccessToken()) return
+    this.sessioneAttuale().subscribe({
       error: (error: HttpErrorResponse) => {
         // Errori transitori (rete/5xx): conserva i token, riprova più tardi.
         if (error.status !== 401) {
           return
         }
         // 401: prova UNA volta il refresh; solo se fallisce anche quello, logout pulito.
-        this.refreshAccessToken()
-          .pipe(switchMap(() => this.getSession()))
-          .subscribe({
-            next: session => {
-              this.utente.set(session.user)
-              this.isAuthenticated.set(true)
-            },
-            error: (errRefresh: HttpErrorResponse) => {
-              // 503: verifica dell'azienda non disponibile, errore transitorio: conserva la sessione.
-              if (errRefresh.status === 503) return
-              this.clearSession()
-            },
-          })
+        this.rinnovaECaricaSessione()
       },
     })
+  }
+
+  private rinnovaECaricaSessione(): void {
+    this.refreshAccessToken()
+      .pipe(switchMap(() => this.sessioneAttuale()))
+      .subscribe({
+        error: (errore: unknown) => {
+          if (sessioneRifiutata(errore)) this.clearSession()
+        },
+      })
+  }
+
+  /** Chiede il profilo e lo usa, se intanto non si e' usciti o entrati come un altro utente. */
+  private sessioneAttuale(): Observable<{ user: User }> {
+    const identita = this.identitaDelToken()
+    return this.getSession().pipe(
+      tap(session => {
+        if (!this.getAccessToken() || this.identitaDelToken() !== identita) return
+        this.utente.set(session.user)
+        this.isAuthenticated.set(true)
+      })
+    )
   }
 
   /**
@@ -254,6 +292,8 @@ export class AuthService {
    * Le richieste concorrenti condividono la STESSA chiamata (`shareReplay`) così un
    * burst di 401 genera un solo refresh. Emette il nuovo access token, oppure erra
    * se non c'è un refresh token o il backend lo rifiuta (→ il chiamante fa logout).
+   * Se intanto è cominciata un'altra sessione (login, cambio di azienda) vale quella: la risposta
+   * sulla sessione vecchia non la sovrascrive né la chiude. Se si è usciti, non la riapre.
    */
   refreshAccessToken(): Observable<string> {
     if (this.refreshInFlight$) {
@@ -262,15 +302,28 @@ export class AuthService {
 
     const refreshToken = this.getRefreshToken()
     if (!refreshToken) {
-      return throwError(() => new Error('Nessun refresh token disponibile'))
+      return throwError(() => new RefreshTokenMancante('Nessun refresh token disponibile'))
+    }
+
+    const superato = (): boolean => this.getRefreshToken() !== refreshToken
+    const tokenAttuale = (): string => {
+      const accessToken = this.getAccessToken()
+      if (!accessToken) throw new RefreshTokenMancante('Sessione chiusa durante il rinnovo')
+      return accessToken
     }
 
     this.refreshInFlight$ = this.http
       .post<RefreshResponse>(`${this.apiUrl}/auth/refresh`, { refreshToken })
       .pipe(
+        timeout(ATTESA_RINNOVO_MS),
         map(res => {
+          if (superato()) return tokenAttuale()
           localStorage.setItem('accessToken', res.accessToken)
           return res.accessToken
+        }),
+        catchError((errore: unknown) => {
+          if (superato()) return of(tokenAttuale())
+          return throwError(() => errore)
         }),
         finalize(() => {
           this.refreshInFlight$ = null
@@ -378,6 +431,8 @@ export class AuthService {
       'wf_impersonating_name',
       'wf_admin_tenant',
     ].forEach(k => localStorage.removeItem(k))
+    // Anche la selezione in memoria: il login dopo non deve ripartire dall'azienda di prima.
+    this.selezione.clear()
     this.azienda.azzera()
     this.utente.set(null)
     this.isAuthenticated.set(false)

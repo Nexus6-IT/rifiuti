@@ -265,6 +265,41 @@ describe('PianificazioneGiriComponent', () => {
     expect(await esce).toBeTrue()
   })
 
+  it('gli autisti esclusi si perdono uscendo: dopo una nuova proposta chiede ancora, e lo dice', async () => {
+    await monta()
+    await proponi()
+    await clic('pg-escludi-m1')
+    await rispondi(valuta(), proposta())
+    // La nuova proposta scarta le correzioni ma tiene gli esclusi.
+    await clic('pg-proponi')
+    await clic('pg-scarta-conferma')
+    const r = http.expectOne(`${base}/proposta`)
+    expect(r.request.body.autistiEsclusi).toEqual(['u1'])
+    await rispondi(r, proposta())
+
+    const pagina = fixture.componentInstance
+    const chiusura = new Event('beforeunload', { cancelable: true })
+    pagina.primaDiChiudere(chiusura)
+    expect(chiusura.defaultPrevented).toBeTrue()
+    const resta = pagina.puoUscire()
+    await ridisegna()
+    expect(document.body.textContent).toContain(
+      'se esci perdi le correzioni, gli sblocchi e gli autisti esclusi'
+    )
+    await clic('pg-scarta-indietro')
+    expect(await resta).toBeFalse()
+
+    pagina.cambiaData('2099-11-20')
+    await ridisegna()
+    expect(document.body.textContent).toContain(
+      'perdi le correzioni, gli sblocchi e gli autisti esclusi'
+    )
+    await clic('pg-scarta-indietro')
+
+    await clic('pg-riammetti-u1')
+    await rispondi(valuta(), proposta())
+  })
+
   it('una seconda uscita con la domanda aperta prende il posto della prima', async () => {
     await monta()
     await proponi()

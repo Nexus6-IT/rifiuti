@@ -1,11 +1,14 @@
 import { inject } from '@angular/core'
 import { CanActivateFn, Router, UrlTree } from '@angular/router'
-import { Observable, map } from 'rxjs'
+import { Observable, map, of, timeout } from 'rxjs'
 import { AuthService } from '../services/auth.service'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 import { FeatureFlagsService } from '../services/feature-flags.service'
 import { ToastService } from '../services/toast.service'
 import { MESSAGGIO_MODULO_NON_ATTIVO } from '../moduli/modulo-non-attivo'
+
+/** Attesa massima dei moduli prima di aprire comunque la pagina. */
+const ATTESA_MODULI_MS = 5000
 
 /**
  * Guard di rotta per i moduli commerciali. La rotta dichiara `data: { modulo: 'fir' }` (una
@@ -18,7 +21,7 @@ import { MESSAGGIO_MODULO_NON_ATTIVO } from '../moduli/modulo-non-attivo'
  *   HTTP a ogni navigazione) o condivide il caricamento in corso del layout.
  * - Modulo non attivo (deep link a mano, per esempio `/fatturazione`): toast in italiano e
  *   redirect a `/dashboard`.
- * - Se `/me/features` non risponde non si blocca la navigazione: l'autorità è il backend, che
+ * - Se `/me/features` fallisce, o non risponde entro 5 secondi, non si blocca la navigazione: l'autorità è il backend, che
  *   risponde 403 `MODULO_NON_ATTIVO` (gestito da `moduloNonAttivoInterceptor`).
  *
  * Non sostituisce il controllo del backend: evita solo di mostrare una pagina che darebbe 403.
@@ -40,6 +43,7 @@ export const moduloGuard: CanActivateFn = (
   const toast = inject(ToastService)
 
   return ff.load().pipe(
+    timeout({ first: ATTESA_MODULI_MS, with: () => of(null) }),
     map(() => {
       if (!ff.loaded()) return true
       if (richiesti.some(chiave => ff.has(chiave))) return true

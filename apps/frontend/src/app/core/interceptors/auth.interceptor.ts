@@ -3,24 +3,37 @@ import { inject } from '@angular/core'
 import { Router } from '@angular/router'
 import { Observable, throwError } from 'rxjs'
 import { catchError, switchMap } from 'rxjs/operators'
-import { AuthService } from '../services/auth.service'
+import { AuthService, sessioneRifiutata } from '../services/auth.service'
 import { ScritturaBloccataError, scriveDati } from './scrittura-bloccata.interceptor'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
+
+/** Pagine che si leggono senza sessione (vedi app.routes.ts): se finisce, non si lasciano. */
+const PAGINA_PUBBLICA = /^\/(login|auth\/callback|verify|legal|richiedi-accesso|signup)(?=[/?#]|$)/
+
+/**
+ * Errore del rinnovo da passare a chi ha fatto la richiesta. Uno stato che non parla di un guasto
+ * (404, 409...) la pagina lo leggerebbe come risposta sua, per esempio «non trovato»: diventa 503.
+ */
+function erroreDiServizio(errore: unknown): unknown {
+  const { status, url } = errore instanceof HttpErrorResponse ? errore : { status: null, url: null }
+  if (status === 0 || status === 429 || (status ?? 0) >= 500) return errore
+  return new HttpErrorResponse({
+    status: 503,
+    statusText: 'Rinnovo della sessione non riuscito',
+    url: url ?? undefined,
+  })
+}
 
 /**
  * Auth Interceptor
  *
  * Allega il JWT alle richieste. Su 401 tenta UNA volta il refresh silenzioso
  * dell'access token (endpoint /auth/refresh) e ritenta la richiesta originale;
- * se il refresh fallisce (o manca il refresh token) pulisce la sessione e riporta
+ * se il backend rifiuta il refresh (o manca il refresh token) pulisce la sessione e riporta
  * al login conservando l'URL di ritorno. Evita loop: gli endpoint pubblici e la
  * richiesta di refresh stessa non vengono intercettati per il retry.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const router = inject(Router)
-  const authService = inject(AuthService)
-  const tenantContext = inject(AdminTenantContextService)
-
   const publicEndpoints = [
     '/auth/spid',
     '/auth/callback',
@@ -38,6 +51,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     return next(req)
   }
 
+  // Solo qui: il rinnovo all'avvio parte mentre AuthService si sta ancora costruendo, e chiederlo
+  // prima darebbe una dipendenza circolare.
+  const router = inject(Router)
+  const authService = inject(AuthService)
+  const tenantContext = inject(AdminTenantContextService)
+
   const withToken = (request: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> =>
     token ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : request
 
@@ -50,7 +69,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     tenantContext.clear()
     // Durante l'apertura di una pagina (authGuard aspetta il ruolo) `router.url` e' ancora la precedente.
     const url = router.getCurrentNavigation?.()?.extractedUrl.toString() ?? router.url
-    if (!url.startsWith('/login')) {
+    if (!PAGINA_PUBBLICA.test(url)) {
       const returnUrl = url && url !== '/' ? url : undefined
       router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : {})
     }
@@ -78,15 +97,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       return authService.refreshAccessToken().pipe(
         // Prima del ritento: qui arrivano solo gli errori del rinnovo, non quelli della richiesta.
         catchError((erroreRefresh: unknown) => {
-          // 503 VERIFICA_AZIENDA_NON_DISPONIBILE: il backend non ha potuto verificare l'azienda
-          // (database). Il refresh token resta valido e la selezione pure: si riprova, niente
-          // logout.
-          // 429: limite di frequenza, non un refresh token invalido: stessa gestione, niente logout.
-          if (
-            erroreRefresh instanceof HttpErrorResponse &&
-            (erroreRefresh.status === 503 || erroreRefresh.status === 429)
-          ) {
-            return throwError(() => erroreRefresh)
+          if (!sessioneRifiutata(erroreRefresh)) {
+            return throwError(() => erroreDiServizio(erroreRefresh))
           }
           // Refresh fallito/revocato: logout pulito.
           redirectToLogin()
