@@ -48,6 +48,7 @@ export interface RentriCredentialInput {
   certificatePem: string
   privateKeyPem: string
   algorithm?: 'RS256' | 'ES256'
+  /** Assente = resta quello salvato; `demo` solo per la prima credenziale. */
   environment?: string
   /**
    * DEPRECATO (R2 multi-sede): il modello attuale è `RentriUnitaLocaleService`
@@ -95,13 +96,18 @@ export class RentriCredentialService {
       }
     }
 
+    const attuale = await this.prisma.rentriCredential.findUnique({
+      where: { tenantId },
+      select: { environment: true, numIscrOperatore: true },
+    })
+
     const privateKeyEnc = encryptSecret(input.privateKeyPem, this.config.credentialEncKey)
     const data = {
       clientId: input.clientId,
       certificatePem: input.certificatePem,
       privateKeyEnc,
       algorithm: input.algorithm || 'RS256',
-      environment: input.environment || 'demo',
+      environment: input.environment || attuale?.environment || 'demo',
     }
     const facoltativi = {
       numIscrSito: input.numIscrSito,
@@ -116,16 +122,20 @@ export class RentriCredentialService {
     }
     // La pagina del certificato non invia questi campi: sostituirlo non deve cancellarli (`undefined` = invariato).
     // Demo e produzione hanno numeri diversi: se l'ambiente cambia, quelli vecchi non si riportano.
-    const attuale = await this.prisma.rentriCredential.findUnique({
-      where: { tenantId },
-      select: { environment: true },
-    })
     const stessoAmbiente = attuale?.environment === data.environment
+    // Le unita' locali gia' lette sono di un altro ambiente o di un altro operatore: si rileggono subito.
+    const sitiDaRileggere =
+      !stessoAmbiente ||
+      (!!input.numIscrOperatore && input.numIscrOperatore !== attuale?.numIscrOperatore)
 
     await this.prisma.rentriCredential.upsert({
       where: { tenantId },
       create: { tenantId, ...data, ...oNull },
-      update: { ...data, ...(stessoAmbiente ? facoltativi : oNull) },
+      update: {
+        ...data,
+        ...(stessoAmbiente ? facoltativi : oNull),
+        ...(sitiDaRileggere ? { sitiSincronizzatiAl: null } : {}),
+      },
     })
 
     return this.riapriFirFermiPerCertificatoMancante(tenantId)

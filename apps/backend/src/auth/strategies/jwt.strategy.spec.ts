@@ -204,7 +204,7 @@ describe('JwtStrategy', () => {
     })
 
     it('should extract role from user record', async () => {
-      const mockPayload = createMockJwtPayload()
+      const mockPayload = createMockJwtPayload({ role: undefined })
       const mockUser = createMockUser({
         role: 'OPERATOR',
       })
@@ -217,7 +217,7 @@ describe('JwtStrategy', () => {
     })
 
     it('should default to VIEWER role if user has no role', async () => {
-      const mockPayload = createMockJwtPayload()
+      const mockPayload = createMockJwtPayload({ role: 'VIEWER' })
       const mockUser = createMockUser({
         role: null,
       })
@@ -272,9 +272,11 @@ describe('JwtStrategy', () => {
     })
 
     it("accetta un access token dell'app campo (ruolo AUTISTA)", async () => {
-      expect((await ok(createMockJwtPayload({ type: 'access', role: 'AUTISTA' }))).id).toBe(
-        'user-123'
+      prismaService.user.findUnique.mockResolvedValue(
+        createMockUser({ id: 'user-123', role: 'AUTISTA' }) as any
       )
+      const payload = createMockJwtPayload({ type: 'access', role: 'AUTISTA' })
+      expect((await strategy.validate(richiestaCon('t'), payload)).id).toBe('user-123')
     })
   })
 
@@ -328,6 +330,48 @@ describe('JwtStrategy', () => {
       )
 
       expect(result.id).toBe('user-123')
+    })
+  })
+
+  describe('impersonificazione: il SUPER_ADMIN si ricontrolla a ogni richiesta', () => {
+    const SUPER = 'super-1'
+    const valida = async (impersonatore: Record<string, unknown> | null) => {
+      const utente = createMockUser({ id: 'user-123', tenantId: 'tenant-123', role: 'ADMIN' })
+      prismaService.user.findUnique.mockImplementation((({ where }: any) =>
+        Promise.resolve(where.id === SUPER ? impersonatore : utente)) as any)
+      return await strategy.validate(
+        richiestaCon('token-buono'),
+        createMockJwtPayload({ sub: 'user-123', role: 'ADMIN', impersonatorId: SUPER } as any)
+      )
+    }
+
+    it('ancora SUPER_ADMIN e attivo: accettato', async () => {
+      await expect(
+        valida({ id: SUPER, role: 'SUPER_ADMIN', disabilitatoIl: null })
+      ).resolves.toMatchObject({ id: 'user-123', impersonatorId: SUPER })
+    })
+
+    it.each([
+      ['declassato', { id: SUPER, role: 'ADMIN', disabilitatoIl: null }],
+      ['disabilitato', { id: SUPER, role: 'SUPER_ADMIN', disabilitatoIl: new Date() }],
+      ['eliminato', null],
+    ])('impersonatore %s: 401', async (_caso, impersonatore) => {
+      await expect(valida(impersonatore)).rejects.toBeInstanceOf(UnauthorizedException)
+    })
+  })
+
+  describe('ruolo cambiato dopo l emissione del token', () => {
+    // Non dipende da Redis: vale anche se la revoca delle sessioni dopo il cambio di ruolo e' fallita.
+    it('rifiuta un token che porta un ruolo diverso da quello nel DB', async () => {
+      prismaService.user.findUnique.mockResolvedValue(
+        createMockUser({ id: 'user-123', role: 'OPERATOR' }) as any
+      )
+      await expect(
+        strategy.validate(
+          richiestaCon('token-ex-super-admin'),
+          createMockJwtPayload({ sub: 'user-123', role: 'SUPER_ADMIN' })
+        )
+      ).rejects.toThrow(UnauthorizedException)
     })
   })
 

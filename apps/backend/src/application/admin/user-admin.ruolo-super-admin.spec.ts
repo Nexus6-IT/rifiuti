@@ -47,7 +47,7 @@ describe('UserAdminService: ruolo SUPER_ADMIN riservato ai SUPER_ADMIN', () => {
       {} as any,
       redis
     )
-    return { service, prisma, keycloak, redis }
+    return { service, prisma, keycloak, redis, logger }
   }
 
   const nuovo = (role: string) =>
@@ -126,6 +126,21 @@ describe('UserAdminService: ruolo SUPER_ADMIN riservato ai SUPER_ADMIN', () => {
     })
     expect(redis.revokeAllRefreshTokens).toHaveBeenCalledWith('utente-1')
     expect(redis.impostaEpocaSessione).toHaveBeenCalledWith('utente-1')
+  })
+
+  it('Redis giu dopo il cambio di ruolo: il cambio resta riuscito e la mancata revoca finisce nel log', async () => {
+    const { service, redis, logger } = crea('ADMIN')
+    redis.revokeAllRefreshTokens.mockRejectedValue(new Error('redis giu mario@esempio.it'))
+    // Il ruolo e' gia' nel DB: rispondere errore farebbe credere all'amministratore che non e' cambiato.
+    expect((await service.updateRole(admin, 'utente-1', 'VIEWER')).role).toBe('VIEWER')
+    // L'epoca si prova comunque: una revoca fallita non deve far saltare l'altra.
+    expect(redis.impostaEpocaSessione).toHaveBeenCalledWith('utente-1')
+    expect(logger.error).toHaveBeenCalledTimes(1)
+    const [messaggio, , contesto] = logger.error.mock.calls[0]
+    expect(messaggio).toMatch(/revoca delle sessioni fallita/)
+    expect(contesto).toEqual({ userId: 'utente-1', tenantId: TENANT })
+    expect(JSON.stringify(logger.error.mock.calls[0])).not.toContain('mario@esempio.it')
+    expect(logger.error.mock.calls[0][1].message).not.toContain('mario@esempio.it')
   })
 
   it.each(['ADMIN', 'OPERATOR', 'VIEWER', 'AUTISTA'] as UserRole[])(

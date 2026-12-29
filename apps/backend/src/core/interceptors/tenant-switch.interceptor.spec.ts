@@ -277,6 +277,20 @@ describe('TenantSwitchInterceptor', () => {
     expect(membershipMock.checkAccess).toHaveBeenCalledWith(USER_NORMALE.id, TENANT_B, TENANT_A)
   })
 
+  it("l'azienda di casa e' quella del DB, non req.tenantId: un token non vale come prova di accesso", async () => {
+    // Token emesso quando l'utente era SUPER_ADMIN: il middleware ha messo in req.tenantId l'azienda
+    // dell'header senza verificarla. Se quella valesse come azienda di casa, ogni azienda sarebbe aperta.
+    membershipMock.checkAccess.mockImplementation(async (_utente, target, casa) => target === casa)
+    const ctx = makeContext(TENANT_C, USER_NORMALE, TENANT_C)
+    const handle = jest.fn(() => of('OK'))
+
+    const errore: any = await runInterceptor(interceptor, ctx, { handle }).catch(e => e)
+
+    expect(errore).toBeInstanceOf(ForbiddenException)
+    expect(handle).not.toHaveBeenCalled()
+    expect(membershipMock.checkAccess).toHaveBeenCalledWith(USER_NORMALE.id, TENANT_C, TENANT_A)
+  })
+
   it('tenant-switch: checkAccess sul client di sistema prima del cambio', async () => {
     // MembershipService vero: il client dell'applicazione fallisce se toccato, quello di
     // sistema registra in quale contesto gira la verifica (deve essere quello PRIMA del cambio).

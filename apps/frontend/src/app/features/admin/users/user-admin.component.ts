@@ -25,6 +25,7 @@ import {
 import { NumeroItalianoDirective } from '../../../shared/directives/numero-it.directive'
 import { AzioniRigaComponent } from '../../../shared/components/azioni-riga.component'
 import { AzioniDiRiga, MemoriaAzioni } from '../../clienti/tabelle/azioni-lista'
+import { messaggioErrore } from '../../clienti/tabelle/tabella-comune'
 
 interface SelectOption<T> {
   label: string
@@ -789,9 +790,12 @@ export class UserAdminComponent implements OnInit {
         this.toast.success('Utente creato')
         this.loadUsers()
       },
-      error: () => {
+      error: (err: unknown) => {
         this.saving.set(false)
-        this.toast.error("Errore nella creazione dell'utente")
+        // 409: il backend dice cosa e' gia' in uso (email o codice fiscale); il resto resta generico.
+        const generico = "Errore nella creazione dell'utente"
+        const conflitto = (err as { status?: number } | null)?.status === 409
+        this.toast.error(conflitto ? messaggioErrore(err, generico) : generico)
       },
     })
   }

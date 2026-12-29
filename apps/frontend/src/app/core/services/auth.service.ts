@@ -11,6 +11,7 @@ import {
   finalize,
   shareReplay,
   switchMap,
+  timeout,
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { PushUfficioService } from './push-ufficio.service'
@@ -34,6 +35,9 @@ interface RefreshResponse {
   accessToken: string
   expiresIn: number
 }
+
+/** Attesa massima del server al logout: poi la sessione si chiude comunque su questo browser. */
+const ATTESA_LOGOUT_MS = 5000
 
 @Injectable({
   providedIn: 'root',
@@ -185,7 +189,14 @@ export class AuthService {
       .get(PushUfficioService)
       .rimuoviPrimaDelLogout()
       .pipe(
-        switchMap(() => this.http.post<void>(`${this.apiUrl}/auth/logout`, {})),
+        // Il refresh token serve al backend per chiudere la sessione: senza, risponde 400 e resta valida.
+        switchMap(() =>
+          this.http.post<void>(`${this.apiUrl}/auth/logout`, {
+            refreshToken: this.getRefreshToken(),
+          })
+        ),
+        // Un server che non risponde non deve tenere aperta la sessione su questo browser.
+        timeout(ATTESA_LOGOUT_MS),
         tap(() => {
           this.clearSession()
           this.router.navigate(['/login'])

@@ -407,7 +407,11 @@ export class CustomRoleBuilderComponent implements OnInit {
   selectedPermissions = signal<string[]>([])
 
   // System role names (cannot be used)
+  /** Nome del ruolo in modifica: se oggi e' riservato, a nome invariato il ruolo resta salvabile. */
+  private nomeOriginale: string | null = null
+
   private readonly SYSTEM_ROLE_NAMES = [
+    'SUPER_ADMIN',
     'ADMIN',
     'OPERATOR',
     'DRIVER',
@@ -470,6 +474,7 @@ export class CustomRoleBuilderComponent implements OnInit {
 
     this.roleApiService.getRole(roleId).subscribe({
       next: response => {
+        this.nomeOriginale = response.name
         this.roleForm.patchValue({
           name: response.name,
           description: response.description,
@@ -502,7 +507,8 @@ export class CustomRoleBuilderComponent implements OnInit {
   }
 
   systemRoleValidator(control: any): { [key: string]: any } | null {
-    if (control.value && this.SYSTEM_ROLE_NAMES.includes(control.value.toUpperCase())) {
+    if (control.value === this.nomeOriginale) return null
+    if (control.value && this.SYSTEM_ROLE_NAMES.includes(control.value.trim().toUpperCase())) {
       return { systemRole: true }
     }
     return null
