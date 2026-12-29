@@ -156,6 +156,11 @@ function fineGiornata(d: Date): Date {
 /** Quanti formulari mostra al massimo il selettore del FIR collegato. */
 const FIR_SUGGERITI_MASSIMI = 50
 
+/** Oltre, il PDF si genera nel browser troppo lentamente: l'Excel arriva a 20.000. */
+const MOVIMENTI_MASSIMI_PDF = 5000
+const MESSAGGIO_PDF_TROPPO_GRANDE =
+  'Il PDF del registro contiene al massimo 5.000 movimenti: scarica l’Excel o scegli un periodo più breve.'
+
 @Component({
   selector: 'app-registro',
   standalone: true,
@@ -3126,6 +3131,11 @@ export class RegistroComponent implements OnInit {
       return
     }
 
+    if (formato === 'pdf' && this.paginazione().total > MOVIMENTI_MASSIMI_PDF) {
+      this.toast.error(MESSAGGIO_PDF_TROPPO_GRANDE)
+      return
+    }
+
     this.exporting.set(true)
 
     // Quelli dell'elenco a schermo, non quelli scelti e non ancora applicati. Si leggono prima della
@@ -3150,6 +3160,12 @@ export class RegistroComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: movimenti => {
+          // L'elenco può essere cresciuto dall'ultimo caricamento.
+          if (formato === 'pdf' && movimenti.length > MOVIMENTI_MASSIMI_PDF) {
+            this.exporting.set(false)
+            this.toast.error(MESSAGGIO_PDF_TROPPO_GRANDE)
+            return
+          }
           if (formato === 'pdf') {
             this.exportService.exportRegistroToPDF(movimenti, meta)
           } else {

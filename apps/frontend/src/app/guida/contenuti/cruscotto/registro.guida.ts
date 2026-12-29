@@ -114,6 +114,7 @@ export const GUIDA_REGISTRO: GuidaPagina = {
     'Uno scarico in kg o tonnellate che supera la giacenza del codice CER viene rifiutato.',
     'Con litri o metri cubi l’app non blocca: controlla tu la giacenza.',
     'Il file esportato contiene tutti i movimenti del filtro.',
+    'Il PDF arriva a 5.000 movimenti: oltre, usa l’Excel o scegli un periodo più breve. L’Excel arriva a 20.000.',
     'Con il blocco **Fatturazione** i pulsanti sono **Registra senza collegare** e **Registra e conferma legame**.',
     "**Imposta il primo numero dell'anno** compare agli amministratori solo prima del primo movimento. Si usa una volta sola.",
     "L'app non controlla se l'obbligo di trasmettere il registro a RENTRI riguarda la tua azienda.",

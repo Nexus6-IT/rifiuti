@@ -185,6 +185,48 @@ describe('RegistroComponent — sede del registro', () => {
     return chiamata.args[1] as import('../../core/services/export.service').RegistroExportMeta
   }
 
+  describe('PDF al massimo di 5.000 movimenti', () => {
+    const pagina = (total: number) => ({ total, page: 1, limit: 20, totalPages: 1 })
+    const toast = () => TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>
+
+    it('oltre il massimo il PDF non parte e il messaggio propone Excel o un periodo più breve', () => {
+      const c = conDueRegistri()
+      c.paginazione.set(pagina(5001))
+      c.esportaPdf()
+
+      expect(servizio.listaCompleta).not.toHaveBeenCalled()
+      expect(exportSvc.exportRegistroToPDF).not.toHaveBeenCalled()
+      const testo = toast().error.calls.mostRecent().args[0]
+      expect(testo).toContain('5.000 movimenti')
+      expect(testo).toContain('Excel')
+      expect(testo).toContain('periodo più breve')
+      expect(c.exporting()).toBeFalse()
+    })
+
+    it('se l’elenco è cresciuto nel frattempo il PDF non si genera comunque', () => {
+      const c = conDueRegistri()
+      servizio.listaCompleta.and.returnValue(of(new Array(5001).fill({ registroId: 'a' })))
+      c.paginazione.set(pagina(4999))
+      c.esportaPdf()
+
+      expect(exportSvc.exportRegistroToPDF).not.toHaveBeenCalled()
+      expect(toast().error.calls.mostRecent().args[0]).toContain('5.000 movimenti')
+      expect(c.exporting()).toBeFalse()
+    })
+
+    it('a 5.000 il PDF si fa, e l’Excel non ha questo limite', () => {
+      const c = conDueRegistri()
+      c.paginazione.set(pagina(5000))
+      servizio.listaCompleta.and.returnValue(of(new Array(5000).fill({ registroId: 'a' })))
+      c.esportaPdf()
+      expect(exportSvc.exportRegistroToPDF).toHaveBeenCalled()
+
+      c.paginazione.set(pagina(20000))
+      c.esportaExcel()
+      expect(exportSvc.exportRegistroToExcel).toHaveBeenCalled()
+    })
+  })
+
   it('export con più registri e nessun filtro: colonna Sede (PDF ed Excel), nessuna sede in intestazione', () => {
     const c = conDueRegistri()
     for (const f of ['pdf', 'excel'] as const) {
