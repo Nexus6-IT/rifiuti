@@ -21,6 +21,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
 import { PillolaStatoComponent } from '../../shared/components/pillola-stato.component'
 import { colonneConDati } from '../../shared/utils/colonne-visibili'
 import { puoCreareFir } from '../fir/fir-permissions'
+import { PeseService } from '../pese/pese.service'
 import { AnagraficaSelectComponent } from '../registry/anagrafica-select.component'
 import { DistintaDialogComponent } from './distinta-dialog.component'
 import { EmissioneSerieDialogComponent } from './emissione-serie-dialog.component'
@@ -587,6 +588,7 @@ export class RitiriComponent implements OnInit {
   private readonly toast = inject(ToastService)
   private readonly auth = inject(AuthService)
   private readonly modelliServizio = inject(ModelliStampaService)
+  private readonly pese = inject(PeseService)
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
   readonly testoBloccato = 'Assegnazione fatta a mano: la proposta dei giri non la cambia'
@@ -610,7 +612,7 @@ export class RitiriComponent implements OnInit {
   readonly pendente = signal<AzionePendente | null>(null)
   readonly erroreAzione = signal<string | null>(null)
   readonly inCorso = signal(false)
-  /** Mezzi per il filtro: se l'elenco non si legge, il filtro mostra solo «Tutti». */
+  /** Mezzi per il filtro e la distinta: se l'elenco non si legge, resta solo «Tutti». */
   readonly mezzi = signal<{ id: string; targa: string }[]>([])
 
   dimensione = 25
@@ -662,6 +664,10 @@ export class RitiriComponent implements OnInit {
   ngOnInit(): void {
     this.carica()
     this.caricaModelli()
+    this.pese.elencaAutomezzi().subscribe({
+      next: e => this.mezzi.set(e.righe.map(m => ({ id: m.id, targa: m.targa }))),
+      error: () => this.mezzi.set([]),
+    })
   }
 
   /** Legge i modelli di stampa e preseleziona il predefinito dei FIR (poi il generale), come il server. */

@@ -39,6 +39,11 @@ const MODELLI: ModelloStampaElenco[] = [
   modello({ id: 'md2', nome: 'Distinta corta', ambito: 'DISTINTA_RITIRI' }),
 ]
 
+const MEZZI = [
+  { id: 'a1', targa: 'AB123CD', attivo: true },
+  { id: 'a2', targa: 'EF456GH', attivo: false },
+]
+
 const q = <T extends HTMLElement = HTMLElement>(id: string): T | null =>
   document.body.querySelector<T>(`[data-testid="${id}"]`)
 const bottone = (id: string): HTMLButtonElement | null => {
@@ -96,8 +101,14 @@ describe('RitiriComponent', () => {
         { provide: FirService, useValue: fir },
         { provide: ModelliStampaService, useValue: modelli },
         { provide: AuthService, useValue: { currentUser: () => ({ role: ruolo }) } },
-        { provide: PeseService, useValue: { elencaAutomezzi: () => of({ righe: [] }) } },
-        { provide: RegistryService, useValue: {} },
+        { provide: PeseService, useValue: { elencaAutomezzi: () => of({ righe: MEZZI }) } },
+        {
+          provide: RegistryService,
+          useValue: {
+            getProduttori: () => of({ items: [] }),
+            getTrasportatori: () => of({ items: [] }),
+          },
+        },
       ],
     }).compileComponents()
     fixture = TestBed.createComponent(RitiriComponent)
@@ -517,6 +528,17 @@ describe('RitiriComponent', () => {
     menu.dispatchEvent(new Event('change'))
     bottone('di-scarica')!.click()
     expect(servizio.distinta).toHaveBeenCalledOnceWith('2026-12-01', undefined, 'md2', undefined)
+  })
+
+  it('filtro e distinta elencano i mezzi dell’azienda', async () => {
+    await crea()
+    const voci = (id: string) =>
+      Array.from(q<HTMLSelectElement>(id)!.options).map(o => o.textContent?.trim())
+    fixture.componentInstance.filtriAperti.set(true)
+    bottone('ri-distinta')!.click()
+    fixture.detectChanges()
+    expect(voci('ri-f-mezzo')).toEqual(['Tutti', 'AB123CD', 'EF456GH'])
+    expect(voci('di-mezzo')).toEqual(['Tutti i mezzi', 'AB123CD', 'EF456GH'])
   })
 
   it('senza modelli leggibili la stampa parte senza modello (predefinito del server)', async () => {
