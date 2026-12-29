@@ -1,5 +1,12 @@
+import { Component } from '@angular/core'
 import { TestBed, discardPeriodicTasks, fakeAsync, tick } from '@angular/core/testing'
-import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router'
+import {
+  ActivatedRouteSnapshot,
+  Router,
+  RouterStateSnapshot,
+  UrlTree,
+  provideRouter,
+} from '@angular/router'
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { RouterTestingModule } from '@angular/router/testing'
 import { Observable, isObservable } from 'rxjs'
@@ -9,6 +16,13 @@ import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common
 import { TestRequest, provideHttpClientTesting } from '@angular/common/http/testing'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 import { authInterceptor } from '../interceptors/auth.interceptor'
+import { loadingInterceptor } from '../interceptors/loading.interceptor'
+import { moduloNonAttivoInterceptor } from '../interceptors/modulo-non-attivo.interceptor'
+import { scritturaBloccataInterceptor } from '../interceptors/scrittura-bloccata.interceptor'
+import { tenantInterceptor } from '../interceptors/tenant.interceptor'
+import { troppeRichiesteInterceptor } from '../interceptors/troppe-richieste.interceptor'
+import { MessageService } from 'primeng/api'
+import { moduloGuard } from './modulo.guard'
 import { authGuard } from './auth.guard'
 
 describe('authGuard: aspetta il ruolo nell azienda attiva', () => {
@@ -173,4 +187,78 @@ describe('authGuard: access token scaduto', () => {
     expect(indirizzo()).toBe('/login?returnUrl=%2Ffir%3Fstato%3DEMESSO')
     http.expectNone(`${api}/auth/refresh`)
   })
+})
+
+describe('avvio con gli interceptor veri e il token valido', () => {
+  const api = environment.apiUrl
+
+  @Component({ standalone: true, template: 'pagina aperta' })
+  class Pagina {}
+
+  function prepara(ore: number): HttpTestingController {
+    localStorage.clear()
+    const corpo = { id: 'u', role: 'ADMIN', exp: Date.now() / 1000 + ore * 3600 }
+    localStorage.setItem('accessToken', `h.${btoa(JSON.stringify(corpo))}.s`)
+    localStorage.setItem('refreshToken', 'rt')
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path: '',
+            canActivate: [authGuard],
+            children: [
+              {
+                path: 'fir',
+                component: Pagina,
+                canActivate: [moduloGuard],
+                data: { modulo: 'fir' },
+              },
+            ],
+          },
+        ]),
+        // Stesso elenco e ordine di app.config.ts.
+        provideHttpClient(
+          withInterceptors([
+            scritturaBloccataInterceptor,
+            loadingInterceptor,
+            authInterceptor,
+            tenantInterceptor,
+            moduloNonAttivoInterceptor,
+            troppeRichiesteInterceptor,
+          ])
+        ),
+        provideHttpClientTesting(),
+        MessageService,
+      ],
+    })
+    return TestBed.inject(HttpTestingController)
+  }
+  afterEach(() => localStorage.clear())
+
+  it('il profilo si chiede davvero, col token, e aggiorna l utente', fakeAsync(() => {
+    const http = prepara(1)
+    const auth = TestBed.inject(AuthService)
+    tick()
+    const profilo = http.expectOne(`${api}/auth/profile`)
+    expect(profilo.request.headers.has('Authorization')).toBeTrue()
+    profilo.flush({ id: 'u', email: '', firstName: 'Anna', role: 'ADMIN' })
+    tick(1000)
+    expect(auth.currentUser()?.firstName).toBe('Anna')
+  }))
+
+  for (const [nome, ore] of [
+    ['valido', 1],
+    ['scaduto', -1],
+  ] as const) {
+    it(`server muto e token ${nome}: dopo 10 secondi la pagina di un modulo si apre`, fakeAsync(() => {
+      prepara(ore)
+      void TestBed.inject(Router).navigateByUrl('/fir')
+      tick(9_999)
+      expect(TestBed.inject(Router).url).toBe('/')
+      tick(1)
+      expect(TestBed.inject(Router).url).toBe('/fir')
+      expect(localStorage.getItem('refreshToken')).toBe('rt')
+      discardPeriodicTasks()
+    }))
+  }
 })

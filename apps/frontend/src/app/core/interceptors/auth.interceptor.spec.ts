@@ -5,6 +5,7 @@ import {
   provideHttpClient,
   withInterceptors,
 } from '@angular/common/http'
+import { fakeAsync, tick } from '@angular/core/testing'
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing'
 import { Router } from '@angular/router'
 import { authInterceptor } from './auth.interceptor'
@@ -163,6 +164,29 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
       expect(backend.expectOne(urlRegistro).request.headers.get('Authorization')).toBe(
         'Bearer token-nuovo'
       )
+    })
+  }
+
+  it('rinnovo senza risposta: dopo 15 secondi il chiamante riceve un 503 e la sessione resta', fakeAsync(() => {
+    let errore: any
+    http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+    backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+    expect(backend.expectOne(urlRefresh).cancelled).toBeFalse()
+    tick(15_000)
+    expect(errore).toBeInstanceOf(HttpErrorResponse)
+    expect(errore?.status).toBe(503)
+    expect(localStorage.getItem('refreshToken')).toBe('refresh-dello-switch')
+    expect(router.navigate).not.toHaveBeenCalled()
+  }))
+
+  for (const pagina of ['/verify/f1', '/auth/callback', '/legal/privacy', '/login']) {
+    it(`sessione finita su ${pagina}, pubblica: si pulisce ma non si lascia la pagina`, () => {
+      router.url = pagina
+      http.get(urlRegistro).subscribe({ error: () => undefined })
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      backend.expectOne(urlRefresh).flush(null, { status: 401, statusText: 'KO' })
+      expect(localStorage.getItem('refreshToken')).toBeNull()
+      expect(router.navigate).not.toHaveBeenCalled()
     })
   }
 

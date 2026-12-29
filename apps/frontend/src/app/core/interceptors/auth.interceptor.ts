@@ -7,6 +7,9 @@ import { AuthService, sessioneRifiutata } from '../services/auth.service'
 import { ScritturaBloccataError, scriveDati } from './scrittura-bloccata.interceptor'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 
+/** Pagine che si leggono senza sessione (vedi app.routes.ts): se finisce, non si lasciano. */
+const PAGINA_PUBBLICA = /^\/(login|auth\/callback|verify|legal|richiedi-accesso|signup)(?=[/?#]|$)/
+
 /**
  * Errore del rinnovo da passare a chi ha fatto la richiesta. Uno stato che non parla di un guasto
  * (404, 409...) la pagina lo leggerebbe come risposta sua, per esempio «non trovato»: diventa 503.
@@ -66,7 +69,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     tenantContext.clear()
     // Durante l'apertura di una pagina (authGuard aspetta il ruolo) `router.url` e' ancora la precedente.
     const url = router.getCurrentNavigation?.()?.extractedUrl.toString() ?? router.url
-    if (!url.startsWith('/login')) {
+    if (!PAGINA_PUBBLICA.test(url)) {
       const returnUrl = url && url !== '/' ? url : undefined
       router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : {})
     }

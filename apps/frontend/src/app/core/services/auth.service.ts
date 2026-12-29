@@ -45,6 +45,9 @@ type ClaimDelToken = Partial<
 /** Attesa massima del server al logout: poi la sessione si chiude comunque su questo browser. */
 const ATTESA_LOGOUT_MS = 5000
 
+/** Attesa massima del rinnovo: e' condiviso, un server muto terrebbe ferme tutte le richieste. */
+const ATTESA_RINNOVO_MS = 15_000
+
 /** Attesa massima per togliere il telefono dagli avvisi push: non deve consumare quella del logout. */
 const ATTESA_RIMOZIONE_PUSH_MS = 2000
 
@@ -152,11 +155,14 @@ export class AuthService {
       return
     }
 
-    this.getSession().subscribe({
-      next: session => {
-        this.utente.set(session.user)
-        this.isAuthenticated.set(true)
-      },
+    // Dopo il costruttore: authInterceptor inietta questo servizio, e chiedere ora il profilo darebbe
+    // una dipendenza circolare. Il rinnovo invece non passa di li'.
+    queueMicrotask(() => this.caricaSessione())
+  }
+
+  private caricaSessione(): void {
+    if (!this.getAccessToken()) return
+    this.sessioneAttuale().subscribe({
       error: (error: HttpErrorResponse) => {
         // Errori transitori (rete/5xx): conserva i token, riprova più tardi.
         if (error.status !== 401) {
@@ -170,16 +176,24 @@ export class AuthService {
 
   private rinnovaECaricaSessione(): void {
     this.refreshAccessToken()
-      .pipe(switchMap(() => this.getSession()))
+      .pipe(switchMap(() => this.sessioneAttuale()))
       .subscribe({
-        next: session => {
-          this.utente.set(session.user)
-          this.isAuthenticated.set(true)
-        },
         error: (errore: unknown) => {
           if (sessioneRifiutata(errore)) this.clearSession()
         },
       })
+  }
+
+  /** Chiede il profilo e lo usa, se intanto non si e' usciti o entrati come un altro utente. */
+  private sessioneAttuale(): Observable<{ user: User }> {
+    const identita = this.identitaDelToken()
+    return this.getSession().pipe(
+      tap(session => {
+        if (!this.getAccessToken() || this.identitaDelToken() !== identita) return
+        this.utente.set(session.user)
+        this.isAuthenticated.set(true)
+      })
+    )
   }
 
   /**
@@ -279,7 +293,7 @@ export class AuthService {
    * burst di 401 genera un solo refresh. Emette il nuovo access token, oppure erra
    * se non c'è un refresh token o il backend lo rifiuta (→ il chiamante fa logout).
    * Se intanto è cominciata un'altra sessione (login, cambio di azienda) vale quella: la risposta
-   * sulla sessione vecchia non la sovrascrive né la chiude.
+   * sulla sessione vecchia non la sovrascrive né la chiude. Se si è usciti, non la riapre.
    */
   refreshAccessToken(): Observable<string> {
     if (this.refreshInFlight$) {
@@ -291,21 +305,25 @@ export class AuthService {
       return throwError(() => new RefreshTokenMancante('Nessun refresh token disponibile'))
     }
 
-    const nuovaSessione = (): string | null =>
-      this.getRefreshToken() === refreshToken ? null : this.getAccessToken()
+    const superato = (): boolean => this.getRefreshToken() !== refreshToken
+    const tokenAttuale = (): string => {
+      const accessToken = this.getAccessToken()
+      if (!accessToken) throw new RefreshTokenMancante('Sessione chiusa durante il rinnovo')
+      return accessToken
+    }
 
     this.refreshInFlight$ = this.http
       .post<RefreshResponse>(`${this.apiUrl}/auth/refresh`, { refreshToken })
       .pipe(
+        timeout(ATTESA_RINNOVO_MS),
         map(res => {
-          const altro = nuovaSessione()
-          if (altro) return altro
+          if (superato()) return tokenAttuale()
           localStorage.setItem('accessToken', res.accessToken)
           return res.accessToken
         }),
         catchError((errore: unknown) => {
-          const altro = nuovaSessione()
-          return altro ? of(altro) : throwError(() => errore)
+          if (superato()) return of(tokenAttuale())
+          return throwError(() => errore)
         }),
         finalize(() => {
           this.refreshInFlight$ = null
