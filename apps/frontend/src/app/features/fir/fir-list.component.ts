@@ -1,4 +1,5 @@
-import { Component, OnInit, ViewChild, computed, inject, signal } from '@angular/core'
+import { Component, OnInit, ViewChild, computed, inject, signal, DestroyRef } from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { MessageService } from 'primeng/api'
@@ -15,8 +16,8 @@ import { SplitButtonModule } from 'primeng/splitbutton'
 import { CardModule } from 'primeng/card'
 import { MenuItem } from 'primeng/api'
 import { TooltipModule } from 'primeng/tooltip'
-import { Observable } from 'rxjs'
-import { finalize, shareReplay } from 'rxjs/operators'
+import { Observable, Subject, Subscription } from 'rxjs'
+import { debounceTime, finalize, shareReplay } from 'rxjs/operators'
 import { FirService, CreateFIRDto, ModificaFIRDto, TipoTratta } from './fir.service'
 import { InputTextareaModule } from 'primeng/inputtextarea'
 import { CheckboxModule } from 'primeng/checkbox'
@@ -198,6 +199,7 @@ interface OpzioneSede {
             [rows]="pageSize"
             [totalRecords]="totalRecords"
             [lazy]="true"
+            [first]="primaRiga"
             (onLazyLoad)="loadFIRList($event)"
             responsiveLayout="scroll"
             [styleClass]="
@@ -1729,7 +1731,10 @@ export class FirListComponent implements OnInit {
   readonly inContinuita = signal(false)
   private richiestaAvvisoScorta = 0
   /** Numero dell'ultima richiesta dell'elenco: le risposte di quelle precedenti si ignorano. */
-  private richiestaElenco = 0
+  primaRiga = 0
+  private caricamentoElenco: Subscription | null = null
+  private readonly ricercaDigitata$ = new Subject<void>()
+  private readonly destroyRef = inject(DestroyRef)
   /** Pubblico: il template decide se offrire la consegna dal netto di un accesso di pesa. */
   readonly ff = inject(FeatureFlagsService)
   private readonly router = inject(Router)
@@ -1754,6 +1759,10 @@ export class FirListComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    // La ricerca parte quando ci si ferma di digitare, e riporta alla prima pagina.
+    this.ricercaDigitata$
+      .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadFIRList({ first: 0, rows: this.pageSize }))
     this.initializeExportMenu()
     if (this.ff.has('rentri'))
       this.firService.inContinuita().subscribe(v => this.inContinuita.set(v))
@@ -1985,12 +1994,7 @@ export class FirListComponent implements OnInit {
     if (this.esportazioneInCorso) return
     this.esportazioneInCorso = true
     this.firService
-      .getFIRList(
-        1,
-        LIMITE_ESPORTAZIONE_FIR,
-        this.selectedStato || undefined,
-        this.searchText.trim() || undefined
-      )
+      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined, this.numeroCercato())
       .pipe(finalize(() => (this.esportazioneInCorso = false)))
       .subscribe({
         next: ({ items, total, nonLeggibili }) => {
@@ -2040,36 +2044,40 @@ export class FirListComponent implements OnInit {
     this.lastLoadEvent = event
     const page = Math.floor(event.first / event.rows) + 1
     this.currentPage = page
+    this.primaRiga = event.first
 
-    const stato = this.selectedStato || undefined
-    const cerca = this.searchText.trim() || undefined
-    const richiesta = ++this.richiestaElenco
-    this.firService.getFIRList(page, event.rows, stato, cerca).subscribe({
-      next: response => {
-        if (richiesta !== this.richiestaElenco) return
-        this.firList = response.items
-        this.totalRecords = response.total
-        const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
-        this.nonLeggibili = typeof nl === 'number' && Number.isInteger(nl) && nl > 0 ? nl : 0
-        this.loading = false
-      },
-      error: () => {
-        if (richiesta !== this.richiestaElenco) return
-        this.loading = false
-        this.error = true
-        // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
-        this.nonLeggibili = 0
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Errore',
-          detail: 'Errore nel caricamento dei FIR',
-        })
-      },
-    })
+    // Una risposta in ritardo di una ricerca superata non deve sovrascrivere l'elenco.
+    this.caricamentoElenco?.unsubscribe()
+    this.caricamentoElenco = this.firService
+      .getFIRList(page, event.rows, this.selectedStato || undefined, this.numeroCercato())
+      .subscribe({
+        next: response => {
+          this.firList = response.items
+          this.totalRecords = response.total
+          const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
+          this.nonLeggibili = typeof nl === 'number' && Number.isInteger(nl) && nl > 0 ? nl : 0
+          this.loading = false
+        },
+        error: () => {
+          this.loading = false
+          this.error = true
+          // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
+          this.nonLeggibili = 0
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Errore',
+            detail: 'Errore nel caricamento dei FIR',
+          })
+        },
+      })
   }
 
   onSearch(): void {
-    this.loadFIRList({ first: 0, rows: this.pageSize })
+    this.ricercaDigitata$.next()
+  }
+
+  private numeroCercato(): string | undefined {
+    return this.searchText.trim() || undefined
   }
 
   onFilterChange(): void {
