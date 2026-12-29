@@ -119,6 +119,20 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
               {{ m.nome }}{{ m.predefinito ? ' (predefinito)' : '' }}
             </option>
           </select>
+          <a
+            *ngIf="puoScrivere()"
+            data-guida="ritiri.pianifica"
+            class="p-button p-component p-button-outlined"
+            routerLink="/ritiri/giri"
+            [queryParams]="{ data: filtri.dal || filtri.al || null }"
+            data-testid="ri-pianifica"
+          >
+            <span
+              class="p-button-icon p-button-icon-left pi pi-directions"
+              aria-hidden="true"
+            ></span>
+            <span class="p-button-label">Pianifica giri</span>
+          </a>
           <p-button
             label="Stampa FIR"
             icon="pi pi-file-pdf"
@@ -350,6 +364,14 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
               {{ data(r.dataPrevista) }}
               <span class="nota" *ngIf="r.fascia">· {{ fascia(r.fascia) }}</span>
               <span class="nota" *ngIf="r.ordineGiro != null"> · n. {{ r.ordineGiro }}</span>
+              <i
+                *ngIf="r.pianificazioneOrigine === 'MANUALE'"
+                class="pi pi-lock nota bloccato"
+                role="img"
+                [title]="testoBloccato"
+                [attr.aria-label]="testoBloccato"
+                [attr.data-testid]="'ri-bloccato-' + r.id"
+              ></i>
             </td>
             <td class="chi">
               {{ r.produttore.nome }}
@@ -533,6 +555,9 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
       .mono {
         font-family: var(--font-family-mono);
       }
+      .bloccato {
+        margin-left: var(--spacing-xs);
+      }
       .motivo {
         display: block;
       }
@@ -564,6 +589,7 @@ export class RitiriComponent implements OnInit {
   private readonly modelliServizio = inject(ModelliStampaService)
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
+  readonly testoBloccato = 'Assegnazione fatta a mano: la proposta dei giri non la cambia'
   readonly stati = Object.entries(ETICHETTA_STATO)
   readonly righe = signal<RitiroVista[]>([])
   readonly totale = signal(0)
@@ -584,7 +610,7 @@ export class RitiriComponent implements OnInit {
   readonly pendente = signal<AzionePendente | null>(null)
   readonly erroreAzione = signal<string | null>(null)
   readonly inCorso = signal(false)
-  /** Mezzi per il filtro: l'elenco è delle pese, senza il modulo il filtro mostra solo «Tutti». */
+  /** Mezzi per il filtro: se l'elenco non si legge, il filtro mostra solo «Tutti». */
   readonly mezzi = signal<{ id: string; targa: string }[]>([])
 
   dimensione = 25

@@ -4,6 +4,10 @@ import { MessageService } from 'primeng/api'
 import { Route, Routes, provideRouter } from '@angular/router'
 import { routes } from './app.routes'
 import { moduloGuard } from './core/guards/modulo.guard'
+import { CoordinateSediComponent } from './features/giri/coordinate-sedi.component'
+import { ImpostazioniGiriComponent } from './features/giri/impostazioni-giri.component'
+import { MezziGiriComponent } from './features/giri/mezzi-giri.component'
+import { PianificazioneGiriComponent } from './features/giri/pianificazione-giri.component'
 import { LayoutComponent } from './shared/components/layout.component'
 
 /**
@@ -57,6 +61,10 @@ const MAPPA_MODULI: Record<string, string | string[]> = {
   'fatturazione/export-contabile/:adattatore': 'contratti',
   ritiri: 'ritiri',
   'ritiri/giorno': 'ritiri',
+  'ritiri/giri': 'ritiri',
+  'ritiri/coordinate': 'ritiri',
+  'ritiri/impostazioni-giri': 'ritiri',
+  'ritiri/mezzi': 'ritiri',
   autisti: ['ritiri', 'campo'],
   'esiti-campo': 'campo',
   'ricevute-campo': 'campo',
@@ -164,6 +172,26 @@ describe('rotte dei moduli: moduloGuard su ogni rotta', () => {
       .filter(p => haGuard(p.route))
       .map(p => p.percorso)
     expect(sbagliate).toEqual([])
+  })
+})
+
+describe('rotte dei giri', () => {
+  for (const [percorso, componente] of [
+    ['ritiri/giri', PianificazioneGiriComponent],
+    ['ritiri/coordinate', CoordinateSediComponent],
+    ['ritiri/impostazioni-giri', ImpostazioniGiriComponent],
+    ['ritiri/mezzi', MezziGiriComponent],
+  ] as const) {
+    it(`${percorso} carica ${componente.name}`, async () => {
+      const voce = (await appiattisci(routes)).find(p => p.percorso === percorso)
+      expect(await voce?.route.loadComponent?.()).toBe(componente)
+    })
+  }
+
+  it('uscendo da «Pianifica giri» decide la pagina', async () => {
+    const voce = (await appiattisci(routes)).find(p => p.percorso === 'ritiri/giri')
+    const guard = voce?.route.canDeactivate?.[0] as (c: unknown) => unknown
+    expect(guard({ puoUscire: () => false })).toBeFalse()
   })
 })
 

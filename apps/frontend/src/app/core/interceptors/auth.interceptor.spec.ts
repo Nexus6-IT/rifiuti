@@ -3,7 +3,8 @@ import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing'
 import { Router } from '@angular/router'
 import { authInterceptor } from './auth.interceptor'
-import { RICARICA_PAGINA, tenantInterceptor } from './tenant.interceptor'
+import { tenantInterceptor } from './tenant.interceptor'
+import { RICARICA_PAGINA } from '../services/ricarica-pagina'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 import { environment } from '../../../environments/environment'
 

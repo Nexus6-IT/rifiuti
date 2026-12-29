@@ -5,6 +5,7 @@ export const ritiroDiProva = (p: Partial<RitiroVista> = {}): RitiroVista => ({
   dataPrevista: '2026-11-12',
   fascia: 'MATTINA',
   ordineGiro: 1,
+  pianificazioneOrigine: null,
   produttore: { id: 'p1', nome: 'Rossi S.r.l.', sedeId: 's1', indirizzo: 'Via Roma 1, Milano' },
   trasportatore: { id: 't1', nome: 'Trasporti Bianchi' },
   destinatario: { id: 'd1', nome: 'Impianto Verdi', sedeId: 's2' },

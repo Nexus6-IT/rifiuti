@@ -117,6 +117,32 @@ describe('RitiriComponent', () => {
     expect(q('ri-fir-r2')?.getAttribute('href')).toBe('/fir/f2')
   })
 
+  it('il lucchetto compare solo sui ritiri assegnati a mano', async () => {
+    await crea('ADMIN', [
+      ritiroDiProva({ id: 'r1', pianificazioneOrigine: 'MANUALE' }),
+      ritiroDiProva({ id: 'r2', pianificazioneOrigine: 'PROPOSTA' }),
+      ritiroDiProva({ id: 'r3', pianificazioneOrigine: null }),
+    ])
+    const testo = 'Assegnazione fatta a mano: la proposta dei giri non la cambia'
+    expect(q('ri-bloccato-r1')?.title).toBe(testo)
+    expect(q('ri-bloccato-r1')?.getAttribute('aria-label')).toBe(testo)
+    expect(q('ri-bloccato-r2')).toBeNull()
+    expect(q('ri-bloccato-r3')).toBeNull()
+  })
+
+  it('«Pianifica giri» porta al giorno filtrato', async () => {
+    await crea()
+    expect(q('ri-pianifica')?.getAttribute('href')).toBe('/ritiri/giri')
+    fixture.componentInstance.filtri.dal = '2099-11-05'
+    fixture.detectChanges()
+    expect(q('ri-pianifica')?.getAttribute('href')).toBe('/ritiri/giri?data=2099-11-05')
+  })
+
+  it('«Pianifica giri» non compare a chi non può modificare i ritiri', async () => {
+    await crea('VIEWER')
+    expect(q('ri-pianifica')).toBeNull()
+  })
+
   it('i filtri viaggiano al servizio alla ricerca', async () => {
     await crea()
     fixture.componentInstance.filtri.dal = '2026-11-01'

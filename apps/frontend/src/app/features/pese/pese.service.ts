@@ -59,6 +59,10 @@ export interface Automezzo {
   taraPesataId: string | null
   taraAggiornataIl: string | null
   ultimaPesataVuotoIl: string | null
+  /** Quanto può caricare: serve alla pianificazione dei giri. null = non registrata. */
+  portataKg: number | null
+  /** Il mezzo può trasportare rifiuti in regime ADR. */
+  adr: boolean
   note: string | null
   attivo: boolean
 }
@@ -67,6 +71,8 @@ export interface DatiAutomezzo {
   targa: string
   targaRimorchio?: string | null
   trasportatoreId?: string | null
+  portataKg?: number | null
+  adr?: boolean
   note?: string | null
   attivo?: boolean
 }

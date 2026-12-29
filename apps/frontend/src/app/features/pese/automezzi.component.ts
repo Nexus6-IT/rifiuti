@@ -5,15 +5,18 @@
  * dichiarata (solo amministratori) e la tara da una pesata (operatori) hanno regole di dominio
  * (solo il lato a vuoto dello stesso automezzo) che arbitra il backend: i suoi messaggi
  * 400/403/404/409/422 si mostrano testuali. I pesi si digitano con la virgola (es. 12,5).
+ * Compare nella scheda delle pese e nella pagina «Mezzi» dei giri: la tara è del solo modulo pese.
  */
 import { CommonModule } from '@angular/common'
-import { Component, OnInit, inject, signal } from '@angular/core'
+import { Component, OnInit, computed, inject, signal } from '@angular/core'
 import { FormControl, FormGroup, ReactiveFormsModule, ValidatorFn } from '@angular/forms'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
 import { InputNumberModule } from 'primeng/inputnumber'
 import { TableModule } from 'primeng/table'
+import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { ToastService } from '../../core/services/toast.service'
+import { PillolaStatoComponent } from '../../shared/components/pillola-stato.component'
 import { RegistryService } from '../registry/registry.service'
 import {
   dataItalianaDa,
@@ -26,7 +29,8 @@ import {
 import { PesoItalianoDirective } from './peso-it.directive'
 import { AccessoRiepilogo, Automezzo, PeseService, PesataVista } from './pese.service'
 
-const TARA_MASSIMA = 99_999_999.99
+/** Limite di tara e portata sul database. */
+const PESO_MASSIMO = 99_999_999.99
 
 const decimaliAl2: ValidatorFn = c => {
   const v = c.value as number | null
@@ -47,12 +51,16 @@ type Modo = 'dichiarata' | 'pesata'
     InputNumberModule,
     TableModule,
     PesoItalianoDirective,
+    PillolaStatoComponent,
   ],
   template: `
     <div class="aut-barra">
       <p class="aut-nota">
-        Le targhe si confrontano senza spazi, trattini e punti, in maiuscolo. La tara serve a
-        calcolare il netto quando l'automezzo si pesa una volta sola.
+        Le targhe si confrontano senza spazi, trattini e punti, in maiuscolo.
+        <ng-container *ngIf="conPese()"
+          >La tara serve a calcolare il netto quando l'automezzo si pesa una volta
+          sola.</ng-container
+        >
       </p>
       <p-button
         *ngIf="puoOperare()"
@@ -84,6 +92,7 @@ type Modo = 'dichiarata' | 'pesata'
           <th scope="col">Targa</th>
           <th scope="col">Rimorchio</th>
           <th scope="col">Trasportatore</th>
+          <th scope="col">Portata</th>
           <th scope="col">Tara</th>
           <th scope="col">Stato</th>
           <th scope="col" *ngIf="puoOperare()">Azioni</th>
@@ -96,6 +105,10 @@ type Modo = 'dichiarata' | 'pesata'
           </td>
           <td>{{ a.targaRimorchio || '—' }}</td>
           <td>{{ nomeTrasportatore(a.trasportatoreId) }}</td>
+          <td [attr.data-testid]="'aut-portata-' + a.id">
+            {{ a.portataKg != null ? kg(a.portataKg) : '—' }}
+            <app-pillola-stato *ngIf="a.adr" tono="warn" testo="ADR" />
+          </td>
           <td>
             <ng-container *ngIf="a.taraKg != null; else senzaTara">
               {{ kg(a.taraKg) }}
@@ -127,6 +140,7 @@ type Modo = 'dichiarata' | 'pesata'
               [ariaLabel]="'Modifica l\\'automezzo ' + a.targa"
             ></p-button>
             <p-button
+              *ngIf="conPese()"
               label="Tara"
               icon="pi pi-calculator"
               [text]="true"
@@ -140,7 +154,7 @@ type Modo = 'dichiarata' | 'pesata'
       </ng-template>
       <ng-template pTemplate="emptymessage">
         <tr>
-          <td [attr.colspan]="puoOperare() ? 6 : 5">
+          <td [attr.colspan]="puoOperare() ? 7 : 6">
             <span data-testid="aut-vuota">Nessun automezzo registrato.</span>
           </td>
         </tr>
@@ -227,6 +241,44 @@ type Modo = 'dichiarata' | 'pesata'
             </option>
             <option *ngFor="let t of trasportatori()" [value]="t.id">{{ t.ragioneSociale }}</option>
           </select>
+        </div>
+        <div class="field">
+          <label id="aut-portata-etichetta" for="aut-portata">Portata (kg)</label>
+          <p-inputNumber
+            [messaggioInterno]="false"
+            [useGrouping]="false"
+            appPesoIt
+            (rifiutato)="rifiutoPortata.set($event)"
+            formControlName="portataKg"
+            inputId="aut-portata"
+            mode="decimal"
+            locale="it-IT"
+            [minFractionDigits]="0"
+            [maxFractionDigits]="2"
+            [min]="0"
+            [max]="pesoMassimo"
+            ariaLabelledBy="aut-portata-etichetta"
+            pesoAiutoId="aut-portata-aiuto"
+            [pesoErroreId]="errorePortata() ? 'aut-portata-errore' : null"
+            styleClass="w-full"
+          ></p-inputNumber>
+          <small id="aut-portata-aiuto" class="field-hint"
+            >Quanto può caricare il mezzo: la proposta dei giri non la supera. Facoltativa, con la
+            virgola per i decimali.</small
+          >
+          <small
+            *ngIf="errorePortata() as e"
+            class="field-error"
+            role="alert"
+            id="aut-portata-errore"
+            data-testid="aut-portata-errore"
+            >{{ e }}</small
+          >
+        </div>
+        <div class="field">
+          <label class="aut-check"
+            ><input id="aut-adr" type="checkbox" formControlName="adr" /> Abilitato ADR</label
+          >
         </div>
         <div class="field">
           <label for="aut-note">Note</label>
@@ -316,7 +368,7 @@ type Modo = 'dichiarata' | 'pesata'
             [minFractionDigits]="0"
             [maxFractionDigits]="2"
             [min]="0.01"
-            [max]="taraMassima"
+            [max]="pesoMassimo"
             ariaRequired="true"
             ariaLabelledBy="tara-valore-etichetta"
             pesoAiutoId="tara-valore-aiuto"
@@ -468,6 +520,10 @@ export class AutomezziComponent implements OnInit {
   private readonly pese = inject(PeseService)
   private readonly registry = inject(RegistryService)
   private readonly toast = inject(ToastService)
+  private readonly moduli = inject(FeatureFlagsService)
+
+  /** Tara e accessi alla pesa rispondono solo con il modulo pese. */
+  readonly conPese = computed(() => this.moduli.has('pese'))
 
   readonly righe = signal<Automezzo[]>([])
   readonly puoOperare = signal(false)
@@ -484,9 +540,12 @@ export class AutomezziComponent implements OnInit {
     targa: new FormControl('', { nonNullable: true }),
     targaRimorchio: new FormControl('', { nonNullable: true }),
     trasportatoreId: new FormControl('', { nonNullable: true }),
+    portataKg: new FormControl<number | null>(null, [decimaliAl2]),
+    adr: new FormControl(false, { nonNullable: true }),
     note: new FormControl('', { nonNullable: true }),
     attivo: new FormControl(true, { nonNullable: true }),
   })
+  readonly rifiutoPortata = signal<string | null>(null)
 
   readonly dialogTara = signal<Automezzo | null>(null)
   readonly modoTara = signal<Modo>('pesata')
@@ -499,7 +558,7 @@ export class AutomezziComponent implements OnInit {
   readonly accessoTara = signal('')
   readonly pesateTara = signal<PesataVista[]>([])
   readonly pesataTara = signal('')
-  readonly taraMassima = TARA_MASSIMA
+  readonly pesoMassimo = PESO_MASSIMO
 
   readonly kg = formattaKg
   readonly data = dataItalianaDa
@@ -572,13 +631,23 @@ export class AutomezziComponent implements OnInit {
     return !!this.formAut.value.targa && !this.anteprimaTarga()
   }
 
+  errorePortata(): string | null {
+    if (this.rifiutoPortata()) return this.rifiutoPortata()
+    const { value, errors } = this.formAut.controls.portataKg
+    if (value !== null && value <= 0) return 'La portata deve essere maggiore di zero.'
+    return errors?.['decimali'] ? 'Al massimo due decimali.' : null
+  }
+
   apriAutomezzo(a: Automezzo | null, ev?: unknown): void {
     this.ricordaFuoco(ev)
     this.erroreAut.set(null)
+    this.rifiutoPortata.set(null)
     this.formAut.reset({
       targa: a?.targa ?? '',
       targaRimorchio: a?.targaRimorchio ?? '',
       trasportatoreId: a?.trasportatoreId ?? '',
+      portataKg: a?.portataKg ?? null,
+      adr: a?.adr ?? false,
       note: a?.note ?? '',
       attivo: a?.attivo ?? true,
     })
@@ -606,11 +675,17 @@ export class AutomezziComponent implements OnInit {
       this.focus('aut-rimorchio')
       return
     }
+    if (this.errorePortata()) {
+      this.focus('aut-portata')
+      return
+    }
     this.erroreAut.set(null)
     const dati = {
       targa: v.targa.trim(),
       targaRimorchio: rimorchio || null,
       trasportatoreId: v.trasportatoreId || null,
+      portataKg: v.portataKg,
+      adr: v.adr,
       note: v.note.trim() || null,
       ...(dlg.modifica ? { attivo: v.attivo } : {}),
     }

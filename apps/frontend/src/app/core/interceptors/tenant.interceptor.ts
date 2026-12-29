@@ -1,18 +1,13 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http'
-import { InjectionToken, inject } from '@angular/core'
+import { inject } from '@angular/core'
 import { catchError, mergeMap, throwError } from 'rxjs'
 import { codiceErrore } from './codice-errore'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
+import { RICARICA_PAGINA } from '../services/ricarica-pagina'
 import { environment } from '../../../environments/environment'
 
 /** Codice d'errore del backend per un'azienda selezionata non più accessibile. */
 const AZIENDA_SELEZIONATA_NON_ACCESSIBILE = 'AZIENDA_SELEZIONATA_NON_ACCESSIBILE'
-
-/** Ricarica della pagina (sostituibile nei test). */
-export const RICARICA_PAGINA = new InjectionToken<() => void>('RICARICA_PAGINA', {
-  providedIn: 'root',
-  factory: () => () => window.location.reload(),
-})
 
 /** Prefisso relativo dell'API: l'apiUrl di produzione e le chiamate scritte senza origine. */
 const PREFISSO_API_RELATIVO = '/api/v1'
