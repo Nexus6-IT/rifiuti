@@ -19,6 +19,7 @@ import type { ProviderSdi } from '../fatturazione/sdi/provider-sdi.port'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
 import { ConfigurazioneSdiService } from './configurazione-sdi.service'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
+import { segnalaIndirizzoScadutoConInviiAperti } from './ricevute/segnala-scarto-fattura-ricevuta'
 import { cancellaTokenScaduti } from './token-webhook-precedenti'
 
 /** `INVIATA` senza notifiche dopo cosi' tanto: si interroga il provider. */
@@ -46,8 +47,17 @@ export class RiconciliaNotificheSdiService {
   ) {}
 
   /** Cancella gli indirizzi di prima di un cambio che non servono piu'. Restituisce quanti. */
-  pulisciTokenPrecedenti(tenantId: string, ora: Date): Promise<number> {
-    return nelContestoTenant(tenantId, () => cancellaTokenScaduti(this.prisma, tenantId, ora))
+  async pulisciTokenPrecedenti(tenantId: string, ora: Date): Promise<number> {
+    const { cancellati, conInviiVeriAperti } = await nelContestoTenant(tenantId, () =>
+      cancellaTokenScaduti(this.prisma, tenantId, ora)
+    )
+    if (conInviiVeriAperti) {
+      this.logger.warn(
+        `Indirizzo del webhook sostituito da 12 mesi, cancellato con invii ancora aperti (azienda ${tenantId})`
+      )
+      segnalaIndirizzoScadutoConInviiAperti(tenantId)
+    }
+    return cancellati
   }
 
   async giroAzienda(tenantId: string, ora: Date): Promise<EsitoGiroRiconciliazioneSdi> {

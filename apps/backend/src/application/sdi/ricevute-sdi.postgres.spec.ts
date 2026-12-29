@@ -63,11 +63,14 @@ import { InvioSdiService } from './invio-sdi.service'
 import { LetturaSdiService } from './lettura-sdi.service'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
 import { ArchiviaFattureRicevuteService } from './ricevute/archivia-fatture-ricevute.service'
+import { LetturaFattureRicevuteService } from './ricevute/lettura-fatture-ricevute.service'
 import { RiceviFatturaSdiService } from './ricevute/ricevi-fattura-sdi.service'
 import {
   ATTESA_POLLING_INVIATA_SDI_MS,
   RiconciliaNotificheSdiService,
 } from './riconcilia-notifiche-sdi.service'
+import { RiconciliaFattureRicevuteService } from './ricevute/riconcilia-fatture-ricevute.service'
+import { RisolviArrivoScartatoService } from './ricevute/risolvi-arrivo-scartato.service'
 import { RisoluzioneTenantSdiService } from './risoluzione-tenant-sdi.service'
 import { WebhookSdiService } from './webhook-sdi.service'
 
@@ -740,26 +743,117 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
     }, 120_000)
 
-    it('una fattura ricevuta al vecchio indirizzo non entra: successo e segnalazione senza dati', async () => {
-      const x = await aziendaConInviata('PRODUZIONE')
-      const nuova = await cambia(x.az)
-      const captureMessage = Sentry.captureMessage as unknown as jest.Mock
-      captureMessage.mockClear()
-      const corpo = Buffer.from(
+    const corpoPassiva = (idProvider: string, id = 'e-passiva') =>
+      Buffer.from(
         JSON.stringify({
-          id: 'e-passiva',
-          fatturaRicevuta: { idProvider: 'fattura-riservata', nomeFile: 'IT01234567890_00001.xml' },
+          id,
+          fatturaRicevuta: { idProvider, nomeFile: 'IT01234567890_00001.xml' },
         })
       )
+    const spiaSentry = () => {
+      const spia = Sentry.captureMessage as unknown as jest.Mock
+      spia.mockClear()
+      return spia
+    }
+
+    it('una fattura vera al vecchio indirizzo resta fra gli arrivi scartati, una volta sola', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      const t = x.az.tenantId
+      await cambia(x.az)
+      const spia = spiaSentry()
+      const corpo = corpoPassiva('fattura-riservata')
 
       expect((await consegna(x.token, corpo)).tipo).toBe('RICEVUTO')
-      expect(await nEventi(x.az.tenantId)).toBe(0)
-      expect(captureMessage).toHaveBeenCalledTimes(1)
-      const segnalata = JSON.stringify(captureMessage.mock.calls)
-      expect(segnalata).toContain(x.az.tenantId)
+      expect((await consegna(x.token, corpo)).tipo).toBe('RICEVUTO')
+
+      const lettura = new LetturaFattureRicevuteService(app)
+      const pagina = { pagina: 1, perPagina: 10 }
+      const { elementi, totale } = await lettura.scartate(t, pagina)
+      expect(totale).toBe(1)
+      expect(elementi[0]).toMatchObject({
+        nomeFile: 'IT01234567890_00001.xml',
+        motivo: 'INDIRIZZO_SOSTITUITO',
+        prova: false,
+        risolto: null,
+      })
+      const righe = await owner.eventoSdiRicevuto.findMany({ where: { tenantId: t } })
+      expect(righe).toHaveLength(1)
+      expect(righe[0]).toMatchObject({
+        idEventoProvider: 'PRODUZIONE:e-passiva',
+        esitoElaborazione: 'SCARTATA:INDIRIZZO_SOSTITUITO',
+        elaboratoIl: T0,
+        corpo: {
+          tipoEvento: 'FATTURA_RICEVUTA',
+          idFatturaProvider: 'fattura-riservata',
+          ambiente: 'PRODUZIONE',
+          canale: 'WEBHOOK',
+        },
+      })
+      expect(spia).toHaveBeenCalledTimes(1)
+      const segnalata = JSON.stringify(spia.mock.calls)
+      expect(segnalata).toContain(t)
       for (const v of ['fattura-riservata', '01234567890', x.token]) {
         expect(segnalata).not.toContain(v)
       }
+
+      await eventi.giroFatturePassive(t, dopo(1000))
+      expect(await owner.fatturaRicevuta.count({ where: { tenantId: t } })).toBe(0)
+
+      await new RisolviArrivoScartatoService(app).risolvi(
+        t,
+        x.az.utenteId,
+        elementi[0].id,
+        'a mano'
+      )
+      expect(await lettura.scartate(t, pagina)).toMatchObject({ totale: 0, risolti: 1 })
+    }, 120_000)
+
+    it('la riconciliazione non riapre l’arrivo al vecchio indirizzo, nemmeno se il provider elenca la fattura', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      const t = x.az.tenantId
+      await cambia(x.az)
+      await consegna(x.token, corpoPassiva('fattura-1'))
+      const prima = await owner.eventoSdiRicevuto.findMany({ where: { tenantId: t } })
+      expect(prima).toHaveLength(1)
+
+      // Di nuovo al collegamento di allora, il caso piu' favorevole a una riapertura.
+      const v = await cambia(x.az, { ambiente: 'PRODUZIONE', credenziali: { apiKey: 'prova' } })
+      await configurazione.impostaPassoOnboarding(t, x.az.utenteId, {
+        passo: 'CODICE_DESTINATARIO_REGISTRATO',
+        fatto: true,
+        versione: v.versione,
+      })
+      const ora = new Date(Date.now() + 60_000)
+      const ricevutaIl = new Date(Date.now() - 1000)
+      const nomeFile = 'IT01234567890_00001.xml'
+      provider.registraRicevuta({ idProvider: 'fattura-1', nomeFile, ricevutaIl })
+      const riconcilia = new RiconciliaFattureRicevuteService(
+        app,
+        configurazione,
+        new RegistroProviderSdi([provider])
+      )
+      // La fattura si recupera con un evento nuovo; quello scartato resta chiuso.
+      expect(await riconcilia.giroAzienda(t, ora)).toMatchObject({ accodate: 1, errori: 0 })
+      const [riga] = await owner.eventoSdiRicevuto.findMany({ where: { id: prima[0].id } })
+      expect(riga).toEqual(prima[0])
+    }, 120_000)
+
+    it('id della fattura non valido al vecchio indirizzo: scartata come sempre', async () => {
+      const x = await aziendaConInviata('PRODUZIONE')
+      await cambia(x.az)
+      await consegna(x.token, corpoPassiva(' '))
+      const [riga] = await owner.eventoSdiRicevuto.findMany({ where: { tenantId: x.az.tenantId } })
+      expect(riga.esitoElaborazione).toBe('SCARTATA:ID_PROVIDER_NON_VALIDO')
+    }, 120_000)
+
+    it('una fattura di prova al vecchio indirizzo si segnala soltanto', async () => {
+      const x = await aziendaConInviata()
+      const nuova = await cambia(x.az, { ambiente: 'PRODUZIONE' })
+      const spia = spiaSentry()
+      const corpo = corpoPassiva('prova-1')
+      expect((await consegna(x.token, corpo)).tipo).toBe('RICEVUTO')
+      expect(await nEventi(x.az.tenantId)).toBe(0)
+      expect(spia).toHaveBeenCalledTimes(1)
       // Dal nuovo indirizzo entra.
       expect((await consegna(nuova.webhookToken!, corpo)).tipo).toBe('RICEVUTO')
       expect(await nEventi(x.az.tenantId)).toBe(1)
@@ -842,7 +936,7 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       const ora = Date.now()
       const pulisci = (ms: number) => polling.pulisciTokenPrecedenti(t, new Date(ora + ms))
 
-      expect(await pulisci(400 * GIORNI)).toBe(0)
+      expect(await pulisci(300 * GIORNI)).toBe(0)
       await concludi(x.trasmissioneId, new Date(ora))
       expect(await pulisci(29 * GIORNI)).toBe(0)
       // Tornati in produzione, un invio nuovo usa l'indirizzo nuovo: il vecchio non lo aspetta.
@@ -860,6 +954,29 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       const corpo = corpoWebhook('e-1', x.idProvider, notifica('RC'))
       expect((await consegna(x.token, corpo)).tipo).toBe('NON_TROVATO')
     }, 120_000)
+
+    it.each([
+      ['PRODUZIONE', 1],
+      ['SANDBOX', 0],
+    ])(
+      'dopo 12 mesi dal cambio il vecchio indirizzo %s si cancella anche con un invio aperto',
+      async (ambiente, segnalazioni) => {
+        const x = await aziendaConInviata(ambiente)
+        await cambia(x.az, { ambiente: ambiente === 'SANDBOX' ? 'PRODUZIONE' : 'SANDBOX' })
+        const spia = spiaSentry()
+        const tra = (ms: number) =>
+          polling.pulisciTokenPrecedenti(x.az.tenantId, new Date(Date.now() + ms))
+        expect(await tra(360 * GIORNI)).toBe(0)
+        expect(spia).not.toHaveBeenCalled()
+        expect(await tra(367 * GIORNI)).toBe(1)
+        expect(await precedenti(x.az.tenantId)).toEqual([])
+        expect(spia).toHaveBeenCalledTimes(segnalazioni)
+        const segnalata = JSON.stringify(spia.mock.calls)
+        expect(segnalata).not.toContain(x.idProvider)
+        if (segnalazioni > 0) expect(segnalata).toContain(x.az.tenantId)
+      },
+      120_000
+    )
 
     it('pulizia: una fattura alla PA consegnata aspetta ancora l’esito', async () => {
       const x = await aziendaConInviata('PRODUZIONE')

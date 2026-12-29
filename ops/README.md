@@ -842,13 +842,16 @@ lento non occupa il posto.
   allora le fatture ricevute arrivano solo con la riconciliazione.
 - **Vecchio indirizzo dopo un cambio** (`token_webhook_sdi_precedenti`): vale ancora solo per le notifiche delle
   fatture gia' emesse, col provider, l'ambiente e il segreto di allora; una fattura ricevuta li' non entra in
-  archivio e si segnala. Si conserva solo se c'e' un segreto e un invio aperto o concluso da meno di 30 giorni; il
-  job della riconciliazione delle notifiche lo cancella 30 giorni dopo l'ultima conclusione. **Dopo una fuga**
+  archivio: se e' vera compare fra gli arrivi scartati (`SCARTATA:INDIRIZZO_SOSTITUITO`) e va caricata a mano, se
+  e' di prova si segnala soltanto. Si conserva solo se c'e' un segreto e un invio aperto o concluso da meno di 30 giorni; il
+  job della riconciliazione delle notifiche lo cancella 30 giorni dopo l'ultima conclusione, e comunque 12 mesi dopo
+  il cambio (con una segnalazione se restano invii aperti in produzione). **Dopo una fuga**
   dell'indirizzo o del segreto serve «Rigenera il token del webhook», che revoca subito tutto: cambiare solo il
   segreto non revoca i vecchi indirizzi.
 - **Fatture di prova:** `fatture_ricevute.ambiente = 'SANDBOX'` (null = caricata a mano o archiviata prima della
   colonna, cioe' vera). In elenco hanno l'etichetta «Prova» e non entrano nel conteggio; una fattura di prova e una
-  vera con la stessa chiave convivono. Un file di prova caricato a mano entra come vero.
+  vera con la stessa chiave convivono. Un file di prova caricato a mano entra come vero,
+  ma se in archivio c'e' gia' come prova serve una conferma.
 - **Account di piattaforma:** serve l'id di configurazione del provider, altrimenti la riconciliazione va in errore
   senza interrogarlo; l'adattatore deve riportare il cessionario di ogni fattura elencata, con partita IVA
   E codice fiscale se ci sono (con un Gruppo IVA l'azienda si riconosce solo dal secondo). Le fatture di altre

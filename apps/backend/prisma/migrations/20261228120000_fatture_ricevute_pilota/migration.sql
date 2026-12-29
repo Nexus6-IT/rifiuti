@@ -21,7 +21,7 @@
 --      risolto da una persona. L'evento non si cancella; i tre campi stanno insieme (CHECK).
 --   8. `token_webhook_sdi_precedenti`: indirizzi del webhook validi prima di un cambio di provider o ambiente,
 --      col segreto di allora (cifrato). Servono solo alle notifiche delle fatture gia' emesse e si cancellano
---      quando non ne mancano piu'. Tabella nuova e vuota, RLS ENABLE + FORCE.
+--      quando non ne mancano piu', al piu' tardi dopo 12 mesi. Tabella nuova e vuota, RLS ENABLE + FORCE.
 --
 -- Sicura in deploy: nessun dato esistente cambia; i due DROP sono di indici sostituiti da altri piu' larghi,
 -- che le righe esistenti rispettano gia'. Il codice precedente ignora le novita' (i suoi INSERT usano

@@ -110,6 +110,7 @@ describe('ConfigurazioneSdiComponent', () => {
     expect(q('sdi-token')?.textContent?.trim()).toBe(
       'http://localhost:3000/api/v1/sdi/webhook/fake/TOKEN-ABC'
     )
+    expect(q('sdi-token-riquadro')?.textContent).toContain('prima di uscire')
     // I campi dei segreti si svuotano e il server non li restituisce.
     expect(q<HTMLInputElement>('sdi-apikey')!.value).toBe('')
   })
@@ -157,6 +158,38 @@ describe('ConfigurazioneSdiComponent', () => {
       expect(testoConferma()).toContain('indirizzo del webhook cambia')
       expect(testoConferma()).not.toContain('6 ore')
     })
+
+    it('un altro provider: le fatture consegnate a quello di prima non si recuperano da sole', async () => {
+      await crea('ADMIN', { ...prontaPerRicevere, ambiente: 'PRODUZIONE' })
+      await scegli('sdi-provider', 'openapi')
+      bottone('sdi-salva')!.click()
+      await stabilizza(fixture)
+      expect(testoConferma()).toContain('ogni 6 ore')
+      expect(testoConferma()).toContain(
+        'non recupera le fatture consegnate al collegamento di prima'
+      )
+      expect(testoConferma()).toContain('caricarle a mano')
+    })
+
+    it('dalla prova alla produzione, stesso provider: nessuna fattura vera da recuperare', async () => {
+      await crea('ADMIN', prontaPerRicevere)
+      await scegli('sdi-ambiente', 'PRODUZIONE')
+      bottone('sdi-salva')!.click()
+      await stabilizza(fixture)
+      expect(testoConferma()).not.toContain('collegamento di prima')
+    })
+
+    for (const haSegretoWebhook of [true, false]) {
+      it(`segreto del webhook ${haSegretoWebhook ? 'presente' : 'mancante'}: dice che fine fanno gli invii aperti`, async () => {
+        await crea('ADMIN', { ...configurata, haSegretoWebhook })
+        await scegli('sdi-ambiente', 'PRODUZIONE')
+        bottone('sdi-salva')!.click()
+        await stabilizza(fixture)
+        const [ancora, mai] = ['si ricevono ancora al vecchio', 'non si aggiorneranno più da soli']
+        expect(testoConferma()).toContain(haSegretoWebhook ? ancora : mai)
+        expect(testoConferma()).not.toContain(haSegretoWebhook ? mai : ancora)
+      })
+    }
 
     it('annullando non salva; un salvataggio senza cambio non chiede nulla', async () => {
       await crea('ADMIN', configurata)

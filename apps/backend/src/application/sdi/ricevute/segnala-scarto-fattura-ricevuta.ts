@@ -8,9 +8,14 @@ export function segnalaScartoFatturaRicevuta(tenantId: string, motivo: string): 
   segnala('Fattura ricevuta dal provider scartata', { tenantId, motivo })
 }
 
-/** Fattura arrivata a un indirizzo del webhook sostituito: chi la manda usa ancora quello di prima. */
+/** Fattura di prova arrivata a un indirizzo del webhook sostituito: il provider usa ancora quello. */
 export function segnalaFatturaAlVecchioIndirizzo(tenantId: string): void {
   segnala('Fattura ricevuta a un indirizzo del webhook sostituito', { tenantId })
+}
+
+/** Vecchio indirizzo cancellato al tetto di durata: gli invii veri aperti non riceveranno piu' notifiche. */
+export function segnalaIndirizzoScadutoConInviiAperti(tenantId: string): void {
+  segnala('Indirizzo del webhook sostituito scaduto con invii ancora aperti', { tenantId })
 }
 
 function segnala(messaggio: string, tags: Record<string, string>): void {

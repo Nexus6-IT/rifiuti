@@ -187,7 +187,8 @@ const indirizzoWebhook = (c: ConfigurazioneSdi): string | null =>
         >
           <h2>Indirizzo del webhook</h2>
           <p>
-            Copia l'indirizzo nel pannello del provider: <strong>non verrà più mostrato</strong>.
+            Copialo prima di uscire da questa pagina e incollalo nel pannello del provider:
+            <strong>non verrà più mostrato</strong>.
           </p>
           <code data-testid="sdi-token">{{ t }}</code>
         </section>
@@ -370,12 +371,20 @@ export class ConfigurazioneSdiComponent implements OnInit {
     // Senza il codice destinatario registrato il controllo periodico non parte.
     if (corrente.onboarding['CODICE_DESTINATARIO_REGISTRATO']) {
       frasi.push(
-        'Finché non lo aggiorni, le fatture dei fornitori arrivano solo col controllo ogni 6 ore.'
+        'Finché non lo aggiorni, le fatture consegnate al nuovo collegamento arrivano solo col controllo ogni 6 ore.'
       )
     }
-    if (corrente.haSegretoWebhook) {
-      frasi.push('Le notifiche delle fatture già inviate si ricevono ancora al vecchio indirizzo.')
+    // Il controllo interroga solo il collegamento nuovo.
+    if (corrente.provider !== this.provider || corrente.ambiente === 'PRODUZIONE') {
+      frasi.push(
+        'Il controllo periodico non recupera le fatture consegnate al collegamento di prima: dovrai caricarle a mano.'
+      )
     }
+    frasi.push(
+      corrente.haSegretoWebhook
+        ? 'Le notifiche delle fatture già inviate si ricevono ancora al vecchio indirizzo.'
+        : 'Manca il segreto del webhook: gli invii ancora aperti non si aggiorneranno più da soli.'
+    )
     return frasi.join(' ')
   }
 
