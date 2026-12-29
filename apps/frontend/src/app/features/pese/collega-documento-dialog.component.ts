@@ -20,7 +20,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
-import { EMPTY, Subject, catchError, forkJoin, switchMap, timer } from 'rxjs'
+import { EMPTY, Subject, catchError, forkJoin, switchMap, timer, map } from 'rxjs'
 import { FIR, FIRStato } from '../../shared/models/fir.model'
 import { FirService } from '../fir/fir.service'
 import { Movimento, RegistroService } from '../registro/registro.service'
@@ -209,6 +209,8 @@ export class CollegaDocumentoDialogComponent implements OnInit {
   readonly errore = signal<string | null>(null)
   ricerca = ''
   selezionato = ''
+  /** Il testo per cui è arrivato l'elenco dei FIR mostrato. */
+  private testoServito = ''
 
   ngOnInit(): void {
     // Un solo flusso: ogni nuova richiesta annulla quella in volo, e i risultati vecchi non coprono i nuovi.
@@ -227,11 +229,13 @@ export class CollegaDocumentoDialogComponent implements OnInit {
                 return EMPTY
               })
             )
-          return attesa ? timer(attesa).pipe(switchMap(chiedi)) : chiedi()
+          const risposta = attesa ? timer(attesa).pipe(switchMap(chiedi)) : chiedi()
+          return risposta.pipe(map(pagine => ({ testo, pagine })))
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(pagine => {
+      .subscribe(({ testo, pagine }) => {
+        this.testoServito = testo
         this.firPieno.set(pagine.some(p => p.total > LIMITE))
         this.fir.set(pagine.flatMap(p => p.items).filter(f => !!f.numeroProgressivo))
         this.caricamento.set(false)
@@ -267,8 +271,10 @@ export class CollegaDocumentoDialogComponent implements OnInit {
     if (t === 'MOVIMENTO' && !this.movimenti().length) this.caricaMovimenti()
   }
 
+  /** Mentre la risposta non è arrivata filtra l'elenco di prima; poi vale la ricerca del server. */
   firFiltrati(): FIR[] {
-    const q = this.ricerca.trim().toLowerCase()
+    const testo = this.ricerca.trim()
+    const q = testo === this.testoServito ? '' : testo.toLowerCase()
     return this.fir().filter(f => !q || (f.numeroProgressivo ?? '').toLowerCase().includes(q))
   }
 

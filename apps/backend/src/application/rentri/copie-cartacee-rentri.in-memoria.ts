@@ -107,7 +107,10 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     const rifiuto = valutaPrenotazioneInvio(copie, richiesta, adesso)
     if (rifiuto) return rifiuto
     const identificativo = identificativoProvvisorio(copie, richiesta)
-    const precedente = copie.find(c => c.identificativoEnte === identificativo)?.caricataIl ?? null
+    const esistente = copie.find(c => c.identificativoEnte === identificativo)
+    const precedente = esistente?.caricataIl ?? null
+    // Copiata prima della scrittura: la riga in memoria e' la stessa che `registra` modifica.
+    const sedePrecedente = esistente?.numIscrSito ?? null
     const { id } = await this.registra(tenantId, {
       ...dati,
       verso: 'CARICATA',
@@ -121,7 +124,13 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     if (riga && !precedente) riga.rilevataIl = adesso
     return {
       esito: 'PRENOTATA',
-      prenotazione: { identificativo, numeroFir: richiesta.numeroFir, presaIl: adesso, precedente },
+      prenotazione: {
+        identificativo,
+        numeroFir: richiesta.numeroFir,
+        presaIl: adesso,
+        precedente,
+        sedePrecedente,
+      },
     }
   }
 
@@ -136,6 +145,7 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     )
     if (!r) return
     r.caricataIl = prenotazione.precedente
+    if (prenotazione.sedePrecedente) r.numIscrSito = prenotazione.sedePrecedente
     r.aggiornataIl = new Date()
   }
 

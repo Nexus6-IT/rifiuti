@@ -492,6 +492,19 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(vecchia).toMatchObject({ stato: 'TRASMESSA', identificativoEnte: 'tr-ente-A' })
     })
 
+    it('«sostituisci» su un’unità che l’ente rifiuta: il messaggio rimanda al portale', async () => {
+      const f = fir()
+      const { uc, client } = costruisci(f)
+      await uc.execute(cmd(f))
+      client.estraiDatiXfir.mockRejectedValue(rifiutoEnte())
+
+      const e: any = await uc.execute(cmd(f, { sostituisci: true })).catch(x => x)
+
+      expect(e.metadata.rule).toBe('TRASMISSIONE_NON_CONSENTITA')
+      expect(e.metadata.details).toContain('portale RENTRI')
+      expect(e.metadata.details).toContain(SITO)
+    })
+
     it('un 5xx su A blocca anche con la conferma', async () => {
       const { uc, client, trasmissioni, f } = await apertaSuA()
       client.elencaTrasmissioni.mockRejectedValue(

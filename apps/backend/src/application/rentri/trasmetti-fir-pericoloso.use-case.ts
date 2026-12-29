@@ -347,6 +347,12 @@ export class TrasmettiFirPericolosoUseCase {
       ) {
         return errore
       }
+      if (inVigore) {
+        return DomainException.businessRuleViolation(
+          'TRASMISSIONE_NON_CONSENTITA',
+          `${String(errore.metadata.details)} La trasmissione in vigore è partita dall'unità locale ${sito}: per sostituirla o annullarla usa il portale RENTRI.`
+        )
+      }
       return sito !== sede.numIscrSito && letture.some(l => l.sito === sito)
         ? daConfermareDallaPrincipale(letture, [sito], sede.numIscrSito, note)
         : errore

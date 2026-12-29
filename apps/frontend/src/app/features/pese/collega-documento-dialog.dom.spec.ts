@@ -138,6 +138,22 @@ describe('CollegaDocumentoDialogComponent (DOM)', () => {
     expect(q('cd-fir-vecchio')).not.toBeNull()
   }))
 
+  it('dopo la risposta mostra tutto quello che il server ha trovato', fakeAsync(() => {
+    firs.getFIRList.and.callFake((_p, _l, stato) =>
+      of({
+        items: stato === FIRStato.EMESSO ? [fir('altro', 'FIR-777')] : [],
+        total: 1,
+        page: 1,
+        limit: 100,
+        totalPages: 1,
+      })
+    )
+    scrivi(q<HTMLInputElement>('cd-ricerca')!, 'BCDF')
+    tick(300)
+    fixture.detectChanges()
+    expect(q('cd-fir-altro')).not.toBeNull()
+  }))
+
   it('la scelta che la ricerca non mostra più non resta selezionata', fakeAsync(() => {
     q<HTMLInputElement>('cd-fir-f1')!.click()
     fixture.detectChanges()
@@ -159,6 +175,7 @@ describe('CollegaDocumentoDialogComponent (DOM)', () => {
   })
 
   it('pagina non piena: messaggio semplice', fakeAsync(() => {
+    firs.getFIRList.and.returnValue(of({ items: [], total: 0, page: 1, limit: 100, totalPages: 0 }))
     scrivi(q<HTMLInputElement>('cd-ricerca')!, 'zzz')
     tick(300)
     fixture.detectChanges()

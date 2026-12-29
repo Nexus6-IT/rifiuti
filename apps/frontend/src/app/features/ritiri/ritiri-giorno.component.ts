@@ -4,7 +4,9 @@
  * motivo. Nessuna modifica dei dati del rifiuto da qui. Pensata per 360 px.
  */
 import { CommonModule } from '@angular/common'
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, OnInit, computed, inject, signal, DestroyRef } from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
+import { catchError, EMPTY, Subject, switchMap } from 'rxjs'
 import { FormsModule } from '@angular/forms'
 import { ButtonModule } from 'primeng/button'
 import { AuthService } from '../../core/services/auth.service'
@@ -261,8 +263,38 @@ export class RitiriGiornoComponent implements OnInit {
   readonly tono = (s: StatoVisibileRitiro) => TONO_STATO_RITIRO[s]
   readonly etichettaStato = (s: StatoVisibileRitiro): string => ETICHETTA_STATO[s]
   readonly fascia = (f: keyof typeof ETICHETTA_FASCIA): string => ETICHETTA_FASCIA[f]
+  private readonly destroyRef = inject(DestroyRef)
+  private readonly richieste$ = new Subject<void>()
 
   ngOnInit(): void {
+    // Un solo flusso: cambiando giorno o mezzo la richiesta di prima si annulla e non copre quella nuova.
+    this.richieste$
+      .pipe(
+        switchMap(() =>
+          this.servizio
+            .elenca({
+              dal: this.data(),
+              al: this.data(),
+              automezzoId: this.mezzoId() || undefined,
+              dimensione: MASSIMO_RITIRI,
+            })
+            .pipe(
+              catchError(err => {
+                this.caricamento.set(false)
+                this.righe.set([])
+                this.errore.set(messaggioErroreRitiri(err, 'Impossibile caricare i ritiri.'))
+                return EMPTY
+              })
+            )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(e => {
+        this.caricamento.set(false)
+        this.totale.set(e.totale)
+        this.arrivati.set(e.righe.length)
+        this.righe.set(ordinaGiro(e.righe.filter(r => r.stato !== 'ANNULLATO')))
+      })
     // Se l'elenco dei mezzi non si legge resta «Tutti i mezzi».
     this.pese.elencaAutomezzi().subscribe({
       next: e => this.mezzi.set(e.righe.map(m => ({ id: m.id, targa: m.targa }))),
@@ -291,26 +323,7 @@ export class RitiriGiornoComponent implements OnInit {
     this.errore.set(null)
     this.totale.set(0)
     this.arrivati.set(0)
-    this.servizio
-      .elenca({
-        dal: this.data(),
-        al: this.data(),
-        automezzoId: this.mezzoId() || undefined,
-        dimensione: MASSIMO_RITIRI,
-      })
-      .subscribe({
-        next: e => {
-          this.caricamento.set(false)
-          this.totale.set(e.totale)
-          this.arrivati.set(e.righe.length)
-          this.righe.set(ordinaGiro(e.righe.filter(r => r.stato !== 'ANNULLATO')))
-        },
-        error: err => {
-          this.caricamento.set(false)
-          this.righe.set([])
-          this.errore.set(messaggioErroreRitiri(err, 'Impossibile caricare i ritiri.'))
-        },
-      })
+    this.richieste$.next()
   }
 
   segnato(): void {

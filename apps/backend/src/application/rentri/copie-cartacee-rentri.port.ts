@@ -125,6 +125,8 @@ export interface PrenotazioneInvio {
   presaIl: Date
   /** Quando era partito il tentativo incerto precedente dello stesso file, se c'era. */
   precedente: Date | null
+  /** La sede che la riga aveva prima di questa prenotazione, se la riga c'era. */
+  sedePrecedente: string | null
 }
 
 export type EsitoPrenotazioneInvio =

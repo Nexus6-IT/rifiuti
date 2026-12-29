@@ -251,6 +251,48 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
     })
 
+    it('sede non più attiva ed elenco vuoto: il testo non dice che non si può controllare', async () => {
+      const { uc, unita } = await incertaSullaSedeDiPrima()
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+
+      const e = await uc.execute(comando()).catch(x => x)
+
+      expect(e.metadata.details).toContain('non risulta alcuna copia')
+      expect(e.metadata.details).not.toContain('non si può controllare')
+      expect(e.metadata.details).toContain('due volte')
+    })
+
+    it('copia trovata ed esclusa con una sede rifiutata: avviso della copia in più e audit', async () => {
+      const { uc, client, audit } = await incertaSullaSedeDiPrima()
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => {
+        if (s === SITO) throw Object.assign(new Error('x'), { status: 403 })
+        return { risultati: [{ numero_fir: NUMERO, identificativo: 'fuori-1' }], paging: {} }
+      })
+
+      const e = await uc
+        .execute(comando({ conferma: { userId: 'u-1', copieEscluse: ['fuori-1'] } }))
+        .catch(x => x)
+
+      expect(e.metadata.details).toContain('copia in più')
+      expect(e.metadata.details).toContain(SITO)
+      expect(audit).toHaveBeenCalledWith({
+        data: expect.objectContaining({ action: 'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA' }),
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('un rifiuto certo dalla principale rimette anche la sede del tentativo di prima', async () => {
+      const { uc, client, cartacee } = await incertaSullaSedeDiPrima()
+      rifiutaLaVecchia(client)
+      client.caricaCopiaCartacea.mockRejectedValue(Object.assign(new Error('bad'), { status: 400 }))
+
+      await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } })).catch(x => x)
+
+      expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(NUOVA)
+      expect(cartacee.righe).toHaveLength(1)
+      expect(cartacee.righe[0].numIscrSito).toBe(SITO)
+    })
+
     it('un 5xx sulla sede di prima blocca anche con la conferma', async () => {
       const { uc, client } = await incertaSullaSedeDiPrima()
       rifiutaLaVecchia(client, 503)

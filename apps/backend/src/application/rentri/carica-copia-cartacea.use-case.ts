@@ -122,10 +122,18 @@ function enteNonRisponde(errore: unknown): boolean {
   return typeof e?.code === 'string' && !(errore instanceof DomainException)
 }
 
-function erroreSedeNonVerificabile(sedi: string[], principale: string): DomainException {
+function erroreSedeNonVerificabile(
+  sedi: string[],
+  nonLeggibili: string[],
+  principale: string
+): DomainException {
+  const esito =
+    nonLeggibili.length > 0
+      ? `oggi l'ente la rifiuta, o non è più attiva: non si può controllare se la copia è arrivata (${nonLeggibili.join(', ')})`
+      : "quell'unità non è più attiva: presso l'ente oggi non risulta alcuna copia di questo FIR, ma può comparire in ritardo"
   return DomainException.businessRuleViolation(
     CODICE_POSSIBILE_DOPPIONE,
-    `Un invio dall'unità locale ${sedi.join(', ')} è rimasto senza esito e oggi l'ente la rifiuta, o non è più attiva: non si può controllare se la copia è arrivata. Inviandola dall'unità locale principale ${principale} può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+    `Un invio dall'unità locale ${sedi.join(', ')} è rimasto senza esito e ${esito}. Inviandola dall'unità locale principale ${principale} può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
   )
 }
 
@@ -257,7 +265,7 @@ export class CaricaCopiaCartaceaUseCase {
     }
 
     // --- L'elenco dell'ente si legge SEMPRE prima di inviare: dopo il POST le copie che c'erano gia' non sono la nostra.
-    const { trovate, nonVerificate } = await this.cercaSulleSedi(
+    const { trovate, nonVerificate, nonLeggibili } = await this.cercaSulleSedi(
       siti,
       sede.numIscrSito,
       numeroFir,
@@ -307,15 +315,6 @@ export class CaricaCopiaCartaceaUseCase {
         inSospeso: ultimo ? { nomeFile: ultimo.nomeFile } : null,
       })
     }
-    // Una sede di prima che l'ente rifiuta (o non piu' attiva) non blocca per sempre: senza poterla controllare, se
-    // inviare lo decide una persona, e l'invio confermato parte dalla principale.
-    if (nonVerificate.length > 0) {
-      if (!conferma?.nuovoInvio) throw erroreSedeNonVerificabile(nonVerificate, sede.numIscrSito)
-      if (nonVerificate.includes(sito)) {
-        sito = sede.numIscrSito
-        dati = { ...dati, numIscrSito: sito }
-      }
-    }
     if (conferma && trovate.length > 0 && !conferma.nuovoInvio) {
       await this.audit(
         conferma,
@@ -326,10 +325,21 @@ export class CaricaCopiaCartaceaUseCase {
         { copieEscluse: trovate.map(v => v.identificativo) }
       )
       throw erroreCopiaInPiu(
-        ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null
+        ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null,
+        nonVerificate
       )
     }
 
+    // Una sede di prima che l'ente rifiuta (o non piu' attiva) non blocca per sempre: senza poterla controllare, se
+    // inviare lo decide una persona, e l'invio confermato parte dalla principale.
+    if (nonVerificate.length > 0) {
+      if (!conferma?.nuovoInvio)
+        throw erroreSedeNonVerificabile(nonVerificate, nonLeggibili, sede.numIscrSito)
+      if (nonVerificate.includes(sito)) {
+        sito = sede.numIscrSito
+        dati = { ...dati, numIscrSito: sito }
+      }
+    }
     // --- Prenotazione, PRIMA del POST: di piu' richieste insieme una sola invia, e se il processo cade dopo l'invio la
     // riga provvisoria resta a dire che l'ente potrebbe avere la copia. ---
     const presa = await this.copieCartacee.prenotaInvio(tenantId, {
@@ -615,9 +625,11 @@ export class CaricaCopiaCartaceaUseCase {
   ): Promise<{
     trovate: Array<CopiaPressoEnte & { sito: string }>
     nonVerificate: string[]
+    nonLeggibili: string[]
   }> {
     const viste = new Map<string, CopiaPressoEnte & { sito: string }>()
     const nonVerificate = new Set<string>()
+    const nonLeggibili = new Set<string>()
     if (siti.some(s => s !== principale)) {
       const attive = new Set(
         (await this.unitaLocale.listForTenant(tenantId))
@@ -637,9 +649,14 @@ export class CaricaCopiaCartaceaUseCase {
           errore.metadata?.rule === 'COPIA_CARTACEA_NON_CONSENTITA'
         if (!rifiutata || sito === principale) throw errore
         nonVerificate.add(sito)
+        nonLeggibili.add(sito)
       }
     }
-    return { trovate: [...viste.values()], nonVerificate: [...nonVerificate] }
+    return {
+      trovate: [...viste.values()],
+      nonVerificate: [...nonVerificate],
+      nonLeggibili: [...nonLeggibili],
+    }
   }
 
   /**
