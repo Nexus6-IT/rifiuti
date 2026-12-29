@@ -29,8 +29,9 @@ export interface EsgReport {
     /** Tasso di recupero/riciclo: recoveryKg / producedKg (0..1). */
     recyclingRate: number
   }
-  /** kg deviati dalla discarica/smaltimento (= quota avviata a recupero). */
+  /** FIR in unità senza peso (es. litri): non entrano nei kg. */
   senzaPeso: SenzaPeso
+  /** kg deviati dalla discarica/smaltimento (= quota avviata a recupero). */
   landfillDivertedKg: number
   /** CO₂ equivalente evitata stimata (kg) — vedi emission-factors.ts. */
   co2AvoidedKg: number
