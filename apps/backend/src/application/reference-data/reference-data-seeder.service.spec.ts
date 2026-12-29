@@ -61,6 +61,29 @@ describe('ReferenceDataSeederService', () => {
     return new ReferenceDataSeederService(http, prisma, config, logger)
   }
 
+  it.each(['riuscito', 'fallito'])('inCorso resta vero fino alla fine del seed %s', async esito => {
+    config.seedOnBootIfEmpty = true
+    let chiudi!: () => void
+    prisma.coordinateComune.count.mockReturnValue(
+      new Promise((ok, ko) => {
+        chiudi = () => (esito === 'riuscito' ? ok(0) : ko(new Error('database spento')))
+      })
+    )
+    const seeder = make()
+    expect(seeder.inCorso).toBe(false)
+    await seeder.onModuleInit()
+    expect(seeder.inCorso).toBe(true)
+    chiudi()
+    await new Promise(r => setTimeout(r, 20))
+    expect(seeder.inCorso).toBe(false)
+  })
+
+  it('senza seed all’avvio non è mai in corso', async () => {
+    const seeder = make()
+    await seeder.onModuleInit()
+    expect(seeder.inCorso).toBe(false)
+  })
+
   it('seedComuni: scarica, salta header e fa upsert per ogni riga', async () => {
     config.comuni.url = 'https://example/comuni.csv'
     http.get.mockReturnValue(

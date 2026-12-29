@@ -476,6 +476,44 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
     expect(await leggi(libero)).toMatchObject({ ordineGiro: 6, versione: 2 })
   })
 
+  it.each(['assegnabile', 'non assegnabile'])(
+    'assegnato prima della pianificazione (origine vuota), %s: identico dopo proposta e conferma',
+    async caso => {
+      const s = await scena()
+      const produttore = await creaDittaConRuolo(owner, s.a.t, 'PRODUTTORE')
+      const vecchio = await creaRitiro(owner, s.a, {
+        automezzoId: s.mezzo,
+        autistaId: await creaAutista(owner, s.a, 'Rossi'),
+        ordineGiro: 5,
+        // Senza coordinate un ritiro libero non è assegnabile.
+        ...(caso === 'non assegnabile' && {
+          produttoreId: produttore.ruoloId,
+          produttoreSedeId: produttore.sedeId,
+        }),
+      })
+      const libero = await creaRitiro(owner, s.a)
+      const prima = await owner.ritiro.findUniqueOrThrow({ where: { id: vecchio } })
+      const p = await pianificazione.proponi(s.a.t, { data: DATA_GIRO })
+      const [dentro, fuori] = [p.giri.flatMap(g => g.tappe), p.nonAssegnati].map(elenco =>
+        elenco.filter(r => r.ritiroId === vecchio).map(r => r.motivoBlocco)
+      )
+      expect([dentro, fuori]).toEqual(
+        caso === 'assegnabile' ? [['MANUALE'], []] : [[], ['MANUALE']]
+      )
+      await conferma.conferma(s.a.t, daProposta(p))
+      expect(await owner.ritiro.findUniqueOrThrow({ where: { id: vecchio } })).toEqual(prima)
+      expect(await leggi(libero)).toMatchObject({ pianificazioneOrigine: 'PROPOSTA', versione: 2 })
+
+      // Anche mandato fra i non assegnati: sotto lock vale la stessa regola.
+      await conferma.conferma(s.a.t, {
+        data: DATA_GIRO,
+        giri: [],
+        nonAssegnati: [tappa(vecchio), tappa(libero, 2)],
+      })
+      expect(await owner.ritiro.findUniqueOrThrow({ where: { id: vecchio } })).toEqual(prima)
+    }
+  )
+
   it('MANUALE sbloccato: azzerato fra i non assegnati, riscritto dentro un giro', async () => {
     const s = await scena()
     const manuale = {
@@ -645,7 +683,11 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
       const fermo = await creaAutista(owner, s.a, 'Fermo')
       const m2 = await creaMezzo(owner, s.a)
       const oggi = { dataPrevista: giorno(oggiRoma()) }
-      const spostato = await creaRitiro(owner, s.a, { ...oggi, autistaId: vecchio })
+      const spostato = await creaRitiro(owner, s.a, {
+        ...oggi,
+        autistaId: vecchio,
+        pianificazioneOrigine: 'PROPOSTA',
+      })
       const nuovo = await creaRitiro(owner, s.a, oggi)
       const uguale = await creaRitiro(owner, s.a, {
         ...oggi,

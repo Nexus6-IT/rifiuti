@@ -11,12 +11,14 @@ const natoPrima = (a: RitiroPianificabile, b: RitiroPianificabile): boolean =>
 
 /**
  * L'`ordine_giro` da salvare per ogni tappa, perché la distinta e l'app dell'autista (che dentro un mezzo
- * ordinano per quel valore, prima della fascia) riportino le tappe come nell'anteprima. Gli ordini dei ritiri fermi non si toccano: gli altri si numerano intorno,
- * sempre crescenti, con la posizione quando si può e lasciando buchi quando serve. null = non si salva.
+ * ordinano per quel valore, prima della fascia) riportino le tappe come nell'anteprima. Gli ordini dei
+ * ritiri fermi non si toccano: gli altri si numerano intorno, sempre crescenti, con la posizione quando si
+ * può e saltando numeri quando serve. null = non si salva.
  *
  * `impossibili`: i fermi il cui ordine non può stare dopo le tappe che li precedono, o così alto da non
  * lasciare numeri validi (`ORDINE_GIRO_MASSIMO`) alle tappe che li seguono. Un giro uscito da
- * `ordinaTappe` non ne ha mai, perché inserisce i fermi in ordine e mai oltre la loro posizione.
+ * `ordinaTappe` non ne ha: mette i fermi per ordine crescente, ognuno al posto che il suo numero indica;
+ * solo i fermi con lo stesso numero scalano uno dietro l'altro, il primo creato davanti, come in distinta.
  */
 export function ordiniSalvati(tappe: readonly RitiroPianificabile[]): {
   ordini: Array<number | null>
