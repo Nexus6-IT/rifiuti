@@ -153,6 +153,9 @@ function fineGiornata(d: Date): Date {
   return f
 }
 
+/** Quanti formulari mostra al massimo il selettore del FIR collegato. */
+const FIR_SUGGERITI_MASSIMI = 50
+
 @Component({
   selector: 'app-registro',
   standalone: true,
@@ -738,6 +741,11 @@ function fineGiornata(d: Date): Date {
                   <div class="fir-empty">Nessun FIR trovato.</div>
                 </ng-template>
               </p-autoComplete>
+              @if (firTroncati()) {
+                <small class="field-hint" data-testid="registro-fir-troncati"
+                  >L’elenco dei formulari è tagliato: scrivi di più per restringere.</small
+                >
+              }
               <small class="field-hint">
                 Opzionale. Collegando un FIR i dati del rifiuto e la controparte vengono
                 precompilati (restano modificabili).
@@ -1825,6 +1833,8 @@ export class RegistroComponent implements OnInit {
   /** Cache in memoria dei FIR del tenant (caricata all'apertura del form). */
   private tuttiFir: FIR[] = []
   /** Testo cercato nel selettore FIR: `switchMap` scarta le risposte di un testo superato. */
+  readonly firTroncati = signal(false)
+  private altriFir = false
   private readonly ricercaFir$ = new Subject<string>()
   private ascoltoRicercaFir: Subscription | null = null
   /** Cache in memoria dei produttori del tenant. */
@@ -2138,9 +2148,11 @@ export class RegistroComponent implements OnInit {
     this.firService.getFIRList(1, 200).subscribe({
       next: res => {
         this.tuttiFir = (res.items ?? []).filter(firCollegabileNelRegistro)
+        this.altriFir = res.total > (res.items?.length ?? 0)
       },
       error: () => {
         this.tuttiFir = []
+        this.altriFir = false
       },
     })
   }
@@ -2169,16 +2181,32 @@ export class RegistroComponent implements OnInit {
           switchMap(q =>
             q
               ? this.firService.getFIRList(1, 200, undefined, q).pipe(
-                  map(res => (res.items ?? []).filter(firCollegabileNelRegistro)),
-                  catchError(() => of([] as FIR[]))
+                  map(res => ({
+                    trovati: (res.items ?? []).filter(firCollegabileNelRegistro),
+                    altri: res.total > (res.items?.length ?? 0),
+                  })),
+                  catchError((err: { status?: number }) => {
+                    this.toast.error(
+                      err?.status === 429
+                        ? 'Troppe ricerche ravvicinate: riprova fra poco.'
+                        : 'Ricerca dei formulari non riuscita: riprova.'
+                    )
+                    return of(null)
+                  })
                 )
-              : of(this.tuttiFir)
+              : of({ trovati: this.tuttiFir, altri: this.altriFir })
           ),
           takeUntilDestroyed(this.destroyRef)
         )
-        .subscribe(trovati => {
-          this.firSuggestions = trovati
-            .slice(0, 50)
+        .subscribe(esito => {
+          // Ricerca fallita: restano i risultati di prima; l'array nuovo ferma il caricamento.
+          if (!esito) {
+            this.firSuggestions = [...this.firSuggestions]
+            return
+          }
+          this.firTroncati.set(esito.altri || esito.trovati.length > FIR_SUGGERITI_MASSIMI)
+          this.firSuggestions = esito.trovati
+            .slice(0, FIR_SUGGERITI_MASSIMI)
             .map(fir => ({ fir, label: this.firLabel(fir) }))
         })
     }
