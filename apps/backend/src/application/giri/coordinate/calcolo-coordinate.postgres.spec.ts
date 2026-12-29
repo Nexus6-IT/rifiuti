@@ -858,6 +858,24 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
       expect((await sede(nuova.sedeId)).coordinateOrigine).toBe('CENTRO_COMUNE')
     })
 
+    it('le sedi gia al centro si rileggono solo quante servono alle richieste del giro', async () => {
+      accendi()
+      await svuota()
+      const t = await azienda()
+      for (let i = 0; i < 4; i++) await produttore(t)
+      await job.calcolaPendenti(0)
+      const letture = jest.spyOn(CoordinateSediRepository.prototype, 'leggiPendente')
+      try {
+        expect((await job.calcolaPendenti(0)).elaborate).toBe(0)
+        // Solo il conteggio: stampare gli argomenti (il client Prisma) bloccherebbe jest per minuti.
+        expect(letture.mock.calls.length).toBe(0)
+        expect(await job.calcolaPendenti(1)).toMatchObject({ elaborate: 1, geocodificate: 1 })
+        expect(letture.mock.calls.length).toBe(1)
+      } finally {
+        letture.mockRestore()
+      }
+    })
+
     it('interruttore spento durante l’attesa: la sede resta al centro e nulla esce', async () => {
       accendi()
       await svuota()

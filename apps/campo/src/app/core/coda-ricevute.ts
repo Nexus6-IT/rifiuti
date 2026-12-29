@@ -242,7 +242,11 @@ export class CodaRicevute {
   ): Promise<void> {
     const aziendaId = this.sessione.aziendaId();
     if (!aziendaId || ricevute.length === 0) return;
-    for (const r of ricevute) await this.scrivi({ ...r, aziendaId, aziendaDaConferma: daConferma });
+    for (const { id } of ricevute) {
+      // Riletta ogni volta: fra una scrittura e l'altra puo' essere stata inviata o scartata.
+      const r = this.senzaAzienda().find((x) => x.id === id);
+      if (r) await this.scrivi({ ...r, aziendaId, aziendaDaConferma: daConferma });
+    }
     void this.inviaAuto();
   }
 
@@ -320,6 +324,8 @@ export class CodaRicevute {
         });
         return true;
       }
+      // Il rinnovo a meta' invio ha cambiato azienda: la voce resta ferma, le altre possono partire.
+      if (stato === 403 && this.diChi(r) !== 'MIA') return true;
       if (stato === 403) {
         this._bloccata.set(motivoBlocco(err, messaggio));
       }

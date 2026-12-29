@@ -1,3 +1,4 @@
+import { firstValueFrom } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -475,6 +476,25 @@ describe('CodaEventi (coda di uscita)', () => {
       expect((await archivio.tutti()).map((x) => x.id)).toEqual([b.id]);
     });
 
+    it('403 dopo un rinnovo che cambia azienda: la coda non si blocca e parte l esito della nuova', async () => {
+      accedi('u1', AZIENDA_A);
+      await coda.registra(eseguito('r1'));
+      const vecchia = http.expectOne(URL_EVENTI);
+      const rinnovo = firstValueFrom(sessione.rinnova());
+      http.expectOne('/api/v1/auth/refresh').flush({ accessToken: jwt('u1', AZIENDA_B) });
+      await rinnovo;
+      const nuovo = await coda.registra(eseguito('r2'));
+      vecchia.flush({ message: 'x' }, { status: 403, statusText: 'x' });
+      await flush();
+      expect(coda.bloccata()).toBeNull();
+      expect(coda.diAltraAzienda()).toBe(1);
+      const req = http.expectOne(URL_EVENTI);
+      expect(req.request.body.id).toBe(nuovo.id);
+      expect(req.request.headers.get('X-Tenant-ID')).toBe(AZIENDA_B);
+      req.flush(ok(nuovo.id));
+      await flush();
+    });
+
     describe('esiti salvati dalla versione precedente (senza azienda)', () => {
       it('restano fermi e visibili: ne partono ne si perdono, e non se ne registra un doppione', async () => {
         await vecchio();
@@ -500,6 +520,19 @@ describe('CodaEventi (coda di uscita)', () => {
         req.flush(ok('vecchio-r1'));
         await flush();
         expect(coda.senzaAzienda().map((e) => e.id)).toEqual(['vecchio-r2']);
+      });
+
+      it('riconosciuti mentre se ne scarta uno: lo scartato non torna in coda', async () => {
+        await vecchio('r1');
+        await vecchio('r2');
+        accedi('u1', AZIENDA_A);
+        await coda.avvia();
+        const prima = coda.riconosci(['r1', 'r2']);
+        const scarto = coda.scarta('vecchio-r2');
+        await Promise.all([prima, scarto]);
+        await rispondi((r) => r.flush(ok('vecchio-r1')));
+        http.expectNone(URL_EVENTI);
+        expect((await archivio.tutti()).map((e) => e.id)).toEqual(['vecchio-r1']);
       });
 
       it('l autista conferma che sono dell azienda con cui e entrato: partono', async () => {

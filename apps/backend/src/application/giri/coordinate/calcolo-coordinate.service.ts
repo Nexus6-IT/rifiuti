@@ -16,7 +16,11 @@ import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import { PrismaSistemaService } from '../../../infrastructure/persistence/prisma-sistema.service'
 import { ReferenceDataSeederService } from '../../reference-data/reference-data-seeder.service'
-import { CoordinateSediRepository, type SedePendente } from './coordinate-sedi.repository'
+import {
+  CoordinateSediRepository,
+  type SedeInCoda,
+  type SedePendente,
+} from './coordinate-sedi.repository'
 import {
   indirizzoGeocodificabile,
   type EsitoCalcoloCoordinate,
@@ -103,7 +107,7 @@ export class CalcoloCoordinateService {
       // Una sede conta una volta: vale l'ultimo esito scritto nel giro.
       const esiti = new Map<string, EsitoSede>()
       const passa = async (
-        { id, tenantId }: { id: string; tenantId: string },
+        { id, tenantId }: SedeInCoda,
         uso: UsoServizio | null
       ): Promise<boolean> => {
         // Una sede che fallisce non ferma le altre: resta da calcolare, in fondo alla coda.
@@ -120,7 +124,10 @@ export class CalcoloCoordinateService {
       }
 
       const daGeocodificare: typeof sedi = []
-      for (const sede of sedi) if (await passa(sede, null)) daGeocodificare.push(sede)
+      for (const sede of sedi) {
+        // Chi ha gia' il centro aspetta solo il servizio: si rilegge al suo turno, non a ogni giro.
+        if (sede.alCentro || (await passa(sede, null))) daGeocodificare.push(sede)
+      }
 
       const uso: UsoServizio = { rimaste: richieste, erroriDiFila: 0 }
       for (const sede of daGeocodificare) {

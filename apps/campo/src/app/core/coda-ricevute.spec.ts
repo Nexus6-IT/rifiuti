@@ -1,3 +1,4 @@
+import { firstValueFrom } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -279,6 +280,30 @@ describe('CodaRicevute (coda di uscita delle ricevute)', () => {
       await coda.riconosci(['r1']);
       await rispondi((q) => q.flush(ok('vecchia-r1')));
       expect(coda.senzaAzienda().map((r) => r.id)).toEqual(['vecchia-r2']);
+    });
+
+    it('403 dopo un rinnovo che cambia azienda: la coda non si blocca', async () => {
+      accedi('u1', AZIENDA_A);
+      await coda.registra(nuova());
+      const vecchiaReq = http.expectOne(URL_RICEVUTE);
+      const rinnovo = firstValueFrom(sessione.rinnova());
+      http.expectOne('/api/v1/auth/refresh').flush({ accessToken: jwt('u1', AZIENDA_B) });
+      await rinnovo;
+      vecchiaReq.flush({ message: 'x' }, { status: 403, statusText: 'x' });
+      await flush();
+      expect(coda.bloccata()).toBeNull();
+      expect(coda.diAltraAzienda()).toBe(1);
+    });
+
+    it('riconosciute mentre se ne scarta una: la scartata non torna in coda', async () => {
+      await vecchia('r1');
+      await vecchia('r2');
+      accedi('u1', AZIENDA_A);
+      await coda.avvia();
+      await Promise.all([coda.riconosci(['r1', 'r2']), coda.scarta('vecchia-r2')]);
+      await rispondi((q) => q.flush(ok('vecchia-r1')));
+      http.expectNone(URL_RICEVUTE);
+      expect((await archivio.tutte()).map((r) => r.id)).toEqual(['vecchia-r1']);
     });
 
     it('senza azienda, confermata per sbaglio (404): torna ferma con firma ed email', async () => {

@@ -55,6 +55,13 @@ const pendente = (geocodificaAttiva: boolean) => Prisma.sql`(s.attiva OR ${DEPOS
         WHERE c.indirizzo_hash = ${HASH_ATTUALE} AND c.latitudine IS NULL
           AND c.created_at >= now() - make_interval(days => ${GIORNI_NON_TROVATO}::int))))))`
 
+/** `alCentro` = ha gia' il centro del comune per l'indirizzo di adesso: manca solo l'affinamento. */
+export interface SedeInCoda {
+  id: string
+  tenantId: string
+  alCentro: boolean
+}
+
 const VISTA = {
   id: true,
   dittaId: true,
@@ -87,9 +94,11 @@ export class CoordinateSediRepository {
     sistema: Pick<Prisma.TransactionClient, '$queryRaw'>,
     limite: number,
     geocodificaAttiva: boolean
-  ): Promise<{ id: string; tenantId: string }[]> {
+  ): Promise<SedeInCoda[]> {
     return sistema.$queryRaw`
-      SELECT s.id::text AS id, s.tenant_id::text AS "tenantId"
+      SELECT s.id::text AS id, s.tenant_id::text AS "tenantId",
+             (s.coordinate_origine IS NOT DISTINCT FROM 'CENTRO_COMUNE'
+               AND s.coordinate_indirizzo_hash IS NOT DISTINCT FROM ${HASH_ATTUALE}) AS "alCentro"
       FROM sedi_ditte s
       JOIN ditte d ON d.id = s.ditta_id AND d.tenant_id = s.tenant_id
       WHERE ${pendente(geocodificaAttiva)}

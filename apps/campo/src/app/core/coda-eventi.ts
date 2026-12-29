@@ -339,7 +339,11 @@ export class CodaEventi {
   private async attribuisci(eventi: EventoInCoda[], daConferma: true | undefined): Promise<void> {
     const aziendaId = this.sessione.aziendaId();
     if (!aziendaId || eventi.length === 0) return;
-    for (const e of eventi) await this.scrivi({ ...e, aziendaId, aziendaDaConferma: daConferma });
+    for (const { id } of eventi) {
+      // Riletta ogni volta: fra una scrittura e l'altra puo' essere stata inviata o scartata.
+      const e = this.senzaAzienda().find((x) => x.id === id);
+      if (e) await this.scrivi({ ...e, aziendaId, aziendaDaConferma: daConferma });
+    }
     void this.inviaAuto();
   }
 
@@ -422,6 +426,8 @@ export class CodaEventi {
         });
         return true;
       }
+      // Il rinnovo a meta' invio ha cambiato azienda: la voce resta ferma, le altre possono partire.
+      if (stato === 403 && this.diChi(e) !== 'MIA') return true;
       if (stato === 403) {
         // Permanente finche' l'ufficio non interviene: niente martellamento ogni 20 s.
         this._bloccata.set(motivoBlocco(err, messaggio));
@@ -480,6 +486,8 @@ export class CodaEventi {
         });
         return true;
       }
+      // Il rinnovo a meta' invio ha cambiato azienda: la voce resta ferma, le altre possono partire.
+      if (stato === 403 && this.diChi(e) !== 'MIA') return true;
       if (stato === 403) {
         this._bloccata.set(motivoBlocco(err, messaggio));
       }
