@@ -161,6 +161,19 @@ describe('DashboardPageComponent', () => {
     expect(sotto).toContain(MESI_NOMI[meseDiRomaOggi()])
   })
 
+  it('la data in testa è quella di Roma, non quella del computer', () => {
+    jasmine.clock().install()
+    jasmine.clock().mockDate(new Date('2026-10-31T23:30:00Z'))
+    try {
+      const el = setup({})
+      expect(el.querySelector('[data-testid="panoramica-sottotitolo"]')?.textContent).toContain(
+        'domenica 1 novembre 2026'
+      )
+    } finally {
+      jasmine.clock().uninstall()
+    }
+  })
+
   it('gli avvisi del deposito entrano in «Da fare oggi» e nel conteggio', () => {
     const el = setup({
       deposito: depositoFixture([
