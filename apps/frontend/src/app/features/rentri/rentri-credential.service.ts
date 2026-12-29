@@ -34,6 +34,8 @@ export interface SetCredentialPem {
   certificatePem: string
   privateKeyPem: string
   environment?: string
+  /** Numero di iscrizione dell'operatore: assente = quello salvato resta. */
+  numIscrOperatore?: string
 }
 
 /** Payload PKCS#12 (.p12/.pfx) in base64 + passphrase. */
@@ -42,6 +44,8 @@ export interface SetCredentialPkcs12 {
   pkcs12Base64: string
   pkcs12Passphrase: string
   environment?: string
+  /** Numero di iscrizione dell'operatore: assente = quello salvato resta. */
+  numIscrOperatore?: string
 }
 
 /**

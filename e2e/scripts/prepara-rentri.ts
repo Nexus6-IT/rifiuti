@@ -147,7 +147,7 @@ async function main(): Promise<void> {
         clientId: CLIENT_ID_OPERATORE,
         certificatePem: readFileSync(join(FIXTURE_EC, 'operatore-test-ec.crt'), 'utf8'),
         privateKeyPem: readFileSync(join(FIXTURE_EC, 'operatore-test-ec.key'), 'utf8'),
-        environment: 'DEMO',
+        environment: 'demo',
         numIscrSito: NUM_ISCR_SITO,
         // Operatore delle anagrafiche di fixture della fake: abilita «Unita' locali» / «Aggiorna dall'ente».
         numIscrOperatore: 'MI00001234',

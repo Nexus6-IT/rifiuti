@@ -37,6 +37,7 @@ export class UpdateCustomRoleCommandHandler implements ICommandHandler<UpdateCus
 
   // System role names that cannot be modified
   private readonly SYSTEM_ROLE_NAMES = [
+    'SUPER_ADMIN',
     'ADMIN',
     'OPERATOR',
     'DRIVER',
@@ -139,7 +140,7 @@ export class UpdateCustomRoleCommandHandler implements ICommandHandler<UpdateCus
     }
 
     // Check if trying to use system role name
-    if (this.SYSTEM_ROLE_NAMES.includes(name.toUpperCase())) {
+    if (this.SYSTEM_ROLE_NAMES.includes(name.trim().toUpperCase())) {
       throw new BadRequestException(
         `Cannot use system role names: ${this.SYSTEM_ROLE_NAMES.join(', ')}`
       )

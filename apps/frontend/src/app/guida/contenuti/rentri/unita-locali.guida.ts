@@ -20,7 +20,7 @@ export const GUIDA_RENTRI_UNITA_LOCALI: GuidaPagina = {
   ],
   attenzione: [
     'Se compare **Numero di iscrizione RENTRI non configurato**, la pagina non legge nulla.',
-    'La pagina **Certificato RENTRI** oggi non ha un campo per inserire quel numero. Chiedi all’assistenza.',
+    'Il numero si scrive nella pagina **Certificato RENTRI**, in **Numero di iscrizione dell’operatore**, caricando di nuovo il certificato.',
     "Il collegamento con RENTRI può essere sull'ambiente di prova dell'ente.",
   ],
   tour: [

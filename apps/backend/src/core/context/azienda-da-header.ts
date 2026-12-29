@@ -28,3 +28,28 @@ export function aziendaCandidataDaHeader(req: {
   if (candidata === utente.tenantId?.toLowerCase()) return null
   return candidata
 }
+
+/**
+ * Azienda "candidata" portata dal TOKEN: dopo uno switch il token porta l'azienda scelta e, senza
+ * header `X-Tenant-ID`, la richiesta opera su quella (`req.tenantId`, v. `TenantContextMiddleware`).
+ * I guard devono decidere col ruolo dell'utente li', non con quello di casa.
+ *
+ * `null` se l'header c'e' (decide `aziendaCandidataDaHeader`, e su un header non valido
+ * l'interceptor), se l'utente e' SUPER_ADMIN o se il token e' sull'azienda di casa.
+ */
+export function aziendaCandidataDaToken(req: {
+  headers?: Record<string, string | string[] | undefined>
+  tenantId?: string | null
+  user?: { role?: string; tenantId?: string | null } | null
+}): string | null {
+  const utente = req?.user
+  if (!utente || utente.role === 'SUPER_ADMIN') return null
+
+  const raw = req.headers?.['x-tenant-id']
+  const header = Array.isArray(raw) ? raw[0] : raw
+  if (typeof header === 'string' && header.trim().length > 0) return null
+
+  const candidata = req.tenantId
+  if (!candidata || candidata.toLowerCase() === utente.tenantId?.toLowerCase()) return null
+  return candidata
+}

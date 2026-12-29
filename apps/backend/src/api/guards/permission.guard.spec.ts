@@ -36,9 +36,14 @@ describe('PermissionGuard', () => {
 
   // `@RuoloDelToken` presente o no sulla rotta (il Reflector e' un mock: una chiave per volta).
   let conRuoloDelToken = false
+  let rottaDiRecupero = false
   const impostaPermesso = (permesso: string | undefined) => {
     reflector.getAllAndOverride.mockImplementation(((chiave: string) =>
-      chiave === 'ruoloDelToken' ? conRuoloDelToken : permesso) as any)
+      chiave === 'ruoloDelToken'
+        ? conRuoloDelToken
+        : chiave === 'consentiSelezioneNonValida'
+          ? rottaDiRecupero
+          : permesso) as any)
   }
 
   const buildContext = (overrides: Partial<any> = {}): ExecutionContext => {
@@ -65,6 +70,7 @@ describe('PermissionGuard', () => {
 
   beforeEach(() => {
     conRuoloDelToken = false
+    rottaDiRecupero = false
     reflector = {
       getAllAndOverride: jest.fn(),
     } as unknown as jest.Mocked<Reflector>
@@ -606,6 +612,65 @@ describe('PermissionGuard', () => {
       expect(ruoloEffettivo.accessoConOrigine).not.toHaveBeenCalled()
       expect(permissionCache.getPermissions).toHaveBeenCalledWith(TENANT_ID, USER_ID)
       expect(auditQueue.add.mock.calls[0][1].data.tenantId).toBe(CLIENTE)
+    })
+
+    describe('token emesso dallo switch, senza header', () => {
+      const ctxToken = (role = 'ADMIN', azienda = CLIENTE, impersonatorId?: string) =>
+        buildContext({
+          user: { id: USER_ID, tenantId: TENANT_ID, role, impersonatorId },
+          tenantId: azienda,
+        })
+
+      it('consulente VIEWER presso il cliente: valgono i permessi dell associazione, audit nel cliente', async () => {
+        impostaPermesso('fir:create:own')
+        cacheInMemoria()
+        permessiDiCasa('fir:create:own')
+        ruoloEffettivo.accessoConOrigine.mockResolvedValue({
+          ruolo: 'VIEWER',
+          roleId: RUOLO_ASSOCIAZIONE,
+        })
+        ruoloEffettivo.permessiDelRuolo.mockResolvedValue(['fir:read:all'])
+
+        await expect(guard.canActivate(ctxToken())).rejects.toBeInstanceOf(ForbiddenException)
+        await lascia()
+
+        expect(ruoloEffettivo.permessiDelRuolo).toHaveBeenCalledWith(RUOLO_ASSOCIAZIONE)
+        expect(auditQueue.add.mock.calls[0][1].data.tenantId).toBe(CLIENTE)
+      })
+
+      it('associazione revocata: 403 AZIENDA_SELEZIONATA_NON_ACCESSIBILE anche con i permessi di casa', async () => {
+        impostaPermesso('fir:read:facility')
+        permissionCache.getPermissions.mockResolvedValue(['fir:read:facility'])
+
+        const errore = await guard.canActivate(ctxToken()).catch((e: unknown) => e)
+
+        expect(errore).toBeInstanceOf(ForbiddenException)
+        expect((errore as ForbiddenException).getResponse()).toMatchObject({
+          error: 'AZIENDA_SELEZIONATA_NON_ACCESSIBILE',
+        })
+      })
+
+      it('@RuoloDelToken e rotte di recupero: invariate', async () => {
+        impostaPermesso('fir:read:facility')
+        permissionCache.getPermissions.mockResolvedValue(['fir:read:facility'])
+
+        conRuoloDelToken = true
+        await expect(guard.canActivate(ctxToken())).resolves.toBe(true)
+        conRuoloDelToken = false
+        rottaDiRecupero = true
+        await expect(guard.canActivate(ctxToken())).resolves.toBe(true)
+        expect(ruoloEffettivo.accessoConOrigine).not.toHaveBeenCalled()
+      })
+
+      it('propria azienda, impersonificazione e SUPER_ADMIN: invariati, nessuna verifica', async () => {
+        impostaPermesso('fir:read:facility')
+        permissionCache.getPermissions.mockResolvedValue(['fir:read:facility'])
+
+        await expect(guard.canActivate(ctxToken('ADMIN', TENANT_ID))).resolves.toBe(true)
+        await expect(guard.canActivate(ctxToken('ADMIN', TENANT_ID, 'super-1'))).resolves.toBe(true)
+        await expect(guard.canActivate(ctxToken('SUPER_ADMIN'))).resolves.toBe(true)
+        expect(ruoloEffettivo.accessoConOrigine).not.toHaveBeenCalled()
+      })
     })
   })
 })

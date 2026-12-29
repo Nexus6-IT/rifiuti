@@ -92,8 +92,10 @@ export class TenantSwitchInterceptor implements NestInterceptor {
       return next.handle()
     }
 
-    // Tenant primario dell'utente (risolto dal middleware dal JWT).
-    const primaryTenantId: string = (req as any).tenantId || user.tenantId || ''
+    // Azienda di casa letta dal DB (JwtStrategy). Mai `req.tenantId`: viene dal token, e per un token
+    // emesso con ruolo SUPER_ADMIN e' lo stesso header, che si convaliderebbe da solo.
+    // azienda primaria: base per verificare l'accesso all'azienda dell'header
+    const primaryTenantId: string = user.tenantId || ''
 
     // Gli id delle aziende sono UUID (colonne @db.Uuid): un header di altra forma non
     // corrisponde a nessuna azienda. Si rifiuta come un'azienda inesistente, senza interrogare

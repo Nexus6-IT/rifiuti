@@ -11,8 +11,15 @@ import { Reflector } from '@nestjs/core'
 import { TenantContext } from '../../core/context/tenant-context'
 import { AZIENDA_PIATTAFORMA_ID } from '../../core/context/azienda-piattaforma'
 import { RUOLO_DEL_TOKEN } from '../../core/decorators/ruolo-del-token.decorator'
-import { aziendaCandidataDaHeader } from '../../core/context/azienda-da-header'
-import { VERIFICA_AZIENDA_NON_DISPONIBILE } from '../../core/context/azienda-selezionata-errori'
+import {
+  aziendaCandidataDaHeader,
+  aziendaCandidataDaToken,
+} from '../../core/context/azienda-da-header'
+import { CONSENTI_SELEZIONE_NON_VALIDA } from '../../core/decorators/consenti-selezione-non-valida.decorator'
+import {
+  AZIENDA_SELEZIONATA_NON_ACCESSIBILE,
+  VERIFICA_AZIENDA_NON_DISPONIBILE,
+} from '../../core/context/azienda-selezionata-errori'
 import { RuoloEffettivoService } from '../me/ruolo-effettivo.service'
 import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
@@ -126,7 +133,15 @@ export class PermissionGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ])
-    const candidata = sulToken ? null : aziendaCandidataDaHeader(request)
+    // Token emesso dallo switch e nessun header: la richiesta opera sull'azienda del token. Le rotte di
+    // recupero restano fuori: servono proprio a chi ha scelto un'azienda non piu' accessibile.
+    const recupero =
+      this.reflector.getAllAndOverride<boolean>(CONSENTI_SELEZIONE_NON_VALIDA, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true
+    const daToken = sulToken || recupero ? null : aziendaCandidataDaToken(request)
+    const candidata = sulToken ? null : (aziendaCandidataDaHeader(request) ?? daToken)
     // Ruolo effettivo nell'azienda su cui si decide (per il corpo del 403).
     let ruoloEffettivo: string = user.role || 'unknown'
     if (candidata) {
@@ -139,6 +154,11 @@ export class PermissionGuard implements CanActivate {
           `Verifica azienda non riuscita per user ${userId}: ${(error as Error)?.message}`
         )
         throw new ServiceUnavailableException({ ...VERIFICA_AZIENDA_NON_DISPONIBILE })
+      }
+      // Azienda del token dello switch non piu' accessibile: senza header l'interceptor non interviene,
+      // e coi permessi di casa la richiesta leggerebbe o scriverebbe i dati di quell'azienda.
+      if (!accesso && daToken) {
+        throw new ForbiddenException({ ...AZIENDA_SELEZIONATA_NON_ACCESSIBILE })
       }
       if (accesso) {
         aziendaAudit = candidata
