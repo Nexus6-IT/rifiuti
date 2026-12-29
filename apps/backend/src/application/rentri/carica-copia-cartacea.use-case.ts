@@ -273,9 +273,22 @@ export class CaricaCopiaCartaceaUseCase {
         conferma,
         dati,
         tenantId,
-        'RENTRI_COPIA_CARTACEA_RICONOSCIUTA',
-        'Copia cartacea presso l’ente riconosciuta come quella giusta: nessun invio',
-        { copiaRiconosciuta: voce.identificativo }
+        {
+          ...dati,
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: voce.identificativo,
+          sostituisceIdentificativo: sospesi.find(s => s.sha256 === sha256)?.identificativoEnte,
+          provenienza: 'ELENCO_ENTE',
+          caricataIl: Number.isNaN(caricata) ? new Date() : new Date(caricata),
+        },
+        {
+          userId: conferma.userId,
+          action: 'RENTRI_COPIA_CARTACEA_RICONOSCIUTA',
+          description: 'Copia cartacea presso l’ente riconosciuta come quella giusta: nessun invio',
+          metadata: { numeroFir, sha256, copiaRiconosciuta: voce.identificativo },
+        }
       )
       const caricata = dataEnteInMs(voce.data_caricamento)
       const copia = await this.copieCartacee.registra(tenantId, {

@@ -811,12 +811,18 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         })
         expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
         expect(cartacee.righe).toHaveLength(1)
-        expect(audit).toHaveBeenCalledTimes(1)
-        expect(audit.mock.calls[0][0].data).toMatchObject({
-          userId: 'u1',
-          action: 'RENTRI_COPIA_CARTACEA_RICONOSCIUTA',
-          metadata: { numeroFir: NUMERO, copiaRiconosciuta: 'fuori-1' },
-        })
+        // La traccia la scrive il repository, nella stessa transazione della copia.
+        expect(audit).not.toHaveBeenCalled()
+        expect(cartacee.tracce).toEqual([
+          expect.objectContaining({
+            userId: 'u1',
+            action: 'RENTRI_COPIA_CARTACEA_RICONOSCIUTA',
+            metadata: expect.objectContaining({
+              numeroFir: NUMERO,
+              copiaRiconosciuta: 'fuori-1',
+            }),
+          }),
+        ])
         // Ripetere la stessa risposta (doppio clic) non cambia nulla.
         expect(await uc.execute(scelta({ copiaRiconosciuta: 'fuori-1' }))).toMatchObject({
           giaPresente: true,

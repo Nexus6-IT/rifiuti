@@ -9,6 +9,7 @@ import {
   PrenotazioneInvio,
   ProvenienzaCopiaCartacea,
   RichiestaInvioCopia,
+  TracciaRegistrazione,
   RuoloCopiaCartacea,
   StatoCopiaCartacea,
   VersoCopiaCartacea,
@@ -56,7 +57,11 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
     super()
   }
 
-  async registra(tenantId: string, dati: NuovaCopiaCartacea): Promise<CopiaCartaceaRentri> {
+  async registra(
+    tenantId: string,
+    dati: NuovaCopiaCartacea,
+    traccia?: TracciaRegistrazione
+  ): Promise<CopiaCartaceaRentri> {
     return this.prisma.$transaction(async tx => {
       // Serializza le scritture della stessa copia (aggiornamento dell'utente + richiesta di conferma).
       await tx.$executeRaw`
@@ -73,6 +78,9 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
         : null
       // Prima di liberare la provvisoria: se la copia e' di un altro file, il nostro invio resta senza esito.
       if (definitiva && adozioneSuperata(definitiva, dati)) return aCopia(definitiva)
+      if (traccia) {
+        await tx.activityLog.create({ data: { tenantId, firId: dati.firId ?? null, ...traccia } })
+      }
       if (definitiva && provvisoria && definitiva.id !== provvisoria.id) {
         await tx.firCopiaCartaceaRentri.update({
           where: { id: provvisoria.id },

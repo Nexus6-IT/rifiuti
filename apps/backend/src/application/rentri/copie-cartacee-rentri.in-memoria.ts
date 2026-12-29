@@ -7,6 +7,7 @@ import {
   NuovaCopiaCartacea,
   PrenotazioneInvio,
   RichiestaInvioCopia,
+  TracciaRegistrazione,
   adozioneSuperata,
   identificativoProvvisorio,
   risolviStatoCopiaCartacea,
@@ -16,10 +17,16 @@ import {
 /** Implementazione in memoria della porta, per i test unitari e l'oracolo (nessun database). */
 export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository {
   readonly righe: CopiaCartaceaRentri[] = []
+  /** Le tracce scritte insieme alle copie. */
+  readonly tracce: TracciaRegistrazione[] = []
   /** Per far fallire la scrittura nei test. */
   errore: Error | null = null
 
-  async registra(tenantId: string, dati: NuovaCopiaCartacea): Promise<CopiaCartaceaRentri> {
+  async registra(
+    tenantId: string,
+    dati: NuovaCopiaCartacea,
+    traccia?: TracciaRegistrazione
+  ): Promise<CopiaCartaceaRentri> {
     if (this.errore) throw this.errore
     const adesso = new Date()
     const trovaPer = (identificativo: string | undefined) =>
@@ -34,6 +41,7 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     const provvisoria = trovaPer(dati.sostituisceIdentificativo)
     // Prima di liberare la provvisoria: se la copia e' di un altro file, il nostro invio resta senza esito.
     if (definitiva && adozioneSuperata(definitiva, dati)) return { ...definitiva }
+    if (traccia) this.tracce.push(traccia)
     if (definitiva && provvisoria && definitiva !== provvisoria) {
       provvisoria.caricataIl = null
       provvisoria.aggiornataIl = adesso

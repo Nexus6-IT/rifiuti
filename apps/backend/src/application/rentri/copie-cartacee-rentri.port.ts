@@ -185,6 +185,14 @@ export interface NuovaCopiaCartacea {
   dataEmissione?: Date | null
   produttoreDenominazione?: string | null
   caricataIl?: Date | null
+/** Chi ha deciso la registrazione e perche'. Mai il file, il suo nome o i soggetti. */
+export interface TracciaRegistrazione {
+  userId: string | null
+  action: string
+  description: string
+  metadata: Record<string, string | string[]>
+}
+
   confermataIl?: Date | null
 }
 
@@ -232,11 +240,17 @@ export function risolviStatoCopiaCartacea(
 }
 
 export abstract class ICopieCartaceeRentriRepository {
+   * La traccia, se c'e', si scrive nella stessa transazione, e solo se la copia si registra davvero (non se
+   * {@link adozioneSuperata}).
   /**
    * Scrive la copia (una per identificativo dell'ente, verso e ruolo): la crea o ne aggiorna stato e dati. Vedi
    * {@link risolviStatoCopiaCartacea} per cio' che una lettura dell'ente non puo' sovrascrivere.
    */
-  abstract registra(tenantId: string, dati: NuovaCopiaCartacea): Promise<CopiaCartaceaRentri>
+  abstract registra(
+    tenantId: string,
+    dati: NuovaCopiaCartacea,
+    traccia?: TracciaRegistrazione
+  ): Promise<CopiaCartaceaRentri>
   /**
    * Prenota l'invio PRIMA di chiamare l'ente, in modo atomico per numero FIR: fra due richieste insieme (a mano, dal
    * job, da un altro processo) una sola ottiene `PRENOTATA`, le altre non devono inviare. Il margine riparte da adesso.

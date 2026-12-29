@@ -1302,6 +1302,22 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         ])
       })
 
+      it('riconoscimento: la copia e la traccia si scrivono insieme o per niente', async () => {
+        const s = await scenarioInvio('TracciaInsieme SRL')
+        const w = dalPortale()
+        s.ente.copie.push(w)
+        // Utente inesistente: la traccia viola la FK e la registrazione si annulla con lei.
+        const rotta = { ...riconosco(w.identificativo), userId: randomUUID() }
+        await expect(s.aMano(PDF, rotta)).rejects.toThrow()
+        expect(await s.righe()).toHaveLength(0)
+        expect(await s.audit()).toHaveLength(0)
+        await s.aMano(PDF, { ...rotta, userId: s.az.adminId })
+        expect(await s.righe()).toHaveLength(1)
+        expect(await s.audit()).toMatchObject([
+          { action: 'RENTRI_COPIA_CARTACEA_RICONOSCIUTA', userId: s.az.adminId, firId: s.fir },
+        ])
+      })
+
       it('due colleghi riconoscono la stessa copia per due file diversi: vale il primo', async () => {
         const s = await scenarioInvio('DueColleghi SRL')
         const w = dalPortale()
@@ -1320,6 +1336,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           registro.registra(s.az.tenantId, { ...base, sha256: SHA_PDF })
         )
         expect(altra.sha256).toBe(createHash('sha256').update(ALTRO_PDF).digest('hex'))
+        expect(await s.audit()).toHaveLength(1)
         expect(regola(await s.aMano(PDF, riconosco(w.identificativo)).catch(x => x))).toBe(
           'COPIA_CARTACEA_SCELTA_NON_VALIDA'
         )
