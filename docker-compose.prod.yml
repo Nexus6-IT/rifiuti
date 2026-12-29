@@ -130,6 +130,12 @@ services:
       RENTRI_SONDA_ENTE_ATTIVA: ${RENTRI_SONDA_ENTE_ATTIVA:-}
       RENTRI_COPIA_DIFFERITA_AUTOMATICA: ${RENTRI_COPIA_DIFFERITA_AUTOMATICA:-}
       RENTRI_AVVISI_EMAIL_ATTIVI: ${RENTRI_AVVISI_EMAIL_ATTIVI:-}
+      # Pagamenti Stripe: SPENTI finche' STRIPE_SECRET_KEY e' vuota. Prima di accenderli vedi
+      # docs/OPERATIONS_RUNBOOK.md, «Stripe: prima di accendere la fatturazione».
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_ID_PROFESSIONAL: ${STRIPE_PRICE_ID_PROFESSIONAL:-}
+      STRIPE_PRICE_ID_ENTERPRISE: ${STRIPE_PRICE_ID_ENTERPRISE:-}
       # Moduli commerciali chiusi nel backend: blocca | registra (solo avviso nel log).
       # Primo rilascio in produzione in `registra` (decisione del 09/11): si passa a `blocca`
       # cambiando questo default dopo la lettura dei log.

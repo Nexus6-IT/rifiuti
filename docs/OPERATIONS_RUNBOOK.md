@@ -37,6 +37,19 @@ pg_dump $DATABASE_URL > backup_$(date +%Y%m%d).sql
   la revoca delle sessioni non è riuscita. I suoi token sono comunque rifiutati. Ripetere la disabilitazione quando
   Redis è tornato: non ha altri effetti.
 
+### Stripe: prima di accendere la fatturazione
+
+Con `STRIPE_SECRET_KEY` vuota la fatturazione è spenta. Prima di valorizzarla:
+
+- **Tutte e quattro le variabili insieme.** Con la sola chiave il checkout può incassare, ma il webhook risponde 400 e il
+  piano non si attiva. Chiave, segreto del webhook e prezzi devono essere tutti di prova o tutti reali.
+- **Eventi in parallelo.** Un evento in elaborazione tiene una connessione al database mentre aspetta Stripe: di norma
+  meno di un secondo, fino a 30 se Stripe è lento. Il pool predefinito è `CPU × 2 + 1`, condiviso con tutto il backend:
+  tanti eventi insieme (rinnovi dello stesso giorno, rinvio in blocco dal pannello) possono rallentare le altre
+  richieste. Rinviare pochi eventi per volta; con molte aziende, prima, alzare `connection_limit` o elaborarli in coda.
+- **Una sola istanza del backend.** L'elenco degli eventi già elaborati è in memoria. Con più istanze il lock evita
+  scritture incrociate, ma lo stesso evento può essere elaborato due volte e azzerare i moduli personalizzati.
+
 ### Stripe: «Prezzo Stripe non configurato» (log e Bugsink)
 
 L'abbonamento usa un prezzo diverso da `STRIPE_PRICE_ID_PROFESSIONAL` e `STRIPE_PRICE_ID_ENTERPRISE`. Stato e scadenza
@@ -48,8 +61,7 @@ allinea. Non rinviare l'evento vecchio.
 
 **Se è sbagliata la variabile**:
 
-1. Correggerla nel file `.env` del server e controllare che `docker-compose.prod.yml` la passi al servizio `backend`
-   (oggi le variabili `STRIPE_*` non ci sono: la fatturazione in produzione è spenta).
+1. Correggerla nel file `.env` del server.
 2. Ricreare il backend con `up -d backend`: un semplice `restart` non rilegge il file.
 3. Solo dopo, dal pannello di Stripe, rinviare l'evento `customer.subscription.updated` (o
    `checkout.session.completed`) di quell'abbonamento. Il backend non usa i dati dell'evento: rilegge l'abbonamento da

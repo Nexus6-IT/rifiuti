@@ -392,11 +392,20 @@ describe('RLS: gruppi, cambio azienda e rotte pubbliche col ruolo applicativo (P
     })
 
     describe('webhook Stripe', () => {
-      const billing = () =>
+      // Lo stato si rilegge da Stripe, non dall'evento.
+      const billing = (status: string) =>
         new BillingService(
           app,
-          // Nessun altro abbonamento vivo: la cancellazione declassa l'azienda.
-          { abbonamentoVivo: () => Promise.resolve(null) } as never,
+          {
+            abbonamento: async (id: string) => ({
+              id,
+              status,
+              metadata: {},
+              items: { data: [{ price: { id: 'price_sconosciuto' } }] },
+            }),
+            // Nessun altro abbonamento vivo: la cancellazione declassa l'azienda.
+            abbonamentoVivo: () => Promise.resolve(null),
+          } as never,
           { get: () => undefined } as unknown as ConfigService,
           {} as never
         )
@@ -406,7 +415,7 @@ describe('RLS: gruppi, cambio azienda e rotte pubbliche col ruolo applicativo (P
         await owner.tenant.update({ where: { id: studio }, data: { stripeCustomerId: cliente() } })
       })
 
-      it('subscription.updated: findTenantByCustomerId senza contesto, poi l aggiornamento', async () => {
+      it('subscription.updated: azienda trovata dal cliente senza contesto, poi l aggiornamento', async () => {
         const evento = {
           id: `evt_${run}_1`,
           type: 'customer.subscription.updated',
@@ -421,7 +430,7 @@ describe('RLS: gruppi, cambio azienda e rotte pubbliche col ruolo applicativo (P
             },
           },
         }
-        await billing().processWebhookEvent(evento as never)
+        await billing('active').processWebhookEvent(evento as never)
         const t = await owner.tenant.findUnique({ where: { id: studio } })
         expect(t?.stripeSubscriptionId).toBe(`sub_${run}`)
         expect(t?.subscriptionStatus).toBe('ACTIVE')
@@ -433,7 +442,7 @@ describe('RLS: gruppi, cambio azienda e rotte pubbliche col ruolo applicativo (P
           type: 'customer.subscription.deleted',
           data: { object: { id: `sub_${run}`, customer: cliente(), metadata: {} } },
         }
-        await billing().processWebhookEvent(evento as never)
+        await billing('canceled').processWebhookEvent(evento as never)
         const t = await owner.tenant.findUnique({ where: { id: studio } })
         expect(t?.subscriptionStatus).toBe('EXPIRED')
         expect(t?.stripeSubscriptionId).toBeNull()
@@ -441,7 +450,7 @@ describe('RLS: gruppi, cambio azienda e rotte pubbliche col ruolo applicativo (P
 
       it('un cliente Stripe sconosciuto non tocca nessuna azienda', async () => {
         const prima = await owner.tenant.findUnique({ where: { id: estranea } })
-        await billing().processWebhookEvent({
+        await billing('canceled').processWebhookEvent({
           id: `evt_${run}_3`,
           type: 'customer.subscription.deleted',
           data: { object: { id: 'sub_x', customer: `cus_nessuno_${run}`, metadata: {} } },
