@@ -3,6 +3,10 @@ import { LIMITI_ZIP, leggiZip, type VoceZip } from './leggi-zip'
 
 const MB = 1024 * 1024
 
+// I casi al limite creano e leggono centinaia di voci, e JSZip cede il turno a ogni voce: con la
+// macchina carica superano i 30 s predefiniti. Qui si verifica l'esito, non la velocita'.
+jest.setTimeout(120_000)
+
 async function zip(voci: [string, string | Buffer][]): Promise<Buffer> {
   const archivio = new JSZip()
   // Con `..` nel nome JSZip scriverebbe anche le cartelle `../`, che in lettura coincidono fra
@@ -10,7 +14,12 @@ async function zip(voci: [string, string | Buffer][]): Promise<Buffer> {
   for (const [nome, contenuto] of voci) {
     archivio.file(nome, contenuto, { createFolders: !nome.includes('..') })
   }
-  return archivio.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+  // Livello minimo: conta che le voci siano compresse, non quanto. Il massimo costa secondi di CPU.
+  return archivio.generateAsync({
+    type: 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 1 },
+  })
 }
 
 async function ignorati(contenuto: Buffer): Promise<number> {
