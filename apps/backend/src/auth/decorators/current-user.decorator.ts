@@ -13,6 +13,8 @@ export interface CurrentUserPayload {
   tenantId: string
   role: string
   permissions: string[]
+  /** `iat` del token (secondi, con decimali): si confronta con l'epoca di sessione. */
+  emessoIl?: number
   /** Presente solo se la sessione e' un'impersonificazione (id del SUPER_ADMIN). */
   impersonatorId?: string
 }

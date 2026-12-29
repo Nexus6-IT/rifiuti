@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Req, UseGuards } from '@nestjs/common'
+import { Controller, Get, Post, Body, Req, UnauthorizedException, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { IsUUID } from 'class-validator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
@@ -60,6 +60,13 @@ export class MembershipController {
   @Post('switch-tenant')
   async switchTenant(@CurrentUser() user: CurrentUserPayload, @Body() dto: SwitchTenantDto) {
     const tokens = await this.membership.switchTenant(user, dto.tenantId)
+    // Sessione unica: un accesso arrivato durante lo switch ha gia' alzato l'epoca. Senza questo controllo la
+    // revoca qui sotto toglierebbe il refresh token della sessione NUOVA, e i token appena emessi (piu'
+    // recenti dell'epoca) terrebbero in vita quella vecchia.
+    const epoca = await this.redis.leggiEpocaSessione(user.id)
+    if (epoca !== null && user.emessoIl !== undefined && user.emessoIl < epoca) {
+      throw new UnauthorizedException("Sessione superata da un accesso piu' recente")
+    }
     // Impersonificazione: nessun refresh token, e quelli dell'utente vero non si toccano.
     if (!tokens.refreshToken) return tokens
     // Il refresh token dello switch porta l'azienda scelta e va registrato come quello del

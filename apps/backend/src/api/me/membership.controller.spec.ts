@@ -74,4 +74,29 @@ describe('MembershipController.switchTenant', () => {
     expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
     expect(redis.storeRefreshToken).not.toHaveBeenCalled()
   })
+
+  it('un accesso piu recente durante lo switch: 401, la sessione nuova non si tocca', async () => {
+    const tokens = { accessToken: 'a', refreshToken: 'r', expiresIn: 900, tenantId: 't' }
+    const membership = { switchTenant: jest.fn().mockResolvedValue(tokens) }
+    const redis = {
+      storeRefreshToken: jest.fn(),
+      revokeAllRefreshTokens: jest.fn(),
+      leggiEpocaSessione: jest.fn().mockResolvedValue(1000.5),
+    }
+    const controller = new MembershipController(membership as any, redis as any)
+
+    await expect(
+      controller.switchTenant({ ...utente, emessoIl: 1000.4 }, { tenantId: 't' })
+    ).rejects.toMatchObject({ status: 401 })
+    expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
+    expect(redis.storeRefreshToken).not.toHaveBeenCalled()
+    // L'epoca si legge DOPO l'emissione: un accesso ancora successivo supera i token appena nati.
+    expect(membership.switchTenant.mock.invocationCallOrder[0]).toBeLessThan(
+      redis.leggiEpocaSessione.mock.invocationCallOrder[0]
+    )
+
+    await expect(
+      controller.switchTenant({ ...utente, emessoIl: 1000.5 }, { tenantId: 't' })
+    ).resolves.toEqual(tokens)
+  })
 })

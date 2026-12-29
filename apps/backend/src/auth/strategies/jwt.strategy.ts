@@ -27,6 +27,8 @@ export interface CurrentUserPayload {
    * valore). Cambia a ogni emissione del token di accesso, refresh compreso.
    */
   sessionId?: string
+  /** `iat` del token (secondi, con decimali): si confronta con l'epoca di sessione. */
+  emessoIl?: number
   /** Presente solo se la sessione e' un'impersonificazione (id del SUPER_ADMIN). */
   impersonatorId?: string
 }
@@ -148,6 +150,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       role,
       permissions,
       impersonatorId: payload.impersonatorId,
+      emessoIl: payload.iat,
       sessionId: createHash('sha256')
         .update(`${payload.sub}:${payload.iat ?? ''}`)
         .digest('hex')
