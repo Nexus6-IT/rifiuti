@@ -79,7 +79,27 @@ describe('AuthService', () => {
       expect(localStorage.getItem('accessToken')).toBe('at-123')
       expect(localStorage.getItem('refreshToken')).toBe('rt-123')
       expect(service.isAuthenticated()).toBe(true)
-      expect(service.currentUser()).toEqual(mockUser)
+      // Il ruolo di casa non basta a mostrare le azioni: si aspetta quello nell'azienda attiva.
+      expect(service.currentUser()).toEqual({ ...mockUser, role: undefined })
+      expect(service.ruoloDiCasa()).toBe('ADMIN')
+    })
+  })
+
+  describe('ruolo nell azienda attiva', () => {
+    const azienda = (ruolo: string) => ({ id: 'c', ragioneSociale: 'C', partitaIva: '1', ruolo })
+
+    it('un altro utente sullo stesso browser non eredita il ruolo del precedente', () => {
+      const service = makeService()
+      service.completeSpidLogin('a', 'r').subscribe()
+      httpMock.expectOne(`${api}/auth/profile`).flush(mockUser)
+      service.caricaRuolo().subscribe()
+      httpMock.expectOne(`${api}/me/company`).flush(azienda('ADMIN'))
+      expect(service.currentUser()?.role).toBe('ADMIN')
+
+      service.clearSession()
+      service.completeSpidLogin('b', 'r').subscribe()
+      httpMock.expectOne(`${api}/auth/profile`).flush({ ...mockUser, id: 'user-2' })
+      expect(service.currentUser()?.role).toBeUndefined()
     })
   })
 
@@ -291,7 +311,7 @@ describe('AuthService', () => {
 
       const req = httpMock.expectOne(`${api}/auth/profile`)
       req.flush(mockUser)
-      expect(service.currentUser()).toEqual(mockUser)
+      expect(service.currentUser()?.firstName).toBe('Admin')
     })
 
     it('su errore 5xx transitorio NON cancella la sessione (token preservati)', () => {
@@ -323,7 +343,7 @@ describe('AuthService', () => {
 
       httpMock.expectOne(`${api}/auth/profile`).flush(mockUser)
 
-      expect(service.currentUser()).toEqual(mockUser)
+      expect(service.currentUser()?.firstName).toBe('Admin')
       expect(service.isAuthenticated()).toBe(true)
     })
   })

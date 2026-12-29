@@ -1,4 +1,4 @@
-import { Injectable, Injector, inject, signal } from '@angular/core'
+import { Injectable, Injector, computed, inject, signal } from '@angular/core'
 import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { Router } from '@angular/router'
 import {
@@ -14,6 +14,7 @@ import {
   timeout,
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
+import { CompanyService } from './company.service'
 import { PushUfficioService } from './push-ufficio.service'
 import { urlAvvioLoginConNonce } from '../nonce-login'
 
@@ -48,7 +49,24 @@ export class AuthService {
   private readonly injector = inject(Injector)
   private readonly router = inject(Router)
   private readonly apiUrl = environment.apiUrl
-  readonly currentUser = signal<User | null>(null)
+  private readonly azienda = inject(CompanyService)
+  /** Utente come lo conosce il suo account: `role` e' il ruolo di casa. */
+  private readonly utente = signal<User | null>(null)
+
+  /**
+   * Utente corrente, con `role` = ruolo nell'AZIENDA ATTIVA: e' l'unico punto che lo decide e tutti i
+   * filtri delle azioni leggono da qui. Il server giudica con lo stesso ruolo (RolesGuard). Finche'
+   * `/me/company` non ha risposto `role` manca, quindi nessuna azione riservata. Il SUPER_ADMIN lo e'
+   * in ogni azienda.
+   */
+  readonly currentUser = computed<User | null>(() => {
+    const utente = this.utente()
+    if (!utente || utente.role === 'SUPER_ADMIN') return utente
+    return { ...utente, role: this.azienda.ruolo() ?? undefined }
+  })
+
+  /** Ruolo di casa: solo per le pagine sul proprio account (rotte `@RuoloDelToken` del backend). */
+  readonly ruoloDiCasa = computed(() => this.utente()?.role)
   readonly isAuthenticated = signal<boolean>(false)
 
   /** Rinnovo in corso: condiviso tra richieste concorrenti per evitare N refresh paralleli. */
@@ -85,13 +103,13 @@ export class AuthService {
       this.isAuthenticated.set(true)
       const userFromToken = this.decodeUserFromToken()
       if (userFromToken) {
-        this.currentUser.set(userFromToken)
+        this.utente.set(userFromToken)
       }
     }
 
     this.getSession().subscribe({
       next: session => {
-        this.currentUser.set(session.user)
+        this.utente.set(session.user)
         this.isAuthenticated.set(true)
       },
       error: (error: HttpErrorResponse) => {
@@ -104,7 +122,7 @@ export class AuthService {
           .pipe(switchMap(() => this.getSession()))
           .subscribe({
             next: session => {
-              this.currentUser.set(session.user)
+              this.utente.set(session.user)
               this.isAuthenticated.set(true)
             },
             error: (errRefresh: HttpErrorResponse) => {
@@ -146,9 +164,10 @@ export class AuthService {
   login(email: string): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.apiUrl}/auth/dev/login`, { email }).pipe(
       tap(response => {
+        this.azienda.azzera()
         localStorage.setItem('accessToken', response.accessToken)
         localStorage.setItem('refreshToken', response.refreshToken)
-        this.currentUser.set(response.user)
+        this.utente.set(response.user)
         this.isAuthenticated.set(true)
       })
     )
@@ -159,11 +178,12 @@ export class AuthService {
    * (via fragment) e carica la sessione utente.
    */
   completeSpidLogin(accessToken: string, refreshToken: string): Observable<{ user: User }> {
+    this.azienda.azzera()
     localStorage.setItem('accessToken', accessToken)
     localStorage.setItem('refreshToken', refreshToken)
     return this.getSession().pipe(
       tap(session => {
-        this.currentUser.set(session.user)
+        this.utente.set(session.user)
         this.isAuthenticated.set(true)
       })
     )
@@ -265,6 +285,11 @@ export class AuthService {
     )
   }
 
+  /** Chiede il ruolo nell'azienda attiva (una sola richiesta per azienda). Non fallisce mai. */
+  caricaRuolo(): Observable<unknown> {
+    return this.azienda.loadActiveCompany()
+  }
+
   getSession(): Observable<{ user: User }> {
     // Il backend espone /auth/profile (ritorna l'utente "grezzo"); lo avvolgo in { user }.
     return this.http.get<User>(`${this.apiUrl}/auth/profile`).pipe(map(u => ({ user: u })))
@@ -291,7 +316,8 @@ export class AuthService {
       'wf_impersonating_name',
       'wf_admin_tenant',
     ].forEach(k => localStorage.removeItem(k))
-    this.currentUser.set(null)
+    this.azienda.azzera()
+    this.utente.set(null)
     this.isAuthenticated.set(false)
   }
 

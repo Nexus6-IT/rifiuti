@@ -307,7 +307,7 @@ export function ordinaAziendePerGruppo(
         @for (item of navMain; track item.route) {
           <!-- La Dashboard è sempre visibile; le altre voci dipendono dalla feature. -->
           @if (
-            (!item.feature || ff.has(item.feature)) && (!item.adminOnly || canSeeAdminSection())
+            (!item.feature || ff.has(item.feature)) && (!item.adminOnly || amministraAzienda())
           ) {
             <li>
               <a
@@ -1259,9 +1259,18 @@ export class LayoutComponent implements OnInit {
     return !!role && role !== 'AUTISTA' && this.ff.has('rentri')
   })
 
-  /** La sezione Amministrazione è visibile a SUPER_ADMIN e ADMIN (voce Utenti). */
-  readonly canSeeAdminSection = computed(() => {
+  /** Amministratore dell'azienda ATTIVA: voci `adminOnly` del menu e delle impostazioni. */
+  readonly amministraAzienda = computed(() => {
     const role = this.authService.currentUser()?.role
+    return role === 'SUPER_ADMIN' || role === 'ADMIN'
+  })
+
+  /**
+   * La sezione Amministrazione (Utenti, Le mie aziende) è visibile a SUPER_ADMIN e ADMIN di CASA: opera
+   * sul proprio account, e il backend la giudica col ruolo di casa (`@RuoloDelToken`).
+   */
+  readonly canSeeAdminSection = computed(() => {
+    const role = this.authService.ruoloDiCasa()
     return role === 'SUPER_ADMIN' || role === 'ADMIN'
   })
 
@@ -1271,7 +1280,7 @@ export class LayoutComponent implements OnInit {
    * aziende entro la quota assegnata).
    */
   readonly canSeeTenants = computed(() => {
-    const role = this.authService.currentUser()?.role
+    const role = this.authService.ruoloDiCasa()
     return role === 'SUPER_ADMIN' || role === 'ADMIN'
   })
 
@@ -1516,7 +1525,7 @@ export class LayoutComponent implements OnInit {
     this.navImpostazioni.filter(
       item =>
         [item.feature].flat().some(f => this.ff.has(f)) &&
-        (!item.adminOnly || this.canSeeAdminSection()) &&
+        (!item.adminOnly || this.amministraAzienda()) &&
         (!item.superAdminOnly || this.isSuperAdmin())
     )
   )

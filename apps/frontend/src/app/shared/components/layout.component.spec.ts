@@ -12,6 +12,15 @@ import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { LegamiService } from '../../features/legami/legami.service'
 import { LayoutComponent, ordinaAziendePerGruppo } from './layout.component'
 
+/** Utente con `ruolo` nell'azienda attiva e `diCasa` nel proprio account (di norma lo stesso). */
+function impostaRuolo(ruolo: string, diCasa = ruolo): void {
+  const utente = { id: 'u1', email: 'a@test.invalid', role: ruolo } as User
+  Object.assign(TestBed.inject(AuthService), {
+    currentUser: signal(utente),
+    ruoloDiCasa: signal(diCasa),
+  })
+}
+
 describe('ordinaAziendePerGruppo', () => {
   it('mette ogni figlia sotto la propria madre e la marca come annidata', () => {
     const risultato = ordinaAziendePerGruppo([
@@ -234,11 +243,7 @@ describe('LayoutComponent: shell Libro mastro', () => {
     )
     spyOn(ff, 'has').and.returnValue(true)
     if (ruolo) {
-      TestBed.inject(AuthService).currentUser.set({
-        id: 'u1',
-        email: 'a@test.invalid',
-        role: ruolo,
-      } as unknown as User)
+      impostaRuolo(ruolo)
     }
     await TestBed.inject(Router).navigateByUrl(url)
     fixture = TestBed.createComponent(LayoutComponent)
@@ -485,6 +490,32 @@ describe('Token: bottoni pieni', () => {
   })
 })
 
+describe('LayoutComponent: voci riservate con ruoli diversi a casa e dal cliente', () => {
+  function crea(ruolo: string, diCasa: string): LayoutComponent {
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    spyOn(TestBed.inject(FeatureFlagsService), 'has').and.returnValue(true)
+    impostaRuolo(ruolo, diCasa)
+    return TestBed.createComponent(LayoutComponent).componentInstance
+  }
+  const haCertificato = (c: LayoutComponent): boolean =>
+    c.visibleImpostazioni().some(v => v.route === '/rentri/certificato')
+
+  it('ADMIN di casa, VIEWER dal cliente: resta il proprio account, non le impostazioni del cliente', () => {
+    const c = crea('VIEWER', 'ADMIN')
+    expect(c.canSeeAdminSection()).toBeTrue()
+    expect(haCertificato(c)).toBeFalse()
+  })
+
+  it('VIEWER di casa, ADMIN dal cliente: il contrario', () => {
+    const c = crea('ADMIN', 'VIEWER')
+    expect(c.canSeeAdminSection()).toBeFalse()
+    expect(haCertificato(c)).toBeTrue()
+  })
+})
+
 describe('LayoutComponent: azienda del token non piu accessibile', () => {
   function carica(risposta: object): jasmine.Spy {
     TestBed.configureTestingModule({
@@ -522,11 +553,7 @@ describe('LayoutComponent: banner dello stato dell’ente RENTRI e voce di menu'
     const ff = TestBed.inject(FeatureFlagsService)
     spyOn(ff, 'has').and.callFake(chiave => (chiave === 'rentri' ? haRentri : false))
     if (ruolo) {
-      TestBed.inject(AuthService).currentUser.set({
-        id: 'u1',
-        email: 'a@test.invalid',
-        role: ruolo,
-      } as unknown as User)
+      impostaRuolo(ruolo)
     }
     return TestBed.createComponent(LayoutComponent).componentInstance
   }
