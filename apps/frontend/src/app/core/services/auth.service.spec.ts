@@ -1,5 +1,9 @@
-import { TestBed } from '@angular/core/testing'
-import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
+import { fakeAsync, TestBed, tick } from '@angular/core/testing'
+import {
+  HttpClientTestingModule,
+  HttpTestingController,
+  TestRequest,
+} from '@angular/common/http/testing'
 import { Router } from '@angular/router'
 import { AuthService, User, AuthResponse } from './auth.service'
 import { environment } from '../../../environments/environment'
@@ -123,6 +127,8 @@ describe('AuthService', () => {
 
       const req = httpMock.expectOne(`${api}/auth/logout`)
       expect(req.request.method).toBe('POST')
+      // Senza il refresh token il backend risponde 400 e la sessione sul server resta valida.
+      expect(req.request.body).toEqual({ refreshToken: 'rt' })
       req.flush(null)
 
       expect(localStorage.getItem('accessToken')).toBeNull()
@@ -130,6 +136,37 @@ describe('AuthService', () => {
       expect(service.isAuthenticated()).toBe(false)
       expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
     })
+
+    it('server irraggiungibile o in errore: il logout locale riesce comunque', () => {
+      for (const rispondi of [
+        (r: TestRequest) => r.error(new ProgressEvent('error')),
+        (r: TestRequest) => r.flush('x', { status: 500, statusText: 'Errore' }),
+      ]) {
+        const service = makeService()
+        localStorage.setItem('accessToken', 'at')
+        localStorage.setItem('refreshToken', 'rt')
+
+        service.logout().subscribe()
+        rispondi(httpMock.expectOne(`${api}/auth/logout`))
+
+        expect(localStorage.getItem('refreshToken')).toBeNull()
+        expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
+      }
+    })
+
+    it('server che non risponde mai: dopo 5 secondi il logout locale riesce comunque', fakeAsync(() => {
+      const service = makeService()
+      localStorage.setItem('accessToken', 'at')
+      localStorage.setItem('refreshToken', 'rt')
+
+      service.logout().subscribe()
+      const req = httpMock.expectOne(`${api}/auth/logout`)
+      tick(5000)
+
+      expect(req.cancelled).toBe(true)
+      expect(localStorage.getItem('accessToken')).toBeNull()
+      expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
+    }))
   })
 
   describe('logout con il telefono sottoscritto agli avvisi (P8)', () => {

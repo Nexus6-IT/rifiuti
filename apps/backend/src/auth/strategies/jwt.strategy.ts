@@ -96,6 +96,18 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Utente disabilitato')
     }
 
+    // 1ter. Impersonificazione: vale finche' chi l'ha avviata e' ancora un SUPER_ADMIN attivo. I controlli
+    // sopra guardano l'utente impersonato, e la revoca dell'impersonatore non tocca questo token.
+    if (payload.impersonatorId) {
+      const impersonatore = await this.sistema.user.findUnique({
+        where: { id: payload.impersonatorId },
+        select: { role: true, disabilitatoIl: true },
+      })
+      if (impersonatore?.role !== 'SUPER_ADMIN' || impersonatore.disabilitatoIl) {
+        throw new UnauthorizedException('Impersonificazione non piu valida')
+      }
+    }
+
     // 2. Get tenant and role (User has direct tenantId and role)
     // Un SUPER_ADMIN (amministratore di piattaforma) può non avere un tenant
     // proprio: in tal caso `tenantId` resta vuoto e il TenantContextMiddleware
@@ -103,6 +115,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // header `X-Tenant-ID`).
     const tenantId = user.tenantId || ''
     const role = user.role || 'VIEWER'
+
+    // 2bis. Ruolo cambiato dopo l'emissione: il TenantContextMiddleware si fida del ruolo del token (un ex
+    // SUPER_ADMIN aprirebbe ogni azienda con X-Tenant-ID). Vale anche se Redis non ha registrato la revoca.
+    // Di norma il client rinnova il token, che riparte dal ruolo del DB. Deve invece rifare l'accesso chi ha il
+    // refresh token revocato: con la revoca di updateRole riuscita, sul canale campo chi non e' piu' AUTISTA,
+    // e in impersonificazione (refresh token mai registrato in Redis).
+    if (payload.role !== undefined && payload.role !== role) {
+      throw new UnauthorizedException('Ruolo cambiato: rinnovare la sessione')
+    }
 
     // 3. Resolve the effective RBAC permissions from the user's active role
     // assignments. The PermissionGuard remains the authoritative enforcement
