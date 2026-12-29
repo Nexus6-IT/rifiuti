@@ -364,6 +364,18 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
       }
     )
 
+    it('senza trasportatore principale e senza mezzi né autisti: avviso generale', async () => {
+      const a = await azienda()
+      const conPrincipale = await servizio.proponi(a.t, { data: DATA_GIRO })
+      expect(conPrincipale.avvisiGenerali).toEqual([])
+      await owner.ditta.update({
+        where: { id: a.principale.dittaId },
+        data: { partitaIva: partitaIvaUnica() },
+      })
+      const p = await servizio.proponi(a.t, { data: DATA_GIRO })
+      expect(p.avvisiGenerali).toEqual(['TRASPORTATORE_PRINCIPALE_ASSENTE'])
+    })
+
     it('senza coordinate: fra i non assegnati, con trasportatore e punto nullo', async () => {
       const a = await azienda()
       const senza = await creaDittaConRuolo(owner, a.t, 'PRODUTTORE')

@@ -33,6 +33,7 @@ import {
   type DatiDittaDiTest,
 } from '../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
+import type { ReferenceDataSeederService } from '../../reference-data/reference-data-seeder.service'
 import { DitteService } from '../../registry/ditte/ditte.service'
 import { CalcoloCoordinateService } from './calcolo-coordinate.service'
 import { CoordinateSediRepository } from './coordinate-sedi.repository'
@@ -75,6 +76,7 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
   let app: PrismaService
   let porta: PortaFinta
   let job: CalcoloCoordinateService
+  let seed: { inCorso: boolean }
   let coordinate: CoordinateSediService
   let ditte: DitteService
   const tenantCreati: string[] = []
@@ -107,7 +109,14 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
     delete process.env.GEOCODIFICA_ESTERNA_ATTIVA
     porta = new PortaFinta()
     const repo = new CoordinateSediRepository()
-    job = new CalcoloCoordinateService(sistema as unknown as PrismaSistemaService, app, repo, porta)
+    seed = { inCorso: false }
+    job = new CalcoloCoordinateService(
+      sistema as unknown as PrismaSistemaService,
+      app,
+      repo,
+      porta,
+      seed as ReferenceDataSeederService
+    )
     coordinate = new CoordinateSediService(app, repo)
     ditte = new DitteService(app, new DittaPrismaRepository())
   })
@@ -785,6 +794,55 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
       personaFisica: true,
     })
     expect((await coordinate.elenca(t, 'da-sistemare')).map(x => x.sedeId)).toEqual([p.sedeId])
+  })
+
+  it('elenco: anche i depositi dei trasportatori dell’azienda che non sono produttori', async () => {
+    const t = await azienda()
+    const { partitaIva } = await owner.tenant.findUniqueOrThrow({ where: { id: t } })
+    const principale = await creaDittaConRuolo(owner, t, 'TRASPORTATORE', {
+      ragioneSociale: 'Alfa',
+      partitaIva,
+    })
+    const conMezzo = await creaDittaConRuolo(owner, t, 'TRASPORTATORE', { ragioneSociale: 'Beta' })
+    await owner.automezzo.create({
+      data: {
+        tenantId: t,
+        targa: 'DE001PO',
+        trasportatoreId: conMezzo.ruoloId,
+        creatoDa: randomUUID(),
+      },
+    })
+    const { id: _id, ...sedeBeta } = await sede(conMezzo.sedeId)
+    const deposito = await owner.sedeDitta.create({
+      data: { ...sedeBeta, denominazione: 'Deposito', principale: false },
+    })
+    await owner.trasportatore.update({
+      where: { id: conMezzo.ruoloId },
+      data: { depositoSedeId: deposito.id },
+    })
+    await creaDittaConRuolo(owner, t, 'TRASPORTATORE', { ragioneSociale: 'Terzi' })
+
+    const ids = async (filtro: 'tutte' | 'da-sistemare') =>
+      (await coordinate.elenca(t, filtro)).map(s => s.sedeId)
+    expect(await ids('tutte')).toEqual([principale.sedeId, deposito.id])
+    await coordinate.impostaManuale(t, principale.sedeId, { lat: 1, lon: 2 })
+    expect(await ids('da-sistemare')).toEqual([deposito.id])
+  })
+
+  it('il giro programmato aspetta la fine del seed dei comuni', async () => {
+    const giro = jest.spyOn(job, 'calcolaPendenti').mockResolvedValue({
+      elaborate: 0,
+      geocodificate: 0,
+      centroComune: 0,
+      mancanti: 0,
+      daConfermare: 0,
+    })
+    seed.inCorso = true
+    await job.giroProgrammato()
+    expect(giro).not.toHaveBeenCalled()
+    seed.inCorso = false
+    await job.giroProgrammato()
+    expect(giro).toHaveBeenCalledTimes(1)
   })
 
   it('sede di un’altra azienda: SedeNonTrovataError e nessuna scrittura', async () => {

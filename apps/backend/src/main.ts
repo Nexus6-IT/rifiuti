@@ -8,6 +8,7 @@ import { NestFactory } from '@nestjs/core'
 import { ValidationPipe } from '@nestjs/common'
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger'
 import helmet from 'helmet'
+import { limitaCorpoGiri } from './api/giri/limite-corpo-giri'
 import { AppModule } from './app.module'
 import { jsonConLimite } from './core/http/json-con-limite'
 import { valoreTrustProxy } from './core/http/trust-proxy'
@@ -40,6 +41,8 @@ async function bootstrap() {
 
   // Ricevuta di ritiro (app campo, P6): la firma PNG arriva in base64 (<= 128 KiB, ~175 KB).
   app.use(`/${process.env.API_PREFIX || 'api/v1'}/campo/ricevute`, jsonConLimite('250kb'))
+
+  limitaCorpoGiri(app, `/${process.env.API_PREFIX || 'api/v1'}`)
 
   // Security: Helmet.js - Set various HTTP headers for security (T256)
   app.use(

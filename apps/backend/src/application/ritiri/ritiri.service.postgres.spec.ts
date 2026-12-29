@@ -482,6 +482,26 @@ describe('Servizio ritiri — Postgres reale, ruolo wasteflow_app', () => {
       }
     )
 
+    it('svuotare mezzo, autista e ordine toglie l’origine', async () => {
+      const a = await azienda()
+      const v = await crea(a, { automezzoId: a.automezzo, ordineGiro: 3 })
+      const dopo = await nelTenant(a.t, () =>
+        servizio.modifica(a.t, v.id, { ...nuovo(a), versione: v.versione })
+      )
+      expect(dopo.pianificazioneOrigine).toBeNull()
+      expect(await inDb(v.id)).toBeNull()
+    })
+
+    it('assegnato con origine vuota (prima della pianificazione): la vista lo dà MANUALE', async () => {
+      const a = await azienda()
+      const v = await crea(a, { automezzoId: a.automezzo })
+      await owner.ritiro.update({ where: { id: v.id }, data: { pianificazioneOrigine: null } })
+      const d = await nelTenant(a.t, () => servizio.dettaglio(a.t, v.id))
+      expect(d.pianificazioneOrigine).toBe('MANUALE')
+      const { righe } = await nelTenant(a.t, () => servizio.elenca(a.t))
+      expect(righe.map(r => r.pianificazioneOrigine)).toEqual(['MANUALE'])
+    })
+
     it('riprogramma di un non eseguito con mezzo: MANUALE', async () => {
       const a = await azienda()
       const v = await crea(a, { automezzoId: a.automezzo })

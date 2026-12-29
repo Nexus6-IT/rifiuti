@@ -44,6 +44,7 @@ const eGradoValido = (testo: string | undefined, massimo: number) =>
 @Injectable()
 export class ReferenceDataSeederService implements OnModuleInit {
   private readonly CHUNK = 500
+  private seedAvvioInCorso = false
 
   constructor(
     private readonly http: HttpService,
@@ -57,10 +58,19 @@ export class ReferenceDataSeederService implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     if (this.config.seedOnBootIfEmpty) {
       // Best-effort: non bloccare l'avvio dell'app.
+      this.seedAvvioInCorso = true
       this.seedIfEmpty()
+        .finally(() => {
+          this.seedAvvioInCorso = false
+        })
         .then(() => this.ensureCerComplete())
         .catch(e => this.logger.warn(`Seed reference data al boot fallito: ${e.message}`))
     }
+  }
+
+  /** Vero dall'avvio finché il seed delle tabelle vuote non finisce, bene o male. */
+  get inCorso(): boolean {
+    return this.seedAvvioInCorso
   }
 
   /**

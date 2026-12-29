@@ -13,6 +13,7 @@ import type {
   WasteOperationType,
 } from '@prisma/client'
 import {
+  origineEffettiva,
   statoVisibile,
   type FasciaRitiro,
   type StatoFirDb,
@@ -151,7 +152,12 @@ function comeVista(r: RigaRitiro, dettaglio: boolean): RitiroVista {
     dataPrevista: r.data_prevista,
     fascia: r.fascia,
     ordineGiro: r.ordine_giro,
-    pianificazioneOrigine: r.pianificazione_origine,
+    pianificazioneOrigine: origineEffettiva({
+      pianificazioneOrigine: r.pianificazione_origine,
+      automezzoId: r.automezzo_id,
+      autistaId: r.autista_id,
+      ordineGiro: r.ordine_giro,
+    }),
     produttore: {
       id: r.produttore_id,
       nome: r.produttore_nome,
@@ -269,7 +275,7 @@ export class RitiriRepository {
     tenantId: string,
     id: string,
     v: ValoriRitiro,
-    pianificazioneOrigine?: OriginePianificazione
+    pianificazioneOrigine?: OriginePianificazione | null
   ): Promise<void> {
     await tx.ritiro.update({
       where: { id_tenantId: { id, tenantId } },
