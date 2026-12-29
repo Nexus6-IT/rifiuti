@@ -5,7 +5,7 @@ import {
   TestRequest,
   provideHttpClientTesting,
 } from '@angular/common/http/testing'
-import { provideHttpClient, withInterceptors } from '@angular/common/http'
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http'
 import { Component, EnvironmentProviders, Provider } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { Location } from '@angular/common'
@@ -16,6 +16,7 @@ import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { authInterceptor } from '../../core/interceptors/auth.interceptor'
 import { scritturaBloccataInterceptor } from '../../core/interceptors/scrittura-bloccata.interceptor'
+import { of, throwError } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { ScritturaBloccataService } from '../../core/services/scrittura-bloccata.service'
@@ -467,6 +468,59 @@ describe('PianificazioneGiriComponent', () => {
     http.expectOne(`${base}/conferma`).flush({ aggiornati: 3 })
     await ridisegna()
     expect(fixture.componentInstance.errore()).toBeNull()
+    expect(testo('pg-messaggio')).toContain('Giri confermati')
+  })
+
+  it('token scaduto alla conferma: se il rinnovo non riesce le correzioni restano, poi si conferma', async () => {
+    const refreshAccessToken = jasmine.createSpy('refreshAccessToken').and.returnValues(
+      // Un 409 del rinnovo non e' «ritiri cambiati»: non deve partire una nuova proposta.
+      throwError(() => new HttpErrorResponse({ status: 409 })),
+      of('token-nuovo')
+    )
+    const clearSession = jasmine.createSpy('clearSession')
+    await monta('OPERATOR', {}, [
+      provideHttpClient(withInterceptors([scritturaBloccataInterceptor, authInterceptor])),
+      provideHttpClientTesting(),
+      {
+        provide: AuthService,
+        useValue: {
+          currentUser: () => ({ role: 'OPERATOR' }),
+          isAuthenticated: () => true,
+          getAccessToken: () => 'token',
+          getRefreshToken: () => 'refresh',
+          eDellaScheda: () => true,
+          refreshAccessToken,
+          clearSession,
+        },
+      },
+    ])
+    await proponi()
+    await sposta('r1', 'm2', 1)
+    await rispondi(
+      valuta(),
+      proposta({
+        giri: [
+          giro(1, [tappa('r2', 1, { versione: 4 })]),
+          giro(2, [tappa('r3', 1, { versione: 7 }), tappa('r1', 2)]),
+        ],
+      })
+    )
+    const scaduto = { status: 401, statusText: 'Unauthorized' }
+
+    await clic('pg-conferma')
+    http.expectOne(`${base}/conferma`).flush(null, scaduto)
+    await ridisegna()
+    http.expectNone(`${base}/proposta`)
+    expect(clearSession).not.toHaveBeenCalled()
+    expect(fixture.componentInstance.errore()).toBe('Impossibile confermare i giri.')
+    expect(tappeDi('pg-giro-m2')).toEqual(['r3', 'r1'])
+
+    await clic('pg-conferma')
+    http.expectOne(`${base}/conferma`).flush(null, scaduto)
+    const ritento = http.expectOne(`${base}/conferma`)
+    expect(ritento.request.headers.get('Authorization')).toBe('Bearer token-nuovo')
+    ritento.flush({ aggiornati: 3 })
+    await ridisegna()
     expect(testo('pg-messaggio')).toContain('Giri confermati')
   })
 
