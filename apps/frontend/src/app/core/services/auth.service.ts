@@ -85,6 +85,7 @@ export class AuthService {
   /** Come `ruoloIgnoto`, ma dopo una lettura fallita: da dire all'utente. */
   readonly ruoloNonLetto = computed(() => this.ruoloIgnoto() && this.azienda.nonLetta())
   readonly letturaRuoloInCorso = this.azienda.inLettura.asReadonly()
+  readonly prossimaLetturaRuolo = this.azienda.prossimoTentativo.asReadonly()
 
   readonly isAuthenticated = signal<boolean>(false)
 

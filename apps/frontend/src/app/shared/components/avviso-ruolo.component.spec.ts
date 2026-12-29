@@ -11,6 +11,7 @@ import { environment } from '../../../environments/environment'
 import { authGuard } from '../../core/guards/auth.guard'
 import { AdminTenantContextService } from '../../core/services/admin-tenant-context.service'
 import { AuthService } from '../../core/services/auth.service'
+import { oraLocale } from '../../features/rentri/continuita/continuita.service'
 import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 
 @Component({
@@ -144,6 +145,28 @@ describe('AvvisoRuoloComponent', () => {
     http.expectOne(url).flush(azienda('ADMIN'))
     aggiorna()
     expect(ruolo()).toBe('ADMIN')
+    expect(avviso()).toBeNull()
+  }))
+
+  it('429 lungo: dice a che ora si riprova, e «in corso» solo durante il tentativo', fakeAsync(() => {
+    apriSenzaRuolo()
+    vai('/due')
+    http
+      .expectOne(url)
+      .flush('x', { status: 429, statusText: 'x', headers: { 'Retry-After-long': '600' } })
+    aggiorna()
+    const ora = oraLocale(
+      new Date(Math.ceil((Date.now() + 600_000) / 60_000) * 60_000).toISOString()
+    )
+    expect(avviso()?.textContent).toContain(`Troppe richieste: nuovo tentativo alle ${ora}`)
+    expect(avviso()?.textContent).not.toContain('in corso')
+
+    tick(600_000)
+    aggiorna()
+    expect(avviso()?.textContent).toContain('Nuovo tentativo in corso')
+    expect(avviso()?.textContent).not.toContain('Troppe richieste')
+    http.expectOne(url).flush(azienda('OPERATOR'))
+    aggiorna()
     expect(avviso()).toBeNull()
   }))
 

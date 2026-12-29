@@ -20,7 +20,9 @@ import { AuthService } from '../../core/services/auth.service'
         <div class="avviso" data-testid="avviso-ruolo">
           <span>
             Non è stato possibile leggere il tuo ruolo.
-            @if (auth.letturaRuoloInCorso()) {
+            @if (oraProssimoTentativo(); as ora) {
+              Troppe richieste: nuovo tentativo alle {{ ora }}.
+            } @else if (auth.letturaRuoloInCorso()) {
               Nuovo tentativo in corso…
             } @else {
               Alcune azioni non sono disponibili.
@@ -90,6 +92,16 @@ export class AvvisoRuoloComponent {
   private readonly identitaPagina = this.auth.identitaDelToken()
   private readonly identita = signal(this.identitaPagina)
   protected readonly paginaDiPrima = computed(() => this.identita() !== this.identitaPagina)
+
+  /** Ora del prossimo tentativo (HH:mm), al minuto superiore: non promette prima del dovuto. */
+  protected readonly oraProssimoTentativo = computed(() => {
+    const quando = this.auth.prossimaLetturaRuolo()
+    if (!quando) return null
+    return new Date(Math.ceil(quando.getTime() / 60_000) * 60_000).toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  })
 
   constructor() {
     inject(Router)

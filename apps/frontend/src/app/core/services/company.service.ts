@@ -30,6 +30,9 @@ export interface ActiveCompany {
 /** Attesa massima di una risposta: oltre vale come un guasto, altrimenti nessuno riproverebbe. */
 const ATTESA_RISPOSTA_MS = 15_000
 
+/** Da qui in su si dice all'utente a che ora si riprova: sotto, l'ora non aggiunge nulla. */
+const ATTESA_LUNGA_MS = 10_000
+
 /**
  * Attesa chiesta dal server con `Retry-After` (secondi o data), `null` se manca. I limiti di frequenza
  * del backend hanno un nome e lo aggiungono all'intestazione (`Retry-After-short`): vale la piu' lunga.
@@ -79,6 +82,8 @@ export class CompanyService {
 
   /** Una richiesta e' in volo, o aspetta il momento di ritentare. */
   readonly inLettura = signal(false)
+  /** Quando si ritenta, se il server ha chiesto di aspettare a lungo; `null` durante il tentativo. */
+  readonly prossimoTentativo = signal<Date | null>(null)
   /** L'ultimo tentativo e' fallito e da allora non e' arrivata nessuna risposta. */
   readonly nonLetta = signal(false)
 
@@ -113,7 +118,15 @@ export class CompanyService {
           const stato = errore instanceof HttpErrorResponse ? errore.status : 0
           if (stato === 429) {
             const attesa = attesaRichiesta(errore as HttpErrorResponse)
-            if (attesa !== null) return timer(attesa)
+            if (attesa !== null) {
+              if (attesa >= ATTESA_LUNGA_MS)
+                this.prossimoTentativo.set(new Date(Date.now() + attesa))
+              return timer(attesa).pipe(
+                tap(() => {
+                  if (this.inCorso === corrente) this.prossimoTentativo.set(null)
+                })
+              )
+            }
           }
           const passeggero = stato === 0 || stato === 429 || stato >= 500
           return passeggero && tentativo === 1 ? timer(1000) : throwError(() => errore)
@@ -136,6 +149,7 @@ export class CompanyService {
     const corrente = { selezione, richiesta$ }
     this.inCorso = corrente
     this.inLettura.set(true)
+    this.prossimoTentativo.set(null)
     return richiesta$
   }
 
@@ -144,6 +158,7 @@ export class CompanyService {
     this.lettura.set(null)
     this.inCorso = null
     this.inLettura.set(false)
+    this.prossimoTentativo.set(null)
     this.nonLetta.set(false)
   }
 }
