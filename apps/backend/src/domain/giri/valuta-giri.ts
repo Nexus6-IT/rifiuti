@@ -2,7 +2,7 @@ import {
   componiGiro,
   componiProposta,
   giriConStessoAutista,
-  soloBloccate,
+  doppioGiaSalvato,
   type GiroComposto,
 } from './componi-giro'
 import { ordiniSalvati } from './ordini-salvati'
@@ -126,10 +126,10 @@ function componiAssegnazione(
     )
   }
 
-  // Fra giri di sole tappe bloccate il doppio autista è solo un avviso: qui non si potrebbe correggere.
-  for (const giri of giriConStessoAutista(composti)) {
-    if (soloBloccate(giri)) continue
-    for (const { automezzoId, autistaId } of giri.slice(1))
+  // Un doppio autista già salvato per intero è solo un avviso (R19, R23).
+  for (const gruppo of giriConStessoAutista(composti)) {
+    if (doppioGiaSalvato(gruppo)) continue
+    for (const { automezzoId, autistaId } of gruppo.slice(1).map(c => c.giro))
       errori.push({ codice: 'AUTISTA_DUPLICATO', automezzoId, autistaId: autistaId ?? undefined })
   }
 

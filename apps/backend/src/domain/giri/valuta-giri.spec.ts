@@ -109,6 +109,31 @@ describe('valutaGiri', () => {
       ])
     })
 
+    const mano = (id: string, automezzoId: string, autistaId: string | null) =>
+      ritiro(id, { blocco: blocco({ automezzoId, autistaId }) })
+
+    it('un MANUALE senza autista lo riceverebbe alla conferma: errore (R23)', () => {
+      const ritiri = [fir('R1', 'M1'), mano('R2', 'M2', null)]
+      const { proposta, errori } = valuta(
+        { mezzi, autisti, ritiri },
+        giro('M1', 'A1', 'R1'),
+        giro('M2', 'A1', 'R2')
+      )
+      expect(errori).toEqual([{ codice: 'AUTISTA_DUPLICATO', automezzoId: 'M2', autistaId: 'A1' }])
+      expect(proposta.giri.flatMap(g => g.avvisi)).toEqual([])
+    })
+
+    it('MANUALE con autista e FIR senza autista non ricevono niente: solo avviso', () => {
+      const senza = ritiro('R3', { blocco: blocco({ motivo: 'FIR', automezzoId: 'M2' }) })
+      const ritiri = [fir('R1', 'M1'), mano('R2', 'M2', 'A1'), senza]
+      const { errori } = valuta(
+        { mezzi, autisti, ritiri },
+        giro('M1', 'A1', 'R1'),
+        giro('M2', 'A1', 'R2', 'R3')
+      )
+      expect(errori).toEqual([])
+    })
+
     it.each([
       [['R1', 'R3'], ['R2']],
       [['R1'], ['R2', 'R3']],

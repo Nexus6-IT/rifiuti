@@ -1,6 +1,7 @@
 /** Conferma dei giri contro un Postgres reale, COME `wasteflow_app`: tutto o niente, lock ottimistico. */
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
+import { ORDINE_GIRO_MASSIMO } from '../../../domain/ritiri/validazione'
 import { urlComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
 
 const urlProprietario =
@@ -33,6 +34,7 @@ import {
 import { GiroService } from '../../campo/giro.service'
 import { ModelliStampaService } from '../../modelli-stampa/modelli-stampa.service'
 import { RitiroConFirError, RitiroModificatoError } from '../../ritiri/errori-ritiri'
+import { ordinaRigheDistinta } from '../../ritiri/stampa/distinta-pdf'
 import { StampaRitiriService } from '../../ritiri/stampa-ritiri.service'
 import { CaricaInputRepository } from './carica-input.repository'
 import { ConfermaGiriService } from './conferma-giri.service'
@@ -80,7 +82,7 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
     ...extra,
   })
 
-  /** CER e ordine delle righe della distinta del mezzo: ogni ritiro di prova ha un CER suo. */
+  /** CER e ordine delle righe della distinta del mezzo, come stampate: ogni ritiro di prova ha un CER suo. */
   async function distinta(
     s: Scena
   ): Promise<Array<{ ordineGiro: number | null; cerCode: string }>> {
@@ -92,7 +94,7 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
       new ModelliStampaService(app)
     )
     await stampa.distinta(s.a.t, DATA_GIRO, s.mezzo)
-    return pdf.generateDistintaPDF.mock.calls[0][0].righe
+    return ordinaRigheDistinta(pdf.generateDistintaPDF.mock.calls[0][0].righe)
   }
 
   /** Id dei ritiri nel giro che l'autista vede nell'app di campo. */
@@ -605,6 +607,35 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
       [2, '15 01 01'],
       [3, '15 01 02'],
     ])
+  })
+
+  it('la distinta segue i numeri confermati anche con fasce diverse', async () => {
+    const s = await scena()
+    const mattina = await creaRitiro(owner, s.a, { cerCode: '15 01 01', fascia: 'MATTINA' })
+    const senza = await creaRitiro(owner, s.a, { cerCode: '15 01 02' })
+    const pomeriggio = await creaRitiro(owner, s.a, { cerCode: '15 01 03', fascia: 'POMERIGGIO' })
+    await conferma.conferma(s.a.t, richiesta(s, [tappa(mattina), tappa(senza), tappa(pomeriggio)]))
+    expect((await distinta(s)).map(r => [r.ordineGiro, r.cerCode])).toEqual([
+      [1, '15 01 01'],
+      [2, '15 01 02'],
+      [3, '15 01 03'],
+    ])
+  })
+
+  it('nessun numero libero dopo un ritiro fermo: rifiutata con un messaggio, nulla scritto', async () => {
+    const s = await scena()
+    const fermo = await creaRitiro(owner, s.a, {
+      automezzoId: s.mezzo,
+      ordineGiro: ORDINE_GIRO_MASSIMO,
+      pianificazioneOrigine: 'MANUALE',
+    })
+    const r = await creaRitiro(owner, s.a)
+    const errore = await conferma
+      .conferma(s.a.t, richiesta(s, [tappa(fermo), tappa(r)]))
+      .catch(e => e)
+    expect(errore).toBeInstanceOf(PianificazioneNonValidaError)
+    expect(errore.message).toContain('Officina Alfa')
+    expect(await leggi(r)).toEqual(INTATTO)
   })
 
   describe('avviso push', () => {

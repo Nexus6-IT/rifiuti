@@ -46,6 +46,6 @@ export function messaggioErrore(
     case 'AUTISTA_MANCANTE':
       return `Scegli l’autista per ${mezzo}.`
     case 'ORDINE_BLOCCATO_IMPOSSIBILE':
-      return `${ritiro} ha una posizione già fissata nel giro: sposta dopo di lui le tappe che lo precedono, o sbloccalo.`
+      return `${ritiro} ha un numero già fissato nel giro che non lascia posto alle altre tappe: spostale prima o dopo di lui, o sbloccalo.`
   }
 }

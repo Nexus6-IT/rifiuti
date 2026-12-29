@@ -1,3 +1,4 @@
+import { ORDINE_GIRO_MASSIMO } from '../ritiri/validazione'
 import type { RitiroPianificabile } from './tipi'
 
 /** Ritiro con FIR senza ordine: non si può scrivere, in distinta finisce in fondo. */
@@ -9,11 +10,12 @@ const natoPrima = (a: RitiroPianificabile, b: RitiroPianificabile): boolean =>
   a.creatoIl === b.creatoIl ? a.id < b.id : a.creatoIl < b.creatoIl
 
 /**
- * L'`ordine_giro` da salvare per ogni tappa, perché la distinta (che ordina per quel valore) riporti le
- * tappe come nell'anteprima. Gli ordini dei ritiri fermi non si toccano: gli altri si numerano intorno,
+ * L'`ordine_giro` da salvare per ogni tappa, perché la distinta e l'app dell'autista (che dentro un mezzo
+ * ordinano per quel valore, prima della fascia) riportino le tappe come nell'anteprima. Gli ordini dei ritiri fermi non si toccano: gli altri si numerano intorno,
  * sempre crescenti, con la posizione quando si può e lasciando buchi quando serve. null = non si salva.
  *
- * `impossibili`: i fermi il cui ordine non può stare dopo le tappe che li precedono. Un giro uscito da
+ * `impossibili`: i fermi il cui ordine non può stare dopo le tappe che li precedono, o così alto da non
+ * lasciare numeri validi (`ORDINE_GIRO_MASSIMO`) alle tappe che li seguono. Un giro uscito da
  * `ordinaTappe` non ne ha mai, perché inserisce i fermi in ordine e mai oltre la loro posizione.
  */
 export function ordiniSalvati(tappe: readonly RitiroPianificabile[]): {
@@ -28,8 +30,9 @@ export function ordiniSalvati(tappe: readonly RitiroPianificabile[]): {
     massimi[i] = massimo
   }
 
-  const impossibili: RitiroPianificabile[] = []
+  const impossibili = new Set<RitiroPianificabile>()
   let ultimo = 0
+  let fermoPrecedente: RitiroPianificabile | null = null
   let ultimoFermo: RitiroPianificabile | null = null
   const ordini = tappe.map((r, i) => {
     if (restaSenzaOrdine(r)) return null
@@ -37,13 +40,14 @@ export function ordiniSalvati(tappe: readonly RitiroPianificabile[]): {
     if (fisso === null) {
       ultimo = Math.max(ultimo + 1, Math.min(i + 1, massimi[i]))
       ultimoFermo = null
+      if (ultimo > ORDINE_GIRO_MASSIMO) impossibili.add(fermoPrecedente ?? r)
       return ultimo
     }
     const pariInOrdine = fisso === ultimo && ultimoFermo !== null && natoPrima(ultimoFermo, r)
-    if (fisso <= ultimo && !pariInOrdine) impossibili.push(r)
+    if (fisso <= ultimo && !pariInOrdine) impossibili.add(r)
     ultimo = Math.max(ultimo, fisso)
-    ultimoFermo = r
+    ultimoFermo = fermoPrecedente = r
     return fisso
   })
-  return { ordini, impossibili }
+  return { ordini, impossibili: [...impossibili] }
 }

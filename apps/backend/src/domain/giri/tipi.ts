@@ -82,7 +82,7 @@ export type AvvisoGiro =
   | 'DEPOSITO_SENZA_COORDINATE'
   | 'AUTISTI_DIVERSI_NEI_BLOCCATI'
   | 'SENZA_AUTISTA'
-  /** Lo stesso autista in più giri di sole tappe bloccate: la pianificazione non li può correggere. */
+  /** Lo stesso autista già salvato in più giri, e nessuna tappa lo riceverebbe alla conferma. */
   | 'AUTISTA_IN_PIU_GIRI'
 
 export interface Tappa {
