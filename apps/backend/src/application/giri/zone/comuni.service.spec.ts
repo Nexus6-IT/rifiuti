@@ -17,6 +17,7 @@ describe('ComuniService', () => {
         comune('3', 'Albaro'),
         comune('2', 'Baro'),
         comune('4', 'Isola del Bar'),
+        comune('5', 'Foggia'),
         comune('1', 'Baro'),
       ])
     const trovati = await new ComuniService({ searchComuni } as any).cerca('bar')
@@ -27,6 +28,29 @@ describe('ComuniService', () => {
       'Isola del Bar/4',
     ])
     expect(trovati[0]).toEqual({ code: '1', name: 'Baro', provinciaSigla: 'ZZ' })
+  })
+
+  it.each([
+    ['forli', 'Forlì'],
+    ['FORLÌ', 'Forlì'],
+    ["forli'", 'Forlì'],
+    ['sant’agata', "Sant'Agata di Puglia"],
+    ['presicce acquarica', 'Presicce-Acquarica'],
+  ])('senza badare ad accenti, apostrofi e trattini: %s', async (q, atteso) => {
+    const searchComuni = jest
+      .fn()
+      .mockResolvedValue([
+        comune('1', 'Forlì'),
+        comune('2', "Sant'Agata di Puglia"),
+        comune('3', 'Presicce-Acquarica'),
+      ])
+    const trovati = await new ComuniService({ searchComuni } as any).cerca(q)
+    expect(trovati.map(c => c.name)).toEqual([atteso])
+  })
+
+  it('soli apostrofi: nessun comune, non tutti', async () => {
+    const searchComuni = jest.fn().mockResolvedValue([comune('1', 'Forlì')])
+    expect(await new ComuniService({ searchComuni } as any).cerca("''")).toEqual([])
   })
 
   it('al massimo 20, anche se i prefissi vengono dopo in ordine alfabetico', async () => {

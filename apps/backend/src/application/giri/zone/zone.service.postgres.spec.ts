@@ -161,6 +161,15 @@ describe('ZoneService — Postgres reale, ruolo wasteflow_app', () => {
     ).rejects.toBeInstanceOf(ZonaNomeDuplicatoError)
   })
 
+  it('modifica con nome E comune già presi: vale l’errore del nome, che è quello violato', async () => {
+    const t = await azienda()
+    await zone.crea(t, dati({ nome: 'Centro' }))
+    const sud = await zone.crea(t, dati({ nome: 'Sud', codiciIstat: ['997002'] }))
+    await expect(
+      zone.aggiorna(t, sud.id, { ...dati({ nome: 'CENTRO' }), versione: 1 })
+    ).rejects.toBeInstanceOf(ZonaNomeDuplicatoError)
+  })
+
   it('corsa: il comune è preso da un altro dopo il controllo → stesso errore, non un guasto', async () => {
     const t = await azienda()
     const altra = await zone.crea(t, dati({ nome: 'Veloce', codiciIstat: [] }))

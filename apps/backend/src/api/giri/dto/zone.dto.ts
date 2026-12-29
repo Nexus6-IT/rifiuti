@@ -7,6 +7,7 @@ import {
   IsString,
   IsUUID,
   Length,
+  Max,
   Min,
   ValidateIf,
 } from 'class-validator'
@@ -40,6 +41,7 @@ export class ModificaZonaDto extends ZonaDto {
   @ApiProperty()
   @IsInt({ message: 'Versione non valida.' })
   @Min(1, { message: 'Versione non valida.' })
+  @Max(2_147_483_647, { message: 'Versione non valida.' }) // colonna INTEGER
   versione!: number
 }
 

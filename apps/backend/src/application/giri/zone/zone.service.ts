@@ -16,8 +16,11 @@ import {
 
 type Tx = Prisma.TransactionClient
 
-const eUnicita = (err: unknown) =>
+/** Modello della violazione di unicità (`ZonaGiro` = nome, `ZonaGiroComune` = comune), o `null`. */
+const unicitaViolata = (err: unknown) =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
+    ? err.meta?.modelName
+    : null
 
 @Injectable()
 export class ZoneService {
@@ -90,8 +93,8 @@ export class ZoneService {
   }
 
   /**
-   * Transazione di scrittura. Una violazione di unicità vuol dire che un altro utente ha preso un
-   * comune (o il nome) dopo il nostro controllo: si rilegge per dire quale.
+   * Transazione di scrittura. Nome già usato: lo dice il database. Comune preso da un altro utente dopo il
+   * nostro controllo: si rilegge per dire quale; se intanto si è liberato si riprova, una volta sola.
    */
   private scrivi(
     tenantId: string,
@@ -103,11 +106,13 @@ export class ZoneService {
       try {
         return await this.prisma.$transaction(fn)
       } catch (err) {
-        if (!eUnicita(err)) throw err
+        const violata = unicitaViolata(err)
+        if (violata === 'ZonaGiro') throw new ZonaNomeDuplicatoError()
+        if (violata !== 'ZonaGiroComune') throw err
         await this.prisma.$transaction(tx =>
           this.verificaComuniLiberi(tx, tenantId, valori.codiciIstat, zonaId)
         )
-        throw new ZonaNomeDuplicatoError()
+        return this.prisma.$transaction(fn)
       }
     })
   }

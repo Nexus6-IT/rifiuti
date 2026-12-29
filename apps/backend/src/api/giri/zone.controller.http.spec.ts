@@ -200,6 +200,16 @@ describe('ZoneController - catena HTTP', () => {
     expect(JSON.stringify(r.body)).toContain(errore.message)
   })
 
+  it('versione oltre il massimo della colonna: 400, non un guasto del database', async () => {
+    const versione = 2_147_483_648
+    const r = await http()
+      .put(`/giri/zone/${ID}`)
+      .send({ ...corpo, versione })
+      .expect(400)
+    expect(JSON.stringify(r.body)).toContain('Versione non valida.')
+    expect(zone.aggiorna).not.toHaveBeenCalled()
+  })
+
   it.each([
     [new DepositoDatiNonValidiError(), 400],
     [new TrasportatoreSenzaDepositoError(), 404],
