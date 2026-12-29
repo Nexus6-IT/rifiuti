@@ -5,7 +5,7 @@
  */
 import { Injectable } from '@nestjs/common'
 import { Prisma, type OrigineCoordinate } from '@prisma/client'
-import { trasportatoriDellAzienda } from '../zone/trasportatori-azienda'
+import { DEPOSITO_IN_USO, trasportatoriDellAzienda } from '../zone/trasportatori-azienda'
 import { normalizzaComune } from './comune-normalizzato'
 import {
   personaFisica,
@@ -27,6 +27,8 @@ export interface SedePendente {
   origine: OrigineCoordinate | null
   aggiornateIl: Date | null
   hash: string
+  /** Il punto (o la sua mancanza) riguarda l'indirizzo di adesso, non uno cambiato nel frattempo. */
+  calcolata: boolean
 }
 
 /** Un indirizzo non trovato si richiede dopo questi giorni: OpenStreetMap intanto puo' averlo aggiunto. */
@@ -35,14 +37,16 @@ const GIORNI_NON_TROVATO = 90
 const HASH_ATTUALE = Prisma.sql`indirizzo_sede_hash(s.via, s.civico, s.cap, s.comune, s.provincia)`
 
 /**
- * Sedi da calcolare: indirizzo mai calcolato o cambiato; oppure, al massimo una volta l'ora, senza punto
- * (i comuni possono arrivare dopo) o, a geocodifica accesa, aziende ferme al centro del comune il cui
- * indirizzo non risulta gia' «non trovato». La P.IVA qui serve solo a non rimettere in coda le persone
+ * Sedi da calcolare, attive o usate come deposito (come nella pagina delle coordinate): indirizzo mai
+ * calcolato o cambiato; oppure, al massimo una volta l'ora, senza punto (i comuni possono arrivare dopo) o,
+ * a geocodifica accesa, aziende ferme al centro del comune il cui indirizzo non risulta gia' «non trovato».
+ * L'ora non si aspetta se `coordinate_aggiornate_il` e' NULL: il punto e' provvisorio e il servizio non e'
+ * ancora stato interrogato (v. `scriviProvvisorio`). La P.IVA qui serve solo a non rimettere in coda le persone
  * fisiche: cio' che esce lo decide `indirizzoGeocodificabile`.
  */
-const pendente = (geocodificaAttiva: boolean) => Prisma.sql`s.attiva AND (
+const pendente = (geocodificaAttiva: boolean) => Prisma.sql`(s.attiva OR ${DEPOSITO_IN_USO}) AND (
   s.coordinate_indirizzo_hash IS DISTINCT FROM ${HASH_ATTUALE}
-  OR (s.coordinate_aggiornate_il < now() - interval '1 hour' AND (
+  OR ((s.coordinate_aggiornate_il IS NULL OR s.coordinate_aggiornate_il < now() - interval '1 hour') AND (
     s.coordinate_origine IS NULL
     OR (${geocodificaAttiva} AND s.coordinate_origine = 'CENTRO_COMUNE'
       AND d.partita_iva ~ '^[0-9]{11}$'
@@ -75,8 +79,9 @@ export class CoordinateSediRepository {
 
   /**
    * Sedi da calcolare di TUTTE le aziende (client di sistema). Prima quelle mai calcolate, azzerate o
-   * modificate dopo l'ultimo calcolo, poi i nuovi tentativi dal piu' vecchio. Ogni sede elaborata, anche
-   * senza successo, prende il momento attuale: perde la precedenza e va in fondo.
+   * modificate dopo l'ultimo calcolo, poi quelle in attesa del servizio, poi i nuovi tentativi dal piu'
+   * vecchio. Ogni sede elaborata fino in fondo, anche senza successo, prende il momento attuale: perde la
+   * precedenza e va in fondo.
    */
   elencaPendenti(
     sistema: Pick<Prisma.TransactionClient, '$queryRaw'>,
@@ -106,7 +111,8 @@ export class CoordinateSediRepository {
       SELECT s.id::text AS id, s.via, s.civico, s.cap, s.comune, s.provincia,
              d.partita_iva AS "partitaIva", s.coordinate_origine::text AS origine,
              s.coordinate_aggiornate_il AS "aggiornateIl",
-             ${HASH_ATTUALE} AS hash
+             ${HASH_ATTUALE} AS hash,
+             s.coordinate_indirizzo_hash IS NOT DISTINCT FROM ${HASH_ATTUALE} AS calcolata
       FROM sedi_ditte s
       JOIN ditte d ON d.id = s.ditta_id AND d.tenant_id = s.tenant_id
       WHERE s.id = ${sedeId}::uuid AND s.tenant_id = ${tenantId}::uuid AND ${pendente(geocodificaAttiva)}`
@@ -167,6 +173,26 @@ export class CoordinateSediRepository {
       SET latitudine = ${punto?.lat ?? null}::numeric, longitudine = ${punto?.lon ?? null}::numeric,
           coordinate_origine = ${origine}::origine_coordinate,
           coordinate_indirizzo_hash = ${letta.hash}, coordinate_aggiornate_il = now(),
+          coordinate_da_confermare = false
+      WHERE ${this.comeLetta(tenantId, letta)}`
+    return n === 1
+  }
+
+  /**
+   * Centro del comune (o nessun punto) in attesa della geocodifica. Il momento resta NULL: la sede non
+   * aspetta un'ora, e fra i nuovi tentativi passa per prima.
+   */
+  async scriviProvvisorio(
+    tx: Tx,
+    tenantId: string,
+    letta: SedePendente,
+    centro: Punto | null
+  ): Promise<boolean> {
+    const n = await tx.$executeRaw`
+      UPDATE sedi_ditte s
+      SET latitudine = ${centro?.lat ?? null}::numeric, longitudine = ${centro?.lon ?? null}::numeric,
+          coordinate_origine = ${centro ? 'CENTRO_COMUNE' : null}::origine_coordinate,
+          coordinate_indirizzo_hash = ${letta.hash}, coordinate_aggiornate_il = NULL,
           coordinate_da_confermare = false
       WHERE ${this.comeLetta(tenantId, letta)}`
     return n === 1

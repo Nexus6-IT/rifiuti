@@ -638,10 +638,12 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
       .spyOn(CoordinateSediRepository.prototype, 'scriviCalcolo')
       .mockRejectedValueOnce(new Error('guasto'))
     try {
-      expect((await job.calcolaPendenti()).elaborate).toBe(0)
+      expect(await job.calcolaPendenti()).toMatchObject({ geocodificate: 0, centroComune: 1 })
     } finally {
       guasto.mockRestore()
     }
+    // Il centro del comune c'e' gia': si riprova dopo un'ora, con la risposta gia' in cache.
+    await invecchia(p.sedeId, 61)
     expect((await job.calcolaPendenti()).geocodificate).toBe(1)
     expect(porta.per((await sede(p.sedeId)).via)).toHaveLength(1)
   })
@@ -694,12 +696,12 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
     await produttore(t, { via: inCache })
     await produttore(t, { partitaIva: null, codiceFiscale: CF_PERSONA_VALIDO })
     expect(await job.calcolaPendenti(1)).toMatchObject({
-      elaborate: 3,
+      elaborate: 4,
       geocodificate: 2,
-      centroComune: 1,
+      centroComune: 2,
     })
     expect(porta.chiamate).toHaveLength(1)
-    // L'altra resta in coda, non finisce al centro del comune.
+    // L'altra ha gia' il centro del comune, ma resta in coda per la sua richiesta.
     expect(await job.calcolaPendenti()).toMatchObject({ elaborate: 1, geocodificate: 1 })
   })
 
@@ -736,6 +738,148 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
     })
     await svuota()
     expect((await sede(p.sedeId)).coordinateIndirizzoHash).toBeNull()
+  })
+
+  it('i depositi in uso si calcolano anche se disattivati, come nella pagina; le altre sedi spente no', async () => {
+    const t = await azienda()
+    const { partitaIva } = await owner.tenant.findUniqueOrThrow({ where: { id: t } })
+    const nelComune = { comune: "Città Sant'Angelo Prova", provincia: 'ZZ' }
+    const trasportatore = (dati: DatiDittaDiTest = {}) =>
+      creaDittaConRuolo(owner, t, 'TRASPORTATORE', { via: nuovaVia(), ...nelComune, ...dati })
+    const conMezzo = async (attivo: boolean, targa: string) => {
+      const r = await trasportatore()
+      await owner.automezzo.create({
+        data: { tenantId: t, targa, trasportatoreId: r.ruoloId, creatoDa: randomUUID(), attivo },
+      })
+      return r
+    }
+    const spegni = (id: string) =>
+      owner.sedeDitta.update({ where: { id }, data: { attiva: false, principale: false } })
+
+    // Il principale non ha mezzi ne' deposito scelto, e la sua sede e' chiusa: vale quella del ruolo.
+    const principale = await trasportatore({ partitaIva })
+    await spegni(principale.sedeId)
+    // Deposito scelto, poi disattivato.
+    const scelto = await conMezzo(true, 'DE002PO')
+    const { id: _id, ...sedeScelto } = await sede(scelto.sedeId)
+    const deposito = await owner.sedeDitta.create({
+      data: { ...sedeScelto, via: nuovaVia(), principale: false, attiva: false },
+    })
+    await owner.trasportatore.update({
+      where: { id: scelto.ruoloId },
+      data: { depositoSedeId: deposito.id },
+    })
+    // Fuori: mezzo spento, nessun mezzo, produttore chiuso.
+    const fuori = [await conMezzo(false, 'DE003PO'), await trasportatore(), await produttore(t)]
+    for (const f of fuori) await spegni(f.sedeId)
+
+    await svuota()
+    for (const id of [principale.sedeId, deposito.id]) {
+      expect(await sede(id)).toMatchObject(attesaCentro)
+    }
+    for (const f of fuori) expect((await sede(f.sedeId)).coordinateIndirizzoHash).toBeNull()
+
+    await coordinate.impostaManuale(t, deposito.id, { lat: 1, lon: 2 })
+    await coordinate.ricalcola(t, deposito.id)
+    await svuota()
+    expect(await sede(deposito.id)).toMatchObject(attesaCentro)
+    // Stessa definizione della pagina delle coordinate: niente deposito in elenco che il job salta.
+    const spente = (await coordinate.elenca(t, 'tutte')).map(s => s.sedeId).sort()
+    expect(spente).toEqual([principale.sedeId, deposito.id].sort())
+  })
+
+  describe('molte sedi con la geocodifica accesa: subito il centro del comune, poi l’affinamento', () => {
+    // Si svuota a interruttore acceso: le sedi in attesa lasciate da un altro test conterebbero qui.
+    it('finite le richieste del giro le altre hanno gia il centro, e si affinano senza aspettare un’ora', async () => {
+      accendi()
+      await svuota()
+      porta.chiamate.length = 0
+      const t = await azienda()
+      const sedi: string[] = []
+      for (let i = 0; i < 4; i++) sedi.push((await produttore(t)).sedeId)
+      const origini = async () =>
+        (await Promise.all(sedi.map(sede))).map(s => s.coordinateOrigine).sort()
+
+      expect(await job.calcolaPendenti(1)).toMatchObject({
+        elaborate: 4,
+        geocodificate: 1,
+        centroComune: 3,
+      })
+      expect(await origini()).toEqual(
+        ['CENTRO_COMUNE', 'CENTRO_COMUNE', 'CENTRO_COMUNE', 'GEOCODIFICA'].sort()
+      )
+      expect(await job.calcolaPendenti(2)).toMatchObject({ elaborate: 2, geocodificate: 2 })
+      expect(await job.calcolaPendenti(30)).toMatchObject({ elaborate: 1, geocodificate: 1 })
+      expect(await origini()).toEqual(Array(4).fill('GEOCODIFICA'))
+      expect(porta.chiamate).toHaveLength(4)
+      expect((await job.calcolaPendenti()).elaborate).toBe(0)
+    })
+
+    it('il centro e gia scritto quando parte la prima richiesta', async () => {
+      accendi()
+      await svuota()
+      porta.chiamate.length = 0
+      const t = await azienda()
+      const sedi = [await produttore(t), await produttore(t), await produttore(t)]
+      const durante: (string | null)[][] = []
+      porta.risposta = async () => {
+        durante.push(
+          (await Promise.all(sedi.map(s => sede(s.sedeId)))).map(s => s.coordinateOrigine)
+        )
+        return TROVATO
+      }
+      await job.calcolaPendenti()
+      expect(durante[0]).toEqual(['CENTRO_COMUNE', 'CENTRO_COMUNE', 'CENTRO_COMUNE'])
+    })
+
+    it('indirizzo cambiato: il punto vecchio non resta mentre si aspetta la richiesta', async () => {
+      accendi()
+      const p = await produttore(await azienda())
+      await svuota()
+      expect((await sede(p.sedeId)).coordinateOrigine).toBe('GEOCODIFICA')
+      await owner.sedeDitta.update({ where: { id: p.sedeId }, data: { via: nuovaVia() } })
+      await job.calcolaPendenti(0)
+      const s = await sede(p.sedeId)
+      expect(s.coordinateOrigine).toBe('CENTRO_COMUNE')
+      expect(Number(s.latitudine)).toBe(CENTRO.lat)
+      await svuota()
+      expect((await sede(p.sedeId)).coordinateOrigine).toBe('GEOCODIFICA')
+    })
+
+    it('una sede nuova prende il centro anche con una coda di affinamenti piu lunga del giro', async () => {
+      accendi()
+      await svuota()
+      porta.chiamate.length = 0
+      const t = await azienda()
+      for (let i = 0; i < 3; i++) await produttore(t)
+      await job.calcolaPendenti(0)
+      const nuova = await produttore(t)
+      expect(await job.calcolaPendenti(0)).toMatchObject({ elaborate: 1, centroComune: 1 })
+      expect((await sede(nuova.sedeId)).coordinateOrigine).toBe('CENTRO_COMUNE')
+    })
+
+    it('interruttore spento durante l’attesa: la sede resta al centro e nulla esce', async () => {
+      accendi()
+      await svuota()
+      porta.chiamate.length = 0
+      const p = await produttore(await azienda())
+      await job.calcolaPendenti(0)
+      delete process.env.GEOCODIFICA_ESTERNA_ATTIVA
+      expect((await job.calcolaPendenti()).elaborate).toBe(0)
+      expect((await sede(p.sedeId)).coordinateOrigine).toBe('CENTRO_COMUNE')
+      expect(porta.chiamate).toEqual([])
+    })
+
+    it('comune senza coordinate: resta in coda per la richiesta e non blocca le altre', async () => {
+      accendi()
+      await svuota()
+      porta.chiamate.length = 0
+      const p = await produttore(await azienda(), { comune: 'Comune Inesistente' })
+      expect(await job.calcolaPendenti(0)).toMatchObject({ elaborate: 1, mancanti: 1 })
+      expect((await job.calcolaPendenti(0)).elaborate).toBe(0)
+      expect(await job.calcolaPendenti(1)).toMatchObject({ geocodificate: 1 })
+      expect((await sede(p.sedeId)).coordinateOrigine).toBe('GEOCODIFICA')
+    })
   })
 
   it('salvare una sede non chiama la geocodifica e non calcola: ci pensa il job', async () => {
