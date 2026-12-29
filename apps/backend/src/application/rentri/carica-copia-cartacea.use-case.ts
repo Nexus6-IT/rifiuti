@@ -378,12 +378,7 @@ export class CaricaCopiaCartaceaUseCase {
     // Da quando l'ente accetta il POST l'esito non e' piu' «rifiutato» finche' non lo dice l'esito stesso.
     let accettato = false
     try {
-      const avvio = await this.copieClient.caricaCopiaCartacea(
-        sito,
-        corpo,
-        { entro },
-        tenantId
-      )
+      const avvio = await this.copieClient.caricaCopiaCartacea(sito, corpo, { entro }, tenantId)
       accettato = true
       const esito = (await this.copieClient.attendiEsitoCaricamento(
         avvio.transazioneId,

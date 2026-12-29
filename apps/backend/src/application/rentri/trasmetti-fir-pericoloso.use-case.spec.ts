@@ -277,12 +277,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
 
       const seconda = await uc.execute(cmd(f, { sostituisci: true }))
-      expect(client.inviaTrasmissione).toHaveBeenLastCalledWith(
-        SITO,
-        FORMULARIO,
-        undefined,
-        TENANT
-      )
+      expect(client.inviaTrasmissione).toHaveBeenLastCalledWith(SITO, FORMULARIO, undefined, TENANT)
       expect(seconda.sostituita).toMatchObject({ id: prima.trasmissione.id, stato: 'ANNULLATA' })
       expect(trasmissioni.righe.filter(r => r.stato === 'TRASMESSA')).toHaveLength(1)
     })
