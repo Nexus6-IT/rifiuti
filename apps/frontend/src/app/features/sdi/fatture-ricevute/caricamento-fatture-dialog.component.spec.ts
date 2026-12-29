@@ -1,7 +1,7 @@
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http'
 import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { Subject, of, throwError } from 'rxjs'
+import { Observable, Subject, of, throwError } from 'rxjs'
 import {
   ATTESA_OCCUPATO_MS,
   ATTESA_PREDEFINITA_MS,
@@ -332,6 +332,33 @@ describe('CaricamentoFattureDialogComponent', () => {
     expect(comp.inCorso()).toBeFalse()
     comp.chiudi()
     expect(chiusure).toBe(1)
+  })
+
+  for (const [nome, risposta, attese] of [
+    ['rifiutata', () => of({ esiti: [esitoFile({ esito: 'RIFIUTATO' })], ignorati: 0 }), 0],
+    // Una fattura arrivata dal provider ora risulta anche «Caricata a mano».
+    ['già presente', () => of({ esiti: [esitoFile({ esito: 'GIA_PRESENTE' })], ignorati: 0 }), 1],
+    ['solo ignorati', () => of({ esiti: [], ignorati: 2 }), 0],
+    ['403', () => throwError(() => ({ status: 403 })), 0],
+    ['413', () => throwError(() => ({ status: 413 })), 0],
+    ['archiviata', () => of({ esiti: [esitoFile()], ignorati: 0 }), 1],
+    // La risposta è andata persa: la fattura potrebbe essere in archivio.
+    ['rete caduta', () => throwError(() => ({ status: 0 })), 1],
+    ['502', () => throwError(() => ({ status: 502 })), 1],
+  ] as [string, () => Observable<Risposta>, number][]) {
+    it(`${nome}: l’elenco ${attese ? 'si rilegge' : 'non si rilegge'}`, () => {
+      servizio.carica.and.callFake(risposta)
+      scegli(xml('a.xml'))
+      expect(comp.inCorso()).toBeFalse()
+      expect(caricate).toBe(attese)
+    })
+  }
+
+  it('basta una fattura archiviata fra le altre: l’elenco si rilegge una volta', () => {
+    const esiti = [esitoFile(), esitoFile({ esito: 'RIFIUTATO' })]
+    servizio.carica.and.callFake(() => of({ esiti: [esiti.shift()!], ignorati: 0 }))
+    scegli(xml('a.xml'), xml('b.xml'))
+    expect(caricate).toBe(1)
   })
 
   it('alla riapertura gli esiti precedenti spariscono', () => {
