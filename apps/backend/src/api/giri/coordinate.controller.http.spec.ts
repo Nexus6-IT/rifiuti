@@ -109,10 +109,12 @@ describe('CoordinateController - catena HTTP', () => {
   })
 
   it.each([
-    { ...punto, latitudine: 90.1 },
-    { ...punto, latitudine: -90.1 },
-    { ...punto, longitudine: 180.1 },
-    { ...punto, longitudine: -180.1 },
+    { ...punto, latitudine: 47.2 },
+    { ...punto, latitudine: 35.3 },
+    { ...punto, longitudine: 18.7 },
+    { ...punto, longitudine: 6.5 },
+    // latitudine e longitudine scambiate
+    { latitudine: punto.longitudine, longitudine: punto.latitudine },
     { ...punto, latitudine: '41' },
     { ...punto, latitudine: null },
     { latitudine: 41 },
@@ -120,6 +122,15 @@ describe('CoordinateController - catena HTTP', () => {
   ])('PUT %j: 400', async corpo => {
     await put(corpo).expect(400)
     expect(servizio.impostaManuale).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Lampedusa', 35.5, 12.6],
+    ['Vetta d’Italia', 47.09, 12.18],
+    ['Bardonecchia', 45.08, 6.63],
+    ['Capo d’Otranto', 40.11, 18.52],
+  ])('PUT ai confini dell’Italia: %s accettata', async (_n, latitudine, longitudine) => {
+    await put({ latitudine, longitudine }).expect(200)
   })
 
   it('sede di un’altra azienda: 404; id non valido: 400', async () => {

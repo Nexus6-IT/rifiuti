@@ -59,7 +59,8 @@ export class NominatimAdapter implements GeocodificaPorta {
       format: 'jsonv2',
       limit: '1',
       countrycodes: 'it',
-      street: `${i.civico} ${i.via}`,
+      // «SNC» e simili non sono un numero: nella ricerca farebbero solo mancare la via.
+      street: /\d/.test(i.civico) ? `${i.civico} ${i.via}` : i.via,
       postalcode: i.cap,
       city: i.comune,
       county: i.provincia,

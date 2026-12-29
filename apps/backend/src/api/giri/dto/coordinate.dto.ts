@@ -2,11 +2,13 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { IsIn, IsNumber, IsOptional, Max, Min } from 'class-validator'
 import {
   FILTRI_COORDINATE,
+  LIMITI_ITALIA,
   type FiltroCoordinate,
 } from '../../../application/giri/coordinate/coordinate.tipi'
 
-const LATITUDINE = { message: 'La latitudine deve essere un numero fra -90 e 90.' }
-const LONGITUDINE = { message: 'La longitudine deve essere un numero fra -180 e 180.' }
+const { lat: LAT, lon: LON } = LIMITI_ITALIA
+const LATITUDINE = { message: 'La latitudine deve essere un numero fra 35,4 e 47,1 (Italia).' }
+const LONGITUDINE = { message: 'La longitudine deve essere un numero fra 6,6 e 18,6 (Italia).' }
 
 export class ElencoCoordinateQueryDto {
   @ApiPropertyOptional({ enum: FILTRI_COORDINATE, default: 'da-sistemare' })
@@ -16,15 +18,15 @@ export class ElencoCoordinateQueryDto {
 }
 
 export class PuntoManualeDto {
-  @ApiProperty({ example: 41.4621, minimum: -90, maximum: 90 })
+  @ApiProperty({ example: 41.4621, minimum: LAT.min, maximum: LAT.max })
   @IsNumber({}, LATITUDINE)
-  @Min(-90, LATITUDINE)
-  @Max(90, LATITUDINE)
+  @Min(LAT.min, LATITUDINE)
+  @Max(LAT.max, LATITUDINE)
   latitudine!: number
 
-  @ApiProperty({ example: 15.5446, minimum: -180, maximum: 180 })
+  @ApiProperty({ example: 15.5446, minimum: LON.min, maximum: LON.max })
   @IsNumber({}, LONGITUDINE)
-  @Min(-180, LONGITUDINE)
-  @Max(180, LONGITUDINE)
+  @Min(LON.min, LONGITUDINE)
+  @Max(LON.max, LONGITUDINE)
   longitudine!: number
 }

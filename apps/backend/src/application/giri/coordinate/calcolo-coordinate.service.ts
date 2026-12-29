@@ -1,12 +1,13 @@
 /**
- * Job che calcola le coordinate delle sedi nuove o con l'indirizzo cambiato.
+ * Job che calcola le coordinate delle sedi nuove o con l'indirizzo cambiato, e ritenta al massimo una volta
+ * l'ora quelle rimaste senza punto o ferme al centro del comune.
  *
  * Privacy: verso l'esterno esce solo cio' che passa da `indirizzoGeocodificabile` (mai una persona fisica),
  * solo col kill switch acceso, e sullo stato della ditta riletto subito prima della richiesta. Nei log non
  * entrano indirizzi ne' id.
  */
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { Cron, CronExpression } from '@nestjs/schedule'
+import { Cron } from '@nestjs/schedule'
 import type { OrigineCoordinate } from '@prisma/client'
 import { TenantContext } from '../../../core/context/tenant-context'
 import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
@@ -20,9 +21,23 @@ import {
 } from './coordinate.tipi'
 import { GEOCODIFICA, geocodificaEsternaAttiva, type GeocodificaPorta } from './geocodifica.porta'
 
-const LIMITE_PER_GIRO = 30
+/** Ogni minuto. I 15 secondi la distinguono dagli altri job di ogni minuto (v. `JOB_SCHEDULATI`). */
+export const CRON_COORDINATE_SEDI = '15 * * * * *'
+
+/** Sedi lette per giro: quelle che non hanno bisogno del servizio esterno costano poco. */
+const SEDI_PER_GIRO = 500
+/** Richieste esterne per giro: una al secondo, un giro sta nel suo minuto. */
+const RICHIESTE_PER_GIRO = 30
+/** Errori di fila dopo i quali il servizio non si chiama piu' fino a fine giro. */
+const ERRORI_DI_FILA = 3
 
 type EsitoSede = Exclude<keyof EsitoCalcoloCoordinate, 'elaborate'>
+
+/** Uso del servizio esterno nel giro in corso. */
+interface UsoServizio {
+  rimaste: number
+  erroriDiFila: number
+}
 
 const ESITO_PER_ORIGINE = {
   GEOCODIFICA: 'geocodificate',
@@ -41,7 +56,7 @@ export class CalcoloCoordinateService {
     @Inject(GEOCODIFICA) private readonly geocodifica: GeocodificaPorta
   ) {}
 
-  @Cron(CronExpression.EVERY_MINUTE)
+  @Cron(CRON_COORDINATE_SEDI)
   async giroProgrammato(): Promise<void> {
     try {
       await this.calcolaPendenti()
@@ -51,8 +66,8 @@ export class CalcoloCoordinateService {
     }
   }
 
-  /** Un giro: al massimo `limite` sedi. Se un altro giro e' in corso non fa nulla. */
-  async calcolaPendenti(limite = LIMITE_PER_GIRO): Promise<EsitoCalcoloCoordinate> {
+  /** Un giro: al massimo `richieste` chiamate esterne. Se un altro giro e' in corso non fa nulla. */
+  async calcolaPendenti(richieste = RICHIESTE_PER_GIRO): Promise<EsitoCalcoloCoordinate> {
     const esito: EsitoCalcoloCoordinate = {
       elaborate: 0,
       geocodificate: 0,
@@ -64,17 +79,25 @@ export class CalcoloCoordinateService {
     this.inCorso = true
     try {
       // Sistema: la coda e' di tutte le aziende; ogni sede si elabora poi nel contesto della sua.
-      const sedi = await this.repo.elencaPendenti(this.sistema, limite)
+      const sedi = await this.repo.elencaPendenti(
+        this.sistema,
+        SEDI_PER_GIRO,
+        geocodificaEsternaAttiva(process.env)
+      )
+      const uso: UsoServizio = { rimaste: richieste, erroriDiFila: 0 }
       for (const { id, tenantId } of sedi) {
-        // Una sede che fallisce non ferma le altre: resta in coda per il giro dopo.
+        // Una sede che fallisce non ferma le altre: resta da calcolare, in fondo alla coda.
         try {
-          const fatta = await TenantContext.run({ tenantId }, () => this.calcolaSede(tenantId, id))
+          const fatta = await TenantContext.run({ tenantId }, () =>
+            this.calcolaSede(tenantId, id, uso)
+          )
           if (!fatta) continue
           esito.elaborate++
           esito[fatta]++
         } catch (err) {
           this.logger.warn(`Coordinate di una sede non calcolate (${nomeErrore(err)})`)
           segnalaErroreJob('calcolaCoordinateSedi', err)
+          await this.mettiInFondo(tenantId, id)
         }
       }
       return esito
@@ -83,14 +106,27 @@ export class CalcoloCoordinateService {
     }
   }
 
-  /** `null` = la sede e' cambiata nel frattempo, nulla di scritto. */
-  private async calcolaSede(tenantId: string, sedeId: string): Promise<EsitoSede | null> {
+  private async mettiInFondo(tenantId: string, sedeId: string): Promise<void> {
+    try {
+      await TenantContext.run({ tenantId }, () =>
+        this.prisma.$transaction(tx => this.repo.segnaTentativo(tx, tenantId, sedeId))
+      )
+    } catch (err) {
+      this.logger.warn(`Tentativo sulle coordinate non registrato (${nomeErrore(err)})`)
+    }
+  }
+
+  /** `null` = nulla di scritto: sede cambiata nel frattempo, o richieste esterne del giro finite. */
+  private async calcolaSede(
+    tenantId: string,
+    sedeId: string,
+    uso: UsoServizio
+  ): Promise<EsitoSede | null> {
     const lettura = await this.prisma.$transaction(async tx => {
-      const sede = await this.repo.leggiPendente(tx, tenantId, sedeId)
+      const attiva = geocodificaEsternaAttiva(process.env)
+      const sede = await this.repo.leggiPendente(tx, tenantId, sedeId, attiva)
       if (!sede) return null
-      const indirizzo = geocodificaEsternaAttiva(process.env)
-        ? indirizzoGeocodificabile(sede)
-        : null
+      const indirizzo = attiva ? indirizzoGeocodificabile(sede) : null
       const inCache =
         indirizzo && sede.origine !== 'MANUALE'
           ? await this.repo.leggiCache(tx, sede.hash)
@@ -110,11 +146,16 @@ export class CalcoloCoordinateService {
     // La richiesta sta FUORI dalle transazioni: puo' durare fino a 10 secondi.
     let trovato = inCache
     let daMettereInCache = false
-    if (indirizzo && trovato === undefined) {
+    // Col servizio in errore si ripiega sul centro del comune, e si ritenta dopo un'ora.
+    if (indirizzo && trovato === undefined && uso.erroriDiFila < ERRORI_DI_FILA) {
+      if (uso.rimaste <= 0) return null
+      uso.rimaste--
       try {
         trovato = await this.geocodifica.geocodifica(indirizzo)
         daMettereInCache = true
+        uso.erroriDiFila = 0
       } catch (err) {
+        uso.erroriDiFila++
         this.logger.warn(`Geocodifica non riuscita, uso il centro del comune (${nomeErrore(err)})`)
       }
     }

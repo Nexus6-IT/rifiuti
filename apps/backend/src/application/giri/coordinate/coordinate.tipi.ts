@@ -6,6 +6,12 @@ export type { Punto } from '../../../domain/giri/tipi'
 export const FILTRI_COORDINATE = ['da-sistemare', 'tutte'] as const
 export type FiltroCoordinate = (typeof FILTRI_COORDINATE)[number]
 
+/** Rettangolo che contiene l'Italia, lo stesso usato per i centri dei comuni. */
+export const LIMITI_ITALIA = {
+  lat: { min: 35.4, max: 47.1 },
+  lon: { min: 6.6, max: 18.6 },
+} as const
+
 /** Sede come la mostra la pagina delle coordinate. */
 export interface SedeCoordinate {
   sedeId: string

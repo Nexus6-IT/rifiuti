@@ -59,6 +59,13 @@ describe('NominatimAdapter', () => {
     expect(opzioni.signal).toBe(timeout.mock.results[0].value)
   })
 
+  it.each(['SNC', 's.n.c.', '-', 'n.d.'])('civico senza cifre (%s): resta fuori', async civico => {
+    risponde([])
+    await adapter.geocodifica({ ...INDIRIZZO, civico })
+    const u = new URL(String(fetchFinto.mock.calls[0][0]))
+    expect(u.searchParams.get('street')).toBe('Via dell’Industria')
+  })
+
   it('NOMINATIM_URL cambia il servizio; vuoto vale il default', async () => {
     process.env.NOMINATIM_URL = 'http://nominatim.test/cerca'
     risponde([])

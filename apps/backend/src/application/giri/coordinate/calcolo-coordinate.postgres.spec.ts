@@ -42,6 +42,7 @@ import type { GeocodificaPorta, IndirizzoAzienda } from './geocodifica.porta'
 
 const ISTAT = '999901'
 const ISTAT_SENZA_PUNTO = '999902'
+const ISTAT_TARDIVO = '999903'
 const CENTRO = { lat: 41.111111, lon: 15.222222 }
 const TROVATO: Punto = { lat: 41.5, lon: 15.5 }
 
@@ -111,8 +112,12 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
     if (interruttorePrima === undefined) delete process.env.GEOCODIFICA_ESTERNA_ATTIVA
     else process.env.GEOCODIFICA_ESTERNA_ATTIVA = interruttorePrima
     if (tenantCreati.length) await cancellaAziendeDiProva(owner, tenantCreati)
-    await owner.coordinateComune.deleteMany({ where: { codiceIstat: ISTAT } })
-    await owner.istatComune.deleteMany({ where: { code: { in: [ISTAT, ISTAT_SENZA_PUNTO] } } })
+    await owner.coordinateComune.deleteMany({
+      where: { codiceIstat: { in: [ISTAT, ISTAT_TARDIVO] } },
+    })
+    await owner.istatComune.deleteMany({
+      where: { code: { in: [ISTAT, ISTAT_SENZA_PUNTO, ISTAT_TARDIVO] } },
+    })
     await Promise.all([owner.$disconnect(), sistema.$disconnect(), app.$disconnect()])
   })
 
@@ -148,6 +153,12 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
       FROM sedi_ditte WHERE id = ${id}::uuid`
     return r.hash
   }
+
+  /** Sposta indietro l'ultimo calcolo di una sede. */
+  const invecchia = (id: string, minuti: number) =>
+    owner.$executeRaw`
+      UPDATE sedi_ditte SET coordinate_aggiornate_il = now() - ${minuti} * interval '1 minute'
+      WHERE id = ${id}::uuid`
 
   /** Svuota la coda (anche delle sedi lasciate da altre suite). */
   const svuota = async () => {
@@ -408,6 +419,216 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
     sblocca()
     expect((await primo).elaborate).toBeGreaterThan(0)
     expect(porta.per(via)).toHaveLength(1)
+  })
+
+  describe('nuovi tentativi (R20)', () => {
+    it('errore del servizio: dopo piu di un’ora si riprova e diventa GEOCODIFICA', async () => {
+      accendi()
+      porta.risposta = async () => {
+        throw new Error('rete')
+      }
+      const p = await produttore(await azienda())
+      await svuota()
+      const { via } = await sede(p.sedeId)
+      expect(porta.per(via)).toHaveLength(1)
+
+      porta.risposta = async () => TROVATO
+      await invecchia(p.sedeId, 55)
+      await svuota()
+      expect(await sede(p.sedeId)).toMatchObject(attesaCentro)
+
+      await invecchia(p.sedeId, 61)
+      await svuota()
+      expect(porta.per(via)).toHaveLength(2)
+      expect(await sede(p.sedeId)).toMatchObject({ coordinateOrigine: 'GEOCODIFICA' })
+    })
+
+    it('kill switch acceso dopo: la sede ferma al centro del comune si geocodifica', async () => {
+      const p = await produttore(await azienda())
+      await svuota()
+      await invecchia(p.sedeId, 61)
+      await svuota()
+      // Spento: non e' nemmeno in coda.
+      const ferma = await sede(p.sedeId)
+      expect(ferma).toMatchObject(attesaCentro)
+      expect(Date.now() - ferma.coordinateAggiornateIl!.getTime()).toBeGreaterThan(3_600_000)
+
+      accendi()
+      await svuota()
+      expect(porta.per(ferma.via)).toHaveLength(1)
+      expect(await sede(p.sedeId)).toMatchObject({ coordinateOrigine: 'GEOCODIFICA' })
+    })
+
+    it('comuni riempiti dopo: la sede senza punto prende il centro del comune', async () => {
+      const comune = `Comune Tardivo ${randomUUID().slice(0, 8)}`
+      const p = await produttore(await azienda(), { comune })
+      await svuota()
+      expect((await sede(p.sedeId)).coordinateOrigine).toBeNull()
+
+      await owner.istatComune.create({
+        data: { code: ISTAT_TARDIVO, name: comune, provinciaSigla: 'ZZ' },
+      })
+      await owner.coordinateComune.create({
+        data: { codiceIstat: ISTAT_TARDIVO, latitudine: 42, longitudine: 13, fonte: 'TEST' },
+      })
+      await svuota()
+      expect((await sede(p.sedeId)).coordinateOrigine).toBeNull()
+      await invecchia(p.sedeId, 61)
+      await svuota()
+      expect(await sede(p.sedeId)).toMatchObject(attesaCentro)
+    })
+
+    it('«non trovato» in cache: non si richiede; dopo 90 giorni si, e la cache si aggiorna', async () => {
+      accendi()
+      porta.risposta = async () => null
+      const p = await produttore(await azienda())
+      await svuota()
+      const { via } = await sede(p.sedeId)
+      const indirizzoHash = await hashDi(p.sedeId)
+
+      porta.risposta = async () => TROVATO
+      await invecchia(p.sedeId, 61)
+      await owner.cacheGeocodifica.update({
+        where: { indirizzoHash },
+        data: { createdAt: new Date(Date.now() - 89 * 86_400_000) },
+      })
+      await svuota()
+      expect(porta.per(via)).toHaveLength(1)
+
+      await owner.cacheGeocodifica.update({
+        where: { indirizzoHash },
+        data: { createdAt: new Date(Date.now() - 91 * 86_400_000) },
+      })
+      await svuota()
+      expect(porta.per(via)).toHaveLength(2)
+      expect(await sede(p.sedeId)).toMatchObject({ coordinateOrigine: 'GEOCODIFICA' })
+      const riga = await owner.cacheGeocodifica.findUniqueOrThrow({ where: { indirizzoHash } })
+      expect(Number(riga.latitudine)).toBe(TROVATO.lat)
+      expect(Date.now() - riga.createdAt.getTime()).toBeLessThan(600_000)
+    })
+
+    it('punto trovato in cache da un’altra sede: vale anche per quella ferma al centro', async () => {
+      const via = nuovaVia()
+      const a = await produttore(await azienda(), { via })
+      await svuota()
+      accendi()
+      const b = await produttore(await azienda(), { via })
+      await svuota()
+      expect(await sede(b.sedeId)).toMatchObject({ coordinateOrigine: 'GEOCODIFICA' })
+      await invecchia(a.sedeId, 61)
+      await svuota()
+      expect(await sede(a.sedeId)).toMatchObject({ coordinateOrigine: 'GEOCODIFICA' })
+      expect(porta.per(via)).toHaveLength(1)
+    })
+
+    it('persona fisica ferma al centro del comune: non torna in coda e non esce', async () => {
+      const p = await produttore(await azienda(), {
+        partitaIva: null,
+        codiceFiscale: CF_PERSONA_VALIDO,
+      })
+      await svuota()
+      accendi()
+      await invecchia(p.sedeId, 61)
+      const prima = await sede(p.sedeId)
+      await svuota()
+      expect(await sede(p.sedeId)).toEqual(prima)
+      expect(porta.per(prima.via)).toEqual([])
+    })
+
+    it('un punto messo a mano durante il nuovo tentativo vince, e cosi ricalcola', async () => {
+      const t = await azienda()
+      const [m, r] = [await produttore(t), await produttore(t)]
+      await svuota()
+      await invecchia(m.sedeId, 61)
+      await invecchia(r.sedeId, 61)
+      accendi()
+      const viaMano = (await sede(m.sedeId)).via
+      const viaRicalcolo = (await sede(r.sedeId)).via
+      porta.risposta = async i => {
+        if (i.via === viaMano) await coordinate.impostaManuale(t, m.sedeId, { lat: 40, lon: 14 })
+        // Impostata e azzerata durante la richiesta: origine e hash tornano nulli, il momento no.
+        if (i.via === viaRicalcolo && porta.per(viaRicalcolo).length === 1) {
+          await coordinate.impostaManuale(t, r.sedeId, { lat: 40, lon: 14 })
+          await coordinate.ricalcola(t, r.sedeId)
+        }
+        return TROVATO
+      }
+      await svuota()
+      expect(await sede(m.sedeId)).toMatchObject({ coordinateOrigine: 'MANUALE' })
+      expect(await sede(r.sedeId)).toMatchObject({ coordinateOrigine: 'GEOCODIFICA' })
+      expect(porta.per(viaRicalcolo)).toHaveLength(1)
+    })
+  })
+
+  it('dopo 3 errori di fila il servizio non si chiama piu fino a fine giro', async () => {
+    await svuota()
+    accendi()
+    const t = await azienda()
+    const sedi = [] as string[]
+    for (let i = 0; i < 5; i++) sedi.push((await produttore(t)).sedeId)
+    porta.risposta = async () => {
+      throw new Error('rete')
+    }
+    expect(await job.calcolaPendenti()).toMatchObject({ elaborate: 5, centroComune: 5 })
+    expect(porta.chiamate).toHaveLength(3)
+
+    // Il giro dopo riparte da zero; un successo azzera il conto.
+    for (const id of sedi) await invecchia(id, 61)
+    porta.chiamate = []
+    porta.risposta = async () => {
+      if (porta.chiamate.length === 3) return TROVATO
+      throw new Error('rete')
+    }
+    expect(await job.calcolaPendenti()).toMatchObject({ geocodificate: 1, centroComune: 4 })
+    expect(porta.chiamate).toHaveLength(5)
+  })
+
+  it('il tetto conta solo le richieste esterne: cache e centro del comune passano comunque', async () => {
+    await svuota()
+    accendi()
+    const t = await azienda()
+    const inCache = nuovaVia()
+    await produttore(t, { via: inCache })
+    await svuota()
+    porta.chiamate = []
+
+    await produttore(t)
+    await produttore(t)
+    await produttore(t, { via: inCache })
+    await produttore(t, { partitaIva: null, codiceFiscale: CF_PERSONA_VALIDO })
+    expect(await job.calcolaPendenti(1)).toMatchObject({
+      elaborate: 3,
+      geocodificate: 2,
+      centroComune: 1,
+    })
+    expect(porta.chiamate).toHaveLength(1)
+    // L'altra resta in coda, non finisce al centro del comune.
+    expect(await job.calcolaPendenti()).toMatchObject({ elaborate: 1, geocodificate: 1 })
+  })
+
+  it('le sedi mai calcolate passano davanti; una sede che va in errore finisce in fondo', async () => {
+    await svuota()
+    const t = await azienda()
+    const p = await produttore(t)
+    const guasto = jest
+      .spyOn(CoordinateSediRepository.prototype, 'centroDelComune')
+      .mockRejectedValueOnce(new Error('guasto'))
+    try {
+      expect((await job.calcolaPendenti()).elaborate).toBe(0)
+    } finally {
+      guasto.mockRestore()
+    }
+    expect(await sede(p.sedeId)).toMatchObject({
+      coordinateIndirizzoHash: null,
+      coordinateAggiornateIl: expect.any(Date),
+    })
+    const nuova = await produttore(t)
+    const coda = await new CoordinateSediRepository().elencaPendenti(
+      sistema as unknown as PrismaSistemaService,
+      10,
+      false
+    )
+    expect(coda.map(s => s.id)).toEqual([nuova.sedeId, p.sedeId])
   })
 
   it('le sedi non attive restano fuori', async () => {

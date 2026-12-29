@@ -24,11 +24,31 @@ export interface SedePendente {
   provincia: string
   partitaIva: string | null
   origine: OrigineCoordinate | null
+  aggiornateIl: Date | null
   hash: string
 }
 
+/** Un indirizzo non trovato si richiede dopo questi giorni: OpenStreetMap intanto puo' averlo aggiunto. */
+const GIORNI_NON_TROVATO = 90
+
 const HASH_ATTUALE = Prisma.sql`indirizzo_sede_hash(s.via, s.civico, s.cap, s.comune, s.provincia)`
-const PENDENTE = Prisma.sql`s.attiva AND s.coordinate_indirizzo_hash IS DISTINCT FROM ${HASH_ATTUALE}`
+
+/**
+ * Sedi da calcolare: indirizzo mai calcolato o cambiato; oppure, al massimo una volta l'ora, senza punto
+ * (i comuni possono arrivare dopo) o, a geocodifica accesa, aziende ferme al centro del comune il cui
+ * indirizzo non risulta gia' «non trovato». La P.IVA qui serve solo a non rimettere in coda le persone
+ * fisiche: cio' che esce lo decide `indirizzoGeocodificabile`.
+ */
+const pendente = (geocodificaAttiva: boolean) => Prisma.sql`s.attiva AND (
+  s.coordinate_indirizzo_hash IS DISTINCT FROM ${HASH_ATTUALE}
+  OR (s.coordinate_aggiornate_il < now() - interval '1 hour' AND (
+    s.coordinate_origine IS NULL
+    OR (${geocodificaAttiva} AND s.coordinate_origine = 'CENTRO_COMUNE'
+      AND d.partita_iva ~ '^[0-9]{11}$'
+      AND NOT EXISTS (
+        SELECT 1 FROM cache_geocodifica c
+        WHERE c.indirizzo_hash = ${HASH_ATTUALE} AND c.latitudine IS NULL
+          AND c.created_at >= now() - make_interval(days => ${GIORNI_NON_TROVATO}::int))))))`
 
 const VISTA = {
   id: true,
@@ -52,46 +72,63 @@ type RigaVista = Prisma.SedeDittaGetPayload<{ select: typeof VISTA }>
 export class CoordinateSediRepository {
   // --- job ---------------------------------------------------------------------------------
 
-  /** Sedi attive con l'indirizzo mai calcolato o cambiato, di TUTTE le aziende (client di sistema). */
+  /**
+   * Sedi da calcolare di TUTTE le aziende (client di sistema), prima quelle mai calcolate e poi dalla piu'
+   * vecchia: ogni sede elaborata, anche senza successo, va in fondo.
+   */
   elencaPendenti(
     sistema: Pick<Prisma.TransactionClient, '$queryRaw'>,
-    limite: number
+    limite: number,
+    geocodificaAttiva: boolean
   ): Promise<{ id: string; tenantId: string }[]> {
     return sistema.$queryRaw`
       SELECT s.id::text AS id, s.tenant_id::text AS "tenantId"
       FROM sedi_ditte s
-      WHERE ${PENDENTE}
-      ORDER BY s.updated_at, s.id
+      JOIN ditte d ON d.id = s.ditta_id AND d.tenant_id = s.tenant_id
+      WHERE ${pendente(geocodificaAttiva)}
+      ORDER BY s.coordinate_aggiornate_il NULLS FIRST, s.id
       LIMIT ${limite}`
   }
 
   /** Stato attuale di una sede, `null` se nel frattempo non e' piu' da calcolare. */
-  async leggiPendente(tx: Tx, tenantId: string, sedeId: string): Promise<SedePendente | null> {
+  async leggiPendente(
+    tx: Tx,
+    tenantId: string,
+    sedeId: string,
+    geocodificaAttiva: boolean
+  ): Promise<SedePendente | null> {
     const [riga] = await tx.$queryRaw<SedePendente[]>`
       SELECT s.id::text AS id, s.via, s.civico, s.cap, s.comune, s.provincia,
              d.partita_iva AS "partitaIva", s.coordinate_origine::text AS origine,
+             s.coordinate_aggiornate_il AS "aggiornateIl",
              ${HASH_ATTUALE} AS hash
       FROM sedi_ditte s
       JOIN ditte d ON d.id = s.ditta_id AND d.tenant_id = s.tenant_id
-      WHERE s.id = ${sedeId}::uuid AND s.tenant_id = ${tenantId}::uuid AND ${PENDENTE}`
+      WHERE s.id = ${sedeId}::uuid AND s.tenant_id = ${tenantId}::uuid AND ${pendente(geocodificaAttiva)}`
     return riga ?? null
   }
 
-  /** `undefined` = mai cercato; `null` = cercato e non trovato. */
+  /** `undefined` = da cercare (mai cercato, o non trovato troppo tempo fa); `null` = non trovato. */
   async leggiCache(tx: Tx, hash: string): Promise<Punto | null | undefined> {
     const riga = await tx.cacheGeocodifica.findUnique({ where: { indirizzoHash: hash } })
     if (!riga) return undefined
-    return riga.latitudine !== null && riga.longitudine !== null
-      ? { lat: riga.latitudine.toNumber(), lon: riga.longitudine.toNumber() }
-      : null
+    if (riga.latitudine !== null && riga.longitudine !== null) {
+      return { lat: riga.latitudine.toNumber(), lon: riga.longitudine.toNumber() }
+    }
+    const scadenza = Date.now() - GIORNI_NON_TROVATO * 86_400_000
+    return riga.createdAt.getTime() < scadenza ? undefined : null
   }
 
   async scriviCache(tx: Tx, hash: string, punto: Punto | null): Promise<void> {
-    await tx.cacheGeocodifica.createMany({
-      data: [
-        { indirizzoHash: hash, latitudine: punto?.lat ?? null, longitudine: punto?.lon ?? null },
-      ],
-      skipDuplicates: true,
+    const valori = {
+      latitudine: punto?.lat ?? null,
+      longitudine: punto?.lon ?? null,
+      createdAt: new Date(),
+    }
+    await tx.cacheGeocodifica.upsert({
+      where: { indirizzoHash: hash },
+      create: { indirizzoHash: hash, ...valori },
+      update: valori,
     })
   }
 
@@ -111,8 +148,7 @@ export class CoordinateSediRepository {
   }
 
   /**
-   * Scrive il risultato solo se la sede e' ancora come letta: indirizzo uguale, stessa origine, ancora da
-   * calcolare. Un punto messo a mano o un indirizzo cambiato durante la geocodifica vincono.
+   * Scrive il risultato solo se la sede e' ancora come letta (v. `comeLetta`). Un punto messo a mano o un indirizzo cambiato durante la geocodifica vincono.
    */
   async scriviCalcolo(
     tx: Tx,
@@ -141,10 +177,19 @@ export class CoordinateSediRepository {
     return n === 1
   }
 
+  /** Tentativo finito in errore: la sede resta da calcolare, ma passa in fondo alla coda. */
+  async segnaTentativo(tx: Tx, tenantId: string, sedeId: string): Promise<void> {
+    await tx.$executeRaw`
+      UPDATE sedi_ditte s SET coordinate_aggiornate_il = now()
+      WHERE s.id = ${sedeId}::uuid AND s.tenant_id = ${tenantId}::uuid`
+  }
+
+  /** Indirizzo, origine e momento dell'ultimo calcolo uguali a quelli letti: nessuno l'ha toccata. */
   private comeLetta(tenantId: string, letta: SedePendente): Prisma.Sql {
-    return Prisma.sql`s.id = ${letta.id}::uuid AND s.tenant_id = ${tenantId}::uuid AND ${PENDENTE}
+    return Prisma.sql`s.id = ${letta.id}::uuid AND s.tenant_id = ${tenantId}::uuid 
       AND ${HASH_ATTUALE} = ${letta.hash}
-      AND s.coordinate_origine IS NOT DISTINCT FROM ${letta.origine}::origine_coordinate`
+      AND s.coordinate_origine IS NOT DISTINCT FROM ${letta.origine}::origine_coordinate
+      AND s.coordinate_aggiornate_il IS NOT DISTINCT FROM ${letta.aggiornateIl}::timestamptz`
   }
 
   // --- pagina delle coordinate ---------------------------------------------------------------
