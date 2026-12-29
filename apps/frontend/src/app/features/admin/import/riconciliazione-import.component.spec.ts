@@ -283,6 +283,34 @@ describe('RiconciliazioneImportComponent', () => {
     expect(component.errore()).toContain('cambiato')
   })
 
+  it('azienda cambiata in un altra scheda: mostra il messaggio dell errore', () => {
+    setup('SUPER_ADMIN')
+    service.leggi.and.returnValue(
+      of(
+        rapporto({
+          valutazione: {
+            chiudibile: true,
+            differenzeAperte: [],
+            campioniSenzaEsito: 0,
+            campioniNonCorrispondono: 0,
+          },
+        })
+      )
+    )
+    apriRapporto()
+    service.chiudi.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 403,
+            error: { error: 'AZIENDA_CAMBIATA', message: 'Non salvato: azienda cambiata.' },
+          })
+      )
+    )
+    component.chiudi()
+    expect(component.errore()).toBe('Non salvato: azienda cambiata.')
+  })
+
   it('un rapporto chiuso non permette azioni: chiusura disabilitata con la sua ragione', () => {
     setup('SUPER_ADMIN')
     service.leggi.and.returnValue(of(rapporto({ stato: 'CHIUSO' })))

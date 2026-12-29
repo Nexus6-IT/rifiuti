@@ -808,6 +808,24 @@ describe('MudComponent', () => {
       expect(component.presentazione()?.status).toBe('SUBMITTED')
     })
 
+    it('azienda cambiata in un altra scheda: dice quello, non che serve un amministratore', async () => {
+      mud.segnaPresentato.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 403,
+              error: { error: 'AZIENDA_CAMBIATA', message: 'Non salvato: azienda cambiata.' },
+            })
+        )
+      )
+      crea()
+      component.apriSegnatura()
+      component.confermaSpuntata = true
+      component.conferma()
+      await fixture.whenStable()
+      expect(toast.error).toHaveBeenCalledOnceWith('Non salvato: azienda cambiata.')
+    })
+
     it('la data della presentazione e un calendario in italiano, non oltre oggi', async () => {
       mud.segnaPresentato.and.returnValue(of(stato({ status: 'SUBMITTED' })))
       crea()

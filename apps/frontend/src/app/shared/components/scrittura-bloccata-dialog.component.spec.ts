@@ -36,7 +36,7 @@ describe('ScritturaBloccataDialogComponent', () => {
     avviso.mostra()
     aggiorna()
     expect(document.body.querySelectorAll('.p-dialog').length).toBe(1)
-    expect(testo()).toContain("Hai cambiato azienda o utente in un'altra scheda")
+    expect(testo()).toContain("Azienda o utente sono cambiati in un'altra scheda")
     expect(testo()).toContain('Non è stato salvato nulla')
 
     premi('sb-ricarica')
