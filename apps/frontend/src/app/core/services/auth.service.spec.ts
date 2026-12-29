@@ -257,6 +257,31 @@ describe('AuthService', () => {
       httpMock.expectOne(`${api}/auth/logout`).flush(null)
       expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
     })
+
+    it('se la rimozione non risponde, dopo 2 secondi parte il logout col suo tempo intero', fakeAsync(() => {
+      const service = makeService()
+      localStorage.setItem('accessToken', 'at')
+      localStorage.setItem('refreshToken', 'rt')
+      localStorage.setItem(
+        'wasteflow.push.ufficio.endpoint',
+        'https://fcm.googleapis.com/fcm/send/abcdefgh'
+      )
+      service.logout().subscribe()
+      const rimozione = httpMock.expectOne(`${api}/push/sottoscrizione/annulla`)
+
+      tick(2000)
+      expect(rimozione.cancelled).toBe(true)
+      const req = httpMock.expectOne(`${api}/auth/logout`)
+      expect(req.request.body).toEqual({ refreshToken: 'rt' })
+
+      // I 2 secondi della rimozione non si tolgono ai 5 del logout.
+      tick(4999)
+      expect(req.cancelled).toBeFalsy()
+      tick(1)
+      expect(req.cancelled).toBe(true)
+      expect(localStorage.getItem('accessToken')).toBeNull()
+      expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
+    }))
   })
 
   describe('isTokenValid', () => {

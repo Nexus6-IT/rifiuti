@@ -40,6 +40,9 @@ interface RefreshResponse {
 /** Attesa massima del server al logout: poi la sessione si chiude comunque su questo browser. */
 const ATTESA_LOGOUT_MS = 5000
 
+/** Attesa massima per togliere il telefono dagli avvisi push: non deve consumare quella del logout. */
+const ATTESA_RIMOZIONE_PUSH_MS = 2000
+
 @Injectable({
   providedIn: 'root',
 })
@@ -209,14 +212,15 @@ export class AuthService {
       .get(PushUfficioService)
       .rimuoviPrimaDelLogout()
       .pipe(
+        timeout(ATTESA_RIMOZIONE_PUSH_MS),
+        catchError(() => of(null)),
         // Il refresh token serve al backend per chiudere la sessione: senza, risponde 400 e resta valida.
-        switchMap(() =>
-          this.http.post<void>(`${this.apiUrl}/auth/logout`, {
-            refreshToken: this.getRefreshToken(),
-          })
-        ),
         // Un server che non risponde non deve tenere aperta la sessione su questo browser.
-        timeout(ATTESA_LOGOUT_MS),
+        switchMap(() =>
+          this.http
+            .post<void>(`${this.apiUrl}/auth/logout`, { refreshToken: this.getRefreshToken() })
+            .pipe(timeout(ATTESA_LOGOUT_MS))
+        ),
         tap(() => {
           this.clearSession()
           this.router.navigate(['/login'])
