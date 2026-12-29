@@ -34,7 +34,7 @@ export function ruoloCartaceaPerContratto(ruolo: RuoloCopiaCartacea): RuoloContr
 
 /**
  * Come sappiamo che la copia presso l'ente e' il file di cui abbiamo l'impronta: `ESITO_INVIO` = lo dice l'esito del
- * nostro invio; `ELENCO_ENTE` = l'abbiamo adottata dall'elenco dell'ente, che non espone il file (puo' essere un altro).
+ * nostro invio; `ELENCO_ENTE` = una persona l'ha riconosciuta nell'elenco dell'ente, che non espone il file.
  */
 export type ProvenienzaCopiaCartacea = 'ESITO_INVIO' | 'ELENCO_ENTE'
 
@@ -117,6 +117,8 @@ export interface RichiestaInvioCopia {
   soloSeUnica?: boolean
   /** `true` = una persona ha confermato l'invio sapendo che un tentativo precedente e' senza esito. */
   nuovoInvioConfermato?: boolean
+  /** `true` = una persona ha confermato l'invio anche se una copia e' gia' registrata (mai se e' certo questo file). */
+  ancheSeRegistrata?: boolean
 }
 
 export interface PrenotazioneInvio {
@@ -143,14 +145,18 @@ export function valutaPrenotazioneInvio(
   copie: readonly CopiaCartaceaRentri[],
   richiesta: Pick<
     RichiestaInvioCopia,
-    'sha256' | 'margineMs' | 'soloSeUnica' | 'nuovoInvioConfermato'
+    'sha256' | 'margineMs' | 'soloSeUnica' | 'nuovoInvioConfermato' | 'ancheSeRegistrata'
   >,
   adesso: Date
 ): Exclude<EsitoPrenotazioneInvio, { esito: 'PRENOTATA' }> | null {
   const certe = copie.filter(c => !eEsitoIncerto(c))
-  const stessa = certe.find(c => c.sha256 === richiesta.sha256)
+  const { ancheSeRegistrata } = richiesta
+  const stessa = certe.find(
+    c => c.sha256 === richiesta.sha256 && (c.provenienza === 'ESITO_INVIO' || !ancheSeRegistrata)
+  )
   if (stessa) return { esito: 'GIA_REGISTRATA', copia: stessa }
-  if (richiesta.soloSeUnica && certe.length > 0) return { esito: 'ALTRA_COPIA_REGISTRATA' }
+  if (richiesta.soloSeUnica && !ancheSeRegistrata && certe.length > 0)
+    return { esito: 'ALTRA_COPIA_REGISTRATA' }
   // Anche un ALTRO file: finche' non se ne conosce l'esito non si saprebbe a quale dei due attribuire la copia.
   const partitoIl = (c: CopiaCartaceaRentri): number => c.caricataIl?.getTime() ?? 0
   const [ultimo] = copie.filter(eInvioInSospeso).sort((a, b) => partitoIl(b) - partitoIl(a))
@@ -189,14 +195,18 @@ export interface FiltriCopieCartacee {
 }
 
 /**
- * Un'adozione dall'elenco non riscrive una copia confermata dall'esito del nostro invio (registrata intanto da un'altra
- * richiesta): cambierebbe l'impronta di un file certo con quella di uno presunto.
+ * Una copia riconosciuta nell'elenco non riscrive quella registrata intanto da un'altra richiesta: ne' se l'ha
+ * confermata l'esito del nostro invio, ne' se un'altra persona l'ha riconosciuta per un altro file.
  */
 export function adozioneSuperata(
-  esistente: { provenienza: string | null } | null | undefined,
-  dati: Pick<NuovaCopiaCartacea, 'provenienza'>
+  esistente: { provenienza: string | null; sha256: string | null } | null | undefined,
+  dati: Pick<NuovaCopiaCartacea, 'provenienza' | 'sha256'>
 ): boolean {
-  return esistente?.provenienza === 'ESITO_INVIO' && dati.provenienza === 'ELENCO_ENTE'
+  if (dati.provenienza !== 'ELENCO_ENTE') return false
+  return (
+    esistente?.provenienza === 'ESITO_INVIO' ||
+    (esistente?.provenienza === 'ELENCO_ENTE' && esistente.sha256 !== dati.sha256)
+  )
 }
 
 /**

@@ -32,11 +32,12 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
       )
     const definitiva = trovaPer(dati.identificativoEnte)
     const provvisoria = trovaPer(dati.sostituisceIdentificativo)
+    // Prima di liberare la provvisoria: se la copia e' di un altro file, il nostro invio resta senza esito.
+    if (definitiva && adozioneSuperata(definitiva, dati)) return { ...definitiva }
     if (definitiva && provvisoria && definitiva !== provvisoria) {
       provvisoria.caricataIl = null
       provvisoria.aggiornataIl = adesso
     }
-    if (definitiva && adozioneSuperata(definitiva, dati)) return { ...definitiva }
     const gia = definitiva ?? provvisoria
     const { stato, confermataIl } = risolviStatoCopiaCartacea(gia, dati)
     if (gia) {
@@ -90,7 +91,13 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     richiesta: RichiestaInvioCopia
   ): Promise<EsitoPrenotazioneInvio> {
     if (this.errore) throw this.errore
-    const { margineMs: _m, soloSeUnica: _s, nuovoInvioConfermato: _n, ...dati } = richiesta
+    const {
+      margineMs: _m,
+      soloSeUnica: _s,
+      nuovoInvioConfermato: _n,
+      ancheSeRegistrata: _a,
+      ...dati
+    } = richiesta
     const adesso = new Date()
     const copie = this.righe.filter(
       r => r.tenantId === tenantId && r.verso === 'CARICATA' && r.numeroFir === richiesta.numeroFir

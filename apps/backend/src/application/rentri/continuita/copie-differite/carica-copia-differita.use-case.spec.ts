@@ -50,6 +50,7 @@ function crea(
     segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? 'CARICATA'),
     segnaErrore: jest.fn().mockResolvedValue(true),
     annulla: jest.fn().mockResolvedValue(true),
+    rilascia: jest.fn().mockResolvedValue(true),
   }
   const carica =
     o.carica ?? jest.fn().mockResolvedValue({ copia: { id: 'copia-1' }, giaPresente: false })
@@ -184,6 +185,39 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     expect((esito as { messaggio: string }).messaggio).toMatch(
       /non è stata inviata di nuovo.*conferma/
     )
+  })
+
+  it('copia riconosciuta dall utente: nessun errore, la scansione torna in attesa col suo file', async () => {
+    const { uc, repo } = crea({
+      caricata: 'DA_CONFERMARE',
+      carica: jest.fn().mockResolvedValue({ copia: { id: 'copia-0' }, giaPresente: true }),
+    })
+    const conferma = { userId: 'u1', copiaRiconosciuta: 'x' }
+    expect(await uc.execute('t1', 'c1', conferma)).toEqual({
+      copiaId: 'copia-0',
+      giaPresente: true,
+    })
+    expect(repo.rilascia).toHaveBeenCalledWith('t1', 'c1')
+    expect(repo.segnaErrore).not.toHaveBeenCalled()
+  })
+
+  it('copia gia registrata: si invia solo se l utente ha confermato proprio quello', async () => {
+    const altri = { registrata: true, incerta: null }
+    const no = crea({ altri })
+    const e = await errore(no.uc.execute('t1', 'c1', { userId: 'u1', nuovoInvio: true }))
+    expect((e as DomainException).metadata?.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
+    expect(no.carica).not.toHaveBeenCalled()
+    const si = crea({ altri })
+    await si.uc.execute('t1', 'c1', { userId: 'u1', ancheSeRegistrata: true })
+    expect(si.carica).toHaveBeenCalledTimes(1)
+  })
+
+  it('copia da riconoscere: per il job e definitivo e il messaggio dice cosa fare', () => {
+    const esito = traduciErroreScansione(
+      DomainException.businessRuleViolation('COPIA_CARTACEA_DA_VERIFICARE', 'testo')
+    )
+    expect(esito).toMatchObject({ ok: false, definitivo: true })
+    expect((esito as { messaggio: string }).messaggio).toMatch(/Serve una persona.*se è la tua/)
   })
 
   it('la conferma dell utente arriva al caricamento', async () => {

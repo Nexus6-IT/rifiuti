@@ -80,7 +80,7 @@ export class CaricaCopiaCartaceaDto {
   note?: string
 }
 
-/** Le conferme esplicite dell'utente dopo un 409 che le chiedeva (`COPIA_CARTACEA_POSSIBILE_DOPPIONE`). */
+/** Le conferme esplicite dell'utente dopo un 409 che le chiedeva (possibile doppione o copia da riconoscere). */
 export class ConfermaCaricamentoDto {
   @ApiPropertyOptional({
     description: 'true = invia lo stesso, sapendo che la copia può risultare doppia presso l’ente.',
@@ -88,6 +88,32 @@ export class ConfermaCaricamentoDto {
   @IsOptional()
   @IsBoolean({ message: 'Il campo nuovoInvio è vero o falso.' })
   nuovoInvio?: boolean
+
+  @ApiPropertyOptional({
+    description: 'true = invia anche se per il FIR c’è già una copia registrata.',
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'Il campo ancheSeRegistrata è vero o falso.' })
+  ancheSeRegistrata?: boolean
+
+  @ApiPropertyOptional({
+    description: 'Identificativo della copia presso l’ente riconosciuta come quella giusta.',
+  })
+  @IsOptional()
+  @IsString()
+  @Length(1, 200, { message: 'La copia indicata non è valida.' })
+  copiaRiconosciuta?: string
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Copie presso l’ente che non sono quella giusta.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100, { message: 'Al massimo 100 copie escluse.' })
+  @IsString({ each: true })
+  @Length(1, 200, { each: true, message: 'Una delle copie indicate non è valida.' })
+  copieEscluse?: string[]
 }
 
 /** Campo `dati` di `POST rentri/copie-cartacee`: i dati della copia e, se serve, la conferma dell'utente. */

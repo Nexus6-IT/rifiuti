@@ -1,7 +1,12 @@
+import { HttpHeaders, HttpResponse } from '@angular/common/http'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
+import { of, throwError } from 'rxjs'
+import { ToastService } from '../../core/services/toast.service'
+import { RentriCopieCartaceeService } from './rentri-copie-cartacee.service'
 import {
   ConfermaCopiaCartaceaComponent,
+  CopiaDaRiconoscere,
   RichiestaConferma,
   richiestaConfermaDa,
 } from './conferma-copia-cartacea.component'
@@ -11,6 +16,16 @@ const err409 = (codice: string, details?: unknown) => ({
   error: { error: codice, message: 'testo del backend', details },
 })
 
+const COPIA: CopiaDaRiconoscere = {
+  identificativo: 'fuori-1',
+  dataEmissione: '2026-11-20T00:00:00.000Z',
+  caricataIl: '2026-11-21T09:00:00.000Z',
+  caricataDa: 'Trasporti SRL',
+  unitaLocale: 'OP0001-MI0001',
+  produttore: 'Produttore SRL',
+  note: null,
+}
+
 describe('richiestaConfermaDa', () => {
   it('il possibile doppione chiede la conferma del nuovo invio', () => {
     expect(richiestaConfermaDa(err409('COPIA_CARTACEA_POSSIBILE_DOPPIONE'))).toEqual({
@@ -18,6 +33,41 @@ describe('richiestaConfermaDa', () => {
       messaggio: 'testo del backend',
       risposta: { nuovoInvio: true },
     })
+  })
+
+  it('copia gia registrata: conferma dedicata, diversa da quella del doppione; le risposte si sommano', () => {
+    for (const codice of [
+      'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA',
+      'COPIA_DIFFERITA_DA_CONFERMARE',
+    ]) {
+      expect(richiestaConfermaDa(err409(codice))).toEqual({
+        tipo: 'GIA_REGISTRATA',
+        messaggio: 'testo del backend',
+        risposta: { ancheSeRegistrata: true },
+      })
+    }
+    expect(
+      richiestaConfermaDa(err409('COPIA_CARTACEA_POSSIBILE_DOPPIONE'), {
+        ancheSeRegistrata: true,
+        copieEscluse: ['a'],
+      })?.risposta
+    ).toEqual({ ancheSeRegistrata: true, copieEscluse: ['a'], nuovoInvio: true })
+  })
+
+  it('copia da riconoscere: porta le copie; una nuova domanda azzera la conferma del nuovo invio', () => {
+    expect(
+      richiestaConfermaDa(err409('COPIA_CARTACEA_DA_VERIFICARE', { copie: [COPIA] }), {
+        nuovoInvio: true,
+        copieEscluse: ['a'],
+      })
+    ).toEqual({
+      tipo: 'DA_RICONOSCERE',
+      messaggio: 'testo del backend',
+      risposta: { copieEscluse: ['a'] },
+      copie: [COPIA],
+    })
+    // Senza l'elenco non c'e' niente da scegliere: resta un errore.
+    expect(richiestaConfermaDa(err409('COPIA_CARTACEA_DA_VERIFICARE'))).toBeNull()
   })
 
   it('gli altri errori non chiedono niente', () => {
@@ -31,10 +81,18 @@ describe('ConfermaCopiaCartaceaComponent', () => {
   let fixture: ComponentFixture<ConfermaCopiaCartaceaComponent>
   let risposte: unknown[]
   let annullate: number
+  const service = jasmine.createSpyObj<RentriCopieCartaceeService>('copie', [
+    'scaricaDaRiconoscere',
+  ])
+  const toast = jasmine.createSpyObj<ToastService>('toast', ['error'])
 
   function mostra(richiesta: RichiestaConferma | null): void {
     TestBed.configureTestingModule({
       imports: [ConfermaCopiaCartaceaComponent, NoopAnimationsModule],
+      providers: [
+        { provide: RentriCopieCartaceeService, useValue: service },
+        { provide: ToastService, useValue: toast },
+      ],
     })
     fixture = TestBed.createComponent(ConfermaCopiaCartaceaComponent)
     risposte = []
@@ -68,5 +126,51 @@ describe('ConfermaCopiaCartaceaComponent', () => {
     expect(risposte).toEqual([])
     premi('conferma-copia-invia')
     expect(risposte).toEqual([{ nuovoInvio: true }])
+  })
+
+  describe('copia da riconoscere', () => {
+    const richiesta: RichiestaConferma = {
+      tipo: 'DA_RICONOSCERE',
+      messaggio: 'è questa?',
+      risposta: { copieEscluse: ['a'] },
+      copie: [COPIA, { ...COPIA, identificativo: 'fuori-2', caricataDa: null }],
+    }
+
+    it('mostra i dati di ogni copia; niente «Carica lo stesso»', () => {
+      mostra(richiesta)
+      const testo = q('conferma-copia-voce-fuori-1')?.textContent ?? ''
+      for (const atteso of ['Trasporti SRL', 'OP0001-MI0001', 'Produttore SRL', '21/11/2026']) {
+        expect(testo).toContain(atteso)
+      }
+      expect(q('conferma-copia-voce-fuori-2')).not.toBeNull()
+      expect(q('conferma-copia-invia')).toBeNull()
+    })
+
+    it('«È questa» indica la copia', () => {
+      mostra(richiesta)
+      premi('conferma-copia-riconosci-fuori-2')
+      expect(risposte).toEqual([{ copieEscluse: ['a'], copiaRiconosciuta: 'fuori-2' }])
+    })
+
+    it('«Nessuna di queste» le esclude tutte, insieme a quelle di prima, senza confermare un nuovo invio', () => {
+      mostra(richiesta)
+      premi('conferma-copia-nessuna')
+      expect(risposte).toEqual([{ copieEscluse: ['a', 'fuori-1', 'fuori-2'] }])
+    })
+
+    it('scarica la copia per confrontarla; se non si puo lo dice e la domanda resta', () => {
+      mostra(richiesta)
+      service.scaricaDaRiconoscere.and.returnValue(
+        of(new HttpResponse({ body: new Blob(['x']), headers: new HttpHeaders() }))
+      )
+      const clic = spyOn(HTMLAnchorElement.prototype, 'click')
+      premi('conferma-copia-scarica-fuori-1')
+      expect(service.scaricaDaRiconoscere).toHaveBeenCalledWith('fuori-1')
+      expect(clic).toHaveBeenCalled()
+      service.scaricaDaRiconoscere.and.returnValue(throwError(() => ({ status: 409 })))
+      premi('conferma-copia-scarica-fuori-1')
+      expect(toast.error).toHaveBeenCalled()
+      expect(risposte).toEqual([])
+    })
   })
 })

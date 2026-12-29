@@ -17,7 +17,7 @@ describe('RentriCopieCartaceeController', () => {
   const carica = { execute: jest.fn() }
   const aggiorna = { execute: jest.fn() }
   const conferma = { execute: jest.fn() }
-  const scarica = { execute: jest.fn() }
+  const scarica = { execute: jest.fn(), daRiconoscere: jest.fn() }
   const copie = { elenca: jest.fn() }
   const salvaDiff = { execute: jest.fn() }
   const caricaDiff = { execute: jest.fn() }
@@ -423,6 +423,56 @@ describe('RentriCopieCartaceeController', () => {
         codice: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
         message: 'testo',
       })
+    })
+
+    it('409 «da verificare»: le copie da riconoscere viaggiano in `details`; le risposte si validano', async () => {
+      const copie = [{ identificativo: 'fuori-1', caricataDa: 'Trasporti SRL' }]
+      caricaDiff.execute.mockRejectedValueOnce(
+        new DomainException('testo', 'BUSINESS_RULE_VIOLATION', {
+          rule: 'COPIA_CARTACEA_DA_VERIFICARE',
+          details: 'testo',
+          copie,
+        })
+      )
+      const e = await controller.caricaScansione(ID, 'B', REQ, {}).catch(x => x)
+      expect(e.getResponse()).toMatchObject({
+        error: 'COPIA_CARTACEA_DA_VERIFICARE',
+        details: { copie },
+      })
+      const con = (conferma: unknown) => JSON.stringify({ ...JSON.parse(dati), conferma })
+      carica.execute.mockResolvedValue({ copia: copia(), giaPresente: true })
+      const buona = { copiaRiconosciuta: 'fuori-1', copieEscluse: ['a'], ancheSeRegistrata: true }
+      await controller.carica('B', REQ, con(buona), file() as any)
+      expect(carica.execute.mock.calls[0][0].conferma).toEqual({ userId: 'u1', ...buona })
+      for (const cattiva of [
+        { copiaRiconosciuta: 'a'.repeat(201) },
+        { copiaRiconosciuta: '' },
+        { copieEscluse: [''] },
+        { copieEscluse: Array(101).fill('a') },
+        { altro: true },
+      ]) {
+        await expect(
+          controller.carica('B', REQ, con(cattiva), file() as any)
+        ).rejects.toBeInstanceOf(BadRequestException)
+      }
+    })
+
+    it('GET documento da riconoscere: scarica la copia dell ente non ancora registrata; identificativo non valido = 400', async () => {
+      scarica.daRiconoscere.mockResolvedValue({
+        nomeFile: 'x.pdf',
+        mime: 'application/pdf',
+        contenuto: PDF,
+      })
+      const res = { set: jest.fn(), send: jest.fn() }
+      await controller.documentoDaRiconoscere('fuori-1', 'B', REQ, res as any)
+      expect(scarica.daRiconoscere).toHaveBeenCalledWith('B', 'fuori-1')
+      expect(res.send).toHaveBeenCalledWith(PDF)
+      for (const id of ['../x', '..', '', undefined]) {
+        await expect(
+          controller.documentoDaRiconoscere(id as string, 'B', REQ, res as any)
+        ).rejects.toBeInstanceOf(BadRequestException)
+      }
+      expect(scarica.daRiconoscere).toHaveBeenCalledTimes(1)
     })
 
     it('salvare in continuita non accetta la conferma: 400', async () => {

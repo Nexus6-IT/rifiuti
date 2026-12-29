@@ -362,6 +362,17 @@ export class CopieDifferiteRepository {
     })
   }
 
+  /** Il caricamento e' finito senza inviare e senza errori: la scansione torna in attesa, col suo file. */
+  async rilascia(tenantId: string, id: string): Promise<boolean> {
+    return this.nelTenant(tenantId, async () => {
+      const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+        where: { id, tenantId, stato: { in: [...STATI_APERTI] } },
+        data: { stato: 'DA_CARICARE', erroreCodice: null, aggiornataIl: new Date() },
+      })
+      return count > 0
+    })
+  }
+
   /** L'esito di un tentativo fallito: `IN_ERRORE` con il solo codice (mai il testo dell'ente, mai il file). */
   async segnaErrore(tenantId: string, id: string, codice: string): Promise<boolean> {
     return this.nelTenant(tenantId, async () => {

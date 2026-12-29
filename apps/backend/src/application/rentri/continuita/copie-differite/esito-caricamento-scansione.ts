@@ -1,5 +1,5 @@
 import { DomainException } from '../../../../domain/shared/domain-exception'
-import { CODICE_POSSIBILE_DOPPIONE } from '../../invio-copia-in-sospeso'
+import { CODICE_COPIA_DA_VERIFICARE, CODICE_POSSIBILE_DOPPIONE } from '../../invio-copia-in-sospeso'
 import { codiceErroreCopiaDifferita } from './carica-copia-differita.use-case'
 
 /** Esito del caricamento di una scansione salvata come lo vede l'esecutore del riallineamento. */
@@ -20,6 +20,8 @@ const CODICI_RIPROVABILI: ReadonlySet<string> = new Set([
 const MESSAGGI_PER_UNA_PERSONA: Readonly<Record<string, string>> = {
   [CODICE_POSSIBILE_DOPPIONE]:
     'Serve una persona: un invio precedente è senza esito e l’ente non mostra la copia. La scansione non è stata inviata di nuovo. Controlla sul portale RENTRI, poi premi «Carica la scansione salvata» e conferma',
+  [CODICE_COPIA_DA_VERIFICARE]:
+    'Serve una persona: presso l’ente c’è già una copia per questo FIR e non è certo che sia questa. La scansione non è stata inviata. Premi «Carica la scansione salvata» e indica se è la tua',
 }
 
 /**

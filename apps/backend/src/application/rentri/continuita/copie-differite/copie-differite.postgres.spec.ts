@@ -1191,23 +1191,38 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
     })
 
     describe('esito incerto (punti 2 e 3)', () => {
-      it('un ALTRO file dall esito incerto e poi arrivato all ente: la copia e la sua, non della scansione salvata', async () => {
+      const riconosco = (identificativo: unknown): ConfermaCopiaCartacea => ({
+        userId: null,
+        copiaRiconosciuta: String(identificativo),
+      })
+
+      it('un ALTRO file dall esito incerto e poi arrivato all ente: non si attribuisce, si chiede', async () => {
         const s = await scenarioInvio('AltroFile SRL')
         s.ente.errore = incerto()
         await s.aMano(ALTRO_PDF).catch(() => undefined) // l'ente l'ha acquisita, noi non lo sappiamo
         s.ente.errore = null
         await s.passano(11)
+        const [{ identificativo }] = s.ente.copie
         const e = await s.differita().catch(x => x)
-        expect(regola(e)).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
+        expect(regola(e)).toBe('COPIA_CARTACEA_DA_VERIFICARE')
+        expect(e.metadata.copie).toMatchObject([{ identificativo }])
         expect(s.ente.post).toBe(1)
-        const righe = await s.righe()
-        expect(righe).toHaveLength(1)
-        expect(righe[0]).toMatchObject({
-          identificativoEnte: s.ente.copie[0].identificativo,
-          sha256: createHash('sha256').update(ALTRO_PDF).digest('hex'),
-          firId: s.fir,
-        })
-        // La scansione salvata non e' data per caricata: il suo file resta.
+        expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
+        // La riconosce chi ha caricato l'altro file: prende il posto del suo invio in sospeso.
+        await s.aMano(ALTRO_PDF, riconosco(identificativo))
+        expect(await s.righe()).toMatchObject([
+          {
+            identificativoEnte: identificativo,
+            sha256: createHash('sha256').update(ALTRO_PDF).digest('hex'),
+            firId: s.fir,
+            provenienza: 'ELENCO_ENTE',
+          },
+        ])
+        // Ora la scansione salvata e' di troppo: lo decide l'utente, il file resta.
+        expect(regola(await s.differita().catch(x => x))).toBe(
+          'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA'
+        )
+        expect(s.ente.post).toBe(1)
         expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
       })
 
@@ -1220,31 +1235,100 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         produttore: { codice_fiscale: '12345678903' },
       })
 
-      it('X senza esito e mai arrivata, W dal portale attribuita a X: il file della scansione resta', async () => {
+      it('X senza esito, W dal portale: nessun invio finche l utente non risponde; «e questa» registra e tiene il file', async () => {
         const s = await scenarioInvio('PortaleDopo SRL')
         s.ente.acquisisce = false
         s.ente.errore = incerto()
         await s.differita().catch(() => undefined)
         await s.passano(11)
-        s.ente.copie.push(dalPortale())
-        expect(regola(await s.differita().catch(x => x))).toBe('COPIA_DIFFERITA_DA_CONFERMARE')
+        const w = dalPortale()
+        s.ente.copie.push(w)
+        for (const conferma of [undefined, nuovoInvio]) {
+          expect(regola(await s.differita(conferma).catch(x => x))).toBe(
+            'COPIA_CARTACEA_DA_VERIFICARE'
+          )
+        }
+        expect(s.ente.post).toBe(1)
+        expect(await s.audit()).toHaveLength(0)
+        expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
+
+        expect(await s.differita(riconosco(w.identificativo))).toMatchObject({ giaPresente: true })
         expect(s.ente.post).toBe(1)
         expect(await lettura(s.scansione.id)).toEqual({
-          stato: 'IN_ERRORE',
+          stato: 'DA_CARICARE',
           file_nullo: false,
           copia_id: null,
         })
-        expect((await s.righe())[0].provenienza).toBe('ELENCO_ENTE')
-        // Riprovare non invia e non cancella.
+        expect(await s.righe()).toMatchObject([
+          { identificativoEnte: w.identificativo, provenienza: 'ELENCO_ENTE' },
+        ])
+        expect(await s.audit()).toMatchObject([
+          {
+            action: 'RENTRI_COPIA_CARTACEA_RICONOSCIUTA',
+            firId: s.fir,
+            metadata: { copiaRiconosciuta: w.identificativo },
+          },
+        ])
+        // Riprovare senza altre conferme non invia e non cancella.
         expect(regola(await s.differita().catch(x => x))).toBe('COPIA_DIFFERITA_DA_CONFERMARE')
         expect(s.ente.post).toBe(1)
         expect((await lettura(s.scansione.id)).file_nullo).toBe(false)
+        // Era un'altra: con la conferma dedicata il file parte, una volta sola, e la scansione si chiude.
+        s.ente.acquisisce = true
+        s.ente.errore = null
+        const anche = { userId: null, ancheSeRegistrata: true }
+        expect(await s.differita(anche)).toMatchObject({ giaPresente: false })
+        expect(s.ente.post).toBe(2)
+        expect(await lettura(s.scansione.id)).toMatchObject({ stato: 'CARICATA', file_nullo: true })
       })
 
-      it('W gia presso l ente, X a mano registrata su W, poi il controllo del job: il file resta', async () => {
+      it('«non e questa»: serve anche la conferma del doppione, poi parte un invio solo; tutto nell audit', async () => {
+        const s = await scenarioInvio('NonQuesta SRL')
+        const w = dalPortale()
+        s.ente.copie.push(w)
+        const no = { userId: null, copieEscluse: [w.identificativo] }
+        expect(regola(await s.differita(no).catch(x => x))).toBe(
+          'COPIA_CARTACEA_POSSIBILE_DOPPIONE'
+        )
+        expect(s.ente.post).toBe(0)
+        expect(await s.differita({ ...no, nuovoInvio: true })).toMatchObject({ giaPresente: false })
+        expect(s.ente.post).toBe(1)
+        expect(await lettura(s.scansione.id)).toMatchObject({ stato: 'CARICATA', file_nullo: true })
+        expect((await s.audit()).map(a => a.action)).toEqual([
+          'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA',
+          'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO',
+        ])
+      })
+
+      it('due colleghi riconoscono la stessa copia per due file diversi: vale il primo', async () => {
+        const s = await scenarioInvio('DueColleghi SRL')
+        const w = dalPortale()
+        s.ente.copie.push(w)
+        const registro = new CopieCartaceeRentriPrismaRepository(app)
+        const base = {
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA' as const,
+          ruolo: 'TRASPORTATORE' as const,
+          stato: 'CARICATA' as const,
+          identificativoEnte: w.identificativo,
+          provenienza: 'ELENCO_ENTE' as const,
+        }
+        await s.aMano(ALTRO_PDF, riconosco(w.identificativo))
+        const altra = await TenantContext.run({ tenantId: s.az.tenantId }, async () =>
+          registro.registra(s.az.tenantId, { ...base, sha256: SHA_PDF })
+        )
+        expect(altra.sha256).toBe(createHash('sha256').update(ALTRO_PDF).digest('hex'))
+        expect(regola(await s.aMano(PDF, riconosco(w.identificativo)).catch(x => x))).toBe(
+          'COPIA_CARTACEA_SCELTA_NON_VALIDA'
+        )
+      })
+
+      it('W gia presso l ente, X a mano riconosciuta in W, poi il controllo del job: il file resta', async () => {
         const s = await scenarioInvio('PortalePrima SRL')
-        s.ente.copie.push(dalPortale())
-        expect(await s.aMano()).toMatchObject({ giaPresente: true })
+        const w = dalPortale()
+        s.ente.copie.push(w)
+        expect(regola(await s.aMano().catch(x => x))).toBe('COPIA_CARTACEA_DA_VERIFICARE')
+        expect(await s.aMano(PDF, riconosco(w.identificativo))).toMatchObject({ giaPresente: true })
         expect(await repo.chiudiGiaRegistrata(s.az.tenantId, s.fir)).toBe(false)
         expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
       })
@@ -1307,7 +1391,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         }
       })
 
-      it('la copia del PRIMO tentativo compare dopo il secondo: si registra, nessun terzo POST', async () => {
+      it('la copia del PRIMO tentativo compare dopo il secondo: si chiede, nessun terzo POST', async () => {
         const s = await scenarioInvio('PrimoTardi SRL')
         s.ente.errore = incerto()
         await s.aMano().catch(() => undefined)
@@ -1319,7 +1403,8 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         tardiva.data_caricamento = new Date(Date.now() - 11 * MINUTI).toISOString()
         s.ente.copie.push(tardiva)
         await s.passano(11)
-        expect(await s.aMano()).toMatchObject({
+        expect(regola(await s.aMano().catch(x => x))).toBe('COPIA_CARTACEA_DA_VERIFICARE')
+        expect(await s.aMano(PDF, riconosco(tardiva.identificativo))).toMatchObject({
           giaPresente: true,
           copia: { identificativoEnte: tardiva.identificativo },
         })

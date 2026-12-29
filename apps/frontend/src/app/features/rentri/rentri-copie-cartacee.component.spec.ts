@@ -479,6 +479,32 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(q('copie-cartacee-errore-invio')?.textContent).toContain('puo essere doppia')
       })
 
+      it('piu domande di fila: ogni risposta si aggiunge a quelle gia date', () => {
+        const no = (codice: string, details?: unknown) =>
+          throwError(() => ({ status: 409, error: { error: codice, message: 'm', details } }))
+        setup('OPERATOR', [], { scansioni: [scansione()] })
+        fixture.detectChanges()
+        continuita.caricaScansione.and.returnValue(no('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA'))
+        component.caricaScansione(scansione())
+        continuita.caricaScansione.and.returnValue(
+          no('COPIA_CARTACEA_DA_VERIFICARE', { copie: [{ identificativo: 'w' }] })
+        )
+        component.rispondi(component.daConfermare()!.richiesta.risposta)
+        expect(component.daConfermare()?.richiesta).toEqual(
+          jasmine.objectContaining({
+            tipo: 'DA_RICONOSCERE',
+            risposta: { ancheSeRegistrata: true },
+          })
+        )
+        continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: true }))
+        component.rispondi({ ancheSeRegistrata: true, copiaRiconosciuta: 'w' })
+        expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', {
+          ancheSeRegistrata: true,
+          copiaRiconosciuta: 'w',
+        })
+        expect(toast.success.calls.mostRecent().args[1]).toBe('Copia riconosciuta')
+      })
+
       it('scansione salvata: stessa domanda, stesso id', () => {
         setup('OPERATOR', [], { scansioni: [scansione()] })
         continuita.caricaScansione.and.returnValue(doppione())

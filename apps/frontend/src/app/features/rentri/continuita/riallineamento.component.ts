@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router'
 import { ToastService } from '../../../core/services/toast.service'
 import {
   ConfermaCopiaCartaceaComponent,
+  MESSAGGIO_SCANSIONE_RICONOSCIUTA,
   RichiestaConferma,
   richiestaConfermaDa,
 } from '../conferma-copia-cartacea.component'
@@ -422,15 +423,17 @@ export class RiallineamentoComponent implements OnChanges {
       next: esito => {
         this.caricamento.set(null)
         this.toast.success(
-          esito.giaPresente
-            ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
-            : 'La scansione è stata caricata presso l’ente.'
+          conferma?.copiaRiconosciuta
+            ? MESSAGGIO_SCANSIONE_RICONOSCIUTA
+            : esito.giaPresente
+              ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
+              : 'La scansione è stata caricata presso l’ente.'
         )
         this.carica()
       },
       error: err => {
         this.caricamento.set(null)
-        const richiesta = richiestaConfermaDa(err)
+        const richiesta = richiestaConfermaDa(err, conferma)
         if (richiesta) this.daConfermare.set({ voce: v, richiesta })
         else {
           this.toast.error(

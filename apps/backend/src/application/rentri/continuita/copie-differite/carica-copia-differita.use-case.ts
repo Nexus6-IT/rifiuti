@@ -100,7 +100,7 @@ export class CaricaCopiaDifferitaUseCase {
       normalizzaNumeroFir(riga.numeroFir),
       createHash('sha256').update(riga.file).digest('hex')
     )
-    if (altri.registrata) {
+    if (altri.registrata && !conferma?.ancheSeRegistrata) {
       throw DomainException.businessRuleViolation(
         CODICE_COPIA_GIA_REGISTRATA,
         MESSAGGIO_COPIA_GIA_REGISTRATA
@@ -130,6 +130,11 @@ export class CaricaCopiaDifferitaUseCase {
       // Se nel frattempo un altro giro l'ha chiusa, il risultato e' lo stesso: la copia e' registrata.
       const chiusura = await this.repository.segnaCaricata(tenantId, id, esito.copia.id)
       if (chiusura === 'DA_CONFERMARE') {
+        // L'ha appena riconosciuta l'utente: e' registrata. Il file non e' provato uguale, quindi lo elimina lui.
+        if (conferma?.copiaRiconosciuta) {
+          await this.repository.rilascia(tenantId, id)
+          return { copiaId: esito.copia.id, giaPresente: true }
+        }
         throw DomainException.businessRuleViolation(
           CODICE_COPIA_DA_CONFERMARE,
           MESSAGGIO_COPIA_DA_CONFERMARE

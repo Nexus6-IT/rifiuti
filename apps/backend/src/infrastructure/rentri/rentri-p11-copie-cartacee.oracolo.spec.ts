@@ -167,6 +167,7 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
         partitaIva: cfDi[where.id],
       })),
     },
+    activityLog: { create: jest.fn().mockResolvedValue({}) },
   }
 
   function ambiente() {
@@ -207,7 +208,13 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
       prisma,
       logger
     )
-    const scarica = new ScaricaCopiaCartaceaUseCase(client.copie, cartacee, moduli as any, prisma)
+    const scarica = new ScaricaCopiaCartaceaUseCase(
+      client.copie,
+      cartacee,
+      moduli as any,
+      prisma,
+      unita as any
+    )
     return { carica, aggiorna, conferma, scarica, cartacee, client }
   }
 
@@ -263,7 +270,7 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
     expect(elenco.risultati).toEqual([])
   })
 
-  it('l ente rifiuta (copia digitale gia caricata per un FIR accettato): 409 col motivo, nulla registrato', async () => {
+  it('l ente rifiuta (copia digitale gia caricata per un FIR accettato): 409 col motivo, nessuna copia registrata', async () => {
     await completamentoAutomatico()
     await app.inject({
       method: 'POST',
@@ -281,7 +288,9 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
     const e = await carica.execute(comando()).catch(x => x)
     expect(e.metadata.rule).toBe('COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')
     expect(e.metadata.details).toMatch(/copia digitale/i)
-    expect(cartacee.righe).toHaveLength(0)
+    // Resta la riga provvisoria liberata: nessuna copia e nessun invio in sospeso.
+    expect(cartacee.righe.map(r => r.caricataIl)).toEqual([null])
+    expect(cartacee.righe.filter(r => !r.identificativoEnte.startsWith('incerta:'))).toEqual([])
   })
 
   it('senza il completamento dell ente il polling si ferma: COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA', async () => {
@@ -329,7 +338,7 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
     ).rejects.toMatchObject({ metadata: { rule: 'COPIA_CARTACEA_NON_CONFERMATA' } })
   })
 
-  it('esito incerto: polling scaduto, poi nuovo tentativo ritrova la copia presso l ente senza un secondo POST', async () => {
+  it('esito incerto: polling scaduto, poi l utente riconosce la copia presso l ente, senza un secondo POST', async () => {
     const mittente = ambiente()
     // L'ente accetta il POST ma non completa in tempo.
     await expect(mittente.carica.execute(comando())).rejects.toMatchObject({
@@ -342,9 +351,16 @@ describe('copie cartacee — contro la fake RENTRI (in-process)', () => {
       T_TRASP
     )
     expect(elenco1.risultati).toHaveLength(1)
-    // Ora l'ente ha completato: il nuovo tentativo non carica di nuovo, registra quella che c'e'.
+    // L'ente ha completato e il margine e' passato: il nuovo tentativo non carica di nuovo, chiede se e' quella.
     await completamentoAutomatico()
-    const ripresa = await mittente.carica.execute(comando())
+    mittente.cartacee.righe[0].caricataIl = new Date(Date.now() - 11 * 60_000)
+    const e = await mittente.carica.execute(comando()).catch(x => x)
+    expect(e.metadata.rule).toBe('COPIA_CARTACEA_DA_VERIFICARE')
+    const [{ identificativo }] = e.metadata.copie
+    expect((await mittente.scarica.daRiconoscere(T_TRASP, identificativo)).contenuto).toEqual(PDF)
+    const ripresa = await mittente.carica.execute(
+      comando({ conferma: { userId: null, copiaRiconosciuta: identificativo } })
+    )
     expect(ripresa.giaPresente).toBe(true)
     const elenco2 = await mittente.client.copie.elencaCopieCartaceeCaricate(
       SITO_TRASP,

@@ -4,12 +4,12 @@ import type { MimeCopiaCartacea } from '../../copie-cartacee-rentri.port'
 /** Il FIR ha gia' una copia registrata presso l'ente con un altro file: la scansione salvata non si invia. */
 export const CODICE_COPIA_GIA_REGISTRATA = 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA'
 export const MESSAGGIO_COPIA_GIA_REGISTRATA =
-  'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata; se è sbagliata, carica il file giusto dalla pagina «Copie cartacee dei FIR».'
+  'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata; altrimenti conferma di voler inviare anche questa, e presso l’ente le copie saranno due.'
 
 /** La copia registrata ha l'impronta della scansione ma viene dall'elenco dell'ente: il file salvato non si cancella. */
 export const CODICE_COPIA_DA_CONFERMARE = 'COPIA_DIFFERITA_DA_CONFERMARE'
 export const MESSAGGIO_COPIA_DA_CONFERMARE =
-  'Presso l’ente c’è già una copia per questo FIR, ma non è certo che sia questa scansione: non viene inviata e il file resta salvato. Scarica la copia dalla pagina «Copie cartacee dei FIR»: se è quella giusta, elimina la scansione salvata.'
+  'Presso l’ente c’è già una copia per questo FIR, ma non è certo che sia questa scansione: non viene inviata e il file resta salvato. Scarica la copia dalla pagina «Copie cartacee dei FIR». Se è quella giusta, elimina la scansione salvata; altrimenti conferma di voler inviare anche questa, e presso l’ente le copie saranno due.'
 
 /** Esito della chiusura di una scansione: `DA_CONFERMARE` = file conservato, `NON_APERTA` = gia' chiusa da altri. */
 export type EsitoChiusuraScansione = 'CARICATA' | 'DA_CONFERMARE' | 'NON_APERTA'

@@ -51,6 +51,12 @@ export interface DatiCopiaCartacea {
 export interface ConfermaCaricamento {
   /** Invia lo stesso, sapendo che la copia può risultare doppia presso l'ente. */
   nuovoInvio?: boolean
+  /** Invia anche se per il FIR risulta già registrata una copia. */
+  ancheSeRegistrata?: boolean
+  /** «È questa»: l'identificativo della copia presso l'ente. Si registra quella, senza inviare. */
+  copiaRiconosciuta?: string
+  /** «Nessuna di queste»: gli identificativi delle copie presso l'ente che non sono quella giusta. */
+  copieEscluse?: string[]
 }
 
 /**
@@ -108,6 +114,15 @@ export class RentriCopieCartaceeService {
       `${this.API_URL}/${id}/conferma`,
       respingi ? { respingi: true } : {}
     )
+  }
+
+  /** Il documento di una copia presso l'ente non ancora registrata, per dire se è quella giusta. */
+  scaricaDaRiconoscere(identificativo: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.API_URL}/da-riconoscere/documento`, {
+      params: { identificativo },
+      responseType: 'blob',
+      observe: 'response',
+    })
   }
 
   /** Il documento, chiesto all'ente a ogni richiesta. */

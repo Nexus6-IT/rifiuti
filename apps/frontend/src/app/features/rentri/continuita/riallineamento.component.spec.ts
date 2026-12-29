@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { provideRouter } from '@angular/router'
+import { RentriCopieCartaceeService } from '../rentri-copie-cartacee.service'
 import { of, throwError } from 'rxjs'
 import { ToastService } from '../../../core/services/toast.service'
 import {
@@ -135,6 +136,7 @@ describe('RiallineamentoComponent', () => {
       imports: [RiallineamentoComponent],
       providers: [
         provideRouter([]),
+        { provide: RentriCopieCartaceeService, useValue: {} },
         { provide: ContinuitaService, useValue: service },
         { provide: ToastService, useValue: toast },
       ],
@@ -241,6 +243,7 @@ describe('RiallineamentoComponent', () => {
       imports: [RiallineamentoComponent],
       providers: [
         provideRouter([]),
+        { provide: RentriCopieCartaceeService, useValue: {} },
         { provide: ContinuitaService, useValue: service },
         {
           provide: ToastService,

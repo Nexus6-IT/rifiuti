@@ -10,6 +10,7 @@ import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import {
   ConfermaCopiaCartaceaComponent,
+  MESSAGGIO_SCANSIONE_RICONOSCIUTA,
   RichiestaConferma,
   richiestaConfermaDa,
 } from './conferma-copia-cartacea.component'
@@ -785,12 +786,19 @@ export class RentriCopieCartaceeComponent implements OnInit {
     this.service.carica(file, dati, conferma).subscribe({
       next: esito => {
         this.invioInCorso.set(false)
-        this.toast.success(
-          esito.giaPresente
-            ? 'Questa scansione era già stata caricata per il FIR: non è stata inviata di nuovo.'
-            : "La copia cartacea è stata caricata presso l'ente.",
-          esito.giaPresente ? 'Copia già caricata' : 'Copia caricata'
-        )
+        if (conferma?.copiaRiconosciuta) {
+          this.toast.success(
+            "La copia presso l'ente è registrata per il FIR. Non è stato inviato niente.",
+            'Copia riconosciuta'
+          )
+        } else {
+          this.toast.success(
+            esito.giaPresente
+              ? 'Questa scansione era già stata caricata per il FIR: non è stata inviata di nuovo.'
+              : "La copia cartacea è stata caricata presso l'ente.",
+            esito.giaPresente ? 'Copia già caricata' : 'Copia caricata'
+          )
+        }
         this.file = null
         this.fileScelto.set(false)
         this.form.reset()
@@ -801,7 +809,7 @@ export class RentriCopieCartaceeComponent implements OnInit {
       error: err => {
         this.invioInCorso.set(false)
         this.erroreInvio.set(this.messaggio(err, 'Impossibile caricare la copia cartacea'))
-        const richiesta = richiestaConfermaDa(err)
+        const richiesta = richiestaConfermaDa(err, conferma)
         if (richiesta) {
           this.daConfermare.set({ richiesta, ripeti: c => this.invia(file, dati, c) })
         }
@@ -837,18 +845,22 @@ export class RentriCopieCartaceeComponent implements OnInit {
     this.continuita.caricaScansione(s.id, conferma).subscribe({
       next: esito => {
         this.inCorso.set(null)
-        this.toast.success(
-          esito.giaPresente
-            ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
-            : "La scansione è stata caricata presso l'ente.",
-          'Scansione caricata'
-        )
+        if (conferma?.copiaRiconosciuta) {
+          this.toast.success(MESSAGGIO_SCANSIONE_RICONOSCIUTA, 'Copia riconosciuta')
+        } else {
+          this.toast.success(
+            esito.giaPresente
+              ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
+              : "La scansione è stata caricata presso l'ente.",
+            'Scansione caricata'
+          )
+        }
         this.caricaScansioni()
         this.load()
       },
       error: err => {
         this.inCorso.set(null)
-        const richiesta = richiestaConfermaDa(err)
+        const richiesta = richiestaConfermaDa(err, conferma)
         if (richiesta) {
           this.daConfermare.set({ richiesta, ripeti: c => this.caricaScansione(s, c) })
         } else {

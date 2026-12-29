@@ -49,7 +49,10 @@ import {
 import { AggiornaCopieCartaceeRentriUseCase } from '../../application/rentri/aggiorna-copie-cartacee-rentri.use-case'
 import { traduciErroreEnte } from './traduci-errore-ente'
 import { ConfermaCopiaCartaceaUseCase } from '../../application/rentri/conferma-copia-cartacea.use-case'
-import { ScaricaCopiaCartaceaUseCase } from '../../application/rentri/scarica-copia-cartacea.use-case'
+import {
+  ScaricaCopiaCartaceaUseCase,
+  type DocumentoCopiaCartacea,
+} from '../../application/rentri/scarica-copia-cartacea.use-case'
 import {
   CopiaCartaceaRentri,
   ICopieCartaceeRentriRepository,
@@ -96,6 +99,7 @@ const RULE_CONFLITTO = new Set([
   'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',
   'COPIA_CARTACEA_DA_VERIFICARE',
   'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+  'COPIA_CARTACEA_SCELTA_NON_VALIDA',
   'COPIA_CARTACEA_NON_RICEVUTA',
   'COPIA_CARTACEA_NON_CONFERMATA',
   'COPIA_CARTACEA_NON_DISPONIBILE',
@@ -506,6 +510,49 @@ export class RentriCopieCartaceeController {
     }
   }
 
+  /**
+   * Il documento di una copia presso l'ente che WasteFlow non ha registrata, per dire se e' quella giusta. Dichiarata
+   * prima di `:id/documento`.
+   */
+  @Get('da-riconoscere/documento')
+  @ApiOperation({ summary: 'Scarica una copia presso l’ente ancora da riconoscere' })
+  @ApiResponse({ status: 200, description: 'PDF, JPG o PNG' })
+  async documentoDaRiconoscere(
+    @Query('identificativo') identificativo: string,
+    @TenantId() tenantId: string,
+    @Req() req: any,
+    @Res() res: Response
+  ): Promise<void> {
+    await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
+    // Finisce in un percorso verso l'ente: codificato, e mai un segmento di soli punti.
+    if (
+      typeof identificativo !== 'string' ||
+      identificativo.length > 200 ||
+      /^\.*$|[/\\]/.test(identificativo)
+    ) {
+      throw new BadRequestException('La copia indicata non è valida.')
+    }
+    try {
+      this.consegna(res, await this.scaricaCopia.daRiconoscere(tenantId, identificativo))
+    } catch (error) {
+      this.registraErrore('Download copia cartacea da riconoscere non riuscito', error, {
+        tenantId,
+      })
+      throw this.mappaErrore(error)
+    }
+  }
+
+  private consegna(res: Response, doc: DocumentoCopiaCartacea): void {
+    res.set({
+      'Content-Type': doc.mime,
+      'Content-Disposition': contentDisposition('attachment', doc.nomeFile),
+      'Content-Length': doc.contenuto.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    })
+    res.send(doc.contenuto)
+  }
+
   /** Il documento della copia, chiesto all'ente a ogni richiesta e controllato prima di consegnarlo. */
   @Get(':id/documento')
   @ApiOperation({ summary: 'Scarica il documento della copia cartacea' })
@@ -519,15 +566,7 @@ export class RentriCopieCartaceeController {
   ): Promise<void> {
     await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
     try {
-      const doc = await this.scaricaCopia.execute(tenantId, copiaId)
-      res.set({
-        'Content-Type': doc.mime,
-        'Content-Disposition': contentDisposition('attachment', doc.nomeFile),
-        'Content-Length': doc.contenuto.length,
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'private, no-store',
-      })
-      res.send(doc.contenuto)
+      this.consegna(res, await this.scaricaCopia.execute(tenantId, copiaId))
     } catch (error) {
       this.registraErrore('Download copia cartacea RENTRI non riuscito', error, {
         tenantId,
@@ -569,6 +608,8 @@ export class RentriCopieCartaceeController {
           // Il filtro globale espone `error`: e' il codice che legge l'interfaccia.
           error: rule,
           message: error.metadata?.details ?? error.message,
+          // Le copie presso l'ente fra cui l'utente riconosce la sua.
+          ...(error.metadata?.copie ? { details: { copie: error.metadata.copie } } : {}),
         })
       }
     }

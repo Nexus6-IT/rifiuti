@@ -555,13 +555,15 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         copieClient: RentriCopieClient,
         cartacee: ICopieCartaceeRentriRepository,
         moduli: ModuliAttiviService,
-        prisma: PrismaService
-      ) => new ScaricaCopiaCartaceaUseCase(copieClient, cartacee, moduli, prisma),
+        prisma: PrismaService,
+        unitaLocale: RentriUnitaLocaleService
+      ) => new ScaricaCopiaCartaceaUseCase(copieClient, cartacee, moduli, prisma, unitaLocale),
       inject: [
         RentriCopieClient,
         ICopieCartaceeRentriRepository,
         ModuliAttiviService,
         PrismaService,
+        RentriUnitaLocaleService,
       ],
     },
     {

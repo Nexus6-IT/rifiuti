@@ -104,7 +104,8 @@ describe('copie cartacee ricevute', () => {
       client as any,
       cartacee,
       moduli as any,
-      prisma as any
+      prisma as any,
+      unita as any
     )
     return { aggiorna, conferma, scarica, client, cartacee, firRepo }
   }
@@ -486,6 +487,23 @@ describe('copie cartacee ricevute', () => {
         Object.assign(new Error('x'), { status: 404 })
       )
       await expect(scarica.execute(TENANT, id)).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_NON_DISPONIBILE' },
+      })
+    })
+
+    it('copia presso l ente da riconoscere: si scarica con la propria unita locale', async () => {
+      const { scarica, client } = await conCopia()
+      client.documentoCopiaCartaceaCaricata.mockResolvedValue({
+        nome_file: 'fuori.pdf',
+        content: Buffer.from('%PDF-1.4 x').toString('base64'),
+      })
+      const doc = await scarica.daRiconoscere(TENANT, 'fuori-1')
+      expect(client.documentoCopiaCartaceaCaricata).toHaveBeenCalledWith(SITO, 'fuori-1', TENANT)
+      expect(doc).toMatchObject({ nomeFile: 'fuori.pdf', mime: 'application/pdf' })
+      client.documentoCopiaCartaceaCaricata.mockRejectedValue(
+        Object.assign(new Error('x'), { status: 404 })
+      )
+      await expect(scarica.daRiconoscere(TENANT, 'fuori-1')).rejects.toMatchObject({
         metadata: { rule: 'COPIA_CARTACEA_NON_DISPONIBILE' },
       })
     })

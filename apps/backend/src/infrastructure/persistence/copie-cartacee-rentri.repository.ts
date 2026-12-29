@@ -71,13 +71,14 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
       const provvisoria = dati.sostituisceIdentificativo
         ? await trovaPer(dati.sostituisceIdentificativo)
         : null
+      // Prima di liberare la provvisoria: se la copia e' di un altro file, il nostro invio resta senza esito.
+      if (definitiva && adozioneSuperata(definitiva, dati)) return aCopia(definitiva)
       if (definitiva && provvisoria && definitiva.id !== provvisoria.id) {
         await tx.firCopiaCartaceaRentri.update({
           where: { id: provvisoria.id },
           data: { caricataIl: null, aggiornataIl: new Date() },
         })
       }
-      if (definitiva && adozioneSuperata(definitiva, dati)) return aCopia(definitiva)
       const gia = definitiva ?? provvisoria
       const { stato, confermataIl } = risolviStatoCopiaCartacea(gia as never, dati)
       if (!gia) {

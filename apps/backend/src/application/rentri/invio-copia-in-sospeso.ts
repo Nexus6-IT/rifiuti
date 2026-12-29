@@ -31,6 +31,43 @@ export function errorePossibileDoppione(o: {
   )
 }
 
+/** Una copia presso l'ente che nessun nostro esito conferma, con i dati che aiutano a riconoscerla. */
+export interface CopiaDaRiconoscere {
+  identificativo: string
+  /** ISO 8601, come `caricataIl`; `null` se l'ente non da' una data leggibile. */
+  dataEmissione: string | null
+  caricataIl: string | null
+  caricataDa: string | null
+  unitaLocale: string | null
+  produttore: string | null
+  note: string | null
+}
+
+export const CODICE_COPIA_DA_VERIFICARE = 'COPIA_CARTACEA_DA_VERIFICARE'
+
+/** 409: l'ente ha gia' una copia e non sappiamo se e' quella. `metadata.copie` porta i dati per riconoscerla. */
+export function erroreCopiaDaVerificare(o: {
+  copie: CopiaDaRiconoscere[]
+  inSospeso: { nomeFile: string | null } | null
+}): DomainException {
+  const nome = o.inSospeso?.nomeFile ? ` di «${o.inSospeso.nomeFile}»` : ''
+  const nostro = o.inSospeso ? ` Può venire dal nostro invio${nome} rimasto senza esito.` : ''
+  const messaggio = `Presso l'ente c'è già una copia per questo FIR, ma non è certo che sia la tua.${nostro} Indica se è quella giusta: fino ad allora la scansione non viene inviata.`
+  return new DomainException(messaggio, 'BUSINESS_RULE_VIOLATION', {
+    rule: CODICE_COPIA_DA_VERIFICARE,
+    details: messaggio,
+    copie: o.copie,
+  })
+}
+
+/** 409: le copie presso l'ente non sono questa. Inviarla ne aggiunge un'altra: lo si conferma. */
+export function erroreCopiaInPiu(): DomainException {
+  return DomainException.businessRuleViolation(
+    CODICE_POSSIBILE_DOPPIONE,
+    "Presso l'ente c'è già una copia per questo FIR, che hai indicato come diversa dalla tua. Se la invii, le copie saranno due: conferma solo se è quello che vuoi."
+  )
+}
+
 /** Il primo minuto intero in cui si puo' riprovare, ora italiana. */
 function oraDaCuiRiprovare(partitoIl: Date): string {
   const minuto = 60_000
