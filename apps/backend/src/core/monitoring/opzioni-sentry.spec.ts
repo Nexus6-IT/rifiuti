@@ -21,6 +21,10 @@ describe('opzioni-sentry', () => {
     ])
   })
 
+  it('nessun header di tracing sulle chiamate verso l’esterno', () => {
+    expect(opzioniSentry({}).tracePropagationTargets).toEqual([])
+  })
+
   it('ripulisciEventoSentry toglie corpo, header, cookie e query', () => {
     const evento: any = {
       request: {

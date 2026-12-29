@@ -269,6 +269,9 @@ export function opzioniSentry(env: NodeJS.ProcessEnv): Sentry.NodeOptions {
     environment: env.SENTRY_ENVIRONMENT ?? env.NODE_ENV ?? 'development',
     release: env.APP_VERSION,
     sendDefaultPii: false,
+    // Senza, l'SDK aggiunge `sentry-trace` e `baggage` (chiave del progetto, release, ambiente) a ogni
+    // chiamata in uscita, enti e servizi esterni compresi. Vale anche col tracing spento.
+    tracePropagationTargets: [],
     integrations: [
       Sentry.httpIntegration({ maxIncomingRequestBodySize: 'none' }),
       Sentry.requestDataIntegration({
