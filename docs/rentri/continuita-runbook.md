@@ -2,7 +2,7 @@
 
 Pila 8 (piano `docs/superpowers/plans/2026-12-08-continuita-rentri.md`). Cosa fare quando l'ente RENTRI non risponde, chi lo fa e cosa resta da verificare prima di accendere qualcosa verso l'ente vero.
 
-> **Stato in produzione.** Niente di questo gira verso l'ente reale: la sonda è **spenta** (`RENTRI_SONDA_ENTE_ATTIVA` assente dal compose di produzione, lo verifica `infrastruttura-prod.guard.spec.ts`) e le soglie sono indicative. Il rilevamento e il riallineamento sono provati solo contro la fake (`tools/rentri-fake`). Vedi «Cosa NON è acceso» in fondo.
+> **Stato in produzione.** Niente di questo gira verso l'ente reale: la sonda è **spenta** (`RENTRI_SONDA_ENTE_ATTIVA` passata vuota dal compose di produzione, lo verifica `infrastruttura-prod.guard.spec.ts`) e le soglie sono indicative. Il rilevamento e il riallineamento sono provati solo contro la fake (`tools/rentri-fake`). Vedi «Cosa NON è acceso» in fondo.
 
 Tutti i testi dell'interfaccia dicono «secondo le verifiche di WasteFlow»: il rilevamento è un aiuto, non una dichiarazione dell'ente (L8).
 
@@ -133,10 +133,10 @@ Nessuno di questi punti blocca la fake; tutti vanno chiusi **prima** di accender
 
 ## 9. Cosa NON è acceso in produzione
 
-- **La sonda** (`RENTRI_SONDA_ENTE_ATTIVA`): assente dal compose. Qualsiasi valore diverso da `true` la spegne. Senza sonda resta solo il segnale passivo e lo stato scade a `SCONOSCIUTO` dopo 15 minuti senza nuovi fallimenti.
+- **La sonda** (`RENTRI_SONDA_ENTE_ATTIVA`): passata vuota dal compose. Qualsiasi valore diverso da `true` la spegne. Senza sonda resta solo il segnale passivo e lo stato scade a `SCONOSCIUTO` dopo 15 minuti senza nuovi fallimenti.
 - **I cron accorciati** (`RENTRI_SONDA_CRON`, `RENTRI_VALUTAZIONE_CRON`, `RENTRI_RIALLINEAMENTO_CRON`) e le soglie ridotte dell'e2e: non passati; valgono i default.
 - **Le soglie** (`RENTRI_CONTINUITA_*`, `RENTRI_TRASMISSIONE_PERICOLOSI_GIORNI`) sono stime prudenti, non norma.
-- **Il caricamento automatico delle scansioni salvate** (`RENTRI_COPIA_DIFFERITA_AUTOMATICA`): assente dal compose, spento (L4 e L6 aperti). Resta il caricamento con il clic.
+- **Il caricamento automatico delle scansioni salvate** (`RENTRI_COPIA_DIFFERITA_AUTOMATICA`): passato vuoto dal compose, spento (L4 e L6 aperti). Resta il caricamento con il clic.
 - **Nessuna chiamata verso l'ente reale** da parte di continuità e riallineamento: provati solo contro la fake.
 - **Nessun avviso email o push**: solo in app. Le email del disservizio esistono ma sono spente: `RENTRI_AVVISI_EMAIL_ATTIVI` (vedi «Avvisi email»).
 
