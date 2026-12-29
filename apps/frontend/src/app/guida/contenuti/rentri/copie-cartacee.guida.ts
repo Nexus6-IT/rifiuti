@@ -59,6 +59,11 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
     '**Salva la scansione** vale solo per un FIR su carta della continuità in corso, non annullato.',
     'Il numero deve essere quello vidimato del FIR. La tua azienda deve essere il trasportatore.',
     'Le scansioni salvate in continuità non partono da sole: caricale con il pulsante.',
+    '**Questa scansione è già in caricamento**: l’ente non ha ancora dato l’esito. Riprova dopo l’ora scritta nel messaggio.',
+    '**È in corso il caricamento di un altro file**: per lo stesso FIR ne parte uno alla volta. Il messaggio dice quale file e da che ora riprovare.',
+    '**L’ente non mostra in questo momento le copie già caricate**: la copia non è partita. Riprova fra qualche minuto.',
+    '**Presso l’ente c’è già una copia con una data precedente**: la tua non è partita, per non caricarla due volte. Controllala sul portale RENTRI.',
+    'Se non è certo che la copia presso l’ente sia la tua scansione, il file salvato resta. Scarica la copia: se è quella giusta, elimina la scansione salvata.',
     'Con la continuità attiva non puoi controllare, confermare o caricare copie presso l’ente.',
     '**Elimina** cancella il file salvato: dovrai caricarlo di nuovo.',
     "Il collegamento con RENTRI può essere sull'ambiente di prova dell'ente.",
@@ -94,5 +99,5 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
     },
   ],
   collegate: ['/rentri/continuita'],
-  versione: 1,
+  versione: 2,
 }
