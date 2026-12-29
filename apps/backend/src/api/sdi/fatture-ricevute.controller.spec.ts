@@ -309,6 +309,23 @@ describe('FattureRicevuteController', () => {
         )
       })
 
+      it('confermaProva: arriva all’archivio, anche per le voci di uno zip; altri valori → 400', async () => {
+        const conferma = (valore: string, nome: string, contenuto: Buffer) =>
+          http()
+            .post('/fatture-ricevute/caricamento')
+            .query({ confermaProva: valore })
+            .attach('file', contenuto, nome)
+        archivia.mockResolvedValue(archiviato('a.xml'))
+        const zip = await new JSZip().file('a.xml', '<x/>').generateAsync({ type: 'nodebuffer' })
+        await conferma('true', 'a.xml', Buffer.from('<x/>')).expect(200)
+        await conferma('true', 'a.zip', zip).expect(200)
+        expect(archivia).toHaveBeenCalledTimes(2)
+        for (const [, , origine] of archivia.mock.calls) {
+          expect(origine).toEqual({ tipo: 'CARICAMENTO', utenteId: UTENTE, confermaProva: true })
+        }
+        await conferma('forse', 'a.xml', Buffer.from('<x/>')).expect(400)
+      })
+
       it.each(['a.xml_metaDato.xml', 'IT01_b.xml.p7m_METADATO.XML'])(
         'file di metadati da solo (%s): ignorato come nello zip',
         async nome => {

@@ -51,12 +51,14 @@ export interface EsitoFatturaArchiviata {
   data: string
   cedente: string
   tipoDocumento: string
-  esito: 'NUOVA' | 'GIA_PRESENTE'
+  /** `DI_PROVA`: in archivio c'è solo quella di prova. */
+  esito: 'NUOVA' | 'GIA_PRESENTE' | 'DI_PROVA'
 }
 
 export interface EsitoArchiviazioneFile {
   nomeFile: string
-  esito: 'ARCHIVIATO' | 'GIA_PRESENTE' | 'RIFIUTATO'
+  /** `DA_CONFERMARE`: non archiviato; `fatture` elenca quelle già in archivio come prova. */
+  esito: 'ARCHIVIATO' | 'GIA_PRESENTE' | 'RIFIUTATO' | 'DA_CONFERMARE'
   motivo: MotivoRifiuto | null
   motivi: string[]
   fatture: EsitoFatturaArchiviata[]
@@ -78,6 +80,7 @@ export type MotivoScarto =
   | 'AMBIENTE_DIVERSO'
   | 'ERRORE_ARCHIVIAZIONE'
   | 'ID_PROVIDER_NON_VALIDO'
+  | 'INDIRIZZO_SOSTITUITO'
 
 export const TESTI_MOTIVO_SCARTO: Readonly<Record<MotivoScarto, string>> = {
   FILE_NON_VALIDO: 'file non valido',
@@ -90,6 +93,7 @@ export const TESTI_MOTIVO_SCARTO: Readonly<Record<MotivoScarto, string>> = {
     'è arrivata quando il provider era collegato in un altro ambiente (prova o produzione): se è una fattura vera, caricala a mano',
   ERRORE_ARCHIVIAZIONE: 'non è stato possibile archiviarla: caricala a mano',
   ID_PROVIDER_NON_VALIDO: 'il provider ha inviato un identificativo non valido',
+  INDIRIZZO_SOSTITUITO: 'arrivata dal collegamento precedente: caricala a mano',
 }
 
 /** Il motivo di uno scarto, col prefisso `SCARTATA:` o senza; mai il codice grezzo. */

@@ -286,6 +286,40 @@ describe('ArchiviaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)',
     expect(await files(a.id)).toHaveLength(1)
   })
 
+  it('caricare a mano un file gia presente come prova chiede conferma prima di scrivere', async () => {
+    const a = await azienda()
+    const d = dati(a.partitaIva)
+    const f = file(xmlFatturaRicevutaFake(d))
+    const prova = await servizio.archivia(a.id, f, dalProvider('p-1', 'SANDBOX'))
+    const daConfermare = {
+      esito: 'DA_CONFERMARE',
+      motivo: null,
+      fatture: [{ id: prova.fatture[0].id, numero: '42', esito: 'DI_PROVA' }],
+    }
+
+    // Lo stesso file, e un altro file con la stessa fattura fra altre nuove.
+    expect(await servizio.archivia(a.id, f, CARICAMENTO)).toMatchObject(daConfermare)
+    const conNuova = file(lotto(d, ['41', '42']), 'lotto.xml')
+    expect(await servizio.archivia(a.id, conNuova, CARICAMENTO)).toMatchObject(daConfermare)
+    expect(await conteggi(a.id)).toEqual({ file: 1, fatture: 1 })
+    expect((await fatture(a.id))[0]).toMatchObject({ ambiente: 'SANDBOX', daCaricamento: false })
+
+    const conferma: OrigineArchiviazione = { tipo: 'CARICAMENTO', utenteId, confermaProva: true }
+    expect((await servizio.archivia(a.id, f, conferma)).esito).toBe('ARCHIVIATO')
+    expect((await fatture(a.id)).map(r => r.ambiente).sort()).toEqual(['SANDBOX', null])
+    // Ora quella vera c'e': niente altra domanda.
+    expect((await servizio.archivia(a.id, f, CARICAMENTO)).esito).toBe('GIA_PRESENTE')
+    expect((await servizio.archivia(a.id, conNuova, CARICAMENTO)).esito).toBe('ARCHIVIATO')
+  })
+
+  it('una fattura di prova di un altra azienda non fa chiedere nulla', async () => {
+    const [a, b] = [await azienda(), await azienda()]
+    const prova = file(xmlFatturaRicevutaFake(dati(b.partitaIva)))
+    await servizio.archivia(b.id, prova, dalProvider('p-1', 'SANDBOX'))
+    const vera = file(xmlFatturaRicevutaFake(dati(a.partitaIva)))
+    expect((await servizio.archivia(a.id, vera, CARICAMENTO)).esito).toBe('ARCHIVIATO')
+  })
+
   it('un caricamento a mano non ha ambiente', async () => {
     const a = await azienda()
     await servizio.archivia(a.id, file(xmlFatturaRicevutaFake(dati(a.partitaIva))), CARICAMENTO)

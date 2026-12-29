@@ -67,6 +67,11 @@ describe('FattureRicevuteService', () => {
     r.flush({ esiti: [], ignorati: 0 })
   })
 
+  it('carica con la conferma per una fattura già presente come prova', () => {
+    servizio.carica(new File(['x'], 'a.xml'), true).subscribe()
+    http.expectOne(`${base}/caricamento?confermaProva=true`).flush({ esiti: [], ignorati: 0 })
+  })
+
   it('scartate: paginate, aperte o risolte', () => {
     servizio.scartate(2, 25, 'RISOLTI').subscribe()
     const r = http.expectOne(`${base}/scartate?pagina=2&perPagina=25&vista=RISOLTI`)

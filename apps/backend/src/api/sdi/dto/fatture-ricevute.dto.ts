@@ -48,6 +48,14 @@ export class RisolviArrivoDto {
   motivo: string
 }
 
+/** Nella query e non nel corpo: il multipart ammette solo il file. */
+export class CaricamentoFattureDto {
+  /** Archivia come vere anche le fatture che in archivio ci sono solo come prova. */
+  @IsOptional()
+  @IsIn(['true'])
+  confermaProva?: 'true'
+}
+
 /** Parametri di `GET /fatture-ricevute`. */
 export class ElencoFattureRicevuteDto extends PaginazioneRicevuteDto {
   @IsOptional()

@@ -42,6 +42,7 @@ import { RuoloEffettivoService } from '../me/ruolo-effettivo.service'
 import { nomeUtf8, type FileMulter } from '../pese/allegato-upload'
 import {
   ArriviScartatiDto,
+  CaricamentoFattureDto,
   ElencoFattureRicevuteDto,
   RisolviArrivoDto,
 } from './dto/fatture-ricevute.dto'
@@ -116,7 +117,11 @@ export class FattureRicevuteController {
   @ApiOperation({ summary: 'Carica un file XML, P7M o uno zip di fatture ricevute' })
   @ApiResponse({ status: 413, description: 'File oltre il limite' })
   @ApiResponse({ status: 503, description: 'CARICAMENTO_OCCUPATO' })
-  async carica(@Req() req: any, @UploadedFile() file: FileMulter | undefined) {
+  async carica(
+    @Req() req: any,
+    @UploadedFile() file: FileMulter | undefined,
+    @Query() q: CaricamentoFattureDto
+  ) {
     const tenantId = requireRequestTenantId(req)
     await richiediRuoloEffettivo(this.membership, req.user, tenantId)
     if (!file) throw new BadRequestException('Richiesta non valida: serve il file "file".')
@@ -124,7 +129,11 @@ export class FattureRicevuteController {
       this.archivio,
       tenantId,
       { nomeFile: nomeUtf8(file.originalname), contenuto: file.buffer },
-      { tipo: 'CARICAMENTO', utenteId: req.user.id }
+      {
+        tipo: 'CARICAMENTO',
+        utenteId: req.user.id,
+        ...(q.confermaProva ? { confermaProva: true } : {}),
+      }
     )
   }
 

@@ -67,6 +67,10 @@ function testoEsito(e: EsitoArchiviazioneFile): string {
     const motivi = e.motivi.length ? e.motivi.join('; ') : null
     return `Rifiutata: ${motivi ?? (e.motivo ? testoMotivoScarto(e.motivo) : 'motivo non indicato')}`
   }
+  if (e.esito === 'DA_CONFERMARE') {
+    const quali = e.fatture.map(f => `${f.numero} del ${f.data.split('-').reverse().join('/')}`)
+    return `Non caricata: già in archivio come prova (${quali.join(', ')})`
+  }
   const nuove = e.fatture.filter(f => f.esito === 'NUOVA').length
   return `Archiviata (${nuove} ${nuove === 1 ? 'nuova' : 'nuove'})`
 }
@@ -114,6 +118,15 @@ function attesaDa(err: unknown, predefinita: number): number {
 }
 
 const eZip = (file: File): boolean => /\.zip$/i.test(file.name)
+
+const daConfermare = (e: EsitoArchiviazioneFile): boolean => e.esito === 'DA_CONFERMARE'
+
+/** Dopo la conferma il file torna intero: i file che non l'aspettavano tengono il primo esito. */
+const unisci = (
+  prima: EsitoArchiviazioneFile[],
+  dopo: EsitoArchiviazioneFile[]
+): EsitoArchiviazioneFile[] =>
+  prima.length === dopo.length ? dopo.map((e, k) => (daConfermare(prima[k]) ? e : prima[k])) : dopo
 
 function troppoGrande(file: File): string | null {
   const limite = eZip(file) ? DIMENSIONE_MASSIMA_ZIP : DIMENSIONE_MASSIMA_FILE
@@ -189,6 +202,17 @@ function troppoGrande(file: File): string | null {
               </ng-container>
               {{ testo(e) }}
             </span>
+            <ng-container *ngIf="v.esiti.some(daConfermare)">
+              <span>Se è una fattura vera puoi archiviarla: non si potrà più togliere.</span>
+              <p-button
+                label="Archivia come vera"
+                severity="secondary"
+                [outlined]="true"
+                [disabled]="inCorso()"
+                (onClick)="confermaProva(i)"
+                [attr.data-testid]="'fr-conferma-prova-' + i"
+              />
+            </ng-container>
             <span
               *ngIf="v.esiti.length > 0 && v.ignorati > 0"
               class="text-secondary"
@@ -248,6 +272,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   readonly interrotto = signal(false)
   readonly testo = testoEsito
   readonly eZip = eZip
+  readonly daConfermare = daConfermare
   readonly elencoIgnorati = elencoIgnorati
   private readonly stop$ = new Subject<void>()
   private coda?: Subscription
@@ -284,11 +309,19 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
       })
     )
     const daInviare = this.voci().flatMap((v, i) => (v.stato === 'ATTESA' ? [i] : []))
-    if (daInviare.length === 0) return
+    if (daInviare.length > 0) this.avvia(daInviare)
+  }
+
+  /** Rimanda il file: le sue fatture già in archivio come prova entrano come vere. */
+  confermaProva(i: number): void {
+    if (!this.inCorso()) this.avvia([i], true)
+  }
+
+  private avvia(daInviare: number[], confermaProva = false): void {
     this.interrotto.set(false)
     this.inCorso.set(true)
     this.coda = from(daInviare)
-      .pipe(concatMap(i => (this.interrotto() ? EMPTY : this.invia(i))))
+      .pipe(concatMap(i => (this.interrotto() ? EMPTY : this.invia(i, confermaProva))))
       .subscribe({
         complete: () => {
           this.inCorso.set(false)
@@ -306,16 +339,17 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
     this.stop$.next()
   }
 
-  private invia(i: number): Observable<unknown> {
+  private invia(i: number, confermaProva: boolean): Observable<unknown> {
+    const { file, esiti: prima } = this.voci()[i]
     const attese: Attese = { troppeRichieste: 0, occupatoDal: null }
     return defer(() => {
       this.aggiorna(i, { stato: 'INVIO', nota: null })
-      return this.servizio.carica(this.voci()[i].file)
+      return confermaProva ? this.servizio.carica(file, true) : this.servizio.carica(file)
     }).pipe(
       retry({ delay: err => this.attendi(i, err, attese) }),
       map(r => ({
         stato: 'FATTO' as const,
-        esiti: r.esiti,
+        esiti: confermaProva ? unisci(prima, r.esiti) : r.esiti,
         ignorati: r.ignorati,
         nomiIgnorati: r.nomiIgnorati ?? [],
       })),

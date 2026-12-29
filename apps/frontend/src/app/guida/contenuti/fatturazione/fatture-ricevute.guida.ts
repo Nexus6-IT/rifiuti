@@ -63,7 +63,7 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
     },
   ],
   attenzione: [
-    'Una fattura caricata a mano non è mai segnata come prova: non caricare file di prova.',
+    'Una fattura caricata a mano non è mai segnata come prova. Se in archivio c’è già come prova, l’app chiede conferma con **Archivia come vera**.',
     'Oggi nessun provider reale è collegato: le fatture si caricano a mano.',
     'L’archivio è una copia di consultazione: non sostituisce la conservazione a norma.',
     'Ogni file XML o P7M può pesare al massimo 5 MB, lo zip 50 MB.',
