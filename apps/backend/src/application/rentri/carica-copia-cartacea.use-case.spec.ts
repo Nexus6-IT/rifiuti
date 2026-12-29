@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
@@ -167,12 +168,42 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
   })
 
-  it('un altra scansione dello stesso FIR si carica', async () => {
-    const { uc, client } = costruisci(fir())
+  it('un altra scansione dello stesso FIR si carica solo con la conferma dedicata', async () => {
+    const { uc, client, audit } = costruisci(fir())
     await uc.execute(comando())
-    await uc.execute(
-      comando({ file: { nomeFile: 'b.jpg', contenuto: JPG, mimeDichiarato: 'image/jpeg' } })
+    const file = { nomeFile: 'b.jpg', contenuto: JPG, mimeDichiarato: 'image/jpeg' }
+    for (const conferma of [undefined, { userId: 'u1', nuovoInvio: true }]) {
+      const e = await uc.execute(comando({ file, conferma })).catch(x => x)
+      expect(e.metadata.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
+      expect(e.metadata.details).toContain('altro file')
+      expect(e.metadata.details).not.toContain('scansione salvata')
+    }
+    expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+    expect(audit).not.toHaveBeenCalled()
+    const r = await uc.execute(
+      comando({ file, conferma: { userId: 'u1', ancheSeRegistrata: true } })
     )
+    expect(r.giaPresente).toBe(false)
+    expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(2)
+    expect(audit).toHaveBeenCalledTimes(1)
+  })
+
+  it('stesso file registrato senza sapere da dove viene: si chiede, il FIR si ricollega, con la conferma parte', async () => {
+    const f = fir()
+    const { uc, client, cartacee } = costruisci(f)
+    await uc.execute(comando())
+    Object.assign(cartacee.righe[0], { provenienza: null, firId: null })
+    const e = await uc.execute(comando()).catch(x => x)
+    expect(e.metadata.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
+    expect(e.metadata.details).toContain('non è certo')
+    expect(e.metadata.details).not.toContain('riconosciuto')
+    expect(cartacee.righe[0].firId).toBe(f.id)
+    expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+    client.attendiEsitoCaricamento.mockResolvedValue({
+      errore: false,
+      esito: { identificativo: 'cart-2' },
+    })
+    await uc.execute(comando({ conferma: { userId: 'u1', ancheSeRegistrata: true } }))
     expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(2)
   })
 
@@ -728,7 +759,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       const esito = await uc.execute(
         comando({
           file: { nomeFile: 'b.jpg', contenuto: JPG, mimeDichiarato: 'image/jpeg' },
-          ...ESCLUSA,
+          conferma: { ...ESCLUSA.conferma, ancheSeRegistrata: true },
         })
       )
       expect(esito.copia.identificativoEnte).toBe('nuova')
@@ -827,7 +858,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         expect(await uc.execute(scelta({ copiaRiconosciuta: 'fuori-1' }))).toMatchObject({
           giaPresente: true,
         })
-        expect(audit).toHaveBeenCalledTimes(1)
+        expect(cartacee.tracce).toHaveLength(1)
       })
 
       it('«non e questa»: audit, poi la conferma del doppione; con quella si invia', async () => {
@@ -847,6 +878,19 @@ describe('CaricaCopiaCartaceaUseCase', () => {
           action: 'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO',
           metadata: { copieEscluse: ['fuori-1'] },
         })
+      })
+
+      it('«non e questa» con un nostro invio senza esito: l avviso cita anche quello', async () => {
+        const { uc, client, cartacee } = costruisci(fir(), {
+          avvio: Object.assign(new Error('Bad Gateway'), { status: 502 }),
+        })
+        await uc.execute(comando()).catch(() => undefined)
+        cartacee.righe[0].caricataIl = new Date(Date.now() - 11 * 60_000)
+        client.elencaCopieCartaceeCaricate.mockResolvedValue(elencoEnte(FUORI))
+        const e = await uc.execute(scelta({ copieEscluse: ['fuori-1'] })).catch(x => x)
+        expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+        expect(e.metadata.details).toContain('«scansione.pdf»')
+        expect(e.metadata.details).toContain('senza esito')
       })
 
       it('una copia comparsa dopo la risposta fa rifare la domanda, solo per quella', async () => {
@@ -886,19 +930,6 @@ describe('CaricaCopiaCartaceaUseCase', () => {
           copia: { identificativoEnte: 'cart-1', provenienza: 'ESITO_INVIO' },
         })
         // Ora la copia e' certa: nessuna conferma la fa partire di nuovo.
-      it('«non e questa» con un nostro invio senza esito: l avviso cita anche quello', async () => {
-        const { uc, client, cartacee } = costruisci(fir(), {
-          avvio: Object.assign(new Error('Bad Gateway'), { status: 502 }),
-        })
-        await uc.execute(comando()).catch(() => undefined)
-        cartacee.righe[0].caricataIl = new Date(Date.now() - 11 * 60_000)
-        client.elencaCopieCartaceeCaricate.mockResolvedValue(elencoEnte(FUORI))
-        const e = await uc.execute(scelta({ copieEscluse: ['fuori-1'] })).catch(x => x)
-        expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
-        expect(e.metadata.details).toContain('«scansione.pdf»')
-        expect(e.metadata.details).toContain('senza esito')
-      })
-
         expect((await uc.execute(scelta({ ancheSeRegistrata: true }))).giaPresente).toBe(true)
         expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
       })
@@ -926,12 +957,36 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         await expect(uc.execute(scelta({ copiaRiconosciuta: 'fuori-1' }))).rejects.toMatchObject({
           metadata: { rule: 'COPIA_CARTACEA_SCELTA_NON_VALIDA' },
         })
-        // Non liberato: senza la conferma non si invia di nuovo.
+        expect(cartacee.tracce).toEqual([])
+        // Non liberato: servono due conferme distinte, per la copia registrata e per il nostro invio senza esito.
         expect(cartacee.righe.filter(eInvioInSospeso)).toHaveLength(1)
         await expect(uc.execute(comando())).rejects.toMatchObject({
+          metadata: { rule: 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA' },
+        })
+        await expect(uc.execute(scelta({ ancheSeRegistrata: true }))).rejects.toMatchObject({
           metadata: { rule: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE' },
         })
         expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
+      })
+
+      it('stesso file riconosciuto intanto da un collega: si chiede, non si risponde «gia presente»', async () => {
+        const { uc, client, cartacee } = costruisci(fir())
+        client.elencaCopieCartaceeCaricate.mockImplementationOnce(async () => {
+          await cartacee.registra(TENANT, {
+            numeroFir: NUMERO,
+            verso: 'CARICATA',
+            ruolo: 'TRASPORTATORE',
+            stato: 'CARICATA',
+            identificativoEnte: 'fuori-1',
+            sha256: createHash('sha256').update(comando().file.contenuto).digest('hex'),
+            provenienza: 'ELENCO_ENTE',
+          })
+          return elencoEnte()
+        })
+        await expect(uc.execute(comando())).rejects.toMatchObject({
+          metadata: { rule: 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA' },
+        })
+        expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
       })
 
       it('entro il margine non si chiede: l esito del nostro invio puo ancora arrivare', async () => {

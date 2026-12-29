@@ -173,6 +173,6 @@ function comandoDa(riga: CopiaDifferitaConFile): ComandoCaricaCopiaCartacea {
     trasportatori: d.trasportatori,
     intermediari: d.intermediari,
     note: d.note ?? null,
-    soloSeUnica: true,
+    scansioneSalvata: true,
   }
 }

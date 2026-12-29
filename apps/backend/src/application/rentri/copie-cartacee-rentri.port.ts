@@ -113,8 +113,6 @@ export interface RichiestaInvioCopia {
   produttoreDenominazione: string
   /** Quanto un invio senza esito blocca gli altri dello stesso FIR. */
   margineMs: number
-  /** `true` = non si invia se per il FIR c'e' gia' una copia registrata, anche con un altro file. */
-  soloSeUnica?: boolean
   /** `true` = una persona ha confermato l'invio sapendo che un tentativo precedente e' senza esito. */
   nuovoInvioConfermato?: boolean
   /** `true` = una persona ha confermato l'invio anche se una copia e' gia' registrata (mai se e' certo questo file). */
@@ -133,7 +131,7 @@ export type EsitoPrenotazioneInvio =
   | { esito: 'PRENOTATA'; prenotazione: PrenotazioneInvio }
   /** Questo stesso file e' gia' registrato con l'identificativo dell'ente. */
   | { esito: 'GIA_REGISTRATA'; copia: CopiaCartaceaRentri }
-  /** C'e' una copia registrata con un altro file (solo con `soloSeUnica`). */
+  /** C'e' una copia registrata con un altro file e nessuno ha confermato di volerne un'altra. */
   | { esito: 'ALTRA_COPIA_REGISTRATA' }
   /** Un invio per lo stesso FIR e' in atto o dall'esito incerto da poco: `invio` e' l'ultimo partito. */
   | { esito: 'INVIO_IN_SOSPESO'; invio: CopiaCartaceaRentri }
@@ -145,7 +143,7 @@ export function valutaPrenotazioneInvio(
   copie: readonly CopiaCartaceaRentri[],
   richiesta: Pick<
     RichiestaInvioCopia,
-    'sha256' | 'margineMs' | 'soloSeUnica' | 'nuovoInvioConfermato' | 'ancheSeRegistrata'
+    'sha256' | 'margineMs' | 'nuovoInvioConfermato' | 'ancheSeRegistrata'
   >,
   adesso: Date
 ): Exclude<EsitoPrenotazioneInvio, { esito: 'PRENOTATA' }> | null {
@@ -155,8 +153,7 @@ export function valutaPrenotazioneInvio(
     c => c.sha256 === richiesta.sha256 && (c.provenienza === 'ESITO_INVIO' || !ancheSeRegistrata)
   )
   if (stessa) return { esito: 'GIA_REGISTRATA', copia: stessa }
-  if (richiesta.soloSeUnica && !ancheSeRegistrata && certe.length > 0)
-    return { esito: 'ALTRA_COPIA_REGISTRATA' }
+  if (!ancheSeRegistrata && certe.length > 0) return { esito: 'ALTRA_COPIA_REGISTRATA' }
   // Anche un ALTRO file: finche' non se ne conosce l'esito non si saprebbe a quale dei due attribuire la copia.
   const partitoIl = (c: CopiaCartaceaRentri): number => c.caricataIl?.getTime() ?? 0
   const [ultimo] = copie.filter(eInvioInSospeso).sort((a, b) => partitoIl(b) - partitoIl(a))
@@ -185,15 +182,15 @@ export interface NuovaCopiaCartacea {
   dataEmissione?: Date | null
   produttoreDenominazione?: string | null
   caricataIl?: Date | null
+  confermataIl?: Date | null
+}
+
 /** Chi ha deciso la registrazione e perche'. Mai il file, il suo nome o i soggetti. */
 export interface TracciaRegistrazione {
   userId: string | null
   action: string
   description: string
   metadata: Record<string, string | string[]>
-}
-
-  confermataIl?: Date | null
 }
 
 export interface FiltriCopieCartacee {
@@ -240,11 +237,11 @@ export function risolviStatoCopiaCartacea(
 }
 
 export abstract class ICopieCartaceeRentriRepository {
-   * La traccia, se c'e', si scrive nella stessa transazione, e solo se la copia si registra davvero (non se
-   * {@link adozioneSuperata}).
   /**
    * Scrive la copia (una per identificativo dell'ente, verso e ruolo): la crea o ne aggiorna stato e dati. Vedi
    * {@link risolviStatoCopiaCartacea} per cio' che una lettura dell'ente non puo' sovrascrivere.
+   * La traccia, se c'e', si scrive nella stessa transazione, e solo se la copia si registra davvero (non se
+   * {@link adozioneSuperata}).
    */
   abstract registra(
     tenantId: string,

@@ -81,8 +81,8 @@ export interface ComandoCaricaCopiaCartacea {
   trasportatori?: SoggettoCopiaCartaceaInput[]
   intermediari?: SoggettoCopiaCartaceaInput[]
   note?: string | null
-  /** `true` (scansione salvata): non si invia se per il FIR c'e' gia' una copia registrata, anche con un altro file. */
-  soloSeUnica?: boolean
+  /** `true`: il file e' una scansione salvata. Cambiano i testi, e lo stesso file gia' registrato lo tratta chi chiama. */
+  scansioneSalvata?: boolean
   conferma?: ConfermaCopiaCartacea
 }
 
@@ -206,20 +206,10 @@ export class CaricaCopiaCartaceaUseCase {
     // Confermata dal nostro invio: non si reinvia mai. Altrimenti il file presso l'ente puo' essere un altro, e una
     // persona puo' chiedere di inviare questo lo stesso.
     if (esistente && (esistente.provenienza === 'ESITO_INVIO' || !conferma?.ancheSeRegistrata)) {
-      // L'aveva riconosciuta l'utente e ora ricarica lo stesso file: glielo si dice, senza lasciarlo fermo.
-      if (
-        esistente.provenienza === 'ELENCO_ENTE' &&
-        !comando.soloSeUnica &&
-        conferma?.copiaRiconosciuta !== esistente.identificativoEnte
-      ) {
-        throw DomainException.businessRuleViolation(
-          CODICE_COPIA_GIA_REGISTRATA,
-          "Per questa scansione hai già riconosciuto come tua una copia presso l'ente. Se era un'altra, puoi inviare questa: presso l'ente le copie saranno due."
-        )
-      }
       // Registrata quando il FIR non era stato riconosciuto: si ricollega, l'ente non si chiama.
       const copia =
         fir && !esistente.firId ? await this.ricollega(tenantId, esistente, fir.id) : esistente
+      this.verificaStessaCopia(copia, comando)
       return { copia, giaPresente: true }
     }
     // Gli identificativi che abbiamo gia' registrati non sono «copie trovate»: sono le nostre.
@@ -269,9 +259,8 @@ export class CaricaCopiaCartaceaUseCase {
           "La copia che hai indicato non è più fra quelle da riconoscere presso l'ente: può averla già registrata un'altra persona. Controlla l'elenco delle copie, poi riprova."
         )
       }
-      await this.audit(
-        conferma,
-        dati,
+      const caricata = dataEnteInMs(voce.data_caricamento)
+      const copia = await this.copieCartacee.registra(
         tenantId,
         {
           ...dati,
@@ -290,17 +279,6 @@ export class CaricaCopiaCartaceaUseCase {
           metadata: { numeroFir, sha256, copiaRiconosciuta: voce.identificativo },
         }
       )
-      const caricata = dataEnteInMs(voce.data_caricamento)
-      const copia = await this.copieCartacee.registra(tenantId, {
-        ...dati,
-        verso: 'CARICATA',
-        ruolo: 'TRASPORTATORE',
-        stato: 'CARICATA',
-        identificativoEnte: voce.identificativo,
-        sostituisceIdentificativo: sospesi.find(s => s.sha256 === sha256)?.identificativoEnte,
-        provenienza: 'ELENCO_ENTE',
-        caricataIl: Number.isNaN(caricata) ? new Date() : new Date(caricata),
-      })
       // Registrata intanto da un'altra richiesta con un altro file: non e' questa scansione. Si riparte da capo.
       if (copia.sha256 !== sha256) return await this.execute(comando)
       return { copia, giaPresente: true }
@@ -332,17 +310,19 @@ export class CaricaCopiaCartaceaUseCase {
     const presa = await this.copieCartacee.prenotaInvio(tenantId, {
       ...dati,
       margineMs: MARGINE_ESITO_INCERTO_MS,
-      soloSeUnica: comando.soloSeUnica,
       nuovoInvioConfermato: conferma?.nuovoInvio === true,
       ancheSeRegistrata: conferma?.ancheSeRegistrata === true,
     })
     switch (presa.esito) {
       case 'GIA_REGISTRATA':
+        this.verificaStessaCopia(presa.copia, comando)
         return { copia: presa.copia, giaPresente: true }
       case 'ALTRA_COPIA_REGISTRATA':
         throw DomainException.businessRuleViolation(
           CODICE_COPIA_GIA_REGISTRATA,
-          MESSAGGIO_COPIA_GIA_REGISTRATA
+          comando.scansioneSalvata
+            ? MESSAGGIO_COPIA_GIA_REGISTRATA
+            : "Per questo FIR è già registrata una copia cartacea con un altro file. Se è quella giusta, non serve altro; altrimenti conferma di voler inviare anche questa, e presso l'ente le copie saranno due."
         )
       case 'INVIO_IN_SOSPESO':
         throw erroreInvioInSospeso({
@@ -496,6 +476,24 @@ export class CaricaCopiaCartaceaUseCase {
       mime,
     })
     return { copia, giaPresente: false }
+  }
+
+  /**
+   * Lo stesso file risulta gia' registrato, ma nessun nostro esito dice che la copia dell'ente sia questa: a chi lo
+   * ricarica a mano lo si dice, e puo' confermare l'invio. Non lo si lascia con un «gia' presente» non certo.
+   */
+  private verificaStessaCopia(
+    copia: CopiaCartaceaRentri,
+    { scansioneSalvata, conferma }: ComandoCaricaCopiaCartacea
+  ): void {
+    if (copia.provenienza === 'ESITO_INVIO' || scansioneSalvata) return
+    if (conferma?.copiaRiconosciuta === copia.identificativoEnte) return
+    throw DomainException.businessRuleViolation(
+      CODICE_COPIA_GIA_REGISTRATA,
+      copia.provenienza === 'ELENCO_ENTE'
+        ? "Per questa scansione hai già riconosciuto come tua una copia presso l'ente. Se era un'altra, puoi inviare questa: presso l'ente le copie saranno due."
+        : "Per questo FIR questa scansione risulta già registrata, ma non è certo che la copia presso l'ente sia proprio questa. Controlla sul portale RENTRI: se è un'altra, puoi inviare questa, e presso l'ente le copie saranno due."
+    )
   }
 
   /** Traccia di una conferma dell'utente: numero del FIR e riferimenti, mai il file, il suo nome o i soggetti. */
