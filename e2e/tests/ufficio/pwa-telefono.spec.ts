@@ -58,7 +58,10 @@ const DASHBOARD = {
     ],
     byDestination: {
       recovery: { count: 14, quantity: 24800 },
+      awaiting: { count: 0, quantity: 0 },
       disposal: { count: 6, quantity: 6200 },
+      unclassified: { count: 0, quantity: 0 },
+      senzaPeso: { formulari: 0, unita: [] },
       recyclingRate: 0.8,
     },
     recyclingRate: 0.8,
@@ -108,6 +111,8 @@ const MOCK: Array<[RegExp, unknown]> = [
   // voce arriverebbe la lista vuota di ripiego (nessun `role`) e la scheda «Avvisi sul telefono»,
   // riservata agli ADMIN, non comparirebbe.
   [/\/auth\/profile$/, { id: 'u1', email: 'admin@example.test', role: 'ADMIN' }],
+  // Il ruolo che conta per azioni e schede riservate e' quello nell'azienda attiva.
+  [/\/me\/company$/, { id: 't1', ragioneSociale: 'Ecologia di prova S.r.l.', ruolo: 'ADMIN' }],
   [/\/me\/features$/, { features: ['campo', 'fir', 'ritiri'] }],
   [/\/me\/tenants$/, []],
   [/\/notifications\/unread-count$/, { count: 0 }],
@@ -154,6 +159,8 @@ test.describe('Campo P8: amministratore sul telefono (390 px)', () => {
     await conSessioneAdmin(page)
     await page.goto('/dashboard')
     await expect(page.getByText('Certificato RENTRI in scadenza')).toBeVisible()
+    // Un dato mancante nella risposta finta lascia la pagina disegnata a meta'.
+    await expect(page.getByText('Errore Applicazione')).toHaveCount(0)
     await expect(
       page.getByTestId('attenzione-voce-certificato-rentri').getByText('Urgente')
     ).toBeVisible()
