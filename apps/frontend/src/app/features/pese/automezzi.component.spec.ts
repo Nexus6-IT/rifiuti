@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing'
+import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
+import { Dialog } from 'primeng/dialog'
 import { of, throwError } from 'rxjs'
 import { AutomezziComponent } from './automezzi.component'
 import { Automezzo, PeseService, AccessoVista, ElencoConPermessi } from './pese.service'
@@ -106,6 +108,17 @@ describe('AutomezziComponent (DOM)', () => {
     expect(q('aut-portata-a1')!.textContent).toContain('3.500,5 kg')
     expect(q('aut-portata-a1')!.textContent).toContain('ADR')
     expect(q('aut-portata-a2')!.textContent!.trim()).toBe('—')
+  })
+
+  it('tara: il fuoco va sul peso e il dialog non lo riporta su «Dichiarata»', async () => {
+    apri(elenco([automezzo()]))
+    qb('aut-tara-a1')!.click()
+    fixture.detectChanges()
+    await new Promise(r => setTimeout(r, 50))
+    expect(document.activeElement?.id).toBe('tara-valore')
+    const dialoghi = fixture.debugElement.queryAll(By.directive(Dialog))
+    const tara = dialoghi.map(d => d.componentInstance as Dialog).find(d => d.visible)
+    expect(tara?.focusOnShow).toBeFalse()
   })
 
   it('invia portata e ADR, anche vuoti in modifica', () => {
