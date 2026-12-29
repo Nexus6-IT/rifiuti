@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { CurrentUser } from '../../auth/decorators/current-user.decorator'
 import type { CurrentUserPayload } from '../../auth/decorators/current-user.decorator'
 import { MembershipService } from './membership.service'
+import { RuoloEffettivoService } from './ruolo-effettivo.service'
 import { RedisService } from '../../auth/services/redis.service'
 import { ConsentiSelezioneNonValida } from '../../core/decorators/consenti-selezione-non-valida.decorator'
 
@@ -27,7 +28,8 @@ class SwitchTenantDto {
 export class MembershipController {
   constructor(
     private readonly membership: MembershipService,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly ruoloEffettivo: RuoloEffettivoService
   ) {}
 
   // Rotta di recupero: risponde anche con una selezione d'azienda non più valida.
@@ -50,20 +52,28 @@ export class MembershipController {
 
   /**
    * Identità della società attiva (ragione sociale + partita IVA), usata dal
-   * registro C/S per l'auto-tipo carico/scarico e l'auto-compilazione dal FIR.
+   * registro C/S per l'auto-tipo carico/scarico e l'auto-compilazione dal FIR, e
+   * `ruolo`: quello dell'utente in questa azienda, su cui il frontend filtra le azioni.
    *
    * Risolve il tenant EFFETTIVO da `req.tenantId` (impostato dal
    * `TenantContextMiddleware` e sovrascritto dal `TenantSwitchInterceptor`),
    * NON da `req.user.tenantId` (che resta sempre il tenant primario del JWT).
    */
   @Get('company')
-  getCompany(@Req() req: Request) {
+  async getCompany(@Req() req: Request) {
+    const user = (req as unknown as { user?: { id: string; role: string; tenantId?: string } }).user
     const tenantId =
       (req as unknown as { tenantId?: string }).tenantId ??
       // azienda primaria: solo ripiego se il middleware non ha impostato req.tenantId
-      (req as unknown as { user?: { tenantId?: string } }).user?.tenantId ??
+      user?.tenantId ??
       null
-    return this.membership.getActiveCompany(tenantId)
+    const azienda = await this.membership.getActiveCompany(tenantId)
+    if (!azienda || !tenantId || !user) return azienda
+    // Stessa decisione di RolesGuard: a casa il ruolo dell'utente, altrove quello dato dall'azienda.
+    // azienda primaria: termine di confronto, non azienda su cui si opera
+    const ruolo =
+      tenantId === user.tenantId ? user.role : await this.ruoloEffettivo.accesso(user, tenantId)
+    return { ...azienda, ruolo }
   }
 
   // Rotta di recupero: risponde anche con una selezione d'azienda non più valida.
