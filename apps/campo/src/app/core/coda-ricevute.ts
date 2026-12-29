@@ -2,6 +2,14 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, timeout } from 'rxjs';
 import { ArchivioRicevute } from './archivio-ricevute';
+import {
+  SENZA_AZIENDA,
+  appartenenza,
+  intestazioniAzienda,
+  motivoBlocco,
+  type Appartenenza,
+  type VoceDiCoda,
+} from './azienda-voce';
 import { messaggioServer } from './coda-eventi';
 import { SessioneService } from './sessione.service';
 
@@ -25,9 +33,8 @@ export interface NuovaRicevuta {
  * un ritiro avvenuto non si perde: si toglie solo quando l'autista scarta a mano); l'email si
  * azzera a ricevuta arrivata o rifiutata.
  */
-export interface RicevutaInCoda {
+export interface RicevutaInCoda extends VoceDiCoda {
   id: string;
-  utenteId: string;
   ritiroId: string;
   firmatarioNome: string;
   firmatoIl: string;
@@ -62,7 +69,7 @@ const TIMEOUT_RICHIESTA_MS = 40_000;
  * Coda di uscita delle ricevute di ritiro firmate. Stesse regole della coda degli esiti:
  * scrittura sul telefono PRIMA dell'invio, uuid identico a ogni reinvio (il server non duplica),
  * un invio alla volta in ordine, rifiuto definitivo (400/404/409/413/422) = RIFIUTATA e visibile (la firma resta sul telefono),
- * 403 ferma i tentativi automatici, coda PER UTENTE.
+ * 403 ferma i tentativi automatici, coda PER UTENTE e PER AZIENDA.
  *
  * La ricevuta e' una firma elettronica SEMPLICE e non sostituisce il FIR: lo dice l'interfaccia e
  * il PDF che genera il server.
@@ -86,12 +93,27 @@ export class CodaRicevute {
       void this.inviaAuto();
   };
 
-  /** Ricevute dell'utente collegato, dalla piu' vecchia. */
-  readonly mie = computed(() => {
-    const io = this.sessione.utenteId();
-    return io === null ? [] : this._tutte().filter((r) => r.utenteId === io);
-  });
-  readonly daInviare = computed(() => this.mie().filter((r) => r.stato === 'DA_INVIARE').length);
+  /**
+   * Ricevute dell'utente collegato, dalla piu' vecchia: quelle dell'azienda della sessione e quelle
+   * senza azienda, che si mostrano ma non partono.
+   */
+  readonly mie = computed(() =>
+    this._tutte().filter((r) => ['MIA', 'SENZA_AZIENDA'].includes(this.diChi(r))),
+  );
+  /** Le uniche che si spediscono: utente E azienda della sessione. */
+  private readonly spedibili = computed(() =>
+    this._tutte().filter((r) => this.diChi(r) === 'MIA' && r.stato === 'DA_INVIARE'),
+  );
+  /** Da inviare ma senza azienda: serve il giro scaricato (`riconosci`) o la conferma dell'autista. */
+  readonly senzaAzienda = computed(() =>
+    this._tutte().filter((r) => this.diChi(r) === 'SENZA_AZIENDA' && r.stato === 'DA_INVIARE'),
+  );
+  private readonly altraAzienda = computed(() =>
+    this._tutte().filter((r) => this.diChi(r) === 'ALTRA_AZIENDA' && r.stato !== 'CONFERMATO'),
+  );
+  /** Non arrivate al server e nate con un'altra azienda: partono solo se si rientra con quella. */
+  readonly diAltraAzienda = computed(() => this.altraAzienda().length);
+  readonly daInviare = computed(() => this.spedibili().length);
   readonly rifiutate = computed(() => this.mie().filter((r) => r.stato === 'RIFIUTATO').length);
   readonly diAltriUtenti = computed(() => {
     const io = this.sessione.utenteId();
@@ -144,10 +166,13 @@ export class CodaRicevute {
 
   private async registraSerializzata(nuova: NuovaRicevuta): Promise<RicevutaInCoda> {
     const utenteId = this.sessione.utenteId();
-    if (!utenteId) throw new Error('Nessuna sessione: accedi per registrare una ricevuta.');
+    const aziendaId = this.sessione.aziendaId();
+    if (!utenteId || !aziendaId)
+      throw new Error('Nessuna sessione: accedi per registrare una ricevuta.');
     const ricevuta: RicevutaInCoda = {
       id: crypto.randomUUID(),
       utenteId,
+      aziendaId,
       ritiroId: nuova.ritiroId,
       firmatarioNome: nuova.firmatarioNome,
       firmatoIl: new Date().toISOString(),
@@ -194,11 +219,46 @@ export class CodaRicevute {
     );
   }
 
+  private diChi(r: RicevutaInCoda): Appartenenza {
+    return appartenenza(r, this.sessione.utenteId(), this.sessione.aziendaId());
+  }
+
+  /** Come per gli esiti: un ritiro del giro appena scaricato dice con certezza l'azienda. */
+  async riconosci(ritiroIds: readonly string[]): Promise<void> {
+    await this.attribuisci(
+      this.senzaAzienda().filter((r) => ritiroIds.includes(r.ritiroId)),
+      undefined,
+    );
+  }
+
+  /** L'autista dichiara che le ricevute senza azienda sono di quella con cui e' entrato. */
+  async confermaAzienda(): Promise<void> {
+    await this.attribuisci(this.senzaAzienda(), true);
+  }
+
+  private async attribuisci(
+    ricevute: RicevutaInCoda[],
+    daConferma: true | undefined,
+  ): Promise<void> {
+    const aziendaId = this.sessione.aziendaId();
+    if (!aziendaId || ricevute.length === 0) return;
+    for (const r of ricevute) await this.scrivi({ ...r, aziendaId, aziendaDaConferma: daConferma });
+    void this.inviaAuto();
+  }
+
+  async scartaSenzaAzienda(): Promise<void> {
+    await this.togli(this.senzaAzienda().map((r) => r.id));
+  }
+
+  async scartaDiAltraAzienda(): Promise<void> {
+    await this.togli(this.altraAzienda().map((r) => r.id));
+  }
+
   private async ciclo(): Promise<void> {
     this._inInvio.set(true);
     try {
       for (;;) {
-        const prossima = this.mie().find((r) => r.stato === 'DA_INVIARE');
+        const prossima = this.spedibili()[0];
         if (!prossima) return;
         if (!(await this.spedisci(prossima))) return;
       }
@@ -209,18 +269,22 @@ export class CodaRicevute {
 
   /** `true` se si puo' proseguire con la successiva, `false` se ci si ferma. */
   private async spedisci(r: RicevutaInCoda): Promise<boolean> {
-    if (r.utenteId !== this.sessione.utenteId() || r.firmaPng === null) return false;
+    if (this.diChi(r) !== 'MIA' || r.firmaPng === null) return false;
     try {
       const risp = await firstValueFrom(
         this.http
-          .post<RispostaRicevuta>('/api/v1/campo/ricevute', {
-            id: r.id,
-            ritiroId: r.ritiroId,
-            firmatarioNome: r.firmatarioNome,
-            firmatoIl: r.firmatoIl,
-            firmaPng: r.firmaPng,
-            ...(r.emailCliente ? { emailCliente: r.emailCliente } : {}),
-          })
+          .post<RispostaRicevuta>(
+            '/api/v1/campo/ricevute',
+            {
+              id: r.id,
+              ritiroId: r.ritiroId,
+              firmatarioNome: r.firmatarioNome,
+              firmatoIl: r.firmatoIl,
+              firmaPng: r.firmaPng,
+              ...(r.emailCliente ? { emailCliente: r.emailCliente } : {}),
+            },
+            { headers: intestazioniAzienda(r) },
+          )
           .pipe(timeout(TIMEOUT_RICHIESTA_MS)),
       );
       // Arrivata: la firma e l'indirizzo email non servono piu' sul telefono.
@@ -241,6 +305,11 @@ export class CodaRicevute {
       const stato = err instanceof HttpErrorResponse ? err.status : 0;
       const messaggio =
         err instanceof HttpErrorResponse ? messaggioServer(err) : 'Il server non risponde.';
+      if (stato === 404 && r.aziendaDaConferma) {
+        // Azienda indicata a mano e ritiro sconosciuto: era un'altra. Si richiede, non si rifiuta.
+        await this.scrivi({ ...r, ...SENZA_AZIENDA, errore: messaggio });
+        return true;
+      }
       if (stato === 400 || stato === 404 || stato === 409 || stato === 413 || stato === 422) {
         await this.scrivi({
           ...r,
@@ -252,7 +321,7 @@ export class CodaRicevute {
         return true;
       }
       if (stato === 403) {
-        this._bloccata.set(messaggio ?? "Accesso non consentito: contatta l'ufficio.");
+        this._bloccata.set(motivoBlocco(err, messaggio));
       }
       // Rete assente, timeout, 401, 403, 429, 5xx: la ricevuta resta, si riprova.
       await this.scrivi({ ...r, tentativi: r.tentativi + 1, errore: messaggio });

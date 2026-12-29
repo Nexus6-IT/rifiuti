@@ -26,6 +26,8 @@ test.use({
   geolocation: { latitude: 41.1171, longitude: 16.8719, accuracy: 15 },
 })
 
+/** Azienda del token: l'app spedisce solo le voci nate con la stessa azienda. */
+const AZIENDA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const OGGI = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date())
 const MAX_BYTE = 1024 * 1024
 const LATO_MAX = 1600
@@ -59,7 +61,7 @@ const GIRO = {
 }
 
 const sessione = JSON.stringify({
-  accessToken: `h.${Buffer.from(JSON.stringify({ sub: 'u1' })).toString('base64url')}.s`,
+  accessToken: `h.${Buffer.from(JSON.stringify({ sub: 'u1', tenantId: AZIENDA })).toString('base64url')}.s`,
   refreshToken: 'tok-r',
 })
 

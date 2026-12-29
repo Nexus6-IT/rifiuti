@@ -3,11 +3,13 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ArchivioCoda } from './archivio-coda';
 import { ArchivioCodaMemoria } from './archivio-coda.memoria';
-import { CodaEventi } from './coda-eventi';
+import { CodaEventi, type EventoInCoda } from './coda-eventi';
 import { SessioneService } from './sessione.service';
 
-const jwt = (sub: string) =>
-  `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
+const AZIENDA_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const AZIENDA_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const jwt = (sub: string, tenantId = AZIENDA_A) =>
+  `h.${btoa(JSON.stringify({ sub, tenantId })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
 
 const URL_EVENTI = '/api/v1/campo/eventi';
 const eseguito = (ritiroId = 'r1') => ({
@@ -39,8 +41,8 @@ describe('CodaEventi (coda di uscita)', () => {
   let coda: CodaEventi;
   let sessione: SessioneService;
 
-  const accedi = (utente: string) =>
-    sessione.salvaDaFragment(`#accessToken=${jwt(utente)}&refreshToken=r`);
+  const accedi = (utente: string, azienda = AZIENDA_A) =>
+    sessione.salvaDaFragment(`#accessToken=${jwt(utente, azienda)}&refreshToken=r`);
   const flush = () => new Promise<void>((r) => setTimeout(r, 0));
   /** Risponde alla prossima POST e lascia girare la coda. */
   const rispondi = async (fn: (req: ReturnType<HttpTestingController['expectOne']>) => void) => {
@@ -359,6 +361,197 @@ describe('CodaEventi (coda di uscita)', () => {
     });
   });
 
+  describe('autista che cambia azienda', () => {
+    const foto = {
+      mimeType: 'image/jpeg' as const,
+      dimensioneByte: 3,
+      sha256: 'c'.repeat(64),
+      contenuto: new Uint8Array([1, 2, 3]).buffer,
+    };
+    /** Un esito salvato dalla versione precedente dell'app: senza l'azienda. */
+    const vecchio = async (ritiroId = 'r1', extra: Partial<EventoInCoda> = {}) => {
+      const e: EventoInCoda = {
+        ...eseguito(ritiroId),
+        id: `vecchio-${ritiroId}`,
+        utenteId: 'u1',
+        rilevatoIl: new Date().toISOString(),
+        stato: 'DA_INVIARE',
+        tentativi: 0,
+        errore: null,
+        esito: null,
+        motivoConflitto: null,
+        foto: [],
+        ...extra,
+      };
+      await archivio.salva(e);
+      return e;
+    };
+
+    it('l esito porta l azienda in cui e nato, sul telefono e nella richiesta (intestazione)', async () => {
+      accedi('u1', AZIENDA_A);
+      const e = await coda.registra(eseguito());
+      expect((await archivio.tutti())[0].aziendaId).toBe(AZIENDA_A);
+      const req = http.expectOne(URL_EVENTI);
+      expect(req.request.headers.get('X-Tenant-ID')).toBe(AZIENDA_A);
+      expect(req.request.body).not.toHaveProperty('aziendaId');
+      req.flush(ok(e.id));
+      await flush();
+    });
+
+    it('con la nuova azienda l esito della vecchia non parte, non si perde e si conta a parte', async () => {
+      accedi('u1', AZIENDA_A);
+      const e = await coda.registra(eseguito());
+      await rispondi(senzaRete);
+      accedi('u1', AZIENDA_B);
+      await coda.avvia();
+      await coda.invia();
+      http.expectNone(URL_EVENTI);
+      expect(coda.miei()).toEqual([]);
+      expect(coda.daInviare()).toBe(0);
+      expect(coda.diAltraAzienda()).toBe(1);
+      expect(coda.diAltriUtenti()).toBe(0);
+      expect((await archivio.tutti()).map((x) => x.id)).toEqual([e.id]);
+
+      // Rientra con l'azienda di prima: parte.
+      accedi('u1', AZIENDA_A);
+      await coda.avvia();
+      expect(coda.diAltraAzienda()).toBe(0);
+      await rispondi((r) => r.flush(ok(e.id)));
+      expect(coda.daInviare()).toBe(0);
+    });
+
+    it('l esito della nuova azienda parte anche se davanti ne resta uno della vecchia', async () => {
+      accedi('u1', AZIENDA_A);
+      await coda.registra(eseguito('r1'));
+      await rispondi(senzaRete);
+      accedi('u1', AZIENDA_B);
+      const nuovo = await coda.registra(eseguito('r2'));
+      const req = http.expectOne(URL_EVENTI);
+      expect(req.request.body.id).toBe(nuovo.id);
+      expect(req.request.headers.get('X-Tenant-ID')).toBe(AZIENDA_B);
+      req.flush(ok(nuovo.id));
+      await flush();
+      expect(coda.diAltraAzienda()).toBe(1);
+    });
+
+    it('anche le foto portano l azienda e non partono con un altra', async () => {
+      accedi('u1', AZIENDA_A);
+      const e = await coda.registra({ ...eseguito(), foto: [foto] });
+      http.expectOne(URL_EVENTI).flush(ok(e.id));
+      await flush();
+      const prima = http.expectOne(`/api/v1/campo/eventi/${e.id}/foto`);
+      expect(prima.request.headers.get('X-Tenant-ID')).toBe(AZIENDA_A);
+      senzaRete(prima);
+      await flush();
+      accedi('u1', AZIENDA_B);
+      await coda.avvia();
+      http.expectNone(`/api/v1/campo/eventi/${e.id}/foto`);
+      expect(coda.fotoDaInviare()).toBe(0);
+      expect(coda.diAltraAzienda()).toBe(1);
+      expect((await archivio.tutti())[0].foto?.[0].contenuto).not.toBeNull();
+    });
+
+    it('il server dice che l azienda non e piu quella (403): l esito resta da inviare', async () => {
+      accedi('u1', AZIENDA_A);
+      await coda.registra(eseguito());
+      await rispondi((r) =>
+        r.flush(
+          { message: 'x', error: 'AZIENDA_SELEZIONATA_NON_ACCESSIBILE' },
+          { status: 403, statusText: 'x' },
+        ),
+      );
+      expect((await archivio.tutti())[0].stato).toBe('DA_INVIARE');
+      expect(coda.bloccata()).toMatch(/esci e rientra/i);
+    });
+
+    it('«Scartali» toglie solo quelli dell altra azienda', async () => {
+      accedi('u1', AZIENDA_A);
+      await coda.registra(eseguito('r1'));
+      await rispondi(senzaRete);
+      accedi('u1', AZIENDA_B);
+      const b = await coda.registra(eseguito('r2'));
+      await rispondi(senzaRete);
+      await coda.scartaDiAltraAzienda();
+      expect((await archivio.tutti()).map((x) => x.id)).toEqual([b.id]);
+    });
+
+    describe('esiti salvati dalla versione precedente (senza azienda)', () => {
+      it('restano fermi e visibili: ne partono ne si perdono, e non se ne registra un doppione', async () => {
+        await vecchio();
+        accedi('u1', AZIENDA_A);
+        await coda.avvia();
+        http.expectNone(URL_EVENTI);
+        expect(coda.senzaAzienda().map((e) => e.id)).toEqual(['vecchio-r1']);
+        expect(coda.daInviare()).toBe(0);
+        expect(coda.perRitiro('r1')?.id).toBe('vecchio-r1');
+        expect((await coda.registra(eseguito('r1'))).id).toBe('vecchio-r1');
+        http.expectNone(URL_EVENTI);
+      });
+
+      it('se il ritiro e nel giro appena scaricato l azienda e certa: partono da soli', async () => {
+        await vecchio('r1');
+        await vecchio('r2');
+        accedi('u1', AZIENDA_A);
+        await coda.avvia();
+        await coda.riconosci(['r1', 'r7']);
+        const req = http.expectOne(URL_EVENTI);
+        expect(req.request.body.id).toBe('vecchio-r1');
+        expect(req.request.headers.get('X-Tenant-ID')).toBe(AZIENDA_A);
+        req.flush(ok('vecchio-r1'));
+        await flush();
+        expect(coda.senzaAzienda().map((e) => e.id)).toEqual(['vecchio-r2']);
+      });
+
+      it('l autista conferma che sono dell azienda con cui e entrato: partono', async () => {
+        await vecchio();
+        accedi('u1', AZIENDA_A);
+        await coda.avvia();
+        await coda.confermaAzienda();
+        await rispondi((r) => r.flush(ok('vecchio-r1')));
+        expect(coda.senzaAzienda()).toEqual([]);
+        expect((await archivio.tutti())[0]).toMatchObject({
+          stato: 'CONFERMATO',
+          aziendaId: AZIENDA_A,
+        });
+      });
+
+      it('confermati per sbaglio (404): tornano fermi, foto comprese, invece di essere rifiutati', async () => {
+        const inCoda = {
+          ...foto,
+          id: 'f1',
+          stato: 'DA_INVIARE' as const,
+          tentativi: 0,
+          errore: null,
+        };
+        await vecchio('r1');
+        await vecchio('r2', { stato: 'CONFERMATO', foto: [inCoda] });
+        accedi('u1', AZIENDA_B);
+        await coda.avvia();
+        await coda.confermaAzienda();
+        const no = { status: 404, statusText: 'x' };
+        await rispondi((r) => r.flush({ message: 'Ritiro non trovato.' }, no));
+        http.expectOne('/api/v1/campo/eventi/vecchio-r2/foto').flush({ message: 'x' }, no);
+        await flush();
+        expect(coda.senzaAzienda()).toHaveLength(2);
+        const salvati = await archivio.tutti();
+        expect(salvati.map((e) => e.aziendaId)).toEqual([undefined, undefined]);
+        expect(salvati.find((e) => e.id === 'vecchio-r1')?.stato).toBe('DA_INVIARE');
+        expect(salvati.find((e) => e.id === 'vecchio-r2')?.foto?.[0]).toMatchObject({
+          stato: 'DA_INVIARE',
+          contenuto: foto.contenuto,
+        });
+      });
+
+      it('si possono scartare, ma solo su richiesta', async () => {
+        await vecchio();
+        accedi('u1', AZIENDA_A);
+        await coda.avvia();
+        await coda.scartaSenzaAzienda();
+        expect(await archivio.tutti()).toEqual([]);
+      });
+    });
+  });
+
   it('senza sessione non si registra nulla', async () => {
     await expect(coda.registra(eseguito())).rejects.toThrow();
     expect(await archivio.tutti()).toEqual([]);
@@ -377,6 +570,7 @@ describe('CodaEventi (coda di uscita)', () => {
     accedi('u1');
     const base = {
       utenteId: 'u1',
+      aziendaId: AZIENDA_A,
       ritiroId: 'r9',
       tipo: 'RITIRO_ESEGUITO' as const,
       versioneVista: 1,
