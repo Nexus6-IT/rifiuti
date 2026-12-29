@@ -132,7 +132,9 @@ export class PeseController {
     return { righe, ...this.permessi(ruolo) }
   }
 
+  // Anche con i soli ritiri: portata e ADR servono alla pianificazione dei giri.
   @Post('automezzi')
+  @RichiedeModulo('pese', 'ritiri')
   @ApiOperation({ summary: 'Crea un automezzo (operatori)' })
   @ApiResponse({ status: 409, description: 'Esiste già un automezzo con queste targhe.' })
   async creaAutomezzo(@Req() req: any, @Body() dto: AutomezzoDto) {
@@ -142,6 +144,7 @@ export class PeseController {
   }
 
   @Put('automezzi/:id')
+  @RichiedeModulo('pese', 'ritiri')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Aggiorna un automezzo (operatori)' })
   async aggiornaAutomezzo(

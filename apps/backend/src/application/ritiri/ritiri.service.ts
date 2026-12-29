@@ -46,6 +46,29 @@ import type {
   RitiroVista,
 } from './ritiri.tipi'
 
+/** Mezzo, autista o posizione nel giro indicati: il ritiro e' pianificato. */
+const conAssegnazione = (a: {
+  automezzoId: string | null
+  autistaId: string | null
+  ordineGiro: number | null
+}) => a.automezzoId !== null || a.autistaId !== null || a.ordineGiro !== null
+
+const assegnazioneDi = (v: RitiroVista) => ({
+  automezzoId: v.automezzo?.id ?? null,
+  autistaId: v.autista?.id ?? null,
+  ordineGiro: v.ordineGiro,
+})
+
+/** Gli uuid del corpo possono arrivare in maiuscolo, quelli del database sono minuscoli. */
+const assegnazioneCambiata = (prima: RitiroVista, dopo: ValoriRitiro) => {
+  const a = assegnazioneDi(prima)
+  return (
+    a.automezzoId !== (dopo.automezzoId?.toLowerCase() ?? null) ||
+    a.autistaId !== (dopo.autistaId?.toLowerCase() ?? null) ||
+    a.ordineGiro !== dopo.ordineGiro
+  )
+}
+
 const eViolazioneUnicita = (err: unknown) =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
 
@@ -175,6 +198,7 @@ export class RitiriService {
           const ids = await this.repo.inserisci(tx, tenantId, utenteId, daSalvare, {
             serieId,
             chiaveIdempotenza: dati.chiaveIdempotenza,
+            pianificazioneOrigine: conAssegnazione(base) ? 'MANUALE' : null,
           })
           return this.repo.leggiMolti(tx, tenantId, ids)
         })
@@ -213,7 +237,8 @@ export class RitiriService {
             firmaPrima = RitiriService.firmaGiro(vista)
           }
           await this.verificaAnagrafiche(tx, tenantId, completi, attuale)
-          await this.repo.aggiornaDati(tx, tenantId, id, completi)
+          const origine = vista && assegnazioneCambiata(vista, completi) ? 'MANUALE' : undefined
+          await this.repo.aggiornaDati(tx, tenantId, id, completi, origine)
         },
         ['PROGRAMMATO'],
         'Solo un ritiro programmato si può modificare.'
@@ -285,7 +310,15 @@ export class RitiriService {
         tenantId,
         id,
         versione,
-        tx => this.repo.impostaStato(tx, tenantId, id, { stato: 'PROGRAMMATO', dataPrevista }),
+        async tx => {
+          const vista = await this.repo.leggi(tx, tenantId, id, { dettaglio: false })
+          await this.repo.impostaStato(tx, tenantId, id, {
+            stato: 'PROGRAMMATO',
+            dataPrevista,
+            pianificazioneOrigine:
+              vista && conAssegnazione(assegnazioneDi(vista)) ? 'MANUALE' : undefined,
+          })
+        },
         ['NON_ESEGUITO'],
         'Si può riprogrammare solo un ritiro non eseguito.'
       )

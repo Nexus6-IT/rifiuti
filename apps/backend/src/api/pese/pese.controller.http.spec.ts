@@ -4,7 +4,7 @@
  */
 import { Test } from '@nestjs/testing'
 import { ExecutionContext, INestApplication, ValidationPipe } from '@nestjs/common'
-import { APP_FILTER } from '@nestjs/core'
+import { APP_FILTER, APP_INTERCEPTOR, Reflector } from '@nestjs/core'
 import request from 'supertest'
 import { PeseController } from './pese.controller'
 import { StrumentiPesaService } from '../../application/pese/strumenti-pesa.service'
@@ -22,6 +22,8 @@ import { CollegamentiAccessoService } from '../../application/pese/collegamenti-
 import { RuoloEffettivoService } from '../me/ruolo-effettivo.service'
 import { HttpExceptionFilter } from '../../core/filters/http-exception.filter'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
+import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
+import { ModuloAttivoInterceptor } from '../../core/interceptors/modulo-attivo.interceptor'
 
 const TENANT_TOKEN = '5a5a5a5a-0000-4000-8000-00000000000a'
 const TENANT_SELEZIONATO = '5a5a5a5a-0000-4000-8000-00000000000b'
@@ -35,9 +37,11 @@ describe('PeseController (anagrafiche) - catena HTTP', () => {
   let strumenti: Record<string, jest.Mock>
   let automezzi: Record<string, jest.Mock>
   let ruoloEffettivo: jest.Mock
+  let moduliAttivi: string[]
 
   beforeEach(async () => {
     ruolo = 'ADMIN'
+    moduliAttivi = ['pese']
     strumenti = {
       elenca: jest.fn().mockResolvedValue([]),
       crea: jest.fn().mockResolvedValue({ id: ID }),
@@ -67,6 +71,12 @@ describe('PeseController (anagrafiche) - catena HTTP', () => {
         { provide: CollegamentiAccessoService, useValue: {} },
         { provide: RuoloEffettivoService, useValue: { ruoloEffettivo } },
         { provide: APP_FILTER, useValue: new HttpExceptionFilter(logger) },
+        { provide: ModuliAttiviService, useValue: { moduliAttivi: async () => moduliAttivi } },
+        {
+          provide: APP_INTERCEPTOR,
+          inject: [ModuliAttiviService],
+          useFactory: (m: ModuliAttiviService) => new ModuloAttivoInterceptor(new Reflector(), m),
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -130,6 +140,61 @@ describe('PeseController (anagrafiche) - catena HTTP', () => {
     const lista = await request(app.getHttpServer()).get('/pese/automezzi?targa=ab').expect(200)
     expect(lista.body).toMatchObject({ righe: [], puoOperare: false, puoRettificare: false })
     expect(automezzi.elenca).toHaveBeenCalledWith(TENANT_TOKEN, 'ab')
+  })
+
+  it('adr: null esplicito è 400 in creazione e aggiornamento; assente passa', async () => {
+    const corpo = { targa: 'AB123CD', adr: null }
+    await request(app.getHttpServer()).post('/pese/automezzi').send(corpo).expect(400)
+    await request(app.getHttpServer()).put(`/pese/automezzi/${ID}`).send(corpo).expect(400)
+    expect(automezzi.crea).not.toHaveBeenCalled()
+    expect(automezzi.aggiorna).not.toHaveBeenCalled()
+
+    await request(app.getHttpServer())
+      .put(`/pese/automezzi/${ID}`)
+      .send({ targa: 'AB123CD' })
+      .expect(200)
+    expect(automezzi.aggiorna.mock.calls[0][3]).not.toHaveProperty('adr')
+  })
+
+  describe('automezzi e moduli attivi', () => {
+    // Richieste create una alla volta: supertest apre e chiude il server a ogni richiesta.
+    const scrivi = [
+      () => request(app.getHttpServer()).post('/pese/automezzi').send({ targa: 'AB123CD' }),
+      () =>
+        request(app.getHttpServer())
+          .put(`/pese/automezzi/${ID}`)
+          .send({ targa: 'AB123CD', portataKg: 3500, adr: true }),
+    ]
+
+    it('con i soli ritiri si crea e si aggiorna, la tara resta delle pese', async () => {
+      moduliAttivi = ['ritiri']
+      ruolo = 'OPERATOR'
+      await scrivi[0]().expect(201)
+      await scrivi[1]().expect(200)
+      await request(app.getHttpServer())
+        .put(`/pese/automezzi/${ID}/tara`)
+        .send({ pesataId: PESATA })
+        .expect(403)
+    })
+
+    it('senza pese né ritiri: 403 MODULO_NON_ATTIVO', async () => {
+      moduliAttivi = ['contratti']
+      for (const richiesta of scrivi) {
+        const r = await richiesta().expect(403)
+        expect(JSON.stringify(r.body)).toContain('MODULO_NON_ATTIVO')
+      }
+      expect(automezzi.crea).not.toHaveBeenCalled()
+      expect(automezzi.aggiorna).not.toHaveBeenCalled()
+    })
+
+    it('VIEWER con i soli ritiri: 403 per il ruolo', async () => {
+      moduliAttivi = ['ritiri']
+      ruolo = 'VIEWER'
+      for (const richiesta of scrivi) {
+        const r = await richiesta().expect(403)
+        expect(JSON.stringify(r.body)).toContain('PESE_RISERVATE_OPERATORI')
+      }
+    })
   })
 
   it('operatore: tara dichiarata 403, tara da pesata ok', async () => {
