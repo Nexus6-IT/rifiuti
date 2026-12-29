@@ -140,7 +140,7 @@ Nessuno di questi punti blocca la fake; tutti vanno chiusi **prima** di accender
 - **Nessuna chiamata verso l'ente reale** da parte di continuità e riallineamento: provati solo contro la fake.
 - **Nessun avviso email o push**: solo in app. Le email del disservizio esistono ma sono spente: `RENTRI_AVVISI_EMAIL_ATTIVI` (vedi «Avvisi email»).
 
-Per accendere la sonda in un ambiente reale, dopo il demo e dopo i punti di §8: `RENTRI_SONDA_ENTE_ATTIVA=true` e `RENTRI_ENV_TENANT_ID` di un'azienda con credenziale propria; poi tarare le soglie sui tempi veri.
+Per accendere la sonda in un ambiente reale, dopo il demo e dopo i punti di §8: `RENTRI_SONDA_ENTE_ATTIVA=true` e `RENTRI_ENV_TENANT_ID` di un'azienda con credenziale propria (oggi il compose di produzione non la passa: va aggiunta prima); poi tarare le soglie sui tempi veri.
 
 ## 9-ter. Avvisi email
 
