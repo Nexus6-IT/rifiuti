@@ -27,8 +27,9 @@ import {
 import { RitiriService } from './ritiri.service'
 
 /**
- * Per numero nel giro; a parità resta l'ordine del server (creazione, id), come nella distinta e nell'app
- * dell'autista. I ritiri senza numero in fondo, fra loro per fascia (mattina prima) e produttore.
+ * Per numero nel giro; a parità resta l'ordine del server: con un mezzo scelto creazione e id, come nella
+ * distinta e nell'app dell'autista; con «Tutti i mezzi» prima per mezzo. I ritiri senza numero in fondo, fra
+ * loro per fascia (mattina prima) e produttore.
  */
 export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
   const fascia = (r: RitiroVista): number =>
