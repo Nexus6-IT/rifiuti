@@ -82,7 +82,7 @@ export const TESTI_MOTIVO_SCARTO: Readonly<Record<MotivoScarto, string>> = {
   FATTURA_NON_DISPONIBILE:
     'il provider SDI non ha più il file: chiedilo al fornitore e caricalo a mano',
   AMBIENTE_DIVERSO:
-    'è arrivata quando il provider era collegato in un altro ambiente (prova o produzione)',
+    'è arrivata quando il provider era collegato in un altro ambiente (prova o produzione): se è una fattura vera, caricala a mano',
   ERRORE_ARCHIVIAZIONE: 'non è stato possibile archiviarla: caricala a mano',
   ID_PROVIDER_NON_VALIDO: 'il provider ha inviato un identificativo non valido',
 }
