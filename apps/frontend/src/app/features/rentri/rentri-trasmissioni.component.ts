@@ -597,6 +597,7 @@ export class RentriTrasmissioniComponent implements OnInit {
           // «Già trasmesso»: si passa alla conferma della sostituzione, non si butta via la richiesta.
           if (err?.error?.codice === 'TRASMISSIONE_GIA_PRESENTE' && !this.sostituisci) {
             this.sostituisci = true
+            this.avvisoSede = null
             this.toast.warn(err.error.message)
             // La trasmissione può essere stata ritrovata presso l'ente e registrata adesso.
             this.carica()

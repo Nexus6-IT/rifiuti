@@ -120,6 +120,19 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     expect(policy.map(p => p.policyname)).toEqual(['isolamento_azienda', 'sola_lettura'])
   })
 
+  it('una riga in errore si promuove solo se chiesto, con la data dell’ente', async () => {
+    const a = await azienda()
+    const e = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.segnaErrore(a.t, e.id, 'non registrata', 'ente-5'))
+    expect(await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, e.id, 'ente-5'))).toBeNull()
+
+    const quando = new Date('2026-03-05T10:00:00Z')
+    const t = await nelTenant(a.t, () =>
+      repo.segnaTrasmessa(a.t, e.id, 'ente-5', { daErrore: true, trasmessaIl: quando })
+    )
+    expect(t).toMatchObject({ stato: 'TRASMESSA', errore: null, trasmessaIl: quando })
+  })
+
   it('estrazione, invio e rilettura: ESTRATTA poi TRASMESSA con identificativo', async () => {
     const a = await azienda()
     const e = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))

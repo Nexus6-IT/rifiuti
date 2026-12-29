@@ -1,7 +1,10 @@
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
 import { DomainException } from '../../domain/shared/domain-exception'
-import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import {
+  RentriApiError,
+  RispostaRentriInattesaError,
+} from '../../infrastructure/rentri/rentri-http-resilienza'
 import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
 import { TrasmissioniRentriInMemoria } from './trasmissioni-rentri.in-memoria'
 import { MOTIVO_ESITO_INCERTO } from './trasmissioni-rentri.port'
@@ -563,6 +566,144 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
       const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true }))
       expect(esito.trasmissione.numIscrSito).toBe(NUOVA)
+    })
+
+    const elencoRifiutato = (status: number) =>
+      new RispostaRentriInattesaError('elenco', status, undefined, undefined)
+
+    /** A non più attiva ed elenco vuoto: con la conferma si invia dalla principale. */
+    async function daConfermare() {
+      const prova = await apertaSuA()
+      prova.unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+      return prova
+    }
+
+    it('confermata ma l’invio dalla principale è rifiutato: il tentativo su A resta aperto e poi si adotta', async () => {
+      const { uc, client, trasmissioni, f, riga } = await daConfermare()
+      client.inviaTrasmissione.mockRejectedValue(rifiutoEnte())
+
+      await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))
+      expect(trasmissioni.righe.find(r => r.id === riga.id)?.stato).toBe('ESTRATTA')
+
+      client.elencaTrasmissioni.mockImplementation(async (sito: string) =>
+        pagina(sito === SITO ? [voce('tr-ente-A')] : [])
+      )
+      expect(await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))).toBe(
+        'TRASMISSIONE_GIA_PRESENTE'
+      )
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+    })
+
+    it('confermata ma l’invio dalla principale resta incerto: dopo la finestra si rileggono entrambe', async () => {
+      const { uc, client, trasmissioni, f, riga } = await daConfermare()
+      client.inviaTrasmissione.mockRejectedValue(new EsitoIncertoEnteError(503))
+
+      await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toBeInstanceOf(
+        EsitoIncertoEnteError
+      )
+      expect(trasmissioni.righe.find(r => r.id === riga.id)?.stato).toBe('ESTRATTA')
+
+      trasmissioni.righe.forEach(r => (r.aggiornataIl = new Date(Date.now() - 11 * 60_000)))
+      client.elencaTrasmissioni.mockClear()
+      await regola(uc.execute(cmd(f)))
+      expect(client.elencaTrasmissioni.mock.calls.map(c => c[0]).sort()).toEqual([SITO, NUOVA])
+    })
+
+    it('se la chiusura del tentativo abbandonato non riesce, la trasmissione resta buona', async () => {
+      const { uc, trasmissioni, f, riga } = await daConfermare()
+      jest.spyOn(trasmissioni, 'segnaErrore').mockRejectedValue(new Error('deadlock'))
+      logger.warn.mockClear()
+
+      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true }))
+
+      expect(esito.trasmissione.stato).toBe('TRASMESSA')
+      expect(trasmissioni.righe.find(r => r.id === riga.id)?.stato).toBe('ESTRATTA')
+      expect(logger.warn).toHaveBeenCalled()
+    })
+
+    it('con un tentativo entro la finestra risponde subito «in corso», senza riscaricare l’xFIR', async () => {
+      const { uc, client, scarica, f } = await apertaSuA(9)
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_IN_CORSO')
+      expect(scarica.execute).not.toHaveBeenCalled()
+      expect(client.elencaTrasmissioni).not.toHaveBeenCalled()
+    })
+
+    it('accettata dall’ente ma non registrata: al tentativo dopo si adotta quella, senza inviare', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f)
+      jest.spyOn(trasmissioni, 'segnaTrasmessa').mockRejectedValueOnce(new Error('deadlock'))
+      await regola(uc.execute(cmd(f)))
+      client.elencaTrasmissioni.mockResolvedValue(
+        pagina([voce('tr-ente-1', new Date(Date.now() - 3600_000))])
+      )
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_GIA_PRESENTE')
+
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+      expect(trasmissioni.righe).toHaveLength(1)
+      expect(trasmissioni.righe[0]).toMatchObject({
+        stato: 'TRASMESSA',
+        identificativoEnte: 'tr-ente-1',
+      })
+    })
+
+    it('accettata senza identificativo: al tentativo dopo si rilegge la sua unità e si adotta', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f, { invio: null })
+      await regola(uc.execute(cmd(f)))
+      client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-ente-7')]))
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_GIA_PRESENTE')
+
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+      expect(trasmissioni.righe[0]).toMatchObject({
+        stato: 'TRASMESSA',
+        identificativoEnte: 'tr-ente-7',
+      })
+    })
+
+    it.each([400, 409, 422])('elenco di A rifiutato con %s: si chiede conferma', async status => {
+      const { uc, client, f } = await apertaSuA()
+      client.elencaTrasmissioni.mockRejectedValue(elencoRifiutato(status))
+
+      const e: any = await uc.execute(cmd(f)).catch(x => x)
+
+      expect(e.metadata.rule).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(e.metadata.details).toContain('non si può controllare')
+    })
+
+    it.each([401, 408, 423, 429])(
+      'elenco di A con %s: blocco anche con la conferma',
+      async status => {
+        const { uc, client, f } = await apertaSuA()
+        client.elencaTrasmissioni.mockRejectedValue(elencoRifiutato(status))
+
+        await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toMatchObject({
+          status,
+        })
+        expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      }
+    )
+
+    it('tentativo sulla principale con l’elenco rifiutato: si chiede, poi parte', async () => {
+      const { uc, client, unita, f } = await apertaSuA()
+      unita.getPrincipale.mockResolvedValue({ numIscrSito: SITO })
+      client.elencaTrasmissioni.mockRejectedValue(elencoRifiutato(400))
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true }))
+      expect(esito.trasmissione.numIscrSito).toBe(SITO)
+    })
+
+    it('la trasmissione adottata porta la data dell’ente', async () => {
+      const { uc, client, trasmissioni, f } = await apertaSuA()
+      const quando = new Date(Date.now() - 60_000)
+      client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-ente-A', quando)]))
+
+      await regola(uc.execute(cmd(f)))
+
+      expect(trasmissioni.righe[0].trasmessaIl).toEqual(quando)
     })
 
     it('entro la finestra di attesa resta «in corso», anche con la conferma', async () => {

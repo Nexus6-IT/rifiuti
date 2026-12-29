@@ -328,6 +328,40 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
   })
 
+  it.each([400, 422])(
+    'elenco della principale rifiutato con %s: si chiede, e con la conferma parte',
+    async status => {
+      const { uc, client } = costruisci(fir())
+      client.elencaCopieCartaceeCaricate.mockRejectedValue(
+        Object.assign(new Error('x'), { status })
+      )
+
+      const e = await uc.execute(comando()).catch(x => x)
+
+      expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+      expect(e.metadata.details).toContain('non si può sapere')
+      expect(e.metadata.details).not.toContain('rimasto senza esito')
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+      const r = await uc.execute(comando({ conferma: { userId: 'u1', nuovoInvio: true } }))
+      expect(r.giaPresente).toBe(false)
+    }
+  )
+
+  it('elenco con 401 (nostro certificato o token): blocco anche con la conferma', async () => {
+    const { uc, client } = costruisci(fir())
+    client.elencaCopieCartaceeCaricate.mockRejectedValue(
+      Object.assign(new Error('x'), { status: 401 })
+    )
+
+    const e = await uc
+      .execute(comando({ conferma: { userId: 'u1', nuovoInvio: true } }))
+      .catch(x => x)
+
+    expect(e).toBeDefined()
+    expect(e.metadata?.rule).not.toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+    expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+  })
+
   it('la stessa scansione per lo stesso FIR non si ricarica', async () => {
     const { uc, client } = costruisci(fir())
     await uc.execute(comando())

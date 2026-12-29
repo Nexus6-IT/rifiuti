@@ -8,6 +8,7 @@ import {
   MOTIVO_ESITO_INCERTO,
   MOTIVO_INCERTA_SUPERATA,
   NuovaTrasmissione,
+  OpzioniTrasmessa,
   PaginaTrasmissioni,
   StatoTrasmissione,
   TrasmissioneRentri,
@@ -136,11 +137,14 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
   async segnaTrasmessa(
     tenantId: string,
     id: string,
-    identificativoEnte: string
+    identificativoEnte: string,
+    opzioni: OpzioniTrasmessa = {}
   ): Promise<TrasmissioneRentri | null> {
     return this.prisma.$transaction(async tx => {
       const riga = await tx.firTrasmissioneRentri.findFirst({ where: { tenantId, id } })
-      if (!riga || riga.stato !== 'ESTRATTA') return null
+      if (!riga || !(riga.stato === 'ESTRATTA' || (opzioni.daErrore && riga.stato === 'ERRORE'))) {
+        return null
+      }
       // Serializza le scritture dello stesso FIR (due trasmissioni ravvicinate).
       await tx.$queryRaw`
         SELECT 1 FROM firs WHERE id = ${riga.firId}::uuid AND tenant_id = ${tenantId}::uuid
@@ -175,7 +179,7 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
         data: {
           stato: 'TRASMESSA',
           identificativoEnte,
-          trasmessaIl: adesso,
+          trasmessaIl: opzioni.trasmessaIl ?? adesso,
           errore: null,
           aggiornataIl: adesso,
         },

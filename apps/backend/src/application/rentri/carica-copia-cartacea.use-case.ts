@@ -35,7 +35,11 @@ import { trovaFirPerNumeroEnte } from './trova-fir-per-numero-ente'
 import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
-import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
+import {
+  dettaglioErroreEnte,
+  sanificaErroreEnte,
+  eElencoNonLeggibile,
+} from './errore-ente-sanificato'
 import { dataEnteInMs, eRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 import {
   CODICE_POSSIBILE_DOPPIONE,
@@ -93,6 +97,9 @@ export interface EsitoCaricaCopiaCartacea {
   giaPresente: boolean
 }
 
+/** Interno: l'ente rifiuta in modo definitivo di mostrare l'elenco; diventa una domanda. */
+const ELENCO_RIFIUTATO = 'COPIA_CARTACEA_ELENCO_RIFIUTATO'
+
 /** Una copia dell'elenco dell'ente con il suo identificativo. */
 type CopiaPressoEnte = CopiaCartaceaResultModel & { identificativo: string }
 
@@ -125,8 +132,15 @@ function enteNonRisponde(errore: unknown): boolean {
 function erroreSedeNonVerificabile(
   sedi: string[],
   nonLeggibili: string[],
-  principale: string
+  principale: string,
+  inSospeso: boolean
 ): DomainException {
+  if (!inSospeso) {
+    return DomainException.businessRuleViolation(
+      CODICE_POSSIBILE_DOPPIONE,
+      `L'ente non mostra le copie già caricate dall'unità locale ${sedi.join(', ')}: non si può sapere se per questo FIR ce n'è già una. Inviando la copia può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+    )
+  }
   const esito =
     nonLeggibili.length > 0
       ? `oggi l'ente la rifiuta, o non è più attiva: non si può controllare se la copia è arrivata (${nonLeggibili.join(', ')})`
@@ -334,7 +348,12 @@ export class CaricaCopiaCartaceaUseCase {
     // inviare lo decide una persona, e l'invio confermato parte dalla principale.
     if (nonVerificate.length > 0) {
       if (!conferma?.nuovoInvio)
-        throw erroreSedeNonVerificabile(nonVerificate, nonLeggibili, sede.numIscrSito)
+        throw erroreSedeNonVerificabile(
+          nonVerificate,
+          nonLeggibili,
+          sede.numIscrSito,
+          sospesi.length > 0
+        )
       if (nonVerificate.includes(sito)) {
         sito = sede.numIscrSito
         dati = { ...dati, numIscrSito: sito }
@@ -644,10 +663,12 @@ export class CaricaCopiaCartaceaUseCase {
           if (!viste.has(v.identificativo)) viste.set(v.identificativo, { ...v, sito })
         }
       } catch (errore) {
-        const rifiutata =
-          errore instanceof DomainException &&
-          errore.metadata?.rule === 'COPIA_CARTACEA_NON_CONSENTITA'
-        if (!rifiutata || sito === principale) throw errore
+        const regola = errore instanceof DomainException ? errore.metadata?.rule : undefined
+        // Il 403/404 della principale blocca (l'invio sarebbe rifiutato); un altro rifiuto lo decide una persona.
+        const nonLeggibile =
+          regola === ELENCO_RIFIUTATO ||
+          (regola === 'COPIA_CARTACEA_NON_CONSENTITA' && sito !== principale)
+        if (!nonLeggibile) throw errore
         nonVerificate.add(sito)
         nonLeggibili.add(sito)
       }
@@ -699,6 +720,12 @@ export class CaricaCopiaCartaceaUseCase {
         throw DomainException.businessRuleViolation(
           'COPIA_CARTACEA_NON_CONSENTITA',
           `L'ente non consente all'unità locale ${numIscrSito} di consultare le copie di questo FIR, e senza saperlo la copia non si invia. Verifica che l'unità locale sia iscritta per il trasporto e che il certificato sia valido; se la copia è già stata mandata, la trovi nel portale RENTRI.`
+        )
+      }
+      if (eElencoNonLeggibile(errore)) {
+        throw DomainException.businessRuleViolation(
+          ELENCO_RIFIUTATO,
+          `L'ente non accetta la richiesta delle copie già caricate dall'unità locale ${numIscrSito}.`
         )
       }
       if (!enteNonRisponde(errore)) throw sanificaErroreEnte(errore)

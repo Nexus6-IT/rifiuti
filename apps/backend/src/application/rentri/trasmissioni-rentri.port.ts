@@ -63,6 +63,13 @@ export interface TrasmissioneRentri {
   aggiornataIl: Date
 }
 
+export interface OpzioniTrasmessa {
+  /** La data dell'ente, per una trasmissione ritrovata; senza, adesso. */
+  trasmessaIl?: Date
+  /** Ammette una riga `ERRORE`: l'ente l'aveva accettata e il registro non la dava per trasmessa. */
+  daErrore?: boolean
+}
+
 export interface NuovaTrasmissione {
   firId: string
   numeroFir: string
@@ -123,12 +130,13 @@ export abstract class ITrasmissioniRentriRepository {
    * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`; le righe
    * `ESTRATTA` rimaste con l'esito incerto ({@link MOTIVO_ESITO_INCERTO}) dello stesso FIR e unita' locale passano a
    * `ERRORE` ({@link MOTIVO_INCERTA_SUPERATA}): l'incertezza e' risolta. `null` se la riga non c'e' o non e' piu'
-   * `ESTRATTA`.
+   * `ESTRATTA` (o `ERRORE`, con `daErrore`).
    */
   abstract segnaTrasmessa(
     tenantId: string,
     id: string,
-    identificativoEnte: string
+    identificativoEnte: string,
+    opzioni?: OpzioniTrasmessa
   ): Promise<TrasmissioneRentri | null>
   /**
    * L'invio e' partito ma l'esito presso l'ente e' incerto (5xx, timeout, connessione chiusa) e non si e' potuto

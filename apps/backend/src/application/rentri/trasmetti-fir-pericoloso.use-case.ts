@@ -18,7 +18,7 @@ import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
-import { sanificaErroreEnte } from './errore-ente-sanificato'
+import { eElencoNonLeggibile, sanificaErroreEnte } from './errore-ente-sanificato'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import {
   FINESTRA_TRASMISSIONE_IN_CORSO_MS,
@@ -80,6 +80,15 @@ const RIFIUTI_DELLA_SEDE: ReadonlySet<string> = new Set([
 const MOTIVO_SEDE_ABBANDONATA =
   "tentativo senza esito su un'unità locale non più utilizzabile: trasmissione confermata dalla sede principale"
 
+const MOTIVO_SENZA_IDENTIFICATIVO = "L'ente non ha restituito l'identificativo della trasmissione."
+
+/** Invio che l'ente ha accettato ma che il registro non dà per trasmesso: va ritrovato presso l'ente. */
+function accettataNonRegistrata(t: TrasmissioneRentri): boolean {
+  return (
+    t.stato === 'ERRORE' && (!!t.identificativoEnte || t.errore === MOTIVO_SENZA_IDENTIFICATIVO)
+  )
+}
+
 /** Quello che si sa di un'unità locale con tentativi scaduti e ancora aperti. */
 interface SedeAperta {
   sito: string
@@ -91,8 +100,14 @@ interface SedeAperta {
   utilizzabile: boolean
 }
 
+/** Gli identificativi già attribuiti: non quelli di un invio accettato e non registrato, ancora da adottare. */
 function identificativiNoti(righe: TrasmissioneRentri[]): Set<string> {
-  return new Set(righe.map(t => t.identificativoEnte).filter((i): i is string => !!i))
+  return new Set(
+    righe
+      .filter(t => !accettataNonRegistrata(t))
+      .map(t => t.identificativoEnte)
+      .filter((i): i is string => !!i)
+  )
 }
 
 function giornoItaliano(quando: number | Date): string {
@@ -157,6 +172,13 @@ function nonVerificate(letture: SedeAperta[], note: ReadonlySet<string>): string
           vociSconosciute(l.elenco, l.aperte[0].numeroFir, note).length === 0)
     )
     .map(l => l.sito)
+}
+
+function erroreInCorso(): DomainException {
+  return DomainException.businessRuleViolation(
+    'TRASMISSIONE_IN_CORSO',
+    'Per questo formulario c’è già una trasmissione in corso: attendi qualche minuto e controlla l’elenco prima di riprovare.'
+  )
 }
 
 /** La domanda prima di un invio che potrebbe fare doppio. `bloccate`: le unità da cui non si può più operare. */
@@ -321,16 +343,20 @@ export class TrasmettiFirPericolosoUseCase {
     const righe = await this.trasmissioni.elencaDelFir(tenantId, firId)
     const aperte = righe.filter(t => t.stato === 'ESTRATTA')
     const [aperta] = aperte
+    // Subito: scaricare l'xFIR può durare quanto basta a far scadere la finestra, e si invierebbe senza rileggere.
+    const inAttesa = aperte.some(
+      t => Date.now() - t.aggiornataIl.getTime() < FINESTRA_TRASMISSIONE_IN_CORSO_MS
+    )
+    if (!inVigore && inAttesa) throw erroreInCorso()
     let sito = inVigore?.numIscrSito ?? aperta?.numIscrSito ?? sede.numIscrSito
     if (inVigore && !comando.sostituisci) {
       throw this.erroreGiaPresente(inVigore, righe)
     }
     // Prima di inviare o di chiedere, ogni unità con un tentativo scaduto e ancora aperto si rilegge presso l'ente.
-    const inAttesa = aperte.some(
-      t => Date.now() - t.aggiornataIl.getTime() < FINESTRA_TRASMISSIONE_IN_CORSO_MS
-    )
-    const letture =
-      inVigore || inAttesa ? [] : await this.leggiSediAperte(aperte, righe, numeroFir, tenantId)
+    const daRileggere = righe.filter(t => t.stato === 'ESTRATTA' || accettataNonRegistrata(t))
+    const letture = inVigore
+      ? []
+      : await this.leggiSediAperte(daRileggere, righe, numeroFir, tenantId)
     await this.adottaSeGiaPresente(letture, righe, tenantId)
     const note = identificativiNoti(righe)
     // Decide una persona se un'unità di prima non si può più usare, o se presso l'ente c'è una trasmissione attiva
@@ -341,7 +367,7 @@ export class TrasmettiFirPericolosoUseCase {
     const dubbie = letture.some(
       l => l.elenco && vociSconosciute(l.elenco, numeroFir, note).length > 0
     )
-    const daConfermare = bloccate.length > 0 || dubbie
+    const daConfermare = bloccate.length > 0 || dubbie || nonVerificate(letture, note).length > 0
     let abbandonate: TrasmissioneRentri[] = []
     if (bloccate.length > 0) sito = sede.numIscrSito
     if (daConfermare && !comando.confermaSedePrincipale) {
@@ -398,12 +424,7 @@ export class TrasmettiFirPericolosoUseCase {
       },
       inVigore?.id ?? null
     )
-    if (riserva.esito === 'IN_CORSO') {
-      throw DomainException.businessRuleViolation(
-        'TRASMISSIONE_IN_CORSO',
-        'Per questo formulario c’è già una trasmissione in corso: attendi qualche minuto e controlla l’elenco prima di riprovare.'
-      )
-    }
+    if (riserva.esito === 'IN_CORSO') throw erroreInCorso()
     if (riserva.esito === 'CAMBIATA') {
       // Un'altra richiesta ha trasmesso (o sostituito) mentre questa aspettava: la scelta si rifa' sullo stato nuovo.
       throw DomainException.businessRuleViolation(
@@ -506,11 +527,7 @@ export class TrasmettiFirPericolosoUseCase {
       }
     }
     if (!identificativo) {
-      await this.trasmissioni.segnaErrore(
-        tenantId,
-        riga.id,
-        "L'ente non ha restituito l'identificativo della trasmissione."
-      )
+      await this.trasmissioni.segnaErrore(tenantId, riga.id, MOTIVO_SENZA_IDENTIFICATIVO)
       throw DomainException.businessRuleViolation(
         'TRASMISSIONE_ESITO_ILLEGGIBILE',
         "L'ente ha risposto senza l'identificativo della trasmissione: verifica sul portale e riprova."
@@ -547,6 +564,8 @@ export class TrasmettiFirPericolosoUseCase {
         'La trasmissione è stata accettata dall’ente ma non è stato possibile registrarla: ritrasmetti per allinearti (la nuova sostituisce quella già accettata).'
       )
     }
+    // Solo ora che la nuova è registrata: prima, un invio fallito lascerebbe quei tentativi senza più controllo.
+    await this.chiudiAbbandonati(tenantId, abbandonate)
     const sostituita = inVigore ? await this.trasmissioni.leggi(tenantId, inVigore.id) : null
     this.logger.info('Dati del FIR pericoloso trasmessi', {
       firId,
@@ -613,8 +632,7 @@ export class TrasmettiFirPericolosoUseCase {
           tenantId
         )
       } catch (errore) {
-        const status = (errore as { status?: unknown } | null)?.status
-        if (status !== 403 && status !== 404) throw sanificaErroreEnte(errore)
+        if (!eElencoNonLeggibile(errore)) throw sanificaErroreEnte(errore)
       }
       letture.push({
         sito,
@@ -639,18 +657,32 @@ export class TrasmettiFirPericolosoUseCase {
     const adottate: string[] = []
     for (const { sito, aperte, elenco } of letture) {
       if (!elenco) continue
-      for (const riga of aperte) {
-        const voce = unicoCandidato(elenco, riga, note)
+      // Prima chi ha già un identificativo: quello non può andare a un altro tentativo.
+      const inOrdine = [...aperte].sort(
+        (a, b) => Number(!!b.identificativoEnte) - Number(!!a.identificativoEnte)
+      )
+      for (const riga of inOrdine) {
+        const voce = riga.identificativoEnte
+          ? elenco.risultati.find(
+              v => v.identificativo === riga.identificativoEnte && v.stato !== 'Annullato'
+            )
+          : unicoCandidato(elenco, riga, note)
         if (!voce) continue
         const identificativo = voce.identificativo as string
-        if (!(await this.trasmissioni.segnaTrasmessa(tenantId, riga.id, identificativo))) {
+        const quando = dataEnteInMs(voce.data_trasmissione)
+        const trasmessaIl = Number.isFinite(quando) ? new Date(quando) : undefined
+        const promossa = await this.trasmissioni.segnaTrasmessa(tenantId, riga.id, identificativo, {
+          trasmessaIl,
+          daErrore: riga.stato === 'ERRORE',
+        })
+        if (!promossa) {
           throw DomainException.businessRuleViolation(
             'TRASMISSIONE_IN_CORSO',
             'La trasmissione di questo formulario è cambiata mentre la richiedevi: ricarica l’elenco e riprova.'
           )
         }
         note.add(identificativo)
-        adottate.push(`${sito} (del ${giornoItaliano(dataEnteInMs(voce.data_trasmissione))})`)
+        adottate.push(trasmessaIl ? `${sito} (del ${giornoItaliano(trasmessaIl)})` : sito)
         this.logger.info('Trasmissione dei dati ritrovata presso l’ente, nessun nuovo invio', {
           firId: riga.firId,
           tenantId,
@@ -667,7 +699,24 @@ export class TrasmettiFirPericolosoUseCase {
     }
   }
 
-  /** La conferma dell'utente: traccia chi l'ha data (senza, non si trasmette) e chiude i tentativi abbandonati. */
+  private async chiudiAbbandonati(
+    tenantId: string,
+    abbandonate: TrasmissioneRentri[]
+  ): Promise<void> {
+    for (const t of abbandonate) {
+      try {
+        await this.trasmissioni.segnaErrore(tenantId, t.id, MOTIVO_SEDE_ABBANDONATA)
+      } catch (errore) {
+        this.logger.warn('Tentativo abbandonato non chiuso', {
+          tenantId,
+          firId: t.firId,
+          errore: errore instanceof Error ? errore.message : String(errore),
+        })
+      }
+    }
+  }
+
+  /** La conferma dell'utente: traccia chi l'ha data, prima dell'invio (senza, non si trasmette). */
   private async registraConferma(
     abbandonate: TrasmissioneRentri[],
     unitaNonVerificate: string[],
@@ -703,9 +752,6 @@ export class TrasmettiFirPericolosoUseCase {
     } catch (errore) {
       await this.trasmissioni.segnaErrore(tenantId, nuova.id, 'Trasmissione non avviata')
       throw errore
-    }
-    for (const t of abbandonate) {
-      await this.trasmissioni.segnaErrore(tenantId, t.id, MOTIVO_SEDE_ABBANDONATA)
     }
   }
 

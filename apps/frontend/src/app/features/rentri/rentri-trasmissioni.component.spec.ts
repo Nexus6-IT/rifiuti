@@ -304,20 +304,23 @@ describe('RentriTrasmissioniComponent', () => {
     it('un FIR gia trasmesso: la risposta 409 porta alla conferma della sostituzione senza chiudere il dialog', () => {
       setup('ADMIN')
       fixture.detectChanges()
-      service.trasmetti.and.returnValue(
-        throwError(
+      service.trasmetti.and.callFake(() => {
+        // Una domanda sull'unità rimasta da un tentativo precedente.
+        component.avvisoSede = 'Avviso di prima.'
+        return throwError(
           () =>
             new HttpErrorResponse({
               status: 409,
               error: { codice: 'TRASMISSIONE_GIA_PRESENTE', message: 'Gia trasmesso.' },
             })
         )
-      )
+      })
       component.apriTrasmissione('f1', 'BCDFG000001BC', false)
       component.confermaTrasmissione()
       expect(component.sostituisci).toBe(true)
       expect(component.mostraTrasmissione).toBe(true)
       expect(toast.warn).toHaveBeenCalledWith('Gia trasmesso.')
+      expect(component.avvisoSede).toBeNull()
       // La trasmissione ritrovata presso l'ente deve comparire in elenco.
       expect(service.elenco).toHaveBeenCalledTimes(2)
 

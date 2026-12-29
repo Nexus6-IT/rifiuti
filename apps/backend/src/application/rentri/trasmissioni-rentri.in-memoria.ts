@@ -7,6 +7,7 @@ import {
   MOTIVO_ESITO_INCERTO,
   MOTIVO_INCERTA_SUPERATA,
   NuovaTrasmissione,
+  OpzioniTrasmessa,
   PaginaTrasmissioni,
   TrasmissioneRentri,
 } from './trasmissioni-rentri.port'
@@ -85,11 +86,14 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
   async segnaTrasmessa(
     tenantId: string,
     id: string,
-    identificativoEnte: string
+    identificativoEnte: string,
+    opzioni: OpzioniTrasmessa = {}
   ): Promise<TrasmissioneRentri | null> {
     if (this.errore) throw this.errore
     const riga = this.trova(tenantId, id)
-    if (!riga || riga.stato !== 'ESTRATTA') return null
+    if (!riga || !(riga.stato === 'ESTRATTA' || (opzioni.daErrore && riga.stato === 'ERRORE'))) {
+      return null
+    }
     const adesso = new Date()
     for (const precedente of this.righe) {
       if (
@@ -120,7 +124,7 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     }
     riga.stato = 'TRASMESSA'
     riga.identificativoEnte = identificativoEnte
-    riga.trasmessaIl = adesso
+    riga.trasmessaIl = opzioni.trasmessaIl ?? adesso
     riga.errore = null
     riga.aggiornataIl = adesso
     return { ...riga }

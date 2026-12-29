@@ -35,3 +35,14 @@ export function sanificaErroreEnte(errore: unknown): Error {
   if (origine.code !== undefined) pulito.code = origine.code
   return pulito
 }
+
+/** 4xx che non dicono «non si può leggere»: 401 è il nostro token o certificato, gli altri sono temporanei. */
+const ELENCO_DA_RIPROVARE: ReadonlySet<number> = new Set([401, 408, 423, 429])
+
+/** L'ente rifiuta in modo definitivo di mostrare un elenco: riprovare non serve. */
+export function eElencoNonLeggibile(errore: unknown): boolean {
+  const status = (errore as { status?: unknown } | null)?.status
+  return (
+    typeof status === 'number' && status >= 400 && status < 500 && !ELENCO_DA_RIPROVARE.has(status)
+  )
+}
