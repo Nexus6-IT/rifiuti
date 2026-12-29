@@ -30,6 +30,11 @@ describe('FirMeseStatiComponent', () => {
     )
   })
 
+  it('il mese è quello di Roma, non quello del fuso del computer', () => {
+    const el = crea({ conteggi, mese: new Date('2026-10-31T23:30:00Z') })
+    expect(el.querySelector('h2')?.textContent).toContain('novembre')
+  })
+
   it("cinque celle nell'ordine Bozza, Emesso, In transito, Consegnato, Annullato", () => {
     const el = crea({ conteggi })
     const lista = celle(el)

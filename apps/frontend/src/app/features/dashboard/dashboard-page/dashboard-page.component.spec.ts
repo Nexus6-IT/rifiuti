@@ -13,6 +13,7 @@ import { GiacenzeService } from '../../giacenze/giacenze.service'
 import { AndamentoMensileVoce, AndamentoService } from '../andamento.service'
 import { AttenzioneService, VoceAttenzione } from '../attenzione.service'
 import { DashboardPageComponent } from './dashboard-page.component'
+import { intervalloMeseCorrente } from './dashboard-dati'
 import {
   LOCALE_IT,
   dashboardFixture,
@@ -35,6 +36,17 @@ const MESI_NOMI = [
   'novembre',
   'dicembre',
 ]
+
+/** Indice 0-11 del mese di Roma di adesso. */
+function meseDiRomaOggi(): number {
+  return (
+    Number(
+      new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Rome', month: 'numeric' }).format(
+        new Date()
+      )
+    ) - 1
+  )
+}
 
 function mesiSerie(): AndamentoMensileVoce[] {
   const valori = [134, 131, 122, 128, 141, 137, 149, 152, 160, 88, 32, 41]
@@ -146,7 +158,7 @@ describe('DashboardPageComponent', () => {
         ?.textContent?.replace(/\s+/g, ' ') ?? ''
     expect(sotto).toContain('2 cose da fare oggi, 1 urgente')
     expect(sotto).toContain(String(new Date().getFullYear()))
-    expect(sotto).toContain(MESI_NOMI[new Date().getMonth()])
+    expect(sotto).toContain(MESI_NOMI[meseDiRomaOggi()])
   })
 
   it('gli avvisi del deposito entrano in «Da fare oggi» e nel conteggio', () => {
@@ -207,9 +219,7 @@ describe('DashboardPageComponent', () => {
     setup()
     expect(dashboardService.getDashboard).toHaveBeenCalledTimes(1)
     const { startDate, endDate } = dashboardService.getDashboard.calls.mostRecent().args[0]!
-    const oggi = new Date()
-    expect(startDate.getTime()).toBe(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), 1))
-    expect(endDate.getTime()).toBe(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() + 1, 1) - 1)
+    expect({ startDate, endDate }).toEqual(intervalloMeseCorrente(new Date()))
   })
 
   it('«FIR di <mese>» conta gli stati come la lista FIR e il totale è la somma delle celle', () => {
@@ -219,7 +229,7 @@ describe('DashboardPageComponent', () => {
       ?.textContent?.replace(/\s+/g, ' ')
       .trim()
     // 3+1 bozze, 6 emessi, 9 in transito, 20+1 consegnati, 1 annullato
-    expect(titolo).toBe(`FIR di ${MESI_NOMI[new Date().getMonth()]} · 41`)
+    expect(titolo).toBe(`FIR di ${MESI_NOMI[meseDiRomaOggi()]} · 41`)
     const cifre = Array.from(el.querySelectorAll('app-fir-mese-stati .cella__v')).map(c =>
       c.textContent?.trim()
     )
