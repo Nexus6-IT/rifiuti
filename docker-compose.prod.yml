@@ -123,6 +123,13 @@ services:
       # esatto "true" la accende; resta spenta finche' la prova sul demo RENTRI non conferma la
       # catena dei digest (ops/README, piano eREGI Q6).
       RENTRI_ESPORTAZIONI_AUTOMATICHE_ATTIVE: ${RENTRI_ESPORTAZIONI_AUTOMATICHE_ATTIVE:-false}
+      # Interruttori SPENTI: vuoto = spento, li accende solo il testo esatto `true` in /opt/rifiuti/.env.
+      # Ognuno ha delle condizioni da chiudere prima (ops/README, «Interruttori spenti»).
+      SDI_INVII_ATTIVI: ${SDI_INVII_ATTIVI:-}
+      CONSERVAZIONE_VERSAMENTI_ATTIVI: ${CONSERVAZIONE_VERSAMENTI_ATTIVI:-}
+      RENTRI_SONDA_ENTE_ATTIVA: ${RENTRI_SONDA_ENTE_ATTIVA:-}
+      RENTRI_COPIA_DIFFERITA_AUTOMATICA: ${RENTRI_COPIA_DIFFERITA_AUTOMATICA:-}
+      RENTRI_AVVISI_EMAIL_ATTIVI: ${RENTRI_AVVISI_EMAIL_ATTIVI:-}
       # Moduli commerciali chiusi nel backend: blocca | registra (solo avviso nel log).
       # Primo rilascio in produzione in `registra` (decisione del 09/11): si passa a `blocca`
       # cambiando questo default dopo la lettura dei log.
@@ -173,6 +180,9 @@ services:
       SPID_ENTITY_ID: ${SPID_ENTITY_ID:-rifiuti}
       SPID_CALLBACK_URL: ${SPID_CALLBACK_URL:-https://rifiuti.ignicraft.com/api/v1/auth/spid/callback}
       SPID_IDP_CERT: ${SPID_IDP_CERT}
+      # Attributo SAML con l'id Keycloak dell'utente (mapper sul solo client di WasteFlow).
+      # Serve a un confronto che finisce nei log: non decide l'accesso.
+      SPID_KEYCLOAK_ID_ATTRIBUTE: ${SPID_KEYCLOAK_ID_ATTRIBUTE:-keycloakId}
       DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID}
       # Error tracking (Bugsink, progetto wasteflow). Vuota = SDK spento.
       SENTRY_DSN: ${SENTRY_DSN:-}

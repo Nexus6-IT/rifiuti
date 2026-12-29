@@ -220,7 +220,7 @@ export const inserisciFir: InserisciBlocco<RecordFir> = async (
          "receiver_id", "receiver_sede_id", "receiver_codice_fiscale", "receiver_partita_iva",
          "receiver_name", "receiver_address",
          "cer_code", "waste_description", "waste_category", "quantity", "unit",
-         "waste_operation_type", "transport_date", "completed_at",
+         "waste_operation_type", "waste_operation_code", "transport_date", "completed_at",
          "bloccato_invio", "motivo_blocco_invio",
          "import_source", "legacy_key", "lotto_import_id", "updated_at")
       VALUES
@@ -233,7 +233,8 @@ export const inserisciFir: InserisciBlocco<RecordFir> = async (
          ${dest.nome}, ${dest.indirizzo},
          ${r.cerCode}, ${r.descrizione}, ${r.pericoloso ? 'Pericoloso' : 'Non pericoloso'},
          ${r.quantitaKg}::numeric, 'kg',
-         ${r.operazione}::"waste_operation_type", ${r.dataTrasporto}::date::timestamp,
+         ${r.operazione}::"waste_operation_type", ${r.codiceOperazione ?? null},
+         ${r.dataTrasporto}::date::timestamp,
          ${r.dataFine}::date::timestamp,
          true, ${MOTIVO_BLOCCO_FIR_IMPORTATO},
          'LEGACY', ${r.legacyKey}, ${c.lottoId}::uuid, now())

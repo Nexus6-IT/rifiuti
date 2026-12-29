@@ -154,6 +154,11 @@ describe('RitiriComponent', () => {
     expect(q('ri-pianifica')).toBeNull()
   })
 
+  it('dall intestazione si arriva ai ritiri del giorno, anche da VIEWER', async () => {
+    await crea('VIEWER')
+    expect(q('ri-giorno')?.getAttribute('href')).toBe('/ritiri/giorno')
+  })
+
   it('i filtri viaggiano al servizio alla ricerca', async () => {
     await crea()
     fixture.componentInstance.filtri.dal = '2026-11-01'

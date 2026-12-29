@@ -10,7 +10,7 @@
 
 import { Component, DestroyRef, Injector, OnInit, inject, signal, computed } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
-import { EMPTY, Subject, Subscription, combineLatest, merge } from 'rxjs'
+import { EMPTY, Subject, Subscription, combineLatest, merge, of } from 'rxjs'
 import {
   auditTime,
   catchError,
@@ -152,6 +152,14 @@ function fineGiornata(d: Date): Date {
   f.setHours(23, 59, 59, 999)
   return f
 }
+
+/** Quanti formulari mostra al massimo il selettore del FIR collegato. */
+const FIR_SUGGERITI_MASSIMI = 50
+
+/** Oltre, il PDF si genera nel browser troppo lentamente: l'Excel arriva a 20.000. */
+const MOVIMENTI_MASSIMI_PDF = 5000
+const MESSAGGIO_PDF_TROPPO_GRANDE =
+  'Il PDF del registro contiene al massimo 5.000 movimenti: scarica l’Excel o scegli un periodo più breve.'
 
 @Component({
   selector: 'app-registro',
@@ -313,6 +321,40 @@ function fineGiornata(d: Date): Date {
               aria-label="Filtra per codice CER"
             />
           </span>
+        </div>
+
+        <div class="filters__field">
+          <label class="filters__label" for="filtro-dal">Dal</label>
+          <p-calendar
+            inputId="filtro-dal"
+            [(ngModel)]="filtroDal"
+            [ngModelOptions]="{ standalone: true }"
+            (onSelect)="ricarica()"
+            (onClear)="ricarica()"
+            [maxDate]="filtroAl"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [showClear]="true"
+            appendTo="body"
+            styleClass="w-full"
+          ></p-calendar>
+        </div>
+
+        <div class="filters__field">
+          <label class="filters__label" for="filtro-al">Al</label>
+          <p-calendar
+            inputId="filtro-al"
+            [(ngModel)]="filtroAl"
+            [ngModelOptions]="{ standalone: true }"
+            (onSelect)="ricarica()"
+            (onClear)="ricarica()"
+            [minDate]="filtroDal"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [showClear]="true"
+            appendTo="body"
+            styleClass="w-full"
+          ></p-calendar>
         </div>
 
         <div class="filters__actions">
@@ -704,6 +746,11 @@ function fineGiornata(d: Date): Date {
                   <div class="fir-empty">Nessun FIR trovato.</div>
                 </ng-template>
               </p-autoComplete>
+              @if (firTroncati()) {
+                <small class="field-hint" data-testid="registro-fir-troncati"
+                  >L’elenco dei formulari è tagliato: scrivi di più per restringere.</small
+                >
+              }
               <small class="field-hint">
                 Opzionale. Collegando un FIR i dati del rifiuto e la controparte vengono
                 precompilati (restano modificabili).
@@ -1205,6 +1252,7 @@ function fineGiornata(d: Date): Date {
       <p-dialog
         [visible]="!!dettaglioMovimento"
         (visibleChange)="$event ? null : chiudiDettaglio()"
+        [focusOnShow]="false"
         (onShow)="focalizzaDettaglio()"
         [modal]="true"
         [header]="dettaglioMovimento ? 'Movimento ' + numeroMovimento(dettaglioMovimento) : ''"
@@ -1743,6 +1791,13 @@ export class RegistroComponent implements OnInit {
   formVisible = false
   filtroTipo: TipoMovimento | null = null
   filtroCer = ''
+  filtroDal: Date | null = null
+  filtroAl: Date | null = null
+  /** Filtri dell'elenco a schermo: sono quelli che l'export usa. */
+  private filtriApplicati: Omit<
+    Parameters<RegistroService['listaCompleta']>[0] & object,
+    'page' | 'limit'
+  > = {}
 
   // ─── Collegamento FIR / anagrafica (autocomplete) ──────────────────────────
 
@@ -1788,6 +1843,12 @@ export class RegistroComponent implements OnInit {
 
   /** Cache in memoria dei FIR del tenant (caricata all'apertura del form). */
   private tuttiFir: FIR[] = []
+  /** Il selettore FIR non mostra tutti i risultati: invita a restringere la ricerca. */
+  readonly firTroncati = signal(false)
+  private altriFir = false
+  /** Testo cercato nel selettore FIR: `switchMap` scarta le risposte di un testo superato. */
+  private readonly ricercaFir$ = new Subject<string>()
+  private ascoltoRicercaFir: Subscription | null = null
   /** Cache in memoria dei produttori del tenant. */
   private tuttiProduttori: Produttore[] = []
   /** FIR attualmente collegato (per ricalcolare la controparte al cambio tipo). */
@@ -2099,9 +2160,11 @@ export class RegistroComponent implements OnInit {
     this.firService.getFIRList(1, 200).subscribe({
       next: res => {
         this.tuttiFir = (res.items ?? []).filter(firCollegabileNelRegistro)
+        this.altriFir = res.total > (res.items?.length ?? 0)
       },
       error: () => {
         this.tuttiFir = []
+        this.altriFir = false
       },
     })
   }
@@ -2119,15 +2182,47 @@ export class RegistroComponent implements OnInit {
     })
   }
 
-  /** Filtra i FIR in cache in base alla query digitata (o li mostra tutti). */
+  /**
+   * Senza testo mostra i FIR in cache (la prima pagina); con un testo cerca sul server, che vede
+   * tutti i formulari e non solo i primi 200.
+   */
   cercaFir(event: AutoCompleteCompleteEvent): void {
-    const q = (event.query || '').trim().toLowerCase()
-    const options = this.tuttiFir.map(fir => ({ fir, label: this.firLabel(fir) }))
-    if (!q) {
-      this.firSuggestions = options.slice(0, 50)
-      return
+    if (!this.ascoltoRicercaFir) {
+      this.ascoltoRicercaFir = this.ricercaFir$
+        .pipe(
+          switchMap(q =>
+            q
+              ? this.firService.getFIRList(1, 200, undefined, q).pipe(
+                  map(res => ({
+                    trovati: (res.items ?? []).filter(firCollegabileNelRegistro),
+                    altri: res.total > (res.items?.length ?? 0),
+                  })),
+                  catchError((err: { status?: number }) => {
+                    this.toast.error(
+                      err?.status === 429
+                        ? 'Troppe ricerche ravvicinate: riprova fra poco.'
+                        : 'Ricerca dei formulari non riuscita: riprova.'
+                    )
+                    return of(null)
+                  })
+                )
+              : of({ trovati: this.tuttiFir, altri: this.altriFir })
+          ),
+          takeUntilDestroyed(this.destroyRef)
+        )
+        .subscribe(esito => {
+          // Ricerca fallita: restano i risultati di prima; l'array nuovo ferma il caricamento.
+          if (!esito) {
+            this.firSuggestions = [...this.firSuggestions]
+            return
+          }
+          this.firTroncati.set(esito.altri || esito.trovati.length > FIR_SUGGERITI_MASSIMI)
+          this.firSuggestions = esito.trovati
+            .slice(0, FIR_SUGGERITI_MASSIMI)
+            .map(fir => ({ fir, label: this.firLabel(fir) }))
+        })
     }
-    this.firSuggestions = options.filter(o => o.label.toLowerCase().includes(q)).slice(0, 50)
+    this.ricercaFir$.next((event.query || '').trim())
   }
 
   /** Filtra i produttori in cache in base alla query digitata. */
@@ -2914,16 +3009,22 @@ export class RegistroComponent implements OnInit {
     this.loading.set(true)
     this.error.set(null)
 
+    const filtri = {
+      type: this.filtroTipo ?? undefined,
+      cerCode: this.filtroCer || undefined,
+      registroId: this.filtroRegistro ?? undefined,
+      ...this.filtroPeriodo(),
+    }
     this.registroService
       .lista({
-        type: this.filtroTipo ?? undefined,
-        cerCode: this.filtroCer || undefined,
-        registroId: this.filtroRegistro ?? undefined,
+        ...filtri,
         page,
         limit: this.paginazione().limit,
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data: PaginatedMovimenti) => {
+          this.filtriApplicati = filtri
           this.movimenti.set(data.items)
           this.caricaConsorzi(data.items)
           this.rentriSelezionati.set([])
@@ -2984,6 +3085,8 @@ export class RegistroComponent implements OnInit {
   resetFiltri(): void {
     this.filtroTipo = null
     this.filtroCer = ''
+    this.filtroDal = null
+    this.filtroAl = null
     const cambiaSede = this.filtroRegistro !== null
     this.filtroRegistro = null
     if (cambiaSede) {
@@ -3000,6 +3103,14 @@ export class RegistroComponent implements OnInit {
     this.ricarica((event.page ?? 0) + 1)
   }
 
+  /** Periodo scelto, come giorni di calendario; il server li legge sul calendario di Roma. */
+  private filtroPeriodo(): { dataFrom?: string; dataTo?: string } {
+    return {
+      ...(this.filtroDal ? { dataFrom: giornoLocale(this.filtroDal) } : {}),
+      ...(this.filtroAl ? { dataTo: giornoLocale(this.filtroAl) } : {}),
+    }
+  }
+
   // ─── Export ─────────────────────────────────────────────────────────────────
 
   esportaPdf(): void {
@@ -3011,7 +3122,7 @@ export class RegistroComponent implements OnInit {
   }
 
   /**
-   * Esporta la lista movimenti attualmente filtrata (per tipo/CER), NON solo la
+   * Esporta la lista movimenti con i filtri applicati all'elenco, NON solo la
    * pagina visibile: recupera l'intero set filtrato dal backend e delega la
    * generazione del file (PDF/Excel) all'ExportService condiviso.
    */
@@ -3021,30 +3132,41 @@ export class RegistroComponent implements OnInit {
       return
     }
 
+    if (formato === 'pdf' && this.paginazione().total > MOVIMENTI_MASSIMI_PDF) {
+      this.toast.error(MESSAGGIO_PDF_TROPPO_GRANDE)
+      return
+    }
+
     this.exporting.set(true)
 
-    // Prima della richiesta: i filtri restano modificabili mentre si legge, l'intestazione deve dire quelli usati.
+    // Quelli dell'elenco a schermo, non quelli scelti e non ancora applicati. Si leggono prima della
+    // richiesta: l'intestazione deve dire quelli usati.
+    const filtri = this.filtriApplicati
     const meta = {
+      filtroDal: filtri.dataFrom ?? null,
+      filtroAl: filtri.dataTo ?? null,
       companyName: this.tenantContext.selectedTenantName(),
       operatore: this.nomeOperatore(),
-      filtroTipo: this.filtroTipo,
-      filtroCer: this.filtroCer || null,
+      filtroTipo: filtri.type ?? null,
+      filtroCer: filtri.cerCode ?? null,
       // più registri: con il filtro la sede va nell'intestazione, senza nella colonna
-      sede:
-        this.piuRegistri() && this.filtroRegistro ? this.etichettaSede(this.filtroRegistro) : null,
+      sede: this.piuRegistri() && filtri.registroId ? this.etichettaSede(filtri.registroId) : null,
       etichettaSede:
-        this.piuRegistri() && !this.filtroRegistro
+        this.piuRegistri() && !filtri.registroId
           ? (m: Movimento) => this.etichettaSede(m.registroId)
           : undefined,
     }
     this.registroService
-      .listaCompleta({
-        type: this.filtroTipo ?? undefined,
-        cerCode: this.filtroCer || undefined,
-        registroId: this.filtroRegistro ?? undefined,
-      })
+      .listaCompleta(filtri)
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: movimenti => {
+          // L'elenco può essere cresciuto dall'ultimo caricamento.
+          if (formato === 'pdf' && movimenti.length > MOVIMENTI_MASSIMI_PDF) {
+            this.exporting.set(false)
+            this.toast.error(MESSAGGIO_PDF_TROPPO_GRANDE)
+            return
+          }
           if (formato === 'pdf') {
             this.exportService.exportRegistroToPDF(movimenti, meta)
           } else {

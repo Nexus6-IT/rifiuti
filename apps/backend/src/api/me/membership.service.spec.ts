@@ -186,6 +186,34 @@ describe('MembershipService — gerarchia madre-figlie', () => {
     expect(risposta.tenantId).toBe(FIGLIA)
   })
 
+  it('durante un impersonificazione il token resta marcato e non nasce nessun refresh token', async () => {
+    const jwt = {
+      generateTokenPair: jest.fn(),
+      generateRefreshToken: jest.fn(),
+      generateAccessToken: jest.fn().mockReturnValue('a-imp'),
+    }
+    const prisma = makePrismaGerarchia()
+    prisma.user.findUnique.mockResolvedValue({
+      email: 'm@x.it',
+      fiscalCode: null,
+      role: 'OPERATOR',
+    })
+    const service = creaMembership(prisma, jwt)
+
+    const risposta = await service.switchTenant(
+      { id: UTENTE_MADRE, tenantId: MADRE, role: 'OPERATOR', impersonatorId: 'super-1' } as any,
+      FIGLIA
+    )
+
+    expect(jwt.generateAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ id: UTENTE_MADRE, tenantId: FIGLIA }),
+      'super-1'
+    )
+    expect(risposta).toEqual({ accessToken: 'a-imp', expiresIn: 900, tenantId: FIGLIA })
+    expect(jwt.generateTokenPair).not.toHaveBeenCalled()
+    expect(jwt.generateRefreshToken).not.toHaveBeenCalled()
+  })
+
   it('chi e abilitato a una figlia NON ottiene lo switch sulla sorella', async () => {
     const service = creaMembership(makePrismaGerarchia(), jwtTokens)
 
@@ -288,5 +316,33 @@ describe('MembershipService — client di sistema per le letture prima di conosc
 
     expect(app.tenant.findUnique).toHaveBeenCalled()
     expect(sistema.tenant.findUnique).not.toHaveBeenCalled()
+  })
+})
+
+describe('MembershipService: elenco dopo uno switch', () => {
+  const elenco = async (attiva: string) => {
+    const prisma = makePrisma(null)
+    prisma.tenant.findMany = jest.fn(({ where }: any) =>
+      Promise.resolve(where.id ? where.id.in.map((id: string) => ({ id, ragioneSociale: id })) : [])
+    )
+    prisma.consultantTenantAssociation.findMany = jest
+      .fn()
+      .mockResolvedValue([{ tenantId: TENANT_CLIENTE }])
+    return creaMembership(prisma, jwtTokens).listTenants(
+      { id: UTENTE, tenantId: TENANT_PRIMARIO, role: 'ADMIN' } as any,
+      attiva
+    )
+  }
+
+  it('l azienda di casa resta in elenco e la corrente e quella scelta', async () => {
+    const r = await elenco(TENANT_CLIENTE)
+    expect(r.tenants.map((t: any) => t.id)).toEqual([TENANT_PRIMARIO, TENANT_CLIENTE])
+    expect(r.currentTenantId).toBe(TENANT_CLIENTE)
+  })
+
+  it('azienda scelta revocata: non e in elenco e nessuna e indicata come corrente', async () => {
+    const r = await elenco('azienda-revocata')
+    expect(r.tenants.map((t: any) => t.id)).not.toContain('azienda-revocata')
+    expect(r.currentTenantId).toBeNull()
   })
 })

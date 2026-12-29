@@ -37,19 +37,20 @@ function crea(
     riga?: CopiaDifferitaConFile | null
     annullato?: boolean
     carica?: jest.Mock
-    caricata?: boolean
+    caricata?: 'CARICATA' | 'DA_CONFERMARE' | 'NON_APERTA'
     reclamo?: boolean
-    altri?: { registrata: boolean; incertaDal: Date | null }
+    altri?: { registrata: boolean; incerta: { dal: Date; nomeFile: string | null } | null }
   } = {}
 ) {
   const repo = {
     reclama: jest.fn().mockResolvedValue(o.reclamo ?? true),
     leggiConFile: jest.fn().mockResolvedValue('riga' in o ? o.riga : riga()),
-    altriInvii: jest.fn().mockResolvedValue(o.altri ?? { registrata: false, incertaDal: null }),
+    altriInvii: jest.fn().mockResolvedValue(o.altri ?? { registrata: false, incerta: null }),
     firAnnullato: jest.fn().mockResolvedValue(o.annullato ?? false),
-    segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? true),
+    segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? 'CARICATA'),
     segnaErrore: jest.fn().mockResolvedValue(true),
     annulla: jest.fn().mockResolvedValue(true),
+    rilascia: jest.fn().mockResolvedValue(true),
   }
   const carica =
     o.carica ?? jest.fn().mockResolvedValue({ copia: { id: 'copia-1' }, giaPresente: false })
@@ -112,6 +113,13 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     expect(repo.segnaCaricata).toHaveBeenCalledWith('t1', 'c1', 'copia-0')
   })
 
+  it('copia non confermata dal nostro invio: 409, scansione conservata col codice', async () => {
+    const { uc, repo } = crea({ caricata: 'DA_CONFERMARE' })
+    const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
+    expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_DA_CONFERMARE')
+    expect(repo.segnaErrore).toHaveBeenCalledWith('t1', 'c1', 'COPIA_DIFFERITA_DA_CONFERMARE')
+  })
+
   it('un errore dell ente: IN_ERRORE col solo codice, errore originale rilanciato', async () => {
     const e = DomainException.businessRuleViolation(
       'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE',
@@ -134,7 +142,7 @@ describe('CaricaCopiaDifferitaUseCase', () => {
   })
 
   it('il FIR ha gia una copia diversa presso l ente: 409, nessun secondo invio, scansione conservata', async () => {
-    const { uc, repo, carica } = crea({ altri: { registrata: true, incertaDal: null } })
+    const { uc, repo, carica } = crea({ altri: { registrata: true, incerta: null } })
     const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
     expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
     expect(repo.altriInvii).toHaveBeenCalledWith(
@@ -151,22 +159,80 @@ describe('CaricaCopiaDifferitaUseCase', () => {
 
   it('un altro file partito da poco con esito incerto: si aspetta, codice riprovabile; dopo il margine si procede', async () => {
     const minutiFa = (m: number) => new Date(Date.now() - m * 60_000)
-    const recente = crea({ altri: { registrata: false, incertaDal: minutiFa(2) } })
+    const recente = crea({
+      altri: { registrata: false, incerta: { dal: minutiFa(2), nomeFile: 'altro.pdf' } },
+    })
     const e = await errore(recente.uc.execute('t1', 'c1'))
     expect((e as DomainException).metadata?.rule).toBe('COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA')
     expect(traduciErroreScansione(e)).toMatchObject({ definitivo: false })
     expect(recente.carica).not.toHaveBeenCalled()
     expect(recente.repo.reclama).not.toHaveBeenCalled()
-    const vecchia = crea({ altri: { registrata: false, incertaDal: minutiFa(11) } })
+    const vecchia = crea({
+      altri: { registrata: false, incerta: { dal: minutiFa(11), nomeFile: 'altro.pdf' } },
+    })
     await vecchia.uc.execute('t1', 'c1')
     expect(vecchia.carica).toHaveBeenCalledTimes(1)
   })
 
-  it('FIR annullato nel frattempo: la scansione si annulla (file cancellato), 409, nessuna chiamata', async () => {
+  it('possibile doppione: per il job e definitivo e chiede una persona, senza conferma nel comando', async () => {
+    const e = DomainException.businessRuleViolation('COPIA_CARTACEA_POSSIBILE_DOPPIONE', 'testo')
+    const { uc, repo, carica } = crea({ carica: jest.fn().mockRejectedValue(e) })
+    expect(await errore(uc.execute('t1', 'c1'))).toBe(e)
+    expect(carica.mock.calls[0][0].conferma).toBeUndefined()
+    expect(repo.segnaErrore).toHaveBeenCalledWith('t1', 'c1', 'COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+    const esito = traduciErroreScansione(e)
+    expect(esito).toMatchObject({ ok: false, definitivo: true })
+    expect((esito as { messaggio: string }).messaggio).toMatch(
+      /non è stata inviata di nuovo.*conferma/
+    )
+  })
+
+  it('copia riconosciuta dall utente: nessun errore, la scansione torna in attesa col suo file', async () => {
+    const { uc, repo } = crea({
+      caricata: 'DA_CONFERMARE',
+      carica: jest.fn().mockResolvedValue({ copia: { id: 'copia-0' }, giaPresente: true }),
+    })
+    const conferma = { userId: 'u1', copiaRiconosciuta: 'x' }
+    expect(await uc.execute('t1', 'c1', conferma)).toEqual({
+      copiaId: 'copia-0',
+      giaPresente: true,
+    })
+    expect(repo.rilascia).toHaveBeenCalledWith('t1', 'c1')
+    expect(repo.segnaErrore).not.toHaveBeenCalled()
+  })
+
+  it('copia gia registrata: si invia solo se l utente ha confermato proprio quello', async () => {
+    const altri = { registrata: true, incerta: null }
+    const no = crea({ altri })
+    const e = await errore(no.uc.execute('t1', 'c1', { userId: 'u1', nuovoInvio: true }))
+    expect((e as DomainException).metadata?.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
+    expect(no.carica).not.toHaveBeenCalled()
+    const si = crea({ altri })
+    await si.uc.execute('t1', 'c1', { userId: 'u1', ancheSeRegistrata: true })
+    expect(si.carica).toHaveBeenCalledTimes(1)
+  })
+
+  it('copia da riconoscere: per il job e definitivo e il messaggio dice cosa fare', () => {
+    const esito = traduciErroreScansione(
+      DomainException.businessRuleViolation('COPIA_CARTACEA_DA_VERIFICARE', 'testo')
+    )
+    expect(esito).toMatchObject({ ok: false, definitivo: true })
+    expect((esito as { messaggio: string }).messaggio).toMatch(/Serve una persona.*se è la tua/)
+  })
+
+  it('la conferma dell utente arriva al caricamento', async () => {
+    const { uc, carica } = crea()
+    const conferma = { userId: 'u1', nuovoInvio: true }
+    await uc.execute('t1', 'c1', conferma)
+    expect(carica.mock.calls[0][0].conferma).toEqual(conferma)
+  })
+
+  it('FIR annullato nel frattempo: 409, nessuna chiamata, la scansione non si tocca', async () => {
     const { uc, repo, carica } = crea({ annullato: true })
     const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
     expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_FIR_ANNULLATO')
-    expect(repo.annulla).toHaveBeenCalledWith('t1', 'c1')
+    expect(repo.annulla).not.toHaveBeenCalled()
+    expect(repo.segnaErrore).not.toHaveBeenCalled()
     expect(carica).not.toHaveBeenCalled()
   })
 

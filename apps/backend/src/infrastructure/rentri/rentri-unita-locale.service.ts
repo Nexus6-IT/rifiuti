@@ -19,6 +19,8 @@ export interface RentriUnitaLocale {
   denominazione: string
   principale: boolean
   attiva: boolean
+  /** Stato letto dall'ente; null o assente se la sede è stata inserita o cambiata a mano. */
+  statoEnte?: string | null
   createdAt: Date
   updatedAt: Date
   /** Blocco virtuale RENTRI predefinito per l'emissione da questa sede (R6). Null = non configurato. */
@@ -113,10 +115,10 @@ export class RentriUnitaLocaleService {
       throw new BadRequestException('La denominazione della sede è obbligatoria')
     }
 
-    const count = await this.prisma.db.rentriUnitaLocale.count({ where: { tenantId } })
-    // Prima sede del tenant: nessuna scelta da fare, diventa principale a
-    // prescindere da cosa è stato richiesto.
-    const principale = count === 0 ? true : Boolean(input.principale)
+    // Senza altre sedi attive (prima sede, o tutte cessate) non c'è scelta da fare.
+    const principale =
+      Boolean(input.principale) ||
+      (await this.prisma.db.rentriUnitaLocale.count({ where: { tenantId, attiva: true } })) === 0
 
     try {
       const row = await this.prisma.db.$transaction(async tx => {
@@ -166,6 +168,18 @@ export class RentriUnitaLocaleService {
       }
     }
 
+    // Come `remove`: la principale cede il posto prima di uscire dalle scelte, se c'e' a chi cederlo.
+    if (input.attiva === false && existing.principale) {
+      const altreAttive = await this.prisma.db.rentriUnitaLocale.count({
+        where: { tenantId, attiva: true, id: { not: id } },
+      })
+      if (altreAttive > 0) {
+        throw new BadRequestException(
+          'Scegli prima un’altra sede principale: la principale non si segna cessata finché ci sono altre sedi attive.'
+        )
+      }
+    }
+
     const indirizzo = this.testoOpzionale(input.indirizzo)
     const civico = this.testoOpzionale(input.civico)
     const cap = this.testoOpzionale(input.cap)
@@ -188,7 +202,8 @@ export class RentriUnitaLocaleService {
       where: { id },
       data: {
         ...(input.denominazione !== undefined ? { denominazione: input.denominazione.trim() } : {}),
-        ...(input.attiva !== undefined ? { attiva: input.attiva } : {}),
+        // Un cambio a mano supera lo stato letto dall'ente.
+        ...(input.attiva !== undefined ? { attiva: input.attiva, statoEnte: null } : {}),
         ...(input.dimensioneScortaDesiderata !== undefined
           ? { dimensioneScortaDesiderata: input.dimensioneScortaDesiderata }
           : {}),
@@ -242,6 +257,11 @@ export class RentriUnitaLocaleService {
     }
     if (existing.principale) {
       return existing
+    }
+    if (!existing.attiva) {
+      throw new BadRequestException(
+        'La sede è cessata e non può diventare principale: riattivala prima.'
+      )
     }
 
     const [, row] = await this.prisma.db.$transaction([
@@ -353,7 +373,7 @@ export class RentriUnitaLocaleService {
    */
   async upsertFromRentri(
     tenantId: string,
-    siti: { numIscrSito: string; denominazione: string; attiva: boolean }[]
+    siti: { numIscrSito: string; denominazione: string; attiva: boolean; statoEnte?: string }[]
   ): Promise<RentriUnitaLocale[]> {
     const risultato: RentriUnitaLocale[] = []
 
@@ -362,31 +382,46 @@ export class RentriUnitaLocaleService {
         where: { tenantId, numIscrSito: sito.numIscrSito },
       })
 
+      // La scelta della principale è dell'azienda: la sincronizzazione non la sposta mai, nemmeno
+      // da una sede cessata o sospesa, perché i FIR già emessi si trasmettono a suo nome. Solo se
+      // nessuna riga è principale lo diventa un sito attivo.
+      const principale = sito.attiva && !(await this.haPrincipale(tenantId))
+
       if (esistente) {
         const row = await this.prisma.db.rentriUnitaLocale.update({
           where: { id: esistente.id },
-          data: { denominazione: sito.denominazione, attiva: sito.attiva },
+          data: {
+            denominazione: sito.denominazione,
+            attiva: sito.attiva,
+            statoEnte: sito.statoEnte,
+            ...(principale ? { principale: true } : {}),
+          },
         })
         risultato.push(this.toPlain(row))
         continue
       }
 
-      // Prima sede del tenant (anche qui): nessuna scelta da fare, diventa
-      // principale a prescindere — stessa regola di {@link create}.
-      const count = await this.prisma.db.rentriUnitaLocale.count({ where: { tenantId } })
       const row = await this.prisma.db.rentriUnitaLocale.create({
         data: {
           tenantId,
           numIscrSito: sito.numIscrSito,
           denominazione: sito.denominazione,
-          principale: count === 0,
+          principale,
           attiva: sito.attiva,
+          statoEnte: sito.statoEnte,
         },
       })
       risultato.push(this.toPlain(row))
     }
 
     return risultato
+  }
+
+  private async haPrincipale(tenantId: string): Promise<boolean> {
+    const row = await this.prisma.db.rentriUnitaLocale.findFirst({
+      where: { tenantId, principale: true },
+    })
+    return Boolean(row)
   }
 
   /** `undefined` = campo non inviato; stringa vuota o solo spazi = `null`. */
@@ -418,6 +453,7 @@ export class RentriUnitaLocaleService {
     denominazione: string
     principale: boolean
     attiva: boolean
+    statoEnte?: string | null
     createdAt: Date
     updatedAt: Date
     codiceBloccoPredefinito?: string | null
@@ -436,6 +472,7 @@ export class RentriUnitaLocaleService {
       denominazione: row.denominazione,
       principale: row.principale,
       attiva: row.attiva,
+      statoEnte: row.statoEnte ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       codiceBloccoPredefinito: row.codiceBloccoPredefinito ?? null,

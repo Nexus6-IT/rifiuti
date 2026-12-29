@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common'
-import { STATI_ESCLUSI } from './stati-andamento'
+import { SQL_DATA_FIR, SQL_FIR_COMPIUTI } from '../analytics/popolazione-fir'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 
-/** Conteggio dei formulari creati in un dato mese ('YYYY-MM'). */
+/** Conteggio dei formulari trasportati in un dato mese ('YYYY-MM'). */
 export interface AndamentoMensileVoce {
   mese: string
   conteggio: number
@@ -20,27 +20,11 @@ interface RigaGrezza {
 
 /**
  * «Un conteggio dice dove sei, una serie dice dove stai andando» (Task 4 del
- * piano cruscotto): formulari creati per mese negli ultimi dodici mesi,
- * isolati per tenant.
+ * piano cruscotto): formulari per mese negli ultimi dodici mesi, isolati per tenant.
  *
- * ETICHETTA "creati", non "emessi" (ruling PO, giro di revisione 1): non
- * esiste in questo schema un campo "data di emissione" persistito e
- * popolato (il campo `submittedAt` sul modello `FIR` non è mai scritto da
- * alcun use case, verificato — v. report del task), quindi si usa
- * `createdAt` come chiave temporale. Non è un'approssimazione trascurabile
- * da nascondere dietro un'etichetta "emessi": l'esistenza dello stato
- * `AWAITING_PRODUCER` dimostra che il ritardo fra creazione ed emissione è
- * un caso PREVISTO dal dominio, non raro — quindi il testo mostrato
- * all'utente (titolo sezione, aria-label del grafico, intestazione della
- * tabella per screen reader, tutto lato frontend) dice "creati", che è
- * esattamente ciò che questa query conta. Aggiungere il campo "data di
- * emissione" resterebbe la soluzione corretta ma vale solo in avanti (i
- * formulari già in banca dati non lo avrebbero, il grafico resterebbe
- * vuoto per dodici mesi): debito dichiarato, non risolto qui.
- *
- * Il filtro di stato (esclude BOZZA e ANNULLATO) resta comunque utile: un
- * formulario mai uscito dalla bozza o poi annullato non è un evento da
- * mostrare in un grafico di "cosa è successo", a prescindere dall'etichetta.
+ * Il mese è quello del trasporto, e contano solo i FIR compiuti (v.
+ * `popolazione-fir.ts`): un FIR importato oggi sta nel mese in cui è stato
+ * trasportato, non in quello dell'import.
  *
  * Query aggregata via `$queryRaw` (`GROUP BY date_trunc('month', ...)`),
  * non un `findMany` di tutti i formulari dell'anno da contare in memoria:
@@ -62,11 +46,11 @@ export class RaccogliAndamentoMensileUseCase {
     const dataInizio = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() - 11, 1))
 
     const righe = await this.prisma.$queryRaw<RigaGrezza[]>`
-      SELECT date_trunc('month', created_at) AS mese, COUNT(*)::int AS conteggio
+      SELECT date_trunc('month', ${SQL_DATA_FIR}) AS mese, COUNT(*)::int AS conteggio
       FROM firs
       WHERE tenant_id = ${tenantId}::uuid
-        AND status::text <> ALL(${STATI_ESCLUSI}::text[])
-        AND created_at >= ${dataInizio}
+        AND ${SQL_FIR_COMPIUTI}
+        AND ${SQL_DATA_FIR} >= ${dataInizio}
       GROUP BY mese
       ORDER BY mese ASC
     `

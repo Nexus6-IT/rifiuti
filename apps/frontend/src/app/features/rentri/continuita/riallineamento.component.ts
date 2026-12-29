@@ -3,6 +3,15 @@ import { FormsModule } from '@angular/forms'
 import { RouterLink } from '@angular/router'
 import { ToastService } from '../../../core/services/toast.service'
 import {
+  CaricamentoDaConfermare,
+  ConfermaCopiaCartaceaComponent,
+  MOTIVO_CARICAMENTO_IN_CORSO,
+  MESSAGGIO_SCANSIONE_RICONOSCIUTA,
+  RichiestaConferma,
+  richiestaConfermaDa,
+} from '../conferma-copia-cartacea.component'
+import { ConfermaCaricamento } from '../rentri-copie-cartacee.service'
+import {
   ContinuitaService,
   ElencoRiallineamento,
   StatoVoce,
@@ -10,6 +19,7 @@ import {
   VoceRiallineamento,
   messaggioErroreContinuita,
   scansioneInAttesa,
+  testoAvvisoScansione,
 } from './continuita.service'
 
 export const ETICHETTA_TIPO: Readonly<Record<TipoVoce, string>> = {
@@ -46,6 +56,8 @@ export function azioneUtente(voce: VoceRiallineamento): string | null {
   if (TERMINALI.includes(voce.stato)) return null
   switch (voce.tipo) {
     case 'COPIA_CARTACEA':
+      // Che cosa fare lo dice l'avviso della scansione.
+      if (voce.scansioneSalvata?.avviso) return null
       if (scansioneInAttesa(voce.scansioneSalvata)) {
         return voce.esecuzione === 'AUTOMATICA'
           ? 'Hai salvato la scansione durante la continuità: WasteFlow la carica da solo; puoi anche caricarla subito.'
@@ -84,7 +96,7 @@ function dataIt(iso: string): string {
 @Component({
   selector: 'app-riallineamento',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, ConfermaCopiaCartaceaComponent],
   template: `
     <section
       id="riallineamento"
@@ -116,6 +128,8 @@ function dataIt(iso: string): string {
         } @else if (e.voci.length === 0) {
           <p data-testid="ria-vuoto">Nessuna voce di riallineamento per questo periodo.</p>
         } @else {
+          <!-- Sempre presente, così il lettore di schermo ne annuncia il cambio; uno solo per l'elenco. -->
+          <p class="ria__nota" role="status">{{ caricamento() ? motivoOccupato : '' }}</p>
           <ul class="ria__lista" role="list">
             @for (v of voci(); track v.id) {
               <li
@@ -156,18 +170,26 @@ function dataIt(iso: string): string {
                     @if (sc.stato === 'IN_ERRORE' && sc.erroreCodice) {
                       (ultimo tentativo non riuscito: {{ sc.erroreCodice }})
                     }
+                    @if (avvisoScansione(sc); as avviso) {
+                      <div data-testid="ria-scansione-avviso">
+                        {{ avviso }} Resta salvata finché non la elimini dalla pagina «Copie
+                        cartacee dei FIR».
+                      </div>
+                    }
                   </div>
                 }
                 @if (puoRiprovare && !terminale(v) && inAttesa(v)) {
-                  <button
-                    type="button"
-                    class="ria__btn"
-                    data-testid="ria-carica-scansione"
-                    [disabled]="caricamento() === v.id"
-                    (click)="caricaScansione(v)"
-                  >
-                    Carica la scansione salvata
-                  </button>
+                  <span [attr.data-testid]="'ria-carica-scansione-' + v.id">
+                    <button
+                      type="button"
+                      class="ria__btn"
+                      data-testid="ria-carica-scansione"
+                      [disabled]="!!caricamento() || !!daConfermare()"
+                      (click)="caricaScansione(v)"
+                    >
+                      Carica la scansione salvata
+                    </button>
+                  </span>
                 }
                 @if (v.oggettoTipo === 'FIR') {
                   <a class="ria__link" [routerLink]="['/fir', v.oggettoId]">Apri il FIR</a>
@@ -234,6 +256,12 @@ function dataIt(iso: string): string {
         }
       }
     </section>
+    <app-conferma-copia-cartacea
+      [richiesta]="daConfermare()?.richiesta ?? null"
+      [caricamento]="daConfermare()?.caricamento ?? null"
+      (risposta)="rispondi($event)"
+      (annullata)="daConfermare.set(null)"
+    />
   `,
   styles: [
     `
@@ -339,6 +367,13 @@ export class RiallineamentoComponent implements OnChanges {
   readonly invio = signal(false)
   /** Voce di cui si sta caricando la scansione salvata. */
   readonly caricamento = signal<string | null>(null)
+  /** La conferma chiesta dal backend per la scansione di una voce. */
+  readonly daConfermare = signal<{
+    voce: VoceRiallineamento
+    richiesta: RichiestaConferma
+    caricamento: CaricamentoDaConfermare
+  } | null>(null)
+  readonly motivoOccupato = MOTIVO_CARICAMENTO_IN_CORSO
   motivo = ''
 
   readonly voci = computed(() => ordinaPerLavorazione(this.elenco()?.voci ?? []))
@@ -388,29 +423,58 @@ export class RiallineamentoComponent implements OnChanges {
   }
   /** La voce ha una scansione salvata ancora da caricare. */
   inAttesa(v: VoceRiallineamento): boolean {
-    return v.tipo === 'COPIA_CARTACEA' && scansioneInAttesa(v.scansioneSalvata)
+    return (
+      v.tipo === 'COPIA_CARTACEA' &&
+      scansioneInAttesa(v.scansioneSalvata) &&
+      v.scansioneSalvata?.avviso !== 'FIR_ANNULLATO'
+    )
+  }
+  /** Perche' la scansione salvata non serve piu', o `null`. */
+  readonly avvisoScansione = testoAvvisoScansione
+
+  /** L'utente ha risposto alla domanda del backend: si ripete la stessa richiesta con la conferma. */
+  rispondi(conferma: ConfermaCaricamento): void {
+    const attesa = this.daConfermare()
+    this.daConfermare.set(null)
+    if (attesa) this.caricaScansione(attesa.voce, conferma)
   }
 
   /** «Carica la scansione salvata»: la manda all'ente (solo a continuita' chiusa) e chiude la voce. */
-  caricaScansione(v: VoceRiallineamento): void {
+  caricaScansione(v: VoceRiallineamento, conferma?: ConfermaCaricamento): void {
     const scansione = v.scansioneSalvata
-    if (!scansione || this.caricamento()) return
+    // Uno alla volta: la domanda di una voce non deve sostituire quella di un'altra.
+    if (!scansione || this.caricamento() || this.daConfermare()) return
     this.caricamento.set(v.id)
-    this.service.caricaScansione(scansione.id).subscribe({
+    this.service.caricaScansione(scansione.id, conferma).subscribe({
       next: esito => {
         this.caricamento.set(null)
         this.toast.success(
-          esito.giaPresente
-            ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
-            : 'La scansione è stata caricata presso l’ente.'
+          conferma?.copiaRiconosciuta
+            ? MESSAGGIO_SCANSIONE_RICONOSCIUTA
+            : esito.giaPresente
+              ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
+              : 'La scansione è stata caricata presso l’ente.'
         )
         this.carica()
       },
       error: err => {
         this.caricamento.set(null)
-        this.toast.error(
-          messaggioErroreContinuita(err, 'Impossibile caricare la scansione salvata.')
-        )
+        const richiesta = richiestaConfermaDa(err, conferma)
+        if (richiesta) {
+          this.daConfermare.set({
+            voce: v,
+            richiesta,
+            caricamento: {
+              numeroFir: scansione.numeroFir ?? null,
+              nomeFile: scansione.nomeFile,
+              origine: `ria-carica-scansione-${v.id}`,
+            },
+          })
+        } else {
+          this.toast.error(
+            messaggioErroreContinuita(err, 'Impossibile caricare la scansione salvata.')
+          )
+        }
         this.carica()
       },
     })

@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing'
 import { DatePipe } from '@angular/common'
 import { signal } from '@angular/core'
 import { FormBuilder } from '@angular/forms'
-import { of } from 'rxjs'
+import { of, throwError } from 'rxjs'
 import { RegistroComponent } from './registro.component'
 import { RegistroService } from './registro.service'
 import { CausaliRegistroService } from './causali-registro.service'
@@ -14,7 +14,7 @@ import { AdminTenantContextService } from '../../core/services/admin-tenant-cont
 import { CompanyService } from '../../core/services/company.service'
 import { FirService } from '../fir/fir.service'
 import { RegistryService } from '../registry/registry.service'
-import { FIR } from '../../shared/models/fir.model'
+import { FIR, FIRStato } from '../../shared/models/fir.model'
 
 /**
  * Collegamento di un FIR nel dialog del registro (C-W-01): tipo, causale e quantità si
@@ -35,14 +35,14 @@ describe('RegistroComponent — selezione di un FIR', () => {
     dataPresaCaricoEffettiva: null,
   } as unknown as FIR
 
-  function creaPer(partitaIva: string): void {
+  function creaPer(partitaIva: string, firService: object = {}, toast: object = {}): void {
     TestBed.configureTestingModule({
       providers: [
         { provide: FeatureFlagsService, useValue: { has: () => true } },
         FormBuilder,
         DatePipe,
         { provide: RegistroService, useValue: {} },
-        { provide: ToastService, useValue: {} },
+        { provide: ToastService, useValue: toast },
         {
           provide: CausaliRegistroService,
           // opzioni sincrone: la causale proposta dal FIR si applica subito
@@ -65,7 +65,7 @@ describe('RegistroComponent — selezione di un FIR', () => {
           provide: CompanyService,
           useValue: { activeCompany: signal({ partitaIva, ragioneSociale: 'Azienda' }) },
         },
-        { provide: FirService, useValue: {} },
+        { provide: FirService, useValue: firService },
         { provide: RegistryService, useValue: {} },
       ],
     })
@@ -74,6 +74,69 @@ describe('RegistroComponent — selezione di un FIR', () => {
   }
 
   const seleziona = () => component.onFirSelect({ value: { fir, label: 'FIR-2026-1' } } as never)
+
+  it('il testo digitato cerca fra tutti i FIR sul server, non solo fra i primi 200', () => {
+    const trovato = { ...fir, id: 'fir-900', stato: FIRStato.EMESSO } as unknown as FIR
+    const getFIRList = jasmine.createSpy('getFIRList').and.returnValue(of({ items: [trovato] }))
+    creaPer('02222222222', { getFIRList })
+
+    component.cercaFir({ query: ' 900 ' } as never)
+
+    expect(getFIRList).toHaveBeenCalledWith(1, 200, undefined, '900')
+    expect(component.firSuggestions.map(o => o.fir.id)).toEqual(['fir-900'])
+  })
+
+  const emesso = (n: number) =>
+    ({ ...fir, id: `fir-${n}`, stato: FIRStato.EMESSO }) as unknown as FIR
+
+  for (const [status, atteso] of [
+    [0, 'non riuscita'],
+    [429, 'Troppe ricerche'],
+  ] as const) {
+    it(`ricerca FIR fallita (stato ${status}): un messaggio, non un elenco vuoto`, () => {
+      const toast = jasmine.createSpyObj<ToastService>('ToastService', ['error'])
+      const getFIRList = jasmine.createSpy('getFIRList').and.returnValues(
+        of({ items: [emesso(1)] }),
+        throwError(() => ({ status }))
+      )
+      creaPer('02222222222', { getFIRList }, toast)
+      component.cercaFir({ query: 'a' } as never)
+      const prima = component.firSuggestions
+
+      component.cercaFir({ query: 'ab' } as never)
+
+      expect(toast.error).toHaveBeenCalledWith(jasmine.stringContaining(atteso))
+      expect(component.firSuggestions.map(o => o.fir.id)).toEqual(['fir-1'])
+      // un array nuovo: l'autocomplete smette di mostrare il caricamento
+      expect(component.firSuggestions).not.toBe(prima)
+    })
+  }
+
+  it('oltre 50 risultati avvisa che l’elenco e’ tagliato', () => {
+    const tanti = Array.from({ length: 51 }, (_, i) => emesso(i))
+    const getFIRList = jasmine
+      .createSpy('getFIRList')
+      .and.returnValues(of({ items: tanti, total: 51 }), of({ items: [emesso(1)], total: 1 }))
+    creaPer('02222222222', { getFIRList })
+
+    component.cercaFir({ query: 'a' } as never)
+    expect(component.firSuggestions.length).toBe(50)
+    expect(component.firTroncati()).toBeTrue()
+
+    component.cercaFir({ query: 'ab' } as never)
+    expect(component.firTroncati()).toBeFalse()
+  })
+
+  it('avvisa anche se il server ha altri formulari oltre quelli ricevuti', () => {
+    const getFIRList = jasmine
+      .createSpy('getFIRList')
+      .and.returnValue(of({ items: [emesso(1)], total: 900 }))
+    creaPer('02222222222', { getFIRList })
+
+    component.cercaFir({ query: 'a' } as never)
+
+    expect(component.firTroncati()).toBeTrue()
+  })
 
   it('il destinatario carica il peso verificato a destino', () => {
     creaPer('02222222222')

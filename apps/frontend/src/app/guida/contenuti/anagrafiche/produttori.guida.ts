@@ -11,8 +11,7 @@ export const GUIDA_PRODUTTORI: GuidaPagina = {
   cosaVedi: [
     {
       nome: 'Ricerca',
-      testo:
-        'Cerca solo nella pagina mostrata, per nome, partita IVA, codice fiscale, PEC o indirizzo.',
+      testo: 'Cerca in tutto l’elenco, per nome, partita IVA, codice fiscale, PEC o indirizzo.',
     },
     {
       nome: 'Elenco',
@@ -109,7 +108,6 @@ export const GUIDA_PRODUTTORI: GuidaPagina = {
     },
   ],
   attenzione: [
-    'La ricerca non guarda le altre pagine. Per cercare di più, aumenta le righe per pagina.',
     'Serve almeno partita IVA o codice fiscale. Un privato può avere solo il codice fiscale.',
     'Se la ditta è già registrata con un altro ruolo, la pagina lo segnala e fa scegliere la sede.',
     'In modifica non cambi partita IVA e codice fiscale già salvati, salvo una partita IVA **Da verificare**.',
@@ -127,8 +125,7 @@ export const GUIDA_PRODUTTORI: GuidaPagina = {
     {
       ancora: 'produttori.cerca',
       titolo: 'Ricerca',
-      testo:
-        'Scrivi un nome, una partita IVA o un codice fiscale. Cerca solo nella pagina mostrata.',
+      testo: 'Scrivi un nome, una partita IVA o un codice fiscale. Cerca in tutto l’elenco.',
       lato: 'bottom',
     },
     {

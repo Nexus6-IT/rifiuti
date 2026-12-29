@@ -3,8 +3,8 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 /**
  * Cancellazione di aziende di prova (I3, protezione del registro dalla cascata).
  *
- * Il trigger `tenants_registro_protetto` rifiuta `DELETE FROM tenants` se l'azienda ha movimenti, FIR
- * o lotti di import. Le pulizie dei test e gli script di manutenzione lo superano impostando nella
+ * Il trigger `tenants_registro_protetto` rifiuta `DELETE FROM tenants` se l'azienda ha movimenti, FIR,
+ * lotti di import o fatture ricevute. Le pulizie dei test e gli script di manutenzione lo superano impostando nella
  * transazione `app.consenti_cancellazione_azienda = 'on'` (`SET LOCAL`: vale solo per quella
  * transazione). Il trigger accetta il flag SOLO da una sessione superuser, cioe' dal proprietario del
  * database di test: il client `wasteflow_app` lo puo' impostare ma non ottiene nulla.

@@ -212,7 +212,7 @@ describe('RentriUnitaLocaleService', () => {
 
       expect(db.rentriUnitaLocale.update).toHaveBeenCalledWith({
         where: { id: 'ul-1' },
-        data: { denominazione: 'Nuovo nome', attiva: false },
+        data: { denominazione: 'Nuovo nome', attiva: false, statoEnte: null },
       })
       expect(result.denominazione).toBe('Nuovo nome')
       expect(result.attiva).toBe(false)
@@ -372,6 +372,42 @@ describe('RentriUnitaLocaleService', () => {
     })
   })
 
+  describe('sede principale e cessazione', () => {
+    it('la principale non si segna cessata finché c’è un’altra sede attiva', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(makeRow())
+      db.rentriUnitaLocale.count.mockResolvedValue(1)
+
+      await expect(service.update('tenant-1', 'ul-1', { attiva: false })).rejects.toThrow(
+        'Scegli prima un’altra sede principale'
+      )
+      expect(db.rentriUnitaLocale.count).toHaveBeenCalledWith({
+        where: { tenantId: 'tenant-1', attiva: true, id: { not: 'ul-1' } },
+      })
+      expect(db.rentriUnitaLocale.update).not.toHaveBeenCalled()
+    })
+
+    it('l’unica sede attiva si può segnare cessata', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(makeRow())
+      db.rentriUnitaLocale.count.mockResolvedValue(0)
+      db.rentriUnitaLocale.update.mockResolvedValue(makeRow({ attiva: false }))
+
+      await expect(service.update('tenant-1', 'ul-1', { attiva: false })).resolves.toEqual(
+        expect.objectContaining({ attiva: false })
+      )
+    })
+
+    it('una sede cessata non diventa principale', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(
+        makeRow({ id: 'ul-2', principale: false, attiva: false })
+      )
+
+      await expect(service.setPrincipale('tenant-1', 'ul-2')).rejects.toBeInstanceOf(
+        BadRequestException
+      )
+      expect(db.rentriUnitaLocale.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
   describe('upsertFromRentri (R4 Task 3 — popolamento automatico da anagrafiche)', () => {
     const NUM_ISCR_SITO_REALE = 'MI00001234-001' // formato ANAGRAFICHE reale, NON conforme a NUM_ISCR_SITO_PATTERN
 
@@ -434,6 +470,21 @@ describe('RentriUnitaLocaleService', () => {
       expect(risultato[0].principale).toBe(true)
     })
 
+    it('un primo sito cessato non diventa principale', async () => {
+      db.rentriUnitaLocale.findFirst.mockResolvedValue(null)
+      db.rentriUnitaLocale.count.mockResolvedValue(0)
+      db.rentriUnitaLocale.create.mockResolvedValue(makeRow({ principale: false, attiva: false }))
+
+      await service.upsertFromRentri('tenant-1', [
+        { numIscrSito: VALID, denominazione: 'Sede chiusa', attiva: false },
+      ])
+
+      expect(db.rentriUnitaLocale.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ principale: false, attiva: false }),
+      })
+      expect(db.rentriUnitaLocale.updateMany).not.toHaveBeenCalled()
+    })
+
     it('non cancella mai righe: un elenco vuoto non tocca le sedi già presenti', async () => {
       const risultato = await service.upsertFromRentri('tenant-1', [])
 
@@ -441,6 +492,83 @@ describe('RentriUnitaLocaleService', () => {
       expect(db.rentriUnitaLocale.deleteMany).not.toHaveBeenCalled()
       expect(db.rentriUnitaLocale.update).not.toHaveBeenCalled()
       expect(db.rentriUnitaLocale.create).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('chi è la sede principale (scelta mai spostata da sola)', () => {
+    type Riga = ReturnType<typeof makeRow> & Record<string, unknown>
+    let righe: Riga[]
+    const combacia = (r: Riga, where: Record<string, unknown>) =>
+      Object.entries(where).every(([k, v]) => k === 'tenantId' || r[k] === v)
+    const principali = () => righe.filter(r => r.principale).map(r => r.numIscrSito)
+    const sito = (numIscrSito: string, attiva: boolean) => ({
+      numIscrSito,
+      denominazione: numIscrSito,
+      attiva,
+    })
+
+    beforeEach(() => {
+      righe = []
+      const t = db.rentriUnitaLocale
+      t.findFirst.mockImplementation(
+        async ({ where }) => righe.find(r => combacia(r, where)) ?? null
+      )
+      t.count.mockImplementation(async ({ where }) => righe.filter(r => combacia(r, where)).length)
+      t.create.mockImplementation(async ({ data }) => {
+        const riga = makeRow({ id: `ul-${righe.length + 1}`, ...data }) as Riga
+        righe.push(riga)
+        return riga
+      })
+      t.update.mockImplementation(async ({ where, data }) =>
+        Object.assign(righe.find(r => r.id === where.id) as Riga, data)
+      )
+      t.updateMany.mockImplementation(async ({ where, data }) => {
+        righe.filter(r => combacia(r, where)).forEach(r => Object.assign(r, data))
+      })
+    })
+
+    it('sync: con la principale cessata un sito nuovo attivo non le toglie il ruolo', async () => {
+      await service.upsertFromRentri('tenant-1', [sito(VALID, true)])
+      await service.upsertFromRentri('tenant-1', [sito(VALID, false), sito(VALID_2, true)])
+
+      expect(principali()).toEqual([VALID])
+    })
+
+    it('sync: un sito unico arrivato non attivo diventa principale quando torna attivo', async () => {
+      await service.upsertFromRentri('tenant-1', [sito(VALID, false)])
+      expect(principali()).toEqual([])
+
+      await service.upsertFromRentri('tenant-1', [sito(VALID, true)])
+
+      expect(principali()).toEqual([VALID])
+    })
+
+    it('sync: primo sito cessato e secondo attivo nello stesso giro, principale il secondo', async () => {
+      await service.upsertFromRentri('tenant-1', [sito(VALID, false), sito(VALID_2, true)])
+
+      expect(principali()).toEqual([VALID_2])
+    })
+
+    it('create: con la principale cessata e altre sedi attive la nuova non diventa principale', async () => {
+      righe.push(
+        makeRow({ id: 'a', principale: true, attiva: false }) as Riga,
+        makeRow({ id: 'b', numIscrSito: VALID_2, principale: false }) as Riga
+      )
+
+      const nuova = await service.create('tenant-1', {
+        numIscrSito: 'OP9999ABC999999-MI9999',
+        denominazione: 'Terza',
+      })
+
+      expect(nuova.principale).toBe(false)
+    })
+
+    it('create: senza altre sedi attive la nuova diventa principale', async () => {
+      righe.push(makeRow({ id: 'a', principale: true, attiva: false }) as Riga)
+
+      await service.create('tenant-1', { numIscrSito: VALID_2, denominazione: 'Nuova' })
+
+      expect(principali()).toEqual([VALID_2])
     })
   })
 

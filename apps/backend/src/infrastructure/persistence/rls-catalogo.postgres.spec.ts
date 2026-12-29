@@ -124,7 +124,9 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // application/sdi/ricevute/fatture-ricevute.schema.postgres.spec.ts.
     // 126-128 dalla pianificazione dei giri: `zone_giro`, `zone_giro_comuni`, `zone_giro_automezzi`, provate per nome in
     // `application/giri/giri.schema.postgres.spec.ts`.
-    expect(righe.length).toBe(128)
+    // 129 dagli indirizzi del webhook SDI di prima di un cambio (pila 19): `token_webhook_sdi_precedenti`,
+    // provata in `application/sdi/ricevute-sdi.postgres.spec.ts`.
+    expect(righe.length).toBe(129)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

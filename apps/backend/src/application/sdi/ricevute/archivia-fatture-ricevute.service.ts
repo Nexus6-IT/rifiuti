@@ -3,7 +3,8 @@
 // Ordine: apertura e lettura del file (puo' durare secondi) FUORI dalla transazione; identita'
 // dell'azienda e controllo del cessionario; poi UNA transazione nel contesto dell'azienda, con un
 // advisory lock per azienda, cosi' due archiviazioni non gareggiano sulla chiave anti-doppione.
-// Il file si salva solo se almeno una fattura e' nuova. Nei log nessun dato della fattura.
+// Il file si salva solo se almeno una fattura e' nuova. Se a mano arriva come vera una fattura che in
+// archivio c'e' solo come prova, non si scrive nulla finche' chi carica non conferma. Nei log nessun dato della fattura.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
 import type { Prisma } from '@prisma/client'
@@ -11,7 +12,7 @@ import {
   cessionarioEAzienda,
   chiaveCedente,
 } from '../../../domain/fatturazione/ricevute/identita-fiscale'
-import type { CodiceProviderSdi } from '../../../domain/fatturazione/sdi/codici'
+import type { AmbienteSdi, CodiceProviderSdi } from '../../../domain/fatturazione/sdi/codici'
 import {
   apriFileFattura,
   nomePulito,
@@ -25,8 +26,13 @@ import { PrismaService } from '../../../infrastructure/persistence/prisma.servic
 import { nelContestoTenant } from '../../pese/nel-contesto-tenant'
 
 export type OrigineArchiviazione =
-  | { tipo: 'CARICAMENTO'; utenteId: string }
-  | { tipo: 'PROVIDER'; provider: CodiceProviderSdi; idProvider: string }
+  | {
+      tipo: 'CARICAMENTO'
+      utenteId: string
+      /** Chi carica sa che la fattura e' gia' in archivio come prova e la archivia come vera. */
+      confermaProva?: boolean
+    }
+  | { tipo: 'PROVIDER'; provider: CodiceProviderSdi; ambiente: AmbienteSdi; idProvider: string }
 
 export type MotivoRifiuto =
   | 'FILE_NON_VALIDO'
@@ -39,12 +45,14 @@ export interface EsitoFatturaArchiviata {
   data: string
   cedente: string
   tipoDocumento: string
-  esito: 'NUOVA' | 'GIA_PRESENTE'
+  /** `DI_PROVA`: in archivio c'e' solo quella di prova (`id` e' il suo). */
+  esito: 'NUOVA' | 'GIA_PRESENTE' | 'DI_PROVA'
 }
 
 export interface EsitoArchiviazioneFile {
   nomeFile: string
-  esito: 'ARCHIVIATO' | 'GIA_PRESENTE' | 'RIFIUTATO'
+  /** `DA_CONFERMARE`: nulla e' stato scritto; `fatture` elenca quelle gia' in archivio come prova. */
+  esito: 'ARCHIVIATO' | 'GIA_PRESENTE' | 'RIFIUTATO' | 'DA_CONFERMARE'
   motivo: MotivoRifiuto | null
   /** Testi per l'utente (dal lettore o dal controllo del cessionario). */
   motivi: string[]
@@ -78,9 +86,31 @@ interface DaArchiviare {
 
 const sha256 = (dati: Buffer | string): string => createHash('sha256').update(dati).digest('hex')
 
+const eDiProva = (o: OrigineArchiviazione): boolean =>
+  o.tipo === 'PROVIDER' && o.ambiente === 'SANDBOX'
+
 /** L'id com'e', oppure la sua impronta se non sta nella colonna o ha caratteri di controllo. */
 const idProviderDaSalvare = (id: string): string =>
   id.length <= LUNGHEZZA_ID_PROVIDER && !/\p{Cc}/u.test(id) ? id : `sha:${sha256(id)}`
+
+const esitoFattura = (
+  d: DaArchiviare,
+  body: BodyLetto,
+  id: string,
+  esito: EsitoFatturaArchiviata['esito']
+): EsitoFatturaArchiviata => ({
+  id,
+  numero: body.numero,
+  data: body.data,
+  cedente: d.fattura.cedente.denominazione,
+  tipoDocumento: body.tipoDocumento,
+  esito,
+})
+
+function esitoDelFile(fatture: EsitoFatturaArchiviata[]): EsitoArchiviazioneFile['esito'] {
+  if (fatture.some(f => f.esito === 'DI_PROVA')) return 'DA_CONFERMARE'
+  return fatture.some(f => f.esito === 'NUOVA') ? 'ARCHIVIATO' : 'GIA_PRESENTE'
+}
 
 @Injectable()
 export class ArchiviaFattureRicevuteService {
@@ -156,7 +186,7 @@ export class ArchiviaFattureRicevuteService {
       })
       return {
         nomeFile,
-        esito: fatture.some(f => f.esito === 'NUOVA') ? 'ARCHIVIATO' : 'GIA_PRESENTE',
+        esito: esitoDelFile(fatture),
         motivo: null,
         motivi: [],
         fatture,
@@ -164,11 +194,19 @@ export class ArchiviaFattureRicevuteService {
     })
   }
 
-  /** Una transazione per file: o entrano tutte le fatture nuove e il loro originale, o nulla. */
+  /**
+   * Una transazione per file: o entrano tutte le fatture nuove e il loro originale, o nulla. Se serve
+   * una conferma, restituisce solo le fatture che la chiedono.
+   */
   private scrivi(d: DaArchiviare): Promise<EsitoFatturaArchiviata[]> {
     return this.prisma.$transaction(async tx => {
       await tx.$executeRaw`
         SELECT pg_advisory_xact_lock(hashtextextended(${`fatture_ricevute:${d.tenantId}`}, 0))`
+
+      if (d.origine.tipo === 'CARICAMENTO' && !d.origine.confermaProva) {
+        const diProva = await this.soloDiProva(tx, d)
+        if (diProva.length > 0) return diProva
+      }
 
       let fileId: string | null = null
       const esiti: EsitoFatturaArchiviata[] = []
@@ -183,19 +221,39 @@ export class ArchiviaFattureRicevuteService {
           if (id === null) throw new Error('fattura ricevuta non inserita e non trovata')
         }
         if (esito === 'GIA_PRESENTE') await this.aggiungiCanale(tx, id, d)
-        esiti.push({
-          id,
-          numero: body.numero,
-          data: body.data,
-          cedente: d.fattura.cedente.denominazione,
-          tipoDocumento: body.tipoDocumento,
-          esito,
-        })
+        esiti.push(esitoFattura(d, body, id, esito))
       }
       return esiti
     }, OPZIONI_TRANSAZIONE)
   }
 
+  /** Le fatture del file che in archivio ci sono come prova (stessa chiave o stesso file) e non come vere. */
+  private async soloDiProva(
+    tx: Prisma.TransactionClient,
+    d: DaArchiviare
+  ): Promise<EsitoFatturaArchiviata[]> {
+    const [{ esistono }] = await tx.$queryRaw<{ esistono: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM "fatture_ricevute"
+        WHERE tenant_id = ${d.tenantId}::uuid AND ambiente = 'SANDBOX') AS esistono`
+    if (!esistono) return []
+    const trovate: EsitoFatturaArchiviata[] = []
+    for (const body of d.fattura.bodies) {
+      const [prova] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT f.id::text AS id FROM "fatture_ricevute" f
+          JOIN "file_fatture_ricevute" o ON o.id = f.file_id AND o.tenant_id = f.tenant_id
+         WHERE f.tenant_id = ${d.tenantId}::uuid AND f.ambiente = 'SANDBOX'
+           AND ((f.cedente_id = ${d.cedenteId} AND f.tipo_documento = ${body.tipoDocumento}
+                 AND f.numero = ${body.numero} AND f.data = ${body.data}::date)
+             OR (o.sha256 = ${d.sha256} AND f.indice_body = ${body.indice}::smallint))
+         LIMIT 1`
+      if (prova && (await this.giaPresente(tx, d, body)) === null) {
+        trovate.push(esitoFattura(d, body, prova.id, 'DI_PROVA'))
+      }
+    }
+    return trovate
+  }
+
+  /** Una fattura di prova e una vera con la stessa chiave sono due fatture diverse. */
   private async giaPresente(
     tx: Prisma.TransactionClient,
     d: DaArchiviare,
@@ -205,7 +263,8 @@ export class ArchiviaFattureRicevuteService {
       SELECT id::text AS id FROM "fatture_ricevute"
        WHERE tenant_id = ${d.tenantId}::uuid AND cedente_id = ${d.cedenteId}
          AND tipo_documento = ${body.tipoDocumento} AND numero = ${body.numero}
-         AND data = ${body.data}::date`
+         AND data = ${body.data}::date
+         AND (ambiente IS NOT DISTINCT FROM 'SANDBOX') = ${eDiProva(d.origine)}::boolean`
     return riga?.id ?? null
   }
 
@@ -283,6 +342,7 @@ export class ArchiviaFattureRicevuteService {
     fileId: string
   ): Promise<string | null> {
     const daProvider = d.origine.tipo === 'PROVIDER'
+    const ambiente = d.origine.tipo === 'PROVIDER' ? d.origine.ambiente : null
     const utenteId = d.origine.tipo === 'CARICAMENTO' ? d.origine.utenteId : null
     const dati = JSON.stringify({
       cedente: d.fattura.cedente,
@@ -297,12 +357,12 @@ export class ArchiviaFattureRicevuteService {
       INSERT INTO "fatture_ricevute"
         (tenant_id, file_id, indice_body, cedente_id, cedente_denominazione, tipo_documento,
          numero, data, totale, divisa, cessionario_id, dati, origine, da_provider,
-         da_caricamento, caricata_da)
+         da_caricamento, caricata_da, ambiente)
       VALUES (${d.tenantId}::uuid, ${fileId}::uuid, ${body.indice}::smallint, ${d.cedenteId},
         ${d.fattura.cedente.denominazione}, ${body.tipoDocumento}, ${body.numero},
         ${body.data}::date, ${body.totale}::numeric, ${body.divisa}, ${d.cessionarioId},
         ${dati}::jsonb, ${d.origine.tipo}::origine_fattura_ricevuta, ${daProvider},
-        ${!daProvider}, ${utenteId}::uuid)
+        ${!daProvider}, ${utenteId}::uuid, ${ambiente})
       ON CONFLICT DO NOTHING
       RETURNING id::text AS id`
     return riga?.id ?? null

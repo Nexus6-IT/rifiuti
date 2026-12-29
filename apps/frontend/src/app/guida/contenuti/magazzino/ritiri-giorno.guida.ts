@@ -4,8 +4,7 @@ export const GUIDA_RITIRI_GIORNO: GuidaPagina = {
   rotta: '/ritiri/giorno',
   titolo: 'Ritiri del giorno',
   vociDiMenu: [],
-  comeSiArriva:
-    'La pagina non ha un collegamento nel menu: scrivi nel browser l’indirizzo che finisce con /ritiri/giorno.',
+  comeSiArriva: 'Apri **Ritiri** dal menu e premi **Ritiri del giorno**.',
   modulo: 'ritiri',
   aCosaServe: 'Qui vedi, anche da telefono, i ritiri di un giorno in ordine di giro.',
   cosaVedi: [

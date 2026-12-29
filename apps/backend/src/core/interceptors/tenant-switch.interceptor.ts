@@ -13,6 +13,7 @@ import { Observable, from, switchMap, throwError } from 'rxjs'
 import { Request } from 'express'
 import { TenantContext } from '../context/tenant-context'
 import { MembershipService } from '../../api/me/membership.service'
+import { aziendaCandidataDaToken } from '../context/azienda-da-header'
 import { CONSENTI_SELEZIONE_NON_VALIDA } from '../decorators/consenti-selezione-non-valida.decorator'
 import {
   AZIENDA_SELEZIONATA_NON_ACCESSIBILE,
@@ -28,8 +29,10 @@ type EsitoVerifica = 'ACCESSIBILE' | 'NON_ACCESSIBILE' | 'ERRORE'
  * Funziona come SECONDO livello di risoluzione del tenant (dopo il
  * `TenantContextMiddleware`):
  *
- *   1. Se l'header `X-Tenant-ID` è assente oppure l'utente non è autenticato
- *      → no-op, la richiesta prosegue col tenant del JWT (impostato dal middleware).
+ *   1. Se l'utente non è autenticato, o l'header `X-Tenant-ID` è assente e il token è
+ *      sull'azienda di casa → no-op, la richiesta prosegue col tenant del JWT (impostato dal
+ *      middleware). Senza header ma con un token emesso dallo switch, l'azienda del token si
+ *      verifica come quella dell'header (punto 3), tranne che sulle rotte di recupero.
  *
  *   2. Se l'utente è SUPER_ADMIN e il header è presente → il middleware lo ha già
  *      gestito (onora l'header direttamente dal JWT), quindi l'interceptor non
@@ -77,9 +80,14 @@ export class TenantSwitchInterceptor implements NestInterceptor {
     }
 
     const req = context.switchToHttp().getRequest<Request>()
-    const targetTenantId = this.readTenantHeader(req)
+    // Senza header conta l'azienda del token, se lo switch l'ha portato fuori da quella di casa: l'accesso puo'
+    // essere stato revocato dopo l'emissione. Le rotte di recupero servono proprio a uscirne: niente verifica.
+    const daHeader = this.readTenantHeader(req)
+    const daToken =
+      !daHeader && !this.rottaDiRecupero(context) ? aziendaCandidataDaToken(req) : null
+    const targetTenantId = daHeader ?? daToken
 
-    // Nessun header → passthrough immediato.
+    // Nessuna azienda da verificare → passthrough immediato.
     if (!targetTenantId) {
       return next.handle()
     }
@@ -127,7 +135,7 @@ export class TenantSwitchInterceptor implements NestInterceptor {
             )
           }
           this.logger.warn(
-            `Header X-Tenant-ID="${targetTenantId}" rifiutato per utente ${user.id}: ` +
+            `${daHeader ? 'Header X-Tenant-ID' : 'Azienda del token'}="${targetTenantId}" rifiutata per utente ${user.id}: ` +
               `azienda non accessibile, richiesta respinta (403).`
           )
           return throwError(

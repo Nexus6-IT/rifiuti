@@ -9,8 +9,8 @@
 import { Injectable } from '@nestjs/common'
 import type { CodiceProviderSdi } from '../../../domain/fatturazione/sdi/codici'
 import {
+  FatturaRicevutaNonScaricabileError,
   TIMEOUT_SCARICO_FATTURA_MS,
-  type FatturaRicevutaGrezza,
   type FileFatturaRicevutaProvider,
   type ProviderSdi,
 } from '../../fatturazione/sdi/provider-sdi.port'
@@ -19,18 +19,32 @@ import {
   RegistroProviderSdi,
 } from '../../fatturazione/sdi/registro-provider-sdi'
 import { ConfigurazioneSdiService } from '../configurazione-sdi.service'
+import type { FatturaRicevutaSalvata } from '../evento-sdi'
 import {
   ArchiviaFattureRicevuteService,
   type MotivoRifiuto,
 } from './archivia-fatture-ricevute.service'
 
-type MotivoScarto = MotivoRifiuto | 'PROVIDER_NON_DISPONIBILE' | 'ERRORE_ARCHIVIAZIONE'
+type MotivoScarto =
+  | MotivoRifiuto
+  | 'PROVIDER_NON_DISPONIBILE'
+  | 'FATTURA_NON_DISPONIBILE'
+  | 'AMBIENTE_DIVERSO'
+  | 'ERRORE_ARCHIVIAZIONE'
 
 /** Esito per `esito_elaborazione` di `eventi_sdi_ricevuti`. */
 export type EsitoEventoFatturaRicevuta = 'ARCHIVIATA' | 'GIA_PRESENTE' | `SCARTATA:${MotivoScarto}`
 
-/** Lo scarico dal provider e' fallito o scaduto: distingue il motivo dello scarto finale. */
-export class ErroreScaricoFattura extends Error {}
+/** Lo scarico dal provider e' fallito o scaduto: distingue attesa e motivo dello scarto finale. */
+export class ErroreScaricoFattura extends Error {
+  constructor(
+    messaggio: string,
+    /** Il provider ha risposto che la fattura non c'e'. */
+    readonly permanente: boolean
+  ) {
+    super(messaggio)
+  }
+}
 
 @Injectable()
 export class RiceviFatturaSdiService {
@@ -43,15 +57,18 @@ export class RiceviFatturaSdiService {
     private readonly archivio: ArchiviaFattureRicevuteService
   ) {}
 
-  /** Scarica e archivia; lancia sugli errori transitori (l'evento resta da elaborare). */
+  /** Scarica e archivia; lancia sui guasti (l'evento resta da elaborare, lo scarto lo decide chi chiama). */
   async elabora(
     tenantId: string,
     provider: CodiceProviderSdi,
-    f: FatturaRicevutaGrezza
+    f: FatturaRicevutaSalvata
   ): Promise<EsitoEventoFatturaRicevuta> {
     const config = await this.configurazione.leggiPerInvio(tenantId)
     // Provider cambiato dopo l'arrivo: le credenziali di ora sono di un altro.
     if (!config || config.provider !== provider) return 'SCARTATA:PROVIDER_NON_DISPONIBILE'
+    // Lo stesso id nell'altro ambiente e' un'altra fattura, o nessuna. Gli eventi salvati senza
+    // ambiente si elaborano con la configurazione di ora.
+    if (f.ambiente !== null && f.ambiente !== config.ambiente) return 'SCARTATA:AMBIENTE_DIVERSO'
     let adattatore: ProviderSdi
     try {
       adattatore = this.registro.trova(provider)
@@ -69,12 +86,16 @@ export class RiceviFatturaSdiService {
         this.timeoutScaricoMs
       )
     } catch (errore) {
-      throw new ErroreScaricoFattura(messaggioSenzaDati('scarico', errore))
+      throw new ErroreScaricoFattura(
+        messaggioSenzaDati('scarico', errore),
+        errore instanceof FatturaRicevutaNonScaricabileError
+      )
     }
     const r = await senzaDati('archiviazione', () =>
       this.archivio.archivia(tenantId, file, {
         tipo: 'PROVIDER',
         provider,
+        ambiente: config.ambiente,
         idProvider: f.idProvider,
       })
     )

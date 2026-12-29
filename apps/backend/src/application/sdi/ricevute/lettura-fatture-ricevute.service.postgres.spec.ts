@@ -29,6 +29,7 @@ import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
 import { ArchiviaFattureRicevuteService } from './archivia-fatture-ricevute.service'
 import { LetturaFattureRicevuteService } from './lettura-fatture-ricevute.service'
+import { RisolviArrivoScartatoService } from './risolvi-arrivo-scartato.service'
 
 describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -37,6 +38,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
   let app: PrismaService
   let archivio: ArchiviaFattureRicevuteService
   let lettura: LetturaFattureRicevuteService
+  let risolvi: RisolviArrivoScartatoService
   let a: string
   let altra: string
   let conAllegato: string
@@ -58,7 +60,12 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
   async function carica(
     tenantId: string,
     d: DatiFatturaRicevutaFake,
-    opzioni: { allegato?: string; provider?: boolean } = {}
+    opzioni: {
+      allegato?: string
+      provider?: boolean
+      prova?: boolean
+      nomeFile?: string
+    } = {}
   ) {
     let xml = xmlFatturaRicevutaFake(d).toString('utf8')
     if (opzioni.allegato) {
@@ -72,9 +79,14 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     const contenuto = Buffer.from(xml, 'utf8')
     const esito = await archivio.archivia(
       tenantId,
-      { nomeFile: `${randomUUID()}.xml`, contenuto },
-      opzioni.provider
-        ? { tipo: 'PROVIDER', provider: 'fake', idProvider: randomUUID() }
+      { nomeFile: opzioni.nomeFile ?? `${randomUUID()}.xml`, contenuto },
+      opzioni.provider || opzioni.prova
+        ? {
+            tipo: 'PROVIDER',
+            provider: 'fake',
+            ambiente: opzioni.prova ? 'SANDBOX' : 'PRODUZIONE',
+            idProvider: randomUUID(),
+          }
         : { tipo: 'CARICAMENTO', utenteId }
     )
     expect(esito.esito).toBe('ARCHIVIATO')
@@ -86,6 +98,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     app = creaPrismaServiceApplicativo()
     archivio = new ArchiviaFattureRicevuteService(app)
     lettura = new LetturaFattureRicevuteService(app)
+    risolvi = new RisolviArrivoScartatoService(app)
     const prima = await azienda()
     const seconda = await azienda()
     a = prima.id
@@ -130,6 +143,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
       firmato: false,
       nAllegati: 1,
       arrivataIl: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+      prova: false,
     })
   })
 
@@ -156,6 +170,46 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     expect(r.totale).toBe(4)
     expect(r.elementi.map(e => e.numero)).toEqual(['1000'])
     expect((await lettura.elenco(a, { pagina: 9, perPagina: 3 })).elementi).toEqual([])
+  })
+
+  it('fatture di prova: riconoscibili ovunque, contate a parte, filtrabili', async () => {
+    const az = await azienda()
+    const d = (numero: string) => ({
+      cessionario: az.partitaIva,
+      cedente: '01234567890',
+      tipo: 'TD01',
+      numero,
+      data: '2026-01-10',
+    })
+    const vera = await carica(az.id, d('VERA'), { provider: true, nomeFile: 'v.xml' })
+    const prova = await carica(az.id, d('PROVA'), {
+      prova: true,
+      nomeFile: 'p.xml',
+      allegato: 'nota.pdf',
+    })
+    await carica(az.id, d('A-MANO'))
+
+    const tutte = await lettura.elenco(az.id, pagina)
+    expect(tutte.elementi.filter(e => e.prova).map(e => e.numero)).toEqual(['PROVA'])
+    expect(tutte).toMatchObject({ totale: 3, totaleProva: 1 })
+    expect(await numeri({ prova: 'SOLE' }, az.id)).toEqual(['PROVA'])
+    expect((await numeri({ prova: 'ESCLUSE' }, az.id)).sort()).toEqual(['A-MANO', 'VERA'])
+    expect(await lettura.elenco(az.id, { ...pagina, prova: 'ESCLUSE' })).toMatchObject({
+      totale: 2,
+      totaleProva: 0,
+    })
+
+    expect((await lettura.dettaglio(az.id, prova.id)).prova).toBe(true)
+    expect(await lettura.html(az.id, prova.id)).toContain('Fattura di prova')
+    // Il nome avvisa anche fuori dall'app; il contenuto resta l'originale.
+    const originale = await lettura.originale(az.id, prova.id)
+    expect(originale.nomeFile).toBe('PROVA_p.xml')
+    expect(originale.contenuto.equals(prova.contenuto)).toBe(true)
+    expect((await lettura.allegato(az.id, prova.id, 0)).nomeFile).toBe('PROVA_nota.pdf')
+
+    expect((await lettura.dettaglio(az.id, vera.id)).prova).toBe(false)
+    expect(await lettura.html(az.id, vera.id)).not.toContain('Fattura di prova')
+    expect((await lettura.originale(az.id, vera.id)).nomeFile).toBe('v.xml')
   })
 
   it('dettaglio, html, originale e allegato', async () => {
@@ -214,7 +268,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     const nuovo = await evento(
       a,
       'SCARTATA:PROVIDER_NON_DISPONIBILE',
-      { tipoEvento: 'FATTURA_RICEVUTA' },
+      { tipoEvento: 'FATTURA_RICEVUTA', ambiente: 'SANDBOX' },
       '2026-05-02T10:00:00Z'
     )
     await evento(a, 'ARCHIVIATA', { ...corpo, idFatturaProvider: 'y' }, '2026-05-03T10:00:00Z')
@@ -230,6 +284,8 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
           provider: 'fake',
           nomeFile: null,
           motivo: 'PROVIDER_NON_DISPONIBILE',
+          prova: true,
+          risolto: null,
         },
         {
           id: vecchio.id,
@@ -237,10 +293,62 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
           provider: 'fake',
           nomeFile: 'b.xml',
           motivo: 'CESSIONARIO_DIVERSO',
+          prova: false,
+          risolto: null,
         },
       ],
+      risolti: 0,
     })
     expect((await lettura.scartate(a, { pagina: 2, perPagina: 1 })).elementi[0].id).toBe(vecchio.id)
+  })
+
+  it('scartate: sparisce l’arrivo poi caricato a mano, riconosciuto dal nome SDI del file', async () => {
+    const azienda1 = await azienda()
+    const azienda2 = await azienda()
+    const scartato = (nomeFile: string) =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId: azienda1.id,
+          provider: 'fake',
+          idEventoProvider: randomUUID(),
+          corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: randomUUID(), nomeFile },
+          esitoElaborazione: 'SCARTATA:PROVIDER_NON_DISPONIBILE',
+        },
+      })
+    const archivia = (chi: typeof azienda1, numero: string, nomeFile: string, provider = false) =>
+      carica(
+        chi.id,
+        {
+          cessionario: chi.partitaIva,
+          cedente: '01234567890',
+          tipo: 'TD01',
+          numero,
+          data: '2026-01-10',
+        },
+        { nomeFile, provider }
+      )
+    // Risolti: stesso nome, anche se a mano si e' caricato il contenuto senza firma.
+    await scartato('IT01234567890_00001.xml')
+    await scartato('IT01234567890_00002.xml.p7m')
+    await archivia(azienda1, '1', 'IT01234567890_00001.xml')
+    await archivia(azienda1, '2', 'IT01234567890_00002.xml')
+    // Da risolvere: mai caricato, nome generico, maiuscole diverse, altra azienda, arrivo dal provider.
+    const restano = [
+      await scartato('IT01234567890_00003.xml'),
+      await scartato('fattura.xml'),
+      await scartato('IT01234567890_0000a.xml'),
+      await scartato('IT01234567890_00004.xml'),
+      await scartato('IT01234567890_00005.xml'),
+    ]
+    await archivia(azienda1, '3', 'fattura.xml')
+    await archivia(azienda1, '4', 'IT01234567890_0000A.xml')
+    await archivia(azienda2, '5', 'IT01234567890_00004.xml')
+    await archivia(azienda1, '6', 'IT01234567890_00005.xml', true)
+
+    const r = await lettura.scartate(azienda1.id, pagina)
+
+    expect(r.elementi.map(e => e.id).sort()).toEqual(restano.map(e => e.id).sort())
+    expect(r.totale).toBe(5)
   })
 
   it('scartate: sparisce l’arrivo la cui fattura è poi entrata con un altro evento', async () => {
@@ -270,11 +378,135 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     const doppia = await evento(azienda1.id, 'doppia', scarto)
     const doppiaBis = await evento(azienda1.id, 'doppia', 'SCARTATA:ERRORE_ARCHIVIAZIONE')
 
+    // Lo stesso id in un altro ambiente e' un'altra fattura; senza ambiente (eventi vecchi) vale come prima.
+    const conAmbiente = (idFattura: string, esito: string, ambiente: string) =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId: azienda1.id,
+          provider: 'fake',
+          idEventoProvider: randomUUID(),
+          corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: idFattura, ambiente },
+          esitoElaborazione: esito,
+        },
+      })
+    const diProduzione = await conAmbiente('ambiente', scarto, 'PRODUZIONE')
+    await conAmbiente('ambiente', 'ARCHIVIATA', 'SANDBOX')
+    await evento(azienda1.id, 'vecchio', scarto)
+    await conAmbiente('vecchio', 'ARCHIVIATA', 'SANDBOX')
+
     const r = await lettura.scartate(azienda1.id, pagina)
 
-    expect(r.totale).toBe(5)
+    expect(r.totale).toBe(6)
     expect(r.elementi.map(e => e.id).sort()).toEqual(
-      [sola.id, altroProvider.id, altraAzienda.id, doppia.id, doppiaBis.id].sort()
+      [sola.id, altroProvider.id, altraAzienda.id, doppia.id, doppiaBis.id, diProduzione.id].sort()
     )
+  })
+
+  describe('arrivi scartati: segna come risolto', () => {
+    const utente = async (tenantId: string) => {
+      const sigla = randomUUID().slice(0, 8)
+      return owner.user.create({
+        data: {
+          tenantId,
+          keycloakId: `kc-ris-${sigla}`,
+          fiscalCode: `RIS${sigla}`,
+          firstName: 'Ada',
+          lastName: 'Prova',
+          email: `ris-${sigla}@example.test`,
+          role: 'ADMIN',
+        },
+      })
+    }
+    const evento = (tenantId: string, esito: string | null = 'SCARTATA:FILE_NON_VALIDO') =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId,
+          provider: 'fake',
+          idEventoProvider: randomUUID(),
+          corpo: {
+            tipoEvento: 'FATTURA_RICEVUTA',
+            idFatturaProvider: 'fattura-1',
+            nomeFile: 'IT01234567890_00001.xml',
+            ambiente: 'PRODUZIONE',
+          },
+          elaboratoIl: esito === null ? null : new Date(),
+          esitoElaborazione: esito,
+        },
+      })
+
+    it('passa dagli aperti ai risolti con chi, quando e perché; resta nell’audit', async () => {
+      const { id: t } = await azienda()
+      const u = await utente(t)
+      const e = await evento(t)
+
+      await risolvi.risolvi(t, u.id, e.id, 'Caricata a mano')
+
+      expect(await lettura.scartate(t, pagina)).toEqual({ elementi: [], totale: 0, risolti: 1 })
+      const r = await lettura.scartate(t, { ...pagina, vista: 'RISOLTI' })
+      expect(r).toMatchObject({ totale: 1, risolti: 1 })
+      expect(r.elementi[0]).toMatchObject({
+        id: e.id,
+        motivo: 'FILE_NON_VALIDO',
+        risolto: { il: expect.any(String), da: 'Ada Prova', motivo: 'Caricata a mano' },
+      })
+      const dopo = await owner.eventoSdiRicevuto.findUniqueOrThrow({ where: { id: e.id } })
+      expect(dopo).toMatchObject({
+        esitoElaborazione: 'SCARTATA:FILE_NON_VALIDO',
+        risoltoDa: u.id,
+      })
+      expect(await owner.activityLog.findMany({ where: { tenantId: t } })).toEqual([
+        expect.objectContaining({
+          userId: u.id,
+          action: 'SDI_ARRIVO_SCARTATO_RISOLTO',
+          metadata: { eventoId: e.id, scarto: 'FILE_NON_VALIDO', motivo: 'Caricata a mano' },
+        }),
+      ])
+      await owner.activityLog.deleteMany({ where: { tenantId: t } })
+    })
+
+    it('un nuovo arrivo della stessa fattura resta visibile', async () => {
+      const { id: t } = await azienda()
+      const u = await utente(t)
+      await risolvi.risolvi(t, u.id, (await evento(t)).id, 'Gestita col fornitore')
+      const nuovo = await evento(t)
+
+      const r = await lettura.scartate(t, pagina)
+
+      expect(r).toMatchObject({ totale: 1, risolti: 1 })
+      expect(r.elementi.map(x => x.id)).toEqual([nuovo.id])
+      await owner.activityLog.deleteMany({ where: { tenantId: t } })
+    })
+
+    it('già risolto: 409 e resta il primo motivo; non scartato o di un’altra azienda: 404', async () => {
+      const { id: t } = await azienda()
+      const { id: t2 } = await azienda()
+      const u = await utente(t)
+      const e = await evento(t)
+      await risolvi.risolvi(t, u.id, e.id, 'primo')
+      await expect(risolvi.risolvi(t, u.id, e.id, 'secondo')).rejects.toMatchObject({
+        response: { error: 'ARRIVO_GIA_RISOLTO' },
+      })
+      for (const x of [await evento(t, 'ARCHIVIATA'), await evento(t, null), await evento(t2)]) {
+        await expect(risolvi.risolvi(t, u.id, x.id, 'm')).rejects.toMatchObject({
+          response: { error: 'ARRIVO_NON_TROVATO' },
+        })
+      }
+      const righe = await owner.eventoSdiRicevuto.findMany({
+        where: { tenantId: { in: [t, t2] }, risoltoIl: { not: null } },
+      })
+      expect(righe.map(x => x.risoltoMotivo)).toEqual(['primo'])
+      expect(await owner.activityLog.count({ where: { tenantId: { in: [t, t2] } } })).toBe(1)
+      await owner.activityLog.deleteMany({ where: { tenantId: t } })
+    })
+
+    it('chi, quando e motivo stanno insieme: il database rifiuta una riga a metà', async () => {
+      const { id: t } = await azienda()
+      const e = await evento(t)
+      for (const data of [{ risoltoIl: new Date() }, { risoltoMotivo: 'solo motivo' }]) {
+        await expect(owner.eventoSdiRicevuto.update({ where: { id: e.id }, data })).rejects.toThrow(
+          /eventi_sdi_ricevuti_risolto_completo/
+        )
+      }
+    })
   })
 })

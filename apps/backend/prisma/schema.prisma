@@ -214,6 +214,7 @@ model Tenant {
   cedentiFatturazione             CedenteFatturazione[]
   // Fase 4 pezzo 4.5a (SDI)
   configurazioniSdi               ConfigurazioneSdi[]
+  tokenWebhookSdiPrecedenti       TokenWebhookSdiPrecedente[]
   trasmissioniSdi                 TrasmissioneSdi[]
   notificheSdi                    NotificaSdi[]
   eventiSdiRicevuti               EventoSdiRicevuto[]
@@ -2386,6 +2387,8 @@ model RentriUnitaLocale {
   /// già agganciati alla sede restano validi, la sede esce solo dalle scelte
   /// per nuovi agganci.
   attiva        Boolean @default(true)
+  /// Stato letto dall'ente all'ultima sincronizzazione; null se inserita o cambiata a mano.
+  statoEnte     String? @map("stato_ente") @db.VarChar(20)
 
   /// Blocco virtuale (RENTRI) usato di default per vidimare i FIR emessi da
   /// questa unità locale (R6, scorta vidimazioni — v. `RentriNumeroVidimato`
@@ -4762,6 +4765,8 @@ model ConfigurazioneSdi {
   onboarding               Json      @default("{}")
   /// Riconciliazione delle fatture ricevute: fin dove l'elenco del provider e' stato accodato per intero.
   ricevuteRiconciliateFinoAl DateTime? @map("ricevute_riconciliate_fino_al") @db.Timestamptz(3)
+  /// Ultimo cambio di provider, ambiente, credenziali o id di configurazione; null = mai.
+  collegamentoDal          DateTime? @map("collegamento_dal") @db.Timestamptz(3)
   verificataIl             DateTime? @map("verificata_il")
   ultimoEsitoVerifica      String?   @map("ultimo_esito_verifica") @db.VarChar(300)
   versione                 Int       @default(1)
@@ -4774,6 +4779,26 @@ model ConfigurazioneSdi {
   @@unique([tenantId], map: "configurazioni_sdi_tenant_id_key")
   @@unique([webhookTokenSha256], map: "configurazioni_sdi_webhook_token_sha256_key")
   @@map("configurazioni_sdi")
+}
+
+/// Indirizzo del webhook valido prima di un cambio di provider o ambiente: riconosciuto solo per le notifiche delle fatture gia' emesse, finche' ne mancano. Mai UPDATE; `wasteflow_sistema` legge solo id, azienda, provider, ambiente e hash (GRANT solo in SQL).
+model TokenWebhookSdiPrecedente {
+  id             String   @id(map: "token_webhook_sdi_precedenti_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  /// Provider e ambiente in cui il token valeva.
+  provider       String   @db.VarChar(20)
+  ambiente       String   @db.VarChar(12)
+  tokenSha256    String   @map("token_sha256") @db.Char(64)
+  /// Segreto della firma di allora, copiato gia' cifrato (stesso formato di `configurazioni_sdi`).
+  segretoCifrato String   @map("segreto_cifrato")
+  /// Quando il token e' stato sostituito.
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "token_webhook_sdi_precedenti_tenant_id_fkey")
+
+  @@unique([tokenSha256], map: "token_webhook_sdi_precedenti_token_sha256_key")
+  @@index([tenantId], map: "token_webhook_sdi_precedenti_tenant_id_idx")
+  @@map("token_webhook_sdi_precedenti")
 }
 
 /// Un tentativo di invio di un documento allo SDI (4.5a). Indice unico PARZIALE `trasmissioni_sdi_una_viva` (una sola trasmissione non `ERRORE_INVIO`/`SCARTATA` per documento) solo in SQL: Prisma non conosce il WHERE.
@@ -4842,6 +4867,7 @@ model NotificaSdi {
 }
 
 /// Inbox del webhook SDI (4.5a): consegna "almeno una volta", idempotente per `(tenant, provider, id_evento_provider)`. Dopo l'inserimento si aggiornano solo `elaborato_il` e `esito_elaborazione` (trigger). Conservazione 90 giorni.
+/// Indice PARZIALE `eventi_sdi_ricevuti_id_fattura_idx` (azienda, provider, primi 200 caratteri di `corpo->>'idFatturaProvider'`) solo in SQL.
 model EventoSdiRicevuto {
   id                String    @id(map: "eventi_sdi_ricevuti_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId          String    @map("tenant_id") @db.Uuid
@@ -4852,6 +4878,14 @@ model EventoSdiRicevuto {
   ricevutoIl        DateTime  @default(now()) @map("ricevuto_il")
   elaboratoIl       DateTime? @map("elaborato_il")
   esitoElaborazione String?   @map("esito_elaborazione") @db.VarChar(200)
+  /// Elaborazioni fallite (solo fatture ricevute): uno scarto per guasto ne chiede un minimo.
+  tentativi         Int       @default(0)
+  /// Presa di chi la sta elaborando (solo fatture ricevute), con l'orologio del database; null o passata = libera.
+  inCaricoFinoAl    DateTime? @map("in_carico_fino_al") @db.Timestamptz(3)
+  /// «Segna come risolto» su un arrivo scartato: quando, chi (senza FK: resta anche se l'utente sparisce) e perche'. Tutti o nessuno (CHECK solo in SQL).
+  risoltoIl         DateTime? @map("risolto_il") @db.Timestamptz(3)
+  risoltoDa         String?   @map("risolto_da") @db.Uuid
+  risoltoMotivo     String?   @map("risolto_motivo") @db.VarChar(200)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "eventi_sdi_ricevuti_tenant_id_fkey")
 
@@ -4891,7 +4925,7 @@ model FileFatturaRicevuta {
   @@map("file_fatture_ricevute")
 }
 
-/// Fattura ricevuta (4.5p): una riga per `FatturaElettronicaBody`. Di una riga cambiano solo i canali di arrivo, da false a true (trigger); nessun DELETE diretto. L'indice su `lower(cedente_denominazione)` vive solo in SQL. Le scritture sono SQL grezzo.
+/// Fattura ricevuta (4.5p): una riga per `FatturaElettronicaBody`. Di una riga cambiano solo i canali di arrivo, da false a true (trigger); nessun DELETE diretto. L'indice su `lower(cedente_denominazione)` e i due unici (chiave anti-doppione e body del file, distinti fra prova e vere) vivono solo in SQL. Le scritture sono SQL grezzo.
 model FatturaRicevuta {
   id                   String                 @id(map: "fatture_ricevute_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId             String                 @map("tenant_id") @db.Uuid
@@ -4911,14 +4945,14 @@ model FatturaRicevuta {
   daProvider           Boolean                @default(false) @map("da_provider")
   daCaricamento        Boolean                @default(false) @map("da_caricamento")
   caricataDa           String?                @map("caricata_da") @db.Uuid
+  /// Ambiente del provider all'arrivo: SANDBOX = fattura di prova. Null = caricata a mano o archiviata prima di averlo, cioe' non di prova.
+  ambiente             String?                @db.VarChar(12)
   createdAt            DateTime               @default(now()) @map("created_at")
   updatedAt            DateTime               @default(now()) @updatedAt @map("updated_at")
 
   tenant Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "fatture_ricevute_tenant_id_fkey")
   file   FileFatturaRicevuta @relation(fields: [fileId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fatture_ricevute_file_fkey")
 
-  @@unique([tenantId, cedenteId, tipoDocumento, numero, data], map: "fatture_ricevute_chiave_key")
-  @@unique([fileId, indiceBody], map: "fatture_ricevute_file_id_indice_body_key")
   @@index([tenantId, data(sort: Desc), id], map: "fatture_ricevute_tenant_id_data_id_idx")
   @@index([tenantId, tipoDocumento], map: "fatture_ricevute_tenant_id_tipo_documento_idx")
   @@map("fatture_ricevute")
@@ -6018,6 +6052,9 @@ model FirCopiaCartaceaRentri {
   produttoreDenominazione String?   @map("produttore_denominazione") @db.VarChar(255)
   caricataIl              DateTime? @map("caricata_il") @db.Timestamptz(3)
   confermataIl            DateTime? @map("confermata_il") @db.Timestamptz(3)
+  /// `ESITO_INVIO` (confermata dal nostro invio) | `ELENCO_ENTE` (adottata dall'elenco: puo' essere un altro file) |
+  /// nullo (non noto). Solo con `ESITO_INVIO` si cancella la scansione salvata.
+  provenienza             String?   @db.VarChar(20)
   rilevataIl              DateTime  @default(now()) @map("rilevata_il") @db.Timestamptz(3)
   aggiornataIl            DateTime  @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
 

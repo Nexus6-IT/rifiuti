@@ -1,7 +1,8 @@
-import { HttpClientTestingModule } from '@angular/common/http/testing'
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { MessageService } from 'primeng/api'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { Component } from '@angular/core'
+import { By } from '@angular/platform-browser'
 import { provideLocationMocks } from '@angular/common/testing'
 import { provideRouter, Router } from '@angular/router'
 import { ButtonModule } from 'primeng/button'
@@ -10,7 +11,17 @@ import { Observable, Subject, of, throwError } from 'rxjs'
 import { AuthService, User } from '../../core/services/auth.service'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { LegamiService } from '../../features/legami/legami.service'
+import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 import { LayoutComponent, ordinaAziendePerGruppo } from './layout.component'
+
+/** Utente con `ruolo` nell'azienda attiva e `diCasa` nel proprio account (di norma lo stesso). */
+function impostaRuolo(ruolo: string, diCasa = ruolo): void {
+  const utente = { id: 'u1', email: 'a@test.invalid', role: ruolo } as User
+  Object.assign(TestBed.inject(AuthService), {
+    currentUser: signal(utente),
+    ruoloDiCasa: signal(diCasa),
+  })
+}
 
 describe('ordinaAziendePerGruppo', () => {
   it('mette ogni figlia sotto la propria madre e la marca come annidata', () => {
@@ -257,11 +268,7 @@ describe('LayoutComponent: shell Libro mastro', () => {
     )
     spyOn(ff, 'has').and.returnValue(true)
     if (ruolo) {
-      TestBed.inject(AuthService).currentUser.set({
-        id: 'u1',
-        email: 'a@test.invalid',
-        role: ruolo,
-      } as unknown as User)
+      impostaRuolo(ruolo)
     }
     await TestBed.inject(Router).navigateByUrl(url)
     fixture = TestBed.createComponent(LayoutComponent)
@@ -508,6 +515,86 @@ describe('Token: bottoni pieni', () => {
   })
 })
 
+describe('LayoutComponent: voci riservate con ruoli diversi a casa e dal cliente', () => {
+  function crea(ruolo: string, diCasa: string): LayoutComponent {
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    spyOn(TestBed.inject(FeatureFlagsService), 'has').and.returnValue(true)
+    impostaRuolo(ruolo, diCasa)
+    return TestBed.createComponent(LayoutComponent).componentInstance
+  }
+  const haCertificato = (c: LayoutComponent): boolean =>
+    c.visibleImpostazioni().some(v => v.route === '/rentri/certificato')
+
+  it('ADMIN di casa, VIEWER dal cliente: resta il proprio account, non le impostazioni del cliente', () => {
+    const c = crea('VIEWER', 'ADMIN')
+    expect(c.canSeeAdminSection()).toBeTrue()
+    expect(haCertificato(c)).toBeFalse()
+  })
+
+  it('VIEWER di casa, ADMIN dal cliente: il contrario', () => {
+    const c = crea('ADMIN', 'VIEWER')
+    expect(c.canSeeAdminSection()).toBeFalse()
+    expect(haCertificato(c)).toBeTrue()
+  })
+})
+
+describe('LayoutComponent: azienda del token non piu accessibile', () => {
+  function carica(risposta: object): jasmine.Spy {
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    const c = TestBed.createComponent(LayoutComponent).componentInstance
+    const cambia = spyOn(c, 'onUserTenantChange')
+    c.ngOnInit()
+    TestBed.inject(HttpTestingController)
+      .expectOne(r => r.url.endsWith('/me/tenants'))
+      .flush(risposta)
+    return cambia
+  }
+  const casa = { id: 't-casa', ragioneSociale: 'Casa' }
+  const altra = { id: 't-altra', ragioneSociale: 'Altra' }
+
+  it('ne resta una sola: ci torna da solo', () => {
+    expect(carica({ tenants: [casa], currentTenantId: null })).toHaveBeenCalledOnceWith('t-casa')
+  })
+
+  it('con piu aziende sceglie l utente; con una corrente valida non cambia nulla', () => {
+    expect(carica({ tenants: [casa, altra], currentTenantId: null })).not.toHaveBeenCalled()
+    TestBed.resetTestingModule()
+    expect(carica({ tenants: [casa], currentTenantId: 't-casa' })).not.toHaveBeenCalled()
+  })
+})
+
+describe('LayoutComponent: azienda cambiata in un altra scheda', () => {
+  it('rilegge nome dell azienda e moduli, senza cambiare azienda da solo', () => {
+    localStorage.clear()
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    const fixture = TestBed.createComponent(LayoutComponent)
+    fixture.detectChanges()
+    const http = TestBed.inject(HttpTestingController)
+    http.expectOne(r => r.url.endsWith('/me/features')).flush({ features: [] })
+    http.match(() => true)
+    const cambia = spyOn(fixture.componentInstance, 'onUserTenantChange')
+
+    fixture.debugElement
+      .query(By.directive(AvvisoRuoloComponent))
+      ?.componentInstance.aziendaCambiata.emit()
+    const tenants = http.match(r => r.url.endsWith('/me/tenants'))
+    expect(tenants.length).toBe(1)
+    tenants[0]?.flush({ tenants: [{ id: 'b', ragioneSociale: 'Beta' }], currentTenantId: null })
+    expect(fixture.componentInstance.singleTenantName()).toBe('Beta')
+    expect(cambia).not.toHaveBeenCalled()
+    expect(http.match(r => r.url.endsWith('/me/features')).length).toBe(1)
+  })
+})
+
 describe('LayoutComponent: banner dello stato dell’ente RENTRI e voce di menu', () => {
   function crea(ruolo: string | null, haRentri: boolean): LayoutComponent {
     TestBed.configureTestingModule({
@@ -517,11 +604,7 @@ describe('LayoutComponent: banner dello stato dell’ente RENTRI e voce di menu'
     const ff = TestBed.inject(FeatureFlagsService)
     spyOn(ff, 'has').and.callFake(chiave => (chiave === 'rentri' ? haRentri : false))
     if (ruolo) {
-      TestBed.inject(AuthService).currentUser.set({
-        id: 'u1',
-        email: 'a@test.invalid',
-        role: ruolo,
-      } as unknown as User)
+      impostaRuolo(ruolo)
     }
     return TestBed.createComponent(LayoutComponent).componentInstance
   }
@@ -536,6 +619,19 @@ describe('LayoutComponent: banner dello stato dell’ente RENTRI e voce di menu'
     expect(crea('AUTISTA', true).mostraBannerRentri()).toBeFalse()
     TestBed.resetTestingModule()
     expect(crea(null, true).mostraBannerRentri()).toBeFalse()
+  })
+
+  it('la voce «Diagnostica RENTRI» c è per i ruoli operativi, non per il VIEWER', () => {
+    const haVoce = (ruolo: string) => {
+      TestBed.resetTestingModule()
+      return crea(ruolo, true)
+        .visibleImpostazioni()
+        .some(v => v.route === '/rentri/diagnostica')
+    }
+    expect(haVoce('SUPER_ADMIN')).toBeTrue()
+    expect(haVoce('ADMIN')).toBeTrue()
+    expect(haVoce('OPERATOR')).toBeTrue()
+    expect(haVoce('VIEWER')).toBeFalse()
   })
 
   it('la voce «Continuità RENTRI» porta a /rentri/continuita ed è gated dal modulo rentri, per tutti i ruoli', () => {

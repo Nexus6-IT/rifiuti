@@ -188,6 +188,19 @@ describe('FIRController', () => {
       expect(result.limit).toBe(10)
     })
 
+    it('il periodo segue i giorni di Roma, estremi compresi', async () => {
+      listFIRsQueryHandler.execute.mockResolvedValue(
+        Result.ok({ items: [], total: 0, page: 1, limit: 10, totalPages: 0 })
+      )
+
+      await controller.list({ dataFrom: '2026-03-01', dataTo: '2026-03-31' }, mockUser, req)
+
+      expect(listFIRsQueryHandler.execute.mock.calls[0][0].filters).toEqual({
+        dataFrom: new Date('2026-02-28T23:00:00.000Z'),
+        dataTo: new Date('2026-03-31T21:59:59.999Z'),
+      })
+    })
+
     it('should apply pagination parameters', async () => {
       const paginatedResult: PaginatedResult<FIR> = {
         items: [],

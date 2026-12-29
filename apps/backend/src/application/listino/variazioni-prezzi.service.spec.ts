@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { VariazioniPrezziService } from './variazioni-prezzi.service'
+import { annoSolareItaliano } from '../../core/time/anno-italiano'
 
 const T = 'aaaaaaaa-0000-4000-8000-000000000001'
 const U = 'bbbbbbbb-0000-4000-8000-000000000002'
@@ -355,7 +356,7 @@ describe('VariazioniPrezziService (Prisma finto)', () => {
     })
 
     it('l’anno corrente non si adegua', async () => {
-      const anno = new Date().getUTCFullYear()
+      const anno = annoSolareItaliano(new Date())
       const e = await errore(
         service.anteprimaIstat(T, istat({ percentuali: [{ anno, mese: 1, percentuale: '2' }] }))
       )
@@ -388,7 +389,7 @@ describe('VariazioniPrezziService (Prisma finto)', () => {
 
     it('mesi: esclude l’anno corrente e, senza parametro, il precedente', async () => {
       tx.$queryRaw.mockResolvedValueOnce([{ anno: 2010, mese: 3, contratti: 2 }])
-      const anno = new Date().getUTCFullYear()
+      const anno = annoSolareItaliano(new Date())
       expect(await service.mesiIstat(T, false)).toEqual([
         { anno: 2010, mese: 3, contratti: 2, ultimaApplicazione: null },
       ])

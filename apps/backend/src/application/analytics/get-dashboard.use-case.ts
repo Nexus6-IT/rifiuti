@@ -170,7 +170,11 @@ export interface DashboardData {
     byCERCode: Array<{ cerCode: string; count: number; totalQuantity: number }>
     byDestination: {
       recovery: { count: number; quantity: number }
+      awaiting: { count: number; quantity: number }
       disposal: { count: number; quantity: number }
+      unclassified: { count: number; quantity: number }
+      /** Formulari in unità senza peso: non sono in nessuna somma. */
+      senzaPeso: { formulari: number; unita: string[] }
       recyclingRate: number
     }
     recyclingRate: number

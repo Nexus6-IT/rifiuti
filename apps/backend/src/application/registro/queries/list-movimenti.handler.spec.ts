@@ -83,6 +83,31 @@ describe('ListMovimentiHandler', () => {
     expect(r.error).toContain('restringi')
   })
 
+  it('filtro CER scritto senza spazi: cerca anche la forma del catalogo', async () => {
+    const dove = async (cerCode: string) => {
+      prisma.wasteMovement.findMany.mockClear()
+      await handler.execute(new ListMovimentiQuery('t1', { cerCode }, { page: 1, limit: 20 }))
+      return prisma.wasteMovement.findMany.mock.calls[0][0].where
+    }
+    const contiene = (testo: string) => ({
+      cerCode: { contains: testo, mode: 'insensitive' },
+    })
+    expect(await dove('200301')).toEqual({
+      tenantId: 't1',
+      OR: [contiene('200301'), contiene('20 03 01')],
+    })
+    expect(await dove('20.03')).toEqual({
+      tenantId: 't1',
+      OR: [contiene('20.03'), contiene('20 03')],
+    })
+    expect(await dove('150110*')).toEqual({
+      tenantId: 't1',
+      OR: [contiene('150110*'), contiene('15 01 10*')],
+    })
+    // gia nella forma del catalogo: un solo confronto
+    expect(await dove('20 03 01')).toEqual({ tenantId: 't1', ...contiene('20 03 01') })
+  })
+
   it('lista movimenti: filtra per registroId e restituisce registroId', async () => {
     const result = await handler.execute(
       new ListMovimentiQuery('t1', { registroId: 'reg-A' }, { page: 1, limit: 20 })

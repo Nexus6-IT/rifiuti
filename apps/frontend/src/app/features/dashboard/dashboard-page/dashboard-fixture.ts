@@ -44,7 +44,10 @@ export function dashboardFixture(over: Partial<DashboardData> = {}): DashboardDa
       ],
       byDestination: {
         recovery: { count: 14, quantity: 24800 },
+        awaiting: { count: 0, quantity: 0 },
         disposal: { count: 6, quantity: 6200 },
+        unclassified: { count: 0, quantity: 0 },
+        senzaPeso: { formulari: 0, unita: [] },
         recyclingRate: 0.8,
       },
       recyclingRate: 0.8,
@@ -81,7 +84,10 @@ export function dashboardSenzaFir(): DashboardData {
       byCERCode: [],
       byDestination: {
         recovery: { count: 0, quantity: 0 },
+        awaiting: { count: 0, quantity: 0 },
         disposal: { count: 0, quantity: 0 },
+        unclassified: { count: 0, quantity: 0 },
+        senzaPeso: { formulari: 0, unita: [] },
         recyclingRate: 0,
       },
       recyclingRate: 0,

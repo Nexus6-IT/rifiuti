@@ -3,11 +3,15 @@
 // Ordine (ogni passo esce subito, e NESSUNA risposta riporta dati dell'azienda: tutti i rifiuti sono generici):
 //   1. token ben formato (altrimenti 404 senza toccare il database);
 //   2. azienda dal token (client di sistema, un solo lookup) e provider della configurazione uguale a quello
-//      dell'URL; azienda col modulo `sdi` (in modalita' `registra`: avviso e si passa);
+//      dell'URL; azienda col modulo `sdi` (in modalita' `registra`: avviso e si passa). Il token di prima di
+//      un cambio di provider o ambiente vale ancora, col provider, l'ambiente e il segreto di allora, ma
+//      solo per le notifiche delle fatture gia' emesse (`token-webhook-precedenti.ts`). Una fattura ricevuta
+//      li' non si scarica: se e' vera entra fra gli arrivi scartati, da caricare a mano;
 //   3. nel contesto dell'azienda: firma, timestamp e interpretazione dell'adattatore (`interpretaWebhook`, a
 //      tempo costante), col segreto della configurazione;
-//   4. INSERT idempotente in `eventi_sdi_ricevuti` (unico per azienda, provider, id evento): un evento
-//      consegnato due volte (consegna «almeno una volta») produce UN solo inserimento e due risposte 200.
+//   4. INSERT idempotente in `eventi_sdi_ricevuti`, unico per azienda, provider, ambiente e id evento (gli
+//      id di prova e di produzione possono coincidere): un evento consegnato due volte (consegna «almeno
+//      una volta») produce UN solo inserimento e due risposte 200.
 // L'elaborazione (notifiche e stato) NON e' qui: la fa `SdiEventiJob`, cosi' la risposta al provider e' veloce.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
@@ -26,8 +30,14 @@ import {
   type CorpoEventoFatturaRicevuta,
   type CorpoEventoSdi,
 } from './evento-sdi'
-import { segnalaScartoFatturaRicevuta } from './ricevute/segnala-scarto-fattura-ricevuta'
-import { RisoluzioneTenantSdiService } from './risoluzione-tenant-sdi.service'
+import {
+  segnalaFatturaAlVecchioIndirizzo,
+  segnalaScartoFatturaRicevuta,
+} from './ricevute/segnala-scarto-fattura-ricevuta'
+import {
+  RisoluzioneTenantSdiService,
+  type TenantSdiRisolto,
+} from './risoluzione-tenant-sdi.service'
 
 /** Token del webhook: 32 byte casuali in base64url (43 caratteri). */
 export const FORMATO_TOKEN_WEBHOOK_SDI = /^[A-Za-z0-9_-]{43}$/
@@ -81,7 +91,12 @@ export class WebhookSdiService {
     } catch {
       return { tipo: 'NON_TROVATO' }
     }
-    const segreto = await this.configurazione.leggiSegretoWebhook(tenant.tenantId)
+    const segreto = tenant.precedenteId
+      ? await this.configurazione.leggiSegretoWebhookPrecedente(
+          tenant.tenantId,
+          tenant.precedenteId
+        )
+      : await this.configurazione.leggiSegretoWebhook(tenant.tenantId)
     // Senza segreto non c'e' nulla con cui verificare la firma: mai accettare alla cieca.
     if (segreto === null) return { tipo: 'NON_AUTENTICO' }
 
@@ -89,26 +104,47 @@ export class WebhookSdiService {
     if (esito.tipo === 'NON_AUTENTICO') return { tipo: 'NON_AUTENTICO' }
     if (esito.tipo === 'IGNORATO') return { tipo: 'RICEVUTO' }
 
+    const passivaAlVecchio = !!tenant.precedenteId && esito.tipo === 'FATTURA_RICEVUTA'
+    if (passivaAlVecchio && tenant.ambiente === 'SANDBOX') {
+      this.logger.warn(
+        `Fattura di prova ricevuta a un indirizzo del webhook sostituito, non archiviata (azienda ${tenant.tenantId})`
+      )
+      segnalaFatturaAlVecchioIndirizzo(tenant.tenantId)
+      return { tipo: 'RICEVUTO' }
+    }
+
     // Id vuoto: non idempotente, si rifiuta.
     if (esito.idEvento.trim().length === 0) return { tipo: 'NON_AUTENTICO' }
+    // L'ambiente fa parte della chiave: un id gia' visto in prova non deve nascondere un evento vero.
+    const chiave = `${tenant.ambiente}:${esito.idEvento}`
     // Id troppo lungo o non salvabile: SHA-256 (il `slice` farebbe collidere due id diversi).
     const idEvento =
-      esito.idEvento.length <= 100 && eMemorizzabile(esito.idEvento)
-        ? esito.idEvento
-        : improntaIdEvento(esito.idEvento)
+      chiave.length <= 100 && eMemorizzabile(chiave) ? chiave : improntaIdEvento(chiave)
     if (esito.tipo === 'FATTURA_RICEVUTA' && !eIdProviderValido(esito.fattura.idProvider)) {
+      // Il file non si potra' mai scaricare, quindi ritentare non serve. L'id non si salva.
+      const senzaId = {
+        tipoEvento: 'FATTURA_RICEVUTA',
+        nomeFile: nomePulito(esito.fattura.nomeFile),
+        ambiente: tenant.ambiente,
+        canale: 'WEBHOOK',
+      }
       await this.registraScartata(
-        tenant.tenantId,
-        tenant.provider,
-        esito.idEvento,
-        esito.fattura.nomeFile
+        tenant,
+        improntaIdEvento(chiave),
+        senzaId,
+        'ID_PROVIDER_NON_VALIDO'
       )
       return { tipo: 'RICEVUTO' }
     }
     const daSalvare: CorpoEventoSdi | CorpoEventoFatturaRicevuta =
       esito.tipo === 'FATTURA_RICEVUTA'
-        ? corpoDaFatturaRicevuta(esito.fattura)
-        : corpoDaNotifica(esito.idProvider, esito.notifica)
+        ? { ...corpoDaFatturaRicevuta(esito.fattura, tenant.ambiente), canale: 'WEBHOOK' as const }
+        : corpoDaNotifica(esito.idProvider, esito.notifica, tenant.ambiente)
+    if (passivaAlVecchio) {
+      // Fattura vera del collegamento di prima: con quello di ora non si puo' scaricare.
+      await this.registraScartata(tenant, idEvento, daSalvare, 'INDIRIZZO_SOSTITUITO')
+      return { tipo: 'RICEVUTO' }
+    }
     const corpo = JSON.stringify(daSalvare)
     const inseriti = await nelContestoTenant(
       tenant.tenantId,
@@ -124,25 +160,23 @@ export class WebhookSdiService {
   }
 
   /**
-   * Fattura con un id del provider vuoto o non salvabile: il file non si potra' mai scaricare, quindi
-   * ritentare non serve. L'evento entra gia' chiuso, senza quel valore, perche' compaia fra gli
-   * scartati; si segnala solo alla prima consegna.
+   * Fattura che non si puo' scaricare: l'evento entra gia' chiuso, perche' compaia fra gli arrivi
+   * scartati. Si segnala solo alla prima consegna.
    */
   private async registraScartata(
-    tenantId: string,
-    provider: string,
+    { tenantId, provider }: TenantSdiRisolto,
     idEvento: string,
-    nomeFile: string
+    daSalvare: object,
+    motivo: 'ID_PROVIDER_NON_VALIDO' | 'INDIRIZZO_SOSTITUITO'
   ): Promise<void> {
-    const motivo = 'ID_PROVIDER_NON_VALIDO'
-    const corpo = JSON.stringify({ tipoEvento: 'FATTURA_RICEVUTA', nomeFile: nomePulito(nomeFile) })
+    const corpo = JSON.stringify(daSalvare)
     const inseriti = await nelContestoTenant(
       tenantId,
       async () =>
         this.prisma.$executeRaw`
         INSERT INTO "eventi_sdi_ricevuti"
           (tenant_id, provider, id_evento_provider, corpo, elaborato_il, esito_elaborazione)
-        VALUES (${tenantId}::uuid, ${provider}, ${improntaIdEvento(idEvento)}, ${corpo}::jsonb,
+        VALUES (${tenantId}::uuid, ${provider}, ${idEvento}, ${corpo}::jsonb,
                 ${this.orologio()}::timestamptz, ${`SCARTATA:${motivo}`})
         ON CONFLICT (tenant_id, provider, id_evento_provider) DO NOTHING`
     )
@@ -150,7 +184,7 @@ export class WebhookSdiService {
   }
 }
 
-const improntaIdEvento = (idEvento: string): string =>
-  `sha:${createHash('sha256').update(idEvento, 'utf8').digest('hex')}`
+const improntaIdEvento = (chiave: string): string =>
+  `sha:${createHash('sha256').update(chiave, 'utf8').digest('hex')}`
 
 const eIdProviderValido = (id: string): boolean => id.trim().length > 0 && eMemorizzabile(id)

@@ -24,6 +24,10 @@ export const GUIDA_RITIRI: GuidaPagina = {
         'Accanto alla data: il ritiro è assegnato a mano e la proposta dei giri non lo cambia.',
     },
     { nome: 'Distinta', testo: 'Scarica il PDF dei ritiri di un giorno.' },
+    {
+      nome: 'Ritiri del giorno',
+      testo: 'Apre il giro di un giorno, pensato anche per il telefono.',
+    },
   ],
   comeSiFa: [
     {

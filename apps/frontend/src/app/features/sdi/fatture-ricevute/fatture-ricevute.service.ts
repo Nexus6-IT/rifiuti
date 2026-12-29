@@ -10,6 +10,7 @@ import {
   FiltriRicevute,
   PaginaRicevute,
   PaginaScartate,
+  VistaScartate,
 } from './fatture-ricevute.model'
 
 /**
@@ -45,15 +46,28 @@ export class FattureRicevuteService {
     return this.scarica(`${this.urlFattura(id)}/allegati/${indice}`)
   }
 
-  carica(file: File): Observable<EsitoCaricamento> {
+  /** `confermaProva`: archivia come vere anche le fatture che in archivio ci sono come prova. */
+  carica(file: File, confermaProva = false): Observable<EsitoCaricamento> {
     const corpo = new FormData()
     corpo.append('file', file, file.name)
-    return this.http.post<EsitoCaricamento>(`${this.url}/caricamento`, corpo)
+    return this.http.post<EsitoCaricamento>(`${this.url}/caricamento`, corpo, {
+      params: confermaProva ? { confermaProva: true } : {},
+    })
   }
 
-  scartate(pagina: number, perPagina: number): Observable<PaginaScartate> {
+  scartate(
+    pagina: number,
+    perPagina: number,
+    vista: VistaScartate = 'APERTI'
+  ): Observable<PaginaScartate> {
     return this.http.get<PaginaScartate>(`${this.url}/scartate`, {
-      params: { pagina, perPagina },
+      params: { pagina, perPagina, vista },
+    })
+  }
+
+  risolvi(id: string, motivo: string): Observable<void> {
+    return this.http.post<void>(`${this.url}/scartate/${encodeURIComponent(id)}/risolto`, {
+      motivo,
     })
   }
 

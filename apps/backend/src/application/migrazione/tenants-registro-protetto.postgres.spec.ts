@@ -72,6 +72,17 @@ describe('I3: tenants_registro_protetto (Postgres reale)', () => {
     return t
   }
 
+  async function conFatturaRicevuta(): Promise<string> {
+    const t = await azienda()
+    await owner.$executeRawUnsafe(
+      `INSERT INTO file_fatture_ricevute
+         (tenant_id, nome_file, contenuto, sha256, dimensione, firmato, origine)
+       VALUES ('${t}'::uuid, 'IT01234567890_00001.xml', '\\x3c612f3e'::bytea,
+         encode(sha256('\\x3c612f3e'::bytea), 'hex'), 4, false, 'CARICAMENTO')`
+    )
+    return t
+  }
+
   const come = (cl: PrismaClient, id: string, flag = false) =>
     cl.$transaction(async tx => {
       if (flag) await tx.$executeRawUnsafe(`SET LOCAL ${GUC_CONSENTI_CANCELLAZIONE_AZIENDA} = 'on'`)
@@ -89,6 +100,7 @@ describe('I3: tenants_registro_protetto (Postgres reale)', () => {
     ['movimenti', conMovimento],
     ['FIR', conFir],
     ['lotti di import', conLotto],
+    ['sole fatture ricevute', conFatturaRicevuta],
   ]
 
   describe.each(casi)('azienda con %s', (_nome, prepara) => {
@@ -130,7 +142,7 @@ describe('I3: tenants_registro_protetto (Postgres reale)', () => {
     })
   })
 
-  it("un'azienda senza movimenti, FIR o lotti si cancella senza flag", async () => {
+  it("un'azienda senza movimenti, FIR, lotti o fatture ricevute si cancella senza flag", async () => {
     const t = await azienda()
     await come(owner, t)
     expect(await esiste(t)).toBe(false)

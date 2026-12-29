@@ -29,6 +29,14 @@ describe('modello delle fatture ricevute', () => {
     expect(testoMotivoScarto('ID_PROVIDER_NON_VALIDO')).toBe(
       'il provider ha inviato un identificativo non valido'
     )
+    expect(testoMotivoScarto('SCARTATA:INDIRIZZO_SOSTITUITO')).toBe(
+      'arrivata dal collegamento precedente: caricala a mano'
+    )
+    expect(testoMotivoScarto('FATTURA_NON_DISPONIBILE')).toContain('caricalo a mano')
+    expect(testoMotivoScarto('AMBIENTE_DIVERSO')).toContain('un altro ambiente')
+    expect(testoMotivoScarto('AMBIENTE_DIVERSO')).toContain(
+      'se è una fattura vera, caricala a mano'
+    )
     expect(testoMotivoScarto('AZIENDA_SENZA_IDENTITA_FISCALE')).toContain('partita IVA')
     expect(testoMotivoScarto('SCARTATA:BOH')).toBe('motivo non riconosciuto')
     expect(testoMotivoScarto('toString')).toBe('motivo non riconosciuto')

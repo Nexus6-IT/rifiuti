@@ -79,6 +79,18 @@ describe('FIRControllerV2 — azienda selezionata e ruolo effettivo', () => {
     expect(lista.execute.mock.calls[0][0].userId).toBe('user-1')
   })
 
+  it('il periodo della lista segue i giorni di Roma, estremi compresi', async () => {
+    await controller(ruoli('VIEWER')).list(
+      { dataFrom: '2026-03-01', dataTo: '2026-03-31' } as any,
+      richiesta('VIEWER') as any
+    )
+
+    expect(lista.execute.mock.calls[0][0].filters).toEqual({
+      dataFrom: new Date('2026-02-28T23:00:00.000Z'),
+      dataTo: new Date('2026-03-31T21:59:59.999Z'),
+    })
+  })
+
   it("il dettaglio cerca il FIR nell'azienda selezionata", async () => {
     await controller(ruoli('VIEWER')).getById('f1', richiesta('VIEWER') as any)
 

@@ -27,6 +27,7 @@ const meta: CopiaDifferitaMeta = {
   erroreCodice: null,
   salvataIl: new Date(),
   caricataIl: null,
+  avviso: null,
 }
 
 function crea(

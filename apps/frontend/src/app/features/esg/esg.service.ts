@@ -7,7 +7,9 @@ import { environment } from '../../../environments/environment'
 export interface EsgByCer {
   cerCode: string
   recoveryKg: number
+  awaitingKg: number
   disposalKg: number
+  unclassifiedKg: number
   co2AvoidedKg: number
 }
 
@@ -17,9 +19,13 @@ export interface EsgReport {
   totals: {
     producedKg: number
     recoveryKg: number
+    awaitingKg: number
     disposalKg: number
+    unclassifiedKg: number
     recyclingRate: number
   }
+  /** Formulari in unità senza peso (es. litri): non sono in nessuna somma. */
+  senzaPeso: { formulari: number; unita: string[] }
   landfillDivertedKg: number
   co2AvoidedKg: number
   byCer: EsgByCer[]

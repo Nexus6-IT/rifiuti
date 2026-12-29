@@ -17,6 +17,7 @@ describe('traduciErroreScansione', () => {
   it.each([
     'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
     'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
+    'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',
     'COPIA_DIFFERITA_IN_CORSO',
   ])('%s si riprova', regola => {
     expect(

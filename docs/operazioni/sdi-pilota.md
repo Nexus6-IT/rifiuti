@@ -92,9 +92,14 @@ Resta `INCERTA` oltre un'ora solo se il provider non risponde alla ricerca. Quin
 ### `ERRORE_INVIO`
 
 Errore permanente (rifiuto del provider, P.IVA non configurata) o tentativi esauriti. Il documento NON è
-stato inviato. Leggere codice e messaggio nella cronologia SDI del documento, correggere la causa (per
-esempio la configurazione della P.IVA presso il provider) e usare «Riprova»
-(`POST /documenti-fattura/{id}/invio-sdi/riprova`), che crea una nuova trasmissione.
+stato inviato. Leggere codice e messaggio nella cronologia SDI del documento e correggere la causa (per
+esempio la configurazione della P.IVA presso il provider). Poi, dall'elenco dei documenti, un
+amministratore seleziona il documento, preme «Invia allo SDI» e spunta «Confermo l’invio dei documenti già
+emessi»: si crea una nuova trasmissione.
+
+Nell'interfaccia non c'è un pulsante dedicato. Esiste anche la chiamata
+`POST /documenti-fattura/{id}/invio-sdi/riprova` (solo amministratori), che crea una nuova trasmissione
+con lo stesso XML e lo stesso nome file della precedente.
 
 ### `SCARTATA`
 

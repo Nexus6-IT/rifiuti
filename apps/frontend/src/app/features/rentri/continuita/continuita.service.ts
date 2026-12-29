@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core'
 import { HttpClient, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs'
 import { environment } from '../../../../environments/environment'
-import type { DatiCopiaCartacea } from '../rentri-copie-cartacee.service'
+import type { ConfermaCaricamento, DatiCopiaCartacea } from '../rentri-copie-cartacee.service'
 
 export type ServizioRentri =
   | 'FORMULARI'
@@ -86,10 +86,13 @@ export type StatoScansione = 'DA_CARICARE' | 'IN_CORSO' | 'CARICATA' | 'IN_ERROR
 /** La scansione del FIR cartaceo salvata in continuita' come la mostra la voce di riallineamento (mai il file). */
 export interface ScansioneSalvata {
   id: string
+  /** Assente solo con un backend non ancora aggiornato. */
+  numeroFir?: string
   nomeFile: string
   salvataIl: string
   stato: StatoScansione
   erroreCodice: string | null
+  avviso?: AvvisoScansione | null
 }
 
 /** Una scansione salvata in continuita' (`GET /rentri/copie-cartacee/differite`): metadati, mai il file. */
@@ -104,6 +107,26 @@ export interface ScansioneDifferita {
   erroreCodice: string | null
   salvataIl: string
   caricataIl: string | null
+  avviso?: AvvisoScansione | null
+}
+
+/** Perche' una scansione ancora salvata non serve piu'. Non si scarta da sola: la elimina l'utente. */
+export type AvvisoScansione = 'FIR_ANNULLATO' | 'COPIA_GIA_CARICATA' | 'NON_DOVUTA'
+
+/** Il testo dell'avviso; `null` se la scansione serve ancora. */
+export function testoAvvisoScansione(
+  s: { avviso?: AvvisoScansione | null } | null | undefined
+): string | null {
+  switch (s?.avviso) {
+    case 'FIR_ANNULLATO':
+      return 'Il FIR è stato annullato: questa scansione non serve più.'
+    case 'COPIA_GIA_CARICATA':
+      return 'Per il FIR una copia è già registrata presso l’ente: questa scansione non serve più, se la copia è quella giusta.'
+    case 'NON_DOVUTA':
+      return 'La copia è segnata come non dovuta: questa scansione non serve più.'
+    default:
+      return null
+  }
 }
 
 /** La scansione e' ancora in attesa di essere caricata all'ente. */
@@ -287,11 +310,12 @@ export class ContinuitaService {
 
   /** «Carica la scansione salvata» all'ente: solo a continuita' chiusa. */
   caricaScansione(
-    id: string
+    id: string,
+    conferma?: ConfermaCaricamento
   ): Observable<{ scansione: ScansioneDifferita | null; giaPresente: boolean }> {
     return this.http.post<{ scansione: ScansioneDifferita | null; giaPresente: boolean }>(
       `${this.API_COPIE}/${id}/carica`,
-      {}
+      conferma ? { conferma } : {}
     )
   }
 

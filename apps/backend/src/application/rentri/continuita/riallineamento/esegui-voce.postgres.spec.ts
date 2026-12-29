@@ -193,9 +193,6 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
         chiamate.push('caricaScansioneDifferita')
         return { ok: true as const }
       },
-      annullaScansioniDifferite: async () => {
-        chiamate.push('annullaScansioniDifferite')
-      },
       annotazioniDaTrasmettere: async () => 0,
       trasmettiRegistro: async () => undefined,
       inviiRegistroAttivi: () => true,
@@ -538,8 +535,8 @@ describe('Esecuzione del riallineamento RENTRI (K8b, Postgres reale, ruolo waste
       expect(t).toContain(scaduto.tenantId)
       expect(t).not.toContain(valido.tenantId)
       expect(t).not.toContain(errore.tenantId)
-      // NUMERO_DA_ANNULLARE e' a gesto, ma il job ne applica il controllo locale (scarta la scansione salvata, P3a).
-      expect(t).toContain(gesto.tenantId)
+      // NUMERO_DA_ANNULLARE e' a gesto e il job non ha niente da farci.
+      expect(t).not.toContain(gesto.tenantId)
     })
 
     it('tenantConElenchiDaRigenerare: periodo chiuso senza elenco, o FIR annullato dopo senza la sua voce', async () => {

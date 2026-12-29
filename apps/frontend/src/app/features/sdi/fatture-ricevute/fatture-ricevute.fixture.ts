@@ -20,6 +20,7 @@ export function rigaRicevuta(extra: Partial<FatturaRicevutaRiga> = {}): FatturaR
     firmato: false,
     nAllegati: 0,
     arrivataIl: '2026-12-02T09:30:00.000Z',
+    prova: false,
     ...extra,
   }
 }

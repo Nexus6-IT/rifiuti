@@ -48,6 +48,8 @@ interface Voce {
   esiti: EsitoArchiviazioneFile[]
   /** File che non sono fatture (nello zip, o il file stesso). */
   ignorati: number
+  /** Nomi dei file ignorati che non sono metadati. */
+  nomiIgnorati: string[]
   errore: string | null
   /** Perché si sta aspettando (429). */
   nota: string | null
@@ -65,8 +67,28 @@ function testoEsito(e: EsitoArchiviazioneFile): string {
     const motivi = e.motivi.length ? e.motivi.join('; ') : null
     return `Rifiutata: ${motivi ?? (e.motivo ? testoMotivoScarto(e.motivo) : 'motivo non indicato')}`
   }
+  if (e.esito === 'DA_CONFERMARE') {
+    const quali = e.fatture.map(f => `${f.numero} del ${f.data.split('-').reverse().join('/')}`)
+    return `Non caricata: già in archivio come prova (${quali.join(', ')})`
+  }
   const nuove = e.fatture.filter(f => f.esito === 'NUOVA').length
   return `Archiviata (${nuove} ${nuove === 1 ? 'nuova' : 'nuove'})`
+}
+
+/** Nomi dei file ignorati mostrati: oltre si dice quanti altri. */
+const NOMI_IGNORATI_MOSTRATI = 20
+
+/** `: a.pdf, b.txt e altri 3 e 2 di metadati`; vuoto se sono tutti metadati. */
+function elencoIgnorati(v: Voce): string {
+  const nomi = v.nomiIgnorati
+  if (nomi.length === 0) return ''
+  const altri = nomi.length - NOMI_IGNORATI_MOSTRATI
+  const metadati = v.ignorati - nomi.length
+  return (
+    `: ${nomi.slice(0, NOMI_IGNORATI_MOSTRATI).join(', ')}` +
+    (altri > 0 ? ` e altri ${altri}` : '') +
+    (metadati > 0 ? ` e ${metadati} di metadati` : '')
+  )
 }
 
 /** Solo il 413 porta un testo scritto per l'utente: gli altri non si mostrano. */
@@ -96,6 +118,18 @@ function attesaDa(err: unknown, predefinita: number): number {
 }
 
 const eZip = (file: File): boolean => /\.zip$/i.test(file.name)
+
+const inAttesa = (v: Voce): number => v.esiti.filter(e => e.esito === 'DA_CONFERMARE').length
+
+const inArchivio = (e: EsitoArchiviazioneFile): boolean =>
+  e.esito === 'ARCHIVIATO' || e.esito === 'GIA_PRESENTE'
+
+/** Dopo la conferma lo zip torna intero: chi era già in archivio tiene il primo esito. */
+const unisci = (
+  prima: EsitoArchiviazioneFile[],
+  dopo: EsitoArchiviazioneFile[]
+): EsitoArchiviazioneFile[] =>
+  prima.length === dopo.length ? dopo.map((e, k) => (inArchivio(prima[k]) ? prima[k] : e)) : dopo
 
 function troppoGrande(file: File): string | null {
   const limite = eZip(file) ? DIMENSIONE_MASSIMA_ZIP : DIMENSIONE_MASSIMA_FILE
@@ -154,6 +188,9 @@ function troppoGrande(file: File): string | null {
                 <span *ngIf="eZip(v.file); else singolo">
                   Lo zip contiene solo file ignorati ({{ v.ignorati }}): nessuna fattura da
                   caricare.
+                  <ng-container *ngIf="v.nomiIgnorati.length > 0">
+                    File ignorati{{ elencoIgnorati(v) }}.
+                  </ng-container>
                 </span>
                 <ng-template #singolo>
                   <span class="text-secondary" [attr.data-testid]="'fr-ignorati-' + i">
@@ -168,12 +205,30 @@ function troppoGrande(file: File): string | null {
               </ng-container>
               {{ testo(e) }}
             </span>
+            <ng-container *ngIf="inAttesa(v) as n">
+              <span *ngIf="n === 1">
+                Se è una fattura vera puoi archiviarla: non si potrà più togliere.
+              </span>
+              <span *ngIf="n > 1">
+                Se sono fatture vere puoi archiviarle: non si potranno più togliere. Per sceglierne
+                solo alcune, caricale con file separati.
+              </span>
+              <p-button
+                [label]="n === 1 ? 'Archivia come vera' : 'Archivia come vere tutte e ' + n"
+                severity="secondary"
+                [outlined]="true"
+                [disabled]="inCorso()"
+                (onClick)="confermaProva(i)"
+                [attr.data-testid]="'fr-conferma-prova-' + i"
+              />
+            </ng-container>
             <span
               *ngIf="v.esiti.length > 0 && v.ignorati > 0"
               class="text-secondary"
               [attr.data-testid]="'fr-ignorati-' + i"
             >
-              {{ v.ignorati }} {{ v.ignorati === 1 ? 'file ignorato' : 'file ignorati' }}
+              {{ v.ignorati }} {{ v.ignorati === 1 ? 'file ignorato' : 'file ignorati'
+              }}{{ elencoIgnorati(v) }}
             </span>
           </ng-container>
         </div>
@@ -226,6 +281,8 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   readonly interrotto = signal(false)
   readonly testo = testoEsito
   readonly eZip = eZip
+  readonly inAttesa = inAttesa
+  readonly elencoIgnorati = elencoIgnorati
   private readonly stop$ = new Subject<void>()
   private coda?: Subscription
 
@@ -257,15 +314,23 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
       file.map(f => {
         const errore = troppoGrande(f)
         const stato = errore ? 'ERRORE' : 'ATTESA'
-        return { file: f, stato, esiti: [], ignorati: 0, errore, nota: null }
+        return { file: f, stato, esiti: [], ignorati: 0, nomiIgnorati: [], errore, nota: null }
       })
     )
     const daInviare = this.voci().flatMap((v, i) => (v.stato === 'ATTESA' ? [i] : []))
-    if (daInviare.length === 0) return
+    if (daInviare.length > 0) this.avvia(daInviare)
+  }
+
+  /** Rimanda il file: le sue fatture già in archivio come prova entrano come vere. */
+  confermaProva(i: number): void {
+    if (!this.inCorso()) this.avvia([i], true)
+  }
+
+  private avvia(daInviare: number[], confermaProva = false): void {
     this.interrotto.set(false)
     this.inCorso.set(true)
     this.coda = from(daInviare)
-      .pipe(concatMap(i => (this.interrotto() ? EMPTY : this.invia(i))))
+      .pipe(concatMap(i => (this.interrotto() ? EMPTY : this.invia(i, confermaProva))))
       .subscribe({
         complete: () => {
           this.inCorso.set(false)
@@ -283,14 +348,20 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
     this.stop$.next()
   }
 
-  private invia(i: number): Observable<unknown> {
+  private invia(i: number, confermaProva: boolean): Observable<unknown> {
+    const { file, esiti: prima } = this.voci()[i]
     const attese: Attese = { troppeRichieste: 0, occupatoDal: null }
     return defer(() => {
       this.aggiorna(i, { stato: 'INVIO', nota: null })
-      return this.servizio.carica(this.voci()[i].file)
+      return confermaProva ? this.servizio.carica(file, true) : this.servizio.carica(file)
     }).pipe(
       retry({ delay: err => this.attendi(i, err, attese) }),
-      map(r => ({ stato: 'FATTO' as const, esiti: r.esiti, ignorati: r.ignorati })),
+      map(r => ({
+        stato: 'FATTO' as const,
+        esiti: confermaProva ? unisci(prima, r.esiti) : r.esiti,
+        ignorati: r.ignorati,
+        nomiIgnorati: r.nomiIgnorati ?? [],
+      })),
       catchError(err => of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })),
       tap(esito => this.aggiorna(i, esito))
     )

@@ -4,6 +4,9 @@ import { importoItaliano } from '../../listino/listino-calcoli'
 
 export type OrigineRicevuta = 'PROVIDER' | 'CARICAMENTO'
 
+/** Le fatture di prova del provider: escluse, oppure solo quelle. */
+export type FiltroProva = 'ESCLUSE' | 'SOLE'
+
 export interface FatturaRicevutaRiga {
   id: string
   cedente: string
@@ -19,6 +22,8 @@ export interface FatturaRicevutaRiga {
   firmato: boolean
   nAllegati: number
   arrivataIl: string
+  /** Arrivata dall'ambiente di prova del provider: non è una fattura vera. */
+  prova: boolean
 }
 
 export interface AllegatoLetto {
@@ -46,12 +51,14 @@ export interface EsitoFatturaArchiviata {
   data: string
   cedente: string
   tipoDocumento: string
-  esito: 'NUOVA' | 'GIA_PRESENTE'
+  /** `DI_PROVA`: in archivio c'è solo quella di prova. */
+  esito: 'NUOVA' | 'GIA_PRESENTE' | 'DI_PROVA'
 }
 
 export interface EsitoArchiviazioneFile {
   nomeFile: string
-  esito: 'ARCHIVIATO' | 'GIA_PRESENTE' | 'RIFIUTATO'
+  /** `DA_CONFERMARE`: non archiviato; `fatture` elenca quelle già in archivio come prova. */
+  esito: 'ARCHIVIATO' | 'GIA_PRESENTE' | 'RIFIUTATO' | 'DA_CONFERMARE'
   motivo: MotivoRifiuto | null
   motivi: string[]
   fatture: EsitoFatturaArchiviata[]
@@ -61,22 +68,32 @@ export interface EsitoCaricamento {
   esiti: EsitoArchiviazioneFile[]
   /** File che non sono fatture (in uno zip, o i metadati da soli): senza un esito proprio. */
   ignorati: number
+  /** I nomi degli ignorati, tranne i metadati; assente se risponde un backend precedente. */
+  nomiIgnorati?: string[]
 }
 
 /** I motivi in più rispetto al rifiuto arrivano solo dagli arrivi del provider. */
 export type MotivoScarto =
   | MotivoRifiuto
   | 'PROVIDER_NON_DISPONIBILE'
+  | 'FATTURA_NON_DISPONIBILE'
+  | 'AMBIENTE_DIVERSO'
   | 'ERRORE_ARCHIVIAZIONE'
   | 'ID_PROVIDER_NON_VALIDO'
+  | 'INDIRIZZO_SOSTITUITO'
 
 export const TESTI_MOTIVO_SCARTO: Readonly<Record<MotivoScarto, string>> = {
   FILE_NON_VALIDO: 'file non valido',
   CESSIONARIO_DIVERSO: 'la fattura è intestata a un’altra azienda',
   AZIENDA_SENZA_IDENTITA_FISCALE: 'all’azienda mancano partita IVA e codice fiscale',
   PROVIDER_NON_DISPONIBILE: 'non è stato possibile scaricarla dal provider SDI: caricala a mano',
+  FATTURA_NON_DISPONIBILE:
+    'il provider SDI non ha più il file: chiedilo al fornitore e caricalo a mano',
+  AMBIENTE_DIVERSO:
+    'è arrivata quando il provider era collegato in un altro ambiente (prova o produzione): se è una fattura vera, caricala a mano',
   ERRORE_ARCHIVIAZIONE: 'non è stato possibile archiviarla: caricala a mano',
   ID_PROVIDER_NON_VALIDO: 'il provider ha inviato un identificativo non valido',
+  INDIRIZZO_SOSTITUITO: 'arrivata dal collegamento precedente: caricala a mano',
 }
 
 /** Il motivo di uno scarto, col prefisso `SCARTATA:` o senza; mai il codice grezzo. */
@@ -93,13 +110,17 @@ export interface FiltriRicevute {
   dal?: string
   al?: string
   origine?: OrigineRicevuta
+  /** Assente: tutte. */
+  prova?: FiltroProva
   pagina?: number
   perPagina?: number
 }
 
 export interface PaginaRicevute {
   elementi: FatturaRicevutaRiga[]
+  /** Comprese quelle di prova: serve alla paginazione. */
   totale: number
+  totaleProva: number
 }
 
 export interface ArrivoScartato {
@@ -108,11 +129,24 @@ export interface ArrivoScartato {
   provider: string
   nomeFile: string | null
   motivo: string
+  prova: boolean
+  /** Null: ancora da risolvere. */
+  risolto: ArrivoRisolto | null
 }
+
+export interface ArrivoRisolto {
+  il: string
+  /** Null se chi l'ha risolto non è un utente di questa azienda. */
+  da: string | null
+  motivo: string
+}
+
+export type VistaScartate = 'APERTI' | 'RISOLTI'
 
 export interface PaginaScartate {
   elementi: ArrivoScartato[]
   totale: number
+  risolti: number
 }
 
 export const TESTO_CONSERVAZIONE =

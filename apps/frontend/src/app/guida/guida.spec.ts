@@ -1,8 +1,11 @@
+import { signal } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { provideRouter } from '@angular/router'
+import { FeatureFlagsService } from '../core/services/feature-flags.service'
 import { GuidaContesto, Identita } from './contesto'
 import { filtraScheda } from './filtro'
+import { GuidaGuscioComponent } from './guida-guscio.component'
 import { GuidaInvitoComponent } from './guida-invito.component'
 import { GuidaPannelloComponent } from './guida-pannello.component'
 import { GuidaPulsanteComponent } from './guida-pulsante.component'
@@ -102,6 +105,7 @@ describe('guida: schermo', () => {
           provide: GuidaContesto,
           useValue: {
             ...contesto('VIEWER'),
+            moduli: () => '',
             identita: () => identita,
             animazioniRidotte: () => true,
           },
@@ -143,6 +147,78 @@ describe('guida: schermo', () => {
     await assesta(invito)
     expect(el.querySelector('[data-testid="guida-invito"]')).toBeNull()
     expect(TestBed.inject(GuidaService).stato().vista('/', 1)).toBeTrue()
+  })
+
+  describe('l invito in un angolo', () => {
+    let fissi: HTMLElement[] = []
+
+    afterEach(() => {
+      fissi.forEach(e => e.remove())
+      fissi = []
+    })
+
+    /** L'invito dentro `main`, com'e' nel guscio; lo stile arriva da `GuidaGuscioComponent`. */
+    const monta = async () => {
+      TestBed.overrideProvider(FeatureFlagsService, { useValue: { loaded: signal(false) } })
+      TestBed.createComponent(GuidaGuscioComponent).detectChanges()
+      const main = document.createElement('main')
+      main.id = 'main-content'
+      main.tabIndex = -1
+      const interno = document.createElement('div')
+      interno.className = 'main__inner'
+      main.appendChild(interno)
+      document.body.appendChild(main)
+      fissi.push(main)
+      const invito = TestBed.createComponent(GuidaInvitoComponent)
+      const el = invito.nativeElement as HTMLElement
+      interno.appendChild(el)
+      return { invito, el, main, interno }
+    }
+
+    const riquadro = (el: HTMLElement) =>
+      el.querySelector<HTMLElement>('[data-testid="guida-invito"]')!
+
+    it('sta fisso in basso, sotto menu a tendina, dialog e toast', async () => {
+      const { invito, el } = await monta()
+      await assesta(invito)
+      const stile = getComputedStyle(riquadro(el))
+      expect(stile.position).toBe('fixed')
+      expect(parseFloat(stile.bottom)).toBeGreaterThan(0)
+      expect(Number(stile.zIndex)).toBeGreaterThan(0)
+      expect(Number(stile.zIndex)).toBeLessThan(1000)
+    })
+
+    it('lascia in fondo alla pagina lo spazio per non coprire pulsanti e paginazione', async () => {
+      const { invito, el, interno } = await monta()
+      await assesta(invito)
+      const spazio = parseFloat(getComputedStyle(interno, '::after').height)
+      expect(spazio).toBeGreaterThan(riquadro(el).getBoundingClientRect().height)
+      riquadro(el).querySelector<HTMLButtonElement>('.guida-invito-chiudi')!.click()
+      await assesta(invito)
+      expect(getComputedStyle(interno, '::after').content).toBe('none')
+    })
+
+    it('annuncio discreto e nessun focus rubato', async () => {
+      const prima = document.activeElement
+      const { invito, el } = await monta()
+      // La regione esiste prima del testo, altrimenti lo screen reader non lo annuncia.
+      expect(el.querySelector('[role="status"]')).not.toBeNull()
+      await assesta(invito)
+      expect(el.querySelector('[role="status"]')!.textContent).toContain('Prima volta')
+      expect(document.activeElement).toBe(prima)
+    })
+
+    it('si chiude con Esc e il focus torna al contenuto', async () => {
+      const { invito, el, main } = await monta()
+      await assesta(invito)
+      const apri = riquadro(el).querySelector<HTMLButtonElement>('.guida-invito-apri')!
+      apri.focus()
+      apri.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await assesta(invito)
+      expect(el.querySelector('[data-testid="guida-invito"]')).toBeNull()
+      expect(document.activeElement).toBe(main)
+      expect(TestBed.inject(GuidaService).stato().vista('/', 1)).toBeTrue()
+    })
   })
 
   it('il pannello mostra la scheda filtrata per ruolo e apre la procedura richiesta', async () => {

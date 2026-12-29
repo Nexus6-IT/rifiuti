@@ -6,11 +6,18 @@ import { LoggerService } from '../../../../core/logger/logger.service'
 import { DomainException } from '../../../../domain/shared/domain-exception'
 import {
   CaricaCopiaCartaceaUseCase,
-  MARGINE_ESITO_INCERTO_MS,
   type ComandoCaricaCopiaCartacea,
+  type ConfermaCopiaCartacea,
 } from '../../carica-copia-cartacea.use-case'
 import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
-import { CODICE_COPIA_GIA_REGISTRATA, type CopiaDifferitaConFile } from './copia-differita'
+import { MARGINE_ESITO_INCERTO_MS, erroreInvioInSospeso } from '../../invio-copia-in-sospeso'
+import {
+  CODICE_COPIA_DA_CONFERMARE,
+  CODICE_COPIA_GIA_REGISTRATA,
+  MESSAGGIO_COPIA_DA_CONFERMARE,
+  MESSAGGIO_COPIA_GIA_REGISTRATA,
+  type CopiaDifferitaConFile,
+} from './copia-differita'
 import { CopieDifferiteRepository } from './copie-differite.repository'
 
 export interface EsitoCaricaCopiaDifferita {
@@ -36,7 +43,7 @@ export function codiceErroreCopiaDifferita(errore: unknown): string {
  * «Carica la scansione salvata» (pila 14, P3a): invia all'ente la scansione salvata in continuita' con il caso d'uso
  * di sempre (`CaricaCopiaCartaceaUseCase`: stesse condizioni, stesso controllo «gia' presente», stessa gestione
  * dell'esito incerto, che e' per impronta e quindi sicura da ripetere). Esito ok: `CARICATA`, copia registrata,
- * file cancellato. Errore: `IN_ERRORE` col solo codice, file conservato, errore originale rilanciato.
+ * file cancellato (solo se l'esito del nostro invio l'ha confermata; altrimenti il file resta). Errore: `IN_ERRORE` col solo codice, file conservato, errore originale rilanciato.
  * Il caso d'uso del caricamento sta nel modulo della sync, che importa quello della continuita': si risolve al primo
  * uso con `ModuleRef` per non creare un ciclo.
  */
@@ -61,7 +68,12 @@ export class CaricaCopiaDifferitaUseCase {
     return this.caricatore
   }
 
-  async execute(tenantId: string, id: string): Promise<EsitoCaricaCopiaDifferita> {
+  /** `conferma` arriva solo dal gesto di una persona: il job di riallineamento non la passa mai. */
+  async execute(
+    tenantId: string,
+    id: string,
+    conferma?: ConfermaCopiaCartacea
+  ): Promise<EsitoCaricaCopiaDifferita> {
     const riga = await this.repository.leggiConFile(tenantId, id)
     if (!riga) throw DomainException.notFound('CopiaCartaceaDifferita', id)
     if (riga.stato === 'CARICATA' || riga.stato === 'ANNULLATA') {
@@ -72,12 +84,11 @@ export class CaricaCopiaDifferitaUseCase {
           : 'Questa scansione è stata annullata: non si carica.'
       )
     }
-    // Un FIR annullato dopo il salvataggio non ha piu' una copia da caricare: la scansione si annulla e il file si cancella.
+    // Un FIR annullato dopo il salvataggio non ha piu' una copia da caricare: la scansione resta con il suo avviso.
     if (await this.repository.firAnnullato(tenantId, riga.firId)) {
-      await this.repository.annulla(tenantId, id)
       throw DomainException.businessRuleViolation(
         'COPIA_DIFFERITA_FIR_ANNULLATO',
-        'Il FIR è stato annullato: la scansione salvata è stata scartata.'
+        'Il FIR è stato annullato: la scansione salvata non si carica e non serve più. Puoi eliminarla.'
       )
     }
 
@@ -88,18 +99,18 @@ export class CaricaCopiaDifferitaUseCase {
       normalizzaNumeroFir(riga.numeroFir),
       createHash('sha256').update(riga.file).digest('hex')
     )
-    if (altri.registrata) {
+    if (altri.registrata && !conferma?.ancheSeRegistrata) {
       throw DomainException.businessRuleViolation(
         CODICE_COPIA_GIA_REGISTRATA,
-        'Per questo FIR una copia cartacea è già stata caricata presso l’ente con un altro file: la scansione salvata non viene inviata. Se la copia caricata è quella giusta, elimina la scansione salvata; se è sbagliata, carica il file giusto dalla pagina «Copie cartacee dei FIR».'
+        MESSAGGIO_COPIA_GIA_REGISTRATA
       )
     }
     // Un altro file e' partito da poco e l'esito non e' noto: si aspetta, come per lo stesso file.
-    if (altri.incertaDal && Date.now() - altri.incertaDal.getTime() < MARGINE_ESITO_INCERTO_MS) {
-      throw DomainException.businessRuleViolation(
-        'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
-        'Per questo FIR è in corso il caricamento di un’altra copia e l’ente non ha ancora dato l’esito: riprova fra qualche minuto.'
-      )
+    if (altri.incerta && Date.now() - altri.incerta.dal.getTime() < MARGINE_ESITO_INCERTO_MS) {
+      throw erroreInvioInSospeso({
+        partitoIl: altri.incerta.dal,
+        altroFile: { nomeFile: altri.incerta.nomeFile },
+      })
     }
 
     // Claim atomico: chi non ottiene la riga (altro clic, job, altra scheda) non chiama l'ente.
@@ -113,10 +124,21 @@ export class CaricaCopiaDifferitaUseCase {
       // Dal job di riallineamento non c'e' un contesto: senza, la RLS nasconderebbe unita' locale e FIR dell'azienda.
       const esito = await TenantContext.run(
         { tenantId },
-        async () => await this.caricaCopia().execute(comandoDa(riga))
+        async () => await this.caricaCopia().execute({ ...comandoDa(riga), conferma })
       )
       // Se nel frattempo un altro giro l'ha chiusa, il risultato e' lo stesso: la copia e' registrata.
-      await this.repository.segnaCaricata(tenantId, id, esito.copia.id)
+      const chiusura = await this.repository.segnaCaricata(tenantId, id, esito.copia.id)
+      if (chiusura === 'DA_CONFERMARE') {
+        // L'ha appena riconosciuta l'utente: e' registrata. Il file non e' provato uguale, quindi lo elimina lui.
+        if (conferma?.copiaRiconosciuta) {
+          await this.repository.rilascia(tenantId, id)
+          return { copiaId: esito.copia.id, giaPresente: true }
+        }
+        throw DomainException.businessRuleViolation(
+          CODICE_COPIA_DA_CONFERMARE,
+          MESSAGGIO_COPIA_DA_CONFERMARE
+        )
+      }
       this.logger.info('Scansione salvata caricata presso l’ente', {
         tenantId,
         firId: riga.firId,
@@ -151,5 +173,6 @@ function comandoDa(riga: CopiaDifferitaConFile): ComandoCaricaCopiaCartacea {
     trasportatori: d.trasportatori,
     intermediari: d.intermediari,
     note: d.note ?? null,
+    scansioneSalvata: true,
   }
 }

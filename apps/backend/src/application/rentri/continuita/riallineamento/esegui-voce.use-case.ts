@@ -93,7 +93,8 @@ export class EseguiVoceUseCase {
     for (const voce of aperte) {
       const chiusa = await this.controlloLocale(tenantId, voce)
       if (chiusa) esiti[chiusa]++
-      else restanti.push(voce)
+      // Una voce IN_ERRORE si guarda solo in locale: rieseguirla spetta all'utente («Riprova»).
+      else if (voce.stato !== 'IN_ERRORE') restanti.push(voce)
     }
 
     // Passo 2: automatiche, in ordine.

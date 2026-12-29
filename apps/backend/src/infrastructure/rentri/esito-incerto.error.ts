@@ -20,6 +20,22 @@ export class EsitoIncertoEnteError extends Error {
   }
 }
 
+const NON_PARTITE = new WeakSet<object>()
+
+/**
+ * Segnala che l'errore e' nato PRIMA di inviare la richiesta (certificato, firma, limitatore): l'ente non l'ha
+ * ricevuta e l'operazione si puo' ripetere. L'errore resta lo stesso oggetto, con il suo tipo e messaggio.
+ */
+export function segnaRichiestaNonPartita<E>(errore: E): E {
+  if (typeof errore === 'object' && errore !== null) NON_PARTITE.add(errore)
+  return errore
+}
+
+/** `true` solo se il client l'ha segnalato: senza segnale la richiesta puo' essere partita. */
+export function eRichiestaNonPartita(errore: unknown): boolean {
+  return typeof errore === 'object' && errore !== null && NON_PARTITE.has(errore)
+}
+
 /**
  * Tolleranza fra l'orologio dell'ente e il nostro nel confronto fra la data di una risorsa trovata presso l'ente e
  * l'inizio del tentativo (recupero dopo un esito incerto).

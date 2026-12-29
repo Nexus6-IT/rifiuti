@@ -72,6 +72,8 @@ function nuovoServer() {
   return {
     spenta: false,
     richieste: 0,
+    /** Invii tentati a server spento (caduti): dicono che il telefono ha gia' provato, e fallito. */
+    inviiCaduti: 0,
     eventi: new Map<string, EventoRicevuto>(),
     /** Quante risposte perdere DOPO aver scritto l'evento (il telefono non lo sa). */
     perdiRisposte: 0,
@@ -91,7 +93,10 @@ async function preparaApi(page: Page, server: Server) {
       server.spenta ? route.abort('internetdisconnected') : json(route, GIRO)
     )
   await page.context().route('**/api/v1/campo/eventi', async route => {
-    if (server.spenta) return route.abort('internetdisconnected')
+    if (server.spenta) {
+      server.inviiCaduti++
+      return route.abort('internetdisconnected')
+    }
     server.richieste++
     const corpo = route.request().postDataJSON() as EventoRicevuto
     if (!server.eventi.has(corpo.id)) server.eventi.set(corpo.id, corpo)
@@ -240,14 +245,20 @@ test.describe('App campo P4: esiti con la rete che va e viene', () => {
     server.spenta = true
     await esitoNonEseguito(page, 'Rossi Srl', 'Strada chiusa')
     await expect(page.getByTestId('da-inviare')).toBeVisible()
+    // «Da inviare» compare PRIMA della scrittura in IndexedDB e del primo invio. Si aspetta che
+    // quell'invio sia partito e caduto: solo allora l'esito e' salvato sul telefono, e riaccendere il
+    // server non lo fa partire (a ragione, col token di u1) a meta' del passaggio.
+    await expect.poll(() => server.inviiCaduti).toBeGreaterThan(0)
 
     // Il collega entra sullo stesso telefono (sessione di un altro utente). Il server e la rete
-    // ci sono, ma l'esito di u1 non deve partire col token di u2.
-    server.spenta = false
+    // ci sono, ma l'esito di u1 non deve partire col token di u2. L'app di u1 si chiude PRIMA di
+    // riaccendere il server: aperta, ritenterebbe da sola ogni 20 secondi.
     await page.evaluate(
       ([k, v]) => localStorage.setItem(k, v),
       ['wasteflow.campo.sessione', sessione('u2')]
     )
+    await page.goto('about:blank')
+    server.spenta = false
     await page.goto('/campo/')
     await expect(page.getByTestId('elenco')).toBeVisible()
     await expect(page.getByTestId('altri-utenti')).toContainText(
