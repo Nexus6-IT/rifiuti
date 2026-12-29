@@ -12,10 +12,13 @@ export const DURATA_MASSIMA_INVIO_MS = MARGINE_ESITO_INCERTO_MS - 2 * 60 * 1000
 /** 409: un invio vecchio e' senza esito e l'ente non mostra la copia. Serve la conferma esplicita di una persona. */
 export const CODICE_POSSIBILE_DOPPIONE = 'COPIA_CARTACEA_POSSIBILE_DOPPIONE'
 
-export function errorePossibileDoppione(o: {
+interface InvioSenzaEsito {
   partitoIl: Date
   nomeFile: string | null
-}): DomainException {
+}
+
+/** «di «a.pdf» del 29/12/2026, 10:15». */
+function qualeInvio(o: InvioSenzaEsito): string {
   const quando = o.partitoIl.toLocaleString('it-IT', {
     timeZone: 'Europe/Rome',
     day: '2-digit',
@@ -24,10 +27,13 @@ export function errorePossibileDoppione(o: {
     hour: '2-digit',
     minute: '2-digit',
   })
-  const file = o.nomeFile ? ` di «${o.nomeFile}»` : ''
+  return `${o.nomeFile ? `di «${o.nomeFile}» ` : ''}del ${quando}`
+}
+
+export function errorePossibileDoppione(o: InvioSenzaEsito): DomainException {
   return DomainException.businessRuleViolation(
     CODICE_POSSIBILE_DOPPIONE,
-    `L'invio${file} del ${quando} per questo FIR è rimasto senza esito e l'ente non mostra la copia. Se l'ente è solo in ritardo, un nuovo invio la caricherebbe due volte. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+    `L'invio ${qualeInvio(o)} per questo FIR è rimasto senza esito e l'ente non mostra la copia. Se l'ente è solo in ritardo, un nuovo invio la caricherebbe due volte. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
   )
 }
 
@@ -60,11 +66,17 @@ export function erroreCopiaDaVerificare(o: {
   })
 }
 
-/** 409: le copie presso l'ente non sono questa. Inviarla ne aggiunge un'altra: lo si conferma. */
-export function erroreCopiaInPiu(): DomainException {
+/**
+ * 409: le copie presso l'ente non sono questa. Inviarla ne aggiunge un'altra: lo si conferma. La stessa conferma vale
+ * anche per un nostro invio senza esito, quindi il testo lo dice.
+ */
+export function erroreCopiaInPiu(inSospeso: InvioSenzaEsito | null): DomainException {
+  const nostro = inSospeso
+    ? ` Inoltre l'invio ${qualeInvio(inSospeso)} è rimasto senza esito: se l'ente è solo in ritardo, può comparire anche quella copia.`
+    : ''
   return DomainException.businessRuleViolation(
     CODICE_POSSIBILE_DOPPIONE,
-    "Presso l'ente c'è già una copia per questo FIR, che hai indicato come diversa dalla tua. Se la invii, le copie saranno due: conferma solo se è quello che vuoi."
+    `Presso l'ente c'è già una copia per questo FIR, che hai indicato come diversa dalla tua. Se invii la tua, presso l'ente ci sarà una copia in più.${nostro} Conferma solo se è quello che vuoi.`
   )
 }
 

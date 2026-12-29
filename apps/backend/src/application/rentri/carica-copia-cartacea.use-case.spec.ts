@@ -880,6 +880,19 @@ describe('CaricaCopiaCartaceaUseCase', () => {
           copia: { identificativoEnte: 'cart-1', provenienza: 'ESITO_INVIO' },
         })
         // Ora la copia e' certa: nessuna conferma la fa partire di nuovo.
+      it('«non e questa» con un nostro invio senza esito: l avviso cita anche quello', async () => {
+        const { uc, client, cartacee } = costruisci(fir(), {
+          avvio: Object.assign(new Error('Bad Gateway'), { status: 502 }),
+        })
+        await uc.execute(comando()).catch(() => undefined)
+        cartacee.righe[0].caricataIl = new Date(Date.now() - 11 * 60_000)
+        client.elencaCopieCartaceeCaricate.mockResolvedValue(elencoEnte(FUORI))
+        const e = await uc.execute(scelta({ copieEscluse: ['fuori-1'] })).catch(x => x)
+        expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+        expect(e.metadata.details).toContain('«scansione.pdf»')
+        expect(e.metadata.details).toContain('senza esito')
+      })
+
         expect((await uc.execute(scelta({ ancheSeRegistrata: true }))).giaPresente).toBe(true)
         expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
       })

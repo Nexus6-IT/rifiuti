@@ -309,7 +309,9 @@ export class CaricaCopiaCartaceaUseCase {
         'Copie cartacee presso l’ente indicate come diverse da quella da caricare',
         { copieEscluse: trovate.map(v => v.identificativo) }
       )
-      throw erroreCopiaInPiu()
+      throw erroreCopiaInPiu(
+        ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null
+      )
     }
 
     // --- Prenotazione, PRIMA del POST: di piu' richieste insieme una sola invia, e se il processo cade dopo l'invio la
