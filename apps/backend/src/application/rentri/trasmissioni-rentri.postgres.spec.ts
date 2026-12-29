@@ -203,7 +203,7 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     expect(righe.filter(r => r.stato === 'ESTRATTA')).toHaveLength(1)
   })
 
-  it('riservaEstratta: una ESTRATTA non aggiornata da 11 minuti non blocca, un altra unita locale nemmeno', async () => {
+  it('riservaEstratta: una ESTRATTA non aggiornata da 11 minuti non blocca, un altra unita locale si', async () => {
     const a = await azienda()
     const prima = await nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null))
     if (prima.esito !== 'OK') throw new Error('attesa OK')
@@ -216,7 +216,7 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
           repo.riservaEstratta(a.t, da(a, { numIscrSito: 'OP1234ABC000003-AB0003' }), null)
         )
       ).esito
-    ).toBe('OK')
+    ).toBe('IN_CORSO')
     await owner.$executeRawUnsafe(
       `UPDATE fir_trasmissioni_rentri SET aggiornata_il = now() - interval '11 minutes' WHERE id = $1::uuid`,
       prima.riga.id
@@ -353,6 +353,28 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
       nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null)),
     ])
     expect([x.esito, y.esito].sort()).toEqual(['IN_CORSO', 'OK'])
+  })
+
+  it('riservaEstratta: due richieste parallele su unita locali diverse, una sola passa', async () => {
+    const a = await azienda()
+    const [x, y] = await Promise.all([
+      nelTenant(a.t, () => repo.riservaEstratta(a.t, da(a), null)),
+      nelTenant(a.t, () =>
+        repo.riservaEstratta(a.t, da(a, { numIscrSito: 'OP1234ABC000003-AB0003' }), null)
+      ),
+    ])
+    expect([x.esito, y.esito].sort()).toEqual(['IN_CORSO', 'OK'])
+  })
+
+  it('riservaEstratta: una TRASMESSA su un altra unita locale non attesa e CAMBIATA', async () => {
+    const a = await azienda()
+    const e1 = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.segnaTrasmessa(a.t, e1.id, 'ente-1'))
+    const altrove = da(a, { numIscrSito: 'OP1234ABC000003-AB0003' })
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, altrove, null))).esito).toBe(
+      'CAMBIATA'
+    )
+    expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, altrove, e1.id))).esito).toBe('OK')
   })
 
   it('elenco con filtri e paginazione', async () => {

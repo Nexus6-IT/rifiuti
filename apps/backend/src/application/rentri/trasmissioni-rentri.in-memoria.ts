@@ -53,13 +53,11 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
   ): Promise<EsitoRiserva> {
     if (this.errore) throw this.errore
     const limite = Date.now() - FINESTRA_TRASMISSIONE_IN_CORSO_MS
-    const dellUnita = this.righe.filter(
-      r => r.tenantId === tenantId && r.firId === dati.firId && r.numIscrSito === dati.numIscrSito
-    )
-    if (dellUnita.some(r => r.stato === 'ESTRATTA' && r.aggiornataIl.getTime() > limite)) {
+    const delFir = this.righe.filter(r => r.tenantId === tenantId && r.firId === dati.firId)
+    if (delFir.some(r => r.stato === 'ESTRATTA' && r.aggiornataIl.getTime() > limite)) {
       return { esito: 'IN_CORSO' }
     }
-    const attuale = dellUnita.find(r => r.stato === 'TRASMESSA')?.id ?? null
+    const attuale = [...delFir].reverse().find(r => r.stato === 'TRASMESSA')?.id ?? null
     if (attuale !== inVigoreAtteso) return { esito: 'CAMBIATA' }
     // Senza await fra il controllo e l'inserimento: in memoria l'atomicita' e' quella del singolo tick.
     return { esito: 'OK', riga: await this.creaEstratta(tenantId, dati) }
@@ -180,13 +178,16 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     numIscrSito?: string
   ): Promise<TrasmissioneRentri | null> {
     if (this.errore) throw this.errore
-    const riga = this.righe.find(
-      r =>
-        r.tenantId === tenantId &&
-        r.firId === firId &&
-        r.stato === 'TRASMESSA' &&
-        (!numIscrSito || r.numIscrSito === numIscrSito)
-    )
+    // La piu' recente, come il repository vero.
+    const riga = [...this.righe]
+      .reverse()
+      .find(
+        r =>
+          r.tenantId === tenantId &&
+          r.firId === firId &&
+          r.stato === 'TRASMESSA' &&
+          (!numIscrSito || r.numIscrSito === numIscrSito)
+      )
     return riga ? { ...riga } : null
   }
 

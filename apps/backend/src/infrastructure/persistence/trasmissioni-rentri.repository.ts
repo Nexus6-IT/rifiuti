@@ -85,18 +85,15 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
       const inCorso = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM fir_trasmissioni_rentri
         WHERE tenant_id = ${tenantId}::uuid AND fir_id = ${dati.firId}::uuid
-          AND num_iscr_sito = ${dati.numIscrSito} AND stato = 'ESTRATTA'
+          AND stato = 'ESTRATTA'
           AND aggiornata_il > now() - make_interval(secs => ${FINESTRA_TRASMISSIONE_IN_CORSO_MS / 1000})
         LIMIT 1`
       if (inCorso.length > 0) return { esito: 'IN_CORSO' as const }
-      // La trasmissione in vigore riletta SOTTO il blocco: se non e' quella vista dal chiamante e' cambiata.
+      // La trasmissione in vigore (la piu' recente, di qualunque sede) riletta SOTTO il blocco: se non e' quella
+      // vista dal chiamante e' cambiata.
       const attuale = await tx.firTrasmissioneRentri.findFirst({
-        where: {
-          tenantId,
-          firId: dati.firId,
-          numIscrSito: dati.numIscrSito,
-          stato: 'TRASMESSA',
-        },
+        where: { tenantId, firId: dati.firId, stato: 'TRASMESSA' },
+        orderBy: { creataIl: 'desc' },
         select: { id: true },
       })
       if ((attuale?.id ?? null) !== inVigoreAtteso) return { esito: 'CAMBIATA' as const }
