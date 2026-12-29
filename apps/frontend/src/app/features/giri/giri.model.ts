@@ -10,6 +10,8 @@ export type MotivoNonAssegnato =
   | 'ADR'
   | 'NESSUN_MEZZO_O_AUTISTA'
   | 'BLOCCATO_SENZA_MEZZO'
+  /** Libero e collocabile, ma l'ufficio lo ha tolto dai giri. */
+  | 'TOLTO_A_MANO'
 
 export type AvvisoTappa =
   | 'FUORI_GIORNO_ZONA'
@@ -23,6 +25,10 @@ export type AvvisoGiro =
   | 'DEPOSITO_SENZA_COORDINATE'
   | 'AUTISTI_DIVERSI_NEI_BLOCCATI'
   | 'SENZA_AUTISTA'
+  /** Stesso autista in piu' giri con sole tappe bloccate: la conferma non li riscrive. */
+  | 'AUTISTA_IN_PIU_GIRI'
+
+export type AvvisoGenerale = 'TRASPORTATORE_PRINCIPALE_ASSENTE'
 
 export type CodiceErroreAssegnazione =
   | 'ADR_MEZZO'
@@ -45,7 +51,10 @@ export interface ErroreAssegnazione {
 
 export interface TappaVista {
   ritiroId: string
+  /** 0 = ritiro con FIR, che la conferma non scrive: va rimandata com'e' arrivata. */
   versione: number
+  /** Il ritiro puo' stare solo su mezzi di questo trasportatore. */
+  trasportatoreId: string
   /** Da 1 a n. */
   ordine: number
   bloccata: boolean
@@ -122,6 +131,8 @@ export interface PropostaGiriVista {
   kmTotali: number
   /** Impediscono la conferma. Possono esserci anche nella proposta (due giri bloccati in conflitto). */
   errori: ErroreAssegnazione[]
+  /** Non impediscono la conferma e non riguardano un giro preciso. */
+  avvisiGenerali: AvvisoGenerale[]
 }
 
 export interface RichiestaProposta {
@@ -159,7 +170,8 @@ export const TESTO_MOTIVO: Readonly<Record<MotivoNonAssegnato, string>> = {
   PORTATA: 'Supera la portata di ogni mezzo',
   ADR: 'Nessun mezzo o autista ADR disponibile',
   NESSUN_MEZZO_O_AUTISTA: 'Nessun mezzo o autista libero',
-  BLOCCATO_SENZA_MEZZO: 'Bloccato a mano senza mezzo',
+  BLOCCATO_SENZA_MEZZO: 'Bloccato, ma senza un mezzo disponibile',
+  TOLTO_A_MANO: 'Tolto a mano dal giro',
 }
 
 export const TESTO_AVVISO_TAPPA: Readonly<Record<AvvisoTappa, string>> = {
@@ -175,6 +187,12 @@ export const TESTO_AVVISO_GIRO: Readonly<Record<AvvisoGiro, string>> = {
   DEPOSITO_SENZA_COORDINATE: 'Deposito senza coordinate: km calcolati solo fra le tappe',
   AUTISTI_DIVERSI_NEI_BLOCCATI: 'I ritiri bloccati hanno autisti diversi',
   SENZA_AUTISTA: 'Giro senza autista',
+  AUTISTA_IN_PIU_GIRI: 'L’autista è anche in un altro giro bloccato',
+}
+
+export const TESTO_AVVISO_GENERALE: Readonly<Record<AvvisoGenerale, string>> = {
+  TRASPORTATORE_PRINCIPALE_ASSENTE:
+    'Mezzi o autisti senza trasportatore restano fuori dai giri: indica il loro trasportatore.',
 }
 
 const TESTO_ERRORE: Readonly<Record<CodiceErroreAssegnazione, string>> = {

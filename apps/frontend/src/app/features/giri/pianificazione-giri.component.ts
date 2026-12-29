@@ -4,7 +4,7 @@
  * (un ritiro senza coordinate, per esempio, torna fra i non assegnati). Solo la conferma scrive.
  * Ogni correzione si fa anche da tastiera: menu «Sposta in…» e frecce al posto del trascinamento.
  */
-import { DragDropModule } from '@angular/cdk/drag-drop'
+import { CdkDrag, DragDropModule } from '@angular/cdk/drag-drop'
 import { CommonModule } from '@angular/common'
 import {
   ChangeDetectionStrategy,
@@ -46,6 +46,7 @@ import {
   RitiroVersionato,
   TappaVista,
   testoErrore,
+  TESTO_AVVISO_GENERALE,
   TESTO_AVVISO_GIRO,
   TESTO_AVVISO_TAPPA,
   TESTO_MOTIVO,
@@ -76,6 +77,16 @@ interface Colonna {
   calcolato: GiroVista | null
   errori: string[]
   bloccate: 'NESSUNA' | 'ALCUNE' | 'TUTTE'
+  /** Trascinamento: entrano solo i ritiri dello stesso trasportatore del mezzo. */
+  accetta: (tappa: CdkDrag<string>) => boolean
+}
+
+/** Domanda prima di perdere le correzioni fatte a mano. */
+interface Scarto {
+  testo: string
+  etichetta: string
+  azione: () => void
+  annulla?: () => void
 }
 
 const BOZZA_VUOTA: Bozza = { giri: [], sbloccati: [], esclusi: [], corretta: false }
@@ -198,6 +209,13 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
           }
         </ul>
       }
+      @if (proposta()?.avvisiGenerali?.length) {
+        <ul class="elenco-avvisi" role="status" data-testid="pg-avvisi-generali">
+          @for (a of proposta()?.avvisiGenerali; track a) {
+            <li>{{ testoAvvisoGenerale[a] }}</li>
+          }
+        </ul>
+      }
       @if (proposta()?.errori?.length) {
         <p class="field-error" role="status" data-testid="pg-impedimento">
           Correggi gli errori segnalati in rosso prima di confermare.
@@ -306,6 +324,7 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
                   <ol
                     class="tappe"
                     cdkDropList
+                    [cdkDropListEnterPredicate]="c ? c.accetta : accettaTutti"
                     (cdkDropListDropped)="rilascia($event, c ? c.mezzo.id : null)"
                   >
                     @for (t of c ? c.tappe : fuori(); track t.ritiroId; let i = $index) {
@@ -511,29 +530,27 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
       (onHide)="menuChiuso()"
     />
 
-    @if (daScartare(); as azione) {
+    @if (daScartare(); as d) {
       <p-dialog
         [visible]="true"
-        (visibleChange)="!$event && chiudiScarto()"
+        (visibleChange)="!$event && annullaScarto()"
         header="Scartare le correzioni?"
         [modal]="true"
         [style]="{ width: '480px', maxWidth: '95vw' }"
         closeAriaLabel="Chiudi senza procedere"
       >
-        <p class="nota">
-          I giri vengono calcolati di nuovo e le correzioni fatte in questa anteprima vanno perse.
-        </p>
+        <p class="nota">{{ d.testo }}</p>
         <div class="azioni">
           <p-button
             label="Torna indietro"
             [text]="true"
             [autofocus]="true"
-            (onClick)="chiudiScarto()"
+            (onClick)="annullaScarto()"
             data-testid="pg-scarta-indietro"
           ></p-button>
           <p-button
-            label="Scarta e riproponi"
-            (onClick)="chiudiScarto(); azione()"
+            [label]="d.etichetta"
+            (onClick)="confermaScarto()"
             data-testid="pg-scarta-conferma"
           ></p-button>
         </div>
@@ -575,11 +592,15 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
       .avviso {
         color: var(--color-warning-text);
       }
-      .elenco-errori {
+      .elenco-errori,
+      .elenco-avvisi {
         margin: 0 0 var(--spacing-sm);
         padding-left: 1.25rem;
         color: var(--color-danger);
         font-size: var(--font-size-sm);
+      }
+      .elenco-avvisi {
+        color: var(--color-warning-text);
       }
       .esclusi {
         display: flex;
@@ -752,6 +773,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
 
   @ViewChild('menuSposta') private menu?: Menu
+  @ViewChild(CampoDataComponent) private campoData?: CampoDataComponent
   @ViewChild('messaggioRef') private messaggioRef?: ElementRef<HTMLElement>
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
@@ -767,8 +789,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
   readonly selezionato = signal<string | null>(null)
   readonly vociSposta = signal<MenuItem[]>([])
   /** Azione che scarterebbe le correzioni, in attesa del si' dell'utente. */
-  readonly daScartare = signal<(() => void) | null>(null)
+  readonly daScartare = signal<Scarto | null>(null)
 
+  readonly testoAvvisoGenerale = TESTO_AVVISO_GENERALE
+  readonly accettaTutti = (): boolean => true
   readonly testoAvvisoGiro = TESTO_AVVISO_GIRO
   readonly testoAvvisoTappa = TESTO_AVVISO_TAPPA
   readonly fascia = ETICHETTA_FASCIA
@@ -808,9 +832,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
     return this.bozza().giri.flatMap((g, i) => {
       const calcolato = p.giri.find(x => x.automezzo.id === g.automezzoId) ?? null
       const mezzo = calcolato?.automezzo ?? p.mezziDisponibili.find(m => m.id === g.automezzoId)
-      const trasportatoreId =
-        calcolato?.trasportatoreId ??
-        p.mezziDisponibili.find(m => m.id === g.automezzoId)?.trasportatoreId
+      const trasportatoreId = this.trasportatoreDi(g.automezzoId)
       if (!mezzo || !trasportatoreId) return []
       const tappe = g.ritiroIds.flatMap(id => this.ritiri().get(id) ?? [])
       const bloccate = tappe.filter(t => t.bloccata).length
@@ -831,6 +853,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
           calcolato,
           errori: this.errori().perMezzo.get(g.automezzoId) ?? [],
           bloccate: bloccate === 0 ? 'NESSUNA' : bloccate === tappe.length ? 'TUTTE' : 'ALCUNE',
+          accetta: t => this.ritiri().get(t.data)?.trasportatoreId === trasportatoreId,
         },
       ]
     })
@@ -880,21 +903,34 @@ export class PianificazioneGiriComponent implements OnDestroy {
   private inVolo?: Subscription
   private ultimaValida: Bozza = BOZZA_VUOTA
   private ritiroDelMenu: string | null = null
+  private uscito = false
   private ripristinaFocus: () => void = () => undefined
 
   ngOnDestroy(): void {
+    this.uscito = true
     this.inVolo?.unsubscribe()
   }
 
   cambiaData(d: string | null): void {
-    if (this.attesa() === 'CONFERMA' || (d ?? '') === this.data()) return
-    this.data.set(d ?? '')
-    this.svuota()
-    this.pulisciMessaggi()
+    const nuova = d ?? ''
+    if (this.attesa() === 'CONFERMA' || nuova === this.data()) return
+    this.seNonScarta({
+      testo: 'Se cambi giorno questa anteprima si chiude e le correzioni fatte vanno perse.',
+      etichetta: 'Scarta e cambia giorno',
+      azione: () => {
+        this.data.set(nuova)
+        this.svuota()
+        this.pulisciMessaggi()
+      },
+      // `data` non e' cambiata, quindi ngModel non riscriverebbe il campo.
+      annulla: () => this.campoData?.writeValue(this.data()),
+    })
+    // Il campo ha gia' perso il focus, e ridarglielo aprirebbe il calendario: va al suo pulsante.
+    if (this.daScartare()) this.ripristinaFocus = () => this.focus('pg-data')
   }
 
   proponi(): void {
-    this.seNonScarta(() => {
+    this.riproponi(() => {
       const { sbloccati, esclusi } = this.bozza()
       this.chiediProposta({ sbloccati, esclusi })
     })
@@ -902,7 +938,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
 
   sblocca(ritiroId: string): void {
     if (this.ferma()) return
-    this.seNonScarta(() => {
+    this.riproponi(() => {
       const { sbloccati, esclusi } = this.bozza()
       this.chiediProposta({ sbloccati: [...new Set([...sbloccati, ritiroId])], esclusi }, ritiroId)
     })
@@ -916,6 +952,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
     const ritiro = this.ritiri().get(ritiroId)
     // La conferma non riscrive i ritiri bloccati: spostarli qui sarebbe una correzione persa.
     if (this.ferma() || !ritiro || ritiro.bloccata) return
+    if (automezzoId !== null && this.trasportatoreDi(automezzoId) !== ritiro.trasportatoreId) return
     const { giri } = this.bozza()
     const partenza = giri.find(g => g.ritiroIds.includes(ritiroId))
     if ((partenza?.automezzoId ?? null) === automezzoId) {
@@ -958,7 +995,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
     })
   }
 
-  /** L'autista non lavora in quel giorno: esce da ogni giro e non viene piu' proposto. */
+  /**
+   * L'autista non lavora in quel giorno: non viene piu' proposto ed esce dai giri, salvo quelli con
+   * tutte le tappe bloccate, che la conferma non riscrive.
+   */
   escludiAutista(automezzoId: string): void {
     const colonna = this.colonne().find(c => c.mezzo.id === automezzoId)
     const id = colonna?.autistaId
@@ -968,8 +1008,15 @@ export class PianificazioneGiriComponent implements OnDestroy {
       colonna.calcolato?.autista?.etichetta ??
       'Autista'
     const { giri, esclusi } = this.bozza()
+    const fermi = new Set(
+      this.colonne()
+        .filter(c => c.bloccate === 'TUTTE')
+        .map(c => c.mezzo.id)
+    )
     this.correggi({
-      giri: giri.map(g => (g.autistaId === id ? { ...g, autistaId: null } : g)),
+      giri: giri.map(g =>
+        g.autistaId === id && !fermi.has(g.automezzoId) ? { ...g, autistaId: null } : g
+      ),
       esclusi: [...esclusi, { id, etichetta }],
     })
     this.focus(`pg-autista-${automezzoId}`)
@@ -977,7 +1024,9 @@ export class PianificazioneGiriComponent implements OnDestroy {
 
   riammettiAutista(id: string): void {
     if (this.ferma()) return
-    this.correggi({ esclusi: this.bozza().esclusi.filter(a => a.id !== id) })
+    const esclusi = this.bozza().esclusi.filter(a => a.id !== id)
+    if (this.proposta()) this.correggi({ esclusi })
+    else this.azzera({ sbloccati: this.bozza().sbloccati, esclusi })
     this.focus('pg-proponi')
   }
 
@@ -1014,8 +1063,24 @@ export class PianificazioneGiriComponent implements OnDestroy {
         },
         error: (err: { status?: number }) => {
           this.attesa.set(null)
+          // Fuori dalla pagina l'esito si vede solo in un toast, e una nuova proposta non serve.
+          if (this.uscito) {
+            const perche =
+              err.status === 409
+                ? 'alcuni ritiri sono cambiati nel frattempo.'
+                : messaggioErroreRitiri(err, 'riprova da «Pianifica giri».')
+            this.toast.error(`Giri non confermati per il ${dataItaliana(p.data)}: ${perche}`)
+            return
+          }
           if (err.status === 409) {
-            this.chiediProposta({ sbloccati, esclusi })
+            this.chiediProposta({ sbloccati, esclusi }, undefined, () => {
+              // Le versioni in pagina sono superate: confermarle darebbe di nuovo 409.
+              this.svuota()
+              this.azzera({ sbloccati, esclusi })
+              this.messaggio.set(
+                'Alcuni ritiri sono cambiati nel frattempo: premi «Proponi giri» per riprovare.'
+              )
+            })
             this.messaggio.set('Alcuni ritiri sono cambiati nel frattempo: ripropongo i giri.')
             return
           }
@@ -1026,23 +1091,29 @@ export class PianificazioneGiriComponent implements OnDestroy {
 
   apriSposta(evento: Event, ritiroId: string): void {
     const p = this.proposta()
-    if (!p) return
+    const ritiro = this.ritiri().get(ritiroId)
+    if (!p || !ritiro) return
     const { giri } = this.bozza()
+    const suo = (mezzoId: string): boolean =>
+      this.trasportatoreDi(mezzoId) === ritiro.trasportatoreId
     const attuale = giri.find(g => g.ritiroIds.includes(ritiroId))
     const voce = (label: string, mezzoId: string | null, indice: number): MenuItem => ({
       label,
       command: () => this.sposta(ritiroId, mezzoId, indice),
     })
     this.ritiroDelMenu = ritiroId
-    this.vociSposta.set([
+    const voci = [
       ...giri
-        .filter(g => g !== attuale)
+        .filter(g => g !== attuale && suo(g.automezzoId))
         .map(g => voce(`Giro ${this.targa(g.automezzoId)}`, g.automezzoId, g.ritiroIds.length)),
       ...p.mezziDisponibili
-        .filter(m => !giri.some(g => g.automezzoId === m.id))
+        .filter(m => suo(m.id) && !giri.some(g => g.automezzoId === m.id))
         .map(m => voce(`Nuovo giro con ${m.targa}`, m.id, 0)),
       ...(attuale ? [voce('Non assegnati', null, 0)] : []),
-    ])
+    ]
+    this.vociSposta.set(
+      voci.length ? voci : [{ label: 'Nessun mezzo del suo trasportatore', disabled: true }]
+    )
     this.menu?.toggle(evento)
   }
 
@@ -1057,9 +1128,14 @@ export class PianificazioneGiriComponent implements OnDestroy {
 
   mostraDettaglio(ritiroId: string): void {
     this.selezionato.set(ritiroId)
+    // Di fianco alle colonne si porta in vista la tappa; su una colonna sola il dettaglio sta sotto
+    // la mappa e si scorre fino a li'. Mai tutti e due: l'ultimo scorrimento annullerebbe l'altro.
+    const unaColonna = matchMedia('(max-width: 1024px)').matches
     setTimeout(() => {
-      this.trova(`pg-tappa-${ritiroId}`)?.scrollIntoView({ block: 'nearest' })
-      this.host.nativeElement.querySelector<HTMLElement>('#pg-dettaglio-titolo')?.focus()
+      if (!unaColonna) this.trova(`pg-tappa-${ritiroId}`)?.scrollIntoView({ block: 'nearest' })
+      this.host.nativeElement
+        .querySelector<HTMLElement>('#pg-dettaglio-titolo')
+        ?.focus({ preventScroll: !unaColonna })
     })
   }
 
@@ -1069,9 +1145,12 @@ export class PianificazioneGiriComponent implements OnDestroy {
     if (id) this.focus(`pg-dettagli-${id}`)
   }
 
-  chiudiScarto(): void {
-    this.daScartare.set(null)
-    this.ripristinaFocus()
+  annullaScarto(): void {
+    this.chiudiScarto()?.annulla?.()
+  }
+
+  confermaScarto(): void {
+    this.chiudiScarto()?.azione()
   }
 
   /** «1.250 / 3.500», o il solo carico se la portata non e' registrata (c'e' gia' l'avviso). */
@@ -1086,18 +1165,37 @@ export class PianificazioneGiriComponent implements OnDestroy {
     return !inGiro && 'motivo' in r ? TESTO_MOTIVO[r.motivo] : null
   }
 
-  private seNonScarta(azione: () => void): void {
+  private chiudiScarto(): Scarto | null {
+    const scarto = this.daScartare()
+    this.daScartare.set(null)
+    if (scarto) this.ripristinaFocus()
+    return scarto
+  }
+
+  private riproponi(azione: () => void): void {
+    this.seNonScarta({
+      testo:
+        'I giri vengono calcolati di nuovo e le correzioni fatte in questa anteprima vanno perse.',
+      etichetta: 'Scarta e riproponi',
+      azione,
+    })
+  }
+
+  private seNonScarta(scarto: Scarto): void {
+    // Una domanda alla volta: la seconda farebbe perdere l'annullamento della prima.
+    if (this.daScartare()) return
     if (!this.bozza().corretta) {
-      azione()
+      scarto.azione()
       return
     }
     this.ripristinaFocus = catturaFocus()
-    this.daScartare.set(azione)
+    this.daScartare.set(scarto)
   }
 
   private chiediProposta(
     scelte: Pick<Bozza, 'sbloccati' | 'esclusi'>,
-    ritiroDaSeguire?: string
+    ritiroDaSeguire?: string,
+    seFallisce?: () => void
   ): void {
     if (!this.data()) return
     this.pulisciMessaggi()
@@ -1106,7 +1204,8 @@ export class PianificazioneGiriComponent implements OnDestroy {
       this.servizio.proponi({ data: this.data(), ...this.opzioni(scelte) }),
       { ...scelte, corretta: false },
       'Impossibile proporre i giri.',
-      ritiroDaSeguire
+      ritiroDaSeguire,
+      seFallisce
     )
   }
 
@@ -1130,7 +1229,8 @@ export class PianificazioneGiriComponent implements OnDestroy {
     richiesta: Observable<PropostaGiriVista>,
     scelte: Omit<Bozza, 'giri'> & { giri?: GiroAssegnato[] },
     ripiego: string,
-    ritiroDaSeguire?: string
+    ritiroDaSeguire?: string,
+    seFallisce?: () => void
   ): void {
     this.inVolo?.unsubscribe()
     // Una proposta che annulla una correzione in volo riparte dall'ultima situazione valida.
@@ -1148,19 +1248,39 @@ export class PianificazioneGiriComponent implements OnDestroy {
         }
         this.bozza.set(this.ultimaValida)
         this.segnalaRespinti(scelte.giri ?? [], p)
-        // Se la risposta ha ridisegnato la tappa altrove, il focus la segue; altrimenti resta dov'e'.
-        setTimeout(() => {
-          if (ritiroDaSeguire && document.activeElement === document.body) {
-            this.focusTappa(ritiroDaSeguire)
-          }
-        })
+        if (tipo === 'PROPOSTA') this.annuncio.set(this.riassunto(p))
+        this.riprendiFocus(tipo, ritiroDaSeguire)
       },
       error: (err: unknown) => {
         this.attesa.set(null)
         this.bozza.set(this.ultimaValida)
         this.errore.set(messaggioErroreRitiri(err, ripiego))
+        seFallisce?.()
+        this.riprendiFocus(tipo, ritiroDaSeguire)
       },
     })
+  }
+
+  /**
+   * Il focus va ripreso solo se si e' perso: la risposta ha ridisegnato la tappa altrove, o il
+   * pulsante premuto si e' disabilitato durante l'attesa.
+   */
+  private riprendiFocus(tipo: 'PROPOSTA' | 'VALUTA', ritiroId?: string): void {
+    setTimeout(() => {
+      if (document.activeElement !== document.body) return
+      if (ritiroId && this.trova(`pg-tappa-${ritiroId}`)) this.focusTappa(ritiroId)
+      else if (tipo === 'PROPOSTA') this.focus('pg-proponi')
+    })
+  }
+
+  private riassunto(p: PropostaGiriVista): string {
+    if (!p.giri.length && !p.nonAssegnati.length) return ''
+    const giri = p.giri.length === 1 ? '1 giro' : `${p.giri.length} giri`
+    const fuori =
+      p.nonAssegnati.length === 1
+        ? '1 ritiro non assegnato'
+        : `${p.nonAssegnati.length} ritiri non assegnati`
+    return `Proposta pronta: ${giri}, ${fuori}.`
   }
 
   /** Ritiri messi in un giro dall'ufficio che il server tiene fra i non assegnati. */
@@ -1221,13 +1341,26 @@ export class PianificazioneGiriComponent implements OnDestroy {
     )
   }
 
+  private trasportatoreDi(automezzoId: string): string | undefined {
+    const p = this.proposta()
+    return (
+      p?.giri.find(g => g.automezzo.id === automezzoId)?.trasportatoreId ??
+      p?.mezziDisponibili.find(m => m.id === automezzoId)?.trasportatoreId
+    )
+  }
+
   private svuota(): void {
     this.inVolo?.unsubscribe()
     this.attesa.set(null)
     this.proposta.set(null)
-    this.ultimaValida = BOZZA_VUOTA
-    this.bozza.set(BOZZA_VUOTA)
+    this.azzera(BOZZA_VUOTA)
     this.selezionato.set(null)
+  }
+
+  /** Nessun giro in pagina, con le scelte che valgono per la prossima proposta. */
+  private azzera({ sbloccati, esclusi }: Pick<Bozza, 'sbloccati' | 'esclusi'>): void {
+    this.ultimaValida = { ...BOZZA_VUOTA, sbloccati, esclusi }
+    this.bozza.set(this.ultimaValida)
   }
 
   private pulisciMessaggi(): void {
@@ -1249,7 +1382,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
     setTimeout(() => {
       for (const id of testid) {
         const el = this.trova(id)
-        const comando = el?.matches('p-button') ? el.querySelector('button') : el
+        const comando = el?.matches('p-button, app-campo-data') ? el.querySelector('button') : el
         if (!comando || comando.matches(':disabled')) continue
         comando.focus()
         return
