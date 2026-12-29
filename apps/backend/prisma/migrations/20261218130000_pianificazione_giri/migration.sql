@@ -9,10 +9,20 @@
 --   3. tre tabelle per azienda, nuove e vuote, con RLS ENABLE + FORCE e le due policy standard
 --      (`isolamento_azienda`, `sola_lettura`): `zone_giro`, `zone_giro_comuni`, `zone_giro_automezzi`;
 --   4. due tabelle globali senza `tenant_id`: `coordinate_comuni` e `cache_geocodifica` (solo l'hash
---      dell'indirizzo, mai il testo).
+--      dell'indirizzo, mai il testo);
+--   5. backfill: i ritiri non annullati che hanno gia' mezzo, autista o ordine diventano MANUALE. Li ha
+--      assegnati una persona prima che esistesse la pianificazione: senza origine la proposta li
+--      tratterebbe come liberi e la conferma li riscriverebbe.
 --
 -- E' additiva e sicura in deploy: nessun DROP, nessuna colonna esistente cambia, le colonne nuove sono
--- nullable o con default costante (nessuna riscrittura delle tabelle).
+-- nullable o con default costante (nessuna riscrittura delle tabelle). Il backfill scrive solo la colonna
+-- nuova (`versione` e `updated_at` restano) e non aspetta altri lock: l'ADD COLUMN tiene gia' `ritiri` in
+-- esclusiva fino al COMMIT. I ritiri scritti dal backend vecchio dopo il COMMIT restano senza origine:
+-- li legge come MANUALE `origineEffettiva` (src/domain/ritiri).
+--
+-- FORCE ROW LEVEL SECURITY vale anche per il proprietario. Come negli altri backfill, il ruolo delle
+-- migration (`wasteflow`) e' superuser e vede tutte le aziende; con un ruolo che non la supera
+-- `row_security = off` fa FALLIRE l'UPDATE invece di fargli saltare le righe in silenzio.
 --
 -- Ripristino a mano (si perdono zone, depositi e coordinate), in quest'ordine:
 --   DROP TABLE zone_giro_automezzi, zone_giro_comuni, zone_giro, cache_geocodifica, coordinate_comuni;
@@ -71,6 +81,13 @@ ALTER TABLE "automezzi"
 ALTER TABLE "automezzi" ADD CONSTRAINT "automezzi_portata_positiva" CHECK ("portata_kg" > 0);
 
 ALTER TABLE "ritiri" ADD COLUMN "pianificazione_origine" "origine_pianificazione";
+
+SET LOCAL row_security = off;
+
+-- Tutte le date, anche i ritiri futuri delle serie. NON_ESEGUITO si puo' riprogrammare; ANNULLATO e' finale.
+UPDATE "ritiri" SET "pianificazione_origine" = 'MANUALE'
+WHERE "stato" IN ('PROGRAMMATO', 'NON_ESEGUITO')
+  AND num_nonnulls("automezzo_id", "autista_id", "ordine_giro") > 0;
 
 ALTER TABLE "trasportatori" ADD COLUMN "deposito_sede_id" UUID;
 

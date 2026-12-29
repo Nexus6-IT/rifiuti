@@ -5,6 +5,7 @@ import { CalcoloCoordinateService } from '../application/giri/coordinate/calcolo
 import { CoordinateSediRepository } from '../application/giri/coordinate/coordinate-sedi.repository'
 import { CoordinateSediService } from '../application/giri/coordinate/coordinate-sedi.service'
 import { GEOCODIFICA } from '../application/giri/coordinate/geocodifica.porta'
+import { ReferenceDataModule } from '../application/reference-data/reference-data.module'
 import { AuthModule } from '../auth/auth.module'
 import { LimitatoreUnSecondo } from '../infrastructure/geocodifica/limitatore-un-secondo'
 import { NominatimAdapter } from '../infrastructure/geocodifica/nominatim.adapter'
@@ -15,7 +16,7 @@ import { PrismaModule } from '../infrastructure/persistence/prisma.module'
  * provider senza export: una sola istanza, quindi un solo `@Cron` e una sola coda di richieste.
  */
 @Module({
-  imports: [PrismaModule, AuthModule, RuoloEffettivoModule],
+  imports: [PrismaModule, AuthModule, RuoloEffettivoModule, ReferenceDataModule],
   controllers: [CoordinateController],
   providers: [
     CoordinateSediRepository,

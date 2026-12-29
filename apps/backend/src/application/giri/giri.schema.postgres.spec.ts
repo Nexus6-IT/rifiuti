@@ -12,6 +12,12 @@ import { PrismaClient } from '@prisma/client'
 import { clientComeRuolo } from '../../infrastructure/database/client-come-ruolo'
 import { creaDittaConRuolo, partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../test-support/cancella-azienda-di-prova'
+import {
+  creaAutista,
+  creaAziendaGiri,
+  creaMezzo,
+  creaRitiro,
+} from '../../test-support/pianificazione-di-test'
 
 const urlProprietario =
   process.env.DATABASE_URL ??
@@ -21,6 +27,12 @@ const MIGRATION = join(
   __dirname,
   '../../../prisma/migrations/20261218130000_pianificazione_giri/migration.sql'
 )
+
+const sqlSenzaCommenti = (): string =>
+  readFileSync(MIGRATION, 'utf8')
+    .split('\n')
+    .filter(riga => !riga.trim().startsWith('--'))
+    .join('\n')
 
 const TABELLE_ZONE = ['zone_giro', 'zone_giro_automezzi', 'zone_giro_comuni']
 const TABELLE_GLOBALI = ['cache_geocodifica', 'coordinate_comuni']
@@ -317,10 +329,7 @@ describe('Pianificazione dei giri: schema (Postgres reale, ruolo wasteflow_app)'
     })
 
     it('tabelle esistenti toccate: solo quattro, e solo con colonne nuove', async () => {
-      const sql = readFileSync(MIGRATION, 'utf8')
-        .split('\n')
-        .filter(riga => !riga.trim().startsWith('--'))
-        .join('\n')
+      const sql = sqlSenzaCommenti()
       const alterate = [...sql.matchAll(/ALTER TABLE\s+"?(\w+)"?\s+([^;]+);/g)]
       const toccate = new Set(alterate.map(m => m[1]).filter(t => !TABELLE_ZONE.includes(t)))
       expect([...toccate].sort()).toEqual(Object.keys(COLONNE_PRIMA).sort())
@@ -329,7 +338,11 @@ describe('Pianificazione dei giri: schema (Postgres reale, ruolo wasteflow_app)'
         expect(azioni).toMatch(/^ADD (COLUMN|CONSTRAINT)\b/)
         expect(azioni).not.toMatch(/\b(DROP|RENAME|ALTER COLUMN|SET DATA TYPE)\b/)
       }
-      expect(sql).not.toMatch(/^\s*(DROP|UPDATE|DELETE|TRUNCATE|INSERT)\b/m)
+      expect(sql).not.toMatch(/^\s*(DROP|DELETE|TRUNCATE|INSERT)\b/m)
+      // Un solo UPDATE, sulla sola colonna nuova.
+      expect(sql.match(/^UPDATE\b[^;]+?\bWHERE\b/gm)).toEqual([
+        `UPDATE "ritiri" SET "pianificazione_origine" = 'MANUALE'\nWHERE`,
+      ])
 
       const colonne = await owner.$queryRawUnsafe<{ t: string; c: string; descr: string }[]>(
         `SELECT table_name AS t, column_name AS c,
@@ -350,6 +363,64 @@ describe('Pianificazione dei giri: schema (Postgres reale, ruolo wasteflow_app)'
       expect(presenti).toEqual(expect.arrayContaining([...prima]))
       const nuove = colonne.filter(x => !prima.has(`${x.t}.${x.c}`)).map(x => x.descr)
       expect(nuove).toEqual(expect.arrayContaining(COLONNE_NUOVE))
+    })
+  })
+
+  describe('ritiri assegnati prima della pianificazione', () => {
+    /** Le istruzioni del backfill come scritte nella migration, dal controllo sulla RLS all'UPDATE. */
+    const istruzioni = () => {
+      const sql = sqlSenzaCommenti()
+      const inizio = sql.indexOf('SET LOCAL row_security = off;')
+      expect(inizio).toBeGreaterThan(sql.indexOf('ADD COLUMN "pianificazione_origine"'))
+      const [rls, update] = sql.slice(inizio).split(';')
+      expect(update).toContain('UPDATE "ritiri"')
+      return [rls, update]
+    }
+
+    it('diventano MANUALE in ogni azienda; annullati, senza assegnazione e proposti restano', async () => {
+      const aziende = [await creaAziendaGiri(owner), await creaAziendaGiri(owner)]
+      tenantCreati.push(...aziende.map(a => a.t))
+      const attesi = new Map<string, string | null>()
+      for (const a of aziende) {
+        const automezzoId = await creaMezzo(owner, a)
+        const autistaId = await creaAutista(owner, a, 'Bianchi')
+        const casi: Array<[Parameters<typeof creaRitiro>[2], string | null]> = [
+          [{ automezzoId }, 'MANUALE'],
+          [{ autistaId }, 'MANUALE'],
+          [{ ordineGiro: 2 }, 'MANUALE'],
+          [{ automezzoId, serieId: randomUUID(), dataPrevista: new Date('2027-11-02') }, 'MANUALE'],
+          [{ automezzoId, stato: 'NON_ESEGUITO', motivo: 'chiuso' }, 'MANUALE'],
+          [{ automezzoId, stato: 'ANNULLATO', motivo: 'chiuso' }, null],
+          [{}, null],
+        ]
+        for (const [dati, atteso] of casi) attesi.set(await creaRitiro(owner, a, dati), atteso)
+      }
+      const ids = [...attesi.keys()]
+      const prima = await owner.ritiro.findMany({ where: { id: { in: ids } } })
+
+      const annulla = new Error('annulla la prova')
+      let dopo: typeof prima = []
+      await expect(
+        owner.$transaction(async tx => {
+          for (const s of istruzioni()) await tx.$executeRawUnsafe(s)
+          dopo = await tx.ritiro.findMany({ where: { id: { in: ids } } })
+          throw annulla
+        })
+      ).rejects.toBe(annulla)
+
+      const perId = new Map(dopo.map(r => [r.id, r]))
+      for (const r of prima) {
+        // Nient'altro cambia: né la versione né `updated_at`.
+        expect(perId.get(r.id)).toEqual({ ...r, pianificazioneOrigine: attesi.get(r.id) })
+      }
+    })
+
+    it('un ruolo soggetto alla RLS si ferma con un errore invece di saltare le righe', async () => {
+      await expect(
+        app.$transaction(async tx => {
+          for (const s of istruzioni()) await tx.$executeRawUnsafe(s)
+        })
+      ).rejects.toThrow(/row-level security/)
     })
   })
 

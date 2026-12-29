@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { HttpExceptionFilter } from '../../core/filters/http-exception.filter'
 import { ModuloAttivoInterceptor } from '../../core/interceptors/modulo-attivo.interceptor'
 import { RuoloEffettivoService } from '../me/ruolo-effettivo.service'
+import { limitaCorpoGiri } from './limite-corpo-giri'
 import { PianificazioneController } from './pianificazione.controller'
 
 const TENANT = '5a5a5a5a-0000-4000-8000-00000000000a'
@@ -81,6 +82,7 @@ describe('PianificazioneController - catena HTTP', () => {
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
     )
+    limitaCorpoGiri(app, '')
     await app.init()
   })
 
@@ -104,6 +106,35 @@ describe('PianificazioneController - catena HTTP', () => {
     const r = await manda(rotta, CORPI[rotta]).expect(403)
     expect(JSON.stringify(r.body)).toContain('MODULO_NON_ATTIVO')
     nessunaChiamata()
+  })
+
+  describe('una giornata da 2000 ritiri e 500 giri', () => {
+    const RITIRI = 2000
+    const GIRI = 500
+    const ids = Array.from({ length: RITIRI }, () => ID)
+    const giri = Array.from({ length: GIRI }, () => ({ automezzoId: ID, autistaId: ID }))
+    const suoi = <T>(x: T) => Array.from({ length: RITIRI / GIRI }, () => x)
+    const versionato = { ritiroId: ID, versione: 2_147_483_647 }
+    const scelte = { data, sbloccati: ids, autistiEsclusi: ids }
+    const PIENI: Record<keyof typeof CORPI, object> = {
+      proposta: scelte,
+      valuta: { ...scelte, giri: giri.map(g => ({ ...g, ritiroIds: suoi(ID) })) },
+      conferma: {
+        data,
+        sbloccati: ids,
+        giri: giri.map(g => ({ ...g, tappe: suoi(versionato) })),
+        nonAssegnati: [],
+      },
+    }
+
+    it.each(ROTTE)('%s: il corpo passa', async rotta => {
+      expect(JSON.stringify(PIENI[rotta]).length).toBeGreaterThan(100 * 1024)
+      await manda(rotta, PIENI[rotta]).expect(200)
+    })
+
+    it('un corpo smisurato resta rifiutato', async () => {
+      await manda('proposta', { data: 'x'.repeat(500 * 1024) }).expect(413)
+    })
   })
 
   it.each(['SUPER_ADMIN', 'ADMIN', 'OPERATOR'])(

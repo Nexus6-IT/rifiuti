@@ -5,6 +5,7 @@
  */
 import { Injectable } from '@nestjs/common'
 import { Prisma, type OrigineCoordinate } from '@prisma/client'
+import { trasportatoriDellAzienda } from '../zone/trasportatori-azienda'
 import { normalizzaComune } from './comune-normalizzato'
 import {
   personaFisica,
@@ -198,21 +199,21 @@ export class CoordinateSediRepository {
 
   // --- pagina delle coordinate ---------------------------------------------------------------
 
-  /** Sedi attive delle ditte usate come produttore. */
+  /** Sedi attive delle ditte usate come produttore, e i depositi in uso dei trasportatori dell'azienda. */
   async elenca(tx: Tx, tenantId: string, filtro: FiltroCoordinate): Promise<SedeCoordinate[]> {
+    const depositi = (await trasportatoriDellAzienda(tx, tenantId)).map(t => t.depositoSedeId)
+    const usate: Prisma.SedeDittaWhereInput = {
+      OR: [{ attiva: true, ditta: { produttori: { some: {} } } }, { id: { in: depositi } }],
+    }
+    const daSistemare: Prisma.SedeDittaWhereInput = {
+      OR: [
+        { coordinateOrigine: 'CENTRO_COMUNE' },
+        { latitudine: null },
+        { coordinateDaConfermare: true },
+      ],
+    }
     const righe = await tx.sedeDitta.findMany({
-      where: {
-        tenantId,
-        attiva: true,
-        ditta: { produttori: { some: {} } },
-        ...(filtro === 'da-sistemare' && {
-          OR: [
-            { coordinateOrigine: 'CENTRO_COMUNE' },
-            { latitudine: null },
-            { coordinateDaConfermare: true },
-          ],
-        }),
-      },
+      where: { tenantId, AND: filtro === 'da-sistemare' ? [usate, daSistemare] : [usate] },
       orderBy: [{ ditta: { ragioneSociale: 'asc' } }, { comune: 'asc' }, { id: 'asc' }],
       select: VISTA,
     })

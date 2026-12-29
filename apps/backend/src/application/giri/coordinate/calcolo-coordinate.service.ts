@@ -13,6 +13,7 @@ import { TenantContext } from '../../../core/context/tenant-context'
 import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import { PrismaSistemaService } from '../../../infrastructure/persistence/prisma-sistema.service'
+import { ReferenceDataSeederService } from '../../reference-data/reference-data-seeder.service'
 import { CoordinateSediRepository } from './coordinate-sedi.repository'
 import {
   indirizzoGeocodificabile,
@@ -58,11 +59,14 @@ export class CalcoloCoordinateService {
     private readonly sistema: PrismaSistemaService,
     private readonly prisma: PrismaService,
     private readonly repo: CoordinateSediRepository,
-    @Inject(GEOCODIFICA) private readonly geocodifica: GeocodificaPorta
+    @Inject(GEOCODIFICA) private readonly geocodifica: GeocodificaPorta,
+    private readonly seed: ReferenceDataSeederService
   ) {}
 
   @Cron(CRON_COORDINATE_SEDI)
   async giroProgrammato(): Promise<void> {
+    // Al primo avvio i comuni arrivano dopo: senza il loro centro le sedi aspetterebbero un'altra ora.
+    if (this.seed.inCorso) return
     try {
       await this.calcolaPendenti()
     } catch (err) {

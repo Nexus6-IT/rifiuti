@@ -14,6 +14,7 @@ import {
   type Punto,
   type RitiroPianificabile,
 } from '../../../domain/giri'
+import { origineEffettiva } from '../../../domain/ritiri'
 import { normalizzaComune } from '../coordinate/comune-normalizzato'
 import { trasportatoriDellAzienda, type TrasportatoreAzienda } from '../zone/trasportatori-azienda'
 import { mascheraInGiorni } from '../zone/zone.input'
@@ -111,6 +112,7 @@ export class CaricaInputRepository {
     const depositi = await this.depositi(tx, tenantId, trasportatori)
     const mezzi = await this.mezzi(tx, tenantId)
     const autisti = await this.autisti(tx, tenantId, scelte)
+    const anagrafica = [...mezzi, ...autisti]
 
     const righe = await tx.ritiro.findMany({
       where: { tenantId, stato: 'PROGRAMMATO', dataPrevista: inizioGiorno(scelte.data) },
@@ -145,7 +147,7 @@ export class CaricaInputRepository {
         })),
       depositi,
       avvisiGenerali:
-        !principale && [...mezzi, ...autisti].some(x => x.trasportatoreId === null)
+        !principale && (anagrafica.length === 0 || anagrafica.some(x => x.trasportatoreId === null))
           ? ['TRASPORTATORE_PRINCIPALE_ASSENTE']
           : [],
     }
@@ -264,7 +266,7 @@ function motivoDelBlocco(
   sbloccati: ReadonlySet<string>
 ): BloccoRitiro['motivo'] | null {
   if (r.firs.length > 0) return 'FIR'
-  return r.pianificazioneOrigine === 'MANUALE' && !sbloccati.has(r.id) ? 'MANUALE' : null
+  return origineEffettiva(r) === 'MANUALE' && !sbloccati.has(r.id) ? 'MANUALE' : null
 }
 
 function pianificabile(

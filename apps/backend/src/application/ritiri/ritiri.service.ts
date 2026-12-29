@@ -14,7 +14,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import { ICERRepository } from '../../domain/cer/repositories/cer-repository.interface'
-import { espandiRipetizione } from '../../domain/ritiri'
+import { conAssegnazione, espandiRipetizione } from '../../domain/ritiri'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RitiriRepository, type Tx } from '../../infrastructure/persistence/ritiri.repository'
 import { normalizzaCerCode, verificaCerPerFormulario } from '../fir/verifica-cer-formulario'
@@ -45,13 +45,6 @@ import type {
   RisultatoCreazioneRitiri,
   RitiroVista,
 } from './ritiri.tipi'
-
-/** Mezzo, autista o posizione nel giro indicati: il ritiro e' pianificato. */
-const conAssegnazione = (a: {
-  automezzoId: string | null
-  autistaId: string | null
-  ordineGiro: number | null
-}) => a.automezzoId !== null || a.autistaId !== null || a.ordineGiro !== null
 
 const assegnazioneDi = (v: RitiroVista) => ({
   automezzoId: v.automezzo?.id ?? null,
@@ -237,7 +230,8 @@ export class RitiriService {
             firmaPrima = RitiriService.firmaGiro(vista)
           }
           await this.verificaAnagrafiche(tx, tenantId, completi, attuale)
-          const origine = vista && assegnazioneCambiata(vista, completi) ? 'MANUALE' : undefined
+          const manuale = conAssegnazione(completi) ? 'MANUALE' : null
+          const origine = vista && assegnazioneCambiata(vista, completi) ? manuale : undefined
           await this.repo.aggiornaDati(tx, tenantId, id, completi, origine)
         },
         ['PROGRAMMATO'],
