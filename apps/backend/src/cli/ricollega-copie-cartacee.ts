@@ -41,9 +41,16 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       )
       return 64
     }
-    // Il file nasce prima di scrivere nel database: un percorso sbagliato non deve scoprirsi a cose fatte.
-    if (argomenti.applica && argomenti.rapporto) scriviRapportoRiservato(argomenti.rapporto, '{}')
-    const r = await ricollegaCopieCartacee({ db, applica: argomenti.applica })
+    const file = argomenti.rapporto
+    // L'elenco dei candidati si salva prima di scrivere nel database: se il processo cade a meta' resta l'elenco per
+    // tornare indietro, e un percorso sbagliato non si scopre a cose fatte.
+    const r = await ricollegaCopieCartacee({
+      db,
+      applica: argomenti.applica,
+      primaDiScrivere: candidati => {
+        if (file) scriviRapportoRiservato(file, JSON.stringify(candidati, null, 2))
+      },
+    })
     console.log(
       `${r.applicato ? 'APPLICATO' : 'VERIFICA (nessuna scrittura)'}: ${r.scollegate} copie senza FIR su ${r.copieTotali}`
     )

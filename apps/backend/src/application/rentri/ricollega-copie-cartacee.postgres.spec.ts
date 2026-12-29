@@ -185,6 +185,26 @@ describe('ricollega-copie-cartacee: Postgres reale', () => {
     expect(dopo.riepilogo.RICOLLEGATA).toBeUndefined()
   })
 
+  it('applica: consegna l elenco dei candidati prima di scrivere; se non si salva, non scrive nulla', async () => {
+    const s = await scenario()
+    let visti: Array<{ copiaId: string; esito: string; firId: string | null }> = []
+    await expect(
+      ricollegaCopieCartacee({
+        db: sistema,
+        applica: true,
+        primaDiScrivere: async r => {
+          visti = r.righe
+          throw new Error('disco pieno')
+        },
+      })
+    ).rejects.toThrow('disco pieno')
+    expect(visti.find(v => v.copiaId === s.copie.continuita)).toMatchObject({
+      esito: 'DA_RICOLLEGARE',
+      firId: s.continuita,
+    })
+    expect(await firDi(s.copie.continuita)).toBeNull()
+  })
+
   it('lo stesso numero consumato da due FIR e ambiguo: non si tocca', async () => {
     const az = await azienda()
     await fir(az, { vidimato: 'CCCC000001BC' })

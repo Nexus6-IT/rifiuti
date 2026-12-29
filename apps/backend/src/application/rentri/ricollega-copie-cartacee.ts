@@ -98,6 +98,8 @@ function codiceErrore(e: unknown): string {
 export async function ricollegaCopieCartacee(d: {
   db: Db
   applica: boolean
+  /** Riceve l'elenco dei candidati prima della prima scrittura: se fallisce, non si scrive nulla. */
+  primaDiScrivere?: (candidati: RapportoRicollegamento) => void | Promise<void>
 }): Promise<RapportoRicollegamento> {
   // Controllo di plausibilita': con un ruolo soggetto alla RLS si vedrebbero 0 FIR e «tutto a posto».
   const [visti] = await d.db.$queryRaw<Array<{ firs: bigint; copie: bigint }>>`
@@ -109,15 +111,35 @@ export async function ricollegaCopieCartacee(d: {
     )
   }
 
-  const righe: RigaRicollegamento[] = []
-  for (const c of await censisciCopieScollegate(d.db)) {
-    const base = { copiaId: c.copiaId, tenantId: c.tenantId, verso: c.verso, firId: c.firId }
-    if (!c.firId) {
-      righe.push({ ...base, esito: c.candidati === 0 ? 'NESSUN_FIR' : 'PIU_FIR' })
-      continue
+  const rapporto = (righe: RigaRicollegamento[], applicato: boolean): RapportoRicollegamento => {
+    const riepilogo: Record<string, number> = {}
+    for (const r of righe) riepilogo[r.esito] = (riepilogo[r.esito] ?? 0) + 1
+    return {
+      applicato,
+      copieTotali: Number(visti.copie),
+      scollegate: righe.length,
+      errori: riepilogo.ERRORE ?? 0,
+      riepilogo,
+      righe,
     }
-    if (!d.applica) {
-      righe.push({ ...base, esito: 'DA_RICOLLEGARE' })
+  }
+
+  const candidati = (await censisciCopieScollegate(d.db)).map(
+    (c): RigaRicollegamento => ({
+      copiaId: c.copiaId,
+      tenantId: c.tenantId,
+      verso: c.verso,
+      firId: c.firId,
+      esito: c.firId ? 'DA_RICOLLEGARE' : c.candidati === 0 ? 'NESSUN_FIR' : 'PIU_FIR',
+    })
+  )
+  if (!d.applica) return rapporto(candidati, false)
+
+  await d.primaDiScrivere?.(rapporto(candidati, false))
+  const righe: RigaRicollegamento[] = []
+  for (const c of candidati) {
+    if (c.esito !== 'DA_RICOLLEGARE') {
+      righe.push(c)
       continue
     }
     try {
@@ -125,22 +147,12 @@ export async function ricollegaCopieCartacee(d: {
         UPDATE "fir_copie_cartacee_rentri"
            SET "fir_id" = ${c.firId}::uuid, "aggiornata_il" = now()
          WHERE "id" = ${c.copiaId}::uuid AND "tenant_id" = ${c.tenantId}::uuid AND "fir_id" IS NULL`
-      righe.push({ ...base, esito: n === 1 ? 'RICOLLEGATA' : 'GIA_CORRETTA' })
+      righe.push({ ...c, esito: n === 1 ? 'RICOLLEGATA' : 'GIA_CORRETTA' })
     } catch (errore) {
-      righe.push({ ...base, esito: 'ERRORE', errore: codiceErrore(errore) })
+      righe.push({ ...c, esito: 'ERRORE', errore: codiceErrore(errore) })
     }
   }
-
-  const riepilogo: Record<string, number> = {}
-  for (const r of righe) riepilogo[r.esito] = (riepilogo[r.esito] ?? 0) + 1
-  return {
-    applicato: d.applica,
-    copieTotali: Number(visti.copie),
-    scollegate: righe.length,
-    errori: riepilogo.ERRORE ?? 0,
-    riepilogo,
-    righe,
-  }
+  return rapporto(righe, true)
 }
 
 /**

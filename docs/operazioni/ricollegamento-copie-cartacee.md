@@ -13,7 +13,7 @@ Il numero dell'ente di un FIR cartaceo emesso in continuità sta nella scorta de
 Per ogni copia con `fir_id` nullo cerca nella stessa azienda il FIR con quel numero dell'ente o, se non c'è, quello che ha consumato quel numero vidimato e non si è poi agganciato a un altro formulario. Se è uno solo, scrive `fir_id`.
 
 - `--verifica` (default): connessione in sola lettura imposta dal database e controllata prima di partire. Non scrive nulla.
-- `--applica --rapporto=<file>`: scrive solo `fir_id` (e `aggiornata_il`), solo se è ancora nullo. Rilanciare è sicuro.
+- `--applica --rapporto=<file>`: scrive solo `fir_id` (e `aggiornata_il`), solo se è ancora nullo. Rilanciare è sicuro. Prima della prima scrittura salva nel rapporto l'elenco dei candidati (`applicato: false`, esito `DA_RICOLLEGARE`); se il rapporto non si scrive, il database non viene toccato. Alla fine lo stesso file riporta gli esiti.
 
 Non chiama mai l'ente, non carica e non cancella copie, non chiude scansioni salvate né voci di riallineamento (quelle le chiude il giro ordinario).
 
@@ -50,4 +50,4 @@ unset DATABASE_URL
 
 ## Tornare indietro
 
-Le righe toccate sono quelle con esito `RICOLLEGATA` nel rapporto: per annullare si riporta `fir_id` a nullo su quei soli `copiaId`. Conservare quindi il rapporto dell'applica.
+Le righe toccate sono quelle con esito `RICOLLEGATA` nel rapporto: per annullare si riporta `fir_id` a nullo su quei soli `copiaId`. Conservare quindi il rapporto dell'applica. Se il comando si è interrotto a metà, il rapporto contiene ancora i candidati (`applicato: false`): le righe toccate sono, fra quelle, le copie che ora hanno proprio quel `fir_id`.
