@@ -29,6 +29,7 @@ import { StatoEnteBannerComponent } from '../../features/rentri/continuita/stato
 import { GuidaGuscioComponent } from '../../guida/guida-guscio.component'
 import { GuidaInvitoComponent } from '../../guida/guida-invito.component'
 import { GuidaPulsanteComponent } from '../../guida/guida-pulsante.component'
+import { puoCreareFir } from '../../features/fir/fir-permissions'
 
 interface AdminTenant {
   id: string
@@ -96,7 +97,6 @@ export function ordinaAziendePerGruppo(
 
   return risultato
 }
-import { puoCreareFir } from '../../features/fir/fir-permissions'
 
 @Component({
   selector: 'app-layout',

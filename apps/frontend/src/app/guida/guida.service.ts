@@ -1,4 +1,4 @@
-import { Injectable, InjectionToken, inject, signal } from '@angular/core'
+import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { NavigationEnd, Router } from '@angular/router'
 import { GuidaContesto } from './contesto'
@@ -39,10 +39,11 @@ export class GuidaService {
     })
   }
 
-  /** Letto negli effect: le schede si rivalutano quando arrivano i moduli. */
-  moduli(): string {
-    return this.ctx.moduli()
-  }
+  /**
+   * Letto negli effect: le schede si rivalutano quando arrivano i moduli. `computed`: la rilettura
+   * degli stessi moduli non riesegue gli effect (e non fa perdere la scheda scelta).
+   */
+  readonly moduli = computed(() => this.ctx.moduli())
 
   /** La scheda della URL (o `@guscio`), filtrata per ruolo e moduli. */
   async schedaPer(url: string): Promise<GuidaPagina | null> {

@@ -343,6 +343,17 @@ describe('guida: motore', () => {
     expect((pulsante.nativeElement as HTMLElement).innerHTML).toContain('guida-nuovo')
   })
 
+  it('gli stessi moduli riletti non fanno perdere la scheda scelta', async () => {
+    moduli.set(['spec'])
+    const f = await apriPannello()
+    await cerca(f, 'Beta')
+    risultato('Per chiudere Beta').click()
+    await assesta(f)
+    moduli.set(['spec'])
+    await assesta(f)
+    expect(uno('guida-titolo')!.textContent).toContain('Beta')
+  })
+
   it('una scheda scelta si legge nel pannello, senza cambiare pagina', async () => {
     const f = await apriPannello()
     await cerca(f, 'Beta')
