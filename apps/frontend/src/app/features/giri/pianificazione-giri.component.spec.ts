@@ -3,8 +3,10 @@ import {
   HttpClientTestingModule,
   HttpTestingController,
   TestRequest,
+  provideHttpClientTesting,
 } from '@angular/common/http/testing'
-import { Component } from '@angular/core'
+import { provideHttpClient, withInterceptors } from '@angular/common/http'
+import { Component, EnvironmentProviders, Provider } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { Location } from '@angular/common'
 import { provideLocationMocks } from '@angular/common/testing'
@@ -12,8 +14,11 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { RouterTestingHarness } from '@angular/router/testing'
 import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
+import { authInterceptor } from '../../core/interceptors/auth.interceptor'
+import { scritturaBloccataInterceptor } from '../../core/interceptors/scrittura-bloccata.interceptor'
 import { AuthService } from '../../core/services/auth.service'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
+import { ScritturaBloccataService } from '../../core/services/scrittura-bloccata.service'
 import { ToastService } from '../../core/services/toast.service'
 import { environment } from '../../../environments/environment'
 import { CampoDataComponent } from '../../shared/components/campo-data.component'
@@ -178,7 +183,11 @@ describe('PianificazioneGiriComponent', () => {
 
   let autenticato: boolean
 
-  async function monta(ruolo = 'OPERATOR', parametri: Record<string, string> = {}): Promise<void> {
+  async function monta(
+    ruolo = 'OPERATOR',
+    parametri: Record<string, string> = {},
+    altri: Array<Provider | EnvironmentProviders> = []
+  ): Promise<void> {
     finto = leafletFinto()
     autenticato = true
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error', 'info', 'warn'])
@@ -197,6 +206,7 @@ describe('PianificazioneGiriComponent', () => {
           provide: ActivatedRoute,
           useValue: { snapshot: { queryParamMap: convertToParamMap(parametri) } },
         },
+        ...altri,
       ],
     })
     fixture = TestBed.createComponent(PianificazioneGiriComponent)
@@ -369,6 +379,59 @@ describe('PianificazioneGiriComponent', () => {
     await clic('pg-conferma')
     expect(fixture.componentInstance.puoUscire()).toBeTrue()
     http.expectOne(`${base}/conferma`).flush({ aggiornati: 1 })
+  })
+
+  it('azienda cambiata in un’altra scheda: conferma non inviata, correzioni salve, pagina usabile', async () => {
+    let dellaScheda = true
+    await monta('OPERATOR', {}, [
+      // Stesso ordine di app.config.ts.
+      provideHttpClient(withInterceptors([scritturaBloccataInterceptor, authInterceptor])),
+      provideHttpClientTesting(),
+      {
+        provide: AuthService,
+        useValue: {
+          currentUser: () => ({ role: 'OPERATOR' }),
+          isAuthenticated: () => true,
+          getAccessToken: () => 'token',
+          eDellaScheda: () => dellaScheda,
+        },
+      },
+    ])
+    await proponi()
+    await sposta('r1', 'm2', 1)
+    const corretta = proposta({
+      giri: [
+        giro(1, [tappa('r2', 1, { versione: 4 })]),
+        giro(2, [tappa('r3', 1, { versione: 7 }), tappa('r1', 2)]),
+      ],
+    })
+    await rispondi(valuta(), corretta)
+
+    dellaScheda = false
+    await clic('pg-conferma')
+    http.expectNone(`${base}/conferma`)
+    expect(TestBed.inject(ScritturaBloccataService).visibile()).toBeTrue()
+    // Lo stesso fatto dell'avviso, non un errore di permessi.
+    expect(fixture.componentInstance.errore()).toBe(
+      "Non salvato: azienda o utente cambiati in un'altra scheda."
+    )
+    expect(testo('pg-messaggio')).not.toContain('Giri confermati')
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(tappeDi('pg-giro-m2')).toEqual(['r3', 'r1'])
+    expect(bottone('pg-conferma').disabled).toBeFalse()
+    const uscita = fixture.componentInstance.puoUscire()
+    expect(fixture.componentInstance.daScartare()?.etichetta).toBe('Esci senza confermare')
+    fixture.componentInstance.annullaScarto()
+    expect(await uscita).toBeFalse()
+    await ridisegna()
+
+    // Tornata l'azienda di prima si conferma, e l'errore sparisce.
+    dellaScheda = true
+    await clic('pg-conferma')
+    http.expectOne(`${base}/conferma`).flush({ aggiornati: 3 })
+    await ridisegna()
+    expect(fixture.componentInstance.errore()).toBeNull()
+    expect(testo('pg-messaggio')).toContain('Giri confermati')
   })
 
   it('chiudere o ricaricare la scheda avvisa solo con correzioni non confermate', async () => {
