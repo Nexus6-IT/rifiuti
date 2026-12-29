@@ -49,6 +49,12 @@ Con `STRIPE_SECRET_KEY` vuota la fatturazione è spenta. Prima di valorizzarla:
   richieste. Rinviare pochi eventi per volta; con molte aziende, prima, alzare `connection_limit` o elaborarli in coda.
 - **Una sola istanza del backend.** L'elenco degli eventi già elaborati è in memoria. Con più istanze il lock evita
   scritture incrociate, ma lo stesso evento può essere elaborato due volte e azzerare i moduli personalizzati.
+- **Dalle chiavi di prova a quelle reali.** Azzerare prima `stripeCustomerId` e `stripeSubscriptionId` delle aziende usate
+  per le prove: con le chiavi reali quegli id non esistono, quindi checkout ed eventi di quelle aziende fallirebbero.
+- **Aziende gestite a mano.** Elencare quelle senza `stripeSubscriptionId` con piano o moduli concordati: se ricevono un
+  abbonamento attivo, piano e limiti diventano quelli di Stripe e i moduli personalizzati si azzerano.
+- **Due abbonamenti attivi per la stessa azienda.** Il secondo viene ignorato con un solo `warn` nel log e il cliente paga
+  due volte. Controllare i doppioni dal pannello di Stripe, soprattutto dopo averne creato uno a mano.
 
 ### Stripe: «Prezzo Stripe non configurato» (log e Bugsink)
 

@@ -4,7 +4,7 @@
  * Gestisce:
  *  - Creazione sessioni checkout/portal Stripe
  *  - Aggiornamento dello stato di abbonamento del tenant
- *  - Processing degli eventi webhook (idempotente via Redis)
+ *  - Processing degli eventi webhook (idempotente: elenco in memoria, una sola istanza)
  *
  * ATTIVARE: impostare STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET e i
  * STRIPE_PRICE_ID_* in .env di produzione.
