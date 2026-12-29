@@ -160,6 +160,56 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     expect(cartacee.righe[0].firId).toBeNull()
   })
 
+  describe('dopo il cambio della sede principale', () => {
+    const NUOVA = 'OP1234ABC000003-AB0003'
+
+    async function incertaSullaSedeDiPrima() {
+      const prova = costruisci(fir(), { avvio: Object.assign(new Error('boom'), { status: 500 }) })
+      await prova.uc.execute(comando()).catch(() => undefined)
+      prova.cartacee.righe[0].caricataIl = new Date(Date.now() - 11 * 60_000)
+      prova.unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
+      prova.client.caricaCopiaCartacea.mockResolvedValue({ transazioneId: 'tx-2' })
+      prova.client.caricaCopiaCartacea.mockClear()
+      return prova
+    }
+
+    it('la copia incerta si cerca sulla sua sede: se c’è, si chiede e non si invia', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => ({
+        risultati: s === SITO ? [{ numero_fir: NUMERO, identificativo: 'copia-A' }] : [],
+        paging: {},
+      }))
+
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_DA_VERIFICARE' },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('riconosciuta, la copia resta della sede su cui è stata trovata', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => ({
+        risultati: s === SITO ? [{ numero_fir: NUMERO, identificativo: 'copia-A' }] : [],
+        paging: {},
+      }))
+
+      const esito = await uc.execute(
+        comando({ conferma: { userId: 'u-1', copiaRiconosciuta: 'copia-A' } })
+      )
+
+      expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: SITO })
+    })
+
+    it('il nuovo invio confermato parte dalla sede del tentativo incerto', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+
+      const esito = await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
+
+      expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(SITO)
+      expect(esito.copia).toMatchObject({ numIscrSito: SITO })
+    })
+  })
+
   it('la stessa scansione per lo stesso FIR non si ricarica', async () => {
     const { uc, client } = costruisci(fir())
     await uc.execute(comando())

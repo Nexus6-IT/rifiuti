@@ -171,7 +171,14 @@ export class TrasmettiFirPericolosoUseCase {
         numIscrSitoProduttore
       )
     }
-    const inVigore = await this.trasmissioni.inVigore(tenantId, firId, sede.numIscrSito)
+    // La trasmissione in vigore si cerca su TUTTE le sedi: la principale puo' essere cambiata. Si opera dalla sede
+    // della riga gia' presente (in vigore, altrimenti tentativo ancora aperto): l'ente sostituisce solo a parita' di
+    // unita' locale, e un esito incerto si cerca dove e' partito.
+    const inVigore = await this.trasmissioni.inVigore(tenantId, firId)
+    const aperta = (await this.trasmissioni.elencaDelFir(tenantId, firId)).find(
+      t => t.stato === 'ESTRATTA'
+    )
+    const sito = inVigore?.numIscrSito ?? aperta?.numIscrSito ?? sede.numIscrSito
     if (inVigore && !comando.sostituisci) {
       throw DomainException.businessRuleViolation(
         'TRASMISSIONE_GIA_PRESENTE',
@@ -201,7 +208,7 @@ export class TrasmettiFirPericolosoUseCase {
       {
         firId,
         numeroFir,
-        numIscrSito: sede.numIscrSito,
+        numIscrSito: sito,
         numIscrSitoProduttore: numIscrSitoProduttore ?? null,
         xfirSha256: xfir.sha256,
         codiceEer,
@@ -230,7 +237,7 @@ export class TrasmettiFirPericolosoUseCase {
     let formulario: Record<string, unknown>
     try {
       const estratto = await this.estrai(
-        sede.numIscrSito,
+        sito,
         numeroFir,
         xfir.contenuto.toString('base64'),
         tenantId,
@@ -260,7 +267,7 @@ export class TrasmettiFirPericolosoUseCase {
     let identificativo: string | null
     try {
       const risposta = await this.client.inviaTrasmissione(
-        sede.numIscrSito,
+        sito,
         formulario,
         numIscrSitoProduttore ? { numIscrSitoProduttore } : undefined,
         tenantId
@@ -271,7 +278,7 @@ export class TrasmettiFirPericolosoUseCase {
         // Il POST e' partito (uno solo, mai ripetuto) ma non si sa se l'ente l'ha acquisito: si cerca presso l'ente.
         const trovato = await this.cercaTrasmissionePresso(
           riga,
-          sede.numIscrSito,
+          sito,
           numeroFir,
           numIscrSitoProduttore ?? null,
           tenantId

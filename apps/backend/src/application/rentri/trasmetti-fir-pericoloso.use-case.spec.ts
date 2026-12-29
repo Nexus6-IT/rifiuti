@@ -4,6 +4,7 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { TrasmettiFirPericolosoUseCase } from './trasmetti-fir-pericoloso.use-case'
 import { TrasmissioniRentriInMemoria } from './trasmissioni-rentri.in-memoria'
+import { MOTIVO_ESITO_INCERTO } from './trasmissioni-rentri.port'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
@@ -150,7 +151,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       logger,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    return { uc, client, xfir, scarica, trasmissioni, prisma, destinatarioCorrente }
+    return { uc, client, xfir, scarica, trasmissioni, prisma, destinatarioCorrente, unita }
   }
 
   const cmd = (f: FIR, extra: object = {}) => ({ firId: f.id, tenantId: TENANT, ...extra })
@@ -260,6 +261,60 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       sostituitaDaId: seconda.trasmissione.id,
     })
     expect((await trasmissioni.inVigore(TENANT, f.id))?.id).toBe(seconda.trasmissione.id)
+  })
+
+  describe('dopo il cambio della sede principale', () => {
+    const NUOVA = 'OP1234ABC000003-AB0003'
+
+    it('un FIR trasmesso dalla sede di prima non si ritrasmette senza conferma, e la sostituzione parte da lì', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni, unita } = costruisci(f)
+      const prima = await uc.execute(cmd(f))
+      unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
+      client.inviaTrasmissione.mockResolvedValue({ identificativo: 'tr-ente-2' })
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_GIA_PRESENTE')
+      expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+
+      const seconda = await uc.execute(cmd(f, { sostituisci: true }))
+      expect(client.inviaTrasmissione).toHaveBeenLastCalledWith(
+        SITO,
+        FORMULARIO,
+        undefined,
+        TENANT
+      )
+      expect(seconda.sostituita).toMatchObject({ id: prima.trasmissione.id, stato: 'ANNULLATA' })
+      expect(trasmissioni.righe.filter(r => r.stato === 'TRASMESSA')).toHaveLength(1)
+    })
+
+    it('un tentativo ancora aperto sulla sede di prima blocca anche dalla nuova', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni, unita } = costruisci(f)
+      await trasmissioni.creaEstratta(TENANT, { firId: f.id, numeroFir: NUMERO, numIscrSito: SITO })
+      unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_IN_CORSO')
+      expect(client.estraiDatiXfir).not.toHaveBeenCalled()
+    })
+
+    it('un esito incerto scaduto si riprende dalla sua sede, non dalla nuova', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni, unita } = costruisci(f)
+      const incerta = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: SITO,
+      })
+      await trasmissioni.segnaIncerta(TENANT, incerta.id, MOTIVO_ESITO_INCERTO)
+      trasmissioni.righe[0].aggiornataIl = new Date(Date.now() - 11 * 60_000)
+      unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
+
+      const esito = await uc.execute(cmd(f))
+
+      expect(client.inviaTrasmissione).toHaveBeenCalledWith(SITO, FORMULARIO, undefined, TENANT)
+      expect(esito.trasmissione.numIscrSito).toBe(SITO)
+      expect(trasmissioni.righe.find(r => r.id === incerta.id)?.stato).toBe('ERRORE')
+    })
   })
 
   it('destinatario successivo (P8): riconosciuto come soggetto solo dopo le condizioni locali', async () => {
@@ -390,18 +445,6 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       await seme(trasmissioni, f, 11 * 60_000)
       expect((await uc.execute(cmd(f))).trasmissione.stato).toBe('TRASMESSA')
       expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
-    })
-
-    it('un altra unita locale dello stesso FIR non e bloccata', async () => {
-      const f = fir()
-      const { uc, trasmissioni } = costruisci(f)
-      const altra = await trasmissioni.creaEstratta(TENANT, {
-        firId: f.id,
-        numeroFir: NUMERO,
-        numIscrSito: 'OP1234ABC000003-AB0003',
-      })
-      expect(altra.stato).toBe('ESTRATTA')
-      expect((await uc.execute(cmd(f))).trasmissione.stato).toBe('TRASMESSA')
     })
 
     it('due richieste in parallelo: una sola estrae e trasmette, l altra riceve 409', async () => {

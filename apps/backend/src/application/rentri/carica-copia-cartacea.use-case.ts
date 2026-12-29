@@ -229,11 +229,17 @@ export class CaricaCopiaCartaceaUseCase {
       })
     }
 
+    // Un tentativo senza esito si riprende dalla sede da cui e' partito, non da quella principale di oggi.
+    const sito = ultimo?.numIscrSito ?? sede.numIscrSito
+    const siti = [
+      ...new Set([sito, sede.numIscrSito, ...sospesi.flatMap(s => s.numIscrSito ?? [])]),
+    ]
+
     const nomeFile = nomeFileSicuro(comando.file.nomeFile, mime)
     const dati = {
       firId: fir?.id ?? null,
       numeroFir,
-      numIscrSito: sede.numIscrSito,
+      numIscrSito: sito,
       nomeFile,
       mime,
       dimensioneByte: comando.file.contenuto.length,
@@ -243,12 +249,7 @@ export class CaricaCopiaCartaceaUseCase {
     }
 
     // --- L'elenco dell'ente si legge SEMPRE prima di inviare: dopo il POST le copie che c'erano gia' non sono la nostra.
-    const trovate = await this.cercaGiaCaricate(
-      sede.numIscrSito,
-      numeroFir,
-      giaRegistrati,
-      tenantId
-    )
+    const trovate = await this.cercaSulleSedi(siti, numeroFir, giaRegistrati, tenantId)
     // Una copia che l'ente ha e che nessun nostro esito conferma non si adotta e non si ignora: il contratto non espone
     // il file, quindi se e' quella giusta lo dice una persona. Finche' non risponde non parte alcun invio.
     if (conferma?.copiaRiconosciuta) {
@@ -264,6 +265,7 @@ export class CaricaCopiaCartaceaUseCase {
         tenantId,
         {
           ...dati,
+          numIscrSito: voce.sito,
           verso: 'CARICATA',
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
@@ -377,7 +379,7 @@ export class CaricaCopiaCartaceaUseCase {
     let accettato = false
     try {
       const avvio = await this.copieClient.caricaCopiaCartacea(
-        sede.numIscrSito,
+        sito,
         corpo,
         { entro },
         tenantId
@@ -442,7 +444,7 @@ export class CaricaCopiaCartaceaUseCase {
     // L'esito non porta l'identificativo: lo si cerca fra le copie caricate dall'unita' locale.
     if (!identificativo) {
       const nuove = await this.compareDopoInvio(
-        sede.numIscrSito,
+        sito,
         numeroFir,
         new Set([...giaRegistrati, ...trovate.map(v => v.identificativo)]),
         tenantId
@@ -577,6 +579,22 @@ export class CaricaCopiaCartaceaUseCase {
         errore: errore instanceof Error ? errore.message : String(errore),
       })
     }
+  }
+
+  /** Le copie da riconoscere su tutte le sedi indicate, ognuna con la sede su cui compare. */
+  private async cercaSulleSedi(
+    siti: string[],
+    numeroFir: string,
+    giaRegistrati: ReadonlySet<string>,
+    tenantId: string
+  ): Promise<Array<CopiaPressoEnte & { sito: string }>> {
+    const viste = new Map<string, CopiaPressoEnte & { sito: string }>()
+    for (const sito of siti) {
+      for (const v of await this.cercaGiaCaricate(sito, numeroFir, giaRegistrati, tenantId)) {
+        if (!viste.has(v.identificativo)) viste.set(v.identificativo, { ...v, sito })
+      }
+    }
+    return [...viste.values()]
   }
 
   /**
