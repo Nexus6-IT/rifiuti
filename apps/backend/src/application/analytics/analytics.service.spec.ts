@@ -335,8 +335,9 @@ describe('AnalyticsService', () => {
       await prevedi([])
       const [testi, ...parametri] = (prisma.$queryRaw as jest.Mock).mock.calls[0]
       const { sql, values } = Prisma.sql(testi, ...parametri)
-      expect(values).toContainEqual(new Date(Date.UTC(2026, 10, 1)))
-      expect(values).toContainEqual(new Date(Date.UTC(2026, 4, 1)))
+      // Mezzanotte di Roma del 1° novembre (ora solare) e del 1° maggio (ora legale).
+      expect(values).toContainEqual(new Date('2026-10-31T23:00:00Z'))
+      expect(values).toContainEqual(new Date('2026-04-30T22:00:00Z'))
       expect(sql).toContain(`${SQL_DATA_FIR.sql} >= ?`)
       expect(sql).toContain(`${SQL_DATA_FIR.sql} < ?`)
       expect(sql).not.toContain('<=')
