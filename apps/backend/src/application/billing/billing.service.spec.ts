@@ -10,6 +10,7 @@
  *  - handlePaymentSucceeded: riporta a ACTIVE se era SUSPENDED
  */
 
+import * as Sentry from '@sentry/node'
 import { Test, TestingModule } from '@nestjs/testing'
 import { ConfigService } from '@nestjs/config'
 import { Prisma, SubscriptionStatus, SubscriptionTier } from '@prisma/client'
@@ -17,6 +18,8 @@ import { BillingService } from './billing.service'
 import { StripeService } from './stripe.service'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ContrattoGruppoService } from './contratto-gruppo.service'
+
+jest.mock('@sentry/node', () => ({ captureMessage: jest.fn() }))
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
@@ -225,6 +228,7 @@ describe('BillingService', () => {
         expect.objectContaining({
           customerId: 'cus_test123',
           priceId: 'price_professional_test',
+          piano: 'PROFESSIONAL',
         })
       )
     })
@@ -555,7 +559,7 @@ describe('BillingService', () => {
             customer: 'cus_test123',
             status: 'active',
             current_period_end: 0,
-            items: { data: [] },
+            items: { data: [{ price: { id: 'price_professional_test' } }] },
             metadata: {},
           },
         },
@@ -689,6 +693,102 @@ describe('BillingService', () => {
 
       await service.processWebhookEvent(evento('evt_checkout_retry'))
       expect(mockPrisma.tenant.update).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('prezzo Stripe non configurato', () => {
+    const abbonamento = (status = 'active') => ({
+      id: 'sub_1',
+      status,
+      customer: 'cus_1',
+      metadata: { tenantId: 'tenant-uuid-1' },
+      current_period_end: 1_800_000_000,
+      items: { data: [{ price: { id: 'price_sconosciuto' } }] },
+    })
+    const aggiornato = (id: string, status?: string) =>
+      ({
+        id,
+        type: 'customer.subscription.updated',
+        data: { object: abbonamento(status) },
+      }) as any
+    const concluso = (id: string, metadata: Record<string, string>) =>
+      ({
+        id,
+        type: 'checkout.session.completed',
+        data: { object: { metadata, subscription: 'sub_1' } },
+      }) as any
+    const dati = () => (mockPrisma.tenant.update as jest.Mock).mock.calls[0][0].data
+
+    it('piano, limiti e moduli restano; stato e scadenza si aggiornano; il webhook e’ accettato', async () => {
+      await service.processWebhookEvent(aggiornato('evt_prezzo_1', 'past_due'))
+
+      expect(mockPrisma.tenant.update).toHaveBeenCalledTimes(1)
+      expect(dati()).toEqual({
+        stripeSubscriptionId: 'sub_1',
+        subscriptionStatus: SubscriptionStatus.SUSPENDED,
+        subscriptionEnd: new Date(1_800_000_000 * 1000),
+      })
+    })
+
+    it('segnala l’errore con gli id di prezzo, abbonamento e azienda, e nient’altro', async () => {
+      const log = jest.spyOn((service as any).logger, 'error').mockImplementation(() => undefined)
+
+      await service.processWebhookEvent(aggiornato('evt_prezzo_2'))
+
+      expect(log).toHaveBeenCalledTimes(1)
+      expect(log.mock.calls[0]).toEqual([
+        expect.stringMatching(/price_sconosciuto.*sub_1.*tenant-uuid-1/),
+      ])
+      expect(Sentry.captureMessage).toHaveBeenCalledWith('Prezzo Stripe non configurato', {
+        level: 'error',
+        tags: { tenantId: 'tenant-uuid-1', prezzo: 'price_sconosciuto', abbonamento: 'sub_1' },
+      })
+    })
+
+    it('attivazione iniziale: vale il piano acquistato, e l’errore si segnala lo stesso', async () => {
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue(abbonamento())
+
+      await service.processWebhookEvent(
+        concluso('evt_prezzo_3', { tenantId: 'tenant-uuid-1', piano: 'ENTERPRISE' })
+      )
+
+      expect(dati()).toEqual(
+        expect.objectContaining({
+          subscriptionTier: SubscriptionTier.ENTERPRISE,
+          subscriptionStatus: SubscriptionStatus.ACTIVE,
+          userLimitTotal: 0,
+        })
+      )
+      expect(Sentry.captureMessage).toHaveBeenCalledTimes(1)
+    })
+
+    it('un piano non valido nei metadati non si applica', async () => {
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue(abbonamento())
+
+      await service.processWebhookEvent(
+        concluso('evt_prezzo_4', { tenantId: 'tenant-uuid-1', piano: 'TRIAL' })
+      )
+
+      expect(dati()).not.toHaveProperty('subscriptionTier')
+    })
+
+    it('un nuovo checkout con quell’abbonamento gia’ registrato non riscrive l’azienda', async () => {
+      Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+        makeTenant({
+          subscriptionTier: SubscriptionTier.ENTERPRISE,
+          subscriptionStatus: SubscriptionStatus.ACTIVE,
+          stripeCustomerId: 'cus_1',
+          stripeSubscriptionId: 'sub_1',
+        })
+      )
+      ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_1')
+      ;(mockStripeService.abbonamentoVivo as jest.Mock).mockResolvedValue(abbonamento())
+
+      await expect(
+        service.createCheckoutSession('tenant-uuid-1', 'ENTERPRISE', 'https://app.example.com')
+      ).rejects.toMatchObject({ response: { error: 'ABBONAMENTO_GIA_ATTIVO' } })
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
     })
   })
 })

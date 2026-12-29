@@ -20,6 +20,7 @@ import {
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { SubscriptionStatus, SubscriptionTier, Prisma } from '@prisma/client'
+import * as Sentry from '@sentry/node'
 import Stripe from 'stripe'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { StripeService } from './stripe.service'
@@ -47,6 +48,12 @@ export interface BillingStatusDto {
   /** true se Stripe NON è configurato: la UI mostra il banner "modalità test" e disabilita gli upgrade. */
   testMode: boolean
 }
+
+/** Piani che si comprano con un checkout: gli unici validi nei metadati della sessione. */
+const PIANI_ACQUISTABILI: readonly SubscriptionTier[] = [
+  SubscriptionTier.PROFESSIONAL,
+  SubscriptionTier.ENTERPRISE,
+]
 
 /** Stati di un abbonamento trovato su Stripe che valgono come contratto (non `incomplete`/`paused`). */
 const STATI_DA_RIALLINEARE: readonly Stripe.Subscription.Status[] = [
@@ -218,7 +225,7 @@ export class BillingService {
         // solo se differisce, perche' l'aggiornamento azzera i moduli personalizzati.
         const diverso =
           tenant.stripeSubscriptionId !== vivo.id ||
-          tenant.subscriptionTier !== this.tierDi(vivo) ||
+          tenant.subscriptionTier !== (this.tierDi(vivo) ?? tenant.subscriptionTier) ||
           tenant.subscriptionStatus !== this.mapStripeStatus(vivo.status)
         if (diverso && STATI_DA_RIALLINEARE.includes(vivo.status)) {
           await this.applySubscriptionUpdate(tenantId, vivo)
@@ -233,6 +240,7 @@ export class BillingService {
         customerId,
         priceId,
         tenantId,
+        piano: planTier,
         successUrl: `${baseUrl}/abbonamento?success=1`,
         cancelUrl: `${baseUrl}/abbonamento?cancelled=1`,
       })
@@ -388,7 +396,12 @@ export class BillingService {
       return
     }
 
-    await this.applySubscriptionUpdate(tenantId, subscription)
+    // Prezzo non riconosciuto all'attivazione: vale il piano acquistato, cosi' chi ha pagato ha il servizio.
+    await this.applySubscriptionUpdate(
+      tenantId,
+      subscription,
+      PIANI_ACQUISTABILI.find(piano => piano === session.metadata?.piano)
+    )
 
     this.logger.log(`Abbonamento attivato: tenant=${tenantId} sub=${subscriptionId}`)
   }
@@ -494,9 +507,26 @@ export class BillingService {
 
   // ─── Utilities ────────────────────────────────────────────────────────────
 
-  private tierDi(subscription: Stripe.Subscription): SubscriptionTier {
+  /** Il piano del prezzo pagato, o null se il prezzo non e' fra quelli configurati. */
+  private tierDi(subscription: Stripe.Subscription): SubscriptionTier | null {
     const priceId = subscription.items?.data[0]?.price?.id
-    return (priceId && this.priceIds[priceId]) || SubscriptionTier.PROFESSIONAL
+    return (priceId && this.priceIds[priceId]) || null
+  }
+
+  /** Errore di configurazione, da correggere a mano. Solo identificativi, nessun dato personale. */
+  private segnalaPrezzoNonConfigurato(tenantId: string, subscription: Stripe.Subscription): void {
+    const prezzo = subscription.items?.data[0]?.price?.id ?? 'assente'
+    this.logger.error(
+      `Prezzo Stripe non configurato: prezzo=${prezzo} sub=${subscription.id} tenant=${tenantId}`
+    )
+    try {
+      Sentry.captureMessage('Prezzo Stripe non configurato', {
+        level: 'error',
+        tags: { tenantId, prezzo, abbonamento: subscription.id },
+      })
+    } catch {
+      // Bugsink irraggiungibile: l'esito del webhook non cambia
+    }
   }
 
   /** La fattura riguarda un abbonamento diverso da quello registrato (un doppione). */
@@ -509,11 +539,18 @@ export class BillingService {
     return !!id && !!tenant.stripeSubscriptionId && id !== tenant.stripeSubscriptionId
   }
 
+  /**
+   * Con un prezzo non configurato si aggiornano solo stato e scadenza, e il piano resta (o vale
+   * `pianoAcquistato`). Non si lancia: ritentare il webhook non correggerebbe la configurazione.
+   */
   private async applySubscriptionUpdate(
     tenantId: string,
-    subscription: Stripe.Subscription
+    subscription: Stripe.Subscription,
+    pianoAcquistato: SubscriptionTier | null = null
   ): Promise<void> {
-    const tier = this.tierDi(subscription)
+    const tierPagato = this.tierDi(subscription)
+    if (!tierPagato) this.segnalaPrezzoNonConfigurato(tenantId, subscription)
+    const tier = tierPagato ?? pianoAcquistato
     const status = this.mapStripeStatus(subscription.status)
     const subscriptionEnd = subscription.current_period_end
       ? new Date(subscription.current_period_end * 1000)
@@ -531,17 +568,15 @@ export class BillingService {
     tenantId: string,
     params: {
       stripeSubscriptionId?: string
-      tier: SubscriptionTier
+      /** Null = piano, limiti e moduli restano quelli di prima. */
+      tier: SubscriptionTier | null
       status: SubscriptionStatus
       subscriptionEnd?: Date | null
     }
   ): Promise<void> {
-    const planLimits = this.getLimitsForTier(params.tier)
-
     await this.prisma.tenant.update({
       where: { id: tenantId },
       data: {
-        subscriptionTier: params.tier,
         subscriptionStatus: params.status,
         ...(params.stripeSubscriptionId
           ? { stripeSubscriptionId: params.stripeSubscriptionId }
@@ -551,10 +586,14 @@ export class BillingService {
           : {}),
         // Reset featureFlags a null → si derivano dal piano (fix feature-flag propagation).
         // Non usare override fisso: così i nuovi piani vengono automaticamente applicati.
-        featureFlags: Prisma.DbNull,
-        featureTolte: Prisma.DbNull,
-        firLimitPerMonth: planLimits.firLimitPerMonth,
-        userLimitTotal: planLimits.userLimitTotal,
+        ...(params.tier
+          ? {
+              subscriptionTier: params.tier,
+              featureFlags: Prisma.DbNull,
+              featureTolte: Prisma.DbNull,
+              ...this.getLimitsForTier(params.tier),
+            }
+          : {}),
       },
     })
   }
