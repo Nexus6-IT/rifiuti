@@ -333,6 +333,10 @@ export class FIRControllerV2 {
     if (dto.dataTo) {
       filters.dataTo = new Date(dto.dataTo)
     }
+    const numero = dto.numero?.trim()
+    if (numero) {
+      filters.numero = numero
+    }
 
     // Build pagination object
     const pagination = {

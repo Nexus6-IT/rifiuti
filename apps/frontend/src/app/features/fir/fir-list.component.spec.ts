@@ -116,6 +116,7 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
         1,
         100000,
         'EMESSO' as FIRStato,
+        undefined,
       ])
       expect(esporta.exportFIRListToExcel).toHaveBeenCalledWith([fir(1), fir(2), fir(3)])
       component.exportToPDF()
@@ -155,6 +156,58 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
       component.exportToExcel()
       component.exportToPDF()
       expect(firService.getFIRList).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('elenco: apertura, ricerca ed esportazione', () => {
+    const riga = {
+      id: 'f9',
+      numeroProgressivo: 'FIR-2026-000009',
+      stato: 'EMESSO',
+      rentriNumeroFir: 'MI-0001-000042',
+      rifiuto: { cerCode: '150101', quantita: 1, unitaMisura: 'kg' },
+    } as unknown as FIR
+    const el = () => fixture.nativeElement as HTMLElement
+
+    it('il numero del formulario apre il suo dettaglio', () => {
+      component.firList = [riga]
+      fixture.detectChanges()
+      const link = el().querySelector<HTMLAnchorElement>('[data-testid="fir-apri-f9"]')!
+      expect(link.getAttribute('href')).toBe('/fir/f9')
+      expect(link.textContent!.trim()).toBe('FIR-2026-000009')
+    })
+
+    it('il testo cercato arriva al backend, anche nell esportazione', () => {
+      const campo = el().querySelector<HTMLInputElement>('#fir-search')!
+      campo.value = ' 000009 '
+      campo.dispatchEvent(new Event('input'))
+      expect(firService.getFIRList.calls.mostRecent().args).toEqual([1, 10, undefined, '000009'])
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.mostRecent().args).toEqual([
+        1,
+        100000,
+        undefined,
+        '000009',
+      ])
+    })
+
+    it('una risposta in ritardo di una ricerca superata non sovrascrive l elenco', () => {
+      const lenta = new Subject<never>()
+      firService.getFIRList.and.returnValue(lenta)
+      component.onSearch()
+      firService.getFIRList.and.returnValue(of({ items: [riga], total: 1 }) as never)
+      component.onSearch()
+      lenta.next({ items: [], total: 0 } as never)
+      expect(component.firList).toEqual([riga])
+    })
+
+    it('il pulsante «Esporta» apre il menu con i due formati', () => {
+      component.firList = [riga]
+      fixture.detectChanges()
+      el().querySelector<HTMLButtonElement>('[data-guida="fir.esporta"] button')!.click()
+      fixture.detectChanges()
+      expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Esporta PDF')
+      expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Esporta Excel')
     })
   })
 
@@ -1150,6 +1203,25 @@ describe('FirListComponent — modifica delle bozze', () => {
     expect(component.motivoNonModificabileRiga(component.firList[1])).toContain('RENTRI')
     expect(component.motivoNonModificabileRiga(component.firList[0])).toBeUndefined()
     expect(component.motivoNonModificabileRiga(component.firList[2])).toBeUndefined()
+  })
+
+  it('un VIEWER non vede le azioni sul ciclo di vita, che il server rifiuterebbe', () => {
+    const riga = (id: string, stato: FIRStato) =>
+      bozza({ id, stato, numeroProgressivo: id, modificabile: false, rentriNumeroFir: undefined })
+    setup({
+      role: 'VIEWER',
+      righe: [
+        riga('b', FIRStato.BOZZA),
+        riga('e', FIRStato.EMESSO),
+        riga('t', FIRStato.IN_TRANSITO),
+      ],
+    })
+    const azioni = Array.from(el().querySelectorAll('.row-actions'))
+    expect(azioni.length).toBe(3)
+    for (const a of azioni) {
+      expect(a.querySelector('button')).toBeNull()
+      expect(a.textContent!.trim()).toBe('—')
+    }
   })
 
   it('un VIEWER non vede «Modifica»', () => {

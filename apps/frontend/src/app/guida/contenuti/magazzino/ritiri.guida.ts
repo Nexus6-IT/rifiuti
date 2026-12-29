@@ -19,6 +19,10 @@ export const GUIDA_RITIRI: GuidaPagina = {
         '**Da generare**, **FIR in bozza**, **FIR emesso**, **In trasporto**, **Consegnato**, **Non eseguito** o **Annullato**.',
     },
     { nome: 'Distinta', testo: 'Scarica il PDF dei ritiri di un giorno.' },
+    {
+      nome: 'Ritiri del giorno',
+      testo: 'Apre il giro di un giorno, pensato anche per il telefono.',
+    },
   ],
   comeSiFa: [
     {

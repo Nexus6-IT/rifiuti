@@ -87,8 +87,16 @@ export function messaggioErrore(e: unknown, ripiego: string): string {
       [closeOnEscape]="!inElaborazione()"
       [style]="{ width: '640px', maxWidth: '95vw' }"
       closeAriaLabel="Chiudi la finestra degli abbinamenti"
+      [focusOnShow]="false"
+      (onShow)="focalizza()"
     >
-      <p *ngIf="!modifica()" class="ab-nota" role="status" data-testid="caricamento-proposta">
+      <p
+        *ngIf="!modifica()"
+        class="ab-nota"
+        role="status"
+        tabindex="-1"
+        data-testid="caricamento-proposta"
+      >
         Caricamento della proposta...
       </p>
       <div *ngIf="modifica() as m" data-testid="editor">
@@ -305,13 +313,25 @@ export class AbbinamentoScaricoDialogComponent implements OnChanges, OnDestroy {
               r => !p.candidati.some(c => chiaveCarico(c) === chiaveCarico(r.carico))
             ),
           })
-          setTimeout(() => document.getElementById('ab-q-0')?.focus())
+          setTimeout(() => this.focalizza())
         },
         error: e => {
           this.toast.error(messaggioErrore(e, 'Impossibile caricare la proposta.'))
           this.visibleChange.emit(false)
         },
       })
+  }
+
+  /**
+   * Il focus non resta mai fuori dalla finestra: primo campo; senza carichi il pulsante «Annulla»;
+   * durante il caricamento l'avviso di attesa.
+   */
+  focalizza(): void {
+    const meta =
+      document.getElementById('ab-q-0') ??
+      document.querySelector<HTMLElement>('[data-testid="annulla-modifica"] button') ??
+      document.querySelector<HTMLElement>('[data-testid="caricamento-proposta"]')
+    meta?.focus()
   }
 
   /** La classe del carico è nota e non è quella attesa dallo scarico. */

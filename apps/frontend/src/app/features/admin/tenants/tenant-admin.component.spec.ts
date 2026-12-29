@@ -476,6 +476,26 @@ describe('TenantAdminComponent - permesso delle pesate simulate', () => {
     })
   }
 
+  it("l'ADMIN modifica solo le aziende che ha creato: sulle altre niente matita", async () => {
+    await avvia('ADMIN')
+    component.tenants.set([
+      tenant({ id: 'propria', ownerUserId: 'u1' }),
+      tenant({ id: 'appartenenza', ownerUserId: null }),
+      tenant({ id: 'altrui', ownerUserId: 'u2' }),
+    ])
+    fixture.detectChanges()
+    const matite = fixture.nativeElement.querySelectorAll('[data-testid="azione-principale"]')
+    expect(matite.length).toBe(1)
+  })
+
+  it('il SUPER_ADMIN le modifica tutte', async () => {
+    await avvia('SUPER_ADMIN')
+    component.tenants.set([tenant({ id: 'a', ownerUserId: null }), tenant({ id: 'b' })])
+    fixture.detectChanges()
+    const matite = fixture.nativeElement.querySelectorAll('[data-testid="azione-principale"]')
+    expect(matite.length).toBe(2)
+  })
+
   it("l'ADMIN non vede l'interruttore", async () => {
     await avvia('ADMIN')
     await apriModifica(tenant())

@@ -14,6 +14,7 @@ export class ListFIRsQuery {
       cerCode?: string
       dataFrom?: Date
       dataTo?: Date
+      numero?: string
     },
     public readonly pagination?: {
       page: number

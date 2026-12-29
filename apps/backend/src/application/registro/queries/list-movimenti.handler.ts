@@ -6,6 +6,7 @@ import { LoggerService } from '../../../core/logger/logger.service'
 import { giornoItaliano } from '../../../core/time/anno-italiano'
 import { caricaCatalogoCausali } from '../causali/catalogo-causali.repository'
 import { ListMovimentiQuery, PaginatedMovimenti } from './list-movimenti.query'
+import { formeCerFiltro } from '../cer-catalogo'
 
 export type TipoAnnotazioneItem = 'ORDINARIA' | 'RETTIFICA' | 'ANNULLAMENTO'
 export type StatoMovimento = 'VIGENTE' | 'RETTIFICATO' | 'ANNULLATO'
@@ -146,8 +147,13 @@ export class ListMovimentiHandler {
     const where: Record<string, unknown> = { tenantId: query.tenantId }
 
     if (query.filters?.type) where['type'] = query.filters.type
-    if (query.filters?.cerCode)
-      where['cerCode'] = { contains: query.filters.cerCode, mode: 'insensitive' }
+    if (query.filters?.cerCode) {
+      const forme = formeCerFiltro(query.filters.cerCode).map(f => ({
+        cerCode: { contains: f, mode: 'insensitive' },
+      }))
+      if (forme.length === 1) Object.assign(where, forme[0])
+      else where['OR'] = forme
+    }
     if (query.filters?.causale) where['causale'] = query.filters.causale
     if (query.filters?.firId) where['firId'] = query.filters.firId
     if (query.filters?.registroId) where['registroId'] = query.filters.registroId

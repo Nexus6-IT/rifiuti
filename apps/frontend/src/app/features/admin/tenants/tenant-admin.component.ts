@@ -856,17 +856,21 @@ export class TenantAdminComponent implements OnInit {
 
   /** Numero di colonne della tabella (per i colspan di empty/loading). */
   /**
-   * Azioni di ogni riga: «Modifica» per tutti (PUT: SUPER_ADMIN e ADMIN); nel menu ⋯ «Sospendi» o
+   * Azioni di ogni riga: «Modifica» per il SUPER_ADMIN e, per l'ADMIN, solo sulle aziende che ha
+   * creato (il backend rifiuta le altre con 403); nel menu ⋯ «Sospendi» o
    * «Riattiva», SOLO per il SUPER_ADMIN (`PATCH :id/status` e' `@Roles('SUPER_ADMIN')`). L'ADMIN
    * non ha menu.
    */
   readonly azioni = new MemoriaAzioni<Tenant>(
     (t): AzioniDiRiga => ({
-      principale: {
-        etichetta: 'Modifica',
-        icona: 'pi pi-pencil',
-        esegui: () => this.openEditDialog(t),
-      },
+      principale:
+        this.isSuperAdmin() || t.ownerUserId === this.auth.currentUser()?.id
+          ? {
+              etichetta: 'Modifica',
+              icona: 'pi pi-pencil',
+              esegui: () => this.openEditDialog(t),
+            }
+          : null,
       altre: this.isSuperAdmin()
         ? [
             t.subscriptionStatus === 'SUSPENDED'

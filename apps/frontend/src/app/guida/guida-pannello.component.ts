@@ -325,6 +325,7 @@ export class GuidaPannelloComponent {
       () => {
         const aperta = this.guida.aperta()
         const url = this.url()
+        this.guida.moduli()
         untracked(() => {
           this.scelta.set(null)
           if (aperta) {
@@ -340,6 +341,15 @@ export class GuidaPannelloComponent {
       },
       { allowSignalWrites: true }
     )
+
+    // La procedura chiesta per la pagina («Vai alla schermata») si porta in vista a scheda pronta.
+    effect(() => {
+      const procedura = this.guida.proceduraRichiesta()
+      if (procedura === null || !this.scheda()) return
+      untracked(() => {
+        if (!this.scelta()) this.dallInizio(procedura)
+      })
+    })
   }
 
   /** Le rotte con un parametro e il guscio non sono una destinazione. */
@@ -359,8 +369,9 @@ export class GuidaPannelloComponent {
     if (!valore.trim()) {
       this.risultati.set([])
       this.cercato.set(false)
-      // A scheda non caricata l'errore resta: sotto non c'e' niente da mostrare.
+      // A scheda non caricata sotto non c'e' niente da mostrare: si riprova a caricarla.
       if (this.caricata()) this.errore.set(null)
+      else void this.carica(this.url())
       return
     }
     try {
@@ -395,7 +406,7 @@ export class GuidaPannelloComponent {
     } else {
       this.scelta.set({ scheda, procedura: procedura ?? null })
     }
-    this.dallInizio()
+    this.dallInizio(procedura)
   }
 
   protected torna(): void {
@@ -403,11 +414,24 @@ export class GuidaPannelloComponent {
     this.dallInizio()
   }
 
-  /** Il pulsante premuto sparisce con la scheda vecchia: si riparte dal titolo di quella nuova. */
-  private dallInizio(): void {
+  /**
+   * Il pulsante premuto sparisce con la scheda vecchia: si riparte dal titolo di quella nuova, o
+   * dalla procedura scelta, portata in vista.
+   */
+  private dallInizio(procedura?: number): void {
     setTimeout(() => {
       const titolo = this.titolo()?.nativeElement
-      titolo?.closest('.p-sidebar-content')?.scrollTo({ top: 0 })
+      const contenuto = titolo?.closest('.p-sidebar-content')
+      const scelta =
+        procedura === undefined
+          ? undefined
+          : contenuto?.querySelectorAll<HTMLElement>('.guida-procedura')[procedura]
+      if (scelta) {
+        scelta.querySelector('summary')?.focus({ preventScroll: true })
+        scelta.scrollIntoView({ block: 'start' })
+        return
+      }
+      contenuto?.scrollTo({ top: 0 })
       titolo?.focus({ preventScroll: true })
     })
   }
@@ -494,6 +518,7 @@ export class GuidaPannelloComponent {
     } catch {
       if (mia !== this.contaCaricamenti) return
       this.scheda.set(null)
+      this.caricata.set(false)
       this.errore.set(MESSAGGIO_ERRORE)
       return
     }

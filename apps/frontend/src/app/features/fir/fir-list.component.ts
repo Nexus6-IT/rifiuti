@@ -11,11 +11,11 @@ import { InputNumberModule } from 'primeng/inputnumber'
 import { MessageModule } from 'primeng/message'
 import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { ConfirmationService } from 'primeng/api'
-import { SplitButtonModule } from 'primeng/splitbutton'
+import { MenuModule } from 'primeng/menu'
 import { CardModule } from 'primeng/card'
 import { MenuItem } from 'primeng/api'
 import { TooltipModule } from 'primeng/tooltip'
-import { Observable } from 'rxjs'
+import { Observable, Subscription } from 'rxjs'
 import { finalize, shareReplay } from 'rxjs/operators'
 import { FirService, CreateFIRDto, ModificaFIRDto, TipoTratta } from './fir.service'
 import { InputTextareaModule } from 'primeng/inputtextarea'
@@ -41,7 +41,7 @@ import {
   sedeSoloSeCambiata,
   testoMotivoNonModificabile,
 } from './fir-form'
-import { ActivatedRoute, Router } from '@angular/router'
+import { ActivatedRoute, Router, RouterLink } from '@angular/router'
 import { calcolaScostamentoPeso, testoAvvisoScostamento } from './scostamento-peso'
 import { RENTRISyncBadgeComponent } from './components/rentri-sync-badge/rentri-sync-badge.component'
 import {
@@ -90,7 +90,8 @@ interface OpzioneSede {
     NumeroItalianoDirective,
     MessageModule,
     ConfirmDialogModule,
-    SplitButtonModule,
+    MenuModule,
+    RouterLink,
     CardModule,
     TooltipModule,
     InputTextareaModule,
@@ -112,14 +113,15 @@ interface OpzioneSede {
           </p>
         </div>
         <div class="page-actions">
-          <p-splitButton
+          <p-button
             data-guida="fir.esporta"
             label="Esporta"
             icon="pi pi-download"
-            [model]="exportMenuItems"
             [outlined]="true"
             [disabled]="loading || esportazioneInCorso || firList.length === 0"
+            (onClick)="menuEsporta.toggle($event)"
           />
+          <p-menu #menuEsporta [model]="exportMenuItems" [popup]="true" appendTo="body" />
           @if (puoCreareFir()) {
             <p-button
               data-guida="fir.nuovo"
@@ -143,8 +145,8 @@ interface OpzioneSede {
               pInputText
               type="search"
               [(ngModel)]="searchText"
-              placeholder="Cerca per numero progressivo..."
-              aria-label="Cerca FIR per numero progressivo"
+              placeholder="Cerca per numero..."
+              aria-label="Cerca FIR per numero progressivo o RENTRI"
               (input)="onSearch()"
             />
           </span>
@@ -198,6 +200,7 @@ interface OpzioneSede {
             [rows]="pageSize"
             [totalRecords]="totalRecords"
             [lazy]="true"
+            [first]="primaRiga"
             (onLazyLoad)="loadFIRList($event)"
             responsiveLayout="scroll"
             [styleClass]="
@@ -222,7 +225,12 @@ interface OpzioneSede {
             <ng-template pTemplate="body" let-fir>
               <tr [attr.data-testid]="'fir-riga-' + fir.id">
                 <td class="f-num">
-                  <span class="cell-mono">{{ fir.numeroProgressivo || 'N/D' }}</span>
+                  <a
+                    class="cell-mono"
+                    [routerLink]="['/fir', fir.id]"
+                    [attr.data-testid]="'fir-apri-' + fir.id"
+                    >{{ fir.numeroProgressivo || 'N/D' }}</a
+                  >
                   <app-fir-continuita-badge [fir]="fir" />
                 </td>
                 <td class="f-cer">
@@ -271,7 +279,7 @@ interface OpzioneSede {
                 <td class="azioni-col">
                   <div class="row-actions">
                     <p-button
-                      *ngIf="fir.stato === 'BOZZA'"
+                      *ngIf="puoCreareFir() && fir.stato === 'BOZZA'"
                       label="Emetti"
                       icon="pi pi-send"
                       size="small"
@@ -289,7 +297,7 @@ interface OpzioneSede {
                       [attr.aria-label]="'Modifica FIR ' + (fir.numeroProgressivo || fir.id)"
                     />
                     <p-button
-                      *ngIf="fir.stato === 'EMESSO'"
+                      *ngIf="puoCreareFir() && fir.stato === 'EMESSO'"
                       label="Presa in carico"
                       icon="pi pi-truck"
                       size="small"
@@ -308,9 +316,10 @@ interface OpzioneSede {
                     />
                     <p-button
                       *ngIf="
-                        fir.stato === 'BOZZA' ||
-                        fir.stato === 'EMESSO' ||
-                        fir.stato === 'IN_TRANSITO'
+                        puoCreareFir() &&
+                        (fir.stato === 'BOZZA' ||
+                          fir.stato === 'EMESSO' ||
+                          fir.stato === 'IN_TRANSITO')
                       "
                       label="Annulla"
                       icon="pi pi-times"
@@ -1538,6 +1547,8 @@ export class FirListComponent implements OnInit {
   error = false
   saving = false
   esportazioneInCorso = false
+  primaRiga = 0
+  private caricamentoElenco: Subscription | null = null
   totalRecords = 0
   /** Formulari non leggibili segnalati dal server; sempre un intero >= 0, qualunque cosa arrivi. */
   nonLeggibili = 0
@@ -1983,7 +1994,7 @@ export class FirListComponent implements OnInit {
     if (this.esportazioneInCorso) return
     this.esportazioneInCorso = true
     this.firService
-      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined)
+      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined, this.numeroCercato())
       .pipe(finalize(() => (this.esportazioneInCorso = false)))
       .subscribe({
         next: ({ items, total, nonLeggibili }) => {
@@ -2033,32 +2044,40 @@ export class FirListComponent implements OnInit {
     this.lastLoadEvent = event
     const page = Math.floor(event.first / event.rows) + 1
     this.currentPage = page
+    this.primaRiga = event.first
 
-    this.firService.getFIRList(page, event.rows, this.selectedStato || undefined).subscribe({
-      next: response => {
-        this.firList = response.items
-        this.totalRecords = response.total
-        const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
-        this.nonLeggibili = typeof nl === 'number' && Number.isInteger(nl) && nl > 0 ? nl : 0
-        this.loading = false
-      },
-      error: () => {
-        this.loading = false
-        this.error = true
-        // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
-        this.nonLeggibili = 0
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Errore',
-          detail: 'Errore nel caricamento dei FIR',
-        })
-      },
-    })
+    // Una risposta in ritardo di una ricerca superata non deve sovrascrivere l'elenco.
+    this.caricamentoElenco?.unsubscribe()
+    this.caricamentoElenco = this.firService
+      .getFIRList(page, event.rows, this.selectedStato || undefined, this.numeroCercato())
+      .subscribe({
+        next: response => {
+          this.firList = response.items
+          this.totalRecords = response.total
+          const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili
+          this.nonLeggibili = typeof nl === 'number' && Number.isInteger(nl) && nl > 0 ? nl : 0
+          this.loading = false
+        },
+        error: () => {
+          this.loading = false
+          this.error = true
+          // Senza risposta il conteggio precedente non vale piu': l'avviso sparisce.
+          this.nonLeggibili = 0
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Errore',
+            detail: 'Errore nel caricamento dei FIR',
+          })
+        },
+      })
   }
 
   onSearch(): void {
-    // Implement search logic
     this.loadFIRList({ first: 0, rows: this.pageSize })
+  }
+
+  private numeroCercato(): string | undefined {
+    return this.searchText.trim() || undefined
   }
 
   onFilterChange(): void {
@@ -2266,7 +2285,7 @@ export class FirListComponent implements OnInit {
 
   /** «Conferma consegna» solo su un FIR in transito NON legato a RENTRI (lì comanda RENTRI). */
   puoConfermareConsegna(fir: FIR): boolean {
-    return fir.stato === FIRStato.IN_TRANSITO && !fir.rentriNumeroFir
+    return this.puoCreareFir() && fir.stato === FIRStato.IN_TRANSITO && !fir.rentriNumeroFir
   }
 
   /** Il pulsante «Modifica» compare solo su una bozza modificabile e solo per i ruoli che possono farlo. */
@@ -2778,9 +2797,10 @@ export class FirListComponent implements OnInit {
   isRigaSenzaAzioni(fir: FIR): boolean {
     if (this.puoModificaRiga(fir)) return false
     const haAzioneCiclo =
-      fir.stato === FIRStato.BOZZA ||
-      fir.stato === FIRStato.EMESSO ||
-      this.puoConfermareConsegna(fir)
+      this.puoCreareFir() &&
+      (fir.stato === FIRStato.BOZZA ||
+        fir.stato === FIRStato.EMESSO ||
+        fir.stato === FIRStato.IN_TRANSITO)
     const haAzioneRentri =
       this.canTrasmettereRentri(fir) ||
       this.canRiprovareRentri(fir) ||

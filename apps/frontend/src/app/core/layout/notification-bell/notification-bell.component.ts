@@ -7,14 +7,14 @@ import { OverlayPanelModule } from 'primeng/overlaypanel'
 import { TagModule } from 'primeng/tag'
 import { HttpClient } from '@angular/common/http'
 import { environment } from '../../../../environments/environment'
-import { Router } from '@angular/router'
+import { Router, RouterLink } from '@angular/router'
 import { interval } from 'rxjs'
 import { iconaNotifica, percorsoInternoNotifica } from '../../notifiche/percorso-notifica'
 
 @Component({
   selector: 'app-notification-bell',
   standalone: true,
-  imports: [CommonModule, BadgeModule, ButtonModule, OverlayPanelModule, TagModule],
+  imports: [CommonModule, RouterLink, BadgeModule, ButtonModule, OverlayPanelModule, TagModule],
   template: `
     <p-button
       icon="pi pi-bell"
@@ -63,6 +63,14 @@ import { iconaNotifica, percorsoInternoNotifica } from '../../notifiche/percorso
           <div *ngIf="notifications().length === 0" class="text-center py-4 text-gray-500">
             Nessuna notifica
           </div>
+
+          <a
+            routerLink="/notifications"
+            class="notification-tutte"
+            data-testid="notifiche-tutte"
+            (click)="op.hide()"
+            >Tutte le notifiche</a
+          >
         </div>
       </ng-template>
     </p-overlayPanel>
@@ -71,6 +79,12 @@ import { iconaNotifica, percorsoInternoNotifica } from '../../notifiche/percorso
     `
       .notification-panel {
         padding: 1rem;
+      }
+
+      .notification-tutte {
+        display: block;
+        margin-top: var(--spacing-md);
+        text-align: center;
       }
 
       .notifications-list {

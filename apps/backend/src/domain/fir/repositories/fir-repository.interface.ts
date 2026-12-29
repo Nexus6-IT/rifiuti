@@ -13,6 +13,8 @@ export interface FIRSearchFilters {
   cerCode?: string
   dataFrom?: Date
   dataTo?: Date
+  /** Parte del numero progressivo o del numero RENTRI. */
+  numero?: string
 }
 
 /**

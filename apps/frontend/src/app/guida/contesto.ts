@@ -40,6 +40,11 @@ export class GuidaContesto {
     return this.ff.has(chiave)
   }
 
+  /** Cambia quando arrivano (o cambiano) i moduli: chi filtra le schede si rivaluta. */
+  moduli(): string {
+    return this.ff.features().join()
+  }
+
   identita(): Identita | null {
     const utente = this.auth.currentUser()?.id
     if (!utente) return null

@@ -8,6 +8,10 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
   aCosaServe: 'Qui vedi i formulari dei rifiuti, ne crei di nuovi e ne segui lo stato.',
   cosaVedi: [
     {
+      nome: 'Cerca',
+      testo: 'Mostra solo i formulari il cui numero, anche di RENTRI, contiene ciò che scrivi.',
+    },
+    {
       nome: 'Filtra per stato',
       testo: 'Mostra solo i formulari in Bozza, Emesso, In transito, Consegnato o Annullato.',
     },
@@ -23,6 +27,11 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     { nome: 'Esporta', testo: 'Crea un file PDF o Excel di tutto l’elenco, su tutte le pagine.' },
   ],
   comeSiFa: [
+    {
+      titolo: 'Per aprire un formulario',
+      passi: ['Premi il suo numero nella prima colonna.'],
+      risultato: 'Si apre il dettaglio del formulario.',
+    },
     {
       titolo: 'Per creare un formulario in bozza',
       ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
@@ -93,10 +102,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     },
     {
       titolo: 'Per esportare l’elenco',
-      passi: [
-        'Premi la freccia accanto a **Esporta**.',
-        'Scegli **Esporta PDF** oppure **Esporta Excel**.',
-      ],
+      passi: ['Premi **Esporta**.', 'Scegli **Esporta PDF** oppure **Esporta Excel**.'],
     },
   ],
   parole: [
@@ -109,10 +115,9 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     },
   ],
   attenzione: [
-    'Il campo **Cerca** per ora non filtra l’elenco: usa **Filtra per stato**.',
-    '**Esporta** tiene conto di **Filtra per stato** e contiene tutte le pagine dell’elenco.',
+    '**Esporta** tiene conto di **Cerca** e **Filtra per stato** e contiene tutte le pagine.',
     'Un formulario emesso non si modifica: va annullato e rifatto.',
-    'Se il formulario ha un numero RENTRI, aprilo dalla **Dashboard** o dai **Ritiri**. Lì usa **Annulla il formulario**.',
+    'Se il formulario ha un numero RENTRI, premi il suo numero. Poi usa **Annulla il formulario**.',
     'Per annullarlo serve il motivo. L’annullo presso l’ente non si può disfare.',
     'Con il modulo RENTRI e la modalità Automatica o Ibrida, l’emissione avvia subito l’invio. Senza numeri vidimati il formulario non si emette.',
     'La conferma della consegna da qui non compare sui formulari con numero RENTRI.',
@@ -144,7 +149,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
     {
       ancora: 'fir.esporta',
       titolo: 'Esporta',
-      testo: 'Salva in PDF o Excel la pagina di elenco che vedi.',
+      testo: 'Salva l’elenco in PDF o Excel.',
       lato: 'bottom',
     },
   ],

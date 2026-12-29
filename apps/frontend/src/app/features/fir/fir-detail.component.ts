@@ -21,7 +21,7 @@ import { CandidatoParteFir, FirService, RuoloParteFir } from './fir.service'
 import { motivoAzioneDigitale, modelloPerStampaCartacea } from './continuita-fir'
 import { FirContinuitaBadgeComponent } from './components/fir-continuita-badge/fir-continuita-badge.component'
 import { ModelliStampaService } from '../impostazioni/modelli-stampa/modelli-stampa.service'
-import { puoModificareFir } from './fir-permissions'
+import { puoCreareFir, puoModificareFir } from './fir-permissions'
 import { testoMotivoNonModificabile } from './fir-form'
 import {
   EsitoFirmaPartenzaDopoAzione,
@@ -885,7 +885,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   [attr.aria-label]="'Modifica FIR ' + (f.numeroProgressivo || f.id)"
                 />
               }
-              @if (f.stato === 'BOZZA') {
+              @if (puoOperare() && f.stato === 'BOZZA') {
                 <p-button
                   [loading]="azioneInCorso()"
                   label="Emetti"
@@ -895,7 +895,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
                   [attr.aria-label]="'Emetti FIR ' + (f.numeroProgressivo || f.id)"
                 />
               }
-              @if (f.stato === 'EMESSO' && !canFirmarePartenza(f)) {
+              @if (puoOperare() && f.stato === 'EMESSO' && !canFirmarePartenza(f)) {
                 <p-button
                   [loading]="azioneInCorso()"
                   label="Presa in carico"
@@ -3510,7 +3510,12 @@ export class FirDetailComponent implements OnInit {
 
   /** «Conferma consegna» solo su un FIR in transito NON legato a RENTRI (lì comanda RENTRI). */
   puoConfermareConsegna(fir: FIR): boolean {
-    return fir.stato === FIRStato.IN_TRANSITO && !fir.rentriNumeroFir
+    return this.puoOperare() && fir.stato === FIRStato.IN_TRANSITO && !fir.rentriNumeroFir
+  }
+
+  /** Emissione, presa in carico, consegna: il backend le ammette ai soli ruoli operativi. */
+  puoOperare(): boolean {
+    return puoCreareFir(this.authService.currentUser()?.role)
   }
 
   /** «Modifica» solo su una bozza modificabile e per i ruoli che possono modificare. */
