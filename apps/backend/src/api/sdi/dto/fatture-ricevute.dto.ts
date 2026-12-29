@@ -43,6 +43,7 @@ export class RisolviArrivoDto {
   @MinLength(1)
   @MaxLength(MOTIVO_MAX)
   // Postgres rifiuta il NUL: 400 invece di un 500.
+  // eslint-disable-next-line no-control-regex
   @Matches(/^[^\u0000]*$/, { message: 'motivo non valido' })
   motivo: string
 }
