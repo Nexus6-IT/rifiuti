@@ -187,6 +187,9 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
   })
 
   describe('elenco: apertura, ricerca ed esportazione', () => {
+    // Il menu «Esporta» e' appeso al body: lasciato aperto, le sue voci finiscono negli altri spec.
+    afterEach(() => document.body.querySelectorAll('.p-menu-overlay').forEach(e => e.remove()))
+
     const riga = {
       id: 'f9',
       numeroProgressivo: 'FIR-2026-000009',
