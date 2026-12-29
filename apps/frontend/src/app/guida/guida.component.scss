@@ -32,18 +32,32 @@
   box-shadow: 0 0 0 2px var(--frame);
 }
 
+/* In un angolo in basso, sopra la pagina: non sposta il contenuto. Il livello sta sotto menu a
+   tendina (1000), dialog e toast (da 1100). */
 .guida-invito {
+  position: fixed;
+  right: var(--spacing-md);
+  bottom: calc(var(--spacing-md) + env(safe-area-inset-bottom, 0px));
+  z-index: 990;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-sm) var(--spacing-md);
-  margin: var(--spacing-md) 0 0;
+  max-width: min(26rem, calc(100vw - 2 * var(--spacing-md)));
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   padding: var(--spacing-sm) var(--spacing-md);
   border: 1px solid var(--surface-border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface-card);
   color: var(--text-primary);
   font-size: var(--font-size-sm);
+}
+/* Spazio in fondo alla pagina finche' c'e' l'invito: scorrendo, pulsanti e paginazione finali
+   salgono sopra il riquadro. */
+.main__inner:has(.guida-invito)::after {
+  content: '';
+  display: block;
+  height: 10rem;
 }
 .guida-invito-apri,
 .guida-drawer .guida-mostrami,
