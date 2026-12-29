@@ -113,6 +113,9 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-https://rifiuti.ignicraft.com}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET richiesta}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET richiesta}
+      # Pianificazione dei giri: geocodifica degli indirizzi su Nominatim, spenta se vuota (vedi .env.example).
+      GEOCODIFICA_ESTERNA_ATTIVA: ${GEOCODIFICA_ESTERNA_ATTIVA:-}
+      NOMINATIM_URL: ${NOMINATIM_URL:-}
       # Interruttore di emergenza degli invii del registro a RENTRI: solo il testo
       # esatto "false" li sospende (ops/README, F2-9). Default: attivi.
       RENTRI_REGISTRO_INVII_ATTIVI: ${RENTRI_REGISTRO_INVII_ATTIVI:-true}
