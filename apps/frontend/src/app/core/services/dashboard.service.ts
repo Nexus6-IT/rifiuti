@@ -81,6 +81,8 @@ export interface DashboardData {
       recovery: { count: number; quantity: number }
       awaiting: { count: number; quantity: number }
       disposal: { count: number; quantity: number }
+      unclassified: { count: number; quantity: number }
+      senzaPeso: { formulari: number; unita: string[] }
       recyclingRate: number
     }
     recyclingRate: number

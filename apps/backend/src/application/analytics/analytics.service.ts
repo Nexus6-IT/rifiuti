@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
 import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
-import { tipoOperazioneFir } from './tipo-operazione-fir'
+import { PeriodoRifiuti, SenzaPeso, leggiRifiuti, senzaPeso } from './aggregazione-rifiuti'
 
 /**
  * Analytics Service
@@ -91,78 +91,79 @@ export class AnalyticsService {
   }
 
   /**
-   * Get waste breakdown by CER code
+   * Rifiuti per codice CER, in kg (v. `leggiRifiuti`): `count` conta tutti i formulari del
+   * codice, `totalQuantity` somma solo quelli con un peso.
    */
   async getWasteByCERCode(
-    tenantId: string
+    tenantId: string,
+    periodo?: PeriodoRifiuti
   ): Promise<Array<{ cerCode: string; count: number; totalQuantity: number }>> {
-    const groups = await this.prisma.fIR.groupBy({
-      by: ['cerCode'],
-      where: { tenantId },
-      _count: true,
-      _sum: {
-        quantity: true,
-      },
-    })
-
-    return groups.map((g: { cerCode: string; _count: number; _sum: { quantity: any } }) => ({
-      cerCode: g.cerCode,
-      count: g._count,
-      totalQuantity: g._sum.quantity ? Number(g._sum.quantity) : 0,
-    }))
+    const perCer = new Map<string, { cerCode: string; count: number; totalQuantity: number }>()
+    for (const riga of await leggiRifiuti(this.prisma, tenantId, periodo)) {
+      const voce = perCer.get(riga.cerCode) ?? {
+        cerCode: riga.cerCode,
+        count: 0,
+        totalQuantity: 0,
+      }
+      voce.count += riga.formulari
+      voce.totalQuantity += riga.kg ?? 0
+      perCer.set(riga.cerCode, voce)
+    }
+    return [...perCer.values()].sort((a, b) => b.totalQuantity - a.totalQuantity)
   }
 
   /**
-   * Get total waste quantity
+   * Get total waste quantity, in kg
    */
-  async getTotalWasteQuantity(tenantId: string): Promise<number> {
-    const result = await this.prisma.fIR.aggregate({
-      where: { tenantId },
-      _sum: {
-        quantity: true,
-      },
-    })
-
-    return result._sum.quantity ? Number(result._sum.quantity) : 0
+  async getTotalWasteQuantity(tenantId: string, periodo?: PeriodoRifiuti): Promise<number> {
+    const righe = await leggiRifiuti(this.prisma, tenantId, periodo)
+    return righe.reduce((somma, r) => somma + (r.kg ?? 0), 0)
   }
 
   /**
-   * Ripartizione dei rifiuti per tipo di operazione di destinazione:
-   * recupero (R) vs smaltimento (D), con tasso di riciclo.
-   * Il lato di ogni FIR si legge con `tipoOperazioneFir` (codice R/D, poi tipo salvato).
+   * Ripartizione per esito del codice R/D: recupero, in attesa di recupero (R12, R13),
+   * smaltimento, non classificato. Le quantità sono in kg e il tasso di recupero è sul peso,
+   * come nella pagina ESG.
    */
-  async getWasteByDestination(tenantId: string): Promise<{
+  async getWasteByDestination(
+    tenantId: string,
+    periodo?: PeriodoRifiuti
+  ): Promise<{
     recovery: { count: number; quantity: number }
     awaiting: { count: number; quantity: number }
     disposal: { count: number; quantity: number }
+    unclassified: { count: number; quantity: number }
+    senzaPeso: SenzaPeso
     recyclingRate: number
   }> {
-    const groups = await this.prisma.fIR.groupBy({
-      by: ['wasteOperationType', 'wasteOperationCode'],
-      where: { tenantId },
-      _count: true,
-      _sum: {
-        quantity: true,
-      },
-    })
-
+    const righe = await leggiRifiuti(this.prisma, tenantId, periodo)
     const recovery = { count: 0, quantity: 0 }
     const awaiting = { count: 0, quantity: 0 }
     const disposal = { count: 0, quantity: 0 }
-    const lati = { RECOVERY: recovery, AWAITING: awaiting, DISPOSAL: disposal }
-
-    for (const group of groups) {
-      const tipo = tipoOperazioneFir(group)
-      if (!tipo) continue
-      const lato = lati[tipo]
-      lato.count += group._count
-      lato.quantity += Number(group._sum.quantity) || 0
+    const unclassified = { count: 0, quantity: 0 }
+    const lati = {
+      RECOVERY: recovery,
+      AWAITING: awaiting,
+      DISPOSAL: disposal,
+      UNCLASSIFIED: unclassified,
     }
 
-    const total = recovery.count + awaiting.count + disposal.count
-    const recyclingRate = total > 0 ? recovery.count / total : 0
+    for (const riga of righe) {
+      lati[riga.esito].count += riga.formulari
+      lati[riga.esito].quantity += riga.kg ?? 0
+    }
 
-    return { recovery, awaiting, disposal, recyclingRate }
+    const totale = recovery.quantity + awaiting.quantity + disposal.quantity + unclassified.quantity
+    const recyclingRate = totale > 0 ? recovery.quantity / totale : 0
+
+    return {
+      recovery,
+      awaiting,
+      disposal,
+      unclassified,
+      senzaPeso: senzaPeso(righe),
+      recyclingRate,
+    }
   }
 
   /**

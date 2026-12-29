@@ -235,6 +235,18 @@ describe('DashboardPageComponent', () => {
     expect(barre.textContent).toContain('500')
   })
 
+  it('tiene a parte i «Non classificato» e avvisa dei formulari senza peso', () => {
+    const dati = dashboardFixture()
+    dati.waste.byDestination.unclassified = { count: 2, quantity: 700 }
+    dati.waste.byDestination.senzaPeso = { formulari: 3, unita: ['litri'] }
+    const el = setup({ dati })
+    expect(el.querySelector('[data-testid="barre-orizzontali"]')!.textContent).toContain(
+      'Non classificato'
+    )
+    const nota = el.querySelector('[data-testid="regole-quantita"]')!
+    expect(nota.textContent!.replace(/\s+/g, ' ')).toContain('Formulari in litri, non sommati: 3.')
+  })
+
   it("la sezione «Analisi dell'azienda» ha la striscia e i quattro riquadri", () => {
     const el = setup({ feature: ['fir', 'giacenze', 'rentri'] })
     const sezione = el.querySelector('[data-testid="analisi-azienda"]') as HTMLElement

@@ -12,8 +12,10 @@ const REPORT: EsgReport = {
     recoveryKg: 9000,
     awaitingKg: 500,
     disposalKg: 3000,
+    unclassifiedKg: 250,
     recyclingRate: 0.72,
   },
+  senzaPeso: { formulari: 2, unita: ['litri'] },
   landfillDivertedKg: 9000,
   co2AvoidedKg: 4200,
   byCer: [
@@ -22,6 +24,7 @@ const REPORT: EsgReport = {
       recoveryKg: 9000,
       awaitingKg: 500,
       disposalKg: 3000,
+      unclassifiedKg: 250,
       co2AvoidedKg: 4200,
     },
   ],
@@ -76,5 +79,15 @@ describe('EsgComponent (DOM)', () => {
     expect(card.textContent).toContain('R12')
     const intestazioni = Array.from(el().querySelectorAll('th')).map(t => t.textContent!.trim())
     expect(intestazioni).toContain('In attesa di recupero (kg)')
+  })
+
+  it('spiega le regole, mostra i «Non classificato» e avvisa dei formulari senza peso', () => {
+    const testo = (id: string) =>
+      el().querySelector(`[data-testid="${id}"]`)!.textContent!.replace(/\s+/g, ' ')
+    expect(testo('esg-regole')).toContain('data di trasporto')
+    expect(testo('esg-regole')).toContain('R12 e R13')
+    expect(testo('esg-senza-peso')).toContain('(litri): 2.')
+    const intestazioni = Array.from(el().querySelectorAll('th')).map(t => t.textContent!.trim())
+    expect(intestazioni).toContain('Non classificato (kg)')
   })
 })

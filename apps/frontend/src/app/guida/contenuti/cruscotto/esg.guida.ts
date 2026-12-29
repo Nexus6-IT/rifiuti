@@ -15,11 +15,12 @@ export const GUIDA_ESG: GuidaPagina = {
     {
       nome: 'Totali',
       testo:
-        '**Prodotto**, **Recupero**, **In attesa di recupero** e **Smaltimento**, in chilogrammi.',
+        '**Prodotto**, **Recupero**, **In attesa di recupero**, **Smaltimento** e **Non classificato**, in chilogrammi.',
     },
     {
       nome: 'Dettaglio per codice CER',
-      testo: 'Recupero, attesa di recupero, smaltimento e CO₂ evitata di ogni codice.',
+      testo:
+        'Recupero, attesa di recupero, smaltimento, non classificato e CO₂ evitata di ogni codice.',
     },
   ],
   comeSiFa: [
@@ -42,10 +43,12 @@ export const GUIDA_ESG: GuidaPagina = {
   attenzione: [
     'I codici **R12** e **R13** stanno in **In attesa di recupero**: non contano nel recupero, nella CO₂ evitata e nei rifiuti deviati da discarica.',
     'La CO₂ è una stima con fattori indicativi: non usarla come rendicontazione ufficiale.',
-    'Il periodo si riferisce alla data di creazione dei formulari.',
+    'Il periodo si riferisce alla data di trasporto del formulario. Se manca, alla data di creazione.',
     'Il calcolo non comprende le bozze, i formulari in attesa del produttore e quelli annullati.',
-    'Recupero o smaltimento si legge dal codice R/D del formulario. Senza codice e senza altra indicazione il formulario conta come smaltimento.',
-    'Le quantità sono sommate senza convertire le unità di misura dei formulari.',
+    'Recupero o smaltimento si legge dal codice R/D del formulario. Senza codice il formulario è **Non classificato**.',
+    'Le somme sono in chilogrammi: le tonnellate si convertono. Litri e altre unità senza peso non si sommano: la pagina dice quanti sono.',
+    'Il **Tasso di recupero** è il peso recuperato diviso il peso totale.',
+    'Con lo stesso periodo, la **Panoramica** dà gli stessi chilogrammi.',
   ],
   tour: [
     {

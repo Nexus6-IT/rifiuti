@@ -61,8 +61,8 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
   attenzione: [
     'In **Destinazione** i codici **R12** e **R13** stanno in **In attesa di recupero**, non nel **Recupero**.',
     "La voce **Conformità** è un punteggio calcolato dall'app: non è una certificazione.",
-    'Le quantità in **Destinazione** e **Top 10 codici CER** sommano le cifre dei formulari senza convertire le unità.',
-    'Recupero o **Smaltimento** si legge dal codice R/D del formulario. Senza codice e senza altra indicazione il formulario conta come **Smaltimento**.',
+    '**Destinazione** e **Top 10 codici CER** sommano i chilogrammi dei formulari, senza bozze e annullati. Litri e altre unità senza peso non si sommano: la pagina dice quanti sono.',
+    'Recupero o **Smaltimento** si legge dal codice R/D del formulario. Senza codice il formulario è **Non classificato**.',
     'Il file CSV ha le intestazioni in inglese.',
   ],
   tour: [

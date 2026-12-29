@@ -2,8 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
 import { co2FactorForCer } from './emission-factors'
-import { tipoOperazioneFir } from '../analytics/tipo-operazione-fir'
-import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
+import { SenzaPeso, leggiRifiuti, senzaPeso } from '../analytics/aggregazione-rifiuti'
 
 export interface EsgReportRange {
   startDate?: Date
@@ -15,6 +14,7 @@ export interface EsgCerBreakdown {
   recoveryKg: number
   awaitingKg: number
   disposalKg: number
+  unclassifiedKg: number
   co2AvoidedKg: number
 }
 
@@ -25,10 +25,12 @@ export interface EsgReport {
     recoveryKg: number
     awaitingKg: number
     disposalKg: number
+    unclassifiedKg: number
     /** Tasso di recupero/riciclo: recoveryKg / producedKg (0..1). */
     recyclingRate: number
   }
   /** kg deviati dalla discarica/smaltimento (= quota avviata a recupero). */
+  senzaPeso: SenzaPeso
   landfillDivertedKg: number
   /** CO₂ equivalente evitata stimata (kg) — vedi emission-factors.ts. */
   co2AvoidedKg: number
@@ -38,8 +40,7 @@ export interface EsgReport {
 /**
  * ESG Service — rendicontazione ambientale derivata dal dato RENTRI (FIR).
  *
- * Trasforma i movimenti FIR (recupero, in attesa di recupero, smaltimento: v.
- * `tipoOperazioneFir`) in
+ * Trasforma i FIR (letti con `leggiRifiuti`, le stesse regole del cruscotto) in
  * indicatori ESG: tasso di recupero, kg deviati da discarica e **CO₂ evitata**
  * stimata. È il differenziatore "ESG dal dato RENTRI": i dati sono già in casa,
  * qui vengono aggregati e convertiti.
@@ -56,75 +57,47 @@ export class EsgService {
   }
 
   async getEnvironmentalReport(tenantId: string, range: EsgReportRange = {}): Promise<EsgReport> {
-    // Stessa popolazione di andamento e previsione: bozze e annullati non sono documenti compiuti.
-    const where: any = { tenantId, status: { notIn: STATI_ESCLUSI } }
-    if (range.startDate || range.endDate) {
-      where.createdAt = {}
-      if (range.startDate) where.createdAt.gte = range.startDate
-      if (range.endDate) where.createdAt.lte = range.endDate
+    const righe = await leggiRifiuti(this.prisma, tenantId, range)
+
+    // Accumula per CER. Le righe senza peso non entrano nei kg: si dichiarano a parte.
+    const vuoto = () => ({ recoveryKg: 0, awaitingKg: 0, disposalKg: 0, unclassifiedKg: 0 })
+    const chiavi = {
+      RECOVERY: 'recoveryKg',
+      AWAITING: 'awaitingKg',
+      DISPOSAL: 'disposalKg',
+      UNCLASSIFIED: 'unclassifiedKg',
+    } as const
+    const perCer = new Map<string, ReturnType<typeof vuoto>>()
+    const totali = vuoto()
+    for (const riga of righe) {
+      if (riga.kg === null) continue
+      const voce = perCer.get(riga.cerCode) ?? vuoto()
+      voce[chiavi[riga.esito]] += riga.kg
+      totali[chiavi[riga.esito]] += riga.kg
+      perCer.set(riga.cerCode, voce)
     }
 
-    // Aggregazione per CER + operazione (tipo e codice): una sola groupBy.
-    const groups = await this.prisma.fIR.groupBy({
-      by: ['cerCode', 'wasteOperationType', 'wasteOperationCode'],
-      where,
-      _sum: { quantity: true },
-    })
-
-    // Accumula per CER.
-    const perCer = new Map<string, { recoveryKg: number; awaitingKg: number; disposalKg: number }>()
-    for (const g of groups) {
-      const qty = g._sum.quantity ? Number(g._sum.quantity) : 0
-      const entry = perCer.get(g.cerCode) ?? { recoveryKg: 0, awaitingKg: 0, disposalKg: 0 }
-      const tipo = tipoOperazioneFir(g)
-      if (tipo === 'RECOVERY') {
-        entry.recoveryKg += qty
-      } else if (tipo === 'AWAITING') {
-        entry.awaitingKg += qty
-      } else if (tipo === 'DISPOSAL') {
-        entry.disposalKg += qty
-      }
-      perCer.set(g.cerCode, entry)
-    }
-
-    let recoveryKg = 0
-    let awaitingKg = 0
-    let disposalKg = 0
     let co2AvoidedKg = 0
     const byCer: EsgCerBreakdown[] = []
-
-    for (const [cerCode, { recoveryKg: rec, awaitingKg: att, disposalKg: dis }] of perCer) {
-      const cerCo2 = rec * co2FactorForCer(cerCode)
-      recoveryKg += rec
-      awaitingKg += att
-      disposalKg += dis
+    for (const [cerCode, voce] of perCer) {
+      const cerCo2 = voce.recoveryKg * co2FactorForCer(cerCode)
       co2AvoidedKg += cerCo2
-      byCer.push({
-        cerCode,
-        recoveryKg: rec,
-        awaitingKg: att,
-        disposalKg: dis,
-        co2AvoidedKg: cerCo2,
-      })
+      byCer.push({ cerCode, ...voce, co2AvoidedKg: cerCo2 })
     }
 
     // Ordina per maggior CO₂ evitata (più rilevanti in cima).
     byCer.sort((a, b) => b.co2AvoidedKg - a.co2AvoidedKg)
 
-    const producedKg = recoveryKg + awaitingKg + disposalKg
-    const recyclingRate = producedKg > 0 ? recoveryKg / producedKg : 0
+    const producedKg =
+      totali.recoveryKg + totali.awaitingKg + totali.disposalKg + totali.unclassifiedKg
+    const recyclingRate = producedKg > 0 ? totali.recoveryKg / producedKg : 0
 
     return {
       period:
         range.startDate && range.endDate ? { from: range.startDate, to: range.endDate } : null,
-      totals: {
-        producedKg,
-        recoveryKg,
-        awaitingKg,
-        disposalKg,
-        recyclingRate,
-      },
-      landfillDivertedKg: recoveryKg,
+      totals: { producedKg, ...totali, recyclingRate },
+      senzaPeso: senzaPeso(righe),
+      landfillDivertedKg: totali.recoveryKg,
       co2AvoidedKg,
       byCer,
     }
