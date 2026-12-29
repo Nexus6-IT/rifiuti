@@ -1,6 +1,7 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { ButtonModule } from 'primeng/button'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import {
@@ -176,6 +177,7 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
 export class RentriCodificheDiagnosticaComponent implements OnInit {
   private readonly service = inject(RentriCodificheDiagnosticaService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
 
   readonly diagnostica = signal<DiagnosticaCodifiche | null>(null)
@@ -190,9 +192,7 @@ export class RentriCodificheDiagnosticaComponent implements OnInit {
   readonly codiciNonPresenti = computed(() => this.diagnostica()?.codiciNonPresenti ?? [])
 
   ngOnInit(): void {
-    if (this.isAdmin()) {
-      this.load()
-    }
+    quandoConsentito(this.isAdmin, () => this.load(), this.injector)
   }
 
   private load(): void {

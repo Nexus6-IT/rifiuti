@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { RouterLink } from '@angular/router'
@@ -8,6 +8,7 @@ import { DialogModule } from 'primeng/dialog'
 import { MessageModule } from 'primeng/message'
 import { InputTextModule } from 'primeng/inputtext'
 import { DropdownModule } from 'primeng/dropdown'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import {
@@ -434,6 +435,7 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
 export class RentriTrasmissioniComponent implements OnInit {
   private readonly service = inject(RentriTrasmissioniService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
 
   readonly elenco = signal<ElencoTrasmissioni>({ righe: [], totale: 0, pagina: 1, perPagina: 50 })
@@ -490,7 +492,7 @@ export class RentriTrasmissioniComponent implements OnInit {
   annullando: TrasmissionePericolosi | null = null
 
   ngOnInit(): void {
-    if (this.isAutorizzato()) this.carica()
+    quandoConsentito(this.isAutorizzato, () => this.carica(), this.injector)
   }
 
   etichetta(stato: StatoTrasmissione): string {

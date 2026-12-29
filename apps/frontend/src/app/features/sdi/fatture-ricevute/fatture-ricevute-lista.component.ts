@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common'
-import { Component, DestroyRef, ViewChild, computed, inject, signal } from '@angular/core'
+import { Component, DestroyRef, Injector, ViewChild, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { Router, RouterLink } from '@angular/router'
@@ -15,6 +15,7 @@ import { TagModule } from 'primeng/tag'
 import { EMPTY, Subject } from 'rxjs'
 import { catchError, debounceTime, switchMap } from 'rxjs/operators'
 import { ConConfermaUscita } from '../../../core/guards/conferma-uscita.guard'
+import { quandoConsentito } from '../../../core/quando-consentito'
 import { AuthService } from '../../../core/services/auth.service'
 import { isoLocale } from '../../fatturazione/impostazioni/numerazione-scheda.component'
 import { messaggioDaCodice } from '../../fatturazione/messaggio-da-codice'
@@ -513,7 +514,11 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
         this.totaleRisolti.set(p.risolti)
       })
     this.carica()
-    this.caricaScartate()
+    quandoConsentito(
+      computed(() => this.permessi().imposta),
+      () => this.caricaScartate(),
+      inject(Injector)
+    )
   }
 
   /** Uscire distrugge la pagina, e con lei la coda dei file ancora da inviare. */
