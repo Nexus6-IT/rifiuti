@@ -75,6 +75,7 @@ export const GUIDA_RENTRI_CONTINUITA: GuidaPagina = {
     'Il motivo di attivazione è facoltativo solo se il servizio risulta già non disponibile.',
     'Prima che serva, controlla la scorta in **Blocchi e vidimazione RENTRI**.',
     'Le scansioni salvate non si caricano da sole: serve il pulsante.',
+    'Una scansione che non serve più resta salvata con un avviso. La elimini dalla pagina **Copie cartacee dei FIR**.',
     'Le scadenze del riallineamento sono solo indicative.',
   ],
   tour: [
