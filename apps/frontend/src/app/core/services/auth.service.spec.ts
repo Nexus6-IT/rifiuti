@@ -117,6 +117,38 @@ describe('AuthService', () => {
     })
   })
 
+  describe('cambio di azienda durante un impersonificazione', () => {
+    it('senza refresh token nella risposta toglie quello precedente', () => {
+      const service = makeService()
+      localStorage.setItem('refreshToken', 'rt-vecchio')
+      service.salvaTokenCambioAzienda({ accessToken: 'at-nuovo' })
+      expect(localStorage.getItem('accessToken')).toBe('at-nuovo')
+      expect(localStorage.getItem('refreshToken')).toBeNull()
+    })
+
+    it('uno switch normale salva anche il refresh token', () => {
+      const service = makeService()
+      service.salvaTokenCambioAzienda({ accessToken: 'a', refreshToken: 'r' })
+      expect(localStorage.getItem('refreshToken')).toBe('r')
+    })
+
+    it('all uscita il super admin ritrova la propria sessione', () => {
+      const service = makeService()
+      localStorage.setItem('wf_impersonator_token', 'at-super')
+      localStorage.setItem('wf_impersonator_refresh', 'rt-super')
+      localStorage.setItem('wf_impersonating_name', 'Mario')
+      service.salvaTokenCambioAzienda({ accessToken: 'at-switch' })
+
+      service.ripristinaSessioneImpersonatore()
+
+      expect(localStorage.getItem('accessToken')).toBe('at-super')
+      expect(localStorage.getItem('refreshToken')).toBe('rt-super')
+      expect(localStorage.getItem('wf_impersonator_token')).toBeNull()
+      expect(localStorage.getItem('wf_impersonator_refresh')).toBeNull()
+      expect(localStorage.getItem('wf_impersonating_name')).toBeNull()
+    })
+  })
+
   describe('logout', () => {
     it('chiama /auth/logout, pulisce la sessione e reindirizza a /login', () => {
       const service = makeService()

@@ -186,6 +186,34 @@ describe('MembershipService — gerarchia madre-figlie', () => {
     expect(risposta.tenantId).toBe(FIGLIA)
   })
 
+  it('durante un impersonificazione il token resta marcato e non nasce nessun refresh token', async () => {
+    const jwt = {
+      generateTokenPair: jest.fn(),
+      generateRefreshToken: jest.fn(),
+      generateAccessToken: jest.fn().mockReturnValue('a-imp'),
+    }
+    const prisma = makePrismaGerarchia()
+    prisma.user.findUnique.mockResolvedValue({
+      email: 'm@x.it',
+      fiscalCode: null,
+      role: 'OPERATOR',
+    })
+    const service = creaMembership(prisma, jwt)
+
+    const risposta = await service.switchTenant(
+      { id: UTENTE_MADRE, tenantId: MADRE, role: 'OPERATOR', impersonatorId: 'super-1' } as any,
+      FIGLIA
+    )
+
+    expect(jwt.generateAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ id: UTENTE_MADRE, tenantId: FIGLIA }),
+      'super-1'
+    )
+    expect(risposta).toEqual({ accessToken: 'a-imp', expiresIn: 900, tenantId: FIGLIA })
+    expect(jwt.generateTokenPair).not.toHaveBeenCalled()
+    expect(jwt.generateRefreshToken).not.toHaveBeenCalled()
+  })
+
   it('chi e abilitato a una figlia NON ottiene lo switch sulla sorella', async () => {
     const service = creaMembership(makePrismaGerarchia(), jwtTokens)
 

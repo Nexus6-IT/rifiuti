@@ -29,6 +29,7 @@ describe('MembershipController.switchTenant', () => {
     const redis = {
       revokeAllRefreshTokens: jest.fn(async () => void ordine.push('revoca')),
       storeRefreshToken: jest.fn(async () => void ordine.push('registra')),
+      leggiEpocaSessione: jest.fn().mockResolvedValue(null),
     }
     const controller = new MembershipController(membership as any, redis as any)
 
@@ -52,5 +53,25 @@ describe('MembershipController.switchTenant', () => {
     await expect(controller.switchTenant(utente, { tenantId: 'x' })).rejects.toThrow('403')
     expect(redis.storeRefreshToken).not.toHaveBeenCalled()
     expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
+  })
+
+  it('durante un impersonificazione non registra e non revoca i refresh token dell utente vero', async () => {
+    const tokens = { accessToken: 'a', expiresIn: 900, tenantId: 'tenant-cliente' }
+    const membership = { switchTenant: jest.fn().mockResolvedValue(tokens) }
+    const redis = {
+      storeRefreshToken: jest.fn(),
+      revokeAllRefreshTokens: jest.fn(),
+      leggiEpocaSessione: jest.fn().mockResolvedValue(null),
+    }
+    const controller = new MembershipController(membership as any, redis as any)
+
+    await expect(
+      controller.switchTenant(
+        { ...utente, impersonatorId: 'super-1' },
+        { tenantId: 'tenant-cliente' }
+      )
+    ).resolves.toEqual(tokens)
+    expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
+    expect(redis.storeRefreshToken).not.toHaveBeenCalled()
   })
 })

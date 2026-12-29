@@ -1,7 +1,7 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
-import { JwtTokensService } from '../../auth/services/jwt-tokens.service'
+import { JwtTokensService, TokenPair } from '../../auth/services/jwt-tokens.service'
 import type { CurrentUserPayload } from '../../auth/decorators/current-user.decorator'
 import { associazioneConsulenteValida } from './ruolo-effettivo.service'
 
@@ -152,7 +152,10 @@ export class MembershipService {
   }
 
   /** Verifica l'accesso e ri-emette il JWT con il tenant target. */
-  async switchTenant(user: CurrentUserPayload, targetTenantId: string) {
+  async switchTenant(
+    user: CurrentUserPayload,
+    targetTenantId: string
+  ): Promise<Omit<TokenPair, 'refreshToken'> & { refreshToken?: string; tenantId: string }> {
     const isSuperAdmin = user.role === 'SUPER_ADMIN'
     if (!isSuperAdmin) {
       // Stessa definizione di "questo utente puo' accedere a questa azienda"
@@ -179,13 +182,22 @@ export class MembershipService {
     })
     if (!dbUser) throw new NotFoundException('Utente non trovato')
 
-    const tokens = this.jwtTokens.generateTokenPair({
+    const contenuto = {
       id: user.id,
       email: dbUser.email,
       fiscalCode: dbUser.fiscalCode ?? undefined,
       tenantId: targetTenantId,
       role: dbUser.role,
-    })
-    return { ...tokens, tenantId: targetTenantId }
+    }
+    // Impersonificazione: il token resta marcato (tracciabile, cade con l'impersonatore) e non nasce un
+    // refresh token, che darebbe al SUPER_ADMIN una sessione di 7 giorni intestata all'utente vero.
+    if (user.impersonatorId) {
+      return {
+        accessToken: this.jwtTokens.generateAccessToken(contenuto, user.impersonatorId),
+        expiresIn: 900, // 15 minuti, come /auth/refresh
+        tenantId: targetTenantId,
+      }
+    }
+    return { ...this.jwtTokens.generateTokenPair(contenuto), tenantId: targetTenantId }
   }
 }

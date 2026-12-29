@@ -241,6 +241,30 @@ export class AuthService {
     return this.refreshInFlight$
   }
 
+  /**
+   * Token emessi dal cambio di azienda. In impersonificazione il backend non da' un refresh token:
+   * quello precedente si toglie, altrimenti rinnoverebbe la sessione su un'altra azienda.
+   */
+  salvaTokenCambioAzienda(token: { accessToken: string; refreshToken?: string }): void {
+    localStorage.setItem('accessToken', token.accessToken)
+    if (token.refreshToken) localStorage.setItem('refreshToken', token.refreshToken)
+    else localStorage.removeItem('refreshToken')
+  }
+
+  /** Fine dell'impersonificazione: tornano i token del super admin, e nessuno dell'utente impersonato. */
+  ripristinaSessioneImpersonatore(): void {
+    const accessToken = localStorage.getItem('wf_impersonator_token')
+    if (accessToken) {
+      this.salvaTokenCambioAzienda({
+        accessToken,
+        refreshToken: localStorage.getItem('wf_impersonator_refresh') ?? undefined,
+      })
+    }
+    ;['wf_impersonator_token', 'wf_impersonator_refresh', 'wf_impersonating_name'].forEach(k =>
+      localStorage.removeItem(k)
+    )
+  }
+
   getSession(): Observable<{ user: User }> {
     // Il backend espone /auth/profile (ritorna l'utente "grezzo"); lo avvolgo in { user }.
     return this.http.get<User>(`${this.apiUrl}/auth/profile`).pipe(map(u => ({ user: u })))

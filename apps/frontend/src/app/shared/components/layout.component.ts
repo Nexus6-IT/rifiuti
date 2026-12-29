@@ -1730,8 +1730,7 @@ export class LayoutComponent implements OnInit {
       }>(`${environment.apiUrl}/me/switch-tenant`, { tenantId })
       .subscribe({
         next: res => {
-          if (res?.accessToken) localStorage.setItem('accessToken', res.accessToken)
-          if (res?.refreshToken) localStorage.setItem('refreshToken', res.refreshToken)
+          if (res?.accessToken) this.authService.salvaTokenCambioAzienda(res)
           window.location.reload()
         },
         error: () => {
@@ -1847,19 +1846,7 @@ export class LayoutComponent implements OnInit {
     if (typeof window === 'undefined' || !window.localStorage) {
       return
     }
-    const impersonatorToken = localStorage.getItem('wf_impersonator_token')
-    const impersonatorRefresh = localStorage.getItem('wf_impersonator_refresh')
-
-    if (impersonatorToken) {
-      localStorage.setItem('accessToken', impersonatorToken)
-    }
-    if (impersonatorRefresh) {
-      localStorage.setItem('refreshToken', impersonatorRefresh)
-    }
-
-    localStorage.removeItem('wf_impersonator_token')
-    localStorage.removeItem('wf_impersonator_refresh')
-    localStorage.removeItem('wf_impersonating_name')
+    this.authService.ripristinaSessioneImpersonatore()
 
     // Reload completo → si torna ad operare come super amministratore.
     window.location.href = '/dashboard'

@@ -60,6 +60,8 @@ export class MembershipController {
   @Post('switch-tenant')
   async switchTenant(@CurrentUser() user: CurrentUserPayload, @Body() dto: SwitchTenantDto) {
     const tokens = await this.membership.switchTenant(user, dto.tenantId)
+    // Impersonificazione: nessun refresh token, e quelli dell'utente vero non si toccano.
+    if (!tokens.refreshToken) return tokens
     // Il refresh token dello switch porta l'azienda scelta e va registrato come quello del
     // login (stessa durata): altrimenti `POST /auth/refresh` lo rifiuta come revocato e, con
     // il refresh token del login, l'utente tornerebbe in silenzio sull'azienda primaria.
