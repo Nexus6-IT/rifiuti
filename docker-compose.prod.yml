@@ -120,6 +120,13 @@ services:
       # esatto "true" la accende; resta spenta finche' la prova sul demo RENTRI non conferma la
       # catena dei digest (ops/README, piano eREGI Q6).
       RENTRI_ESPORTAZIONI_AUTOMATICHE_ATTIVE: ${RENTRI_ESPORTAZIONI_AUTOMATICHE_ATTIVE:-false}
+      # Interruttori SPENTI: vuoto = spento, li accende solo il testo esatto `true` in /opt/rifiuti/.env.
+      # Ognuno ha delle condizioni da chiudere prima (ops/README, «Interruttori spenti»).
+      SDI_INVII_ATTIVI: ${SDI_INVII_ATTIVI:-}
+      CONSERVAZIONE_VERSAMENTI_ATTIVI: ${CONSERVAZIONE_VERSAMENTI_ATTIVI:-}
+      RENTRI_SONDA_ENTE_ATTIVA: ${RENTRI_SONDA_ENTE_ATTIVA:-}
+      RENTRI_COPIA_DIFFERITA_AUTOMATICA: ${RENTRI_COPIA_DIFFERITA_AUTOMATICA:-}
+      RENTRI_AVVISI_EMAIL_ATTIVI: ${RENTRI_AVVISI_EMAIL_ATTIVI:-}
       # Moduli commerciali chiusi nel backend: blocca | registra (solo avviso nel log).
       # Primo rilascio in produzione in `registra` (decisione del 09/11): si passa a `blocca`
       # cambiando questo default dopo la lettura dei log.

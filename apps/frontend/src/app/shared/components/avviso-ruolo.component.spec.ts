@@ -6,9 +6,12 @@ import {
   TestRequest,
 } from '@angular/common/http/testing'
 import { Router, RouterOutlet, provideRouter } from '@angular/router'
+import { of } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { authGuard } from '../../core/guards/auth.guard'
+import { AdminTenantContextService } from '../../core/services/admin-tenant-context.service'
 import { AuthService } from '../../core/services/auth.service'
+import { oraLocale } from '../../features/rentri/continuita/continuita.service'
 import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 
 @Component({
@@ -145,6 +148,28 @@ describe('AvvisoRuoloComponent', () => {
     expect(avviso()).toBeNull()
   }))
 
+  it('429 lungo: dice a che ora si riprova, e «in corso» solo durante il tentativo', fakeAsync(() => {
+    apriSenzaRuolo()
+    vai('/due')
+    http
+      .expectOne(url)
+      .flush('x', { status: 429, statusText: 'x', headers: { 'Retry-After-long': '600' } })
+    aggiorna()
+    const ora = oraLocale(
+      new Date(Math.ceil((Date.now() + 600_000) / 60_000) * 60_000).toISOString()
+    )
+    expect(avviso()?.textContent).toContain(`Troppe richieste: nuovo tentativo alle ${ora}`)
+    expect(avviso()?.textContent).not.toContain('in corso')
+
+    tick(600_000)
+    aggiorna()
+    expect(avviso()?.textContent).toContain('Nuovo tentativo in corso')
+    expect(avviso()?.textContent).not.toContain('Troppe richieste')
+    http.expectOne(url).flush(azienda('OPERATOR'))
+    aggiorna()
+    expect(avviso()).toBeNull()
+  }))
+
   it('SUPER_ADMIN: nessun avviso e nessuna richiesta', fakeAsync(() => {
     apri({ role: 'SUPER_ADMIN' })
     vai('/due')
@@ -194,6 +219,29 @@ describe('AvvisoRuoloComponent', () => {
       expect(ruolo()).toBe('ADMIN')
       expect(guscio().cambi).toBe(0)
       expect(avvisoAzienda()).toBeNull()
+    }))
+
+    it('altro utente nel token: la selezione dell azienda di prima si azzera prima di chiedere il ruolo', fakeAsync(() => {
+      localStorage.setItem('wf_admin_tenant', JSON.stringify({ id: 'scelta', name: 'Scelta' }))
+      apri({ role: 'SUPER_ADMIN', sub: 'super' })
+      const contesto = TestBed.inject(AdminTenantContextService)
+      const company = spyOn(TestBed.inject(AuthService), 'caricaRuolo').and.callFake(() => {
+        expect(contesto.selectedTenantId()).toBeNull()
+        return of(null)
+      })
+      expect(contesto.selectedTenantId()).toBe('scelta')
+
+      altraScheda(token({ sub: 'v', tenantId: 'b' }))
+      expect(company).toHaveBeenCalled()
+      expect(contesto.selectedTenantId()).toBeNull()
+    }))
+
+    it('stesso utente, altra azienda nel token: la selezione resta', fakeAsync(() => {
+      localStorage.setItem('wf_admin_tenant', JSON.stringify({ id: 'scelta', name: 'Scelta' }))
+      apriConRuolo()
+      altraScheda(token({ tenantId: 'b' }))
+      http.expectOne(url).flush(azienda('ADMIN', 'b'))
+      expect(TestBed.inject(AdminTenantContextService).selectedTenantId()).toBe('scelta')
     }))
 
     it('altro utente nel token: il ruolo di casa segue il token nuovo', fakeAsync(() => {

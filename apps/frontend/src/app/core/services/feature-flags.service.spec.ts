@@ -68,6 +68,37 @@ describe('FeatureFlagsService: cache dei moduli', () => {
     expect(ff.has('esg')).toBeFalse()
   })
 
+  it('ricarica() scarta la richiesta partita prima (token precedente), in qualunque ordine arrivino le risposte', () => {
+    for (const vecchiaPrima of [true, false]) {
+      let attesa: string[] = []
+      ff.ricarica().subscribe(r => (attesa = r.features))
+      const vecchia = backend.expectOne(url)
+      ff.ricarica().subscribe()
+      const nuova = backend.expectOne(url)
+
+      const rispondi = [
+        () => vecchia.flush({ features: ['vecchio'] }),
+        () => nuova.flush({ features: ['nuovo'] }),
+      ]
+      for (const r of vecchiaPrima ? rispondi : rispondi.reverse()) r()
+
+      expect(ff.features()).toEqual(['nuovo'])
+      // Chi aspettava la prima decide sui moduli giusti, non su quelli del token di prima.
+      expect(attesa).toEqual(['nuovo'])
+      expect(ff.loading()).toBeFalse()
+    }
+  })
+
+  it('un errore della richiesta scartata non svuota i moduli nuovi', () => {
+    ff.ricarica().subscribe()
+    const vecchia = backend.expectOne(url)
+    ff.ricarica().subscribe()
+    backend.expectOne(url).flush({ features: ['nuovo'] })
+    vecchia.flush('x', { status: 500, statusText: 'x' })
+    expect(ff.features()).toEqual(['nuovo'])
+    expect(ff.loaded()).toBeTrue()
+  })
+
   it('se la richiesta fallisce non segna i moduli come caricati e un nuovo load() riprova', () => {
     ff.load().subscribe()
     backend.expectOne(url).flush('errore', { status: 500, statusText: 'KO' })

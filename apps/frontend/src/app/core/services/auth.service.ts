@@ -14,6 +14,7 @@ import {
   timeout,
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
+import { AdminTenantContextService } from './admin-tenant-context.service'
 import { CompanyService } from './company.service'
 import { PushUfficioService } from './push-ufficio.service'
 import { urlAvvioLoginConNonce } from '../nonce-login'
@@ -57,6 +58,7 @@ export class AuthService {
   private readonly router = inject(Router)
   private readonly apiUrl = environment.apiUrl
   private readonly azienda = inject(CompanyService)
+  private readonly selezione = inject(AdminTenantContextService)
   /** Utente come lo conosce il suo account: `role` e' il ruolo di casa. */
   private readonly utente = signal<User | null>(null)
 
@@ -83,6 +85,7 @@ export class AuthService {
   /** Come `ruoloIgnoto`, ma dopo una lettura fallita: da dire all'utente. */
   readonly ruoloNonLetto = computed(() => this.ruoloIgnoto() && this.azienda.nonLetta())
   readonly letturaRuoloInCorso = this.azienda.inLettura.asReadonly()
+  readonly prossimaLetturaRuolo = this.azienda.prossimoTentativo.asReadonly()
 
   readonly isAuthenticated = signal<boolean>(false)
 
@@ -323,6 +326,8 @@ export class AuthService {
     this.azienda.azzera()
     const nuovo = this.decodeUserFromToken()
     if (!nuovo || nuovo.id === this.utente()?.id) return
+    // La selezione era dell'altro utente: per questo darebbe 403, e il 403 ricarica la pagina.
+    this.selezione.clear()
     this.utente.set(nuovo)
     this.getSession().subscribe({
       next: session => this.utente.set(session.user),

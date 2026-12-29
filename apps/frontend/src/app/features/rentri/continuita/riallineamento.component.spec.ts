@@ -329,7 +329,10 @@ describe('RiallineamentoComponent', () => {
       bottoni()[1].click()
       fixture.detectChanges()
       expect(bottoni().map(b => b.disabled)).toEqual([true, true])
-      expect(q('riallineamento')?.textContent).toContain('caricamento in corso')
+      const avvisi = Array.from(document.querySelectorAll('#riallineamento [role="status"]'))
+      expect(avvisi.length).toBe(1)
+      expect(avvisi[0].textContent).toContain('caricamento in corso')
+      expect(avvisi[0].closest('li')).toBeNull()
       inVolo.error({
         status: 409,
         error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'domanda' },

@@ -908,6 +908,15 @@ GRANT (default privileges di `ops/db-ruoli.sh`).
   digest non e' provata sull'ambiente demo RENTRI** (piano eREGI Q6). Nessuna migration in E7. Guida
   completa, comportamento del job e come accenderlo: `docs/rentri/esportazione-xml-registro.md`.
   Dal pannello del registro «Genera esportazione» funziona comunque (non dipende dall'interruttore).
+- **Interruttori spenti**: `SDI_INVII_ATTIVI`, `CONSERVAZIONE_VERSAMENTI_ATTIVI`, `RENTRI_SONDA_ENTE_ATTIVA`,
+  `RENTRI_COPIA_DIFFERITA_AUTOMATICA` e `RENTRI_AVVISI_EMAIL_ATTIVI` arrivano al container vuoti, cioe' **spenti**. Uno
+  si accende aggiungendo `NOME=true` (testo esatto) a `/opt/rifiuti/.env` e riavviando il backend (`docker compose -p
+  rifiuti --env-file /opt/rifiuti/.env -f docker-compose.prod.yml up -d backend`); si spegne togliendo la riga e
+  riavviando. Prima vanno chiuse le condizioni in `docs/operazioni/sdi-pilota.md`,
+  `docs/operazioni/conservazione-pilota.md` e `docs/rentri/continuita-runbook.md` (§8 e §9).
+  Per tre di loro l'interruttore da solo non basta: il compose non passa ancora le variabili che servono, da
+  aggiungere prima. Sonda: `RENTRI_ENV_TENANT_ID` (senza, risponde `CREDENZIALE_ASSENTE` anche se risulta accesa);
+  SDI: `SDI_CREDENTIAL_ENC_KEY`; conservazione: `CONSERVAZIONE_CREDENTIAL_ENC_KEY`.
 - **Controllo dei moduli nel backend**: variabile `MODULI_BACKEND_MODALITA`, default del codice `blocca`;
   in produzione il compose la porta a `registra` per il primo rilascio (09/11), da riportare a `blocca` dopo i log;
   (403 `MODULO_NON_ATTIVO` sulle rotte di un modulo non attivo per l'azienda); `registra` lascia

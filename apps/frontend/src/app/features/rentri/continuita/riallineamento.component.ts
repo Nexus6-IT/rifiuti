@@ -128,6 +128,8 @@ function dataIt(iso: string): string {
         } @else if (e.voci.length === 0) {
           <p data-testid="ria-vuoto">Nessuna voce di riallineamento per questo periodo.</p>
         } @else {
+          <!-- Sempre presente, così il lettore di schermo ne annuncia il cambio; uno solo per l'elenco. -->
+          <p class="ria__nota" role="status">{{ caricamento() ? motivoOccupato : '' }}</p>
           <ul class="ria__lista" role="list">
             @for (v of voci(); track v.id) {
               <li
@@ -188,9 +190,6 @@ function dataIt(iso: string): string {
                       Carica la scansione salvata
                     </button>
                   </span>
-                  @if (caricamento()) {
-                    <span class="ria__nota" role="status">{{ motivoOccupato }}</span>
-                  }
                 }
                 @if (v.oggettoTipo === 'FIR') {
                   <a class="ria__link" [routerLink]="['/fir', v.oggettoId]">Apri il FIR</a>

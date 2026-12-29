@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core'
 import { HttpClient } from '@angular/common/http'
-import { Observable, of, tap, catchError, finalize, shareReplay } from 'rxjs'
+import { Observable, of, switchMap, catchError, finalize, shareReplay } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { AdminTenantContextService } from './admin-tenant-context.service'
 
@@ -26,7 +26,8 @@ export interface MeFeaturesResponse {
  * (`AdminTenantContextService`), il `load()` successivo ricalcola con una nuova richiesta.
  * Le richieste concorrenti condividono la stessa chiamata: un guard che parte mentre il layout
  * sta ancora caricando aspetta la stessa risposta invece di decidere su un elenco ancora vuoto.
- * `ricarica()` forza una nuova richiesta (usata quando il backend risponde `MODULO_NON_ATTIVO`).
+ * `ricarica()` forza una nuova richiesta e scarta quella in volo (usata quando il backend risponde
+ * `MODULO_NON_ATTIVO` e quando il token cambia in un'altra scheda).
  */
 @Injectable({ providedIn: 'root' })
 export class FeatureFlagsService {
@@ -56,6 +57,9 @@ export class FeatureFlagsService {
   private inVolo: { tenant: string | null; richiesta$: Observable<MeFeaturesResponse> } | null =
     null
 
+  /** L'ultima richiesta partita, anche se già conclusa: solo la sua risposta vale. */
+  private ultima: Observable<MeFeaturesResponse> | null = null
+
   /**
    * Carica i moduli dal backend. Idempotente: se già caricati per l'azienda selezionata
    * risponde dalla cache senza HTTP; se una richiesta è in volo per la stessa azienda la
@@ -70,8 +74,9 @@ export class FeatureFlagsService {
     return this.richiedi(tenant)
   }
 
-  /** Forza una nuova richiesta, anche con i moduli già in cache (o riusa quella in volo). */
+  /** Forza una nuova richiesta: quella eventualmente in volo può essere di un altro token e si scarta. */
   ricarica(): Observable<MeFeaturesResponse> {
+    this.inVolo = null
     return this.richiedi(this.tenantContext.selectedTenantId())
   }
 
@@ -90,32 +95,39 @@ export class FeatureFlagsService {
     }
 
     this.loading.set(true)
-    const richiesta$ = this.http.get<MeFeaturesResponse>(`${environment.apiUrl}/me/features`).pipe(
-      tap(res => {
-        // Risposta in ritardo per un'azienda non più selezionata: non sovrascrive i moduli attuali.
-        if (tenant !== this.tenantContext.selectedTenantId()) return
-        this.features.set(Array.isArray(res?.features) ? res.features : [])
-        this.tier.set(res?.tier ?? null)
-        this.userLimitTotal.set(res?.userLimitTotal ?? null)
-        this.tenantCaricato = tenant
-        this.loaded.set(true)
-      }),
-      catchError(() => {
-        this.features.set([])
-        this.tier.set(null)
-        this.userLimitTotal.set(null)
-        this.loaded.set(false)
-        return of({ features: [] as string[], tier: null, userLimitTotal: null })
-      }),
-      finalize(() => {
-        if (this.inVolo?.richiesta$ === richiesta$) {
-          this.inVolo = null
-          this.loading.set(false)
-        }
-      }),
-      shareReplay(1)
-    )
+    const richiesta$: Observable<MeFeaturesResponse> = this.http
+      .get<MeFeaturesResponse>(`${environment.apiUrl}/me/features`)
+      .pipe(
+        catchError(() => of(null)),
+        switchMap(res => {
+          // Superata da una richiesta più recente: chi aspettava questa riceve la risposta di quella.
+          if (this.ultima !== richiesta$) return this.load()
+          if (!res) {
+            this.features.set([])
+            this.tier.set(null)
+            this.userLimitTotal.set(null)
+            this.loaded.set(false)
+            return of({ features: [] as string[], tier: null, userLimitTotal: null })
+          }
+          // Risposta in ritardo per un'azienda non più selezionata: non sovrascrive i moduli attuali.
+          if (tenant !== this.tenantContext.selectedTenantId()) return of(res)
+          this.features.set(Array.isArray(res?.features) ? res.features : [])
+          this.tier.set(res?.tier ?? null)
+          this.userLimitTotal.set(res?.userLimitTotal ?? null)
+          this.tenantCaricato = tenant
+          this.loaded.set(true)
+          return of(res)
+        }),
+        finalize(() => {
+          if (this.inVolo?.richiesta$ === richiesta$) {
+            this.inVolo = null
+            this.loading.set(false)
+          }
+        }),
+        shareReplay(1)
+      )
     this.inVolo = { tenant, richiesta$ }
+    this.ultima = richiesta$
     // Parte subito: chi chiama load()/ricarica() senza sottoscrivere ottiene comunque i moduli.
     richiesta$.subscribe()
     return richiesta$
