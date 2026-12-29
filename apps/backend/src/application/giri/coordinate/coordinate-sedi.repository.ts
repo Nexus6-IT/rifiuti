@@ -49,7 +49,7 @@ const pendente = (geocodificaAttiva: boolean) => Prisma.sql`(s.attiva OR ${DEPOS
   OR ((s.coordinate_aggiornate_il IS NULL OR s.coordinate_aggiornate_il < now() - interval '1 hour') AND (
     s.coordinate_origine IS NULL
     OR (${geocodificaAttiva} AND s.coordinate_origine = 'CENTRO_COMUNE'
-      AND d.partita_iva ~ '^[0-9]{11}$'
+      AND dt.partita_iva ~ '^[0-9]{11}$'
       AND NOT EXISTS (
         SELECT 1 FROM cache_geocodifica c
         WHERE c.indirizzo_hash = ${HASH_ATTUALE} AND c.latitudine IS NULL
@@ -100,7 +100,7 @@ export class CoordinateSediRepository {
              (s.coordinate_origine IS NOT DISTINCT FROM 'CENTRO_COMUNE'
                AND s.coordinate_indirizzo_hash IS NOT DISTINCT FROM ${HASH_ATTUALE}) AS "alCentro"
       FROM sedi_ditte s
-      JOIN ditte d ON d.id = s.ditta_id AND d.tenant_id = s.tenant_id
+      JOIN ditte dt ON dt.id = s.ditta_id AND dt.tenant_id = s.tenant_id
       WHERE ${pendente(geocodificaAttiva)}
       ORDER BY (s.coordinate_indirizzo_hash IS DISTINCT FROM ${HASH_ATTUALE}
           AND (s.coordinate_aggiornate_il IS NULL
@@ -118,12 +118,12 @@ export class CoordinateSediRepository {
   ): Promise<SedePendente | null> {
     const [riga] = await tx.$queryRaw<SedePendente[]>`
       SELECT s.id::text AS id, s.via, s.civico, s.cap, s.comune, s.provincia,
-             d.partita_iva AS "partitaIva", s.coordinate_origine::text AS origine,
+             dt.partita_iva AS "partitaIva", s.coordinate_origine::text AS origine,
              s.coordinate_aggiornate_il AS "aggiornateIl",
              ${HASH_ATTUALE} AS hash,
              s.coordinate_indirizzo_hash IS NOT DISTINCT FROM ${HASH_ATTUALE} AS calcolata
       FROM sedi_ditte s
-      JOIN ditte d ON d.id = s.ditta_id AND d.tenant_id = s.tenant_id
+      JOIN ditte dt ON dt.id = s.ditta_id AND dt.tenant_id = s.tenant_id
       WHERE s.id = ${sedeId}::uuid AND s.tenant_id = ${tenantId}::uuid AND ${pendente(geocodificaAttiva)}`
     return riga ?? null
   }
