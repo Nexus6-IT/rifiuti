@@ -213,6 +213,6 @@ export class FirMeseStatiComponent {
   }
 
   get periodo(): string {
-    return 'per data di trasporto'
+    return 'per data di presa in carico (se manca, di trasporto)'
   }
 }

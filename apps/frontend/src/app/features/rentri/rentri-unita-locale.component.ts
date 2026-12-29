@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { RouterModule } from '@angular/router'
 import { FormsModule } from '@angular/forms'
@@ -9,6 +9,7 @@ import { DialogModule } from 'primeng/dialog'
 import { TagModule } from 'primeng/tag'
 import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { ConfirmationService, SharedModule } from 'primeng/api'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { RentriUnitaLocaleService, RentriUnitaLocale } from './rentri-unita-locale.service'
@@ -472,6 +473,7 @@ const FORM_MUD_VUOTO = (): FormMud => ({
 export class RentriUnitaLocaleComponent implements OnInit {
   private readonly unitaLocaleService = inject(RentriUnitaLocaleService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
   private readonly confirm = inject(ConfirmationService)
 
@@ -496,9 +498,7 @@ export class RentriUnitaLocaleComponent implements OnInit {
   nuovaSedePrincipale = false
 
   ngOnInit(): void {
-    if (this.isAdmin()) {
-      this.loadSedi()
-    }
+    quandoConsentito(this.isAdmin, () => this.loadSedi(), this.injector)
   }
 
   private loadSedi(): void {

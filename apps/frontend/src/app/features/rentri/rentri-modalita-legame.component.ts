@@ -1,7 +1,8 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { RouterModule } from '@angular/router'
 import { ButtonModule } from 'primeng/button'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import {
@@ -240,6 +241,7 @@ const RICHIEDONO_CERTIFICATO: RentriModalitaLegame[] = ['AUTOMATICA', 'IBRIDA']
 export class RentriModalitaLegameComponent implements OnInit {
   private readonly modalitaLegameService = inject(RentriModalitaLegameService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
 
   readonly options = OPTIONS
@@ -258,9 +260,7 @@ export class RentriModalitaLegameComponent implements OnInit {
   readonly certificatoConfigurato = computed(() => this.status()?.certificatoConfigurato ?? false)
 
   ngOnInit(): void {
-    if (this.isAdmin()) {
-      this.loadStatus()
-    }
+    quandoConsentito(this.isAdmin, () => this.loadStatus(), this.injector)
   }
 
   loadStatus(): void {

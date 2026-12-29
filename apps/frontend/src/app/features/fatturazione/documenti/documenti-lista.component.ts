@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common'
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core'
+import { Component, DestroyRef, Injector, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router } from '@angular/router'
@@ -12,6 +12,7 @@ import { DropdownModule } from 'primeng/dropdown'
 import { PaginatorModule, PaginatorState } from 'primeng/paginator'
 import { TableModule } from 'primeng/table'
 import { TagModule } from 'primeng/tag'
+import { quandoConsentito } from '../../../core/quando-consentito'
 import { AuthService } from '../../../core/services/auth.service'
 import { FeatureFlagsService } from '../../../core/services/feature-flags.service'
 import { ClientiService } from '../../clienti/clienti.service'
@@ -827,15 +828,18 @@ export class DocumentiListaComponent {
         error: () => this.opzioniRegistri.set([]),
       })
 
-    if (this.permessi().scaricaXml) {
-      this.servizio
-        .adattatori()
-        .pipe(takeUntilDestroyed())
-        .subscribe({
-          next: a => this.adattatori.set(a),
-          error: () => this.esito.set(MSG_GESTIONALI_NON_CARICATI),
-        })
-    }
+    quandoConsentito(
+      computed(() => this.permessi().scaricaXml),
+      () =>
+        this.servizio
+          .adattatori()
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe({
+            next: a => this.adattatori.set(a),
+            error: () => this.esito.set(MSG_GESTIONALI_NON_CARICATI),
+          }),
+      inject(Injector)
+    )
 
     this.ricercaClienti$.next('')
     this.carica()

@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { ButtonModule } from 'primeng/button'
@@ -6,6 +6,7 @@ import { TagModule } from 'primeng/tag'
 import { DialogModule } from 'primeng/dialog'
 import { InputNumberModule } from 'primeng/inputnumber'
 import { MessageModule } from 'primeng/message'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { RentriBlocchiService, RentriBlocco, RentriScorta } from './rentri-blocchi.service'
@@ -378,6 +379,7 @@ const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN']
 export class RentriBlocchiComponent implements OnInit {
   private readonly service = inject(RentriBlocchiService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
 
   readonly blocchi = signal<RentriBlocco[]>([])
@@ -419,9 +421,7 @@ export class RentriBlocchiComponent implements OnInit {
     'numeri per quelli già esistenti.'
 
   ngOnInit(): void {
-    if (this.isAutorizzato()) {
-      this.load()
-    }
+    quandoConsentito(this.isAutorizzato, () => this.load(), this.injector)
   }
 
   load(): void {

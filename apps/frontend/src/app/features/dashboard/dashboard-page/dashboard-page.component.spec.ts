@@ -244,14 +244,17 @@ describe('DashboardPageComponent', () => {
     expect(testo).not.toContain('Si calcola dal primo formulario')
   })
 
-  it('andamento e «FIR del mese» dicono che la data è quella di trasporto', () => {
+  it('andamento e «FIR del mese» dicono che la data è la presa in carico e, se manca, il trasporto', () => {
     const el = setup()
     expect(
       el.querySelector('[data-testid="andamento-grafico"]')?.getAttribute('aria-label')
-    ).toContain('per mese di trasporto')
+    ).toContain('per mese di presa in carico (se manca, di trasporto)')
     expect(el.querySelector('[data-testid="fir-mese-stati"]')?.textContent).toContain(
-      'per data di trasporto'
+      'per data di presa in carico (se manca, di trasporto)'
     )
+    expect(
+      el.querySelector('[data-testid="andamento-tabella-testuale"] caption')?.textContent
+    ).toContain('per mese di presa in carico (se manca, di trasporto)')
     expect(el.textContent).not.toContain('Formulari creati')
   })
 

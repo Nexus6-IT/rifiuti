@@ -1,0 +1,58 @@
+import { HttpInterceptorFn, HttpRequest } from '@angular/common/http'
+import { inject } from '@angular/core'
+import { NEVER, catchError, throwError } from 'rxjs'
+import { environment } from '../../../environments/environment'
+import { ScritturaBloccataService } from '../services/scrittura-bloccata.service'
+
+/** Scrittura non inviata: il token e' di un'altra azienda o di un altro utente. */
+export class ScritturaBloccataError extends Error {
+  constructor() {
+    super('Scrittura non inviata: azienda o utente cambiati')
+    this.name = 'ScritturaBloccataError'
+  }
+}
+
+/**
+ * Richieste che non portano dati della pagina in un'altra azienda. Le POST di sola lettura sono state
+ * controllate una per una nel backend: una rotta nuova resta bloccata finche' non la si aggiunge.
+ */
+const ESCLUSE = [
+  /^\/auth\//,
+  /^\/(me|consultant)\/switch-tenant$/,
+  // Fa parte del logout: toglie questo browser dagli avvisi.
+  /^\/push\/sottoscrizione\/annulla$/,
+  // Sola lettura: ricerche, anteprime, stampe.
+  /\/ditte\/cerca$/,
+  /\/legami-movimento\/proposta$/,
+  /\/ritiri\/stampa-fir$/,
+  /\/variazioni-prezzi\/(istat\/)?anteprima$/,
+  /\/mancanti$/,
+  /\/audit\/(reconstruct|validate-chain)$/,
+]
+
+/** Vero se la richiesta scrive dati, quindi va fermata quando il token non e' quello della scheda. */
+export function scriveDati(req: HttpRequest<unknown>): boolean {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return false
+  if (req.method !== 'POST') return true
+  const url = req.url.startsWith(environment.apiUrl)
+    ? req.url.slice(environment.apiUrl.length)
+    : req.url
+  const percorso = url.split(/[?#]/)[0]
+  return !ESCLUSE.some(r => r.test(percorso))
+}
+
+/**
+ * Primo della catena: `authInterceptor` ferma la scrittura con `ScritturaBloccataError` (dopo che il
+ * loading si e' chiuso), qui diventa un solo avviso. Al chiamante non arriva nulla: con un errore ogni
+ * pagina aggiungerebbe il suo messaggio, con un esito crederebbe di aver salvato.
+ */
+export const scritturaBloccataInterceptor: HttpInterceptorFn = (req, next) => {
+  const avviso = inject(ScritturaBloccataService)
+  return next(req).pipe(
+    catchError((errore: unknown) => {
+      if (!(errore instanceof ScritturaBloccataError)) return throwError(() => errore)
+      avviso.mostra()
+      return NEVER
+    })
+  )
+}

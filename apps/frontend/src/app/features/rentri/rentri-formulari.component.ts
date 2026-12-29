@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { RouterModule } from '@angular/router'
 import { FormsModule } from '@angular/forms'
@@ -10,6 +10,7 @@ import { DialogModule } from 'primeng/dialog'
 import { RadioButtonModule } from 'primeng/radiobutton'
 import { DropdownModule } from 'primeng/dropdown'
 import { ToastService } from '../../core/services/toast.service'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { FirService } from '../fir/fir.service'
 import { FIR } from '../../shared/models/fir.model'
@@ -356,6 +357,7 @@ export class RentriFormulariComponent implements OnInit {
   private readonly rentriFormulariService = inject(RentriFormulariService)
   private readonly firService = inject(FirService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
 
   readonly isAutorizzato = computed(() => {
@@ -381,9 +383,7 @@ export class RentriFormulariComponent implements OnInit {
   readonly firLiberiTroncati = signal(false)
 
   ngOnInit(): void {
-    if (this.isAutorizzato()) {
-      this.cerca()
-    }
+    quandoConsentito(this.isAutorizzato, () => this.cerca(), this.injector)
   }
 
   cerca(): void {

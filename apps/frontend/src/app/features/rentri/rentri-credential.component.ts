@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { RouterModule } from '@angular/router'
 import { FormsModule } from '@angular/forms'
@@ -10,6 +10,7 @@ import { TagModule } from 'primeng/tag'
 import { SelectButtonModule } from 'primeng/selectbutton'
 import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { ConfirmationService } from 'primeng/api'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { RentriCredentialService, RentriCredentialStatus } from './rentri-credential.service'
@@ -401,6 +402,7 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
 export class RentriCredentialComponent implements OnInit {
   private readonly credentialService = inject(RentriCredentialService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
   private readonly confirm = inject(ConfirmationService)
 
@@ -434,9 +436,7 @@ export class RentriCredentialComponent implements OnInit {
   ]
 
   ngOnInit(): void {
-    if (this.isAdmin()) {
-      this.loadStatus()
-    }
+    quandoConsentito(this.isAdmin, () => this.loadStatus(), this.injector)
   }
 
   private loadStatus(): void {

@@ -1,6 +1,7 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { ButtonModule } from 'primeng/button'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import {
@@ -224,6 +225,7 @@ const ETICHETTA_MOTIVO_ATTENZIONE: Record<string, string> = {
 export class RentriDiagnosticaComponent implements OnInit {
   private readonly service = inject(RentriDiagnosticaService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
 
   readonly diagnostica = signal<RentriDiagnostica | null>(null)
@@ -236,9 +238,7 @@ export class RentriDiagnosticaComponent implements OnInit {
   })
 
   ngOnInit(): void {
-    if (this.isAutorizzato()) {
-      this.load()
-    }
+    quandoConsentito(this.isAutorizzato, () => this.load(), this.injector)
   }
 
   /**
