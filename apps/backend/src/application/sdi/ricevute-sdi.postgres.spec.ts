@@ -4,6 +4,10 @@
  * `notifiche_sdi` -> stato calcolato, polling di ripiego. Il provider e' il `ProviderSdiFake` con
  * `invia` e `notifiche` programmabili; gli orologi sono passati ai servizi, mai sleep.
  */
+jest.mock('@sentry/node', () => ({ captureMessage: jest.fn(), captureException: jest.fn() }))
+
+import * as Sentry from '@sentry/node'
+import { Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaClient } from '@prisma/client'
 import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
@@ -103,6 +107,8 @@ const notifica = (
 })
 
 const ORE = 3_600_000
+
+const captureException = Sentry.captureException as unknown as jest.Mock
 
 describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -413,21 +419,22 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
     /** Seconda trasmissione dell'azienda, scritta a mano: di solito nell'altro ambiente. */
     async function altraTrasmissione(
       az: AziendaT18,
-      t: { ambiente: string; stato: string; idProvider: string | null }
+      t: { ambiente: string; stato: string; idProvider: string | null; tentativi?: number }
     ): Promise<string> {
       const [doc] = await b.definitivi(az, 1)
       const [r] = await owner.$queryRawUnsafe<{ id: string }[]>(
         `INSERT INTO trasmissioni_sdi
            (tenant_id, documento_id, provider, ambiente, nome_file, xml_sha256, stato, id_provider,
-            created_at, updated_at)
+            tentativi, created_at, updated_at)
          VALUES ($1::uuid, $2::uuid, 'fake', $3, 'IT01234567890_00099.xml', repeat('a', 64),
-                 $4::stato_trasmissione_sdi, $5, now() + interval '1 hour', now())
+                 $4::stato_trasmissione_sdi, $5, $6::int, now() + interval '1 hour', now())
          RETURNING id::text AS id`,
         az.tenantId,
         doc.id,
         t.ambiente,
         t.stato,
-        t.idProvider
+        t.idProvider,
+        t.tentativi ?? 0
       )
       return r.id
     }
@@ -499,6 +506,80 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       },
       120_000
     )
+
+    it('un invio riportato a DA_INVIARE dopo un tentativo trattiene la notifica; uno mai tentato no', async () => {
+      const x = await aziendaConInviata()
+      await passaInProduzione(x.az.tenantId)
+      const nuova = await altraTrasmissione(x.az, {
+        ambiente: 'PRODUZIONE',
+        stato: 'DA_INVIARE',
+        idProvider: null,
+        tentativi: 1,
+      })
+      await ricevi(x, 'e-1', notifica('RC'))
+      expect(await eventi.giroAzienda(x.az.tenantId, dopo(1000))).toMatchObject({ inAttesa: 1 })
+      expect(await stato(x.trasmissioneId)).toBe('INVIATA')
+
+      await owner.$executeRawUnsafe(
+        `UPDATE trasmissioni_sdi SET tentativi = 0 WHERE id = $1::uuid`,
+        nuova
+      )
+      await eventi.giroAzienda(x.az.tenantId, dopo(2000))
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+    }, 120_000)
+
+    it('notifica ambigua da oltre 24 ore: resta aperta, si segnala una volta e poi si assegna', async () => {
+      const x = await aziendaConInviata()
+      await passaInProduzione(x.az.tenantId)
+      const inSospeso = await altraTrasmissione(x.az, {
+        ambiente: 'PRODUZIONE',
+        stato: 'INCERTA',
+        idProvider: null,
+      })
+      await ricevi(x, 'e-1', notifica('RC'))
+      const leggi = async () =>
+        (await owner.eventoSdiRicevuto.findMany({ where: { tenantId: x.az.tenantId } }))[0]
+      const { ricevutoIl } = await leggi()
+      const allOra = (ore: number) => new Date(ricevutoIl.getTime() + ore * 3_600_000)
+      captureException.mockClear()
+
+      await eventi.giroAzienda(x.az.tenantId, allOra(23))
+      expect(captureException).not.toHaveBeenCalled()
+      for (const ore of [25, 26, 90]) {
+        expect(await eventi.giroAzienda(x.az.tenantId, allOra(ore))).toMatchObject({
+          inAttesa: 1,
+          scartati: 0,
+        })
+      }
+      expect((await leggi()).elaboratoIl).toBeNull()
+      expect(captureException.mock.calls).toEqual([
+        [
+          new Error('notifica SDI in attesa da oltre 24 ore: un invio non ha ancora un esito'),
+          { tags: { job: 'eseguiEventi', tenantId: x.az.tenantId } },
+        ],
+      ])
+
+      // Un guasto passeggero non la chiude.
+      const guasto = jest
+        .spyOn(
+          eventi as unknown as { trovaTrasmissione: () => Promise<unknown> },
+          'trovaTrasmissione'
+        )
+        .mockRejectedValueOnce(new Error('db giù'))
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      await eventi.giroAzienda(x.az.tenantId, allOra(91))
+      guasto.mockRestore()
+      log.mockRestore()
+      expect((await leggi()).elaboratoIl).toBeNull()
+
+      await owner.$executeRawUnsafe(
+        `UPDATE trasmissioni_sdi SET stato = 'INVIATA', id_provider = 'un-altro-id' WHERE id = $1::uuid`,
+        inSospeso
+      )
+      expect(await eventi.giroAzienda(x.az.tenantId, allOra(92))).toMatchObject({ elaborati: 1 })
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+      expect(captureException).toHaveBeenCalledTimes(1)
+    }, 120_000)
 
     it('corpo non valido: evento chiuso come CORPO_NON_VALIDO, senza bloccare gli altri', async () => {
       const x = await aziendaConInviata()

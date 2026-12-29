@@ -13,6 +13,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
+import { segnalaErroreJob } from '../../core/monitoring/segnala-errore-job'
 import type { AmbienteSdi, CodiceProviderSdi } from '../../domain/fatturazione/sdi/codici'
 import { fatturaRicevutaDaCorpo, notificaDaCorpo } from './evento-sdi'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
@@ -39,6 +40,12 @@ const DURATA_PRESA_SECONDI = 5 * 60
 /** `esito_elaborazione` di una passiva in errore: il prefisso, poi l'istante ISO del primo errore. */
 const PREFISSO_ERRORE_PASSIVA = 'ERRORE_DAL:'
 
+/**
+ * Notifica trattenuta da oltre 24 ore: potrebbe spettare a un invio ancora senza esito, quindi non si
+ * chiude. In ordine alfabetico viene dopo gli altri esiti di attesa: nel giro passa per ultima.
+ */
+const TRATTENUTA = 'TRATTENUTA_INVIO_IN_SOSPESO'
+
 export interface EsitoGiroEventiSdi {
   elaborati: number
   /** Eventi la cui trasmissione non e' ancora nota (webhook arrivato prima dell'esito dell'invio). */
@@ -52,6 +59,7 @@ interface EventoDaElaborare {
   provider: string
   corpo: unknown
   ricevutoIl: Date
+  esito: string | null
 }
 
 interface EventoPassivoDaElaborare {
@@ -66,6 +74,9 @@ interface Presa {
   esitoPrecedente: string | null
   tentativi: number
 }
+
+const attesaScaduta = (e: EventoDaElaborare, ora: Date): boolean =>
+  ora.getTime() - new Date(e.ricevutoIl).getTime() > ATTESA_MASSIMA_TRASMISSIONE_SDI_MS
 
 /** Motivo dello scarto finale e attesa dal primo errore prima di arrivarci. */
 function scartoPer(errore: unknown): { motivo: string; attesa: number } {
@@ -93,7 +104,9 @@ export class ElaboraEventiSdiService {
       tenantId,
       async () =>
         this.prisma.$queryRaw<EventoDaElaborare[]>`
-        SELECT id::text AS id, provider, corpo, ricevuto_il AS "ricevutoIl" FROM "eventi_sdi_ricevuti"
+        SELECT id::text AS id, provider, corpo, ricevuto_il AS "ricevutoIl",
+               esito_elaborazione AS esito
+        FROM "eventi_sdi_ricevuti"
         WHERE tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
           AND corpo->>'tipoEvento' IS DISTINCT FROM 'FATTURA_RICEVUTA'
         ORDER BY esito_elaborazione NULLS FIRST, ricevuto_il, id LIMIT ${LIMITE_EVENTI_PER_GIRO}::int`
@@ -286,8 +299,12 @@ export class ElaboraEventiSdiService {
       letto.idProvider,
       letto.ambiente
     )
-    if (!trasmissione) {
-      if (ora.getTime() - new Date(e.ricevutoIl).getTime() > ATTESA_MASSIMA_TRASMISSIONE_SDI_MS) {
+    if (trasmissione?.trattenuta && attesaScaduta(e, ora)) {
+      await this.trattieni(tenantId, e.id)
+      return 'inAttesa'
+    }
+    if (!trasmissione || trasmissione.trattenuta) {
+      if (attesaScaduta(e, ora)) {
         await this.chiudi(tenantId, e.id, ora, 'TRASMISSIONE_SCONOSCIUTA')
         return 'scartati'
       }
@@ -316,35 +333,61 @@ export class ElaboraEventiSdiService {
    * Prima la trasmissione dell'ambiente dell'evento: gli id di prova e di produzione possono
    * coincidere. Una dell'altro ambiente vale solo se in questo non c'e' un invio di cui manca ancora
    * l'id, a cui la notifica potrebbe spettare: serve alle notifiche arrivate dopo un cambio di
-   * ambiente, che riportano quello nuovo. Senza ambiente (eventi vecchi), la piu' recente.
+   * ambiente, che riportano quello nuovo. Finche' quell'invio c'e', la notifica e' `trattenuta`. Conta
+   * anche un invio tornato DA_INVIARE dopo un tentativo: il provider potrebbe averlo gia' ricevuto.
+   * Senza ambiente (eventi vecchi), la piu' recente.
    */
   private async trovaTrasmissione(
     tenantId: string,
     provider: string,
     idProvider: string,
     ambiente: AmbienteSdi | null
-  ): Promise<{ id: string } | undefined> {
+  ): Promise<{ id: string; trattenuta: boolean } | undefined> {
     const righe = await nelContestoTenant(
       tenantId,
       async () =>
-        this.prisma.$queryRaw<{ id: string }[]>`
-        SELECT t.id::text AS id FROM "trasmissioni_sdi" t
+        this.prisma.$queryRaw<{ id: string; trattenuta: boolean }[]>`
+        SELECT t.id::text AS id,
+               COALESCE(t.ambiente <> ${ambiente}::text, false) AND EXISTS (
+                 SELECT 1 FROM "trasmissioni_sdi" c
+                 WHERE c.tenant_id = t.tenant_id AND c.provider = t.provider
+                   AND c.ambiente = ${ambiente}::text AND c.id_provider IS NULL
+                   AND (c.stato IN ('IN_INVIO', 'INCERTA')
+                     OR (c.stato = 'DA_INVIARE' AND c.tentativi > 0))) AS trattenuta
+        FROM "trasmissioni_sdi" t
         WHERE t.tenant_id = ${tenantId}::uuid AND t.provider = ${provider}
           AND t.id_provider = ${idProvider}
-          AND (${ambiente}::text IS NULL OR t.ambiente = ${ambiente}::text
-            OR NOT EXISTS (
-              SELECT 1 FROM "trasmissioni_sdi" c
-              WHERE c.tenant_id = t.tenant_id AND c.provider = t.provider
-                AND c.ambiente = ${ambiente}::text AND c.id_provider IS NULL
-                AND c.stato IN ('IN_INVIO', 'INCERTA')))
         ORDER BY (t.ambiente = ${ambiente}::text) DESC, t.created_at DESC LIMIT 1`
     )
     return righe[0]
   }
 
-  /** Evento che lancia: dopo 24 ore si chiude, prima passa dietro agli eventi mai provati. */
+  /** Segna la notifica come trattenuta e lo segnala, solo la prima volta. */
+  private async trattieni(tenantId: string, id: string): Promise<void> {
+    const segnate = await nelContestoTenant(
+      tenantId,
+      async () =>
+        this.prisma.$executeRaw`
+        UPDATE "eventi_sdi_ricevuti" SET esito_elaborazione = ${TRATTENUTA}
+        WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid AND elaborato_il IS NULL
+          AND esito_elaborazione IS DISTINCT FROM ${TRATTENUTA}`
+    )
+    if (segnate > 0) {
+      segnalaErroreJob(
+        'eseguiEventi',
+        new Error('notifica SDI in attesa da oltre 24 ore: un invio non ha ancora un esito'),
+        { tenantId }
+      )
+    }
+  }
+
+  /**
+   * Evento che lancia: dopo 24 ore si chiude, prima passa dietro agli eventi mai provati. Una notifica
+   * trattenuta e' di sicuro nostra: un guasto non la chiude.
+   */
   private async segnaErrore(tenantId: string, e: EventoDaElaborare, ora: Date): Promise<void> {
-    if (ora.getTime() - new Date(e.ricevutoIl).getTime() > ATTESA_MASSIMA_TRASMISSIONE_SDI_MS) {
+    if (e.esito === TRATTENUTA) return
+    if (attesaScaduta(e, ora)) {
       await this.chiudi(tenantId, e.id, ora, 'ERRORE')
       return
     }
