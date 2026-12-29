@@ -11,7 +11,7 @@ export const GUIDA_COORDINATE: GuidaPagina = {
     {
       nome: 'Mostra',
       testo:
-        '**Da sistemare** elenca i punti da controllare. **Tutte** elenca le sedi attive di produttori e trasportatori.',
+        '**Da sistemare** elenca i punti da controllare. **Tutte** elenca le sedi attive dei produttori e i depositi dei trasportatori.',
     },
     {
       nome: 'Punto',

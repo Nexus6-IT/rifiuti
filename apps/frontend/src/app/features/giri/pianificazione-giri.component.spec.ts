@@ -4,11 +4,16 @@ import {
   HttpTestingController,
   TestRequest,
 } from '@angular/common/http/testing'
+import { Component } from '@angular/core'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
-import { ActivatedRoute, convertToParamMap } from '@angular/router'
+import { Location } from '@angular/common'
+import { provideLocationMocks } from '@angular/common/testing'
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router'
+import { RouterTestingHarness } from '@angular/router/testing'
 import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { AuthService } from '../../core/services/auth.service'
+import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { ToastService } from '../../core/services/toast.service'
 import { environment } from '../../../environments/environment'
 import { CampoDataComponent } from '../../shared/components/campo-data.component'
@@ -129,6 +134,9 @@ function leafletFinto() {
   return { L, linee, click }
 }
 
+@Component({ standalone: true, template: '' })
+class AltraPaginaComponent {}
+
 describe('PianificazioneGiriComponent', () => {
   let fixture: ComponentFixture<PianificazioneGiriComponent>
   let http: HttpTestingController
@@ -178,6 +186,7 @@ describe('PianificazioneGiriComponent', () => {
       imports: [PianificazioneGiriComponent, HttpClientTestingModule],
       providers: [
         provideNoopAnimations(),
+        provideLocationMocks(),
         { provide: LEAFLET, useValue: finto.L },
         { provide: ToastService, useValue: toast },
         {
@@ -258,6 +267,95 @@ describe('PianificazioneGiriComponent', () => {
     expect(await prima).toBeFalse()
     await clic('pg-scarta-conferma')
     expect(await seconda).toBeTrue()
+  })
+
+  it('dopo uno «Sblocca» non confermato uscire e ricaricare chiedono conferma', async () => {
+    await monta()
+    const bloccata = tappa('r1', 1, { bloccata: true, motivoBlocco: 'MANUALE' })
+    await proponi(proposta({ giri: [giro(1, [bloccata, tappa('r2', 2)])] }))
+    const pagina = fixture.componentInstance
+    expect(pagina.puoUscire()).toBeTrue()
+    await clic('pg-sblocca-r1')
+    await rispondi(http.expectOne(`${base}/proposta`), proposta())
+
+    const ricarica = new Event('beforeunload', { cancelable: true })
+    pagina.primaDiChiudere(ricarica)
+    expect(ricarica.defaultPrevented).toBeTrue()
+    const esce = pagina.puoUscire()
+    await ridisegna()
+    await clic('pg-scarta-conferma')
+    expect(await esce).toBeTrue()
+
+    await clic('pg-conferma')
+    http.expectOne(`${base}/conferma`).flush({ aggiornati: 3 })
+    await ridisegna()
+    expect(pagina.puoUscire()).toBeTrue()
+  })
+
+  it('il giorno scelto resta nell’indirizzo: tornando indietro da un’altra pagina si riapre', async () => {
+    TestBed.configureTestingModule({
+      imports: [HttpClientTestingModule],
+      providers: [
+        provideNoopAnimations(),
+        provideLocationMocks(),
+        provideRouter([
+          {
+            path: 'ritiri/giri',
+            component: PianificazioneGiriComponent,
+            canDeactivate: [(p: PianificazioneGiriComponent) => p.puoUscire()],
+          },
+          { path: 'altra', component: AltraPaginaComponent },
+        ]),
+        { provide: LEAFLET, useValue: leafletFinto().L },
+        { provide: ToastService, useValue: {} },
+        {
+          provide: AuthService,
+          useValue: { currentUser: () => ({ role: 'OPERATOR' }), isAuthenticated: () => true },
+        },
+      ],
+    })
+    http = TestBed.inject(HttpTestingController)
+    const router = TestBed.inject(Router)
+    const location = TestBed.inject(Location)
+    router.setUpLocationChangeListener()
+    const harness = await RouterTestingHarness.create('/altra')
+    // Le navigazioni partite da `history` o dalla pagina finiscono dopo qualche giro.
+    const fine = () => new Promise(fatto => setTimeout(fatto, 20))
+    const apri = (url: string) => harness.navigateByUrl(url, PianificazioneGiriComponent)
+    const pagina = await apri('/ritiri/giri?data=2099-11-05')
+
+    pagina.cambiaData('2099-11-06')
+    await fine()
+    expect(router.url).toBe('/ritiri/giri?data=2099-11-06')
+    expect(harness.routeDebugElement!.componentInstance).toBe(pagina)
+    http.expectNone(`${base}/proposta`)
+
+    // Con correzioni: una domanda sola per il cambio di giorno, e una per l'uscita.
+    const correggi = () => pagina.bozza.update(b => ({ ...b, corretta: true }))
+    correggi()
+    pagina.cambiaData('2099-11-07')
+    await fine()
+    expect(router.url).toContain('2099-11-06')
+    pagina.confermaScarto()
+    await fine()
+    expect(router.url).toContain('2099-11-07')
+    expect(pagina.daScartare()).toBeNull()
+    correggi()
+    const uscita = router.navigateByUrl('/altra')
+    await fine()
+    expect(pagina.daScartare()?.etichetta).toBe('Esci senza confermare')
+    pagina.confermaScarto()
+    expect(await uscita).toBeTrue()
+
+    location.back()
+    await fine()
+    const riaperta = harness.routeDebugElement!.componentInstance as PianificazioneGiriComponent
+    expect(riaperta).not.toBe(pagina)
+    expect(riaperta.data()).toBe('2099-11-07')
+    // I giorni di prima non restano nella cronologia.
+    location.back()
+    await fine()
+    expect(router.url).toBe('/altra')
   })
 
   it('sessione chiusa o conferma in corso: si esce senza domande', async () => {
@@ -525,7 +623,14 @@ describe('PianificazioneGiriComponent', () => {
       '/autisti',
       '/ritiri/impostazioni-giri',
     ])
+    expect(testo('pg-avvisi-generali')).toContain(
+      'Fra i trasportatori manca la tua azienda, con la stessa partita IVA: aggiungila, oppure indica il trasportatore su ogni mezzo e autista.'
+    )
+    // «Trasportatori» si apre solo con il modulo delle anagrafiche.
     expect(link('pg-avvisi-generali')).toEqual(['/ritiri/mezzi', '/autisti'])
+    TestBed.inject(FeatureFlagsService).features.set(['ritiri', 'anagrafiche'])
+    await ridisegna()
+    expect(link('pg-avvisi-generali')).toEqual(['/trasportatori', '/ritiri/mezzi', '/autisti'])
   })
 
   it('chi non può modificare i ritiri vede i motivi senza link', async () => {
@@ -973,7 +1078,7 @@ describe('PianificazioneGiriComponent', () => {
       })
     )
     expect(testo('pg-giro-m1')).toContain('L’autista è anche in un altro giro bloccato')
-    expect(testo('pg-avvisi-generali')).toContain('senza trasportatore')
+    expect(testo('pg-avvisi-generali')).toContain('manca la tua azienda')
     expect(bottone('pg-conferma').disabled).toBeFalse()
   })
 

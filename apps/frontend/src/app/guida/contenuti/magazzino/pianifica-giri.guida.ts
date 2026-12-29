@@ -76,7 +76,7 @@ export const GUIDA_PIANIFICA_GIRI: GuidaPagina = {
     'Un ritiro con FIR non cambia mai. Se gli manca l’ordine o l’autista, un avviso lo dice.',
     'Se un ritiro cambia mentre lavori, la conferma si ferma e i giri vengono riproposti.',
     'Se nessun ritiro è in un giro, la conferma chiede prima: i ritiri liberi restano senza mezzo.',
-    'Se esci senza confermare, le correzioni si perdono: la pagina te lo chiede prima.',
+    'Se esci senza confermare, le correzioni e gli sblocchi si perdono: la pagina te lo chiede prima.',
   ],
   tour: [
     {

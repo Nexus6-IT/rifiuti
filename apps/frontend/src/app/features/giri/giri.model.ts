@@ -183,8 +183,15 @@ export const TESTO_MOTIVO: Readonly<Record<MotivoNonAssegnato, string>> = {
 export interface Rimedio {
   rotta: string
   testo: string
+  /** Modulo che apre la pagina, se non e' quello dei ritiri. */
+  modulo?: string
 }
 
+const TRASPORTATORI: Rimedio = {
+  rotta: '/trasportatori',
+  testo: 'Trasportatori',
+  modulo: 'anagrafiche',
+}
 const COORDINATE: Rimedio = { rotta: '/ritiri/coordinate', testo: 'Coordinate' }
 const MEZZI: Rimedio = { rotta: '/ritiri/mezzi', testo: 'Mezzi' }
 const AUTISTI: Rimedio = { rotta: '/autisti', testo: 'Autisti' }
@@ -204,7 +211,7 @@ export const RIMEDI: Readonly<
   PORTATA_SCONOSCIUTA: [MEZZI],
   DEPOSITO_SENZA_COORDINATE: [ZONE_DEPOSITI],
   SENZA_AUTISTA: [AUTISTI],
-  TRASPORTATORE_PRINCIPALE_ASSENTE: [MEZZI, AUTISTI],
+  TRASPORTATORE_PRINCIPALE_ASSENTE: [TRASPORTATORI, MEZZI, AUTISTI],
 }
 
 export const TESTO_AVVISO_TAPPA: Readonly<Record<AvvisoTappa, string>> = {
@@ -227,7 +234,7 @@ export const TESTO_AVVISO_GIRO: Readonly<Record<AvvisoGiro, string>> = {
 
 export const TESTO_AVVISO_GENERALE: Readonly<Record<AvvisoGenerale, string>> = {
   TRASPORTATORE_PRINCIPALE_ASSENTE:
-    'Mezzi o autisti senza trasportatore restano fuori dai giri: indica il loro trasportatore.',
+    'Fra i trasportatori manca la tua azienda, con la stessa partita IVA: aggiungila, oppure indica il trasportatore su ogni mezzo e autista.',
 }
 
 const TESTO_ERRORE: Readonly<Record<CodiceErroreAssegnazione, string>> = {

@@ -18,13 +18,14 @@ import {
   signal,
 } from '@angular/core'
 import { FormsModule } from '@angular/forms'
-import { ActivatedRoute, RouterLink } from '@angular/router'
+import { ActivatedRoute, Router, RouterLink } from '@angular/router'
 import { MenuItem } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
 import { Menu, MenuModule } from 'primeng/menu'
 import { Observable, Subscription } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
+import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { RicaricaVoluta } from '../../core/services/ricarica-pagina'
 import { ToastService } from '../../core/services/toast.service'
 import { CampoDataComponent } from '../../shared/components/campo-data.component'
@@ -824,6 +825,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
   private readonly servizio = inject(GiriService)
   private readonly toast = inject(ToastService)
   private readonly auth = inject(AuthService)
+  private readonly moduli = inject(FeatureFlagsService)
   private readonly ricaricaVoluta = inject(RicaricaVoluta)
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef)
 
@@ -832,7 +834,9 @@ export class PianificazioneGiriComponent implements OnDestroy {
   @ViewChild('messaggioRef') private messaggioRef?: ElementRef<HTMLElement>
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
-  readonly data = signal(giornoIniziale(inject(ActivatedRoute).snapshot.queryParamMap.get('data')))
+  private readonly router = inject(Router)
+  private readonly rotta = inject(ActivatedRoute)
+  readonly data = signal(giornoIniziale(this.rotta.snapshot.queryParamMap.get('data')))
   /** Ultima risposta del server: da qui vengono carico, km, avvisi ed errori. */
   readonly proposta = signal<PropostaGiriVista | null>(null)
   /** Giri mostrati: come `proposta`, piu' le correzioni ancora in attesa di risposta. */
@@ -858,9 +862,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
   /** Proposta o conferma in corso: l'anteprima sta per essere sostituita, niente correzioni. */
   readonly ferma = computed(() => this.attesa() === 'PROPOSTA' || this.attesa() === 'CONFERMA')
 
-  /** Pagine da aprire per sistemare; nessuna a chi li' potrebbe solo leggere. */
+  /** Pagine da aprire per sistemare: solo quelle in cui l'utente puo' entrare e modificare. */
   rimedi(codice: keyof typeof RIMEDI): Rimedio[] {
-    return this.puoScrivere() ? (RIMEDI[codice] ?? []) : []
+    if (!this.puoScrivere()) return []
+    return (RIMEDI[codice] ?? []).filter(r => !r.modulo || this.moduli.has(r.modulo))
   }
 
   private readonly ritiri = computed(() => {
@@ -974,10 +979,16 @@ export class PianificazioneGiriComponent implements OnDestroy {
     this.inVolo?.unsubscribe()
   }
 
+  /** Correzioni o sblocchi che solo la conferma salva: uscendo si perdono. */
+  private nonSalvato(): boolean {
+    const { corretta, sbloccati } = this.bozza()
+    return corretta || sbloccati.length > 0
+  }
+
   /** Usato dalla rotta (`canDeactivate`): le correzioni non confermate non sono salvate. */
   puoUscire(): boolean | Promise<boolean> {
     // Cambiando pagina una conferma partita prosegue da sola; senza sessione restare non servirebbe.
-    if (!this.bozza().corretta || this.attesa() === 'CONFERMA' || !this.auth.isAuthenticated())
+    if (!this.nonSalvato() || this.attesa() === 'CONFERMA' || !this.auth.isAuthenticated())
       return true
     return new Promise(rispondi => {
       const uscita: Scarto = {
@@ -987,10 +998,10 @@ export class PianificazioneGiriComponent implements OnDestroy {
         annulla: () => rispondi(false),
       }
       const aperta = this.daScartare()
-      if (!aperta) return this.seNonScarta(uscita)
+      if (!aperta) this.ripristinaFocus = catturaFocus()
       // Con un secondo «Indietro» il router ha gia' lasciato cadere la prima uscita: la domanda
       // aperta passa a questa, altrimenti «Esci senza confermare» non porterebbe da nessuna parte.
-      aperta.annulla?.()
+      aperta?.annulla?.()
       this.daScartare.set(uscita)
     })
   }
@@ -1001,7 +1012,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
    */
   @HostListener('window:beforeunload', ['$event'])
   primaDiChiudere(evento: Event): void {
-    if (this.bozza().corretta && !this.ricaricaVoluta.inCorso) evento.preventDefault()
+    if (this.nonSalvato() && !this.ricaricaVoluta.inCorso) evento.preventDefault()
   }
 
   cambiaData(d: string | null): void {
@@ -1014,6 +1025,13 @@ export class PianificazioneGiriComponent implements OnDestroy {
         this.data.set(nuova)
         this.svuota()
         this.pulisciMessaggi()
+        // Chi torna indietro da un'altra pagina ritrova questo giorno. Cambia solo la query: la
+        // pagina resta la stessa e `canDeactivate` non viene chiamato.
+        void this.router.navigate([], {
+          relativeTo: this.rotta,
+          queryParams: { data: nuova || null },
+          replaceUrl: true,
+        })
       },
       // `data` non e' cambiata, quindi ngModel non riscriverebbe il campo.
       annulla: () => this.campoData?.writeValue(this.data()),
