@@ -125,12 +125,17 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       getPrincipale: jest
         .fn()
         .mockResolvedValue(opzioni.sede === undefined ? { numIscrSito: SITO } : opzioni.sede),
+      listForTenant: jest.fn().mockResolvedValue([
+        { numIscrSito: SITO, attiva: true },
+        { numIscrSito: 'OP1234ABC000003-AB0003', attiva: true },
+      ]),
     }
     const moduli = { moduliAttivi: jest.fn().mockResolvedValue(opzioni.moduli ?? ['rentri']) }
     const prisma = {
       tenant: {
         findUnique: jest.fn().mockResolvedValue({ codiceFiscale: null, partitaIva: PIVA_NOSTRA }),
       },
+      activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
       rentriNumeroVidimato: {
         findFirst: jest.fn().mockResolvedValue(opzioni.vidimato ? { id: 'v-1' } : null),
       },
@@ -309,6 +314,126 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(client.inviaTrasmissione).toHaveBeenCalledWith(SITO, FORMULARIO, undefined, TENANT)
       expect(esito.trasmissione.numIscrSito).toBe(SITO)
       expect(trasmissioni.righe.find(r => r.id === incerta.id)?.stato).toBe('ERRORE')
+    })
+  })
+
+  describe('tentativo rimasto aperto su un’unità locale che non si può più usare', () => {
+    const NUOVA = 'OP1234ABC000003-AB0003'
+    const rifiutoEnte = () => new RentriApiError(403, 'Forbidden', undefined, false)
+
+    async function apertaSuA(minuti = 11) {
+      const f = fir()
+      const prova = costruisci(f)
+      const riga = await prova.trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: SITO,
+      })
+      prova.trasmissioni.righe[0].aggiornataIl = new Date(Date.now() - minuti * 60_000)
+      prova.unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
+      return { ...prova, f, riga }
+    }
+
+    it('l’ente rifiuta A: senza conferma non parte nulla e si legge perché', async () => {
+      const { uc, client, trasmissioni, f } = await apertaSuA()
+      client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+
+      const e: any = await uc.execute(cmd(f)).catch(x => x)
+
+      expect(e.metadata.rule).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(e.metadata.details).toContain(SITO)
+      expect(e.metadata.details).toContain(NUOVA)
+      expect(e.metadata.details).toContain('due volte')
+      expect(client.estraiDatiXfir).not.toHaveBeenCalled()
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      expect(trasmissioni.righe).toHaveLength(1)
+    })
+
+    it('con la conferma si trasmette dalla principale, la riga vecchia va in ERRORE e resta l’audit', async () => {
+      const { uc, client, trasmissioni, prisma, f, riga } = await apertaSuA()
+      client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+
+      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true, utenteId: 'u-1' }))
+
+      expect(client.inviaTrasmissione).toHaveBeenCalledWith(NUOVA, FORMULARIO, undefined, TENANT)
+      expect(esito.trasmissione.numIscrSito).toBe(NUOVA)
+      const vecchia = trasmissioni.righe.find(r => r.id === riga.id)!
+      expect(vecchia.stato).toBe('ERRORE')
+      expect(vecchia.errore).toContain('principale')
+      expect(prisma.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          tenantId: TENANT,
+          userId: 'u-1',
+          firId: f.id,
+          action: 'RENTRI_TRASMISSIONE_SEDE_PRINCIPALE_CONFERMATA',
+        }),
+      })
+    })
+
+    it('A non più attiva: stessa domanda, senza chiamare l’ente su A', async () => {
+      const { uc, client, unita, f } = await apertaSuA()
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(client.elencaTrasmissioni).not.toHaveBeenCalled()
+    })
+
+    it('un 5xx su A blocca anche con la conferma', async () => {
+      const { uc, client, trasmissioni, f } = await apertaSuA()
+      client.elencaTrasmissioni.mockRejectedValue(
+        new RentriApiError(503, 'Service Unavailable', undefined, true)
+      )
+
+      await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toMatchObject({
+        status: 503,
+      })
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      expect(trasmissioni.righe[0].stato).toBe('ESTRATTA')
+    })
+
+    it('A legge ma rifiuta la trasmissione: si chiede conferma, poi si passa alla principale', async () => {
+      const { uc, client, f } = await apertaSuA()
+      client.estraiDatiXfir.mockImplementation(async (sito: string) => {
+        if (sito === SITO) throw rifiutoEnte()
+        return { transazioneId: 'tx-1' }
+      })
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true }))
+      expect(esito.trasmissione.numIscrSito).toBe(NUOVA)
+    })
+
+    it('entro la finestra di attesa resta «in corso», anche con la conferma', async () => {
+      const { uc, client, f } = await apertaSuA(5)
+      client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+
+      expect(await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))).toBe(
+        'TRASMISSIONE_IN_CORSO'
+      )
+    })
+  })
+
+  describe('il messaggio «già trasmesso» dice da dove', () => {
+    const NUOVA = 'OP1234ABC000003-AB0003'
+
+    it('nomina l’unità locale, e dice se le trasmissioni in vigore sono su più unità', async () => {
+      const f = fir()
+      const { uc, trasmissioni } = costruisci(f)
+      await uc.execute(cmd(f))
+      const una: any = await uc.execute(cmd(f)).catch(x => x)
+      expect(una.metadata.details).toContain(SITO)
+      expect(una.metadata.details).not.toContain(NUOVA)
+
+      const altra = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: NUOVA,
+      })
+      await trasmissioni.segnaTrasmessa(TENANT, altra.id, 'tr-ente-9')
+      const due: any = await uc.execute(cmd(f)).catch(x => x)
+      expect(due.metadata.details).toContain(SITO)
+      expect(due.metadata.details).toContain(NUOVA)
+      expect(due.metadata.details).toContain('più unità locali')
     })
   })
 

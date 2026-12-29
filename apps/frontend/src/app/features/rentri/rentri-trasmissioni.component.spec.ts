@@ -332,6 +332,39 @@ describe('RentriTrasmissioniComponent', () => {
       )
     })
 
+    it('unità locale del tentativo non più usabile: avviso col rischio, e solo la seconda conferma trasmette', () => {
+      setup('ADMIN')
+      fixture.detectChanges()
+      service.trasmetti.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: {
+                codice: 'TRASMISSIONE_SEDE_DA_CONFERMARE',
+                message: 'I dati possono risultare trasmessi due volte.',
+              },
+            })
+        )
+      )
+      component.apriTrasmissione('f1', 'BCDFG000001BC', false)
+      component.confermaTrasmissione()
+      fixture.detectChanges()
+      expect(component.mostraTrasmissione).toBe(true)
+      expect(
+        document.body.querySelector('[data-testid="trasmissioni-avviso-sede"]')?.textContent
+      ).toContain('due volte')
+
+      service.trasmetti.and.returnValue(of({ trasmissione: trasmissione(), sostituita: null }))
+      component.confermaTrasmissione()
+      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({ confermaSedePrincipale: true })
+
+      // Riaprendo il dialog la conferma di prima non resta.
+      component.apriTrasmissione('f2', 'BCDFG000002BC', false)
+      component.confermaTrasmissione()
+      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({})
+    })
+
     it('un rifiuto dell ente mostra il motivo e lascia il dialog aperto', () => {
       setup('ADMIN')
       fixture.detectChanges()

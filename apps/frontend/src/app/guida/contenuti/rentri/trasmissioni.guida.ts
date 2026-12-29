@@ -52,6 +52,7 @@ export const GUIDA_RENTRI_TRASMISSIONI: GuidaPagina = {
   attenzione: [
     'L’annullamento presso l’ente non si può disfare.',
     'La trasmissione parte solo quando la chiedi tu.',
+    'Se un tentativo è rimasto senza esito su una sede che l’ente rifiuta, **Trasmetti lo stesso** invia dalla principale. I dati possono risultare doppi.',
     '**Ritrasmetti** compare solo sulle righe Trasmessa o Interrotta.',
     'Per una trasmissione Non riuscita, riparti da **FIR da trasmettere**.',
     'Trasmettere e annullare è rifiutato mentre la continuità RENTRI è attiva.',

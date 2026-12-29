@@ -14,8 +14,10 @@ import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
+import { sanificaErroreEnte } from './errore-ente-sanificato'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import {
+  FINESTRA_TRASMISSIONE_IN_CORSO_MS,
   ITrasmissioniRentriRepository,
   MOTIVO_ESITO_INCERTO,
   TrasmissioneRentri,
@@ -43,6 +45,11 @@ export interface ComandoTrasmettiFirPericoloso {
    * Senza, un FIR gia' trasmesso risponde 409 (niente doppio invio per distrazione).
    */
   sostituisci?: boolean
+  /**
+   * Conferma di trasmettere dalla sede principale quando un tentativo e' rimasto aperto su un'unita' locale che l'ente
+   * rifiuta o che non e' piu' attiva: non si puo' sapere se e' arrivato, quindi i dati possono risultare doppi.
+   */
+  confermaSedePrincipale?: boolean
 }
 
 export interface EsitoTrasmettiFirPericoloso {
@@ -55,6 +62,26 @@ export interface EsitoTrasmettiFirPericoloso {
 export interface OpzioniPollingTrasmissione {
   intervalloMs?: number
   maxTentativi?: number
+}
+
+const MESSAGGIO_ESTRAZIONE_NON_CONSENTITA =
+  "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario (l'azienda deve essere uno dei suoi soggetti)."
+const MESSAGGIO_INVIO_NON_CONSENTITO =
+  "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario."
+/** Motivi sulla riga che dicono «da questa unita' locale l'ente ha rifiutato». */
+const RIFIUTI_DELLA_SEDE: ReadonlySet<string> = new Set([
+  MESSAGGIO_ESTRAZIONE_NON_CONSENTITA,
+  MESSAGGIO_INVIO_NON_CONSENTITO,
+])
+const MOTIVO_SEDE_ABBANDONATA =
+  "tentativo senza esito su un'unità locale non più utilizzabile: trasmissione confermata dalla sede principale"
+
+function daConfermareDallaPrincipale(sito: string, principale: string): DomainException {
+  return DomainException.businessRuleViolation(
+    'TRASMISSIONE_SEDE_DA_CONFERMARE',
+    `Un tentativo di trasmissione dall'unità locale ${sito} è rimasto senza esito e oggi l'ente la rifiuta, o non è più attiva: non si può controllare se i dati sono arrivati. ` +
+      `Trasmettendo dall'unità locale principale ${principale} possono risultare trasmessi due volte. Controlla sul portale RENTRI, poi conferma se vuoi trasmettere lo stesso.`
+  )
 }
 
 /** Messaggio dell'ente su una risposta 400, per l'utente. */
@@ -175,17 +202,37 @@ export class TrasmettiFirPericolosoUseCase {
     // della riga gia' presente (in vigore, altrimenti tentativo ancora aperto): l'ente sostituisce solo a parita' di
     // unita' locale, e un esito incerto si cerca dove e' partito.
     const inVigore = await this.trasmissioni.inVigore(tenantId, firId)
-    const aperta = (await this.trasmissioni.elencaDelFir(tenantId, firId)).find(
-      t => t.stato === 'ESTRATTA'
-    )
-    const sito = inVigore?.numIscrSito ?? aperta?.numIscrSito ?? sede.numIscrSito
+    const righe = await this.trasmissioni.elencaDelFir(tenantId, firId)
+    const aperte = righe.filter(t => t.stato === 'ESTRATTA')
+    const [aperta] = aperte
+    let sito = inVigore?.numIscrSito ?? aperta?.numIscrSito ?? sede.numIscrSito
     if (inVigore && !comando.sostituisci) {
-      throw DomainException.businessRuleViolation(
-        'TRASMISSIONE_GIA_PRESENTE',
-        `I dati di questo FIR sono già stati trasmessi${inVigore.trasmessaIl ? ` il ${inVigore.trasmessaIl.toLocaleDateString('it-IT')}` : ''}: ` +
-          'una nuova trasmissione annulla e sostituisce la precedente. Conferma la sostituzione per procedere.'
-      )
+      throw this.erroreGiaPresente(inVigore, righe)
     }
+    // Un tentativo scaduto su un'altra sede che non si puo' piu' usare non blocca per sempre: decide una persona.
+    const scadutaAltrove =
+      !inVigore &&
+      aperta &&
+      aperta.numIscrSito !== sede.numIscrSito &&
+      Date.now() - aperta.aggiornataIl.getTime() >= FINESTRA_TRASMISSIONE_IN_CORSO_MS
+        ? aperta
+        : null
+    let abbandonate: TrasmissioneRentri[] = []
+    if (scadutaAltrove && (await this.sedeNonUtilizzabile(scadutaAltrove, righe, tenantId))) {
+      if (!comando.confermaSedePrincipale) {
+        throw daConfermareDallaPrincipale(scadutaAltrove.numIscrSito, sede.numIscrSito)
+      }
+      abbandonate = aperte.filter(t => t.numIscrSito !== sede.numIscrSito)
+      sito = sede.numIscrSito
+    }
+    /** Da una sede di prima un rifiuto dell'ente non e' un vicolo cieco: si puo' passare alla principale. */
+    const rifiutoFinale = (errore: unknown): unknown =>
+      scadutaAltrove &&
+      sito === scadutaAltrove.numIscrSito &&
+      errore instanceof DomainException &&
+      errore.metadata?.rule === 'TRASMISSIONE_NON_CONSENTITA'
+        ? daConfermareDallaPrincipale(sito, sede.numIscrSito)
+        : errore
 
     // --- xFIR da cui estrarre i dati: l'ultimo archiviato, rinfrescato se lo stato e' cambiato ---
     let xfir = await this.xfirArchivio.ultimo(tenantId, firId)
@@ -232,6 +279,7 @@ export class TrasmettiFirPericolosoUseCase {
       )
     }
     const riga = riserva.riga
+    if (abbandonate.length > 0) await this.abbandona(abbandonate, riga, comando)
 
     // --- Estrazione dei dati (asincrona) ---
     let formulario: Record<string, unknown>
@@ -257,7 +305,7 @@ export class TrasmettiFirPericolosoUseCase {
       } catch {
         // Il motivo originale e' piu' utile di un secondo errore di scrittura.
       }
-      throw errore
+      throw rifiutoFinale(errore)
     }
 
     // Estrazione conclusa: l'operazione avanza, la finestra «in corso» riparte prima dell'invio (che puo' essere lungo).
@@ -323,7 +371,7 @@ export class TrasmettiFirPericolosoUseCase {
             ? String(traduzione.metadata?.details ?? traduzione.message)
             : 'Trasmissione non riuscita'
         )
-        throw traduzione
+        throw rifiutoFinale(traduzione)
       }
     }
     if (!identificativo) {
@@ -379,6 +427,92 @@ export class TrasmettiFirPericolosoUseCase {
     return {
       trasmissione: trasmessa,
       sostituita: sostituita && sostituita.stato === 'ANNULLATA' ? sostituita : null,
+    }
+  }
+
+  private erroreGiaPresente(
+    inVigore: TrasmissioneRentri,
+    righe: TrasmissioneRentri[]
+  ): DomainException {
+    const sedi = [...new Set(righe.filter(t => t.stato === 'TRASMESSA').map(t => t.numIscrSito))]
+    const quando = inVigore.trasmessaIl
+      ? ` il ${inVigore.trasmessaIl.toLocaleDateString('it-IT', { timeZone: 'Europe/Rome' })}`
+      : ''
+    const altre =
+      sedi.length > 1
+        ? ` Risultano trasmissioni in vigore da più unità locali (${sedi.join(', ')}): la sostituzione vale solo per ${inVigore.numIscrSito}, le altre restano.`
+        : ''
+    return DomainException.businessRuleViolation(
+      'TRASMISSIONE_GIA_PRESENTE',
+      `I dati di questo FIR sono già stati trasmessi${quando} dall'unità locale ${inVigore.numIscrSito}: ` +
+        `una nuova trasmissione annulla e sostituisce la precedente. Conferma la sostituzione per procedere.${altre}`
+    )
+  }
+
+  /**
+   * La sede di un tentativo scaduto non si puo' piu' usare: non e' attiva, l'ente ha gia' rifiutato un tentativo da
+   * li', o rifiuta adesso (403/404) la lettura delle trasmissioni. Un errore di altro tipo (5xx, timeout) risale: non
+   * si sa nulla, e non parte niente.
+   */
+  private async sedeNonUtilizzabile(
+    aperta: TrasmissioneRentri,
+    righe: TrasmissioneRentri[],
+    tenantId: string
+  ): Promise<boolean> {
+    const sito = aperta.numIscrSito
+    const unita = (await this.unitaLocale.listForTenant(tenantId)).find(u => u.numIscrSito === sito)
+    if (!unita?.attiva) return true
+    const giaRifiutata = righe.some(
+      t =>
+        t.numIscrSito === sito &&
+        t.stato === 'ERRORE' &&
+        RIFIUTI_DELLA_SEDE.has(t.errore ?? '') &&
+        t.aggiornataIl >= aperta.aggiornataIl
+    )
+    if (giaRifiutata) return true
+    try {
+      await this.client.elencaTrasmissioni(
+        sito,
+        { numeroFir: aperta.numeroFir, stato: 'Attivo' },
+        tenantId
+      )
+      return false
+    } catch (errore) {
+      const status = (errore as { status?: unknown } | null)?.status
+      if (status === 403 || status === 404) return true
+      throw sanificaErroreEnte(errore)
+    }
+  }
+
+  /** La conferma dell'utente: traccia chi l'ha data (senza, non si trasmette) e chiude i tentativi di prima. */
+  private async abbandona(
+    abbandonate: TrasmissioneRentri[],
+    nuova: TrasmissioneRentri,
+    comando: ComandoTrasmettiFirPericoloso
+  ): Promise<void> {
+    const { tenantId, firId } = comando
+    try {
+      await this.prisma.activityLog.create({
+        data: {
+          tenantId,
+          userId: comando.utenteId ?? null,
+          firId,
+          action: 'RENTRI_TRASMISSIONE_SEDE_PRINCIPALE_CONFERMATA',
+          description:
+            'Confermata la trasmissione dalla sede principale: i dati potrebbero risultare trasmessi due volte',
+          metadata: {
+            numeroFir: nuova.numeroFir,
+            unitaLocale: nuova.numIscrSito,
+            unitaLocaliNonVerificate: [...new Set(abbandonate.map(t => t.numIscrSito))],
+          },
+        },
+      })
+    } catch (errore) {
+      await this.trasmissioni.segnaErrore(tenantId, nuova.id, 'Trasmissione non avviata')
+      throw errore
+    }
+    for (const t of abbandonate) {
+      await this.trasmissioni.segnaErrore(tenantId, t.id, MOTIVO_SEDE_ABBANDONATA)
     }
   }
 
@@ -536,7 +670,7 @@ export class TrasmettiFirPericolosoUseCase {
     if (status === 403 || status === 404) {
       return DomainException.businessRuleViolation(
         'TRASMISSIONE_NON_CONSENTITA',
-        "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario (l'azienda deve essere uno dei suoi soggetti)."
+        MESSAGGIO_ESTRAZIONE_NON_CONSENTITA
       )
     }
     if (errore instanceof PollingNonConclusoError) {
@@ -560,7 +694,7 @@ export class TrasmettiFirPericolosoUseCase {
     if (status === 403 || status === 404) {
       return DomainException.businessRuleViolation(
         'TRASMISSIONE_NON_CONSENTITA',
-        "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario."
+        MESSAGGIO_INVIO_NON_CONSENTITO
       )
     }
     return errore

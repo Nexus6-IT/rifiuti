@@ -38,6 +38,7 @@ import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
 import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
 import { dataEnteInMs, eRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 import {
+  CODICE_POSSIBILE_DOPPIONE,
   DURATA_MASSIMA_INVIO_MS,
   MARGINE_ESITO_INCERTO_MS,
   type CopiaDaRiconoscere,
@@ -119,6 +120,13 @@ function enteNonRisponde(errore: unknown): boolean {
   const e = errore as { status?: unknown; code?: unknown } | null
   if (typeof e?.status === 'number') return e.status >= 500 || e.status === 423 || e.status === 429
   return typeof e?.code === 'string' && !(errore instanceof DomainException)
+}
+
+function erroreSedeNonVerificabile(sedi: string[], principale: string): DomainException {
+  return DomainException.businessRuleViolation(
+    CODICE_POSSIBILE_DOPPIONE,
+    `Un invio dall'unità locale ${sedi.join(', ')} è rimasto senza esito e oggi l'ente la rifiuta, o non è più attiva: non si può controllare se la copia è arrivata. Inviandola dall'unità locale principale ${principale} può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+  )
 }
 
 function informazioni(s: SoggettoCopiaCartaceaInput): CopiaCartaceaSoggettoInfoCorpo {
@@ -230,13 +238,13 @@ export class CaricaCopiaCartaceaUseCase {
     }
 
     // Un tentativo senza esito si riprende dalla sede da cui e' partito, non da quella principale di oggi.
-    const sito = ultimo?.numIscrSito ?? sede.numIscrSito
+    let sito = ultimo?.numIscrSito ?? sede.numIscrSito
     const siti = [
       ...new Set([sito, sede.numIscrSito, ...sospesi.flatMap(s => s.numIscrSito ?? [])]),
     ]
 
     const nomeFile = nomeFileSicuro(comando.file.nomeFile, mime)
-    const dati = {
+    let dati = {
       firId: fir?.id ?? null,
       numeroFir,
       numIscrSito: sito,
@@ -249,7 +257,13 @@ export class CaricaCopiaCartaceaUseCase {
     }
 
     // --- L'elenco dell'ente si legge SEMPRE prima di inviare: dopo il POST le copie che c'erano gia' non sono la nostra.
-    const trovate = await this.cercaSulleSedi(siti, numeroFir, giaRegistrati, tenantId)
+    const { trovate, nonVerificate } = await this.cercaSulleSedi(
+      siti,
+      sede.numIscrSito,
+      numeroFir,
+      giaRegistrati,
+      tenantId
+    )
     // Una copia che l'ente ha e che nessun nostro esito conferma non si adotta e non si ignora: il contratto non espone
     // il file, quindi se e' quella giusta lo dice una persona. Finche' non risponde non parte alcun invio.
     if (conferma?.copiaRiconosciuta) {
@@ -292,6 +306,15 @@ export class CaricaCopiaCartaceaUseCase {
         copie: daChiedere.map(daRiconoscere),
         inSospeso: ultimo ? { nomeFile: ultimo.nomeFile } : null,
       })
+    }
+    // Una sede di prima che l'ente rifiuta (o non piu' attiva) non blocca per sempre: senza poterla controllare, se
+    // inviare lo decide una persona, e l'invio confermato parte dalla principale.
+    if (nonVerificate.length > 0) {
+      if (!conferma?.nuovoInvio) throw erroreSedeNonVerificabile(nonVerificate, sede.numIscrSito)
+      if (nonVerificate.includes(sito)) {
+        sito = sede.numIscrSito
+        dati = { ...dati, numIscrSito: sito }
+      }
     }
     if (conferma && trovate.length > 0 && !conferma.nuovoInvio) {
       await this.audit(
@@ -347,7 +370,10 @@ export class CaricaCopiaCartaceaUseCase {
           tenantId,
           'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO',
           'Confermato un nuovo invio della copia cartacea: potrebbe risultare doppia presso l’ente',
-          trovate.length > 0 ? { copieEscluse: trovate.map(v => v.identificativo) } : {}
+          {
+            ...(trovate.length > 0 ? { copieEscluse: trovate.map(v => v.identificativo) } : {}),
+            ...(nonVerificate.length > 0 ? { unitaLocaliNonVerificate: nonVerificate } : {}),
+          }
         )
       } catch (errore) {
         await this.libera(tenantId, prenotazione)
@@ -576,20 +602,44 @@ export class CaricaCopiaCartaceaUseCase {
     }
   }
 
-  /** Le copie da riconoscere su tutte le sedi indicate, ognuna con la sede su cui compare. */
+  /**
+   * Le copie da riconoscere su tutte le sedi indicate, ognuna con la sede su cui compare. `nonVerificate`: le sedi
+   * diverse dalla principale che l'ente rifiuta o che non sono piu' attive. Ogni altro errore risale.
+   */
   private async cercaSulleSedi(
     siti: string[],
+    principale: string,
     numeroFir: string,
     giaRegistrati: ReadonlySet<string>,
     tenantId: string
-  ): Promise<Array<CopiaPressoEnte & { sito: string }>> {
+  ): Promise<{
+    trovate: Array<CopiaPressoEnte & { sito: string }>
+    nonVerificate: string[]
+  }> {
     const viste = new Map<string, CopiaPressoEnte & { sito: string }>()
+    const nonVerificate = new Set<string>()
+    if (siti.some(s => s !== principale)) {
+      const attive = new Set(
+        (await this.unitaLocale.listForTenant(tenantId))
+          .filter(u => u.attiva)
+          .map(u => u.numIscrSito)
+      )
+      for (const s of siti) if (s !== principale && !attive.has(s)) nonVerificate.add(s)
+    }
     for (const sito of siti) {
-      for (const v of await this.cercaGiaCaricate(sito, numeroFir, giaRegistrati, tenantId)) {
-        if (!viste.has(v.identificativo)) viste.set(v.identificativo, { ...v, sito })
+      try {
+        for (const v of await this.cercaGiaCaricate(sito, numeroFir, giaRegistrati, tenantId)) {
+          if (!viste.has(v.identificativo)) viste.set(v.identificativo, { ...v, sito })
+        }
+      } catch (errore) {
+        const rifiutata =
+          errore instanceof DomainException &&
+          errore.metadata?.rule === 'COPIA_CARTACEA_NON_CONSENTITA'
+        if (!rifiutata || sito === principale) throw errore
+        nonVerificate.add(sito)
       }
     }
-    return [...viste.values()]
+    return { trovate: [...viste.values()], nonVerificate: [...nonVerificate] }
   }
 
   /**
@@ -627,6 +677,13 @@ export class CaricaCopiaCartaceaUseCase {
         tenantId,
         errore: errore instanceof Error ? errore.message : String(errore),
       })
+      const status = (errore as { status?: unknown } | null)?.status
+      if (status === 403 || status === 404) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_NON_CONSENTITA',
+          `L'ente non consente all'unità locale ${numIscrSito} di consultare le copie di questo FIR, e senza saperlo la copia non si invia. Verifica che l'unità locale sia iscritta per il trasporto e che il certificato sia valido; se la copia è già stata mandata, la trovi nel portale RENTRI.`
+        )
+      }
       if (!enteNonRisponde(errore)) throw sanificaErroreEnte(errore)
       throw DomainException.businessRuleViolation(
         'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',
