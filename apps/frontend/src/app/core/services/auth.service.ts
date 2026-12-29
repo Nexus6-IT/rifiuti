@@ -48,6 +48,15 @@ const ATTESA_LOGOUT_MS = 5000
 /** Attesa massima per togliere il telefono dagli avvisi push: non deve consumare quella del logout. */
 const ATTESA_RIMOZIONE_PUSH_MS = 2000
 
+/**
+ * Vero se il rinnovo del token dice che la sessione e' finita: il backend lo rifiuta con 400, 401 o
+ * 403, oppure il refresh token non c'e' piu'. Rete assente, deploy in corso, 429 e 503 non dicono
+ * nulla sulla sessione: i token restano e si riprova alla richiesta dopo.
+ */
+export function sessioneRifiutata(errore: unknown): boolean {
+  return !(errore instanceof HttpErrorResponse) || [400, 401, 403].includes(errore.status)
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -148,10 +157,8 @@ export class AuthService {
               this.utente.set(session.user)
               this.isAuthenticated.set(true)
             },
-            error: (errRefresh: HttpErrorResponse) => {
-              // 503: verifica dell'azienda non disponibile, errore transitorio: conserva la sessione.
-              if (errRefresh.status === 503) return
-              this.clearSession()
+            error: (errRefresh: unknown) => {
+              if (sessioneRifiutata(errRefresh)) this.clearSession()
             },
           })
       },

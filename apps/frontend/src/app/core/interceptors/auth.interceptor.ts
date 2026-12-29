@@ -3,7 +3,7 @@ import { inject } from '@angular/core'
 import { Router } from '@angular/router'
 import { Observable, throwError } from 'rxjs'
 import { catchError, switchMap } from 'rxjs/operators'
-import { AuthService } from '../services/auth.service'
+import { AuthService, sessioneRifiutata } from '../services/auth.service'
 import { ScritturaBloccataError, scriveDati } from './scrittura-bloccata.interceptor'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 
@@ -12,7 +12,7 @@ import { AdminTenantContextService } from '../services/admin-tenant-context.serv
  *
  * Allega il JWT alle richieste. Su 401 tenta UNA volta il refresh silenzioso
  * dell'access token (endpoint /auth/refresh) e ritenta la richiesta originale;
- * se il refresh fallisce (o manca il refresh token) pulisce la sessione e riporta
+ * se il backend rifiuta il refresh (o manca il refresh token) pulisce la sessione e riporta
  * al login conservando l'URL di ritorno. Evita loop: gli endpoint pubblici e la
  * richiesta di refresh stessa non vengono intercettati per il retry.
  */
@@ -78,16 +78,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       return authService.refreshAccessToken().pipe(
         // Prima del ritento: qui arrivano solo gli errori del rinnovo, non quelli della richiesta.
         catchError((erroreRefresh: unknown) => {
-          // 503 VERIFICA_AZIENDA_NON_DISPONIBILE: il backend non ha potuto verificare l'azienda
-          // (database). Il refresh token resta valido e la selezione pure: si riprova, niente
-          // logout.
-          // 429: limite di frequenza, non un refresh token invalido: stessa gestione, niente logout.
-          if (
-            erroreRefresh instanceof HttpErrorResponse &&
-            (erroreRefresh.status === 503 || erroreRefresh.status === 429)
-          ) {
-            return throwError(() => erroreRefresh)
-          }
+          if (!sessioneRifiutata(erroreRefresh)) return throwError(() => erroreRefresh)
           // Refresh fallito/revocato: logout pulito.
           redirectToLogin()
           return throwError(() => error)

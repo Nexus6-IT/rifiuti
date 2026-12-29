@@ -124,6 +124,41 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
     expect(router.navigate).not.toHaveBeenCalled()
   })
 
+  for (const status of [0, 404, 500, 502, 504]) {
+    it(`rinnovo non riuscito con ${status} (rete assente, deploy in corso): la sessione resta`, () => {
+      contesto.set('tenant-cliente', 'Cliente Srl')
+      let errore: any
+      http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      const rinnovo = backend.expectOne(urlRefresh)
+      if (status === 0) rinnovo.error(new ProgressEvent('error'))
+      else rinnovo.flush('giu', { status, statusText: 'KO' })
+
+      expect(errore?.status).toBe(status)
+      expect(localStorage.getItem('refreshToken')).toBe('refresh-dello-switch')
+      expect(contesto.selectedTenantId()).toBe('tenant-cliente')
+      expect(router.navigate).not.toHaveBeenCalled()
+
+      // Tornato il server, la richiesta dopo rinnova e va a buon fine.
+      http.post(urlRegistro, {}).subscribe()
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      backend.expectOne(urlRefresh).flush({ accessToken: 'token-nuovo' })
+      expect(backend.expectOne(urlRegistro).request.headers.get('Authorization')).toBe(
+        'Bearer token-nuovo'
+      )
+    })
+  }
+
+  for (const status of [401, 403]) {
+    it(`rinnovo rifiutato con ${status}: sessione finita`, () => {
+      http.post(urlRegistro, {}).subscribe({ error: () => undefined })
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      backend.expectOne(urlRefresh).flush(null, { status, statusText: 'KO' })
+      expect(localStorage.getItem('refreshToken')).toBeNull()
+      expect(router.navigate).toHaveBeenCalled()
+    })
+  }
+
   for (const status of [400, 409, 500]) {
     it(`ritento dopo il rinnovo con ${status}: l'errore arriva al chiamante, niente logout`, () => {
       let errore: any

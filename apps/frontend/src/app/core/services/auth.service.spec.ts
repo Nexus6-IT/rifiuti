@@ -221,6 +221,25 @@ describe('AuthService', () => {
     }))
   })
 
+  for (const [status, resta] of [
+    [0, true],
+    [502, true],
+    [401, false],
+  ] as const) {
+    it(`all apertura, rinnovo con ${status}: la sessione ${resta ? 'resta' : 'si chiude'}`, () => {
+      localStorage.setItem('accessToken', validToken())
+      localStorage.setItem('refreshToken', 'rt')
+      makeService()
+      httpMock
+        .expectOne(`${api}/auth/profile`)
+        .flush(null, { status: 401, statusText: 'Unauthorized' })
+      const rinnovo = httpMock.expectOne(`${api}/auth/refresh`)
+      if (status === 0) rinnovo.error(new ProgressEvent('error'))
+      else rinnovo.flush(null, { status, statusText: 'KO' })
+      expect(localStorage.getItem('refreshToken')).toBe(resta ? 'rt' : null)
+    })
+  }
+
   describe('logout con il telefono sottoscritto agli avvisi (P8)', () => {
     afterEach(() => localStorage.removeItem('wasteflow.push.ufficio.endpoint'))
 
