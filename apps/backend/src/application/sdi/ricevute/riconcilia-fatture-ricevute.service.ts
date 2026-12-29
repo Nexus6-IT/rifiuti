@@ -11,7 +11,8 @@
 //
 // L'intervallo chiesto al provider parte dall'ultimo giro andato a buon fine
 // (`configurazioni_sdi.ricevute_riconciliate_fino_al`), che avanza solo quando l'elenco e' stato
-// accodato per intero, comprese le riaperture che dipendono dall'elenco: dopo un fermo, anche lungo, si recupera in piu' giri.
+// accodato per intero, comprese le riaperture che dipendono dall'elenco: dopo un fermo, anche lungo,
+// si recupera in piu' giri.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
