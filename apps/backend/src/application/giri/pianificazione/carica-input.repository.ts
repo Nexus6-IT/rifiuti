@@ -1,0 +1,309 @@
+/**
+ * Dati di partenza della pianificazione di un giorno: ritiri, mezzi, autisti, zone e depositi
+ * dell'azienda. Va chiamato dentro una transazione nel contesto dell'azienda.
+ */
+import { Injectable } from '@nestjs/common'
+import type { Prisma } from '@prisma/client'
+import {
+  eRitiroAdr,
+  quantitaInKg,
+  type BloccoRitiro,
+  type InputPianificazione,
+  type Punto,
+  type RitiroPianificabile,
+} from '../../../domain/giri'
+import { normalizzaComune } from '../coordinate/comune-normalizzato'
+import { trasportatoriDellAzienda, type TrasportatoreAzienda } from '../zone/trasportatori-azienda'
+import { mascheraInGiorni } from '../zone/zone.input'
+import {
+  VERSIONE_CON_FIR,
+  type DepositoGiroVista,
+  type RichiestaProposta,
+  type RitiroInAnteprima,
+  type RitiroTerzoVista,
+} from './pianificazione.tipi'
+
+type Tx = Prisma.TransactionClient
+
+export interface DatiPianificazione {
+  input: InputPianificazione
+  /** Dati da mostrare dei ritiri di `input`, per id. */
+  ritiri: Map<string, RitiroInAnteprima>
+  ritiriTerzi: RitiroTerzoVista[]
+  depositi: DepositoGiroVista[]
+}
+
+interface Zona {
+  id: string
+  giorni: number[]
+}
+
+const SELECT_RITIRO = {
+  id: true,
+  versione: true,
+  trasportatoreId: true,
+  automezzoId: true,
+  autistaId: true,
+  ordineGiro: true,
+  pianificazioneOrigine: true,
+  cerCode: true,
+  descrizione: true,
+  quantitaPresunta: true,
+  unita: true,
+  fascia: true,
+  produttore: { select: { ditta: { select: { ragioneSociale: true } } } },
+  trasportatore: { select: { ditta: { select: { ragioneSociale: true } } } },
+  produttoreSede: {
+    select: {
+      denominazione: true,
+      via: true,
+      civico: true,
+      comune: true,
+      provincia: true,
+      latitudine: true,
+      longitudine: true,
+    },
+  },
+  firs: { where: { status: { not: 'CANCELLED' } }, select: { id: true }, take: 1 },
+} satisfies Prisma.RitiroSelect
+
+type RigaRitiro = Prisma.RitiroGetPayload<{ select: typeof SELECT_RITIRO }>
+
+const inizioGiorno = (data: string): Date => new Date(`${data}T00:00:00.000Z`)
+
+/** 1 = lunedì … 7 = domenica, dalla sola data: l'ora locale del server non conta. */
+const giornoIso = (data: string): number => inizioGiorno(data).getUTCDay() || 7
+
+const punto = (s: {
+  latitudine: Prisma.Decimal | null
+  longitudine: Prisma.Decimal | null
+}): Punto | null =>
+  s.latitudine && s.longitudine
+    ? { lat: s.latitudine.toNumber(), lon: s.longitudine.toNumber() }
+    : null
+
+const chiaveComune = (comune: string, provincia: string): string =>
+  `${provincia.trim().toUpperCase()}|${normalizzaComune(comune)}`
+
+@Injectable()
+export class CaricaInputRepository {
+  async carica(tx: Tx, tenantId: string, scelte: RichiestaProposta): Promise<DatiPianificazione> {
+    const trasportatori = await trasportatoriDellAzienda(tx, tenantId)
+    const suoi = new Set(trasportatori.map(t => t.id))
+    // Mezzi e autisti senza trasportatore sono del principale; se l'azienda non ne ha uno, restano fuori.
+    const principale = trasportatori.find(t => t.principale)?.id ?? null
+
+    const zone = await this.zonePerComune(tx, tenantId)
+    const depositi = await this.depositi(tx, tenantId, trasportatori)
+    const mezzi = await this.mezzi(tx, tenantId, principale)
+    const autisti = await this.autisti(tx, tenantId, principale, scelte)
+
+    const righe = await tx.ritiro.findMany({
+      where: { tenantId, stato: 'PROGRAMMATO', dataPrevista: inizioGiorno(scelte.data) },
+      orderBy: { id: 'asc' },
+      select: SELECT_RITIRO,
+    })
+    const pianificabili = righe.filter(r => suoi.has(r.trasportatoreId))
+    const sbloccati = new Set(scelte.sbloccati)
+    const oggi = giornoIso(scelte.data)
+
+    return {
+      input: {
+        trasportatori: depositi.map(d => ({
+          id: d.trasportatoreId,
+          deposito:
+            d.latitudine !== null && d.longitudine !== null
+              ? { lat: d.latitudine, lon: d.longitudine }
+              : null,
+        })),
+        mezzi,
+        autisti: autisti.filter(a => suoi.has(a.trasportatoreId)),
+        ritiri: pianificabili.map(r => pianificabile(r, sbloccati, zone, oggi)),
+      },
+      ritiri: new Map(pianificabili.map(r => [r.id, inAnteprima(r, sbloccati)])),
+      ritiriTerzi: righe
+        .filter(r => !suoi.has(r.trasportatoreId))
+        .map(r => ({
+          ritiroId: r.id,
+          trasportatore: r.trasportatore.ditta.ragioneSociale,
+          produttore: r.produttore.ditta.ragioneSociale,
+          comune: r.produttoreSede.comune,
+        })),
+      depositi,
+    }
+  }
+
+  private async mezzi(
+    tx: Tx,
+    tenantId: string,
+    principale: string | null
+  ): Promise<InputPianificazione['mezzi']> {
+    const righe = await tx.automezzo.findMany({
+      where: { tenantId, attivo: true },
+      orderBy: [{ targa: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        targa: true,
+        trasportatoreId: true,
+        portataKg: true,
+        adr: true,
+        zoneGiro: { select: { zonaId: true }, orderBy: { zonaId: 'asc' } },
+      },
+    })
+    return righe.flatMap(m => {
+      const trasportatoreId = m.trasportatoreId ?? principale
+      if (!trasportatoreId) return []
+      return {
+        id: m.id,
+        targa: m.targa,
+        trasportatoreId,
+        portataKg: m.portataKg?.toNumber() ?? null,
+        adr: m.adr,
+        zonePreferite: m.zoneGiro.map(z => z.zonaId),
+      }
+    })
+  }
+
+  private async autisti(
+    tx: Tx,
+    tenantId: string,
+    principale: string | null,
+    { data, autistiEsclusi }: RichiestaProposta
+  ): Promise<InputPianificazione['autisti']> {
+    const giorno = inizioGiorno(data)
+    const righe = await tx.autista.findMany({
+      where: {
+        tenantId,
+        attivo: true,
+        id: { notIn: autistiEsclusi ?? [] },
+        OR: [{ patenteScadenza: null }, { patenteScadenza: { gte: giorno } }],
+      },
+      orderBy: [{ cognome: 'asc' }, { nome: 'asc' }, { id: 'asc' }],
+      select: { id: true, nome: true, cognome: true, trasportatoreId: true, adrScadenza: true },
+    })
+    return righe.flatMap(a => {
+      const trasportatoreId = a.trasportatoreId ?? principale
+      if (!trasportatoreId) return []
+      return {
+        id: a.id,
+        etichetta: `${a.cognome} ${a.nome}`,
+        trasportatoreId,
+        adrValido: a.adrScadenza !== null && a.adrScadenza > giorno,
+      }
+    })
+  }
+
+  private async depositi(
+    tx: Tx,
+    tenantId: string,
+    trasportatori: TrasportatoreAzienda[]
+  ): Promise<DepositoGiroVista[]> {
+    const sedi = await tx.sedeDitta.findMany({
+      where: { tenantId, id: { in: trasportatori.map(t => t.depositoSedeId) } },
+      select: {
+        id: true,
+        via: true,
+        civico: true,
+        comune: true,
+        latitudine: true,
+        longitudine: true,
+        ditta: { select: { ragioneSociale: true } },
+      },
+    })
+    const perId = new Map(sedi.map(s => [s.id, s]))
+    return trasportatori.flatMap(t => {
+      const s = perId.get(t.depositoSedeId)
+      if (!s) return []
+      return {
+        trasportatoreId: t.id,
+        etichetta: `${s.ditta.ragioneSociale} - ${s.via} ${s.civico}, ${s.comune}`,
+        latitudine: s.latitudine?.toNumber() ?? null,
+        longitudine: s.longitudine?.toNumber() ?? null,
+      }
+    })
+  }
+
+  /** Zone dell'azienda per comune scritto come sulla sede (nome normalizzato e provincia). */
+  private async zonePerComune(tx: Tx, tenantId: string): Promise<Map<string, Zona>> {
+    const righe = await tx.zonaGiroComune.findMany({
+      where: { tenantId },
+      select: { codiceIstat: true, zona: { select: { id: true, giorniSettimana: true } } },
+    })
+    const zone = new Map(
+      righe.map(r => [
+        r.codiceIstat,
+        { id: r.zona.id, giorni: mascheraInGiorni(r.zona.giorniSettimana) },
+      ])
+    )
+    // Catalogo ISTAT globale: nessuna relazione, si legge a parte.
+    const comuni = await tx.istatComune.findMany({
+      where: { code: { in: [...zone.keys()] } },
+      orderBy: { code: 'asc' },
+      select: { code: true, name: true, provinciaSigla: true },
+    })
+    return new Map(
+      comuni.flatMap(c => {
+        const zona = zone.get(c.code)
+        return zona ? [[chiaveComune(c.name, c.provinciaSigla), zona] as const] : []
+      })
+    )
+  }
+}
+
+/** Il FIR vince: un ritiro con FIR attivo non si sblocca. */
+function motivoBlocco(
+  r: RigaRitiro,
+  sbloccati: ReadonlySet<string>
+): BloccoRitiro['motivo'] | null {
+  if (r.firs.length > 0) return 'FIR'
+  return r.pianificazioneOrigine === 'MANUALE' && !sbloccati.has(r.id) ? 'MANUALE' : null
+}
+
+function pianificabile(
+  r: RigaRitiro,
+  sbloccati: ReadonlySet<string>,
+  zone: ReadonlyMap<string, Zona>,
+  giorno: number
+): RitiroPianificabile {
+  const motivo = motivoBlocco(r, sbloccati)
+  const zona = zone.get(chiaveComune(r.produttoreSede.comune, r.produttoreSede.provincia))
+  return {
+    id: r.id,
+    trasportatoreId: r.trasportatoreId,
+    punto: punto(r.produttoreSede),
+    kg: quantitaInKg(r.quantitaPresunta.toNumber(), r.unita),
+    adr: eRitiroAdr(r.cerCode),
+    fascia: r.fascia,
+    zonaId: zona?.id ?? null,
+    fuoriGiornoZona: zona !== undefined && !zona.giorni.includes(giorno),
+    blocco: motivo && {
+      motivo,
+      automezzoId: r.automezzoId,
+      autistaId: r.autistaId,
+      ordineGiro: r.ordineGiro,
+    },
+  }
+}
+
+function inAnteprima(r: RigaRitiro, sbloccati: ReadonlySet<string>): RitiroInAnteprima {
+  const s = r.produttoreSede
+  const quantita = r.quantitaPresunta.toNumber()
+  return {
+    ritiroId: r.id,
+    versione: r.firs.length > 0 ? VERSIONE_CON_FIR : r.versione,
+    trasportatoreId: r.trasportatoreId,
+    motivoBlocco: motivoBlocco(r, sbloccati),
+    produttore: r.produttore.ditta.ragioneSociale,
+    sede: s.denominazione || `${s.via} ${s.civico}`,
+    comune: s.comune,
+    cerCode: r.cerCode,
+    descrizione: r.descrizione,
+    quantita,
+    unita: r.unita,
+    kg: quantitaInKg(quantita, r.unita),
+    adr: eRitiroAdr(r.cerCode),
+    fascia: r.fascia,
+    latitudine: s.latitudine?.toNumber() ?? null,
+    longitudine: s.longitudine?.toNumber() ?? null,
+  }
+}
