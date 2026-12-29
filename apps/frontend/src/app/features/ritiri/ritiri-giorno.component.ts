@@ -43,6 +43,9 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
   )
 }
 
+/** Il massimo che il server accetta in una richiesta: un giorno sta tutto in una. */
+const MASSIMO_RITIRI = 2000
+
 @Component({
   selector: 'app-ritiri-giorno',
   standalone: true,
@@ -90,6 +93,11 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
       <p *ngIf="errore() as e" class="field-error" role="alert" data-testid="rg-errore">{{ e }}</p>
       <p *ngIf="!caricamento() && !errore() && !righe().length" class="nota" data-testid="rg-vuota">
         Nessun ritiro per questo giorno.
+      </p>
+
+      <p *ngIf="nonMostrati()" class="field-error" role="status" data-testid="rg-altri">
+        Il giorno ha {{ totale() }} ritiri (annullati compresi) e qui ne arrivano solo
+        {{ arrivati() }}. Scegli un mezzo per vederli tutti.
       </p>
 
       <ol data-guida="ritiri-giorno.elenco" class="schede" *ngIf="righe().length">
@@ -239,6 +247,10 @@ export class RitiriGiornoComponent implements OnInit {
   readonly mezzoId = signal('')
   readonly mezzi = signal<{ id: string; targa: string }[]>([])
   readonly righe = signal<RitiroVista[]>([])
+  readonly totale = signal(0)
+  /** Righe arrivate dal server, annullati compresi: si confrontano con il totale. */
+  readonly arrivati = signal(0)
+  readonly nonMostrati = computed(() => this.totale() > this.arrivati())
   readonly caricamento = signal(false)
   readonly errore = signal<string | null>(null)
   readonly pdfInCorso = signal<string | null>(null)
@@ -277,16 +289,20 @@ export class RitiriGiornoComponent implements OnInit {
   carica(): void {
     this.caricamento.set(true)
     this.errore.set(null)
+    this.totale.set(0)
+    this.arrivati.set(0)
     this.servizio
       .elenca({
         dal: this.data(),
         al: this.data(),
         automezzoId: this.mezzoId() || undefined,
-        dimensione: 100,
+        dimensione: MASSIMO_RITIRI,
       })
       .subscribe({
         next: e => {
           this.caricamento.set(false)
+          this.totale.set(e.totale)
+          this.arrivati.set(e.righe.length)
           this.righe.set(ordinaGiro(e.righe.filter(r => r.stato !== 'ANNULLATO')))
         },
         error: err => {

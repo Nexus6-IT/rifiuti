@@ -91,6 +91,23 @@ describe('RitiriGiornoComponent', () => {
 
   afterEach(() => document.body.querySelectorAll('.p-dialog-mask').forEach(e => e.remove()))
 
+  it('chiede tutti i ritiri del giorno in una volta', async () => {
+    await crea()
+    expect(servizio.elenca.calls.mostRecent().args[0]!.dimensione).toBe(2000)
+    expect(q('rg-altri')).toBeNull()
+  })
+
+  it('se il giorno ne ha più di quelli arrivati, lo dice con il totale e come restringere', async () => {
+    await crea()
+    servizio.elenca.and.returnValue(of({ righe, totale: 2350 }))
+    fixture.componentInstance.carica()
+    fixture.detectChanges()
+    const testo = q('rg-altri')!.textContent!
+    expect(testo).toContain('2350')
+    expect(testo).toContain('4')
+    expect(testo).toContain('Scegli un mezzo')
+  })
+
   it('chiede il giorno di oggi e mostra le card in ordine di giro, senza gli annullati', async () => {
     await crea()
     const f = servizio.elenca.calls.mostRecent().args[0]!
