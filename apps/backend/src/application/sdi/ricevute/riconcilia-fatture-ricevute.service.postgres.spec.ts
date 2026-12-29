@@ -1038,7 +1038,12 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     for (let i = 0; i < LIMITE_RICEVUTE_PER_GIRO; i++) {
       registra(idFattura(a.partitaIva, { numero: String(i) }))
     }
-    await riconcilia.giroAzienda(a.id, T0)
+    // Gli esiti per intero: un accodamento fallito si vede qui, non negli effetti.
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({
+      elencate: LIMITE_RICEVUTE_PER_GIRO,
+      accodate: LIMITE_RICEVUTE_PER_GIRO,
+      errori: 0,
+    })
     await owner.eventoSdiRicevuto.updateMany({
       where: { tenantId: a.id },
       data: { elaboratoIl: T0, esitoElaborazione: 'ERRORE' },
@@ -1046,8 +1051,10 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     const nuova = idFattura(a.partitaIva, { numero: 'nuova' })
     registra(nuova)
 
-    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toEqual({
+      elencate: LIMITE_RICEVUTE_PER_GIRO + 1,
       accodate: LIMITE_RICEVUTE_PER_GIRO,
+      errori: 0,
     })
 
     const righe = await righeEventi(a.id)
