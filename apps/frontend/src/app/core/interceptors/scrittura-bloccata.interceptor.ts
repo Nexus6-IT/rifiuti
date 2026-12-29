@@ -1,8 +1,11 @@
-import { HttpInterceptorFn, HttpRequest } from '@angular/common/http'
+import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http'
 import { inject } from '@angular/core'
-import { NEVER, catchError, throwError } from 'rxjs'
+import { catchError, throwError } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { ScritturaBloccataService } from '../services/scrittura-bloccata.service'
+
+/** Codice dell'errore che riceve chi ha chiesto una scrittura fermata. */
+export const AZIENDA_CAMBIATA = 'AZIENDA_CAMBIATA'
 
 /** Scrittura non inviata: il token e' di un'altra azienda o di un altro utente. */
 export class ScritturaBloccataError extends Error {
@@ -26,7 +29,7 @@ const ESCLUSE = [
   /\/legami-movimento\/proposta$/,
   /\/ritiri\/stampa-fir$/,
   /\/variazioni-prezzi\/(istat\/)?anteprima$/,
-  /\/mancanti$/,
+  /\/export-contabile\/[^/]+\/mancanti$/,
   /\/audit\/(reconstruct|validate-chain)$/,
 ]
 
@@ -43,8 +46,8 @@ export function scriveDati(req: HttpRequest<unknown>): boolean {
 
 /**
  * Primo della catena: `authInterceptor` ferma la scrittura con `ScritturaBloccataError` (dopo che il
- * loading si e' chiuso), qui diventa un solo avviso. Al chiamante non arriva nulla: con un errore ogni
- * pagina aggiungerebbe il suo messaggio, con un esito crederebbe di aver salvato.
+ * loading si e' chiuso), qui diventa un solo avviso e un errore per il chiamante, che libera il suo form.
+ * Stando fuori dagli altri interceptor, nessuno di loro lo scambia per un proprio 403.
  */
 export const scritturaBloccataInterceptor: HttpInterceptorFn = (req, next) => {
   const avviso = inject(ScritturaBloccataService)
@@ -52,7 +55,19 @@ export const scritturaBloccataInterceptor: HttpInterceptorFn = (req, next) => {
     catchError((errore: unknown) => {
       if (!(errore instanceof ScritturaBloccataError)) return throwError(() => errore)
       avviso.mostra()
-      return NEVER
+      // 403 e non altro: con un 409 alcune pagine rileggono i dati, con 0 il server sembra irraggiungibile.
+      return throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 403,
+            statusText: 'Forbidden',
+            url: req.url,
+            error: {
+              error: AZIENDA_CAMBIATA,
+              message: "Non salvato: azienda o utente cambiati in un'altra scheda.",
+            },
+          })
+      )
     })
   )
 }

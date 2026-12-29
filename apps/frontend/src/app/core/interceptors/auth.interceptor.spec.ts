@@ -122,6 +122,42 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
     expect(contesto.selectedTenantId()).toBe('tenant-cliente')
     expect(router.navigate).not.toHaveBeenCalled()
   })
+
+  for (const status of [400, 409, 500]) {
+    it(`ritento dopo il rinnovo con ${status}: l'errore arriva al chiamante, niente logout`, () => {
+      let errore: any
+      http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+      backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+      backend.expectOne(urlRefresh).flush({ accessToken: 'token-nuovo' })
+      backend.expectOne(urlRegistro).flush({ message: 'no' }, { status, statusText: 'x' })
+      expect(errore?.status).toBe(status)
+      expect(localStorage.getItem('accessToken')).toBe('token-nuovo')
+      expect(router.navigate).not.toHaveBeenCalled()
+    })
+  }
+
+  it('ritento dopo il rinnovo ancora con 401: sessione finita, un solo rinnovo e login', () => {
+    let errore: any
+    http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+    backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+    backend.expectOne(urlRefresh).flush({ accessToken: 'token-nuovo' })
+    backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+    expect(errore?.status).toBe(401)
+    expect(localStorage.getItem('accessToken')).toBeNull()
+    expect(router.navigate).toHaveBeenCalledWith(['/login'], {
+      queryParams: { returnUrl: '/registro' },
+    })
+  })
+
+  it('rinnovo fallito: sessione finita e login, con il 401 di partenza al chiamante', () => {
+    let errore: any
+    http.post(urlRegistro, {}).subscribe({ error: e => (errore = e) })
+    backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+    backend.expectOne(urlRefresh).flush(null, { status: 400, statusText: 'Bad Request' })
+    expect(errore?.status).toBe(401)
+    expect(localStorage.getItem('accessToken')).toBeNull()
+    expect(router.navigate).toHaveBeenCalled()
+  })
 })
 
 describe('authInterceptor — endpoint pubblico /verify', () => {

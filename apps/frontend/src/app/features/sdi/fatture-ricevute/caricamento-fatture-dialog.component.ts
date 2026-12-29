@@ -15,6 +15,7 @@ import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
 import { EMPTY, Observable, Subject, Subscription, defer, from, of, throwError, timer } from 'rxjs'
 import { catchError, concatMap, map, retry, takeUntil, tap } from 'rxjs/operators'
+import { AZIENDA_CAMBIATA } from '../../../core/interceptors/scrittura-bloccata.interceptor'
 import { codiceErrore } from '../../listino/errori-azione'
 import { RipristinaFocusDirective } from '../../../shared/directives/ripristina-focus.directive'
 import { EsitoArchiviazioneFile, testoMotivoScarto } from './fatture-ricevute.model'
@@ -100,6 +101,7 @@ function messaggioCaricamento(err: unknown): string {
   }
   if (occupato(err)) return 'un altro caricamento è ancora in corso, riprova più tardi'
   if (e?.status === 429) return 'troppe richieste, riprova fra qualche minuto'
+  if (aziendaCambiata(err)) return "azienda o utente cambiati in un'altra scheda"
   if (e?.status === 403) return 'non hai i permessi per caricare le fatture'
   return 'caricamento non riuscito, riprova'
 }
@@ -107,6 +109,8 @@ function messaggioCaricamento(err: unknown): string {
 const occupato = (err: unknown): boolean =>
   (err as { status?: number } | null)?.status === 503 &&
   codiceErrore(err) === 'CARICAMENTO_OCCUPATO'
+
+const aziendaCambiata = (err: unknown): boolean => codiceErrore(err) === AZIENDA_CAMBIATA
 
 /** Millisecondi da attendere: il più lungo dei `Retry-After[-*]` (in secondi). */
 function attesaDa(err: unknown, predefinita: number): number {
@@ -362,7 +366,11 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
         ignorati: r.ignorati,
         nomiIgnorati: r.nomiIgnorati ?? [],
       })),
-      catchError(err => of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })),
+      catchError(err => {
+        // Anche i file dopo verrebbero fermati: restano da inviare.
+        if (aziendaCambiata(err)) this.interrompi()
+        return of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })
+      }),
       tap(esito => this.aggiorna(i, esito))
     )
   }

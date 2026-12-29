@@ -27,10 +27,10 @@ import { ScritturaBloccataService } from '../../core/services/scrittura-bloccata
           </p>
         } @else {
           <p>
-            Hai cambiato azienda o utente in un'altra scheda, e questa pagina è ancora quella di
-            prima. Non è stato salvato nulla.
+            Azienda o utente sono cambiati in un'altra scheda dopo l'apertura di questa. Non è stato
+            salvato nulla.
           </p>
-          <p>Per salvare devi ricaricare la pagina.</p>
+          <p>Per lavorare con l'azienda attuale, ricarica la pagina.</p>
         }
       </div>
       <ng-template pTemplate="footer">

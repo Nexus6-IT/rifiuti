@@ -76,12 +76,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
       // Tenta il refresh UNA volta e ritenta la richiesta originale col nuovo token.
       return authService.refreshAccessToken().pipe(
-        switchMap(newToken => invia(newToken)),
+        // Prima del ritento: qui arrivano solo gli errori del rinnovo, non quelli della richiesta.
         catchError((erroreRefresh: unknown) => {
-          // La sessione e' valida, solo di un'altra azienda: niente logout.
-          if (erroreRefresh instanceof ScritturaBloccataError) {
-            return throwError(() => erroreRefresh)
-          }
           // 503 VERIFICA_AZIENDA_NON_DISPONIBILE: il backend non ha potuto verificare l'azienda
           // (database). Il refresh token resta valido e la selezione pure: si riprova, niente
           // logout.
@@ -95,7 +91,18 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
           // Refresh fallito/revocato: logout pulito.
           redirectToLogin()
           return throwError(() => error)
-        })
+        }),
+        switchMap(newToken =>
+          invia(newToken).pipe(
+            catchError((erroreRitento: unknown) => {
+              // Rifiutato anche il token appena emesso: sessione superata da un altro accesso.
+              if (erroreRitento instanceof HttpErrorResponse && erroreRitento.status === 401) {
+                redirectToLogin()
+              }
+              return throwError(() => erroreRitento)
+            })
+          )
+        )
       )
     })
   )

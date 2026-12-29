@@ -1,9 +1,17 @@
 import { TestBed } from '@angular/core/testing'
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http'
+import {
+  HttpClient,
+  HttpErrorResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http'
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing'
+import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { Router } from '@angular/router'
+import { MessageService } from 'primeng/api'
 import { finalize } from 'rxjs'
 import { environment } from '../../../environments/environment'
+import { CedenteSchedaComponent } from '../../features/fatturazione/impostazioni/cedente-scheda.component'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 import { AuthService } from '../services/auth.service'
 import { ScritturaBloccataService } from '../services/scrittura-bloccata.service'
@@ -13,6 +21,8 @@ import { RICARICA_PAGINA, tenantInterceptor } from './tenant.interceptor'
 
 const token = (sub: string, tenantId: string | null | undefined, giro = 1): string =>
   `x.${btoa(JSON.stringify({ sub, tenantId, role: 'ADMIN', giro }))}.y`
+
+const BLOCCATA = '403 AZIENDA_CAMBIATA'
 
 /** Scheda caricata con un utente e un'azienda, token (comune a tutte le schede) di un altro. */
 describe('scritture con azienda o utente cambiati da un altra scheda', () => {
@@ -41,7 +51,7 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
     const eventi: string[] = []
     http.request(metodo, `${api}${percorso}`, { body }).subscribe({
       next: () => eventi.push('next'),
-      error: () => eventi.push('error'),
+      error: (e: HttpErrorResponse) => eventi.push(`${e.status} ${e.error?.error ?? ''}`.trim()),
       complete: () => eventi.push('complete'),
     })
     return eventi
@@ -84,12 +94,12 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
   })
 
   for (const metodo of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-    it(`${metodo}: con un'altra azienda non parte, e il chiamante non riceve nulla`, () => {
+    it(`${metodo}: con un'altra azienda non parte, e il chiamante lo sa`, () => {
       apriScheda(token('u', 'a'))
       altraScheda(token('u', 'b'))
       const eventi = invia(metodo, '/clienti/1')
       backend.expectNone(`${api}/clienti/1`)
-      expect(eventi).toEqual([])
+      expect(eventi).toEqual([BLOCCATA])
       expect(avviso.visibile()).toBeTrue()
       // la rotella di caricamento si ferma
       expect(finite).toBe(1)
@@ -103,11 +113,11 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
     expect(avviso.visibile()).toBeTrue()
   })
 
-  it('più richieste insieme: nessuna parte e nessuna ha un errore', () => {
+  it('più richieste insieme: nessuna parte, ognuna riceve l errore', () => {
     apriScheda(token('u', 'a'))
     altraScheda(token('u', 'b'))
     const eventi = [invia('POST', '/fir'), invia('PUT', '/fir/1'), invia('DELETE', '/fir/2')]
-    expect(eventi).toEqual([[], [], []])
+    expect(eventi).toEqual([[BLOCCATA], [BLOCCATA], [BLOCCATA]])
     expect(avviso.visibile()).toBeTrue()
   })
 
@@ -116,7 +126,7 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
     altraScheda(token('u', 'b'))
     const corpo = new FormData()
     corpo.append('file', new Blob(['x']), 'x.pdf')
-    expect(invia('POST', '/fir/1/copia', corpo)).toEqual([])
+    expect(invia('POST', '/fir/1/copia', corpo)).toEqual([BLOCCATA])
     expect(avviso.visibile()).toBeTrue()
   })
 
@@ -237,7 +247,7 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
     const b = token('u', 'b')
     backend.expectOne(urlRefresh).flush({ accessToken: b })
     backend.expectNone(`${api}/clienti/1`)
-    expect(eventi).toEqual([])
+    expect(eventi).toEqual([BLOCCATA])
     expect(avviso.visibile()).toBeTrue()
     expect(localStorage.getItem('accessToken')).toBe(b)
     expect(router.navigate).not.toHaveBeenCalled()
@@ -264,7 +274,7 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
     '/ritiri/stampa-fir',
     '/x/variazioni-prezzi/anteprima',
     '/x/variazioni-prezzi/istat/anteprima',
-    '/x/teamsystem/mancanti',
+    '/export-contabile/teamsystem/mancanti',
     '/audit/reconstruct',
     '/audit/validate-chain',
   ]) {
@@ -282,6 +292,7 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
     ['POST', '/x/variazioni-prezzi/istat'],
     ['PUT', '/ditte/cerca'],
     ['POST', '/ditte/cerca/altro'],
+    ['POST', '/altro/mancanti'],
     ['POST', '/admin/import/lotti/1/annulla/anteprima'],
     ['POST', '/admin/utenti/auth/reset'],
   ]) {
@@ -292,4 +303,67 @@ describe('scritture con azienda o utente cambiati da un altra scheda', () => {
       expect(avviso.visibile()).toBeTrue()
     })
   }
+})
+
+/** Il percorso intero in una pagina vera: blocco, ritorno all'azienda di prima, salvataggio. */
+describe('scrittura bloccata in un form', () => {
+  const api = environment.apiUrl
+  afterEach(() => localStorage.clear())
+
+  it('il pulsante torna libero e, tornata l azienda di prima, si salva', async () => {
+    localStorage.clear()
+    const a = token('u', 'a')
+    localStorage.setItem('accessToken', a)
+    TestBed.configureTestingModule({
+      imports: [CedenteSchedaComponent],
+      providers: [
+        provideHttpClient(
+          withInterceptors([scritturaBloccataInterceptor, authInterceptor, tenantInterceptor])
+        ),
+        provideHttpClientTesting(),
+        provideNoopAnimations(),
+        MessageService,
+        { provide: Router, useValue: { url: '/', navigate: jasmine.createSpy('navigate') } },
+      ],
+    })
+    const backend = TestBed.inject(HttpTestingController)
+    TestBed.inject(AuthService).caricaRuolo().subscribe()
+    backend.expectOne(`${api}/me/company`).flush({ id: 'a', ruolo: 'ADMIN' })
+    const fixture = TestBed.createComponent(CedenteSchedaComponent)
+    fixture.detectChanges()
+    const vista = {
+      regimeFiscale: 'RF01',
+      reaUfficio: null,
+      capitaleSociale: null,
+      socioUnico: null,
+      statoLiquidazione: 'LN',
+      registroIvaPredefinitoId: null,
+      idTrasmittenteCodice: null,
+      versione: 1,
+      daTenant: {},
+      completo: true,
+      mancanti: [],
+    }
+    const urlCedente = (r: { url: string }): boolean => r.url.endsWith('/cedente-fatturazione')
+    backend.expectOne(urlCedente).flush(vista)
+    fixture.detectChanges()
+
+    localStorage.setItem('accessToken', token('u', 'b'))
+    fixture.componentInstance.salva()
+    backend.expectNone(urlCedente)
+    expect(fixture.componentInstance.inCorso()).toBeFalse()
+    expect(fixture.componentInstance.errore()).toBe(
+      "Non salvato: azienda o utente cambiati in un'altra scheda."
+    )
+
+    localStorage.setItem('accessToken', a)
+    fixture.componentInstance.salva()
+    const r = backend.expectOne(urlCedente)
+    expect(r.request.method).toBe('PUT')
+    expect(r.request.headers.get('Authorization')).toBe(`Bearer ${a}`)
+    r.flush({ ...vista, versione: 2 })
+    expect(fixture.componentInstance.cedente()?.versione).toBe(2)
+    expect(fixture.componentInstance.errore()).toBeNull()
+    fixture.destroy()
+  })
 })
