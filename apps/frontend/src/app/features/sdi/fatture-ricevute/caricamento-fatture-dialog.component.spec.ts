@@ -9,6 +9,7 @@ import {
   MAX_NUOVI_TENTATIVI,
   TETTO_OCCUPATO_MS,
 } from './caricamento-fatture-dialog.component'
+import { RicaricaVoluta } from '../../../core/services/ricarica-pagina'
 import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
@@ -418,6 +419,11 @@ describe('CaricamentoFattureDialogComponent', () => {
     servizio.carica.and.returnValue(risposta)
     expect(uscita()).toBeFalse()
     scegli(xml('a.xml'))
+    expect(uscita()).toBeTrue()
+    // Ricarica decisa dall'app: token o azienda sono gia' cambiati, l'avviso tace.
+    TestBed.inject(RicaricaVoluta).inCorso = true
+    expect(uscita()).toBeFalse()
+    TestBed.inject(RicaricaVoluta).inCorso = false
     expect(uscita()).toBeTrue()
     risposta.next({ esiti: [], ignorati: 0 })
     risposta.complete()

@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { NavigationEnd, Router } from '@angular/router'
 import { filter } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
+import { RICARICA_PAGINA } from '../../core/services/ricarica-pagina'
 
 /**
  * Tiene noto il ruolo nell'azienda attiva dopo la prima apertura, quando `authGuard` (che sta solo sulla
@@ -84,6 +85,7 @@ import { AuthService } from '../../core/services/auth.service'
 })
 export class AvvisoRuoloComponent {
   protected readonly auth = inject(AuthService)
+  private readonly ricarica = inject(RICARICA_PAGINA)
 
   /** Azienda o utente del token cambiati da un'altra scheda. */
   readonly aziendaCambiata = output<void>()
@@ -122,7 +124,7 @@ export class AvvisoRuoloComponent {
   }
 
   protected ricaricaPagina(): void {
-    window.location.reload()
+    this.ricarica()
   }
 
   private seguiAltraScheda(evento: StorageEvent): void {

@@ -16,6 +16,7 @@ import { DialogModule } from 'primeng/dialog'
 import { EMPTY, Observable, Subject, Subscription, defer, from, of, throwError, timer } from 'rxjs'
 import { catchError, concatMap, map, retry, takeUntil, tap } from 'rxjs/operators'
 import { codiceErrore } from '../../listino/errori-azione'
+import { RicaricaVoluta } from '../../../core/services/ricarica-pagina'
 import { RipristinaFocusDirective } from '../../../shared/directives/ripristina-focus.directive'
 import { EsitoArchiviazioneFile, testoMotivoScarto } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
@@ -270,6 +271,7 @@ function troppoGrande(file: File): string | null {
 })
 export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   private readonly servizio = inject(FattureRicevuteService)
+  private readonly ricaricaVoluta = inject(RicaricaVoluta)
 
   @Input() visible = false
   @Output() readonly chiuso = new EventEmitter<void>()
@@ -297,7 +299,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
 
   @HostListener('window:beforeunload', ['$event'])
   avvisaUscita(evento: BeforeUnloadEvent): void {
-    if (!this.inCorso()) return
+    if (!this.inCorso() || this.ricaricaVoluta.inCorso) return
     evento.preventDefault()
     evento.returnValue = ''
   }
