@@ -48,9 +48,13 @@ const daEsadecimale = (h: string): number[] => {
 /** Mappa codice di glifo -> testo, dal CMap `ToUnicode` (bfchar e bfrange). */
 function leggiCmap(cmap: string): Map<number, string> {
   const mappa = new Map<number, string>()
-  const unicode = (h: string) => String.fromCharCode(...daEsadecimale(h.padStart(4, '0')))
+  // Una legatura («fi», «ff») vale piu` caratteri e pdfkit la scrive con uno spazio: `<0066 0069>`.
+  const unicode = (h: string) => {
+    const cifre = h.replace(/\s+/g, '')
+    return cifre === '' ? '' : String.fromCharCode(...daEsadecimale(cifre.padStart(4, '0')))
+  }
   for (const blocco of cmap.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
-    for (const r of blocco[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+    for (const r of blocco[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F\s]*)>/g)) {
       mappa.set(parseInt(r[1], 16), unicode(r[2]))
     }
   }
@@ -62,7 +66,7 @@ function leggiCmap(cmap: string): Map<number, string> {
       const da = parseInt(r[1], 16)
       const a = parseInt(r[2], 16)
       if (r[4] !== undefined) {
-        const voci = [...r[4].matchAll(/<([0-9a-fA-F]+)>/g)].map(x => unicode(x[1]))
+        const voci = [...r[4].matchAll(/<([0-9a-fA-F\s]*)>/g)].map(x => unicode(x[1]))
         voci.forEach((v, i) => mappa.set(da + i, v))
       } else {
         const base = daEsadecimale(r[3].padStart(4, '0'))[0]
