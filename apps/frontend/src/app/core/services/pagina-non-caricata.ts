@@ -8,8 +8,12 @@ import {
 } from '@angular/router'
 import { RICARICA_PAGINA } from './ricarica-pagina'
 
-/** Dopo un tentativo automatico, per quanto tempo lo stesso indirizzo non si ricarica piu' da solo. */
-export const FINESTRA_TENTATIVO_MS = 120_000
+/**
+ * Dopo un tentativo automatico, per quanto tempo lo stesso indirizzo non si ricarica piu' da solo.
+ * Deve restare ben oltre i 120 s dopo cui webpack rinuncia a un file appeso (`chunkLoadTimeout`):
+ * altrimenti ogni errore troverebbe la finestra scaduta e la pagina si ricaricherebbe senza fine.
+ */
+export const FINESTRA_TENTATIVO_MS = 10 * 60_000
 
 const CHIAVE_TENTATIVI = 'wasteflow.pagina-non-caricata'
 
@@ -123,9 +127,17 @@ export function seguiPagineNonCaricate(): void {
 
   async function apri({ id, url }: NavigationError): Promise<void> {
     const richiesta = { indirizzo: url, puoRestare: router.navigated }
-    const daChiedere = !uscitaConfermata && chiedeConferma(router.routerState.snapshot.root)
+    // Anche i dati passati alla pagina di arrivo (precompilati) si perdono con un caricamento.
+    const daChiedere =
+      !!router.getCurrentNavigation()?.extras.state ||
+      (!uscitaConfermata && chiedeConferma(router.routerState.snapshot.root))
     if (daChiedere || !primoTentativo(url)) return avviso.mostra(richiesta)
-    const risponde = await raggiungibile()
+    let risponde = false
+    try {
+      risponde = await raggiungibile()
+    } catch {
+      // Safari prima della 16 non ha `AbortSignal.timeout`: non si sa, quindi decide l'utente.
+    }
     if (corrente !== id) return // Intanto l'utente e' andato altrove.
     if (!risponde) return avviso.mostra(richiesta)
     // Il router ha gia' riportato la barra all'indirizzo di prima, quindi si va davvero altrove.

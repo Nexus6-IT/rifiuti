@@ -28,6 +28,7 @@ describe('Pagina non caricata', () => {
   let toast: jasmine.Spy
   let puoUscire: jasmine.Spy
   let raggiungibile: boolean | Promise<boolean>
+  let verificaImpossibile: boolean
   let router: Router
   let f: ComponentFixture<AppComponent>
 
@@ -50,7 +51,13 @@ describe('Pagina non caricata', () => {
         MessageService,
         { provide: AuthService, useValue: {} },
         { provide: RICARICA_PAGINA, useValue: ricarica },
-        { provide: SERVER_RAGGIUNGIBILE, useValue: () => Promise.resolve(raggiungibile) },
+        {
+          provide: SERVER_RAGGIUNGIBILE,
+          useValue: () => {
+            if (verificaImpossibile) throw new TypeError('AbortSignal.timeout is not a function')
+            return Promise.resolve(raggiungibile)
+          },
+        },
         { provide: ErrorHandler, useClass: GlobalErrorHandler },
       ],
     })
@@ -61,8 +68,8 @@ describe('Pagina non caricata', () => {
   }
 
   /** Come un clic nel menu: nessuno raccoglie l'errore, che arriva al gestore globale. */
-  function vai(url: string): void {
-    router.navigateByUrl(url).catch(e => TestBed.inject(ErrorHandler).handleError(e))
+  function vai(url: string, state?: Record<string, unknown>): void {
+    router.navigateByUrl(url, { state }).catch(e => TestBed.inject(ErrorHandler).handleError(e))
     aggiorna()
   }
   function aggiorna(): void {
@@ -82,6 +89,7 @@ describe('Pagina non caricata', () => {
   beforeEach(() => {
     sessionStorage.clear()
     raggiungibile = true
+    verificaImpossibile = false
   })
   afterEach(() => sessionStorage.clear())
 
@@ -126,6 +134,36 @@ describe('Pagina non caricata', () => {
     tick(FINESTRA_TENTATIVO_MS)
     vai('/pagina')
     expect(ricarica).toHaveBeenCalledTimes(3)
+    chiudi()
+  }))
+
+  it('file appeso: webpack rinuncia dopo 120 s, e il secondo errore mostra il messaggio', fakeAsync(() => {
+    avvia()
+    vai('/casa')
+    vai('/pagina')
+    tick(121_000)
+    vai('/pagina')
+    expect(ricarica).toHaveBeenCalledTimes(1)
+    expect(testo()).toContain('Non è stato possibile caricare')
+    chiudi()
+  }))
+
+  it('dati passati alla pagina di arrivo: ricaricando si perdono, quindi si chiede', fakeAsync(() => {
+    avvia()
+    vai('/casa')
+    vai('/pagina', { precompila: { nome: 'Ditta' } })
+    expect(ricarica).not.toHaveBeenCalled()
+    expect(testo()).toContain('Non è stato possibile caricare')
+    chiudi()
+  }))
+
+  it('verifica del server impossibile (browser vecchio): messaggio in italiano', fakeAsync(() => {
+    verificaImpossibile = true
+    avvia()
+    vai('/casa')
+    vai('/pagina')
+    expect(ricarica).not.toHaveBeenCalled()
+    expect(testo()).toContain('Non è stato possibile caricare')
     chiudi()
   }))
 
