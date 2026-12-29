@@ -1,9 +1,10 @@
-import { HttpInterceptorFn, HttpErrorResponse, HttpRequest } from '@angular/common/http'
+import { HttpErrorResponse, HttpEvent, HttpInterceptorFn, HttpRequest } from '@angular/common/http'
 import { inject } from '@angular/core'
 import { Router } from '@angular/router'
-import { throwError } from 'rxjs'
+import { Observable, throwError } from 'rxjs'
 import { catchError, switchMap } from 'rxjs/operators'
 import { AuthService } from '../services/auth.service'
+import { ScritturaBloccataError, scriveDati } from './scrittura-bloccata.interceptor'
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 
 /**
@@ -55,7 +56,13 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     }
   }
 
-  return next(withToken(req, accessToken)).pipe(
+  // A ogni invio, anche al ritento: un'altra scheda puo' aver cambiato azienda o utente nel frattempo.
+  const invia = (token: string | null): Observable<HttpEvent<unknown>> =>
+    !authService.eDellaScheda(token) && scriveDati(req)
+      ? throwError(() => new ScritturaBloccataError())
+      : next(withToken(req, token))
+
+  return invia(accessToken).pipe(
     catchError((error: HttpErrorResponse) => {
       if (error.status !== 401) {
         return throwError(() => error)
@@ -69,8 +76,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
       // Tenta il refresh UNA volta e ritenta la richiesta originale col nuovo token.
       return authService.refreshAccessToken().pipe(
-        switchMap(newToken => next(withToken(req, newToken))),
+        switchMap(newToken => invia(newToken)),
         catchError((erroreRefresh: unknown) => {
+          // La sessione e' valida, solo di un'altra azienda: niente logout.
+          if (erroreRefresh instanceof ScritturaBloccataError) {
+            return throwError(() => erroreRefresh)
+          }
           // 503 VERIFICA_AZIENDA_NON_DISPONIBILE: il backend non ha potuto verificare l'azienda
           // (database). Il refresh token resta valido e la selezione pure: si riprova, niente
           // logout.
