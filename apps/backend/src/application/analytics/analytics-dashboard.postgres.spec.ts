@@ -25,6 +25,7 @@ import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
 import { pulisciTenantDiTest } from '../../test-support/legami-di-test'
 import { AnalyticsService } from './analytics.service'
 import { EsgService } from '../esg/esg.service'
+import { RaccogliAndamentoMensileUseCase } from '../dashboard/raccogli-andamento-mensile.use-case'
 import { LoggerService } from '../../core/logger/logger.service'
 
 describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
@@ -37,8 +38,11 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
   const nel = <R>(tenantId: string, fn: () => Promise<R>) =>
     TenantContext.run({ tenantId }, async () => await fn())
 
-  beforeAll(() => {
+  beforeAll(async () => {
     expect(eDatabaseDiTestLocale(urlProprietario)).toBe(true)
+    // Sessione non UTC: `presa_in_carico_il` è timestamptz, `transport_date` è timestamp in UTC,
+    // e le date lette devono restare in UTC qualunque sia il fuso della sessione.
+    await owner.$executeRawUnsafe(`ALTER ROLE wasteflow_app SET timezone = 'Europe/Rome'`)
     app = creaPrismaServiceApplicativo()
     const logger = {
       setContext: jest.fn(),
@@ -49,6 +53,7 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
   })
 
   afterAll(async () => {
+    await owner.$executeRawUnsafe(`ALTER ROLE wasteflow_app RESET timezone`)
     await pulisciTenantDiTest(owner, tenantCreati)
     await owner.$disconnect()
     await app?.$disconnect()
@@ -83,6 +88,10 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
       producerName?: string
       carrierPartitaIva?: string
       carrierName?: string
+      /** Senza, coincide con la creazione. */
+      transportDate?: Date
+      presaInCaricoIl?: Date
+      rentriStatoFormulario?: 'Annullato' | 'FirmaProduttore'
     }
   ) {
     return owner.fIR.create({
@@ -104,7 +113,9 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
         quantity: 100,
         unit: 'KG',
         status: o.status ?? 'DRAFT',
-        transportDate: new Date(),
+        transportDate: o.transportDate ?? o.createdAt,
+        presaInCaricoIl: o.presaInCaricoIl ?? null,
+        rentriStatoFormulario: o.rentriStatoFormulario ?? null,
         createdAt: o.createdAt,
       },
       select: { id: true },
@@ -116,16 +127,19 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     const b = await azienda()
     const piva = partitaIvaUnica()
     await fir(a, {
+      status: 'COMPLETED',
       createdAt: new Date('2026-01-10T10:00:00Z'),
       producerPartitaIva: piva,
       producerName: 'Vecchio Nome SRL',
     })
     await fir(a, {
+      status: 'COMPLETED',
       createdAt: new Date('2026-03-10T10:00:00Z'),
       producerPartitaIva: piva,
       producerName: 'Nuovo Nome SRL',
     })
     await fir(b, {
+      status: 'COMPLETED',
       createdAt: new Date('2026-06-10T10:00:00Z'),
       producerPartitaIva: piva,
       producerName: 'Altro Tenant SRL',
@@ -140,16 +154,19 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     const vuota = partitaIvaUnica()
     const piena = partitaIvaUnica()
     await fir(a, {
+      status: 'COMPLETED',
       createdAt: new Date('2026-02-01T10:00:00Z'),
       carrierPartitaIva: vuota,
       carrierName: '   ',
     })
     await fir(a, {
+      status: 'COMPLETED',
       createdAt: new Date('2026-02-01T10:00:00Z'),
       carrierPartitaIva: piena,
       carrierName: 'Trasporti Uno',
     })
     await fir(a, {
+      status: 'COMPLETED',
       createdAt: new Date('2026-02-02T10:00:00Z'),
       carrierPartitaIva: piena,
       carrierName: 'Trasporti Due',
@@ -215,6 +232,114 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     expect(await nel(a.tenantId, () => service.predictNextMonthVolume(a.tenantId, oggi))).toBeNull()
   })
 
+  /** Un FIR per caso, stessa ditta: contano solo il compiuto e quello con uno stato RENTRI vivo. */
+  async function popolazione(piva: string, quando: Date) {
+    const a = await azienda()
+    const comune = { createdAt: quando, producerPartitaIva: piva, carrierPartitaIva: piva }
+    await fir(a, { ...comune, status: 'COMPLETED' })
+    await fir(a, { ...comune, status: 'COMPLETED', rentriStatoFormulario: 'FirmaProduttore' })
+    await fir(a, { ...comune, status: 'COMPLETED', rentriStatoFormulario: 'Annullato' })
+    for (const status of ['DRAFT', 'AWAITING_PRODUCER', 'CANCELLED'] as const) {
+      await fir(a, { ...comune, status })
+    }
+    return a
+  }
+
+  it('totale FIR: senza bozze, in attesa del produttore e annullati (anche presso RENTRI)', async () => {
+    const a = await popolazione(partitaIvaUnica(), new Date('2026-03-10T10:00:00Z'))
+    expect(await nel(a.tenantId, () => service.getTotalFIRs(a.tenantId))).toBe(2)
+  })
+
+  it('produttori più frequenti: stesso filtro', async () => {
+    const piva = partitaIvaUnica()
+    const a = await popolazione(piva, new Date('2026-03-10T10:00:00Z'))
+    const top = await nel(a.tenantId, () => service.getTopProducers(a.tenantId, 5))
+    expect(top.map(t => t.count)).toEqual([2])
+  })
+
+  it('trasportatori più frequenti: stesso filtro', async () => {
+    const piva = partitaIvaUnica()
+    const a = await popolazione(piva, new Date('2026-03-10T10:00:00Z'))
+    const top = await nel(a.tenantId, () => service.getTopCarriers(a.tenantId, 5))
+    expect(top.map(t => t.count)).toEqual([2])
+  })
+
+  it('crescita: per data di trasporto, non di creazione, e con lo stesso filtro', async () => {
+    const oggi = new Date(Date.UTC(2026, 10, 15, 12))
+    const a = await popolazione(partitaIvaUnica(), new Date('2026-10-31T23:30:00Z'))
+    // Creati oggi ma trasportati mesi fa: non sono del mese.
+    await fir(a, {
+      createdAt: oggi,
+      transportDate: new Date('2026-05-10T10:00:00Z'),
+      status: 'COMPLETED',
+    })
+    // La presa in carico vale più della data di trasporto.
+    await fir(a, {
+      createdAt: oggi,
+      transportDate: new Date('2026-05-10T10:00:00Z'),
+      presaInCaricoIl: new Date('2026-11-02T10:00:00Z'),
+      status: 'COMPLETED',
+    })
+
+    const crescita = await nel(a.tenantId, () => service.getMonthOverMonthGrowth(a.tenantId, oggi))
+    expect(crescita).toMatchObject({ current: 1, previous: 2 })
+  })
+
+  it('andamento e previsione: un FIR creato oggi e trasportato mesi fa sta nel suo mese', async () => {
+    const a = await azienda()
+    const oggi = new Date(Date.UTC(2026, 10, 15, 12))
+    const base = { createdAt: oggi, status: 'COMPLETED' as const }
+    await fir(a, { ...base, transportDate: new Date('2026-05-10T10:00:00Z') })
+    // Confine di mese: le 23:30 UTC del 30 giugno restano giugno anche con la sessione a Roma.
+    await fir(a, { ...base, transportDate: new Date('2026-06-30T23:30:00Z') })
+    await fir(a, {
+      ...base,
+      transportDate: new Date('2026-05-10T10:00:00Z'),
+      presaInCaricoIl: new Date('2026-07-31T23:30:00Z'),
+    })
+    await fir(a, {
+      ...base,
+      transportDate: new Date('2026-05-10T10:00:00Z'),
+      rentriStatoFormulario: 'Annullato',
+    })
+
+    const andamento = new RaccogliAndamentoMensileUseCase(app)
+    const { mesi } = await nel(a.tenantId, () => andamento.raccogli(a.tenantId, oggi))
+    expect(mesi.filter(m => m.conteggio > 0)).toEqual([
+      { mese: '2026-05', conteggio: 1 },
+      { mese: '2026-06', conteggio: 1 },
+      { mese: '2026-07', conteggio: 1 },
+    ])
+    // Serie mag..ott = 1, 1, 1, 0, 0, 0.
+    expect(await nel(a.tenantId, () => service.predictNextMonthVolume(a.tenantId, oggi))).toBe(0)
+  })
+
+  it('stati nel periodo: per data di trasporto, con tutti gli stati', async () => {
+    const a = await azienda()
+    const oggi = new Date('2026-11-15T10:00:00Z')
+    await fir(a, { createdAt: oggi, transportDate: new Date('2026-05-10T10:00:00Z') })
+    await fir(a, {
+      createdAt: new Date('2026-05-10T10:00:00Z'),
+      transportDate: oggi,
+      status: 'CANCELLED',
+    })
+    await fir(a, {
+      createdAt: oggi,
+      transportDate: new Date('2026-05-10T10:00:00Z'),
+      presaInCaricoIl: oggi,
+      status: 'COMPLETED',
+    })
+
+    const novembre = {
+      startDate: new Date('2026-11-01T00:00:00Z'),
+      endDate: new Date('2026-11-30T23:59:59.999Z'),
+    }
+    expect(await nel(a.tenantId, () => service.getFIRsByStatus(a.tenantId, novembre))).toEqual({
+      CANCELLED: 1,
+      COMPLETED: 1,
+    })
+  })
+
   it('ESG e cruscotto coincidono a parità di periodo: kg, data di trasporto, stati, codici', async () => {
     const a = await azienda()
     const logger = { setContext: jest.fn(), info: jest.fn() } as unknown as LoggerService
@@ -228,6 +353,7 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
       trasporto: string
       presa?: string
       creato?: string
+      rentri?: 'Annullato'
     }) => {
       const { id } = await fir(a, {
         createdAt: g(o.creato ?? o.trasporto),
@@ -241,6 +367,7 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
           wasteOperationCode: o.codice ?? null,
           transportDate: g(o.trasporto),
           presaInCaricoIl: o.presa ? g(o.presa) : null,
+          rentriStatoFormulario: o.rentri ?? null,
         },
       })
     }
@@ -261,6 +388,13 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     }
     // Creato a marzo ma trasportato ad aprile.
     await caso({ quantity: 1000, codice: 'R3', trasporto: '2026-04-10', creato: '2026-03-01' })
+    // Compiuto in locale ma annullato presso RENTRI: fuori da entrambe le pagine.
+    await caso({
+      quantity: 999,
+      codice: 'R3',
+      trasporto: '2026-03-20',
+      rentri: 'Annullato',
+    })
 
     const marzo = {
       startDate: new Date('2026-02-28T23:00:00Z'),

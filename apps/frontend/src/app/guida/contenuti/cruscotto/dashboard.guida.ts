@@ -15,7 +15,7 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
     {
       nome: 'FIR del mese e Formulari per mese',
       testo:
-        'I formulari del mese in corso divisi per stato, e quelli creati negli ultimi dodici mesi.',
+        'I formulari del mese in corso divisi per stato, e quelli degli ultimi dodici mesi. Il mese è quello del trasporto.',
     },
     {
       nome: 'Deposito temporaneo',
@@ -26,7 +26,7 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
     {
       nome: "Analisi dell'azienda",
       testo:
-        'Conformità, firme, andamento, destinazione, codici CER e ditte più frequenti, su tutti i formulari.',
+        'Conformità, firme, andamento, destinazione, codici CER e ditte più frequenti, sui formulari.',
     },
   ],
   comeSiFa: [
@@ -63,6 +63,9 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
     "La voce **Conformità** è un punteggio calcolato dall'app: non è una certificazione.",
     '**Destinazione** e **Top 10 codici CER** sommano i chilogrammi dei formulari, senza bozze e annullati. Litri e altre unità senza peso non si sommano: la pagina dice quanti sono.',
     'Recupero o **Smaltimento** si legge dal codice R/D del formulario. Senza codice il formulario è **Non classificato**.',
+    'La data di un formulario è quella della presa in carico; se manca, quella del trasporto. Un formulario importato oggi resta nel mese del trasporto.',
+    'Bozze e annullati non entrano nel totale, nelle ditte più frequenti, nelle quantità e nell’andamento. La divisione per stato, **Conformità** e **Firme** li contano.',
+    'La quantità è quella indicata sul formulario.',
     'Il file CSV ha le intestazioni in inglese.',
   ],
   tour: [
@@ -97,7 +100,7 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
     {
       ancora: 'dashboard.analisi',
       titolo: "Analisi dell'azienda",
-      testo: 'I riepiloghi su tutti i formulari.',
+      testo: 'I riepiloghi sui formulari.',
       lato: 'top',
     },
     {

@@ -209,7 +209,7 @@ describe('DashboardPageComponent', () => {
     const { startDate, endDate } = dashboardService.getDashboard.calls.mostRecent().args[0]!
     const oggi = new Date()
     expect(startDate.getTime()).toBe(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), 1))
-    expect(Math.abs(endDate.getTime() - oggi.getTime())).toBeLessThan(60_000)
+    expect(endDate.getTime()).toBe(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() + 1, 1) - 1)
   })
 
   it('«FIR di <mese>» conta gli stati come la lista FIR e il totale è la somma delle celle', () => {
@@ -224,6 +224,35 @@ describe('DashboardPageComponent', () => {
       c.textContent?.trim()
     )
     expect(cifre).toEqual(['4', '6', '9', '21', '1'])
+  })
+
+  it('«Top 10 codici CER» non elenca i codici senza chili', () => {
+    const dati = dashboardFixture()
+    dati.waste.byCERCode = [
+      { cerCode: '20 03 01', count: 2, totalQuantity: 100 },
+      { cerCode: '13 02 05', count: 1, totalQuantity: 0 },
+    ]
+    const testo = setup({ dati }).textContent ?? ''
+    expect(testo).toContain('20 03 01')
+    expect(testo).not.toContain('13 02 05')
+  })
+
+  it('con sole bozze la conformità resta: il totale FIR non le conta, le firme sì', () => {
+    const dati = dashboardFixture()
+    dati.overview.totalFIRs = 0
+    const testo = setup({ dati }).textContent ?? ''
+    expect(testo).not.toContain('Si calcola dal primo formulario')
+  })
+
+  it('andamento e «FIR del mese» dicono che la data è quella di trasporto', () => {
+    const el = setup()
+    expect(
+      el.querySelector('[data-testid="andamento-grafico"]')?.getAttribute('aria-label')
+    ).toContain('per mese di trasporto')
+    expect(el.querySelector('[data-testid="fir-mese-stati"]')?.textContent).toContain(
+      'per data di trasporto'
+    )
+    expect(el.textContent).not.toContain('Formulari creati')
   })
 
   it('«Destinazione» tiene a parte i rifiuti «In attesa di recupero»', () => {

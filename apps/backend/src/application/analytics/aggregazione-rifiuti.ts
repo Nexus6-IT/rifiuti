@@ -2,13 +2,12 @@
  * Lettura unica delle quantità di rifiuto per ESG e cruscotto, così a parità di periodo le due
  * pagine danno gli stessi numeri. Il MUD non passa da qui: ha le sue regole.
  *
- * - Bozze, FIR in attesa del produttore e annullati (anche presso RENTRI) sono esclusi.
- * - La data è quella del trasporto: la presa in carico, altrimenti `transport_date` (sui FIR
- *   importati è la data del formulario, sugli altri senza presa in carico quella di creazione).
+ * - Quali FIR contano e in che data: v. `popolazione-fir.ts`.
  * - Le quantità sono in kg. Litri e altre unità senza peso si contano a parte, mai sommati.
  */
-import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
+import { Prisma } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
+import { filtroFirCompiuti } from './popolazione-fir'
 import { tipoOperazioneFir } from './tipo-operazione-fir'
 
 export interface PeriodoRifiuti {
@@ -38,21 +37,17 @@ export async function leggiRifiuti(
   tenantId: string,
   periodo: PeriodoRifiuti = {}
 ): Promise<RigaRifiuti[]> {
-  const where: any = {
+  const conPeriodo = periodo.startDate || periodo.endDate
+  const where: Prisma.FIRWhereInput = {
     tenantId,
-    status: { notIn: STATI_ESCLUSI },
-    AND: [
-      { OR: [{ rentriStatoFormulario: null }, { rentriStatoFormulario: { not: 'Annullato' } }] },
-    ],
-  }
-  if (periodo.startDate || periodo.endDate) {
-    const intervallo = {
-      ...(periodo.startDate ? { gte: periodo.startDate } : {}),
-      ...(periodo.endDate ? { lte: periodo.endDate } : {}),
-    }
-    where.AND.push({
-      OR: [{ presaInCaricoIl: intervallo }, { presaInCaricoIl: null, transportDate: intervallo }],
-    })
+    ...filtroFirCompiuti(
+      conPeriodo
+        ? {
+            ...(periodo.startDate ? { gte: periodo.startDate } : {}),
+            ...(periodo.endDate ? { lte: periodo.endDate } : {}),
+          }
+        : undefined
+    ),
   }
 
   const gruppi = await prisma.fIR.groupBy({

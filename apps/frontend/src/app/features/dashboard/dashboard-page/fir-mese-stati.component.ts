@@ -196,7 +196,7 @@ export class FirMeseStatiComponent {
 
   @Input() caricamento = false
   @Input() errore = false
-  /** Il giorno di riferimento: dice il mese dell'intestazione e il periodo «dal 1° al 5/11». */
+  /** Il giorno di riferimento: dice il mese dell'intestazione. */
   @Input() mese: Date = new Date()
   @Input() set conteggi(valore: Readonly<Record<FIRStato, number>> | null) {
     this.celle = ORDINE.map(stato => ({
@@ -213,6 +213,6 @@ export class FirMeseStatiComponent {
   }
 
   get periodo(): string {
-    return `dal 1° al ${this.mese.getDate()}/${this.mese.getMonth() + 1}`
+    return 'per data di trasporto'
   }
 }

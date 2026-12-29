@@ -43,7 +43,8 @@ export const GUIDA_ESG: GuidaPagina = {
   attenzione: [
     'I codici **R12** e **R13** stanno in **In attesa di recupero**: non contano nel recupero, nella CO₂ evitata e nei rifiuti deviati da discarica.',
     'La CO₂ è una stima con fattori indicativi: non usarla come rendicontazione ufficiale.',
-    'Il periodo si riferisce alla data di trasporto del formulario. Se manca, alla data di creazione.',
+    'Il periodo si riferisce alla data della presa in carico. Se manca, alla data di trasporto del formulario.',
+    'La quantità è quella indicata sul formulario.',
     'Il calcolo non comprende le bozze, i formulari in attesa del produttore e quelli annullati.',
     'Recupero o smaltimento si legge dal codice R/D del formulario. Senza codice il formulario è **Non classificato**.',
     'Le somme sono in chilogrammi: le tonnellate si convertono. Litri e altre unità senza peso non si sommano: la pagina dice quanti sono.',
