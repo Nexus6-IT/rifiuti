@@ -504,6 +504,28 @@ describe('pianificaGiri', () => {
     })
   })
 
+  it('due giri bloccati con lo stesso autista: avviso, e i ritiri liberi vanno altrove (R19)', () => {
+    const fermo = (id: string, automezzoId: string) =>
+      ritiro(id, { blocco: blocco({ motivo: 'FIR', automezzoId, autistaId: 'A1' }) })
+    const ritiri = [fermo('R1', 'M1'), fermo('R2', 'M2'), ritiro('R3')]
+    const p = pianifica({
+      mezzi: [mezzo('M1'), mezzo('M2'), mezzo('M3')],
+      autisti: [autista('A1'), autista('A2')],
+      ritiri,
+    })
+    expect(p.giri.map(g => [g.automezzoId, g.autistaId, g.avvisi])).toEqual([
+      ['M1', 'A1', ['AUTISTA_IN_PIU_GIRI']],
+      ['M2', 'A1', ['AUTISTA_IN_PIU_GIRI']],
+      ['M3', 'A2', []],
+    ])
+    const senzaAltri = pianifica({
+      mezzi: [mezzo('M1'), mezzo('M2')],
+      autisti: [autista('A1')],
+      ritiri,
+    })
+    expect(senzaAltri.nonAssegnati).toEqual([{ ritiroId: 'R3', motivo: 'NESSUN_MEZZO_O_AUTISTA' }])
+  })
+
   it('quantità ignota: assegnato con avviso, carico invariato', () => {
     const p = pianifica({
       mezzi: [mezzo('M1')],

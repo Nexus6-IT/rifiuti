@@ -95,6 +95,34 @@ describe('valutaGiri', () => {
     ])
   })
 
+  describe('stesso autista in due giri', () => {
+    const fir = (id: string, automezzoId: string) =>
+      ritiro(id, { blocco: blocco({ motivo: 'FIR', automezzoId, autistaId: 'A1' }) })
+    const conFir = { mezzi, autisti, ritiri: [fir('R1', 'M1'), fir('R2', 'M2'), ritiro('R3')] }
+
+    it('tutte le tappe bloccate: avviso su ogni giro, nessun errore (R19)', () => {
+      const { proposta, errori } = valuta(conFir, giro('M1', 'A1', 'R1'), giro('M2', 'A1', 'R2'))
+      expect(errori).toEqual([])
+      expect(proposta.giri.map(g => g.avvisi)).toEqual([
+        ['AUTISTA_IN_PIU_GIRI'],
+        ['AUTISTA_IN_PIU_GIRI'],
+      ])
+    })
+
+    it.each([
+      [['R1', 'R3'], ['R2']],
+      [['R1'], ['R2', 'R3']],
+    ])('una tappa libera in uno dei due giri (%p, %p): errore', (uno, due) => {
+      const { proposta, errori } = valuta(
+        conFir,
+        giro('M1', 'A1', ...uno),
+        giro('M2', 'A1', ...due)
+      )
+      expect(errori).toEqual([{ codice: 'AUTISTA_DUPLICATO', automezzoId: 'M2', autistaId: 'A1' }])
+      expect(proposta.giri.flatMap(g => g.avvisi)).toEqual([])
+    })
+  })
+
   it('identificativi sconosciuti', () => {
     const { proposta, errori } = valuta(base, giro('M9', 'A1', 'R1'), giro('M2', 'A9', 'R2', 'R9'))
     expect(errori).toEqual([
@@ -227,8 +255,7 @@ describe('valutaGiri', () => {
         distanzeInLineaDAria
       )
       expect(esito.proposta).toEqual(proposta)
-      // L'unico errore possibile viene da una scelta a mano: lo stesso autista bloccato su due mezzi.
-      expect(esito.errori.filter(e => e.codice !== 'AUTISTA_DUPLICATO')).toEqual([])
+      expect(esito.errori).toEqual([])
     }
   })
 })

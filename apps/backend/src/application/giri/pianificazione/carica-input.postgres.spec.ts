@@ -15,7 +15,11 @@ import {
   PrismaService,
   creaPrismaServiceApplicativo,
 } from '../../../infrastructure/persistence/prisma.service'
-import { creaDittaConRuolo, type DatiDittaDiTest } from '../../../test-support/anagrafiche-di-test'
+import {
+  creaDittaConRuolo,
+  partitaIvaUnica,
+  type DatiDittaDiTest,
+} from '../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
 import {
   creaAutista,
@@ -313,10 +317,11 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
         ],
         kmTotali: 13.9,
         errori: [],
+        avvisiGenerali: [],
       })
     })
 
-    it('R7: due mezzi bloccati con lo stesso autista danno un errore già in proposta', async () => {
+    it('R19: due mezzi bloccati con lo stesso autista danno un avviso, non un errore', async () => {
       const a = await azienda()
       const au = await creaAutista(owner, a, 'Bianchi')
       for (const targa of ['AA001AA', 'AA002AA']) {
@@ -327,10 +332,35 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
         })
       }
       const p = await servizio.proponi(a.t, { data: DATA_GIRO })
-      expect(p.errori).toEqual([
-        { codice: 'AUTISTA_DUPLICATO', automezzoId: p.giri[1].automezzo.id, autistaId: au },
-      ])
+      expect(p.errori).toEqual([])
+      expect(p.giri.map(g => g.avvisi)).toEqual([['AUTISTA_IN_PIU_GIRI'], ['AUTISTA_IN_PIU_GIRI']])
     })
+
+    it.each(['mezzo', 'autista'])(
+      'senza trasportatore principale: avviso generale se un %s non ha trasportatore',
+      async cosa => {
+        const a = await azienda()
+        await owner.ditta.update({
+          where: { id: a.principale.dittaId },
+          data: { partitaIva: partitaIvaUnica() },
+        })
+        const suo = { trasportatoreId: a.principale.ruoloId }
+        const m = await creaMezzo(owner, a, suo)
+        await creaAutista(owner, a, 'Bianchi', suo)
+        const prima = await servizio.proponi(a.t, { data: DATA_GIRO })
+        expect(prima.avvisiGenerali).toEqual([])
+
+        if (cosa === 'mezzo') await creaMezzo(owner, a)
+        else await creaAutista(owner, a, 'Rossi')
+        const attesi = ['TRASPORTATORE_PRINCIPALE_ASSENTE']
+        const p = await servizio.proponi(a.t, { data: DATA_GIRO })
+        expect(p.avvisiGenerali).toEqual(attesi)
+        expect(p.mezziDisponibili.map(x => x.id)).toEqual([m])
+        expect(p.autistiDisponibili).toHaveLength(1)
+        const v = await servizio.valuta(a.t, { data: DATA_GIRO, giri: [] })
+        expect(v.avvisiGenerali).toEqual(attesi)
+      }
+    )
 
     it('senza coordinate: fra i non assegnati, con trasportatore e punto nullo', async () => {
       const a = await azienda()

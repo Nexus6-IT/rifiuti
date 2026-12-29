@@ -85,12 +85,28 @@ export function componiGiro(
   }
 }
 
+/** I gruppi di giri che hanno lo stesso autista, nell'ordine dei giri. */
+export function giriConStessoAutista(composti: readonly GiroComposto[]): Giro[][] {
+  const perAutista = new Map<string, Giro[]>()
+  for (const { giro } of composti) {
+    if (giro.autistaId === null) continue
+    perAutista.set(giro.autistaId, [...(perAutista.get(giro.autistaId) ?? []), giro])
+  }
+  return [...perAutista.values()].filter(giri => giri.length > 1)
+}
+
+export const soloBloccate = (giri: readonly Giro[]): boolean =>
+  giri.every(g => g.tappe.every(t => t.bloccata))
+
 export function componiProposta(
   composti: readonly GiroComposto[],
   nonAssegnati: PropostaGiri['nonAssegnati']
 ): PropostaGiri {
+  const conAvviso = new Set(giriConStessoAutista(composti).filter(soloBloccate).flat())
   return {
-    giri: composti.map(c => c.giro),
+    giri: composti.map(({ giro }) =>
+      conAvviso.has(giro) ? { ...giro, avvisi: [...giro.avvisi, 'AUTISTA_IN_PIU_GIRI'] } : giro
+    ),
     nonAssegnati: ordinaPer(nonAssegnati, n => [n.ritiroId]),
     kmTotali: unDecimale(composti.reduce((somma, c) => somma + c.kmEsatti, 0)),
   }

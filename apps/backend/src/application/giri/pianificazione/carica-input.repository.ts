@@ -7,8 +7,10 @@ import type { Prisma } from '@prisma/client'
 import {
   eRitiroAdr,
   quantitaInKg,
+  type AutistaPianificabile,
   type BloccoRitiro,
   type InputPianificazione,
+  type MezzoPianificabile,
   type Punto,
   type RitiroPianificabile,
 } from '../../../domain/giri'
@@ -17,6 +19,7 @@ import { trasportatoriDellAzienda, type TrasportatoreAzienda } from '../zone/tra
 import { mascheraInGiorni } from '../zone/zone.input'
 import {
   VERSIONE_CON_FIR,
+  type AvvisoGenerale,
   type DepositoGiroVista,
   type RichiestaProposta,
   type RitiroInAnteprima,
@@ -31,7 +34,11 @@ export interface DatiPianificazione {
   ritiri: Map<string, RitiroInAnteprima>
   ritiriTerzi: RitiroTerzoVista[]
   depositi: DepositoGiroVista[]
+  avvisiGenerali: AvvisoGenerale[]
 }
+
+/** Come letto dal database: `trasportatoreId` null = del trasportatore principale. */
+type SenzaPrincipale<T> = Omit<T, 'trasportatoreId'> & { trasportatoreId: string | null }
 
 interface Zona {
   id: string
@@ -90,13 +97,19 @@ export class CaricaInputRepository {
   async carica(tx: Tx, tenantId: string, scelte: RichiestaProposta): Promise<DatiPianificazione> {
     const trasportatori = await trasportatoriDellAzienda(tx, tenantId)
     const suoi = new Set(trasportatori.map(t => t.id))
-    // Mezzi e autisti senza trasportatore sono del principale; se l'azienda non ne ha uno, restano fuori.
+    // Mezzi e autisti senza trasportatore sono del principale; se l'azienda non ne ha uno restano fuori,
+    // con un avviso.
     const principale = trasportatori.find(t => t.principale)?.id ?? null
+    const conTrasportatore = <T extends { trasportatoreId: string | null }>(elenco: T[]) =>
+      elenco.flatMap(x => {
+        const trasportatoreId = x.trasportatoreId ?? principale
+        return trasportatoreId && suoi.has(trasportatoreId) ? [{ ...x, trasportatoreId }] : []
+      })
 
     const zone = await this.zonePerComune(tx, tenantId)
     const depositi = await this.depositi(tx, tenantId, trasportatori)
-    const mezzi = await this.mezzi(tx, tenantId, principale)
-    const autisti = await this.autisti(tx, tenantId, principale, scelte)
+    const mezzi = await this.mezzi(tx, tenantId)
+    const autisti = await this.autisti(tx, tenantId, scelte)
 
     const righe = await tx.ritiro.findMany({
       where: { tenantId, stato: 'PROGRAMMATO', dataPrevista: inizioGiorno(scelte.data) },
@@ -116,8 +129,8 @@ export class CaricaInputRepository {
               ? { lat: d.latitudine, lon: d.longitudine }
               : null,
         })),
-        mezzi,
-        autisti: autisti.filter(a => suoi.has(a.trasportatoreId)),
+        mezzi: conTrasportatore(mezzi),
+        autisti: conTrasportatore(autisti),
         ritiri: pianificabili.map(r => pianificabile(r, sbloccati, zone, oggi)),
       },
       ritiri: new Map(pianificabili.map(r => [r.id, inAnteprima(r, sbloccati)])),
@@ -130,14 +143,17 @@ export class CaricaInputRepository {
           comune: r.produttoreSede.comune,
         })),
       depositi,
+      avvisiGenerali:
+        !principale && [...mezzi, ...autisti].some(x => x.trasportatoreId === null)
+          ? ['TRASPORTATORE_PRINCIPALE_ASSENTE']
+          : [],
     }
   }
 
   private async mezzi(
     tx: Tx,
-    tenantId: string,
-    principale: string | null
-  ): Promise<InputPianificazione['mezzi']> {
+    tenantId: string
+  ): Promise<Array<SenzaPrincipale<MezzoPianificabile>>> {
     const righe = await tx.automezzo.findMany({
       where: { tenantId, attivo: true },
       orderBy: [{ targa: 'asc' }, { id: 'asc' }],
@@ -150,26 +166,21 @@ export class CaricaInputRepository {
         zoneGiro: { select: { zonaId: true }, orderBy: { zonaId: 'asc' } },
       },
     })
-    return righe.flatMap(m => {
-      const trasportatoreId = m.trasportatoreId ?? principale
-      if (!trasportatoreId) return []
-      return {
-        id: m.id,
-        targa: m.targa,
-        trasportatoreId,
-        portataKg: m.portataKg?.toNumber() ?? null,
-        adr: m.adr,
-        zonePreferite: m.zoneGiro.map(z => z.zonaId),
-      }
-    })
+    return righe.map(m => ({
+      id: m.id,
+      targa: m.targa,
+      trasportatoreId: m.trasportatoreId,
+      portataKg: m.portataKg?.toNumber() ?? null,
+      adr: m.adr,
+      zonePreferite: m.zoneGiro.map(z => z.zonaId),
+    }))
   }
 
   private async autisti(
     tx: Tx,
     tenantId: string,
-    principale: string | null,
     { data, autistiEsclusi }: RichiestaProposta
-  ): Promise<InputPianificazione['autisti']> {
+  ): Promise<Array<SenzaPrincipale<AutistaPianificabile>>> {
     const giorno = inizioGiorno(data)
     const righe = await tx.autista.findMany({
       where: {
@@ -181,16 +192,12 @@ export class CaricaInputRepository {
       orderBy: [{ cognome: 'asc' }, { nome: 'asc' }, { id: 'asc' }],
       select: { id: true, nome: true, cognome: true, trasportatoreId: true, adrScadenza: true },
     })
-    return righe.flatMap(a => {
-      const trasportatoreId = a.trasportatoreId ?? principale
-      if (!trasportatoreId) return []
-      return {
-        id: a.id,
-        etichetta: `${a.cognome} ${a.nome}`,
-        trasportatoreId,
-        adrValido: a.adrScadenza !== null && a.adrScadenza > giorno,
-      }
-    })
+    return righe.map(a => ({
+      id: a.id,
+      etichetta: `${a.cognome} ${a.nome}`,
+      trasportatoreId: a.trasportatoreId,
+      adrValido: a.adrScadenza !== null && a.adrScadenza > giorno,
+    }))
   }
 
   private async depositi(

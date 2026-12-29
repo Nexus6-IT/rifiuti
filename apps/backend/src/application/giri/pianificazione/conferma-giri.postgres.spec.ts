@@ -225,6 +225,22 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
     expect(await leggi(libero)).toMatchObject({ automezzoId: s.mezzo, versione: 2 })
   })
 
+  it('due giri tutti FIR con lo stesso autista non impediscono di confermare un ritiro libero', async () => {
+    const s = await scena()
+    const m2 = await creaMezzo(owner, s.a)
+    await creaMezzo(owner, s.a)
+    const altro = await creaAutista(owner, s.a, 'Rossi')
+    for (const automezzoId of [s.mezzo, m2]) {
+      const r = await creaRitiro(owner, s.a, { automezzoId, autistaId: s.autista })
+      await creaFirDelRitiro(owner, s.a, r)
+    }
+    const libero = await creaRitiro(owner, s.a)
+    const p = await pianificazione.proponi(s.a.t, { data: DATA_GIRO })
+    expect(p.errori).toEqual([])
+    await expect(conferma.conferma(s.a.t, daProposta(p))).resolves.toEqual({ aggiornati: 1 })
+    expect(await leggi(libero)).toMatchObject({ autistaId: altro, ordineGiro: 1, versione: 2 })
+  })
+
   it('FIR annullato dopo la proposta: 409, la proposta lo dava per fermo', async () => {
     const s = await scena()
     const r = await creaRitiro(owner, s.a)

@@ -25,7 +25,7 @@ export class PianificazioneGiriService {
     private readonly repo: CaricaInputRepository
   ) {}
 
-  /** Passa anche da `valutaGiri`: due giri bloccati a mano possono essere in conflitto fra loro. */
+  /** Passa anche da `valutaGiri`, così riporta gli stessi errori e avvisi di una valutazione. */
   async proponi(tenantId: string, richiesta: RichiestaProposta): Promise<PropostaGiriVista> {
     const dati = await this.carica(tenantId, richiesta)
     const { giri } = pianificaGiri(dati.input, distanzeInLineaDAria)
@@ -59,7 +59,7 @@ const mezzoVista = ({ id, targa, portataKg, adr }: MezzoPianificabile): MezzoVis
 
 function componi(
   data: string,
-  { input, ritiri, ritiriTerzi, depositi }: DatiPianificazione,
+  { input, ritiri, ritiriTerzi, depositi, avvisiGenerali }: DatiPianificazione,
   assegnazione: Assegnazione
 ): PropostaGiriVista {
   const { proposta, errori } = valutaGiri(input, assegnazione, distanzeInLineaDAria)
@@ -105,5 +105,6 @@ function componi(
     autistiDisponibili: input.autisti,
     kmTotali: proposta.kmTotali,
     errori,
+    avvisiGenerali,
   }
 }

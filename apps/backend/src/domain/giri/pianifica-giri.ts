@@ -159,11 +159,18 @@ class PianificazioneTrasportatore {
       r,
       giri.filter(
         g =>
-          g.autista !== null && (!r.adr || (g.mezzo.adr && g.autista.adrValido)) && this.ciSta(r, g)
+          this.accettaLiberi(g) &&
+          (!r.adr || (g.mezzo.adr && g.autista?.adrValido === true)) &&
+          this.ciSta(r, g)
       )
     )
     scelto?.ritiri.push(r)
     return scelto !== undefined
+  }
+
+  /** Un autista bloccato su più giri non prende altri ritiri: con una tappa libera sarebbe un errore. */
+  private accettaLiberi(g: GiroAperto): boolean {
+    return g.autista !== null && this.giri.filter(x => x.autista === g.autista).length === 1
   }
 
   private ciSta(r: RitiroConPunto, g: GiroAperto): boolean {
@@ -224,7 +231,7 @@ class PianificazioneTrasportatore {
       // Un ritiro uguale ma non ADR troverebbe posto: a tenerlo fuori è l'abilitazione.
       const usati = new Set(this.giri.map(g => g.mezzo.id))
       const postoSenzaAdr =
-        this.giri.some(g => g.autista !== null && this.ciSta(r, g)) ||
+        this.giri.some(g => this.accettaLiberi(g) && this.ciSta(r, g)) ||
         (capienti.some(m => !usati.has(m.id)) && this.autistaLibero(false) !== undefined)
       if (postoSenzaAdr) return 'ADR'
     }

@@ -15,6 +15,9 @@ import type {
  */
 export const VERSIONE_CON_FIR = 0
 
+/** Mezzi o autisti senza trasportatore restano fuori: l'azienda non ha un trasportatore principale. */
+export type AvvisoGenerale = 'TRASPORTATORE_PRINCIPALE_ASSENTE'
+
 export interface RichiestaProposta {
   /** 'AAAA-MM-GG' */
   data: string
@@ -117,6 +120,7 @@ export interface PropostaGiriVista {
     adrValido: boolean
   }>
   kmTotali: number
-  /** Impediscono la conferma. Anche in proposta: due giri bloccati possono essere in conflitto. */
+  /** Impediscono la conferma. */
   errori: ErroreAssegnazione[]
+  avvisiGenerali: AvvisoGenerale[]
 }

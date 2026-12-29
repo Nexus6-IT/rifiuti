@@ -1,4 +1,10 @@
-import { componiGiro, componiProposta, type GiroComposto } from './componi-giro'
+import {
+  componiGiro,
+  componiProposta,
+  giriConStessoAutista,
+  soloBloccate,
+  type GiroComposto,
+} from './componi-giro'
 import { pianificaGiri } from './pianifica-giri'
 import type {
   Assegnazione,
@@ -49,7 +55,6 @@ export function valutaGiri(
   const errori: ErroreAssegnazione[] = []
   const composti: GiroComposto[] = []
   const mezziVisti = new Set<string>()
-  const autistiVisti = new Set<string>()
   const ritiriVisti = new Set<string>()
   const collocati = new Set<string>()
 
@@ -63,9 +68,6 @@ export function valutaGiri(
 
     if (autistaId !== null) {
       if (!autista) errori.push({ codice: 'AUTISTA_SCONOSCIUTO', automezzoId, autistaId })
-      if (autistiVisti.has(autistaId))
-        errori.push({ codice: 'AUTISTA_DUPLICATO', automezzoId, autistaId })
-      autistiVisti.add(autistaId)
       if (mezzo && autista && autista.trasportatoreId !== mezzo.trasportatoreId)
         errori.push({ codice: 'TRASPORTATORE_DIVERSO', automezzoId, autistaId })
     }
@@ -94,6 +96,13 @@ export function valutaGiri(
     composti.push(
       componiGiro(mezzo, autistaId, tappe, depositi.get(mezzo.trasportatoreId) ?? null, distanze)
     )
+  }
+
+  // Fra giri di sole tappe bloccate il doppio autista è solo un avviso: qui non si potrebbe correggere.
+  for (const giri of giriConStessoAutista(composti)) {
+    if (soloBloccate(giri)) continue
+    for (const { automezzoId, autistaId } of giri.slice(1))
+      errori.push({ codice: 'AUTISTA_DUPLICATO', automezzoId, autistaId: autistaId ?? undefined })
   }
 
   const omessi = input.ritiri.filter(r => !collocati.has(r.id))
