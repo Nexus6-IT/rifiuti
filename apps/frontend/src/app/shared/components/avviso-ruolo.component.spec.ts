@@ -6,8 +6,10 @@ import {
   TestRequest,
 } from '@angular/common/http/testing'
 import { Router, RouterOutlet, provideRouter } from '@angular/router'
+import { of } from 'rxjs'
 import { environment } from '../../../environments/environment'
 import { authGuard } from '../../core/guards/auth.guard'
+import { AdminTenantContextService } from '../../core/services/admin-tenant-context.service'
 import { AuthService } from '../../core/services/auth.service'
 import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 
@@ -194,6 +196,29 @@ describe('AvvisoRuoloComponent', () => {
       expect(ruolo()).toBe('ADMIN')
       expect(guscio().cambi).toBe(0)
       expect(avvisoAzienda()).toBeNull()
+    }))
+
+    it('altro utente nel token: la selezione dell azienda di prima si azzera prima di chiedere il ruolo', fakeAsync(() => {
+      localStorage.setItem('wf_admin_tenant', JSON.stringify({ id: 'scelta', name: 'Scelta' }))
+      apri({ role: 'SUPER_ADMIN', sub: 'super' })
+      const contesto = TestBed.inject(AdminTenantContextService)
+      const company = spyOn(TestBed.inject(AuthService), 'caricaRuolo').and.callFake(() => {
+        expect(contesto.selectedTenantId()).toBeNull()
+        return of(null)
+      })
+      expect(contesto.selectedTenantId()).toBe('scelta')
+
+      altraScheda(token({ sub: 'v', tenantId: 'b' }))
+      expect(company).toHaveBeenCalled()
+      expect(contesto.selectedTenantId()).toBeNull()
+    }))
+
+    it('stesso utente, altra azienda nel token: la selezione resta', fakeAsync(() => {
+      localStorage.setItem('wf_admin_tenant', JSON.stringify({ id: 'scelta', name: 'Scelta' }))
+      apriConRuolo()
+      altraScheda(token({ tenantId: 'b' }))
+      http.expectOne(url).flush(azienda('ADMIN', 'b'))
+      expect(TestBed.inject(AdminTenantContextService).selectedTenantId()).toBe('scelta')
     }))
 
     it('altro utente nel token: il ruolo di casa segue il token nuovo', fakeAsync(() => {
