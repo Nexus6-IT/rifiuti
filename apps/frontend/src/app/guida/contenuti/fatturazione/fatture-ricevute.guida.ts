@@ -45,10 +45,15 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
       risultato: 'Una fattura già in archivio risulta **Già presente**, senza doppioni.',
     },
     {
-      titolo: 'Per chiudere gli arrivi scartati',
+      titolo: 'Per togliere un arrivo scartato già risolto',
       ruoli: AMMINISTRATORI,
-      passi: ['Leggi il motivo di ogni file.', 'Premi **Chiudi**.'],
-      risultato: 'Il pannello resta nascosto solo fino alla prossima apertura della pagina.',
+      passi: [
+        'Leggi il motivo dello scarto.',
+        'Premi **Segna come risolto**.',
+        'Scrivi il motivo, per esempio «caricata a mano», e conferma.',
+      ],
+      risultato:
+        'L’arrivo passa in **Arrivi risolti**, con chi, quando e perché. Un nuovo arrivo torna in elenco.',
     },
   ],
   parole: [

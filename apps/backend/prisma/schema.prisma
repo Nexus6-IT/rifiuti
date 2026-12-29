@@ -4838,6 +4838,10 @@ model EventoSdiRicevuto {
   tentativi         Int       @default(0)
   /// Presa di chi la sta elaborando (solo fatture ricevute), con l'orologio del database; null o passata = libera.
   inCaricoFinoAl    DateTime? @map("in_carico_fino_al") @db.Timestamptz(3)
+  /// «Segna come risolto» su un arrivo scartato: quando, chi (senza FK: resta anche se l'utente sparisce) e perche'. Tutti o nessuno (CHECK solo in SQL).
+  risoltoIl         DateTime? @map("risolto_il") @db.Timestamptz(3)
+  risoltoDa         String?   @map("risolto_da") @db.Uuid
+  risoltoMotivo     String?   @map("risolto_motivo") @db.VarChar(200)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "eventi_sdi_ricevuti_tenant_id_fkey")
 

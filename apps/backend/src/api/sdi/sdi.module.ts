@@ -14,6 +14,7 @@ import { RiconciliaNotificheSdiService } from '../../application/sdi/riconcilia-
 import { SondaSdiService } from '../../application/sdi/sonda-sdi.service'
 import { RisoluzioneTenantSdiService } from '../../application/sdi/risoluzione-tenant-sdi.service'
 import { WebhookSdiService } from '../../application/sdi/webhook-sdi.service'
+import { RisolviArrivoScartatoService } from '../../application/sdi/ricevute/risolvi-arrivo-scartato.service'
 import { LetturaFattureRicevuteService } from '../../application/sdi/ricevute/lettura-fatture-ricevute.service'
 import { ModuliAttiviModule } from '../../application/admin/moduli-attivi.module'
 import { AuthModule } from '../../auth/auth.module'
@@ -69,6 +70,7 @@ import { WebhookSdiController } from './webhook-sdi.controller'
     SondaSdiService,
     // Fatture ricevute (4.5p). Il semaforo e' uno per processo.
     LetturaFattureRicevuteService,
+    RisolviArrivoScartatoService,
     SemaforoCaricamentoFatture,
     // Solo provider (nessun export): il suo `@Cron` non si registra due volte.
     SdiInvioJob,

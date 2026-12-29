@@ -1,5 +1,17 @@
 import { Type } from 'class-transformer'
-import { IsIn, IsInt, IsISO8601, IsOptional, Matches, Max, MaxLength, Min } from 'class-validator'
+import {
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator'
+import { MOTIVO_MAX, trimTesto } from '../../fatturazione/dto/annulla.dto'
 
 const GIORNO = /^\d{4}-\d{2}-\d{2}$/
 
@@ -17,6 +29,22 @@ export class PaginazioneRicevuteDto {
   @Min(1)
   @Max(100)
   perPagina: number = 25
+}
+
+export class ArriviScartatiDto extends PaginazioneRicevuteDto {
+  @IsOptional()
+  @IsIn(['APERTI', 'RISOLTI'])
+  vista: 'APERTI' | 'RISOLTI' = 'APERTI'
+}
+
+export class RisolviArrivoDto {
+  @trimTesto()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MOTIVO_MAX)
+  // Postgres rifiuta il NUL: 400 invece di un 500.
+  @Matches(/^[^\u0000]*$/, { message: 'motivo non valido' })
+  motivo: string
 }
 
 /** Parametri di `GET /fatture-ricevute`. */

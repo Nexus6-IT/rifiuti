@@ -10,6 +10,7 @@ import {
   FiltriRicevute,
   PaginaRicevute,
   PaginaScartate,
+  VistaScartate,
 } from './fatture-ricevute.model'
 
 /**
@@ -51,9 +52,19 @@ export class FattureRicevuteService {
     return this.http.post<EsitoCaricamento>(`${this.url}/caricamento`, corpo)
   }
 
-  scartate(pagina: number, perPagina: number): Observable<PaginaScartate> {
+  scartate(
+    pagina: number,
+    perPagina: number,
+    vista: VistaScartate = 'APERTI'
+  ): Observable<PaginaScartate> {
     return this.http.get<PaginaScartate>(`${this.url}/scartate`, {
-      params: { pagina, perPagina },
+      params: { pagina, perPagina, vista },
+    })
+  }
+
+  risolvi(id: string, motivo: string): Observable<void> {
+    return this.http.post<void>(`${this.url}/scartate/${encodeURIComponent(id)}/risolto`, {
+      motivo,
     })
   }
 

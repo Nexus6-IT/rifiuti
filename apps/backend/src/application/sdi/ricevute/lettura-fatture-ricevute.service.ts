@@ -44,6 +44,24 @@ export interface ArrivoScartato {
   nomeFile: string | null
   motivo: string
   prova: boolean
+  /** Null = ancora da risolvere. */
+  risolto: ArrivoRisolto | null
+}
+
+export interface ArrivoRisolto {
+  il: string
+  /** Null se l'utente non e' dell'azienda (es. chi amministra la piattaforma) o non c'e' piu'. */
+  da: string | null
+  motivo: string
+}
+
+export type VistaScartate = 'APERTI' | 'RISOLTI'
+
+export interface ElencoScartate {
+  elementi: ArrivoScartato[]
+  totale: number
+  /** Quanti sono segnati come risolti, in entrambe le viste. */
+  risolti: number
 }
 
 export interface Paginazione {
@@ -98,7 +116,7 @@ interface RigaDettaglio extends RigaFattura {
   dati: DatiFatturaRicevuta & { allegati?: AllegatoLetto[] }
 }
 
-const PREFISSO_SCARTATA = 'SCARTATA:'
+export const PREFISSO_SCARTATA = 'SCARTATA:'
 /** Nome assegnato al file per lo SDI: paese, id di chi trasmette, progressivo. Unico per file. */
 const NOME_FILE_SDI = '^[A-Z]{2}[A-Za-z0-9]{2,28}_[A-Za-z0-9]{1,5}[.][xX][mM][lL]([.][pP]7[mM])?$'
 /** Dal nome SDI, la parte che non cambia se il file e' firmato o no. */
@@ -242,14 +260,15 @@ export class LetturaFattureRicevuteService {
 
   scartate(
     tenantId: string,
-    pagina: Paginazione
-  ): Promise<{ elementi: ArrivoScartato[]; totale: number }> {
+    pagina: Paginazione & { vista?: VistaScartate }
+  ): Promise<ElencoScartate> {
     return nelContestoTenant(tenantId, async () => {
       // Se la fattura e' poi entrata con un altro evento, l'arrivo scartato non va piu' segnalato. Lo
       // stesso id in un altro ambiente e' un'altra fattura (gli eventi vecchi non lo riportano).
       // Un caricamento a mano si riconosce dal nome SDI del file; un nome qualsiasi non prova nulla.
-      const dove = Prisma.sql`e.tenant_id = ${tenantId}::uuid
-        AND e.esito_elaborazione LIKE ${`${PREFISSO_SCARTATA}%`}
+      const scartati = Prisma.sql`e.tenant_id = ${tenantId}::uuid
+        AND e.esito_elaborazione LIKE ${`${PREFISSO_SCARTATA}%`}`
+      const aperti = Prisma.sql`${scartati} AND e.risolto_il IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM "eventi_sdi_ricevuti" b
           WHERE b.tenant_id = e.tenant_id AND b.provider = e.provider
@@ -264,6 +283,11 @@ export class LetturaFattureRicevuteService {
             AND e.corpo->>'nomeFile' ~ ${NOME_FILE_SDI} AND c.nome_file ~ ${NOME_FILE_SDI}
             AND regexp_replace(c.nome_file, ${ESTENSIONE_FATTURA}, '')
               = regexp_replace(e.corpo->>'nomeFile', ${ESTENSIONE_FATTURA}, ''))`
+      // Fra i risolti restano tutti, anche se la fattura e' poi entrata.
+      const risolti = Prisma.sql`${scartati} AND e.risolto_il IS NOT NULL`
+      const inVistaRisolti = pagina.vista === 'RISOLTI'
+      const dove = inVistaRisolti ? risolti : aperti
+      const ordine = inVistaRisolti ? Prisma.sql`e.risolto_il` : Prisma.sql`e.ricevuto_il`
       const righe = await this.prisma.$queryRaw<
         {
           id: string
@@ -272,16 +296,26 @@ export class LetturaFattureRicevuteService {
           nome_file: string | null
           esito: string
           prova: boolean
+          risolto_il: Date | null
+          risolto_da: string | null
+          risolto_motivo: string | null
         }[]
       >`
-        SELECT id::text AS id, ricevuto_il, provider, corpo->>'nomeFile' AS nome_file,
-               esito_elaborazione AS esito,
-               (corpo->>'ambiente' IS NOT DISTINCT FROM 'SANDBOX') AS prova
-          FROM "eventi_sdi_ricevuti" e WHERE ${dove}
-         ORDER BY ricevuto_il DESC, id
+        SELECT e.id::text AS id, e.ricevuto_il, e.provider, e.corpo->>'nomeFile' AS nome_file,
+               e.esito_elaborazione AS esito, e.risolto_il, e.risolto_motivo,
+               u.first_name || ' ' || u.last_name AS risolto_da,
+               (e.corpo->>'ambiente' IS NOT DISTINCT FROM 'SANDBOX') AS prova
+          FROM "eventi_sdi_ricevuti" e
+          LEFT JOIN "users" u ON u.id = e.risolto_da AND u.tenant_id = e.tenant_id
+         WHERE ${dove}
+         ORDER BY ${ordine} DESC, e.id
          LIMIT ${pagina.perPagina} OFFSET ${salto(pagina)}`
-      const [{ totale }] = await this.prisma.$queryRaw<{ totale: number }[]>`
-        SELECT count(*)::int AS totale FROM "eventi_sdi_ricevuti" e WHERE ${dove}`
+      const conta = async (condizione: Prisma.Sql): Promise<number> => {
+        const [{ n }] = await this.prisma.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM "eventi_sdi_ricevuti" e WHERE ${condizione}`
+        return n
+      }
+      const nRisolti = await conta(risolti)
       return {
         elementi: righe.map(r => ({
           id: r.id,
@@ -290,8 +324,12 @@ export class LetturaFattureRicevuteService {
           nomeFile: r.nome_file,
           motivo: r.esito.slice(PREFISSO_SCARTATA.length),
           prova: r.prova,
+          risolto: r.risolto_il
+            ? { il: r.risolto_il.toISOString(), da: r.risolto_da, motivo: r.risolto_motivo ?? '' }
+            : null,
         })),
-        totale,
+        totale: inVistaRisolti ? nRisolti : await conta(aperti),
+        risolti: nRisolti,
       }
     })
   }

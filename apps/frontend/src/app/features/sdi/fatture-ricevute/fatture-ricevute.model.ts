@@ -126,11 +126,23 @@ export interface ArrivoScartato {
   nomeFile: string | null
   motivo: string
   prova: boolean
+  /** Null: ancora da risolvere. */
+  risolto: ArrivoRisolto | null
 }
+
+export interface ArrivoRisolto {
+  il: string
+  /** Null se chi l'ha risolto non è un utente di questa azienda. */
+  da: string | null
+  motivo: string
+}
+
+export type VistaScartate = 'APERTI' | 'RISOLTI'
 
 export interface PaginaScartate {
   elementi: ArrivoScartato[]
   totale: number
+  risolti: number
 }
 
 export const TESTO_CONSERVAZIONE =

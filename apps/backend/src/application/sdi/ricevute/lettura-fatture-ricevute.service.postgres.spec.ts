@@ -29,6 +29,7 @@ import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../test-support/cancella-azienda-di-prova'
 import { ArchiviaFattureRicevuteService } from './archivia-fatture-ricevute.service'
 import { LetturaFattureRicevuteService } from './lettura-fatture-ricevute.service'
+import { RisolviArrivoScartatoService } from './risolvi-arrivo-scartato.service'
 
 describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -37,6 +38,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
   let app: PrismaService
   let archivio: ArchiviaFattureRicevuteService
   let lettura: LetturaFattureRicevuteService
+  let risolvi: RisolviArrivoScartatoService
   let a: string
   let altra: string
   let conAllegato: string
@@ -96,6 +98,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     app = creaPrismaServiceApplicativo()
     archivio = new ArchiviaFattureRicevuteService(app)
     lettura = new LetturaFattureRicevuteService(app)
+    risolvi = new RisolviArrivoScartatoService(app)
     const prima = await azienda()
     const seconda = await azienda()
     a = prima.id
@@ -282,6 +285,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
           nomeFile: null,
           motivo: 'PROVIDER_NON_DISPONIBILE',
           prova: true,
+          risolto: null,
         },
         {
           id: vecchio.id,
@@ -290,8 +294,10 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
           nomeFile: 'b.xml',
           motivo: 'CESSIONARIO_DIVERSO',
           prova: false,
+          risolto: null,
         },
       ],
+      risolti: 0,
     })
     expect((await lettura.scartate(a, { pagina: 2, perPagina: 1 })).elementi[0].id).toBe(vecchio.id)
   })
@@ -394,5 +400,113 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     expect(r.elementi.map(e => e.id).sort()).toEqual(
       [sola.id, altroProvider.id, altraAzienda.id, doppia.id, doppiaBis.id, diProduzione.id].sort()
     )
+  })
+
+  describe('arrivi scartati: segna come risolto', () => {
+    const utente = async (tenantId: string) => {
+      const sigla = randomUUID().slice(0, 8)
+      return owner.user.create({
+        data: {
+          tenantId,
+          keycloakId: `kc-ris-${sigla}`,
+          fiscalCode: `RIS${sigla}`,
+          firstName: 'Ada',
+          lastName: 'Prova',
+          email: `ris-${sigla}@example.test`,
+          role: 'ADMIN',
+        },
+      })
+    }
+    const evento = (tenantId: string, esito: string | null = 'SCARTATA:FILE_NON_VALIDO') =>
+      owner.eventoSdiRicevuto.create({
+        data: {
+          tenantId,
+          provider: 'fake',
+          idEventoProvider: randomUUID(),
+          corpo: {
+            tipoEvento: 'FATTURA_RICEVUTA',
+            idFatturaProvider: 'fattura-1',
+            nomeFile: 'IT01234567890_00001.xml',
+            ambiente: 'PRODUZIONE',
+          },
+          elaboratoIl: esito === null ? null : new Date(),
+          esitoElaborazione: esito,
+        },
+      })
+
+    it('passa dagli aperti ai risolti con chi, quando e perché; resta nell’audit', async () => {
+      const { id: t } = await azienda()
+      const u = await utente(t)
+      const e = await evento(t)
+
+      await risolvi.risolvi(t, u.id, e.id, 'Caricata a mano')
+
+      expect(await lettura.scartate(t, pagina)).toEqual({ elementi: [], totale: 0, risolti: 1 })
+      const r = await lettura.scartate(t, { ...pagina, vista: 'RISOLTI' })
+      expect(r).toMatchObject({ totale: 1, risolti: 1 })
+      expect(r.elementi[0]).toMatchObject({
+        id: e.id,
+        motivo: 'FILE_NON_VALIDO',
+        risolto: { il: expect.any(String), da: 'Ada Prova', motivo: 'Caricata a mano' },
+      })
+      const dopo = await owner.eventoSdiRicevuto.findUniqueOrThrow({ where: { id: e.id } })
+      expect(dopo).toMatchObject({
+        esitoElaborazione: 'SCARTATA:FILE_NON_VALIDO',
+        risoltoDa: u.id,
+      })
+      expect(await owner.activityLog.findMany({ where: { tenantId: t } })).toEqual([
+        expect.objectContaining({
+          userId: u.id,
+          action: 'SDI_ARRIVO_SCARTATO_RISOLTO',
+          metadata: { eventoId: e.id, scarto: 'FILE_NON_VALIDO', motivo: 'Caricata a mano' },
+        }),
+      ])
+      await owner.activityLog.deleteMany({ where: { tenantId: t } })
+    })
+
+    it('un nuovo arrivo della stessa fattura resta visibile', async () => {
+      const { id: t } = await azienda()
+      const u = await utente(t)
+      await risolvi.risolvi(t, u.id, (await evento(t)).id, 'Gestita col fornitore')
+      const nuovo = await evento(t)
+
+      const r = await lettura.scartate(t, pagina)
+
+      expect(r).toMatchObject({ totale: 1, risolti: 1 })
+      expect(r.elementi.map(x => x.id)).toEqual([nuovo.id])
+      await owner.activityLog.deleteMany({ where: { tenantId: t } })
+    })
+
+    it('già risolto: 409 e resta il primo motivo; non scartato o di un’altra azienda: 404', async () => {
+      const { id: t } = await azienda()
+      const { id: t2 } = await azienda()
+      const u = await utente(t)
+      const e = await evento(t)
+      await risolvi.risolvi(t, u.id, e.id, 'primo')
+      await expect(risolvi.risolvi(t, u.id, e.id, 'secondo')).rejects.toMatchObject({
+        response: { error: 'ARRIVO_GIA_RISOLTO' },
+      })
+      for (const x of [await evento(t, 'ARCHIVIATA'), await evento(t, null), await evento(t2)]) {
+        await expect(risolvi.risolvi(t, u.id, x.id, 'm')).rejects.toMatchObject({
+          response: { error: 'ARRIVO_NON_TROVATO' },
+        })
+      }
+      const righe = await owner.eventoSdiRicevuto.findMany({
+        where: { tenantId: { in: [t, t2] }, risoltoIl: { not: null } },
+      })
+      expect(righe.map(x => x.risoltoMotivo)).toEqual(['primo'])
+      expect(await owner.activityLog.count({ where: { tenantId: { in: [t, t2] } } })).toBe(1)
+      await owner.activityLog.deleteMany({ where: { tenantId: t } })
+    })
+
+    it('chi, quando e motivo stanno insieme: il database rifiuta una riga a metà', async () => {
+      const { id: t } = await azienda()
+      const e = await evento(t)
+      for (const data of [{ risoltoIl: new Date() }, { risoltoMotivo: 'solo motivo' }]) {
+        await expect(owner.eventoSdiRicevuto.update({ where: { id: e.id }, data })).rejects.toThrow(
+          /eventi_sdi_ricevuti_risolto_completo/
+        )
+      }
+    })
   })
 })

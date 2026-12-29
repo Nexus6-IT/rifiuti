@@ -13,6 +13,7 @@ import request from 'supertest'
 import { ModuliAttiviService } from '../../application/admin/moduli-attivi.service'
 import { ArchiviaFattureRicevuteService } from '../../application/sdi/ricevute/archivia-fatture-ricevute.service'
 import { LetturaFattureRicevuteService } from '../../application/sdi/ricevute/lettura-fatture-ricevute.service'
+import { RisolviArrivoScartatoService } from '../../application/sdi/ricevute/risolvi-arrivo-scartato.service'
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { HttpExceptionFilter } from '../../core/filters/http-exception.filter'
@@ -47,6 +48,7 @@ describe('FattureRicevuteController', () => {
     }
     expect(ruoli('carica')).toEqual(['SUPER_ADMIN', 'ADMIN', 'OPERATOR'])
     expect(ruoli('scartate')).toEqual(['SUPER_ADMIN', 'ADMIN'])
+    expect(ruoli('risolvi')).toEqual(['SUPER_ADMIN', 'ADMIN'])
   })
 
   describe('HTTP', () => {
@@ -57,6 +59,7 @@ describe('FattureRicevuteController', () => {
     let moduli: jest.Mock
     let lettura: Record<string, jest.Mock>
     let archivia: jest.Mock
+    let risolvi: jest.Mock
     let semaforo: SemaforoCaricamentoFatture
 
     beforeEach(async () => {
@@ -79,6 +82,7 @@ describe('FattureRicevuteController', () => {
       // Per difetto l'archiviazione vera: sui file non ammessi si ferma prima del database.
       const vera = new ArchiviaFattureRicevuteService({} as never)
       archivia = jest.fn((...args: Parameters<typeof vera.archivia>) => vera.archivia(...args))
+      risolvi = jest.fn().mockResolvedValue(undefined)
       const logger: any = {
         setContext: jest.fn(),
         info: jest.fn(),
@@ -91,6 +95,7 @@ describe('FattureRicevuteController', () => {
           SemaforoCaricamentoFatture,
           { provide: LetturaFattureRicevuteService, useValue: lettura },
           { provide: ArchiviaFattureRicevuteService, useValue: { archivia } },
+          { provide: RisolviArrivoScartatoService, useValue: { risolvi } },
           {
             provide: RuoloEffettivoService,
             useValue: {
@@ -135,13 +140,14 @@ describe('FattureRicevuteController', () => {
         ruolo = 'VIEWER'
         await http()
           .get('/fatture-ricevute')
-          .query({ q: '100%', tipo: 'TD16', dal: '2026-01-01', origine: 'PROVIDER' })
+          .query({ q: '100%', tipo: 'TD16', dal: '2026-01-01', origine: 'PROVIDER', prova: 'SOLE' })
           .expect(200)
         expect(lettura.elenco).toHaveBeenCalledWith(TENANT, {
           q: '100%',
           tipo: 'TD16',
           dal: '2026-01-01',
           origine: 'PROVIDER',
+          prova: 'SOLE',
           pagina: 1,
           perPagina: 25,
         })
@@ -153,6 +159,7 @@ describe('FattureRicevuteController', () => {
         { pagina: 0 },
         { tipo: 'fattura' },
         { origine: 'ALTRO' },
+        { prova: 'true' },
         { dal: '2026-02-30' },
         { al: 'ieri' },
         { tenantId: TENANT_TOKEN },
@@ -165,7 +172,17 @@ describe('FattureRicevuteController', () => {
         await http().get('/fatture-ricevute/scartate').expect(403)
         ruolo = 'ADMIN'
         await http().get('/fatture-ricevute/scartate?pagina=2&perPagina=10').expect(200)
-        expect(lettura.scartate).toHaveBeenCalledWith(TENANT, { pagina: 2, perPagina: 10 })
+        expect(lettura.scartate).toHaveBeenCalledWith(TENANT, {
+          pagina: 2,
+          perPagina: 10,
+          vista: 'APERTI',
+        })
+        await http().get('/fatture-ricevute/scartate?vista=RISOLTI').expect(200)
+        expect(lettura.scartate).toHaveBeenLastCalledWith(
+          TENANT,
+          expect.objectContaining({ vista: 'RISOLTI' })
+        )
+        await http().get('/fatture-ricevute/scartate?vista=TUTTI').expect(400)
         expect(lettura.dettaglio).not.toHaveBeenCalled()
       })
 
@@ -174,6 +191,38 @@ describe('FattureRicevuteController', () => {
         ruoloDaHeader = 'OPERATOR'
         await http().get('/fatture-ricevute/scartate').set('X-Tenant-ID', TENANT).expect(403)
         expect(lettura.scartate).not.toHaveBeenCalled()
+      })
+
+      describe('segna come risolto', () => {
+        const segna = (motivo: unknown, id = ID) =>
+          http().post(`/fatture-ricevute/scartate/${id}/risolto`).send({ motivo })
+
+        it('ADMIN: 204, con utente e motivo ripulito', async () => {
+          ruolo = ruoloNellAzienda = 'ADMIN'
+          await segna('  Caricata a mano ').expect(204)
+          expect(risolvi).toHaveBeenCalledWith(TENANT, UTENTE, ID, 'Caricata a mano')
+        })
+
+        it('OPERATOR, o ADMIN solo nella propria azienda: 403', async () => {
+          await segna('x').expect(403)
+          ruolo = 'ADMIN'
+          await segna('x').expect(403)
+          expect(risolvi).not.toHaveBeenCalled()
+        })
+
+        it.each([undefined, '', '   ', 'x'.repeat(201), 'a\u0000b', 5])(
+          'motivo %j → 400',
+          async motivo => {
+            ruolo = ruoloNellAzienda = 'ADMIN'
+            await segna(motivo).expect(400)
+            expect(risolvi).not.toHaveBeenCalled()
+          }
+        )
+
+        it('id che non è un UUID → 404', async () => {
+          ruolo = ruoloNellAzienda = 'ADMIN'
+          await segna('x', 'abc').expect(404)
+        })
       })
 
       it.each(['', '/html', '/file', '/allegati/0'])(

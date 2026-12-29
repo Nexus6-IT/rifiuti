@@ -5,7 +5,8 @@
 // archivio li fa `SdiEventiJob`. La dedup e' sugli eventi, non sul file archiviato: se la fattura c'era
 // gia' (es. caricata a mano) il file puo' non essere stato salvato, e la si riaccoderebbe a ogni giro.
 // Un evento di riconciliazione chiuso per un guasto si riapre, cercandolo nell'inbox (la fattura puo'
-// essere gia' fuori dall'intervallo chiesto); uno scarto per il contenuto resta chiuso. Tutti i confronti
+// essere gia' fuori dall'intervallo chiesto); uno scarto per il contenuto, o che una persona ha segnato
+// come risolto, resta chiuso. Tutti i confronti
 // valgono dentro un ambiente: gli id di prova e di produzione possono coincidere. Gli eventi del webhook
 // si riconoscono dal `canale` (o, i piu' vecchi, dall'ambiente assente) e non si riaprono.
 //
@@ -369,7 +370,7 @@ export class RiconciliaFattureRicevuteService {
         WHERE e.tenant_id = ${tenantId}::uuid AND e.provider = ${config.provider}
           AND e.corpo->>'ambiente' = ${config.ambiente}
           AND e.corpo->>'canale' IS DISTINCT FROM 'WEBHOOK'
-          AND e.elaborato_il IS NOT NULL
+          AND e.elaborato_il IS NOT NULL AND e.risolto_il IS NULL
           AND (
             (e.esito_elaborazione = ANY(${CHIUSURE_DA_RIAPRIRE}::text[])
               AND (${collegamentoDal}::timestamptz IS NULL
@@ -417,6 +418,7 @@ export class RiconciliaFattureRicevuteService {
             in_carico_fino_al = NULL
         WHERE tenant_id = ${tenantId}::uuid AND provider = ${provider}
           AND id_evento_provider = ${idEvento} AND elaborato_il IS NOT NULL
+          AND risolto_il IS NULL
           AND esito_elaborazione = ANY(${[...CHIUSURE_DA_RIAPRIRE, CHIUSURA_NON_DISPONIBILE]}::text[])`
     )
   }

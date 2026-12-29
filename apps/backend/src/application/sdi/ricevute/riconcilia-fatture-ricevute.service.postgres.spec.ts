@@ -727,6 +727,17 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
   })
 
+  it('non riapre un arrivo segnato come risolto', async () => {
+    const a = await chiusaDopoUnFermo()
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { risoltoIl: T0, risoltoDa: a.utenteId, risoltoMotivo: 'Caricata a mano' },
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(4 * GIORNI))).toMatchObject({ accodate: 0 })
+    expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
+  })
+
   it('oltre 60 giorni non riapre', async () => {
     const a = await chiusaDopoUnFermo()
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)

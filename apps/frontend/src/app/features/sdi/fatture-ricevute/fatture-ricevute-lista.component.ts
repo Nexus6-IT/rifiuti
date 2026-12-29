@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common'
-import { Component, ViewChild, computed, inject, signal } from '@angular/core'
+import { Component, DestroyRef, ViewChild, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { Router, RouterLink } from '@angular/router'
@@ -20,6 +20,7 @@ import { isoLocale } from '../../fatturazione/impostazioni/numerazione-scheda.co
 import { messaggioDaCodice } from '../../fatturazione/messaggio-da-codice'
 import { permessiFatturazione } from '../../fatturazione/permessi-fatturazione'
 import { formattaGiorno } from '../../giacenze/giorno'
+import { ArrivoRisoltoDialogComponent } from './arrivo-risolto-dialog.component'
 import { CaricamentoFattureDialogComponent } from './caricamento-fatture-dialog.component'
 import {
   ArrivoScartato,
@@ -31,6 +32,7 @@ import {
   TIPI_DOCUMENTO_RICEVUTI,
   testoMotivoScarto,
   tipoDocumentoRicevuto,
+  VistaScartate,
 } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
 
@@ -42,6 +44,7 @@ export const MSG_COME_CARICARE =
 export const MSG_NESSUNA_COI_FILTRI = 'Nessuna fattura con questi filtri.'
 export const MSG_NON_CARICATE = 'Impossibile caricare le fatture ricevute.'
 export const MSG_SCARTATE_NON_CARICATE = 'Impossibile caricare gli arrivi scartati.'
+export const MSG_NON_RISOLTO = 'Impossibile segnare l’arrivo come risolto. Riprova.'
 export const MSG_PERIODO = 'La data iniziale è dopo quella finale.'
 
 interface Filtri {
@@ -69,6 +72,7 @@ interface Filtri {
     PaginatorModule,
     TableModule,
     TagModule,
+    ArrivoRisoltoDialogComponent,
     CaricamentoFattureDialogComponent,
   ],
   template: `
@@ -99,12 +103,14 @@ interface Filtri {
         data-testid="fr-scartate"
       >
         <div class="fr-scartate-testata">
-          <h2 id="fr-scartate-titolo">Arrivi scartati ({{ totaleScartate() }})</h2>
+          <h2 id="fr-scartate-titolo">
+            {{ vistaRisolti() ? 'Arrivi risolti' : 'Arrivi scartati' }} ({{ totaleScartate() }})
+          </h2>
           <p-button
             label="Chiudi"
             [text]="true"
             size="small"
-            (onClick)="scartateChiuse.set(true)"
+            (onClick)="chiudiScartate()"
             data-testid="fr-scartate-chiudi"
           />
         </div>
@@ -120,6 +126,18 @@ interface Filtri {
               title="Arrivato dall’ambiente di prova del provider"
               data-testid="fr-prova"
             />
+            <span *ngIf="s.risolto as r">
+              · Risolto il {{ r.il | date: 'dd/MM/yyyy HH:mm' }} da
+              {{ r.da ?? 'un utente esterno all’azienda' }}: {{ r.motivo }}
+            </span>
+            <p-button
+              *ngIf="!s.risolto"
+              label="Segna come risolto"
+              [text]="true"
+              size="small"
+              (onClick)="apriRisolto(s)"
+              data-testid="fr-risolvi"
+            />
           </li>
         </ul>
         <p-paginator
@@ -130,6 +148,15 @@ interface Filtri {
           (onPageChange)="cambiaPaginaScartate($event)"
         />
       </section>
+      <p-button
+        *ngIf="!vistaRisolti() && totaleRisolti() > 0"
+        [label]="'Arrivi risolti (' + totaleRisolti() + ')'"
+        icon="pi pi-check-circle"
+        [text]="true"
+        size="small"
+        (onClick)="vediRisolti()"
+        data-testid="fr-vedi-risolti"
+      />
       <p
         *ngIf="erroreScartate() as e"
         role="alert"
@@ -341,6 +368,14 @@ interface Filtri {
         (chiuso)="dialogAperto.set(false)"
         (caricate)="dopoCaricamento()"
       />
+      <app-arrivo-risolto-dialog
+        [visible]="daRisolvere() !== null"
+        [nomeFile]="daRisolvere()?.nomeFile ?? null"
+        [inCorso]="risoltoInCorso()"
+        [errore]="erroreRisolto()"
+        (confermato)="risolvi($event)"
+        (chiuso)="daRisolvere.set(null)"
+      />
       <p-confirmDialog />
     </div>
   `,
@@ -386,6 +421,7 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
   private readonly router = inject(Router)
   private readonly auth = inject(AuthService)
   private readonly conferma = inject(ConfirmationService)
+  private readonly destroyRef = inject(DestroyRef)
   @ViewChild(CaricamentoFattureDialogComponent)
   private readonly dialogCaricamento?: CaricamentoFattureDialogComponent
 
@@ -408,9 +444,15 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
   readonly paginaScartate = signal(1)
   readonly scartateChiuse = signal(false)
   readonly erroreScartate = signal<string | null>(null)
+  readonly vistaScartate = signal<VistaScartate>('APERTI')
+  readonly vistaRisolti = computed(() => this.vistaScartate() === 'RISOLTI')
+  readonly totaleRisolti = signal(0)
   readonly mostraScartate = computed(
     () => this.permessi().imposta && !this.scartateChiuse() && this.totaleScartate() > 0
   )
+  readonly daRisolvere = signal<ArrivoScartato | null>(null)
+  readonly risoltoInCorso = signal(false)
+  readonly erroreRisolto = signal<string | null>(null)
 
   readonly righePerPagina = RIGHE_PER_PAGINA
   readonly testoConservazione = TESTO_CONSERVAZIONE
@@ -454,18 +496,21 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
       .pipe(
         switchMap(() => {
           this.erroreScartate.set(null)
-          return this.servizio.scartate(this.paginaScartate(), RIGHE_PER_PAGINA).pipe(
-            catchError(err => {
-              this.erroreScartate.set(messaggioDaCodice(err, MSG_SCARTATE_NON_CARICATE))
-              return EMPTY
-            })
-          )
+          return this.servizio
+            .scartate(this.paginaScartate(), RIGHE_PER_PAGINA, this.vistaScartate())
+            .pipe(
+              catchError(err => {
+                this.erroreScartate.set(messaggioDaCodice(err, MSG_SCARTATE_NON_CARICATE))
+                return EMPTY
+              })
+            )
         }),
         takeUntilDestroyed()
       )
       .subscribe(p => {
         this.scartate.set(p.elementi)
         this.totaleScartate.set(p.totale)
+        this.totaleRisolti.set(p.risolti)
       })
     this.carica()
     this.caricaScartate()
@@ -510,6 +555,55 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
   cambiaPaginaScartate(e: PaginatorState): void {
     this.paginaScartate.set((e.page ?? 0) + 1)
     this.caricaScartate()
+  }
+
+  vediRisolti(): void {
+    this.scartateChiuse.set(false)
+    this.mostraVista('RISOLTI')
+  }
+
+  /** Dai risolti si torna agli scartati; dagli scartati il pannello si chiude. */
+  chiudiScartate(): void {
+    if (this.vistaRisolti()) this.mostraVista('APERTI')
+    else this.scartateChiuse.set(true)
+  }
+
+  private mostraVista(vista: VistaScartate): void {
+    this.vistaScartate.set(vista)
+    this.paginaScartate.set(1)
+    this.caricaScartate()
+  }
+
+  apriRisolto(s: ArrivoScartato): void {
+    this.erroreRisolto.set(null)
+    this.daRisolvere.set(s)
+  }
+
+  risolvi(motivo: string): void {
+    const arrivo = this.daRisolvere()
+    if (!arrivo || this.risoltoInCorso()) return
+    this.risoltoInCorso.set(true)
+    this.erroreRisolto.set(null)
+    const fatto = (): void => {
+      this.risoltoInCorso.set(false)
+      this.daRisolvere.set(null)
+      this.mostraVista('APERTI')
+    }
+    this.servizio
+      .risolvi(arrivo.id, motivo)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: fatto,
+        error: err => {
+          // L'ha già risolto qualcun altro: si rilegge l'elenco.
+          if (err?.status === 409) {
+            fatto()
+            return
+          }
+          this.risoltoInCorso.set(false)
+          this.erroreRisolto.set(messaggioDaCodice(err, MSG_NON_RISOLTO))
+        },
+      })
   }
 
   apri(r: FatturaRicevutaRiga): void {

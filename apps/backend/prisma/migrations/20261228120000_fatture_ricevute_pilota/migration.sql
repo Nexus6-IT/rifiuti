@@ -17,12 +17,15 @@
 --      Null = caricata a mano, o archiviata prima di questa colonna: non e' di prova. Il trigger
 --      `fatture_ricevute_solo_canali` la rende immutabile come il resto della riga. I due unici si allargano
 --      di «e' di prova»: una fattura di prova non deve nascondere quella vera con la stessa chiave.
+--   7. `eventi_sdi_ricevuti.risolto_il`, `risolto_da`, `risolto_motivo`: un arrivo scartato segnato come
+--      risolto da una persona. L'evento non si cancella; i tre campi stanno insieme (CHECK).
 --
 -- Sicura in deploy: nessun dato esistente cambia; i due DROP sono di indici sostituiti da altri piu' larghi,
 -- che le righe esistenti rispettano gia'. Il codice precedente ignora le novita' (i suoi INSERT usano
 -- `ON CONFLICT DO NOTHING` senza nominare l'indice). Le tabelle toccate hanno gia' RLS ENABLE + FORCE.
 --
 -- Ripristino a mano, in quest'ordine:
+--   ALTER TABLE eventi_sdi_ricevuti DROP COLUMN risolto_il, DROP COLUMN risolto_da, DROP COLUMN risolto_motivo;
 --   ricreare `fatture_ricevute_chiave_key` e `fatture_ricevute_file_id_indice_body_key` di `20261218120000`
 --     (falliscono se intanto e' entrata una fattura di prova uguale a una vera: in quel caso tenere i nuovi);
 --   DROP INDEX fatture_ricevute_chiave_prova_key, fatture_ricevute_file_id_indice_body_prova_key;
@@ -83,3 +86,11 @@ CREATE UNIQUE INDEX "fatture_ricevute_file_id_indice_body_prova_key" ON "fatture
   ("file_id", "indice_body", ("ambiente" IS NOT DISTINCT FROM 'SANDBOX'));
 DROP INDEX "fatture_ricevute_chiave_key";
 DROP INDEX "fatture_ricevute_file_id_indice_body_key";
+
+-- Arrivi scartati segnati come risolti ---------------------------------------------------
+
+ALTER TABLE "eventi_sdi_ricevuti" ADD COLUMN "risolto_il" TIMESTAMPTZ(3),
+  ADD COLUMN "risolto_da" UUID,
+  ADD COLUMN "risolto_motivo" VARCHAR(200),
+  ADD CONSTRAINT "eventi_sdi_ricevuti_risolto_completo"
+    CHECK (num_nonnulls("risolto_il", "risolto_da", "risolto_motivo") IN (0, 3));

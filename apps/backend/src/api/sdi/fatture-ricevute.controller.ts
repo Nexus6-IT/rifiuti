@@ -5,6 +5,7 @@
  */
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -28,6 +29,7 @@ import {
   allegatoNonTrovato,
   type FileDaScaricare,
 } from '../../application/sdi/ricevute/lettura-fatture-ricevute.service'
+import { RisolviArrivoScartatoService } from '../../application/sdi/ricevute/risolvi-arrivo-scartato.service'
 import { Roles } from '../../auth/decorators/roles.decorator'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { RolesGuard } from '../../auth/guards/roles.guard'
@@ -35,10 +37,14 @@ import { requireRequestTenantId } from '../../core/context/resolve-request-tenan
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 import { contentDisposition } from '../common/content-disposition'
 import { RUOLI_AMMINISTRATORI, RUOLI_LETTURA, RUOLI_SCRITTURA } from '../legami-movimento/ruoli'
-import { richiediRuoloEffettivo } from '../me/richiedi-ruolo-effettivo'
+import { RUOLI_AMMINISTRATIVI, richiediRuoloEffettivo } from '../me/richiedi-ruolo-effettivo'
 import { RuoloEffettivoService } from '../me/ruolo-effettivo.service'
 import { nomeUtf8, type FileMulter } from '../pese/allegato-upload'
-import { ElencoFattureRicevuteDto, PaginazioneRicevuteDto } from './dto/fatture-ricevute.dto'
+import {
+  ArriviScartatiDto,
+  ElencoFattureRicevuteDto,
+  RisolviArrivoDto,
+} from './dto/fatture-ricevute.dto'
 import { CaricamentoFattureInterceptor, caricaFile } from './fatture-ricevute-upload'
 
 /** Un id che non è un UUID risponde come una fattura che non c'è. */
@@ -72,6 +78,7 @@ export class FattureRicevuteController {
   constructor(
     private readonly lettura: LetturaFattureRicevuteService,
     private readonly archivio: ArchiviaFattureRicevuteService,
+    private readonly arriviScartati: RisolviArrivoScartatoService,
     private readonly membership: RuoloEffettivoService
   ) {}
 
@@ -85,8 +92,20 @@ export class FattureRicevuteController {
   @Get('scartate')
   @Roles(...RUOLI_AMMINISTRATORI)
   @ApiOperation({ summary: 'Arrivi dal provider scartati' })
-  scartate(@Req() req: any, @Query() q: PaginazioneRicevuteDto) {
+  scartate(@Req() req: any, @Query() q: ArriviScartatiDto) {
     return this.lettura.scartate(requireRequestTenantId(req), { ...q })
+  }
+
+  @Post('scartate/:id/risolto')
+  @HttpCode(204)
+  @Roles(...RUOLI_AMMINISTRATORI)
+  @ApiOperation({ summary: 'Segna come risolto un arrivo scartato' })
+  @ApiResponse({ status: 404, description: 'ARRIVO_NON_TROVATO' })
+  @ApiResponse({ status: 409, description: 'ARRIVO_GIA_RISOLTO' })
+  async risolvi(@Req() req: any, @Param('id', ID) id: string, @Body() dto: RisolviArrivoDto) {
+    const tenantId = requireRequestTenantId(req)
+    await richiediRuoloEffettivo(this.membership, req.user, tenantId, RUOLI_AMMINISTRATIVI)
+    await this.arriviScartati.risolvi(tenantId, req.user.id, id, dto.motivo)
   }
 
   @Post('caricamento')
