@@ -214,6 +214,9 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
       getPrincipale: jest.fn(async (t: string) => ({
         numIscrSito: t === T_DEST ? SITO_DEST : SITO_TRASP,
       })),
+      listForTenant: jest.fn(async (t: string) => [
+        { numIscrSito: t === T_DEST ? SITO_DEST : SITO_TRASP },
+      ]),
     }
     const moduli = { moduliAttivi: jest.fn().mockResolvedValue(['rentri']) }
     const destinatarioCorrente = new RisolviDestinatarioCorrente(
