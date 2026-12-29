@@ -18,6 +18,7 @@ const finta = () => ({
   confermaAzienda: vi.fn(),
   scartaSenzaAzienda: vi.fn(),
   scartaDiAltraAzienda: vi.fn(),
+  scartaDiAltriUtenti: vi.fn(),
 });
 
 describe('StatoCoda: voci di un altra azienda o senza azienda', () => {
@@ -84,5 +85,25 @@ describe('StatoCoda: voci di un altra azienda o senza azienda', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false);
     v.tocca('scarta-senza-azienda');
     expect(eventi.scartaSenzaAzienda).not.toHaveBeenCalled();
+  });
+
+  it('altro utente, solo ricevute: si vedono e si scartano dopo la conferma', () => {
+    ricevute.diAltriUtenti.set(1);
+    const v = monta();
+    expect(v.testo('altri-utenti')).toContain('1 ricevuta non inviata di un altro utente');
+    expect(v.testo('altri-utenti')).toContain("Si inviano quando quell'utente rientra");
+    const chiedi = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    v.tocca('scarta-altri');
+    expect(ricevute.scartaDiAltriUtenti).not.toHaveBeenCalled();
+    chiedi.mockReturnValue(true);
+    v.tocca('scarta-altri');
+    expect(ricevute.scartaDiAltriUtenti).toHaveBeenCalledOnce();
+  });
+
+  it('altro utente, esiti e ricevute: un avviso solo', () => {
+    eventi.diAltriUtenti.set(2);
+    ricevute.diAltriUtenti.set(1);
+    const t = monta().testo('altri-utenti');
+    expect(t).toContain('2 esiti e 1 ricevuta non inviati di un altro utente');
   });
 });

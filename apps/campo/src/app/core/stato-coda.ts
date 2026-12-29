@@ -25,7 +25,7 @@ export function spiegaConflitto(motivo: string | null): string {
 
 /**
  * Stato della coda di uscita: quanti esiti aspettano la rete, quelli non accettati dal server,
- * quelli di un altro utente rimasti sul telefono.
+ * quelli di un altro utente (o di un'altra azienda) rimasti sul telefono. Lo stesso per le ricevute.
  */
 @Component({
   selector: 'app-stato-coda',
@@ -140,18 +140,12 @@ export function spiegaConflitto(motivo: string | null): string {
         </button>
       </p>
     }
-    @if (coda.diAltriUtenti() > 0) {
+    @if (coda.diAltriUtenti() + ricevute.diAltriUtenti() > 0) {
       <p class="avviso-offline" role="status" data-testid="altri-utenti">
-        {{
-          coda.diAltriUtenti() === 1
-            ? "Sul telefono c'è 1 esito non inviato di un altro utente."
-            : 'Sul telefono ci sono ' +
-              coda.diAltriUtenti() +
-              ' esiti non inviati di un altro utente.'
-        }}
-        Partiranno quando quell'utente rientra.
+        Sul telefono: {{ nonInviati(coda.diAltriUtenti(), ricevute.diAltriUtenti()) }} di un altro
+        utente. Si inviano quando quell'utente rientra.
         <button type="button" class="link" (click)="scarta()" data-testid="scarta-altri">
-          Scartali
+          Scarta
         </button>
       </p>
     }
@@ -168,6 +162,7 @@ export class StatoCoda {
   }
 
   protected readonly voci = riepilogoVoci;
+  protected readonly nonInviati = riepilogoNonInviati;
 
   protected confermaAzienda(): void {
     void this.coda.confermaAzienda();
@@ -188,12 +183,13 @@ export class StatoCoda {
 
   protected scarta(): void {
     if (
-      window.confirm(
-        "Scartare gli esiti non inviati di un altro utente? Andranno persi e l'ufficio non li riceverà mai.",
+      !window.confirm(
+        "Scartare quanto un altro utente non ha inviato, comprese foto e firme? Andrà perso e l'ufficio non lo riceverà mai.",
       )
-    ) {
-      void this.coda.scartaDiAltriUtenti();
-    }
+    )
+      return;
+    void this.coda.scartaDiAltriUtenti();
+    void this.ricevute.scartaDiAltriUtenti();
   }
 }
 
@@ -201,13 +197,20 @@ const CONFERMA_SCARTO =
   "Scartare quanto non è stato inviato, comprese foto e firme? Andrà perso e l'ufficio non lo riceverà mai.";
 
 /** «2 esiti e 1 ricevuta registrati»: il participio concorda con cio' che si elenca. */
-export function riepilogoVoci(esiti: number, ricevute: number): string {
+export const riepilogoVoci = (esiti: number, ricevute: number): string =>
+  elenca(esiti, ricevute, 'registrat');
+
+/** «1 ricevuta non inviata». */
+export const riepilogoNonInviati = (esiti: number, ricevute: number): string =>
+  elenca(esiti, ricevute, 'non inviat');
+
+function elenca(esiti: number, ricevute: number, participio: string): string {
   const parti: string[] = [];
   if (esiti > 0) parti.push(esiti === 1 ? '1 esito' : `${esiti} esiti`);
   if (ricevute > 0) parti.push(ricevute === 1 ? '1 ricevuta' : `${ricevute} ricevute`);
   const uno = esiti + ricevute === 1;
-  const fine = esiti > 0 ? (uno ? 'registrato' : 'registrati') : uno ? 'registrata' : 'registrate';
-  return `${parti.join(' e ')} ${fine}`;
+  const desinenza = esiti > 0 ? (uno ? 'o' : 'i') : uno ? 'a' : 'e';
+  return `${parti.join(' e ')} ${participio}${desinenza}`;
 }
 
 /** Testo di cio' che aspetta la rete: esiti e foto (le foto partono dopo il loro esito). */
