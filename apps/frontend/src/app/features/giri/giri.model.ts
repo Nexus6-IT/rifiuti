@@ -192,7 +192,7 @@ export const TESTO_AVVISO_GIRO: Readonly<Record<AvvisoGiro, string>> = {
   PORTATA_SCONOSCIUTA: 'Portata del mezzo non registrata',
   PORTATA_SUPERATA: 'Portata superata',
   DEPOSITO_SENZA_COORDINATE: 'Deposito senza coordinate: km calcolati solo fra le tappe',
-  AUTISTI_DIVERSI_NEI_BLOCCATI: 'I ritiri bloccati hanno autisti diversi',
+  AUTISTI_DIVERSI_NEI_BLOCCATI: 'Su questo mezzo alcuni ritiri hanno già un altro autista',
   SENZA_AUTISTA: 'Giro senza autista',
   AUTISTA_IN_PIU_GIRI: 'L’autista è anche in un altro giro bloccato',
 }
@@ -214,7 +214,7 @@ const TESTO_ERRORE: Readonly<Record<CodiceErroreAssegnazione, string>> = {
   AUTISTA_SCONOSCIUTO: 'L’autista non è disponibile in questa data',
   AUTISTA_MANCANTE: 'Scegli l’autista del giro',
   ORDINE_BLOCCATO_IMPOSSIBILE:
-    'Il numero d’ordine salvato non permette questa posizione: togli le tappe prima, o sblocca il ritiro',
+    'Il numero già salvato su questo ritiro non lascia posto alle altre tappe: spostale prima o dopo di lui, o sbloccalo',
 }
 
 export function testoErrore(e: ErroreAssegnazione): string {

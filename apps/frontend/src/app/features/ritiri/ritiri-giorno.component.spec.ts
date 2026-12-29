@@ -29,6 +29,13 @@ describe('ordinaGiro e oggiIso', () => {
     ])
     expect(r.map(x => x.id)).toEqual(['a', 'b', 'd', 'c'])
   })
+  it("a parità di numero resta l'ordine del server, come nella distinta e nell'app", () => {
+    const r = ordinaGiro([
+      ritiroDiProva({ id: 'z', ordineGiro: 1, fascia: 'POMERIGGIO' }),
+      ritiroDiProva({ id: 'a', ordineGiro: 1, fascia: 'MATTINA' }),
+    ])
+    expect(r.map(x => x.id)).toEqual(['z', 'a'])
+  })
   it('oggiIso usa il giorno locale', () => {
     expect(oggiIso(new Date(2026, 10, 3, 23, 59))).toBe('2026-11-03')
   })

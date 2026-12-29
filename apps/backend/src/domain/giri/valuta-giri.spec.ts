@@ -95,6 +95,20 @@ describe('valutaGiri', () => {
     ])
   })
 
+  it.each([
+    ['A2', ['AUTISTI_DIVERSI_NEI_BLOCCATI']],
+    ['A1', []],
+    [null, ['SENZA_AUTISTA']],
+  ])(
+    'tappa bloccata già di A1, giro con autista %p: avvisi %p, nessun errore',
+    (scelto, avvisi) => {
+      const fermo = ritiro('R1', { blocco: blocco({ automezzoId: 'M2', autistaId: 'A1' }) })
+      const { proposta, errori } = valuta({ ...base, ritiri: [fermo] }, giro('M2', scelto, 'R1'))
+      expect(errori).toEqual([])
+      expect(proposta.giri[0].avvisi).toEqual(avvisi)
+    }
+  )
+
   describe('stesso autista in due giri', () => {
     const fir = (id: string, automezzoId: string) =>
       ritiro(id, { blocco: blocco({ motivo: 'FIR', automezzoId, autistaId: 'A1' }) })
@@ -107,6 +121,31 @@ describe('valutaGiri', () => {
         ['AUTISTA_IN_PIU_GIRI'],
         ['AUTISTA_IN_PIU_GIRI'],
       ])
+    })
+
+    const mano = (id: string, automezzoId: string, autistaId: string | null) =>
+      ritiro(id, { blocco: blocco({ automezzoId, autistaId }) })
+
+    it('un MANUALE senza autista lo riceverebbe alla conferma: errore (R23)', () => {
+      const ritiri = [fir('R1', 'M1'), mano('R2', 'M2', null)]
+      const { proposta, errori } = valuta(
+        { mezzi, autisti, ritiri },
+        giro('M1', 'A1', 'R1'),
+        giro('M2', 'A1', 'R2')
+      )
+      expect(errori).toEqual([{ codice: 'AUTISTA_DUPLICATO', automezzoId: 'M2', autistaId: 'A1' }])
+      expect(proposta.giri.flatMap(g => g.avvisi)).toEqual([])
+    })
+
+    it('MANUALE con autista e FIR senza autista non ricevono niente: solo avviso', () => {
+      const senza = ritiro('R3', { blocco: blocco({ motivo: 'FIR', automezzoId: 'M2' }) })
+      const ritiri = [fir('R1', 'M1'), mano('R2', 'M2', 'A1'), senza]
+      const { errori } = valuta(
+        { mezzi, autisti, ritiri },
+        giro('M1', 'A1', 'R1'),
+        giro('M2', 'A1', 'R2', 'R3')
+      )
+      expect(errori).toEqual([])
     })
 
     it.each([

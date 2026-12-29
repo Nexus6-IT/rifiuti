@@ -1,5 +1,11 @@
 import { minimoPer, ordinaPer } from './chiavi'
-import { componiGiro, componiProposta, sommaKg, type GiroComposto } from './componi-giro'
+import {
+  componiGiro,
+  componiProposta,
+  prendeAutista,
+  sommaKg,
+  type GiroComposto,
+} from './componi-giro'
 import { ordinaTappe } from './ordina-tappe'
 import type {
   AutistaPianificabile,
@@ -95,6 +101,14 @@ class PianificazioneTrasportatore {
       const giro = { mezzo, autista, ritiri: abilitati }
       this.giri.push(giro)
       if (!conScelta) senzaScelta.push(giro)
+    }
+    // Un MANUALE senza autista prenderebbe quello del giro: se guida già un altro giro si rinuncia a
+    // lui, e l'ultimo giro che ne resta lo tiene. I valori già salvati non cambiano.
+    for (const giro of this.giri) {
+      const altrove = this.giri.some(g => g !== giro && g.autista === giro.autista)
+      if (giro.autista === null || !altrove || !giro.ritiri.some(prendeAutista)) continue
+      giro.autista = null
+      senzaScelta.push(giro)
     }
     const serveAdr = (g: GiroAperto): boolean => g.ritiri.some(r => r.adr)
     for (const giro of ordinaPer(senzaScelta, g => [

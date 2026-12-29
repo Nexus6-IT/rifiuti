@@ -81,8 +81,9 @@ function quantitaIt(q: string | null): string {
 }
 
 /**
- * Ordine: mezzo (per targa, senza mezzo in fondo), fascia (mattina, pomeriggio, senza), ordine
- * giro (senza in fondo), poi produttore. Con un solo mezzo il primo criterio non pesa.
+ * Ordine: mezzo (per targa, senza mezzo in fondo), poi il numero nel giro, lo stesso che l'autista vede
+ * nell'app; a parità di numero resta l'ordine di arrivo (creazione, id). I ritiri senza numero vanno in
+ * fondo al loro mezzo, fra loro per fascia (mattina, pomeriggio, senza) e produttore.
  */
 export function ordinaRigheDistinta(righe: readonly RigaDistinta[]): RigaDistinta[] {
   const pesoFascia = (f: RigaDistinta['fascia']) =>
@@ -92,9 +93,11 @@ export function ordinaRigheDistinta(righe: readonly RigaDistinta[]): RigaDistint
     .sort(
       (a, b) =>
         confrontaMezzo(a.r.mezzo, b.r.mezzo) ||
-        pesoFascia(a.r.fascia) - pesoFascia(b.r.fascia) ||
         (a.r.ordineGiro ?? Number.MAX_SAFE_INTEGER) - (b.r.ordineGiro ?? Number.MAX_SAFE_INTEGER) ||
-        a.r.produttore.localeCompare(b.r.produttore, 'it') ||
+        (a.r.ordineGiro === null
+          ? pesoFascia(a.r.fascia) - pesoFascia(b.r.fascia) ||
+            a.r.produttore.localeCompare(b.r.produttore, 'it')
+          : 0) ||
         a.i - b.i
     )
     .map(x => x.r)

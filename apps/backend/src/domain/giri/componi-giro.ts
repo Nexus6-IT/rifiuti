@@ -16,7 +16,13 @@ import type {
 export interface GiroComposto {
   giro: Giro
   kmEsatti: number
+  /** Almeno una tappa prenderebbe l'autista del giro alla conferma: libera, o MANUALE senza autista. */
+  assegnaAutista: boolean
 }
+
+/** I FIR non si scrivono, e l'autista scelto a mano resta. */
+export const prendeAutista = (r: RitiroPianificabile): boolean =>
+  r.blocco === null || (r.blocco.motivo === 'MANUALE' && r.blocco.autistaId === null)
 
 const unDecimale = (km: number): number => Math.round(km * 10) / 10
 
@@ -54,13 +60,14 @@ export function componiGiro(
   distanze: CalcoloDistanze
 ): GiroComposto {
   const caricoKg = sommaKg(ritiri)
-  const autistiNeiBloccati = new Set(ritiri.flatMap(r => r.blocco?.autistaId ?? []))
+  // Quello del giro e quelli già salvati, che la conferma non cambia.
+  const autisti = new Set([autistaId ?? [], ritiri.flatMap(r => r.blocco?.autistaId ?? [])].flat())
 
   const avvisi: AvvisoGiro[] = []
   if (mezzo.portataKg === null) avvisi.push('PORTATA_SCONOSCIUTA')
   else if (caricoKg > mezzo.portataKg) avvisi.push('PORTATA_SUPERATA')
   if (deposito === null) avvisi.push('DEPOSITO_SENZA_COORDINATE')
-  if (autistiNeiBloccati.size > 1) avvisi.push('AUTISTI_DIVERSI_NEI_BLOCCATI')
+  if (autisti.size > 1) avvisi.push('AUTISTI_DIVERSI_NEI_BLOCCATI')
   if (autistaId === null) avvisi.push('SENZA_AUTISTA')
 
   const kmEsatti = kmPercorso(
@@ -70,6 +77,7 @@ export function componiGiro(
   )
   return {
     kmEsatti,
+    assegnaAutista: ritiri.some(prendeAutista),
     giro: {
       automezzoId: mezzo.id,
       autistaId,
@@ -88,26 +96,28 @@ export function componiGiro(
 }
 
 /** I gruppi di giri che hanno lo stesso autista, nell'ordine dei giri. */
-export function giriConStessoAutista(composti: readonly GiroComposto[]): Giro[][] {
-  const perAutista = new Map<string, Giro[]>()
-  for (const { giro } of composti) {
-    if (giro.autistaId === null) continue
-    perAutista.set(giro.autistaId, [...(perAutista.get(giro.autistaId) ?? []), giro])
+export function giriConStessoAutista(composti: readonly GiroComposto[]): GiroComposto[][] {
+  const perAutista = new Map<string, GiroComposto[]>()
+  for (const c of composti) {
+    const { autistaId } = c.giro
+    if (autistaId === null) continue
+    perAutista.set(autistaId, [...(perAutista.get(autistaId) ?? []), c])
   }
-  return [...perAutista.values()].filter(giri => giri.length > 1)
+  return [...perAutista.values()].filter(gruppo => gruppo.length > 1)
 }
 
-export const soloBloccate = (giri: readonly Giro[]): boolean =>
-  giri.every(g => g.tappe.every(t => t.bloccata))
+/** Il doppio autista è già tutto salvato: la conferma non lo creerebbe e qui non si può correggere. */
+export const doppioGiaSalvato = (gruppo: readonly GiroComposto[]): boolean =>
+  gruppo.every(c => !c.assegnaAutista)
 
 export function componiProposta(
   composti: readonly GiroComposto[],
   nonAssegnati: PropostaGiri['nonAssegnati']
 ): PropostaGiri {
-  const conAvviso = new Set(giriConStessoAutista(composti).filter(soloBloccate).flat())
+  const conAvviso = new Set(giriConStessoAutista(composti).filter(doppioGiaSalvato).flat())
   return {
-    giri: composti.map(({ giro }) =>
-      conAvviso.has(giro) ? { ...giro, avvisi: [...giro.avvisi, 'AUTISTA_IN_PIU_GIRI'] } : giro
+    giri: composti.map(c =>
+      conAvviso.has(c) ? { ...c.giro, avvisi: [...c.giro.avvisi, 'AUTISTA_IN_PIU_GIRI'] } : c.giro
     ),
     nonAssegnati: ordinaPer(nonAssegnati, n => [n.ritiroId]),
     kmTotali: unDecimale(composti.reduce((somma, c) => somma + c.kmEsatti, 0)),

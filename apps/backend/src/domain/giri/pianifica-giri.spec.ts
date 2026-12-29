@@ -526,6 +526,57 @@ describe('pianificaGiri', () => {
     expect(senzaAltri.nonAssegnati).toEqual([{ ritiroId: 'R3', motivo: 'NESSUN_MEZZO_O_AUTISTA' }])
   })
 
+  describe('autista bloccato su due mezzi, con un MANUALE a cui manca (R23)', () => {
+    const fermo = (id: string, automezzoId: string, autistaId: string | null) =>
+      ritiro(id, { blocco: blocco({ automezzoId, autistaId }) })
+    const mezzi = [mezzo('M1'), mezzo('M2')]
+    const autistiDeiGiri = (p: PropostaGiri) => p.giri.map(g => [g.automezzoId, g.autistaId])
+
+    it('quel giro prende un altro autista libero, o nessuno', () => {
+      const ritiri = [fermo('R1', 'M1', 'A1'), fermo('R2', 'M1', null), fermo('R3', 'M2', 'A1')]
+      const conAltri = pianifica({ mezzi, autisti: [autista('A1'), autista('A2')], ritiri })
+      expect(autistiDeiGiri(conAltri)).toEqual([
+        ['M1', 'A2'],
+        ['M2', 'A1'],
+      ])
+      // R1 resta ad A1: sullo stesso mezzo ci sono due autisti, e il giro lo dice.
+      expect(conAltri.giri.map(g => g.avvisi)).toEqual([['AUTISTI_DIVERSI_NEI_BLOCCATI'], []])
+      const daSolo = pianifica({ mezzi, autisti: [autista('A1')], ritiri })
+      expect(autistiDeiGiri(daSolo)).toEqual([
+        ['M1', null],
+        ['M2', 'A1'],
+      ])
+      expect(daSolo.giri.flatMap(g => g.avvisi)).toEqual(['SENZA_AUTISTA'])
+    })
+
+    it("se manca in entrambi i giri, uno dei due tiene l'autista", () => {
+      const ritiri = [
+        fermo('R1', 'M1', 'A1'),
+        fermo('R2', 'M1', null),
+        fermo('R3', 'M2', 'A1'),
+        fermo('R4', 'M2', null),
+      ]
+      expect(autistiDeiGiri(pianifica({ mezzi, autisti: [autista('A1')], ritiri }))).toEqual([
+        ['M1', null],
+        ['M2', 'A1'],
+      ])
+    })
+
+    it('con un ritiro ADR il sostituto deve essere abilitato', () => {
+      const adr = { ...fermo('R2', 'M1', null), adr: true }
+      const p = pianifica({
+        mezzi: [mezzo('M1', { adr: true }), mezzo('M2')],
+        autisti: [autista('A1', { adrValido: true }), autista('A2')],
+        ritiri: [fermo('R1', 'M1', 'A1'), adr, fermo('R3', 'M2', 'A1')],
+      })
+      expect(autistiDeiGiri(p)).toEqual([
+        ['M1', null],
+        ['M2', 'A1'],
+      ])
+      expect(p.nonAssegnati).toEqual([])
+    })
+  })
+
   it('1000 ritiri su un mezzo senza portata: meno di 2 secondi di CPU, stesso esito a input mescolato', () => {
     const g = creaGeneratore(7)
     const ritiri = Array.from({ length: 1000 }, (_, i) =>
