@@ -19,7 +19,12 @@ import {
   type EsitoCalcoloCoordinate,
   type Punto,
 } from './coordinate.tipi'
-import { GEOCODIFICA, geocodificaEsternaAttiva, type GeocodificaPorta } from './geocodifica.porta'
+import {
+  GEOCODIFICA,
+  GeocodificaNonRiuscitaError,
+  geocodificaEsternaAttiva,
+  type GeocodificaPorta,
+} from './geocodifica.porta'
 
 /** Ogni minuto. I 15 secondi la distinguono dagli altri job di ogni minuto (v. `JOB_SCHEDULATI`). */
 export const CRON_COORDINATE_SEDI = '15 * * * * *'
@@ -28,7 +33,7 @@ export const CRON_COORDINATE_SEDI = '15 * * * * *'
 const SEDI_PER_GIRO = 500
 /** Richieste esterne per giro: una al secondo, un giro sta nel suo minuto. */
 const RICHIESTE_PER_GIRO = 30
-/** Errori di fila dopo i quali il servizio non si chiama piu' fino a fine giro. */
+/** Errori di fila del servizio (non di un singolo indirizzo) dopo i quali il servizio non si chiama piu' fino a fine giro. */
 const ERRORI_DI_FILA = 3
 
 type EsitoSede = Exclude<keyof EsitoCalcoloCoordinate, 'elaborate'>
@@ -145,23 +150,26 @@ export class CalcoloCoordinateService {
 
     // La richiesta sta FUORI dalle transazioni: puo' durare fino a 10 secondi.
     let trovato = inCache
-    let daMettereInCache = false
     // Col servizio in errore si ripiega sul centro del comune, e si ritenta dopo un'ora.
     if (indirizzo && trovato === undefined && uso.erroriDiFila < ERRORI_DI_FILA) {
       if (uso.rimaste <= 0) return null
       uso.rimaste--
       try {
         trovato = await this.geocodifica.geocodifica(indirizzo)
-        daMettereInCache = true
         uso.erroriDiFila = 0
       } catch (err) {
-        uso.erroriDiFila++
+        const soloIndirizzo = err instanceof GeocodificaNonRiuscitaError && err.soloIndirizzo
+        if (!soloIndirizzo) uso.erroriDiFila++
         this.logger.warn(`Geocodifica non riuscita, uso il centro del comune (${nomeErrore(err)})`)
+      }
+      // Transazione propria: se il resto fallisce, la richiesta esterna non si ripete.
+      const risposta = trovato
+      if (risposta !== undefined) {
+        await this.prisma.$transaction(tx => this.repo.scriviCache(tx, sede.hash, risposta))
       }
     }
 
     return this.prisma.$transaction(async tx => {
-      if (daMettereInCache) await this.repo.scriviCache(tx, sede.hash, trovato ?? null)
       let punto: Punto | null = trovato ?? null
       let origine: Exclude<OrigineCoordinate, 'MANUALE'> | null = punto ? 'GEOCODIFICA' : null
       if (!punto) {

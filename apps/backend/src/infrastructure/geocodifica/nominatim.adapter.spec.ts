@@ -102,6 +102,31 @@ describe('NominatimAdapter', () => {
     await expect(adapter.geocodifica(INDIRIZZO)).rejects.toThrow('Geocodifica: risposta non valida')
   })
 
+  it.each([
+    [400, true],
+    [403, false],
+    [429, false],
+    [500, false],
+    [503, false],
+  ])('HTTP %p: dipende dal solo indirizzo = %p', async (status, soloIndirizzo) => {
+    risponde({}, status)
+    await expect(adapter.geocodifica(INDIRIZZO)).rejects.toMatchObject({ soloIndirizzo })
+  })
+
+  it('risposta non valida: dipende dal solo indirizzo; rete e timeout no', async () => {
+    risponde([{}])
+    await expect(adapter.geocodifica(INDIRIZZO)).rejects.toMatchObject({ soloIndirizzo: true })
+    fetchFinto.mockResolvedValue(new Response('<html>'))
+    await expect(adapter.geocodifica(INDIRIZZO)).rejects.toMatchObject({
+      soloIndirizzo: true,
+      message: 'Geocodifica: risposta non valida',
+    })
+    for (const errore of [new TypeError('rete'), new DOMException('x', 'TimeoutError')]) {
+      fetchFinto.mockRejectedValue(errore)
+      await expect(adapter.geocodifica(INDIRIZZO)).rejects.toMatchObject({ soloIndirizzo: false })
+    }
+  }, 15_000)
+
   it('errore di rete: eccezione senza il messaggio originale', async () => {
     fetchFinto.mockRejectedValue(new TypeError('fetch failed: Via dell’Industria'))
     const errore = await adapter.geocodifica(INDIRIZZO).catch(e => e)

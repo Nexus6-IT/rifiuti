@@ -38,7 +38,11 @@ import { CalcoloCoordinateService } from './calcolo-coordinate.service'
 import { CoordinateSediRepository } from './coordinate-sedi.repository'
 import { CoordinateSediService } from './coordinate-sedi.service'
 import type { Punto } from './coordinate.tipi'
-import type { GeocodificaPorta, IndirizzoAzienda } from './geocodifica.porta'
+import {
+  GeocodificaNonRiuscitaError,
+  type GeocodificaPorta,
+  type IndirizzoAzienda,
+} from './geocodifica.porta'
 
 const ISTAT = '999901'
 const ISTAT_SENZA_PUNTO = '999902'
@@ -602,6 +606,69 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
     }
     expect(await job.calcolaPendenti()).toMatchObject({ geocodificate: 1, centroComune: 4 })
     expect(porta.chiamate).toHaveLength(5)
+  })
+
+  it('gli indirizzi rifiutati non fermano il servizio per gli altri', async () => {
+    await svuota()
+    accendi()
+    const t = await azienda()
+    for (let i = 0; i < 5; i++) await produttore(t)
+    porta.risposta = async () => {
+      if (porta.chiamate.length === 5) return TROVATO
+      throw new GeocodificaNonRiuscitaError('HTTP 400', true)
+    }
+    expect(await job.calcolaPendenti()).toMatchObject({ geocodificate: 1, centroComune: 4 })
+    expect(porta.chiamate).toHaveLength(5)
+  })
+
+  it('errore dopo la risposta: la richiesta esterna non si ripete', async () => {
+    await svuota()
+    accendi()
+    const p = await produttore(await azienda())
+    const guasto = jest
+      .spyOn(CoordinateSediRepository.prototype, 'scriviCalcolo')
+      .mockRejectedValueOnce(new Error('guasto'))
+    try {
+      expect((await job.calcolaPendenti()).elaborate).toBe(0)
+    } finally {
+      guasto.mockRestore()
+    }
+    expect((await job.calcolaPendenti()).geocodificate).toBe(1)
+    expect(porta.per((await sede(p.sedeId)).via)).toHaveLength(1)
+  })
+
+  it('indirizzo cambiato e «ricalcola» passano davanti ai nuovi tentativi, ma non dopo un errore', async () => {
+    await svuota()
+    const t = await azienda()
+    const vecchia = await produttore(t, { comune: 'Comune Inesistente' })
+    const cambiata = await produttore(t)
+    const ricalcolata = await produttore(t)
+    await svuota()
+    await invecchia(vecchia.sedeId, 90)
+    await owner.sedeDitta.update({ where: { id: cambiata.sedeId }, data: { via: nuovaVia() } })
+    await coordinate.ricalcola(t, ricalcolata.sedeId)
+    const coda = async () =>
+      (
+        await new CoordinateSediRepository().elencaPendenti(
+          sistema as unknown as PrismaSistemaService,
+          10,
+          false
+        )
+      ).map(s => s.id)
+    expect(await coda()).toEqual([ricalcolata.sedeId, cambiata.sedeId, vecchia.sedeId])
+
+    const guasto = jest
+      .spyOn(CoordinateSediRepository.prototype, 'scriviCalcolo')
+      .mockRejectedValue(new Error('guasto'))
+    try {
+      await job.calcolaPendenti()
+    } finally {
+      guasto.mockRestore()
+    }
+    await invecchia(vecchia.sedeId, 90)
+    const dopo = await coda()
+    expect(dopo[0]).toBe(vecchia.sedeId)
+    expect(dopo).toHaveLength(3)
   })
 
   it('il tetto conta solo le richieste esterne: cache e centro del comune passano comunque', async () => {

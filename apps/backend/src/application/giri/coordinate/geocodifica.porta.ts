@@ -15,6 +15,18 @@ export interface IndirizzoAzienda {
   provincia: string
 }
 
+/** I messaggi non contengono MAI l'indirizzo cercato: finiscono nei log. */
+export class GeocodificaNonRiuscitaError extends Error {
+  constructor(
+    motivo: string,
+    /** `true` = il servizio funziona, e' questo indirizzo a non andare (rifiutato, risposta non valida). */
+    readonly soloIndirizzo = false
+  ) {
+    super(`Geocodifica: ${motivo}`)
+    this.name = 'GeocodificaNonRiuscitaError'
+  }
+}
+
 export interface GeocodificaPorta {
   /** `null` = indirizzo non trovato; eccezione = errore di rete o del servizio. */
   geocodifica(indirizzo: IndirizzoAzienda): Promise<Punto | null>

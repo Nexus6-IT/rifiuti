@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common'
 import type { Punto } from '../../application/giri/coordinate/coordinate.tipi'
-import type {
-  GeocodificaPorta,
-  IndirizzoAzienda,
+import {
+  GeocodificaNonRiuscitaError,
+  type GeocodificaPorta,
+  type IndirizzoAzienda,
 } from '../../application/giri/coordinate/geocodifica.porta'
 import { LimitatoreUnSecondo } from './limitatore-un-secondo'
 
@@ -10,13 +11,7 @@ const URL_PREDEFINITO = 'https://nominatim.openstreetmap.org/search'
 const USER_AGENT = 'WasteFlow-geocodifica/1.0'
 const TIMEOUT_MS = 10_000
 
-/** I messaggi non contengono MAI l'indirizzo cercato: finiscono nei log. */
-export class GeocodificaNonRiuscitaError extends Error {
-  constructor(motivo: string) {
-    super(`Geocodifica: ${motivo}`)
-    this.name = 'GeocodificaNonRiuscitaError'
-  }
-}
+const rispostaNonValida = () => new GeocodificaNonRiuscitaError('risposta non valida', true)
 
 /**
  * Geocodifica con Nominatim (OpenStreetMap), nel rispetto della sua policy: una richiesta al secondo e
@@ -46,9 +41,13 @@ export class NominatimAdapter implements GeocodificaPorta {
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
-    if (!risposta.ok) throw new GeocodificaNonRiuscitaError(`HTTP ${risposta.status}`)
-    const righe: unknown = await risposta.json()
-    if (!Array.isArray(righe)) throw new GeocodificaNonRiuscitaError('risposta non valida')
+    if (!risposta.ok)
+      throw new GeocodificaNonRiuscitaError(`HTTP ${risposta.status}`, risposta.status === 400)
+    const righe: unknown = await risposta.json().catch((err: { name?: string } | undefined) => {
+      // Corpo non JSON; un'interruzione durante la lettura resta invece un errore di rete.
+      throw err?.name === 'SyntaxError' ? rispostaNonValida() : err
+    })
+    if (!Array.isArray(righe)) throw rispostaNonValida()
     if (righe.length === 0) return null
     return this.punto(righe[0])
   }
@@ -73,7 +72,7 @@ export class NominatimAdapter implements GeocodificaPorta {
     // `parseFloat` e non `Number`: una stringa vuota non deve diventare 0.
     const punto = { lat: parseFloat(String(lat)), lon: parseFloat(String(lon)) }
     if (!(Math.abs(punto.lat) <= 90 && Math.abs(punto.lon) <= 180)) {
-      throw new GeocodificaNonRiuscitaError('risposta non valida')
+      throw rispostaNonValida()
     }
     return punto
   }

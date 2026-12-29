@@ -73,8 +73,9 @@ export class CoordinateSediRepository {
   // --- job ---------------------------------------------------------------------------------
 
   /**
-   * Sedi da calcolare di TUTTE le aziende (client di sistema), prima quelle mai calcolate e poi dalla piu'
-   * vecchia: ogni sede elaborata, anche senza successo, va in fondo.
+   * Sedi da calcolare di TUTTE le aziende (client di sistema). Prima quelle mai calcolate, azzerate o
+   * modificate dopo l'ultimo calcolo, poi i nuovi tentativi dal piu' vecchio. Ogni sede elaborata, anche
+   * senza successo, prende il momento attuale: perde la precedenza e va in fondo.
    */
   elencaPendenti(
     sistema: Pick<Prisma.TransactionClient, '$queryRaw'>,
@@ -86,7 +87,10 @@ export class CoordinateSediRepository {
       FROM sedi_ditte s
       JOIN ditte d ON d.id = s.ditta_id AND d.tenant_id = s.tenant_id
       WHERE ${pendente(geocodificaAttiva)}
-      ORDER BY s.coordinate_aggiornate_il NULLS FIRST, s.id
+      ORDER BY (s.coordinate_indirizzo_hash IS DISTINCT FROM ${HASH_ATTUALE}
+          AND (s.coordinate_aggiornate_il IS NULL
+            OR s.updated_at AT TIME ZONE 'UTC' > s.coordinate_aggiornate_il)) DESC,
+        s.coordinate_aggiornate_il NULLS FIRST, s.id
       LIMIT ${limite}`
   }
 
@@ -234,7 +238,8 @@ export class CoordinateSediRepository {
     const n = await tx.$executeRaw`
       UPDATE sedi_ditte s
       SET latitudine = NULL, longitudine = NULL, coordinate_origine = NULL,
-          coordinate_indirizzo_hash = NULL, coordinate_da_confermare = false
+          coordinate_indirizzo_hash = NULL, coordinate_aggiornate_il = NULL,
+          coordinate_da_confermare = false
       WHERE s.id = ${sedeId}::uuid AND s.tenant_id = ${tenantId}::uuid`
     return n === 1
   }
