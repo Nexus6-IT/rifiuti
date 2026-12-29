@@ -119,14 +119,17 @@ function attesaDa(err: unknown, predefinita: number): number {
 
 const eZip = (file: File): boolean => /\.zip$/i.test(file.name)
 
-const daConfermare = (e: EsitoArchiviazioneFile): boolean => e.esito === 'DA_CONFERMARE'
+const inAttesa = (v: Voce): number => v.esiti.filter(e => e.esito === 'DA_CONFERMARE').length
 
-/** Dopo la conferma il file torna intero: i file che non l'aspettavano tengono il primo esito. */
+const inArchivio = (e: EsitoArchiviazioneFile): boolean =>
+  e.esito === 'ARCHIVIATO' || e.esito === 'GIA_PRESENTE'
+
+/** Dopo la conferma lo zip torna intero: chi era già in archivio tiene il primo esito. */
 const unisci = (
   prima: EsitoArchiviazioneFile[],
   dopo: EsitoArchiviazioneFile[]
 ): EsitoArchiviazioneFile[] =>
-  prima.length === dopo.length ? dopo.map((e, k) => (daConfermare(prima[k]) ? e : prima[k])) : dopo
+  prima.length === dopo.length ? dopo.map((e, k) => (inArchivio(prima[k]) ? prima[k] : e)) : dopo
 
 function troppoGrande(file: File): string | null {
   const limite = eZip(file) ? DIMENSIONE_MASSIMA_ZIP : DIMENSIONE_MASSIMA_FILE
@@ -202,10 +205,16 @@ function troppoGrande(file: File): string | null {
               </ng-container>
               {{ testo(e) }}
             </span>
-            <ng-container *ngIf="v.esiti.some(daConfermare)">
-              <span>Se è una fattura vera puoi archiviarla: non si potrà più togliere.</span>
+            <ng-container *ngIf="inAttesa(v) as n">
+              <span *ngIf="n === 1">
+                Se è una fattura vera puoi archiviarla: non si potrà più togliere.
+              </span>
+              <span *ngIf="n > 1">
+                Se sono fatture vere puoi archiviarle: non si potranno più togliere. Per sceglierne
+                solo alcune, caricale con file separati.
+              </span>
               <p-button
-                label="Archivia come vera"
+                [label]="n === 1 ? 'Archivia come vera' : 'Archivia come vere tutte e ' + n"
                 severity="secondary"
                 [outlined]="true"
                 [disabled]="inCorso()"
@@ -272,7 +281,7 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   readonly interrotto = signal(false)
   readonly testo = testoEsito
   readonly eZip = eZip
-  readonly daConfermare = daConfermare
+  readonly inAttesa = inAttesa
   readonly elencoIgnorati = elencoIgnorati
   private readonly stop$ = new Subject<void>()
   private coda?: Subscription
