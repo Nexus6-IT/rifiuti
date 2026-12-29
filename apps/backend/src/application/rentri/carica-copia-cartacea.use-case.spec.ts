@@ -317,7 +317,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       await expect(uc.execute(comando())).rejects.toMatchObject({
         metadata: { rule: 'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE' },
       })
-      expect(cartacee.righe).toHaveLength(0)
+      expect(cartacee.righe.filter(eInvioInSospeso)).toHaveLength(0)
     })
 
     it('403/404: non consentita', async () => {
@@ -415,6 +415,19 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       })
     })
 
+    it('termine passato prima di partire (coda verso l ente): 409 comprensibile e prenotazione libera', async () => {
+      const { uc, client, cartacee } = costruisci(fir())
+      client.caricaCopiaCartacea.mockRejectedValue(
+        segnaRichiestaNonPartita(new PollingNonConclusoError('entro il termine'))
+      )
+      const e = await uc.execute(comando()).catch(x => x)
+      expect(e.metadata).toMatchObject({
+        rule: 'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+        details: expect.stringContaining('non è partita'),
+      })
+      expect(cartacee.righe.filter(eInvioInSospeso)).toHaveLength(0)
+    })
+
     it('POST e attesa dell esito finiscono prima che la prenotazione scada', async () => {
       const { uc, client, cartacee } = costruisci(fir())
       await uc.execute(comando())
@@ -431,7 +444,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         avvio: Object.assign(new Error('troppe richieste'), { status: 429 }),
       })
       await expect(uc.execute(comando())).rejects.toMatchObject({ status: 429 })
-      expect(cartacee.righe).toHaveLength(0)
+      expect(cartacee.righe.filter(eInvioInSospeso)).toHaveLength(0)
     })
 
     it.each([403, 404, 423, 429])(
@@ -572,6 +585,27 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
       }
     )
+
+    it('dopo il POST compaiono due copie: quale sia la nostra non e certo, provenienza ELENCO_ENTE', async () => {
+      const { uc, client } = costruisci(fir(), { esito: { errore: false, esito: {} } })
+      client.caricaCopiaCartacea.mockImplementation(async () => {
+        client.elencaCopieCartaceeCaricate.mockResolvedValue({
+          risultati: ['una', 'due'].map(identificativo => ({
+            identificativo,
+            numero_fir: NUMERO,
+            data_caricamento: new Date().toISOString(),
+          })),
+          paging: {},
+        })
+        return { transazioneId: 'tx-1' }
+      })
+      expect((await uc.execute(comando())).copia.provenienza).toBe('ELENCO_ENTE')
+    })
+
+    it('identificativo dato dall esito: provenienza ESITO_INVIO', async () => {
+      const { uc } = costruisci(fir())
+      expect((await uc.execute(comando())).copia.provenienza).toBe('ESITO_INVIO')
+    })
 
     it('anche con una copia gia registrata legge l elenco prima del POST', async () => {
       const { uc, client } = costruisci(fir())

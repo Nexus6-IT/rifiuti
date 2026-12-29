@@ -7,6 +7,7 @@ import {
   NuovaCopiaCartacea,
   PrenotazioneInvio,
   RichiestaInvioCopia,
+  adozioneSuperata,
   identificativoProvvisorio,
   risolviStatoCopiaCartacea,
   valutaPrenotazioneInvio,
@@ -31,7 +32,11 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
       )
     const definitiva = trovaPer(dati.identificativoEnte)
     const provvisoria = trovaPer(dati.sostituisceIdentificativo)
-    if (definitiva && provvisoria && definitiva !== provvisoria) this.togli(provvisoria)
+    if (definitiva && provvisoria && definitiva !== provvisoria) {
+      provvisoria.caricataIl = null
+      provvisoria.aggiornataIl = adesso
+    }
+    if (definitiva && adozioneSuperata(definitiva, dati)) return { ...definitiva }
     const gia = definitiva ?? provvisoria
     const { stato, confermataIl } = risolviStatoCopiaCartacea(gia, dati)
     if (gia) {
@@ -45,6 +50,7 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
       if (dati.mime !== undefined) gia.mime = dati.mime
       if (dati.dimensioneByte !== undefined) gia.dimensioneByte = dati.dimensioneByte
       if (dati.sha256 !== undefined) gia.sha256 = dati.sha256
+      if (dati.provenienza !== undefined) gia.provenienza = dati.provenienza
       if (dati.dataEmissione !== undefined) gia.dataEmissione = dati.dataEmissione
       if (dati.produttoreDenominazione !== undefined) {
         gia.produttoreDenominazione = dati.produttoreDenominazione
@@ -67,6 +73,7 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
       mime: dati.mime ?? null,
       dimensioneByte: dati.dimensioneByte ?? null,
       sha256: dati.sha256 ?? null,
+      provenienza: dati.provenienza ?? null,
       dataEmissione: dati.dataEmissione ?? null,
       produttoreDenominazione: dati.produttoreDenominazione ?? null,
       caricataIl: dati.caricataIl ?? null,
@@ -92,7 +99,7 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
     if (rifiuto) return rifiuto
     const identificativo = identificativoProvvisorio(copie, richiesta)
     const precedente = copie.find(c => c.identificativoEnte === identificativo)?.caricataIl ?? null
-    await this.registra(tenantId, {
+    const { id } = await this.registra(tenantId, {
       ...dati,
       verso: 'CARICATA',
       ruolo: 'TRASPORTATORE',
@@ -100,28 +107,27 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
       identificativoEnte: identificativo,
       caricataIl: adesso,
     })
+    // Come nel database: `rilevataIl` resta quella del primo tentativo senza esito, da libera la riga riparte da capo.
+    const riga = this.righe.find(x => x.id === id)
+    if (riga && !precedente) riga.rilevataIl = adesso
     return {
       esito: 'PRENOTATA',
       prenotazione: { identificativo, numeroFir: richiesta.numeroFir, presaIl: adesso, precedente },
     }
   }
 
-  /** Nel database la riga liberata resta (nessun DELETE) con `caricataIl` nullo; qui si toglie: per chi legge e' lo stesso. */
+  /** Come nel database (nessun DELETE): la riga liberata resta, con `caricataIl` nullo. */
   async liberaInvio(tenantId: string, prenotazione: PrenotazioneInvio): Promise<void> {
     const r = this.righe.find(
       x =>
         x.tenantId === tenantId &&
-        x.numeroFir === prenotazione.numeroFir &&
+        x.verso === 'CARICATA' &&
         x.identificativoEnte === prenotazione.identificativo &&
         x.caricataIl?.getTime() === prenotazione.presaIl.getTime()
     )
     if (!r) return
-    if (prenotazione.precedente) r.caricataIl = prenotazione.precedente
-    else this.togli(r)
-  }
-
-  private togli(riga: CopiaCartaceaRentri): void {
-    this.righe.splice(this.righe.indexOf(riga), 1)
+    r.caricataIl = prenotazione.precedente
+    r.aggiornataIl = new Date()
   }
 
   async trova(tenantId: string, id: string): Promise<CopiaCartaceaRentri | null> {
@@ -140,7 +146,9 @@ export class CopieCartaceeRentriInMemoria extends ICopieCartaceeRentriRepository
           (!filtri?.stato || r.stato === filtri.stato) &&
           (!filtri?.numeroFir || r.numeroFir === filtri.numeroFir)
       )
-      .sort((a, b) => b.rilevataIl.getTime() - a.rilevataIl.getTime())
+      .sort(
+        (a, b) => b.rilevataIl.getTime() - a.rilevataIl.getTime() || a.ruolo.localeCompare(b.ruolo)
+      )
       .map(r => ({ ...r }))
   }
 }

@@ -4,6 +4,7 @@ import type {
 } from '../../../../domain/rentri/continuita/codici'
 import { stessoNumeroFir } from '../../../../domain/rentri/numero-fir'
 import {
+  CODICE_COPIA_DA_CONFERMARE,
   CODICE_COPIA_GIA_REGISTRATA,
   type StatoCopiaDifferita,
 } from '../copie-differite/copia-differita'
@@ -379,7 +380,11 @@ export class CopiaCartaceaDifferitaEsecutore implements EsecutoreVoce {
       return { tipo: 'FATTA', prova: "Scansione salvata in continuita' caricata presso l'ente" }
     }
     // Registrata a mano dopo il controllo locale: la copia c'e', la voce e' fatta.
-    if (esito.codice === CODICE_COPIA_GIA_REGISTRATA) {
+    // Anche quella non confermata dal nostro invio: la scansione resta salvata e la guarda l'utente.
+    if (
+      esito.codice === CODICE_COPIA_GIA_REGISTRATA ||
+      esito.codice === CODICE_COPIA_DA_CONFERMARE
+    ) {
       return { tipo: 'FATTA', prova: "Copia cartacea gia' registrata presso l'ente" }
     }
     return {

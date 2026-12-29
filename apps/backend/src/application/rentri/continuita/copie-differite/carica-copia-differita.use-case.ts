@@ -11,7 +11,9 @@ import {
 import { normalizzaNumeroFir } from '../../copia-cartacea-condizioni'
 import { MARGINE_ESITO_INCERTO_MS, erroreInvioInSospeso } from '../../invio-copia-in-sospeso'
 import {
+  CODICE_COPIA_DA_CONFERMARE,
   CODICE_COPIA_GIA_REGISTRATA,
+  MESSAGGIO_COPIA_DA_CONFERMARE,
   MESSAGGIO_COPIA_GIA_REGISTRATA,
   type CopiaDifferitaConFile,
 } from './copia-differita'
@@ -40,7 +42,7 @@ export function codiceErroreCopiaDifferita(errore: unknown): string {
  * «Carica la scansione salvata» (pila 14, P3a): invia all'ente la scansione salvata in continuita' con il caso d'uso
  * di sempre (`CaricaCopiaCartaceaUseCase`: stesse condizioni, stesso controllo «gia' presente», stessa gestione
  * dell'esito incerto, che e' per impronta e quindi sicura da ripetere). Esito ok: `CARICATA`, copia registrata,
- * file cancellato. Errore: `IN_ERRORE` col solo codice, file conservato, errore originale rilanciato.
+ * file cancellato (solo se l'esito del nostro invio l'ha confermata; altrimenti il file resta). Errore: `IN_ERRORE` col solo codice, file conservato, errore originale rilanciato.
  * Il caso d'uso del caricamento sta nel modulo della sync, che importa quello della continuita': si risolve al primo
  * uso con `ModuleRef` per non creare un ciclo.
  */
@@ -120,7 +122,13 @@ export class CaricaCopiaDifferitaUseCase {
         async () => await this.caricaCopia().execute(comandoDa(riga))
       )
       // Se nel frattempo un altro giro l'ha chiusa, il risultato e' lo stesso: la copia e' registrata.
-      await this.repository.segnaCaricata(tenantId, id, esito.copia.id)
+      const chiusura = await this.repository.segnaCaricata(tenantId, id, esito.copia.id)
+      if (chiusura === 'DA_CONFERMARE') {
+        throw DomainException.businessRuleViolation(
+          CODICE_COPIA_DA_CONFERMARE,
+          MESSAGGIO_COPIA_DA_CONFERMARE
+        )
+      }
       this.logger.info('Scansione salvata caricata presso l’ente', {
         tenantId,
         firId: riga.firId,

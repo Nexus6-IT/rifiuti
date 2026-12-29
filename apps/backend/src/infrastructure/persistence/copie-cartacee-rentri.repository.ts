@@ -7,10 +7,12 @@ import {
   MimeCopiaCartacea,
   NuovaCopiaCartacea,
   PrenotazioneInvio,
+  ProvenienzaCopiaCartacea,
   RichiestaInvioCopia,
   RuoloCopiaCartacea,
   StatoCopiaCartacea,
   VersoCopiaCartacea,
+  adozioneSuperata,
   identificativoProvvisorio,
   risolviStatoCopiaCartacea,
   valutaPrenotazioneInvio,
@@ -34,6 +36,7 @@ function aCopia(r: Riga): CopiaCartaceaRentri {
     mime: r.mime as MimeCopiaCartacea | null,
     dimensioneByte: r.dimensioneByte,
     sha256: r.sha256,
+    provenienza: r.provenienza as ProvenienzaCopiaCartacea | null,
     dataEmissione: r.dataEmissione,
     produttoreDenominazione: r.produttoreDenominazione,
     caricataIl: r.caricataIl,
@@ -74,6 +77,7 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
           data: { caricataIl: null, aggiornataIl: new Date() },
         })
       }
+      if (definitiva && adozioneSuperata(definitiva, dati)) return aCopia(definitiva)
       const gia = definitiva ?? provvisoria
       const { stato, confermataIl } = risolviStatoCopiaCartacea(gia as never, dati)
       if (!gia) {
@@ -91,6 +95,7 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
             mime: dati.mime ?? null,
             dimensioneByte: dati.dimensioneByte ?? null,
             sha256: dati.sha256 ?? null,
+            provenienza: dati.provenienza ?? null,
             dataEmissione: dati.dataEmissione ?? null,
             produttoreDenominazione: dati.produttoreDenominazione ?? null,
             caricataIl: dati.caricataIl ?? null,
@@ -112,6 +117,7 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
           ...(dati.mime !== undefined ? { mime: dati.mime } : {}),
           ...(dati.dimensioneByte !== undefined ? { dimensioneByte: dati.dimensioneByte } : {}),
           ...(dati.sha256 !== undefined ? { sha256: dati.sha256 } : {}),
+          ...(dati.provenienza !== undefined ? { provenienza: dati.provenienza } : {}),
           ...(dati.dataEmissione !== undefined ? { dataEmissione: dati.dataEmissione } : {}),
           ...(dati.produttoreDenominazione !== undefined
             ? { produttoreDenominazione: dati.produttoreDenominazione }

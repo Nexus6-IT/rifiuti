@@ -363,6 +363,24 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
     })
   })
 
+  it('provenienza della copia: solo i due valori previsti, nullo ammesso', async () => {
+    const az = await azienda('Provenienza check SRL')
+    const crea = (provenienza: string | null) =>
+      owner.firCopiaCartaceaRentri.create({
+        data: {
+          tenantId: az.tenantId,
+          numeroFir: 'XYZW123456BC',
+          verso: 'CARICATA',
+          ruolo: 'TRASPORTATORE',
+          stato: 'CARICATA',
+          identificativoEnte: `ente-${randomUUID()}`,
+          provenienza,
+        },
+      })
+    for (const p of ['ESITO_INVIO', 'ELENCO_ENTE', null]) await crea(p)
+    expect(await errore(crea('BOH'))).toContain('provenienza_valida')
+  })
+
   describe('isolamento fra aziende (RLS)', () => {
     it('un altra azienda non vede ne scrive le scansioni; il proprietario di quel FIR si', async () => {
       const a = await azienda('Rls A SRL')
@@ -423,7 +441,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         file: PDF,
         nomeFile: 'scan.pdf',
         mime: 'application/pdf',
-        sha256: 'c'.repeat(64),
+        sha256: SHA_PDF,
         salvataDa: az.adminId,
       })
       expect(s).toMatchObject({ stato: 'DA_CARICARE', dimensioneByte: PDF.length, copiaId: null })
@@ -458,17 +476,18 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
           sha256: SHA_PDF,
+          provenienza: 'ESITO_INVIO',
         },
         select: { id: true },
       })
-      expect(await repo.segnaCaricata(az.tenantId, s.id, copia.id)).toBe(true)
+      expect(await repo.segnaCaricata(az.tenantId, s.id, copia.id)).toBe('CARICATA')
       expect(await lettura(s.id)).toEqual({
         stato: 'CARICATA',
         file_nullo: true,
         copia_id: copia.id,
       })
       // Chiusa: non si ri-segna, non si annulla, non si segna errore.
-      expect(await repo.segnaCaricata(az.tenantId, s.id, copia.id)).toBe(false)
+      expect(await repo.segnaCaricata(az.tenantId, s.id, copia.id)).toBe('NON_APERTA')
       expect(await repo.annulla(az.tenantId, s.id)).toBe(false)
       expect(await repo.segnaErrore(az.tenantId, s.id, 'X')).toBe(false)
       expect(await repo.caricataPerFir(az.tenantId, fir)).toBe(true)
@@ -721,6 +740,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
           sha256: SHA_PDF,
+          provenienza: 'ESITO_INVIO',
         },
         select: { id: true },
       })
@@ -765,6 +785,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
           sha256: SHA_PDF,
+          provenienza: 'ESITO_INVIO',
         },
         select: { id: true },
       })
@@ -818,6 +839,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
           sha256: SHA_PDF,
+          provenienza: 'ESITO_INVIO',
         },
         select: { id: true },
       })
@@ -900,6 +922,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
                   stato: 'CARICATA',
                   identificativoEnte: `ente-${randomUUID()}`,
                   sha256: SHA_PDF,
+                  provenienza: 'ESITO_INVIO',
                 },
                 select: { id: true },
               })
@@ -1151,6 +1174,65 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
       })
 
+      /** W: caricata dal portale dell'ente, non da noi. */
+      const dalPortale = () => ({
+        identificativo: `portale-${randomUUID()}`,
+        numero_fir: 'XYZW123456BC',
+        data_emissione: '2026-12-10T00:00:00.000Z',
+        data_caricamento: new Date().toISOString(),
+        produttore: { codice_fiscale: '12345678903' },
+      })
+
+      it('X senza esito e mai arrivata, W dal portale attribuita a X: il file della scansione resta', async () => {
+        const s = await scenarioInvio('PortaleDopo SRL')
+        s.ente.acquisisce = false
+        s.ente.errore = incerto()
+        await s.differita().catch(() => undefined)
+        await s.passano(11)
+        s.ente.copie.push(dalPortale())
+        expect(regola(await s.differita().catch(x => x))).toBe('COPIA_DIFFERITA_DA_CONFERMARE')
+        expect(s.ente.post).toBe(1)
+        expect(await lettura(s.scansione.id)).toEqual({
+          stato: 'IN_ERRORE',
+          file_nullo: false,
+          copia_id: null,
+        })
+        expect((await s.righe())[0].provenienza).toBe('ELENCO_ENTE')
+        // Riprovare non invia e non cancella.
+        expect(regola(await s.differita().catch(x => x))).toBe('COPIA_DIFFERITA_DA_CONFERMARE')
+        expect(s.ente.post).toBe(1)
+        expect((await lettura(s.scansione.id)).file_nullo).toBe(false)
+      })
+
+      it('W gia presso l ente, X a mano registrata su W, poi il controllo del job: il file resta', async () => {
+        const s = await scenarioInvio('PortalePrima SRL')
+        s.ente.copie.push(dalPortale())
+        expect(await s.aMano()).toMatchObject({ giaPresente: true })
+        expect(await repo.chiudiGiaRegistrata(s.az.tenantId, s.fir)).toBe(false)
+        expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false, copia_id: null })
+      })
+
+      it('copia dal nostro invio: ESITO_INVIO, che un adozione dall elenco non abbassa ne riscrive', async () => {
+        const s = await scenarioInvio('Provenienza SRL')
+        const { copia } = await s.aMano()
+        expect(copia.provenienza).toBe('ESITO_INVIO')
+        const registro = new CopieCartaceeRentriPrismaRepository(app)
+        const dopo = await TenantContext.run({ tenantId: s.az.tenantId }, async () =>
+          registro.registra(s.az.tenantId, {
+            numeroFir: copia.numeroFir,
+            verso: 'CARICATA',
+            ruolo: 'TRASPORTATORE',
+            stato: 'CARICATA',
+            identificativoEnte: copia.identificativoEnte,
+            sha256: 'f'.repeat(64),
+            provenienza: 'ELENCO_ENTE',
+          })
+        )
+        expect(dopo).toMatchObject({ provenienza: 'ESITO_INVIO', sha256: SHA_PDF })
+        await s.differita()
+        expect(await lettura(s.scansione.id)).toMatchObject({ stato: 'CARICATA', file_nullo: true })
+      })
+
       it('lo stesso a mano: il nuovo file e un caricamento voluto, ognuno con la sua copia', async () => {
         const s = await scenarioInvio('AltroFileMano SRL')
         s.ente.errore = incerto()
@@ -1292,6 +1374,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
           sha256: SHA_PDF,
+          provenienza: 'ESITO_INVIO',
         },
         select: { id: true },
       })
@@ -1397,7 +1480,12 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
     })
 
     /** Copia certa presso l'ente per il FIR, come dopo un caricamento a mano. */
-    const copiaCerta = (az: Az, fir: string, sha256: string) =>
+    const copiaCerta = (
+      az: Az,
+      fir: string,
+      sha256: string,
+      provenienza: string | null = 'ESITO_INVIO'
+    ) =>
       owner.firCopiaCartaceaRentri.create({
         data: {
           tenantId: az.tenantId,
@@ -1408,6 +1496,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           stato: 'CARICATA',
           identificativoEnte: `ente-${randomUUID()}`,
           sha256,
+          provenienza,
         },
         select: { id: true },
       })
@@ -1430,6 +1519,28 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
       expect((await giro(uc, az)).esiti.FATTA).toBe(1)
       expect((await statoVoce(voceId)).stato).toBe('FATTA')
       expect(await esecuzione.tenantConVociAperte(new Date())).not.toContain(az.tenantId)
+    })
+
+    it('azienda con sole voci IN_ERRORE che nulla ha risolto: non occupa la rotazione', async () => {
+      const { az, fir, voceId } = await scenario('SoloErrore SRL', { scansione: false })
+      await owner.$executeRaw`UPDATE rentri_riallineamenti SET stato = 'IN_CORSO' WHERE id = ${voceId}::uuid`
+      await inErrore(voceId)
+      const esecuzione = new EsecuzioneRiallineamentoRepository(app, sistema)
+      const inGiro = async () =>
+        (await esecuzione.tenantConVociAperte(new Date())).includes(az.tenantId)
+      expect(await inGiro()).toBe(false)
+      // Una copia incerta non risolve nulla; una registrata senza FIR ma con il numero vidimato si'.
+      const c = await copiaCerta(az, fir, 'c'.repeat(64))
+      const segna = (data: object) =>
+        owner.firCopiaCartaceaRentri.update({ where: { id: c.id }, data })
+      await segna({ identificativoEnte: 'incerta:x' })
+      expect(await inGiro()).toBe(false)
+      await segna({ identificativoEnte: `ente-${randomUUID()}`, firId: null })
+      expect(await inGiro()).toBe(true)
+      await segna({ numeroFir: 'ZZZZ999999ZZ' })
+      expect(await inGiro()).toBe(false)
+      await owner.$executeRaw`UPDATE firs SET status = 'CANCELLED'::fir_status WHERE id = ${fir}::uuid`
+      expect(await inGiro()).toBe(true)
     })
 
     it('voce gia IN_ERRORE senza copia: resta IN_ERRORE e non si riesegue, neanche a flag acceso', async () => {
@@ -1456,6 +1567,33 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         stato: 'CARICATA',
         file_nullo: true,
         copia_id: copia.id,
+      })
+    })
+
+    it.each(['ELENCO_ENTE', null])(
+      'copia con la stessa impronta ma non confermata dal nostro invio (%s): la voce si chiude, il file resta',
+      async provenienza => {
+        delete process.env.RENTRI_COPIA_DIFFERITA_AUTOMATICA
+        const { az, fir, scansione, voceId } = await scenario('NonConfermata SRL')
+        const id = (scansione as { id: string }).id
+        await copiaCerta(az, fir, SHA_PDF, provenienza)
+        await giro(costruisci(jest.fn()).uc, az)
+        expect((await statoVoce(voceId)).stato).toBe('FATTA')
+        expect(await lettura(id)).toEqual({ stato: 'IN_ERRORE', file_nullo: false, copia_id: null })
+        expect((await repo.leggi(az.tenantId, id))?.erroreCodice).toBe(
+          'COPIA_DIFFERITA_DA_CONFERMARE'
+        )
+      }
+    )
+
+    it('piu copie con la stessa impronta: vale quella confermata', async () => {
+      const { az, fir, scansione } = await scenario('DueStesse SRL')
+      await copiaCerta(az, fir, SHA_PDF, 'ELENCO_ENTE')
+      const buona = await copiaCerta(az, fir, SHA_PDF)
+      expect(await repo.chiudiGiaRegistrata(az.tenantId, fir)).toBe(true)
+      expect(await lettura((scansione as { id: string }).id)).toMatchObject({
+        stato: 'CARICATA',
+        copia_id: buona.id,
       })
     })
 

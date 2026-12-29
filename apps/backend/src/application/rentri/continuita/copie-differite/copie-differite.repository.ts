@@ -11,12 +11,14 @@ import {
 } from '../../copie-cartacee-rentri.port'
 import { identificativiTenant, soggettoCoincide } from '../../soggetto-tenant-rentri'
 import {
+  CODICE_COPIA_DA_CONFERMARE,
   DURATA_CLAIM_MS,
   STATI_APERTI,
   STATI_IN_ATTESA,
   type CopiaDifferitaConFile,
   type CopiaDifferitaMeta,
   type DatiCopiaDifferita,
+  type EsitoChiusuraScansione,
   type FirPerSalvataggio,
   type NuovaCopiaDifferita,
   type StatoCopiaDifferita,
@@ -322,12 +324,31 @@ export class CopieDifferiteRepository {
     })
   }
 
-  /** `true` se la scansione era in attesa ed e' diventata `CARICATA` (file cancellato). */
-  async segnaCaricata(tenantId: string, id: string, copiaId: string): Promise<boolean> {
+  /**
+   * Chiude la scansione aperta (`CARICATA`) e ne cancella il file, ma SOLO se la copia registrata e' questo stesso file
+   * e lo ha confermato l'esito del nostro invio. Una copia adottata dall'elenco dell'ente puo' essere un altro file: la
+   * scansione resta com'e' (`DA_CONFERMARE`), perche' potrebbe essere l'unico esemplare.
+   */
+  async segnaCaricata(
+    tenantId: string,
+    id: string,
+    copiaId: string
+  ): Promise<EsitoChiusuraScansione> {
     return this.nelTenant(tenantId, async () => {
+      const aperta = { id, tenantId, stato: { in: [...STATI_APERTI] } }
+      const scansione = await this.prisma.rentriCopiaCartaceaDifferita.findFirst({
+        where: aperta,
+        select: { sha256: true },
+      })
+      if (!scansione) return 'NON_APERTA'
+      const copia = await this.prisma.firCopiaCartaceaRentri.findFirst({
+        where: { id: copiaId, tenantId, sha256: scansione.sha256, provenienza: 'ESITO_INVIO' },
+        select: { id: true },
+      })
+      if (!copia) return 'DA_CONFERMARE'
       const adesso = new Date()
       const { count } = await this.prisma.rentriCopiaCartaceaDifferita.updateMany({
-        where: { id, tenantId, stato: { in: [...STATI_APERTI] } },
+        where: aperta,
         data: {
           stato: 'CARICATA',
           file: null,
@@ -337,7 +358,7 @@ export class CopieDifferiteRepository {
           aggiornataIl: adesso,
         },
       })
-      return count > 0
+      return count > 0 ? 'CARICATA' : 'NON_APERTA'
     })
   }
 
@@ -376,7 +397,8 @@ export class CopieDifferiteRepository {
 
   /**
    * La scansione aperta del FIR e' lo stesso file (stessa impronta) di una copia gia' registrata presso l'ente:
-   * diventa `CARICATA` col riferimento a quella copia e il file si cancella. `true` se ne ha chiusa una.
+   * diventa `CARICATA` col riferimento a quella copia e il file si cancella. `true` se ne ha chiusa una. Se la copia non
+   * e' confermata dal nostro invio il file resta, con il codice che lo dice all'utente.
    */
   async chiudiGiaRegistrata(tenantId: string, firId: string): Promise<boolean> {
     const aperta = await this.nelTenant(tenantId, async () =>
@@ -396,9 +418,26 @@ export class CopieDifferiteRepository {
           OR: [{ firId }, { firId: null, numeroFir: normalizzaNumeroFir(aperta.numeroFir) }],
         },
         select: { id: true },
+        // Prima quelle confermate dal nostro invio ('ESITO_INVIO' > 'ELENCO_ENTE'), poi le non note.
+        orderBy: { provenienza: { sort: 'desc', nulls: 'last' } },
       })
     )
-    return copia ? this.segnaCaricata(tenantId, aperta.id, copia.id) : false
+    if (!copia) return false
+    const esito = await this.segnaCaricata(tenantId, aperta.id, copia.id)
+    if (esito === 'DA_CONFERMARE') {
+      await this.nelTenant(tenantId, async () =>
+        this.prisma.rentriCopiaCartaceaDifferita.updateMany({
+          // Non una con un caricamento in atto: il suo esito lo scrive chi la sta caricando.
+          where: { id: aperta.id, tenantId, ...disponibili() },
+          data: {
+            stato: 'IN_ERRORE',
+            erroreCodice: CODICE_COPIA_DA_CONFERMARE,
+            aggiornataIl: new Date(),
+          },
+        })
+      )
+    }
+    return esito === 'CARICATA'
   }
 
   /** Esiste una scansione `CARICATA` per il FIR (chiude la voce di riallineamento). */

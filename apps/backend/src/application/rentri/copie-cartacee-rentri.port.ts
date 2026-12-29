@@ -32,6 +32,12 @@ export function ruoloCartaceaPerContratto(ruolo: RuoloCopiaCartacea): RuoloContr
   }
 }
 
+/**
+ * Come sappiamo che la copia presso l'ente e' il file di cui abbiamo l'impronta: `ESITO_INVIO` = lo dice l'esito del
+ * nostro invio; `ELENCO_ENTE` = l'abbiamo adottata dall'elenco dell'ente, che non espone il file (puo' essere un altro).
+ */
+export type ProvenienzaCopiaCartacea = 'ESITO_INVIO' | 'ELENCO_ENTE'
+
 export interface CopiaCartaceaRentri {
   id: string
   tenantId: string
@@ -47,6 +53,8 @@ export interface CopiaCartaceaRentri {
   mime: MimeCopiaCartacea | null
   dimensioneByte: number | null
   sha256: string | null
+  /** `null` = non noto (righe vecchie, copie ricevute, invii senza esito). */
+  provenienza: ProvenienzaCopiaCartacea | null
   dataEmissione: Date | null
   produttoreDenominazione: string | null
   caricataIl: Date | null
@@ -158,6 +166,7 @@ export interface NuovaCopiaCartacea {
   mime?: MimeCopiaCartacea | null
   dimensioneByte?: number | null
   sha256?: string | null
+  provenienza?: ProvenienzaCopiaCartacea
   dataEmissione?: Date | null
   produttoreDenominazione?: string | null
   caricataIl?: Date | null
@@ -168,6 +177,17 @@ export interface FiltriCopieCartacee {
   verso?: VersoCopiaCartacea
   stato?: StatoCopiaCartacea
   numeroFir?: string
+}
+
+/**
+ * Un'adozione dall'elenco non riscrive una copia confermata dall'esito del nostro invio (registrata intanto da un'altra
+ * richiesta): cambierebbe l'impronta di un file certo con quella di uno presunto.
+ */
+export function adozioneSuperata(
+  esistente: { provenienza: string | null } | null | undefined,
+  dati: Pick<NuovaCopiaCartacea, 'provenienza'>
+): boolean {
+  return esistente?.provenienza === 'ESITO_INVIO' && dati.provenienza === 'ELENCO_ENTE'
 }
 
 /**

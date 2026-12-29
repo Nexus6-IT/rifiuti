@@ -5995,6 +5995,9 @@ model FirCopiaCartaceaRentri {
   produttoreDenominazione String?   @map("produttore_denominazione") @db.VarChar(255)
   caricataIl              DateTime? @map("caricata_il") @db.Timestamptz(3)
   confermataIl            DateTime? @map("confermata_il") @db.Timestamptz(3)
+  /// `ESITO_INVIO` (confermata dal nostro invio) | `ELENCO_ENTE` (adottata dall'elenco: puo' essere un altro file) |
+  /// nullo (non noto). Solo con `ESITO_INVIO` si cancella la scansione salvata.
+  provenienza             String?   @db.VarChar(20)
   rilevataIl              DateTime  @default(now()) @map("rilevata_il") @db.Timestamptz(3)
   aggiornataIl            DateTime  @default(now()) @map("aggiornata_il") @db.Timestamptz(3)
 

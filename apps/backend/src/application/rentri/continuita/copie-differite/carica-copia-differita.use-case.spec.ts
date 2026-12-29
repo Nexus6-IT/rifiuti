@@ -37,7 +37,7 @@ function crea(
     riga?: CopiaDifferitaConFile | null
     annullato?: boolean
     carica?: jest.Mock
-    caricata?: boolean
+    caricata?: 'CARICATA' | 'DA_CONFERMARE' | 'NON_APERTA'
     reclamo?: boolean
     altri?: { registrata: boolean; incerta: { dal: Date; nomeFile: string | null } | null }
   } = {}
@@ -47,7 +47,7 @@ function crea(
     leggiConFile: jest.fn().mockResolvedValue('riga' in o ? o.riga : riga()),
     altriInvii: jest.fn().mockResolvedValue(o.altri ?? { registrata: false, incerta: null }),
     firAnnullato: jest.fn().mockResolvedValue(o.annullato ?? false),
-    segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? true),
+    segnaCaricata: jest.fn().mockResolvedValue(o.caricata ?? 'CARICATA'),
     segnaErrore: jest.fn().mockResolvedValue(true),
     annulla: jest.fn().mockResolvedValue(true),
   }
@@ -110,6 +110,13 @@ describe('CaricaCopiaDifferitaUseCase', () => {
     })
     expect(await uc.execute('t1', 'c1')).toEqual({ copiaId: 'copia-0', giaPresente: true })
     expect(repo.segnaCaricata).toHaveBeenCalledWith('t1', 'c1', 'copia-0')
+  })
+
+  it('copia non confermata dal nostro invio: 409, scansione conservata col codice', async () => {
+    const { uc, repo } = crea({ caricata: 'DA_CONFERMARE' })
+    const e = (await errore(uc.execute('t1', 'c1'))) as DomainException
+    expect(e.metadata?.rule).toBe('COPIA_DIFFERITA_DA_CONFERMARE')
+    expect(repo.segnaErrore).toHaveBeenCalledWith('t1', 'c1', 'COPIA_DIFFERITA_DA_CONFERMARE')
   })
 
   it('un errore dell ente: IN_ERRORE col solo codice, errore originale rilanciato', async () => {

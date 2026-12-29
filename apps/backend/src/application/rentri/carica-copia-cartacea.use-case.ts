@@ -21,6 +21,7 @@ import {
   verificaCondizioniCopiaCartacea,
 } from './copia-cartacea-condizioni'
 import {
+  ProvenienzaCopiaCartacea,
   CopiaCartaceaRentri,
   ICopieCartaceeRentriRepository,
   PrenotazioneInvio,
@@ -282,6 +283,7 @@ export class CaricaCopiaCartaceaUseCase {
           stato: 'CARICATA',
           identificativoEnte: identificativo,
           sostituisceIdentificativo: tentativo.identificativoEnte,
+          provenienza: 'ELENCO_ENTE',
         })
       }
       if (nostra) {
@@ -292,8 +294,11 @@ export class CaricaCopiaCartaceaUseCase {
           stato: 'CARICATA',
           identificativoEnte: nostra.identificativo,
           sostituisceIdentificativo: nostra.tentativo?.identificativoEnte,
+          provenienza: 'ELENCO_ENTE',
           caricataIl: new Date(),
         })
+        // Registrata intanto dal suo vero invio, con un altro file: non e' questa scansione. Si riparte da capo.
+        if (copia.sha256 !== sha256) return await this.execute(comando)
         return { copia, giaPresente: true }
       }
       if (dubbia) {
@@ -381,12 +386,18 @@ export class CaricaCopiaCartaceaUseCase {
         (eRichiestaNonPartita(errore) ||
           errore instanceof DomainException ||
           (typeof status === 'number' && STATUS_RIFIUTO_CERTO.has(status)))
-      // Solo un rifiuto certo, o un POST mai partito, libera la prenotazione. In ogni altro caso (5xx, timeout, rete, polling non concluso o
-      // negato dopo un POST accettato) l'ente puo' avere la copia: la riga provvisoria resta.
+      // Solo un rifiuto certo, o un POST mai partito, libera la prenotazione. In ogni altro caso (5xx, timeout, rete,
+      // polling non concluso o negato dopo un POST accettato) l'ente puo' avere la copia: la riga provvisoria resta.
       if (rifiutato) await this.libera(tenantId, prenotazione)
       if (errore instanceof DomainException) throw errore
       // Errore nostro prima di partire (certificato, firma, limitatore): risale com'e'.
-      if (!accettato && eRichiestaNonPartita(errore)) throw errore
+      if (!accettato && eRichiestaNonPartita(errore)) {
+        if (!(errore instanceof PollingNonConclusoError)) throw errore
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+          "La copia non è partita: ci sono troppe richieste in coda verso l'ente. Riprova fra qualche minuto."
+        )
+      }
       if (accettato && typeof status === 'number' && STATUS_RIFIUTO_CERTO.has(status)) {
         throw nonConcluso()
       }
@@ -408,13 +419,17 @@ export class CaricaCopiaCartaceaUseCase {
     }
 
     // L'esito non porta l'identificativo: lo si cerca fra le copie caricate dall'unita' locale.
+    let provenienza: ProvenienzaCopiaCartacea = 'ESITO_INVIO'
     if (!identificativo) {
-      identificativo = await this.cercaPresso(
+      const nuove = await this.compareDopoInvio(
         sede.numIscrSito,
         numeroFir,
         new Set([...giaRegistrati, ...trovate.map(v => v.identificativo)]),
         tenantId
       )
+      identificativo = nuove[0]?.identificativo ?? null
+      // Piu' d'una: un'altra copia e' arrivata nello stesso momento, quale sia la nostra non e' certo.
+      if (nuove.length > 1) provenienza = 'ELENCO_ENTE'
     }
     if (!identificativo) {
       throw DomainException.businessRuleViolation(
@@ -430,6 +445,7 @@ export class CaricaCopiaCartaceaUseCase {
       stato: 'CARICATA',
       identificativoEnte: identificativo,
       sostituisceIdentificativo: prenotazione.identificativo,
+      provenienza,
       caricataIl: new Date(),
     })
     // Nel log: solo il registro, mai il file, i codici fiscali o i nomi.
@@ -548,15 +564,15 @@ export class CaricaCopiaCartaceaUseCase {
   }
 
   /**
-   * L'identificativo della copia appena inviata: quella che prima del POST non c'era (`note` = registrate da noi o gia'
+   * La copia appena inviata, dalla piu' recente: quelle che prima del POST non c'erano (`note` = registrate da noi o gia'
    * nell'elenco). Le date non si confrontano: l'orologio dell'ente puo' essere indietro rispetto al nostro.
    */
-  private async cercaPresso(
+  private async compareDopoInvio(
     numIscrSito: string,
     numeroFir: string,
     note: ReadonlySet<string>,
     tenantId: string
-  ): Promise<string | null> {
+  ): Promise<CopiaPressoEnte[]> {
     // Il POST e' gia' andato a buon fine: un guasto della lettura non lo cambia, manca solo l'identificativo.
     const voci = await this.cercaGiaCaricate(numIscrSito, numeroFir, note, tenantId).catch(
       (): CopiaPressoEnte[] => []
@@ -564,7 +580,7 @@ export class CaricaCopiaCartaceaUseCase {
     // Registrate da un'altra richiesta mentre questa era in volo.
     const adesso = await this.copieCartacee.elenca(tenantId, { verso: 'CARICATA', numeroFir })
     const registrate = new Set(adesso.map(c => c.identificativoEnte))
-    return voci.find(v => !registrate.has(v.identificativo))?.identificativo ?? null
+    return voci.filter(v => !registrate.has(v.identificativo))
   }
 
   private messaggi(validazione: unknown[] | undefined): string {
