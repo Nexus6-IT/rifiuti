@@ -10,10 +10,18 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
   modulo: 'sdi',
   aCosaServe: 'Qui trovi le fatture dei fornitori, arrivate dal provider o caricate a mano.',
   cosaVedi: [
-    { nome: 'Filtri', testo: '**Cerca**, **Tipo documento**, date **Dal** e **Al**, **Arrivo**.' },
+    {
+      nome: 'Filtri',
+      testo:
+        '**Cerca**, **Tipo documento**, date **Dal** e **Al**, **Arrivo**, **Fatture di prova**.',
+    },
     {
       nome: 'Elenco',
       testo: 'Data, fornitore, tipo, numero, totale, canale di arrivo e file firmati.',
+    },
+    {
+      nome: 'Etichetta Prova',
+      testo: 'La fattura arriva dall’ambiente di prova del provider: non è vera e non si conta.',
     },
     {
       nome: 'Arrivi scartati',
@@ -50,6 +58,7 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Una fattura caricata a mano non è mai segnata come prova: non caricare file di prova.',
     'Oggi nessun provider reale è collegato: le fatture si caricano a mano.',
     'L’archivio è una copia di consultazione: non sostituisce la conservazione a norma.',
     'Ogni file XML o P7M può pesare al massimo 5 MB, lo zip 50 MB.',

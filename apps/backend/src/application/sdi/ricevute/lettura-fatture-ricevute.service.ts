@@ -27,6 +27,8 @@ export interface FatturaRicevutaRiga {
   firmato: boolean
   nAllegati: number
   arrivataIl: string
+  /** Arrivata dall'ambiente di prova del provider: non e' una fattura vera. */
+  prova: boolean
 }
 
 export interface FatturaRicevutaDettaglio extends FatturaRicevutaRiga {
@@ -41,6 +43,7 @@ export interface ArrivoScartato {
   provider: string
   nomeFile: string | null
   motivo: string
+  prova: boolean
 }
 
 export interface Paginazione {
@@ -55,6 +58,16 @@ export interface FiltriFattureRicevute extends Paginazione {
   dal?: string
   al?: string
   origine?: 'PROVIDER' | 'CARICAMENTO'
+  /** Assente: tutte. */
+  prova?: 'ESCLUSE' | 'SOLE'
+}
+
+export interface ElencoFattureRicevute {
+  elementi: FatturaRicevutaRiga[]
+  /** Righe del filtro, comprese quelle di prova: serve alla paginazione. */
+  totale: number
+  /** Quante di `totale` sono di prova: non sono fatture dell'azienda. */
+  totaleProva: number
 }
 
 export interface FileDaScaricare {
@@ -76,6 +89,7 @@ interface RigaFattura {
   firmato: boolean
   n_allegati: number
   created_at: Date
+  prova: boolean
 }
 
 interface RigaDettaglio extends RigaFattura {
@@ -90,10 +104,15 @@ const NOME_FILE_SDI = '^[A-Z]{2}[A-Za-z0-9]{2,28}_[A-Za-z0-9]{1,5}[.][xX][mM][lL
 /** Dal nome SDI, la parte che non cambia se il file e' firmato o no. */
 const ESTENSIONE_FATTURA = '[.][xX][mM][lL]([.][pP]7[mM])?$'
 
+/** Senza ambiente (caricata a mano, o archiviata prima di averlo) non e' di prova. */
+const E_DI_PROVA = Prisma.sql`(f.ambiente IS NOT DISTINCT FROM 'SANDBOX')`
+/** Davanti al nome dei file scaricati da una fattura di prova: avvisa anche fuori dall'app. */
+const PREFISSO_PROVA = 'PROVA_'
+
 const COLONNE = Prisma.sql`
   f.id::text AS id, f.cedente_denominazione AS cedente, f.cedente_id, f.tipo_documento, f.numero,
   to_char(f.data, 'YYYY-MM-DD') AS data, f.totale::text AS totale, f.divisa::text AS divisa,
-  f.da_provider, f.da_caricamento, o.firmato, f.created_at,
+  f.da_provider, f.da_caricamento, o.firmato, f.created_at, ${E_DI_PROVA} AS prova,
   CASE WHEN jsonb_typeof(f.dati->'allegati') = 'array'
        THEN jsonb_array_length(f.dati->'allegati') ELSE 0 END AS n_allegati`
 
@@ -115,7 +134,11 @@ const riga = (r: RigaFattura): FatturaRicevutaRiga => ({
   firmato: r.firmato,
   nAllegati: r.n_allegati,
   arrivataIl: r.created_at.toISOString(),
+  prova: r.prova,
 })
+
+const nomeScarico = (nome: string, prova: boolean): string =>
+  prova ? `${PREFISSO_PROVA}${nome}` : nome
 
 const nonTrovata = (): NotFoundException =>
   new NotFoundException({
@@ -140,6 +163,8 @@ function condizioni(tenantId: string, f: FiltriFattureRicevute): Prisma.Sql {
   if (f.al) tutte.push(Prisma.sql`f.data <= ${f.al}::date`)
   if (f.origine === 'PROVIDER') tutte.push(Prisma.sql`f.da_provider`)
   if (f.origine === 'CARICAMENTO') tutte.push(Prisma.sql`f.da_caricamento`)
+  if (f.prova === 'ESCLUSE') tutte.push(Prisma.sql`NOT ${E_DI_PROVA}`)
+  if (f.prova === 'SOLE') tutte.push(E_DI_PROVA)
   return Prisma.join(tutte, ' AND ')
 }
 
@@ -149,19 +174,18 @@ const salto = (p: Paginazione): number => (p.pagina - 1) * p.perPagina
 export class LetturaFattureRicevuteService {
   constructor(private readonly prisma: PrismaService) {}
 
-  elenco(
-    tenantId: string,
-    filtri: FiltriFattureRicevute
-  ): Promise<{ elementi: FatturaRicevutaRiga[]; totale: number }> {
+  elenco(tenantId: string, filtri: FiltriFattureRicevute): Promise<ElencoFattureRicevute> {
     return nelContestoTenant(tenantId, async () => {
       const dove = condizioni(tenantId, filtri)
       const righe = await this.prisma.$queryRaw<RigaFattura[]>`
         SELECT ${COLONNE} ${DA} WHERE ${dove}
          ORDER BY f.data DESC, f.id
          LIMIT ${filtri.perPagina} OFFSET ${salto(filtri)}`
-      const [{ totale }] = await this.prisma.$queryRaw<{ totale: number }[]>`
-        SELECT count(*)::int AS totale FROM "fatture_ricevute" f WHERE ${dove}`
-      return { elementi: righe.map(riga), totale }
+      const [conteggi] = await this.prisma.$queryRaw<{ totale: number; totaleProva: number }[]>`
+        SELECT count(*)::int AS totale,
+               (count(*) FILTER (WHERE ${E_DI_PROVA}))::int AS "totaleProva"
+          FROM "fatture_ricevute" f WHERE ${dove}`
+      return { elementi: righe.map(riga), ...conteggi }
     })
   }
 
@@ -174,13 +198,23 @@ export class LetturaFattureRicevuteService {
     return renderDettaglioFatturaRicevuta({ ...this.completo(r), dati: r.dati })
   }
 
-  originale(tenantId: string, id: string): Promise<FileDaScaricare> {
+  async originale(tenantId: string, id: string): Promise<FileDaScaricare> {
+    const { nomeFile, contenuto, prova } = await this.fileOriginale(tenantId, id)
+    return { nomeFile: nomeScarico(nomeFile, prova), contenuto }
+  }
+
+  private fileOriginale(
+    tenantId: string,
+    id: string
+  ): Promise<FileDaScaricare & { prova: boolean }> {
     return nelContestoTenant(tenantId, async () => {
-      const [r] = await this.prisma.$queryRaw<{ nome_file: string; contenuto: Buffer }[]>`
-        SELECT o.nome_file, o.contenuto ${DA}
+      const [r] = await this.prisma.$queryRaw<
+        { nome_file: string; contenuto: Buffer; prova: boolean }[]
+      >`
+        SELECT o.nome_file, o.contenuto, ${E_DI_PROVA} AS prova ${DA}
          WHERE f.tenant_id = ${tenantId}::uuid AND f.id = ${id}::uuid`
       if (!r) throw nonTrovata()
-      return { nomeFile: r.nome_file, contenuto: Buffer.from(r.contenuto) }
+      return { nomeFile: r.nome_file, contenuto: Buffer.from(r.contenuto), prova: r.prova }
     })
   }
 
@@ -196,11 +230,14 @@ export class LetturaFattureRicevuteService {
     if (!elencati) throw nonTrovata()
     if (!elencati.presente) throw allegatoNonTrovato()
 
-    const originale = await this.originale(tenantId, id)
+    const originale = await this.fileOriginale(tenantId, id)
     const aperto = apriFileFattura(originale.nomeFile, originale.contenuto)
     const allegato = aperto.ok ? estraiAllegato(aperto.xml, elencati.indice_body, indice) : null
     if (!allegato) throw allegatoNonTrovato()
-    return { nomeFile: allegato.nome, contenuto: allegato.contenuto }
+    return {
+      nomeFile: nomeScarico(allegato.nome, originale.prova),
+      contenuto: allegato.contenuto,
+    }
   }
 
   scartate(
@@ -234,10 +271,12 @@ export class LetturaFattureRicevuteService {
           provider: string
           nome_file: string | null
           esito: string
+          prova: boolean
         }[]
       >`
         SELECT id::text AS id, ricevuto_il, provider, corpo->>'nomeFile' AS nome_file,
-               esito_elaborazione AS esito
+               esito_elaborazione AS esito,
+               (corpo->>'ambiente' IS NOT DISTINCT FROM 'SANDBOX') AS prova
           FROM "eventi_sdi_ricevuti" e WHERE ${dove}
          ORDER BY ricevuto_il DESC, id
          LIMIT ${pagina.perPagina} OFFSET ${salto(pagina)}`
@@ -250,6 +289,7 @@ export class LetturaFattureRicevuteService {
           provider: r.provider,
           nomeFile: r.nome_file,
           motivo: r.esito.slice(PREFISSO_SCARTATA.length),
+          prova: r.prova,
         })),
         totale,
       }

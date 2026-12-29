@@ -4,6 +4,9 @@ import { importoItaliano } from '../../listino/listino-calcoli'
 
 export type OrigineRicevuta = 'PROVIDER' | 'CARICAMENTO'
 
+/** Le fatture di prova del provider: escluse, oppure solo quelle. */
+export type FiltroProva = 'ESCLUSE' | 'SOLE'
+
 export interface FatturaRicevutaRiga {
   id: string
   cedente: string
@@ -19,6 +22,8 @@ export interface FatturaRicevutaRiga {
   firmato: boolean
   nAllegati: number
   arrivataIl: string
+  /** Arrivata dall'ambiente di prova del provider: non è una fattura vera. */
+  prova: boolean
 }
 
 export interface AllegatoLetto {
@@ -101,13 +106,17 @@ export interface FiltriRicevute {
   dal?: string
   al?: string
   origine?: OrigineRicevuta
+  /** Assente: tutte. */
+  prova?: FiltroProva
   pagina?: number
   perPagina?: number
 }
 
 export interface PaginaRicevute {
   elementi: FatturaRicevutaRiga[]
+  /** Comprese quelle di prova: serve alla paginazione. */
   totale: number
+  totaleProva: number
 }
 
 export interface ArrivoScartato {
@@ -116,6 +125,7 @@ export interface ArrivoScartato {
   provider: string
   nomeFile: string | null
   motivo: string
+  prova: boolean
 }
 
 export interface PaginaScartate {

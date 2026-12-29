@@ -79,9 +79,13 @@ describe('ArchiviaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)',
   let servizio: ArchiviaFattureRicevuteService
 
   const CARICAMENTO: OrigineArchiviazione = { tipo: 'CARICAMENTO', utenteId }
-  const dalProvider = (idProvider: string): OrigineArchiviazione => ({
+  const dalProvider = (
+    idProvider: string,
+    ambiente: 'SANDBOX' | 'PRODUZIONE' = 'PRODUZIONE'
+  ): OrigineArchiviazione => ({
     tipo: 'PROVIDER',
     provider: 'fake',
+    ambiente,
     idProvider,
   })
 
@@ -249,6 +253,43 @@ describe('ArchiviaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)',
       caricataDa: null,
     })
     expect(await files(a.id)).toHaveLength(1)
+  })
+
+  it('una fattura di prova non nasconde quella vera con la stessa chiave, né il contrario', async () => {
+    const a = await azienda()
+    const f = file(xmlFatturaRicevutaFake(dati(a.partitaIva)))
+    const ambienti = async () =>
+      (await fatture(a.id)).map(r => [r.ambiente, r.daProvider, r.daCaricamento]).sort()
+
+    const prova = await servizio.archivia(a.id, f, dalProvider('p-1', 'SANDBOX'))
+    expect(prova.esito).toBe('ARCHIVIATO')
+    // Lo stesso id in produzione e' un'altra fattura, anche a contenuto identico.
+    const vera = await servizio.archivia(a.id, f, dalProvider('p-1', 'PRODUZIONE'))
+    expect(vera.esito).toBe('ARCHIVIATO')
+    expect(await ambienti()).toEqual([
+      ['PRODUZIONE', true, false],
+      ['SANDBOX', true, false],
+    ])
+
+    // Caricata a mano: e' quella vera. Ripetuta dalla prova: e' quella di prova.
+    expect((await servizio.archivia(a.id, f, CARICAMENTO)).fatture[0]).toMatchObject({
+      id: vera.fatture[0].id,
+      esito: 'GIA_PRESENTE',
+    })
+    expect(
+      (await servizio.archivia(a.id, f, dalProvider('p-1', 'SANDBOX'))).fatture[0]
+    ).toMatchObject({ id: prova.fatture[0].id, esito: 'GIA_PRESENTE' })
+    expect(await ambienti()).toEqual([
+      ['PRODUZIONE', true, true],
+      ['SANDBOX', true, false],
+    ])
+    expect(await files(a.id)).toHaveLength(1)
+  })
+
+  it('un caricamento a mano non ha ambiente', async () => {
+    const a = await azienda()
+    await servizio.archivia(a.id, file(xmlFatturaRicevutaFake(dati(a.partitaIva))), CARICAMENTO)
+    expect((await fatture(a.id))[0].ambiente).toBeNull()
   })
 
   it("lotto con un body già presente archivia solo l'altro", async () => {

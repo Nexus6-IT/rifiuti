@@ -58,7 +58,12 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
   async function carica(
     tenantId: string,
     d: DatiFatturaRicevutaFake,
-    opzioni: { allegato?: string; provider?: boolean; nomeFile?: string } = {}
+    opzioni: {
+      allegato?: string
+      provider?: boolean
+      prova?: boolean
+      nomeFile?: string
+    } = {}
   ) {
     let xml = xmlFatturaRicevutaFake(d).toString('utf8')
     if (opzioni.allegato) {
@@ -73,8 +78,13 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     const esito = await archivio.archivia(
       tenantId,
       { nomeFile: opzioni.nomeFile ?? `${randomUUID()}.xml`, contenuto },
-      opzioni.provider
-        ? { tipo: 'PROVIDER', provider: 'fake', idProvider: randomUUID() }
+      opzioni.provider || opzioni.prova
+        ? {
+            tipo: 'PROVIDER',
+            provider: 'fake',
+            ambiente: opzioni.prova ? 'SANDBOX' : 'PRODUZIONE',
+            idProvider: randomUUID(),
+          }
         : { tipo: 'CARICAMENTO', utenteId }
     )
     expect(esito.esito).toBe('ARCHIVIATO')
@@ -130,6 +140,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
       firmato: false,
       nAllegati: 1,
       arrivataIl: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+      prova: false,
     })
   })
 
@@ -156,6 +167,46 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     expect(r.totale).toBe(4)
     expect(r.elementi.map(e => e.numero)).toEqual(['1000'])
     expect((await lettura.elenco(a, { pagina: 9, perPagina: 3 })).elementi).toEqual([])
+  })
+
+  it('fatture di prova: riconoscibili ovunque, contate a parte, filtrabili', async () => {
+    const az = await azienda()
+    const d = (numero: string) => ({
+      cessionario: az.partitaIva,
+      cedente: '01234567890',
+      tipo: 'TD01',
+      numero,
+      data: '2026-01-10',
+    })
+    const vera = await carica(az.id, d('VERA'), { provider: true, nomeFile: 'v.xml' })
+    const prova = await carica(az.id, d('PROVA'), {
+      prova: true,
+      nomeFile: 'p.xml',
+      allegato: 'nota.pdf',
+    })
+    await carica(az.id, d('A-MANO'))
+
+    const tutte = await lettura.elenco(az.id, pagina)
+    expect(tutte.elementi.filter(e => e.prova).map(e => e.numero)).toEqual(['PROVA'])
+    expect(tutte).toMatchObject({ totale: 3, totaleProva: 1 })
+    expect(await numeri({ prova: 'SOLE' }, az.id)).toEqual(['PROVA'])
+    expect((await numeri({ prova: 'ESCLUSE' }, az.id)).sort()).toEqual(['A-MANO', 'VERA'])
+    expect(await lettura.elenco(az.id, { ...pagina, prova: 'ESCLUSE' })).toMatchObject({
+      totale: 2,
+      totaleProva: 0,
+    })
+
+    expect((await lettura.dettaglio(az.id, prova.id)).prova).toBe(true)
+    expect(await lettura.html(az.id, prova.id)).toContain('Fattura di prova')
+    // Il nome avvisa anche fuori dall'app; il contenuto resta l'originale.
+    const originale = await lettura.originale(az.id, prova.id)
+    expect(originale.nomeFile).toBe('PROVA_p.xml')
+    expect(originale.contenuto.equals(prova.contenuto)).toBe(true)
+    expect((await lettura.allegato(az.id, prova.id, 0)).nomeFile).toBe('PROVA_nota.pdf')
+
+    expect((await lettura.dettaglio(az.id, vera.id)).prova).toBe(false)
+    expect(await lettura.html(az.id, vera.id)).not.toContain('Fattura di prova')
+    expect((await lettura.originale(az.id, vera.id)).nomeFile).toBe('v.xml')
   })
 
   it('dettaglio, html, originale e allegato', async () => {
@@ -214,7 +265,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
     const nuovo = await evento(
       a,
       'SCARTATA:PROVIDER_NON_DISPONIBILE',
-      { tipoEvento: 'FATTURA_RICEVUTA' },
+      { tipoEvento: 'FATTURA_RICEVUTA', ambiente: 'SANDBOX' },
       '2026-05-02T10:00:00Z'
     )
     await evento(a, 'ARCHIVIATA', { ...corpo, idFatturaProvider: 'y' }, '2026-05-03T10:00:00Z')
@@ -230,6 +281,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
           provider: 'fake',
           nomeFile: null,
           motivo: 'PROVIDER_NON_DISPONIBILE',
+          prova: true,
         },
         {
           id: vecchio.id,
@@ -237,6 +289,7 @@ describe('LetturaFattureRicevuteService (Postgres reale, ruolo wasteflow_app)', 
           provider: 'fake',
           nomeFile: 'b.xml',
           motivo: 'CESSIONARIO_DIVERSO',
+          prova: false,
         },
       ],
     })

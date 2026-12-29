@@ -13,11 +13,20 @@
 --      altro account e non si riaprono. Null = mai cambiato.
 --   5. `tenants_registro_protetto_fn`: un'azienda con sole fatture ricevute non si cancella piu' (la cascata
 --      porterebbe via gli originali archiviati). Per il resto e' quella di `20261121110000`.
+--   6. `fatture_ricevute.ambiente`: da quale ambiente del provider e' arrivata. `SANDBOX` = fattura di prova.
+--      Null = caricata a mano, o archiviata prima di questa colonna: non e' di prova. Il trigger
+--      `fatture_ricevute_solo_canali` la rende immutabile come il resto della riga. I due unici si allargano
+--      di «e' di prova»: una fattura di prova non deve nascondere quella vera con la stessa chiave.
 --
--- E' additiva e sicura in deploy: nessun DROP, nessun dato esistente cambia; il codice precedente ignora
--- le novita'. Le tabelle toccate hanno gia' RLS ENABLE + FORCE.
+-- Sicura in deploy: nessun dato esistente cambia; i due DROP sono di indici sostituiti da altri piu' larghi,
+-- che le righe esistenti rispettano gia'. Il codice precedente ignora le novita' (i suoi INSERT usano
+-- `ON CONFLICT DO NOTHING` senza nominare l'indice). Le tabelle toccate hanno gia' RLS ENABLE + FORCE.
 --
 -- Ripristino a mano, in quest'ordine:
+--   ricreare `fatture_ricevute_chiave_key` e `fatture_ricevute_file_id_indice_body_key` di `20261218120000`
+--     (falliscono se intanto e' entrata una fattura di prova uguale a una vera: in quel caso tenere i nuovi);
+--   DROP INDEX fatture_ricevute_chiave_prova_key, fatture_ricevute_file_id_indice_body_prova_key;
+--   ALTER TABLE fatture_ricevute DROP COLUMN ambiente;
 --   rieseguire il CREATE OR REPLACE FUNCTION di `20261121110000_tenants_registro_protetto`;
 --   ALTER TABLE configurazioni_sdi DROP COLUMN collegamento_dal;
 --   DROP INDEX eventi_sdi_ricevuti_id_fattura_idx;
@@ -58,3 +67,19 @@ BEGIN
   RETURN OLD;
 END;
 $$;
+
+-- Fatture di prova -----------------------------------------------------------------------
+
+ALTER TABLE "fatture_ricevute" ADD COLUMN "ambiente" VARCHAR(12),
+  ADD CONSTRAINT "fatture_ricevute_ambiente_ammesso"
+    CHECK ("ambiente" IN ('SANDBOX', 'PRODUZIONE')),
+  ADD CONSTRAINT "fatture_ricevute_ambiente_solo_provider"
+    CHECK ("ambiente" IS NULL OR "origine" = 'PROVIDER');
+
+-- Prima i nuovi, poi via i vecchi: gli unici non mancano mai. Prisma non conosce le espressioni: solo in SQL.
+CREATE UNIQUE INDEX "fatture_ricevute_chiave_prova_key" ON "fatture_ricevute"
+  ("tenant_id", "cedente_id", "tipo_documento", "numero", "data", ("ambiente" IS NOT DISTINCT FROM 'SANDBOX'));
+CREATE UNIQUE INDEX "fatture_ricevute_file_id_indice_body_prova_key" ON "fatture_ricevute"
+  ("file_id", "indice_body", ("ambiente" IS NOT DISTINCT FROM 'SANDBOX'));
+DROP INDEX "fatture_ricevute_chiave_key";
+DROP INDEX "fatture_ricevute_file_id_indice_body_key";

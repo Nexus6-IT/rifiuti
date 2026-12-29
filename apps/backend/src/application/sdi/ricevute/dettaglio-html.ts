@@ -24,6 +24,7 @@ export interface DettaglioDaStampare {
   totale: string
   divisa: string
   allegati: AllegatoLetto[]
+  prova: boolean
   dati: DatiFatturaRicevuta
 }
 
@@ -73,6 +74,7 @@ export function renderDettaglioFatturaRicevuta(d: DettaglioDaStampare): string {
     numero: d.numero,
     data: giorno(d.data),
     totale: `${importo(d.totale)} ${d.divisa === 'EUR' ? '€' : d.divisa}`,
+    prova: d.prova,
     totaleCalcolato: dati.totaleCalcolato === true,
     causale: elenco(dati.causale).map(testo),
     righe: elenco(dati.righe).map(riga => {

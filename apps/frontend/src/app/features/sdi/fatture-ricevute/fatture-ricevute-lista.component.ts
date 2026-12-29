@@ -11,6 +11,7 @@ import { DropdownModule } from 'primeng/dropdown'
 import { InputTextModule } from 'primeng/inputtext'
 import { PaginatorModule, PaginatorState } from 'primeng/paginator'
 import { TableModule } from 'primeng/table'
+import { TagModule } from 'primeng/tag'
 import { EMPTY, Subject } from 'rxjs'
 import { catchError, debounceTime, switchMap } from 'rxjs/operators'
 import { ConConfermaUscita } from '../../../core/guards/conferma-uscita.guard'
@@ -23,6 +24,7 @@ import { CaricamentoFattureDialogComponent } from './caricamento-fatture-dialog.
 import {
   ArrivoScartato,
   FatturaRicevutaRiga,
+  FiltroProva,
   formattaImportoRicevuto,
   OrigineRicevuta,
   TESTO_CONSERVAZIONE,
@@ -47,6 +49,7 @@ interface Filtri {
   dal: Date | null
   al: Date | null
   origine: OrigineRicevuta | null
+  prova: FiltroProva | null
 }
 
 /** Elenco delle fatture ricevute (4.5p): filtri, paginazione server, caricamento, scartate. */
@@ -65,6 +68,7 @@ interface Filtri {
     InputTextModule,
     PaginatorModule,
     TableModule,
+    TagModule,
     CaricamentoFattureDialogComponent,
   ],
   template: `
@@ -108,6 +112,14 @@ interface Filtri {
           <li *ngFor="let s of scartate()">
             {{ s.ricevutoIl | date: 'dd/MM/yyyy HH:mm' }} · {{ s.provider }} ·
             {{ s.nomeFile ?? 'file senza nome' }}: {{ motivo(s.motivo) }}
+            <p-tag
+              *ngIf="s.prova"
+              value="Prova"
+              severity="warning"
+              icon="pi pi-exclamation-triangle"
+              title="Arrivato dall’ambiente di prova del provider"
+              data-testid="fr-prova"
+            />
           </li>
         </ul>
         <p-paginator
@@ -196,6 +208,21 @@ interface Filtri {
             data-testid="fr-filtro-origine"
           />
         </div>
+        <div class="fr-campo">
+          <label for="fr-prova">Fatture di prova</label>
+          <p-dropdown
+            inputId="fr-prova"
+            [options]="opzioniProva"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="filtri.prova"
+            (ngModelChange)="cambia('prova', $event)"
+            [showClear]="true"
+            placeholder="Mostra"
+            styleClass="w-full"
+            data-testid="fr-filtro-prova"
+          />
+        </div>
       </div>
       <p *ngIf="periodoRovesciato()" role="alert" class="field-error" data-testid="fr-periodo">
         {{ msgPeriodo }}
@@ -212,6 +239,10 @@ interface Filtri {
         />
       </p>
 
+      <p *ngIf="totaleProva() > 0" class="text-secondary" data-testid="fr-conteggio">
+        Fatture: {{ totale() - totaleProva() }}. Di prova, escluse dal conteggio:
+        {{ totaleProva() }}.
+      </p>
       <div class="table-card" data-testid="fr-lista" data-guida="fatt-ric.elenco">
         <p-table
           [value]="righe()"
@@ -243,6 +274,14 @@ interface Filtri {
                 >
                   {{ r.numero }}
                 </a>
+                <p-tag
+                  *ngIf="r.prova"
+                  value="Prova"
+                  severity="warning"
+                  icon="pi pi-exclamation-triangle"
+                  title="Arrivata dall’ambiente di prova del provider: non è una fattura vera"
+                  data-testid="fr-prova"
+                />
               </td>
               <td class="num-col cell-nowrap" data-etichetta="Totale">
                 {{ importo(r.totale, r.divisa) }}
@@ -353,10 +392,11 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
   readonly permessi = computed(() => permessiFatturazione(this.auth.currentUser()?.role))
 
   q = ''
-  filtri: Filtri = { tipo: null, dal: null, al: null, origine: null }
+  filtri: Filtri = { tipo: null, dal: null, al: null, origine: null, prova: null }
 
   readonly righe = signal<FatturaRicevutaRiga[]>([])
   readonly totale = signal(0)
+  readonly totaleProva = signal(0)
   readonly pagina = signal(1)
   readonly caricamento = signal(false)
   readonly errore = signal<string | null>(null)
@@ -387,6 +427,10 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
     { value: 'PROVIDER', label: 'Dal provider' },
     { value: 'CARICAMENTO', label: 'Caricate a mano' },
   ]
+  readonly opzioniProva: { value: FiltroProva; label: string }[] = [
+    { value: 'ESCLUSE', label: 'Nascondi' },
+    { value: 'SOLE', label: 'Solo quelle di prova' },
+  ]
 
   /** `switchMap`: la risposta di una lettura superata non sovrascrive quella nuova. */
   private readonly richiesta$ = new Subject<void>()
@@ -402,6 +446,7 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
       .subscribe(p => {
         this.righe.set(p.elementi)
         this.totale.set(p.totale)
+        this.totaleProva.set(p.totaleProva)
         this.caricamento.set(false)
       })
     this.ricerca$.pipe(debounceTime(300), takeUntilDestroyed()).subscribe(() => this.daCapo())
@@ -496,11 +541,12 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
   private svuota(): void {
     this.righe.set([])
     this.totale.set(0)
+    this.totaleProva.set(0)
     this.caricamento.set(false)
   }
 
   private leggi() {
-    const { tipo, dal, al, origine } = this.filtri
+    const { tipo, dal, al, origine, prova } = this.filtri
     this.errore.set(null)
     this.periodoRovesciato.set(!!dal && !!al && isoLocale(dal) > isoLocale(al))
     if (this.periodoRovesciato()) {
@@ -515,6 +561,7 @@ export class FattureRicevuteListaComponent implements ConConfermaUscita {
         dal: dal ? isoLocale(dal) : undefined,
         al: al ? isoLocale(al) : undefined,
         origine: origine ?? undefined,
+        prova: prova ?? undefined,
         pagina: this.pagina(),
         perPagina: RIGHE_PER_PAGINA,
       })

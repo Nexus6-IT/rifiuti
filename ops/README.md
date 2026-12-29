@@ -838,6 +838,9 @@ lento non occupa il posto.
 - **Ambiente:** ogni evento riporta `SANDBOX` o `PRODUZIONE`. Se la configurazione e' passata all'altro, l'evento si
   scarta con `AMBIENTE_DIVERSO` senza scaricare. Il token del webhook non cambia con l'ambiente: passando in
   produzione va rigenerato, altrimenti un webhook di prova in ritardo entrerebbe come evento di produzione.
+- **Fatture di prova:** `fatture_ricevute.ambiente = 'SANDBOX'` (null = caricata a mano o archiviata prima della
+  colonna, cioe' vera). In elenco hanno l'etichetta «Prova» e non entrano nel conteggio; una fattura di prova e una
+  vera con la stessa chiave convivono. Un file di prova caricato a mano entra come vero.
 - **Account di piattaforma:** serve l'id di configurazione del provider, altrimenti la riconciliazione va in errore
   senza interrogarlo; l'adattatore deve riportare il cessionario di ogni fattura elencata, con partita IVA
   E codice fiscale se ci sono (con un Gruppo IVA l'azienda si riconosce solo dal secondo). Le fatture di altre
@@ -845,7 +848,8 @@ lento non occupa il posto.
 - **Requisito del provider: id unici per provider e ambiente.** Gli id delle fatture ricevute e degli invii non si
   devono ripetere, nemmeno fra account diversi: due fatture con lo stesso id sarebbero trattate come una sola.
   Va verificato prima di collegare un provider reale. Fra prova e produzione possono invece coincidere.
-- **Migration** `20261228120000_fatture_ricevute_pilota`, additiva, stesso `lock_timeout` e stesso rimedio.
+- **Migration** `20261228120000_fatture_ricevute_pilota`, stesso `lock_timeout` e stesso rimedio. Additiva, tranne
+  due indici unici di `fatture_ricevute` sostituiti da altri piu' larghi: nessun dato cambia.
 - **Rollback del codice con passive in coda:** il codice vecchio le chiude `CORPO_NON_VALIDO` e non si riaprono da
   sole (vanno caricate a mano). Contarle prima:
   `SELECT tenant_id, count(*) FROM eventi_sdi_ricevuti WHERE elaborato_il IS NULL AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA' GROUP BY 1;`

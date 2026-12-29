@@ -33,7 +33,9 @@ describe('FattureRicevuteListaComponent', () => {
     } = {}
   ): void {
     servizio = jasmine.createSpyObj('FattureRicevuteService', ['lista', 'scartate', 'carica'])
-    servizio.lista.and.returnValue(opzioni.lista ?? of({ elementi: [rigaRicevuta()], totale: 1 }))
+    servizio.lista.and.returnValue(
+      opzioni.lista ?? of({ elementi: [rigaRicevuta()], totale: 1, totaleProva: 0 })
+    )
     servizio.scartate.and.returnValue(opzioni.scartate ?? of({ elementi: [], totale: 0 }))
     TestBed.configureTestingModule({
       imports: [FattureRicevuteListaComponent],
@@ -55,6 +57,7 @@ describe('FattureRicevuteListaComponent', () => {
     provider: 'fake',
     nomeFile: 'altro.xml',
     motivo: 'SCARTATA:CESSIONARIO_DIVERSO',
+    prova: false,
   }
 
   it('VIEWER non vede «Carica fatture»', () => {
@@ -96,6 +99,7 @@ describe('FattureRicevuteListaComponent', () => {
       lista: of({
         elementi: [rigaRicevuta({ daProvider: true, daCaricamento: true, firmato: true })],
         totale: 1,
+        totaleProva: 0,
       }),
     })
     const riga = q('fr-riga-12')!
@@ -105,6 +109,41 @@ describe('FattureRicevuteListaComponent', () => {
     expect(riga.querySelector('[data-testid="fr-canale-caricamento"]')).not.toBeNull()
     expect(riga.querySelector('[data-testid="fr-firmato"]')).not.toBeNull()
     expect(q('fr-lista')).not.toBeNull()
+  })
+
+  it('fattura di prova: etichetta «Prova» in elenco e conteggio a parte', () => {
+    crea('VIEWER', {
+      lista: of({
+        elementi: [rigaRicevuta({ prova: true }), rigaRicevuta({ id: 'f2', numero: '13' })],
+        totale: 5,
+        totaleProva: 2,
+      }),
+    })
+    expect(q('fr-riga-12')!.querySelector('[data-testid="fr-prova"]')!.textContent).toContain(
+      'Prova'
+    )
+    expect(q('fr-riga-13')!.querySelector('[data-testid="fr-prova"]')).toBeNull()
+    expect(q('fr-conteggio')!.textContent!.trim()).toBe(
+      'Fatture: 3. Di prova, escluse dal conteggio: 2.'
+    )
+  })
+
+  it('senza fatture di prova il conteggio a parte non compare', () => {
+    crea('VIEWER')
+    expect(q('fr-conteggio')).toBeNull()
+  })
+
+  it('filtro delle fatture di prova', () => {
+    crea('VIEWER')
+    comp.cambia('prova', 'ESCLUSE')
+    expect(servizio.lista.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ prova: 'ESCLUSE', pagina: 1 })
+    )
+  })
+
+  it('arrivo scartato di prova: si vede che lo è', () => {
+    crea('ADMIN', { scartate: of({ elementi: [{ ...scartata, prova: true }], totale: 1 }) })
+    expect(q('fr-scartate')!.querySelector('[data-testid="fr-prova"]')).not.toBeNull()
   })
 
   describe('uscita dalla pagina', () => {
@@ -172,7 +211,7 @@ describe('FattureRicevuteListaComponent', () => {
   })
 
   it('stato vuoto per chi carica: dice di usare «Carica fatture»', () => {
-    crea('OPERATOR', { lista: of({ elementi: [], totale: 0 }) })
+    crea('OPERATOR', { lista: of({ elementi: [], totale: 0, totaleProva: 0 }) })
     expect(testo()).toContain(
       'Nessuna fattura ricevuta. Scarica i file dal cassetto fiscale e caricali con Carica fatture.'
     )
@@ -180,7 +219,7 @@ describe('FattureRicevuteListaComponent', () => {
   })
 
   it('stato vuoto per il VIEWER: senza istruzioni che non può seguire', () => {
-    crea('VIEWER', { lista: of({ elementi: [], totale: 0 }) })
+    crea('VIEWER', { lista: of({ elementi: [], totale: 0, totaleProva: 0 }) })
     expect(testo()).toContain('Nessuna fattura ricevuta.')
     expect(testo()).not.toContain('cassetto fiscale e caricali')
   })
@@ -219,8 +258,8 @@ describe('FattureRicevuteListaComponent', () => {
     crea('VIEWER', { lista: vecchia })
     servizio.lista.and.returnValue(nuova)
     comp.cambia('tipo', 'TD16')
-    nuova.next({ elementi: [rigaRicevuta({ numero: 'NUOVA' })], totale: 1 })
-    vecchia.next({ elementi: [rigaRicevuta({ numero: 'VECCHIA' })], totale: 1 })
+    nuova.next({ elementi: [rigaRicevuta({ numero: 'NUOVA' })], totale: 1, totaleProva: 0 })
+    vecchia.next({ elementi: [rigaRicevuta({ numero: 'VECCHIA' })], totale: 1, totaleProva: 0 })
     fixture.detectChanges()
     expect(q('fr-riga-NUOVA')).not.toBeNull()
     expect(q('fr-riga-VECCHIA')).toBeNull()

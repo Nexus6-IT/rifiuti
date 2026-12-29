@@ -95,6 +95,7 @@ export class RiceviFatturaSdiService {
       this.archivio.archivia(tenantId, file, {
         tipo: 'PROVIDER',
         provider,
+        ambiente: config.ambiente,
         idProvider: f.idProvider,
       })
     )

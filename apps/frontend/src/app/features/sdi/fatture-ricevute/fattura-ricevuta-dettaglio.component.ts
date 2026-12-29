@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser'
 import { ActivatedRoute, RouterLink } from '@angular/router'
 import { ButtonModule } from 'primeng/button'
+import { TagModule } from 'primeng/tag'
 import { Observable, Subject, merge, of } from 'rxjs'
 import { catchError, finalize, map, switchMap, takeUntil, tap } from 'rxjs/operators'
 import { erroreDaBlob, salvaFile } from '../../fatturazione/download-fatturazione'
@@ -33,7 +34,7 @@ export const MSG_ALLEGATO_NON_TROVATO = 'Allegato non trovato.'
 @Component({
   selector: 'app-fattura-ricevuta-dettaglio',
   standalone: true,
-  imports: [CommonModule, RouterLink, ButtonModule],
+  imports: [CommonModule, RouterLink, ButtonModule, TagModule],
   template: `
     <div class="page pagina-lavoro">
       <a routerLink="/sdi/fatture-ricevute">Torna alle fatture ricevute</a>
@@ -44,6 +45,13 @@ export const MSG_ALLEGATO_NON_TROVATO = 'Allegato non trovato.'
             {{ tipo(d.tipoDocumento) }} {{ d.numero }} del {{ giorno(d.data) }} · {{ d.cedente }} ·
             {{ importo(d.totale, d.divisa) }}
           </p>
+          <p-tag
+            *ngIf="dettaglio()?.prova"
+            value="Prova: arrivata dall’ambiente di prova del provider, non è una fattura vera"
+            severity="warning"
+            icon="pi pi-exclamation-triangle"
+            data-testid="fr-prova"
+          />
           <span *ngIf="dettaglio()?.firmato" class="avviso-nota fr-firma" data-testid="fr-firma">
             File firmato: firma non verificata
           </span>

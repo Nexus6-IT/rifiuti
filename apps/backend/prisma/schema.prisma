@@ -4877,7 +4877,7 @@ model FileFatturaRicevuta {
   @@map("file_fatture_ricevute")
 }
 
-/// Fattura ricevuta (4.5p): una riga per `FatturaElettronicaBody`. Di una riga cambiano solo i canali di arrivo, da false a true (trigger); nessun DELETE diretto. L'indice su `lower(cedente_denominazione)` vive solo in SQL. Le scritture sono SQL grezzo.
+/// Fattura ricevuta (4.5p): una riga per `FatturaElettronicaBody`. Di una riga cambiano solo i canali di arrivo, da false a true (trigger); nessun DELETE diretto. L'indice su `lower(cedente_denominazione)` e i due unici (chiave anti-doppione e body del file, distinti fra prova e vere) vivono solo in SQL. Le scritture sono SQL grezzo.
 model FatturaRicevuta {
   id                   String                 @id(map: "fatture_ricevute_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId             String                 @map("tenant_id") @db.Uuid
@@ -4897,14 +4897,14 @@ model FatturaRicevuta {
   daProvider           Boolean                @default(false) @map("da_provider")
   daCaricamento        Boolean                @default(false) @map("da_caricamento")
   caricataDa           String?                @map("caricata_da") @db.Uuid
+  /// Ambiente del provider all'arrivo: SANDBOX = fattura di prova. Null = caricata a mano o archiviata prima di averlo, cioe' non di prova.
+  ambiente             String?                @db.VarChar(12)
   createdAt            DateTime               @default(now()) @map("created_at")
   updatedAt            DateTime               @default(now()) @updatedAt @map("updated_at")
 
   tenant Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "fatture_ricevute_tenant_id_fkey")
   file   FileFatturaRicevuta @relation(fields: [fileId, tenantId], references: [id, tenantId], onDelete: NoAction, onUpdate: NoAction, map: "fatture_ricevute_file_fkey")
 
-  @@unique([tenantId, cedenteId, tipoDocumento, numero, data], map: "fatture_ricevute_chiave_key")
-  @@unique([fileId, indiceBody], map: "fatture_ricevute_file_id_indice_body_key")
   @@index([tenantId, data(sort: Desc), id], map: "fatture_ricevute_tenant_id_data_id_idx")
   @@index([tenantId, tipoDocumento], map: "fatture_ricevute_tenant_id_tipo_documento_idx")
   @@map("fatture_ricevute")

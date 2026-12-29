@@ -42,4 +42,9 @@ export class ElencoFattureRicevuteDto extends PaginazioneRicevuteDto {
   @IsOptional()
   @IsIn(['PROVIDER', 'CARICAMENTO'])
   origine?: 'PROVIDER' | 'CARICAMENTO'
+
+  /** Le fatture di prova del provider; assente: tutte. */
+  @IsOptional()
+  @IsIn(['ESCLUSE', 'SOLE'])
+  prova?: 'ESCLUSE' | 'SOLE'
 }

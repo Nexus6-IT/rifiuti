@@ -11,7 +11,7 @@ import {
   cessionarioEAzienda,
   chiaveCedente,
 } from '../../../domain/fatturazione/ricevute/identita-fiscale'
-import type { CodiceProviderSdi } from '../../../domain/fatturazione/sdi/codici'
+import type { AmbienteSdi, CodiceProviderSdi } from '../../../domain/fatturazione/sdi/codici'
 import {
   apriFileFattura,
   nomePulito,
@@ -26,7 +26,7 @@ import { nelContestoTenant } from '../../pese/nel-contesto-tenant'
 
 export type OrigineArchiviazione =
   | { tipo: 'CARICAMENTO'; utenteId: string }
-  | { tipo: 'PROVIDER'; provider: CodiceProviderSdi; idProvider: string }
+  | { tipo: 'PROVIDER'; provider: CodiceProviderSdi; ambiente: AmbienteSdi; idProvider: string }
 
 export type MotivoRifiuto =
   | 'FILE_NON_VALIDO'
@@ -77,6 +77,9 @@ interface DaArchiviare {
 }
 
 const sha256 = (dati: Buffer | string): string => createHash('sha256').update(dati).digest('hex')
+
+const eDiProva = (o: OrigineArchiviazione): boolean =>
+  o.tipo === 'PROVIDER' && o.ambiente === 'SANDBOX'
 
 /** L'id com'e', oppure la sua impronta se non sta nella colonna o ha caratteri di controllo. */
 const idProviderDaSalvare = (id: string): string =>
@@ -196,6 +199,7 @@ export class ArchiviaFattureRicevuteService {
     }, OPZIONI_TRANSAZIONE)
   }
 
+  /** Una fattura di prova e una vera con la stessa chiave sono due fatture diverse. */
   private async giaPresente(
     tx: Prisma.TransactionClient,
     d: DaArchiviare,
@@ -205,7 +209,8 @@ export class ArchiviaFattureRicevuteService {
       SELECT id::text AS id FROM "fatture_ricevute"
        WHERE tenant_id = ${d.tenantId}::uuid AND cedente_id = ${d.cedenteId}
          AND tipo_documento = ${body.tipoDocumento} AND numero = ${body.numero}
-         AND data = ${body.data}::date`
+         AND data = ${body.data}::date
+         AND (ambiente IS NOT DISTINCT FROM 'SANDBOX') = ${eDiProva(d.origine)}::boolean`
     return riga?.id ?? null
   }
 
@@ -283,6 +288,7 @@ export class ArchiviaFattureRicevuteService {
     fileId: string
   ): Promise<string | null> {
     const daProvider = d.origine.tipo === 'PROVIDER'
+    const ambiente = d.origine.tipo === 'PROVIDER' ? d.origine.ambiente : null
     const utenteId = d.origine.tipo === 'CARICAMENTO' ? d.origine.utenteId : null
     const dati = JSON.stringify({
       cedente: d.fattura.cedente,
@@ -297,12 +303,12 @@ export class ArchiviaFattureRicevuteService {
       INSERT INTO "fatture_ricevute"
         (tenant_id, file_id, indice_body, cedente_id, cedente_denominazione, tipo_documento,
          numero, data, totale, divisa, cessionario_id, dati, origine, da_provider,
-         da_caricamento, caricata_da)
+         da_caricamento, caricata_da, ambiente)
       VALUES (${d.tenantId}::uuid, ${fileId}::uuid, ${body.indice}::smallint, ${d.cedenteId},
         ${d.fattura.cedente.denominazione}, ${body.tipoDocumento}, ${body.numero},
         ${body.data}::date, ${body.totale}::numeric, ${body.divisa}, ${d.cessionarioId},
         ${dati}::jsonb, ${d.origine.tipo}::origine_fattura_ricevuta, ${daProvider},
-        ${!daProvider}, ${utenteId}::uuid)
+        ${!daProvider}, ${utenteId}::uuid, ${ambiente})
       ON CONFLICT DO NOTHING
       RETURNING id::text AS id`
     return riga?.id ?? null

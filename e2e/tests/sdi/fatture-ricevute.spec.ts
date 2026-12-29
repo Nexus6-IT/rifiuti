@@ -79,7 +79,7 @@ test.describe('Fatture ricevute (interfaccia, provider fake)', () => {
     const token = await fp.accedi(azienda, 'admin')
     const creata = await ok<{ webhookToken?: string }>('PUT', '/sdi/configurazione', token, {
       provider: 'fake',
-      ambiente: 'SANDBOX',
+      ambiente: 'PRODUZIONE',
       segretoWebhook: SEGRETO_WEBHOOK,
       versione: 0,
     })
