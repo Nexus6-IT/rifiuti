@@ -80,6 +80,7 @@ export type AvvisoGiro =
   | 'PORTATA_SCONOSCIUTA'
   | 'PORTATA_SUPERATA'
   | 'DEPOSITO_SENZA_COORDINATE'
+  /** Una tappa bloccata ha già un autista diverso da quello del giro o di un'altra tappa bloccata. */
   | 'AUTISTI_DIVERSI_NEI_BLOCCATI'
   | 'SENZA_AUTISTA'
   /** Lo stesso autista già salvato in più giri, e nessuna tappa lo riceverebbe alla conferma. */

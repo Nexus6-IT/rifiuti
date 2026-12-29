@@ -26,15 +26,19 @@ import {
 } from './ritiri.model'
 import { RitiriService } from './ritiri.service'
 
-/** Ordine di giro (i senza ordine in fondo), poi fascia (mattina prima), poi produttore. */
+/**
+ * Per numero nel giro; a parità resta l'ordine del server (creazione, id), come nella distinta e nell'app
+ * dell'autista. I ritiri senza numero in fondo, fra loro per fascia (mattina prima) e produttore.
+ */
 export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
   const fascia = (r: RitiroVista): number =>
     r.fascia === 'MATTINA' ? 0 : r.fascia === 'POMERIGGIO' ? 1 : 2
   return [...righe].sort(
     (a, b) =>
       (a.ordineGiro ?? Number.MAX_SAFE_INTEGER) - (b.ordineGiro ?? Number.MAX_SAFE_INTEGER) ||
-      fascia(a) - fascia(b) ||
-      a.produttore.nome.localeCompare(b.produttore.nome, 'it')
+      (a.ordineGiro == null
+        ? fascia(a) - fascia(b) || a.produttore.nome.localeCompare(b.produttore.nome, 'it')
+        : 0)
   )
 }
 

@@ -60,13 +60,14 @@ export function componiGiro(
   distanze: CalcoloDistanze
 ): GiroComposto {
   const caricoKg = sommaKg(ritiri)
-  const autistiNeiBloccati = new Set(ritiri.flatMap(r => r.blocco?.autistaId ?? []))
+  // Quello del giro e quelli già salvati, che la conferma non cambia.
+  const autisti = new Set([autistaId ?? [], ritiri.flatMap(r => r.blocco?.autistaId ?? [])].flat())
 
   const avvisi: AvvisoGiro[] = []
   if (mezzo.portataKg === null) avvisi.push('PORTATA_SCONOSCIUTA')
   else if (caricoKg > mezzo.portataKg) avvisi.push('PORTATA_SUPERATA')
   if (deposito === null) avvisi.push('DEPOSITO_SENZA_COORDINATE')
-  if (autistiNeiBloccati.size > 1) avvisi.push('AUTISTI_DIVERSI_NEI_BLOCCATI')
+  if (autisti.size > 1) avvisi.push('AUTISTI_DIVERSI_NEI_BLOCCATI')
   if (autistaId === null) avvisi.push('SENZA_AUTISTA')
 
   const kmEsatti = kmPercorso(

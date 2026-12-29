@@ -911,7 +911,7 @@ describe('PianificazioneGiriComponent', () => {
     }
   })
 
-  it('i testi dei ritiri con FIR incompleti e degli ordini impossibili', async () => {
+  it('i testi dei FIR incompleti, degli ordini impossibili e degli autisti diversi', async () => {
     await monta()
     const ferma = tappa('r1', 1, {
       bloccata: true,
@@ -920,12 +920,13 @@ describe('PianificazioneGiriComponent', () => {
     })
     await proponi(
       proposta({
-        giri: [giro(1, [ferma, tappa('r2', 2)])],
+        giri: [giro(1, [ferma, tappa('r2', 2)], { avvisi: ['AUTISTI_DIVERSI_NEI_BLOCCATI'] })],
         errori: [{ codice: 'ORDINE_BLOCCATO_IMPOSSIBILE', ritiroId: 'r2', automezzoId: 'm1' }],
       })
     )
     expect(testo('pg-tappa-r1')).toContain('l’autista potrebbe non vederlo')
-    expect(testo('pg-tappa-r2')).toContain('Il numero d’ordine salvato non permette')
+    expect(testo('pg-tappa-r2')).toContain('spostale prima o dopo di lui')
+    expect(document.body.textContent).toContain('alcuni ritiri hanno già un altro autista')
   })
 
   it('escludere un autista lo toglie da tutti i suoi giri, anche tutti bloccati', async () => {

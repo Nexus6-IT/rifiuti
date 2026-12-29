@@ -539,6 +539,8 @@ describe('pianificaGiri', () => {
         ['M1', 'A2'],
         ['M2', 'A1'],
       ])
+      // R1 resta ad A1: sullo stesso mezzo ci sono due autisti, e il giro lo dice.
+      expect(conAltri.giri.map(g => g.avvisi)).toEqual([['AUTISTI_DIVERSI_NEI_BLOCCATI'], []])
       const daSolo = pianifica({ mezzi, autisti: [autista('A1')], ritiri })
       expect(autistiDeiGiri(daSolo)).toEqual([
         ['M1', null],

@@ -95,6 +95,20 @@ describe('valutaGiri', () => {
     ])
   })
 
+  it.each([
+    ['A2', ['AUTISTI_DIVERSI_NEI_BLOCCATI']],
+    ['A1', []],
+    [null, ['SENZA_AUTISTA']],
+  ])(
+    'tappa bloccata già di A1, giro con autista %p: avvisi %p, nessun errore',
+    (scelto, avvisi) => {
+      const fermo = ritiro('R1', { blocco: blocco({ automezzoId: 'M2', autistaId: 'A1' }) })
+      const { proposta, errori } = valuta({ ...base, ritiri: [fermo] }, giro('M2', scelto, 'R1'))
+      expect(errori).toEqual([])
+      expect(proposta.giri[0].avvisi).toEqual(avvisi)
+    }
+  )
+
   describe('stesso autista in due giri', () => {
     const fir = (id: string, automezzoId: string) =>
       ritiro(id, { blocco: blocco({ motivo: 'FIR', automezzoId, autistaId: 'A1' }) })
