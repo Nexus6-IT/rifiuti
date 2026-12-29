@@ -598,6 +598,8 @@ export class RentriTrasmissioniComponent implements OnInit {
           if (err?.error?.codice === 'TRASMISSIONE_GIA_PRESENTE' && !this.sostituisci) {
             this.sostituisci = true
             this.toast.warn(err.error.message)
+            // La trasmissione può essere stata ritrovata presso l'ente e registrata adesso.
+            this.carica()
             return
           }
           // Il rischio si legge nel dialog: premere di nuovo «Trasmetti» è la conferma.

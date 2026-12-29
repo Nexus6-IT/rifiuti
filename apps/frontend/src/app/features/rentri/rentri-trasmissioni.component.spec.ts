@@ -318,6 +318,8 @@ describe('RentriTrasmissioniComponent', () => {
       expect(component.sostituisci).toBe(true)
       expect(component.mostraTrasmissione).toBe(true)
       expect(toast.warn).toHaveBeenCalledWith('Gia trasmesso.')
+      // La trasmissione ritrovata presso l'ente deve comparire in elenco.
+      expect(service.elenco).toHaveBeenCalledTimes(2)
 
       service.trasmetti.and.returnValue(
         of({

@@ -439,6 +439,41 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(trasmissioni.righe[0].stato).toBe('ESTRATTA')
     })
 
+    it('voci non attribuibili su un’altra unità ancora utilizzabile: si chiede, poi parte dall’unità scelta', async () => {
+      const { uc, client, trasmissioni, prisma, f } = await apertaSuA(30)
+      // Il tentativo su A è più vecchio: quello recente, sulla principale, decide da dove si invia.
+      trasmissioni.righe[0].creataIl = new Date(Date.now() - 30 * 60_000)
+      const recente = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: NUOVA,
+      })
+      trasmissioni.righe.find(r => r.id === recente.id)!.aggiornataIl = new Date(
+        Date.now() - 11 * 60_000
+      )
+      client.elencaTrasmissioni.mockImplementation(async (sito: string) =>
+        pagina(sito === SITO ? [voce('tr-vecchia', new Date('2026-03-05T10:00:00Z'))] : [])
+      )
+
+      const e: any = await uc.execute(cmd(f)).catch(x => x)
+
+      expect(e.metadata.rule).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(e.metadata.details).toContain(`da ${SITO} del 05/03/2026`)
+      expect(e.metadata.details).toContain('due volte')
+      expect(e.metadata.details).not.toContain('rifiuta')
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+
+      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true, utenteId: 'u-1' }))
+
+      expect(esito.trasmissione.numIscrSito).toBe(NUOVA)
+      expect(prisma.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'u-1',
+          action: 'RENTRI_TRASMISSIONE_DOPPIONE_CONFERMATO',
+        }),
+      })
+    })
+
     it('A non più attiva e l’ente risponde 503: blocco, anche con la conferma', async () => {
       const { uc, client, unita, f } = await apertaSuA()
       unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])

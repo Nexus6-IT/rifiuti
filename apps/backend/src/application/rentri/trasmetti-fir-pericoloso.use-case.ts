@@ -159,14 +159,17 @@ function nonVerificate(letture: SedeAperta[], note: ReadonlySet<string>): string
     .map(l => l.sito)
 }
 
-function daConfermareDallaPrincipale(
+/** La domanda prima di un invio che potrebbe fare doppio. `bloccate`: le unità da cui non si può più operare. */
+function daConfermareInvio(
   letture: SedeAperta[],
   bloccate: string[],
-  principale: string,
+  destinazione: string,
   note: ReadonlySet<string>
 ): DomainException {
   const ignote = nonVerificate(letture, note)
-  const sedi = [...new Set([...bloccate, ...ignote])]
+  const sedi = [
+    ...new Set(bloccate.length > 0 ? [...bloccate, ...ignote] : letture.map(l => l.sito)),
+  ]
   const da =
     sedi.length > 1 ? `dalle unità locali ${sedi.join(', ')}` : `dall'unità locale ${sedi[0]}`
   const risultano = letture
@@ -184,13 +187,16 @@ function daConfermareDallaPrincipale(
     ignote.length > 0
       ? ` Per ${ignote.join(', ')} non si può controllare se i dati sono arrivati.`
       : ''
+  const unita = bloccate.length > 0 ? 'unità locale principale' : 'unità locale'
   const seguito =
     controllo || risultano
-      ? `${controllo}${risultano} Trasmettendo dall'unità locale principale ${principale} possono risultare trasmessi due volte. Controlla sul portale RENTRI, poi conferma se vuoi trasmettere lo stesso.`
-      : ` Presso l'ente non risulta alcuna trasmissione di questo formulario: conferma se vuoi trasmettere dall'unità locale principale ${principale}.`
+      ? `${controllo}${risultano} Trasmettendo dall'${unita} ${destinazione} possono risultare trasmessi due volte. Controlla sul portale RENTRI, poi conferma se vuoi trasmettere lo stesso.`
+      : ` Presso l'ente non risulta alcuna trasmissione di questo formulario: conferma se vuoi trasmettere dall'unità locale principale ${destinazione}.`
   return DomainException.businessRuleViolation(
     'TRASMISSIONE_SEDE_DA_CONFERMARE',
-    `Un tentativo di trasmissione ${da} è rimasto senza esito e oggi l'ente rifiuta quell'unità, o non è più attiva.${seguito}`
+    `Un tentativo di trasmissione ${da} è rimasto senza esito${
+      bloccate.length > 0 ? " e oggi l'ente rifiuta quell'unità, o non è più attiva" : ''
+    }.${seguito}`
   )
 }
 
@@ -327,17 +333,22 @@ export class TrasmettiFirPericolosoUseCase {
       inVigore || inAttesa ? [] : await this.leggiSediAperte(aperte, righe, numeroFir, tenantId)
     await this.adottaSeGiaPresente(letture, righe, tenantId)
     const note = identificativiNoti(righe)
-    // Un tentativo su un'altra unità che non si può più usare non blocca per sempre: decide una persona.
+    // Decide una persona se un'unità di prima non si può più usare, o se presso l'ente c'è una trasmissione attiva
+    // che non si sa attribuire: in entrambi i casi un invio potrebbe fare doppio.
     const bloccate = letture
       .filter(l => l.sito !== sede.numIscrSito && !l.utilizzabile)
       .map(l => l.sito)
+    const dubbie = letture.some(
+      l => l.elenco && vociSconosciute(l.elenco, numeroFir, note).length > 0
+    )
+    const daConfermare = bloccate.length > 0 || dubbie
     let abbandonate: TrasmissioneRentri[] = []
+    if (bloccate.length > 0) sito = sede.numIscrSito
+    if (daConfermare && !comando.confermaSedePrincipale) {
+      throw daConfermareInvio(letture, bloccate, sito, note)
+    }
     if (bloccate.length > 0) {
-      if (!comando.confermaSedePrincipale) {
-        throw daConfermareDallaPrincipale(letture, bloccate, sede.numIscrSito, note)
-      }
       abbandonate = aperte.filter(t => t.numIscrSito !== sede.numIscrSito)
-      sito = sede.numIscrSito
     }
     /** Un rifiuto dell'ente da un'unità di prima non è un vicolo cieco: si dice come uscirne. */
     const rifiutoFinale = (errore: unknown): unknown => {
@@ -354,7 +365,7 @@ export class TrasmettiFirPericolosoUseCase {
         )
       }
       return sito !== sede.numIscrSito && letture.some(l => l.sito === sito)
-        ? daConfermareDallaPrincipale(letture, [sito], sede.numIscrSito, note)
+        ? daConfermareInvio(letture, [sito], sede.numIscrSito, note)
         : errore
     }
 
@@ -403,8 +414,8 @@ export class TrasmettiFirPericolosoUseCase {
       )
     }
     const riga = riserva.riga
-    if (abbandonate.length > 0) {
-      await this.abbandona(abbandonate, nonVerificate(letture, note), riga, comando)
+    if (daConfermare) {
+      await this.registraConferma(abbandonate, nonVerificate(letture, note), riga, comando)
     }
 
     // --- Estrazione dei dati (asincrona) ---
@@ -656,8 +667,8 @@ export class TrasmettiFirPericolosoUseCase {
     }
   }
 
-  /** La conferma dell'utente: traccia chi l'ha data (senza, non si trasmette) e chiude i tentativi di prima. */
-  private async abbandona(
+  /** La conferma dell'utente: traccia chi l'ha data (senza, non si trasmette) e chiude i tentativi abbandonati. */
+  private async registraConferma(
     abbandonate: TrasmissioneRentri[],
     unitaNonVerificate: string[],
     nuova: TrasmissioneRentri,
@@ -670,9 +681,17 @@ export class TrasmettiFirPericolosoUseCase {
           tenantId,
           userId: comando.utenteId ?? null,
           firId,
-          action: 'RENTRI_TRASMISSIONE_SEDE_PRINCIPALE_CONFERMATA',
-          description:
-            'Confermata la trasmissione dalla sede principale: i dati potrebbero risultare trasmessi due volte',
+          ...(abbandonate.length > 0
+            ? {
+                action: 'RENTRI_TRASMISSIONE_SEDE_PRINCIPALE_CONFERMATA',
+                description:
+                  'Confermata la trasmissione dalla sede principale: i dati potrebbero risultare trasmessi due volte',
+              }
+            : {
+                action: 'RENTRI_TRASMISSIONE_DOPPIONE_CONFERMATO',
+                description:
+                  'Confermata la trasmissione con un tentativo senza esito: i dati potrebbero risultare trasmessi due volte',
+              }),
           metadata: {
             numeroFir: nuova.numeroFir,
             unitaLocale: nuova.numIscrSito,
