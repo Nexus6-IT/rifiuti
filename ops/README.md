@@ -843,7 +843,8 @@ lento non occupa il posto.
 - **Vecchio indirizzo dopo un cambio** (`token_webhook_sdi_precedenti`): vale ancora solo per le notifiche delle
   fatture gia' emesse, col provider, l'ambiente e il segreto di allora; una fattura ricevuta li' non entra in
   archivio: se e' vera compare fra gli arrivi scartati (`SCARTATA:INDIRIZZO_SOSTITUITO`) e va caricata a mano, se
-  e' di prova si segnala soltanto. Si conserva solo se c'e' un segreto e un invio aperto o concluso da meno di 30 giorni; il
+  e' di prova si segnala soltanto. Si conserva solo se c'e' un segreto e un invio aperto o concluso da meno di 30 giorni:
+  altrimenti, o dopo la cancellazione, il provider riceve 404 e in WasteFlow non resta traccia della consegna; il
   job della riconciliazione delle notifiche lo cancella 30 giorni dopo l'ultima conclusione, e comunque 12 mesi dopo
   il cambio (con una segnalazione se restano invii aperti in produzione). **Dopo una fuga**
   dell'indirizzo o del segreto serve «Rigenera il token del webhook», che revoca subito tutto: cambiare solo il

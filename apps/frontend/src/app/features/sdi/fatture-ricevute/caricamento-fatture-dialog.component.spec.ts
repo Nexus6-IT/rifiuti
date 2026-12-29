@@ -152,6 +152,58 @@ describe('CaricamentoFattureDialogComponent', () => {
     })
   })
 
+  describe('zip con più file: conferma', () => {
+    const attesa = (nomeFile: string) =>
+      esitoFile({
+        nomeFile,
+        esito: 'DA_CONFERMARE',
+        fatture: [{ ...esitoFile().fatture[0], esito: 'DI_PROVA' }],
+      })
+    const rifiutata = (nomeFile: string) =>
+      esitoFile({
+        nomeFile,
+        esito: 'RIFIUTATO',
+        motivo: null,
+        motivi: ['archiviazione non riuscita, riprova'],
+        fatture: [],
+      })
+    const pulsante = (): HTMLButtonElement => {
+      const e = q('fr-conferma-prova-0')!
+      return (e.querySelector('button') ?? e) as HTMLButtonElement
+    }
+
+    it('un file rifiutato al primo invio mostra l’esito nuovo', () => {
+      servizio.carica.and.returnValues(
+        of({ esiti: [rifiutata('uno.xml'), attesa('due.xml')], ignorati: 0 }),
+        of({
+          esiti: [esitoFile({ nomeFile: 'uno.xml' }), esitoFile({ nomeFile: 'due.xml' })],
+          ignorati: 0,
+        })
+      )
+      scegli(xml('tutti.zip'))
+      pulsante().click()
+      fixture.detectChanges()
+      const testo = q('fr-esito-0')!.textContent!
+      expect(testo).not.toContain('Rifiutata')
+      expect(testo.match(/Archiviata/g)).toHaveSize(2)
+    })
+
+    it('più file in attesa: il pulsante dice quanti e come sceglierne solo alcuni', () => {
+      const esiti = [attesa('uno.xml'), attesa('due.xml'), esitoFile({ nomeFile: 'tre.xml' })]
+      servizio.carica.and.returnValue(of({ esiti, ignorati: 0 }))
+      scegli(xml('tutti.zip'))
+      expect(pulsante().textContent!.trim()).toBe('Archivia come vere tutte e 2')
+      expect(q('fr-esito-0')!.textContent).toContain('caricale con file separati')
+    })
+
+    it('un solo file in attesa: il pulsante resta al singolare', () => {
+      servizio.carica.and.returnValue(of({ esiti: [attesa('uno.xml')], ignorati: 0 }))
+      scegli(xml('tutti.zip'))
+      expect(pulsante().textContent!.trim()).toBe('Archivia come vera')
+      expect(q('fr-esito-0')!.textContent).not.toContain('file separati')
+    })
+  })
+
   it('zip: un esito per voce, col nome della voce', () => {
     servizio.carica.and.returnValue(
       of({
