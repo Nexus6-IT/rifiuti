@@ -65,94 +65,99 @@ export function richiestaConfermaDa(
 /**
  * Dialog delle conferme di una copia cartacea, usato dal caricamento a mano, dalle scansioni salvate e dalla voce di
  * riallineamento. Non invia nulla: riporta la risposta a chi lo mostra, che ripete la stessa richiesta.
+ *
+ * Il dialog si crea e si distrugge con la domanda (`@if`): cambiando solo `visible`, PrimeNG perde una domanda che
+ * arriva mentre quella di prima si sta ancora chiudendo.
  */
 @Component({
   selector: 'app-conferma-copia-cartacea',
   standalone: true,
   imports: [ButtonModule, DatePipe, DialogModule],
   template: `
-    <p-dialog
-      [header]="
-        richiesta?.tipo === 'DA_RICONOSCERE'
-          ? 'È questa la tua copia?'
-          : 'La copia può risultare doppia'
-      "
-      [visible]="!!richiesta"
-      (visibleChange)="$event || annullata.emit()"
-      [modal]="true"
-      [style]="{ width: '34rem' }"
-    >
-      <p data-testid="conferma-copia-messaggio">{{ richiesta?.messaggio }}</p>
-      @for (c of richiesta?.copie ?? []; track c.identificativo) {
-        <section
-          class="copia-ente"
-          [attr.data-testid]="'conferma-copia-voce-' + c.identificativo"
-          [attr.aria-label]="'Copia ' + ($index + 1) + ' presso l’ente'"
-        >
-          <dl>
-            <dt>Caricata il</dt>
-            <dd>
-              {{ c.caricataIl ? (c.caricataIl | date: 'dd/MM/yyyy HH:mm') : 'non indicato' }}
-            </dd>
-            <dt>Caricata da</dt>
-            <dd>
-              {{ c.caricataDa || 'non indicato'
-              }}{{ c.unitaLocale ? ' (' + c.unitaLocale + ')' : '' }}
-            </dd>
-            <dt>Emissione del FIR</dt>
-            <dd>
-              {{ c.dataEmissione ? (c.dataEmissione | date: 'dd/MM/yyyy') : 'non indicata' }}
-            </dd>
-            <dt>Produttore</dt>
-            <dd>{{ c.produttore || 'non indicato' }}</dd>
-            @if (c.note) {
-              <dt>Note</dt>
-              <dd>{{ c.note }}</dd>
-            }
-          </dl>
-          <p-button
-            label="Scarica"
-            icon="pi pi-download"
-            [text]="true"
-            size="small"
-            [loading]="scaricamento() === c.identificativo"
-            (onClick)="scarica(c)"
-            [attr.data-testid]="'conferma-copia-scarica-' + c.identificativo"
-          ></p-button>
-          <p-button
-            label="È questa"
-            icon="pi pi-check"
-            size="small"
-            (onClick)="riconosci(c)"
-            [attr.data-testid]="'conferma-copia-riconosci-' + c.identificativo"
-          ></p-button>
-        </section>
-      }
-      <ng-template pTemplate="footer">
-        <p-button
-          label="Non caricare"
-          [text]="true"
-          (onClick)="annullata.emit()"
-          data-testid="conferma-copia-annulla"
-        ></p-button>
-        @if (richiesta?.tipo === 'DA_RICONOSCERE') {
-          <p-button
-            label="Nessuna di queste"
-            severity="secondary"
-            (onClick)="nessuna()"
-            data-testid="conferma-copia-nessuna"
-          ></p-button>
-        } @else {
-          <p-button
-            label="Carica lo stesso"
-            icon="pi pi-upload"
-            severity="danger"
-            (onClick)="richiesta && risposta.emit(richiesta.risposta)"
-            data-testid="conferma-copia-invia"
-          ></p-button>
+    @if (richiesta) {
+      <p-dialog
+        [header]="
+          richiesta.tipo === 'DA_RICONOSCERE'
+            ? 'È questa la tua copia?'
+            : 'La copia può risultare doppia'
+        "
+        [visible]="true"
+        (visibleChange)="$event || annullata.emit()"
+        [modal]="true"
+        [style]="{ width: '34rem' }"
+      >
+        <p data-testid="conferma-copia-messaggio">{{ richiesta.messaggio }}</p>
+        @for (c of richiesta.copie ?? []; track c.identificativo) {
+          <section
+            class="copia-ente"
+            [attr.data-testid]="'conferma-copia-voce-' + c.identificativo"
+            [attr.aria-label]="'Copia ' + ($index + 1) + ' presso l’ente'"
+          >
+            <dl>
+              <dt>Caricata il</dt>
+              <dd>
+                {{ c.caricataIl ? (c.caricataIl | date: 'dd/MM/yyyy HH:mm') : 'non indicato' }}
+              </dd>
+              <dt>Caricata da</dt>
+              <dd>
+                {{ c.caricataDa || 'non indicato'
+                }}{{ c.unitaLocale ? ' (' + c.unitaLocale + ')' : '' }}
+              </dd>
+              <dt>Emissione del FIR</dt>
+              <dd>
+                {{ c.dataEmissione ? (c.dataEmissione | date: 'dd/MM/yyyy') : 'non indicata' }}
+              </dd>
+              <dt>Produttore</dt>
+              <dd>{{ c.produttore || 'non indicato' }}</dd>
+              @if (c.note) {
+                <dt>Note</dt>
+                <dd>{{ c.note }}</dd>
+              }
+            </dl>
+            <p-button
+              label="Scarica"
+              icon="pi pi-download"
+              [text]="true"
+              size="small"
+              [loading]="scaricamento() === c.identificativo"
+              (onClick)="scarica(c)"
+              [attr.data-testid]="'conferma-copia-scarica-' + c.identificativo"
+            ></p-button>
+            <p-button
+              label="È questa"
+              icon="pi pi-check"
+              size="small"
+              (onClick)="riconosci(c)"
+              [attr.data-testid]="'conferma-copia-riconosci-' + c.identificativo"
+            ></p-button>
+          </section>
         }
-      </ng-template>
-    </p-dialog>
+        <ng-template pTemplate="footer">
+          <p-button
+            label="Non caricare"
+            [text]="true"
+            (onClick)="annullata.emit()"
+            data-testid="conferma-copia-annulla"
+          ></p-button>
+          @if (richiesta.tipo === 'DA_RICONOSCERE') {
+            <p-button
+              label="Nessuna di queste"
+              severity="secondary"
+              (onClick)="nessuna()"
+              data-testid="conferma-copia-nessuna"
+            ></p-button>
+          } @else {
+            <p-button
+              label="Carica lo stesso"
+              icon="pi pi-upload"
+              severity="danger"
+              (onClick)="risposta.emit(richiesta.risposta)"
+              data-testid="conferma-copia-invia"
+            ></p-button>
+          }
+        </ng-template>
+      </p-dialog>
+    }
   `,
   styles: [
     `

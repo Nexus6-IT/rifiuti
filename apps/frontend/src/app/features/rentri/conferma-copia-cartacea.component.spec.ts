@@ -1,6 +1,6 @@
 import { HttpHeaders, HttpResponse } from '@angular/common/http'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
-import { NoopAnimationsModule } from '@angular/platform-browser/animations'
+import { BrowserAnimationsModule, NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { of, throwError } from 'rxjs'
 import { ToastService } from '../../core/services/toast.service'
 import { RentriCopieCartaceeService } from './rentri-copie-cartacee.service'
@@ -172,5 +172,37 @@ describe('ConfermaCopiaCartaceaComponent', () => {
       expect(toast.error).toHaveBeenCalled()
       expect(risposte).toEqual([])
     })
+  })
+})
+
+describe('ConfermaCopiaCartaceaComponent con le animazioni vere', () => {
+  it('la domanda che arriva mentre il dialog di prima si chiude si vede lo stesso', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ConfermaCopiaCartaceaComponent, BrowserAnimationsModule],
+      providers: [
+        { provide: RentriCopieCartaceeService, useValue: {} },
+        { provide: ToastService, useValue: {} },
+      ],
+    }).compileComponents()
+    const fixture = TestBed.createComponent(ConfermaCopiaCartaceaComponent)
+    const attendi = (ms: number) => new Promise(r => setTimeout(r, ms))
+    const mostra = async (richiesta: RichiestaConferma | null, ms: number) => {
+      fixture.componentRef.setInput('richiesta', richiesta)
+      fixture.detectChanges()
+      await attendi(ms)
+      fixture.detectChanges()
+    }
+    await mostra(
+      { tipo: 'DA_RICONOSCERE', messaggio: 'prima domanda', risposta: {}, copie: [COPIA] },
+      400
+    )
+    await mostra(null, 20) // risposta data: il backend replica subito con un'altra domanda
+    await mostra({ tipo: 'DOPPIONE', messaggio: 'seconda domanda', risposta: {} }, 600)
+    const messaggi = document.querySelectorAll('[data-testid="conferma-copia-messaggio"]')
+    expect(messaggi.length).toBe(1)
+    expect(messaggi[0]?.textContent).toContain('seconda domanda')
+    await mostra(null, 400)
+    expect(document.querySelector('.p-dialog-mask')).toBeNull()
+    expect(document.body.classList).not.toContain('p-overflow-hidden')
   })
 })
