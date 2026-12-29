@@ -39,6 +39,8 @@ export interface BloccoRitiro {
 
 export interface RitiroPianificabile {
   id: string
+  /** ISO 8601: a parità di ordine la distinta segue la creazione, poi l'id. */
+  creatoIl: string
   trasportatoreId: string
   punto: Punto | null
   /** null = quantità ignota o in un'unità non di massa: conta zero, con avviso. */
@@ -71,6 +73,8 @@ export type AvvisoTappa =
   | 'QUANTITA_IGNOTA'
   | 'MEZZO_NON_PREFERITO_PER_ZONA'
   | 'ORDINE_BLOCCATO_SPOSTATO'
+  /** Un ritiro con FIR non si scrive: la posizione o l'autista mostrati qui non verranno salvati. */
+  | 'FIR_SENZA_ORDINE_O_AUTISTA'
 
 export type AvvisoGiro =
   | 'PORTATA_SCONOSCIUTA'
@@ -121,6 +125,8 @@ export type CodiceErroreAssegnazione =
   | 'MEZZO_SCONOSCIUTO'
   | 'AUTISTA_SCONOSCIUTO'
   | 'AUTISTA_MANCANTE'
+  /** Troppe tappe prima di un ritiro fermo: con il suo ordine la distinta lo metterebbe prima. */
+  | 'ORDINE_BLOCCATO_IMPOSSIBILE'
 
 export interface ErroreAssegnazione {
   codice: CodiceErroreAssegnazione

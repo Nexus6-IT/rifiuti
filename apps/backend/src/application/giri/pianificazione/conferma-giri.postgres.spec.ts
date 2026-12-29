@@ -30,6 +30,7 @@ import {
   giorno,
   type AziendaGiri,
 } from '../../../test-support/pianificazione-di-test'
+import { GiroService } from '../../campo/giro.service'
 import { ModelliStampaService } from '../../modelli-stampa/modelli-stampa.service'
 import { RitiroConFirError, RitiroModificatoError } from '../../ritiri/errori-ritiri'
 import { StampaRitiriService } from '../../ritiri/stampa-ritiri.service'
@@ -78,6 +79,32 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
     nonAssegnati: [],
     ...extra,
   })
+
+  /** CER e ordine delle righe della distinta del mezzo: ogni ritiro di prova ha un CER suo. */
+  async function distinta(
+    s: Scena
+  ): Promise<Array<{ ordineGiro: number | null; cerCode: string }>> {
+    const pdf = { generateDistintaPDF: jest.fn().mockResolvedValue(Buffer.from('')) }
+    const stampa = new StampaRitiriService(
+      app,
+      new RitiriRepository(),
+      pdf as unknown as PDFService,
+      new ModelliStampaService(app)
+    )
+    await stampa.distinta(s.a.t, DATA_GIRO, s.mezzo)
+    return pdf.generateDistintaPDF.mock.calls[0][0].righe
+  }
+
+  /** Id dei ritiri nel giro che l'autista vede nell'app di campo. */
+  async function giroDellAutista(s: Scena): Promise<string[]> {
+    await owner.autista.update({ where: { id: s.autista }, data: { userId: s.a.utente } })
+    const { ritiri } = await new GiroService(app, new RitiriRepository()).giro(
+      s.a.t,
+      s.a.utente,
+      DATA_GIRO
+    )
+    return ritiri.map(r => r.id)
+  }
 
   /** Quello che la pagina rimanda dopo una proposta non corretta. */
   const daProposta = (p: PropostaGiriVista): RichiestaConferma => ({
@@ -225,6 +252,162 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
     expect(await leggi(libero)).toMatchObject({ automezzoId: s.mezzo, versione: 2 })
   })
 
+  it('FIR annullato fra il controllo e il ricarico dei dati: 409, non azzerato', async () => {
+    const s = await scena()
+    const r = await creaRitiro(owner, s.a, { ordineGiro: 4 })
+    const fir = await creaFirDelRitiro(owner, s.a, r)
+    class RepoConCorsa extends CaricaInputRepository {
+      override async carica(...args: Parameters<CaricaInputRepository['carica']>) {
+        await owner.fIR.update({ where: { id: fir }, data: { status: 'CANCELLED' } })
+        return super.carica(...args)
+      }
+    }
+    await expect(
+      new ConfermaGiriService(app, new RepoConCorsa()).conferma(
+        s.a.t,
+        richiesta(s, [], { nonAssegnati: [tappa(r, 0)] })
+      )
+    ).rejects.toBeInstanceOf(RitiroModificatoError)
+    expect(await leggi(r)).toEqual({ ...INTATTO, ordineGiro: 4 })
+  })
+
+  it('un ritiro nuovo del giorno, assente dai giri inviati: 409 che lo dice, nulla scritto', async () => {
+    const s = await scena()
+    const r = await creaRitiro(owner, s.a)
+    await creaRitiro(owner, s.a)
+    const errore = await conferma.conferma(s.a.t, richiesta(s, [tappa(r)])).catch(e => e)
+    expect(errore).toBeInstanceOf(RitiroModificatoError)
+    expect(errore.message).toContain('ci sono ritiri nuovi')
+    expect(await leggi(r)).toEqual(INTATTO)
+  })
+
+  describe('ritiri fermi senza ordine o senza autista', () => {
+    it('MANUALE con il solo mezzo: prende ordine e autista confermati e resta MANUALE', async () => {
+      const s = await scena()
+      const m = await creaRitiro(owner, s.a, {
+        cerCode: '15 01 01',
+        automezzoId: s.mezzo,
+        pianificazioneOrigine: 'MANUALE',
+      })
+      const r = await creaRitiro(owner, s.a, { cerCode: '15 01 02' })
+      await expect(conferma.conferma(s.a.t, richiesta(s, [tappa(r), tappa(m)]))).resolves.toEqual({
+        aggiornati: 2,
+      })
+      expect(await leggi(m)).toEqual({
+        automezzoId: s.mezzo,
+        autistaId: s.autista,
+        ordineGiro: 2,
+        pianificazioneOrigine: 'MANUALE',
+        versione: 2,
+      })
+      expect((await distinta(s)).map(x => x.cerCode)).toEqual(['15 01 02', '15 01 01'])
+      expect(await giroDellAutista(s)).toEqual([r, m])
+    })
+
+    it("giro di soli MANUALE: l'autista scelto dall'ufficio si salva dove manca", async () => {
+      const s = await scena()
+      const mano = { automezzoId: s.mezzo, pianificazioneOrigine: 'MANUALE' as const }
+      const altro = await creaAutista(owner, s.a, 'Altro')
+      const m1 = await creaRitiro(owner, s.a, { ...mano, ordineGiro: 1 })
+      const m2 = await creaRitiro(owner, s.a, mano)
+      const suo = await creaRitiro(owner, s.a, { ...mano, autistaId: altro, ordineGiro: 3 })
+      await expect(
+        conferma.conferma(s.a.t, richiesta(s, [tappa(m1), tappa(m2), tappa(suo)]))
+      ).resolves.toEqual({ aggiornati: 2 })
+      const atteso = { ...mano, autistaId: s.autista, versione: 2 }
+      expect(await leggi(m1)).toEqual({ ...atteso, ordineGiro: 1 })
+      expect(await leggi(m2)).toEqual({ ...atteso, ordineGiro: 2 })
+      expect(await leggi(suo)).toEqual({ ...mano, autistaId: altro, ordineGiro: 3, versione: 1 })
+      expect(await giroDellAutista(s)).toEqual([m1, m2])
+    })
+
+    it('giro di soli MANUALE senza autista: ammesso, si salva solo la posizione', async () => {
+      const s = await scena()
+      const mano = { automezzoId: s.mezzo, pianificazioneOrigine: 'MANUALE' as const }
+      const m = await creaRitiro(owner, s.a, mano)
+      const corpo = richiesta(s, [tappa(m)])
+      corpo.giri[0].autistaId = null
+      await expect(conferma.conferma(s.a.t, corpo)).resolves.toEqual({ aggiornati: 1 })
+      expect(await leggi(m)).toEqual({ ...mano, autistaId: null, ordineGiro: 1, versione: 2 })
+    })
+
+    it("i valori scelti a mano restano; gli altri si numerano intorno e la distinta è l'anteprima", async () => {
+      const s = await scena()
+      const altro = await creaAutista(owner, s.a, 'Altro')
+      const mano = { automezzoId: s.mezzo, pianificazioneOrigine: 'MANUALE' as const }
+      const terzo = await creaRitiro(owner, s.a, { ...mano, cerCode: '15 01 01', ordineGiro: 3 })
+      const suo = await creaRitiro(owner, s.a, { ...mano, cerCode: '15 01 02', autistaId: altro })
+      const libero = await creaRitiro(owner, s.a, { cerCode: '15 01 03' })
+      // `libero` è al secondo posto, ma «2» verrebbe prima del 3 fermo in testa.
+      await conferma.conferma(s.a.t, richiesta(s, [tappa(terzo), tappa(libero), tappa(suo)]))
+      expect(await leggi(terzo)).toMatchObject({ ordineGiro: 3, autistaId: s.autista })
+      expect(await leggi(suo)).toMatchObject({ ordineGiro: 5, autistaId: altro })
+      expect((await distinta(s)).map(x => [x.ordineGiro, x.cerCode])).toEqual([
+        [3, '15 01 01'],
+        [4, '15 01 03'],
+        [5, '15 01 02'],
+      ])
+    })
+
+    it('una tappa prima di un ritiro fermo al primo posto: rifiutata, nulla scritto', async () => {
+      const s = await scena()
+      const primo = await creaRitiro(owner, s.a, {
+        automezzoId: s.mezzo,
+        ordineGiro: 1,
+        pianificazioneOrigine: 'MANUALE',
+      })
+      const r = await creaRitiro(owner, s.a)
+      const errore = await conferma
+        .conferma(s.a.t, richiesta(s, [tappa(r), tappa(primo)]))
+        .catch(e => e)
+      expect(errore).toBeInstanceOf(PianificazioneNonValidaError)
+      expect(errore.message).toContain('Officina Alfa')
+      expect(await leggi(r)).toEqual(INTATTO)
+    })
+
+    it('FIR senza ordine né autista: avviso in anteprima, mai scritto, in fondo alla distinta', async () => {
+      const s = await scena()
+      const conFir = await creaRitiro(owner, s.a, { cerCode: '15 01 01', automezzoId: s.mezzo })
+      await creaFirDelRitiro(owner, s.a, conFir)
+      const r = await creaRitiro(owner, s.a, { cerCode: '15 01 02' })
+      const p = await pianificazione.proponi(s.a.t, { data: DATA_GIRO })
+      const tappe = new Map(p.giri[0].tappe.map(t => [t.ritiroId, t.avvisi]))
+      expect(tappe.get(conFir)).toEqual(['FIR_SENZA_ORDINE_O_AUTISTA'])
+      expect(tappe.get(r)).toEqual([])
+      const prima = await leggi(conFir)
+      await expect(conferma.conferma(s.a.t, daProposta(p))).resolves.toEqual({ aggiornati: 1 })
+      expect(await leggi(conFir)).toEqual(prima)
+      expect((await distinta(s)).map(x => x.cerCode)).toEqual(['15 01 02', '15 01 01'])
+      expect(await giroDellAutista(s)).toEqual([r])
+    })
+
+    it('ritiro fermo inviato su un mezzo che non è il suo: 409, nulla scritto', async () => {
+      const s = await scena()
+      const m = await creaRitiro(owner, s.a, {
+        automezzoId: await creaMezzo(owner, s.a),
+        pianificazioneOrigine: 'MANUALE',
+      })
+      const prima = await leggi(m)
+      await expect(conferma.conferma(s.a.t, richiesta(s, [tappa(m)]))).rejects.toBeInstanceOf(
+        RitiroModificatoError
+      )
+      expect(await leggi(m)).toEqual(prima)
+    })
+
+    it("avvisa l'autista che riceve il ritiro fermo", async () => {
+      const s = await scena()
+      const m = await creaRitiro(owner, s.a, {
+        dataPrevista: giorno(oggiRoma()),
+        automezzoId: s.mezzo,
+        ordineGiro: 1,
+        pianificazioneOrigine: 'MANUALE',
+      })
+      await conferma.conferma(s.a.t, richiesta(s, [tappa(m)], { data: oggiRoma() }))
+      await new Promise(res => setImmediate(res))
+      expect(notifica.notificaGiroModificato).toHaveBeenCalledWith(s.a.t, [s.autista])
+    })
+  })
+
   it('due giri tutti FIR con lo stesso autista non impediscono di confermare un ritiro libero', async () => {
     const s = await scena()
     const m2 = await creaMezzo(owner, s.a)
@@ -287,7 +470,8 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
     ).resolves.toEqual({ aggiornati: 1 })
     expect(await leggi(nelGiro)).toEqual({ ...manuale, versione: 1 })
     expect(await leggi(fuori)).toEqual({ ...manuale, versione: 1 })
-    expect(await leggi(libero)).toMatchObject({ ordineGiro: 2, versione: 2 })
+    // Dopo il 5 scelto a mano: con 2 la distinta lo metterebbe prima.
+    expect(await leggi(libero)).toMatchObject({ ordineGiro: 6, versione: 2 })
   })
 
   it('MANUALE sbloccato: azzerato fra i non assegnati, riscritto dentro un giro', async () => {
@@ -348,8 +532,8 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
       produttoreSedeId: senza.sedeId,
     })
     for (const corpo of [
-      richiesta(s, [tappa(r)], { nonAssegnati: [tappa(r)] }),
-      richiesta(s, [], { nonAssegnati: [tappa(r), tappa(r)] }),
+      richiesta(s, [tappa(r)], { nonAssegnati: [tappa(r), tappa(senzaPunto)] }),
+      richiesta(s, [], { nonAssegnati: [tappa(r), tappa(r), tappa(senzaPunto)] }),
       richiesta(s, [tappa(r), tappa(senzaPunto)]),
     ]) {
       await expect(conferma.conferma(s.a.t, corpo)).rejects.toBeInstanceOf(
@@ -416,17 +600,7 @@ describe('Conferma dei giri — Postgres reale, ruolo wasteflow_app', () => {
     const r2 = await creaRitiro(owner, s.a, { cerCode: '15 01 02' })
     const r3 = await creaRitiro(owner, s.a, { cerCode: '15 01 03' })
     await conferma.conferma(s.a.t, richiesta(s, [tappa(r3), tappa(r1), tappa(r2)]))
-    const pdf = { generateDistintaPDF: jest.fn().mockResolvedValue(Buffer.from('')) }
-    const stampa = new StampaRitiriService(
-      app,
-      new RitiriRepository(),
-      pdf as unknown as PDFService,
-      new ModelliStampaService(app)
-    )
-    await stampa.distinta(s.a.t, DATA_GIRO, s.mezzo)
-    const righe: Array<{ ordineGiro: number; cerCode: string }> =
-      pdf.generateDistintaPDF.mock.calls[0][0].righe
-    expect(righe.map(r => [r.ordineGiro, r.cerCode])).toEqual([
+    expect((await distinta(s)).map(r => [r.ordineGiro, r.cerCode])).toEqual([
       [1, '15 01 03'],
       [2, '15 01 01'],
       [3, '15 01 02'],

@@ -526,6 +526,23 @@ describe('pianificaGiri', () => {
     expect(senzaAltri.nonAssegnati).toEqual([{ ritiroId: 'R3', motivo: 'NESSUN_MEZZO_O_AUTISTA' }])
   })
 
+  it('1000 ritiri su un mezzo senza portata: meno di 2 secondi di CPU, stesso esito a input mescolato', () => {
+    const g = creaGeneratore(7)
+    const ritiri = Array.from({ length: 1000 }, (_, i) =>
+      ritiro(`R${i}`, {
+        punto: { lat: 41 + g.intero(0, 10000) / 10000, lon: 12 + g.intero(0, 10000) / 10000 },
+      })
+    )
+    const input = { mezzi: [mezzo('M1', { portataKg: null })], autisti: [autista('A1')], ritiri }
+    // Tempo di CPU, non di orologio: un server occupato non deve far fallire il test.
+    const inizio = process.cpuUsage()
+    const p = pianifica(input)
+    const { user, system } = process.cpuUsage(inizio)
+    expect((user + system) / 1000).toBeLessThan(2000)
+    expect(p.giri[0].tappe).toHaveLength(1000)
+    expect(pianifica({ ...input, ritiri: [...ritiri].reverse() })).toEqual(p)
+  }, 60_000)
+
   it('quantità ignota: assegnato con avviso, carico invariato', () => {
     const p = pianifica({
       mezzi: [mezzo('M1')],

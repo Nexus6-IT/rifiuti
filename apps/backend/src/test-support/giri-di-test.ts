@@ -37,6 +37,7 @@ export const ritiro = (
   campi: Partial<RitiroPianificabile> = {}
 ): RitiroPianificabile => ({
   id,
+  creatoIl: '2026-12-01T08:00:00.000Z',
   trasportatoreId: 'T1',
   punto: { lat: 41.95, lon: 12.55 },
   kg: 100,

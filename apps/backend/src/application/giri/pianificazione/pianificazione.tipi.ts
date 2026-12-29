@@ -46,6 +46,8 @@ export interface RichiestaConferma {
 export interface RitiroInAnteprima extends RitiroVersionato {
   trasportatoreId: string
   motivoBlocco: 'MANUALE' | 'FIR' | null
+  /** Ritiro fermo con un autista già salvato: quello del giro non è solo una proposta. */
+  autistaSalvato: boolean
   produttore: string
   /** Denominazione della sede, o via e civico. */
   sede: string

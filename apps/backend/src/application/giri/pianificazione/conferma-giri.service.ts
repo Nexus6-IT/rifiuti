@@ -9,7 +9,12 @@
  */
 import { Inject, Injectable, Optional } from '@nestjs/common'
 import type { Prisma } from '@prisma/client'
-import { distanzeInLineaDAria, valutaGiri, type ErroreAssegnazione } from '../../../domain/giri'
+import {
+  distanzeInLineaDAria,
+  ordiniSalvati,
+  verificaAssegnazione,
+  type ErroreAssegnazione,
+} from '../../../domain/giri'
 import { PrismaService } from '../../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../../pese/nel-contesto-tenant'
 import { RitiroConFirError, RitiroModificatoError } from '../../ritiri/errori-ritiri'
@@ -38,8 +43,17 @@ interface RitiroBloccato {
 interface TappaDaScrivere {
   ritiroId: string
   automezzoId: string
-  autistaId: string
+  autistaId: string | null
   ordine: number
+}
+
+/** Tutto ciò che la conferma scrive, già deciso. */
+interface Scritture {
+  /** Ritiri liberi, o MANUALE sbloccati: mezzo, autista e ordine del giro. */
+  assegnati: TappaDaScrivere[]
+  /** MANUALE non sbloccati a cui mancano ordine o autista: prendono solo quelli. */
+  completati: TappaDaScrivere[]
+  azzerati: string[]
 }
 
 const TRANSAZIONE = { timeout: 30_000, maxWait: 5_000 }
@@ -77,23 +91,15 @@ export class ConfermaGiriService {
     await this.verificaNonCambiati(tx, tenantId, richiesta.data, inviati, prima)
 
     const dati = await this.repo.carica(tx, tenantId, richiesta)
+    verificaAncoraAttuali(inviati, dati)
     this.verificaGiri(richiesta, dati)
 
-    // I bloccati (FIR, o MANUALE non sbloccati) restano come sono, dovunque compaiano.
-    const fermi = new Set(dati.input.ritiri.filter(r => r.blocco !== null).map(r => r.id))
-    const tappe = richiesta.giri.flatMap(({ automezzoId, autistaId, tappe }) =>
-      tappe.flatMap(({ ritiroId }, i): TappaDaScrivere[] =>
-        // Senza autista un giro ha solo tappe bloccate: altrimenti `verificaGiri` lo ha già rifiutato.
-        autistaId === null || fermi.has(ritiroId)
-          ? []
-          : [{ ritiroId, automezzoId, autistaId, ordine: i + 1 }]
-      )
-    )
-    const daAzzerare = richiesta.nonAssegnati.map(r => r.ritiroId).filter(id => !fermi.has(id))
-
+    const scritture = daScrivere(richiesta, dati)
     const aggiornati =
-      (await this.assegna(tx, tenantId, tappe)) + (await this.azzera(tx, tenantId, daAzzerare))
-    return { aggiornati, autisti: autistiDaAvvisare(prima, tappe, daAzzerare) }
+      (await this.assegna(tx, tenantId, scritture.assegnati)) +
+      (await this.completa(tx, tenantId, scritture.completati)) +
+      (await this.azzera(tx, tenantId, scritture.azzerati))
+    return { aggiornati, autisti: autistiDaAvvisare(prima, scritture) }
   }
 
   private async blocca(
@@ -142,7 +148,7 @@ export class ConfermaGiriService {
   }
 
   private verificaGiri(richiesta: RichiestaConferma, dati: DatiPianificazione): void {
-    const { errori } = valutaGiri(
+    const { errori } = verificaAssegnazione(
       dati.input,
       {
         giri: richiesta.giri.map(g => ({
@@ -162,7 +168,7 @@ export class ConfermaGiriService {
       visti.add(ritiroId)
     }
     const messaggi = tutti.map(e => messaggioErrore(e, dati))
-    // `valutaGiri` li rimette fra i non assegnati senza un errore: qui sarebbero scritti lo stesso.
+    // Il dominio li rimette fra i non assegnati senza un errore: qui sarebbero scritti lo stesso.
     for (const r of dati.input.ritiri) {
       if (nelGiro.has(r.id) && r.punto === null && r.blocco === null) {
         messaggi.push(
@@ -189,6 +195,24 @@ export class ConfermaGiriService {
       WHERE r.id = v.id AND r.tenant_id = ${tenantId}::uuid`
   }
 
+  /** Riempie solo ciò che manca: i valori scelti a mano e l'origine restano. */
+  private async completa(
+    tx: Tx,
+    tenantId: string,
+    tappe: readonly TappaDaScrivere[]
+  ): Promise<number> {
+    if (tappe.length === 0) return 0
+    // Prisma non accetta null negli array dei parametri: '' vale «nessun autista».
+    return tx.$executeRaw`
+      UPDATE ritiri r
+      SET autista_id = COALESCE(r.autista_id, NULLIF(v.autista_id, '')::uuid),
+          ordine_giro = COALESCE(r.ordine_giro, v.ordine::smallint),
+          versione = r.versione + 1, updated_at = now()
+      FROM unnest(${tappe.map(t => t.ritiroId)}::uuid[], ${tappe.map(t => t.autistaId ?? '')}::text[],
+                  ${tappe.map(t => t.ordine)}::int[]) AS v(id, autista_id, ordine)
+      WHERE r.id = v.id AND r.tenant_id = ${tenantId}::uuid`
+  }
+
   private async azzera(tx: Tx, tenantId: string, ids: string[]): Promise<number> {
     const { count } = await tx.ritiro.updateMany({
       where: { tenantId, id: { in: ids } },
@@ -212,14 +236,63 @@ export class ConfermaGiriService {
   }
 }
 
+/**
+ * Confronta i ritiri inviati con quelli appena ricaricati. Il lock ferma le modifiche al ritiro ma non
+ * l'annullamento del suo FIR: un ritiro inviato come fermo (versione 0) che non lo è più verrebbe scritto
+ * senza che chi conferma lo sappia. Lo stesso per un ritiro fermo spostato su un altro mezzo e per i
+ * ritiri nuovi, che non erano nell'anteprima.
+ */
+function verificaAncoraAttuali(
+  inviati: readonly RitiroVersionato[],
+  { ritiri }: DatiPianificazione
+): void {
+  for (const { ritiroId, versione } of inviati) {
+    const attuale = ritiri.get(ritiroId)
+    if (attuale && attuale.versione !== versione) throw new RitiroModificatoError()
+  }
+  const noti = new Set(inviati.map(r => r.ritiroId))
+  if ([...ritiri.keys()].some(id => !noti.has(id))) {
+    throw new RitiroModificatoError(
+      'Nel frattempo ci sono ritiri nuovi in questa data: ricalcola i giri e riprova.'
+    )
+  }
+}
+
+function daScrivere(richiesta: RichiestaConferma, { input }: DatiPianificazione): Scritture {
+  const ritiri = new Map(input.ritiri.map(r => [r.id, r]))
+  const assegnati: TappaDaScrivere[] = []
+  const completati: TappaDaScrivere[] = []
+  for (const { automezzoId, autistaId, tappe } of richiesta.giri) {
+    const delGiro = tappe.flatMap(t => ritiri.get(t.ritiroId) ?? [])
+    const { ordini } = ordiniSalvati(delGiro)
+    delGiro.forEach(({ id: ritiroId, blocco }, i) => {
+      // Il ritiro fermo sta sul suo mezzo: un giro diverso non è quello salvato.
+      if (blocco && blocco.automezzoId !== automezzoId) throw new RitiroModificatoError()
+      const ordine = ordini[i]
+      if (ordine === null || blocco?.motivo === 'FIR') return
+      if (!blocco) {
+        // Senza autista un giro ha solo tappe ferme: altrimenti `verificaGiri` lo ha già rifiutato.
+        assegnati.push({ ritiroId, automezzoId, autistaId, ordine })
+      } else if (blocco.ordineGiro === null || (blocco.autistaId === null && autistaId !== null)) {
+        const suo = blocco.autistaId ?? autistaId
+        completati.push({ ritiroId, automezzoId, autistaId: suo, ordine })
+      }
+    })
+  }
+  const azzerati = richiesta.nonAssegnati
+    .map(r => r.ritiroId)
+    .filter(id => ritiri.get(id)?.blocco === null)
+  return { assegnati, completati, azzerati }
+}
+
 /** Autisti di prima e di dopo dei ritiri che cambiano davvero mezzo, autista o posizione. */
 function autistiDaAvvisare(
   prima: ReadonlyMap<string, RitiroBloccato>,
-  tappe: readonly TappaDaScrivere[],
-  azzerati: readonly string[]
+  { assegnati, completati, azzerati }: Scritture
 ): string[] {
   const dopo = [
-    ...tappe,
+    ...assegnati,
+    ...completati,
     ...azzerati.map(ritiroId => ({ ritiroId, automezzoId: null, autistaId: null, ordine: null })),
   ]
   const autisti = dopo.flatMap(d => {

@@ -10,7 +10,7 @@ import {
 import { distanzeInLineaDAria } from './distanze'
 import { pianificaGiri } from './pianifica-giri'
 import type { Assegnazione, InputPianificazione } from './tipi'
-import { valutaGiri } from './valuta-giri'
+import { valutaGiri, verificaAssegnazione } from './valuta-giri'
 
 type GiroAssegnato = Assegnazione['giri'][number]
 const giro = (
@@ -120,6 +120,43 @@ describe('valutaGiri', () => {
       )
       expect(errori).toEqual([{ codice: 'AUTISTA_DUPLICATO', automezzoId: 'M2', autistaId: 'A1' }])
       expect(proposta.giri.flatMap(g => g.avvisi)).toEqual([])
+    })
+  })
+
+  it('una tappa prima di un ritiro fermo al primo posto: errore, la distinta non lo rispetterebbe', () => {
+    const fermo = ritiro('R1', { blocco: blocco({ automezzoId: 'M2', ordineGiro: 1 }) })
+    const ritiri = [fermo, ritiro('R2')]
+    expect(valuta({ ...base, ritiri }, giro('M2', 'A2', 'R2', 'R1')).errori).toEqual([
+      { codice: 'ORDINE_BLOCCATO_IMPOSSIBILE', ritiroId: 'R1', automezzoId: 'M2' },
+    ])
+    expect(valuta({ ...base, ritiri }, giro('M2', 'A2', 'R1', 'R2')).errori).toEqual([])
+  })
+
+  it.each([
+    ['FIR', null, 'A2', ['FIR_SENZA_ORDINE_O_AUTISTA']],
+    ['FIR', 1, null, ['FIR_SENZA_ORDINE_O_AUTISTA']],
+    ['FIR', 1, 'A2', []],
+    ['MANUALE', null, null, []],
+  ] as const)(
+    'blocco %s con ordine %p e autista %p: avvisi %p',
+    (motivo, ordineGiro, au, attesi) => {
+      const suo = blocco({ motivo, automezzoId: 'M2', autistaId: au, ordineGiro })
+      const { proposta } = valuta(
+        { ...base, ritiri: [ritiro('R1', { blocco: suo })] },
+        giro('M2', 'A2', 'R1')
+      )
+      expect(proposta.giri[0].tappe[0].avvisi).toEqual(attesi)
+    }
+  )
+
+  it('verificaAssegnazione: stessi giri ed errori, senza i motivi degli omessi', () => {
+    const input = inputGiri(base)
+    const assegnazione = { giri: [giro('M2', 'A2', 'R1'), giro('M9', null)] }
+    const { proposta, errori } = valutaGiri(input, assegnazione, distanzeInLineaDAria)
+    expect(errori).toHaveLength(1)
+    expect(verificaAssegnazione(input, assegnazione, distanzeInLineaDAria)).toEqual({
+      giri: proposta.giri,
+      errori,
     })
   })
 

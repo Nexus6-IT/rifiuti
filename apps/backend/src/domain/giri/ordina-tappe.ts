@@ -7,12 +7,19 @@ interface ConPunto {
 }
 
 export interface TappaOrdinabile extends ConPunto {
+  creatoIl: string
   fascia: Fascia
   blocco: BloccoRitiro | null
 }
 
 /** Sotto questa soglia (km) un'inversione non è un miglioramento ma rumore: garantisce la fine del 2-opt. */
 const MIGLIORIA_MINIMA_KM = 1e-9
+/**
+ * Tetto al lavoro del 2-opt, in coppie di tappe confrontate: un giro di 100 tappe finisce molto prima, uno
+ * di 1000 si ferma al percorso trovato fin lì. Conta i confronti e non il tempo: l'esito resta lo stesso
+ * su ogni server.
+ */
+const CONFRONTI_MASSIMI = 1_000_000
 const SEGMENTI: readonly Fascia[] = ['MATTINA', null, 'POMERIGGIO']
 
 /** Nearest-neighbour. Senza partenza comincia dalla tappa con (lat, lon, id) minimo. */
@@ -38,7 +45,8 @@ export function vicinoPiuVicino<T extends ConPunto>(
 
 /**
  * 2-opt con estremi fissi: la partenza (o, se manca, la prima tappa) e l'ultima tappa non si muovono,
- * così il segmento seguente e il ritorno non peggiorano. Applica la prima miglioria trovata e ricomincia.
+ * così il segmento seguente e il ritorno non peggiorano. Applica la prima miglioria trovata e ricomincia,
+ * finché ce n'è una o fino a `CONFRONTI_MASSIMI`.
  */
 export function sciogliIncroci<T extends ConPunto>(
   partenza: Punto | null,
@@ -50,13 +58,23 @@ export function sciogliIncroci<T extends ConPunto>(
   const prima = partenza ? 0 : 1
   const ultima = percorso.length - 2
 
+  // Lunghezza del tratto che arriva a ogni tappa: cambia solo dopo una miglioria.
+  const tratti: number[] = []
+  const misura = (): void => {
+    for (let i = prima; i < percorso.length; i++) tratti[i] = distanze.km(punto(i - 1), punto(i))
+  }
+  misura()
+
+  let confronti = 0
   const miglioraUnaVolta = (): boolean => {
     for (let i = prima; i < ultima; i++) {
       for (let j = i + 1; j <= ultima; j++) {
-        const adesso = distanze.km(punto(i - 1), punto(i)) + distanze.km(punto(j), punto(j + 1))
+        if (++confronti > CONFRONTI_MASSIMI) return false
+        const adesso = tratti[i] + tratti[j + 1]
         const invertito = distanze.km(punto(i - 1), punto(j)) + distanze.km(punto(i), punto(j + 1))
         if (adesso - invertito > MIGLIORIA_MINIMA_KM) {
           percorso.splice(i, j - i + 1, ...percorso.slice(i, j + 1).reverse())
+          misura()
           return true
         }
       }
@@ -89,7 +107,7 @@ export function ordinaTappe<T extends TappaOrdinabile>(
 
   const fissi = ordinaPer(
     tappe.filter(t => ordineFisso(t) !== null),
-    t => [ordineFisso(t) ?? 0, t.id]
+    t => [ordineFisso(t) ?? 0, t.creatoIl, t.id]
   )
   let primaLibera = 0
   for (const t of fissi) {

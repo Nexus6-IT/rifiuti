@@ -48,6 +48,7 @@ interface Zona {
 const SELECT_RITIRO = {
   id: true,
   versione: true,
+  createdAt: true,
   trasportatoreId: true,
   automezzoId: true,
   autistaId: true,
@@ -258,7 +259,7 @@ export class CaricaInputRepository {
 }
 
 /** Il FIR vince: un ritiro con FIR attivo non si sblocca. */
-function motivoBlocco(
+function motivoDelBlocco(
   r: RigaRitiro,
   sbloccati: ReadonlySet<string>
 ): BloccoRitiro['motivo'] | null {
@@ -272,10 +273,11 @@ function pianificabile(
   zone: ReadonlyMap<string, Zona>,
   giorno: number
 ): RitiroPianificabile {
-  const motivo = motivoBlocco(r, sbloccati)
+  const motivo = motivoDelBlocco(r, sbloccati)
   const zona = zone.get(chiaveComune(r.produttoreSede.comune, r.produttoreSede.provincia))
   return {
     id: r.id,
+    creatoIl: r.createdAt.toISOString(),
     trasportatoreId: r.trasportatoreId,
     punto: punto(r.produttoreSede),
     kg: quantitaInKg(r.quantitaPresunta.toNumber(), r.unita),
@@ -293,13 +295,15 @@ function pianificabile(
 }
 
 function inAnteprima(r: RigaRitiro, sbloccati: ReadonlySet<string>): RitiroInAnteprima {
+  const motivoBlocco = motivoDelBlocco(r, sbloccati)
   const s = r.produttoreSede
   const quantita = r.quantitaPresunta.toNumber()
   return {
     ritiroId: r.id,
     versione: r.firs.length > 0 ? VERSIONE_CON_FIR : r.versione,
     trasportatoreId: r.trasportatoreId,
-    motivoBlocco: motivoBlocco(r, sbloccati),
+    motivoBlocco,
+    autistaSalvato: motivoBlocco !== null && r.autistaId !== null,
     produttore: r.produttore.ditta.ragioneSociale,
     sede: s.denominazione || `${s.via} ${s.civico}`,
     comune: s.comune,

@@ -40,6 +40,8 @@ function avvisiTappa(
   }
   const ordineFisso = r.blocco?.ordineGiro ?? null
   if (ordineFisso !== null && ordineFisso !== ordine) avvisi.push('ORDINE_BLOCCATO_SPOSTATO')
+  if (r.blocco?.motivo === 'FIR' && (ordineFisso === null || r.blocco.autistaId === null))
+    avvisi.push('FIR_SENZA_ORDINE_O_AUTISTA')
   return avvisi
 }
 

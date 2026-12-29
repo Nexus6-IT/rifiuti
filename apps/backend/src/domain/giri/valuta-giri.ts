@@ -5,12 +5,14 @@ import {
   soloBloccate,
   type GiroComposto,
 } from './componi-giro'
+import { ordiniSalvati } from './ordini-salvati'
 import { pianificaGiri } from './pianifica-giri'
 import type {
   Assegnazione,
   AutistaPianificabile,
   CalcoloDistanze,
   ErroreAssegnazione,
+  Giro,
   InputPianificazione,
   MezzoPianificabile,
   PropostaGiri,
@@ -47,6 +49,30 @@ export function valutaGiri(
   assegnazione: Assegnazione,
   distanze: CalcoloDistanze
 ): { proposta: PropostaGiri; errori: ErroreAssegnazione[] } {
+  const { composti, errori, ritiriVisti } = componiAssegnazione(input, assegnazione, distanze)
+  const collocati = new Set(composti.flatMap(c => c.giro.tappe.map(t => t.ritiroId)))
+  const omessi = input.ritiri.filter(r => !collocati.has(r.id))
+  return {
+    proposta: componiProposta(composti, motiviOmessi(omessi, ritiriVisti, input, distanze)),
+    errori,
+  }
+}
+
+/** Come `valutaGiri` senza i motivi dei non assegnati, che ricalcolano l'intera proposta: per la conferma. */
+export function verificaAssegnazione(
+  input: InputPianificazione,
+  assegnazione: Assegnazione,
+  distanze: CalcoloDistanze
+): { giri: Giro[]; errori: ErroreAssegnazione[] } {
+  const { composti, errori } = componiAssegnazione(input, assegnazione, distanze)
+  return { giri: componiProposta(composti, []).giri, errori }
+}
+
+function componiAssegnazione(
+  input: InputPianificazione,
+  assegnazione: Assegnazione,
+  distanze: CalcoloDistanze
+): { composti: GiroComposto[]; errori: ErroreAssegnazione[]; ritiriVisti: Set<string> } {
   const depositi = new Map(input.trasportatori.map(t => [t.id, t.deposito]))
   const mezzi = perId(input.mezzi)
   const autisti = perId(input.autisti)
@@ -93,6 +119,8 @@ export function valutaGiri(
 
     if (autistaId === null && tappe.some(r => r.blocco === null))
       errori.push({ codice: 'AUTISTA_MANCANTE', automezzoId })
+    for (const r of ordiniSalvati(tappe).impossibili)
+      errori.push({ codice: 'ORDINE_BLOCCATO_IMPOSSIBILE', ritiroId: r.id, automezzoId })
     composti.push(
       componiGiro(mezzo, autistaId, tappe, depositi.get(mezzo.trasportatoreId) ?? null, distanze)
     )
@@ -105,11 +133,7 @@ export function valutaGiri(
       errori.push({ codice: 'AUTISTA_DUPLICATO', automezzoId, autistaId: autistaId ?? undefined })
   }
 
-  const omessi = input.ritiri.filter(r => !collocati.has(r.id))
-  return {
-    proposta: componiProposta(composti, motiviOmessi(omessi, ritiriVisti, input, distanze)),
-    errori,
-  }
+  return { composti, errori, ritiriVisti }
 }
 
 /**

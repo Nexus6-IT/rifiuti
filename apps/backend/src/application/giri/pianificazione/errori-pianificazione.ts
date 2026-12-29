@@ -45,5 +45,7 @@ export function messaggioErrore(
       return 'Un autista non è disponibile in questa data.'
     case 'AUTISTA_MANCANTE':
       return `Scegli l’autista per ${mezzo}.`
+    case 'ORDINE_BLOCCATO_IMPOSSIBILE':
+      return `${ritiro} ha una posizione già fissata nel giro: sposta dopo di lui le tappe che lo precedono, o sbloccalo.`
   }
 }

@@ -25,5 +25,10 @@ export function minimoPer<T>(
   elenco: readonly T[],
   chiave: (x: NoInfer<T>) => Chiave
 ): T | undefined {
-  return ordinaPer(elenco, chiave)[0]
+  let minimo: { x: T; k: Chiave } | undefined
+  for (const x of elenco) {
+    const k = chiave(x)
+    if (!minimo || confronta(k, minimo.k) < 0) minimo = { x, k }
+  }
+  return minimo?.x
 }

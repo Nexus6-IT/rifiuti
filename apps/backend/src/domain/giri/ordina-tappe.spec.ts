@@ -13,6 +13,7 @@ const t = (
   ordineGiro?: number | null
 ) => ({
   id,
+  creatoIl: '',
   punto: { lat, lon },
   fascia,
   blocco:
@@ -104,6 +105,14 @@ describe('ordinaTappe', () => {
     ])
     const pari = [t('b', 1, 0, null, 1), t('x', 2, 0), t('a', 1, 0, null, 1)]
     expect(ids(ordinaTappe(pari, deposito, piano))).toEqual(['a', 'b', 'x'])
+  })
+
+  it('a parità di ordine vince il ritiro creato prima, come nella distinta', () => {
+    const pari = [
+      { ...t('a', 1, 0, null, 1), creatoIl: '2026-12-02T00:00:00.000Z' },
+      { ...t('b', 1, 0, null, 1), creatoIl: '2026-12-01T00:00:00.000Z' },
+    ]
+    expect(ids(ordinaTappe(pari, deposito, piano))).toEqual(['b', 'a'])
   })
 
   it("non modifica l'input", () => {

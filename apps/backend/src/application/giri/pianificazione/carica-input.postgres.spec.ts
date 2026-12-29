@@ -86,6 +86,7 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
     expect(input.ritiri).toEqual([
       {
         id: r,
+        creatoIl: expect.any(String),
         trasportatoreId: a.principale.ruoloId,
         punto: { lat: 41.95, lon: 12.55 },
         kg: 1500,
@@ -276,6 +277,7 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
                 ordine: 1,
                 bloccata: false,
                 motivoBlocco: null,
+                autistaSalvato: false,
                 avvisi: [],
                 produttore: 'Officina Alfa',
                 sede: 'Via Roma 1',
@@ -401,6 +403,39 @@ describe('Pianificazione dei giri, dati di partenza — Postgres reale, ruolo wa
       expect(p.giri[0].tappe.map(t => t.ritiroId)).toEqual([lontano, altro])
       expect(p.nonAssegnati.map(n => [n.ritiroId, n.motivo])).toEqual([[tolto, 'TOLTO_A_MANO']])
       expect(p.errori).toEqual([])
+    })
+
+    it('autistaSalvato: solo i ritiri fermi con un autista già salvato, in proposta e in valutazione', async () => {
+      const a = await azienda()
+      const automezzoId = await creaMezzo(owner, a)
+      const autistaId = await creaAutista(owner, a, 'Bianchi')
+      const mano = { automezzoId, pianificazioneOrigine: 'MANUALE' as const }
+      const scelto = await creaRitiro(owner, a, { ...mano, autistaId })
+      const senza = await creaRitiro(owner, a, mano)
+      const sbloccato = await creaRitiro(owner, a, { ...mano, autistaId })
+      const proposto = await creaRitiro(owner, a, {
+        automezzoId,
+        autistaId,
+        pianificazioneOrigine: 'PROPOSTA',
+      })
+      const conFir = await creaRitiro(owner, a, { autistaId })
+      await creaFirDelRitiro(owner, a, conFir)
+      const base = { data: DATA_GIRO, sbloccati: [sbloccato] }
+      const atteso = new Map([
+        [scelto, true],
+        [senza, false],
+        [sbloccato, false],
+        [proposto, false],
+        [conFir, true],
+      ])
+      const ritiroIds = [scelto, senza, sbloccato, proposto]
+      for (const p of [
+        await servizio.proponi(a.t, base),
+        await servizio.valuta(a.t, { ...base, giri: [{ automezzoId, autistaId, ritiroIds }] }),
+      ]) {
+        const visti = [...p.giri.flatMap(g => g.tappe), ...p.nonAssegnati]
+        expect(new Map(visti.map(r => [r.ritiroId, r.autistaSalvato]))).toEqual(atteso)
+      }
     })
 
     it('un ritiro con FIR esce con versione 0', async () => {
