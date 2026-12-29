@@ -372,6 +372,35 @@ describe('AuthService', () => {
       expect(routerSpy.navigate).not.toHaveBeenCalled()
     })
 
+    it('con token scaduto rinnova prima di chiedere il profilo', () => {
+      localStorage.setItem('accessToken', makeToken({ id: 'user-1', exp: pastExp() }))
+      localStorage.setItem('refreshToken', 'rt')
+      makeService()
+      httpMock.expectNone(`${api}/auth/profile`)
+      const nuovo = validToken()
+      httpMock.expectOne(`${api}/auth/refresh`).flush({ accessToken: nuovo })
+      httpMock.expectOne(`${api}/auth/profile`).flush(mockUser)
+      expect(localStorage.getItem('accessToken')).toBe(nuovo)
+    })
+
+    for (const status of [200, 401]) {
+      it(`login fatto mentre si rinnova la sessione vecchia (${status}): resta quella nuova`, () => {
+        localStorage.setItem('accessToken', makeToken({ id: 'user-1', exp: pastExp() }))
+        localStorage.setItem('refreshToken', 'rt')
+        const service = makeService()
+        const rinnovo = httpMock.expectOne(`${api}/auth/refresh`)
+        const nuovo = validToken({ id: 'user-2' })
+        service.completeSpidLogin(nuovo, 'rt-nuovo').subscribe()
+        if (status === 200) rinnovo.flush({ accessToken: 'della-vecchia' })
+        else rinnovo.flush(null, { status, statusText: 'KO' })
+
+        expect(localStorage.getItem('accessToken')).toBe(nuovo)
+        expect(localStorage.getItem('refreshToken')).toBe('rt-nuovo')
+        httpMock.match(`${api}/auth/profile`).forEach(r => r.flush({ ...mockUser, id: 'user-2' }))
+        expect(service.currentUser()?.id).toBe('user-2')
+      })
+    }
+
     it('su 401 tenta il refresh e ripristina la sessione', () => {
       localStorage.setItem('accessToken', validToken())
       localStorage.setItem('refreshToken', 'rt')

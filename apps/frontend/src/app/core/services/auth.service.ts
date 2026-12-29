@@ -48,13 +48,17 @@ const ATTESA_LOGOUT_MS = 5000
 /** Attesa massima per togliere il telefono dagli avvisi push: non deve consumare quella del logout. */
 const ATTESA_RIMOZIONE_PUSH_MS = 2000
 
+/** Non c'e' nulla con cui rinnovare: la sessione e' finita. */
+export class RefreshTokenMancante extends Error {}
+
 /**
  * Vero se il rinnovo del token dice che la sessione e' finita: il backend lo rifiuta con 400, 401 o
  * 403, oppure il refresh token non c'e' piu'. Rete assente, deploy in corso, 429 e 503 non dicono
  * nulla sulla sessione: i token restano e si riprova alla richiesta dopo.
  */
 export function sessioneRifiutata(errore: unknown): boolean {
-  return !(errore instanceof HttpErrorResponse) || [400, 401, 403].includes(errore.status)
+  if (errore instanceof HttpErrorResponse) return [400, 401, 403].includes(errore.status)
+  return errore instanceof RefreshTokenMancante
 }
 
 @Injectable({
@@ -118,6 +122,8 @@ export class AuthService {
    *  - Se il token è valido (claim `exp` non scaduto) consideriamo l'utente
    *    autenticato SUBITO (ottimisticamente, dal token decodificato), così il
    *    guard non fallisce nemmeno prima che /auth/profile risponda.
+   *  - Se è scaduto ma c'è il refresh token, prima si rinnova: `authGuard` e le richieste della
+   *    pagina aspettano lo stesso rinnovo. L'utente si conosce già dal token vecchio.
    *  - Proviamo comunque a idratare la sessione con getSession():
    *      · su 401 tentiamo un refresh; solo se ANCHE il refresh fallisce facciamo
    *        logout pulito (clearSession, NON localStorage.clear()).
@@ -130,13 +136,20 @@ export class AuthService {
       return
     }
 
-    // Autenticazione ottimistica: se il token è ancora valido, l'utente è dentro.
-    if (this.isTokenValid()) {
+    // Autenticazione ottimistica: se il token è valido o rinnovabile, l'utente è dentro.
+    const valido = this.isTokenValid()
+    const daRinnovare = !valido && !!this.getRefreshToken()
+    if (valido || daRinnovare) {
       this.isAuthenticated.set(true)
       const userFromToken = this.decodeUserFromToken()
       if (userFromToken) {
         this.utente.set(userFromToken)
       }
+    }
+
+    if (daRinnovare) {
+      this.rinnovaECaricaSessione()
+      return
     }
 
     this.getSession().subscribe({
@@ -150,19 +163,23 @@ export class AuthService {
           return
         }
         // 401: prova UNA volta il refresh; solo se fallisce anche quello, logout pulito.
-        this.refreshAccessToken()
-          .pipe(switchMap(() => this.getSession()))
-          .subscribe({
-            next: session => {
-              this.utente.set(session.user)
-              this.isAuthenticated.set(true)
-            },
-            error: (errRefresh: unknown) => {
-              if (sessioneRifiutata(errRefresh)) this.clearSession()
-            },
-          })
+        this.rinnovaECaricaSessione()
       },
     })
+  }
+
+  private rinnovaECaricaSessione(): void {
+    this.refreshAccessToken()
+      .pipe(switchMap(() => this.getSession()))
+      .subscribe({
+        next: session => {
+          this.utente.set(session.user)
+          this.isAuthenticated.set(true)
+        },
+        error: (errore: unknown) => {
+          if (sessioneRifiutata(errore)) this.clearSession()
+        },
+      })
   }
 
   /**
@@ -261,6 +278,8 @@ export class AuthService {
    * Le richieste concorrenti condividono la STESSA chiamata (`shareReplay`) così un
    * burst di 401 genera un solo refresh. Emette il nuovo access token, oppure erra
    * se non c'è un refresh token o il backend lo rifiuta (→ il chiamante fa logout).
+   * Se intanto è cominciata un'altra sessione (login, cambio di azienda) vale quella: la risposta
+   * sulla sessione vecchia non la sovrascrive né la chiude.
    */
   refreshAccessToken(): Observable<string> {
     if (this.refreshInFlight$) {
@@ -269,15 +288,24 @@ export class AuthService {
 
     const refreshToken = this.getRefreshToken()
     if (!refreshToken) {
-      return throwError(() => new Error('Nessun refresh token disponibile'))
+      return throwError(() => new RefreshTokenMancante('Nessun refresh token disponibile'))
     }
+
+    const nuovaSessione = (): string | null =>
+      this.getRefreshToken() === refreshToken ? null : this.getAccessToken()
 
     this.refreshInFlight$ = this.http
       .post<RefreshResponse>(`${this.apiUrl}/auth/refresh`, { refreshToken })
       .pipe(
         map(res => {
+          const altro = nuovaSessione()
+          if (altro) return altro
           localStorage.setItem('accessToken', res.accessToken)
           return res.accessToken
+        }),
+        catchError((errore: unknown) => {
+          const altro = nuovaSessione()
+          return altro ? of(altro) : throwError(() => errore)
         }),
         finalize(() => {
           this.refreshInFlight$ = null
@@ -385,6 +413,8 @@ export class AuthService {
       'wf_impersonating_name',
       'wf_admin_tenant',
     ].forEach(k => localStorage.removeItem(k))
+    // Anche la selezione in memoria: il login dopo non deve ripartire dall'azienda di prima.
+    this.selezione.clear()
     this.azienda.azzera()
     this.utente.set(null)
     this.isAuthenticated.set(false)

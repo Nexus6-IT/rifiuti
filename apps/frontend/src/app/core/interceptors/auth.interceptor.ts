@@ -31,10 +31,6 @@ function erroreDiServizio(errore: unknown): unknown {
  * richiesta di refresh stessa non vengono intercettati per il retry.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const router = inject(Router)
-  const authService = inject(AuthService)
-  const tenantContext = inject(AdminTenantContextService)
-
   const publicEndpoints = [
     '/auth/spid',
     '/auth/callback',
@@ -51,6 +47,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   if (isPublicEndpoint) {
     return next(req)
   }
+
+  // Solo qui: il rinnovo all'avvio parte mentre AuthService si sta ancora costruendo, e chiederlo
+  // prima darebbe una dipendenza circolare.
+  const router = inject(Router)
+  const authService = inject(AuthService)
+  const tenantContext = inject(AdminTenantContextService)
 
   const withToken = (request: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> =>
     token ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : request
