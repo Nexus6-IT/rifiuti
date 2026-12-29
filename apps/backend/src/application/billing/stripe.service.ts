@@ -132,6 +132,8 @@ export class StripeService {
     customerId: string
     priceId: string
     tenantId: string
+    /** Piano acquistato: serve all'attivazione se il prezzo non e' piu' fra quelli configurati. */
+    piano: 'PROFESSIONAL' | 'ENTERPRISE'
     successUrl: string
     cancelUrl: string
   }): Promise<string> {
@@ -143,9 +145,9 @@ export class StripeService {
         line_items: [{ price: params.priceId, quantity: 1 }],
         success_url: params.successUrl,
         cancel_url: params.cancelUrl,
-        metadata: { tenantId: params.tenantId },
+        metadata: { tenantId: params.tenantId, piano: params.piano },
         subscription_data: {
-          metadata: { tenantId: params.tenantId },
+          metadata: { tenantId: params.tenantId, piano: params.piano },
         },
         // Modalità trial: i nuovi checkout partono con 30 giorni di prova
         // SOLO se il tenant è ancora in TRIAL (verificato dal BillingService).

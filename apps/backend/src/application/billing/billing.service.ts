@@ -4,7 +4,7 @@
  * Gestisce:
  *  - Creazione sessioni checkout/portal Stripe
  *  - Aggiornamento dello stato di abbonamento del tenant
- *  - Processing degli eventi webhook (idempotente via Redis)
+ *  - Processing degli eventi webhook (idempotente: elenco in memoria, una sola istanza)
  *
  * ATTIVARE: impostare STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET e i
  * STRIPE_PRICE_ID_* in .env di produzione.
@@ -20,6 +20,7 @@ import {
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { SubscriptionStatus, SubscriptionTier, Prisma } from '@prisma/client'
+import * as Sentry from '@sentry/node'
 import Stripe from 'stripe'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { StripeService } from './stripe.service'
@@ -48,13 +49,31 @@ export interface BillingStatusDto {
   testMode: boolean
 }
 
-/** Stati di un abbonamento trovato su Stripe che valgono come contratto (non `incomplete`/`paused`). */
-const STATI_DA_RIALLINEARE: readonly Stripe.Subscription.Status[] = [
-  'active',
-  'trialing',
-  'past_due',
-  'unpaid',
+/** Piani che si comprano con un checkout: gli unici validi nei metadati della sessione. */
+const PIANI_ACQUISTABILI: readonly SubscriptionTier[] = [
+  SubscriptionTier.PROFESSIONAL,
+  SubscriptionTier.ENTERPRISE,
 ]
+
+const pianoAcquistato = (metadati?: Stripe.Metadata | null): SubscriptionTier | null =>
+  PIANI_ACQUISTABILI.find(piano => piano === metadati?.piano) ?? null
+
+/** Attese fra due eventi della stessa azienda: 10 secondi in tutto, poi Stripe ritenta. */
+const TENTATIVI_IN_FILA = 40
+const PAUSA_IN_FILA_MS = 250
+
+/** Stati definitivi: l'abbonamento non puo' tornare attivo. */
+const STATI_CHIUSI: readonly Stripe.Subscription.Status[] = ['canceled', 'incomplete_expired']
+
+/**
+ * Quanto un abbonamento vale come contratto: 2 pagato, 1 da saldare, 0 non e' un contratto in corso
+ * (`incomplete`, `paused`, chiuso, sconosciuto). Un altro subentra solo se vale di piu'.
+ */
+function valore(stato: Stripe.Subscription.Status | undefined): 0 | 1 | 2 {
+  if (stato === 'active' || stato === 'trialing') return 2
+  if (stato === 'past_due' || stato === 'unpaid') return 1
+  return 0
+}
 
 @Injectable()
 export class BillingService {
@@ -68,6 +87,9 @@ export class BillingService {
    *  ATTIVARE: sostituire con Redis SET per ambienti multi-istanza.
    */
   private readonly processedEvents = new Map<string, Date>()
+
+  /** Eventi in elaborazione adesso: una seconda consegna deve ritentare, non risultare elaborata. */
+  private readonly eventiInCorso = new Set<string>()
 
   constructor(
     private readonly prisma: PrismaService,
@@ -208,35 +230,48 @@ export class BillingService {
       }
     }
 
-    const checkoutUrl = await this.conLockCheckout(tenantId, async () => {
+    const checkoutUrl = await this.conLockCheckout(tenantId, async tx => {
       // Prima si chiudono i checkout aperti, poi si cercano abbonamenti vivi: cosi' un pagamento
       // concluso in mezzo si vede. Il cambio di piano di chi gia' paga passa dal Billing Portal.
       await this.stripeService.scadiCheckoutAperti(customerId)
-      const vivo = await this.stripeService.abbonamentoVivo(customerId, tenant.stripeSubscriptionId)
+      // Riletta col lock: un evento puo' averla cambiata nel frattempo.
+      const azienda = (await this.leggiAzienda(tx, tenantId)) ?? tenant
+      const vivo = await this.stripeService.abbonamentoVivo(
+        customerId,
+        azienda.stripeSubscriptionId
+      )
       if (vivo) {
         // Webhook perso o in ritardo: il nostro stato non e' quello che il cliente paga. Si riallinea
         // solo se differisce, perche' l'aggiornamento azzera i moduli personalizzati.
+        const nuovo = azienda.stripeSubscriptionId !== vivo.id
         const diverso =
-          tenant.stripeSubscriptionId !== vivo.id ||
-          tenant.subscriptionTier !== this.tierDi(vivo) ||
-          tenant.subscriptionStatus !== this.mapStripeStatus(vivo.status)
-        if (diverso && STATI_DA_RIALLINEARE.includes(vivo.status)) {
-          await this.applySubscriptionUpdate(tenantId, vivo)
+          nuovo ||
+          azienda.subscriptionTier !== (this.tierDi(vivo) ?? azienda.subscriptionTier) ||
+          azienda.subscriptionStatus !== this.mapStripeStatus(vivo.status)
+        if (diverso && valore(vivo.status) > 0) {
+          await this.applySubscriptionUpdate(tx, tenantId, vivo, {
+            acquistato: nuovo ? pianoAcquistato(vivo.metadata) : null,
+          })
         }
-        throw new ConflictException({
-          error: 'ABBONAMENTO_GIA_ATTIVO',
-          message:
-            'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
-        })
+        // Il 409 si lancia fuori: qui annullerebbe la transazione, e con lei il riallineamento.
+        return null
       }
       return this.stripeService.createCheckoutSession({
         customerId,
         priceId,
         tenantId,
+        piano: planTier,
         successUrl: `${baseUrl}/abbonamento?success=1`,
         cancelUrl: `${baseUrl}/abbonamento?cancelled=1`,
       })
     })
+    if (checkoutUrl === null) {
+      throw new ConflictException({
+        error: 'ABBONAMENTO_GIA_ATTIVO',
+        message:
+          'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
+      })
+    }
 
     this.logger.log(`Checkout session creata per tenant ${tenantId} → piano ${planTier}`)
     return checkoutUrl
@@ -246,18 +281,49 @@ export class BillingService {
    * Un checkout per volta per azienda: due richieste insieme non troverebbero nulla da chiudere e
    * aprirebbero due pagine di pagamento. Chi arriva secondo non aspetta: 409 `CHECKOUT_IN_CORSO`.
    */
-  private conLockCheckout<T>(tenantId: string, azione: () => Promise<T>): Promise<T> {
+  private async conLockCheckout<T>(
+    tenantId: string,
+    azione: (tx: Prisma.TransactionClient) => Promise<T>
+  ): Promise<T> {
+    const esito = await this.provaLock(tenantId, azione)
+    if (!esito.preso) {
+      throw new ConflictException({
+        error: 'CHECKOUT_IN_CORSO',
+        message: 'Un’altra richiesta di pagamento è in corso: riprova fra poco.',
+      })
+    }
+    return esito.valore
+  }
+
+  /**
+   * Gli eventi di un'azienda uno per volta: in due insieme, chi ha letto Stripe prima potrebbe scrivere
+   * per ultimo. L'attesa non tiene connessioni al database; se dura troppo, l'errore fa ritentare Stripe.
+   */
+  private async inFila(
+    tenantId: string,
+    azione: (tx: Prisma.TransactionClient) => Promise<void>
+  ): Promise<void> {
+    for (let i = 0; i < TENTATIVI_IN_FILA; i++) {
+      if ((await this.provaLock(tenantId, azione)).preso) return
+      await new Promise(r => setTimeout(r, PAUSA_IN_FILA_MS))
+    }
+    throw new Error(`Abbonamento di ${tenantId} occupato da un'altra operazione`)
+  }
+
+  /**
+   * Esegue `azione` solo se nessun altro lavora sull'abbonamento dell'azienda. Letture e scritture
+   * passano da `tx`: una sola connessione, e se la transazione scade non si scrive senza lock.
+   */
+  private provaLock<T>(
+    tenantId: string,
+    azione: (tx: Prisma.TransactionClient) => Promise<T>
+  ): Promise<{ preso: false } | { preso: true; valore: T }> {
     return this.prisma.$transaction(
       async tx => {
         const [r] = await tx.$queryRaw<{ preso: boolean }[]>`
           SELECT pg_try_advisory_xact_lock(hashtextextended(${`billing_checkout:${tenantId}`}, 0)) AS preso`
-        if (!r.preso) {
-          throw new ConflictException({
-            error: 'CHECKOUT_IN_CORSO',
-            message: 'Un’altra richiesta di pagamento è in corso: riprova fra poco.',
-          })
-        }
-        return azione()
+        if (!r.preso) return { preso: false as const }
+        return { preso: true as const, valore: await azione(tx) }
       },
       { timeout: 90_000, maxWait: 5_000 }
     )
@@ -326,8 +392,11 @@ export class BillingService {
       this.logger.log(`Evento webhook ${event.id} già processato — ignorato`)
       return
     }
-    // Marca come processato (con timestamp per pulizia periodica).
-    this.processedEvents.set(event.id, new Date())
+    if (this.eventiInCorso.has(event.id)) {
+      // Se la prima consegna fallisse, un 200 qui farebbe perdere l'evento.
+      throw new Error(`Evento webhook ${event.id} in elaborazione`)
+    }
+    this.eventiInCorso.add(event.id)
     // Pulizia eventi più vecchi di 25 ore (oltre la finestra di retry Stripe).
     this.evictOldEvents()
 
@@ -345,19 +414,19 @@ export class BillingService {
           await this.handleSubscriptionDeleted(event.data.object as Stripe.Subscription)
           break
         case 'invoice.payment_failed':
-          await this.handlePaymentFailed(event.data.object as Stripe.Invoice)
-          break
         case 'invoice.payment_succeeded':
-          await this.handlePaymentSucceeded(event.data.object as Stripe.Invoice)
+          await this.handleEsitoPagamento(event.data.object as Stripe.Invoice)
           break
         default:
           this.logger.log(`Evento Stripe non gestito: ${event.type}`)
       }
+      // Solo alla fine: un evento non riuscito deve poter essere ritentato.
+      this.processedEvents.set(event.id, new Date())
     } catch (error) {
-      // Rimuovi dall'idempotency cache così che venga ritentato.
-      this.processedEvents.delete(event.id)
       this.logger.error(`Errore processing webhook ${event.id}:`, error)
       throw error
+    } finally {
+      this.eventiInCorso.delete(event.id)
     }
   }
 
@@ -378,64 +447,118 @@ export class BillingService {
       return
     }
 
-    // La sessione del webhook non porta i line_items: piano, stato e scadenza si leggono
-    // dall'abbonamento. Se Stripe non risponde l'errore esce e il webhook viene ritentato.
-    const subscription = await this.stripeService.abbonamento(subscriptionId)
-    if (subscription.status === 'canceled' || subscription.status === 'incomplete_expired') {
-      this.logger.warn(
-        `checkout.session.completed: ${subscriptionId} gia' chiuso, tenant ${tenantId} invariato`
-      )
-      return
-    }
-
-    await this.applySubscriptionUpdate(tenantId, subscription)
-
-    this.logger.log(`Abbonamento attivato: tenant=${tenantId} sub=${subscriptionId}`)
+    await this.inFila(tenantId, tx =>
+      this.allineaAbbonamento(tx, tenantId, subscriptionId, {
+        acquistato: pianoAcquistato(session.metadata),
+      })
+    )
   }
 
-  private async handleSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
-    const tenantId = subscription.metadata?.tenantId
+  private async handleSubscriptionUpdated(evento: Stripe.Subscription): Promise<void> {
+    await this.allineaDaEvento(evento, 'subscription.updated')
+  }
+
+  private async handleSubscriptionDeleted(evento: Stripe.Subscription): Promise<void> {
+    await this.allineaDaEvento(evento, 'subscription.deleted')
+  }
+
+  private async allineaDaEvento(evento: Stripe.Subscription, tipo: string): Promise<void> {
+    const tenantId = evento.metadata?.tenantId || (await this.tenantDelCliente(evento.customer))
     if (!tenantId) {
-      // Fallback: cerca per customerId.
-      const tenant = await this.findTenantByCustomerId(
-        typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id
-      )
-      if (!tenant) {
-        this.logger.warn('subscription.updated: tenant non trovato')
-        return
-      }
-      await this.applySubscriptionUpdate(tenant.id, subscription)
+      this.logger.warn(`${tipo}: tenant non trovato`)
       return
     }
-    await this.applySubscriptionUpdate(tenantId, subscription)
+    await this.inFila(tenantId, tx => this.allineaAbbonamento(tx, tenantId, evento.id))
   }
 
-  private async handleSubscriptionDeleted(subscription: Stripe.Subscription): Promise<void> {
-    const customerId =
-      typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id
+  /** Pagamento riuscito o fallito: arriva a ogni rinnovo, quindi piano e moduli non si toccano. */
+  private async handleEsitoPagamento(invoice: Stripe.Invoice): Promise<void> {
+    const tenantId = await this.tenantDelCliente(invoice.customer)
+    if (!tenantId) return
+    const id =
+      typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
+    await this.inFila(tenantId, tx =>
+      this.allineaAbbonamento(tx, tenantId, id ?? null, { soloStato: true })
+    )
+  }
 
-    const tenant = await this.findTenantByCustomerId(customerId)
-    if (!tenant) {
-      this.logger.warn('subscription.deleted: tenant non trovato per customerId', customerId)
+  /**
+   * L'unico punto che decide quale abbonamento vale per l'azienda, e con quale stato. Da chiamare in
+   * fila. L'evento dice solo quale abbonamento guardare: puo' arrivare in ritardo o fuori ordine, quindi
+   * gli stati si rileggono da Stripe. Se Stripe non risponde l'errore esce e il webhook viene ritentato.
+   *
+   * @param abbonamentoId - Null se l'evento non lo dice: si rilegge quello registrato.
+   */
+  private async allineaAbbonamento(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    abbonamentoId: string | null,
+    opzioni: { acquistato?: SubscriptionTier | null; soloStato?: boolean } = {}
+  ): Promise<void> {
+    const azienda = await this.leggiAzienda(tx, tenantId)
+    if (!azienda) {
+      this.logger.warn(`Evento Stripe: tenant ${tenantId} non trovato`)
       return
     }
-    if (tenant.stripeSubscriptionId && tenant.stripeSubscriptionId !== subscription.id) {
-      // Cancellato un doppione, non l'abbonamento in uso: il piano pagato resta.
-      this.logger.warn(
-        `subscription.deleted: ${subscription.id} non e' l'abbonamento in uso di ${tenant.id}, ignorato`
-      )
-      return
-    }
-    // Il cancellato era quello registrato, ma il cliente puo' averne un altro che paga ancora.
-    const altro = await this.stripeService.abbonamentoVivo(customerId)
-    if (altro && altro.id !== subscription.id && STATI_DA_RIALLINEARE.includes(altro.status)) {
-      await this.applySubscriptionUpdate(tenant.id, altro)
-      this.logger.warn(`subscription.deleted: ${tenant.id} passa all'altro abbonamento ${altro.id}`)
+    const registratoId = azienda.stripeSubscriptionId
+    const id = abbonamentoId ?? registratoId
+    if (!id) return
+    const attuale = await this.stripeService.abbonamento(id)
+
+    if (id === registratoId) {
+      if (STATI_CHIUSI.includes(attuale.status)) {
+        await this.chiudiAbbonamento(tx, tenantId, id, azienda.stripeCustomerId)
+      } else {
+        await this.applySubscriptionUpdate(tx, tenantId, attuale, {
+          soloStato: opzioni.soloStato,
+        })
+      }
       return
     }
 
-    await this.prisma.tenant.update({
-      where: { id: tenant.id },
+    // Senza un abbonamento registrato subentra solo uno pagato: il primo pagamento non riuscito non
+    // deve sospendere un'azienda in prova.
+    const inUso = registratoId ? valore(await this.statoSeEsiste(registratoId)) : 1
+    if (valore(attuale.status) > inUso) {
+      await this.applySubscriptionUpdate(tx, tenantId, attuale, {
+        acquistato: opzioni.acquistato ?? pianoAcquistato(attuale.metadata),
+      })
+      return
+    }
+    const inAttesa = !this.mapStripeStatus(attuale.status)
+    if (inAttesa && (!registratoId || inUso === 0)) this.nonApplicabile(tenantId, attuale)
+    else
+      this.logger.warn(`Abbonamento ${id} (${attuale.status}) non in uso di ${tenantId}, ignorato`)
+  }
+
+  /** Stato attuale su Stripe; assente se Stripe non conosce piu' l'abbonamento. */
+  private async statoSeEsiste(id: string): Promise<Stripe.Subscription.Status | undefined> {
+    try {
+      return (await this.stripeService.abbonamento(id)).status
+    } catch (errore) {
+      if ((errore as { code?: unknown } | null)?.code === 'resource_missing') return undefined
+      throw errore
+    }
+  }
+
+  /** L'abbonamento registrato e' chiuso: passa a un altro ancora in corso, o l'azienda scade. */
+  private async chiudiAbbonamento(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    chiusoId: string,
+    customerId: string | null
+  ): Promise<void> {
+    const altro = customerId ? await this.stripeService.abbonamentoVivo(customerId) : null
+    if (altro && altro.id !== chiusoId && valore(altro.status) > 0) {
+      await this.applySubscriptionUpdate(tx, tenantId, altro, {
+        acquistato: pianoAcquistato(altro.metadata),
+      })
+      this.logger.warn(`Abbonamento ${chiusoId} chiuso: ${tenantId} passa all'altro ${altro.id}`)
+      return
+    }
+
+    await tx.tenant.update({
+      where: { id: tenantId },
       data: {
         subscriptionStatus: SubscriptionStatus.EXPIRED,
         subscriptionTier: SubscriptionTier.TRIAL,
@@ -449,99 +572,98 @@ export class BillingService {
       },
     })
 
-    this.logger.log(`Abbonamento cancellato: tenant=${tenant.id} → declassato a TRIAL/EXPIRED`)
-  }
-
-  private async handlePaymentFailed(invoice: Stripe.Invoice): Promise<void> {
-    const customerId =
-      typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id
-    if (!customerId) return
-
-    const tenant = await this.findTenantByCustomerId(customerId)
-    if (!tenant) return
-    if (this.fatturaDiUnDoppione(invoice, tenant)) {
-      this.logger.warn(`payment_failed di un abbonamento non in uso di ${tenant.id}, ignorato`)
-      return
-    }
-
-    await this.prisma.tenant.update({
-      where: { id: tenant.id },
-      data: { subscriptionStatus: SubscriptionStatus.SUSPENDED },
-    })
-
-    this.logger.warn(`Pagamento fallito: tenant=${tenant.id} → SUSPENDED`)
-  }
-
-  private async handlePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
-    const customerId =
-      typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id
-    if (!customerId) return
-
-    const tenant = await this.findTenantByCustomerId(customerId)
-    if (!tenant) return
-
-    if (this.fatturaDiUnDoppione(invoice, tenant)) return
-
-    // Ripristina ACTIVE se era SUSPENDED (pagamento risolto).
-    if (tenant.subscriptionStatus === SubscriptionStatus.SUSPENDED) {
-      await this.prisma.tenant.update({
-        where: { id: tenant.id },
-        data: { subscriptionStatus: SubscriptionStatus.ACTIVE },
-      })
-      this.logger.log(`Pagamento riuscito: tenant=${tenant.id} → ACTIVE`)
-    }
+    this.logger.log(`Abbonamento cancellato: tenant=${tenantId} → declassato a TRIAL/EXPIRED`)
   }
 
   // ─── Utilities ────────────────────────────────────────────────────────────
 
-  private tierDi(subscription: Stripe.Subscription): SubscriptionTier {
+  /** Il piano del prezzo pagato, o null se il prezzo non e' fra quelli configurati. */
+  private tierDi(subscription: Stripe.Subscription): SubscriptionTier | null {
     const priceId = subscription.items?.data[0]?.price?.id
-    return (priceId && this.priceIds[priceId]) || SubscriptionTier.PROFESSIONAL
+    return (priceId && this.priceIds[priceId]) || null
   }
 
-  /** La fattura riguarda un abbonamento diverso da quello registrato (un doppione). */
-  private fatturaDiUnDoppione(
-    invoice: Stripe.Invoice,
-    tenant: { stripeSubscriptionId: string | null }
-  ): boolean {
-    const id =
-      typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
-    return !!id && !!tenant.stripeSubscriptionId && id !== tenant.stripeSubscriptionId
+  /** Errore di configurazione, da correggere a mano. Solo identificativi, nessun dato personale. */
+  private segnalaPrezzoNonConfigurato(tenantId: string, subscription: Stripe.Subscription): void {
+    const prezzo = subscription.items?.data[0]?.price?.id ?? 'assente'
+    this.logger.error(
+      `Prezzo Stripe non configurato: prezzo=${prezzo} sub=${subscription.id} tenant=${tenantId}`
+    )
+    this.segnala('Prezzo Stripe non configurato', {
+      tenantId,
+      prezzo,
+      abbonamento: subscription.id,
+    })
   }
 
+  private nonApplicabile(tenantId: string, subscription: Stripe.Subscription): void {
+    const { id, status } = subscription
+    if (status === 'incomplete') {
+      // Primo pagamento ancora in corso: quando riesce, Stripe manda un altro evento.
+      this.logger.log(`Primo pagamento in corso: sub=${id} tenant=${tenantId}, invariato`)
+      return
+    }
+    this.logger.error(`Stato Stripe non applicabile: ${status} sub=${id} tenant=${tenantId}`)
+    this.segnala('Stato Stripe non applicabile', { tenantId, stato: status, abbonamento: id })
+  }
+
+  private segnala(messaggio: string, tags: Record<string, string>): void {
+    try {
+      Sentry.captureMessage(messaggio, { level: 'error', tags })
+    } catch {
+      // Bugsink irraggiungibile: l'esito del webhook non cambia
+    }
+  }
+
+  /**
+   * Con un prezzo non configurato si aggiornano solo stato e scadenza, e il piano resta (o vale
+   * `acquistato`). Non si lancia: ritentare il webhook non correggerebbe la configurazione.
+   * Un piano riconosciuto azzera i moduli personalizzati: con `soloStato` il piano non si guarda.
+   */
   private async applySubscriptionUpdate(
+    tx: Prisma.TransactionClient,
     tenantId: string,
-    subscription: Stripe.Subscription
+    subscription: Stripe.Subscription,
+    {
+      acquistato = null,
+      soloStato = false,
+    }: { acquistato?: SubscriptionTier | null; soloStato?: boolean } = {}
   ): Promise<void> {
-    const tier = this.tierDi(subscription)
     const status = this.mapStripeStatus(subscription.status)
+    if (!status) {
+      this.nonApplicabile(tenantId, subscription)
+      return
+    }
+    const tierPagato = this.tierDi(subscription)
+    if (!tierPagato && !soloStato) this.segnalaPrezzoNonConfigurato(tenantId, subscription)
+    const tier = soloStato ? null : (tierPagato ?? acquistato)
     const subscriptionEnd = subscription.current_period_end
       ? new Date(subscription.current_period_end * 1000)
       : null
 
-    await this.updateTenantSubscription(tenantId, {
+    await this.updateTenantSubscription(tx, tenantId, {
       stripeSubscriptionId: subscription.id,
       tier,
       status,
       subscriptionEnd,
     })
+    this.logger.log(`Abbonamento allineato: tenant=${tenantId} sub=${subscription.id} → ${status}`)
   }
 
   private async updateTenantSubscription(
+    tx: Prisma.TransactionClient,
     tenantId: string,
     params: {
       stripeSubscriptionId?: string
-      tier: SubscriptionTier
+      /** Null = piano, limiti e moduli restano quelli di prima. */
+      tier: SubscriptionTier | null
       status: SubscriptionStatus
       subscriptionEnd?: Date | null
     }
   ): Promise<void> {
-    const planLimits = this.getLimitsForTier(params.tier)
-
-    await this.prisma.tenant.update({
+    await tx.tenant.update({
       where: { id: tenantId },
       data: {
-        subscriptionTier: params.tier,
         subscriptionStatus: params.status,
         ...(params.stripeSubscriptionId
           ? { stripeSubscriptionId: params.stripeSubscriptionId }
@@ -551,10 +673,14 @@ export class BillingService {
           : {}),
         // Reset featureFlags a null → si derivano dal piano (fix feature-flag propagation).
         // Non usare override fisso: così i nuovi piani vengono automaticamente applicati.
-        featureFlags: Prisma.DbNull,
-        featureTolte: Prisma.DbNull,
-        firLimitPerMonth: planLimits.firLimitPerMonth,
-        userLimitTotal: planLimits.userLimitTotal,
+        ...(params.tier
+          ? {
+              subscriptionTier: params.tier,
+              featureFlags: Prisma.DbNull,
+              featureTolte: Prisma.DbNull,
+              ...this.getLimitsForTier(params.tier),
+            }
+          : {}),
       },
     })
   }
@@ -575,7 +701,8 @@ export class BillingService {
     }
   }
 
-  private mapStripeStatus(stripeStatus: Stripe.Subscription.Status): SubscriptionStatus {
+  /** Null = lo stato non dice se il servizio e' pagato: l'azienda resta com'e'. */
+  private mapStripeStatus(stripeStatus: Stripe.Subscription.Status): SubscriptionStatus | null {
     switch (stripeStatus) {
       case 'active':
         return SubscriptionStatus.ACTIVE
@@ -588,15 +715,32 @@ export class BillingService {
       case 'incomplete_expired':
         return SubscriptionStatus.EXPIRED
       default:
-        return SubscriptionStatus.ACTIVE
+        return null
     }
   }
 
-  private async findTenantByCustomerId(customerId: string) {
-    return this.prisma.tenant.findFirst({
-      where: { stripeCustomerId: customerId },
-      select: { id: true, subscriptionStatus: true, stripeSubscriptionId: true },
+  private leggiAzienda(tx: Prisma.TransactionClient, tenantId: string) {
+    return tx.tenant.findUnique({
+      where: { id: tenantId },
+      select: {
+        stripeCustomerId: true,
+        stripeSubscriptionId: true,
+        subscriptionStatus: true,
+        subscriptionTier: true,
+      },
     })
+  }
+
+  private async tenantDelCliente(
+    cliente: string | { id: string } | null
+  ): Promise<string | undefined> {
+    const customerId = typeof cliente === 'string' ? cliente : cliente?.id
+    if (!customerId) return undefined
+    const tenant = await this.prisma.tenant.findFirst({
+      where: { stripeCustomerId: customerId },
+      select: { id: true },
+    })
+    return tenant?.id
   }
 
   /** Rimuove eventi più vecchi di 25 ore dalla cache idempotenza. */
