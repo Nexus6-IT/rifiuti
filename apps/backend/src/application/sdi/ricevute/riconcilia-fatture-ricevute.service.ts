@@ -16,8 +16,9 @@ import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import {
-  codiceEAzienda,
+  cessionarioEAzienda,
   type IdentitaAzienda,
+  type IdentitaFiscaleXml,
 } from '../../../domain/fatturazione/ricevute/identita-fiscale'
 import { segnalaErroreJob } from '../../../core/monitoring/segnala-errore-job'
 import { nomePulito } from '../../../infrastructure/fatturapa/ricevute/apri-file-fattura'
@@ -184,7 +185,7 @@ export class RiconciliaFattureRicevuteService {
     const perEvento = new Map<string, FatturaRicevutaGrezza>()
     let scartate = 0
     for (const f of elencate) {
-      if (intestataria && !f.cessionario?.trim()) {
+      if (intestataria && !haCessionario(f)) {
         // Potrebbe essere di chiunque: accodarla mostrerebbe a un'azienda i dati di un'altra.
         fallita({ name: 'CessionarioAssente' })
         continue
@@ -273,18 +274,27 @@ export class RiconciliaFattureRicevuteService {
     return azienda
   }
 
-  /** Via le fatture di altre aziende; quelle senza cessionario restano, per essere segnalate. */
+  /**
+   * Via le fatture di altre aziende, segnalate (senza i loro dati): o il provider non filtra, o
+   * l'identita' fiscale dell'azienda e' sbagliata. Quelle senza cessionario restano: si segnalano poi.
+   */
   private soloProprie(
     tenantId: string,
     azienda: IdentitaAzienda,
     elencate: FatturaRicevutaGrezza[]
   ): FatturaRicevutaGrezza[] {
     const tenute = elencate.filter(
-      f => !f.cessionario?.trim() || codiceEAzienda(f.cessionario, azienda)
+      f => !haCessionario(f) || cessionarioEAzienda(f.cessionario, azienda)
     )
-    if (tenute.length < elencate.length) {
+    const estranee = elencate.length - tenute.length
+    if (estranee > 0) {
       this.logger.warn(
-        `Fatture ricevute dell'azienda ${tenantId}: ${elencate.length - tenute.length} di altre aziende nell'elenco, ignorate`
+        `Fatture ricevute dell'azienda ${tenantId}: ${estranee} di altre aziende, ignorate`
+      )
+      segnalaErroreJob(
+        'eseguiRicezione',
+        new Error("fatture ricevute: fatture di altre aziende nell'elenco del provider"),
+        { tenantId, numero: String(estranee) }
       )
     }
     return tenute
@@ -483,6 +493,12 @@ export class RiconciliaFattureRicevuteService {
       clearTimeout(timer)
     }
   }
+}
+
+function haCessionario(
+  f: FatturaRicevutaGrezza
+): f is FatturaRicevutaGrezza & { cessionario: IdentitaFiscaleXml } {
+  return !!(f.cessionario?.idCodice?.trim() || f.cessionario?.codiceFiscale?.trim())
 }
 
 /** Solo codice o nome: il messaggio puo' citare dati della fattura. */

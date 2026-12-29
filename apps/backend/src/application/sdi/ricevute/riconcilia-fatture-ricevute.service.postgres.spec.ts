@@ -877,13 +877,63 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await finoAl(a.id)).toEqual(T0)
   })
 
+  it.each([
+    [
+      'partita IVA di un Gruppo IVA e codice fiscale dell’azienda',
+      { idPaese: 'IT', idCodice: '99999999990', codiceFiscale: ' rssmra80a01h501u ' },
+    ],
+    [
+      'ditta individuale intestata al solo codice fiscale',
+      { idPaese: null, idCodice: null, codiceFiscale: 'RSSMRA80A01H501U' },
+    ],
+  ])('account di piattaforma: %s, la fattura si accoda', async (_caso, cessionario) => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    await owner.tenant.update({
+      where: { id: a.id },
+      data: { codiceFiscale: 'RSSMRA80A01H501U' },
+    })
+    provider.registraRicevuta({
+      idProvider: 'x1',
+      nomeFile: 'a.xml',
+      ricevutaIl: prima(GIORNI),
+      cessionario,
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 1, accodate: 1, errori: 0 })
+    expect(captureException).not.toHaveBeenCalled()
+  })
+
+  it('account di piattaforma: le fatture di altre aziende si segnalano, solo quante sono', async () => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    registra(idFattura('99999999990'))
+    registra(idFattura('99999999990', { numero: '43' }))
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 0, accodate: 0, errori: 0 })
+
+    expect(captureException.mock.calls).toEqual([
+      [
+        new Error("fatture ricevute: fatture di altre aziende nell'elenco del provider"),
+        { tags: { job: 'eseguiRicezione', tenantId: a.id, numero: '2' } },
+      ],
+    ])
+    expect(await righeEventi(a.id)).toHaveLength(0)
+    expect(await finoAl(a.id)).toEqual(T0)
+  })
+
   it('account di piattaforma: una fattura senza cessionario si segnala e la data non avanza', async () => {
     const a = await azienda({ piattaforma: 'conf-1' })
     registra(idFattura(a.partitaIva))
     registra('senza-cessionario')
+    provider.registraRicevuta({
+      idProvider: 'cessionario-vuoto',
+      nomeFile: 'a.xml',
+      ricevutaIl: prima(GIORNI),
+      cessionario: { idPaese: 'IT', idCodice: ' ', codiceFiscale: null },
+    })
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
 
-    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 2, accodate: 1, errori: 1 })
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 3, accodate: 1, errori: 2 })
 
     expect(captureException.mock.calls[0][0].message).toContain('CessionarioAssente')
     expect(await righeEventi(a.id)).toHaveLength(1)

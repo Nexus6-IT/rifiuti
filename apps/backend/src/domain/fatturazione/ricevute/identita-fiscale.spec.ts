@@ -1,9 +1,4 @@
-import {
-  cessionarioEAzienda,
-  chiaveCedente,
-  codiceEAzienda,
-  type IdentitaFiscaleXml,
-} from './identita-fiscale'
+import { cessionarioEAzienda, chiaveCedente, type IdentitaFiscaleXml } from './identita-fiscale'
 
 const id = (
   idPaese: string | null,
@@ -32,21 +27,6 @@ describe('chiaveCedente', () => {
   it('senza nessun identificativo è null', () => {
     expect(chiaveCedente(id(null, null))).toBeNull()
     expect(chiaveCedente(id(' ', ' ', ' '))).toBeNull()
-  })
-})
-
-describe('codiceEAzienda', () => {
-  const azienda = { partitaIva: '01234567890', codiceFiscale: 'RSSMRA80A01H501U' }
-
-  it.each([['01234567890'], ['IT01234567890'], [' it 01234567890 '], ['rssmra80a01h501u']])(
-    '%j e dell’azienda',
-    codice => expect(codiceEAzienda(codice, azienda)).toBe(true)
-  )
-  it.each([['09999999999'], ['DE01234567890'], [''], ['IT']])('%j no', codice =>
-    expect(codiceEAzienda(codice, azienda)).toBe(false)
-  )
-  it('azienda senza codici: mai', () => {
-    expect(codiceEAzienda('', { partitaIva: '', codiceFiscale: null })).toBe(false)
   })
 })
 

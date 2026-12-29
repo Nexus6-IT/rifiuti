@@ -290,7 +290,10 @@ describe('ProviderSdiFake: fatture ricevute', () => {
     ).toEqual([
       { idProvider: 'inizio', nomeFile: 'inizio.xml', cessionario: null },
       { idProvider: 'dentro', nomeFile: 'dentro.xml', cessionario: null },
-      expect.objectContaining({ idProvider: fattura.idProvider, cessionario: d.cessionario }),
+      expect.objectContaining({
+        idProvider: fattura.idProvider,
+        cessionario: { idPaese: 'IT', idCodice: d.cessionario, codiceFiscale: null },
+      }),
     ])
   })
 })

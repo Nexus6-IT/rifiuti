@@ -19,6 +19,7 @@ import {
   type EsitoCommittente,
   type TipoNotificaSdi,
 } from '../../../domain/fatturazione/sdi/codici'
+import type { IdentitaFiscaleXml } from '../../../domain/fatturazione/ricevute/identita-fiscale'
 import { datiDaIdFake, xmlFatturaRicevutaFake } from './fattura-ricevuta-fake'
 
 /** Intestazione del webhook del fake: `t=<secondi unix>,v1=<hmac sha256 esadecimale>`. */
@@ -89,6 +90,12 @@ function fatturaRicevutaDa(v: unknown): FatturaRicevutaGrezza | null {
   const { idProvider, nomeFile } = v as { idProvider?: unknown; nomeFile?: unknown }
   if (typeof idProvider !== 'string' || typeof nomeFile !== 'string') return null
   return idProvider && nomeFile ? { idProvider, nomeFile } : null
+}
+
+/** Come nell'XML costruito dallo stesso id: solo la partita IVA italiana. */
+function cessionarioDaId(idProvider: string): IdentitaFiscaleXml | null {
+  const dati = datiDaIdFake(idProvider)
+  return dati && { idPaese: 'IT', idCodice: dati.cessionario, codiceFiscale: null }
 }
 
 /**
@@ -219,10 +226,10 @@ export class ProviderSdiFake implements ProviderSdi {
   ): Promise<FatturaRicevutaGrezza[]> {
     return [...this.ricevute.values()]
       .filter(f => f.ricevutaIl >= dal && f.ricevutaIl < al)
-      .map(({ idProvider, nomeFile }) => ({
+      .map(({ idProvider, nomeFile, cessionario }) => ({
         idProvider,
         nomeFile,
-        cessionario: datiDaIdFake(idProvider)?.cessionario ?? null,
+        cessionario: cessionario ?? cessionarioDaId(idProvider),
       }))
   }
 

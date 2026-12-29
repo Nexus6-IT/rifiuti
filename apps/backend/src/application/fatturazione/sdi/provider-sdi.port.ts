@@ -3,6 +3,7 @@
  * job d'invio parlano solo con questa interfaccia; l'adattatore reale si sceglie per azienda
  * (`RegistroProviderSdi`) e si cambia senza toccare il resto.
  */
+import type { IdentitaFiscaleXml } from '../../../domain/fatturazione/ricevute/identita-fiscale'
 import type {
   AmbienteSdi,
   CodiceProviderSdi,
@@ -70,10 +71,11 @@ export interface FatturaRicevutaGrezza {
   idProvider: string
   nomeFile: string
   /**
-   * Partita IVA o codice fiscale del cessionario. L'elenco di un account di piattaforma lo deve
-   * riportare: li' ci sono le fatture di piu' aziende.
+   * Identificativi del cessionario come nell'XML, tutti quelli che ci sono: con un Gruppo IVA la
+   * partita IVA e' del gruppo e l'azienda si riconosce solo dal codice fiscale. L'elenco di un account
+   * di piattaforma li deve riportare: li' ci sono le fatture di piu' aziende.
    */
-  cessionario?: string | null
+  cessionario?: IdentitaFiscaleXml | null
 }
 
 /** Oltre questo tempo chi chiama `scaricaFatturaRicevuta` smette di aspettare e conta un errore. */
