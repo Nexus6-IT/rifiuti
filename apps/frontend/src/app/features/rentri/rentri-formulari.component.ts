@@ -1,6 +1,6 @@
 import { Component, DestroyRef, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
-import { EMPTY, Subject, catchError, debounceTime, switchMap } from 'rxjs'
+import { EMPTY, Subject, catchError, switchMap, timer } from 'rxjs'
 import { CommonModule } from '@angular/common'
 import { RouterModule } from '@angular/router'
 import { FormsModule } from '@angular/forms'
@@ -377,8 +377,31 @@ export class RentriFormulariComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef)
 
   testoFirLiberi = ''
-  private readonly ricercaFirLiberi$ = new Subject<string | null>()
-  private ascoltoRicercaFir = false
+  /** `null` = annulla quello che c'è in volo (il dialog si è riaperto). */
+  private readonly ricercaFirLiberi$ = new Subject<{ testo: string; attesa: number } | null>()
+
+  constructor() {
+    // Un solo flusso per primo caricamento e ricerche: una nuova richiesta annulla subito quella in volo, e una
+    // risposta superata non copre i risultati nuovi. L'attesa vale solo per il testo digitato.
+    this.ricercaFirLiberi$
+      .pipe(
+        switchMap(richiesta => {
+          if (!richiesta) return EMPTY
+          const chiedi = () =>
+            this.firService
+              .getFIRList(1, FIR_LIBERI_PAGE_SIZE, undefined, richiesta.testo || undefined)
+              .pipe(
+                catchError(() => {
+                  this.erroreFirLiberi()
+                  return EMPTY
+                })
+              )
+          return richiesta.attesa ? timer(richiesta.attesa).pipe(switchMap(chiedi)) : chiedi()
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(pagina => this.mostraFirLiberi(pagina))
+  }
 
   readonly isAutorizzato = computed(() => {
     const role = this.auth.currentUser()?.role
@@ -456,6 +479,7 @@ export class RentriFormulariComponent implements OnInit {
     this.testoFirLiberi = ''
     // Ferma la ricerca rimasta aperta per il formulario di prima.
     this.ricercaFirLiberi$.next(null)
+    this.caricandoFirLiberi.set(false)
     this.dialogVisibile.set(true)
   }
 
@@ -466,38 +490,18 @@ export class RentriFormulariComponent implements OnInit {
 
   onModalitaEsistenteScelta(): void {
     if (this.firLiberi().length > 0 || this.caricandoFirLiberi()) return
-    this.caricandoFirLiberi.set(true)
-    this.firService.getFIRList(1, FIR_LIBERI_PAGE_SIZE).subscribe({
-      next: pagina => this.mostraFirLiberi(pagina),
-      error: () => this.erroreFirLiberi(),
-    })
+    this.chiediFirLiberi('', 0)
   }
 
   /** Cerca sul server fra tutti i formulari dell'azienda, non solo fra quelli già caricati. */
   cercaFirLiberi(testo: string): void {
     this.testoFirLiberi = testo
-    if (!this.ascoltoRicercaFir) {
-      this.ascoltoRicercaFir = true
-      this.ricercaFirLiberi$
-        .pipe(
-          debounceTime(300),
-          switchMap(q => {
-            if (q === null) return EMPTY
-            this.caricandoFirLiberi.set(true)
-            return this.firService
-              .getFIRList(1, FIR_LIBERI_PAGE_SIZE, undefined, q || undefined)
-              .pipe(
-                catchError(() => {
-                  this.erroreFirLiberi()
-                  return EMPTY
-                })
-              )
-          }),
-          takeUntilDestroyed(this.destroyRef)
-        )
-        .subscribe(pagina => this.mostraFirLiberi(pagina))
-    }
-    this.ricercaFirLiberi$.next(testo.trim())
+    this.chiediFirLiberi(testo.trim(), 300)
+  }
+
+  private chiediFirLiberi(testo: string, attesa: number): void {
+    this.caricandoFirLiberi.set(true)
+    this.ricercaFirLiberi$.next({ testo, attesa })
   }
 
   private mostraFirLiberi(pagina: { items: FIR[]; total: number }): void {

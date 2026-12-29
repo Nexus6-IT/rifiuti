@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { RouterTestingModule } from '@angular/router/testing'
 import { signal } from '@angular/core'
-import { of, throwError } from 'rxjs'
+import { Subject, of, throwError } from 'rxjs'
 import { RentriFormulariComponent } from './rentri-formulari.component'
 import { RentriFormulariService, FormularioTrovato } from './rentri-formulari.service'
 import { FirService } from '../fir/fir.service'
@@ -310,6 +310,74 @@ describe('RentriFormulariComponent', () => {
     expect(component.firLiberiTroncati()).toBeFalse()
     // La scelta di prima non è più fra le opzioni: non si conferma ciò che non si vede.
     expect(component.firLocaleSelezionato).toBeNull()
+  }))
+
+  function conSelettoreAperto() {
+    setup('ADMIN')
+    service.cerca.and.returnValue(
+      of({
+        risultati: [formulario()],
+        paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: 1 },
+      })
+    )
+    fixture.detectChanges()
+    component.apriDialogAggancio(formulario())
+    component.modalitaScelta = 'ESISTENTE'
+  }
+  const pagina = (id: string) => ({
+    items: [firLocale({ id })],
+    total: 1,
+    page: 1,
+    limit: 200,
+    totalPages: 1,
+  })
+
+  it('il caricamento iniziale lento non copre il risultato di una ricerca successiva', fakeAsync(() => {
+    conSelettoreAperto()
+    const iniziale = new Subject<ReturnType<typeof pagina>>()
+    const ricerca = new Subject<ReturnType<typeof pagina>>()
+    firService.getFIRList.and.returnValues(iniziale, ricerca)
+
+    component.onModalitaEsistenteScelta()
+    component.cercaFirLiberi('rossi')
+    tick(300)
+    ricerca.next(pagina('trovato'))
+    iniziale.next(pagina('vecchio'))
+
+    expect(component.firLiberi().map(f => f.id)).toEqual(['trovato'])
+    expect(component.caricandoFirLiberi()).toBeFalse()
+  }))
+
+  it('un nuovo testo annulla subito la ricerca in volo', fakeAsync(() => {
+    conSelettoreAperto()
+    const prima = new Subject<ReturnType<typeof pagina>>()
+    firService.getFIRList.and.returnValues(prima, of(pagina('seconda')))
+    component.cercaFirLiberi('ros')
+    tick(300)
+
+    component.cercaFirLiberi('rossi')
+    prima.next(pagina('superata'))
+
+    expect(component.firLiberi()).toEqual([])
+    tick(300)
+    expect(component.firLiberi().map(f => f.id)).toEqual(['seconda'])
+  }))
+
+  it('riaperto durante una ricerca, il dialog ricomincia da capo', fakeAsync(() => {
+    conSelettoreAperto()
+    const inVolo = new Subject<ReturnType<typeof pagina>>()
+    firService.getFIRList.and.returnValues(inVolo, of(pagina('nuovo')))
+    component.cercaFirLiberi('rossi')
+    tick(300)
+
+    component.apriDialogAggancio(formulario())
+    expect(component.caricandoFirLiberi()).toBeFalse()
+    inVolo.next(pagina('di-prima'))
+    expect(component.firLiberi()).toEqual([])
+    component.modalitaScelta = 'ESISTENTE'
+    component.onModalitaEsistenteScelta()
+
+    expect(component.firLiberi().map(f => f.id)).toEqual(['nuovo'])
   }))
 
   it('riparte senza avviso di troncamento quando si riapre il dialog', () => {
