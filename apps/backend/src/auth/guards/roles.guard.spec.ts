@@ -4,7 +4,7 @@
  */
 
 import { RolesGuard } from './roles.guard'
-import { ExecutionContext, ServiceUnavailableException } from '@nestjs/common'
+import { ExecutionContext, ForbiddenException, ServiceUnavailableException } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 
 const CASA = '5a5a5a5a-0000-4000-8000-000000000001'
@@ -15,9 +15,11 @@ describe('RolesGuard', () => {
   let reflector: jest.Mocked<Reflector>
   let ruoloEffettivo: { accesso: jest.Mock }
   let conRuoloDelToken: boolean
+  let rottaDiRecupero: boolean
 
   beforeEach(() => {
     conRuoloDelToken = false
+    rottaDiRecupero = false
     reflector = {
       getAllAndOverride: jest.fn(),
     } as any
@@ -29,10 +31,16 @@ describe('RolesGuard', () => {
   const createMockExecutionContext = (
     requiredRoles: string[] | null,
     userRole: string | null,
-    headerTenant?: string | string[]
+    headerTenant?: string | string[],
+    aziendaToken: string = CASA,
+    impersonatorId?: string
   ): ExecutionContext => {
     reflector.getAllAndOverride.mockImplementation(((chiave: string) =>
-      chiave === 'ruoloDelToken' ? conRuoloDelToken : requiredRoles) as any)
+      chiave === 'ruoloDelToken'
+        ? conRuoloDelToken
+        : chiave === 'consentiSelezioneNonValida'
+          ? rottaDiRecupero
+          : requiredRoles) as any)
 
     const mockHandler = jest.fn()
     const mockClass = jest.fn()
@@ -41,7 +49,11 @@ describe('RolesGuard', () => {
       switchToHttp: () => ({
         getRequest: () => ({
           headers: headerTenant === undefined ? {} : { 'x-tenant-id': headerTenant },
-          user: userRole ? { id: 'user-123', role: userRole, tenantId: CASA } : null,
+          // Come TenantContextMiddleware: azienda del token (dopo lo switch, quella scelta).
+          tenantId: aziendaToken,
+          user: userRole
+            ? { id: 'user-123', role: userRole, tenantId: CASA, impersonatorId }
+            : null,
         }),
       }),
       getHandler: () => mockHandler,
@@ -217,6 +229,84 @@ describe('RolesGuard', () => {
       expect(corpo).toMatchObject({ error: 'VERIFICA_AZIENDA_NON_DISPONIBILE' })
       expect(JSON.stringify(corpo)).not.toContain('segreta')
       expect(JSON.stringify(corpo)).not.toContain(CLIENTE)
+    })
+  })
+
+  describe('token emesso dallo switch, senza header X-Tenant-ID', () => {
+    it('ADMIN a casa, VIEWER presso il cliente del token: @Roles(ADMIN) negato', async () => {
+      ruoloEffettivo.accesso.mockResolvedValue('VIEWER')
+      const context = createMockExecutionContext(['ADMIN'], 'ADMIN', undefined, CLIENTE)
+
+      expect(await guard.canActivate(context)).toBe(false)
+      expect(ruoloEffettivo.accesso).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'user-123', tenantId: CASA }),
+        CLIENTE
+      )
+    })
+
+    it('header vuoto: come se mancasse', async () => {
+      ruoloEffettivo.accesso.mockResolvedValue('VIEWER')
+
+      expect(
+        await guard.canActivate(createMockExecutionContext(['ADMIN'], 'ADMIN', '  ', CLIENTE))
+      ).toBe(false)
+    })
+
+    it('ADMIN anche presso il cliente: concesso', async () => {
+      ruoloEffettivo.accesso.mockResolvedValue('ADMIN')
+
+      expect(
+        await guard.canActivate(createMockExecutionContext(['ADMIN'], 'VIEWER', undefined, CLIENTE))
+      ).toBe(true)
+    })
+
+    it('associazione revocata: 403 AZIENDA_SELEZIONATA_NON_ACCESSIBILE, mai il ruolo di casa', async () => {
+      ruoloEffettivo.accesso.mockResolvedValue(null)
+
+      const errore = await guard
+        .canActivate(createMockExecutionContext(['ADMIN'], 'ADMIN', undefined, CLIENTE))
+        .catch((e: unknown) => e)
+
+      expect(errore).toBeInstanceOf(ForbiddenException)
+      expect((errore as ForbiddenException).getResponse()).toMatchObject({
+        error: 'AZIENDA_SELEZIONATA_NON_ACCESSIBILE',
+      })
+    })
+
+    it("header dell'azienda di casa: la richiesta va a casa, vale il ruolo di casa", async () => {
+      const context = createMockExecutionContext(['ADMIN'], 'ADMIN', CASA, CLIENTE)
+
+      expect(await guard.canActivate(context)).toBe(true)
+      expect(ruoloEffettivo.accesso).not.toHaveBeenCalled()
+    })
+
+    it('@RuoloDelToken e rotte di recupero: invariate, decide il ruolo del token', async () => {
+      ruoloEffettivo.accesso.mockResolvedValue(null)
+
+      conRuoloDelToken = true
+      expect(
+        await guard.canActivate(createMockExecutionContext(['ADMIN'], 'ADMIN', undefined, CLIENTE))
+      ).toBe(true)
+      conRuoloDelToken = false
+      rottaDiRecupero = true
+      expect(
+        await guard.canActivate(createMockExecutionContext(['ADMIN'], 'ADMIN', undefined, CLIENTE))
+      ).toBe(true)
+      expect(ruoloEffettivo.accesso).not.toHaveBeenCalled()
+    })
+
+    it('SUPER_ADMIN e impersonificazione (token sulla propria azienda): invariati', async () => {
+      expect(
+        await guard.canActivate(
+          createMockExecutionContext(['SUPER_ADMIN'], 'SUPER_ADMIN', undefined, CLIENTE)
+        )
+      ).toBe(true)
+      expect(
+        await guard.canActivate(
+          createMockExecutionContext(['ADMIN'], 'ADMIN', undefined, CASA, 'super-1')
+        )
+      ).toBe(true)
+      expect(ruoloEffettivo.accesso).not.toHaveBeenCalled()
     })
   })
 })

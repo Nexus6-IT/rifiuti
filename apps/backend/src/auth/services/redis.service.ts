@@ -74,9 +74,12 @@ export class RedisService implements OnModuleDestroy {
    * Gli access token emessi PRIMA di questo istante vanno considerati non
    * piu' validi, altrimenti la sessione precedente sopravvivrebbe fino alla
    * scadenza naturale del token (15 minuti).
+   *
+   * In secondi CON i decimali, come `iat` (v. JwtTokensService): troncando al secondo, un token
+   * emesso un attimo prima della revoca, nello stesso secondo, resterebbe valido.
    */
   async impostaEpocaSessione(userId: string): Promise<number> {
-    const epoca = Math.floor(Date.now() / 1000)
+    const epoca = Date.now() / 1000
     await this.client.set(`session_epoch:${userId}`, String(epoca), 'EX', 7 * 24 * 60 * 60)
     return epoca
   }

@@ -256,4 +256,31 @@ describe('Cambio azienda: dal middleware all handler su Postgres', () => {
 
     expect(res.body).toEqual({ store: aziendaEstranea, db: aziendaEstranea })
   })
+
+  // Redis finto senza epoca = revoca non registrata dopo il cambio di ruolo: a fermare il token e' il DB.
+  it("token emesso quando l'utente era SUPER_ADMIN, con X-Tenant-ID di un'altra azienda: 401", async () => {
+    await request(app.getHttpServer())
+      .get('/prova-cambio-azienda')
+      .set('Authorization', `Bearer ${token(utenteNormale, aziendaUtente, 'SUPER_ADMIN')}`)
+      .set('X-Tenant-ID', aziendaEstranea)
+      .expect(401)
+
+    expect(osservazioni).toHaveLength(0)
+  })
+
+  it("token dello switch: si torna all'azienda di casa con X-Tenant-ID, un'estranea resta 403", async () => {
+    const dopoLoSwitch = `Bearer ${token(consulente, aziendaCliente, 'ADMIN')}`
+    const res = await request(app.getHttpServer())
+      .get('/prova-cambio-azienda')
+      .set('Authorization', dopoLoSwitch)
+      .set('X-Tenant-ID', aziendaStudio)
+      .expect(200)
+    expect(res.body).toEqual({ store: aziendaStudio, db: aziendaStudio })
+
+    await request(app.getHttpServer())
+      .get('/prova-cambio-azienda')
+      .set('Authorization', dopoLoSwitch)
+      .set('X-Tenant-ID', aziendaEstranea)
+      .expect(403)
+  })
 })
