@@ -1,5 +1,5 @@
 import { HttpClientTestingModule } from '@angular/common/http/testing'
-import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { of, throwError } from 'rxjs'
 import { FIR, FIRStato } from '../../shared/models/fir.model'
@@ -121,27 +121,50 @@ describe('CollegaDocumentoDialogComponent (DOM)', () => {
     expect(qb('cd-salva')!.disabled).toBeFalse()
   })
 
-  it('pagina piena e nessun FIR corrispondente: lo dice con il limite', () => {
-    const piena = Array.from({ length: 100 }, (_, i) => fir('p' + i, 'FIR-' + i))
+  it('un FIR oltre i primi 100 si trova cercando sul server', fakeAsync(() => {
+    firs.getFIRList.and.callFake((_p, _l, stato, cerca) =>
+      of({
+        items: cerca && stato === FIRStato.EMESSO ? [fir('vecchio', 'FIR-900')] : [],
+        total: cerca ? 1 : 300,
+        page: 1,
+        limit: 100,
+        totalPages: 1,
+      })
+    )
+    scrivi(q<HTMLInputElement>('cd-ricerca')!, ' 900 ')
+    tick(300)
+    fixture.detectChanges()
+    expect(firs.getFIRList).toHaveBeenCalledWith(1, 100, FIRStato.EMESSO, '900')
+    expect(q('cd-fir-vecchio')).not.toBeNull()
+  }))
+
+  it('la scelta che la ricerca non mostra più non resta selezionata', fakeAsync(() => {
+    q<HTMLInputElement>('cd-fir-f1')!.click()
+    fixture.detectChanges()
+    scrivi(q<HTMLInputElement>('cd-ricerca')!, '002')
+    tick(300)
+    fixture.detectChanges()
+    expect(qb('cd-salva')!.disabled).toBeTrue()
+  }))
+
+  it('troppi risultati: dice di scrivere più cifre', () => {
     firs.getFIRList.and.returnValue(
-      of({ items: piena, total: 300, page: 1, limit: 100, totalPages: 3 })
+      of({ items: [fir('p', 'FIR-1')], total: 300, page: 1, limit: 100, totalPages: 3 })
     )
     fixture.destroy()
     fixture = TestBed.createComponent(CollegaDocumentoDialogComponent)
     fixture.componentRef.setInput('accesso', accesso())
     fixture.detectChanges()
-    scrivi(q<HTMLInputElement>('cd-ricerca')!, 'zzz')
-    fixture.detectChanges()
-    expect(q('cd-fir-vuoti')?.textContent).toContain(
-      'nessun FIR tra i 100 più recenti di ciascuno stato'
-    )
+    expect(q('cd-fir-troncati')?.textContent).toContain('più cifre')
   })
 
-  it('pagina non piena: messaggio semplice', () => {
+  it('pagina non piena: messaggio semplice', fakeAsync(() => {
     scrivi(q<HTMLInputElement>('cd-ricerca')!, 'zzz')
+    tick(300)
     fixture.detectChanges()
-    expect(q('cd-fir-vuoti')?.textContent).not.toContain('più recenti')
-  })
+    expect(q('cd-fir-vuoti')?.textContent).toContain('Nessun FIR emesso corrisponde')
+    expect(q('cd-fir-troncati')).toBeNull()
+  }))
 
   it('annotazioni: pagina piena senza vigenti lo dice con il limite', () => {
     const piene = Array.from({ length: 100 }, (_, i) => mov('x' + i, i, { stato: 'ANNULLATO' }))

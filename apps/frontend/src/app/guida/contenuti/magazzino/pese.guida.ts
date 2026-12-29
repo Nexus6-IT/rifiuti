@@ -56,7 +56,9 @@ export const GUIDA_PESE: GuidaPagina = {
       passi: [
         'Apri dallo storico un accesso **Chiuso**.',
         'Premi **Collega un documento**.',
-        'Scegli **FIR** o **Annotazione del registro** e poi il documento.',
+        'Scegli **FIR** o **Annotazione del registro**.',
+        'Scrivi il **Numero del FIR**, se il formulario non è in elenco.',
+        'Scegli il documento.',
         'Premi **Collega**.',
       ],
     },
