@@ -558,6 +558,27 @@ describe('Coordinate delle sedi (Postgres reale)', () => {
       expect(await sede(r.sedeId)).toMatchObject({ coordinateOrigine: 'GEOCODIFICA' })
       expect(porta.per(viaRicalcolo)).toHaveLength(1)
     })
+
+    it('calcolo scritto da un altro processo durante la richiesta, stessa origine: non si sovrascrive', async () => {
+      const p = await produttore(await azienda())
+      await svuota()
+      await invecchia(p.sedeId, 61)
+      const { via } = await sede(p.sedeId)
+      accendi()
+      porta.risposta = async i => {
+        if (i.via === via) {
+          await owner.sedeDitta.update({
+            where: { id: p.sedeId },
+            data: { latitudine: 40.5, coordinateAggiornateIl: new Date() },
+          })
+        }
+        return null
+      }
+      await svuota()
+      const dopo = await sede(p.sedeId)
+      expect(dopo.coordinateOrigine).toBe('CENTRO_COMUNE')
+      expect(Number(dopo.latitudine)).toBe(40.5)
+    })
   })
 
   it('dopo 3 errori di fila il servizio non si chiama piu fino a fine giro', async () => {
