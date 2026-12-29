@@ -1,6 +1,6 @@
 import { TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { RICARICA_PAGINA } from '../../core/services/ricarica-pagina'
+import { POSIZIONE, RICARICA_PAGINA, RicaricaVoluta } from '../../core/services/ricarica-pagina'
 import { ScritturaBloccataService } from '../../core/services/scrittura-bloccata.service'
 import { ScritturaBloccataDialogComponent } from './scrittura-bloccata-dialog.component'
 
@@ -67,6 +67,31 @@ describe('ScritturaBloccataDialogComponent', () => {
     avviso.mostra()
     aggiorna()
     expect(testo()).toContain('Non è stato salvato nulla')
+    f.destroy()
+    tick(1000)
+  }))
+
+  it('«Ricarica e perdi le modifiche» fa tacere l avviso del browser: la domanda è una sola', fakeAsync(() => {
+    const posizione = jasmine.createSpyObj<Location>('posizione', ['assign', 'reload'])
+    TestBed.configureTestingModule({
+      imports: [ScritturaBloccataDialogComponent],
+      providers: [provideNoopAnimations(), { provide: POSIZIONE, useValue: posizione }],
+    })
+    const voluta = TestBed.inject(RicaricaVoluta)
+    const f = TestBed.createComponent(ScritturaBloccataDialogComponent)
+    const aggiorna = (): void => {
+      f.detectChanges()
+      tick(1000)
+      f.detectChanges()
+    }
+    TestBed.inject(ScritturaBloccataService).mostra()
+    aggiorna()
+    premi('sb-ricarica')
+    aggiorna()
+    expect(voluta.inCorso).toBeFalse()
+    premi('sb-conferma')
+    expect(voluta.inCorso).toBeTrue()
+    expect(posizione.reload).toHaveBeenCalledTimes(1)
     f.destroy()
     tick(1000)
   }))

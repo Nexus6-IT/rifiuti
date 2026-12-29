@@ -25,6 +25,7 @@ const ESCLUSE = [
   /\/ditte\/cerca$/,
   /\/legami-movimento\/proposta$/,
   /\/ritiri\/stampa-fir$/,
+  /\/giri\/(proposta|valuta)$/,
   /\/variazioni-prezzi\/(istat\/)?anteprima$/,
   /\/mancanti$/,
   /\/audit\/(reconstruct|validate-chain)$/,
