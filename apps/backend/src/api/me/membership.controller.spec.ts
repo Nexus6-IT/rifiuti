@@ -33,9 +33,9 @@ describe('MembershipController.switchTenant', () => {
     }
     const controller = new MembershipController(membership as any, redis as any)
 
-    await expect(controller.switchTenant(utente, { tenantId: 'tenant-cliente' })).resolves.toEqual(
-      tokens
-    )
+    await expect(
+      controller.switchTenant(utente, { tenantId: 'tenant-cliente' }, { user: utente } as any)
+    ).resolves.toEqual(tokens)
 
     expect(membership.switchTenant).toHaveBeenCalledWith(utente, 'tenant-cliente')
     expect(redis.storeRefreshToken).toHaveBeenCalledWith('user-1', 'r-switch', 7 * 24 * 60 * 60)
@@ -50,7 +50,9 @@ describe('MembershipController.switchTenant', () => {
     const redis = { storeRefreshToken: jest.fn(), revokeAllRefreshTokens: jest.fn() }
     const controller = new MembershipController(membership as any, redis as any)
 
-    await expect(controller.switchTenant(utente, { tenantId: 'x' })).rejects.toThrow('403')
+    await expect(
+      controller.switchTenant(utente, { tenantId: 'x' }, { user: utente } as any)
+    ).rejects.toThrow('403')
     expect(redis.storeRefreshToken).not.toHaveBeenCalled()
     expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
   })
@@ -68,7 +70,8 @@ describe('MembershipController.switchTenant', () => {
     await expect(
       controller.switchTenant(
         { ...utente, impersonatorId: 'super-1' },
-        { tenantId: 'tenant-cliente' }
+        { tenantId: 'tenant-cliente' },
+        { user: utente } as any
       )
     ).resolves.toEqual(tokens)
     expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
@@ -86,7 +89,9 @@ describe('MembershipController.switchTenant', () => {
     const controller = new MembershipController(membership as any, redis as any)
 
     await expect(
-      controller.switchTenant({ ...utente, emessoIl: 1000.4 }, { tenantId: 't' })
+      controller.switchTenant({ ...utente, emessoIl: 1000.4 }, { tenantId: 't' }, {
+        user: utente,
+      } as any)
     ).rejects.toMatchObject({ status: 401 })
     expect(redis.revokeAllRefreshTokens).not.toHaveBeenCalled()
     expect(redis.storeRefreshToken).not.toHaveBeenCalled()
@@ -96,7 +101,45 @@ describe('MembershipController.switchTenant', () => {
     )
 
     await expect(
-      controller.switchTenant({ ...utente, emessoIl: 1000.5 }, { tenantId: 't' })
+      controller.switchTenant({ ...utente, emessoIl: 1000.5 }, { tenantId: 't' }, {
+        user: utente,
+      } as any)
     ).resolves.toEqual(tokens)
+  })
+})
+
+/**
+ * `@CurrentUser()` porta l'azienda su cui la richiesta OPERA: dopo uno switch e' quella del token. Per
+ * uscire da un'azienda (anche revocata) l'accesso va misurato dall'azienda di CASA.
+ */
+describe('MembershipController: dopo uno switch si parte sempre dall azienda di casa', () => {
+  const CASA = 'tenant-studio'
+  const SCELTA = 'tenant-cliente'
+  const effettivo = {
+    id: 'user-1',
+    email: 'c@studio.it',
+    tenantId: SCELTA,
+    role: 'ADMIN',
+    permissions: [],
+  }
+  const req = { tenantId: SCELTA, user: { ...effettivo, tenantId: CASA } } as any
+  const redis = {
+    storeRefreshToken: jest.fn(),
+    revokeAllRefreshTokens: jest.fn(),
+    leggiEpocaSessione: jest.fn().mockResolvedValue(null),
+  }
+
+  it('switch: accesso verificato dall azienda di casa, non da quella del token', async () => {
+    const membership = { switchTenant: jest.fn().mockResolvedValue({ accessToken: 'a' }) }
+    const controller = new MembershipController(membership as any, redis as any)
+    await controller.switchTenant(effettivo, { tenantId: CASA }, req)
+    expect(membership.switchTenant).toHaveBeenCalledWith({ ...effettivo, tenantId: CASA }, CASA)
+  })
+
+  it('elenco: parte dall azienda di casa e indica come corrente quella scelta', async () => {
+    const membership = { listTenants: jest.fn().mockResolvedValue({ tenants: [] }) }
+    const controller = new MembershipController(membership as any, redis as any)
+    await controller.listTenants(effettivo, req)
+    expect(membership.listTenants).toHaveBeenCalledWith({ ...effettivo, tenantId: CASA }, SCELTA)
   })
 })

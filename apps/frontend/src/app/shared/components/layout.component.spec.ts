@@ -1,4 +1,4 @@
-import { HttpClientTestingModule } from '@angular/common/http/testing'
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { MessageService } from 'primeng/api'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { Component } from '@angular/core'
@@ -482,6 +482,34 @@ describe('Token: bottoni pieni', () => {
     expect(getComputedStyle(base).backgroundColor).not.toBe(
       getComputedStyle(primario).backgroundColor
     )
+  })
+})
+
+describe('LayoutComponent: azienda del token non piu accessibile', () => {
+  function carica(risposta: object): jasmine.Spy {
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    const c = TestBed.createComponent(LayoutComponent).componentInstance
+    const cambia = spyOn(c, 'onUserTenantChange')
+    c.ngOnInit()
+    TestBed.inject(HttpTestingController)
+      .expectOne(r => r.url.endsWith('/me/tenants'))
+      .flush(risposta)
+    return cambia
+  }
+  const casa = { id: 't-casa', ragioneSociale: 'Casa' }
+  const altra = { id: 't-altra', ragioneSociale: 'Altra' }
+
+  it('ne resta una sola: ci torna da solo', () => {
+    expect(carica({ tenants: [casa], currentTenantId: null })).toHaveBeenCalledOnceWith('t-casa')
+  })
+
+  it('con piu aziende sceglie l utente; con una corrente valida non cambia nulla', () => {
+    expect(carica({ tenants: [casa, altra], currentTenantId: null })).not.toHaveBeenCalled()
+    TestBed.resetTestingModule()
+    expect(carica({ tenants: [casa], currentTenantId: 't-casa' })).not.toHaveBeenCalled()
   })
 })
 

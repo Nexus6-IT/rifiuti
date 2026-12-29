@@ -54,8 +54,12 @@ export class MembershipService {
     }
   }
 
-  /** Tenant a cui l'utente ha accesso. */
-  async listTenants(user: CurrentUserPayload) {
+  /**
+   * Tenant a cui l'utente ha accesso. `user.tenantId` e' l'azienda di casa, `attiva` quella su cui la
+   * richiesta opera: se non e' piu' tra quelle accessibili `currentTenantId` e' `null` (il selettore
+   * non deve indicare un'altra azienda come corrente).
+   */
+  async listTenants(user: CurrentUserPayload, attiva: string | null = user.tenantId) {
     const ids = new Set<string>()
     if (user.tenantId) ids.add(user.tenantId)
 
@@ -92,7 +96,8 @@ export class MembershipService {
       select: { id: true, ragioneSociale: true, parentTenantId: true },
       orderBy: { ragioneSociale: 'asc' },
     })
-    return { tenants, currentTenantId: user.tenantId ?? null }
+    const corrente = user.role === 'SUPER_ADMIN' || tenants.some(t => t.id === attiva)
+    return { tenants, currentTenantId: (corrente && attiva) || null }
   }
 
   /**

@@ -318,3 +318,31 @@ describe('MembershipService — client di sistema per le letture prima di conosc
     expect(sistema.tenant.findUnique).not.toHaveBeenCalled()
   })
 })
+
+describe('MembershipService: elenco dopo uno switch', () => {
+  const elenco = async (attiva: string) => {
+    const prisma = makePrisma(null)
+    prisma.tenant.findMany = jest.fn(({ where }: any) =>
+      Promise.resolve(where.id ? where.id.in.map((id: string) => ({ id, ragioneSociale: id })) : [])
+    )
+    prisma.consultantTenantAssociation.findMany = jest
+      .fn()
+      .mockResolvedValue([{ tenantId: TENANT_CLIENTE }])
+    return creaMembership(prisma, jwtTokens).listTenants(
+      { id: UTENTE, tenantId: TENANT_PRIMARIO, role: 'ADMIN' } as any,
+      attiva
+    )
+  }
+
+  it('l azienda di casa resta in elenco e la corrente e quella scelta', async () => {
+    const r = await elenco(TENANT_CLIENTE)
+    expect(r.tenants.map((t: any) => t.id)).toEqual([TENANT_PRIMARIO, TENANT_CLIENTE])
+    expect(r.currentTenantId).toBe(TENANT_CLIENTE)
+  })
+
+  it('azienda scelta revocata: non e in elenco e nessuna e indicata come corrente', async () => {
+    const r = await elenco('azienda-revocata')
+    expect(r.tenants.map((t: any) => t.id)).not.toContain('azienda-revocata')
+    expect(r.currentTenantId).toBeNull()
+  })
+})

@@ -33,8 +33,19 @@ export class MembershipController {
   // Rotta di recupero: risponde anche con una selezione d'azienda non più valida.
   @ConsentiSelezioneNonValida()
   @Get('tenants')
-  listTenants(@CurrentUser() user: CurrentUserPayload) {
-    return this.membership.listTenants(user)
+  listTenants(@CurrentUser() user: CurrentUserPayload, @Req() req: Request) {
+    return this.membership.listTenants(this.conAziendaDiCasa(user, req), user.tenantId)
+  }
+
+  /**
+   * `@CurrentUser()` porta l'azienda su cui la richiesta opera: dopo uno switch e' quella del token.
+   * Elenco e switch partono invece da quella di casa, altrimenti chi e' passato a un cliente non puo'
+   * piu' tornare, e un'azienda revocata risulterebbe accessibile perche' e' gia' nel token.
+   */
+  private conAziendaDiCasa(user: CurrentUserPayload, req: Request): CurrentUserPayload {
+    // azienda primaria: record utente letto dal DB (JwtStrategy), non l'azienda del token
+    const casa = (req as unknown as { user?: { tenantId?: string } }).user?.tenantId
+    return { ...user, tenantId: casa ?? user.tenantId }
   }
 
   /**
@@ -58,8 +69,15 @@ export class MembershipController {
   // Rotta di recupero: risponde anche con una selezione d'azienda non più valida.
   @ConsentiSelezioneNonValida()
   @Post('switch-tenant')
-  async switchTenant(@CurrentUser() user: CurrentUserPayload, @Body() dto: SwitchTenantDto) {
-    const tokens = await this.membership.switchTenant(user, dto.tenantId)
+  async switchTenant(
+    @CurrentUser() user: CurrentUserPayload,
+    @Body() dto: SwitchTenantDto,
+    @Req() req: Request
+  ) {
+    const tokens = await this.membership.switchTenant(
+      this.conAziendaDiCasa(user, req),
+      dto.tenantId
+    )
     // Sessione unica: un accesso arrivato durante lo switch ha gia' alzato l'epoca. Senza questo controllo la
     // revoca qui sotto toglierebbe il refresh token della sessione NUOVA, e i token appena emessi (piu'
     // recenti dell'epoca) terrebbero in vita quella vecchia.

@@ -1709,6 +1709,10 @@ export class LayoutComponent implements OnInit {
           })
           this.userTenants.set(ordinaAziendePerGruppo(mapped))
           this.currentUserTenantId.set(res?.currentTenantId ?? null)
+          // L'azienda del token non e' piu' accessibile e ne resta una sola: il selettore non c'e', quindi
+          // ci si torna da soli (con piu' aziende sceglie l'utente).
+          if (res && !res.currentTenantId && mapped.length === 1)
+            this.onUserTenantChange(mapped[0].id)
         },
         error: () => this.userTenants.set([]),
       })
