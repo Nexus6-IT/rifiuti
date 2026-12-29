@@ -243,7 +243,7 @@ export class ElaboraEventiSdiService {
     if (chiuse > 0) segnalaScartoFatturaRicevuta(tenantId, motivo)
   }
 
-  /** La fattura e' in archivio: vale anche a presa scaduta, e sullo scarto di chi intanto non l'ha scaricata. */
+  /** In archivio: vale anche a presa scaduta, e corregge lo scarto di chi intanto non l'ha scaricata. */
   private chiudiInArchivio(
     tenantId: string,
     id: string,

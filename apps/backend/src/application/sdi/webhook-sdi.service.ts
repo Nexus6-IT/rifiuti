@@ -6,8 +6,9 @@
 //      dell'URL; azienda col modulo `sdi` (in modalita' `registra`: avviso e si passa);
 //   3. nel contesto dell'azienda: firma, timestamp e interpretazione dell'adattatore (`interpretaWebhook`, a
 //      tempo costante), col segreto della configurazione;
-//   4. INSERT idempotente in `eventi_sdi_ricevuti` (unico per azienda, provider, ambiente e id evento: gli
-//      id di prova e di produzione possono coincidere): un evento consegnato due volte (consegna «almeno una volta») produce UN solo inserimento e due risposte 200.
+//   4. INSERT idempotente in `eventi_sdi_ricevuti`, unico per azienda, provider, ambiente e id evento (gli
+//      id di prova e di produzione possono coincidere): un evento consegnato due volte (consegna «almeno
+//      una volta») produce UN solo inserimento e due risposte 200.
 // L'elaborazione (notifiche e stato) NON e' qui: la fa `SdiEventiJob`, cosi' la risposta al provider e' veloce.
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
