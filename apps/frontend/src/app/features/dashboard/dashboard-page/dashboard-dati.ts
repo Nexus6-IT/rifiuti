@@ -9,15 +9,44 @@ import { AndamentoMensileVoce } from '../andamento.service'
 import { VoceAttenzione } from '../attenzione.service'
 import { TonoStato } from '../../../shared/models/stati-fir'
 
+const CAMPI_ROMA = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Rome',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+})
+
+function campiDiRoma(istante: Date): Record<string, number> {
+  const campi: Record<string, number> = {}
+  for (const p of CAMPI_ROMA.formatToParts(istante)) campi[p.type] = Number(p.value)
+  return campi
+}
+
+/** Mese di calendario di Roma (1-12) di `istante`, qualunque sia il fuso del computer. */
+export function meseDiRoma(istante: Date): number {
+  return campiDiRoma(istante)['month']
+}
+
+/** Primo istante a Roma del mese (`mese` da 0; 12 è gennaio dell'anno dopo). */
+function inizioMeseDiRoma(anno: number, mese: number): number {
+  // La mezzanotte del 1° cade un'ora (ora solare) o due (ora legale) prima di quella UTC.
+  const utc = Date.UTC(anno, mese, 1)
+  const dueOre = utc - 2 * 3_600_000
+  return campiDiRoma(new Date(dueOre))['hour'] === 0 ? dueOre : utc - 3_600_000
+}
+
 /**
- * Tutto il mese di `oggi`, mese UTC come nel backend (barre e previsione), cosi' «FIR del mese» e
- * «Formulari per mese» contano lo stesso mese. La data è la presa in carico e, se manca, il
- * trasporto, che può essere più avanti di oggi: per questo si arriva a fine mese.
+ * Tutto il mese di Roma di `oggi`, come nel backend (barre e previsione), così «FIR del mese» e
+ * «Formulari per mese» contano lo stesso mese. La data è quella della presa in carico o, se manca,
+ * del trasporto, che può essere più avanti di oggi: per questo si arriva a fine mese.
  */
 export function intervalloMeseCorrente(oggi: Date): { startDate: Date; endDate: Date } {
+  const { year, month } = campiDiRoma(oggi)
   return {
-    startDate: new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), 1)),
-    endDate: new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() + 1, 1) - 1),
+    startDate: new Date(inizioMeseDiRoma(year, month - 1)),
+    endDate: new Date(inizioMeseDiRoma(year, month) - 1),
   }
 }
 

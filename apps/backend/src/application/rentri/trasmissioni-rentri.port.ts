@@ -27,7 +27,7 @@ export const SOGLIA_TRASMISSIONE_INTERROTTA_MS = 24 * 60 * 60 * 1000
 /** Esito di {@link ITrasmissioniRentriRepository.riservaEstratta}. */
 export type EsitoRiserva =
   | { esito: 'OK'; riga: TrasmissioneRentri }
-  /** Un'altra estrazione dello stesso FIR e unita' locale e' in corso (o interrotta da poco). */
+  /** Un'altra estrazione dello stesso FIR, da qualunque unita' locale, e' in corso (o interrotta da poco). */
   | { esito: 'IN_CORSO' }
   /** La trasmissione in vigore non e' piu' quella letta dal chiamante: qualcuno ha trasmesso nel frattempo. */
   | { esito: 'CAMBIATA' }
@@ -61,6 +61,13 @@ export interface TrasmissioneRentri {
   annullataIl: Date | null
   creataIl: Date
   aggiornataIl: Date
+}
+
+export interface OpzioniTrasmessa {
+  /** La data dell'ente, per una trasmissione ritrovata; senza, adesso. */
+  trasmessaIl?: Date
+  /** Ammette una riga `ERRORE`: l'ente l'aveva accettata e il registro non la dava per trasmessa. */
+  daErrore?: boolean
 }
 
 export interface NuovaTrasmissione {
@@ -100,7 +107,7 @@ export abstract class ITrasmissioniRentriRepository {
   abstract creaEstratta(tenantId: string, dati: NuovaTrasmissione): Promise<TrasmissioneRentri>
   /**
    * Riserva l'estrazione PRIMA di chiamare l'ente: in modo atomico (serializzato per FIR) crea la riga `ESTRATTA`
-   * solo se per lo stesso FIR e la stessa unita' locale non c'e' gia' una `ESTRATTA` aggiornata da meno di
+   * solo se per lo stesso FIR, da qualunque unita' locale, non c'e' gia' una `ESTRATTA` aggiornata da meno di
    * {@link FINESTRA_TRASMISSIONE_IN_CORSO_MS} (`IN_CORSO`) e se la `TRASMESSA` in vigore riletta sotto il blocco e'
    * ancora quella che il chiamante ha visto, `inVigoreAtteso` (`CAMBIATA` altrimenti: senza questo una richiesta
    * ferma in coda trasmetterebbe una seconda volta e sostituirebbe la trasmissione appena fatta da un'altra).
@@ -123,12 +130,13 @@ export abstract class ITrasmissioniRentriRepository {
    * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`; le righe
    * `ESTRATTA` rimaste con l'esito incerto ({@link MOTIVO_ESITO_INCERTO}) dello stesso FIR e unita' locale passano a
    * `ERRORE` ({@link MOTIVO_INCERTA_SUPERATA}): l'incertezza e' risolta. `null` se la riga non c'e' o non e' piu'
-   * `ESTRATTA`.
+   * `ESTRATTA` (o `ERRORE`, con `daErrore`).
    */
   abstract segnaTrasmessa(
     tenantId: string,
     id: string,
-    identificativoEnte: string
+    identificativoEnte: string,
+    opzioni?: OpzioniTrasmessa
   ): Promise<TrasmissioneRentri | null>
   /**
    * L'invio e' partito ma l'esito presso l'ente e' incerto (5xx, timeout, connessione chiusa) e non si e' potuto

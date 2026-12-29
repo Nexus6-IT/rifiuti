@@ -8,6 +8,7 @@
  *
  * Tipi: `presa_in_carico_il` è timestamptz, le altre due sono timestamp in UTC. In SQL la
  * conversione `AT TIME ZONE 'UTC'` evita che il risultato dipenda dal fuso della sessione.
+ * I mesi sono quelli del calendario di Roma, come i periodi dell'ESG.
  */
 import { Prisma } from '@prisma/client'
 import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
@@ -37,6 +38,9 @@ export function filtroFirCompiuti(intervallo?: IntervalloDataFir): Prisma.FIRWhe
 
 /** La stessa data, per le query grezze. */
 export const SQL_DATA_FIR = Prisma.sql`COALESCE(presa_in_carico_il AT TIME ZONE 'UTC', transport_date, created_at)`
+
+/** Il mese di Roma di quella data: l'inizio del mese come ora di parete, da leggere in UTC. */
+export const SQL_MESE_FIR = Prisma.sql`date_trunc('month', (${SQL_DATA_FIR} AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Rome')`
 
 /** Lo stesso filtro di `filtroFirCompiuti`, per le query grezze. */
 export const SQL_FIR_COMPIUTI = Prisma.sql`status::text <> ALL(${STATI_ESCLUSI}::text[])

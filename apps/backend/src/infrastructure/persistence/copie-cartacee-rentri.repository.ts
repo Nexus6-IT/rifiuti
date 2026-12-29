@@ -173,8 +173,8 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
         caricataIl: adesso,
         aggiornataIl: adesso,
       }
-      const precedente =
-        righe.find(r => r.identificativoEnte === identificativo)?.caricataIl ?? null
+      const esistente = righe.find(r => r.identificativoEnte === identificativo)
+      const precedente = esistente?.caricataIl ?? null
       await tx.firCopiaCartaceaRentri.upsert({
         where: { tenantId_identificativoEnte_verso_ruolo: { tenantId, ...chiave } },
         create: { tenantId, ...chiave, stato: 'CARICATA', ...dati, rilevataIl: adesso },
@@ -188,6 +188,7 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
           numeroFir: richiesta.numeroFir,
           presaIl: adesso,
           precedente,
+          sedePrecedente: esistente?.numIscrSito ?? null,
         },
       }
     })
@@ -201,7 +202,11 @@ export class CopieCartaceeRentriPrismaRepository extends ICopieCartaceeRentriRep
         verso: 'CARICATA',
         caricataIl: prenotazione.presaIl,
       },
-      data: { caricataIl: prenotazione.precedente, aggiornataIl: new Date() },
+      data: {
+        caricataIl: prenotazione.precedente,
+        ...(prenotazione.sedePrecedente ? { numIscrSito: prenotazione.sedePrecedente } : {}),
+        aggiornataIl: new Date(),
+      },
     })
   }
 

@@ -1,3 +1,4 @@
+import { meseDiRoma } from './dashboard-dati'
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core'
 import { DecimalPipe } from '@angular/common'
 import { FIRStato } from '../../../shared/models/fir.model'
@@ -209,7 +210,7 @@ export class FirMeseStatiComponent {
   }
 
   get nomeMese(): string {
-    return MESI[this.mese.getMonth()]
+    return MESI[meseDiRoma(this.mese) - 1]
   }
 
   get periodo(): string {

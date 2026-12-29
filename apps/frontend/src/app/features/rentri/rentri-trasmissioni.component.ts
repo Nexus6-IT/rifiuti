@@ -298,6 +298,14 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
           I dati di questo FIR risultano già trasmessi: la nuova trasmissione annulla e sostituisce
           la precedente.
         </p>
+        <p
+          *ngIf="avvisoSede"
+          class="trasmissioni-avviso"
+          role="alert"
+          data-testid="trasmissioni-avviso-sede"
+        >
+          {{ avvisoSede }}
+        </p>
         <div class="field mb-3">
           <label for="trasm-produttore" class="block mb-2"
             >Per conto del produttore (solo il primo trasportatore)</label
@@ -325,7 +333,7 @@ const GRAVITA_STATO: Record<StatoTrasmissione, 'success' | 'secondary' | 'danger
         <ng-template pTemplate="footer">
           <p-button label="Annulla" [text]="true" (onClick)="mostraTrasmissione = false"></p-button>
           <p-button
-            label="Trasmetti"
+            [label]="avvisoSede ? 'Trasmetti lo stesso' : 'Trasmetti'"
             icon="pi pi-send"
             [loading]="inCorso()"
             [disabled]="produttoreNonValido()"
@@ -486,6 +494,8 @@ export class RentriTrasmissioniComponent implements OnInit {
   bersaglioFirId: string | null = null
   bersaglioNumero = ''
   sostituisci = false
+  /** Il perché della conferma «trasmetti dalla principale»; `null` = non è stata chiesta. */
+  avvisoSede: string | null = null
   numIscrSitoProduttore = ''
 
   mostraAnnullamento = false
@@ -555,6 +565,7 @@ export class RentriTrasmissioniComponent implements OnInit {
     this.bersaglioFirId = firId
     this.bersaglioNumero = numeroFir
     this.sostituisci = sostituisci
+    this.avvisoSede = null
     // Ritrasmettere una trasmissione per conto del produttore non la deve trasformare in una trasmissione propria.
     this.numIscrSitoProduttore = produttore ?? ''
     this.mostraTrasmissione = true
@@ -568,6 +579,7 @@ export class RentriTrasmissioniComponent implements OnInit {
       .trasmetti(this.bersaglioFirId, {
         ...(produttore ? { numIscrSitoProduttore: produttore } : {}),
         ...(this.sostituisci ? { sostituisci: true } : {}),
+        ...(this.avvisoSede ? { confermaSedePrincipale: true } : {}),
       })
       .subscribe({
         next: esito => {
@@ -585,7 +597,15 @@ export class RentriTrasmissioniComponent implements OnInit {
           // «Già trasmesso»: si passa alla conferma della sostituzione, non si butta via la richiesta.
           if (err?.error?.codice === 'TRASMISSIONE_GIA_PRESENTE' && !this.sostituisci) {
             this.sostituisci = true
+            this.avvisoSede = null
             this.toast.warn(err.error.message)
+            // La trasmissione può essere stata ritrovata presso l'ente e registrata adesso.
+            this.carica()
+            return
+          }
+          // Il rischio si legge nel dialog: premere di nuovo «Trasmetti» è la conferma.
+          if (err?.error?.codice === 'TRASMISSIONE_SEDE_DA_CONFERMARE') {
+            this.avvisoSede = err.error.message
             return
           }
           this.toast.error(err?.error?.message || 'Trasmissione non riuscita')

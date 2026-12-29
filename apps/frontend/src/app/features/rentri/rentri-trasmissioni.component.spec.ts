@@ -304,20 +304,25 @@ describe('RentriTrasmissioniComponent', () => {
     it('un FIR gia trasmesso: la risposta 409 porta alla conferma della sostituzione senza chiudere il dialog', () => {
       setup('ADMIN')
       fixture.detectChanges()
-      service.trasmetti.and.returnValue(
-        throwError(
+      service.trasmetti.and.callFake(() => {
+        // Una domanda sull'unità rimasta da un tentativo precedente.
+        component.avvisoSede = 'Avviso di prima.'
+        return throwError(
           () =>
             new HttpErrorResponse({
               status: 409,
               error: { codice: 'TRASMISSIONE_GIA_PRESENTE', message: 'Gia trasmesso.' },
             })
         )
-      )
+      })
       component.apriTrasmissione('f1', 'BCDFG000001BC', false)
       component.confermaTrasmissione()
       expect(component.sostituisci).toBe(true)
       expect(component.mostraTrasmissione).toBe(true)
       expect(toast.warn).toHaveBeenCalledWith('Gia trasmesso.')
+      expect(component.avvisoSede).toBeNull()
+      // La trasmissione ritrovata presso l'ente deve comparire in elenco.
+      expect(service.elenco).toHaveBeenCalledTimes(2)
 
       service.trasmetti.and.returnValue(
         of({
@@ -330,6 +335,39 @@ describe('RentriTrasmissioniComponent', () => {
       expect(toast.success).toHaveBeenCalledWith(
         'Dati trasmessi: la trasmissione precedente è stata sostituita'
       )
+    })
+
+    it('unità locale del tentativo non più usabile: avviso col rischio, e solo la seconda conferma trasmette', () => {
+      setup('ADMIN')
+      fixture.detectChanges()
+      service.trasmetti.and.returnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: {
+                codice: 'TRASMISSIONE_SEDE_DA_CONFERMARE',
+                message: 'I dati possono risultare trasmessi due volte.',
+              },
+            })
+        )
+      )
+      component.apriTrasmissione('f1', 'BCDFG000001BC', false)
+      component.confermaTrasmissione()
+      fixture.detectChanges()
+      expect(component.mostraTrasmissione).toBe(true)
+      expect(
+        document.body.querySelector('[data-testid="trasmissioni-avviso-sede"]')?.textContent
+      ).toContain('due volte')
+
+      service.trasmetti.and.returnValue(of({ trasmissione: trasmissione(), sostituita: null }))
+      component.confermaTrasmissione()
+      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({ confermaSedePrincipale: true })
+
+      // Riaprendo il dialog la conferma di prima non resta.
+      component.apriTrasmissione('f2', 'BCDFG000002BC', false)
+      component.confermaTrasmissione()
+      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({})
     })
 
     it('un rifiuto dell ente mostra il motivo e lascia il dialog aperto', () => {

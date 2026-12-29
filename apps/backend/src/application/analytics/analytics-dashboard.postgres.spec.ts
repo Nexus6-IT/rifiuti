@@ -266,7 +266,10 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
 
   it('crescita: per data di trasporto, non di creazione, e con lo stesso filtro', async () => {
     const oggi = new Date(Date.UTC(2026, 10, 15, 12))
-    const a = await popolazione(partitaIvaUnica(), new Date('2026-10-31T23:30:00Z'))
+    // 23:30 a Roma del 31 ottobre (ora solare, UTC+1): ancora ottobre.
+    const a = await popolazione(partitaIvaUnica(), new Date('2026-10-31T22:30:00Z'))
+    // Mezz'ora dopo la mezzanotte di Roma del 1° novembre: è novembre, anche se in UTC è ottobre.
+    await fir(a, { createdAt: new Date('2026-10-31T23:30:00Z'), status: 'COMPLETED' })
     // Creati oggi ma trasportati mesi fa: non sono del mese.
     await fir(a, {
       createdAt: oggi,
@@ -282,7 +285,7 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     })
 
     const crescita = await nel(a.tenantId, () => service.getMonthOverMonthGrowth(a.tenantId, oggi))
-    expect(crescita).toMatchObject({ current: 1, previous: 2 })
+    expect(crescita).toMatchObject({ current: 2, previous: 2 })
   })
 
   it('andamento e previsione: un FIR creato oggi e trasportato mesi fa sta nel suo mese', async () => {
@@ -290,12 +293,13 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     const oggi = new Date(Date.UTC(2026, 10, 15, 12))
     const base = { createdAt: oggi, status: 'COMPLETED' as const }
     await fir(a, { ...base, transportDate: new Date('2026-05-10T10:00:00Z') })
-    // Confine di mese: le 23:30 UTC del 30 giugno restano giugno anche con la sessione a Roma.
-    await fir(a, { ...base, transportDate: new Date('2026-06-30T23:30:00Z') })
+    // Mesi di Roma con l'ora legale (UTC+2): le 21:30 UTC del 30 giugno sono ancora giugno.
+    await fir(a, { ...base, transportDate: new Date('2026-06-30T21:30:00Z') })
     await fir(a, {
       ...base,
       transportDate: new Date('2026-05-10T10:00:00Z'),
-      presaInCaricoIl: new Date('2026-07-31T23:30:00Z'),
+      // 00:30 del 1° agosto a Roma.
+      presaInCaricoIl: new Date('2026-07-31T22:30:00Z'),
     })
     await fir(a, {
       ...base,
@@ -308,10 +312,36 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     expect(mesi.filter(m => m.conteggio > 0)).toEqual([
       { mese: '2026-05', conteggio: 1 },
       { mese: '2026-06', conteggio: 1 },
-      { mese: '2026-07', conteggio: 1 },
+      { mese: '2026-08', conteggio: 1 },
     ])
-    // Serie mag..ott = 1, 1, 1, 0, 0, 0.
+    // Serie mag..ott = 1, 1, 0, 1, 0, 0.
     expect(await nel(a.tenantId, () => service.predictNextMonthVolume(a.tenantId, oggi))).toBe(0)
+  })
+
+  it('mesi di Roma attraverso il cambio dell’ora (marzo e ottobre)', async () => {
+    const a = await azienda()
+    const oggi = new Date(Date.UTC(2026, 10, 15, 12))
+    for (const istante of [
+      '2026-03-31T22:30:00Z', // 00:30 del 1° aprile (ora legale, UTC+2)
+      '2026-02-28T22:30:00Z', // 23:30 del 28 febbraio (ora solare)
+      '2026-09-30T22:30:00Z', // 00:30 del 1° ottobre (ora legale)
+      '2026-10-31T23:30:00Z', // 00:30 del 1° novembre (ora solare)
+    ]) {
+      await fir(a, { createdAt: new Date(istante), status: 'COMPLETED' })
+    }
+
+    const andamento = new RaccogliAndamentoMensileUseCase(app)
+    const { mesi } = await nel(a.tenantId, () => andamento.raccogli(a.tenantId, oggi))
+    expect(mesi.filter(m => m.conteggio > 0).map(m => m.mese)).toEqual([
+      '2026-02',
+      '2026-04',
+      '2026-10',
+      '2026-11',
+    ])
+    // Il 31 ottobre alle 23:30 UTC a Roma è già novembre: il mese in corso è novembre.
+    const aCavallo = new Date('2026-10-31T23:30:00Z')
+    const serie = await nel(a.tenantId, () => andamento.raccogli(a.tenantId, aCavallo))
+    expect(serie.mesi[11]).toEqual({ mese: '2026-11', conteggio: 1 })
   })
 
   it('stati nel periodo: per data di trasporto, con tutti gli stati', async () => {

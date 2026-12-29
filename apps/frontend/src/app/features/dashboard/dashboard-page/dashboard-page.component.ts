@@ -460,6 +460,7 @@ export class DashboardPageComponent implements OnInit {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
+      timeZone: 'Europe/Rome',
     })
   )
 

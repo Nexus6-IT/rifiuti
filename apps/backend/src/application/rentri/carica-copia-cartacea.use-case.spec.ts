@@ -85,6 +85,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       getPrincipale: jest
         .fn()
         .mockResolvedValue(opzioni.sede === undefined ? { numIscrSito: SITO } : opzioni.sede),
+      listForTenant: jest.fn().mockResolvedValue([{ numIscrSito: SITO, attiva: true }]),
     }
     const moduli = { moduliAttivi: jest.fn().mockResolvedValue(opzioni.moduli ?? ['rentri']) }
     const prisma = {
@@ -158,6 +159,207 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     const esito = await uc.execute(comando())
     expect(esito.copia.firId).toBeNull()
     expect(cartacee.righe[0].firId).toBeNull()
+  })
+
+  describe('dopo il cambio della sede principale', () => {
+    const NUOVA = 'OP1234ABC000003-AB0003'
+
+    async function incertaSullaSedeDiPrima() {
+      const prova = costruisci(fir(), { avvio: Object.assign(new Error('boom'), { status: 500 }) })
+      await prova.uc.execute(comando()).catch(() => undefined)
+      prova.cartacee.righe[0].caricataIl = new Date(Date.now() - 11 * 60_000)
+      prova.unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
+      prova.client.caricaCopiaCartacea.mockResolvedValue({ transazioneId: 'tx-2' })
+      prova.client.caricaCopiaCartacea.mockClear()
+      return prova
+    }
+
+    it('la copia incerta si cerca sulla sua sede: se c’è, si chiede e non si invia', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => ({
+        risultati: s === SITO ? [{ numero_fir: NUMERO, identificativo: 'copia-A' }] : [],
+        paging: {},
+      }))
+
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_DA_VERIFICARE' },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('riconosciuta, la copia resta della sede su cui è stata trovata', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => ({
+        risultati: s === SITO ? [{ numero_fir: NUMERO, identificativo: 'copia-A' }] : [],
+        paging: {},
+      }))
+
+      const esito = await uc.execute(
+        comando({ conferma: { userId: 'u-1', copiaRiconosciuta: 'copia-A' } })
+      )
+
+      expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: SITO })
+    })
+
+    const rifiutaLaVecchia = (client: any, status = 403) =>
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => {
+        if (s === SITO) throw Object.assign(new Error('x'), { status })
+        return { risultati: [], paging: {} }
+      })
+
+    it.each([403, 404])(
+      'l’ente risponde %s sulla sede di prima: senza conferma non parte nulla e si legge cosa fare',
+      async status => {
+        const { uc, client } = await incertaSullaSedeDiPrima()
+        rifiutaLaVecchia(client, status)
+
+        const e = await uc.execute(comando()).catch(x => x)
+
+        expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+        expect(e.metadata.details).toContain(SITO)
+        expect(e.metadata.details).toContain(NUOVA)
+        expect(e.metadata.details).toContain('due volte')
+        expect(e.metadata.details).toContain('portale RENTRI')
+        expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+      }
+    )
+
+    it('con la conferma la copia parte dalla principale, con utente e audit', async () => {
+      const { uc, client, audit } = await incertaSullaSedeDiPrima()
+      rifiutaLaVecchia(client)
+
+      const esito = await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
+
+      expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(NUOVA)
+      expect(esito.copia).toMatchObject({ numIscrSito: NUOVA })
+      expect(audit).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'u-1',
+          action: 'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO',
+          metadata: expect.objectContaining({ unitaLocaliNonVerificate: [SITO] }),
+        }),
+      })
+    })
+
+    it('sede di prima non più attiva: si chiede conferma anche se l’elenco risponde', async () => {
+      const { uc, client, unita } = await incertaSullaSedeDiPrima()
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE' },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('sede non più attiva ed elenco vuoto: il testo non dice che non si può controllare', async () => {
+      const { uc, unita } = await incertaSullaSedeDiPrima()
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
+
+      const e = await uc.execute(comando()).catch(x => x)
+
+      expect(e.metadata.details).toContain('non risulta alcuna copia')
+      expect(e.metadata.details).not.toContain('non si può controllare')
+      expect(e.metadata.details).toContain('due volte')
+    })
+
+    it('copia trovata ed esclusa con una sede rifiutata: avviso della copia in più e audit', async () => {
+      const { uc, client, audit } = await incertaSullaSedeDiPrima()
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => {
+        if (s === SITO) throw Object.assign(new Error('x'), { status: 403 })
+        return { risultati: [{ numero_fir: NUMERO, identificativo: 'fuori-1' }], paging: {} }
+      })
+
+      const e = await uc
+        .execute(comando({ conferma: { userId: 'u-1', copieEscluse: ['fuori-1'] } }))
+        .catch(x => x)
+
+      expect(e.metadata.details).toContain('copia in più')
+      expect(e.metadata.details).toContain(SITO)
+      expect(audit).toHaveBeenCalledWith({
+        data: expect.objectContaining({ action: 'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA' }),
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('un rifiuto certo dalla principale rimette anche la sede del tentativo di prima', async () => {
+      const { uc, client, cartacee } = await incertaSullaSedeDiPrima()
+      rifiutaLaVecchia(client)
+      client.caricaCopiaCartacea.mockRejectedValue(Object.assign(new Error('bad'), { status: 400 }))
+
+      await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } })).catch(x => x)
+
+      expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(NUOVA)
+      expect(cartacee.righe).toHaveLength(1)
+      expect(cartacee.righe[0].numIscrSito).toBe(SITO)
+    })
+
+    it('un 5xx sulla sede di prima blocca anche con la conferma', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+      rifiutaLaVecchia(client, 503)
+
+      await expect(
+        uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
+      ).rejects.toMatchObject({ metadata: { rule: 'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE' } })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('il nuovo invio confermato parte dalla sede del tentativo incerto', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+
+      const esito = await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
+
+      expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(SITO)
+      expect(esito.copia).toMatchObject({ numIscrSito: SITO })
+    })
+  })
+
+  it('l’ente rifiuta l’unità locale principale: si legge quale, perché la copia non parte e cosa fare', async () => {
+    const { uc, client } = costruisci(fir())
+    client.elencaCopieCartaceeCaricate.mockRejectedValue(
+      Object.assign(new Error('forbidden'), { status: 403 })
+    )
+
+    const e = await uc.execute(comando()).catch(x => x)
+
+    expect(e.metadata.rule).toBe('COPIA_CARTACEA_NON_CONSENTITA')
+    expect(e.metadata.details).toContain(SITO)
+    expect(e.metadata.details).toContain('non si invia')
+    expect(e.metadata.details).toContain('portale RENTRI')
+    expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+  })
+
+  it.each([400, 422])(
+    'elenco della principale rifiutato con %s: si chiede, e con la conferma parte',
+    async status => {
+      const { uc, client } = costruisci(fir())
+      client.elencaCopieCartaceeCaricate.mockRejectedValue(
+        Object.assign(new Error('x'), { status })
+      )
+
+      const e = await uc.execute(comando()).catch(x => x)
+
+      expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+      expect(e.metadata.details).toContain('non si può sapere')
+      expect(e.metadata.details).not.toContain('rimasto senza esito')
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+      const r = await uc.execute(comando({ conferma: { userId: 'u1', nuovoInvio: true } }))
+      expect(r.giaPresente).toBe(false)
+    }
+  )
+
+  it('elenco con 401 (nostro certificato o token): blocco anche con la conferma', async () => {
+    const { uc, client } = costruisci(fir())
+    client.elencaCopieCartaceeCaricate.mockRejectedValue(
+      Object.assign(new Error('x'), { status: 401 })
+    )
+
+    const e = await uc
+      .execute(comando({ conferma: { userId: 'u1', nuovoInvio: true } }))
+      .catch(x => x)
+
+    expect(e).toBeDefined()
+    expect(e.metadata?.rule).not.toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+    expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
   })
 
   it('la stessa scansione per lo stesso FIR non si ricarica', async () => {

@@ -35,9 +35,14 @@ import { trovaFirPerNumeroEnte } from './trova-fir-per-numero-ente'
 import { ICopieRentriRepository } from './copie-rentri.port'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
 import { OpzioniPollingCopia } from './carica-quarta-copia.use-case'
-import { dettaglioErroreEnte, sanificaErroreEnte } from './errore-ente-sanificato'
+import {
+  dettaglioErroreEnte,
+  sanificaErroreEnte,
+  eElencoNonLeggibile,
+} from './errore-ente-sanificato'
 import { dataEnteInMs, eRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 import {
+  CODICE_POSSIBILE_DOPPIONE,
   DURATA_MASSIMA_INVIO_MS,
   MARGINE_ESITO_INCERTO_MS,
   type CopiaDaRiconoscere,
@@ -92,6 +97,9 @@ export interface EsitoCaricaCopiaCartacea {
   giaPresente: boolean
 }
 
+/** Interno: l'ente rifiuta in modo definitivo di mostrare l'elenco; diventa una domanda. */
+const ELENCO_RIFIUTATO = 'COPIA_CARTACEA_ELENCO_RIFIUTATO'
+
 /** Una copia dell'elenco dell'ente con il suo identificativo. */
 type CopiaPressoEnte = CopiaCartaceaResultModel & { identificativo: string }
 
@@ -119,6 +127,28 @@ function enteNonRisponde(errore: unknown): boolean {
   const e = errore as { status?: unknown; code?: unknown } | null
   if (typeof e?.status === 'number') return e.status >= 500 || e.status === 423 || e.status === 429
   return typeof e?.code === 'string' && !(errore instanceof DomainException)
+}
+
+function erroreSedeNonVerificabile(
+  sedi: string[],
+  nonLeggibili: string[],
+  principale: string,
+  inSospeso: boolean
+): DomainException {
+  if (!inSospeso) {
+    return DomainException.businessRuleViolation(
+      CODICE_POSSIBILE_DOPPIONE,
+      `L'ente non mostra le copie già caricate dall'unità locale ${sedi.join(', ')}: non si può sapere se per questo FIR ce n'è già una. Inviando la copia può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+    )
+  }
+  const esito =
+    nonLeggibili.length > 0
+      ? `oggi l'ente la rifiuta, o non è più attiva: non si può controllare se la copia è arrivata (${nonLeggibili.join(', ')})`
+      : "quell'unità non è più attiva: presso l'ente oggi non risulta alcuna copia di questo FIR, ma può comparire in ritardo"
+  return DomainException.businessRuleViolation(
+    CODICE_POSSIBILE_DOPPIONE,
+    `Un invio dall'unità locale ${sedi.join(', ')} è rimasto senza esito e ${esito}. Inviandola dall'unità locale principale ${principale} può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+  )
 }
 
 function informazioni(s: SoggettoCopiaCartaceaInput): CopiaCartaceaSoggettoInfoCorpo {
@@ -229,11 +259,17 @@ export class CaricaCopiaCartaceaUseCase {
       })
     }
 
+    // Un tentativo senza esito si riprende dalla sede da cui e' partito, non da quella principale di oggi.
+    let sito = ultimo?.numIscrSito ?? sede.numIscrSito
+    const siti = [
+      ...new Set([sito, sede.numIscrSito, ...sospesi.flatMap(s => s.numIscrSito ?? [])]),
+    ]
+
     const nomeFile = nomeFileSicuro(comando.file.nomeFile, mime)
-    const dati = {
+    let dati = {
       firId: fir?.id ?? null,
       numeroFir,
-      numIscrSito: sede.numIscrSito,
+      numIscrSito: sito,
       nomeFile,
       mime,
       dimensioneByte: comando.file.contenuto.length,
@@ -243,7 +279,8 @@ export class CaricaCopiaCartaceaUseCase {
     }
 
     // --- L'elenco dell'ente si legge SEMPRE prima di inviare: dopo il POST le copie che c'erano gia' non sono la nostra.
-    const trovate = await this.cercaGiaCaricate(
+    const { trovate, nonVerificate, nonLeggibili } = await this.cercaSulleSedi(
+      siti,
       sede.numIscrSito,
       numeroFir,
       giaRegistrati,
@@ -264,6 +301,7 @@ export class CaricaCopiaCartaceaUseCase {
         tenantId,
         {
           ...dati,
+          numIscrSito: voce.sito,
           verso: 'CARICATA',
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
@@ -301,10 +339,26 @@ export class CaricaCopiaCartaceaUseCase {
         { copieEscluse: trovate.map(v => v.identificativo) }
       )
       throw erroreCopiaInPiu(
-        ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null
+        ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null,
+        nonVerificate
       )
     }
 
+    // Una sede di prima che l'ente rifiuta (o non piu' attiva) non blocca per sempre: senza poterla controllare, se
+    // inviare lo decide una persona, e l'invio confermato parte dalla principale.
+    if (nonVerificate.length > 0) {
+      if (!conferma?.nuovoInvio)
+        throw erroreSedeNonVerificabile(
+          nonVerificate,
+          nonLeggibili,
+          sede.numIscrSito,
+          sospesi.length > 0
+        )
+      if (nonVerificate.includes(sito)) {
+        sito = sede.numIscrSito
+        dati = { ...dati, numIscrSito: sito }
+      }
+    }
     // --- Prenotazione, PRIMA del POST: di piu' richieste insieme una sola invia, e se il processo cade dopo l'invio la
     // riga provvisoria resta a dire che l'ente potrebbe avere la copia. ---
     const presa = await this.copieCartacee.prenotaInvio(tenantId, {
@@ -345,7 +399,10 @@ export class CaricaCopiaCartaceaUseCase {
           tenantId,
           'RENTRI_COPIA_CARTACEA_NUOVO_INVIO_CONFERMATO',
           'Confermato un nuovo invio della copia cartacea: potrebbe risultare doppia presso l’ente',
-          trovate.length > 0 ? { copieEscluse: trovate.map(v => v.identificativo) } : {}
+          {
+            ...(trovate.length > 0 ? { copieEscluse: trovate.map(v => v.identificativo) } : {}),
+            ...(nonVerificate.length > 0 ? { unitaLocaliNonVerificate: nonVerificate } : {}),
+          }
         )
       } catch (errore) {
         await this.libera(tenantId, prenotazione)
@@ -376,12 +433,7 @@ export class CaricaCopiaCartaceaUseCase {
     // Da quando l'ente accetta il POST l'esito non e' piu' «rifiutato» finche' non lo dice l'esito stesso.
     let accettato = false
     try {
-      const avvio = await this.copieClient.caricaCopiaCartacea(
-        sede.numIscrSito,
-        corpo,
-        { entro },
-        tenantId
-      )
+      const avvio = await this.copieClient.caricaCopiaCartacea(sito, corpo, { entro }, tenantId)
       accettato = true
       const esito = (await this.copieClient.attendiEsitoCaricamento(
         avvio.transazioneId,
@@ -442,7 +494,7 @@ export class CaricaCopiaCartaceaUseCase {
     // L'esito non porta l'identificativo: lo si cerca fra le copie caricate dall'unita' locale.
     if (!identificativo) {
       const nuove = await this.compareDopoInvio(
-        sede.numIscrSito,
+        sito,
         numeroFir,
         new Set([...giaRegistrati, ...trovate.map(v => v.identificativo)]),
         tenantId
@@ -580,6 +632,55 @@ export class CaricaCopiaCartaceaUseCase {
   }
 
   /**
+   * Le copie da riconoscere su tutte le sedi indicate, ognuna con la sede su cui compare. `nonVerificate`: le sedi
+   * diverse dalla principale che l'ente rifiuta o che non sono piu' attive. Ogni altro errore risale.
+   */
+  private async cercaSulleSedi(
+    siti: string[],
+    principale: string,
+    numeroFir: string,
+    giaRegistrati: ReadonlySet<string>,
+    tenantId: string
+  ): Promise<{
+    trovate: Array<CopiaPressoEnte & { sito: string }>
+    nonVerificate: string[]
+    nonLeggibili: string[]
+  }> {
+    const viste = new Map<string, CopiaPressoEnte & { sito: string }>()
+    const nonVerificate = new Set<string>()
+    const nonLeggibili = new Set<string>()
+    if (siti.some(s => s !== principale)) {
+      const attive = new Set(
+        (await this.unitaLocale.listForTenant(tenantId))
+          .filter(u => u.attiva)
+          .map(u => u.numIscrSito)
+      )
+      for (const s of siti) if (s !== principale && !attive.has(s)) nonVerificate.add(s)
+    }
+    for (const sito of siti) {
+      try {
+        for (const v of await this.cercaGiaCaricate(sito, numeroFir, giaRegistrati, tenantId)) {
+          if (!viste.has(v.identificativo)) viste.set(v.identificativo, { ...v, sito })
+        }
+      } catch (errore) {
+        const regola = errore instanceof DomainException ? errore.metadata?.rule : undefined
+        // Il 403/404 della principale blocca (l'invio sarebbe rifiutato); un altro rifiuto lo decide una persona.
+        const nonLeggibile =
+          regola === ELENCO_RIFIUTATO ||
+          (regola === 'COPIA_CARTACEA_NON_CONSENTITA' && sito !== principale)
+        if (!nonLeggibile) throw errore
+        nonVerificate.add(sito)
+        nonLeggibili.add(sito)
+      }
+    }
+    return {
+      trovate: [...viste.values()],
+      nonVerificate: [...nonVerificate],
+      nonLeggibili: [...nonLeggibili],
+    }
+  }
+
+  /**
    * Le copie presso l'ente per il numero FIR che non abbiamo registrate. Elenco non leggibile: risale la causa vera
    * (certificato mancante, non consentito) o, se l'ente non risponde, il 409 che lo dice. Senza elenco non si invia.
    */
@@ -614,6 +715,19 @@ export class CaricaCopiaCartaceaUseCase {
         tenantId,
         errore: errore instanceof Error ? errore.message : String(errore),
       })
+      const status = (errore as { status?: unknown } | null)?.status
+      if (status === 403 || status === 404) {
+        throw DomainException.businessRuleViolation(
+          'COPIA_CARTACEA_NON_CONSENTITA',
+          `L'ente non consente all'unità locale ${numIscrSito} di consultare le copie di questo FIR, e senza saperlo la copia non si invia. Verifica che l'unità locale sia iscritta per il trasporto e che il certificato sia valido; se la copia è già stata mandata, la trovi nel portale RENTRI.`
+        )
+      }
+      if (eElencoNonLeggibile(errore)) {
+        throw DomainException.businessRuleViolation(
+          ELENCO_RIFIUTATO,
+          `L'ente non accetta la richiesta delle copie già caricate dall'unità locale ${numIscrSito}.`
+        )
+      }
       if (!enteNonRisponde(errore)) throw sanificaErroreEnte(errore)
       throw DomainException.businessRuleViolation(
         'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',

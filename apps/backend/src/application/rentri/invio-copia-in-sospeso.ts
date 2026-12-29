@@ -70,13 +70,20 @@ export function erroreCopiaDaVerificare(o: {
  * 409: le copie presso l'ente non sono questa. Inviarla ne aggiunge un'altra: lo si conferma. La stessa conferma vale
  * anche per un nostro invio senza esito, quindi il testo lo dice.
  */
-export function erroreCopiaInPiu(inSospeso: InvioSenzaEsito | null): DomainException {
+export function erroreCopiaInPiu(
+  inSospeso: InvioSenzaEsito | null,
+  sediNonControllate: string[] = []
+): DomainException {
   const nostro = inSospeso
     ? ` Inoltre l'invio ${qualeInvio(inSospeso)} è rimasto senza esito: se l'ente è solo in ritardo, può comparire anche quella copia.`
     : ''
+  const sedi =
+    sediNonControllate.length > 0
+      ? ` L'unità locale ${sediNonControllate.join(', ')}, da cui è partito un invio, oggi è rifiutata dall'ente o non è più attiva.`
+      : ''
   return DomainException.businessRuleViolation(
     CODICE_POSSIBILE_DOPPIONE,
-    `Presso l'ente c'è già una copia per questo FIR, che hai indicato come diversa dalla tua. Se invii la tua, presso l'ente ci sarà una copia in più.${nostro} Conferma solo se è quello che vuoi.`
+    `Presso l'ente c'è già una copia per questo FIR, che hai indicato come diversa dalla tua. Se invii la tua, presso l'ente ci sarà una copia in più.${nostro}${sedi} Conferma solo se è quello che vuoi.`
   )
 }
 

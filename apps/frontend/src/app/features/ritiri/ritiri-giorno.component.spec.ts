@@ -2,7 +2,7 @@ import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { HttpHeaders, HttpResponse } from '@angular/common/http'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { of, throwError } from 'rxjs'
+import { of, Subject, throwError } from 'rxjs'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { PeseService } from '../pese/pese.service'
@@ -90,6 +90,34 @@ describe('RitiriGiornoComponent', () => {
   }
 
   afterEach(() => document.body.querySelectorAll('.p-dialog-mask').forEach(e => e.remove()))
+
+  it('chiede tutti i ritiri del giorno in una volta', async () => {
+    await crea()
+    expect(servizio.elenca.calls.mostRecent().args[0]!.dimensione).toBe(2000)
+    expect(q('rg-altri')).toBeNull()
+  })
+
+  it('se il giorno ne ha più di quelli arrivati, lo dice con il totale e come restringere', async () => {
+    await crea()
+    servizio.elenca.and.returnValue(of({ righe, totale: 2350 }))
+    fixture.componentInstance.carica()
+    fixture.detectChanges()
+    const testo = q('rg-altri')!.textContent!
+    expect(testo).toContain('2350')
+    expect(testo).toContain('4')
+    expect(testo).toContain('Scegli un mezzo')
+  })
+
+  it('cambiando giorno, la risposta del giorno di prima non copre quella nuova', async () => {
+    await crea()
+    const lenta = new Subject<{ righe: RitiroVista[]; totale: number }>()
+    servizio.elenca.and.returnValue(lenta)
+    fixture.componentInstance.cambiaData('2026-11-03')
+    servizio.elenca.and.returnValue(of({ righe: [righe[1]], totale: 1 }))
+    fixture.componentInstance.cambiaData('2026-11-04')
+    lenta.next({ righe, totale: righe.length })
+    expect(fixture.componentInstance.righe().map(r => r.id)).toEqual(['r1'])
+  })
 
   it('chiede il giorno di oggi e mostra le card in ordine di giro, senza gli annullati', async () => {
     await crea()

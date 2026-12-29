@@ -4,7 +4,9 @@
  * motivo. Nessuna modifica dei dati del rifiuto da qui. Pensata per 360 px.
  */
 import { CommonModule } from '@angular/common'
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, OnInit, computed, inject, signal, DestroyRef } from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
+import { catchError, EMPTY, Subject, switchMap } from 'rxjs'
 import { FormsModule } from '@angular/forms'
 import { ButtonModule } from 'primeng/button'
 import { AuthService } from '../../core/services/auth.service'
@@ -42,6 +44,9 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
         : 0)
   )
 }
+
+/** Il massimo che il server accetta in una richiesta: un giorno sta tutto in una. */
+const MASSIMO_RITIRI = 2000
 
 @Component({
   selector: 'app-ritiri-giorno',
@@ -90,6 +95,11 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
       <p *ngIf="errore() as e" class="field-error" role="alert" data-testid="rg-errore">{{ e }}</p>
       <p *ngIf="!caricamento() && !errore() && !righe().length" class="nota" data-testid="rg-vuota">
         Nessun ritiro per questo giorno.
+      </p>
+
+      <p *ngIf="nonMostrati()" class="field-error" role="status" data-testid="rg-altri">
+        Il giorno ha {{ totale() }} ritiri (annullati compresi) e qui ne arrivano solo
+        {{ arrivati() }}. Scegli un mezzo per vederli tutti.
       </p>
 
       <ol data-guida="ritiri-giorno.elenco" class="schede" *ngIf="righe().length">
@@ -239,6 +249,10 @@ export class RitiriGiornoComponent implements OnInit {
   readonly mezzoId = signal('')
   readonly mezzi = signal<{ id: string; targa: string }[]>([])
   readonly righe = signal<RitiroVista[]>([])
+  readonly totale = signal(0)
+  /** Righe arrivate dal server, annullati compresi: si confrontano con il totale. */
+  readonly arrivati = signal(0)
+  readonly nonMostrati = computed(() => this.totale() > this.arrivati())
   readonly caricamento = signal(false)
   readonly errore = signal<string | null>(null)
   readonly pdfInCorso = signal<string | null>(null)
@@ -249,8 +263,38 @@ export class RitiriGiornoComponent implements OnInit {
   readonly tono = (s: StatoVisibileRitiro) => TONO_STATO_RITIRO[s]
   readonly etichettaStato = (s: StatoVisibileRitiro): string => ETICHETTA_STATO[s]
   readonly fascia = (f: keyof typeof ETICHETTA_FASCIA): string => ETICHETTA_FASCIA[f]
+  private readonly destroyRef = inject(DestroyRef)
+  private readonly richieste$ = new Subject<void>()
 
   ngOnInit(): void {
+    // Un solo flusso: cambiando giorno o mezzo la richiesta di prima si annulla e non copre quella nuova.
+    this.richieste$
+      .pipe(
+        switchMap(() =>
+          this.servizio
+            .elenca({
+              dal: this.data(),
+              al: this.data(),
+              automezzoId: this.mezzoId() || undefined,
+              dimensione: MASSIMO_RITIRI,
+            })
+            .pipe(
+              catchError(err => {
+                this.caricamento.set(false)
+                this.righe.set([])
+                this.errore.set(messaggioErroreRitiri(err, 'Impossibile caricare i ritiri.'))
+                return EMPTY
+              })
+            )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(e => {
+        this.caricamento.set(false)
+        this.totale.set(e.totale)
+        this.arrivati.set(e.righe.length)
+        this.righe.set(ordinaGiro(e.righe.filter(r => r.stato !== 'ANNULLATO')))
+      })
     // Se l'elenco dei mezzi non si legge resta «Tutti i mezzi».
     this.pese.elencaAutomezzi().subscribe({
       next: e => this.mezzi.set(e.righe.map(m => ({ id: m.id, targa: m.targa }))),
@@ -277,24 +321,9 @@ export class RitiriGiornoComponent implements OnInit {
   carica(): void {
     this.caricamento.set(true)
     this.errore.set(null)
-    this.servizio
-      .elenca({
-        dal: this.data(),
-        al: this.data(),
-        automezzoId: this.mezzoId() || undefined,
-        dimensione: 100,
-      })
-      .subscribe({
-        next: e => {
-          this.caricamento.set(false)
-          this.righe.set(ordinaGiro(e.righe.filter(r => r.stato !== 'ANNULLATO')))
-        },
-        error: err => {
-          this.caricamento.set(false)
-          this.righe.set([])
-          this.errore.set(messaggioErroreRitiri(err, 'Impossibile caricare i ritiri.'))
-        },
-      })
+    this.totale.set(0)
+    this.arrivati.set(0)
+    this.richieste$.next()
   }
 
   segnato(): void {

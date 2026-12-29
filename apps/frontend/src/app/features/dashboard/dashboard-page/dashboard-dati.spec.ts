@@ -39,17 +39,33 @@ function avviso(over: Partial<AvvisoDeposito>): AvvisoDeposito {
 
 describe('dashboard-dati', () => {
   describe('intervalloMeseCorrente', () => {
-    it('copre tutto il mese: un trasporto previsto più avanti è del mese, come nelle barre', () => {
-      const oggi = new Date(Date.UTC(2026, 10, 5, 9, 20))
-      const { startDate, endDate } = intervalloMeseCorrente(oggi)
-      expect(startDate.getTime()).toBe(Date.UTC(2026, 10, 1))
-      expect(endDate.getTime()).toBe(Date.UTC(2026, 11, 1) - 1)
+    const iso = (oggi: string) => {
+      const { startDate, endDate } = intervalloMeseCorrente(new Date(oggi))
+      return [startDate.toISOString(), endDate.toISOString()]
+    }
+
+    // Tutto il mese: un trasporto previsto più avanti è del mese, come nelle barre.
+    it('va dalla mezzanotte di Roma del 1° all’ultimo istante del mese', () => {
+      expect(iso('2026-11-05T09:20:00Z')).toEqual([
+        '2026-10-31T23:00:00.000Z',
+        '2026-11-30T22:59:59.999Z',
+      ])
     })
 
-    it('a cavallo della mezzanotte usa il mese UTC, come le barre', () => {
-      // 31/10 23:30 UTC = 1/11 00:30 a Roma: per il backend e' ancora ottobre.
-      const oggi = new Date(Date.UTC(2026, 9, 31, 23, 30))
-      expect(intervalloMeseCorrente(oggi).startDate.getTime()).toBe(Date.UTC(2026, 9, 1))
+    it('a cavallo della mezzanotte usa il mese di Roma, come le barre', () => {
+      // 31/10 23:30 UTC = 1/11 00:30 a Roma.
+      expect(iso('2026-10-31T23:30:00Z')[0]).toBe('2026-10-31T23:00:00.000Z')
+    })
+
+    it('tiene conto del cambio dell’ora dentro il mese', () => {
+      expect(iso('2026-03-15T12:00:00Z')).toEqual([
+        '2026-02-28T23:00:00.000Z',
+        '2026-03-31T21:59:59.999Z',
+      ])
+      expect(iso('2026-10-15T12:00:00Z')).toEqual([
+        '2026-09-30T22:00:00.000Z',
+        '2026-10-31T22:59:59.999Z',
+      ])
     })
   })
 

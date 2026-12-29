@@ -39,6 +39,14 @@ export class TrasmettiFirPericolosoDto {
   @IsOptional()
   @IsBoolean()
   sostituisci?: boolean
+
+  @ApiPropertyOptional({
+    description:
+      "Conferma di trasmettere dalla sede principale quando il tentativo di prima era su un'unita' locale rifiutata dall'ente o non attiva.",
+  })
+  @IsOptional()
+  @IsBoolean()
+  confermaSedePrincipale?: boolean
 }
 
 /** Query di `GET rentri/trasmissioni`: filtri dell'elenco «Trasmissioni pericolosi». */

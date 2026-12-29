@@ -86,6 +86,7 @@ describe('CaricaQuartaCopiaUseCase', () => {
       getPrincipale: jest
         .fn()
         .mockResolvedValue(opzioni.sede === undefined ? { numIscrSito: SITO } : opzioni.sede),
+      listForTenant: jest.fn().mockResolvedValue([{ numIscrSito: SITO }]),
     }
     const moduli = { moduliAttivi: jest.fn().mockResolvedValue(opzioni.moduli ?? ['rentri']) }
     const prisma = {
@@ -116,7 +117,7 @@ describe('CaricaQuartaCopiaUseCase', () => {
       logger,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    return { uc, client, xfir, scarica, copie, successivi }
+    return { uc, client, xfir, scarica, copie, successivi, unita }
   }
 
   const cmd = (f: FIR) => ({ firId: f.id, tenantId: TENANT })
@@ -142,6 +143,52 @@ describe('CaricaQuartaCopiaUseCase', () => {
       xfirSha256: 'a'.repeat(64),
     })
     expect(copie.righe).toHaveLength(1)
+  })
+
+  describe('dopo il cambio della sede principale', () => {
+    const NUOVA = 'OP1234ABC000003-AB0003'
+    const sulSito = (sito: string) => async (s: string) => ({
+      risultati: s === sito ? [{ numero_fir: 'BCDFG000001BC', identificativo: 'copia-A' }] : [],
+      paging: {},
+    })
+    const cambiata = (unita: { getPrincipale: jest.Mock; listForTenant: jest.Mock }) => {
+      unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
+      unita.listForTenant.mockResolvedValue([{ numIscrSito: NUOVA }, { numIscrSito: SITO }])
+    }
+
+    it('una copia già presso l’ente a nome della sede di prima non si ricarica', async () => {
+      const f = fir()
+      const { uc, client, unita } = costruisci(f)
+      cambiata(unita)
+      client.elencaCopieDigitaliCaricate.mockImplementation(sulSito(SITO))
+
+      const esito = await uc.execute(cmd(f))
+
+      expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+      expect(esito.giaPresente).toBe(true)
+      expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: SITO })
+    })
+
+    it('dopo un 400 la copia si cerca su tutte le sedi', async () => {
+      const f = fir()
+      const { uc, client, unita } = costruisci(f, {
+        avvio: new Error('sostituito sotto'),
+      })
+      cambiata(unita)
+      // Compare solo dopo il POST: la ricerca che lo precede non la vede.
+      let partito = false
+      client.caricaCopiaDigitale.mockImplementation(async () => {
+        partito = true
+        throw Object.assign(new Error('gia caricata'), { status: 400 })
+      })
+      client.elencaCopieDigitaliCaricate.mockImplementation(async (s: string) =>
+        partito ? sulSito(SITO)(s) : { risultati: [], paging: {} }
+      )
+
+      const esito = await uc.execute(cmd(f))
+
+      expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: SITO })
+    })
   })
 
   it('non riscarica un xFIR gia archiviato dello stato attuale', async () => {
