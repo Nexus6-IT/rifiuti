@@ -8,6 +8,20 @@ import { ScritturaBloccataError, scriveDati } from './scrittura-bloccata.interce
 import { AdminTenantContextService } from '../services/admin-tenant-context.service'
 
 /**
+ * Errore del rinnovo da passare a chi ha fatto la richiesta. Uno stato che non parla di un guasto
+ * (404, 409...) la pagina lo leggerebbe come risposta sua, per esempio «non trovato»: diventa 503.
+ */
+function erroreDiServizio(errore: unknown): unknown {
+  const { status, url } = errore instanceof HttpErrorResponse ? errore : { status: null, url: null }
+  if (status === 0 || status === 429 || (status ?? 0) >= 500) return errore
+  return new HttpErrorResponse({
+    status: 503,
+    statusText: 'Rinnovo della sessione non riuscito',
+    url: url ?? undefined,
+  })
+}
+
+/**
  * Auth Interceptor
  *
  * Allega il JWT alle richieste. Su 401 tenta UNA volta il refresh silenzioso
@@ -78,7 +92,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       return authService.refreshAccessToken().pipe(
         // Prima del ritento: qui arrivano solo gli errori del rinnovo, non quelli della richiesta.
         catchError((erroreRefresh: unknown) => {
-          if (!sessioneRifiutata(erroreRefresh)) return throwError(() => erroreRefresh)
+          if (!sessioneRifiutata(erroreRefresh)) {
+            return throwError(() => erroreDiServizio(erroreRefresh))
+          }
           // Refresh fallito/revocato: logout pulito.
           redirectToLogin()
           return throwError(() => error)

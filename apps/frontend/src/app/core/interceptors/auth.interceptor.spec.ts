@@ -1,5 +1,10 @@
 import { TestBed } from '@angular/core/testing'
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http'
+import {
+  HttpClient,
+  HttpErrorResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http'
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing'
 import { Router } from '@angular/router'
 import { authInterceptor } from './auth.interceptor'
@@ -43,6 +48,8 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
   })
 
   afterEach(() => {
+    // Il profilo dell'avvio: col token scaduto parte dopo lo stesso rinnovo della richiesta.
+    backend.match(`${environment.apiUrl}/auth/profile`)
     backend.verify()
     localStorage.clear()
   })
@@ -124,7 +131,16 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
     expect(router.navigate).not.toHaveBeenCalled()
   })
 
-  for (const status of [0, 404, 500, 502, 504]) {
+  // Un 404 del rinnovo non e' un «non trovato» della richiesta: chi l'ha fatta riceve un 503.
+  for (const [status, atteso] of [
+    [0, 0],
+    [404, 503],
+    [409, 503],
+    [429, 429],
+    [500, 500],
+    [502, 502],
+    [504, 504],
+  ]) {
     it(`rinnovo non riuscito con ${status} (rete assente, deploy in corso): la sessione resta`, () => {
       contesto.set('tenant-cliente', 'Cliente Srl')
       let errore: any
@@ -134,7 +150,8 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
       if (status === 0) rinnovo.error(new ProgressEvent('error'))
       else rinnovo.flush('giu', { status, statusText: 'KO' })
 
-      expect(errore?.status).toBe(status)
+      expect(errore).toBeInstanceOf(HttpErrorResponse)
+      expect(errore?.status).toBe(atteso)
       expect(localStorage.getItem('refreshToken')).toBe('refresh-dello-switch')
       expect(contesto.selectedTenantId()).toBe('tenant-cliente')
       expect(router.navigate).not.toHaveBeenCalled()
