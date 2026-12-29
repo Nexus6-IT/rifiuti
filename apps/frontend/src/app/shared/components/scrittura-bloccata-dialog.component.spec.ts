@@ -1,6 +1,11 @@
 import { TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { POSIZIONE, RICARICA_PAGINA, RicaricaVoluta } from '../../core/services/ricarica-pagina'
+import {
+  ATTESA_RICARICA_MS,
+  POSIZIONE,
+  RICARICA_PAGINA,
+  RicaricaVoluta,
+} from '../../core/services/ricarica-pagina'
 import { ScritturaBloccataService } from '../../core/services/scrittura-bloccata.service'
 import { ScritturaBloccataDialogComponent } from './scrittura-bloccata-dialog.component'
 
@@ -93,6 +98,6 @@ describe('ScritturaBloccataDialogComponent', () => {
     expect(voluta.inCorso).toBeTrue()
     expect(posizione.reload).toHaveBeenCalledTimes(1)
     f.destroy()
-    tick(1000)
+    tick(ATTESA_RICARICA_MS)
   }))
 })
