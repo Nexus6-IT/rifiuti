@@ -93,6 +93,7 @@ import {
 } from '../../application/rentri/firma-partenza-rentri.use-case'
 import { traduciErroreRentri } from '../../application/rentri/rentri-error-presentation'
 import { DomainException } from '../../domain/shared/domain-exception'
+import { aIstanteDelPeriodo, daIstanteDelPeriodo } from '../../core/time/anno-italiano'
 
 /**
  * Ruoli EFFETTIVI (nell'azienda selezionata, A-C-06) che possono creare un FIR. Come nel
@@ -328,10 +329,10 @@ export class FIRControllerV2 {
       filters.cerCode = dto.cerCode
     }
     if (dto.dataFrom) {
-      filters.dataFrom = new Date(dto.dataFrom)
+      filters.dataFrom = daIstanteDelPeriodo(dto.dataFrom)
     }
     if (dto.dataTo) {
-      filters.dataTo = new Date(dto.dataTo)
+      filters.dataTo = aIstanteDelPeriodo(dto.dataTo)
     }
     if (dto.cerca) {
       filters.cerca = dto.cerca
