@@ -1,4 +1,4 @@
-import { TestBed, fakeAsync, tick } from '@angular/core/testing'
+import { TestBed, discardPeriodicTasks, fakeAsync, tick } from '@angular/core/testing'
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router'
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing'
 import { RouterTestingModule } from '@angular/router/testing'
@@ -47,6 +47,7 @@ describe('authGuard: aspetta il ruolo nell azienda attiva', () => {
     tick(5000)
     expect(visti).toEqual([true])
     expect(TestBed.inject(AuthService).currentUser()?.role).toBeUndefined()
+    discardPeriodicTasks() // La richiesta resta in volo: puo' ancora arrivare.
   }))
 
   it('SUPER_ADMIN: entra subito, senza richiesta', () => {

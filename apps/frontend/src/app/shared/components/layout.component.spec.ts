@@ -2,6 +2,7 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { MessageService } from 'primeng/api'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { Component } from '@angular/core'
+import { By } from '@angular/platform-browser'
 import { provideLocationMocks } from '@angular/common/testing'
 import { provideRouter, Router } from '@angular/router'
 import { ButtonModule } from 'primeng/button'
@@ -10,6 +11,7 @@ import { Observable, Subject, of, throwError } from 'rxjs'
 import { AuthService, User } from '../../core/services/auth.service'
 import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { LegamiService } from '../../features/legami/legami.service'
+import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 import { LayoutComponent, ordinaAziendePerGruppo } from './layout.component'
 
 /** Utente con `ruolo` nell'azienda attiva e `diCasa` nel proprio account (di norma lo stesso). */
@@ -541,6 +543,32 @@ describe('LayoutComponent: azienda del token non piu accessibile', () => {
     expect(carica({ tenants: [casa, altra], currentTenantId: null })).not.toHaveBeenCalled()
     TestBed.resetTestingModule()
     expect(carica({ tenants: [casa], currentTenantId: 't-casa' })).not.toHaveBeenCalled()
+  })
+})
+
+describe('LayoutComponent: azienda cambiata in un altra scheda', () => {
+  it('rilegge nome dell azienda e moduli, senza cambiare azienda da solo', () => {
+    localStorage.clear()
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    const fixture = TestBed.createComponent(LayoutComponent)
+    fixture.detectChanges()
+    const http = TestBed.inject(HttpTestingController)
+    http.expectOne(r => r.url.endsWith('/me/features')).flush({ features: [] })
+    http.match(() => true)
+    const cambia = spyOn(fixture.componentInstance, 'onUserTenantChange')
+
+    fixture.debugElement
+      .query(By.directive(AvvisoRuoloComponent))
+      ?.componentInstance.aziendaCambiata.emit()
+    const tenants = http.match(r => r.url.endsWith('/me/tenants'))
+    expect(tenants.length).toBe(1)
+    tenants[0]?.flush({ tenants: [{ id: 'b', ragioneSociale: 'Beta' }], currentTenantId: null })
+    expect(fixture.componentInstance.singleTenantName()).toBe('Beta')
+    expect(cambia).not.toHaveBeenCalled()
+    expect(http.match(r => r.url.endsWith('/me/features')).length).toBe(1)
   })
 })
 

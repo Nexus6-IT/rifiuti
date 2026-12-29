@@ -9,6 +9,7 @@ import {
   shareReplay,
   tap,
   throwError,
+  timeout,
   timer,
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
@@ -24,6 +25,25 @@ export interface ActiveCompany {
   partitaIva: string
   /** Ruolo dell'utente in questa azienda; `null` se non ne ha. */
   ruolo?: string | null
+}
+
+/** Attesa massima di una risposta: oltre vale come un guasto, altrimenti nessuno riproverebbe. */
+const ATTESA_RISPOSTA_MS = 15_000
+
+/**
+ * Attesa chiesta dal server con `Retry-After` (secondi o data), `null` se manca. I limiti di frequenza
+ * del backend hanno un nome e lo aggiungono all'intestazione (`Retry-After-short`): vale la piu' lunga.
+ */
+function attesaRichiesta(errore: HttpErrorResponse): number | null {
+  const attese = errore.headers
+    .keys()
+    .filter(nome => /^retry-after(-|$)/i.test(nome))
+    .map(nome => {
+      const valore = errore.headers.get(nome) ?? ''
+      return valore.trim() && !isNaN(+valore) ? +valore * 1000 : Date.parse(valore) - Date.now()
+    })
+    .filter(ms => !isNaN(ms))
+  return attese.length ? Math.max(1000, ...attese) : null
 }
 
 /** Azienda letta, con la selezione (`X-Tenant-ID`) con cui e' stata chiesta. */
@@ -57,6 +77,11 @@ export class CompanyService {
     richiesta$: Observable<ActiveCompany | null>
   } | null = null
 
+  /** Una richiesta e' in volo, o aspetta il momento di ritentare. */
+  readonly inLettura = signal(false)
+  /** L'ultimo tentativo e' fallito e da allora non e' arrivata nessuna risposta. */
+  readonly nonLetta = signal(false)
+
   /** Società attiva (null se sconosciuta / super admin globale). */
   readonly activeCompany = computed<ActiveCompany | null>(() => {
     const lettura = this.lettura()
@@ -78,24 +103,39 @@ export class CompanyService {
     if (this.inCorso?.selezione === selezione) return this.inCorso.richiesta$
 
     const richiesta$ = this.http.get<ActiveCompany | null>(`${environment.apiUrl}/me/company`).pipe(
-      // Un guasto di passaggio lascerebbe la pagina senza azioni: si ritenta una volta.
+      timeout(ATTESA_RISPOSTA_MS),
+      // Un guasto di passaggio lascerebbe la pagina senza azioni: si ritenta una volta. Con un 429 si
+      // aspetta quanto chiede il server, ogni volta che lo chiede.
       retry({
-        count: 1,
-        delay: (errore: HttpErrorResponse) =>
-          errore.status === 0 || errore.status >= 500 ? timer(1000) : throwError(() => errore),
+        delay: (errore: unknown, tentativo) => {
+          if (this.inCorso !== corrente) return throwError(() => errore)
+          this.nonLetta.set(true)
+          const stato = errore instanceof HttpErrorResponse ? errore.status : 0
+          if (stato === 429) {
+            const attesa = attesaRichiesta(errore as HttpErrorResponse)
+            if (attesa !== null) return timer(attesa)
+          }
+          const passeggero = stato === 0 || stato === 429 || stato >= 500
+          return passeggero && tentativo === 1 ? timer(1000) : throwError(() => errore)
+        },
       }),
       tap(azienda => {
         // Superata da un cambio di azienda o di sessione: la risposta si scarta.
-        if (this.inCorso === corrente) this.lettura.set({ selezione, azienda: azienda ?? null })
+        if (this.inCorso !== corrente) return
+        this.lettura.set({ selezione, azienda: azienda ?? null })
+        this.nonLetta.set(false)
       }),
       catchError(() => of(null)),
       finalize(() => {
-        if (this.inCorso === corrente) this.inCorso = null
+        if (this.inCorso !== corrente) return
+        this.inCorso = null
+        this.inLettura.set(false)
       }),
       shareReplay(1)
     )
     const corrente = { selezione, richiesta$ }
     this.inCorso = corrente
+    this.inLettura.set(true)
     return richiesta$
   }
 
@@ -103,5 +143,7 @@ export class CompanyService {
   azzera(): void {
     this.lettura.set(null)
     this.inCorso = null
+    this.inLettura.set(false)
+    this.nonLetta.set(false)
   }
 }

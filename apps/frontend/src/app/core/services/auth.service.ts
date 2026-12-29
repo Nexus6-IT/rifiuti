@@ -37,6 +37,10 @@ interface RefreshResponse {
   expiresIn: number
 }
 
+type ClaimDelToken = Partial<
+  Record<'id' | 'sub' | 'tenantId' | 'email' | 'firstName' | 'lastName' | 'role', string>
+> & { exp?: number }
+
 /** Attesa massima del server al logout: poi la sessione si chiude comunque su questo browser. */
 const ATTESA_LOGOUT_MS = 5000
 
@@ -70,6 +74,16 @@ export class AuthService {
 
   /** Ruolo di casa: solo per le pagine sul proprio account (rotte `@RuoloDelToken` del backend). */
   readonly ruoloDiCasa = computed(() => this.utente()?.role)
+
+  /** Il ruolo nell'azienda attiva non si conosce (ancora). Mai per il SUPER_ADMIN. */
+  readonly ruoloIgnoto = computed(() => {
+    const utente = this.utente()
+    return !!utente && utente.role !== 'SUPER_ADMIN' && !this.azienda.activeCompany()
+  })
+  /** Come `ruoloIgnoto`, ma dopo una lettura fallita: da dire all'utente. */
+  readonly ruoloNonLetto = computed(() => this.ruoloIgnoto() && this.azienda.nonLetta())
+  readonly letturaRuoloInCorso = this.azienda.inLettura.asReadonly()
+
   readonly isAuthenticated = signal<boolean>(false)
 
   /** Rinnovo in corso: condiviso tra richieste concorrenti per evitare N refresh paralleli. */
@@ -143,21 +157,15 @@ export class AuthService {
    * lo stato in memoria prima che /auth/profile risponda. Token malformato => null.
    */
   private decodeUserFromToken(): User | null {
-    const token = this.getAccessToken()
-    if (!token) return null
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]))
-      const id = payload.id ?? payload.sub
-      if (!id) return null
-      return {
-        id,
-        email: payload.email ?? '',
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        role: payload.role,
-      }
-    } catch {
-      return null
+    const claim = this.claimDelToken()
+    const id = claim?.id ?? claim?.sub
+    if (!claim || !id) return null
+    return {
+      id,
+      email: claim.email ?? '',
+      firstName: claim.firstName,
+      lastName: claim.lastName,
+      role: claim.role,
     }
   }
 
@@ -294,6 +302,34 @@ export class AuthService {
     return this.azienda.loadActiveCompany()
   }
 
+  /** Utente e azienda scritti nel token attuale; `null` senza un token leggibile. */
+  identitaDelToken(): string | null {
+    const claim = this.claimDelToken()
+    return claim && `${claim.sub ?? claim.id}|${claim.tenantId}`
+  }
+
+  /** Claim dell'access token (base64url, quindi anche con `-` e `_`); `null` se manca o e' illeggibile. */
+  private claimDelToken(): ClaimDelToken | null {
+    try {
+      const parte = this.getAccessToken()?.split('.')[1] ?? ''
+      return JSON.parse(atob(parte.replace(/-/g, '+').replace(/_/g, '/')))
+    } catch {
+      return null
+    }
+  }
+
+  /** Il token e' stato cambiato da un'altra scheda: azienda, ruolo e utente letti prima non valgono piu'. */
+  riallineaAlToken(): void {
+    this.azienda.azzera()
+    const nuovo = this.decodeUserFromToken()
+    if (!nuovo || nuovo.id === this.utente()?.id) return
+    this.utente.set(nuovo)
+    this.getSession().subscribe({
+      next: session => this.utente.set(session.user),
+      error: () => undefined, // Resta quanto dice il token; un 401 lo gestisce l'interceptor.
+    })
+  }
+
   getSession(): Observable<{ user: User }> {
     // Il backend espone /auth/profile (ritorna l'utente "grezzo"); lo avvolgo in { user }.
     return this.http.get<User>(`${this.apiUrl}/auth/profile`).pipe(map(u => ({ user: u })))
@@ -330,15 +366,10 @@ export class AuthService {
    * Decodifica best-effort: token malformato => considerato non valido.
    */
   isTokenValid(): boolean {
-    const token = this.getAccessToken()
-    if (!token) return false
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]))
-      if (!payload?.exp) return true // nessuna scadenza dichiarata
-      // exp e' in secondi; piccolo margine (5s) per evitare race a cavallo della scadenza.
-      return payload.exp * 1000 > Date.now() + 5000
-    } catch {
-      return false
-    }
+    const claim = this.claimDelToken()
+    if (!claim) return false
+    if (!claim.exp) return true // nessuna scadenza dichiarata
+    // exp e' in secondi; piccolo margine (5s) per evitare race a cavallo della scadenza.
+    return claim.exp * 1000 > Date.now() + 5000
   }
 }

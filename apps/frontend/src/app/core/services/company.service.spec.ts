@@ -72,6 +72,48 @@ describe('CompanyService', () => {
     expect(servizio.ruolo()).toBe('OPERATOR')
   }))
 
+  it('un 429 si ritenta quando lo dice Retry-After, anche col suffisso del limitatore', fakeAsync(() => {
+    const intestazioni: Record<string, string>[] = [
+      { 'Retry-After': '7' },
+      { 'Retry-After-short': '1', 'Retry-After-medium': '7' },
+    ]
+    for (const headers of intestazioni) {
+      servizio.azzera()
+      servizio.loadActiveCompany().subscribe()
+      http.expectOne(url).flush('x', { status: 429, statusText: 'x', headers })
+      tick(6999)
+      http.expectNone(url)
+      // Chi chiede nel frattempo aspetta la stessa richiesta.
+      servizio.loadActiveCompany().subscribe()
+      http.expectNone(url)
+      tick(1)
+      http.expectOne(url).flush(azienda('a'))
+      expect(servizio.ruolo()).toBe('OPERATOR')
+    }
+  }))
+
+  it('un 429 senza Retry-After si ritenta una volta dopo un secondo', fakeAsync(() => {
+    servizio.loadActiveCompany().subscribe()
+    http.expectOne(url).flush('x', { status: 429, statusText: 'x' })
+    tick(1000)
+    http.expectOne(url).flush('x', { status: 429, statusText: 'x' })
+    tick(10000)
+    http.expectNone(url)
+    expect(servizio.ruolo()).toBeNull()
+  }))
+
+  it('un server che non risponde vale come un errore: la richiesta non resta in volo per sempre', fakeAsync(() => {
+    const visti: unknown[] = []
+    servizio.loadActiveCompany().subscribe(v => visti.push(v))
+    const prima = http.expectOne(url)
+    tick(15000)
+    expect(prima.cancelled).toBe(true)
+    tick(1000)
+    http.expectOne(url)
+    tick(15000)
+    expect(visti).toEqual([null])
+  }))
+
   it('un 403 non si ritenta', () => {
     servizio.loadActiveCompany().subscribe()
     http.expectOne(url).flush('x', { status: 403, statusText: 'x' })

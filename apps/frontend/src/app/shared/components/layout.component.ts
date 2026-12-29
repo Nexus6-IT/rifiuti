@@ -24,6 +24,7 @@ import { contrassegnoAzienda } from '../utils/contrassegno-azienda'
 import { environment } from '../../../environments/environment'
 import { LegamiService } from '../../features/legami/legami.service'
 import { rottaVoceAttiva, titoloShell, VoceShell } from './navigazione-shell'
+import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 import { SegnoMarchioComponent } from './segno-marchio.component'
 import { StatoEnteBannerComponent } from '../../features/rentri/continuita/stato-ente-banner.component'
 import { GuidaGuscioComponent } from '../../guida/guida-guscio.component'
@@ -112,6 +113,7 @@ export function ordinaAziendePerGruppo(
     NotificationBellComponent,
     SegnoMarchioComponent,
     StatoEnteBannerComponent,
+    AvvisoRuoloComponent,
     GuidaGuscioComponent,
     GuidaInvitoComponent,
     GuidaPulsanteComponent,
@@ -283,6 +285,8 @@ export function ordinaAziendePerGruppo(
             </div>
           </ng-template>
         </p-sidebar>
+
+        <app-avviso-ruolo (aziendaCambiata)="rileggiAzienda()" />
 
         <!-- Stato dell'ente RENTRI e continuita': sotto la topbar, sopra il contenuto -->
         @if (mostraBannerRentri()) {
@@ -1680,6 +1684,14 @@ export class LayoutComponent implements OnInit {
     }
   }
 
+  /** Azienda cambiata in un'altra scheda: menu e nome dell'azienda, senza ricaricare la pagina. */
+  rileggiAzienda(): void {
+    this.detectImpersonation()
+    this.ff.ricarica().subscribe(() => this.caricaContatoreLegami())
+    if (this.isSuperAdmin()) this.loadAdminTenants()
+    else this.loadUserTenants(false)
+  }
+
   /** Il numero è un di più: se la chiamata fallisce la voce resta senza contatore. */
   private caricaContatoreLegami(): void {
     if (!this.ff.has('contratti')) return
@@ -1702,7 +1714,7 @@ export class LayoutComponent implements OnInit {
    * `name`/`ragioneSociale`/`tenantName`. Se ne restituisce <2, il template
    * mostra il semplice placeholder col nome dell'azienda.
    */
-  private loadUserTenants(): void {
+  private loadUserTenants(tornaACasa = true): void {
     this.http
       .get<{ tenants?: any[]; currentTenantId?: string | null }>(`${environment.apiUrl}/me/tenants`)
       .subscribe({
@@ -1720,7 +1732,7 @@ export class LayoutComponent implements OnInit {
           this.currentUserTenantId.set(res?.currentTenantId ?? null)
           // L'azienda del token non e' piu' accessibile e ne resta una sola: il selettore non c'e', quindi
           // ci si torna da soli (con piu' aziende sceglie l'utente).
-          if (res && !res.currentTenantId && mapped.length === 1)
+          if (tornaACasa && res && !res.currentTenantId && mapped.length === 1)
             this.onUserTenantChange(mapped[0].id)
         },
         error: () => this.userTenants.set([]),
