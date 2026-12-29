@@ -5,7 +5,11 @@ import { environment } from '../../../environments/environment'
 import { ScritturaBloccataService } from '../services/scrittura-bloccata.service'
 
 /** Codice dell'errore che riceve chi ha chiesto una scrittura fermata. */
-export const AZIENDA_CAMBIATA = 'AZIENDA_CAMBIATA'
+const AZIENDA_CAMBIATA = 'AZIENDA_CAMBIATA'
+
+/** Vero se l'errore e' di una scrittura fermata qui: un 403 che non riguarda i permessi. */
+export const aziendaCambiata = (errore: unknown): boolean =>
+  (errore as { error?: { error?: unknown } } | null)?.error?.error === AZIENDA_CAMBIATA
 
 /** Scrittura non inviata: il token e' di un'altra azienda o di un altro utente. */
 export class ScritturaBloccataError extends Error {

@@ -15,7 +15,7 @@ import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
 import { EMPTY, Observable, Subject, Subscription, defer, from, of, throwError, timer } from 'rxjs'
 import { catchError, concatMap, map, retry, takeUntil, tap } from 'rxjs/operators'
-import { AZIENDA_CAMBIATA } from '../../../core/interceptors/scrittura-bloccata.interceptor'
+import { aziendaCambiata } from '../../../core/interceptors/scrittura-bloccata.interceptor'
 import { codiceErrore } from '../../listino/errori-azione'
 import { RipristinaFocusDirective } from '../../../shared/directives/ripristina-focus.directive'
 import { EsitoArchiviazioneFile, testoMotivoScarto } from './fatture-ricevute.model'
@@ -109,8 +109,6 @@ function messaggioCaricamento(err: unknown): string {
 const occupato = (err: unknown): boolean =>
   (err as { status?: number } | null)?.status === 503 &&
   codiceErrore(err) === 'CARICAMENTO_OCCUPATO'
-
-const aziendaCambiata = (err: unknown): boolean => codiceErrore(err) === AZIENDA_CAMBIATA
 
 /** Millisecondi da attendere: il più lungo dei `Retry-After[-*]` (in secondi). */
 function attesaDa(err: unknown, predefinita: number): number {

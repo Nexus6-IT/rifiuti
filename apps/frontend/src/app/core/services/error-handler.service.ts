@@ -1,6 +1,7 @@
 import { Injectable, ErrorHandler } from '@angular/core'
 import { HttpErrorResponse } from '@angular/common/http'
 import { MessageService } from 'primeng/api'
+import { aziendaCambiata } from '../interceptors/scrittura-bloccata.interceptor'
 
 @Injectable({
   providedIn: 'root',
@@ -39,7 +40,7 @@ export class GlobalErrorHandler implements ErrorHandler {
           errorMessage = 'Non autorizzato. Effettua il login'
           break
         case 403:
-          errorMessage = 'Accesso negato'
+          errorMessage = aziendaCambiata(error) ? error.error.message : 'Accesso negato'
           break
         case 404:
           errorMessage = 'Risorsa non trovata'

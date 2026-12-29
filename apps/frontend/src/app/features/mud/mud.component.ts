@@ -16,6 +16,7 @@ import { SelectButtonModule } from 'primeng/selectbutton'
 import { TableModule } from 'primeng/table'
 import { TagModule } from 'primeng/tag'
 import { ToastService } from '../../core/services/toast.service'
+import { aziendaCambiata } from '../../core/interceptors/scrittura-bloccata.interceptor'
 import { formattaQuantita } from '../../shared/format/formatta-quantita'
 import {
   DichiarazioneRiepilogo,
@@ -1330,7 +1331,7 @@ export class MudComponent implements OnInit {
 
   private async erroreSegnatura(err: unknown): Promise<void> {
     const status = err instanceof HttpErrorResponse ? err.status : 0
-    if (status === 403) {
+    if (status === 403 && !aziendaCambiata(err)) {
       this.toast.error('Solo un amministratore può segnare la presentazione.')
       return
     }
