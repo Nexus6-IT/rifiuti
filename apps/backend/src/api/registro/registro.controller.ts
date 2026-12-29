@@ -64,10 +64,13 @@ import {
   ElencoGiacenzeIniziali,
 } from '../../application/registro/giacenze-iniziali.service'
 import { requireRequestTenantId } from '../../core/context/resolve-request-tenant'
-import { annoSolareItaliano } from '../../core/time/anno-italiano'
+import {
+  aIstanteDelPeriodo,
+  annoSolareItaliano,
+  daIstanteDelPeriodo,
+} from '../../core/time/anno-italiano'
 import { RuoloApplicativo, RuoloEffettivoService } from '../me/ruolo-effettivo.service'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
-import { aIstanteDelPeriodo, daIstanteDelPeriodo } from '../../core/time/anno-italiano'
 
 /**
  * Ruoli EFFETTIVI (nell'azienda selezionata, A-C-06) che possono registrare movimenti e
