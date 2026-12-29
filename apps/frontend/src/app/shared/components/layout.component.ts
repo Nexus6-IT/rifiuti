@@ -1320,6 +1320,12 @@ export class LayoutComponent implements OnInit {
     },
     { label: 'Giacenze', route: '/giacenze', icon: 'pi pi-box', feature: 'giacenze' },
     { label: 'Ritiri', route: '/ritiri', icon: 'pi pi-calendar-plus', feature: 'ritiri' },
+    {
+      label: 'Pianifica giri',
+      route: '/ritiri/giri',
+      icon: 'pi pi-directions',
+      feature: 'ritiri',
+    },
     { label: 'Pese', route: '/pese', icon: 'pi pi-calculator', feature: 'pese' },
     { label: 'Contratti', route: '/contratti', icon: 'pi pi-briefcase', feature: 'contratti' },
     { label: 'Clienti', route: '/clienti', icon: 'pi pi-users', feature: 'contratti' },
@@ -1474,6 +1480,19 @@ export class LayoutComponent implements OnInit {
       route: '/autisti',
       icon: 'pi pi-id-card',
       feature: ['ritiri', 'campo'],
+    },
+    { label: 'Mezzi', route: '/ritiri/mezzi', icon: 'pi pi-truck', feature: 'ritiri' },
+    {
+      label: 'Coordinate unità locali',
+      route: '/ritiri/coordinate',
+      icon: 'pi pi-map',
+      feature: 'ritiri',
+    },
+    {
+      label: 'Zone e depositi',
+      route: '/ritiri/impostazioni-giri',
+      icon: 'pi pi-sitemap',
+      feature: 'ritiri',
     },
     {
       // «Esiti dal campo» (app campo, P4): backend @RichiedeModulo('campo'), tutti i ruoli d'ufficio.

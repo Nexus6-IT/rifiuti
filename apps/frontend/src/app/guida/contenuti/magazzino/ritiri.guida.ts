@@ -18,6 +18,11 @@ export const GUIDA_RITIRI: GuidaPagina = {
       testo:
         '**Da generare**, **FIR in bozza**, **FIR emesso**, **In trasporto**, **Consegnato**, **Non eseguito** o **Annullato**.',
     },
+    {
+      nome: 'Lucchetto',
+      testo:
+        'Accanto alla data: il ritiro è assegnato a mano e la proposta dei giri non lo cambia.',
+    },
     { nome: 'Distinta', testo: 'Scarica il PDF dei ritiri di un giorno.' },
   ],
   comeSiFa: [
@@ -31,6 +36,11 @@ export const GUIDA_RITIRI: GuidaPagina = {
         'Segna **Ripeti il ritiro** se serve più volte, poi indica intervallo e data finale.',
         'Premi **Crea il ritiro** o il pulsante con il numero di ritiri.',
       ],
+    },
+    {
+      titolo: 'Per pianificare i giri di un giorno',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      passi: ['Scegli il giorno in **Dal**.', 'Premi **Pianifica giri**.'],
     },
     {
       titolo: 'Per generare le bozze dei FIR',
@@ -108,12 +118,19 @@ export const GUIDA_RITIRI: GuidaPagina = {
       lato: 'bottom',
     },
     {
+      ancora: 'ritiri.pianifica',
+      ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
+      titolo: 'Pianifica giri',
+      testo: 'Dividi i ritiri di un giorno fra mezzi e autisti.',
+      lato: 'bottom',
+    },
+    {
       ancora: 'ritiri.distinta',
       titolo: 'Distinta',
       testo: 'Scarica il foglio di viaggio di un giorno.',
       lato: 'bottom',
     },
   ],
-  collegate: ['/ritiri/giorno', '/autisti'],
-  versione: 1,
+  collegate: ['/ritiri/giri', '/ritiri/giorno', '/autisti'],
+  versione: 2,
 }

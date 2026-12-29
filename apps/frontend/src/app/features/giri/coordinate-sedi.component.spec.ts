@@ -161,11 +161,11 @@ describe('CoordinateSediComponent', () => {
     await crea()
     premi('cs-scegli-s1')
     scrivi('cs-lat', '44,5')
-    scrivi('cs-lon', '-8,1234567')
-    expect(mappa().puntiSciolti[0]).toEqual(jasmine.objectContaining({ lat: 44.5, lon: -8.123457 }))
+    scrivi('cs-lon', '8,1234567')
+    expect(mappa().puntiSciolti[0]).toEqual(jasmine.objectContaining({ lat: 44.5, lon: 8.123457 }))
     premi('cs-salva')
     const put = http.expectOne(`${url}/s1`)
-    expect(put.request.body).toEqual({ latitudine: 44.5, longitudine: -8.123457 })
+    expect(put.request.body).toEqual({ latitudine: 44.5, longitudine: 8.123457 })
     put.flush(sede())
     http.expectOne(`${url}?filtro=da-sistemare`).flush({ sedi: [] })
   })
@@ -178,11 +178,15 @@ describe('CoordinateSediComponent', () => {
     expect(testo('cs-errore-punto')).toContain('Usa la virgola per i decimali')
     scrivi('cs-lat', '91')
     premi('cs-salva')
-    expect(testo('cs-errore-punto')).toContain('La latitudine va da -90 a 90')
+    expect(testo('cs-errore-punto')).toContain(
+      'La latitudine deve essere un numero fra 35,4 e 47,1 (Italia).'
+    )
     scrivi('cs-lat', '45')
     scrivi('cs-lon', '181')
     premi('cs-salva')
-    expect(testo('cs-errore-punto')).toContain('La longitudine va da -180 a 180')
+    expect(testo('cs-errore-punto')).toContain(
+      'La longitudine deve essere un numero fra 6,6 e 18,6 (Italia).'
+    )
     http.expectNone(`${url}/s1`)
   })
 

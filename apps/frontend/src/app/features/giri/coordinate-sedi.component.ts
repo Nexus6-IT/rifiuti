@@ -34,6 +34,8 @@ import { MappaGiriComponent } from './mappa-giri.component'
 import { PuntoMappa } from './mappa-giri.tipi'
 
 const CENTRO_ITALIA = { lat: 41.9, lon: 12.5 }
+/** Gli stessi limiti del backend: fuori dall'Italia il punto è di sicuro sbagliato. */
+const LIMITI_ITALIA = { Latitudine: [35.4, 47.1], Longitudine: [6.6, 18.6] } as const
 const ETICHETTA_ORIGINE = {
   CENTRO_COMUNE: 'Centro del comune',
   GEOCODIFICA: 'Geocodificata',
@@ -53,15 +55,19 @@ const testoCoordinata = (n: number | null): string =>
 /** Il testo del campo → gradi con 6 decimali, o il motivo del rifiuto. */
 function leggiCoordinata(
   testo: string,
-  nome: string,
-  limite: number
+  nome: 'Latitudine' | 'Longitudine'
 ): { valore: number | null; errore: string | null } {
   const { valore, errore } = leggiNumero(testo)
   if (errore) return { valore: null, errore: `${nome}: ${errore}` }
   if (valore === null) return { valore: null, errore: null }
   const n = Number(valore)
-  if (Math.abs(n) > limite) {
-    return { valore: null, errore: `La ${nome.toLowerCase()} va da -${limite} a ${limite}.` }
+  const [minimo, massimo] = LIMITI_ITALIA[nome]
+  if (n < minimo || n > massimo) {
+    const intervallo = `${formatNumero(String(minimo))} e ${formatNumero(String(massimo))}`
+    return {
+      valore: null,
+      errore: `La ${nome.toLowerCase()} deve essere un numero fra ${intervallo} (Italia).`,
+    }
   }
   return { valore: sei(n), errore: null }
 }
@@ -75,7 +81,7 @@ function leggiCoordinata(
     <section class="page pagina-lavoro">
       <h1>Coordinate unità locali</h1>
 
-      <div class="field filtro">
+      <div class="field filtro" data-guida="coordinate.filtro">
         <label for="cs-filtro">Mostra</label>
         <select
           id="cs-filtro"
@@ -349,16 +355,16 @@ export class CoordinateSediComponent implements OnInit {
     this.lat.set(lat)
     this.lon.set(lon)
     this.errorePunto.set(null)
-    const a = leggiCoordinata(lat, 'Latitudine', 90).valore
-    const o = leggiCoordinata(lon, 'Longitudine', 180).valore
+    const a = leggiCoordinata(lat, 'Latitudine').valore
+    const o = leggiCoordinata(lon, 'Longitudine').valore
     if (a !== null && o !== null) this.posizione.set({ lat: a, lon: o })
   }
 
   salva(): void {
     const s = this.scelta()
     if (!s || !this.puoScrivere() || this.inCorso()) return
-    const a = leggiCoordinata(this.lat(), 'Latitudine', 90)
-    const o = leggiCoordinata(this.lon(), 'Longitudine', 180)
+    const a = leggiCoordinata(this.lat(), 'Latitudine')
+    const o = leggiCoordinata(this.lon(), 'Longitudine')
     if (a.valore === null || o.valore === null) {
       this.errorePunto.set(
         a.errore ??

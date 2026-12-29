@@ -43,6 +43,8 @@ export interface RitiroVista {
   dataPrevista: string
   fascia: FasciaRitiro | null
   ordineGiro: number | null
+  /** Chi ha scelto mezzo, autista e ordine: MANUALE = la proposta dei giri non li cambia. */
+  pianificazioneOrigine: 'PROPOSTA' | 'MANUALE' | null
   produttore: RitiroProduttore
   trasportatore: RitiroSoggetto
   destinatario: RitiroDestinatario

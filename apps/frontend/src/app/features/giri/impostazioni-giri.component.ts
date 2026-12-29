@@ -92,6 +92,7 @@ interface SuggerimentoComune {
         <h1>Zone e depositi</h1>
         <p-button
           *ngIf="puoScrivere() && !modulo()"
+          data-guida="zone.nuova"
           label="Nuova zona"
           icon="pi pi-plus"
           styleClass="wf-primario"
@@ -258,7 +259,7 @@ interface SuggerimentoComune {
         </li>
       </ul>
 
-      <h2 class="titolo-sezione">Depositi</h2>
+      <h2 class="titolo-sezione" data-guida="zone.depositi">Depositi</h2>
       <p
         class="nota"
         role="status"

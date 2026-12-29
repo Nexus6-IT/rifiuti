@@ -57,6 +57,29 @@ describe('LayoutComponent: voce di menu Pese', () => {
   })
 })
 
+describe('LayoutComponent: voci di menu della pianificazione dei giri', () => {
+  it('compaiono con il modulo ritiri e spariscono senza', () => {
+    TestBed.configureTestingModule({
+      imports: [LayoutComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), MessageService],
+    })
+    const moduli = TestBed.inject(FeatureFlagsService).features
+    const layout = TestBed.createComponent(LayoutComponent).componentInstance
+    expect(layout.navMain.find(v => v.route === '/ritiri/giri')).toEqual(
+      jasmine.objectContaining({ label: 'Pianifica giri', feature: 'ritiri' })
+    )
+    const etichette = (): string[] =>
+      layout
+        .visibleImpostazioni()
+        .filter(v => v.route.startsWith('/ritiri/'))
+        .map(v => v.label)
+    moduli.set(['ritiri'])
+    expect(etichette()).toEqual(['Mezzi', 'Coordinate unità locali', 'Zone e depositi'])
+    moduli.set(['pese', 'campo', 'fir'])
+    expect(etichette()).toEqual([])
+  })
+})
+
 describe('LayoutComponent: voce di menu Comunicazioni', () => {
   it('punta a /comunicazioni ed è gated dalla feature comunicazioni', () => {
     TestBed.configureTestingModule({

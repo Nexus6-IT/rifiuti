@@ -2,6 +2,7 @@ import { Routes } from '@angular/router'
 import { authGuard } from './core/guards/auth.guard'
 import { superAdminGuard } from './core/guards/super-admin.guard'
 import { moduloGuard } from './core/guards/modulo.guard'
+import type { PianificazioneGiriComponent } from './features/giri/pianificazione-giri.component'
 
 export const routes: Routes = [
   {
@@ -371,6 +372,41 @@ export const routes: Routes = [
         data: { modulo: 'ritiri' },
         loadComponent: () =>
           import('./features/ritiri/ritiri-giorno.component').then(m => m.RitiriGiornoComponent),
+      },
+      {
+        // Pianificazione dei giri: Leaflet si scarica solo con le pagine che hanno la mappa.
+        path: 'ritiri/giri',
+        canActivate: [moduloGuard],
+        canDeactivate: [(pagina: PianificazioneGiriComponent) => pagina.puoUscire()],
+        data: { modulo: 'ritiri' },
+        loadComponent: () =>
+          import('./features/giri/pianificazione-giri.component').then(
+            m => m.PianificazioneGiriComponent
+          ),
+      },
+      {
+        path: 'ritiri/coordinate',
+        canActivate: [moduloGuard],
+        data: { modulo: 'ritiri' },
+        loadComponent: () =>
+          import('./features/giri/coordinate-sedi.component').then(m => m.CoordinateSediComponent),
+      },
+      {
+        path: 'ritiri/impostazioni-giri',
+        canActivate: [moduloGuard],
+        data: { modulo: 'ritiri' },
+        loadComponent: () =>
+          import('./features/giri/impostazioni-giri.component').then(
+            m => m.ImpostazioniGiriComponent
+          ),
+      },
+      {
+        // Portata e ADR dei mezzi anche senza il modulo pese: backend @RichiedeModulo('pese', 'ritiri').
+        path: 'ritiri/mezzi',
+        canActivate: [moduloGuard],
+        data: { modulo: 'ritiri' },
+        loadComponent: () =>
+          import('./features/giri/mezzi-giri.component').then(m => m.MezziGiriComponent),
       },
       {
         // Modelli di stampa (FIR e distinta dei ritiri): backend @RichiedeModulo('fir', 'ritiri')

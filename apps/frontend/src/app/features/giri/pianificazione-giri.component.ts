@@ -10,6 +10,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  HostListener,
   OnDestroy,
   ViewChild,
   computed,
@@ -17,6 +18,7 @@ import {
   signal,
 } from '@angular/core'
 import { FormsModule } from '@angular/forms'
+import { ActivatedRoute } from '@angular/router'
 import { MenuItem } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
@@ -97,6 +99,12 @@ const domaniIso = (): string => {
   const d = new Date()
   d.setDate(d.getDate() + 1)
   return oggiIso(d)
+}
+
+/** Il giorno chiesto con `?data=AAAA-MM-GG` (dai Ritiri), se esiste nel calendario; se no domani. */
+const giornoIniziale = (chiesto: string | null): string => {
+  const d = new Date(`${chiesto}T00:00:00`)
+  return chiesto && !Number.isNaN(d.getTime()) && oggiIso(d) === chiesto ? chiesto : domaniIso()
 }
 
 const giriDa = (p: PropostaGiriVista): GiroAssegnato[] =>
@@ -616,6 +624,12 @@ const aggiungi = (mappa: Map<string, string[]>, chiave: string, testo: string): 
         align-items: start;
         margin-top: var(--spacing-sm);
       }
+      /* Il guscio ha overflow-x: hidden, che lo rende il contenitore di scorrimento e ferma lo sticky
+         della mappa. Solo con questa pagina aperta diventa clip: taglia allo stesso modo, ma non
+         scorre. La classe ripetuta serve a vincere sulla regola del guscio. */
+      ::ng-deep .main.main:has(app-pianificazione-giri) {
+        overflow-x: clip;
+      }
       .lato {
         position: sticky;
         top: var(--spacing-base);
@@ -777,7 +791,7 @@ export class PianificazioneGiriComponent implements OnDestroy {
   @ViewChild('messaggioRef') private messaggioRef?: ElementRef<HTMLElement>
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
-  readonly data = signal(domaniIso())
+  readonly data = signal(giornoIniziale(inject(ActivatedRoute).snapshot.queryParamMap.get('data')))
   /** Ultima risposta del server: da qui vengono carico, km, avvisi ed errori. */
   readonly proposta = signal<PropostaGiriVista | null>(null)
   /** Giri mostrati: come `proposta`, piu' le correzioni ancora in attesa di risposta. */
@@ -911,6 +925,28 @@ export class PianificazioneGiriComponent implements OnDestroy {
   ngOnDestroy(): void {
     this.uscito = true
     this.inVolo?.unsubscribe()
+  }
+
+  /** Usato dalla rotta (`canDeactivate`): le correzioni non confermate non sono salvate. */
+  puoUscire(): boolean | Promise<boolean> {
+    // Una conferma partita prosegue da sola; senza sessione restare non servirebbe.
+    if (!this.bozza().corretta || this.attesa() === 'CONFERMA' || !this.auth.isAuthenticated())
+      return true
+    if (this.daScartare()) return false
+    return new Promise(rispondi =>
+      this.seNonScarta({
+        testo: 'I giri non sono confermati: se esci le correzioni fatte vanno perse.',
+        etichetta: 'Esci senza confermare',
+        azione: () => rispondi(true),
+        annulla: () => rispondi(false),
+      })
+    )
+  }
+
+  /** Scheda chiusa o ricaricata: qui l'avviso puo' darlo solo il browser. */
+  @HostListener('window:beforeunload', ['$event'])
+  primaDiChiudere(evento: Event): void {
+    if (this.bozza().corretta) evento.preventDefault()
   }
 
   cambiaData(d: string | null): void {

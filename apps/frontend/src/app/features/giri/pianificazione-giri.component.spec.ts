@@ -5,6 +5,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { ActivatedRoute, convertToParamMap } from '@angular/router'
 import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { AuthService } from '../../core/services/auth.service'
@@ -167,8 +168,11 @@ describe('PianificazioneGiriComponent', () => {
       e => e.getAttribute('data-ritiro') ?? ''
     )
 
-  async function monta(ruolo = 'OPERATOR'): Promise<void> {
+  let autenticato: boolean
+
+  async function monta(ruolo = 'OPERATOR', parametri: Record<string, string> = {}): Promise<void> {
     finto = leafletFinto()
+    autenticato = true
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error', 'info', 'warn'])
     TestBed.configureTestingModule({
       imports: [PianificazioneGiriComponent, HttpClientTestingModule],
@@ -176,7 +180,14 @@ describe('PianificazioneGiriComponent', () => {
         provideNoopAnimations(),
         { provide: LEAFLET, useValue: finto.L },
         { provide: ToastService, useValue: toast },
-        { provide: AuthService, useValue: { currentUser: () => ({ role: ruolo }) } },
+        {
+          provide: AuthService,
+          useValue: { currentUser: () => ({ role: ruolo }), isAuthenticated: () => autenticato },
+        },
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap(parametri) } },
+        },
       ],
     })
     fixture = TestBed.createComponent(PianificazioneGiriComponent)
@@ -201,6 +212,70 @@ describe('PianificazioneGiriComponent', () => {
     expect(r.request.method).toBe('POST')
     expect(r.request.body).toEqual({ data: DOMANI })
     r.flush(proposta())
+  })
+
+  it('il giorno arriva da ?data=, e un valore non valido non conta', async () => {
+    await monta('OPERATOR', { data: '2099-11-05' })
+    expect(fixture.componentInstance.data()).toBe('2099-11-05')
+    for (const data of ['2099-02-31', '05/11/2099', '']) {
+      TestBed.resetTestingModule()
+      await monta('OPERATOR', { data })
+      expect(fixture.componentInstance.data()).withContext(data).toBe(DOMANI)
+    }
+  })
+
+  it('uscire con correzioni non confermate chiede prima; senza, no', async () => {
+    await monta()
+    await proponi()
+    const pagina = fixture.componentInstance
+    expect(pagina.puoUscire()).toBeTrue()
+
+    await sposta('r1', 'm2', 1)
+    await rispondi(valuta(), proposta())
+    const resta = pagina.puoUscire()
+    await ridisegna()
+    expect(bottone('pg-scarta-conferma').textContent).toContain('Esci senza confermare')
+    // Una seconda uscita mentre la domanda e' aperta non passa.
+    expect(pagina.puoUscire()).toBeFalse()
+    await clic('pg-scarta-indietro')
+    expect(await resta).toBeFalse()
+    expect(q('pg-giro-m1')).not.toBeNull()
+
+    const esce = pagina.puoUscire()
+    await ridisegna()
+    await clic('pg-scarta-conferma')
+    expect(await esce).toBeTrue()
+  })
+
+  it('sessione chiusa o conferma in corso: si esce senza domande', async () => {
+    await monta()
+    await proponi()
+    await sposta('r1', 'm2', 1)
+    await rispondi(valuta(), proposta())
+    autenticato = false
+    expect(fixture.componentInstance.puoUscire()).toBeTrue()
+    autenticato = true
+    await clic('pg-conferma')
+    expect(fixture.componentInstance.puoUscire()).toBeTrue()
+    http.expectOne(`${base}/conferma`).flush({ aggiornati: 1 })
+  })
+
+  it('chiudere o ricaricare la scheda avvisa solo con correzioni non confermate', async () => {
+    await monta()
+    await proponi()
+    // Karma legge `onbeforeunload` come un ricaricamento della pagina: si sospende per il test.
+    const diKarma = window.onbeforeunload
+    window.onbeforeunload = null
+    try {
+      const avvisa = (): boolean =>
+        !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+      expect(avvisa()).toBeFalse()
+      await sposta('r1', 'm2', 1)
+      await rispondi(valuta(), proposta())
+      expect(avvisa()).toBeTrue()
+    } finally {
+      window.onbeforeunload = diKarma
+    }
   })
 
   it('una colonna per giro con le tappe in ordine e una linea per giro sulla mappa', async () => {
