@@ -170,6 +170,9 @@ services:
       SPID_ENTITY_ID: ${SPID_ENTITY_ID:-rifiuti}
       SPID_CALLBACK_URL: ${SPID_CALLBACK_URL:-https://rifiuti.ignicraft.com/api/v1/auth/spid/callback}
       SPID_IDP_CERT: ${SPID_IDP_CERT}
+      # Attributo SAML con l'id Keycloak dell'utente (mapper sul solo client di WasteFlow).
+      # Serve a un confronto che finisce nei log: non decide l'accesso.
+      SPID_KEYCLOAK_ID_ATTRIBUTE: ${SPID_KEYCLOAK_ID_ATTRIBUTE:-keycloakId}
       DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID}
       # Error tracking (Bugsink, progetto wasteflow). Vuota = SDK spento.
       SENTRY_DSN: ${SENTRY_DSN:-}

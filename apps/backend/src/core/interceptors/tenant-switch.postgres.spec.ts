@@ -283,4 +283,22 @@ describe('Cambio azienda: dal middleware all handler su Postgres', () => {
       .set('X-Tenant-ID', aziendaEstranea)
       .expect(403)
   })
+
+  it("token dello switch senza X-Tenant-ID: 200 con l'associazione, 403 dopo la revoca", async () => {
+    const dopoLoSwitch = `Bearer ${token(consulente, aziendaCliente, 'ADMIN')}`
+    const leggi = () =>
+      request(app.getHttpServer()).get('/prova-cambio-azienda').set('Authorization', dopoLoSwitch)
+    const res = await leggi().expect(200)
+    expect(res.body).toEqual({ store: aziendaCliente, db: aziendaCliente })
+
+    const quale = { consultantUserId: consulente, tenantId: aziendaCliente }
+    await admin.consultantTenantAssociation.updateMany({ where: quale, data: { isActive: false } })
+    try {
+      osservazioni = []
+      await leggi().expect(403)
+      expect(osservazioni).toHaveLength(0)
+    } finally {
+      await admin.consultantTenantAssociation.updateMany({ where: quale, data: { isActive: true } })
+    }
+  })
 })

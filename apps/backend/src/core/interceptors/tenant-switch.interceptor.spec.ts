@@ -137,6 +137,49 @@ describe('TenantSwitchInterceptor', () => {
     expect(membershipMock.checkAccess).not.toHaveBeenCalled()
   })
 
+  // Token emesso dallo switch, senza header: l'azienda del token si verifica come quella dell'header.
+  describe("senza header, token su un'azienda diversa da quella di casa", () => {
+    it('accesso revocato: 403 e l handler non gira', async () => {
+      membershipMock.checkAccess.mockResolvedValue(false)
+      const handler = { handle: jest.fn(() => of('X')) }
+      await expect(
+        runInterceptor(interceptor, makeContext(undefined, USER_NORMALE, TENANT_C), handler)
+      ).rejects.toMatchObject({ status: 403, response: RIFIUTO_ATTESO })
+      expect(membershipMock.checkAccess).toHaveBeenCalledWith(USER_NORMALE.id, TENANT_C, TENANT_A)
+      expect(handler.handle).not.toHaveBeenCalled()
+    })
+
+    it('accesso valido: prosegue su quell azienda', async () => {
+      membershipMock.checkAccess.mockResolvedValue(true)
+      let visto: string | null = null
+      const handler = {
+        handle: () => {
+          visto = TenantContext.getStoreTenantId()
+          return of('OK')
+        },
+      }
+      await expect(
+        runInterceptor(interceptor, makeContext(undefined, USER_NORMALE, TENANT_B), handler)
+      ).resolves.toBe('OK')
+      expect(visto).toBe(TENANT_B)
+    })
+
+    it('errore del database: 503', async () => {
+      membershipMock.checkAccess.mockRejectedValue(new Error('db'))
+      await expect(
+        runInterceptor(interceptor, makeContext(undefined, USER_NORMALE, TENANT_B), makeHandler())
+      ).rejects.toMatchObject({ status: 503, response: VERIFICA_NON_DISPONIBILE })
+    })
+
+    it('rotta di recupero: nessuna verifica, risponde', async () => {
+      const ctx = makeContext(undefined, USER_NORMALE, TENANT_C, RotteFinte.prototype.recupero)
+      await expect(runInterceptor(interceptor, ctx, makeHandler())).resolves.toBe(
+        'RISPOSTA_ORIGINALE'
+      )
+      expect(membershipMock.checkAccess).not.toHaveBeenCalled()
+    })
+  })
+
   // ──────────────────────────────────────────────────────────────────────────
   // Scenario 2: SUPER_ADMIN → passthrough (middleware già gestisce)
   // ──────────────────────────────────────────────────────────────────────────

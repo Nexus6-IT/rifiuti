@@ -1,4 +1,4 @@
-import { Injectable, Injector, inject, signal } from '@angular/core'
+import { Injectable, Injector, computed, inject, signal } from '@angular/core'
 import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { Router } from '@angular/router'
 import {
@@ -14,6 +14,7 @@ import {
   timeout,
 } from 'rxjs'
 import { environment } from '../../../environments/environment'
+import { CompanyService } from './company.service'
 import { PushUfficioService } from './push-ufficio.service'
 import { urlAvvioLoginConNonce } from '../nonce-login'
 
@@ -36,8 +37,15 @@ interface RefreshResponse {
   expiresIn: number
 }
 
+type ClaimDelToken = Partial<
+  Record<'id' | 'sub' | 'tenantId' | 'email' | 'firstName' | 'lastName' | 'role', string>
+> & { exp?: number }
+
 /** Attesa massima del server al logout: poi la sessione si chiude comunque su questo browser. */
 const ATTESA_LOGOUT_MS = 5000
+
+/** Attesa massima per togliere il telefono dagli avvisi push: non deve consumare quella del logout. */
+const ATTESA_RIMOZIONE_PUSH_MS = 2000
 
 @Injectable({
   providedIn: 'root',
@@ -48,7 +56,34 @@ export class AuthService {
   private readonly injector = inject(Injector)
   private readonly router = inject(Router)
   private readonly apiUrl = environment.apiUrl
-  readonly currentUser = signal<User | null>(null)
+  private readonly azienda = inject(CompanyService)
+  /** Utente come lo conosce il suo account: `role` e' il ruolo di casa. */
+  private readonly utente = signal<User | null>(null)
+
+  /**
+   * Utente corrente, con `role` = ruolo nell'AZIENDA ATTIVA: e' l'unico punto che lo decide e tutti i
+   * filtri delle azioni leggono da qui. Il server giudica con lo stesso ruolo (RolesGuard). Finche'
+   * `/me/company` non ha risposto `role` manca, quindi nessuna azione riservata. Il SUPER_ADMIN lo e'
+   * in ogni azienda.
+   */
+  readonly currentUser = computed<User | null>(() => {
+    const utente = this.utente()
+    if (!utente || utente.role === 'SUPER_ADMIN') return utente
+    return { ...utente, role: this.azienda.ruolo() ?? undefined }
+  })
+
+  /** Ruolo di casa: solo per le pagine sul proprio account (rotte `@RuoloDelToken` del backend). */
+  readonly ruoloDiCasa = computed(() => this.utente()?.role)
+
+  /** Il ruolo nell'azienda attiva non si conosce (ancora). Mai per il SUPER_ADMIN. */
+  readonly ruoloIgnoto = computed(() => {
+    const utente = this.utente()
+    return !!utente && utente.role !== 'SUPER_ADMIN' && !this.azienda.activeCompany()
+  })
+  /** Come `ruoloIgnoto`, ma dopo una lettura fallita: da dire all'utente. */
+  readonly ruoloNonLetto = computed(() => this.ruoloIgnoto() && this.azienda.nonLetta())
+  readonly letturaRuoloInCorso = this.azienda.inLettura.asReadonly()
+
   readonly isAuthenticated = signal<boolean>(false)
 
   /** Rinnovo in corso: condiviso tra richieste concorrenti per evitare N refresh paralleli. */
@@ -85,13 +120,13 @@ export class AuthService {
       this.isAuthenticated.set(true)
       const userFromToken = this.decodeUserFromToken()
       if (userFromToken) {
-        this.currentUser.set(userFromToken)
+        this.utente.set(userFromToken)
       }
     }
 
     this.getSession().subscribe({
       next: session => {
-        this.currentUser.set(session.user)
+        this.utente.set(session.user)
         this.isAuthenticated.set(true)
       },
       error: (error: HttpErrorResponse) => {
@@ -104,7 +139,7 @@ export class AuthService {
           .pipe(switchMap(() => this.getSession()))
           .subscribe({
             next: session => {
-              this.currentUser.set(session.user)
+              this.utente.set(session.user)
               this.isAuthenticated.set(true)
             },
             error: (errRefresh: HttpErrorResponse) => {
@@ -122,21 +157,15 @@ export class AuthService {
    * lo stato in memoria prima che /auth/profile risponda. Token malformato => null.
    */
   private decodeUserFromToken(): User | null {
-    const token = this.getAccessToken()
-    if (!token) return null
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]))
-      const id = payload.id ?? payload.sub
-      if (!id) return null
-      return {
-        id,
-        email: payload.email ?? '',
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        role: payload.role,
-      }
-    } catch {
-      return null
+    const claim = this.claimDelToken()
+    const id = claim?.id ?? claim?.sub
+    if (!claim || !id) return null
+    return {
+      id,
+      email: claim.email ?? '',
+      firstName: claim.firstName,
+      lastName: claim.lastName,
+      role: claim.role,
     }
   }
 
@@ -146,9 +175,10 @@ export class AuthService {
   login(email: string): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.apiUrl}/auth/dev/login`, { email }).pipe(
       tap(response => {
+        this.azienda.azzera()
         localStorage.setItem('accessToken', response.accessToken)
         localStorage.setItem('refreshToken', response.refreshToken)
-        this.currentUser.set(response.user)
+        this.utente.set(response.user)
         this.isAuthenticated.set(true)
       })
     )
@@ -159,11 +189,12 @@ export class AuthService {
    * (via fragment) e carica la sessione utente.
    */
   completeSpidLogin(accessToken: string, refreshToken: string): Observable<{ user: User }> {
+    this.azienda.azzera()
     localStorage.setItem('accessToken', accessToken)
     localStorage.setItem('refreshToken', refreshToken)
     return this.getSession().pipe(
       tap(session => {
-        this.currentUser.set(session.user)
+        this.utente.set(session.user)
         this.isAuthenticated.set(true)
       })
     )
@@ -189,14 +220,15 @@ export class AuthService {
       .get(PushUfficioService)
       .rimuoviPrimaDelLogout()
       .pipe(
+        timeout(ATTESA_RIMOZIONE_PUSH_MS),
+        catchError(() => of(null)),
         // Il refresh token serve al backend per chiudere la sessione: senza, risponde 400 e resta valida.
-        switchMap(() =>
-          this.http.post<void>(`${this.apiUrl}/auth/logout`, {
-            refreshToken: this.getRefreshToken(),
-          })
-        ),
         // Un server che non risponde non deve tenere aperta la sessione su questo browser.
-        timeout(ATTESA_LOGOUT_MS),
+        switchMap(() =>
+          this.http
+            .post<void>(`${this.apiUrl}/auth/logout`, { refreshToken: this.getRefreshToken() })
+            .pipe(timeout(ATTESA_LOGOUT_MS))
+        ),
         tap(() => {
           this.clearSession()
           this.router.navigate(['/login'])
@@ -241,6 +273,63 @@ export class AuthService {
     return this.refreshInFlight$
   }
 
+  /**
+   * Token emessi dal cambio di azienda. In impersonificazione il backend non da' un refresh token:
+   * quello precedente si toglie, altrimenti rinnoverebbe la sessione su un'altra azienda.
+   */
+  salvaTokenCambioAzienda(token: { accessToken: string; refreshToken?: string }): void {
+    localStorage.setItem('accessToken', token.accessToken)
+    if (token.refreshToken) localStorage.setItem('refreshToken', token.refreshToken)
+    else localStorage.removeItem('refreshToken')
+  }
+
+  /** Fine dell'impersonificazione: tornano i token del super admin, e nessuno dell'utente impersonato. */
+  ripristinaSessioneImpersonatore(): void {
+    const accessToken = localStorage.getItem('wf_impersonator_token')
+    if (accessToken) {
+      this.salvaTokenCambioAzienda({
+        accessToken,
+        refreshToken: localStorage.getItem('wf_impersonator_refresh') ?? undefined,
+      })
+    }
+    ;['wf_impersonator_token', 'wf_impersonator_refresh', 'wf_impersonating_name'].forEach(k =>
+      localStorage.removeItem(k)
+    )
+  }
+
+  /** Chiede il ruolo nell'azienda attiva (una sola richiesta per azienda). Non fallisce mai. */
+  caricaRuolo(): Observable<unknown> {
+    return this.azienda.loadActiveCompany()
+  }
+
+  /** Utente e azienda scritti nel token attuale; `null` senza un token leggibile. */
+  identitaDelToken(): string | null {
+    const claim = this.claimDelToken()
+    return claim && `${claim.sub ?? claim.id}|${claim.tenantId}`
+  }
+
+  /** Claim dell'access token (base64url, quindi anche con `-` e `_`); `null` se manca o e' illeggibile. */
+  private claimDelToken(): ClaimDelToken | null {
+    try {
+      const parte = this.getAccessToken()?.split('.')[1] ?? ''
+      return JSON.parse(atob(parte.replace(/-/g, '+').replace(/_/g, '/')))
+    } catch {
+      return null
+    }
+  }
+
+  /** Il token e' stato cambiato da un'altra scheda: azienda, ruolo e utente letti prima non valgono piu'. */
+  riallineaAlToken(): void {
+    this.azienda.azzera()
+    const nuovo = this.decodeUserFromToken()
+    if (!nuovo || nuovo.id === this.utente()?.id) return
+    this.utente.set(nuovo)
+    this.getSession().subscribe({
+      next: session => this.utente.set(session.user),
+      error: () => undefined, // Resta quanto dice il token; un 401 lo gestisce l'interceptor.
+    })
+  }
+
   getSession(): Observable<{ user: User }> {
     // Il backend espone /auth/profile (ritorna l'utente "grezzo"); lo avvolgo in { user }.
     return this.http.get<User>(`${this.apiUrl}/auth/profile`).pipe(map(u => ({ user: u })))
@@ -267,7 +356,8 @@ export class AuthService {
       'wf_impersonating_name',
       'wf_admin_tenant',
     ].forEach(k => localStorage.removeItem(k))
-    this.currentUser.set(null)
+    this.azienda.azzera()
+    this.utente.set(null)
     this.isAuthenticated.set(false)
   }
 
@@ -276,15 +366,10 @@ export class AuthService {
    * Decodifica best-effort: token malformato => considerato non valido.
    */
   isTokenValid(): boolean {
-    const token = this.getAccessToken()
-    if (!token) return false
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]))
-      if (!payload?.exp) return true // nessuna scadenza dichiarata
-      // exp e' in secondi; piccolo margine (5s) per evitare race a cavallo della scadenza.
-      return payload.exp * 1000 > Date.now() + 5000
-    } catch {
-      return false
-    }
+    const claim = this.claimDelToken()
+    if (!claim) return false
+    if (!claim.exp) return true // nessuna scadenza dichiarata
+    // exp e' in secondi; piccolo margine (5s) per evitare race a cavallo della scadenza.
+    return claim.exp * 1000 > Date.now() + 5000
   }
 }
