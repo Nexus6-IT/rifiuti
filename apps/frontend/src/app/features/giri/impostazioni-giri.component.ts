@@ -116,6 +116,7 @@ interface SuggerimentoComune {
             class="p-inputtext"
             maxlength="100"
             [value]="m.nome"
+            [disabled]="inCorso()"
             (input)="m.nome = $any($event.target).value"
             data-testid="ig-nome"
           />
@@ -126,6 +127,7 @@ interface SuggerimentoComune {
             <input
               type="checkbox"
               [checked]="m.giorni.includes(g.n)"
+              [disabled]="inCorso()"
               (change)="spuntaGiorno(g.n, $any($event.target).checked)"
               [attr.data-testid]="'ig-giorno-' + g.n"
             />
@@ -141,6 +143,7 @@ interface SuggerimentoComune {
               [ngModel]="comuneDigitato"
               (ngModelChange)="comuneDigitato = $event"
               [ngModelOptions]="{ standalone: true }"
+              [disabled]="inCorso()"
               [suggestions]="suggerimenti()"
               (completeMethod)="cercaComuni($event)"
               (onSelect)="aggiungiComune($event.value.comune)"
@@ -161,6 +164,7 @@ interface SuggerimentoComune {
                 [text]="true"
                 [rounded]="true"
                 type="button"
+                [disabled]="inCorso()"
                 (onClick)="togliComune(c.codiceIstat)"
                 [ariaLabel]="'Togli ' + c.nome"
                 [attr.data-testid]="'ig-togli-' + c.codiceIstat"
@@ -174,6 +178,7 @@ interface SuggerimentoComune {
             <input
               type="checkbox"
               [checked]="m.automezzi.includes(a.id)"
+              [disabled]="inCorso()"
               (change)="spuntaMezzo(a.id, $any($event.target).checked)"
               [attr.data-testid]="'ig-mezzo-' + a.id"
             />
@@ -244,6 +249,7 @@ interface SuggerimentoComune {
               icon="pi pi-trash"
               severity="danger"
               [text]="true"
+              [disabled]="inCorso()"
               (onClick)="daEliminare.set(z)"
               [ariaLabel]="'Elimina la zona ' + z.nome"
               [attr.data-testid]="'ig-elimina-' + z.id"
@@ -300,7 +306,7 @@ interface SuggerimentoComune {
     <p-dialog
       *ngIf="daEliminare() as z"
       [visible]="true"
-      (visibleChange)="!$event && daEliminare.set(null)"
+      (visibleChange)="!$event && chiudiElimina(z.id)"
       header="Elimina la zona"
       [modal]="true"
       [style]="{ width: '420px', maxWidth: '95vw' }"
@@ -313,7 +319,8 @@ interface SuggerimentoComune {
           label="Torna indietro"
           [text]="true"
           [autofocus]="true"
-          (onClick)="daEliminare.set(null)"
+          (onClick)="chiudiElimina(z.id)"
+          data-testid="ig-elimina-indietro"
         ></p-button>
         <p-button
           label="Elimina"
@@ -608,6 +615,7 @@ export class ImpostazioniGiriComponent implements OnInit {
       codiciIstat: m.comuni.map(c => c.codiceIstat),
       automezziIds: m.automezzi,
     }
+    const conFocus = document.activeElement
     this.inCorso.set(true)
     this.errore.set(null)
     const richiesta = m.id
@@ -634,8 +642,19 @@ export class ImpostazioniGiriComponent implements OnInit {
           return
         }
         this.erroreModulo.set(messaggioErroreRitiri(err, 'Impossibile salvare la zona.'))
+        // Disabilitato durante l'invio, il controllo ha perso il focus.
+        this.cdr.detectChanges()
+        if (document.activeElement === document.body) (conFocus as HTMLElement | null)?.focus()
       },
     })
+  }
+
+  /** Chiude il dialog: il focus torna a «Elimina», o a cio' che resta se la riga non c'e' piu'. */
+  chiudiElimina(id: string): void {
+    this.daEliminare.set(null)
+    for (const testid of [`ig-elimina-${id}`, 'ig-nuova', 'ig-nome']) {
+      if (this.focalizza(testid)) return
+    }
   }
 
   elimina(z: Zona): void {
@@ -645,14 +664,16 @@ export class ImpostazioniGiriComponent implements OnInit {
     this.servizio.eliminaZona(z.id).subscribe({
       next: () => {
         this.inCorso.set(false)
-        this.daEliminare.set(null)
+        // Via subito dall'elenco: il focus non deve finire su una riga che sta per sparire.
+        this.zone.update(tutte => tutte.filter(x => x.id !== z.id))
         if (this.modulo()?.id === z.id) this.chiudi()
+        this.chiudiElimina(z.id)
         this.toast.success('Zona eliminata.')
         this.caricaZone()
       },
       error: err => {
         this.inCorso.set(false)
-        this.daEliminare.set(null)
+        this.chiudiElimina(z.id)
         this.errore.set(messaggioErroreRitiri(err, 'Impossibile eliminare la zona.'))
         this.caricaZone()
       },

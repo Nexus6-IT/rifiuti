@@ -197,6 +197,25 @@ describe('CoordinateSediComponent', () => {
     http.expectNone(`${url}/s1`)
   })
 
+  it('col salvataggio in volo campi e trascinamento sono fermi; dopo un errore il focus torna', async () => {
+    await crea()
+    premi('cs-scegli-s1')
+    scrivi('cs-lat', '44,5')
+    q('cs-lat')!.focus()
+    fixture.componentInstance.salva()
+    fixture.detectChanges()
+    expect(q<HTMLInputElement>('cs-lat')!.disabled).toBeTrue()
+    expect(q<HTMLInputElement>('cs-lon')!.disabled).toBeTrue()
+    expect(mappa().spostabile).toBeFalse()
+    q('cs-lat')!.blur()
+
+    http.expectOne(`${url}/s1`).flush({}, { status: 500, statusText: 'KO' })
+    fixture.detectChanges()
+    expect(q<HTMLInputElement>('cs-lat')!.disabled).toBeFalse()
+    expect(mappa().spostabile).toBeTrue()
+    expect(document.activeElement).toBe(q('cs-lat'))
+  })
+
   it('«Ricalcola dall’indirizzo» → POST e rilettura', async () => {
     await crea()
     premi('cs-scegli-s1')

@@ -336,6 +336,56 @@ describe('ImpostazioniGiriComponent', () => {
     http.expectOne(`${api}/giri/zone`).flush({ zone: due })
   })
 
+  it('col salvataggio in volo campi ed «Elimina» sono disabilitati; dopo un errore il focus torna', async () => {
+    await crea(due)
+    premi('ig-modifica-z1')
+    await assesta()
+    const comandi = (): boolean[] =>
+      [
+        q<HTMLInputElement>('ig-nome')!,
+        q<HTMLInputElement>('ig-giorno-1')!,
+        q<HTMLInputElement>('ig-mezzo-a1')!,
+        document.getElementById('ig-comune') as HTMLInputElement,
+        q('ig-togli-015146')!.querySelector('button')!,
+        q('ig-elimina-z1')!.querySelector('button')!,
+        q('ig-elimina-z2')!.querySelector('button')!,
+      ].map(c => c.disabled)
+    expect(comandi()).toEqual(Array(7).fill(false))
+    q('ig-nome')!.focus()
+    fixture.componentInstance.salva()
+    await assesta()
+    expect(comandi()).toEqual(Array(7).fill(true))
+    q('ig-nome')!.blur()
+
+    http.expectOne(`${api}/giri/zone/z1`).flush({}, { status: 500, statusText: 'KO' })
+    await assesta()
+    expect(comandi()).toEqual(Array(7).fill(false))
+    expect(document.activeElement).toBe(q('ig-nome'))
+  })
+
+  it('dopo «Elimina la zona» il focus torna al pulsante, o a «Nuova zona» se la riga non c’è più', async () => {
+    await crea(due)
+    premi('ig-elimina-z1')
+    await assesta()
+    premi('ig-elimina-indietro')
+    expect(attivo('ig-elimina-z1')).toBeTrue()
+
+    premi('ig-elimina-z1')
+    premi('ig-elimina-conferma')
+    http.expectOne(`${api}/giri/zone/z1`).flush({}, { status: 500, statusText: 'KO' })
+    http.expectOne(`${api}/giri/zone`).flush({ zone: due })
+    fixture.detectChanges()
+    expect(attivo('ig-elimina-z1')).toBeTrue()
+
+    premi('ig-elimina-z1')
+    premi('ig-elimina-conferma')
+    http.expectOne(`${api}/giri/zone/z1`).flush(null, { status: 204, statusText: 'No Content' })
+    http.expectOne(`${api}/giri/zone`).flush({ zone: [due[1]] })
+    fixture.detectChanges()
+    expect(q('ig-zona-z1')).toBeNull()
+    expect(attivo('ig-nuova')).toBeTrue()
+  })
+
   it('il focus va al nome e alla chiusura torna al pulsante di origine', async () => {
     await crea()
     premi('ig-modifica-z1')

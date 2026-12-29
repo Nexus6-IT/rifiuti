@@ -150,7 +150,7 @@ function leggiCoordinata(
 
         <app-mappa-giri
           [puntiSciolti]="punti()"
-          [spostabile]="puoScrivere()"
+          [spostabile]="puoScrivere() && !inCorso()"
           altezza="360px"
           [zoomMassimo]="s.latitudine === null || s.longitudine === null ? 6 : undefined"
           (puntoSpostato)="spostato($event)"
@@ -164,6 +164,7 @@ function leggiCoordinata(
               class="p-inputtext"
               inputmode="decimal"
               [readOnly]="!puoScrivere()"
+              [disabled]="inCorso()"
               [value]="lat()"
               (input)="scrivi($any($event.target).value, lon())"
               aria-describedby="cs-errore-punto"
@@ -177,6 +178,7 @@ function leggiCoordinata(
               class="p-inputtext"
               inputmode="decimal"
               [readOnly]="!puoScrivere()"
+              [disabled]="inCorso()"
               [value]="lon()"
               (input)="scrivi(lat(), $any($event.target).value)"
               aria-describedby="cs-errore-punto"
@@ -442,6 +444,7 @@ export class CoordinateSediComponent implements OnInit {
   ): void {
     const sedeId = this.scelta()?.sedeId
     const prima = this.originale
+    const conFocus = document.activeElement
     // ciò che è in volo non conta più come «non salvato»
     this.originale = { lat: this.lat(), lon: this.lon() }
     this.inCorso.set(true)
@@ -463,6 +466,9 @@ export class CoordinateSediComponent implements OnInit {
         if (this.scelta()?.sedeId === sedeId) {
           this.originale = prima
           this.errorePunto.set(messaggio)
+          // Disabilitato durante l'invio, il controllo ha perso il focus.
+          this.cdr.detectChanges()
+          if (document.activeElement === document.body) (conFocus as HTMLElement | null)?.focus()
         } else this.toast.error(messaggio)
       },
     })
