@@ -217,6 +217,17 @@ describe('AnalyticsService', () => {
     })
   })
 
+  describe('tempo medio di firma', () => {
+    it('esclude i FIR importati: le loro date non dicono quanto si è impiegato a firmare', async () => {
+      const findMany = jest.fn().mockResolvedValue([])
+      ;(prisma.fIR as any).findMany = findMany
+
+      await service.getAverageSignatureTime('tenant-1')
+
+      expect(findMany.mock.calls[0][0].where).toMatchObject({ importSource: null })
+    })
+  })
+
   describe('Compliance Metrics', () => {
     it('should calculate compliance score', async () => {
       // Mock various compliance checks

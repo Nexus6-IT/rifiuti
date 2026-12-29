@@ -259,6 +259,8 @@ export class AnalyticsService {
         tenantId,
         status: 'COMPLETED',
         completedAt: { not: null },
+        // Gli importati hanno date che non dicono quanto si è impiegato a firmare.
+        importSource: null,
       },
       select: {
         createdAt: true,
