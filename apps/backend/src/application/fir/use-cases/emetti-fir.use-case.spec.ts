@@ -29,6 +29,7 @@ import {
   ContinuitaCambiataError,
   NumeroVidimatoNonOttenibileInContinuitaError,
 } from '../../rentri/continuita/continuita-errori'
+import { SedePrincipaleNonAttivaError } from '../../rentri/scorta/sede-principale-non-attiva'
 import { annoSolareItaliano } from '../../../core/time/anno-italiano'
 import {
   FirAnnullatoNelFrattempoError,
@@ -827,6 +828,19 @@ describe('EmettiFIRUseCase', () => {
         expect(r.isFailure).toBe(true)
         expect(r.code).toBe('RENTRI_SEDE_PRINCIPALE_MANCANTE')
         expect(r.error).toBe('Manca la sede principale.')
+        expect((await repository.findById(fir.id))?.stato).toBe(FIRStato.BOZZA)
+        expect(trasmissioneRentri.eseguiSeAutomatica).not.toHaveBeenCalled()
+      })
+
+      it('sede principale non attiva: errore col messaggio, FIR in bozza, niente trasmissione', async () => {
+        const errore = new SedePrincipaleNonAttivaError(null)
+        const fir = preparaConSorgente({
+          perEmissione: jest.fn().mockRejectedValue(errore),
+        })
+        const r = await useCase.execute(new EmettiFIRCommand(fir.id, 'user-123', 'Mario Rossi'))
+        expect(r.isFailure).toBe(true)
+        expect(r.code).toBe('RENTRI_SEDE_PRINCIPALE_NON_ATTIVA')
+        expect(r.error).toBe(errore.message)
         expect((await repository.findById(fir.id))?.stato).toBe(FIRStato.BOZZA)
         expect(trasmissioneRentri.eseguiSeAutomatica).not.toHaveBeenCalled()
       })

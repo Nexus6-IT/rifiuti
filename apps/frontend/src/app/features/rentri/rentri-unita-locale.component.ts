@@ -160,10 +160,10 @@ const FORM_MUD_VUOTO = (): FormMud => ({
                 ></p-tag>
               </div>
               <div class="rentri-sede-row__actions">
-                <!-- Il selettore "rendi principale" compare SOLO da due sedi in su:
-                     con una sola sede non c'è nulla da scegliere. -->
+                <!-- "Rendi principale" non serve con un'unica sede già principale; compare anche
+                     con una sola se nessuna lo è. -->
                 <p-button
-                  *ngIf="sedi().length > 1 && !sede.principale && sede.attiva"
+                  *ngIf="!sede.principale && sede.attiva && (sedi().length > 1 || !haPrincipale())"
                   label="Rendi principale"
                   icon="pi pi-star"
                   [text]="true"
@@ -478,6 +478,7 @@ export class RentriUnitaLocaleComponent implements OnInit {
   readonly loading = signal(false)
   readonly saving = signal(false)
 
+  readonly haPrincipale = computed(() => this.sedi().some(s => s.principale))
   readonly isAdmin = computed(() => {
     const role = this.auth.currentUser()?.role
     return !!role && ADMIN_ROLES.includes(role)

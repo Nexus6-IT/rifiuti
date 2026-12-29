@@ -1,4 +1,5 @@
 import { VerificaEmissionePossibileRentriUseCase } from './verifica-emissione-possibile.use-case'
+import { SedePrincipaleNonAttivaError } from './sede-principale-non-attiva'
 
 describe('VerificaEmissionePossibileRentriUseCase', () => {
   const TENANT = 'tenant-1'
@@ -16,6 +17,7 @@ describe('VerificaEmissionePossibileRentriUseCase', () => {
     /** Stato del servizio di vidimazione dell'ente (default OPERATIVO). */
     statoVidimazione?: string
     statoIllegibile?: boolean
+    erroreSorgente?: Error
   }) {
     const unitaLocaleService = {
       getPrincipale: jest.fn().mockResolvedValue(
@@ -54,11 +56,12 @@ describe('VerificaEmissionePossibileRentriUseCase', () => {
         scortaRepo as any,
         vidimazioneClient as any,
         {
-          perTenant: jest
-            .fn()
-            .mockResolvedValue(
-              overrides.scortaRichiesta === false ? null : { numIscrSito: 'OP1234ABC123456-RM1234' }
-            ),
+          perTenant: jest.fn(async () => {
+            if (overrides.erroreSorgente) throw overrides.erroreSorgente
+            return overrides.scortaRichiesta === false
+              ? null
+              : { numIscrSito: 'OP1234ABC123456-RM1234' }
+          }),
         } as any,
         { perTenant: jest.fn().mockResolvedValue(overrides.periodoContinuita ?? null) } as any,
         {
@@ -241,6 +244,18 @@ describe('VerificaEmissionePossibileRentriUseCase', () => {
       const r = await useCase.execute(TENANT)
       expect(r.possibile).toBe(false)
       expect(r.continuita?.vidimazioneNonRifornibile).toBe(true)
+    })
+  })
+
+  it('sede principale non attiva: emissione non possibile, con il motivo e senza leggere la scorta', async () => {
+    const errore = new SedePrincipaleNonAttivaError(null)
+    const { useCase } = build({ disponibili: 50, erroreSorgente: errore })
+
+    expect(await useCase.execute(TENANT)).toMatchObject({
+      possibile: false,
+      scortaRichiesta: true,
+      motivo: errore.message,
+      numeriDisponibili: 0,
     })
   })
 })

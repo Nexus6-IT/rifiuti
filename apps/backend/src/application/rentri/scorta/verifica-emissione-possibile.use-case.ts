@@ -7,6 +7,7 @@ import { ContinuitaAttivaService } from '../continuita/continuita-attiva.service
 import { StatoEnteLettore } from '../continuita/stato-ente-lettore.port'
 import { risolviCfTenant } from './risolvi-cf-tenant'
 import { RisolviNumeroVidimatoPerEmissione } from './risolvi-numero-vidimato-per-emissione'
+import { SedePrincipaleNonAttivaError } from './sede-principale-non-attiva'
 
 export interface EsitoEmissionePossibile {
   possibile: boolean
@@ -63,7 +64,21 @@ export class VerificaEmissionePossibileRentriUseCase {
   ) {}
 
   async execute(tenantId: string, numIscrSito?: string): Promise<EsitoEmissionePossibile> {
-    const scortaRichiesta = (await this.sorgenteScorta.perTenant(tenantId)) !== null
+    let scortaRichiesta: boolean
+    try {
+      scortaRichiesta = (await this.sorgenteScorta.perTenant(tenantId)) !== null
+    } catch (errore) {
+      if (!(errore instanceof SedePrincipaleNonAttivaError)) throw errore
+      // L'emissione sara' rifiutata: lo si dice subito, qualunque sia la scorta.
+      return {
+        possibile: false,
+        motivo: errore.message,
+        numeriDisponibili: 0,
+        inEsaurimento: false,
+        soglia: null,
+        scortaRichiesta: true,
+      }
+    }
     const esito = await this.verifica(tenantId, numIscrSito)
     const periodo = await this.continuitaAttiva.perTenant(tenantId)
     if (!periodo) return { ...esito, scortaRichiesta }

@@ -98,6 +98,32 @@ describe('RentriUnitaLocaleComponent', () => {
     expect(html.querySelector('[data-testid="rentri-unita-locale-set-principale-ul-1"]')).toBeNull()
   })
 
+  it('se nessuna sede è principale, «Rendi principale» compare anche con una sola sede', () => {
+    setup('ADMIN')
+    service.list.and.returnValue(of([sede({ principale: false })]))
+
+    fixture.detectChanges()
+    const html: HTMLElement = fixture.nativeElement
+
+    expect(
+      html.querySelector('[data-testid="rentri-unita-locale-set-principale-ul-1"]')
+    ).not.toBeNull()
+  })
+
+  it('principale cessata con un’altra sede attiva: «Rendi principale» è raggiungibile', () => {
+    setup('ADMIN')
+    service.list.and.returnValue(
+      of([sede({ attiva: false }), sede({ id: 'ul-2', principale: false })])
+    )
+
+    fixture.detectChanges()
+    const html: HTMLElement = fixture.nativeElement
+
+    expect(
+      html.querySelector('[data-testid="rentri-unita-locale-set-principale-ul-2"]')
+    ).not.toBeNull()
+  })
+
   it('crea la primissima sede senza inviare "principale" (il backend la forza comunque a true)', () => {
     setup('ADMIN')
     service.list.and.returnValue(of([]))
