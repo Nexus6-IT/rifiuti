@@ -470,10 +470,14 @@ export class DashboardPageComponent implements OnInit {
   protected readonly destinazione = computed<VoceBarra[]>(() => {
     const d = this.dashboard().dati
     if (!d) return []
-    const { recovery, disposal } = d.waste.byDestination
-    if (recovery.quantity + disposal.quantity <= 0) return []
+    const { recovery, awaiting, disposal } = d.waste.byDestination
+    if (recovery.quantity + awaiting.quantity + disposal.quantity <= 0) return []
     return [
       { etichetta: 'Recupero', valore: recovery.quantity },
+      // La voce compare solo quando c'è qualcosa in R12 o R13.
+      ...(awaiting.quantity > 0
+        ? [{ etichetta: 'In attesa di recupero', valore: awaiting.quantity }]
+        : []),
       { etichetta: 'Smaltimento', valore: disposal.quantity },
     ]
   })

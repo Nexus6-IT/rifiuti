@@ -170,6 +170,7 @@ export interface DashboardData {
     byCERCode: Array<{ cerCode: string; count: number; totalQuantity: number }>
     byDestination: {
       recovery: { count: number; quantity: number }
+      awaiting: { count: number; quantity: number }
       disposal: { count: number; quantity: number }
       recyclingRate: number
     }

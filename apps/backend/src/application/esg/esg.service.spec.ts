@@ -79,7 +79,7 @@ describe('EsgService', () => {
       {
         cerCode: '150101',
         wasteOperationType: 'DISPOSAL',
-        wasteOperationCode: 'R13',
+        wasteOperationCode: 'R3',
         _sum: { quantity: 100 },
       },
       {
@@ -110,6 +110,29 @@ describe('EsgService', () => {
 
     const args = (prisma.fIR.groupBy as jest.Mock).mock.calls[0][0]
     expect(args.where.status).toEqual({ notIn: ['DRAFT', 'AWAITING_PRODUCER', 'CANCELLED'] })
+  })
+
+  it('R13 e R12 sono «in attesa di recupero»: fuori da recupero, CO₂ evitata e deviati', async () => {
+    ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
+      { cerCode: '150101', wasteOperationCode: 'R13', _sum: { quantity: 100 } },
+      {
+        cerCode: '150101',
+        wasteOperationCode: 'r 12',
+        wasteOperationType: 'RECOVERY',
+        _sum: { quantity: 40 },
+      },
+      { cerCode: '150101', wasteOperationCode: 'R3', _sum: { quantity: 60 } },
+    ])
+
+    const report = await service.getEnvironmentalReport('tenant-1')
+
+    expect(report.totals.awaitingKg).toBe(140)
+    expect(report.totals.recoveryKg).toBe(60)
+    expect(report.totals.producedKg).toBe(200)
+    expect(report.totals.recyclingRate).toBeCloseTo(0.3, 5)
+    expect(report.landfillDivertedKg).toBe(60)
+    expect(report.co2AvoidedKg).toBeCloseTo(60 * co2FactorForCer('150101'), 5)
+    expect(report.byCer[0]).toMatchObject({ awaitingKg: 140, recoveryKg: 60 })
   })
 
   it('non divide per zero quando non ci sono FIR', async () => {

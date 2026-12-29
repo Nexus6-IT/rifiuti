@@ -133,6 +133,7 @@ export class AnalyticsService {
    */
   async getWasteByDestination(tenantId: string): Promise<{
     recovery: { count: number; quantity: number }
+    awaiting: { count: number; quantity: number }
     disposal: { count: number; quantity: number }
     recyclingRate: number
   }> {
@@ -146,20 +147,22 @@ export class AnalyticsService {
     })
 
     const recovery = { count: 0, quantity: 0 }
+    const awaiting = { count: 0, quantity: 0 }
     const disposal = { count: 0, quantity: 0 }
+    const lati = { RECOVERY: recovery, AWAITING: awaiting, DISPOSAL: disposal }
 
     for (const group of groups) {
       const tipo = tipoOperazioneFir(group)
       if (!tipo) continue
-      const lato = tipo === 'RECOVERY' ? recovery : disposal
+      const lato = lati[tipo]
       lato.count += group._count
       lato.quantity += Number(group._sum.quantity) || 0
     }
 
-    const total = recovery.count + disposal.count
+    const total = recovery.count + awaiting.count + disposal.count
     const recyclingRate = total > 0 ? recovery.count / total : 0
 
-    return { recovery, disposal, recyclingRate }
+    return { recovery, awaiting, disposal, recyclingRate }
   }
 
   /**

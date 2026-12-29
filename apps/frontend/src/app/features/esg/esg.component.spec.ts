@@ -7,10 +7,24 @@ import { EsgReport, EsgService } from './esg.service'
 
 const REPORT: EsgReport = {
   period: null,
-  totals: { producedKg: 12000, recoveryKg: 9000, disposalKg: 3000, recyclingRate: 0.75 },
+  totals: {
+    producedKg: 12500,
+    recoveryKg: 9000,
+    awaitingKg: 500,
+    disposalKg: 3000,
+    recyclingRate: 0.72,
+  },
   landfillDivertedKg: 9000,
   co2AvoidedKg: 4200,
-  byCer: [{ cerCode: '17 04 05', recoveryKg: 9000, disposalKg: 3000, co2AvoidedKg: 4200 }],
+  byCer: [
+    {
+      cerCode: '17 04 05',
+      recoveryKg: 9000,
+      awaitingKg: 500,
+      disposalKg: 3000,
+      co2AvoidedKg: 4200,
+    },
+  ],
 }
 
 describe('EsgComponent (DOM)', () => {
@@ -51,5 +65,16 @@ describe('EsgComponent (DOM)', () => {
     )!
     expect(getComputedStyle(card).borderTopColor).toBe(getComputedStyle(altra).borderTopColor)
     expect(getComputedStyle(card).backgroundColor).toBe(getComputedStyle(altra).backgroundColor)
+  })
+
+  it('mostra a parte i rifiuti «In attesa di recupero» (R12 e R13)', () => {
+    const card = Array.from(el().querySelectorAll<HTMLElement>('.stat-card')).find(c =>
+      c.textContent!.includes('In attesa di recupero')
+    )!
+    expect(card).toBeDefined()
+    expect(card.textContent).toContain('500')
+    expect(card.textContent).toContain('R12')
+    const intestazioni = Array.from(el().querySelectorAll('th')).map(t => t.textContent!.trim())
+    expect(intestazioni).toContain('In attesa di recupero (kg)')
   })
 })

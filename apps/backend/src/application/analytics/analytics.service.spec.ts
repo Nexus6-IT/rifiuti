@@ -177,6 +177,20 @@ describe('AnalyticsService', () => {
       expect(byDestination.recovery).toEqual({ count: 3, quantity: 250 })
       expect(byDestination.disposal).toEqual({ count: 1, quantity: 10 })
     })
+
+    it('R13 e R12 stanno in «in attesa di recupero», fuori dal recupero', async () => {
+      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
+        { wasteOperationCode: 'R13', _count: 2, _sum: { quantity: 80 } },
+        { wasteOperationCode: 'R12', _count: 1, _sum: { quantity: 20 } },
+        { wasteOperationCode: 'R3', _count: 1, _sum: { quantity: 100 } },
+      ])
+
+      const byDestination = await service.getWasteByDestination('tenant-1')
+
+      expect(byDestination.awaiting).toEqual({ count: 3, quantity: 100 })
+      expect(byDestination.recovery).toEqual({ count: 1, quantity: 100 })
+      expect(byDestination.recyclingRate).toBeCloseTo(0.25, 5)
+    })
   })
 
   describe('RENTRI Sync Metrics', () => {

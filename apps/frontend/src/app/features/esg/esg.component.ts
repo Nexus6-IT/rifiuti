@@ -172,6 +172,11 @@ import { EsgReport, EsgService } from './esg.service'
             <span class="stat-card__hint">kg avviati a recupero</span>
           </div>
           <div class="stat-card stat-card--sub">
+            <span class="stat-card__label">In attesa di recupero</span>
+            <span class="stat-card__value">{{ r.totals.awaitingKg | number: '1.0-0' }}</span>
+            <span class="stat-card__hint">kg in R12 o R13, non ancora recuperati</span>
+          </div>
+          <div class="stat-card stat-card--sub">
             <span class="stat-card__label">Smaltimento</span>
             <span class="stat-card__value">{{ r.totals.disposalKg | number: '1.0-0' }}</span>
             <span class="stat-card__hint">kg avviati a smaltimento</span>
@@ -187,6 +192,7 @@ import { EsgReport, EsgService } from './esg.service'
                 <tr>
                   <th scope="col">CER</th>
                   <th scope="col" class="text-right">Recupero (kg)</th>
+                  <th scope="col" class="text-right">In attesa di recupero (kg)</th>
                   <th scope="col" class="text-right">Smaltimento (kg)</th>
                   <th scope="col" class="text-right">CO₂ evitata (kg)</th>
                 </tr>
@@ -197,13 +203,14 @@ import { EsgReport, EsgService } from './esg.service'
                     <strong>{{ row.cerCode }}</strong>
                   </td>
                   <td class="text-right">{{ row.recoveryKg | number: '1.0-0' }}</td>
+                  <td class="text-right">{{ row.awaitingKg | number: '1.0-0' }}</td>
                   <td class="text-right">{{ row.disposalKg | number: '1.0-0' }}</td>
                   <td class="text-right">{{ row.co2AvoidedKg | number: '1.0-0' }}</td>
                 </tr>
               </ng-template>
               <ng-template pTemplate="emptymessage">
                 <tr>
-                  <td colspan="4">
+                  <td colspan="5">
                     <div class="empty-state">
                       <i class="pi pi-chart-line empty-state__icon" aria-hidden="true"></i>
                       <span class="empty-state__title">Nessun dato disponibile</span>

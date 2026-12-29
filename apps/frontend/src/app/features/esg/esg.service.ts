@@ -7,6 +7,7 @@ import { environment } from '../../../environments/environment'
 export interface EsgByCer {
   cerCode: string
   recoveryKg: number
+  awaitingKg: number
   disposalKg: number
   co2AvoidedKg: number
 }
@@ -17,6 +18,7 @@ export interface EsgReport {
   totals: {
     producedKg: number
     recoveryKg: number
+    awaitingKg: number
     disposalKg: number
     recyclingRate: number
   }

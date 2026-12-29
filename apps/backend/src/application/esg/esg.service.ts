@@ -13,6 +13,7 @@ export interface EsgReportRange {
 export interface EsgCerBreakdown {
   cerCode: string
   recoveryKg: number
+  awaitingKg: number
   disposalKg: number
   co2AvoidedKg: number
 }
@@ -22,6 +23,7 @@ export interface EsgReport {
   totals: {
     producedKg: number
     recoveryKg: number
+    awaitingKg: number
     disposalKg: number
     /** Tasso di recupero/riciclo: recoveryKg / producedKg (0..1). */
     recyclingRate: number
@@ -36,7 +38,8 @@ export interface EsgReport {
 /**
  * ESG Service — rendicontazione ambientale derivata dal dato RENTRI (FIR).
  *
- * Trasforma i movimenti FIR (recupero/smaltimento, v. `tipoOperazioneFir`) in
+ * Trasforma i movimenti FIR (recupero, in attesa di recupero, smaltimento: v.
+ * `tipoOperazioneFir`) in
  * indicatori ESG: tasso di recupero, kg deviati da discarica e **CO₂ evitata**
  * stimata. È il differenziatore "ESG dal dato RENTRI": i dati sono già in casa,
  * qui vengono aggregati e convertiti.
@@ -69,13 +72,15 @@ export class EsgService {
     })
 
     // Accumula per CER.
-    const perCer = new Map<string, { recoveryKg: number; disposalKg: number }>()
+    const perCer = new Map<string, { recoveryKg: number; awaitingKg: number; disposalKg: number }>()
     for (const g of groups) {
       const qty = g._sum.quantity ? Number(g._sum.quantity) : 0
-      const entry = perCer.get(g.cerCode) ?? { recoveryKg: 0, disposalKg: 0 }
+      const entry = perCer.get(g.cerCode) ?? { recoveryKg: 0, awaitingKg: 0, disposalKg: 0 }
       const tipo = tipoOperazioneFir(g)
       if (tipo === 'RECOVERY') {
         entry.recoveryKg += qty
+      } else if (tipo === 'AWAITING') {
+        entry.awaitingKg += qty
       } else if (tipo === 'DISPOSAL') {
         entry.disposalKg += qty
       }
@@ -83,22 +88,30 @@ export class EsgService {
     }
 
     let recoveryKg = 0
+    let awaitingKg = 0
     let disposalKg = 0
     let co2AvoidedKg = 0
     const byCer: EsgCerBreakdown[] = []
 
-    for (const [cerCode, { recoveryKg: rec, disposalKg: dis }] of perCer) {
+    for (const [cerCode, { recoveryKg: rec, awaitingKg: att, disposalKg: dis }] of perCer) {
       const cerCo2 = rec * co2FactorForCer(cerCode)
       recoveryKg += rec
+      awaitingKg += att
       disposalKg += dis
       co2AvoidedKg += cerCo2
-      byCer.push({ cerCode, recoveryKg: rec, disposalKg: dis, co2AvoidedKg: cerCo2 })
+      byCer.push({
+        cerCode,
+        recoveryKg: rec,
+        awaitingKg: att,
+        disposalKg: dis,
+        co2AvoidedKg: cerCo2,
+      })
     }
 
     // Ordina per maggior CO₂ evitata (più rilevanti in cima).
     byCer.sort((a, b) => b.co2AvoidedKg - a.co2AvoidedKg)
 
-    const producedKg = recoveryKg + disposalKg
+    const producedKg = recoveryKg + awaitingKg + disposalKg
     const recyclingRate = producedKg > 0 ? recoveryKg / producedKg : 0
 
     return {
@@ -107,6 +120,7 @@ export class EsgService {
       totals: {
         producedKg,
         recoveryKg,
+        awaitingKg,
         disposalKg,
         recyclingRate,
       },
