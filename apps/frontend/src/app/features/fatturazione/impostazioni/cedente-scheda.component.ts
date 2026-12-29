@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common'
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import {
   AbstractControl,
   FormBuilder,
@@ -11,6 +11,7 @@ import {
 import { ButtonModule } from 'primeng/button'
 import { DropdownModule } from 'primeng/dropdown'
 import { InputTextModule } from 'primeng/inputtext'
+import { quandoConsentito } from '../../../core/quando-consentito'
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import { RegistroIva } from '../../clienti/clienti.model'
@@ -311,6 +312,7 @@ export class CedenteSchedaComponent implements OnInit {
   private readonly servizio = inject(ImpostazioniFatturazione44Service)
   private readonly tabelle = inject(TabelleFatturazioneService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
   private readonly fb = inject(FormBuilder)
 
@@ -341,7 +343,7 @@ export class CedenteSchedaComponent implements OnInit {
     idTrasmittenteCodice: this.fb.control(''),
   })
 
-  readonly puoModificare = () => puoImpostareFatturazione(this.auth.currentUser()?.role)
+  readonly puoModificare = computed(() => puoImpostareFatturazione(this.auth.currentUser()?.role))
 
   ngOnInit(): void {
     this.carica()
@@ -408,7 +410,11 @@ export class CedenteSchedaComponent implements OnInit {
       idTrasmittenteCodice: c.idTrasmittenteCodice ?? '',
     })
     if (this.puoModificare()) this.form.enable()
-    else this.form.disable()
+    else {
+      this.form.disable()
+      // Il ruolo puo' arrivare dopo i dati: abilitare il form non ne tocca i valori.
+      quandoConsentito(this.puoModificare, () => this.form.enable(), this.injector)
+    }
   }
 
   salva(): void {

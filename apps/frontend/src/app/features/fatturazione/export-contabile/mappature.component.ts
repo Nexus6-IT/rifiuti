@@ -1,11 +1,12 @@
 import { CommonModule } from '@angular/common'
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core'
+import { Component, DestroyRef, Injector, computed, inject, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, RouterLink } from '@angular/router'
 import { ButtonModule } from 'primeng/button'
 import { TableModule } from 'primeng/table'
 import { Observable, Subject, catchError, forkJoin, map, of, switchMap } from 'rxjs'
+import { quandoConsentito } from '../../../core/quando-consentito'
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import { codiceErrore, leggiErroriAzione } from '../../listino/errori-azione'
@@ -430,10 +431,15 @@ export class MappatureComponent {
         takeUntilDestroyed()
       )
       .subscribe()
-    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe(p => {
-      this.codiceCorrente = p.get('adattatore')
-      this.richieste$.next({ adattatore: this.codiceCorrente, messaggio: null })
-    })
+    quandoConsentito(
+      computed(() => this.permessi().imposta),
+      () =>
+        this.route.paramMap.pipe(takeUntilDestroyed(this.distruzione)).subscribe(p => {
+          this.codiceCorrente = p.get('adattatore')
+          this.richieste$.next({ adattatore: this.codiceCorrente, messaggio: null })
+        }),
+      inject(Injector)
+    )
   }
 
   /** Formato richiesto per il gestionale in uso (oggi solo TeamSystem), o `null` se non noto. */

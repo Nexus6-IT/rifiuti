@@ -1,4 +1,13 @@
-import { Component, OnInit, ViewChild, computed, inject, signal, DestroyRef } from '@angular/core'
+import {
+  Component,
+  Injector,
+  OnInit,
+  ViewChild,
+  computed,
+  inject,
+  signal,
+  DestroyRef,
+} from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
@@ -52,6 +61,7 @@ import {
   AVVISO_FIR_CAMBIATO,
 } from './services/rentri-sync.service'
 import { RentriFirLifecycleService } from '../rentri/rentri-fir-lifecycle.service'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { RentriBlocchiService } from '../rentri/rentri-blocchi.service'
 import { AvvisoScorta, avvisoScortaDa } from './avviso-scorta'
@@ -1728,6 +1738,7 @@ export class FirListComponent implements OnInit {
   private readonly rentriSyncService = inject(RENTRISyncService)
   private readonly rentriFirLifecycleService = inject(RentriFirLifecycleService)
   private readonly authService = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly rentriBlocchiService = inject(RentriBlocchiService)
 
   /**
@@ -1789,7 +1800,7 @@ export class FirListComponent implements OnInit {
    */
   private apriNuovoDaParametro(): void {
     if (this.route.snapshot.queryParamMap.get('nuovo') !== '1') return
-    if (this.puoCreareFir()) this.showCreateDialog()
+    quandoConsentito(this.puoCreareFir, () => this.showCreateDialog(), this.injector)
     void this.router.navigate([], {
       queryParams: { nuovo: null },
       queryParamsHandling: 'merge',

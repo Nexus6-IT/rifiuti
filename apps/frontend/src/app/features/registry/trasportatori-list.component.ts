@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { Router } from '@angular/router'
 import { FormsModule } from '@angular/forms'
@@ -14,6 +14,7 @@ import { MessageModule } from 'primeng/message'
 import { TagModule } from 'primeng/tag'
 import { RegistryService, CreateTrasportatoreDto } from './registry.service'
 import { Trasportatore, Indirizzo, Ditta, SedeDitta } from '../../shared/models/registry.model'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { puoGestireAnagrafiche } from './registry-permissions'
 import { leggiPrecompila } from './precompila-anagrafica'
@@ -575,6 +576,7 @@ export class TrasportatoriListComponent implements OnInit {
   sediRagioneSociale = ''
 
   private readonly authService = inject(AuthService)
+  private readonly injector = inject(Injector)
   // Ricalcola il gating in base al ruolo dell'utente autenticato: stesso
   // schema di `fir-list.component.ts` (`puoCreareFir`). Il backend è
   // l'unica fonte di verità (RegistryController, @Roles su POST/PUT/DELETE
@@ -696,12 +698,17 @@ export class TrasportatoriListComponent implements OnInit {
     history.replaceState({ ...history.state, precompila: undefined }, '')
     this.ritornoFir = p.ritorno
     this.indirizzoRiferimento = ''
-    if (!this.puoGestire()) return
-    this.showCreateDialog()
-    this.formData.ragioneSociale = p.ragioneSociale
-    this.formData.partitaIVA = p.partitaIva
-    this.formData.codiceFiscale = p.codiceFiscale
-    this.indirizzoRiferimento = p.indirizzo ?? ''
+    quandoConsentito(
+      this.puoGestire,
+      () => {
+        this.showCreateDialog()
+        this.formData.ragioneSociale = p.ragioneSociale
+        this.formData.partitaIVA = p.partitaIva
+        this.formData.codiceFiscale = p.codiceFiscale
+        this.indirizzoRiferimento = p.indirizzo ?? ''
+      },
+      this.injector
+    )
   }
 
   tornaAlFir(): void {
