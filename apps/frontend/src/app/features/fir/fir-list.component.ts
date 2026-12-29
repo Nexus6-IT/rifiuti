@@ -1730,8 +1730,9 @@ export class FirListComponent implements OnInit {
   /** Continuità RENTRI attiva adesso: sospende le azioni digitali (spiegate dal tooltip, mai nascoste). */
   readonly inContinuita = signal(false)
   private richiestaAvvisoScorta = 0
-  /** Numero dell'ultima richiesta dell'elenco: le risposte di quelle precedenti si ignorano. */
+  /** Prima riga della pagina mostrata dalla tabella. */
   primaRiga = 0
+  /** Richiesta dell'elenco in corso: una nuova la annulla, così non arrivano risposte superate. */
   private caricamentoElenco: Subscription | null = null
   private readonly ricercaDigitata$ = new Subject<void>()
   private readonly destroyRef = inject(DestroyRef)

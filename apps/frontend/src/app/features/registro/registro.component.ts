@@ -1837,9 +1837,10 @@ export class RegistroComponent implements OnInit {
 
   /** Cache in memoria dei FIR del tenant (caricata all'apertura del form). */
   private tuttiFir: FIR[] = []
-  /** Testo cercato nel selettore FIR: `switchMap` scarta le risposte di un testo superato. */
+  /** Il selettore FIR non mostra tutti i risultati: invita a restringere la ricerca. */
   readonly firTroncati = signal(false)
   private altriFir = false
+  /** Testo cercato nel selettore FIR: `switchMap` scarta le risposte di un testo superato. */
   private readonly ricercaFir$ = new Subject<string>()
   private ascoltoRicercaFir: Subscription | null = null
   /** Cache in memoria dei produttori del tenant. */
