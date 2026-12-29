@@ -15,8 +15,11 @@ describe('corpo dell’evento SDI', () => {
       idNotifica: 'n-1',
       file: Buffer.from('<xml/>'),
     }
-    const letto = notificaDaCorpo(JSON.parse(JSON.stringify(corpoDaNotifica('p-1', n))))
+    const letto = notificaDaCorpo(
+      JSON.parse(JSON.stringify(corpoDaNotifica('p-1', n, 'PRODUZIONE')))
+    )
     expect(letto?.idProvider).toBe('p-1')
+    expect(letto?.ambiente).toBe('PRODUZIONE')
     expect(letto?.notifica).toEqual(n)
   })
 
@@ -48,15 +51,28 @@ describe('corpo dell’evento SDI', () => {
     })
   })
 
+  it.each([[undefined], ['ALTRO']])(
+    'notifica con ambiente %s: leggibile, ambiente null',
+    ambiente => {
+      expect(
+        notificaDaCorpo({ idProvider: 'p', ambiente, notifica: { tipo: 'RC' } })
+      ).toMatchObject({ idProvider: 'p', ambiente: null })
+    }
+  )
+
   it('data di ricezione non valida: corpo con data null, mai un RangeError', () => {
-    const c = corpoDaNotifica('p', {
-      tipo: 'RC',
-      esitoCommittente: null,
-      codiciErrore: [],
-      dataRicezioneSdi: new Date('x'),
-      idNotifica: null,
-      file: null,
-    })
+    const c = corpoDaNotifica(
+      'p',
+      {
+        tipo: 'RC',
+        esitoCommittente: null,
+        codiciErrore: [],
+        dataRicezioneSdi: new Date('x'),
+        idNotifica: null,
+        file: null,
+      },
+      'SANDBOX'
+    )
     expect(c.notifica.dataRicezioneSdi).toBeNull()
   })
 })

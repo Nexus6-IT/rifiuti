@@ -13,7 +13,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
-import type { CodiceProviderSdi } from '../../domain/fatturazione/sdi/codici'
+import type { AmbienteSdi, CodiceProviderSdi } from '../../domain/fatturazione/sdi/codici'
 import { fatturaRicevutaDaCorpo, notificaDaCorpo } from './evento-sdi'
 import { RegistraNotificheSdiService } from './registra-notifiche-sdi.service'
 import {
@@ -280,15 +280,12 @@ export class ElaboraEventiSdiService {
       await this.chiudi(tenantId, e.id, ora, 'CORPO_NON_VALIDO')
       return 'scartati'
     }
-    const righe = await nelContestoTenant(
+    const trasmissione = await this.trovaTrasmissione(
       tenantId,
-      async () =>
-        this.prisma.$queryRaw<{ id: string }[]>`
-        SELECT id::text AS id FROM "trasmissioni_sdi"
-        WHERE tenant_id = ${tenantId}::uuid AND provider = ${e.provider} AND id_provider = ${letto.idProvider}
-        ORDER BY created_at DESC LIMIT 1`
+      e.provider,
+      letto.idProvider,
+      letto.ambiente
     )
-    const trasmissione = righe[0]
     if (!trasmissione) {
       if (ora.getTime() - new Date(e.ricevutoIl).getTime() > ATTESA_MASSIMA_TRASMISSIONE_SDI_MS) {
         await this.chiudi(tenantId, e.id, ora, 'TRASMISSIONE_SCONOSCIUTA')
@@ -313,6 +310,36 @@ export class ElaboraEventiSdiService {
     )
     await this.chiudi(tenantId, e.id, ora, r ? `OK:${r.statoDopo}` : 'TRASMISSIONE_SCONOSCIUTA')
     return 'elaborati'
+  }
+
+  /**
+   * Prima la trasmissione dell'ambiente dell'evento: gli id di prova e di produzione possono
+   * coincidere. Una dell'altro ambiente vale solo se in questo non c'e' un invio di cui manca ancora
+   * l'id, a cui la notifica potrebbe spettare: serve alle notifiche arrivate dopo un cambio di
+   * ambiente, che riportano quello nuovo. Senza ambiente (eventi vecchi), la piu' recente.
+   */
+  private async trovaTrasmissione(
+    tenantId: string,
+    provider: string,
+    idProvider: string,
+    ambiente: AmbienteSdi | null
+  ): Promise<{ id: string } | undefined> {
+    const righe = await nelContestoTenant(
+      tenantId,
+      async () =>
+        this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT t.id::text AS id FROM "trasmissioni_sdi" t
+        WHERE t.tenant_id = ${tenantId}::uuid AND t.provider = ${provider}
+          AND t.id_provider = ${idProvider}
+          AND (${ambiente}::text IS NULL OR t.ambiente = ${ambiente}::text
+            OR NOT EXISTS (
+              SELECT 1 FROM "trasmissioni_sdi" c
+              WHERE c.tenant_id = t.tenant_id AND c.provider = t.provider
+                AND c.ambiente = ${ambiente}::text AND c.id_provider IS NULL
+                AND c.stato IN ('IN_INVIO', 'INCERTA')))
+        ORDER BY (t.ambiente = ${ambiente}::text) DESC, t.created_at DESC LIMIT 1`
+    )
+    return righe[0]
   }
 
   /** Evento che lancia: dopo 24 ore si chiude, prima passa dietro agli eventi mai provati. */

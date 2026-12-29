@@ -105,8 +105,8 @@ export class WebhookSdiService {
     }
     const daSalvare: CorpoEventoSdi | CorpoEventoFatturaRicevuta =
       esito.tipo === 'FATTURA_RICEVUTA'
-        ? { ...corpoDaFatturaRicevuta(esito.fattura, tenant.ambiente), canale: 'WEBHOOK' }
-        : corpoDaNotifica(esito.idProvider, esito.notifica)
+        ? { ...corpoDaFatturaRicevuta(esito.fattura, tenant.ambiente), canale: 'WEBHOOK' as const }
+        : corpoDaNotifica(esito.idProvider, esito.notifica, tenant.ambiente)
     const corpo = JSON.stringify(daSalvare)
     const inseriti = await nelContestoTenant(
       tenant.tenantId,

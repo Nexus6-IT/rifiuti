@@ -19,6 +19,8 @@ import type {
 
 export interface CorpoEventoSdi {
   idProvider: string
+  /** Ambiente configurato all'arrivo; assente negli eventi salvati prima di averlo. */
+  ambiente?: AmbienteSdi
   notifica: {
     tipo: TipoNotificaSdi
     esitoCommittente: EsitoCommittente | null
@@ -30,9 +32,14 @@ export interface CorpoEventoSdi {
   }
 }
 
-export function corpoDaNotifica(idProvider: string, n: NotificaSdiGrezza): CorpoEventoSdi {
+export function corpoDaNotifica(
+  idProvider: string,
+  n: NotificaSdiGrezza,
+  ambiente: AmbienteSdi
+): CorpoEventoSdi {
   return {
     idProvider,
+    ambiente,
     notifica: {
       tipo: n.tipo,
       esitoCommittente: n.esitoCommittente,
@@ -48,11 +55,13 @@ export function corpoDaNotifica(idProvider: string, n: NotificaSdiGrezza): Corpo
 }
 
 /** Legge un corpo salvato; `null` se la forma non e' quella attesa (mai un'eccezione). */
-export function notificaDaCorpo(
-  corpo: unknown
-): { idProvider: string; notifica: NotificaSdiGrezza } | null {
+export function notificaDaCorpo(corpo: unknown): {
+  idProvider: string
+  ambiente: AmbienteSdi | null
+  notifica: NotificaSdiGrezza
+} | null {
   if (typeof corpo !== 'object' || corpo === null) return null
-  const c = corpo as { idProvider?: unknown; notifica?: unknown }
+  const c = corpo as { idProvider?: unknown; ambiente?: unknown; notifica?: unknown }
   if (typeof c.idProvider !== 'string' || c.idProvider.length === 0) return null
   if (typeof c.notifica !== 'object' || c.notifica === null) return null
   const n = c.notifica as Record<string, unknown>
@@ -68,6 +77,7 @@ export function notificaDaCorpo(
   }
   return {
     idProvider: c.idProvider,
+    ambiente: eAmbienteSdi(c.ambiente) ? c.ambiente : null,
     notifica: {
       tipo: n.tipo as TipoNotificaSdi,
       esitoCommittente: esito,

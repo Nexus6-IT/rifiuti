@@ -410,6 +410,96 @@ describe('Ricevute SDI — Postgres reale, ruolo wasteflow_app', () => {
       expect(ev.elaborato_il).not.toBeNull()
     }, 120_000)
 
+    /** Seconda trasmissione dell'azienda, scritta a mano: di solito nell'altro ambiente. */
+    async function altraTrasmissione(
+      az: AziendaT18,
+      t: { ambiente: string; stato: string; idProvider: string | null }
+    ): Promise<string> {
+      const [doc] = await b.definitivi(az, 1)
+      const [r] = await owner.$queryRawUnsafe<{ id: string }[]>(
+        `INSERT INTO trasmissioni_sdi
+           (tenant_id, documento_id, provider, ambiente, nome_file, xml_sha256, stato, id_provider,
+            created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, 'fake', $3, 'IT01234567890_00099.xml', repeat('a', 64),
+                 $4::stato_trasmissione_sdi, $5, now() + interval '1 hour', now())
+         RETURNING id::text AS id`,
+        az.tenantId,
+        doc.id,
+        t.ambiente,
+        t.stato,
+        t.idProvider
+      )
+      return r.id
+    }
+    const passaInProduzione = (tenantId: string) =>
+      owner.configurazioneSdi.update({ where: { tenantId }, data: { ambiente: 'PRODUZIONE' } })
+
+    it('stesso id in due ambienti: la notifica va alla trasmissione del suo', async () => {
+      const x = await aziendaConInviata()
+      const altra = await altraTrasmissione(x.az, {
+        ambiente: 'PRODUZIONE',
+        stato: 'INVIATA',
+        idProvider: x.idProvider,
+      })
+      await ricevi(x, 'e-1', notifica('RC'))
+      await eventi.giroAzienda(x.az.tenantId, dopo(1000))
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+      expect(await stato(altra)).toBe('INVIATA')
+    }, 120_000)
+
+    it('evento salvato senza ambiente: come prima, la trasmissione piu recente con quell id', async () => {
+      const x = await aziendaConInviata()
+      const altra = await altraTrasmissione(x.az, {
+        ambiente: 'PRODUZIONE',
+        stato: 'INVIATA',
+        idProvider: x.idProvider,
+      })
+      await altraTrasmissione(x.az, { ambiente: 'SANDBOX', stato: 'IN_INVIO', idProvider: null })
+      await owner.$executeRawUnsafe(
+        `INSERT INTO eventi_sdi_ricevuti (tenant_id, provider, id_evento_provider, corpo)
+         VALUES ($1::uuid, 'fake', 'vecchio', $2::jsonb)`,
+        x.az.tenantId,
+        JSON.stringify({ idProvider: x.idProvider, notifica: { tipo: 'RC' } })
+      )
+      await eventi.giroAzienda(x.az.tenantId, dopo(1000))
+      expect(await stato(altra)).toBe('CONSEGNATA')
+      expect(await stato(x.trasmissioneId)).toBe('INVIATA')
+    }, 120_000)
+
+    it('notifica di un invio precedente al cambio di ambiente: non si perde', async () => {
+      const x = await aziendaConInviata()
+      await passaInProduzione(x.az.tenantId)
+      await ricevi(x, 'e-1', notifica('RC'))
+      expect(await eventi.giroAzienda(x.az.tenantId, dopo(1000))).toMatchObject({ elaborati: 1 })
+      expect(await stato(x.trasmissioneId)).toBe('CONSEGNATA')
+    }, 120_000)
+
+    it.each(['IN_INVIO', 'INCERTA'])(
+      'con un invio %s nello stesso ambiente la notifica lo aspetta, non va all altro',
+      async inCorso => {
+        const x = await aziendaConInviata()
+        await passaInProduzione(x.az.tenantId)
+        const nuova = await altraTrasmissione(x.az, {
+          ambiente: 'PRODUZIONE',
+          stato: inCorso,
+          idProvider: null,
+        })
+        await ricevi(x, 'e-1', notifica('RC'))
+        expect(await eventi.giroAzienda(x.az.tenantId, dopo(1000))).toMatchObject({ inAttesa: 1 })
+        expect(await stato(x.trasmissioneId)).toBe('INVIATA')
+
+        await owner.$executeRawUnsafe(
+          `UPDATE trasmissioni_sdi SET stato = 'INVIATA', id_provider = $2 WHERE id = $1::uuid`,
+          nuova,
+          x.idProvider
+        )
+        await eventi.giroAzienda(x.az.tenantId, dopo(2000))
+        expect(await stato(nuova)).toBe('CONSEGNATA')
+        expect(await stato(x.trasmissioneId)).toBe('INVIATA')
+      },
+      120_000
+    )
+
     it('corpo non valido: evento chiuso come CORPO_NON_VALIDO, senza bloccare gli altri', async () => {
       const x = await aziendaConInviata()
       await owner.$executeRawUnsafe(
