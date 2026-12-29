@@ -1787,6 +1787,11 @@ export class RegistroComponent implements OnInit {
   filtroCer = ''
   filtroDal: Date | null = null
   filtroAl: Date | null = null
+  /** Filtri dell'elenco a schermo: sono quelli che l'export usa. */
+  private filtriApplicati: Omit<
+    Parameters<RegistroService['listaCompleta']>[0] & object,
+    'page' | 'limit'
+  > = {}
 
   // ─── Collegamento FIR / anagrafica (autocomplete) ──────────────────────────
 
@@ -2997,18 +3002,22 @@ export class RegistroComponent implements OnInit {
     this.loading.set(true)
     this.error.set(null)
 
+    const filtri = {
+      type: this.filtroTipo ?? undefined,
+      cerCode: this.filtroCer || undefined,
+      registroId: this.filtroRegistro ?? undefined,
+      ...this.filtroPeriodo(),
+    }
     this.registroService
       .lista({
-        type: this.filtroTipo ?? undefined,
-        cerCode: this.filtroCer || undefined,
-        registroId: this.filtroRegistro ?? undefined,
-        ...this.filtroPeriodo(),
+        ...filtri,
         page,
         limit: this.paginazione().limit,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data: PaginatedMovimenti) => {
+          this.filtriApplicati = filtri
           this.movimenti.set(data.items)
           this.caricaConsorzi(data.items)
           this.rentriSelezionati.set([])
@@ -3106,7 +3115,7 @@ export class RegistroComponent implements OnInit {
   }
 
   /**
-   * Esporta la lista movimenti attualmente filtrata (per tipo/CER), NON solo la
+   * Esporta la lista movimenti con i filtri applicati all'elenco, NON solo la
    * pagina visibile: recupera l'intero set filtrato dal backend e delega la
    * generazione del file (PDF/Excel) all'ExportService condiviso.
    */
@@ -3118,30 +3127,25 @@ export class RegistroComponent implements OnInit {
 
     this.exporting.set(true)
 
-    // Prima della richiesta: i filtri restano modificabili mentre si legge, l'intestazione deve dire quelli usati.
-    const periodo = this.filtroPeriodo()
+    // Quelli dell'elenco a schermo, non quelli scelti e non ancora applicati. Si leggono prima della
+    // richiesta: l'intestazione deve dire quelli usati.
+    const filtri = this.filtriApplicati
     const meta = {
-      filtroDal: periodo.dataFrom ?? null,
-      filtroAl: periodo.dataTo ?? null,
+      filtroDal: filtri.dataFrom ?? null,
+      filtroAl: filtri.dataTo ?? null,
       companyName: this.tenantContext.selectedTenantName(),
       operatore: this.nomeOperatore(),
-      filtroTipo: this.filtroTipo,
-      filtroCer: this.filtroCer || null,
+      filtroTipo: filtri.type ?? null,
+      filtroCer: filtri.cerCode ?? null,
       // più registri: con il filtro la sede va nell'intestazione, senza nella colonna
-      sede:
-        this.piuRegistri() && this.filtroRegistro ? this.etichettaSede(this.filtroRegistro) : null,
+      sede: this.piuRegistri() && filtri.registroId ? this.etichettaSede(filtri.registroId) : null,
       etichettaSede:
-        this.piuRegistri() && !this.filtroRegistro
+        this.piuRegistri() && !filtri.registroId
           ? (m: Movimento) => this.etichettaSede(m.registroId)
           : undefined,
     }
     this.registroService
-      .listaCompleta({
-        type: this.filtroTipo ?? undefined,
-        cerCode: this.filtroCer || undefined,
-        registroId: this.filtroRegistro ?? undefined,
-        ...periodo,
-      })
+      .listaCompleta(filtri)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: movimenti => {

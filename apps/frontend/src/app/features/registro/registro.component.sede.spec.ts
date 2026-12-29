@@ -197,6 +197,7 @@ describe('RegistroComponent — sede del registro', () => {
   it('export con più registri e filtro di sede: la sede va nell’intestazione, senza colonna', () => {
     const c = conDueRegistri()
     c.filtroRegistro = 'a'
+    c.ricarica()
     for (const f of ['pdf', 'excel'] as const) {
       const meta = esportaConUnMovimento(c, f)
       expect(meta.sede).toBe('Sede A')
@@ -214,6 +215,7 @@ describe('RegistroComponent — sede del registro', () => {
   it('filtri cambiati mentre si legge: l’intestazione dice quelli con cui è partito l’export', () => {
     const c = conDueRegistri()
     c.filtroRegistro = 'a'
+    c.ricarica()
     c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
     const risposta = new Subject<never[]>()
     servizio.listaCompleta.and.returnValue(risposta)
@@ -244,6 +246,27 @@ describe('RegistroComponent — sede del registro', () => {
     c.resetFiltri()
     expect(c.filtroDal).toBeNull()
     expect(c.filtroAl).toBeNull()
+  })
+
+  it('l’export usa i filtri applicati all’elenco, non quelli ancora da applicare', () => {
+    const c = conDueRegistri()
+    c.filtroRegistro = 'a'
+    c.ricarica()
+    // scelti ma non applicati
+    c.filtroRegistro = 'b'
+    c.filtroCer = '170904'
+    c.filtroDal = new Date(2026, 2, 1)
+
+    const meta = esportaConUnMovimento(c, 'pdf')
+
+    expect(servizio.listaCompleta.calls.mostRecent().args[0]).toEqual({
+      type: undefined,
+      cerCode: undefined,
+      registroId: 'a',
+    })
+    expect(meta.sede).toBe('Sede A')
+    expect(meta.filtroCer).toBeNull()
+    expect(meta.filtroDal).toBeNull()
   })
 
   it('troppi movimenti: si mostra il messaggio del backend', () => {
