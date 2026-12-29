@@ -36,6 +36,10 @@ const TESSERE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const COLORE_SCIOLTO = '#57534e'
 const COLORE_DEPOSITO = '#1c1917'
 const CENTRO_ITALIA: [number, number] = [41.9, 12.5]
+const ZOOM_MASSIMO = 15
+const ATTRIBUZIONE =
+  '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">' +
+  'OpenStreetMap</a> contributors'
 
 /**
  * Mappa dei giri. Nessuna immagine di marker: solo circleMarker e divIcon. Le uniche richieste
@@ -57,6 +61,17 @@ const CENTRO_ITALIA: [number, number] = [41.9, 12.5]
         width: 100%;
         border-radius: var(--radius-lg);
       }
+      /* Elementi creati da Leaflet: senza ng-deep gli stili del componente non li raggiungono. */
+      :host ::ng-deep .giri-icona:focus-visible {
+        outline: 3px solid #1c1917;
+        outline-offset: 2px;
+        box-shadow: 0 0 0 2px #ffffff;
+      }
+      :host ::ng-deep path.giri-sciolto:focus-visible {
+        outline: none;
+        stroke: #1c1917;
+        stroke-width: 5px;
+      }
     `,
   ],
 })
@@ -65,6 +80,12 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() puntiSciolti: PuntoMappa[] = []
   @Input() spostabile = false
   @Input() altezza = '420px'
+  /**
+   * Zoom massimo a cui arriva l'adattamento della vista (default 15). Si abbassa quando c'e' un
+   * solo punto o un punto di ripiego (centro dell'Italia per una sede senza coordinate). Vale
+   * dal successivo adattamento: cambiarlo da solo non muove la vista.
+   */
+  @Input() zoomMassimo?: number
 
   @Output() readonly puntoSelezionato = new EventEmitter<string>()
   @Output() readonly puntoSpostato = new EventEmitter<{ id: string; lat: number; lon: number }>()
@@ -77,6 +98,11 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
   private strati: LayerGroup | null = null
   /** Id dei punti a cui e' stata adattata la vista. */
   private inquadrati = ''
+  /** Punti da riadattare quando il contenitore, nato a dimensione zero, ne prende una. */
+  private daRiadattare: [number, number][] | null = null
+  private osservatore: ResizeObserver | null = null
+  /** Elementi raggiungibili da tastiera, per id del punto: serve a rendere il focus. */
+  private readonly elementi = new Map<string, HTMLElement | SVGElement>()
 
   ngAfterViewInit(): void {
     // Fuori dalla zona: trascinamento e movimento del mouse non devono far girare Angular.
@@ -84,12 +110,14 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
       this.mappa = this.L.map(this.contenitore.nativeElement).setView(CENTRO_ITALIA, 5)
       this.L.tileLayer(TESSERE, {
         maxZoom: 19,
-        attribution: '© OpenStreetMap contributors',
+        attribution: ATTRIBUZIONE,
         // Il server delle tessere rifiuta le richieste senza Referer: esce solo l'origine.
         referrerPolicy: 'strict-origin-when-cross-origin',
       }).addTo(this.mappa)
       this.strati = this.L.layerGroup().addTo(this.mappa)
       this.disegna()
+      this.osservatore = new ResizeObserver(() => this.ridimensiona())
+      this.osservatore.observe(this.contenitore.nativeElement)
     })
   }
 
@@ -106,6 +134,10 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.osservatore?.disconnect()
+    this.osservatore = null
+    this.elementi.clear()
+    this.daRiadattare = null
     this.mappa?.remove()
     this.mappa = null
     this.strati = null
@@ -115,6 +147,9 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
   private disegna(): void {
     const { mappa, strati } = this
     if (!mappa || !strati) return
+    // Il ridisegno butta via gli elementi: si ricorda chi aveva il focus.
+    const conFocus = [...this.elementi].find(([, el]) => el === document.activeElement)?.[0]
+    this.elementi.clear()
     strati.clearLayers()
     const tutti: [number, number][] = []
     const depositi = new Set<string>()
@@ -132,10 +167,12 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
           this.disegnaDeposito(deposito).addTo(strati)
         }
       }
-      this.L.polyline(percorso, { color: linea.colore, weight: 3, opacity: 0.8 }).addTo(strati)
+      // Bordo bianco sotto la linea: il colore del giro si stacca anche sulle tessere.
+      this.L.polyline(percorso, { color: '#ffffff', weight: 7, interactive: false }).addTo(strati)
+      this.L.polyline(percorso, { color: linea.colore, weight: 3 }).addTo(strati)
       linea.punti.forEach((punto, i) => {
         tutti.push([punto.lat, punto.lon])
-        this.disegnaMarker(punto, linea.colore, String(punto.numero ?? i + 1)).addTo(strati)
+        this.disegnaMarker(punto, linea.colore, String(punto.numero ?? i + 1), strati)
       })
     }
 
@@ -143,7 +180,7 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
       tutti.push([punto.lat, punto.lon])
       if (this.spostabile) {
         // Un circleMarker non si trascina: qui serve un marker con divIcon.
-        this.disegnaMarker(punto, COLORE_SCIOLTO, String(punto.numero ?? '')).addTo(strati)
+        this.disegnaMarker(punto, COLORE_SCIOLTO, String(punto.numero ?? ''), strati)
         continue
       }
       const cerchio = this.L.circleMarker([punto.lat, punto.lon], {
@@ -158,9 +195,12 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
       cerchio.bindTooltip(this.elemento(punto.etichetta))
       cerchio.on('click', () => this.seleziona(punto.id))
       cerchio.addTo(strati)
+      // Il tooltip su focus e blur lo aggancia Leaflet insieme al layer.
+      this.accessibile(cerchio.getElement() as SVGElement, punto, String(punto.numero ?? ''))
     }
 
     this.inquadra(mappa, tutti)
+    if (conFocus !== undefined) this.elementi.get(conFocus)?.focus({ preventScroll: true })
   }
 
   /**
@@ -173,10 +213,35 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
     const insieme = JSON.stringify([...new Set([...depositi, ...punti])].sort())
     if (insieme === this.inquadrati) return
     this.inquadrati = insieme
-    if (tutti.length) mappa.fitBounds(tutti, { padding: [24, 24], maxZoom: 15 })
+    if (!tutti.length) {
+      this.daRiadattare = null
+      return
+    }
+    // A dimensione zero lo zoom calcolato e' sbagliato: si rifa' quando il contenitore si vede.
+    this.daRiadattare = this.haDimensione() ? null : tutti
+    this.adatta(mappa, tutti)
   }
 
-  private disegnaMarker(punto: PuntoMappa, colore: string, testo: string): Marker {
+  private adatta(mappa: MappaLeaflet, tutti: [number, number][]): void {
+    mappa.fitBounds(tutti, { padding: [24, 24], maxZoom: this.zoomMassimo ?? ZOOM_MASSIMO })
+  }
+
+  private haDimensione(): boolean {
+    const el = this.contenitore.nativeElement
+    return el.clientWidth > 0 && el.clientHeight > 0
+  }
+
+  private ridimensiona(): void {
+    const mappa = this.mappa
+    if (!mappa) return
+    mappa.invalidateSize()
+    if (this.daRiadattare && this.haDimensione()) {
+      this.adatta(mappa, this.daRiadattare)
+      this.daRiadattare = null
+    }
+  }
+
+  private disegnaMarker(punto: PuntoMappa, colore: string, testo: string, su: LayerGroup): void {
     const marker = this.L.marker([punto.lat, punto.lon], {
       icon: this.icona('giri-icona', testo, colore, '50%'),
       title: punto.etichetta,
@@ -189,7 +254,25 @@ export class MappaGiriComponent implements AfterViewInit, OnChanges, OnDestroy {
         this.zona.run(() => this.puntoSpostato.emit({ id: punto.id, lat, lon: lng }))
       })
     }
-    return marker
+    marker.addTo(su)
+    this.accessibile(marker.getElement() as HTMLElement, punto, testo)
+  }
+
+  /**
+   * Selezione da tastiera, dopo addTo (prima l'elemento non esiste). Su un divIcon Invio non
+   * genera un click e i circleMarker non sono nemmeno raggiungibili con Tab.
+   */
+  private accessibile(el: HTMLElement | SVGElement, punto: PuntoMappa, numero: string): void {
+    el.setAttribute('tabindex', '0')
+    el.setAttribute('role', 'button')
+    el.setAttribute('aria-label', numero ? `${numero}. ${punto.etichetta}` : punto.etichetta)
+    el.addEventListener('keydown', evento => {
+      const { key, repeat } = evento as KeyboardEvent
+      if (key !== 'Enter' && key !== ' ') return
+      evento.preventDefault() // Spazio scorrerebbe la pagina.
+      if (!repeat) this.seleziona(punto.id)
+    })
+    this.elementi.set(punto.id, el)
   }
 
   private disegnaDeposito(deposito: PuntoMappa): Marker {

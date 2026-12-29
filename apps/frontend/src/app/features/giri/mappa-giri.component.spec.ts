@@ -12,6 +12,7 @@ interface StratoFinto {
   on: jasmine.Spy
   addTo: jasmine.Spy
   bindTooltip: jasmine.Spy
+  getElement: () => HTMLElement
   getLatLng: () => { lat: number; lng: number }
   clearLayers: jasmine.Spy
 }
@@ -20,9 +21,11 @@ interface StratoFinto {
 function leafletFinto() {
   const strato = (args: unknown[]): StratoFinto => {
     const gestori: Record<string, (e?: unknown) => void> = {}
+    const elemento = document.createElement('div')
     const s: StratoFinto = {
       args,
       gestori,
+      getElement: () => elemento,
       posizione: { lat: 0, lng: 0 },
       on: jasmine.createSpy('on').and.callFake((evento: string, f: (e?: unknown) => void) => {
         gestori[evento] = f
@@ -88,6 +91,7 @@ const linea: LineaMappa = {
     [puntiSciolti]="sciolti"
     [spostabile]="spostabile"
     [altezza]="altezza"
+    [zoomMassimo]="zoomMassimo"
     (puntoSelezionato)="selezionati.push($event)"
     (puntoSpostato)="spostati.push($event)"
   />`,
@@ -97,6 +101,7 @@ class OspiteComponent {
   sciolti: PuntoMappa[] = []
   spostabile = false
   altezza = '420px'
+  zoomMassimo: number | undefined = undefined
   selezionati: string[] = []
   spostati: { id: string; lat: number; lon: number }[] = []
 }
@@ -104,13 +109,17 @@ class OspiteComponent {
 describe('MappaGiriComponent', () => {
   let finto: ReturnType<typeof leafletFinto>
 
-  function monta(imposta: Partial<OspiteComponent> = {}): ComponentFixture<OspiteComponent> {
+  function monta(
+    imposta: Partial<OspiteComponent> = {},
+    stileOspite = ''
+  ): ComponentFixture<OspiteComponent> {
     TestBed.configureTestingModule({
       imports: [OspiteComponent],
       providers: [{ provide: LEAFLET, useValue: finto.L }],
     })
     const fixture = TestBed.createComponent(OspiteComponent)
     Object.assign(fixture.componentInstance, imposta)
+    fixture.nativeElement.style.cssText = stileOspite
     fixture.detectChanges()
     return fixture
   }
@@ -126,9 +135,16 @@ describe('MappaGiriComponent', () => {
     expect(finto.L.tileLayer).toHaveBeenCalledOnceWith(
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       jasmine.objectContaining({
-        attribution: jasmine.stringContaining('© OpenStreetMap contributors'),
         referrerPolicy: 'strict-origin-when-cross-origin',
       })
+    )
+    const attribuzione = document.createElement('div')
+    attribuzione.innerHTML = (
+      finto.creati.tileLayer[0].args[1] as { attribution: string }
+    ).attribution
+    expect(attribuzione.textContent).toBe('© OpenStreetMap contributors')
+    expect(attribuzione.querySelector('a')!.getAttribute('href')).toBe(
+      'https://www.openstreetmap.org/copyright'
     )
   })
 
@@ -140,15 +156,22 @@ describe('MappaGiriComponent', () => {
       .filter(x => x.className === 'giri-icona')
     expect(tappe.map(x => x.html.textContent)).toEqual(['1', '2', '3'])
     for (const t of tappe) expect(t.html.style.backgroundColor).toBe('rgb(194, 65, 12)')
-    expect(finto.creati.polyline.length).toBe(1)
-    expect(finto.creati.polyline[0].args[0]).toEqual([
+    // Prima il bordo bianco piu' largo, sopra la linea colorata: contrasto sulle tessere.
+    const [bordo, colorata] = finto.creati.polyline.map(
+      p => p.args[1] as { color: string; weight: number }
+    )
+    expect(finto.creati.polyline.length).toBe(2)
+    expect(bordo.color).toBe('#ffffff')
+    expect(bordo.weight).toBeGreaterThan(colorata.weight)
+    expect(finto.creati.polyline[0].args[0]).toEqual(finto.creati.polyline[1].args[0])
+    expect(finto.creati.polyline[1].args[0]).toEqual([
       [45, 9],
       [45.1, 9.1],
       [45.2, 9.2],
       [45.3, 9.3],
       [45, 9],
     ])
-    expect(finto.creati.polyline[0].args[1]).toEqual(jasmine.objectContaining({ color: '#c2410c' }))
+    expect(colorata.color).toBe('#c2410c')
   })
 
   it('rispetta il numero indicato sul punto', () => {
@@ -253,6 +276,46 @@ describe('MappaGiriComponent', () => {
     expect(finto.mappa.invalidateSize).toHaveBeenCalled()
   })
 
+  it('limita lo zoom a 15, o a zoomMassimo se indicato', () => {
+    const fixture = monta({ linee: [], sciolti: [punto('x', 40, 15)] })
+    const zoom = () =>
+      (finto.mappa.fitBounds.calls.mostRecent().args[1] as { maxZoom: number }).maxZoom
+    expect(zoom()).toBe(15)
+
+    fixture.componentInstance.zoomMassimo = 6
+    fixture.componentInstance.sciolti = [punto('y', 41.9, 12.5)]
+    fixture.detectChanges()
+
+    expect(zoom()).toBe(6)
+  })
+
+  it('segue le dimensioni del contenitore e riadatta se la mappa è nata a dimensione zero', async () => {
+    const disconnetti = spyOn(ResizeObserver.prototype, 'disconnect').and.callThrough()
+    // Nascosta: la mappa nasce a dimensione zero.
+    const fixture = monta({}, 'display: none')
+    finto.mappa.fitBounds.calls.reset()
+    const attendi = async (condizione: () => boolean) => {
+      for (let i = 0; i < 100 && !condizione(); i++) await new Promise(r => setTimeout(r, 20))
+    }
+    const ospite: HTMLElement = fixture.nativeElement
+
+    ospite.style.cssText = 'display: block; width: 500px'
+    await attendi(() => finto.mappa.fitBounds.calls.any())
+
+    expect(finto.mappa.invalidateSize).toHaveBeenCalled()
+    expect(finto.mappa.fitBounds).toHaveBeenCalledTimes(1)
+
+    // Un ridimensionamento successivo non ricentra.
+    finto.mappa.invalidateSize.calls.reset()
+    ospite.style.width = '300px'
+    await attendi(() => finto.mappa.invalidateSize.calls.any())
+    expect(finto.mappa.invalidateSize).toHaveBeenCalled()
+    expect(finto.mappa.fitBounds).toHaveBeenCalledTimes(1)
+
+    fixture.destroy()
+    expect(disconnetti).toHaveBeenCalled()
+  })
+
   it('rimuove la mappa alla distruzione', () => {
     monta().destroy()
 
@@ -270,7 +333,10 @@ describe('MappaGiriComponent', () => {
   })
 
   describe('col Leaflet vero (tessere escluse)', () => {
-    it('disegna le icone e tratta le etichette come testo', () => {
+    let fixture: ComponentFixture<OspiteComponent>
+    let radice: HTMLElement
+
+    function montaVero(imposta: Partial<OspiteComponent> = {}): void {
       const vero = TestBed.inject(LEAFLET)
       const senzaRete = {
         ...vero,
@@ -281,23 +347,86 @@ describe('MappaGiriComponent', () => {
         imports: [OspiteComponent],
         providers: [{ provide: LEAFLET, useValue: senzaRete }],
       })
-      const fixture = TestBed.createComponent(OspiteComponent)
-      const cattiva = '<b class="iniettato">x</b>'
-      fixture.componentInstance.sciolti = [{ ...punto('x', 45.15, 9.15), etichetta: cattiva }]
-      document.body.appendChild(fixture.nativeElement)
+      fixture = TestBed.createComponent(OspiteComponent)
+      Object.assign(fixture.componentInstance, imposta)
+      radice = fixture.nativeElement
+      radice.style.cssText = 'display: block; width: 600px'
+      document.body.appendChild(radice)
       fixture.detectChanges()
-      const radice: HTMLElement = fixture.nativeElement
+    }
+
+    afterEach(() => {
+      fixture.destroy()
+      radice.remove()
+    })
+
+    const cerchio = () => radice.querySelector<SVGPathElement>('path.giri-sciolto')!
+    const tappa = (nome: string) =>
+      radice.querySelector<HTMLElement>(`.giri-icona[aria-label="${nome}"]`)!
+    const premi = (el: Element, key: string) => {
+      const evento = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      el.dispatchEvent(evento)
+      return evento
+    }
+
+    it('disegna le icone e tratta le etichette come testo', () => {
+      const cattiva = '<b class="iniettato">x</b>'
+      montaVero({ sciolti: [{ ...punto('x', 45.15, 9.15), etichetta: cattiva }] })
 
       expect(radice.querySelectorAll('.giri-icona').length).toBe(3)
-      radice
-        .querySelector('path.leaflet-interactive.giri-sciolto')!
-        .dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      cerchio().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       expect(radice.querySelector('.leaflet-tooltip')!.textContent).toBe(cattiva)
       expect(radice.querySelector('.iniettato')).toBeNull()
       expect(radice.querySelector('img')).toBeNull()
+    })
 
-      fixture.destroy()
-      fixture.nativeElement.remove()
+    it('seleziona una tappa da tastiera con Invio e Spazio', () => {
+      montaVero()
+      const el = tappa('2. Sede b')
+      expect(el.getAttribute('tabindex')).toBe('0')
+      expect(el.getAttribute('role')).toBe('button')
+
+      expect(premi(el, 'Enter').defaultPrevented).toBeTrue()
+      expect(premi(el, ' ').defaultPrevented).toBeTrue()
+      expect(premi(el, 'a').defaultPrevented).toBeFalse()
+
+      expect(fixture.componentInstance.selezionati).toEqual(['b', 'b'])
+    })
+
+    it('rende raggiungibile un punto sciolto: selezione, tooltip e focus visibile', () => {
+      montaVero({ sciolti: [punto('x', 45.15, 9.15)] })
+      const el = cerchio()
+      expect(el.getAttribute('tabindex')).toBe('0')
+      expect(el.getAttribute('role')).toBe('button')
+      expect(el.getAttribute('aria-label')).toBe('Sede x')
+      const spessore = getComputedStyle(el).strokeWidth
+
+      el.focus()
+      expect(document.activeElement).toBe(el)
+      expect(radice.querySelector('.leaflet-tooltip')!.textContent).toBe('Sede x')
+      expect(getComputedStyle(el).strokeWidth).not.toBe(spessore)
+      premi(el, 'Enter')
+      premi(el, ' ')
+      el.blur()
+
+      // Chiuso: Leaflet lo toglie dal DOM solo a dissolvenza finita.
+      const chiuso = radice.querySelector<HTMLElement>('.leaflet-tooltip')
+      expect(chiuso === null || chiuso.style.opacity === '0').toBeTrue()
+      expect(fixture.componentInstance.selezionati).toEqual(['x', 'x'])
+    })
+
+    it('dopo un ridisegno rimette il focus sul punto che lo aveva', () => {
+      montaVero({ sciolti: [punto('x', 45.15, 9.15)] })
+
+      for (const trova of [() => tappa('2. Sede b') as Element, () => cerchio() as Element]) {
+        const prima = trova() as HTMLElement
+        prima.focus()
+        fixture.componentInstance.linee = [{ ...linea }]
+        fixture.detectChanges()
+
+        expect(trova()).not.toBe(prima)
+        expect(document.activeElement).toBe(trova())
+      }
     })
   })
 })
