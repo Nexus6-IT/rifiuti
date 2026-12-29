@@ -170,12 +170,23 @@ export interface RichiestaConferma {
   nonAssegnati: RitiroVersionato[]
 }
 
-export const TESTO_MOTIVO: Readonly<Record<MotivoNonAssegnato, string>> = {
+/** Motivo come lo vede l'ufficio: chi e' bloccato a mano si puo' sbloccare, chi ha un FIR no. */
+export type MotivoMostrato = MotivoNonAssegnato | 'MANUALE_SENZA_MEZZO'
+
+export function motivoMostrato(r: NonAssegnatoVista): MotivoMostrato {
+  return r.motivo === 'BLOCCATO_SENZA_MEZZO' && r.motivoBlocco === 'MANUALE'
+    ? 'MANUALE_SENZA_MEZZO'
+    : r.motivo
+}
+
+export const TESTO_MOTIVO: Readonly<Record<MotivoMostrato, string>> = {
   COORDINATE_MANCANTI: 'Unità locale senza coordinate',
   PORTATA: 'Supera la portata di ogni mezzo',
   ADR: 'Nessun mezzo o autista ADR disponibile',
   NESSUN_MEZZO_O_AUTISTA: 'Nessun mezzo o autista libero',
   BLOCCATO_SENZA_MEZZO: 'Bloccato, ma senza un mezzo disponibile',
+  MANUALE_SENZA_MEZZO:
+    'Assegnato a mano senza un mezzo disponibile: sbloccalo o scegli il mezzo nel ritiro',
   TOLTO_A_MANO: 'Tolto a mano dal giro',
 }
 
@@ -199,7 +210,7 @@ const ZONE_DEPOSITI: Rimedio = { rotta: '/ritiri/impostazioni-giri', testo: 'Zon
 
 /** Codici assenti: si risolvono nella pagina stessa, o nel ritiro. */
 export const RIMEDI: Readonly<
-  Partial<Record<MotivoNonAssegnato | AvvisoTappa | AvvisoGiro | AvvisoGenerale, Rimedio[]>>
+  Partial<Record<MotivoMostrato | AvvisoTappa | AvvisoGiro | AvvisoGenerale, Rimedio[]>>
 > = {
   COORDINATE_MANCANTI: [COORDINATE],
   PORTATA: [MEZZI],

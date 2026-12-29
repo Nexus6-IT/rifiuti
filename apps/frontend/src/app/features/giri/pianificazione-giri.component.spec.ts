@@ -579,6 +579,23 @@ describe('PianificazioneGiriComponent', () => {
     expect(testo('pg-terzi')).toContain('Terzi S.r.l.')
   })
 
+  it('bloccato senza mezzo: a mano dice come rimediare, con FIR no perché non si sblocca', async () => {
+    await monta()
+    const motivo = 'BLOCCATO_SENZA_MEZZO' as const
+    const mano = fuori('a', { motivo, bloccata: true, motivoBlocco: 'MANUALE' })
+    const conFir = fuori('b', { motivo, bloccata: true, motivoBlocco: 'FIR' })
+    await proponi(proposta({ nonAssegnati: [mano, conFir] }))
+    const consiglio =
+      'Assegnato a mano senza un mezzo disponibile: sbloccalo o scegli il mezzo nel ritiro'
+    expect(testo('pg-tappa-a')).toContain(consiglio)
+    expect(q('pg-sblocca-a')).not.toBeNull()
+    expect(link('pg-tappa-a')).toEqual([])
+    expect(testo('pg-tappa-b')).toContain('Bloccato, ma senza un mezzo disponibile')
+    expect(testo('pg-tappa-b')).not.toContain('sbloccalo')
+    expect(q('pg-sblocca-b')).toBeNull()
+    expect(link('pg-tappa-b')).toEqual(['/ritiri/mezzi'])
+  })
+
   it('l’avviso PORTATA_SUPERATA si vede sulla colonna e non impedisce la conferma', async () => {
     await monta()
     await proponi(proposta({ giri: [giro(1, [tappa('r1', 1)], { avvisi: ['PORTATA_SUPERATA'] })] }))
@@ -1027,6 +1044,36 @@ describe('PianificazioneGiriComponent', () => {
     const r = http.expectOne(`${base}/proposta`)
     expect(r.request.body).toEqual({ data: '2099-01-04' })
     r.flush(proposta())
+  })
+
+  it('cambio data dopo uno «Sblocca» non confermato: chiede come all’uscita', async () => {
+    await monta()
+    const bloccata = tappa('r1', 1, { bloccata: true, motivoBlocco: 'MANUALE' })
+    await proponi(proposta({ giri: [giro(1, [bloccata, tappa('r2', 2)])] }))
+    const primaDelCambio = nelCampo()
+    await clic('pg-sblocca-r1')
+    await rispondi(http.expectOne(`${base}/proposta`), proposta())
+
+    await scegliData(new Date(2099, 0, 4))
+    expect(document.querySelector('.p-dialog')?.textContent).toContain('sblocchi')
+    await clic('pg-scarta-indietro')
+    await attendi(60)
+    expect(nelCampo()).toBe(primaDelCambio)
+    expect(q('pg-giro-m1')).not.toBeNull()
+
+    // «Proponi giri» tiene lo sblocco: non c'e' niente da chiedere.
+    await clic('pg-proponi')
+    const r = http.expectOne(`${base}/proposta`)
+    expect(r.request.body).toEqual({ data: DOMANI, sbloccati: ['r1'] })
+    await rispondi(r, proposta())
+
+    await scegliData(new Date(2099, 0, 4))
+    await clic('pg-scarta-conferma')
+    expect(q('pg-giro-m1')).toBeNull()
+    await clic('pg-proponi')
+    const nuova = http.expectOne(`${base}/proposta`)
+    expect(nuova.request.body).toEqual({ data: '2099-01-04' })
+    nuova.flush(proposta())
   })
 
   it('cambio data senza correzioni: nessuna domanda', async () => {
