@@ -9,7 +9,8 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
   cosaVedi: [
     {
       nome: 'Cerca',
-      testo: 'Mostra solo i formulari il cui numero, anche di RENTRI, contiene ciò che scrivi.',
+      testo:
+        'Mostra solo i formulari con ciò che scrivi nel numero, anche di RENTRI, nel produttore, nel destinatario o nel CER.',
     },
     {
       nome: 'Filtra per stato',
@@ -116,6 +117,7 @@ export const GUIDA_FIR_ELENCO: GuidaPagina = {
   ],
   attenzione: [
     '**Esporta** tiene conto di **Cerca** e **Filtra per stato** e contiene tutte le pagine.',
+    'Il campo **Cerca** guarda tutti i formulari, non solo la pagina a schermo.',
     'Un formulario emesso non si modifica: va annullato e rifatto.',
     'Se il formulario ha un numero RENTRI, premi il suo numero. Poi usa **Annulla il formulario**.',
     'Per annullarlo serve il motivo. L’annullo presso l’ente non si può disfare.',

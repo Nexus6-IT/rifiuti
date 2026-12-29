@@ -3,6 +3,7 @@
  * Registro di carico e scarico rifiuti (art. 190 D.Lgs 152/2006, DM 59/2023).
  */
 
+import { Throttle } from '@nestjs/throttler'
 import {
   Controller,
   Post,
@@ -63,7 +64,11 @@ import {
   ElencoGiacenzeIniziali,
 } from '../../application/registro/giacenze-iniziali.service'
 import { requireRequestTenantId } from '../../core/context/resolve-request-tenant'
-import { annoSolareItaliano } from '../../core/time/anno-italiano'
+import {
+  aIstanteDelPeriodo,
+  annoSolareItaliano,
+  daIstanteDelPeriodo,
+} from '../../core/time/anno-italiano'
 import { RuoloApplicativo, RuoloEffettivoService } from '../me/ruolo-effettivo.service'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
 
@@ -208,6 +213,8 @@ export class RegistroController {
   /** Tutti i movimenti dei filtri, senza pagine, per l'export PDF ed Excel. */
   @RichiedeModulo('registro')
   @Get('esporta')
+  // Una richiesta porta fino a 20.000 movimenti: molto piu' costosa di una pagina.
+  @Throttle({ medium: { ttl: 60_000, limit: 10 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Tutti i movimenti dei filtri per l’export',
@@ -234,8 +241,8 @@ export class RegistroController {
         type: dto.type,
         cerCode: dto.cerCode,
         causale: dto.causale,
-        dataFrom: dto.dataFrom ? new Date(dto.dataFrom) : undefined,
-        dataTo: dto.dataTo ? new Date(dto.dataTo) : undefined,
+        dataFrom: dto.dataFrom ? daIstanteDelPeriodo(dto.dataFrom) : undefined,
+        dataTo: dto.dataTo ? aIstanteDelPeriodo(dto.dataTo) : undefined,
         firId: dto.firId,
         registroId: dto.registroId,
       },

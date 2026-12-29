@@ -117,6 +117,7 @@ export class SincronizzaSitiUseCase {
         numIscrSito: s.num_iscr_sito,
         denominazione: (s.nome ?? '').trim() || s.num_iscr_sito,
         attiva: s.stato === 'Attivo',
+        statoEnte: s.stato ?? 'NonIndicato',
       }))
 
     await this.unitaLocaleService.upsertFromRentri(tenantId, siti)

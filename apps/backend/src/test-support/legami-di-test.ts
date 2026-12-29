@@ -3,6 +3,7 @@ import type { StatoLegame } from '../domain/legami-movimento/codici'
 import { GUC_CONSENTI_CANCELLAZIONE_AZIENDA } from './cancella-azienda-di-prova'
 import { creaDittaConRuolo, partitaIvaUnica } from './anagrafiche-di-test'
 import { creaCodiciIvaEcodifiche, creaContrattoConElenco, creaRiga } from './listino-di-test'
+import { annoSolareItaliano } from '../core/time/anno-italiano'
 
 /**
  * Fixture del database per i test dei legami movimento-cliente-prezzo (fase 4.3). Si usano col
@@ -51,7 +52,7 @@ export async function creaMovimentoDiTest(
       data: { tenantId, descrizione: 'Registro di prova per i legami' },
     }))
   const data = new Date(`${opz.movementDate ?? '2026-03-01'}T10:00:00Z`)
-  const anno = data.getUTCFullYear()
+  const anno = annoSolareItaliano(data)
   const ultimo = await owner.wasteMovement.aggregate({
     where: { registroId: registro.id, progressiveYear: anno },
     _max: { progressiveNumber: true },

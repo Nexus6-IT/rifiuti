@@ -94,8 +94,9 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
               pInputText
               type="search"
               [(ngModel)]="searchTerm"
+              (ngModelChange)="dt.first = 0"
               placeholder="Ragione sociale o P.IVA"
-              aria-label="Cerca tra i trasportatori (filtra la pagina corrente)"
+              aria-label="Cerca tra i trasportatori"
             />
           </span>
           <span
@@ -125,9 +126,6 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
             [paginator]="true"
             [alwaysShowPaginator]="false"
             [rows]="pageSize"
-            [totalRecords]="totalRecords"
-            [lazy]="true"
-            (onLazyLoad)="loadTrasportatori($event)"
             [rowsPerPageOptions]="[10, 25, 50]"
             currentPageReportTemplate="{first}-{last} di {totalRecords}"
             [showCurrentPageReport]="totalRecords > 0"
@@ -645,7 +643,7 @@ export class TrasportatoriListComponent implements OnInit {
     this.loadTrasportatori({ first: 0, rows: this.pageSize })
   }
 
-  /** Filtra la pagina corrente in base al testo di ricerca (case-insensitive). */
+  /** L'endpoint restituisce tutte le righe: ricerca e pagine lavorano sull'elenco intero. */
   get filteredTrasportatori(): Trasportatore[] {
     const term = this.searchTerm?.trim().toLowerCase()
     if (!term) return this.trasportatori

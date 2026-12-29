@@ -131,17 +131,20 @@ describe('Migration unita_locali_mud — codice MUD e anagrafica delle sedi (Pos
     await sedeVecchia(S.aSeconda, T.altra, false, '2026-02-01', 'Altra seconda')
     await sedeVecchia(S.aPrincipale, T.altra, true, '2026-04-01', 'Altra principale')
 
-    prismaCli(
-      [
-        'db',
-        'execute',
-        '--file',
-        path.join(MIGRAZIONI, MIGRATION, 'migration.sql'),
-        '--schema',
-        path.join(cartellaTmp, 'schema.prisma'),
-      ],
-      urlDb
-    )
+    // La seconda è successiva ma serve: il client Prisma legge tutte le colonne della tabella.
+    for (const nome of [MIGRATION, '20261228100000_unita_locale_stato_ente']) {
+      prismaCli(
+        [
+          'db',
+          'execute',
+          '--file',
+          path.join(MIGRAZIONI, nome, 'migration.sql'),
+          '--schema',
+          path.join(cartellaTmp, 'schema.prisma'),
+        ],
+        urlDb
+      )
+    }
 
     // wasteflow_app esiste a livello di cluster (ops/db-ruoli.sh); nel database temporaneo servono i privilegi
     await q(`GRANT USAGE ON SCHEMA public TO wasteflow_app`)

@@ -44,6 +44,13 @@ describe('validaRecordFir', () => {
     expect(validaRecordFir(ok(), mappa)).toEqual(ok())
   })
 
+  it('codiceOperazione e facoltativo (pacchetti gia prodotti) e solo R o D', () => {
+    expect(validaRecordFir(ok(), mappa).codiceOperazione).toBeUndefined()
+    expect(validaRecordFir(conCampo('codiceOperazione', 'R13'), mappa).codiceOperazione).toBe('R13')
+    expect(validaRecordFir(conCampo('codiceOperazione', null), mappa).codiceOperazione).toBeNull()
+    expect(() => validaRecordFir(conCampo('codiceOperazione', 'X1'), mappa)).toThrow(PacchettoError)
+  })
+
   it('chiavi in piu o in meno: rifiutato (schema chiuso)', () => {
     expect(() => validaRecordFir({ ...ok(), extra: 1 }, mappa)).toThrow(PacchettoError)
     const { targa: _t, ...senza } = ok()

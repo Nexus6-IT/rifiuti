@@ -21,6 +21,9 @@ export interface RegistroExportMeta {
   filtroTipo?: string | null
   /** Filtro CER attivo. */
   filtroCer?: string | null
+  /** Periodo filtrato ('AAAA-MM-GG'), estremi compresi. */
+  filtroDal?: string | null
+  filtroAl?: string | null
   /** Sede filtrata (etichetta del registro): va nell'intestazione del documento. */
   sede?: string | null
   /**
@@ -313,14 +316,35 @@ export class ExportService {
     meta: RegistroExportMeta = {},
     filename = `registro-cs-${format(new Date(), 'yyyyMMdd')}.xlsx`
   ): void {
+    const ws = this.foglioRegistroExcel(movimenti, meta)
+
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Registro C-S')
+    XLSX.writeFile(wb, filename)
+  }
+
+  /** Foglio Excel del registro. */
+  foglioRegistroExcel(movimenti: Movimento[], meta: RegistroExportMeta = {}): XLSX.WorkSheet {
     const conSede = conColonnaSede(meta)
     const excelData = this.righeRegistroExcel(movimenti, meta)
 
-    // Con la sede filtrata la si scrive sopra la tabella (riga 1), che parte dalla riga 3.
-    const ws = meta.sede
-      ? XLSX.utils.aoa_to_sheet([[`Sede: ${meta.sede}`], []])
+    // Periodo e sede filtrati si scrivono sopra la tabella, separati da una riga vuota.
+    const periodo = [
+      meta.filtroDal ? `dal ${format(new Date(`${meta.filtroDal}T00:00:00`), 'dd/MM/yyyy')}` : '',
+      meta.filtroAl ? `al ${format(new Date(`${meta.filtroAl}T00:00:00`), 'dd/MM/yyyy')}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    const intestazione = [
+      ...(periodo ? [[`Periodo: ${periodo}`]] : []),
+      ...(meta.sede ? [[`Sede: ${meta.sede}`]] : []),
+    ]
+    const ws = intestazione.length
+      ? XLSX.utils.aoa_to_sheet([...intestazione, []])
       : XLSX.utils.json_to_sheet(excelData)
-    if (meta.sede) XLSX.utils.sheet_add_json(ws, excelData, { origin: 'A3' })
+    if (intestazione.length) {
+      XLSX.utils.sheet_add_json(ws, excelData, { origin: `A${intestazione.length + 2}` })
+    }
     ws['!cols'] = [
       { wch: 12 }, // Progressivo
       ...(conSede ? [{ wch: 30 }] : []), // Sede
@@ -344,10 +368,7 @@ export class ExportService {
       { wch: 36 }, // Rif. FIR
       { wch: 30 }, // Note
     ]
-
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Registro C-S')
-    XLSX.writeFile(wb, filename)
+    return ws
   }
 
   /** Intestazione e righe della tabella PDF del registro (comprese Annotazione e Stato). */

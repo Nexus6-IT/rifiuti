@@ -107,6 +107,14 @@ import { EsgReport, EsgService } from './esg.service'
         </div>
       </section>
 
+      <p class="esg-nota" role="note" data-testid="esg-regole">
+        Contano i formulari per data di trasporto (se manca, di creazione). Bozze, formulari in
+        attesa del produttore e annullati sono esclusi. Le somme sono in kg; litri e altre unità
+        senza peso non si sommano. Il recupero si legge dal codice R/D: R12 e R13 sono in attesa di
+        recupero, senza codice il formulario è non classificato. Il tasso di recupero è calcolato
+        sul totale dei kg.
+      </p>
+
       <!-- Loading -->
       <section *ngIf="loading()" class="surface-card">
         <div class="flex justify-content-center p-5">
@@ -138,6 +146,17 @@ import { EsgReport, EsgService } from './esg.service'
 
       <!-- Report -->
       <ng-container *ngIf="!loading() && !error() && report() as r">
+        <p
+          class="esg-nota esg-nota--avviso"
+          role="status"
+          data-testid="esg-senza-peso"
+          *ngIf="r.senzaPeso.formulari > 0"
+        >
+          <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+          Formulari con quantità senza peso ({{ r.senzaPeso.unita.join(', ') }}):
+          {{ r.senzaPeso.formulari }}. Non sono in nessuna somma.
+        </p>
+
         <!-- KPI principali -->
         <div class="stat-grid mb-3" data-guida="esg.indicatori">
           <div class="stat-card">
@@ -172,9 +191,19 @@ import { EsgReport, EsgService } from './esg.service'
             <span class="stat-card__hint">kg avviati a recupero</span>
           </div>
           <div class="stat-card stat-card--sub">
+            <span class="stat-card__label">In attesa di recupero</span>
+            <span class="stat-card__value">{{ r.totals.awaitingKg | number: '1.0-0' }}</span>
+            <span class="stat-card__hint">kg in R12 o R13, non ancora recuperati</span>
+          </div>
+          <div class="stat-card stat-card--sub">
             <span class="stat-card__label">Smaltimento</span>
             <span class="stat-card__value">{{ r.totals.disposalKg | number: '1.0-0' }}</span>
             <span class="stat-card__hint">kg avviati a smaltimento</span>
+          </div>
+          <div class="stat-card stat-card--sub">
+            <span class="stat-card__label">Non classificato</span>
+            <span class="stat-card__value">{{ r.totals.unclassifiedKg | number: '1.0-0' }}</span>
+            <span class="stat-card__hint">kg di formulari senza codice R/D</span>
           </div>
         </div>
 
@@ -187,7 +216,9 @@ import { EsgReport, EsgService } from './esg.service'
                 <tr>
                   <th scope="col">CER</th>
                   <th scope="col" class="text-right">Recupero (kg)</th>
+                  <th scope="col" class="text-right">In attesa di recupero (kg)</th>
                   <th scope="col" class="text-right">Smaltimento (kg)</th>
+                  <th scope="col" class="text-right">Non classificato (kg)</th>
                   <th scope="col" class="text-right">CO₂ evitata (kg)</th>
                 </tr>
               </ng-template>
@@ -197,13 +228,15 @@ import { EsgReport, EsgService } from './esg.service'
                     <strong>{{ row.cerCode }}</strong>
                   </td>
                   <td class="text-right">{{ row.recoveryKg | number: '1.0-0' }}</td>
+                  <td class="text-right">{{ row.awaitingKg | number: '1.0-0' }}</td>
                   <td class="text-right">{{ row.disposalKg | number: '1.0-0' }}</td>
+                  <td class="text-right">{{ row.unclassifiedKg | number: '1.0-0' }}</td>
                   <td class="text-right">{{ row.co2AvoidedKg | number: '1.0-0' }}</td>
                 </tr>
               </ng-template>
               <ng-template pTemplate="emptymessage">
                 <tr>
-                  <td colspan="4">
+                  <td colspan="6">
                     <div class="empty-state">
                       <i class="pi pi-chart-line empty-state__icon" aria-hidden="true"></i>
                       <span class="empty-state__title">Nessun dato disponibile</span>
@@ -223,6 +256,14 @@ import { EsgReport, EsgService } from './esg.service'
       /* Il codice CER («13 02 05*») non va a capo: a 360 px usciva su tre righe. */
       .cer-codice {
         white-space: nowrap;
+      }
+      .esg-nota {
+        margin: 0 0 var(--spacing-base);
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm);
+      }
+      .esg-nota--avviso {
+        color: var(--text-primary);
       }
       .esg-section-title {
         font-family: var(--font-display);

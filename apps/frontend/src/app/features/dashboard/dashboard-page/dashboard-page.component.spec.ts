@@ -226,6 +226,27 @@ describe('DashboardPageComponent', () => {
     expect(cifre).toEqual(['4', '6', '9', '21', '1'])
   })
 
+  it('«Destinazione» tiene a parte i rifiuti «In attesa di recupero»', () => {
+    const dati = dashboardFixture()
+    dati.waste.byDestination.awaiting = { count: 1, quantity: 500 }
+    const el = setup({ dati })
+    const barre = el.querySelector('[data-testid="barre-orizzontali"]')!
+    expect(barre.textContent).toContain('In attesa di recupero')
+    expect(barre.textContent).toContain('500')
+  })
+
+  it('tiene a parte i «Non classificato» e avvisa dei formulari senza peso', () => {
+    const dati = dashboardFixture()
+    dati.waste.byDestination.unclassified = { count: 2, quantity: 700 }
+    dati.waste.byDestination.senzaPeso = { formulari: 3, unita: ['litri'] }
+    const el = setup({ dati })
+    expect(el.querySelector('[data-testid="barre-orizzontali"]')!.textContent).toContain(
+      'Non classificato'
+    )
+    const nota = el.querySelector('[data-testid="regole-quantita"]')!
+    expect(nota.textContent!.replace(/\s+/g, ' ')).toContain('Formulari in litri, non sommati: 3.')
+  })
+
   it("la sezione «Analisi dell'azienda» ha la striscia e i quattro riquadri", () => {
     const el = setup({ feature: ['fir', 'giacenze', 'rentri'] })
     const sezione = el.querySelector('[data-testid="analisi-azienda"]') as HTMLElement

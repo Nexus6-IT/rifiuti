@@ -49,6 +49,20 @@ export function inizioGiornoItaliano(giorno: string): Date {
   throw new Error(`Giorno non valido: ${giorno}`)
 }
 
+/**
+ * Estremi di un periodo scelto dall'utente: un giorno 'AAAA-MM-GG' e' un giorno di Roma, dal primo
+ * all'ultimo millisecondo; ogni altro formato resta l'istante indicato.
+ */
+export function daIstanteDelPeriodo(valore: string): Date {
+  return eGiornoDiCalendario(valore) ? inizioGiornoItaliano(valore) : new Date(valore)
+}
+
+export function aIstanteDelPeriodo(valore: string): Date {
+  if (!eGiornoDiCalendario(valore)) return new Date(valore)
+  const domani = new Date(Date.parse(`${valore}T00:00:00.000Z`) + 24 * 60 * 60 * 1000)
+  return new Date(inizioGiornoItaliano(domani.toISOString().slice(0, 10)).getTime() - 1)
+}
+
 /** Giorno di calendario di Roma dell'istante, nel formato 'GG/MM/AAAA'. */
 export function formattaDataItaliana(istante: Date): string {
   const [anno, mese, giorno] = giornoItaliano(istante).split('-')

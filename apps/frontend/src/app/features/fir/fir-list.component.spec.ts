@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { provideRouter, ActivatedRoute, Router, convertToParamMap } from '@angular/router'
@@ -125,6 +125,33 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
       expect(component.esportazioneInCorso).toBeFalse()
     })
 
+    it('il testo di Cerca arriva al server, nell elenco a schermo e nell export', fakeAsync(() => {
+      firService.getFIRList.and.returnValue(pagina([fir(1)], 1))
+      component.searchText = '  000777 '
+
+      component.onSearch()
+      tick(300)
+      expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('000777')
+
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('000777')
+    }))
+
+    it('la risposta di un testo superato non sovrascrive quella nuova', fakeAsync(() => {
+      const vecchia = new Subject<never>()
+      const nuova = new Subject<never>()
+      firService.getFIRList.and.returnValues(vecchia, nuova)
+      component.onSearch()
+      tick(300)
+      component.onSearch()
+      tick(300)
+
+      nuova.next({ items: [], total: 1 } as never)
+      vecchia.next({ items: [], total: 9 } as never)
+
+      expect(component.totalRecords).toBe(1)
+    }))
+
     it('risposta incompleta: nessun file parziale, errore', () => {
       firService.getFIRList.and.returnValue(pagina([fir(1), fir(2)], 3))
       component.exportToExcel()
@@ -177,10 +204,11 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
       expect(link.textContent!.trim()).toBe('FIR-2026-000009')
     })
 
-    it('il testo cercato arriva al backend, anche nell esportazione', () => {
+    it('il testo cercato arriva al backend, anche nell esportazione', fakeAsync(() => {
       const campo = el().querySelector<HTMLInputElement>('#fir-search')!
       campo.value = ' 000009 '
       campo.dispatchEvent(new Event('input'))
+      tick(300)
       expect(firService.getFIRList.calls.mostRecent().args).toEqual([1, 10, undefined, '000009'])
       component.exportToExcel()
       expect(firService.getFIRList.calls.mostRecent().args).toEqual([
@@ -189,17 +217,19 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
         undefined,
         '000009',
       ])
-    })
+    }))
 
-    it('una risposta in ritardo di una ricerca superata non sovrascrive l elenco', () => {
+    it('una risposta in ritardo di una ricerca superata non sovrascrive l elenco', fakeAsync(() => {
       const lenta = new Subject<never>()
       firService.getFIRList.and.returnValue(lenta)
       component.onSearch()
+      tick(300)
       firService.getFIRList.and.returnValue(of({ items: [riga], total: 1 }) as never)
       component.onSearch()
+      tick(300)
       lenta.next({ items: [], total: 0 } as never)
       expect(component.firList).toEqual([riga])
-    })
+    }))
 
     it('il pulsante «Esporta» apre il menu con i due formati', () => {
       component.firList = [riga]
@@ -209,6 +239,67 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
       expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Esporta PDF')
       expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Esporta Excel')
     })
+  })
+
+  describe('ricerca e pagina corrente', () => {
+    const riga = (n: number) => ({
+      id: `f${n}`,
+      stato: 'BOZZA',
+      rifiuto: { cerCode: '150101', quantita: 1, unitaMisura: 'kg' },
+    })
+    const paginaAttiva = () =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('.p-paginator-page.p-highlight')
+        ?.textContent?.trim()
+
+    function vaiAPagina3(): void {
+      firService.getFIRList.and.returnValue(
+        of({ items: Array.from({ length: 10 }, (_, i) => riga(i)), total: 40 }) as never
+      )
+      component.reload()
+      fixture.detectChanges()
+      const pagine = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+        '.p-paginator-page'
+      )
+      pagine[2].click()
+      fixture.detectChanges()
+      expect(paginaAttiva()).toBe('3')
+    }
+
+    it('una ricerca dalla pagina 3 riporta il paginatore alla prima', fakeAsync(() => {
+      vaiAPagina3()
+
+      component.searchText = 'alfa'
+      component.onSearch()
+      tick(300)
+      fixture.detectChanges()
+
+      expect(firService.getFIRList.calls.mostRecent().args[0]).toBe(1)
+      expect(paginaAttiva()).toBe('1')
+    }))
+
+    it('anche il filtro di stato riporta il paginatore alla prima', fakeAsync(() => {
+      vaiAPagina3()
+
+      component.selectedStato = 'BOZZA' as FIRStato
+      component.onFilterChange()
+      fixture.detectChanges()
+
+      expect(paginaAttiva()).toBe('1')
+    }))
+
+    it('piu’ tasti ravvicinati fanno una sola richiesta', fakeAsync(() => {
+      firService.getFIRList.calls.reset()
+      for (const testo of ['a', 'al', 'alf']) {
+        component.searchText = testo
+        component.onSearch()
+        tick(100)
+      }
+      tick(300)
+
+      expect(firService.getFIRList).toHaveBeenCalledTimes(1)
+      expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('alf')
+    }))
   })
 
   it('non crea il FIR se manca la provenienza del rifiuto', () => {

@@ -28,7 +28,7 @@ export const GUIDA_RENTRI_SEDI: GuidaPagina = {
         'Copia in **Numero di iscrizione** il numero del certificato di iscrizione dell’unità locale.',
         'Premi **Aggiungi sede**.',
       ],
-      risultato: 'La prima sede diventa principale da sola.',
+      risultato: 'Se non hai altre sedi attive, la nuova sede diventa principale da sola.',
     },
     {
       titolo: 'Per cambiare la sede principale',
@@ -56,6 +56,8 @@ export const GUIDA_RENTRI_SEDI: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Se la sede principale è cessata o sospesa non puoi emettere nuovi formulari: premi **Rendi principale** su un’altra sede. I formulari già emessi si concludono.',
+    'La sincronizzazione con RENTRI non cambia mai la sede principale che hai scelto.',
     'L’eliminazione di una sede non si può annullare.',
     'Non elimini una sede con movimenti, progressivo, giacenze iniziali o dati di pesa: usa **Segna cessata**.',
     'La sede principale non si elimina se ce ne sono altre.',

@@ -185,6 +185,48 @@ describe('RegistroComponent — sede del registro', () => {
     return chiamata.args[1] as import('../../core/services/export.service').RegistroExportMeta
   }
 
+  describe('PDF al massimo di 5.000 movimenti', () => {
+    const pagina = (total: number) => ({ total, page: 1, limit: 20, totalPages: 1 })
+    const toast = () => TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>
+
+    it('oltre il massimo il PDF non parte e il messaggio propone Excel o un periodo più breve', () => {
+      const c = conDueRegistri()
+      c.paginazione.set(pagina(5001))
+      c.esportaPdf()
+
+      expect(servizio.listaCompleta).not.toHaveBeenCalled()
+      expect(exportSvc.exportRegistroToPDF).not.toHaveBeenCalled()
+      const testo = toast().error.calls.mostRecent().args[0]
+      expect(testo).toContain('5.000 movimenti')
+      expect(testo).toContain('Excel')
+      expect(testo).toContain('periodo più breve')
+      expect(c.exporting()).toBeFalse()
+    })
+
+    it('se l’elenco è cresciuto nel frattempo il PDF non si genera comunque', () => {
+      const c = conDueRegistri()
+      servizio.listaCompleta.and.returnValue(of(new Array(5001).fill({ registroId: 'a' })))
+      c.paginazione.set(pagina(4999))
+      c.esportaPdf()
+
+      expect(exportSvc.exportRegistroToPDF).not.toHaveBeenCalled()
+      expect(toast().error.calls.mostRecent().args[0]).toContain('5.000 movimenti')
+      expect(c.exporting()).toBeFalse()
+    })
+
+    it('a 5.000 il PDF si fa, e l’Excel non ha questo limite', () => {
+      const c = conDueRegistri()
+      c.paginazione.set(pagina(5000))
+      servizio.listaCompleta.and.returnValue(of(new Array(5000).fill({ registroId: 'a' })))
+      c.esportaPdf()
+      expect(exportSvc.exportRegistroToPDF).toHaveBeenCalled()
+
+      c.paginazione.set(pagina(20000))
+      c.esportaExcel()
+      expect(exportSvc.exportRegistroToExcel).toHaveBeenCalled()
+    })
+  })
+
   it('export con più registri e nessun filtro: colonna Sede (PDF ed Excel), nessuna sede in intestazione', () => {
     const c = conDueRegistri()
     for (const f of ['pdf', 'excel'] as const) {
@@ -197,6 +239,7 @@ describe('RegistroComponent — sede del registro', () => {
   it('export con più registri e filtro di sede: la sede va nell’intestazione, senza colonna', () => {
     const c = conDueRegistri()
     c.filtroRegistro = 'a'
+    c.ricarica()
     for (const f of ['pdf', 'excel'] as const) {
       const meta = esportaConUnMovimento(c, f)
       expect(meta.sede).toBe('Sede A')
@@ -214,6 +257,7 @@ describe('RegistroComponent — sede del registro', () => {
   it('filtri cambiati mentre si legge: l’intestazione dice quelli con cui è partito l’export', () => {
     const c = conDueRegistri()
     c.filtroRegistro = 'a'
+    c.ricarica()
     c.paginazione.set({ total: 1, page: 1, limit: 20, totalPages: 1 })
     const risposta = new Subject<never[]>()
     servizio.listaCompleta.and.returnValue(risposta)
@@ -222,6 +266,49 @@ describe('RegistroComponent — sede del registro', () => {
     risposta.next([])
     const meta = exportSvc.exportRegistroToPDF.calls.mostRecent().args[1]
     expect(meta?.sede).toBe('Sede A')
+  })
+
+  it('filtro per periodo: giorni scelti nella lista, nell’export e nell’intestazione', () => {
+    const c = conDueRegistri()
+    c.filtroDal = new Date(2026, 2, 1)
+    c.filtroAl = new Date(2026, 2, 31)
+
+    c.ricarica()
+    expect(servizio.lista.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ dataFrom: '2026-03-01', dataTo: '2026-03-31' })
+    )
+
+    const meta = esportaConUnMovimento(c, 'pdf')
+    expect(servizio.listaCompleta.calls.mostRecent().args[0]).toEqual(
+      jasmine.objectContaining({ dataFrom: '2026-03-01', dataTo: '2026-03-31' })
+    )
+    expect(meta.filtroDal).toBe('2026-03-01')
+    expect(meta.filtroAl).toBe('2026-03-31')
+
+    c.resetFiltri()
+    expect(c.filtroDal).toBeNull()
+    expect(c.filtroAl).toBeNull()
+  })
+
+  it('l’export usa i filtri applicati all’elenco, non quelli ancora da applicare', () => {
+    const c = conDueRegistri()
+    c.filtroRegistro = 'a'
+    c.ricarica()
+    // scelti ma non applicati
+    c.filtroRegistro = 'b'
+    c.filtroCer = '170904'
+    c.filtroDal = new Date(2026, 2, 1)
+
+    const meta = esportaConUnMovimento(c, 'pdf')
+
+    expect(servizio.listaCompleta.calls.mostRecent().args[0]).toEqual({
+      type: undefined,
+      cerCode: undefined,
+      registroId: 'a',
+    })
+    expect(meta.sede).toBe('Sede A')
+    expect(meta.filtroCer).toBeNull()
+    expect(meta.filtroDal).toBeNull()
   })
 
   it('troppi movimenti: si mostra il messaggio del backend', () => {

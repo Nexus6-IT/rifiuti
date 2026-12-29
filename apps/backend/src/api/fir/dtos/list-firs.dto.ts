@@ -34,13 +34,14 @@ export class ListFIRsDto {
   cerCode?: string
 
   @ApiPropertyOptional({
-    example: '000123',
-    description: 'Parte del numero progressivo o del numero RENTRI',
+    example: 'Rossi',
+    description:
+      'Cerca nel numero progressivo o RENTRI, nel produttore, nel destinatario e nel codice CER',
   })
   @IsOptional()
   @IsString()
-  @MaxLength(50, { message: 'Il numero cercato è troppo lungo.' })
-  numero?: string
+  @MaxLength(100, { message: 'Il testo cercato è troppo lungo.' })
+  cerca?: string
 
   @ApiPropertyOptional({
     example: '2025-01-01',

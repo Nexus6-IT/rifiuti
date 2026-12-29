@@ -106,6 +106,11 @@ export class StripeService {
     return vivi.sort((a, b) => posto(a) - posto(b))[0] ?? null
   }
 
+  /** L'abbonamento con quell'identificativo, letto da Stripe. */
+  async abbonamento(subscriptionId: string): Promise<Stripe.Subscription> {
+    return this.getClient().subscriptions.retrieve(subscriptionId, undefined, OPZIONI_SOTTO_LOCK)
+  }
+
   /**
    * Fa scadere le Checkout Session ancora aperte del cliente: due pagine di pagamento aperte insieme
    * sarebbero due abbonamenti. Se una non si chiude (pagata un attimo prima) l'errore esce.

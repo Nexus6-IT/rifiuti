@@ -59,9 +59,10 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
     { termine: 'CER', significato: 'Il codice di sei cifre che identifica il tipo di rifiuto.' },
   ],
   attenzione: [
+    'In **Destinazione** i codici **R12** e **R13** stanno in **In attesa di recupero**, non nel **Recupero**.',
     "La voce **Conformità** è un punteggio calcolato dall'app: non è una certificazione.",
-    'Le quantità in **Destinazione** e **Top 10 codici CER** sommano le cifre dei formulari senza convertire le unità.',
-    "I formulari creati con il modulo dell'app contano come **Smaltimento**, anche con un'operazione di recupero.",
+    '**Destinazione** e **Top 10 codici CER** sommano i chilogrammi dei formulari, senza bozze e annullati. Litri e altre unità senza peso non si sommano: la pagina dice quanti sono.',
+    'Recupero o **Smaltimento** si legge dal codice R/D del formulario. Senza codice il formulario è **Non classificato**.',
     'Il file CSV ha le intestazioni in inglese.',
   ],
   tour: [

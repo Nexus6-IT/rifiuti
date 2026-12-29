@@ -192,6 +192,13 @@ function inCaricamento<T>(): Sorgente<T> {
             [caricamento]="dashboard().caricamento"
             [conRentri]="ff.has('rentri')"
           />
+          <p class="analisi__nota" role="note" data-testid="regole-quantita">
+            Destinazione e codici CER: kg dei formulari emessi, senza bozze e annullati.
+            @if (senzaPeso()?.formulari) {
+              Formulari in {{ senzaPeso()!.unita.join(', ') }}, non sommati:
+              {{ senzaPeso()!.formulari }}.
+            }
+          </p>
           <div class="coppia">
             <app-barre-orizzontali
               titolo="Destinazione"
@@ -336,6 +343,11 @@ function inCaricamento<T>(): Sorgente<T> {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
       }
+      .analisi__nota {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 13px;
+      }
       .errore-analisi {
         display: flex;
         align-items: center;
@@ -470,13 +482,25 @@ export class DashboardPageComponent implements OnInit {
   protected readonly destinazione = computed<VoceBarra[]>(() => {
     const d = this.dashboard().dati
     if (!d) return []
-    const { recovery, disposal } = d.waste.byDestination
-    if (recovery.quantity + disposal.quantity <= 0) return []
+    const { recovery, awaiting, disposal, unclassified } = d.waste.byDestination
+    if (recovery.quantity + awaiting.quantity + disposal.quantity + unclassified.quantity <= 0) {
+      return []
+    }
     return [
       { etichetta: 'Recupero', valore: recovery.quantity },
+      // La voce compare solo quando c'è qualcosa in R12 o R13.
+      ...(awaiting.quantity > 0
+        ? [{ etichetta: 'In attesa di recupero', valore: awaiting.quantity }]
+        : []),
       { etichetta: 'Smaltimento', valore: disposal.quantity },
+      ...(unclassified.quantity > 0
+        ? [{ etichetta: 'Non classificato', valore: unclassified.quantity }]
+        : []),
     ]
   })
+  protected readonly senzaPeso = computed(
+    () => this.dashboard().dati?.waste.byDestination.senzaPeso
+  )
   protected readonly topCer = computed<VoceBarra[]>(() =>
     (this.dashboard().dati?.waste.byCERCode ?? [])
       .slice(0, 10)

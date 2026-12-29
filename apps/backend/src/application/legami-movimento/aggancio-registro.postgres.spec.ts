@@ -46,9 +46,10 @@ import {
 import { joinLineari } from '../listino/lock-listino'
 import { LOCK_TIMEOUT_AGGANCIO } from './lock-legame'
 import { PropostaLegameService } from './proposta-legame.service'
+import { annoSolareItaliano } from '../../core/time/anno-italiano'
 
 const loggerStub = { setContext() {}, info() {}, warn() {}, error() {}, debug() {} }
-const ANNO = new Date().getUTCFullYear()
+const ANNO = annoSolareItaliano(new Date())
 
 describe('Aggancio del legame alla registrazione — Postgres reale, ruolo wasteflow_app', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -422,11 +423,15 @@ describe('Aggancio del legame alla registrazione — Postgres reale, ruolo waste
         await tx.$executeRaw`SELECT 1/0`
         throw new Error('irraggiungibile')
       })
+    // La registrazione numera sull'anno di oggi: il movimento dello scenario ha una data fissa.
+    const gia = await owner.wasteMovement.count({
+      where: { registroId: s.registroId, progressiveYear: ANNO },
+    })
     const m = await registraOk(s, comando(s, { firId: fir, legame: completo() }))
     expect(m.fatturazione).toMatchObject({ esito: 'NON_RIUSCITO', legameId: null })
     expect(m.avvisi).toContain(AVVISO_LEGAME_NON_RIUSCITO)
     expect(await legamiDi(s)).toHaveLength(0)
-    expect(m.progressiveNumber).toBe(2) // il 1 è il movimento di partenza dello scenario
+    expect(m.progressiveNumber).toBe(gia + 1)
     // L'audit si e` scritto dopo l'errore SQL: la transazione non era in abort.
     const audit = await auditDi(s, 'LEGAME_NON_RIUSCITO')
     expect(audit).toHaveLength(1)
@@ -440,7 +445,7 @@ describe('Aggancio del legame alla registrazione — Postgres reale, ruolo waste
     // La catena continua: un secondo movimento si concatena e la verifica dell'anno e` integra.
     const fir2 = await nuovoFir(s)
     const m2 = await registraOk(s, comando(s, { firId: fir2 }))
-    expect(m2.progressiveNumber).toBe(3)
+    expect(m2.progressiveNumber).toBe(gia + 2)
     const esito = await nel(s.tenantId, () => verifica.verifica(s.tenantId, s.registroId, ANNO))
     expect(esito.primoErrore).toBeNull()
     expect(esito.verificate).toBeGreaterThanOrEqual(2)

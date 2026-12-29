@@ -378,21 +378,19 @@ export class BillingService {
       return
     }
 
-    // Recupera i dettagli dell'abbonamento per determinare il piano.
-    // Non possiamo usare il Stripe client qui direttamente; usiamo il priceId
-    // dal subscription recuperato via evento subscription.updated (che arriva
-    // quasi in contemporanea). Come fallback usiamo il line_item dalla sessione.
-    const planTier = await this.resolveTierFromCheckoutSession(session)
+    // La sessione del webhook non porta i line_items: piano, stato e scadenza si leggono
+    // dall'abbonamento. Se Stripe non risponde l'errore esce e il webhook viene ritentato.
+    const subscription = await this.stripeService.abbonamento(subscriptionId)
+    if (subscription.status === 'canceled' || subscription.status === 'incomplete_expired') {
+      this.logger.warn(
+        `checkout.session.completed: ${subscriptionId} gia' chiuso, tenant ${tenantId} invariato`
+      )
+      return
+    }
 
-    await this.updateTenantSubscription(tenantId, {
-      stripeSubscriptionId: subscriptionId,
-      tier: planTier ?? SubscriptionTier.PROFESSIONAL,
-      status: SubscriptionStatus.ACTIVE,
-    })
+    await this.applySubscriptionUpdate(tenantId, subscription)
 
-    this.logger.log(
-      `Abbonamento attivato: tenant=${tenantId} tier=${planTier} sub=${subscriptionId}`
-    )
+    this.logger.log(`Abbonamento attivato: tenant=${tenantId} sub=${subscriptionId}`)
   }
 
   private async handleSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
@@ -599,27 +597,6 @@ export class BillingService {
       where: { stripeCustomerId: customerId },
       select: { id: true, subscriptionStatus: true, stripeSubscriptionId: true },
     })
-  }
-
-  /**
-   * Risolve il tier dal line_items della Checkout Session.
-   * Usato solo in handleCheckoutCompleted come fallback prima che arrivi
-   * l'evento subscription.updated.
-   */
-  private async resolveTierFromCheckoutSession(
-    session: Stripe.Checkout.Session
-  ): Promise<SubscriptionTier | null> {
-    // Il line_items non è espanso di default; usiamo il priceId dal subscription
-    // metadata se disponibile, altrimenti null (usecase raro: arriva subito dopo
-    // l'evento subscription.created/updated che porta il priceId).
-    const lineItems = (session as any).line_items?.data
-    if (lineItems && lineItems.length > 0) {
-      const priceId = lineItems[0]?.price?.id
-      if (priceId && this.priceIds[priceId]) {
-        return this.priceIds[priceId]
-      }
-    }
-    return null
   }
 
   /** Rimuove eventi più vecchi di 25 ore dalla cache idempotenza. */

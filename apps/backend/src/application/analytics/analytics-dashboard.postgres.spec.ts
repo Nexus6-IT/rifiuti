@@ -24,6 +24,7 @@ import {
 import { partitaIvaUnica } from '../../test-support/anagrafiche-di-test'
 import { pulisciTenantDiTest } from '../../test-support/legami-di-test'
 import { AnalyticsService } from './analytics.service'
+import { EsgService } from '../esg/esg.service'
 import { LoggerService } from '../../core/logger/logger.service'
 
 describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
@@ -212,5 +213,82 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
     await fir(a, { createdAt: new Date(Date.UTC(2026, 10, 2, 9)) })
     const oggi = new Date(Date.UTC(2026, 10, 15, 12))
     expect(await nel(a.tenantId, () => service.predictNextMonthVolume(a.tenantId, oggi))).toBeNull()
+  })
+
+  it('ESG e cruscotto coincidono a parità di periodo: kg, data di trasporto, stati, codici', async () => {
+    const a = await azienda()
+    const logger = { setContext: jest.fn(), info: jest.fn() } as unknown as LoggerService
+    const esg = new EsgService(app, logger)
+    const g = (giorno: string) => new Date(`${giorno}T10:00:00Z`)
+    const caso = async (o: {
+      quantity: number
+      unit?: string
+      codice?: string
+      status?: 'COMPLETED' | 'DRAFT' | 'CANCELLED' | 'AWAITING_PRODUCER'
+      trasporto: string
+      presa?: string
+      creato?: string
+    }) => {
+      const { id } = await fir(a, {
+        createdAt: g(o.creato ?? o.trasporto),
+        status: o.status ?? 'COMPLETED',
+      })
+      await owner.fIR.update({
+        where: { id },
+        data: {
+          quantity: o.quantity,
+          unit: o.unit ?? 'kg',
+          wasteOperationCode: o.codice ?? null,
+          transportDate: g(o.trasporto),
+          presaInCaricoIl: o.presa ? g(o.presa) : null,
+        },
+      })
+    }
+    // Marzo: vale la presa in carico, poi la data di trasporto; la creazione non conta.
+    await caso({
+      quantity: 2,
+      unit: 't',
+      codice: 'R3',
+      trasporto: '2026-02-01',
+      presa: '2026-03-10',
+    })
+    await caso({ quantity: 500, codice: 'R13', trasporto: '2026-03-15', creato: '2026-05-01' })
+    await caso({ quantity: 300, codice: 'D15', trasporto: '2026-03-16' })
+    await caso({ quantity: 100, unit: 'KG', trasporto: '2026-03-17' })
+    await caso({ quantity: 50, unit: 'litri', codice: 'R3', trasporto: '2026-03-18' })
+    for (const status of ['DRAFT', 'AWAITING_PRODUCER', 'CANCELLED'] as const) {
+      await caso({ quantity: 999, codice: 'R3', status, trasporto: '2026-03-19' })
+    }
+    // Creato a marzo ma trasportato ad aprile.
+    await caso({ quantity: 1000, codice: 'R3', trasporto: '2026-04-10', creato: '2026-03-01' })
+
+    const marzo = {
+      startDate: new Date('2026-02-28T23:00:00Z'),
+      endDate: new Date('2026-03-31T21:59:59.999Z'),
+    }
+    for (const periodo of [marzo, {}]) {
+      const report = await nel(a.tenantId, () => esg.getEnvironmentalReport(a.tenantId, periodo))
+      const dest = await nel(a.tenantId, () => service.getWasteByDestination(a.tenantId, periodo))
+      const perCer = await nel(a.tenantId, () => service.getWasteByCERCode(a.tenantId, periodo))
+      const totale = await nel(a.tenantId, () => service.getTotalWasteQuantity(a.tenantId, periodo))
+      const aprile = periodo === marzo ? 0 : 1000
+
+      expect(report.totals).toMatchObject({
+        recoveryKg: 2000 + aprile,
+        awaitingKg: 500,
+        disposalKg: 300,
+        unclassifiedKg: 100,
+        producedKg: 2900 + aprile,
+      })
+      expect(dest.recovery.quantity).toBe(report.totals.recoveryKg)
+      expect(dest.awaiting.quantity).toBe(report.totals.awaitingKg)
+      expect(dest.disposal.quantity).toBe(report.totals.disposalKg)
+      expect(dest.unclassified.quantity).toBe(report.totals.unclassifiedKg)
+      expect(dest.recyclingRate).toBeCloseTo(report.totals.recyclingRate, 10)
+      expect(dest.senzaPeso).toEqual(report.senzaPeso)
+      expect(report.senzaPeso).toEqual({ formulari: 1, unita: ['litri'] })
+      expect(totale).toBe(report.totals.producedKg)
+      expect(perCer.reduce((n, c) => n + c.totalQuantity, 0)).toBe(totale)
+    }
   })
 })

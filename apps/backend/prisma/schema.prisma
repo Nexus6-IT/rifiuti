@@ -2380,6 +2380,8 @@ model RentriUnitaLocale {
   /// già agganciati alla sede restano validi, la sede esce solo dalle scelte
   /// per nuovi agganci.
   attiva        Boolean @default(true)
+  /// Stato letto dall'ente all'ultima sincronizzazione; null se inserita o cambiata a mano.
+  statoEnte     String? @map("stato_ente") @db.VarChar(20)
 
   /// Blocco virtuale (RENTRI) usato di default per vidimare i FIR emessi da
   /// questa unità locale (R6, scorta vidimazioni — v. `RentriNumeroVidimato`

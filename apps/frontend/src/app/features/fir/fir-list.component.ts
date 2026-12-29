@@ -1,4 +1,5 @@
-import { Component, OnInit, ViewChild, computed, inject, signal } from '@angular/core'
+import { Component, OnInit, ViewChild, computed, inject, signal, DestroyRef } from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
 import { MessageService } from 'primeng/api'
@@ -15,8 +16,8 @@ import { MenuModule } from 'primeng/menu'
 import { CardModule } from 'primeng/card'
 import { MenuItem } from 'primeng/api'
 import { TooltipModule } from 'primeng/tooltip'
-import { Observable, Subscription } from 'rxjs'
-import { finalize, shareReplay } from 'rxjs/operators'
+import { Observable, Subject, Subscription } from 'rxjs'
+import { debounceTime, finalize, shareReplay } from 'rxjs/operators'
 import { FirService, CreateFIRDto, ModificaFIRDto, TipoTratta } from './fir.service'
 import { InputTextareaModule } from 'primeng/inputtextarea'
 import { CheckboxModule } from 'primeng/checkbox'
@@ -145,8 +146,8 @@ interface OpzioneSede {
               pInputText
               type="search"
               [(ngModel)]="searchText"
-              placeholder="Cerca per numero..."
-              aria-label="Cerca FIR per numero progressivo o RENTRI"
+              placeholder="Numero, produttore, destinatario o CER"
+              aria-label="Cerca FIR per numero, produttore, destinatario o CER"
               (input)="onSearch()"
             />
           </span>
@@ -1547,8 +1548,6 @@ export class FirListComponent implements OnInit {
   error = false
   saving = false
   esportazioneInCorso = false
-  primaRiga = 0
-  private caricamentoElenco: Subscription | null = null
   totalRecords = 0
   /** Formulari non leggibili segnalati dal server; sempre un intero >= 0, qualunque cosa arrivi. */
   nonLeggibili = 0
@@ -1739,6 +1738,12 @@ export class FirListComponent implements OnInit {
   /** Continuità RENTRI attiva adesso: sospende le azioni digitali (spiegate dal tooltip, mai nascoste). */
   readonly inContinuita = signal(false)
   private richiestaAvvisoScorta = 0
+  /** Prima riga della pagina mostrata dalla tabella. */
+  primaRiga = 0
+  /** Richiesta dell'elenco in corso: una nuova la annulla, così non arrivano risposte superate. */
+  private caricamentoElenco: Subscription | null = null
+  private readonly ricercaDigitata$ = new Subject<void>()
+  private readonly destroyRef = inject(DestroyRef)
   /** Pubblico: il template decide se offrire la consegna dal netto di un accesso di pesa. */
   readonly ff = inject(FeatureFlagsService)
   private readonly router = inject(Router)
@@ -1763,6 +1768,10 @@ export class FirListComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    // La ricerca parte quando ci si ferma di digitare, e riporta alla prima pagina.
+    this.ricercaDigitata$
+      .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadFIRList({ first: 0, rows: this.pageSize }))
     this.initializeExportMenu()
     if (this.ff.has('rentri'))
       this.firService.inContinuita().subscribe(v => this.inContinuita.set(v))
@@ -2073,7 +2082,7 @@ export class FirListComponent implements OnInit {
   }
 
   onSearch(): void {
-    this.loadFIRList({ first: 0, rows: this.pageSize })
+    this.ricercaDigitata$.next()
   }
 
   private numeroCercato(): string | undefined {

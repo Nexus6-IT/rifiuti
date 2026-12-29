@@ -108,9 +108,9 @@ describe('AnalyticsService', () => {
   describe('Waste Type Analytics', () => {
     it('should calculate waste by CER code', async () => {
       ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { cerCode: '150101', _count: 50, _sum: { quantity: 5000 } },
-        { cerCode: '150102', _count: 30, _sum: { quantity: 3000 } },
-        { cerCode: '200301', _count: 20, _sum: { quantity: 2000 } },
+        { cerCode: '150101', unit: 'kg', _count: 50, _sum: { quantity: 5000 } },
+        { cerCode: '150102', unit: 'kg', _count: 30, _sum: { quantity: 3000 } },
+        { cerCode: '200301', unit: 'kg', _count: 20, _sum: { quantity: 2000 } },
       ])
 
       const byCER = await service.getWasteByCERCode('tenant-1')
@@ -121,30 +121,34 @@ describe('AnalyticsService', () => {
     })
 
     it('should calculate total waste quantity', async () => {
-      ;(prisma.fIR.aggregate as jest.Mock).mockResolvedValue({
-        _sum: { quantity: 125000 },
-      })
+      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
+        { cerCode: '150101', unit: 't', _count: 2, _sum: { quantity: 125 } },
+        { cerCode: '150101', unit: 'litri', _count: 1, _sum: { quantity: 9 } },
+      ])
 
       const total = await service.getTotalWasteQuantity('tenant-1')
 
       expect(total).toBe(125000)
     })
 
-    it('should calculate waste by destination type (recovery vs disposal)', async () => {
+    it('should calculate waste by destination type (recovery vs disposal), in kg', async () => {
       ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { wasteOperationType: 'RECOVERY', _count: 80, _sum: { quantity: 8000 } },
-        { wasteOperationType: 'DISPOSAL', _count: 20, _sum: { quantity: 2000 } },
+        { wasteOperationCode: 'R3', unit: 'kg', _count: 1, _sum: { quantity: 2000 } },
+        { wasteOperationCode: 'R13', unit: 'kg', _count: 2, _sum: { quantity: 1000 } },
+        { wasteOperationCode: 'D1', unit: 't', _count: 1, _sum: { quantity: 6 } },
+        { wasteOperationCode: null, unit: 'kg', _count: 1, _sum: { quantity: 1000 } },
+        { wasteOperationCode: 'R3', unit: 'litri', _count: 4, _sum: { quantity: 300 } },
       ])
 
       const byDestination = await service.getWasteByDestination('tenant-1')
 
-      expect(byDestination.recovery).toEqual({ count: 80, quantity: 8000 })
-      expect(byDestination.disposal).toEqual({ count: 20, quantity: 2000 })
-      // 80 recupero su 100 totali = 0.8
-      expect(byDestination.recyclingRate).toBeCloseTo(0.8, 5)
-      expect(prisma.fIR.groupBy).toHaveBeenCalledWith(
-        expect.objectContaining({ by: ['wasteOperationType'], where: { tenantId: 'tenant-1' } })
-      )
+      expect(byDestination.recovery).toEqual({ count: 5, quantity: 2000 })
+      expect(byDestination.awaiting).toEqual({ count: 2, quantity: 1000 })
+      expect(byDestination.disposal).toEqual({ count: 1, quantity: 6000 })
+      expect(byDestination.unclassified).toEqual({ count: 1, quantity: 1000 })
+      expect(byDestination.senzaPeso).toEqual({ formulari: 4, unita: ['litri'] })
+      // 2000 kg recuperati su 10000 kg: il tasso è sul peso, come nella pagina ESG
+      expect(byDestination.recyclingRate).toBeCloseTo(0.2, 5)
     })
   })
 

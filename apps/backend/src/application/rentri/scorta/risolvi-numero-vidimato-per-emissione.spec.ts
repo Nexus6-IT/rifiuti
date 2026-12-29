@@ -1,5 +1,6 @@
 import { RisolviNumeroVidimatoPerEmissione } from './risolvi-numero-vidimato-per-emissione'
 import { NumeroVidimatoNonOttenibileInContinuitaError } from '../continuita/continuita-errori'
+import { SedePrincipaleNonAttivaError } from './sede-principale-non-attiva'
 
 const fir = (bloccato = false) => ({ bloccatoInvio: bloccato }) as any
 
@@ -223,6 +224,57 @@ describe('RisolviNumeroVidimatoPerEmissione', () => {
       await expect(
         costruisci({ modalita: 'MANUALE', continuita }).perEmissione(fir(), 't1')
       ).rejects.toThrow('db giu')
+    })
+  })
+
+  describe('sede principale non attiva: nessuna nuova emissione', () => {
+    const chiusa = (statoEnte: string | null = null) => ({
+      numIscrSito: 'SITO-1',
+      attiva: false,
+      statoEnte,
+    })
+
+    it.each([
+      ['AUTOMATICA', {}],
+      ['AUTOMATICA senza certificato', { certificato: false }],
+      ['IBRIDA', { modalita: 'IBRIDA' }],
+      ['MANUALE', { modalita: 'MANUALE' }],
+      [
+        'in continuità',
+        { continuita: { perTenant: jest.fn().mockResolvedValue({ id: 'periodo-1' }) } },
+      ],
+    ])('%s: errore, mai un FIR senza numero', async (_nome, opts) => {
+      const risolvi = costruisci({ ...opts, sede: chiusa() })
+
+      await expect(risolvi.perEmissione(fir(), 't1')).rejects.toBeInstanceOf(
+        SedePrincipaleNonAttivaError
+      )
+      await expect(risolvi.perTenant('t1')).rejects.toBeInstanceOf(SedePrincipaleNonAttivaError)
+    })
+
+    it.each([
+      [null, 'è cessata'],
+      ['Chiuso', 'è cessata'],
+      ['Eliminato', 'è cessata'],
+      ['Sospeso', 'è sospesa presso RENTRI'],
+      ['DaConfermare', 'è da confermare presso RENTRI'],
+      ['NonIndicato', 'non è attiva'],
+    ])('stato %s: il messaggio dice «%s» e dove cambiarla', async (stato, atteso) => {
+      const errore = await costruisci({ sede: chiusa(stato) })
+        .perEmissione(fir(), 't1')
+        .catch((e: Error) => e)
+
+      expect((errore as Error).message).toContain(`La sede principale ${atteso}: scegline un'altra`)
+      expect((errore as Error).message).toContain('Sedi RENTRI')
+      if (stato === 'Sospeso' || stato === 'DaConfermare') {
+        expect((errore as Error).message).not.toContain('cessata')
+      }
+    })
+
+    it('senza il modulo rentri non blocca nulla', async () => {
+      const risolvi = costruisci({ moduli: ['fir'], sede: chiusa() })
+
+      expect(await risolvi.perEmissione(fir(), 't1')).toBeNull()
     })
   })
 })

@@ -64,7 +64,7 @@ import { ListaLegamiService } from './lista-legami.service'
 import { PropostaLegameService } from './proposta-legame.service'
 
 const loggerStub = { setContext() {}, info() {}, warn() {}, error() {}, debug() {} }
-const ANNO = new Date().getUTCFullYear()
+const ANNO = annoSolareItaliano(new Date())
 const CER_B = '15 01 01'
 
 describe('Il legame segue la correzione del movimento — Postgres reale, ruolo wasteflow_app', () => {

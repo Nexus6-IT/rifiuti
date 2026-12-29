@@ -69,7 +69,12 @@ describe('SincronizzaSitiUseCase', () => {
 
       expect(client.elencaSiti).toHaveBeenCalledWith('MI00001234', undefined, TENANT_ID)
       expect(unitaLocaleService.upsertFromRentri).toHaveBeenCalledWith(TENANT_ID, [
-        { numIscrSito: 'MI00001234-001', denominazione: 'Sede legale - Milano', attiva: true },
+        {
+          numIscrSito: 'MI00001234-001',
+          denominazione: 'Sede legale - Milano',
+          attiva: true,
+          statoEnte: 'Attivo',
+        },
       ])
       expect(credentialService.markSitiSincronizzati).toHaveBeenCalledWith(TENANT_ID)
     })
@@ -128,7 +133,12 @@ describe('SincronizzaSitiUseCase', () => {
       await useCase.esegui(TENANT_ID)
 
       expect(unitaLocaleService.upsertFromRentri).toHaveBeenCalledWith(TENANT_ID, [
-        { numIscrSito: 'MI00001234-001', denominazione: 'Sede legale', attiva: true },
+        {
+          numIscrSito: 'MI00001234-001',
+          denominazione: 'Sede legale',
+          attiva: true,
+          statoEnte: 'Attivo',
+        },
       ])
     })
 
@@ -143,7 +153,12 @@ describe('SincronizzaSitiUseCase', () => {
       await useCase.esegui(TENANT_ID)
 
       expect(unitaLocaleService.upsertFromRentri).toHaveBeenCalledWith(TENANT_ID, [
-        { numIscrSito: 'MI00001234-002', denominazione: 'Deposito', attiva: false },
+        {
+          numIscrSito: 'MI00001234-002',
+          denominazione: 'Deposito',
+          attiva: false,
+          statoEnte: 'Sospeso',
+        },
       ])
     })
   })

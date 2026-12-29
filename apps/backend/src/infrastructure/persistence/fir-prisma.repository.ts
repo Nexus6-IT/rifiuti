@@ -226,11 +226,6 @@ export class FIRPrismaRepository
       where.cerCode = filters.cerCode
     }
 
-    if (filters?.numero) {
-      const cerca = { contains: filters.numero, mode: 'insensitive' }
-      where.OR = [{ firNumber: cerca }, { rentriNumeroFir: cerca }]
-    }
-
     if (filters?.dataFrom || filters?.dataTo) {
       where.createdAt = {}
       if (filters.dataFrom) where.createdAt.gte = filters.dataFrom

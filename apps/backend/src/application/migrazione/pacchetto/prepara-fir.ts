@@ -34,7 +34,13 @@ import { parsaFormulari } from '../staging/parser/formulari'
 import { sorgenteDa } from '../staging/parser/scarti'
 import { MappaImport } from './mappa-import'
 import { IndiceAnagrafiche, VoceConteggio } from './prepara-anagrafiche'
-import { ParteFir, RecordFir, RecordFirDigitale, RecordFirSenzaPeso } from './record-fir'
+import {
+  ParteFir,
+  RecordFir,
+  RecordFirDigitale,
+  RecordFirSenzaPeso,
+  CODICE_OPERAZIONE,
+} from './record-fir'
 
 export type CodiceAvvisoFir =
   | 'FIR_NUMBER_DUPLICATO'
@@ -295,6 +301,9 @@ export async function preparaFir(
       quantitaKg: netto,
       targa,
       operazione: rec.moda.toUpperCase().startsWith('R') ? 'RECOVERY' : 'DISPOSAL',
+      codiceOperazione: CODICE_OPERAZIONE.test(rec.moda.trim().toUpperCase())
+        ? rec.moda.trim().toUpperCase()
+        : null,
       produttore: (produttore as { parte: ParteFir }).parte,
       trasportatore: trasportatore === null ? null : (trasportatore as { parte: ParteFir }).parte,
       destinatario: (destinatario as { parte: ParteFir }).parte,

@@ -103,15 +103,15 @@ export class FirService {
     page = 1,
     limit = 10,
     stato?: FIRStato,
-    numero?: string
+    cerca?: string
   ): Observable<PaginatedFIRResponse> {
     let params = new HttpParams().set('page', page.toString()).set('limit', limit.toString())
 
     if (stato) {
       params = params.set('stato', stato)
     }
-    if (numero) {
-      params = params.set('numero', numero)
+    if (cerca) {
+      params = params.set('cerca', cerca)
     }
 
     return this.http.get<PaginatedFIRResponse>(this.API_URL, { params })

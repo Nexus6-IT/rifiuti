@@ -517,7 +517,7 @@ describe('PUT /fir/:id — catena HTTP con azienda selezionata', () => {
   })
 })
 
-describe('GET /fir — ricerca per numero', () => {
+describe('GET /fir — ricerca', () => {
   let app: INestApplication
   let elenco: { execute: jest.Mock }
 
@@ -554,15 +554,15 @@ describe('GET /fir — ricerca per numero', () => {
   })
 
   it('passa il testo, senza spazi ai lati, ai filtri dell elenco', async () => {
-    await request(app.getHttpServer()).get('/fir?numero=%20000123%20').expect(200)
-    expect(elenco.execute.mock.calls[0][0].filters).toEqual({ numero: '000123' })
+    await request(app.getHttpServer()).get('/fir?cerca=%20000123%20').expect(200)
+    expect(elenco.execute.mock.calls[0][0].filters).toEqual({ cerca: '000123' })
   })
 
-  it('un testo vuoto non filtra; oltre 50 caratteri e rifiutato', async () => {
-    await request(app.getHttpServer()).get('/fir?numero=%20').expect(200)
+  it('un testo vuoto non filtra; oltre 100 caratteri e rifiutato', async () => {
+    await request(app.getHttpServer()).get('/fir?cerca=%20').expect(200)
     expect(elenco.execute.mock.calls[0][0].filters).toBeUndefined()
     await request(app.getHttpServer())
-      .get(`/fir?numero=${'9'.repeat(51)}`)
+      .get(`/fir?cerca=${'9'.repeat(101)}`)
       .expect(400)
   })
 })
