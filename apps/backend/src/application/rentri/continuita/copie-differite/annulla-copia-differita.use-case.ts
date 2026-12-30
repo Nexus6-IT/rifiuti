@@ -5,7 +5,7 @@ import { CopieDifferiteRepository } from './copie-differite.repository'
 
 /**
  * «Elimina» la scansione salvata (pila 14, P3a): la riga passa a `ANNULLATA` e il file si cancella. Solo se era ancora
- * in attesa (`DA_CARICARE` o `IN_ERRORE`): una scansione gia' caricata non si tocca (la copia e' presso l'ente).
+ * in attesa (`DA_CARICARE`, `IN_ERRORE` o un caricamento abbandonato da oltre 15 minuti): una scansione gia' caricata non si tocca (la copia e' presso l'ente).
  */
 @Injectable()
 export class AnnullaCopiaDifferitaUseCase {
@@ -20,6 +20,12 @@ export class AnnullaCopiaDifferitaUseCase {
     const riga = await this.repository.leggi(tenantId, id)
     if (!riga) throw DomainException.notFound('CopiaCartaceaDifferita', id)
     if (!(await this.repository.annulla(tenantId, id))) {
+      if (riga.stato === 'IN_CORSO') {
+        throw DomainException.businessRuleViolation(
+          'COPIA_DIFFERITA_IN_CORSO',
+          'Questa scansione è in caricamento: attendi l’esito prima di eliminarla.'
+        )
+      }
       throw DomainException.businessRuleViolation(
         'COPIA_DIFFERITA_NON_CARICABILE',
         riga.stato === 'CARICATA'

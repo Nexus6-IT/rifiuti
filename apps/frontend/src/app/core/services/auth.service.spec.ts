@@ -79,7 +79,27 @@ describe('AuthService', () => {
       expect(localStorage.getItem('accessToken')).toBe('at-123')
       expect(localStorage.getItem('refreshToken')).toBe('rt-123')
       expect(service.isAuthenticated()).toBe(true)
-      expect(service.currentUser()).toEqual(mockUser)
+      // Il ruolo di casa non basta a mostrare le azioni: si aspetta quello nell'azienda attiva.
+      expect(service.currentUser()).toEqual({ ...mockUser, role: undefined })
+      expect(service.ruoloDiCasa()).toBe('ADMIN')
+    })
+  })
+
+  describe('ruolo nell azienda attiva', () => {
+    const azienda = (ruolo: string) => ({ id: 'c', ragioneSociale: 'C', partitaIva: '1', ruolo })
+
+    it('un altro utente sullo stesso browser non eredita il ruolo del precedente', () => {
+      const service = makeService()
+      service.completeSpidLogin('a', 'r').subscribe()
+      httpMock.expectOne(`${api}/auth/profile`).flush(mockUser)
+      service.caricaRuolo().subscribe()
+      httpMock.expectOne(`${api}/me/company`).flush(azienda('ADMIN'))
+      expect(service.currentUser()?.role).toBe('ADMIN')
+
+      service.clearSession()
+      service.completeSpidLogin('b', 'r').subscribe()
+      httpMock.expectOne(`${api}/auth/profile`).flush({ ...mockUser, id: 'user-2' })
+      expect(service.currentUser()?.role).toBeUndefined()
     })
   })
 
@@ -114,6 +134,38 @@ describe('AuthService', () => {
       const [prefisso, nonce] = relayState(url).split('.')
       expect(prefisso).toBe('ufficio')
       expect(sessionStorage.getItem('loginNonce')).toBe(nonce)
+    })
+  })
+
+  describe('cambio di azienda durante un impersonificazione', () => {
+    it('senza refresh token nella risposta toglie quello precedente', () => {
+      const service = makeService()
+      localStorage.setItem('refreshToken', 'rt-vecchio')
+      service.salvaTokenCambioAzienda({ accessToken: 'at-nuovo' })
+      expect(localStorage.getItem('accessToken')).toBe('at-nuovo')
+      expect(localStorage.getItem('refreshToken')).toBeNull()
+    })
+
+    it('uno switch normale salva anche il refresh token', () => {
+      const service = makeService()
+      service.salvaTokenCambioAzienda({ accessToken: 'a', refreshToken: 'r' })
+      expect(localStorage.getItem('refreshToken')).toBe('r')
+    })
+
+    it('all uscita il super admin ritrova la propria sessione', () => {
+      const service = makeService()
+      localStorage.setItem('wf_impersonator_token', 'at-super')
+      localStorage.setItem('wf_impersonator_refresh', 'rt-super')
+      localStorage.setItem('wf_impersonating_name', 'Mario')
+      service.salvaTokenCambioAzienda({ accessToken: 'at-switch' })
+
+      service.ripristinaSessioneImpersonatore()
+
+      expect(localStorage.getItem('accessToken')).toBe('at-super')
+      expect(localStorage.getItem('refreshToken')).toBe('rt-super')
+      expect(localStorage.getItem('wf_impersonator_token')).toBeNull()
+      expect(localStorage.getItem('wf_impersonator_refresh')).toBeNull()
+      expect(localStorage.getItem('wf_impersonating_name')).toBeNull()
     })
   })
 
@@ -205,6 +257,31 @@ describe('AuthService', () => {
       httpMock.expectOne(`${api}/auth/logout`).flush(null)
       expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
     })
+
+    it('se la rimozione non risponde, dopo 2 secondi parte il logout col suo tempo intero', fakeAsync(() => {
+      const service = makeService()
+      localStorage.setItem('accessToken', 'at')
+      localStorage.setItem('refreshToken', 'rt')
+      localStorage.setItem(
+        'wasteflow.push.ufficio.endpoint',
+        'https://fcm.googleapis.com/fcm/send/abcdefgh'
+      )
+      service.logout().subscribe()
+      const rimozione = httpMock.expectOne(`${api}/push/sottoscrizione/annulla`)
+
+      tick(2000)
+      expect(rimozione.cancelled).toBe(true)
+      const req = httpMock.expectOne(`${api}/auth/logout`)
+      expect(req.request.body).toEqual({ refreshToken: 'rt' })
+
+      // I 2 secondi della rimozione non si tolgono ai 5 del logout.
+      tick(4999)
+      expect(req.cancelled).toBeFalsy()
+      tick(1)
+      expect(req.cancelled).toBe(true)
+      expect(localStorage.getItem('accessToken')).toBeNull()
+      expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'])
+    }))
   })
 
   describe('isTokenValid', () => {
@@ -259,7 +336,7 @@ describe('AuthService', () => {
 
       const req = httpMock.expectOne(`${api}/auth/profile`)
       req.flush(mockUser)
-      expect(service.currentUser()).toEqual(mockUser)
+      expect(service.currentUser()?.firstName).toBe('Admin')
     })
 
     it('su errore 5xx transitorio NON cancella la sessione (token preservati)', () => {
@@ -291,7 +368,7 @@ describe('AuthService', () => {
 
       httpMock.expectOne(`${api}/auth/profile`).flush(mockUser)
 
-      expect(service.currentUser()).toEqual(mockUser)
+      expect(service.currentUser()?.firstName).toBe('Admin')
       expect(service.isAuthenticated()).toBe(true)
     })
   })

@@ -11,6 +11,15 @@ const KEY = 'chiave-api'
 const fattura = id =>
   `<p:FatturaElettronica><CessionarioCommittente><DatiAnagrafici><IdFiscaleIVA><IdPaese>IT</IdPaese><IdCodice>${id}</IdCodice></IdFiscaleIVA></DatiAnagrafici></CessionarioCommittente></p:FatturaElettronica>`
 
+/**
+ * Server aperti dal test in corso. Li chiude `afterEach` anche quando un'asserzione fallisce: un server
+ * rimasto in ascolto tiene vivo il processo e `node --test` non termina piu' (job di CI appeso).
+ */
+const aperti = []
+test.afterEach(async () => {
+  await Promise.all(aperti.splice(0).map(chiudi => chiudi()))
+})
+
 /** Riceve i webhook e li accumula. */
 async function ricevitore(stato = 200) {
   const ricevuti = []
@@ -24,6 +33,7 @@ async function ricevitore(stato = 200) {
     })
   })
   await new Promise(r => srv.listen(0, '127.0.0.1', r))
+  aperti.push(() => srv.close())
   return { ricevuti, url: `http://127.0.0.1:${srv.address().port}`, chiudi: () => srv.close() }
 }
 
@@ -34,6 +44,7 @@ async function avvia(opzioni = {}) {
     attesaRitentoMs: 5,
     ...opzioni,
   })
+  aperti.push(() => fake.chiudi())
   await new Promise(r => fake.server.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${fake.server.address().port}`
   const chiama = (metodo, percorso, corpo, intestazioni = {}) =>
@@ -305,10 +316,12 @@ test('webhook ritentato fino a un 2xx (almeno una volta)', async () => {
     res.end()
   })
   await new Promise(r => srv.listen(0, '127.0.0.1', r))
+  aperti.push(() => srv.close())
   const f = await configurata(`http://127.0.0.1:${srv.address().port}/h`)
   await invia(f, '12345678900', 'k1')
-  await attendi(() => n === 3)
-  assert.equal(f.stato().webhookConsegnati, 1)
+  // La consegna si conta quando il mittente ha letto il 2xx, dopo che il ricevitore ha contato la chiamata.
+  await attendi(() => f.stato().webhookConsegnati === 1)
+  assert.equal(n, 3)
   await f.chiudi()
   srv.close()
 })

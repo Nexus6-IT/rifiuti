@@ -516,3 +516,53 @@ describe('PUT /fir/:id — catena HTTP con azienda selezionata', () => {
     })
   })
 })
+
+describe('GET /fir — ricerca', () => {
+  let app: INestApplication
+  let elenco: { execute: jest.Mock }
+
+  beforeEach(async () => {
+    elenco = {
+      execute: jest
+        .fn()
+        .mockResolvedValue(Result.ok({ items: [], total: 0, page: 1, limit: 10, totalPages: 0 })),
+    }
+    const moduleRef = await Test.createTestingModule({
+      controllers: [FIRControllerV2],
+      providers: [{ provide: ListFIRsQueryHandler, useValue: elenco }],
+    })
+      .useMocker(() => ({}))
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate: (context: ExecutionContext) => {
+          context.switchToHttp().getRequest().user = { id: 'u1', tenantId: CLIENTE }
+          return true
+        },
+      })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile()
+    app = moduleRef.createNestApplication()
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
+    )
+    await app.init()
+  })
+
+  afterEach(async () => {
+    await app.close()
+  })
+
+  it('passa il testo, senza spazi ai lati, ai filtri dell elenco', async () => {
+    await request(app.getHttpServer()).get('/fir?cerca=%20000123%20').expect(200)
+    expect(elenco.execute.mock.calls[0][0].filters).toEqual({ cerca: '000123' })
+  })
+
+  it('un testo vuoto non filtra; oltre 100 caratteri e rifiutato', async () => {
+    await request(app.getHttpServer()).get('/fir?cerca=%20').expect(200)
+    expect(elenco.execute.mock.calls[0][0].filters).toBeUndefined()
+    await request(app.getHttpServer())
+      .get(`/fir?cerca=${'9'.repeat(101)}`)
+      .expect(400)
+  })
+})

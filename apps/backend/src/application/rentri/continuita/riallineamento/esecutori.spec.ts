@@ -45,7 +45,6 @@ function porte(o: Partial<PorteRiallineamento> = {}): jest.Mocked<PorteRiallinea
     copiaCartaceaRegistrata: jest.fn().mockResolvedValue(false),
     scansioneDifferita: jest.fn().mockResolvedValue(null),
     caricaScansioneDifferita: jest.fn().mockResolvedValue({ ok: true }),
-    annullaScansioniDifferite: jest.fn().mockResolvedValue(undefined),
     annotazioniDaTrasmettere: jest.fn().mockResolvedValue(0),
     annotazioniDaPersona: jest.fn().mockResolvedValue(0),
     trasmettiRegistro: jest.fn().mockResolvedValue(undefined),
@@ -441,20 +440,11 @@ describe('CONTROLLI_LOCALI', () => {
       const c = CONTROLLI_LOCALI[tipo]
       expect(await c?.(ctx(tipo), p)).toMatchObject({ tipo: 'NON_DOVUTA' })
     }
-    // La scansione salvata di un FIR annullato si annulla (file cancellato), solo per la copia cartacea.
-    expect(p.annullaScansioniDifferite).toHaveBeenCalledTimes(1)
-    expect(p.annullaScansioniDifferite).toHaveBeenCalledWith('t1', 'f1')
     // FIR digitale: l'annullo non scioglie l'incertezza, decide l'esecutore (I5).
     expect(CONTROLLI_LOCALI.FIR_DIGITALE_DA_VERIFICARE).toBeUndefined()
-    expect(CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE).toBeDefined()
+    expect(CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE).toBeUndefined()
     expect(CONTROLLI_LOCALI.OPERAZIONE_SOSPESA).toBeUndefined()
     expect(CONTROLLI_LOCALI.TRASMISSIONE_REGISTRO).toBeUndefined()
-  })
-
-  it('NUMERO_DA_ANNULLARE: scarta la scansione salvata del FIR e lascia la voce a gesto (null)', async () => {
-    const p = porte()
-    expect(await CONTROLLI_LOCALI.NUMERO_DA_ANNULLARE?.(ctx('NUMERO_DA_ANNULLARE'), p)).toBeNull()
-    expect(p.annullaScansioniDifferite).toHaveBeenCalledWith('t1', 'f1')
   })
 
   it('COPIA_CARTACEA: copia gia registrata = FATTA, altrimenti nessuna decisione', async () => {

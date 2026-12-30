@@ -203,4 +203,14 @@ describe('AgentiPesaComponent (DOM)', () => {
     expect(q('ag-codice-g1')).not.toBeNull()
     expect(q('ag-stato-g1')!.textContent).toContain('In attesa di abbinamento')
   })
+
+  it('rigenerando il codice, senza campi da compilare, il focus entra comunque nella finestra', async () => {
+    apri([agente({ stato: 'IN_ATTESA', strumenti: [] })])
+    qb('ag-codice-g1')!.click()
+    fixture.detectChanges()
+    await fixture.whenStable()
+    await new Promise(r => setTimeout(r, 30))
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull()
+    expect(document.activeElement?.textContent).toContain('Annulla')
+  })
 })

@@ -22,6 +22,7 @@ import { STILI_PESE } from './pese-stili'
       [modal]="true"
       [style]="{ width: '520px', maxWidth: '95vw' }"
       closeAriaLabel="Chiudi la finestra"
+      [focusOnShow]="false"
       (onShow)="mettiAFuoco()"
     >
       <p data-testid="md-messaggio" class="nota">{{ messaggio }}</p>

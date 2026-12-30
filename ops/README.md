@@ -375,9 +375,10 @@ documenti non in bozza: il trigger li protegge anche dalla cascata. Nei test si 
 `pulisciTenantDiTest` (`SET LOCAL session_replication_role = replica`, serve un superuser: e' il
 proprietario del database di test).
 
-**Cancellazione di un'azienda con registro (I3, migration `20261121110000_tenants_registro_protetto`).**
+**Cancellazione di un'azienda con registro (I3, migration `20261121110000_tenants_registro_protetto`, estesa alle
+fatture ricevute da `20261228120000_fatture_ricevute_pilota`).**
 Il trigger `tenants_registro_protetto` rifiuta (`23514`, messaggio senza dati) `DELETE FROM tenants` se
-l'azienda ha movimenti, FIR o lotti di import. Per una pulizia voluta (solo ambienti di prova) il
+l'azienda ha movimenti, FIR, lotti di import o fatture ricevute. Per una pulizia voluta (solo ambienti di prova) il
 proprietario superuser imposta nella transazione `SET LOCAL app.consenti_cancellazione_azienda = 'on'`;
 da `wasteflow_app` e `wasteflow_sistema` il flag non ha effetto. Nei test: `cancellaAziendeDiProva`.
 Rollback: `DROP TRIGGER tenants_registro_protetto ON tenants; DROP FUNCTION tenants_registro_protetto_fn();`.
@@ -829,7 +830,38 @@ lento non occupa il posto.
   destinatario. La finestra parte da 3 giorni fa oppure, se e' piu' indietro, da un giorno prima dell'ultimo
   giro riuscito, con un tetto di 60 giorni.
 - **Riapertura:** gli eventi della riconciliazione chiusi per un guasto (provider o archiviazione) si riaprono;
-  finche' il guasto dura arriva un avviso al giorno per ogni fattura ferma.
+  finche' il guasto dura arriva un avviso al giorno per ogni fattura ferma. Dopo un cambio di account
+  (`configurazioni_sdi.collegamento_dal`) gli arrivi precedenti si riaprono solo se il nuovo account elenca la
+  fattura; gli altri restano fra gli scartati. Finche' ne restano di elencati da riaprire la data non avanza.
+  Un arrivo segnato come risolto da un amministratore non si riapre.
+- **Scarto di una fattura non scaricata:** almeno 5 tentativi, e 24 ore dal primo errore (una se il provider
+  risponde che la fattura non c'e': `FATTURA_NON_DISPONIBILE`).
+- **Ambiente:** ogni evento riporta `SANDBOX` o `PRODUZIONE`. Se la configurazione e' passata all'altro, l'evento si
+  scarta con `AMBIENTE_DIVERSO` senza scaricare. Cambiando provider o ambiente il token del webhook si
+  rigenera da solo e il nuovo indirizzo, mostrato una volta sola, va copiato nel pannello del provider: fino ad
+  allora le fatture ricevute arrivano solo con la riconciliazione.
+- **Vecchio indirizzo dopo un cambio** (`token_webhook_sdi_precedenti`): vale ancora solo per le notifiche delle
+  fatture gia' emesse, col provider, l'ambiente e il segreto di allora; una fattura ricevuta li' non entra in
+  archivio: se e' vera compare fra gli arrivi scartati (`SCARTATA:INDIRIZZO_SOSTITUITO`) e va caricata a mano, se
+  e' di prova si segnala soltanto. Si conserva solo se c'e' un segreto e un invio aperto o concluso da meno di 30 giorni:
+  altrimenti, o dopo la cancellazione, il provider riceve 404 e in WasteFlow non resta traccia della consegna; il
+  job della riconciliazione delle notifiche lo cancella 30 giorni dopo l'ultima conclusione, e comunque 12 mesi dopo
+  il cambio (con una segnalazione se restano invii aperti in produzione). **Dopo una fuga**
+  dell'indirizzo o del segreto serve «Rigenera il token del webhook», che revoca subito tutto: cambiare solo il
+  segreto non revoca i vecchi indirizzi.
+- **Fatture di prova:** `fatture_ricevute.ambiente = 'SANDBOX'` (null = caricata a mano o archiviata prima della
+  colonna, cioe' vera). In elenco hanno l'etichetta «Prova» e non entrano nel conteggio; una fattura di prova e una
+  vera con la stessa chiave convivono. Un file di prova caricato a mano entra come vero,
+  ma se in archivio c'e' gia' come prova serve una conferma.
+- **Account di piattaforma:** serve l'id di configurazione del provider, altrimenti la riconciliazione va in errore
+  senza interrogarlo; l'adattatore deve riportare il cessionario di ogni fattura elencata, con partita IVA
+  E codice fiscale se ci sono (con un Gruppo IVA l'azienda si riconosce solo dal secondo). Le fatture di altre
+  aziende si ignorano e si segnalano, solo col loro numero.
+- **Requisito del provider: id unici per provider e ambiente.** Gli id delle fatture ricevute e degli invii non si
+  devono ripetere, nemmeno fra account diversi: due fatture con lo stesso id sarebbero trattate come una sola.
+  Va verificato prima di collegare un provider reale. Fra prova e produzione possono invece coincidere.
+- **Migration** `20261228120000_fatture_ricevute_pilota`, stesso `lock_timeout` e stesso rimedio. Additiva, tranne
+  due indici unici di `fatture_ricevute` sostituiti da altri piu' larghi: nessun dato cambia.
 - **Rollback del codice con passive in coda:** il codice vecchio le chiude `CORPO_NON_VALIDO` e non si riaprono da
   sole (vanno caricate a mano). Contarle prima:
   `SELECT tenant_id, count(*) FROM eventi_sdi_ricevuti WHERE elaborato_il IS NULL AND corpo->>'tipoEvento' = 'FATTURA_RICEVUTA' GROUP BY 1;`
@@ -876,6 +908,15 @@ GRANT (default privileges di `ops/db-ruoli.sh`).
   digest non e' provata sull'ambiente demo RENTRI** (piano eREGI Q6). Nessuna migration in E7. Guida
   completa, comportamento del job e come accenderlo: `docs/rentri/esportazione-xml-registro.md`.
   Dal pannello del registro «Genera esportazione» funziona comunque (non dipende dall'interruttore).
+- **Interruttori spenti**: `SDI_INVII_ATTIVI`, `CONSERVAZIONE_VERSAMENTI_ATTIVI`, `RENTRI_SONDA_ENTE_ATTIVA`,
+  `RENTRI_COPIA_DIFFERITA_AUTOMATICA` e `RENTRI_AVVISI_EMAIL_ATTIVI` arrivano al container vuoti, cioe' **spenti**. Uno
+  si accende aggiungendo `NOME=true` (testo esatto) a `/opt/rifiuti/.env` e riavviando il backend (`docker compose -p
+  rifiuti --env-file /opt/rifiuti/.env -f docker-compose.prod.yml up -d backend`); si spegne togliendo la riga e
+  riavviando. Prima vanno chiuse le condizioni in `docs/operazioni/sdi-pilota.md`,
+  `docs/operazioni/conservazione-pilota.md` e `docs/rentri/continuita-runbook.md` (§8 e §9).
+  Per tre di loro l'interruttore da solo non basta: il compose non passa ancora le variabili che servono, da
+  aggiungere prima. Sonda: `RENTRI_ENV_TENANT_ID` (senza, risponde `CREDENZIALE_ASSENTE` anche se risulta accesa);
+  SDI: `SDI_CREDENTIAL_ENC_KEY`; conservazione: `CONSERVAZIONE_CREDENTIAL_ENC_KEY`.
 - **Controllo dei moduli nel backend**: variabile `MODULI_BACKEND_MODALITA`, default del codice `blocca`;
   in produzione il compose la porta a `registra` per il primo rilascio (09/11), da riportare a `blocca` dopo i log;
   (403 `MODULO_NON_ATTIVO` sulle rotte di un modulo non attivo per l'azienda); `registra` lascia

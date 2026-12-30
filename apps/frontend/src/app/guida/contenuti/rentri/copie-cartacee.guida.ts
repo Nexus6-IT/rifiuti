@@ -38,6 +38,17 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
       passi: ['Aspetta che la continuità sia chiusa.', "Premi **Carica all'ente** sulla riga."],
     },
     {
+      titolo: 'Per rispondere a «È questa la tua copia?»',
+      passi: [
+        'Leggi quando e da chi è stata caricata ogni copia.',
+        'Premi **Scarica** per confrontarla con la tua scansione.',
+        'Premi **È questa** se è la tua: non parte nessun invio.',
+        'Premi **Nessuna di queste** se è diversa.',
+      ],
+      risultato:
+        'Dopo **Nessuna di queste** WasteFlow chiede ancora conferma: presso l’ente le copie saranno due.',
+    },
+    {
       titolo: 'Per cercare le copie nuove',
       passi: ['Premi **Controlla le copie**.'],
     },
@@ -59,6 +70,14 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
     '**Salva la scansione** vale solo per un FIR su carta della continuità in corso, non annullato.',
     'Il numero deve essere quello vidimato del FIR. La tua azienda deve essere il trasportatore.',
     'Le scansioni salvate in continuità non partono da sole: caricale con il pulsante.',
+    '**Questa scansione è già in caricamento**: l’ente non ha ancora dato l’esito. Riprova dopo l’ora scritta nel messaggio.',
+    '**È in corso il caricamento di un altro file**: per lo stesso FIR ne parte uno alla volta. Il messaggio dice quale file e da che ora riprovare.',
+    '**L’ente non mostra in questo momento le copie già caricate**: la copia non è partita. Riprova fra qualche minuto.',
+    '**La copia può risultare doppia**: un invio è rimasto senza esito e l’ente non mostra la copia. Controlla sul portale RENTRI prima di premere **Carica lo stesso**.',
+    'WasteFlow chiede conferma anche quando per il FIR è già registrata una copia. Se è quella giusta, premi **Non caricare**.',
+    '**È questa la tua copia?**: l’ente ha una copia che WasteFlow non riconosce. Finché non rispondi, la scansione non parte.',
+    'WasteFlow registra chi ha confermato e che cosa ha risposto.',
+    '**Non serve più**: il FIR è annullato, la copia è già caricata o non è dovuta. La scansione resta finché non premi **Elimina**.',
     'Con la continuità attiva non puoi controllare, confermare o caricare copie presso l’ente.',
     '**Elimina** cancella il file salvato: dovrai caricarlo di nuovo.',
     "Il collegamento con RENTRI può essere sull'ambiente di prova dell'ente.",
@@ -94,5 +113,5 @@ export const GUIDA_RENTRI_COPIE_CARTACEE: GuidaPagina = {
     },
   ],
   collegate: ['/rentri/continuita'],
-  versione: 1,
+  versione: 3,
 }

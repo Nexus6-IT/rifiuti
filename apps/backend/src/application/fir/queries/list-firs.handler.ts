@@ -20,15 +20,18 @@ export class ListFIRsQueryHandler {
       onNonLeggibile: id => nonLeggibili.push(id),
     })
 
+    const testo = query.filters?.cerca?.trim().toLowerCase()
+    const trovati = testo ? allFirs.filter(fir => corrisponde(fir, testo)) : allFirs
+
     // 2. Apply pagination
     const page = query.pagination?.page || 1
     const limit = query.pagination?.limit || 10
     const offset = (page - 1) * limit
 
-    const paginatedFirs = allFirs.slice(offset, offset + limit)
+    const paginatedFirs = trovati.slice(offset, offset + limit)
 
     // 3. Calculate pagination metadata
-    const total = allFirs.length
+    const total = trovati.length
     const totalPages = Math.ceil(total / limit)
 
     const result: PaginatedResult<FIR> = {
@@ -42,4 +45,17 @@ export class ListFIRsQueryHandler {
 
     return Result.ok(result)
   }
+}
+
+/** Gli stessi campi dell'etichetta con cui l'interfaccia mostra il formulario nei selettori. */
+function corrisponde(fir: FIR, testo: string): boolean {
+  // Il CER si scrive con o senza spazi ("15 01 01" o "150101").
+  const senzaSpazi = (valore: string) => valore.replace(/\s/g, '')
+  if (senzaSpazi(fir.rifiuto.cerCode).includes(senzaSpazi(testo))) return true
+  return [
+    fir.numeroProgressivo ?? `bozza ${fir.id.slice(0, 8)}`,
+    fir.rentriNumeroFir,
+    fir.produttore?.ragioneSociale,
+    fir.destinatario?.ragioneSociale,
+  ].some(campo => campo?.toLowerCase().includes(testo))
 }

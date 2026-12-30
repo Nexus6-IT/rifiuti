@@ -24,11 +24,13 @@ import { contrassegnoAzienda } from '../utils/contrassegno-azienda'
 import { environment } from '../../../environments/environment'
 import { LegamiService } from '../../features/legami/legami.service'
 import { rottaVoceAttiva, titoloShell, VoceShell } from './navigazione-shell'
+import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 import { SegnoMarchioComponent } from './segno-marchio.component'
 import { StatoEnteBannerComponent } from '../../features/rentri/continuita/stato-ente-banner.component'
 import { GuidaGuscioComponent } from '../../guida/guida-guscio.component'
 import { GuidaInvitoComponent } from '../../guida/guida-invito.component'
 import { GuidaPulsanteComponent } from '../../guida/guida-pulsante.component'
+import { puoCreareFir } from '../../features/fir/fir-permissions'
 
 interface AdminTenant {
   id: string
@@ -112,6 +114,7 @@ export function ordinaAziendePerGruppo(
     NotificationBellComponent,
     SegnoMarchioComponent,
     StatoEnteBannerComponent,
+    AvvisoRuoloComponent,
     GuidaGuscioComponent,
     GuidaInvitoComponent,
     GuidaPulsanteComponent,
@@ -284,6 +287,8 @@ export function ordinaAziendePerGruppo(
           </ng-template>
         </p-sidebar>
 
+        <app-avviso-ruolo (aziendaCambiata)="rileggiAzienda()" />
+
         <!-- Stato dell'ente RENTRI e continuita': sotto la topbar, sopra il contenuto -->
         @if (mostraBannerRentri()) {
           <app-stato-ente-banner />
@@ -307,7 +312,7 @@ export function ordinaAziendePerGruppo(
         @for (item of navMain; track item.route) {
           <!-- La Dashboard è sempre visibile; le altre voci dipendono dalla feature. -->
           @if (
-            (!item.feature || ff.has(item.feature)) && (!item.adminOnly || canSeeAdminSection())
+            (!item.feature || ff.has(item.feature)) && (!item.adminOnly || amministraAzienda())
           ) {
             <li>
               <a
@@ -1259,9 +1264,18 @@ export class LayoutComponent implements OnInit {
     return !!role && role !== 'AUTISTA' && this.ff.has('rentri')
   })
 
-  /** La sezione Amministrazione è visibile a SUPER_ADMIN e ADMIN (voce Utenti). */
-  readonly canSeeAdminSection = computed(() => {
+  /** Amministratore dell'azienda ATTIVA: voci `adminOnly` del menu e delle impostazioni. */
+  readonly amministraAzienda = computed(() => {
     const role = this.authService.currentUser()?.role
+    return role === 'SUPER_ADMIN' || role === 'ADMIN'
+  })
+
+  /**
+   * La sezione Amministrazione (Utenti, Le mie aziende) è visibile a SUPER_ADMIN e ADMIN di CASA: opera
+   * sul proprio account, e il backend la giudica col ruolo di casa (`@RuoloDelToken`).
+   */
+  readonly canSeeAdminSection = computed(() => {
+    const role = this.authService.ruoloDiCasa()
     return role === 'SUPER_ADMIN' || role === 'ADMIN'
   })
 
@@ -1271,7 +1285,7 @@ export class LayoutComponent implements OnInit {
    * aziende entro la quota assegnata).
    */
   readonly canSeeTenants = computed(() => {
-    const role = this.authService.currentUser()?.role
+    const role = this.authService.ruoloDiCasa()
     return role === 'SUPER_ADMIN' || role === 'ADMIN'
   })
 
@@ -1408,6 +1422,8 @@ export class LayoutComponent implements OnInit {
     /** Una chiave, oppure un elenco: la voce compare se è attivo almeno uno dei moduli. */
     feature: string | string[]
     adminOnly?: boolean
+    /** Voce visibile a SUPER_ADMIN, ADMIN e OPERATOR (non al VIEWER). */
+    operativoOnly?: boolean
     /** Voce visibile al solo SUPER_ADMIN (piu' restrittiva di `adminOnly`). */
     superAdminOnly?: boolean
   }[] = [
@@ -1452,6 +1468,14 @@ export class LayoutComponent implements OnInit {
       route: '/rentri/continuita',
       icon: 'pi pi-exclamation-circle',
       feature: 'rentri',
+    },
+    {
+      // Salute del collegamento da dati locali: backend SUPER_ADMIN/ADMIN/OPERATOR.
+      label: 'Diagnostica RENTRI',
+      route: '/rentri/diagnostica',
+      icon: 'pi pi-heart',
+      feature: 'rentri',
+      operativoOnly: true,
     },
     {
       // Trasmissione dei dati dei FIR pericolosi (FIR in viaggio, P12): backend @RichiedeModulo('rentri'), lettura
@@ -1516,7 +1540,8 @@ export class LayoutComponent implements OnInit {
     this.navImpostazioni.filter(
       item =>
         [item.feature].flat().some(f => this.ff.has(f)) &&
-        (!item.adminOnly || this.canSeeAdminSection()) &&
+        (!item.adminOnly || this.amministraAzienda()) &&
+        (!item.operativoOnly || puoCreareFir(this.authService.currentUser()?.role)) &&
         (!item.superAdminOnly || this.isSuperAdmin())
     )
   )
@@ -1671,6 +1696,14 @@ export class LayoutComponent implements OnInit {
     }
   }
 
+  /** Azienda cambiata in un'altra scheda: menu e nome dell'azienda, senza ricaricare la pagina. */
+  rileggiAzienda(): void {
+    this.detectImpersonation()
+    this.ff.ricarica().subscribe(() => this.caricaContatoreLegami())
+    if (this.isSuperAdmin()) this.loadAdminTenants()
+    else this.loadUserTenants(false)
+  }
+
   /** Il numero è un di più: se la chiamata fallisce la voce resta senza contatore. */
   private caricaContatoreLegami(): void {
     if (!this.ff.has('contratti')) return
@@ -1693,7 +1726,7 @@ export class LayoutComponent implements OnInit {
    * `name`/`ragioneSociale`/`tenantName`. Se ne restituisce <2, il template
    * mostra il semplice placeholder col nome dell'azienda.
    */
-  private loadUserTenants(): void {
+  private loadUserTenants(tornaACasa = true): void {
     this.http
       .get<{ tenants?: any[]; currentTenantId?: string | null }>(`${environment.apiUrl}/me/tenants`)
       .subscribe({
@@ -1709,6 +1742,10 @@ export class LayoutComponent implements OnInit {
           })
           this.userTenants.set(ordinaAziendePerGruppo(mapped))
           this.currentUserTenantId.set(res?.currentTenantId ?? null)
+          // L'azienda del token non e' piu' accessibile e ne resta una sola: il selettore non c'e', quindi
+          // ci si torna da soli (con piu' aziende sceglie l'utente).
+          if (tornaACasa && res && !res.currentTenantId && mapped.length === 1)
+            this.onUserTenantChange(mapped[0].id)
         },
         error: () => this.userTenants.set([]),
       })
@@ -1730,8 +1767,7 @@ export class LayoutComponent implements OnInit {
       }>(`${environment.apiUrl}/me/switch-tenant`, { tenantId })
       .subscribe({
         next: res => {
-          if (res?.accessToken) localStorage.setItem('accessToken', res.accessToken)
-          if (res?.refreshToken) localStorage.setItem('refreshToken', res.refreshToken)
+          if (res?.accessToken) this.authService.salvaTokenCambioAzienda(res)
           window.location.reload()
         },
         error: () => {
@@ -1847,19 +1883,7 @@ export class LayoutComponent implements OnInit {
     if (typeof window === 'undefined' || !window.localStorage) {
       return
     }
-    const impersonatorToken = localStorage.getItem('wf_impersonator_token')
-    const impersonatorRefresh = localStorage.getItem('wf_impersonator_refresh')
-
-    if (impersonatorToken) {
-      localStorage.setItem('accessToken', impersonatorToken)
-    }
-    if (impersonatorRefresh) {
-      localStorage.setItem('refreshToken', impersonatorRefresh)
-    }
-
-    localStorage.removeItem('wf_impersonator_token')
-    localStorage.removeItem('wf_impersonator_refresh')
-    localStorage.removeItem('wf_impersonating_name')
+    this.authService.ripristinaSessioneImpersonatore()
 
     // Reload completo → si torna ad operare come super amministratore.
     window.location.href = '/dashboard'

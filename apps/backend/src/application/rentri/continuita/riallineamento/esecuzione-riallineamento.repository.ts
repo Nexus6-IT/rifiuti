@@ -1,25 +1,26 @@
 import { Injectable } from '@nestjs/common'
+import type { Prisma } from '@prisma/client'
 import { TenantContext } from '../../../../core/context/tenant-context'
 import {
   type RiallineamentoStato,
   type RiallineamentoTipo,
 } from '../../../../domain/rentri/continuita/codici'
 import { PrismaSistemaService } from '../../../../infrastructure/persistence/prisma-sistema.service'
+import { PREFISSO_ESITO_INCERTO } from '../../copie-cartacee-rentri.port'
 import { PrismaService } from '../../../../infrastructure/persistence/prisma.service'
 
 /** Dopo questi errori la voce resta `IN_ERRORE` e passa all'utente («Riprova», §5.3). */
 export const MAX_TENTATIVI_VOCE = 5
 
 /**
- * Tipi di voce che il job guarda (`OPERAZIONE_SOSPESA` non la tocca mai). `NUMERO_DA_ANNULLARE` e' a gesto e non ha
- * esecutore: il job ne applica solo il controllo locale, che scarta la scansione salvata del FIR annullato (P3a).
+ * Tipi di voce che il job guarda. `OPERAZIONE_SOSPESA` e `NUMERO_DA_ANNULLARE` non hanno ne' esecutore ne' controllo
+ * locale: le lavora solo l'utente.
  */
 export const TIPI_GESTITI_DAL_JOB: readonly RiallineamentoTipo[] = [
   'FIR_DIGITALE_DA_VERIFICARE',
   'TRASMISSIONE_PERICOLOSO',
   'TRASMISSIONE_REGISTRO',
   'COPIA_CARTACEA',
-  'NUMERO_DA_ANNULLARE',
 ]
 
 /** Tipi con un esecutore automatico: si leggono a parte, cosi' le voci a gesto (tante) non li nascondono. */
@@ -27,6 +28,12 @@ const TIPI_AUTOMATICI: readonly RiallineamentoTipo[] = [
   'FIR_DIGITALE_DA_VERIFICARE',
   'TRASMISSIONE_REGISTRO',
 ]
+
+/**
+ * Tipi la cui voce `IN_ERRORE` passa ancora dal controllo locale (mai dall'esecutore): li chiude un gesto dell'utente
+ * altrove (copia caricata a mano, FIR annullato), e senza rileggerli resterebbero in errore per sempre.
+ */
+const TIPI_IN_ERRORE_DA_RIVEDERE: readonly RiallineamentoTipo[] = ['COPIA_CARTACEA']
 
 /** Una voce aperta come serve all'esecuzione. */
 export interface VoceEsecuzione {
@@ -84,22 +91,60 @@ export class EsecuzioneRiallineamentoRepository {
     private readonly sistema: PrismaSistemaService
   ) {}
 
-  /** Aziende con almeno una voce da guardare (da fare o con il lock scaduto), ordine stabile per id. */
+  /**
+   * Aziende con almeno una voce da guardare (da fare o con il lock scaduto), ordine stabile per id. Con sole voci
+   * `IN_ERRORE` un'azienda entra solo se c'e' qualcosa da chiudere (vedi {@link tenantConErroriRisolti}): le voci in
+   * errore restano finche' l'utente non agisce e occuperebbero per sempre un posto nella rotazione.
+   */
   async tenantConVociAperte(adesso: Date): Promise<string[]> {
-    const righe = await this.sistema.rentriRiallineamento.findMany({
-      where: {
-        tipo: { in: [...TIPI_GESTITI_DAL_JOB] },
-        OR: [
-          { stato: 'DA_FARE' },
-          { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
-        ],
-      },
-      select: { tenantId: true },
-      distinct: ['tenantId'],
-      orderBy: { tenantId: 'asc' },
-      take: 5000,
-    })
-    return righe.map(r => r.tenantId)
+    const [aperte, risolte] = await Promise.all([
+      this.sistema.rentriRiallineamento.findMany({
+        where: {
+          tipo: { in: [...TIPI_GESTITI_DAL_JOB] },
+          OR: [
+            { stato: 'DA_FARE' },
+            { stato: 'IN_CORSO', OR: [{ bloccataFino: null }, { bloccataFino: { lt: adesso } }] },
+          ],
+        },
+        select: { tenantId: true },
+        distinct: ['tenantId'],
+        orderBy: { tenantId: 'asc' },
+        take: 5000,
+      }),
+      this.tenantConErroriRisolti(),
+    ])
+    return [...new Set([...aperte.map(r => r.tenantId), ...risolte])].sort()
+  }
+
+  /**
+   * Aziende con una voce {@link TIPI_IN_ERRORE_DA_RIVEDERE} in errore che il controllo locale puo' chiudere: FIR
+   * annullato, scansione gia' caricata, o copia registrata per il FIR (anche senza FIR, dal numero vidimato). Le stesse
+   * condizioni di `CONTROLLI_LOCALI.COPIA_CARTACEA`.
+   */
+  private async tenantConErroriRisolti(): Promise<string[]> {
+    const righe = await this.sistema.$queryRaw<Array<{ tenant: string }>>`
+      SELECT DISTINCT r."tenant_id"::text AS "tenant"
+        FROM "rentri_riallineamenti" r
+        JOIN "firs" f ON f."id" = r."oggetto_id" AND f."tenant_id" = r."tenant_id"
+       WHERE r."stato"::text = 'IN_ERRORE'
+         AND r."tipo"::text = ANY(${[...TIPI_IN_ERRORE_DA_RIVEDERE]}::text[])
+         AND (f."status"::text = 'CANCELLED'
+              OR EXISTS (
+                SELECT 1 FROM "rentri_copie_cartacee_differite" d
+                 WHERE d."tenant_id" = r."tenant_id" AND d."fir_id" = f."id" AND d."stato" = 'CARICATA')
+              OR EXISTS (
+                SELECT 1 FROM "fir_copie_cartacee_rentri" c
+                 WHERE c."tenant_id" = r."tenant_id" AND c."verso" = 'CARICATA'
+                   AND c."identificativo_ente" NOT LIKE ${`${PREFISSO_ESITO_INCERTO}%`}
+                   AND (c."fir_id" = f."id"
+                        OR (c."fir_id" IS NULL AND c."numero_fir" IN (
+                              SELECT upper(regexp_replace(v."numero_fir", '[[:space:]/_-]', '', 'g'))
+                                FROM "rentri_numeri_vidimati" v
+                               WHERE v."tenant_id" = r."tenant_id" AND v."fir_id" = f."id"
+                                 AND v."stato"::text = 'USATO')))))
+       ORDER BY 1
+       LIMIT 5000`
+    return righe.map(r => r.tenant)
   }
 
   /**
@@ -137,7 +182,10 @@ export class EsecuzioneRiallineamentoRepository {
     })
   }
 
-  /** Le voci aperte dell'azienda (da fare o con il lock scaduto), dei tipi gestiti dal job. */
+  /**
+   * Le voci dell'azienda da guardare, dei tipi gestiti dal job: da fare, con il lock scaduto e le `IN_ERRORE` che un
+   * gesto dell'utente puo' avere risolto (solo per il controllo locale: non si rieseguono).
+   */
   async vociAperte(tenantId: string, adesso: Date): Promise<VoceEsecuzione[]> {
     return this.nelTenant(tenantId, async () => {
       const aperta = [
@@ -148,17 +196,21 @@ export class EsecuzioneRiallineamentoRepository {
         },
       ]
       // Automatiche e a gesto in due letture: oltre 500 voci a gesto non devono nascondere le automatiche (M6).
-      const [automatiche, aGesto] = await Promise.all(
-        [[...TIPI_AUTOMATICI], TIPI_GESTITI_DAL_JOB.filter(t => !TIPI_AUTOMATICI.includes(t))].map(
-          tipi =>
-            this.prisma.rentriRiallineamento.findMany({
-              where: { tenantId, tipo: { in: tipi }, OR: aperta },
-              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-              take: 500,
-            })
-        )
-      )
-      const righe = [...automatiche, ...aGesto]
+      const leggi = (where: Prisma.RentriRiallineamentoWhereInput) =>
+        this.prisma.rentriRiallineamento.findMany({
+          where: { tenantId, ...where },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 500,
+        })
+      const [automatiche, aGesto, inErrore] = await Promise.all([
+        leggi({ tipo: { in: [...TIPI_AUTOMATICI] }, OR: aperta }),
+        leggi({
+          tipo: { in: TIPI_GESTITI_DAL_JOB.filter(t => !TIPI_AUTOMATICI.includes(t)) },
+          OR: aperta,
+        }),
+        leggi({ tipo: { in: [...TIPI_IN_ERRORE_DA_RIVEDERE] }, stato: 'IN_ERRORE' }),
+      ])
+      const righe = [...automatiche, ...aGesto, ...inErrore]
       const idFir = righe.filter(r => r.oggettoTipo === 'FIR').map(r => r.oggettoId)
       const date = idFir.length
         ? await this.prisma.fIR.findMany({

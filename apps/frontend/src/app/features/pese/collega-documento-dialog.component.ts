@@ -33,6 +33,7 @@ const LIMITE = 100
       [modal]="true"
       [style]="{ width: '680px', maxWidth: '95vw' }"
       closeAriaLabel="Chiudi la finestra del collegamento"
+      [focusOnShow]="false"
       (onShow)="mettiAFuoco()"
     >
       <div class="schede" role="group" aria-label="Tipo di documento">

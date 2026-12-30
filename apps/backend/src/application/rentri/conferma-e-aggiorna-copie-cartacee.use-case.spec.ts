@@ -46,7 +46,13 @@ describe('copie cartacee ricevute', () => {
   })
 
   function costruisci(
-    opzioni: { elenco?: any[] | Error; fir?: FIR | null; cfTenant?: string | null } = {}
+    opzioni: {
+      elenco?: any[] | Error
+      fir?: FIR | null
+      cfTenant?: string | null
+      /** FIR che ha consumato il numero vidimato (cartaceo di continuita'). */
+      vidimato?: string
+    } = {}
   ) {
     const cartacee = new CopieCartaceeRentriInMemoria()
     const f = opzioni.fir === undefined ? fir() : opzioni.fir
@@ -68,6 +74,7 @@ describe('copie cartacee ricevute', () => {
         paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: elenco.length },
       })
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue(opzioni.vidimato ? [{ firId: opzioni.vidimato }] : []),
       tenant: {
         findUnique: jest.fn().mockResolvedValue({
           codiceFiscale: opzioni.cfTenant === undefined ? null : opzioni.cfTenant,
@@ -97,12 +104,37 @@ describe('copie cartacee ricevute', () => {
       client as any,
       cartacee,
       moduli as any,
-      prisma as any
+      prisma as any,
+      unita as any
     )
     return { aggiorna, conferma, scarica, client, cartacee, firRepo }
   }
 
   describe('aggiornamento', () => {
+    it('FIR di continuita: la copia ricevuta si aggancia dal numero vidimato consumato', async () => {
+      const f = fir()
+      ;(f as any)._rentriNumeroFir = undefined
+      const { aggiorna, cartacee, firRepo } = costruisci({
+        elenco: [voce()],
+        fir: f,
+        vidimato: f.id,
+      })
+      firRepo.findByRentriNumeroFir.mockResolvedValue(null)
+      jest.spyOn(f, 'rentriNumeroFir', 'get').mockReturnValue(undefined as any)
+      await aggiorna.execute(TENANT)
+      expect(cartacee.righe[0].firId).toBe(f.id)
+    })
+
+    it('una copia gia ricollegata non si scollega se il FIR non si trova piu dal numero', async () => {
+      const { aggiorna, cartacee, firRepo } = costruisci({ elenco: [voce()] })
+      await aggiorna.execute(TENANT)
+      const firId = cartacee.righe[0].firId
+      expect(firId).not.toBeNull()
+      firRepo.findByRentriNumeroFir.mockResolvedValue(null)
+      await aggiorna.execute(TENANT)
+      expect(cartacee.righe[0].firId).toBe(firId)
+    })
+
     it('il numero FIR restituito con separatori si aggancia al FIR locale e si registra normalizzato', async () => {
       const { aggiorna, firRepo, cartacee } = costruisci({
         elenco: [voce({ numero_fir: 'BCDFG-000001 BC' })],
@@ -455,6 +487,23 @@ describe('copie cartacee ricevute', () => {
         Object.assign(new Error('x'), { status: 404 })
       )
       await expect(scarica.execute(TENANT, id)).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_NON_DISPONIBILE' },
+      })
+    })
+
+    it('copia presso l ente da riconoscere: si scarica con la propria unita locale', async () => {
+      const { scarica, client } = await conCopia()
+      client.documentoCopiaCartaceaCaricata.mockResolvedValue({
+        nome_file: 'fuori.pdf',
+        content: Buffer.from('%PDF-1.4 x').toString('base64'),
+      })
+      const doc = await scarica.daRiconoscere(TENANT, 'fuori-1')
+      expect(client.documentoCopiaCartaceaCaricata).toHaveBeenCalledWith(SITO, 'fuori-1', TENANT)
+      expect(doc).toMatchObject({ nomeFile: 'fuori.pdf', mime: 'application/pdf' })
+      client.documentoCopiaCartaceaCaricata.mockRejectedValue(
+        Object.assign(new Error('x'), { status: 404 })
+      )
+      await expect(scarica.daRiconoscere(TENANT, 'fuori-1')).rejects.toMatchObject({
         metadata: { rule: 'COPIA_CARTACEA_NON_DISPONIBILE' },
       })
     })

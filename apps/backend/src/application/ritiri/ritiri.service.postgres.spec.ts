@@ -384,6 +384,18 @@ describe('Servizio ritiri — Postgres reale, ruolo wasteflow_app', () => {
   })
 
   describe('lista', () => {
+    it('filtro CER senza asterisco: trova anche il rifiuto pericoloso', async () => {
+      const a = await azienda()
+      const crea = async (extra: Partial<NuovoRitiro>) =>
+        (await nelTenant(a.t, () => servizio.crea(a.t, a.utente, nuovo(a, extra)))).ritiri[0]
+      const pericoloso = await crea({ cerCode: '15 01 10*' })
+      await crea({ cerCode: '15 01 01' })
+      const idsDi = async (cerCode: string) =>
+        (await nelTenant(a.t, () => servizio.elenca(a.t, { cerCode }))).righe.map(r => r.id)
+      expect(await idsDi('150110')).toEqual([pericoloso.id])
+      expect(await idsDi('15 01 10*')).toEqual([pericoloso.id])
+    })
+
     it('filtra e ordina; lo stato visibile segue il FIR attivo, con una sola query', async () => {
       const a = await azienda()
       const crea = async (extra: Partial<NuovoRitiro>) =>

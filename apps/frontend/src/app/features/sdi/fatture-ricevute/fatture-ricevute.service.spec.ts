@@ -67,10 +67,23 @@ describe('FattureRicevuteService', () => {
     r.flush({ esiti: [], ignorati: 0 })
   })
 
-  it('scartate: paginate', () => {
-    servizio.scartate(2, 25).subscribe()
-    const r = http.expectOne(`${base}/scartate?pagina=2&perPagina=25`)
+  it('carica con la conferma per una fattura già presente come prova', () => {
+    servizio.carica(new File(['x'], 'a.xml'), true).subscribe()
+    http.expectOne(`${base}/caricamento?confermaProva=true`).flush({ esiti: [], ignorati: 0 })
+  })
+
+  it('scartate: paginate, aperte o risolte', () => {
+    servizio.scartate(2, 25, 'RISOLTI').subscribe()
+    const r = http.expectOne(`${base}/scartate?pagina=2&perPagina=25&vista=RISOLTI`)
     expect(r.request.method).toBe('GET')
-    r.flush({ elementi: [], totale: 0 })
+    r.flush({ elementi: [], totale: 0, risolti: 0 })
+  })
+
+  it('segna come risolto: POST col motivo', () => {
+    servizio.risolvi('a/b', 'Caricata a mano').subscribe()
+    const r = http.expectOne(`${base}/scartate/a%2Fb/risolto`)
+    expect(r.request.method).toBe('POST')
+    expect(r.request.body).toEqual({ motivo: 'Caricata a mano' })
+    r.flush(null)
   })
 })

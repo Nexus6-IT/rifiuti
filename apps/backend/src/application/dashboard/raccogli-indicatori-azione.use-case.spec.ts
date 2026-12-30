@@ -1,3 +1,4 @@
+import { SedePrincipaleNonAttivaError } from '../rentri/scorta/sede-principale-non-attiva'
 import { RaccogliIndicatoriAzioneUseCase } from './raccogli-indicatori-azione.use-case'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { FEATURE_KEYS } from '../admin/feature-catalog'
@@ -255,6 +256,28 @@ describe('RaccogliIndicatoriAzioneUseCase', () => {
         TENANT,
         'OP0001AAA000001-MI0001'
       )
+    })
+
+    it('con la principale non attiva le voci restano, senza far fallire il cruscotto', async () => {
+      const prisma = buildPrisma({
+        rentriUnitaLocale: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              numIscrSito: SEDE,
+              denominazione: 'Sede di Milano',
+              dimensioneScortaDesiderata: 10,
+            },
+          ]),
+        },
+      })
+      const sorgente = {
+        perTenant: jest.fn().mockRejectedValue(new SedePrincipaleNonAttivaError(null)),
+      } as any
+      const useCase = new RaccogliIndicatoriAzioneUseCase(prisma, buildScortaRepo(), sorgente)
+
+      const risultato = await useCase.raccogli(TENANT, TUTTI_I_MODULI)
+
+      expect(risultato.voci).toHaveLength(1)
     })
 
     it('con la scorta ESAURITA (0 disponibili) la gravità è critico: a quel punto non si emette più', async () => {

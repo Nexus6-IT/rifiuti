@@ -327,7 +327,13 @@ export class RitiriRepository {
     }
     if (filtri.produttoreId)
       condizioni.push(Prisma.sql`r.produttore_id = ${filtri.produttoreId}::uuid`)
-    if (filtri.cerCode) condizioni.push(Prisma.sql`r.cer_code = ${filtri.cerCode}`)
+    if (filtri.cerCode) {
+      // Senza asterisco si cerca anche la forma pericolosa, come fa il catalogo.
+      const forme = filtri.cerCode.endsWith('*')
+        ? [filtri.cerCode]
+        : [filtri.cerCode, `${filtri.cerCode}*`]
+      condizioni.push(Prisma.sql`r.cer_code IN (${Prisma.join(forme)})`)
+    }
     // Stato grezzo (non quello visibile): serve a chi ha bisogno dei soli PROGRAMMATI, es. la distinta.
     if (filtri.stato) condizioni.push(Prisma.sql`r.stato::text = ${filtri.stato}`)
     if (filtri.statoVisibile) condizioni.push(this.condizioneVisibile(filtri.statoVisibile))

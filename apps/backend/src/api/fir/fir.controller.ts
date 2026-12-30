@@ -28,6 +28,7 @@ import { ListFIRsQuery } from '../../application/fir/queries/list-firs.query'
 import { requireRequestTenantId } from '../../core/context/resolve-request-tenant'
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { CurrentUser, CurrentUserPayload } from '../../auth/decorators/current-user.decorator'
+import { aIstanteDelPeriodo, daIstanteDelPeriodo } from '../../core/time/anno-italiano'
 
 @ApiTags('fir')
 @Controller('fir')
@@ -112,10 +113,10 @@ export class FIRController {
       filters.cerCode = dto.cerCode
     }
     if (dto.dataFrom) {
-      filters.dataFrom = new Date(dto.dataFrom)
+      filters.dataFrom = daIstanteDelPeriodo(dto.dataFrom)
     }
     if (dto.dataTo) {
-      filters.dataTo = new Date(dto.dataTo)
+      filters.dataTo = aIstanteDelPeriodo(dto.dataTo)
     }
 
     // Build pagination object

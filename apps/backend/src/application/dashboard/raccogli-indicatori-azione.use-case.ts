@@ -3,6 +3,7 @@ import { FIRStatus, RENTRISyncStatus } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RentriScortaRepository } from '../../infrastructure/persistence/rentri-scorta.repository'
 import { SorgenteNumeroVidimato } from '../rentri/scorta/numero-vidimato-per-emissione'
+import { SedePrincipaleNonAttivaError } from '../rentri/scorta/sede-principale-non-attiva'
 import type { FeatureKey } from '../admin/feature-catalog'
 import {
   giorniAvvisoTrasmissionePericolosi,
@@ -193,7 +194,11 @@ export class RaccogliIndicatoriAzioneUseCase {
 
     // Come il form: l'emissione consuma solo dalla sede principale e solo in AUTOMATICA/IBRIDA con
     // certificato. Altrove una scorta a zero non blocca nulla, quindi non e' mai `critico`.
-    const consumo = await this.sorgenteScorta.perTenant(tenantId)
+    // Con la principale non attiva non si emette comunque: le voci sulla scorta restano avvisi.
+    const consumo = await this.sorgenteScorta.perTenant(tenantId).catch(errore => {
+      if (errore instanceof SedePrincipaleNonAttivaError) return null
+      throw errore
+    })
 
     return Promise.all(
       unita.map(async sede => {

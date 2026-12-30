@@ -239,6 +239,12 @@ export class DashboardController {
     data.waste.byCERCode.forEach(w => {
       lines.push(`${w.cerCode},${w.count},${w.totalQuantity}`)
     })
+    const senzaPeso = data.waste.byDestination?.senzaPeso
+    if (senzaPeso?.formulari) {
+      lines.push(
+        `Non-weight units (not summed),${senzaPeso.formulari},${senzaPeso.unita.join(' ')}`
+      )
+    }
     lines.push('')
 
     // Compliance

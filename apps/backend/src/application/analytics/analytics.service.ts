@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
-import { STATI_ESCLUSI } from '../dashboard/stati-andamento'
+import { SQL_DATA_FIR, SQL_FIR_COMPIUTI, filtroDataFir, filtroFirCompiuti } from './popolazione-fir'
+import { PeriodoRifiuti, SenzaPeso, leggiRifiuti, senzaPeso } from './aggregazione-rifiuti'
 
 /**
  * Analytics Service
@@ -26,19 +27,19 @@ export class AnalyticsService {
   }
 
   /**
-   * Get total FIRs for tenant
+   * Formulari compiuti del tenant (v. `popolazione-fir.ts`).
    */
   async getTotalFIRs(tenantId: string): Promise<number> {
     return await this.prisma.fIR.count({
-      where: { tenantId },
+      where: { tenantId, ...filtroFirCompiuti() },
     })
   }
 
   /**
    * Get FIRs grouped by status.
    *
-   * Con `intervallo` conta solo i FIR con `createdAt >= startDate` e `<= endDate`;
-   * senza, tutti i FIR del tenant.
+   * Tutti gli stati. Con `intervallo` conta i FIR con la data (presa in carico, altrimenti
+   * trasporto) fra `startDate` e `endDate`; senza, tutti i FIR del tenant.
    */
   async getFIRsByStatus(
     tenantId: string,
@@ -49,7 +50,7 @@ export class AnalyticsService {
       where: {
         tenantId,
         ...(intervallo
-          ? { createdAt: { gte: intervallo.startDate, lte: intervallo.endDate } }
+          ? filtroDataFir({ gte: intervallo.startDate, lte: intervallo.endDate })
           : {}),
       },
       _count: true,
@@ -90,79 +91,79 @@ export class AnalyticsService {
   }
 
   /**
-   * Get waste breakdown by CER code
+   * Rifiuti per codice CER, in kg (v. `leggiRifiuti`): `count` conta tutti i formulari del
+   * codice, `totalQuantity` somma solo quelli con un peso.
    */
   async getWasteByCERCode(
-    tenantId: string
+    tenantId: string,
+    periodo?: PeriodoRifiuti
   ): Promise<Array<{ cerCode: string; count: number; totalQuantity: number }>> {
-    const groups = await this.prisma.fIR.groupBy({
-      by: ['cerCode'],
-      where: { tenantId },
-      _count: true,
-      _sum: {
-        quantity: true,
-      },
-    })
-
-    return groups.map((g: { cerCode: string; _count: number; _sum: { quantity: any } }) => ({
-      cerCode: g.cerCode,
-      count: g._count,
-      totalQuantity: g._sum.quantity ? Number(g._sum.quantity) : 0,
-    }))
+    const perCer = new Map<string, { cerCode: string; count: number; totalQuantity: number }>()
+    for (const riga of await leggiRifiuti(this.prisma, tenantId, periodo)) {
+      const voce = perCer.get(riga.cerCode) ?? {
+        cerCode: riga.cerCode,
+        count: 0,
+        totalQuantity: 0,
+      }
+      voce.count += riga.formulari
+      voce.totalQuantity += riga.kg ?? 0
+      perCer.set(riga.cerCode, voce)
+    }
+    return [...perCer.values()].sort((a, b) => b.totalQuantity - a.totalQuantity)
   }
 
   /**
-   * Get total waste quantity
+   * Get total waste quantity, in kg
    */
-  async getTotalWasteQuantity(tenantId: string): Promise<number> {
-    const result = await this.prisma.fIR.aggregate({
-      where: { tenantId },
-      _sum: {
-        quantity: true,
-      },
-    })
-
-    return result._sum.quantity ? Number(result._sum.quantity) : 0
+  async getTotalWasteQuantity(tenantId: string, periodo?: PeriodoRifiuti): Promise<number> {
+    const righe = await leggiRifiuti(this.prisma, tenantId, periodo)
+    return righe.reduce((somma, r) => somma + (r.kg ?? 0), 0)
   }
 
   /**
-   * Ripartizione dei rifiuti per tipo di operazione di destinazione:
-   * recupero (R) vs smaltimento (D), con tasso di riciclo.
-   * Basato sul campo reale `wasteOperationType` dei FIR.
+   * Ripartizione per esito del codice R/D: recupero, in attesa di recupero (R12, R13),
+   * smaltimento, non classificato. Le quantità sono in kg e il tasso di recupero è sul peso,
+   * come nella pagina ESG.
    */
-  async getWasteByDestination(tenantId: string): Promise<{
+  async getWasteByDestination(
+    tenantId: string,
+    periodo?: PeriodoRifiuti
+  ): Promise<{
     recovery: { count: number; quantity: number }
+    awaiting: { count: number; quantity: number }
     disposal: { count: number; quantity: number }
+    unclassified: { count: number; quantity: number }
+    senzaPeso: SenzaPeso
     recyclingRate: number
   }> {
-    const groups = await this.prisma.fIR.groupBy({
-      by: ['wasteOperationType'],
-      where: { tenantId },
-      _count: true,
-      _sum: {
-        quantity: true,
-      },
-    })
-
-    let recovery = { count: 0, quantity: 0 }
-    let disposal = { count: 0, quantity: 0 }
-
-    for (const group of groups) {
-      const entry = {
-        count: group._count,
-        quantity: Number(group._sum.quantity) || 0,
-      }
-      if (group.wasteOperationType === 'RECOVERY') {
-        recovery = entry
-      } else if (group.wasteOperationType === 'DISPOSAL') {
-        disposal = entry
-      }
+    const righe = await leggiRifiuti(this.prisma, tenantId, periodo)
+    const recovery = { count: 0, quantity: 0 }
+    const awaiting = { count: 0, quantity: 0 }
+    const disposal = { count: 0, quantity: 0 }
+    const unclassified = { count: 0, quantity: 0 }
+    const lati = {
+      RECOVERY: recovery,
+      AWAITING: awaiting,
+      DISPOSAL: disposal,
+      UNCLASSIFIED: unclassified,
     }
 
-    const total = recovery.count + disposal.count
-    const recyclingRate = total > 0 ? recovery.count / total : 0
+    for (const riga of righe) {
+      lati[riga.esito].count += riga.formulari
+      lati[riga.esito].quantity += riga.kg ?? 0
+    }
 
-    return { recovery, disposal, recyclingRate }
+    const totale = recovery.quantity + awaiting.quantity + disposal.quantity + unclassified.quantity
+    const recyclingRate = totale > 0 ? recovery.quantity / totale : 0
+
+    return {
+      recovery,
+      awaiting,
+      disposal,
+      unclassified,
+      senzaPeso: senzaPeso(righe),
+      recyclingRate,
+    }
   }
 
   /**
@@ -366,30 +367,32 @@ export class AnalyticsService {
   /**
    * Calculate month-over-month growth
    */
-  async getMonthOverMonthGrowth(tenantId: string): Promise<{
+  async getMonthOverMonthGrowth(
+    tenantId: string,
+    oggi: Date = new Date()
+  ): Promise<{
     current: number
     previous: number
     percentage: number
   }> {
-    const now = new Date()
-    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const previousMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0)
+    const now = oggi
+    // Mesi UTC, come andamento e previsione.
+    const inizioMese = (scarto: number) =>
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + scarto, 1))
+    const currentMonthStart = inizioMese(0)
+    const previousMonthStart = inizioMese(-1)
 
     const current = await this.prisma.fIR.count({
       where: {
         tenantId,
-        createdAt: { gte: currentMonthStart },
+        ...filtroFirCompiuti({ gte: currentMonthStart, lt: inizioMese(1) }),
       },
     })
 
     const previous = await this.prisma.fIR.count({
       where: {
         tenantId,
-        createdAt: {
-          gte: previousMonthStart,
-          lte: previousMonthEnd,
-        },
+        ...filtroFirCompiuti({ gte: previousMonthStart, lt: currentMonthStart }),
       },
     })
 
@@ -407,20 +410,19 @@ export class AnalyticsService {
    * - 1 o 2 mesi di serie: media arrotondata;
    * - 3 o piu': retta `y = a + b*x` su `x = 0..n-1`, previsione `max(0, round(a + b*n))`.
    *
-   * Stessa base di `GET /dashboard/andamento`: bozze, FIR in attesa del produttore e annullati
-   * non contano (`STATI_ESCLUSI`). La serie parte dal primo mese con almeno un FIR compiuto; i mesi vuoti dopo di esso valgono 0.
+   * Stessa base di `GET /dashboard/andamento` (v. `popolazione-fir.ts`). La serie parte dal primo mese con almeno un FIR compiuto; i mesi vuoti dopo di esso valgono 0.
    */
   async predictNextMonthVolume(tenantId: string, oggi: Date = new Date()): Promise<number | null> {
     const inizioMeseCorrente = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), 1))
     const dataInizio = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() - 6, 1))
 
     const righe = await this.prisma.$queryRaw<Array<{ mese: Date; conteggio: number }>>`
-      SELECT date_trunc('month', created_at) AS mese, COUNT(*)::int AS conteggio
+      SELECT date_trunc('month', ${SQL_DATA_FIR}) AS mese, COUNT(*)::int AS conteggio
       FROM firs
       WHERE tenant_id = ${tenantId}::uuid
-        AND status::text <> ALL(${STATI_ESCLUSI}::text[])
-        AND created_at >= ${dataInizio}
-        AND created_at < ${inizioMeseCorrente}
+        AND ${SQL_FIR_COMPIUTI}
+        AND ${SQL_DATA_FIR} >= ${dataInizio}
+        AND ${SQL_DATA_FIR} < ${inizioMeseCorrente}
       GROUP BY 1
     `
 
@@ -459,7 +461,7 @@ export class AnalyticsService {
   ): Promise<Array<{ partitaIva: string; nome: string | null; count: number }>> {
     const groups = await this.prisma.fIR.groupBy({
       by: ['producerPartitaIva'],
-      where: { tenantId, producerPartitaIva: { not: '' } },
+      where: { tenantId, producerPartitaIva: { not: '' }, ...filtroFirCompiuti() },
       _count: true,
       orderBy: [{ _count: { producerPartitaIva: 'desc' } }, { producerPartitaIva: 'asc' }],
       take: limit,
@@ -492,7 +494,7 @@ export class AnalyticsService {
   ): Promise<Array<{ partitaIva: string; nome: string | null; count: number }>> {
     const groups = await this.prisma.fIR.groupBy({
       by: ['carrierPartitaIva'],
-      where: { tenantId, carrierPartitaIva: { not: '' } },
+      where: { tenantId, carrierPartitaIva: { not: '' }, ...filtroFirCompiuti() },
       _count: true,
       orderBy: [{ _count: { carrierPartitaIva: 'desc' } }, { carrierPartitaIva: 'asc' }],
       take: limit,

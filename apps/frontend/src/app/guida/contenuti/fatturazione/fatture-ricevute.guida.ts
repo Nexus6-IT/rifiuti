@@ -10,10 +10,18 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
   modulo: 'sdi',
   aCosaServe: 'Qui trovi le fatture dei fornitori, arrivate dal provider o caricate a mano.',
   cosaVedi: [
-    { nome: 'Filtri', testo: '**Cerca**, **Tipo documento**, date **Dal** e **Al**, **Arrivo**.' },
+    {
+      nome: 'Filtri',
+      testo:
+        '**Cerca**, **Tipo documento**, date **Dal** e **Al**, **Arrivo**, **Fatture di prova**.',
+    },
     {
       nome: 'Elenco',
       testo: 'Data, fornitore, tipo, numero, totale, canale di arrivo e file firmati.',
+    },
+    {
+      nome: 'Etichetta Prova',
+      testo: 'La fattura arriva dall’ambiente di prova del provider: non è vera e non si conta.',
     },
     {
       nome: 'Arrivi scartati',
@@ -37,10 +45,15 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
       risultato: 'Una fattura già in archivio risulta **Già presente**, senza doppioni.',
     },
     {
-      titolo: 'Per chiudere gli arrivi scartati',
+      titolo: 'Per togliere un arrivo scartato già risolto',
       ruoli: AMMINISTRATORI,
-      passi: ['Leggi il motivo di ogni file.', 'Premi **Chiudi**.'],
-      risultato: 'Il pannello resta nascosto solo fino alla prossima apertura della pagina.',
+      passi: [
+        'Leggi il motivo dello scarto.',
+        'Premi **Segna come risolto**.',
+        'Scrivi il motivo, per esempio «caricata a mano», e conferma.',
+      ],
+      risultato:
+        'L’arrivo passa in **Arrivi risolti**, con chi, quando e perché. Un nuovo arrivo torna in elenco.',
     },
   ],
   parole: [
@@ -50,6 +63,7 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
     },
   ],
   attenzione: [
+    'Una fattura caricata a mano non è mai segnata come prova. Se in archivio c’è già come prova, l’app chiede conferma con **Archivia come vera**.',
     'Oggi nessun provider reale è collegato: le fatture si caricano a mano.',
     'L’archivio è una copia di consultazione: non sostituisce la conservazione a norma.',
     'Ogni file XML o P7M può pesare al massimo 5 MB, lo zip 50 MB.',
@@ -58,6 +72,7 @@ export const GUIDA_FATTURE_RICEVUTE: GuidaPagina = {
     'Uno zip contiene al massimo 500 fatture, in cartelle a un solo livello.',
     'Le fatture intestate ad altri vengono rifiutate, comprese quelle emesse dalla tua azienda.',
     'Durante il caricamento, **Interrompi** ferma i file non ancora inviati.',
+    'Se cambi pagina durante il caricamento, l’app chiede conferma: uscendo la coda si ferma.',
   ],
   tour: [
     {

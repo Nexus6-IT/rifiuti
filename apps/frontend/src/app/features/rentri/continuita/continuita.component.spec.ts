@@ -1,3 +1,4 @@
+import { RentriCopieCartaceeService } from '../rentri-copie-cartacee.service'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { signal } from '@angular/core'
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router'
@@ -150,6 +151,7 @@ describe('ContinuitaComponent', () => {
       imports: [ContinuitaComponent],
       providers: [
         provideRouter([]),
+        { provide: RentriCopieCartaceeService, useValue: {} },
         { provide: ContinuitaService, useValue: service },
         {
           provide: ToastService,

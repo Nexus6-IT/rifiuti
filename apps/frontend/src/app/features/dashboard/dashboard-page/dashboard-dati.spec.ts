@@ -39,11 +39,11 @@ function avviso(over: Partial<AvvisoDeposito>): AvvisoDeposito {
 
 describe('dashboard-dati', () => {
   describe('intervalloMeseCorrente', () => {
-    it('va dal 1° del mese alle 00:00 UTC fino a oggi', () => {
+    it('copre tutto il mese: un trasporto previsto più avanti è del mese, come nelle barre', () => {
       const oggi = new Date(Date.UTC(2026, 10, 5, 9, 20))
       const { startDate, endDate } = intervalloMeseCorrente(oggi)
       expect(startDate.getTime()).toBe(Date.UTC(2026, 10, 1))
-      expect(endDate.getTime()).toBe(oggi.getTime())
+      expect(endDate.getTime()).toBe(Date.UTC(2026, 11, 1) - 1)
     })
 
     it('a cavallo della mezzanotte usa il mese UTC, come le barre', () => {

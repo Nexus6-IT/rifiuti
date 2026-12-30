@@ -39,6 +39,7 @@ const gruppi = (codice: string): string[] => codice.replace(/-/g, '').match(/.{1
       [modal]="true"
       [style]="{ width: '620px', maxWidth: '95vw' }"
       closeAriaLabel="Chiudi la finestra dell'agente"
+      [focusOnShow]="false"
       (onShow)="mettiAFuoco()"
     >
       <ng-container *ngIf="!creato(); else mostraCodice">
@@ -99,7 +100,12 @@ const gruppi = (codice: string): string[] => codice.replace(/-/g, '').match(/.{1
           {{ e }}
         </p>
         <div class="azioni">
-          <p-button label="Annulla" [text]="true" (onClick)="chiudi()"></p-button>
+          <p-button
+            label="Annulla"
+            [text]="true"
+            (onClick)="chiudi()"
+            data-testid="ag-annulla"
+          ></p-button>
           <p-button
             [label]="agenteEsistente ? 'Genera il codice' : 'Crea agente'"
             icon="pi pi-check"
@@ -234,7 +240,13 @@ export class NuovoAgenteDialogComponent implements OnInit, OnDestroy {
   }
 
   mettiAFuoco(): void {
-    setTimeout(() => document.getElementById('ag-descrizione')?.focus())
+    // Rigenerando il codice non ci sono campi: il focus va su «Annulla».
+    setTimeout(() =>
+      (
+        document.getElementById('ag-descrizione') ??
+        document.querySelector<HTMLElement>('[data-testid="ag-annulla"] button')
+      )?.focus()
+    )
   }
 
   salva(): void {

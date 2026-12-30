@@ -457,6 +457,27 @@ describe('FirDetailComponent', () => {
     })
   })
 
+  for (const [stato, testid] of [
+    [FIRStato.BOZZA, 'fir-detail-emetti'],
+    [FIRStato.EMESSO, 'fir-detail-presa-in-carico'],
+    [FIRStato.IN_TRANSITO, 'fir-detail-conferma-consegna'],
+  ] as const) {
+    it(`un VIEWER non vede l azione di ciclo del FIR ${stato}; l OPERATOR si`, () => {
+      for (const role of ['OPERATOR', 'VIEWER']) {
+        TestBed.resetTestingModule()
+        setup({ role })
+        firService.getFIRById.and.returnValue(of({ ...baseFIR, stato, rentriNumeroFir: null }))
+        fixture.detectChanges()
+        const pulsante = (fixture.nativeElement as HTMLElement).querySelector(
+          `[data-testid="${testid}"]`
+        )
+        expect(!!pulsante)
+          .withContext(role)
+          .toBe(role === 'OPERATOR')
+      }
+    })
+  }
+
   it('mostra "Trasmetti a RENTRI" per OPERATOR quando il FIR è trasmissibile', () => {
     setup({ role: 'OPERATOR' })
     firService.getFIRById.and.returnValue(of(baseFIR))

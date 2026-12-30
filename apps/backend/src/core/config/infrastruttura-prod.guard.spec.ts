@@ -1,5 +1,10 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { versamentiConservazioneAttivi } from '../../application/conservazione/versamenti-conservazione-attivi'
+import { copiaDifferitaAutomaticaAttiva } from '../../application/rentri/continuita/copie-differite/copie-differite-automatica-attiva'
+import { avvisiEmailRentriAttivi } from '../../application/rentri/stato-ente/avvisi-email-attivi'
+import { inviiSdiAttivi } from '../../application/sdi/invii-sdi-attivi'
+import { sondaEnteAttiva } from '../../infrastructure/rentri/rentri-status.client'
 
 // Guardiano dell'infrastruttura di produzione: tiene allineato docker-compose.prod.yml
 // con le variabili d'ambiente che il codice del backend legge davvero.
@@ -118,28 +123,18 @@ const NON_PASSATE: Record<string, string> = {
     'nessun provider SDI reale in produzione (il fake e rifiutato): da passare con :? alla 4.5f, prima del pilota',
   CONSERVAZIONE_CREDENTIAL_ENC_KEY:
     "nessun conservatore reale in produzione: da passare con `:?` all'accensione",
-  CONSERVAZIONE_VERSAMENTI_ATTIVI:
-    "default nel codice: SPENTO, si accende solo dopo l'adattatore reale e la verifica legale",
   CONSERVAZIONE_RICONCILIAZIONE_CRON:
     "solo collaudo (accorcia il giro della riconciliazione nell'e2e): in produzione vale il default ogni 15 minuti",
   CONSERVAZIONE_RIEPILOGO_CRON:
     "solo collaudo (accorcia il giro del riepilogo email dell'e2e): in produzione vale il default, ogni giorno alle 07:00 di Roma",
   THROTTLER_REDIS_PREFIX:
     'solo sviluppo e collaudo (prefisso delle chiavi del limitatore per non mescolare i contatori fra ambienti locali): in produzione le chiavi restano senza prefisso',
-  RENTRI_SONDA_ENTE_ATTIVA:
-    'spenta di proposito in produzione (piano continuità RENTRI, K5): la sonda verso /status dell ente si accende solo dopo il demo e le verifiche di §7; assente = spenta',
   RENTRI_SONDA_CRON:
     "solo collaudo (accorcia il giro della sonda dell'ente nell'e2e): in produzione vale il default, ogni 2 minuti",
   RENTRI_VALUTAZIONE_CRON:
     "solo collaudo (accorcia il giro della valutazione dello stato dell'ente nell'e2e): in produzione vale il default, ogni minuto",
   RENTRI_RIALLINEAMENTO_CRON:
     "solo collaudo (accorcia il giro del riallineamento nell'e2e): in produzione vale il default, ogni 5 minuti",
-  RENTRI_COPIA_DIFFERITA_AUTOMATICA:
-    'spenta di proposito in produzione (pila 14, P3a): il caricamento automatico delle scansioni del FIR cartaceo si accende solo dopo la scelta legale L4/L6; assente = spenta',
-  RENTRI_AVVISI_EMAIL_ATTIVI:
-    'spenta di proposito in produzione (pila 14, P3b): le email del disservizio RENTRI si accendono solo dopo la validazione legale dei testi (L5, L8); assente = spenta',
-  SDI_INVII_ATTIVI:
-    'default nel codice: SPENTO (solo il letterale true li accende); si accende al pilota, 4.5f. Passata nuda o con default true lo accenderebbe',
   RENTRI_API_URL: RENTRI_DEMO,
   RENTRI_AUDIENCE: RENTRI_DEMO,
   RENTRI_CERTIFICATE_PEM: RENTRI_DEMO,
@@ -187,9 +182,25 @@ describe('docker-compose.prod.yml: variabili del backend', () => {
     expect(NON_PASSATE.CONSERVAZIONE_CREDENTIAL_ENC_KEY).toMatch(/nessun conservatore reale/)
   })
 
-  it("l'interruttore dei versamenti della conservazione e letto dal codice e spento di default", () => {
-    expect(variabiliLetteDalCodice().has('CONSERVAZIONE_VERSAMENTI_ATTIVI')).toBe(true)
-    expect(NON_PASSATE.CONSERVAZIONE_VERSAMENTI_ATTIVI).toMatch(/SPENTO/)
+  // Il valore vuoto passa dallo stesso controllo che usa il backend: se un domani vuoto accendesse, qui fallisce.
+  it.each<[string, () => boolean]>([
+    ['SDI_INVII_ATTIVI', inviiSdiAttivi],
+    ['CONSERVAZIONE_VERSAMENTI_ATTIVI', versamentiConservazioneAttivi],
+    ['RENTRI_AVVISI_EMAIL_ATTIVI', avvisiEmailRentriAttivi],
+    ['RENTRI_COPIA_DIFFERITA_AUTOMATICA', copiaDifferitaAutomaticaAttiva],
+    ['RENTRI_SONDA_ENTE_ATTIVA', () => sondaEnteAttiva(process.env.RENTRI_SONDA_ENTE_ATTIVA)],
+  ])("l'interruttore %s arriva al container vuoto, cioe' spento", (nome, acceso) => {
+    expect(env.get(nome)).toBe(`\${${nome}:-}`)
+    const originale = process.env[nome]
+    try {
+      process.env[nome] = ''
+      expect(acceso()).toBe(false)
+      process.env[nome] = 'true'
+      expect(acceso()).toBe(true)
+    } finally {
+      if (originale === undefined) delete process.env[nome]
+      else process.env[nome] = originale
+    }
   })
 
   it("l'interruttore globale delle email e letto dal codice e passato al container spento di default", () => {

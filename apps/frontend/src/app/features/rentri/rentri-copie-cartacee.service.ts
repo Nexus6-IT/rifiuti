@@ -47,6 +47,18 @@ export interface DatiCopiaCartacea {
   note?: string
 }
 
+/** Le conferme esplicite dell'utente, dopo un 409 che le chiedeva. */
+export interface ConfermaCaricamento {
+  /** Invia lo stesso, sapendo che la copia può risultare doppia presso l'ente. */
+  nuovoInvio?: boolean
+  /** Invia anche se per il FIR risulta già registrata una copia. */
+  ancheSeRegistrata?: boolean
+  /** «È questa»: l'identificativo della copia presso l'ente. Si registra quella, senza inviare. */
+  copiaRiconosciuta?: string
+  /** «Nessuna di queste»: gli identificativi delle copie presso l'ente che non sono quella giusta. */
+  copieEscluse?: string[]
+}
+
 /**
  * Prima dell'invio: dimensione e tipo dichiarato dal browser. E' solo un avviso immediato: l'ente e il backend
  * controllano il contenuto vero del file (i primi byte), non il nome.
@@ -87,10 +99,11 @@ export class RentriCopieCartaceeService {
   /** Il trasportatore carica la scansione: multipart con il file `copia` e il campo `dati` (JSON). */
   carica(
     file: File,
-    dati: DatiCopiaCartacea
+    dati: DatiCopiaCartacea,
+    conferma?: ConfermaCaricamento
   ): Observable<{ copia: CopiaCartacea; giaPresente: boolean }> {
     const corpo = new FormData()
-    corpo.append('dati', JSON.stringify(dati))
+    corpo.append('dati', JSON.stringify(conferma ? { ...dati, conferma } : dati))
     corpo.append('copia', file, file.name)
     return this.http.post<{ copia: CopiaCartacea; giaPresente: boolean }>(this.API_URL, corpo)
   }
@@ -101,6 +114,15 @@ export class RentriCopieCartaceeService {
       `${this.API_URL}/${id}/conferma`,
       respingi ? { respingi: true } : {}
     )
+  }
+
+  /** Il documento di una copia presso l'ente non ancora registrata, per dire se è quella giusta. */
+  scaricaDaRiconoscere(identificativo: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(`${this.API_URL}/da-riconoscere/documento`, {
+      params: { identificativo },
+      responseType: 'blob',
+      observe: 'response',
+    })
   }
 
   /** Il documento, chiesto all'ente a ogni richiesta. */

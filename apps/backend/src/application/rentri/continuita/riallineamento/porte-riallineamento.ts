@@ -184,10 +184,6 @@ export class PorteRiallineamentoRentri implements PorteRiallineamento {
     }
   }
 
-  async annullaScansioniDifferite(tenantId: string, firId: string): Promise<void> {
-    await this.copieDifferite.annullaPerFir(tenantId, firId)
-  }
-
   async annotazioniDaTrasmettere(tenantId: string, registroId: string): Promise<number> {
     return this.contaAnnotazioni(tenantId, registroId, Prisma.empty)
   }

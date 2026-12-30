@@ -21,3 +21,12 @@ describe('export del registro: sede', () => {
     expect(sedeDelMovimento(meta, { registroId: 'b' } as Movimento)).toBe('Sede B')
   })
 })
+
+describe('filtriRegistroExport: periodo', () => {
+  it('nomina il periodo scelto in formato italiano', () => {
+    expect(filtriRegistroExport({ filtroDal: '2026-03-01', filtroAl: '2026-03-31' })).toEqual([
+      'Dal: 01/03/2026',
+      'Al: 31/03/2026',
+    ])
+  })
+})

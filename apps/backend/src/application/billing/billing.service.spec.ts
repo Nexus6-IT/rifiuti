@@ -37,6 +37,7 @@ const mockStripeService = {
   createCheckoutSession: jest.fn(),
   scadiCheckoutAperti: jest.fn(),
   abbonamentoVivo: jest.fn(),
+  abbonamento: jest.fn(),
   createBillingPortalSession: jest.fn(),
   constructWebhookEvent: jest.fn(),
 } as unknown as StripeService
@@ -628,6 +629,66 @@ describe('BillingService', () => {
       await service.processWebhookEvent(event)
 
       expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+    })
+  })
+
+  // ── checkout.session.completed ──────────────────────────────────────────
+
+  describe('checkout.session.completed', () => {
+    // Il webhook non porta i line_items: il piano si legge dall'abbonamento.
+    const evento = (id: string) =>
+      ({
+        id,
+        type: 'checkout.session.completed',
+        data: { object: { metadata: { tenantId: 'tenant-uuid-1' }, subscription: 'sub_nuovo' } },
+      }) as any
+
+    const abbonamento = (status: string, priceId = 'price_enterprise_test') => ({
+      id: 'sub_nuovo',
+      status,
+      current_period_end: 1_800_000_000,
+      items: { data: [{ price: { id: priceId } }] },
+    })
+
+    it('registra il piano pagato, non PROFESSIONAL in attesa di subscription.updated', async () => {
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue(abbonamento('active'))
+
+      await service.processWebhookEvent(evento('evt_checkout_enterprise'))
+
+      expect(mockStripeService.abbonamento).toHaveBeenCalledWith('sub_nuovo')
+      expect(mockPrisma.tenant.update).toHaveBeenCalledWith({
+        where: { id: 'tenant-uuid-1' },
+        data: expect.objectContaining({
+          subscriptionTier: SubscriptionTier.ENTERPRISE,
+          subscriptionStatus: SubscriptionStatus.ACTIVE,
+          stripeSubscriptionId: 'sub_nuovo',
+          subscriptionEnd: new Date(1_800_000_000 * 1000),
+          firLimitPerMonth: 0,
+          userLimitTotal: 0,
+        }),
+      })
+    })
+
+    it('abbonamento gia’ chiuso (consegna in ritardo): il piano non cambia', async () => {
+      ;(mockStripeService.abbonamento as jest.Mock).mockResolvedValue(abbonamento('canceled'))
+
+      await service.processWebhookEvent(evento('evt_checkout_tardivo'))
+
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+    })
+
+    it('Stripe non risponde: l’errore esce, cosi’ il webhook viene ritentato', async () => {
+      ;(mockStripeService.abbonamento as jest.Mock)
+        .mockRejectedValueOnce(new Error('timeout'))
+        .mockResolvedValue(abbonamento('active'))
+
+      await expect(service.processWebhookEvent(evento('evt_checkout_retry'))).rejects.toThrow(
+        'timeout'
+      )
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+
+      await service.processWebhookEvent(evento('evt_checkout_retry'))
+      expect(mockPrisma.tenant.update).toHaveBeenCalledTimes(1)
     })
   })
 })

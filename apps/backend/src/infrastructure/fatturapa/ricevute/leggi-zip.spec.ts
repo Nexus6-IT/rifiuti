@@ -19,6 +19,12 @@ async function ignorati(contenuto: Buffer): Promise<number> {
   return esito.ignorati
 }
 
+async function nomiIgnorati(contenuto: Buffer): Promise<string[]> {
+  const esito = await leggiZip(contenuto)
+  if (!esito.ok) throw new Error(esito.motivo)
+  return esito.nomiIgnorati
+}
+
 async function voci(contenuto: Buffer): Promise<VoceZip[]> {
   const esito = await leggiZip(contenuto)
   if (!esito.ok) throw new Error(esito.motivo)
@@ -65,6 +71,19 @@ describe('leggiZip', () => {
     ])
     expect(await voci(archivio)).toEqual([letta('a.xml', '<a/>')])
     expect(await ignorati(archivio)).toBe(3)
+    expect(await nomiIgnorati(archivio)).toEqual([])
+  })
+
+  it('riporta i nomi dei file ignorati, ma non quelli dei metadati', async () => {
+    const archivio = await zip([
+      ['a.xml', '<a/>'],
+      ['cartella/fattura.pdf', 'pdf'],
+      ['note.txt', 'note'],
+      ['a.xml_metaDato.xml', '<m/>'],
+      ['__MACOSX/._a.xml', 'metadati'],
+    ])
+    expect(await nomiIgnorati(archivio)).toEqual(['fattura.pdf', 'note.txt'])
+    expect(await ignorati(archivio)).toBe(4)
   })
 
   it('i file ignorati non contano fra le 500 fatture e non si decomprimono', async () => {
@@ -180,6 +199,10 @@ describe('leggiZip', () => {
 
   const CENTRALE = Buffer.from([0x50, 0x4b, 0x01, 0x02])
   const DOPPIONI = { ok: false, motivo: 'zip con più file dallo stesso nome' }
+  const ZIP64 = {
+    ok: false,
+    motivo: 'zip in formato ZIP64, non ammesso: ricrealo come zip normale o carica i file',
+  }
   const NON_LEGGIBILE = { ok: false, motivo: 'zip non leggibile' }
   const tre: [string, string][] = [
     ['a.xml', '<a/>'],
@@ -213,13 +236,24 @@ describe('leggiZip', () => {
   })
 
   it.each([
-    ['un numero di voci diverso da quello scritto', 10, 2],
-    ['i campi che rimandano a ZIP64', 10, 0xffff],
-  ])('rifiuta una fine di directory con %s', async (_caso, posizione, valore) => {
+    ['un numero di voci diverso da quello scritto', 2, NON_LEGGIBILE],
+    ['i campi che rimandano a ZIP64', 0xffff, ZIP64],
+  ])('rifiuta una fine di directory con %s', async (_caso, valore, atteso) => {
     const archivio = await zip(tre)
     const fine = archivio.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
-    archivio.writeUInt16LE(valore, fine + posizione)
-    expect(await leggiZip(archivio)).toEqual(NON_LEGGIBILE)
+    archivio.writeUInt16LE(valore, fine + 10)
+    expect(await leggiZip(archivio)).toEqual(atteso)
+  })
+
+  it('riconosce uno ZIP64 anche se la fine di directory riporta i valori veri', async () => {
+    const archivio = await zip(tre)
+    const fine = archivio.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
+    // Fine ZIP64 (56 byte) e il suo rimando (20 byte), fra la directory e la sua fine.
+    const zip64 = Buffer.alloc(76)
+    zip64.write('PK\x06\x06', 0, 'latin1')
+    zip64.write('PK\x06\x07', 56, 'latin1')
+    const contenuto = Buffer.concat([archivio.subarray(0, fine), zip64, archivio.subarray(fine)])
+    expect(await leggiZip(contenuto)).toEqual(ZIP64)
   })
 
   it('legge uno zip con cartelle e commento finale', async () => {
@@ -259,4 +293,29 @@ describe('leggiZip', () => {
     archivio.fill(0xff, 30 + 'a.xml'.length, 30 + 'a.xml'.length + 4)
     expect(await voci(archivio)).toEqual([saltata('a.xml', 'file non leggibile')])
   })
+
+  it.each(['STORE', 'DEFLATE'] as const)(
+    'salta una voce %s il cui contenuto non torna col CRC, e legge le altre',
+    async compressione => {
+      const archivio = new JSZip()
+      archivio.file('a.xml', '<importo>100.00</importo>')
+      archivio.file('b.xml', '<b/>')
+      archivio.file('vuoto.xml', '')
+      const contenuto = await archivio.generateAsync({
+        type: 'nodebuffer',
+        compression: compressione,
+      })
+      if (compressione === 'STORE') {
+        contenuto.write('9', contenuto.indexOf('100.00'))
+      } else {
+        const centrale = contenuto.indexOf(CENTRALE)
+        contenuto.writeUInt32LE((contenuto.readUInt32LE(centrale + 16) ^ 1) >>> 0, centrale + 16)
+      }
+      expect(await voci(contenuto)).toEqual([
+        saltata('a.xml', 'file danneggiato nello zip'),
+        letta('b.xml', '<b/>'),
+        letta('vuoto.xml', ''),
+      ])
+    }
+  )
 })

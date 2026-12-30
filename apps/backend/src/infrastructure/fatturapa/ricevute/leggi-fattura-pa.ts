@@ -291,6 +291,11 @@ function leggiBody(body: Element, indice: number, motivi: string[]): BodyLetto |
           importo(testo(r, 'ImponibileImporto', 30)),
           importo(testo(r, 'Imposta', 30)),
         ])
+  // L'arrotondamento del documento non sta nei riepiloghi (quello dei riepiloghi e' gia' nell'imponibile).
+  const arrotondamento = testo(generali, 'Arrotondamento', 30)
+  if (dichiarato === null && addendi.length > 0 && arrotondamento !== null) {
+    addendi.push(importo(arrotondamento))
+  }
   let totale: Prisma.Decimal | null = null
   if (addendi.length === 0) {
     nota('totale mancante')

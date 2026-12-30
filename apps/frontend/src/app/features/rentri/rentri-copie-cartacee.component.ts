@@ -8,6 +8,14 @@ import { DialogModule } from 'primeng/dialog'
 import { TableModule } from 'primeng/table'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
+import {
+  CaricamentoDaConfermare,
+  ConfermaCopiaCartaceaComponent,
+  MOTIVO_CARICAMENTO_IN_CORSO,
+  MESSAGGIO_SCANSIONE_RICONOSCIUTA,
+  RichiestaConferma,
+  richiestaConfermaDa,
+} from './conferma-copia-cartacea.component'
 import { RentriCopieDaGestireComponent } from './rentri-copie-da-gestire.component'
 import {
   ContinuitaService,
@@ -15,8 +23,10 @@ import {
   inContinuita,
   messaggioErroreContinuita,
   scansioneInAttesa,
+  testoAvvisoScansione,
 } from './continuita/continuita.service'
 import {
+  ConfermaCaricamento,
   CopiaCartacea,
   DatiCopiaCartacea,
   RentriCopieCartaceeService,
@@ -59,6 +69,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
     TagModule,
     DialogModule,
     TableModule,
+    ConfermaCopiaCartaceaComponent,
     RentriCopieDaGestireComponent,
   ],
   template: `
@@ -283,6 +294,9 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                 [disabled]="!puoInviare()"
                 data-testid="copie-cartacee-invia"
               ></p-button>
+              @if (scansioneInCaricamento()) {
+                <small class="text-secondary block mt-2" role="status">{{ motivoOccupato }}</small>
+              }
             </div>
           </form>
         </section>
@@ -294,6 +308,9 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
               Salvate mentre l'ente non era disponibile. Si caricano all'ente a continuità chiusa
               (anche dalla voce di riallineamento); «Elimina» cancella il file.
             </p>
+            @if (occupato()) {
+              <p class="text-secondary" role="status">{{ motivoOccupato }}</p>
+            }
             <p-table [value]="scansioniVisibili()" dataKey="id">
               <ng-template pTemplate="header">
                 <tr>
@@ -313,30 +330,39 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                   <td>{{ s.salvataIl | date: 'dd/MM/yyyy HH:mm' }}</td>
                   <td>
                     <p-tag
-                      [value]="nomeStatoScansione(s)"
+                      [value]="avvisoScansione(s) ? 'Non serve più' : nomeStatoScansione(s)"
                       [severity]="
-                        s.stato === 'IN_ERRORE'
-                          ? 'danger'
-                          : s.stato === 'CARICATA'
-                            ? 'success'
-                            : 'warning'
+                        avvisoScansione(s)
+                          ? 'info'
+                          : s.stato === 'IN_ERRORE'
+                            ? 'danger'
+                            : s.stato === 'CARICATA'
+                              ? 'success'
+                              : 'warning'
                       "
                       [attr.data-testid]="'scansione-stato-' + s.id"
                     ></p-tag>
+                    @if (avvisoScansione(s); as avviso) {
+                      <div class="text-secondary" [attr.data-testid]="'scansione-avviso-' + s.id">
+                        {{ avviso }} Resta salvata finché non premi «Elimina».
+                      </div>
+                    }
                   </td>
                   <td class="cc-azioni">
-                    @if (inAttesa(s)) {
+                    @if (inAttesa(s) && s.avviso !== 'FIR_ANNULLATO') {
                       <p-button
                         label="Carica all'ente"
                         icon="pi pi-upload"
                         [text]="true"
                         size="small"
-                        [disabled]="continuitaAttiva()"
-                        [loading]="inCorso() === 'carica-scansione-' + s.id"
+                        [disabled]="continuitaAttiva() || occupato()"
+                        [loading]="scansioneInCaricamento() === s.id"
                         (onClick)="caricaScansione(s)"
                         [attr.data-testid]="'scansione-carica-' + s.id"
                         [attr.aria-label]="'Carica all’ente la scansione del FIR ' + s.numeroFir"
                       ></p-button>
+                    }
+                    @if (inAttesa(s)) {
                       <p-button
                         label="Elimina"
                         icon="pi pi-trash"
@@ -482,6 +508,13 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
         </section>
       </ng-container>
 
+      <app-conferma-copia-cartacea
+        [richiesta]="daConfermare()?.richiesta ?? null"
+        [caricamento]="daConfermare()?.caricamento ?? null"
+        (risposta)="rispondi($event)"
+        (annullata)="daConfermare.set(null)"
+      />
+
       <p-dialog
         header="Eliminare la scansione salvata?"
         [(visible)]="dialogEliminazione"
@@ -614,6 +647,24 @@ export class RentriCopieCartaceeComponent implements OnInit {
     (Array.isArray(this.scansioni()) ? this.scansioni() : []).filter(s => s?.stato !== 'ANNULLATA')
   )
 
+  /** La conferma che il backend chiede prima di inviare, e come ripetere la stessa richiesta con la risposta. */
+  readonly daConfermare = signal<{
+    richiesta: RichiestaConferma
+    caricamento: CaricamentoDaConfermare
+    ripeti: (conferma: ConfermaCaricamento) => void
+  } | null>(null)
+
+  /** La scansione salvata che si sta caricando. Non sta in `inCorso`, che le altre azioni della pagina riscrivono. */
+  readonly scansioneInCaricamento = signal<string | null>(null)
+  /**
+   * Un caricamento alla volta: con due insieme la domanda del secondo sostituirebbe quella del primo, e si potrebbe
+   * confermare il FIR sbagliato (una copia doppia non si annulla).
+   */
+  readonly occupato = computed(
+    () => this.invioInCorso() || !!this.scansioneInCaricamento() || !!this.daConfermare()
+  )
+  readonly motivoOccupato = MOTIVO_CARICAMENTO_IN_CORSO
+
   private file: File | null = null
   private readonly fileScelto = signal(false)
 
@@ -664,6 +715,11 @@ export class RentriCopieCartaceeComponent implements OnInit {
 
   inAttesa(s: ScansioneDifferita): boolean {
     return scansioneInAttesa(s)
+  }
+
+  /** Perche' la scansione non serve piu', o `null`. */
+  avvisoScansione(s: ScansioneDifferita): string | null {
+    return testoAvvisoScansione(s)
   }
 
   nomeStatoScansione(s: ScansioneDifferita): string {
@@ -720,7 +776,7 @@ export class RentriCopieCartaceeComponent implements OnInit {
   }
 
   puoInviare(): boolean {
-    return this.fileScelto() && !this.erroreFile() && this.form.valid && !this.invioInCorso()
+    return this.fileScelto() && !this.erroreFile() && this.form.valid && !this.occupato()
   }
 
   carica(): void {
@@ -751,15 +807,35 @@ export class RentriCopieCartaceeComponent implements OnInit {
       this.salva(this.file, dati)
       return
     }
-    this.service.carica(this.file, dati).subscribe({
+    this.invia(this.file, dati)
+  }
+
+  rispondi(conferma: ConfermaCaricamento): void {
+    const attesa = this.daConfermare()
+    this.daConfermare.set(null)
+    attesa?.ripeti(conferma)
+  }
+
+  /** Prima chiamata da `carica`, le successive da `rispondi`: il controllo di `occupato` e' gia' passato. */
+  private invia(file: File, dati: DatiCopiaCartacea, conferma?: ConfermaCaricamento): void {
+    this.erroreInvio.set(null)
+    this.invioInCorso.set(true)
+    this.service.carica(file, dati, conferma).subscribe({
       next: esito => {
         this.invioInCorso.set(false)
-        this.toast.success(
-          esito.giaPresente
-            ? 'Questa scansione era già stata caricata per il FIR: non è stata inviata di nuovo.'
-            : "La copia cartacea è stata caricata presso l'ente.",
-          esito.giaPresente ? 'Copia già caricata' : 'Copia caricata'
-        )
+        if (conferma?.copiaRiconosciuta) {
+          this.toast.success(
+            "La copia presso l'ente è registrata per il FIR. Non è stato inviato niente.",
+            'Copia riconosciuta'
+          )
+        } else {
+          this.toast.success(
+            esito.giaPresente
+              ? 'Questa scansione era già stata caricata per il FIR: non è stata inviata di nuovo.'
+              : "La copia cartacea è stata caricata presso l'ente.",
+            esito.giaPresente ? 'Copia già caricata' : 'Copia caricata'
+          )
+        }
         this.file = null
         this.fileScelto.set(false)
         this.form.reset()
@@ -770,6 +846,18 @@ export class RentriCopieCartaceeComponent implements OnInit {
       error: err => {
         this.invioInCorso.set(false)
         this.erroreInvio.set(this.messaggio(err, 'Impossibile caricare la copia cartacea'))
+        const richiesta = richiestaConfermaDa(err, conferma)
+        if (richiesta) {
+          this.daConfermare.set({
+            richiesta,
+            caricamento: {
+              numeroFir: dati.numeroFir,
+              nomeFile: file.name,
+              origine: 'copie-cartacee-invia',
+            },
+            ripeti: c => this.invia(file, dati, c),
+          })
+        }
       },
     })
   }
@@ -797,23 +885,41 @@ export class RentriCopieCartaceeComponent implements OnInit {
     })
   }
 
-  caricaScansione(s: ScansioneDifferita): void {
-    this.inCorso.set(`carica-scansione-${s.id}`)
-    this.continuita.caricaScansione(s.id).subscribe({
+  caricaScansione(s: ScansioneDifferita, conferma?: ConfermaCaricamento): void {
+    if (this.occupato()) return
+    this.scansioneInCaricamento.set(s.id)
+    this.continuita.caricaScansione(s.id, conferma).subscribe({
       next: esito => {
-        this.inCorso.set(null)
-        this.toast.success(
-          esito.giaPresente
-            ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
-            : "La scansione è stata caricata presso l'ente.",
-          'Scansione caricata'
-        )
+        this.scansioneInCaricamento.set(null)
+        if (conferma?.copiaRiconosciuta) {
+          this.toast.success(MESSAGGIO_SCANSIONE_RICONOSCIUTA, 'Copia riconosciuta')
+        } else {
+          this.toast.success(
+            esito.giaPresente
+              ? 'La copia risultava già caricata: non è stata inviata di nuovo.'
+              : "La scansione è stata caricata presso l'ente.",
+            'Scansione caricata'
+          )
+        }
         this.caricaScansioni()
         this.load()
       },
       error: err => {
-        this.inCorso.set(null)
-        this.toast.error(messaggioErroreContinuita(err, 'Impossibile caricare la scansione'))
+        this.scansioneInCaricamento.set(null)
+        const richiesta = richiestaConfermaDa(err, conferma)
+        if (richiesta) {
+          this.daConfermare.set({
+            richiesta,
+            caricamento: {
+              numeroFir: s.numeroFir,
+              nomeFile: s.nomeFile,
+              origine: `scansione-carica-${s.id}`,
+            },
+            ripeti: c => this.caricaScansione(s, c),
+          })
+        } else {
+          this.toast.error(messaggioErroreContinuita(err, 'Impossibile caricare la scansione'))
+        }
         this.caricaScansioni()
       },
     })

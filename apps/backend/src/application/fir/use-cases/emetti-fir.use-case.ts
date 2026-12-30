@@ -41,6 +41,7 @@ import {
   MESSAGGIO_SCORTA_VUOTA_IN_CONTINUITA,
   NumeroVidimatoNonOttenibileInContinuitaError,
 } from '../../rentri/continuita/continuita-errori'
+import { SedePrincipaleNonAttivaError } from '../../rentri/scorta/sede-principale-non-attiva'
 import { LoggerService } from '../../../core/logger/logger.service'
 import { annoSolareItaliano } from '../../../core/time/anno-italiano'
 import {
@@ -115,6 +116,9 @@ export class EmettiFIRUseCase {
             error.message,
             NumeroVidimatoNonOttenibileInContinuitaError.CODICE
           )
+        }
+        if (error instanceof SedePrincipaleNonAttivaError) {
+          return Result.fail<FIR>(error.message, SedePrincipaleNonAttivaError.CODICE)
         }
         throw error
       }

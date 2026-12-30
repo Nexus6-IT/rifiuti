@@ -17,6 +17,7 @@ import {
 } from './copie-cartacee-rentri.port'
 import { AvvisoCopieRentri, VISTA_SENZA_FIR_PREDEFINITA } from './aggiorna-copie-rentri.avviso'
 import { normalizzaNumeroFir } from './copia-cartacea-condizioni'
+import { trovaFirPerNumeroEnte } from './trova-fir-per-numero-ente'
 import { codiceFiscaleDaInterrogare, identificativiTenant } from './soggetto-tenant-rentri'
 
 export interface EsitoAggiornaCopieCartacee {
@@ -204,7 +205,10 @@ export class AggiornaCopieCartaceeRentriUseCase {
     if (ruoli.length === 0) return
 
     if (!contesto.fir.has(numero)) {
-      contesto.fir.set(numero, await this.firRepository.findByRentriNumeroFir(tenantId, numero))
+      contesto.fir.set(
+        numero,
+        await trovaFirPerNumeroEnte(this.firRepository, this.prisma, tenantId, numero)
+      )
     }
     const fir = contesto.fir.get(numero) ?? null
     for (const { ruolo, voce } of ruoli) {
@@ -216,7 +220,8 @@ export class AggiornaCopieCartaceeRentriUseCase {
           c.ruolo === ruolo
       )
       const registrata = await this.copie.registra(tenantId, {
-        firId: fir?.id ?? null,
+        // Non trovato = non si tocca: un collegamento gia' scritto non si perde rileggendo l'ente.
+        firId: fir?.id,
         numeroFir: numero,
         verso: 'RICEVUTA',
         ruolo,

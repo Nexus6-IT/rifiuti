@@ -70,7 +70,7 @@ class ArchivioVoci {
 
   // --- stessa interfaccia di EsecuzioneRiallineamentoRepository ---
   async tenantConVociAperte(adesso: Date): Promise<string[]> {
-    return [...this.voci.values()].some(r => this.aperta(r, adesso)) ? [T] : []
+    return (await this.vociAperte(T, adesso)).length > 0 ? [T] : []
   }
   async tenantConElenchiDaRigenerare(): Promise<string[]> {
     return []
@@ -79,7 +79,11 @@ class ArchivioVoci {
     return []
   }
   async vociAperte(_t: string, adesso: Date): Promise<VoceEsecuzione[]> {
-    return [...this.voci.values()].filter(r => this.aperta(r, adesso)).map(r => ({ ...r }))
+    return [...this.voci.values()]
+      .filter(
+        r => this.aperta(r, adesso) || (r.stato === 'IN_ERRORE' && r.tipo === 'COPIA_CARTACEA')
+      )
+      .map(r => ({ ...r }))
   }
   async prendiInCarico(_t: string, id: string, durataMs: number): Promise<Date | null> {
     const r = this.voci.get(id)

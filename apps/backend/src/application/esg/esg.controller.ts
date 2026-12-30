@@ -4,6 +4,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard'
 import { requireRequestTenantId } from '../../core/context/resolve-request-tenant'
 import { EsgService } from './esg.service'
 import { RichiedeModulo } from '../../core/decorators/richiede-modulo.decorator'
+import { aIstanteDelPeriodo, daIstanteDelPeriodo } from '../../core/time/anno-italiano'
 
 /**
  * ESG Controller — report ambientale (CO₂ evitata, % recupero) dal dato RENTRI.
@@ -31,8 +32,8 @@ export class EsgController {
     @Query('endDate') endDate?: string
   ) {
     return this.esgService.getEnvironmentalReport(requireRequestTenantId(req), {
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
+      startDate: startDate ? daIstanteDelPeriodo(startDate) : undefined,
+      endDate: endDate ? aIstanteDelPeriodo(endDate) : undefined,
     })
   }
 }

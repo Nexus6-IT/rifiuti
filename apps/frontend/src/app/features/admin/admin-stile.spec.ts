@@ -284,8 +284,8 @@ describe('TenantAdminComponent (stile)', () => {
     expect(await apriMenuRiga(fixture, riga(el, 't2'))).toEqual(['Riattiva'])
   })
 
-  it('ADMIN: solo «Modifica», nessun menu (Sospendi e riservato al SUPER_ADMIN)', async () => {
-    const el = await monta('ADMIN', [tenant()])
+  it('ADMIN: solo «Modifica» sulle aziende che ha creato, nessun menu (Sospendi e riservato al SUPER_ADMIN)', async () => {
+    const el = await monta('ADMIN', [tenant({ ownerUserId: 'me' })])
     const r = riga(el, 't1')
     expect(r.querySelector('[data-testid="azione-principale"]')).not.toBeNull()
     expect(r.querySelector('[data-testid="azioni-altre"]')).toBeNull()

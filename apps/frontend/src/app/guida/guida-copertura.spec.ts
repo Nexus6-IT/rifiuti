@@ -21,12 +21,14 @@ const AMMINISTRATORI: RuoloGuida[] = ['SUPER_ADMIN', 'ADMIN']
 function vociMenu(layout: LayoutComponent): VoceMenu[] {
   return [
     ...[...layout.navMain, ...layout.navAnagrafiche, ...layout.navImpostazioni].map(v => {
-      const voce = v as { adminOnly?: boolean; superAdminOnly?: boolean }
+      const voce = v as { adminOnly?: boolean; superAdminOnly?: boolean; operativoOnly?: boolean }
       const ruoli: RuoloGuida[] | undefined = voce.superAdminOnly
         ? ['SUPER_ADMIN']
         : voce.adminOnly
           ? AMMINISTRATORI
-          : undefined
+          : voce.operativoOnly
+            ? [...AMMINISTRATORI, 'OPERATOR']
+            : undefined
       return { label: v.label, route: v.route, ruoli }
     }),
     // Voci scritte direttamente nel template del guscio.

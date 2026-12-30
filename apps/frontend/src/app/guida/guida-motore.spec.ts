@@ -69,6 +69,7 @@ const SCHEDE: GuidaPagina[] = [
   scheda('/vietata', 'Gamma'),
   { ...scheda('/vuota', 'Delta'), tour: [{ ancora: 'spec.manca', titolo: 'x', testo: 'x' }] },
   { ...scheda('@guscio', 'Guscio'), rotta: '@guscio' },
+  { ...scheda('/modulo', 'Epsilon'), modulo: 'spec' },
 ]
 const VOCI: VoceRegistro[] = SCHEDE.map(s => ({ rotta: s.rotta, carica: async () => s }))
 
@@ -105,6 +106,7 @@ const esc = (dove: EventTarget) => {
 
 describe('guida: motore', () => {
   let identita: Identita
+  const moduli = signal<string[]>([])
   let fixtures: ComponentFixture<unknown>[]
 
   const crea = <T>(tipo: new (...a: never[]) => T): ComponentFixture<T> => {
@@ -116,6 +118,7 @@ describe('guida: motore', () => {
   beforeEach(() => {
     identita = { utente: `motore-${Math.random()}`, azienda: 'a' }
     fixtures = []
+    moduli.set([])
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
@@ -124,6 +127,7 @@ describe('guida: motore', () => {
           { path: 'beta', component: Vuota },
           { path: 'vuota', component: Vuota },
           { path: 'vietata', canActivate: [() => false], component: Vuota },
+          { path: 'modulo', component: Vuota },
         ]),
         provideNoopAnimations(),
         { provide: GUIDA_REGISTRO, useValue: VOCI },
@@ -133,7 +137,8 @@ describe('guida: motore', () => {
           provide: GuidaContesto,
           useValue: {
             ruolo: () => 'ADMIN',
-            haModulo: () => true,
+            haModulo: (m: string) => moduli().includes(m),
+            moduli: () => moduli().join(),
             identita: () => identita,
             animazioniRidotte: () => true,
           },
@@ -259,6 +264,94 @@ describe('guida: motore', () => {
     await cerca(f, '')
     expect(uno('guida-errore')).toBeNull()
     expect(uno('guida-titolo')!.textContent).toContain('Alfa')
+  })
+
+  const procedura = (titolo: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>('.guida-procedura summary')).find(
+      e => e.textContent?.trim() === titolo
+    )!
+
+  it('se la scheda di un altra schermata non si carica, non dice che non esiste', async () => {
+    const f = await apriPannello()
+    const spia = spyOn(guida(), 'schedaPer').and.rejectWith(new Error('chunk'))
+    await router().navigateByUrl('/beta')
+    await assesta(f)
+    expect(uno('guida-errore')).not.toBeNull()
+    await cerca(f, 'Beta')
+    await cerca(f, '')
+    expect(uno('guida-errore')).not.toBeNull()
+    expect(uno('guida-senza-scheda')).toBeNull()
+    // Svuotando la ricerca si riprova: appena il file arriva, la scheda compare.
+    spia.and.callThrough()
+    await cerca(f, 'Beta')
+    await cerca(f, '')
+    expect(uno('guida-errore')).toBeNull()
+    expect(uno('guida-titolo')!.textContent).toContain('Beta')
+  })
+
+  for (const [quale, titolo] of [
+    ['di questa schermata', 'Alfa'],
+    ['di un altra schermata', 'Beta'],
+  ]) {
+    it(`la procedura cercata ${quale} si porta in vista col cursore`, async () => {
+      const f = await apriPannello()
+      f.autoDetectChanges()
+      await cerca(f, titolo)
+      const scorri = spyOn(Element.prototype, 'scrollIntoView')
+      risultato(`Per chiudere ${titolo}`).click()
+      await assesta(f)
+      const attesa = procedura(`Per chiudere ${titolo}`)
+      expect(document.activeElement).toBe(attesa)
+      expect(scorri.calls.mostRecent().object).toBe(attesa.parentElement!)
+    })
+  }
+
+  it('«Vai alla schermata» porta in vista la procedura scelta', async () => {
+    const f = await apriPannello()
+    f.autoDetectChanges()
+    await cerca(f, 'Beta')
+    risultato('Per chiudere Beta').click()
+    await assesta(f)
+    uno('guida-vai')!.click()
+    await assesta(f)
+    expect(router().url).toBe('/beta')
+    expect(document.activeElement).toBe(procedura('Per chiudere Beta'))
+  })
+
+  it('i moduli che arrivano dopo aggiornano il pannello aperto, il pallino e l invito', async () => {
+    const f = await apriPannello('/modulo')
+    const pulsante = crea(GuidaPulsanteComponent)
+    rimetti(f)
+    await assesta(pulsante)
+    expect(uno('guida-senza-scheda')).not.toBeNull()
+    moduli.set(['spec'])
+    await assesta(f)
+    await assesta(pulsante)
+    expect(uno('guida-titolo')?.textContent).toContain('Epsilon')
+    expect(uno('guida-senza-scheda')).toBeNull()
+
+    guida().aperta.set(false)
+    moduli.set([])
+    localStorage.removeItem(`wasteflow.guida.${identita.utente}.a`)
+    const invito = crea(GuidaInvitoComponent)
+    await assesta(invito)
+    expect((invito.nativeElement as HTMLElement).textContent).not.toContain('Prima volta')
+    moduli.set(['spec'])
+    await assesta(invito)
+    await assesta(pulsante)
+    expect((invito.nativeElement as HTMLElement).textContent).toContain('Prima volta')
+    expect((pulsante.nativeElement as HTMLElement).innerHTML).toContain('guida-nuovo')
+  })
+
+  it('gli stessi moduli riletti non fanno perdere la scheda scelta', async () => {
+    moduli.set(['spec'])
+    const f = await apriPannello()
+    await cerca(f, 'Beta')
+    risultato('Per chiudere Beta').click()
+    await assesta(f)
+    moduli.set(['spec'])
+    await assesta(f)
+    expect(uno('guida-titolo')!.textContent).toContain('Beta')
   })
 
   it('una scheda scelta si legge nel pannello, senza cambiare pagina', async () => {

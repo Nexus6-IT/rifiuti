@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing'
+import { Prisma } from '@prisma/client'
 import { AnalyticsService } from './analytics.service'
+import { SQL_DATA_FIR, filtroDataFir, filtroFirCompiuti } from './popolazione-fir'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
 
@@ -58,7 +60,7 @@ describe('AnalyticsService', () => {
 
       expect(total).toBe(150)
       expect(prisma.fIR.count).toHaveBeenCalledWith({
-        where: { tenantId: 'tenant-1' },
+        where: { tenantId: 'tenant-1', ...filtroFirCompiuti() },
       })
     })
 
@@ -108,9 +110,9 @@ describe('AnalyticsService', () => {
   describe('Waste Type Analytics', () => {
     it('should calculate waste by CER code', async () => {
       ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { cerCode: '150101', _count: 50, _sum: { quantity: 5000 } },
-        { cerCode: '150102', _count: 30, _sum: { quantity: 3000 } },
-        { cerCode: '200301', _count: 20, _sum: { quantity: 2000 } },
+        { cerCode: '150101', unit: 'kg', _count: 50, _sum: { quantity: 5000 } },
+        { cerCode: '150102', unit: 'kg', _count: 30, _sum: { quantity: 3000 } },
+        { cerCode: '200301', unit: 'kg', _count: 20, _sum: { quantity: 2000 } },
       ])
 
       const byCER = await service.getWasteByCERCode('tenant-1')
@@ -121,30 +123,34 @@ describe('AnalyticsService', () => {
     })
 
     it('should calculate total waste quantity', async () => {
-      ;(prisma.fIR.aggregate as jest.Mock).mockResolvedValue({
-        _sum: { quantity: 125000 },
-      })
+      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
+        { cerCode: '150101', unit: 't', _count: 2, _sum: { quantity: 125 } },
+        { cerCode: '150101', unit: 'litri', _count: 1, _sum: { quantity: 9 } },
+      ])
 
       const total = await service.getTotalWasteQuantity('tenant-1')
 
       expect(total).toBe(125000)
     })
 
-    it('should calculate waste by destination type (recovery vs disposal)', async () => {
+    it('should calculate waste by destination type (recovery vs disposal), in kg', async () => {
       ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { wasteOperationType: 'RECOVERY', _count: 80, _sum: { quantity: 8000 } },
-        { wasteOperationType: 'DISPOSAL', _count: 20, _sum: { quantity: 2000 } },
+        { wasteOperationCode: 'R3', unit: 'kg', _count: 1, _sum: { quantity: 2000 } },
+        { wasteOperationCode: 'R13', unit: 'kg', _count: 2, _sum: { quantity: 1000 } },
+        { wasteOperationCode: 'D1', unit: 't', _count: 1, _sum: { quantity: 6 } },
+        { wasteOperationCode: null, unit: 'kg', _count: 1, _sum: { quantity: 1000 } },
+        { wasteOperationCode: 'R3', unit: 'litri', _count: 4, _sum: { quantity: 300 } },
       ])
 
       const byDestination = await service.getWasteByDestination('tenant-1')
 
-      expect(byDestination.recovery).toEqual({ count: 80, quantity: 8000 })
-      expect(byDestination.disposal).toEqual({ count: 20, quantity: 2000 })
-      // 80 recupero su 100 totali = 0.8
-      expect(byDestination.recyclingRate).toBeCloseTo(0.8, 5)
-      expect(prisma.fIR.groupBy).toHaveBeenCalledWith(
-        expect.objectContaining({ by: ['wasteOperationType'], where: { tenantId: 'tenant-1' } })
-      )
+      expect(byDestination.recovery).toEqual({ count: 5, quantity: 2000 })
+      expect(byDestination.awaiting).toEqual({ count: 2, quantity: 1000 })
+      expect(byDestination.disposal).toEqual({ count: 1, quantity: 6000 })
+      expect(byDestination.unclassified).toEqual({ count: 1, quantity: 1000 })
+      expect(byDestination.senzaPeso).toEqual({ formulari: 4, unita: ['litri'] })
+      // 2000 kg recuperati su 10000 kg: il tasso è sul peso, come nella pagina ESG
+      expect(byDestination.recyclingRate).toBeCloseTo(0.2, 5)
     })
   })
 
@@ -327,88 +333,20 @@ describe('AnalyticsService', () => {
 
     it('il mese in corso non entra: limite < primo giorno del mese corrente', async () => {
       await prevedi([])
-      const args = (prisma.$queryRaw as jest.Mock).mock.calls[0]
-      expect(args).toContainEqual(new Date(Date.UTC(2026, 10, 1)))
-      expect(args).toContainEqual(new Date(Date.UTC(2026, 4, 1)))
-      const sql = (args[0] as string[]).join('?')
-      expect(sql).toContain('created_at >= ?')
-      expect(sql).toContain('created_at < ?')
+      const [testi, ...parametri] = (prisma.$queryRaw as jest.Mock).mock.calls[0]
+      const { sql, values } = Prisma.sql(testi, ...parametri)
+      expect(values).toContainEqual(new Date(Date.UTC(2026, 10, 1)))
+      expect(values).toContainEqual(new Date(Date.UTC(2026, 4, 1)))
+      expect(sql).toContain(`${SQL_DATA_FIR.sql} >= ?`)
+      expect(sql).toContain(`${SQL_DATA_FIR.sql} < ?`)
       expect(sql).not.toContain('<=')
       // stessa base dell'andamento: bozze e annullati fuori
-      expect(args.some((a: unknown) => String(JSON.stringify(a)).includes('CANCELLED'))).toBe(true)
-    })
-  })
-
-  describe('Top Producers/Carriers', () => {
-    it("unisce il nome alle P. IVA del groupBy mantenendo l'ordine; senza riga -> null", async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { producerPartitaIva: '12345678901', _count: 50 },
-        { producerPartitaIva: '98765432109', _count: 30 },
-        { producerPartitaIva: '11122233344', _count: 20 },
-      ])
-      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { partita_iva: '11122233344', nome: 'Terza SRL' },
-        { partita_iva: '12345678901', nome: 'Prima SRL' },
-      ])
-
-      const top = await service.getTopProducers('tenant-1', 10)
-
-      expect(top).toEqual([
-        { partitaIva: '12345678901', nome: 'Prima SRL', count: 50 },
-        { partitaIva: '98765432109', nome: null, count: 30 },
-        { partitaIva: '11122233344', nome: 'Terza SRL', count: 20 },
-      ])
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1)
-      const chiamata = (prisma.fIR.groupBy as jest.Mock).mock.calls[0][0]
-      expect(chiamata.orderBy).toEqual([
-        { _count: { producerPartitaIva: 'desc' } },
-        { producerPartitaIva: 'asc' },
-      ])
-      expect(chiamata.where).toEqual({ tenantId: 'tenant-1', producerPartitaIva: { not: '' } })
-    })
-
-    it('nome vuoto o di soli spazi -> null', async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { producerPartitaIva: '12345678901', _count: 5 },
-        { producerPartitaIva: '98765432109', _count: 4 },
-      ])
-      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { partita_iva: '12345678901', nome: '' },
-        { partita_iva: '98765432109', nome: '   ' },
-      ])
-      const top = await service.getTopProducers('tenant-1', 10)
-      expect(top.map(t => t.nome)).toEqual([null, null])
-    })
-
-    it('groupBy vuoto -> nessuna $queryRaw', async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([])
-      expect(await service.getTopProducers('tenant-1', 5)).toEqual([])
-      expect(await service.getTopCarriers('tenant-1', 5)).toEqual([])
-      expect(prisma.$queryRaw).not.toHaveBeenCalled()
-    })
-
-    it('trasportatori: nome unito, P. IVA vuota esclusa dal where', async () => {
-      ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([
-        { carrierPartitaIva: '12345678901', _count: 40 },
-        { carrierPartitaIva: '98765432109', _count: 35 },
-      ])
-      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
-        { partita_iva: '98765432109', nome: 'Trasporti Bis' },
-      ])
-      const top = await service.getTopCarriers('tenant-1', 10)
-      expect(top).toEqual([
-        { partitaIva: '12345678901', nome: null, count: 40 },
-        { partitaIva: '98765432109', nome: 'Trasporti Bis', count: 35 },
-      ])
-      expect((prisma.fIR.groupBy as jest.Mock).mock.calls[0][0].where).toEqual({
-        tenantId: 'tenant-1',
-        carrierPartitaIva: { not: '' },
-      })
+      expect(JSON.stringify(values)).toContain('CANCELLED')
     })
   })
 
   describe('getFIRsByStatus con intervallo', () => {
-    it('passa createdAt gte/lte; senza intervallo nessun filtro sulla data', async () => {
+    it('filtra sulla data del FIR; senza intervallo nessun filtro sulla data', async () => {
       ;(prisma.fIR.groupBy as jest.Mock).mockResolvedValue([{ status: 'COMPLETED', _count: 2 }])
       const startDate = new Date('2026-11-01T00:00:00Z')
       const endDate = new Date('2026-11-30T23:59:59Z')
@@ -416,7 +354,7 @@ describe('AnalyticsService', () => {
       expect(await service.getFIRsByStatus('t', { startDate, endDate })).toEqual({ COMPLETED: 2 })
       expect((prisma.fIR.groupBy as jest.Mock).mock.calls[0][0].where).toEqual({
         tenantId: 't',
-        createdAt: { gte: startDate, lte: endDate },
+        ...filtroDataFir({ gte: startDate, lte: endDate }),
       })
 
       await service.getFIRsByStatus('t')

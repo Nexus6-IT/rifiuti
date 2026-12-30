@@ -14,6 +14,8 @@ Crea (o riallinea, se esistono) i due ruoli applicativi e i loro GRANT minimi:
   `DELETE` né `TRUNCATE`. Le `REVOKE` sono ripetute a ogni esecuzione, per entrambi i ruoli, e la
   migration `20261101600000_pese_modello_dati` le fa se i ruoli esistono già. Una nuova tabella
   di questo tipo va aggiunta all'elenco giusto.
+- `token_webhook_sdi_precedenti` (caso a parte nello script): `wasteflow_app` `SELECT`, `INSERT`, `DELETE`;
+  `wasteflow_sistema` solo `SELECT` delle colonne che servono a trovare l'azienda, non del segreto.
 - `wasteflow_sistema`: job di sistema, `BYPASSRLS`; stessi diritti.
 
 Entrambi: `CONNECT` sul database, `USAGE` su `public`, `USAGE, SELECT` sulle

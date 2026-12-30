@@ -75,6 +75,19 @@ describe('ExportService - registro con rettifiche e annullamenti', () => {
     expect(servizio.tabellaRegistroPdf(movimenti).head.indexOf('Quantità')).toBe(8)
   })
 
+  it('Excel: il periodo e la sede filtrati stanno sopra la tabella', () => {
+    const periodo = { filtroDal: '2026-03-01', filtroAl: '2026-03-31' }
+    const foglio = servizio.foglioRegistroExcel(movimenti, { ...periodo, sede: 'Sede A' })
+    expect(foglio['A1'].v).toBe('Periodo: dal 01/03/2026 al 31/03/2026')
+    expect(foglio['A2'].v).toBe('Sede: Sede A')
+    expect(foglio['A4'].v).toBe('Progressivo')
+
+    expect(servizio.foglioRegistroExcel(movimenti, { filtroAl: '2026-03-31' })['A1'].v).toBe(
+      'Periodo: al 31/03/2026'
+    )
+    expect(servizio.foglioRegistroExcel(movimenti, {})['A1'].v).toBe('Progressivo')
+  })
+
   it('Excel: colonne Annotazione e Stato su ogni riga', () => {
     const righe = servizio.righeRegistroExcel(movimenti)
     expect(righe.map(r => r['Annotazione'])).toEqual([

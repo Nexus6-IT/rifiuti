@@ -73,6 +73,19 @@ describe('authInterceptor — refresh rifiutato per azienda non accessibile', ()
     expect(ricarica).not.toHaveBeenCalled()
   })
 
+  it('sessione rifiutata mentre la pagina si sta aprendo: il ritorno e quella, non la precedente', () => {
+    Object.assign(router, {
+      url: '/',
+      getCurrentNavigation: () => ({ extractedUrl: { toString: () => '/fir/7' } }),
+    })
+    http.get(urlRegistro).subscribe({ error: () => undefined })
+    backend.expectOne(urlRegistro).flush(null, { status: 401, statusText: 'Unauthorized' })
+    backend.expectOne(urlRefresh).flush(null, { status: 401, statusText: 'Unauthorized' })
+    expect(router.navigate).toHaveBeenCalledWith(['/login'], {
+      queryParams: { returnUrl: '/fir/7' },
+    })
+  })
+
   it('refresh con verifica non disponibile (503): sessione e selezione restano, si riprova', () => {
     contesto.set('tenant-cliente', 'Cliente Srl')
     let errore: any

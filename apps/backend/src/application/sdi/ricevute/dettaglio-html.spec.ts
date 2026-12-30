@@ -20,6 +20,7 @@ function dettaglio(
     totale: '1234.56',
     divisa: 'EUR',
     allegati: [],
+    prova: false,
     dati: {
       causale: ['Servizio di ritiro'],
       righe: [
@@ -62,6 +63,13 @@ function dettaglio(
 }
 
 describe('renderDettaglioFatturaRicevuta', () => {
+  it('una fattura di prova si riconosce in testa al documento, una vera no', () => {
+    expect(renderDettaglioFatturaRicevuta(dettaglio({ prova: true }))).toContain(
+      '<p class="prova">Fattura di prova'
+    )
+    expect(renderDettaglioFatturaRicevuta(dettaglio())).not.toContain('Fattura di prova')
+  })
+
   it('mostra intestazione, righe, riepiloghi, totale, pagamento e la riga sulla conservazione', () => {
     const html = renderDettaglioFatturaRicevuta(dettaglio())
 

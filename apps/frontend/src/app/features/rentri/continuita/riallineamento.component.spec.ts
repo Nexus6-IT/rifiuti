@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
+import { NoopAnimationsModule } from '@angular/platform-browser/animations'
 import { provideRouter } from '@angular/router'
-import { of, throwError } from 'rxjs'
+import { RentriCopieCartaceeService } from '../rentri-copie-cartacee.service'
+import { Subject, of, throwError } from 'rxjs'
 import { ToastService } from '../../../core/services/toast.service'
 import {
   ContinuitaService,
@@ -90,6 +92,7 @@ describe('azioneUtente con la scansione salvata', () => {
     salvataIl: '2026-12-10T09:00:00.000Z',
     stato,
     erroreCodice: null,
+    avviso: null,
   })
 
   it('con la scansione in attesa invita a caricarla, senza promettere nulla sui termini', () => {
@@ -132,9 +135,10 @@ describe('RiallineamentoComponent', () => {
     service.elenco.and.returnValue(of(e))
     toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error'])
     TestBed.configureTestingModule({
-      imports: [RiallineamentoComponent],
+      imports: [RiallineamentoComponent, NoopAnimationsModule],
       providers: [
         provideRouter([]),
+        { provide: RentriCopieCartaceeService, useValue: {} },
         { provide: ContinuitaService, useValue: service },
         { provide: ToastService, useValue: toast },
       ],
@@ -238,9 +242,10 @@ describe('RiallineamentoComponent', () => {
     ])
     service.elenco.and.returnValue(throwError(() => ({ status: 500 })))
     TestBed.configureTestingModule({
-      imports: [RiallineamentoComponent],
+      imports: [RiallineamentoComponent, NoopAnimationsModule],
       providers: [
         provideRouter([]),
+        { provide: RentriCopieCartaceeService, useValue: {} },
         { provide: ContinuitaService, useValue: service },
         {
           provide: ToastService,
@@ -262,6 +267,7 @@ describe('RiallineamentoComponent', () => {
           salvataIl: '2026-12-10T09:00:00.000Z',
           stato,
           erroreCodice: stato === 'IN_ERRORE' ? 'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE' : null,
+          avviso: null,
         },
       })
 
@@ -272,7 +278,7 @@ describe('RiallineamentoComponent', () => {
       expect(bottone).not.toBeNull()
       service.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
       bottone.click()
-      expect(service.caricaScansione).toHaveBeenCalledWith('sc1')
+      expect(service.caricaScansione).toHaveBeenCalledWith('sc1', undefined)
       expect(toast.success).toHaveBeenCalled()
       expect(service.elenco).toHaveBeenCalledTimes(2)
     })
@@ -288,6 +294,79 @@ describe('RiallineamentoComponent', () => {
       )
       ;(q('ria-carica-scansione') as HTMLButtonElement).click()
       expect(toast.error).toHaveBeenCalledWith('Il RENTRI è in continuità operativa')
+    })
+
+    it('possibile doppione: chiede conferma e rimanda la stessa scansione solo dopo il sì', () => {
+      setup(elenco([conScansione('IN_ERRORE')]), { puoRiprovare: true })
+      service.caricaScansione.and.returnValue(
+        throwError(() => ({
+          status: 409,
+          error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'puo essere doppia' },
+        }))
+      )
+      ;(q('ria-carica-scansione') as HTMLButtonElement).click()
+      const c = fixture.componentInstance
+      expect(c.daConfermare()?.richiesta.tipo).toBe('DOPPIONE')
+      expect(toast.error).not.toHaveBeenCalled()
+      service.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
+      c.rispondi({ nuovoInvio: true })
+      expect(service.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
+      expect(c.daConfermare()).toBeNull()
+    })
+
+    it('una voce alla volta: con una in volo o una domanda aperta le altre non partono; il dialog dice FIR e file', async () => {
+      const prima = conScansione()
+      Object.assign(prima.scansioneSalvata!, { numeroFir: 'XYZW123456BC' })
+      const seconda = { ...conScansione(), id: 's2' }
+      seconda.scansioneSalvata = { ...prima.scansioneSalvata!, id: 'sc2' }
+      setup(elenco([prima, seconda]), { puoRiprovare: true })
+      const bottoni = () =>
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>('[data-testid="ria-carica-scansione"]')
+        )
+      const inVolo = new Subject<never>()
+      service.caricaScansione.and.returnValue(inVolo)
+      bottoni()[1].click()
+      fixture.detectChanges()
+      expect(bottoni().map(b => b.disabled)).toEqual([true, true])
+      const avvisi = Array.from(document.querySelectorAll('#riallineamento [role="status"]'))
+      expect(avvisi.length).toBe(1)
+      expect(avvisi[0].textContent).toContain('caricamento in corso')
+      expect(avvisi[0].closest('li')).toBeNull()
+      inVolo.error({
+        status: 409,
+        error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'domanda' },
+      })
+      fixture.detectChanges()
+      const oggetto = document.querySelector('[data-testid="conferma-copia-oggetto"]')?.textContent
+      expect(oggetto).toContain('XYZW123456BC')
+      expect(oggetto).toContain('scan.pdf')
+      fixture.componentInstance.caricaScansione(prima)
+      expect(service.caricaScansione).toHaveBeenCalledTimes(1)
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="conferma-copia-annulla"] button')!
+        .click()
+      fixture.detectChanges()
+      await new Promise(r => setTimeout(r, 150))
+      expect(document.activeElement).toBe(bottoni()[1])
+    })
+
+    it('scansione che non serve più: l avviso c è anche a voce chiusa e dice dove eliminarla', () => {
+      const v = conScansione()
+      v.stato = 'FATTA'
+      v.scansioneSalvata!.avviso = 'COPIA_GIA_CARICATA'
+      setup(elenco([v]), { puoRiprovare: true })
+      expect(q('ria-scansione-avviso')?.textContent).toContain('già registrata')
+      expect(q('ria-scansione-avviso')?.textContent).toContain('Copie cartacee')
+    })
+
+    it('FIR annullato: avviso, nessun invito a caricare e nessun pulsante', () => {
+      const v = conScansione()
+      v.scansioneSalvata!.avviso = 'FIR_ANNULLATO'
+      setup(elenco([v]), { puoRiprovare: true })
+      expect(q('ria-scansione-avviso')?.textContent).toContain('annullato')
+      expect(q('ria-carica-scansione')).toBeNull()
+      expect(q('ria-azione')).toBeNull()
     })
 
     it('senza permesso di riprovare non c è il pulsante', () => {

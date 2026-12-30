@@ -502,9 +502,10 @@ describe('Moduli attivi: dal JWT all handler su Postgres', () => {
       expect(chiamateHandler).toBe(0)
     })
 
-    it('azienda del token inesistente nel database: nessun modulo, 403', async () => {
+    it('azienda del token inesistente nel database: 403 prima ancora dei moduli', async () => {
       const res = await get('fir', token(utenteTrial, randomUUID())).expect(403)
-      expect(res.body.error).toBe('MODULO_NON_ATTIVO')
+      expect(res.body.error).toBe('AZIENDA_SELEZIONATA_NON_ACCESSIBILE')
+      expect(chiamateHandler).toBe(0)
     })
   })
 })

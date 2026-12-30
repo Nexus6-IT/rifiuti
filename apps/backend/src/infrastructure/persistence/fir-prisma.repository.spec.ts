@@ -10,6 +10,8 @@
  */
 import { FIRPrismaRepository } from './fir-prisma.repository'
 import { FIR, FirmaDigitale } from '../../domain/fir/aggregates/fir.aggregate'
+import { ListFIRsQuery } from '../../application/fir/queries/list-firs.query'
+import { ListFIRsQueryHandler } from '../../application/fir/queries/list-firs.handler'
 import {
   FirAnnullatoNelFrattempoError,
   FirModificatoNelFrattempoError,
@@ -163,6 +165,23 @@ describe('FIRPrismaRepository — persistenza firme lifecycle (fir_signatures)',
 
       expect(prisma.rentriNumeroVidimato.findMany).toHaveBeenCalledTimes(1)
       expect(elenco.map(f => f.numeroVidimatoConsumato)).toEqual([null, 'N-B'])
+    })
+  })
+
+  describe('elenco: ricerca per numero', () => {
+    it('cerca nel numero progressivo e in quello RENTRI, sempre dentro l azienda', async () => {
+      prisma.fIR.findMany.mockResolvedValue([
+        buildFirRecord({ id: 'a', firNumber: 'FIR-2026-000123' }),
+        buildFirRecord({ id: 'b', firNumber: 'FIR-2026-000002', rentriNumeroFir: 'ZZ 000123 AB' }),
+        buildFirRecord({ id: 'c', firNumber: 'FIR-2026-000003' }),
+      ])
+
+      const esito = await new ListFIRsQueryHandler(repo).execute(
+        new ListFIRsQuery('tenant-1', 'user-1', { cerca: '000123' })
+      )
+
+      expect(prisma.fIR.findMany.mock.calls[0][0].where).toEqual({ tenantId: 'tenant-1' })
+      expect(esito.value.items.map(f => f.id)).toEqual(['a', 'b'])
     })
   })
 

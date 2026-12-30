@@ -263,6 +263,7 @@ describe('Pezzo I5 T1-T3: carica FIR — Postgres reale, ruolo wasteflow_app', (
         where: { tenantId: az.tenantId, legacyKey: `0001|2026|FORMULARI|${cod}` },
       }))!
     const f1 = await per(1)
+    expect(await per(15)).toMatchObject({ wasteOperationCode: 'R' })
     expect(f1).toMatchObject({
       status: 'AWAITING_RECEIVER',
       cerCode: '15 01 01',
@@ -270,6 +271,7 @@ describe('Pezzo I5 T1-T3: carica FIR — Postgres reale, ruolo wasteflow_app', (
       wasteDescription: 'IMBALLAGGI MISTI',
       carrierVehiclePlate: 'AB123CD',
       wasteOperationType: 'DISPOSAL',
+      wasteOperationCode: null,
       producerName: 'PRODUTTORE UNO SRL',
       producerPartitaIva: prova.piva.uno,
       carrierName: 'TRASPORTI DUE SRL',

@@ -3,9 +3,7 @@ import { GuidaPagina } from '../../modello'
 export const GUIDA_RENTRI_DIAGNOSTICA: GuidaPagina = {
   rotta: '/rentri/diagnostica',
   titolo: 'Diagnostica RENTRI',
-  vociDiMenu: [],
-  comeSiArriva:
-    'Non ha voci di menu né collegamenti: si apre scrivendo /rentri/diagnostica nell’indirizzo.',
+  vociDiMenu: ['Diagnostica RENTRI'],
   modulo: 'rentri',
   ruoli: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'],
   aCosaServe:

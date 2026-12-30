@@ -120,7 +120,12 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     await sistema?.$disconnect()
   }, 120_000)
 
-  async function azienda({ registrato = true, passoIl = T0 } = {}) {
+  /** Con credenziali proprie; `piattaforma` = account di piattaforma, col suo id di configurazione. */
+  async function azienda({
+    registrato = true,
+    passoIl = T0,
+    piattaforma,
+  }: { registrato?: boolean; passoIl?: Date; piattaforma?: string | null } = {}) {
     const partitaIva = partitaIvaUnica()
     const t = await owner.tenant.create({
       data: { partitaIva, ragioneSociale: 'Passive SRL', country: 'IT' },
@@ -142,6 +147,9 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       provider: 'fake',
       ambiente: 'SANDBOX',
       segretoWebhook: SEGRETO,
+      ...(piattaforma === undefined
+        ? { credenziali: { apiKey: 'prova' } }
+        : { credenziali: null, idConfigurazioneProvider: piattaforma }),
       versione: 0,
     })
     if (registrato) {
@@ -169,6 +177,11 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
   const righeEventi = (tenantId: string) =>
     owner.eventoSdiRicevuto.findMany({ where: { tenantId } })
   const elabora = (tenantId: string, ora: Date) => eventi.giroFatturePassive(tenantId, ora)
+  /** Errori fino allo scarto: almeno 5 tentativi, l'ultimo oltre 24 ore dal primo. */
+  const elaboraFinoAlloScarto = async (tenantId: string) => {
+    for (let i = 1; i <= 4; i++) await elabora(tenantId, dopo(i * 1000))
+    await elabora(tenantId, dopo(25 * ORE))
+  }
   const finoAl = async (tenantId: string) =>
     (await owner.configurazioneSdi.findUniqueOrThrow({ where: { tenantId } }))
       .ricevuteRiconciliateFinoAl
@@ -212,7 +225,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await righeEventi(a.id)).toEqual([
       expect.objectContaining({
         provider: 'fake',
-        idEventoProvider: `ric:${ieri}`,
+        idEventoProvider: `ric:SANDBOX:${ieri}`,
         corpo: {
           tipoEvento: 'FATTURA_RICEVUTA',
           idFatturaProvider: ieri,
@@ -299,7 +312,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     })
     const evento = (await righeEventi(a.id)).find(r => r.elaboratoIl === null)
     expect(evento?.idEventoProvider).toBe(
-      `sha:${createHash('sha256').update(`ric:${lungo}`, 'utf8').digest('hex')}`
+      `sha:${createHash('sha256').update(`ric:SANDBOX:${lungo}`, 'utf8').digest('hex')}`
     )
     expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 0 })
   })
@@ -577,8 +590,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       .spyOn(provider, 'scaricaFatturaRicevuta')
       .mockRejectedValue(new Error('giù'))
     await riconcilia.giroAzienda(a.id, T0)
-    await elabora(a.id, dopo(1000))
-    await elabora(a.id, dopo(25 * ORE))
+    await elaboraFinoAlloScarto(a.id)
     expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
     scarico.mockRestore()
 
@@ -608,6 +620,33 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     const [evento] = await righeEventi(a.id)
     expect(evento.esitoElaborazione).toBe(riaperture ? null : chiusura)
     expect(evento.elaboratoIl).toEqual(riaperture ? null : T0)
+  })
+
+  it('una fattura che il provider non aveva si riapre solo se la elenca ancora', async () => {
+    const a = await azienda()
+    registra(idFattura(a.partitaIva))
+    await riconcilia.giroAzienda(a.id, T0)
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: 'SCARTATA:FATTURA_NON_DISPONIBILE' },
+    })
+    const elenco = jest.spyOn(provider, 'fattureRicevute').mockResolvedValue([])
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 0 })
+    elenco.mockRestore()
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 1 })
+    expect(await esiti(a.id)).toEqual([null])
+  })
+
+  it('un evento riaperto ricomincia a contare i tentativi', async () => {
+    const a = await chiusaDopoUnFermo()
+    jest.spyOn(provider, 'scaricaFatturaRicevuta').mockRejectedValue(new Error('giù'))
+    await riconcilia.giroAzienda(a.id, dopo(26 * ORE))
+
+    await elabora(a.id, dopo(27 * ORE))
+    await elabora(a.id, dopo(52 * ORE))
+
+    expect((await righeEventi(a.id))[0].elaboratoIl).toBeNull()
   })
 
   it('le riaperture contano nel limite del giro', async () => {
@@ -659,8 +698,7 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
       .spyOn(provider, 'scaricaFatturaRicevuta')
       .mockRejectedValue(new Error('giù'))
     await riconcilia.giroAzienda(a.id, T0)
-    await elabora(a.id, dopo(1000))
-    await elabora(a.id, dopo(25 * ORE))
+    await elaboraFinoAlloScarto(a.id)
     expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
     scarico.mockRestore()
     return { ...a, idFatturaProvider: id }
@@ -686,6 +724,17 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
 
     await expect(riconcilia.giroAzienda(a.id, dopo(4 * GIORNI))).rejects.toThrow()
 
+    expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
+  })
+
+  it('non riapre un arrivo segnato come risolto', async () => {
+    const a = await chiusaDopoUnFermo()
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { risoltoIl: T0, risoltoDa: a.utenteId, risoltoMotivo: 'Caricata a mano' },
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(4 * GIORNI))).toMatchObject({ accodate: 0 })
     expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
   })
 
@@ -718,6 +767,255 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     expect(await riconcilia.giroAzienda(a.id, dopo(4 * GIORNI))).toMatchObject({ accodate: 0 })
   })
 
+  it('dopo un cambio di account si riapre solo ciò che il nuovo account elenca', async () => {
+    const a = await chiusaDopoUnFermo()
+    await nelContestoTenant(a.id, () =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'SANDBOX',
+        credenziali: { apiKey: 'altro-account' },
+        versione: 1,
+      })
+    )
+    const elenco = jest.spyOn(provider, 'fattureRicevute').mockResolvedValue([])
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(26 * ORE))).toMatchObject({ accodate: 0 })
+    expect(await esiti(a.id)).toEqual(['SCARTATA:PROVIDER_NON_DISPONIBILE'])
+
+    elenco.mockResolvedValue([{ idProvider: a.idFatturaProvider, nomeFile: 'a.xml' }])
+    expect(await riconcilia.giroAzienda(a.id, dopo(27 * ORE))).toMatchObject({ accodate: 1 })
+    expect(await righeEventi(a.id)).toHaveLength(1)
+  })
+
+  /** Arrivi chiusi per un guasto, poi il cambio di account; il nuovo account li elenca tutti. */
+  async function chiuseConUnAltroAccount(quante: number) {
+    const a = await azienda()
+    for (let i = 0; i < quante; i++) registra(idFattura(a.partitaIva, { numero: String(i) }))
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    for (let i = 0; i < quante; i += LIMITE_RICEVUTE_PER_GIRO) {
+      await riconcilia.giroAzienda(a.id, T0)
+    }
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: 'ERRORE' },
+    })
+    await nelContestoTenant(a.id, () =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'SANDBOX',
+        credenziali: { apiKey: 'altro-account' },
+        versione: 1,
+      })
+    )
+    return a
+  }
+
+  it('dopo un cambio di account la data aspetta che siano riaperti tutti gli arrivi elencati', async () => {
+    const a = await chiuseConUnAltroAccount(LIMITE_RICEVUTE_PER_GIRO + 5)
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({
+      accodate: LIMITE_RICEVUTE_PER_GIRO,
+    })
+    // Fuori dalla finestra non sarebbero piu' elencati, e nessuno li riaprirebbe.
+    expect(await finoAl(a.id)).toBeNull()
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 5 })
+    expect(await finoAl(a.id)).toEqual(dopo(2000))
+  }, 120_000)
+
+  it('dopo un cambio di account una riapertura non riuscita ferma la data', async () => {
+    const a = await chiuseConUnAltroAccount(1)
+    const riapri = jest
+      .spyOn(riconcilia as unknown as { riapri: () => Promise<number> }, 'riapri')
+      .mockRejectedValue(new Error('db giù'))
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ errori: 1 })
+    expect(await finoAl(a.id)).toBeNull()
+
+    riapri.mockRestore()
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 1 })
+    expect(await finoAl(a.id)).toEqual(dopo(2000))
+  })
+
+  it('un evento arrivato dopo il cambio di account si riapre come sempre', async () => {
+    const a = await azienda()
+    await nelContestoTenant(a.id, () =>
+      configurazione.imposta(a.id, a.utenteId, {
+        provider: 'fake',
+        ambiente: 'SANDBOX',
+        credenziali: { apiKey: 'altro-account' },
+        versione: 1,
+      })
+    )
+    registra(idFattura(a.partitaIva))
+    await riconcilia.giroAzienda(a.id, T0)
+    await owner.eventoSdiRicevuto.updateMany({
+      where: { tenantId: a.id },
+      data: { elaboratoIl: T0, esitoElaborazione: 'ERRORE' },
+    })
+    jest.spyOn(provider, 'fattureRicevute').mockResolvedValue([])
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 1 })
+  })
+
+  it('lo stesso id già archiviato in prova non nasconde la fattura di produzione', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await consegna(a.token, id)
+    await riconcilia.giroAzienda(a.id, T0)
+    await elabora(a.id, dopo(1000))
+    await owner.configurazioneSdi.update({
+      where: { tenantId: a.id },
+      data: { ambiente: 'PRODUZIONE' },
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(2000))).toMatchObject({ accodate: 1 })
+
+    expect((await righeEventi(a.id)).map(r => r.idEventoProvider)).toContain(`ric:PRODUZIONE:${id}`)
+  })
+
+  it('un evento accodato prima, con la chiave senza ambiente, non si duplica', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await owner.eventoSdiRicevuto.create({
+      data: {
+        tenantId: a.id,
+        provider: 'fake',
+        idEventoProvider: `ric:${id}`,
+        corpo: {
+          tipoEvento: 'FATTURA_RICEVUTA',
+          idFatturaProvider: id,
+          nomeFile: 'a.xml',
+          ambiente: 'SANDBOX',
+        },
+        elaboratoIl: T0,
+        esitoElaborazione: 'ERRORE',
+      },
+    })
+
+    // Si riapre quello, non se ne accoda un altro.
+    expect(await riconcilia.giroAzienda(a.id, T0)).toMatchObject({ accodate: 1 })
+    expect(await righeEventi(a.id)).toHaveLength(1)
+    expect(await esiti(a.id)).toEqual([null])
+  })
+
+  it('un evento del webhook senza ambiente costa al più uno scarico in più, mai una perdita', async () => {
+    const a = await azienda()
+    const id = idFattura(a.partitaIva)
+    registra(id)
+    await owner.eventoSdiRicevuto.create({
+      data: {
+        tenantId: a.id,
+        provider: 'fake',
+        idEventoProvider: 'vecchio',
+        corpo: { tipoEvento: 'FATTURA_RICEVUTA', idFatturaProvider: id, nomeFile: 'a.xml' },
+      },
+    })
+    await elabora(a.id, T0)
+
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({ accodate: 1 })
+    await elabora(a.id, dopo(2000))
+
+    expect(await esiti(a.id)).toEqual(['ARCHIVIATA', 'GIA_PRESENTE'])
+    expect(await owner.fatturaRicevuta.count({ where: { tenantId: a.id } })).toBe(1)
+  })
+
+  it('account di piattaforma: solo le fatture della partita IVA dell’azienda', async () => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    const b = await azienda({ piattaforma: 'conf-2' })
+    const propria = idFattura(a.partitaIva)
+    registra(propria)
+    registra(idFattura(b.partitaIva))
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 1, accodate: 1, errori: 0 })
+
+    expect((await righeEventi(a.id)).map(r => r.corpo)).toEqual([
+      expect.objectContaining({ idFatturaProvider: propria }),
+    ])
+    expect(await finoAl(a.id)).toEqual(T0)
+  })
+
+  it.each([
+    [
+      'partita IVA di un Gruppo IVA e codice fiscale dell’azienda',
+      { idPaese: 'IT', idCodice: '99999999990', codiceFiscale: ' rssmra80a01h501u ' },
+    ],
+    [
+      'ditta individuale intestata al solo codice fiscale',
+      { idPaese: null, idCodice: null, codiceFiscale: 'RSSMRA80A01H501U' },
+    ],
+  ])('account di piattaforma: %s, la fattura si accoda', async (_caso, cessionario) => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    await owner.tenant.update({
+      where: { id: a.id },
+      data: { codiceFiscale: 'RSSMRA80A01H501U' },
+    })
+    provider.registraRicevuta({
+      idProvider: 'x1',
+      nomeFile: 'a.xml',
+      ricevutaIl: prima(GIORNI),
+      cessionario,
+    })
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 1, accodate: 1, errori: 0 })
+    expect(captureException).not.toHaveBeenCalled()
+  })
+
+  it('account di piattaforma: le fatture di altre aziende si segnalano, solo quante sono', async () => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    registra(idFattura('99999999990'))
+    registra(idFattura('99999999990', { numero: '43' }))
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 0, accodate: 0, errori: 0 })
+
+    expect(captureException.mock.calls).toEqual([
+      [
+        new Error("fatture ricevute: fatture di altre aziende nell'elenco del provider"),
+        { tags: { job: 'eseguiRicezione', tenantId: a.id, numero: '2' } },
+      ],
+    ])
+    expect(await righeEventi(a.id)).toHaveLength(0)
+    expect(await finoAl(a.id)).toEqual(T0)
+  })
+
+  it('account di piattaforma: una fattura senza cessionario si segnala e la data non avanza', async () => {
+    const a = await azienda({ piattaforma: 'conf-1' })
+    registra(idFattura(a.partitaIva))
+    registra('senza-cessionario')
+    provider.registraRicevuta({
+      idProvider: 'cessionario-vuoto',
+      nomeFile: 'a.xml',
+      ricevutaIl: prima(GIORNI),
+      cessionario: { idPaese: 'IT', idCodice: ' ', codiceFiscale: null },
+    })
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({ elencate: 3, accodate: 1, errori: 2 })
+
+    expect(captureException.mock.calls[0][0].message).toContain('CessionarioAssente')
+    expect(await righeEventi(a.id)).toHaveLength(1)
+    expect(await finoAl(a.id)).toBeNull()
+  })
+
+  it.each([[null], ['  ']])(
+    'account di piattaforma con id di configurazione %j: elenco rifiutato, provider non interrogato',
+    async piattaforma => {
+      const a = await azienda({ piattaforma })
+      const spia = jest.spyOn(provider, 'fattureRicevute')
+
+      await expect(riconcilia.giroAzienda(a.id, T0)).rejects.toThrow(
+        'account di piattaforma senza id di configurazione'
+      )
+
+      expect(spia).not.toHaveBeenCalled()
+      expect(await finoAl(a.id)).toBeNull()
+    }
+  )
+
   it('non riapre gli eventi del webhook, ma riapre quelli con id lungo', async () => {
     const a = await azienda()
     const lungo = `p-${'0'.repeat(150)}`
@@ -740,7 +1038,12 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     for (let i = 0; i < LIMITE_RICEVUTE_PER_GIRO; i++) {
       registra(idFattura(a.partitaIva, { numero: String(i) }))
     }
-    await riconcilia.giroAzienda(a.id, T0)
+    // Gli esiti per intero: un accodamento fallito si vede qui, non negli effetti.
+    expect(await riconcilia.giroAzienda(a.id, T0)).toEqual({
+      elencate: LIMITE_RICEVUTE_PER_GIRO,
+      accodate: LIMITE_RICEVUTE_PER_GIRO,
+      errori: 0,
+    })
     await owner.eventoSdiRicevuto.updateMany({
       where: { tenantId: a.id },
       data: { elaboratoIl: T0, esitoElaborazione: 'ERRORE' },
@@ -748,12 +1051,14 @@ describe('Riconciliazione delle fatture ricevute (Postgres reale, ruolo wasteflo
     const nuova = idFattura(a.partitaIva, { numero: 'nuova' })
     registra(nuova)
 
-    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toMatchObject({
+    expect(await riconcilia.giroAzienda(a.id, dopo(1000))).toEqual({
+      elencate: LIMITE_RICEVUTE_PER_GIRO + 1,
       accodate: LIMITE_RICEVUTE_PER_GIRO,
+      errori: 0,
     })
 
     const righe = await righeEventi(a.id)
-    expect(righe.some(r => r.idEventoProvider === `ric:${nuova}`)).toBe(true)
+    expect(righe.some(r => r.idEventoProvider === `ric:SANDBOX:${nuova}`)).toBe(true)
     expect(righe.filter(r => r.elaboratoIl !== null)).toHaveLength(1)
     expect(await finoAl(a.id)).toEqual(dopo(1000))
   }, 120_000)

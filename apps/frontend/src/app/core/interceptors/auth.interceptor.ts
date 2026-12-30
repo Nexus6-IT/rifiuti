@@ -47,8 +47,10 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     // Anche la selezione dell'azienda in memoria: un refresh rifiutato perché l'azienda scelta
     // non è più accessibile (403 AZIENDA_SELEZIONATA_NON_ACCESSIBILE) non deve ripartire da lì.
     tenantContext.clear()
-    if (!router.url.startsWith('/login')) {
-      const returnUrl = router.url && router.url !== '/' ? router.url : undefined
+    // Durante l'apertura di una pagina (authGuard aspetta il ruolo) `router.url` e' ancora la precedente.
+    const url = router.getCurrentNavigation?.()?.extractedUrl.toString() ?? router.url
+    if (!url.startsWith('/login')) {
+      const returnUrl = url && url !== '/' ? url : undefined
       router.navigate(['/login'], returnUrl ? { queryParams: { returnUrl } } : {})
     }
   }

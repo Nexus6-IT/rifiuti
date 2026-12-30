@@ -23,6 +23,8 @@ export const GUIDA_FATTURA_RICEVUTA: GuidaPagina = {
     },
   ],
   attenzione: [
+    'L’etichetta **Prova** segna una fattura dell’ambiente di prova del provider: non è vera.',
+    'I file di una fattura di prova si scaricano col nome che inizia per **PROVA_**.',
     'Con il messaggio **firma non verificata**, la validità della firma non è stata controllata.',
     'L’archivio non sostituisce la conservazione a norma, che resta a carico dell’azienda.',
   ],

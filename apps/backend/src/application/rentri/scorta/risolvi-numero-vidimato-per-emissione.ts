@@ -10,6 +10,7 @@ import {
   RichiestaNumeroVidimato,
   SorgenteNumeroVidimato,
 } from './numero-vidimato-per-emissione'
+import { SedePrincipaleNonAttivaError } from './sede-principale-non-attiva'
 
 /**
  * Un FIR e' soggetto a RENTRI (porta un numero vidimato) quando valgono TUTTE le condizioni con
@@ -19,6 +20,7 @@ import {
  * consumo e' «se c'e'»: `obbligatorio: false`, senza bisogno del certificato; scorta vuota = nessun
  * consumo e nessun errore, l'utente puo' ancora usare il portale.
  *
+ * Con la principale non attiva l'emissione e' rifiutata (`SedePrincipaleNonAttivaError`).
  * La sede e' la principale del tenant, il blocco e' `codiceBloccoPredefinito` se configurato
  * (valore dichiarato una volta, mai indovinato). Senza sede principale non c'e' da dove
  * consumare: nessun consumo, e sara' la trasmissione a segnalare il dato mancante.
@@ -68,12 +70,19 @@ export class RisolviNumeroVidimatoPerEmissione extends SorgenteNumeroVidimato {
     const attivi = await this.moduli.moduliAttivi(tenantId)
     if (!attivi.includes('rentri')) return null
 
+    // Con la principale non attiva non nasce nessun FIR nuovo, in nessuna modalità: il numero
+    // sarebbe intestato a quella sede, e senza numero il FIR non deve uscire.
+    const principale = await this.unitaLocale.getPrincipale(tenantId)
+    if (principale?.attiva === false) {
+      throw new SedePrincipaleNonAttivaError(principale.statoEnte)
+    }
+
     // Continuita' (K6, §4.1): letta PRIMA del certificato. Con un periodo aperto il numero si consuma dalla scorta
     // locale (obbligatorio, come in MANUALE) e il certificato non serve; senza sede principale l'emissione non puo'
     // nascere (mai un FIR senza numero e senza periodo).
     const periodo = await this.continuita?.perTenant(tenantId)
     if (periodo) {
-      const sedeContinuita = await this.unitaLocale.getPrincipale(tenantId)
+      const sedeContinuita = principale
       if (!sedeContinuita?.numIscrSito) {
         throw new NumeroVidimatoNonOttenibileInContinuitaError(
           "In continuità l'emissione consuma un numero vidimato della sede principale, ma l'azienda non ha una " +
@@ -97,7 +106,7 @@ export class RisolviNumeroVidimatoPerEmissione extends SorgenteNumeroVidimato {
     // e vidimato virtualmente, il certificato non c'entra.
     if (!manuale && !certificatoConfigurato) return null
 
-    const sede = await this.unitaLocale.getPrincipale(tenantId)
+    const sede = principale
     if (!sede?.numIscrSito) return null
 
     return {

@@ -114,6 +114,7 @@ interface Opzione {
     <p-dialog
       [visible]="visible"
       (visibleChange)="$event ? null : chiudi()"
+      [focusOnShow]="false"
       (onShow)="alleApertura()"
       header="Aggiorna prezzi dal listino"
       [modal]="true"

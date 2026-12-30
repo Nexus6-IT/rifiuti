@@ -49,6 +49,24 @@ describe('RipristinaFocusDirective', () => {
     expect(document.activeElement).toBe(dentro())
   }))
 
+  it('riaperta subito dopo la chiusura: il focus resta nella finestra, poi torna al pulsante', fakeAsync(() => {
+    const apri = (aperto: boolean) => {
+      fixture.componentInstance.aperto = aperto
+      fixture.detectChanges()
+    }
+    origine().focus()
+    apri(true)
+    dentro().focus()
+    apri(false)
+    tick(20)
+    apri(true)
+    tick(100)
+    expect(document.activeElement).toBe(dentro())
+    apri(false)
+    tick(100)
+    expect(document.activeElement).toBe(origine())
+  }))
+
   it('riapre e richiude piu volte, sempre sul pulsante corrente', fakeAsync(() => {
     for (let i = 0; i < 2; i++) {
       origine().focus()

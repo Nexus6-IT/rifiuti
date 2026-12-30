@@ -37,6 +37,7 @@ import { AccessoVista, PesataVista, PeseService } from './pese.service'
       [modal]="true"
       [style]="{ width: '600px', maxWidth: '95vw' }"
       closeAriaLabel="Chiudi la finestra della rettifica"
+      [focusOnShow]="false"
       (onShow)="mettiAFuoco()"
     >
       <dl class="riepilogo">

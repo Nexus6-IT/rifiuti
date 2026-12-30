@@ -71,6 +71,14 @@ describe('FatturaRicevutaDettaglioComponent', () => {
     expect(servizio.html).toHaveBeenCalledOnceWith('f1')
   })
 
+  it('fattura di prova: avviso ben visibile in testata; una vera no', () => {
+    crea({ dettaglio: of(dettaglioRicevuta({ prova: true })) })
+    expect(q('fr-prova')!.textContent).toContain('Prova')
+    TestBed.resetTestingModule()
+    crea()
+    expect(q('fr-prova')).toBeNull()
+  })
+
   it('badge «firma non verificata» solo se firmato', () => {
     crea({ dettaglio: of(dettaglioRicevuta({ firmato: true })) })
     expect(q('fr-firma')!.textContent).toContain('firma non verificata')

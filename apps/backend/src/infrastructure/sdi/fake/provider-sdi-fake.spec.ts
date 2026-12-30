@@ -281,14 +281,19 @@ describe('ProviderSdiFake: fatture ricevute', () => {
     r('inizio', '2026-11-18T00:00:00Z')
     r('dentro', '2026-11-18T12:00:00Z')
     r('fine', '2026-11-19T00:00:00Z')
+    r(fattura.idProvider, '2026-11-18T13:00:00Z')
     expect(
       await p.fattureRicevute(ctx, {
         dal: new Date('2026-11-18T00:00:00Z'),
         al: new Date('2026-11-19T00:00:00Z'),
       })
     ).toEqual([
-      { idProvider: 'inizio', nomeFile: 'inizio.xml' },
-      { idProvider: 'dentro', nomeFile: 'dentro.xml' },
+      { idProvider: 'inizio', nomeFile: 'inizio.xml', cessionario: null },
+      { idProvider: 'dentro', nomeFile: 'dentro.xml', cessionario: null },
+      expect.objectContaining({
+        idProvider: fattura.idProvider,
+        cessionario: { idPaese: 'IT', idCodice: d.cessionario, codiceFiscale: null },
+      }),
     ])
   })
 })

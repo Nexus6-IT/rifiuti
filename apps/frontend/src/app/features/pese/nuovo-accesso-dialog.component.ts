@@ -58,6 +58,7 @@ const ALTRO_MEZZO = ''
       [modal]="true"
       [style]="{ width: '720px', maxWidth: '95vw' }"
       closeAriaLabel="Chiudi la finestra del nuovo accesso"
+      [focusOnShow]="false"
       (onShow)="mettiAFuoco()"
     >
       <form [formGroup]="form" (submit)="$event.preventDefault()" novalidate data-testid="na-form">
