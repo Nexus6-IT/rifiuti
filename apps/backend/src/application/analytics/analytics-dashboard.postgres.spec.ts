@@ -92,6 +92,14 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
       transportDate?: Date
       presaInCaricoIl?: Date
       rentriStatoFormulario?: 'Annullato' | 'FirmaProduttore'
+      /** La provenienza di import si scrive solo alla nascita. */
+      provenienza?: {
+        importSource: string
+        legacyKey: string
+        lottoImportId: string
+        bloccatoInvio: true
+        motivoBloccoInvio: string
+      }
     }
   ) {
     return owner.fIR.create({
@@ -117,6 +125,7 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
         presaInCaricoIl: o.presaInCaricoIl ?? null,
         rentriStatoFormulario: o.rentriStatoFormulario ?? null,
         createdAt: o.createdAt,
+        ...o.provenienza,
       },
       select: { id: true },
     })
@@ -454,5 +463,82 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
       expect(totale).toBe(report.totals.producedKg)
       expect(perCer.reduce((n, c) => n + c.totalQuantity, 0)).toBe(totale)
     }
+  })
+
+  describe('tempo medio fra prima e ultima firma', () => {
+    type Azienda = Awaited<ReturnType<typeof azienda>>
+    const RUOLI = ['PRODUTTORE', 'TRASPORTATORE', 'DESTINATARIO']
+
+    /** Un FIR con le firme alle ore indicate (UTC) dello stesso giorno. */
+    async function firFirmato(
+      a: Azienda,
+      ore: number[],
+      o: {
+        status?: 'COMPLETED' | 'SYNCED_TO_RENTRI' | 'AWAITING_PRODUCER'
+        importato?: boolean
+      } = {}
+    ) {
+      const { id } = await fir(a, {
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        provenienza: o.importato ? await provenienzaImport(a) : undefined,
+      })
+      await owner.fIR.update({ where: { id }, data: { status: o.status ?? 'COMPLETED' } })
+      for (const [i, ora] of ore.entries()) {
+        await owner.fIRSignature.create({
+          data: {
+            firId: id,
+            tenantId: a.tenantId,
+            userId: a.utenteId,
+            role: RUOLI[i],
+            signedAt: new Date(Date.UTC(2026, 2, 1, ora)),
+            signatureValue: 'x',
+            certificateHash: 'x',
+            documentHash: 'x',
+          },
+        })
+      }
+    }
+
+    async function provenienzaImport(a: Azienda) {
+      const lotto = await owner.lottoImport.create({
+        data: {
+          tenantId: a.tenantId,
+          importSource: 'LEGACY',
+          archivio: 'WW00012026',
+          ambito: 'ANAGRAFICHE',
+          formatoStaging: 'legacy-staging/1',
+          hashStaging: 'd'.repeat(64),
+        },
+      })
+      return {
+        importSource: 'LEGACY',
+        legacyKey: `2026|FIR|${a.tenantId}`,
+        lottoImportId: lotto.id,
+        bloccatoInvio: true as const,
+        motivoBloccoInvio: 'importato',
+      }
+    }
+
+    const medio = (a: Azienda) => nel(a.tenantId, () => service.getAverageSignatureTime(a.tenantId))
+
+    it('media sui consegnati non importati con almeno due firme, della sola azienda', async () => {
+      const a = await azienda()
+      const altra = await azienda()
+      await firFirmato(a, [18, 8, 10]) // 10 ore, non in ordine di inserimento
+      await firFirmato(a, [8, 12], { status: 'SYNCED_TO_RENTRI' }) // 4 ore
+      await firFirmato(a, [8]) // una firma sola
+      await firFirmato(a, [0, 23], { status: 'AWAITING_PRODUCER' }) // non consegnato
+      await firFirmato(a, [0, 23], { importato: true })
+      await firFirmato(altra, [0, 23])
+
+      expect(await medio(a)).toBe(7)
+    })
+
+    it('nessun FIR con due firme: null, non zero', async () => {
+      const a = await azienda()
+      await firFirmato(a, [8])
+
+      expect(await medio(a)).toBeNull()
+    })
   })
 })
