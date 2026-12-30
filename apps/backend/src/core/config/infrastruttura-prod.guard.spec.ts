@@ -4,6 +4,9 @@ import { versamentiConservazioneAttivi } from '../../application/conservazione/v
 import { copiaDifferitaAutomaticaAttiva } from '../../application/rentri/continuita/copie-differite/copie-differite-automatica-attiva'
 import { avvisiEmailRentriAttivi } from '../../application/rentri/stato-ente/avvisi-email-attivi'
 import { ConfigService } from '@nestjs/config'
+import { ConfigurazioneConservazioneService } from '../../application/conservazione/configurazione-conservazione.service'
+import { ConfigurazioneSdiService } from '../../application/sdi/configurazione-sdi.service'
+import { loadRentriConfig } from '../../infrastructure/rentri/rentri-config'
 import { StripeService } from '../../application/billing/stripe.service'
 import { inviiSdiAttivi } from '../../application/sdi/invii-sdi-attivi'
 import { sondaEnteAttiva } from '../../infrastructure/rentri/rentri-status.client'
@@ -117,10 +120,6 @@ const NON_PASSATE: Record<string, string> = {
   QES_CLIENT_CERT: 'nessun contratto QTSP: da passare con SIGNATURE_PROVIDER=qes',
   QES_CLIENT_KEY: 'nessun contratto QTSP: da passare con SIGNATURE_PROVIDER=qes',
   TSA_URL: 'nessuna TSA accreditata: da passare con TSA_PROVIDER=rfc3161',
-  SDI_CREDENTIAL_ENC_KEY:
-    'nessun provider SDI reale in produzione (il fake e rifiutato): da passare con :? alla 4.5f, prima del pilota',
-  CONSERVAZIONE_CREDENTIAL_ENC_KEY:
-    "nessun conservatore reale in produzione: da passare con `:?` all'accensione",
   CONSERVAZIONE_RICONCILIAZIONE_CRON:
     "solo collaudo (accorcia il giro della riconciliazione nell'e2e): in produzione vale il default ogni 15 minuti",
   CONSERVAZIONE_RIEPILOGO_CRON:
@@ -137,8 +136,6 @@ const NON_PASSATE: Record<string, string> = {
   RENTRI_AUDIENCE: RENTRI_DEMO,
   RENTRI_CERTIFICATE_PEM: RENTRI_DEMO,
   RENTRI_CLIENT_ID: RENTRI_DEMO,
-  RENTRI_ENV_TENANT_ID:
-    'vale solo con le credenziali RENTRI da env, che in produzione non sono passate: ogni azienda carica il proprio certificato',
   RENTRI_JWT_ALG: RENTRI_DEMO,
   RENTRI_JWT_TTL_SECONDS: RENTRI_DEMO,
   RENTRI_PRIVATE_KEY_PEM: RENTRI_DEMO,
@@ -171,13 +168,33 @@ describe('docker-compose.prod.yml: variabili del backend', () => {
     expect(nude).toEqual([])
   })
 
-  it('la chiave di cifratura SDI e letta dal codice: se sparisce, NON_PASSATE e da aggiornare', () => {
-    expect(variabiliLetteDalCodice().has('SDI_CREDENTIAL_ENC_KEY')).toBe(true)
-  })
-
-  it('la chiave di cifratura della conservazione e letta dal codice, separata da RENTRI e SDI', () => {
-    expect(variabiliLetteDalCodice().has('CONSERVAZIONE_CREDENTIAL_ENC_KEY')).toBe(true)
-    expect(NON_PASSATE.CONSERVAZIONE_CREDENTIAL_ENC_KEY).toMatch(/nessun conservatore reale/)
+  // Vuoto di default: per il codice deve valere come assente (nessuna funzione accesa, nessun errore).
+  it.each<[string, (config: ConfigService) => unknown]>([
+    ['RENTRI_ENV_TENANT_ID', config => loadRentriConfig(config).envTenantId ?? ''],
+    [
+      'SDI_CREDENTIAL_ENC_KEY',
+      config => new ConfigurazioneSdiService(null!, config, null!)['chiave'](),
+    ],
+    [
+      'CONSERVAZIONE_CREDENTIAL_ENC_KEY',
+      config => {
+        const servizio = new ConfigurazioneConservazioneService(null!, config, null!)
+        try {
+          return servizio['chiaveObbligatoria']()
+        } catch (errore) {
+          return (errore as Error).constructor.name === 'ConflictException' ? '' : errore
+        }
+      },
+    ],
+  ])('%s arriva al container vuota, che vale come assente', (nome, leggi) => {
+    expect(env.get(nome)).toBe(`\${${nome}:-}`)
+    const conValore = (valore: string | undefined) =>
+      ({
+        get: (chiave: string) => (chiave === nome ? valore : undefined),
+      }) as unknown as ConfigService
+    expect(leggi(conValore(''))).toBe('')
+    expect(leggi(conValore(undefined))).toBe('')
+    expect(leggi(conValore('valore-di-prova'))).toBe('valore-di-prova')
   })
 
   // Il valore vuoto passa dallo stesso controllo che usa il backend: se un domani vuoto accendesse, qui fallisce.

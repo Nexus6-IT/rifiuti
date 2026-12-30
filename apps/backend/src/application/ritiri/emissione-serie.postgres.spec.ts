@@ -25,6 +25,7 @@ process.env.DATABASE_URL_SISTEMA = urlComeRuolo(
   urlProprietario
 )
 
+import { abbonamentiDiProva } from '../../test-support/abbonamenti-di-prova'
 import { TenantContext } from '../../core/context/tenant-context'
 import { LoggerService } from '../../core/logger/logger.service'
 import { ICERRepository } from '../../domain/cer/repositories/cer-repository.interface'
@@ -204,7 +205,12 @@ describe('Emissione in serie dei FIR da ritiri — Postgres reale, ruolo wastefl
       new TrasportatorePrismaRepository(app),
       new DestinatarioPrismaRepository(app)
     )
-    genera = new GeneraFirDaRitiriService(app, new RitiriRepository(), creaFir)
+    genera = new GeneraFirDaRitiriService(
+      app,
+      new RitiriRepository(),
+      creaFir,
+      abbonamentiDiProva(app)
+    )
 
     bull = new BullFinto()
     const coda = new RENTRISyncQueue({ get: () => undefined } as never, logger)

@@ -38,6 +38,13 @@ interface PianoInfo {
   evidenziato: boolean
 }
 
+const GIORNO_ROMA = new Intl.DateTimeFormat('it-IT', {
+  timeZone: 'Europe/Rome',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
 // NB: il piano TRIAL NON è più elencato qui: non è ottenibile in self-service.
 // La prova guidata viene attivata dal commerciale (white-glove) su richiesta.
 // Il TRIAL resta un tier valido a livello di sistema (enforcement/feature/admin)
@@ -169,6 +176,24 @@ const PIANI: PianoInfo[] = [
           </div>
         }
 
+        <!-- ===== Avviso: prova TERMINATA ===== -->
+        @if (provaScaduta()) {
+          <div class="alert alert--warning mb-4" role="alert" data-testid="avviso-prova-terminata">
+            <i class="pi pi-clock alert__icon" aria-hidden="true"></i>
+            <div class="alert__body">
+              <strong class="alert__title">Prova terminata</strong>
+              <p class="alert__text">
+                La prova è terminata il {{ fineProva() }}: le operazioni di scrittura sono bloccate.
+                @if (testMode()) {
+                  Contatta il tuo consulente per attivare un piano.
+                } @else {
+                  Scegli un piano qui sotto per continuare a operare.
+                }
+              </p>
+            </div>
+          </div>
+        }
+
         <!-- ===== Avviso modalità test (Stripe non configurato) ===== -->
         @if (testMode()) {
           <div class="alert alert--info mb-4" role="note">
@@ -199,10 +224,11 @@ const PIANI: PianoInfo[] = [
             <span
               class="status-badge"
               [class.status-badge--active]="
-                billingStatus()!.status === 'ACTIVE' || billingStatus()!.status === 'TRIAL'
+                billingStatus()!.status === 'ACTIVE' ||
+                (billingStatus()!.status === 'TRIAL' && !provaScaduta())
               "
               [class.status-badge--warning]="billingStatus()!.status === 'SUSPENDED'"
-              [class.status-badge--danger]="billingStatus()!.status === 'EXPIRED'"
+              [class.status-badge--danger]="billingStatus()!.status === 'EXPIRED' || provaScaduta()"
               [attr.aria-label]="'Stato abbonamento: ' + statusLabel()"
             >
               {{ statusLabel() }}
@@ -234,7 +260,11 @@ const PIANI: PianoInfo[] = [
               <div class="stat-item">
                 <dt class="stat-item__label">Scadenza</dt>
                 <dd class="stat-item__value">
-                  {{ billingStatus()!.subscriptionEnd | date: 'dd/MM/yyyy' }}
+                  @if (billingStatus()!.status === 'TRIAL') {
+                    Prova fino al {{ fineProva() }}
+                  } @else {
+                    {{ billingStatus()!.subscriptionEnd | date: 'dd/MM/yyyy' }}
+                  }
                 </dd>
               </div>
             }
@@ -795,7 +825,19 @@ export class BillingPageComponent implements OnInit {
     return map[t] ?? t
   })
 
+  /** Ultimo giorno di prova, sul calendario di Roma. */
+  readonly fineProva = computed(() => {
+    const fine = this.billingStatus()?.subscriptionEnd
+    return fine ? GIORNO_ROMA.format(new Date(fine)) : ''
+  })
+
+  readonly provaScaduta = computed(() => {
+    const b = this.billingStatus()
+    return b?.status === 'TRIAL' && !!b.subscriptionEnd && new Date(b.subscriptionEnd) < new Date()
+  })
+
   readonly statusLabel = computed(() => {
+    if (this.provaScaduta()) return 'Prova terminata'
     const s = this.billingStatus()?.status
     if (!s) return ''
     const map: Record<string, string> = {
@@ -853,8 +895,14 @@ export class BillingPageComponent implements OnInit {
           // Il server puo' aver riallineato il piano: si rilegge.
           this.caricaStato()
           this.errorMsg.set(
-            'L’azienda ha già un abbonamento: per cambiare piano usa «Gestisci abbonamento».'
+            err.error.message ||
+              'L’azienda ha già un abbonamento: per cambiare piano usa «Gestisci abbonamento».'
           )
+          return
+        }
+        // Solo per i 409 di questa pagina il messaggio del server e' scritto per l'utente.
+        if (err?.error?.error === 'CHECKOUT_IN_CORSO' && err.error.message) {
+          this.errorMsg.set(err.error.message)
           return
         }
         this.errorMsg.set('Impossibile avviare il checkout. Riprova o contatta il supporto.')

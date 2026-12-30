@@ -259,7 +259,7 @@ describe('dashboard-dati', () => {
       expect(celle[0].valore).toBe('82%')
       expect(celle[0].dettaglio).toBe('Firme 90% · RENTRI 75% · Ritardi 4%')
       expect(celle[1].valore).toBe('18 di 20')
-      expect(celle[1].dettaglio).toBe('Tempo medio 12,5 h')
+      expect(celle[1].dettaglio).toBe('Tempo medio fra prima e ultima firma: 12,5 h')
       expect(celle[2].valore).toBe('15 di 20')
       expect(celle[2].dettaglio).toBe('5 in attesa')
     })
@@ -322,15 +322,18 @@ describe('dashboard-dati', () => {
       expect(v(40, 30)).toBe('−25% sul mese scorso')
     })
 
-    it('tempo medio «—» con 0 firme completate e mai «0 h»', () => {
-      const d = dashboardFixture({
-        signatures: { completionRate: 0, total: 4, completed: 0, averageTimeHours: 0 },
-      })
-      expect(celleAnalisi(d, mesi)[1].dettaglio).toBe('Tempo medio —')
-      const d2 = dashboardFixture({
-        signatures: { completionRate: 1, total: 4, completed: 4, averageTimeHours: 0 },
-      })
-      expect(celleAnalisi(d2, mesi)[1].dettaglio).not.toMatch(/\b0 h/)
+    it('tempo medio: «—» se il server non ha dati, mai «meno di un’ora»', () => {
+      const con = (averageTimeHours: number | null) =>
+        celleAnalisi(
+          dashboardFixture({
+            signatures: { completionRate: 1, total: 4, completed: 4, averageTimeHours },
+          }),
+          mesi
+        )[1].dettaglio
+
+      expect(con(null)).toBe('Tempo medio fra prima e ultima firma: —')
+      // Zero misurato (firme a pochi minuti): questo si' e' meno di un'ora.
+      expect(con(0)).toBe("Tempo medio fra prima e ultima firma: meno di un'ora")
     })
 
     it("senza serie dell'andamento la cella è vuota", () => {

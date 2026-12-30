@@ -9,6 +9,7 @@ import { PDFModule } from '../infrastructure/pdf/pdf.module'
 import { StampaRitiriService } from '../application/ritiri/stampa-ritiri.service'
 import { GENERA_FIR_DA_RITIRI } from '../api/ritiri/genera-fir.porta'
 import { FIRModule } from '../fir/fir.module'
+import { BillingModule } from '../application/billing/billing.module'
 import { GeneraFirDaRitiriService } from '../application/ritiri/genera-fir-da-ritiri.service'
 import { RitiriService } from '../application/ritiri/ritiri.service'
 import { CampoModule } from '../campo/campo.module'
@@ -24,6 +25,7 @@ import { CERPrismaRepository } from '../infrastructure/persistence/cer-prisma.re
     AuthModule,
     RuoloEffettivoModule,
     FIRModule,
+    BillingModule,
     PDFModule,
     ModelliStampaModule,
     CampoModule,

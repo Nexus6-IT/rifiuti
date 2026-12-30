@@ -66,6 +66,10 @@ export interface Tenant {
   ownerUserId?: string | null
   /** Solo SUPER_ADMIN: l'azienda e' di prova e puo' usare le letture simulate dell'agente di pesa. */
   peseSimulazioneAmmessa?: boolean
+  /** Scadenza del contratto; in TRIAL e' la fine della prova. */
+  subscriptionEnd?: string | null
+  /** Abbonamento Stripe registrato: la scadenza la governa lui. */
+  stripeSubscriptionId?: string | null
   createdAt: string
   _count?: {
     users: number
@@ -90,6 +94,8 @@ export interface CreateTenantDto {
   country?: string
   subscriptionTier?: SubscriptionTier
   subscriptionStatus?: SubscriptionStatus
+  /** Ultimo giorno di prova 'AAAA-MM-GG' (solo SUPER_ADMIN); `null` la toglie. */
+  fineProva?: string | null
   firLimitPerMonth?: number
   userLimitTotal?: number
   /** Feature abilitate; ometterlo = il backend deriva dal piano. */

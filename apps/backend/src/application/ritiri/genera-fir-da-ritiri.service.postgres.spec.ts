@@ -5,6 +5,7 @@
  *
  * Eseguire con `npm run test:postgres` (o jest con `jest.postgres.config.js`).
  */
+import { ForbiddenException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
 import { eDatabaseDiTestLocale } from '../../test-support/database-di-test'
@@ -27,6 +28,7 @@ process.env.DATABASE_URL_SISTEMA = urlComeRuolo(
   urlProprietario
 )
 
+import { abbonamentiDiProva } from '../../test-support/abbonamenti-di-prova'
 import { TenantContext } from '../../core/context/tenant-context'
 import { ICERRepository } from '../../domain/cer/repositories/cer-repository.interface'
 import {
@@ -156,7 +158,7 @@ describe('Generazione FIR da ritiri — Postgres reale, ruolo wasteflow_app', ()
       new DestinatarioPrismaRepository(app)
     )
     const repo = new RitiriRepository()
-    genera = new GeneraFirDaRitiriService(app, repo, creaFir)
+    genera = new GeneraFirDaRitiriService(app, repo, creaFir, abbonamentiDiProva(app))
     ritiri = new RitiriService(app, repo, cerFinto)
   })
 
@@ -269,6 +271,39 @@ describe('Generazione FIR da ritiri — Postgres reale, ruolo wasteflow_app', ()
     const { righe } = await lancia(a, ids)
     expect(righe.every(r => r.esito === 'ERRORE' && r.codice === 'ANAGRAFICA_MANCANTE')).toBe(true)
     expect(await firDi(ids)).toBe(0)
+  })
+
+  describe('abbonamento, come la creazione manuale', () => {
+    const impostaAzienda = (t: string, data: Record<string, unknown>) =>
+      owner.tenant.update({ where: { id: t }, data })
+
+    it.each<[string, Record<string, unknown>]>([
+      ['sospesa', { subscriptionStatus: 'SUSPENDED' }],
+      ['con la prova terminata', { subscriptionEnd: new Date('2026-01-01T00:00:00Z') }],
+    ])('azienda %s: rifiutata, nessun FIR', async (_caso, dati) => {
+      const a = await azienda()
+      const ids = await creaRitiri(a, 2)
+      await impostaAzienda(a.t, dati)
+
+      await expect(lancia(a, ids)).rejects.toThrow(ForbiddenException)
+      expect(await firDi(ids)).toBe(0)
+    })
+
+    it('il limite mensile vale per tutto il lotto: niente lotto a meta’', async () => {
+      const a = await azienda()
+      await impostaAzienda(a.t, { firLimitPerMonth: 3 })
+      const primi = await creaRitiri(a, 2)
+      await lancia(a, primi)
+      const altri = await creaRitiri(a, 2)
+
+      await expect(lancia(a, altri)).rejects.toThrow('al massimo 1')
+      expect(await firDi(altri)).toBe(0)
+
+      // Chi ha gia' il FIR non conta: il lotto misto con un solo ritiro nuovo passa.
+      const { righe } = await lancia(a, [...primi, altri[0]])
+      expect(contaEsiti(righe)).toEqual({ GIA_GENERATO: 2, CREATO: 1 })
+      await expect(lancia(a, [altri[1]])).rejects.toThrow('Limite mensile FIR raggiunto (3/3)')
+    })
   })
 
   it('rifiuta lotti vuoti, oltre 100 o con id non validi', async () => {

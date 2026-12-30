@@ -57,7 +57,10 @@ function makeDeps(opts: { statoRadice: string; limiteRadice: number; firDellaFig
     user: { count: jest.fn().mockResolvedValue(0) },
   }
   const contratto = new ContrattoGruppoService(prisma)
-  return { prisma, service: new SubscriptionEnforcementService(prisma, contratto) }
+  return {
+    prisma,
+    service: new SubscriptionEnforcementService(prisma, contratto, { isEnabled: true } as never),
+  }
 }
 
 describe('SubscriptionEnforcementService — gruppo', () => {

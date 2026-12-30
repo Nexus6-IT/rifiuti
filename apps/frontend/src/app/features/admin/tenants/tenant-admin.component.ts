@@ -106,9 +106,32 @@ interface TenantFormData {
   country: string
   subscriptionTier: SubscriptionTier
   subscriptionStatus: SubscriptionStatus
+  /** 'AAAA-MM-GG', vuoto = prova senza scadenza. */
+  fineProva: string
   firLimitPerMonth: number | null
   userLimitTotal: number | null
   featureFlags: FeatureFlag[]
+}
+
+const GIORNO_ROMA = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Rome',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+const GIORNO_ITALIANO = new Intl.DateTimeFormat('it-IT', {
+  timeZone: 'Europe/Rome',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
+/** 'AAAA-MM-GG' dell'ultimo giorno di prova, vuoto se non c'e' o l'azienda non e' in prova. */
+function giornoFineProva(t: Tenant): string {
+  return t.subscriptionStatus === 'TRIAL' && t.subscriptionEnd
+    ? GIORNO_ROMA.format(new Date(t.subscriptionEnd))
+    : ''
 }
 
 @Component({
@@ -551,6 +574,22 @@ interface TenantFormData {
                     appendTo="body"
                   ></p-dropdown>
                 </div>
+                @if (form.subscriptionStatus === 'TRIAL' && !isFiglia() && !haAbbonamento()) {
+                  <div class="field col-12 md:col-6">
+                    <label for="t-fine-prova">Fine della prova (facoltativa)</label>
+                    <input
+                      pInputText
+                      type="date"
+                      id="t-fine-prova"
+                      name="fineProva"
+                      [(ngModel)]="form.fineProva"
+                      aria-describedby="t-fine-prova-help"
+                    />
+                    <small id="t-fine-prova-help" class="block mt-1 text-tertiary">
+                      Il giorno indicato è compreso. Vuoto: la prova non scade.
+                    </small>
+                  </div>
+                }
                 <div class="field col-12 md:col-6">
                   <label for="t-user-limit">Numero massimo utenze</label>
                   <p-inputNumber
@@ -1017,10 +1056,16 @@ export class TenantAdminComponent implements OnInit {
 
   /** Piano mostrato nel dialog prima dell'ultimo cambio: base per ricavare aggiunti e tolti. */
   private pianoPrecedente: SubscriptionTier = 'TRIAL'
+  private fineProvaIniziale = ''
 
   /** Azienda figlia: i moduli arrivano dal contratto della madre e qui non si cambiano. */
   isFiglia(): boolean {
     return this.editMode() && !!this.selectedTenant?.parentTenantId
+  }
+
+  /** Con un abbonamento Stripe registrato la scadenza la governa Stripe. */
+  haAbbonamento(): boolean {
+    return this.editMode() && !!this.selectedTenant?.stripeSubscriptionId
   }
 
   // --- Creazione / modifica ---
@@ -1028,6 +1073,7 @@ export class TenantAdminComponent implements OnInit {
     this.editMode.set(false)
     this.selectedTenant = null
     this.form = this.emptyForm()
+    this.fineProvaIniziale = ''
     this.pianoPrecedente = this.form.subscriptionTier
     this.displayDialog = true
   }
@@ -1051,12 +1097,14 @@ export class TenantAdminComponent implements OnInit {
       country: t.country ?? '',
       subscriptionTier: t.subscriptionTier,
       subscriptionStatus: t.subscriptionStatus,
+      fineProva: giornoFineProva(t),
       firLimitPerMonth: t.firLimitPerMonth ?? null,
       userLimitTotal: t.userLimitTotal ?? null,
       // Le caselle partono dai moduli effettivi calcolati dal backend.
       featureFlags: this.resolveFeatures(t),
     }
     this.pianoPrecedente = t.subscriptionTier
+    this.fineProvaIniziale = this.form.fineProva
     this.peseSimulazione.set(t.peseSimulazioneAmmessa === true)
     this.displayDialog = true
   }
@@ -1211,8 +1259,24 @@ export class TenantAdminComponent implements OnInit {
   // --- Cambio stato (sospendi / riattiva) ---
   confirmSetStatus(t: Tenant, status: 'SUSPENDED' | 'ACTIVE'): void {
     const action = status === 'SUSPENDED' ? 'sospendere' : 'riattivare'
+    // Come il backend: senza abbonamento, con una data di fine prova si torna in prova.
+    const prova =
+      status === 'ACTIVE' && !t.stripeSubscriptionId && t.subscriptionEnd
+        ? new Date(t.subscriptionEnd)
+        : null
+    const scaduta = !!prova && prova < new Date()
+    const giorno = prova ? GIORNO_ITALIANO.format(prova) : ''
+    let effetto = ''
+    let esito = status === 'SUSPENDED' ? 'Tenant sospeso' : 'Tenant riattivato'
+    if (scaduta) {
+      effetto = ` L’azienda torna in prova, ma la prova è terminata il ${giorno}: resterà limitata finché non cambi la data della prova o imposti lo stato «Attivo».`
+      esito = 'Tenant tornato in prova: la prova è terminata, resta limitato'
+    } else if (prova) {
+      effetto = ` L’azienda torna in prova, fino al ${giorno}.`
+      esito = 'Tenant tornato in prova'
+    }
     this.confirmationService.confirm({
-      message: `Sei sicuro di voler ${action} il tenant "${t.ragioneSociale}"?`,
+      message: `Sei sicuro di voler ${action} il tenant "${t.ragioneSociale}"?${effetto}`,
       header: status === 'SUSPENDED' ? 'Conferma sospensione' : 'Conferma riattivazione',
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: status === 'SUSPENDED' ? 'Sospendi' : 'Riattiva',
@@ -1223,7 +1287,7 @@ export class TenantAdminComponent implements OnInit {
       accept: () => {
         this.tenantService.setStatus(t.id, status).subscribe({
           next: () => {
-            this.toast.success(status === 'SUSPENDED' ? 'Tenant sospeso' : 'Tenant riattivato')
+            this.toast.success(esito)
             this.loadTenants()
           },
           error: err => {
@@ -1294,9 +1358,17 @@ export class TenantAdminComponent implements OnInit {
       subscriptionStatus: this.form.subscriptionStatus || undefined,
       firLimitPerMonth: this.form.firLimitPerMonth ?? undefined,
       userLimitTotal: this.form.userLimitTotal ?? undefined,
+      ...this.fineProvaDaInviare(),
       // Azienda figlia: i moduli non si mandano (restano quelli del contratto della madre).
       ...(this.isFiglia() ? {} : { featureFlags: this.form.featureFlags ?? [] }),
     }
+  }
+
+  /** Solo se cambiata: riscriverla sposterebbe a fine giornata una scadenza scritta da Stripe. */
+  private fineProvaDaInviare(): Pick<CreateTenantDto, 'fineProva'> {
+    const { subscriptionStatus, fineProva } = this.form
+    if (subscriptionStatus !== 'TRIAL' || this.isFiglia() || this.haAbbonamento()) return {}
+    return fineProva === this.fineProvaIniziale ? {} : { fineProva: fineProva || null }
   }
 
   private emptyForm(): TenantFormData {
@@ -1316,6 +1388,7 @@ export class TenantAdminComponent implements OnInit {
       country: 'IT',
       subscriptionTier: 'TRIAL',
       subscriptionStatus: 'TRIAL',
+      fineProva: '',
       firLimitPerMonth: null,
       userLimitTotal: null,
       featureFlags: [...TIER_DEFAULT_FEATURES['TRIAL']],

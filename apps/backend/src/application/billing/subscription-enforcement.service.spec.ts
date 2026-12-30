@@ -12,6 +12,7 @@ import { ForbiddenException } from '@nestjs/common'
 import { SubscriptionStatus, SubscriptionTier } from '@prisma/client'
 import { SubscriptionEnforcementService } from './subscription-enforcement.service'
 import { ContrattoGruppoService } from './contratto-gruppo.service'
+import { StripeService } from './stripe.service'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 
 // ── Mock PrismaService ────────────────────────────────────────────────────
@@ -30,6 +31,8 @@ const mockPrisma = {
 
 // ── Test suite ─────────────────────────────────────────────────────────────
 
+const stripe = { isEnabled: true }
+
 describe('SubscriptionEnforcementService', () => {
   let service: SubscriptionEnforcementService
 
@@ -41,10 +44,56 @@ describe('SubscriptionEnforcementService', () => {
         SubscriptionEnforcementService,
         ContrattoGruppoService,
         { provide: PrismaService, useValue: mockPrisma },
+        { provide: StripeService, useValue: stripe },
       ],
     }).compile()
 
     service = module.get<SubscriptionEnforcementService>(SubscriptionEnforcementService)
+  })
+
+  // ── fine della prova ───────────────────────────────────────────────────────
+
+  describe('TRIAL con data di fine (giorno compreso, calendario di Roma)', () => {
+    // La data si salva all'ultimo millisecondo del giorno italiano.
+    it.each<[string, string]>([
+      ['2026-01-15', '2026-01-15T22:59:59.999Z'],
+      ['2026-07-15', '2026-07-15T21:59:59.999Z'],
+    ])('%s: opera fino alla mezzanotte italiana, poi no', async (_giorno, fine) => {
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue({
+        subscriptionStatus: SubscriptionStatus.TRIAL,
+        subscriptionEnd: new Date(fine),
+      })
+      try {
+        jest.useFakeTimers({ now: new Date(fine) })
+        await expect(service.assertNotSuspended('tenant-1')).resolves.toBeUndefined()
+
+        jest.setSystemTime(new Date(Date.parse(fine) + 1))
+        await expect(service.assertNotSuspended('tenant-1')).rejects.toThrow(
+          new ForbiddenException(
+            'La prova è terminata. Accedi alla pagina Abbonamento per scegliere un piano.'
+          )
+        )
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+  })
+
+  it('con la fatturazione spenta il 403 non invita ad acquistare', async () => {
+    ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue({
+      subscriptionStatus: SubscriptionStatus.TRIAL,
+      subscriptionEnd: new Date('2026-01-15T22:59:59.999Z'),
+    })
+    stripe.isEnabled = false
+    try {
+      await expect(service.assertNotSuspended('tenant-1')).rejects.toThrow(
+        new ForbiddenException(
+          'La prova è terminata. Contatta il tuo consulente per attivare un piano.'
+        )
+      )
+    } finally {
+      stripe.isEnabled = true
+    }
   })
 
   // ── assertNotSuspended ─────────────────────────────────────────────────────

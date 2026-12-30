@@ -262,13 +262,13 @@ export function celleAnalisi(
 
   const s = d.signatures
   let tempo: string
-  if (s.completed === 0) tempo = TRATTINO
+  if (s.averageTimeHours === null) tempo = TRATTINO
   else if (s.averageTimeHours <= 0) tempo = "meno di un'ora"
   else tempo = `${formatoNumero.format(s.averageTimeHours)} h`
   const firme: CellaAnalisi = {
     etichetta: 'Firme',
     valore: `${formatoIntero.format(s.completed)} di ${formatoIntero.format(s.total)}`,
-    dettaglio: `Tempo medio ${tempo}`,
+    dettaglio: `Tempo medio fra prima e ultima firma: ${tempo}`,
     vuota: false,
   }
 

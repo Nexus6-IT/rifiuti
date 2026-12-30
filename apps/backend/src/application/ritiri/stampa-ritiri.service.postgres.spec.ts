@@ -6,6 +6,7 @@
  *
  * Eseguire con `npm run test:postgres` (o jest con `jest.postgres.config.js`).
  */
+import { abbonamentiDiProva } from '../../test-support/abbonamenti-di-prova'
 import { PrismaClient } from '@prisma/client'
 import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
 import { eDatabaseDiTestLocale } from '../../test-support/database-di-test'
@@ -168,7 +169,7 @@ describe('Stampa dei ritiri — Postgres reale, ruolo wasteflow_app', () => {
       new DestinatarioPrismaRepository(app)
     )
     const repo = new RitiriRepository()
-    genera = new GeneraFirDaRitiriService(app, repo, creaFir)
+    genera = new GeneraFirDaRitiriService(app, repo, creaFir, abbonamentiDiProva(app))
     const logger: any = {
       setContext: jest.fn(),
       info: jest.fn(),

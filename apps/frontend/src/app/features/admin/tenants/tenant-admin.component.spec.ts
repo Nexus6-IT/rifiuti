@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { signal } from '@angular/core'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { ConfirmationService } from 'primeng/api'
+import { Confirmation, ConfirmationService } from 'primeng/api'
 import { of, throwError } from 'rxjs'
 
 import { TenantAdminComponent } from './tenant-admin.component'
@@ -105,6 +105,121 @@ describe('TenantAdminComponent - Numero REA', () => {
       postalCode: '00100',
     })
   }
+
+  describe('«Riattiva»', () => {
+    function riattiva(dati: Partial<Tenant>): { domanda: string; toast: string } {
+      const conferme = fixture.debugElement.injector.get(ConfirmationService)
+      let domanda = ''
+      spyOn(conferme, 'confirm').and.callFake((c: Confirmation) => {
+        domanda = c.message!
+        c.accept!()
+        return conferme
+      })
+      service.setStatus.and.returnValue(of(tenant()))
+      component.confirmSetStatus(tenant({ subscriptionStatus: 'SUSPENDED', ...dati }), 'ACTIVE')
+      const toast = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>
+      return { domanda, toast: toast.success.calls.mostRecent().args[0] }
+    }
+
+    it('prova ancora valida: dice che torna in prova e fino a quando', () => {
+      const { domanda, toast } = riattiva({ subscriptionEnd: '2099-01-15T22:59:59.999Z' })
+      expect(domanda).toContain('torna in prova, fino al 15/01/2099')
+      expect(toast).toBe('Tenant tornato in prova')
+    })
+
+    it('prova passata: dice che resta limitata', () => {
+      const { domanda, toast } = riattiva({ subscriptionEnd: '2026-01-15T22:59:59.999Z' })
+      expect(domanda).toContain('la prova è terminata il 15/01/2026')
+      expect(domanda).toContain('resterà limitata')
+      expect(toast).toBe('Tenant tornato in prova: la prova è terminata, resta limitato')
+    })
+
+    it('senza data, o con abbonamento Stripe: riattivazione di sempre', () => {
+      expect(riattiva({}).toast).toBe('Tenant riattivato')
+    })
+
+    it('con abbonamento Stripe la data non fa tornare in prova', () => {
+      const { domanda, toast } = riattiva({
+        stripeSubscriptionId: 'sub_1',
+        subscriptionEnd: '2099-01-15T22:59:59.999Z',
+      })
+      expect(domanda).not.toContain('prova')
+      expect(toast).toBe('Tenant riattivato')
+    })
+  })
+
+  describe('fine della prova', () => {
+    const campo = () => document.body.querySelector<HTMLInputElement>('#t-fine-prova')
+
+    async function apri(t?: Tenant): Promise<void> {
+      await apriDialog(t)
+      await fixture.whenStable()
+      fixture.detectChanges()
+    }
+
+    it('in prova: campo con etichetta, precaricato col giorno di Roma', async () => {
+      await apri(tenant({ subscriptionEnd: '2027-01-15T23:30:00.000Z' }))
+
+      expect(campo()!.value).toBe('2027-01-16')
+      expect(document.body.querySelector('label[for="t-fine-prova"]')!.textContent!.trim()).toBe(
+        'Fine della prova (facoltativa)'
+      )
+    })
+
+    it('con un altro stato il campo non c’e’', async () => {
+      await apri(tenant({ subscriptionStatus: 'ACTIVE' }))
+      expect(campo()).toBeNull()
+    })
+
+    it('per un’azienda figlia il campo non c’e’', async () => {
+      await apri(tenant({ parentTenantId: 'madre' }))
+      expect(campo()).toBeNull()
+    })
+
+    it('con un abbonamento Stripe il campo non c’e’', async () => {
+      await apri(tenant({ stripeSubscriptionId: 'sub_1' }))
+      expect(campo()).toBeNull()
+    })
+
+    it('invia il giorno cambiato', async () => {
+      await apri(tenant())
+      await scrivi(campo()!, '2027-03-31')
+
+      component.save()
+
+      expect(service.update.calls.mostRecent().args[1].fineProva).toBe('2027-03-31')
+    })
+
+    it('svuotata, invia null', async () => {
+      await apri(tenant({ subscriptionEnd: '2027-01-15T22:59:59.999Z' }))
+      await scrivi(campo()!, '')
+
+      component.save()
+
+      expect(service.update.calls.mostRecent().args[1].fineProva).toBeNull()
+    })
+
+    it('non toccata, non la riscrive', async () => {
+      await apri(tenant({ subscriptionEnd: '2027-01-15T10:00:00.000Z' }))
+
+      component.save()
+
+      expect(service.update.calls.mostRecent().args[1].fineProva).toBeUndefined()
+    })
+
+    it('in creazione la invia solo se scritta', async () => {
+      await apri()
+      compilaObbligatori()
+      component.save()
+      expect(service.create.calls.mostRecent().args[0].fineProva).toBeUndefined()
+
+      await apri()
+      compilaObbligatori()
+      await scrivi(campo()!, '2027-03-31')
+      component.save()
+      expect(service.create.calls.mostRecent().args[0].fineProva).toBe('2027-03-31')
+    })
+  })
 
   it('mostra il campo con label, id e maxlength 9', async () => {
     const input = await apriDialog()
