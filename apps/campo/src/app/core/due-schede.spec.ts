@@ -67,7 +67,8 @@ describe('Due schede sullo stesso telefono', () => {
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
-        provideRouter([]),
+        // La fine della sessione porta a `/login`: senza la rotta la navigazione lancia NG04002.
+        provideRouter([{ path: 'login', children: [] }]),
         { provide: ArchivioCoda, useValue: eventi },
         { provide: ArchivioRicevute, useValue: ricevute },
         { provide: ArchivioGiro, useValue: copia },
