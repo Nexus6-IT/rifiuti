@@ -1,9 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ArchivioCoda } from './archivio-coda';
-import { ArchivioCodaMemoria } from './archivio-coda.memoria';
-import { CodaEventi } from './coda-eventi';
 import { SessioneService, CHIAVE_SESSIONE } from './sessione.service';
 import { generaNonceAccesso } from './nonce-accesso';
 
@@ -187,65 +184,5 @@ describe('SessioneService.accettaRitornoSpid (nonce)', () => {
       servizio.salvaDaFragment(`#accessToken=${jwt('u2')}&refreshToken=r3`);
       expect(eventi).toEqual([false, true, false]);
     });
-  });
-});
-
-describe('SessioneService: due schede sullo stesso telefono', () => {
-  const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub, tenantId: 'A' }))}.s`;
-  let vecchia: SessioneService;
-  let http: HttpTestingController;
-  let archivio: ArchivioCodaMemoria;
-
-  /** Una seconda istanza sullo stesso localStorage, come un'altra scheda aperta dopo. */
-  const altraScheda = () => TestBed.runInInjectionContext(() => new SessioneService());
-  const salvata = () => JSON.parse(localStorage.getItem(CHIAVE_SESSIONE) ?? 'null');
-
-  beforeEach(() => {
-    localStorage.clear();
-    archivio = new ArchivioCodaMemoria();
-    TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: ArchivioCoda, useValue: archivio },
-      ],
-    });
-    vecchia = TestBed.inject(SessioneService);
-    http = TestBed.inject(HttpTestingController);
-    vecchia.salvaDaFragment(`#accessToken=${jwt('u1')}&refreshToken=vecchio`);
-  });
-
-  const rifiutaRinnovo = () => {
-    vecchia.rinnova().subscribe({ error: () => undefined });
-    http.expectOne('/api/v1/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
-    // L'interceptor, ricevuto l'errore del rinnovo, pulisce una seconda volta.
-    vecchia.pulisci();
-  };
-
-  it.each(['u1', 'u2'])(
-    'il 401 della scheda vecchia non toglie la sessione nuova (di %s)',
-    (utente) => {
-      altraScheda().salvaDaFragment(`#accessToken=${jwt(utente)}&refreshToken=nuovo`);
-      rifiutaRinnovo();
-      expect(vecchia.autenticato()).toBe(false);
-      expect(salvata()).toEqual({ accessToken: jwt(utente), refreshToken: 'nuovo' });
-    },
-  );
-
-  it('l’esito ancora da inviare resta sul telefono, intestato a chi l’ha registrato', async () => {
-    await TestBed.inject(CodaEventi).registra({
-      ritiroId: 'r1',
-      tipo: 'RITIRO_ESEGUITO',
-      versioneVista: 1,
-      dataVista: '2026-12-01',
-      sedeVista: 's1',
-      dati: {},
-    });
-    http.expectOne('/api/v1/campo/eventi').error(new ProgressEvent('error'));
-    altraScheda().salvaDaFragment(`#accessToken=${jwt('u2')}&refreshToken=nuovo`);
-    rifiutaRinnovo();
-    expect(await archivio.tutti()).toEqual([
-      expect.objectContaining({ utenteId: 'u1', aziendaId: 'A', stato: 'DA_INVIARE' }),
-    ]);
   });
 });

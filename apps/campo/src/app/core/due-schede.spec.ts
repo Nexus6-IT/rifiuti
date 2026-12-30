@@ -1,0 +1,120 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { ArchivioCoda } from './archivio-coda';
+import { ArchivioCodaMemoria } from './archivio-coda.memoria';
+import { ArchivioGiro } from './archivio-giro';
+import { ArchivioGiroMemoria } from './archivio-giro.memoria';
+import { ArchivioRicevute } from './archivio-ricevute';
+import { ArchivioRicevuteMemoria } from './archivio-ricevute.memoria';
+import { authInterceptor } from './auth.interceptor';
+import { CodaEventi, type EventoInCoda } from './coda-eventi';
+import { CodaRicevute, type RicevutaInCoda } from './coda-ricevute';
+import { GiroService, dataLocaleIso } from './giro.service';
+import { PORTA_PUSH, type PortaPush } from './porta-push';
+import { PushService } from './push.service';
+import { CHIAVE_SESSIONE, SessioneService } from './sessione.service';
+
+/** Due schede sullo stesso telefono: stesso localStorage e stessi archivi, memorie separate. */
+describe('Due schede sullo stesso telefono', () => {
+  const oggi = dataLocaleIso();
+  const jwt = (sub: string, n = 1) => `h.${btoa(JSON.stringify({ sub, tenantId: 'A', n }))}.s`;
+  const RINNOVO = '/api/v1/auth/refresh';
+  const LOGOUT = '/api/v1/auth/logout';
+
+  let vecchia: SessioneService;
+  let http: HttpTestingController;
+  let eventi: ArchivioCodaMemoria;
+  let ricevute: ArchivioRicevuteMemoria;
+  let copia: ArchivioGiroMemoria;
+  let endpoint: string | null;
+  let annullate: number;
+
+  const porta = {
+    supportato: () => true,
+    endpointAttuale: async () => endpoint,
+    annullaLocale: async () => {
+      annullate++;
+      endpoint = null;
+    },
+  } as Partial<PortaPush> as PortaPush;
+
+  const salvata = () => JSON.parse(localStorage.getItem(CHIAVE_SESSIONE) ?? 'null');
+  const attesa = () => new Promise<void>((r) => setTimeout(r));
+  /** Un'altra scheda: seconda istanza sullo stesso localStorage, che fa un accesso nuovo. */
+  const accessoInAltraScheda = (sub: string, refresh = 'nuovo') =>
+    TestBed.runInInjectionContext(() => new SessioneService()).salvaDaFragment(
+      `#accessToken=${jwt(sub, 2)}&refreshToken=${refresh}`,
+    );
+  /** La copia offline del giro scaricata dalla sessione nuova. */
+  const copiaDi = (utenteId: string) =>
+    copia.salva({
+      utenteId,
+      data: oggi,
+      aggiornatoIl: new Date().toISOString(),
+      giro: { data: oggi, autista: { id: 'a', nome: 'M', cognome: 'B' }, ritiri: [] },
+    });
+
+  beforeEach(async () => {
+    localStorage.clear();
+    eventi = new ArchivioCodaMemoria();
+    ricevute = new ArchivioRicevuteMemoria();
+    copia = new ArchivioGiroMemoria();
+    endpoint = 'https://push.example/abc';
+    annullate = 0;
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: ArchivioCoda, useValue: eventi },
+        { provide: ArchivioRicevute, useValue: ricevute },
+        { provide: ArchivioGiro, useValue: copia },
+        { provide: PORTA_PUSH, useValue: porta },
+      ],
+    });
+    vecchia = TestBed.inject(SessioneService);
+    http = TestBed.inject(HttpTestingController);
+    vecchia.salvaDaFragment(`#accessToken=${jwt('u1')}&refreshToken=vecchio`);
+    await attesa();
+    TestBed.inject(PushService);
+    TestBed.inject(GiroService);
+    TestBed.inject(CodaEventi);
+    TestBed.inject(CodaRicevute);
+    annullate = 0;
+    const comune = { utenteId: 'u1', aziendaId: 'A' };
+    await eventi.salva({ ...comune, id: 'fatto', stato: 'CONFERMATO' } as EventoInCoda);
+    await eventi.salva({ ...comune, id: 'in-attesa', stato: 'DA_INVIARE' } as EventoInCoda);
+    await ricevute.salva({ ...comune, id: 'firmata', stato: 'CONFERMATO' } as RicevutaInCoda);
+  });
+
+  const idEventi = async () => (await eventi.tutti()).map((e) => e.id).sort();
+  const idRicevute = async () => (await ricevute.tutte()).map((r) => r.id);
+
+  describe('rinnovo riuscito nella scheda vecchia', () => {
+    const rinnova = () => {
+      vecchia.rinnova().subscribe();
+      http.expectOne(RINNOVO).flush({ accessToken: jwt('u1', 3) });
+    };
+
+    it('non riscrive la sessione di un altro autista', () => {
+      accessoInAltraScheda('u2');
+      rinnova();
+      expect(salvata()).toEqual({ accessToken: jwt('u2', 2), refreshToken: 'nuovo' });
+      expect(vecchia.accessToken()).toBe(jwt('u1', 3));
+    });
+
+    it('dopo un «Esci» in un’altra scheda non ricrea la sessione', () => {
+      localStorage.removeItem(CHIAVE_SESSIONE);
+      rinnova();
+      expect(salvata()).toBeNull();
+      expect(vecchia.accessToken()).toBe(jwt('u1', 3));
+    });
+
+    it('con la propria sessione salvata la aggiorna', () => {
+      rinnova();
+      expect(salvata()).toEqual({ accessToken: jwt('u1', 3), refreshToken: 'vecchio' });
+    });
+  });
+});

@@ -110,7 +110,11 @@ export class SessioneService {
               this.allaChiusuraCb.forEach((f) => f({ stessoUtente: true }));
               void this.archivio.cancella().catch(() => undefined);
             }
-            this.imposta({ ...corrente, accessToken });
+            // Sullo storage si scrive solo sopra la propria sessione: non su quella di un altro
+            // accesso, ne' dove un «Esci» di un'altra scheda l'ha tolta.
+            const rinnovata = { ...corrente, accessToken };
+            this.token.set(rinnovata);
+            if (this.leggi()?.refreshToken === corrente.refreshToken) this.salva(rinnovata);
           }),
           catchError((e: unknown) => {
             if (e instanceof HttpErrorResponse && (e.status === 401 || e.status === 403)) {
@@ -163,6 +167,10 @@ export class SessioneService {
 
   private imposta(t: Token): void {
     this.token.set(t);
+    this.salva(t);
+  }
+
+  private salva(t: Token): void {
     try {
       localStorage.setItem(CHIAVE_SESSIONE, JSON.stringify(t));
     } catch {
