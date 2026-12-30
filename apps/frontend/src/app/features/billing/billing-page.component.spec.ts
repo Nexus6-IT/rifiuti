@@ -50,11 +50,26 @@ describe('BillingPageComponent: abbonamento gia attivo', () => {
     expect(api.getStatus).toHaveBeenCalledTimes(2)
   })
 
+  for (const codice of ['ABBONAMENTO_GIA_ATTIVO', 'CHECKOUT_IN_CORSO']) {
+    it(`409 ${codice}: mostra il messaggio scritto dal server`, () => {
+      const message = 'Pagamento non riuscito: la prova continua fino alla scadenza.'
+      api.createCheckout.and.returnValue(
+        throwError(() => ({ status: 409, error: { error: codice, message } }))
+      )
+      fixture.componentInstance.avviaCheckout('PROFESSIONAL')
+      fixture.detectChanges()
+      expect(testo()).toContain(message)
+    })
+  }
+
   it('altro errore: messaggio generico', () => {
-    api.createCheckout.and.returnValue(throwError(() => ({ status: 500 })))
+    api.createCheckout.and.returnValue(
+      throwError(() => ({ status: 500, error: { message: 'An unexpected error occurred' } }))
+    )
     fixture.componentInstance.avviaCheckout('PROFESSIONAL')
     fixture.detectChanges()
     expect(testo()).toContain('Impossibile avviare il checkout')
+    expect(testo()).not.toContain('unexpected')
     expect(gestisci()).toBeFalse()
   })
 })

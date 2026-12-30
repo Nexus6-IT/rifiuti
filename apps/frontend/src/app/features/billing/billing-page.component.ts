@@ -853,8 +853,14 @@ export class BillingPageComponent implements OnInit {
           // Il server puo' aver riallineato il piano: si rilegge.
           this.caricaStato()
           this.errorMsg.set(
-            'L’azienda ha già un abbonamento: per cambiare piano usa «Gestisci abbonamento».'
+            err.error.message ||
+              'L’azienda ha già un abbonamento: per cambiare piano usa «Gestisci abbonamento».'
           )
+          return
+        }
+        // Solo per i 409 di questa pagina il messaggio del server e' scritto per l'utente.
+        if (err?.error?.error === 'CHECKOUT_IN_CORSO' && err.error.message) {
+          this.errorMsg.set(err.error.message)
           return
         }
         this.errorMsg.set('Impossibile avviare il checkout. Riprova o contatta il supporto.')
