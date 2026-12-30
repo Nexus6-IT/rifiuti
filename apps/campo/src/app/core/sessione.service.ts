@@ -18,6 +18,11 @@ import {
 /** Cosa e' successo alla sessione: `stessoUtente` = nuovo accesso dello stesso utente. */
 export interface EventoChiusura {
   stessoUtente: boolean;
+  /**
+   * Il telefono e' gia' di un'altra sessione, aperta in un'altra scheda: si pulisce solo la memoria
+   * di questa, non cio' che sul dispositivo e' condiviso (copia del giro, push, promemoria).
+   */
+  altraSessione?: boolean;
 }
 
 export const CHIAVE_SESSIONE = 'wasteflow.campo.sessione';
@@ -64,6 +69,20 @@ export class SessioneService {
 
   accessToken(): string | null {
     return this.token()?.accessToken ?? null;
+  }
+
+  /** Utente della sessione salvata sul telefono, che puo' non essere quello di questa scheda. */
+  utenteSalvato(): string | null {
+    return claimDaToken(this.leggi()?.accessToken, 'sub');
+  }
+
+  /**
+   * Lo storage e' condiviso fra le schede: `true` se contiene una sessione che non e' quella di
+   * questa (anche quando questa non ne ha piu' una).
+   */
+  altraSessioneSalvata(): boolean {
+    const salvata = this.leggi();
+    return salvata !== null && salvata.refreshToken !== this.token()?.refreshToken;
   }
 
   /**
@@ -150,14 +169,11 @@ export class SessioneService {
   }
 
   pulisci(): void {
-    const mio = this.token()?.refreshToken;
-    // Lo storage e' condiviso fra le schede: se un'altra ci ha gia' scritto un accesso nuovo, quella
-    // sessione non e' di questa scheda e resta.
-    const miaSalvata = mio !== undefined && this.leggi()?.refreshToken === mio;
+    const altraSessione = this.altraSessioneSalvata();
     this.token.set(null);
-    this.allaChiusuraCb.forEach((f) => f({ stessoUtente: false }));
+    this.allaChiusuraCb.forEach((f) => f({ stessoUtente: false, altraSessione }));
+    if (altraSessione) return;
     void this.archivio.cancella().catch(() => undefined);
-    if (!miaSalvata) return;
     try {
       localStorage.removeItem(CHIAVE_SESSIONE);
     } catch {

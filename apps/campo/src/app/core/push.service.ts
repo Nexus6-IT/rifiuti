@@ -68,7 +68,10 @@ export class PushService {
 
   constructor() {
     this.sessione.primaDelLogout(() => this.rimuoviAlLogout());
-    this.sessione.allaChiusura((ev) => this.sessioneChiusa(ev.stessoUtente));
+    this.sessione.allaChiusura((ev) => {
+      // La sottoscrizione e' del dispositivo: se ora serve a un'altra sessione non si tocca.
+      if (!ev.altraSessione) this.sessioneChiusa(ev.stessoUtente);
+    });
   }
 
   /** Legge cosa offrono browser e server. Chiamata dalla schermata del giro. */

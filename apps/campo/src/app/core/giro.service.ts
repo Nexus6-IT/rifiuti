@@ -147,6 +147,8 @@ export class GiroService {
   /** Logout: svuota memoria e copia sul telefono. */
   svuota(): void {
     this.azzeraMemoria();
+    // Un'altra scheda ha una sessione sua: la copia sul telefono e' di quella.
+    if (this.sessione.altraSessioneSalvata()) return;
     void this.archivio.cancella().catch(() => undefined);
   }
 
@@ -179,7 +181,7 @@ export class GiroService {
   private async pulisciObsoletoInterno(oggi: string): Promise<void> {
     try {
       const s = await this.archivio.leggi();
-      if (s && !this.valido(s.utenteId, s.data, oggi)) await this.archivio.cancella();
+      if (s && !this.daTenere(s.utenteId, s.data, oggi)) await this.archivio.cancella();
     } catch {
       /* archivio non disponibile */
     }
@@ -197,7 +199,9 @@ export class GiroService {
           this.impostaDaArchivio(s.giro, s.aggiornatoIl);
           return s.giro;
         }
-        await this.archivio.cancella();
+        // La copia di un'altra scheda non si mostra, ma nemmeno si cancella.
+        if (s.utenteId === this.sessione.utenteId() || !this.daTenere(s.utenteId, s.data, data))
+          await this.archivio.cancella();
       }
     } catch {
       /* archivio non disponibile: resta l'errore di rete */
@@ -209,6 +213,14 @@ export class GiroService {
       return inMemoria;
     }
     throw erroreRete;
+  }
+
+  /** La copia di oggi di questa scheda, o della sessione che ora sta sul telefono. */
+  private daTenere(utenteId: string, dataSnapshot: string, oggi: string): boolean {
+    return (
+      this.valido(utenteId, dataSnapshot, oggi) ||
+      (dataSnapshot === oggi && utenteId === this.sessione.utenteSalvato())
+    );
   }
 
   private valido(utenteId: string, dataSnapshot: string, oggi: string): boolean {

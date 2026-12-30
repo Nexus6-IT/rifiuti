@@ -117,4 +117,65 @@ describe('Due schede sullo stesso telefono', () => {
       expect(salvata()).toEqual({ accessToken: jwt('u1', 3), refreshToken: 'vecchio' });
     });
   });
+
+  describe('401 nella scheda vecchia', () => {
+    /** Richiesta vera: interceptor, rinnovo rifiutato e secondo `pulisci()`. */
+    const scade = async () => {
+      TestBed.inject(GiroService)
+        .carica(oggi)
+        .subscribe({ error: () => undefined });
+      http
+        .expectOne((r) => r.url === '/api/v1/campo/giro')
+        .flush({}, { status: 401, statusText: 'Unauthorized' });
+      http.expectOne(RINNOVO).flush({}, { status: 401, statusText: 'Unauthorized' });
+      await attesa();
+    };
+
+    it.each(['u1', 'u2'])(
+      'con un accesso nuovo di %s svuota solo la propria memoria',
+      async (utente) => {
+        accessoInAltraScheda(utente);
+        await copiaDi(utente);
+        await scade();
+        // Ripresa della scheda vecchia, ferma sull'accesso.
+        await TestBed.inject(GiroService).controllaGiorno(oggi);
+
+        expect(vecchia.autenticato()).toBe(false);
+        expect(salvata()?.refreshToken).toBe('nuovo');
+        expect(copia.corrente?.utenteId).toBe(utente);
+        expect(annullate).toBe(0);
+        expect(await idEventi()).toEqual(['fatto', 'in-attesa']);
+        expect(await idRicevute()).toEqual(['firmata']);
+      },
+    );
+
+    it('senza rete la scheda vecchia non mostra e non cancella la copia dell’altro', async () => {
+      accessoInAltraScheda('u2');
+      await copiaDi('u2');
+      let esito = '';
+      TestBed.inject(GiroService)
+        .carica(oggi)
+        .subscribe({ next: () => (esito = 'mostrata'), error: () => (esito = 'errore') });
+      http
+        .expectOne((r) => r.url === '/api/v1/campo/giro')
+        .error(new ProgressEvent('error'), { status: 0 });
+      await vi.waitFor(() => expect(esito).toBe('errore'));
+      expect(copia.corrente?.utenteId).toBe('u2');
+    });
+
+    it.each([
+      ['con la propria sessione salvata', () => undefined],
+      ['con lo storage svuotato', () => localStorage.removeItem(CHIAVE_SESSIONE)],
+    ])('%s fa tutta la pulizia, come prima', async (_caso, prepara) => {
+      prepara();
+      await copiaDi('u1');
+      await scade();
+
+      expect(salvata()).toBeNull();
+      expect(copia.corrente).toBeNull();
+      expect(annullate).toBeGreaterThan(0);
+      expect(await idEventi()).toEqual(['in-attesa']);
+      expect(await idRicevute()).toEqual([]);
+    });
+  });
 });
