@@ -126,8 +126,9 @@ export class SessioneService {
           tap((accessToken) => {
             // L'azienda dell'utente e' cambiata in ufficio: il giro scaricato prima e' dell'altra.
             if (claimDaToken(accessToken, 'tenantId') !== this.aziendaId()) {
-              this.allaChiusuraCb.forEach((f) => f({ stessoUtente: true }));
-              void this.archivio.cancella().catch(() => undefined);
+              const altraSessione = this.altraSessioneSalvata();
+              this.allaChiusuraCb.forEach((f) => f({ stessoUtente: true, altraSessione }));
+              if (!altraSessione) void this.archivio.cancella().catch(() => undefined);
             }
             // Sullo storage si scrive solo sopra la propria sessione: non su quella di un altro
             // accesso, ne' dove un «Esci» di un'altra scheda l'ha tolta.

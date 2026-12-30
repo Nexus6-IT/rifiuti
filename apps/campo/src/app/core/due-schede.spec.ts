@@ -19,7 +19,8 @@ import { CHIAVE_SESSIONE, SessioneService } from './sessione.service';
 /** Due schede sullo stesso telefono: stesso localStorage e stessi archivi, memorie separate. */
 describe('Due schede sullo stesso telefono', () => {
   const oggi = dataLocaleIso();
-  const jwt = (sub: string, n = 1) => `h.${btoa(JSON.stringify({ sub, tenantId: 'A', n }))}.s`;
+  const jwt = (sub: string, n = 1, tenantId = 'A') =>
+    `h.${btoa(JSON.stringify({ sub, tenantId, n }))}.s`;
   const RINNOVO = '/api/v1/auth/refresh';
   const LOGOUT = '/api/v1/auth/logout';
 
@@ -111,6 +112,29 @@ describe('Due schede sullo stesso telefono', () => {
       rinnova();
       expect(salvata()).toBeNull();
       expect(vecchia.accessToken()).toBe(jwt('u1', 3));
+    });
+
+    const cambiaAzienda = async () => {
+      vecchia.rinnova().subscribe();
+      http.expectOne(RINNOVO).flush({ accessToken: jwt('u1', 3, 'B') });
+      await attesa();
+    };
+
+    it('con l’azienda cambiata non tocca la copia e i promemoria di un altro autista', async () => {
+      accessoInAltraScheda('u2');
+      await copiaDi('u2');
+      await cambiaAzienda();
+      expect(copia.corrente?.utenteId).toBe('u2');
+      expect(await idEventi()).toEqual(['fatto', 'in-attesa']);
+      expect(await idRicevute()).toEqual(['firmata']);
+    });
+
+    it('con l’azienda cambiata e la propria sessione salvata pulisce, come prima', async () => {
+      await copiaDi('u1');
+      await cambiaAzienda();
+      expect(copia.corrente).toBeNull();
+      expect(await idEventi()).toEqual(['in-attesa']);
+      expect(await idRicevute()).toEqual([]);
     });
 
     it('con la propria sessione salvata la aggiorna', () => {
