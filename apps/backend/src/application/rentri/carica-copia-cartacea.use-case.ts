@@ -369,9 +369,12 @@ export class CaricaCopiaCartaceaUseCase {
         'Copie cartacee presso l’ente indicate come diverse da quella da caricare',
         { copieEscluse: trovate.map(v => v.identificativo) }
       )
-      throw erroreCopiaInPiu(
-        ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null,
-        nonVerificate
+      throw conConferma(
+        erroreCopiaInPiu(
+          ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null,
+          nonVerificate
+        ),
+        daConfermare
       )
     }
 

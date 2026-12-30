@@ -293,6 +293,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
       expect(e.metadata.details).toContain('copia in più')
       expect(e.metadata.details).toContain(SITO)
+      expect(e.metadata.conferma).toEqual({ nonVerificate: [SITO], principale: NUOVA })
       expect(audit).toHaveBeenCalledWith({
         data: expect.objectContaining({ action: 'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA' }),
       })
@@ -1146,6 +1147,8 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         const { uc, client, audit } = costruisci(fir(), { elenco: [FUORI] })
         const e = await uc.execute(scelta({ copieEscluse: ['fuori-1'] })).catch(x => x)
         expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+        // Senza questa il client non ha nulla da rimandare e non puo' confermare.
+        expect(e.metadata.conferma).toEqual({ nonVerificate: [], principale: SITO })
         expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
         expect(audit.mock.calls[0][0].data).toMatchObject({
           action: 'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA',
