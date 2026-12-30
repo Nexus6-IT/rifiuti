@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
-import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
+import { CaricaCopiaCartaceaUseCase, identificativoInvio } from './carica-copia-cartacea.use-case'
 import { CopieCartaceeRentriInMemoria } from './copie-cartacee-rentri.in-memoria'
 import { eInvioInSospeso, identificativoProvvisorio } from './copie-cartacee-rentri.port'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
@@ -17,7 +17,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
   const PIVA_PRODUTTORE = '12345678903'
   const SITO = 'OP1234ABC000002-AB0002'
   /** Le conferme di un nuovo invio: unita' non controllate e principale mostrate dalla domanda. */
-  const SUL_SITO = { nonVerificate: [SITO], principale: SITO }
+  const SUL_SITO = { nonVerificate: [SITO], principale: SITO, invioInSospeso: '' }
   const NUMERO = 'BCDFG000001BC'
   const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('scansione')])
   const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('jpg')])
@@ -165,12 +165,13 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
   describe('dopo il cambio della sede principale', () => {
     const NUOVA = 'OP1234ABC000003-AB0003'
-    const SULLA_NUOVA = { nonVerificate: [SITO], principale: NUOVA }
+    const SULLA_NUOVA = { nonVerificate: [SITO], principale: NUOVA, invioInSospeso: '' }
 
     async function incertaSullaSedeDiPrima() {
       const prova = costruisci(fir(), { avvio: Object.assign(new Error('boom'), { status: 500 }) })
       await prova.uc.execute(comando()).catch(() => undefined)
       prova.cartacee.righe[0].caricataIl = new Date(Date.now() - 11 * 60_000)
+      SULLA_NUOVA.invioInSospeso = identificativoInvio(prova.cartacee.righe[0])
       prova.unita.getPrincipale.mockResolvedValue({ numIscrSito: NUOVA })
       prova.client.caricaCopiaCartacea.mockResolvedValue({ transazioneId: 'tx-2' })
       prova.client.caricaCopiaCartacea.mockClear()
@@ -293,7 +294,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
       expect(e.metadata.details).toContain('copia in più')
       expect(e.metadata.details).toContain(SITO)
-      expect(e.metadata.conferma).toEqual({ nonVerificate: [SITO], principale: NUOVA })
+      expect(e.metadata.conferma).toEqual(SULLA_NUOVA)
       expect(audit).toHaveBeenCalledWith({
         data: expect.objectContaining({ action: 'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA' }),
       })
@@ -785,7 +786,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
     describe('margine passato ed elenco dell ente vuoto: decide una persona', () => {
       const altroFile = { nomeFile: 'b.jpg', contenuto: JPG, mimeDichiarato: 'image/jpeg' }
-      const nuovoInvio = { conferma: { userId: 'u1', doppioneConfermato: SUL_SITO } }
+      const nuovoInvio = { conferma: { userId: 'u1', doppioneConfermato: { ...SUL_SITO } } }
 
       /** Un primo invio dall'esito incerto, partito `minuti` fa. */
       async function dopoUnEsitoIncerto(minuti = 11) {
@@ -795,6 +796,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         await s.uc.execute(comando()).catch(() => undefined)
         const [riga] = s.cartacee.righe
         riga.caricataIl = riga.rilevataIl = new Date(Date.now() - minuti * 60_000)
+        nuovoInvio.conferma.doppioneConfermato.invioInSospeso = identificativoInvio(riga)
         s.client.caricaCopiaCartacea.mockClear()
         s.client.caricaCopiaCartacea.mockResolvedValue({ transazioneId: 'tx-2' })
         return s
@@ -1148,7 +1150,11 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         const e = await uc.execute(scelta({ copieEscluse: ['fuori-1'] })).catch(x => x)
         expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
         // Senza questa il client non ha nulla da rimandare e non puo' confermare.
-        expect(e.metadata.conferma).toEqual({ nonVerificate: [], principale: SITO })
+        expect(e.metadata.conferma).toEqual({
+          nonVerificate: [],
+          principale: SITO,
+          invioInSospeso: '',
+        })
         expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
         expect(audit.mock.calls[0][0].data).toMatchObject({
           action: 'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA',
@@ -1432,6 +1438,60 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(e.metadata).toMatchObject({
         rule: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
         conferma: { nonVerificate: [], principale: SITO },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('un altro invio rimasto senza esito nel frattempo riapre la domanda', async () => {
+      const { uc, client, cartacee } = costruisci(fir())
+      client.caricaCopiaCartacea.mockRejectedValue(
+        Object.assign(new Error('Bad Gateway'), { status: 502 })
+      )
+      const invecchia = (minuti: number) => {
+        for (const r of cartacee.righe) r.caricataIl = new Date(Date.now() - minuti * 60_000)
+      }
+      const chiedi = (mostrata?: object) =>
+        uc
+          .execute(comando({ conferma: { userId: 'u1', doppioneConfermato: mostrata as never } }))
+          .catch(x => x)
+      await uc.execute(comando()).catch(() => undefined)
+      invecchia(30)
+      const prima = (await chiedi()).metadata.conferma
+      expect(prima.invioInSospeso).toEqual(expect.any(String))
+      expect(prima.invioInSospeso).not.toBe('')
+      // Qualcuno conferma e invia: ancora nessun esito.
+      await chiedi(prima)
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(2)
+      invecchia(11)
+
+      const e = await chiedi(prima)
+
+      expect(e.metadata.rule).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
+      expect(e.metadata.conferma.invioInSospeso).not.toBe(prima.invioInSospeso)
+      expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(2)
+    })
+
+    it('conferma senza l’invio in sospeso mostrato: si chiede di nuovo', async () => {
+      const { uc, client } = costruisci(fir())
+      client.elencaCopieCartaceeCaricate.mockRejectedValue(
+        Object.assign(new Error('x'), { status: 400 })
+      )
+
+      const e = await uc
+        .execute(
+          comando({
+            conferma: {
+              userId: 'u1',
+              doppioneConfermato: { nonVerificate: [SITO], principale: SITO },
+            },
+          })
+        )
+        .catch(x => x)
+
+      expect(e.metadata.conferma).toEqual({
+        nonVerificate: [SITO],
+        principale: SITO,
+        invioInSospeso: '',
       })
       expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
     })
