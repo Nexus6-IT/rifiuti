@@ -60,7 +60,11 @@ class AnagraficheFinto {
   elenco: RegistroAnagraficoModel[] = []
   chiamateApri: RichiestaApriRegistro[] = []
   chiamateElenco = 0
+  /** Ferma la lettura dell'elenco: serve a fissare l'ordine fra due risoluzioni parallele. */
+  attesaElenco: ((chiamata: number) => Promise<void>) | null = null
   ritardoApriMs = 0
+  /** Eseguita quando la POST e' partita e prima della risposta: fissa cosa succede nel mezzo. */
+  duranteApri: (() => Promise<void>) | null = null
   apri: (() => { identificativo: string } | Error) | null = null
 
   async dettaglioRegistro(identificativo: string) {
@@ -72,12 +76,14 @@ class AnagraficheFinto {
   async apriRegistro(richiesta: RichiestaApriRegistro) {
     this.chiamateApri.push(richiesta)
     if (this.ritardoApriMs) await new Promise(r => setTimeout(r, this.ritardoApriMs))
+    await this.duranteApri?.()
     const esito = this.apri ? this.apri() : { identificativo: 'RNEW0000001' }
     if (esito instanceof Error) throw esito
     return esito
   }
   async elencaRegistriSito() {
-    this.chiamateElenco++
+    const chiamata = ++this.chiamateElenco
+    await this.attesaElenco?.(chiamata)
     return {
       risultati: this.elenco,
       paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: this.elenco.length },
@@ -504,12 +510,13 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
 
     it("collega a mano mentre la POST e' in volo: il collegamento scelto NON viene sovrascritto", async () => {
       const a = await azienda()
-      finto.ritardoApriMs = 400
       finto.dettagli.set('RMANUALE001', modello(a, { identificativo: 'RMANUALE001' }))
-      const apertura = apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
-      await new Promise(r => setTimeout(r, 150))
-      await collega.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, 'RMANUALE001')
-      await expect(apertura).rejects.toBeInstanceOf(AperturaRegistroNonRisoltaError)
+      finto.duranteApri = async () => {
+        await collega.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, 'RMANUALE001')
+      }
+      await expect(
+        apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
+      ).rejects.toBeInstanceOf(AperturaRegistroNonRisoltaError)
       expect(finto.chiamateApri).toHaveLength(1)
       expect((await registroDi(a.registroId)).identificativoRentri).toBe('RMANUALE001')
     })
@@ -606,16 +613,28 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
         expect((await registroDi(a.registroId)).rentriAperturaRichiestaIl).not.toBeNull()
       })
 
-      it('due risoluzioni parallele: stesso collegamento, nessun errore', async () => {
+      it.each([
+        ['leggono insieme', false],
+        ['la seconda legge dopo che la prima ha gia collegato', true],
+      ])('due risoluzioni parallele (%s): stesso collegamento, nessun errore', async (_, dopo) => {
         const a = await azienda()
         await incerto(a)
         finto.elenco = [
           modello(a, { identificativo: 'RTROVATO002', descrizione: 'Nuovo registro' }),
         ]
-        const esiti = await Promise.all([
-          apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta),
-          apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta),
-        ])
+        // Entrambe superano la prenotazione prima che una delle due colleghi il registro.
+        let arrivata!: () => void
+        const secondaArrivata = new Promise<void>(r => (arrivata = r))
+        let collegata!: () => void
+        const primaConclusa = new Promise<void>(r => (collegata = r))
+        finto.attesaElenco = async chiamata => {
+          if (chiamata === 1) return secondaArrivata
+          arrivata()
+          if (dopo) await primaConclusa
+        }
+        const risolvi = () =>
+          apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta).finally(collegata)
+        const esiti = await Promise.all([risolvi(), risolvi()])
         expect(esiti.map(e => e.esito)).toEqual([
           'COLLEGATO_DOPO_VERIFICA',
           'COLLEGATO_DOPO_VERIFICA',

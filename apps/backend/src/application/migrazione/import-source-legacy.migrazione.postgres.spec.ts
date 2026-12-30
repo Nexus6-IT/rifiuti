@@ -112,20 +112,16 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
         ...(importata ? prov('ditte') : {}),
       },
     })
-    const s = await db.sedeDitta.create({
-      data: {
-        tenantId,
-        dittaId: d.id,
-        via: 'Via Roma',
-        civico: '1',
-        cap: '00100',
-        comune: 'Roma',
-        provincia: 'RM',
-        principale: true,
-        ...(importata ? prov('sedi_ditte') : {}),
-      },
-    })
-    return { dittaId: d.id, sedeId: s.id }
+    // SQL diretto: `create` di Prisma scriverebbe anche il valore predefinito delle colonne aggiunte dopo
+    // questa migration (coordinate_da_confermare), che in questo database non esistono ancora.
+    const sedeId = randomUUID()
+    const p = importata ? prov('sedi_ditte') : null
+    await q(
+      `INSERT INTO sedi_ditte (id, tenant_id, ditta_id, via, civico, cap, comune, provincia, principale, updated_at, import_source, legacy_key, lotto_import_id)
+       VALUES ('${sedeId}', '${tenantId}', '${d.id}', 'Via Roma', '1', '00100', 'Roma', 'RM', true, now(),
+               ${p ? `'${p.importSource}', '${p.legacyKey}', '${p.lottoImportId}'` : 'NULL, NULL, NULL'})`
+    )
+    return { dittaId: d.id, sedeId }
   }
 
   beforeAll(async () => {
@@ -190,13 +186,18 @@ describe('Migration import_source LEGACY (Postgres reale)', () => {
     await db.produttore.create({ data: { tenantId, ...altra, ...prov('produttori') } })
     await db.trasportatore.create({
       data: { tenantId, ...altra, numeroIscrizione: `ALBO-${++n}`, ...prov('trasportatori') },
+      // Solo l'id: deposito_sede_id non esiste ancora.
+      select: { id: true },
     })
     await db.destinatario.create({
       data: { tenantId, ...altra, numeroAutorizzazione: `AUT-${++n}`, ...prov('destinatari') },
     })
-    await db.automezzo.create({
-      data: { tenantId, targa: `LG${seme}`.slice(0, 15), creatoDa: userId, ...prov('automezzi') },
-    })
+    // SQL diretto come per le sedi: `adr` ha un valore predefinito e qui non esiste ancora.
+    const mezzo = prov('automezzi')
+    await q(
+      `INSERT INTO automezzi (tenant_id, targa, creato_da, updated_at, import_source, legacy_key, lotto_import_id)
+       VALUES ('${tenantId}', '${`LG${seme}`.slice(0, 15)}', '${userId}', now(), '${mezzo.importSource}', '${mezzo.legacyKey}', '${mezzo.lottoImportId}')`
+    )
     await db.giacenzaIniziale.create({
       data: {
         tenantId,
