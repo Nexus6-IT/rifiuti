@@ -233,7 +233,7 @@ export class CaricaQuartaCopiaUseCase {
       return { copia: copia as CopiaRentri, giaPresente: true }
     }
     /** L'ente non ha la copia e non l'avra': si puo' riprovare senza domande. */
-    const rifiutoCerto = () => this.chiudiTentativo(comando, tentativo, 'RIFIUTO_CERTO')
+    const rifiutoCerto = () => this.chiudiTentativo(comando, tentativo.id, 'RIFIUTO_CERTO')
     let trovata: CopiaTrovata | null = null
     let giaPresente = false
     /** Il POST e' stato accettato: da qui un guasto lascia l'esito ignoto. */
@@ -311,7 +311,7 @@ export class CaricaQuartaCopiaUseCase {
       } else if (errore instanceof PollingNonConclusoError) {
         throw DomainException.businessRuleViolation(
           'COPIA_ELABORAZIONE_NON_CONCLUSA',
-          "L'ente non ha ancora concluso il caricamento della copia: riprova fra qualche istante."
+          `L'ente non ha ancora concluso il caricamento della copia. ${this.quandoRiprovare(tentativo)}`
         )
       } else {
         throw errore
@@ -323,7 +323,7 @@ export class CaricaQuartaCopiaUseCase {
     if (!trovata) {
       throw DomainException.businessRuleViolation(
         'COPIA_ESITO_ILLEGGIBILE',
-        "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: riprova fra qualche istante."
+        `L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate. ${this.quandoRiprovare(tentativo)}`
       )
     }
 
@@ -335,7 +335,7 @@ export class CaricaQuartaCopiaUseCase {
       trovata,
       giaPresente ? null : xfir.sha256
     )
-    await this.chiudiTentativo(comando, tentativo, 'COPIA_PRESENTE')
+    await this.chiudiTentativo(comando, tentativo.id, 'COPIA_PRESENTE')
     this.logger.info('Copia digitale del formulario restituita', {
       firId,
       tenantId,
@@ -362,6 +362,12 @@ export class CaricaQuartaCopiaUseCase {
         .map(r => (r.metadata as { tentativo?: string } | null)?.tentativo)
     )
     return righe.find(r => r.action === AZIONE_AVVIO && !chiusi.has(r.id)) ?? null
+  }
+
+  /** Dopo un POST accettato e senza copia in mano: il tentativo resta aperto, con la stessa finestra. */
+  private quandoRiprovare({ createdAt }: TentativoAperto): string {
+    const da = oraItaliana(new Date(createdAt.getTime() + ATTESA_TENTATIVO_MS))
+    return `Riprova dalle ${da}: se l’ente mostra la copia la registriamo, altrimenti ti chiediamo se inviarla di nuovo.`
   }
 
   private verificaAttesa({ createdAt }: TentativoAperto): void {
@@ -394,7 +400,7 @@ export class CaricaQuartaCopiaUseCase {
     comando: ComandoCaricaQuartaCopia,
     numeroFir: string,
     numIscrSito: string
-  ): Promise<string | null> {
+  ): Promise<TentativoAperto | null> {
     const { tenantId, firId, userId } = comando
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`
@@ -428,7 +434,7 @@ export class CaricaQuartaCopiaUseCase {
           metadata: { numeroFir, numIscrSito },
         },
       })
-      return avvio.id
+      return avvio
     })
   }
 

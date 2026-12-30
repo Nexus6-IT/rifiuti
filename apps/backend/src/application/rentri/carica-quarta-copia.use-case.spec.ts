@@ -673,6 +673,25 @@ describe('CaricaQuartaCopiaUseCase', () => {
     })
   })
 
+  it.each([
+    ['COPIA_ELABORAZIONE_NON_CONCLUSA', { esito: new PollingNonConclusoError('(2) in attesa') }],
+    ['COPIA_ESITO_ILLEGGIBILE', { esito: { errore: false } }],
+  ])('%s: dice da quando riprovare, come la finestra dei 10 minuti', async (rule, opzioni) => {
+    const f = fir()
+    const { uc, registro } = costruisci(f, opzioni)
+
+    const e = await uc.execute(cmd(f)).catch(x => x)
+
+    const da = new Date(registro[0].createdAt.getTime() + 10 * 60_000).toLocaleTimeString('it-IT', {
+      timeZone: 'Europe/Rome',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    expect(e.metadata.rule).toBe(rule)
+    expect(e.metadata.details).toContain(`Riprova dalle ${da}`)
+    expect(e.metadata.details).not.toContain('qualche istante')
+  })
+
   it('errore imprevisto dell ente: si propaga e non registra', async () => {
     const f = fir()
     const { uc, copie } = costruisci(f, { avvio: new Error('rete giu') })
