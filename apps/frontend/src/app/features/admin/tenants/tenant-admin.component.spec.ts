@@ -106,6 +106,74 @@ describe('TenantAdminComponent - Numero REA', () => {
     })
   }
 
+  describe('fine della prova', () => {
+    const campo = () => document.body.querySelector<HTMLInputElement>('#t-fine-prova')
+
+    async function apri(t?: Tenant): Promise<void> {
+      await apriDialog(t)
+      await fixture.whenStable()
+      fixture.detectChanges()
+    }
+
+    it('in prova: campo con etichetta, precaricato col giorno di Roma', async () => {
+      await apri(tenant({ subscriptionEnd: '2027-01-15T23:30:00.000Z' }))
+
+      expect(campo()!.value).toBe('2027-01-16')
+      expect(document.body.querySelector('label[for="t-fine-prova"]')!.textContent!.trim()).toBe(
+        'Fine della prova (facoltativa)'
+      )
+    })
+
+    it('con un altro stato il campo non c’e’', async () => {
+      await apri(tenant({ subscriptionStatus: 'ACTIVE' }))
+      expect(campo()).toBeNull()
+    })
+
+    it('per un’azienda figlia il campo non c’e’', async () => {
+      await apri(tenant({ parentTenantId: 'madre' }))
+      expect(campo()).toBeNull()
+    })
+
+    it('invia il giorno cambiato', async () => {
+      await apri(tenant())
+      await scrivi(campo()!, '2027-03-31')
+
+      component.save()
+
+      expect(service.update.calls.mostRecent().args[1].fineProva).toBe('2027-03-31')
+    })
+
+    it('svuotata, invia null', async () => {
+      await apri(tenant({ subscriptionEnd: '2027-01-15T22:59:59.999Z' }))
+      await scrivi(campo()!, '')
+
+      component.save()
+
+      expect(service.update.calls.mostRecent().args[1].fineProva).toBeNull()
+    })
+
+    it('non toccata, non la riscrive', async () => {
+      await apri(tenant({ subscriptionEnd: '2027-01-15T10:00:00.000Z' }))
+
+      component.save()
+
+      expect(service.update.calls.mostRecent().args[1].fineProva).toBeUndefined()
+    })
+
+    it('in creazione la invia solo se scritta', async () => {
+      await apri()
+      compilaObbligatori()
+      component.save()
+      expect(service.create.calls.mostRecent().args[0].fineProva).toBeUndefined()
+
+      await apri()
+      compilaObbligatori()
+      await scrivi(campo()!, '2027-03-31')
+      component.save()
+      expect(service.create.calls.mostRecent().args[0].fineProva).toBe('2027-03-31')
+    })
+  })
+
   it('mostra il campo con label, id e maxlength 9', async () => {
     const input = await apriDialog()
 

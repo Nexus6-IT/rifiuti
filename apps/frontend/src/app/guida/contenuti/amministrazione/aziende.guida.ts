@@ -39,6 +39,7 @@ export const GUIDA_AZIENDE: GuidaPagina = {
         'Premi **Nuovo tenant**.',
         'Scrivi **Ragione sociale**, **Partita IVA**, **Indirizzo**, **Città**, **Provincia** e **CAP**.',
         'Scegli **Piano** e **Stato**.',
+        'Scrivi, se lo stato è **In prova**, la **Fine della prova (facoltativa)**.',
         'Controlla le caselle in **Feature abilitate**.',
         'Premi **Crea tenant**.',
       ],
@@ -50,6 +51,17 @@ export const GUIDA_AZIENDE: GuidaPagina = {
         'Cambia i campi da correggere.',
         'Premi **Salva modifiche**.',
       ],
+    },
+    {
+      titolo: 'Per dare una scadenza alla prova',
+      ruoli: ['SUPER_ADMIN'],
+      passi: [
+        'Premi il pulsante con la matita sulla riga dell’azienda in prova.',
+        'Scrivi la data in **Fine della prova (facoltativa)**, oppure cancellala.',
+        'Premi **Salva modifiche**.',
+      ],
+      risultato:
+        'Il giorno indicato è compreso. Dal giorno dopo l’azienda non può creare utenti, né creare o modificare FIR, finché non sceglie un piano. Senza data la prova non scade.',
     },
     {
       titolo: 'Per sospendere o riattivare un’azienda',

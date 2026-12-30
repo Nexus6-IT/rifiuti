@@ -106,9 +106,25 @@ interface TenantFormData {
   country: string
   subscriptionTier: SubscriptionTier
   subscriptionStatus: SubscriptionStatus
+  /** 'AAAA-MM-GG', vuoto = prova senza scadenza. */
+  fineProva: string
   firLimitPerMonth: number | null
   userLimitTotal: number | null
   featureFlags: FeatureFlag[]
+}
+
+const GIORNO_ROMA = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Rome',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** 'AAAA-MM-GG' dell'ultimo giorno di prova, vuoto se non c'e' o l'azienda non e' in prova. */
+function giornoFineProva(t: Tenant): string {
+  return t.subscriptionStatus === 'TRIAL' && t.subscriptionEnd
+    ? GIORNO_ROMA.format(new Date(t.subscriptionEnd))
+    : ''
 }
 
 @Component({
@@ -551,6 +567,22 @@ interface TenantFormData {
                     appendTo="body"
                   ></p-dropdown>
                 </div>
+                @if (form.subscriptionStatus === 'TRIAL' && !isFiglia()) {
+                  <div class="field col-12 md:col-6">
+                    <label for="t-fine-prova">Fine della prova (facoltativa)</label>
+                    <input
+                      pInputText
+                      type="date"
+                      id="t-fine-prova"
+                      name="fineProva"
+                      [(ngModel)]="form.fineProva"
+                      aria-describedby="t-fine-prova-help"
+                    />
+                    <small id="t-fine-prova-help" class="block mt-1 text-tertiary">
+                      Il giorno indicato è compreso. Vuoto: la prova non scade.
+                    </small>
+                  </div>
+                }
                 <div class="field col-12 md:col-6">
                   <label for="t-user-limit">Numero massimo utenze</label>
                   <p-inputNumber
@@ -1017,6 +1049,7 @@ export class TenantAdminComponent implements OnInit {
 
   /** Piano mostrato nel dialog prima dell'ultimo cambio: base per ricavare aggiunti e tolti. */
   private pianoPrecedente: SubscriptionTier = 'TRIAL'
+  private fineProvaIniziale = ''
 
   /** Azienda figlia: i moduli arrivano dal contratto della madre e qui non si cambiano. */
   isFiglia(): boolean {
@@ -1028,6 +1061,7 @@ export class TenantAdminComponent implements OnInit {
     this.editMode.set(false)
     this.selectedTenant = null
     this.form = this.emptyForm()
+    this.fineProvaIniziale = ''
     this.pianoPrecedente = this.form.subscriptionTier
     this.displayDialog = true
   }
@@ -1051,12 +1085,14 @@ export class TenantAdminComponent implements OnInit {
       country: t.country ?? '',
       subscriptionTier: t.subscriptionTier,
       subscriptionStatus: t.subscriptionStatus,
+      fineProva: giornoFineProva(t),
       firLimitPerMonth: t.firLimitPerMonth ?? null,
       userLimitTotal: t.userLimitTotal ?? null,
       // Le caselle partono dai moduli effettivi calcolati dal backend.
       featureFlags: this.resolveFeatures(t),
     }
     this.pianoPrecedente = t.subscriptionTier
+    this.fineProvaIniziale = this.form.fineProva
     this.peseSimulazione.set(t.peseSimulazioneAmmessa === true)
     this.displayDialog = true
   }
@@ -1294,9 +1330,17 @@ export class TenantAdminComponent implements OnInit {
       subscriptionStatus: this.form.subscriptionStatus || undefined,
       firLimitPerMonth: this.form.firLimitPerMonth ?? undefined,
       userLimitTotal: this.form.userLimitTotal ?? undefined,
+      ...this.fineProvaDaInviare(),
       // Azienda figlia: i moduli non si mandano (restano quelli del contratto della madre).
       ...(this.isFiglia() ? {} : { featureFlags: this.form.featureFlags ?? [] }),
     }
+  }
+
+  /** Solo se cambiata: riscriverla sposterebbe a fine giornata una scadenza scritta da Stripe. */
+  private fineProvaDaInviare(): Pick<CreateTenantDto, 'fineProva'> {
+    const { subscriptionStatus, fineProva } = this.form
+    if (subscriptionStatus !== 'TRIAL' || this.isFiglia()) return {}
+    return fineProva === this.fineProvaIniziale ? {} : { fineProva: fineProva || null }
   }
 
   private emptyForm(): TenantFormData {
@@ -1316,6 +1360,7 @@ export class TenantAdminComponent implements OnInit {
       country: 'IT',
       subscriptionTier: 'TRIAL',
       subscriptionStatus: 'TRIAL',
+      fineProva: '',
       firLimitPerMonth: null,
       userLimitTotal: null,
       featureFlags: [...TIER_DEFAULT_FEATURES['TRIAL']],

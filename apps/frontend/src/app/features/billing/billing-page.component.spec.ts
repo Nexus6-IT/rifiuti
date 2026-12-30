@@ -73,3 +73,36 @@ describe('BillingPageComponent: abbonamento gia attivo', () => {
     expect(gestisci()).toBeFalse()
   })
 })
+
+describe('BillingPageComponent: fine della prova', () => {
+  function testoCon(status: string, subscriptionEnd: string | null): string {
+    const api = jasmine.createSpyObj('BillingApiService', ['getStatus'])
+    api.getStatus.and.returnValue(of({ tier: 'TRIAL', status, subscriptionEnd }) as never)
+    TestBed.configureTestingModule({
+      imports: [BillingPageComponent, NoopAnimationsModule],
+      providers: [provideRouter([]), { provide: BillingApiService, useValue: api }],
+    })
+    const fixture = TestBed.createComponent(BillingPageComponent)
+    fixture.detectChanges()
+    return (fixture.nativeElement as HTMLElement).textContent!
+  }
+
+  it('in prova con data: «Prova fino al», col giorno di Roma', () => {
+    // 22:59:59.999 UTC del 15 gennaio e' ancora il 15 a Roma.
+    expect(testoCon('TRIAL', '2027-01-15T22:59:59.999Z')).toContain('Prova fino al 15/01/2027')
+  })
+
+  it('il giorno e quello italiano anche dopo la mezzanotte UTC', () => {
+    expect(testoCon('TRIAL', '2027-01-15T23:30:00.000Z')).toContain('Prova fino al 16/01/2027')
+  })
+
+  it('in prova senza data: niente', () => {
+    expect(testoCon('TRIAL', null)).not.toContain('Prova fino al')
+  })
+
+  it('piano attivo: resta la scadenza, non la prova', () => {
+    const testo = testoCon('ACTIVE', '2027-01-15T12:00:00.000Z')
+    expect(testo).toContain('Scadenza')
+    expect(testo).not.toContain('Prova fino al')
+  })
+})

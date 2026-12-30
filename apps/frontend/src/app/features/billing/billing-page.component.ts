@@ -38,6 +38,13 @@ interface PianoInfo {
   evidenziato: boolean
 }
 
+const GIORNO_ROMA = new Intl.DateTimeFormat('it-IT', {
+  timeZone: 'Europe/Rome',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
 // NB: il piano TRIAL NON è più elencato qui: non è ottenibile in self-service.
 // La prova guidata viene attivata dal commerciale (white-glove) su richiesta.
 // Il TRIAL resta un tier valido a livello di sistema (enforcement/feature/admin)
@@ -234,7 +241,11 @@ const PIANI: PianoInfo[] = [
               <div class="stat-item">
                 <dt class="stat-item__label">Scadenza</dt>
                 <dd class="stat-item__value">
-                  {{ billingStatus()!.subscriptionEnd | date: 'dd/MM/yyyy' }}
+                  @if (billingStatus()!.status === 'TRIAL') {
+                    Prova fino al {{ fineProva() }}
+                  } @else {
+                    {{ billingStatus()!.subscriptionEnd | date: 'dd/MM/yyyy' }}
+                  }
                 </dd>
               </div>
             }
@@ -793,6 +804,12 @@ export class BillingPageComponent implements OnInit {
       ENTERPRISE: 'Enterprise',
     }
     return map[t] ?? t
+  })
+
+  /** Ultimo giorno di prova, sul calendario di Roma. */
+  readonly fineProva = computed(() => {
+    const fine = this.billingStatus()?.subscriptionEnd
+    return fine ? GIORNO_ROMA.format(new Date(fine)) : ''
   })
 
   readonly statusLabel = computed(() => {
