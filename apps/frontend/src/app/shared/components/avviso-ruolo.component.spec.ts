@@ -11,6 +11,7 @@ import { environment } from '../../../environments/environment'
 import { authGuard } from '../../core/guards/auth.guard'
 import { AdminTenantContextService } from '../../core/services/admin-tenant-context.service'
 import { AuthService } from '../../core/services/auth.service'
+import { POSIZIONE, RicaricaVoluta } from '../../core/services/ricarica-pagina'
 import { oraLocale } from '../../features/rentri/continuita/continuita.service'
 import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 
@@ -209,6 +210,19 @@ describe('AvvisoRuoloComponent', () => {
       aggiorna()
       expect(ruolo()).toBe('ADMIN')
       expect(avvisoAzienda()).toBeNull()
+    }))
+
+    it('«Ricarica la pagina» e una ricarica voluta: nessuna pagina chiede conferma', fakeAsync(() => {
+      const posizione = jasmine.createSpyObj('Location', ['assign', 'reload'])
+      TestBed.overrideProvider(POSIZIONE, { useValue: posizione })
+      apriConRuolo()
+      altraScheda(token({ tenantId: 'b' }))
+      http.expectOne(url).flush(azienda('VIEWER', 'b'))
+      aggiorna()
+
+      avvisoAzienda()!.querySelector('button')!.click()
+      expect(TestBed.inject(RicaricaVoluta).inCorso).toBeTrue()
+      expect(posizione.reload).toHaveBeenCalledTimes(1)
     }))
 
     it('rinnovo del token nella stessa azienda o logout: non cambia nulla', fakeAsync(() => {

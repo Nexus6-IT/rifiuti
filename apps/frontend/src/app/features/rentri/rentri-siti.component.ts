@@ -1,8 +1,9 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { RouterModule } from '@angular/router'
 import { ButtonModule } from 'primeng/button'
 import { TagModule } from 'primeng/tag'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import { RentriCredentialService } from './rentri-credential.service'
@@ -187,6 +188,7 @@ export class RentriSitiComponent implements OnInit {
   private readonly sitiService = inject(RentriSitiService)
   private readonly credentialService = inject(RentriCredentialService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
 
   readonly sedi = signal<RentriSito[]>([])
@@ -200,9 +202,7 @@ export class RentriSitiComponent implements OnInit {
   })
 
   ngOnInit(): void {
-    if (this.isAdmin()) {
-      this.load()
-    }
+    quandoConsentito(this.isAdmin, () => this.load(), this.injector)
   }
 
   private load(): void {

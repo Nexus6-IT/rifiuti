@@ -231,8 +231,12 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
   },
   'api/pese/pese.controller.ts': {
     chiavi: ['pese'],
-    motivo: 'Pese in ingresso e uscita; elenco automezzi letto anche dai ritiri',
-    metodi: { elencaAutomezzi: ['pese', 'ritiri'] },
+    motivo: 'Pese in ingresso e uscita; anagrafica automezzi usata anche dai ritiri',
+    metodi: {
+      elencaAutomezzi: ['pese', 'ritiri'],
+      creaAutomezzo: ['pese', 'ritiri'],
+      aggiornaAutomezzo: ['pese', 'ritiri'],
+    },
   },
   'api/pese/agenti-pesa.controller.ts': {
     chiavi: ['pese'],
@@ -253,6 +257,18 @@ export const MAPPA_MODULI: Record<string, VoceModulo> = {
   'api/campo/autisti.controller.ts': {
     chiavi: ['ritiri', 'campo'],
     motivo: "Anagrafica autisti: serve ai ritiri (assegnazione) e all'app campo",
+  },
+  'api/giri/coordinate.controller.ts': {
+    chiavi: ['ritiri'],
+    motivo: 'Coordinate delle sedi per la pianificazione dei giri',
+  },
+  'api/giri/pianificazione.controller.ts': {
+    chiavi: ['ritiri'],
+    motivo: 'Pianificazione dei giri: proposta, valutazione e conferma',
+  },
+  'api/giri/zone.controller.ts': {
+    chiavi: ['ritiri'],
+    motivo: 'Pianificazione dei giri: zone e depositi',
   },
   'api/ritiri/ritiri.controller.ts': { chiavi: ['ritiri'], motivo: 'Ritiri programmati' },
   'api/ritiri/stampa-ritiri.controller.ts': {

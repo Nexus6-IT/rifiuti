@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core'
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Injector,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core'
 import { HttpErrorResponse } from '@angular/common/http'
 import { CommonModule } from '@angular/common'
 import { ButtonModule } from 'primeng/button'
@@ -6,6 +14,7 @@ import {
   PushUfficioService,
   type StatoAvvisiTelefono,
 } from '../../core/services/push-ufficio.service'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 
@@ -129,6 +138,7 @@ export class AvvisiTelefonoComponent implements OnInit {
   protected readonly push = inject(PushUfficioService)
   private readonly toast = inject(ToastService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   protected readonly avvisiUfficio = signal(true)
   /** Gli avvisi d'ufficio sono solo per gli amministratori (decisione 29/11): agli altri ruoli la scheda non compare. */
   protected readonly visibile = computed(() => this.auth.currentUser()?.role === 'ADMIN')
@@ -137,8 +147,11 @@ export class AvvisiTelefonoComponent implements OnInit {
     return TESTO_STATO[this.push.stato()]
   }
 
-  async ngOnInit(): Promise<void> {
-    if (!this.visibile()) return
+  ngOnInit(): void {
+    quandoConsentito(this.visibile, () => void this.leggiStato(), this.injector)
+  }
+
+  private async leggiStato(): Promise<void> {
     const stato = await this.push.aggiorna()
     if (stato === 'acceso') this.leggiPreferenze()
   }

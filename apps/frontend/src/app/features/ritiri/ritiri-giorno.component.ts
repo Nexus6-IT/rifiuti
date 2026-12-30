@@ -26,15 +26,20 @@ import {
 } from './ritiri.model'
 import { RitiriService } from './ritiri.service'
 
-/** Ordine di giro (i senza ordine in fondo), poi fascia (mattina prima), poi produttore. */
+/**
+ * Per numero nel giro; a parità resta l'ordine del server: con un mezzo scelto creazione e id, come nella
+ * distinta e nell'app dell'autista; con «Tutti i mezzi» prima per mezzo. I ritiri senza numero in fondo, fra
+ * loro per fascia (mattina prima) e produttore.
+ */
 export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
   const fascia = (r: RitiroVista): number =>
     r.fascia === 'MATTINA' ? 0 : r.fascia === 'POMERIGGIO' ? 1 : 2
   return [...righe].sort(
     (a, b) =>
       (a.ordineGiro ?? Number.MAX_SAFE_INTEGER) - (b.ordineGiro ?? Number.MAX_SAFE_INTEGER) ||
-      fascia(a) - fascia(b) ||
-      a.produttore.nome.localeCompare(b.produttore.nome, 'it')
+      (a.ordineGiro == null
+        ? fascia(a) - fascia(b) || a.produttore.nome.localeCompare(b.produttore.nome, 'it')
+        : 0)
   )
 }
 
@@ -88,13 +93,9 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
       </p>
 
       <ol data-guida="ritiri-giorno.elenco" class="schede" *ngIf="righe().length">
-        <li
-          *ngFor="let r of righe(); let i = index"
-          class="scheda"
-          [attr.data-testid]="'rg-' + r.id"
-        >
+        <li *ngFor="let r of righe()" class="scheda" [attr.data-testid]="'rg-' + r.id">
           <div class="testa">
-            <span class="numero" aria-hidden="true">{{ r.ordineGiro ?? i + 1 }}</span>
+            <span class="numero" aria-hidden="true">{{ r.ordineGiro ?? '–' }}</span>
             <strong>{{ r.produttore.nome }}</strong>
             <app-pillola-stato
               [tono]="tono(r.statoVisibile)"
@@ -113,6 +114,9 @@ export function ordinaGiro(righe: readonly RitiroVista[]): RitiroVista[] {
             <span class="cer">{{ r.cerCode }}</span> {{ r.descrizione }} ·
             <strong>{{ quantita(r.quantitaPresunta) }} {{ r.unita }}</strong>
             <span *ngIf="r.fascia"> · {{ fascia(r.fascia) }}</span>
+          </p>
+          <p class="nota">
+            {{ r.automezzo ? 'Mezzo ' + r.automezzo.targa : 'Mezzo da assegnare' }}
           </p>
           <p class="nota" *ngIf="r.motivo" [attr.data-testid]="'rg-motivo-' + r.id">
             Motivo: {{ r.motivo }}
@@ -247,7 +251,7 @@ export class RitiriGiornoComponent implements OnInit {
   readonly fascia = (f: keyof typeof ETICHETTA_FASCIA): string => ETICHETTA_FASCIA[f]
 
   ngOnInit(): void {
-    // Senza il modulo pese l'elenco dei mezzi non c'è: resta «Tutti i mezzi».
+    // Se l'elenco dei mezzi non si legge resta «Tutti i mezzi».
     this.pese.elencaAutomezzi().subscribe({
       next: e => this.mezzi.set(e.righe.map(m => ({ id: m.id, targa: m.targa }))),
       error: () => this.mezzi.set([]),

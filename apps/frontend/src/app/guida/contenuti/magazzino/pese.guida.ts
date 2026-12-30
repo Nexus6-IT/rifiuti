@@ -13,7 +13,10 @@ export const GUIDA_PESE: GuidaPagina = {
       testo:
         '**Mezzi in impianto** mostra gli accessi aperti. Sotto trovi lo storico con i filtri.',
     },
-    { nome: 'Automezzi', testo: 'Targhe, trasportatore e tara di ogni mezzo.' },
+    {
+      nome: 'Automezzi',
+      testo: 'Targhe, trasportatore, portata, abilitazione ADR e tara di ogni mezzo.',
+    },
     {
       nome: 'Strumenti di pesa',
       testo: 'Le bilance, con matricola, portata, divisione e ultima verificazione.',
@@ -132,6 +135,7 @@ export const GUIDA_PESE: GuidaPagina = {
     },
   ],
   parole: [
+    { termine: 'Portata', significato: 'Il peso massimo che un mezzo può caricare.' },
     { termine: 'Tara', significato: 'Il peso del mezzo vuoto.' },
     { termine: 'Netto', significato: 'Il lordo meno la tara.' },
   ],
@@ -167,5 +171,5 @@ export const GUIDA_PESE: GuidaPagina = {
       lato: 'top',
     },
   ],
-  versione: 1,
+  versione: 2,
 }

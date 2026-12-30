@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { CronExpression } from '@nestjs/schedule'
 import { CRON_AVVISI_CRITICI_UFFICIO } from '../../../campo/avvisi-critici-ufficio.service'
+import { CRON_COORDINATE_SEDI } from '../../../giri/coordinate/calcolo-coordinate.service'
 
 import { HealthItem, formattaDurata, valutaRitardo } from '../health-item'
 
@@ -164,6 +165,15 @@ export const JOB_SCHEDULATI: DescrittoreJobSchedulato[] = [
     cadenzaAttesaMs: 31 * GIORNO,
     evidenza: { chiave: 'dati-riferimento', descrizione: 'ultimo aggiornamento catalogo CER' },
     actionKey: 'dati-riferimento',
+  },
+  {
+    key: 'job.coordinate-sedi',
+    label: 'Coordinate delle unità locali',
+    espressioneCron: CRON_COORDINATE_SEDI,
+    cadenzaAttesaMs: MINUTO,
+    nota:
+      "Il job scrive solo quando c'e' una sede nuova, cambiata o da ritentare: l'assenza di " +
+      "coordinate recenti non e' un guasto.",
   },
 ]
 

@@ -62,14 +62,56 @@ describe('distinta dei ritiri, definizione pura', () => {
     expect(t).toContain('XYZ123/26')
   })
 
-  it('ordina per fascia, poi ordine giro (senza in fondo), poi produttore', () => {
+  it('segue il numero del giro, qualunque sia la fascia', () => {
     const r = ordinaRigheDistinta([
-      riga({ produttore: 'D', fascia: null, ordineGiro: null }),
-      riga({ produttore: 'C', fascia: 'POMERIGGIO', ordineGiro: 1 }),
-      riga({ produttore: 'B', fascia: 'MATTINA', ordineGiro: null }),
-      riga({ produttore: 'A', fascia: 'MATTINA', ordineGiro: 2 }),
+      riga({ produttore: 'C', fascia: 'MATTINA', ordineGiro: 3 }),
+      riga({ produttore: 'B', fascia: null, ordineGiro: 2 }),
+      riga({ produttore: 'A', fascia: 'POMERIGGIO', ordineGiro: 1 }),
     ])
-    expect(r.map(x => x.produttore)).toEqual(['A', 'B', 'C', 'D'])
+    expect(r.map(x => x.produttore)).toEqual(['A', 'B', 'C'])
+  })
+
+  it("a parità di numero resta l'ordine di arrivo (creazione)", () => {
+    const r = ordinaRigheDistinta([
+      riga({ produttore: 'Z', fascia: 'POMERIGGIO', ordineGiro: 1 }),
+      riga({ produttore: 'A', fascia: 'MATTINA', ordineGiro: 1 }),
+    ])
+    expect(r.map(x => x.produttore)).toEqual(['Z', 'A'])
+  })
+
+  it('senza numero: in fondo al loro mezzo, per fascia e poi produttore', () => {
+    const senza = { mezzo: 'AA111AA', ordineGiro: null }
+    const r = ordinaRigheDistinta([
+      riga({ produttore: 'Altro mezzo', mezzo: 'BB222BB', ordineGiro: 1 }),
+      riga({ produttore: 'E', fascia: null, ...senza }),
+      riga({ produttore: 'D', fascia: 'POMERIGGIO', ...senza }),
+      riga({ produttore: 'C', fascia: 'MATTINA', ...senza }),
+      riga({ produttore: 'B', fascia: 'MATTINA', ...senza }),
+      riga({ produttore: 'A', fascia: 'POMERIGGIO', mezzo: 'AA111AA', ordineGiro: 9 }),
+    ])
+    expect(r.map(x => x.produttore)).toEqual(['A', 'B', 'C', 'D', 'E', 'Altro mezzo'])
+  })
+
+  it('la colonna «Fascia» si ristampa a ogni cambio, anche se la fascia torna', () => {
+    const def = definizioneDistinta(
+      dati([
+        riga({ ordineGiro: 1, fascia: 'MATTINA' }),
+        riga({ ordineGiro: 2, fascia: 'MATTINA' }),
+        riga({ ordineGiro: 3, fascia: null }),
+        riga({ ordineGiro: 4, fascia: 'MATTINA' }),
+      ]),
+      null
+    )
+    const [, tabella] = def.content as unknown as [
+      unknown,
+      { table: { body: Array<Array<{ text: string }>> } },
+    ]
+    expect(tabella.table.body.slice(1).map(r => r[0].text)).toEqual([
+      'Mattina',
+      '',
+      'Senza fascia',
+      'Mattina',
+    ])
   })
 
   it('con piu mezzi ordina prima per mezzo (senza mezzo in fondo), poi per giro', () => {

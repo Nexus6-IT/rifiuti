@@ -1,4 +1,5 @@
 import { CronExpression } from '@nestjs/schedule'
+import { CalcoloCoordinateService } from '../../../giri/coordinate/calcolo-coordinate.service'
 
 import {
   JobSchedulatiProbe,
@@ -40,6 +41,21 @@ describe('JobSchedulatiProbe', () => {
 
     expect(voce?.actionable).toBe(false)
     expect(voce?.actionKey).toBeNull()
+  })
+
+  it('il job delle coordinate e identificato da una cadenza tutta sua', async () => {
+    const { espressioneCron } = JOB_SCHEDULATI.find(j => j.key === 'job.coordinate-sedi')!
+    const opzioni = Reflect.getMetadata(
+      'SCHEDULE_CRON_OPTIONS',
+      CalcoloCoordinateService.prototype.giroProgrammato
+    )
+    expect(opzioni.cronTime).toBe(espressioneCron)
+    // Gli altri job di ogni minuto non devono farlo sembrare registrato.
+    const altri = [
+      { espressione: CronExpression.EVERY_MINUTE as string, prossima: null, ultima: null },
+    ]
+    const voci = await probe.raccogli(altri, evidenzeFinte({}))
+    expect(voci.find(v => v.key === 'job.coordinate-sedi')?.state).toBe('error')
   })
 
   it('conta i job che condividono la stessa cadenza invece di accontentarsi di uno', async () => {

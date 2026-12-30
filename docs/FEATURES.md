@@ -249,15 +249,32 @@ apps/
 - Mobile card view + desktop table view
 - Bulk actions, empty states, skeleton loading
 
-### 4.8 Assegnazione Task (Flotta Trasportatori)
+### 4.8 Pianificazione dei giri
 
-- Auto-assegnazione FIR a autisti basata su: certificazione ADR, zona geografica, capacita veicolo
-- Vista "My Assignments" mobile-first con ordinamento GPS proximity
-- Haversine distance calculation
-- IndexedDB per caching offline
-- Auto-refresh ogni 30 secondi
-- Riassegnazione automatica se autista non disponibile
-- Load balancing tra autisti qualificati
+Modulo `ritiri`. Pagina «Pianifica giri» (`/ritiri/giri`), aperta anche dai Ritiri sul giorno filtrato.
+
+**Proposta**
+- Propone i giri di una data con i ritiri programmati: sceglie mezzo e autista, ordina le tappe, stima i km
+- Obiettivo: prima meno mezzi, poi meno km
+- Vincoli: vicinanza in linea d'aria, portata del mezzo, ADR di mezzo e autista per i rifiuti pericolosi, fasce (mattina prima del pomeriggio), zone con i giorni e i mezzi preferiti
+- Zona fuori giorno, portata superata a mano e quantità non convertibile in kg danno un avviso, non un blocco
+- Un ritiro va solo su mezzi e autisti del suo trasportatore; i ritiri di trasportatori esterni sono elencati a parte
+- Partenza e ritorno al deposito del trasportatore (di default la sede principale)
+
+**Anteprima e conferma**
+- Una colonna per mezzo e una mappa con un colore per giro, tappe numerate e deposito
+- Correzioni: tappe spostate per trascinamento, con il menu «Sposta in…» o con le frecce; cambio o esclusione dell'autista
+- I ritiri non assegnati restano in elenco con il motivo (coordinate, portata, ADR, nessun mezzo o autista)
+- Solo la conferma scrive mezzo, autista e ordine sui ritiri, in una transazione sola e con lock ottimistico: se un ritiro è cambiato o ne è arrivato uno nuovo, la pagina ripropone i giri
+- I ritiri assegnati a mano e quelli con un FIR attivo sono bloccati: la proposta non li sposta. Quelli assegnati a mano si possono sbloccare; la conferma aggiunge loro solo ordine e autista mancanti
+
+**Dati di partenza**
+- Mezzi: portata e abilitazione ADR (`/ritiri/mezzi`)
+- Zone e depositi (`/ritiri/impostazioni-giri`)
+- Coordinate delle unità locali (`/ritiri/coordinate`): centro del comune, geocodifica dell'indirizzo oppure punto messo a mano, che il calcolo automatico non sovrascrive
+- La geocodifica esterna (Nominatim) è spenta di default (`GEOCODIFICA_ESTERNA_ATTIVA`) e vale solo per le aziende con partita IVA: l'indirizzo di una persona fisica non esce mai
+
+Non ancora: distanze stradali (OSRM), finestre orarie, più giri per mezzo, pianificazione su più giorni.
 
 ### 4.9 Amministrazione
 

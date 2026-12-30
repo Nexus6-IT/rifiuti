@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { ActivatedRoute, RouterLink } from '@angular/router'
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms'
@@ -6,6 +6,7 @@ import { ButtonModule } from 'primeng/button'
 import { TagModule } from 'primeng/tag'
 import { DialogModule } from 'primeng/dialog'
 import { TableModule } from 'primeng/table'
+import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import {
@@ -615,6 +616,7 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
 export class RentriCopieCartaceeComponent implements OnInit {
   private readonly service = inject(RentriCopieCartaceeService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
   private readonly fb = inject(FormBuilder)
   private readonly route = inject(ActivatedRoute)
@@ -692,10 +694,15 @@ export class RentriCopieCartaceeComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    if (!this.isAutorizzato()) return
-    this.load()
-    this.caricaContinuita()
-    this.caricaScansioni()
+    quandoConsentito(
+      this.isAutorizzato,
+      () => {
+        this.load()
+        this.caricaContinuita()
+        this.caricaScansioni()
+      },
+      this.injector
+    )
   }
 
   /** Lo stato della continuita' decide cosa fa il modulo; se non si legge, resta il caricamento di sempre. */

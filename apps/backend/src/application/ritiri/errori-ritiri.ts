@@ -20,8 +20,8 @@ export class RitiroDatiNonValidiError extends DomainError {
 /** 409 `RITIRO_MODIFICATO`: la `versione` letta non è più quella salvata. */
 export class RitiroModificatoError extends DomainError {
   readonly code = 'RITIRO_MODIFICATO'
-  constructor() {
-    super('Il ritiro è stato modificato da un altro utente: ricarica e riprova.')
+  constructor(messaggio = 'Il ritiro è stato modificato da un altro utente: ricarica e riprova.') {
+    super(messaggio)
     this.name = 'RitiroModificatoError'
   }
 }

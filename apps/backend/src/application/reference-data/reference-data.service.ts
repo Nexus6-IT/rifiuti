@@ -123,13 +123,14 @@ export class ReferenceDataService {
 
   /** Conteggi per dataset (stato popolamento). */
   async counts() {
-    const [ateco, nazioni, province, comuni] = await Promise.all([
+    const [ateco, nazioni, province, comuni, coordinateComuni] = await Promise.all([
       this.prisma.atecoCode.count(),
       this.prisma.istatNazione.count(),
       this.prisma.istatProvincia.count(),
       this.prisma.istatComune.count(),
+      this.prisma.coordinateComune.count(),
     ])
-    return { ateco, nazioni, province, comuni }
+    return { ateco, nazioni, province, comuni, coordinateComuni }
   }
 }
 

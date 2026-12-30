@@ -39,6 +39,11 @@ const MODELLI: ModelloStampaElenco[] = [
   modello({ id: 'md2', nome: 'Distinta corta', ambito: 'DISTINTA_RITIRI' }),
 ]
 
+const MEZZI = [
+  { id: 'a1', targa: 'AB123CD', attivo: true },
+  { id: 'a2', targa: 'EF456GH', attivo: false },
+]
+
 const q = <T extends HTMLElement = HTMLElement>(id: string): T | null =>
   document.body.querySelector<T>(`[data-testid="${id}"]`)
 const bottone = (id: string): HTMLButtonElement | null => {
@@ -96,8 +101,14 @@ describe('RitiriComponent', () => {
         { provide: FirService, useValue: fir },
         { provide: ModelliStampaService, useValue: modelli },
         { provide: AuthService, useValue: { currentUser: () => ({ role: ruolo }) } },
-        { provide: PeseService, useValue: { elencaAutomezzi: () => of({ righe: [] }) } },
-        { provide: RegistryService, useValue: {} },
+        { provide: PeseService, useValue: { elencaAutomezzi: () => of({ righe: MEZZI }) } },
+        {
+          provide: RegistryService,
+          useValue: {
+            getProduttori: () => of({ items: [] }),
+            getTrasportatori: () => of({ items: [] }),
+          },
+        },
       ],
     }).compileComponents()
     fixture = TestBed.createComponent(RitiriComponent)
@@ -115,6 +126,32 @@ describe('RitiriComponent', () => {
     expect(q('ri-riga-r2')?.textContent).toContain('FIR in bozza')
     expect(q('ri-motivo-r3')?.textContent).toContain('mezzo guasto')
     expect(q('ri-fir-r2')?.getAttribute('href')).toBe('/fir/f2')
+  })
+
+  it('il lucchetto compare solo sui ritiri assegnati a mano', async () => {
+    await crea('ADMIN', [
+      ritiroDiProva({ id: 'r1', pianificazioneOrigine: 'MANUALE' }),
+      ritiroDiProva({ id: 'r2', pianificazioneOrigine: 'PROPOSTA' }),
+      ritiroDiProva({ id: 'r3', pianificazioneOrigine: null }),
+    ])
+    const testo = 'Assegnazione fatta a mano: la proposta dei giri non la cambia'
+    expect(q('ri-bloccato-r1')?.title).toBe(testo)
+    expect(q('ri-bloccato-r1')?.getAttribute('aria-label')).toBe(testo)
+    expect(q('ri-bloccato-r2')).toBeNull()
+    expect(q('ri-bloccato-r3')).toBeNull()
+  })
+
+  it('«Pianifica giri» porta al giorno filtrato', async () => {
+    await crea()
+    expect(q('ri-pianifica')?.getAttribute('href')).toBe('/ritiri/giri')
+    fixture.componentInstance.filtri.dal = '2099-11-05'
+    fixture.detectChanges()
+    expect(q('ri-pianifica')?.getAttribute('href')).toBe('/ritiri/giri?data=2099-11-05')
+  })
+
+  it('«Pianifica giri» non compare a chi non può modificare i ritiri', async () => {
+    await crea('VIEWER')
+    expect(q('ri-pianifica')).toBeNull()
   })
 
   it('dall intestazione si arriva ai ritiri del giorno, anche da VIEWER', async () => {
@@ -496,6 +533,17 @@ describe('RitiriComponent', () => {
     menu.dispatchEvent(new Event('change'))
     bottone('di-scarica')!.click()
     expect(servizio.distinta).toHaveBeenCalledOnceWith('2026-12-01', undefined, 'md2', undefined)
+  })
+
+  it('filtro e distinta elencano i mezzi dell’azienda', async () => {
+    await crea()
+    const voci = (id: string) =>
+      Array.from(q<HTMLSelectElement>(id)!.options).map(o => o.textContent?.trim())
+    fixture.componentInstance.filtriAperti.set(true)
+    bottone('ri-distinta')!.click()
+    fixture.detectChanges()
+    expect(voci('ri-f-mezzo')).toEqual(['Tutti', 'AB123CD', 'EF456GH'])
+    expect(voci('di-mezzo')).toEqual(['Tutti i mezzi', 'AB123CD', 'EF456GH'])
   })
 
   it('senza modelli leggibili la stampa parte senza modello (predefinito del server)', async () => {

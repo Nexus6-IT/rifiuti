@@ -40,6 +40,10 @@ describe('ReferenceDataSeederService', () => {
         count: jest.fn().mockResolvedValue(0),
       },
       cERCode: { upsert: jest.fn().mockResolvedValue({}), count: jest.fn().mockResolvedValue(0) },
+      coordinateComune: {
+        upsert: jest.fn().mockResolvedValue({}),
+        count: jest.fn().mockResolvedValue(0),
+      },
     }
     logger = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
     config = {
@@ -48,6 +52,7 @@ describe('ReferenceDataSeederService', () => {
       province: { url: null, ...baseSource },
       comuni: { url: null, ...baseSource },
       cer: { url: null, ...baseSource, separator: ',' },
+      coordinateComuni: { url: null, ...baseSource },
       seedOnBootIfEmpty: false,
     }
   })
@@ -55,6 +60,29 @@ describe('ReferenceDataSeederService', () => {
   function make() {
     return new ReferenceDataSeederService(http, prisma, config, logger)
   }
+
+  it.each(['riuscito', 'fallito'])('inCorso resta vero fino alla fine del seed %s', async esito => {
+    config.seedOnBootIfEmpty = true
+    let chiudi!: () => void
+    prisma.coordinateComune.count.mockReturnValue(
+      new Promise((ok, ko) => {
+        chiudi = () => (esito === 'riuscito' ? ok(0) : ko(new Error('database spento')))
+      })
+    )
+    const seeder = make()
+    expect(seeder.inCorso).toBe(false)
+    await seeder.onModuleInit()
+    expect(seeder.inCorso).toBe(true)
+    chiudi()
+    await new Promise(r => setTimeout(r, 20))
+    expect(seeder.inCorso).toBe(false)
+  })
+
+  it('senza seed all’avvio non è mai in corso', async () => {
+    const seeder = make()
+    await seeder.onModuleInit()
+    expect(seeder.inCorso).toBe(false)
+  })
 
   it('seedComuni: scarica, salta header e fa upsert per ogni riga', async () => {
     config.comuni.url = 'https://example/comuni.csv'
@@ -119,6 +147,69 @@ describe('ReferenceDataSeederService', () => {
     expect(riga.fonte).toBe('rentri') // non sovrascritto dal reseed CSV
     expect(riga.presenteInRentri).toBe(false) // non sovrascritto dal reseed CSV
     expect(riga.description).toBe('Imballaggi in carta e cartone (CSV)') // la descrizione la aggiorna comunque (comportamento invariato)
+  })
+
+  describe('coordinate dei comuni', () => {
+    const CSV = 'code;lat;lon\n058091;41.893056;12.482778\n015146;45.466944;9.190000\n'
+
+    beforeEach(() => {
+      config.coordinateComuni.url = 'https://example/coordinate-comuni.csv'
+      http.get.mockReturnValue(of({ data: CSV }))
+    })
+
+    it('tabella vuota: upsert di tutte le righe con la fonte', async () => {
+      await make().seedIfEmpty()
+
+      expect(prisma.coordinateComune.upsert).toHaveBeenCalledTimes(2)
+      const valori = { latitudine: '41.893056', longitudine: '12.482778', fonte: 'wikidata-cc0' }
+      expect(prisma.coordinateComune.upsert.mock.calls[0][0]).toEqual({
+        where: { codiceIstat: '058091' },
+        create: { codiceIstat: '058091', ...valori },
+        update: valori,
+      })
+    })
+
+    it('tabella con meno righe del CSV (seed interrotto): si completa', async () => {
+      prisma.coordinateComune.count.mockResolvedValue(1)
+
+      await make().seedIfEmpty()
+
+      expect(prisma.coordinateComune.upsert).toHaveBeenCalledTimes(2)
+    })
+
+    it('le righe scartate o ripetute non fanno ripetere il seed a ogni avvio', async () => {
+      http.get.mockReturnValue(
+        of({ data: `${CSV}058091;41.893056;12.482778\n001001;nord;7.000000\n` })
+      )
+      prisma.coordinateComune.count.mockResolvedValue(2)
+
+      await make().seedIfEmpty()
+
+      expect(prisma.coordinateComune.upsert).not.toHaveBeenCalled()
+    })
+
+    it('tabella piena: nessuna scrittura', async () => {
+      prisma.coordinateComune.count.mockResolvedValue(7901)
+
+      await make().seedIfEmpty()
+
+      expect(prisma.coordinateComune.upsert).not.toHaveBeenCalled()
+    })
+
+    it('riga non valida: scartata e contata nel log, le altre caricate', async () => {
+      http.get.mockReturnValue(
+        of({
+          data: `${CSV}001001;nord;7.000000\n001002;45.000000;\n001003;95.000000;7.000000\n`,
+        })
+      )
+
+      await expect(make().seedCoordinateComuni()).resolves.toBe(2)
+
+      expect(prisma.coordinateComune.upsert).toHaveBeenCalledTimes(2)
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Coordinate dei comuni: 3 righe scartate perché non valide'
+      )
+    })
   })
 
   it('seedIfEmpty popola solo i dataset vuoti', async () => {

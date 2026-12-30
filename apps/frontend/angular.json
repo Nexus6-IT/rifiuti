@@ -47,9 +47,11 @@
               "../../node_modules/primeflex/primeflex.css",
               "../../node_modules/@fontsource-variable/geist/index.css",
               "../../node_modules/@fontsource-variable/geist-mono/index.css",
+              "../../node_modules/leaflet/dist/leaflet.css",
               "src/styles.scss"
             ],
-            "scripts": []
+            "scripts": [],
+            "allowedCommonJsDependencies": ["leaflet"]
           },
           "configurations": {
             "production": {
@@ -121,6 +123,7 @@
               "src/assets"
             ],
             "styles": [
+              "../../node_modules/leaflet/dist/leaflet.css",
               "src/styles.scss"
             ],
             "scripts": [],

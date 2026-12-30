@@ -28,6 +28,8 @@ const mezzo: Automezzo = {
   taraPesataId: null,
   taraAggiornataIl: null,
   ultimaPesataVuotoIl: null,
+  portataKg: null,
+  adr: false,
   note: null,
   attivo: true,
 }

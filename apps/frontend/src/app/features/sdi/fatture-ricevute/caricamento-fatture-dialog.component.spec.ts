@@ -9,6 +9,7 @@ import {
   MAX_NUOVI_TENTATIVI,
   TETTO_OCCUPATO_MS,
 } from './caricamento-fatture-dialog.component'
+import { RicaricaVoluta } from '../../../core/services/ricarica-pagina'
 import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
 import { FattureRicevuteService } from './fatture-ricevute.service'
@@ -316,6 +317,23 @@ describe('CaricamentoFattureDialogComponent', () => {
     expect(q('fr-esito-2')!.textContent).toContain('Archiviata')
   })
 
+  it('azienda cambiata in un’altra scheda: la coda si ferma e il dialog si chiude', () => {
+    servizio.carica.and.returnValue(
+      throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'AZIENDA_CAMBIATA' } }))
+    )
+    let chiusure = 0
+    comp.chiuso.subscribe(() => chiusure++)
+    scegli(xml('a.xml'), xml('b.xml'), xml('c.xml'))
+    expect(servizio.carica.calls.count()).toBe(1)
+    expect(q('fr-esito-0')!.textContent).toContain(
+      "Non caricata: azienda o utente cambiati in un'altra scheda"
+    )
+    expect(comp.voci().map(v => v.stato)).toEqual(['ERRORE', 'NON_INVIATA', 'NON_INVIATA'])
+    expect(comp.inCorso()).toBeFalse()
+    comp.chiudi()
+    expect(chiusure).toBe(1)
+  })
+
   it('alla riapertura gli esiti precedenti spariscono', () => {
     servizio.carica.and.returnValue(of({ esiti: [esitoFile()], ignorati: 0 }))
     scegli(xml('a.xml'))
@@ -418,6 +436,11 @@ describe('CaricamentoFattureDialogComponent', () => {
     servizio.carica.and.returnValue(risposta)
     expect(uscita()).toBeFalse()
     scegli(xml('a.xml'))
+    expect(uscita()).toBeTrue()
+    // Ricarica decisa dall'app: token o azienda sono gia' cambiati, l'avviso tace.
+    TestBed.inject(RicaricaVoluta).inCorso = true
+    expect(uscita()).toBeFalse()
+    TestBed.inject(RicaricaVoluta).inCorso = false
     expect(uscita()).toBeTrue()
     risposta.next({ esiti: [], ignorati: 0 })
     risposta.complete()

@@ -707,6 +707,7 @@ export class RiconciliazioneImportComponent {
       fir_transporters: 'tratte dei FIR',
       rentri_numeri_vidimati: 'numeri FIR vidimati',
       clienti: 'clienti',
+      zone_giro_automezzi: 'mezzi assegnati a una zona di raccolta (toglierli dalla zona)',
     }
     const [base, tabella] = chiave.split(':')
     if (base === 'non_importati' && tabella)

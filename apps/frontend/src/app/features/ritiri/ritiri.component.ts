@@ -21,6 +21,7 @@ import { CampoDataComponent } from '../../shared/components/campo-data.component
 import { PillolaStatoComponent } from '../../shared/components/pillola-stato.component'
 import { colonneConDati } from '../../shared/utils/colonne-visibili'
 import { puoCreareFir } from '../fir/fir-permissions'
+import { PeseService } from '../pese/pese.service'
 import { AnagraficaSelectComponent } from '../registry/anagrafica-select.component'
 import { DistintaDialogComponent } from './distinta-dialog.component'
 import { EmissioneSerieDialogComponent } from './emissione-serie-dialog.component'
@@ -123,6 +124,20 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
               {{ m.nome }}{{ m.predefinito ? ' (predefinito)' : '' }}
             </option>
           </select>
+          <a
+            *ngIf="puoScrivere()"
+            data-guida="ritiri.pianifica"
+            class="p-button p-component p-button-outlined"
+            routerLink="/ritiri/giri"
+            [queryParams]="{ data: filtri.dal || filtri.al || null }"
+            data-testid="ri-pianifica"
+          >
+            <span
+              class="p-button-icon p-button-icon-left pi pi-directions"
+              aria-hidden="true"
+            ></span>
+            <span class="p-button-label">Pianifica giri</span>
+          </a>
           <p-button
             label="Stampa FIR"
             icon="pi pi-file-pdf"
@@ -354,6 +369,14 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
               {{ data(r.dataPrevista) }}
               <span class="nota" *ngIf="r.fascia">· {{ fascia(r.fascia) }}</span>
               <span class="nota" *ngIf="r.ordineGiro != null"> · n. {{ r.ordineGiro }}</span>
+              <i
+                *ngIf="r.pianificazioneOrigine === 'MANUALE'"
+                class="pi pi-lock nota bloccato"
+                role="img"
+                [title]="testoBloccato"
+                [attr.aria-label]="testoBloccato"
+                [attr.data-testid]="'ri-bloccato-' + r.id"
+              ></i>
             </td>
             <td class="chi">
               {{ r.produttore.nome }}
@@ -537,6 +560,9 @@ const TESTI_AZIONE: Record<TipoAzione, { titolo: string; bottone: string; perico
       .mono {
         font-family: var(--font-family-mono);
       }
+      .bloccato {
+        margin-left: var(--spacing-xs);
+      }
       .motivo {
         display: block;
       }
@@ -566,8 +592,10 @@ export class RitiriComponent implements OnInit {
   private readonly toast = inject(ToastService)
   private readonly auth = inject(AuthService)
   private readonly modelliServizio = inject(ModelliStampaService)
+  private readonly pese = inject(PeseService)
 
   readonly puoScrivere = computed(() => puoCreareFir(this.auth.currentUser()?.role))
+  readonly testoBloccato = 'Assegnazione fatta a mano: la proposta dei giri non la cambia'
   readonly stati = Object.entries(ETICHETTA_STATO)
   readonly righe = signal<RitiroVista[]>([])
   readonly totale = signal(0)
@@ -588,7 +616,7 @@ export class RitiriComponent implements OnInit {
   readonly pendente = signal<AzionePendente | null>(null)
   readonly erroreAzione = signal<string | null>(null)
   readonly inCorso = signal(false)
-  /** Mezzi per il filtro: l'elenco è delle pese, senza il modulo il filtro mostra solo «Tutti». */
+  /** Mezzi per il filtro e la distinta: se l'elenco non si legge, resta solo «Tutti». */
   readonly mezzi = signal<{ id: string; targa: string }[]>([])
 
   dimensione = 25
@@ -640,6 +668,10 @@ export class RitiriComponent implements OnInit {
   ngOnInit(): void {
     this.carica()
     this.caricaModelli()
+    this.pese.elencaAutomezzi().subscribe({
+      next: e => this.mezzi.set(e.righe.map(m => ({ id: m.id, targa: m.targa }))),
+      error: () => this.mezzi.set([]),
+    })
   }
 
   /** Legge i modelli di stampa e preseleziona il predefinito dei FIR (poi il generale), come il server. */

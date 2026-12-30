@@ -118,6 +118,12 @@ export interface OpzioniRitiro {
   descrizione?: string
   /** Autista assegnato (app campo). */
   autistaId?: string
+  /** Mezzo assegnato a mano. */
+  automezzoId?: string
+  /** Default un CER non pericoloso. */
+  cerCode?: string
+  /** Kg, decimale in stringa. */
+  quantitaPresunta?: string
 }
 
 /** Crea un ritiro (o la serie, con `ripetizione`) e restituisce le occorrenze create. */
@@ -136,14 +142,15 @@ export async function creaRitiri(
     trasportatoreId: a.trasportatore.id,
     destinatarioId: a.destinatario.id,
     destinatarioSedeId: a.destinatario.sedeId,
-    cerCode: CER_A,
+    cerCode: o.cerCode ?? CER_A,
     descrizione: o.descrizione ?? 'Imballaggi in carta e cartone',
-    quantitaPresunta: '120.50',
+    quantitaPresunta: o.quantitaPresunta ?? '120.50',
     unita: 'KG',
     codiceOperazione: 'R13',
     provenienza: 'SPECIALE',
     tipoTratta: 'TERRESTRE',
     ...(o.autistaId ? { autistaId: o.autistaId } : {}),
+    ...(o.automezzoId ? { automezzoId: o.automezzoId } : {}),
     ...(o.ripetizione ? { ripetizione: o.ripetizione } : {}),
   })
   expect(r.ritiri.length, 'ritiri creati').toBeGreaterThan(0)

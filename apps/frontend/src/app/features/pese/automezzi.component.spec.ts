@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
+import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { of, throwError } from 'rxjs'
@@ -6,6 +6,7 @@ import { AutomezziComponent } from './automezzi.component'
 import { Automezzo, PeseService, AccessoVista, ElencoConPermessi } from './pese.service'
 import { RegistryService } from '../registry/registry.service'
 import { ToastService } from '../../core/services/toast.service'
+import { FeatureFlagsService } from '../../core/services/feature-flags.service'
 import { MSG_PUNTO_DECIMALE } from './peso-it.directive'
 
 function automezzo(p: Partial<Automezzo> = {}): Automezzo {
@@ -19,6 +20,8 @@ function automezzo(p: Partial<Automezzo> = {}): Automezzo {
     taraPesataId: null,
     taraAggiornataIl: new Date().toISOString(),
     ultimaPesataVuotoIl: null,
+    portataKg: null,
+    adr: false,
     note: null,
     attivo: true,
     ...p,
@@ -94,8 +97,73 @@ describe('AutomezziComponent (DOM)', () => {
         { provide: ToastService, useValue: toast },
       ],
     })
+    TestBed.inject(FeatureFlagsService).features.set(['pese', 'ritiri'])
   })
   afterEach(() => fixture?.destroy())
+
+  it('la riga mostra portata e abilitazione ADR', () => {
+    apri(elenco([automezzo({ portataKg: 3500.5, adr: true }), automezzo({ id: 'a2' })]))
+    expect(q('aut-portata-a1')!.textContent).toContain('3.500,5 kg')
+    expect(q('aut-portata-a1')!.textContent).toContain('ADR')
+    expect(q('aut-portata-a2')!.textContent!.trim()).toBe('—')
+  })
+
+  it('invia portata e ADR, anche vuoti in modifica', () => {
+    apri(elenco([automezzo({ adr: true }), automezzo({ id: 'a2', portataKg: 3500 })]))
+    pese.aggiornaAutomezzo.and.returnValue(of(automezzo()))
+    const portata = () => document.getElementById('aut-portata') as HTMLInputElement
+    const adr = () => document.getElementById('aut-adr') as HTMLInputElement
+    qb('aut-modifica-a1')!.click()
+    fixture.detectChanges()
+    expect(adr().checked).toBeTrue()
+    incolla(portata(), '12000,5')
+    qb('aut-salva')!.click()
+    expect(pese.aggiornaAutomezzo.calls.mostRecent().args[1]).toEqual(
+      jasmine.objectContaining({ portataKg: 12000.5, adr: true })
+    )
+
+    fixture.detectChanges()
+    qb('aut-modifica-a2')!.click()
+    fixture.detectChanges()
+    expect(portata().value).toBe('3500')
+    expect(adr().checked).toBeFalse()
+    fixture.componentInstance.formAut.patchValue({ portataKg: null })
+    qb('aut-salva')!.click()
+    expect(pese.aggiornaAutomezzo.calls.mostRecent().args[1]).toEqual(
+      jasmine.objectContaining({ portataKg: null, adr: false })
+    )
+  })
+
+  for (const [testo, messaggio] of [
+    ['0', 'maggiore di zero'],
+    ['12.5', MSG_PUNTO_DECIMALE],
+  ]) {
+    it(`portata "${testo}": errore nel form collegato al campo, nessun invio`, fakeAsync(() => {
+      apri(elenco([automezzo()]))
+      qb('aut-modifica-a1')!.click()
+      fixture.detectChanges()
+      tick(50)
+      const campo = document.getElementById('aut-portata') as HTMLInputElement
+      incolla(campo, testo)
+      qb('aut-salva')!.click()
+      fixture.detectChanges()
+      tick(50)
+      expect(pese.aggiornaAutomezzo).not.toHaveBeenCalled()
+      expect(q('aut-portata-errore')?.textContent).toContain(messaggio)
+      expect(campo.getAttribute('aria-describedby')).toContain('aut-portata-errore')
+      expect(document.activeElement).toBe(campo)
+      // Il dialog puo' lasciare un timer in coda.
+      flush()
+    }))
+  }
+
+  it('con il solo modulo ritiri si modifica il mezzo ma non la tara', () => {
+    TestBed.inject(FeatureFlagsService).features.set(['ritiri'])
+    apri(elenco([automezzo()]))
+    expect(q('aut-modifica-a1')).not.toBeNull()
+    expect(q('aut-nuovo')).not.toBeNull()
+    expect(q('aut-tara-a1')).toBeNull()
+  })
 
   it('la riga mostra targa, rimorchio, trasportatore e tara con origine e data', () => {
     apri(elenco([automezzo({ taraAggiornataIl: '2026-03-10T09:00:00.000Z' })]))

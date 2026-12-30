@@ -60,7 +60,10 @@ class AnagraficheFinto {
   elenco: RegistroAnagraficoModel[] = []
   chiamateApri: RichiestaApriRegistro[] = []
   chiamateElenco = 0
-  ritardoApriMs = 0
+  /** Ferma la lettura dell'elenco: serve a fissare l'ordine fra due risoluzioni parallele. */
+  attesaElenco: ((chiamata: number) => Promise<void>) | null = null
+  /** Eseguita quando la POST e' partita e prima della risposta: fissa cosa succede nel mezzo. */
+  duranteApri: (() => Promise<void>) | null = null
   apri: (() => { identificativo: string } | Error) | null = null
 
   async dettaglioRegistro(identificativo: string) {
@@ -71,13 +74,14 @@ class AnagraficheFinto {
   }
   async apriRegistro(richiesta: RichiestaApriRegistro) {
     this.chiamateApri.push(richiesta)
-    if (this.ritardoApriMs) await new Promise(r => setTimeout(r, this.ritardoApriMs))
+    await this.duranteApri?.()
     const esito = this.apri ? this.apri() : { identificativo: 'RNEW0000001' }
     if (esito instanceof Error) throw esito
     return esito
   }
   async elencaRegistriSito() {
-    this.chiamateElenco++
+    const chiamata = ++this.chiamateElenco
+    await this.attesaElenco?.(chiamata)
     return {
       risultati: this.elenco,
       paging: { page: 1, pageSize: 100, pageCount: 1, totalRecordCount: this.elenco.length },
@@ -487,11 +491,14 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
 
     it("DUE chiamate parallele: una sola POST, l'altra riceve «apertura in corso»", async () => {
       const a = await azienda()
-      finto.ritardoApriMs = 300
-      const esiti = await Promise.allSettled([
-        apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta),
-        apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta),
-      ])
+      // La prima POST aspetta la risposta finche' la seconda chiamata non si e' conclusa.
+      const concluse: Promise<unknown>[] = []
+      finto.duranteApri = () => Promise.race(concluse).then(() => undefined)
+      const chiamate = [1, 2].map(() =>
+        apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
+      )
+      concluse.push(...chiamate.map(c => c.catch(() => undefined)))
+      const esiti = await Promise.allSettled(chiamate)
       expect(finto.chiamateApri).toHaveLength(1)
       const riusciti = esiti.filter(e => e.status === 'fulfilled')
       const falliti = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
@@ -504,12 +511,13 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
 
     it("collega a mano mentre la POST e' in volo: il collegamento scelto NON viene sovrascritto", async () => {
       const a = await azienda()
-      finto.ritardoApriMs = 400
       finto.dettagli.set('RMANUALE001', modello(a, { identificativo: 'RMANUALE001' }))
-      const apertura = apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
-      await new Promise(r => setTimeout(r, 150))
-      await collega.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, 'RMANUALE001')
-      await expect(apertura).rejects.toBeInstanceOf(AperturaRegistroNonRisoltaError)
+      finto.duranteApri = async () => {
+        await collega.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, 'RMANUALE001')
+      }
+      await expect(
+        apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
+      ).rejects.toBeInstanceOf(AperturaRegistroNonRisoltaError)
       expect(finto.chiamateApri).toHaveLength(1)
       expect((await registroDi(a.registroId)).identificativoRentri).toBe('RMANUALE001')
     })
@@ -606,16 +614,28 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
         expect((await registroDi(a.registroId)).rentriAperturaRichiestaIl).not.toBeNull()
       })
 
-      it('due risoluzioni parallele: stesso collegamento, nessun errore', async () => {
+      it.each([
+        ['leggono insieme', false],
+        ['la seconda legge dopo che la prima ha gia collegato', true],
+      ])('due risoluzioni parallele (%s): stesso collegamento, nessun errore', async (_, dopo) => {
         const a = await azienda()
         await incerto(a)
         finto.elenco = [
           modello(a, { identificativo: 'RTROVATO002', descrizione: 'Nuovo registro' }),
         ]
-        const esiti = await Promise.all([
-          apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta),
-          apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta),
-        ])
+        // Entrambe superano la prenotazione prima che una delle due colleghi il registro.
+        let arrivata!: () => void
+        const secondaArrivata = new Promise<void>(r => (arrivata = r))
+        let collegata!: () => void
+        const primaConclusa = new Promise<void>(r => (collegata = r))
+        finto.attesaElenco = async chiamata => {
+          if (chiamata === 1) return secondaArrivata
+          arrivata()
+          if (dopo) await primaConclusa
+        }
+        const risolvi = () =>
+          apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta).finally(collegata)
+        const esiti = await Promise.all([risolvi(), risolvi()])
         expect(esiti.map(e => e.esito)).toEqual([
           'COLLEGATO_DOPO_VERIFICA',
           'COLLEGATO_DOPO_VERIFICA',
@@ -623,6 +643,87 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
         expect((await registroDi(a.registroId)).identificativoRentri).toBe('RTROVATO002')
         expect(finto.chiamateApri).toHaveLength(0)
       })
+
+      it('collegamento a mano di un ALTRO registro durante la risoluzione: resta quello scelto', async () => {
+        const a = await azienda()
+        await incerto(a)
+        finto.elenco = [
+          modello(a, { identificativo: 'RTROVATO003', descrizione: 'Nuovo registro' }),
+        ]
+        finto.dettagli.set('RMANUALE002', modello(a, { identificativo: 'RMANUALE002' }))
+        finto.attesaElenco = async () => {
+          await collega.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, 'RMANUALE002')
+        }
+        await expect(
+          apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
+        ).rejects.toBeInstanceOf(AperturaRegistroNonRisoltaError)
+        expect((await registroDi(a.registroId)).identificativoRentri).toBe('RMANUALE002')
+      })
+
+      it('registro gia collegato e poi chiuso durante la risoluzione: chiusura e codici R/D restano', async () => {
+        const a = await azienda()
+        await incerto(a, { rentriAttivita: ['Recupero'], rentriAttivitaRecSmalt: ['R12'] })
+        finto.elenco = [
+          modello(a, {
+            identificativo: 'RTROVATO004',
+            descrizione: 'Nuovo registro',
+            attivita: ['Recupero'],
+          }),
+        ]
+        finto.dettagli.set(
+          'RTROVATO004',
+          modello(a, {
+            identificativo: 'RTROVATO004',
+            attivita: ['Recupero'],
+            attivita_rec_smalt: ['R13'],
+          })
+        )
+        finto.attesaElenco = async () => {
+          await collega.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, 'RTROVATO004')
+          await owner.registroRifiuti.update({
+            where: { id: a.registroId },
+            data: { rentriChiusoIl: new Date() },
+          })
+        }
+        const esito = await apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
+        expect(esito.esito).toBe('COLLEGATO_DOPO_VERIFICA')
+        const r = await registroDi(a.registroId)
+        expect(r.identificativoRentri).toBe('RTROVATO004')
+        expect(r.rentriChiusoIl).not.toBeNull()
+        expect(r.rentriAttivitaRecSmalt).toEqual(['R13'])
+      })
+
+      it.each([
+        ['non trova nulla', []],
+        ['trova un registro', ['RTROVATO005']],
+      ])(
+        'risoluzione lenta che %s: non tocca una prenotazione NUOVA, niente seconda POST',
+        async (_, trovati) => {
+          const a = await azienda()
+          await incerto(a)
+          finto.elenco = trovati.map(identificativo =>
+            modello(a, { identificativo, descrizione: 'Nuovo registro' })
+          )
+          const nuova = new Date()
+          // Mentre questa legge l'elenco un'altra ha azzerato la prenotazione e l'utente ha riaperto.
+          finto.attesaElenco = async () => {
+            await owner.registroRifiuti.update({
+              where: { id: a.registroId },
+              data: { rentriAperturaRichiestaIl: nuova },
+            })
+          }
+          await expect(
+            apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
+          ).rejects.toBeInstanceOf(AperturaRegistroNonRisoltaError)
+          const r = await registroDi(a.registroId)
+          expect(r.rentriAperturaRichiestaIl).toEqual(nuova)
+          expect(r.identificativoRentri).toBeNull()
+          await expect(
+            apri.esegui(a.tenantId, utenteId, 'ADMIN', a.registroId, richiesta)
+          ).rejects.toBeInstanceOf(AperturaRegistroInCorsoError)
+          expect(finto.chiamateApri).toHaveLength(0)
+        }
+      )
 
       it("piu' candidati: errore, la prenotazione resta, si sceglie con «Collega»", async () => {
         const a = await azienda()

@@ -6,8 +6,14 @@
  */
 import { Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
-import type { ProvenienzaRifiuto, TipoTratta, WasteOperationType } from '@prisma/client'
+import type {
+  OriginePianificazione,
+  ProvenienzaRifiuto,
+  TipoTratta,
+  WasteOperationType,
+} from '@prisma/client'
 import {
+  origineEffettiva,
   statoVisibile,
   type FasciaRitiro,
   type StatoFirDb,
@@ -34,6 +40,7 @@ interface RigaRitiro {
   data_prevista: string
   fascia: FasciaRitiro | null
   ordine_giro: number | null
+  pianificazione_origine: OriginePianificazione | null
   produttore_id: string
   produttore_nome: string
   produttore_sede_id: string
@@ -82,6 +89,7 @@ const SELECT_VISTA = Prisma.sql`
          to_char(r.data_prevista, 'YYYY-MM-DD') AS data_prevista,
          r.fascia::text AS fascia,
          r.ordine_giro::int AS ordine_giro,
+         r.pianificazione_origine::text AS pianificazione_origine,
          r.produttore_id::text AS produttore_id,
          dp.ragione_sociale AS produttore_nome,
          r.produttore_sede_id::text AS produttore_sede_id,
@@ -144,6 +152,12 @@ function comeVista(r: RigaRitiro, dettaglio: boolean): RitiroVista {
     dataPrevista: r.data_prevista,
     fascia: r.fascia,
     ordineGiro: r.ordine_giro,
+    pianificazioneOrigine: origineEffettiva({
+      pianificazioneOrigine: r.pianificazione_origine,
+      automezzoId: r.automezzo_id,
+      autistaId: r.autista_id,
+      ordineGiro: r.ordine_giro,
+    }),
     produttore: {
       id: r.produttore_id,
       nome: r.produttore_nome,
@@ -228,7 +242,11 @@ export class RitiriRepository {
     tenantId: string,
     utenteId: string,
     valori: ValoriRitiro[],
-    meta: { serieId: string | null; chiaveIdempotenza: string }
+    meta: {
+      serieId: string | null
+      chiaveIdempotenza: string
+      pianificazioneOrigine: OriginePianificazione | null
+    }
   ): Promise<string[]> {
     const ids: string[] = []
     for (const v of valori) {
@@ -238,6 +256,7 @@ export class RitiriRepository {
           creatoDa: utenteId,
           serieId: meta.serieId,
           chiaveIdempotenza: meta.chiaveIdempotenza,
+          pianificazioneOrigine: meta.pianificazioneOrigine,
           ...this.colonne(v),
         },
         select: { id: true },
@@ -247,11 +266,20 @@ export class RitiriRepository {
     return ids
   }
 
-  /** Sovrascrive i campi di dati e incrementa la versione (il chiamante ha già bloccato la riga). */
-  async aggiornaDati(tx: Tx, tenantId: string, id: string, v: ValoriRitiro): Promise<void> {
+  /**
+   * Sovrascrive i campi di dati e incrementa la versione (il chiamante ha già bloccato la riga).
+   * `pianificazioneOrigine` assente = la colonna non si tocca.
+   */
+  async aggiornaDati(
+    tx: Tx,
+    tenantId: string,
+    id: string,
+    v: ValoriRitiro,
+    pianificazioneOrigine?: OriginePianificazione | null
+  ): Promise<void> {
     await tx.ritiro.update({
       where: { id_tenantId: { id, tenantId } },
-      data: { ...this.colonne(v), versione: { increment: 1 } },
+      data: { ...this.colonne(v), pianificazioneOrigine, versione: { increment: 1 } },
     })
   }
 
@@ -262,12 +290,17 @@ export class RitiriRepository {
     modifica:
       | { stato: 'NON_ESEGUITO'; motivo: string }
       | { stato: 'ANNULLATO'; motivo: string; utenteId: string }
-      | { stato: 'PROGRAMMATO'; dataPrevista: string }
+      | {
+          stato: 'PROGRAMMATO'
+          dataPrevista: string
+          pianificazioneOrigine?: OriginePianificazione
+        }
   ): Promise<void> {
     const data: Prisma.RitiroUncheckedUpdateInput = { versione: { increment: 1 } }
     if (modifica.stato === 'PROGRAMMATO') {
       data.stato = 'PROGRAMMATO'
       data.motivo = null
+      data.pianificazioneOrigine = modifica.pianificazioneOrigine
       data.dataPrevista = new Date(`${modifica.dataPrevista}T00:00:00.000Z`)
     } else if (modifica.stato === 'NON_ESEGUITO') {
       data.stato = 'NON_ESEGUITO'

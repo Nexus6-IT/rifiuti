@@ -1,9 +1,10 @@
 import { CommonModule } from '@angular/common'
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
 import { ConfirmationService } from 'primeng/api'
 import { ButtonModule } from 'primeng/button'
 import { ConfirmDialogModule } from 'primeng/confirmdialog'
 import { TableModule } from 'primeng/table'
+import { quandoConsentito } from '../../../core/quando-consentito'
 import { AuthService } from '../../../core/services/auth.service'
 import { ToastService } from '../../../core/services/toast.service'
 import { AzioniRigaComponent } from '../../../shared/components/azioni-riga.component'
@@ -144,6 +145,7 @@ export class ModelliStampaComponent implements OnInit {
   private readonly toast = inject(ToastService)
   private readonly conferma = inject(ConfirmationService)
   private readonly auth = inject(AuthService)
+  private readonly injector = inject(Injector)
 
   readonly puoGestire = computed(() => RUOLI_MODELLI.includes(this.auth.currentUser()?.role ?? ''))
   readonly righe = signal<ModelloStampaElenco[]>([])
@@ -170,7 +172,7 @@ export class ModelliStampaComponent implements OnInit {
   )
 
   ngOnInit(): void {
-    if (this.puoGestire()) this.carica()
+    quandoConsentito(this.puoGestire, () => this.carica(), this.injector)
   }
 
   carica(): void {

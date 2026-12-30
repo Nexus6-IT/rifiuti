@@ -122,9 +122,11 @@ describe('RLS: catalogo delle tabelle per azienda', () => {
     // provata per nome in `application/rentri/continuita/copie-differite/copie-differite.postgres.spec.ts`.
     // 124-125 dalle fatture passive (4.5p): file_fatture_ricevute e fatture_ricevute, provate per nome in
     // application/sdi/ricevute/fatture-ricevute.schema.postgres.spec.ts.
-    // 126 dagli indirizzi del webhook SDI di prima di un cambio (pila 19): `token_webhook_sdi_precedenti`,
+    // 126-128 dalla pianificazione dei giri: `zone_giro`, `zone_giro_comuni`, `zone_giro_automezzi`, provate per nome in
+    // `application/giri/giri.schema.postgres.spec.ts`.
+    // 129 dagli indirizzi del webhook SDI di prima di un cambio (pila 19): `token_webhook_sdi_precedenti`,
     // provata in `application/sdi/ricevute-sdi.postgres.spec.ts`.
-    expect(righe.length).toBe(126)
+    expect(righe.length).toBe(129)
     for (const r of righe) {
       expect({ t: r.tabella, rls: r.rls, forzata: r.forzata }).toEqual({
         t: r.tabella,

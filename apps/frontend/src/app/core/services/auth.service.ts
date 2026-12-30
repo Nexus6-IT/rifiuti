@@ -92,6 +92,9 @@ export class AuthService {
   /** Rinnovo in corso: condiviso tra richieste concorrenti per evitare N refresh paralleli. */
   private refreshInFlight$: Observable<string> | null = null
 
+  /** Azienda e utente con cui la scheda e' stata caricata: il token in localStorage e' di tutte le schede. */
+  private identitaScheda = this.identitaDelToken()
+
   constructor() {
     this.initializeAuth()
   }
@@ -181,6 +184,7 @@ export class AuthService {
         this.azienda.azzera()
         localStorage.setItem('accessToken', response.accessToken)
         localStorage.setItem('refreshToken', response.refreshToken)
+        this.identitaScheda = this.identitaDelToken()
         this.utente.set(response.user)
         this.isAuthenticated.set(true)
       })
@@ -195,6 +199,7 @@ export class AuthService {
     this.azienda.azzera()
     localStorage.setItem('accessToken', accessToken)
     localStorage.setItem('refreshToken', refreshToken)
+    this.identitaScheda = this.identitaDelToken()
     return this.getSession().pipe(
       tap(session => {
         this.utente.set(session.user)
@@ -306,15 +311,27 @@ export class AuthService {
   }
 
   /** Utente e azienda scritti nel token attuale; `null` senza un token leggibile. */
-  identitaDelToken(): string | null {
-    const claim = this.claimDelToken()
-    return claim && `${claim.sub ?? claim.id}|${claim.tenantId}`
+  identitaDelToken(token = this.getAccessToken()): string | null {
+    const claim = this.claimDelToken(token)
+    // Senza azienda il login scrive null e il rinnovo una stringa vuota: e' la stessa identita'.
+    return claim && `${claim.sub ?? claim.id}|${claim.tenantId || ''}`
+  }
+
+  /**
+   * Falso se il token e' di un'azienda o di un utente diversi da quelli con cui la scheda e' stata
+   * caricata (o ha fatto il login). Una scheda aperta senza sessione prende il primo token che usa.
+   */
+  eDellaScheda(token: string | null): boolean {
+    const identita = this.identitaDelToken(token)
+    if (!identita) return true // Senza un token leggibile risponde il backend, con un 401.
+    this.identitaScheda ??= identita
+    return identita === this.identitaScheda
   }
 
   /** Claim dell'access token (base64url, quindi anche con `-` e `_`); `null` se manca o e' illeggibile. */
-  private claimDelToken(): ClaimDelToken | null {
+  private claimDelToken(token = this.getAccessToken()): ClaimDelToken | null {
     try {
-      const parte = this.getAccessToken()?.split('.')[1] ?? ''
+      const parte = token?.split('.')[1] ?? ''
       return JSON.parse(atob(parte.replace(/-/g, '+').replace(/_/g, '/')))
     } catch {
       return null

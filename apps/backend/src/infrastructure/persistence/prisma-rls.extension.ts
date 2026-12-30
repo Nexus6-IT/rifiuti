@@ -223,6 +223,10 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   // Fatture ricevute (4.5p).
   'FileFatturaRicevuta',
   'FatturaRicevuta',
+  // Pianificazione dei giri
+  'ZonaGiro',
+  'ZonaGiroComune',
+  'ZonaGiroAutomezzo',
 ])
 
 /** Operazioni il cui filtro avviene tramite `where`. */
