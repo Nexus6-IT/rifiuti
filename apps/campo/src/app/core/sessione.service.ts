@@ -146,9 +146,14 @@ export class SessioneService {
   }
 
   pulisci(): void {
+    const mio = this.token()?.refreshToken;
+    // Lo storage e' condiviso fra le schede: se un'altra ci ha gia' scritto un accesso nuovo, quella
+    // sessione non e' di questa scheda e resta.
+    const miaSalvata = mio !== undefined && this.leggi()?.refreshToken === mio;
     this.token.set(null);
     this.allaChiusuraCb.forEach((f) => f({ stessoUtente: false }));
     void this.archivio.cancella().catch(() => undefined);
+    if (!miaSalvata) return;
     try {
       localStorage.removeItem(CHIAVE_SESSIONE);
     } catch {
