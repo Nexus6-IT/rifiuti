@@ -296,7 +296,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                 data-testid="copie-cartacee-invia"
               ></p-button>
               @if (scansioneInCaricamento()) {
-                <small class="text-secondary block mt-2" role="status">{{ motivoOccupato }}</small>
+                <!-- Senza role: lo annuncia gia' la tabella delle scansioni salvate. -->
+                <small class="text-secondary block mt-2">{{ motivoOccupato }}</small>
               }
             </div>
           </form>

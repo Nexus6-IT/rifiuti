@@ -592,6 +592,18 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(bottone('scansione-carica-sc2').disabled).toBeFalse()
       })
 
+      it('scansione in volo: il motivo si annuncia una volta sola', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        continuita.caricaScansione.and.returnValue(new Subject<never>())
+        fixture.detectChanges()
+        bottone('scansione-carica-sc1').click()
+        fixture.detectChanges()
+        const annunci = Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll('[role="status"]')
+        ).filter(e => e.textContent?.includes('caricamento in corso'))
+        expect(annunci.length).toBe(1)
+      })
+
       it('scansione e caricamento a mano insieme: parte solo il primo, nei due sensi', () => {
         setup('OPERATOR', [], { scansioni: due })
         const inVolo = new Subject<never>()
