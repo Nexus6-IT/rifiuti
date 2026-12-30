@@ -18,7 +18,12 @@ import { StatoGiro } from '../core/stato-giro';
       <div>
         <h1>Giro di oggi</h1>
         @if (giro.corrente(); as g) {
-          <p class="sotto">{{ g.autista.nome }} {{ g.autista.cognome }} · {{ g.data }}</p>
+          <p class="sotto">
+            {{ g.autista.nome }} {{ g.autista.cognome }} · {{ g.data }}
+            @if (g.azienda; as a) {
+              · {{ a.nome }}
+            }
+          </p>
         }
         <app-stato-giro />
         <app-stato-coda />

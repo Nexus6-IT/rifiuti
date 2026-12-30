@@ -127,7 +127,9 @@ export class CodaRicevute {
 
   constructor() {
     // Fine sessione / nuovo accesso: via i promemoria confermati; restano da inviare e rifiutate.
-    this.sessione.allaChiusura(() => void this.pulisciConfermate());
+    this.sessione.allaChiusura(({ altraSessione }) => {
+      if (!altraSessione) void this.pulisciConfermate();
+    });
   }
 
   async avvia(): Promise<void> {

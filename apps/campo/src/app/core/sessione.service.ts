@@ -18,6 +18,11 @@ import {
 /** Cosa e' successo alla sessione: `stessoUtente` = nuovo accesso dello stesso utente. */
 export interface EventoChiusura {
   stessoUtente: boolean;
+  /**
+   * Il telefono e' gia' di un'altra sessione, aperta in un'altra scheda: si pulisce solo la memoria
+   * di questa, non cio' che sul dispositivo e' condiviso (copia del giro, push, promemoria).
+   */
+  altraSessione?: boolean;
 }
 
 export const CHIAVE_SESSIONE = 'wasteflow.campo.sessione';
@@ -66,6 +71,20 @@ export class SessioneService {
     return this.token()?.accessToken ?? null;
   }
 
+  /** Utente della sessione salvata sul telefono, che puo' non essere quello di questa scheda. */
+  utenteSalvato(): string | null {
+    return claimDaToken(this.leggi()?.accessToken, 'sub');
+  }
+
+  /**
+   * Lo storage e' condiviso fra le schede: `true` se contiene una sessione che non e' quella di
+   * questa (anche quando questa non ne ha piu' una).
+   */
+  altraSessioneSalvata(): boolean {
+    const salvata = this.leggi();
+    return salvata !== null && salvata.refreshToken !== this.token()?.refreshToken;
+  }
+
   /**
    * Ritorno SPID/CIE: accetta i token SOLO se il nonce del fragment coincide con quello ricordato
    * prima della partenza (monouso). Un link con i token di un altro utente non apre nessuna sessione.
@@ -107,10 +126,15 @@ export class SessioneService {
           tap((accessToken) => {
             // L'azienda dell'utente e' cambiata in ufficio: il giro scaricato prima e' dell'altra.
             if (claimDaToken(accessToken, 'tenantId') !== this.aziendaId()) {
-              this.allaChiusuraCb.forEach((f) => f({ stessoUtente: true }));
-              void this.archivio.cancella().catch(() => undefined);
+              const altraSessione = this.altraSessioneSalvata();
+              this.allaChiusuraCb.forEach((f) => f({ stessoUtente: true, altraSessione }));
+              if (!altraSessione) void this.archivio.cancella().catch(() => undefined);
             }
-            this.imposta({ ...corrente, accessToken });
+            // Sullo storage si scrive solo sopra la propria sessione: non su quella di un altro
+            // accesso, ne' dove un «Esci» di un'altra scheda l'ha tolta.
+            const rinnovata = { ...corrente, accessToken };
+            this.token.set(rinnovata);
+            if (this.leggi()?.refreshToken === corrente.refreshToken) this.salva(rinnovata);
           }),
           catchError((e: unknown) => {
             if (e instanceof HttpErrorResponse && (e.status === 401 || e.status === 403)) {
@@ -127,27 +151,38 @@ export class SessioneService {
 
   /** Chiude la sessione: logout lato server (best effort) e pulizia locale. */
   esci(): Observable<void> {
+    // L'utente si legge adesso: un 401 nei passi preliminari puo' azzerare la memoria.
+    const io = this.utenteId();
+    // Scheda superata dallo stesso utente: esce la sessione che sta sul telefono, l'unica che il
+    // server accetta ancora. Quella di un altro utente resta dov'e'.
+    const salvata = this.leggi();
+    if (salvata && io && claimDaToken(salvata.accessToken, 'sub') === io) this.token.set(salvata);
     const corrente = this.token();
     const logout$ = () =>
       this.http.post(`${API}/auth/logout`, { refreshToken: corrente?.refreshToken });
-    // Senza passi preliminari il logout parte subito; con i passi, dopo averli attesi.
+    // Senza passi preliminari il logout parte subito; con i passi, dopo averli attesi. Con la
+    // sessione di un altro utente sul telefono non si fanno: le notifiche ora sono sue.
     const chiusura$ = !corrente
       ? of(null)
-      : this.primaDelLogoutCb.length === 0
+      : this.primaDelLogoutCb.length === 0 || this.altraSessioneSalvata()
         ? logout$()
         : from(Promise.allSettled(this.primaDelLogoutCb.map((f) => f()))).pipe(
             switchMap(() => logout$()),
           );
     return chiusura$.pipe(
       catchError(() => of(null)),
-      tap(() => this.pulisci()),
+      tap(() => this.pulisci(io)),
       map(() => undefined),
     );
   }
 
-  pulisci(): void {
+  /** `uscito` = chi ha premuto «Esci»: la sessione salvata, se e' sua, va tolta dal telefono. */
+  pulisci(uscito: string | null = null): void {
+    const altraSessione =
+      this.altraSessioneSalvata() && (uscito === null || this.utenteSalvato() !== uscito);
     this.token.set(null);
-    this.allaChiusuraCb.forEach((f) => f({ stessoUtente: false }));
+    this.allaChiusuraCb.forEach((f) => f({ stessoUtente: false, altraSessione }));
+    if (altraSessione) return;
     void this.archivio.cancella().catch(() => undefined);
     try {
       localStorage.removeItem(CHIAVE_SESSIONE);
@@ -158,10 +193,22 @@ export class SessioneService {
 
   private imposta(t: Token): void {
     this.token.set(t);
+    if (this.salva(t)) return;
+    // Accesso non scritto: sul telefono non deve restare la sessione di prima, forse di un altro.
+    try {
+      localStorage.removeItem(CHIAVE_SESSIONE);
+    } catch {
+      /* archivio non disponibile */
+    }
+  }
+
+  private salva(t: Token): boolean {
     try {
       localStorage.setItem(CHIAVE_SESSIONE, JSON.stringify(t));
+      return true;
     } catch {
       /* archivio non disponibile (navigazione privata): la sessione vale finche' l'app e' aperta */
+      return false;
     }
   }
 

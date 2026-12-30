@@ -542,6 +542,24 @@ describe('PianificazioneGiriComponent', () => {
     }
   })
 
+  it('con la conferma in volo chiudere o ricaricare avvisa anche senza correzioni', async () => {
+    await monta()
+    await proponi()
+    await clic('pg-conferma')
+    const pagina = fixture.componentInstance
+    const chiusura = new Event('beforeunload', { cancelable: true })
+    pagina.primaDiChiudere(chiusura)
+    expect(chiusura.defaultPrevented).toBeTrue()
+    // Cambiare pagina dentro l'app no: la richiesta prosegue da sola.
+    expect(pagina.puoUscire()).toBeTrue()
+
+    http.expectOne(`${base}/conferma`).flush({ aggiornati: 3 })
+    await ridisegna()
+    const dopo = new Event('beforeunload', { cancelable: true })
+    pagina.primaDiChiudere(dopo)
+    expect(dopo.defaultPrevented).toBeFalse()
+  })
+
   it('una colonna per giro con le tappe in ordine e una linea per giro sulla mappa', async () => {
     await monta()
     await proponi()

@@ -26,6 +26,8 @@ export interface RitiroVista {
 
 export interface GiroVista {
   data: string;
+  /** Azienda attiva, per cui l'autista lavora. Assente se il server non la manda. */
+  azienda?: { nome: string };
   autista: { id: string; nome: string; cognome: string };
   ritiri: RitiroVista[];
 }
