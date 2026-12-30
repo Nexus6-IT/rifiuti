@@ -68,6 +68,8 @@ export interface Tenant {
   peseSimulazioneAmmessa?: boolean
   /** Scadenza del contratto; in TRIAL e' la fine della prova. */
   subscriptionEnd?: string | null
+  /** Abbonamento Stripe registrato: la scadenza la governa lui. */
+  stripeSubscriptionId?: string | null
   createdAt: string
   _count?: {
     users: number

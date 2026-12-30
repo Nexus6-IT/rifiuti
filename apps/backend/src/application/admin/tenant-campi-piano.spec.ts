@@ -232,15 +232,33 @@ describe('TenantService — fine della prova', () => {
     expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({ subscriptionStatus: 'ACTIVE' })
   })
 
-  it('riattiva: la prova scaduta non blocca il piano attivo', async () => {
-    const { service, prisma } = con({ subscriptionStatus: 'SUSPENDED' })
+  it.each(['2027-01-15T22:59:59.999Z', '2026-01-15T22:59:59.999Z'])(
+    'riattiva con data di prova (%s) e senza abbonamento: torna in prova, la data resta',
+    async fine => {
+      const { service, prisma } = con({
+        subscriptionStatus: 'SUSPENDED',
+        subscriptionEnd: new Date(fine),
+      })
+
+      await service.setStatus(superAdmin, TENANT, 'ACTIVE')
+
+      expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({ subscriptionStatus: 'TRIAL' })
+    }
+  )
+
+  it.each<[string, Record<string, unknown>]>([
+    ['senza data', {}],
+    ['con abbonamento Stripe', { stripeSubscriptionId: 'sub_1', subscriptionEnd: new Date() }],
+  ])("riattiva %s: torna attiva, la scadenza non si tocca se e' di Stripe", async (_c, riga) => {
+    const { service, prisma } = con({ subscriptionStatus: 'SUSPENDED', ...riga })
 
     await service.setStatus(superAdmin, TENANT, 'ACTIVE')
 
-    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({
-      subscriptionStatus: 'ACTIVE',
-      subscriptionEnd: null,
-    })
+    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual(
+      'stripeSubscriptionId' in riga
+        ? { subscriptionStatus: 'ACTIVE' }
+        : { subscriptionStatus: 'ACTIVE', subscriptionEnd: null }
+    )
   })
 
   it('sospendi: la data resta', async () => {

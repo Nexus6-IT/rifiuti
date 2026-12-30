@@ -670,15 +670,24 @@ export class TenantService {
     assertNonPiattaforma(id)
     // Verifica esistenza (getById lancia NotFound se assente).
     const attuale = await this.getById(id, true)
+    // «Riattiva» non regala un piano: senza abbonamento, chi aveva una prova con scadenza torna in
+    // prova con la stessa data (passata = resta limitato).
+    const tornaInProva =
+      status === 'ACTIVE' &&
+      attuale.subscriptionStatus === SubscriptionStatus.SUSPENDED &&
+      !attuale.stripeSubscriptionId &&
+      !!attuale.subscriptionEnd
     const nuovoStato =
       status === 'SUSPENDED' ? SubscriptionStatus.SUSPENDED : SubscriptionStatus.ACTIVE
 
     const tenant = await this.prisma.tenant.update({
       where: { id },
-      data: {
-        subscriptionStatus: nuovoStato,
-        ...this.scadenzaDopoLaModifica(attuale, nuovoStato),
-      },
+      data: tornaInProva
+        ? { subscriptionStatus: SubscriptionStatus.TRIAL }
+        : {
+            subscriptionStatus: nuovoStato,
+            ...this.scadenzaDopoLaModifica(attuale, nuovoStato),
+          },
     })
 
     this.logger.info('Tenant status changed', { tenantId: id, status })

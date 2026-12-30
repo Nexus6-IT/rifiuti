@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { signal } from '@angular/core'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
-import { ConfirmationService } from 'primeng/api'
+import { Confirmation, ConfirmationService } from 'primeng/api'
 import { of, throwError } from 'rxjs'
 
 import { TenantAdminComponent } from './tenant-admin.component'
@@ -105,6 +105,48 @@ describe('TenantAdminComponent - Numero REA', () => {
       postalCode: '00100',
     })
   }
+
+  describe('«Riattiva»', () => {
+    function riattiva(dati: Partial<Tenant>): { domanda: string; toast: string } {
+      const conferme = fixture.debugElement.injector.get(ConfirmationService)
+      let domanda = ''
+      spyOn(conferme, 'confirm').and.callFake((c: Confirmation) => {
+        domanda = c.message!
+        c.accept!()
+        return conferme
+      })
+      service.setStatus.and.returnValue(of(tenant()))
+      component.confirmSetStatus(tenant({ subscriptionStatus: 'SUSPENDED', ...dati }), 'ACTIVE')
+      const toast = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>
+      return { domanda, toast: toast.success.calls.mostRecent().args[0] }
+    }
+
+    it('prova ancora valida: dice che torna in prova e fino a quando', () => {
+      const { domanda, toast } = riattiva({ subscriptionEnd: '2099-01-15T22:59:59.999Z' })
+      expect(domanda).toContain('torna in prova, fino al 15/01/2099')
+      expect(toast).toBe('Tenant tornato in prova')
+    })
+
+    it('prova passata: dice che resta limitata', () => {
+      const { domanda, toast } = riattiva({ subscriptionEnd: '2026-01-15T22:59:59.999Z' })
+      expect(domanda).toContain('la prova è terminata il 15/01/2026')
+      expect(domanda).toContain('resterà limitata')
+      expect(toast).toBe('Tenant tornato in prova: la prova è terminata, resta limitato')
+    })
+
+    it('senza data, o con abbonamento Stripe: riattivazione di sempre', () => {
+      expect(riattiva({}).toast).toBe('Tenant riattivato')
+    })
+
+    it('con abbonamento Stripe la data non fa tornare in prova', () => {
+      const { domanda, toast } = riattiva({
+        stripeSubscriptionId: 'sub_1',
+        subscriptionEnd: '2099-01-15T22:59:59.999Z',
+      })
+      expect(domanda).not.toContain('prova')
+      expect(toast).toBe('Tenant riattivato')
+    })
+  })
 
   describe('fine della prova', () => {
     const campo = () => document.body.querySelector<HTMLInputElement>('#t-fine-prova')

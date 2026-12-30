@@ -120,6 +120,13 @@ const GIORNO_ROMA = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 })
 
+const GIORNO_ITALIANO = new Intl.DateTimeFormat('it-IT', {
+  timeZone: 'Europe/Rome',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
 /** 'AAAA-MM-GG' dell'ultimo giorno di prova, vuoto se non c'e' o l'azienda non e' in prova. */
 function giornoFineProva(t: Tenant): string {
   return t.subscriptionStatus === 'TRIAL' && t.subscriptionEnd
@@ -1247,8 +1254,24 @@ export class TenantAdminComponent implements OnInit {
   // --- Cambio stato (sospendi / riattiva) ---
   confirmSetStatus(t: Tenant, status: 'SUSPENDED' | 'ACTIVE'): void {
     const action = status === 'SUSPENDED' ? 'sospendere' : 'riattivare'
+    // Come il backend: senza abbonamento, con una data di fine prova si torna in prova.
+    const prova =
+      status === 'ACTIVE' && !t.stripeSubscriptionId && t.subscriptionEnd
+        ? new Date(t.subscriptionEnd)
+        : null
+    const scaduta = !!prova && prova < new Date()
+    const giorno = prova ? GIORNO_ITALIANO.format(prova) : ''
+    let effetto = ''
+    let esito = status === 'SUSPENDED' ? 'Tenant sospeso' : 'Tenant riattivato'
+    if (scaduta) {
+      effetto = ` L’azienda torna in prova, ma la prova è terminata il ${giorno}: resterà limitata finché non cambi la data o il piano.`
+      esito = 'Tenant tornato in prova: la prova è terminata, resta limitato'
+    } else if (prova) {
+      effetto = ` L’azienda torna in prova, fino al ${giorno}.`
+      esito = 'Tenant tornato in prova'
+    }
     this.confirmationService.confirm({
-      message: `Sei sicuro di voler ${action} il tenant "${t.ragioneSociale}"?`,
+      message: `Sei sicuro di voler ${action} il tenant "${t.ragioneSociale}"?${effetto}`,
       header: status === 'SUSPENDED' ? 'Conferma sospensione' : 'Conferma riattivazione',
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: status === 'SUSPENDED' ? 'Sospendi' : 'Riattiva',
@@ -1259,7 +1282,7 @@ export class TenantAdminComponent implements OnInit {
       accept: () => {
         this.tenantService.setStatus(t.id, status).subscribe({
           next: () => {
-            this.toast.success(status === 'SUSPENDED' ? 'Tenant sospeso' : 'Tenant riattivato')
+            this.toast.success(esito)
             this.loadTenants()
           },
           error: err => {
