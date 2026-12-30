@@ -58,6 +58,7 @@ export function proiettaPerSnapshot(g: GiroVista): GiroVista {
   });
   return {
     data: g.data,
+    ...(g.azienda ? { azienda: { nome: g.azienda.nome } } : {}),
     autista: { id: g.autista.id, nome: g.autista.nome, cognome: g.autista.cognome },
     ritiri: g.ritiri.map(r),
   };
