@@ -13,12 +13,14 @@ import { Injectable, ForbiddenException } from '@nestjs/common'
 import { SubscriptionStatus } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ContrattoGruppoService } from './contratto-gruppo.service'
+import { StripeService } from './stripe.service'
 
 @Injectable()
 export class SubscriptionEnforcementService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly contratto: ContrattoGruppoService
+    private readonly contratto: ContrattoGruppoService,
+    private readonly stripe: StripeService
   ) {}
 
   /**
@@ -44,8 +46,11 @@ export class SubscriptionEnforcementService {
         )
       }
       if (tenant.subscriptionStatus === SubscriptionStatus.TRIAL) {
+        // Con la fatturazione spenta non si puo' comprare: non lo si promette.
         throw new ForbiddenException(
-          'La prova è terminata. Accedi alla pagina Abbonamento per scegliere un piano.'
+          this.stripe.isEnabled
+            ? 'La prova è terminata. Accedi alla pagina Abbonamento per scegliere un piano.'
+            : 'La prova è terminata. Contatta il tuo consulente per attivare un piano.'
         )
       }
     }

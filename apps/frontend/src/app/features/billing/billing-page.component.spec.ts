@@ -106,3 +106,43 @@ describe('BillingPageComponent: fine della prova', () => {
     expect(testo).not.toContain('Prova fino al')
   })
 })
+
+describe('BillingPageComponent: prova terminata', () => {
+  function pagina(subscriptionEnd: string, testMode: boolean): HTMLElement {
+    const api = jasmine.createSpyObj('BillingApiService', ['getStatus'])
+    api.getStatus.and.returnValue(
+      of({ tier: 'TRIAL', status: 'TRIAL', subscriptionEnd, testMode }) as never
+    )
+    TestBed.configureTestingModule({
+      imports: [BillingPageComponent, NoopAnimationsModule],
+      providers: [provideRouter([]), { provide: BillingApiService, useValue: api }],
+    })
+    const fixture = TestBed.createComponent(BillingPageComponent)
+    fixture.detectChanges()
+    return fixture.nativeElement as HTMLElement
+  }
+  const avviso = (el: HTMLElement) =>
+    el.querySelector('[data-testid="avviso-prova-terminata"]')?.textContent
+  const badge = (el: HTMLElement) => el.querySelector('.status-badge')!
+
+  it('avviso, e badge non verde', () => {
+    const el = pagina('2026-01-15T22:59:59.999Z', false)
+    expect(avviso(el)).toContain('terminata il 15/01/2026')
+    expect(avviso(el)).toContain('Scegli un piano')
+    expect(badge(el).textContent!.trim()).toBe('Prova terminata')
+    expect(badge(el).classList).toContain('status-badge--danger')
+    expect(badge(el).classList).not.toContain('status-badge--active')
+  })
+
+  it('con la fatturazione spenta rimanda al consulente, senza parlare di acquisto', () => {
+    const el = pagina('2026-01-15T22:59:59.999Z', true)
+    expect(avviso(el)).toContain('Contatta il tuo consulente')
+    expect(avviso(el)).not.toContain('Scegli un piano')
+  })
+
+  it('prova in corso: nessun avviso, badge verde', () => {
+    const el = pagina('2099-01-15T22:59:59.999Z', false)
+    expect(avviso(el)).toBeUndefined()
+    expect(badge(el).classList).toContain('status-badge--active')
+  })
+})

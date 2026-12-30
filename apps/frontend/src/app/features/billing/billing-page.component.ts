@@ -176,6 +176,24 @@ const PIANI: PianoInfo[] = [
           </div>
         }
 
+        <!-- ===== Avviso: prova TERMINATA ===== -->
+        @if (provaScaduta()) {
+          <div class="alert alert--warning mb-4" role="alert" data-testid="avviso-prova-terminata">
+            <i class="pi pi-clock alert__icon" aria-hidden="true"></i>
+            <div class="alert__body">
+              <strong class="alert__title">Prova terminata</strong>
+              <p class="alert__text">
+                La prova è terminata il {{ fineProva() }}: le operazioni di scrittura sono bloccate.
+                @if (testMode()) {
+                  Contatta il tuo consulente per attivare un piano.
+                } @else {
+                  Scegli un piano qui sotto per continuare a operare.
+                }
+              </p>
+            </div>
+          </div>
+        }
+
         <!-- ===== Avviso modalità test (Stripe non configurato) ===== -->
         @if (testMode()) {
           <div class="alert alert--info mb-4" role="note">
@@ -206,10 +224,11 @@ const PIANI: PianoInfo[] = [
             <span
               class="status-badge"
               [class.status-badge--active]="
-                billingStatus()!.status === 'ACTIVE' || billingStatus()!.status === 'TRIAL'
+                billingStatus()!.status === 'ACTIVE' ||
+                (billingStatus()!.status === 'TRIAL' && !provaScaduta())
               "
               [class.status-badge--warning]="billingStatus()!.status === 'SUSPENDED'"
-              [class.status-badge--danger]="billingStatus()!.status === 'EXPIRED'"
+              [class.status-badge--danger]="billingStatus()!.status === 'EXPIRED' || provaScaduta()"
               [attr.aria-label]="'Stato abbonamento: ' + statusLabel()"
             >
               {{ statusLabel() }}
@@ -812,7 +831,13 @@ export class BillingPageComponent implements OnInit {
     return fine ? GIORNO_ROMA.format(new Date(fine)) : ''
   })
 
+  readonly provaScaduta = computed(() => {
+    const b = this.billingStatus()
+    return b?.status === 'TRIAL' && !!b.subscriptionEnd && new Date(b.subscriptionEnd) < new Date()
+  })
+
   readonly statusLabel = computed(() => {
+    if (this.provaScaduta()) return 'Prova terminata'
     const s = this.billingStatus()?.status
     if (!s) return ''
     const map: Record<string, string> = {

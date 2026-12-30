@@ -12,6 +12,7 @@ import { ForbiddenException } from '@nestjs/common'
 import { SubscriptionStatus, SubscriptionTier } from '@prisma/client'
 import { SubscriptionEnforcementService } from './subscription-enforcement.service'
 import { ContrattoGruppoService } from './contratto-gruppo.service'
+import { StripeService } from './stripe.service'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 
 // ── Mock PrismaService ────────────────────────────────────────────────────
@@ -30,6 +31,8 @@ const mockPrisma = {
 
 // ── Test suite ─────────────────────────────────────────────────────────────
 
+const stripe = { isEnabled: true }
+
 describe('SubscriptionEnforcementService', () => {
   let service: SubscriptionEnforcementService
 
@@ -41,6 +44,7 @@ describe('SubscriptionEnforcementService', () => {
         SubscriptionEnforcementService,
         ContrattoGruppoService,
         { provide: PrismaService, useValue: mockPrisma },
+        { provide: StripeService, useValue: stripe },
       ],
     }).compile()
 
@@ -73,6 +77,23 @@ describe('SubscriptionEnforcementService', () => {
         jest.useRealTimers()
       }
     })
+  })
+
+  it('con la fatturazione spenta il 403 non invita ad acquistare', async () => {
+    ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue({
+      subscriptionStatus: SubscriptionStatus.TRIAL,
+      subscriptionEnd: new Date('2026-01-15T22:59:59.999Z'),
+    })
+    stripe.isEnabled = false
+    try {
+      await expect(service.assertNotSuspended('tenant-1')).rejects.toThrow(
+        new ForbiddenException(
+          'La prova è terminata. Contatta il tuo consulente per attivare un piano.'
+        )
+      )
+    } finally {
+      stripe.isEnabled = true
+    }
   })
 
   // ── assertNotSuspended ─────────────────────────────────────────────────────
