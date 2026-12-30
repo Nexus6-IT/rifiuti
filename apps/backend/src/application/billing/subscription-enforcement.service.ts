@@ -73,9 +73,10 @@ export class SubscriptionEnforcementService {
    * Verifica il limite mensile FIR prima della creazione.
    * Conta i FIR creati nel mese solare corrente (non cancellati).
    *
+   * @param quanti - FIR che si stanno per creare insieme: devono starci tutti.
    * @throws ForbiddenException se il limite è raggiunto, con messaggio chiaro.
    */
-  async assertFirLimitNotReached(tenantId: string): Promise<void> {
+  async assertFirLimitNotReached(tenantId: string, quanti = 1): Promise<void> {
     // Il VALORE del tetto viene dal piano della madre; il CONTEGGIO resta
     // della singola azienda (tetto per azienda, non di gruppo).
     const tenant = await this.contratto.caricaContratto(tenantId)
@@ -103,6 +104,14 @@ export class SubscriptionEnforcementService {
       throw new ForbiddenException(
         `Limite mensile FIR raggiunto (${count}/${tenant.firLimitPerMonth}). ` +
           'Aggiorna il piano per creare più formulari o attendi il prossimo mese.'
+      )
+    }
+
+    const restanti = tenant.firLimitPerMonth - count
+    if (quanti > restanti) {
+      throw new ForbiddenException(
+        `Limite mensile FIR: puoi crearne ancora al massimo ${restanti} su ${tenant.firLimitPerMonth}. ` +
+          'Selezionane meno o aggiorna il piano.'
       )
     }
   }
