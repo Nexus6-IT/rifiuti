@@ -230,6 +230,7 @@ export class BillingService {
       }
     }
 
+    let nonPagatoInProva = false
     const checkoutUrl = await this.conLockCheckout(tenantId, async tx => {
       // Prima si chiudono i checkout aperti, poi si cercano abbonamenti vivi: cosi' un pagamento
       // concluso in mezzo si vede. Il cambio di piano di chi gia' paga passa dal Billing Portal.
@@ -248,7 +249,13 @@ export class BillingService {
           nuovo ||
           azienda.subscriptionTier !== (this.tierDi(vivo) ?? azienda.subscriptionTier) ||
           azienda.subscriptionStatus !== this.mapStripeStatus(vivo.status)
-        if (diverso && valore(vivo.status) > 0) {
+        // In prova un abbonamento mai registrato e non pagato non sospende nessuno, come per i
+        // webhook: la prova continua fino alla scadenza.
+        nonPagatoInProva =
+          nuovo &&
+          valore(vivo.status) === 1 &&
+          azienda.subscriptionStatus === SubscriptionStatus.TRIAL
+        if (diverso && valore(vivo.status) > 0 && !nonPagatoInProva) {
           await this.applySubscriptionUpdate(tx, tenantId, vivo, {
             acquistato: nuovo ? pianoAcquistato(vivo.metadata) : null,
           })
@@ -268,8 +275,9 @@ export class BillingService {
     if (checkoutUrl === null) {
       throw new ConflictException({
         error: 'ABBONAMENTO_GIA_ATTIVO',
-        message:
-          'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
+        message: nonPagatoInProva
+          ? 'C’è già un abbonamento con un pagamento non riuscito: aggiorna il pagamento da «Gestisci abbonamento». La prova continua fino alla scadenza.'
+          : 'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
       })
     }
 

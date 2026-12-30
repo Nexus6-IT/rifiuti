@@ -287,6 +287,56 @@ describe('BillingService', () => {
       )
     })
 
+    it.each(['past_due', 'unpaid'])(
+      'in prova, abbonamento %s mai registrato: 409 che lo spiega, nessuna sospensione',
+      async status => {
+        Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+        ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+          makeTenant({ stripeCustomerId: 'cus_test123' })
+        )
+        ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_test123')
+        ;(mockStripeService.abbonamentoVivo as jest.Mock).mockResolvedValue({
+          id: 'sub_moroso',
+          status,
+          items: { data: [{ price: { id: 'price_enterprise_test' } }] },
+        })
+
+        await expect(
+          service.createCheckoutSession('tenant-uuid-1', 'ENTERPRISE', 'https://app.example.com')
+        ).rejects.toMatchObject({
+          status: 409,
+          response: {
+            error: 'ABBONAMENTO_GIA_ATTIVO',
+            message: expect.stringMatching(/pagamento non riuscito.*prova continua/),
+          },
+        })
+        expect(mockPrisma.tenant.update).not.toHaveBeenCalled()
+        expect(mockStripeService.createCheckoutSession).not.toHaveBeenCalled()
+      }
+    )
+
+    it('in prova, abbonamento past_due gia’ registrato: la sospensione resta', async () => {
+      Object.defineProperty(mockStripeService, 'isEnabled', { value: true, writable: true })
+      ;(mockPrisma.tenant.findUnique as jest.Mock).mockResolvedValue(
+        makeTenant({ stripeCustomerId: 'cus_test123', stripeSubscriptionId: 'sub_1' })
+      )
+      ;(mockStripeService.getOrCreateCustomer as jest.Mock).mockResolvedValue('cus_test123')
+      ;(mockStripeService.abbonamentoVivo as jest.Mock).mockResolvedValue({
+        id: 'sub_1',
+        status: 'past_due',
+        items: { data: [{ price: { id: 'price_enterprise_test' } }] },
+      })
+
+      await expect(
+        service.createCheckoutSession('tenant-uuid-1', 'ENTERPRISE', 'https://app.example.com')
+      ).rejects.toMatchObject({ status: 409 })
+      expect(mockPrisma.tenant.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ subscriptionStatus: SubscriptionStatus.SUSPENDED }),
+        })
+      )
+    })
+
     it.each([
       [
         'piano registrato inferiore a quello pagato: si riallinea',
