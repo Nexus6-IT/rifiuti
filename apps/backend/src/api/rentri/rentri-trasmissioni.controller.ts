@@ -234,7 +234,7 @@ export class RentriTrasmissioniController {
         utenteId: userId,
         numIscrSitoProduttore: dto?.numIscrSitoProduttore,
         sostituisci: dto?.sostituisci,
-        confermaSedePrincipale: dto?.confermaSedePrincipale,
+        confermaSede: dto?.sedeConfermata,
       })
       return {
         trasmissione: vista(esito.trasmissione),
@@ -309,7 +309,10 @@ export class RentriTrasmissioniController {
         return new ConflictException({
           statusCode: 409,
           codice: rule,
+          // Il filtro globale espone `error` e `details`: sono cio' che legge l'interfaccia.
+          error: rule,
           message: error.metadata?.details ?? error.message,
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
     }

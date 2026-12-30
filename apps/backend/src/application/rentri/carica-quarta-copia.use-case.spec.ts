@@ -196,13 +196,43 @@ describe('CaricaQuartaCopiaUseCase', () => {
       }
     )
 
+    const chiesta = () => ({ nonVerificate: [SITO], principale: NUOVA })
+
+    it('la domanda porta le unità non controllate e la principale', async () => {
+      const f = fir()
+      const { uc, client, unita } = costruisci(f)
+      cambiata(unita)
+      illeggibile(client, 403)
+
+      await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_SEDE_DA_CONFERMARE', conferma: chiesta() },
+      })
+    })
+
+    it.each([
+      ['il vecchio booleano', { confermaSedeNonVerificata: true }],
+      ['un’altra principale', { confermaSede: { nonVerificate: [SITO], principale: SITO } }],
+      ['altre unità', { confermaSede: { nonVerificate: [NUOVA], principale: NUOVA } }],
+    ])('conferma che non vale (%s): si chiede di nuovo e non parte', async (_, extra) => {
+      const f = fir()
+      const { uc, client, unita, audit } = costruisci(f)
+      cambiata(unita)
+      illeggibile(client, 403)
+
+      await expect(uc.execute({ ...cmd(f), ...(extra as object) })).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_SEDE_DA_CONFERMARE', conferma: chiesta() },
+      })
+      expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+      expect(audit).not.toHaveBeenCalled()
+    })
+
     it('con la conferma la copia parte dalla principale, con utente e audit', async () => {
       const f = fir()
       const { uc, client, unita, audit } = costruisci(f)
       cambiata(unita)
       illeggibile(client, 403)
 
-      await uc.execute({ ...cmd(f), userId: 'u-1', confermaSedeNonVerificata: true })
+      await uc.execute({ ...cmd(f), userId: 'u-1', confermaSede: chiesta() })
 
       expect(client.caricaCopiaDigitale.mock.calls[0][1]).toBe(NUOVA)
       expect(audit).toHaveBeenCalledWith({
@@ -222,7 +252,7 @@ describe('CaricaQuartaCopiaUseCase', () => {
       illeggibile(client, 403)
       audit.mockRejectedValue(new Error('db'))
 
-      await expect(uc.execute({ ...cmd(f), confermaSedeNonVerificata: true })).rejects.toThrow('db')
+      await expect(uc.execute({ ...cmd(f), confermaSede: chiesta() })).rejects.toThrow('db')
       expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
     })
 
@@ -234,9 +264,9 @@ describe('CaricaQuartaCopiaUseCase', () => {
         cambiata(unita)
         illeggibile(client, status)
 
-        await expect(
-          uc.execute({ ...cmd(f), confermaSedeNonVerificata: true })
-        ).rejects.toMatchObject({ metadata: { rule: 'COPIA_ELENCO_NON_LEGGIBILE' } })
+        await expect(uc.execute({ ...cmd(f), confermaSede: chiesta() })).rejects.toMatchObject({
+          metadata: { rule: 'COPIA_ELENCO_NON_LEGGIBILE' },
+        })
         expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
       }
     )

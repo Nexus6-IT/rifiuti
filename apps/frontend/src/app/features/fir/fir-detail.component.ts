@@ -53,6 +53,7 @@ import { RentriFormulariService } from '../rentri/rentri-formulari.service'
 import { RegistryService } from '../registry/registry.service'
 import { Destinatario, Trasportatore } from '../../shared/models/registry.model'
 import {
+  ConfermaSedeCopia,
   RentriFirLifecycleService,
   AllegatoFirRentri,
   AzioneRentri,
@@ -5617,10 +5618,10 @@ export class FirDetailComponent implements OnInit {
   }
 
   /** «Restituisci la copia»: il backend carica l'ultimo xFIR presso l'ente e registra la copia. */
-  restituisciCopiaRentri(fir: FIR, confermata = false): void {
+  restituisciCopiaRentri(fir: FIR, confermata?: ConfermaSedeCopia): void {
     this.copiaInCorso.set('restituisci')
     const richiesta = confermata
-      ? this.rentriFirLifecycleService.restituisciCopia(fir.id, undefined, true)
+      ? this.rentriFirLifecycleService.restituisciCopia(fir.id, undefined, confermata)
       : this.rentriFirLifecycleService.restituisciCopia(fir.id)
     richiesta.subscribe({
       next: esito => {
@@ -5637,15 +5638,15 @@ export class FirDetailComponent implements OnInit {
       error: err => {
         this.copiaInCorso.set(null)
         const messaggio = this.extractError(err, 'Impossibile restituire la copia del formulario')
-        // Un'unita' locale non si puo' controllare: se inviare lo decide l'utente.
-        if (err?.error?.codice === 'COPIA_SEDE_DA_CONFERMARE' && !confermata) {
+        // Un'unita' locale non si puo' controllare: se inviare lo decide l'utente, anche di nuovo se lo stato cambia.
+        if (err?.error?.error === 'COPIA_SEDE_DA_CONFERMARE') {
           this.confirmationService.confirm({
             header: 'La copia può risultare doppia',
             message: messaggio,
             icon: 'pi pi-exclamation-triangle',
             acceptLabel: 'Restituisci lo stesso',
             rejectLabel: 'Non restituire',
-            accept: () => this.restituisciCopiaRentri(fir, true),
+            accept: () => this.restituisciCopiaRentri(fir, err.error.details?.conferma),
           })
           return
         }

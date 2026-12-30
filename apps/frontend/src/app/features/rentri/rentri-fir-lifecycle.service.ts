@@ -386,6 +386,12 @@ export interface AllegatoFirRentri {
   caricatoAlle: string
 }
 
+/** `details.conferma` del 409 `COPIA_SEDE_DA_CONFERMARE`, rimandato com'è. */
+export interface ConfermaSedeCopia {
+  nonVerificate: string[]
+  principale: string
+}
+
 /**
  * Client del ciclo di vita del formulario digitale RENTRI (R3): azioni
  * disponibili e accettazione/respingimento del carico. Backend:
@@ -714,13 +720,13 @@ export class RentriFirLifecycleService {
   restituisciCopia(
     firId: string,
     note?: string,
-    confermaSedeNonVerificata?: boolean
+    sedeConfermata?: ConfermaSedeCopia
   ): Observable<{ copia: CopiaFir; giaPresente: boolean }> {
     return this.http.post<{ copia: CopiaFir; giaPresente: boolean }>(
       `${this.API_URL}/${firId}/copia-digitale`,
       {
         ...(note ? { note } : {}),
-        ...(confermaSedeNonVerificata ? { confermaSedeNonVerificata } : {}),
+        ...(sedeConfermata ? { sedeConfermata } : {}),
       }
     )
   }

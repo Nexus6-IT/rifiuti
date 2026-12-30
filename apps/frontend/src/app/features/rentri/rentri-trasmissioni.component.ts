@@ -12,6 +12,7 @@ import { quandoConsentito } from '../../core/quando-consentito'
 import { AuthService } from '../../core/services/auth.service'
 import { ToastService } from '../../core/services/toast.service'
 import {
+  ConfermaSedeTrasmissione,
   ElencoTrasmissioni,
   FirDaTrasmettere,
   FirDaTrasmettereElenco,
@@ -496,6 +497,8 @@ export class RentriTrasmissioniComponent implements OnInit {
   sostituisci = false
   /** Il perché della conferma «trasmetti dalla principale»; `null` = non è stata chiesta. */
   avvisoSede: string | null = null
+  /** Ciò che l'avviso ha mostrato: la conferma lo rimanda. */
+  private sedeDaConfermare: ConfermaSedeTrasmissione | null = null
   numIscrSitoProduttore = ''
 
   mostraAnnullamento = false
@@ -579,7 +582,9 @@ export class RentriTrasmissioniComponent implements OnInit {
       .trasmetti(this.bersaglioFirId, {
         ...(produttore ? { numIscrSitoProduttore: produttore } : {}),
         ...(this.sostituisci ? { sostituisci: true } : {}),
-        ...(this.avvisoSede ? { confermaSedePrincipale: true } : {}),
+        ...(this.avvisoSede && this.sedeDaConfermare
+          ? { sedeConfermata: this.sedeDaConfermare }
+          : {}),
       })
       .subscribe({
         next: esito => {
@@ -594,18 +599,22 @@ export class RentriTrasmissioniComponent implements OnInit {
         },
         error: err => {
           this.inCorso.set(false)
+          const codice = err?.error?.error
+          // La conferma vale solo per la domanda appena mostrata: ogni altro esito la azzera.
+          this.avvisoSede = null
+          this.sedeDaConfermare = null
           // «Già trasmesso»: si passa alla conferma della sostituzione, non si butta via la richiesta.
-          if (err?.error?.codice === 'TRASMISSIONE_GIA_PRESENTE' && !this.sostituisci) {
+          if (codice === 'TRASMISSIONE_GIA_PRESENTE' && !this.sostituisci) {
             this.sostituisci = true
-            this.avvisoSede = null
             this.toast.warn(err.error.message)
             // La trasmissione può essere stata ritrovata presso l'ente e registrata adesso.
             this.carica()
             return
           }
           // Il rischio si legge nel dialog: premere di nuovo «Trasmetti» è la conferma.
-          if (err?.error?.codice === 'TRASMISSIONE_SEDE_DA_CONFERMARE') {
+          if (codice === 'TRASMISSIONE_SEDE_DA_CONFERMARE') {
             this.avvisoSede = err.error.message
+            this.sedeDaConfermare = err.error.details?.conferma ?? null
             return
           }
           this.toast.error(err?.error?.message || 'Trasmissione non riuscita')

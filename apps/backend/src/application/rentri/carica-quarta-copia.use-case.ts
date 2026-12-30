@@ -23,6 +23,7 @@ import {
   eRichiestaNonPartita,
 } from '../../infrastructure/rentri/esito-incerto.error'
 import { eElencoNonLeggibile } from './errore-ente-sanificato'
+import { richiestaDiConferma } from './richiesta-di-conferma'
 
 export interface ComandoCaricaQuartaCopia {
   firId: string
@@ -33,9 +34,17 @@ export interface ComandoCaricaQuartaCopia {
   userId?: string | null
   /**
    * Restituisci anche se l'ente non permette di leggere le copie di un'altra unita' locale: la copia puo' risultare
-   * doppia. Lo conferma una persona dopo il 409 `COPIA_SEDE_DA_CONFERMARE`.
+   * doppia. E' cio' che il 409 `COPIA_SEDE_DA_CONFERMARE` ha mostrato a una persona: vale solo per quello.
    */
-  confermaSedeNonVerificata?: boolean
+  confermaSede?: ConfermaSedeCopia
+}
+
+/** Cio' che la domanda sulla quarta copia mostra e che la conferma rimanda. */
+export interface ConfermaSedeCopia {
+  /** Le unita' locali il cui elenco non si e' potuto leggere. */
+  nonVerificate: string[]
+  /** L'unita' locale da cui la copia partira'. */
+  principale: string
 }
 
 export interface EsitoCaricaQuartaCopia {
@@ -322,10 +331,14 @@ export class CaricaQuartaCopiaUseCase {
       )
     }
     const sedi = nonLette.map(n => n.numIscrSito)
-    if (sedi.length > 0 && !comando.confermaSedeNonVerificata) {
-      throw DomainException.businessRuleViolation(
+    const confermata = comando.confermaSede
+    const vale =
+      confermata?.principale === principale && sedi.every(s => confermata.nonVerificate.includes(s))
+    if (sedi.length > 0 && !vale) {
+      throw richiestaDiConferma(
         'COPIA_SEDE_DA_CONFERMARE',
-        `L’ente non permette di leggere le copie caricate dall’unità locale ${sedi.join(', ')}: non si può sapere se la copia di questo FIR è già stata restituita da lì. Se la restituisci dall’unità locale principale ${principale}, può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviarla lo stesso.`
+        `L’ente non permette di leggere le copie caricate dall’unità locale ${sedi.join(', ')}: non si può sapere se la copia di questo FIR è già stata restituita da lì. Se la restituisci dall’unità locale principale ${principale}, può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviarla lo stesso.`,
+        { nonVerificate: sedi, principale }
       )
     }
     return sedi

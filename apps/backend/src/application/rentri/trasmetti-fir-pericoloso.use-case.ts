@@ -17,6 +17,7 @@ import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-uni
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { haEsitoFinale } from './archivia-xfir-a-esito-finale'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
+import { richiestaDiConferma } from './richiesta-di-conferma'
 import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { eElencoNonLeggibile, sanificaErroreEnte } from './errore-ente-sanificato'
 import { identificativiTenant, soggettoCoincide } from './soggetto-tenant-rentri'
@@ -50,10 +51,22 @@ export interface ComandoTrasmettiFirPericoloso {
    */
   sostituisci?: boolean
   /**
-   * Conferma di trasmettere dalla sede principale quando un tentativo e' rimasto aperto su un'unita' locale che l'ente
-   * rifiuta o che non e' piu' attiva: non si puo' sapere se e' arrivato, quindi i dati possono risultare doppi.
+   * Conferma di trasmettere anche se un tentativo rimasto senza esito puo' essere arrivato: i dati possono risultare
+   * doppi. E' cio' che il 409 `TRASMISSIONE_SEDE_DA_CONFERMARE` ha mostrato a una persona: vale solo per quello.
    */
-  confermaSedePrincipale?: boolean
+  confermaSede?: ConfermaSedeTrasmissione
+}
+
+/** Cio' che la domanda su un invio che puo' fare doppio mostra e che la conferma rimanda. */
+export interface ConfermaSedeTrasmissione {
+  /** L'unita' locale da cui l'invio partira'. */
+  principale: string
+  /** I tentativi senza esito di cui si e' chiesto. */
+  tentativi: string[]
+  /** Le unita' locali di cui non si puo' controllare l'arrivo. */
+  nonVerificate: string[]
+  /** Le trasmissioni presso l'ente non attribuibili che la domanda ha elencato. */
+  presenti: string[]
 }
 
 export interface EsitoTrasmettiFirPericoloso {
@@ -195,6 +208,37 @@ function erroreInCorso(): DomainException {
   )
 }
 
+/** Cio' che la domanda mostra di un invio da `destinazione`. */
+function cosaMostra(
+  letture: SedeAperta[],
+  destinazione: string,
+  note: ReadonlySet<string>
+): ConfermaSedeTrasmissione {
+  return {
+    principale: destinazione,
+    tentativi: letture.flatMap(l => l.aperte.map(t => t.id)),
+    nonVerificate: nonVerificate(letture, note),
+    presenti: letture.flatMap(l =>
+      l.elenco
+        ? vociSconosciute(l.elenco, l.aperte[0].numeroFir, note).map(
+            v => v.identificativo ?? `${l.sito}:${v.data_trasmissione}`
+          )
+        : []
+    ),
+  }
+}
+
+/** Il si' vale solo se cio' che la persona ha visto copre tutto lo stato di adesso. */
+function confermaVale(
+  confermata: ConfermaSedeTrasmissione | undefined,
+  adesso: ConfermaSedeTrasmissione
+): boolean {
+  if (!confermata || confermata.principale !== adesso.principale) return false
+  return (['tentativi', 'nonVerificate', 'presenti'] as const).every(campo =>
+    adesso[campo].every(v => confermata[campo].includes(v))
+  )
+}
+
 /** La domanda prima di un invio che potrebbe fare doppio. `bloccate`: le unità da cui non si può più operare. */
 function daConfermareInvio(
   letture: SedeAperta[],
@@ -228,11 +272,12 @@ function daConfermareInvio(
     controllo || risultano
       ? `${controllo}${risultano} Trasmettendo dall'${unita} ${destinazione} possono risultare trasmessi due volte. Controlla sul portale RENTRI, poi conferma se vuoi trasmettere lo stesso.`
       : ` Presso l'ente non risulta alcuna trasmissione di questo formulario: conferma se vuoi trasmettere dall'unità locale principale ${destinazione}.`
-  return DomainException.businessRuleViolation(
+  return richiestaDiConferma(
     'TRASMISSIONE_SEDE_DA_CONFERMARE',
     `Un tentativo di trasmissione ${da} è rimasto senza esito${
       bloccate.length > 0 ? " e oggi l'ente rifiuta quell'unità, o non è più attiva" : ''
-    }.${seguito}`
+    }.${seguito}`,
+    cosaMostra(letture, destinazione, note)
   )
 }
 
@@ -388,7 +433,7 @@ export class TrasmettiFirPericolosoUseCase {
     const daConfermare = bloccate.length > 0 || dubbie || nonVerificate(letture, note).length > 0
     let abbandonate: TrasmissioneRentri[] = []
     if (bloccate.length > 0) sito = sede.numIscrSito
-    if (daConfermare && !comando.confermaSedePrincipale) {
+    if (daConfermare && !confermaVale(comando.confermaSede, cosaMostra(letture, sito, note))) {
       throw daConfermareInvio(letture, bloccate, sito, note)
     }
     if (bloccate.length > 0) {

@@ -164,6 +164,27 @@ describe('TrasmettiFirPericolosoUseCase', () => {
 
   const cmd = (f: FIR, extra: object = {}) => ({ firId: f.id, tenantId: TENANT, ...extra })
 
+  /** Ripete la richiesta confermando ciò che la domanda ha mostrato. */
+  async function confermata(
+    uc: TrasmettiFirPericolosoUseCase,
+    f: FIR,
+    extra: object = {}
+  ): Promise<ReturnType<typeof cmd>> {
+    const domanda: any = await uc.execute(cmd(f, extra)).catch(x => x)
+    expect(domanda.metadata?.rule).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+    return cmd(f, { ...extra, confermaSede: domanda.metadata.conferma })
+  }
+
+  /** Una conferma che copre tutte le righe di ora: per provare che nemmeno con quella si passa. */
+  const diTutto = (trasmissioni: TrasmissioniRentriInMemoria, principale: string) => ({
+    confermaSede: {
+      principale,
+      tentativi: trasmissioni.righe.map(r => r.id),
+      nonVerificate: [SITO, principale],
+      presenti: [],
+    },
+  })
+
   async function regola(promessa: Promise<unknown>): Promise<string | undefined> {
     try {
       await promessa
@@ -356,7 +377,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       const { uc, client, trasmissioni, prisma, f, riga } = await apertaSuA()
       client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
 
-      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true, utenteId: 'u-1' }))
+      const esito = await uc.execute(await confermata(uc, f, { utenteId: 'u-1' }))
 
       expect(client.inviaTrasmissione).toHaveBeenCalledWith(NUOVA, FORMULARIO, undefined, TENANT)
       expect(esito.trasmissione.numIscrSito).toBe(NUOVA)
@@ -436,6 +457,18 @@ describe('TrasmettiFirPericolosoUseCase', () => {
         expect(client.inviaTrasmissione).not.toHaveBeenCalled()
       })
 
+      it('elenco rifiutato: domanda, invio con la conferma, poi blocco finché la finestra è aperta', async () => {
+        const { uc, client, f } = await sostituzioneIncerta()
+        client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+        const comando = await confermata(uc, f, { sostituisci: true })
+        expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+        client.inviaTrasmissione.mockRejectedValue(new EsitoIncertoEnteError(503))
+
+        await expect(uc.execute(comando)).rejects.toBeInstanceOf(EsitoIncertoEnteError)
+        expect(await regola(uc.execute(comando))).toBe('TRASMISSIONE_IN_CORSO')
+        expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+      })
+
       it('un tentativo più vecchio di quella in vigore non si rilegge', async () => {
         const { uc, client, f, riga } = await sostituzioneIncerta()
         riga.creataIl = new Date(Date.now() - 3600_000)
@@ -468,7 +501,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
       client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-ente-A')]))
 
-      expect(await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))).toBe(
+      expect(await regola(uc.execute(cmd(f, diTutto(trasmissioni, NUOVA))))).toBe(
         'TRASMISSIONE_GIA_PRESENTE'
       )
 
@@ -529,7 +562,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(e.metadata.details).not.toContain('rifiuta')
       expect(client.inviaTrasmissione).not.toHaveBeenCalled()
 
-      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true, utenteId: 'u-1' }))
+      const esito = await uc.execute(await confermata(uc, f, { utenteId: 'u-1' }))
 
       expect(esito.trasmissione.numIscrSito).toBe(NUOVA)
       expect(prisma.activityLog.create).toHaveBeenCalledWith({
@@ -541,13 +574,13 @@ describe('TrasmettiFirPericolosoUseCase', () => {
     })
 
     it('A non più attiva e l’ente risponde 503: blocco, anche con la conferma', async () => {
-      const { uc, client, unita, f } = await apertaSuA()
+      const { uc, client, unita, f, trasmissioni } = await apertaSuA()
       unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])
       client.elencaTrasmissioni.mockRejectedValue(
         new RentriApiError(503, 'Service Unavailable', undefined, true)
       )
 
-      await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toMatchObject({
+      await expect(uc.execute(cmd(f, diTutto(trasmissioni, NUOVA)))).rejects.toMatchObject({
         status: 503,
       })
       expect(client.inviaTrasmissione).not.toHaveBeenCalled()
@@ -625,6 +658,23 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(client.inviaTrasmissione).not.toHaveBeenCalled()
     })
 
+    it('una riga vecchia senza codice si riconosce ancora dal testo', async () => {
+      const { uc, client, trasmissioni, f } = await apertaSuA()
+      const rifiutata = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: SITO,
+      })
+      await trasmissioni.segnaErrore(
+        TENANT,
+        rifiutata.id,
+        "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario."
+      )
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+    })
+
     it('il rifiuto dell’ente lascia il codice sulla riga', async () => {
       const f = fir()
       const { uc, client, trasmissioni } = costruisci(f)
@@ -638,13 +688,56 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       })
     })
 
+    it('la domanda dice che cosa si conferma, e il vecchio booleano non basta', async () => {
+      const { uc, client, f, riga } = await apertaSuA()
+      client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+
+      const e: any = await uc.execute(cmd(f, { confermaSedePrincipale: true })).catch(x => x)
+
+      expect(e.metadata.conferma).toEqual({
+        principale: NUOVA,
+        tentativi: [riga.id],
+        nonVerificate: [SITO],
+        presenti: [],
+      })
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['un tentativo nuovo', { tentativi: ['altro'] }],
+      ['un’altra principale', { principale: SITO }],
+      ['un’unità non mostrata', { nonVerificate: [] }],
+    ])('conferma che non copre lo stato di ora (%s): si chiede di nuovo', async (_, diverso) => {
+      const { uc, client, f } = await apertaSuA()
+      client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+      const comando: any = await confermata(uc, f)
+
+      const esito = await regola(
+        uc.execute({ ...comando, confermaSede: { ...comando.confermaSede, ...diverso } })
+      )
+
+      expect(esito).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+    })
+
+    it('una trasmissione comparsa presso l’ente dopo la domanda la fa rifare', async () => {
+      const { uc, client, f } = await apertaSuA()
+      client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
+      const comando = await confermata(uc, f)
+      const vecchiaData = new Date(Date.now() - 3 * 3600_000)
+      client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-altrui', vecchiaData)]))
+
+      expect(await regola(uc.execute(comando))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+    })
+
     it('un 5xx su A blocca anche con la conferma', async () => {
       const { uc, client, trasmissioni, f } = await apertaSuA()
       client.elencaTrasmissioni.mockRejectedValue(
         new RentriApiError(503, 'Service Unavailable', undefined, true)
       )
 
-      await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toMatchObject({
+      await expect(uc.execute(cmd(f, diTutto(trasmissioni, NUOVA)))).rejects.toMatchObject({
         status: 503,
       })
       expect(client.inviaTrasmissione).not.toHaveBeenCalled()
@@ -659,7 +752,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       })
 
       expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
-      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true }))
+      const esito = await uc.execute(await confermata(uc, f))
       expect(esito.trasmissione.numIscrSito).toBe(NUOVA)
     })
 
@@ -677,13 +770,13 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       const { uc, client, trasmissioni, f, riga } = await daConfermare()
       client.inviaTrasmissione.mockRejectedValue(rifiutoEnte())
 
-      await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))
+      await regola(uc.execute(await confermata(uc, f)))
       expect(trasmissioni.righe.find(r => r.id === riga.id)?.stato).toBe('ESTRATTA')
 
       client.elencaTrasmissioni.mockImplementation(async (sito: string) =>
         pagina(sito === SITO ? [voce('tr-ente-A')] : [])
       )
-      expect(await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))).toBe(
+      expect(await regola(uc.execute(cmd(f, diTutto(trasmissioni, NUOVA))))).toBe(
         'TRASMISSIONE_GIA_PRESENTE'
       )
       expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
@@ -693,7 +786,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       const { uc, client, trasmissioni, f, riga } = await daConfermare()
       client.inviaTrasmissione.mockRejectedValue(new EsitoIncertoEnteError(503))
 
-      await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toBeInstanceOf(
+      await expect(uc.execute(await confermata(uc, f))).rejects.toBeInstanceOf(
         EsitoIncertoEnteError
       )
       expect(trasmissioni.righe.find(r => r.id === riga.id)?.stato).toBe('ESTRATTA')
@@ -709,7 +802,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       jest.spyOn(trasmissioni, 'segnaErrore').mockRejectedValue(new Error('deadlock'))
       logger.warn.mockClear()
 
-      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true }))
+      const esito = await uc.execute(await confermata(uc, f))
 
       expect(esito.trasmissione.stato).toBe('TRASMESSA')
       expect(trasmissioni.righe.find(r => r.id === riga.id)?.stato).toBe('ESTRATTA')
@@ -771,10 +864,10 @@ describe('TrasmettiFirPericolosoUseCase', () => {
     it.each([401, 408, 423, 429])(
       'elenco di A con %s: blocco anche con la conferma',
       async status => {
-        const { uc, client, f } = await apertaSuA()
+        const { uc, client, f, trasmissioni } = await apertaSuA()
         client.elencaTrasmissioni.mockRejectedValue(elencoRifiutato(status))
 
-        await expect(uc.execute(cmd(f, { confermaSedePrincipale: true }))).rejects.toMatchObject({
+        await expect(uc.execute(cmd(f, diTutto(trasmissioni, NUOVA)))).rejects.toMatchObject({
           status,
         })
         expect(client.inviaTrasmissione).not.toHaveBeenCalled()
@@ -787,7 +880,7 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       client.elencaTrasmissioni.mockRejectedValue(elencoRifiutato(400))
 
       expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
-      const esito = await uc.execute(cmd(f, { confermaSedePrincipale: true }))
+      const esito = await uc.execute(await confermata(uc, f))
       expect(esito.trasmissione.numIscrSito).toBe(SITO)
     })
 
@@ -802,10 +895,10 @@ describe('TrasmettiFirPericolosoUseCase', () => {
     })
 
     it('entro la finestra di attesa resta «in corso», anche con la conferma', async () => {
-      const { uc, client, f } = await apertaSuA(5)
+      const { uc, client, f, trasmissioni } = await apertaSuA(5)
       client.elencaTrasmissioni.mockRejectedValue(rifiutoEnte())
 
-      expect(await regola(uc.execute(cmd(f, { confermaSedePrincipale: true })))).toBe(
+      expect(await regola(uc.execute(cmd(f, diTutto(trasmissioni, NUOVA))))).toBe(
         'TRASMISSIONE_IN_CORSO'
       )
     })

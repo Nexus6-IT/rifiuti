@@ -220,7 +220,7 @@ export class RentriCopieController {
         tenantId,
         note: dto?.note,
         userId,
-        confermaSedeNonVerificata: dto?.confermaSedeNonVerificata,
+        confermaSede: dto?.sedeConfermata,
       })
       return { copia: vista(esito.copia), giaPresente: esito.giaPresente }
     } catch (error) {
@@ -285,7 +285,10 @@ export class RentriCopieController {
         return new ConflictException({
           statusCode: 409,
           codice: rule,
+          // Il filtro globale espone `error` e `details`: sono cio' che legge l'interfaccia.
+          error: rule,
           message: error.metadata?.details ?? error.message,
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
     }
