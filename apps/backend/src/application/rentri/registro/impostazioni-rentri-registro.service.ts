@@ -87,6 +87,8 @@ export interface DatiCollegamentoRentri {
   sincronizzatoIl: Date
   /** Per l'audit: come e' avvenuto il collegamento. */
   origine: 'COLLEGAMENTO' | 'APERTURA' | 'APERTURA_RISOLTA'
+  /** Apertura (o sua risoluzione): la prenotazione per cui si salva. */
+  prenotataIl?: Date | null
 }
 
 export interface Allineamento {
@@ -264,8 +266,15 @@ export class ImpostazioniRentriRegistroService {
 
         // L'apertura (o la sua risoluzione) salva solo se la prenotazione e' ancora la nostra: se
         // nel frattempo qualcuno ha collegato un altro registro non lo si sovrascrive.
-        if (dati.collegamento && dati.collegamento.origine !== 'COLLEGAMENTO' && cambia) {
-          if (registro.rentriAperturaRichiestaIl === null) {
+        if (dati.collegamento && dati.collegamento.origine !== 'COLLEGAMENTO') {
+          // Gia' collegato a questo registro da una verifica parallela o a mano: non si riscrive nulla
+          // (chiusura, codici e invio automatico possono essere cambiati nel frattempo).
+          if (!cambia) return
+          if (
+            registro.rentriAperturaRichiestaIl === null ||
+            registro.rentriAperturaRichiestaIl.getTime() !==
+              dati.collegamento.prenotataIl?.getTime()
+          ) {
             throw new TrasmissioneNonModificabileError(
               'Il registro è stato collegato nel frattempo a un altro registro RENTRI.'
             )
