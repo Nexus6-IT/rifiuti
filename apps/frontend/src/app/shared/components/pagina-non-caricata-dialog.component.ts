@@ -3,6 +3,7 @@ import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
 import { RICARICA_PAGINA } from '../../core/services/ricarica-pagina'
 import { PaginaNonCaricataService } from '../../core/services/pagina-non-caricata'
+import { ScrittureInVolo } from '../../core/services/scritture-in-volo'
 
 /** Avviso unico quando una parte dell'app non si scarica e non si puo' ricaricare da soli. */
 @Component({
@@ -25,7 +26,9 @@ import { PaginaNonCaricataService } from '../../core/services/pagina-non-caricat
         Non è stato possibile caricare questa parte di WasteFlow: la connessione si è interrotta,
         oppure è uscita una nuova versione. Ricarica la pagina per continuare.
       </p>
-      @if (puoRestare()) {
+      @if (scritture.quante > 0) {
+        <p role="alert">Un salvataggio è in corso: attendi che finisca prima di ricaricare.</p>
+      } @else if (puoRestare()) {
         <p>Le modifiche non salvate andranno perse: se ti servono, copiale prima.</p>
       }
       <ng-template pTemplate="footer">
@@ -44,6 +47,7 @@ import { PaginaNonCaricataService } from '../../core/services/pagina-non-caricat
 })
 export class PaginaNonCaricataDialogComponent {
   protected readonly avviso = inject(PaginaNonCaricataService)
+  protected readonly scritture = inject(ScrittureInVolo)
   private readonly ricaricaSu = inject(RICARICA_PAGINA)
   // In chiusura la richiesta e' gia' vuota: i pulsanti non devono cambiare durante l'animazione.
   protected readonly puoRestare = computed(() => this.avviso.richiesta()?.puoRestare ?? true)

@@ -228,9 +228,16 @@ describe('Pagina non caricata', () => {
     vai('/pagina')
     expect(ricarica).not.toHaveBeenCalled()
     expect(testo()).toContain('Non è stato possibile caricare')
+    expect(testo()).toContain('Un salvataggio è in corso: attendi')
+    expect(testo()).not.toContain('modifiche non salvate')
+
+    scritture.quante = 0
+    aggiorna()
+    expect(testo()).not.toContain('salvataggio è in corso')
+    expect(testo()).toContain('modifiche non salvate')
+    expect(ricarica).not.toHaveBeenCalled()
     pulsante('pnc-resta')!.click()
     aggiorna()
-    scritture.quante = 0
     vai('/pagina')
     expect(ricarica).toHaveBeenCalledOnceWith('/pagina')
     chiudi()
