@@ -16,6 +16,8 @@ describe('CaricaCopiaCartaceaUseCase', () => {
   const PIVA_TENANT = '01234567897'
   const PIVA_PRODUTTORE = '12345678903'
   const SITO = 'OP1234ABC000002-AB0002'
+  /** Le conferme di un nuovo invio: unita' non controllate e principale mostrate dalla domanda. */
+  const SUL_SITO = { nonVerificate: [SITO], principale: SITO }
   const NUMERO = 'BCDFG000001BC'
   const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('scansione')])
   const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('jpg')])
@@ -163,6 +165,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
   describe('dopo il cambio della sede principale', () => {
     const NUOVA = 'OP1234ABC000003-AB0003'
+    const SULLA_NUOVA = { nonVerificate: [SITO], principale: NUOVA }
 
     async function incertaSullaSedeDiPrima() {
       const prova = costruisci(fir(), { avvio: Object.assign(new Error('boom'), { status: 500 }) })
@@ -228,7 +231,9 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       const { uc, client, audit } = await incertaSullaSedeDiPrima()
       rifiutaLaVecchia(client)
 
-      const esito = await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
+      const esito = await uc.execute(
+        comando({ conferma: { userId: 'u-1', doppioneConfermato: SULLA_NUOVA } })
+      )
 
       expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(NUOVA)
       expect(esito.copia).toMatchObject({ numIscrSito: NUOVA })
@@ -299,7 +304,9 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       rifiutaLaVecchia(client)
       client.caricaCopiaCartacea.mockRejectedValue(Object.assign(new Error('bad'), { status: 400 }))
 
-      await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } })).catch(x => x)
+      await uc
+        .execute(comando({ conferma: { userId: 'u-1', doppioneConfermato: SULLA_NUOVA } }))
+        .catch(x => x)
 
       expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(NUOVA)
       // Resta senza esito solo il tentativo di prima, sulla sua sede; quello rifiutato e' una riga libera.
@@ -312,7 +319,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       rifiutaLaVecchia(client, 503)
 
       await expect(
-        uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
+        uc.execute(comando({ conferma: { userId: 'u-1', doppioneConfermato: SULLA_NUOVA } }))
       ).rejects.toMatchObject({ metadata: { rule: 'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE' } })
       expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
     })
@@ -323,7 +330,9 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       client.caricaCopiaCartacea.mockRejectedValue(
         Object.assign(new Error('boom'), { status: 500 })
       )
-      await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } })).catch(x => x)
+      await uc
+        .execute(comando({ conferma: { userId: 'u-1', doppioneConfermato: SULLA_NUOVA } }))
+        .catch(x => x)
       for (const r of cartacee.righe) r.caricataIl = new Date(Date.now() - 11 * 60_000)
       // La sede di prima torna leggibile e mostra la copia arrivata col primo invio.
       client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => ({
@@ -372,7 +381,9 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     it('il nuovo invio confermato parte dalla sede del tentativo incerto', async () => {
       const { uc, client } = await incertaSullaSedeDiPrima()
 
-      const esito = await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
+      const esito = await uc.execute(
+        comando({ conferma: { userId: 'u-1', doppioneConfermato: SULLA_NUOVA } })
+      )
 
       expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(SITO)
       expect(esito.copia).toMatchObject({ numIscrSito: SITO })
@@ -408,7 +419,9 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(e.metadata.details).toContain('non si può sapere')
       expect(e.metadata.details).not.toContain('rimasto senza esito')
       expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
-      const r = await uc.execute(comando({ conferma: { userId: 'u1', nuovoInvio: true } }))
+      const r = await uc.execute(
+        comando({ conferma: { userId: 'u1', doppioneConfermato: SUL_SITO } })
+      )
       expect(r.giaPresente).toBe(false)
     }
   )
@@ -420,7 +433,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     )
 
     const e = await uc
-      .execute(comando({ conferma: { userId: 'u1', nuovoInvio: true } }))
+      .execute(comando({ conferma: { userId: 'u1', doppioneConfermato: SUL_SITO } }))
       .catch(x => x)
 
     expect(e).toBeDefined()
@@ -440,7 +453,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
     const { uc, client, audit } = costruisci(fir())
     await uc.execute(comando())
     const file = { nomeFile: 'b.jpg', contenuto: JPG, mimeDichiarato: 'image/jpeg' }
-    for (const conferma of [undefined, { userId: 'u1', nuovoInvio: true }]) {
+    for (const conferma of [undefined, { userId: 'u1', doppioneConfermato: SUL_SITO }]) {
       const e = await uc.execute(comando({ file, conferma })).catch(x => x)
       expect(e.metadata.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
       expect(e.metadata.details).toContain('altro file')
@@ -771,7 +784,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
     describe('margine passato ed elenco dell ente vuoto: decide una persona', () => {
       const altroFile = { nomeFile: 'b.jpg', contenuto: JPG, mimeDichiarato: 'image/jpeg' }
-      const nuovoInvio = { conferma: { userId: 'u1', nuovoInvio: true } }
+      const nuovoInvio = { conferma: { userId: 'u1', doppioneConfermato: SUL_SITO } }
 
       /** Un primo invio dall'esito incerto, partito `minuti` fa. */
       async function dopoUnEsitoIncerto(minuti = 11) {
@@ -943,7 +956,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       data_caricamento: '2026-11-01T00:00:00Z',
     }
     const ESCLUSA = {
-      conferma: { userId: 'u1', copieEscluse: ['vecchia'], nuovoInvio: true },
+      conferma: { userId: 'u1', copieEscluse: ['vecchia'], doppioneConfermato: SUL_SITO },
     }
     /** L'ente mostra la copia nuova solo dopo averla ricevuta, con la data del SUO orologio. */
     function compareDopoIlPost(client: any, dataCaricamento: string | undefined) {
@@ -1096,7 +1109,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
 
       it('la conferma del nuovo invio non risponde alla domanda «e questa la copia?»', async () => {
         const { uc, client } = costruisci(fir(), { elenco: [FUORI] })
-        const e = await uc.execute(scelta({ nuovoInvio: true })).catch(x => x)
+        const e = await uc.execute(scelta({ doppioneConfermato: SUL_SITO })).catch(x => x)
         expect(e.metadata.rule).toBe('COPIA_CARTACEA_DA_VERIFICARE')
         expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
       })
@@ -1138,7 +1151,9 @@ describe('CaricaCopiaCartaceaUseCase', () => {
           action: 'RENTRI_COPIA_CARTACEA_NON_RICONOSCIUTA',
           metadata: { copieEscluse: ['fuori-1'] },
         })
-        const r = await uc.execute(scelta({ copieEscluse: ['fuori-1'], nuovoInvio: true }))
+        const r = await uc.execute(
+          scelta({ copieEscluse: ['fuori-1'], doppioneConfermato: SUL_SITO })
+        )
         expect(r).toMatchObject({ giaPresente: false, copia: { identificativoEnte: 'cart-1' } })
         expect(client.caricaCopiaCartacea).toHaveBeenCalledTimes(1)
         expect(audit).toHaveBeenCalledTimes(2)
@@ -1166,7 +1181,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
           elenco: [FUORI, { ...FUORI, identificativo: 'fuori-2' }],
         })
         const e = await uc
-          .execute(scelta({ copieEscluse: ['fuori-1'], nuovoInvio: true }))
+          .execute(scelta({ copieEscluse: ['fuori-1'], doppioneConfermato: SUL_SITO }))
           .catch(x => x)
         expect(e.metadata.rule).toBe('COPIA_CARTACEA_DA_VERIFICARE')
         expect(e.metadata.copie.map((c: any) => c.identificativo)).toEqual(['fuori-2'])
@@ -1189,7 +1204,7 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         const e = await uc.execute(comando()).catch(x => x)
         expect(e.metadata.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
         // La conferma dell'altra domanda non vale per questa.
-        const e2 = await uc.execute(scelta({ nuovoInvio: true })).catch(x => x)
+        const e2 = await uc.execute(scelta({ doppioneConfermato: SUL_SITO })).catch(x => x)
         expect(e2.metadata.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
         expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
         const r = await uc.execute(scelta({ ancheSeRegistrata: true }))
@@ -1371,6 +1386,51 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         metadata: { rule: 'COPIA_CARTACEA_ESITO_ILLEGGIBILE' },
       })
       expect(cartacee.righe).toHaveLength(1) // riga provvisoria
+    })
+  })
+
+  describe('la conferma del nuovo invio vale solo per cio che la domanda ha mostrato', () => {
+    const ALTRA = 'OP1234ABC000009-AB0009'
+    const rifiutato = () => Object.assign(new Error('x'), { status: 403 })
+
+    it.each([
+      ['il vecchio booleano', { nuovoInvio: true }],
+      ['un’altra principale', { doppioneConfermato: { nonVerificate: [SITO], principale: ALTRA } }],
+      ['altre unità', { doppioneConfermato: { nonVerificate: [ALTRA], principale: SITO } }],
+    ])('%s: si chiede di nuovo, con unità e principale', async (_, risposta) => {
+      const { uc, client, audit } = costruisci(fir())
+      client.elencaCopieCartaceeCaricate.mockRejectedValue(
+        Object.assign(new Error('x'), { status: 400 })
+      )
+
+      const e = await uc.execute(comando({ conferma: { userId: 'u1', ...risposta } })).catch(x => x)
+
+      expect(e.metadata).toMatchObject({
+        rule: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+        conferma: { nonVerificate: [SITO], principale: SITO },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+      expect(audit).not.toHaveBeenCalled()
+    })
+
+    it('invio precedente senza esito: anche quella domanda porta la conferma da rimandare', async () => {
+      const { uc, client, cartacee } = costruisci(fir(), { avvio: rifiutato() })
+      client.caricaCopiaCartacea.mockRejectedValue(
+        Object.assign(new Error('Bad Gateway'), { status: 502 })
+      )
+      await uc.execute(comando()).catch(() => undefined)
+      for (const r of cartacee.righe) r.caricataIl = new Date(Date.now() - 11 * 60_000)
+      client.caricaCopiaCartacea.mockClear()
+
+      const e = await uc
+        .execute(comando({ conferma: { userId: 'u1', nuovoInvio: true } }))
+        .catch(x => x)
+
+      expect(e.metadata).toMatchObject({
+        rule: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+        conferma: { nonVerificate: [], principale: SITO },
+      })
+      expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
     })
   })
 })

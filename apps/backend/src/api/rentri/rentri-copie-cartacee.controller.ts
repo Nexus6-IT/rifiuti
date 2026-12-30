@@ -612,8 +612,9 @@ export class RentriCopieCartaceeController {
           // Il filtro globale espone `error`: e' il codice che legge l'interfaccia.
           error: rule,
           message: error.metadata?.details ?? error.message,
-          // Le copie presso l'ente fra cui l'utente riconosce la sua.
+          // Le copie presso l'ente fra cui l'utente riconosce la sua, o cio' che la conferma rimanda.
           ...(error.metadata?.copie ? { details: { copie: error.metadata.copie } } : {}),
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
     }

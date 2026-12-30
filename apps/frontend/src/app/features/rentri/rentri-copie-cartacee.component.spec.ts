@@ -475,7 +475,11 @@ describe('RentriCopieCartaceeComponent', () => {
       const doppione = () =>
         throwError(() => ({
           status: 409,
-          error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'puo essere doppia' },
+          error: {
+            error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+            message: 'puo essere doppia',
+            details: { conferma: { nonVerificate: [], principale: 'B' } },
+          },
         }))
 
       it('caricamento a mano: chiede, non perde i dati e rimanda lo stesso file solo dopo la conferma', () => {
@@ -490,12 +494,12 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(component.form.getRawValue().numeroFir).toBe('BCDFG000001BC')
 
         service.carica.and.returnValue(of({ copia: copia(), giaPresente: false }))
-        component.rispondi({ nuovoInvio: true })
+        component.rispondi({ doppioneConfermato: { nonVerificate: [], principale: 'B' } })
         expect(service.carica).toHaveBeenCalledTimes(2)
         const [primo, secondo] = service.carica.calls.allArgs()
         expect(secondo[0]).toBe(primo[0])
         expect(secondo[1]).toEqual(primo[1])
-        expect(secondo[2]).toEqual({ nuovoInvio: true })
+        expect(secondo[2]).toEqual({ doppioneConfermato: { nonVerificate: [], principale: 'B' } })
         expect(component.daConfermare()).toBeNull()
         expect(toast.success).toHaveBeenCalled()
       })
@@ -591,8 +595,10 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(component.daConfermare()?.richiesta.tipo).toBe('DOPPIONE')
         expect(toast.error).not.toHaveBeenCalled()
         continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
-        component.rispondi({ nuovoInvio: true })
-        expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
+        component.rispondi({ doppioneConfermato: { nonVerificate: [], principale: 'B' } })
+        expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', {
+          doppioneConfermato: { nonVerificate: [], principale: 'B' },
+        })
       })
     })
 
@@ -602,7 +608,14 @@ describe('RentriCopieCartaceeComponent', () => {
         scansione({ id: 'sc2', numeroFir: 'XYZW000002BC', nomeFile: 'due.pdf' }),
       ]
       const no = (codice = 'COPIA_CARTACEA_POSSIBILE_DOPPIONE') =>
-        throwError(() => ({ status: 409, error: { error: codice, message: 'domanda' } }))
+        throwError(() => ({
+          status: 409,
+          error: {
+            error: codice,
+            message: 'domanda',
+            details: { conferma: { nonVerificate: [], principale: 'B' } },
+          },
+        }))
       const bottone = (id: string) =>
         document.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!
 
@@ -662,7 +675,7 @@ describe('RentriCopieCartaceeComponent', () => {
         bottone('conferma-copia-invia').click()
         expect(continuita.caricaScansione.calls.mostRecent().args).toEqual([
           'sc1',
-          { nuovoInvio: true },
+          { doppioneConfermato: { nonVerificate: [], principale: 'B' } },
         ])
       })
 

@@ -1109,7 +1109,10 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
     }
 
     const regola = (e: unknown) => (e as DomainException).metadata?.rule
-    const nuovoInvio: ConfermaCopiaCartacea = { userId: null, nuovoInvio: true }
+    const nuovoInvio: ConfermaCopiaCartacea = {
+      userId: null,
+      doppioneConfermato: { nonVerificate: [], principale: SITO },
+    }
     const incerto = () => Object.assign(new Error('Bad Gateway'), { status: 502 })
 
     /** Le due esecuzioni partono insieme e il POST di chi arriva resta appeso finche' l'altra non ha finito. */
@@ -1293,7 +1296,9 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           'COPIA_CARTACEA_POSSIBILE_DOPPIONE'
         )
         expect(s.ente.post).toBe(0)
-        expect(await s.differita({ ...no, nuovoInvio: true })).toMatchObject({ giaPresente: false })
+        expect(
+          await s.differita({ ...no, doppioneConfermato: nuovoInvio.doppioneConfermato })
+        ).toMatchObject({ giaPresente: false })
         expect(s.ente.post).toBe(1)
         expect(await lettura(s.scansione.id)).toMatchObject({ stato: 'CARICATA', file_nullo: true })
         expect((await s.audit()).map(a => a.action)).toEqual([

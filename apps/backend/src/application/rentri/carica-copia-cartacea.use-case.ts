@@ -51,6 +51,7 @@ import {
   erroreInvioInSospeso,
   errorePossibileDoppione,
 } from './invio-copia-in-sospeso'
+import { richiestaDiConferma } from './richiesta-di-conferma'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Risposte al POST con cui l'ente dice di non averlo acquisito (423/429: non elaborato). */
@@ -58,11 +59,22 @@ const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
   400, 401, 403, 404, 413, 415, 422, 423, 429,
 ])
 
+/** Cio' che la domanda sul possibile doppione mostra e che la conferma rimanda. */
+export interface ConfermaDoppione {
+  /** Le unita' locali il cui elenco non si e' potuto controllare. */
+  nonVerificate: string[]
+  /** L'unita' locale principale di allora. */
+  principale: string
+}
+
 /** Cio' che una persona ha confermato, dopo un 409 che glielo chiedeva. Il job non la passa mai. */
 export interface ConfermaCopiaCartacea {
   userId: string | null
-  /** Invia lo stesso anche se un tentativo precedente e' senza esito: la copia puo' risultare doppia. */
-  nuovoInvio?: boolean
+  /**
+   * Invia lo stesso anche se un tentativo precedente e' senza esito o un'unita' non si puo' controllare: la copia
+   * puo' risultare doppia. E' cio' che il 409 `COPIA_CARTACEA_POSSIBILE_DOPPIONE` ha mostrato: vale solo per quello.
+   */
+  doppioneConfermato?: ConfermaDoppione
   /** Invia anche se per il FIR c'e' gia' una copia registrata che nessun nostro esito lega a questo file. */
   ancheSeRegistrata?: boolean
   /** «E' questa»: l'identificativo, presso l'ente, della copia riconosciuta. Si registra e non si invia. */
@@ -148,6 +160,15 @@ function erroreSedeNonVerificabile(
   return DomainException.businessRuleViolation(
     CODICE_POSSIBILE_DOPPIONE,
     `Un invio precedente di questo FIR è rimasto senza esito e ${motivo}. Se invii ora dall’unità locale principale ${principale}, la copia può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+  )
+}
+
+/** La stessa domanda, con cio' che il client deve rimandare per confermare. */
+function conConferma(domanda: DomainException, conferma: ConfermaDoppione): DomainException {
+  return richiestaDiConferma(
+    domanda.metadata?.rule as string,
+    domanda.metadata?.details as string,
+    conferma
   )
 }
 
@@ -286,6 +307,12 @@ export class CaricaCopiaCartaceaUseCase {
       giaRegistrati,
       tenantId
     )
+    // La conferma vale solo se la domanda mostrava la principale di oggi e tutte le unita' non controllate di oggi.
+    const mostrata = conferma?.doppioneConfermato
+    const doppioneConfermato =
+      mostrata?.principale === sede.numIscrSito &&
+      nonVerificate.every(s => mostrata.nonVerificate.includes(s))
+    const daConfermare: ConfermaDoppione = { nonVerificate, principale: sede.numIscrSito }
     // Una copia che l'ente ha e che nessun nostro esito conferma non si adotta e non si ignora: il contratto non espone
     // il file, quindi se e' quella giusta lo dice una persona. Finche' non risponde non parte alcun invio.
     if (conferma?.copiaRiconosciuta) {
@@ -333,7 +360,7 @@ export class CaricaCopiaCartaceaUseCase {
         inSospeso: ultimo ? { nomeFile: ultimo.nomeFile } : null,
       })
     }
-    if (conferma && trovate.length > 0 && !conferma.nuovoInvio) {
+    if (conferma && trovate.length > 0 && !doppioneConfermato) {
       await this.audit(
         conferma,
         dati,
@@ -351,12 +378,15 @@ export class CaricaCopiaCartaceaUseCase {
     // Una sede di prima che l'ente rifiuta (o non piu' attiva) non blocca per sempre: senza poterla controllare, se
     // inviare lo decide una persona, e l'invio confermato parte dalla principale.
     if (nonVerificate.length > 0) {
-      if (!conferma?.nuovoInvio)
-        throw erroreSedeNonVerificabile(
-          nonVerificate,
-          nonLeggibili,
-          sede.numIscrSito,
-          sospesi.length > 0
+      if (!doppioneConfermato)
+        throw conConferma(
+          erroreSedeNonVerificabile(
+            nonVerificate,
+            nonLeggibili,
+            sede.numIscrSito,
+            sospesi.length > 0
+          ),
+          daConfermare
         )
       if (nonVerificate.includes(sito)) {
         sito = sede.numIscrSito
@@ -368,7 +398,7 @@ export class CaricaCopiaCartaceaUseCase {
     const presa = await this.copieCartacee.prenotaInvio(tenantId, {
       ...dati,
       margineMs: MARGINE_ESITO_INCERTO_MS,
-      nuovoInvioConfermato: conferma?.nuovoInvio === true,
+      nuovoInvioConfermato: doppioneConfermato,
       ancheSeRegistrata: conferma?.ancheSeRegistrata === true,
     })
     switch (presa.esito) {
@@ -388,13 +418,16 @@ export class CaricaCopiaCartaceaUseCase {
           altroFile: presa.invio.sha256 === sha256 ? null : { nomeFile: presa.invio.nomeFile },
         })
       case 'DOPPIONE_DA_CONFERMARE':
-        throw errorePossibileDoppione({
-          partitoIl: presa.invio.caricataIl ?? new Date(),
-          nomeFile: presa.invio.nomeFile,
-        })
+        throw conConferma(
+          errorePossibileDoppione({
+            partitoIl: presa.invio.caricataIl ?? new Date(),
+            nomeFile: presa.invio.nomeFile,
+          }),
+          daConfermare
+        )
     }
     const { prenotazione } = presa
-    if (conferma?.nuovoInvio || conferma?.ancheSeRegistrata) {
+    if (conferma && (doppioneConfermato || conferma.ancheSeRegistrata)) {
       // PRIMA del POST: senza traccia di chi ha confermato non si invia.
       try {
         await this.audit(
