@@ -633,7 +633,8 @@ export class CaricaCopiaCartaceaUseCase {
 
   /**
    * Le copie da riconoscere su tutte le sedi indicate, ognuna con la sede su cui compare. `nonVerificate`: le sedi
-   * diverse dalla principale che l'ente rifiuta o che non sono piu' attive. Ogni altro errore risale.
+   * diverse dalla principale non piu' attive o rifiutate (403/404), e qualunque sede, principale compresa, di cui
+   * l'ente rifiuta in altro modo l'elenco (`nonLeggibili` = le sole rifiutate). Ogni altro errore risale.
    */
   private async cercaSulleSedi(
     siti: string[],
