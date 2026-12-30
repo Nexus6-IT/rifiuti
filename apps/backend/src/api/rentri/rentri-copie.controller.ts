@@ -54,6 +54,8 @@ const RULE_CONFLITTO = new Set([
   'COPIA_ESITO_ILLEGGIBILE',
   'COPIA_NON_DISPONIBILE',
   'COPIA_SEDE_DA_CONFERMARE',
+  'COPIA_INVIO_IN_ATTESA',
+  'COPIA_INVIO_PRECEDENTE_DA_CONFERMARE',
   'COPIA_ELENCO_NON_LEGGIBILE',
   'XFIR_NON_DISPONIBILE',
   'XFIR_NON_TROVATO',
@@ -221,6 +223,7 @@ export class RentriCopieController {
         note: dto?.note,
         userId,
         confermaSede: dto?.sedeConfermata,
+        tentativoConfermato: dto?.tentativoConfermato,
       })
       return { copia: vista(esito.copia), giaPresente: esito.giaPresente }
     } catch (error) {

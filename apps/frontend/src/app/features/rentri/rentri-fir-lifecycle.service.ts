@@ -392,6 +392,13 @@ export interface ConfermaSedeCopia {
   principale: string
 }
 
+/** Le risposte gia' date alle domande di «Restituisci la copia»: si rimandano tutte insieme. */
+export interface ConfermeCopia {
+  sedeConfermata?: ConfermaSedeCopia
+  /** `details.conferma.tentativo` del 409 `COPIA_INVIO_PRECEDENTE_DA_CONFERMARE`. */
+  tentativoConfermato?: string
+}
+
 /**
  * Client del ciclo di vita del formulario digitale RENTRI (R3): azioni
  * disponibili e accettazione/respingimento del carico. Backend:
@@ -720,13 +727,13 @@ export class RentriFirLifecycleService {
   restituisciCopia(
     firId: string,
     note?: string,
-    sedeConfermata?: ConfermaSedeCopia
+    conferme?: ConfermeCopia
   ): Observable<{ copia: CopiaFir; giaPresente: boolean }> {
     return this.http.post<{ copia: CopiaFir; giaPresente: boolean }>(
       `${this.API_URL}/${firId}/copia-digitale`,
       {
         ...(note ? { note } : {}),
-        ...(sedeConfermata ? { sedeConfermata } : {}),
+        ...conferme,
       }
     )
   }

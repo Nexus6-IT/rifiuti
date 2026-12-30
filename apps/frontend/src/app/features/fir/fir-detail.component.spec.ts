@@ -1841,11 +1841,45 @@ describe('FirDetailComponent', () => {
         expect(rentriFirLifecycleService.restituisciCopia).toHaveBeenCalledOnceWith(
           'fir-1',
           undefined,
-          prima
+          { sedeConfermata: prima }
         )
         // Lo stato è cambiato: la domanda si riapre anche se veniva da una conferma.
         expect(domanda).toHaveBeenCalledTimes(2)
         expect(domanda.calls.mostRecent().args[0].message).toBe('Domanda due')
+      })
+
+      it('restituisci dopo un invio senza esito: si conferma quel tentativo, con la conferma della sede già data', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        const domanda = spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm')
+        const chiede = (error: string, message: string, conferma: object) =>
+          throwError(() => ({
+            status: 409,
+            error: { error, message, details: { conferma } },
+          }))
+        const sede = { nonVerificate: ['A'], principale: 'B' }
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          chiede('COPIA_SEDE_DA_CONFERMARE', 'Sede', sede)
+        )
+        component.restituisciCopiaRentri(firLegatoRentri)
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          chiede('COPIA_INVIO_PRECEDENTE_DA_CONFERMARE', 'Invio di prima', { tentativo: 't-1' })
+        )
+        domanda.calls.mostRecent().args[0].accept!()
+        expect(domanda.calls.mostRecent().args[0].message).toBe('Invio di prima')
+        rentriFirLifecycleService.restituisciCopia.calls.reset()
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          of({ copia: copia({ ruolo: 'DESTINATARIO', stato: 'CARICATA' }), giaPresente: false })
+        )
+
+        domanda.calls.mostRecent().args[0].accept!()
+
+        expect(rentriFirLifecycleService.restituisciCopia).toHaveBeenCalledOnceWith(
+          'fir-1',
+          undefined,
+          { sedeConfermata: sede, tentativoConfermato: 't-1' }
+        )
       })
 
       it('conferma: passa il ruolo scelto e ricarica le copie; errore = pulsante di nuovo attivo', () => {

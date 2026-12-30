@@ -53,7 +53,7 @@ import { RentriFormulariService } from '../rentri/rentri-formulari.service'
 import { RegistryService } from '../registry/registry.service'
 import { Destinatario, Trasportatore } from '../../shared/models/registry.model'
 import {
-  ConfermaSedeCopia,
+  ConfermeCopia,
   RentriFirLifecycleService,
   AllegatoFirRentri,
   AzioneRentri,
@@ -5618,10 +5618,10 @@ export class FirDetailComponent implements OnInit {
   }
 
   /** «Restituisci la copia»: il backend carica l'ultimo xFIR presso l'ente e registra la copia. */
-  restituisciCopiaRentri(fir: FIR, confermata?: ConfermaSedeCopia): void {
+  restituisciCopiaRentri(fir: FIR, conferme?: ConfermeCopia): void {
     this.copiaInCorso.set('restituisci')
-    const richiesta = confermata
-      ? this.rentriFirLifecycleService.restituisciCopia(fir.id, undefined, confermata)
+    const richiesta = conferme
+      ? this.rentriFirLifecycleService.restituisciCopia(fir.id, undefined, conferme)
       : this.rentriFirLifecycleService.restituisciCopia(fir.id)
     richiesta.subscribe({
       next: esito => {
@@ -5638,15 +5638,22 @@ export class FirDetailComponent implements OnInit {
       error: err => {
         this.copiaInCorso.set(null)
         const messaggio = this.extractError(err, 'Impossibile restituire la copia del formulario')
-        // Un'unita' locale non si puo' controllare: se inviare lo decide l'utente, anche di nuovo se lo stato cambia.
-        if (err?.error?.error === 'COPIA_SEDE_DA_CONFERMARE') {
+        // La copia puo' risultare doppia: se inviare lo decide l'utente, anche di nuovo se lo stato cambia.
+        const conferma = err?.error?.details?.conferma
+        const risposta: ConfermeCopia | null =
+          err?.error?.error === 'COPIA_SEDE_DA_CONFERMARE'
+            ? { sedeConfermata: conferma }
+            : err?.error?.error === 'COPIA_INVIO_PRECEDENTE_DA_CONFERMARE'
+              ? { tentativoConfermato: conferma?.tentativo }
+              : null
+        if (risposta) {
           this.confirmationService.confirm({
             header: 'La copia può risultare doppia',
             message: messaggio,
             icon: 'pi pi-exclamation-triangle',
             acceptLabel: 'Restituisci lo stesso',
             rejectLabel: 'Non restituire',
-            accept: () => this.restituisciCopiaRentri(fir, err.error.details?.conferma),
+            accept: () => this.restituisciCopiaRentri(fir, { ...conferme, ...risposta }),
           })
           return
         }

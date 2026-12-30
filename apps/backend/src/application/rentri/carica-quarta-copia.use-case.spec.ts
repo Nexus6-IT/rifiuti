@@ -7,7 +7,10 @@ import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { DestinatariSuccessiviInMemoria } from './destinatari-successivi.in-memoria'
 import { XfirRentriInMemoria } from './xfir-rentri.in-memoria'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
-import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
+import {
+  EsitoIncertoEnteError,
+  segnaRichiestaNonPartita,
+} from '../../infrastructure/rentri/esito-incerto.error'
 
 /** Unitario di `CaricaQuartaCopiaUseCase` (FIR in viaggio P10): ente e archivi simulati, nessuna rete. */
 describe('CaricaQuartaCopiaUseCase', () => {
@@ -89,7 +92,10 @@ describe('CaricaQuartaCopiaUseCase', () => {
       listForTenant: jest.fn().mockResolvedValue([{ numIscrSito: SITO }]),
     }
     const moduli = { moduliAttivi: jest.fn().mockResolvedValue(opzioni.moduli ?? ['rentri']) }
-    const prisma = {
+    const registro: any[] = []
+    const prisma: any = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
       tenant: {
         findUnique: jest
           .fn()
@@ -98,8 +104,18 @@ describe('CaricaQuartaCopiaUseCase', () => {
           ),
       },
       activityLog: {
-        create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
-        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }) => {
+          const riga = { id: `log-${registro.length + 1}`, createdAt: new Date(), ...data }
+          registro.push(riga)
+          return riga
+        }),
+        findMany: jest
+          .fn()
+          .mockImplementation(async ({ where }) =>
+            registro
+              .filter(r => r.firId === where.firId && where.action.in.includes(r.action))
+              .reverse()
+          ),
       },
     }
     const successivi = new DestinatariSuccessiviInMemoria()
@@ -122,11 +138,26 @@ describe('CaricaQuartaCopiaUseCase', () => {
       prisma as any,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    const { create: audit, findFirst: traccia } = prisma.activityLog
-    return { uc, client, xfir, scarica, copie, successivi, unita, audit, traccia }
+    const audit: jest.Mock = prisma.activityLog.create
+    const azioni = () => registro.map(r => r.action)
+    return { uc, client, xfir, scarica, copie, successivi, unita, audit, registro, azioni }
   }
 
   const cmd = (f: FIR) => ({ firId: f.id, tenantId: TENANT })
+
+  const AVVIATO = 'RENTRI_COPIA_DIGITALE_INVIO_AVVIATO'
+  const CHIUSO = 'RENTRI_COPIA_DIGITALE_INVIO_CHIUSO'
+
+  /** Un invio di `minuti` fa rimasto senza chiusura. */
+  const tentativoAperto = (registro: any[], f: FIR, minuti = 11) =>
+    registro.push({
+      id: 'tentativo-1',
+      tenantId: TENANT,
+      firId: f.id,
+      action: AVVIATO,
+      createdAt: new Date(Date.now() - minuti * 60_000),
+      metadata: {},
+    })
 
   it("carica l'ultimo xFIR, attende l'esito e registra la copia DESTINATARIO", async () => {
     const f = fir()
@@ -203,21 +234,15 @@ describe('CaricaQuartaCopiaUseCase', () => {
     const chiesta = () => ({ nonVerificate: [SITO], principale: NUOVA })
 
     describe('dopo un tentativo senza esito certo', () => {
-      const senzaEsito = (traccia: jest.Mock) => traccia.mockResolvedValue({ id: 'incerto-1' })
-
       it('la principale si rilegge prima del POST: se la copia c’è, si adotta e non si invia', async () => {
         const f = fir()
-        const { uc, client, unita, traccia } = costruisci(f)
+        const { uc, client, unita, registro } = costruisci(f)
         cambiata(unita)
-        senzaEsito(traccia)
+        tentativoAperto(registro, f)
         client.elencaCopieDigitaliCaricate.mockImplementation(sulSito(NUOVA))
 
         const esito = await uc.execute(cmd(f))
 
-        expect(traccia).toHaveBeenCalledWith({
-          where: { tenantId: TENANT, firId: f.id, action: 'RENTRI_COPIA_DIGITALE_ESITO_INCERTO' },
-          select: { id: true },
-        })
         expect(esito).toMatchObject({ giaPresente: true, copia: { numIscrSito: NUOVA } })
         expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
       })
@@ -227,8 +252,8 @@ describe('CaricaQuartaCopiaUseCase', () => {
         [503, 'COPIA_ELENCO_NON_LEGGIBILE'],
       ])('elenco della principale non leggibile (%s): %s, non parte', async (status, rule) => {
         const f = fir()
-        const { uc, client, traccia } = costruisci(f)
-        senzaEsito(traccia)
+        const { uc, client, registro } = costruisci(f)
+        tentativoAperto(registro, f)
         client.elencaCopieDigitaliCaricate.mockRejectedValue(
           Object.assign(new Error('x'), { status })
         )
@@ -254,29 +279,13 @@ describe('CaricaQuartaCopiaUseCase', () => {
         'stato dell’elaborazione non letto',
         { esito: Object.assign(new Error('x'), { status: 503 }) },
       ],
-    ])('%s: resta la traccia del tentativo senza esito', async (_, opzioni) => {
+    ])('%s: il tentativo resta aperto', async (_, opzioni) => {
       const f = fir()
-      const { uc, audit } = costruisci(f, opzioni)
+      const { uc, azioni } = costruisci(f, opzioni)
 
       await expect(uc.execute(cmd(f))).rejects.toBeDefined()
 
-      expect(audit).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          firId: f.id,
-          action: 'RENTRI_COPIA_DIGITALE_ESITO_INCERTO',
-        }),
-      })
-    })
-
-    it('un rifiuto certo del POST non lascia la traccia', async () => {
-      const f = fir()
-      const { uc, audit } = costruisci(f, {
-        avvio: Object.assign(new Error('x'), { status: 403 }),
-      })
-
-      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
-
-      expect(audit).not.toHaveBeenCalled()
+      expect(azioni()).toEqual([AVVIATO])
     })
 
     it('la domanda porta le unità non controllate e la principale', async () => {
@@ -673,5 +682,142 @@ describe('CaricaQuartaCopiaUseCase', () => {
 
   it('DomainException ha il rule nei metadata (sanity)', () => {
     expect(DomainException.businessRuleViolation('X', 'y').metadata?.rule).toBe('X')
+  })
+
+  describe('tentativo di invio: scritto prima del POST, chiuso solo su un rifiuto certo', () => {
+    const conStatus = (status: number) => Object.assign(new Error('x'), { status })
+
+    it('l’avvio è scritto PRIMA del POST', async () => {
+      const f = fir()
+      const { uc, client, azioni } = costruisci(f)
+      let primaDelPost: string[] = []
+      client.caricaCopiaDigitale.mockImplementation(async () => {
+        primaDelPost = azioni()
+        return { transazioneId: 'tx-1' }
+      })
+
+      await uc.execute(cmd(f))
+
+      expect(primaDelPost).toEqual([AVVIATO])
+      expect(azioni()).toEqual([AVVIATO, CHIUSO])
+    })
+
+    it('se l’avvio non si scrive la copia non parte', async () => {
+      const f = fir()
+      const { uc, client, audit } = costruisci(f)
+      audit.mockRejectedValue(new Error('db'))
+
+      await expect(uc.execute(cmd(f))).rejects.toThrow('db')
+      expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['400 del POST', { avvio: conStatus(400) }],
+      ['403 del POST', { avvio: conStatus(403) }],
+      ['404 del POST', { avvio: conStatus(404) }],
+      ['richiesta mai partita', { avvio: segnaRichiestaNonPartita(new Error('certificato')) }],
+      ['esito con errore', { esito: { errore: true } }],
+    ])('%s: il tentativo si chiude', async (_, opzioni) => {
+      const f = fir()
+      const { uc, azioni } = costruisci(f, opzioni)
+
+      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+      expect(azioni()).toEqual([AVVIATO, CHIUSO])
+    })
+
+    it.each([403, 404])(
+      '%s leggendo l’esito di un POST accettato: il tentativo resta aperto',
+      async status => {
+        const f = fir()
+        const { uc, azioni } = costruisci(f, { esito: conStatus(status) })
+
+        await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+        expect(azioni()).toEqual([AVVIATO])
+      }
+    )
+
+    it('chiusura non scritta: resta l’errore dell’invio e il tentativo resta aperto', async () => {
+      const f = fir()
+      const { uc, audit, azioni } = costruisci(f, { avvio: conStatus(403) })
+      const scrivi = audit.getMockImplementation()!
+      audit.mockImplementation(async (arg: any) => {
+        if (arg.data.action === CHIUSO) throw new Error('db')
+        return scrivi(arg)
+      })
+
+      await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_NON_CONSENTITA' },
+      })
+      expect(azioni()).toEqual([AVVIATO])
+    })
+
+    it('ente che accetta ma copia non registrata: tentativo aperto e niente secondo invio a caldo', async () => {
+      const f = fir()
+      const { uc, client, copie, azioni } = costruisci(f)
+      jest.spyOn(copie, 'registra').mockRejectedValueOnce(new Error('db'))
+
+      await expect(uc.execute(cmd(f))).rejects.toThrow('db')
+      expect(azioni()).toEqual([AVVIATO])
+
+      await expect(uc.execute(cmd(f))).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_INVIO_IN_ATTESA' },
+      })
+      expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+    })
+
+    it('meno di 10 minuti e copia assente: si attende, con l’ora da cui riprovare', async () => {
+      const f = fir()
+      const { uc, client, registro } = costruisci(f)
+      tentativoAperto(registro, f, 4)
+      const da = new Date(registro[0].createdAt.getTime() + 10 * 60_000).toLocaleTimeString(
+        'it-IT',
+        { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }
+      )
+
+      const e = await uc.execute({ ...cmd(f), tentativoConfermato: 'tentativo-1' }).catch(x => x)
+
+      expect(e.metadata.rule).toBe('COPIA_INVIO_IN_ATTESA')
+      expect(e.metadata.details).toContain(`dalle ${da}`)
+      expect(client.elencaCopieDigitaliCaricate).toHaveBeenCalled()
+      expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['senza conferma', undefined],
+      ['con la conferma di un altro tentativo', 'tentativo-0'],
+    ])('oltre 10 minuti, %s: domanda con l’id del tentativo', async (_, tentativoConfermato) => {
+      const f = fir()
+      const { uc, client, registro } = costruisci(f)
+      tentativoAperto(registro, f)
+
+      const e = await uc.execute({ ...cmd(f), tentativoConfermato }).catch(x => x)
+
+      expect(e.metadata).toMatchObject({
+        rule: 'COPIA_INVIO_PRECEDENTE_DA_CONFERMARE',
+        conferma: { tentativo: 'tentativo-1' },
+      })
+      expect(e.metadata.details).toContain('può essere arrivato')
+      expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+    })
+
+    it('con la conferma di quel tentativo parte, e quella conferma non vale per il successivo', async () => {
+      const f = fir()
+      const { uc, client, registro, azioni } = costruisci(f, {
+        avvio: new EsitoIncertoEnteError(503),
+      })
+      tentativoAperto(registro, f)
+      const comando = { ...cmd(f), tentativoConfermato: 'tentativo-1' }
+
+      await expect(uc.execute(comando)).rejects.toBeDefined()
+      expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+      expect(azioni()).toEqual([AVVIATO, CHIUSO, AVVIATO])
+
+      await expect(uc.execute(comando)).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_INVIO_IN_ATTESA' },
+      })
+      expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+    })
   })
 })

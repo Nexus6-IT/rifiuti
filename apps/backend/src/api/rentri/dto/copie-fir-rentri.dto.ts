@@ -5,6 +5,7 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator'
@@ -42,6 +43,15 @@ export class RestituisciCopiaFirRentriDto {
   @ValidateNested()
   @Type(() => SedeConfermataCopiaDto)
   sedeConfermata?: SedeConfermataCopiaDto
+
+  /** Conferma dopo il 409 COPIA_INVIO_PRECEDENTE_DA_CONFERMARE: `details.conferma.tentativo`. */
+  @ApiPropertyOptional({
+    description:
+      'Conferma dopo il 409 COPIA_INVIO_PRECEDENTE_DA_CONFERMARE: vale solo per il tentativo indicato.',
+  })
+  @IsOptional()
+  @IsUUID()
+  tentativoConfermato?: string
 
   /** Non ha effetto: accettato perche' chi lo manda riceva la domanda, non un 400. */
   @IsOptional()

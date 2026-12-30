@@ -141,6 +141,35 @@ describe('RentriCopieController', () => {
     })
   })
 
+  it('passa il tentativo confermato', async () => {
+    carica.execute.mockResolvedValue({
+      copia: copia({ ruolo: 'DESTINATARIO' }),
+      giaPresente: false,
+    })
+    await controller.restituisci('f', 'B', 'u1', REQ, { tentativoConfermato: 't-1' })
+    expect(carica.execute).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tentativoConfermato: 't-1' })
+    )
+  })
+
+  it.each([
+    ['COPIA_INVIO_PRECEDENTE_DA_CONFERMARE', { conferma: { tentativo: 't-1' } }],
+    ['COPIA_INVIO_IN_ATTESA', {}],
+  ])('409 %s: codice in `error`', async (regola, extra: { conferma?: object }) => {
+    carica.execute.mockRejectedValue(
+      extra.conferma
+        ? richiestaDiConferma(regola, 'x', extra.conferma)
+        : DomainException.businessRuleViolation(regola, 'x')
+    )
+
+    expect(await corpo(controller.restituisci('f', 'B', 'u1', REQ, {}))).toMatchObject({
+      statusCode: 409,
+      error: regola,
+      message: 'x',
+      ...(extra.conferma ? { details: extra } : {}),
+    })
+  })
+
   it('POST conferma: passa il ruolo', async () => {
     conferma.execute.mockResolvedValue({
       copia: copia({ stato: 'CONFERMATA' }),
