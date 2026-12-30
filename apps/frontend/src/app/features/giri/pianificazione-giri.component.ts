@@ -1022,7 +1022,8 @@ export class PianificazioneGiriComponent implements OnDestroy {
    */
   @HostListener('window:beforeunload', ['$event'])
   primaDiChiudere(evento: Event): void {
-    if (this.nonSalvato() && !this.ricaricaVoluta.inCorso) evento.preventDefault()
+    const daPerdere = this.nonSalvato() || this.attesa() === 'CONFERMA'
+    if (daPerdere && !this.ricaricaVoluta.inCorso) evento.preventDefault()
   }
 
   cambiaData(d: string | null): void {
