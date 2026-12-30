@@ -89,8 +89,9 @@ export function eInvioInSospeso(c: {
 /**
  * Identificativo provvisorio dell'invio di un file per un numero FIR da un'unita' locale. Il numero ne fa parte: la
  * stessa scansione puo' valere per piu' FIR, e ognuno ha la sua prenotazione. Il tentativo incerto della stessa
- * scansione dalla stessa unita' (anche col vecchio formato, solo impronta) si riusa, come una riga liberata. Da
- * un'altra unita' nasce una riga nuova: finche' l'esito del primo invio e' ignoto, la sua unita' va riletta.
+ * scansione dalla stessa unita' (anche col vecchio formato, solo impronta) si riusa, come la sua riga liberata. Da
+ * un'altra unita' nasce una riga nuova: finche' l'esito del primo invio e' ignoto, la sua unita' va riletta. Di
+ * un'altra unita' si riusa solo la riga liberata con l'identificativo base: le altre hanno l'unita' nel nome.
  */
 export function identificativoProvvisorio(
   copie: readonly Pick<
@@ -100,13 +101,13 @@ export function identificativoProvvisorio(
   richiesta: Pick<RichiestaInvioCopia, 'sha256' | 'numeroFir' | 'numIscrSito'>
 ): string {
   const mie = copie.filter(c => eEsitoIncerto(c) && c.sha256 === richiesta.sha256)
-  const riuso =
-    mie.find(c => c.numIscrSito === richiesta.numIscrSito) ?? mie.find(c => c.caricataIl === null)
-  if (riuso) return riuso.identificativoEnte
+  const stessaUnita = mie.find(c => c.numIscrSito === richiesta.numIscrSito)
+  if (stessaUnita) return stessaUnita.identificativoEnte
   const conImpronta = (impronta: string): string =>
     `${PREFISSO_ESITO_INCERTO}${impronta.slice(0, 32)}:${richiesta.numeroFir}`
   const base = conImpronta(richiesta.sha256)
-  if (!copie.some(c => c.identificativoEnte === base)) return base
+  const rigaBase = copie.find(c => c.identificativoEnte === base)
+  if (!rigaBase || rigaBase.caricataIl === null) return base
   return conImpronta(
     createHash('sha256').update(`${richiesta.sha256}|${richiesta.numIscrSito}`).digest('hex')
   )

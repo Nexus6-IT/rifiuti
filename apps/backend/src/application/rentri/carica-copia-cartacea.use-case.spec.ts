@@ -4,7 +4,7 @@ import { DomainException } from '../../domain/shared/domain-exception'
 import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import { CaricaCopiaCartaceaUseCase } from './carica-copia-cartacea.use-case'
 import { CopieCartaceeRentriInMemoria } from './copie-cartacee-rentri.in-memoria'
-import { eInvioInSospeso } from './copie-cartacee-rentri.port'
+import { eInvioInSospeso, identificativoProvvisorio } from './copie-cartacee-rentri.port'
 import { CopieRentriInMemoria } from './copie-rentri.in-memoria'
 import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 import { TenantSenzaCertificatoRentriError } from '../../infrastructure/rentri/rentri-credential.resolver'
@@ -341,6 +341,32 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: SITO })
       // La riga del tentativo di A diventa quella riconosciuta; resta solo quella di B senza esito.
       expect(cartacee.righe.map(r => r.numIscrSito).sort()).toEqual([SITO, NUOVA])
+    })
+
+    it('tre unità locali: un invio non sovrascrive il tentativo incerto di un’altra', () => {
+      const sha256 = 'c'.repeat(64)
+      const righe: Parameters<typeof identificativoProvvisorio>[0][number][] = []
+      const prenota = (numIscrSito: string) => {
+        const identificativoEnte = identificativoProvvisorio(righe, {
+          sha256,
+          numeroFir: NUMERO,
+          numIscrSito,
+        })
+        const riga = righe.find(r => r.identificativoEnte === identificativoEnte)
+        if (riga) Object.assign(riga, { numIscrSito, caricataIl: new Date() })
+        else righe.push({ identificativoEnte, sha256, numIscrSito, caricataIl: new Date() })
+        return identificativoEnte
+      }
+      const A = prenota(SITO)
+      prenota(NUOVA)
+      righe[1].caricataIl = null // rifiutato: riga libera
+      const C = prenota('OP1234ABC000004-AB0004')
+      const B = prenota(NUOVA)
+
+      expect(new Set([A, B, C]).size).toBe(3)
+      expect(righe.map(r => r.numIscrSito).sort()).toEqual(
+        [SITO, NUOVA, 'OP1234ABC000004-AB0004'].sort()
+      )
     })
 
     it('il nuovo invio confermato parte dalla sede del tentativo incerto', async () => {
