@@ -55,7 +55,7 @@ import { richiestaDiConferma } from './richiesta-di-conferma'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Risposte al POST con cui l'ente dice di non averlo acquisito (423/429: non elaborato). */
-const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
+export const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
   400, 401, 403, 404, 413, 415, 422, 423, 429,
 ])
 

@@ -734,6 +734,38 @@ describe('CaricaQuartaCopiaUseCase', () => {
       expect(azioni()).toEqual([AVVIATO, CHIUSO])
     })
 
+    it.each([401, 413, 415, 422, 423, 429])(
+      '%s del POST: l’ente non ha elaborato, il tentativo si chiude e basta riprovare',
+      async status => {
+        const f = fir()
+        const { uc, client, azioni } = costruisci(f)
+        client.caricaCopiaDigitale.mockRejectedValueOnce(conStatus(status))
+
+        await expect(uc.execute(cmd(f))).rejects.toMatchObject({ status })
+        expect(azioni()).toEqual([AVVIATO, CHIUSO])
+
+        await expect(uc.execute(cmd(f))).resolves.toMatchObject({ giaPresente: false })
+      }
+    )
+
+    it.each([408, 409, 500])('%s del POST: non è un rifiuto certo, resta aperto', async status => {
+      const f = fir()
+      const { uc, azioni } = costruisci(f, { avvio: conStatus(status) })
+
+      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+      expect(azioni()).toEqual([AVVIATO])
+    })
+
+    it('429 leggendo l’esito di un POST accettato: il tentativo resta aperto', async () => {
+      const f = fir()
+      const { uc, azioni } = costruisci(f, { esito: conStatus(429) })
+
+      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+      expect(azioni()).toEqual([AVVIATO])
+    })
+
     it.each([403, 404])(
       '%s leggendo l’esito di un POST accettato: il tentativo resta aperto',
       async status => {

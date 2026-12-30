@@ -23,6 +23,7 @@ import {
   eRichiestaNonPartita,
 } from '../../infrastructure/rentri/esito-incerto.error'
 import { eElencoNonLeggibile } from './errore-ente-sanificato'
+import { STATUS_RIFIUTO_CERTO } from './carica-copia-cartacea.use-case'
 import { richiestaDiConferma } from './richiesta-di-conferma'
 
 export interface ComandoCaricaQuartaCopia {
@@ -273,9 +274,16 @@ export class CaricaQuartaCopiaUseCase {
         }
       }
     } catch (errore) {
-      if (!avviato && eRichiestaNonPartita(errore)) await rifiutoCerto()
-      if (errore instanceof DomainException) throw errore
       const status = (errore as { status?: unknown } | null)?.status
+      // Richiesta mai partita, o risposta con cui l'ente dice di non averla acquisita. 400, 403 e 404 si chiudono piu'
+      // sotto: sul 400 prima si cerca la copia.
+      const nonAcquisita =
+        eRichiestaNonPartita(errore) ||
+        (typeof status === 'number' &&
+          ![400, 403, 404].includes(status) &&
+          STATUS_RIFIUTO_CERTO.has(status))
+      if (!avviato && nonAcquisita) await rifiutoCerto()
+      if (errore instanceof DomainException) throw errore
       if (errore instanceof EsitoIncertoEnteError) {
         // Il POST e' partito una volta sola (5xx, timeout o connessione chiusa: mai ripetuto) e non si sa se l'ente
         // l'ha acquisito: come per il «gia' caricata», se la copia c'e' presso l'ente e' quella. Altrimenti (o se la
