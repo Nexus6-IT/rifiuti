@@ -210,6 +210,18 @@ describe('TenantService — fine della prova', () => {
     expect(prisma.tenant.update).not.toHaveBeenCalled()
   })
 
+  it.each(['2027-01-15', null])(
+    "con un abbonamento Stripe registrato fineProva (%s) e' rifiutata",
+    async fineProva => {
+      const { service, prisma } = con({ stripeSubscriptionId: 'sub_1' })
+
+      await expect(service.update(superAdmin, TENANT, { fineProva } as any)).rejects.toThrow(
+        'La scadenza la governa l’abbonamento Stripe'
+      )
+      expect(prisma.tenant.update).not.toHaveBeenCalled()
+    }
+  )
+
   it.each<[string, string]>([
     ['TRIAL', 'ACTIVE'],
     ['ACTIVE', 'TRIAL'],

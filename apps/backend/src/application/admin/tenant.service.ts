@@ -128,6 +128,11 @@ export class TenantService {
     nuovoStato: SubscriptionStatus | undefined,
     fineProva?: string | null
   ): { subscriptionEnd?: Date | null } {
+    if (fineProva !== undefined && attuale.stripeSubscriptionId) {
+      throw new BadRequestException(
+        'La scadenza la governa l’abbonamento Stripe: la fine della prova non si imposta a mano.'
+      )
+    }
     const stato = nuovoStato ?? attuale.subscriptionStatus
     if (fineProva !== undefined && !attuale.parentTenantId) {
       if (stato === SubscriptionStatus.TRIAL) {

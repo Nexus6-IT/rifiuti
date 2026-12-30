@@ -574,7 +574,7 @@ function giornoFineProva(t: Tenant): string {
                     appendTo="body"
                   ></p-dropdown>
                 </div>
-                @if (form.subscriptionStatus === 'TRIAL' && !isFiglia()) {
+                @if (form.subscriptionStatus === 'TRIAL' && !isFiglia() && !haAbbonamento()) {
                   <div class="field col-12 md:col-6">
                     <label for="t-fine-prova">Fine della prova (facoltativa)</label>
                     <input
@@ -1063,6 +1063,11 @@ export class TenantAdminComponent implements OnInit {
     return this.editMode() && !!this.selectedTenant?.parentTenantId
   }
 
+  /** Con un abbonamento Stripe registrato la scadenza la governa Stripe. */
+  haAbbonamento(): boolean {
+    return this.editMode() && !!this.selectedTenant?.stripeSubscriptionId
+  }
+
   // --- Creazione / modifica ---
   openCreateDialog(): void {
     this.editMode.set(false)
@@ -1362,7 +1367,7 @@ export class TenantAdminComponent implements OnInit {
   /** Solo se cambiata: riscriverla sposterebbe a fine giornata una scadenza scritta da Stripe. */
   private fineProvaDaInviare(): Pick<CreateTenantDto, 'fineProva'> {
     const { subscriptionStatus, fineProva } = this.form
-    if (subscriptionStatus !== 'TRIAL' || this.isFiglia()) return {}
+    if (subscriptionStatus !== 'TRIAL' || this.isFiglia() || this.haAbbonamento()) return {}
     return fineProva === this.fineProvaIniziale ? {} : { fineProva: fineProva || null }
   }
 

@@ -61,7 +61,7 @@ export const GUIDA_AZIENDE: GuidaPagina = {
         'Premi **Salva modifiche**.',
       ],
       risultato:
-        'Il giorno indicato è compreso. Dal giorno dopo l’azienda non può creare utenti, né creare o modificare FIR, finché non sceglie un piano. Senza data la prova non scade.',
+        'Il giorno indicato è compreso. Dal giorno dopo l’azienda non può creare utenti, né creare o modificare FIR, finché non sceglie un piano. Senza data la prova non scade. Con un abbonamento il campo non c’è.',
     },
     {
       titolo: 'Per sospendere o riattivare un’azienda',

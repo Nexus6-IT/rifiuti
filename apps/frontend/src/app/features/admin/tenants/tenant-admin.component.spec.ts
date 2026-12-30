@@ -176,6 +176,11 @@ describe('TenantAdminComponent - Numero REA', () => {
       expect(campo()).toBeNull()
     })
 
+    it('con un abbonamento Stripe il campo non c’e’', async () => {
+      await apri(tenant({ stripeSubscriptionId: 'sub_1' }))
+      expect(campo()).toBeNull()
+    })
+
     it('invia il giorno cambiato', async () => {
       await apri(tenant())
       await scrivi(campo()!, '2027-03-31')
