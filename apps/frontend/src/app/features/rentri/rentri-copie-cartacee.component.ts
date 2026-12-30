@@ -730,8 +730,9 @@ export class RentriCopieCartaceeComponent implements OnInit {
     return scansioneInAttesa(s)
   }
 
-  /** Perche' la scansione non serve piu', o `null`. */
   readonly motivoErrore = motivoErroreScansione
+
+  /** Perche' la scansione non serve piu', o `null`. */
   avvisoScansione(s: ScansioneDifferita): string | null {
     return testoAvvisoScansione(s)
   }

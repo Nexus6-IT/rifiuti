@@ -430,8 +430,9 @@ export class RiallineamentoComponent implements OnChanges {
       v.scansioneSalvata?.avviso !== 'FIR_ANNULLATO'
     )
   }
-  /** Perche' la scansione salvata non serve piu', o `null`. */
   readonly motivoErrore = motivoErroreScansione
+
+  /** Perche' la scansione salvata non serve piu', o `null`. */
   readonly avvisoScansione = testoAvvisoScansione
 
   /** L'utente ha risposto alla domanda del backend: si ripete la stessa richiesta con la conferma. */
