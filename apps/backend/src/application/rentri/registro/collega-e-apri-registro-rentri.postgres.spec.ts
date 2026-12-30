@@ -145,6 +145,18 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
     return { tenantId: t.id, registroId: registro.id, numIscrSito, unitaLocaleId: sede?.id ?? null }
   }
 
+  /** Torna quando una sessione del database e' ferma in attesa di un lock. */
+  async function qualcunoAspettaUnLock() {
+    for (let i = 0; i < 100; i++) {
+      await new Promise(r => setTimeout(r, 20))
+      const righe = await owner.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`
+      if (righe[0].n > 0) return
+    }
+    throw new Error('nessuna sessione in attesa di un lock')
+  }
+
   const registroDi = (id: string) => owner.registroRifiuti.findUniqueOrThrow({ where: { id } })
   const audit = (tenantId: string, action: string) =>
     owner.activityLog.findMany({ where: { tenantId, action } })
@@ -372,18 +384,35 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
             () => null,
             (errore: unknown) => errore
           )
-        let inAttesa = 0
-        for (let i = 0; i < 100 && inAttesa === 0; i++) {
-          await new Promise(r => setTimeout(r, 20))
-          const righe = await owner.$queryRaw<{ n: number }[]>`
-            SELECT count(*)::int AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock'`
-          inAttesa = righe[0].n
-        }
-        expect(inAttesa).toBeGreaterThan(0)
+        await qualcunoAspettaUnLock()
       })
       expect(await manuale).toBeInstanceOf(TrasmissioneNonModificabileError)
       expect((await registroDi(a.registroId)).identificativoRentri).toBeNull()
+    })
+
+    it("cambiare solo l'invio automatico non riscrive il collegamento appena confermato da `apri`", async () => {
+      const a = await azienda()
+      await owner.registroRifiuti.update({
+        where: { id: a.registroId },
+        data: { rentriAperturaRichiestaIl: new Date() },
+      })
+      const impostazioni = new ImpostazioniRentriRegistroService(app, finto as any, logger)
+      let manuale!: Promise<unknown>
+      // La transazione del proprietario fa la parte finale di `apri`: stesso lock, collegamento
+      // salvato e prenotazione azzerata.
+      await owner.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rentri-registro-apertura|' + a.registroId}))`
+        await tx.registroRifiuti.update({
+          where: { id: a.registroId },
+          data: { identificativoRentri: 'RAB12CD34E5', rentriAperturaRichiestaIl: null },
+        })
+        manuale = impostazioni.imposta(a.tenantId, utenteId, 'ADMIN', a.registroId, {
+          invioAutomatico: false,
+        })
+        await qualcunoAspettaUnLock()
+      })
+      await manuale
+      expect((await registroDi(a.registroId)).identificativoRentri).toBe('RAB12CD34E5')
     })
 
     it("togliere l'identificativo a mano azzera i dati letti da RENTRI", async () => {
