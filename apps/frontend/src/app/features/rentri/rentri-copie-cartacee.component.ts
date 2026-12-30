@@ -296,7 +296,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                 data-testid="copie-cartacee-invia"
               ></p-button>
               @if (scansioneInCaricamento()) {
-                <small class="text-secondary block mt-2" role="status">{{ motivoOccupato }}</small>
+                <!-- Senza role: lo annuncia gia' la tabella delle scansioni salvate. -->
+                <small class="text-secondary block mt-2">{{ motivoOccupato }}</small>
               }
             </div>
           </form>
@@ -309,9 +310,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
               Salvate mentre l'ente non era disponibile. Si caricano all'ente a continuità chiusa
               (anche dalla voce di riallineamento); «Elimina» cancella il file.
             </p>
-            @if (occupato()) {
-              <p class="text-secondary" role="status">{{ motivoOccupato }}</p>
-            }
+            <!-- Sempre presente, così il lettore di schermo ne annuncia il cambio. -->
+            <p class="text-secondary" role="status">{{ occupato() ? motivoOccupato : '' }}</p>
             <p-table [value]="scansioniVisibili()" dataKey="id">
               <ng-template pTemplate="header">
                 <tr>

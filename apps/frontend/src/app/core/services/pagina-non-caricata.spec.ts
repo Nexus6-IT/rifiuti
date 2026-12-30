@@ -14,6 +14,7 @@ import {
   pezzoNonCaricato,
 } from './pagina-non-caricata'
 import { RICARICA_PAGINA } from './ricarica-pagina'
+import { ScrittureInVolo } from './scritture-in-volo'
 
 @Component({ standalone: true, template: 'pagina' })
 class Pagina {}
@@ -188,6 +189,57 @@ describe('Pagina non caricata', () => {
     vai('/pagina')
     expect(ricarica).not.toHaveBeenCalled()
     expect(testo()).toContain('Non è stato possibile caricare')
+    chiudi()
+  }))
+
+  it('server irraggiungibile: nessun tentativo segnato, la volta dopo si ricarica da sola', fakeAsync(() => {
+    raggiungibile = false
+    avvia()
+    vai('/casa')
+    vai('/pagina')
+    raggiungibile = true
+    pulsante('pnc-resta')!.click()
+    aggiorna()
+    vai('/pagina')
+    expect(ricarica).toHaveBeenCalledOnceWith('/pagina')
+    chiudi()
+  }))
+
+  it('andati altrove durante la verifica: nessun tentativo segnato per quell indirizzo', fakeAsync(() => {
+    let rispondi!: (v: boolean) => void
+    raggiungibile = new Promise<boolean>(r => (rispondi = r))
+    avvia()
+    vai('/casa')
+    vai('/pagina')
+    vai('/modulo')
+    rispondi(true)
+    aggiorna()
+    raggiungibile = true
+    vai('/pagina')
+    expect(ricarica).toHaveBeenCalledOnceWith('/pagina')
+    chiudi()
+  }))
+
+  it('scrittura in volo: non si ricarica da soli, si chiede; finita quella si ricarica', fakeAsync(() => {
+    avvia()
+    vai('/casa')
+    const scritture = TestBed.inject(ScrittureInVolo)
+    scritture.quante = 1
+    vai('/pagina')
+    expect(ricarica).not.toHaveBeenCalled()
+    expect(testo()).toContain('Non è stato possibile caricare')
+    expect(testo()).toContain('Un salvataggio è in corso: attendi')
+    expect(testo()).not.toContain('modifiche non salvate')
+
+    scritture.quante = 0
+    aggiorna()
+    expect(testo()).not.toContain('salvataggio è in corso')
+    expect(testo()).toContain('modifiche non salvate')
+    expect(ricarica).not.toHaveBeenCalled()
+    pulsante('pnc-resta')!.click()
+    aggiorna()
+    vai('/pagina')
+    expect(ricarica).toHaveBeenCalledOnceWith('/pagina')
     chiudi()
   }))
 

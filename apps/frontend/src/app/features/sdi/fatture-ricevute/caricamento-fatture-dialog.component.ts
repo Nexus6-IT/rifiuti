@@ -17,6 +17,7 @@ import { EMPTY, Observable, Subject, Subscription, defer, from, of, throwError, 
 import { catchError, concatMap, map, retry, takeUntil, tap } from 'rxjs/operators'
 import { aziendaCambiata } from '../../../core/interceptors/scrittura-bloccata.interceptor'
 import { codiceErrore } from '../../listino/errori-azione'
+import { AuthService } from '../../../core/services/auth.service'
 import { RicaricaVoluta } from '../../../core/services/ricarica-pagina'
 import { RipristinaFocusDirective } from '../../../shared/directives/ripristina-focus.directive'
 import { EsitoArchiviazioneFile, testoMotivoScarto } from './fatture-ricevute.model'
@@ -281,6 +282,7 @@ function troppoGrande(file: File): string | null {
 export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
   private readonly servizio = inject(FattureRicevuteService)
   private readonly ricaricaVoluta = inject(RicaricaVoluta)
+  private readonly auth = inject(AuthService)
 
   @Input() visible = false
   @Output() readonly chiuso = new EventEmitter<void>()
@@ -347,7 +349,10 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
       .subscribe({
         complete: () => {
           this.inCorso.set(false)
-          if (this.daRileggere) this.caricate.emit()
+          // Con un token di un'altra azienda si leggerebbe il suo elenco sotto questa pagina.
+          if (this.daRileggere && this.auth.eDellaScheda(this.auth.getAccessToken())) {
+            this.caricate.emit()
+          }
         },
       })
   }

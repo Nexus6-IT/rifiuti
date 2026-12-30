@@ -592,6 +592,33 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(bottone('scansione-carica-sc2').disabled).toBeFalse()
       })
 
+      it('scansione in volo: il motivo si annuncia una volta sola', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        continuita.caricaScansione.and.returnValue(new Subject<never>())
+        fixture.detectChanges()
+        bottone('scansione-carica-sc1').click()
+        fixture.detectChanges()
+        const annunci = Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll('[role="status"]')
+        ).filter(e => e.textContent?.includes('caricamento in corso'))
+        expect(annunci.length).toBe(1)
+      })
+
+      it('la riga del motivo c e sempre, vuota, e cambia testo con la scansione in volo', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        continuita.caricaScansione.and.returnValue(new Subject<never>())
+        fixture.detectChanges()
+        const righe = () =>
+          q('copie-cartacee-salvate')!.querySelectorAll<HTMLElement>('[role="status"]')
+        expect(righe().length).toBe(1)
+        const riga = righe()[0]
+        expect(riga.textContent!.trim()).toBe('')
+        bottone('scansione-carica-sc1').click()
+        fixture.detectChanges()
+        expect(righe()[0]).toBe(riga)
+        expect(riga.textContent).toContain('caricamento in corso')
+      })
+
       it('scansione e caricamento a mano insieme: parte solo il primo, nei due sensi', () => {
         setup('OPERATOR', [], { scansioni: due })
         const inVolo = new Subject<never>()

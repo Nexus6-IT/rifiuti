@@ -7,6 +7,7 @@ import {
   Router,
 } from '@angular/router'
 import { RICARICA_PAGINA } from './ricarica-pagina'
+import { ScrittureInVolo } from './scritture-in-volo'
 
 /**
  * Dopo un tentativo automatico, per quanto tempo lo stesso indirizzo non si ricarica piu' da solo.
@@ -74,8 +75,11 @@ export class PaginaNonCaricataService {
   }
 }
 
-/** Segna il tentativo per l'indirizzo; falso se ce n'e' gia' stato uno da poco, o se non si puo' segnare. */
-function primoTentativo(indirizzo: string): boolean {
+/**
+ * Falso se per l'indirizzo c'e' gia' stato un tentativo da poco, o se non si puo' leggere o segnare.
+ * Con `segna` il tentativo si registra: solo quando si ricarica davvero.
+ */
+function primoTentativo(indirizzo: string, segna = false): boolean {
   // Il frammento puo' portare i token del login: non si salva.
   const chiave = indirizzo.split('#')[0]
   const adesso = Date.now()
@@ -87,7 +91,9 @@ function primoTentativo(indirizzo: string): boolean {
       Object.entries(salvati).filter(([, quando]) => adesso - quando < FINESTRA_TENTATIVO_MS)
     )
     if (chiave in recenti) return false
-    sessionStorage.setItem(CHIAVE_TENTATIVI, JSON.stringify({ ...recenti, [chiave]: adesso }))
+    if (segna) {
+      sessionStorage.setItem(CHIAVE_TENTATIVI, JSON.stringify({ ...recenti, [chiave]: adesso }))
+    }
     return true
   } catch {
     return false
@@ -110,6 +116,7 @@ export function seguiPagineNonCaricate(): void {
   const avviso = inject(PaginaNonCaricataService)
   const ricarica = inject(RICARICA_PAGINA)
   const raggiungibile = inject(SERVER_RAGGIUNGIBILE)
+  const scritture = inject(ScrittureInVolo)
   let corrente = 0
   let uscitaConfermata = false
 
@@ -139,7 +146,10 @@ export function seguiPagineNonCaricate(): void {
       // Safari prima della 16 non ha `AbortSignal.timeout`: non si sa, quindi decide l'utente.
     }
     if (corrente !== id) return // Intanto l'utente e' andato altrove.
-    if (!risponde) return avviso.mostra(richiesta)
+    // Una scrittura non conclusa andrebbe persa ricaricando: decide l'utente.
+    if (!risponde || scritture.quante > 0 || !primoTentativo(url, true)) {
+      return avviso.mostra(richiesta)
+    }
     // Il router ha gia' riportato la barra all'indirizzo di prima, quindi si va davvero altrove.
     ricarica(url)
   }

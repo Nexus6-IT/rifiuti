@@ -9,6 +9,7 @@ import {
   MAX_NUOVI_TENTATIVI,
   TETTO_OCCUPATO_MS,
 } from './caricamento-fatture-dialog.component'
+import { AuthService } from '../../../core/services/auth.service'
 import { RicaricaVoluta } from '../../../core/services/ricarica-pagina'
 import { esitoFile } from './fatture-ricevute.fixture'
 import { EsitoArchiviazioneFile } from './fatture-ricevute.model'
@@ -25,12 +26,18 @@ describe('CaricamentoFattureDialogComponent', () => {
   let comp: CaricamentoFattureDialogComponent
   let servizio: jasmine.SpyObj<FattureRicevuteService>
   let caricate: number
+  let eDellaScheda: jasmine.Spy
 
   beforeEach(() => {
     servizio = jasmine.createSpyObj('FattureRicevuteService', ['carica'])
+    eDellaScheda = jasmine.createSpy('eDellaScheda').and.returnValue(true)
     TestBed.configureTestingModule({
       imports: [CaricamentoFattureDialogComponent],
-      providers: [provideNoopAnimations(), { provide: FattureRicevuteService, useValue: servizio }],
+      providers: [
+        provideNoopAnimations(),
+        { provide: FattureRicevuteService, useValue: servizio },
+        { provide: AuthService, useValue: { eDellaScheda, getAccessToken: () => 'token' } },
+      ],
     })
     fixture = TestBed.createComponent(CaricamentoFattureDialogComponent)
     comp = fixture.componentInstance
@@ -353,6 +360,31 @@ describe('CaricamentoFattureDialogComponent', () => {
       expect(caricate).toBe(attese)
     })
   }
+
+  it('azienda cambiata dopo un file archiviato: l’elenco non si rilegge col token nuovo', () => {
+    const risposte = [
+      () => of({ esiti: [esitoFile()], ignorati: 0 }),
+      () => {
+        eDellaScheda.and.returnValue(false)
+        return throwError(() => ({ status: 403, error: { error: 'AZIENDA_CAMBIATA' } }))
+      },
+    ]
+    servizio.carica.and.callFake(() => risposte.shift()!())
+    scegli(xml('a.xml'), xml('b.xml'))
+    expect(comp.inCorso()).toBeFalse()
+    expect(caricate).toBe(0)
+  })
+
+  it('azienda cambiata con l’ultimo file in volo: l’elenco non si rilegge', () => {
+    const risposta = new Subject<Risposta>()
+    servizio.carica.and.returnValue(risposta)
+    scegli(xml('a.xml'))
+    eDellaScheda.and.returnValue(false)
+    risposta.next({ esiti: [esitoFile()], ignorati: 0 })
+    risposta.complete()
+    expect(comp.inCorso()).toBeFalse()
+    expect(caricate).toBe(0)
+  })
 
   it('basta una fattura archiviata fra le altre: l’elenco si rilegge una volta', () => {
     const esiti = [esitoFile(), esitoFile({ esito: 'RIFIUTATO' })]
