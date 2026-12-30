@@ -42,6 +42,8 @@ describe('Elenco FIR (Postgres reale, ruolo wasteflow_app)', () => {
   let tenantId = ''
   let userId = ''
   let rottoId = ''
+  let continuitaId = ''
+  let periodoId = ''
   const sfx = Date.now().toString().slice(-8)
 
   const nelTenant = <T>(fn: () => Promise<T>): Promise<T> =>
@@ -122,12 +124,46 @@ describe('Elenco FIR (Postgres reale, ruolo wasteflow_app)', () => {
         },
       })
       if (i === 6) rottoId = fir.id
+      if (i === 8) continuitaId = fir.id
     }
+
+    // Il piu' recente e' nato in continuita' RENTRI e ha consumato un numero vidimato.
+    periodoId = (
+      await owner.rentriContinuitaPeriodo.create({
+        data: {
+          tenantId,
+          apertoIl: new Date('2026-01-09T08:00:00Z'),
+          motivoApertura: 'prova',
+          statoEnteAllApertura: {},
+        },
+      })
+    ).id
+    // Il periodo si scrive solo con la transizione da bozza a emesso (trigger K3).
+    await owner.fIR.update({
+      where: { id: continuitaId },
+      data: { continuitaPeriodoId: periodoId, status: 'AWAITING_CARRIER' },
+    })
+    await owner.rentriNumeroVidimato.create({
+      data: {
+        tenantId,
+        numIscrSito: 'SITO-EL',
+        codiceBlocco: `BLK-${sfx}`,
+        progressivo: 1,
+        numeroFir: `NUM-${sfx}`,
+        qrCodeBytes: 'cXI=',
+        stato: 'USATO',
+        firId: continuitaId,
+        dataVidimazione: new Date(),
+        dataConsumo: new Date(),
+      },
+    })
   })
 
   afterAll(async () => {
     if (tenantId) {
+      await owner.rentriNumeroVidimato.deleteMany({ where: { tenantId } })
       await owner.fIR.deleteMany({ where: { tenantId } })
+      await owner.rentriContinuitaPeriodo.deleteMany({ where: { tenantId } })
       await owner.user.deleteMany({ where: { tenantId } })
       await cancellaAziendeDiProva(owner, tenantId)
     }
@@ -161,6 +197,36 @@ describe('Elenco FIR (Postgres reale, ruolo wasteflow_app)', () => {
     expect(esito.total).toBe(attesi.length)
     expect(esito.totalPages).toBe(Math.ceil(attesi.length / limit))
     expect(esito.nonLeggibili).toBe(1)
+  })
+
+  const gennaio = (giorno: number) => new Date(Date.UTC(2026, 0, giorno))
+
+  it.each<[string, ListFIRsQuery['filters'], number, number]>([
+    ['per codice CER', { cerCode: '160601' }, 2, 1],
+    ['per periodo', { dataFrom: gennaio(2), dataTo: gennaio(5) }, 4, 0],
+    ['per CER e data', { cerCode: '150101', dataFrom: gennaio(8) }, 2, 0],
+    ['per periodo e ricerca', { dataTo: gennaio(5), cerca: 'beta' }, 2, 0],
+  ])('%s: stessi FIR del calcolo in memoria', async (_nome, filtri, totale, nonLeggibili) => {
+    const tutti = await nelTenant(() =>
+      repo.findByTenant(tenantId, filtri, { onNonLeggibile: () => undefined })
+    )
+    const attesi = tutti.filter(
+      f => !filtri?.cerca || f.produttore?.ragioneSociale.toLowerCase().includes(filtri.cerca)
+    )
+
+    const esito = await elenco(filtri, { page: 1, limit: 3 })
+
+    expect(vista(esito.items)).toEqual(vista(attesi.slice(0, 3)))
+    expect(esito.total).toBe(totale)
+    expect(esito.nonLeggibili).toBe(nonLeggibili)
+  })
+
+  it('la pagina porta periodo di continuita e numero vidimato', async () => {
+    const [primo] = (await elenco(undefined, { page: 1, limit: 2 })).items
+
+    expect(primo.id).toBe(continuitaId)
+    expect(primo.continuita?.periodoId).toBe(periodoId)
+    expect(primo.numeroVidimatoConsumato).toBe(`NUM-${sfx}`)
   })
 
   it('carica le relazioni solo per i FIR della pagina', async () => {
