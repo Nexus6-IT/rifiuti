@@ -249,10 +249,10 @@ export class BillingService {
           nuovo ||
           azienda.subscriptionTier !== (this.tierDi(vivo) ?? azienda.subscriptionTier) ||
           azienda.subscriptionStatus !== this.mapStripeStatus(vivo.status)
-        // In prova un abbonamento mai registrato e non pagato non sospende nessuno, come per i
-        // webhook: la prova continua fino alla scadenza.
+        // In prova e senza alcun abbonamento registrato, uno non pagato non sospende l'azienda.
+        // Con un abbonamento registrato, anche diverso da questo, si riallinea come sempre.
         nonPagatoInProva =
-          nuovo &&
+          !azienda.stripeSubscriptionId &&
           valore(vivo.status) === 1 &&
           azienda.subscriptionStatus === SubscriptionStatus.TRIAL
         if (diverso && valore(vivo.status) > 0 && !nonPagatoInProva) {
@@ -276,7 +276,7 @@ export class BillingService {
       throw new ConflictException({
         error: 'ABBONAMENTO_GIA_ATTIVO',
         message: nonPagatoInProva
-          ? 'C’è già un abbonamento con un pagamento non riuscito: aggiorna il pagamento da «Gestisci abbonamento». La prova continua fino alla scadenza.'
+          ? 'C’è già un abbonamento con un pagamento non riuscito: aggiorna il pagamento da «Gestisci abbonamento».'
           : 'L’azienda ha già un abbonamento: per cambiare piano o pagamento usa «Gestisci abbonamento».',
       })
     }
