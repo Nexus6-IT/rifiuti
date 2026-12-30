@@ -245,7 +245,10 @@ export class ApriRegistroRentriUseCase {
     const registri = await this.elencaAperti(tenantId, numIscrOperatore, contesto.numIscrSito)
     const noti = await this.nelTenant(tenantId, async tx => {
       const righe = await tx.registroRifiuti.findMany({
-        where: { tenantId, identificativoRentri: { not: null } },
+        // Il registro che si sta risolvendo non conta: se una verifica parallela l'ha appena collegato,
+        // escluderlo farebbe dire «non risulta aperto». `imposta` riconosce lo stesso identificativo e
+        // rifiuta di sovrascriverne uno diverso.
+        where: { tenantId, identificativoRentri: { not: null }, id: { not: contesto.registroId } },
         select: { identificativoRentri: true },
       })
       return new Set(righe.map(r => r.identificativoRentri))
