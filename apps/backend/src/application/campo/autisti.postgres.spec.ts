@@ -495,6 +495,24 @@ describe('App campo P1 — Postgres reale, ruolo wasteflow_app', () => {
       ).rejects.toBeInstanceOf(AutistaNonCollegatoError)
     })
 
+    it('porta il nome dell azienda su cui opera la richiesta, non di un altra', async () => {
+      const a = await azienda()
+      const b = await azienda()
+      for (const [x, nome] of [
+        [a, 'Raccolta Alfa SRL'],
+        [b, 'Raccolta Beta SRL'],
+      ] as const) {
+        await owner.tenant.update({ where: { id: x.t }, data: { ragioneSociale: nome } })
+        await nelTenant(x.t, () =>
+          autisti.crea(x.t, x.admin, { nome: 'U', cognome: 'U', userId: x.utenteAutista1 })
+        )
+      }
+      const g = await nelTenant(a.t, () => giro.giro(a.t, a.utenteAutista1, '2026-12-01'))
+      expect(g.azienda).toEqual({ nome: 'Raccolta Alfa SRL' })
+      const altro = await nelTenant(b.t, () => giro.giro(b.t, b.utenteAutista1, '2026-12-01'))
+      expect(altro.azienda).toEqual({ nome: 'Raccolta Beta SRL' })
+    })
+
     it('data non valida: errore di dati, nessuna lettura', async () => {
       const a = await azienda()
       await expect(
