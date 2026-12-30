@@ -142,6 +142,11 @@ services:
       MODULI_BACKEND_MODALITA: ${MODULI_BACKEND_MODALITA:-registra}
       # Cifratura a riposo dei certificati RENTRI per-tenant
       RENTRI_CREDENTIAL_ENC_KEY: ${RENTRI_CREDENTIAL_ENC_KEY:?RENTRI_CREDENTIAL_ENC_KEY richiesta}
+      # Vuote di default, cioe' come assenti: la credenziale RENTRI da env non vale per nessuna azienda
+      # e SDI e conservazione rifiutano di salvare credenziali. Valori veri solo in /opt/rifiuti/.env.
+      RENTRI_ENV_TENANT_ID: ${RENTRI_ENV_TENANT_ID:-}
+      SDI_CREDENTIAL_ENC_KEY: ${SDI_CREDENTIAL_ENC_KEY:-}
+      CONSERVAZIONE_CREDENTIAL_ENC_KEY: ${CONSERVAZIONE_CREDENTIAL_ENC_KEY:-}
       # Firma: scelta ESPLICITA obbligatoria (fail-closed, P3 task 1). In
       # produzione non esiste un default: senza queste il backend rifiuta di
       # avviarsi invece di ripiegare in silenzio su una chiave effimera senza
