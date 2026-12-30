@@ -406,7 +406,9 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
         await tx.$queryRawUnsafe('SELECT 1 FROM firs WHERE id = $1::uuid FOR UPDATE', a.fir)
         promozione = nelTenant(a.t, () => repo.segnaTrasmessa(a.t, id, 'ente-mio', opzioni))
         let fermi = 0
+        const limite = Date.now() + 10_000
         while (fermi === 0) {
+          if (Date.now() > limite) throw new Error('la promozione non si è fermata sul blocco')
           const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
             `SELECT count(*)::int AS n FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock'
