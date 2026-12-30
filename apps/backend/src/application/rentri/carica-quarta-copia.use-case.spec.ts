@@ -97,6 +97,7 @@ describe('CaricaQuartaCopiaUseCase', () => {
             opzioni.identificativiTenant ?? { codiceFiscale: null, partitaIva: CF_DEST }
           ),
       },
+      activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
     }
     const successivi = new DestinatariSuccessiviInMemoria()
     const uc = new CaricaQuartaCopiaUseCase(
@@ -115,9 +116,10 @@ describe('CaricaQuartaCopiaUseCase', () => {
         { warn: jest.fn() }
       ),
       logger,
+      prisma as any,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    return { uc, client, xfir, scarica, copie, successivi, unita }
+    return { uc, client, xfir, scarica, copie, successivi, unita, audit: prisma.activityLog.create }
   }
 
   const cmd = (f: FIR) => ({ firId: f.id, tenantId: TENANT })
@@ -167,6 +169,97 @@ describe('CaricaQuartaCopiaUseCase', () => {
       expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
       expect(esito.giaPresente).toBe(true)
       expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: SITO })
+    })
+
+    const illeggibile = (client: any, status: number) =>
+      client.elencaCopieDigitaliCaricate.mockImplementation(async (s: string) => {
+        if (s === SITO) throw Object.assign(new Error('x'), { status })
+        return { risultati: [], paging: {} }
+      })
+
+    it.each([400, 403, 404])(
+      'elenco della sede di prima rifiutato (%s): senza conferma non parte nulla',
+      async status => {
+        const f = fir()
+        const { uc, client, unita, copie } = costruisci(f)
+        cambiata(unita)
+        illeggibile(client, status)
+
+        const e = await uc.execute(cmd(f)).catch(x => x)
+
+        expect(e.metadata.rule).toBe('COPIA_SEDE_DA_CONFERMARE')
+        expect(e.metadata.details).toContain(SITO)
+        expect(e.metadata.details).toContain(NUOVA)
+        expect(e.metadata.details).toContain('due volte')
+        expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+        expect(copie.righe).toHaveLength(0)
+      }
+    )
+
+    it('con la conferma la copia parte dalla principale, con utente e audit', async () => {
+      const f = fir()
+      const { uc, client, unita, audit } = costruisci(f)
+      cambiata(unita)
+      illeggibile(client, 403)
+
+      await uc.execute({ ...cmd(f), userId: 'u-1', confermaSedeNonVerificata: true })
+
+      expect(client.caricaCopiaDigitale.mock.calls[0][1]).toBe(NUOVA)
+      expect(audit).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'u-1',
+          firId: f.id,
+          action: 'RENTRI_COPIA_DIGITALE_SEDE_NON_VERIFICATA_CONFERMATA',
+          metadata: { numeroFir: 'BCDFG000001BC', unitaLocaliNonVerificate: [SITO] },
+        }),
+      })
+    })
+
+    it('senza traccia della conferma la copia non parte', async () => {
+      const f = fir()
+      const { uc, client, unita, audit } = costruisci(f)
+      cambiata(unita)
+      illeggibile(client, 403)
+      audit.mockRejectedValue(new Error('db'))
+
+      await expect(uc.execute({ ...cmd(f), confermaSedeNonVerificata: true })).rejects.toThrow('db')
+      expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+    })
+
+    it.each([401, 429, 503])(
+      'elenco della sede di prima non disponibile (%s): non parte, nemmeno con la conferma',
+      async status => {
+        const f = fir()
+        const { uc, client, unita } = costruisci(f)
+        cambiata(unita)
+        illeggibile(client, status)
+
+        await expect(
+          uc.execute({ ...cmd(f), confermaSedeNonVerificata: true })
+        ).rejects.toMatchObject({ metadata: { rule: 'COPIA_ELENCO_NON_LEGGIBILE' } })
+        expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+      }
+    )
+
+    it('una sede illeggibile non fa chiedere nulla se la copia si trova su un’altra', async () => {
+      const f = fir()
+      const TERZA = 'OP1234ABC000004-AB0004'
+      const { uc, client, unita } = costruisci(f)
+      cambiata(unita)
+      unita.listForTenant.mockResolvedValue([
+        { numIscrSito: NUOVA },
+        { numIscrSito: SITO },
+        { numIscrSito: TERZA },
+      ])
+      client.elencaCopieDigitaliCaricate.mockImplementation(async (s: string) => {
+        if (s === SITO) throw Object.assign(new Error('x'), { status: 503 })
+        return sulSito(TERZA)(s)
+      })
+
+      const esito = await uc.execute(cmd(f))
+
+      expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: TERZA })
+      expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
     })
 
     it('dopo un 400 la copia si cerca su tutte le sedi', async () => {

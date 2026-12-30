@@ -7,6 +7,7 @@ import {
 import { IFIRRepository } from '../../domain/fir/repositories/fir-repository.interface'
 import { FIR } from '../../domain/fir/aggregates/fir.aggregate'
 import { DomainException } from '../../domain/shared/domain-exception'
+import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RentriCopieClient } from '../../infrastructure/rentri/rentri-copie.client'
 import { RentriUnitaLocaleService } from '../../infrastructure/rentri/rentri-unita-locale.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
@@ -17,13 +18,24 @@ import { ScaricaXfirUseCase } from './scarica-xfir.use-case'
 import { RisolviDestinatarioCorrente } from './risolvi-destinatario-corrente'
 import { IXfirRentriRepository } from './xfir-rentri.port'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
-import { EsitoIncertoEnteError } from '../../infrastructure/rentri/esito-incerto.error'
+import {
+  EsitoIncertoEnteError,
+  eRichiestaNonPartita,
+} from '../../infrastructure/rentri/esito-incerto.error'
+import { eElencoNonLeggibile } from './errore-ente-sanificato'
 
 export interface ComandoCaricaQuartaCopia {
   firId: string
   tenantId: string
   /** Note per chi riceve la copia (facoltative). */
   note?: string
+  /** Chi la chiede, per la traccia di una conferma. */
+  userId?: string | null
+  /**
+   * Restituisci anche se l'ente non permette di leggere le copie di un'altra unita' locale: la copia puo' risultare
+   * doppia. Lo conferma una persona dopo il 409 `COPIA_SEDE_DA_CONFERMARE`.
+   */
+  confermaSedeNonVerificata?: boolean
 }
 
 export interface EsitoCaricaQuartaCopia {
@@ -45,6 +57,12 @@ export interface OpzioniPollingCopia {
 interface CopiaTrovata {
   identificativo: string
   numIscrSito: string
+}
+
+/** Un'unita' locale il cui elenco delle copie non si e' potuto leggere. */
+interface SedeNonLetta {
+  numIscrSito: string
+  errore: unknown
 }
 
 /** Messaggio dell'ente su una risposta 400, per l'utente. */
@@ -81,6 +99,7 @@ export class CaricaQuartaCopiaUseCase {
     private readonly moduli: ModuliAttiviService,
     private readonly destinatarioCorrente: RisolviDestinatarioCorrente,
     private readonly logger: LoggerService,
+    private readonly prisma: PrismaService,
     private readonly polling?: OpzioniPollingCopia
   ) {
     this.logger.setContext('CaricaQuartaCopiaUseCase')
@@ -129,11 +148,13 @@ export class CaricaQuartaCopiaUseCase {
         ...(await this.unitaLocale.listForTenant(tenantId)).map(s => s.numIscrSito),
       ]),
     ]
-    const giaAltrove = await this.cercaPresso(sedi.slice(1), numeroFir, tenantId)
+    const nonLette: SedeNonLetta[] = []
+    const giaAltrove = await this.cercaPresso(sedi.slice(1), numeroFir, tenantId, nonLette)
     if (giaAltrove) {
       const copia = await this.registra(tenantId, firId, numeroFir, giaAltrove, null)
       return { copia, giaPresente: true }
     }
+    const nonVerificate = this.verificaSediNonLette(comando, nonLette, sede.numIscrSito)
 
     // --- xFIR da restituire: l'ultimo archiviato, rinfrescato se lo stato e' cambiato ---
     let xfir = await this.xfirArchivio.ultimo(tenantId, firId)
@@ -146,6 +167,21 @@ export class CaricaQuartaCopiaUseCase {
         'XFIR_NON_DISPONIBILE',
         "L'ente non ha ancora un xFIR per questo formulario: non c'è nulla da restituire."
       )
+    }
+
+    // PRIMA del POST: senza traccia di chi ha confermato non si invia.
+    if (nonVerificate.length > 0) {
+      await this.prisma.activityLog.create({
+        data: {
+          tenantId,
+          userId: comando.userId ?? null,
+          firId,
+          action: 'RENTRI_COPIA_DIGITALE_SEDE_NON_VERIFICATA_CONFERMATA',
+          description:
+            'Confermata la restituzione della copia digitale: potrebbe risultare doppia presso l’ente',
+          metadata: { numeroFir, unitaLocaliNonVerificate: nonVerificate },
+        },
+      })
     }
 
     // --- Caricamento (asincrono) ---
@@ -264,11 +300,46 @@ export class CaricaQuartaCopiaUseCase {
     })
   }
 
-  /** La copia presso l'ente, cercata sulle sedi nell'ordine dato; una sede illeggibile non ferma le altre. */
+  /**
+   * Prima del POST, con la copia non trovata altrove: di una sede non letta non si sa se ce l'abbia gia'. Se l'ente
+   * ne rifiuta l'elenco (riprovare non serve) decide una persona; per ogni altro guasto non si invia. Restituisce le
+   * sedi non controllate che la persona ha accettato.
+   */
+  private verificaSediNonLette(
+    comando: ComandoCaricaQuartaCopia,
+    nonLette: SedeNonLetta[],
+    principale: string
+  ): string[] {
+    const nostro = nonLette.find(
+      n => n.errore instanceof DomainException || eRichiestaNonPartita(n.errore)
+    )
+    if (nostro) throw nostro.errore
+    const daRiprovare = nonLette.filter(n => !eElencoNonLeggibile(n.errore))
+    if (daRiprovare.length > 0) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_ELENCO_NON_LEGGIBILE',
+        `L’ente non mostra in questo momento le copie già caricate dall’unità locale ${daRiprovare.map(n => n.numIscrSito).join(', ')}: la copia non è stata inviata, per non caricarla due volte. Riprova fra qualche minuto.`
+      )
+    }
+    const sedi = nonLette.map(n => n.numIscrSito)
+    if (sedi.length > 0 && !comando.confermaSedeNonVerificata) {
+      throw DomainException.businessRuleViolation(
+        'COPIA_SEDE_DA_CONFERMARE',
+        `L’ente non permette di leggere le copie caricate dall’unità locale ${sedi.join(', ')}: non si può sapere se la copia di questo FIR è già stata restituita da lì. Se la restituisci dall’unità locale principale ${principale}, può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviarla lo stesso.`
+      )
+    }
+    return sedi
+  }
+
+  /**
+   * La copia presso l'ente, cercata sulle sedi nell'ordine dato; una sede illeggibile non ferma le altre e, se
+   * richiesto, finisce in `nonLette`.
+   */
   private async cercaPresso(
     sedi: string[],
     numeroFir: string,
-    tenantId: string
+    tenantId: string,
+    nonLette?: SedeNonLetta[]
   ): Promise<CopiaTrovata | null> {
     for (const numIscrSito of sedi) {
       try {
@@ -282,6 +353,7 @@ export class CaricaQuartaCopiaUseCase {
         )
         if (voce?.identificativo) return { identificativo: voce.identificativo, numIscrSito }
       } catch (errore) {
+        nonLette?.push({ numIscrSito, errore })
         this.logger.warn('Ricerca della copia digitale gia caricata non riuscita', {
           tenantId,
           numeroFir,

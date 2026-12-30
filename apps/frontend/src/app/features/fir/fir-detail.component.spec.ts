@@ -1815,6 +1815,39 @@ describe('FirDetailComponent', () => {
         expect(component['copiaInCorso']()).toBeNull()
       })
 
+      it('restituisci: un’unità locale non controllabile = domanda, e solo con il sì si ripete la richiesta', () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegatoRentri))
+        fixture.detectChanges()
+        const conferme = fixture.debugElement.injector.get(ConfirmationService)
+        const domanda = spyOn(conferme, 'confirm')
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          throwError(() => ({
+            status: 409,
+            error: {
+              codice: 'COPIA_SEDE_DA_CONFERMARE',
+              message: 'L’ente non permette di leggere le copie',
+            },
+          }))
+        )
+
+        component.restituisciCopiaRentri(firLegatoRentri)
+
+        expect(rentriFirLifecycleService.restituisciCopia).toHaveBeenCalledOnceWith('fir-1')
+        const richiesta = domanda.calls.mostRecent().args[0]
+        expect(richiesta.message).toBe('L’ente non permette di leggere le copie')
+        rentriFirLifecycleService.restituisciCopia.calls.reset()
+        rentriFirLifecycleService.restituisciCopia.and.returnValue(
+          of({ copia: copia({ ruolo: 'DESTINATARIO', stato: 'CARICATA' }), giaPresente: false })
+        )
+        richiesta.accept!()
+        expect(rentriFirLifecycleService.restituisciCopia).toHaveBeenCalledOnceWith(
+          'fir-1',
+          undefined,
+          true
+        )
+      })
+
       it('conferma: passa il ruolo scelto e ricarica le copie; errore = pulsante di nuovo attivo', () => {
         setup({ role: 'OPERATOR' })
         firService.getFIRById.and.returnValue(of(firLegatoRentri))

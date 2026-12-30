@@ -86,9 +86,25 @@ describe('RentriCopieController', () => {
   it('POST restituisci: ruolo effettivo, note allo use case, vista della copia', async () => {
     carica.execute.mockResolvedValue({ copia: copia({ ruolo: 'DESTINATARIO' }), giaPresente: true })
     const r = await controller.restituisci('f', 'B', 'u1', REQ, { note: 'ok' })
-    expect(carica.execute).toHaveBeenCalledWith({ firId: 'f', tenantId: 'B', note: 'ok' })
+    expect(carica.execute).toHaveBeenCalledWith({
+      firId: 'f',
+      tenantId: 'B',
+      note: 'ok',
+      userId: 'u1',
+    })
     expect(r.giaPresente).toBe(true)
     expect(r.copia.ruolo).toBe('DESTINATARIO')
+  })
+
+  it('POST restituisci: la conferma della sede non controllabile arriva allo use case', async () => {
+    carica.execute.mockResolvedValue({
+      copia: copia({ ruolo: 'DESTINATARIO' }),
+      giaPresente: false,
+    })
+    await controller.restituisci('f', 'B', 'u1', REQ, { confermaSedeNonVerificata: true })
+    expect(carica.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ confermaSedeNonVerificata: true })
+    )
   })
 
   it('POST conferma: passa il ruolo', async () => {

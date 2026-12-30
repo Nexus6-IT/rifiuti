@@ -236,6 +236,7 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
       moduli as any,
       destinatarioCorrente,
       logger,
+      prisma,
       { intervalloMs: 10, maxTentativi: 20 }
     )
     const aggiorna = new AggiornaCopieRentriUseCase(

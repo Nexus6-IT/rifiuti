@@ -53,6 +53,8 @@ const RULE_CONFLITTO = new Set([
   'COPIA_ELABORAZIONE_NON_CONCLUSA',
   'COPIA_ESITO_ILLEGGIBILE',
   'COPIA_NON_DISPONIBILE',
+  'COPIA_SEDE_DA_CONFERMARE',
+  'COPIA_ELENCO_NON_LEGGIBILE',
   'XFIR_NON_DISPONIBILE',
   'XFIR_NON_TROVATO',
   'XFIR_NON_CONSENTITO',
@@ -213,7 +215,13 @@ export class RentriCopieController {
     await richiediRuoloEffettivo(this.ruoloEffettivo, req.user, tenantId)
     this.logger.debug('Restituzione copia digitale RENTRI richiesta', { firId, tenantId, userId })
     try {
-      const esito = await this.caricaCopia.execute({ firId, tenantId, note: dto?.note })
+      const esito = await this.caricaCopia.execute({
+        firId,
+        tenantId,
+        note: dto?.note,
+        userId,
+        confermaSedeNonVerificata: dto?.confermaSedeNonVerificata,
+      })
       return { copia: vista(esito.copia), giaPresente: esito.giaPresente }
     } catch (error) {
       this.logger.error('Restituzione copia digitale RENTRI non riuscita', error as Error, {

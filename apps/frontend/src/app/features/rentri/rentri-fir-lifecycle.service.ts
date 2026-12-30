@@ -713,11 +713,15 @@ export class RentriFirLifecycleService {
   /** «Restituisci la copia»: il destinatario carica l'ultimo xFIR presso l'ente. */
   restituisciCopia(
     firId: string,
-    note?: string
+    note?: string,
+    confermaSedeNonVerificata?: boolean
   ): Observable<{ copia: CopiaFir; giaPresente: boolean }> {
     return this.http.post<{ copia: CopiaFir; giaPresente: boolean }>(
       `${this.API_URL}/${firId}/copia-digitale`,
-      note ? { note } : {}
+      {
+        ...(note ? { note } : {}),
+        ...(confermaSedeNonVerificata ? { confermaSedeNonVerificata } : {}),
+      }
     )
   }
 
