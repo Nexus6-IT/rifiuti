@@ -90,6 +90,12 @@ export class DoppioneConfermatoDto {
   @IsString()
   @MaxLength(100)
   principale!: string
+
+  /** Facoltativo solo per non rispondere 400 a chi non lo manda: senza, si ripete la domanda. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  invioInSospeso?: string
 }
 
 /** Le conferme esplicite dell'utente dopo un 409 che le chiedeva (possibile doppione o copia da riconoscere). */

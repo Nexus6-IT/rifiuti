@@ -103,6 +103,14 @@ describe('CaricaQuartaCopiaUseCase', () => {
             opzioni.identificativiTenant ?? { codiceFiscale: null, partitaIva: CF_DEST }
           ),
       },
+      firCopiaRentri: {
+        findFirst: jest
+          .fn()
+          .mockImplementation(
+            async () =>
+              (await copie.elenca(TENANT, f!.id)).find(c => c.ruolo === 'DESTINATARIO') ?? null
+          ),
+      },
       activityLog: {
         create: jest.fn().mockImplementation(async ({ data }) => {
           const riga = { id: `log-${registro.length + 1}`, createdAt: new Date(), ...data }
@@ -665,6 +673,25 @@ describe('CaricaQuartaCopiaUseCase', () => {
     })
   })
 
+  it.each([
+    ['COPIA_ELABORAZIONE_NON_CONCLUSA', { esito: new PollingNonConclusoError('(2) in attesa') }],
+    ['COPIA_ESITO_ILLEGGIBILE', { esito: { errore: false } }],
+  ])('%s: dice da quando riprovare, come la finestra dei 10 minuti', async (rule, opzioni) => {
+    const f = fir()
+    const { uc, registro } = costruisci(f, opzioni)
+
+    const e = await uc.execute(cmd(f)).catch(x => x)
+
+    const da = new Date(registro[0].createdAt.getTime() + 10 * 60_000).toLocaleTimeString('it-IT', {
+      timeZone: 'Europe/Rome',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    expect(e.metadata.rule).toBe(rule)
+    expect(e.metadata.details).toContain(`Riprova dalle ${da}`)
+    expect(e.metadata.details).not.toContain('qualche istante')
+  })
+
   it('errore imprevisto dell ente: si propaga e non registra', async () => {
     const f = fir()
     const { uc, copie } = costruisci(f, { avvio: new Error('rete giu') })
@@ -724,6 +751,38 @@ describe('CaricaQuartaCopiaUseCase', () => {
       await expect(uc.execute(cmd(f))).rejects.toBeDefined()
 
       expect(azioni()).toEqual([AVVIATO, CHIUSO])
+    })
+
+    it.each([401, 413, 415, 422, 423, 429])(
+      '%s del POST: l’ente non ha elaborato, il tentativo si chiude e basta riprovare',
+      async status => {
+        const f = fir()
+        const { uc, client, azioni } = costruisci(f)
+        client.caricaCopiaDigitale.mockRejectedValueOnce(conStatus(status))
+
+        await expect(uc.execute(cmd(f))).rejects.toMatchObject({ status })
+        expect(azioni()).toEqual([AVVIATO, CHIUSO])
+
+        await expect(uc.execute(cmd(f))).resolves.toMatchObject({ giaPresente: false })
+      }
+    )
+
+    it.each([408, 409, 500])('%s del POST: non è un rifiuto certo, resta aperto', async status => {
+      const f = fir()
+      const { uc, azioni } = costruisci(f, { avvio: conStatus(status) })
+
+      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+      expect(azioni()).toEqual([AVVIATO])
+    })
+
+    it('429 leggendo l’esito di un POST accettato: il tentativo resta aperto', async () => {
+      const f = fir()
+      const { uc, azioni } = costruisci(f, { esito: conStatus(429) })
+
+      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+      expect(azioni()).toEqual([AVVIATO])
     })
 
     it.each([403, 404])(

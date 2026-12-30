@@ -23,6 +23,7 @@ import {
   eRichiestaNonPartita,
 } from '../../infrastructure/rentri/esito-incerto.error'
 import { eElencoNonLeggibile } from './errore-ente-sanificato'
+import { STATUS_RIFIUTO_CERTO } from './carica-copia-cartacea.use-case'
 import { richiestaDiConferma } from './richiesta-di-conferma'
 
 export interface ComandoCaricaQuartaCopia {
@@ -227,8 +228,12 @@ export class CaricaQuartaCopiaUseCase {
 
     // --- Caricamento (asincrono) ---
     const tentativo = await this.avviaTentativo(comando, numeroFir, sede.numIscrSito)
+    if (tentativo === null) {
+      const copia = (await this.copie.elenca(tenantId, firId)).find(c => c.ruolo === 'DESTINATARIO')
+      return { copia: copia as CopiaRentri, giaPresente: true }
+    }
     /** L'ente non ha la copia e non l'avra': si puo' riprovare senza domande. */
-    const rifiutoCerto = () => this.chiudiTentativo(comando, tentativo, 'RIFIUTO_CERTO')
+    const rifiutoCerto = () => this.chiudiTentativo(comando, tentativo.id, 'RIFIUTO_CERTO')
     let trovata: CopiaTrovata | null = null
     let giaPresente = false
     /** Il POST e' stato accettato: da qui un guasto lascia l'esito ignoto. */
@@ -269,9 +274,16 @@ export class CaricaQuartaCopiaUseCase {
         }
       }
     } catch (errore) {
-      if (!avviato && eRichiestaNonPartita(errore)) await rifiutoCerto()
-      if (errore instanceof DomainException) throw errore
       const status = (errore as { status?: unknown } | null)?.status
+      // Richiesta mai partita, o risposta con cui l'ente dice di non averla acquisita. 400, 403 e 404 si chiudono piu'
+      // sotto: sul 400 prima si cerca la copia.
+      const nonAcquisita =
+        eRichiestaNonPartita(errore) ||
+        (typeof status === 'number' &&
+          ![400, 403, 404].includes(status) &&
+          STATUS_RIFIUTO_CERTO.has(status))
+      if (!avviato && nonAcquisita) await rifiutoCerto()
+      if (errore instanceof DomainException) throw errore
       if (errore instanceof EsitoIncertoEnteError) {
         // Il POST e' partito una volta sola (5xx, timeout o connessione chiusa: mai ripetuto) e non si sa se l'ente
         // l'ha acquisito: come per il «gia' caricata», se la copia c'e' presso l'ente e' quella. Altrimenti (o se la
@@ -299,7 +311,7 @@ export class CaricaQuartaCopiaUseCase {
       } else if (errore instanceof PollingNonConclusoError) {
         throw DomainException.businessRuleViolation(
           'COPIA_ELABORAZIONE_NON_CONCLUSA',
-          "L'ente non ha ancora concluso il caricamento della copia: riprova fra qualche istante."
+          `L'ente non ha ancora concluso il caricamento della copia. ${this.quandoRiprovare(tentativo)}`
         )
       } else {
         throw errore
@@ -311,7 +323,7 @@ export class CaricaQuartaCopiaUseCase {
     if (!trovata) {
       throw DomainException.businessRuleViolation(
         'COPIA_ESITO_ILLEGGIBILE',
-        "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: riprova fra qualche istante."
+        `L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate. ${this.quandoRiprovare(tentativo)}`
       )
     }
 
@@ -323,7 +335,7 @@ export class CaricaQuartaCopiaUseCase {
       trovata,
       giaPresente ? null : xfir.sha256
     )
-    await this.chiudiTentativo(comando, tentativo, 'COPIA_PRESENTE')
+    await this.chiudiTentativo(comando, tentativo.id, 'COPIA_PRESENTE')
     this.logger.info('Copia digitale del formulario restituita', {
       firId,
       tenantId,
@@ -352,6 +364,12 @@ export class CaricaQuartaCopiaUseCase {
     return righe.find(r => r.action === AZIONE_AVVIO && !chiusi.has(r.id)) ?? null
   }
 
+  /** Dopo un POST accettato e senza copia in mano: il tentativo resta aperto, con la stessa finestra. */
+  private quandoRiprovare({ createdAt }: TentativoAperto): string {
+    const da = oraItaliana(new Date(createdAt.getTime() + ATTESA_TENTATIVO_MS))
+    return `Riprova dalle ${da}: se l’ente mostra la copia la registriamo, altrimenti ti chiediamo se inviarla di nuovo.`
+  }
+
   private verificaAttesa({ createdAt }: TentativoAperto): void {
     const riprova = new Date(createdAt.getTime() + ATTESA_TENTATIVO_MS)
     if (Date.now() >= riprova.getTime()) return
@@ -376,18 +394,25 @@ export class CaricaQuartaCopiaUseCase {
   /**
    * Controllo dei tentativi e scrittura dell'avvio insieme, sotto il blocco del FIR (lo stesso di `riservaEstratta`):
    * due richieste simultanee non passano entrambe. La chiamata all'ente resta fuori dalla transazione.
+   * `null`: la copia e' stata registrata mentre si leggeva l'ente, e non c'e' nulla da inviare.
    */
   private avviaTentativo(
     comando: ComandoCaricaQuartaCopia,
     numeroFir: string,
     numIscrSito: string
-  ): Promise<string> {
+  ): Promise<TentativoAperto | null> {
     const { tenantId, firId, userId } = comando
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`
         SELECT 1 FROM firs WHERE id = ${firId}::uuid AND tenant_id = ${tenantId}::uuid
         FOR NO KEY UPDATE`
       const aperto = await this.tentativoAperto(tx, tenantId, firId)
+      // Dopo i tentativi, non prima: un tentativo si chiude solo a copia gia' registrata.
+      const registrata = await tx.firCopiaRentri.findFirst({
+        where: { tenantId, firId, ruolo: 'DESTINATARIO' },
+        select: { id: true },
+      })
+      if (registrata) return null
       const base = { tenantId, userId: userId ?? null, firId }
       if (aperto) {
         this.verificaAttesa(aperto)
@@ -409,7 +434,7 @@ export class CaricaQuartaCopiaUseCase {
           metadata: { numeroFir, numIscrSito },
         },
       })
-      return avvio.id
+      return avvio
     })
   }
 

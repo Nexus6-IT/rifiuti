@@ -209,6 +209,8 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
         tracce.filter(r => r.firId === where.firId && where.action.in.includes(r.action)).reverse()
       ),
     },
+    // La copia registrata nel frattempo da un'altra richiesta: qui ogni ambiente ha una richiesta per volta.
+    firCopiaRentri: { findFirst: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
   }

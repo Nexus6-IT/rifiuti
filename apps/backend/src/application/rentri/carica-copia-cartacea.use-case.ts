@@ -55,7 +55,7 @@ import { richiestaDiConferma } from './richiesta-di-conferma'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Risposte al POST con cui l'ente dice di non averlo acquisito (423/429: non elaborato). */
-const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
+export const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
   400, 401, 403, 404, 413, 415, 422, 423, 429,
 ])
 
@@ -65,6 +65,8 @@ export interface ConfermaDoppione {
   nonVerificate: string[]
   /** L'unita' locale principale di allora. */
   principale: string
+  /** L'invio senza esito di allora (identificativo e partenza); '' se non ce n'era. */
+  invioInSospeso?: string
 }
 
 /** Cio' che una persona ha confermato, dopo un 409 che glielo chiedeva. Il job non la passa mai. */
@@ -161,6 +163,11 @@ function erroreSedeNonVerificabile(
     CODICE_POSSIBILE_DOPPIONE,
     `Un invio precedente di questo FIR è rimasto senza esito e ${motivo}. Se invii ora dall’unità locale principale ${principale}, la copia può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
   )
+}
+
+/** Un invio senza esito. Lo stesso file riusa la riga e quindi l'identificativo: lo distingue la partenza. */
+export function identificativoInvio(invio: CopiaCartaceaRentri | undefined): string {
+  return invio ? `${invio.identificativoEnte}@${invio.caricataIl?.getTime() ?? 0}` : ''
 }
 
 /** La stessa domanda, con cio' che il client deve rimandare per confermare. */
@@ -307,12 +314,18 @@ export class CaricaCopiaCartaceaUseCase {
       giaRegistrati,
       tenantId
     )
-    // La conferma vale solo se la domanda mostrava la principale di oggi e tutte le unita' non controllate di oggi.
+    // La conferma vale solo se la domanda mostrava la principale di oggi, tutte le unita' non controllate di oggi e
+    // l'ultimo invio senza esito.
     const mostrata = conferma?.doppioneConfermato
     const doppioneConfermato =
       mostrata?.principale === sede.numIscrSito &&
+      mostrata.invioInSospeso === identificativoInvio(ultimo) &&
       nonVerificate.every(s => mostrata.nonVerificate.includes(s))
-    const daConfermare: ConfermaDoppione = { nonVerificate, principale: sede.numIscrSito }
+    const daConfermare: ConfermaDoppione = {
+      nonVerificate,
+      principale: sede.numIscrSito,
+      invioInSospeso: identificativoInvio(ultimo),
+    }
     // Una copia che l'ente ha e che nessun nostro esito conferma non si adotta e non si ignora: il contratto non espone
     // il file, quindi se e' quella giusta lo dice una persona. Finche' non risponde non parte alcun invio.
     if (conferma?.copiaRiconosciuta) {
@@ -426,7 +439,7 @@ export class CaricaCopiaCartaceaUseCase {
             partitoIl: presa.invio.caricataIl ?? new Date(),
             nomeFile: presa.invio.nomeFile,
           }),
-          daConfermare
+          { ...daConfermare, invioInSospeso: identificativoInvio(presa.invio) }
         )
     }
     const { prenotazione } = presa
