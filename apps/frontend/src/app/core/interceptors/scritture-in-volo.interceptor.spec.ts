@@ -51,3 +51,34 @@ describe('scrittureInVoloInterceptor nell app', () => {
     expect(TestBed.inject(ScrittureInVolo).quante).toBe(1)
   })
 })
+
+describe('scrittureInVoloInterceptor nell app, col rinnovo della sessione', () => {
+  const api = (percorso: string): string => environment.apiUrl + percorso
+
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('accessToken', 'scaduto')
+    localStorage.setItem('refreshToken', 'rinnovo')
+  })
+  afterEach(() => localStorage.clear())
+
+  it('401, rinnovo in attesa e ritento: la scrittura resta una, in volo fino all esito', () => {
+    TestBed.configureTestingModule({
+      providers: [...appConfig.providers, provideHttpClientTesting()],
+    })
+    const server = TestBed.inject(HttpTestingController)
+    const scritture = TestBed.inject(ScrittureInVolo)
+    TestBed.inject(HttpClient).post(api('/fir'), {}).subscribe()
+
+    server.expectOne(api('/fir')).flush(null, { status: 401, statusText: 'Unauthorized' })
+    const rinnovo = server.expectOne(api('/auth/refresh'))
+    expect(scritture.quante).withContext('rinnovo in attesa').toBe(1)
+
+    rinnovo.flush({ accessToken: 'nuovo', refreshToken: 'rinnovo-2' })
+    const ritento = server.expectOne(api('/fir'))
+    expect(scritture.quante).withContext('ritento in volo').toBe(1)
+
+    ritento.flush({})
+    expect(scritture.quante).toBe(0)
+  })
+})
