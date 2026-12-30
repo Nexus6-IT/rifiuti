@@ -14,6 +14,7 @@ import {
 import { ApiPropertyOptional } from '@nestjs/swagger'
 import { SubscriptionTier, SubscriptionStatus } from '@prisma/client'
 import { FEATURE_KEYS } from '../../../application/admin/feature-catalog'
+import { GiornoFineProva } from './fine-prova.decorator'
 
 /**
  * CreateTenantDto
@@ -112,6 +113,11 @@ export class CreateTenantDto {
   @IsOptional()
   @IsEnum(SubscriptionStatus)
   subscriptionStatus?: SubscriptionStatus
+
+  /** Ultimo giorno di prova (solo SUPER_ADMIN, solo in TRIAL); `null` la toglie. */
+  @IsOptional()
+  @GiornoFineProva()
+  fineProva?: string | null
 
   @IsOptional()
   @IsInt()

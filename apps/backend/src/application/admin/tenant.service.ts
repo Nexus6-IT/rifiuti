@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common'
+import { aIstanteDelPeriodo } from '../../core/time/anno-italiano'
 import { SubscriptionStatus, SubscriptionTier, UserRole, Prisma } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { PrismaSistemaService } from '../../infrastructure/persistence/prisma-sistema.service'
@@ -111,6 +112,38 @@ export class TenantService {
       featureFlags: aggiunti as unknown as Prisma.InputJsonValue,
       featureTolte: tolti as unknown as Prisma.InputJsonValue,
     }
+  }
+
+  /**
+   * `subscriptionEnd` dopo una modifica a mano del SUPER_ADMIN. `fineProva` e' l'ultimo giorno di
+   * prova (compreso, calendario di Roma). Passando a mano a TRIAL o ACTIVE la data di prima
+   * apparteneva a un altro periodo e si toglie; con un abbonamento Stripe la scadenza e' la sua.
+   */
+  private scadenzaDopoLaModifica(
+    attuale: {
+      subscriptionStatus?: SubscriptionStatus
+      stripeSubscriptionId?: string | null
+      parentTenantId?: string | null
+    },
+    nuovoStato: SubscriptionStatus | undefined,
+    fineProva?: string | null
+  ): { subscriptionEnd?: Date | null } {
+    const stato = nuovoStato ?? attuale.subscriptionStatus
+    if (fineProva !== undefined && !attuale.parentTenantId) {
+      if (stato === SubscriptionStatus.TRIAL) {
+        return { subscriptionEnd: fineProva ? aIstanteDelPeriodo(fineProva) : null }
+      }
+      if (fineProva) {
+        throw new BadRequestException(
+          'La data di fine della prova si indica solo per un’azienda in prova.'
+        )
+      }
+    }
+    const nuovoPeriodo =
+      nuovoStato !== undefined &&
+      nuovoStato !== attuale.subscriptionStatus &&
+      (nuovoStato === SubscriptionStatus.TRIAL || nuovoStato === SubscriptionStatus.ACTIVE)
+    return nuovoPeriodo && !attuale.stripeSubscriptionId ? { subscriptionEnd: null } : {}
   }
 
   /** Dettaglio per il controller (GET :id, solo SUPER_ADMIN). */
@@ -349,6 +382,7 @@ export class TenantService {
       | 'userLimitTotal'
       | 'featureFlags'
       | 'featureTolte'
+      | 'subscriptionEnd'
     >
     let subscriptionData: SubscriptionData
     if (isSuperAdmin) {
@@ -366,6 +400,14 @@ export class TenantService {
         ...(dto.featureFlags
           ? this.colonneModuli(dto.subscriptionTier ?? SubscriptionTier.TRIAL, dto.featureFlags)
           : { featureFlags: Prisma.DbNull, featureTolte: Prisma.DbNull }),
+        // Il contratto di una figlia e' quello della madre: la data si scrive solo sulla radice.
+        ...(dto.parentTenantId
+          ? {}
+          : this.scadenzaDopoLaModifica(
+              { subscriptionStatus: dto.subscriptionStatus ?? SubscriptionStatus.TRIAL },
+              undefined,
+              dto.fineProva
+            )),
       }
     } else {
       // Piano di default forzato per le aziende create dagli admin.
@@ -605,6 +647,9 @@ export class TenantService {
           ? { featureFlags: Prisma.DbNull, featureTolte: Prisma.DbNull }
           : this.colonneModuli(dto.subscriptionTier || tenant.subscriptionTier, dto.featureFlags)
         : {}),
+      ...(isSuperAdmin
+        ? this.scadenzaDopoLaModifica(tenant, dto.subscriptionStatus, dto.fineProva)
+        : {}),
     }
 
     const updated = await this.prisma.tenant.update({
@@ -624,13 +669,15 @@ export class TenantService {
   async setStatus(currentUser: CurrentUser, id: string, status: 'SUSPENDED' | 'ACTIVE') {
     assertNonPiattaforma(id)
     // Verifica esistenza (getById lancia NotFound se assente).
-    await this.getById(id, true)
+    const attuale = await this.getById(id, true)
+    const nuovoStato =
+      status === 'SUSPENDED' ? SubscriptionStatus.SUSPENDED : SubscriptionStatus.ACTIVE
 
     const tenant = await this.prisma.tenant.update({
       where: { id },
       data: {
-        subscriptionStatus:
-          status === 'SUSPENDED' ? SubscriptionStatus.SUSPENDED : SubscriptionStatus.ACTIVE,
+        subscriptionStatus: nuovoStato,
+        ...this.scadenzaDopoLaModifica(attuale, nuovoStato),
       },
     })
 

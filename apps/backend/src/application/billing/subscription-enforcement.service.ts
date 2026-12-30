@@ -36,14 +36,18 @@ export class SubscriptionEnforcementService {
     if (!tenant) return // Tenant non trovato: lascia che altri meccanismi gestiscano (es. RLS)
 
     // Scadenza: se subscriptionEnd è nel passato, il tenant è scaduto.
-    if (
-      tenant.subscriptionEnd &&
-      tenant.subscriptionEnd < new Date() &&
-      tenant.subscriptionStatus === SubscriptionStatus.ACTIVE
-    ) {
-      throw new ForbiddenException(
-        "L'abbonamento è scaduto. Rinnova il piano per continuare a operare."
-      )
+    // La prova con data scade come l'abbonamento; senza data non scade.
+    if (tenant.subscriptionEnd && tenant.subscriptionEnd < new Date()) {
+      if (tenant.subscriptionStatus === SubscriptionStatus.ACTIVE) {
+        throw new ForbiddenException(
+          "L'abbonamento è scaduto. Rinnova il piano per continuare a operare."
+        )
+      }
+      if (tenant.subscriptionStatus === SubscriptionStatus.TRIAL) {
+        throw new ForbiddenException(
+          'La prova è terminata. Accedi alla pagina Abbonamento per scegliere un piano.'
+        )
+      }
     }
 
     if (tenant.subscriptionStatus === SubscriptionStatus.SUSPENDED) {

@@ -12,6 +12,7 @@ import {
 } from 'class-validator'
 import { SubscriptionTier, SubscriptionStatus } from '@prisma/client'
 import { FEATURE_KEYS } from '../../../application/admin/feature-catalog'
+import { GiornoFineProva } from './fine-prova.decorator'
 
 /**
  * UpdateTenantDto
@@ -108,6 +109,11 @@ export class UpdateTenantDto {
   @IsOptional()
   @IsEnum(SubscriptionStatus)
   subscriptionStatus?: SubscriptionStatus
+
+  /** Ultimo giorno di prova (solo SUPER_ADMIN, solo in TRIAL); `null` la toglie. */
+  @IsOptional()
+  @GiornoFineProva()
+  fineProva?: string | null
 
   @IsOptional()
   @IsInt()

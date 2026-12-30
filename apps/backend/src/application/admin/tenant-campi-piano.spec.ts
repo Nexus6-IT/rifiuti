@@ -15,7 +15,9 @@ const ALTRO_ADMIN = 'altro-admin-uuid'
 function makeService(ownerUserId: string = ADMIN) {
   const prisma: any = {
     tenant: {
-      findUnique: jest.fn().mockResolvedValue({ id: TENANT, ownerUserId }),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ id: TENANT, ownerUserId, subscriptionStatus: 'ACTIVE' }),
       update: jest.fn(({ data }: any) => Promise.resolve({ id: TENANT, ...data })),
       create: jest.fn(({ data }: any) => Promise.resolve({ id: TENANT, ...data })),
       count: jest.fn().mockResolvedValue(0),
@@ -151,5 +153,121 @@ describe('TenantService — campi di piano', () => {
     expect(data).not.toHaveProperty('firLimitPerMonth')
     expect(data).not.toHaveProperty('userLimitTotal')
     expect(data).not.toHaveProperty('aziendeLimit')
+  })
+})
+
+describe('TenantService — fine della prova', () => {
+  const inProva = { id: TENANT, ownerUserId: ADMIN, subscriptionStatus: 'TRIAL' }
+  const nuova = {
+    partitaIva: '12345678901',
+    ragioneSociale: 'Nuova Srl',
+    address: 'Via Roma',
+    city: 'Roma',
+    province: 'RM',
+    postalCode: '00100',
+  }
+
+  function con(riga: Record<string, unknown> = {}) {
+    const fatto = makeService()
+    fatto.prisma.tenant.findUnique.mockResolvedValue({ ...inProva, ...riga })
+    return fatto
+  }
+
+  it.each<[string, string]>([
+    ['2027-01-15', '2027-01-15T22:59:59.999Z'],
+    ['2027-07-15', '2027-07-15T21:59:59.999Z'],
+  ])('il SUPER_ADMIN indica %s: vale fino a fine giornata a Roma', async (giorno, fine) => {
+    const { service, prisma } = con()
+
+    await service.update(superAdmin, TENANT, { fineProva: giorno } as any)
+
+    const [{ data }] = prisma.tenant.update.mock.calls[0]
+    expect(data).toEqual({ subscriptionEnd: new Date(fine) })
+  })
+
+  it('il SUPER_ADMIN la toglie con null', async () => {
+    const { service, prisma } = con()
+
+    await service.update(superAdmin, TENANT, { fineProva: null } as any)
+
+    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({ subscriptionEnd: null })
+  })
+
+  it('un ADMIN non la imposta', async () => {
+    const { service, prisma } = con()
+
+    await service.update(admin, TENANT, { fineProva: '2027-01-15' } as any)
+
+    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({})
+  })
+
+  it("fuori dalla prova la data e' rifiutata", async () => {
+    const { service, prisma } = con({ subscriptionStatus: 'ACTIVE' })
+
+    await expect(
+      service.update(superAdmin, TENANT, { fineProva: '2027-01-15' } as any)
+    ).rejects.toThrow('solo per un’azienda in prova')
+    expect(prisma.tenant.update).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, string]>([
+    ['TRIAL', 'ACTIVE'],
+    ['ACTIVE', 'TRIAL'],
+  ])('da %s a %s a mano la data di prima non resta', async (da, a) => {
+    const { service, prisma } = con({ subscriptionStatus: da })
+
+    await service.update(superAdmin, TENANT, { subscriptionStatus: a } as any)
+
+    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({
+      subscriptionStatus: a,
+      subscriptionEnd: null,
+    })
+  })
+
+  it('con un abbonamento Stripe registrato la sua scadenza non si tocca', async () => {
+    const { service, prisma } = con({ stripeSubscriptionId: 'sub_1' })
+
+    await service.update(superAdmin, TENANT, { subscriptionStatus: 'ACTIVE' } as any)
+
+    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({ subscriptionStatus: 'ACTIVE' })
+  })
+
+  it('riattiva: la prova scaduta non blocca il piano attivo', async () => {
+    const { service, prisma } = con({ subscriptionStatus: 'SUSPENDED' })
+
+    await service.setStatus(superAdmin, TENANT, 'ACTIVE')
+
+    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({
+      subscriptionStatus: 'ACTIVE',
+      subscriptionEnd: null,
+    })
+  })
+
+  it('sospendi: la data resta', async () => {
+    const { service, prisma } = con()
+
+    await service.setStatus(superAdmin, TENANT, 'SUSPENDED')
+
+    expect(prisma.tenant.update.mock.calls[0][0].data).toEqual({ subscriptionStatus: 'SUSPENDED' })
+  })
+
+  it('create: il SUPER_ADMIN la indica', async () => {
+    const { service, prisma } = makeService()
+    prisma.tenant.findUnique.mockResolvedValue(null)
+
+    await service.create(superAdmin, { ...nuova, fineProva: '2027-01-15' } as any)
+
+    expect(prisma.tenant.create.mock.calls[0][0].data.subscriptionEnd).toEqual(
+      new Date('2027-01-15T22:59:59.999Z')
+    )
+  })
+
+  it("create: l'ADMIN non la imposta", async () => {
+    const { service, prisma } = makeService()
+    prisma.tenant.findUnique.mockResolvedValue(null)
+
+    await service.create(admin, { ...nuova, fineProva: '2027-01-15' } as any)
+
+    expect(prisma.tenant.create.mock.calls[0][0].data).not.toHaveProperty('subscriptionEnd')
   })
 })
