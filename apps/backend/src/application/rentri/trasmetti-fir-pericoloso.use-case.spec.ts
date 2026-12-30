@@ -384,6 +384,69 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       data_trasmissione: quando.toISOString(),
     })
 
+    describe('«sostituisci» con un tentativo rimasto aperto', () => {
+      /** Una trasmissione in vigore e, dopo, una sostituzione rimasta senza esito (finestra scaduta). */
+      async function sostituzioneIncerta() {
+        const f = fir()
+        const prova = costruisci(f)
+        await prova.uc.execute(cmd(f))
+        const aperta = await prova.trasmissioni.creaEstratta(TENANT, {
+          firId: f.id,
+          numeroFir: NUMERO,
+          numIscrSito: SITO,
+        })
+        await prova.trasmissioni.segnaIncerta(TENANT, aperta.id, MOTIVO_ESITO_INCERTO)
+        const riga = prova.trasmissioni.righe.find(r => r.id === aperta.id)!
+        riga.creataIl = new Date(Date.now() + 1000)
+        riga.aggiornataIl = new Date(Date.now() - 11 * 60_000)
+        prova.client.inviaTrasmissione.mockClear()
+        prova.client.inviaTrasmissione.mockResolvedValue({ identificativo: 'tr-ente-3' })
+        return { ...prova, f, riga }
+      }
+
+      it('l’ente l’aveva ricevuta: si registra e non si invia un’altra volta', async () => {
+        const { uc, client, f, riga } = await sostituzioneIncerta()
+        client.elencaTrasmissioni.mockResolvedValue(pagina([voce('tr-ente-2')]))
+
+        expect(await regola(uc.execute(cmd(f, { sostituisci: true })))).toBe(
+          'TRASMISSIONE_GIA_PRESENTE'
+        )
+        expect(riga).toMatchObject({ stato: 'TRASMESSA', identificativoEnte: 'tr-ente-2' })
+        expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      })
+
+      it('l’ente non l’ha: la sostituzione confermata parte', async () => {
+        const { uc, client, f } = await sostituzioneIncerta()
+
+        const esito = await uc.execute(cmd(f, { sostituisci: true }))
+
+        expect(client.elencaTrasmissioni).toHaveBeenCalled()
+        expect(esito.trasmissione.identificativoEnte).toBe('tr-ente-3')
+      })
+
+      it('elenco non disponibile: non si invia', async () => {
+        const { uc, client, f } = await sostituzioneIncerta()
+        client.elencaTrasmissioni.mockRejectedValue(
+          new RentriApiError(503, 'Service Unavailable', undefined, true)
+        )
+
+        await expect(uc.execute(cmd(f, { sostituisci: true }))).rejects.toMatchObject({
+          status: 503,
+        })
+        expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+      })
+
+      it('un tentativo più vecchio di quella in vigore non si rilegge', async () => {
+        const { uc, client, f, riga } = await sostituzioneIncerta()
+        riga.creataIl = new Date(Date.now() - 3600_000)
+
+        await uc.execute(cmd(f, { sostituisci: true }))
+
+        expect(client.elencaTrasmissioni).not.toHaveBeenCalled()
+        expect(client.inviaTrasmissione).toHaveBeenCalledTimes(1)
+      })
+    })
+
     it('A non più attiva ed elenco vuoto: la domanda non dice che non si può controllare', async () => {
       const { uc, client, unita, f } = await apertaSuA()
       unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])

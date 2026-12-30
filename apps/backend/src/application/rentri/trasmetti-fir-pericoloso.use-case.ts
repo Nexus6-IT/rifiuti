@@ -347,23 +347,27 @@ export class TrasmettiFirPericolosoUseCase {
     const inAttesa = aperte.some(
       t => Date.now() - t.aggiornataIl.getTime() < FINESTRA_TRASMISSIONE_IN_CORSO_MS
     )
-    if (!inVigore && inAttesa) throw erroreInCorso()
+    if (inAttesa && (!inVigore || comando.sostituisci)) throw erroreInCorso()
     let sito = inVigore?.numIscrSito ?? aperta?.numIscrSito ?? sede.numIscrSito
     if (inVigore && !comando.sostituisci) {
       throw this.erroreGiaPresente(inVigore, righe)
     }
     // Prima di inviare o di chiedere, ogni unità con un tentativo scaduto e ancora aperto si rilegge presso l'ente.
-    const daRileggere = righe.filter(t => t.stato === 'ESTRATTA' || accettataNonRegistrata(t))
-    const letture = inVigore
-      ? []
-      : await this.leggiSediAperte(daRileggere, righe, numeroFir, tenantId)
+    // Sostituendo, contano solo i tentativi successivi alla trasmissione in vigore: i precedenti sono superati.
+    const daRileggere = righe.filter(
+      t =>
+        (t.stato === 'ESTRATTA' || accettataNonRegistrata(t)) &&
+        (!inVigore || t.creataIl > inVigore.creataIl)
+    )
+    const letture = await this.leggiSediAperte(daRileggere, righe, numeroFir, tenantId)
     await this.adottaSeGiaPresente(letture, righe, tenantId)
     const note = identificativiNoti(righe)
     // Decide una persona se un'unità di prima non si può più usare, o se presso l'ente c'è una trasmissione attiva
     // che non si sa attribuire: in entrambi i casi un invio potrebbe fare doppio.
-    const bloccate = letture
-      .filter(l => l.sito !== sede.numIscrSito && !l.utilizzabile)
-      .map(l => l.sito)
+    // La sostituzione resta sulla sua unità locale (l'ente sostituisce solo a parità di unità): nessun ripiego.
+    const bloccate = inVigore
+      ? []
+      : letture.filter(l => l.sito !== sede.numIscrSito && !l.utilizzabile).map(l => l.sito)
     const dubbie = letture.some(
       l => l.elenco && vociSconosciute(l.elenco, numeroFir, note).length > 0
     )
