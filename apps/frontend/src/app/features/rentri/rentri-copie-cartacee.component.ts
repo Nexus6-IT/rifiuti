@@ -310,9 +310,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
               Salvate mentre l'ente non era disponibile. Si caricano all'ente a continuità chiusa
               (anche dalla voce di riallineamento); «Elimina» cancella il file.
             </p>
-            @if (occupato()) {
-              <p class="text-secondary" role="status">{{ motivoOccupato }}</p>
-            }
+            <!-- Sempre presente, così il lettore di schermo ne annuncia il cambio. -->
+            <p class="text-secondary" role="status">{{ occupato() ? motivoOccupato : '' }}</p>
             <p-table [value]="scansioniVisibili()" dataKey="id">
               <ng-template pTemplate="header">
                 <tr>
