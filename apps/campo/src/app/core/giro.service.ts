@@ -109,14 +109,17 @@ export class GiroService {
             // Dopo l'eventuale pulizia di avvio (che altrimenti potrebbe cancellare questo snapshot).
             // Un errore di proiezione o di scrittura non deve rompere la visualizzazione del giro.
             void this.pulizia
-              .then(() =>
-                this.archivio.salva({
+              .then(() => {
+                // Il telefono e' ormai di un altro (accesso in un'altra scheda): la copia e' la sua.
+                const altro = this.sessione.utenteSalvato();
+                if (altro !== null && altro !== utenteId) return undefined;
+                return this.archivio.salva({
                   utenteId,
                   data,
                   aggiornatoIl: adesso,
                   giro: proiettaPerSnapshot(g),
-                }),
-              )
+                });
+              })
               .catch(() => undefined);
           }
         }),

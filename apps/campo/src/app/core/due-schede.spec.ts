@@ -271,4 +271,17 @@ describe('Due schede sullo stesso telefono', () => {
       expect(await idRicevute()).toEqual(['firmata']);
     });
   });
+
+  it('il giro scaricato dalla scheda vecchia non sovrascrive la copia di un altro autista', async () => {
+    accessoInAltraScheda('u2');
+    await copiaDi('u2');
+    const giro = TestBed.inject(GiroService);
+    giro.carica(oggi).subscribe();
+    http
+      .expectOne((r) => r.url === '/api/v1/campo/giro')
+      .flush({ data: oggi, autista: { id: 'a', nome: 'M', cognome: 'B' }, ritiri: [] });
+    await attesa();
+    expect(giro.corrente()).not.toBeNull();
+    expect(copia.corrente?.utenteId).toBe('u2');
+  });
 });
