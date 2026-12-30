@@ -606,6 +606,13 @@ export class TrasmettiFirPericolosoUseCase {
     let causa: Error | undefined
     try {
       trasmessa = await this.trasmissioni.segnaTrasmessa(tenantId, riga.id, identificativo)
+      // Nulla da promuovere perche' un'altra richiesta l'ha gia' fatto con lo stesso identificativo: e' riuscita.
+      if (!trasmessa) {
+        const attuale = await this.trasmissioni.leggi(tenantId, riga.id)
+        if (attuale?.stato === 'TRASMESSA' && attuale.identificativoEnte === identificativo) {
+          trasmessa = attuale
+        }
+      }
     } catch (errore) {
       causa = errore as Error
     }

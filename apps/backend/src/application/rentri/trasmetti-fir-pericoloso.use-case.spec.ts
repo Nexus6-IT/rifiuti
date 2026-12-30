@@ -292,6 +292,25 @@ describe('TrasmettiFirPericolosoUseCase', () => {
     expect((await trasmissioni.inVigore(TENANT, f.id))?.id).toBe(seconda.trasmissione.id)
   })
 
+  it.each([
+    ['lo stesso identificativo', 'tr-ente-1', undefined],
+    ['un identificativo diverso', 'tr-altro', 'TRASMISSIONE_ESITO_ILLEGGIBILE'],
+  ])('riga già promossa da un’altra richiesta con %s', async (_, altrui, regolaAttesa) => {
+    const f = fir()
+    const { uc, trasmissioni } = costruisci(f)
+    const promuovi = trasmissioni.segnaTrasmessa.bind(trasmissioni)
+    jest.spyOn(trasmissioni, 'segnaTrasmessa').mockImplementation(async (tenantId, id) => {
+      await promuovi(tenantId, id, altrui)
+      return null
+    })
+
+    expect(await regola(uc.execute(cmd(f)))).toBe(regolaAttesa)
+    expect(trasmissioni.righe[0]).toMatchObject({
+      stato: 'TRASMESSA',
+      identificativoEnte: altrui,
+    })
+  })
+
   describe('dopo il cambio della sede principale', () => {
     const NUOVA = 'OP1234ABC000003-AB0003'
 
