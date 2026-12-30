@@ -1,6 +1,8 @@
 import { provideRouter } from '@angular/router'
 import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing'
+import { By } from '@angular/platform-browser'
 import { provideNoopAnimations } from '@angular/platform-browser/animations'
+import { Dialog } from 'primeng/dialog'
 import { of, throwError } from 'rxjs'
 import { SoglieDepositoDialogComponent } from './soglie-deposito-dialog.component'
 import { GiacenzeComponent } from './giacenze.component'
@@ -97,6 +99,15 @@ describe('SoglieDepositoDialogComponent (DOM)', () => {
   })
 
   afterEach(() => fixture?.destroy())
+
+  it('all apertura il fuoco va sul livello e il dialog non lo sposta dopo', async () => {
+    apri(configurazione())
+    await new Promise(r => setTimeout(r, 100))
+    expect((document.activeElement as HTMLElement).id).toBe('sd-livello')
+    expect(
+      fixture.debugElement.query(By.directive(Dialog)).componentInstance.focusOnShow
+    ).toBeFalse()
+  })
 
   it('scegliere QUANTITATIVO nasconde la soglia in giorni e mostra i kg', () => {
     apri(configurazione())

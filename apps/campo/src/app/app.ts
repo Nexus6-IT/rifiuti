@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, effect, inject, untracked } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { CodaEventi } from './core/coda-eventi';
 import { CodaRicevute } from './core/coda-ricevute';
@@ -25,6 +25,19 @@ export class App {
     void this.coda.avvia();
     // Idem per le ricevute firmate non ancora arrivate.
     void this.ricevute.avvia();
+    // Voci salvate senza azienda (versione precedente): se il ritiro e' nel giro appena scaricato dal
+    // server l'azienda e' certa e partono. La copia sul telefono non e' una prova.
+    effect(() => {
+      this.coda.senzaAzienda();
+      this.ricevute.senzaAzienda();
+      const g = this.giro.corrente();
+      if (!g || this.giro.daArchivio()) return;
+      const ids = g.ritiri.map((r) => r.id);
+      untracked(() => {
+        void this.coda.riconosci(ids);
+        void this.ricevute.riconosci(ids);
+      });
+    });
     // Una PWA ripresa dal background non ricostruisce App: si ricontrolla il giorno alla ripresa.
     document.addEventListener('visibilitychange', () => this.allaRipresa());
     window.addEventListener('pageshow', () => this.allaRipresa());

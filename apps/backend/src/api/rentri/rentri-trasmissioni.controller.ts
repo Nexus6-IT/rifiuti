@@ -60,6 +60,7 @@ const RULE_CONFLITTO = new Set([
   'TRASMISSIONE_PRODUTTORE_NON_VALIDO',
   'TRASMISSIONE_GIA_PRESENTE',
   'TRASMISSIONE_IN_CORSO',
+  'TRASMISSIONE_SEDE_DA_CONFERMARE',
   'TRASMISSIONE_ESTRAZIONE_RIFIUTATA',
   'TRASMISSIONE_RIFIUTATA_DALL_ENTE',
   'TRASMISSIONE_NON_CONSENTITA',
@@ -233,6 +234,7 @@ export class RentriTrasmissioniController {
         utenteId: userId,
         numIscrSitoProduttore: dto?.numIscrSitoProduttore,
         sostituisci: dto?.sostituisci,
+        confermaSedePrincipale: dto?.confermaSedePrincipale,
       })
       return {
         trasmissione: vista(esito.trasmissione),

@@ -273,6 +273,7 @@ Modulo `ritiri`. Pagina «Pianifica giri» (`/ritiri/giri`), aperta anche dai Ri
 - Zone e depositi (`/ritiri/impostazioni-giri`)
 - Coordinate delle unità locali (`/ritiri/coordinate`): centro del comune, geocodifica dell'indirizzo oppure punto messo a mano, che il calcolo automatico non sovrascrive
 - La geocodifica esterna (Nominatim) è spenta di default (`GEOCODIFICA_ESTERNA_ATTIVA`) e vale solo per le aziende con partita IVA: l'indirizzo di una persona fisica non esce mai
+- Con molte unità locali ognuna prende subito il centro del comune; quando la geocodifica è accesa i punti si affinano nei giri seguenti, pochi indirizzi per volta. Il calcolo comprende i depositi in uso, anche se disattivati
 
 Non ancora: distanze stradali (OSRM), finestre orarie, più giri per mezzo, pianificazione su più giorni.
 

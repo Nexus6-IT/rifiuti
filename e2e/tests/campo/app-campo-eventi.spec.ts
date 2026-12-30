@@ -20,6 +20,9 @@ test.use({
   timezoneId: 'Europe/Rome',
 })
 
+/** Azienda del token: l'app spedisce solo le voci nate con la stessa azienda. */
+const AZIENDA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const ALTRA_AZIENDA = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const OGGI = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date())
 
 const ritiro = (id: string, nome: string, ordine: number) => ({
@@ -50,9 +53,9 @@ const GIRO = {
   ritiri: [ritiro('r1', 'Rossi Srl', 1), ritiro('r2', 'Verdi Spa', 2)],
 }
 
-const sessione = (utente: string) =>
+const sessione = (utente: string, tenantId = AZIENDA) =>
   JSON.stringify({
-    accessToken: `h.${Buffer.from(JSON.stringify({ sub: utente })).toString('base64url')}.s`,
+    accessToken: `h.${Buffer.from(JSON.stringify({ sub: utente, tenantId })).toString('base64url')}.s`,
     refreshToken: 'tok-r',
   })
 
@@ -277,5 +280,40 @@ test.describe('App campo P4: esiti con la rete che va e viene', () => {
     await expect(page.getByTestId('elenco')).toBeVisible()
     await expect.poll(() => server.eventi.size, { timeout: 30_000 }).toBe(1)
     await expect(page.getByTestId('altri-utenti')).toHaveCount(0)
+  })
+
+  test("autista che cambia azienda: l'esito della vecchia non parte, si vede cosa fare e torna con quell'accesso", async ({
+    page,
+  }) => {
+    const server = nuovoServer()
+    await preparaApi(page, server)
+    await entra(page, 'u1')
+    server.spenta = true
+    await esitoNonEseguito(page, 'Rossi Srl', 'Strada chiusa')
+    // Come sopra: l'invio caduto dice che l'esito e' gia' salvato sul telefono.
+    await expect.poll(() => server.inviiCaduti).toBeGreaterThan(0)
+
+    const riapriCon = async (azienda: string) => {
+      await page.evaluate(
+        ([k, v]) => localStorage.setItem(k, v),
+        ['wasteflow.campo.sessione', sessione('u1', azienda)]
+      )
+      await page.goto('about:blank')
+      server.spenta = false
+      await page.goto('/campo/')
+      await expect(page.getByTestId('elenco')).toBeVisible()
+    }
+
+    await riapriCon(ALTRA_AZIENDA)
+    await expect(page.getByTestId('altra-azienda')).toContainText(
+      "1 esito registrato per un'altra azienda"
+    )
+    await expect(page.getByTestId('da-inviare')).toHaveCount(0)
+    await page.waitForTimeout(1500)
+    expect(server.richieste).toBe(0)
+
+    await riapriCon(AZIENDA)
+    await expect.poll(() => server.eventi.size, { timeout: 30_000 }).toBe(1)
+    await expect(page.getByTestId('altra-azienda')).toHaveCount(0)
   })
 })

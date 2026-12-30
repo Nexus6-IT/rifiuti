@@ -2,6 +2,14 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, timeout } from 'rxjs';
 import { ArchivioCoda } from './archivio-coda';
+import {
+  SENZA_AZIENDA,
+  appartenenza,
+  intestazioniAzienda,
+  motivoBlocco,
+  type Appartenenza,
+  type VoceDiCoda,
+} from './azienda-voce';
 import type { FotoPronta } from './foto';
 import type { PosizioneRilevata } from './posizione';
 import { SessioneService } from './sessione.service';
@@ -47,7 +55,7 @@ export interface NuovoEvento {
 }
 
 /** Un esito nella coda di uscita (e, una volta confermato, nel promemoria della giornata). */
-export interface EventoInCoda extends Omit<NuovoEvento, 'foto'> {
+export interface EventoInCoda extends Omit<NuovoEvento, 'foto'>, VoceDiCoda {
   /** UUID generato qui: chiave di idempotenza lato server. */
   id: string;
   /** `sub` di chi l'ha registrato: la coda e' per utente. */
@@ -72,6 +80,9 @@ export interface EventoInCoda extends Omit<NuovoEvento, 'foto'> {
 /** Le foto di un evento (anche di uno salvato prima che esistessero). */
 export const fotoDi = (e: EventoInCoda): FotoInCoda[] => e.foto ?? [];
 const haFotoDaInviare = (e: EventoInCoda) => fotoDi(e).some((f) => f.stato === 'DA_INVIARE');
+/** L'esito, o una sua foto, deve ancora arrivare al server. */
+const inSospeso = (e: EventoInCoda) =>
+  e.stato === 'DA_INVIARE' || (e.stato === 'CONFERMATO' && haFotoDaInviare(e));
 
 interface RispostaEvento {
   id: string;
@@ -100,6 +111,8 @@ const TENTATIVI_HASH = 3;
  *   RIFIUTATA senza fermare le altre. I byte stanno nell'archivio finche' la foto non e' arrivata.
  * - La coda e' PER UTENTE: si inviano solo gli eventi di chi e' entrato; quelli di un altro utente
  *   restano sul telefono e l'app chiede cosa farne.
+ * - La coda e' anche PER AZIENDA: un esito parte solo con l'azienda in cui e' nato. Quelli di
+ *   un'altra azienda e quelli salvati senza azienda (versione precedente) restano fermi e visibili.
  * - Gli eventi CONFERMATI (contengono note) restano solo come promemoria della giornata e spariscono
  *   a fine sessione.
  */
@@ -123,16 +136,33 @@ export class CodaEventi {
       void this.inviaAuto();
   };
 
-  /** Eventi dell'utente collegato, dal piu' vecchio. */
-  readonly miei = computed(() => {
-    const io = this.sessione.utenteId();
-    return io === null ? [] : this._tutti().filter((e) => e.utenteId === io);
-  });
-  readonly daInviare = computed(() => this.miei().filter((e) => e.stato === 'DA_INVIARE').length);
+  /**
+   * Eventi dell'utente collegato, dal piu' vecchio: quelli dell'azienda della sessione e quelli
+   * senza azienda, che si mostrano (altrimenti l'esito si darebbe due volte) ma non partono.
+   */
+  readonly miei = computed(() =>
+    this._tutti().filter((e) => ['MIA', 'SENZA_AZIENDA'].includes(this.diChi(e))),
+  );
+  /** Gli unici che si spediscono: utente E azienda della sessione. */
+  private readonly spedibili = computed(() => this._tutti().filter((e) => this.diChi(e) === 'MIA'));
+  /** In sospeso senza azienda: serve il giro scaricato (`riconosci`) o la conferma dell'autista. */
+  readonly senzaAzienda = computed(() =>
+    this._tutti().filter((e) => this.diChi(e) === 'SENZA_AZIENDA' && inSospeso(e)),
+  );
+  private readonly altraAzienda = computed(() =>
+    this._tutti().filter(
+      (e) => this.diChi(e) === 'ALTRA_AZIENDA' && (inSospeso(e) || e.stato === 'RIFIUTATO'),
+    ),
+  );
+  /** Non arrivati al server e nati con un'altra azienda: partono solo se si rientra con quella. */
+  readonly diAltraAzienda = computed(() => this.altraAzienda().length);
+  readonly daInviare = computed(
+    () => this.spedibili().filter((e) => e.stato === 'DA_INVIARE').length,
+  );
   /** Foto accettate in coda ma non ancora arrivate al server (di eventi non rifiutati). */
   readonly fotoDaInviare = computed(
     () =>
-      this.miei()
+      this.spedibili()
         .filter((e) => e.stato !== 'RIFIUTATO')
         .flatMap(fotoDi)
         .filter((f) => f.stato === 'DA_INVIARE').length,
@@ -144,13 +174,15 @@ export class CodaEventi {
         .filter((f) => f.stato === 'RIFIUTATA').length,
   );
   readonly rifiutati = computed(() => this.miei().filter((e) => e.stato === 'RIFIUTATO').length);
-  /** Eventi ancora da inviare registrati da un altro utente di questo telefono. */
-  readonly diAltriUtenti = computed(() => {
+  /**
+   * Eventi ancora da inviare registrati da un altro utente di questo telefono: gli stessi che si
+   * contano e che si scartano. I rifiutati restano al loro autore.
+   */
+  private readonly altrui = computed(() => {
     const io = this.sessione.utenteId();
-    return this._tutti().filter(
-      (e) => e.utenteId !== io && (e.stato === 'DA_INVIARE' || haFotoDaInviare(e)),
-    ).length;
+    return io ? this._tutti().filter((e) => e.utenteId !== io && inSospeso(e)) : [];
   });
+  readonly diAltriUtenti = computed(() => this.altrui().length);
   /** `true` se almeno un evento esiste solo in memoria (il telefono non puo' scrivere l'archivio). */
   readonly nonSalvato = this._nonSalvato.asReadonly();
   readonly inInvio = this._inInvio.asReadonly();
@@ -210,7 +242,9 @@ export class CodaEventi {
 
   private async registraSerializzato(nuovo: NuovoEvento): Promise<EventoInCoda> {
     const utenteId = this.sessione.utenteId();
-    if (!utenteId) throw new Error('Nessuna sessione: accedi per registrare un esito.');
+    const aziendaId = this.sessione.aziendaId();
+    if (!utenteId || !aziendaId)
+      throw new Error('Nessuna sessione: accedi per registrare un esito.');
     const esistente = this.perRitiro(nuovo.ritiroId);
     if (esistente) return esistente;
     const { foto, ...resto } = nuovo;
@@ -228,6 +262,7 @@ export class CodaEventi {
       })),
       id: crypto.randomUUID(),
       utenteId,
+      aziendaId,
       rilevatoIl: new Date().toISOString(),
       ordine: this.prossimoOrdine(),
       stato: 'DA_INVIARE',
@@ -275,25 +310,63 @@ export class CodaEventi {
 
   /** Scarta gli eventi non inviati di altri utenti (decisione esplicita dell'autista). */
   async scartaDiAltriUtenti(): Promise<void> {
-    const io = this.sessione.utenteId();
-    await this.togli(
-      this._tutti()
-        .filter((e) => e.utenteId !== io)
-        .map((e) => e.id),
+    await this.togli(this.altrui().map((e) => e.id));
+  }
+
+  private diChi(e: EventoInCoda): Appartenenza {
+    return appartenenza(e, this.sessione.utenteId(), this.sessione.aziendaId());
+  }
+
+  /**
+   * Il giro appena scaricato dal server elenca ritiri dell'azienda della sessione: un esito senza
+   * azienda che riguarda uno di quei ritiri e' di quell'azienda, senza chiedere nulla.
+   */
+  async riconosci(ritiroIds: readonly string[]): Promise<void> {
+    await this.attribuisci(
+      this.senzaAzienda().filter((e) => ritiroIds.includes(e.ritiroId)),
+      undefined,
     );
+  }
+
+  /** L'autista dichiara che gli esiti senza azienda sono di quella con cui e' entrato. */
+  async confermaAzienda(): Promise<void> {
+    await this.attribuisci(this.senzaAzienda(), true);
+  }
+
+  private async attribuisci(eventi: EventoInCoda[], daConferma: true | undefined): Promise<void> {
+    const aziendaId = this.sessione.aziendaId();
+    if (!aziendaId || eventi.length === 0) return;
+    for (const { id } of eventi) {
+      // Riletta ogni volta: fra una scrittura e l'altra puo' essere stata inviata o scartata.
+      const e = this.senzaAzienda().find((x) => x.id === id);
+      if (e) await this.scrivi({ ...e, aziendaId, aziendaDaConferma: daConferma });
+    }
+    void this.inviaAuto();
+  }
+
+  /** Scarta gli esiti senza azienda (decisione esplicita dell'autista). */
+  async scartaSenzaAzienda(): Promise<void> {
+    await this.togli(this.senzaAzienda().map((e) => e.id));
+  }
+
+  /** Scarta gli esiti dell'utente nati con un'altra azienda (decisione esplicita dell'autista). */
+  async scartaDiAltraAzienda(): Promise<void> {
+    await this.togli(this.altraAzienda().map((e) => e.id));
   }
 
   private async ciclo(): Promise<void> {
     this._inInvio.set(true);
     try {
       for (;;) {
-        const prossimo = this.miei().find((e) => e.stato === 'DA_INVIARE');
+        const prossimo = this.spedibili().find((e) => e.stato === 'DA_INVIARE');
         if (prossimo) {
           if (!(await this.spedisci(prossimo))) return;
           continue;
         }
         // Prima tutti gli esiti, poi le foto: una foto ha senso solo se l'evento e' sul server.
-        const conFoto = this.miei().find((e) => e.stato === 'CONFERMATO' && haFotoDaInviare(e));
+        const conFoto = this.spedibili().find(
+          (e) => e.stato === 'CONFERMATO' && haFotoDaInviare(e),
+        );
         if (!conFoto) return;
         if (!(await this.spedisciFoto(conFoto))) return;
       }
@@ -305,20 +378,24 @@ export class CodaEventi {
   /** Spedisce un evento. `true` se si puo' proseguire con il successivo, `false` se ci si ferma. */
   private async spedisci(e: EventoInCoda): Promise<boolean> {
     // Difesa in profondita': il token inviato e' quello corrente, l'evento deve essere suo.
-    if (e.utenteId !== this.sessione.utenteId()) return false;
+    if (this.diChi(e) !== 'MIA') return false;
     try {
       const r = await firstValueFrom(
         this.http
-          .post<RispostaEvento>('/api/v1/campo/eventi', {
-            id: e.id,
-            ritiroId: e.ritiroId,
-            tipo: e.tipo,
-            versioneVista: e.versioneVista,
-            dataVista: e.dataVista,
-            sedeVista: e.sedeVista,
-            rilevatoIl: e.rilevatoIl,
-            dati: e.dati,
-          })
+          .post<RispostaEvento>(
+            '/api/v1/campo/eventi',
+            {
+              id: e.id,
+              ritiroId: e.ritiroId,
+              tipo: e.tipo,
+              versioneVista: e.versioneVista,
+              dataVista: e.dataVista,
+              sedeVista: e.sedeVista,
+              rilevatoIl: e.rilevatoIl,
+              dati: e.dati,
+            },
+            { headers: intestazioniAzienda(e) },
+          )
           .pipe(timeout(TIMEOUT_RICHIESTA_MS)),
       );
       await this.scrivi({
@@ -333,6 +410,11 @@ export class CodaEventi {
       const stato = err instanceof HttpErrorResponse ? err.status : 0;
       const messaggio =
         err instanceof HttpErrorResponse ? messaggioServer(err) : 'Il server non risponde.';
+      if (stato === 404 && e.aziendaDaConferma) {
+        // Azienda indicata a mano e ritiro sconosciuto: era un'altra. Si richiede, non si rifiuta.
+        await this.scrivi({ ...e, ...SENZA_AZIENDA, errore: messaggio });
+        return true;
+      }
       if (stato === 400 || stato === 404 || stato === 409 || stato === 422) {
         await this.scrivi({
           ...e,
@@ -341,9 +423,11 @@ export class CodaEventi {
         });
         return true;
       }
+      // Il rinnovo a meta' invio ha cambiato azienda: la voce resta ferma, le altre possono partire.
+      if (stato === 403 && this.diChi(e) !== 'MIA') return true;
       if (stato === 403) {
         // Permanente finche' l'ufficio non interviene: niente martellamento ogni 20 s.
-        this._bloccata.set(messaggio ?? "Accesso non consentito: contatta l'ufficio.");
+        this._bloccata.set(motivoBlocco(err, messaggio));
       }
       // Rete assente, timeout, 401 (sessione finita), 403, 429, 5xx: l'evento resta, si riprova.
       await this.scrivi({ ...e, tentativi: e.tentativi + 1, errore: messaggio });
@@ -353,7 +437,7 @@ export class CodaEventi {
 
   /** Spedisce la prossima foto di un evento CONFERMATO. `true` se si puo' proseguire. */
   private async spedisciFoto(e: EventoInCoda): Promise<boolean> {
-    if (e.utenteId !== this.sessione.utenteId()) return false;
+    if (this.diChi(e) !== 'MIA') return false;
     const foto = fotoDi(e).find((f) => f.stato === 'DA_INVIARE');
     if (!foto) return true;
     const aggiorna = (nuova: FotoInCoda) =>
@@ -369,7 +453,9 @@ export class CodaEventi {
     corpo.append('foto', new Blob([foto.contenuto], { type: foto.mimeType }), 'foto.jpg');
     try {
       await firstValueFrom(
-        this.http.post(`/api/v1/campo/eventi/${e.id}/foto`, corpo).pipe(timeout(TIMEOUT_FOTO_MS)),
+        this.http
+          .post(`/api/v1/campo/eventi/${e.id}/foto`, corpo, { headers: intestazioniAzienda(e) })
+          .pipe(timeout(TIMEOUT_FOTO_MS)),
       );
       await aggiorna({ ...foto, stato: 'INVIATA', errore: null, contenuto: null });
       return true;
@@ -377,6 +463,11 @@ export class CodaEventi {
       const stato = err instanceof HttpErrorResponse ? err.status : 0;
       const messaggio =
         err instanceof HttpErrorResponse ? messaggioServer(err) : 'Il server non risponde.';
+      if (stato === 404 && e.aziendaDaConferma) {
+        // Come per l'esito: i byte della foto sono l'unica copia, non si buttano.
+        await this.scrivi({ ...e, ...SENZA_AZIENDA, errore: messaggio });
+        return true;
+      }
       const marcatore = (err as { error?: { error?: unknown } } | null)?.error?.error;
       const hashDaRitentare =
         stato === 422 &&
@@ -392,8 +483,10 @@ export class CodaEventi {
         });
         return true;
       }
+      // Il rinnovo a meta' invio ha cambiato azienda: la voce resta ferma, le altre possono partire.
+      if (stato === 403 && this.diChi(e) !== 'MIA') return true;
       if (stato === 403) {
-        this._bloccata.set(messaggio ?? "Accesso non consentito: contatta l'ufficio.");
+        this._bloccata.set(motivoBlocco(err, messaggio));
       }
       await aggiorna({ ...foto, tentativi: foto.tentativi + 1, errore: messaggio });
       return false;

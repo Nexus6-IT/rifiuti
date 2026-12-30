@@ -49,6 +49,8 @@ export interface RitiroInAnteprima extends RitiroVersionato {
   /** Ritiro fermo con un autista già salvato: quello del giro non è solo una proposta. */
   autistaSalvato: boolean
   produttore: string
+  /** Unità locale del ritiro: apre la sua riga nella pagina delle coordinate. */
+  sedeId: string
   /** Denominazione della sede, o via e civico. */
   sede: string
   comune: string

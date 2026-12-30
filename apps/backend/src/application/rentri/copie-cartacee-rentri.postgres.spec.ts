@@ -220,6 +220,32 @@ describe('FIR in viaggio P11 — fir_copie_cartacee_rentri, Postgres reale, ruol
     expect(colonne.map(x => x.column_name)).not.toContain('file_content')
   })
 
+  it('liberando un invio tornano il momento e la sede del tentativo di prima', async () => {
+    const a = await azienda()
+    const richiesta = {
+      firId: a.fir,
+      numeroFir: 'ABCD 9 X',
+      sha256: 'b'.repeat(64),
+      numIscrSito: 'OP1234ABC000002-AB0002',
+      nomeFile: 'scansione.pdf',
+      mime: 'application/pdf' as const,
+      dimensioneByte: 10,
+      dataEmissione: new Date('2026-11-20T00:00:00Z'),
+      produttoreDenominazione: 'Produttore SRL',
+      margineMs: 0,
+      nuovoInvioConfermato: true,
+    }
+    await nelTenant(a.t, () => repo.prenotaInvio(a.t, richiesta))
+    const seconda = await nelTenant(a.t, () =>
+      repo.prenotaInvio(a.t, { ...richiesta, numIscrSito: 'OP1234ABC000003-AB0003' })
+    )
+    if (seconda.esito !== 'PRENOTATA') throw new Error(seconda.esito)
+    await nelTenant(a.t, () => repo.liberaInvio(a.t, seconda.prenotazione))
+    const [riga] = await nelTenant(a.t, () => repo.elenca(a.t, { numeroFir: 'ABCD 9 X' }))
+    expect(riga.numIscrSito).toBe('OP1234ABC000002-AB0002')
+    expect(riga.caricataIl).toEqual(seconda.prenotazione.precedente)
+  })
+
   it("un altro tenant non vede le copie dell'azienda, nemmeno passando il tenant giusto nel filtro", async () => {
     const a = await azienda()
     const b = await azienda()

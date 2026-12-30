@@ -129,7 +129,7 @@ interface OpzioneSede {
             label="Esporta"
             icon="pi pi-download"
             [outlined]="true"
-            [disabled]="loading || esportazioneInCorso || firList.length === 0"
+            [disabled]="loading || error || esportazioneInCorso || firList.length === 0"
             (onClick)="menuEsporta.toggle($event)"
           />
           <p-menu #menuEsporta [model]="exportMenuItems" [popup]="true" appendTo="body" />
@@ -1753,6 +1753,8 @@ export class FirListComponent implements OnInit {
   primaRiga = 0
   /** Richiesta dell'elenco in corso: una nuova la annulla, così non arrivano risposte superate. */
   private caricamentoElenco: Subscription | null = null
+  /** Filtri dell'elenco a schermo: quelli in digitazione valgono solo dal prossimo caricamento. */
+  private filtriElenco: { stato?: FIRStato; cerca?: string } = {}
   private readonly ricercaDigitata$ = new Subject<void>()
   private readonly destroyRef = inject(DestroyRef)
   /** Pubblico: il template decide se offrire la consegna dal netto di un accesso di pesa. */
@@ -1789,7 +1791,13 @@ export class FirListComponent implements OnInit {
     this.loadAnagrafiche()
     this.loadFIRList({ first: 0, rows: this.pageSize })
     const idModifica = this.route.snapshot.queryParamMap.get('modifica')
-    if (idModifica) this.apriModificaDaId(idModifica)
+    // Finché il ruolo non si conosce non si può dire «non consentita»: si aspetta di saperlo.
+    if (idModifica)
+      quandoConsentito(
+        computed(() => this.puoModificareFir() || !this.authService.ruoloIgnoto()),
+        () => this.apriModificaDaId(idModifica),
+        this.injector
+      )
     this.apriNuovoDaParametro()
   }
 
@@ -2006,15 +2014,17 @@ export class FirListComponent implements OnInit {
   }
 
   /**
-   * Esporta TUTTO l'elenco col filtro di stato corrente: `firList` e' solo la pagina a schermo. Una
+   * Esporta TUTTO l'elenco coi filtri di quello a schermo: `firList` e' solo la pagina. Una
    * sola richiesta, cosi' l'elenco e' coerente. Se la risposta e' incompleta non si crea alcun file:
    * uno parziale sembrerebbe completo.
    */
   private esportaElenco(formato: 'PDF' | 'Excel', crea: (elenco: FIR[]) => void): void {
-    if (this.esportazioneInCorso) return
+    // A elenco non caricato `firList` ha ancora le righe di prima, e il menu può essere già aperto.
+    if (this.loading || this.error || this.esportazioneInCorso) return
     this.esportazioneInCorso = true
+    const { stato, cerca } = this.filtriElenco
     this.firService
-      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, this.selectedStato || undefined, this.numeroCercato())
+      .getFIRList(1, LIMITE_ESPORTAZIONE_FIR, stato, cerca)
       .pipe(finalize(() => (this.esportazioneInCorso = false)))
       .subscribe({
         next: ({ items, total, nonLeggibili }) => {
@@ -2034,7 +2044,8 @@ export class FirListComponent implements OnInit {
           if (mancanti > 0) {
             this.messaggioEsportazione(
               'warn',
-              `FIR esportati in ${formato}: ${items.length}. Non leggibili e quindi assenti dal file: ${mancanti}.`
+              `FIR esportati in ${formato}: ${items.length}. Non leggibili e quindi assenti dal file: ${mancanti}` +
+                (cerca ? ', ma non si sa se corrispondono alla ricerca.' : '.')
             )
           } else {
             this.messaggioEsportazione('success', `FIR esportati in ${formato}: ${items.length}`)
@@ -2053,6 +2064,12 @@ export class FirListComponent implements OnInit {
   avvisoNonLeggibili(): string | null {
     const n = this.nonLeggibili
     if (!(typeof n === 'number' && Number.isInteger(n) && n > 0)) return null
+    // Il server li conta prima della ricerca, che su un formulario illeggibile non si può fare.
+    if (this.filtriElenco.cerca) {
+      return n === 1
+        ? "1 formulario non si può leggere, e non si sa se corrisponde alla ricerca: l'assistenza è stata avvisata"
+        : `${n} formulari non si possono leggere, e non si sa se corrispondono alla ricerca: l'assistenza è stata avvisata`
+    }
     return n === 1
       ? "1 formulario non si può mostrare: l'assistenza è stata avvisata"
       : `${n} formulari non si possono mostrare: l'assistenza è stata avvisata`
@@ -2068,10 +2085,12 @@ export class FirListComponent implements OnInit {
 
     // Una risposta in ritardo di una ricerca superata non deve sovrascrivere l'elenco.
     this.caricamentoElenco?.unsubscribe()
+    const filtri = { stato: this.selectedStato || undefined, cerca: this.numeroCercato() }
     this.caricamentoElenco = this.firService
-      .getFIRList(page, event.rows, this.selectedStato || undefined, this.numeroCercato())
+      .getFIRList(page, event.rows, filtri.stato, filtri.cerca)
       .subscribe({
         next: response => {
+          this.filtriElenco = filtri
           this.firList = response.items
           this.totalRecords = response.total
           const nl = (response as { nonLeggibili?: unknown } | null)?.nonLeggibili

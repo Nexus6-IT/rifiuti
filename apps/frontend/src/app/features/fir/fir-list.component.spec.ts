@@ -1,3 +1,4 @@
+import { Signal, signal } from '@angular/core'
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing'
 import { HttpClientTestingModule } from '@angular/common/http/testing'
 import { NoopAnimationsModule } from '@angular/platform-browser/animations'
@@ -111,6 +112,8 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
     it('chiede tutto l elenco col filtro di stato e lo esporta, non solo la pagina visibile', () => {
       component.selectedStato = 'EMESSO' as FIRStato
       firService.getFIRList.and.returnValue(pagina([fir(1), fir(2), fir(3)], 3))
+      component.onFilterChange()
+      component.firList = [fir(1)]
       component.exportToExcel()
       expect(firService.getFIRList.calls.mostRecent().args).toEqual([
         1,
@@ -135,6 +138,63 @@ describe('FirListComponent — campi RENTRI obbligatori (provenienza, tratta pri
 
       component.exportToExcel()
       expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('000777')
+    }))
+
+    it('elenco non caricato: le righe di prima non si esportano, neanche dal menu già aperto', () => {
+      const pulsante = () =>
+        fixture.nativeElement.querySelector(
+          '[data-guida="fir.esporta"] button'
+        ) as HTMLButtonElement
+      const riga = {
+        ...fir(1),
+        stato: 'BOZZA',
+        rifiuto: { cerCode: '150101', quantita: 1, unitaMisura: 'kg' },
+      } as FIR
+      firService.getFIRList.and.returnValue(pagina([riga], 1))
+      component.onFilterChange()
+      fixture.detectChanges()
+      expect(pulsante().disabled).toBeFalse()
+
+      firService.getFIRList.and.returnValue(throwError(() => ({ status: 502 })))
+      component.selectedStato = 'EMESSO' as FIRStato
+      component.onFilterChange()
+      fixture.detectChanges()
+      expect(component.error).toBeTrue()
+      expect(pulsante().disabled).toBeTrue()
+
+      const richieste = firService.getFIRList.calls.count()
+      component.exportToExcel()
+      component.exportToPDF()
+      component.error = false
+      component.loading = true
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.count()).toBe(richieste)
+      expect(esporta.exportFIRListToExcel).not.toHaveBeenCalled()
+    })
+
+    it('testo ancora in digitazione: esporta l elenco che si vede, non quello che verra', fakeAsync(() => {
+      firService.getFIRList.and.returnValue(pagina([fir(1)], 1))
+      component.searchText = 'alfa'
+      component.onSearch()
+      tick(300)
+      component.searchText = 'alfa be'
+      component.onSearch()
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('alfa')
+      tick(300)
+      component.exportToExcel()
+      expect(firService.getFIRList.calls.mostRecent().args[3]).toBe('alfa be')
+    }))
+
+    it('export con una ricerca: dei non leggibili dice che potrebbero non farne parte', fakeAsync(() => {
+      firService.getFIRList.and.returnValue(pagina([fir(1)], 1, 2))
+      component.searchText = 'alfa'
+      component.onSearch()
+      tick(300)
+      component.exportToExcel()
+      expect(messaggi.calls.mostRecent().args[0].detail).toContain(
+        'non si sa se corrispondono alla ricerca'
+      )
     }))
 
     it('la risposta di un testo superato non sovrascrive quella nuova', fakeAsync(() => {
@@ -1209,7 +1269,15 @@ describe('FirListComponent — modifica delle bozze', () => {
     ...extra,
   })
 
-  function setup(opts: { role?: string; modifica?: string; nuovo?: string; righe?: FIR[] } = {}) {
+  function setup(
+    opts: {
+      role?: string
+      modifica?: string
+      nuovo?: string
+      righe?: FIR[]
+      auth?: { ruolo: Signal<string | undefined>; ignoto: Signal<boolean> }
+    } = {}
+  ) {
     firService = firServiceSpia([
       'getFIRList',
       'getFIRById',
@@ -1256,7 +1324,12 @@ describe('FirListComponent — modifica delle bozze', () => {
         {
           provide: AuthService,
           useValue: {
-            currentUser: () => ({ id: 'u1', email: 'u@x.it', role: opts.role ?? 'ADMIN' }),
+            currentUser: () => ({
+              id: 'u1',
+              email: 'u@x.it',
+              role: opts.auth ? opts.auth.ruolo() : (opts.role ?? 'ADMIN'),
+            }),
+            ruoloIgnoto: () => opts.auth?.ignoto() ?? false,
           },
         },
         {
@@ -1426,6 +1499,45 @@ describe('FirListComponent — modifica delle bozze', () => {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     })
+  })
+
+  describe('?modifica= col ruolo in ritardo', () => {
+    const ruolo = signal<string | undefined>(undefined)
+    const ignoto = signal(true)
+    const apri = (): jasmine.Spy => {
+      ruolo.set(undefined)
+      ignoto.set(true)
+      setup({ modifica: 'f1', auth: { ruolo, ignoto } })
+      return spyOn(messageService, 'add')
+    }
+    const arriva = (r: string | undefined): void => {
+      ruolo.set(r)
+      ignoto.set(false)
+      fixture.detectChanges()
+    }
+
+    it('finché non si conosce non dice «non consentita» e tiene il parametro; poi apre', () => {
+      const add = apri()
+      expect(add).not.toHaveBeenCalled()
+      expect(component.displayCreateDialog).toBeFalse()
+      expect(router.navigate).not.toHaveBeenCalled()
+
+      arriva('OPERATOR')
+      expect(component.firInModifica).toEqual({ id: 'f1', versione: 3 })
+      expect(add).not.toHaveBeenCalled()
+      expect(router.navigate).toHaveBeenCalledTimes(1)
+    })
+
+    for (const r of ['VIEWER', undefined]) {
+      it(`arrivato ${r ?? 'senza ruolo in questa azienda'}: lo dice una volta`, () => {
+        const add = apri()
+        arriva(r)
+        expect(add).toHaveBeenCalledOnceWith(
+          jasmine.objectContaining({ summary: 'Modifica non consentita' })
+        )
+        expect(component.displayCreateDialog).toBeFalse()
+      })
+    }
   })
 
   it('con ?nuovo=1 apre il dialog «Nuovo FIR» e toglie il parametro dall’URL', () => {
@@ -2154,6 +2266,15 @@ describe('FirListComponent — avviso sui formulari non leggibili (K12)', () => 
   it('con nonLeggibili 1 usa il singolare', () => {
     crea({ items: [], total: 0, nonLeggibili: 1 })
     expect(avviso()!.textContent).toContain('1 formulario non si può mostrare')
+  })
+
+  it('con una ricerca non dice che i non leggibili ne fanno parte', () => {
+    crea({ items: [], total: 0, nonLeggibili: 2 })
+    fixture.componentInstance.searchText = 'alfa'
+    fixture.componentInstance.loadFIRList({ first: 0, rows: 10 })
+    fixture.detectChanges()
+    expect(avviso()!.textContent).toContain('2 formulari non si possono leggere')
+    expect(avviso()!.textContent).toContain('non si sa se corrispondono alla ricerca')
   })
 
   for (const [nome, valore] of [

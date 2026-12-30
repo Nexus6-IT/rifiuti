@@ -1,4 +1,6 @@
-import { Component, Injector, OnInit, computed, inject, signal } from '@angular/core'
+import { Component, DestroyRef, Injector, OnInit, computed, inject, signal } from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
+import { EMPTY, Subject, catchError, switchMap, timer } from 'rxjs'
 import { CommonModule } from '@angular/common'
 import { RouterModule } from '@angular/router'
 import { FormsModule } from '@angular/forms'
@@ -28,9 +30,8 @@ const RENTRI_ROLES = ['SUPER_ADMIN', 'ADMIN', 'OPERATOR']
  * "collega a un formulario esistente". Scelta di scope per questa fase: nessun
  * endpoint dedicato lato backend restituisce solo i FIR ancora liberi (il
  * filtro non esiste su `GET /fir`), quindi il filtro è applicato qui, sul
- * client, su una singola pagina ragionevolmente ampia. Un tenant con più FIR
- * "liberi" di questo numero è un'estensione futura (paginazione/ricerca nel
- * selettore), non necessaria per il valore che questo task deve consegnare.
+ * client, su una singola pagina. Chi ha più formulari trova il suo con la ricerca
+ * sul server (`cercaFirLiberi`), che vede tutti i FIR dell'azienda.
  *
  * IL LIMITE NON RESTA SILENZIOSO: quando i FIR dell'azienda superano questa
  * soglia, il selettore lo DICE (`firLiberiTroncati`). Un elenco troncato senza
@@ -258,6 +259,17 @@ type StatoRiga = 'GIA_NEL_GESTIONALE' | 'DA_AGGANCIARE' | 'IN_CORSO'
         </div>
 
         <div class="field mt-3" *ngIf="modalitaScelta === 'ESISTENTE'">
+          <label for="fir-locale-cerca">Cerca fra tutti i formulari</label>
+          <input
+            id="fir-locale-cerca"
+            type="search"
+            pInputText
+            class="w-full mb-3"
+            placeholder="Numero, produttore, destinatario o CER"
+            [ngModel]="testoFirLiberi"
+            (ngModelChange)="cercaFirLiberi($event)"
+            data-testid="rentri-formulari-confirm-dialog-fir-locale-cerca"
+          />
           <label for="fir-locale-select">FIR locale a cui collegare *</label>
           <p-dropdown
             inputId="fir-locale-select"
@@ -272,17 +284,20 @@ type StatoRiga = 'GIA_NEL_GESTIONALE' | 'DA_AGGANCIARE' | 'IN_CORSO'
             data-testid="rentri-formulari-confirm-dialog-fir-locale-select"
           ></p-dropdown>
           <small *ngIf="!caricandoFirLiberi() && firLiberi().length === 0" class="text-tertiary">
-            Non ci sono FIR locali ancora liberi (senza numero RENTRI) a cui collegarlo: crealo come
-            nuovo formulario.
+            @if (testoFirLiberi.trim()) {
+              Nessun formulario libero corrisponde alla ricerca.
+            } @else {
+              Non ci sono FIR locali ancora liberi (senza numero RENTRI) a cui collegarlo: crealo
+              come nuovo formulario.
+            }
           </small>
           <small
             *ngIf="!caricandoFirLiberi() && firLiberiTroncati()"
             class="text-tertiary"
             data-testid="rentri-formulari-confirm-dialog-fir-locali-troncati"
           >
-            L'elenco mostra solo i formulari piu' recenti dell'azienda. Se quello che cerchi non
-            compare, potrebbe essere piu' vecchio: agganciarlo come nuovo formulario creerebbe un
-            doppione, quindi verificalo prima nella lista dei FIR.
+            L'elenco mostra solo i formulari più recenti. Se quello che cerchi non compare, cercalo
+            qui sopra prima di crearne uno nuovo: sarebbe un doppione.
           </small>
         </div>
       </div>
@@ -359,6 +374,34 @@ export class RentriFormulariComponent implements OnInit {
   private readonly auth = inject(AuthService)
   private readonly injector = inject(Injector)
   private readonly toast = inject(ToastService)
+  private readonly destroyRef = inject(DestroyRef)
+
+  testoFirLiberi = ''
+  /** `null` = annulla quello che c'è in volo (il dialog si è riaperto). */
+  private readonly ricercaFirLiberi$ = new Subject<{ testo: string; attesa: number } | null>()
+
+  constructor() {
+    // Un solo flusso per primo caricamento e ricerche: una nuova richiesta annulla subito quella in volo, e una
+    // risposta superata non copre i risultati nuovi. L'attesa vale solo per il testo digitato.
+    this.ricercaFirLiberi$
+      .pipe(
+        switchMap(richiesta => {
+          if (!richiesta) return EMPTY
+          const chiedi = () =>
+            this.firService
+              .getFIRList(1, FIR_LIBERI_PAGE_SIZE, undefined, richiesta.testo || undefined)
+              .pipe(
+                catchError(() => {
+                  this.erroreFirLiberi()
+                  return EMPTY
+                })
+              )
+          return richiesta.attesa ? timer(richiesta.attesa).pipe(switchMap(chiedi)) : chiedi()
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(pagina => this.mostraFirLiberi(pagina))
+  }
 
   readonly isAutorizzato = computed(() => {
     const role = this.auth.currentUser()?.role
@@ -433,6 +476,10 @@ export class RentriFormulariComponent implements OnInit {
     this.firLocaleSelezionato = null
     this.firLiberi.set([])
     this.firLiberiTroncati.set(false)
+    this.testoFirLiberi = ''
+    // Ferma la ricerca rimasta aperta per il formulario di prima.
+    this.ricercaFirLiberi$.next(null)
+    this.caricandoFirLiberi.set(false)
     this.dialogVisibile.set(true)
   }
 
@@ -443,28 +490,41 @@ export class RentriFormulariComponent implements OnInit {
 
   onModalitaEsistenteScelta(): void {
     if (this.firLiberi().length > 0 || this.caricandoFirLiberi()) return
+    this.chiediFirLiberi('', 0)
+  }
+
+  /** Cerca sul server fra tutti i formulari dell'azienda, non solo fra quelli già caricati. */
+  cercaFirLiberi(testo: string): void {
+    this.testoFirLiberi = testo
+    this.chiediFirLiberi(testo.trim(), 300)
+  }
+
+  private chiediFirLiberi(testo: string, attesa: number): void {
     this.caricandoFirLiberi.set(true)
-    this.firService.getFIRList(1, FIR_LIBERI_PAGE_SIZE).subscribe({
-      next: pagina => {
-        // `total` conta TUTTI i FIR dell'azienda, non solo quelli liberi: se
-        // supera la pagina caricata, esistono formulari che questo selettore
-        // non ha visto e non puo' escludere.
-        this.firLiberiTroncati.set((pagina.total ?? 0) > FIR_LIBERI_PAGE_SIZE)
-        this.firLiberi.set(
-          pagina.items
-            .filter((fir: FIR) => !fir.rentriNumeroFir && !fir.rentriNumeroFirProposto)
-            .map((fir: FIR) => ({
-              id: fir.id,
-              label: `${fir.numeroProgressivo || fir.id} — ${fir.produttore?.ragioneSociale || 'N/D'}`,
-            }))
-        )
-        this.caricandoFirLiberi.set(false)
-      },
-      error: () => {
-        this.caricandoFirLiberi.set(false)
-        this.toast.error('Impossibile caricare i FIR locali ancora liberi')
-      },
-    })
+    this.ricercaFirLiberi$.next({ testo, attesa })
+  }
+
+  private mostraFirLiberi(pagina: { items: FIR[]; total: number }): void {
+    // `total` conta TUTTI i FIR trovati, non solo quelli liberi: se supera la
+    // pagina caricata, ci sono formulari che questo selettore non ha visto.
+    this.firLiberiTroncati.set((pagina.total ?? 0) > FIR_LIBERI_PAGE_SIZE)
+    this.firLiberi.set(
+      pagina.items
+        .filter(fir => !fir.rentriNumeroFir && !fir.rentriNumeroFirProposto)
+        .map(fir => ({
+          id: fir.id,
+          label: `${fir.numeroProgressivo || fir.id} — ${fir.produttore?.ragioneSociale || 'N/D'}`,
+        }))
+    )
+    if (!this.firLiberi().some(f => f.id === this.firLocaleSelezionato)) {
+      this.firLocaleSelezionato = null
+    }
+    this.caricandoFirLiberi.set(false)
+  }
+
+  private erroreFirLiberi(): void {
+    this.caricandoFirLiberi.set(false)
+    this.toast.error('Impossibile caricare i FIR locali ancora liberi')
   }
 
   puoConfermareAggancio(): boolean {

@@ -6,11 +6,21 @@
  * confrontare il peso della pesata con quello del documento.
  */
 import { CommonModule } from '@angular/common'
-import { Component, EventEmitter, Input, OnInit, Output, inject, signal } from '@angular/core'
+import {
+  Component,
+  DestroyRef,
+  EventEmitter,
+  Input,
+  OnInit,
+  Output,
+  inject,
+  signal,
+} from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { ButtonModule } from 'primeng/button'
 import { DialogModule } from 'primeng/dialog'
-import { forkJoin } from 'rxjs'
+import { EMPTY, Subject, catchError, forkJoin, switchMap, timer, map } from 'rxjs'
 import { FIR, FIRStato } from '../../shared/models/fir.model'
 import { FirService } from '../fir/fir.service'
 import { Movimento, RegistroService } from '../registro/registro.service'
@@ -65,13 +75,15 @@ const LIMITE = 100
           id="cd-ricerca"
           type="text"
           class="p-inputtext w-full"
-          [(ngModel)]="ricerca"
+          [ngModel]="ricerca"
+          (ngModelChange)="cercaFir($event)"
           aria-describedby="cd-ricerca-aiuto"
           data-testid="cd-ricerca"
           autocomplete="off"
         />
         <small id="cd-ricerca-aiuto" class="field-hint"
-          >Compaiono i FIR emessi dell'azienda (fino a {{ limite }} per stato).</small
+          >Senza testo compaiono i {{ limite }} FIR emessi più recenti per stato; scrivendo si cerca
+          fra tutti.</small
         >
       </div>
       <p *ngIf="caricamento()" role="status" class="nota">Caricamento…</p>
@@ -100,11 +112,10 @@ const LIMITE = 100
           >
         </label>
         <p class="nota" *ngIf="!caricamento() && !firFiltrati().length" data-testid="cd-fir-vuoti">
-          {{
-            firPieno()
-              ? 'Nessun risultato: nessun FIR tra i ' + limite + ' più recenti di ciascuno stato.'
-              : 'Nessun FIR emesso corrisponde.'
-          }}
+          Nessun FIR emesso corrisponde.
+        </p>
+        <p class="nota" *ngIf="!caricamento() && firPieno()" data-testid="cd-fir-troncati">
+          Ce ne sono altri: scrivi più cifre del numero.
         </p>
       </fieldset>
 
@@ -178,6 +189,8 @@ export class CollegaDocumentoDialogComponent implements OnInit {
   private readonly pese = inject(PeseService)
   private readonly firService = inject(FirService)
   private readonly registro = inject(RegistroService)
+  private readonly destroyRef = inject(DestroyRef)
+  private readonly ricercaFir$ = new Subject<{ testo: string; attesa: number }>()
 
   @Input({ required: true }) accesso!: AccessoVista
   @Output() fatto = new EventEmitter<AccessoVista>()
@@ -196,9 +209,55 @@ export class CollegaDocumentoDialogComponent implements OnInit {
   readonly errore = signal<string | null>(null)
   ricerca = ''
   selezionato = ''
+  /** Il testo per cui è arrivato l'elenco dei FIR mostrato. */
+  private testoServito = ''
 
   ngOnInit(): void {
-    this.caricaFir()
+    // Un solo flusso: ogni nuova richiesta annulla quella in volo, e i risultati vecchi non coprono i nuovi.
+    this.ricercaFir$
+      .pipe(
+        switchMap(({ testo, attesa }) => {
+          const chiedi = () =>
+            forkJoin(
+              STATI_COLLEGABILI.map(s =>
+                this.firService.getFIRList(1, LIMITE, s, testo || undefined)
+              )
+            ).pipe(
+              catchError(err => {
+                this.caricamento.set(false)
+                this.erroreElenco.set(messaggioErrorePese(err, 'Impossibile leggere i FIR.'))
+                return EMPTY
+              })
+            )
+          const risposta = attesa ? timer(attesa).pipe(switchMap(chiedi)) : chiedi()
+          return risposta.pipe(map(pagine => ({ testo, pagine })))
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ testo, pagine }) => {
+        this.testoServito = testo
+        this.firPieno.set(pagine.some(p => p.total > LIMITE))
+        this.fir.set(pagine.flatMap(p => p.items).filter(f => !!f.numeroProgressivo))
+        this.caricamento.set(false)
+        this.togliSceltaNonVisibile()
+      })
+    this.caricamento.set(true)
+    this.ricercaFir$.next({ testo: '', attesa: 0 })
+  }
+
+  cercaFir(testo: string): void {
+    this.ricerca = testo
+    this.caricamento.set(true)
+    this.erroreElenco.set(null)
+    this.togliSceltaNonVisibile()
+    this.ricercaFir$.next({ testo: testo.trim(), attesa: 300 })
+  }
+
+  /** Non si collega ciò che non si vede. */
+  private togliSceltaNonVisibile(): void {
+    if (this.tipo() === 'FIR' && !this.firFiltrati().some(f => f.id === this.selezionato)) {
+      this.selezionato = ''
+    }
   }
 
   mettiAFuoco(): void {
@@ -212,24 +271,11 @@ export class CollegaDocumentoDialogComponent implements OnInit {
     if (t === 'MOVIMENTO' && !this.movimenti().length) this.caricaMovimenti()
   }
 
+  /** Mentre la risposta non è arrivata filtra l'elenco di prima; poi vale la ricerca del server. */
   firFiltrati(): FIR[] {
-    const q = this.ricerca.trim().toLowerCase()
+    const testo = this.ricerca.trim()
+    const q = testo === this.testoServito ? '' : testo.toLowerCase()
     return this.fir().filter(f => !q || (f.numeroProgressivo ?? '').toLowerCase().includes(q))
-  }
-
-  private caricaFir(): void {
-    this.caricamento.set(true)
-    forkJoin(STATI_COLLEGABILI.map(s => this.firService.getFIRList(1, LIMITE, s))).subscribe({
-      next: pagine => {
-        this.firPieno.set(pagine.some(p => p.items.length >= LIMITE))
-        this.fir.set(pagine.flatMap(p => p.items).filter(f => !!f.numeroProgressivo))
-        this.caricamento.set(false)
-      },
-      error: err => {
-        this.caricamento.set(false)
-        this.erroreElenco.set(messaggioErrorePese(err, 'Impossibile leggere i FIR.'))
-      },
-    })
   }
 
   private caricaMovimenti(): void {

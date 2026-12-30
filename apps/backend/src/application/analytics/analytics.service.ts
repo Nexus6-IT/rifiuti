@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../../infrastructure/database/prisma.service'
 import { LoggerService } from '../../core/logger/logger.service'
-import { SQL_DATA_FIR, SQL_FIR_COMPIUTI, filtroDataFir, filtroFirCompiuti } from './popolazione-fir'
+import { inizioMeseDiRoma, meseItaliano } from '../../core/time/anno-italiano'
+import {
+  SQL_DATA_FIR,
+  SQL_FIR_COMPIUTI,
+  SQL_MESE_FIR,
+  filtroDataFir,
+  filtroFirCompiuti,
+} from './popolazione-fir'
 import { PeriodoRifiuti, SenzaPeso, leggiRifiuti, senzaPeso } from './aggregazione-rifiuti'
 
 /**
@@ -252,6 +259,8 @@ export class AnalyticsService {
         tenantId,
         status: 'COMPLETED',
         completedAt: { not: null },
+        // Gli importati hanno date che non dicono quanto si è impiegato a firmare.
+        importSource: null,
       },
       select: {
         createdAt: true,
@@ -376,9 +385,8 @@ export class AnalyticsService {
     percentage: number
   }> {
     const now = oggi
-    // Mesi UTC, come andamento e previsione.
-    const inizioMese = (scarto: number) =>
-      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + scarto, 1))
+    // Mesi di Roma, come andamento e previsione.
+    const inizioMese = (scarto: number) => inizioMeseDiRoma(now, scarto)
     const currentMonthStart = inizioMese(0)
     const previousMonthStart = inizioMese(-1)
 
@@ -403,7 +411,7 @@ export class AnalyticsService {
 
   /**
    * Previsione del volume del mese corrente (il «prossimo» dopo la serie): regressione lineare ai
-   * minimi quadrati sui conteggi mensili degli ultimi 6 mesi COMPLETI (mesi UTC, gli stessi di
+   * minimi quadrati sui conteggi mensili degli ultimi 6 mesi COMPLETI (mesi di Roma, gli stessi di
    * `GET /dashboard/andamento`). Il mese in corso, parziale, non entra mai.
    *
    * - 0 mesi (nessun FIR nei 6 mesi completi): `null`;
@@ -413,11 +421,11 @@ export class AnalyticsService {
    * Stessa base di `GET /dashboard/andamento` (v. `popolazione-fir.ts`). La serie parte dal primo mese con almeno un FIR compiuto; i mesi vuoti dopo di esso valgono 0.
    */
   async predictNextMonthVolume(tenantId: string, oggi: Date = new Date()): Promise<number | null> {
-    const inizioMeseCorrente = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), 1))
-    const dataInizio = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() - 6, 1))
+    const inizioMeseCorrente = inizioMeseDiRoma(oggi)
+    const dataInizio = inizioMeseDiRoma(oggi, -6)
 
     const righe = await this.prisma.$queryRaw<Array<{ mese: Date; conteggio: number }>>`
-      SELECT date_trunc('month', ${SQL_DATA_FIR}) AS mese, COUNT(*)::int AS conteggio
+      SELECT ${SQL_MESE_FIR} AS mese, COUNT(*)::int AS conteggio
       FROM firs
       WHERE tenant_id = ${tenantId}::uuid
         AND ${SQL_FIR_COMPIUTI}
@@ -426,13 +434,13 @@ export class AnalyticsService {
       GROUP BY 1
     `
 
-    const chiave = (d: Date): string => `${d.getUTCFullYear()}-${d.getUTCMonth()}`
+    // `mese` è l'ora di parete di Roma: si legge con i campi UTC.
+    const chiave = (d: Date): string => d.toISOString().slice(0, 7)
     const perMese = new Map(righe.map(r => [chiave(new Date(r.mese)), Number(r.conteggio)]))
 
     const serie: number[] = []
     for (let i = 6; i >= 1; i--) {
-      const d = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() - i, 1))
-      serie.push(perMese.get(chiave(d)) ?? 0)
+      serie.push(perMese.get(meseItaliano(oggi, -i)) ?? 0)
     }
     const primo = serie.findIndex(c => c > 0)
     if (primo === -1) return null

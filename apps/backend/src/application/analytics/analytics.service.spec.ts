@@ -217,6 +217,17 @@ describe('AnalyticsService', () => {
     })
   })
 
+  describe('tempo medio di firma', () => {
+    it('esclude i FIR importati: le loro date non dicono quanto si è impiegato a firmare', async () => {
+      const findMany = jest.fn().mockResolvedValue([])
+      ;(prisma.fIR as any).findMany = findMany
+
+      await service.getAverageSignatureTime('tenant-1')
+
+      expect(findMany.mock.calls[0][0].where).toMatchObject({ importSource: null })
+    })
+  })
+
   describe('Compliance Metrics', () => {
     it('should calculate compliance score', async () => {
       // Mock various compliance checks
@@ -335,8 +346,9 @@ describe('AnalyticsService', () => {
       await prevedi([])
       const [testi, ...parametri] = (prisma.$queryRaw as jest.Mock).mock.calls[0]
       const { sql, values } = Prisma.sql(testi, ...parametri)
-      expect(values).toContainEqual(new Date(Date.UTC(2026, 10, 1)))
-      expect(values).toContainEqual(new Date(Date.UTC(2026, 4, 1)))
+      // Mezzanotte di Roma del 1° novembre (ora solare) e del 1° maggio (ora legale).
+      expect(values).toContainEqual(new Date('2026-10-31T23:00:00Z'))
+      expect(values).toContainEqual(new Date('2026-04-30T22:00:00Z'))
       expect(sql).toContain(`${SQL_DATA_FIR.sql} >= ?`)
       expect(sql).toContain(`${SQL_DATA_FIR.sql} < ?`)
       expect(sql).not.toContain('<=')

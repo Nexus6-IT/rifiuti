@@ -67,6 +67,8 @@ export interface TappaVista {
   autistaSalvato: boolean
   avvisi: AvvisoTappa[]
   produttore: string
+  /** Unità locale del ritiro: apre la sua riga nella pagina delle coordinate. */
+  sedeId: string
   /** Denominazione della sede, o via e civico. */
   sede: string
   comune: string
@@ -196,6 +198,8 @@ export interface Rimedio {
   testo: string
   /** Modulo che apre la pagina, se non e' quello dei ritiri. */
   modulo?: string
+  /** La pagina apre l'unità locale indicata in `?sede=`. */
+  perSede?: boolean
 }
 
 const TRASPORTATORI: Rimedio = {
@@ -203,7 +207,7 @@ const TRASPORTATORI: Rimedio = {
   testo: 'Trasportatori',
   modulo: 'anagrafiche',
 }
-const COORDINATE: Rimedio = { rotta: '/ritiri/coordinate', testo: 'Coordinate' }
+const COORDINATE: Rimedio = { rotta: '/ritiri/coordinate', testo: 'Coordinate', perSede: true }
 const MEZZI: Rimedio = { rotta: '/ritiri/mezzi', testo: 'Mezzi' }
 const AUTISTI: Rimedio = { rotta: '/autisti', testo: 'Autisti' }
 const ZONE_DEPOSITI: Rimedio = { rotta: '/ritiri/impostazioni-giri', testo: 'Zone e depositi' }

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
-import { SQL_DATA_FIR, SQL_FIR_COMPIUTI } from '../analytics/popolazione-fir'
+import { inizioMeseDiRoma, meseItaliano } from '../../core/time/anno-italiano'
+import { SQL_DATA_FIR, SQL_FIR_COMPIUTI, SQL_MESE_FIR } from '../analytics/popolazione-fir'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 
 /** Conteggio dei formulari trasportati in un dato mese ('YYYY-MM'). */
@@ -43,10 +44,10 @@ export class RaccogliAndamentoMensileUseCase {
   constructor(private readonly prisma: PrismaService) {}
 
   async raccogli(tenantId: string, oggi: Date = new Date()): Promise<AndamentoMensileResult> {
-    const dataInizio = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() - 11, 1))
+    const dataInizio = inizioMeseDiRoma(oggi, -11)
 
     const righe = await this.prisma.$queryRaw<RigaGrezza[]>`
-      SELECT date_trunc('month', ${SQL_DATA_FIR}) AS mese, COUNT(*)::int AS conteggio
+      SELECT ${SQL_MESE_FIR} AS mese, COUNT(*)::int AS conteggio
       FROM firs
       WHERE tenant_id = ${tenantId}::uuid
         AND ${SQL_FIR_COMPIUTI}
@@ -56,7 +57,8 @@ export class RaccogliAndamentoMensileUseCase {
     `
 
     const conteggiPerMese = new Map(
-      righe.map(riga => [this.formatMese(new Date(riga.mese)), Number(riga.conteggio)])
+      // `mese` è l'ora di parete di Roma: si legge con i campi UTC.
+      righe.map(riga => [new Date(riga.mese).toISOString().slice(0, 7), Number(riga.conteggio)])
     )
 
     const mesi = this.costruisciChiaviMesi(oggi).map(chiave => ({
@@ -69,17 +71,6 @@ export class RaccogliAndamentoMensileUseCase {
 
   /** Le 12 chiavi 'YYYY-MM', dalla più vecchia (11 mesi fa) alla più recente (mese di `oggi`). */
   private costruisciChiaviMesi(oggi: Date): string[] {
-    const chiavi: string[] = []
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth() - i, 1))
-      chiavi.push(this.formatMese(d))
-    }
-    return chiavi
-  }
-
-  private formatMese(d: Date): string {
-    const anno = d.getUTCFullYear()
-    const mese = String(d.getUTCMonth() + 1).padStart(2, '0')
-    return `${anno}-${mese}`
+    return Array.from({ length: 12 }, (_, i) => meseItaliano(oggi, i - 11))
   }
 }

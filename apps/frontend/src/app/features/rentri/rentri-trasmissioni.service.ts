@@ -58,6 +58,8 @@ export interface RichiestaTrasmissione {
   numIscrSitoProduttore?: string
   /** Conferma di ritrasmettere un FIR già trasmesso (annulla e sostituisce la precedente). */
   sostituisci?: boolean
+  /** Trasmettere dalla principale quando il tentativo di prima era su un'unità che non risponde più. */
+  confermaSedePrincipale?: boolean
 }
 
 export interface EsitoTrasmissione {

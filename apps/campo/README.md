@@ -30,3 +30,15 @@ la copia, con «Aggiornato il gg/mm hh:mm» sempre visibile e il banner «Offlin
   nuovo accesso (cambio utente).
 - Il service worker resta «solo shell» (nessun `dataGroup`): i dati stanno solo in IndexedDB.
 - IndexedDB non e' cifrato: si tengono solo i dati del giro, niente listini ne' fatturazione.
+
+## Code offline: utente e azienda
+
+Esiti (con le foto) e ricevute restano sul telefono finche' il server non li ha. Ogni voce porta
+l'utente e l'azienda in cui e' nata (`core/azienda-voce.ts`) e parte solo se coincidono con la
+sessione aperta. L'azienda viaggia nell'intestazione `X-Tenant-ID`, che il server riconfronta: se
+l'utente e' stato spostato risponde 403 e non scrive nulla.
+
+- Voce di un'altra azienda: resta ferma, con un avviso. Riparte se l'autista rientra con quell'accesso.
+- Voce senza azienda (versione precedente dell'app): parte da sola se il suo ritiro e' nel giro
+  appena scaricato dal server; altrimenti resta ferma finche' l'autista non la conferma o la scarta.
+  Se la conferma era sbagliata (404) torna ferma, con foto e firma.

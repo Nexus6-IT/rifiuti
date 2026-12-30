@@ -49,6 +49,17 @@ export function inizioGiornoItaliano(giorno: string): Date {
   throw new Error(`Giorno non valido: ${giorno}`)
 }
 
+/** Mese di calendario di Roma 'AAAA-MM' di `istante`, spostato di `scarto` mesi. */
+export function meseItaliano(istante: Date, scarto = 0): string {
+  const [anno, mese] = giornoItaliano(istante).split('-').map(Number)
+  return new Date(Date.UTC(anno, mese - 1 + scarto, 1)).toISOString().slice(0, 7)
+}
+
+/** Primo istante del mese di Roma di `istante`, spostato di `scarto` mesi. */
+export function inizioMeseDiRoma(istante: Date, scarto = 0): Date {
+  return inizioGiornoItaliano(`${meseItaliano(istante, scarto)}-01`)
+}
+
 /**
  * Estremi di un periodo scelto dall'utente: un giorno 'AAAA-MM-GG' e' un giorno di Roma, dal primo
  * all'ultimo millisecondo; ogni altro formato resta l'istante indicato.

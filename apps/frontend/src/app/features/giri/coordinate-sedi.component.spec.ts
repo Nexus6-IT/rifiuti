@@ -382,7 +382,9 @@ describe('CoordinateSediComponent', () => {
 
   it('?sede= di una sede che non c’è: lo dice e mostra l’elenco', async () => {
     await crea([sede()], 'ADMIN', 'altra')
-    expect(testo('cs-errore')).toContain('L’unità locale richiesta non è in questo elenco')
+    expect(testo('cs-errore')).toContain(
+      'L’unità locale del link è disattivata o non c’è più: cambiala nel ritiro.'
+    )
     expect(q('cs-pannello')).toBeNull()
     expect(q('cs-riga-s1')).not.toBeNull()
   })

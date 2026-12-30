@@ -128,11 +128,18 @@ describe('moduloNonAttivoInterceptor', () => {
   })
 
   it('legge il codice anche da una risposta blob (download)', async () => {
+    // Il blob si legge fuori da ogni timer: si aspetta l'effetto, non un tempo.
+    const uscito = new Promise<void>(fatto =>
+      navigaA.and.callFake(() => {
+        fatto()
+        return Promise.resolve(true)
+      })
+    )
     http.get(url, { responseType: 'blob' }).subscribe({ error: () => undefined })
     backend
       .expectOne(url)
       .flush(new Blob([JSON.stringify(rifiuto)]), { status: 403, statusText: 'Forbidden' })
-    await new Promise(r => setTimeout(r, 20))
+    await uscito
     expect(ricaricaModuli).toHaveBeenCalledTimes(1)
     expect(navigaA).toHaveBeenCalledWith('/dashboard')
   })

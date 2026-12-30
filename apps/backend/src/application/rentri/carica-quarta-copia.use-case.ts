@@ -41,6 +41,12 @@ export interface OpzioniPollingCopia {
   maxTentativi?: number
 }
 
+/** Una copia presso l'ente e l'unita' locale a cui risulta. */
+interface CopiaTrovata {
+  identificativo: string
+  numIscrSito: string
+}
+
 /** Messaggio dell'ente su una risposta 400, per l'utente. */
 function dettaglioEnte(errore: unknown): string {
   const dettaglio = (errore as { problemDetail?: unknown } | null)?.problemDetail
@@ -116,6 +122,19 @@ export class CaricaQuartaCopiaUseCase {
     )
     if (esistente) return { copia: esistente, giaPresente: true }
 
+    // Dopo il cambio della sede principale la copia puo' essere gia' presso l'ente a nome di un'altra sede.
+    const sedi = [
+      ...new Set([
+        sede.numIscrSito,
+        ...(await this.unitaLocale.listForTenant(tenantId)).map(s => s.numIscrSito),
+      ]),
+    ]
+    const giaAltrove = await this.cercaPresso(sedi.slice(1), numeroFir, tenantId)
+    if (giaAltrove) {
+      const copia = await this.registra(tenantId, firId, numeroFir, giaAltrove, null)
+      return { copia, giaPresente: true }
+    }
+
     // --- xFIR da restituire: l'ultimo archiviato, rinfrescato se lo stato e' cambiato ---
     let xfir = await this.xfirArchivio.ultimo(tenantId, firId)
     if (!xfir || xfir.statoFormulario !== fir.rentriStatoFormulario) {
@@ -130,7 +149,7 @@ export class CaricaQuartaCopiaUseCase {
     }
 
     // --- Caricamento (asincrono) ---
-    let identificativo: string | null = null
+    let trovata: CopiaTrovata | null = null
     let giaPresente = false
     try {
       const avvio = await this.copieClient.caricaCopiaDigitale(
@@ -151,17 +170,19 @@ export class CaricaQuartaCopiaUseCase {
       } | null
       if (esito?.errore) {
         // «Gia' caricata» puo' arrivare anche nell'esito asincrono: si cerca comunque la copia presso l'ente.
-        const trovata = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+        trovata = await this.cercaPresso(sedi, numeroFir, tenantId)
         if (!trovata) {
           throw DomainException.businessRuleViolation(
             'COPIA_RIFIUTATA_DALL_ENTE',
             `L'ente ha rifiutato la copia: ${this.messaggi(esito.validazione)}`
           )
         }
-        identificativo = trovata
         giaPresente = true
-      } else {
-        identificativo = esito?.esito?.identificativo ?? null
+      } else if (esito?.esito?.identificativo) {
+        trovata = {
+          identificativo: esito.esito.identificativo,
+          numIscrSito: sede.numIscrSito,
+        }
       }
     } catch (errore) {
       if (errore instanceof DomainException) throw errore
@@ -170,20 +191,18 @@ export class CaricaQuartaCopiaUseCase {
         // Il POST e' partito una volta sola (5xx, timeout o connessione chiusa: mai ripetuto) e non si sa se l'ente
         // l'ha acquisito: come per il «gia' caricata», se la copia c'e' presso l'ente e' quella. Altrimenti (o se la
         // ricerca non riesce) l'esito resta incerto e risale: nulla si registra.
-        const trovata = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+        trovata = await this.cercaPresso(sedi, numeroFir, tenantId)
         if (!trovata) throw errore
-        identificativo = trovata
         giaPresente = true
       } else if (status === 400) {
         // «Gia' caricata» (o altro 400): si cerca la copia presso l'ente. Se c'e', e' quella.
-        const trovata = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
+        trovata = await this.cercaPresso(sedi, numeroFir, tenantId)
         if (!trovata) {
           throw DomainException.businessRuleViolation(
             'COPIA_RIFIUTATA_DALL_ENTE',
             `L'ente non accetta la copia: ${dettaglioEnte(errore) || 'richiesta non valida'}.`
           )
         }
-        identificativo = trovata
         giaPresente = true
       } else if (status === 403 || status === 404) {
         throw DomainException.businessRuleViolation(
@@ -201,27 +220,22 @@ export class CaricaQuartaCopiaUseCase {
     }
 
     // L'esito non porta l'identificativo: lo si cerca fra le copie caricate.
-    if (!identificativo) {
-      identificativo = await this.cercaPresso(sede.numIscrSito, numeroFir, tenantId)
-    }
-    if (!identificativo) {
+    trovata ??= await this.cercaPresso([sede.numIscrSito], numeroFir, tenantId)
+    if (!trovata) {
       throw DomainException.businessRuleViolation(
         'COPIA_ESITO_ILLEGGIBILE',
         "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: riprova fra qualche istante."
       )
     }
 
-    const copia = await this.copie.registra(tenantId, {
+    // Copia gia' presso l'ente: non si sa quale xFIR contenga, quindi niente sha di quello corrente.
+    const copia = await this.registra(
+      tenantId,
       firId,
       numeroFir,
-      ruolo: 'DESTINATARIO',
-      stato: 'CARICATA',
-      identificativoEnte: identificativo,
-      numIscrSito: sede.numIscrSito,
-      // Copia gia' presso l'ente: non si sa quale xFIR contenga, quindi niente sha di quello corrente.
-      xfirSha256: giaPresente ? null : xfir.sha256,
-      caricataIl: new Date(),
-    })
+      trovata,
+      giaPresente ? null : xfir.sha256
+    )
     this.logger.info('Copia digitale del formulario restituita', {
       firId,
       tenantId,
@@ -231,29 +245,51 @@ export class CaricaQuartaCopiaUseCase {
     return { copia, giaPresente }
   }
 
+  private registra(
+    tenantId: string,
+    firId: string,
+    numeroFir: string,
+    { identificativo, numIscrSito }: CopiaTrovata,
+    xfirSha256: string | null
+  ): Promise<CopiaRentri> {
+    return this.copie.registra(tenantId, {
+      firId,
+      numeroFir,
+      ruolo: 'DESTINATARIO',
+      stato: 'CARICATA',
+      identificativoEnte: identificativo,
+      numIscrSito,
+      xfirSha256,
+      caricataIl: new Date(),
+    })
+  }
+
+  /** La copia presso l'ente, cercata sulle sedi nell'ordine dato; una sede illeggibile non ferma le altre. */
   private async cercaPresso(
-    numIscrSito: string,
+    sedi: string[],
     numeroFir: string,
     tenantId: string
-  ): Promise<string | null> {
-    try {
-      const elenco = await this.copieClient.elencaCopieDigitaliCaricate(
-        numIscrSito,
-        { numeroFir },
-        tenantId
-      )
-      const voce = elenco.risultati.find(
-        r => normalizzaNumeroFir(r.numero_fir ?? '') === numeroFir && !!r.identificativo
-      )
-      return voce?.identificativo ?? null
-    } catch (errore) {
-      this.logger.warn('Ricerca della copia digitale gia caricata non riuscita', {
-        tenantId,
-        numeroFir,
-        errore: errore instanceof Error ? errore.message : String(errore),
-      })
-      return null
+  ): Promise<CopiaTrovata | null> {
+    for (const numIscrSito of sedi) {
+      try {
+        const elenco = await this.copieClient.elencaCopieDigitaliCaricate(
+          numIscrSito,
+          { numeroFir },
+          tenantId
+        )
+        const voce = elenco.risultati.find(
+          r => normalizzaNumeroFir(r.numero_fir ?? '') === numeroFir && !!r.identificativo
+        )
+        if (voce?.identificativo) return { identificativo: voce.identificativo, numIscrSito }
+      } catch (errore) {
+        this.logger.warn('Ricerca della copia digitale gia caricata non riuscita', {
+          tenantId,
+          numeroFir,
+          errore: errore instanceof Error ? errore.message : String(errore),
+        })
+      }
     }
+    return null
   }
 
   private messaggi(validazione: unknown[] | undefined): string {

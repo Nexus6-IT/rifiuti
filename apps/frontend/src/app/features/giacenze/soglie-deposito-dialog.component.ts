@@ -165,6 +165,7 @@ export function messaggiErroreSoglie(err: any): string[] {
   ],
   template: `
     <p-dialog
+      [focusOnShow]="false"
       [visible]="visible"
       (visibleChange)="visibleChange.emit($event)"
       header="Soglie del deposito temporaneo"

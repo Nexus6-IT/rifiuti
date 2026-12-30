@@ -11,7 +11,7 @@ import { environment } from '../../../environments/environment'
 import { authGuard } from '../../core/guards/auth.guard'
 import { AdminTenantContextService } from '../../core/services/admin-tenant-context.service'
 import { AuthService } from '../../core/services/auth.service'
-import { POSIZIONE, RicaricaVoluta } from '../../core/services/ricarica-pagina'
+import { ATTESA_RICARICA_MS, POSIZIONE, RicaricaVoluta } from '../../core/services/ricarica-pagina'
 import { oraLocale } from '../../features/rentri/continuita/continuita.service'
 import { AvvisoRuoloComponent } from './avviso-ruolo.component'
 
@@ -223,6 +223,7 @@ describe('AvvisoRuoloComponent', () => {
       avvisoAzienda()!.querySelector('button')!.click()
       expect(TestBed.inject(RicaricaVoluta).inCorso).toBeTrue()
       expect(posizione.reload).toHaveBeenCalledTimes(1)
+      tick(ATTESA_RICARICA_MS)
     }))
 
     it('rinnovo del token nella stessa azienda o logout: non cambia nulla', fakeAsync(() => {

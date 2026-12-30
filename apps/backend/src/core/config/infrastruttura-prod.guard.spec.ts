@@ -3,6 +3,8 @@ import * as path from 'path'
 import { versamentiConservazioneAttivi } from '../../application/conservazione/versamenti-conservazione-attivi'
 import { copiaDifferitaAutomaticaAttiva } from '../../application/rentri/continuita/copie-differite/copie-differite-automatica-attiva'
 import { avvisiEmailRentriAttivi } from '../../application/rentri/stato-ente/avvisi-email-attivi'
+import { ConfigService } from '@nestjs/config'
+import { StripeService } from '../../application/billing/stripe.service'
 import { inviiSdiAttivi } from '../../application/sdi/invii-sdi-attivi'
 import { sondaEnteAttiva } from '../../infrastructure/rentri/rentri-status.client'
 
@@ -115,10 +117,6 @@ const NON_PASSATE: Record<string, string> = {
   QES_CLIENT_CERT: 'nessun contratto QTSP: da passare con SIGNATURE_PROVIDER=qes',
   QES_CLIENT_KEY: 'nessun contratto QTSP: da passare con SIGNATURE_PROVIDER=qes',
   TSA_URL: 'nessuna TSA accreditata: da passare con TSA_PROVIDER=rfc3161',
-  STRIPE_SECRET_KEY: 'billing non attivo in produzione',
-  STRIPE_WEBHOOK_SECRET: 'billing non attivo in produzione',
-  STRIPE_PRICE_ID_PROFESSIONAL: 'billing non attivo in produzione',
-  STRIPE_PRICE_ID_ENTERPRISE: 'billing non attivo in produzione',
   SDI_CREDENTIAL_ENC_KEY:
     'nessun provider SDI reale in produzione (il fake e rifiutato): da passare con :? alla 4.5f, prima del pilota',
   CONSERVAZIONE_CREDENTIAL_ENC_KEY:
@@ -201,6 +199,21 @@ describe('docker-compose.prod.yml: variabili del backend', () => {
       if (originale === undefined) delete process.env[nome]
       else process.env[nome] = originale
     }
+  })
+
+  it('le variabili STRIPE_* arrivano vuote, e da vuote la fatturazione resta spenta', () => {
+    const nomi = [...variabiliLetteDalCodice().keys()].filter(n => n.startsWith('STRIPE_'))
+    expect(nomi.sort()).toEqual([
+      'STRIPE_PRICE_ID_ENTERPRISE',
+      'STRIPE_PRICE_ID_PROFESSIONAL',
+      'STRIPE_SECRET_KEY',
+      'STRIPE_WEBHOOK_SECRET',
+    ])
+    for (const nome of nomi) expect(env.get(nome)).toBe(`\${${nome}:-}`)
+
+    const stripe = new StripeService({ get: () => '' } as unknown as ConfigService)
+    expect(stripe.isEnabled).toBe(false)
+    expect(() => stripe.constructWebhookEvent('{}', 'firma')).toThrow('STRIPE_WEBHOOK_SECRET')
   })
 
   it("l'interruttore globale delle email e letto dal codice e passato al container spento di default", () => {

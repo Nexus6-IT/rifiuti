@@ -38,6 +38,7 @@ export const GUIDA_RENTRI_FORMULARI: GuidaPagina = {
       passi: [
         'Premi **Aggancia** sulla riga.',
         'Scegli **Collega a un formulario già presente**.',
+        'Scrivi numero, produttore, destinatario o CER in **Cerca fra tutti i formulari**, se l’elenco è lungo.',
         'Scegli il formulario in **FIR locale a cui collegare**.',
         'Premi **Aggancia** nella finestra.',
       ],

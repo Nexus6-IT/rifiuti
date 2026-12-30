@@ -70,6 +70,23 @@ describe('GiroService offline', () => {
     giroSvc = TestBed.inject(GiroService);
   });
 
+  it('un rinnovo che cambia azienda scarta il giro e ne chiede uno nuovo; uno normale no', () => {
+    const token = (tenantId: string) => `h.${btoa(JSON.stringify({ sub: 'u1', tenantId }))}.s`;
+    const sessione = TestBed.inject(SessioneService);
+    const rinnova = (tenantId: string) => {
+      sessione.rinnova().subscribe();
+      http.expectOne('/api/v1/auth/refresh').flush({ accessToken: token(tenantId) });
+    };
+    sessione.salvaDaFragment(`#accessToken=${token('A')}&refreshToken=r`);
+    giroSvc.impostaFresco(giro('2026-11-20'), '2026-11-20T08:00:00Z');
+    const prima = giroSvc.generazione();
+    rinnova('A');
+    expect(giroSvc.generazione()).toBe(prima);
+    rinnova('B');
+    expect(giroSvc.corrente()).toBeNull();
+    expect(giroSvc.generazione()).toBe(prima + 1);
+  });
+
   it('dopo un caricamento riuscito salva lo snapshot per utente e data, con ora aggiornamento', async () => {
     accedi('u1');
     giroSvc.carica('2026-11-20').subscribe();
