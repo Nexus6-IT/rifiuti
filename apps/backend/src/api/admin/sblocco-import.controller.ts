@@ -57,11 +57,16 @@ export function comeEccezioneSblocco(e: unknown): unknown {
     return new NotFoundException(e.message)
   if (e instanceof LottoGiaSbloccatoError) return new ConflictException(e.message)
   if (e instanceof VerbaleDecadutoError)
-    return new ConflictException({ message: e.message, codice: 'VERBALE_DECADUTO' })
+    return new ConflictException({
+      message: e.message,
+      codice: 'VERBALE_DECADUTO',
+      error: 'VERBALE_DECADUTO',
+    })
   if (e instanceof VersioneCambiataError)
     return new ConflictException({
       message: e.message,
       codice: 'VERSIONE_CAMBIATA',
+      error: 'VERSIONE_CAMBIATA',
       versioneAttuale: e.attuale,
     })
   if (

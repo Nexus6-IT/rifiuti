@@ -267,6 +267,7 @@ export class RentriNuovoDestinatarioController {
         return new ConflictException({
           statusCode: 409,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }
@@ -274,6 +275,7 @@ export class RentriNuovoDestinatarioController {
         return new BadRequestException({
           statusCode: 400,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }

@@ -318,6 +318,7 @@ export class RentriXfirController {
         return new ConflictException({
           statusCode: 409,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }

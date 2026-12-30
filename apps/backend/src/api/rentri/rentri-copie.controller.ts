@@ -268,7 +268,7 @@ export class RentriCopieController {
   private mappaErrore(error: unknown): Error {
     if (error instanceof FirBloccatoAllInvioError) {
       const { codice, messaggio } = descriviBloccoInvio(error)
-      return new ConflictException({ statusCode: 409, codice, message: messaggio })
+      return new ConflictException({ statusCode: 409, codice, error: codice, message: messaggio })
     }
     if (!(error instanceof DomainException)) {
       return traduciErroreEnte(error)

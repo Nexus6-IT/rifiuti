@@ -55,13 +55,23 @@ export function comeEccezioneAnnullamento(e: unknown): unknown {
     return new ConflictException({
       message: e.message,
       codice: 'LOTTO_CON_DIPENDENZE',
+      error: 'LOTTO_CON_DIPENDENZE',
       dipendenze: e.dipendenze,
+      details: { dipendenze: e.dipendenze },
     })
   if (e instanceof LottoSbloccatoError)
-    return new ConflictException({ message: e.message, codice: 'LOTTO_SBLOCCATO' })
+    return new ConflictException({
+      message: e.message,
+      codice: 'LOTTO_SBLOCCATO',
+      error: 'LOTTO_SBLOCCATO',
+    })
   if (e instanceof LottoNonAnnullabileError)
     return e.giaAnnullato
-      ? new ConflictException({ message: e.message, codice: 'LOTTO_GIA_ANNULLATO' })
+      ? new ConflictException({
+          message: e.message,
+          codice: 'LOTTO_GIA_ANNULLATO',
+          error: 'LOTTO_GIA_ANNULLATO',
+        })
       : new UnprocessableEntityException(e.message)
   return e
 }
