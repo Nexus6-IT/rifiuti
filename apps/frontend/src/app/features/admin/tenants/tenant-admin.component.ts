@@ -1269,7 +1269,7 @@ export class TenantAdminComponent implements OnInit {
     let effetto = ''
     let esito = status === 'SUSPENDED' ? 'Tenant sospeso' : 'Tenant riattivato'
     if (scaduta) {
-      effetto = ` L’azienda torna in prova, ma la prova è terminata il ${giorno}: resterà limitata finché non cambi la data o il piano.`
+      effetto = ` L’azienda torna in prova, ma la prova è terminata il ${giorno}: resterà limitata finché non cambi la data della prova o imposti lo stato «Attivo».`
       esito = 'Tenant tornato in prova: la prova è terminata, resta limitato'
     } else if (prova) {
       effetto = ` L’azienda torna in prova, fino al ${giorno}.`

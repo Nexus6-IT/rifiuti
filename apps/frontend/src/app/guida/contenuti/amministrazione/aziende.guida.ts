@@ -72,7 +72,7 @@ export const GUIDA_AZIENDE: GuidaPagina = {
         'Conferma nella finestra che si apre.',
       ],
       risultato:
-        'Un’azienda sospesa non può creare utenti, né creare o modificare FIR. **Riattiva** la rende di nuovo attiva. Con una data di prova e senza abbonamento torna **In prova**. A data passata resta limitata.',
+        'Un’azienda sospesa non può creare utenti, né creare o modificare FIR. **Riattiva** la rende di nuovo attiva. Con una data di prova e senza abbonamento torna **In prova**. A data passata resta limitata: con **Modifica** cambia la data della prova o lo stato.',
     },
   ],
   attenzione: [
