@@ -78,6 +78,21 @@ describe('Pagina del giro: azienda attiva accanto all’autista', () => {
     });
   });
 
+  it('una copia salvata prima, senza azienda, si apre senza rete come prima', async () => {
+    await archivio.salva({
+      utenteId: 'u1',
+      data: oggi,
+      aggiornatoIl: new Date().toISOString(),
+      giro: { data: oggi, autista: giro.autista, ritiri: [] },
+    });
+    const { fixture, richiesta, riga } = await apri();
+    richiesta.error(new ProgressEvent('error'), { status: 0 });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(riga().trim()).toBe(`Mario Bianchi · ${oggi}`);
+    });
+  });
+
   it('se il server non la manda la riga resta senza separatore in coda', async () => {
     const { fixture, richiesta, riga } = await apri();
     richiesta.flush({ ...giro, azienda: undefined });
