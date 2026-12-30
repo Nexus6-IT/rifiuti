@@ -178,4 +178,72 @@ describe('Due schede sullo stesso telefono', () => {
       expect(await idRicevute()).toEqual([]);
     });
   });
+
+  describe('«Esci» da una scheda superata', () => {
+    const esci = async () => {
+      let uscita = false;
+      vecchia.esci().subscribe(() => {
+        TestBed.inject(GiroService).svuota();
+        uscita = true;
+      });
+      await attesa();
+      return () => uscita;
+    };
+
+    it('stesso utente: toglie la sessione dal telefono e la revoca sul server', async () => {
+      accessoInAltraScheda('u1');
+      await copiaDi('u1');
+      const uscita = await esci();
+      const push = http.expectOne('/api/v1/push/sottoscrizione/annulla');
+      expect(push.request.headers.get('Authorization')).toBe(`Bearer ${jwt('u1', 2)}`);
+      push.flush(null);
+      await attesa();
+      const logout = http.expectOne(LOGOUT);
+      expect(logout.request.body).toEqual({ refreshToken: 'nuovo' });
+      expect(logout.request.headers.get('Authorization')).toBe(`Bearer ${jwt('u1', 2)}`);
+      logout.flush({});
+
+      await attesa();
+      expect(uscita()).toBe(true);
+      expect(salvata()).toBeNull();
+      expect(copia.corrente).toBeNull();
+      expect(await idEventi()).toEqual(['in-attesa']);
+    });
+
+    it('stesso utente senza rete: lo storage si svuota comunque', async () => {
+      accessoInAltraScheda('u1');
+      endpoint = null;
+      await esci();
+      http.expectOne(LOGOUT).error(new ProgressEvent('error'));
+      expect(salvata()).toBeNull();
+    });
+
+    it('stesso utente con la memoria azzerata prima del logout: lo storage si svuota', async () => {
+      endpoint = null;
+      vecchia.primaDelLogout(async () => {
+        accessoInAltraScheda('u1');
+        vecchia.pulisci();
+      });
+      await esci();
+      http.expectOne(LOGOUT).flush({});
+      expect(salvata()).toBeNull();
+    });
+
+    it('altro utente: restano sessione, copia offline, push e promemoria', async () => {
+      accessoInAltraScheda('u2');
+      await copiaDi('u2');
+      const uscita = await esci();
+      const logout = http.expectOne(LOGOUT);
+      expect(logout.request.body).toEqual({ refreshToken: 'vecchio' });
+      logout.flush({});
+
+      expect(uscita()).toBe(true);
+      expect(vecchia.autenticato()).toBe(false);
+      expect(salvata()?.refreshToken).toBe('nuovo');
+      expect(copia.corrente?.utenteId).toBe('u2');
+      expect(annullate).toBe(0);
+      expect(await idEventi()).toEqual(['fatto', 'in-attesa']);
+      expect(await idRicevute()).toEqual(['firmata']);
+    });
+  });
 });

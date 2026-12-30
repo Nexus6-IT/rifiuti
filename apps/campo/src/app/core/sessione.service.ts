@@ -150,26 +150,35 @@ export class SessioneService {
 
   /** Chiude la sessione: logout lato server (best effort) e pulizia locale. */
   esci(): Observable<void> {
+    // L'utente si legge adesso: un 401 nei passi preliminari puo' azzerare la memoria.
+    const io = this.utenteId();
+    // Scheda superata dallo stesso utente: esce la sessione che sta sul telefono, l'unica che il
+    // server accetta ancora. Quella di un altro utente resta dov'e'.
+    const salvata = this.leggi();
+    if (salvata && io && claimDaToken(salvata.accessToken, 'sub') === io) this.token.set(salvata);
     const corrente = this.token();
     const logout$ = () =>
       this.http.post(`${API}/auth/logout`, { refreshToken: corrente?.refreshToken });
-    // Senza passi preliminari il logout parte subito; con i passi, dopo averli attesi.
+    // Senza passi preliminari il logout parte subito; con i passi, dopo averli attesi. Con la
+    // sessione di un altro utente sul telefono non si fanno: le notifiche ora sono sue.
     const chiusura$ = !corrente
       ? of(null)
-      : this.primaDelLogoutCb.length === 0
+      : this.primaDelLogoutCb.length === 0 || this.altraSessioneSalvata()
         ? logout$()
         : from(Promise.allSettled(this.primaDelLogoutCb.map((f) => f()))).pipe(
             switchMap(() => logout$()),
           );
     return chiusura$.pipe(
       catchError(() => of(null)),
-      tap(() => this.pulisci()),
+      tap(() => this.pulisci(io)),
       map(() => undefined),
     );
   }
 
-  pulisci(): void {
-    const altraSessione = this.altraSessioneSalvata();
+  /** `uscito` = chi ha premuto «Esci»: la sessione salvata, se e' sua, va tolta dal telefono. */
+  pulisci(uscito: string | null = null): void {
+    const altraSessione =
+      this.altraSessioneSalvata() && (uscito === null || this.utenteSalvato() !== uscito);
     this.token.set(null);
     this.allaChiusuraCb.forEach((f) => f({ stessoUtente: false, altraSessione }));
     if (altraSessione) return;
