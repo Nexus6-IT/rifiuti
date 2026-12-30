@@ -24,6 +24,7 @@ import {
   inContinuita,
   messaggioErroreContinuita,
   scansioneInAttesa,
+  motivoErroreScansione,
   testoAvvisoScansione,
 } from './continuita/continuita.service'
 import {
@@ -343,6 +344,11 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                       "
                       [attr.data-testid]="'scansione-stato-' + s.id"
                     ></p-tag>
+                    @if (!avvisoScansione(s) && s.stato === 'IN_ERRORE' && s.erroreCodice) {
+                      <div class="text-secondary" [attr.data-testid]="'scansione-motivo-' + s.id">
+                        {{ motivoErrore(s.erroreCodice) }}
+                      </div>
+                    }
                     @if (avvisoScansione(s); as avviso) {
                       <div class="text-secondary" [attr.data-testid]="'scansione-avviso-' + s.id">
                         {{ avviso }} Resta salvata finché non premi «Elimina».
@@ -725,6 +731,7 @@ export class RentriCopieCartaceeComponent implements OnInit {
   }
 
   /** Perche' la scansione non serve piu', o `null`. */
+  readonly motivoErrore = motivoErroreScansione
   avvisoScansione(s: ScansioneDifferita): string | null {
     return testoAvvisoScansione(s)
   }

@@ -285,7 +285,8 @@ describe('RiallineamentoComponent', () => {
 
     it('un 409 in continuita mostra il messaggio del backend e non cambia altro', () => {
       setup(elenco([conScansione('IN_ERRORE')]), { puoRiprovare: true })
-      expect(q('ria-scansione')?.textContent).toContain('COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')
+      expect(q('ria-scansione')?.textContent).toContain('l’ente ha rifiutato la scansione')
+      expect(q('ria-scansione')?.textContent).not.toContain('COPIA_CARTACEA')
       service.caricaScansione.and.returnValue(
         throwError(() => ({
           status: 409,

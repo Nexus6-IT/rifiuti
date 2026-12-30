@@ -129,6 +129,29 @@ export function testoAvvisoScansione(
   }
 }
 
+const MOTIVI_SCANSIONE: Readonly<Record<string, string>> = {
+  COPIA_CARTACEA_POSSIBILE_DOPPIONE:
+    'un invio precedente è senza esito e l’ente non mostra la copia: controlla sul portale RENTRI prima di confermare un nuovo invio',
+  COPIA_CARTACEA_DA_VERIFICARE:
+    'presso l’ente c’è già una copia per questo FIR: indica se è la tua',
+  COPIA_CARTACEA_RIFIUTATA_DALL_ENTE:
+    'l’ente ha rifiutato la scansione: controlla sul portale RENTRI il formulario e la sua vidimazione',
+  COPIA_CARTACEA_NON_CONSENTITA:
+    'l’ente non consente a questa unità locale di caricare la copia: controlla iscrizione, certificato e vidimazione',
+  COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA: 'l’ente non ne ha ancora dato l’esito',
+  COPIA_CARTACEA_ESITO_ILLEGGIBILE: 'l’ente ha accettato il file ma non lo mostra ancora',
+  COPIA_CARTACEA_ELENCO_NON_LEGGIBILE: 'l’ente non mostra in questo momento le copie già caricate',
+  COPIA_DIFFERITA_IN_CORSO: 'la stessa scansione era già in caricamento',
+}
+
+/** Perche' l'ultimo caricamento della scansione non e' riuscito, in parole; mai il codice. */
+export function motivoErroreScansione(codice: string): string {
+  return (
+    MOTIVI_SCANSIONE[codice] ??
+    'per leggere il motivo premi «Carica all’ente» nella pagina delle copie cartacee'
+  )
+}
+
 /** La scansione e' ancora in attesa di essere caricata all'ente. */
 export function scansioneInAttesa(s: { stato: StatoScansione } | null | undefined): boolean {
   return s?.stato === 'DA_CARICARE' || s?.stato === 'IN_ERRORE'

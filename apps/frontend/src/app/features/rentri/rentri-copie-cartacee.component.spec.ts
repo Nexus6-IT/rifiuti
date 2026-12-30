@@ -429,6 +429,23 @@ describe('RentriCopieCartaceeComponent', () => {
       expect(toast.success).toHaveBeenCalled()
     })
 
+    it('un ultimo tentativo non riuscito dice il motivo in parole, anche dopo il ricaricamento', () => {
+      setup('OPERATOR', [], {
+        scansioni: [
+          scansione({ stato: 'IN_ERRORE', erroreCodice: 'COPIA_CARTACEA_NON_CONSENTITA' }),
+          scansione({ id: 'sc2', stato: 'IN_ERRORE', erroreCodice: 'CODICE_MAI_VISTO' }),
+          scansione({ id: 'sc3', erroreCodice: null }),
+        ],
+      })
+      fixture.detectChanges()
+      expect(q('scansione-motivo-sc1')?.textContent).toContain(
+        'l’ente non consente a questa unità locale di caricare la copia'
+      )
+      expect(q('scansione-motivo-sc2')?.textContent).toContain('premi «Carica all’ente»')
+      expect(q('scansione-motivo-sc2')?.textContent).not.toContain('CODICE_MAI_VISTO')
+      expect(q('scansione-motivo-sc3')).toBeNull()
+    })
+
     it('a continuita chiusa «Carica all ente» invia la scansione salvata e ricarica gli elenchi', () => {
       setup('OPERATOR', [], { scansioni: [scansione({ stato: 'IN_ERRORE' })] })
       continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
