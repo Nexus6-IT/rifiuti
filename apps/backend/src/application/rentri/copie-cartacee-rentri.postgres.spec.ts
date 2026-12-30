@@ -220,7 +220,7 @@ describe('FIR in viaggio P11 — fir_copie_cartacee_rentri, Postgres reale, ruol
     expect(colonne.map(x => x.column_name)).not.toContain('file_content')
   })
 
-  it('liberando un invio tornano il momento e la sede del tentativo di prima', async () => {
+  it('da un’altra unità locale il tentativo incerto resta dov’è, e liberando tornano momento e riga di prima', async () => {
     const a = await azienda()
     const richiesta = {
       firId: a.fir,
@@ -235,15 +235,26 @@ describe('FIR in viaggio P11 — fir_copie_cartacee_rentri, Postgres reale, ruol
       margineMs: 0,
       nuovoInvioConfermato: true,
     }
-    await nelTenant(a.t, () => repo.prenotaInvio(a.t, richiesta))
-    const seconda = await nelTenant(a.t, () =>
+    const prima = await nelTenant(a.t, () => repo.prenotaInvio(a.t, richiesta))
+    const altrove = await nelTenant(a.t, () =>
       repo.prenotaInvio(a.t, { ...richiesta, numIscrSito: 'OP1234ABC000003-AB0003' })
     )
-    if (seconda.esito !== 'PRENOTATA') throw new Error(seconda.esito)
-    await nelTenant(a.t, () => repo.liberaInvio(a.t, seconda.prenotazione))
-    const [riga] = await nelTenant(a.t, () => repo.elenca(a.t, { numeroFir: 'ABCD 9 X' }))
-    expect(riga.numIscrSito).toBe('OP1234ABC000002-AB0002')
-    expect(riga.caricataIl).toEqual(seconda.prenotazione.precedente)
+    if (prima.esito !== 'PRENOTATA' || altrove.esito !== 'PRENOTATA') throw new Error('attese')
+    expect(altrove.prenotazione.identificativo).not.toBe(prima.prenotazione.identificativo)
+    await nelTenant(a.t, () => repo.liberaInvio(a.t, altrove.prenotazione))
+
+    // La stessa unità riusa la sua riga; rifiutato, tornano il momento del tentativo di prima.
+    const ancora = await nelTenant(a.t, () => repo.prenotaInvio(a.t, richiesta))
+    if (ancora.esito !== 'PRENOTATA') throw new Error(ancora.esito)
+    expect(ancora.prenotazione.identificativo).toBe(prima.prenotazione.identificativo)
+    await nelTenant(a.t, () => repo.liberaInvio(a.t, ancora.prenotazione))
+
+    const righe = await nelTenant(a.t, () => repo.elenca(a.t, { numeroFir: 'ABCD 9 X' }))
+    expect(righe).toHaveLength(2)
+    expect(righe.find(r => r.numIscrSito === 'OP1234ABC000002-AB0002')?.caricataIl).toEqual(
+      prima.prenotazione.presaIl
+    )
+    expect(righe.find(r => r.numIscrSito === 'OP1234ABC000003-AB0003')?.caricataIl).toBeNull()
   })
 
   it("un altro tenant non vede le copie dell'azienda, nemmeno passando il tenant giusto nel filtro", async () => {

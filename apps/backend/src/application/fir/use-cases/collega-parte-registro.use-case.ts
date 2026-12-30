@@ -172,7 +172,7 @@ export function motivoNonCollegabile(l: StatoFirPerCollegamento): MotivoParteNon
 }
 
 const conflitto = (codice: string, message: string) =>
-  new ConflictException({ statusCode: 409, codice, message })
+  new ConflictException({ statusCode: 409, codice, error: codice, message })
 
 function controllaStatoEParte(
   l: StatoFirPerCollegamento & { riferimentoAttuale: string | null }
@@ -199,6 +199,7 @@ export function verificaCollegamento(l: LetturaCollegamentoParte): void {
     throw new NotFoundException({
       statusCode: 404,
       codice: 'ANAGRAFICA_NON_TROVATA',
+      error: 'ANAGRAFICA_NON_TROVATA',
       message: 'Anagrafica non trovata.',
     })
   }
@@ -207,6 +208,7 @@ export function verificaCollegamento(l: LetturaCollegamentoParte): void {
     throw new UnprocessableEntityException({
       statusCode: 422,
       codice: 'ANAGRAFICA_NON_CORRISPONDE',
+      error: 'ANAGRAFICA_NON_CORRISPONDE',
       message:
         'La partita IVA o il codice fiscale dell’anagrafica non corrispondono a quelli della parte nel FIR.',
     })
@@ -215,6 +217,7 @@ export function verificaCollegamento(l: LetturaCollegamentoParte): void {
     throw new UnprocessableEntityException({
       statusCode: 422,
       codice: 'ANAGRAFICA_SEDE_NON_CORRISPONDE',
+      error: 'ANAGRAFICA_SEDE_NON_CORRISPONDE',
       message: 'La sede indicata nel FIR appartiene a un’altra ditta.',
     })
   }

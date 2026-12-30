@@ -285,7 +285,8 @@ describe('RiallineamentoComponent', () => {
 
     it('un 409 in continuita mostra il messaggio del backend e non cambia altro', () => {
       setup(elenco([conScansione('IN_ERRORE')]), { puoRiprovare: true })
-      expect(q('ria-scansione')?.textContent).toContain('COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')
+      expect(q('ria-scansione')?.textContent).toContain('l’ente ha rifiutato la scansione')
+      expect(q('ria-scansione')?.textContent).not.toContain('COPIA_CARTACEA')
       service.caricaScansione.and.returnValue(
         throwError(() => ({
           status: 409,
@@ -301,7 +302,11 @@ describe('RiallineamentoComponent', () => {
       service.caricaScansione.and.returnValue(
         throwError(() => ({
           status: 409,
-          error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'puo essere doppia' },
+          error: {
+            error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+            message: 'puo essere doppia',
+            details: { conferma: { nonVerificate: [], principale: 'B' } },
+          },
         }))
       )
       ;(q('ria-carica-scansione') as HTMLButtonElement).click()
@@ -309,8 +314,10 @@ describe('RiallineamentoComponent', () => {
       expect(c.daConfermare()?.richiesta.tipo).toBe('DOPPIONE')
       expect(toast.error).not.toHaveBeenCalled()
       service.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
-      c.rispondi({ nuovoInvio: true })
-      expect(service.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
+      c.rispondi({ doppioneConfermato: { nonVerificate: [], principale: 'B' } })
+      expect(service.caricaScansione).toHaveBeenCalledWith('sc1', {
+        doppioneConfermato: { nonVerificate: [], principale: 'B' },
+      })
       expect(c.daConfermare()).toBeNull()
     })
 
@@ -335,7 +342,11 @@ describe('RiallineamentoComponent', () => {
       expect(avvisi[0].closest('li')).toBeNull()
       inVolo.error({
         status: 409,
-        error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'domanda' },
+        error: {
+          error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+          message: 'domanda',
+          details: { conferma: { nonVerificate: [], principale: 'B' } },
+        },
       })
       fixture.detectChanges()
       const oggetto = document.querySelector('[data-testid="conferma-copia-oggetto"]')?.textContent

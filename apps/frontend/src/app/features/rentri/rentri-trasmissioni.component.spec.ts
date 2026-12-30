@@ -311,7 +311,7 @@ describe('RentriTrasmissioniComponent', () => {
           () =>
             new HttpErrorResponse({
               status: 409,
-              error: { codice: 'TRASMISSIONE_GIA_PRESENTE', message: 'Gia trasmesso.' },
+              error: { error: 'TRASMISSIONE_GIA_PRESENTE', message: 'Gia trasmesso.' },
             })
         )
       })
@@ -337,6 +337,40 @@ describe('RentriTrasmissioniComponent', () => {
       )
     })
 
+    const mostrata = { principale: 'B', tentativi: ['t1'], nonVerificate: ['A'], presenti: [] }
+    const rifiuto = (error: string, message: string, conferma?: object) =>
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { error, message, ...(conferma ? { details: { conferma } } : {}) },
+          })
+      )
+
+    it('una nuova domanda sostituisce la precedente; un altro errore azzera la conferma', () => {
+      setup('ADMIN')
+      fixture.detectChanges()
+      const nuova = { ...mostrata, tentativi: ['t2'] }
+      service.trasmetti.and.returnValue(
+        rifiuto('TRASMISSIONE_SEDE_DA_CONFERMARE', 'Domanda uno.', mostrata)
+      )
+      component.apriTrasmissione('f1', 'BCDFG000001BC', false)
+      component.confermaTrasmissione()
+      service.trasmetti.and.returnValue(
+        rifiuto('TRASMISSIONE_SEDE_DA_CONFERMARE', 'Domanda due.', nuova)
+      )
+      component.confermaTrasmissione()
+      expect(component.avvisoSede).toBe('Domanda due.')
+
+      service.trasmetti.and.returnValue(rifiuto('TRASMISSIONE_IN_CORSO', 'In corso.'))
+      component.confermaTrasmissione()
+      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({ sedeConfermata: nuova })
+      expect(component.avvisoSede).toBeNull()
+
+      component.confermaTrasmissione()
+      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({})
+    })
+
     it('unità locale del tentativo non più usabile: avviso col rischio, e solo la seconda conferma trasmette', () => {
       setup('ADMIN')
       fixture.detectChanges()
@@ -346,8 +380,9 @@ describe('RentriTrasmissioniComponent', () => {
             new HttpErrorResponse({
               status: 409,
               error: {
-                codice: 'TRASMISSIONE_SEDE_DA_CONFERMARE',
+                error: 'TRASMISSIONE_SEDE_DA_CONFERMARE',
                 message: 'I dati possono risultare trasmessi due volte.',
+                details: { conferma: mostrata },
               },
             })
         )
@@ -362,7 +397,7 @@ describe('RentriTrasmissioniComponent', () => {
 
       service.trasmetti.and.returnValue(of({ trasmissione: trasmissione(), sostituita: null }))
       component.confermaTrasmissione()
-      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({ confermaSedePrincipale: true })
+      expect(service.trasmetti.calls.mostRecent().args[1]).toEqual({ sedeConfermata: mostrata })
 
       // Riaprendo il dialog la conferma di prima non resta.
       component.apriTrasmissione('f2', 'BCDFG000002BC', false)

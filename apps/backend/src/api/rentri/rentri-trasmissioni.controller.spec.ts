@@ -8,6 +8,8 @@ import {
 import { RentriTrasmissioniController } from './rentri-trasmissioni.controller'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
+import { richiestaDiConferma } from '../../application/rentri/richiesta-di-conferma'
+import { HttpExceptionFilter } from '../../core/filters/http-exception.filter'
 
 /** FIR in viaggio P12 — rotte della trasmissione dei pericolosi: ruolo effettivo, viste senza dati interni, errori con `codice`. */
 describe('RentriTrasmissioniController', () => {
@@ -197,6 +199,52 @@ describe('RentriTrasmissioniController', () => {
     )
     const c = await controller.trasmettiDati('f', 'B', 'u1', REQ, {}).catch(x => x)
     expect(c.getResponse()).toMatchObject({ codice: 'TRASMISSIONE_IN_CORSO' })
+  })
+
+  /** Il corpo che arriva davvero al client: il filtro globale espone solo `error`, `message` e `details`. */
+  const corpo = async (promessa: Promise<unknown>) => {
+    const errore = await promessa.catch(e => e)
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+    new HttpExceptionFilter({
+      setContext: jest.fn(),
+      error: jest.fn(),
+      warn: jest.fn(),
+    } as any).catch(errore, {
+      switchToHttp: () => ({
+        getResponse: () => res,
+        getRequest: () => ({ url: '/x', method: 'POST' }),
+      }),
+    } as any)
+    return res.json.mock.calls[0][0]
+  }
+
+  it('409 al client: il codice è in `error` e la domanda porta ciò che si conferma', async () => {
+    const conferma = { principale: 'B', tentativi: ['t1'], nonVerificate: [], presenti: [] }
+    trasmetti.execute.mockRejectedValueOnce(
+      richiestaDiConferma('TRASMISSIONE_SEDE_DA_CONFERMARE', 'x', conferma)
+    )
+    expect(await corpo(controller.trasmettiDati('f', 'B', 'u1', REQ, {}))).toMatchObject({
+      statusCode: 409,
+      error: 'TRASMISSIONE_SEDE_DA_CONFERMARE',
+      message: 'x',
+      details: { conferma },
+    })
+
+    trasmetti.execute.mockRejectedValueOnce(
+      DomainException.businessRuleViolation('TRASMISSIONE_GIA_PRESENTE', 'Già trasmesso.')
+    )
+    expect(await corpo(controller.trasmettiDati('f', 'B', 'u1', REQ, {}))).toMatchObject({
+      error: 'TRASMISSIONE_GIA_PRESENTE',
+    })
+  })
+
+  it('la conferma mostrata arriva allo use case; il vecchio booleano no', async () => {
+    trasmetti.execute.mockResolvedValue({ trasmissione: riga(), sostituita: null })
+    const sedeConfermata = { principale: 'B', tentativi: ['t1'], nonVerificate: [], presenti: [] }
+    await controller.trasmettiDati('f', 'B', 'u1', REQ, { sedeConfermata })
+    await controller.trasmettiDati('f', 'B', 'u1', REQ, { confermaSedePrincipale: true })
+    expect(trasmetti.execute.mock.calls[0][0].confermaSede).toEqual(sedeConfermata)
+    expect(trasmetti.execute.mock.calls[1][0].confermaSede).toBeUndefined()
   })
 
   it('errori dell’ente: 5xx, 423 e timeout diventano 503; un 4xx resta 4xx', async () => {

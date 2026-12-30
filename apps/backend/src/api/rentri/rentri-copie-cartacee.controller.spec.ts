@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common'
 import { RentriCopieCartaceeController } from './rentri-copie-cartacee.controller'
+import { richiestaDiConferma } from '../../application/rentri/richiesta-di-conferma'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { FirBloccatoAllInvioError } from '../../domain/fir/guardia-invio-rentri'
 
@@ -405,23 +406,25 @@ describe('RentriCopieCartaceeController', () => {
     })
 
     it('conferma dell utente: arriva col suo id ai due casi d uso; il 409 porta il codice in `error`', async () => {
-      const conferma = { nuovoInvio: true }
+      const conferma = { doppioneConfermato: { nonVerificate: ['A'], principale: 'B' } }
       caricaDiff.execute.mockResolvedValue({ copiaId: 'c9', giaPresente: false })
       await controller.caricaScansione(ID, 'B', REQ, { conferma })
-      expect(caricaDiff.execute).toHaveBeenCalledWith('B', ID, { userId: 'u1', nuovoInvio: true })
+      expect(caricaDiff.execute).toHaveBeenCalledWith('B', ID, { userId: 'u1', ...conferma })
 
+      const mostrata = { nonVerificate: ['A'], principale: 'B' }
       carica.execute.mockRejectedValue(
-        DomainException.businessRuleViolation('COPIA_CARTACEA_POSSIBILE_DOPPIONE', 'testo')
+        richiestaDiConferma('COPIA_CARTACEA_POSSIBILE_DOPPIONE', 'testo', mostrata)
       )
       const corpo = JSON.stringify({ ...JSON.parse(dati), conferma })
       const e = await controller.carica('B', REQ, corpo, file() as any).catch(x => x)
-      expect(carica.execute.mock.calls[0][0].conferma).toEqual({ userId: 'u1', nuovoInvio: true })
+      expect(carica.execute.mock.calls[0][0].conferma).toEqual({ userId: 'u1', ...conferma })
       expect(e).toBeInstanceOf(ConflictException)
       // Il filtro globale espone `error`, non `codice`: senza, l'interfaccia vedrebbe solo «CONFLICT».
       expect(e.getResponse()).toMatchObject({
         error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
         codice: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
         message: 'testo',
+        details: { conferma: mostrata },
       })
     })
 

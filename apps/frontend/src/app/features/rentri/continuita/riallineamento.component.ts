@@ -19,6 +19,7 @@ import {
   VoceRiallineamento,
   messaggioErroreContinuita,
   scansioneInAttesa,
+  motivoErroreScansione,
   testoAvvisoScansione,
 } from './continuita.service'
 
@@ -168,7 +169,7 @@ function dataIt(iso: string): string {
                   <div class="ria__scansione" data-testid="ria-scansione">
                     Scansione salvata: {{ sc.nomeFile }}, il {{ data(sc.salvataIl) }}
                     @if (sc.stato === 'IN_ERRORE' && sc.erroreCodice) {
-                      (ultimo tentativo non riuscito: {{ sc.erroreCodice }})
+                      (ultimo tentativo non riuscito: {{ motivoErrore(sc.erroreCodice) }})
                     }
                     @if (avvisoScansione(sc); as avviso) {
                       <div data-testid="ria-scansione-avviso">
@@ -429,6 +430,8 @@ export class RiallineamentoComponent implements OnChanges {
       v.scansioneSalvata?.avviso !== 'FIR_ANNULLATO'
     )
   }
+  readonly motivoErrore = motivoErroreScansione
+
   /** Perche' la scansione salvata non serve piu', o `null`. */
   readonly avvisoScansione = testoAvvisoScansione
 

@@ -906,14 +906,14 @@ export class RiconciliazioneImportComponent {
     const r = this.rapporto()
     if (e instanceof HttpErrorResponse && e.status === 409) {
       const corpo = (e.error ?? {}) as {
-        codice?: string
+        error?: string
         message?: string
-        dipendenze?: Record<string, number>
+        details?: { dipendenze?: Record<string, number> }
       }
-      if (corpo.codice === 'LOTTO_CON_DIPENDENZE') {
+      if (corpo.error === 'LOTTO_CON_DIPENDENZE') {
         this.annullamentoInCorso.update(x =>
           x && x.lotto.id === lotto.id
-            ? { ...x, anteprima: null, dipendenze: corpo.dipendenze ?? {} }
+            ? { ...x, anteprima: null, dipendenze: corpo.details?.dipendenze ?? {} }
             : x
         )
         return

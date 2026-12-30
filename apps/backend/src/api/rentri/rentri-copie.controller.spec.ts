@@ -12,6 +12,8 @@ import {
   FirBloccatoAllInvioError,
   FirCartaceoContinuitaError,
 } from '../../domain/fir/guardia-invio-rentri'
+import { richiestaDiConferma } from '../../application/rentri/richiesta-di-conferma'
+import { HttpExceptionFilter } from '../../core/filters/http-exception.filter'
 
 /** FIR in viaggio P10 — rotte della quarta copia digitale: ruolo effettivo, viste senza id interni, errori con `codice`. */
 describe('RentriCopieController', () => {
@@ -86,9 +88,86 @@ describe('RentriCopieController', () => {
   it('POST restituisci: ruolo effettivo, note allo use case, vista della copia', async () => {
     carica.execute.mockResolvedValue({ copia: copia({ ruolo: 'DESTINATARIO' }), giaPresente: true })
     const r = await controller.restituisci('f', 'B', 'u1', REQ, { note: 'ok' })
-    expect(carica.execute).toHaveBeenCalledWith({ firId: 'f', tenantId: 'B', note: 'ok' })
+    expect(carica.execute).toHaveBeenCalledWith({
+      firId: 'f',
+      tenantId: 'B',
+      note: 'ok',
+      userId: 'u1',
+    })
     expect(r.giaPresente).toBe(true)
     expect(r.copia.ruolo).toBe('DESTINATARIO')
+  })
+
+  /** Il corpo che arriva davvero al client: il filtro globale espone solo `error`, `message` e `details`. */
+  const corpo = async (promessa: Promise<unknown>) => {
+    const errore = await promessa.catch(e => e)
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+    new HttpExceptionFilter({
+      setContext: jest.fn(),
+      error: jest.fn(),
+      warn: jest.fn(),
+    } as any).catch(errore, {
+      switchToHttp: () => ({
+        getResponse: () => res,
+        getRequest: () => ({ url: '/x', method: 'POST' }),
+      }),
+    } as any)
+    return res.json.mock.calls[0][0]
+  }
+
+  it('POST restituisci: la conferma mostrata arriva allo use case; il vecchio booleano no', async () => {
+    carica.execute.mockResolvedValue({
+      copia: copia({ ruolo: 'DESTINATARIO' }),
+      giaPresente: false,
+    })
+    const sedeConfermata = { nonVerificate: ['A'], principale: 'B' }
+    await controller.restituisci('f', 'B', 'u1', REQ, { sedeConfermata })
+    expect(carica.execute).toHaveBeenLastCalledWith(
+      expect.objectContaining({ confermaSede: sedeConfermata })
+    )
+    await controller.restituisci('f', 'B', 'u1', REQ, { confermaSedeNonVerificata: true })
+    expect(carica.execute.mock.calls[1][0].confermaSede).toBeUndefined()
+  })
+
+  it('409 della sede da confermare: codice in `error` e le unità in `details`', async () => {
+    const conferma = { nonVerificate: ['A'], principale: 'B' }
+    carica.execute.mockRejectedValue(richiestaDiConferma('COPIA_SEDE_DA_CONFERMARE', 'x', conferma))
+
+    expect(await corpo(controller.restituisci('f', 'B', 'u1', REQ, {}))).toMatchObject({
+      statusCode: 409,
+      error: 'COPIA_SEDE_DA_CONFERMARE',
+      message: 'x',
+      details: { conferma },
+    })
+  })
+
+  it('passa il tentativo confermato', async () => {
+    carica.execute.mockResolvedValue({
+      copia: copia({ ruolo: 'DESTINATARIO' }),
+      giaPresente: false,
+    })
+    await controller.restituisci('f', 'B', 'u1', REQ, { tentativoConfermato: 't-1' })
+    expect(carica.execute).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tentativoConfermato: 't-1' })
+    )
+  })
+
+  it.each([
+    ['COPIA_INVIO_PRECEDENTE_DA_CONFERMARE', { conferma: { tentativo: 't-1' } }],
+    ['COPIA_INVIO_IN_ATTESA', {}],
+  ])('409 %s: codice in `error`', async (regola, extra: { conferma?: object }) => {
+    carica.execute.mockRejectedValue(
+      extra.conferma
+        ? richiestaDiConferma(regola, 'x', extra.conferma)
+        : DomainException.businessRuleViolation(regola, 'x')
+    )
+
+    expect(await corpo(controller.restituisci('f', 'B', 'u1', REQ, {}))).toMatchObject({
+      statusCode: 409,
+      error: regola,
+      message: 'x',
+      ...(extra.conferma ? { details: extra } : {}),
+    })
   })
 
   it('POST conferma: passa il ruolo', async () => {

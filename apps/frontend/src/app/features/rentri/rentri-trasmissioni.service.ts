@@ -58,8 +58,16 @@ export interface RichiestaTrasmissione {
   numIscrSitoProduttore?: string
   /** Conferma di ritrasmettere un FIR già trasmesso (annulla e sostituisce la precedente). */
   sostituisci?: boolean
-  /** Trasmettere dalla principale quando il tentativo di prima era su un'unità che non risponde più. */
-  confermaSedePrincipale?: boolean
+  /** Ciò che la domanda su un invio che può fare doppio ha mostrato: il sì vale solo per quello. */
+  sedeConfermata?: ConfermaSedeTrasmissione
+}
+
+/** `details.conferma` del 409 `TRASMISSIONE_SEDE_DA_CONFERMARE`, rimandato com'è. */
+export interface ConfermaSedeTrasmissione {
+  principale: string
+  tentativi: string[]
+  nonVerificate: string[]
+  presenti: string[]
 }
 
 export interface EsitoTrasmissione {

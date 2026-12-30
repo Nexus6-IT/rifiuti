@@ -279,6 +279,7 @@ export class RentriTrasbordoParzialeController {
         return new ConflictException({
           statusCode: 409,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }
@@ -286,6 +287,7 @@ export class RentriTrasbordoParzialeController {
         return new BadRequestException({
           statusCode: 400,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }

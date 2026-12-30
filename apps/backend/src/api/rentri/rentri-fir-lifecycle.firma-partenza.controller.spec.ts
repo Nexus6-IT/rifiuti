@@ -91,6 +91,7 @@ describe('RentriFirLifecycleController — firma di partenza', () => {
     expect(errore.getResponse()).toEqual({
       statusCode: 409,
       codice,
+      error: codice,
       message: 'Spiegazione per l utente.',
     })
   })
@@ -134,6 +135,7 @@ describe('RentriFirLifecycleController — firma di partenza', () => {
     expect(errore.getResponse()).toEqual({
       statusCode: 422,
       codice: 'CREDENZIALE_PERSONA_NON_ATTIVA',
+      error: 'CREDENZIALE_PERSONA_NON_ATTIVA',
       message: 'La tua credenziale di firma non risulta attiva.',
     })
   })

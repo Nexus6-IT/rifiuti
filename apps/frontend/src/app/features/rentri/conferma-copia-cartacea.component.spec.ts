@@ -16,6 +16,8 @@ const err409 = (codice: string, details?: unknown) => ({
   error: { error: codice, message: 'testo del backend', details },
 })
 
+const MOSTRATA = { nonVerificate: ['A'], principale: 'B' }
+
 const COPIA: CopiaDaRiconoscere = {
   identificativo: 'fuori-1',
   dataEmissione: '2026-11-20T00:00:00.000Z',
@@ -28,10 +30,12 @@ const COPIA: CopiaDaRiconoscere = {
 
 describe('richiestaConfermaDa', () => {
   it('il possibile doppione chiede la conferma del nuovo invio', () => {
-    expect(richiestaConfermaDa(err409('COPIA_CARTACEA_POSSIBILE_DOPPIONE'))).toEqual({
+    expect(
+      richiestaConfermaDa(err409('COPIA_CARTACEA_POSSIBILE_DOPPIONE', { conferma: MOSTRATA }))
+    ).toEqual({
       tipo: 'DOPPIONE',
       messaggio: 'testo del backend',
-      risposta: { nuovoInvio: true },
+      risposta: { doppioneConfermato: MOSTRATA },
     })
   })
 
@@ -47,17 +51,17 @@ describe('richiestaConfermaDa', () => {
       })
     }
     expect(
-      richiestaConfermaDa(err409('COPIA_CARTACEA_POSSIBILE_DOPPIONE'), {
+      richiestaConfermaDa(err409('COPIA_CARTACEA_POSSIBILE_DOPPIONE', { conferma: MOSTRATA }), {
         ancheSeRegistrata: true,
         copieEscluse: ['a'],
       })?.risposta
-    ).toEqual({ ancheSeRegistrata: true, copieEscluse: ['a'], nuovoInvio: true })
+    ).toEqual({ ancheSeRegistrata: true, copieEscluse: ['a'], doppioneConfermato: MOSTRATA })
   })
 
   it('copia da riconoscere: porta le copie; una nuova domanda azzera la conferma del nuovo invio', () => {
     expect(
       richiestaConfermaDa(err409('COPIA_CARTACEA_DA_VERIFICARE', { copie: [COPIA] }), {
-        nuovoInvio: true,
+        doppioneConfermato: MOSTRATA,
         copieEscluse: ['a'],
       })
     ).toEqual({
@@ -118,14 +122,14 @@ describe('ConfermaCopiaCartaceaComponent', () => {
   })
 
   it('doppione: mostra l avviso del backend; «Carica lo stesso» risponde, «Non caricare» annulla', () => {
-    mostra({ tipo: 'DOPPIONE', messaggio: 'due volte', risposta: { nuovoInvio: true } })
+    mostra({ tipo: 'DOPPIONE', messaggio: 'due volte', risposta: { doppioneConfermato: MOSTRATA } })
     expect(q('conferma-copia-messaggio')?.textContent).toContain('due volte')
     expect(risposte).toEqual([])
     premi('conferma-copia-annulla')
     expect(annullate).toBe(1)
     expect(risposte).toEqual([])
     premi('conferma-copia-invia')
-    expect(risposte).toEqual([{ nuovoInvio: true }])
+    expect(risposte).toEqual([{ doppioneConfermato: MOSTRATA }])
   })
 
   describe('copia da riconoscere', () => {

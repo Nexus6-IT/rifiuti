@@ -1,3 +1,5 @@
+import { createHash } from 'crypto'
+
 /**
  * Registro locale delle copie del FIR CARTACEO presso l'ente (FIR in viaggio, P11). Il trasportatore carica la
  * scansione; l'ente la rende disponibile a produttore, trasportatori e intermediari, che ne confermano o ne
@@ -85,18 +87,29 @@ export function eInvioInSospeso(c: {
 }
 
 /**
- * Identificativo provvisorio dell'invio di un file per un numero FIR. Il numero ne fa parte: la stessa scansione puo'
- * valere per piu' FIR, e ognuno ha la sua prenotazione. Un tentativo incerto gia' presente (anche col vecchio formato,
- * solo impronta) si riusa.
+ * Identificativo provvisorio dell'invio di un file per un numero FIR da un'unita' locale. Il numero ne fa parte: la
+ * stessa scansione puo' valere per piu' FIR, e ognuno ha la sua prenotazione. Il tentativo incerto della stessa
+ * scansione dalla stessa unita' (anche col vecchio formato, solo impronta) si riusa, come la sua riga liberata. Da
+ * un'altra unita' nasce una riga nuova: finche' l'esito del primo invio e' ignoto, la sua unita' va riletta. Di
+ * un'altra unita' si riusa solo la riga liberata con l'identificativo base: le altre hanno l'unita' nel nome.
  */
 export function identificativoProvvisorio(
-  copie: readonly Pick<CopiaCartaceaRentri, 'identificativoEnte' | 'sha256'>[],
-  richiesta: Pick<RichiestaInvioCopia, 'sha256' | 'numeroFir'>
+  copie: readonly Pick<
+    CopiaCartaceaRentri,
+    'identificativoEnte' | 'sha256' | 'numIscrSito' | 'caricataIl'
+  >[],
+  richiesta: Pick<RichiestaInvioCopia, 'sha256' | 'numeroFir' | 'numIscrSito'>
 ): string {
-  const esistente = copie.find(c => eEsitoIncerto(c) && c.sha256 === richiesta.sha256)
-  return (
-    esistente?.identificativoEnte ??
-    `${PREFISSO_ESITO_INCERTO}${richiesta.sha256.slice(0, 32)}:${richiesta.numeroFir}`
+  const mie = copie.filter(c => eEsitoIncerto(c) && c.sha256 === richiesta.sha256)
+  const stessaUnita = mie.find(c => c.numIscrSito === richiesta.numIscrSito)
+  if (stessaUnita) return stessaUnita.identificativoEnte
+  const conImpronta = (impronta: string): string =>
+    `${PREFISSO_ESITO_INCERTO}${impronta.slice(0, 32)}:${richiesta.numeroFir}`
+  const base = conImpronta(richiesta.sha256)
+  const rigaBase = copie.find(c => c.identificativoEnte === base)
+  if (!rigaBase || rigaBase.caricataIl === null) return base
+  return conImpronta(
+    createHash('sha256').update(`${richiesta.sha256}|${richiesta.numIscrSito}`).digest('hex')
   )
 }
 

@@ -34,6 +34,7 @@ function aTrasmissione(r: Riga): TrasmissioneRentri {
     codiceEer: r.codiceEer,
     sostituitaDaId: r.sostituitaDaId,
     errore: r.errore,
+    codiceErrore: r.codiceErrore,
     utenteId: r.utenteId,
     trasmessaIl: r.trasmessaIl,
     annullataIl: r.annullataIl,
@@ -141,14 +142,31 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
     opzioni: OpzioniTrasmessa = {}
   ): Promise<TrasmissioneRentri | null> {
     return this.prisma.$transaction(async tx => {
+      const prima = await tx.firTrasmissioneRentri.findFirst({
+        where: { tenantId, id },
+        select: { firId: true },
+      })
+      if (!prima) return null
+      // Serializza le scritture dello stesso FIR (due trasmissioni ravvicinate).
+      await tx.$queryRaw`
+        SELECT 1 FROM firs WHERE id = ${prima.firId}::uuid AND tenant_id = ${tenantId}::uuid
+        FOR NO KEY UPDATE`
+      // Stato riletto SOTTO il blocco: chi ci ha preceduto puo' averlo cambiato.
       const riga = await tx.firTrasmissioneRentri.findFirst({ where: { tenantId, id } })
       if (!riga || !(riga.stato === 'ESTRATTA' || (opzioni.daErrore && riga.stato === 'ERRORE'))) {
         return null
       }
-      // Serializza le scritture dello stesso FIR (due trasmissioni ravvicinate).
-      await tx.$queryRaw`
-        SELECT 1 FROM firs WHERE id = ${riga.firId}::uuid AND tenant_id = ${tenantId}::uuid
-        FOR NO KEY UPDATE`
+      const piuRecente = await tx.firTrasmissioneRentri.findFirst({
+        where: {
+          tenantId,
+          firId: riga.firId,
+          numIscrSito: riga.numIscrSito,
+          stato: 'TRASMESSA',
+          creataIl: { gt: riga.creataIl },
+        },
+        select: { id: true },
+      })
+      if (piuRecente) return null
       const adesso = new Date()
       // La nuova trasmissione prende il posto di quella in vigore: prima la si annulla (l'indice unico parziale),
       // poi si promuove la nuova.
@@ -172,7 +190,12 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
           errore: MOTIVO_ESITO_INCERTO,
           NOT: { id },
         },
-        data: { stato: 'ERRORE', errore: MOTIVO_INCERTA_SUPERATA, aggiornataIl: adesso },
+        data: {
+          stato: 'ERRORE',
+          errore: MOTIVO_INCERTA_SUPERATA,
+          codiceErrore: null,
+          aggiornataIl: adesso,
+        },
       })
       const aggiornata = await tx.firTrasmissioneRentri.update({
         where: { id },
@@ -181,6 +204,7 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
           identificativoEnte,
           trasmessaIl: opzioni.trasmessaIl ?? adesso,
           errore: null,
+          codiceErrore: null,
           aggiornataIl: adesso,
         },
       })
@@ -206,13 +230,15 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
     tenantId: string,
     id: string,
     motivo: string,
-    identificativoEnte?: string
+    identificativoEnte?: string,
+    codiceErrore?: string
   ): Promise<TrasmissioneRentri | null> {
     const esito = await this.prisma.firTrasmissioneRentri.updateMany({
       where: { tenantId, id, stato: { in: ['ESTRATTA', 'ERRORE'] } },
       data: {
         stato: 'ERRORE',
         errore: motivo.slice(0, 1000),
+        codiceErrore: codiceErrore?.slice(0, 60) ?? null,
         ...(identificativoEnte ? { identificativoEnte } : {}),
         aggiornataIl: new Date(),
       },

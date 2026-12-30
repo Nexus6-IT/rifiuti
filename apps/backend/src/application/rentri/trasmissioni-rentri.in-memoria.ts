@@ -37,6 +37,7 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
       codiceEer: dati.codiceEer ?? null,
       sostituitaDaId: null,
       errore: null,
+      codiceErrore: null,
       utenteId: dati.utenteId ?? null,
       trasmessaIl: null,
       annullataIl: null,
@@ -94,6 +95,15 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     if (!riga || !(riga.stato === 'ESTRATTA' || (opzioni.daErrore && riga.stato === 'ERRORE'))) {
       return null
     }
+    const piuRecente = this.righe.some(
+      r =>
+        r.tenantId === tenantId &&
+        r.firId === riga.firId &&
+        r.numIscrSito === riga.numIscrSito &&
+        r.stato === 'TRASMESSA' &&
+        r.creataIl.getTime() > riga.creataIl.getTime()
+    )
+    if (piuRecente) return null
     const adesso = new Date()
     for (const precedente of this.righe) {
       if (
@@ -119,6 +129,7 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
       ) {
         incerta.stato = 'ERRORE'
         incerta.errore = MOTIVO_INCERTA_SUPERATA
+        incerta.codiceErrore = null
         incerta.aggiornataIl = adesso
       }
     }
@@ -126,6 +137,7 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     riga.identificativoEnte = identificativoEnte
     riga.trasmessaIl = opzioni.trasmessaIl ?? adesso
     riga.errore = null
+    riga.codiceErrore = null
     riga.aggiornataIl = adesso
     return { ...riga }
   }
@@ -147,7 +159,8 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     tenantId: string,
     id: string,
     motivo: string,
-    identificativoEnte?: string
+    identificativoEnte?: string,
+    codiceErrore?: string
   ): Promise<TrasmissioneRentri | null> {
     if (this.errore) throw this.errore
     const riga = this.trova(tenantId, id)
@@ -155,6 +168,7 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     if (identificativoEnte) riga.identificativoEnte = identificativoEnte
     riga.stato = 'ERRORE'
     riga.errore = motivo.slice(0, 1000)
+    riga.codiceErrore = codiceErrore ?? null
     riga.aggiornataIl = new Date()
     return { ...riga }
   }

@@ -743,6 +743,7 @@ export class FIRControllerV2 {
       return new ConflictException({
         statusCode: 409,
         codice: rule,
+        error: rule,
         message: error.metadata?.details ?? error.message,
       })
     }
@@ -750,6 +751,7 @@ export class FIRControllerV2 {
       return new UnprocessableEntityException({
         statusCode: 422,
         codice: rule,
+        error: rule,
         message: error.metadata?.details ?? error.message,
       })
     }

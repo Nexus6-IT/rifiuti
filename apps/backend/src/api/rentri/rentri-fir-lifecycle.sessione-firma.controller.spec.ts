@@ -104,6 +104,7 @@ describe('RentriFirLifecycleController — sessione di firma, rollback, reset', 
     expect(errore.getResponse()).toEqual({
       statusCode: 409,
       codice: 'OPERAZIONE_NON_DISPONIBILE',
+      error: 'OPERAZIONE_NON_DISPONIBILE',
       message: 'Troppo tardi.',
     })
   })

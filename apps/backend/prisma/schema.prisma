@@ -6014,6 +6014,8 @@ model FirTrasmissioneRentri {
   codiceEer               String?   @map("codice_eer") @db.VarChar(10)
   sostituitaDaId          String?   @map("sostituita_da_id") @db.Uuid
   errore                  String?   @db.VarChar(1000)
+  /// `rule` dell'errore, se noto; nullo nelle righe precedenti, dove il motivo si riconosce dal testo di `errore`.
+  codiceErrore            String?   @map("codice_errore") @db.VarChar(60)
   utenteId                String?   @map("utente_id") @db.Uuid
   trasmessaIl             DateTime? @map("trasmessa_il") @db.Timestamptz(3)
   annullataIl             DateTime? @map("annullata_il") @db.Timestamptz(3)
