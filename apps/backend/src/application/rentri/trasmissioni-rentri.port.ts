@@ -56,6 +56,8 @@ export interface TrasmissioneRentri {
   /** Trasmissione che ha preso il posto di questa (solo se `ANNULLATA` per sostituzione). */
   sostituitaDaId: string | null
   errore: string | null
+  /** `rule` dell'errore, se noto (es. il rifiuto dell'unita' locale); nullo nelle righe precedenti. */
+  codiceErrore: string | null
   utenteId: string | null
   trasmessaIl: Date | null
   annullataIl: Date | null
@@ -153,12 +155,14 @@ export abstract class ITrasmissioniRentriRepository {
   /**
    * La trasmissione non e' andata a buon fine: `ERRORE` con il motivo. Una riga gia' `TRASMESSA` non si tocca.
    * `identificativoEnte`, se noto, si conserva: l'ente ha accettato ma il registro non e' riuscito a promuovere la riga.
+   * `codiceErrore` e' il codice con cui il motivo si riconosce senza leggerne il testo.
    */
   abstract segnaErrore(
     tenantId: string,
     id: string,
     motivo: string,
-    identificativoEnte?: string
+    identificativoEnte?: string,
+    codiceErrore?: string
   ): Promise<TrasmissioneRentri | null>
   /** L'ente ha annullato la trasmissione: `ANNULLATA`. `null` se la riga non c'e' o non e' `TRASMESSA`. */
   abstract segnaAnnullata(tenantId: string, id: string): Promise<TrasmissioneRentri | null>

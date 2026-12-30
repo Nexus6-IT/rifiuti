@@ -606,6 +606,38 @@ describe('TrasmettiFirPericolosoUseCase', () => {
       expect(e.metadata.details).toContain(SITO)
     })
 
+    it('il rifiuto della sede si riconosce dal codice, anche se il testo cambia', async () => {
+      const { uc, client, trasmissioni, f } = await apertaSuA()
+      const rifiutata = await trasmissioni.creaEstratta(TENANT, {
+        firId: f.id,
+        numeroFir: NUMERO,
+        numIscrSito: SITO,
+      })
+      await trasmissioni.segnaErrore(
+        TENANT,
+        rifiutata.id,
+        'testo riscritto',
+        undefined,
+        'TRASMISSIONE_NON_CONSENTITA'
+      )
+
+      expect(await regola(uc.execute(cmd(f)))).toBe('TRASMISSIONE_SEDE_DA_CONFERMARE')
+      expect(client.inviaTrasmissione).not.toHaveBeenCalled()
+    })
+
+    it('il rifiuto dell’ente lascia il codice sulla riga', async () => {
+      const f = fir()
+      const { uc, client, trasmissioni } = costruisci(f)
+      client.estraiDatiXfir.mockRejectedValue(rifiutoEnte())
+
+      await uc.execute(cmd(f)).catch(x => x)
+
+      expect(trasmissioni.righe[0]).toMatchObject({
+        stato: 'ERRORE',
+        codiceErrore: 'TRASMISSIONE_NON_CONSENTITA',
+      })
+    })
+
     it('un 5xx su A blocca anche con la conferma', async () => {
       const { uc, client, trasmissioni, f } = await apertaSuA()
       client.elencaTrasmissioni.mockRejectedValue(

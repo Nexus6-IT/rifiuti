@@ -34,6 +34,7 @@ function aTrasmissione(r: Riga): TrasmissioneRentri {
     codiceEer: r.codiceEer,
     sostituitaDaId: r.sostituitaDaId,
     errore: r.errore,
+    codiceErrore: r.codiceErrore,
     utenteId: r.utenteId,
     trasmessaIl: r.trasmessaIl,
     annullataIl: r.annullataIl,
@@ -189,7 +190,12 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
           errore: MOTIVO_ESITO_INCERTO,
           NOT: { id },
         },
-        data: { stato: 'ERRORE', errore: MOTIVO_INCERTA_SUPERATA, aggiornataIl: adesso },
+        data: {
+          stato: 'ERRORE',
+          errore: MOTIVO_INCERTA_SUPERATA,
+          codiceErrore: null,
+          aggiornataIl: adesso,
+        },
       })
       const aggiornata = await tx.firTrasmissioneRentri.update({
         where: { id },
@@ -198,6 +204,7 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
           identificativoEnte,
           trasmessaIl: opzioni.trasmessaIl ?? adesso,
           errore: null,
+          codiceErrore: null,
           aggiornataIl: adesso,
         },
       })
@@ -223,13 +230,15 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
     tenantId: string,
     id: string,
     motivo: string,
-    identificativoEnte?: string
+    identificativoEnte?: string,
+    codiceErrore?: string
   ): Promise<TrasmissioneRentri | null> {
     const esito = await this.prisma.firTrasmissioneRentri.updateMany({
       where: { tenantId, id, stato: { in: ['ESTRATTA', 'ERRORE'] } },
       data: {
         stato: 'ERRORE',
         errore: motivo.slice(0, 1000),
+        codiceErrore: codiceErrore?.slice(0, 60) ?? null,
         ...(identificativoEnte ? { identificativoEnte } : {}),
         aggiornataIl: new Date(),
       },

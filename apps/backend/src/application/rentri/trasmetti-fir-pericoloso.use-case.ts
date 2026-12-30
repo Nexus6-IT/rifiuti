@@ -72,7 +72,9 @@ const MESSAGGIO_ESTRAZIONE_NON_CONSENTITA =
   "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario (l'azienda deve essere uno dei suoi soggetti)."
 const MESSAGGIO_INVIO_NON_CONSENTITO =
   "L'ente non consente a questa unità locale di trasmettere i dati di questo formulario."
-/** Motivi sulla riga che dicono «da questa unita' locale l'ente ha rifiutato». */
+/** `rule` (e codice sulla riga) che dice «da questa unita' locale l'ente ha rifiutato». */
+const CODICE_SEDE_RIFIUTATA = 'TRASMISSIONE_NON_CONSENTITA'
+/** Lo stesso, per le righe senza codice: si riconosce dal testo. */
 const RIFIUTI_DELLA_SEDE: ReadonlySet<string> = new Set([
   MESSAGGIO_ESTRAZIONE_NON_CONSENTITA,
   MESSAGGIO_INVIO_NON_CONSENTITO,
@@ -81,6 +83,18 @@ const MOTIVO_SEDE_ABBANDONATA =
   "tentativo senza esito su un'unità locale non più utilizzabile: trasmissione confermata dalla sede principale"
 
 const MOTIVO_SENZA_IDENTIFICATIVO = "L'ente non ha restituito l'identificativo della trasmissione."
+
+function rifiutataDallaSede(t: TrasmissioneRentri): boolean {
+  return t.codiceErrore
+    ? t.codiceErrore === CODICE_SEDE_RIFIUTATA
+    : RIFIUTI_DELLA_SEDE.has(t.errore ?? '')
+}
+
+/** Il `rule` di un errore di dominio, da conservare sulla riga. */
+function codiceDi(errore: unknown): string | undefined {
+  const rule = errore instanceof DomainException ? errore.metadata?.rule : undefined
+  return typeof rule === 'string' ? rule : undefined
+}
 
 /** Invio che l'ente ha accettato ma che il registro non dà per trasmesso: va ritrovato presso l'ente. */
 function accettataNonRegistrata(t: TrasmissioneRentri): boolean {
@@ -462,7 +476,9 @@ export class TrasmettiFirPericolosoUseCase {
           riga.id,
           errore instanceof DomainException
             ? String(errore.metadata?.details ?? errore.message)
-            : 'Estrazione non riuscita'
+            : 'Estrazione non riuscita',
+          undefined,
+          codiceDi(errore)
         )
       } catch {
         // Il motivo originale e' piu' utile di un secondo errore di scrittura.
@@ -525,7 +541,9 @@ export class TrasmettiFirPericolosoUseCase {
           riga.id,
           traduzione instanceof DomainException
             ? String(traduzione.metadata?.details ?? traduzione.message)
-            : 'Trasmissione non riuscita'
+            : 'Trasmissione non riuscita',
+          undefined,
+          codiceDi(traduzione)
         )
         throw rifiutoFinale(traduzione)
       }
@@ -624,7 +642,7 @@ export class TrasmettiFirPericolosoUseCase {
         t =>
           t.numIscrSito === sito &&
           t.stato === 'ERRORE' &&
-          RIFIUTI_DELLA_SEDE.has(t.errore ?? '') &&
+          rifiutataDallaSede(t) &&
           t.aggiornataIl >= delSito[0].aggiornataIl
       )
       let elenco: RisultatoElencoTrasmissioni | null = null

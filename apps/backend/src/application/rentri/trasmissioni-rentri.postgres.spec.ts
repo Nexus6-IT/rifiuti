@@ -470,6 +470,19 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     expect((await nelTenant(a.t, () => repo.inVigore(a.t, a.fir)))?.id).toBe(nuovaId)
   })
 
+  it('il codice dell’errore si scrive, e una promozione lo cancella', async () => {
+    const a = await azienda()
+    const e = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    const err = await nelTenant(a.t, () =>
+      repo.segnaErrore(a.t, e.id, 'rifiutata', 'ente-3', 'TRASMISSIONE_NON_CONSENTITA')
+    )
+    expect(err?.codiceErrore).toBe('TRASMISSIONE_NON_CONSENTITA')
+    const t = await nelTenant(a.t, () =>
+      repo.segnaTrasmessa(a.t, e.id, 'ente-3', { daErrore: true })
+    )
+    expect(t).toMatchObject({ errore: null, codiceErrore: null })
+  })
+
   it('elenco con filtri e paginazione', async () => {
     const a = await azienda()
     for (let i = 0; i < 3; i++) {
