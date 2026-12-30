@@ -354,6 +354,17 @@ describe('CaricamentoFattureDialogComponent', () => {
     })
   }
 
+  it('azienda cambiata dopo un file archiviato: l’elenco non si rilegge col token nuovo', () => {
+    const risposte = [
+      () => of({ esiti: [esitoFile()], ignorati: 0 }),
+      () => throwError(() => ({ status: 403, error: { error: 'AZIENDA_CAMBIATA' } })),
+    ]
+    servizio.carica.and.callFake(() => risposte.shift()!())
+    scegli(xml('a.xml'), xml('b.xml'))
+    expect(comp.inCorso()).toBeFalse()
+    expect(caricate).toBe(0)
+  })
+
   it('basta una fattura archiviata fra le altre: l’elenco si rilegge una volta', () => {
     const esiti = [esitoFile(), esitoFile({ esito: 'RIFIUTATO' })]
     servizio.carica.and.callFake(() => of({ esiti: [esiti.shift()!], ignorati: 0 }))

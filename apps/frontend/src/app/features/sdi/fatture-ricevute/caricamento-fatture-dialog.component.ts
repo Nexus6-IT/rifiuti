@@ -380,8 +380,12 @@ export class CaricamentoFattureDialogComponent implements OnChanges, OnDestroy {
         nomiIgnorati: r.nomiIgnorati ?? [],
       })),
       catchError(err => {
-        // Anche i file dopo verrebbero fermati: restano da inviare.
-        if (aziendaCambiata(err)) this.interrompi()
+        // Anche i file dopo verrebbero fermati: restano da inviare. E l'elenco non si rilegge: il
+        // token e' di un'altra azienda, sotto la pagina di quella di prima.
+        if (aziendaCambiata(err)) {
+          this.daRileggere = false
+          this.interrompi()
+        }
         return of({ stato: 'ERRORE' as const, errore: messaggioCaricamento(err) })
       }),
       tap(esito => this.aggiorna(i, esito))
