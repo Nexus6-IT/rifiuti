@@ -103,6 +103,14 @@ describe('CaricaQuartaCopiaUseCase', () => {
             opzioni.identificativiTenant ?? { codiceFiscale: null, partitaIva: CF_DEST }
           ),
       },
+      firCopiaRentri: {
+        findFirst: jest
+          .fn()
+          .mockImplementation(
+            async () =>
+              (await copie.elenca(TENANT, f!.id)).find(c => c.ruolo === 'DESTINATARIO') ?? null
+          ),
+      },
       activityLog: {
         create: jest.fn().mockImplementation(async ({ data }) => {
           const riga = { id: `log-${registro.length + 1}`, createdAt: new Date(), ...data }

@@ -227,6 +227,10 @@ export class CaricaQuartaCopiaUseCase {
 
     // --- Caricamento (asincrono) ---
     const tentativo = await this.avviaTentativo(comando, numeroFir, sede.numIscrSito)
+    if (tentativo === null) {
+      const copia = (await this.copie.elenca(tenantId, firId)).find(c => c.ruolo === 'DESTINATARIO')
+      return { copia: copia as CopiaRentri, giaPresente: true }
+    }
     /** L'ente non ha la copia e non l'avra': si puo' riprovare senza domande. */
     const rifiutoCerto = () => this.chiudiTentativo(comando, tentativo, 'RIFIUTO_CERTO')
     let trovata: CopiaTrovata | null = null
@@ -376,18 +380,25 @@ export class CaricaQuartaCopiaUseCase {
   /**
    * Controllo dei tentativi e scrittura dell'avvio insieme, sotto il blocco del FIR (lo stesso di `riservaEstratta`):
    * due richieste simultanee non passano entrambe. La chiamata all'ente resta fuori dalla transazione.
+   * `null`: la copia e' stata registrata mentre si leggeva l'ente, e non c'e' nulla da inviare.
    */
   private avviaTentativo(
     comando: ComandoCaricaQuartaCopia,
     numeroFir: string,
     numIscrSito: string
-  ): Promise<string> {
+  ): Promise<string | null> {
     const { tenantId, firId, userId } = comando
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`
         SELECT 1 FROM firs WHERE id = ${firId}::uuid AND tenant_id = ${tenantId}::uuid
         FOR NO KEY UPDATE`
       const aperto = await this.tentativoAperto(tx, tenantId, firId)
+      // Dopo i tentativi, non prima: un tentativo si chiude solo a copia gia' registrata.
+      const registrata = await tx.firCopiaRentri.findFirst({
+        where: { tenantId, firId, ruolo: 'DESTINATARIO' },
+        select: { id: true },
+      })
+      if (registrata) return null
       const base = { tenantId, userId: userId ?? null, firId }
       if (aperto) {
         this.verificaAttesa(aperto)

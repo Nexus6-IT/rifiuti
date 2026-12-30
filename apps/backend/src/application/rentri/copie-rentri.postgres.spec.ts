@@ -276,7 +276,10 @@ describe('FIR in viaggio P10 — fir_copie_rentri, Postgres reale, ruolo wastefl
     const AVVIATO = 'RENTRI_COPIA_DIGITALE_INVIO_AVVIATO'
     const NUMERO = 'BCDFG000001BC'
 
-    async function scenario(post: () => Promise<{ transazioneId: string }>) {
+    async function scenario(
+      post: () => Promise<{ transazioneId: string }>,
+      altreSedi: string[] = []
+    ) {
       const a = await azienda()
       const utente = await owner.user.findFirstOrThrow({ where: { tenantId: a.t } })
       const fir = FIR.create({
@@ -318,7 +321,7 @@ describe('FIR in viaggio P10 — fir_copie_rentri, Postgres reale, ruolo wastefl
         repo,
         {
           getPrincipale: async () => ({ numIscrSito: 'SITO-1' }),
-          listForTenant: async () => [],
+          listForTenant: async () => altreSedi.map(numIscrSito => ({ numIscrSito })),
         } as any,
         { moduliAttivi: async () => ['rentri'] } as any,
         { aziendaEDestinatario: async () => true } as any,
@@ -361,6 +364,32 @@ describe('FIR in viaggio P10 — fir_copie_rentri, Postgres reale, ruolo wastefl
         metadata: { rule: 'COPIA_INVIO_IN_ATTESA' },
       })
       expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+    })
+
+    it('copia registrata da un’altra richiesta mentre si leggeva l’ente: nessun secondo POST', async () => {
+      const { client, esegui, tracce } = await scenario(
+        async () => ({ transazioneId: 'tx' }),
+        ['SITO-2']
+      )
+      let fermo!: () => void
+      let riparti!: () => void
+      const inLettura = new Promise<void>(ok => (fermo = ok))
+      const via = new Promise<void>(ok => (riparti = ok))
+      // La prima lettura di un'altra sede (la richiesta B) resta in volo finche' A non ha finito.
+      client.elencaCopieDigitaliCaricate.mockImplementationOnce(async () => {
+        fermo()
+        await via
+        return { risultati: [] }
+      })
+
+      const b = esegui()
+      await inLettura
+      const a = await esegui()
+      riparti()
+
+      await expect(b).resolves.toMatchObject({ giaPresente: true, copia: { id: a.copia.id } })
+      expect(client.caricaCopiaDigitale).toHaveBeenCalledTimes(1)
+      expect(await tracce()).toHaveLength(1)
     })
 
     it('tentativo aperto da più di 10 minuti: domanda, e due conferme insieme inviano una volta', async () => {
