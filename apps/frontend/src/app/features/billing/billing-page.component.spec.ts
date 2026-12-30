@@ -52,7 +52,7 @@ describe('BillingPageComponent: abbonamento gia attivo', () => {
 
   for (const codice of ['ABBONAMENTO_GIA_ATTIVO', 'CHECKOUT_IN_CORSO']) {
     it(`409 ${codice}: mostra il messaggio scritto dal server`, () => {
-      const message = 'Pagamento non riuscito: la prova continua fino alla scadenza.'
+      const message = 'Pagamento non riuscito: aggiorna il pagamento.'
       api.createCheckout.and.returnValue(
         throwError(() => ({ status: 409, error: { error: codice, message } }))
       )
