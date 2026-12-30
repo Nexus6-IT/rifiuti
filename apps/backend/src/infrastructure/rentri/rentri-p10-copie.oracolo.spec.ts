@@ -198,6 +198,10 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
         partitaIva: cfDi[where.id],
       })),
     },
+    activityLog: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+    },
   }
 
   function ambiente(statoLocale: any = 'Accettato') {

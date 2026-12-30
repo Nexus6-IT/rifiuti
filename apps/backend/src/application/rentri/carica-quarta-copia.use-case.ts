@@ -74,6 +74,9 @@ interface SedeNonLetta {
   errore: unknown
 }
 
+/** Traccia di un invio di cui non si sa l'esito: finche' c'e', prima di rinviare si rilegge anche la principale. */
+const AZIONE_ESITO_INCERTO = 'RENTRI_COPIA_DIGITALE_ESITO_INCERTO'
+
 /** Messaggio dell'ente su una risposta 400, per l'utente. */
 function dettaglioEnte(errore: unknown): string {
   const dettaglio = (errore as { problemDetail?: unknown } | null)?.problemDetail
@@ -158,7 +161,13 @@ export class CaricaQuartaCopiaUseCase {
       ]),
     ]
     const nonLette: SedeNonLetta[] = []
-    const giaAltrove = await this.cercaPresso(sedi.slice(1), numeroFir, tenantId, nonLette)
+    // La principale si legge prima del POST solo dopo un tentativo senza esito certo: la copia puo' essere arrivata.
+    const incerto = await this.prisma.activityLog.findFirst({
+      where: { tenantId, firId, action: AZIONE_ESITO_INCERTO },
+      select: { id: true },
+    })
+    const daLeggere = incerto ? sedi : sedi.slice(1)
+    const giaAltrove = await this.cercaPresso(daLeggere, numeroFir, tenantId, nonLette)
     if (giaAltrove) {
       const copia = await this.registra(tenantId, firId, numeroFir, giaAltrove, null)
       return { copia, giaPresente: true }
@@ -196,6 +205,8 @@ export class CaricaQuartaCopiaUseCase {
     // --- Caricamento (asincrono) ---
     let trovata: CopiaTrovata | null = null
     let giaPresente = false
+    /** Il POST e' stato accettato: da qui un guasto lascia l'esito ignoto. */
+    let avviato = false
     try {
       const avvio = await this.copieClient.caricaCopiaDigitale(
         numeroFir,
@@ -204,6 +215,7 @@ export class CaricaQuartaCopiaUseCase {
         comando.note ? { note: comando.note.slice(0, 1000) } : undefined,
         tenantId
       )
+      avviato = true
       const esito = (await this.copieClient.attendiEsitoCaricamento(
         avvio.transazioneId,
         this.polling,
@@ -231,6 +243,9 @@ export class CaricaQuartaCopiaUseCase {
       }
     } catch (errore) {
       if (errore instanceof DomainException) throw errore
+      if (avviato || errore instanceof EsitoIncertoEnteError) {
+        await this.segnaEsitoIncerto(comando, numeroFir, sede.numIscrSito)
+      }
       const status = (errore as { status?: unknown } | null)?.status
       if (errore instanceof EsitoIncertoEnteError) {
         // Il POST e' partito una volta sola (5xx, timeout o connessione chiusa: mai ripetuto) e non si sa se l'ente
@@ -267,6 +282,7 @@ export class CaricaQuartaCopiaUseCase {
     // L'esito non porta l'identificativo: lo si cerca fra le copie caricate.
     trovata ??= await this.cercaPresso([sede.numIscrSito], numeroFir, tenantId)
     if (!trovata) {
+      await this.segnaEsitoIncerto(comando, numeroFir, sede.numIscrSito)
       throw DomainException.businessRuleViolation(
         'COPIA_ESITO_ILLEGGIBILE',
         "L'ente ha accettato il caricamento ma non si trova la copia fra quelle caricate: riprova fra qualche istante."
@@ -288,6 +304,32 @@ export class CaricaQuartaCopiaUseCase {
       giaPresente,
     })
     return { copia, giaPresente }
+  }
+
+  /** Se la traccia non si scrive, resta l'errore dell'invio: e' quello che l'utente deve vedere. */
+  private async segnaEsitoIncerto(
+    { tenantId, firId, userId }: ComandoCaricaQuartaCopia,
+    numeroFir: string,
+    numIscrSito: string
+  ): Promise<void> {
+    try {
+      await this.prisma.activityLog.create({
+        data: {
+          tenantId,
+          userId: userId ?? null,
+          firId,
+          action: AZIONE_ESITO_INCERTO,
+          description: 'Restituzione della copia digitale senza un esito certo dall’ente',
+          metadata: { numeroFir, numIscrSito },
+        },
+      })
+    } catch (errore) {
+      this.logger.warn('Traccia dell’esito incerto della quarta copia non scritta', {
+        tenantId,
+        firId,
+        errore: errore instanceof Error ? errore.message : String(errore),
+      })
+    }
   }
 
   private registra(

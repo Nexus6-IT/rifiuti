@@ -97,7 +97,10 @@ describe('CaricaQuartaCopiaUseCase', () => {
             opzioni.identificativiTenant ?? { codiceFiscale: null, partitaIva: CF_DEST }
           ),
       },
-      activityLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
+      activityLog: {
+        create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     }
     const successivi = new DestinatariSuccessiviInMemoria()
     const uc = new CaricaQuartaCopiaUseCase(
@@ -119,7 +122,8 @@ describe('CaricaQuartaCopiaUseCase', () => {
       prisma as any,
       { intervalloMs: 1, maxTentativi: 2 }
     )
-    return { uc, client, xfir, scarica, copie, successivi, unita, audit: prisma.activityLog.create }
+    const { create: audit, findFirst: traccia } = prisma.activityLog
+    return { uc, client, xfir, scarica, copie, successivi, unita, audit, traccia }
   }
 
   const cmd = (f: FIR) => ({ firId: f.id, tenantId: TENANT })
@@ -197,6 +201,83 @@ describe('CaricaQuartaCopiaUseCase', () => {
     )
 
     const chiesta = () => ({ nonVerificate: [SITO], principale: NUOVA })
+
+    describe('dopo un tentativo senza esito certo', () => {
+      const senzaEsito = (traccia: jest.Mock) => traccia.mockResolvedValue({ id: 'incerto-1' })
+
+      it('la principale si rilegge prima del POST: se la copia c’è, si adotta e non si invia', async () => {
+        const f = fir()
+        const { uc, client, unita, traccia } = costruisci(f)
+        cambiata(unita)
+        senzaEsito(traccia)
+        client.elencaCopieDigitaliCaricate.mockImplementation(sulSito(NUOVA))
+
+        const esito = await uc.execute(cmd(f))
+
+        expect(traccia).toHaveBeenCalledWith({
+          where: { tenantId: TENANT, firId: f.id, action: 'RENTRI_COPIA_DIGITALE_ESITO_INCERTO' },
+          select: { id: true },
+        })
+        expect(esito).toMatchObject({ giaPresente: true, copia: { numIscrSito: NUOVA } })
+        expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        [403, 'COPIA_SEDE_DA_CONFERMARE'],
+        [503, 'COPIA_ELENCO_NON_LEGGIBILE'],
+      ])('elenco della principale non leggibile (%s): %s, non parte', async (status, rule) => {
+        const f = fir()
+        const { uc, client, traccia } = costruisci(f)
+        senzaEsito(traccia)
+        client.elencaCopieDigitaliCaricate.mockRejectedValue(
+          Object.assign(new Error('x'), { status })
+        )
+
+        await expect(uc.execute(cmd(f))).rejects.toMatchObject({ metadata: { rule } })
+        expect(client.caricaCopiaDigitale).not.toHaveBeenCalled()
+      })
+
+      it('senza tentativi incerti la principale non si legge prima del POST', async () => {
+        const f = fir()
+        const { uc, client } = costruisci(f)
+
+        await uc.execute(cmd(f))
+
+        expect(client.elencaCopieDigitaliCaricate).not.toHaveBeenCalled()
+      })
+    })
+
+    it.each([
+      ['POST senza risposta certa', { avvio: new EsitoIncertoEnteError(503) }],
+      ['elaborazione non conclusa', { esito: new PollingNonConclusoError('(2) in attesa') }],
+      [
+        'stato dell’elaborazione non letto',
+        { esito: Object.assign(new Error('x'), { status: 503 }) },
+      ],
+    ])('%s: resta la traccia del tentativo senza esito', async (_, opzioni) => {
+      const f = fir()
+      const { uc, audit } = costruisci(f, opzioni)
+
+      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+      expect(audit).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          firId: f.id,
+          action: 'RENTRI_COPIA_DIGITALE_ESITO_INCERTO',
+        }),
+      })
+    })
+
+    it('un rifiuto certo del POST non lascia la traccia', async () => {
+      const f = fir()
+      const { uc, audit } = costruisci(f, {
+        avvio: Object.assign(new Error('x'), { status: 403 }),
+      })
+
+      await expect(uc.execute(cmd(f))).rejects.toBeDefined()
+
+      expect(audit).not.toHaveBeenCalled()
+    })
 
     it('la domanda porta le unità non controllate e la principale', async () => {
       const f = fir()
