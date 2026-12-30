@@ -94,6 +94,15 @@ export class TrasmissioniRentriInMemoria extends ITrasmissioniRentriRepository {
     if (!riga || !(riga.stato === 'ESTRATTA' || (opzioni.daErrore && riga.stato === 'ERRORE'))) {
       return null
     }
+    const piuRecente = this.righe.some(
+      r =>
+        r.tenantId === tenantId &&
+        r.firId === riga.firId &&
+        r.numIscrSito === riga.numIscrSito &&
+        r.stato === 'TRASMESSA' &&
+        r.creataIl.getTime() > riga.creataIl.getTime()
+    )
+    if (piuRecente) return null
     const adesso = new Date()
     for (const precedente of this.righe) {
       if (

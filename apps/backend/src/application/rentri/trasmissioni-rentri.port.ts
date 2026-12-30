@@ -129,8 +129,9 @@ export abstract class ITrasmissioniRentriRepository {
    * L'ente ha accettato la trasmissione: la riga diventa `TRASMESSA` e, nella stessa transazione, la `TRASMESSA`
    * precedente dello stesso FIR e della stessa unita' locale diventa `ANNULLATA` con `sostituitaDaId`; le righe
    * `ESTRATTA` rimaste con l'esito incerto ({@link MOTIVO_ESITO_INCERTO}) dello stesso FIR e unita' locale passano a
-   * `ERRORE` ({@link MOTIVO_INCERTA_SUPERATA}): l'incertezza e' risolta. `null` se la riga non c'e' o non e' piu'
-   * `ESTRATTA` (o `ERRORE`, con `daErrore`).
+   * `ERRORE` ({@link MOTIVO_INCERTA_SUPERATA}): l'incertezza e' risolta. `null` se la riga non c'e', non e' piu'
+   * `ESTRATTA` (o `ERRORE`, con `daErrore`) oppure lo stesso FIR ha gia' una `TRASMESSA` creata dopo di lei nella
+   * stessa unita' locale (non si annulla una trasmissione piu' recente). Lo stato si legge sotto il blocco del FIR.
    */
   abstract segnaTrasmessa(
     tenantId: string,

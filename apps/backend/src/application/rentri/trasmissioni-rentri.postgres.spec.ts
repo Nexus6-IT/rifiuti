@@ -390,6 +390,86 @@ describe('FIR in viaggio P12 — fir_trasmissioni_rentri, Postgres reale, ruolo 
     expect((await nelTenant(a.t, () => repo.riservaEstratta(a.t, altrove, e1.id))).esito).toBe('OK')
   })
 
+  /**
+   * Il blocco sul FIR lo tiene il test: la promozione legge la riga, si ferma sul blocco (lo si vede in
+   * `pg_stat_activity`) e solo allora lo stato cambia. Nessuna attesa a tempo.
+   */
+  async function promuoviMentre(
+    a: Azienda,
+    id: string,
+    cambia: (tx: Pick<PrismaClient, 'firTrasmissioneRentri'>) => Promise<unknown>,
+    opzioni?: { daErrore?: boolean }
+  ) {
+    let promozione!: Promise<Awaited<ReturnType<typeof repo.segnaTrasmessa>>>
+    await owner.$transaction(
+      async tx => {
+        await tx.$queryRawUnsafe('SELECT 1 FROM firs WHERE id = $1::uuid FOR UPDATE', a.fir)
+        promozione = nelTenant(a.t, () => repo.segnaTrasmessa(a.t, id, 'ente-mio', opzioni))
+        let fermi = 0
+        while (fermi === 0) {
+          const [r] = await owner.$queryRawUnsafe<{ n: number }[]>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND query LIKE '%FROM firs%FOR NO KEY UPDATE%'`
+          )
+          fermi = r.n
+        }
+        await cambia(tx)
+      },
+      { timeout: 20_000 }
+    )
+    return await promozione
+  }
+
+  it('segnaTrasmessa rilegge dopo il blocco: la riga promossa nel frattempo non si riscrive', async () => {
+    const a = await azienda()
+    const e = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+
+    const esito = await promuoviMentre(a, e.id, tx =>
+      tx.firTrasmissioneRentri.update({
+        where: { id: e.id },
+        data: { stato: 'TRASMESSA', identificativoEnte: 'ente-altro', trasmessaIl: new Date() },
+      })
+    )
+
+    expect(esito).toBeNull()
+    expect(await nelTenant(a.t, () => repo.leggi(a.t, e.id))).toMatchObject({
+      stato: 'TRASMESSA',
+      identificativoEnte: 'ente-altro',
+    })
+  })
+
+  it('segnaTrasmessa: una TRASMESSA piu recente comparsa nel frattempo non si annulla', async () => {
+    const a = await azienda()
+    const vecchia = await nelTenant(a.t, () => repo.creaEstratta(a.t, da(a)))
+    await nelTenant(a.t, () => repo.segnaErrore(a.t, vecchia.id, 'non registrata', 'ente-mio'))
+    let nuovaId = ''
+
+    const esito = await promuoviMentre(
+      a,
+      vecchia.id,
+      async tx => {
+        const nuova = await tx.firTrasmissioneRentri.create({
+          data: {
+            tenantId: a.t,
+            firId: a.fir,
+            numeroFir: 'ABCD 123456 X',
+            numIscrSito: SITO,
+            stato: 'TRASMESSA',
+            identificativoEnte: 'ente-nuovo',
+            trasmessaIl: new Date(),
+            creataIl: new Date(vecchia.creataIl.getTime() + 1000),
+          },
+        })
+        nuovaId = nuova.id
+      },
+      { daErrore: true }
+    )
+
+    expect(esito).toBeNull()
+    expect((await nelTenant(a.t, () => repo.inVigore(a.t, a.fir)))?.id).toBe(nuovaId)
+  })
+
   it('elenco con filtri e paginazione', async () => {
     const a = await azienda()
     for (let i = 0; i < 3; i++) {

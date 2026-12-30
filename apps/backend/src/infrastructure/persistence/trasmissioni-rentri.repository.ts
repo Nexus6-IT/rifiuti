@@ -141,14 +141,31 @@ export class TrasmissioniRentriPrismaRepository extends ITrasmissioniRentriRepos
     opzioni: OpzioniTrasmessa = {}
   ): Promise<TrasmissioneRentri | null> {
     return this.prisma.$transaction(async tx => {
+      const prima = await tx.firTrasmissioneRentri.findFirst({
+        where: { tenantId, id },
+        select: { firId: true },
+      })
+      if (!prima) return null
+      // Serializza le scritture dello stesso FIR (due trasmissioni ravvicinate).
+      await tx.$queryRaw`
+        SELECT 1 FROM firs WHERE id = ${prima.firId}::uuid AND tenant_id = ${tenantId}::uuid
+        FOR NO KEY UPDATE`
+      // Stato riletto SOTTO il blocco: chi ci ha preceduto puo' averlo cambiato.
       const riga = await tx.firTrasmissioneRentri.findFirst({ where: { tenantId, id } })
       if (!riga || !(riga.stato === 'ESTRATTA' || (opzioni.daErrore && riga.stato === 'ERRORE'))) {
         return null
       }
-      // Serializza le scritture dello stesso FIR (due trasmissioni ravvicinate).
-      await tx.$queryRaw`
-        SELECT 1 FROM firs WHERE id = ${riga.firId}::uuid AND tenant_id = ${tenantId}::uuid
-        FOR NO KEY UPDATE`
+      const piuRecente = await tx.firTrasmissioneRentri.findFirst({
+        where: {
+          tenantId,
+          firId: riga.firId,
+          numIscrSito: riga.numIscrSito,
+          stato: 'TRASMESSA',
+          creataIl: { gt: riga.creataIl },
+        },
+        select: { id: true },
+      })
+      if (piuRecente) return null
       const adesso = new Date()
       // La nuova trasmissione prende il posto di quella in vigore: prima la si annulla (l'indice unico parziale),
       // poi si promuove la nuova.
