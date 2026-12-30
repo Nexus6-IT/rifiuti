@@ -197,6 +197,19 @@ describe('RitiriComponent', () => {
     expect(q('eg-riepilogo')).not.toBeNull()
   })
 
+  it('Genera FIR rifiutato dall’abbonamento: si legge il messaggio del server', async () => {
+    await crea()
+    const message = 'Limite mensile FIR: puoi generarne al massimo 1. Selezionane meno.'
+    servizio.generaFir.and.returnValue(
+      throwError(() => ({ status: 403, error: { error: 'Forbidden', message } }))
+    )
+    q<HTMLInputElement>('ri-sel-r1')!.click()
+    fixture.detectChanges()
+    bottone('ri-genera')!.click()
+
+    expect(toast.error).toHaveBeenCalledOnceWith(message)
+  })
+
   it('Stampa FIR manda i ritiri spuntati con un FIR, scarica il PDF e avvisa dei saltati', async () => {
     await crea()
     spyOn(URL, 'createObjectURL').and.returnValue('blob:x')

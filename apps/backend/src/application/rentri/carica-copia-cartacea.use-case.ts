@@ -51,18 +51,32 @@ import {
   erroreInvioInSospeso,
   errorePossibileDoppione,
 } from './invio-copia-in-sospeso'
+import { richiestaDiConferma } from './richiesta-di-conferma'
 import { PollingNonConclusoError } from '../../infrastructure/rentri/polling-non-concluso.error'
 
 /** Risposte al POST con cui l'ente dice di non averlo acquisito (423/429: non elaborato). */
-const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
+export const STATUS_RIFIUTO_CERTO: ReadonlySet<number> = new Set([
   400, 401, 403, 404, 413, 415, 422, 423, 429,
 ])
+
+/** Cio' che la domanda sul possibile doppione mostra e che la conferma rimanda. */
+export interface ConfermaDoppione {
+  /** Le unita' locali il cui elenco non si e' potuto controllare. */
+  nonVerificate: string[]
+  /** L'unita' locale principale di allora. */
+  principale: string
+  /** L'invio senza esito di allora (identificativo e partenza); '' se non ce n'era. */
+  invioInSospeso?: string
+}
 
 /** Cio' che una persona ha confermato, dopo un 409 che glielo chiedeva. Il job non la passa mai. */
 export interface ConfermaCopiaCartacea {
   userId: string | null
-  /** Invia lo stesso anche se un tentativo precedente e' senza esito: la copia puo' risultare doppia. */
-  nuovoInvio?: boolean
+  /**
+   * Invia lo stesso anche se un tentativo precedente e' senza esito o un'unita' non si puo' controllare: la copia
+   * puo' risultare doppia. E' cio' che il 409 `COPIA_CARTACEA_POSSIBILE_DOPPIONE` ha mostrato: vale solo per quello.
+   */
+  doppioneConfermato?: ConfermaDoppione
   /** Invia anche se per il FIR c'e' gia' una copia registrata che nessun nostro esito lega a questo file. */
   ancheSeRegistrata?: boolean
   /** «E' questa»: l'identificativo, presso l'ente, della copia riconosciuta. Si registra e non si invia. */
@@ -138,16 +152,30 @@ function erroreSedeNonVerificabile(
   if (!inSospeso) {
     return DomainException.businessRuleViolation(
       CODICE_POSSIBILE_DOPPIONE,
-      `L'ente non mostra le copie già caricate dall'unità locale ${sedi.join(', ')}: non si può sapere se per questo FIR ce n'è già una. Inviando la copia può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+      `L’ente non permette di leggere le copie già caricate dall’unità locale ${sedi.join(', ')}: non si può sapere se per questo FIR ce n’è già una. Se invii la scansione, la copia può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
     )
   }
-  const esito =
+  const motivo =
     nonLeggibili.length > 0
-      ? `oggi l'ente la rifiuta, o non è più attiva: non si può controllare se la copia è arrivata (${nonLeggibili.join(', ')})`
-      : "quell'unità non è più attiva: presso l'ente oggi non risulta alcuna copia di questo FIR, ma può comparire in ritardo"
+      ? `l’ente non permette di leggere le copie dell’unità locale ${nonLeggibili.join(', ')}, quindi non si può sapere se la copia è arrivata`
+      : `l’unità locale ${sedi.join(', ')} non è più attiva: presso l’ente oggi non risulta alcuna copia di questo FIR, ma può comparire in ritardo`
   return DomainException.businessRuleViolation(
     CODICE_POSSIBILE_DOPPIONE,
-    `Un invio dall'unità locale ${sedi.join(', ')} è rimasto senza esito e ${esito}. Inviandola dall'unità locale principale ${principale} può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+    `Un invio precedente di questo FIR è rimasto senza esito e ${motivo}. Se invii ora dall’unità locale principale ${principale}, la copia può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+  )
+}
+
+/** Un invio senza esito. Lo stesso file riusa la riga e quindi l'identificativo: lo distingue la partenza. */
+export function identificativoInvio(invio: CopiaCartaceaRentri | undefined): string {
+  return invio ? `${invio.identificativoEnte}@${invio.caricataIl?.getTime() ?? 0}` : ''
+}
+
+/** La stessa domanda, con cio' che il client deve rimandare per confermare. */
+function conConferma(domanda: DomainException, conferma: ConfermaDoppione): DomainException {
+  return richiestaDiConferma(
+    domanda.metadata?.rule as string,
+    domanda.metadata?.details as string,
+    conferma
   )
 }
 
@@ -286,6 +314,18 @@ export class CaricaCopiaCartaceaUseCase {
       giaRegistrati,
       tenantId
     )
+    // La conferma vale solo se la domanda mostrava la principale di oggi, tutte le unita' non controllate di oggi e
+    // l'ultimo invio senza esito.
+    const mostrata = conferma?.doppioneConfermato
+    const doppioneConfermato =
+      mostrata?.principale === sede.numIscrSito &&
+      mostrata.invioInSospeso === identificativoInvio(ultimo) &&
+      nonVerificate.every(s => mostrata.nonVerificate.includes(s))
+    const daConfermare: ConfermaDoppione = {
+      nonVerificate,
+      principale: sede.numIscrSito,
+      invioInSospeso: identificativoInvio(ultimo),
+    }
     // Una copia che l'ente ha e che nessun nostro esito conferma non si adotta e non si ignora: il contratto non espone
     // il file, quindi se e' quella giusta lo dice una persona. Finche' non risponde non parte alcun invio.
     if (conferma?.copiaRiconosciuta) {
@@ -306,7 +346,11 @@ export class CaricaCopiaCartaceaUseCase {
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: voce.identificativo,
-          sostituisceIdentificativo: sospesi.find(s => s.sha256 === sha256)?.identificativoEnte,
+          // Il tentativo di questa scansione dalla sede su cui la copia e' stata trovata, altrimenti l'ultimo.
+          sostituisceIdentificativo: (
+            sospesi.find(s => s.sha256 === sha256 && s.numIscrSito === voce.sito) ??
+            sospesi.find(s => s.sha256 === sha256)
+          )?.identificativoEnte,
           provenienza: 'ELENCO_ENTE',
           caricataIl: Number.isNaN(caricata) ? new Date() : new Date(caricata),
         },
@@ -329,7 +373,7 @@ export class CaricaCopiaCartaceaUseCase {
         inSospeso: ultimo ? { nomeFile: ultimo.nomeFile } : null,
       })
     }
-    if (conferma && trovate.length > 0 && !conferma.nuovoInvio) {
+    if (conferma && trovate.length > 0 && !doppioneConfermato) {
       await this.audit(
         conferma,
         dati,
@@ -338,21 +382,27 @@ export class CaricaCopiaCartaceaUseCase {
         'Copie cartacee presso l’ente indicate come diverse da quella da caricare',
         { copieEscluse: trovate.map(v => v.identificativo) }
       )
-      throw erroreCopiaInPiu(
-        ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null,
-        nonVerificate
+      throw conConferma(
+        erroreCopiaInPiu(
+          ultimo?.caricataIl ? { partitoIl: ultimo.caricataIl, nomeFile: ultimo.nomeFile } : null,
+          nonVerificate
+        ),
+        daConfermare
       )
     }
 
     // Una sede di prima che l'ente rifiuta (o non piu' attiva) non blocca per sempre: senza poterla controllare, se
     // inviare lo decide una persona, e l'invio confermato parte dalla principale.
     if (nonVerificate.length > 0) {
-      if (!conferma?.nuovoInvio)
-        throw erroreSedeNonVerificabile(
-          nonVerificate,
-          nonLeggibili,
-          sede.numIscrSito,
-          sospesi.length > 0
+      if (!doppioneConfermato)
+        throw conConferma(
+          erroreSedeNonVerificabile(
+            nonVerificate,
+            nonLeggibili,
+            sede.numIscrSito,
+            sospesi.length > 0
+          ),
+          daConfermare
         )
       if (nonVerificate.includes(sito)) {
         sito = sede.numIscrSito
@@ -364,7 +414,7 @@ export class CaricaCopiaCartaceaUseCase {
     const presa = await this.copieCartacee.prenotaInvio(tenantId, {
       ...dati,
       margineMs: MARGINE_ESITO_INCERTO_MS,
-      nuovoInvioConfermato: conferma?.nuovoInvio === true,
+      nuovoInvioConfermato: doppioneConfermato,
       ancheSeRegistrata: conferma?.ancheSeRegistrata === true,
     })
     switch (presa.esito) {
@@ -384,13 +434,16 @@ export class CaricaCopiaCartaceaUseCase {
           altroFile: presa.invio.sha256 === sha256 ? null : { nomeFile: presa.invio.nomeFile },
         })
       case 'DOPPIONE_DA_CONFERMARE':
-        throw errorePossibileDoppione({
-          partitoIl: presa.invio.caricataIl ?? new Date(),
-          nomeFile: presa.invio.nomeFile,
-        })
+        throw conConferma(
+          errorePossibileDoppione({
+            partitoIl: presa.invio.caricataIl ?? new Date(),
+            nomeFile: presa.invio.nomeFile,
+          }),
+          { ...daConfermare, invioInSospeso: identificativoInvio(presa.invio) }
+        )
     }
     const { prenotazione } = presa
-    if (conferma?.nuovoInvio || conferma?.ancheSeRegistrata) {
+    if (conferma && (doppioneConfermato || conferma.ancheSeRegistrata)) {
       // PRIMA del POST: senza traccia di chi ha confermato non si invia.
       try {
         await this.audit(
@@ -633,7 +686,8 @@ export class CaricaCopiaCartaceaUseCase {
 
   /**
    * Le copie da riconoscere su tutte le sedi indicate, ognuna con la sede su cui compare. `nonVerificate`: le sedi
-   * diverse dalla principale che l'ente rifiuta o che non sono piu' attive. Ogni altro errore risale.
+   * diverse dalla principale non piu' attive o rifiutate (403/404), e qualunque sede, principale compresa, di cui
+   * l'ente rifiuta in altro modo l'elenco (`nonLeggibili` = le sole rifiutate). Ogni altro errore risale.
    */
   private async cercaSulleSedi(
     siti: string[],

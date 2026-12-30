@@ -116,6 +116,7 @@ describe('RentriTrasbordoParzialeController', () => {
       expect(errore.getResponse()).toEqual({
         statusCode: 409,
         codice,
+        error: codice,
         message: 'Spiegazione per l utente.',
       })
     })
@@ -130,7 +131,12 @@ describe('RentriTrasbordoParzialeController', () => {
         .dichiaraTrasbordoParziale('f', dto(), 'B', 'u1', REQ)
         .catch(e => e)
       expect(errore).toBeInstanceOf(BadRequestException)
-      expect(errore.getResponse()).toEqual({ statusCode: 400, codice, message: 'Spiegazione.' })
+      expect(errore.getResponse()).toEqual({
+        statusCode: 400,
+        codice,
+        error: codice,
+        message: 'Spiegazione.',
+      })
     })
 
     it('FIR o trasportatore inesistente: 404', async () => {

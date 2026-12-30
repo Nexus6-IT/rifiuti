@@ -385,7 +385,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         unitaLocale: RentriUnitaLocaleService,
         moduli: ModuliAttiviService,
         destinatarioCorrente: RisolviDestinatarioCorrente,
-        logger: LoggerService
+        logger: LoggerService,
+        prisma: PrismaService
       ) =>
         new CaricaQuartaCopiaUseCase(
           firRepo,
@@ -396,7 +397,8 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
           unitaLocale,
           moduli,
           destinatarioCorrente,
-          logger
+          logger,
+          prisma
         ),
       inject: [
         FIRPrismaRepository,
@@ -408,6 +410,7 @@ import { TrasbordoParzialeRentriUseCase } from './trasbordo-parziale-rentri.use-
         ModuliAttiviService,
         RisolviDestinatarioCorrente,
         LoggerService,
+        PrismaService,
       ],
     },
     {

@@ -80,11 +80,37 @@ export class CaricaCopiaCartaceaDto {
   note?: string
 }
 
+/** `details.conferma` del 409 sul possibile doppione. */
+export class DoppioneConfermatoDto {
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  nonVerificate!: string[]
+
+  @IsString()
+  @MaxLength(100)
+  principale!: string
+
+  /** Facoltativo solo per non rispondere 400 a chi non lo manda: senza, si ripete la domanda. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  invioInSospeso?: string
+}
+
 /** Le conferme esplicite dell'utente dopo un 409 che le chiedeva (possibile doppione o copia da riconoscere). */
 export class ConfermaCaricamentoDto {
   @ApiPropertyOptional({
-    description: 'true = invia lo stesso, sapendo che la copia può risultare doppia presso l’ente.',
+    description:
+      'Conferma dopo il 409 COPIA_CARTACEA_POSSIBILE_DOPPIONE: si rimanda `details.conferma` come ricevuto.',
+    type: () => DoppioneConfermatoDto,
   })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DoppioneConfermatoDto)
+  doppioneConfermato?: DoppioneConfermatoDto
+
+  /** Non ha effetto: accettato perche' chi lo manda riceva la domanda, non un 400. */
   @IsOptional()
   @IsBoolean({ message: 'Il campo nuovoInvio è vero o falso.' })
   nuovoInvio?: boolean

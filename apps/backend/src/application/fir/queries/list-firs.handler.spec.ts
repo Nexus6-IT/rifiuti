@@ -45,8 +45,8 @@ class MockFIRRepository implements IFIRRepository {
     return []
   }
 
-  async findByIds(): Promise<FIR[]> {
-    return []
+  async findByIds(ids: string[], tenantId: string): Promise<FIR[]> {
+    return (await this.findByTenant(tenantId)).filter(fir => ids.includes(fir.id))
   }
 
   async prenotaTrasmissioneRentri(): Promise<boolean> {
@@ -133,6 +133,7 @@ describe('ListFIRsQueryHandler', () => {
 
       expect((trovati.mock.calls[0] as unknown[])[2]).toEqual({
         onNonLeggibile: expect.any(Function),
+        senzaRelazioni: true,
       })
       expect(result.value.items).toHaveLength(1)
       expect(result.value.total).toBe(1)

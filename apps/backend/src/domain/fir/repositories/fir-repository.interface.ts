@@ -49,6 +49,11 @@ export interface OpzioniEmissioneConNumerazione {
  */
 export interface OpzioniElencoFir {
   onNonLeggibile?: (firId: string) => void
+  /**
+   * Solo `findByTenant`: senza firme, tratte aggiuntive, periodo di continuita' e numero vidimato.
+   * Serve a filtrare e impaginare un elenco; i FIR cosi' letti non si mostrano ne' si salvano.
+   */
+  senzaRelazioni?: boolean
 }
 
 export interface IFIRRepository {

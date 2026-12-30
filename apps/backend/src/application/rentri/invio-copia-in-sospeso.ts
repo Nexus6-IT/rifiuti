@@ -9,7 +9,10 @@ export const MARGINE_ESITO_INCERTO_MS = 10 * 60 * 1000
  */
 export const DURATA_MASSIMA_INVIO_MS = MARGINE_ESITO_INCERTO_MS - 2 * 60 * 1000
 
-/** 409: un invio vecchio e' senza esito e l'ente non mostra la copia. Serve la conferma esplicita di una persona. */
+/**
+ * 409: inviare potrebbe lasciare due copie presso l'ente (invio vecchio senza esito, elenco di un'unita' locale non
+ * controllabile, o copia che una persona ha indicato come diversa). Serve la conferma esplicita di una persona.
+ */
 export const CODICE_POSSIBILE_DOPPIONE = 'COPIA_CARTACEA_POSSIBILE_DOPPIONE'
 
 interface InvioSenzaEsito {

@@ -205,9 +205,13 @@ describe('ContinuitaService', () => {
       expect(carica.request.method).toBe('POST')
       expect(carica.request.body).toEqual({})
       carica.flush({ scansione: null, giaPresente: false })
-      service.caricaScansione('s1', { nuovoInvio: true }).subscribe()
+      service
+        .caricaScansione('s1', { doppioneConfermato: { nonVerificate: [], principale: 'B' } })
+        .subscribe()
       const conferma = http.expectOne(r => r.url.endsWith(`${URL}/s1/carica`))
-      expect(conferma.request.body).toEqual({ conferma: { nuovoInvio: true } })
+      expect(conferma.request.body).toEqual({
+        conferma: { doppioneConfermato: { nonVerificate: [], principale: 'B' } },
+      })
       conferma.flush({ scansione: null, giaPresente: false })
       service.eliminaScansione('s1').subscribe()
       const elimina = http.expectOne(r => r.url.endsWith(`${URL}/s1`))

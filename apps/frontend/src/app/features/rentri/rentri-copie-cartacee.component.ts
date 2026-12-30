@@ -24,6 +24,7 @@ import {
   inContinuita,
   messaggioErroreContinuita,
   scansioneInAttesa,
+  motivoErroreScansione,
   testoAvvisoScansione,
 } from './continuita/continuita.service'
 import {
@@ -296,7 +297,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                 data-testid="copie-cartacee-invia"
               ></p-button>
               @if (scansioneInCaricamento()) {
-                <small class="text-secondary block mt-2" role="status">{{ motivoOccupato }}</small>
+                <!-- Senza role: lo annuncia gia' la tabella delle scansioni salvate. -->
+                <small class="text-secondary block mt-2">{{ motivoOccupato }}</small>
               }
             </div>
           </form>
@@ -309,9 +311,8 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
               Salvate mentre l'ente non era disponibile. Si caricano all'ente a continuità chiusa
               (anche dalla voce di riallineamento); «Elimina» cancella il file.
             </p>
-            @if (occupato()) {
-              <p class="text-secondary" role="status">{{ motivoOccupato }}</p>
-            }
+            <!-- Sempre presente, così il lettore di schermo ne annuncia il cambio. -->
+            <p class="text-secondary" role="status">{{ occupato() ? motivoOccupato : '' }}</p>
             <p-table [value]="scansioniVisibili()" dataKey="id">
               <ng-template pTemplate="header">
                 <tr>
@@ -343,6 +344,11 @@ const NOMI_STATO: Record<CopiaCartacea['stato'], string> = {
                       "
                       [attr.data-testid]="'scansione-stato-' + s.id"
                     ></p-tag>
+                    @if (!avvisoScansione(s) && s.stato === 'IN_ERRORE' && s.erroreCodice) {
+                      <div class="text-secondary" [attr.data-testid]="'scansione-motivo-' + s.id">
+                        {{ motivoErrore(s.erroreCodice) }}
+                      </div>
+                    }
                     @if (avvisoScansione(s); as avviso) {
                       <div class="text-secondary" [attr.data-testid]="'scansione-avviso-' + s.id">
                         {{ avviso }} Resta salvata finché non premi «Elimina».
@@ -723,6 +729,8 @@ export class RentriCopieCartaceeComponent implements OnInit {
   inAttesa(s: ScansioneDifferita): boolean {
     return scansioneInAttesa(s)
   }
+
+  readonly motivoErrore = motivoErroreScansione
 
   /** Perche' la scansione non serve piu', o `null`. */
   avvisoScansione(s: ScansioneDifferita): string | null {

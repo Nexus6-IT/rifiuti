@@ -429,6 +429,38 @@ describe('RentriCopieCartaceeComponent', () => {
       expect(toast.success).toHaveBeenCalled()
     })
 
+    it('un ultimo tentativo non riuscito dice il motivo in parole, anche dopo il ricaricamento', () => {
+      setup('OPERATOR', [], {
+        scansioni: [
+          scansione({ stato: 'IN_ERRORE', erroreCodice: 'COPIA_CARTACEA_NON_CONSENTITA' }),
+          scansione({ id: 'sc2', stato: 'IN_ERRORE', erroreCodice: 'CODICE_MAI_VISTO' }),
+          scansione({ id: 'sc3', erroreCodice: null }),
+        ],
+      })
+      fixture.detectChanges()
+      expect(q('scansione-motivo-sc1')?.textContent).toContain(
+        'l’ente non consente a questa unità locale di caricare la copia'
+      )
+      expect(q('scansione-motivo-sc2')?.textContent).toContain('ripete l’invio')
+      expect(q('scansione-motivo-sc2')?.textContent).not.toContain('CODICE_MAI_VISTO')
+      expect(q('scansione-motivo-sc3')).toBeNull()
+    })
+
+    it('un guasto passeggero si dice come tale, senza codice', () => {
+      const codici = ['RENTRI_HTTP_503', 'RENTRI_HTTP_429', 'RENTRI_HTTP_423', 'ERRORE_IMPREVISTO']
+      setup('OPERATOR', [], {
+        scansioni: codici.map((erroreCodice, i) =>
+          scansione({ id: `sc${i}`, stato: 'IN_ERRORE', erroreCodice })
+        ),
+      })
+      fixture.detectChanges()
+      codici.forEach((_, i) =>
+        expect(q(`scansione-motivo-sc${i}`)?.textContent?.trim()).toBe(
+          'l’ente non rispondeva o c’è stato un errore: riprova'
+        )
+      )
+    })
+
     it('a continuita chiusa «Carica all ente» invia la scansione salvata e ricarica gli elenchi', () => {
       setup('OPERATOR', [], { scansioni: [scansione({ stato: 'IN_ERRORE' })] })
       continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
@@ -443,7 +475,11 @@ describe('RentriCopieCartaceeComponent', () => {
       const doppione = () =>
         throwError(() => ({
           status: 409,
-          error: { error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE', message: 'puo essere doppia' },
+          error: {
+            error: 'COPIA_CARTACEA_POSSIBILE_DOPPIONE',
+            message: 'puo essere doppia',
+            details: { conferma: { nonVerificate: [], principale: 'B' } },
+          },
         }))
 
       it('caricamento a mano: chiede, non perde i dati e rimanda lo stesso file solo dopo la conferma', () => {
@@ -458,12 +494,12 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(component.form.getRawValue().numeroFir).toBe('BCDFG000001BC')
 
         service.carica.and.returnValue(of({ copia: copia(), giaPresente: false }))
-        component.rispondi({ nuovoInvio: true })
+        component.rispondi({ doppioneConfermato: { nonVerificate: [], principale: 'B' } })
         expect(service.carica).toHaveBeenCalledTimes(2)
         const [primo, secondo] = service.carica.calls.allArgs()
         expect(secondo[0]).toBe(primo[0])
         expect(secondo[1]).toEqual(primo[1])
-        expect(secondo[2]).toEqual({ nuovoInvio: true })
+        expect(secondo[2]).toEqual({ doppioneConfermato: { nonVerificate: [], principale: 'B' } })
         expect(component.daConfermare()).toBeNull()
         expect(toast.success).toHaveBeenCalled()
       })
@@ -559,8 +595,10 @@ describe('RentriCopieCartaceeComponent', () => {
         expect(component.daConfermare()?.richiesta.tipo).toBe('DOPPIONE')
         expect(toast.error).not.toHaveBeenCalled()
         continuita.caricaScansione.and.returnValue(of({ scansione: null, giaPresente: false }))
-        component.rispondi({ nuovoInvio: true })
-        expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', { nuovoInvio: true })
+        component.rispondi({ doppioneConfermato: { nonVerificate: [], principale: 'B' } })
+        expect(continuita.caricaScansione).toHaveBeenCalledWith('sc1', {
+          doppioneConfermato: { nonVerificate: [], principale: 'B' },
+        })
       })
     })
 
@@ -570,7 +608,14 @@ describe('RentriCopieCartaceeComponent', () => {
         scansione({ id: 'sc2', numeroFir: 'XYZW000002BC', nomeFile: 'due.pdf' }),
       ]
       const no = (codice = 'COPIA_CARTACEA_POSSIBILE_DOPPIONE') =>
-        throwError(() => ({ status: 409, error: { error: codice, message: 'domanda' } }))
+        throwError(() => ({
+          status: 409,
+          error: {
+            error: codice,
+            message: 'domanda',
+            details: { conferma: { nonVerificate: [], principale: 'B' } },
+          },
+        }))
       const bottone = (id: string) =>
         document.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!
 
@@ -590,6 +635,33 @@ describe('RentriCopieCartaceeComponent', () => {
         inVolo.error({ status: 500 })
         fixture.detectChanges()
         expect(bottone('scansione-carica-sc2').disabled).toBeFalse()
+      })
+
+      it('scansione in volo: il motivo si annuncia una volta sola', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        continuita.caricaScansione.and.returnValue(new Subject<never>())
+        fixture.detectChanges()
+        bottone('scansione-carica-sc1').click()
+        fixture.detectChanges()
+        const annunci = Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll('[role="status"]')
+        ).filter(e => e.textContent?.includes('caricamento in corso'))
+        expect(annunci.length).toBe(1)
+      })
+
+      it('la riga del motivo c e sempre, vuota, e cambia testo con la scansione in volo', () => {
+        setup('OPERATOR', [], { scansioni: due })
+        continuita.caricaScansione.and.returnValue(new Subject<never>())
+        fixture.detectChanges()
+        const righe = () =>
+          q('copie-cartacee-salvate')!.querySelectorAll<HTMLElement>('[role="status"]')
+        expect(righe().length).toBe(1)
+        const riga = righe()[0]
+        expect(riga.textContent!.trim()).toBe('')
+        bottone('scansione-carica-sc1').click()
+        fixture.detectChanges()
+        expect(righe()[0]).toBe(riga)
+        expect(riga.textContent).toContain('caricamento in corso')
       })
 
       it('scansione e caricamento a mano insieme: parte solo il primo, nei due sensi', () => {
@@ -630,7 +702,7 @@ describe('RentriCopieCartaceeComponent', () => {
         bottone('conferma-copia-invia').click()
         expect(continuita.caricaScansione.calls.mostRecent().args).toEqual([
           'sc1',
-          { nuovoInvio: true },
+          { doppioneConfermato: { nonVerificate: [], principale: 'B' } },
         ])
       })
 

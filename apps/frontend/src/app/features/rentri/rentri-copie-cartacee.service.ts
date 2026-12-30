@@ -49,8 +49,11 @@ export interface DatiCopiaCartacea {
 
 /** Le conferme esplicite dell'utente, dopo un 409 che le chiedeva. */
 export interface ConfermaCaricamento {
-  /** Invia lo stesso, sapendo che la copia può risultare doppia presso l'ente. */
-  nuovoInvio?: boolean
+  /**
+   * `details.conferma` del 409 sul possibile doppione, rimandato com'è: invia lo stesso, sapendo che la copia può
+   * risultare doppia presso l'ente. Vale solo per le unità e la principale mostrate.
+   */
+  doppioneConfermato?: { nonVerificate: string[]; principale: string; invioInSospeso?: string }
   /** Invia anche se per il FIR risulta già registrata una copia. */
   ancheSeRegistrata?: boolean
   /** «È questa»: l'identificativo della copia presso l'ente. Si registra quella, senza inviare. */

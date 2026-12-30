@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer'
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -11,11 +13,34 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator'
 import { ApiPropertyOptional } from '@nestjs/swagger'
 
 /** Formato del numero di iscrizione dell'unita' locale (contratto: `^OP[0-9]{4}[A-Z0-9]{3}[0-9]{6}-[A-Z]{2}[0-9]{4}$`). */
 const NUM_ISCR_SITO = /^OP[0-9]{4}[A-Z0-9]{3}[0-9]{6}-[A-Z]{2}[0-9]{4}$/
+
+/** Cio' che la domanda su un invio che puo' fare doppio ha mostrato. */
+export class SedeConfermataTrasmissioneDto {
+  @IsString()
+  @MaxLength(40)
+  principale: string
+
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMaxSize(200)
+  tentativi: string[]
+
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMaxSize(200)
+  nonVerificate: string[]
+
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMaxSize(1000)
+  presenti: string[]
+}
 
 /** Corpo di `POST rentri/fir/:id/trasmissione` (FIR in viaggio, P12). */
 export class TrasmettiFirPericolosoDto {
@@ -42,8 +67,15 @@ export class TrasmettiFirPericolosoDto {
 
   @ApiPropertyOptional({
     description:
-      "Conferma di trasmettere dalla sede principale quando il tentativo di prima era su un'unita' locale rifiutata dall'ente o non attiva.",
+      'Conferma dopo il 409 TRASMISSIONE_SEDE_DA_CONFERMARE: si rimanda `details.conferma` come ricevuto.',
+    type: () => SedeConfermataTrasmissioneDto,
   })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SedeConfermataTrasmissioneDto)
+  sedeConfermata?: SedeConfermataTrasmissioneDto
+
+  /** Non ha piu' effetto: accettato perche' un client vecchio riceva di nuovo la domanda, non un 400. */
   @IsOptional()
   @IsBoolean()
   confermaSedePrincipale?: boolean

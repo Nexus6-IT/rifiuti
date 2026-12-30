@@ -53,8 +53,19 @@ export function richiestaConfermaDa(
 ): RichiestaConferma | null {
   const messaggio = messaggioErroreContinuita(errore, 'La copia non è stata inviata.')
   switch (codiceErrore(errore)) {
-    case 'COPIA_CARTACEA_POSSIBILE_DOPPIONE':
-      return { tipo: 'DOPPIONE', messaggio, risposta: { ...giaDato, nuovoInvio: true } }
+    case 'COPIA_CARTACEA_POSSIBILE_DOPPIONE': {
+      const conferma = (
+        errore as {
+          error?: { details?: { conferma?: ConfermaCaricamento['doppioneConfermato'] } }
+        }
+      ).error?.details?.conferma
+      if (!conferma) return null
+      return {
+        tipo: 'DOPPIONE',
+        messaggio,
+        risposta: { ...giaDato, doppioneConfermato: conferma },
+      }
+    }
     case 'COPIA_DIFFERITA_COPIA_GIA_REGISTRATA':
     case 'COPIA_DIFFERITA_DA_CONFERMARE':
       return {
@@ -67,7 +78,7 @@ export function richiestaConfermaDa(
         ?.details?.copie
       if (!Array.isArray(copie) || copie.length === 0) return null
       // Con una copia nuova il quadro e' cambiato: la conferma di un nuovo invio si richiede.
-      const { nuovoInvio: _nuovoInvio, ...risposta } = giaDato
+      const { doppioneConfermato: _doppione, ...risposta } = giaDato
       return { tipo: 'DA_RICONOSCERE', messaggio, risposta, copie }
     }
     default:

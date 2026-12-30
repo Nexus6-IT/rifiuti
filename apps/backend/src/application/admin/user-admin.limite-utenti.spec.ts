@@ -70,7 +70,13 @@ function makeService(opts: { userLimitRadice: number; utentiNonAdminFiglia: numb
     deleteUser: jest.fn().mockResolvedValue(undefined),
   }
   const logger: any = { setContext: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
-  const enforcement = new SubscriptionEnforcementService(prisma, new ContrattoGruppoService(prisma))
+  const enforcement = new SubscriptionEnforcementService(
+    prisma,
+    new ContrattoGruppoService(prisma),
+    {
+      isEnabled: true,
+    } as never
+  )
   return {
     prisma,
     keycloak,

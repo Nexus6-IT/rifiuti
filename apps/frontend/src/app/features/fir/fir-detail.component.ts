@@ -53,6 +53,7 @@ import { RentriFormulariService } from '../rentri/rentri-formulari.service'
 import { RegistryService } from '../registry/registry.service'
 import { Destinatario, Trasportatore } from '../../shared/models/registry.model'
 import {
+  ConfermeCopia,
   RentriFirLifecycleService,
   AllegatoFirRentri,
   AzioneRentri,
@@ -4197,9 +4198,9 @@ export class FirDetailComponent implements OnInit {
       })
   }
 
-  /** `codice` stabile dell'errore HTTP del backend (es. `ANNOTAZIONE_ESITO_INCERTO`), se c'e'. */
+  /** Codice stabile dell'errore HTTP (es. `ANNOTAZIONE_ESITO_INCERTO`): il filtro globale lo espone in `error`. */
   private codiceErrore(err: unknown): string | undefined {
-    return (err as { error?: { codice?: string } })?.error?.codice
+    return (err as { error?: { error?: string } })?.error?.error
   }
 
   verificaTrasbordoTotale(fir: FIR): void {
@@ -5617,9 +5618,12 @@ export class FirDetailComponent implements OnInit {
   }
 
   /** «Restituisci la copia»: il backend carica l'ultimo xFIR presso l'ente e registra la copia. */
-  restituisciCopiaRentri(fir: FIR): void {
+  restituisciCopiaRentri(fir: FIR, conferme?: ConfermeCopia): void {
     this.copiaInCorso.set('restituisci')
-    this.rentriFirLifecycleService.restituisciCopia(fir.id).subscribe({
+    const richiesta = conferme
+      ? this.rentriFirLifecycleService.restituisciCopia(fir.id, undefined, conferme)
+      : this.rentriFirLifecycleService.restituisciCopia(fir.id)
+    richiesta.subscribe({
       next: esito => {
         this.copiaInCorso.set(null)
         this.messageService.add({
@@ -5633,11 +5637,27 @@ export class FirDetailComponent implements OnInit {
       },
       error: err => {
         this.copiaInCorso.set(null)
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Errore',
-          detail: this.extractError(err, 'Impossibile restituire la copia del formulario'),
-        })
+        const messaggio = this.extractError(err, 'Impossibile restituire la copia del formulario')
+        // La copia puo' risultare doppia: se inviare lo decide l'utente, anche di nuovo se lo stato cambia.
+        const conferma = err?.error?.details?.conferma
+        const risposta: ConfermeCopia | null =
+          err?.error?.error === 'COPIA_SEDE_DA_CONFERMARE'
+            ? { sedeConfermata: conferma }
+            : err?.error?.error === 'COPIA_INVIO_PRECEDENTE_DA_CONFERMARE'
+              ? { tentativoConfermato: conferma?.tentativo }
+              : null
+        if (risposta) {
+          this.confirmationService.confirm({
+            header: 'La copia può risultare doppia',
+            message: messaggio,
+            icon: 'pi pi-exclamation-triangle',
+            acceptLabel: 'Restituisci lo stesso',
+            rejectLabel: 'Non restituire',
+            accept: () => this.restituisciCopiaRentri(fir, { ...conferme, ...risposta }),
+          })
+          return
+        }
+        this.messageService.add({ severity: 'error', summary: 'Errore', detail: messaggio })
       },
     })
   }

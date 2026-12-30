@@ -744,8 +744,8 @@ describe('RiconciliazioneImportComponent', () => {
               status: 409,
               error: {
                 message: 'il lotto ha dipendenze',
-                codice: 'LOTTO_CON_DIPENDENZE',
-                dipendenze: { correzioni: 2, legami: 1 },
+                error: 'LOTTO_CON_DIPENDENZE',
+                details: { dipendenze: { correzioni: 2, legami: 1 } },
               },
             })
         )

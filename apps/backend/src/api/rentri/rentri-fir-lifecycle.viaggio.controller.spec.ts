@@ -130,6 +130,7 @@ describe('RentriFirLifecycleController — quantita, trasporto, eventi', () => {
     expect(errore.getResponse()).toEqual({
       statusCode: 400,
       codice: rule,
+      error: rule,
       message: 'Controlla la targa.',
     })
   })

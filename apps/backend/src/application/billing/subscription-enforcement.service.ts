@@ -13,12 +13,14 @@ import { Injectable, ForbiddenException } from '@nestjs/common'
 import { SubscriptionStatus } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ContrattoGruppoService } from './contratto-gruppo.service'
+import { StripeService } from './stripe.service'
 
 @Injectable()
 export class SubscriptionEnforcementService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly contratto: ContrattoGruppoService
+    private readonly contratto: ContrattoGruppoService,
+    private readonly stripe: StripeService
   ) {}
 
   /**
@@ -36,14 +38,21 @@ export class SubscriptionEnforcementService {
     if (!tenant) return // Tenant non trovato: lascia che altri meccanismi gestiscano (es. RLS)
 
     // Scadenza: se subscriptionEnd è nel passato, il tenant è scaduto.
-    if (
-      tenant.subscriptionEnd &&
-      tenant.subscriptionEnd < new Date() &&
-      tenant.subscriptionStatus === SubscriptionStatus.ACTIVE
-    ) {
-      throw new ForbiddenException(
-        "L'abbonamento è scaduto. Rinnova il piano per continuare a operare."
-      )
+    // La prova con data scade come l'abbonamento; senza data non scade.
+    if (tenant.subscriptionEnd && tenant.subscriptionEnd < new Date()) {
+      if (tenant.subscriptionStatus === SubscriptionStatus.ACTIVE) {
+        throw new ForbiddenException(
+          "L'abbonamento è scaduto. Rinnova il piano per continuare a operare."
+        )
+      }
+      if (tenant.subscriptionStatus === SubscriptionStatus.TRIAL) {
+        // Con la fatturazione spenta non si puo' comprare: non lo si promette.
+        throw new ForbiddenException(
+          this.stripe.isEnabled
+            ? 'La prova è terminata. Accedi alla pagina Abbonamento per scegliere un piano.'
+            : 'La prova è terminata. Contatta il tuo consulente per attivare un piano.'
+        )
+      }
     }
 
     if (tenant.subscriptionStatus === SubscriptionStatus.SUSPENDED) {
@@ -64,9 +73,10 @@ export class SubscriptionEnforcementService {
    * Verifica il limite mensile FIR prima della creazione.
    * Conta i FIR creati nel mese solare corrente (non cancellati).
    *
+   * @param quanti - FIR che si stanno per creare insieme: devono starci tutti.
    * @throws ForbiddenException se il limite è raggiunto, con messaggio chiaro.
    */
-  async assertFirLimitNotReached(tenantId: string): Promise<void> {
+  async assertFirLimitNotReached(tenantId: string, quanti = 1): Promise<void> {
     // Il VALORE del tetto viene dal piano della madre; il CONTEGGIO resta
     // della singola azienda (tetto per azienda, non di gruppo).
     const tenant = await this.contratto.caricaContratto(tenantId)
@@ -94,6 +104,14 @@ export class SubscriptionEnforcementService {
       throw new ForbiddenException(
         `Limite mensile FIR raggiunto (${count}/${tenant.firLimitPerMonth}). ` +
           'Aggiorna il piano per creare più formulari o attendi il prossimo mese.'
+      )
+    }
+
+    const restanti = tenant.firLimitPerMonth - count
+    if (quanti > restanti) {
+      throw new ForbiddenException(
+        `Limite mensile FIR: puoi crearne ancora al massimo ${restanti} su ${tenant.firLimitPerMonth}. ` +
+          'Selezionane meno o aggiorna il piano.'
       )
     }
   }

@@ -105,6 +105,7 @@ describe('RentriFirLifecycleController — annotazione', () => {
       expect(errore.getResponse()).toEqual({
         statusCode: 409,
         codice,
+        error: codice,
         message: 'Spiegazione per l utente.',
       })
     })
@@ -121,7 +122,12 @@ describe('RentriFirLifecycleController — annotazione', () => {
           .catch(e => e)
 
         expect(errore).toBeInstanceOf(BadRequestException)
-        expect(errore.getResponse()).toEqual({ statusCode: 400, codice, message: 'Spiegazione.' })
+        expect(errore.getResponse()).toEqual({
+          statusCode: 400,
+          codice,
+          error: codice,
+          message: 'Spiegazione.',
+        })
       }
     )
 

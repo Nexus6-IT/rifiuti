@@ -204,7 +204,12 @@ describe('CaricaCopiaDifferitaUseCase', () => {
   it('copia gia registrata: si invia solo se l utente ha confermato proprio quello', async () => {
     const altri = { registrata: true, incerta: null }
     const no = crea({ altri })
-    const e = await errore(no.uc.execute('t1', 'c1', { userId: 'u1', nuovoInvio: true }))
+    const e = await errore(
+      no.uc.execute('t1', 'c1', {
+        userId: 'u1',
+        doppioneConfermato: { nonVerificate: [], principale: 'S' },
+      })
+    )
     expect((e as DomainException).metadata?.rule).toBe('COPIA_DIFFERITA_COPIA_GIA_REGISTRATA')
     expect(no.carica).not.toHaveBeenCalled()
     const si = crea({ altri })
@@ -222,7 +227,7 @@ describe('CaricaCopiaDifferitaUseCase', () => {
 
   it('la conferma dell utente arriva al caricamento', async () => {
     const { uc, carica } = crea()
-    const conferma = { userId: 'u1', nuovoInvio: true }
+    const conferma = { userId: 'u1', doppioneConfermato: { nonVerificate: [], principale: 'S' } }
     await uc.execute('t1', 'c1', conferma)
     expect(carica.mock.calls[0][0].conferma).toEqual(conferma)
   })

@@ -1207,6 +1207,7 @@ export class RentriFirLifecycleController {
         return new ConflictException({
           statusCode: 409,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }
@@ -1216,6 +1217,7 @@ export class RentriFirLifecycleController {
         return new UnprocessableEntityException({
           statusCode: 422,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }
@@ -1223,6 +1225,7 @@ export class RentriFirLifecycleController {
         return new BadRequestException({
           statusCode: 400,
           codice: rule,
+          error: rule,
           message: error.metadata?.details ?? error.message,
         })
       }

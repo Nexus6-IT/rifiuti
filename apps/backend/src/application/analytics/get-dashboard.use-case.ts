@@ -189,7 +189,7 @@ export interface DashboardData {
     completionRate: number
     total: number
     completed: number
-    averageTimeHours: number
+    averageTimeHours: number | null
   }
   compliance: {
     score: number

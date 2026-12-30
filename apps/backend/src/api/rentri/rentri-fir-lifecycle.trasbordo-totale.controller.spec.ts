@@ -124,6 +124,7 @@ describe('RentriFirLifecycleController — trasbordo totale', () => {
       expect(errore.getResponse()).toEqual({
         statusCode: 409,
         codice,
+        error: codice,
         message: 'Spiegazione per l utente.',
       })
     })
@@ -138,7 +139,12 @@ describe('RentriFirLifecycleController — trasbordo totale', () => {
           .dichiaraTrasbordoTotale('f', dto(), 'B', 'u1', REQ)
           .catch(e => e)
         expect(errore).toBeInstanceOf(BadRequestException)
-        expect(errore.getResponse()).toEqual({ statusCode: 400, codice, message: 'Spiegazione.' })
+        expect(errore.getResponse()).toEqual({
+          statusCode: 400,
+          codice,
+          error: codice,
+          message: 'Spiegazione.',
+        })
       }
     )
 

@@ -110,6 +110,7 @@ describe('RentriFirLifecycleController — sosta tecnica', () => {
       expect(errore.getResponse()).toEqual({
         statusCode: 409,
         codice,
+        error: codice,
         message: 'Spiegazione per l utente.',
       })
     })
@@ -124,7 +125,12 @@ describe('RentriFirLifecycleController — sosta tecnica', () => {
           .catch(e => e)
 
         expect(errore).toBeInstanceOf(BadRequestException)
-        expect(errore.getResponse()).toEqual({ statusCode: 400, codice, message: 'Spiegazione.' })
+        expect(errore.getResponse()).toEqual({
+          statusCode: 400,
+          codice,
+          error: codice,
+          message: 'Spiegazione.',
+        })
       }
     )
 

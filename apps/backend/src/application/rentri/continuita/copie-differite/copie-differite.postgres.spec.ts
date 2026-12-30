@@ -39,9 +39,11 @@ import { partitaIvaUnica } from '../../../../test-support/anagrafiche-di-test'
 import { cancellaAziendeDiProva } from '../../../../test-support/cancella-azienda-di-prova'
 import {
   CaricaCopiaCartaceaUseCase,
+  identificativoInvio,
   type ComandoCaricaCopiaCartacea,
   type ConfermaCopiaCartacea,
 } from '../../carica-copia-cartacea.use-case'
+import { eInvioInSospeso } from '../../copie-cartacee-rentri.port'
 import { trovaFirIdPerNumeroVidimato } from '../../scorta/numero-vidimato-per-emissione'
 import { ContinuitaAttivaService } from '../continuita-attiva.service'
 import { PeriodiContinuitaRepository } from '../periodi-continuita.repository'
@@ -1105,11 +1107,24 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         audit,
         righe,
         passano,
+        /** La conferma di un nuovo invio, con l'invio senza esito che la domanda mostra in questo momento. */
+        confermato: async (): Promise<ConfermaCopiaCartacea> => {
+          const [ultimo] = (await righe())
+            .filter(eInvioInSospeso)
+            .sort((x, y) => y.caricataIl!.getTime() - x.caricataIl!.getTime())
+          return {
+            userId: null,
+            doppioneConfermato: {
+              nonVerificate: [],
+              principale: SITO,
+              invioInSospeso: identificativoInvio(ultimo as never),
+            },
+          }
+        },
       }
     }
 
     const regola = (e: unknown) => (e as DomainException).metadata?.rule
-    const nuovoInvio: ConfermaCopiaCartacea = { userId: null, nuovoInvio: true }
     const incerto = () => Object.assign(new Error('Bad Gateway'), { status: 502 })
 
     /** Le due esecuzioni partono insieme e il POST di chi arriva resta appeso finche' l'altra non ha finito. */
@@ -1245,7 +1260,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         await s.passano(11)
         const w = dalPortale()
         s.ente.copie.push(w)
-        for (const conferma of [undefined, nuovoInvio]) {
+        for (const conferma of [undefined, await s.confermato()]) {
           expect(regola(await s.differita(conferma).catch(x => x))).toBe(
             'COPIA_CARTACEA_DA_VERIFICARE'
           )
@@ -1293,7 +1308,12 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           'COPIA_CARTACEA_POSSIBILE_DOPPIONE'
         )
         expect(s.ente.post).toBe(0)
-        expect(await s.differita({ ...no, nuovoInvio: true })).toMatchObject({ giaPresente: false })
+        expect(
+          await s.differita({
+            ...no,
+            doppioneConfermato: (await s.confermato()).doppioneConfermato,
+          })
+        ).toMatchObject({ giaPresente: false })
         expect(s.ente.post).toBe(1)
         expect(await lettura(s.scansione.id)).toMatchObject({ stato: 'CARICATA', file_nullo: true })
         expect((await s.audit()).map(a => a.action)).toEqual([
@@ -1382,7 +1402,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         await s.passano(11)
         expect(regola(await s.aMano().catch(x => x))).toBe('COPIA_CARTACEA_POSSIBILE_DOPPIONE')
         expect(s.ente.post).toBe(1)
-        expect(await s.aMano(PDF, nuovoInvio)).toMatchObject({
+        expect(await s.aMano(PDF, await s.confermato())).toMatchObject({
           giaPresente: false,
           copia: { sha256: SHA_PDF },
         })
@@ -1399,7 +1419,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         s.ente.acquisisce = false
         await s.aMano().catch(() => undefined)
         await s.passano(11)
-        await s.aMano(PDF, nuovoInvio).catch(() => undefined) // confermato: di nuovo incerto
+        await s.aMano(PDF, await s.confermato()).catch(() => undefined) // confermato: di nuovo incerto
         expect(s.ente.post).toBe(2)
         for (const minuti of [0, 9]) {
           await s.passano(minuti)
@@ -1417,7 +1437,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
         const [tardiva] = s.ente.copie.splice(0) // acquisita, ma l'elenco non la mostra ancora
         s.ente.acquisisce = false
         await s.passano(11)
-        await s.aMano(PDF, nuovoInvio).catch(() => undefined)
+        await s.aMano(PDF, await s.confermato()).catch(() => undefined)
         expect(s.ente.post).toBe(2)
         tardiva.data_caricamento = new Date(Date.now() - 11 * MINUTI).toISOString()
         s.ente.copie.push(tardiva)
@@ -1471,7 +1491,7 @@ describe('Scansioni salvate in continuita (P3a) — Postgres reale, ruolo wastef
           expect(await lettura(s.scansione.id)).toMatchObject({ file_nullo: false })
           expect(await s.audit()).toHaveLength(0)
 
-          expect(await s.differita(nuovoInvio)).toMatchObject({ giaPresente: false })
+          expect(await s.differita(await s.confermato())).toMatchObject({ giaPresente: false })
           expect(s.ente.post).toBe(2)
           expect(await lettura(s.scansione.id)).toMatchObject({
             stato: 'CARICATA',

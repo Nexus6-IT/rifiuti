@@ -65,6 +65,7 @@ export const GUIDA_DASHBOARD: GuidaPagina = {
     'Recupero o **Smaltimento** si legge dal codice R/D del formulario. Senza codice il formulario è **Non classificato**.',
     'La data di un formulario è quella della presa in carico; se manca, quella del trasporto. Un formulario importato oggi resta nel mese del trasporto.',
     'Bozze e annullati non entrano nel totale, nelle ditte più frequenti, nelle quantità e nell’andamento. La divisione per stato, **Conformità** e **Firme** li contano.',
+    'Il tempo medio in **Firme** va dalla prima all’ultima firma dei FIR consegnati, non importati.',
     'La quantità è quella indicata sul formulario.',
     'Il file CSV ha le intestazioni in inglese.',
   ],

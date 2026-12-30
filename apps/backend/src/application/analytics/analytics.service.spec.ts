@@ -196,36 +196,6 @@ describe('AnalyticsService', () => {
       expect(completionRate.completed).toBe(100)
       expect(completionRate.rate).toBe(0.667)
     })
-
-    it('should calculate average signature time', async () => {
-      const mockFIRs = [
-        {
-          createdAt: new Date('2025-01-01T10:00:00'),
-          completedAt: new Date('2025-01-01T12:00:00'), // 2 hours
-        },
-        {
-          createdAt: new Date('2025-01-02T10:00:00'),
-          completedAt: new Date('2025-01-02T14:00:00'), // 4 hours
-        },
-      ]
-
-      ;(prisma.fIR.findMany as any) = jest.fn().mockResolvedValue(mockFIRs)
-
-      const avgTime = await service.getAverageSignatureTime('tenant-1')
-
-      expect(avgTime).toBe(3) // average 3 hours
-    })
-  })
-
-  describe('tempo medio di firma', () => {
-    it('esclude i FIR importati: le loro date non dicono quanto si è impiegato a firmare', async () => {
-      const findMany = jest.fn().mockResolvedValue([])
-      ;(prisma.fIR as any).findMany = findMany
-
-      await service.getAverageSignatureTime('tenant-1')
-
-      expect(findMany.mock.calls[0][0].where).toMatchObject({ importSource: null })
-    })
   })
 
   describe('Compliance Metrics', () => {

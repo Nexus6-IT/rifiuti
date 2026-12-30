@@ -20,6 +20,7 @@ import { comandoFirDaRitiro, type RitiroPerFir } from '../../domain/ritiri'
 import { ProvenienzaRifiuto, TipoTratta } from '../../domain/fir/aggregates/fir.aggregate'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { RitiriRepository } from '../../infrastructure/persistence/ritiri.repository'
+import { SubscriptionEnforcementService } from '../billing/subscription-enforcement.service'
 import { CreateFIRCommand } from '../fir/commands/create-fir.command'
 import { CODICI_CREA_FIR, CreateFIRUseCase } from '../fir/use-cases/create-fir.use-case'
 import { nelContestoTenant } from '../pese/nel-contesto-tenant'
@@ -89,7 +90,8 @@ export class GeneraFirDaRitiriService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly repo: RitiriRepository,
-    private readonly creaFir: CreateFIRUseCase
+    private readonly creaFir: CreateFIRUseCase,
+    private readonly abbonamenti: SubscriptionEnforcementService
   ) {}
 
   async genera(
@@ -112,6 +114,11 @@ export class GeneraFirDaRitiriService {
       // Ordine fisso: lo dà la stessa ORDER BY della lista (data, mezzo, ordine, creazione).
       const ordinati = await this.prisma.$transaction(tx => this.repo.leggiMolti(tx, tenantId, ids))
       const trovati = new Set(ordinati.map(r => r.id))
+      // Gli stessi limiti della creazione a mano, prima di scrivere: il tetto mensile vale per
+      // tutto il lotto, cosi' non ne resta uno a meta'. Chi ha gia' il FIR non conta.
+      await this.abbonamenti.assertNotSuspended(tenantId)
+      const daCreare = ordinati.filter(r => r.stato === 'PROGRAMMATO' && !r.fir).length
+      if (daCreare > 0) await this.abbonamenti.assertFirLimitNotReached(tenantId, daCreare)
       const righe: EsitoGenerazioneRiga[] = []
       for (const ritiro of ordinati) {
         righe.push(await this.generaUno(tenantId, utenteId, ritiro))

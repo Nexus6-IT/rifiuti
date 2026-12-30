@@ -58,6 +58,7 @@ export function proiettaPerSnapshot(g: GiroVista): GiroVista {
   });
   return {
     data: g.data,
+    ...(g.azienda ? { azienda: { nome: g.azienda.nome } } : {}),
     autista: { id: g.autista.id, nome: g.autista.nome, cognome: g.autista.cognome },
     ritiri: g.ritiri.map(r),
   };
@@ -108,14 +109,17 @@ export class GiroService {
             // Dopo l'eventuale pulizia di avvio (che altrimenti potrebbe cancellare questo snapshot).
             // Un errore di proiezione o di scrittura non deve rompere la visualizzazione del giro.
             void this.pulizia
-              .then(() =>
-                this.archivio.salva({
+              .then(() => {
+                // Il telefono e' ormai di un altro (accesso in un'altra scheda): la copia e' la sua.
+                const altro = this.sessione.utenteSalvato();
+                if (altro !== null && altro !== utenteId) return undefined;
+                return this.archivio.salva({
                   utenteId,
                   data,
                   aggiornatoIl: adesso,
                   giro: proiettaPerSnapshot(g),
-                }),
-              )
+                });
+              })
               .catch(() => undefined);
           }
         }),
@@ -146,6 +150,8 @@ export class GiroService {
   /** Logout: svuota memoria e copia sul telefono. */
   svuota(): void {
     this.azzeraMemoria();
+    // Un'altra scheda ha una sessione sua: la copia sul telefono e' di quella.
+    if (this.sessione.altraSessioneSalvata()) return;
     void this.archivio.cancella().catch(() => undefined);
   }
 
@@ -178,7 +184,7 @@ export class GiroService {
   private async pulisciObsoletoInterno(oggi: string): Promise<void> {
     try {
       const s = await this.archivio.leggi();
-      if (s && !this.valido(s.utenteId, s.data, oggi)) await this.archivio.cancella();
+      if (s && !this.daTenere(s.utenteId, s.data, oggi)) await this.archivio.cancella();
     } catch {
       /* archivio non disponibile */
     }
@@ -196,7 +202,9 @@ export class GiroService {
           this.impostaDaArchivio(s.giro, s.aggiornatoIl);
           return s.giro;
         }
-        await this.archivio.cancella();
+        // La copia di un'altra scheda non si mostra, ma nemmeno si cancella.
+        if (s.utenteId === this.sessione.utenteId() || !this.daTenere(s.utenteId, s.data, data))
+          await this.archivio.cancella();
       }
     } catch {
       /* archivio non disponibile: resta l'errore di rete */
@@ -208,6 +216,14 @@ export class GiroService {
       return inMemoria;
     }
     throw erroreRete;
+  }
+
+  /** La copia di oggi di questa scheda, o della sessione che ora sta sul telefono. */
+  private daTenere(utenteId: string, dataSnapshot: string, oggi: string): boolean {
+    return (
+      this.valido(utenteId, dataSnapshot, oggi) ||
+      (dataSnapshot === oggi && utenteId === this.sessione.utenteSalvato())
+    );
   }
 
   private valido(utenteId: string, dataSnapshot: string, oggi: string): boolean {

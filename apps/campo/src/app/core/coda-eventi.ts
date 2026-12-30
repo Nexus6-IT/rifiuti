@@ -191,7 +191,9 @@ export class CodaEventi {
 
   constructor() {
     // Fine sessione / nuovo accesso: via i promemoria confermati, restano gli eventi da inviare.
-    this.sessione.allaChiusura(() => void this.pulisciConfermati());
+    this.sessione.allaChiusura(({ altraSessione }) => {
+      if (!altraSessione) void this.pulisciConfermati();
+    });
   }
 
   /** Carica l'archivio, tenta un invio e tiene viva la coda (rete, ripresa, intervallo). */

@@ -66,6 +66,7 @@ export function comeEccezioneHttp(e: unknown): unknown {
     return new ConflictException({
       message: e.message,
       codice: 'VERSIONE_CAMBIATA',
+      error: 'VERSIONE_CAMBIATA',
       versioneAttuale: e.attuale,
     })
   if (e instanceof AccettazioneNonConsentitaError) return new ForbiddenException(e.message)
@@ -75,6 +76,7 @@ export function comeEccezioneHttp(e: unknown): unknown {
     return new UnprocessableEntityException({
       message: e.message,
       codice: 'NON_CHIUDIBILE',
+      error: 'NON_CHIUDIBILE',
       valutazione: e.valutazione,
     })
   if (

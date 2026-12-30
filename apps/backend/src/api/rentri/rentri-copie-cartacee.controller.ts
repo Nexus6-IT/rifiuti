@@ -596,7 +596,7 @@ export class RentriCopieCartaceeController {
   private mappaErrore(error: unknown): Error {
     if (error instanceof FirBloccatoAllInvioError) {
       const { codice, messaggio } = descriviBloccoInvio(error)
-      return new ConflictException({ statusCode: 409, codice, message: messaggio })
+      return new ConflictException({ statusCode: 409, codice, error: codice, message: messaggio })
     }
     if (!(error instanceof DomainException)) {
       return traduciErroreEnte(error)
@@ -612,8 +612,9 @@ export class RentriCopieCartaceeController {
           // Il filtro globale espone `error`: e' il codice che legge l'interfaccia.
           error: rule,
           message: error.metadata?.details ?? error.message,
-          // Le copie presso l'ente fra cui l'utente riconosce la sua.
+          // Le copie presso l'ente fra cui l'utente riconosce la sua, o cio' che la conferma rimanda.
           ...(error.metadata?.copie ? { details: { copie: error.metadata.copie } } : {}),
+          ...(error.metadata?.conferma ? { details: { conferma: error.metadata.conferma } } : {}),
         })
       }
     }

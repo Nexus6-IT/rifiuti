@@ -251,31 +251,29 @@ export class AnalyticsService {
   }
 
   /**
-   * Get average time to complete signatures (in hours)
+   * Ore medie fra la PRIMA e l'ULTIMA firma dei FIR consegnati. Solo FIR con almeno due firme
+   * (le righe di `fir_signatures` sono immutabili: non esistono firme annullate o sostituite);
+   * gli importati sono esclusi. `null` = nessun FIR da cui misurarlo.
    */
-  async getAverageSignatureTime(tenantId: string): Promise<number> {
-    const firs = await (this.prisma.fIR as any).findMany({
+  async getAverageSignatureTime(tenantId: string): Promise<number | null> {
+    const firme = await this.prisma.fIRSignature.groupBy({
+      by: ['firId'],
       where: {
         tenantId,
-        status: 'COMPLETED',
-        completedAt: { not: null },
-        // Gli importati hanno date che non dicono quanto si è impiegato a firmare.
-        importSource: null,
+        fir: { status: { in: ['COMPLETED', 'SYNCED_TO_RENTRI'] }, importSource: null },
       },
-      select: {
-        createdAt: true,
-        completedAt: true,
-      },
+      _min: { signedAt: true },
+      _max: { signedAt: true },
+      _count: { _all: true },
     })
 
-    if (firs.length === 0) return 0
+    const ore = firme
+      .filter(f => f._count._all >= 2)
+      .map(f => (f._max.signedAt!.getTime() - f._min.signedAt!.getTime()) / 3_600_000)
 
-    const totalHours = firs.reduce((sum: number, fir: any) => {
-      const hours = (fir.completedAt.getTime() - fir.createdAt.getTime()) / 1000 / 60 / 60
-      return sum + hours
-    }, 0)
+    if (ore.length === 0) return null
 
-    return Math.round(totalHours / firs.length)
+    return Math.round(ore.reduce((somma, o) => somma + o, 0) / ore.length)
   }
 
   /**

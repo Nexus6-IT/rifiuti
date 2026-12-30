@@ -18,6 +18,8 @@ import { AutistaNonCollegatoError } from './errori-campo'
 
 export interface GiroVista {
   data: string
+  /** Azienda su cui opera la richiesta: l'app la mostra accanto all'autista. */
+  azienda: { nome: string }
   autista: { id: string; nome: string; cognome: string }
   ritiri: RitiroVista[]
 }
@@ -48,6 +50,10 @@ export class GiroService {
           select: { id: true, nome: true, cognome: true },
         })
         if (!autista) throw new AutistaNonCollegatoError()
+        const { ragioneSociale } = await tx.tenant.findUniqueOrThrow({
+          where: { id: tenantId },
+          select: { ragioneSociale: true },
+        })
         const elenco = await this.repo.elenca(
           tx,
           tenantId,
@@ -55,7 +61,12 @@ export class GiroService {
           1,
           DIMENSIONE_MASSIMA
         )
-        return { data, autista, ritiri: ordinaGiro(elenco.righe) }
+        return {
+          data,
+          azienda: { nome: ragioneSociale },
+          autista,
+          ritiri: ordinaGiro(elenco.righe),
+        }
       })
     )
   }

@@ -191,6 +191,7 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
     })
 
   const cfDi: Record<string, string> = { [T_DEST]: CF_DEST, [T_TRASP]: CF_TRASP, [T_PROD]: CF_PROD }
+  const tracce: any[] = []
   const prisma: any = {
     tenant: {
       findUnique: jest.fn(async ({ where }: any) => ({
@@ -198,6 +199,20 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
         partitaIva: cfDi[where.id],
       })),
     },
+    activityLog: {
+      create: jest.fn(async ({ data }: any) => {
+        const riga = { id: `log-${tracce.length + 1}`, createdAt: new Date(), ...data }
+        tracce.push(riga)
+        return riga
+      }),
+      findMany: jest.fn(async ({ where }: any) =>
+        tracce.filter(r => r.firId === where.firId && where.action.in.includes(r.action)).reverse()
+      ),
+    },
+    // La copia registrata nel frattempo da un'altra richiesta: qui ogni ambiente ha una richiesta per volta.
+    firCopiaRentri: { findFirst: jest.fn().mockResolvedValue(null) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
   }
 
   function ambiente(statoLocale: any = 'Accettato') {
@@ -236,6 +251,7 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
       moduli as any,
       destinatarioCorrente,
       logger,
+      prisma,
       { intervalloMs: 10, maxTentativi: 20 }
     )
     const aggiorna = new AggiornaCopieRentriUseCase(

@@ -235,10 +235,12 @@ export class FIRPrismaRepository
     const records = await this.prisma.fIR.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      include: FIRPrismaRepository.FIR_INCLUDE,
+      include: opzioni?.senzaRelazioni ? undefined : FIRPrismaRepository.FIR_INCLUDE,
     })
 
-    await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
+    if (!opzioni?.senzaRelazioni) {
+      await this.aggiungiNumeriVidimati(this.prisma as unknown as ClienteScortaLettura, records)
+    }
     return this.ricostruisciElenco(records, opzioni)
   }
 
