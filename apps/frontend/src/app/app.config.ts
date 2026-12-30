@@ -12,6 +12,7 @@ import { moduloNonAttivoInterceptor } from './core/interceptors/modulo-non-attiv
 import { troppeRichiesteInterceptor } from './core/interceptors/troppe-richieste.interceptor'
 import { loadingInterceptor } from './core/interceptors/loading.interceptor'
 import { scritturaBloccataInterceptor } from './core/interceptors/scrittura-bloccata.interceptor'
+import { scrittureInVoloInterceptor } from './core/interceptors/scritture-in-volo.interceptor'
 import { applicaTraduzionePrimeng } from './core/config/primeng-it'
 import { GlobalErrorHandler } from './core/services/error-handler.service'
 
@@ -25,6 +26,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(
       withInterceptors([
         scritturaBloccataInterceptor,
+        scrittureInVoloInterceptor,
         loadingInterceptor,
         authInterceptor,
         tenantInterceptor,
