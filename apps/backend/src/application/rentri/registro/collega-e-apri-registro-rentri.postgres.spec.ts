@@ -352,6 +352,40 @@ describe('Collegare e aprire il registro RENTRI — Postgres reale, ruolo wastef
       ).rejects.toBeInstanceOf(TrasmissioneNonModificabileError)
     })
 
+    it("l'inserimento a mano aspetta la prenotazione di `apri` non ancora confermata e poi e' rifiutato", async () => {
+      const a = await azienda()
+      const impostazioni = new ImpostazioniRentriRegistroService(app, finto as any, logger)
+      let manuale!: Promise<unknown>
+      // La transazione del proprietario fa la parte della Fase 1 di `apri`: stesso lock, stessa
+      // prenotazione. Il commit arriva solo quando l'inserimento a mano e' fermo in attesa.
+      await owner.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rentri-registro-apertura|' + a.registroId}))`
+        await tx.registroRifiuti.update({
+          where: { id: a.registroId },
+          data: { rentriAperturaRichiestaIl: new Date() },
+        })
+        manuale = impostazioni
+          .imposta(a.tenantId, utenteId, 'ADMIN', a.registroId, {
+            identificativoRentri: 'RAB12CD34E5',
+          })
+          .then(
+            () => null,
+            (errore: unknown) => errore
+          )
+        let inAttesa = 0
+        for (let i = 0; i < 100 && inAttesa === 0; i++) {
+          await new Promise(r => setTimeout(r, 20))
+          const righe = await owner.$queryRaw<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`
+          inAttesa = righe[0].n
+        }
+        expect(inAttesa).toBeGreaterThan(0)
+      })
+      expect(await manuale).toBeInstanceOf(TrasmissioneNonModificabileError)
+      expect((await registroDi(a.registroId)).identificativoRentri).toBeNull()
+    })
+
     it("togliere l'identificativo a mano azzera i dati letti da RENTRI", async () => {
       const a = await azienda({ identificativo: 'RAB12CD34E5' })
       await owner.registroRifiuti.update({

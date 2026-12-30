@@ -235,9 +235,10 @@ export class ImpostazioniRentriRegistroService {
 
     try {
       await this.nelTenant(tenantId, async tx => {
-        if (dati.collegamento) {
-          // Stessa chiave della prenotazione di `apri`: collegare a mano, aprire e risolvere un
-          // esito incerto si serializzano (nessuno sovrascrive il collegamento di un altro).
+        if (dati.collegamento || nuovoIdentificativo !== undefined) {
+          // Stessa chiave della prenotazione di `apri`: collegare, inserire a mano, aprire e
+          // risolvere un esito incerto si serializzano (nessuno sovrascrive il collegamento di un
+          // altro, e l'inserimento a mano vede la prenotazione appena scritta).
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'rentri-registro-apertura|' + registroId}))`
         }
         const registro = await tx.registroRifiuti.findFirst({
