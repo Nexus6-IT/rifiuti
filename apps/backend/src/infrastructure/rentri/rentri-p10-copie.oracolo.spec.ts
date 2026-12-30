@@ -191,6 +191,7 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
     })
 
   const cfDi: Record<string, string> = { [T_DEST]: CF_DEST, [T_TRASP]: CF_TRASP, [T_PROD]: CF_PROD }
+  const tracce: any[] = []
   const prisma: any = {
     tenant: {
       findUnique: jest.fn(async ({ where }: any) => ({
@@ -199,9 +200,17 @@ describe('quarta copia digitale — contro la fake RENTRI (in-process)', () => {
       })),
     },
     activityLog: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+      create: jest.fn(async ({ data }: any) => {
+        const riga = { id: `log-${tracce.length + 1}`, createdAt: new Date(), ...data }
+        tracce.push(riga)
+        return riga
+      }),
+      findMany: jest.fn(async ({ where }: any) =>
+        tracce.filter(r => r.firId === where.firId && where.action.in.includes(r.action)).reverse()
+      ),
     },
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
   }
 
   function ambiente(statoLocale: any = 'Accettato') {
