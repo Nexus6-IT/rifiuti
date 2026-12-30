@@ -4198,9 +4198,9 @@ export class FirDetailComponent implements OnInit {
       })
   }
 
-  /** `codice` stabile dell'errore HTTP del backend (es. `ANNOTAZIONE_ESITO_INCERTO`), se c'e'. */
+  /** Codice stabile dell'errore HTTP (es. `ANNOTAZIONE_ESITO_INCERTO`): il filtro globale lo espone in `error`. */
   private codiceErrore(err: unknown): string | undefined {
-    return (err as { error?: { codice?: string } })?.error?.codice
+    return (err as { error?: { error?: string } })?.error?.error
   }
 
   verificaTrasbordoTotale(fir: FIR): void {

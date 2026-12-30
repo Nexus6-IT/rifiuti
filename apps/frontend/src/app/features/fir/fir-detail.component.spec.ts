@@ -3677,7 +3677,7 @@ describe('FirDetailComponent', () => {
         throwError(() => ({
           status: 409,
           error: {
-            codice: 'ANNOTAZIONE_ESITO_INCERTO',
+            error: 'ANNOTAZIONE_ESITO_INCERTO',
             message: 'Non sappiamo se l’ente ha registrato l’annotazione.',
           },
         }))
@@ -4029,7 +4029,7 @@ describe('FirDetailComponent', () => {
         throwError(() => ({
           status: 409,
           error: {
-            codice: 'SOSTA_TECNICA_ESITO_INCERTO',
+            error: 'SOSTA_TECNICA_ESITO_INCERTO',
             message: 'Non sappiamo se l’ente ha registrato la sosta tecnica.',
           },
         }))
@@ -4378,7 +4378,7 @@ describe('FirDetailComponent', () => {
         throwError(() => ({
           status: 409,
           error: {
-            codice: 'TRASBORDO_TOTALE_ESITO_INCERTO',
+            error: 'TRASBORDO_TOTALE_ESITO_INCERTO',
             message: 'Non sappiamo se l’ente ha registrato il trasbordo totale.',
           },
         }))
@@ -4782,7 +4782,7 @@ describe('FirDetailComponent', () => {
       rentriFirLifecycleService.indicaNuovoDestinatario.and.returnValue(
         throwError(() => ({
           error: {
-            codice: 'NUOVO_DESTINATARIO_ESITO_INCERTO',
+            error: 'NUOVO_DESTINATARIO_ESITO_INCERTO',
             message: 'Non sappiamo se l’ente ha registrato il nuovo destinatario.',
           },
         }))
@@ -5183,7 +5183,7 @@ describe('FirDetailComponent', () => {
           rentriFirLifecycleService.dichiaraTrasbordoParziale.and.returnValue(
             throwError(() => ({
               status: 409,
-              error: { codice, message: 'Il trasbordo non è stato dichiarato.' },
+              error: { error: codice, message: 'Il trasbordo non è stato dichiarato.' },
             }))
           )
           fixture.detectChanges()
