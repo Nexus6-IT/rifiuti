@@ -241,6 +241,19 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       })
     })
 
+    it('sede di prima rifiutata: il testo dice che cosa non si può leggere e di quale unità', async () => {
+      const { uc, client } = await incertaSullaSedeDiPrima()
+      rifiutaLaVecchia(client)
+
+      const e = await uc.execute(comando()).catch(x => x)
+
+      expect(e.metadata.details).toContain(
+        `l’ente non permette di leggere le copie dell’unità locale ${SITO}`
+      )
+      expect(e.metadata.details).toContain('non si può sapere se la copia è arrivata')
+      expect(e.metadata.details).not.toContain('la rifiuta')
+    })
+
     it('sede di prima non più attiva: si chiede conferma anche se l’elenco risponde', async () => {
       const { uc, client, unita } = await incertaSullaSedeDiPrima()
       unita.listForTenant.mockResolvedValue([{ numIscrSito: SITO, attiva: false }])

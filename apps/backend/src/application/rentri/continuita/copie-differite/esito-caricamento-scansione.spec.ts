@@ -25,6 +25,30 @@ describe('traduciErroreScansione', () => {
     ).toMatchObject({ ok: false, codice: regola, definitivo: false })
   })
 
+  it.each([
+    'COPIA_CARTACEA_RIFIUTATA_DALL_ENTE',
+    'COPIA_CARTACEA_NON_CONSENTITA',
+    'QUALUNQUE_ALTRA_REGOLA',
+    'COPIA_CARTACEA_ELABORAZIONE_NON_CONCLUSA',
+    'COPIA_CARTACEA_ESITO_ILLEGGIBILE',
+    'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE',
+    'COPIA_DIFFERITA_IN_CORSO',
+  ])('%s: il messaggio si legge senza codici', regola => {
+    const r = traduciErroreScansione(DomainException.businessRuleViolation(regola, 'x'))
+    expect((r as { messaggio: string }).messaggio).not.toMatch(/[A-Z]+_[A-Z_]+/)
+  })
+
+  it('il rifiuto dell’ente e quello dell’unità locale dicono che cosa controllare', () => {
+    const testo = (regola: string) =>
+      (
+        traduciErroreScansione(DomainException.businessRuleViolation(regola, 'x')) as {
+          messaggio: string
+        }
+      ).messaggio
+    expect(testo('COPIA_CARTACEA_RIFIUTATA_DALL_ENTE')).toContain('ha rifiutato la scansione')
+    expect(testo('COPIA_CARTACEA_NON_CONSENTITA')).toContain('unità locale')
+  })
+
   it('un guasto di rete o un errore qualunque si riprova e non porta il testo originale', () => {
     const r = traduciErroreScansione(
       Object.assign(new Error('file_content=JVBERi0x'), { status: 503 })

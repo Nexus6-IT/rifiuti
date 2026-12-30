@@ -138,16 +138,16 @@ function erroreSedeNonVerificabile(
   if (!inSospeso) {
     return DomainException.businessRuleViolation(
       CODICE_POSSIBILE_DOPPIONE,
-      `L'ente non mostra le copie già caricate dall'unità locale ${sedi.join(', ')}: non si può sapere se per questo FIR ce n'è già una. Inviando la copia può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+      `L’ente non permette di leggere le copie già caricate dall’unità locale ${sedi.join(', ')}: non si può sapere se per questo FIR ce n’è già una. Se invii la scansione, la copia può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
     )
   }
-  const esito =
+  const motivo =
     nonLeggibili.length > 0
-      ? `oggi l'ente la rifiuta, o non è più attiva: non si può controllare se la copia è arrivata (${nonLeggibili.join(', ')})`
-      : "quell'unità non è più attiva: presso l'ente oggi non risulta alcuna copia di questo FIR, ma può comparire in ritardo"
+      ? `l’ente non permette di leggere le copie dell’unità locale ${nonLeggibili.join(', ')}, quindi non si può sapere se la copia è arrivata`
+      : `l’unità locale ${sedi.join(', ')} non è più attiva: presso l’ente oggi non risulta alcuna copia di questo FIR, ma può comparire in ritardo`
   return DomainException.businessRuleViolation(
     CODICE_POSSIBILE_DOPPIONE,
-    `Un invio dall'unità locale ${sedi.join(', ')} è rimasto senza esito e ${esito}. Inviandola dall'unità locale principale ${principale} può risultare due volte presso l'ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
+    `Un invio precedente di questo FIR è rimasto senza esito e ${motivo}. Se invii ora dall’unità locale principale ${principale}, la copia può risultare due volte presso l’ente. Controlla sul portale RENTRI, poi conferma se vuoi inviare lo stesso.`
   )
 }
 
