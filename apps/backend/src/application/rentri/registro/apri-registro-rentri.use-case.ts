@@ -132,16 +132,17 @@ export class ApriRegistroRentriUseCase {
         0,
         LUNGHEZZA_MASSIMA_DESCRIZIONE_REGISTRO_RENTRI
       )
+      const prenotataIl = new Date()
       await tx.registroRifiuti.updateMany({
         where: { id: registroId, tenantId },
         data: {
-          rentriAperturaRichiestaIl: new Date(),
+          rentriAperturaRichiestaIl: prenotataIl,
           rentriAperturaDescrizione: descrizione,
           rentriAttivita: attivita,
           rentriAttivitaRecSmalt: attivitaRecSmalt,
         },
       })
-      return { tipo: 'APRI' as const, contesto, descrizione }
+      return { tipo: 'APRI' as const, contesto, descrizione, prenotataIl }
     })
 
     if (fase.tipo === 'RISOLVI') {
@@ -171,7 +172,7 @@ export class ApriRegistroRentriUseCase {
         return { esito: 'INCERTO', messaggio: MESSAGGIO_APERTURA_INCERTA }
       }
       // Rifiuto definitivo o errore prima dell'invio: nulla e' stato aperto, si puo' riprovare.
-      await this.azzeraPrenotazione(tenantId, registroId)
+      await this.azzeraPrenotazione(tenantId, registroId, fase.prenotataIl)
       throw errore
     }
 
@@ -183,14 +184,28 @@ export class ApriRegistroRentriUseCase {
       identificativo,
       attivita,
       attivitaRecSmalt,
-      'APERTURA'
+      'APERTURA',
+      fase.prenotataIl
     ).then(impostazioni => ({ esito: 'APERTO' as const, impostazioni }))
   }
 
-  private async azzeraPrenotazione(tenantId: string, registroId: string): Promise<void> {
+  /**
+   * Azzera solo la prenotazione di chi chiama: se nel frattempo e' stata azzerata e l'utente ha
+   * riaperto, quella nuova ha una POST in volo e toglierla permetterebbe un secondo registro.
+   */
+  private async azzeraPrenotazione(
+    tenantId: string,
+    registroId: string,
+    prenotataIl: Date | null
+  ): Promise<void> {
     await this.nelTenant(tenantId, async tx => {
       await tx.registroRifiuti.updateMany({
-        where: { id: registroId, tenantId, identificativoRentri: null },
+        where: {
+          id: registroId,
+          tenantId,
+          identificativoRentri: null,
+          rentriAperturaRichiestaIl: prenotataIl,
+        },
         data: {
           rentriAperturaRichiestaIl: null,
           rentriAperturaDescrizione: null,
@@ -209,12 +224,19 @@ export class ApriRegistroRentriUseCase {
     identificativo: string,
     attivita: string[],
     attivitaRecSmalt: string[],
-    origine: 'APERTURA' | 'APERTURA_RISOLTA'
+    origine: 'APERTURA' | 'APERTURA_RISOLTA',
+    prenotataIl: Date | null
   ): Promise<ImpostazioniRegistro> {
     try {
       return await this.impostazioni.imposta(tenantId, utenteId, ruolo, registroId, {
         identificativoRentri: identificativo,
-        collegamento: { attivita, attivitaRecSmalt, sincronizzatoIl: new Date(), origine },
+        collegamento: {
+          attivita,
+          attivitaRecSmalt,
+          sincronizzatoIl: new Date(),
+          origine,
+          prenotataIl,
+        },
       })
     } catch (errore) {
       // Il registro esiste gia' su RENTRI ma non si e' potuto salvare: la prenotazione resta, cosi'
@@ -275,7 +297,8 @@ export class ApriRegistroRentriUseCase {
         candidati[0].identificativo,
         contesto.rentriAttivita,
         contesto.rentriAttivitaRecSmalt,
-        'APERTURA_RISOLTA'
+        'APERTURA_RISOLTA',
+        contesto.rentriAperturaRichiestaIl
       )
       return { esito: 'COLLEGATO_DOPO_VERIFICA', impostazioni }
     }
@@ -295,7 +318,11 @@ export class ApriRegistroRentriUseCase {
           "Sul portale RENTRI c'è un registro nuovo che potrebbe essere quello appena aperto: scegli il registro giusto dall'elenco con «Collega»."
         )
       }
-      await this.azzeraPrenotazione(tenantId, contesto.registroId)
+      await this.azzeraPrenotazione(
+        tenantId,
+        contesto.registroId,
+        contesto.rentriAperturaRichiestaIl
+      )
       throw new AperturaRegistroNonRisoltaError(
         "Il registro non risulta aperto su RENTRI: puoi riprovare. Se lo vedi sul portale, collegalo dall'elenco."
       )
