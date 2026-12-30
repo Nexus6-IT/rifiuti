@@ -284,4 +284,17 @@ describe('Due schede sullo stesso telefono', () => {
     expect(giro.corrente()).not.toBeNull();
     expect(copia.corrente?.utenteId).toBe('u2');
   });
+
+  it('un accesso che non si riesce a scrivere non lascia la sessione di prima', () => {
+    const scrittura = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('pieno', 'QuotaExceededError');
+    });
+    try {
+      vecchia.salvaDaFragment(`#accessToken=${jwt('u2')}&refreshToken=nuovo`);
+    } finally {
+      scrittura.mockRestore();
+    }
+    expect(vecchia.utenteId()).toBe('u2');
+    expect(salvata()).toBeNull();
+  });
 });

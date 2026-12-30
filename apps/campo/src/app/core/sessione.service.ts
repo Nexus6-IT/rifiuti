@@ -193,14 +193,22 @@ export class SessioneService {
 
   private imposta(t: Token): void {
     this.token.set(t);
-    this.salva(t);
+    if (this.salva(t)) return;
+    // Accesso non scritto: sul telefono non deve restare la sessione di prima, forse di un altro.
+    try {
+      localStorage.removeItem(CHIAVE_SESSIONE);
+    } catch {
+      /* archivio non disponibile */
+    }
   }
 
-  private salva(t: Token): void {
+  private salva(t: Token): boolean {
     try {
       localStorage.setItem(CHIAVE_SESSIONE, JSON.stringify(t));
+      return true;
     } catch {
       /* archivio non disponibile (navigazione privata): la sessione vale finche' l'app e' aperta */
+      return false;
     }
   }
 
