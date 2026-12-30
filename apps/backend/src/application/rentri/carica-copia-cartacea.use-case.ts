@@ -306,7 +306,11 @@ export class CaricaCopiaCartaceaUseCase {
           ruolo: 'TRASPORTATORE',
           stato: 'CARICATA',
           identificativoEnte: voce.identificativo,
-          sostituisceIdentificativo: sospesi.find(s => s.sha256 === sha256)?.identificativoEnte,
+          // Il tentativo di questa scansione dalla sede su cui la copia e' stata trovata, altrimenti l'ultimo.
+          sostituisceIdentificativo: (
+            sospesi.find(s => s.sha256 === sha256 && s.numIscrSito === voce.sito) ??
+            sospesi.find(s => s.sha256 === sha256)
+          )?.identificativoEnte,
           provenienza: 'ELENCO_ENTE',
           caricataIl: Number.isNaN(caricata) ? new Date() : new Date(caricata),
         },

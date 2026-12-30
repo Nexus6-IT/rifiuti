@@ -302,8 +302,9 @@ describe('CaricaCopiaCartaceaUseCase', () => {
       await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } })).catch(x => x)
 
       expect(client.caricaCopiaCartacea.mock.calls[0][0]).toBe(NUOVA)
-      expect(cartacee.righe).toHaveLength(1)
-      expect(cartacee.righe[0].numIscrSito).toBe(SITO)
+      // Resta senza esito solo il tentativo di prima, sulla sua sede; quello rifiutato e' una riga libera.
+      expect(cartacee.righe.filter(r => r.caricataIl).map(r => r.numIscrSito)).toEqual([SITO])
+      expect(cartacee.righe.filter(r => !r.caricataIl).map(r => r.numIscrSito)).toEqual([NUOVA])
     })
 
     it('un 5xx sulla sede di prima blocca anche con la conferma', async () => {
@@ -314,6 +315,32 @@ describe('CaricaCopiaCartaceaUseCase', () => {
         uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } }))
       ).rejects.toMatchObject({ metadata: { rule: 'COPIA_CARTACEA_ELENCO_NON_LEGGIBILE' } })
       expect(client.caricaCopiaCartacea).not.toHaveBeenCalled()
+    })
+
+    it('un secondo invio incerto, dalla principale, non fa dimenticare la sede del primo', async () => {
+      const { uc, client, cartacee } = await incertaSullaSedeDiPrima()
+      rifiutaLaVecchia(client)
+      client.caricaCopiaCartacea.mockRejectedValue(
+        Object.assign(new Error('boom'), { status: 500 })
+      )
+      await uc.execute(comando({ conferma: { userId: 'u-1', nuovoInvio: true } })).catch(x => x)
+      for (const r of cartacee.righe) r.caricataIl = new Date(Date.now() - 11 * 60_000)
+      // La sede di prima torna leggibile e mostra la copia arrivata col primo invio.
+      client.elencaCopieCartaceeCaricate.mockImplementation(async (s: string) => ({
+        risultati: s === SITO ? [{ numero_fir: NUMERO, identificativo: 'copia-A' }] : [],
+        paging: {},
+      }))
+
+      await expect(uc.execute(comando())).rejects.toMatchObject({
+        metadata: { rule: 'COPIA_CARTACEA_DA_VERIFICARE' },
+      })
+
+      const esito = await uc.execute(
+        comando({ conferma: { userId: 'u-1', copiaRiconosciuta: 'copia-A' } })
+      )
+      expect(esito.copia).toMatchObject({ identificativoEnte: 'copia-A', numIscrSito: SITO })
+      // La riga del tentativo di A diventa quella riconosciuta; resta solo quella di B senza esito.
+      expect(cartacee.righe.map(r => r.numIscrSito).sort()).toEqual([SITO, NUOVA])
     })
 
     it('il nuovo invio confermato parte dalla sede del tentativo incerto', async () => {
