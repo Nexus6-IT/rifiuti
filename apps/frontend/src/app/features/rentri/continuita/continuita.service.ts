@@ -144,11 +144,15 @@ const MOTIVI_SCANSIONE: Readonly<Record<string, string>> = {
   COPIA_DIFFERITA_IN_CORSO: 'la stessa scansione era già in caricamento',
 }
 
+/** Guasti di rete, 5xx, 423, 429 e imprevisti: l'ente non ha detto niente sulla copia. */
+const GUASTO_PASSEGGERO = /^(RENTRI_HTTP_(5\d\d|429|423)|ERRORE_IMPREVISTO)$/
+
 /** Perche' l'ultimo caricamento della scansione non e' riuscito, in parole; mai il codice. */
 export function motivoErroreScansione(codice: string): string {
+  if (GUASTO_PASSEGGERO.test(codice)) return 'l’ente non rispondeva o c’è stato un errore: riprova'
   return (
     MOTIVI_SCANSIONE[codice] ??
-    'per leggere il motivo premi «Carica all’ente» nella pagina delle copie cartacee'
+    'motivo non disponibile; il pulsante che carica la scansione ripete l’invio'
   )
 }
 

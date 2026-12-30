@@ -441,9 +441,24 @@ describe('RentriCopieCartaceeComponent', () => {
       expect(q('scansione-motivo-sc1')?.textContent).toContain(
         'l’ente non consente a questa unità locale di caricare la copia'
       )
-      expect(q('scansione-motivo-sc2')?.textContent).toContain('premi «Carica all’ente»')
+      expect(q('scansione-motivo-sc2')?.textContent).toContain('ripete l’invio')
       expect(q('scansione-motivo-sc2')?.textContent).not.toContain('CODICE_MAI_VISTO')
       expect(q('scansione-motivo-sc3')).toBeNull()
+    })
+
+    it('un guasto passeggero si dice come tale, senza codice', () => {
+      const codici = ['RENTRI_HTTP_503', 'RENTRI_HTTP_429', 'RENTRI_HTTP_423', 'ERRORE_IMPREVISTO']
+      setup('OPERATOR', [], {
+        scansioni: codici.map((erroreCodice, i) =>
+          scansione({ id: `sc${i}`, stato: 'IN_ERRORE', erroreCodice })
+        ),
+      })
+      fixture.detectChanges()
+      codici.forEach((_, i) =>
+        expect(q(`scansione-motivo-sc${i}`)?.textContent?.trim()).toBe(
+          'l’ente non rispondeva o c’è stato un errore: riprova'
+        )
+      )
     })
 
     it('a continuita chiusa «Carica all ente» invia la scansione salvata e ricarica gli elenchi', () => {

@@ -29,7 +29,7 @@ const MESSAGGI_PER_UNA_PERSONA: Readonly<Record<string, string>> = {
 }
 
 const MESSAGGIO_GENERICO =
-  'La scansione salvata non è stata caricata. Premi «Carica la scansione salvata» per leggere il motivo, o controlla la pagina «Copie cartacee» di RENTRI'
+  'La scansione salvata non è stata caricata. «Carica la scansione salvata» ripete l’invio: prima controlla il formulario sul portale RENTRI'
 
 /** Perche' un tentativo da ripetere non e' riuscito, in parole. */
 const MOTIVI_RIPROVABILI: Readonly<Record<string, string>> = {

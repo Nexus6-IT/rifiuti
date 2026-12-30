@@ -60,4 +60,11 @@ describe('traduciErroreScansione', () => {
       definitivo: false,
     })
   })
+
+  it('il ripiego dice che il pulsante ripete l’invio', () => {
+    const esito = traduciErroreScansione(DomainException.businessRuleViolation('MAI_VISTA', 'x'))
+
+    expect(esito).toMatchObject({ definitivo: true })
+    expect((esito as { messaggio: string }).messaggio).toContain('ripete l’invio')
+  })
 })
