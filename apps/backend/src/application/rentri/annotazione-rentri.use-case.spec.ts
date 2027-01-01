@@ -654,6 +654,39 @@ describe('AnnotazioneRentriUseCase', () => {
       })
     })
 
+    it.each([
+      ['di un altro contenuto', { testoSha256: 'altro' }, true],
+      ['senza hash (righe storiche)', null, false],
+    ])(
+      'firma ACCETTATA (annotazione) %s: la nostra resta firmabile = %s',
+      async (_n, payload, firmabile) => {
+        const a = ambiente({
+          azioni: ['AcquisizioneFirmaAnnotazione'],
+          annotazioniEnte: [
+            { annotazione: 'Annotazione in sospeso', identificativo_soggetto: CF_TENANT },
+          ],
+        })
+        await annotazioneNostraInSospeso(a)
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: FIR_ID,
+          operazione: 'AcquisizioneFirmaAnnotazione',
+          payload,
+          transazioneId: null,
+          esito: 'ACCETTATA',
+          dettaglioEnte: null,
+          statoFormularioDopo: null,
+          utenteId: null,
+        })
+        const esito = await a.useCase.firma({ firId: FIR_ID, tenantId: TENANT }).then(
+          () => 'firmata',
+          (e: { metadata: { rule: string } }) => e.metadata.rule
+        )
+        expect(esito).toBe(firmabile ? 'firmata' : 'ANNOTAZIONE_DI_ALTRO_SOGGETTO')
+        expect(a.completa.execute).toHaveBeenCalledTimes(firmabile ? 1 : 0)
+      }
+    )
+
     it('firma rifiutata dall ente (eccezione FIRMA_RENTRI_RIFIUTATA): RIFIUTATA nello storico, eccezione propagata', async () => {
       const a = ambiente({ azioni: ['AcquisizioneFirmaAnnotazione'] })
       await annotazioneNostraInSospeso(a)
@@ -859,6 +892,36 @@ describe('AnnotazioneRentriUseCase', () => {
       const dopo = (await domanda(a, { reinvioConfermato: prima })).metadata.conferma
 
       expect(dopo.pressoEnte).not.toBe(prima.pressoEnte)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
+    it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+      const a = ambiente({ annotazioniEnte: [nostraNonFirmata()] })
+      await invioSenzaEsito(a)
+      const vero = a.client.leggiFormulario.getMockImplementation() as (
+        ...x: unknown[]
+      ) => Promise<unknown>
+      let letture = 0
+      a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+        if (++letture === 1) {
+          await a.eventi.registra({
+            tenantId: TENANT,
+            firId: FIR_ID,
+            operazione: 'Annotazione',
+            payload: { numero_fir: 'UN-ALTRO' },
+            transazioneId: null,
+            esito: 'INCERTA',
+            dettaglioEnte: 'altro processo',
+            statoFormularioDopo: null,
+            utenteId: 'u2',
+          })
+        }
+        return vero(...x)
+      })
+      await expect(a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_IN_VERIFICA' }),
+      })
+      expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
       expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
     })
 

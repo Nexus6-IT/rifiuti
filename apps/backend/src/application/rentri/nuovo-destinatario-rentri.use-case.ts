@@ -45,7 +45,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -645,6 +645,16 @@ export class NuovoDestinatarioRentriUseCase {
     if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
 
     let completataSenzaErrore = false
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
+        )
+    )
     const esame = await esaminaTransazione(
       storico,
       soggetto,
@@ -653,7 +663,7 @@ export class NuovoDestinatarioRentriUseCase {
         completataSenzaErrore = transazione.stato === 'COMPLETATA' && !transazione.esito.errore
         return transazione
       },
-      riga => this.registraEvento(riga)
+      scrivi
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
@@ -691,7 +701,7 @@ export class NuovoDestinatarioRentriUseCase {
         // Transazione conclusa senza errore: basta il contenuto dell'ultima voce.
         (completataSenzaErrore && ultimo !== null && nostro(ultimo))
       if (presente) {
-        return this.adotta(fir, tenantId, pendente, correlationId)
+        return this.adotta(fir, tenantId, pendente, scrivi, correlationId)
       }
     }
     // I tentativi sostituiti: l'ente puo' averli messi prima di quelli registrati qui, quindi si tolgono dalle
@@ -699,7 +709,7 @@ export class NuovoDestinatarioRentriUseCase {
     const nonRegistrate = vociNonRegistrate(dellEnte, registrati)
     for (const pendente of altri) {
       if (giaRegistrato(pendente) || nonRegistrate.some(corrisponde(pendente))) {
-        return this.adotta(fir, tenantId, pendente, correlationId)
+        return this.adotta(fir, tenantId, pendente, scrivi, correlationId)
       }
     }
     if (!esame) return { esito: soggetto ? 'ASSENTE' : 'NIENTE_DA_VERIFICARE' }
@@ -739,6 +749,7 @@ export class NuovoDestinatarioRentriUseCase {
     fir: FIR,
     tenantId: string,
     pendente: EventoFirRentri,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
     correlationId?: string
   ): Promise<RisultatoRiconciliazione> {
     // Esito positivo dell'ente (accertato): lo snapshot nasce ora, una volta sola.
@@ -755,7 +766,7 @@ export class NuovoDestinatarioRentriUseCase {
       fir.rentriNumeroFir as string,
       correlationId
     )
-    await this.registraEvento(
+    await scrivi(
       rigaDiRiconciliazione(
         pendente,
         'ACCETTATA',

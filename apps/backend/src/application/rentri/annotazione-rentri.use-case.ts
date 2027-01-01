@@ -45,7 +45,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -687,11 +687,21 @@ export class AnnotazioneRentriUseCase {
   ): Promise<Riconciliazione> {
     const storico = await this.eventi.elenca(tenantId, fir.id)
     const { soggetto, altri } = this.daRiconciliare(storico, richiesta)
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
+        )
+    )
     const esame = await esaminaTransazione(
       storico,
       soggetto,
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
-      riga => this.registraEvento(riga)
+      scrivi
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
@@ -713,6 +723,7 @@ export class AnnotazioneRentriUseCase {
         pendente,
         annotazioni,
         dettaglio.stato_formulario ?? null,
+        scrivi,
         correlationId
       )
       if (adottato !== null) return { adottato, annotazioni }
@@ -751,6 +762,7 @@ export class AnnotazioneRentriUseCase {
     pendente: EventoFirRentri,
     annotazioni: AnnotazioneDellEnte[],
     statoFormularioDopo: string | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
     correlationId?: string
   ): Promise<string | null> {
     const identita = identitaAnnotazione(pendente.payload)
@@ -768,7 +780,7 @@ export class AnnotazioneRentriUseCase {
     const firmata = !daFirmare && annotazioni.some(a => a.firmata && nostra(a))
     if (!daFirmare && !firmata) return null
 
-    await this.registraEvento(
+    await scrivi(
       rigaDiRiconciliazione(
         pendente,
         'ACCETTATA',
@@ -960,13 +972,22 @@ export class AnnotazioneRentriUseCase {
     cf: string
   ): Promise<EventoFirRentri | null> {
     const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
+    // Una firma chiude solo l'annotazione con il suo hash; una riga storica senza hash chiude tutto.
+    const firmate = new Set<string>()
     for (const e of storico) {
-      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') return null
+      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { testoSha256?: unknown } | null)?.testoSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       // Un reset o un rollback accettati cambiano cio' che c'e' presso l'ente: lo storico precedente non vale.
       if (OPERAZIONI_CHE_AZZERANO.includes(e.operazione) && e.esito === 'ACCETTATA') return null
       if (e.operazione === OPERAZIONE_INVIO && e.esito === 'ACCETTATA') {
-        const soggetto = (e.payload as { identificativo_soggetto?: string } | null)
-          ?.identificativo_soggetto
+        const { identificativo_soggetto: soggetto, annotazione } = (e.payload ?? {}) as {
+          identificativo_soggetto?: string
+          annotazione?: string
+        }
+        if (firmate.has(sha256(String(annotazione ?? '')))) continue
         return soggetto && normalizzaCodiceFiscaleSoggetto(soggetto) === cf ? e : null
       }
     }

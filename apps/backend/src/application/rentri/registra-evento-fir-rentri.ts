@@ -40,3 +40,35 @@ export async function registraEventoFirRentri(
     })
   }
 }
+
+/**
+ * Scrittura delle righe di riconciliazione, con lo stesso compare-and-set di `registraInvio`: la riga entra solo
+ * se l'ultima dell'operazione e' ancora quella di `storico` (letto prima di interrogare l'ente) o l'ultima scritta
+ * da qui. Altrimenti non si sovrascrive cio' che ha scritto un altro: si solleva `superata()` e chi riprova
+ * rilegge lo storico. Un errore del database si registra nel log e si ingoia, come per le altre righe.
+ */
+export function scrittoreDiRiconciliazione(
+  eventi: IEventiFirRentriRepository,
+  logger: LoggerService,
+  storico: readonly { id: string; operazione: string }[],
+  operazione: string,
+  superata: () => Error
+): (riga: NuovoEventoFirRentri) => Promise<void> {
+  let visto = storico.find(r => r.operazione === operazione)?.id ?? null
+  return async riga => {
+    let scritta: { id: string } | null
+    try {
+      scritta = await eventi.registraInvio(riga, visto)
+    } catch (errore) {
+      logger.error('Scrittura dello storico RENTRI non riuscita', errore as Error, {
+        firId: riga.firId,
+        tenantId: riga.tenantId,
+        operazione: riga.operazione,
+        esito: riga.esito,
+      })
+      return
+    }
+    if (!scritta) throw superata()
+    visto = scritta.id
+  }
+}

@@ -52,7 +52,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   SessioneFirmaGiaApertaError,
@@ -734,6 +734,14 @@ export class TrasbordoParzialeRentriUseCase {
     // invia, `registraInvio` ferma la richiesta.
     const storico = riconciliazione.visto
     const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
+    // Sullo storico «visto»: con il compare-and-set di `registraInvio`, la stessa conferma non vale due volte
+    // neppure a prenotazione scaduta.
+    if (contesto.sostituisce && this.confermaGiaUsata(storico, contesto.sostituisce)) {
+      throw this.inVerifica(
+        `Questa conferma è già stata usata da un altro invio: il formulario figlio ${numeroFiglio} è stato creato ` +
+          "ma non dichiarato. Prima di usare «Riprova» controlla lo storico e i trasbordi presso l'ente."
+      )
+    }
     const confermato =
       this.verificaConferma(storico, numeroFiglio, riconciliazione, contesto, origine.id) ??
       contesto.sostituisce ??
@@ -941,7 +949,8 @@ export class TrasbordoParzialeRentriUseCase {
     origine: FIR,
     tenantId: string,
     numeroFiglio: string,
-    stato: StatoFormulario | null
+    stato: StatoFormulario | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>
   ): Promise<void> {
     const storico = await this.eventi.elenca(tenantId, origine.id)
     const giaChiuso = storico.some(
@@ -956,7 +965,7 @@ export class TrasbordoParzialeRentriUseCase {
         e.operazione === OPERAZIONE_INVIO &&
         stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
     )
-    await this.registraEvento({
+    await scrivi({
       tenantId,
       firId: origine.id,
       operazione: OPERAZIONE_INVIO,
@@ -994,15 +1003,23 @@ export class TrasbordoParzialeRentriUseCase {
     tenantId: string,
     numeroFiglio: string
   ): Promise<Riconciliazione> {
-    const { aperto, delFiglio } = this.invioSenzaEsito(
-      await this.eventi.elenca(tenantId, origine.id),
-      numeroFiglio
+    const letto = await this.eventi.elenca(tenantId, origine.id)
+    const { aperto, delFiglio } = this.invioSenzaEsito(letto, numeroFiglio)
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      letto,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
+        )
     )
     const esame = await esaminaTransazione(
       delFiglio,
       aperto,
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
-      riga => this.registraEvento(riga)
+      scrivi
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
@@ -1020,7 +1037,7 @@ export class TrasbordoParzialeRentriUseCase {
     const trasbordi = trasbordiDelDettaglio(dettaglio.dati_trasbordi_parziali)
     if (trasbordi.some(t => stessoNumeroFir(t.numeroFir, numeroFiglio))) {
       const stato = (dettaglio.stato_formulario as StatoFormulario) ?? null
-      await this.chiudiComeRiconciliata(origine, tenantId, numeroFiglio, stato)
+      await this.chiudiComeRiconciliata(origine, tenantId, numeroFiglio, stato, scrivi)
       return { presente: { stato }, trasbordi, visto }
     }
     if (!esame) return { trasbordi, visto }
@@ -1152,8 +1169,15 @@ export class TrasbordoParzialeRentriUseCase {
       const { aperto } = this.invioSenzaEsito(storico, numero)
       if (!aperto) continue
       // Gia' confermato da un invio successivo non rifiutato: la domanda ha avuto risposta.
-      const successivo = storico.find(r => tentativoSostituito(r) === aperto.id)
-      if (successivo && successivo.esito !== 'RIFIUTATA') continue
+      if (this.confermaGiaUsata(storico, aperto.id)) {
+        // Chi rimanda quella conferma ripete la richiesta gia' eseguita: non vale due volte.
+        if (comando.reinvioConfermato?.tentativo === aperto.id) {
+          throw this.inVerifica(
+            'Questa conferma è già stata usata da un altro invio del trasbordo parziale: controlla lo storico.'
+          )
+        }
+        continue
+      }
       const esame = await this.riconciliaInvioSenzaEsito(origine, tenantId, numero)
       if (esame.presente) {
         throw DomainException.businessRuleViolation(
@@ -1191,6 +1215,12 @@ export class TrasbordoParzialeRentriUseCase {
       tentativo,
     })
     return tentativo
+  }
+
+  /** Un invio successivo non rifiutato porta la traccia della conferma di quel tentativo (storico dal piu' recente). */
+  private confermaGiaUsata(storico: readonly EventoFirRentri[], tentativo: string): boolean {
+    const successivo = storico.find(r => tentativoSostituito(r) === tentativo)
+    return !!successivo && successivo.esito !== 'RIFIUTATA'
   }
 
   /** Un figlio non ancora dichiarato sull'origine blocca un nuovo trasbordo: si porta avanti quello. */
