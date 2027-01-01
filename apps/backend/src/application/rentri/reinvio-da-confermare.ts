@@ -3,7 +3,7 @@ import { eRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.
 import type { EsitoFormulario } from '../../infrastructure/rentri/rentri-api.client'
 import { DomainException } from '../../domain/shared/domain-exception'
 import { STATUS_RIFIUTO_CERTO } from './carica-copia-cartacea.use-case'
-import { EventoFirRentri } from './eventi-fir-rentri.port'
+import { EventoFirRentri, NuovoEventoFirRentri } from './eventi-fir-rentri.port'
 import { richiestaDiConferma } from './richiesta-di-conferma'
 
 /**
@@ -157,4 +157,115 @@ export function invioAperto(
     return sostituito ? aperta(storico.find(r => r.id === sostituito)) : null
   }
   return null
+}
+
+/** La riga che chiude (o adotta) un invio rimasto senza esito, con i suoi dati. */
+export function rigaDiRiconciliazione(
+  pendente: EventoFirRentri,
+  esito: 'ACCETTATA' | 'RIFIUTATA',
+  dettaglio: string,
+  statoFormularioDopo: string | null
+): NuovoEventoFirRentri {
+  const { tenantId, firId, operazione, payload, transazioneId, utenteId } = pendente
+  return {
+    tenantId,
+    firId,
+    operazione,
+    payload,
+    transazioneId,
+    utenteId,
+    esito,
+    // Una riga RIFIUTATA di un nuovo invio confermato non deve nascondere quello che sostituiva.
+    dettaglioEnte:
+      esito === 'RIFIUTATA' ? conTraccia(tentativoSostituito(pendente), dettaglio) : dettaglio,
+    statoFormularioDopo,
+  }
+}
+
+/**
+ * Primo passo della riconciliazione, uguale per tutte le operazioni: la transazione del tentativo aperto.
+ * `IN_ELABORAZIONE`: si aspetta. Conclusa con errore: `RIFIUTATA` e si passa al tentativo che sostituiva.
+ * Altrimenti il tentativo da cercare nel dettaglio dell'ente; `null`: nessuno.
+ */
+export async function esaminaTransazione(
+  storico: readonly EventoFirRentri[],
+  aperto: EventoFirRentri | null,
+  leggiStato: (transazioneId: string) => Promise<Parameters<typeof classificaTransazione>[0]>,
+  registra: (riga: NuovoEventoFirRentri) => Promise<void>
+): Promise<
+  { pendente: EventoFirRentri; ancoraInElaborazione: boolean } | 'IN_ELABORAZIONE' | null
+> {
+  let pendente = aperto
+  while (pendente) {
+    if (!pendente.transazioneId) return { pendente, ancoraInElaborazione: false }
+    const esito = classificaTransazione(
+      await leggiStato(pendente.transazioneId),
+      pendente.createdAt
+    )
+    if (esito === 'IN_ELABORAZIONE') return esito
+    if (esito !== 'RIFIUTATA') {
+      return { pendente, ancoraInElaborazione: esito === 'ANCORA_IN_ELABORAZIONE' }
+    }
+    await registra(
+      rigaDiRiconciliazione(
+        pendente,
+        'RIFIUTATA',
+        "riconciliata: l'ente ha concluso la transazione con errore",
+        null
+      )
+    )
+    const sostituito = tentativoSostituito(pendente)
+    pendente = storico.find(r => r.id === sostituito) ?? null
+  }
+  return null
+}
+
+/** Senza una conferma valida per quel tentativo e quell'elenco solleva la domanda; restituisce il tentativo. */
+export function esigiConferma(
+  domanda: Omit<Parameters<typeof domandaDiReinvio>[0], 'pressoEnte'> & {
+    voci: readonly string[]
+    conferma: ConfermaReinvio | undefined
+  }
+): string {
+  const { voci, conferma, ...resto } = domanda
+  const pressoEnte = improntaPressoEnte(voci)
+  if (!confermaValida(conferma, resto.tentativo.id, pressoEnte)) {
+    throw domandaDiReinvio({ ...resto, pressoEnte })
+  }
+  return resto.tentativo.id
+}
+
+/** La stessa operazione gia' accettata, e non azzerata da un reset o un rollback successivi. */
+export function accettataInPrecedenza(
+  storico: readonly EventoFirRentri[],
+  operazione: string,
+  stessa: (payload: unknown) => boolean
+): boolean {
+  for (const riga of storico) {
+    if (riga.esito !== 'ACCETTATA') continue
+    if (riga.operazione === 'Reset' || riga.operazione === 'RollbackFirma') return false
+    if (riga.operazione === operazione && stessa(riga.payload)) return true
+  }
+  return false
+}
+
+/** Cio' che si scrive e si dice quando {@link eRifiutoCerto}: risposta dell'ente o richiesta mai partita. */
+export function motivoRifiutoCerto(errore: unknown): {
+  nonPartita: boolean
+  /** Per il messaggio all'utente. */
+  motivo: string
+  /** Per `dettaglioEnte`. */
+  registrato: string
+} {
+  if (eRichiestaNonPartita(errore)) {
+    const motivo = motivoNonPartita(errore)
+    return { nonPartita: true, motivo, registrato: motivo }
+  }
+  const { status, problemTitle, problemDetail } = errore as {
+    status?: number
+    problemTitle?: string
+    problemDetail?: string
+  }
+  const motivo = [problemTitle, problemDetail].filter(Boolean).join(': ')
+  return { nonPartita: false, motivo, registrato: `${status} ${motivo}`.trim() }
 }
