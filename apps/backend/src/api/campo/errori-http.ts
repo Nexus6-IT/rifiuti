@@ -44,9 +44,9 @@ import {
  * Errori di dominio dell'app campo tradotti in HTTP, con messaggi senza id.
  *
  * `appDaAggiornare`: la richiesta di invio e' di un'app che non dice per quale azienda e' nata la
- * voce (scheda aperta prima dell'aggiornamento). Un suo 404 puo' voler dire solo che l'utente ha
- * cambiato azienda, e quell'app su 404 scarta la voce (di una foto cancella anche i byte): si
- * risponde 426, che conserva e ritenta, con l'invito a riaprire l'app.
+ * voce (versione vecchia, ancora aperta o in cache). Un suo 404 puo' voler dire solo che la voce e'
+ * di un'azienda diversa da quella del token, e quell'app su 404 scarta la voce (di una foto cancella
+ * anche i byte): si risponde 426, che conserva e ritenta, con l'invito a riaprire l'app.
  */
 export async function comeHttpCampo<R>(
   fn: () => Promise<R>,
@@ -67,7 +67,7 @@ export async function comeHttpCampo<R>(
         throw new HttpException(
           {
             message:
-              'L’app non è aggiornata: chiudila del tutto e riaprila. Quanto inserito resta sul telefono.',
+              'L’app non è aggiornata: chiudila del tutto e riaprila; se l’avviso resta, ripeti. Quanto inserito resta sul telefono.',
             error: 'APP_DA_AGGIORNARE',
           },
           426 // Upgrade Required: HttpStatus di questa versione non lo elenca
