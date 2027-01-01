@@ -1679,7 +1679,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <p-dialog
       header="Aggiungi un'annotazione"
       [visible]="annotazioneDialogVisible()"
-      (visibleChange)="cambiaVisibilita(annotazioneDialogVisible, $event)"
+      (visibleChange)="cambiaVisibilita(annotazioneDialogVisible, $event, annotazioneInCorso())"
+      [closable]="!annotazioneInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-annotazione-dialog"
@@ -1714,6 +1715,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="annotazioneInCorso()"
           (onClick)="annotazioneDialogVisible.set(false)"
           data-testid="fir-detail-rentri-annotazione-cancel"
         />
@@ -1731,7 +1733,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <p-dialog
       header="Dichiara una sosta tecnica"
       [visible]="sostaDialogVisible()"
-      (visibleChange)="cambiaVisibilita(sostaDialogVisible, $event)"
+      (visibleChange)="cambiaVisibilita(sostaDialogVisible, $event, sostaInCorso())"
+      [closable]="!sostaInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-sosta-dialog"
@@ -1794,6 +1797,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="sostaInCorso()"
           (onClick)="sostaDialogVisible.set(false)"
           data-testid="fir-detail-rentri-sosta-cancel"
         />
@@ -1811,7 +1815,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <p-dialog
       header="Trasbordo totale a un nuovo trasportatore"
       [visible]="trasbordoDialogVisible()"
-      (visibleChange)="cambiaVisibilita(trasbordoDialogVisible, $event)"
+      (visibleChange)="cambiaVisibilita(trasbordoDialogVisible, $event, trasbordoInCorso())"
+      [closable]="!trasbordoInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-trasbordo-dialog"
@@ -1924,6 +1929,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="trasbordoInCorso()"
           (onClick)="trasbordoDialogVisible.set(false)"
           data-testid="fir-detail-rentri-trasbordo-cancel"
         />
@@ -1941,7 +1947,8 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <p-dialog
       header="Nuovo destinatario del rifiuto"
       [visible]="destinatarioDialogVisible()"
-      (visibleChange)="cambiaVisibilita(destinatarioDialogVisible, $event)"
+      (visibleChange)="cambiaVisibilita(destinatarioDialogVisible, $event, destinatarioInCorso())"
+      [closable]="!destinatarioInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-destinatario-dialog"
@@ -1989,6 +1996,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="destinatarioInCorso()"
           (onClick)="destinatarioDialogVisible.set(false)"
           data-testid="fir-detail-rentri-destinatario-cancel"
         />
@@ -4239,8 +4247,13 @@ export class FirDetailComponent implements OnInit {
    * Chiusura chiesta da un dialog (X o Esc). Il listener Esc del `p-dialog` non controlla lo zIndex: senza questo
    * filtro l'Esc dato alla domanda chiuderebbe anche il dialog sotto, perdendo i dati.
    */
-  protected cambiaVisibilita(dialog: WritableSignal<boolean>, visibile: boolean): void {
-    if (!this.confermaReinvioAperta()) dialog.set(visibile)
+  protected cambiaVisibilita(
+    dialog: WritableSignal<boolean>,
+    visibile: boolean,
+    invioInCorso: boolean
+  ): void {
+    // A invio in corso nemmeno Esc: si riscriverebbe il dialog e la domanda rimanderebbe i dati vecchi.
+    if (!this.confermaReinvioAperta() && !invioInCorso) dialog.set(visibile)
   }
 
   /**

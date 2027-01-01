@@ -5638,6 +5638,36 @@ describe('FirDetailComponent', () => {
       })
     }
 
+    for (const caso of casi.filter(c => c.dialog)) {
+      it(`${caso.nome}: a invio in corso niente Annulla, X o Esc`, async () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegato))
+        fixture.detectChanges()
+        ;(rentriFirLifecycleService[caso.metodo] as jasmine.Spy).and.returnValue(NEVER)
+        caso.prepara()
+        await assesta()
+        const annulla = () =>
+          Array.from(
+            (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+              '.p-dialog-footer button'
+            )
+          ).find(b => b.textContent?.trim() === 'Annulla')!
+        expect(annulla().disabled).toBeFalse()
+        expect(nelDom('.p-dialog-header-close')).toBeTruthy()
+
+        caso.invia()
+        await assesta()
+        premiEsc()
+        await assesta()
+
+        expect(annulla().disabled).toBeTrue()
+        expect(nelDom('.p-dialog-header-close')).toBeFalsy()
+        expect(
+          ((component as unknown as Record<string, unknown>)[caso.dialog!] as () => boolean)()
+        ).toBeTrue()
+      })
+    }
+
     for (const caso of casi) {
       describe(caso.nome, () => {
         const servizio = () => rentriFirLifecycleService[caso.metodo] as jasmine.Spy
