@@ -476,6 +476,7 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
       o: {
         status?: 'COMPLETED' | 'SYNCED_TO_RENTRI' | 'AWAITING_PRODUCER'
         importato?: boolean
+        ruoli?: string[]
       } = {}
     ) {
       const { id } = await fir(a, {
@@ -489,7 +490,7 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
             firId: id,
             tenantId: a.tenantId,
             userId: a.utenteId,
-            role: RUOLI[i],
+            role: o.ruoli?.[i] ?? RUOLI[i],
             signedAt: new Date(Date.UTC(2026, 2, 1, ora)),
             signatureValue: 'x',
             certificateHash: 'x',
@@ -532,6 +533,15 @@ describe('Analytics dashboard: Postgres reale, ruolo wasteflow_app', () => {
       await firFirmato(altra, [0, 23])
 
       expect(await medio(a)).toBe(7)
+    })
+
+    it('PRODUTTORE (ciclo di vita) e PRODUCER (QES) sono lo stesso soggetto: una firma sola', async () => {
+      const a = await azienda()
+      await firFirmato(a, [8, 20], { ruoli: ['PRODUTTORE', 'PRODUCER'] }) // un solo soggetto: escluso
+      // produttore alle 8 e di nuovo (QES) alle 20, trasportatore alle 10: 2 ore, non 12
+      await firFirmato(a, [8, 10, 20], { ruoli: ['PRODUTTORE', 'CARRIER', 'PRODUCER'] })
+
+      expect(await medio(a)).toBe(2)
     })
 
     it('nessun FIR con due firme: null, non zero', async () => {
