@@ -26,6 +26,8 @@ const RESIDUI_PRIMENG = [
   '.p-tooltip',
   '.p-datepicker-panel',
   '.p-sidebar-mask',
+  '.p-menu-overlay',
+  '.p-tieredmenu-overlay',
 ].join(',')
 
 beforeEach(() => {
@@ -49,5 +51,18 @@ beforeAll(() => {
     const piede = this.footerViewChild?.nativeElement
     if (campo) queueMicrotask(() => (campo as HTMLElement).focus())
     else if (piede && el !== piede) this.focus(piede)
+  }
+})
+
+/** L'ordine fra i due spec e' casuale: ciascuno verifica il body, poi lascia un menu aperto. */
+describe('pulizia fra uno spec e l’altro', () => {
+  const MENU = '.p-menu-overlay, .p-tieredmenu-overlay'
+  for (const classe of ['p-menu-overlay', 'p-tieredmenu-overlay']) {
+    it(`il menu lasciato aperto da un altro spec non resta nel body (${classe})`, () => {
+      expect(document.body.querySelectorAll(MENU).length).toBe(0)
+      const menu = document.createElement('div')
+      menu.className = classe
+      document.body.appendChild(menu)
+    })
   }
 })
