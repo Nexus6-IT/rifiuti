@@ -747,13 +747,11 @@ personale. Identificativi esteri senza CF ne' P.IVA nel tenant restano fuori (il
 
 Esito incerto: il POST non si ritenta e la tratta locale non nasce. La riconciliazione (invio nuovo, `firma`, o il
 pulsante «Verifica con l'ente», `POST .../trasbordo-totale/verifica`) confronta SOLO l'identita' (CF del nuovo
-trasportatore, inizio, conducente), firmato o no: la firma e' del nuovo trasportatore e puo' arrivare prima.
-
-Da verificare alla demo (secondo trasbordo): `dati_trasbordo_totale` e' UNO solo. Se il nostro invio incerto e'
-stato registrato e firmato e il nuovo trasportatore ne fa a sua volta un altro, la verifica del mittente vede un
-trasbordo «diverso»: senza `transazioneId` chiude l'invio come RIFIUTATA (esito `ALTRO_TRASBORDO`, nessuna tratta),
-con `transazioneId` resta 409 `TRASBORDO_TOTALE_IN_VERIFICA` perche' lo stato della transazione si legge solo come
-«in elaborazione o no». Se la demo conferma che un secondo trasbordo e' ammesso, usare l'esito della transazione.
+trasportatore, inizio, conducente), firmato o no: la firma e' del nuovo trasportatore e puo' arrivare prima. Se
+l'ente non lo mostra, o ne mostra uno diverso, vale la regola di §8.4 «Reinvio dopo un invio senza esito»: la
+verifica risponde `ASSENTE` o `ALTRO_TRASBORDO` e l'invio resta aperto; al nuovo invio decide `/azioni` e, se il
+trasbordo e' ancora consentito, si chiede la conferma. Un trasbordo diverso (per esempio un secondo trasbordo del
+nuovo trasportatore) non blocca quindi senza fine.
 
 Limiti noti (stessi dell'annotazione, §8.3, e della sosta, §8.4): lo stato si controlla solo al POST; non si
 verifica che l'invio sia del trasportatore che ha in carico il rifiuto; non si modella «copia gia' restituita con

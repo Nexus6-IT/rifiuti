@@ -111,6 +111,8 @@ describe('RentriFirLifecycleController — trasbordo totale', () => {
       'TRASBORDO_TOTALE_DA_FIRMARE',
       'TRASBORDO_TOTALE_DI_ALTRO_SOGGETTO',
       'TRASBORDO_TOTALE_IN_VERIFICA',
+      'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
+      'TRASBORDO_TOTALE_GIA_REGISTRATO',
       'TRASBORDO_TOTALE_ESITO_INCERTO',
       'SESSIONE_FIRMA_IN_CORSO',
     ])('%s: 409 con codice stabile e messaggio per l utente', async codice => {

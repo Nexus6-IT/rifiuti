@@ -160,6 +160,8 @@ const RULE_CONFLITTO = new Set([
   'TRASBORDO_TOTALE_DA_FIRMARE',
   'TRASBORDO_TOTALE_DI_ALTRO_SOGGETTO',
   'TRASBORDO_TOTALE_IN_VERIFICA',
+  'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
+  'TRASBORDO_TOTALE_GIA_REGISTRATO',
   // Esito ignoto: non e' un errore del server ne' un rifiuto, e' uno stato da verificare (mai un 500 generico).
   'TRASBORDO_TOTALE_ESITO_INCERTO',
   'TRASBORDO_TOTALE_FIRMA_NON_TUA',
@@ -1042,7 +1044,7 @@ export class RentriFirLifecycleController {
   @ApiResponse({
     status: 409,
     description:
-      'OPERAZIONE_NON_DISPONIBILE, TRASBORDO_TOTALE_SOGGETTO_NON_NEL_FIR, TRASBORDO_TOTALE_DA_FIRMARE, TRASBORDO_TOTALE_DI_ALTRO_SOGGETTO, TRASBORDO_TOTALE_IN_VERIFICA, TRASBORDO_TOTALE_ESITO_INCERTO o SESSIONE_FIRMA_IN_CORSO',
+      'OPERAZIONE_NON_DISPONIBILE, TRASBORDO_TOTALE_SOGGETTO_NON_NEL_FIR, TRASBORDO_TOTALE_DA_FIRMARE, TRASBORDO_TOTALE_DI_ALTRO_SOGGETTO, TRASBORDO_TOTALE_IN_VERIFICA, TRASBORDO_TOTALE_ESITO_INCERTO, TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato), TRASBORDO_TOTALE_GIA_REGISTRATO o SESSIONE_FIRMA_IN_CORSO',
   })
   async dichiaraTrasbordoTotale(
     @Param('id') firId: string,
@@ -1067,6 +1069,7 @@ export class RentriFirLifecycleController {
         dataOraInizioTrasporto: dto.dataOraInizioTrasporto,
         presaInCaricoRimorchioPrecedente: dto.presaInCaricoRimorchioPrecedente,
         annotazioni: dto.annotazioni,
+        reinvioConfermato: dto.reinvioConfermato,
         utenteId: userId,
         correlationId: dto.correlationId,
       })

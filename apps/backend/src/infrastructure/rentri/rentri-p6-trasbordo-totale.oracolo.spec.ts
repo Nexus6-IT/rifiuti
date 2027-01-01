@@ -750,7 +750,7 @@ describe('P6 — trasbordo totale contro la fake RENTRI (in-process)', () => {
       }
     }, 60000)
 
-    it('INCERTA -> assente: l ente non lo mostra, passata la finestra si chiude RIFIUTATA e si reinvia UNA volta; la tratta nasce solo dal reinvio', async () => {
+    it('INCERTA -> assente: l ente non lo mostra, passata la finestra si chiede e, confermato, un solo trasbordo presso l ente; la tratta nasce solo dal reinvio', async () => {
       const tenantId = 'tenant-oracolo-p6-r2'
       const numeroFir = 'BCDFGH00088ZH'
       const { fir, client, trasbordo, eventi, datiViaggio } = await preparaMittente(
@@ -783,20 +783,28 @@ describe('P6 — trasbordo totale contro la fake RENTRI (in-process)', () => {
         expect(invia).toHaveBeenCalledTimes(1)
         expect(datiViaggio.scritture).toEqual([])
 
-        // Passata la finestra: si chiude come RIFIUTATA e si reinvia.
+        // Passata la finestra: si chiede; solo con la conferma si reinvia.
         const incerta = (await eventi.elenca(tenantId, fir.id)).find(e => e.esito === 'INCERTA')!
         incerta.createdAt = new Date(Date.now() - 3600_000)
         invia.mockRestore()
         const reinvio = jest.spyOn(client, 'inviaTrasbordoTotale')
 
-        const esito = await trasbordo.invia({ firId: fir.id, tenantId, ...COMANDO })
+        const domanda = await trasbordo.invia({ firId: fir.id, tenantId, ...COMANDO }).catch(e => e)
+        expect(domanda.metadata.rule).toBe('TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE')
+        expect(reinvio).not.toHaveBeenCalled()
+
+        const esito = await trasbordo.invia({
+          firId: fir.id,
+          tenantId,
+          ...COMANDO,
+          reinvioConfermato: domanda.metadata.conferma,
+        })
 
         expect(esito.trattaLocaleCreata).toBe(true)
         expect(reinvio).toHaveBeenCalledTimes(1)
         expect(await storico(eventi, tenantId, fir.id)).toEqual([
           ['TrasbordoTotale', 'INVIATA'],
           ['TrasbordoTotale', 'INCERTA'],
-          ['TrasbordoTotale', 'RIFIUTATA'],
           ['TrasbordoTotale', 'INVIATA'],
           ['TrasbordoTotale', 'ACCETTATA'],
         ])
