@@ -586,6 +586,38 @@ describe('SostaTecnicaRentriUseCase', () => {
       )
     })
 
+    it.each([
+      ['di un altro contenuto', { sostaSha256: 'altro' }, true],
+      ['senza hash (righe storiche)', null, false],
+    ])(
+      'firma ACCETTATA (sosta) %s: la nostra resta firmabile = %s',
+      async (_n, payload, firmabile) => {
+        const a = ambiente({ soste: [{ ...CORPO, dati_firma: null }] })
+        await sostaNostraInSospeso(a)
+        a.getAzioni.execute.mockReset()
+        a.getAzioni.execute.mockResolvedValue({
+          azioni: [{ operazione: 'AcquisizioneFirmaSostaTecnica' }],
+        })
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: FIR_ID,
+          operazione: 'AcquisizioneFirmaSostaTecnica',
+          payload,
+          transazioneId: null,
+          esito: 'ACCETTATA',
+          dettaglioEnte: null,
+          statoFormularioDopo: null,
+          utenteId: null,
+        })
+        const esito = await a.useCase.firma({ firId: FIR_ID, tenantId: TENANT }).then(
+          () => 'firmata',
+          (e: { metadata: { rule: string } }) => e.metadata.rule
+        )
+        expect(esito).toBe(firmabile ? 'firmata' : 'SOSTA_TECNICA_DI_ALTRO_SOGGETTO')
+        expect(a.completa.execute).toHaveBeenCalledTimes(firmabile ? 1 : 0)
+      }
+    )
+
     it('un Reset accettato dopo la sosta la toglie dallo storico «in sospeso»', async () => {
       const a = ambiente({ soste: [{ ...CORPO, dati_firma: null }] })
       await sostaNostraInSospeso(a)

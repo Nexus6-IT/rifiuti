@@ -972,13 +972,22 @@ export class AnnotazioneRentriUseCase {
     cf: string
   ): Promise<EventoFirRentri | null> {
     const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
+    // Una firma chiude solo l'annotazione con il suo hash; una riga storica senza hash chiude tutto.
+    const firmate = new Set<string>()
     for (const e of storico) {
-      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') return null
+      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { testoSha256?: unknown } | null)?.testoSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       // Un reset o un rollback accettati cambiano cio' che c'e' presso l'ente: lo storico precedente non vale.
       if (OPERAZIONI_CHE_AZZERANO.includes(e.operazione) && e.esito === 'ACCETTATA') return null
       if (e.operazione === OPERAZIONE_INVIO && e.esito === 'ACCETTATA') {
-        const soggetto = (e.payload as { identificativo_soggetto?: string } | null)
-          ?.identificativo_soggetto
+        const { identificativo_soggetto: soggetto, annotazione } = (e.payload ?? {}) as {
+          identificativo_soggetto?: string
+          annotazione?: string
+        }
+        if (firmate.has(sha256(String(annotazione ?? '')))) continue
         return soggetto && normalizzaCodiceFiscaleSoggetto(soggetto) === cf ? e : null
       }
     }

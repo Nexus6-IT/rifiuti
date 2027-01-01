@@ -940,10 +940,19 @@ export class SostaTecnicaRentriUseCase {
    */
   private async sostaInSospeso(tenantId: string, firId: string): Promise<EventoFirRentri | null> {
     const storico = await this.eventi.elenca(tenantId, firId) // dal piu' recente
+    // Una firma chiude solo la sosta con il suo hash; una riga storica senza hash chiude tutto.
+    const firmate = new Set<string>()
     for (const e of storico) {
-      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') return null
+      if (e.operazione === OPERAZIONE_FIRMA && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { sostaSha256?: unknown } | null)?.sostaSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       if (OPERAZIONI_CHE_AZZERANO.includes(e.operazione) && e.esito === 'ACCETTATA') return null
-      if (e.operazione === OPERAZIONE_INVIO && e.esito === 'ACCETTATA') return e
+      if (e.operazione === OPERAZIONE_INVIO && e.esito === 'ACCETTATA') {
+        const corpo = corpoDaPayload(e.payload)
+        if (!corpo || !firmate.has(sostaSha256(corpo))) return e
+      }
     }
     return null
   }
