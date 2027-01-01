@@ -4,7 +4,10 @@
 
 import { ListFIRsQueryHandler } from './list-firs.handler'
 import { ListFIRsQuery } from './list-firs.query'
-import { IFIRRepository } from '../../../domain/fir/repositories/fir-repository.interface'
+import {
+  IFIRRepository,
+  OpzioniElencoFir,
+} from '../../../domain/fir/repositories/fir-repository.interface'
 import { FIR, FIRStato } from '../../../domain/fir/aggregates/fir.aggregate'
 import { formattaNumeroFir } from '../../../domain/fir/numero-fir'
 import { UnitaMisura } from '../../../domain/fir/value-objects/quantita'
@@ -154,6 +157,27 @@ describe('ListFIRsQueryHandler', () => {
       expect(result.value.total).toBe(2)
       expect(result.value.totalPages).toBe(1)
       expect(result.value.nonLeggibili).toBe(0)
+    })
+
+    it('illeggibile solo con le relazioni: esce da total sulla pagina che lo contiene', async () => {
+      const firs = Array.from({ length: 11 }, () => createFIR('tenant-123'))
+      repository.addFIRs(firs)
+      jest
+        .spyOn(repository, 'findByIds')
+        .mockImplementation(async (ids: string[], _t?: string, opzioni?: OpzioniElencoFir) => {
+          if (ids.includes(firs[10].id)) opzioni?.onNonLeggibile?.(firs[10].id)
+          return firs.filter(f => ids.includes(f.id) && f.id !== firs[10].id)
+        })
+      const pagina = async (page: number) =>
+        (
+          await handler.execute(
+            new ListFIRsQuery('tenant-123', 'user-123', undefined, { page, limit: 10 })
+          )
+        ).value
+
+      // Limite noto: le altre pagine non caricano le sue relazioni e lo contano ancora.
+      expect(await pagina(1)).toMatchObject({ total: 11, nonLeggibili: 0 })
+      expect(await pagina(2)).toMatchObject({ total: 10, nonLeggibili: 1, items: [] })
     })
 
     it('should list all FIRs for tenant', async () => {
