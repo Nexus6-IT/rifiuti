@@ -4271,7 +4271,12 @@ export class FirDetailComponent implements OnInit {
     this.confermaReinvioAperta.set(true)
     this.confirmationService.confirm({
       header: 'L’operazione può risultare due volte',
-      message: this.extractError(err, 'Un invio precedente è rimasto senza esito.'),
+      // `p-confirmDialog` mette il messaggio in `innerHTML` e dentro c'e' testo scritto dall'utente (luogo,
+      // ragione sociale): va letto com'e', non interpretato.
+      message: this.extractError(err, 'Un invio precedente è rimasto senza esito.')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;'),
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Invia lo stesso',
       rejectLabel: 'Non inviare',

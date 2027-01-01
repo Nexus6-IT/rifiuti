@@ -5668,6 +5668,15 @@ describe('FirDetailComponent', () => {
       })
     }
 
+    it('il testo dell’utente nel messaggio si legge com’è, non diventa HTML', async () => {
+      const messaggio = 'Sosta a <b>piazzale</b> & <deposito>'
+      await apriDomanda(casi[1], messaggio)
+
+      const testo = nelDom('.p-confirm-dialog-message')!
+      expect(testo.textContent).toBe(messaggio)
+      expect(testo.children.length).toBe(0)
+    })
+
     for (const caso of casi) {
       describe(caso.nome, () => {
         const servizio = () => rentriFirLifecycleService[caso.metodo] as jasmine.Spy
