@@ -3584,6 +3584,35 @@ describe('FirDetailComponent', () => {
       expect(el().querySelector(BANNER)).toBeFalsy()
     })
 
+    // r5: come il backend, una firma chiude solo l'invio con il suo stesso contenuto.
+    const firmaDi = (hash: string): EventoFirRentri => ({
+      ...eventoAnnotazione(),
+      id: 'ev-firma',
+      operazione: 'AcquisizioneFirmaAnnotazione',
+      payload: { testoSha256: hash },
+    })
+    const HASH = '68367ac9e1fdcc53ae0aa1e6cfffb452d94e441dba45f1596863c634f5735a5a'
+    const inSospeso = (...eventi: EventoFirRentri[]): string | null => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+      fixture.detectChanges()
+      return component['annotazioneDaFirmare']()
+    }
+
+    it('firma con il contenuto di un altro invio: il nostro resta da firmare', () => {
+      expect(inSospeso(firmaDi('f'.repeat(64)), eventoAnnotazione())).not.toBeNull()
+    })
+
+    it('firma con lo stesso contenuto: non c’è più nulla da firmare', () => {
+      expect(inSospeso(firmaDi(HASH), eventoAnnotazione())).toBeNull()
+    })
+
+    it('firmato l’ultimo invio, resta da firmare quello precedente diverso', () => {
+      const prima = { ...eventoAnnotazione('Seconda nota'), id: 'ev-prima' }
+      expect(inSospeso(firmaDi(HASH), eventoAnnotazione(), prima)).toContain('Seconda nota')
+    })
+
     it('R1: un invio chiuso come RIFIUTATA non e da firmare', () => {
       preparaFirLegato('OPERATOR', firLegato, 'AcquisizioneFirmaAnnotazione', 'Reset')
       rentriFirLifecycleService.eventi.and.returnValue(
@@ -3827,6 +3856,35 @@ describe('FirDetailComponent', () => {
       component['sostaSospensione'] = sospensione
       component['sostaRipresa'] = ripresa
     }
+
+    // r5: come il backend, una firma chiude solo l'invio con il suo stesso contenuto.
+    const firmaDi = (hash: string): EventoFirRentri => ({
+      ...eventoSosta(),
+      id: 'ev-firma',
+      operazione: 'AcquisizioneFirmaSostaTecnica',
+      payload: { sostaSha256: hash },
+    })
+    const HASH = 'e83cf2fa55e5e448f69d0c9a2fe0ecdd7712557e1f8057e82cac64754aa6a3cc'
+    const inSospeso = (...eventi: EventoFirRentri[]): string | null => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      rentriFirLifecycleService.eventi.and.returnValue(of({ eventi }))
+      fixture.detectChanges()
+      return component['sostaDaFirmare']()
+    }
+
+    it('firma con il contenuto di un altro invio: il nostro resta da firmare', () => {
+      expect(inSospeso(firmaDi('f'.repeat(64)), eventoSosta())).not.toBeNull()
+    })
+
+    it('firma con lo stesso contenuto: non c’è più nulla da firmare', () => {
+      expect(inSospeso(firmaDi(HASH), eventoSosta())).toBeNull()
+    })
+
+    it('firmato l’ultimo invio, resta da firmare quello precedente diverso', () => {
+      const prima = { ...eventoSosta('Piazzale B2'), id: 'ev-prima' }
+      expect(inSospeso(firmaDi(HASH), eventoSosta(), prima)).toContain('Piazzale B2')
+    })
 
     it("il pulsante «Dichiara una sosta tecnica» nasce SOLO dall'azione SostaTecnica dell'ente", () => {
       preparaFirLegato('OPERATOR', firLegato, 'SostaTecnica', 'Annotazione')

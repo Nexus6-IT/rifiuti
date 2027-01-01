@@ -87,6 +87,7 @@ import {
   MiaCredenzialeFirma,
 } from '../rentri/credenziali-persona.service'
 import { NumeroItalianoDirective } from '../../shared/directives/numero-it.directive'
+import { sha256Hex } from '../../shared/utils/sha256'
 
 /** Limite di dimensione dell'allegato (byte), replica lato UI del vincolo del
  * contratto (`DatiAllegatoModel.contenuto`, 1 MB) — difesa aggiuntiva,
@@ -102,6 +103,24 @@ const CAUSALI_RESPINGIMENTO: { value: 'NC' | 'IR' | 'A'; label: string }[] = [
   { value: 'IR', label: 'Irricevibile' },
   { value: 'A', label: 'Altro' },
 ]
+
+/** Data ISO 8601 con fuso esplicito, come la accetta il backend. */
+const ISTANTE_CON_FUSO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/
+
+/**
+ * Identita' di una sosta (non ha altro identificativo), calcolata come `sostaSha256` del backend: luogo ripulito e
+ * istanti in millisecondi. `null` se il contenuto non si legge.
+ */
+function hashSosta(payload: unknown): string | null {
+  const p = (payload ?? {}) as Record<string, unknown>
+  const istante = (v: unknown) =>
+    typeof v === 'string' && ISTANTE_CON_FUSO.test(v.trim()) ? Date.parse(v.trim()) : NaN
+  const sospensione = istante(p['data_ora_sospensione'])
+  const ripresa = istante(p['data_ora_ripresa'])
+  const luogo = p['luogo_stazionamento']
+  if (typeof luogo !== 'string' || Number.isNaN(sospensione) || Number.isNaN(ripresa)) return null
+  return sha256Hex(JSON.stringify([luogo.trim(), sospensione, ripresa]))
+}
 
 /** Origini di legame per cui il rilascio è ammesso (R2 Task 3): mai su TRASMESSO_DA_NOI. */
 const ORIGINI_RILASCIABILI = ['ACQUISITO_DA_TERZI', 'AGGANCIO_MANUALE']
@@ -3753,8 +3772,14 @@ export class FirDetailComponent implements OnInit {
    * INVIATA/INCERTA = esito ignoto, da riconciliare; RIFIUTATA = chiuso (si guarda l'invio precedente).
    */
   private annotazioneInSospeso(): EventoFirRentri | null {
+    // Come il backend: una firma chiude solo l'annotazione con il suo hash; una riga storica senza hash chiude tutto.
+    const firmate = new Set<string>()
     for (const e of this.eventi()) {
-      if (e.operazione === 'AcquisizioneFirmaAnnotazione' && e.esito === 'ACCETTATA') return null
+      if (e.operazione === 'AcquisizioneFirmaAnnotazione' && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { testoSha256?: unknown } | null | undefined)?.testoSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       // Un reset o un rollback accettati cambiano cio' che c'e' presso l'ente (R4): lo storico precedente non vale.
       if (
         (e.operazione === 'Reset' || e.operazione === 'RollbackFirma') &&
@@ -3762,7 +3787,11 @@ export class FirDetailComponent implements OnInit {
       ) {
         return null
       }
-      if (e.operazione === 'Annotazione' && e.esito !== 'RIFIUTATA') return e
+      if (e.operazione === 'Annotazione' && e.esito !== 'RIFIUTATA') {
+        const testo = (e.payload as { annotazione?: unknown } | null | undefined)?.annotazione
+        if (firmate.has(sha256Hex(String(testo ?? '')))) continue
+        return e
+      }
     }
     return null
   }
@@ -3917,15 +3946,23 @@ export class FirDetailComponent implements OnInit {
    * INVIATA/INCERTA = esito ignoto, da riconciliare; RIFIUTATA = chiuso (si guarda l'invio precedente).
    */
   private sostaInSospeso(): EventoFirRentri | null {
+    const firmate = new Set<string>()
     for (const e of this.eventi()) {
-      if (e.operazione === 'AcquisizioneFirmaSostaTecnica' && e.esito === 'ACCETTATA') return null
+      if (e.operazione === 'AcquisizioneFirmaSostaTecnica' && e.esito === 'ACCETTATA') {
+        const hash = (e.payload as { sostaSha256?: unknown } | null | undefined)?.sostaSha256
+        if (typeof hash !== 'string') return null
+        firmate.add(hash)
+      }
       if (
         (e.operazione === 'Reset' || e.operazione === 'RollbackFirma') &&
         e.esito === 'ACCETTATA'
       ) {
         return null
       }
-      if (e.operazione === 'SostaTecnica' && e.esito !== 'RIFIUTATA') return e
+      if (e.operazione === 'SostaTecnica' && e.esito !== 'RIFIUTATA') {
+        const hash = hashSosta(e.payload)
+        if (hash === null || !firmate.has(hash)) return e
+      }
     }
     return null
   }
