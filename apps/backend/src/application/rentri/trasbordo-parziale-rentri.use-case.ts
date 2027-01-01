@@ -52,7 +52,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   SessioneFirmaGiaApertaError,
@@ -941,7 +941,8 @@ export class TrasbordoParzialeRentriUseCase {
     origine: FIR,
     tenantId: string,
     numeroFiglio: string,
-    stato: StatoFormulario | null
+    stato: StatoFormulario | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>
   ): Promise<void> {
     const storico = await this.eventi.elenca(tenantId, origine.id)
     const giaChiuso = storico.some(
@@ -956,7 +957,7 @@ export class TrasbordoParzialeRentriUseCase {
         e.operazione === OPERAZIONE_INVIO &&
         stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
     )
-    await this.registraEvento({
+    await scrivi({
       tenantId,
       firId: origine.id,
       operazione: OPERAZIONE_INVIO,
@@ -994,15 +995,23 @@ export class TrasbordoParzialeRentriUseCase {
     tenantId: string,
     numeroFiglio: string
   ): Promise<Riconciliazione> {
-    const { aperto, delFiglio } = this.invioSenzaEsito(
-      await this.eventi.elenca(tenantId, origine.id),
-      numeroFiglio
+    const letto = await this.eventi.elenca(tenantId, origine.id)
+    const { aperto, delFiglio } = this.invioSenzaEsito(letto, numeroFiglio)
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      letto,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
+        )
     )
     const esame = await esaminaTransazione(
       delFiglio,
       aperto,
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
-      riga => this.registraEvento(riga)
+      scrivi
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
@@ -1020,7 +1029,7 @@ export class TrasbordoParzialeRentriUseCase {
     const trasbordi = trasbordiDelDettaglio(dettaglio.dati_trasbordi_parziali)
     if (trasbordi.some(t => stessoNumeroFir(t.numeroFir, numeroFiglio))) {
       const stato = (dettaglio.stato_formulario as StatoFormulario) ?? null
-      await this.chiudiComeRiconciliata(origine, tenantId, numeroFiglio, stato)
+      await this.chiudiComeRiconciliata(origine, tenantId, numeroFiglio, stato, scrivi)
       return { presente: { stato }, trasbordi, visto }
     }
     if (!esame) return { trasbordi, visto }

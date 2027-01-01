@@ -46,7 +46,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -647,11 +647,21 @@ export class SostaTecnicaRentriUseCase {
   ): Promise<Riconciliazione> {
     const storico = await this.eventi.elenca(tenantId, fir.id)
     const { soggetto, altri } = this.daRiconciliare(storico, corpo)
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
+        )
+    )
     const esame = await esaminaTransazione(
       storico,
       soggetto,
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
-      riga => this.registraEvento(riga)
+      scrivi
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
@@ -673,6 +683,7 @@ export class SostaTecnicaRentriUseCase {
         pendente,
         soste,
         dettaglio.stato_formulario ?? null,
+        scrivi,
         correlationId
       )
       if (adottata) return { adottata, soste }
@@ -711,6 +722,7 @@ export class SostaTecnicaRentriUseCase {
     pendente: EventoFirRentri,
     soste: SostaDellEnte[],
     statoFormularioDopo: string | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
     correlationId?: string
   ): Promise<CorpoSosta | null> {
     const inviato = corpoDaPayload(pendente.payload)
@@ -723,7 +735,7 @@ export class SostaTecnicaRentriUseCase {
     const firmata = !daFirmare && soste.some(s => s.firmata && sostaSha256(s.corpo) === hash)
     if (!daFirmare && !firmata) return null
 
-    await this.registraEvento(
+    await scrivi(
       rigaDiRiconciliazione(
         pendente,
         'ACCETTATA',

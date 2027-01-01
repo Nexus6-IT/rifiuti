@@ -46,7 +46,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -686,11 +686,21 @@ export class TrasbordoTotaleRentriUseCase {
     const storico = await this.eventi.elenca(tenantId, fir.id)
     const { soggetto, altri } = this.daRiconciliare(storico, corpo)
     if (!soggetto && altri.length === 0) return { esito: 'NIENTE_DA_VERIFICARE' }
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
+        )
+    )
     const esame = await esaminaTransazione(
       storico,
       soggetto,
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
-      riga => this.registraEvento(riga)
+      scrivi
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
@@ -713,6 +723,7 @@ export class TrasbordoTotaleRentriUseCase {
         pendente,
         dellEnte,
         dettaglio.stato_formulario ?? null,
+        scrivi,
         correlationId
       )
       if (adottato) return { esito: 'PRESENTE', ...adottato }
@@ -754,6 +765,7 @@ export class TrasbordoTotaleRentriUseCase {
     pendente: EventoFirRentri,
     dellEnte: TrasbordoDellEnte | null,
     statoFormularioDopo: string | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
     correlationId?: string
   ): Promise<{ trattaLocaleCreata: boolean; adottato: TrasbordoTotaleRentri } | null> {
     const inviato = corpoDaPayload(pendente.payload)
@@ -772,7 +784,7 @@ export class TrasbordoTotaleRentriUseCase {
       null,
       correlationId
     )
-    await this.registraEvento(
+    await scrivi(
       rigaDiRiconciliazione(
         pendente,
         'ACCETTATA',

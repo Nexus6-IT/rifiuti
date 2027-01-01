@@ -717,6 +717,35 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(2)
     })
 
+    it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+      const a = await conInvioPerso([{ destinatario: CORPO, accettazione: null, dati_firma: null }])
+      const vero = a.client.leggiFormulario.getMockImplementation() as (
+        ...x: unknown[]
+      ) => Promise<unknown>
+      let letture = 0
+      a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+        if (++letture === 1) {
+          await a.eventi.registra({
+            tenantId: TENANT,
+            firId: FIR_ID,
+            operazione: 'NuovoDestinatario',
+            payload: { numero_fir: 'UN-ALTRO' },
+            transazioneId: null,
+            esito: 'INCERTA',
+            dettaglioEnte: 'altro processo',
+            statoFormularioDopo: null,
+            utenteId: 'u2',
+          })
+        }
+        return vero(...x)
+      })
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'NUOVO_DESTINATARIO_IN_VERIFICA' }),
+      })
+      expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
     it('«Verifica con l ente» e poi invio: la domanda', async () => {
       const a = await conInvioPerso([])
       await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })

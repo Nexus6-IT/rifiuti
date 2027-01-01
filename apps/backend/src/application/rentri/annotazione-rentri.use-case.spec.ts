@@ -862,6 +862,36 @@ describe('AnnotazioneRentriUseCase', () => {
       expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
     })
 
+    it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+      const a = ambiente({ annotazioniEnte: [nostraNonFirmata()] })
+      await invioSenzaEsito(a)
+      const vero = a.client.leggiFormulario.getMockImplementation() as (
+        ...x: unknown[]
+      ) => Promise<unknown>
+      let letture = 0
+      a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+        if (++letture === 1) {
+          await a.eventi.registra({
+            tenantId: TENANT,
+            firId: FIR_ID,
+            operazione: 'Annotazione',
+            payload: { numero_fir: 'UN-ALTRO' },
+            transazioneId: null,
+            esito: 'INCERTA',
+            dettaglioEnte: 'altro processo',
+            statoFormularioDopo: null,
+            utenteId: 'u2',
+          })
+        }
+        return vero(...x)
+      })
+      await expect(a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'ANNOTAZIONE_IN_VERIFICA' }),
+      })
+      expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
     it('firmata fuori da WasteFlow: due righe, 409 GIA_REGISTRATA e nessun POST, anche ripetendo', async () => {
       const a = ambiente({
         annotazioniEnte: [{ ...nostraNonFirmata(), dati_firma: { data_firma: 'x' } }],

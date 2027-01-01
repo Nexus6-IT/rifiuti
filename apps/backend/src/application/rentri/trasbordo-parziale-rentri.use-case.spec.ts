@@ -910,6 +910,35 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
       })
 
+      it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+        const a = await conInvioPerso({ trasbordiEnte: [{ numero_fir: NUMERO_FIGLIO }] })
+        const vero = a.client.leggiFormulario.getMockImplementation() as (
+          ...x: unknown[]
+        ) => Promise<unknown>
+        let letture = 0
+        a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+          if (++letture === 2) {
+            await a.eventi.registra({
+              tenantId: TENANT,
+              firId: ORIGINE_ID,
+              operazione: 'TrasbordoParziale',
+              payload: { numero_fir: 'UN-ALTRO' },
+              transazioneId: null,
+              esito: 'INCERTA',
+              dettaglioEnte: 'altro processo',
+              statoFormularioDopo: null,
+              utenteId: 'u2',
+            })
+          }
+          return vero(...x)
+        })
+        await expect(a.useCase.riprendi(cmd())).rejects.toMatchObject({
+          metadata: expect.objectContaining({ rule: 'TRASBORDO_PARZIALE_IN_VERIFICA' }),
+        })
+        expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
       it('conferma superata: si chiede di nuovo', async () => {
         const a = await conInvioPerso()
         const prima = (await domanda(a)).metadata.conferma

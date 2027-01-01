@@ -799,6 +799,54 @@ describe('SostaTecnicaRentriUseCase', () => {
       expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
     })
 
+    it('una riga scritta mentre si legge l ente: la riconciliazione non la sovrascrive', async () => {
+      const a = ambiente({ soste: [{ ...CORPO, dati_firma: null }] })
+      await invioSenzaEsito(a, 'INCERTA')
+      const vero = a.client.leggiFormulario.getMockImplementation() as (
+        ...x: unknown[]
+      ) => Promise<unknown>
+      let letture = 0
+      a.client.leggiFormulario.mockImplementation(async (...x: unknown[]) => {
+        if (++letture === 1) {
+          await a.eventi.registra({
+            tenantId: TENANT,
+            firId: FIR_ID,
+            operazione: 'SostaTecnica',
+            payload: { numero_fir: 'UN-ALTRO' },
+            transazioneId: null,
+            esito: 'INCERTA',
+            dettaglioEnte: 'altro processo',
+            statoFormularioDopo: null,
+            utenteId: 'u2',
+          })
+        }
+        return vero(...x)
+      })
+      await expect(a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_IN_VERIFICA' }),
+      })
+      expect(a.eventi.righe[a.eventi.righe.length - 1].dettaglioEnte).toBe('altro processo')
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
+    it('transazione con errore mentre un altro scrive: la RIFIUTATA non lo copre', async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA')
+      ;(a.eventi.righe[0] as any).transazioneId = 'tr-x'
+      a.client.leggiStatoTransazione.mockImplementation(async () => {
+        await a.eventi.registra({
+          ...a.eventi.righe[0],
+          transazioneId: null,
+          dettaglioEnte: 'altro processo',
+        })
+        return { stato: 'COMPLETATA', esito: { errore: true, validazione: [] } }
+      })
+      await expect(a.useCase.firma({ firId: FIR_ID, tenantId: TENANT })).rejects.toMatchObject({
+        metadata: expect.objectContaining({ rule: 'SOSTA_TECNICA_IN_VERIFICA' }),
+      })
+      expect(a.eventi.righe.map(r => r.esito)).toEqual(['INCERTA', 'INCERTA'])
+    })
+
     it('firmata fuori da WasteFlow: due righe, 409 GIA_REGISTRATA e nessun POST; ripetuta uguale idem', async () => {
       const a = ambiente({ soste: [{ ...CORPO, dati_firma: { data_firma: 'x' } }] })
       await invioSenzaEsito(a, 'INCERTA')

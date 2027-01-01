@@ -45,7 +45,7 @@ import {
   IEventiFirRentriRepository,
   NuovoEventoFirRentri,
 } from './eventi-fir-rentri.port'
-import { registraEventoFirRentri } from './registra-evento-fir-rentri'
+import { registraEventoFirRentri, scrittoreDiRiconciliazione } from './registra-evento-fir-rentri'
 import {
   ISessioniFirmaRentriRepository,
   STATI_SESSIONE_APERTA,
@@ -687,11 +687,21 @@ export class AnnotazioneRentriUseCase {
   ): Promise<Riconciliazione> {
     const storico = await this.eventi.elenca(tenantId, fir.id)
     const { soggetto, altri } = this.daRiconciliare(storico, richiesta)
+    const scrivi = scrittoreDiRiconciliazione(
+      this.eventi,
+      this.logger,
+      storico,
+      OPERAZIONE_INVIO,
+      () =>
+        this.inVerifica(
+          'Nel frattempo un altro invio ha cambiato la situazione: riprova fra qualche minuto.'
+        )
+    )
     const esame = await esaminaTransazione(
       storico,
       soggetto,
       id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
-      riga => this.registraEvento(riga)
+      scrivi
     )
     if (esame === 'IN_ELABORAZIONE') {
       throw this.inVerifica(
@@ -713,6 +723,7 @@ export class AnnotazioneRentriUseCase {
         pendente,
         annotazioni,
         dettaglio.stato_formulario ?? null,
+        scrivi,
         correlationId
       )
       if (adottato !== null) return { adottato, annotazioni }
@@ -751,6 +762,7 @@ export class AnnotazioneRentriUseCase {
     pendente: EventoFirRentri,
     annotazioni: AnnotazioneDellEnte[],
     statoFormularioDopo: string | null,
+    scrivi: (riga: NuovoEventoFirRentri) => Promise<void>,
     correlationId?: string
   ): Promise<string | null> {
     const identita = identitaAnnotazione(pendente.payload)
@@ -768,7 +780,7 @@ export class AnnotazioneRentriUseCase {
     const firmata = !daFirmare && annotazioni.some(a => a.firmata && nostra(a))
     if (!daFirmare && !firmata) return null
 
-    await this.registraEvento(
+    await scrivi(
       rigaDiRiconciliazione(
         pendente,
         'ACCETTATA',
