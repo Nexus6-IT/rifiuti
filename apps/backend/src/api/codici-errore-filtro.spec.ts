@@ -46,6 +46,13 @@ function codiciPersi(file: string, testo: string): string[] {
       if (corpoRisposta && ts.isIdentifier(corpoRisposta)) {
         corpoRisposta = dichiarazioneDi(corpoRisposta)
       }
+      // `as const` e `satisfies` non cambiano il corpo.
+      while (
+        corpoRisposta &&
+        (ts.isAsExpression(corpoRisposta) || ts.isSatisfiesExpression(corpoRisposta))
+      ) {
+        corpoRisposta = corpoRisposta.expression
+      }
       if (corpoRisposta && ts.isObjectLiteralExpression(corpoRisposta)) {
         const chiavi = corpoRisposta.properties.map(p => p.name?.getText())
         if (chiavi.includes('codice') && !chiavi.includes('error')) {
@@ -123,6 +130,8 @@ describe('codici d’errore attraverso il filtro globale', () => {
   it.each([
     ['scritto nella chiamata', `throw new ConflictException({ codice: 'X' })`, 1],
     ['in una variabile locale', `const c = { codice: 'X' }\nthrow new ConflictException(c)`, 1],
+    ['con `as const`', `const c = { codice: 'X' } as const\nthrow new ConflictException(c)`, 1],
+    ['con `satisfies`', `throw new ConflictException({ codice: 'X' } satisfies object)`, 1],
     ['in forma breve', `const codice = 'X'\nthrow new ConflictException({ codice })`, 1],
     ['con `error`', `const c = { codice: 'X', error: 'X' }\nnew ConflictException(c)`, 0],
     [
