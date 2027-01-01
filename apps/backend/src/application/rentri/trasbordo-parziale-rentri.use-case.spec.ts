@@ -897,6 +897,19 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
       })
 
+      it('confermato e poi rifiutato con certezza: il tentativo vecchio resta aperto e si chiede ancora', async () => {
+        const a = await conInvioPerso()
+        const { conferma } = (await domanda(a)).metadata
+        a.client.inviaTrasbordoParziale.mockRejectedValueOnce(
+          new RentriApiError(429, 'Troppe richieste', undefined, true)
+        )
+        await expect(
+          a.useCase.riprendi({ ...cmd(), reinvioConfermato: conferma })
+        ).rejects.toMatchObject({ metadata: { rule: 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' } })
+        expect((await domanda(a)).metadata.conferma.tentativo).toBe(conferma.tentativo)
+        expect(a.client.inviaTrasbordoParziale).toHaveBeenCalledTimes(1)
+      })
+
       it('conferma superata: si chiede di nuovo', async () => {
         const a = await conInvioPerso()
         const prima = (await domanda(a)).metadata.conferma

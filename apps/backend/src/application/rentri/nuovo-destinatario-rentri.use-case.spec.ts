@@ -700,6 +700,23 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.destinatari.righe).toHaveLength(1)
     })
 
+    it('confermato e poi rifiutato con certezza: il tentativo vecchio resta aperto e si chiede ancora', async () => {
+      const a = await conInvioPerso([])
+      const { conferma } = (await domanda(a)).metadata
+      a.client.inviaNuovoDestinatario.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(a.useCase.invia(comando({ reinvioConfermato: conferma }))).rejects.toMatchObject(
+        {
+          metadata: { rule: 'NUOVO_DESTINATARIO_RENTRI_RIFIUTATO' },
+        }
+      )
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'NuovoDestinatario' }] })
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(conferma.tentativo)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(2)
+    })
+
     it('«Verifica con l ente» e poi invio: la domanda', async () => {
       const a = await conInvioPerso([])
       await a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })

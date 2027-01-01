@@ -774,6 +774,23 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(a.datiViaggio.righe.get(FIR_ID)?.tratteAggiuntive).toHaveLength(1)
     })
 
+    it('confermato e poi rifiutato con certezza: il tentativo vecchio resta aperto e si chiede ancora', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const { conferma } = (await domanda(a)).metadata
+      a.client.inviaTrasbordoTotale.mockRejectedValueOnce(
+        new RentriApiError(429, 'Troppe richieste', undefined, true)
+      )
+      await expect(a.useCase.invia(comando({ reinvioConfermato: conferma }))).rejects.toMatchObject(
+        {
+          metadata: expect.objectContaining({ rule: 'TRASBORDO_TOTALE_RENTRI_RIFIUTATO' }),
+        }
+      )
+      rimettiAzioni(a)
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(conferma.tentativo)
+      expect(a.client.inviaTrasbordoTotale).toHaveBeenCalledTimes(1)
+    })
+
     it('«Verifica con l ente» e poi invio: la domanda, non un invio', async () => {
       const a = ambiente({ trasbordo: null })
       await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
