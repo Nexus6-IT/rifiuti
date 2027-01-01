@@ -793,6 +793,10 @@ Divergenze permissive (da verificare alla demo): la fake NON controlla che il `n
 residua sia minore di quella d'origine; non modella «copia gia' restituita con accettazione totale -> non
 consentita».
 
+Esito incerto sulla dichiarazione: si chiude solo con «Riprova» (`.../riprendi`), secondo §8.4 «Reinvio dopo un
+invio senza esito». L'identita' e' il numero del formulario figlio; il dettaglio si legge DOPO la transazione,
+cosi' una transazione che si conclude in mezzo riconcilia e non porta a un secondo POST.
+
 Da chiedere alla demo: se l'ente esige che il figlio esista PRIMA della dichiarazione sull'origine (l'ordine di
 WasteFlow: figlio, poi trasbordo) o se lo crea lui; chi firma davvero; lo stato dell'origine dopo la firma; se
 `quantita_residua` aggiorna la quantita' dell'origine nel dettaglio.

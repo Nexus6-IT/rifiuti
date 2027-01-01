@@ -19,10 +19,17 @@ import {
   RENTRIApiClient,
   TrasmissioneRentriIncertaError,
 } from '../../infrastructure/rentri/rentri-api.client'
+import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
 import {
-  RentriApiError,
-  RispostaRentriInattesaError,
-} from '../../infrastructure/rentri/rentri-http-resilienza'
+  ConfermaReinvio,
+  conTraccia,
+  eRifiutoCerto,
+  esaminaTransazione,
+  esigiConferma,
+  invioAperto,
+  motivoRifiutoCerto,
+  oraDiRiprova,
+} from './reinvio-da-confermare'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ModuliAttiviService } from '../admin/moduli-attivi.service'
 import { CreateFIRUseCase } from '../fir/use-cases/create-fir.use-case'
@@ -122,6 +129,8 @@ export interface ComandoRiprendiTrasbordoParziale {
   tenantId: string
   /** Il figlio rimasto a meta': emissione, trasmissione o dichiarazione sull'origine da completare. */
   figlioFirId: string
+  /** La risposta alla domanda `TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE`: il `details.conferma`, com'e'. */
+  reinvioConfermato?: ConfermaReinvio
   utenteId?: string
   firmatario: string
   correlationId?: string
@@ -165,6 +174,18 @@ export interface EsitoTrasbordoParziale {
 interface TrasbordoDellEnte {
   numeroFir: string
   firmato: boolean
+}
+
+/** Che cosa resta dopo la riconciliazione di un invio senza esito per un figlio. */
+interface Riconciliazione {
+  /** L'ente mostra gia' il trasbordo del figlio (stato del formulario al momento della lettura). */
+  presente?: { stato: StatoFormulario | null }
+  /** L'invio che l'ente non mostra oltre la finestra: resta aperto, si ripete solo con conferma. */
+  daConfermare?: EventoFirRentri
+  /** La sua transazione e' ancora aperta presso l'ente dopo 24 ore. */
+  ancoraInElaborazione?: boolean
+  /** I trasbordi parziali del dettaglio letto. */
+  trasbordi: TrasbordoDellEnte[]
 }
 
 /**
@@ -317,6 +338,7 @@ export class TrasbordoParzialeRentriUseCase {
         firmatario: comando.firmatario,
         correlationId,
         causale: legame.causale,
+        reinvioConfermato: comando.reinvioConfermato,
       })
     } finally {
       await this.rilascia(prenotazione)
@@ -541,6 +563,7 @@ export class TrasbordoParzialeRentriUseCase {
       firmatario: string
       correlationId?: string
       causale: string
+      reinvioConfermato?: ConfermaReinvio
     }
   ): Promise<{ figlio: FIR; statoDopo: StatoFormulario | null }> {
     const { tenantId, utenteId, firmatario, correlationId } = contesto
@@ -674,36 +697,58 @@ export class TrasbordoParzialeRentriUseCase {
   private async dichiara(
     origine: FIR,
     figlio: FIR,
-    contesto: { tenantId: string; utenteId?: string; correlationId?: string; causale: string }
+    contesto: {
+      tenantId: string
+      utenteId?: string
+      correlationId?: string
+      causale: string
+      reinvioConfermato?: ConfermaReinvio
+    }
   ): Promise<StatoFormulario | null> {
     const { tenantId, utenteId, correlationId } = contesto
     const numeroOrigine = origine.rentriNumeroFir as string
     const numeroFiglio = figlio.rentriNumeroFir as string
 
-    // 1. L'ente e' l'autorita': se mostra gia' il trasbordo di questo figlio, non si reinvia.
-    const presente = await this.giaDichiaratoPresso(origine, tenantId, numeroFiglio)
-    if (presente) {
-      await this.chiudiComeRiconciliata(origine, tenantId, numeroFiglio, presente.stato)
-      return presente.stato
-    }
-    // 2. Un invio precedente rimasto senza esito: dentro la finestra e' «in verifica», fuori e' fallito.
-    await this.riconciliaInvioSenzaEsito(origine, tenantId, numeroFiglio)
+    // 1. Un invio precedente senza esito (transazione, poi dettaglio). L'ente e' l'autorita': se mostra gia'
+    // il trasbordo di questo figlio, non si reinvia.
+    const riconciliazione = await this.riconciliaInvioSenzaEsito(origine, tenantId, numeroFiglio)
+    if (riconciliazione.presente) return riconciliazione.presente.stato
 
-    // 3. Corpo: numero del figlio, trasportatore dall'anagrafica, quantita' residua, causale.
+    // 2. Corpo: numero del figlio, trasportatore dall'anagrafica, quantita' residua, causale.
     const corpo = await this.costruisciCorpo(origine, figlio, contesto.causale)
 
+    // Riletto dopo la riconciliazione: se da qui al POST qualcun altro invia, `registraInvio` ferma la richiesta.
+    const storico = await this.eventi.elenca(tenantId, origine.id)
+    const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
+    const confermato = this.verificaConferma(
+      storico,
+      numeroFiglio,
+      riconciliazione,
+      contesto,
+      origine.id
+    )
+
     // Riga INVIATA PRIMA del POST, e NON best effort: se non si puo' scrivere, il POST non parte.
-    await this.eventi.registra({
-      tenantId,
-      firId: origine.id,
-      operazione: OPERAZIONE_INVIO,
-      payload: corpo,
-      transazioneId: null,
-      esito: 'INVIATA',
-      dettaglioEnte: "in invio all'ente",
-      statoFormularioDopo: null,
-      utenteId: utenteId ?? null,
-    })
+    const inviata = await this.eventi.registraInvio(
+      {
+        tenantId,
+        firId: origine.id,
+        operazione: OPERAZIONE_INVIO,
+        payload: corpo,
+        transazioneId: null,
+        esito: 'INVIATA',
+        dettaglioEnte: conTraccia(confermato, "in invio all'ente"),
+        statoFormularioDopo: null,
+        utenteId: utenteId ?? null,
+      },
+      ultimo?.id ?? null
+    )
+    if (!inviata) {
+      throw DomainException.businessRuleViolation(
+        'SESSIONE_FIRMA_IN_CORSO',
+        'Un altro trasbordo parziale su questo formulario è partito nel frattempo: nessuna operazione è stata inviata, attendi qualche secondo e controlla lo storico.'
+      )
+    }
 
     let esito: EsitoFormulario
     try {
@@ -718,11 +763,8 @@ export class TrasbordoParzialeRentriUseCase {
         }
       )
     } catch (errore) {
-      const rifiutoDellEnte =
-        (errore instanceof RentriApiError && !errore.retryable) ||
-        errore instanceof RispostaRentriInattesaError
-      if (rifiutoDellEnte) {
-        const dettaglio = [errore.problemTitle, errore.problemDetail].filter(Boolean).join(': ')
+      if (eRifiutoCerto(errore)) {
+        const { nonPartita, motivo, registrato } = motivoRifiutoCerto(errore)
         await this.registraEvento({
           tenantId,
           firId: origine.id,
@@ -730,11 +772,16 @@ export class TrasbordoParzialeRentriUseCase {
           payload: corpo,
           transazioneId: null,
           esito: 'RIFIUTATA',
-          dettaglioEnte: `${errore.status} ${dettaglio}`.trim(),
+          dettaglioEnte: conTraccia(confermato, registrato),
           statoFormularioDopo: null,
           utenteId: utenteId ?? null,
         })
-        throw this.rifiutato(numeroOrigine, numeroFiglio, dettaglio)
+        if (!nonPartita) throw this.rifiutato(numeroOrigine, numeroFiglio, motivo)
+        if (errore instanceof DomainException) throw errore
+        throw DomainException.businessRuleViolation(
+          'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO',
+          `Il trasbordo parziale del formulario ${numeroOrigine}: ${motivo}`
+        )
       }
       // Rete, timeout o resilienza esaurita: non si sa se l'ente abbia registrato. Se la transazione e' nota la
       // si conserva: la riconciliazione ne interroga lo stato.
@@ -746,7 +793,10 @@ export class TrasbordoParzialeRentriUseCase {
         transazioneId:
           errore instanceof TrasmissioneRentriIncertaError ? (errore.transazioneId ?? null) : null,
         esito: 'INCERTA',
-        dettaglioEnte: errore instanceof Error ? errore.message : String(errore),
+        dettaglioEnte: conTraccia(
+          confermato,
+          errore instanceof Error ? errore.message : String(errore)
+        ),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -778,7 +828,7 @@ export class TrasbordoParzialeRentriUseCase {
         payload: corpo,
         transazioneId: esito.transazioneId ?? null,
         esito: 'RIFIUTATA',
-        dettaglioEnte: JSON.stringify(esito.validazione),
+        dettaglioEnte: conTraccia(confermato, JSON.stringify(esito.validazione)),
         statoFormularioDopo: null,
         utenteId: utenteId ?? null,
       })
@@ -909,59 +959,101 @@ export class TrasbordoParzialeRentriUseCase {
     })
   }
 
+  /** L'invio di questo figlio rimasto senza esito (storico dal piu' recente). */
+  private invioSenzaEsito(
+    storico: EventoFirRentri[],
+    numeroFiglio: string
+  ): { aperto: EventoFirRentri | null; delFiglio: EventoFirRentri[] } {
+    const delFiglio = storico.filter(
+      e =>
+        e.operazione === OPERAZIONE_INVIO &&
+        stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)
+    )
+    return { aperto: invioAperto(delFiglio, OPERAZIONE_INVIO), delFiglio }
+  }
+
   /**
-   * Un nostro invio per questo figlio rimasto `INVIATA`/`INCERTA` e non presente presso l'ente: dentro la finestra
-   * (o con la transazione ancora in elaborazione) e' 409 `IN_VERIFICA`, fuori e' chiuso come `RIFIUTATA` e si puo'
-   * reinviare. Un errore di lettura si propaga (mai reinviare alla cieca).
+   * Prima la transazione di un invio rimasto `INVIATA`/`INCERTA` (se nota), poi il dettaglio: cosi' una
+   * transazione che si conclude in mezzo non porta a un secondo POST. Presente = riconciliato. Assente entro la
+   * finestra = 409 `IN_VERIFICA`; oltre = nessuna scrittura, l'invio resta aperto. Un errore di lettura si
+   * propaga (mai reinviare alla cieca).
    */
   private async riconciliaInvioSenzaEsito(
     origine: FIR,
     tenantId: string,
     numeroFiglio: string
-  ): Promise<void> {
-    const storico = await this.eventi.elenca(tenantId, origine.id) // dal piu' recente
-    let pendente: EventoFirRentri | null = null
-    for (const e of storico) {
-      if (e.operazione !== OPERAZIONE_INVIO) continue
-      if (!stessoNumeroFirOpt(numeroDaPayload(e.payload), numeroFiglio)) continue
-      pendente = e.esito === 'INVIATA' || e.esito === 'INCERTA' ? e : null
-      break
-    }
-    if (!pendente) return
-
-    let statoTransazioneNoto = false
-    if (pendente.transazioneId) {
-      const transazione = await this.rentriApiClient.leggiStatoTransazione(
-        tenantId,
-        pendente.transazioneId
+  ): Promise<Riconciliazione> {
+    const { aperto, delFiglio } = this.invioSenzaEsito(
+      await this.eventi.elenca(tenantId, origine.id),
+      numeroFiglio
+    )
+    const esame = await esaminaTransazione(
+      delFiglio,
+      aperto,
+      id => this.rentriApiClient.leggiStatoTransazione(tenantId, id),
+      riga => this.registraEvento(riga)
+    )
+    if (esame === 'IN_ELABORAZIONE') {
+      throw this.inVerifica(
+        "L'ultimo trasbordo parziale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
       )
-      if (transazione.stato === 'IN_ELABORAZIONE') {
-        throw this.inVerifica(
-          "L'ultimo trasbordo parziale inviato è ancora in elaborazione presso l'ente: riprova fra qualche minuto."
-        )
-      }
-      statoTransazioneNoto = true
     }
+
+    const dettaglio = await this.rentriApiClient.leggiFormulario(
+      tenantId,
+      origine.rentriNumeroFir as string
+    )
+    const trasbordi = trasbordiDelDettaglio(dettaglio.dati_trasbordi_parziali)
+    if (trasbordi.some(t => stessoNumeroFir(t.numeroFir, numeroFiglio))) {
+      const stato = (dettaglio.stato_formulario as StatoFormulario) ?? null
+      await this.chiudiComeRiconciliata(origine, tenantId, numeroFiglio, stato)
+      return { presente: { stato }, trasbordi }
+    }
+    if (!esame) return { trasbordi }
+
+    const { pendente, ancoraInElaborazione } = esame
     if (
-      !statoTransazioneNoto &&
-      Date.now() - pendente.createdAt.getTime() < FINESTRA_RICONCILIAZIONE_TRASBORDO_PARZIALE_MS
+      Date.now() - pendente.createdAt.getTime() <
+      FINESTRA_RICONCILIAZIONE_TRASBORDO_PARZIALE_MS
     ) {
       throw this.inVerifica(
-        "L'ultimo trasbordo parziale inviato è ancora senza esito e l'ente non lo mostra: potrebbe essere ancora in elaborazione. Riprova fra qualche minuto."
+        "L'ultimo trasbordo parziale inviato è ancora senza esito e l'ente non lo mostra: potrebbe essere " +
+          `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_TRASBORDO_PARZIALE_MS)}.`
       )
     }
-    await this.registraEvento({
-      tenantId,
-      firId: origine.id,
-      operazione: OPERAZIONE_INVIO,
-      payload: pendente.payload,
-      transazioneId: pendente.transazioneId,
-      esito: 'RIFIUTATA',
-      dettaglioEnte:
-        'riconciliata: il trasbordo parziale inviato senza esito non risulta presso l’ente',
-      statoFormularioDopo: null,
-      utenteId: pendente.utenteId,
+    return { daConfermare: pendente, ancoraInElaborazione, trasbordi }
+  }
+
+  /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
+  private verificaConferma(
+    storico: EventoFirRentri[],
+    numeroFiglio: string,
+    { daConfermare, ancoraInElaborazione, trasbordi }: Riconciliazione,
+    contesto: { tenantId: string; utenteId?: string; reinvioConfermato?: ConfermaReinvio },
+    origineId: string
+  ): string | null {
+    if (this.invioSenzaEsito(storico, numeroFiglio).aperto?.id !== daConfermare?.id) {
+      throw this.inVerifica(
+        'Nel frattempo un altro invio del trasbordo parziale ha cambiato la situazione: riprova fra qualche minuto.'
+      )
+    }
+    if (!daConfermare) return null
+    const tentativo = esigiConferma({
+      rule: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+      cosa: `il trasbordo parziale del formulario figlio ${numeroFiglio}`,
+      oraPressoEnte: "ora l'ente non lo mostra fra i trasbordi parziali del formulario.",
+      ancoraInElaborazione,
+      tentativo: daConfermare,
+      voci: trasbordi.map(t => `${t.numeroFir}:${t.firmato ? 1 : 0}`),
+      conferma: contesto.reinvioConfermato,
     })
+    this.logger.info('Nuovo invio di trasbordo parziale confermato dopo un invio senza esito', {
+      firId: origineId,
+      tenantId: contesto.tenantId,
+      utenteId: contesto.utenteId,
+      tentativo,
+    })
+    return tentativo
   }
 
   // ---------------------------------------------------------------------------------------------
