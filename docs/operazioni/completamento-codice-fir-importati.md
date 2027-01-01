@@ -87,6 +87,7 @@ BEGIN;
 SELECT set_config('app.tenant_id', '<uuid azienda>', true);
 -- prima il lock, in un'istruzione a se': cosi' l'UPDATE vede le firme chiuse durante l'attesa
 SELECT id FROM firs WHERE tenant_id = '<uuid azienda>' AND id IN (<id COMPILATO>) FOR NO KEY UPDATE;
+WITH annullati AS (
 UPDATE firs f SET waste_operation_code = NULL, versione = f.versione + 1, updated_at = now()
   FROM activity_logs a
  WHERE a.tenant_id = f.tenant_id AND a.fir_id = f.id
@@ -109,11 +110,18 @@ UPDATE firs f SET waste_operation_code = NULL, versione = f.versione + 1, update
    AND NOT EXISTS (SELECT 1 FROM fir_copie_rentri x WHERE x.fir_id = f.id)
    AND NOT EXISTS (SELECT 1 FROM fir_trasmissioni_rentri x WHERE x.fir_id = f.id)
    AND NOT EXISTS (SELECT 1 FROM fir_copie_cartacee_rentri x WHERE x.fir_id = f.id)
-   AND NOT EXISTS (SELECT 1 FROM rentri_copie_cartacee_differite x WHERE x.fir_id = f.id);
+   AND NOT EXISTS (SELECT 1 FROM rentri_copie_cartacee_differite x WHERE x.fir_id = f.id)
+ RETURNING f.id, f.tenant_id, a.metadata->>'codice' AS codice
+)
+INSERT INTO activity_logs (tenant_id, fir_id, action, description, metadata)
+SELECT tenant_id, id, 'FIR_CODICE_OPERAZIONE_ANNULLATO', 'Annullato il completamento del codice R/D del FIR importato',
+       jsonb_build_object('codiceRimosso', codice)
+  FROM annullati;
 COMMIT;
 ```
 
-Prima di `COMMIT` controllare il numero di righe di `UPDATE`: deve essere quello atteso. Quelle in meno sono
+Ogni FIR annullato ha la sua riga di audit `FIR_CODICE_OPERAZIONE_ANNULLATO`. Prima di `COMMIT` controllare
+il numero di righe di `INSERT 0 N`: `N` deve essere quello atteso. Quelle in meno sono
 FIR cambiati nel frattempo, che si lasciano come sono. Se il numero non torna, `ROLLBACK`.
 
 ## Dopo

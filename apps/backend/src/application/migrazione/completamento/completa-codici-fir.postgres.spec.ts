@@ -450,6 +450,14 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
       .map((r: any) => r.firId)
     await annulla(a.tenantId, compilati)
 
+    const annullamenti = await owner.activityLog.findMany({
+      where: { tenantId: a.tenantId, action: 'FIR_CODICE_OPERAZIONE_ANNULLATO' },
+    })
+    // i due intatti: A0013 e A0015
+    expect(annullamenti.map(x => x.firId).sort()).toEqual([id('A0013/26'), id('A0015/26')].sort())
+    expect(annullamenti.find(x => x.firId === id('A0013/26'))!.metadata).toEqual({
+      codiceRimosso: 'D15',
+    })
     expect(await codici(a.tenantId)).toEqual({
       'A0001/26': 'D9',
       'A0002/26': 'R13',
