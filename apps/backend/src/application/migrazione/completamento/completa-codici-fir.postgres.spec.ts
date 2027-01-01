@@ -4,9 +4,12 @@
  * codice col proprietario. FIXTURE SINTETICHE.
  */
 import { PrismaClient } from '@prisma/client'
+import { execFile } from 'child_process'
+import { existsSync } from 'fs'
 import { mkdtemp, readFile, rm, stat } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { promisify } from 'util'
 import { urlComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
 
 const urlProprietario =
@@ -515,4 +518,31 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     expect((await codici(a.tenantId))['A0013/26']).toBe('D9')
     expect(await audit(a.tenantId)).toHaveLength(4)
   })
+
+  // Opt-in, come le altre CLI: serve `npm run build` prima. Lancio:
+  //   WASTEFLOW_TEST_CLI_COMPILATA=1 npx jest -c jest.postgres.config.js completa-codici-fir
+  ;(process.env.WASTEFLOW_TEST_CLI_COMPILATA === '1' ? it : it.skip)(
+    'CLI compilata (dist/cli): verifica, applica con rapporto, uso errato',
+    async () => {
+      const cli = join(__dirname, '../../../../dist/cli/migrazione-completa-codici-fir.js')
+      expect(existsSync(cli)).toBe(true)
+      const run = (args: string[]) =>
+        promisify(execFile)('node', [cli, ...args], {
+          env: { ...process.env, NODE_ENV: 'production' },
+        }).then(
+          r => ({ codice: 0, stdout: r.stdout }),
+          (e: { code?: number; stdout?: string }) => ({ codice: e.code, stdout: e.stdout ?? '' })
+        )
+      const a = await importati()
+
+      expect((await run(a.args)).stdout).toContain('DA_COMPILARE: 5')
+      expect((await codici(a.tenantId))['A0001/26']).toBeNull()
+      const file = nuovoRapporto()
+      expect(await run(conRapporto(a.args, file))).toMatchObject({ codice: 0 })
+      expect((await codici(a.tenantId))['A0001/26']).toBe('D1')
+      expect(await leggiRapporto(file)).toMatchObject({ stato: 'COMPLETATO' })
+      expect(await run([...a.args, '--applica'])).toMatchObject({ codice: 64 })
+    },
+    60_000
+  )
 })
