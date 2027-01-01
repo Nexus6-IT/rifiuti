@@ -49,6 +49,8 @@ rifiuta un ruolo che la aggira. Un'azienda alla volta; un pacchetto (anno) alla 
 
 1. Approvazione scritta di Graziano.
 2. Backup del database (`pg_dump -Fc`) prima di applicare.
+   Eseguire `--applica` e l'annullamento ad attività ferma per l'azienda: nessun invio a RENTRI, nessun
+   caricamento di copie cartacee e nessun `ricollega-copie-cartacee` in corso. Meglio prima dello sblocco del lotto.
 3. Verifica, senza scritture (e' il default):
    ```bash
    install -d -m 700 -o 1001 /opt/<stack>/correzione
@@ -118,6 +120,11 @@ INSERT INTO activity_logs (tenant_id, fir_id, action, description, metadata)
 SELECT tenant_id, id, 'FIR_CODICE_OPERAZIONE_ANNULLATO', 'Annullato il completamento del codice R/D del FIR importato',
        jsonb_build_object('codiceRimosso', codice)
   FROM annullati;
+```
+
+Controllare il numero di righe; solo se è quello atteso confermare, altrimenti `ROLLBACK;`:
+
+```sql
 COMMIT;
 ```
 
