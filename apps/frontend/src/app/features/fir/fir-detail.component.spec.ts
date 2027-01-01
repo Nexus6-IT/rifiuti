@@ -4609,12 +4609,12 @@ describe('FirDetailComponent', () => {
           'warn',
           'copia locale va completata',
         ],
-        ['ASSENTE', { esito: 'ASSENTE' }, 'warn', 'non mostra nessun trasbordo totale'],
+        ['ASSENTE', { esito: 'ASSENTE' }, 'warn', 'se lo ripeti ti chiediamo conferma'],
         [
           'ALTRO_TRASBORDO',
           { esito: 'ALTRO_TRASBORDO' },
           'warn',
-          'non mostra il trasbordo inviato',
+          'se lo ripeti ti chiediamo conferma',
         ],
         ['NIENTE_DA_VERIFICARE', { esito: 'NIENTE_DA_VERIFICARE' }, 'info', 'nessun invio'],
       ]
@@ -5456,6 +5456,231 @@ describe('FirDetailComponent', () => {
       expect(component.etichettaEvento('AcquisizioneFirmaTrasbordoParziale')).toBe(
         'Trasbordo parziale firmato'
       )
+    })
+  })
+
+  // r5: un invio rimasto senza esito si ripete solo dopo una domanda esplicita.
+  describe('Domanda prima di un reinvio', () => {
+    const firLegato: FIR = {
+      ...baseFIR,
+      rentriSyncStatus: 'SYNCED',
+      rentriNumeroFir: 'RENTRI-000777',
+    }
+    const prima = { tentativo: 'ev-1', pressoEnte: 'a'.repeat(64) }
+    const dopo = { tentativo: 'ev-2', pressoEnte: 'b'.repeat(64) }
+    const chiede = (codice: string, message: string, conferma: object) =>
+      throwError(() => ({
+        status: 409,
+        error: { error: codice, message, details: { conferma } },
+      }))
+
+    const casi = [
+      {
+        nome: 'sosta tecnica',
+        metodo: 'dichiaraSostaTecnica' as const,
+        codice: 'SOSTA_TECNICA_REINVIO_DA_CONFERMARE',
+        dialog: 'sostaDialogVisible',
+        campo: 'sostaLuogo',
+        prepara: () => {
+          component.apriDialogSostaTecnica()
+          component['sostaLuogo'] = 'Area A1'
+          component['sostaSospensione'] = '2026-11-18T10:00'
+          component['sostaRipresa'] = '2026-11-18T12:30'
+        },
+        cambia: () => (component['sostaLuogo'] = 'Area B2'),
+        invia: () => component.confermaSostaTecnica(),
+        primoInvio: (): unknown[] => ['fir-1', sosta()],
+        conConferma: (c: object): unknown[] => ['fir-1', { ...sosta(), reinvioConfermato: c }],
+      },
+      {
+        nome: 'trasbordo totale',
+        metodo: 'dichiaraTrasbordoTotale' as const,
+        codice: 'TRASBORDO_TOTALE_REINVIO_DA_CONFERMARE',
+        dialog: 'trasbordoDialogVisible',
+        campo: 'tbNome',
+        prepara: () => {
+          component.apriDialogTrasbordoTotale(firLegato)
+          component['tbTrasportatoreId'] = 'tr-1'
+          component['tbNome'] = 'Luca'
+          component['tbCognome'] = 'Bianchi'
+          component['tbTargaAutomezzo'] = 'FG456HI'
+          component['tbTargaRimorchio'] = ''
+          component['tbPercorso'] = ''
+          component['tbInizio'] = '2026-11-18T13:00'
+          component['tbRimorchioPrecedente'] = false
+        },
+        cambia: () => (component['tbNome'] = 'Mario'),
+        invia: () => component.confermaTrasbordoTotale(),
+        primoInvio: (): unknown[] => ['fir-1', trasbordo()],
+        conConferma: (c: object): unknown[] => ['fir-1', { ...trasbordo(), reinvioConfermato: c }],
+      },
+      {
+        nome: 'nuovo destinatario',
+        metodo: 'indicaNuovoDestinatario' as const,
+        codice: 'NUOVO_DESTINATARIO_REINVIO_DA_CONFERMARE',
+        dialog: 'destinatarioDialogVisible',
+        campo: 'ndDestinatarioId',
+        prepara: () => {
+          component.apriDialogNuovoDestinatario(firLegato)
+          component['ndDestinatarioId'] = 'de-1'
+        },
+        cambia: () => (component['ndDestinatarioId'] = 'de-2'),
+        invia: () => component.confermaNuovoDestinatario(),
+        primoInvio: (): unknown[] => ['fir-1', { destinatarioId: 'de-1' }],
+        conConferma: (c: object): unknown[] => [
+          'fir-1',
+          { destinatarioId: 'de-1', reinvioConfermato: c },
+        ],
+      },
+      {
+        nome: 'ripresa del trasbordo parziale',
+        metodo: 'riprendiTrasbordoParziale' as const,
+        codice: 'TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE',
+        dialog: null,
+        campo: null,
+        prepara: () => undefined,
+        cambia: () => undefined,
+        invia: () => component.riprovaTrasbordoParziale(firLegato, 'fir-figlio'),
+        primoInvio: (): unknown[] => ['fir-1', 'fir-figlio'],
+        conConferma: (c: object): unknown[] => ['fir-1', 'fir-figlio', { reinvioConfermato: c }],
+      },
+    ]
+
+    function sosta() {
+      return {
+        luogoStazionamento: 'Area A1',
+        dataOraSospensione: new Date('2026-11-18T10:00').toISOString(),
+        dataOraRipresa: new Date('2026-11-18T12:30').toISOString(),
+      }
+    }
+
+    function trasbordo() {
+      return {
+        trasportatoreId: 'tr-1',
+        conducenteNome: 'Luca',
+        conducenteCognome: 'Bianchi',
+        targaAutomezzo: 'FG456HI',
+        targaRimorchio: undefined,
+        percorso: undefined,
+        dataOraInizioTrasporto: new Date('2026-11-18T13:00').toISOString(),
+      }
+    }
+
+    function prepara(): jasmine.Spy {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      fixture.detectChanges()
+      return spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm')
+    }
+
+    for (const caso of casi) {
+      describe(caso.nome, () => {
+        const servizio = () => rentriFirLifecycleService[caso.metodo] as jasmine.Spy
+        const leggi = (chiave: string) => (component as unknown as Record<string, unknown>)[chiave]
+
+        it('domanda con il messaggio del server; il sì rimanda lo stesso corpo con la conferma', () => {
+          const domanda = prepara()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda uno', prima))
+          caso.prepara()
+
+          caso.invia()
+
+          // Il primo invio non porta la conferma.
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          expect(servizio().calls.mostRecent().args).toEqual(caso.primoInvio())
+          expect(domanda).toHaveBeenCalledTimes(1)
+          const richiesta = domanda.calls.mostRecent().args[0]
+          expect(richiesta.message).toBe('Domanda uno')
+          expect(richiesta.acceptLabel).toBe('Invia lo stesso')
+          expect(richiesta.rejectLabel).toBe('Non inviare')
+          // Invio di premuto per abitudine non deve confermare un doppione.
+          expect(richiesta.defaultFocus).toBe('reject')
+
+          // Si ripete la richiesta catturata, non i campi riletti dal dialog.
+          caso.cambia()
+          servizio().calls.reset()
+          servizio().and.returnValue(NEVER)
+          richiesta.accept!()
+
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          expect(servizio().calls.mostRecent().args).toEqual(caso.conConferma(prima))
+        })
+
+        it('senza il sì non parte nessuna chiamata e il dialog conserva i dati', () => {
+          const domanda = prepara()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda uno', prima))
+          caso.prepara()
+          const valore = caso.campo ? leggi(caso.campo) : null
+          const letture = firService.getFIRById.calls.count()
+
+          caso.invia()
+          domanda.calls.mostRecent().args[0].reject?.()
+
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          // La domanda non cambia nulla sul server: niente ricarica.
+          expect(firService.getFIRById.calls.count()).toBe(letture)
+          if (caso.dialog && caso.campo) {
+            expect((leggi(caso.dialog) as () => boolean)()).toBeTrue()
+            expect(leggi(caso.campo)).toBe(valore)
+          }
+        })
+
+        it('se lo stato è cambiato la domanda si riapre con la nuova conferma', () => {
+          const domanda = prepara()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda uno', prima))
+          caso.prepara()
+          caso.invia()
+          servizio().and.returnValue(chiede(caso.codice, 'Domanda due', dopo))
+
+          domanda.calls.mostRecent().args[0].accept!()
+
+          expect(domanda).toHaveBeenCalledTimes(2)
+          expect(domanda.calls.mostRecent().args[0].message).toBe('Domanda due')
+          servizio().calls.reset()
+          servizio().and.returnValue(NEVER)
+          domanda.calls.mostRecent().args[0].accept!()
+          expect(servizio()).toHaveBeenCalledTimes(1)
+          expect(servizio().calls.mostRecent().args).toEqual(caso.conConferma(dopo))
+        })
+      })
+    }
+
+    for (const esito of ['ASSENTE', 'ALTRO_DESTINATARIO'] as const) {
+      it(`verifica del nuovo destinatario, esito ${esito}: ripetendo si chiede conferma`, () => {
+        setup({ role: 'OPERATOR' })
+        firService.getFIRById.and.returnValue(of(firLegato))
+        fixture.detectChanges()
+        rentriFirLifecycleService.verificaNuovoDestinatario.and.returnValue(
+          of({ operazione: 'NuovoDestinatario', esito })
+        )
+        const aggiungi = spyOn(fixture.debugElement.injector.get(MessageService), 'add')
+
+        component.verificaNuovoDestinatario(firLegato)
+
+        expect(aggiungi).toHaveBeenCalledWith(
+          jasmine.objectContaining({
+            severity: 'warn',
+            detail: jasmine.stringContaining('se lo ripeti ti chiediamo conferma'),
+          })
+        )
+      })
+    }
+
+    it('nel DOM: la domanda mette il focus su «Non inviare»', done => {
+      setup({ role: 'OPERATOR' })
+      firService.getFIRById.and.returnValue(of(firLegato))
+      fixture.detectChanges()
+      rentriFirLifecycleService.riprendiTrasbordoParziale.and.returnValue(
+        chiede('TRASBORDO_PARZIALE_REINVIO_DA_CONFERMARE', 'Domanda uno', prima)
+      )
+
+      component.riprovaTrasbordoParziale(firLegato, 'fir-figlio')
+      fixture.detectChanges()
+
+      setTimeout(() => {
+        expect(document.activeElement?.textContent?.trim()).toBe('Non inviare')
+        done()
+      }, 500)
     })
   })
 })
