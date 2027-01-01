@@ -116,21 +116,37 @@ export class GeneraFirDaRitiriService {
 
     return nelContestoTenant(tenantId, async () => {
       // Ordine fisso: lo dà la stessa ORDER BY della lista (data, mezzo, ordine, creazione).
-      const ordinati = await this.prisma.$transaction(tx => this.repo.leggiMolti(tx, tenantId, ids))
+      const leggi = () => this.prisma.$transaction(tx => this.repo.leggiMolti(tx, tenantId, ids))
+      let ordinati = await leggi()
       const trovati = new Set(ordinati.map(r => r.id))
       // Gli stessi limiti della creazione a mano, prima di scrivere: il tetto mensile vale per
       // tutto il lotto, cosi' non ne resta uno a meta'. Chi ha gia' il FIR non conta.
       await this.abbonamenti.assertNotSuspended(tenantId)
-      const daCreare = ordinati.filter(r => r.stato === 'PROGRAMMATO' && !r.fir).length
-      if (daCreare > 0) await this.abbonamenti.assertFirLimitNotReached(tenantId, daCreare)
+      const daCreare = () => ordinati.filter(r => r.stato === 'PROGRAMMATO' && !r.fir).length
+      const verificaLotto = async () => {
+        const quanti = daCreare()
+        if (quanti > 0) await this.abbonamenti.assertFirLimitNotReached(tenantId, quanti)
+      }
+      try {
+        await verificaLotto()
+      } catch (err) {
+        // Un'altra richiesta puo' aver generato, dopo la lettura, proprio i FIR di questo lotto:
+        // quei ritiri non contano piu'. Se nulla e' cambiato, il rifiuto resta.
+        if (!(err instanceof ForbiddenException)) throw err
+        const prima = daCreare()
+        ordinati = await leggi()
+        if (daCreare() === prima) throw err
+        await verificaLotto()
+      }
       const righe: EsitoGenerazioneRiga[] = []
       for (const ritiro of ordinati) {
         try {
           righe.push(await this.generaUno(tenantId, utenteId, ritiro))
         } catch (err) {
           // Il limite si e' riempito dopo il controllo del lotto (richieste simultanee). Senza FIR
-          // creati si rifiuta tutto, come il controllo preventivo; altrimenti lo dice la riga.
-          if (!(err instanceof ForbiddenException) || !righe.some(r => r.esito === 'CREATO')) {
+          // creati ne' trovati si rifiuta tutto, come il controllo preventivo; altrimenti lo dice
+          // la riga.
+          if (!(err instanceof ForbiddenException) || !righe.some(r => r.esito !== 'ERRORE')) {
             throw err
           }
           righe.push({
@@ -210,7 +226,12 @@ export class GeneraFirDaRitiriService {
       if (esito.isFailure) return errore(ritiroId, codiceDaEsito(esito.code))
       return { ritiroId, esito: 'CREATO', firId: esito.value.id }
     } catch (err) {
-      if (err instanceof ForbiddenException) throw err
+      if (err instanceof ForbiddenException) {
+        // L'ultimo posto puo' averlo preso un'altra generazione di QUESTO ritiro.
+        const attivo = await this.firAttivo(tenantId, ritiroId)
+        if (attivo) return { ritiroId, esito: 'GIA_GENERATO', firId: attivo.id }
+        throw err
+      }
       if (err instanceof FirGiaGeneratoDalRitiroError) return this.giaGenerato(tenantId, ritiroId)
       if (err instanceof RitiroNonProgrammatoError)
         return errore(ritiroId, 'RITIRO_NON_PROGRAMMATO')
@@ -222,9 +243,13 @@ export class GeneraFirDaRitiriService {
     }
   }
 
+  private firAttivo(tenantId: string, ritiroId: string) {
+    return this.prisma.$transaction(tx => this.repo.firAttivo(tx, tenantId, ritiroId))
+  }
+
   /** Corsa persa contro un'altra generazione: il FIR vincitore c'è, lo si restituisce. */
   private async giaGenerato(tenantId: string, ritiroId: string): Promise<EsitoGenerazioneRiga> {
-    const attivo = await this.prisma.$transaction(tx => this.repo.firAttivo(tx, tenantId, ritiroId))
+    const attivo = await this.firAttivo(tenantId, ritiroId)
     // Se nel frattempo il FIR vincitore è stato annullato non c'è nulla da restituire: la
     // generazione si rilancia, qui non si inventa un esito.
     return attivo

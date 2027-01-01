@@ -50,6 +50,7 @@ describe('Limite mensile FIR con richieste simultanee — Postgres reale', () =>
   let creaFir: CreateFIRUseCase
   let controller: FIRControllerV2
   let genera: GeneraFirDaRitiriService
+  let abbonamenti: ReturnType<typeof abbonamentiDiProva>
   const tenantCreati: string[] = []
 
   /** Eseguito dentro ogni creazione, dopo il controllo preventivo e prima della scrittura. */
@@ -172,7 +173,7 @@ describe('Limite mensile FIR con richieste simultanee — Postgres reale', () =>
       new TrasportatorePrismaRepository(app),
       new DestinatarioPrismaRepository(app)
     )
-    const abbonamenti = abbonamentiDiProva(app)
+    abbonamenti = abbonamentiDiProva(app)
     const nessuno = undefined as never
     controller = new FIRControllerV2(
       creaFir,
@@ -235,6 +236,37 @@ describe('Limite mensile FIR con richieste simultanee — Postgres reale', () =>
 
     unaSolaRiesce(esiti, 'Limite mensile FIR raggiunto (2/2)')
     expect(await quanti(a)).toBe(2)
+  })
+
+  it('stesso ritiro sull’ultimo posto da due richieste: la seconda dice GIA_GENERATO', async () => {
+    const a = await azienda(1)
+    const ids = await creaRitiri(a, 1)
+    durante = barriera(2)
+
+    const esiti = await Promise.all([daRitiri(a, ids), daRitiri(a, ids)])
+
+    const righe = esiti.map(e => e.righe[0])
+    expect(righe.map(r => r.esito).sort()).toEqual(['CREATO', 'GIA_GENERATO'])
+    expect(new Set(righe.map(r => (r as { firId: string }).firId)).size).toBe(1)
+    expect(await quanti(a)).toBe(1)
+  })
+
+  it('il ritiro generato da un’altra richiesta prima del controllo del lotto: GIA_GENERATO', async () => {
+    const a = await azienda(1)
+    const ids = await creaRitiri(a, 1)
+    const vero = abbonamenti.assertFirLimitNotReached.bind(abbonamenti)
+    const spia = jest
+      .spyOn(abbonamenti, 'assertFirLimitNotReached')
+      .mockImplementationOnce(async (t, n) => {
+        await daRitiri(a, ids)
+        return vero(t, n)
+      })
+
+    const { righe } = await daRitiri(a, ids)
+
+    spia.mockRestore()
+    expect(righe).toEqual([expect.objectContaining({ esito: 'GIA_GENERATO' })])
+    expect(await quanti(a)).toBe(1)
   })
 
   it('limite raggiunto a meta’ di una serie: la riga dice il limite, il FIR creato resta', async () => {
