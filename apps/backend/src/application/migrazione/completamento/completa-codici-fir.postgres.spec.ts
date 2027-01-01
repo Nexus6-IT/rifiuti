@@ -490,4 +490,29 @@ describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_ap
     })
     expect(await audit(a.tenantId)).toHaveLength(1)
   })
+
+  it('un ruolo che aggira la RLS e rifiutato con 64, senza scrivere', async () => {
+    const a = await importati()
+    const u = uscita()
+    const comeProprietario = owner as unknown as PrismaService
+    expect(await eseguiCli(conRapporto(a.args), u.u, comeProprietario)).toBe(64)
+    expect(u.err.join('\n')).toContain('RLS')
+    expect(await audit(a.tenantId)).toHaveLength(0)
+  })
+
+  it('un codice scritto da altri fra l elenco e il lock resta: GIA_COMPILATO', async () => {
+    const a = await importati()
+    const prisma = conAggancio(async n => {
+      if (n === 1)
+        await owner.fIR.updateMany({
+          where: { tenantId: a.tenantId, firNumber: 'A0013/26' },
+          data: { wasteOperationCode: 'D9' },
+        })
+    })
+    const u = uscita()
+    expect(await eseguiCli(conRapporto(a.args), u.u, prisma)).toBe(0)
+    expect(u.out).toContain('A0013/26 GIA_COMPILATO')
+    expect((await codici(a.tenantId))['A0013/26']).toBe('D9')
+    expect(await audit(a.tenantId)).toHaveLength(4)
+  })
 })
