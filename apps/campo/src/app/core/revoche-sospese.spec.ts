@@ -238,6 +238,14 @@ describe('«Esci» senza rete: la revoca sul server si ripete', () => {
       await passa(0);
       expect(vi.getTimerCount()).toBe(0);
     });
+
+    it('un 403 al rinnovo non revoca: il token resta e si riprova', async () => {
+      const refresh = await esciConTimerFinti();
+      await passa(30_000);
+      rinnovi()[0].flush(null, { status: 403, statusText: 'No' });
+      await passa(0);
+      expect(JSON.parse(coda())).toEqual([refresh]);
+    });
   });
 
   describe('due schede', () => {

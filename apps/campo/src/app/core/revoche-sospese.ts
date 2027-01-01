@@ -115,9 +115,9 @@ export class RevocheSospese {
           .pipe(timeout(TIMEOUT_MS)),
       ));
     } catch (e) {
-      // Il server non lo riconosce piu': non c'e' nulla da revocare.
-      if (e instanceof HttpErrorResponse && (e.status === 401 || e.status === 403))
-        this.togli(refreshToken);
+      // 401: il server non lo riconosce piu', non c'e' nulla da revocare. Un 403 (azienda non piu'
+      // accessibile) invece non lo revoca: resta e si riprova.
+      if (e instanceof HttpErrorResponse && e.status === 401) this.togli(refreshToken);
       return;
     }
     try {
