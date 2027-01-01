@@ -1,4 +1,7 @@
-import { RentriApiError } from '../../infrastructure/rentri/rentri-http-resilienza'
+import {
+  RentriApiError,
+  RispostaRentriInattesaError,
+} from '../../infrastructure/rentri/rentri-http-resilienza'
 import { segnaRichiestaNonPartita } from '../../infrastructure/rentri/esito-incerto.error'
 import {
   classificaTransazione,
@@ -73,7 +76,7 @@ describe('reinvio da confermare', () => {
       async () => undefined
     )
 
-  it.each([303, 400, 401, 403, 410])(
+  it.each([400, 401, 403, 410])(
     'lettura della transazione con %d definitivo: si passa al dettaglio',
     async status => {
       await expect(
@@ -81,6 +84,13 @@ describe('reinvio da confermare', () => {
       ).resolves.toEqual({ pendente: aperta, ancoraInElaborazione: false })
     }
   )
+
+  // L'errore che il client solleva davvero per un 303 senza `Location`: ha lo status, non `retryable`.
+  it('303 senza Location: si passa al dettaglio', async () => {
+    await expect(
+      esamina(new RispostaRentriInattesaError('/status', 303, undefined, undefined))
+    ).resolves.toEqual({ pendente: aperta, ancoraInElaborazione: false })
+  })
 
   it.each([
     ['503', new RentriApiError(503, undefined, undefined, true)],
