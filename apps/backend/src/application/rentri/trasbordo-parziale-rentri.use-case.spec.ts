@@ -880,6 +880,15 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         expect(a.creaFiglio.execute).not.toHaveBeenCalled()
       })
 
+      it('stato della transazione illeggibile per sempre (403): «Riprova» chiede', async () => {
+        const a = await conInvioPerso({}, { transazioneId: 'tr-403' })
+        a.client.leggiStatoTransazione.mockRejectedValue(
+          new RentriApiError(403, 'Forbidden', undefined, false)
+        )
+        await domanda(a)
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
       it('conferma superata: si chiede di nuovo', async () => {
         const a = await conInvioPerso()
         const prima = (await domanda(a)).metadata.conferma

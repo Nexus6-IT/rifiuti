@@ -1229,6 +1229,14 @@ describe('RENTRIApiClient', () => {
         esito: { errore: true, validazione: [] },
       })
     })
+
+    it('leggiStatoTransazione: 303 senza Location e una risposta inattesa con il suo status', async () => {
+      mockHttpService.get.mockReturnValueOnce(of(risposta(303)))
+      await expect(client.leggiStatoTransazione('tenant-1', 'tx-4')).rejects.toMatchObject({
+        name: 'RispostaRentriInattesaError',
+        status: 303,
+      })
+    })
   })
 
   describe('attendiEsito', () => {

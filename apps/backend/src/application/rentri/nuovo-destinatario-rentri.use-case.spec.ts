@@ -728,6 +728,18 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
     })
 
+    it('stato della transazione illeggibile per sempre (403): «Verifica» risponde e l invio chiede', async () => {
+      const a = await conInvioPerso([], { transazioneId: 'tr-403' })
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'ASSENTE',
+      })
+      await domanda(a)
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
     it('transazione non trovata: la finestra non si salta', async () => {
       const a = await conInvioPerso([], { eta: 1000, transazioneId: 'tr-x' })
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({

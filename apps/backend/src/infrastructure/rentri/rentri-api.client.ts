@@ -9,7 +9,11 @@ import { TenantContext } from '../../core/context/tenant-context'
 import { RentriConfig, RENTRI_CONFIG } from './rentri-config'
 import { RentriAuthService } from './rentri-auth.service'
 import { RentriSignatureService } from './rentri-signature.service'
-import { gestisciRispostaErroreRentri, attendiMs } from './rentri-http-resilienza'
+import {
+  gestisciRispostaErroreRentri,
+  attendiMs,
+  RispostaRentriInattesaError,
+} from './rentri-http-resilienza'
 import { RentriRateLimiterService } from './rentri-rate-limiter.service'
 import { conRateLimiterPerTenant } from './rentri-rate-limiter.util'
 import { DisponibilitaRentriService } from './disponibilita/disponibilita-rentri.service'
@@ -1662,7 +1666,12 @@ export class RENTRIApiClient {
     transazioneId: string
   ): Promise<EsitoFormulario | null> {
     if (!urlEsito) {
-      throw new Error('Risposta 303 da /status priva di header Location')
+      throw new RispostaRentriInattesaError(
+        '/status (303 senza header Location)',
+        303,
+        undefined,
+        undefined
+      )
     }
 
     const url = urlEsito.startsWith('http') ? urlEsito : `${this.config.baseUrl}${urlEsito}`

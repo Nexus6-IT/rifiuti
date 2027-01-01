@@ -784,6 +784,17 @@ describe('AnnotazioneRentriUseCase', () => {
       expect(a.eventi.righe.map(r => r.esito)).not.toContain('RIFIUTATA')
     })
 
+    it('stato della transazione illeggibile per sempre (403): finestra, dettaglio e domanda', async () => {
+      const a = ambiente({ annotazioniEnte: [] })
+      const riga = await invioSenzaEsito(a)
+      a.eventi.righe[0].transazioneId = 'tr-403'
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      expect((await domanda(a)).metadata.conferma.tentativo).toBe(riga.id)
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
     it('conferma superata (elenco cambiato): si chiede di nuovo, nessun POST', async () => {
       const presso: unknown[] = []
       const a = ambiente({ annotazioniEnte: presso })

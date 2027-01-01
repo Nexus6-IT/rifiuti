@@ -930,6 +930,16 @@ describe('SostaTecnicaRentriUseCase', () => {
       return a
     }
 
+    it('stato della transazione illeggibile per sempre (403): finestra, dettaglio e domanda', async () => {
+      const a = ambiente({ soste: [] })
+      await invioSenzaEsito(a, 'INCERTA', 3600_000, 'tr-403')
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      await domanda(a)
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
     it('in elaborazione da meno di 24 ore: IN_VERIFICA, nessun POST', async () => {
       const a = await inElaborazione(24 * 3600_000 - 60_000)
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({

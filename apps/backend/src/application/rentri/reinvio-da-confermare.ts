@@ -182,9 +182,28 @@ export function rigaDiRiconciliazione(
   }
 }
 
+/** Rifiuto che la lettura dello stato puo' superare da sola: si ripete. */
+const STATUS_LETTURA_TRANSITORIA: ReadonlySet<number> = new Set([408, 423, 429])
+
+/**
+ * La transazione non si potra' leggere neanche riprovando (3xx anomalo o 4xx definitivo su `/status`): non dice
+ * nulla, e bloccare qui sarebbe senza uscita. Non e' MAI un rifiuto dell'operazione.
+ */
+function eLetturaImpossibile(errore: unknown): boolean {
+  const { status, retryable } = (errore ?? {}) as { status?: unknown; retryable?: unknown }
+  return (
+    typeof status === 'number' &&
+    status >= 300 &&
+    status < 500 &&
+    retryable !== true &&
+    !STATUS_LETTURA_TRANSITORIA.has(status)
+  )
+}
+
 /**
  * Primo passo della riconciliazione, uguale per tutte le operazioni: la transazione del tentativo aperto.
- * `IN_ELABORAZIONE`: si aspetta. Conclusa con errore: `RIFIUTATA` e si passa al tentativo che sostituiva.
+ * `IN_ELABORAZIONE`: si aspetta. Conclusa con errore: `RIFIUTATA` e si passa al tentativo che sostituiva. Un
+ * errore transitorio di lettura si propaga; uno definitivo manda al dettaglio (v. {@link eLetturaImpossibile}).
  * Altrimenti il tentativo da cercare nel dettaglio dell'ente; `null`: nessuno.
  */
 export async function esaminaTransazione(
@@ -198,10 +217,13 @@ export async function esaminaTransazione(
   let pendente = aperto
   while (pendente) {
     if (!pendente.transazioneId) return { pendente, ancoraInElaborazione: false }
-    const esito = classificaTransazione(
-      await leggiStato(pendente.transazioneId),
-      pendente.createdAt
-    )
+    let esito: EsitoTransazioneNota
+    try {
+      esito = classificaTransazione(await leggiStato(pendente.transazioneId), pendente.createdAt)
+    } catch (errore) {
+      if (!eLetturaImpossibile(errore)) throw errore
+      esito = 'DA_VERIFICARE'
+    }
     if (esito === 'IN_ELABORAZIONE') return esito
     if (esito !== 'RIFIUTATA') {
       return { pendente, ancoraInElaborazione: esito === 'ANCORA_IN_ELABORAZIONE' }

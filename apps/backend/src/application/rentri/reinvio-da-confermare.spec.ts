@@ -5,6 +5,7 @@ import {
   confermaValida,
   dataOraItaliana,
   eRifiutoCerto,
+  esaminaTransazione,
   improntaPressoEnte,
   invioAperto,
   oraDiRiprova,
@@ -15,6 +16,36 @@ const riga = (id: string, esito: EventoFirRentri['esito'], extra: Partial<Evento
   ({ id, esito, operazione: 'X', dettaglioEnte: null, ...extra }) as EventoFirRentri
 
 describe('reinvio da confermare', () => {
+  const aperta = riga('a', 'INCERTA', { transazioneId: 'tr', createdAt: new Date() })
+  const esamina = (errore: unknown) =>
+    esaminaTransazione(
+      [aperta],
+      aperta,
+      async () => {
+        throw errore
+      },
+      async () => undefined
+    )
+
+  it.each([303, 400, 401, 403, 410])(
+    'lettura della transazione con %d definitivo: si passa al dettaglio',
+    async status => {
+      await expect(
+        esamina(new RentriApiError(status, undefined, undefined, false))
+      ).resolves.toEqual({ pendente: aperta, ancoraInElaborazione: false })
+    }
+  )
+
+  it.each([
+    ['503', new RentriApiError(503, undefined, undefined, true)],
+    ['423', new RentriApiError(423, undefined, undefined, true)],
+    ['429', new RentriApiError(429, undefined, undefined, true)],
+    ['408', new RentriApiError(408, undefined, undefined, false)],
+    ['rete', new Error('ECONNRESET')],
+  ])('lettura della transazione con errore transitorio %s: si propaga', async (_n, errore) => {
+    await expect(esamina(errore)).rejects.toBe(errore)
+  })
+
   it.each([400, 401, 403, 404, 413, 415, 422, 423, 429])('status %d = rifiuto certo', status => {
     expect(eRifiutoCerto(new RentriApiError(status, undefined, undefined, status >= 423))).toBe(
       true

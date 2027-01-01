@@ -698,6 +698,19 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
     })
 
+    it('stato della transazione illeggibile per sempre (403): «Verifica» risponde e l invio chiede', async () => {
+      const a = ambiente({ trasbordo: null })
+      await invioSenzaEsito(a, 'INCERTA', 'tr-403', 3600_000)
+      a.client.leggiStatoTransazione.mockRejectedValue(
+        new RentriApiError(403, 'Forbidden', undefined, false)
+      )
+      await expect(a.useCase.verifica({ firId: FIR_ID, tenantId: TENANT })).resolves.toMatchObject({
+        esito: 'ASSENTE',
+      })
+      await domanda(a)
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
     it('transazione non trovata: la finestra non si salta', async () => {
       const a = ambiente({ trasbordo: null })
       await invioSenzaEsito(a, 'INCERTA', 'tr-x')
