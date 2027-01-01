@@ -729,7 +729,7 @@ describe('P4 — annotazione contro la fake RENTRI (in-process)', () => {
       }
     }, 60000)
 
-    it('INCERTA -> assente: la nostra annotazione non e presso l ente, passata la finestra si chiude e si reinvia una sola volta', async () => {
+    it('INCERTA -> assente: la nostra annotazione non e presso l ente, passata la finestra si chiede e, confermato, un solo elemento presso l ente', async () => {
       const tenantId = 'tenant-oracolo-p4-r1b'
       const numeroFir = 'BCDFGH00060ZT'
       const { fir, client, annotazione, eventi } = await preparaFirDaFirmare(
@@ -758,7 +758,19 @@ describe('P4 — annotazione contro la fake RENTRI (in-process)', () => {
         expect(inviaAnnotazione).toHaveBeenCalledTimes(1)
 
         for (const riga of eventi.righe) riga.createdAt = new Date(Date.now() - 24 * 3600_000)
-        const esito = await annotazione.invia({ firId: fir.id, tenantId, testo: TESTO, ...TEMPI })
+        const domanda = await annotazione
+          .invia({ firId: fir.id, tenantId, testo: TESTO, ...TEMPI })
+          .catch(e => e)
+        expect(domanda.metadata.rule).toBe('ANNOTAZIONE_REINVIO_DA_CONFERMARE')
+        expect(inviaAnnotazione).toHaveBeenCalledTimes(1)
+
+        const esito = await annotazione.invia({
+          firId: fir.id,
+          tenantId,
+          testo: TESTO,
+          reinvioConfermato: domanda.metadata.conferma,
+          ...TEMPI,
+        })
 
         expect(esito.firma).toEqual({
           esito: 'COMPLETATA',
@@ -769,7 +781,6 @@ describe('P4 — annotazione contro la fake RENTRI (in-process)', () => {
         expect(storico.map(e => [e.operazione, e.esito])).toEqual([
           ['Annotazione', 'INVIATA'],
           ['Annotazione', 'INCERTA'],
-          ['Annotazione', 'RIFIUTATA'],
           ['Annotazione', 'INVIATA'],
           ['Annotazione', 'ACCETTATA'],
           ['AcquisizioneFirmaAnnotazione', 'ACCETTATA'],

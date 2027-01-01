@@ -40,6 +40,7 @@ import { EmettiFIRCommand } from '../fir/commands/emetti-fir.command'
 import { AnnotazioneRentriUseCase } from './annotazione-rentri.use-case'
 import { EventiFirRentriInMemoria } from './eventi-fir-rentri.in-memoria'
 import { SessioniFirmaRentriInMemoria } from './sessioni-firma-rentri.in-memoria'
+import { EventiFirRentriRepository } from '../../infrastructure/persistence/eventi-fir-rentri.repository'
 
 describe('FIR in viaggio P4 — annotazione con repository reale (Postgres reale)', () => {
   const owner = new PrismaClient({ datasourceUrl: urlProprietario })
@@ -260,6 +261,90 @@ describe('FIR in viaggio P4 — annotazione con repository reale (Postgres reale
       ['Annotazione', 'ACCETTATA'],
       ['AcquisizioneFirmaAnnotazione', 'ACCETTATA'],
     ])
+  })
+
+  it('due nuovi invii confermati insieme, senza la prenotazione a fermarli: un solo POST', async () => {
+    const firId = await firEmessoLegato()
+    const eventi = new EventiFirRentriRepository(app)
+    const testo = 'Carico pesato due volte'
+    await nelTenant(() =>
+      eventi.registra({
+        tenantId,
+        firId,
+        operazione: 'Annotazione',
+        payload: { annotazione: testo, identificativo_soggetto: CF_TENANT },
+        transazioneId: null,
+        esito: 'INCERTA',
+        dettaglioEnte: null,
+        statoFormularioDopo: null,
+        utenteId: userId,
+      })
+    )
+    await owner.firEventoRentri.updateMany({
+      where: { firId },
+      data: { createdAt: new Date(Date.now() - 3600_000) },
+    })
+    const inviaAnnotazione = jest
+      .fn()
+      .mockResolvedValue({ errore: false, validazione: [], transazioneId: 'tr-due' })
+    // Barriera sulle prime due chiamate a /azioni: si passa quando tutte e due hanno gia' letto lo storico.
+    let attesa: (() => void)[] | null = null
+    const azioni = {
+      execute: jest.fn().mockImplementation(async () => {
+        if (attesa && attesa.length < 2) {
+          await new Promise<void>(libera => {
+            attesa!.push(libera)
+            if (attesa!.length === 2) attesa!.forEach(l => l())
+          })
+        }
+        return { azioni: [{ operazione: 'Annotazione' }] }
+      }),
+    }
+    // Sessioni separate: come due processi quando la prenotazione del primo e' scaduta.
+    const useCase = () =>
+      new AnnotazioneRentriUseCase(
+        repo,
+        azioni as any,
+        {
+          inviaAnnotazione,
+          leggiFormulario: jest.fn().mockResolvedValue({ dati_annotazioni: [] }),
+          leggiStato: jest.fn().mockResolvedValue({ stato_formulario: 'FirmaAnnotazione' }),
+        } as any,
+        { execute: jest.fn().mockResolvedValue({ esito: 'IN_ATTESA' }) } as any,
+        eventi,
+        logger(),
+        new SessioniFirmaRentriInMemoria(),
+        { moduliAttivi: jest.fn().mockResolvedValue(['fir', 'rentri']) } as any,
+        app
+      )
+    const domanda = await nelTenant(() =>
+      useCase().invia({ firId, tenantId, testo, utenteId: userId })
+    ).catch(e => e)
+    expect(domanda.metadata.rule).toBe('ANNOTAZIONE_REINVIO_DA_CONFERMARE')
+    attesa = []
+
+    const esiti = await Promise.allSettled(
+      [useCase(), useCase()].map(u =>
+        nelTenant(() =>
+          u.invia({
+            firId,
+            tenantId,
+            testo,
+            utenteId: userId,
+            reinvioConfermato: domanda.metadata.conferma,
+          })
+        )
+      )
+    )
+
+    expect(inviaAnnotazione).toHaveBeenCalledTimes(1)
+    const respinti = esiti.filter(e => e.status === 'rejected') as PromiseRejectedResult[]
+    expect(respinti).toHaveLength(1)
+    expect(respinti[0].reason).toMatchObject({
+      metadata: { rule: 'SESSIONE_FIRMA_IN_CORSO' },
+    })
+    const righe = await nelTenant(() => eventi.elenca(tenantId, firId))
+    expect(righe.filter(r => r.esito === 'INVIATA')).toHaveLength(1)
   })
 
   it('il CF del tenant non compare nel FIR salvato: 409, nessuna scrittura verso l ente, stato invariato', async () => {

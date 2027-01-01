@@ -145,6 +145,8 @@ const RULE_CONFLITTO = new Set([
   'ANNOTAZIONE_IN_VERIFICA',
   // Esito ignoto (P4/P5/P6): uno stato da verificare, mai un 500 generico.
   'ANNOTAZIONE_ESITO_INCERTO',
+  'ANNOTAZIONE_REINVIO_DA_CONFERMARE',
+  'ANNOTAZIONE_GIA_REGISTRATA',
   'FIRMA_ANNOTAZIONE_NON_DISPONIBILE',
   'SOSTA_TECNICA_SOGGETTO_NON_NEL_FIR',
   'SOSTA_TECNICA_DA_FIRMARE',
@@ -864,7 +866,7 @@ export class RentriFirLifecycleController {
   @ApiResponse({
     status: 409,
     description:
-      'OPERAZIONE_NON_DISPONIBILE, ANNOTAZIONE_SOGGETTO_NON_NEL_FIR, ANNOTAZIONE_DA_FIRMARE, ANNOTAZIONE_DI_ALTRO_SOGGETTO, ANNOTAZIONE_IN_VERIFICA, ANNOTAZIONE_ESITO_INCERTO o SESSIONE_FIRMA_IN_CORSO',
+      'OPERAZIONE_NON_DISPONIBILE, ANNOTAZIONE_SOGGETTO_NON_NEL_FIR, ANNOTAZIONE_DA_FIRMARE, ANNOTAZIONE_DI_ALTRO_SOGGETTO, ANNOTAZIONE_IN_VERIFICA, ANNOTAZIONE_ESITO_INCERTO, ANNOTAZIONE_REINVIO_DA_CONFERMARE (con details.conferma, da rimandare in reinvioConfermato), ANNOTAZIONE_GIA_REGISTRATA o SESSIONE_FIRMA_IN_CORSO',
   })
   async aggiungiAnnotazione(
     @Param('id') firId: string,
@@ -881,6 +883,7 @@ export class RentriFirLifecycleController {
         firId,
         tenantId,
         testo: dto.testo,
+        reinvioConfermato: dto.reinvioConfermato,
         utenteId: userId,
         correlationId: dto.correlationId,
       })
