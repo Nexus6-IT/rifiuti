@@ -961,6 +961,35 @@ describe('TrasbordoParzialeRentriUseCase', () => {
       })
     })
 
+    it('un invio altrui chiuso mentre si legge l ente non passa il compare-and-set: nessun secondo POST', async () => {
+      const a = conFiglioLegato({ trasbordiEnte: [] })
+      a.figlio.emetti('FIR-F', { firmatario: 'X', timestamp: new Date(), certificato: 'c' })
+      a.figlio.markRENTRISynced(NUMERO_FIGLIO)
+      a.getAzioni.execute.mockReset()
+      a.getAzioni.execute.mockResolvedValue({ azioni: [{ operazione: 'TrasbordoParziale' }] })
+      const anagrafica = await a.trasportatori.findById()
+      // L'altro processo scrive mentre questo costruisce il corpo, dopo aver letto il dettaglio.
+      a.trasportatori.findById.mockImplementationOnce(async () => {
+        await a.eventi.registra({
+          tenantId: TENANT,
+          firId: ORIGINE_ID,
+          operazione: 'TrasbordoParziale',
+          payload: { numero_fir: NUMERO_FIGLIO },
+          transazioneId: null,
+          esito: 'ACCETTATA',
+          dettaglioEnte: null,
+          statoFormularioDopo: null,
+          utenteId: 'u2',
+        })
+        return anagrafica
+      })
+
+      await expect(a.useCase.riprendi(cmd())).rejects.toMatchObject({
+        metadata: { rule: 'SESSIONE_FIRMA_IN_CORSO' },
+      })
+      expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+    })
+
     it('il figlio di un altro FIR d origine non si riprende da qui (404)', async () => {
       const a = ambiente()
       a.trasbordi.legami.set(FIGLIO_ID, {

@@ -191,6 +191,8 @@ interface Riconciliazione {
   /** I trasbordi parziali del dettaglio letto. */
   trasbordi: TrasbordoDellEnte[]
   illeggibili?: number
+  /** Lo storico letto prima del dettaglio dell'ente: base del compare-and-set. */
+  visto: EventoFirRentri[]
 }
 
 /**
@@ -727,8 +729,9 @@ export class TrasbordoParzialeRentriUseCase {
     // 2. Corpo: numero del figlio, trasportatore dall'anagrafica, quantita' residua, causale.
     const corpo = await this.costruisciCorpo(origine, figlio, contesto.causale)
 
-    // Riletto dopo la riconciliazione: se da qui al POST qualcun altro invia, `registraInvio` ferma la richiesta.
-    const storico = await this.eventi.elenca(tenantId, origine.id)
+    // Lo storico «visto» e' quello letto PRIMA del dettaglio dell'ente: se da allora al POST qualcun altro
+    // invia, `registraInvio` ferma la richiesta.
+    const storico = riconciliazione.visto
     const ultimo = storico.find(e => e.operazione === OPERAZIONE_INVIO)
     const confermato =
       this.verificaConferma(storico, numeroFiglio, riconciliazione, contesto, origine.id) ??
@@ -1006,6 +1009,8 @@ export class TrasbordoParzialeRentriUseCase {
       )
     }
 
+    // Riletto dopo l'esame della transazione (che puo' scrivere) e prima del dettaglio.
+    const visto = await this.eventi.elenca(tenantId, origine.id)
     const dettaglio = await this.rentriApiClient.leggiFormulario(
       tenantId,
       origine.rentriNumeroFir as string
@@ -1014,9 +1019,9 @@ export class TrasbordoParzialeRentriUseCase {
     if (trasbordi.some(t => stessoNumeroFir(t.numeroFir, numeroFiglio))) {
       const stato = (dettaglio.stato_formulario as StatoFormulario) ?? null
       await this.chiudiComeRiconciliata(origine, tenantId, numeroFiglio, stato)
-      return { presente: { stato }, trasbordi }
+      return { presente: { stato }, trasbordi, visto }
     }
-    if (!esame) return { trasbordi }
+    if (!esame) return { trasbordi, visto }
 
     const { pendente, ancoraInElaborazione } = esame
     if (
@@ -1029,7 +1034,7 @@ export class TrasbordoParzialeRentriUseCase {
       )
     }
     const illeggibili = vociIlleggibili(dettaglio.dati_trasbordi_parziali, trasbordi.length)
-    return { daConfermare: pendente, ancoraInElaborazione, trasbordi, illeggibili }
+    return { daConfermare: pendente, ancoraInElaborazione, trasbordi, illeggibili, visto }
   }
 
   /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
