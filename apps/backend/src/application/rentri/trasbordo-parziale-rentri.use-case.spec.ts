@@ -889,6 +889,14 @@ describe('TrasbordoParzialeRentriUseCase', () => {
         expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
       })
 
+      it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+        const a = await conInvioPerso({ trasbordiEnte: [{ altro: 1 }] })
+        const errore = await domanda(a)
+        expect(errore.metadata.details).toContain('non riesce a leggere')
+        expect(errore.metadata.details).not.toContain('non mostra nessun')
+        expect(a.client.inviaTrasbordoParziale).not.toHaveBeenCalled()
+      })
+
       it('conferma superata: si chiede di nuovo', async () => {
         const a = await conInvioPerso()
         const prima = (await domanda(a)).metadata.conferma

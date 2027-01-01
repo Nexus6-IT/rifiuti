@@ -25,6 +25,7 @@ import {
   invioAperto,
   IdentitaInvio,
   tentativiDaRiconciliare,
+  vociIlleggibili,
   motivoRifiutoCerto,
   oraDiRiprova,
   rigaDiRiconciliazione,
@@ -148,6 +149,7 @@ interface Riconciliazione {
   ancoraInElaborazione?: boolean
   /** Le annotazioni del dettaglio letto. */
   annotazioni?: AnnotazioneDellEnte[]
+  illeggibili?: number
 }
 
 /**
@@ -722,7 +724,8 @@ export class AnnotazioneRentriUseCase {
           `in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_ANNOTAZIONE_MS)}.`
       )
     }
-    return { daConfermare: pendente, annotazioni, ancoraInElaborazione }
+    const illeggibili = vociIlleggibili(dettaglio.dati_annotazioni, annotazioni.length)
+    return { daConfermare: pendente, annotazioni, ancoraInElaborazione, illeggibili }
   }
 
   /** Il tentativo su cui valgono finestra e domanda, e gli altri ancora senza esito. */
@@ -825,7 +828,7 @@ export class AnnotazioneRentriUseCase {
     comando: ComandoAnnotazione,
     corpo: unknown,
     storico: EventoFirRentri[],
-    { daConfermare, ancoraInElaborazione, annotazioni = [] }: Riconciliazione
+    { daConfermare, ancoraInElaborazione, annotazioni = [], illeggibili }: Riconciliazione
   ): string | null {
     if (this.daRiconciliare(storico, corpo).soggetto?.id !== daConfermare?.id) {
       throw this.inVerifica(
@@ -848,6 +851,7 @@ export class AnnotazioneRentriUseCase {
           `${normalizzaCodiceFiscaleSoggetto(a.identificativoSoggetto)}:${sha256(a.testo)}:${a.firmata ? 1 : 0}`
       ),
       conferma: comando.reinvioConfermato,
+      illeggibili,
     })
     this.logger.info("Nuovo invio dell'annotazione confermato dopo un invio senza esito", {
       firId: comando.firId,

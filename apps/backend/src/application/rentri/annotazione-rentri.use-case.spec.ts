@@ -840,6 +840,15 @@ describe('AnnotazioneRentriUseCase', () => {
       expect(a.completa.execute).toHaveBeenCalledTimes(1)
     })
 
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = ambiente({ annotazioniEnte: [{ annotazione: 7 }] })
+      await invioSenzaEsito(a)
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
+      expect(a.client.inviaAnnotazione).not.toHaveBeenCalled()
+    })
+
     it('conferma superata (elenco cambiato): si chiede di nuovo, nessun POST', async () => {
       const presso: unknown[] = []
       const a = ambiente({ annotazioniEnte: presso })

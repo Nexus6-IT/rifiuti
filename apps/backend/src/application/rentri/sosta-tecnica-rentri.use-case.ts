@@ -26,6 +26,7 @@ import {
   invioAperto,
   IdentitaInvio,
   tentativiDaRiconciliare,
+  vociIlleggibili,
   motivoRifiutoCerto,
   oraDiRiprova,
   rigaDiRiconciliazione,
@@ -158,6 +159,7 @@ interface Riconciliazione {
   ancoraInElaborazione?: boolean
   /** Le soste del dettaglio letto. */
   soste?: SostaDellEnte[]
+  illeggibili?: number
 }
 
 /**
@@ -682,7 +684,8 @@ export class SostaTecnicaRentriUseCase {
           `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_SOSTA_MS)}.`
       )
     }
-    return { daConfermare: pendente, soste, ancoraInElaborazione }
+    const illeggibili = vociIlleggibili(dettaglio.dati_soste_tecniche, soste.length)
+    return { daConfermare: pendente, soste, ancoraInElaborazione, illeggibili }
   }
 
   /** Il tentativo su cui valgono finestra e domanda, e gli altri ancora senza esito. */
@@ -780,7 +783,7 @@ export class SostaTecnicaRentriUseCase {
     comando: ComandoSostaTecnica,
     corpo: CorpoSosta,
     storico: EventoFirRentri[],
-    { daConfermare, ancoraInElaborazione, soste = [] }: Riconciliazione
+    { daConfermare, ancoraInElaborazione, soste = [], illeggibili }: Riconciliazione
   ): string | null {
     if (this.daRiconciliare(storico, corpo).soggetto?.id !== daConfermare?.id) {
       throw this.inVerifica(
@@ -800,6 +803,7 @@ export class SostaTecnicaRentriUseCase {
       tentativo: daConfermare,
       voci: soste.map(s => `${sostaSha256(s.corpo)}:${s.firmata ? 1 : 0}`),
       conferma: comando.reinvioConfermato,
+      illeggibili,
     })
     this.logger.info('Nuovo invio di sosta tecnica confermato dopo un invio senza esito', {
       firId: comando.firId,

@@ -143,6 +143,7 @@ interface RisultatoRiconciliazione {
   ancoraInElaborazione?: boolean
   /** Il trasbordo del dettaglio letto, o `null`. */
   pressoEnte?: TrasbordoDellEnte | null
+  illeggibili?: number
 }
 
 export interface EsitoVerificaTrasbordoTotale {
@@ -728,6 +729,8 @@ export class TrasbordoTotaleRentriUseCase {
       daConfermare: pendente,
       ancoraInElaborazione,
       pressoEnte: dellEnte,
+      // Un solo oggetto, non un elenco: presente ma non riconosciuto = illeggibile.
+      illeggibili: dettaglio.dati_trasbordo_totale && !dellEnte ? 1 : 0,
     }
   }
 
@@ -791,7 +794,7 @@ export class TrasbordoTotaleRentriUseCase {
     comando: ComandoTrasbordoTotale,
     corpo: TrasbordoTotaleRentri,
     storico: EventoFirRentri[],
-    { daConfermare, ancoraInElaborazione, pressoEnte }: RisultatoRiconciliazione
+    { daConfermare, ancoraInElaborazione, pressoEnte, illeggibili }: RisultatoRiconciliazione
   ): string | null {
     if (this.daRiconciliare(storico, corpo).soggetto?.id !== daConfermare?.id) {
       throw this.inVerifica(
@@ -812,6 +815,7 @@ export class TrasbordoTotaleRentriUseCase {
         ? [`${identitaSha256(pressoEnte.identita)}:${pressoEnte.firmato ? 1 : 0}`]
         : [],
       conferma: comando.reinvioConfermato,
+      illeggibili,
     })
     this.logger.info('Nuovo invio di trasbordo totale confermato dopo un invio senza esito', {
       firId: comando.firId,

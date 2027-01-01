@@ -306,16 +306,30 @@ export async function esaminaTransazione(
   return null
 }
 
+/** Quante voci dell'elenco dell'ente sono andate perse nella lettura. */
+export function vociIlleggibili(dati: unknown, lette: number): number {
+  return Array.isArray(dati) ? dati.length - lette : 0
+}
+
 /** Senza una conferma valida per quel tentativo e quell'elenco solleva la domanda; restituisce il tentativo. */
 export function esigiConferma(
   domanda: Omit<Parameters<typeof domandaDiReinvio>[0], 'pressoEnte'> & {
     voci: readonly string[]
     conferma: ConfermaReinvio | undefined
+    /** Voci del dettaglio dell'ente che non si e' riusciti a leggere: la nostra potrebbe essere fra quelle. */
+    illeggibili?: number
   }
 ): string {
-  const { voci, conferma, ...resto } = domanda
-  const pressoEnte = improntaPressoEnte(voci)
+  const { voci, conferma, illeggibili = 0, ...resto } = domanda
+  const pressoEnte = improntaPressoEnte(
+    illeggibili > 0 ? [...voci, `illeggibili:${illeggibili}`] : voci
+  )
   if (!confermaValida(conferma, resto.tentativo.id, pressoEnte)) {
+    if (illeggibili > 0) {
+      resto.oraPressoEnte =
+        `ora l'ente mostra ${illeggibili === 1 ? 'una voce' : `${illeggibili} voci`} che WasteFlow non riesce a ` +
+        'leggere: potrebbe essere fra quelle.'
+    }
     throw domandaDiReinvio({ ...resto, pressoEnte })
   }
   return resto.tentativo.id

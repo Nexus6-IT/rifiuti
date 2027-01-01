@@ -739,6 +739,15 @@ describe('TrasbordoTotaleRentriUseCase', () => {
       expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
     })
 
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = ambiente({ trasbordo: { presa_in_carico: {} } })
+      await invioSenzaEsito(a, 'INCERTA', null, 3600_000)
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
+      expect(a.client.inviaTrasbordoTotale).not.toHaveBeenCalled()
+    })
+
     it('transazione non trovata: la finestra non si salta', async () => {
       const a = ambiente({ trasbordo: null })
       await invioSenzaEsito(a, 'INCERTA', 'tr-x')

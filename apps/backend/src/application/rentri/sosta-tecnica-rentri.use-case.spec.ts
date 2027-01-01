@@ -989,6 +989,15 @@ describe('SostaTecnicaRentriUseCase', () => {
       expect(a.completa.execute).toHaveBeenCalledTimes(1)
     })
 
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = ambiente({ soste: [{ ...CORPO, data_ora_sospensione: '2026-11-18T10:00:00' }] })
+      await invioSenzaEsito(a, 'INCERTA')
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
+      expect(a.client.inviaSostaTecnica).not.toHaveBeenCalled()
+    })
+
     it('in elaborazione da meno di 24 ore: IN_VERIFICA, nessun POST', async () => {
       const a = await inElaborazione(24 * 3600_000 - 60_000)
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({

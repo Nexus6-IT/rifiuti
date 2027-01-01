@@ -26,6 +26,7 @@ import {
   eRifiutoCerto,
   esaminaTransazione,
   esigiConferma,
+  vociIlleggibili,
   invioAperto,
   motivoRifiutoCerto,
   oraDiRiprova,
@@ -186,6 +187,7 @@ interface Riconciliazione {
   ancoraInElaborazione?: boolean
   /** I trasbordi parziali del dettaglio letto. */
   trasbordi: TrasbordoDellEnte[]
+  illeggibili?: number
 }
 
 /**
@@ -1021,14 +1023,15 @@ export class TrasbordoParzialeRentriUseCase {
           `ancora in elaborazione. Riprova dalle ${oraDiRiprova(pendente.createdAt, FINESTRA_RICONCILIAZIONE_TRASBORDO_PARZIALE_MS)}.`
       )
     }
-    return { daConfermare: pendente, ancoraInElaborazione, trasbordi }
+    const illeggibili = vociIlleggibili(dettaglio.dati_trasbordi_parziali, trasbordi.length)
+    return { daConfermare: pendente, ancoraInElaborazione, trasbordi, illeggibili }
   }
 
   /** Il tentativo che questo invio sostituisce con conferma, o `null`; senza conferma valida solleva la domanda. */
   private verificaConferma(
     storico: EventoFirRentri[],
     numeroFiglio: string,
-    { daConfermare, ancoraInElaborazione, trasbordi }: Riconciliazione,
+    { daConfermare, ancoraInElaborazione, trasbordi, illeggibili }: Riconciliazione,
     contesto: { tenantId: string; utenteId?: string; reinvioConfermato?: ConfermaReinvio },
     origineId: string
   ): string | null {
@@ -1046,6 +1049,7 @@ export class TrasbordoParzialeRentriUseCase {
       tentativo: daConfermare,
       voci: trasbordi.map(t => `${t.numeroFir}:${t.firmato ? 1 : 0}`),
       conferma: contesto.reinvioConfermato,
+      illeggibili,
     })
     this.logger.info('Nuovo invio di trasbordo parziale confermato dopo un invio senza esito', {
       firId: origineId,

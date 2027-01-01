@@ -143,6 +143,7 @@ interface RisultatoRiconciliazione {
   ancoraInElaborazione?: boolean
   /** I destinatari successivi del dettaglio letto. */
   pressoEnte?: IdentitaDestinatario[]
+  illeggibili?: number
 }
 
 export interface EsitoVerificaNuovoDestinatario {
@@ -716,6 +717,7 @@ export class NuovoDestinatarioRentriUseCase {
       daConfermare: pendente,
       ancoraInElaborazione,
       pressoEnte: dellEnte,
+      illeggibili: dellEnte.filter(v => v.codiceFiscale === null && v.numIscrSito === null).length,
     }
   }
 
@@ -783,7 +785,7 @@ export class NuovoDestinatarioRentriUseCase {
     comando: ComandoNuovoDestinatario,
     richiesta: unknown,
     storico: EventoFirRentri[],
-    { daConfermare, ancoraInElaborazione, pressoEnte = [] }: RisultatoRiconciliazione
+    { daConfermare, ancoraInElaborazione, pressoEnte = [], illeggibili }: RisultatoRiconciliazione
   ): string | null {
     if (this.daRiconciliare(storico, richiesta).soggetto?.id !== daConfermare?.id) {
       throw this.inVerifica(
@@ -806,6 +808,7 @@ export class NuovoDestinatarioRentriUseCase {
       tentativo: daConfermare,
       voci: pressoEnte.map((v, i) => `${i}:${v.codiceFiscale ?? ''}:${v.numIscrSito ?? ''}`),
       conferma: comando.reinvioConfermato,
+      illeggibili,
     })
     this.logger.info('Nuovo invio di destinatario confermato dopo un invio senza esito', {
       firId: comando.firId,

@@ -784,6 +784,14 @@ describe('NuovoDestinatarioRentriUseCase', () => {
       expect(a.destinatari.righe).toHaveLength(2)
     })
 
+    it('voci dell ente illeggibili: la domanda lo dice e non afferma che non mostra nulla', async () => {
+      const a = await conInvioPerso([{ destinatario: {} }])
+      const errore = await domanda(a)
+      expect(errore.metadata.details).toContain('non riesce a leggere')
+      expect(errore.metadata.details).not.toContain('non mostra nessun')
+      expect(a.client.inviaNuovoDestinatario).toHaveBeenCalledTimes(1)
+    })
+
     it('transazione non trovata: la finestra non si salta', async () => {
       const a = await conInvioPerso([], { eta: 1000, transazioneId: 'tr-x' })
       await expect(a.useCase.invia(comando())).rejects.toMatchObject({
