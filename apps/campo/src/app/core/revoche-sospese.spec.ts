@@ -273,6 +273,22 @@ describe('«Esci» senza rete: la revoca sul server si ripete', () => {
     );
     afterEach(() => delete (navigator as { locks?: unknown }).locks);
 
+    it('a token scaduto e lucchetto tenuto dall’altra scheda non riprova di continuo', async () => {
+      const richiesta = vi.fn(async (_n: string, _o: unknown, fn: (l: null) => Promise<void>) =>
+        fn(null),
+      );
+      Object.defineProperty(navigator, 'locks', {
+        value: { request: richiesta },
+        configurable: true,
+      });
+      localStorage.setItem(CHIAVE_REVOCHE, JSON.stringify([jwt('u1', 'x', 1000)]));
+      vi.useFakeTimers();
+      revoche.avvia();
+      await vi.advanceTimersByTimeAsync(2_500);
+      // Subito, poi al massimo una volta al secondo.
+      expect(richiesta.mock.calls.length).toBeLessThanOrEqual(3);
+    });
+
     it('non revocano mai insieme, e ciascuna non perde il token dell’altra', async () => {
       const refresh = await esciSenzaRete();
       const altra = TestBed.runInInjectionContext(() => new RevocheSospese());

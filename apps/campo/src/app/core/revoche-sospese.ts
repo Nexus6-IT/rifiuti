@@ -5,6 +5,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 export const CHIAVE_REVOCHE = 'wasteflow.campo.revoche';
 const API = '/api/v1';
 const TIMEOUT_MS = 15_000;
+const ATTESA_MINIMA_MS = 1_000;
 const PRIMA_ATTESA_MS = 30_000;
 const ATTESA_MASSIMA_MS = 15 * 60_000;
 
@@ -85,11 +86,15 @@ export class RevocheSospese {
       this.tentativi = 0;
       return;
     }
-    // Mai oltre la prima scadenza: li' il token si cancella.
-    const attesa = Math.min(
-      PRIMA_ATTESA_MS * 2 ** this.tentativi,
-      ATTESA_MASSIMA_MS,
-      Math.max(0, Math.min(...scadenze) - Date.now()) + 1,
+    // Mai oltre la prima scadenza: li' il token si cancella. Mai sotto il minimo: un token scaduto
+    // resta in elenco finche' un'altra scheda tiene il lucchetto.
+    const attesa = Math.max(
+      ATTESA_MINIMA_MS,
+      Math.min(
+        PRIMA_ATTESA_MS * 2 ** this.tentativi,
+        ATTESA_MASSIMA_MS,
+        Math.min(...scadenze) - Date.now() + 1,
+      ),
     );
     this.timer = setTimeout(() => {
       this.tentativi++;
