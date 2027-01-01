@@ -80,6 +80,7 @@ import {
   DatiSostaTecnica,
   DatiTrasbordoTotale,
   DatiNuovoDestinatario,
+  DatiTrasbordoParziale,
 } from '../rentri/rentri-fir-lifecycle.service'
 import {
   CredenzialiPersonaService,
@@ -2021,7 +2022,9 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
     <!-- Trasbordo parziale (FIR in viaggio, P7) -->
     <p-dialog
       header="Trasbordo parziale a un altro trasportatore"
-      [(visible)]="parzialeDialogVisible"
+      [visible]="parzialeDialogVisible()"
+      (visibleChange)="cambiaVisibilita(parzialeDialogVisible, $event, parzialeInCorso())"
+      [closable]="!parzialeInCorso()"
       [modal]="true"
       [style]="{ width: '34rem' }"
       data-testid="fir-detail-rentri-parziale-dialog"
@@ -2152,6 +2155,7 @@ const ORIGINE_LEGAME_LABELS: Record<string, string> = {
           label="Annulla"
           severity="secondary"
           [text]="true"
+          [disabled]="parzialeInCorso()"
           (onClick)="parzialeDialogVisible.set(false)"
           data-testid="fir-detail-rentri-parziale-cancel"
         />
@@ -4697,54 +4701,60 @@ export class FirDetailComponent implements OnInit {
   confermaTrasbordoParziale(): void {
     const fir = this.fir()
     if (!fir || !this.trasbordoParzialeValido() || this.parzialeInCorso()) return
+    this.inviaTrasbordoParziale(fir.id, {
+      trasportatoreId: this.tpTrasportatoreId as string,
+      quantitaTrasbordata: this.tpQuantita as number,
+      causale: this.tpCausale.trim(),
+      ...(this.tpRinfusa ? { rinfusa: true } : {}),
+      ...(!this.tpRinfusa && this.tpColli ? { numeroColli: this.tpColli } : {}),
+      ...(this.tpNome.trim() ? { conducenteNome: this.tpNome.trim() } : {}),
+      ...(this.tpCognome.trim() ? { conducenteCognome: this.tpCognome.trim() } : {}),
+      ...(this.tpTargaAutomezzo.trim()
+        ? { targaAutomezzo: this.tpTargaAutomezzo.trim().toUpperCase() }
+        : {}),
+    })
+  }
+
+  private inviaTrasbordoParziale(firId: string, dati: DatiTrasbordoParziale): void {
+    if (this.parzialeInCorso()) return
     this.parzialeInCorso.set(true)
     this.parzialeErrore.set(null)
-    this.rentriFirLifecycleService
-      .dichiaraTrasbordoParziale(fir.id, {
-        trasportatoreId: this.tpTrasportatoreId as string,
-        quantitaTrasbordata: this.tpQuantita as number,
-        causale: this.tpCausale.trim(),
-        ...(this.tpRinfusa ? { rinfusa: true } : {}),
-        ...(!this.tpRinfusa && this.tpColli ? { numeroColli: this.tpColli } : {}),
-        ...(this.tpNome.trim() ? { conducenteNome: this.tpNome.trim() } : {}),
-        ...(this.tpCognome.trim() ? { conducenteCognome: this.tpCognome.trim() } : {}),
-        ...(this.tpTargaAutomezzo.trim()
-          ? { targaAutomezzo: this.tpTargaAutomezzo.trim().toUpperCase() }
-          : {}),
-      })
-      .subscribe({
-        next: esito => {
-          this.parzialeInCorso.set(false)
+    this.rentriFirLifecycleService.dichiaraTrasbordoParziale(firId, dati).subscribe({
+      next: esito => {
+        this.parzialeInCorso.set(false)
+        this.parzialeDialogVisible.set(false)
+        this.mostraEsitoTrasbordoParziale(esito.figlio.numeroFir, esito.firma)
+        this.reload()
+      },
+      error: err => {
+        this.parzialeInCorso.set(false)
+        const ripeti = (reinvioConfermato: ConfermaReinvio) =>
+          this.inviaTrasbordoParziale(firId, { ...dati, reinvioConfermato })
+        if (this.chiediConfermaReinvio(err, ripeti)) return
+        const codice = this.codiceErrore(err)
+        // Il figlio e' nato (o l'esito e' ignoto): niente secondo invio a caldo, si chiude il dialog e si ricarica:
+        // la sezione «Trasbordo parziale» mostra il figlio con «Riprova».
+        if (
+          codice === 'TRASBORDO_PARZIALE_ESITO_INCERTO' ||
+          codice === 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' ||
+          codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO' ||
+          codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO'
+        ) {
           this.parzialeDialogVisible.set(false)
-          this.mostraEsitoTrasbordoParziale(esito.figlio.numeroFir, esito.firma)
+          this.messageService.add({
+            severity: 'warn',
+            summary: 'Trasbordo non dichiarato',
+            detail: this.extractError(err, 'Il trasbordo parziale non è stato dichiarato.'),
+            life: 14000,
+          })
           this.reload()
-        },
-        error: err => {
-          this.parzialeInCorso.set(false)
-          const codice = this.codiceErrore(err)
-          // Il figlio e' nato (o l'esito e' ignoto): niente secondo invio a caldo, si chiude il dialog e si ricarica:
-          // la sezione «Trasbordo parziale» mostra il figlio con «Riprova».
-          if (
-            codice === 'TRASBORDO_PARZIALE_ESITO_INCERTO' ||
-            codice === 'TRASBORDO_PARZIALE_RENTRI_RIFIUTATO' ||
-            codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_EMESSO' ||
-            codice === 'TRASBORDO_PARZIALE_FIGLIO_NON_TRASMESSO'
-          ) {
-            this.parzialeDialogVisible.set(false)
-            this.messageService.add({
-              severity: 'warn',
-              summary: 'Trasbordo non dichiarato',
-              detail: this.extractError(err, 'Il trasbordo parziale non è stato dichiarato.'),
-              life: 14000,
-            })
-            this.reload()
-            return
-          }
-          // Il messaggio resta nel dialog: i dati scritti non si perdono.
-          this.parzialeErrore.set(this.extractError(err, 'Errore nel trasbordo parziale su RENTRI'))
-          this.reload()
-        },
-      })
+          return
+        }
+        // Il messaggio resta nel dialog: i dati scritti non si perdono.
+        this.parzialeErrore.set(this.extractError(err, 'Errore nel trasbordo parziale su RENTRI'))
+        this.reload()
+      },
+    })
   }
 
   riprovaTrasbordoParziale(fir: FIR, figlioId: string, conferma?: ConfermaReinvio): void {
