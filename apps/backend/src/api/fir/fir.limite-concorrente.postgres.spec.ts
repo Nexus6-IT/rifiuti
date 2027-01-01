@@ -6,7 +6,7 @@
  * Eseguire con `npm run test:postgres` (o jest con `jest.postgres.config.js`).
  */
 import { ConflictException, ForbiddenException } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
 import { eDatabaseDiTestLocale } from '../../test-support/database-di-test'
 
@@ -328,38 +328,69 @@ describe('Limite mensile FIR con richieste simultanee — Postgres reale', () =>
     expect(motivo.getResponse()).toMatchObject({ error: 'OPERAZIONE_CONCORRENTE' })
   }
 
-  it('lock dell’azienda trattenuto a lungo: 409 OPERAZIONE_CONCORRENTE, non un 400', async () => {
-    const a = await azienda(5)
-    const ids = await creaRitiri(a, 1)
-    // Il proprietario tiene il ritiro: la serie prende il lock dell'azienda e poi aspetta la riga.
-    let rilascia!: () => void
-    const trattieni = new Promise<void>(r => (rilascia = r))
+  /** Un'altra transazione tiene il lock preso da `blocca` finche' non si chiama `rilascia`. */
+  async function trattenuto(blocca: (tx: Prisma.TransactionClient) => Promise<unknown>) {
+    let apri!: () => void
+    const trattieni = new Promise<void>(r => (apri = r))
     let presa!: () => void
-    const rigaPresa = new Promise<void>(r => (presa = r))
+    const preso = new Promise<void>(r => (presa = r))
     const altrui = owner.$transaction(
       async tx => {
-        await tx.$queryRaw`SELECT id FROM ritiri WHERE id = ${ids[0]}::uuid FOR UPDATE`
+        await blocca(tx)
         presa()
         await trattieni
       },
       { timeout: 30_000 }
     )
-    await rigaPresa
-
-    const serie = Promise.allSettled([daRitiri(a, ids)])
-    let mano: PromiseSettledResult<unknown>
-    try {
-      await pausa(500)
-      ;[mano] = await Promise.allSettled([aMano(a)])
-      // Oltre i 5 s della transaction della serie.
-      await pausa(2500)
-    } finally {
-      rilascia()
+    await preso
+    return async () => {
+      apri()
       await altrui
     }
+  }
 
-    concorrente(mano)
-    concorrente((await serie)[0])
+  /** L'esito, se arriva mentre il lock e' ancora trattenuto (entro i 5 s di Prisma). */
+  const entro = (p: Promise<unknown>, ms: number) =>
+    Promise.race([
+      Promise.allSettled([p]).then(([e]) => e),
+      pausa(ms).then(() => ({ status: 'in attesa' }) as const),
+    ])
+
+  it('ritiro bloccato: 409 OPERAZIONE_CONCORRENTE mentre e’ ancora bloccato, nessun FIR', async () => {
+    const a = await azienda(5)
+    const ids = await creaRitiri(a, 1)
+    const rilascia = await trattenuto(
+      tx => tx.$queryRaw`SELECT id FROM ritiri WHERE id = ${ids[0]}::uuid FOR UPDATE`
+    )
+    const serie = daRitiri(a, ids)
+    let esito
+    try {
+      esito = await entro(serie, 4500)
+    } finally {
+      await rilascia()
+      await serie.catch(() => {})
+    }
+
+    concorrente(esito as PromiseSettledResult<unknown>)
+    expect(await quanti(a)).toBe(0)
+  }, 30_000)
+
+  it('lock dell’azienda trattenuto a lungo: 409 OPERAZIONE_CONCORRENTE, non un 400', async () => {
+    const a = await azienda(5)
+    const rilascia = await trattenuto(
+      tx =>
+        tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fir_limite:${a.t}`}, 0))`
+    )
+    const mano = aMano(a)
+    let esito
+    try {
+      esito = await entro(mano, 4500)
+    } finally {
+      await rilascia()
+      await mano.catch(() => {})
+    }
+
+    concorrente(esito as PromiseSettledResult<unknown>)
     expect(await quanti(a)).toBe(0)
   }, 30_000)
 
@@ -399,26 +430,22 @@ describe('Limite mensile FIR con richieste simultanee — Postgres reale', () =>
     expect(await quanti(a)).toBe(1)
   }, 30_000)
 
-  it('il tetto di attesa vale solo per il lock: dopo torna quello di prima', async () => {
+  it('il tetto di attesa resta per la scrittura e finisce con la transaction', async () => {
     const a = await azienda(5)
     const controllo = (await abbonamenti.controlloLimiteFir(a.t))!
+    const leggi = async (client: Pick<Prisma.TransactionClient, '$queryRaw'>) =>
+      (await client.$queryRaw<Array<{ v: string }>>`SELECT current_setting('lock_timeout') AS v`)[0]
+        .v
 
-    const [prima, dopo] = await TenantContext.run(
-      { tenantId: a.t },
-      async () =>
-        await app.$transaction(async tx => {
-          const leggi = async () =>
-            (
-              await tx.$queryRaw<Array<{ v: string }>>`SELECT current_setting('lock_timeout') AS v`
-            )[0].v
-          await tx.$executeRaw`SET LOCAL lock_timeout = '7s'`
-          const prima = await leggi()
-          await controllo(tx)
-          return [prima, await leggi()]
-        })
-    )
+    const [durantela, dopo] = await TenantContext.run({ tenantId: a.t }, async () => [
+      await app.$transaction(async tx => {
+        await controllo(tx)
+        return leggi(tx)
+      }),
+      await leggi(app),
+    ])
 
-    expect([prima, dopo]).toEqual(['7s', '7s'])
+    expect([durantela, dopo]).toEqual(['2s', '0'])
   })
 
   it('il lock e’ per azienda e lo prende solo chi ha un limite', async () => {

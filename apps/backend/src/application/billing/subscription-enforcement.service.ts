@@ -16,10 +16,11 @@ import { ContrattoGruppoService } from './contratto-gruppo.service'
 import { StripeService } from './stripe.service'
 
 /**
- * Tetto di attesa del lock del limite: sotto i 5 s della transaction di Prisma, cosi' chi aspetta
- * troppo riceve un errore leggibile invece di P2028.
+ * Tetto di attesa di ogni lock della transaction che crea il FIR (quello del limite, poi quello
+ * sul ritiro): due attese stanno sotto i 5 s di Prisma, cosi' chi aspetta troppo riceve un 55P03,
+ * con rollback certo, invece di P2028.
  */
-const LOCK_TIMEOUT_LIMITE_FIR = '3s'
+const LOCK_TIMEOUT_CREAZIONE_FIR = '2s'
 
 /** 409 di una creazione di FIR che non ha potuto attendere il proprio turno: si puo' ripetere. */
 export const creazioneConcorrente = () =>
@@ -27,6 +28,14 @@ export const creazioneConcorrente = () =>
     error: 'OPERAZIONE_CONCORRENTE',
     message:
       'Un’altra creazione di FIR è in corso per questa azienda: riprova tra qualche secondo.',
+  })
+
+/** 409 quando non si sa se il FIR sia stato scritto: ripetere alla cieca potrebbe duplicarlo. */
+export const creazioneNonConfermata = () =>
+  new ConflictException({
+    error: 'OPERAZIONE_CONCORRENTE',
+    message:
+      'La creazione del formulario non ha avuto risposta in tempo: controlla l’elenco dei formulari prima di riprovare.',
   })
 
 @Injectable()
@@ -111,10 +120,8 @@ export class SubscriptionEnforcementService {
     if (limite === 0) return undefined
     return async transazione => {
       const tx = transazione as Prisma.TransactionClient
-      const [{ prima }] = await tx.$queryRaw<
-        Array<{ prima: string }>
-      >`SELECT current_setting('lock_timeout') AS prima`
-      await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT_LIMITE_FIR}, true)`
+      // Resta fino a fine transaction: vale anche per le attese della scrittura che segue.
+      await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT_CREAZIONE_FIR}, true)`
       try {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fir_limite:${tenantId}`}, 0))`
       } catch (err) {
@@ -123,8 +130,6 @@ export class SubscriptionEnforcementService {
         }
         throw err
       }
-      // Il tetto vale per il lock del limite, non per le scritture che seguono.
-      await tx.$executeRaw`SELECT set_config('lock_timeout', ${prima}, true)`
       await this.verificaConteggioFir(tx, tenantId, limite, 1)
     }
   }

@@ -730,4 +730,64 @@ describe('CreateFIRUseCase', () => {
       expect(dati.salvaDatiPartenza).not.toHaveBeenCalled()
     })
   })
+
+  describe('P2028 sul salvataggio con il controllo del limite', () => {
+    const primaDiScrivere = async () => {}
+    const scaduta = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+
+    beforeEach(() => cerRepository.addCode('13 02 05*'))
+
+    /** `scritto`: il commit e' arrivato al database prima che Prisma segnalasse la scadenza. */
+    function saveScaduto(scritto: boolean) {
+      const vero = firRepository.save.bind(firRepository)
+      jest.spyOn(firRepository, 'save').mockImplementationOnce(async fir => {
+        if (scritto) await vero(fir)
+        throw scaduta
+      })
+    }
+
+    it('il FIR c’e’: la creazione e’ riuscita', async () => {
+      saveScaduto(true)
+      const result = await useCase.execute(createValidCommand(), { primaDiScrivere })
+      expect(result.isSuccess).toBe(true)
+      expect(await firRepository.findById(result.value.id)).toBe(result.value)
+    })
+
+    it('il FIR non c’e’: 409 che invita a riprovare', async () => {
+      saveScaduto(false)
+      await expect(
+        useCase.execute(createValidCommand(), { primaDiScrivere })
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining('riprova tra qualche secondo'),
+      })
+    })
+
+    it('il FIR e’ di un’altra azienda: non vale come riuscita', async () => {
+      saveScaduto(false)
+      jest.spyOn(firRepository, 'findById').mockResolvedValueOnce({ tenantId: 'tenant-2' } as FIR)
+      await expect(
+        useCase.execute(createValidCommand(), { primaDiScrivere })
+      ).rejects.toMatchObject({ status: 409 })
+    })
+
+    it('la rilettura fallisce: 409 che dice di controllare l’elenco', async () => {
+      saveScaduto(true)
+      jest.spyOn(firRepository, 'findById').mockRejectedValueOnce(new Error('db giu'))
+      await expect(
+        useCase.execute(createValidCommand(), { primaDiScrivere })
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining('controlla l’elenco dei formulari prima di riprovare'),
+      })
+    })
+
+    it('senza controllo del limite non cambia nulla', async () => {
+      saveScaduto(true)
+      const rilettura = jest.spyOn(firRepository, 'findById')
+      const result = await useCase.execute(createValidCommand())
+      expect(result.isFailure).toBe(true)
+      expect(rilettura).not.toHaveBeenCalled()
+    })
+  })
 })
