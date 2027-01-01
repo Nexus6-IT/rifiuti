@@ -12,4 +12,8 @@ controllati (`coordinate-comuni.csv.spec.ts` vuole le coordinate di ogni comune)
 
 `comuni.csv`: 099030 Montecopiolo e 099031 Sassofeltrio (provincia di Rimini dal 17/06/2021) da
 ISTAT, https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.csv,
-consultato il 2027-01-01. Il CAP e' quello gia' presente per il codice precedente, non verificato.
+consultato il 2027-01-01.
+
+CAP dei due codici (47868 e 47869, dal 06/12/2021), consultati il 2027-01-01: sito del comune
+(https://comune.montecopiolo.rn.it/ e https://comune.sassofeltrio.rn.it/, pagine delle notizie) e
+https://www.nonsolocap.it/emilia-romagna/79-cap-provincia-di-rimini/.
