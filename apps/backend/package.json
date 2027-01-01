@@ -30,7 +30,8 @@
     "migrazione:prepara": "ts-node -r tsconfig-paths/register src/cli/migrazione-prepara.ts",
     "migrazione:carica": "ts-node -r tsconfig-paths/register src/cli/migrazione-carica.ts",
     "migrazione:riconcilia": "ts-node -r tsconfig-paths/register src/cli/migrazione-riconcilia.ts",
-    "migrazione:riacquisisci-fir": "ts-node -r tsconfig-paths/register src/cli/migrazione-riacquisisci-fir.ts"
+    "migrazione:riacquisisci-fir": "ts-node -r tsconfig-paths/register src/cli/migrazione-riacquisisci-fir.ts",
+    "migrazione:completa-codici-fir": "ts-node -r tsconfig-paths/register src/cli/migrazione-completa-codici-fir.ts"
   },
   "dependencies": {
     "@nestjs/axios": "^4.0.1",

@@ -1,0 +1,284 @@
+/**
+ * Completamento del codice R/D dei FIR importati prima che l'import lo conservasse, contro Postgres
+ * reale COME `wasteflow_app`. I FIR «vecchi» si ottengono caricando un pacchetto e svuotando il
+ * codice col proprietario. FIXTURE SINTETICHE.
+ */
+import { PrismaClient } from '@prisma/client'
+import { mkdtemp, readFile, rm, stat } from 'fs/promises'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { urlComeRuolo } from '../../../infrastructure/database/client-come-ruolo'
+
+const urlProprietario =
+  process.env.DATABASE_URL ??
+  'postgresql://wasteflow:wasteflow_ci@127.0.0.1:55447/wasteflow_ci?schema=public'
+process.env.DATABASE_URL = urlComeRuolo(
+  'wasteflow_app',
+  process.env.DB_APP_PASSWORD ?? 'wasteflow_app_dev',
+  urlProprietario
+)
+
+import { eseguiCli as carica } from '../../../cli/migrazione-carica'
+import { eseguiCli } from '../../../cli/migrazione-completa-codici-fir'
+import {
+  PrismaService,
+  creaPrismaServiceApplicativo,
+} from '../../../infrastructure/persistence/prisma.service'
+import { partitaIvaUnica } from '../../../test-support/anagrafiche-di-test'
+import {
+  cancellaAziendeDiProva,
+  cancellaRigheImportateDiProva,
+} from '../../../test-support/cancella-azienda-di-prova'
+import { mappaValida } from '../../../test-support/migrazione/mappa-di-prova'
+import {
+  CasoFir,
+  scriviStagingFirProva,
+} from '../../../test-support/migrazione/staging-fir-di-prova'
+import { CaricaPacchettoService } from '../caricamento/carica-pacchetto.service'
+import { LottiImportService } from '../caricamento/lotti-import.service'
+import { apriPacchetto } from '../pacchetto/lettore-pacchetto'
+import { validaMappa } from '../pacchetto/mappa-import'
+import { preparaPacchetto } from '../pacchetto/prepara-pacchetto'
+import { apriStaging } from '../staging/lettore-staging'
+
+const CASI: readonly CasoFir[] = [
+  { cod: 1, formu: 'A0001/26', moda: 'D1' },
+  { cod: 2, formu: 'A0002/26', moda: 'R13' },
+  { cod: 3, formu: 'A0003/26', moda: 'R3' },
+  { cod: 12, formu: 'A0012/26', prod: '000005.0001', tras: '' }, // origine senza codice
+  { cod: 13, formu: 'A0013/26', prod: '000006.0001', moda: 'D15' },
+  { cod: 15, formu: 'A0015/26', moda: 'R' },
+]
+
+describe('Completamento del codice R/D dei FIR importati (Postgres, wasteflow_app)', () => {
+  const owner = new PrismaClient({ datasourceUrl: urlProprietario })
+  let app: PrismaService
+  const logger: any = {
+    setContext: jest.fn(),
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
+  const tenantCreati: string[] = []
+  let radice: string
+  let contatore = 0
+  const seme = 7_100_000 + (Date.now() % 100_000)
+
+  const uscita = () => {
+    const out: string[] = []
+    const err: string[] = []
+    return {
+      out,
+      err,
+      u: { scrivi: (m: string) => out.push(m), errore: (m: string) => err.push(m) },
+    }
+  }
+
+  beforeAll(async () => {
+    app = creaPrismaServiceApplicativo()
+    await app.onModuleInit()
+    radice = await mkdtemp(join(tmpdir(), 'codici-fir-'))
+  })
+  afterAll(async () => {
+    if (tenantCreati.length > 0) {
+      await cancellaRigheImportateDiProva(owner, tx =>
+        tx.fIR.deleteMany({ where: { tenantId: { in: tenantCreati } } })
+      )
+    }
+    await cancellaAziendeDiProva(owner, tenantCreati)
+    await app.onModuleDestroy()
+    await owner.$disconnect()
+    await rm(radice, { recursive: true, force: true })
+  })
+
+  /** Azienda con i FIR di `CASI` importati e col codice R/D svuotato, come prima della correzione. */
+  async function importati() {
+    contatore++
+    const prova = await scriviStagingFirProva(
+      await mkdtemp(join(radice, 'st-')),
+      seme * 10 + contatore,
+      { casi: CASI }
+    )
+    const t = await owner.tenant.create({
+      data: { partitaIva: partitaIvaUnica(), ragioneSociale: 'Codici FIR SRL', country: 'IT' },
+    })
+    tenantCreati.push(t.id)
+    const u = await owner.user.create({
+      data: {
+        tenantId: t.id,
+        keycloakId: `kc-codici-fir-${seme}-${contatore}`,
+        fiscalCode: `CODFI${seme}${contatore}`.slice(0, 16),
+        firstName: 'Operatore',
+        lastName: 'Import',
+        email: `codici-fir-${seme}-${contatore}@example.test`,
+      },
+    })
+    const propria = await owner.ditta.create({
+      data: { tenantId: t.id, ragioneSociale: 'PROPRIA SRL', partitaIva: partitaIvaUnica() },
+    })
+    const sede = await owner.sedeDitta.create({
+      data: {
+        tenantId: t.id,
+        dittaId: propria.id,
+        via: 'Via Propria',
+        civico: '7',
+        cap: '80100',
+        comune: 'Napoli',
+        provincia: 'NA',
+        principale: true,
+      },
+    })
+    const agg = await owner.ditta.create({
+      data: { tenantId: t.id, ragioneSociale: 'GIA PRESENTE', partitaIva: prova.piva.agganciata },
+    })
+    const mappa = validaMappa({
+      ...mappaValida(),
+      tenantId: t.id,
+      registri: [],
+      unitaLocali: [{ legacy: 'X1.0001', sedeId: sede.id, unitaLocaleId: null }],
+      causali: [],
+      agganci: [{ partitaIva: prova.piva.agganciata, dittaId: agg.id }],
+    })
+    const cartella = join(await mkdtemp(join(radice, 'pk-')), 'WW00012026')
+    await preparaPacchetto(await apriStaging(prova.cartella), mappa, cartella)
+    const p = await apriPacchetto(cartella)
+    const servizio = new CaricaPacchettoService(app, new LottiImportService(app, logger), logger)
+    const base = ['--tenant', t.id, '--pacchetto', p.cartella, '--ambito']
+    expect(await carica([...base, 'ANAGRAFICHE'], uscita().u, servizio)).toBe(0)
+    expect(await carica([...base, 'FIR', '--operatore', u.id], uscita().u, servizio)).toBe(0)
+    await owner.fIR.updateMany({ where: { tenantId: t.id }, data: { wasteOperationCode: null } })
+    const args = ['--tenant', t.id, '--pacchetto', p.cartella]
+    return { tenantId: t.id, userId: u.id, args }
+  }
+
+  const firDi = async (tenantId: string) =>
+    new Map(
+      (await owner.fIR.findMany({ where: { tenantId } })).map(f => [f.firNumber as string, f])
+    )
+  const codici = async (tenantId: string) =>
+    Object.fromEntries(
+      [...(await firDi(tenantId))].map(([n, f]) => [n, f.wasteOperationCode]).sort()
+    )
+  const audit = (tenantId: string) =>
+    owner.activityLog.findMany({
+      where: { tenantId, action: 'FIR_CODICE_OPERAZIONE_COMPLETATO' },
+    })
+
+  it('di default non scrive; con --applica riempie solo i vuoti, una volta sola', async () => {
+    const a = await importati()
+    const prima = await firDi(a.tenantId)
+    // valorizzato dopo l'import: non si tocca. Stringa vuota: e' un vuoto.
+    await owner.fIR.update({
+      where: { id: prima.get('A0003/26')!.id },
+      data: { wasteOperationCode: 'R5' },
+    })
+    await owner.fIR.update({
+      where: { id: prima.get('A0015/26')!.id },
+      data: { wasteOperationCode: '' },
+    })
+
+    const rapporto = join(radice, `rapporto-${contatore}.json`)
+    const verifica = uscita()
+    expect(await eseguiCli([...a.args, '--rapporto', rapporto], verifica.u, app)).toBe(0)
+    expect(verifica.out).toContain('DA_COMPILARE: 4')
+    expect(verifica.out).toContain('A0012/26 CODICE_NON_RICAVABILE')
+    expect((await codici(a.tenantId))['A0001/26']).toBeNull()
+    expect(await audit(a.tenantId)).toHaveLength(0)
+    expect((await stat(rapporto)).mode & 0o777).toBe(0o600)
+    expect(JSON.parse(await readFile(rapporto, 'utf8'))).toMatchObject({
+      applicato: false,
+      tenantId: a.tenantId,
+      senzaCodice: 5,
+      conteggi: { DA_COMPILARE: 4, CODICE_NON_RICAVABILE: 1 },
+    })
+
+    const applica = uscita()
+    expect(await eseguiCli([...a.args, '--applica'], applica.u, app)).toBe(0)
+    expect(applica.out).toContain('COMPILATO: 4')
+    expect(await codici(a.tenantId)).toEqual({
+      'A0001/26': 'D1',
+      'A0002/26': 'R13',
+      'A0003/26': 'R5',
+      'A0012/26': null,
+      'A0013/26': 'D15',
+      'A0015/26': 'R',
+    })
+    const dopo = await firDi(a.tenantId)
+    expect(dopo.get('A0001/26')).toMatchObject({
+      versione: prima.get('A0001/26')!.versione + 1,
+      status: prima.get('A0001/26')!.status,
+      bloccatoInvio: true,
+    })
+    expect(dopo.get('A0003/26')!.versione).toBe(prima.get('A0003/26')!.versione)
+    const righe = await audit(a.tenantId)
+    expect(righe).toHaveLength(4)
+    expect(righe.find(r => r.firId === prima.get('A0001/26')!.id)!.metadata).toMatchObject({
+      codice: 'D1',
+      versionePrecedente: prima.get('A0001/26')!.versione,
+    })
+
+    const ancora = uscita()
+    expect(await eseguiCli([...a.args, '--applica'], ancora.u, app)).toBe(0)
+    expect(ancora.out).toContain('FIR importati senza codice: 1')
+    expect(await audit(a.tenantId)).toHaveLength(4)
+    expect((await firDi(a.tenantId)).get('A0001/26')!.versione).toBe(dopo.get('A0001/26')!.versione)
+  })
+
+  it('firmati, trasmessi, annullati e discordanti si segnalano e non si toccano', async () => {
+    const a = await importati()
+    const prima = await firDi(a.tenantId)
+    const id = (n: string) => prima.get(n)!.id
+    await owner.fIRSignature.create({
+      data: {
+        firId: id('A0001/26'),
+        tenantId: a.tenantId,
+        userId: a.userId,
+        role: 'PRODUTTORE',
+        signedAt: new Date(),
+        signatureValue: 'x',
+        certificateHash: 'x',
+        documentHash: 'x',
+      },
+    })
+    await owner.fIR.update({
+      where: { id: id('A0002/26') },
+      data: { rentriNumeroFir: 'ABCDE 000001 AA' },
+    })
+    await owner.fIR.update({ where: { id: id('A0003/26') }, data: { status: 'CANCELLED' } })
+    await owner.fIR.update({
+      where: { id: id('A0013/26') },
+      data: { wasteOperationType: 'RECOVERY' }, // il pacchetto dice D15
+    })
+
+    const u = uscita()
+    expect(await eseguiCli([...a.args, '--applica'], u.u, app)).toBe(0)
+    for (const riga of [
+      'A0001/26 FIRMATO',
+      'A0002/26 TRASMESSO_RENTRI',
+      'A0003/26 ANNULLATO',
+      'A0013/26 DISCORDANTE',
+      'COMPILATO: 1',
+    ])
+      expect(u.out).toContain(riga)
+    expect(await codici(a.tenantId)).toMatchObject({
+      'A0001/26': null,
+      'A0002/26': null,
+      'A0003/26': null,
+      'A0013/26': null,
+      'A0015/26': 'R',
+    })
+    expect(await audit(a.tenantId)).toHaveLength(1)
+  })
+
+  it('un pacchetto di un altra azienda e rifiutato e nulla cambia; argomenti errati: 64', async () => {
+    const a = await importati()
+    const b = await importati()
+    const incrociati = ['--tenant', b.tenantId, '--pacchetto', a.args[3], '--applica']
+    expect(await eseguiCli(incrociati, uscita().u, app)).toBe(2)
+    expect((await codici(b.tenantId))['A0001/26']).toBeNull()
+    expect((await codici(a.tenantId))['A0001/26']).toBeNull()
+    expect(await eseguiCli([...a.args, '--esegui'], uscita().u, app)).toBe(64)
+    expect(await eseguiCli(['--applica'], uscita().u, app)).toBe(64)
+  })
+})
