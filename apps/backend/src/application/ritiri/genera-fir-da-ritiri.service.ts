@@ -10,7 +10,7 @@
  * generazione: indice parziale `firs_ritiro_attivo_key`) oppure ERRORE con un codice stabile.
  * I messaggi sono fissi e non contengono id.
  */
-import { ForbiddenException, Injectable, Logger } from '@nestjs/common'
+import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common'
 import {
   FirGiaGeneratoDalRitiroError,
   RitiroNonProgrammatoError,
@@ -37,6 +37,7 @@ export type CodiceErroreGenerazione =
   | 'SEDE_NON_VALIDA'
   | 'ANAGRAFICA_MANCANTE'
   | 'LIMITE_FIR_RAGGIUNTO'
+  | 'OPERAZIONE_CONCORRENTE'
   | 'ERRORE_INTERNO'
 
 export type EsitoGenerazioneRiga =
@@ -53,8 +54,11 @@ export interface RisultatoGenerazione {
   righe: EsitoGenerazioneRiga[]
 }
 
-/** `LIMITE_FIR_RAGGIUNTO` non ha un testo fisso: porta quello del piano, con i conteggi. */
-type CodiceConMessaggioFisso = Exclude<CodiceErroreGenerazione, 'LIMITE_FIR_RAGGIUNTO'>
+/** Limite e attesa del turno non hanno un testo fisso: portano quello dell'errore. */
+type CodiceConMessaggioFisso = Exclude<
+  CodiceErroreGenerazione,
+  'LIMITE_FIR_RAGGIUNTO' | 'OPERAZIONE_CONCORRENTE'
+>
 
 const MESSAGGI: Record<CodiceConMessaggioFisso, string> = {
   RITIRO_NON_TROVATO: 'Ritiro non trovato.',
@@ -86,6 +90,10 @@ function codiceDaEsito(codice: string | undefined): CodiceConMessaggioFisso {
       return 'ERRORE_INTERNO'
   }
 }
+
+/** 403 del limite di piano o 409 del turno non arrivato: decide `genera` come riportarli. */
+const eRifiutoDellaCreazione = (err: unknown): err is ForbiddenException | ConflictException =>
+  err instanceof ForbiddenException || err instanceof ConflictException
 
 @Injectable()
 export class GeneraFirDaRitiriService {
@@ -143,16 +151,17 @@ export class GeneraFirDaRitiriService {
         try {
           righe.push(await this.generaUno(tenantId, utenteId, ritiro))
         } catch (err) {
-          // Il limite si e' riempito dopo il controllo del lotto (richieste simultanee). Senza FIR
-          // creati ne' trovati si rifiuta tutto, come il controllo preventivo; altrimenti lo dice
+          // Richieste simultanee: limite riempito dopo il controllo del lotto, o turno non
+          // arrivato in tempo. Senza FIR creati ne' trovati si rifiuta tutto; altrimenti lo dice
           // la riga.
-          if (!(err instanceof ForbiddenException) || !righe.some(r => r.esito !== 'ERRORE')) {
+          if (!eRifiutoDellaCreazione(err) || !righe.some(r => r.esito !== 'ERRORE')) {
             throw err
           }
           righe.push({
             ritiroId: ritiro.id,
             esito: 'ERRORE',
-            codice: 'LIMITE_FIR_RAGGIUNTO',
+            codice:
+              err instanceof ForbiddenException ? 'LIMITE_FIR_RAGGIUNTO' : 'OPERAZIONE_CONCORRENTE',
             messaggio: err.message,
           })
         }
@@ -226,7 +235,7 @@ export class GeneraFirDaRitiriService {
       if (esito.isFailure) return errore(ritiroId, codiceDaEsito(esito.code))
       return { ritiroId, esito: 'CREATO', firId: esito.value.id }
     } catch (err) {
-      if (err instanceof ForbiddenException) {
+      if (eRifiutoDellaCreazione(err)) {
         // L'ultimo posto puo' averlo preso un'altra generazione di QUESTO ritiro.
         const attivo = await this.firAttivo(tenantId, ritiroId)
         if (attivo) return { ritiroId, esito: 'GIA_GENERATO', firId: attivo.id }

@@ -9,11 +9,25 @@
  *  - subscriptionEnd scaduto: tratta il tenant come EXPIRED.
  */
 
-import { Injectable, ForbiddenException } from '@nestjs/common'
+import { ConflictException, Injectable, ForbiddenException } from '@nestjs/common'
 import { SubscriptionStatus, type Prisma } from '@prisma/client'
 import { PrismaService } from '../../infrastructure/persistence/prisma.service'
 import { ContrattoGruppoService } from './contratto-gruppo.service'
 import { StripeService } from './stripe.service'
+
+/**
+ * Tetto di attesa del lock del limite: sotto i 5 s della transaction di Prisma, cosi' chi aspetta
+ * troppo riceve un errore leggibile invece di P2028.
+ */
+const LOCK_TIMEOUT_LIMITE_FIR = '3s'
+
+/** 409 di una creazione di FIR che non ha potuto attendere il proprio turno: si puo' ripetere. */
+export const creazioneConcorrente = () =>
+  new ConflictException({
+    error: 'OPERAZIONE_CONCORRENTE',
+    message:
+      'Un’altra creazione di FIR è in corso per questa azienda: riprova tra qualche secondo.',
+  })
 
 @Injectable()
 export class SubscriptionEnforcementService {
@@ -97,7 +111,20 @@ export class SubscriptionEnforcementService {
     if (limite === 0) return undefined
     return async transazione => {
       const tx = transazione as Prisma.TransactionClient
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fir_limite:${tenantId}`}, 0))`
+      const [{ prima }] = await tx.$queryRaw<
+        Array<{ prima: string }>
+      >`SELECT current_setting('lock_timeout') AS prima`
+      await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT_LIMITE_FIR}, true)`
+      try {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fir_limite:${tenantId}`}, 0))`
+      } catch (err) {
+        if ((err as { meta?: { code?: unknown } }).meta?.code === '55P03') {
+          throw creazioneConcorrente()
+        }
+        throw err
+      }
+      // Il tetto vale per il lock del limite, non per le scritture che seguono.
+      await tx.$executeRaw`SELECT set_config('lock_timeout', ${prima}, true)`
       await this.verificaConteggioFir(tx, tenantId, limite, 1)
     }
   }

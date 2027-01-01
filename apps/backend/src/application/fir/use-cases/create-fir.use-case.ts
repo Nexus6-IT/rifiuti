@@ -3,7 +3,7 @@
  * Business logic orchestration
  */
 
-import { ForbiddenException } from '@nestjs/common'
+import { HttpException } from '@nestjs/common'
 import { FIR, TrattaTrasportoFIR } from '../../../domain/fir/aggregates/fir.aggregate'
 import {
   IFIRRepository,
@@ -14,6 +14,7 @@ import { ProduttoreRepository } from '../../../domain/registry/repositories/prod
 import { TrasportatoreRepository } from '../../../domain/registry/repositories/trasportatore.repository'
 import { DestinatarioRepository } from '../../../domain/registry/repositories/destinatario.repository'
 import { Result } from '../../../core/application/result'
+import { creazioneConcorrente } from '../../billing/subscription-enforcement.service'
 import {
   FirGiaGeneratoDalRitiroError,
   RitiroNonProgrammatoError,
@@ -173,7 +174,15 @@ export class CreateFIRUseCase {
       })
 
       // 5. Persist FIR
-      await this.firRepository.save(fir, opzioni)
+      try {
+        await this.firRepository.save(fir, opzioni)
+      } catch (error) {
+        // Con il controllo del limite la transaction puo' scadere in coda (P2028): si ripete.
+        if (opzioni?.primaDiScrivere && (error as { code?: unknown }).code === 'P2028') {
+          throw creazioneConcorrente()
+        }
+        throw error
+      }
 
       // 5b. FIR in viaggio P2: dati di quantita' e trasporto noti (colonne fuori dall'aggregate).
       if (this.datiViaggioRepository && haDatiViaggio(command.datiViaggio) && command.tenantId) {
@@ -198,8 +207,8 @@ export class CreateFIRUseCase {
         error instanceof RitiroNonProgrammatoError ||
         error instanceof FirGiaGeneratoDalRitiroError ||
         error instanceof RitiroNonTrovatoError ||
-        // Rifiuto del limite di piano (`primaDiScrivere`): resta un 403 con il suo messaggio.
-        error instanceof ForbiddenException
+        // Limite di piano (403) e attesa del turno (409) di `primaDiScrivere`: restano tali.
+        error instanceof HttpException
       ) {
         throw error
       }

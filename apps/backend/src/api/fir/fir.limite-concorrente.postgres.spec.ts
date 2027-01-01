@@ -5,7 +5,7 @@
  *
  * Eseguire con `npm run test:postgres` (o jest con `jest.postgres.config.js`).
  */
-import { ForbiddenException } from '@nestjs/common'
+import { ConflictException, ForbiddenException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { urlComeRuolo } from '../../infrastructure/database/client-come-ruolo'
 import { eDatabaseDiTestLocale } from '../../test-support/database-di-test'
@@ -287,6 +287,108 @@ describe('Limite mensile FIR con richieste simultanee — Postgres reale', () =>
       messaggio: expect.stringContaining('Limite mensile FIR raggiunto (2/2)'),
     })
     expect(await quanti(a)).toBe(2)
+  })
+
+  const pausa = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+
+  function concorrente(esito: PromiseSettledResult<unknown>) {
+    expect(esito.status).toBe('rejected')
+    const motivo = (esito as PromiseRejectedResult).reason
+    expect(motivo).toBeInstanceOf(ConflictException)
+    expect(motivo.getResponse()).toMatchObject({ error: 'OPERAZIONE_CONCORRENTE' })
+  }
+
+  it('lock dell’azienda trattenuto a lungo: 409 OPERAZIONE_CONCORRENTE, non un 400', async () => {
+    const a = await azienda(5)
+    const ids = await creaRitiri(a, 1)
+    // Il proprietario tiene il ritiro: la serie prende il lock dell'azienda e poi aspetta la riga.
+    let rilascia!: () => void
+    const trattieni = new Promise<void>(r => (rilascia = r))
+    let presa!: () => void
+    const rigaPresa = new Promise<void>(r => (presa = r))
+    const altrui = owner.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM ritiri WHERE id = ${ids[0]}::uuid FOR UPDATE`
+        presa()
+        await trattieni
+      },
+      { timeout: 30_000 }
+    )
+    await rigaPresa
+
+    const serie = Promise.allSettled([daRitiri(a, ids)])
+    let mano: PromiseSettledResult<unknown>
+    try {
+      await pausa(500)
+      ;[mano] = await Promise.allSettled([aMano(a)])
+      // Oltre i 5 s della transaction della serie.
+      await pausa(2500)
+    } finally {
+      rilascia()
+      await altrui
+    }
+
+    concorrente(mano)
+    concorrente((await serie)[0])
+    expect(await quanti(a)).toBe(0)
+  }, 30_000)
+
+  it('turno non arrivato a serie iniziata: la riga dice OPERAZIONE_CONCORRENTE', async () => {
+    const a = await azienda(5)
+    const ids = await creaRitiri(a, 2)
+    let rilascia!: () => void
+    const trattieni = new Promise<void>(r => (rilascia = r))
+    let altrui: Promise<unknown> = Promise.resolve()
+    let chiamate = 0
+    // Alla seconda riga il lock dell'azienda e' di un'altra transazione.
+    durante = async () => {
+      if (++chiamate !== 2) return
+      let preso!: () => void
+      const lockPreso = new Promise<void>(r => (preso = r))
+      altrui = owner.$transaction(
+        async tx => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`fir_limite:${a.t}`}, 0))`
+          preso()
+          await trattieni
+        },
+        { timeout: 20_000 }
+      )
+      await lockPreso
+    }
+
+    let righe
+    try {
+      ;({ righe } = await daRitiri(a, ids))
+    } finally {
+      rilascia()
+      await altrui
+    }
+
+    expect(righe.map(r => r.esito)).toEqual(['CREATO', 'ERRORE'])
+    expect(righe[1]).toMatchObject({ codice: 'OPERAZIONE_CONCORRENTE' })
+    expect(await quanti(a)).toBe(1)
+  }, 30_000)
+
+  it('il tetto di attesa vale solo per il lock: dopo torna quello di prima', async () => {
+    const a = await azienda(5)
+    const controllo = (await abbonamenti.controlloLimiteFir(a.t))!
+
+    const [prima, dopo] = await TenantContext.run(
+      { tenantId: a.t },
+      async () =>
+        await app.$transaction(async tx => {
+          const leggi = async () =>
+            (
+              await tx.$queryRaw<Array<{ v: string }>>`SELECT current_setting('lock_timeout') AS v`
+            )[0].v
+          await tx.$executeRaw`SET LOCAL lock_timeout = '7s'`
+          const prima = await leggi()
+          await controllo(tx)
+          return [prima, await leggi()]
+        })
+    )
+
+    expect([prima, dopo]).toEqual(['7s', '7s'])
   })
 
   it('il lock e’ per azienda e lo prende solo chi ha un limite', async () => {
